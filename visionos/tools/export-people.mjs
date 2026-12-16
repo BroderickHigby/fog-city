@@ -30,6 +30,10 @@ import { PEOPLE_FORMAT, PEOPLE_FORMAT_VERSION, ATTACHED, TRACK_ATTACHED, FRAME_M
 import { SLICE_FILE } from './export-slice.mjs';
 import { gameCrowd, gameCrosswalks, CROSSWALKS_LOW } from './game-crowd.mjs';
 import { figureRecord, FIGURE_SOURCES } from './game-figures.mjs';
+import { walkersRecord } from './game-walkers.mjs';
+import { createDriveCore } from '../core/drive-core.mjs';
+import { createNeighborhoodCurbs } from '../../waterfront/neighborhood-curbs.mjs';
+import { curbRoads } from '../../waterfront/presidio-frontages/site.mjs';
 
 const root = new URL('../../', import.meta.url);
 const tilesDir = new URL('public/tiles/sf/', root);
@@ -113,6 +117,19 @@ export async function gamePeople(id = 'embarcadero', loaded = null) {
     if (JSON.stringify(crosswalkPlain(back)) !== JSON.stringify(crosswalkPlain(crossings))) throw Error('the crosswalks record does not give back the game\'s people at the crosswalks');
     if (crosswalks.people.some((w) => w.site < 0)) throw Error('a walker at a crosswalk has no site of the crosswalks\' own');
   }
+
+  // The people who walk the side streets' pavements and the Ferry Building's market (main.js
+  // `neighborhoodWalkers`): the game's own module walks them in the core, over the drive's kerb
+  // stream and the slice's city; the record keeps the chunks where those give the game's own walks,
+  // what they step round (the patios' plan, the docks' stations) and who they are, for their looks.
+  const walkers = await (async () => {
+    const sliceText = readFileSync(SLICE_FILE(id), 'utf8');
+    const core = createDriveCore(sliceText);
+    const markings = await loaded.streetJson('street-markings.json');
+    const points = [];
+    for (let s = slice.drive.from; s <= slice.drive.to; s += 4) { const p = route.at(s, 0); points.push([p.x, p.z]); }
+    return walkersRecord({ loaded, buffer: slice.drive.buffer, points, game: createNeighborhoodCurbs(curbRoads(roads), world, { route, markings }), mine: core.sideCurbs, sliceWorld: core.world });
+  })();
 
   // What the state holds by reference: exactly the parts the core knows how to give it.
   for (const key of Object.keys(state)) {
@@ -284,7 +301,8 @@ export async function gamePeople(id = 'embarcadero', loaded = null) {
     decks: { cell: DECK_CELL_M, searched, lattice, decked, rows },
     buildings,
     crosswalks,
-    figures: figureRecord(state, undefined, { crosswalk: crossings.people }),
+    walkers: walkers.record,
+    figures: figureRecord(state, undefined, { crosswalk: crossings.people, walkers: walkers.people }),
   };
   record.peopleVersion = sha256(JSON.stringify({ ...record, source: { ...record.source, commit: null } })).slice(0, 16);
   return { record, game, traffic, slice, crossings };
@@ -312,6 +330,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       'deck points', record.decks.decked, 'of', record.decks.lattice, 'read round the decks found among', record.decks.searched, 'in', record.decks.rows.length, 'rows',
       'buildings', record.buildings.reduce((n, b) => n + b.buildings.length, 0), 'in', record.buildings.length, 'tiles',
       'crosswalks', record.crosswalks.sites.length, 'sites and', record.crosswalks.people.length, 'people',
+      'walkers', JSON.stringify(record.walkers.checked),
       'figures', record.figures.shapes.length, 'body shapes and', record.figures.palette.length, 'palette rows');
   }
   // (the page's parts leave timers and loaders behind)

@@ -26,6 +26,7 @@ import { stoneTop } from '../../waterfront/streetcar/riders/platforms.mjs';
 import { createForecourt } from '../../waterfront/street-fixes/forecourt.mjs';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
 import { createCrosswalks } from '../../waterfront/promenade/crosswalks.mjs';
+import { createStreetWalkers } from './walkers.mjs';
 
 export const PEOPLE_FORMAT = 'fog-city-vision-people';
 export const PEOPLE_FORMAT_VERSION = 1;
@@ -275,7 +276,10 @@ export function restorePeople(source, { slice, world, route, curbs, whole = fals
   }
   // (the people at the crosswalks, made once on the drive's signals: none in a record from before them)
   const crosswalks = (intersections) => restoreCrosswalks(record.crosswalks, intersections);
-  return { record, fresh, crosswalks, surface, world: crowdWorld, curbs: composite, deckAt, curbTop, forecourt };
+  // (and those who walk the side streets and the market, made once over the drive's kerb stream
+  // and city: core/walkers.mjs, `parts` as createStreetWalkers takes them; none in a record from before them)
+  const walkers = record.walkers ? (parts) => createStreetWalkers(record.walkers, parts) : null;
+  return { record, fresh, crosswalks, walkers, surface, world: crowdWorld, curbs: composite, deckAt, curbTop, forecourt };
 }
 
 /**

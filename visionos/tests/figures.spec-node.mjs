@@ -26,6 +26,7 @@ import { VatData, variantWeights, clipFrame, paletteTable } from '../../assets/b
 import { stepStride } from '../../waterfront/promenade/gait.mjs';
 import { leapDrawOffset } from '../../src/render/human-motion.ts';
 import { sliceText } from './traffic-city.mjs';
+import { LOCAL_WALKER_IDS } from '../core/walkers.mjs';
 
 const root = new URL('../../', import.meta.url);
 const recordText = readFileSync(PEOPLE_FILE('embarcadero'), 'utf8');
@@ -43,7 +44,11 @@ test('everyone on the pavements has the look the game\'s view gives them', () =>
   const state = decodeGraph(committed.state, () => null);
   // (and the people at the crosswalks, by the ids and the role the record's crosswalks give them)
   const atCrosswalks = committed.crosswalks.people.map((w) => ({ id: w.id, role: 'crosswalk' }));
-  assert.deepEqual(figureRecord(state, prepared, { crosswalk: atCrosswalks }), figures, 'the looks picked again from the record\'s own people');
+  // (and the walkers of the side streets and the market, by the ids the record keeps looks for: a
+  // side street's walker is a 'neighborhood resident' (neighborhood-walks.mjs), the market's a
+  // 'market shopper' or 'market vendor' (ferry-shoppers.mjs), and view.js canDress takes all three alike)
+  const streetWalkers = figures.walkers.map(([id]) => ({ id, role: id >= LOCAL_WALKER_IDS.from ? 'neighborhood resident' : 'market shopper' }));
+  assert.deepEqual(figureRecord(state, prepared, { crosswalk: atCrosswalks, walkers: streetWalkers }), figures, 'the looks picked again from the record\'s own people');
   const { meta, palette } = prepared, { looks } = figureLooks(state, prepared);
   assert.equal(looks.length, committed.count);
   assert.equal(figures.looks.length, committed.count);
@@ -114,10 +119,24 @@ test('everyone on the pavements has the look the game\'s view gives them', () =>
     used.add(shape);
     if (!dressed.has(row)) onlyCrossers.add(row);
   });
-  const last = figures.palette.length - onlyCrossers.size;
-  assert.ok([...onlyTransit].every((row) => row >= last - onlyTransit.size && row < last), 'the rows only the F line\'s riders wear come after the others\'');
-  assert.ok([...onlyCrossers].every((row) => row >= last), 'the rows only the people at the crosswalks wear come last');
   for (const row of onlyCrossers) dressed.add(row);
+  // (and the walkers of the side streets and the market, by their ids: view.js lookOf of each, every
+  // one of whom it may dress in a street print; the rows only they wear come after all the others')
+  assert.ok(figures.walkers.length > 500, `${figures.walkers.length} walkers of the side streets and the market`);
+  const onlyWalkers = new Set();
+  figures.walkers.forEach(([id, shape, row, height, phase], k) => {
+    const look = viewLook(streetWalkers[k]);
+    assert.equal(meta.variants.findIndex((v) => v.id === figures.shapes[shape]), look.variant, `walker ${id}`);
+    assert.deepEqual(figures.palette[row], palette.rows[look.palette], `walker ${id}`);
+    assert.deepEqual([height, phase], [look.height, look.phase], `walker ${id}`);
+    used.add(shape);
+    if (!dressed.has(row)) onlyWalkers.add(row);
+  });
+  const last = figures.palette.length - onlyWalkers.size - onlyCrossers.size;
+  assert.ok([...onlyTransit].every((row) => row >= last - onlyTransit.size && row < last), 'the rows only the F line\'s riders wear come after the others\'');
+  assert.ok([...onlyCrossers].every((row) => row >= last && row < last + onlyCrossers.size), 'the rows only the people at the crosswalks wear come next');
+  assert.ok([...onlyWalkers].every((row) => row >= last + onlyCrossers.size), 'the rows only the walkers wear come last');
+  for (const row of onlyWalkers) dressed.add(row);
   assert.equal(used.size, figures.shapes.length, 'every shape listed is someone\'s');
   assert.equal(dressed.size, figures.palette.length, 'every palette row listed is someone\'s');
   assert.ok(state.people.some((w) => w.jog), 'there are joggers on the promenade');
@@ -227,7 +246,7 @@ function listed(core) {
   }
   // (`for(const w of otherPeople)if(w.visible!==false)consider(w);`: the F line's riders on foot,
   // each with the look of their serial among the record's first ones)
-  const looks = core.peopleInfo().looks.length, transit = committed.figures.transit.length, crossers = committed.figures.crosswalk.length;
+  const looks = core.peopleInfo().looks.length - committed.figures.walkers.length, transit = committed.figures.transit.length, crossers = committed.figures.crosswalk.length;
   for (const w of core.transitPeople) {
     if (w.visible === false) continue;
     const d = Math.hypot(w.x - car.x, w.z - car.z);
@@ -240,6 +259,15 @@ function listed(core) {
     const d = Math.hypot(w.x - car.x, w.z - car.z);
     if (d > 175) continue;
     list.push({ w, d, index: looks - crossers + k });
+  }
+  // (and the walkers of the side streets and the market, main.js `residents`, each with the record's
+  // look for their id: those after the people at the crosswalks')
+  const walkerAt = new Map(committed.figures.walkers.map((row, k) => [row[0], looks + k]));
+  for (const w of core.residents) {
+    if (w.visible === false || !walkerAt.has(w.id)) continue;
+    const d = Math.hypot(w.x - car.x, w.z - car.z);
+    if (d > 175) continue;
+    list.push({ w, d, index: walkerAt.get(w.id) });
   }
   list.sort((a, b) => a.d - b.d || a.w.id - b.w.id);
   let n0 = 0, n1 = 0;
@@ -274,7 +302,7 @@ test('the drive tells who is in sight as the game\'s view lists them: the neares
   for (const key of ['clips', 'walk', 'slots', 'shapes', 'palette']) assert.deepEqual(info[key], committed.figures[key], key);
   // (the residents' looks, then those of the 997 riders a taxi fare's dispatch may send: fare-session.mjs)
   assert.equal(committed.figures.riders.length, 997);
-  assert.deepEqual(info.looks, [...committed.figures.looks, ...committed.figures.riders, ...committed.figures.transit, ...committed.figures.crosswalk], 'looks');
+  assert.deepEqual(info.looks, [...committed.figures.looks, ...committed.figures.riders, ...committed.figures.transit, ...committed.figures.crosswalk, ...committed.figures.walkers.map((row) => row.slice(1))], 'looks');
   // (a record without figures still walks its people; the app then draws no one and hands no one over)
   const bare = createDriveCore(sliceText, { traffic: true });
   const { figures: _, ...without } = committed;
@@ -283,7 +311,8 @@ test('the drive tells who is in sight as the game\'s view lists them: the neares
 
   const cruise = { cruise: 13.41, gas: 0, brake: 0, lane: 0 };
   const seen = new Set(), clips = [0, 0, 0];
-  let most = 0, mostFull = 0, jogging = 0, compared = 0, riding = 0;
+  let most = 0, mostFull = 0, jogging = 0, compared = 0, riding = 0, strolling = 0;
+  const fromWalkers = info.looks.length - committed.figures.walkers.length;
   const check = (tick) => {
     const rows = rowsOf(core.peoplePacked()), want = listed(core);
     assert.equal(rows.length, want.length, `tick ${tick}: how many`);
@@ -295,7 +324,8 @@ test('the drive tells who is in sight as the game\'s view lists them: the neares
       // (on the surface the walkers stand on: pavement, a plaza's stones or a pier's deck, never under the road)
       assert.ok(Number.isFinite(row.y) && row.y > -1 && row.y < 30, `tick ${tick} row ${i} y ${row.y}`);
       seen.add(row.index); clips[row.clip]++;
-      if (row.index >= committed.count) riding++;
+      if (row.index >= fromWalkers) strolling++;
+      else if (row.index >= committed.count) riding++;
       else if (row.clip === 0 && core.crowd.people[row.index].jog && row.speed > 0) jogging++;
       compared++;
     });
@@ -314,6 +344,9 @@ test('the drive tells who is in sight as the game\'s view lists them: the neares
   assert.ok(jogging > 0, 'a jogger went by');
   // (and the F line's riders on its platforms and on their way to and from them)
   assert.ok(riding > 300, `${riding} rows of the F line's riders`);
+  // (and the market's people in the Ferry Building and the side streets' walkers beyond it)
+  assert.ok(strolling > 3000, `${strolling} rows of the walkers of the side streets and the market`);
+  console.log(`in sight: ${riding} rows of the F line's riders, ${strolling} of the walkers of the side streets and the market`);
   // -- a new drive: everyone where they stood, at the height they stood at (the heights kept are let go)
   const before = core.peoplePacked();
   core.reset();
@@ -369,7 +402,7 @@ test('a crowd round the cab keeps to the view\'s two caps, and a leap out of the
 test('the people at the crosswalks are in sight as the view lists its guests, each in the look the record keeps for them', () => {
   const core = createDriveCore(sliceText, { traffic: true });
   core.populate(recordText);
-  const info = core.peopleInfo(), crossers = committed.figures.crosswalk.length, from = info.looks.length - crossers;
+  const info = core.peopleInfo(), crossers = committed.figures.crosswalk.length, from = info.looks.length - committed.figures.walkers.length - crossers;
   assert.equal(core.crossings.people.length, crossers);
   let rows = 0, ticks = 0, most = 0, walking = 0;
   const cruise = { cruise: 13.41, gas: 0, brake: 0, lane: 0 };
@@ -381,7 +414,7 @@ test('the people at the crosswalks are in sight as the view lists its guests, ea
     const got = rowsOf(core.peoplePacked()), want = listed(core);
     assert.equal(got.length, want.length, `tick ${tick}: how many`);
     got.forEach((row, i) => { for (const name of PEOPLE_ROW) assert.equal(row[name], want[i][name], `tick ${tick} row ${i} ${name}`); });
-    const at = got.filter((r) => r.index >= from);
+    const at = got.filter((r) => r.index >= from && r.index < from + crossers);
     rows += at.length; most = Math.max(most, at.length);
     walking += at.filter((r) => r.clip === PEOPLE_CLIPS.walk).length;
     ticks++;
@@ -398,7 +431,7 @@ test('the bridge hands the app the figures and those in sight, and the reference
   bridge.populate(recordText);
   const info = JSON.parse(bridge.people());
   assert.equal(info.count, committed.count);
-  assert.deepEqual(info.looks, [...committed.figures.looks, ...committed.figures.riders, ...committed.figures.transit, ...committed.figures.crosswalk]);
+  assert.deepEqual(info.looks, [...committed.figures.looks, ...committed.figures.riders, ...committed.figures.transit, ...committed.figures.crosswalk, ...committed.figures.walkers.map((row) => row.slice(1))]);
   const ref = JSON.parse(readFileSync(PEOPLE_REFERENCE_FILE, 'utf8'));
   assert.deepEqual(ref.row, PEOPLE_ROW);
   assert.deepEqual(ref.sight.map((s) => s.tick), [-1, ...REFERENCE_PEOPLE.sightAt]);

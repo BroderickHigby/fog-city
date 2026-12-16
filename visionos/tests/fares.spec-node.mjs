@@ -31,6 +31,7 @@ import { gameCrowd, gameCrosswalks } from '../tools/game-crowd.mjs';
 import { CAB_MODEL, CAB_SEAT_LINES, CAB_DOOR_LINE, GAME_CAB_MODEL, GAME_CAB_LINE, cabCabin, cabSeats, cabDoorNode, cabJSON } from '../tools/cab-model.mjs';
 import { FARE_RIDERS } from '../tools/game-figures.mjs';
 import { sliceText, slice, city, wholeCity, snap } from './traffic-city.mjs';
+import { gameWalkers } from './game-walkers.mjs';
 import { namedParked, parkedIds } from './parked-events.mjs';
 import { createCityDispatch } from '../../waterfront/city-dispatch.mjs';
 import { tourInput, clearFareStop } from '../../waterfront/journey.mjs';
@@ -446,11 +447,11 @@ test('the rider gets in by the door and vaults out in the game\'s own time, and 
   // (and in the game's order, every ride)
   const order = turns.map(([, , to]) => to).filter((state) => !['waiting', 'hailing'].includes(state));
   assert.deepEqual(order.slice(0, rides * 6), Array.from({ length: rides }, () => ['approaching', 'boarding', 'boarded', 'exiting', 'alighting', 'walking-off']).flat());
-  // -- the looks: every resident's, then one for each rider the dispatch can send (then the F line's riders', then the people at the crosswalks')
+  // -- the looks: every resident's, then one for each rider the dispatch can send (then the F line's riders', the people at the crosswalks' and the walkers' of the side streets and the market)
   const info = core.peopleInfo();
   assert.deepEqual(FARE_RIDER_IDS, FARE_RIDERS);
   assert.equal(record.figures.riders.length, FARE_RIDER_IDS.count);
-  assert.equal(info.looks.length, record.count + FARE_RIDER_IDS.count + record.figures.transit.length + record.figures.crosswalk.length);
+  assert.equal(info.looks.length, record.count + FARE_RIDER_IDS.count + record.figures.transit.length + record.figures.crosswalk.length + record.figures.walkers.length);
   assert.deepEqual(info.looks.slice(0, record.count), record.figures.looks);
   assert.deepEqual(info.looks.slice(record.count, record.count + FARE_RIDER_IDS.count), record.figures.riders);
   for (const [shape, row, height, phase] of record.figures.riders) {
@@ -471,7 +472,9 @@ test('the same shift on the game\'s whole city, with the game\'s own crowd on it
   const crossings = await gameCrosswalks(loaded, game);
   const reference = createDriveCore(sliceText, {
     traffic: true,
-    context: { ...context, people: { fresh: () => game.make(), before: (car) => game.curbs.stream.update(car), curbs: game.curbs, crosswalks: () => crossings } },
+    // (and the game's walkers of the side streets and the market, over the core's own stream on the whole city)
+    context: { ...context, people: { fresh: () => game.make(), before: (car) => game.curbs.stream.update(car), curbs: game.curbs, crosswalks: () => crossings,
+      walkers: await gameWalkers(loaded, { stream: context.sideCurbs, routeSegments: context.curbs.segments }) } },
   });
   const vision = createDriveCore(sliceText, { traffic: true });
   vision.populate(recordText);

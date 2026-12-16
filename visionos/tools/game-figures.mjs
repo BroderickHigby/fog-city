@@ -157,7 +157,7 @@ export const TRANSIT_RIDERS = Object.freeze({ from: 810000, count: 1000 });
  * `clips`: the three clips' own numbers (frames a second, how many, how long; the walk's ground
  * speed, which keeps a planted foot still).
  */
-export function figureRecord(state, prepared = figureMeta(), { crosswalk = [] } = {}) {
+export function figureRecord(state, prepared = figureMeta(), { crosswalk = [], walkers = [] } = {}) {
   const { meta, palette, looks, clip, lookOf } = figureLooks(state, prepared);
   // (a fare's rider the dispatch sends is no resident: view.js picks their look by their id alone)
   const riders = Array.from({ length: FARE_RIDERS.count }, (_, k) => lookOf({ id: FARE_RIDERS.from + k }));
@@ -165,7 +165,10 @@ export function figureRecord(state, prepared = figureMeta(), { crosswalk = [] } 
   // (the people at the crosswalks, `crosswalk`: crosswalks.mjs's own, by their id and their role,
   // which view.js dresses in a street print where it has one for the id)
   const crossers = crosswalk.map((w) => lookOf({ id: w.id, role: w.role }));
-  const everyone = [...looks, ...riders, ...transit, ...crossers];
+  // (the people who walk the side streets and the Ferry Building's market, `walkers`: by their id
+  // and their role, which view.js dresses in a street print where it has one for the id)
+  const walking = walkers.map((w) => lookOf({ id: w.id, role: w.role }));
+  const everyone = [...looks, ...riders, ...transit, ...crossers, ...walking];
   const shapes = [...new Set(everyone.map((l) => l.variant))].sort((a, b) => a - b);
   // (the residents' and the dispatch's rows in the game's order, then the rows only the F line's
   // riders wear, then those only the people at the crosswalks wear, each in the game's order
@@ -174,6 +177,7 @@ export function figureRecord(state, prepared = figureMeta(), { crosswalk = [] } 
   const kept = sorted([...looks, ...riders]);
   const rows = [...kept, ...sorted(transit).filter((r) => !kept.includes(r))];
   rows.push(...sorted(crossers).filter((r) => !rows.includes(r)));
+  rows.push(...sorted(walking).filter((r) => !rows.includes(r)));
   for (const l of everyone) {
     if (!(l.height > 0.5 && l.height < 1.5) || !Number.isFinite(l.phase) || !meta.variants[l.variant] || !palette.rows[l.palette]) throw new Error('a person has no figure: ' + JSON.stringify(l));
     if (meta.variants[l.variant].model !== FIGURE_MODEL) throw new Error(`a person is a ${meta.variants[l.variant].model}, which the drive has no figure for`);
@@ -196,6 +200,8 @@ export function figureRecord(state, prepared = figureMeta(), { crosswalk = [] } 
     transit: transit.map((l) => [shapes.indexOf(l.variant), rows.indexOf(l.palette), l.height, l.phase]),
     // (and one for each person at the crosswalks, in crosswalks.mjs's order: after the F line's)
     crosswalk: crossers.map((l) => [shapes.indexOf(l.variant), rows.indexOf(l.palette), l.height, l.phase]),
+    // (and one for each person who walks the side streets or the market, [id, shape, palette row, height, phase], by their id)
+    walkers: walking.map((l, k) => [walkers[k].id, shapes.indexOf(l.variant), rows.indexOf(l.palette), l.height, l.phase]),
   };
 }
 

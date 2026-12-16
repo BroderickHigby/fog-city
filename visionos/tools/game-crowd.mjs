@@ -107,7 +107,7 @@ export async function gameCrosswalks(loaded, game) {
 export const PIER39_PLATFORM_LINE = 'if(x< -1474||x> -1435||z< -1431||z> -1422)return null;';
 const PIER39_BOX = [-1474, -1431, -1435, -1422];
 
-function followed(file, lines) {
+export function followed(file, lines) {
   const source = squash(readFileSync(new URL(file, root), 'utf8'));
   for (const line of lines) {
     if (!source.includes(squash(line))) throw Error(`${file} no longer has \`${squash(line).slice(0, 140)}\`: follow it in visionos/tools/game-crowd.mjs`);

@@ -605,6 +605,38 @@ Only rendering, head tracking, comfort and native input live in Swift.
   the whole city beside the record's, and finds every one of them the same on every tick, and
   the drive itself the same as on the whole city; another lists those in sight as the view
   would along Beach St to Marina Blvd (up to 7 at once).
+- **The walkers of the side streets and the market.** Off the promenade the web game has people
+  walking the side streets' pavements, two to a 64 m square of kerbs, each up and down a clear
+  stretch of their own, and the Ferry Building's market hall has its shoppers and vendors
+  (`waterfront/promenade/neighborhood-walks.mjs` and `ferry-shoppers.mjs`, `main.js`
+  `neighborhoodWalkers`). They step round the café patios' tables and the bike-share docks,
+  which two page layers place as the camera comes near (`patio-layer.js`, `bike-share-layer.js`).
+  The core runs the game's own module over the drive's own stream of side-street kerbs with the
+  Ferry Building forecourt's apron height, and mirrors the two layers' placing without their
+  drawing (`core/walkers.mjs`: the docks planned by the game's `planBikeStations` over the
+  stream's live chunks, the patios' probes checked as the layer checks them, the stations and
+  the patios' plan from the game's own files). A walk is laid out from its square's strips and
+  what stands on them, and the slice holds the city only 160 m either side of the course, so
+  further out a square can lay out other walks than the game's: `export-people.mjs` lays out
+  every square the drive can stream (609, out to 346 m) on the slice and on the whole city and
+  the people record keeps those that are the same (`walkers`: 311 squares, 528 walks), with the
+  stations and patios the slice places as the game does (12 of 26 stations near the course and
+  15 of 41 patios; the rest are all over 119 m and 421 m off the line). A walker of a square not
+  kept, and one whose walk passes a station or patio left out, is stepped as the game steps them
+  but not handed on (not drawn, heard or shoved for): every one of those has been more than
+  92 m from the cab. Then as `main.js` has it: they step after the F line's riders with the cab
+  as their focus, they are among the crowd's guests (`residents`) and the footsteps heard, a
+  car the cab shoves stops short of them (`peopleNear`), and the layers update once a tick
+  after it with the cab for the camera. They are drawn as the view draws its guests, in the
+  look `view.js` gives each by their id: the record's `figures.walkers`, after the crosswalks'
+  (435 palette rows). Along the course about 500 of them come by, about 27 at a time within
+  175 m (the market's 61 among them at the start). Without a JIT, in Node, the first minute of
+  the assisted drive among traffic took 8.5 ms a tick median with them and 7.9 without (40 of
+  them at most). A Node test lays out every kept
+  square the same as the game, drives three lines past them (the course and 24 m either side)
+  beside the game's own module and layers on the whole city and finds every walker handed on
+  the same on every tick, the fixtures the same, and those left out from squares not kept; the
+  whole-city drives, shifts and shoves above give their cores the game's own walkers.
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`): 3.6 kg
   each, sent skidding by the car through the game's own collision (`src/sim/car.ts`
@@ -1160,6 +1192,17 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     `Figures.person` puts for 19 of them, in every kind of look the cast has. The drift guard pins
     `fans-view.js`'s card recipe, `holdCard`, `member`, budget, reach and frame, `race/index.js`'s
     cheering, `figures.js`'s finish, and `person` with the pieces it puts (by a hash of their lines).
+  - the walkers of the side streets and the market (`walkers.spec-node.mjs`): every square the
+    record keeps lays out the game's own walks on the slice, every square with walks within
+    100 m of the course is kept (or passes a station left out), every patio within 300 m and
+    station within 110 m is kept, the stations and dock lengths are the game's; three drives at
+    14 m/s (on the course's line and 24 m either side), beside the game's module with the page's
+    own patio and bike-share layers built in Node on the whole city, hand on the same walkers
+    with the same steps, headings and heights on every tick, the same `nearby`, the same
+    fixtures and docks placed; those left out come only from squares not kept (at least 92 m
+    away); and the core lists the walkers in sight with their looks, the same after a reset.
+    The drift guard pins `main.js`'s lines that make, step, list, reset and ask them, the walk
+    module's ids and `nearby`, and the layers' placing lines the core mirrors.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -1765,6 +1808,13 @@ The cloud cannot measure or judge these:
     within 132 m) still holds 90 Hz; whether their arms step visibly (each fan is posed every
     other tick, 30 times a second); whether they float or sink (they stand where the game's plan
     put them, not on the game's floor under each); and whether the cards' type reads well.
+21. **The walkers of the side streets and the market** have never been seen. At the start the
+    Ferry Building's market hall (behind the grid, through its doors) should have its shoppers
+    and vendors, and on the cross streets off the course people walk the
+    pavements up and down. Say whether they stand on the
+    pavement (not in the kerb or the road), whether they turn back short of café tables and bike
+    docks rather than walk through them, and whether any appears or vanishes in plain sight (a
+    walker of a square the record does not keep is never drawn; none has been seen within 92 m).
 
 ## Street scenery from the running game
 
@@ -1916,6 +1966,15 @@ lights (the lenses' bulb pattern and hot core, the glass's edge reflection, the 
 sprites, the LED banks' spill under the bumper) are not carried; their lenses glow evenly. A
 rival past 420 m keeps its lamps' levels in the game (its view is not updated) and is stepped
 here; it is not drawn either way.
+
+The walkers of the side streets and the market: a walker is handed on only from the squares of
+kerbs whose walks the slice lays out as the whole city does (311 of the 609 the drive can stream);
+the rest are stepped but never drawn, heard or shoved for (all more than 92 m from the cab so far).
+14 bike-share stations and 26 café patios that the slice would place otherwise are left out, all
+far off the course. The page updates the patio and bike-share layers once a drawn frame with its
+camera; here once a tick with the cab. A patio model's load, which redraws the page's layer, is not
+carried, and the patios are not knockable here (the cab drives through their tables). The view's
+pauses and gestures for them are not carried: the figures walk, idle and talk only.
 
 These are wired in the web game's scene code rather than in shared modules, so the slice does
 not have them yet: the harbour's grade by the Marina under the tyres (past the finish, 47 m and

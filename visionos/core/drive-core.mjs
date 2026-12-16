@@ -79,7 +79,7 @@ import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { restoreFans, createFanStand, FAN_CARD, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from './fans.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 28;
+export const CORE_VERSION = 29;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -617,6 +617,8 @@ export function createDriveCore(source, options = {}) {
   };
   // The Ferry Building forecourt's apron and the north piers' floors (main.js forecourt, northPierHeight).
   const forecourt = harness ? null : makeForecourt(curbs, terrainGround);
+  // (main.js `const curbTop = stoneTop(routeCurbs.segments);`: the stone top of the route's kerbs, or null)
+  const routeStoneTop = railStoneTop(curbs.segments);
   const pierFloor = northPierHeight(terrainGround);
   // The tyre's height over the ground (main.js tireHeight): the forecourt's apron, else a pier's
   // floor over the kerb's base, else a kerb or a deck, else the Washington St boarding island
@@ -756,10 +758,16 @@ export function createDriveCore(source, options = {}) {
       : restoreTraffic(slice, world, route);
   const traffic = streets?.traffic ?? null;
   // (main.js peopleNear: the people among what stands near a car the cab shoved, which stops short
-  // of them. This street has no people yet, so the answer is none; but the game's lookup asks the
-  // traffic what is near as well, and the traffic takes its range from whoever asked last
+  // of them: `nearbyObjects(p).filter((o) => o.person)`. Of what the game's lookup asks, those on
+  // foot here are the walkers of the side streets and the market (main.js neighborhoodWalkers
+  // nearby, as their last step left them); the promenade's crowd is not among them. The lookup asks
+  // the traffic what is near as well, and the traffic takes its range from whoever asked last
   // (traffic.mjs nearby sets each car's `active`), so that call is kept.)
-  const peopleNear = (p) => { traffic?.nearby(p); return []; };
+  const peopleNear = (p) => {
+    const near = streetWalkers ? streetWalkers.nearby(p) : [];
+    traffic?.nearby(p);
+    return near;
+  };
   // With traffic on the streets the assisted drive is the game's guided cab (main.js step, tour
   // mode): it keeps the route's signals and stop signs (intersections.mjs forRoute and
   // drivingRule), follows and passes the traffic (traffic.mjs followingSpeed, tour-traffic.mjs),
@@ -816,11 +824,21 @@ export function createDriveCore(source, options = {}) {
    * `crossings ? crossings.crossing.concat(promenade.state.crossing) : []`).
    */
   const crossing = () => (!crowd ? NO_ONE : crossings ? crossings.crossing.concat(crowd.crossing) : crowd.crossing);
+  // The people who walk the side streets' pavements and the Ferry Building's market hall (main.js
+  // `neighborhoodWalkers`, made once with the page: promenade/neighborhood-walks.mjs over the side
+  // streets' kerb stream): the game's own module over the drive's stream and city, the record's
+  // patios and docks for what they step round (core/walkers.mjs). Made once a record of people
+  // with them is given and the drive streams side-street kerbs; a test's whole city may bring the
+  // game's own (context.people.walkers). `streetWalkers` while the pavements have people, else
+  // null; `residents`: those in sight after their last step (main.js `residents`).
+  let walkersOf = null, walkersMade = null, streetWalkers = null, residents = NO_ONE;
   /**
-   * The crowd's guests, everyone else on foot (main.js `guests=(crossings?.people ?? []).concat(transitPeople,…)`):
-   * the people at the crosswalks and the F line's riders; no one else walks this street.
+   * The crowd's guests, everyone else on foot (main.js
+   * `guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people())`):
+   * the people at the crosswalks, the F line's riders and the walkers of the side streets and the
+   * market; no one else walks this street.
    */
-  const guests = () => (crossings ? crossings.people.concat(transitPeople) : transitPeople);
+  const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, residents);
   // The shoes heard (FOOTSTEPS): street-audio.js's own footsteps.mjs, which picks the walkers and times their steps.
   let footsteps = createFootsteps();
   /** One tick of footsteps.mjs over the crowd, its steps as 'footstep' events at the walkers' feet. */
@@ -834,7 +852,8 @@ export function createDriveCore(source, options = {}) {
     };
     const play = (clip, gain, rate, cutoff) => { name(); heard.push({ type: 'footstep', clip, rate, gain, cutoff }); };
     // (main.js: `promenade?.state.passenger?.visible?guests.concat(promenade.state.passenger):guests`;
-    // of main.js's guests only the people at the crosswalks and the F line's riders walk this street)
+    // of main.js's guests only the people at the crosswalks, the F line's riders and the walkers of
+    // the side streets and the market walk this street)
     const others = crowd.passenger?.visible ? guests().concat(crowd.passenger) : guests();
     // (the viewer only pans a step on a screen: the headset hears it from the walker)
     footsteps.update(car, { x: car.x, z: car.z, fx: 0, fz: -1 }, crowd.people, others, tick * DT, DT, FOOTSTEPS.fromBonnet, play);
@@ -910,8 +929,11 @@ export function createDriveCore(source, options = {}) {
     // (a fare's rider the dispatch sends has a look too: theirs come after the residents', FARE_RIDER_IDS)
     // (and the F line's first riders', after the dispatch's: TRANSIT_RIDER_IDS; then the people at
     // the crosswalks', in the record's order: crosswalkLook)
+    // (and the walkers' of the side streets and the market, after the crosswalks', in the record's
+    // order: walkerLook)
     return { count: people.record.count, view: PEOPLE_VIEW, clips: figures.clips, walk: figures.walk, slots: figures.slots, shapes: figures.shapes, palette: figures.palette,
-      looks: figures.riders ? [...figures.looks, ...figures.riders, ...(figures.transit ?? []), ...(figures.transit ? figures.crosswalk ?? [] : [])] : figures.looks };
+      looks: figures.riders ? [...figures.looks, ...figures.riders, ...(figures.transit ?? []), ...(figures.transit ? figures.crosswalk ?? [] : []),
+        ...(figures.transit && figures.crosswalk ? (figures.walkers ?? []).map((row) => row.slice(1)) : [])] : figures.looks };
   }
   // A walker's height off the surface is asked again only when they have moved (the view asks it
   // of everyone it draws every frame; most people within sight stand, sit out of reach of the
@@ -942,6 +964,21 @@ export function createDriveCore(source, options = {}) {
     if (!figures?.transit || !(k >= 0 && k < (figures.crosswalk?.length ?? 0))) return -1;
     return people.record.count + FARE_RIDER_IDS.count + figures.transit.length + k;
   }
+  /**
+   * A walker of the side streets or the market's place in peopleInfo().looks, by their id (after
+   * the people at the crosswalks'), or -1 where the record keeps no look for them (they are not drawn).
+   */
+  let walkerLooksOf = null, walkerLooks = null;
+  function walkerLook(id) {
+    const figures = people?.record?.figures;
+    if (!figures?.transit || !figures.crosswalk || !figures.walkers) return -1;
+    if (walkerLooksOf !== figures) {
+      walkerLooksOf = figures;
+      walkerLooks = new Map(figures.walkers.map((row, k) => [row[0], k]));
+    }
+    const k = walkerLooks.get(id);
+    return k === undefined ? -1 : people.record.count + FARE_RIDER_IDS.count + figures.transit.length + figures.crosswalk.length + k;
+  }
   /** The fare's rider's place in peopleInfo().looks: -1 with no rider, or without figures. */
   const riderLook = () => (crowd?.passenger && people?.record?.figures ? lookOf(crowd.passenger.id) : -1);
   function peoplePacked() {
@@ -971,6 +1008,13 @@ export function createDriveCore(source, options = {}) {
         const d = Math.hypot(w.x - cx, w.z - cz);
         if (d <= far) list.push({ w, d, index });
       }
+    }
+    // (and the walkers of the side streets and the market, main.js `residents`, among the view's otherPeople)
+    for (const w of residents) {
+      const index = walkerLook(w.id);
+      if (w.visible === false || index < 0) continue;
+      const d = Math.hypot(w.x - cx, w.z - cz);
+      if (d <= far) list.push({ w, d, index });
     }
     list.sort((a, b) => a.d - b.d || a.w.id - b.w.id);
     // (view.js render: `if(pas?.visible)consider(pas);`, and the list's sort puts them first: a
@@ -1405,6 +1449,18 @@ export function createDriveCore(source, options = {}) {
     }
     crossings = crowd ? crosswalksMade : null;
     crossings?.reset();
+    // (the walkers of the side streets and the market start over: main.js restart,
+    // `neighborhoodWalkers?.reset();`; made once, with the people, over the drive's kerb stream; the
+    // patios and docks they step round stay as the page's layers placed them)
+    if (walkersOf !== people) {
+      walkersOf = people;
+      walkersMade = people?.walkers && sides ? people.walkers({ stream: sides, world, routeSegments: curbs.segments, apronHeight: forecourt?.height,
+        // (main.js patio: `sidewalk: (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z)`)
+        sidewalk: (x, z) => routeStoneTop(x, z) ?? sides.stoneTop(x, z), moving: () => knocks.moving() }) : null;
+    }
+    streetWalkers = crowd ? walkersMade : null;
+    streetWalkers?.reset();
+    residents = NO_ONE;
     // (the F line's riders start over: main.js restart, transit.reset; and those inside the cars, cabin reset)
     transit?.reset();
     transitPeople = crowd && transit ? transit.people() : NO_ONE;
@@ -1747,6 +1803,9 @@ export function createDriveCore(source, options = {}) {
     // (main.js step: `transit.step(car,streetViewer); transitPeople=transit.people();`, the F line's
     // riders after the streetcars, and among the crowd's `guests`)
     stepTransit();
+    // (main.js step: `const residents=neighborhoodWalkers?.step(walking.player ?? car,car,walking.player,DT) ?? [];`,
+    // after the transit's riders and the page's shops, and among the crowd's guests)
+    residents = streetWalkers ? streetWalkers.step(car, DT) : NO_ONE;
     if (crowd) {
       people.before?.(before);
       stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, guests(), null);
@@ -1765,6 +1824,10 @@ export function createDriveCore(source, options = {}) {
     // streetViewer, guests)`: the nearest walkers' shoes, heard from the bonnet; no one else is on
     // foot but the fare's rider while they show)
     if (crowd) hearFootsteps();
+    // (main.js frame: `bikeShare?.update(camera.position); patio?.update(camera.position);`, the
+    // page's layers that place what the walkers step round, once a drawn frame with its camera:
+    // here with the cab, whose cockpit the headset's camera is in)
+    streetWalkers?.frame(car);
     // (main.js step: the powertrain the drive sound follows; the taxi is electric, drive-sound.mjs hums with it)
     const braking = input.brake > 0.03 || (Math.abs(before.speed) >= 0.05 && before.speed * input.throttle < 0);
     engine = stepPowertrain(engine, powertrainFor(null), car.speed, braking ? 0 : input.throttle, DT, {
@@ -2263,6 +2326,9 @@ export function createDriveCore(source, options = {}) {
     get transitPeople() { return transitPeople; },
     /** The people at the crosswalks (createCrosswalks's record: people, sites, crossing), for tests; null without people or traffic. */
     get crossings() { return crossings; },
+    /** The walkers of the side streets and the market (core/walkers.mjs createStreetWalkers), or null; those in sight after the last tick. */
+    get streetWalkers() { return streetWalkers; },
+    get residents() { return residents; },
     /** The bodies inside the cars and in their doorways after the last tick (aboard.mjs update), for tests. */
     get streetcarRiders() { return insideBodies; },
     /** The scrape the impact tracker heard on the last tick (impacts.mjs update's `scrape`, as street-audio.js hands voices.scrape), for tests; null when nothing slid. */

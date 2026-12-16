@@ -20,6 +20,7 @@ import { AREAS, makeFrame, framePoint } from '../../waterfront/promenade/places.
 import { pedestrianSpeedLimit } from '../../waterfront/promenade/crosswalks.mjs';
 import { namedParked, parkedIds } from './parked-events.mjs';
 import { sliceText, slice, city, wholeCity, snap } from './traffic-city.mjs';
+import { gameWalkers } from './game-walkers.mjs';
 
 const def = slice.drive;
 const recordText = readFileSync(PEOPLE_FILE('embarcadero'), 'utf8');
@@ -207,7 +208,9 @@ test('along the assisted drive, the whole course: everyone is where the game\'s 
   const gameCrossings = await gameCrosswalks(loaded, game);
   const reference = createDriveCore(sliceText, {
     traffic: true,
-    context: { ...context, people: { fresh: () => game.make(), before: (car) => game.curbs.stream.update(car), crosswalks: () => gameCrossings } },
+    // (and the game's walkers of the side streets and the market, over the core's own stream on the whole city)
+    context: { ...context, people: { fresh: () => game.make(), before: (car) => game.curbs.stream.update(car), crosswalks: () => gameCrossings,
+      walkers: await gameWalkers(loaded, { stream: context.sideCurbs, routeSegments: context.curbs.segments }) } },
   });
   const vision = createDriveCore(sliceText, { traffic: true });
   vision.populate(recordText);

@@ -724,7 +724,10 @@ test('the moving traffic is still made, met, stepped and started again as main.j
   // -- the range a car is stepped in is taken from whoever asked last: the cab, a rival, or the lookup of people near a shoved car
   assert.ok(traffic.includes('v.active = !v.taken && !v.gone && Math.hypot(player.x - c.x, player.z - c.z) < ACTIVE_RANGE;'));
   assert.ok(main.includes('const peopleNear = (p) => { const out = nearbyObjects(p).filter((o) => o.person);'));
-  assert.ok(core.includes('const peopleNear = (p) => { traffic?.nearby(p); return []; };'));
+  const flat = (text) => text.replace(/\s+/g, ' ').trim();
+  assert.ok(flat(core).includes(flat('const peopleNear = (p) => { const near = streetWalkers ? streetWalkers.nearby(p) : []; traffic?.nearby(p); return near; };')));
+  // (main.js nearbyObjects asks the side streets' walkers before the traffic; the traffic's answer is not a person)
+  assert.ok(main.includes('...shopLeaves, ...(neighborhoodWalkers?.nearby(point) ?? []), ') && main.indexOf('...(neighborhoodWalkers?.nearby(point) ?? [])') < main.indexOf('...traffic.nearby(point)'));
   assert.ok(core.includes('fleet.update(contacts, peopleNear);') && core.includes('life.step(contacts, world, DT, peopleNear);'));
   // -- stepped: after the parked cars, the kerb cars and the race's contacts, with the tick the game has already counted
   const order = ['simTick++;', 'parked.update(contacts, peopleNear);', 'city.streetLife.step?.(contacts, world, DT, peopleNear);', 'race.impacts(contacts);', 'traffic.update(contacts, car, simTick, movingPeople, [], peopleNear);'].map((line) => main.indexOf(line));
@@ -1256,7 +1259,7 @@ test('the people on the pavements are still made, stepped, given way to and told
   const near = main.slice(main.indexOf('function nearbyObjects(point, onFoot = false) {'), main.indexOf('let strays = [];'));
   assert.ok(near.length > 400 && !near.includes('state.people'), 'nearbyObjects has no promenade people');
   assert.ok(main.includes('...(promenade?.state.people ?? []).filter(p => Math.hypot(p.x-point.x, p.z-point.z) < 4).map(p => ({x:p.x, z:p.z, r:.32, person:true})),'));
-  assert.ok(core.includes('const peopleNear = (p) => { traffic?.nearby(p); return []; };'));
+  assert.ok(squash(core).includes(squash('const peopleNear = (p) => { const near = streetWalkers ? streetWalkers.nearby(p) : []; traffic?.nearby(p); return near; };')));
   // -- the wait the cab's frame carries
   const { WAITS } = await import('../core/drive-core.mjs');
   assert.deepEqual({ ...WAITS }, { signal: 1, stop: 2, traffic: 3, crosswalk: 4 });
@@ -2120,7 +2123,7 @@ test('the people at the crosswalks are still made, stepped, given way to and dra
   // the crowd steps beside and the footsteps hear; counted in the stalled cab's way; drawn
   inOrder(core, [
     'const crossing = () => (!crowd ? NO_ONE : crossings ? crossings.crossing.concat(crowd.crossing) : crowd.crossing);',
-    'const guests = () => (crossings ? crossings.people.concat(transitPeople) : transitPeople);',
+    'const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, residents);',
     'const others = crowd.passenger?.visible ? guests().concat(crowd.passenger) : guests();',
     'for (const w of crossings.people) {', 'if (w.visible === false || index < 0) continue;', 'if (d <= far) list.push({ w, d, index });',
     'list.sort((a, b) => a.d - b.d || a.w.id - b.w.id);',
@@ -2136,6 +2139,126 @@ test('the people at the crosswalks are still made, stepped, given way to and dra
     'const everyone = [...(crossings?.crossing ?? NO_ONE), ...(crowd?.people ?? NO_ONE)].map((person) => ({ x: person.x, z: person.z, r: 0.35 }));',
   ], 'drive-core.mjs (the guided cab and the people at the crosswalks)');
   assert.deepEqual(missed, [], 'lines of the game or of the core that have moved');
+});
+
+test('the walkers of the side streets and the market are still made, stepped, listed, asked and kept clear of fixtures as main.js and the page\'s patio and bike-share layers have them', async () => {
+  const main = read('waterfront/main.js'), walks = read('waterfront/promenade/neighborhood-walks.mjs'), shoppers = read('waterfront/promenade/ferry-shoppers.mjs');
+  const bikeLayer = read('waterfront/bike-share-layer.js'), patioLayer = read('waterfront/patio-layer.js');
+  const mirror = read('visionos/core/walkers.mjs'), core = read('visionos/core/drive-core.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`);
+      else from = at + 1;
+    }
+  };
+  // (a line of the page's layer that the core's mirror carries word for word, or with the layer's
+  // names swapped for the core's)
+  const mirrored = (layer, lines, what, swaps = []) => {
+    inOrder(layer, lines, what);
+    inOrder(mirror, lines.map((line) => swaps.reduce((l, [from, to]) => l.split(from).join(to), line)), `core/walkers.mjs (${what})`);
+  };
+  // -- main.js makes them over its kerb stream with the forecourt's apron and the layers' footprints,
+  // steps them after the F line's riders and the shop doors, lists them among its guests, resets
+  // them after the people at the crosswalks, and asks them first, before the traffic, what stands near
+  const { WALKER_MAIN_LINES, PATIO_PLAN_LINES, BIKE_SHARE_LINES } = await import('../tools/game-walkers.mjs');
+  for (const line of WALKER_MAIN_LINES) inOrder(main, [line], 'main.js');
+  inOrder(main, ['crossings?.reset();', 'neighborhoodWalkers?.reset();'], 'main.js reset');
+  inOrder(main, ['transitPeople=transit.people();', 'restaurant.step(DT,doorwayUsers);', WALKER_MAIN_LINES[3], WALKER_MAIN_LINES[4]], 'main.js step');
+  inOrder(main, ['bikeShare?.update(camera.position);', 'patio?.update(camera.position);'], 'main.js frame');
+  inOrder(read('waterfront/patio-layer.js'), PATIO_PLAN_LINES, 'patio-layer.js plan');
+  inOrder(read('waterfront/bike-share-layer.js'), BIKE_SHARE_LINES, 'bike-share-layer.js stations');
+  // -- the module: its shape, the ids a chunk's walks take (core/walkers.mjs walkerChunk reads them
+  // back), what nearby gives (the core keeps the kept chunks' by `id`), and the market's people and
+  // the resident blocks' with ids below them
+  inOrder(walks, [
+    'const id = 10_000_000 + 2 * ((chunk.cx + 512) * 1024 + chunk.cz + 512) + walks.length;',
+    'export function createNeighborhoodWalkers(stream, world, { apronHeight, fixtures } = {}) {',
+    'surroundings = fixtures().filter(f => Math.abs(f.x - focus.x) < 350 && Math.abs(f.z - focus.z) < 350);',
+    'shoppers.step(focus, player, occupied, dt, visible);', 'return visible;',
+    'function nearby(point) {', '.map((p) => ({ id: p.id, x: p.x, z: p.z, r: RADIUS, person: true }));',
+    'return { step, reset, nearby };',
+  ], 'neighborhood-walks.mjs');
+  const { LOCAL_WALKER_IDS, walkerChunk, BIKE_PLAN_M } = await import('../core/walkers.mjs');
+  assert.deepEqual({ ...LOCAL_WALKER_IDS }, { from: 10_000_000, perChunk: 2, span: 1024, shift: 512 });
+  for (const [cx, cz, n] of [[0, 0, 0], [-60, -18, 1], [7, -31, 0], [-511, 511, 1]]) assert.equal(walkerChunk(10_000_000 + 2 * ((cx + 512) * 1024 + cz + 512) + n), `${cx},${cz}`);
+  assert.ok(shoppers.includes('let nextId = 760500;') && shoppers.includes('nextId = 760520;') && walkerChunk(760500) === null);
+  const { RESIDENT_BLOCKS } = await import('../../waterfront/promenade/neighborhood-walks.mjs');
+  assert.ok(RESIDENT_BLOCKS.every((b) => b.walks.every(([id]) => id < LOCAL_WALKER_IDS.from)), 'the resident blocks\' walkers are never taken for a chunk\'s');
+  // -- the bike-share layer's placing, as the core's mirror has it (bike-share-layer.js replan, update, footprints)
+  assert.ok(bikeLayer.includes('const PLAN_M = 260;') && BIKE_PLAN_M === 260);
+  mirrored(bikeLayer, [
+    'function replan(position) {', 'if (!stations.length) return;', 'const chunks = stream?.liveChunks?.() ?? [];',
+    "const key = chunks.map((c) => c.key).sort().join(';') + '|' + Math.round(position.x / 64) + ',' + Math.round(position.z / 64);",
+    'if (key === planKey) return;', 'planKey = key;', 'const segments = [];', 'for (const chunk of chunks) segments.push(...chunk.segments);',
+    'for (const seg of routeSegments) if ((seg.a.x - position.x) ** 2 + (seg.a.z - position.z) ** 2 < (PLAN_M + 40) ** 2) segments.push(seg);',
+    'const near = (st) => (st.x - position.x) ** 2 + (st.z - position.z) ** 2 < PLAN_M * PLAN_M;',
+    'const plan = planBikeStations(segments, stations, { near, lengths });',
+    'const keep = new Set();', 'for (const st of plan.stations) {', 'keep.add(st.id);', 'const old = placed.get(st.id);',
+    'if (old && old.plan.file === st.file && Math.hypot(old.plan.x - st.x, old.plan.z - st.z) < 0.05) continue;',
+    '// A station whose kerb left the live chunks keeps its spot while it is still near.',
+    'for (const [id, entry] of placed) if (!keep.has(id) && !near(entry.plan))',
+    'if (frame++ % 15 === 0) replan(position);',
+    'placed: () => [...placed.values()].map((e) => e.plan),',
+    'footprints() {', 'for (const { plan: st } of placed.values()) {',
+    'const ux = Math.cos(st.yaw), uz = -Math.sin(st.yaw), n = Math.max(2, Math.ceil(st.len / 1.4));',
+    'for (let i = 0; i <= n; i++) {', 'const a = -st.len / 2 + (st.len * i) / n;',
+    "out.push({ x: st.x + ux * a, z: st.z + uz * a, reach: 1.1, kind: 'bike-share' });",
+  ], 'bike-share-layer.js', [['PLAN_M', 'BIKE_PLAN_M']]);
+  assert.ok(squash(bikeLayer).includes(squash("placed.set(st.id, { plan: st, root, lod0: undefined, lod1: undefined });")) && mirror.includes('placed.set(st.id, { plan: st });'));
+  assert.ok(bikeLayer.includes("import { planBikeStations, STATION_LENGTH_M"), 'the layer plans with the placements module the core imports');
+  // -- the patio layer's placing (patio-layer.js inWall, level, write's check, update, footprints)
+  mirrored(patioLayer, [
+    'function inWall(p) {', 'if (!blocked) return false;', 'const tx = Math.cos(-p.yaw), tz = Math.sin(-p.yaw), r = 0.15;',
+    'const n = Math.max(1, Math.ceil((p.width - 2 * r) / 0.4));', 'const a = -p.width / 2 + r + ((p.width - 2 * r) * i) / n;',
+    'if (blocked(p.x + tx * a, p.z + tz * a, r)) return true;',
+    '// Sidewalk probe: every probe on stone, within 0.35 m of the centre\'s stone top.', 'function level(p) {',
+    'if (p.floorY !== undefined) return p.floorY;', 'if (p.lane) {', 'const y = sidewalk(p.level.x, p.level.z);',
+    'return y == null ? false : y - CURB_HEIGHT;',
+    'const ys = p.probes.map((q) => sidewalk(q.x, q.z)), kerb = ys.slice(3);', 'if (kerb.some((y) => y == null)) return false;',
+    'if (inWall(p)) { walled++; return false; }', 'const y = kerb[1];',
+    'return ys.every((v) => v == null || Math.abs(v - y) < 0.35) ? y : false;',
+    'function write(position) {', 'const d2 = (p.x - position.x) ** 2 + (p.z - position.z) ** 2;', 'if (d2 > PATIO_HIDE_M ** 2) continue;',
+    'if (!placed.has(p.key) || placed.get(p.key) === false) { placed.set(p.key, level(p)); }',
+    'dirty = false;',
+    '// Failed probes are checked again on each write: curb chunks stream in as the camera moves.',
+    'if (frame++ % 60 === 0) dirty = true;',
+    'if (dirty || knocks?.moving() || (position.x - last.x) ** 2 + (position.z - last.z) ** 2 > 16) write(position);',
+    'footprints() {', 'for (const p of plan) {', 'if (placed.get(p.key) === false) continue;',
+    'const tx = Math.cos(-p.yaw), tz = Math.sin(-p.yaw), n = Math.max(1, Math.ceil(p.width / 1.2));',
+    'const a = -p.width / 2 + (p.width * i) / n;',
+    "out.push({ x: p.x + tx * a, z: p.z + tz * a, reach: Math.max(0.6, p.depth / 2) + 0.2, kind: 'patio' });",
+  ], 'patio-layer.js', [['knocks?.moving()', 'moving?.()']]);
+  assert.ok(patioLayer.includes("import { planPatios, PATIO_LOD_M, PATIO_HIDE_M } from './patio-placements.mjs';") && patioLayer.includes("import { CURB_HEIGHT } from './curbs.mjs';"));
+  assert.ok(squash(patioLayer).includes(squash('update(position) { if (disposed || !plan.length) return;')) && squash(mirror).includes(squash('update(position) { if (!plan.length) return;')));
+  // (the layer writes after the camera moves past 4 m, once dirty or while a knocked thing moves; it
+  // is dirty from the start, as its plan arrives, and once a model loads as well: the core loads none)
+  assert.equal((patioLayer.match(/dirty = true/g) ?? []).length, 4, 'the patio layer is dirtied only as it starts (its let and its plan), by its frame count and a model load');
+  assert.ok(patioLayer.includes('let plan = [], kit = null, disposed = false, dirty = true, frame = 0, lampOn = false;') && mirror.includes('let dirty = true, frame = 0, walled = 0;'));
+  assert.ok(squash(patioLayer).includes(squash("models.set(kind, { near: meshesFor(near, false), far: meshesFor(far, true) }); dirty = true;")));
+  // -- the core makes them once over its stream with main.js's sidewalk and the knockables, steps
+  // them after the F line's riders, lists them among its guests, and updates the layers after the tick
+  inOrder(core, [
+    'const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, residents);',
+    'crossings?.reset();',
+    'walkersMade = people?.walkers && sides ? people.walkers({ stream: sides, world, routeSegments: curbs.segments, apronHeight: forecourt?.height,',
+    'sidewalk: (x, z) => routeStoneTop(x, z) ?? sides.stoneTop(x, z), moving: () => knocks.moving() }) : null;',
+    'streetWalkers = crowd ? walkersMade : null;', 'streetWalkers?.reset();', 'residents = NO_ONE;',
+    'stepTransit();', 'residents = streetWalkers ? streetWalkers.step(car, DT) : NO_ONE;',
+    'if (crowd) hearFootsteps();', 'streetWalkers?.frame(car);',
+  ], 'drive-core.mjs');
+  inOrder(mirror, [
+    'const fixtures = () => [...docks.footprints(), ...patios.footprints()];',
+    'const walkers = createNeighborhoodWalkers(stream, world, { apronHeight, fixtures });',
+    'people = walkers.step(car, car, null, dt).filter((p) => held(p.id));',
+    'nearby: (point) => walkers.nearby(point).filter((o) => held(o.id)),',
+    'docks.update(position);', 'patios.update(position);',
+  ], 'core/walkers.mjs');
+  assert.deepEqual(missed, [], 'lines of the game, its layers or the core that have moved');
 });
 
 test('the side streets\' kerbs are still streamed round the cab, felt by its tyres and drawn as roadside.js and main.js have them', () => {

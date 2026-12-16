@@ -2525,6 +2525,31 @@ var FogCityDriveCore = (function(exports) {
 		for (const c of circles) if (boxCirclePush(box.x, box.z, fx, fz, rx, rz, box.hl, box.hw, c)) return true;
 		return false;
 	}
+	/** Push a circle out of an oriented box, or null when apart. */
+	function circleBoxPush(x, z, r, b) {
+		const fx = dsin(b.heading);
+		const fz = -dcos(b.heading);
+		const rx = -fz;
+		const rz = fx;
+		const p = boxCirclePush(b.x, b.z, fx, fz, rx, rz, b.hl, b.hw, {
+			x,
+			z,
+			r,
+			person: false
+		});
+		return p ? [-p[0], -p[1]] : null;
+	}
+	/** Does a circle overlap any of the boxes? */
+	function circleInBoxes(x, z, r, boxes) {
+		for (const b of boxes) {
+			const dx = b.x - x;
+			const dz = b.z - z;
+			const lim = b.hl + b.hw + r;
+			if (dx * dx + dz * dz > lim * lim) continue;
+			if (circleBoxPush(x, z, r, b)) return true;
+		}
+		return false;
+	}
 	//#endregion
 	//#region src/sim/vehicle-contacts.ts
 	/**
@@ -2861,6 +2886,16 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function spinKick(mass, k2, ox, oz, jx, jz) {
 		return clamp$17(CAR.spinGain * (-oz * jx + ox * jz) / (mass * k2), -CAR.maxSpinKick, CAR.maxSpinKick);
+	}
+	/** The car's collision rectangle. */
+	function carBox(c) {
+		return {
+			x: c.x,
+			z: c.z,
+			heading: c.heading,
+			hl: CAR.halfLength,
+			hw: CAR.halfWidth
+		};
 	}
 	/** Three circles covering the car, for other bodies that treat it as an obstacle. */
 	function carCircles(c) {
@@ -6943,8 +6978,8 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/embarcadero/terminal-plaza.mjs
 	var metre = .23;
-	var point$1 = ([u, v]) => [-780 + u * metre, -1020 + v * metre];
-	var ring$1 = (points) => points.map(point$1);
+	var point$2 = ([u, v]) => [-780 + u * metre, -1020 + v * metre];
+	var ring$1 = (points) => points.map(point$2);
 	var fills = [];
 	function area(kind, points) {
 		const shape = {
@@ -12275,6 +12310,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/street-furniture-plan.mjs
+	var CURB_TOP_LIFT = .16;
 	/** Footprint (x across the model, y height, z depth; metres) and draw distance of each kind. */
 	var FURNITURE_KINDS = Object.freeze({
 		hydrant: {
@@ -12328,7 +12364,7 @@ var FogCityDriveCore = (function(exports) {
 			priority: 4
 		}
 	});
-	Object.freeze({
+	var FURNITURE_RULES = Object.freeze({
 		runGapM: 1,
 		cornerGapM: 8,
 		joinM: 1.5,
@@ -12353,6 +12389,90 @@ var FogCityDriveCore = (function(exports) {
 		medianM: 16,
 		clearM: 1.2
 	});
+	/** FNV-1a of a string, as a number in [0, 1). */
+	function hash01$1(text) {
+		let h = 2166136261;
+		for (let i = 0; i < text.length; i++) {
+			h ^= text.charCodeAt(i);
+			h = Math.imul(h, 16777619);
+		}
+		return (h >>> 0) / 4294967296;
+	}
+	var sideOf = (seg) => seg.side ?? (seg.dx * seg.a.nz - seg.dz * seg.a.nx >= 0 ? 1 : -1);
+	/** Group strips into runs per street side, sorted along the street. */
+	function sidewalkRuns(segments, rules = FURNITURE_RULES) {
+		const groups = /* @__PURE__ */ new Map();
+		for (const seg of segments) {
+			const s0 = Math.min(seg.a.s, seg.b.s), s1 = Math.max(seg.a.s, seg.b.s);
+			if (!(s1 > s0)) continue;
+			const key = seg.edge + "|" + sideOf(seg);
+			const rec = {
+				seg,
+				s0,
+				s1,
+				rev: seg.b.s < seg.a.s
+			};
+			const list = groups.get(key);
+			if (list) list.push(rec);
+			else groups.set(key, [rec]);
+		}
+		const runs = [];
+		for (const [key, list] of [...groups].sort((p, q) => p[0] < q[0] ? -1 : p[0] > q[0] ? 1 : 0)) {
+			list.sort((p, q) => p.s0 - q.s0);
+			let run = null;
+			const mine = [];
+			for (const rec of list) {
+				if (run && rec.s0 - run.s1 <= rules.runGapM) {
+					run.parts.push(rec);
+					run.s1 = Math.max(run.s1, rec.s1);
+					continue;
+				}
+				run = {
+					key,
+					edge: rec.seg.edge,
+					side: sideOf(rec.seg),
+					parts: [rec],
+					s0: rec.s0,
+					s1: rec.s1
+				};
+				mine.push(run);
+			}
+			mine.forEach((r, i) => {
+				r.gapBefore = i ? r.s0 - mine[i - 1].s1 : Infinity;
+				r.gapAfter = i < mine.length - 1 ? mine[i + 1].s0 - r.s1 : Infinity;
+				r.width = Math.min(...r.parts.map((p) => p.seg.width));
+				runs.push(r);
+			});
+		}
+		return runs;
+	}
+	/** Point on a run at arc length s and `across` metres from the kerb, with the stone top and axes. */
+	function runPoint(run, s, across) {
+		const parts = run.parts;
+		let lo = 0, hi = parts.length - 1;
+		while (lo < hi) {
+			const mid = lo + hi + 1 >> 1;
+			if (parts[mid].s0 <= s) lo = mid;
+			else hi = mid - 1;
+		}
+		const { seg, s0, s1, rev } = parts[lo];
+		const tt = Math.min(1, Math.max(0, (s - s0) / (s1 - s0))), t = rev ? 1 - tt : tt;
+		const { a, b } = seg;
+		const nx0 = a.nx + (b.nx - a.nx) * t, nz0 = a.nz + (b.nz - a.nz) * t, nl = Math.hypot(nx0, nz0) || 1;
+		const nx = nx0 / nl, nz = nz0 / nl;
+		const u = Math.min(Math.max(across, 0), seg.width);
+		const kerbY = a.y + (b.y - a.y) * t, backY = a.outerY + (b.outerY - a.outerY) * t;
+		return {
+			x: a.x + (b.x - a.x) * t + nx * u,
+			z: a.z + (b.z - a.z) * t + nz * u,
+			y: kerbY + (backY - kerbY) * (u / seg.width) + CURB_TOP_LIFT,
+			nx,
+			nz,
+			width: seg.width
+		};
+	}
+	/** yaw so that a model with its front at local -Z faces (fx, fz). */
+	var yawFacing = (fx, fz) => Math.atan2(-fx, -fz);
 	//#endregion
 	//#region waterfront/fleet-tiers.mjs
 	var EV_BASES = /* @__PURE__ */ new Map([["bay-fastback", "sedan"], ["bay-crossover", "utility-suv"]]);
@@ -13842,8 +13962,8 @@ var FogCityDriveCore = (function(exports) {
 		3828586
 	].map(lin$1);
 	STREET_COLORS.map((hex) => lin$1(parseInt(hex.slice(1), 16)));
-	var reserved = new Set(NB_EMBARCADERO);
-	var bothKerbsReserved = (edge) => reserved.has(edge.id);
+	var reserved$1 = new Set(NB_EMBARCADERO);
+	var bothKerbsReserved = (edge) => reserved$1.has(edge.id);
 	var indexCache = /* @__PURE__ */ new WeakMap();
 	function sharedRoadIndex(roads) {
 		let index = indexCache.get(roads);
@@ -19550,7 +19670,7 @@ var FogCityDriveCore = (function(exports) {
 		1.33
 	];
 	var STOP_BUFFER = 1.1;
-	function point(j, l, t, d) {
+	function point$1(j, l, t, d) {
 		return {
 			x: j.x + l.ox + l.ux * t - l.uz * d,
 			z: j.z + l.oz + l.uz * t + l.ux * d
@@ -19579,9 +19699,9 @@ var FogCityDriveCore = (function(exports) {
 				.65,
 				1.85
 			]) {
-				const offset = side * (l.half + extra), lip = point(j, l, mid, offset);
+				const offset = side * (l.half + extra), lip = point$1(j, l, mid, offset);
 				for (const metres of [19 + 4 * i + 5 * n, 13.5]) {
-					const away = point(j, l, mid + metres, offset);
+					const away = point$1(j, l, mid + metres, offset);
 					if (clearWalk(world, curbs, roadside, lip, away, true)) return {
 						lip,
 						away
@@ -21544,7 +21664,7 @@ var FogCityDriveCore = (function(exports) {
 		return w.track >= 0 ? state.tracks[w.track] : (w.exit ?? w.spot).track;
 	}
 	/** NaN where nobody can stand (a building, the bay, far off the frame), else the spot's lateral u. */
-	function walkable(state, track, x, z, hint) {
+	function walkable$1(state, track, x, z, hint) {
 		if (solidAt(state.world, x, z, BODY_R)) return NaN;
 		const q = frameProject(track.frame, x, z, hint, 14);
 		return q.u > -6 && q.u < 24.35 ? q.u : NaN;
@@ -21575,7 +21695,7 @@ var FogCityDriveCore = (function(exports) {
 		]) {
 			const ca = Math.cos(a), sa = Math.sin(a), dx = (rx * ca - v.fx * sa) * k, dz = (rz * ca - v.fz * sa) * k;
 			const x = w.x + dx * d, z = w.z + dz * d;
-			const u = walkable(state, track, x, z, w.s);
+			const u = walkable$1(state, track, x, z, w.s);
 			if (Number.isNaN(u)) continue;
 			if (sweepClearance(v, x, z) < PROFILE.margin + .15) continue;
 			if (others.some((o) => o !== w && Math.hypot((o.dodge ? o.dodge.tx : o.x) - x, (o.dodge ? o.dodge.tz : o.z) - z) < .6)) continue;
@@ -21636,7 +21756,7 @@ var FogCityDriveCore = (function(exports) {
 		let best = null;
 		for (let r = .5; r <= 4.5 && !(best && best.cost <= r); r += .5) for (let i = 0; i < 12; i++) {
 			const a = i * Math.PI / 6, x = w.x + Math.cos(a) * r, z = w.z + Math.sin(a) * r;
-			if (boxDistance$1(x, z, car.x, car.z, fx, fz, CAR.halfLength, CAR.halfWidth) < PROFILE.override + .35 || Number.isNaN(walkable(state, track, x, z, w.s))) continue;
+			if (boxDistance$1(x, z, car.x, car.z, fx, fz, CAR.halfLength, CAR.halfWidth) < PROFILE.override + .35 || Number.isNaN(walkable$1(state, track, x, z, w.s))) continue;
 			const cost = r + (v.paths.length && sweepClearance(v, x, z) < PROFILE.margin ? 1.5 : 0);
 			if (!best || cost < best.cost) best = {
 				x,
@@ -31121,6 +31241,975 @@ var FogCityDriveCore = (function(exports) {
 			intersections
 		};
 	}
+	//#endregion
+	//#region waterfront/south-waterfront/ferry-hall-plan.mjs
+	var floor = .18;
+	var backDoor = 50.81;
+	var rampEnd = 52.25;
+	//#endregion
+	//#region waterfront/promenade/ferry-shoppers.mjs
+	var ferry = ferryTransform();
+	var firstPair = 760565;
+	var cos = Math.cos(ferry.rotationY);
+	var sin = Math.sin(ferry.rotationY);
+	var yaw = (dx, dz) => Math.atan2(dx, -dz) - ferry.rotationY;
+	function point(x, z, pause = 0, dx = 0, dz = 0) {
+		return {
+			x,
+			z,
+			pause,
+			facing: pause ? yaw(dx, dz) : null
+		};
+	}
+	function visitors() {
+		const people = [];
+		let nextId = 760500;
+		function add(path, start, pace, role = "market shopper") {
+			const id = nextId++;
+			const from = path[start], next = (start + 1) % path.length;
+			const heading = from.facing ?? yaw(path[next].x - from.x, path[next].z - from.z);
+			people.push({
+				path,
+				next,
+				pace,
+				x: from.x,
+				z: from.z,
+				wait: from.pause,
+				facing: from.facing,
+				person: {
+					id,
+					role,
+					type: "walker",
+					v: 0,
+					heading,
+					tote: pace > 0 && id % 3 === 1
+				}
+			});
+		}
+		const entry = [
+			point(-3.6, -11.2, 3, -1, 0),
+			point(-1.3, -8.4),
+			point(-.91, .2),
+			point(-.91, 2.8),
+			point(-1.57, 6.9),
+			point(-1.12, 19.6),
+			point(-1.12, 35),
+			point(-.91, 48.5),
+			point(-.91, 53),
+			point(-1.7, 55.8, 6, -.25, 1),
+			point(0, 56.8),
+			point(.9, 55.8),
+			point(.91, 53),
+			point(.91, 48.5),
+			point(1.12, 35),
+			point(1.12, 14),
+			point(1.5, 6.2),
+			point(.9, 2.7),
+			point(.9, .3),
+			point(1.3, -8.7),
+			point(3.8, -11.6, 5, 1, 0),
+			point(3.8, -13),
+			point(1.3, -13.8),
+			point(-2.5, -13.5),
+			point(-3.6, -12.6)
+		];
+		for (const start of [
+			0,
+			2,
+			4,
+			5,
+			6,
+			9,
+			13,
+			15,
+			16,
+			19
+		]) add(entry, start, 1.1 + start % 4 * .08);
+		nextId = 760520;
+		const aisle = [...[
+			-87,
+			-69,
+			-42,
+			-28,
+			-12,
+			6,
+			29,
+			48,
+			71,
+			87
+		].map((x, i) => point(x, 26 + .32 * Math.sin(i * 4))), ...[
+			87,
+			64,
+			50,
+			24,
+			13,
+			-5,
+			-22,
+			-41,
+			-67,
+			-87
+		].map((x, i) => point(x, 28 + .31 * Math.cos(i * 2)))];
+		for (let i = 0; i < aisle.length; i++) add(aisle, i, 1.05 + i * 7 % 6 * .085);
+		nextId = 760545;
+		for (const side of [-1, 1]) for (const [i, x] of [
+			-72,
+			-48,
+			-23,
+			15,
+			32,
+			56,
+			72
+		].entries()) {
+			const direction = i % 2 ? -1 : 1;
+			const z = 27 + side * 2.8, to = x + direction * 8;
+			add([
+				point(x, z, 4 + i, 0, side),
+				point(x + direction * .8, z - side * .55),
+				point(to, z, 9 - i, .3, side),
+				point(to - direction * .8, z - side * .6)
+			], (i + (side > 0 ? 1 : 0)) % 4, .86 + i * .043);
+		}
+		nextId = firstPair;
+		for (const [x, z] of [
+			[-8, 24.15],
+			[17, 29.8],
+			[-32, 29.6],
+			[44, 24.2],
+			[8, -3],
+			[-5.5, -1]
+		]) for (const side of [-1, 1]) add([point(x + side * .66, z, Infinity, -side, .2)], 0, 0);
+		nextId = 760595;
+		for (const x of [
+			-16,
+			-8,
+			24,
+			8,
+			16
+		]) {
+			const behind = x !== 16;
+			add([point(x + .57, behind ? 32.39 : 21.61, Infinity, -.3, behind ? -1 : 1)], 0, 0, "market vendor");
+		}
+		return people;
+	}
+	function advance(w, people, player, occupied, dt) {
+		const p = w.person;
+		let goal = w.path[w.next];
+		if (!goal.pause && Math.hypot(goal.x - w.x, goal.z - w.z) < .4 * w.pace) {
+			w.next = (w.next + 1) % w.path.length;
+			goal = w.path[w.next];
+		}
+		const dx = goal.x - w.x, dz = goal.z - w.z;
+		const heading = w.wait > .55 ? w.facing : yaw(dx, dz);
+		const turn = Math.atan2(Math.sin(heading - p.heading), Math.cos(heading - p.heading));
+		p.heading += Math.sign(turn) * Math.min(Math.abs(turn), 3.2 * dt);
+		if (w.wait > 0) {
+			p.v = 0;
+			p.mode = "pause";
+			w.wait -= dt;
+			return;
+		}
+		const ux = Math.sin(p.heading + ferry.rotationY), uz = -Math.cos(p.heading + ferry.rotationY);
+		const stopDistance = goal.pause ? Math.hypot(dx, dz) : Infinity;
+		let room = stopDistance;
+		function yieldTo(x, z, margin) {
+			const along = x * ux + z * uz;
+			const across = z * ux - x * uz;
+			if (along > 0 && Math.abs(across) < margin) room = Math.min(room, Math.max(0, along - Math.sqrt(margin * margin - across * across)));
+		}
+		if (player) yieldTo(player.x - w.x, player.z - w.z, .83);
+		const crossing = (27 - w.z) * uz - 2.4;
+		const approach = Math.abs(w.x) < 2 && Math.abs(uz) > .99 && crossing > -.01 && crossing < 2;
+		for (const other of people) {
+			if (other === w) continue;
+			if (approach && other.path !== w.path && Math.abs(other.z - 27) < 1.4) {
+				const ahead = Math.sin(other.person.heading + ferry.rotationY) > 0 ? w.x - other.x : other.x - w.x;
+				if (ahead > -.9 && ahead < 5 + crossing * 1.5) room = Math.min(room, Math.max(0, crossing));
+			}
+			if (Math.abs(w.x - other.x) > 2 || Math.abs(w.z - other.z) > 2) continue;
+			yieldTo(other.x - w.x, other.z - w.z, .82);
+		}
+		const target = Math.min(w.pace, Math.sqrt(3 * room));
+		const v = p.v + Math.max(-2.4 * dt, Math.min(1.4 * dt, target - p.v));
+		let move = Math.min(v * dt, room);
+		if (w.z < 0 && occupied(...ferry.toWorld(w.x + ux * move, w.z + uz * move))) move = 0;
+		p.v = move / dt;
+		p.mode = move > 0 ? "walk" : "wait";
+		w.x += ux * move;
+		w.z += uz * move;
+		if (move === stopDistance) {
+			w.next = (w.next + 1) % w.path.length;
+			w.wait = goal.pause;
+			w.facing = goal.facing;
+		}
+	}
+	function createFerryShoppers(world, apronHeight) {
+		const grade = meshGroundHeight(world, ferry.x, ferry.z);
+		let shoppers, elapsed = 0;
+		function reset() {
+			shoppers = null;
+			elapsed = 0;
+		}
+		function step(focus, player, occupied, dt, visible) {
+			if (Math.hypot(focus.x - ferry.x, focus.z - ferry.z) > 160 || !(dt > 0)) return;
+			shoppers ??= visitors();
+			elapsed += dt;
+			const walker = player && Math.abs(player.y - grade) < 2 ? {
+				x: (player.x - ferry.x) * cos - (player.z - ferry.z) * sin,
+				z: (player.x - ferry.x) * sin + (player.z - ferry.z) * cos
+			} : null;
+			const depth = (focus.x - ferry.x) * sin + (focus.z - ferry.z) * cos;
+			for (const shopper of shoppers) {
+				advance(shopper, shoppers, walker, occupied, dt);
+				if (depth < 1.68 && shopper.z >= 23 && Math.abs(shopper.x) > 7) continue;
+				const p = shopper.person;
+				if (p.role === "market vendor") {
+					const serving = walker && Math.hypot(walker.x - shopper.x, walker.z - shopper.z) < 3;
+					p.chat = Boolean(serving && (elapsed + p.id * 2.3) % 6 < 2.8);
+				} else if (!shopper.pace) {
+					const pair = Math.floor((p.id - firstPair) / 2);
+					const half = 2.8 + .35 * (pair % 4);
+					p.mode = "talk";
+					p.chat = Math.floor((elapsed + pair * 1.7) / half) % 2 === p.id % 2;
+				}
+				[p.x, p.z] = ferry.toWorld(shopper.x, shopper.z);
+				if (shopper.z < -7) p.y = apronHeight?.(p.x, p.z) ?? meshGroundHeight(world, p.x, p.z);
+				else if (shopper.z > 50.81) {
+					const rise = Math.max(0, (rampEnd - shopper.z) / (rampEnd - backDoor));
+					p.y = grade + floor * rise;
+				} else p.y = grade + (shopper.z < 1.68 ? .17 : floor);
+				p.visible ||= !occupied(p.x, p.z);
+				if (p.visible) visible.push(p);
+			}
+		}
+		return {
+			reset,
+			step
+		};
+	}
+	//#endregion
+	//#region waterfront/promenade/neighborhood-walks.mjs
+	var RESIDENT_BLOCKS = [
+		{
+			street: "Columbus Ave",
+			center: [-1440, -526],
+			chunks: [
+				[-22, -8],
+				[-23, -8],
+				[-23, -9],
+				[-24, -9],
+				[-24, -10]
+			],
+			walks: [
+				[
+					760410,
+					"c4295000",
+					1,
+					13,
+					24
+				],
+				[
+					760411,
+					"c4295000",
+					-1,
+					14,
+					24
+				],
+				[
+					760412,
+					"c4295000",
+					-1,
+					27,
+					35
+				],
+				[
+					760413,
+					"c4296000",
+					1,
+					0,
+					13
+				]
+			]
+		},
+		{
+			street: "Castro St",
+			center: [-3629, 3970],
+			chunks: [
+				[-57, 61],
+				[-57, 62],
+				[-57, 63]
+			],
+			walks: [
+				[
+					760420,
+					"c3791000",
+					-1,
+					26,
+					33
+				],
+				[
+					760421,
+					"c3791000",
+					1,
+					14,
+					19
+				],
+				[
+					760422,
+					"c3791000",
+					-1,
+					0,
+					12
+				],
+				[
+					760423,
+					"c3792000",
+					1,
+					52,
+					62
+				]
+			]
+		},
+		{
+			street: "Hayes St",
+			center: [-2690, 2080],
+			chunks: [
+				[-42, 32],
+				[-43, 32],
+				[-44, 32]
+			],
+			walks: [
+				[
+					760430,
+					"c6816000",
+					-1,
+					16,
+					23
+				],
+				[
+					760431,
+					"c6816000",
+					1,
+					16,
+					34
+				],
+				[
+					760432,
+					"c6816000",
+					-1,
+					26,
+					40
+				],
+				[
+					760433,
+					"c6817000",
+					1,
+					0,
+					13
+				]
+			]
+		},
+		{
+			street: "Irving St",
+			center: [-7352, 3545],
+			chunks: [
+				[-114, 55],
+				[-115, 55],
+				[-116, 55],
+				[-117, 55]
+			],
+			walks: [
+				[
+					760440,
+					"c7295000",
+					-1,
+					0,
+					8
+				],
+				[
+					760441,
+					"c7295000",
+					-1,
+					17,
+					26
+				],
+				[
+					760442,
+					"c7295000",
+					1,
+					5,
+					26
+				],
+				[
+					760443,
+					"c7296000",
+					1,
+					0,
+					22
+				]
+			]
+		}
+	];
+	var OFFSET = 1.25;
+	var RADIUS = .32;
+	function sidewalkPoint(sample, offset) {
+		return [sample.x + offset * sample.nx, sample.z + offset * sample.nz];
+	}
+	function sidewalkPath(segments, offset) {
+		const line = [segments[0].a, ...segments.map((s) => s.b)].map((p) => sidewalkPoint(p, offset));
+		return makePath(line.map((p) => p[0]), line.map((p) => p[1]));
+	}
+	function walkable(world, segments, x, z) {
+		const y = stoneTopIn(segments, x, z);
+		return y !== null && !circleBlockedBand(world, x, z, .52, y + .12, y + 1.9) && !propsNear(world, x, z, 2).some((p) => Math.hypot(p.x - x, p.z - z) < p.r + .55);
+	}
+	var reserved = new Set(RESIDENT_BLOCKS.flatMap((b) => b.walks.map(([, edge]) => edge)));
+	function localRoutes(chunk, world) {
+		const walks = [];
+		const runs = sidewalkRuns(chunk.segments).filter((r) => !reserved.has(r.edge) && r.parts.length >= 7);
+		runs.sort((a, b) => b.parts.length - a.parts.length);
+		for (const run of runs) {
+			const offset = 1.35 + .42 * hash01$1(chunk.key + "/" + run.key);
+			let best = [], clear = [];
+			for (const { seg } of run.parts) {
+				const [ax, az] = sidewalkPoint(seg.a, offset);
+				const [bx, bz] = sidewalkPoint(seg.b, offset);
+				const n = Math.ceil(Math.hypot(bx - ax, bz - az) / .4), strip = [seg];
+				let ok = n > 0;
+				for (let i = 0; ok && i <= n; i++) ok = walkable(world, strip, ax + (bx - ax) * i / n, az + (bz - az) * i / n);
+				if (ok) {
+					clear.push(seg);
+					if (clear.length > best.length) best = clear;
+				} else clear = [];
+			}
+			if (best.length < 7) continue;
+			const segments = best.slice(1, -1);
+			const path = sidewalkPath(segments, offset);
+			if (path.len < 12) continue;
+			const id = 1e7 + 2 * ((chunk.cx + 512) * 1024 + chunk.cz + 512) + walks.length;
+			walks.push({
+				id,
+				segments,
+				path
+			});
+			if (walks.length === 2) break;
+		}
+		return walks;
+	}
+	function residentRoutes(block, stream, world) {
+		const loaded = new Map(stream.liveChunks().map((chunk) => [chunk.key, chunk]));
+		const strips = block.chunks.flatMap(([cx, cz]) => (loaded.get(cx + "," + cz) ?? stream.inspectChunk(cx, cz)).segments);
+		const routes = [];
+		for (const [id, edge, side, first, last] of block.walks) {
+			const segments = strips.filter((s) => s.edge === edge && s.side === side && s.k >= first && s.k <= last).sort((a, b) => a.k - b.k);
+			if (segments.length !== last - first + 1) continue;
+			const path = sidewalkPath(segments, OFFSET);
+			let clear = true;
+			for (let i = 0; i <= Math.ceil(path.len / .4); i++) {
+				const { x, z } = pathPoint(path, Math.min(path.len, i * .4));
+				if (!walkable(world, segments, x, z)) {
+					clear = false;
+					break;
+				}
+			}
+			if (clear) routes.push({
+				id,
+				segments,
+				path
+			});
+		}
+		return routes;
+	}
+	function start$1(route, elapsed = 0) {
+		const { id, path } = route;
+		const pace = .98 + .12 * (id % 5);
+		const fraction = .18 + .62 * (id * 17 % 23) / 22;
+		const offset = id % 2 ? fraction : 2 - fraction;
+		const phase = (path.len * offset + pace * elapsed) % (2 * path.len);
+		const distance = Math.min(phase, 2 * path.len - phase);
+		const { x, z, tx, tz } = pathPoint(route.path, distance);
+		const direction = phase < path.len ? 1 : -1;
+		return {
+			route,
+			distance,
+			direction,
+			wait: 0,
+			pace,
+			fixtures: null,
+			person: {
+				id,
+				x,
+				z,
+				y: stoneTopIn(route.segments, x, z),
+				v: 0,
+				heading: Math.atan2(tx * direction, -tz * direction),
+				role: "neighborhood resident",
+				type: "walker",
+				mode: "walk",
+				visible: false
+			}
+		};
+	}
+	function obstructed(w, x, z) {
+		return w.fixtures.some((f) => (x - f.x) ** 2 + (z - f.z) ** 2 < (f.reach + RADIUS + .12) ** 2);
+	}
+	function turnAround(w) {
+		w.direction *= -1;
+		w.wait = .9 + .27 * (w.person.id % 5);
+	}
+	function createNeighborhoodWalkers(stream, world, { apronHeight, fixtures } = {}) {
+		const shoppers = createFerryShoppers(world, apronHeight);
+		const districts = RESIDENT_BLOCKS.map((block) => ({
+			block,
+			walks: null
+		}));
+		let visible = [], elapsed = 0, locals = /* @__PURE__ */ new WeakMap();
+		let surroundings = [], refreshAt = 0;
+		function reset() {
+			shoppers.reset();
+			elapsed = 0;
+			refreshAt = 0;
+			surroundings = [];
+			locals = /* @__PURE__ */ new WeakMap();
+			for (const district of districts) if (district.walks) district.walks = district.walks.map((w) => start$1(w.route));
+			visible = [];
+		}
+		function step(focus, car, player, dt) {
+			visible = [];
+			const bodies = [carBox(car)];
+			const occupied = (x, z) => circleInBoxes(x, z, .47, bodies) || player && Math.hypot(player.x - x, player.z - z) < .72;
+			const active = [];
+			let planned = false;
+			for (const chunk of stream?.liveChunks() ?? []) {
+				if (!chunk.segments.length || !stream.isShown(chunk.key)) continue;
+				if (!locals.has(chunk)) {
+					if (planned) continue;
+					planned = true;
+					locals.set(chunk, localRoutes(chunk, world).map((route) => start$1(route, elapsed)));
+				}
+				active.push(...locals.get(chunk));
+			}
+			elapsed += dt;
+			for (const district of districts) {
+				const { block } = district;
+				if (Math.abs(focus.x - block.center[0]) > 190 || Math.abs(focus.z - block.center[1]) > 190) {
+					if (district.active) for (const w of district.walks) w.person.visible = false;
+					district.active = false;
+					continue;
+				}
+				district.active = true;
+				district.walks ??= residentRoutes(block, stream, world).map((route) => start$1(route));
+				active.push(...district.walks);
+			}
+			const refresh = active.length && fixtures && elapsed >= refreshAt;
+			if (refresh) {
+				surroundings = fixtures().filter((f) => Math.abs(f.x - focus.x) < 350 && Math.abs(f.z - focus.z) < 350);
+				refreshAt = elapsed + 1;
+			}
+			for (const w of active) {
+				const { person, route } = w;
+				if (refresh || !w.fixtures) w.fixtures = surroundings.filter((f) => Math.abs(f.x - person.x) < 7 && Math.abs(f.z - person.z) < 7);
+				if (obstructed(w, person.x, person.z)) {
+					person.visible = false;
+					continue;
+				}
+				if (!person.visible && occupied(person.x, person.z)) continue;
+				person.visible = true;
+				visible.push(person);
+				const speed = person.v;
+				person.v = 0;
+				if (w.wait > 0) {
+					const p = pathPoint(route.path, w.distance);
+					const yaw = Math.atan2(p.tx * w.direction, -p.tz * w.direction) - person.heading;
+					const turn = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+					person.heading += Math.sign(turn) * Math.min(Math.abs(turn), 3.6 * dt);
+					w.wait -= dt;
+					continue;
+				}
+				let room = w.direction > 0 ? route.path.len - w.distance : w.distance;
+				let turnaround = false;
+				const close = (p) => p && Math.abs(p.x - person.x) < 5 && Math.abs(p.z - person.z) < 5;
+				if (w.fixtures.length || close(car) || close(player)) for (let ahead = .12; ahead < Math.min(room, .85); ahead += .12) {
+					const probe = pathPoint(route.path, w.distance + w.direction * ahead);
+					const fixed = obstructed(w, probe.x, probe.z);
+					if (fixed || occupied(probe.x, probe.z)) {
+						room = ahead - .12;
+						turnaround = fixed && room === 0;
+						break;
+					}
+				}
+				const target = Math.min(w.pace, Math.sqrt(3 * room));
+				const pace = speed + Math.max(-2.4 * dt, Math.min(1.5 * dt, target - speed));
+				const distance = Math.min(route.path.len, Math.max(0, w.distance + w.direction * Math.min(room, pace * dt)));
+				const p = pathPoint(route.path, distance);
+				if (obstructed(w, p.x, p.z)) {
+					turnAround(w);
+					continue;
+				}
+				if (occupied(p.x, p.z)) continue;
+				person.v = dt > 0 ? Math.abs(distance - w.distance) / dt : 0;
+				person.x = p.x;
+				person.z = p.z;
+				person.y = stoneTopIn(route.segments, p.x, p.z);
+				person.heading = Math.atan2(p.tx * w.direction, -p.tz * w.direction);
+				w.distance = distance;
+				if (turnaround || distance === 0 || distance === route.path.len) turnAround(w);
+			}
+			shoppers.step(focus, player, occupied, dt, visible);
+			return visible;
+		}
+		function nearby(point) {
+			return visible.filter((p) => Math.abs(p.x - point.x) < 7 && Math.abs(p.z - point.z) < 7).map((p) => ({
+				id: p.id,
+				x: p.x,
+				z: p.z,
+				r: RADIUS,
+				person: true
+			}));
+		}
+		return {
+			step,
+			reset,
+			nearby
+		};
+	}
+	//#endregion
+	//#region waterfront/bike-share-placements.mjs
+	var BIKE_SHARE_RULES = Object.freeze({
+		snapM: 22,
+		depthM: 2.1,
+		kerbGapM: .12,
+		endClearM: 2,
+		minWidthM: 2.3,
+		gapM: 1.5,
+		medianM: 16
+	});
+	/** Station GLB per size (file stem; add .glb or _lod1.glb) and plate length (bike-share.json lengthM). */
+	var STATION_FILES = Object.freeze({
+		8: "bike-station-08",
+		12: "bike-station-12",
+		19: "bike-station-19"
+	});
+	var STATION_LENGTH_M = Object.freeze({
+		8: 7.52,
+		12: 10.72,
+		19: 16.32
+	});
+	/** The station file for a dock count: up to 10 docks the 8, up to 15 the 12, more the 19. */
+	var stationSize = (docks) => docks <= 10 ? 8 : docks <= 15 ? 12 : 19;
+	function planBikeStations(segments, stations, { rules = BIKE_SHARE_RULES, lengths = STATION_LENGTH_M, near = null } = {}) {
+		const runs = sidewalkRuns(segments, FURNITURE_RULES).filter((run) => run.width >= rules.minWidthM);
+		const placed = [], skipped = {
+			noKerb: 0,
+			shortRun: 0,
+			overlap: 0,
+			median: 0
+		};
+		const backOf = (seg) => ({
+			x: (seg.a.x + seg.b.x) / 2 + seg.a.nx * seg.width,
+			z: (seg.a.z + seg.b.z) / 2 + seg.a.nz * seg.width,
+			nx: seg.a.nx,
+			nz: seg.a.nz
+		});
+		const backs = segments.map((seg) => ({
+			seg,
+			...backOf(seg)
+		}));
+		const medians = /* @__PURE__ */ new Map();
+		const isMedian = (run) => {
+			if (!medians.has(run)) medians.set(run, run.parts.some(({ seg }) => {
+				const p = backOf(seg);
+				return backs.some((o) => o.seg.edge !== seg.edge || o.seg.side !== seg.side ? o.nx * p.nx + o.nz * p.nz < -.5 && (o.x - p.x) * p.nx + (o.z - p.z) * p.nz > -.5 && (o.x - p.x) ** 2 + (o.z - p.z) ** 2 < rules.medianM ** 2 : false);
+			}));
+			return medians.get(run);
+		};
+		const list = [...stations].sort((p, q) => String(p.id) < String(q.id) ? -1 : String(p.id) > String(q.id) ? 1 : 0);
+		for (const st of list) {
+			if (near && !near(st)) continue;
+			const size = stationSize(st.capacity ?? st.size ?? 12), len = lengths[size];
+			let best = null;
+			for (const run of runs) for (const part of run.parts) {
+				const { a, b } = part.seg, ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez;
+				if (!l2) continue;
+				const t = Math.min(1, Math.max(0, ((st.x - a.x) * ex + (st.z - a.z) * ez) / l2));
+				const d2 = (st.x - a.x - ex * t) ** 2 + (st.z - a.z - ez * t) ** 2;
+				if (!best || d2 < best.d2) best = {
+					run,
+					d2,
+					s: a.s + (b.s - a.s) * t
+				};
+			}
+			if (!best || best.d2 > rules.snapM ** 2) {
+				skipped.noKerb++;
+				continue;
+			}
+			if (isMedian(best.run)) {
+				skipped.median++;
+				continue;
+			}
+			const { run } = best, lo = run.s0 + rules.endClearM + len / 2, hi = run.s1 - rules.endClearM - len / 2;
+			if (lo > hi) {
+				skipped.shortRun++;
+				continue;
+			}
+			const s = Math.min(hi, Math.max(lo, best.s));
+			if (placed.some((o) => o.run === run && Math.abs(o.s - s) < (o.len + len) / 2 + rules.gapM)) {
+				skipped.overlap++;
+				continue;
+			}
+			const across = rules.kerbGapM + rules.depthM / 2;
+			const p = runPoint(run, s, across), e0 = runPoint(run, s - len / 2, across), e1 = runPoint(run, s + len / 2, across);
+			const yaw = yawFacing(p.nx, p.nz);
+			const tilt = (Math.sign((e1.x - e0.x) * Math.cos(yaw) - (e1.z - e0.z) * Math.sin(yaw)) || 1) * Math.atan2(e1.y - e0.y, len);
+			placed.push({
+				id: String(st.id),
+				file: STATION_FILES[size],
+				size,
+				len,
+				x: p.x,
+				y: (e0.y + e1.y) / 2,
+				z: p.z,
+				yaw,
+				tilt,
+				run,
+				s,
+				edge: run.edge
+			});
+		}
+		return {
+			stations: placed.map(({ run, ...rest }) => rest),
+			skipped
+		};
+	}
+	Object.freeze([
+		"Marina Blvd",
+		"Chestnut St",
+		"The Embarcadero",
+		"3rd St"
+	]);
+	Object.freeze([
+		"scooter-pile",
+		"awning-arm",
+		"robot-kennel",
+		"pigeon-croissant",
+		"bar-set"
+	]);
+	Object.freeze({
+		cafe: ["group-cafe-pair", "bistro-set"],
+		"specialty-food": ["group-cafe-pair", "bistro-set"],
+		restaurant: ["group-restaurant-row"],
+		bar: ["group-bar-corner"]
+	});
+	//#endregion
+	//#region visionos/core/walkers.mjs
+	/**
+	* The walkers a side-street chunk lays out (neighborhood-walks.mjs localRoutes: two ids a chunk,
+	* `10_000_000 + 2 * ((cx + 512) * 1024 + cz + 512) + n`); the market's and the resident blocks'
+	* people have ids below them.
+	*/
+	var LOCAL_WALKER_IDS = Object.freeze({
+		from: 1e7,
+		perChunk: 2,
+		span: 1024,
+		shift: 512
+	});
+	/** The chunk key ("cx,cz", the stream's) of a side-street walker's id, or null for anyone else. */
+	function walkerChunk(id) {
+		if (!(id >= LOCAL_WALKER_IDS.from)) return null;
+		const k = Math.floor((id - LOCAL_WALKER_IDS.from) / LOCAL_WALKER_IDS.perChunk);
+		return `${Math.floor(k / LOCAL_WALKER_IDS.span) - LOCAL_WALKER_IDS.shift},${k % LOCAL_WALKER_IDS.span - LOCAL_WALKER_IDS.shift}`;
+	}
+	/**
+	* The bike-share docks as bike-share-layer.js places them (its replan and footprints, without the
+	* models): `stations` (stations.json's), `lengths` (bike-share.json's, as the layer reads them),
+	* `routeSegments` (the route's kerbs), `stream` (the side streets' kerbs).
+	*/
+	function createBikeDocks({ stations = [], lengths = STATION_LENGTH_M } = {}, { routeSegments = [], stream } = {}) {
+		let planKey = "", frame = 0;
+		const placed = /* @__PURE__ */ new Map();
+		function replan(position) {
+			if (!stations.length) return;
+			const chunks = stream?.liveChunks?.() ?? [];
+			const key = chunks.map((c) => c.key).sort().join(";") + "|" + Math.round(position.x / 64) + "," + Math.round(position.z / 64);
+			if (key === planKey) return;
+			planKey = key;
+			const segments = [];
+			for (const chunk of chunks) segments.push(...chunk.segments);
+			for (const seg of routeSegments) if ((seg.a.x - position.x) ** 2 + (seg.a.z - position.z) ** 2 < 300 ** 2) segments.push(seg);
+			const near = (st) => (st.x - position.x) ** 2 + (st.z - position.z) ** 2 < 67600;
+			const plan = planBikeStations(segments, stations, {
+				near,
+				lengths
+			});
+			const keep = /* @__PURE__ */ new Set();
+			for (const st of plan.stations) {
+				keep.add(st.id);
+				const old = placed.get(st.id);
+				if (old && old.plan.file === st.file && Math.hypot(old.plan.x - st.x, old.plan.z - st.z) < .05) continue;
+				placed.set(st.id, { plan: st });
+			}
+			for (const [id, entry] of placed) if (!keep.has(id) && !near(entry.plan)) placed.delete(id);
+		}
+		return {
+			/** Once a drawn frame, with the camera (here the cab). */
+			update(position) {
+				if (frame++ % 15 === 0) replan(position);
+			},
+			placed: () => [...placed.values()].map((e) => e.plan),
+			/** Circles ({x, z, reach}) along each placed station's dock row, for other layers to keep clear of. */
+			footprints() {
+				const out = [];
+				for (const { plan: st } of placed.values()) {
+					const ux = Math.cos(st.yaw), uz = -Math.sin(st.yaw), n = Math.max(2, Math.ceil(st.len / 1.4));
+					for (let i = 0; i <= n; i++) {
+						const a = -st.len / 2 + st.len * i / n;
+						out.push({
+							x: st.x + ux * a,
+							z: st.z + uz * a,
+							reach: 1.1,
+							kind: "bike-share"
+						});
+					}
+				}
+				return out;
+			}
+		};
+	}
+	/**
+	* The café patios as patio-layer.js places them (its write's probe checks and footprints, without
+	* the models): `plan` (the game's planPatios on storefronts.json with the Hillstone terrace's
+	* tables, as the layer makes it), `sidewalk(x, z)` (the stone top or null: the route's kerbs, then
+	* the stream's), `blocked(x, z, r)` (a building there), `moving()` (main.js `knocks.moving()`: a
+	* knocked thing still in motion, which has the layer write again each frame).
+	*/
+	function createPatios(plan = [], { sidewalk, blocked, moving } = {}) {
+		let dirty = true, frame = 0, walled = 0;
+		const placed = /* @__PURE__ */ new Map();
+		const last = {
+			x: Infinity,
+			z: Infinity
+		};
+		function inWall(p) {
+			if (!blocked) return false;
+			const tx = Math.cos(-p.yaw), tz = Math.sin(-p.yaw), r = .15;
+			const n = Math.max(1, Math.ceil((p.width - 2 * r) / .4));
+			for (let i = 0; i <= n; i++) {
+				const a = -p.width / 2 + r + (p.width - 2 * r) * i / n;
+				if (blocked(p.x + tx * a, p.z + tz * a, r)) return true;
+			}
+			return false;
+		}
+		function level(p) {
+			if (p.floorY !== void 0) return p.floorY;
+			if (p.lane) {
+				const y = sidewalk(p.level.x, p.level.z);
+				return y == null ? false : y - CURB_HEIGHT;
+			}
+			const ys = p.probes.map((q) => sidewalk(q.x, q.z)), kerb = ys.slice(3);
+			if (kerb.some((y) => y == null)) return false;
+			if (inWall(p)) {
+				walled++;
+				return false;
+			}
+			const y = kerb[1];
+			return ys.every((v) => v == null || Math.abs(v - y) < .35) ? y : false;
+		}
+		function write(position) {
+			for (const p of plan) {
+				if ((p.x - position.x) ** 2 + (p.z - position.z) ** 2 > 160 ** 2) continue;
+				if (!placed.has(p.key) || placed.get(p.key) === false) placed.set(p.key, level(p));
+			}
+			last.x = position.x;
+			last.z = position.z;
+			dirty = false;
+		}
+		return {
+			/** Once a drawn frame, with the camera (here the cab). */
+			update(position) {
+				if (!plan.length) return;
+				if (frame++ % 60 === 0) dirty = true;
+				if (dirty || moving?.() || (position.x - last.x) ** 2 + (position.z - last.z) ** 2 > 16) write(position);
+			},
+			/** key -> the set's stone top, or false where its probes failed (checked ones only). */
+			placed: () => new Map(placed),
+			walled: () => walled,
+			/** Circles ({x, z, reach}) over every patio that is shown or not checked yet, for the furniture plan. */
+			footprints() {
+				const out = [];
+				for (const p of plan) {
+					if (placed.get(p.key) === false) continue;
+					const tx = Math.cos(-p.yaw), tz = Math.sin(-p.yaw), n = Math.max(1, Math.ceil(p.width / 1.2));
+					for (let i = 0; i <= n; i++) {
+						const a = -p.width / 2 + p.width * i / n;
+						out.push({
+							x: p.x + tx * a,
+							z: p.z + tz * a,
+							reach: Math.max(.6, p.depth / 2) + .2,
+							kind: "patio"
+						});
+					}
+				}
+				return out;
+			}
+		};
+	}
+	/**
+	* The walkers over the drive: `record` (the people record's `walkers`: the chunks kept, the
+	* patios' plan, the docks' stations), `stream` (the side streets' kerbs), `world` (the slice's),
+	* `routeSegments` (the route's kerbs, `curbs.segments`), `apronHeight` (the Ferry Building
+	* forecourt's, forecourt.height), `sidewalk(x, z)` (main.js: `curbTop(x, z) ?? curbs.stream.stoneTop(x, z)`),
+	* `moving()` (the knockables', as main.js hands the patio layer its `knocks`).
+	* Returns { step(car, dt): those in sight now (main.js `residents`), nearby(point): main.js's
+	* neighborhoodWalkers.nearby, frame(position): the patios' and docks' frame, reset(),
+	* fixtures(): what they step round now, docks, patios, walkers: the game's module }.
+	*/
+	function createStreetWalkers(record, { stream, world, routeSegments, apronHeight, sidewalk, moving }) {
+		const docks = createBikeDocks(record.bike ?? {}, {
+			routeSegments,
+			stream
+		});
+		const patios = createPatios(record.patios ?? [], {
+			sidewalk,
+			blocked: (x, z, r) => circleBlocked(world, x, z, r),
+			moving
+		});
+		const fixtures = () => [...docks.footprints(), ...patios.footprints()];
+		const walkers = createNeighborhoodWalkers(stream, world, {
+			apronHeight,
+			fixtures
+		});
+		const kept = new Set(record.chunks ?? []);
+		const held = (id) => {
+			const chunk = walkerChunk(id);
+			return chunk === null || kept.has(chunk);
+		};
+		let people = [];
+		return {
+			/** main.js: `const residents=neighborhoodWalkers?.step(walking.player ?? car,car,walking.player,DT) ?? [];` */
+			step(car, dt) {
+				people = walkers.step(car, car, null, dt).filter((p) => held(p.id));
+				return people;
+			},
+			/** Those in sight after the last step. */
+			get people() {
+				return people;
+			},
+			nearby: (point) => walkers.nearby(point).filter((o) => held(o.id)),
+			frame(position) {
+				docks.update(position);
+				patios.update(position);
+			},
+			/** main.js restart: `neighborhoodWalkers?.reset();` (the page's layers keep what they placed). */
+			reset() {
+				walkers.reset();
+				people = [];
+			},
+			fixtures,
+			docks,
+			patios,
+			walkers,
+			held
+		};
+	}
 	Object.freeze([
 		"surface",
 		"route",
@@ -31341,6 +32430,7 @@ var FogCityDriveCore = (function(exports) {
 			record,
 			fresh,
 			crosswalks,
+			walkers: record.walkers ? (parts) => createStreetWalkers(record.walkers, parts) : null,
 			surface,
 			world: crowdWorld,
 			curbs: composite,
@@ -38880,7 +39970,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 28;
+	var CORE_VERSION = 29;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -39624,6 +40714,7 @@ var FogCityDriveCore = (function(exports) {
 			return deck === null ? curb : Math.max(curb, deck - ground(x, z) - CURB_BASE_LIFT);
 		};
 		const forecourt = harness ? null : makeForecourt(curbs, terrainGround);
+		const routeStoneTop = stoneTop(curbs.segments);
 		const pierFloor$1 = northPierHeight(terrainGround);
 		const tireHeight = (x, z) => {
 			const apron = forecourt?.tireHeight(x, z);
@@ -39805,8 +40896,9 @@ var FogCityDriveCore = (function(exports) {
 		} : null : restoreTraffic(slice, world, route);
 		const traffic = streets?.traffic ?? null;
 		const peopleNear = (p) => {
+			const near = streetWalkers ? streetWalkers.nearby(p) : [];
 			traffic?.nearby(p);
-			return [];
+			return near;
 		};
 		const guide = traffic && streets.intersections ? {
 			controls: streets.intersections.controls,
@@ -39847,11 +40939,14 @@ var FogCityDriveCore = (function(exports) {
 		* `crossings ? crossings.crossing.concat(promenade.state.crossing) : []`).
 		*/
 		const crossing = () => !crowd ? NO_ONE : crossings ? crossings.crossing.concat(crowd.crossing) : crowd.crossing;
+		let walkersOf = null, walkersMade = null, streetWalkers = null, residents = NO_ONE;
 		/**
-		* The crowd's guests, everyone else on foot (main.js `guests=(crossings?.people ?? []).concat(transitPeople,…)`):
-		* the people at the crosswalks and the F line's riders; no one else walks this street.
+		* The crowd's guests, everyone else on foot (main.js
+		* `guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people())`):
+		* the people at the crosswalks, the F line's riders and the walkers of the side streets and the
+		* market; no one else walks this street.
 		*/
-		const guests = () => crossings ? crossings.people.concat(transitPeople) : transitPeople;
+		const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, residents);
 		let footsteps = createFootsteps();
 		/** One tick of footsteps.mjs over the crowd, its steps as 'footstep' events at the walkers' feet. */
 		function hearFootsteps() {
@@ -39988,7 +41083,8 @@ var FogCityDriveCore = (function(exports) {
 					...figures.looks,
 					...figures.riders,
 					...figures.transit ?? [],
-					...figures.transit ? figures.crosswalk ?? [] : []
+					...figures.transit ? figures.crosswalk ?? [] : [],
+					...figures.transit && figures.crosswalk ? (figures.walkers ?? []).map((row) => row.slice(1)) : []
 				] : figures.looks
 			};
 		}
@@ -40019,6 +41115,21 @@ var FogCityDriveCore = (function(exports) {
 			if (!figures?.transit || !(k >= 0 && k < (figures.crosswalk?.length ?? 0))) return -1;
 			return people.record.count + FARE_RIDER_IDS.count + figures.transit.length + k;
 		}
+		/**
+		* A walker of the side streets or the market's place in peopleInfo().looks, by their id (after
+		* the people at the crosswalks'), or -1 where the record keeps no look for them (they are not drawn).
+		*/
+		let walkerLooksOf = null, walkerLooks = null;
+		function walkerLook(id) {
+			const figures = people?.record?.figures;
+			if (!figures?.transit || !figures.crosswalk || !figures.walkers) return -1;
+			if (walkerLooksOf !== figures) {
+				walkerLooksOf = figures;
+				walkerLooks = new Map(figures.walkers.map((row, k) => [row[0], k]));
+			}
+			const k = walkerLooks.get(id);
+			return k === void 0 ? -1 : people.record.count + FARE_RIDER_IDS.count + figures.transit.length + figures.crosswalk.length + k;
+		}
 		/** The fare's rider's place in peopleInfo().looks: -1 with no rider, or without figures. */
 		const riderLook = () => crowd?.passenger && people?.record?.figures ? lookOf(crowd.passenger.id) : -1;
 		function peoplePacked() {
@@ -40046,6 +41157,16 @@ var FogCityDriveCore = (function(exports) {
 			}
 			if (crossings) for (const w of crossings.people) {
 				const index = crosswalkLook(w);
+				if (w.visible === false || index < 0) continue;
+				const d = Math.hypot(w.x - cx, w.z - cz);
+				if (d <= far) list.push({
+					w,
+					d,
+					index
+				});
+			}
+			for (const w of residents) {
+				const index = walkerLook(w.id);
 				if (w.visible === false || index < 0) continue;
 				const d = Math.hypot(w.x - cx, w.z - cz);
 				if (d <= far) list.push({
@@ -40625,6 +41746,20 @@ var FogCityDriveCore = (function(exports) {
 			}
 			crossings = crowd ? crosswalksMade : null;
 			crossings?.reset();
+			if (walkersOf !== people) {
+				walkersOf = people;
+				walkersMade = people?.walkers && sides ? people.walkers({
+					stream: sides,
+					world,
+					routeSegments: curbs.segments,
+					apronHeight: forecourt?.height,
+					sidewalk: (x, z) => routeStoneTop(x, z) ?? sides.stoneTop(x, z),
+					moving: () => knocks.moving()
+				}) : null;
+			}
+			streetWalkers = crowd ? walkersMade : null;
+			streetWalkers?.reset();
+			residents = NO_ONE;
 			transit?.reset();
 			transitPeople = crowd && transit ? transit.people() : NO_ONE;
 			inside?.reset();
@@ -41054,6 +42189,7 @@ var FogCityDriveCore = (function(exports) {
 			stepLamps();
 			stepRivalLamps();
 			stepTransit();
+			residents = streetWalkers ? streetWalkers.step(car, DT) : NO_ONE;
 			if (crowd) {
 				people.before?.(before);
 				stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, void 0, guests(), null);
@@ -41075,6 +42211,7 @@ var FogCityDriveCore = (function(exports) {
 			grind = scrapeLoop ? null : grindOf(heard.scrape, grind);
 			if (grind?.knock) events.push(grind.knock);
 			if (crowd) hearFootsteps();
+			streetWalkers?.frame(car);
 			const braking = input.brake > .03 || Math.abs(before.speed) >= .05 && before.speed * input.throttle < 0;
 			engine = stepPowertrain(engine, powertrainFor(null), car.speed, braking ? 0 : input.throttle, DT, {
 				wetness,
@@ -41689,7 +42826,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 28,
+				coreVersion: 29,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -41805,6 +42942,13 @@ var FogCityDriveCore = (function(exports) {
 			/** The people at the crosswalks (createCrosswalks's record: people, sites, crossing), for tests; null without people or traffic. */
 			get crossings() {
 				return crossings;
+			},
+			/** The walkers of the side streets and the market (core/walkers.mjs createStreetWalkers), or null; those in sight after the last tick. */
+			get streetWalkers() {
+				return streetWalkers;
+			},
+			get residents() {
+				return residents;
 			},
 			/** The bodies inside the cars and in their doorways after the last tick (aboard.mjs update), for tests. */
 			get streetcarRiders() {
