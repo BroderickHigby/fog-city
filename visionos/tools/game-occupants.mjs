@@ -13,6 +13,7 @@ import { passengerSeatFor } from '../../waterfront/occupants/seat-pose.mjs';
 import { HAIR_ALPHA_CUT } from '../../src/render/player-body.ts';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import { seatRocketbox, standRocketbox, bakeSkinned } from '../../waterfront/streetcar/cabin/pose.mjs';
+import { jointPlaces } from './fcskin.mjs';
 
 const root = new URL('../../', import.meta.url);
 export { RIDER_FILES, riderFileFor, HAIR_ALPHA_CUT };
@@ -98,35 +99,141 @@ export async function seatedDriverEyes(cabin) {
   }
 }
 
+/** seat-pose.mjs pose(): the seated rider's look about, the turn of the head about the cab's up (rad) from the seconds since they sat (`rig.time`). */
+export const RIDER_LOOK_LINES = ['const t=rig.time;', 'const look=.28*Math.sin(t*.21)+.14*Math.sin(t*.57+1.3)-.18;', 'yawBone(b.Head,look);'];
+
 /**
- * Every body the game can seat (RIDER_FILES), seated in the curbside seat of the cab whose seat
- * contract is `cabin` (the GLB's cab.extras.cabin) as the game shows them on their first seated
- * frame: { seat: the seat's id, bodies: [{ file, id (one the game gives it), skins: [drawnSkin] }] }.
+ * The seated rider's look, read from the game's own line (seat-pose.mjs pose: `const look=...`):
+ * { terms: [[size, rate, phase]], offset }, the look at t seconds being offset plus the sum of
+ * size * sin(t * rate + phase). Throws if the line is not a sum of such sines, or if the terms
+ * read from it are not the line's own values.
  */
-export async function seatedRiders(cabin) {
+export function riderLook() {
+  const source = readFileSync(new URL('waterfront/occupants/seat-pose.mjs', root), 'utf8');
+  const at = source.indexOf(RIDER_LOOK_LINES[0]);
+  const line = at < 0 ? null : source.slice(at).split('\n')[1]?.trim();
+  if (!line?.startsWith('const look=') || !source.slice(at).split('\n')[2]?.trim().startsWith(RIDER_LOOK_LINES[2])) throw Error('seat-pose.mjs no longer looks the rider about as riderLook reads it');
+  const expression = line.slice('const look='.length, -1);
+  const term = /([+-]?[\d.]+)\*Math\.sin\(t\*([\d.]+)(?:\+([\d.]+))?\)/g;
+  const terms = [...expression.matchAll(term)].map((m) => [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)]);
+  const rest = expression.replace(term, '');
+  if (!terms.length || !/^[+-][\d.]+$/.test(rest)) throw Error(`the rider's look is no longer a sum of sines: ${expression}`);
+  const look = { source: 'waterfront/occupants/seat-pose.mjs pose', terms, offset: Number(rest) };
+  const game = new Function('t', `return ${expression};`);
+  for (let t = 0; t < 900; t += 0.37) {
+    if (Math.abs(lookAt(look, t) - game(t)) > 1e-12) throw Error(`riderLook reads ${expression} wrong at ${t} s`);
+  }
+  return look;
+}
+
+/** The look (rad) `riderLook()` gives at `t` seconds. */
+export function lookAt(look, t) {
+  return look.terms.reduce((sum, [size, rate, phase]) => sum + size * Math.sin(t * rate + phase), look.offset);
+}
+
+const _w = new T.Matrix4(), _v = new T.Vector3(), _r = new T.Quaternion(), _s = new T.Vector3();
+
+/**
+ * The skeleton and the bind-space skins of a seated body (`seated`: its group in the cab's frame,
+ * drawn this frame), as three.js skins them: one skeleton for its skins (in the bones' order, each
+ * after its parent), each joint's rest in its parent's frame (the top joint's in the cab's), the
+ * skins' inverse binds, and each skin's vertices before skinning with their four joints and
+ * weights. And the head's look (`look`: riderLook()): the joint seat-pose.mjs yawBone turns, the
+ * axis it turns about in the joint's parent's frame (the cab's up), and its turn with no look, for
+ * a body drawn at `seconds` since it sat. Throws if the skins share no one skeleton or if the
+ * joints do not give the bones' places.
+ */
+export function seatedRig(seated, look, seconds) {
+  const meshes = [];
+  seated.traverse((o) => { if (o.isSkinnedMesh) meshes.push(o); });
+  const bones = meshes[0].skeleton.bones, inverses = meshes[0].skeleton.boneInverses;
+  for (const m of meshes) {
+    if (m.skeleton.bones.length !== bones.length || m.skeleton.bones.some((b, i) => b !== bones[i]) || m.skeleton.boneInverses.some((x, i) => !x.equals(inverses[i]))) throw Error(`${m.name}: the body's skins share no one skeleton`);
+    if (m.bindMode !== 'attached' || !m.bindMatrix.equals(new T.Matrix4())) throw Error(`${m.name}: bound away from the mesh's own frame`);
+  }
+  const top = (b) => !bones.includes(b.parent);
+  const joints = bones.map((b, i) => {
+    const parent = top(b) ? -1 : bones.indexOf(b.parent);
+    if (parent >= i) throw Error(`${b.name} comes before its parent`);
+    let t, r, s;
+    if (parent < 0) { b.matrixWorld.decompose(_v, _r, _s); t = _v.toArray(); r = _r.toArray(); s = _s.toArray(); }
+    else { t = b.position.toArray(); r = b.quaternion.toArray(); s = b.scale.toArray(); }
+    return { name: b.name, parent, inverseBind: Array.from(inverses[i].elements), rest: { t, r, s } };
+  });
+  // (the joints give each bone's place as three.js has it)
+  const places = jointPlaces(joints);
+  for (const [i, b] of bones.entries()) {
+    const gap = Math.max(...places[i].map((v, k) => Math.abs(v - b.matrixWorld.elements[k])));
+    if (gap > 1e-7) throw Error(`joint ${b.name} is ${gap} off its bone`);
+  }
+  const head = bones.findIndex((b) => b.name === 'Bip01_Head');
+  if (head < 0) throw Error('no head to turn');
+  // (yawBone: the head's world turn premultiplied by the yaw about +y, back into its parent's frame)
+  const up = new T.Vector3(0, 1, 0).applyQuaternion(bones[head].parent.getWorldQuaternion(new T.Quaternion()).invert()).normalize();
+  const rest = new T.Quaternion().setFromAxisAngle(up, -lookAt(look, seconds)).multiply(bones[head].quaternion);
+  const parts = meshes.map((m) => {
+    const g = m.geometry, pos = g.getAttribute('position'), nrm = g.getAttribute('normal'), si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight');
+    const n = pos.count, jointsOf = new Array(n * 4), weights = new Array(n * 4);
+    for (let v = 0; v < n; v++) for (let k = 0; k < 4; k++) { jointsOf[v * 4 + k] = si.getComponent(v, k); weights[v * 4 + k] = sw.getComponent(v, k); }
+    return { name: m.name, positions: Array.from(pos.array), normals: Array.from(nrm.array), joints: jointsOf, weights };
+  });
+  return { joints, parts, look: { joint: head, name: bones[head].name, axis: up.toArray(), rest: rest.toArray() } };
+}
+
+/**
+ * The game's occupants of the cab whose seat contract is `cabin`, seating the riders the game can
+ * seat as main.js's frames do (occupants.update with the rider aboard): seatId, the seat's id;
+ * seat(file) seats the body on its first frame (dt 0), step(dt) runs a frame, skins() is the body as drawn now (drawnSkin),
+ * head() its head bone; dispose() when done.
+ */
+export async function riderFrames(cabin) {
   const occupants = gameOccupants(cabin);
   const seat = passengerSeatFor(cabin);
   const body = new T.Group();
   body.add(occupants.group);
-  const bodies = [];
-  try {
-    await occupants.ready;
-    for (const file of RIDER_FILES) {
-      const id = idFor(file);
+  await occupants.ready;
+  let id = null;
+  const seated = () => {
+    body.updateMatrixWorld(true);
+    const rider = occupants.group.children.find((o) => o.name === 'occupant:' + seat.id && o.visible);
+    if (!rider) throw Error('no seated rider in the cab');
+    return rider;
+  };
+  return {
+    seatId: seat.id,
+    async seat(file) {
+      id = idFor(file);
       if (!(await occupants.prepare(id))) throw Error(`the game could not seat ${file}`);
       // (main.js's frame with the rider aboard: occupants.update(dt, { steer, riderId, riderSeated: true }); its first is dt 0)
       occupants.update(0, { steer: 0, riderId: id, riderSeated: true });
-      const rider = occupants.group.children.find((o) => o.name === 'occupant:' + seat.id && o.visible);
-      if (!rider) throw Error(`no seated ${file} in the cab`);
-      body.updateMatrixWorld(true);
-      const skins = [];
-      rider.traverse((o) => { if (o.isSkinnedMesh) skins.push(drawnSkin(o)); });
-      bodies.push({ file, id, skins });
+      return { id, rider: seated() };
+    },
+    step(dt) { occupants.update(dt, { steer: 0, riderId: id, riderSeated: true }); return seated(); },
+    skins() { const skins = []; seated().traverse((o) => { if (o.isSkinnedMesh) skins.push(drawnSkin(o)); }); return skins; },
+    head() { return seated().getObjectByName('Bip01_Head'); },
+    dispose() { occupants.dispose(); },
+  };
+}
+
+/**
+ * Every body the game can seat (RIDER_FILES), seated in the curbside seat of the cab whose seat
+ * contract is `cabin` (the GLB's cab.extras.cabin) as the game shows them on their first seated
+ * frame: { seat: the seat's id, look: riderLook(), bodies: [{ file, id (one the game gives it),
+ * skins: [drawnSkin], rig: seatedRig }] }.
+ */
+export async function seatedRiders(cabin) {
+  const look = riderLook();
+  const frames = await riderFrames(cabin);
+  const bodies = [];
+  try {
+    for (const file of RIDER_FILES) {
+      const { id, rider } = await frames.seat(file);
+      bodies.push({ file, id, skins: frames.skins(), rig: seatedRig(rider, look, 0) });
     }
   } finally {
-    occupants.dispose();
+    frames.dispose();
   }
-  return { seat: seat.id, bodies };
+  return { seat: passengerSeatFor(cabin).id, look, bodies };
 }
 
 /**

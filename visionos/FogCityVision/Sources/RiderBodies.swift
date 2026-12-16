@@ -6,7 +6,8 @@ import FogCityDriveKit
 /// (`rider-<body>.fcm`: export-scene.mjs exportRiders), each loaded once when first asked for and
 /// kept: the fare's rider in the cab's curbside seat (node `rider`) and the F line's riders seated
 /// and standing in its cars (nodes `streetcar-seated` and `streetcar-standing`) are clones of its
-/// nodes, sharing its meshes and pictures.
+/// nodes, sharing its meshes and pictures. The cab's rider can be skinned instead (skinned), so
+/// that its head turns as the game's seated rider looks about.
 @MainActor
 final class RiderBodies {
     private let scene: SceneManifest.Rider
@@ -33,6 +34,35 @@ final class RiderBodies {
         let copy = node.clone(recursive: true)
         copy.name = "\(name):\(i)"
         return copy
+    }
+
+    /// Body `i`'s node `name` skinned (its skin file, `rider-<body>.skin`: SkinFile), not yet in
+    /// any scene, with the joint its look turns as the entity's `jointTransforms` name it; nil if
+    /// the body has no skin or it cannot be made (then the posed node is drawn as it is).
+    func skinned(_ i: Int, _ name: String) -> (entity: ModelEntity, look: SkinFile.Look, joint: Int)? {
+        guard scene.bodies.indices.contains(i), let skinName = scene.bodies[i].skin else { return nil }
+        do {
+            let file = try FCMeshFile(contentsOf: dir.appendingPathComponent(scene.bodies[i].file))
+            let skin = try SkinFile(contentsOf: dir.appendingPathComponent(skinName))
+            guard let node = file.header.nodes.first(where: { $0.name == name }), let look = skin.header.look else { return nil }
+            let materials = try FCMeshBuilder().materials(for: file)
+            let mesh = try FCMeshBuilder.skinnedMesh(for: node, in: file, skin: skin, id: "\(name):\(i)")
+            let entity = ModelEntity(mesh: mesh, materials: node.parts.map { materials[$0.material] })
+            entity.name = "\(name):\(i)"
+            entity.transform = Transform(matrix: node.transform)
+            // (the entity's joints by its own names: RealityKit may give a joint's name with its path)
+            let names = entity.jointNames
+            guard let joint = names.firstIndex(where: { $0 == look.name || $0.hasSuffix("/" + look.name) })
+                ?? (names.count == skin.header.joints.count ? look.joint : nil) else {
+                say("the rider's body \(scene.bodies[i].file) has no joint \(look.name) to look about with")
+                return nil
+            }
+            light(entity)
+            return (entity, look, joint)
+        } catch {
+            say("could not skin the rider's body \(scene.bodies[i].file): \(error)")
+            return nil
+        }
     }
 
     private func tree(_ i: Int) -> Entity? {

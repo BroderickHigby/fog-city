@@ -46,6 +46,10 @@ export const ANIMALS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityD
 export const BOATS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-boats.json', import.meta.url);
 export const AIR_TAXIS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-air-taxis.json', import.meta.url);
 export const PUBLIC_ART_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-public-art.json', import.meta.url);
+/** The game's seated rider looking about (waterfront/occupants seat-pose.mjs pose): one body drawn over a minute of the game's frames. */
+export const RIDER_LOOK_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-rider-look.json', import.meta.url);
+/** The frames' seconds after the rider's first seated frame: three at 90 Hz, then longer ones. */
+export const RIDER_LOOK_STEPS = Object.freeze([1 / 90, 1 / 90, 1 / 90, 0.5, 3.3, 7, 12, 30]);
 const EVERY = 10;
 /**
  * The reference drive among traffic: assisted at the app's middle pace (AssistState.paces[1], the
@@ -592,10 +596,55 @@ export async function exportPublicArtReference() {
   return { source: 'waterfront/public-art/index.js, waterfront/public-art/loop-gallery.js', ids, levels: ART_LEVELS, cruise, calls, places };
 }
 
+/**
+ * The first body the game seats as a fare's rider (game-occupants.mjs riderFrames), on its first
+ * seated frame and after each of RIDER_LOOK_STEPS: the seconds since it sat, its look, its head's
+ * turn in its parent's frame (x, y, z, w) and where three of its drawn vertices are in the cab's
+ * frame (`picks`: [part, vertex] of the body's skin, rider-<body>.skin): the front of the face, one
+ * the head and the neck share, and one the head does not move.
+ */
+export async function exportRiderLookReference() {
+  const { riderFrames, seatedRig, riderLook, lookAt, RIDER_FILES } = await import('./game-occupants.mjs');
+  const { cabCabin } = await import('./cab-model.mjs');
+  const look = riderLook();
+  const frames = await riderFrames(cabCabin());
+  try {
+    const file = RIDER_FILES[0];
+    const { rider } = await frames.seat(file);
+    const rig = seatedRig(rider, look, 0), head = rig.look.joint, neck = rig.joints[head].parent;
+    const first = frames.skins();
+    const weight = (part, v, j) => [0, 1, 2, 3].reduce((w, k) => w + (part.joints[v * 4 + k] === j ? part.weights[v * 4 + k] : 0), 0);
+    const all = rig.parts.flatMap((part, p) => Array.from({ length: part.positions.length / 3 }, (_, v) => [p, v]));
+    // (the front of the face, furthest forward of the turn's axis: the cab's -z)
+    const face = all.filter(([p, v]) => weight(rig.parts[p], v, head) > 0.99).reduce((a, b) => (first[b[0]].positions[b[1] * 3 + 2] < first[a[0]].positions[a[1] * 3 + 2] ? b : a));
+    const shared = all.find(([p, v]) => weight(rig.parts[p], v, head) > 0.3 && weight(rig.parts[p], v, neck) > 0.3);
+    const still = all.find(([p, v]) => rig.parts[p].joints.slice(v * 4, v * 4 + 4).every((j, k) => !rig.parts[p].weights[v * 4 + k] || !descends(rig.joints, j, head)));
+    if (shared === undefined || still === undefined) throw Error('no vertex the head and the neck share, or none the head leaves');
+    const picks = [face, shared, still];
+    const out = [];
+    let t = 0;
+    const record = () => {
+      const skins = frames.skins();
+      out.push({ t: +t.toFixed(9), look: +lookAt(look, t).toFixed(12), head: frames.head().quaternion.toArray().map((v) => +v.toFixed(12)),
+        vertices: picks.map(([p, v]) => Array.from(skins[p].positions.slice(v * 3, v * 3 + 3), (x) => +x.toFixed(9))) });
+    };
+    record();
+    for (const dt of RIDER_LOOK_STEPS) { frames.step(dt); t += dt; record(); }
+    return { source: 'waterfront/occupants/seat-pose.mjs pose', body: 'public/' + file, joint: rig.joints[head].name, picks, frames: out };
+  } finally {
+    frames.dispose();
+  }
+}
+/** Is joint `j` joint `of` or below it? */
+function descends(joints, j, of) {
+  for (let k = j; k >= 0; k = joints[k].parent) if (k === of) return true;
+  return false;
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

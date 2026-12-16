@@ -3165,3 +3165,32 @@ test('the south waterfront\'s circles and the market\'s tables are still met as 
   inOrder(read('waterfront/public-art/index.js'), ["group.name = 'public-art';"], 'public-art/index.js (name)');
   assert.deepEqual(missed, [], 'lines of the game, the core or the capture that have moved');
 });
+
+test('the fare\'s rider still looks about as seat-pose.mjs and occupants/index.js have it, and the app counts the seconds as they do', async () => {
+  const { RIDER_LOOK_LINES } = await import('../tools/game-occupants.mjs');
+  const pose = read('waterfront/occupants/seat-pose.mjs'), occupants = read('waterfront/occupants/index.js');
+  const rider = read('visionos/FogCityVision/Sources/CabRider.swift'), kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/SkinFile.swift');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- the game: the look's seconds advance before the turn, the rider's look about the head's parent, back into its frame
+  inOrder(pose, ['export function pose(rig,steer,dt){', 'for(const [n,q] of rig.rest)b[n].quaternion.copy(q);', 'rig.time+=Math.max(0,dt||0);', '}else{', ...RIDER_LOOK_LINES], 'seat-pose.mjs (pose)');
+  inOrder(pose, ['function yawBone(bone,yaw){', 'if(!yaw)return;', '_q.setFromAxisAngle(_d.set(0,1,0),yaw);', 'bone.getWorldQuaternion(_q2).premultiply(_q);',
+    'bone.parent.getWorldQuaternion(_q).invert();', 'bone.quaternion.copy(_q.multiply(_q2));'], 'seat-pose.mjs (yawBone)');
+  inOrder(pose, ["const moving=['Head',"], 'seat-pose.mjs (the head is one of the bones pose() moves)');
+  // -- a body newly shown starts from 0 s, then each frame poses it with that frame's seconds
+  inOrder(occupants, ['if(shown!==body&&!claimed)body.rig.time=0;', 'body.root.visible=true;if(!claimed)pose(body.rig,0,dt);'], 'occupants/index.js (update)');
+  inOrder(occupants, ['c.rig.time=0;pose(c.rig,0,0);'], 'occupants/index.js (releaseRider)');
+  // -- the app: as the game counts them
+  inOrder(rider, ['if want != shown {', 'seated = 0', 'guard let shown, let head = heads[shown], let look = scene.look else { return }', 'seated += max(0, dt)',
+    'let q = SkinFile.turn(head.look, angle: look.angle(at: seated))'], 'CabRider.swift');
+  inOrder(kit, ['return simd_quatd(angle: angle, axis: simd_normalize(SIMD3(look.axis[0], look.axis[1], look.axis[2]))) * rest'], 'SkinFile.swift (turn)');
+  assert.deepEqual(missed, [], 'lines of the game or the app that have moved');
+});

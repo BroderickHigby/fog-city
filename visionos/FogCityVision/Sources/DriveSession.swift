@@ -296,7 +296,7 @@ final class DriveSession {
             if let rider = manifest.rider {
                 let files = RiderBodies(scene: rider, dir: dir) { [weak self] entity in self?.lightFromSky(entity) }
                 riderBodies = files
-                let seated = CabRider(scene: rider, files: files)
+                let seated = CabRider(scene: rider, files: files, lookAbout: model.riderLooks)
                 body.addChild(seated.root)
                 cabRider = seated
             }
@@ -1002,7 +1002,7 @@ final class DriveSession {
         fareMarks?.update(out.fareMark, style: runner.shift?.mark)
         streetcars?.update(out.streetcars, viewer: e)
         streetcars?.riders(out.streetcarRiders, poses: out.streetcars, viewer: e)
-        cabRider?.update(out.frame)
+        cabRider?.update(out.frame, dt: running ? dt : 0)
         showCab(out.frame)
         waterSplash?.update(out.frame)
         swingDoor(out.frame[.door])

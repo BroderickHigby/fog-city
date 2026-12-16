@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "d829c7b467efd0a9"
  },
- "sceneVersion": "a1aa075863f9ac3b",
+ "sceneVersion": "73e83ad951188e90",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -18939,6 +18939,7 @@
   "bodies": [
    {
     "file": "rider-Female_Adult_01.fcm",
+    "skin": "rider-Female_Adult_01.skin",
     "source": "public/models/crowd/Female_Adult_01.glb",
     "triangles": 8732,
     "streetcar": {
@@ -18952,6 +18953,7 @@
    },
    {
     "file": "rider-Female_Adult_03.fcm",
+    "skin": "rider-Female_Adult_03.skin",
     "source": "public/models/crowd/Female_Adult_03.glb",
     "triangles": 9208,
     "streetcar": {
@@ -18965,6 +18967,7 @@
    },
    {
     "file": "rider-Female_Adult_05.fcm",
+    "skin": "rider-Female_Adult_05.skin",
     "source": "public/models/crowd/Female_Adult_05.glb",
     "triangles": 8288,
     "streetcar": {
@@ -18978,6 +18981,7 @@
    },
    {
     "file": "rider-Female_Adult_07.fcm",
+    "skin": "rider-Female_Adult_07.skin",
     "source": "public/models/crowd/Female_Adult_07.glb",
     "triangles": 8308,
     "streetcar": {
@@ -18991,6 +18995,7 @@
    },
    {
     "file": "rider-Female_Adult_09.fcm",
+    "skin": "rider-Female_Adult_09.skin",
     "source": "public/models/crowd/Female_Adult_09.glb",
     "triangles": 9032,
     "streetcar": {
@@ -19004,6 +19009,7 @@
    },
    {
     "file": "rider-Female_Adult_11.fcm",
+    "skin": "rider-Female_Adult_11.skin",
     "source": "public/models/crowd/Female_Adult_11.glb",
     "triangles": 8896,
     "streetcar": {
@@ -19017,6 +19023,7 @@
    },
    {
     "file": "rider-Male_Adult_02.fcm",
+    "skin": "rider-Male_Adult_02.skin",
     "source": "public/models/crowd/Male_Adult_02.glb",
     "triangles": 7312,
     "streetcar": {
@@ -19030,6 +19037,7 @@
    },
    {
     "file": "rider-Male_Adult_04.fcm",
+    "skin": "rider-Male_Adult_04.skin",
     "source": "public/models/crowd/Male_Adult_04.glb",
     "triangles": 8684,
     "streetcar": {
@@ -19043,6 +19051,7 @@
    },
    {
     "file": "rider-Male_Adult_06.fcm",
+    "skin": "rider-Male_Adult_06.skin",
     "source": "public/models/crowd/Male_Adult_06.glb",
     "triangles": 7456,
     "streetcar": {
@@ -19056,6 +19065,7 @@
    },
    {
     "file": "rider-Male_Adult_08.fcm",
+    "skin": "rider-Male_Adult_08.skin",
     "source": "public/models/crowd/Male_Adult_08.glb",
     "triangles": 7364,
     "streetcar": {
@@ -19069,6 +19079,7 @@
    },
    {
     "file": "rider-Male_Adult_12.fcm",
+    "skin": "rider-Male_Adult_12.skin",
     "source": "public/models/crowd/Male_Adult_12.glb",
     "triangles": 6722,
     "streetcar": {
@@ -19082,6 +19093,7 @@
    },
    {
     "file": "rider-Female_Adult_02.fcm",
+    "skin": "rider-Female_Adult_02.skin",
     "source": "public/models/crowd/Female_Adult_02.glb",
     "triangles": 8940,
     "streetcar": {
@@ -19095,6 +19107,7 @@
    },
    {
     "file": "rider-Male_Adult_03.fcm",
+    "skin": "rider-Male_Adult_03.skin",
     "source": "public/models/crowd/Male_Adult_03.glb",
     "triangles": 7200,
     "streetcar": {
@@ -20712,6 +20725,22 @@
    10,
    11
   ],
+  "look": {
+   "source": "waterfront/occupants/seat-pose.mjs pose",
+   "terms": [
+    [
+     0.28,
+     0.21,
+     0
+    ],
+    [
+     0.14,
+     0.57,
+     1.3
+    ]
+   ],
+   "offset": -0.18
+  },
   "streetcar": {
    "source": "waterfront/streetcar/cabin/pose.mjs",
    "nodes": {
@@ -21639,18 +21668,31 @@
   "water-splash.fcm": "81bf27943ae651ed2df58cd0e58a747ea4fcefdad1aa1d0506f674e25e29b18d",
   "streetcar.fcm": "81ac6e256db5c1c38ca88a9c492cd2102a0586753907dd7463a3a9b0eb44a168",
   "rider-Female_Adult_01.fcm": "e2901182c6d545992d990c89f54965c32fb0426cd032349a8f9efcad8f443063",
+  "rider-Female_Adult_01.skin": "182c2483e93b82f271c8d9f7c7363b5e7843ad7261fd23499664a98c85b192a6",
   "rider-Female_Adult_03.fcm": "d8ea41ba257d1913088950eb5366c5fbd6659f2bb2639e2e0197708c03a8f27e",
+  "rider-Female_Adult_03.skin": "18c340ceba67827d09311b8a418ed942e7e706cc415b6a2df59bf8db3f76b0c1",
   "rider-Female_Adult_05.fcm": "ece508f7355b6aca4f201783e44354c77a6d3fe1625ffeba0b5827d65a1b52d8",
+  "rider-Female_Adult_05.skin": "33dbf4295a96b28c79f3efdc556698a6f2d4569774a47e229cb030b0759fbe32",
   "rider-Female_Adult_07.fcm": "74518e700788c5f87a67b3516e2c8a030e98a18efeacb5e6219464deb6545200",
+  "rider-Female_Adult_07.skin": "31ee79667e23d230659a77794df4aa61533db88fbc55b749ff3e03f8f4c86707",
   "rider-Female_Adult_09.fcm": "b2a1a636862946193d80c898a24946a0eb46b743bd469e0121fd93ced54eb4d7",
+  "rider-Female_Adult_09.skin": "115b4cbd9fd4f56a8eab9648516418b60b8c0e4e4467c22abb7db208e7d77594",
   "rider-Female_Adult_11.fcm": "feab85b8df3e7c8784c34a75994e8c2c1a7ec5febf4e221b9cb884d46588714d",
+  "rider-Female_Adult_11.skin": "227113fa2924949c709751740a3eb3f28f56cac8d3890d062e56f70c68168f2e",
   "rider-Male_Adult_02.fcm": "66f78c5cbec15b5321f515c4a78569cb6b8359b98e1a6fa6365fc215a5503b89",
+  "rider-Male_Adult_02.skin": "59723140cc86995133fbc3586c501ed756767c73e3b8f5fd873d86fe86993549",
   "rider-Male_Adult_04.fcm": "300a3251ed684a09db9d6adc2a668b3e18be3eff70e4945640b981f55be9c419",
+  "rider-Male_Adult_04.skin": "3123b298fdddbbf5e69f330917afaf45f4072a2ce0cdb9530ddabde6f62f67bf",
   "rider-Male_Adult_06.fcm": "ea44e10798bae44f703d9e923a19e2bd9a7be0962f5a55e04bd3655e5ed71ffa",
+  "rider-Male_Adult_06.skin": "7fa17f715d33ce833cead4fa62ede4beeec52285f104a69f616568d2eb0059d6",
   "rider-Male_Adult_08.fcm": "8674dfdc1a3145418bbbb0ce673d80c63b1e46d37cf77b07d42a3f25cd79cd3f",
+  "rider-Male_Adult_08.skin": "fba9294da4b9b9458eeb9d520a60967a143d6d3334163bf0b1d31b9f9965ec8a",
   "rider-Male_Adult_12.fcm": "2971303d64f376faed9e9085af55b520cf3775a1d24160ad7b3eec85b0b752ca",
+  "rider-Male_Adult_12.skin": "22f07b63dab3e22cad62710a9735d49f5f7b899bd255ec20ec658dfcfbec9d5f",
   "rider-Female_Adult_02.fcm": "50b79a7be395723f59480fd8fb96c5ad5cf82f8934fa9aa91bd23df223afbb55",
+  "rider-Female_Adult_02.skin": "9257d11a586d243547a8d001a75ba27ce5fec177f97484986b526d12dab9f475",
   "rider-Male_Adult_03.fcm": "96e59cd7f0bfd837785e96b41e15e8f61e1bb90a06dc6be86ba86a43bec2c8fa",
+  "rider-Male_Adult_03.skin": "254df830ad11c2c5f136c15317d521c30f451040d6c5baaa5c3a7050cfa963c1",
   "audio/door/door-unlatch.wav": "c0a9cf1f2712beb0e6ddf8a67b4f3b6e4d5ff15a0d07eb63fb12e63106372b34",
   "audio/door/door-shut.wav": "0b2b46e744859dc58e501a70c9cd20c221143f5c3bb80da6e0cda6a82351b06a"
  }

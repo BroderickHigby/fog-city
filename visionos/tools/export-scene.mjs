@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { facadeGrid } from '../../src/render/tile-geometry.ts';
 import { PRESETS, WEATHER_CHOICES } from '../../waterfront/art/presets.js';
 import { writeFCMesh, encodePNG, computeTangents, weldFlat } from './fcmesh.mjs';
+import { writeSkin } from './fcskin.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
 import { restoreWorld } from '../core/slice-world.mjs';
 import { meshGroundHeight, heightOnField } from '../../src/sim/world.ts';
@@ -1613,13 +1614,38 @@ async function seatedBodyMesh(b, node, more = []) {
 }
 
 /**
+ * A seated body's skin (game-occupants.mjs seatedRig) for node `node` of its FCMesh file
+ * (seatedBodyMesh of the same body): part for part the node's, its vertices before skinning, with
+ * tangents where the node's part has them (a material with a normal picture), and the joints that
+ * move them (fcskin.mjs).
+ */
+async function seatedBodySkin(b, node) {
+  const model = await readModel('public/' + b.file);
+  const byName = new Map(model.materials.map((m, i) => [m.name, i]));
+  if (b.rig.parts.length !== b.skins.length) throw new Error(`${b.file}: a skin for every drawn part`);
+  const parts = b.rig.parts.map((p, i) => {
+    const drawn = b.skins[i];
+    if (p.name !== drawn.name || p.positions.length !== drawn.positions.length) throw new Error(`${b.file}: the skin's ${p.name} is not the drawn ${drawn.name}`);
+    // (the FCMesh node drops a part with no triangles: then the parts would no longer pair)
+    if (!drawn.indices.length) throw new Error(`${b.file}: ${p.name} has no triangles`);
+    const material = byName.get(drawn.material);
+    const uvs = drawn.uvs ? Array.from(drawn.uvs, (v, k) => round(k % 2 ? 1 - v : v, 6)) : null;
+    const tangents = uvs && model.materials[material].normalTex != null ? computeTangents(p.positions, p.normals, uvs, drawn.indices) : null;
+    return { positions: p.positions, normals: p.normals, tangents, joints: p.joints, weights: p.weights };
+  });
+  return writeSkin({ node, joints: b.rig.joints, parts, look: b.rig.look, meta: { kind: node, source: 'public/' + b.file } });
+}
+
+/**
  * The fare's rider seated beside the driver (waterfront/occupants; game-occupants.mjs): each body
  * the game can seat, as the game seats it in the cab's curbside seat (`cabin`: the cab's seat
  * contract) on its first seated frame, in the cab's frame: one file a body, with the GLB's own
  * materials and pictures, drawn from both sides and the hair cut at HAIR_ALPHA_CUT as the game's
  * compacted crowd avatar draws them. And the body each look wears (`byLook`, by the place in
  * peopleInfo().looks: occupants riderFileFor of the person's id, a resident's id their place and a
- * dispatched rider's from FARE_RIDER_IDS.from), given `residents` and `riders` looks.
+ * dispatched rider's from FARE_RIDER_IDS.from), given `residents` and `riders` looks. Each body's
+ * skin too (`rider-<body>.skin`, seatedBodySkin) and the game's look about (`look`:
+ * game-occupants.mjs riderLook), so that the head turns as the game's seated rider's does.
  */
 async function exportRiders(cabin, residents, riders) {
   const seated = await seatedRiders(cabin);
@@ -1632,13 +1658,15 @@ async function exportRiders(cabin, residents, riders) {
     if (car.file !== b.file) throw new Error(`the cabin's bodies are not the cab's: ${car.file}, ${b.file}`);
     const made = await seatedBodyMesh(b, 'rider', [{ name: CABIN_RIDER_NODES.seated, skins: car.seated.skins }, { name: CABIN_RIDER_NODES.standing, skins: car.standing.skins }]);
     files.set(file, made.bytes);
+    const skin = file.replace(/\.fcm$/, '.skin');
+    files.set(skin, await seatedBodySkin(b, 'rider'));
     bodies.push({
-      file, source: 'public/' + b.file, triangles: made.triangles,
+      file, skin, source: 'public/' + b.file, triangles: made.triangles,
       streetcar: { triangles: { seated: made.others[CABIN_RIDER_NODES.seated], standing: made.others[CABIN_RIDER_NODES.standing] }, headTop: round(car.seated.measures.headTop, 4), height: round(car.standing.measures.headTop, 4) },
     });
   }
   const byLook = Array.from({ length: residents + riders }, (_, i) => RIDER_FILES.indexOf(riderFileFor(i < residents ? i : FARE_RIDER_IDS.from + (i - residents))));
-  return { files, view: { source: 'waterfront/occupants', seat: seated.seat, node: 'rider', bodies, byLook, streetcar: { source: 'waterfront/streetcar/cabin/pose.mjs', nodes: CABIN_RIDER_NODES } } };
+  return { files, view: { source: 'waterfront/occupants', seat: seated.seat, node: 'rider', bodies, byLook, look: seated.look, streetcar: { source: 'waterfront/streetcar/cabin/pose.mjs', nodes: CABIN_RIDER_NODES } } };
 }
 /** The nodes of a rider body's file that the F line's cabin draws (export-scene exportRiders). */
 export const CABIN_RIDER_NODES = Object.freeze({ seated: 'streetcar-seated', standing: 'streetcar-standing' });

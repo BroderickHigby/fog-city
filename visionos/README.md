@@ -176,7 +176,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
 | Path | What |
 |---|---|
 | `core/` | glue over the game's modules, the bridge, the bundle entry |
-| `tools/` | exporters: slice, bundle, scene (`fcmesh.mjs` is the mesh file format), the street scenery captured from the running web game, the reference drive and reference race for Swift, a desk preview (`--race` draws the grid, the bottles and the gate) |
+| `tools/` | exporters: slice, bundle, scene (`fcmesh.mjs` is the mesh file format, `fcskin.mjs` a seated body's skin), the street scenery captured from the running web game, the reference drive and reference race for Swift, a desk preview (`--race` draws the grid, the bottles and the gate) |
 | `tests/` | Node checks (below) |
 | `FogCityDriveKit/` | Swift package: JavaScriptCore bridge, fixed-step clock, cockpit rig (steady horizon, recenter, Reduce Motion), comfort vignette, controls, the drive loop (pause, finish, restart, recoveries, guide cues, dashboard) in a game half and a display half, the runner that ticks the game on its own thread, scene and mesh readers, RealityKit mesh builder. Builds and tests on a Mac. |
 | `FogCityVision/` | the visionOS app: launcher window, full immersive space, dashboard and pause panels, game controller and keyboard input, ARKit head pose, audio. `project.yml` is its XcodeGen spec. |
@@ -948,7 +948,17 @@ Only rendering, head tracking, comfort and native input live in Swift.
   game's `HAIR_ALPHA_CUT`, and `byLook`, the body each look wears. The frame says whose look
   the rider has (`riderLook`), and the app shows that body under the cab's sprung body while
   the frame's rider is `boarded`, as the game does (app `CabRider.swift`); it loads when the
-  rider is known, as the game loads it while they wait.
+  rider is known, as the game loads it while they wait. Seated, the rider slowly looks about as
+  the game's does: `seat-pose.mjs` `pose` turns the head about the cab's up by
+  `.28 sin(.21 t) + .14 sin(.57 t + 1.3) - .18` rad, t the seconds since they sat (counted by
+  the drawn frames, from 0 when the body shows). `game-occupants.mjs` reads that sum of sines
+  from the game's own line (`riderLook`, carried as the scene's `rider.look`) and reads each
+  seated body's skeleton off three.js (`seatedRig`: its 80 joints at rest in the cab's frame, the
+  skins' inverse binds and each vertex's four joints and weights, and the head's axis and turn
+  with no look); `export-scene.mjs` writes it beside the body (`rider-<body>.skin`, 0.3 MB each,
+  `tools/fcskin.mjs`). The app draws the body as a RealityKit skinned mesh (kit `SkinFile`,
+  `FCMeshBuilder.skinnedMesh`) and sets the head joint's turn every frame; `-riderLooks NO`, or
+  a skin that cannot be made, draws the first seated frame's pose as before.
   The tests hold it to the game: the same shift on the slice and on the game's whole city,
   with the game's own crowd on its page's kerbs, is the same on every tick (14,969 ticks: the
   frames, the fares' events, the traffic, the crowd, the rider, the words and the marks); a
@@ -1390,6 +1400,14 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     the module's drive into a table tick for tick. The drift guard pins the lines of `index.js`,
     `falling-lamps.js`, `ferry-stalls.js` and `main.js` the core follows, and the capture's
     `south` lamps and its leaving out of the public art.
+  - the fare's rider looking about (`rider-look.spec-node.mjs`): the scene's look is the game's
+    own line; every body's skin goes with its node part for part and, turned by the look at 0 s,
+    is the posed body to 0.02 mm; and for every one of the 13 bodies the game seats, frame after
+    frame over 53 s of its own seated rider (`riderFrames`: `occupants.update` with the rider
+    aboard), the skin and the look give the game's head turn to 1e-7 and every drawn vertex to
+    0.001 mm, the face moving more than 3 cm. The kit's `RiderLookTests` read the same skins and
+    the game's first seated body over those frames (`reference-rider-look.json`). The drift guard
+    pins `pose`, `yawBone` and `occupants/index.js`'s count of the seconds, and the app's.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -2078,6 +2096,11 @@ The cloud cannot measure or judge these:
 26. **The market's tables** by the start have never been driven into on the headset. Turn left
     off the grid onto the plaza south of the clock tower and drive slowly at a stall's table:
     the cab should stop with its nose at the table front, with a knock, not inside the canopy.
+27. **The rider looking about** has never been seen, and RealityKit's skinned mesh has never
+    been made on a device (the hosted Macs only compile it). On a taxi shift, once a rider is
+    aboard, look back over the right shoulder: the rider should sit as before and turn their
+    head slowly, up to about 35 degrees one way and 15 the other, the neck bending smoothly with no tear. If the log says
+    `could not skin the rider's body`, the posed body is drawn instead; `-riderLooks NO` to compare.
 
 ## Street scenery from the running game
 
@@ -2210,8 +2233,11 @@ every frame. The rival cars have
 no head or brake lights (the game lights none on its tiered rival cars either; only
 Moss's taxi and Dax's Riptide Spider, which the game draws as cabs, have lamps there), and a rival changes model at
 32 m and 120 m with no hysteresis, as the game's race does (the fleet's own tiers hold 3 to 6 m).
-The seated drivers sit still: the game turns their arms with the steering (`createOccupants`
-`update`), and the app poses them once with the wheel straight.
+The race's seated drivers keep their hands where the wheel is straight, as the game's do: only
+`main.js` poses the player's own cab's occupants with the steering (`occupants.update(dt,
+{ steer })`); `field-game.js` and `race/index.js` seat a rival's driver and never pose them again
+(Dax's ride's own occupants are updated with `steer: 0`), so in the game too a rival's wheel
+turns under still hands.
 The race's fans: the game draws only those in its camera's view and swaps in skinned bodies,
 with contact shadows, for the few within 25 m; here the nearest are drawn all round the cab
 (the rider can turn to any of them), every fan is the figure, and the body's two middle pieces
@@ -2278,7 +2304,7 @@ the driver seated in one of the Marina's two show cars, people (a shoved parked 
 short of anyone near it in the game; this street has no one yet), night
 lighting, and the city beyond about 1.1 km of the route (only the landmarks stand out there).
 Taxi shifts, as far as they go: the stop's column of light is blended where the game adds its
-glow; the seated rider holds the first seated frame's pose (the game's slowly looks about)
+glow; the seated rider looks about as the game's does but is otherwise still, as the game's is,
 and appears only once the rider is in: while the door swings no one is seen getting in (the
 game walks that same body in through the door and out over the side: `waterfront/boarding`), and no one waves while hailing; the game's seated driver is not drawn (the headset's wearer is the driver); a
 dispatched rider on empty pavements (`-people NO`) is never drawn, as the game's are not

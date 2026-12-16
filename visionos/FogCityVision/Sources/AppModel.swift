@@ -116,6 +116,9 @@ final class AppModel {
     /// The public art beside the course is drawn (waterfront/public-art: the Promenade Ribbon, Coralee,
     /// Got Framed, the art loop's works in sight); -publicArt NO leaves its models out (the cab still meets it).
     let publicArt = UserDefaults.standard.object(forKey: "publicArt") == nil || UserDefaults.standard.bool(forKey: "publicArt")
+    /// The fare's rider slowly looks about while seated, as the game's does (the body skinned, its
+    /// head turned each frame); -riderLooks NO holds their first seated frame's pose.
+    let riderLooks = UserDefaults.standard.object(forKey: "riderLooks") == nil || UserDefaults.standard.bool(forKey: "riderLooks")
     /// The opening race's fans cheer along the kerbs (the web game's own cast, embarcadero.fans.json);
     /// -fans NO leaves the kerbs empty, to compare what they cost on the headset.
     let fans = UserDefaults.standard.object(forKey: "fans") == nil || UserDefaults.standard.bool(forKey: "fans")

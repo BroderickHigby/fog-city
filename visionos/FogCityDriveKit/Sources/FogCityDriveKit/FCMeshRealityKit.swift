@@ -4,6 +4,7 @@ import RealityKit
 import CoreGraphics
 import ImageIO
 import Metal
+import simd
 #if os(macOS)
 import AppKit
 public typealias PlatformColor = NSColor
@@ -88,6 +89,40 @@ public final class FCMeshBuilder {
             descriptors.append(d)
         }
         return try MeshResource.generate(from: descriptors)
+    }
+
+    /// A node's parts as one skinned mesh, its vertices and joints from `skin` (SkinFile, which
+    /// goes with the node part for part): the parts' triangles and uvs the node's, each part's faces
+    /// taking the material at its place in the node's list, and one skeleton named `id` with the
+    /// skin's joints at rest. A ModelEntity of it moves the joints through `jointTransforms`, in the
+    /// skin's joint order. Throws if the skin is not the node's.
+    public static func skinnedMesh(for node: FCMeshFile.Node, in file: FCMeshFile, skin: SkinFile, id: String) throws -> MeshResource {
+        guard skin.header.node == node.name, skin.header.parts.count == node.parts.count,
+              zip(skin.header.parts, node.parts).allSatisfy({ $0.vertexCount == $1.vertexCount }) else { throw SkinFile.ReadError.notTheNode(node.name) }
+        let rests = skin.rests.map { Transform(scale: $0.scale, rotation: $0.rotation, translation: $0.translation) }
+        guard let skeleton = MeshResource.Skeleton(id: id, jointNames: skin.header.joints.map(\.name), inverseBindPoseMatrices: skin.inverseBinds,
+                                                   restPoseTransforms: rests, parentIndices: skin.header.joints.map { j -> Int? in j.parent < 0 ? nil : j.parent }) else {
+            throw SkinFile.ReadError.badJoint("skeleton")
+        }
+        var parts: [MeshResource.Part] = []
+        for (i, part) in node.parts.enumerated() {
+            var p = MeshResource.Part(id: "\(id)-\(i)", materialIndex: i)
+            p.positions = MeshBuffers.Positions(skin.positions(i))
+            p.normals = MeshBuffers.Normals(skin.normals(i))
+            if let uv = file.uvs(part) { p.textureCoordinates = MeshBuffers.TextureCoordinates(uv) }
+            if let t = skin.tangents(i) { p.tangents = MeshBuffers.Tangents(t) }
+            p.triangleIndices = MeshBuffers.TriangleIndices(file.indices(part))
+            let joints = skin.joints(i), weights = skin.weights(i)
+            let influences = joints.indices.map { MeshJointInfluence(jointIndex: Int(joints[$0]), weight: weights[$0]) }
+            p.skeletonID = id
+            p.jointInfluences = MeshResource.JointInfluences(influences: MeshBuffers.JointInfluences(influences), influencesPerVertex: 4)
+            parts.append(p)
+        }
+        var contents = MeshResource.Contents()
+        contents.skeletons = MeshSkeletonCollection([skeleton])
+        contents.models = MeshModelCollection([MeshResource.Model(id: id, parts: parts)])
+        contents.instances = MeshInstanceCollection([MeshResource.Instance(id: id, model: id, at: matrix_identity_float4x4)])
+        return try MeshResource.generate(from: contents)
     }
 
     /// A prop lifted out of a node's mesh (FCMeshFile.pieces) as a model of its own about its

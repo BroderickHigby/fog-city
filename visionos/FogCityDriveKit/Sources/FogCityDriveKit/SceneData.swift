@@ -726,6 +726,9 @@ public struct SceneManifest: Decodable {
                 public var height: Double
             }
             public var file: String
+            /// The body's skin for node `node` (visionos/tools/fcskin.mjs: SkinFile), so that its
+            /// head can turn as the game's seated rider looks about; nil in a scene exported before it.
+            public var skin: String?
             public var source: String
             public var triangles: Int
             public var streetcar: InCar?
@@ -741,6 +744,19 @@ public struct SceneManifest: Decodable {
             public var source: String
             public var nodes: Nodes
         }
+        /// The game's seated rider looking about (waterfront/occupants/seat-pose.mjs pose, read from
+        /// its line by game-occupants.mjs riderLook): the head's turn (rad) `t` seconds after the
+        /// rider sat is `offset` plus the sum of size * sin(t * rate + phase), `terms` [size, rate, phase].
+        public struct Look: Decodable {
+            public var source: String
+            public var terms: [[Double]]
+            public var offset: Double
+
+            /// The head's turn (rad) `t` seconds after the rider sat.
+            public func angle(at t: Double) -> Double {
+                terms.reduce(offset) { sum, term in term.count == 3 ? sum + term[0] * sin(t * term[1] + term[2]) : sum }
+            }
+        }
         public var source: String
         public var seat: String
         public var node: String
@@ -748,6 +764,8 @@ public struct SceneManifest: Decodable {
         public var byLook: [Int]
         /// Nil in a scene exported before the F line's riders.
         public var streetcar: InCars?
+        /// Nil in a scene exported before the rider looked about.
+        public var look: Look?
     }
     public var rider: Rider?
     /// The side streets' kerbs (export-scene.mjs exportSideCurbs): one node a chunk of the game's
