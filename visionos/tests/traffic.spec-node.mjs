@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { PACE_SOURCE, slowness } from './jitless-pace.mjs';
 import vm from 'node:vm';
 import * as THREE from 'three';
 import { createDriveCore, FRAME_FIELDS, POSE_FIELDS, TRAFFIC_VIEW, TRAFFIC_HEAD, TRAFFIC_LAMPS, DRIVE_WEATHER, WAITS } from '../core/drive-core.mjs';
@@ -228,13 +229,13 @@ test('the bundle the app runs has the traffic too: in a bare JavaScript context 
     assert.equal(JSON.stringify(bundled.traffic.vehicles.map(snap)), JSON.stringify(module.traffic.vehicles.map(snap)), `the traffic at tick ${tick}`);
   }
   // (as bundle.spec-node.mjs times the drive alone: Node's interpreter stands in for a JSContext, which has no JIT in an app)
-  const script = `
+  const script = `${PACE_SOURCE}
     const { readFileSync } = require('node:fs');
     const vm = require('node:vm');
     const context = vm.createContext(Object.create(null));
     vm.runInContext(readFileSync(${JSON.stringify(fileURLToPath(BUNDLE_FILE))}, 'utf8'), context);
     context.sliceText = readFileSync(${JSON.stringify(fileURLToPath(SLICE_FILE('embarcadero')))}, 'utf8');
-    const out = {};
+    const out = { pace };
     for (const traffic of [false, true]) {
       context.options = { traffic };
       let t = performance.now();
@@ -251,11 +252,13 @@ test('the bundle the app runs has the traffic too: in a bare JavaScript context 
     console.log(JSON.stringify(out));`;
   const out = JSON.parse(execFileSync(process.execPath, ['--jitless', '-e', script], { encoding: 'utf8' }).trim().split('\n').at(-1));
   const line = (o) => `init ${o.init.toFixed(0)} ms, tick median ${o.median.toFixed(2)} ms, p99 ${o.p99.toFixed(2)} ms`;
-  console.log(`jitless, a minute's drive from the grid: without traffic ${line(out.without)}; with it (${out.with.most} cars stepped at most) ${line(out.with)}`);
+  // (the bounds were set on a machine this one may be slower than: jitless-pace.mjs)
+  const slow = slowness(out.pace);
+  console.log(`jitless, a minute's drive from the grid: without traffic ${line(out.without)}; with it (${out.with.most} cars stepped at most) ${line(out.with)} (bounds scaled by ${slow.toFixed(2)} for this machine's pace)`);
   assert.ok(out.with.most >= AMBIENT_CARS - 2, `${out.with.most} cars stepped`);
-  // (my own bound, a third of a 60 Hz tick on this machine; the headset's cost is a thing to measure there)
-  assert.ok(out.with.median < 6, `median tick ${out.with.median} ms`);
-  assert.ok(out.with.p99 < 14, `p99 tick ${out.with.p99} ms`);
+  // (my own bound, a third of a 60 Hz tick on the machine it was set on; the headset's cost is a thing to measure there)
+  assert.ok(out.with.median < 6 * slow, `median tick ${out.with.median} ms`);
+  assert.ok(out.with.p99 < 14 * slow, `p99 tick ${out.with.p99} ms`);
   assert.ok(out.with.init < 15000, `init ${out.with.init} ms`);
 });
 

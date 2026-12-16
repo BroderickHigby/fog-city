@@ -12,6 +12,7 @@ import { bundleCore, BUNDLE_FILE } from '../tools/build-core.mjs';
 import { createDriveCore, FRAME_FIELDS } from '../core/drive-core.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { runDrive, DRIVE } from './representative-drive.mjs';
+import { PACE_SOURCE, slowness } from './jitless-pace.mjs';
 
 const code = readFileSync(BUNDLE_FILE, 'utf8');
 const json = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
@@ -50,7 +51,7 @@ test('the bundle loads in a bare JavaScript context and drives exactly as the co
 });
 
 test('without a JIT, a tick of the bundle stays well inside a 90 Hz frame', () => {
-  const script = `
+  const script = `${PACE_SOURCE}
     const { readFileSync } = require('node:fs');
     const vm = require('node:vm');
     const context = vm.createContext(Object.create(null));
@@ -65,16 +66,18 @@ test('without a JIT, a tick of the bundle stays well inside a 90 Hz frame', () =
       t = performance.now(); core[method](input); core.takeEvents(); core.renderPose(0.5, 1 / 90); times.push(performance.now() - t);
     }
     times.sort((a, b) => a - b);
-    console.log(JSON.stringify({ init, ticks: times.length, median: times[times.length >> 1], p99: times[Math.floor(times.length * 0.99)] }));`;
+    console.log(JSON.stringify({ pace, init, ticks: times.length, median: times[times.length >> 1], p99: times[Math.floor(times.length * 0.99)] }));`;
   const out = JSON.parse(execFileSync(process.execPath, ['--jitless', '-e', script], { encoding: 'utf8' }).trim().split('\n').at(-1));
-  process.stdout.write(`jitless: init ${out.init.toFixed(0)} ms, tick median ${out.median.toFixed(3)} ms, p99 ${out.p99.toFixed(3)} ms over ${out.ticks} ticks\n`);
+  // (the bounds were set on a machine this one may be slower than: jitless-pace.mjs)
+  const slow = slowness(out.pace);
+  process.stdout.write(`jitless: init ${out.init.toFixed(0)} ms, tick median ${out.median.toFixed(3)} ms, p99 ${out.p99.toFixed(3)} ms over ${out.ticks} ticks (bounds scaled by ${slow.toFixed(2)} for this machine's pace)\n`);
   // (the app steps the sim at 60 Hz on its own thread; 4 ms is a quarter of a 60 Hz tick)
-  assert.ok(out.median < 2, `median tick ${out.median} ms`);
+  assert.ok(out.median < 2 * slow, `median tick ${out.median} ms`);
   // (the slowest 1% is the F line's two cars passing each other mid-block: about 200 ticks of
   // this drive at 4 to 6.5 ms here, each car's look ahead in the game's streetcar/service.mjs
   // sweeping 60 m of rail against the other car; 0.9 ms without the streetcars, and CI's shared
   // runners take up to twice as long. It must still fit the game thread's 60 Hz tick.)
-  assert.ok(out.p99 < 1000 / 60, `p99 tick ${out.p99} ms`);
+  assert.ok(out.p99 < (1000 / 60) * slow, `p99 tick ${out.p99} ms`);
   assert.ok(out.init < 15000, `init ${out.init} ms`);
 });
 
