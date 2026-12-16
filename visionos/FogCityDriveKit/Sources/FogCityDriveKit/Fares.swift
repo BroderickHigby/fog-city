@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 /// A taxi shift as the drive core started it (visionos/core/fare-session.mjs info): the numbers of
 /// the frame's fare phase and rider (FarePhase and RiderState have them; FareTests checks them),
@@ -21,8 +22,9 @@ public struct ShiftInfo: Decodable, Equatable {
 /// How the web game marks a fare's stop (waterfront/markers.js) and the chevrons along the streets
 /// to it (waterfront/fare-arrows.mjs), as the drive core has them (FARE_MARK): the colours of a
 /// pickup and a drop, a ring on the ground between `band` radii with a disc inside it, a column of
-/// light of two nested cylinders, a turning octahedron beacon over the stop, and the chevrons' two
-/// poses: lying over the street, or upright where the eye is near.
+/// light of two nested cylinders, a turning octahedron beacon over the stop, the chevrons' two
+/// poses (lying over the street, or upright where the eye is near), and the stand-in rider the game
+/// shows at a pickup on empty pavements.
 public struct FareMarkStyle: Decodable, Equatable {
     public struct Column: Decodable, Equatable {
         public var height: Double
@@ -47,6 +49,13 @@ public struct FareMarkStyle: Decodable, Equatable {
         public var flat: ChevronPose
         public var upright: ChevronPose
     }
+    /// The stand-in rider: how far out from the stop toward the kerb it stands, its lift onto the
+    /// pavement, and its halo's lift over its origin.
+    public struct StandIn: Decodable, Equatable {
+        public var out: Double
+        public var lift: Double
+        public var haloLift: Double
+    }
     /// "#rrggbb"
     public var pickup: String
     public var drop: String
@@ -56,6 +65,7 @@ public struct FareMarkStyle: Decodable, Equatable {
     public var column: Column
     public var beacon: Beacon
     public var chevron: Chevrons
+    public var rider: StandIn
 }
 
 /// The shift's dashboard lines as the web game words them (fare-session.mjs text: instruments.js
@@ -126,6 +136,13 @@ public struct FareMark: Equatable {
         /// 40 m) and its width's scale (1 near, up to 5 far, so it reads from blocks away).
         public var column: Double
         public var columnWidth: Double
+        /// The stand-in rider shows (a pickup on empty pavements), where it stands, and its turn
+        /// about the vertical as three.js sets it (rad: `rotation.y`).
+        public var standIn: Bool
+        public var riderX: Double
+        public var riderY: Double
+        public var riderZ: Double
+        public var riderTurn: Double
     }
     public struct Chevron: Equatable {
         public var x: Double
@@ -141,7 +158,8 @@ public struct FareMark: Equatable {
     public var chevrons: [Chevron]
 
     /// The fields of a stop's row and of a chevron's (MARK_STOP, MARK_CHEVRON; FareTests checks them).
-    public static let stopFields = ["kind", "x", "y", "z", "band", "disc", "beacon", "beaconY", "beaconTurn", "column", "columnWidth", "chevrons"]
+    public static let stopFields = ["kind", "x", "y", "z", "band", "disc", "beacon", "beaconY", "beaconTurn", "column", "columnWidth",
+                                    "rider", "riderX", "riderY", "riderZ", "riderTurn", "chevrons"]
     public static let chevronFields = ["x", "y", "z", "heading", "pitch", "roll", "scale"]
 
     /// The marks from the core's packed numbers; nil with no stop to make for (or numbers that do
@@ -152,12 +170,61 @@ public struct FareMark: Equatable {
         let n = Int(v[head - 1].rounded())
         guard n >= 0, v.count == head + n * width else { return nil }
         let stop = Stop(pickup: v[0].rounded() == 1, x: v[1], y: v[2], z: v[3], band: v[4], disc: v[5], beacon: v[6],
-                        beaconY: v[7], beaconTurn: v[8], column: v[9], columnWidth: v[10])
+                        beaconY: v[7], beaconTurn: v[8], column: v[9], columnWidth: v[10],
+                        standIn: v[11].rounded() == 1, riderX: v[12], riderY: v[13], riderZ: v[14], riderTurn: v[15])
         let chevrons = (0..<n).map { i -> Chevron in
             let o = head + i * width
             return Chevron(x: v[o], y: v[o + 1], z: v[o + 2], heading: v[o + 3], pitch: v[o + 4], roll: v[o + 5], scale: v[o + 6])
         }
         return FareMark(stop: stop, chevrons: chevrons)
+    }
+}
+
+/// A fare's mark posed as the web game's markers.js poses it after a tick (its show(): each
+/// piece's place, turn and scale in the drive's metres, and how strongly it shows), for the pieces
+/// of the scene's fare-marks.fcm (SceneManifest.Fare: each piece's shape with its own first turn
+/// already in it). A piece markers.js hides is left out. FareTests holds every matrix and opacity to
+/// where markers.js itself, run in Node beside the same drive, puts each piece.
+public struct FareMarkPose {
+    public struct Placed {
+        public var matrix: simd_float4x4
+        public var opacity: Double
+    }
+    /// "pickup" or "drop": which of the file's pieces to draw (each `<piece>-<kind>`).
+    public var kind: String
+    /// By the file's piece names (band, disc, column-wide, column-narrow, beacon, halo), those that show.
+    public var pieces: [String: Placed]
+    /// The stand-in rider (the file's `rider`), while it shows.
+    public var standIn: simd_float4x4?
+    /// One for each chevron, nearest the stop last (the file's `chevron-<kind>`).
+    public var chevrons: [simd_float4x4]
+
+    public static let pieceNames = ["band", "disc", "column-wide", "column-narrow", "beacon", "halo"]
+
+    public init(_ mark: FareMark, style: FareMarkStyle) {
+        let s = mark.stop
+        kind = s.pickup ? "pickup" : "drop"
+        func at(_ x: Double, _ y: Double, _ z: Double) -> simd_float4x4 { translation(x, y, z) }
+        func scaled(_ x: Double, _ y: Double, _ z: Double) -> simd_float4x4 { simd_float4x4(diagonal: SIMD4<Float>(Float(x), Float(y), Float(z), 1)) }
+        var p: [String: Placed] = [:]
+        // (markers.js: `ring.position.set(x, y + 0.224, z)`, `disc.position.set(x, y + 0.22, z)`, their opacity the paint's and the fill's)
+        p["band"] = Placed(matrix: at(s.x, s.y + style.bandLift, s.z), opacity: s.band)
+        p["disc"] = Placed(matrix: at(s.x, s.y + style.discLift, s.z), opacity: s.disc)
+        // (`column.visible = far > 0.01`, `column.scale.set(w, 1, w)`, each shell at its own opacity times `far`)
+        let column = at(s.x, s.y, s.z) * scaled(s.columnWidth, 1, s.columnWidth)
+        for (i, name) in ["column-wide", "column-narrow"].enumerated() {
+            if s.column > 0.01 { p[name] = Placed(matrix: column, opacity: style.column.opacity[i] * s.column) }
+        }
+        // (`beacon.visible = approach > 0.01` with its opacity `0.8 * approach`; it bobs and turns)
+        if s.beacon > 0.8 * 0.01 { p["beacon"] = Placed(matrix: at(s.x, s.beaconY, s.z) * rotationY(s.beaconTurn), opacity: s.beacon) }
+        // (the stand-in rider and its halo, in the band's paint)
+        if s.standIn { p["halo"] = Placed(matrix: at(s.riderX, s.riderY + style.rider.haloLift, s.riderZ), opacity: s.band) }
+        pieces = p
+        standIn = s.standIn ? at(s.riderX, s.riderY, s.riderZ) * rotationY(s.riderTurn) : nil
+        // (fare-arrows.mjs: `pose.rotation.set(pitch, -heading, roll, 'YXZ')`, `pose.scale.setScalar(scale)`)
+        chevrons = mark.chevrons.map { c in
+            at(c.x, c.y, c.z) * rotationY(-c.heading) * rotationX(c.pitch) * rotationZ(c.roll) * scaled(c.scale, c.scale, c.scale)
+        }
     }
 }
 

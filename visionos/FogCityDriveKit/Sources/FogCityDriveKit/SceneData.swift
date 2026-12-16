@@ -309,6 +309,23 @@ public struct SceneManifest: Decodable {
         public var count: Int
         public var triangles: Int
     }
+    /// A taxi shift's stop and chevrons (export-scene.mjs exportFareMarks): the shapes of the web
+    /// game's own fare markers (waterfront/markers.js and fare-arrows.mjs), each piece a node
+    /// `<piece>-<kind>` in the pickup's colour and in the drop's, and the stand-in rider; each with
+    /// its own first turn in it, so FareMarkPose places it. Unlit and see-through but the chevron
+    /// (one part for each of its shades) and the stand-in rider.
+    public struct Fare: Decodable {
+        public var file: String
+        public var source: String
+        public var kinds: [String]
+        public var pieces: [String]
+        /// The stand-in rider's node.
+        public var rider: String
+        public var chevronShades: [Double]
+        /// By piece (one kind's), and the stand-in rider's.
+        public var triangles: [String: Int]
+    }
+    public var fare: Fare?
     public var parked: Parked?
     public var kerb: Kerb?
     public var traffic: Traffic?

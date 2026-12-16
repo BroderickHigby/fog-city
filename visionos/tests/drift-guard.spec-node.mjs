@@ -1585,6 +1585,7 @@ test('the taxi shift still books, drives, settles and words a fare as main.js, i
     column: { height: 60, radii: [1.3, 0.4], opacity: [0.22, 0.6] },
     beacon: { radius: 0.25, lift: 3.8, bob: 0.16, bobRate: 2.2, turn: 0.8 },
     chevron: { flat: { lift: 4.15, pitch: -0.91, scale: 1 }, upright: { lift: 3.35, pitch: -0.08, scale: 1.18 } },
+    rider: { out: 3.1, lift: 0.4, haloLift: 0.02 },
   });
   inOrder(markers, [
     'arrows(fare.streetRoute, target, car, paint.color);',
@@ -1600,7 +1601,15 @@ test('the taxi shift still books, drives, settles and words a fare as main.js, i
     'for (const m of column.children) { m.material.color.copy(paint.color); m.material.opacity = m.userData.opacity * far; }',
     'beacon.position.set(x, y + 3.8 + Math.sin(seconds * 2.2) * 0.16, z);',
     'beacon.rotation.y = seconds * 0.8;',
+    'const rx = x + Math.cos(heading) * 3.1,',
+    'rz = z + Math.sin(heading) * 3.1,',
+    'ry = ground(rx, rz) + 0.4;',
+    "rider.visible = halo.visible = fallbackRider && fare.phase === 'pickup';",
+    'rider.position.set(rx, ry, rz);',
+    'rider.rotation.y = -heading - Math.PI / 2;',
+    'halo.position.set(rx, ry + 0.02, rz);',
   ], 'markers.js show');
+  has(markers, 'const halo = new T.Mesh(new T.RingGeometry(0.57, 0.65, 48), paint);');
   inOrder(session, [
     'function marks(car, seconds, ground) {',
     'const distance = Math.hypot(car.x - x, car.z - z);',
@@ -1609,7 +1618,10 @@ test('the taxi shift still books, drives, settles and words a fare as main.js, i
     'const arrows = fareArrows(fare.streetRoute, stop, car);',
     '0.62 + 0.18 * approach + 0.12 * Math.sin(seconds * 4), 0.12 + 0.1 * approach, 0.8 * approach,',
     'y + FARE_MARK.beacon.lift + Math.sin(seconds * FARE_MARK.beacon.bobRate) * FARE_MARK.beacon.bob, seconds * FARE_MARK.beacon.turn,',
+    "!crowd() && fare.phase === 'pickup' ? 1 : 0, rx, ry, rz, -heading - Math.PI / 2,",
   ], 'fare-session.mjs marks');
+  has(session, 'const { heading } = stop, rx = x + Math.cos(heading) * FARE_MARK.rider.out, rz = z + Math.sin(heading) * FARE_MARK.rider.out;');
+  has(session, 'const ry = ground(rx, rz) + FARE_MARK.rider.lift;');
   has(main, 'markers = createMarkers(scene, ground, !promenade),');
   has(main, 'markers(fare, fareTarget(fare), seconds, car);');
   // (the chevrons along the street: fare-arrows.mjs places them, its page code poses them)

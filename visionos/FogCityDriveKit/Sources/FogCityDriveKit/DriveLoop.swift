@@ -157,6 +157,9 @@ public final class DriveLoop {
         public var traffic: [TrafficCar] = []
         /// The people in sight of the cab (none on empty pavements, or without figures).
         public var people: [PersonInSight] = []
+        /// In a taxi shift: the fare's stop and the chevrons to it as the game marks them after the
+        /// last tick (nil with no stop to make for, and outside a shift).
+        public var fareMark: FareMark? = nil
     }
 
     /// How `advance` is paced: by a display's frames (the fixed-step clock runs none, one or more
@@ -200,6 +203,9 @@ public final class DriveLoop {
         /// one's place in DriveCore.figures().looks, the figure's tier, the clip they play and
         /// where they stand (none on empty pavements, or without figures).
         public var people: [PersonInSight] = []
+        /// In a taxi shift: the fare's stop and the chevrons to it after the last tick (FareMarkPose
+        /// poses them as the game's markers.js does); nil with no stop to make for.
+        public var fareMark: FareMark? = nil
     }
 
     /// Events the dashboard shows at once, not at its next tenth of a second.
@@ -279,6 +285,8 @@ public final class DriveLoop {
     private var shiftFrom = (cents: 0, rides: 0)
     private var awaitingPay = false
     private var saidFare: String?
+    /// The fare's mark after the last tick.
+    private var fareMark: FareMark?
 
     /// A dashboard line as it is spoken: the game's " · " between its parts becomes a pause.
     public static func speech(_ line: String) -> String { line.replacingOccurrences(of: " · ", with: ", ") }
@@ -384,7 +392,8 @@ public final class DriveLoop {
     /// The drive as it stands, with no tick run: what the display draws before the game's first tick.
     public func standing() -> Step {
         Step(pose: pose, frame: core.frame, ticks: 0, events: [], phase: phase, phaseChanged: false, restarted: false,
-             guide: nil, hud: makeHUD(core.frame), rivals: rivals, hold: hold, spoken: [], askedRecover: false, traffic: traffic, people: people)
+             guide: nil, hud: makeHUD(core.frame), rivals: rivals, hold: hold, spoken: [], askedRecover: false, traffic: traffic, people: people,
+             fareMark: core.shift != nil ? core.fareMarks() : nil)
     }
 
     /// The half of a frame that runs the game's code. Paced by a display, `rawDt` is the frame's
@@ -573,8 +582,11 @@ public final class DriveLoop {
                 spoken.append(DriveLoop.speech("\(summary.line) · \(summary.label) \(summary.total)"))
             }
         }
+        // (the fare's stop and chevrons, read again after a tick, a new drive or a fare asked for or given up)
+        if ticks > 0 || restarted || fareAsked { fareMark = core.shift != nil ? core.fareMarks() : nil }
         return Step(pose: pose, frame: frame, ticks: ticks, events: events, phase: phase, phaseChanged: phase != before, restarted: restarted,
-                    guide: cue, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover, traffic: traffic, people: people)
+                    guide: cue, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover, traffic: traffic, people: people,
+                    fareMark: fareMark)
     }
 
     /// A shift's drive does not end while a ride is in hand, its rider is still at the cab, or a ride

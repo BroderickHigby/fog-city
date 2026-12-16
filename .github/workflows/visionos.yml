@@ -230,8 +230,19 @@ jobs:
       - name: Boot an Apple Vision Pro simulator
         if: ${{ !cancelled() }}
         run: |
-          RUNTIME=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['runtimes'] if 'visionOS' in x['name'] and x['isAvailable']]; print(r[-1]['identifier'])")
-          TYPE=$(xcrun simctl list devicetypes -j | python3 -c "import json,sys; t=[x for x in json.load(sys.stdin)['devicetypes'] if 'Vision' in x['name']]; print(t[-1]['identifier'])")
+          # The newest visionOS runtime with an Apple Vision Pro it supports ("Incompatible device"
+          # otherwise: on Dec 16 the newest device type listed was not one the 26.5 runtime runs).
+          read -r TYPE RUNTIME < <(xcrun simctl list runtimes -j | python3 -c '
+          import json, sys
+          rs = [r for r in json.load(sys.stdin)["runtimes"] if "visionOS" in r["name"] and r["isAvailable"]]
+          for r in reversed(rs):
+              ts = [t for t in r.get("supportedDeviceTypes", []) if "Vision" in t["name"]]
+              ts.sort(key=lambda t: t["name"] != "Apple Vision Pro")
+              if ts:
+                  print(ts[0]["identifier"], r["identifier"])
+                  break
+          ')
+          echo "device type $TYPE, runtime $RUNTIME"
           UDID=$(xcrun simctl create "Fog City Vision" "$TYPE" "$RUNTIME")
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID"

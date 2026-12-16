@@ -21,6 +21,9 @@ import { PEOPLE_FILE } from './export-people.mjs';
 import { bakeFigures, readFigures, figureMeta, FIGURE_CLIPS } from './game-figures.mjs';
 import { stepStride } from '../../waterfront/promenade/gait.mjs';
 import { clipFrame } from '../../assets/blender/runtime/humanoid-vat.ts';
+import { gameMarkers } from './game-markers.mjs';
+import { MARK_STOP } from '../core/fare-session.mjs';
+import { DT } from '../../src/sim/contract.ts';
 
 export const REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-drive.json', import.meta.url);
 export const RACE_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-race.json', import.meta.url);
@@ -234,15 +237,17 @@ export async function exportFiguresReference() {
  * 23.8 m/s) among the traffic and the people, from the start of the drive through its second ride
  * paid. No scenery: CI's Mac jobs capture their own, which can differ from this one by a car.
  */
-export const REFERENCE_FARES = Object.freeze({ cruise: 23.8, paid: 2, limitTicks: 60 * 360, every: 30, textEvery: 120 });
+export const REFERENCE_FARES = Object.freeze({ cruise: 23.8, paid: 2, limitTicks: 60 * 360, every: 30, textEvery: 120, drawnEvery: 480, bare: { every: 40, samples: 12, limitTicks: 60 * 90 } });
 /** The events a shift's replay is held to: the fares, the cab's door, what the device keeps, a blow and a put-back. */
 export const FARE_EVENT_TYPES = Object.freeze(['fare', 'door', 'store', 'hit', 'recover']);
 
 /**
  * The reference shift through the bridge as the app drives it: the shift's numbers at the start
  * (startShift), the frames every REFERENCE_FARES.every ticks, the fare events, the dashboard's
- * words and the stop's mark every `textEvery` ticks, what the device was told to keep, and the next
- * shift started from it (its wallet and first frame).
+ * words and the stop's mark every `textEvery` ticks (every `drawnEvery` with where the game's own
+ * markers.js puts each piece of it: game-markers.mjs drawn), what the device was told to keep, and
+ * the next shift started from it (its wallet and first frame). And `bare`: a shift on empty
+ * pavements, whose pickups markers.js marks with its stand-in rider.
  */
 export function exportFaresReference() {
   const bridge = createBridge(readFileSync(SLICE_FILE('embarcadero'), 'utf8'), { traffic: true });
@@ -251,6 +256,10 @@ export function exportFaresReference() {
   const T = REFERENCE_FARES, call = [MODES.assist, T.cruise, 0, 0, 0, 0];
   const start = bridge.frame();
   const frames = [], events = [], texts = [], marks = [], kept = {};
+  // (the game's own markers.js beside it, shown the same fare: where it puts each piece of the
+  // mark, for the Swift poses; with the crowd, main.js gives it no stand-in rider)
+  const game = gameMarkers(bridge.core.ground, false);
+  const drawn = (b, g, f) => { g.show(b.core.shift.fare, b.core.shift.target(), f[0] * DT, b.core.car); return g.drawn(); };
   let tick = 0, paid = 0;
   for (; tick < T.limitTicks && paid < T.paid; tick++) {
     const f = bridge.tick(...call);
@@ -264,14 +273,26 @@ export function exportFaresReference() {
     if (tick % T.textEvery === 0) {
       texts.push({ tick, text: JSON.parse(bridge.fareText()) });
       const m = bridge.fareMarks();
-      if (m.length) marks.push({ tick, marks: m });
+      if (m.length) marks.push({ tick, marks: m, ...(tick % T.drawnEvery === 0 ? { drawn: drawn(bridge, game, f) } : {}) });
     }
   }
   if (paid < T.paid) throw new Error(`the reference shift paid ${paid} rides in ${tick} ticks`);
   const final = bridge.frame(), finalText = JSON.parse(bridge.fareText());
   const again = JSON.parse(bridge.startShift(JSON.stringify(kept)));
+  // On empty pavements markers.js shows its stand-in rider at the pickup (main.js: no crowd).
+  const bare = createBridge(readFileSync(SLICE_FILE('embarcadero'), 'utf8'), { traffic: true });
+  bare.startShift('');
+  const bareGame = gameMarkers(bare.core.ground, true), bareMarks = [];
+  for (let t = 0; t < T.bare.limitTicks && bareMarks.length < T.bare.samples; t++) {
+    const f = bare.tick(...call);
+    bare.events();
+    if (t % T.bare.every) continue;
+    const m = bare.fareMarks();
+    if (m.length && m[MARK_STOP.indexOf('rider')] === 1) bareMarks.push({ tick: t, marks: m, drawn: drawn(bare, bareGame, f) });
+  }
+  if (bareMarks.length < T.bare.samples) throw new Error(`the stand-in rider was marked on ${bareMarks.length} samples`);
   return { fields: FRAME_FIELDS, every: T.every, textEvery: T.textEvery, ticks: tick, call, people: count, info, start, frames, events, texts, marks, final, finalText, kept,
-    again: { wallet: again.wallet, frame: bridge.frame() } };
+    again: { wallet: again.wallet, frame: bridge.frame() }, bare: bareMarks };
 }
 
 const text = (ref) => JSON.stringify(ref) + '\n';

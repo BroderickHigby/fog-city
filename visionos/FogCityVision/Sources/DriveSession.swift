@@ -66,6 +66,8 @@ final class DriveSession {
     /// drive has told, placed as its "cone" events say (ConePose).
     private var coneModel: Entity?
     private var cones: [Int: Entity] = [:]
+    /// A taxi shift's stop and chevrons (the game's markers.js shapes; the drive says where).
+    private var fareMarks: FareMarks?
     private var vignetteEntity: Entity?
     private var fadeEntity: Entity?
     private var pauseCard: Entity?
@@ -348,6 +350,16 @@ final class DriveSession {
                     coneModel = tree
                 } catch {
                     say("could not load the cone model \(scene.file): \(error)")
+                }
+            }
+            // A taxi shift's stop and chevrons: the game's own marker shapes; the drive's marks say where.
+            if let scene = manifest.fare {
+                do {
+                    let marks = try FareMarks(scene: scene, dir: dir) { [weak self] entity in self?.lightFromSky(entity) }
+                    world.addChild(marks.root)
+                    fareMarks = marks
+                } catch {
+                    say("could not load the fare marks \(scene.file): \(error)")
                 }
             }
             let tracks = manifest.audio.radio.map { dir.appendingPathComponent($0.file) }
@@ -661,6 +673,7 @@ final class DriveSession {
         for (i, pose) in out.rivals.enumerated() where i < racing.count { place(racing[i], pose, dt: running ? dt : 0) }
         traffic?.update(out.traffic, dt: running ? dt : 0)
         people?.update(out.people, dt: running ? dt : 0)
+        fareMarks?.update(out.fareMark, style: runner.shift?.mark)
         animateCells(frame: out.frame, dt: running ? dt : 0)
         showArrows(frame: out.frame, eye: e)
         vignetteEntity?.components.set(OpacityComponent(opacity: Float(out.vignette)))

@@ -470,6 +470,18 @@ Only rendering, head tracking, comfort and native input live in Swift.
   keeps (the wallet, and the trips the app has booked, so a trip's id is new to the wallet)
   travels in the "store" events with the race's record. A shift needs the street's traffic
   (`-traffic NO` drives the sightseeing drive instead).
+  The stop is marked as the game marks it, in the pickup's green or the drop's amber: the
+  band on the road round the stop over its faint disc, the column of light that widens with
+  distance so it reads from blocks away and fades as the cab comes near, the turning beacon
+  that bobs over the stop close in, and the chevrons along the streets to it, lying on the
+  road or standing up where the eye is near (`markers.js`, `fare-arrows.mjs`). At a pickup on
+  empty pavements (`-people NO`) the game's stand-in rider stands at the kerb on its halo, as
+  the game shows one without its crowd. The shapes are the game's own: `tools/game-markers.mjs`
+  makes `markers.js` and the chevron as `main.js` does, in Node, and `export-scene.mjs` writes
+  each piece in both colours to `fare-marks.fcm` (0.08 MB); where each piece stands, turns,
+  widens and how strongly it shows is the core's (its mark rows after each tick), posed as
+  `markers.js` poses it (`FareMarkPose`; app `FareMarks.swift`). The game's column adds its
+  glow to what is behind it; RealityKit's material blends it instead.
   The tests hold it to the game: the same shift on the slice and on the game's whole city,
   with the game's own crowd on its page's kerbs, is the same on every tick (14,969 ticks: the
   frames, the fares' events, the traffic, the crowd, the rider, the words and the marks); a
@@ -719,7 +731,10 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     streets books the slice's rides as on the whole city; a whole guided shift (riders picked
     up and set down at their stops, every ride paid in full, every stop clear of the kerb's
     cars, the rider first in sight with their own look, the marks and chevrons the game's,
-    the words the game's, the loop's end after the last ride paid); the vault's timing; the
+    the words the game's, the loop's end after the last ride paid); the stop's mark posed
+    as the game's own `markers.js`, run beside the drive in Node (`tools/game-markers.mjs`),
+    poses it, to the bit, every seventh tick of the guided shift and every fifth on empty
+    pavements with its stand-in rider, and its shapes the scene's; the vault's timing; the
     same shift on the game's whole city tick for tick; by hand (asked, struck, late, given
     up; pulling over beside someone hailing); a slow cruise late at the game's price and a
     second shift taking up the wallet; empty pavements; the bundle through the bridge. A drift
@@ -804,8 +819,11 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   events, words and marks, and the next shift taking up the wallet the device kept; the
   drive's loop running a shift with its fare button (booked, given up, asked for by the key,
   a new plan ending it, the trips counted across shifts, no shift without traffic); the
-  marks and dollars read as the game writes them; and what a booking costs a tick (also with
-  the JIT off).
+  marks and dollars read as the game writes them; the stop's band, disc, column, beacon,
+  chevrons and stand-in rider posed (`FareMarkPose`) where `markers.js` put them beside the
+  same shift in Node (29 samples, and 12 on empty pavements with the stand-in rider: within
+  2 mm and a hundred-thousandth, opacities to 1e-12), the scene's marker shapes the game's;
+  and what a booking costs a tick (also with the JIT off).
 - **Hosted Apple silicon Mac** (macOS 26 or 15, no signing)
   - `swift test` of FogCityDriveKit: the reference drive replayed in Apple's JavaScriptCore
     against Node's frames, tick timing (also with the JIT off), rig, clock, controls, comfort,
@@ -819,11 +837,12 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
 
 ### Results so far (Dec 15, 2026)
 
-- Node checks: 160 of 160 pass with the whole opening course, the contact sounds, the sign's
+- Node checks: 161 of 161 pass with the whole opening course, the contact sounds, the sign's
   knock, the credits, the game's own street props, the street's furnishings, the kerb-parked
   cars, the neighbourhood's kerb cars and the nearest of them drawn whole, the traffic with
   its stop lamps, the work zone's cones, the people on the pavements with their figures and
-  the taxi shift's fares in the core; every export is fresh. With
+  the taxi shift's fares in the core with its stop marked as `markers.js` marks it; every
+  export is fresh. With
   the neighbourhood's 1,123 kerb cars standing, the race runs to its line with its street clear and no kerb car
   shoved, and the assisted drive is the bare drive to route metre 4,841, touches no kerb car
   and stops beside the row parked at the finish. On the
@@ -920,6 +939,22 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   this run: its plain tick was 1.9 ms against 1.3), 17.5 and 27.9 ms on Marina Blvd, and a
   race tick among them with 3 rivals 18.3 and 26.4 ms. The figures themselves have been
   compiled and type-checked only: no Mac that was handed out can draw them.
+- The taxi shifts, commit 5c9dec6, 05:54 to 06:12 UTC on Dec 16, on both hosted Intel Macs
+  and, for the first time, a hosted Apple silicon Mac (macOS 26, Xcode 26.6, visionOS 26.5
+  SDK). The shifts' Swift compiled first time everywhere and the kit's 118 tests ran: on
+  the Intel Macs 3 skipped and 1 failed, on Apple silicon (RealityKit on, nothing skipped) 2
+  failed, both old asserts the new work outgrew and fixed in the next push (the frame's last
+  two fields, now the shift's; and the RealityKit scenery test, written before the kerb cars,
+  counting only the props' 57 nodes under the chunks, where the pack now also holds 77 for
+  the kerb cars: RealityKit built all 134). Every other RealityKit test passed there: the cab
+  and the Ferry Building, the city, the scenery pack read and built. The reference shift
+  (14,379 ticks, two rides paid) replays in JavaScriptCore without a divergence, within 3e-12
+  m of Node, every fare event and dashboard line the same. With the JIT off a shift tick is
+  median 10.9 and 15.6 ms (p99 19.9 and 29.2), a booking's tick 36 to 86 ms, a tick among
+  traffic and people 11.6 and 16.2 ms. The visionOS app built for the simulator with
+  xcodebuild (no errors); the simulator would not boot ("Incompatible device": the job took
+  the newest Vision Pro device type, which the 26.5 runtime does not run; it now takes one
+  the runtime lists), so the app tests and the unattended drive have still not run.
 - The older Mac results below are from the course as it was cut at Pier 39.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
   VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped
@@ -950,10 +985,11 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   52 pass: that VM ran the game's thread at about 31 ticks a second, and one more test counted
   ticks in a fixed time; it now waits for its counts (065254d, not yet run on the Mac).
 - The kit and every app source type-check against the visionOS 26.5 SDK.
-- Not yet run: GitHub's hosted Apple silicon Macs were not acquired for this repository on
-  Dec 15 (each attempt dropped after 15 minutes in the queue, the same for the Safari smoke
-  test), so the simulator build, RealityKit tests, app tests and the unattended drive wait for
-  that capacity. Re-run the workflow's failed jobs once it returns.
+- Not yet run: the app tests and the unattended drive on the simulator. GitHub's hosted Apple
+  silicon Macs were not acquired for this repository on Dec 15 (each attempt dropped after 15
+  minutes in the queue, the same for the Safari smoke test); the first came on Dec 16 at
+  05:57 UTC (above: the RealityKit tests and the app's simulator build ran, the simulator did
+  not boot). Re-run the workflow's failed jobs when one is dropped.
 
 ## Needs Apple hardware (for whoever has the headset)
 
@@ -1076,8 +1112,15 @@ The cloud cannot measure or judge these:
     and with a controller. The dashboard has the game's words (the way to the stop and the
     turn before it, the rider's line, the trip meter, the shift's total) and the fare button
     under the panel's driving buttons: say whether they read at a glance while driving and
-    whether VoiceOver's lines come at the right moments. The stop's mark and chevrons are not
-    drawn yet, so the stop is found by the dashboard's arrow and metres only.
+    whether VoiceOver's lines come at the right moments. The stop's mark and chevrons are
+    drawn from the game's own shapes but have never been seen: say whether the column of
+    light reads from blocks away and how its glow looks blended rather than added (the
+    game's), whether the band and disc sit on the road without flicker, and whether the
+    chevrons point the way at a glance. On empty pavements (`-people NO`) a pickup shows the
+    game's stand-in rider. One tick in 2,800 of a shift has taken 0.3 to 0.5 s on both hosted
+    Intel Macs, with and without the JIT, where Node's worst is 29 ms (a booking, without a
+    JIT): JavaScriptCore's collector or the shared VM, not the game's code; the timing test
+    now names the tick. Watch the five-second log line's worst tick for a hitch.
 
 ## Street scenery from the running game
 
@@ -1218,9 +1261,8 @@ lamps of those drawn whole,
 the driver seated in one of the Marina's two show cars, people (a shoved parked car stops
 short of anyone near it in the game; this street has no one yet), driving into the water, night
 lighting, and the city beyond about 1.1 km of the route (only the landmarks stand out there).
-Taxi shifts, as far as they go (the next push draws the first two): the stop's mark (the
-ring, disc, column of light and beacon of `markers.js`) and the chevrons along the streets to
-it are worked out by the core as the game places them, but not drawn; the rider is not seated
+Taxi shifts, as far as they go: the stop's column of light is blended where the game adds its
+glow; the rider is not seated
 in the cab while aboard, nor waves while hailing; a dispatched rider on empty pavements
 (`-people NO`) is never drawn, as the game's are not without its crowd. The game's default
 taxi since Dec 13 is the four-seat crossover (`cab-cross-open-web.glb`, 162,000 triangles, its

@@ -30297,6 +30297,8 @@ var FogCityDriveCore = (function(exports) {
 	* - beacon: an octahedron's radius, its height over the ground, its bob (metres, and its rate) and its turn (rad/s)
 	* - chevron: a flat one's height over the ground, pitch and scale, then an upright one's
 	*   (`pose.rotation.set(upright ? -.08 : -.91, -heading, roll, 'YXZ')`)
+	* - rider: the stand-in rider's way out from the stop toward the kerb, its figure's lift off the
+	*   ground there (onto the pavement), and its halo's lift over the figure's origin
 	*/
 	var FARE_MARK = Object.freeze({
 		pickup: "#97f0c7",
@@ -30327,9 +30329,19 @@ var FogCityDriveCore = (function(exports) {
 				pitch: -.08,
 				scale: 1.18
 			})
+		}),
+		rider: Object.freeze({
+			out: 3.1,
+			lift: .4,
+			haloLift: .02
 		})
 	});
-	/** A row of marks(): the stop. */
+	/**
+	* A row of marks(): the stop. `rider`: 1 while markers.js shows its stand-in rider at the kerb (a
+	* pickup on empty pavements: main.js gives it `fallbackRider` when there is no crowd), with where it
+	* stands and its turn about the vertical as three.js sets it (`rotation.y`); its halo shares the
+	* band's paint.
+	*/
 	var MARK_STOP = Object.freeze([
 		"kind",
 		"x",
@@ -30342,6 +30354,11 @@ var FogCityDriveCore = (function(exports) {
 		"beaconTurn",
 		"column",
 		"columnWidth",
+		"rider",
+		"riderX",
+		"riderY",
+		"riderZ",
+		"riderTurn",
 		"chevrons"
 	]);
 	/** And a row for each chevron after it. */
@@ -30635,8 +30652,8 @@ var FogCityDriveCore = (function(exports) {
 		* The fare's stop and the chevrons to it as markers.js shows them (its `show(fare, target,
 		* seconds, car)`, mirrored under a drift guard), `seconds` on the clock that pulses the band: a
 		* row of MARK_STOP (kind 1 a pickup, 2 a drop; the opacities of the band, the disc and the
-		* beacon; the beacon's height and turn; the column's strength and width), then `chevrons` rows
-		* of MARK_CHEVRON. Empty with no stop to make for. `ground(x, z)`: main.js `ground`.
+		* beacon; the beacon's height and turn; the column's strength and width; the stand-in rider),
+		* then `chevrons` rows of MARK_CHEVRON. Empty with no stop to make for. `ground(x, z)`: main.js `ground`.
 		*/
 		function marks(car, seconds, ground) {
 			const stop = target();
@@ -30646,6 +30663,8 @@ var FogCityDriveCore = (function(exports) {
 			const approach = MathUtils.smoothstep(distance, 7, 22);
 			const far = MathUtils.smoothstep(distance, 12, 40), w = Math.max(1, Math.min(5, distance / 150));
 			const arrows = fareArrows(fare.streetRoute, stop, car);
+			const { heading } = stop, rx = x + Math.cos(heading) * FARE_MARK.rider.out, rz = z + Math.sin(heading) * FARE_MARK.rider.out;
+			const ry = ground(rx, rz) + FARE_MARK.rider.lift;
 			const out = [
 				fare.phase === "pickup" ? 1 : 2,
 				x,
@@ -30658,6 +30677,11 @@ var FogCityDriveCore = (function(exports) {
 				seconds * FARE_MARK.beacon.turn,
 				far,
 				w,
+				!crowd() && fare.phase === "pickup" ? 1 : 0,
+				rx,
+				ry,
+				rz,
+				-heading - Math.PI / 2,
 				arrows.length
 			];
 			for (const arrow of arrows) {
@@ -30804,7 +30828,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 14;
+	var CORE_VERSION = 15;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -32828,7 +32852,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 14,
+				coreVersion: 15,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,

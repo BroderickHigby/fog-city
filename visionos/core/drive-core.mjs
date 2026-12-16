@@ -66,7 +66,7 @@ import { leapDrawOffset } from '../../src/render/human-motion.ts';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 14;
+export const CORE_VERSION = 15;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the

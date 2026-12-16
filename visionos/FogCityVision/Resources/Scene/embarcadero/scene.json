@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "dac0d3998a971747"
  },
- "sceneVersion": "954e843c6b71fa78",
+ "sceneVersion": "9e51931fea93cc30",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -18043,6 +18043,41 @@
   "count": 3,
   "triangles": 346
  },
+ "fare": {
+  "file": "fare-marks.fcm",
+  "source": "waterfront/markers.js",
+  "kinds": [
+   "pickup",
+   "drop"
+  ],
+  "pieces": [
+   "band",
+   "disc",
+   "column-wide",
+   "column-narrow",
+   "beacon",
+   "halo",
+   "chevron"
+  ],
+  "rider": "stand-in-rider",
+  "chevronShades": [
+   0.045,
+   0.012,
+   0.36,
+   1.18,
+   1
+  ],
+  "triangles": {
+   "band": 160,
+   "disc": 64,
+   "column-wide": 40,
+   "column-narrow": 40,
+   "beacon": 8,
+   "halo": 96,
+   "chevron": 32,
+   "stand-in-rider": 760
+  }
+ },
  "race": {
   "rivals": [
    {
@@ -18411,6 +18446,7 @@
   "audio/contact/sign-knock-2.wav": "d7e7245c19dfb1edd312f84ce29b4ba18e87ae23c3ec51152dc6c8cba623d955",
   "audio/contact/sign-knock-3.wav": "e8c94252f06f694714709fd219f78f9c15a4988d46db02d3e7fc23b516245338",
   "audio/contact/sign-knock-4.wav": "1a27e6d51d3856af29c09de66d4548c4d61cb7bb2f89f30a8e85c852e7112190",
-  "traffic-cone.fcm": "b39310176e55b24babbbaf522d01f65e88ecb523aa33fe05032d1427543aa621"
+  "traffic-cone.fcm": "b39310176e55b24babbbaf522d01f65e88ecb523aa33fe05032d1427543aa621",
+  "fare-marks.fcm": "fa5b7a89ee8ef7568f8d82640140c5a1e4af6bcfdb8a586ca817b2f594733825"
  }
 }

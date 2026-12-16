@@ -59,6 +59,8 @@ public final class DriveRunner: @unchecked Sendable {
     public private(set) var race: RaceInfo?
     /// How the race ended, from the line until the next start.
     public private(set) var result: RaceResult?
+    /// The taxi shift on now (DriveCore.shift: its numbers and the stop's mark style), or nil.
+    public private(set) var shift: ShiftInfo?
     /// How the taxi shift ended, from its end until the next start (DriveLoop.shiftSummary).
     public private(set) var shiftSummary: FareHUD.Summary?
     /// What the device keeps between races and shifts (DriveLoop.kept).
@@ -88,6 +90,7 @@ public final class DriveRunner: @unchecked Sendable {
         var late: Double
         var race: RaceInfo?
         var result: RaceResult?
+        var shift: ShiftInfo?
         var shiftSummary: FareHUD.Summary?
         var kept: [String: String]
         var plan: DrivePlan
@@ -200,7 +203,7 @@ public final class DriveRunner: @unchecked Sendable {
 
     private func snapshot(_ loop: DriveLoop, _ step: DriveLoop.Step, due: Double, cut: Bool, cost: Double, late: Double = 0) -> Tick {
         Tick(step: step, due: due, cut: cut || step.restarted || step.events.contains { $0.type == "recover" }, cost: cost, late: late,
-             race: loop.core.race, result: loop.result, shiftSummary: loop.shiftSummary, kept: loop.kept, plan: loop.plan, time: loop.time, eye: loop.presenter.rig.eye)
+             race: loop.core.race, result: loop.result, shift: loop.core.shift, shiftSummary: loop.shiftSummary, kept: loop.kept, plan: loop.plan, time: loop.time, eye: loop.presenter.rig.eye)
     }
 
     private func run(make: () throws -> DriveLoop, started: DispatchSemaphore) {
@@ -300,6 +303,7 @@ public final class DriveRunner: @unchecked Sendable {
     private func adopt(_ tick: Tick) {
         race = tick.race
         result = tick.result
+        shift = tick.shift
         shiftSummary = tick.shiftSummary
         kept = tick.kept
         plan = tick.plan
@@ -387,7 +391,8 @@ public final class DriveRunner: @unchecked Sendable {
         }
         let step = DriveLoop.Step(pose: shown.pose, frame: shown.frame, ticks: ticks, events: events, phase: newest.step.phase,
                                   phaseChanged: phaseChanged, restarted: restarted, guide: guide, hud: hud, rivals: shown.rivals,
-                                  hold: newest.step.hold, spoken: spoken, askedRecover: askedRecover, traffic: shown.traffic, people: shown.people)
+                                  hold: newest.step.hold, spoken: spoken, askedRecover: askedRecover, traffic: shown.traffic, people: shown.people,
+                                  fareMark: shown.fareMark)
         return presenter.present(step, dt: dt, inputs: inputs, recenter: recenter)
     }
 

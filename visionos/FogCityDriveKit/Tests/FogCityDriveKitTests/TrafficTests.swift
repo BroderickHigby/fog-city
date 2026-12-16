@@ -87,7 +87,9 @@ final class TrafficTests: XCTestCase {
         XCTAssertEqual(ref.head, TrafficPoses.head)
         XCTAssertEqual(ref.fields, FrameField.names)
         XCTAssertEqual(ref.poseFields, PoseField.names)
-        XCTAssertEqual(Array(FrameField.names.suffix(2)), ["waiting", "greenIn"])
+        // (the shift's fields follow them)
+        XCTAssertEqual(FrameField.greenIn.rawValue, FrameField.waiting.rawValue + 1)
+        XCTAssertEqual(FrameField.names[FrameField.waiting.rawValue], "waiting")
         XCTAssertNil(core.frame.waiting, "a fresh drive waits for nothing")
         XCTAssertEqual(core.frame.greenIn, 0)
     }

@@ -88,6 +88,8 @@ export const fareWords = Object.freeze({ formatDistance, streetNames: STREET_NAM
  * - beacon: an octahedron's radius, its height over the ground, its bob (metres, and its rate) and its turn (rad/s)
  * - chevron: a flat one's height over the ground, pitch and scale, then an upright one's
  *   (`pose.rotation.set(upright ? -.08 : -.91, -heading, roll, 'YXZ')`)
+ * - rider: the stand-in rider's way out from the stop toward the kerb, its figure's lift off the
+ *   ground there (onto the pavement), and its halo's lift over the figure's origin
  */
 export const FARE_MARK = Object.freeze({
   pickup: '#97f0c7', drop: '#ffd58c',
@@ -95,9 +97,16 @@ export const FARE_MARK = Object.freeze({
   column: Object.freeze({ height: 60, radii: Object.freeze([1.3, 0.4]), opacity: Object.freeze([0.22, 0.6]) }),
   beacon: Object.freeze({ radius: 0.25, lift: 3.8, bob: 0.16, bobRate: 2.2, turn: 0.8 }),
   chevron: Object.freeze({ flat: Object.freeze({ lift: 4.15, pitch: -0.91, scale: 1 }), upright: Object.freeze({ lift: 3.35, pitch: -0.08, scale: 1.18 }) }),
+  rider: Object.freeze({ out: 3.1, lift: 0.4, haloLift: 0.02 }),
 });
-/** A row of marks(): the stop. */
-export const MARK_STOP = Object.freeze(['kind', 'x', 'y', 'z', 'band', 'disc', 'beacon', 'beaconY', 'beaconTurn', 'column', 'columnWidth', 'chevrons']);
+/**
+ * A row of marks(): the stop. `rider`: 1 while markers.js shows its stand-in rider at the kerb (a
+ * pickup on empty pavements: main.js gives it `fallbackRider` when there is no crowd), with where it
+ * stands and its turn about the vertical as three.js sets it (`rotation.y`); its halo shares the
+ * band's paint.
+ */
+export const MARK_STOP = Object.freeze(['kind', 'x', 'y', 'z', 'band', 'disc', 'beacon', 'beaconY', 'beaconTurn', 'column', 'columnWidth',
+  'rider', 'riderX', 'riderY', 'riderZ', 'riderTurn', 'chevrons']);
 /** And a row for each chevron after it. */
 export const MARK_CHEVRON = Object.freeze(['x', 'y', 'z', 'heading', 'pitch', 'roll', 'scale']);
 
@@ -311,8 +320,8 @@ export function createFareSession(host, options = {}) {
    * The fare's stop and the chevrons to it as markers.js shows them (its `show(fare, target,
    * seconds, car)`, mirrored under a drift guard), `seconds` on the clock that pulses the band: a
    * row of MARK_STOP (kind 1 a pickup, 2 a drop; the opacities of the band, the disc and the
-   * beacon; the beacon's height and turn; the column's strength and width), then `chevrons` rows
-   * of MARK_CHEVRON. Empty with no stop to make for. `ground(x, z)`: main.js `ground`.
+   * beacon; the beacon's height and turn; the column's strength and width; the stand-in rider),
+   * then `chevrons` rows of MARK_CHEVRON. Empty with no stop to make for. `ground(x, z)`: main.js `ground`.
    */
   function marks(car, seconds, ground) {
     const stop = target();
@@ -322,10 +331,16 @@ export function createFareSession(host, options = {}) {
     const approach = MathUtils.smoothstep(distance, 7, 22);
     const far = MathUtils.smoothstep(distance, 12, 40), w = Math.max(1, Math.min(5, distance / 150));
     const arrows = fareArrows(fare.streetRoute, stop, car);
+    // (markers.js: the stand-in rider 3.1 m off the stop toward the kerb, shown at a pickup when the
+    // game has no crowd: main.js `createMarkers(scene, ground, !promenade)`)
+    const { heading } = stop, rx = x + Math.cos(heading) * FARE_MARK.rider.out, rz = z + Math.sin(heading) * FARE_MARK.rider.out;
+    const ry = ground(rx, rz) + FARE_MARK.rider.lift;
     const out = [fare.phase === 'pickup' ? 1 : 2, x, y, z,
       0.62 + 0.18 * approach + 0.12 * Math.sin(seconds * 4), 0.12 + 0.1 * approach, 0.8 * approach,
       y + FARE_MARK.beacon.lift + Math.sin(seconds * FARE_MARK.beacon.bobRate) * FARE_MARK.beacon.bob, seconds * FARE_MARK.beacon.turn,
-      far, w, arrows.length];
+      far, w,
+      !crowd() && fare.phase === 'pickup' ? 1 : 0, rx, ry, rz, -heading - Math.PI / 2,
+      arrows.length];
     for (const arrow of arrows) {
       const pose = arrow.upright ? FARE_MARK.chevron.upright : FARE_MARK.chevron.flat;
       out.push(arrow.x, ground(arrow.x, arrow.z) + pose.lift, arrow.z, arrow.heading, pose.pitch, arrow.roll, arrow.scale * pose.scale);

@@ -23,9 +23,22 @@ final class FareTests: XCTestCase {
             var tick: Int
             var text: FareText?
         }
+        /// Where the game's own markers.js put each piece of the mark (visionos/tools/game-markers.mjs
+        /// drawn): matrices column-major, as three.js keeps them; a hidden piece null.
+        struct Drawn: Decodable {
+            struct Placed: Decodable {
+                var matrix: [Double]
+                var opacity: Double
+            }
+            var kind: String
+            var pieces: [String: Placed?]
+            var standIn: [Double]?
+            var chevrons: [[Double]]
+        }
         struct Marks: Decodable {
             var tick: Int
             var marks: [Double]
+            var drawn: Drawn?
         }
         struct Again: Decodable {
             var wallet: ShiftInfo.Wallet
@@ -47,6 +60,8 @@ final class FareTests: XCTestCase {
         var finalText: FareText?
         var kept: [String: String]
         var again: Again
+        /// A shift on empty pavements: its pickups' marks with the game's stand-in rider.
+        var bare: [Marks]
     }
 
     /// The game's own guide pace (tour.mjs: 23.8 m/s), as the reference shift drives.
@@ -134,6 +149,7 @@ final class FareTests: XCTestCase {
         XCTAssertEqual(info.mark.column.radii, [1.3, 0.4])
         XCTAssertEqual(info.mark.beacon.radius, 0.25)
         XCTAssertEqual(info.mark.chevron.upright.scale, 1.18)
+        XCTAssertEqual(info.mark.rider, FareMarkStyle.StandIn(out: 3.1, lift: 0.4, haloLift: 0.02))
 
         // a shift needs the street's traffic
         let quiet = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice)
@@ -289,6 +305,11 @@ final class FareTests: XCTestCase {
         XCTAssertNotNil(fare.direction)
         XCTAssertEqual(fare.note, "Pick up the waiting rider")
         XCTAssertTrue(step.spoken.contains("Pick up the waiting rider"), "\(step.spoken)")
+        // (and the stop is marked in the pickup's colour, with the people on the pavements: no stand-in rider)
+        let mark = try XCTUnwrap(step.fareMark, "the stop is marked")
+        XCTAssertTrue(mark.stop.pickup)
+        XCTAssertFalse(mark.stop.standIn)
+        XCTAssertEqual(FareMarkPose(mark, style: try XCTUnwrap(core.shift).mark).kind, "pickup")
 
         // the fare button gives it up: no rider, no money
         step = loop.advance(dt: dt, inputs: inputs, commands: [.fare], pace: .tick(away: false))
@@ -297,6 +318,7 @@ final class FareTests: XCTestCase {
         XCTAssertEqual(step.frame.shiftCents, 0)
         XCTAssertNotNil(step.hud?.fare)
         XCTAssertNil(step.hud?.fare?.meter, "no trip meter without a ride")
+        XCTAssertNil(step.fareMark, "no stop to mark")
 
         // the E key and the controller's X ask (the assisted driver's own ask comes a second later)
         inputs.assist.moving = false
@@ -321,6 +343,77 @@ final class FareTests: XCTestCase {
         XCTAssertEqual(plain.plan, .cruise)
         XCTAssertNil(quiet.shift)
         XCTAssertNil(plain.standing().hud?.fare)
+    }
+
+    /// Two matrices are the same place, turn and scale: the turn and scale within a hundred
+    /// thousandth, the place within 2 mm (the kit's are 32-bit floats, and the drive's metres run to
+    /// thousands).
+    static func near(_ m: simd_float4x4, _ want: [Double]) -> Bool {
+        guard want.count == 16 else { return false }
+        for c in 0..<4 {
+            for r in 0..<4 where abs(Double(m[c][r]) - want[c * 4 + r]) > (c == 3 ? 2e-3 : 1e-5) { return false }
+        }
+        return true
+    }
+
+    /// The stop's band, disc, light column, beacon and chevrons, and on empty pavements the game's
+    /// stand-in rider and its halo, are placed and shown as the game's own markers.js places and
+    /// shows them, beside the same drive in Node, from the same mark rows.
+    func testTheMarkIsPosedAsMarkersJSPosesIt() throws {
+        let ref = try reference()
+        let style = ref.info.mark
+        let samples = ref.marks.filter { $0.drawn != nil } + ref.bare
+        XCTAssertGreaterThan(ref.marks.filter { $0.drawn != nil }.count, 20)
+        XCTAssertEqual(ref.bare.count, 12)
+        var pieces = 0, chevrons = 0, standIns = 0
+        for sample in samples {
+            let drawn = try XCTUnwrap(sample.drawn)
+            let mark = try XCTUnwrap(FareMark.parse(sample.marks), "tick \(sample.tick)")
+            let pose = FareMarkPose(mark, style: style)
+            XCTAssertEqual(pose.kind, drawn.kind == style.pickup ? "pickup" : "drop", "tick \(sample.tick)")
+            XCTAssertEqual(drawn.pieces.count, FareMarkPose.pieceNames.count)
+            for name in FareMarkPose.pieceNames {
+                let want = drawn.pieces[name] ?? nil, got = pose.pieces[name]
+                // (markers.js hides the beacon below 1% of its approach: at the edge itself the two may part)
+                if name == "beacon", abs(mark.stop.beacon - 0.008) < 1e-9 { continue }
+                XCTAssertEqual(got != nil, want != nil, "tick \(sample.tick): the \(name) \(want == nil ? "is hidden" : "shows") in the game")
+                guard let got, let want else { continue }
+                XCTAssertTrue(Self.near(got.matrix, want.matrix), "tick \(sample.tick): the \(name) at \(got.matrix), the game's \(want.matrix)")
+                XCTAssertEqual(got.opacity, want.opacity, accuracy: 1e-12, "tick \(sample.tick): the \(name)'s opacity")
+                pieces += 1
+            }
+            XCTAssertEqual(pose.standIn != nil, drawn.standIn != nil, "tick \(sample.tick): the stand-in rider")
+            if let got = pose.standIn, let want = drawn.standIn {
+                XCTAssertTrue(Self.near(got, want), "tick \(sample.tick): the stand-in rider at \(got), the game's \(want)")
+                standIns += 1
+            }
+            XCTAssertEqual(pose.chevrons.count, drawn.chevrons.count, "tick \(sample.tick): chevrons")
+            for (i, (got, want)) in zip(pose.chevrons, drawn.chevrons).enumerated() {
+                XCTAssertTrue(Self.near(got, want), "tick \(sample.tick): chevron \(i) at \(got), the game's \(want)")
+                chevrons += 1
+            }
+        }
+        print("fare marks posed as markers.js poses them: \(samples.count) samples, \(pieces) pieces, \(chevrons) chevrons, \(standIns) stand-in riders")
+        XCTAssertGreaterThan(chevrons, 40)
+        XCTAssertEqual(standIns, ref.bare.count)
+    }
+
+    /// The scene has the game's own marker shapes: each piece in both colours, and the stand-in rider.
+    func testTheSceneHasTheGamesMarkerShapes() throws {
+        let manifest = try SceneManifest.load(Paths.scene.appendingPathComponent("scene.json"))
+        let fare = try XCTUnwrap(manifest.fare)
+        XCTAssertEqual(fare.file, "fare-marks.fcm")
+        XCTAssertEqual(fare.source, "waterfront/markers.js")
+        XCTAssertEqual(fare.kinds, ["pickup", "drop"])
+        XCTAssertEqual(fare.pieces, FareMarkPose.pieceNames + ["chevron"])
+        XCTAssertEqual(fare.triangles["band"], 160, "markers.js's ring of 80 segments")
+        XCTAssertEqual(fare.triangles["chevron"], 32)
+        let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(fare.file))
+        let names = Set(file.header.nodes.map(\.name))
+        for kind in fare.kinds { for piece in fare.pieces { XCTAssertTrue(names.contains("\(piece)-\(kind)"), "\(piece)-\(kind)") } }
+        XCTAssertTrue(names.contains(fare.rider))
+        // (the chevron: one part for each of its shades)
+        XCTAssertEqual(file.header.nodes.first { $0.name == "chevron-pickup" }?.parts.count, fare.chevronShades.count)
     }
 
     /// The marks and the money as the kit reads and writes them.
@@ -367,7 +460,12 @@ final class FareTests: XCTestCase {
         }
         let sorted = times.sorted()
         func f(_ v: Double) -> String { String(format: "%.2f", v) }
-        print("JSC shift tick (JIT \(jit)): median \(f(sorted[sorted.count / 2])) ms, p99 \(f(sorted[sorted.count * 99 / 100])) ms, worst \(f(sorted.last ?? 0)) ms; a booking's tick: \(bookings.map { "tick \($0.tick) \(f($0.ms)) ms" }.joined(separator: ", "))")
+        // (where the worst tick came, and the worst once the shift's first second has run: a first tick pays for what is made on first use)
+        func worst(from first: Int) -> String {
+            guard let w = times.indices.dropFirst(first).max(by: { times[$0] < times[$1] }) else { return "none" }
+            return "\(f(times[w])) ms at tick \(w)"
+        }
+        print("JSC shift tick (JIT \(jit)): median \(f(sorted[sorted.count / 2])) ms, p99 \(f(sorted[sorted.count * 99 / 100])) ms, worst \(worst(from: 0)), worst after the first second \(worst(from: 60)); a booking's tick: \(bookings.map { "tick \($0.tick) \(f($0.ms)) ms" }.joined(separator: ", "))")
         XCTAssertFalse(bookings.isEmpty, "a ride was booked")
         XCTAssertTrue(bookings.allSatisfy { $0.ms < 1000 }, "a booking takes well under a second")
     }

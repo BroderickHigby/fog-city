@@ -304,8 +304,9 @@ final class SceneryTests: XCTestCase {
         let entity = try builder.entity(for: file, name: "scenery")
         XCTAssertEqual(entity.children.count, m.chunks)
         XCTAssertEqual(builder.stats.triangles, m.triangles)
-        // a prop the taxi knocks comes out of the mesh under its chunk as a model of its own, on that mesh's materials
-        XCTAssertEqual(entity.children.reduce(0) { $0 + $1.children.count }, m.props?.nodes ?? 0)
+        // under each chunk, its props' node and its kerb cars' (a prop the taxi knocks comes out of the
+        // mesh under its chunk as a model of its own, on that mesh's materials)
+        XCTAssertEqual(entity.children.reduce(0) { $0 + $1.children.count }, (m.props?.nodes ?? 0) + (m.kerbCars?.nodes ?? 0))
         if let found = file.header.nodes.enumerated().first(where: { !$0.element.held.isEmpty }),
            let holder = entity.findEntity(named: found.element.name), let model = holder.components[ModelComponent.self] {
             let i = found.offset, node = found.element

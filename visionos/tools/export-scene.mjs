@@ -33,7 +33,7 @@ import { createDriveCore, CONTACT_CLIPS, SYNTH_CLIPS, CONES, DRIVE_WEATHER, KERB
 import { addRoadMarkings } from '../../waterfront/markings.js';
 import { clipStripes } from '../../waterfront/embarcadero/markings.js';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
-import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, Matrix4, MeshPhysicalMaterial, PlaneGeometry, Texture } from 'three';
+import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute, Matrix4, MeshPhysicalMaterial, PlaneGeometry, Texture } from 'three';
 import { drapePavement } from '../../src/render/pavement-drape.ts';
 import { bottleGeometry, BOTTLE } from '../../waterfront/race/pickups-view.js';
 import { readRaceArt } from './capture-race-art.mjs';
@@ -43,6 +43,8 @@ import { parkedFinish } from '../../waterfront/parked-detail.mjs';
 import { EV_BASES, FLEET_TIER_FILES } from '../../waterfront/fleet-tiers.mjs';
 import { bakeFigures, FIGURES_FILE, FIGURE_MATERIAL } from './game-figures.mjs';
 import { CAB_MODEL } from './cab-model.mjs';
+import { gameMarkers, FARE_PIECES, FARE_KINDS } from './game-markers.mjs';
+import { FARE_MARK } from '../core/fare-session.mjs';
 
 const root = new URL('../../', import.meta.url);
 export const SCENE_DIR = (id) => new URL(`visionos/FogCityVision/Resources/Scene/${id}/`, root);
@@ -864,6 +866,69 @@ function exportArrows(def, art) {
   };
 }
 
+/**
+ * A taxi shift's stop and the chevrons to it, as the game draws them (waterfront/markers.js, a
+ * page file that needs only three.js, made here as main.js makes it, with its stand-in rider): the
+ * band, the disc, the light column's two shells, the beacon, the stand-in rider's halo and the
+ * chevron (fare-arrows.mjs), each in the pickup's colour and in the drop's, and the stand-in rider.
+ * Each piece is its own shape at its origin as markers.js builds it (the band, the disc and the halo
+ * laid flat, the column standing on its foot, the rider's parts where they stand in it); where each
+ * one is and how strong is the drive's (fareMarks: the app poses each as markers.js does). The
+ * game's paint is unlit and see-through and changes its strength each frame: here its alpha is
+ * whole and the app sets each piece's opacity. (The column glows additively in the game;
+ * RealityKit blends it.) The chevron is one opaque draw in the game, its colour a shade a vertex
+ * times the stop's colour (fare-arrows.mjs chevron(): the dark sides, the back, the lit face): here
+ * a part for each shade, coloured with the shade times the colour, clipped at 1 as the game's
+ * untone-mapped output clips it.
+ */
+export function exportFareMarks() {
+  // (game-markers.mjs: markers.js as main.js makes it, here with its stand-in rider)
+  const { pieces } = gameMarkers(() => 0, true), rider = pieces.rider;
+  /** A mesh's own shape as it stands in its parent (its turn and place as made baked in; game-markers.mjs drawn() takes the turn out again). */
+  const shaped = (mesh) => { mesh.updateMatrix(); return mesh.geometry.clone().applyMatrix4(mesh.matrix); };
+  // (the chevron's triangles by their shade: each quad has one, and so each triangle)
+  const chevron = pieces.chevron.geometry, shadeOf = chevron.attributes.color, at = chevron.attributes.position;
+  // (kept in 32-bit floats, as the GPU reads them)
+  const shades = [...new Set(Array.from({ length: shadeOf.count }, (_, i) => shadeOf.getX(i)))];
+  const chevronParts = shades.map((shade) => {
+    const positions = [];
+    for (let i = 0; i < at.count; i += 3) if (shadeOf.getX(i) === shade) for (let k = i; k < i + 3; k++) positions.push(at.getX(k), at.getY(k), at.getZ(k));
+    const geo = new BufferGeometry();
+    geo.setAttribute('position', new Float32BufferAttribute(positions, 3));
+    geo.computeVertexNormals();
+    return { shade, geo };
+  });
+  const materials = [], nodes = [];
+  const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const triangles = (parts) => parts.reduce((t, q) => t + q.indices.length / 3, 0);
+  for (const kind of FARE_KINDS) {
+    const colour = linear(FARE_MARK[kind]);
+    const paint = materials.push(plainMaterial(`fare-${kind}`, colour, { unlit: true, alpha: 'blend', doubleSided: true })) - 1;
+    for (const name of FARE_PIECES.filter((n) => n !== 'chevron')) nodes.push({ name: `${name}-${kind}`, parent: -1, matrix: flat, extras: null, parts: [geometryPart(shaped(pieces[name]), paint)] });
+    const parts = chevronParts.map(({ shade, geo }) => {
+      const m = materials.push(plainMaterial(`fare-${kind}-chevron-${round(shade, 4)}`, colour.map((c) => round(Math.min(1, c * shade), 5)), { unlit: true, doubleSided: true })) - 1;
+      return geometryPart(geo, m);
+    });
+    nodes.push({ name: `chevron-${kind}`, parent: -1, matrix: flat, extras: null, parts });
+  }
+  // (the stand-in rider: three.js's own shapes in their standard finish, lit)
+  const riderParts = rider.children.map((mesh) => {
+    const c = mesh.material.color, name = `stand-in-${c.getHexString()}`;
+    let m = materials.findIndex((q) => q.name === name);
+    if (m < 0) m = materials.push(plainMaterial(name, [round(c.r, 5), round(c.g, 5), round(c.b, 5)], { roughness: mesh.material.roughness, metallic: mesh.material.metalness })) - 1;
+    return geometryPart(shaped(mesh), m);
+  });
+  nodes.push({ name: 'stand-in-rider', parent: -1, matrix: flat, extras: null, parts: riderParts });
+  return {
+    file: writeFCMesh({ materials, images: [], nodes, meta: { kind: 'fare-marks' } }),
+    view: {
+      file: 'fare-marks.fcm', source: 'waterfront/markers.js', kinds: FARE_KINDS, pieces: FARE_PIECES, rider: 'stand-in-rider',
+      chevronShades: shades.map((v) => round(v, 4)),
+      triangles: Object.fromEntries(nodes.filter((n) => n.name.endsWith('-pickup') || n.name === 'stand-in-rider').map((n) => [n.name.replace(/-pickup$/, ''), triangles(n.parts)])),
+    },
+  };
+}
+
 function placement(l) {
   const c = Math.cos(l.rotationY), s = Math.sin(l.rotationY), k = l.scale ?? 1;
   // translate * rotateY * scale, column-major
@@ -1105,6 +1170,9 @@ export async function exportScene(id = 'embarcadero') {
     file: 'traffic-cone.fcm', source: CONE_MODEL, count: CONES.at.length,
     triangles: coneModel.nodes.reduce((sum, n) => sum + n.parts.reduce((t, q) => t + q.indices.length / 3, 0), 0),
   };
+  // A taxi shift's stop and chevrons (markers.js): where each is is the drive's (fareMarks)
+  const fareMarks = exportFareMarks();
+  files.set(fareMarks.view.file, fareMarks.file);
   // Street props (the core's obstacles, which it may topple) on the game's ground
   const world = restoreWorld(slice);
   const props = slice.props.map((p) => ({ id: p.id, kind: p.kind, x: p.x, y: round(meshGroundHeight(world, p.x, p.z) ?? 0, 3), z: p.z, ...(p.height ? { height: p.height } : {}) }));
@@ -1139,6 +1207,7 @@ export async function exportScene(id = 'embarcadero') {
     traffic: trafficView,
     people: peopleView,
     cones,
+    fare: fareMarks.view,
     race: raceView,
     files: hashes,
   };
