@@ -143,6 +143,15 @@ export function figureLooks(state, prepared = figureMeta()) {
 export const FARE_RIDERS = Object.freeze({ from: 1000000, count: 997 });
 
 /**
+ * The F line's riders (waterfront/streetcar/riders/riders.mjs): each new rider takes the next
+ * serial, `id:ID_BASE+serial%ID_SPAN` from 810,000, and view.js picks their look by their id alone
+ * (they carry no `look`, never jog, and no role it dresses). The first `count` serials' looks are
+ * kept, about a hundred minutes of the line (a drive spawns about ten a minute); a rider past them
+ * wears the look of their serial less a multiple of `count` (drive-core.mjs TRANSIT_RIDER_IDS).
+ */
+export const TRANSIT_RIDERS = Object.freeze({ from: 810000, count: 1000 });
+
+/**
  * The looks as the people record keeps them: the body shapes and palette rows in use, each
  * numbered from 0 in the game's own order, and a row [shape, palette row, height, phase] a person.
  * `clips`: the three clips' own numbers (frames a second, how many, how long; the walk's ground
@@ -152,9 +161,14 @@ export function figureRecord(state, prepared = figureMeta()) {
   const { meta, palette, looks, clip, lookOf } = figureLooks(state, prepared);
   // (a fare's rider the dispatch sends is no resident: view.js picks their look by their id alone)
   const riders = Array.from({ length: FARE_RIDERS.count }, (_, k) => lookOf({ id: FARE_RIDERS.from + k }));
-  const everyone = [...looks, ...riders];
+  const transit = Array.from({ length: TRANSIT_RIDERS.count }, (_, k) => lookOf({ id: TRANSIT_RIDERS.from + k }));
+  const everyone = [...looks, ...riders, ...transit];
   const shapes = [...new Set(everyone.map((l) => l.variant))].sort((a, b) => a - b);
-  const rows = [...new Set(everyone.map((l) => l.palette))].sort((a, b) => a - b);
+  // (the residents' and the dispatch's rows in the game's order, then the rows only the F line's
+  // riders wear, in the game's order after them: the others keep the numbers they had)
+  const sorted = (list) => [...new Set(list.map((l) => l.palette))].sort((a, b) => a - b);
+  const kept = sorted([...looks, ...riders]);
+  const rows = [...kept, ...sorted(transit).filter((r) => !kept.includes(r))];
   for (const l of everyone) {
     if (!(l.height > 0.5 && l.height < 1.5) || !Number.isFinite(l.phase) || !meta.variants[l.variant] || !palette.rows[l.palette]) throw new Error('a person has no figure: ' + JSON.stringify(l));
     if (meta.variants[l.variant].model !== FIGURE_MODEL) throw new Error(`a person is a ${meta.variants[l.variant].model}, which the drive has no figure for`);
@@ -173,6 +187,8 @@ export function figureRecord(state, prepared = figureMeta()) {
     looks: looks.map((l) => [shapes.indexOf(l.variant), rows.indexOf(l.palette), l.height, l.phase]),
     // (and a row for each rider the dispatch can send, FARE_RIDERS.from + k: the drive lists them after the residents)
     riders: riders.map((l) => [shapes.indexOf(l.variant), rows.indexOf(l.palette), l.height, l.phase]),
+    // (and one for each of the F line's first riders, TRANSIT_RIDERS.from + k: after the dispatch's)
+    transit: transit.map((l) => [shapes.indexOf(l.variant), rows.indexOf(l.palette), l.height, l.phase]),
   };
 }
 

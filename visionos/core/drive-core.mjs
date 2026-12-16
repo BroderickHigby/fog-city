@@ -67,11 +67,12 @@ import { leapDrawOffset } from '../../src/render/human-motion.ts';
 import { buildAlignment, frameLocal as railFrameLocal } from '../../waterfront/streetcar/alignment.mjs';
 import { LAYOUT as RAIL_LAYOUT, SPEC as RAIL_SPEC, SERVICE as RAIL_SERVICE } from '../../waterfront/streetcar/layout.mjs';
 import { CAB_KEY as RAIL_CAB_KEY, initialState as railsAtStart, stepStreetcars, carPose as railCarPose, vehicleBox, nearbyBodies } from '../../waterfront/streetcar/service.mjs';
+import { createStreetcarRiders, stoneTop as railStoneTop, ID_BASE as RIDER_ID_BASE, ID_SPAN as RIDER_ID_SPAN } from '../../waterfront/streetcar/riders/index.mjs';
 import { railHoldFor } from '../../waterfront/race/rail-hold.mjs';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 19;
+export const CORE_VERSION = 20;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -414,6 +415,13 @@ export const PEOPLE_ROW = Object.freeze(['index', 'tier', 'clip', 'speed', 'x', 
  * peopleInfo().looks theirs come after the residents', in the order of their ids.
  */
 export const FARE_RIDER_IDS = Object.freeze({ from: 1000000, count: 997 });
+/**
+ * The F line's riders (streetcar/riders/riders.mjs `id:ID_BASE+serial%ID_SPAN`): the people record
+ * keeps the looks of the first ones (tools/game-figures.mjs TRANSIT_RIDERS), after the dispatch's
+ * riders' in peopleInfo().looks; a rider past them wears the look of their serial less a multiple
+ * of how many are kept.
+ */
+export const TRANSIT_RIDER_IDS = Object.freeze({ from: RIDER_ID_BASE, span: RIDER_ID_SPAN });
 const NO_RACE = Object.freeze({ racePhase: RACE_PHASES.none, goIn: -1, chimes: 0, raceClock: 0, place: 0, fieldSize: 0, gapAhead: -1, gapBehind: -1,
   boost: 0, pips: 0, boostFiring: 0, drifting: 0, slip: 0, gate: 0, cellsReady: 0, rewardCents: 0, raceGrace: 0, nextArrow: -1, arrowsOn: 0 });
 const NO_SHIFT = Object.freeze({ farePhase: FARE_PHASES.none, fareLeft: 0, farePrice: 0, fareQuote: 0, fareMetres: -1, fareBearing: 0, rider: RIDER_STATES.none, door: 0, shiftCents: 0, shiftRides: 0, hail: 0 });
@@ -644,7 +652,9 @@ export function createDriveCore(source, options = {}) {
       if (step && step.person === undefined) step.person = footsteps.info().last?.id;
     };
     const play = (clip, gain, rate, cutoff) => { name(); heard.push({ type: 'footstep', clip, rate, gain, cutoff }); };
-    const guests = crowd.passenger?.visible ? [crowd.passenger] : NO_ONE;
+    // (main.js: `promenade?.state.passenger?.visible?guests.concat(promenade.state.passenger):guests`;
+    // of main.js's guests only the F line's riders walk this street)
+    const guests = crowd.passenger?.visible ? transitPeople.concat(crowd.passenger) : transitPeople;
     // (the viewer only pans a step on a screen: the headset hears it from the walker)
     footsteps.update(car, { x: car.x, z: car.z, fx: 0, fz: -1 }, crowd.people, guests, tick * DT, DT, FOOTSTEPS.fromBonnet, play);
     name();
@@ -683,8 +693,9 @@ export function createDriveCore(source, options = {}) {
     const figures = people?.record?.figures;
     if (!figures) return null;
     // (a fare's rider the dispatch sends has a look too: theirs come after the residents', FARE_RIDER_IDS)
+    // (and the F line's first riders', after the dispatch's: TRANSIT_RIDER_IDS)
     return { count: people.record.count, view: PEOPLE_VIEW, clips: figures.clips, walk: figures.walk, slots: figures.slots, shapes: figures.shapes, palette: figures.palette,
-      looks: figures.riders ? [...figures.looks, ...figures.riders] : figures.looks };
+      looks: figures.riders ? [...figures.looks, ...figures.riders, ...(figures.transit ?? [])] : figures.looks };
   }
   // A walker's height off the surface is asked again only when they have moved (the view asks it
   // of everyone it draws every frame; most people within sight stand, sit out of reach of the
@@ -700,8 +711,12 @@ export function createDriveCore(source, options = {}) {
    * PEOPLE_ROW, one person after another. The view keeps to those its camera sees; a headset has
    * no one way it looks, so the list is all round the cab.
    */
-  /** A person's place in peopleInfo().looks by their id (a resident's is their place; FARE_RIDER_IDS). */
-  const lookOf = (id) => (id < FARE_RIDER_IDS.from ? id : people.record.count + (id - FARE_RIDER_IDS.from));
+  /** A person's place in peopleInfo().looks by their id (a resident's is their place; FARE_RIDER_IDS, TRANSIT_RIDER_IDS). */
+  const lookOf = (id) => (id >= FARE_RIDER_IDS.from ? people.record.count + (id - FARE_RIDER_IDS.from)
+    : id >= TRANSIT_RIDER_IDS.from ? people.record.count + FARE_RIDER_IDS.count + ((id - TRANSIT_RIDER_IDS.from) % transitLooks())
+      : id);
+  /** How many of the F line's riders' looks the record keeps (none in an older record: they are not drawn). */
+  const transitLooks = () => (people?.record?.figures?.riders ? people.record.figures.transit?.length ?? 0 : 0);
   /** The fare's rider's place in peopleInfo().looks: -1 with no rider, or without figures. */
   const riderLook = () => (crowd?.passenger && people?.record?.figures ? lookOf(crowd.passenger.id) : -1);
   function peoplePacked() {
@@ -714,6 +729,15 @@ export function createDriveCore(source, options = {}) {
       if (d > far) return;
       list.push({ w, d, index });
     });
+    // (view.js render: `for(const w of otherPeople)if(w.visible!==false)consider(w);`: the F line's
+    // riders on foot, each within FAR_M, at their own height; a rider inside a car is not drawn here)
+    if (transitLooks() > 0) {
+      for (const w of transitPeople) {
+        if (w.visible === false) continue;
+        const d = Math.hypot(w.x - cx, w.z - cz);
+        if (d <= far) list.push({ w, d, index: lookOf(w.id) });
+      }
+    }
     list.sort((a, b) => a.d - b.d || a.w.id - b.w.id);
     // (view.js render: `if(pas?.visible)consider(pas);`, and the list's sort puts them first: a
     // fare's rider while they wait, come to the cab and walk off; one of the residents keeps their
@@ -1119,6 +1143,9 @@ export function createDriveCore(source, options = {}) {
     railHeld = null;
     // (and the people stand where they stood when the game loaded: the crowd's state made anew)
     crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;
+    // (the F line's riders start over: main.js restart, transit.reset)
+    transit?.reset();
+    transitPeople = crowd && transit ? transit.people() : NO_ONE;
     stood = [];
     // (the shoes heard are chosen again: street-audio.js's footsteps, made with the page)
     footsteps = createFootsteps();
@@ -1368,9 +1395,12 @@ export function createDriveCore(source, options = {}) {
     // the crowd's tick after the traffic's, round the cab where it now stands: with a shift's fare
     // and the cab's door, else no fare and the door shut. The crowd's step does not read the board
     // point (a drift guard holds that), and no one else is on foot.)
+    // (main.js step: `transit.step(car,streetViewer); transitPeople=transit.people();`, the F line's
+    // riders after the streetcars, and among the crowd's `guests`)
+    stepTransit();
     if (crowd) {
       people.before?.(before);
-      stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, [], null);
+      stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, transitPeople, null);
     }
     // (main.js step, after the crowd's: a stop for traffic is given its time, a blow is charged, and the ride moves on)
     if (shift) shift.after(car, before, result.advanced, guide.waitingFor, guided);
@@ -1664,6 +1694,22 @@ export function createDriveCore(source, options = {}) {
     if (keep) railBodies = near.bodies;
     return near.circles;
   }
+  // The F line's riders (waterfront/streetcar/riders, main.js `transit`): people who come to the
+  // platforms, wait, board, ride and get off, the game's own model over the same track
+  // (index.mjs createStreetcarRiders, given main.js's ground and the route kerbs' stone top:
+  // `createStreetcarRiders(streetcars,{ground,stripTop:curbTop})`). They walk with the pavements'
+  // people, so only while the drive has its crowd: with empty pavements the platforms are empty
+  // too. Those on foot are the crowd's guests (main.js `guests`), heard and drawn as the view
+  // draws guests. The viewer the game gives them (where a rider may appear or vanish unseen) is its
+  // camera; here it is the cab, as index.mjs takes it without one: a headset looks every way.
+  const transit = rails ? createStreetcarRiders({ alignment: rails, get state() { return rail; } }, { ground, stripTop: railStoneTop(curbs.segments) }) : null;
+  let transitPeople = NO_ONE;
+  function stepTransit() {
+    if (!transit || !crowd) { transitPeople = NO_ONE; return; }
+    transit.step(car);
+    transitPeople = transit.people();
+  }
+
   /**
    * index.js update, after the traffic (main.js step): the cab's contacts this tick, the cab and the
    * moving traffic as vehicleBox boxes (main.js railVehicles: traffic.vehicles; no stray or parked
@@ -1813,6 +1859,8 @@ export function createDriveCore(source, options = {}) {
     /** The streetcars' service state (service.mjs) and their track (alignment.mjs), for tests; null without the line. */
     get streetcars() { return rail; },
     rails,
+    /** The F line's riders on foot and aboard after the last tick (riders index.mjs people()), for tests; empty without the crowd. */
+    get transitPeople() { return transitPeople; },
     /** How many traffic cars the race keeps off its street now (race-session.mjs clearCourse), for tests. */
     hiddenTraffic: () => race?.hidden.size ?? 0,
     /** The route's signals and stop signs as the guided cab keeps them (intersections.mjs forRoute), for tests; null without traffic. */

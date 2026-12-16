@@ -48,8 +48,12 @@ jobs:
           node visionos/tools/capture-streetcar-signs.mjs --check
           node visionos/tools/export-scene.mjs --check
           node visionos/tools/capture-scenery.mjs --check
+      # (node --test runs three files at once; the two timings of a tick without a JIT are taken in a
+      # step of their own, one file at a time, so the other files' work does not stretch them)
       - name: Representative drive, opening race, bundle, scene and grounding tests
-        run: pnpm test:visionos
+        run: node --test --test-skip-pattern="without a JIT" 'visionos/tests/*.spec-node.mjs'
+      - name: A tick without a JIT (the bundle, then with the traffic), timed alone
+        run: node --test --test-concurrency=1 --test-name-pattern="without a JIT" visionos/tests/bundle.spec-node.mjs visionos/tests/traffic.spec-node.mjs
 
   scenery:
     name: Capture the street scenery from the web game (Linux, headless Chromium)

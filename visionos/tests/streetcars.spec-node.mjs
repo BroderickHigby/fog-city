@@ -18,6 +18,8 @@ import { buildAlignment, frameLocal } from '../../waterfront/streetcar/alignment
 import { LAYOUT, SERVICE } from '../../waterfront/streetcar/layout.mjs';
 import { CAB_KEY, initialState, stepStreetcars, carPose, vehicleBox } from '../../waterfront/streetcar/service.mjs';
 import { railHoldFor } from '../../waterfront/race/rail-hold.mjs';
+import { createStreetcarRiders, stoneTop, ID_BASE, ID_SPAN, ridersDigest } from '../../waterfront/streetcar/riders/index.mjs';
+import { PEOPLE_FILE } from '../tools/export-people.mjs';
 
 const world = restoreWorld(slice);
 /** The track as index.js builds it, on the slice: the game's ground mesh under it. */
@@ -172,4 +174,53 @@ test('the app is handed the streetcars as index.js draws them: each car\'s body 
   // (the headless race has none: the game's field-race runs without the street)
   assert.equal(createDriveCore(sliceText, { harness: true }).streetcarInfo(), null);
   assert.equal(SERVICE.lineSpeed, 11.2);
+});
+
+test('the F line\'s riders come to its platforms, board, ride and get off as the game\'s riders do, among the pavements\' people, heard and drawn', () => {
+  const core = createDriveCore(sliceText, { traffic: true });
+  // (empty pavements, empty platforms: the riders walk only with the crowd)
+  for (let t = 0; t < 30; t++) core.stepAssist({ cruise: 13.41 });
+  assert.equal(core.transitPeople.length, 0);
+  core.populate(readFileSync(PEOPLE_FILE('embarcadero'), 'utf8'));
+  // (main.js: `const transit = createStreetcarRiders(streetcars,{ground,stripTop:curbTop});` with
+  // `const curbTop = stoneTop(routeCurbs.segments);`, stepped after the streetcars with the cab)
+  const alongside = createStreetcarRiders({ alignment: core.rails, get state() { return core.streetcars; } }, { ground: core.ground, stripTop: stoneTop(core.curbs.segments) });
+  assert.deepEqual(core.transitPeople, alongside.people(), 'before the first tick');
+  assert.ok(core.transitPeople.length > 10, `${core.transitPeople.length} on the platforms at the start`);
+  const states = {}, steps = new Set();
+  let boarded = 0, gone = 0, most = 0;
+  for (let tick = 0; tick < 3600; tick++) {
+    core.stepAssist({ cruise: 13.41 });
+    for (const e of core.takeEvents()) if (e.type === 'footstep' && e.person >= ID_BASE) steps.add(e.person);
+    const before = new Set(alongside.state.riders.filter((r) => r.state === 'aboard').map((r) => r.id));
+    const was = alongside.state.riders.length;
+    alongside.step(core.frame());
+    if (tick % 4 === 0 || tick < 60) assert.deepEqual(core.transitPeople, alongside.people(), `tick ${tick}`);
+    for (const r of alongside.state.riders) { states[r.state] = (states[r.state] ?? 0) + 1; if (r.state === 'aboard' && !before.has(r.id)) boarded++; }
+    if (alongside.state.riders.length < was) gone += was - alongside.state.riders.length;
+    most = Math.max(most, alongside.state.riders.length);
+    // (view.js lookOf picks a rider's look by their id alone: no look, jog, dog, group or track of
+    // the crowd's, and none of the roles its canDress dresses; game-figures.mjs TRANSIT_RIDERS)
+    for (const w of core.transitPeople) {
+      assert.ok(w.id >= ID_BASE && w.id < ID_BASE + ID_SPAN);
+      assert.ok(['boarder', 'alighter', 'rider'].includes(w.role), w.role);
+      for (const key of ['look', 'jog', 'dog', 'leader', 'mate', 'track', 'dodge']) assert.equal(w[key], undefined, key);
+    }
+  }
+  assert.deepEqual(core.transitPeople, alongside.people(), 'after a minute');
+  assert.ok(boarded > 5 && gone > 2, `${boarded} boarded, ${gone} went on their way`);
+  assert.ok(states.waiting > 0 && states.aboard > 0 && states.leaving > 0, JSON.stringify(states));
+  // (their steps are heard as the game hears its guests', from a walker near the cab)
+  assert.ok(steps.size > 0, 'a rider\'s steps were heard');
+  // -- a new drive: the platforms as they were at the start
+  const digest = ridersDigest(alongside.state);
+  core.reset();
+  const fresh = createStreetcarRiders({ alignment: core.rails, get state() { return core.streetcars; } }, { ground: core.ground, stripTop: stoneTop(core.curbs.segments) });
+  assert.deepEqual(core.transitPeople, fresh.people());
+  assert.notEqual(ridersDigest(fresh.state), digest);
+  // -- and none beside a race that keeps the pavements empty
+  core.populate(readFileSync(PEOPLE_FILE('embarcadero'), 'utf8'), { race: false });
+  core.startRace();
+  core.stepAssist({ cruise: 13.41 });
+  assert.equal(core.transitPeople.length, 0);
 });

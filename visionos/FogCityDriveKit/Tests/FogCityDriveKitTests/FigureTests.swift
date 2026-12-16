@@ -321,8 +321,9 @@ final class FigureTests: XCTestCase {
         try core.populate(people: try String(contentsOf: Paths.people, encoding: .utf8))
         let info = try XCTUnwrap(core.figures())
         XCTAssertEqual(info.count, 606)
-        // (the residents, then the 997 riders a taxi fare's dispatch may send, by their ids' order)
-        XCTAssertEqual(info.looks.count, 606 + 997)
+        // (the residents, then the 997 riders a taxi fare's dispatch may send, by their ids' order,
+        // then the F line's first 1,000 riders)
+        XCTAssertEqual(info.looks.count, 606 + 997 + 1000)
         XCTAssertEqual(info.shapes, ref.shapes, "the body shapes the scene's figure file has")
         XCTAssertEqual(info.walk, ref.walk)
         XCTAssertEqual(info.clips.map(\.name), ref.clips.map(\.name))
@@ -347,7 +348,9 @@ final class FigureTests: XCTestCase {
         // may differ in a last bit, as for the cab's frames; from here on `standing` is this engine's own)
         let standing = core.peoplePoses()
         XCTAssertTrue(PeopleTests.alike(standing, try rows(-1)), "before the first tick")
-        XCTAssertEqual(standing.count, 59)
+        // (59 of the pavements' people and 13 of the F line's riders on the Ferry Building's platform)
+        XCTAssertEqual(standing.count, 72)
+        XCTAssertEqual(standing.filter { $0.index >= 606 + 997 }.count, 13)
         XCTAssertTrue(standing.contains { $0.tier == 0 } && standing.contains { $0.tier == 1 })
         // (the nearest first, all within the view's reach of the cab)
         let cab = SIMD3<Double>(core.frame[.x], 0, core.frame[.z])
@@ -364,7 +367,7 @@ final class FigureTests: XCTestCase {
             _ = core.takeEvents()
             if tick == 0 || tick == 599 { XCTAssertTrue(PeopleTests.alike(core.peoplePoses(), try rows(tick)), "tick \(tick)") }
         }
-        XCTAssertEqual(try rows(599).count, 95)
+        XCTAssertEqual(try rows(599).count, 107)
 
         // the drive's loop: those in sight with every step, standing and under way; a new drive
         // shows everyone where they stood

@@ -19,7 +19,8 @@ import { createBridge, MODES } from '../core/bridge.mjs';
 import { decodeGraph } from '../core/people.mjs';
 import { PEOPLE_FILE } from '../tools/export-people.mjs';
 import { SCENE_DIR } from '../tools/export-scene.mjs';
-import { figureMeta, figureLooks, figureRecord, bakeFigures, readFigures, FIGURE_CLIPS, FIGURE_MODEL, FIGURE_SOURCES, FIGURE_FORMAT, FIGURES_FILE, FIGURE_MATERIAL } from '../tools/game-figures.mjs';
+import { figureMeta, figureLooks, figureRecord, bakeFigures, readFigures, FIGURE_CLIPS, FIGURE_MODEL, FIGURE_SOURCES, FIGURE_FORMAT, FIGURES_FILE, FIGURE_MATERIAL, TRANSIT_RIDERS } from '../tools/game-figures.mjs';
+import { ID_BASE as RIDER_ID_BASE, ID_SPAN as RIDER_ID_SPAN } from '../../waterfront/streetcar/riders/riders.mjs';
 import { exportFiguresReference, FIGURES_REFERENCE_FILE, PEOPLE_REFERENCE_FILE, REFERENCE_PEOPLE } from '../tools/export-reference.mjs';
 import { VatData, variantWeights, clipFrame, paletteTable } from '../../assets/blender/runtime/humanoid-vat.ts';
 import { stepStride } from '../../waterfront/promenade/gait.mjs';
@@ -79,6 +80,25 @@ test('everyone on the pavements has the look the game\'s view gives them', () =>
   });
   // (and the 997 riders a taxi fare's dispatch may send: view.js lookOf({ id }) for their ids)
   for (const [shape, row] of figures.riders) { used.add(shape); dressed.add(row); }
+  // (and the F line's first riders, TRANSIT_RIDERS.from + k (riders.mjs `id:ID_BASE+serial%ID_SPAN`):
+  // view.js lookOf({ id }) too, for they carry no look of their own and never jog; the rows only
+  // they wear come after the others', which keep their numbers)
+  assert.deepEqual(TRANSIT_RIDERS, { from: RIDER_ID_BASE, count: 1000 });
+  assert.ok(TRANSIT_RIDERS.count <= RIDER_ID_SPAN);
+  assert.equal(figures.transit.length, TRANSIT_RIDERS.count);
+  const { lookOf: viewLook } = figureLooks(state, prepared);
+  const onlyTransit = new Set();
+  figures.transit.forEach(([shape, row, height, phase], k) => {
+    const look = viewLook({ id: TRANSIT_RIDERS.from + k });
+    assert.equal(meta.variants.findIndex((v) => v.id === figures.shapes[shape]), look.variant, `transit rider ${k}`);
+    assert.deepEqual(figures.palette[row], palette.rows[look.palette], `transit rider ${k}`);
+    assert.deepEqual([height, phase], [look.height, look.phase], `transit rider ${k}`);
+    used.add(shape);
+    if (!dressed.has(row)) onlyTransit.add(row);
+  });
+  assert.ok([...onlyTransit].every((row) => row >= figures.palette.length - onlyTransit.size), 'the rows only the F line\'s riders wear come last');
+  for (const row of onlyTransit) dressed.add(row);
+  assert.ok(new Set(figures.transit.map((l) => l[1])).size > 100, 'the F line\'s riders are not all dressed alike');
   assert.equal(used.size, figures.shapes.length, 'every shape listed is someone\'s');
   assert.equal(dressed.size, figures.palette.length, 'every palette row listed is someone\'s');
   assert.ok(state.people.some((w) => w.jog), 'there are joggers on the promenade');
@@ -186,6 +206,15 @@ function listed(core) {
     if (d > 175) continue;
     list.push({ w, d, index });
   }
+  // (`for(const w of otherPeople)if(w.visible!==false)consider(w);`: the F line's riders on foot,
+  // each with the look of their serial among the record's first ones)
+  const looks = core.peopleInfo().looks.length, transit = committed.figures.transit.length;
+  for (const w of core.transitPeople) {
+    if (w.visible === false) continue;
+    const d = Math.hypot(w.x - car.x, w.z - car.z);
+    if (d > 175) continue;
+    list.push({ w, d, index: looks - transit + ((w.id - TRANSIT_RIDERS.from) % transit) });
+  }
   list.sort((a, b) => a.d - b.d || a.w.id - b.w.id);
   let n0 = 0, n1 = 0;
   const out = [];
@@ -219,7 +248,7 @@ test('the drive tells who is in sight as the game\'s view lists them: the neares
   for (const key of ['clips', 'walk', 'slots', 'shapes', 'palette']) assert.deepEqual(info[key], committed.figures[key], key);
   // (the residents' looks, then those of the 997 riders a taxi fare's dispatch may send: fare-session.mjs)
   assert.equal(committed.figures.riders.length, 997);
-  assert.deepEqual(info.looks, [...committed.figures.looks, ...committed.figures.riders], 'looks');
+  assert.deepEqual(info.looks, [...committed.figures.looks, ...committed.figures.riders, ...committed.figures.transit], 'looks');
   // (a record without figures still walks its people; the app then draws no one and hands no one over)
   const bare = createDriveCore(sliceText, { traffic: true });
   const { figures: _, ...without } = committed;
@@ -228,7 +257,7 @@ test('the drive tells who is in sight as the game\'s view lists them: the neares
 
   const cruise = { cruise: 13.41, gas: 0, brake: 0, lane: 0 };
   const seen = new Set(), clips = [0, 0, 0];
-  let most = 0, mostFull = 0, jogging = 0, compared = 0;
+  let most = 0, mostFull = 0, jogging = 0, compared = 0, riding = 0;
   const check = (tick) => {
     const rows = rowsOf(core.peoplePacked()), want = listed(core);
     assert.equal(rows.length, want.length, `tick ${tick}: how many`);
@@ -240,7 +269,8 @@ test('the drive tells who is in sight as the game\'s view lists them: the neares
       // (on the surface the walkers stand on: pavement, a plaza's stones or a pier's deck, never under the road)
       assert.ok(Number.isFinite(row.y) && row.y > -1 && row.y < 30, `tick ${tick} row ${i} y ${row.y}`);
       seen.add(row.index); clips[row.clip]++;
-      if (row.clip === 0 && core.crowd.people[row.index].jog && row.speed > 0) jogging++;
+      if (row.index >= committed.count) riding++;
+      else if (row.clip === 0 && core.crowd.people[row.index].jog && row.speed > 0) jogging++;
       compared++;
     });
     most = Math.max(most, rows.length);
@@ -256,6 +286,8 @@ test('the drive tells who is in sight as the game\'s view lists them: the neares
   assert.ok(most > 60 && mostFull > 20 && mostFull <= PEOPLE_VIEW.caps[0], `${most} at most, ${mostFull} in full`);
   assert.ok(clips[0] > 1000 && clips[1] > 1000 && clips[2] > 100, `walk, idle, talk: ${clips}`);
   assert.ok(jogging > 0, 'a jogger went by');
+  // (and the F line's riders on its platforms and on their way to and from them)
+  assert.ok(riding > 300, `${riding} rows of the F line's riders`);
   // -- a new drive: everyone where they stood, at the height they stood at (the heights kept are let go)
   const before = core.peoplePacked();
   core.reset();
@@ -315,7 +347,7 @@ test('the bridge hands the app the figures and those in sight, and the reference
   bridge.populate(recordText);
   const info = JSON.parse(bridge.people());
   assert.equal(info.count, committed.count);
-  assert.deepEqual(info.looks, [...committed.figures.looks, ...committed.figures.riders]);
+  assert.deepEqual(info.looks, [...committed.figures.looks, ...committed.figures.riders, ...committed.figures.transit]);
   const ref = JSON.parse(readFileSync(PEOPLE_REFERENCE_FILE, 'utf8'));
   assert.deepEqual(ref.row, PEOPLE_ROW);
   assert.deepEqual(ref.sight.map((s) => s.tick), [-1, ...REFERENCE_PEOPLE.sightAt]);

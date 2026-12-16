@@ -1225,7 +1225,8 @@ test('the people on the pavements are still made, stepped, given way to and told
   assert.deepEqual([CURB_BEVEL, CURB_ALONG_SLACK, CURB_CELL], [0.12, 0.012, 16]);
   assert.ok(people.includes('const reach = seg.width + CURB_BEVEL;'));
   assert.ok(people.includes('const kerb = whole ? curbs.contact : quickContact(curbs.segments);'));
-  // -- stepped once a tick, after the traffic, with no fare, the door shut and no one else on foot
+  // -- stepped once a tick, after the traffic, with no fare, the door shut and the F line's riders
+  // the only others on foot (main.js `guests`: the rest walk elsewhere in the city)
   const order = [
     'traffic.update(contacts, car, simTick, movingPeople, [], peopleNear);',
     'promenade?.step(car,riding && fare ? {...fare, phase:\'paused\'} : fare,door.fraction,cab.boardPoint,guests,walking.player);',
@@ -1239,7 +1240,7 @@ test('the people on the pavements are still made, stepped, given way to and told
   const own = [
     'traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);',
     'stepLamps();',
-    'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, [], null);',
+    'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, transitPeople, null);',
     'tick++;\n    speedHistory.push(car.speed);',
   ].map((line) => core.indexOf(line, from));
   assert.ok(from > 0 && own[0] > from && own.every((at, i) => i === 0 || at > own[i - 1]), `drive-core.mjs advance: ${own.join(' ')}`);
@@ -1537,7 +1538,7 @@ test('the taxi shift still books, drives, settles and words a fare as main.js, i
     'if (shift) shiftBefore(guided);',
     'if (driver) raw = driver();',
     'const atDoor = Boolean(shift && fareNow.handlingDoor);\n    if (atDoor) input = { throttle: 0, steer: 0, brake: 1, actions: 0 };',
-    'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, [], null);',
+    'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, transitPeople, null);',
     'if (shift) shift.after(car, before, result.advanced, guide.waitingFor, guided);',
     'if (shift && tick % FARES.hailEvery === 0) shift.lookForHail(car, guided);',
   ], 'drive-core.mjs, a shift\'s tick');
@@ -1839,7 +1840,7 @@ test('the footsteps are still heard as street-audio.js has footsteps.mjs pick, t
   assert.deepEqual(Array.from({ length: STEP_PITCHES }, (_, p) => stepRate(p)), [0, 1, 2, 3, 4, 5].map((id) => .94 + .025 * (id % 6)));
   // -- the core runs it after the crowd's step, and the app plays what it says from the walker
   inOrder(core, [
-    'const guests = crowd.passenger?.visible ? [crowd.passenger] : NO_ONE;',
+    'const guests = crowd.passenger?.visible ? transitPeople.concat(crowd.passenger) : transitPeople;',
     'footsteps.update(car, { x: car.x, z: car.z, fx: 0, fz: -1 }, crowd.people, guests, tick * DT, DT, FOOTSTEPS.fromBonnet, play);',
   ], 'drive-core.mjs hearFootsteps');
   inOrder(core, ['stepCrowd(crowd, car,', 'if (crowd) hearFootsteps();'], 'drive-core.mjs tick, the footsteps after the crowd');
@@ -1980,5 +1981,42 @@ test('the streetcars still run, meet the cab and the traffic, hold for a race an
     'for sign in signs where sign.isEnabled != (leg == pose.leg) { sign.isEnabled = leg == pose.leg }',
   ], 'Streetcars.swift (app)');
   inOrder(read('visionos/FogCityVision/Sources/DriveSession.swift'), ['fareMarks?.update(out.fareMark, style: runner.shift?.mark)', 'streetcars?.update(out.streetcars, viewer: e)'], 'DriveSession.swift');
+  // -- the F line's riders: made on main.js's ground and the route kerbs' stone top, stepped after
+  // the streetcars with the cab and the game's camera, among the crowd's guests, heard, drawn on foot
+  // by the view (their looks by their ids alone), started over on a restart
+  inOrder(main, [
+    'const curbTop = stoneTop(routeCurbs.segments);',
+    'const transit = createStreetcarRiders(streetcars,{ground,stripTop:curbTop});',
+    'let transitPeople = transit.people(), guests = trailLife.fliers;',
+    'transit.reset();',
+    'streetcars.update(contacts, aboard ? null : car, railVehicles, driven);',
+    'transit.step(car,streetViewer);', 'transitPeople=transit.people();',
+    'guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people());',
+    "promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,guests,walking.player);",
+    'dt,streetViewer,promenade?.state.passenger?.visible?guests.concat(promenade.state.passenger):guests,',
+  ], 'main.js (the riders)');
+  const view = read('waterfront/promenade/view.js'), riders = read('waterfront/streetcar/riders/riders.mjs');
+  inOrder(view, [
+    "const canDress=w=>w.dog||w.leader>=0||w.mate>=0||state.tracks[w.track]?.kind==='plaza'||\n    w.role==='neighborhood resident'||w.role==='market shopper'||w.role==='market vendor'||w.role==='crosswalk';",
+    'const seed=w.look??hash(w.id);',
+    'for(const w of otherPeople)if(w.visible!==false)consider(w);',
+  ], 'promenade/view.js (the riders)');
+  inOrder(riders, ['export const ID_BASE=810000,ID_SPAN=90000;', 'id:ID_BASE+serial%ID_SPAN'], 'streetcar/riders/riders.mjs');
+  inOrder(read('waterfront/streetcar/riders/index.mjs'), [
+    'step(car,viewer=null){', 'const cab=car?{x:car.x,z:car.z,heading:car.heading,speed:car.speed??0}:null;',
+    'state=stepRiders(model,state,{cars:streetcars.state.cars,cab,viewer:viewer??cab});',
+    'people(){return publishRiders(model,state,streetcars.state.cars);},', 'reset(){state=initialRiders(model);},',
+  ], 'streetcar/riders/index.mjs');
+  inOrder(core, [
+    'const guests = crowd.passenger?.visible ? transitPeople.concat(crowd.passenger) : transitPeople;',
+    'transit?.reset();', 'transitPeople = crowd && transit ? transit.people() : NO_ONE;',
+    'stepTransit();', 'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, transitPeople, null);',
+    'const transit = rails ? createStreetcarRiders({ alignment: rails, get state() { return rail; } }, { ground, stripTop: railStoneTop(curbs.segments) }) : null;',
+    'transit.step(car);', 'transitPeople = transit.people();',
+  ], 'drive-core.mjs (the riders)');
+  inOrder(core, [
+    'for (const w of transitPeople) {', 'if (w.visible === false) continue;', 'if (d <= far) list.push({ w, d, index: lookOf(w.id) });',
+    'list.sort((a, b) => a.d - b.d || a.w.id - b.w.id);',
+  ], 'drive-core.mjs (the riders drawn)');
   assert.deepEqual(missed, [], 'lines of the game or of the app that have moved');
 });
