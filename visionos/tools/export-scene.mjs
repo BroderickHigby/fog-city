@@ -60,6 +60,8 @@ import { readStreetcarSigns } from './capture-streetcar-signs.mjs';
 import { gameWaterSplash, SPLASH_SOURCE } from './game-splash.mjs';
 import { Figures } from '../../waterfront/park-life/figures.js';
 import { FAN_PARTS } from '../core/fans.mjs';
+import { gameBoats, BOATS_FILE } from './game-boats.mjs';
+import { BOAT_KINDS, DOCKED_LANE } from '../core/boats.mjs';
 
 const root = new URL('../../', import.meta.url);
 export const SCENE_DIR = (id) => new URL(`visionos/FogCityVision/Resources/Scene/${id}/`, root);
@@ -1224,6 +1226,73 @@ export async function exportAnimals() {
   };
 }
 
+/** The palette picture's side, in texels: one texel for each of the boats' colours. */
+const BOAT_PALETTE = 8;
+
+/**
+ * The Bay's boats as the game builds them (tools/game-boats.mjs: boats.js createBoats run in
+ * Node): one node a mesh of its view, `ferry` (also the catamaran at the Ferry Building's float),
+ * `ship`, `sail` (the sloop's hull and rig), `sails-port` and `sails-starboard` (its sails on
+ * either tack; the view shows one) and `motor`, each in its view's finish: the ferry's own (drawn
+ * from both sides), the hulls' and the sails'. RealityKit has no vertex colours: each colour is a
+ * texel of one small palette picture, read unfiltered.
+ */
+export function exportBoats() {
+  const game = gameBoats();
+  const colours = new Map();
+  const texel = (r, g, b) => {
+    const seen = new Color(...[r, g, b].map((c) => Math.min(1, Math.max(0, c)))).convertLinearToSRGB();
+    const key = [seen.r, seen.g, seen.b].map((c) => Math.round(c * 255)).join(',');
+    if (!colours.has(key)) colours.set(key, colours.size);
+    if (colours.size > BOAT_PALETTE * BOAT_PALETTE) throw new Error('boats palette full');
+    return colours.get(key);
+  };
+  const images = [{ bytes: null, mime: 'image/png', name: 'boat-palette' }];
+  const materials = [], finishes = new Map();
+  const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const nodes = [], view = {};
+  for (const { name, geometry, finish } of game.meshes) {
+    // (the view's material's own colour multiplies the vertices': white in each)
+    if (finish.colour !== 'ffffff') throw new Error(`boats.js tints its ${name} now`);
+    const key = JSON.stringify([finish.roughness, finish.metalness, finish.doubleSided]);
+    if (!finishes.has(key)) {
+      finishes.set(key, materials.length);
+      materials.push(plainMaterial(`boat-${finish.name}`, [1, 1, 1], { baseTex: 0, filter: 'nearest', wrap: 'clamp', roughness: finish.roughness, metallic: finish.metalness, doubleSided: finish.doubleSided }));
+    }
+    const g = geometry.index ? geometry.toNonIndexed() : geometry;
+    const pos = g.attributes.position, nrm = g.attributes.normal, col = g.attributes.color;
+    const seen = new Map(), positions = [], normals = [], uvs = [], indices = [];
+    for (let i = 0; i < pos.count; i++) {
+      const values = [pos.getX(i), pos.getY(i), pos.getZ(i), nrm.getX(i), nrm.getY(i), nrm.getZ(i), col.getX(i), col.getY(i), col.getZ(i)];
+      const k = values.join(',');
+      let at = seen.get(k);
+      if (at === undefined) {
+        at = positions.length / 3;
+        seen.set(k, at);
+        positions.push(round(pos.getX(i), 6), round(pos.getY(i), 6), round(pos.getZ(i), 6));
+        normals.push(round(nrm.getX(i), 6), round(nrm.getY(i), 6), round(nrm.getZ(i), 6));
+        const t = texel(col.getX(i), col.getY(i), col.getZ(i));
+        uvs.push(round(((t % BOAT_PALETTE) + 0.5) / BOAT_PALETTE, 6), round(1 - (Math.floor(t / BOAT_PALETTE) + 0.5) / BOAT_PALETTE, 6));
+      }
+      indices.push(at);
+    }
+    nodes.push({ name, parent: -1, matrix: flat, extras: null, parts: [{ material: finishes.get(key), positions, normals, uvs, indices }] });
+    view[name] = { vertices: positions.length / 3, triangles: indices.length / 3, roughness: finish.roughness, metalness: finish.metalness, doubleSided: finish.doubleSided };
+  }
+  const rgb = new Uint8Array(BOAT_PALETTE * BOAT_PALETTE * 3);
+  for (const [key, i] of colours) rgb.set(key.split(',').map(Number), i * 3);
+  images[0].bytes = encodePNG(BOAT_PALETTE, BOAT_PALETTE, 3, rgb);
+  return {
+    file: writeFCMesh({ materials, images, nodes, meta: { kind: 'boats' } }),
+    view: {
+      file: 'boats.fcm', source: `${BOATS_FILE} (waterfront/ferries/model.js, waterfront/harbor/models.js)`, colours: colours.size,
+      // (the rows' kinds, which node draws each, and the lane the float's catamaran has)
+      kinds: Object.fromEntries(Object.entries(BOAT_KINDS).map(([k, v]) => [v, k])), docked: DOCKED_LANE, sails: { port: 'sails-port', starboard: 'sails-starboard' },
+      meshes: view,
+    },
+  };
+}
+
 /**
  * How index.js finishes the streetcar's parts (its materials, mirrored under a drift guard): the
  * vertex-coloured paint (body and door leaves), metal and cabin in their roughness and metal, the
@@ -1733,6 +1802,10 @@ export async function exportScene(id = 'embarcadero') {
     files.set(animals.view.file, animals.file);
     animalsView = animals.view;
   }
+  // The Bay's boats and the catamaran at the Ferry Building's float (where each floats and its turn
+  // are the drive's: boatsPacked)
+  const boats = exportBoats();
+  files.set(boats.view.file, boats.file);
   // The race's NOS bottles and the gate at its line
   let raceView = null;
   if (slice.race) {
@@ -1885,6 +1958,7 @@ export async function exportScene(id = 'embarcadero') {
     traffic: trafficView,
     people: peopleView,
     animals: animalsView,
+    boats: boats.view,
     cones,
     fare: fareMarks.view,
     streetcars: streetcar.view,

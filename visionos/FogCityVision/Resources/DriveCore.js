@@ -16,12 +16,12 @@ var FogCityDriveCore = (function(exports) {
 	var TAU$1 = 6.283185307179586;
 	var HALF_PI$1 = 1.5707963267948966;
 	/** Wrap an angle to [-PI, PI). */
-	function wrapAngle(a) {
+	function wrapAngle$1(a) {
 		return a - TAU$1 * Math.floor((a + PI) / TAU$1);
 	}
 	/** sin(x), |error| < 1e-8 over all finite x. */
 	function dsin(x) {
-		let a = wrapAngle(x);
+		let a = wrapAngle$1(x);
 		if (a > 1.5707963267948966) a = PI - a;
 		else if (a < -1.5707963267948966) a = -3.141592653589793 - a;
 		const a2 = a * a;
@@ -186,7 +186,7 @@ var FogCityDriveCore = (function(exports) {
 			}
 			const yawStep = steeringGrip * .65 * H$1;
 			yawRate += clamp$17((targetYaw - yawRate) * YAW_RESPONSE$1 * (arcade ? 2.05 : 1), -yawStep, yawStep);
-			heading = wrapAngle(heading + yawRate * H$1);
+			heading = wrapAngle$1(heading + yawRate * H$1);
 			const nfx = dsin(heading), nfz = -dcos(heading), nrx = -nfz, nrz = nfx;
 			const worldX = fx * next + rx * sideways, worldZ = fz * next + rz * sideways;
 			speed = worldX * nfx + worldZ * nfz;
@@ -334,7 +334,7 @@ var FogCityDriveCore = (function(exports) {
 			const yawStep = race.yawAccel * frontShare * H;
 			yawRate += clamp$17((targetYaw - yawRate) * YAW_RESPONSE * race.yaw, -yawStep, yawStep);
 			if (!handbrake) yawRate = clamp$17(yawRate, -race.maxYaw, race.maxYaw);
-			heading = wrapAngle(heading + yawRate * H);
+			heading = wrapAngle$1(heading + yawRate * H);
 			const nfx = dsin(heading), nfz = -dcos(heading), nrx = -nfz, nrz = nfx;
 			const worldX = fx * next + rx * sideways, worldZ = fz * next + rz * sideways;
 			speed = worldX * nfx + worldZ * nfz;
@@ -428,8 +428,8 @@ var FogCityDriveCore = (function(exports) {
 			const most = drift.exit ? RACE_DRIFT.exitRate : age < .6 ? RACE_DRIFT.entryRate * Math.min(1, age / RACE_DRIFT.kickRamp) : RACE_DRIFT.holdRate;
 			const rate = clamp$17((target - beta) * (drift.exit ? RACE_DRIFT.exitGain : RACE_DRIFT.holdGain), -most, most) * bite;
 			const betaNext = beta + rate * H;
-			const chiNext = wrapAngle(chi + chiRate * H);
-			heading = wrapAngle(chiNext + side * betaNext);
+			const chiNext = wrapAngle$1(chi + chiRate * H);
+			heading = wrapAngle$1(chiNext + side * betaNext);
 			yawRate = chiRate + side * rate;
 			speed = v * dcos(betaNext);
 			lateral = -side * v * dsin(betaNext);
@@ -3011,7 +3011,7 @@ var FogCityDriveCore = (function(exports) {
 				if (speed > 1 && slip > 0) target += CAR.stability * slip * datan2(lateral, speed);
 				yawRate += (target - yawRate) * Math.min(1, CAR.yawResponse * DT);
 			} else yawRate -= yawRate * .5 * DT;
-			heading = wrapAngle(h0 + yawRate * DT);
+			heading = wrapAngle$1(h0 + yawRate * DT);
 			fx = dsin(heading);
 			fz = -dcos(heading);
 			rx = -fz;
@@ -3223,9 +3223,9 @@ var FogCityDriveCore = (function(exports) {
 			const floor = !race ? CAR.impactGrip : impactSin < RACE_CONTACT.glancingSin ? RACE_CONTACT.glancingGrip : impactSin < RACE_CONTACT.steepSin ? RACE_CONTACT.middleGrip : CAR.impactGrip;
 			if (impact > CAR.impactLoose) grip = Math.min(grip, floor);
 			if (Math.sqrt(vx * vx + vz * vz) > 1 && vx * fx + vz * fz > 0) {
-				const delta = wrapAngle(datan2(vx, -vz) - heading);
+				const delta = wrapAngle$1(datan2(vx, -vz) - heading);
 				const turnBy = race && impactSin < RACE_CONTACT.glancingSin ? delta * Math.min(1, DT / RACE_CONTACT.alignSeconds) : delta;
-				const aligned = wrapAngle(heading + clamp$17(turnBy, -CAR.wallAlign * DT, CAR.wallAlign * DT));
+				const aligned = wrapAngle$1(heading + clamp$17(turnBy, -CAR.wallAlign * DT, CAR.wallAlign * DT));
 				if ((delta < 0 ? -delta : delta) < 1.2 && !boxCrossedWall(world, {
 					x,
 					z,
@@ -7458,7 +7458,7 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}));
 	var mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-	function along(points, t) {
+	function along$1(points, t) {
 		const n = points.length - 1, i = Math.min(n - 1, Math.floor(t * n));
 		return mix(points[i], points[i + 1], t * n - i);
 	}
@@ -7479,7 +7479,7 @@ var FogCityDriveCore = (function(exports) {
 			const offset = ((left[0] - linear[0]) * tangent[0] + (left[1] - linear[1]) * tangent[1]) * w;
 			return [p[0] + offset * tangent[0], p[1] + offset * tangent[1]];
 		}
-		return mix(along(bank.front, s), along(bank.rear, s), t);
+		return mix(along$1(bank.front, s), along$1(bank.rear, s), t);
 	}
 	var standTop = (bank, row) => bank.floor + bank.plinth + row * bank.rise;
 	var halfAisle = .018;
@@ -19001,7 +19001,7 @@ var FogCityDriveCore = (function(exports) {
 		const halfDiag = Math.sqrt(dimensions.halfLength * dimensions.halfLength + dimensions.halfWidth * dimensions.halfWidth);
 		let observed = 0;
 		if (prev && prev !== c) {
-			const turn = wrapAngle(c.heading - prev.heading);
+			const turn = wrapAngle$1(c.heading - prev.heading);
 			observed = (Math.sqrt((c.x - prev.x) * (c.x - prev.x) + (c.z - prev.z) * (c.z - prev.z)) + (turn < 0 ? -turn : turn) * halfDiag) / DT;
 		}
 		const v = makeVehicle(`p:${id}`, id, c.x, c.z, c.heading, dimensions.halfLength, dimensions.halfWidth, c.speed * fx - c.lateral * fz, c.speed * fz + c.lateral * fx, c.yawRate, 0, {
@@ -30432,8 +30432,8 @@ var FogCityDriveCore = (function(exports) {
 	};
 	var s$4 = pier17;
 	var next$1 = [-295.78, -775.24];
-	var vector = [next$1[0] - south$5[0], next$1[1] - south$5[1]];
-	var drift = (vector[0] * s$4.axis[0] + vector[1] * s$4.axis[1]) / (vector[0] * s$4.axis[1] - vector[1] * s$4.axis[0]);
+	var vector$1 = [next$1[0] - south$5[0], next$1[1] - south$5[1]];
+	var drift = (vector$1[0] * s$4.axis[0] + vector$1[1] * s$4.axis[1]) / (vector$1[0] * s$4.axis[1] - vector$1[1] * s$4.axis[0]);
 	var pier17Point = (v, y, d) => sitePoint(s$4, v + d * drift, y, -d);
 	function pier17Local(x, z) {
 		const dx = x - north$5[0], dz = z - north$5[1], d = dx * s$4.axis[1] - dz * s$4.axis[0];
@@ -30446,7 +30446,7 @@ var FogCityDriveCore = (function(exports) {
 	var bound$1 = (x) => Math.max(0, Math.min(1, x));
 	[...Array.from({ length: 12 }, (_, i) => 8 + (s$4.run - 8) * (i + 1) / 12)];
 	var sideAt = (d) => s$4.darkEnd + (s$4.length - s$4.darkEnd) * bound$1((d - 8) / (s$4.run - 8));
-	({ ...s$4 }), xy$3(L$1, s$4.run), Math.hypot(...vector) * s$4.run / (vector[0] * s$4.axis[1] - vector[1] * s$4.axis[0]), vector.map((q) => q / Math.hypot(...vector));
+	({ ...s$4 }), xy$3(L$1, s$4.run), Math.hypot(...vector$1) * s$4.run / (vector$1[0] * s$4.axis[1] - vector$1[1] * s$4.axis[0]), vector$1.map((q) => q / Math.hypot(...vector$1));
 	function pier17Ground(v, d, ground) {
 		const [x, z] = xy$3(v, d), h = ground(x, z);
 		const mix = bound$1(Math.min(v, s$4.canopyEnd - v) / .95) * bound$1((d + 4.4) / 2.8) * bound$1((s$4.run - d) / 2.4);
@@ -32810,6 +32810,506 @@ var FogCityDriveCore = (function(exports) {
 				pigeons.rows(out, cx, cz);
 				return out;
 			}
+		};
+	}
+	//#endregion
+	//#region waterfront/bay-water/lanes.mjs
+	var LANES = Object.freeze([
+		{
+			id: "ferry-sausalito",
+			kind: "ferry",
+			mode: "pingpong",
+			speed: 7.5,
+			turn: 50,
+			phase: .04,
+			points: [
+				[420, -330],
+				[380, -1e3],
+				[-200, -2050],
+				[-1300, -2700],
+				[-2350, -3050],
+				[-3400, -3850],
+				[-4800, -5050],
+				[-6700, -6400]
+			]
+		},
+		{
+			id: "ferry-east-bay",
+			kind: "ferry",
+			mode: "pingpong",
+			speed: 7.5,
+			turn: 50,
+			phase: .62,
+			points: [
+				[430, -250],
+				[900, -260],
+				[1500, 120],
+				[2300, 700],
+				[3500, 1050],
+				[5200, 1150]
+			]
+		},
+		{
+			id: "ship-inbound",
+			kind: "ship",
+			mode: "pingpong",
+			speed: 5.5,
+			turn: 240,
+			phase: .1186,
+			points: [
+				[-12800, -2250],
+				[-9600, -2420],
+				[-7460, -2560],
+				[-5600, -2700],
+				[-3900, -2780],
+				[-2700, -2720],
+				[-1450, -2420],
+				[-250, -1800],
+				[850, -750],
+				[1350, -180],
+				[2200, 520],
+				[3700, 640],
+				[5800, 50]
+			]
+		},
+		{
+			id: "ship-outbound",
+			kind: "ship",
+			mode: "pingpong",
+			speed: 5.5,
+			turn: 240,
+			phase: .6,
+			points: [
+				[-12800, -2350],
+				[-9600, -2520],
+				[-7480, -2680],
+				[-5600, -2830],
+				[-3900, -2900],
+				[-2700, -2840],
+				[-1450, -2540],
+				[-250, -1920],
+				[900, -950],
+				[1500, -390],
+				[2300, 330],
+				[3700, 540],
+				[5800, -50]
+			]
+		},
+		{
+			id: "sail-crissy",
+			kind: "sail",
+			mode: "loop",
+			speed: 3.2,
+			phase: .5,
+			centre: [-7300, -2150],
+			radii: [300, 150],
+			rotate: .12
+		},
+		{
+			id: "sail-marina",
+			kind: "sail",
+			mode: "loop",
+			speed: 3,
+			phase: .25,
+			centre: [-4600, -1860],
+			radii: [380, 130],
+			rotate: -.08
+		},
+		{
+			id: "sail-aquatic",
+			kind: "sail",
+			mode: "loop",
+			speed: 3.4,
+			phase: .3,
+			centre: [-3350, -2250],
+			radii: [380, 210],
+			rotate: .2
+		},
+		...[
+			[
+				-6950,
+				-2650,
+				220,
+				100,
+				.3
+			],
+			[
+				-6700,
+				-2100,
+				230,
+				90,
+				-.1
+			],
+			[
+				-7050,
+				-3100,
+				200,
+				90,
+				.2
+			],
+			[
+				-6600,
+				-3300,
+				260,
+				100,
+				.05
+			],
+			[
+				-7950,
+				-2250,
+				260,
+				110,
+				-.15
+			],
+			[
+				-8350,
+				-2750,
+				300,
+				120,
+				.25
+			],
+			[
+				-7900,
+				-3050,
+				240,
+				100,
+				.1
+			],
+			[
+				-6300,
+				-2650,
+				240,
+				90,
+				-.2
+			],
+			[
+				-5400,
+				-3100,
+				320,
+				130,
+				-.15
+			],
+			[
+				-4700,
+				-3300,
+				300,
+				140,
+				.1
+			],
+			[
+				-6950,
+				-1950,
+				160,
+				70,
+				.05
+			],
+			[
+				-5800,
+				-2400,
+				280,
+				100,
+				.05
+			]
+		].map(([x, z, a, b, r], i) => ({
+			id: `sail-fleet-${i + 1}`,
+			kind: "sail",
+			mode: "loop",
+			speed: 2.6 + i % 4 * .35,
+			phase: i * .383 % 1,
+			centre: [x, z],
+			radii: [a, b],
+			rotate: r
+		})),
+		{
+			id: "motor-gate",
+			kind: "motor",
+			mode: "pingpong",
+			speed: 7,
+			turn: 40,
+			phase: .55,
+			points: [
+				[-4300, -1900],
+				[-5500, -2300],
+				[-6700, -2480],
+				[-7150, -2380]
+			]
+		},
+		{
+			id: "motor-tour",
+			kind: "motor",
+			mode: "pingpong",
+			speed: 6,
+			turn: 40,
+			phase: .3,
+			points: [
+				[-3e3, -2350],
+				[-4500, -2950],
+				[-6500, -3150],
+				[-7050, -2950]
+			]
+		},
+		{
+			id: "motor-north",
+			kind: "motor",
+			mode: "pingpong",
+			speed: 8,
+			turn: 40,
+			phase: .8,
+			points: [
+				[-3300, -2700],
+				[-4e3, -3300],
+				[-5200, -3800],
+				[-6300, -3550]
+			]
+		},
+		{
+			id: "motor-alcatraz",
+			kind: "motor",
+			mode: "pingpong",
+			speed: 5,
+			turn: 45,
+			phase: .2,
+			points: [
+				[-4250, -1820],
+				[-3600, -2150],
+				[-2900, -2780],
+				[-2450, -3100]
+			]
+		}
+	]);
+	var SIZE = Object.freeze({
+		ferry: {
+			length: 41,
+			beam: 11.4,
+			wake: 1
+		},
+		ship: {
+			length: 262,
+			beam: 32,
+			wake: .85
+		},
+		sail: {
+			length: 10,
+			beam: 3.3,
+			wake: .55
+		},
+		motor: {
+			length: 11,
+			beam: 3.9,
+			wake: .75
+		}
+	});
+	var WIND_FROM = 275 * Math.PI / 180;
+	/** A pingpong lane as a smooth polyline with arc lengths. */
+	function laneTrack(lane) {
+		let pts = lane.points.map(([x, z]) => [x, z]);
+		for (let k = 0; k < 3; k++) {
+			const out = [pts[0]];
+			for (let i = 0; i < pts.length - 1; i++) {
+				const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
+				out.push([ax * .75 + bx * .25, az * .75 + bz * .25], [ax * .25 + bx * .75, az * .25 + bz * .75]);
+			}
+			out.push(pts[pts.length - 1]);
+			pts = out;
+		}
+		const s = [0];
+		for (let i = 1; i < pts.length; i++) s.push(s[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+		return {
+			pts,
+			s,
+			length: s[s.length - 1]
+		};
+	}
+	function along(track, d) {
+		const { pts, s, length } = track;
+		const t = Math.max(0, Math.min(length, d));
+		let lo = 0, hi = s.length - 1;
+		while (hi - lo > 1) {
+			const m = lo + hi >> 1;
+			if (s[m] <= t) lo = m;
+			else hi = m;
+		}
+		const u = (t - s[lo]) / Math.max(1e-6, s[hi] - s[lo]);
+		return [pts[lo][0] + (pts[hi][0] - pts[lo][0]) * u, pts[lo][1] + (pts[hi][1] - pts[lo][1]) * u];
+	}
+	var smooth$2 = (x) => x * x * (3 - 2 * x);
+	var wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	/** Seconds for one full cycle of a lane. */
+	function laneCycle(lane, track = lane.mode === "pingpong" ? laneTrack(lane) : null) {
+		if (lane.mode === "loop") return ellipsePerimeter(lane.radii) / lane.speed;
+		return 2 * (track.length / lane.speed + lane.turn);
+	}
+	function ellipsePerimeter([a, b]) {
+		const h = ((a - b) / (a + b)) ** 2;
+		return Math.PI * (a + b) * (1 + 3 * h / (10 + Math.sqrt(4 - 3 * h)));
+	}
+	/**
+	* Where a boat is at time t (seconds): { x, z, heading, speed, tack }.
+	* tack: +1 when the wind comes over the starboard side (sails swing to port), -1 otherwise.
+	*/
+	function boatState(lane, t, track = lane.mode === "pingpong" ? laneTrack(lane) : null) {
+		const cycle = laneCycle(lane, track);
+		const c = ((t / cycle + lane.phase) % 1 + 1) % 1 * cycle;
+		let x, z, heading, speed = lane.speed;
+		if (lane.mode === "loop") {
+			const [cx, cz] = lane.centre, [a, b] = lane.radii, r = lane.rotate ?? 0;
+			const th = c / cycle * Math.PI * 2;
+			const ex = a * Math.cos(th), ez = b * Math.sin(th);
+			const tx = -a * Math.sin(th), tz = b * Math.cos(th);
+			const cr = Math.cos(r), sr = Math.sin(r);
+			x = cx + ex * cr - ez * sr;
+			z = cz + ex * sr + ez * cr;
+			const dx = tx * cr - tz * sr, dz = tx * sr + tz * cr;
+			heading = Math.atan2(dx, -dz);
+		} else {
+			const L = track.length, run = L / lane.speed, T = lane.turn;
+			const look = Math.min(60, L / 4);
+			const dirAt = (d) => {
+				const p = along(track, d + look), q = along(track, d - look);
+				return Math.atan2(p[0] - q[0], -(p[1] - q[1]));
+			};
+			if (c < run) {
+				const d = c * lane.speed;
+				[x, z] = along(track, d);
+				heading = dirAt(d);
+			} else if (c < run + T) {
+				[x, z] = along(track, L);
+				const k = smooth$2((c - run) / T);
+				heading = dirAt(L) + Math.PI * k;
+				speed = lane.speed * .15;
+			} else if (c < 2 * run + T) {
+				const d = L - (c - run - T) * lane.speed;
+				[x, z] = along(track, d);
+				heading = dirAt(d) + Math.PI;
+			} else {
+				[x, z] = along(track, 0);
+				const k = smooth$2((c - 2 * run - T) / T);
+				heading = dirAt(0) + Math.PI * (1 + k);
+				speed = lane.speed * .15;
+			}
+		}
+		heading = wrapAngle(heading);
+		const tack = wrapAngle(WIND_FROM - heading) >= 0 ? 1 : -1;
+		return {
+			x,
+			z,
+			heading,
+			speed,
+			tack
+		};
+	}
+	//#endregion
+	//#region visionos/core/boats.mjs
+	/** The boats' kinds, as the rows name them. */
+	var BOAT_KINDS = Object.freeze({
+		ferry: 0,
+		ship: 1,
+		sail: 2,
+		motor: 3
+	});
+	Object.freeze([
+		"kind",
+		"lane",
+		"x",
+		"y",
+		"z",
+		"ex",
+		"ey",
+		"ez",
+		"scale",
+		"tack"
+	]);
+	/** The catamaran at the downtown float (ferries/index.js `downtown`), after the lanes' boats. */
+	var DOCKED_LANE = LANES.length;
+	Object.freeze({
+		/** ferries/index.js: `downtown.visible=Math.hypot(car.x-182,car.z-29)<1750;` */
+		dockedM: 1750,
+		/** The game's navigation lights are lit only when the sun is down; the drive is by day. */
+		lit: false
+	});
+	function euler() {
+		return {
+			x: 0,
+			y: 0,
+			z: 0,
+			set(x, y, z) {
+				this.x = x;
+				this.y = y;
+				this.z = z;
+				return this;
+			}
+		};
+	}
+	function vector() {
+		return {
+			x: 0,
+			y: 0,
+			z: 0,
+			set(x, y, z) {
+				this.x = x;
+				this.y = y;
+				this.z = z;
+				return this;
+			}
+		};
+	}
+	/** The boats on their lanes and the catamaran at its float; `pose(t, eye)` poses them at the page's time t (s). */
+	function createBoats() {
+		const lanes = LANES.map((lane) => ({
+			lane,
+			track: lane.mode === "pingpong" ? laneTrack(lane) : null
+		}));
+		const e = euler(), v = vector(), s = vector();
+		const downtown = {
+			position: vector(),
+			rotation: euler(),
+			visible: true
+		};
+		downtown.position.set(182, .09, 29);
+		downtown.rotation.y = -.92;
+		let rows = [];
+		/** boats.js update(t, night, eye): every lane's boat; eye is the camera's place. */
+		function lanesAt(t, eye) {
+			const next = {
+				ferry: 0,
+				ship: 0,
+				sail: 0,
+				motor: 0
+			};
+			lanes.forEach(({ lane, track }, index) => {
+				const st = boatState(lane, t, track), kind = lane.kind;
+				SIZE[kind];
+				const phase = next[kind]++ * 1.7 + lane.id.length;
+				const heel = kind === "sail" ? .2 * st.tack : 0;
+				e.set(.006 * Math.sin(t * .8 + phase) * (kind === "ship" ? .3 : 1), -st.heading, heel + .01 * Math.sin(t * .63 + phase));
+				const bob = kind === "ship" ? 0 : .05 * Math.sin(t * 1.1 + phase);
+				v.set(st.x, bob + (kind === "ferry" ? .09 : 0), st.z);
+				const grow = eye && (kind === "sail" || kind === "motor") ? Math.min(1.8, Math.max(1, Math.hypot(st.x - eye.x, st.z - eye.z, eye.y) / 1400)) : 1;
+				s.set(grow, grow, grow);
+				rows.push(BOAT_KINDS[kind], index, v.x, v.y, v.z, e.x, e.y, e.z, s.x, kind === "sail" ? st.tack : 0);
+			});
+		}
+		/** ferries/index.js update(car, seconds): the catamaran at the downtown float. */
+		function dockedAt(car, seconds) {
+			downtown.visible = Math.hypot(car.x - 182, car.z - 29) < 1750;
+			downtown.position.y = .1 + .055 * Math.sin(seconds * 1.03);
+			downtown.rotation.z = .005 * Math.sin(seconds * .86);
+			if (downtown.visible) rows.push(BOAT_KINDS.ferry, DOCKED_LANE, downtown.position.x, downtown.position.y, downtown.position.z, downtown.rotation.x, downtown.rotation.y, downtown.rotation.z, 1, 0);
+		}
+		return {
+			/**
+			* Pose them all at the page's time `t` (seconds: main.js's `seconds` for the catamaran, the bay's
+			* own clock for the others; both run from the page's start). `eye` is the camera's place, `car`
+			* the scenery's viewer.
+			*/
+			pose(t, eye, car) {
+				rows = [];
+				lanesAt(t, eye);
+				dockedAt(car, t);
+			},
+			/** BOAT_ROW rows, one a boat in sight. */
+			packed: () => rows,
+			lanes: LANES.length
 		};
 	}
 	//#endregion
@@ -40301,7 +40801,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 31;
+	var CORE_VERSION = 32;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -40880,6 +41380,8 @@ var FogCityDriveCore = (function(exports) {
 		"z",
 		"heading"
 	]);
+	/** The eye the bay's boats are posed for (boats.js grows a far sloop or launch by its distance from the camera): the headset's, in the cab, about this far over the car's place. */
+	var BOATS_EYE_M = 1.25;
 	/**
 	* A fare's rider who is not one of the residents has one of these ids (promenade/crowd.mjs, the
 	* passenger: `1000000+(hash(Math.round(fare.pickup.s*10))%997)`; a drift guard holds the line): in
@@ -41276,6 +41778,8 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		const crossing = () => !crowd ? NO_ONE : crossings ? crossings.crossing.concat(crowd.crossing) : crowd.crossing;
 		let walkersOf = null, walkersMade = null, streetWalkers = null, residents = NO_ONE;
+		const boats = harness ? null : createBoats();
+		let scenic = 0;
 		let animals = null;
 		/**
 		* The crowd's guests, everyone else on foot (main.js
@@ -41475,6 +41979,16 @@ var FogCityDriveCore = (function(exports) {
 		* without figures (no one is drawn then).
 		*/
 		const animalsPacked = () => animals && people?.record?.figures ? animals.packed(car.x, car.z) : [];
+		/** The bay's boats and the catamaran at the Ferry Building's float, as last posed: BOAT_ROW each (core/boats.mjs). */
+		const boatsPacked = () => boats?.packed() ?? [];
+		/** The bay's boats posed by the page's clock, which runs from the drive's making through every tick, crash and new drive alike (main.js `seconds`). */
+		function poseBoats() {
+			boats?.pose(scenic * DT, {
+				x: car.x,
+				y: car.y + BOATS_EYE_M,
+				z: car.z
+			}, car);
+		}
 		/**
 		* Those the pigeons step off from (view.js render's `list`, then `pcells=list.filter(it=>it.d<60)`):
 		* the crowd's people not on a fare, its guests who show and the fare's rider while they show,
@@ -42139,6 +42653,7 @@ var FogCityDriveCore = (function(exports) {
 			engine = null;
 			hum = driveMix(0, 0);
 			place(startPose());
+			poseBoats();
 			hitSpeed = 0;
 			impacts = createImpactTracker();
 			strikes = 0;
@@ -42458,6 +42973,8 @@ var FogCityDriveCore = (function(exports) {
 		* pedal in `raw` is automatic gas (race-session.mjs before).
 		*/
 		function advance(raw, driver, auto = false) {
+			scenic++;
+			poseBoats();
 			if (sides) curbView(sides.update(car));
 			if (race) race.before(car, clamp(finite(raw?.throttle), 0, 1), auto);
 			const guided = Boolean(driver) && !race;
@@ -43192,7 +43709,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 31,
+				coreVersion: 32,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -43251,6 +43768,7 @@ var FogCityDriveCore = (function(exports) {
 			peopleInfo,
 			peoplePacked,
 			animalsPacked,
+			boatsPacked,
 			parkedInfo,
 			kerbInfo,
 			startRace,
@@ -43320,6 +43838,8 @@ var FogCityDriveCore = (function(exports) {
 			get animals() {
 				return animals;
 			},
+			/** The bay's boats (core/boats.mjs), for tests. */
+			boats,
 			/** The bodies inside the cars and in their doorways after the last tick (aboard.mjs update), for tests. */
 			get streetcarRiders() {
 				return insideBodies;
@@ -43577,6 +44097,13 @@ var FogCityDriveCore = (function(exports) {
 			* heading, pose (the trot's phase; 1 while a pigeon pecks), weight (the trot's ease) and coat.
 			*/
 			animalPoses: () => core.animalsPacked(),
+			/**
+			* The bay's boats and the catamaran at the Ferry Building's float, as the last call posed them
+			* (drive-core.mjs boatsPacked, BOAT_ROW each): kind (0 ferry, 1 container ship, 2 sloop,
+			* 3 motor launch), lane (LANES order; DOCKED_LANE the float's catamaran), x, y, z, the turn as
+			* three's 'YXZ' Euler (ex, ey, ez), scale, and a sloop's tack (+1 sails to port, -1 to starboard).
+			*/
+			boatPoses: () => core.boatsPacked(),
 			/**
 			* The opening race from its grid: `rivals` of the game's field (0..7), `seed` its grid draw.
 			* `kept`: what the device remembers between races, as JSON text ({ [key]: text }; the race's

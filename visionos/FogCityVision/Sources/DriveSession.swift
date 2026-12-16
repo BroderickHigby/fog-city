@@ -69,6 +69,8 @@ final class DriveSession {
     private var people: PeopleFigures?
     /// The promenade's dogs and pigeons, drawn where the drive has them (with the people).
     private var animals: AnimalFigures?
+    /// The Bay's boats and the catamaran at the Ferry Building's float, where the drive has them.
+    private var boats: BayBoats?
     /// The opening race's fans along the kerbs (made at the first race), and the cast the drive was handed.
     private var raceFans: RaceFans?
     private var fansRecord: FansRecord?
@@ -455,6 +457,17 @@ final class DriveSession {
                     say("the drive did not take the people's record, or the scene's figure file lacks one of their body shapes: export the people and the scene again; the pavements stay empty")
                 }
                 await Task.yield()
+            }
+            // The Bay's boats: the game's own shapes; the drive says where each floats.
+            if model.boats, let scene = manifest.boats {
+                do {
+                    let made = try BayBoats(scene: scene, dir: dir, builder: builder) { [weak self] entity in self?.lightFromSky(entity) }
+                    world.addChild(made.root)
+                    boats = made
+                    say("the bay's boats drawn in the game's shapes (\(scene.meshes.values.reduce(0) { $0 + $1.triangles }) triangles in \(scene.meshes.count) shapes)")
+                } catch {
+                    say("could not load the boats \(scene.file): \(error)")
+                }
             }
             // The work zone's cones: the game's cone model; the drive's events say where each one is.
             if let scene = manifest.cones {
@@ -958,6 +971,7 @@ final class DriveSession {
         traffic?.update(out.traffic, dt: running ? dt : 0)
         people?.update(out.people, dt: running ? dt : 0)
         animals?.update(out.animals, viewer: e)
+        boats?.update(out.boats)
         fareMarks?.update(out.fareMark, style: runner.shift?.mark)
         streetcars?.update(out.streetcars, viewer: e)
         streetcars?.riders(out.streetcarRiders, poses: out.streetcars, viewer: e)

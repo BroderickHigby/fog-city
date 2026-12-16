@@ -16,7 +16,7 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { DRIVE } from '../tests/representative-drive.mjs';
 import { createBridge, MODES, KEYS } from '../core/bridge.mjs';
-import { FRAME_FIELDS, POSE_FIELDS, TRAFFIC_HEAD, WAITS, PEOPLE_ROW, PEOPLE_VIEW, PEOPLE_CLIPS, ANIMAL_ROW, DOG_VIEW } from '../core/drive-core.mjs';
+import { FRAME_FIELDS, POSE_FIELDS, TRAFFIC_HEAD, WAITS, PEOPLE_ROW, PEOPLE_VIEW, PEOPLE_CLIPS, ANIMAL_ROW, DOG_VIEW, BOAT_ROW, BOATS_EYE_M, DOCKED_LANE } from '../core/drive-core.mjs';
 import { dogWeights } from '../core/animals.mjs';
 import { gameAnimals } from './game-animals.mjs';
 import { readFCMesh } from './fcmesh.mjs';
@@ -43,6 +43,7 @@ export const FARES_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDri
 export const GHOST_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-ghost.json', import.meta.url);
 export const FANS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-fans.json', import.meta.url);
 export const ANIMALS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-animals.json', import.meta.url);
+export const BOATS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-boats.json', import.meta.url);
 const EVERY = 10;
 /**
  * The reference drive among traffic: assisted at the app's middle pace (AssistState.paces[1], the
@@ -458,10 +459,54 @@ export async function exportAnimalsReference() {
   return { source: 'waterfront/promenade/view.js', row: ANIMAL_ROW, keys: DOG_VIEW.keys, strideM: DOG_VIEW.strideM, weights, shapes };
 }
 
+/** The bay's boats on a drive that stands still: their rows after these calls of the drive. */
+export const REFERENCE_BOATS = Object.freeze({ calls: [1, 600, 3600] });
+
+/**
+ * The bay's boats as the bridge gives them after REFERENCE_BOATS.calls raw calls with the pedals
+ * up, and, for each row, the game's own model matrix for that boat (bay-water/boats.js update at
+ * the same time and eye: its instance's matrix; ferries/index.js update: the float's catamaran's),
+ * column by column, as three.js composes them.
+ */
+export async function exportBoatsReference() {
+  const T = await import('three');
+  const { createBoats } = await import('../../waterfront/bay-water/boats.js');
+  const { createFerries } = await import('../../waterfront/ferries/index.js');
+  const { LANES } = await import('../../waterfront/bay-water/lanes.mjs');
+  const view = createBoats(), scene = new T.Scene(), ferries = createFerries(scene), [downtown] = scene.children;
+  const slot = LANES.map((lane, i) => LANES.slice(0, i).filter((l) => l.kind === lane.kind).length);
+  const bridge = createBridge(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
+  const m = new T.Matrix4();
+  const calls = [];
+  let call = 0;
+  for (const at of REFERENCE_BOATS.calls) {
+    let eye = null, car = null;
+    while (call < at) {
+      // (the drive poses the boats at the top of each call, for the cab where the call finds it)
+      car = { ...bridge.core.car };
+      eye = { x: car.x, y: car.y + BOATS_EYE_M, z: car.z };
+      bridge.tick(MODES.raw, 0, 0, 0, 0, 0);
+      call++;
+    }
+    const rows = Array.from(bridge.boatPoses()), t = call * DT;
+    view.update(t, 0, eye);
+    ferries.update(car, t);
+    scene.updateMatrixWorld(true);
+    const matrices = [];
+    for (let i = 0; i < rows.length; i += BOAT_ROW.length) {
+      const lane = rows[i + 1];
+      if (lane === DOCKED_LANE) matrices.push([...downtown.matrixWorld.elements]);
+      else { view.meshes[LANES[lane].kind].getMatrixAt(slot[lane], m); matrices.push([...m.elements]); }
+    }
+    calls.push({ call, t, eye, rows, matrices });
+  }
+  return { source: 'waterfront/bay-water/boats.js, waterfront/ferries/index.js', row: BOAT_ROW, eyeM: BOATS_EYE_M, docked: DOCKED_LANE, calls };
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

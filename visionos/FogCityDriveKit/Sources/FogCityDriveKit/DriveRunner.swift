@@ -387,6 +387,7 @@ public final class DriveRunner: @unchecked Sendable {
                 shown.traffic = TrafficPoses.between(a.step.traffic, b.step.traffic, t)
                 shown.people = PeoplePoses.between(a.step.people, b.step.people, t)
                 shown.animals = AnimalPoses.between(a.step.animals, b.step.animals, t)
+                shown.boats = BoatPoses.between(a.step.boats, b.step.boats, t)
                 shown.streetcars = StreetcarPose.between(a.step.streetcars, b.step.streetcars, t)
                 shown.ghost = GhostPose.between(a.step.ghost, b.step.ghost, t)
             }
@@ -395,7 +396,7 @@ public final class DriveRunner: @unchecked Sendable {
         }
         let step = DriveLoop.Step(pose: shown.pose, frame: shown.frame, ticks: ticks, events: events, phase: newest.step.phase,
                                   phaseChanged: phaseChanged, restarted: restarted, guide: guide, hud: hud, rivals: shown.rivals,
-                                  hold: newest.step.hold, spoken: spoken, askedRecover: askedRecover, traffic: shown.traffic, people: shown.people, animals: shown.animals,
+                                  hold: newest.step.hold, spoken: spoken, askedRecover: askedRecover, traffic: shown.traffic, people: shown.people, animals: shown.animals, boats: shown.boats,
                                   fareMark: shown.fareMark, rivalLamps: shown.rivalLamps, streetcars: shown.streetcars, streetcarRiders: shown.streetcarRiders, ghost: shown.ghost,
                                   fans: shown.fans, fansRead: shown.fansRead)
         return presenter.present(step, dt: dt, inputs: inputs, recenter: recenter)

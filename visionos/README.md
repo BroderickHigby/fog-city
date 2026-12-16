@@ -671,6 +671,27 @@ Only rendering, head tracking, comfort and native input live in Swift.
   half minute. Without a JIT the animals add 0.1 to 0.5 ms a tick in Node (each animal's ground
   is looked up again only when it moves, and the list of people is made only while a pigeon is
   within 62 m of the cab). `-animals NO` leaves them out.
+- **The bay's boats.** The web game sails 23 boats on its lanes across the bay
+  (`waterfront/bay-water/lanes.mjs`: 2 ferries, 2 container ships, 15 sloops and 4 launches,
+  each on its own loop or out and back) and draws every one at any distance, bobbing, pitching
+  and rolling a little, a sloop heeled and its sails on the side its tack puts them, a far sloop
+  or launch grown up to 1.8 times past 1.4 km so it still reads (`boats.js` update, as the
+  page draws a frame). By the Ferry Building a catamaran lies at the downtown float, shown
+  within 1,750 m of the car (`waterfront/ferries/index.js`); the cove's catamaran is never that
+  near the course (1,798 m at the closest), so it is not carried. Those pose lines are in the
+  game's views, so the core runs them word for word (`core/boats.mjs`, under a drift guard)
+  once a tick on the page's clock (a sixtieth of a second a tick from the core's start; a new
+  drive does not set it back, as the page's clock runs on), with the cab's eye for the camera,
+  and the bridge's `boatPoses` gives a row a boat: its kind, lane, place, the view's 'YXZ' turn,
+  grow and tack. The shapes are the game's own: the scene exporter runs the game's
+  `createBoats` in Node (its models from `ferries/model.js` and `harbor/models.js`;
+  `tools/game-boats.mjs`) and writes `boats.fcm` (0.22 MB): the ferry (2,040 triangles), ship
+  (710), sloop (462), its sails on each tack (52) and launch (466), their vertex colours in a
+  palette picture of 39, finished as the view's materials are. The kit composes each boat's
+  matrix as three does (`BoatInSight.matrix`) and mixes the boats between two ticks; the app
+  (`BayBoats.swift`) draws one entity a boat, the sloop's sails as its children, shown by tack.
+  All 24 are drawn all the time, 17,114 triangles. Without a JIT they add 0.08 ms a tick in
+  Node. `-boats NO` leaves them out.
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`): 3.6 kg
   each, sent skidding by the car through the game's own collision (`src/sim/car.ts`
@@ -1252,6 +1273,18 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     `AnimalTests`; `reference-people.json` has the animals at its sampled ticks for the
     JavaScriptCore replay. The drift guard pins the view's lines the core mirrors, its list, the
     calls the exporter reads and the kit's and app's lines that read and place them.
+  - the bay's boats (`boats.spec-node.mjs`): the game's own `boats.js` view and the downtown
+    float's catamaran (`ferries/index.js`), run in Node beside the core through a guided
+    minute, a new drive and the assisted drive to the finish, give every boat the matrix the
+    core's row composes to, to the last bit of the view's float32 instances: place, turn, grow,
+    the sails by tack, the catamaran shown only within 1,750 m and the cove's never; the rows
+    name lane and kind in the game's order, the clock runs on through a new drive and starts
+    again with a new core; `boats.fcm` is what `exportBoats` writes and its shapes are the
+    game's geometry, finished as its materials; the bundle hands the app the module's numbers.
+    `reference-boats.json` has the rows and the game's matrices at three ticks for the kit's
+    `BoatTests` (and its JavaScriptCore replay). The drift guard pins the view's pose lines
+    the core runs, the float's, the calls that pose them and the kit's and app's lines that
+    read and draw them.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -1603,6 +1636,16 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   three loops, 37 knocks). With the JIT off on that slower Mac a tick among traffic and people
   took 22.6 ms median (34.4 on Marina Blvd), a race with three rivals 14.1 ms. macos-15-intel
   and the Apple silicon jobs were cancelled without a runner.
+- Commit 600645b (the promenade's dogs and pigeons), 19:08 to 19:39 UTC on Dec 16: the
+  macos-26-intel Mac compiled it first time and ran the kit's 170 tests (4 skipped) with no
+  failure, `AnimalTests` and the animals' JavaScriptCore replay in `PeopleTests` among them; the
+  type-check of the kit and the app (`AnimalFigures.swift`) passed. With the JIT off a tick
+  among traffic and people at the start took 25.1 ms median (15.7 in the run before), on Marina
+  Blvd 33.8 (19.5); but that VM was slower at everything, the animals or not: a race tick with
+  three rivals 14.9 ms (8.9), a free drive's tick 3.5 (2.0). In Node without a JIT the same
+  stretch takes 9.1 to 9.2 ms with the animals and 8.6 to 9.0 ms without them. The artifact upload at the
+  end failed on GitHub's side (ENOTFOUND). macos-15-intel and the Apple silicon jobs were
+  cancelled without a runner.
 - Commits af32740 and 1508a71 (the walkers of the side streets and the market; the fans' results),
   17:21 to 17:41 UTC on Dec 16: the macos-26-intel Mac compiled them first time and ran the kit's
   166 tests (4 skipped) with one failure, the count of those in sight ten seconds into the
@@ -1893,6 +1936,12 @@ The cloud cannot measure or judge these:
     when its walker stops. Say whether the leash reaches the walker's hand, whether dogs and
     pigeons stand on the ground (not in it or above it), whether the brown and dark coats read,
     and what a frame costs with them (`-animals NO` to compare; the 5 s log counts them).
+23. **The bay's boats** have never been seen. From the start the catamaran lies at the float
+    156 m off, on the bay side of the Ferry Building, and ferries, ships and sloops cross the
+    bay beyond it. Say whether they float on the water (not in it or above it), whether a sloop's
+    sails stand on its lee side and swap as it tacks, whether a far sloop or launch looks too
+    big (the game grows them up to 1.8 times past 1.4 km so they read from the air; here the
+    cab's eye is the camera), and what a frame costs with them (`-boats NO` to compare).
 
 ## Street scenery from the running game
 
@@ -2061,6 +2110,12 @@ restart). The app shows the nearest of 33 dog poses and 2 pigeon poses where the
 mixes the keys exactly. The view would take coat maps from a textured dog file (its comment
 names `walking-dog.lod0.glb`); it loads the flat `walking-dog.glb`, which is what is carried (the
 exporter stops if that file gains coat textures).
+
+The bay's boats: posed once a tick, not once a drawn frame (the kit mixes them between ticks);
+the game's camera for the far boats' grow is the cab's eye here (the page's is its chase camera).
+Not drawn: the wakes the game's water draws behind each boat (the drive's water is plain) and
+the boats' and the float's lamps the game lights after sunset (the drive is by day). The cove's
+catamaran (ferries/index.js) is never within its 1,750 m of the course and is left out.
 
 These are wired in the web game's scene code rather than in shared modules, so the slice does
 not have them yet: the harbour's grade by the Marina under the tyres (past the finish, 47 m and

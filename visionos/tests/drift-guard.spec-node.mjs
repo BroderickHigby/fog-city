@@ -2869,3 +2869,75 @@ test('the promenade\'s dogs and pigeons are still placed, trotted, scattered and
   inOrder(read('visionos/FogCityVision/Sources/DriveSession.swift'), ['people?.update(out.people, dt: running ? dt : 0)', 'animals?.update(out.animals, viewer: e)'], 'DriveSession.swift');
   assert.deepEqual(missed, [], 'lines of the game, the core or the app that have moved');
 });
+
+test('the bay\'s boats and the float\'s catamaran are still posed as boats.js and ferries/index.js pose them', async () => {
+  const { LANES } = await import('../../waterfront/bay-water/lanes.mjs');
+  const { DOCKED_LANE, BOATS_VIEW, BOAT_ROW } = await import('../core/boats.mjs');
+  const boats = read('waterfront/bay-water/boats.js'), ferries = read('waterfront/ferries/index.js'), mirror = read('visionos/core/boats.mjs');
+  const core = read('visionos/core/drive-core.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- the lanes' boats: core/boats.mjs carries boats.js update's pose lines word for word
+  const posed = [
+    'const next = { ferry: 0, ship: 0, sail: 0, motor: 0 };',
+    'const st = boatState(lane, t, track);',
+    'const kind = lane.kind, size = SIZE[kind], i = next[kind]++;',
+    'const phase = i * 1.7 + lane.id.length;',
+    "const heel = kind === 'sail' ? 0.2 * st.tack : 0;",
+    "e.set(0.006 * Math.sin(t * 0.8 + phase) * (kind === 'ship' ? 0.3 : 1), -st.heading, heel + 0.01 * Math.sin(t * 0.63 + phase));",
+    "const bob = kind === 'ship' ? 0 : 0.05 * Math.sin(t * 1.1 + phase);",
+    "v.set(st.x, bob + (kind === 'ferry' ? 0.09 : 0), st.z);",
+    "const grow = eye && (kind === 'sail' || kind === 'motor') ? Math.min(1.8, Math.max(1, Math.hypot(st.x - eye.x, st.z - eye.z, eye.y) / 1400)) : 1;",
+    's.set(grow, grow, grow);',
+  ];
+  inOrder(boats, posed, 'boats.js update');
+  inOrder(mirror, posed, 'core/boats.mjs');
+  // (the view's turn is an 'YXZ' Euler composed with the place and the grow; every lane's boat in one
+  // instance of its kind's mesh, in LANES order, never culled; the sails by tack, the other set to nothing)
+  inOrder(boats, ['const lanes = LANES.map((lane) => ({ lane, track: lane.mode === \'pingpong\' ? laneTrack(lane) : null }));',
+    'mesh.frustumCulled = false;', "e = new T.Euler(0, 0, 0, 'YXZ')", 'for (const { lane, track } of lanes) {', 'q.setFromEuler(e);', 'm.compose(v, q, s);', 'meshes[kind].setMatrixAt(i, m);',
+    'meshes.sailsPort.setMatrixAt(i, st.tack > 0 ? m : ZERO);', 'meshes.sailsStarboard.setMatrixAt(i, st.tack > 0 ? ZERO : m);'], 'boats.js');
+  inOrder(mirror, ['const lanes = LANES.map((lane) => ({ lane, track: lane.mode === \'pingpong\' ? laneTrack(lane) : null }));',
+    "rows.push(BOAT_KINDS[kind], index, v.x, v.y, v.z, e.x, e.y, e.z, s.x, kind === 'sail' ? st.tack : 0);"], 'core/boats.mjs');
+  // (the bay's water poses them with the camera's place, on its own clock from the page's first frame)
+  inOrder(read('waterfront/bay-water/index.js'), ['const states = boats ? boats.update(t, night, camera?.position) : [];'], 'bay-water/index.js');
+  // -- the catamaran at the downtown float
+  const docked = [
+    'downtown.position.set(182,.09,29); downtown.rotation.y=-.92;',
+    'downtown.visible=Math.hypot(car.x-182,car.z-29)<1750;',
+    'downtown.position.y=.10+.055*Math.sin(seconds*1.03);',
+    'downtown.rotation.z=.005*Math.sin(seconds*.86);',
+  ];
+  inOrder(ferries, docked, 'ferries/index.js');
+  inOrder(mirror, docked, 'core/boats.mjs');
+  // (the second catamaran, off Mission Bay, shown within 1,750 m of the viewer: the course comes no nearer than 1.8 km)
+  inOrder(ferries, ['const channel=new T.CatmullRomCurve3([[580,1926],', 'cove.visible=Math.hypot(car.x-point.x,car.z-point.z)<1750;'], 'ferries/index.js cove');
+  assert.equal(BOATS_VIEW.dockedM, 1750);
+  inOrder(read('waterfront/main.js'), ['seconds += dt;', 'ferries.update(sceneryViewer, seconds);'], 'main.js');
+  // -- the core: posed once a call, before the tick, on a clock no new drive sets back
+  inOrder(core, ['const boats = harness ? null : createBoats();', 'let scenic = 0;',
+    'boats?.pose(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, car);', 'place(startPose());', 'poseBoats();',
+    'function advance(raw, driver, auto = false) {', 'scenic++;', 'poseBoats();'], 'drive-core.mjs');
+  assert.equal(DOCKED_LANE, LANES.length);
+  assert.equal(BOAT_ROW.length, 10);
+  // -- the bridge, the kit and the app
+  inOrder(read('visionos/core/bridge.mjs'), ['boatPoses: () => core.boatsPacked(),'], 'bridge.mjs');
+  const kit = (f) => read(`visionos/FogCityDriveKit/Sources/FogCityDriveKit/${f}`);
+  inOrder(kit('DriveCore.swift'), ['BoatPoses.boats(packed: numbers("boatPoses"))'], 'DriveCore.swift');
+  inOrder(kit('Boats.swift'), [
+    'simd_quatd(angle: euler.y, axis: [0, 1, 0]) * simd_quatd(angle: euler.x, axis: [1, 0, 0]) * simd_quatd(angle: euler.z, axis: [0, 0, 1])',
+    'public static let width = 10',
+  ], 'Boats.swift');
+  inOrder(read('visionos/FogCityVision/Sources/BayBoats.swift'), ['shown.hull.transform = Transform(matrix: boat.matrix())',
+    'shown.port?.isEnabled = boat.tack > 0', 'shown.starboard?.isEnabled = boat.tack <= 0'], 'BayBoats.swift');
+  inOrder(read('visionos/FogCityVision/Sources/DriveSession.swift'), ['animals?.update(out.animals, viewer: e)', 'boats?.update(out.boats)'], 'DriveSession.swift');
+  assert.deepEqual(missed, [], 'lines of the game, the core or the app that have moved');
+});

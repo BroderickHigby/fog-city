@@ -97,6 +97,13 @@ export function createBridge(sliceText, options = {}) {
      */
     animalPoses: () => core.animalsPacked(),
     /**
+     * The bay's boats and the catamaran at the Ferry Building's float, as the last call posed them
+     * (drive-core.mjs boatsPacked, BOAT_ROW each): kind (0 ferry, 1 container ship, 2 sloop,
+     * 3 motor launch), lane (LANES order; DOCKED_LANE the float's catamaran), x, y, z, the turn as
+     * three's 'YXZ' Euler (ex, ey, ez), scale, and a sloop's tack (+1 sails to port, -1 to starboard).
+     */
+    boatPoses: () => core.boatsPacked(),
+    /**
      * The opening race from its grid: `rivals` of the game's field (0..7), `seed` its grid draw.
      * `kept`: what the device remembers between races, as JSON text ({ [key]: text }; the race's
      * 'store' events say what to keep). `ghost`: whose ghost to race ('best', 'off'; '' keeps the

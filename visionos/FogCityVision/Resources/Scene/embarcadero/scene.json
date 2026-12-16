@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "c45484f920fb5389"
  },
- "sceneVersion": "e94acb745ebffe3c",
+ "sceneVersion": "88ed823224476d6a",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -18496,6 +18496,66 @@
    "metalness": 0
   }
  },
+ "boats": {
+  "file": "boats.fcm",
+  "source": "waterfront/bay-water/boats.js (waterfront/ferries/model.js, waterfront/harbor/models.js)",
+  "colours": 39,
+  "kinds": {
+   "0": "ferry",
+   "1": "ship",
+   "2": "sail",
+   "3": "motor"
+  },
+  "docked": 23,
+  "sails": {
+   "port": "sails-port",
+   "starboard": "sails-starboard"
+  },
+  "meshes": {
+   "ferry": {
+    "vertices": 2627,
+    "triangles": 2040,
+    "roughness": 0.48,
+    "metalness": 0.12,
+    "doubleSided": true
+   },
+   "ship": {
+    "vertices": 1426,
+    "triangles": 710,
+    "roughness": 0.55,
+    "metalness": 0.05,
+    "doubleSided": false
+   },
+   "sail": {
+    "vertices": 528,
+    "triangles": 462,
+    "roughness": 0.55,
+    "metalness": 0.05,
+    "doubleSided": false
+   },
+   "sails-port": {
+    "vertices": 139,
+    "triangles": 52,
+    "roughness": 0.8,
+    "metalness": 0,
+    "doubleSided": false
+   },
+   "sails-starboard": {
+    "vertices": 139,
+    "triangles": 52,
+    "roughness": 0.8,
+    "metalness": 0,
+    "doubleSided": false
+   },
+   "motor": {
+    "vertices": 552,
+    "triangles": 466,
+    "roughness": 0.55,
+    "metalness": 0.05,
+    "doubleSided": false
+   }
+  }
+ },
  "cones": {
   "file": "traffic-cone.fcm",
   "source": "public/models/traffic-cone.glb",
@@ -21170,6 +21230,7 @@
   "traffic-utility-suv.fcm": "fa064a3be393ca92b7784f3c6bc0b7a8a543256e0d8fc0b922e9645ad21d86d3",
   "figures.fcfig": "3d18c28179603edb98076e7c3d70b1032d3fba5686e85bda2115075a911a176e",
   "animals.fcm": "88047e398fcc7349a966a0d3152b229c3a8934a4c92d8f06df46da0072e1974f",
+  "boats.fcm": "27f5911d7c154518f9bf21b7da62ca62340bd0dc919f2a1feff4f0a43e07a6be",
   "race-cell.fcm": "49d61ab26882055e202145eb86cf431c0ab41ca807686e0ae5183c5e164575a8",
   "race-gate.fcm": "6079940496c43441b51026169ff2944966729642f994ac56f46440fdab8fce21",
   "race-tags.fcm": "0f1802696eafb8bd6645e761443c7e295c2ae9eaff45ec08ca4ba2f598828942",

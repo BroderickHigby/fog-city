@@ -70,6 +70,7 @@ import { makeForecourt, northPierHeight, makeSouthDeck, pier39Platform } from '.
 import { restoreTraffic } from './slice-traffic.mjs';
 import { restorePeople } from './people.mjs';
 import { createAnimals, DOG_VIEW, PIGEON_VIEW, ANIMALS, ANIMAL_ROW } from './animals.mjs';
+import { createBoats, BOAT_KINDS, BOAT_ROW, BOATS_VIEW, DOCKED_LANE } from './boats.mjs';
 import { leapDrawOffset } from '../../src/render/human-motion.ts';
 import { buildAlignment, frameLocal as railFrameLocal } from '../../waterfront/streetcar/alignment.mjs';
 import { LAYOUT as RAIL_LAYOUT, SPEC as RAIL_SPEC, SERVICE as RAIL_SERVICE } from '../../waterfront/streetcar/layout.mjs';
@@ -81,7 +82,7 @@ import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { restoreFans, createFanStand, FAN_CARD, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from './fans.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 31;
+export const CORE_VERSION = 32;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -527,6 +528,9 @@ export const PEOPLE_JOG = Object.freeze({ from: 1.85, share: 0.6 });
  */
 export const PEOPLE_ROW = Object.freeze(['index', 'tier', 'clip', 'speed', 'x', 'y', 'z', 'heading']);
 export { DOG_VIEW, PIGEON_VIEW, ANIMALS, ANIMAL_ROW };
+export { BOAT_KINDS, BOAT_ROW, BOATS_VIEW, DOCKED_LANE };
+/** The eye the bay's boats are posed for (boats.js grows a far sloop or launch by its distance from the camera): the headset's, in the cab, about this far over the car's place. */
+export const BOATS_EYE_M = 1.25;
 /**
  * A fare's rider who is not one of the residents has one of these ids (promenade/crowd.mjs, the
  * passenger: `1000000+(hash(Math.round(fare.pickup.s*10))%997)`; a drift guard holds the line): in
@@ -844,6 +848,10 @@ export function createDriveCore(source, options = {}) {
   // game's own (context.people.walkers). `streetWalkers` while the pavements have people, else
   // null; `residents`: those in sight after their last step (main.js `residents`).
   let walkersOf = null, walkersMade = null, streetWalkers = null, residents = NO_ONE;
+  // The bay's boats (core/boats.mjs), on the page's clock: `scenic` counts every call of the drive,
+  // which no new drive sets back.
+  const boats = harness ? null : createBoats();
+  let scenic = 0;
   // The dogs the crowd's dog walkers lead and its pigeons (view.js render, core/animals.mjs): made
   // with each new crowd
   let animals = null;
@@ -1002,6 +1010,12 @@ export function createDriveCore(source, options = {}) {
    * without figures (no one is drawn then).
    */
   const animalsPacked = () => (animals && people?.record?.figures ? animals.packed(car.x, car.z) : []);
+  /** The bay's boats and the catamaran at the Ferry Building's float, as last posed: BOAT_ROW each (core/boats.mjs). */
+  const boatsPacked = () => boats?.packed() ?? [];
+  /** The bay's boats posed by the page's clock, which runs from the drive's making through every tick, crash and new drive alike (main.js `seconds`). */
+  function poseBoats() {
+    boats?.pose(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, car);
+  }
   /**
    * Those the pigeons step off from (view.js render's `list`, then `pcells=list.filter(it=>it.d<60)`):
    * the crowd's people not on a fare, its guests who show and the fare's rider while they show,
@@ -1516,6 +1530,8 @@ export function createDriveCore(source, options = {}) {
     engine = null;
     hum = driveMix(0, 0);
     place(startPose());
+    // (the bay's boats go on: posed where they are now, for the cab where it stands)
+    poseBoats();
     hitSpeed = 0;
     impacts = createImpactTracker();
     strikes = 0;
@@ -1751,6 +1767,10 @@ export function createDriveCore(source, options = {}) {
    * pedal in `raw` is automatic gas (race-session.mjs before).
    */
   function advance(raw, driver, auto = false) {
+    // (main.js frame: `seconds += dt` every frame, and the bay's boats and the float's catamaran
+    // posed by it, whatever the drive does; here once a call, before the tick)
+    scenic++;
+    poseBoats();
     // (main.js step, first: `curbs.stream.update(...car)`, the side streets' kerbs streamed round the cab)
     if (sides) curbView(sides.update(car));
     if (race) race.before(car, clamp(finite(raw?.throttle), 0, 1), auto);
@@ -2343,7 +2363,7 @@ export function createDriveCore(source, options = {}) {
     forecourt, southDeck,
     /** The water's edge (main.js deckAt and levelAt): the deck over a point, or null; the water's level there, or null. */
     deckAt, levelAt,
-    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, animalsPacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
+    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, animalsPacked, boatsPacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /** The running race: its course, grid, rivals and cells (race-session.mjs info), or null in a free drive. */
     raceInfo: () => (race ? race.info() : null),
     /** The race HUD's lines as the game words them (race-session.mjs text), or null in a free drive. */
@@ -2372,6 +2392,8 @@ export function createDriveCore(source, options = {}) {
     get streetWalkers() { return streetWalkers; },
     get residents() { return residents; },
     get animals() { return animals; },
+    /** The bay's boats (core/boats.mjs), for tests. */
+    boats,
     /** The bodies inside the cars and in their doorways after the last tick (aboard.mjs update), for tests. */
     get streetcarRiders() { return insideBodies; },
     /** The scrape the impact tracker heard on the last tick (impacts.mjs update's `scrape`, as street-audio.js hands voices.scrape), for tests; null when nothing slid. */

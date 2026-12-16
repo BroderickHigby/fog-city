@@ -223,6 +223,13 @@ public final class DriveCore {
         AnimalPoses.animals(packed: numbers("animalPoses"))
     }
 
+    /// The bay's boats and the catamaran at the Ferry Building's float as the last call posed them
+    /// (drive-core.mjs boatsPacked: the web game's lanes, bay-water/lanes.mjs, posed as its
+    /// boats.js and ferries/index.js pose them, on the page's clock).
+    public func boatPoses() -> [BoatInSight] {
+        BoatPoses.boats(packed: numbers("boatPoses"))
+    }
+
     /// The kerb-parked cars as they stand at their kerbs, in the order the "parkedView" and "parked"
     /// events count them, with the numbers of the game's view; nil when the street has none. They
     /// are the game's own (waterfront/parked.mjs on the slice's streets and parking rules): solid,

@@ -576,6 +576,35 @@ public struct SceneManifest: Decodable {
     }
     /// Nil in a scene exported before the animals, or without the people's figures.
     public var animals: Animals?
+    /// The Bay's boats (export-scene.mjs exportBoats): the shapes the web game's boats.js builds
+    /// (the ferry, also the catamaran at the Ferry Building's float; the container ship; the
+    /// sloop, with its sails on either tack; the motor launch), a node each, every face coloured
+    /// by a texel of one palette picture. Where each boat floats is the drive's (BoatInSight).
+    public struct Boats: Decodable {
+        public struct Mesh: Decodable, Equatable {
+            public var vertices: Int
+            public var triangles: Int
+            public var roughness: Double
+            public var metalness: Double
+            public var doubleSided: Bool
+        }
+        public struct Sails: Decodable, Equatable {
+            public var port: String
+            public var starboard: String
+        }
+        public var file: String
+        public var source: String
+        public var colours: Int
+        /// The node that draws each kind, by BoatKind's raw value ("0": "ferry", …).
+        public var kinds: [String: String]
+        /// The lane number the drive gives the float's catamaran.
+        public var docked: Int
+        public var sails: Sails
+        /// Each node's corners, triangles and finish, by name.
+        public var meshes: [String: Mesh]
+    }
+    /// Nil in a scene exported before the boats.
+    public var boats: Boats?
     /// The work zone's cones (export-scene.mjs): the game's cone model (waterfront/roadside.js
     /// draws one for each of its three cones). Where each cone is comes from the drive (ConePose).
     public struct Cones: Decodable {
