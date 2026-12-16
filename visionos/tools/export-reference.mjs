@@ -6,7 +6,8 @@
 // moving traffic, to its first red light and on from it, with the traffic in sight as the app is
 // told it, for its traffic replay test (TrafficTests). And the same drive with the people on the
 // pavements, with where everyone stands as one number a sample, for its people replay test
-// (PeopleTests).
+// (PeopleTests). And a taxi shift on the same drive, through its second ride paid, for its fares
+// replay test (FareTests).
 //
 //   node visionos/tools/export-reference.mjs           write the fixtures
 //   node visionos/tools/export-reference.mjs --check   exit 1 if one is stale
@@ -26,6 +27,7 @@ export const RACE_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriv
 export const TRAFFIC_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-traffic.json', import.meta.url);
 export const PEOPLE_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-people.json', import.meta.url);
 export const FIGURES_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-figures.json', import.meta.url);
+export const FARES_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-fares.json', import.meta.url);
 const EVERY = 10;
 /**
  * The reference drive among traffic: assisted at the app's middle pace (AssistState.paces[1], the
@@ -227,10 +229,55 @@ export async function exportFiguresReference() {
   return { people: record.peopleVersion, walk, clips: baked.header.clips, shapes: record.figures.shapes, slots: baked.header.slots, frameCount: baked.header.frames, bytes: baked.file.length, lods, strides, stands, frames };
 }
 
+/**
+ * The reference taxi shift: the assisted driver at the pace the game's guide asks for (tour.mjs,
+ * 23.8 m/s) among the traffic and the people, from the start of the drive through its second ride
+ * paid. No scenery: CI's Mac jobs capture their own, which can differ from this one by a car.
+ */
+export const REFERENCE_FARES = Object.freeze({ cruise: 23.8, paid: 2, limitTicks: 60 * 360, every: 30, textEvery: 120 });
+/** The events a shift's replay is held to: the fares, the cab's door, what the device keeps, a blow and a put-back. */
+export const FARE_EVENT_TYPES = Object.freeze(['fare', 'door', 'store', 'hit', 'recover']);
+
+/**
+ * The reference shift through the bridge as the app drives it: the shift's numbers at the start
+ * (startShift), the frames every REFERENCE_FARES.every ticks, the fare events, the dashboard's
+ * words and the stop's mark every `textEvery` ticks, what the device was told to keep, and the next
+ * shift started from it (its wallet and first frame).
+ */
+export function exportFaresReference() {
+  const bridge = createBridge(readFileSync(SLICE_FILE('embarcadero'), 'utf8'), { traffic: true });
+  const count = bridge.populate(readFileSync(PEOPLE_FILE('embarcadero'), 'utf8'));
+  const info = JSON.parse(bridge.startShift(''));
+  const T = REFERENCE_FARES, call = [MODES.assist, T.cruise, 0, 0, 0, 0];
+  const start = bridge.frame();
+  const frames = [], events = [], texts = [], marks = [], kept = {};
+  let tick = 0, paid = 0;
+  for (; tick < T.limitTicks && paid < T.paid; tick++) {
+    const f = bridge.tick(...call);
+    for (const e of JSON.parse(bridge.events())) {
+      if (!FARE_EVENT_TYPES.includes(e.type)) continue;
+      events.push({ tick, ...e });
+      if (e.type === 'store') kept[e.key] = e.text;
+      if (e.type === 'fare' && e.phase === 'paid') paid++;
+    }
+    if (tick % T.every === 0) frames.push(f);
+    if (tick % T.textEvery === 0) {
+      texts.push({ tick, text: JSON.parse(bridge.fareText()) });
+      const m = bridge.fareMarks();
+      if (m.length) marks.push({ tick, marks: m });
+    }
+  }
+  if (paid < T.paid) throw new Error(`the reference shift paid ${paid} rides in ${tick} ticks`);
+  const final = bridge.frame(), finalText = JSON.parse(bridge.fareText());
+  const again = JSON.parse(bridge.startShift(JSON.stringify(kept)));
+  return { fields: FRAME_FIELDS, every: T.every, textEvery: T.textEvery, ticks: tick, call, people: count, info, start, frames, events, texts, marks, final, finalText, kept,
+    again: { wallet: again.wallet, frame: bridge.frame() } };
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

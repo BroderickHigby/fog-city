@@ -132,8 +132,15 @@ export function figureLooks(state, prepared = figureMeta()) {
     }
     return l;
   }
-  return { ...prepared, looks: state.people.map(lookOf) };
+  return { ...prepared, looks: state.people.map(lookOf), lookOf };
 }
+
+/**
+ * A fare's rider who is not one of the residents (the dispatch's own): promenade/crowd.mjs gives
+ * them one of 997 ids from a million up, by where they are picked up
+ * (`id:resident?.id??(1000000+(hash(Math.round(fare.pickup.s*10))%997))`; a drift guard holds the line).
+ */
+export const FARE_RIDERS = Object.freeze({ from: 1000000, count: 997 });
 
 /**
  * The looks as the people record keeps them: the body shapes and palette rows in use, each
@@ -142,10 +149,13 @@ export function figureLooks(state, prepared = figureMeta()) {
  * speed, which keeps a planted foot still).
  */
 export function figureRecord(state, prepared = figureMeta()) {
-  const { meta, palette, looks, clip } = figureLooks(state, prepared);
-  const shapes = [...new Set(looks.map((l) => l.variant))].sort((a, b) => a - b);
-  const rows = [...new Set(looks.map((l) => l.palette))].sort((a, b) => a - b);
-  for (const l of looks) {
+  const { meta, palette, looks, clip, lookOf } = figureLooks(state, prepared);
+  // (a fare's rider the dispatch sends is no resident: view.js picks their look by their id alone)
+  const riders = Array.from({ length: FARE_RIDERS.count }, (_, k) => lookOf({ id: FARE_RIDERS.from + k }));
+  const everyone = [...looks, ...riders];
+  const shapes = [...new Set(everyone.map((l) => l.variant))].sort((a, b) => a - b);
+  const rows = [...new Set(everyone.map((l) => l.palette))].sort((a, b) => a - b);
+  for (const l of everyone) {
     if (!(l.height > 0.5 && l.height < 1.5) || !Number.isFinite(l.phase) || !meta.variants[l.variant] || !palette.rows[l.palette]) throw new Error('a person has no figure: ' + JSON.stringify(l));
     if (meta.variants[l.variant].model !== FIGURE_MODEL) throw new Error(`a person is a ${meta.variants[l.variant].model}, which the drive has no figure for`);
   }
@@ -161,6 +171,8 @@ export function figureRecord(state, prepared = figureMeta()) {
     // (sRGB, a colour a slot of meta.slots)
     palette: rows.map((r) => palette.rows[r]),
     looks: looks.map((l) => [shapes.indexOf(l.variant), rows.indexOf(l.palette), l.height, l.phase]),
+    // (and a row for each rider the dispatch can send, FARE_RIDERS.from + k: the drive lists them after the residents)
+    riders: riders.map((l) => [shapes.indexOf(l.variant), rows.indexOf(l.palette), l.height, l.phase]),
   };
 }
 

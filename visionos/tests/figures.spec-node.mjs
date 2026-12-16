@@ -77,6 +77,8 @@ test('everyone on the pavements has the look the game\'s view gives them', () =>
     if (w.jog) assert.equal(variant.id, 'runner', `jogger ${i}`);
     used.add(shape); dressed.add(row);
   });
+  // (and the 997 riders a taxi fare's dispatch may send: view.js lookOf({ id }) for their ids)
+  for (const [shape, row] of figures.riders) { used.add(shape); dressed.add(row); }
   assert.equal(used.size, figures.shapes.length, 'every shape listed is someone\'s');
   assert.equal(dressed.size, figures.palette.length, 'every palette row listed is someone\'s');
   assert.ok(state.people.some((w) => w.jog), 'there are joggers on the promenade');
@@ -203,7 +205,7 @@ function listed(core) {
 }
 
 test('the drive tells who is in sight as the game\'s view lists them: the nearest first, in two tiers, each on the ground with the clip they play', () => {
-  assert.equal(CORE_VERSION, 13);
+  assert.equal(CORE_VERSION, 14);
   assert.deepEqual({ ...PEOPLE_VIEW, caps: [...PEOPLE_VIEW.caps] }, { lod0M: 70, farM: 175, caps: [56, 170] });
   assert.equal(PEOPLE_MOVING, 0.2);
   assert.deepEqual({ ...PEOPLE_JOG }, { from: 1.85, share: 0.6 });
@@ -214,7 +216,10 @@ test('the drive tells who is in sight as the game\'s view lists them: the neares
   const info = core.peopleInfo();
   assert.equal(info.count, committed.count);
   assert.deepEqual(info.view, PEOPLE_VIEW);
-  for (const key of ['clips', 'walk', 'slots', 'shapes', 'palette', 'looks']) assert.deepEqual(info[key], committed.figures[key], key);
+  for (const key of ['clips', 'walk', 'slots', 'shapes', 'palette']) assert.deepEqual(info[key], committed.figures[key], key);
+  // (the residents' looks, then those of the 997 riders a taxi fare's dispatch may send: fare-session.mjs)
+  assert.equal(committed.figures.riders.length, 997);
+  assert.deepEqual(info.looks, [...committed.figures.looks, ...committed.figures.riders], 'looks');
   // (a record without figures still walks its people; the app then draws no one and hands no one over)
   const bare = createDriveCore(sliceText, { traffic: true });
   const { figures: _, ...without } = committed;
@@ -310,7 +315,7 @@ test('the bridge hands the app the figures and those in sight, and the reference
   bridge.populate(recordText);
   const info = JSON.parse(bridge.people());
   assert.equal(info.count, committed.count);
-  assert.deepEqual(info.looks, committed.figures.looks);
+  assert.deepEqual(info.looks, [...committed.figures.looks, ...committed.figures.riders]);
   const ref = JSON.parse(readFileSync(PEOPLE_REFERENCE_FILE, 'utf8'));
   assert.deepEqual(ref.row, PEOPLE_ROW);
   assert.deepEqual(ref.sight.map((s) => s.tick), [-1, ...REFERENCE_PEOPLE.sightAt]);

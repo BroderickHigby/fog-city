@@ -12,18 +12,25 @@ public enum DrivePlan: Equatable {
     case cruise
     /// The web game's opening race from its grid, against `rivals` of the game's field (0...7, in its order).
     case race(rivals: Int, seed: Int)
+    /// A taxi shift: the web game's fares over the course's streets, from the Ferry Building on
+    /// (visionos/core/fare-session.mjs). It needs the street's traffic; a core without it drives the
+    /// sightseeing drive instead.
+    case shift
 
     public var isRace: Bool {
         if case .race = self { return true }
         return false
     }
+    public var isShift: Bool { self == .shift }
 }
 
 /// What the player asked for since the last frame (panels, controller buttons, keys).
 /// `restart` begins the loop's plan again; `start` changes the plan and begins it; `pause` pauses a
-/// drive that is running (the app went out of sight).
+/// drive that is running (the app went out of sight); `fare` is a shift's fare button (the web
+/// game's: it asks for a ride, or gives the one in hand up) and `askFare` its E key and its
+/// controller's X (they only ask).
 public enum DriveCommand: Equatable {
-    case recenter, recover, restart, togglePause, resume, pause
+    case recenter, recover, restart, togglePause, resume, pause, fare, askFare
     case start(DrivePlan)
 }
 
@@ -90,6 +97,8 @@ public struct DriveHUD: Equatable {
     public var guide: String?
     /// The race, from its count to the end of its result; nil in a free drive.
     public var race: RaceHUD?
+    /// A taxi shift's fare, trip meter, shift meter and fare button; nil outside a shift.
+    public var fare: FareHUD?
     public init() {}
 }
 
@@ -218,11 +227,15 @@ public final class DriveLoop {
     public private(set) var plan: DrivePlan
     /// How the race ended, from the line until the next start.
     public private(set) var result: RaceResult?
-    /// What the device keeps between races (the web game's localStorage: the NOS hint's record). The
-    /// race's "store" events update it; the app saves it and hands it back at the next launch.
+    /// What the device keeps between races and shifts (the web game's localStorage: the NOS hint's
+    /// record, the taxi wallet and the trips booked). The "store" events update it; the app saves it
+    /// and hands it back at the next launch.
     public private(set) var kept: [String: String]
     /// The race's own pause this frame.
     public private(set) var hold: RaceHold = .running
+    /// How the shift ended, from its end until the next start: the wallet's words, and this
+    /// shift's own rides and money.
+    public private(set) var shiftSummary: FareHUD.Summary?
 
     private let controls = DriveControls()
     private var clock = FixedStepClock()
@@ -261,6 +274,11 @@ public final class DriveLoop {
     private var saidBack = false
     private var saidHint: String?
     private var saidWait = false
+    /// A shift: the wallet when it began, a ride set down and not yet paid (its rider still getting
+    /// out), and the fare's line VoiceOver last heard.
+    private var shiftFrom = (cents: 0, rides: 0)
+    private var awaitingPay = false
+    private var saidFare: String?
 
     /// A dashboard line as it is spoken: the game's " · " between its parts becomes a pause.
     public static func speech(_ line: String) -> String { line.replacingOccurrences(of: " · ", with: ", ") }
@@ -287,7 +305,7 @@ public final class DriveLoop {
         hasPeople = core.people > 0 && core.figures() != nil
         pose = core.pose(alpha: 1, dt: 1.0 / 90)
         seeTraffic()
-        if plan.isRace {
+        if plan.isRace || plan.isShift {
             begin()
             pose = core.pose(alpha: 1, dt: 1.0 / 90)
         }
@@ -311,6 +329,18 @@ public final class DriveLoop {
         saidBack = false
         saidHint = nil
         saidWait = false
+        shiftSummary = nil
+        awaitingPay = false
+        saidFare = nil
+        if plan == .shift {
+            do {
+                try core.startShift(kept: kept)
+                shiftFrom = (core.frame.shiftCents, core.frame.shiftRides)
+                return
+            } catch {
+                plan = .cruise
+            }
+        }
         if case let .race(field, seed) = plan {
             do {
                 try core.startRace(rivals: field, seed: seed, kept: kept)
@@ -366,6 +396,7 @@ public final class DriveLoop {
         var restarted = false
         var askedRecover = false
         var all = commands
+        var fareAsked = false
         if autodrive, phase == .finished, let at = finishedAt, time - at > 1 { all.append(.restart) }
         for command in all {
             switch command {
@@ -393,6 +424,12 @@ public final class DriveLoop {
                 if phase == .paused { phase = .driving; clock.reset() }
             case .pause:
                 if phase == .driving { phase = .paused }
+            case .fare, .askFare:
+                // (main.js toggleFare: the ride in hand is given up, else one is asked for, and nothing
+                // while a rider gets out; requestRider, its E and the pad's button 2: only asks)
+                guard phase == .driving, core.shift != nil else { break }
+                if command == .fare, core.frame.fareInHand { core.cancelFare() } else { core.requestFare(assisted: inputs.mode == .assisted) }
+                fareAsked = true
             }
         }
 
@@ -439,7 +476,15 @@ public final class DriveLoop {
                 // (the game draws its traffic at the tick's own state; between two ticks the display mixes it as it does the race's cars)
                 if hasTraffic { traffic = TrafficPoses.between(trafficBefore, trafficNow, alpha) }
                 if hasPeople { people = PeoplePoses.between(peopleBefore, peopleNow, alpha) }
-                if frame.finished && abs(frame.speed) < 0.5 { phase = .finished; finishedAt = time }
+                // (a shift's ride set down is paid once its rider is out: until then the drive goes on)
+                for event in events where event.type == "fare" {
+                    if event.phase == "arrived" { awaitingPay = true } else if event.phase == "paid" || event.phase == "cancelled" || event.phase == "booked" { awaitingPay = false }
+                }
+                if frame.finished && abs(frame.speed) < 0.5 && !shiftBusy(frame) {
+                    phase = .finished
+                    finishedAt = time
+                    if core.shift != nil { shiftSummary = summary(frame) }
+                }
             }
         }
         for event in events {
@@ -481,7 +526,7 @@ public final class DriveLoop {
         }
         var hud: DriveHUD?
         hudClock += dt
-        if hudClock > 0.1 || cue != nil || restarted || hold != heldBefore || events.contains(where: { DriveLoop.prompt.contains($0.type) }) {
+        if hudClock > 0.1 || cue != nil || restarted || fareAsked || phase != before || hold != heldBefore || events.contains(where: { DriveLoop.prompt.contains($0.type) || $0.type == "fare" }) {
             hudClock = 0
             let fresh = makeHUD(frame)
             hud = fresh
@@ -520,9 +565,34 @@ public final class DriveLoop {
             } else {
                 saidWait = false
             }
+            // (a shift's fare line when it first shows: the rider to pick up, the street to drop
+            // them on, the cab to hold for them, the fare paid)
+            if let note = fresh.fare?.note, note != saidFare { spoken.append(DriveLoop.speech(note)) }
+            if fresh.fare != nil { saidFare = fresh.fare?.note }
+            if phase == .finished, before != .finished, let summary = shiftSummary {
+                spoken.append(DriveLoop.speech("\(summary.line) · \(summary.label) \(summary.total)"))
+            }
         }
         return Step(pose: pose, frame: frame, ticks: ticks, events: events, phase: phase, phaseChanged: phase != before, restarted: restarted,
                     guide: cue, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover, traffic: traffic, people: people)
+    }
+
+    /// A shift's drive does not end while a ride is in hand, its rider is still at the cab, or a ride
+    /// set down is not yet paid.
+    private func shiftBusy(_ frame: DriveFrame) -> Bool {
+        guard core.shift != nil else { return false }
+        if frame.fareInHand || awaitingPay { return true }
+        switch frame.riderState {
+        case .approaching, .boarding, .boarded, .exiting, .alighting: return true
+        default: return false
+        }
+    }
+
+    /// The shift as it ended: the wallet's words (fare-session.mjs text) and what this shift added.
+    private func summary(_ frame: DriveFrame) -> FareHUD.Summary {
+        let wallet = core.fareText()?.shift
+        return FareHUD.Summary(label: wallet?.label ?? "", total: wallet?.total ?? FareHUD.dollars(frame.shiftCents),
+                               rides: frame.shiftRides - shiftFrom.rides, cents: frame.shiftCents - shiftFrom.cents)
     }
 
     /// This tick's controls. In a race: the game's race test driver when unattended, and after the
@@ -580,6 +650,7 @@ public final class DriveLoop {
             race.slipstream = frame.slipstream
             hud.race = race
         }
+        if core.shift != nil, let text = core.fareText() { hud.fare = FareHUD(text) }
         return hud
     }
 }

@@ -131,5 +131,37 @@ export function createBridge(sliceText, options = {}) {
      */
     chime: (n, rate) => Array.from(startChime(n > 0 ? cues.countdown[Math.min(n, cues.countdown.length) - 1].cue : cues.go.cue, rate)),
     recover: () => { core.recover(true); return pack(core.frame()); },
+    /**
+     * A taxi shift from the start of the drive (drive-core.mjs startShift): the game's fares over
+     * the course's streets, with whoever drives. `kept`: what the device remembers between shifts,
+     * as JSON text ({ [key]: text }: the wallet and how many trips it has booked; the shift's
+     * 'store' events say what to keep). The drive must have its traffic. Returns the shift as JSON
+     * text (fare-session.mjs info: the phases' and the rider's numbers, the stop's mark, the wallet).
+     */
+    startShift: (kept = '') => {
+      let saved = {};
+      try { saved = JSON.parse(kept || '{}') ?? {}; } catch { /* (an unreadable record is no record) */ }
+      core.startShift({ kept: saved });
+      return JSON.stringify(core.shiftInfo());
+    },
+    /**
+     * The shift's dashboard lines as the game words them, as JSON text ({ arrow, direction, street,
+     * note, meter: { label, price, time, loss, urgent } or null, shift: { total, label, rides, debt },
+     * button, prompt }; fare-session.mjs text), or "null" outside a shift.
+     */
+    fareText: () => JSON.stringify(core.fareText()),
+    /**
+     * The player asks for a ride: someone hailing nearby, or the dispatch's (main.js requestRider).
+     * `assisted` 1 while the assisted driver has the wheel (its deadline has the time for the
+     * signs it stops at). Returns 1 when a ride was booked.
+     */
+    requestFare: (assisted) => (core.requestFare(!(assisted > 0.5)) ? 1 : 0),
+    /** The player gives the ride in hand up (main.js toggleFare); a rider aboard gets out where the cab next stands. Returns 1 when there was one. */
+    cancelFare: () => (core.cancelFare() ? 1 : 0),
+    /**
+     * The fare's stop and the chevrons to it after the last tick (fare-session.mjs marks: MARK_STOP,
+     * then a MARK_CHEVRON row for each chevron); empty with no stop to make for.
+     */
+    fareMarks: () => core.fareMarks(),
   };
 }

@@ -36,13 +36,22 @@ final class AppModel {
     /// A controller is connected (the panel then says which buttons do what).
     var controllerConnected = false
 
-    /// The web game's opening race (the default, as the web game opens on its grid) or the sightseeing drive.
-    var raceOn: Bool
+    /// What the next drive is: the web game's opening race (the default, as the web game opens on
+    /// its grid), a taxi shift on the waterfront, or the sightseeing drive.
+    enum Choice: String, CaseIterable, Identifiable {
+        case race, shift, sightseeing
+        var id: String { rawValue }
+    }
+    var choice: Choice
+    /// (the race, for the views that only ask whether it is one)
+    var raceOn: Bool { choice == .race }
     var rivalCount: Int
     /// The race's key map is on (from the count to the line): the panel shows Drift and NOS.
     var racing = false
     /// How the race ended, for the finish card.
     var raceResult: RaceResult?
+    /// How the taxi shift ended, for the end card.
+    var shiftSummary: FareHUD.Summary?
 
     var controlMode: ControlMode
     var comfort: ComfortSettings
@@ -59,12 +68,18 @@ final class AppModel {
         d.set(bayFmVoice ? "1" : "0", forKey: Keys.voice)
         d.set(bayFmHost, forKey: Keys.host)
         d.set(raceOn ? "1" : "0", forKey: Keys.race)
+        d.set(choice == .shift ? "1" : "0", forKey: Keys.shift)
         d.set(rivalCount, forKey: Keys.rivals)
     }
 
-    /// The next drive: the race from its grid (a fresh grid draw each time; the unattended run's is fixed) or the sightseeing drive.
+    /// The next drive: the race from its grid (a fresh grid draw each time; the unattended run's is
+    /// fixed), a taxi shift, or the sightseeing drive.
     func nextPlan() -> DrivePlan {
-        raceOn ? .race(rivals: rivalCount, seed: autodrive ? 1 : Int.random(in: 1...9_999)) : .cruise
+        switch choice {
+        case .race: return .race(rivals: rivalCount, seed: autodrive ? 1 : Int.random(in: 1...9_999))
+        case .shift: return .shift
+        case .sightseeing: return .cruise
+        }
     }
 
     /// Launch arguments for unattended runs (the cloud simulator check): -autostart YES -autodrive YES.
@@ -104,9 +119,11 @@ final class AppModel {
     enum Keys {
         // (the web game's localStorage keys, waterfront/radio.js, as exported in the slice's audio.bayFm.preferences)
         static let music = "bayFmOn", voice = "bayFmVoice", host = "bayFmHost"
-        static let controls = "visionControls", comfort = "visionComfort", race = "visionRace", rivals = "visionRivals"
-        /// What the race asks the device to keep between races, by the web game's own localStorage keys
-        /// (the NOS hint's record, "fogcity.race.nosHint": shown once, gone for good after the first burst).
+        static let controls = "visionControls", comfort = "visionComfort", race = "visionRace", rivals = "visionRivals", shift = "visionShift"
+        /// What the race and the taxi shift ask the device to keep between drives, by the web game's own
+        /// localStorage keys: the NOS hint's record ("fogcity.race.nosHint": shown once, gone for good
+        /// after the first burst) and the taxi wallet ("fog-city-waterfront.wallet.v2"), with the app's
+        /// count of the trips it has booked ("fog-city-vision.trips": a trip's id is new to the wallet).
         static let raceKept = "visionRaceKept"
     }
 
@@ -121,13 +138,17 @@ final class AppModel {
         bayFmOn = d.string(forKey: Keys.music) == "1"
         bayFmVoice = (d.string(forKey: Keys.voice) ?? "1") == "1"
         bayFmHost = d.string(forKey: Keys.host) ?? "a"
-        raceOn = (d.string(forKey: Keys.race) ?? "1") == "1"
+        choice = (d.string(forKey: Keys.race) ?? "1") == "1" ? .race : d.string(forKey: Keys.shift) == "1" ? .shift : .sightseeing
         let saved = d.integer(forKey: Keys.rivals)
         rivalCount = AppModel.fields.contains(saved) ? saved : 3
-        if autodrive { controlMode = .assisted; assist.moving = true; raceOn = true; rivalCount = 3 }
+        if autodrive {
+            // (-autoshift YES: the unattended run drives a taxi shift instead of the race)
+            controlMode = .assisted; assist.moving = true; rivalCount = 3
+            choice = d.bool(forKey: "autoshift") ? .shift : .race
+        }
     }
 
-    /// What the race kept (DriveLoop.kept), from the last launch and for the next.
+    /// What the race and the shift kept (DriveLoop.kept), from the last launch and for the next.
     var raceKept: [String: String] {
         get { UserDefaults.standard.dictionary(forKey: Keys.raceKept) as? [String: String] ?? [:] }
         set { UserDefaults.standard.set(newValue, forKey: Keys.raceKept) }

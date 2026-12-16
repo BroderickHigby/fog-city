@@ -64,8 +64,9 @@ import { restoreTraffic } from './slice-traffic.mjs';
 import { restorePeople } from './people.mjs';
 import { leapDrawOffset } from '../../src/render/human-motion.ts';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
+import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 13;
+export const CORE_VERSION = 14;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -213,6 +214,8 @@ export const KERB = Object.freeze({
   meetM: 11,
   /** A shoved car meets the others within this of it (index.js step: `carsNear(c.x, c.z, 7)`). */
   othersM: 7,
+  /** The cars standing in or near a box are those of the cells it reaches with this to spare (index.js standingCars: `const pad = 3`). */
+  standingPadM: 3,
 });
 
 /**
@@ -268,6 +271,13 @@ export const FRAME_FIELDS = Object.freeze([
   // sign, 3 traffic, 4 people crossing) and at a light the whole seconds to its green (the game's
   // "Green in N s").
   'waiting', 'greenIn',
+  // A taxi shift (fare-session.mjs; all zero outside one, fareMetres -1 with no stop to make for):
+  // the fare's phase (FARE_PHASES), the whole seconds its clock shows, its price now and as quoted
+  // (cents), the way to its stop (metres along the booked streets, and the bearing from straight
+  // ahead of the cab, + right), what the rider is doing (RIDER_STATES), the cab's door (0 shut to 1
+  // open), the wallet (cents, rides) and whether someone is hailing (1 in sight, 2 near enough to
+  // pull over for).
+  'farePhase', 'fareLeft', 'farePrice', 'fareQuote', 'fareMetres', 'fareBearing', 'rider', 'door', 'shiftCents', 'shiftRides', 'hail',
 ]);
 /** What the guided cab stands for (main.js waitingFor), as the frame's `waiting`. */
 export const WAITS = Object.freeze({ signal: 1, stop: 2, traffic: 3, crosswalk: 4 });
@@ -323,8 +333,15 @@ export const PEOPLE_JOG = Object.freeze({ from: 1.85, share: 0.6 });
  * the way they face (a compass heading).
  */
 export const PEOPLE_ROW = Object.freeze(['index', 'tier', 'clip', 'speed', 'x', 'y', 'z', 'heading']);
+/**
+ * A fare's rider who is not one of the residents has one of these ids (promenade/crowd.mjs, the
+ * passenger: `1000000+(hash(Math.round(fare.pickup.s*10))%997)`; a drift guard holds the line): in
+ * peopleInfo().looks theirs come after the residents', in the order of their ids.
+ */
+export const FARE_RIDER_IDS = Object.freeze({ from: 1000000, count: 997 });
 const NO_RACE = Object.freeze({ racePhase: RACE_PHASES.none, goIn: -1, chimes: 0, raceClock: 0, place: 0, fieldSize: 0, gapAhead: -1, gapBehind: -1,
   boost: 0, pips: 0, boostFiring: 0, drifting: 0, slip: 0, gate: 0, cellsReady: 0, rewardCents: 0, raceGrace: 0, nextArrow: -1, arrowsOn: 0 });
+const NO_SHIFT = Object.freeze({ farePhase: FARE_PHASES.none, fareLeft: 0, farePrice: 0, fareQuote: 0, fareMetres: -1, fareBearing: 0, rider: RIDER_STATES.none, door: 0, shiftCents: 0, shiftRides: 0, hail: 0 });
 /** Flat pavement under every wheel (the game's headless race: race/field-race.mjs ROAD). */
 const PAVEMENT = Object.freeze({ grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels: Object.freeze(['pavement', 'pavement', 'pavement', 'pavement']) });
 
@@ -507,6 +524,19 @@ export function createDriveCore(source, options = {}) {
     guide.passing.reset();
     guide.stall.reset();
   }
+  // The streets the guided cab follows and the road's rules are read on (main.js `navigation`):
+  // the course, or in a taxi shift the booked ride's own streets (fare-session.mjs bookTrip).
+  let navigation = route;
+  const courseRules = guide?.rules ?? null;
+  /** (main.js changeLeg: the guided cab's passing and its stall watch start over, and the rules are the new streets') */
+  function changeLeg(next) {
+    guide.stall.reset();
+    guide.passing.reset();
+    navigation = next;
+    guide.rules = next === route ? courseRules : streets.intersections.forRoute(next);
+    guide.state = {};
+    guide.waitingFor = null;
+  }
 
   // The people on the pavements: the web game's promenade crowd (promenade/crowd.mjs). populate()
   // is given the crowd as the game made it when it loaded (visionos/tools/export-people.mjs) and
@@ -546,7 +576,9 @@ export function createDriveCore(source, options = {}) {
   function peopleInfo() {
     const figures = people?.record?.figures;
     if (!figures) return null;
-    return { count: people.record.count, view: PEOPLE_VIEW, clips: figures.clips, walk: figures.walk, slots: figures.slots, shapes: figures.shapes, palette: figures.palette, looks: figures.looks };
+    // (a fare's rider the dispatch sends has a look too: theirs come after the residents', FARE_RIDER_IDS)
+    return { count: people.record.count, view: PEOPLE_VIEW, clips: figures.clips, walk: figures.walk, slots: figures.slots, shapes: figures.shapes, palette: figures.palette,
+      looks: figures.riders ? [...figures.looks, ...figures.riders] : figures.looks };
   }
   // A walker's height off the surface is asked again only when they have moved (the view asks it
   // of everyone it draws every frame; most people within sight stand, sit out of reach of the
@@ -573,16 +605,25 @@ export function createDriveCore(source, options = {}) {
       list.push({ w, d, index });
     });
     list.sort((a, b) => a.d - b.d || a.w.id - b.w.id);
+    // (view.js render: `if(pas?.visible)consider(pas);`, and the list's sort puts them first: a
+    // fare's rider while they wait, come to the cab and walk off; one of the residents keeps their
+    // own look, one the dispatch sent has the look of their id)
+    const pas = crowd.passenger;
+    if (pas?.visible && Math.hypot(pas.x - cx, pas.z - cz) <= far) {
+      const index = pas.id < FARE_RIDER_IDS.from ? pas.id : people.record.count + (pas.id - FARE_RIDER_IDS.from);
+      list.unshift({ w: pas, d: Math.hypot(pas.x - cx, pas.z - cz), index, rider: true });
+    }
     let n0 = 0, n1 = 0;
-    for (const { w, d, index } of list) {
+    for (const { w, d, index, rider } of list) {
       const tier = d < PEOPLE_VIEW.lod0M && n0 < PEOPLE_VIEW.caps[0] ? 0 : n1 < PEOPLE_VIEW.caps[1] ? 1 : -1;
       if (tier < 0) continue;
       if (tier === 0) n0++; else n1++;
       let y = w.y;
       if (y === undefined || y === null) {
-        const was = stood[index];
+        // (the rider moves most ticks: asked as they stand)
+        const was = rider ? null : stood[index];
         if (was && was.x === w.x && was.z === w.z && was.base === w.base) y = was.y;
-        else { y = crowd.surface(w.x, w.z, w.base); stood[index] = { x: w.x, z: w.z, base: w.base, y }; }
+        else { y = crowd.surface(w.x, w.z, w.base); if (!rider) stood[index] = { x: w.x, z: w.z, base: w.base, y }; }
       }
       leapDrawOffset(w.dodge, 0, leap);
       const speed = w.dodge ? Math.hypot(w.dodge.vx, w.dodge.vz) : w.groundSpeed ?? w.v ?? 0;
@@ -631,6 +672,18 @@ export function createDriveCore(source, options = {}) {
     const i0 = Math.floor((x - reach) / KERB.cellM), i1 = Math.floor((x + reach) / KERB.cellM), j0 = Math.floor((z - reach) / KERB.cellM), j1 = Math.floor((z + reach) / KERB.cellM);
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const c of kerbIndex.get(i + ',' + j) ?? [])
       if (Math.abs(c.x - x) <= reach && Math.abs(c.z - z) <= reach && !kept(c)) out.push(c);
+    return out;
+  }
+  /**
+   * The kerb cars in the 20 m cells a box [x0, z0, x1, z1] reaches with 3 m to spare, each where it
+   * stands now (index.js standingCars): a fare's stop is booked clear of them (fare-kerb.mjs kerbFree).
+   */
+  function standingKerbCars(box) {
+    if (life) return life.standingCars(box);
+    const out = [];
+    if (!box || !kerbIndex.size) return out;
+    const pad = KERB.standingPadM, i0 = Math.floor((box[0] - pad) / KERB.cellM), i1 = Math.floor((box[2] + pad) / KERB.cellM), j0 = Math.floor((box[1] - pad) / KERB.cellM), j1 = Math.floor((box[3] + pad) / KERB.cellM);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const c of kerbIndex.get(i + ',' + j) ?? []) out.push(c);
     return out;
   }
   /** Kerb cars near a point as circles, three along each, carrying the body the cab can shove (index.js nearby). */
@@ -905,6 +958,8 @@ export function createDriveCore(source, options = {}) {
   let car, previousCar, suspension, previousSuspension, progress, help, tick, recoveries, keySteer, keyPedal;
   /** The race round the car (race-session.mjs), or null in a free drive. */
   let race = null;
+  /** The taxi shift round the car (fare-session.mjs), or null; `fareNow`: what its tick found before the controls were read. */
+  let shift = null, fareNow = null;
   let lastInput = { throttle: 0, steer: 0, brake: 0, actions: 0 };
   let engine = null, hum = driveMix(0, 0);
   let speedHistory = [];
@@ -928,6 +983,11 @@ export function createDriveCore(source, options = {}) {
     // (a race left before its end gives the street its cars back, as race/index.js does at its end)
     race?.restoreCourse();
     race = null;
+    // (and a shift left before its end: the cab is on the course's own streets again)
+    shift = null;
+    fareNow = null;
+    navigation = route;
+    if (guide) guide.rules = courseRules;
     tick = 0;
     recoveries = 0;
     keySteer = 0;
@@ -1019,6 +1079,57 @@ export function createDriveCore(source, options = {}) {
   }
 
   /**
+   * A taxi shift from the course's start (fare-session.mjs): the web game's fares, booked over the
+   * course's own streets. `options`: { kept (what the device remembers between shifts: the
+   * wallet) }. With the assisted driver at the wheel (stepAssist) it is the game's guided shift: a
+   * ride is booked as soon as one is to be had, and the cab pulls in for its rider, waits while
+   * they get in, and lets them out at the other end. With the player's own hands on the wheel a
+   * ride is asked for (requestFare) or someone hailing is pulled over for. reset() goes back to a
+   * free drive. It needs the street's traffic (the guided cab's road rules are made with it); on
+   * empty pavements a ride has no rider to be seen, as in the game without its crowd.
+   */
+  function startShift(shiftOptions = {}) {
+    if (!guide) throw Error('a taxi shift needs the street\'s traffic');
+    reset(false);
+    shift = createFareSession({
+      course: route, drive: def, roads, world,
+      // (main.js `curbs`: a deck's top counts as kerb, where the people's record brings the decks)
+      curbs: people?.curbs ?? curbs,
+      parked: fleet, standing: standingKerbCars,
+      crowd: () => crowd, navigation: () => navigation, rules: () => guide.rules, changeLeg,
+    }, { kept: shiftOptions.kept, tick });
+    parkedView(true);
+    kerbView();
+    kerbWholeView(true);
+    coneView();
+    return frame();
+  }
+
+  /**
+   * A shift's tick before the controls are read, in main.js step's own order: the driver's
+   * pull-over beside someone hailing; the road's rule, read on the streets the cab is on before a
+   * new ride changes them; the last ride paid and the next asked for; what the cab makes for and
+   * what it stands for; the rider and the door.
+   */
+  function shiftBefore(guided) {
+    shift.pullOver(car, guided, guide.waitingFor);
+    const rule = drivingRule(guide.rules, guide.state, guide.controls, navigation.nearest(car.x, car.z).s, car.speed, tick + 1);
+    const found = shift.dispatchTick(car, tick + 1, guided);
+    // (the app's own: a guided cab that asked and found no ride takes up the course again, as the
+    // sightseeing drive follows it, and pulls up past its line when no ride comes)
+    if (!found && navigation !== route && route.nearest(car.x, car.z).dist < FARES.onRouteM) changeLeg(route);
+    const pos = navigation.nearest(car.x, car.z);
+    // (main.js step: `const passenger = autopilot?.stop ?? fareTarget(fare);`, and on the course with no ride its own stop past the line)
+    const goal = shift.target() ?? (navigation === route ? finishStop : null);
+    const stopping = rule && (!goal || rule.s < goal.s) ? rule : null;
+    guide.waitingFor = stopping && Math.abs(stopping.s - pos.s) < 4 && Math.abs(car.speed) < 1 ? stopping.kind : null;
+    guide.signalWait = guide.waitingFor === 'signal' ? secondsToGreen(guide.controls, stopping.node, stopping.edge, tick + 1) : null;
+    guide.readAt = tick + 1;
+    const rider = shift.doors();
+    fareNow = { pos, stopping, stop: stopping ?? goal, standStill: shift.standStill(), handlingDoor: shift.handlingDoor(rider), guided };
+  }
+
+  /**
    * Put the car back on the course, rolling: the race's R (course.mjs respawnPose; in a race
    * race/index.js respawn, with its 1.5 s without car contact). Through the count it is the grid slot.
    */
@@ -1060,9 +1171,12 @@ export function createDriveCore(source, options = {}) {
    */
   function advance(raw, driver, auto = false) {
     if (race) race.before(car, clamp(finite(raw?.throttle), 0, 1), auto);
+    // (a taxi shift: `guided`, main.js's tour mode, the assisted driver at the wheel)
+    const guided = Boolean(driver) && !race;
+    if (shift) shiftBefore(guided);
     if (driver) raw = driver();
     // (with the player's own hands on the wheel, or in a race, the rule is still read: main.js step)
-    if (guide && guide.readAt !== tick + 1) readRule(route.nearest(car.x, car.z));
+    if (guide && guide.readAt !== tick + 1) readRule(navigation.nearest(car.x, car.z));
     if (raw.putAt) {
       // (main.js step: `if (open && recoverCab(open)) return;` the stalled guided cab is stood on the
       // clear stretch and that tick, already counted, moves nothing)
@@ -1086,6 +1200,10 @@ export function createDriveCore(source, options = {}) {
       actions: 0,
       ...(raw.kickdown && !raceTune ? { kickdown: true } : {}),
     };
+    // (main.js step: `walking.player || handlingDoor ? {throttle:0,steer:0,brake:1,actions:0}`: the cab
+    // holds still while its rider gets in or out, whoever drives)
+    const atDoor = Boolean(shift && fareNow.handlingDoor);
+    if (atDoor) input = { throttle: 0, steer: 0, brake: 1, actions: 0 };
     // (main.js step: the count holds the brakes; the wheel still turns)
     const held = Boolean(race?.held());
     if (held) input = { throttle: 0, steer: input.steer, brake: 1, actions: 0 };
@@ -1098,7 +1216,7 @@ export function createDriveCore(source, options = {}) {
     const tune = race ? race.tune({ ...input,
       drift: !held && (Boolean(raw.drift) || handbrake > MANUAL.handbrakeOn), boost: !held && (Boolean(raw.boost) || Boolean(raw.kickdown)) }, car) : null;
     const limits = carLimits(car, suspension, roadFeel.wheels, wetness, {
-      manual: !tour, handbrake: handbrake > MANUAL.handbrakeOn, kickdown: Boolean(input.kickdown), tune,
+      manual: !tour && !atDoor, handbrake: handbrake > MANUAL.handbrakeOn, kickdown: Boolean(input.kickdown), tune,
     });
     const contacts = [];
     let obstacles = harness ? [] : obstaclesNear(car);
@@ -1125,12 +1243,15 @@ export function createDriveCore(source, options = {}) {
     // (traffic-view.js update: each drawn car's lamps, after the cars moved)
     stepLamps();
     // (main.js step: `promenade?.step(car, fare, door.fraction, cab.boardPoint, guests, walking.player)`,
-    // the crowd's tick after the traffic's, round the cab where it now stands. No fare, the cab's
-    // door shut, no one else on foot.)
+    // the crowd's tick after the traffic's, round the cab where it now stands: with a shift's fare
+    // and the cab's door, else no fare and the door shut. The crowd's step does not read the board
+    // point (a drift guard holds that), and no one else is on foot.)
     if (crowd) {
       people.before?.(before);
-      stepCrowd(crowd, car, null, 0, undefined, [], null);
+      stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, [], null);
     }
+    // (main.js step, after the crowd's: a stop for traffic is given its time, a blow is charged, and the ride moves on)
+    if (shift) shift.after(car, before, result.advanced, guide.waitingFor, guided);
     // (main.js step: streetAudio.contact, heard from inside the cab)
     const heard = impacts.update({ before, car, prevSusp: previousSuspension, susp: suspension, contacts, obstacles, viewer: null, inCar: true });
     for (const event of heard.events) events.push(contactSound(event));
@@ -1150,6 +1271,8 @@ export function createDriveCore(source, options = {}) {
     tick++;
     speedHistory.push(car.speed);
     if (speedHistory.length > 60) speedHistory.shift();
+    // (main.js frame, every tenth of a second: who is hailing near a driver with no ride)
+    if (shift && tick % FARES.hailEvery === 0) shift.lookForHail(car, guided);
     // The course: progress, then the race's help: put back after 3 s off the course, or 3.5 s on
     // its side or roof. (A seated player is never put back for standing still: the race's "stuck"
     // only offers the way back here, and puts back by itself only a car that is not upright.)
@@ -1235,12 +1358,14 @@ export function createDriveCore(source, options = {}) {
 
   function assistInput({ cruise = 0, gas = 0, brake = 0, lane = 0, boost = false } = {}) {
     if (race?.keyMap()) return race.assist(car, { cruise: finite(cruise), gas: finite(gas), brake: finite(brake), lane: finite(lane), boost });
-    const near = route.nearest(car.x, car.z);
-    const width = route.street(near.s).width;
+    // (main.js `navigation`: the course, or in a taxi shift the booked ride's streets)
+    const way = navigation;
+    const near = way.nearest(car.x, car.z);
+    const width = way.street(near.s).width;
     const pace = finite(cruise) > 0 ? finite(cruise) : 17 * clamp(finite(gas), 0, 1);
     const slow = clamp(finite(brake), 0, 1);
     const within = (d) => clamp(d + finite(lane), -width / 2 + 1.4, width / 2 - 1.4);
-    let stop = finishStop, offset = within(route.lane(near.s)), speed = pace;
+    let stop = finishStop, offset = within(way.lane(near.s)), speed = pace;
     // (main.js step: `movingPeople`, the people crossing as the crowd's last tick left them)
     const moving = crossing();
     // (main.js step: `let pedestrianLimit = pedestrianSpeedLimit(car, movingPeople, 23.8)`, and again
@@ -1248,32 +1373,37 @@ export function createDriveCore(source, options = {}) {
     // where the game's own guide asks for all the road allows.)
     const pedestrianLimit = (lane) => {
       let limit = pedestrianSpeedLimit(car, moving, pace);
-      if (moving.length && Math.abs(lane - near.d) > 0.25) limit = pedestrianSpeedLimit({ ...route.at(near.s, lane), speed: car.speed }, moving, limit);
+      if (moving.length && Math.abs(lane - near.d) > 0.25) limit = pedestrianSpeedLimit({ ...way.at(near.s, lane), speed: car.speed }, moving, limit);
       return limit;
     };
+    // (a shift, main.js step: the cab stands while its rider comes to it, gets in or gets out, and
+    // holds its brake while they are at the door)
+    const standStill = Boolean(shift && fareNow.standStill), atDoor = Boolean(shift && fareNow.handlingDoor);
     if (guide) {
-      // (main.js step, tour mode, with the finish's stop where the game has a fare's)
-      const stopping = readRule(near);
-      stop = stopping ?? finishStop;
-      offset = within(guide.passing.update(route, near, car, traffic.vehicles, fleet?.cars ?? [], moving, stop, DT));
+      // (main.js step, tour mode: in a shift a fare's stop, else the finish's stop where the game has a fare's)
+      const stopping = shift ? fareNow.stopping : readRule(near);
+      stop = shift ? fareNow.stop : stopping ?? finishStop;
+      offset = within(guide.passing.update(way, near, car, traffic.vehicles, fleet?.cars ?? [], moving, stop, DT));
       const limit = pedestrianLimit(offset);
-      const mergingAtCurb = curbMergeBlocked(route, near, car, offset, stop, traffic.vehicles);
-      speed = mergingAtCurb ? 0 : followingSpeed(car, traffic.vehicles, limit, { route, pos: near, lane: offset });
-      if (pace >= 0.8 && speed < 0.8 && Math.abs(car.speed) < 1 && !guide.waitingFor) guide.waitingFor = limit < 0.8 ? 'crosswalk' : 'traffic';
+      const mergingAtCurb = curbMergeBlocked(way, near, car, offset, stop, traffic.vehicles);
+      speed = standStill || mergingAtCurb ? 0 : followingSpeed(car, traffic.vehicles, limit, { route: way, pos: near, lane: offset });
+      if (pace >= 0.8 && !standStill && speed < 0.8 && Math.abs(car.speed) < 1 && !guide.waitingFor) guide.waitingFor = limit < 0.8 ? 'crosswalk' : 'traffic';
     } else if (moving.length) {
       // (a quiet street's assisted drive gives way to people too)
       speed = pedestrianLimit(offset);
     }
-    const drive = tourInput(route, car, near, stop, speed, offset);
+    const drive = tourInput(way, car, near, stop, speed, offset);
     if (guide) {
-      const tryingToDrive = slow === 0 && !guide.waitingFor && speed > 1.5 && Math.abs(drive.throttle) > 0.3 && drive.brake < 0.05;
+      const tryingToDrive = slow === 0 && !atDoor && !standStill && !guide.waitingFor && speed > 1.5 && Math.abs(drive.throttle) > 0.3 && drive.brake < 0.05;
       if (guide.stall.step(car, tryingToDrive, DT)) {
         // (main.js step: everyone on the pavements counts as in the way of where the cab is stood)
         const everyone = (crowd?.people ?? NO_ONE).map((person) => ({ x: person.x, z: person.z, r: 0.35 }));
-        const open = clearTourLane(route, near.s, stop, world, ground, (point) => [...around(point), ...everyone]);
+        const open = clearTourLane(way, near.s, stop, world, ground, (point) => [...around(point), ...everyone]);
         if (open) return { tour: true, throttle: 0, steer: 0, brake: 1, putAt: open };
       }
     }
+    // (main.js step: `handlingDoor ? {throttle:0,steer:0,brake:1,actions:0}`)
+    if (atDoor) return { tour: true, throttle: 0, steer: 0, brake: 1 };
     // (the player's brake; else the driver's own gas and brake; else, with no pace asked for, an easy
     // stop and the brake held, so the car stands on the hill on Bay St)
     if (slow > 0) return { tour: true, throttle: 0, steer: drive.steer, brake: slow };
@@ -1400,6 +1530,7 @@ export function createDriveCore(source, options = {}) {
       ...(race ? race.frame(car) : NO_RACE),
       scrapeGain: scrapeLoop?.gain ?? 0, scrapeRate: scrapeLoop?.rate ?? 1,
       waiting: WAITS[guide?.waitingFor] ?? 0, greenIn: guide?.signalWait ?? 0,
+      ...(shift ? shift.frame(car) : NO_SHIFT),
     };
   }
 
@@ -1411,7 +1542,7 @@ export function createDriveCore(source, options = {}) {
 
   /** Events since the last call: the car's (hit, land, topple, recover, sound) and the race's (count, go, cell, boost, drift, lead, caption, finish, ...). */
   function takeEvents() {
-    const out = race ? [...events, ...race.takeEvents()] : events;
+    const out = race ? [...events, ...race.takeEvents()] : shift ? [...events, ...shift.takeEvents()] : events;
     events = [];
     return out;
   }
@@ -1437,7 +1568,7 @@ export function createDriveCore(source, options = {}) {
       people: crowd?.people.length ?? 0,
     }),
     world, route, curbs, surface, tireHeight, ground,
-    reset: () => reset(), furnish, populate, peopleInfo, peoplePacked, parkedInfo, kerbInfo, startRace, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, frame, packed, takeEvents,
+    reset: () => reset(), furnish, populate, peopleInfo, peoplePacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, frame, packed, takeEvents,
     /** The running race: its course, grid, rivals and cells (race-session.mjs info), or null in a free drive. */
     raceInfo: () => (race ? race.info() : null),
     /** The race HUD's lines as the game words them (race-session.mjs text), or null in a free drive. */
@@ -1472,6 +1603,24 @@ export function createDriveCore(source, options = {}) {
     /** The people on the pavements (the game's crowd state, crowd.mjs), for tests; null until populate(). */
     get crowd() { return crowd; },
     get race() { return race; },
+    /** The running taxi shift (fare-session.mjs), or null. */
+    get shift() { return shift; },
+    /** The streets the guided cab follows now (main.js `navigation`): the course, or a booked ride's. */
+    get navigation() { return navigation; },
+    /** The shift as the app starts it: { phases, riders, wallet: { cents, rides }, streets }, or null outside one. */
+    shiftInfo: () => (shift ? shift.info() : null),
+    /** The shift's dashboard lines as the game words them (fare-session.mjs text), or null outside one. */
+    fareText: () => (shift ? shift.text(car, { tour: Boolean(fareNow?.guided) }) : null),
+    /** The player asks for a ride (main.js requestRider; `manual` false while the assisted driver has the wheel). True when one was booked. */
+    requestFare: (manual = true) => Boolean(shift?.request(car, manual)),
+    /**
+     * The fare's stop and the chevrons to it as the game marks them (fare-session.mjs marks: a row
+     * of MARK_STOP, then MARK_CHEVRON rows), pulsing on the drive's own clock; empty with no stop
+     * to make for.
+     */
+    fareMarks: () => (shift ? shift.marks(car, tick * DT, ground).map((n) => finite(n)) : []),
+    /** The player gives the ride in hand up (main.js toggleFare). True when there was one to give up. */
+    cancelFare: () => Boolean(shift?.cancel()),
     get car() { return car; },
     get suspension() { return suspension; },
     get progress() { return race ? race.progress : progress; },

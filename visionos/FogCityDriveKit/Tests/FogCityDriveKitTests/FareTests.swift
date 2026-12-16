@@ -1,0 +1,381 @@
+import XCTest
+import simd
+@testable import FogCityDriveKit
+
+/// A taxi shift: the web game's fares over the course's streets (visionos/core/fare-session.mjs;
+/// visionos/tests/fares.spec-node.mjs holds a whole shift to the game's own on its whole city, tick
+/// for tick). Here: the same shift under Apple's JavaScript engine against what Node recorded
+/// through the same bridge calls (visionos/tools/export-reference.mjs), the shift's numbers and
+/// words as the kit decodes them, the drive's loop running a shift with its fare button, and what
+/// a booking costs a tick.
+final class FareTests: XCTestCase {
+    struct Reference: Decodable {
+        struct Event: Decodable {
+            var tick: Int
+            var event: DriveEvent
+            enum Keys: String, CodingKey { case tick }
+            init(from decoder: Decoder) throws {
+                tick = try decoder.container(keyedBy: Keys.self).decode(Int.self, forKey: .tick)
+                event = try DriveEvent(from: decoder)
+            }
+        }
+        struct Words: Decodable {
+            var tick: Int
+            var text: FareText?
+        }
+        struct Marks: Decodable {
+            var tick: Int
+            var marks: [Double]
+        }
+        struct Again: Decodable {
+            var wallet: ShiftInfo.Wallet
+            var frame: [Double]
+        }
+        var fields: [String]
+        var every: Int
+        var textEvery: Int
+        var ticks: Int
+        var call: [Double]
+        var people: Int
+        var info: ShiftInfo
+        var start: [Double]
+        var frames: [[Double]]
+        var events: [Event]
+        var texts: [Words]
+        var marks: [Marks]
+        var final: [Double]
+        var finalText: FareText?
+        var kept: [String: String]
+        var again: Again
+    }
+
+    /// The game's own guide pace (tour.mjs: 23.8 m/s), as the reference shift drives.
+    static let guided = DriveInput.assist(cruise: 23.8, gas: 0, brake: 0, lane: 0)
+    static let walletKey = "fog-city-waterfront.wallet.v2"
+    static let tripsKey = "fog-city-vision.trips"
+
+    func reference() throws -> Reference {
+        try JSONDecoder().decode(Reference.self, from: Data(contentsOf: Paths.fixtures.appendingPathComponent("reference-fares.json")))
+    }
+
+    /// A drive among the game's traffic with the people on its pavements, as the app makes it for a shift.
+    func makeCore(people: Bool = true) throws -> DriveCore {
+        let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice, traffic: true)
+        if people { try core.populate(people: try String(contentsOf: Paths.people, encoding: .utf8)) }
+        return core
+    }
+
+    /// Two marks are the same stop and chevrons, each number within a millionth (the pulse and the
+    /// bob are sines of the drive's clock: the two engines may differ in the last bit).
+    static func alike(_ a: FareMark?, _ b: FareMark?) -> Bool {
+        guard let a, let b else { return a == nil && b == nil }
+        func near(_ x: Double, _ y: Double) -> Bool { abs(x - y) <= 1e-6 * max(1, abs(y)) }
+        let s = a.stop, t = b.stop
+        guard s.pickup == t.pickup, a.chevrons.count == b.chevrons.count else { return false }
+        let stops = [(s.x, t.x), (s.y, t.y), (s.z, t.z), (s.band, t.band), (s.disc, t.disc), (s.beacon, t.beacon), (s.beaconY, t.beaconY), (s.beaconTurn, t.beaconTurn), (s.column, t.column), (s.columnWidth, t.columnWidth)]
+        guard stops.allSatisfy({ near($0.0, $0.1) }) else { return false }
+        return zip(a.chevrons, b.chevrons).allSatisfy { c, d in
+            near(c.x, d.x) && near(c.y, d.y) && near(c.z, d.z) && near(c.heading, d.heading) && near(c.pitch, d.pitch) && near(c.roll, d.roll) && near(c.scale, d.scale)
+        }
+    }
+
+    /// Two events are the same: the same kind, phase, ride, words and whole numbers, and every
+    /// measure within a millionth (the two engines' Math may differ in the last bit).
+    static func same(_ a: DriveEvent, _ b: DriveEvent) -> Bool {
+        func near(_ x: Double?, _ y: Double?) -> Bool {
+            guard let x, let y else { return x == nil && y == nil }
+            return abs(x - y) <= 1e-6 * max(1, abs(y))
+        }
+        func stop(_ p: FareStop?, _ q: FareStop?) -> Bool {
+            guard let p, let q else { return p == nil && q == nil }
+            return p.street == q.street && p.side == q.side && near(p.x, q.x) && near(p.z, q.z) && near(p.heading, q.heading) && near(p.s, q.s)
+        }
+        return a.type == b.type && a.phase == b.phase && a.trip == b.trip && a.manual == b.manual && a.hailed == b.hailed && a.depleted == b.depleted
+            && a.key == b.key && a.text == b.text && a.event == b.event && a.fault == b.fault && a.rides == b.rides && a.wall == b.wall
+            && a.amount == b.amount && a.quote == b.quote && a.quoteCents == b.quoteCents && a.damageCents == b.damageCents && a.shiftCents == b.shiftCents
+            && near(a.allowance, b.allowance) && near(a.metres, b.metres) && near(a.left, b.left) && near(a.overdue, b.overdue) && near(a.seconds, b.seconds)
+            && near(a.speed, b.speed) && near(a.x, b.x) && near(a.z, b.z) && near(a.s, b.s) && stop(a.pickup, b.pickup) && stop(a.drop, b.drop)
+    }
+
+    /// The numbers the kit reads a shift by are the bundle's: the frame's fare phase and rider, the
+    /// rows of the stop's mark, and how the mark is drawn.
+    func testTheShiftsNumbersAreTheBundles() throws {
+        let core = try makeCore(people: false)
+        let api = try XCTUnwrap(core.context.objectForKeyedSubscript("FogCityDriveCore"))
+        let phases = try XCTUnwrap(api.objectForKeyedSubscript("FARE_PHASES")?.toDictionary() as? [String: NSNumber])
+        XCTAssertEqual(phases.count, FarePhase.allCases.count)
+        for phase in FarePhase.allCases { XCTAssertEqual(phases["\(phase)"]?.intValue, phase.rawValue, "\(phase)") }
+        let riders = try XCTUnwrap(api.objectForKeyedSubscript("RIDER_STATES")?.toDictionary() as? [String: NSNumber])
+        XCTAssertEqual(riders.count, RiderState.allCases.count)
+        for state in RiderState.allCases { XCTAssertEqual(riders[state.name]?.intValue, state.rawValue, state.name) }
+        XCTAssertEqual(api.objectForKeyedSubscript("MARK_STOP")?.toArray() as? [String], FareMark.stopFields)
+        XCTAssertEqual(api.objectForKeyedSubscript("MARK_CHEVRON")?.toArray() as? [String], FareMark.chevronFields)
+
+        // outside a shift: nothing of one
+        XCTAssertNil(core.shift)
+        XCTAssertNil(core.fareText())
+        XCTAssertNil(core.fareMarks())
+        XCTAssertFalse(core.requestFare(assisted: true))
+        XCTAssertFalse(core.cancelFare())
+        XCTAssertEqual(core.frame.farePhase, FarePhase.none)
+        XCTAssertEqual(core.frame[.fareMetres], -1)
+
+        let info = try core.startShift()
+        XCTAssertEqual(core.shift, info)
+        XCTAssertEqual(info.phases, phases.mapValues(\.intValue))
+        XCTAssertEqual(info.riders, riders.mapValues(\.intValue))
+        XCTAssertEqual(info.wallet, ShiftInfo.Wallet(cents: 0, rides: 0), "a new device's wallet")
+        XCTAssertEqual(info.streets, 31, "the course's streets the dispatch books rides over")
+        // (markers.js: a ring 3.5 to 4.2 m round the stop, a 60 m column of light, the pickup's green and the drop's amber)
+        XCTAssertEqual(info.mark.pickup, "#97f0c7")
+        XCTAssertEqual(info.mark.drop, "#ffd58c")
+        XCTAssertEqual(info.mark.band, [3.5, 4.2])
+        XCTAssertEqual(info.mark.column.height, 60)
+        XCTAssertEqual(info.mark.column.radii, [1.3, 0.4])
+        XCTAssertEqual(info.mark.beacon.radius, 0.25)
+        XCTAssertEqual(info.mark.chevron.upright.scale, 1.18)
+
+        // a shift needs the street's traffic
+        let quiet = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice)
+        XCTAssertThrowsError(try quiet.startShift())
+        XCTAssertNil(quiet.shift)
+        // and a new drive, the people handed over again, or a race ends it
+        core.reset()
+        XCTAssertNil(core.shift)
+        XCTAssertNil(core.fareText())
+        try core.startShift()
+        _ = try core.startRace(rivals: 1)
+        XCTAssertNil(core.shift)
+    }
+
+    /// Four minutes of a taxi shift with the assisted driver at the game's guide pace among the
+    /// traffic and the people, through its second ride paid: the cab's frames, the fares' events,
+    /// the dashboard's words and the stop's mark as Node has them, and the wallet the device is
+    /// told to keep, which the next shift takes up.
+    func testTheReferenceShiftReplaysInJavaScriptCore() throws {
+        let ref = try reference()
+        XCTAssertEqual(ref.fields, FrameField.names)
+        let input = DriveCoreTests.input(ref.call)
+        XCTAssertEqual(input, Self.guided)
+        let core = try makeCore()
+        XCTAssertEqual(core.people, ref.people)
+        let info = try core.startShift()
+        XCTAssertEqual(info, ref.info)
+        XCTAssertTrue(TrafficTests.same(core.frame.values, ref.start), "the shift's first frame")
+
+        var sample = 0, firstDivergence: Int?, worstEarly = 0.0, worstPosition = 0.0
+        var events: [Reference.Event] = [], kept: [String: String] = [:]
+        var words = 0, wordsSame = 0, marked = 0
+        var phases = Set<FarePhase>(), riders = Set<RiderState>()
+        for tick in 0..<ref.ticks {
+            let frame = core.step(input)
+            for event in core.takeEvents() where ["fare", "door", "store", "hit", "recover"].contains(event.type) {
+                events.append(Reference.Event(tick: tick, event: event))
+                if event.type == "store", let key = event.key, let text = event.text { kept[key] = text }
+            }
+            phases.insert(frame.farePhase)
+            riders.insert(frame.riderState)
+            if tick % ref.every == 0, sample < ref.frames.count {
+                let want = ref.frames[sample]
+                let apart = abs(frame[.x] - want[FrameField.x.rawValue]) + abs(frame[.y] - want[FrameField.y.rawValue]) + abs(frame[.z] - want[FrameField.z.rawValue])
+                worstPosition = max(worstPosition, apart)
+                if tick < 600 { worstEarly = max(worstEarly, apart) }
+                let same = TrafficTests.same(frame.values, want)
+                if !same && firstDivergence == nil { firstDivergence = tick }
+                if tick < 600 { XCTAssertTrue(same, "tick \(tick): the cab and its fare as Node has them") }
+                sample += 1
+            }
+            if tick % ref.textEvery == 0, firstDivergence == nil {
+                // (the dashboard's words are the game's, as Node words them; the mark where Node has it)
+                if let want = ref.texts.first(where: { $0.tick == tick }) {
+                    let got = core.fareText()
+                    XCTAssertNotNil(got, "tick \(tick)")
+                    words += 1
+                    if got == want.text { wordsSame += 1 } else { XCTFail("tick \(tick): the shift's words \(String(describing: got)), Node's \(String(describing: want.text))") }
+                }
+                let want = ref.marks.first(where: { $0.tick == tick }).flatMap { FareMark.parse($0.marks) }
+                XCTAssertTrue(Self.alike(core.fareMarks(), want), "tick \(tick): the stop's mark")
+                if want != nil { marked += 1 }
+            }
+        }
+        let fares = events.filter { $0.event.type == "fare" }
+        print("JSC shift replay: \(ref.ticks) ticks; first divergence at tick \(firstDivergence.map(String.init) ?? "none"); worst position error \(worstPosition) m (first 10 s: \(worstEarly) m); fares: \(fares.map { "\($0.tick) \($0.event.phase ?? "") \($0.event.trip ?? "")" }.joined(separator: ", ")); words compared at \(words) samples (\(wordsSame) the same), the mark at \(marked)")
+        XCTAssertEqual(sample, ref.frames.count)
+        XCTAssertLessThan(worstEarly, 1e-6, "the first ten seconds drive the same under JavaScriptCore")
+        // the first ride is booked in the first second, under both engines alike
+        let firstBooking = try XCTUnwrap(fares.first, "a ride was booked")
+        XCTAssertEqual(firstBooking.tick, ref.events.first { $0.event.type == "fare" }?.tick)
+        XCTAssertEqual(firstBooking.event.phase, "booked")
+        XCTAssertEqual(firstBooking.event.trip, "vision-1")
+        XCTAssertEqual(firstBooking.event.manual, false)
+        XCTAssertNotNil(firstBooking.event.pickup)
+        XCTAssertNotNil(firstBooking.event.drop)
+        XCTAssertTrue(phases.isSuperset(of: [FarePhase.none, FarePhase.pickup, FarePhase.drop, FarePhase.complete]), "\(phases)")
+        XCTAssertTrue(riders.isSuperset(of: [.boarding, .boarded, .exiting]), "the rider got in and out: \(riders)")
+        if firstDivergence == nil {
+            // the same shift: every event, the words and the wallet as Node has them
+            XCTAssertEqual(events.map(\.tick), ref.events.map(\.tick))
+            XCTAssertEqual(events.count, ref.events.count)
+            for (got, want) in zip(events, ref.events) {
+                XCTAssertTrue(Self.same(got.event, want.event), "tick \(want.tick): \(got.event), Node's \(want.event)")
+            }
+            XCTAssertEqual(words, ref.texts.count)
+            XCTAssertEqual(marked, ref.marks.count)
+            XCTAssertTrue(TrafficTests.same(core.frame.values, ref.final), "the shift ends where Node's does")
+            XCTAssertEqual(core.fareText(), ref.finalText)
+            XCTAssertEqual(kept, ref.kept)
+        } else {
+            XCTAssertLessThan(worstPosition, 25, "a last-bit divergence stays a nudge, not a different drive")
+        }
+        // two rides paid, each in full, and the device told to keep the wallet under the game's own key
+        let paid = fares.filter { $0.event.phase == "paid" }
+        XCTAssertEqual(paid.count, 2)
+        for ride in paid { XCTAssertEqual(ride.event.amount, ride.event.quote, "\(ride.event.trip ?? "") paid in full") }
+        let total = paid.compactMap(\.event.amount).reduce(0, +)
+        XCTAssertEqual(core.frame.shiftCents, Int(total))
+        XCTAssertEqual(core.frame.shiftRides, 2)
+        XCTAssertEqual(kept[Self.tripsKey], "2")
+        XCTAssertNotNil(kept[Self.walletKey])
+
+        // the next shift takes the wallet up from what the device kept
+        let next = try core.startShift(kept: kept)
+        XCTAssertEqual(next.wallet, ShiftInfo.Wallet(cents: Int(total), rides: 2))
+        if firstDivergence == nil {
+            XCTAssertEqual(next.wallet, ref.again.wallet)
+            XCTAssertTrue(TrafficTests.same(core.frame.values, ref.again.frame))
+        }
+        XCTAssertEqual(core.frame.shiftCents, Int(total))
+        XCTAssertEqual(core.fareText()?.shift.total, FareHUD.dollars(Int(total)))
+        XCTAssertEqual(core.fareText()?.shift.rides, "2 rides")
+        // (an unreadable record is no record: a new wallet)
+        XCTAssertEqual(try core.startShift(kept: [Self.walletKey: "{not json"]).wallet.cents, 0)
+    }
+
+    /// The drive's loop runs a shift: the plan starts one, the dashboard has its words, the fare
+    /// button gives the ride in hand up (its rider never boards, nothing is paid), what the device
+    /// keeps is the shift's, and a new plan ends it. A core without traffic drives the sightseeing
+    /// drive instead.
+    func testTheLoopRunsAShiftWithItsFareButton() throws {
+        let core = try makeCore()
+        let slice = try SliceData.load(Paths.slice)
+        let loop = DriveLoop(core: core, slice: slice, eye: TrafficTests.eye, plan: .shift)
+        XCTAssertEqual(loop.plan, .shift)
+        XCTAssertNotNil(core.shift, "the plan starts a shift")
+        var inputs = TrafficTests.cruising()
+        let dt = core.info.dt
+        var step = loop.standing()
+        XCTAssertEqual(step.hud?.fare?.shift.total, "$0.00")
+        XCTAssertNil(step.hud?.fare?.note, "the game's line for its Ride Along driver with no ride is left out")
+        // the assisted driver asks for its own ride: booked in the first second
+        var booked: DriveEvent?
+        for _ in 0..<120 where booked == nil {
+            step = loop.advance(dt: dt, inputs: inputs, pace: .tick(away: false))
+            booked = step.events.first { $0.type == "fare" && $0.phase == "booked" }
+        }
+        let ride = try XCTUnwrap(booked, "the assisted driver booked a ride")
+        XCTAssertEqual(ride.trip, "vision-1")
+        XCTAssertEqual(ride.manual, false)
+        XCTAssertEqual(loop.kept[Self.tripsKey], "1", "the trips booked, for the device to keep")
+        XCTAssertTrue(step.frame.fareInHand)
+        XCTAssertEqual(step.frame.farePhase, FarePhase.pickup)
+        XCTAssertEqual(step.frame[.fareQuote], ride.quoteCents ?? -1)
+        // (the dashboard at once: the way to the rider, the trip meter's quote, the button to give it
+        // up; and VoiceOver hears the fare's line)
+        let fare = try XCTUnwrap(step.hud?.fare, "the dashboard has the fare")
+        XCTAssertEqual(fare.meter?.label, "Fare offered")
+        XCTAssertEqual(fare.meter?.price, FareHUD.dollars(Int(ride.quoteCents ?? 0)))
+        XCTAssertEqual(fare.button, "Cancel fare")
+        XCTAssertTrue(fare.buttonActs)
+        XCTAssertNotNil(fare.direction)
+        XCTAssertEqual(fare.note, "Pick up the waiting rider")
+        XCTAssertTrue(step.spoken.contains("Pick up the waiting rider"), "\(step.spoken)")
+
+        // the fare button gives it up: no rider, no money
+        step = loop.advance(dt: dt, inputs: inputs, commands: [.fare], pace: .tick(away: false))
+        XCTAssertTrue(step.events.contains { $0.type == "fare" && $0.phase == "cancelled" && $0.trip == "vision-1" }, "\(step.events.map(\.type))")
+        XCTAssertFalse(step.frame.fareInHand)
+        XCTAssertEqual(step.frame.shiftCents, 0)
+        XCTAssertNotNil(step.hud?.fare)
+        XCTAssertNil(step.hud?.fare?.meter, "no trip meter without a ride")
+
+        // the E key and the controller's X ask (the assisted driver's own ask comes a second later)
+        inputs.assist.moving = false
+        step = loop.advance(dt: dt, inputs: inputs, commands: [.askFare], pace: .tick(away: false))
+        XCTAssertTrue(step.events.contains { $0.type == "fare" && $0.phase == "booked" && $0.trip == "vision-2" }, "asked for by the key")
+        XCTAssertEqual(loop.kept[Self.tripsKey], "2")
+
+        // a new plan ends the shift
+        step = loop.advance(dt: dt, inputs: inputs, commands: [.start(.cruise)], pace: .tick(away: false))
+        XCTAssertNil(core.shift)
+        XCTAssertNil(step.hud?.fare)
+        XCTAssertEqual(step.frame.farePhase, FarePhase.none)
+        // and the next shift keeps counting the trips from what the loop kept
+        step = loop.advance(dt: dt, inputs: inputs, commands: [.start(.shift)], pace: .tick(away: false))
+        XCTAssertNotNil(core.shift)
+        for _ in 0..<120 { step = loop.advance(dt: dt, inputs: TrafficTests.cruising(), pace: .tick(away: false)); if step.frame.fareInHand { break } }
+        XCTAssertEqual(loop.kept[Self.tripsKey], "3", "a trip's id is new to the wallet across shifts")
+
+        // without the street's traffic, the shift is the sightseeing drive
+        let quiet = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice)
+        let plain = DriveLoop(core: quiet, slice: slice, eye: TrafficTests.eye, plan: .shift)
+        XCTAssertEqual(plain.plan, .cruise)
+        XCTAssertNil(quiet.shift)
+        XCTAssertNil(plain.standing().hud?.fare)
+    }
+
+    /// The marks and the money as the kit reads and writes them.
+    func testTheMarksAndTheDollarsReadAsTheGameWritesThem() throws {
+        let ref = try reference()
+        let sample = try XCTUnwrap(ref.marks.first { $0.marks.count > FareMark.stopFields.count }, "a mark with chevrons")
+        let mark = try XCTUnwrap(FareMark.parse(sample.marks))
+        XCTAssertEqual(mark.chevrons.count, Int(sample.marks[FareMark.stopFields.count - 1]))
+        XCTAssertEqual(mark.stop.x, sample.marks[1])
+        XCTAssertEqual(mark.chevrons.last?.scale, sample.marks.last)
+        XCTAssertNil(FareMark.parse([]), "no stop to make for")
+        XCTAssertNil(FareMark.parse(Array(sample.marks.dropLast())), "a row cut short")
+        XCTAssertEqual(FareHUD.dollars(1853), "$18.53")
+        XCTAssertEqual(FareHUD.dollars(5), "$0.05")
+        XCTAssertEqual(FareHUD.dollars(0), "$0.00")
+        XCTAssertEqual(FareHUD.dollars(-299), "−$2.99")
+        XCTAssertEqual(FareHUD.Summary(label: "Shift total", total: "$104.62", rides: 4, cents: 10_462).line, "4 rides this shift, $104.62")
+        XCTAssertEqual(FareHUD.Summary(label: "Shift total", total: "$18.53", rides: 1, cents: 1853).line, "1 ride this shift, $18.53")
+        // (every paid ride's words are the game's: "Fare paid · $18.53 of $18.53")
+        let paid = try XCTUnwrap(ref.events.first { $0.event.phase == "paid" })
+        XCTAssertEqual(paid.event.amount, 1853)
+        let paidAt = paid.tick
+        let after = ref.texts.first { $0.tick > paidAt }
+        XCTAssertEqual(after?.text?.note, "Fare paid · $18.53 of $18.53")
+    }
+
+    /// What a booking costs: the game's dispatch looks over the course's streets for a ride, once a
+    /// minute of the cab's time while it has none. Printed for the README; held only loosely here.
+    func testABookingTiming() throws {
+        let jit = ProcessInfo.processInfo.environment["JSC_useJIT"] ?? "default"
+        let core = try makeCore()
+        try core.startShift()
+        var times: [Double] = [], bookings: [(tick: Int, ms: Double)] = []
+        for tick in 0..<2_800 {
+            let t0 = DispatchTime.now().uptimeNanoseconds
+            core.step(Self.guided)
+            _ = core.pose(alpha: 0.5, dt: 1.0 / 90.0)
+            _ = core.trafficPoses()
+            _ = core.peoplePoses()
+            let events = core.takeEvents()
+            let ms = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
+            times.append(ms)
+            if events.contains(where: { $0.type == "fare" && $0.phase == "booked" }) { bookings.append((tick, ms)) }
+        }
+        let sorted = times.sorted()
+        func f(_ v: Double) -> String { String(format: "%.2f", v) }
+        print("JSC shift tick (JIT \(jit)): median \(f(sorted[sorted.count / 2])) ms, p99 \(f(sorted[sorted.count * 99 / 100])) ms, worst \(f(sorted.last ?? 0)) ms; a booking's tick: \(bookings.map { "tick \($0.tick) \(f($0.ms)) ms" }.joined(separator: ", "))")
+        XCTAssertFalse(bookings.isEmpty, "a ride was booked")
+        XCTAssertTrue(bookings.allSatisfy { $0.ms < 1000 }, "a booking takes well under a second")
+    }
+}
+
+extension FareTests.Reference.Event {
+    init(tick: Int, event: DriveEvent) {
+        self.tick = tick
+        self.event = event
+    }
+}

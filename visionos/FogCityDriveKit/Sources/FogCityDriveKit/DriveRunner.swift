@@ -59,7 +59,9 @@ public final class DriveRunner: @unchecked Sendable {
     public private(set) var race: RaceInfo?
     /// How the race ended, from the line until the next start.
     public private(set) var result: RaceResult?
-    /// What the device keeps between races (DriveLoop.kept).
+    /// How the taxi shift ended, from its end until the next start (DriveLoop.shiftSummary).
+    public private(set) var shiftSummary: FareHUD.Summary?
+    /// What the device keeps between races and shifts (DriveLoop.kept).
     public private(set) var kept: [String: String] = [:]
     public private(set) var plan: DrivePlan = .cruise
     /// Seconds the drive has run (DriveLoop.time).
@@ -86,6 +88,7 @@ public final class DriveRunner: @unchecked Sendable {
         var late: Double
         var race: RaceInfo?
         var result: RaceResult?
+        var shiftSummary: FareHUD.Summary?
         var kept: [String: String]
         var plan: DrivePlan
         var time: Double
@@ -197,7 +200,7 @@ public final class DriveRunner: @unchecked Sendable {
 
     private func snapshot(_ loop: DriveLoop, _ step: DriveLoop.Step, due: Double, cut: Bool, cost: Double, late: Double = 0) -> Tick {
         Tick(step: step, due: due, cut: cut || step.restarted || step.events.contains { $0.type == "recover" }, cost: cost, late: late,
-             race: loop.core.race, result: loop.result, kept: loop.kept, plan: loop.plan, time: loop.time, eye: loop.presenter.rig.eye)
+             race: loop.core.race, result: loop.result, shiftSummary: loop.shiftSummary, kept: loop.kept, plan: loop.plan, time: loop.time, eye: loop.presenter.rig.eye)
     }
 
     private func run(make: () throws -> DriveLoop, started: DispatchSemaphore) {
@@ -297,6 +300,7 @@ public final class DriveRunner: @unchecked Sendable {
     private func adopt(_ tick: Tick) {
         race = tick.race
         result = tick.result
+        shiftSummary = tick.shiftSummary
         kept = tick.kept
         plan = tick.plan
         time = tick.time

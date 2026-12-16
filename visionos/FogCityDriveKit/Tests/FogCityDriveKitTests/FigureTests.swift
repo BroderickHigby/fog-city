@@ -321,7 +321,8 @@ final class FigureTests: XCTestCase {
         try core.populate(people: try String(contentsOf: Paths.people, encoding: .utf8))
         let info = try XCTUnwrap(core.figures())
         XCTAssertEqual(info.count, 606)
-        XCTAssertEqual(info.looks.count, 606)
+        // (the residents, then the 997 riders a taxi fare's dispatch may send, by their ids' order)
+        XCTAssertEqual(info.looks.count, 606 + 997)
         XCTAssertEqual(info.shapes, ref.shapes, "the body shapes the scene's figure file has")
         XCTAssertEqual(info.walk, ref.walk)
         XCTAssertEqual(info.clips.map(\.name), ref.clips.map(\.name))
@@ -330,7 +331,7 @@ final class FigureTests: XCTestCase {
         XCTAssertEqual(info.view, PeopleInfo.View(lod0M: 70, farM: 175, caps: [56, 170]))
         XCTAssertEqual(info.slots.count, ref.slots)
         XCTAssertTrue(info.palette.count > 100 && info.palette.allSatisfy { $0.count == ref.slots && $0.allSatisfy { $0.hasPrefix("#") && $0.count == 7 } })
-        for index in 0..<info.count {
+        for index in 0..<info.looks.count {
             let look = try XCTUnwrap(info.look(of: index))
             XCTAssertTrue(look.shape >= 0 && look.shape < info.shapes.count && look.palette >= 0 && look.palette < info.palette.count, "person \(index)")
             XCTAssertTrue(look.height > 0.85 && look.height < 1.1 && look.phase >= 0 && look.phase < 4.5, "person \(index)")

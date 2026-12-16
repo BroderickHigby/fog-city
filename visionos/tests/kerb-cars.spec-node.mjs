@@ -385,7 +385,7 @@ test('the core\'s lookup of kerb cars is the game\'s: the same cars meet the cab
   const racing = along('the race', true);
   assert.ok(racing.met < free.met, `fewer on the race's street (${racing.met} for ${free.met})`);
   console.log(`kerb cars met along the route: at ${free.met} of ${Math.floor(slice.drive.to / 3 + 1) * 3} places in a free drive (${free.most} cars at once at most), at ${racing.met} in the race`);
-  assert.deepEqual(KERB, { cellM: 20, meetM: 11, othersM: 7 });
+  assert.deepEqual(KERB, { cellM: 20, meetM: 11, othersM: 7, standingPadM: 3 });
 });
 
 test('the assisted drive touches no kerb car, and stops past the line where the game would book a fare\'s stop: at a free kerb, else beside the row', () => {

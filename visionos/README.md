@@ -160,7 +160,8 @@ Only rendering, head tracking, comfort and native input live in Swift.
 - **Controls.** Assisted (default): the game's Ride Along driver steers and keeps to the lane;
   you pick 20/30/40 mph, go/stop and lane changes by look and pinch. Look and pinch: hold the
   dashboard's gas, brake, left and right. Game controller: the web game's pad mapping; Menu
-  pauses, Options recenters, Y puts the taxi back. A keyboard drives as in the browser.
+  pauses, Options recenters, Y puts the taxi back, and in a taxi shift X asks for a ride (the
+  game's button 2). A keyboard drives as in the browser, E asking for a ride.
 - **Comfort.** Reduce Motion (follows the system setting, can be forced) keeps the view level
   even in a crash and removes suspension heave; an optional vignette narrows the view in hard
   turns and braking. A crash fades rather than tumbling the view. Nothing moves your head.
@@ -168,10 +169,12 @@ Only rendering, head tracking, comfort and native input live in Swift.
   a pause, each turn once when its line first shows ("Left, 170 m"), a corner's brake call
   ("Brake, 160 m"; when a turn's first line is the brake call, whose side the dashboard shows
   only by its arrow, the side is said too: "Brake, Left, 230 m"), the way back to the course,
-  the NOS hint, and the result at the line ("1st of 4, 114.7 seconds, You earned $1,000"). The
-  panel's hold buttons carry their names as labels.
-- **Pause and exit.** Pause card with Resume, Drive again, Recenter and End drive; the Digital
-  Crown also leaves the immersive space.
+  the NOS hint, and the result at the line ("1st of 4, 114.7 seconds, You earned $1,000"). In a
+  taxi shift each of the fare's lines is said when it first shows ("Pick up the waiting rider",
+  "Drop off on Bay Street", "Fare paid, $18.53 of $18.53"), and the shift's end ("4 rides this
+  shift, $104.62, Shift total $104.62"). The panel's hold buttons carry their names as labels.
+- **Pause and exit.** Pause card with Resume, Drive again (New shift in a shift), Recenter and
+  End drive; the Digital Crown also leaves the immersive space.
 - **Sound.** The electric taxi's soft hum and tyre noise from the game's own powertrain mix,
   Bay FM's playlist through a light car-radio filter, and the guide's landmark lines.
 - **What the cab strikes.** The web game's own recordings (`public/audio`: a tyre tapping,
@@ -391,7 +394,9 @@ Only rendering, head tracking, comfort and native input live in Swift.
   walking cycle (`lookOf`, with the game's wardrobe, runners' kit, street prints and
   silhouettes). `tools/game-figures.mjs` follows it with those same modules (the view is a
   page file, so its lines are under a drift guard) and the people's record carries the
-  result: 8 body shapes, 303 palette rows of ten colours, a look a person. The game poses the
+  result: 8 body shapes, 411 palette rows of ten colours, a look a person, and a look for
+  each of the 997 riders a taxi fare's dispatch may send (below; 108 of the palette rows are
+  theirs alone). The game poses the
   figure in its vertex shader from animation textures and colours it there by palette row;
   RealityKit on visionOS has neither a custom vertex shader nor a colour an instance. So
   `export-scene.mjs` bakes the figure's frames with the game's own decoder (`VatData`): the
@@ -422,9 +427,9 @@ Only rendering, head tracking, comfort and native input live in Swift.
   shown: 20, 6 and 8 a second for walk, idle and talk), the dive of someone leaping clear
   (they are moved aside as the game moves them, walking), wet looks, the view's cull to what
   its camera sees (a headset looks every way, so the list is all round the cab). Then the
-  dogs, the pigeons, the vendors' bags, the walkers' turning to look at a horn, the fares
-  hailing from the kerb, the people at the crosswalks (`promenade/crosswalks.mjs`), the
-  neighbourhood's own walkers and the race's spectators.
+  dogs, the pigeons, the vendors' bags, the walkers' turning to look at a horn, a fare's
+  rider's wave and seat (Taxi shifts, below), the people at the crosswalks
+  (`promenade/crosswalks.mjs`), the neighbourhood's own walkers and the race's spectators.
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`): 3.6 kg
   each, sent skidding by the car through the game's own collision (`src/sim/car.ts`
@@ -437,6 +442,48 @@ Only rendering, head tracking, comfort and native input live in Swift.
   still), and the app draws the game's cone model (`public/models/traffic-cone.glb`, 346
   triangles, exported as `traffic-cone.fcm`) turned and tipped as the game turns it
   (`ConePose`). Neither reference drive touches them.
+- **Taxi shifts.** The launcher's third drive: the web game's fares along the waterfront, from
+  the Ferry Building on. The game books a ride with its own dispatch (`city-dispatch.mjs`
+  `createCityDispatch`) over the streets it can reach; here those are the course's own 31
+  streets (`fare-session.mjs` `courseStreets`), over which it books the same rides on the
+  slice as on its whole city (138 of 156 asks along the course, the rest finding none on the
+  course's streets: 200 to 1,742 m). The ride is the game's: `journey.mjs` `startFare` and
+  `updateFare` (a pickup deadline, then the drop's), `taximeter.mjs` (the quote, $12.50 and
+  1.25 ¢ a metre, the allowance, the signs' seconds for the guided driver, the price after
+  blows and lateness, 50 ¢ a second; the wallet under the game's own key, booked at once
+  where there are no Web Locks, as in JavaScriptCore), `fare-kerb.mjs` `kerbFree` (a stop is
+  booked clear of the kerb's parked cars, against the neighbourhood's cars the core carries),
+  the rider from the game's promenade crowd (`crowd.mjs`: a resident who hails from the
+  pavement, or one of the 997 the dispatch sends, walking to the stop and vaulting into the
+  open cab's front seat as `vehicle.js` seats them for the cab the app draws, out again at the
+  drop). The glue that ties them in `main.js` (acceptHail, bookTrip, changeLeg, requestRider,
+  toggleFare, the pull-over beside someone hailing, the step's order) and the dashboard's
+  words (`instruments.js` paint, the trip and shift meters, `markers.js` and `fare-arrows.mjs`
+  for the stop's mark) are page code, so `core/fare-session.mjs` follows them line for line
+  under a drift guard. With the assisted driver the cab asks for its own rides, as the
+  game's Ride Along does, and drives them; by hand, Find a fare on the panel (E, or a
+  controller's X) asks, stopping beside someone hailing books their ride, and Cancel fare
+  gives the ride in hand up. The app's own limits: rides only over the course's streets, no
+  stop within 60 m of the drive's far end, and a guided cab that finds no more rides drives on
+  to the course's stop past the line, where the shift ends once the last rider is out and
+  paid; the end card has the shift's rides and money and the wallet's total. What the device
+  keeps (the wallet, and the trips the app has booked, so a trip's id is new to the wallet)
+  travels in the "store" events with the race's record. A shift needs the street's traffic
+  (`-traffic NO` drives the sightseeing drive instead).
+  The tests hold it to the game: the same shift on the slice and on the game's whole city,
+  with the game's own crowd on its page's kerbs, is the same on every tick (14,969 ticks: the
+  frames, the fares' events, the traffic, the crowd, the rider, the words and the marks); a
+  whole guided shift at the game's guide pace (23.8 m/s, 9 min 55 s) books 4 rides of 482 to
+  1,551 m, picks up and sets down each rider with the cab stood at the stop, and is paid every
+  one in full ($104.62), 2 of them hailed from the pavement, every stop clear of the kerb's
+  cars; by hand, a ride asked for, driven, struck and late is paid the game's price, one given
+  up pays nothing and its rider gets out; and the bundle runs the shift as the module does.
+  The pace stays the player's: the app's paces are 20, 30 and 40 mph, and the game's deadline
+  is for its guide's 53 mph: at 30 mph two rides of a shift came in 10 s late ($5.00 and
+  $4.85 off), and on one of them the guided cab, passing a queue on its right on Bay St as the
+  queue's first car turned right across it, took a 1.7 m/s knock ($2.99): the game's passing
+  rule and the game's traffic. A booking costs a tick 18 to 29 ms without a JIT in Node (a tick is 5.5 ms
+  there), once a ride.
 - **Credits.** The launcher shows the map notice the web game's menu always shows ("Map data
   © OpenStreetMap contributors (ODbL)") and a Credits button. The list behind it is the game's
   own: `tools/credits.mjs` runs the menu's renderer (`waterfront/credits/render.mjs`) over the
@@ -452,7 +499,7 @@ pnpm install
 node visionos/tools/export-slice.mjs          # re-export the slice after a game change
 node visionos/tools/build-core.mjs            # rebuild DriveCore.js after a game change
 node visionos/tools/export-people.mjs         # make the pavements' people again after the game's crowd or its page's kerbs change (about 10 s)
-node visionos/tools/export-reference.mjs      # re-record the reference drives and race the Swift tests replay
+node visionos/tools/export-reference.mjs      # re-record the reference drives, race and taxi shift the Swift tests replay
 node visionos/tools/capture-race-art.mjs      # re-capture the bottle's atlas and the finish banner after the game's drawing code changes (headless Chromium, a few seconds)
 node visionos/tools/capture-contact-synth.mjs # re-render the sign's knock after the game's voices.js changes (headless Chromium, 2 s)
 node visionos/tools/export-scene.mjs          # export the scene the app draws, the people's figures with it (about 20 s)
@@ -478,7 +525,8 @@ as the race's cars, is picked up by the next build. Launch arguments
 the game's race test driver at the wheel, again and again. `-simThread NO` runs the game's code
 inside the frame that draws it instead of on its own thread. `-traffic NO` drives a street
 without the game's moving traffic. `-people NO` leaves the pavements empty, and
-`-racePeople YES` walks the people beside the race too. `-kerbWhole NO` leaves the kerb cars nearest the cab as the
+`-racePeople YES` walks the people beside the race too. With `-autodrive YES`, `-autoshift YES`
+runs taxi shifts with the assisted driver instead of the race. `-kerbWhole NO` leaves the kerb cars nearest the cab as the
 scenery's box cars instead of whole car models. `-cityDrawM 1500` and
 `-sceneryDrawM 300` draw the city's blocks and the street scenery within that many metres of the
 cab instead of the exports' own 2,500 m and 450 m.
@@ -665,7 +713,19 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     every body shape, a triangle one colour; the scene's file and record are today's bake;
     those in sight are the view's own list over 4,200 ticks (a plain rewrite of its lines
     beside the core), within its two caps in a crowd, a leap drawn aside and up; and the
-    bridge hands the app the same.
+    bridge hands the app the same;
+  - taxi shifts (`fares.spec-node.mjs`): smoothstep is three's; the cab drawn seats its rider
+    as `vehicle.js` does and the people are made for it; the dispatch over the course's
+    streets books the slice's rides as on the whole city; a whole guided shift (riders picked
+    up and set down at their stops, every ride paid in full, every stop clear of the kerb's
+    cars, the rider first in sight with their own look, the marks and chevrons the game's,
+    the words the game's, the loop's end after the last ride paid); the vault's timing; the
+    same shift on the game's whole city tick for tick; by hand (asked, struck, late, given
+    up; pulling over beside someone hailing); a slow cruise late at the game's price and a
+    second shift taking up the wallet; empty pavements; the bundle through the bridge. A drift
+    guard pins the lines of `main.js`, `instruments.js`, `markers.js`, `fare-arrows.mjs`,
+    `crowd.mjs`, `promenade/index.js` and `taximeter.mjs` the session follows, and the loop's
+    end-of-shift rule in Swift.
 - **Hosted Intel Mac** (macOS 26 and macOS 15, two jobs, so that either image GitHub hands
   out compiles the Swift): `swift test` of FogCityDriveKit without RealityKit, a
   JIT-off timing run, and a type-check of the kit and the app against the visionOS SDK. The
@@ -739,7 +799,13 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   read as Node baked it (clips, both levels, sampled frames to the vertex, a colour a
   triangle, a cut-short file refused); people on their way between two ticks; and everyone's
   look and those in sight as Node has them, handed on by the loop, with the pavements empty
-  beside a race when asked.
+  beside a race when asked. The taxi shift's (`FareTests`): its numbers are the bundle's; the
+  reference shift (four minutes through its second ride paid) replayed against Node's frames,
+  events, words and marks, and the next shift taking up the wallet the device kept; the
+  drive's loop running a shift with its fare button (booked, given up, asked for by the key,
+  a new plan ending it, the trips counted across shifts, no shift without traffic); the
+  marks and dollars read as the game writes them; and what a booking costs a tick (also with
+  the JIT off).
 - **Hosted Apple silicon Mac** (macOS 26 or 15, no signing)
   - `swift test` of FogCityDriveKit: the reference drive replayed in Apple's JavaScriptCore
     against Node's frames, tick timing (also with the JIT off), rig, clock, controls, comfort,
@@ -753,11 +819,11 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
 
 ### Results so far (Dec 15, 2026)
 
-- Node checks: 148 of 148 pass with the whole opening course, the contact sounds, the sign's
+- Node checks: 160 of 160 pass with the whole opening course, the contact sounds, the sign's
   knock, the credits, the game's own street props, the street's furnishings, the kerb-parked
   cars, the neighbourhood's kerb cars and the nearest of them drawn whole, the traffic with
-  its stop lamps, the work zone's cones and the people on the pavements with their figures
-  in the core; every export is fresh. With
+  its stop lamps, the work zone's cones, the people on the pavements with their figures and
+  the taxi shift's fares in the core; every export is fresh. With
   the neighbourhood's 1,123 kerb cars standing, the race runs to its line with its street clear and no kerb car
   shoved, and the assisted drive is the bare drive to route metre 4,841, touches no kerb car
   and stops beside the row parked at the finish. On the
@@ -843,6 +909,17 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   people over takes 0.35 to 0.42 s. With the JIT a tick is 3.1 and 2.6 ms. That is why the
   app leaves the pavements empty beside the race unless asked, and why the headset's own
   numbers matter most here.
+- Both hosted Intel Macs again, at commit 90a13fd, 04:40 to 04:57 UTC on Dec 16: the people's
+  figures (`People.swift`, `FigureBuilder`, `PeopleFigures` and the wiring in `DriveSession`)
+  compiled first time; the kit's 113 tests pass on both, 3 skipped, and the type-check of the
+  kit and every app source passes. `FigureTests` reads the 10 MB figure file as Node baked it
+  and plays each person's clip as the game's view does. Those in sight are the same people in
+  the same tiers as under Node, each within a millionth of a metre (never to the last bit, on
+  either Mac). With the JIT off, and now listing those in sight every tick: a tick among
+  traffic and people is median 11.4 ms on macOS 15 and 17.1 ms on macOS 26 (a slower machine
+  this run: its plain tick was 1.9 ms against 1.3), 17.5 and 27.9 ms on Marina Blvd, and a
+  race tick among them with 3 rivals 18.3 and 26.4 ms. The figures themselves have been
+  compiled and type-checked only: no Mac that was handed out can draw them.
 - The older Mac results below are from the course as it was cut at Pier 39.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
   VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped
@@ -987,6 +1064,20 @@ The cloud cannot measure or judge these:
     The three cones by the kerb just past the start (on the right, 40 m on) have never been
     seen at all: that each stands on the road, slides and tips over when struck and lies where
     it stops, and whether its one pose a tick looks steppy as it skids.
+15. **Taxi shifts** have never been seen or played. Pick Taxi shift in the launcher (or
+    `-autostart YES -autodrive YES -autoshift YES` for shifts with the assisted driver, again
+    and again). First the cost: a booking is one long tick a ride (18 to 29 ms without a JIT
+    in Node; the five-second log line's worst tick shows it on the headset), on top of the
+    people's tick; say whether the drive hitches when a ride is booked. Then the ride: the
+    rider is one of the people at the kerb, walks to the cab when it stands at the stop and
+    vanishes into it (the game vaults them into the front seat beside the driver; the app
+    has no seated rider yet), and steps out at the drop; say whether the rider can be picked
+    out among the others, and whether stopping beside them by hand is easy with look and pinch
+    and with a controller. The dashboard has the game's words (the way to the stop and the
+    turn before it, the rider's line, the trip meter, the shift's total) and the fare button
+    under the panel's driving buttons: say whether they read at a glance while driving and
+    whether VoiceOver's lines come at the right moments. The stop's mark and chevrons are not
+    drawn yet, so the stop is found by the dashboard's arrow and metres only.
 
 ## Street scenery from the running game
 
@@ -1127,6 +1218,20 @@ lamps of those drawn whole,
 the driver seated in one of the Marina's two show cars, people (a shoved parked car stops
 short of anyone near it in the game; this street has no one yet), driving into the water, night
 lighting, and the city beyond about 1.1 km of the route (only the landmarks stand out there).
+Taxi shifts, as far as they go (the next push draws the first two): the stop's mark (the
+ring, disc, column of light and beacon of `markers.js`) and the chevrons along the streets to
+it are worked out by the core as the game places them, but not drawn; the rider is not seated
+in the cab while aboard, nor waves while hailing; a dispatched rider on empty pavements
+(`-people NO`) is never drawn, as the game's are not without its crowd. The game's default
+taxi since Dec 13 is the four-seat crossover (`cab-cross-open-web.glb`, 162,000 triangles, its
+rider in by the rear right door and out over the side), while the app draws the two-seat open
+cab (`cab-open.glb`), whose rider vaults into the front seat beside the driver: the crowd is
+made for the cab drawn (`tools/cab-model.mjs` reads its seats as `vehicle.js` does), so moving
+to the crossover is a scene export and a people export. Only rides over the course's streets
+are booked: the game's ride on to Golden Gate Park after its opening race (`marina-fare.mjs`,
+8.6 km, 7.8 km of it off the slice) needs about twice the city the app carries. The race's
+prize does not go into the taxi wallet, where the game's does.
+
 Shader effects of the web game (palm leaf translucency, wet roads, window lights) are not
 carried into the scenery's materials. The desk preview's sky is rotated (preview only).
 

@@ -73,6 +73,8 @@ public final class DriveCore {
     public private(set) var race: RaceInfo?
     /// How many people populate(people:) put on the pavements; 0 until then.
     public private(set) var people = 0
+    /// The taxi shift on now (startShift), or nil.
+    public private(set) var shift: ShiftInfo?
 
     /// `traffic`: the street's moving traffic runs (the web game's own, waterfront/traffic.mjs:
     /// traffic() lists its cars), and the assisted drive keeps the game's road rules among it. It
@@ -133,6 +135,7 @@ public final class DriveCore {
     public func reset() {
         frame = DriveFrame(values: DriveCore.doubles(bridge.invokeMethod("reset", withArguments: [])))
         race = nil
+        shift = nil
     }
 
     /// The street's furnishings from the scenery pack's record (the text of scenery.json): its lamp
@@ -145,6 +148,7 @@ public final class DriveCore {
         let count = bridge.invokeMethod("furnish", withArguments: [text])?.toDouble() ?? 0
         frame = DriveFrame(values: DriveCore.doubles(bridge.invokeMethod("frame", withArguments: [])))
         race = nil
+        shift = nil
         return count.isFinite ? Int(count.rounded()) : 0
     }
 
@@ -166,6 +170,7 @@ public final class DriveCore {
         if let error = lastScriptError { throw DriveCoreError.script(error) }
         frame = DriveFrame(values: DriveCore.doubles(bridge.invokeMethod("frame", withArguments: [])))
         race = nil
+        shift = nil
         people = count.isFinite ? Int(count.rounded()) : 0
         return people
     }
@@ -234,6 +239,7 @@ public final class DriveCore {
         if let error = lastScriptError { throw DriveCoreError.script(error) }
         guard let info = try? JSONDecoder().decode(RaceInfo.self, from: Data(text.utf8)) else { throw DriveCoreError.missing("the race (this slice has none)") }
         race = info
+        shift = nil
         frame = DriveFrame(values: DriveCore.doubles(bridge.invokeMethod("frame", withArguments: [])))
         return info
     }
@@ -268,6 +274,56 @@ public final class DriveCore {
     public func chime(count n: Int, rate: Double) -> [Float] {
         let samples = bridge.invokeMethod("chime", withArguments: [n, rate])?.toArray() as? [NSNumber]
         return samples?.map { $0.floatValue } ?? []
+    }
+
+    /// A taxi shift from the start of the drive: the web game's fares (its dispatch, taximeter and
+    /// riders, visionos/core/fare-session.mjs) over the course's streets, with whoever drives. The
+    /// assisted driver asks for its own rides and drives them; driving by hand, requestFare() asks.
+    /// `kept`: what the device remembers between shifts (the web game's localStorage: the wallet
+    /// under its own key, and how many trips the app has booked); a "store" event carries each
+    /// change. Needs the street's traffic (init's `traffic`): throws without it.
+    @discardableResult
+    public func startShift(kept: [String: String] = [:]) throws -> ShiftInfo {
+        lastScriptError = nil
+        let saved = (try? JSONEncoder().encode(kept)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        let text = bridge.invokeMethod("startShift", withArguments: [saved])?.toString() ?? ""
+        if let error = lastScriptError { throw DriveCoreError.script(error) }
+        guard let info = try? JSONDecoder().decode(ShiftInfo.self, from: Data(text.utf8)) else { throw DriveCoreError.missing("the taxi shift") }
+        shift = info
+        race = nil
+        frame = DriveFrame(values: DriveCore.doubles(bridge.invokeMethod("frame", withArguments: [])))
+        return info
+    }
+
+    /// The shift's dashboard lines as the game words them after the last tick; nil outside a shift.
+    public func fareText() -> FareText? {
+        guard shift != nil, let text = bridge.invokeMethod("fareText", withArguments: [])?.toString(), text != "null" else { return nil }
+        return try? JSONDecoder().decode(FareText.self, from: Data(text.utf8))
+    }
+
+    /// The player asks for a ride (the web game's E, or its Find a fare button): the person hailing
+    /// nearby, or one standing near, or the dispatch's. `assisted` while the assisted driver has
+    /// the wheel (the ride's deadline then has the time for the signs it stops at). True when a
+    /// ride was booked; false with one in hand, while a rider gets out, or with none to be had.
+    @discardableResult
+    public func requestFare(assisted: Bool) -> Bool {
+        guard shift != nil else { return false }
+        return (bridge.invokeMethod("requestFare", withArguments: [assisted ? 1 : 0])?.toDouble() ?? 0) > 0.5
+    }
+
+    /// The player gives the ride in hand up (the web game's Cancel fare): it pays nothing, and a
+    /// rider aboard gets out where the cab next stands. True when there was one to give up.
+    @discardableResult
+    public func cancelFare() -> Bool {
+        guard shift != nil else { return false }
+        return (bridge.invokeMethod("cancelFare", withArguments: [])?.toDouble() ?? 0) > 0.5
+    }
+
+    /// The fare's stop and the chevrons to it as the game marks them after the last tick; nil with
+    /// no stop to make for.
+    public func fareMarks() -> FareMark? {
+        guard shift != nil else { return nil }
+        return FareMark.parse(DriveCore.doubles(bridge.invokeMethod("fareMarks", withArguments: [])))
     }
 
     /// Put the car back on the course, rolling (the race's R).

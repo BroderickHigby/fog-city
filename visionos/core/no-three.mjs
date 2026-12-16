@@ -26,3 +26,15 @@ export class Matrix3 extends Inert {}
 export class Matrix4 extends Inert {}
 export class Quaternion extends Inert {}
 export class Euler extends Inert {}
+// The one piece of three.js the drive core runs: waterfront/fare-arrows.mjs takes `smoothstep` at
+// load, to size a fare's chevrons along the street. These are three's own lines
+// (src/math/MathUtils.js), compared with three's over a sweep of values by
+// visionos/tests/fares.spec-node.mjs.
+export const MathUtils = Object.freeze({
+  smoothstep(x, min, max) {
+    if (x <= min) return 0;
+    if (x >= max) return 1;
+    x = (x - min) / (max - min);
+    return x * x * (3 - 2 * x);
+  },
+});

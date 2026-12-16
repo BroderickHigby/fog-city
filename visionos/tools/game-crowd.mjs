@@ -21,6 +21,7 @@ import { roadGround } from '../../waterfront/crossings/streets.mjs';
 import { CURB_BASE_LIFT } from '../../waterfront/curbs.mjs';
 import { createPresidioSite, curbRoads } from '../../waterfront/presidio-frontages/site.mjs';
 import { spawnCab } from '../../waterfront/journey.mjs';
+import { cabSeats } from './cab-model.mjs';
 
 const root = new URL('../../', import.meta.url);
 const squash = (text) => text.replace(/\s+/g, ' ').trim();
@@ -146,9 +147,12 @@ export async function gameCrowd(loaded, { traffic = [] } = {}) {
     const street = harborGrade.wrapRoadside(createRoadside(scene, route, world, curbs, roads));
     await new Promise((done) => setImmediate(done));
     const obstacles = roadsideCircles(route, street, AREAS);
-    // (index.js's own defaults; the cab's seats decide `convertible` and `vaultExit`, which only a
-    // fare's rider reads, and `riderReady` is the cab's own boarding: a drive without fares has none)
-    const options = { obstacles, areas: AREAS, convertible: false, vaultExit: false, riderReady: undefined, density: 1, traffic, curbTop, apronHeight: forecourt.height, deckHeight: southWaterfront.deckHeight, lively: true };
+    // (index.js's own defaults. The cab's seats decide `convertible` and `vaultExit`, which only a
+    // fare's rider reads: cab-model.mjs reads them of the cab the drive draws, as vehicle.js does.
+    // `riderReady` is the page's wait for the rider's skinned body to load: the drive has its
+    // figures before it starts, so its rider never waits for one.)
+    const cab = cabSeats();
+    const options = { obstacles, areas: AREAS, convertible: cab.vaultEntry, vaultExit: cab.vaultExit, riderReady: undefined, density: 1, traffic, curbTop, apronHeight: forecourt.height, deckHeight: southWaterfront.deckHeight, lively: true };
     const make = () => createCrowd(route, world, curbs, options);
     const state = make();
     // No one can stand on Pier 39's platform, the one deck this page does not have.

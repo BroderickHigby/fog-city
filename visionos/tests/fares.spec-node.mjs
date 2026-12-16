@@ -1,0 +1,593 @@
+// The taxi shift: the web game's fares round the drive's cab (visionos/core/fare-session.mjs).
+//
+// The rules are the game's own modules (city-dispatch.mjs, journey.mjs, fare-kerb.mjs,
+// taximeter.mjs, passenger-door.mjs, promenade/crowd.mjs); the glue main.js keeps round them is
+// mirrored in fare-session.mjs and held to main.js's lines by drift-guard.spec-node.mjs. Here the
+// shift itself is held to the game:
+//   the streets    the dispatch over the course's streets books the same rides on the slice as on
+//                  the game's whole city
+//   a shift        with the assisted driver at the game's own pace: riders picked up and set down
+//                  inside the drive, each ride paid in full, the wallet kept, the cab pulled up at
+//                  the end of the course
+//   the game's     the same shift on the game's whole city, with the game's own crowd on its page's
+//   city           kerbs, is the same on every tick
+//   by hand        a ride asked for, one given up, and a pull-over beside someone hailing
+//   what is drawn  the rider among the people in sight, the stop's mark and its chevrons
+//   the bundle     the same through the bridge in a bare JavaScript context
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import * as THREE from 'three';
+import { createDriveCore, FRAME_FIELDS, PEOPLE_ROW, PEOPLE_VIEW, FARE_RIDER_IDS } from '../core/drive-core.mjs';
+import { createBridge, MODES } from '../core/bridge.mjs';
+import { FARES, FARE_PHASES, RIDER_STATES, FARE_MARK, MARK_STOP, MARK_CHEVRON, FARE_WORDS, TRIPS_KEY, courseStreets } from '../core/fare-session.mjs';
+import { MathUtils } from '../core/no-three.mjs';
+import { BUNDLE_FILE } from '../tools/build-core.mjs';
+import { PEOPLE_FILE } from '../tools/export-people.mjs';
+import { SCENERY_DIR } from '../tools/capture-scenery.mjs';
+import { gameCrowd } from '../tools/game-crowd.mjs';
+import { CAB_MODEL, CAB_SEAT_LINES, cabCabin, cabSeats } from '../tools/cab-model.mjs';
+import { FARE_RIDERS } from '../tools/game-figures.mjs';
+import { sliceText, slice, city, wholeCity, snap } from './traffic-city.mjs';
+import { namedParked, parkedIds } from './parked-events.mjs';
+import { createCityDispatch } from '../../waterfront/city-dispatch.mjs';
+import { tourInput, clearFareStop } from '../../waterfront/journey.mjs';
+import { kerbFree } from '../../waterfront/fare-kerb.mjs';
+import { priceFare, quoteRide } from '../../waterfront/taximeter.mjs';
+import { fareArrows } from '../../waterfront/fare-arrows.mjs';
+import { crowdDigest } from '../../waterfront/promenade/crowd.mjs';
+import { VAULT, VAULT_OUT } from '../../waterfront/boarding/script.mjs';
+import { LIVELY } from '../../waterfront/lively-fares/pace.mjs';
+import { DT } from '../../src/sim/contract.ts';
+
+const def = slice.drive;
+const recordText = readFileSync(PEOPLE_FILE('embarcadero'), 'utf8');
+const record = JSON.parse(recordText);
+const manifest = JSON.parse(readFileSync(new URL('scenery.json', SCENERY_DIR('embarcadero')), 'utf8'));
+/** The game's own guide asks for this pace (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 23.8)`). */
+const GAME_PACE = 23.8;
+const WALLET_KEY = 'fog-city-waterfront.wallet.v2';
+const riderName = Object.fromEntries(Object.entries(RIDER_STATES).map(([name, n]) => [n, name]));
+
+/** A drive core on the slice as the app makes it for a shift: traffic, the scenery's furnishings, the people. */
+function shiftCore({ furnish = true, people = true, kept } = {}) {
+  const core = createDriveCore(sliceText, { traffic: true });
+  if (furnish) core.furnish(manifest);
+  if (people) core.populate(recordText);
+  core.startShift({ kept });
+  return core;
+}
+
+/** What the game charges for a ride (taximeter.mjs priceFare), from a 'paid' event's own terms. */
+const priceOf = (paid) => Math.max(0, paid.quote - paid.damageCents - Math.floor(paid.overdue * 50 + 1e-7));
+
+test('the drive core\'s smoothstep is three.js\'s own', () => {
+  const values = [-3, -1e-9, 0, 1e-9, 0.1, 0.25, 1 / 3, 0.5, 0.75, 0.999999, 1, 1.5, 4.99, 5, 5.01, 7, 11.9, 12, 13, 22, 39, 40, 68, 79.5, 80, 81, 107.9, 108, 150, 1e6];
+  const spans = [[0, 1], [5, 12], [7, 22], [12, 40], [12, 68], [80, 108], [3, 3.5], [-2, 9]];
+  let compared = 0;
+  for (const [min, max] of spans) for (const x of values) { assert.equal(MathUtils.smoothstep(x, min, max), THREE.MathUtils.smoothstep(x, min, max), `smoothstep(${x}, ${min}, ${max})`); compared++; }
+  for (let i = 0; i <= 2000; i++) assert.equal(MathUtils.smoothstep(i * 0.0731, 5, 108), THREE.MathUtils.smoothstep(i * 0.0731, 5, 108));
+  assert.ok(compared === values.length * spans.length);
+});
+
+test('the cab the drive draws seats its rider as vehicle.js seats them, and the people are made for it', () => {
+  const vehicle = readFileSync(new URL('../../waterfront/vehicle.js', import.meta.url), 'utf8');
+  for (const line of CAB_SEAT_LINES) assert.ok(vehicle.includes(line), line);
+  assert.ok(vehicle.includes('const cabin = cabNode.userData.cabin;'));
+  // (the two-seat open cab: a front right seat, so its rider vaults in beside the driver and out again)
+  const cabin = cabCabin();
+  assert.equal(CAB_MODEL, 'waterfront/assets/cab/cab-open.glb');
+  assert.ok(cabin.frontRight && cabin.bodyStyle === 'convertible' && cabin.seatCount === 2);
+  assert.deepEqual(cabSeats(cabin), { vaultEntry: true, vaultExit: true });
+  // (the game's present default taxi, the four-seat crossover: in by the rear right door, out over the side)
+  assert.deepEqual(cabSeats(cabCabin('waterfront/assets/cab/cab-cross-open-web.glb')), { vaultEntry: false, vaultExit: true });
+  assert.deepEqual(cabSeats(cabCabin('waterfront/assets/cab/cab.glb')), { vaultEntry: false, vaultExit: false });
+  // (the scene's cab is that model, and the people's crowd was made for its seats: main.js
+  // `convertible: cab.vaultEntry, vaultExit: cab.vaultExit`)
+  const scene = JSON.parse(readFileSync(new URL('../FogCityVision/Resources/Scene/embarcadero/scene.json', import.meta.url), 'utf8'));
+  assert.equal(scene.cab.source, CAB_MODEL);
+  assert.equal(record.source.made.convertible, true);
+  assert.equal(record.source.made.vaultExit, true);
+  const core = shiftCore({ furnish: false });
+  assert.equal(core.crowd.convertible, true);
+  assert.equal(core.crowd.vaultExit, true);
+});
+
+test('the rides are booked over the course\'s own streets, and the game\'s dispatch books the same rides there on its whole city', async () => {
+  const loaded = await city;
+  const core = createDriveCore(sliceText, { traffic: true });
+  const route = core.route;
+  const mine = courseStreets(slice.roads, route, def), theirs = courseStreets(loaded.roads, route, def);
+  // -- the streets: every street of the course that begins inside the drive, in the course's order, none other
+  const ids = route.streets.filter((street) => street.s < def.to).map((street) => street.id);
+  assert.deepEqual(new Set(mine.edges.map((e) => e.id)), new Set(ids));
+  assert.deepEqual(new Set(theirs.edges.map((e) => e.id)), new Set(ids));
+  assert.ok(ids.length >= 25, `${ids.length} streets`);
+  assert.deepEqual(mine.edges.map((e) => [e.id, e.a, e.b, e.name, e.width, e.lanes, e.oneway, e.points]), theirs.edges.map((e) => [e.id, e.a, e.b, e.name, e.width, e.lanes, e.oneway, e.points]),
+    'the slice\'s streets are the city\'s');
+  assert.ok(route.streets.find((street) => street.s >= def.to), 'the route runs on past the drive, where no ride is booked');
+  // -- the game's dispatch over them, from places all along the course: the ride it books on the
+  // whole city (its world, its parked fleet) is the ride it books on the slice
+  const context = await wholeCity();
+  const cityDispatch = createCityDispatch(theirs, context.world, context.parked, { standing: () => [] });
+  const sliceDispatch = createCityDispatch(mine, core.world, core.fleet, { standing: () => [] });
+  const anyStop = () => true;
+  let booked = 0, asked = 0, shortest = Infinity, longest = 0;
+  for (let s = def.start + 2; s < def.to - 40; s += 97) {
+    for (const sequence of [1, 2, 5]) {
+      const at = route.at(s, route.lane(s)), car = { x: at.x, z: at.z, heading: at.heading, speed: 0 };
+      const a = cityDispatch.booking(car, sequence, anyStop, null, false, []), b = sliceDispatch.booking(car, sequence, anyStop, null, false, []);
+      asked++;
+      assert.equal(Boolean(a), Boolean(b), `a ride from metre ${s}, ride ${sequence}`);
+      if (!a) continue;
+      booked++;
+      assert.deepEqual(b.fare, a.fare, `the ride from metre ${s}, ride ${sequence}`);
+      assert.deepEqual(b.route.streets.map((street) => [street.id, street.s]), a.route.streets.map((street) => [street.id, street.s]));
+      assert.equal(b.route.length, a.route.length);
+      // (what it pays is the game's quote for its own streets)
+      assert.deepEqual({ quoteCents: a.fare.quoteCents, allowance: a.fare.allowance }, quoteRide(a.route, a.fare.pickup, a.fare.drop));
+      const metres = Math.abs(a.fare.drop.s - a.fare.pickup.s);
+      shortest = Math.min(shortest, metres); longest = Math.max(longest, metres);
+    }
+  }
+  assert.ok(booked >= asked * 0.8, `${booked} of ${asked} asks found a ride`);
+  assert.ok(shortest > 150 && longest > 1200, `rides of ${shortest.toFixed(0)} to ${longest.toFixed(0)} m`);
+  console.log(`fares: ${ids.length} streets; ${booked} of ${asked} asks along the course booked the same ride on the slice as on the whole city (${shortest.toFixed(0)} to ${longest.toFixed(0)} m)`);
+});
+
+/** The assisted driver's whole shift at the game's pace, on the slice as the app has it; run once for the tests that read it. */
+// (the kerb cars the scenery file carries, each where it was planned: the shift strikes none, so none moves)
+const kerbCars = manifest.kerbCars.cars;
+const kerbCarsIn = (box) => kerbCars.filter((c) => c.x + c.half >= box[0] - 3 && c.x - c.half <= box[2] + 3 && c.z + c.half >= box[1] - 3 && c.z - c.half <= box[3] + 3);
+
+let wholeShift = null;
+function guidedShift() {
+  wholeShift ??= (() => {
+    const core = shiftCore();
+    const route = core.route;
+    const events = [], stored = {}, problems = [], seen = { loopEnds: -1, awaitingPay: false, lastPaid: -1, kerbChecked: 0, states: new Set(), phases: new Set(), riderRows: 0, riderHidden: 0, marks: 0, chevrons: 0, mostChevrons: 0, words: new Set(), signalTicks: 0 };
+    const W = PEOPLE_ROW.length;
+    const LIMIT = 60 * 900;
+    let ticks = LIMIT, was = core.frame();
+    const turns = [];
+    const note = (text) => { if (problems.length < 12) problems.push(text); };
+    for (let tick = 0; tick < LIMIT; tick++) {
+      const f = core.stepAssist({ cruise: GAME_PACE });
+      for (const e of core.takeEvents()) {
+        if (e.type === 'store') stored[e.key] = e.text;
+        else if (['fare', 'door', 'hit', 'recover'].includes(e.type)) events.push({ tick: f.tick, s: f.routeS, speed: f.speed, ...e });
+        // (a booked stop is clear of the kerb's parked cars, by the game's own test on the streets it was booked on: fare-kerb.mjs)
+        // (DriveLoop.swift's own account of a ride set down and not yet paid)
+        if (e.type === 'fare') {
+          if (e.phase === 'arrived') seen.awaitingPay = true; else if (['paid', 'cancelled', 'booked'].includes(e.phase)) seen.awaitingPay = false;
+          if (e.phase === 'paid') seen.lastPaid = f.tick;
+        }
+        if (e.type === 'fare' && e.phase === 'booked') {
+          const fare = core.shift.fare;
+          for (const stop of [fare.pickup, fare.drop]) if (!kerbFree(fare.streetRoute, stop, kerbCarsIn)) note(`tick ${f.tick}: ${e.trip}'s stop at (${stop.x.toFixed(1)}, ${stop.z.toFixed(1)}) reaches a kerb car`);
+          seen.kerbChecked += 2;
+        }
+      }
+      seen.states.add(f.rider); seen.phases.add(f.farePhase);
+      // -- where the headset's loop ends the drive (DriveLoop.swift shiftBusy): stood past the line,
+      // with no ride in hand, none set down unpaid, and no rider at the cab
+      const busy = f.farePhase === FARE_PHASES.pickup || f.farePhase === FARE_PHASES.drop || seen.awaitingPay
+        || ['approaching', 'boarding', 'boarded', 'exiting', 'alighting'].includes(riderName[f.rider]);
+      if (seen.loopEnds < 0 && f.finished && Math.abs(f.speed) < 0.5 && !busy) seen.loopEnds = f.tick;
+      if (f.rider !== was.rider) turns.push([f.tick, riderName[was.rider], riderName[f.rider]]);
+      if (f.waiting === 1) seen.signalTicks++;
+      const p = core.crowd.passenger, rider = riderName[f.rider];
+      // -- the cab holds still while its rider gets in or out (main.js handlingDoor: the brake, no gas, no wheel)
+      if (rider === 'boarding' || rider === 'exiting') {
+        if (Math.abs(f.speed) > 0.3 || f.throttle !== 0) note(`tick ${f.tick}: the cab moves (${f.speed.toFixed(2)} m/s, throttle ${f.throttle}) while its rider is ${rider}`);
+      }
+      // -- the frame says what the session holds
+      if ((p ? RIDER_STATES[p.state] : 0) !== f.rider) note(`tick ${f.tick}: frame rider ${f.rider}, crowd's ${p?.state}`);
+      if (f.farePhase !== (FARE_PHASES[core.shift.fare?.phase] ?? 0)) note(`tick ${f.tick}: frame phase ${f.farePhase}`);
+      // -- the rider among the people in sight: first, with their own look, while the game's view shows them
+      const rows = core.peoplePacked();
+      const index = p ? (p.id < FARE_RIDER_IDS.from ? p.id : record.count + (p.id - FARE_RIDER_IDS.from)) : -1;
+      const near = p ? Math.hypot(p.x - core.car.x, p.z - core.car.z) <= PEOPLE_VIEW.farM : false;
+      if (p?.visible && near) {
+        seen.riderRows++;
+        if (rows[0] !== index) note(`tick ${f.tick}: the rider (${p.state}) is not the first in sight`);
+        else if (Math.abs(rows[4] - p.x) > 1e-9 || Math.abs(rows[6] - p.z) > 1e-9 || rows[7] !== p.heading) note(`tick ${f.tick}: the rider is drawn away from where they are`);
+        for (let at = W; at < rows.length; at += W) if (rows[at] === index) note(`tick ${f.tick}: the rider is listed twice`);
+      } else if (p) {
+        seen.riderHidden++;
+        for (let at = 0; at < rows.length; at += W) if (rows[at] === index) note(`tick ${f.tick}: the rider (${p.state}) is listed while the game's view hides them`);
+      }
+      // -- the stop's mark and its chevrons: the game's own arrows for the booked streets
+      const marks = core.fareMarks(), stop = core.shift.target();
+      if (!stop) { if (marks.length) note(`tick ${f.tick}: a mark with no stop`); }
+      else {
+        seen.marks++;
+        const n = marks[MARK_STOP.indexOf('chevrons')];
+        if (marks.length !== MARK_STOP.length + n * MARK_CHEVRON.length) note(`tick ${f.tick}: ${marks.length} numbers for ${n} chevrons`);
+        if (marks[0] !== (f.farePhase === FARE_PHASES.pickup ? 1 : 2)) note(`tick ${f.tick}: mark kind ${marks[0]} in phase ${f.farePhase}`);
+        if (marks[1] !== stop.x || marks[3] !== stop.z || marks[2] !== core.ground(stop.x, stop.z)) note(`tick ${f.tick}: the mark is not at the stop`);
+        if (tick % 7 === 0) {
+          const theirs = fareArrows(core.navigation, stop, core.car);
+          if (theirs.length !== n) note(`tick ${f.tick}: ${n} chevrons, the game's ${theirs.length}`);
+          else theirs.forEach((arrow, i) => {
+            const row = marks.slice(MARK_STOP.length + i * MARK_CHEVRON.length, MARK_STOP.length + (i + 1) * MARK_CHEVRON.length);
+            const pose = arrow.upright ? FARE_MARK.chevron.upright : FARE_MARK.chevron.flat;
+            const want = [arrow.x, core.ground(arrow.x, arrow.z) + pose.lift, arrow.z, arrow.heading, pose.pitch, arrow.roll, arrow.scale * pose.scale];
+            if (row.some((v, k) => v !== want[k])) note(`tick ${f.tick}: chevron ${i} is not the game's`);
+          });
+          seen.chevrons += n; seen.mostChevrons = Math.max(seen.mostChevrons, n);
+        }
+      }
+      if (tick % 20 === 0) {
+        const t = core.fareText();
+        if (t.direction) seen.words.add(t.direction.replace(/[0-9.]+ (m|km)$/, 'N'));
+        if (t.note) seen.words.add(t.note.replace(/\$[0-9.]+/g, '$').replace(/· [0-9]+ s$/, '· N s').replace(/on .*$/, 'on'));
+        if (t.button !== null && !core.shift.lettingRiderOut() && !stop) note(`tick ${f.tick}: a button (${t.button}) while the assisted driver has the wheel and no ride`);
+      }
+      was = f;
+      const state = riderName[f.rider];
+      if (f.finished && Math.abs(f.speed) < 0.02 && f.routeS > def.finish + 3 && (state === 'none' || state === 'gone')) { ticks = tick + 1; break; }
+    }
+    return { core, route, events, stored, problems, seen, turns, ticks, LIMIT, last: was };
+  })();
+  return wholeShift;
+}
+
+test('a shift with the assisted driver at the game\'s pace: riders picked up and set down inside the drive, every ride paid in full, the cab pulled up past the line', () => {
+  const { core, route, events, stored, problems, seen, ticks, LIMIT, last } = guidedShift();
+  assert.deepEqual(problems, []);
+  assert.ok(ticks < LIMIT, 'the cab pulled up at the end of the course');
+  const fares = events.filter((e) => e.type === 'fare');
+  const booked = fares.filter((e) => e.phase === 'booked'), paid = fares.filter((e) => e.phase === 'paid');
+  assert.ok(booked.length >= 3, `${booked.length} rides booked`);
+  // -- each ride in the game's order: booked, the rider aboard, arrived, paid; one at a time
+  assert.deepEqual(fares.map((e) => e.phase), booked.flatMap(() => ['booked', 'aboard', 'arrived', 'paid']));
+  assert.deepEqual(booked.map((e) => e.trip), booked.map((_, i) => 'vision-' + (i + 1)));
+  fares.forEach((e, i) => assert.equal(e.trip, 'vision-' + (Math.floor(i / 4) + 1)));
+  for (const b of booked) {
+    assert.equal(b.manual, false);
+    // (inside the drive, short of its far end by the app's own margin; the game's quote for the streets between)
+    for (const stop of [b.pickup, b.drop]) {
+      const on = route.nearest(stop.x, stop.z);
+      assert.ok(on.s >= def.start - 1 && on.s <= def.to - FARES.edgeM, `a stop at course metre ${on.s.toFixed(0)}`);
+      assert.ok(on.dist < 12, 'a stop at the kerb of the course');
+      assert.equal(stop.side, 1, 'the kerb on the right');
+    }
+    assert.ok(route.nearest(b.drop.x, b.drop.z).s > route.nearest(b.pickup.x, b.pickup.z).s + 150, 'a ride goes on along the course');
+    assert.equal(b.quoteCents, 1250 + Math.round(b.metres * 1.25));
+    assert.ok(b.allowance >= Math.ceil(7 + b.metres / 15.2), 'the game\'s time for the distance, and for the signs the driver stops at');
+  }
+  // (the first ride of a new wallet is the game's short first fare)
+  assert.ok(booked[0].metres > 300 && booked[0].metres < 700, `the first ride is ${booked[0].metres.toFixed(0)} m`);
+  // -- the rider gets in with the cab stood at their stop, and out at the drop
+  for (const e of fares.filter((x) => x.phase === 'aboard')) {
+    const b = booked.find((x) => x.trip === e.trip);
+    assert.ok(Math.abs(e.speed) < 0.05, 'stood while the rider gets in');
+    assert.ok(Math.abs(e.s - route.nearest(b.pickup.x, b.pickup.z).s) < 3.5, 'at the booked stop');
+    assert.ok(e.left > 0 && e.left <= b.allowance);
+  }
+  for (const e of fares.filter((x) => x.phase === 'arrived')) {
+    const b = booked.find((x) => x.trip === e.trip);
+    assert.equal(e.depleted, false);
+    assert.ok(Math.abs(e.speed) < 0.6 && Math.abs(e.s - route.nearest(b.drop.x, b.drop.z).s) < 3.5, 'pulled up at the drop');
+  }
+  // -- paid in full: nothing struck, no one late (the game's own price)
+  assert.equal(events.filter((e) => e.type === 'hit').length, 0, 'the cab struck nothing');
+  assert.equal(events.filter((e) => e.type === 'recover').length, 0, 'and was never put back');
+  let cents = 0;
+  paid.forEach((e, i) => {
+    const b = booked[i];
+    assert.equal(e.quote, b.quoteCents);
+    assert.equal(e.amount, priceOf(e));
+    assert.equal(e.amount, e.quote, `ride ${i + 1} paid in full (${e.overdue.toFixed(1)} s late, damage ${e.damageCents})`);
+    assert.ok(Math.abs(e.metres - b.metres) < 12, 'the metres ridden are the metres booked');
+    cents += e.amount;
+    assert.equal(e.shiftCents, cents);
+    assert.equal(e.rides, i + 1);
+  });
+  assert.equal(last.shiftCents, cents);
+  assert.equal(last.shiftRides, paid.length);
+  assert.deepEqual((({ cents: c, rides }) => ({ cents: c, rides }))(core.shift.wallet()), { cents, rides: paid.length });
+  // -- what the device is told to keep is the wallet, under the game's own key, and the trips booked
+  assert.deepEqual(stored, core.shift.kept());
+  assert.equal(stored[TRIPS_KEY], String(booked.length));
+  const wallet = JSON.parse(stored[WALLET_KEY]);
+  assert.equal(wallet.cents, cents);
+  assert.equal(wallet.rides, paid.length);
+  assert.deepEqual(wallet.recent, Object.fromEntries(paid.map((e) => [e.trip, e.amount])));
+  // -- the open cab: its rider vaults in and out, and no door moves
+  assert.equal(events.filter((e) => e.type === 'door').length, 0);
+  assert.equal(seen.kerbChecked, booked.length * 2, 'every stop booked was checked against the kerb\'s cars');
+  assert.ok(!seen.states.has(undefined));
+  for (const state of ['waiting', 'hailing', 'approaching', 'boarding', 'boarded', 'exiting', 'alighting', 'walking-off', 'gone']) assert.ok(seen.states.has(RIDER_STATES[state]), `the rider was ${state}`);
+  for (const phase of ['none', 'pickup', 'drop', 'complete']) assert.ok(seen.phases.has(FARE_PHASES[phase]), `a fare was ${phase}`);
+  // -- drawn: the rider at the kerb and walking, hidden aboard; the mark at every stop, chevrons on the way
+  assert.ok(seen.riderRows > 600 && seen.riderHidden > 600, `the rider in sight on ${seen.riderRows} ticks, aboard or at the door on ${seen.riderHidden}`);
+  assert.ok(seen.marks > ticks / 2 && seen.mostChevrons >= 5 && seen.mostChevrons <= 9, `a stop marked on ${seen.marks} ticks, ${seen.mostChevrons} chevrons at most`);
+  // -- the dashboard's words are the game's
+  for (const words of [FARE_WORDS.boarding, FARE_WORDS.pickUp, FARE_WORDS.pullOver, 'Drop off on', FARE_WORDS.paid(0, 0).replace(/\$[0-9.]+/g, '$'),
+    FARE_WORDS.boardingDir, FARE_WORDS.holdBrake, FARE_WORDS.pickupDir + ' · N', FARE_WORDS.dropDir + ' · N', 'TURN IN N'])
+    assert.ok(seen.words.has(words), `"${words}" was shown (${[...seen.words].join(' | ')})`);
+  // -- the end: stood past the line at the course's own stop, as the sightseeing drive ends
+  assert.ok(last.finished === 1 && Math.abs(last.routeS - core.finishStop.s) < 3, `stood at course metre ${last.routeS.toFixed(1)}`);
+  // (and the headset's loop ends it there, after the last ride is paid: never with a ride in hand)
+  assert.ok(seen.loopEnds > seen.lastPaid && seen.lastPaid > 0, `the loop ends the drive at tick ${seen.loopEnds}, the last ride paid at ${seen.lastPaid}`);
+  assert.ok(seen.loopEnds <= last.tick, 'by the time the cab has pulled up');
+  assert.equal(core.navigation, core.route, 'back on the course');
+  const stats = core.shift.stats();
+  assert.equal(stats.booked, booked.length);
+  assert.equal(stats.paid, paid.length);
+  console.log(`fares: a shift of ${ticks} ticks (${Math.floor(ticks / 3600)}:${String(Math.round(ticks / 60) % 60).padStart(2, '0')}): ${paid.length} rides of ${booked.map((b) => b.metres.toFixed(0)).join(', ')} m paid ${paid.map((e) => '$' + (e.amount / 100).toFixed(2)).join(', ')} in full, ${stats.hailed} of them hailed from the pavement; ${stats.asked} asks; ${seen.signalTicks} ticks at red lights; the last drop at course metre ${route.nearest(booked.at(-1).drop.x, booked.at(-1).drop.z).s.toFixed(0)} of ${def.to}`);
+});
+
+test('the rider vaults in and out in the game\'s own time, and a rider the dispatch sends has a look of their own', () => {
+  const { events, core, turns } = guidedShift();
+  const fares = events.filter((e) => e.type === 'fare');
+  // (boarding/script.mjs: the vault in over the side and the vault out, each at its own rate, and
+  // quicker for the game's lively riders, lively-fares/pace.mjs; crowd.mjs counts them a tick at a time)
+  const ticksOf = (motion, lively) => { let t = 0, n = 0; while (t < motion.duration) { t += DT * motion.playbackRate * lively; n++; } return n; };
+  const lasted = (state) => turns.filter(([, from]) => from === state).map(([tick]) => tick - turns.findLast(([at, , to]) => to === state && at < tick)[0]);
+  const rides = fares.filter((e) => e.phase === 'paid').length;
+  assert.deepEqual(lasted('boarding'), Array(rides).fill(ticksOf(VAULT, LIVELY.board)));
+  assert.deepEqual(lasted('exiting'), Array(rides).fill(ticksOf(VAULT_OUT, LIVELY.exit)));
+  assert.ok(ticksOf(VAULT, LIVELY.board) > 60 && ticksOf(VAULT_OUT, LIVELY.exit) > 60);
+  // (and in the game's order, every ride)
+  const order = turns.map(([, , to]) => to).filter((state) => !['waiting', 'hailing'].includes(state));
+  assert.deepEqual(order.slice(0, rides * 6), Array.from({ length: rides }, () => ['approaching', 'boarding', 'boarded', 'exiting', 'alighting', 'walking-off']).flat());
+  // -- the looks: every resident's, then one for each rider the dispatch can send
+  const info = core.peopleInfo();
+  assert.deepEqual(FARE_RIDER_IDS, FARE_RIDERS);
+  assert.equal(record.figures.riders.length, FARE_RIDER_IDS.count);
+  assert.equal(info.looks.length, record.count + FARE_RIDER_IDS.count);
+  assert.deepEqual(info.looks.slice(0, record.count), record.figures.looks);
+  assert.deepEqual(info.looks.slice(record.count), record.figures.riders);
+  for (const [shape, row, height, phase] of record.figures.riders) {
+    assert.ok(Number.isInteger(shape) && shape >= 0 && shape < record.figures.shapes.length);
+    assert.ok(Number.isInteger(row) && row >= 0 && row < record.figures.palette.length);
+    assert.ok(height > 0.5 && height < 1.5 && Number.isFinite(phase));
+  }
+  assert.ok(new Set(record.figures.riders.map((l) => l[1])).size > 100, 'the riders are not all dressed alike');
+  // (both kinds rode in the shift: one who hailed from the pavement, one the dispatch sent)
+  const booked = fares.filter((e) => e.phase === 'booked');
+  assert.ok(booked.some((e) => e.hailed) && booked.some((e) => !e.hailed), 'a resident and a dispatch rider');
+});
+
+test('the same shift on the game\'s whole city, with the game\'s own crowd on its page\'s kerbs, is the same on every tick', async () => {
+  const loaded = await city, context = await wholeCity();
+  const game = await gameCrowd(loaded, { traffic: context.traffic.vehicles });
+  const reference = createDriveCore(sliceText, {
+    traffic: true,
+    context: { ...context, people: { fresh: () => game.make(), before: (car) => game.curbs.stream.update(car), curbs: game.curbs } },
+  });
+  const vision = createDriveCore(sliceText, { traffic: true });
+  vision.populate(recordText);
+  reference.startShift({});
+  vision.startShift({});
+  // (the whole city's fleet has cars the slice's has not: both cores' parked events by their cars' ids)
+  const kept = parkedIds(vision), nameTheirs = namedParked(reference, kept), nameMine = namedParked(vision, kept);
+  const see = (core, frame, events) => JSON.stringify([FRAME_FIELDS.map((k) => frame[k]), events, core.traffic.vehicles.map(snap), core.waiting(), core.fareText(), core.fareMarks()]);
+  const LIMIT = 60 * 420;
+  let paid = 0, ticks = LIMIT, booked = [];
+  for (let tick = 0; tick < LIMIT; tick++) {
+    const a = reference.stepAssist({ cruise: GAME_PACE }), b = vision.stepAssist({ cruise: GAME_PACE });
+    const ea = nameTheirs(reference.takeEvents()), eb = nameMine(vision.takeEvents());
+    if (see(vision, b, eb) !== see(reference, a, ea)) {
+      const k = FRAME_FIELDS.find((name) => a[name] !== b[name]);
+      assert.fail(`the slice's shift leaves the whole city's at tick ${tick}${k ? ` (${k}: ${b[k]} against ${a[k]})` : ''}: ${JSON.stringify(eb).slice(0, 300)} against ${JSON.stringify(ea).slice(0, 300)}`);
+    }
+    if (crowdDigest(vision.crowd) !== crowdDigest(reference.crowd)) assert.fail(`the crowd leaves the game's at tick ${tick}`);
+    const p = vision.crowd.passenger, q = reference.crowd.passenger;
+    if (JSON.stringify(p && [p.id, p.state, p.x, p.z, p.heading, p.visible]) !== JSON.stringify(q && [q.id, q.state, q.x, q.z, q.heading, q.visible])) assert.fail(`the rider leaves the game's at tick ${tick}`);
+    for (const e of eb) if (e.type === 'fare') { if (e.phase === 'paid') paid++; if (e.phase === 'booked') booked.push(e); }
+    // (two rides paid, and the third booked and its rider aboard)
+    if (paid >= 2 && booked.length >= 3 && b.rider === RIDER_STATES.boarded) { ticks = tick + 1; break; }
+  }
+  assert.ok(ticks < LIMIT, `two rides paid and a third under way (${paid} paid, ${booked.length} booked)`);
+  // (every stop the slice's shift booked is one the game's own city lets a cab load at)
+  for (const b of booked) for (const stop of [b.pickup, b.drop]) assert.ok(clearFareStop(context.world, game.curbs, context.parked, stop), 'a stop clear on the whole city');
+  console.log(`fares: ${ticks} ticks of the shift equal on the slice and on the game's whole city (frames, events, traffic, crowd, rider, words, marks): ${paid} rides paid, ${booked.length} booked`);
+});
+
+/** A player at the wheel: follows the booked streets (or the course), stops at `stop`, and stands while the rider needs the cab still. */
+function byHand(core, { pace = 13, stop = null } = {}) {
+  const way = core.navigation, car = core.car, near = way.nearest(car.x, car.z);
+  const goal = stop ?? core.shift.target() ?? way.at(Math.min(way.length - 4, near.s + 400), way.lane(near.s));
+  const d = tourInput(way, car, near, goal, core.shift.standStill() ? 0 : pace);
+  const braking = d.brake > 0.05;
+  return core.step({ throttle: braking ? (car.speed > 0.4 ? -d.brake : 0) : d.throttle, steer: d.steer, handbrake: braking && car.speed <= 0.4 ? 1 : 0 });
+}
+
+test('by hand: the player asks for a ride, drives it and is paid the game\'s price; a ride given up pays nothing and its rider gets out', () => {
+  // -- asked for at the start: someone hailing nearby is the rider (main.js requestRider)
+  const core = shiftCore({ furnish: false });
+  let f = core.frame();
+  assert.equal(f.farePhase, FARE_PHASES.none);
+  assert.equal(core.cancelFare(), false, 'no ride to give up');
+  for (let i = 0; i < 12; i++) f = byHand(core);
+  assert.ok(f.hail > 0, 'someone hails near the start');
+  let text = core.fareText();
+  assert.ok([FARE_WORDS.pickUpRider, FARE_WORDS.find].includes(text.button));
+  assert.equal(text.shift.total, '$0.00');
+  assert.equal(text.shift.rides, '0 rides');
+  core.takeEvents();
+  assert.equal(core.requestFare(), true);
+  assert.equal(core.requestFare(), false, 'one ride at a time');
+  const events = [];
+  let aboardAt = -1, standing = 0;
+  for (let tick = 0; tick < 60 * 150; tick++) {
+    f = byHand(core);
+    for (const e of core.takeEvents()) if (e.type === 'fare') events.push({ ...e, tick: f.tick });
+    if (f.rider === RIDER_STATES.boarding && Math.abs(f.speed) < 0.05) standing++;
+    if (aboardAt < 0 && f.farePhase === FARE_PHASES.drop) aboardAt = f.tick;
+    if (events.some((e) => e.phase === 'paid')) break;
+  }
+  assert.deepEqual(events.map((e) => e.phase), ['booked', 'aboard', 'arrived', 'paid']);
+  const [booked, , , paid] = events;
+  assert.equal(booked.manual, true);
+  assert.equal(booked.hailed, true);
+  assert.ok(standing > 60, 'the cab stood while its rider vaulted in');
+  // (with the player's own hands on the wheel the deadline has no time for signs: the game's quote alone)
+  assert.equal(booked.allowance, Math.ceil(7 + booked.metres / 15.2));
+  assert.equal(paid.amount, priceOf(paid));
+  assert.ok(paid.amount > 0 && paid.amount <= paid.quote);
+  assert.equal(core.frame().shiftCents, paid.amount);
+  text = core.fareText();
+  assert.equal(text.note, paid.depleted ? FARE_WORDS.bailed : FARE_WORDS.paid(paid.amount, paid.quote));
+  assert.equal(text.shift.rides, '1 ride');
+
+  // -- given up with the rider aboard: no pay, and the rider gets out where the cab next stands
+  const second = shiftCore({ furnish: false });
+  for (let i = 0; i < 12; i++) byHand(second);
+  assert.equal(second.requestFare(), true);
+  second.takeEvents();
+  let g = second.frame(), gaveUp = false, out = false, cancelled = [];
+  for (let tick = 0; tick < 60 * 90; tick++) {
+    g = byHand(second);
+    for (const e of second.takeEvents()) if (e.type === 'fare') cancelled.push(e.phase);
+    if (!gaveUp && g.rider === RIDER_STATES.boarded && g.fareMetres > 0 && g.fareMetres < 320) {
+      assert.equal(second.fareText().button, FARE_WORDS.cancel);
+      assert.equal(second.cancelFare(), true);
+      gaveUp = true;
+      assert.equal(second.fareText().button, FARE_WORDS.exiting);
+      assert.equal(second.requestFare(), false, 'no new ride until the rider is out');
+    }
+    if (gaveUp && g.rider === RIDER_STATES['walking-off']) { out = true; break; }
+  }
+  assert.ok(gaveUp && out, 'the rider got out');
+  assert.deepEqual(cancelled, ['aboard', 'cancelled']);
+  assert.equal(g.shiftCents, 0);
+  assert.equal(g.farePhase, FARE_PHASES.none);
+  assert.equal(second.shift.wallet().rides, 0);
+});
+
+test('by hand: pulling over beside someone hailing books their ride, as the game\'s driver does', () => {
+  const core = shiftCore({ furnish: false });
+  const route = core.route;
+  let f = core.frame();
+  for (let i = 0; i < 12; i++) f = byHand(core);
+  const hail = core.shift.hail;
+  assert.ok(hail?.stop, 'someone hails near the start');
+  // (the cab comes along the kerb lane from 30 m back, at a town pace, and stops beside them)
+  const at = route.nearest(hail.stop.x, hail.stop.z);
+  const from = route.at(at.s - 30, route.lane(at.s - 30));
+  core.placeCar({ x: from.x, z: from.z, heading: from.heading, speed: 0 });
+  core.takeEvents();
+  let booked = null, fastest = 0, stoodAt = -1;
+  for (let tick = 0; tick < 60 * 40 && !booked; tick++) {
+    const now = core.shift.hail;
+    f = byHand(core, { pace: 7, stop: now ? { ...now.stop, s: route.nearest(now.stop.x, now.stop.z).s } : null });
+    fastest = Math.max(fastest, f.speed);
+    for (const e of core.takeEvents()) if (e.type === 'fare' && e.phase === 'booked') booked = { ...e, tick: f.tick };
+    if (stoodAt < 0 && fastest > FARES.armSpeed && Math.abs(f.speed) < FARES.pullOverSpeed && now && Math.hypot(f.x - now.stop.x, f.z - now.stop.z) < FARES.pullOverM) stoodAt = f.tick;
+  }
+  assert.ok(booked, 'the ride was booked by pulling over');
+  assert.ok(fastest > FARES.armSpeed, 'the cab had been under way');
+  assert.equal(booked.manual, true);
+  assert.equal(booked.hailed, true);
+  // (after the game's own dwell at the kerb: `curbDwell > .85`)
+  assert.ok(stoodAt > 0 && booked.tick - stoodAt >= Math.floor(FARES.dwellS / DT) && booked.tick - stoodAt < Math.floor(FARES.dwellS / DT) + 30, `booked ${booked.tick - stoodAt} ticks after the cab stood`);
+  assert.equal(core.frame().hail, 0, 'no one hails a cab with a ride');
+  assert.equal(core.frame().farePhase, FARE_PHASES.pickup);
+  assert.ok(core.frame().fareMetres < 12, 'the stop is where the cab stands');
+});
+
+test('a slow cruise is late at the game\'s price, and a second shift takes up the wallet the device kept', () => {
+  const core = shiftCore({ furnish: false });
+  let paid = null, late = false;
+  for (let tick = 0; tick < 60 * 150 && !paid; tick++) {
+    const f = core.stepAssist({ cruise: 8.94 });
+    for (const e of core.takeEvents()) if (e.type === 'fare' && e.phase === 'paid') paid = e;
+    if (f.farePhase === FARE_PHASES.drop && tick % 30 === 0) {
+      const meter = core.fareText().meter;
+      if (meter.time === FARE_WORDS.late) { late = true; assert.ok(meter.loss.startsWith(FARE_WORDS.late + ' · −$'), meter.loss); assert.equal(meter.urgent, true); }
+    }
+  }
+  assert.ok(paid, 'the first ride was paid');
+  assert.ok(paid.overdue > 1 && paid.damageCents === 0, `${paid.overdue.toFixed(1)} s late`);
+  assert.equal(paid.amount, paid.quote - Math.floor(paid.overdue * 50 + 1e-7), 'fifty cents a second late');
+  assert.ok(late, 'the meter said so');
+  // -- the next shift on this device: the same wallet, and trips numbered on
+  const kept = core.shift.kept();
+  const next = shiftCore({ furnish: false, kept });
+  assert.deepEqual(next.shiftInfo().wallet, { cents: paid.amount, rides: 1 });
+  assert.equal(next.frame().shiftCents, paid.amount);
+  let booked = null;
+  for (let tick = 0; tick < 300 && !booked; tick++) {
+    next.stepAssist({ cruise: GAME_PACE });
+    for (const e of next.takeEvents()) if (e.type === 'fare' && e.phase === 'booked') booked = e;
+  }
+  assert.equal(booked.trip, 'vision-2', 'a trip id the wallet has not seen');
+  // (an unreadable wallet is an empty one, as in the game)
+  const fresh = shiftCore({ furnish: false, people: false, kept: { [WALLET_KEY]: '{not json', [TRIPS_KEY]: 'x' } });
+  assert.deepEqual(fresh.shiftInfo().wallet, { cents: 0, rides: 0 });
+});
+
+test('on empty pavements the rides run without a rider drawn, as the game\'s do without its crowd; a shift needs the street\'s traffic; a new drive ends it', () => {
+  const core = shiftCore({ furnish: false, people: false });
+  const phases = [];
+  let f = core.frame();
+  for (let tick = 0; tick < 60 * 80 && phases.at(-1) !== 'paid'; tick++) {
+    f = core.stepAssist({ cruise: GAME_PACE });
+    assert.equal(f.rider, RIDER_STATES.none);
+    assert.deepEqual(core.peoplePacked(), []);
+    for (const e of core.takeEvents()) if (e.type === 'fare') phases.push(e.phase);
+  }
+  assert.deepEqual(phases, ['booked', 'aboard', 'arrived', 'paid']);
+  assert.ok(f.shiftCents > 1250);
+  // (a shift's frame fields are zero outside one)
+  core.reset();
+  const reset = core.frame();
+  for (const k of ['farePhase', 'fareLeft', 'farePrice', 'fareQuote', 'fareBearing', 'rider', 'door', 'shiftCents', 'shiftRides', 'hail']) assert.equal(reset[k], 0, k);
+  assert.equal(reset.fareMetres, -1);
+  assert.equal(core.shift, null);
+  assert.equal(core.shiftInfo(), null);
+  assert.equal(core.fareText(), null);
+  assert.deepEqual(core.fareMarks(), []);
+  assert.equal(core.requestFare(), false);
+  assert.equal(core.cancelFare(), false);
+  assert.equal(core.navigation, core.route);
+  assert.throws(() => createDriveCore(sliceText).startShift({}), /traffic/);
+});
+
+test('the bundle runs the shift through the bridge in a bare JavaScript context exactly as the module does', () => {
+  const context = vm.createContext(Object.create(null));
+  vm.runInContext(readFileSync(BUNDLE_FILE, 'utf8'), context, { filename: 'DriveCore.js' });
+  context.sliceText = sliceText;
+  context.peopleText = recordText;
+  const bundled = vm.runInContext('var bridge = FogCityDriveCore.createBridge(sliceText, { traffic: true }); bridge', context);
+  const module = createBridge(sliceText, { traffic: true });
+  assert.equal(vm.runInContext('bridge.populate(peopleText)', context), module.populate(recordText));
+  const info = module.startShift('');
+  assert.equal(vm.runInContext('bridge.startShift("")', context), info);
+  assert.deepEqual(JSON.parse(info).mark, JSON.parse(JSON.stringify(FARE_MARK)));
+  assert.deepEqual(JSON.parse(info).phases, FARE_PHASES);
+  assert.deepEqual(JSON.parse(info).riders, RIDER_STATES);
+  const call = [MODES.assist, GAME_PACE, 0, 0, 0, 0];
+  let paid = null, kept = {}, ticks = 0;
+  for (; ticks < 60 * 80 && !paid; ticks++) {
+    const a = module.tick(...call), b = bundled.tick(...call);
+    assert.deepEqual([...b], a, `frame at tick ${ticks}`);
+    const ea = module.events();
+    assert.equal(bundled.events(), ea, `events at tick ${ticks}`);
+    for (const e of JSON.parse(ea)) { if (e.type === 'store') kept[e.key] = e.text; if (e.type === 'fare' && e.phase === 'paid') paid = e; }
+    if (ticks % 15 === 0) {
+      assert.equal(bundled.fareText(), module.fareText(), `words at tick ${ticks}`);
+      assert.deepEqual([...bundled.fareMarks()], module.fareMarks(), `marks at tick ${ticks}`);
+      assert.deepEqual([...bundled.peoplePoses()], module.peoplePoses(), `people at tick ${ticks}`);
+    }
+  }
+  assert.ok(paid && paid.amount === paid.quote, 'the first ride paid in the bundle (its wallet is booked at once: no Web Locks in JavaScriptCore)');
+  assert.equal(JSON.parse(kept[WALLET_KEY]).cents, paid.amount);
+  // (asking and giving up through the bridge; the next shift takes up what was kept)
+  assert.equal(bundled.requestFare(0), 0, 'a ride is paid, the next not yet asked for by hand while the rider gets out');
+  context.kept = JSON.stringify(kept);
+  const again = JSON.parse(vm.runInContext('bridge.startShift(kept)', context));
+  assert.deepEqual(again.wallet, { cents: paid.amount, rides: 1 });
+  assert.equal(JSON.parse(vm.runInContext('bridge.startShift("{not json")', context)).wallet.cents, 0);
+  assert.equal(vm.runInContext('bridge.fareText()', context) !== 'null', true);
+  vm.runInContext('bridge.reset()', context);
+  assert.equal(vm.runInContext('bridge.fareText()', context), 'null');
+  assert.deepEqual([...vm.runInContext('bridge.fareMarks()', context)], []);
+  console.log(`fares: ${ticks} ticks of the shift equal in the bundle and the module (frames, events, words, marks, people in sight)`);
+});

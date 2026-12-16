@@ -78,6 +78,14 @@ struct ControlPanel: View {
                      : "Connect a game controller, or pick other controls in the pause menu.")
                     .font(.title3).multilineTextAlignment(.center).frame(width: 470)
             }
+            if let fare = model.hud.fare, let title = fare.button {
+                // the web game's fare button: Find a fare, Pick up rider, Cancel fare; Passenger exiting does nothing
+                Button { model.send(.fare) } label: {
+                    Label(title, systemImage: fare.meter == nil ? "hand.raised.fill" : "xmark.circle").font(.title2).frame(width: 300, height: 60)
+                }
+                .tint(fare.meter == nil ? .green : .orange)
+                .disabled(!fare.buttonActs)
+            }
             HStack(spacing: 14) {
                 Button { model.send(.togglePause) } label: { Label("Pause", systemImage: "pause.fill").frame(width: 130, height: 50) }
                 Button { model.send(.recenter) } label: { Label("Recenter", systemImage: "scope").frame(width: 150, height: 50) }
@@ -114,6 +122,8 @@ struct HUDView: View {
             }
             if let race = model.hud.race {
                 RaceStatus(race: race)
+            } else if let fare = model.hud.fare {
+                FareStatus(fare: fare)
             } else if let guide = model.hud.guide {
                 Text(guide).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(3)
             }
@@ -173,6 +183,51 @@ struct RaceStatus: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A taxi shift on the dashboard, in the web game's words: the way to the fare's stop, the fare's
+/// line, the trip meter (the price now, the time left, what was taken off) and the shift's total.
+struct FareStatus: View {
+    let fare: FareHUD
+
+    var body: some View {
+        VStack(spacing: 6) {
+            if let direction = fare.direction {
+                HStack(spacing: 10) {
+                    if let arrow = fare.arrow { Text(arrow).font(.title.bold()) }
+                    Text(direction).font(.title2.bold()).monospacedDigit()
+                    if let street = fare.street { Text(street).font(.title3).foregroundStyle(.secondary).lineLimit(1) }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(DriveLoop.speech([direction, fare.street].compactMap { $0 }.joined(separator: " · ")))
+            }
+            if let note = fare.note {
+                Text(note).font(.title3.bold()).foregroundStyle(.cyan).multilineTextAlignment(.center).lineLimit(2)
+            } else if let prompt = fare.prompt {
+                Text(prompt).font(.title3.bold()).foregroundStyle(.cyan)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                if let meter = fare.meter {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(meter.label).font(.callout).foregroundStyle(.secondary)
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text(meter.price).font(.title2.bold()).monospacedDigit()
+                            Text(meter.time).font(.title3).monospacedDigit().foregroundStyle(meter.urgent ? Color.red : Color.primary)
+                        }
+                        if let loss = meter.loss { Text(loss).font(.callout).foregroundStyle(.orange) }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                Spacer(minLength: 12)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(fare.shift.label).font(.callout).foregroundStyle(.secondary)
+                    Text(fare.shift.total).font(.title2.bold()).monospacedDigit().foregroundStyle(fare.shift.debt ? Color.orange : Color.primary)
+                    Text(fare.shift.rides).font(.callout).foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 }
 
@@ -241,6 +296,11 @@ struct PauseMenu: View {
                 if let rows = model.hud.race?.rows, !rows.isEmpty {
                     Standings(rows: rows)
                 }
+            } else if model.phase == .finished, let shift = model.shiftSummary {
+                // the shift's end: what it took, and the wallet as the game's shift meter words it
+                Text(model.drive.finishName).font(.extraLargeTitle2)
+                Text(shift.line).font(.title2)
+                Text("\(shift.label): \(shift.total)").font(.title3).foregroundStyle(.secondary)
             } else {
                 Text(model.phase == .finished ? model.drive.finishName : "Paused").font(.extraLargeTitle2)
                 if model.phase == .finished {
@@ -253,7 +313,7 @@ struct PauseMenu: View {
                         .buttonStyle(.borderedProminent)
                 }
                 Button { model.send(.start(model.nextPlan())) } label: {
-                    Label(model.raceOn ? "Race from the grid" : "Drive again", systemImage: "arrow.counterclockwise").frame(minWidth: 150)
+                    Label(model.choice == .race ? "Race from the grid" : model.choice == .shift ? "New shift" : "Drive again", systemImage: "arrow.counterclockwise").frame(minWidth: 150)
                 }
                 Button { model.send(.recenter) } label: { Label("Recenter", systemImage: "scope").frame(minWidth: 130) }
                 Button(role: .destructive) {

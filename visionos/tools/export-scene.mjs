@@ -42,12 +42,12 @@ import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
 import { parkedFinish } from '../../waterfront/parked-detail.mjs';
 import { EV_BASES, FLEET_TIER_FILES } from '../../waterfront/fleet-tiers.mjs';
 import { bakeFigures, FIGURES_FILE, FIGURE_MATERIAL } from './game-figures.mjs';
+import { CAB_MODEL } from './cab-model.mjs';
 
 const root = new URL('../../', import.meta.url);
 export const SCENE_DIR = (id) => new URL(`visionos/FogCityVision/Resources/Scene/${id}/`, root);
 export const SCENE_FORMAT = 'fog-city-vision-scene';
 export const SCENE_FORMAT_VERSION = 1;
-const CAB_MODEL = 'waterfront/assets/cab/cab-open.glb';
 /** The work zone's cone (waterfront/roadside.js: the textured model that replaces its three primitive cones). */
 const CONE_MODEL = 'public/models/traffic-cone.glb';
 /**

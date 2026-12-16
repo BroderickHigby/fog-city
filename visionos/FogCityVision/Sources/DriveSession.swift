@@ -629,6 +629,7 @@ final class DriveSession {
         let keys = out.frame.racePhase == .countdown || out.frame.racePhase == .racing || out.frame.racePhase == .banner
         if model.racing != keys { model.racing = keys }
         if model.raceResult != runner.result { model.raceResult = runner.result }
+        if model.shiftSummary != runner.shiftSummary { model.shiftSummary = runner.shiftSummary }
         if out.phaseChanged {
             switch out.phase {
             case .driving: model.phase = .driving
@@ -687,7 +688,8 @@ final class DriveSession {
             frameTimes.removeAll(keepingCapacity: true)
             let ms = { (q: Double) in String(format: "%.1f", times[min(times.count - 1, Int(Double(times.count) * q))] * 1000) }
             let f = out.frame
-            let race = f.inRace ? ", race \(f.racePhase) place \(f.place) of \(f.fieldSize) at \(String(format: "%.1f", f[.raceClock])) s" : ""
+            let race = f.inRace ? ", race \(f.racePhase) place \(f.place) of \(f.fieldSize) at \(String(format: "%.1f", f[.raceClock])) s"
+                : runner.plan.isShift ? ", shift: fare \(f.farePhase), rider \(f.riderState.name), \(f.shiftRides) rides paid, \(FareHUD.dollars(f.shiftCents)) in the wallet" : ""
             // (what the game's ticks cost, and on its own thread how often the display had no newer tick to draw
             // toward, how late ticks came, and how often the game waited for frames or dropped time)
             let work = runner.takeStats()

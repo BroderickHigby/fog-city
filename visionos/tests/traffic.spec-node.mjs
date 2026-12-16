@@ -311,7 +311,7 @@ test('the traffic in sight is told to the app as the game draws it: which cars, 
   const bridge = createBridge(sliceText, { traffic: true }), twin = createDriveCore(sliceText, { traffic: true });
   assert.deepEqual(JSON.parse(bridge.traffic()), twin.trafficInfo());
   assert.equal(createBridge(sliceText).traffic(), 'null');
-  assert.deepEqual(FRAME_FIELDS.slice(-2), ['waiting', 'greenIn']);
+  assert.deepEqual(FRAME_FIELDS.slice(FRAME_FIELDS.indexOf('waiting'), FRAME_FIELDS.indexOf('waiting') + 2), ['waiting', 'greenIn']);
   const W = FRAME_FIELDS.indexOf('waiting'), G = FRAME_FIELDS.indexOf('greenIn');
   let waited = 0;
   for (let tick = 0; tick < 60 * 120; tick++) {

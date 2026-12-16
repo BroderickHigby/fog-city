@@ -20,6 +20,13 @@ public enum FrameField: Int, CaseIterable {
     // 2 a stop sign, 3 the cars ahead, 4 people crossing; 0 not waiting) and, at a light, the whole
     // seconds to its green
     case waiting, greenIn
+    // a taxi shift (visionos/core/fare-session.mjs frame; zeros, and -1 for fareMetres, outside one):
+    // the fare's phase (FarePhase), its whole seconds left (to the pickup's deadline, then the
+    // drop's), its price now and its quote (cents), the way to its stop (m; -1 with none to make
+    // for) and the stop's bearing from the cab's nose (rad, + right), what its rider is doing
+    // (RiderState), the cab's door (0 shut ... 1 open; the open cab has none that moves), the
+    // wallet (cents and rides paid) and someone hailing (1 in sight, 2 near enough to pull over for)
+    case farePhase, fareLeft, farePrice, fareQuote, fareMetres, fareBearing, rider, door, shiftCents, shiftRides, hail
 
     public static var names: [String] { allCases.map { "\($0)" } }
 }
@@ -36,6 +43,24 @@ public enum RacePhase: Int, CaseIterable {
 /// dashboard says nothing for it, and nor does this one).
 public enum DriveWait: Int, CaseIterable {
     case signal = 1, stop, traffic, crosswalk
+}
+
+/// Where a taxi fare is (FARE_PHASES in visionos/core/fare-session.mjs; FareTests checks the numbers
+/// against the bundle): none in hand, on the way to the rider, the rider aboard on the way to the
+/// drop, set down (paid once the rider is out), or run out before the pickup.
+public enum FarePhase: Int, CaseIterable {
+    case none, pickup, drop, complete, expired
+}
+
+/// What a fare's rider is doing (RIDER_STATES in visionos/core/fare-session.mjs: the web game's
+/// promenade passenger, waterfront/promenade/crowd.mjs; FareTests checks the numbers against the bundle).
+public enum RiderState: Int, CaseIterable {
+    case none, waiting, hailing, approaching, boarding, boarded, exiting, alighting, walkingOff, leaving, gone
+
+    /// The game's own name for the state ("walking-off").
+    public var name: String { self == .walkingOff ? "walking-off" : "\(self)" }
+    /// The cab stands for its rider: they are coming to it, getting in, or getting out.
+    public var holdsCab: Bool { self == .approaching || self == .boarding || self == .exiting }
 }
 
 /// Fields of a packed render pose, in the order of POSE_FIELDS in visionos/core/drive-core.mjs.
@@ -68,6 +93,16 @@ public struct DriveFrame: Equatable {
     public var waiting: DriveWait? { DriveWait(rawValue: Int(self[.waiting].rounded())) }
     /// At a red light: the whole seconds until it turns green (0 when not at one).
     public var greenIn: Int { waiting == .signal ? max(0, Int(self[.greenIn].rounded())) : 0 }
+
+    /// A taxi shift's fare as the tick left it (FarePhase.none outside a shift or between rides).
+    public var farePhase: FarePhase { FarePhase(rawValue: Int(self[.farePhase].rounded())) ?? FarePhase.none }
+    /// A ride in hand: on the way to its rider, or with them aboard.
+    public var fareInHand: Bool { farePhase == .pickup || farePhase == .drop }
+    /// What the fare's rider is doing (RiderState.none with no rider).
+    public var riderState: RiderState { RiderState(rawValue: Int(self[.rider].rounded())) ?? RiderState.none }
+    /// The wallet: cents earned (below 0 in the hole) and rides paid, over every shift the device kept.
+    public var shiftCents: Int { Int(self[.shiftCents].rounded()) }
+    public var shiftRides: Int { Int(self[.shiftRides].rounded()) }
 
     public var racePhase: RacePhase { RacePhase(rawValue: Int(self[.racePhase])) ?? RacePhase.none }
     /// A race is on this drive (from its count to the end of its result).
@@ -282,6 +317,33 @@ public struct DriveEvent: Decodable, Equatable {
     /// `show` and `hide` are cars by their place in DriveCore.kerbCars().cars; with `reset` no car
     /// is whole but those in `show`.
     public var course: Bool?
+    /// A "fare" event (a taxi shift, visionos/core/fare-session.mjs): `phase` booked (with the ride's
+    /// stops, quote, deadline and length; `manual` when the player asked for it, `hailed` when its
+    /// rider hailed from the pavement), aboard (with the seconds `left` to the drop), arrived (whether
+    /// the time ran out on the way: `depleted`), paid (the receipt: `amount` of `quote` cents, the
+    /// `metres` ridden, the `seconds` it took and how many it ran `overdue`, the `damageCents` and the
+    /// last `fault` charged, and the wallet after it: `shiftCents`, `rides`) or cancelled; `trip` names
+    /// the ride. A "door" event is the cab's door (`event` unlatch or shut). A "store" event is a
+    /// record for the device to keep (`key`, `text`).
+    public var phase: String?
+    public var trip: String?
+    public var manual: Bool?
+    public var hailed: Bool?
+    public var pickup: FareStop?
+    public var drop: FareStop?
+    public var quoteCents: Double?
+    public var allowance: Double?
+    public var metres: Double?
+    public var left: Double?
+    public var depleted: Bool?
+    public var amount: Double?
+    public var quote: Double?
+    public var overdue: Double?
+    public var damageCents: Double?
+    public var fault: String?
+    public var shiftCents: Double?
+    public var rides: Int?
+    public var event: String?
 
     public init(type: String) { self.type = type }
 
@@ -291,6 +353,8 @@ public struct DriveEvent: Decodable, Equatable {
         case y, tilt, rest
         case index, pitch, roll, reset, show, hide
         case course
+        case phase, trip, manual, hailed, pickup, drop, quoteCents, allowance, metres, left, depleted
+        case amount, quote, overdue, damageCents, fault, shiftCents, rides, event
     }
 
     /// Lenient: a field of another type than expected reads as absent, so one odd event never loses a tick's events.
@@ -316,7 +380,26 @@ public struct DriveEvent: Decodable, Equatable {
         show = try? c.decodeIfPresent([Int].self, forKey: .show)
         hide = try? c.decodeIfPresent([Int].self, forKey: .hide)
         course = flag(.course)
+        phase = string(.phase); trip = string(.trip); manual = flag(.manual); hailed = flag(.hailed)
+        pickup = try? c.decodeIfPresent(FareStop.self, forKey: .pickup)
+        drop = try? c.decodeIfPresent(FareStop.self, forKey: .drop)
+        quoteCents = number(.quoteCents); allowance = number(.allowance); metres = number(.metres)
+        left = number(.left); depleted = flag(.depleted)
+        amount = number(.amount); quote = number(.quote); overdue = number(.overdue); damageCents = number(.damageCents)
+        fault = string(.fault); shiftCents = number(.shiftCents); rides = whole(.rides); event = string(.event)
     }
+}
+
+/// A fare's stop as a "fare" event names it: where the cab stands for it, the way the street runs
+/// there (compass bearing), which kerb (1 the right), how far along the ride's streets, and the
+/// street's name.
+public struct FareStop: Decodable, Equatable {
+    public var x: Double
+    public var z: Double
+    public var heading: Double
+    public var side: Double
+    public var s: Double
+    public var street: String
 }
 
 /// The opening race as the core set it up (race-session.mjs info): the rivals in the order of
