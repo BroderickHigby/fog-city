@@ -1,4 +1,5 @@
 import XCTest
+import JavaScriptCore
 @testable import FogCityDriveKit
 
 /// The game's driving code under Apple's JavaScript engine drives as it does in the web game's
