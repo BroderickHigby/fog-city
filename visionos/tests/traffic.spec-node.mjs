@@ -1,0 +1,265 @@
+// Moving traffic. The drive core runs the web game's own traffic (waterfront/traffic.mjs) on what
+// the slice carries for it: the streets 3 km round the course, the ground and the buildings that
+// reach into a street out to 560 m, and the signals, stop lines and stop signs to 700 m. This file
+// holds the result to the game's traffic on its whole city, made as waterfront/main.js makes it:
+// the same cars on the same streets, and along a drive the same cab, the same events and every
+// traffic car in the same place on every tick.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+import { createDriveCore, FRAME_FIELDS } from '../core/drive-core.mjs';
+import { restoreWorld } from '../core/slice-world.mjs';
+import { SLICE_FILE, gameParked } from '../tools/export-slice.mjs';
+import { BUNDLE_FILE } from '../tools/build-core.mjs';
+import { loadWorld, waterfrontCurbs } from '../../waterfront/world.mjs';
+import { createTraffic, ACTIVE_RANGE, AMBIENT_CARS, RESPAWN_HIDDEN } from '../../waterfront/traffic.mjs';
+import { meshGroundHeight, circleBlocked } from '../../src/sim/world.ts';
+import { runDrive } from './representative-drive.mjs';
+import { namedParked, parkedIds } from './parked-events.mjs';
+
+const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
+const slice = JSON.parse(sliceText);
+const T = slice.drive.traffic, record = slice.traffic;
+const tiles = new URL('../../public/tiles/sf/', import.meta.url);
+const city = loadWorld(async (url) => new Response(readFileSync(new URL(url.split('/').at(-1), tiles))));
+/** How far the cab can be from the route's line before the core puts it back (drive-core.mjs advance). */
+const STRAY_M = slice.drive.buffer * 0.7;
+/** Traffic is drawn this near the player (waterfront/traffic-view.js; traffic.mjs's own note). */
+const DRAWN_M = 310;
+
+/** The game's whole city as a drive core's context, with the game's own traffic on it (and its own parked fleet). */
+async function wholeCity() {
+  const loaded = await city;
+  const { world, roads, route, lawns, intersections } = loaded;
+  const game = await gameParked(loaded);
+  return { world, roads, route, lawns, curbs: waterfrontCurbs(route, roads, world).routeCurbs, parked: game.fleet, traffic: createTraffic(world, route, roads, intersections), intersections };
+}
+/** Distance from the slice's stretch of the route (its line, every 4 m), by 100 m cells out to `reach`. */
+function fromSpine(route, reach) {
+  const cell = 100, grid = new Map(), points = [];
+  for (let s = slice.drive.from; s <= slice.drive.to; s += 4) { const p = route.at(s); points.push([p.x, p.z]); }
+  const r = Math.ceil(reach / cell) + 1;
+  points.forEach(([x, z], i) => {
+    const ci = Math.floor(x / cell), cj = Math.floor(z / cell);
+    for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) { const k = (ci + a) + ',' + (cj + b); const list = grid.get(k); if (!list) grid.set(k, [i]); else if (list.at(-1) !== i) list.push(i); }
+  });
+  return (x, z) => {
+    let best = Infinity;
+    for (const i of grid.get(Math.floor(x / cell) + ',' + Math.floor(z / cell)) ?? []) best = Math.min(best, Math.hypot(points[i][0] - x, points[i][1] - z));
+    return best;
+  };
+}
+/** A traffic car as the game's record has it now: all of a car that is being stepped, and where any other stands. */
+const snap = (v) => (v.active
+  ? [v.id, v.state, v.s, v.wait, v.path.streets.map((s) => s.id), v.braking, v.rock ?? null, v.hitTime, v.gone]
+  : [v.id, v.gone, v.gone ? null : [v.state.x, v.state.z, v.state.heading, v.state.speed]]);
+const trafficStreet = (e) => Boolean(e.name) && ['residential', 'collector', 'arterial'].includes(e.kind) && e.points.length >= 2;
+
+test('the slice carries the city\'s own streets, signals, stop lines and ground as far as the game\'s traffic reads them', async () => {
+  const { world, roads, route } = await city;
+  const loaded = await city;
+  assert.ok(record, 'the slice has a traffic record (visionos/tools/export-slice.mjs)');
+  // -- the streets: the city's records, in the city's order, every one within `graph` m
+  const at = new Map(roads.edges.map((e, i) => [e.id, i]));
+  let last = -1;
+  for (const e of record.roads.edges) {
+    const i = at.get(e.id);
+    assert.ok(i > last, `${e.id} in the city's order`);
+    assert.deepEqual(e, JSON.parse(JSON.stringify(roads.edges[i])), `${e.id} is the city's record`);
+    last = i;
+  }
+  const far = fromSpine(route, T.graph);
+  const held = new Set(record.roads.edges.map((e) => e.id));
+  // (the grid measures to the line's points, 4 m apart: 2 m of slack)
+  for (const e of roads.edges) if (e.points.some(([x, z]) => far(x, z) <= T.graph - 2)) assert.ok(held.has(e.id), `${e.id} is within ${T.graph} m of the course`);
+  const nodes = new Set(record.roads.nodes.map((n) => n.id));
+  for (const e of record.roads.edges) assert.ok(nodes.has(e.a) && nodes.has(e.b), `${e.id}'s junctions`);
+  assert.equal(nodes.size, record.roads.nodes.length);
+  // -- signals, junction records and stop signs: the game's, all of them within `rules` m
+  const near = fromSpine(route, T.rules);
+  const signals = await loaded.streetJson('signals.json'), markings = await loaded.streetJson('street-markings.json'), furniture = await loaded.streetJson('street-furniture.json');
+  const citySignal = new Map(signals.signals.map((s) => [s.node, s]));
+  for (const s of record.signals) assert.deepEqual(s, citySignal.get(s.node));
+  const junction = new Map([...slice.markings.junctions, ...record.junctions].map((r) => [r.id, r]));
+  assert.equal(junction.size, slice.markings.junctions.length + record.junctions.length, 'no junction twice');
+  const cityJunction = new Map(markings.junctions.map((r) => [r.id, r]));
+  for (const r of record.junctions) assert.deepEqual(r, JSON.parse(JSON.stringify(cityJunction.get(r.id))));
+  const stops = new Set(record.stopSigns), sig = new Set(record.signals.map((s) => s.node));
+  for (const s of signals.signals) if (near(s.x, s.z) <= T.rules - 2) assert.ok(sig.has(s.node), `signal at ${s.node}`);
+  for (const r of markings.junctions) if (near(r.x, r.z) <= T.rules - 2) assert.ok(junction.has(r.id), `junction ${r.id}`);
+  for (const s of furniture.stopSigns) if (near(s.x, s.z) <= T.rules - 2) assert.ok(stops.has(s.id), `stop sign ${s.id}`);
+  assert.ok(record.signals.length > 50 && record.stopSigns.length > 100 && record.junctions.length > 100);
+  // -- the ground under every street a stepped car can be on, and what a car on that street can touch:
+  // along each street within reach, on its line and a car's width inside each kerb, the slice's world
+  // answers as the city's does
+  const mine = restoreWorld(slice), reach = STRAY_M + ACTIVE_RANGE, wide = fromSpine(route, reach + 50);
+  let places = 0, solid = 0;
+  for (const e of roads.edges) {
+    if (!trafficStreet(e)) continue;
+    const side = Math.max(0, e.widthM / 2 - 1.2);
+    for (let i = 0; i + 1 < e.points.length; i++) {
+      const [ax, az] = e.points[i], [bx, bz] = e.points[i + 1], l = Math.hypot(bx - ax, bz - az);
+      if (l < 0.01) continue;
+      const nx = -(bz - az) / l, nz = (bx - ax) / l;
+      for (let d = 0; d <= l; d += 5) for (const off of [0, side, -side]) {
+        const x = ax + (bx - ax) * d / l + nx * off, z = az + (bz - az) * d / l + nz * off;
+        if (wide(x, z) > reach) continue;
+        places++;
+        assert.equal(meshGroundHeight(mine, x, z), meshGroundHeight(world, x, z), `the ground at ${x.toFixed(1)}, ${z.toFixed(1)} on ${e.name}`);
+        const blocked = circleBlocked(world, x, z, 1.1);
+        if (blocked) solid++;
+        assert.equal(circleBlocked(mine, x, z, 1.1), blocked, `a car's width at ${x.toFixed(1)}, ${z.toFixed(1)} on ${e.name}`);
+      }
+    }
+  }
+  assert.ok(places > 20000, `${places} places`);
+  console.log(`traffic's world: ${places} places on streets within ${reach.toFixed(0)} m of the course, ${solid} of them inside something solid, the same in the slice and the city; ${record.roads.edges.length} streets, ${record.signals.length} signals, ${junction.size} junction records, ${record.stopSigns.length} stop signs, ${record.streetBuildings} buildings kept for standing in a street`);
+});
+
+test('the game\'s traffic made on the slice is the game\'s: every car, its model, pace, first way and place', async () => {
+  const context = await wholeCity();
+  const core = createDriveCore(sliceText, { traffic: true });
+  const mine = core.traffic.vehicles, game = context.traffic.vehicles;
+  assert.equal(core.info().traffic, mine.length);
+  assert.equal(mine.length, record.cars);
+  assert.equal(mine.length, game.length);
+  assert.ok(mine.length > 40, `${mine.length} cars`);
+  const plan = (v) => [v.id, v.index, v.kind, v.model.id, v.model.dimensions, v.cruise, v.s, v.path.streets.map((s) => s.id), v.path.length, v.state.x, v.state.z, v.state.heading, v.state.speed];
+  mine.forEach((v, i) => assert.deepEqual(plan(v), plan(game[i]), v.id));
+  // (a car that starts within the ground the slice carries stands at the game's height; the far ones are never stepped there)
+  const { route } = await city;
+  const near = fromSpine(route, T.ground);
+  let grounded = 0;
+  mine.forEach((v, i) => { if (near(v.state.x, v.state.z) <= T.ground - 60) { grounded++; assert.equal(v.state.y, game[i].state.y, v.id); } });
+  assert.ok(grounded >= 10, `${grounded} cars start by the course`);
+  // (its lines: a car's rules along its first way, where that way is within the rules the slice carries)
+  const ruled = fromSpine(route, T.rules);
+  let rules = 0;
+  mine.forEach((v, i) => {
+    const there = game[i].rules.filter((r) => ruled(r.x, r.z) <= T.rules - 60), here = v.rules.filter((r) => ruled(r.x, r.z) <= T.rules - 60);
+    assert.deepEqual(here, there, `${v.id}'s signals and stop lines`);
+    rules += here.length;
+  });
+  assert.ok(rules > 10, `${rules} lines on the cars' first ways`);
+  // (without the option the core has none, and says so)
+  const bare = createDriveCore(sliceText);
+  assert.equal(bare.traffic, null);
+  assert.equal(bare.info().traffic, 0);
+});
+
+test('the representative drive with traffic is the same drive on the slice and on the game\'s whole city: the cab, its events and every traffic car, tick for tick', async () => {
+  const game = createDriveCore(sliceText, { traffic: true, context: await wholeCity() });
+  const vision = createDriveCore(sliceText, { traffic: true });
+  // (the game's fleet has the whole city's cars and its lots: the events compared are those of the slice's cars)
+  const kept = parkedIds(vision);
+  const want = [], name = namedParked(game, kept);
+  let most = 0, struck = 0, seen = new Set(), nearest = Infinity, joined = 0;
+  const last = new Map();
+  runDrive(game, (frame, events) => {
+    const cars = game.traffic.vehicles;
+    want.push(JSON.stringify([FRAME_FIELDS.map((k) => frame[k]), name(events), cars.map(snap)]));
+    let n = 0;
+    for (const v of cars) {
+      const d = Math.hypot(v.state.x - frame.x, v.state.z - frame.z);
+      if (v.active) { n++; nearest = Math.min(nearest, d); }
+      if (d < DRAWN_M && !v.gone) seen.add(v.id);
+      // (the tick a car is struck its two seconds of coasting begin)
+      if (v.hitTime > 2.2 - 1.5 / 60) struck++;
+      // (a car that joins a street does so out of sight)
+      const was = last.get(v.id);
+      if (was && !v.gone && Math.hypot(v.state.x - was[0], v.state.z - was[1]) > 30 && Math.abs(v.state.x) < 5e4) { joined++; assert.ok(d > RESPAWN_HIDDEN - 15, `${v.id} joined a street ${d.toFixed(0)} m from the cab`); }
+      last.set(v.id, [v.state.x, v.state.z]);
+    }
+    most = Math.max(most, n);
+  });
+  const mine = namedParked(vision, kept);
+  let first = -1;
+  const ticks = runDrive(vision, (frame, events, tick) => {
+    if (first < 0 && JSON.stringify([FRAME_FIELDS.map((k) => frame[k]), mine(events), vision.traffic.vehicles.map(snap)]) !== want[tick]) first = tick;
+  });
+  assert.equal(first, -1, `the slice's drive leaves the game's at tick ${first}`);
+  assert.equal(ticks, want.length);
+  assert.ok(most >= AMBIENT_CARS && most <= AMBIENT_CARS + 8, `${most} cars stepped at once`);
+  assert.ok(seen.size >= 20, `${seen.size} cars came within sight`);
+  assert.ok(joined > 10, `${joined} cars joined a street round the cab`);
+  console.log(`traffic on the representative drive: ${ticks} ticks equal on the slice and the whole city; at most ${most} cars stepped at once, ${seen.size} of ${game.traffic.vehicles.length} came within ${DRAWN_M} m, ${joined} joined a street out of sight, the cab struck a traffic car ${struck} times, the nearest came ${nearest.toFixed(1)} m`);
+});
+
+test('standing by the road the traffic passes as it does in the whole city, by the Ferry Building, at Pier 39 and on Marina Boulevard', async () => {
+  const context = await wholeCity();
+  for (const metre of [300, 2150, 4400]) {
+    const game = createDriveCore(sliceText, { traffic: true, context: { ...context, traffic: createTraffic(context.world, context.route, context.roads, context.intersections) } });
+    const vision = createDriveCore(sliceText, { traffic: true });
+    const stand = game.route.at(metre, game.route.lane(metre));
+    for (const core of [game, vision]) core.placeCar({ x: stand.x, z: stand.z, heading: stand.heading, y: core.ground(stand.x, stand.z) });
+    let passed = new Set(), waited = new Set(), moving = 0, samples = 0;
+    for (let tick = 0; tick < 60 * 150; tick++) {
+      const a = game.stepAssist({ gas: 0 }), b = vision.stepAssist({ gas: 0 });
+      game.takeEvents(); vision.takeEvents();
+      if (tick % 20 === 0 || tick < 600) {
+        assert.deepEqual(FRAME_FIELDS.map((k) => b[k]), FRAME_FIELDS.map((k) => a[k]), `the cab at metre ${metre}, tick ${tick}`);
+        assert.deepEqual(vision.traffic.vehicles.map(snap), game.traffic.vehicles.map(snap), `the traffic round metre ${metre} at tick ${tick}`);
+      }
+      if (tick % 60 === 0) for (const v of game.traffic.vehicles) {
+        if (!v.active) continue;
+        samples++;
+        if (Math.abs(v.state.speed) > 0.3) moving++;
+        if (Math.hypot(v.state.x - a.x, v.state.z - a.z) < 60) passed.add(v.id);
+        if (v.wait) waited.add(v.wait);
+      }
+    }
+    assert.deepEqual(vision.traffic.vehicles.map(snap), game.traffic.vehicles.map(snap), `the traffic round metre ${metre} at the end`);
+    assert.ok(passed.size >= 2, `${passed.size} cars came by at metre ${metre}`);
+    assert.ok(moving > samples * 0.4, `most of the cars round metre ${metre} are moving (${moving} of ${samples})`);
+    console.log(`standing at route metre ${metre} for 150 s: ${passed.size} cars came within 60 m, ${(100 * moving / samples).toFixed(0)}% of the cars in range moving, waiting seen for: ${[...waited].sort().join(', ') || 'nothing'}`);
+  }
+});
+
+test('the bundle the app runs has the traffic too: in a bare JavaScript context it is the module\'s, and without a JIT its tick still fits a frame', () => {
+  const context = vm.createContext(Object.create(null));
+  vm.runInContext(readFileSync(BUNDLE_FILE, 'utf8'), context, { filename: 'DriveCore.js' });
+  context.sliceText = sliceText;
+  const bundled = vm.runInContext('FogCityDriveCore.createDriveCore(sliceText, { traffic: true })', context);
+  const module = createDriveCore(sliceText, { traffic: true });
+  assert.equal(bundled.info().traffic, record.cars);
+  for (let tick = 0; tick < 60 * 90; tick++) {
+    const a = module.stepAssist({ gas: 1 }), b = bundled.stepAssist({ gas: 1 });
+    module.takeEvents(); bundled.takeEvents();
+    if (tick % 10) continue;
+    assert.deepEqual(FRAME_FIELDS.map((k) => b[k]), FRAME_FIELDS.map((k) => a[k]), `the cab at tick ${tick}`);
+    assert.equal(JSON.stringify(bundled.traffic.vehicles.map(snap)), JSON.stringify(module.traffic.vehicles.map(snap)), `the traffic at tick ${tick}`);
+  }
+  // (as bundle.spec-node.mjs times the drive alone: Node's interpreter stands in for a JSContext, which has no JIT in an app)
+  const script = `
+    const { readFileSync } = require('node:fs');
+    const vm = require('node:vm');
+    const context = vm.createContext(Object.create(null));
+    vm.runInContext(readFileSync(${JSON.stringify(fileURLToPath(BUNDLE_FILE))}, 'utf8'), context);
+    context.sliceText = readFileSync(${JSON.stringify(fileURLToPath(SLICE_FILE('embarcadero')))}, 'utf8');
+    const out = {};
+    for (const traffic of [false, true]) {
+      context.options = { traffic };
+      let t = performance.now();
+      const core = vm.runInContext('FogCityDriveCore.createDriveCore(sliceText, options)', context);
+      const init = performance.now() - t, times = [];
+      let most = 0;
+      for (let i = 0; i < 60 * 60; i++) {
+        t = performance.now(); core.stepAssist({ gas: 1 }); core.takeEvents(); core.renderPose(0.5, 1 / 90); times.push(performance.now() - t);
+        if (traffic) most = Math.max(most, core.traffic.vehicles.filter((v) => v.active).length);
+      }
+      times.sort((a, b) => a - b);
+      out[traffic ? 'with' : 'without'] = { init, most, median: times[times.length >> 1], p99: times[Math.floor(times.length * 0.99)] };
+    }
+    console.log(JSON.stringify(out));`;
+  const out = JSON.parse(execFileSync(process.execPath, ['--jitless', '-e', script], { encoding: 'utf8' }).trim().split('\n').at(-1));
+  const line = (o) => `init ${o.init.toFixed(0)} ms, tick median ${o.median.toFixed(2)} ms, p99 ${o.p99.toFixed(2)} ms`;
+  console.log(`jitless, a minute's drive from the grid: without traffic ${line(out.without)}; with it (${out.with.most} cars stepped at most) ${line(out.with)}`);
+  assert.ok(out.with.most >= AMBIENT_CARS - 2, `${out.with.most} cars stepped`);
+  // (my own bound, a third of a 60 Hz tick on this machine; the headset's cost is a thing to measure there)
+  assert.ok(out.with.median < 6, `median tick ${out.with.median} ms`);
+  assert.ok(out.with.p99 < 14, `p99 tick ${out.with.p99} ms`);
+  assert.ok(out.with.init < 15000, `init ${out.with.init} ms`);
+});

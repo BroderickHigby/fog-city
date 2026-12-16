@@ -6,6 +6,7 @@ import { buildWorld } from '../../src/sim/world.ts';
 import { propIndex } from '../../src/sim/props.ts';
 import { surveyPier41WaterTile } from '../../waterfront/pier41/water.mjs';
 import { replaceHydeClubsTile, clubSourceIds } from '../../waterfront/hyde-pier/clubs-site.mjs';
+import { pierWater } from '../../waterfront/harbor-grade/scott-pier.mjs';
 
 export const SLICE_FORMAT = 'fog-city-vision-slice';
 export const SLICE_FORMAT_VERSION = 1;
@@ -25,6 +26,19 @@ function surveyHydeClubsTile(tile) {
 }
 
 /**
+ * The Scott St pier's basin in the Marina. The game attaches this survey to one tile, t-9_-3, and
+ * changes nothing else of it (waterfront/landscape/north-grades.mjs gradeNorthWaterfrontTiles; a
+ * drift guard holds its line): the pier's own answer, else the tile's earlier survey. The traffic's
+ * ground reaches that tile; the cab's does not.
+ */
+const SCOTT_PIER_TILE = 't-9_-3';
+function surveyScottPierTile(tile) {
+  const field = tile.ground;
+  if (!field || tile.tileId !== SCOTT_PIER_TILE) return tile;
+  return { ...tile, ground: { ...field, surveyedWater: (x, z) => pierWater(x, z) ?? field.surveyedWater?.(x, z) ?? null } };
+}
+
+/**
  * The game attaches some tile water surveys as functions (tile.ground.surveyedWater). A slice
  * names them and the core attaches them again with the game's own function, in the slice's order.
  * The exporter refuses a slice whose tiles carry a survey that is not listed here (it tells which
@@ -33,6 +47,7 @@ function surveyHydeClubsTile(tile) {
 export const WATER_SURVEYS = Object.freeze({
   pier41: surveyPier41WaterTile,
   hydeClubs: surveyHydeClubsTile,
+  scottPier: surveyScottPierTile,
 });
 
 function restoreField(g) {

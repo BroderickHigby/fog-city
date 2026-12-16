@@ -56,11 +56,11 @@ test('the slice is the whole opening course: from its grid at the Ferry Building
   assert.ok(slice.landmarks.some((l) => l.id === 'palace-of-fine-arts'));
 });
 
-test('the surveyed shores in the slice (Pier 41, the Hyde St clubs) are the game\'s own, over their whole tiles', async () => {
+test('the surveyed shores in the slice (Pier 41, the Hyde St clubs, and the Scott St pier out where only traffic drives) are the game\'s own, over their whole tiles', async () => {
   const { world } = await full;
   const local = restoreWorld(slice);
   const surveyed = slice.tiles.filter((t) => t.waterSurveys.length);
-  assert.deepEqual(surveyed.map((t) => [t.tileId, t.waterSurveys]), [['t-4_-4', ['pier41']], ['t-5_-3', ['hydeClubs']]]);
+  assert.deepEqual(surveyed.map((t) => [t.tileId, t.waterSurveys]), [['t-4_-4', ['pier41']], ['t-5_-3', ['hydeClubs']], ['t-9_-3', ['scottPier']]]);
   // (every tile of the game's city that carries a survey and is in the slice is named)
   for (const tile of world.tiles) {
     const mine = slice.tiles.find((t) => t.tileId === tile.tileId);
@@ -77,7 +77,7 @@ test('the surveyed shores in the slice (Pier 41, the Hyde St clubs) are the game
       checked++;
     }
   }
-  assert.equal(checked, 500000);
+  assert.equal(checked, 750000);
   assert.ok(wet > 1000 && dry > 1000, `${wet} surveyed wet, ${dry} surveyed dry`);
 });
 

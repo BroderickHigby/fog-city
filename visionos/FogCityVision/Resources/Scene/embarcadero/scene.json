@@ -3,14 +3,14 @@
  "formatVersion": 1,
  "slice": {
   "id": "embarcadero",
-  "version": "bad8d9dfa643b24f"
+  "version": "dac0d3998a971747"
  },
- "sceneVersion": "4c49e690bdc96d2c",
+ "sceneVersion": "d375f90b1dd43c2b",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
   "materials": 48,
-  "chunks": 49,
+  "chunks": 51,
   "chunkM": 1000,
   "drawM": 2500,
   "detailM": 600
@@ -17626,7 +17626,7 @@
   }
  },
  "files": {
-  "city.fcm": "929d9f1a17b66f7b837c2a5bea7a0c6719ca926d2cd7ad748b7644de2b623e64",
+  "city.fcm": "4243448b7d6cebcd6b6b0358969ac6906abf0d84861b037d6825ea20c3e18368",
   "landmark-palace-of-fine-arts.fcm": "a3f349c006dfb0fa60942e9e74c7f31d582edb71c1fd8203d6ed2ec643c29fc9",
   "landmark-ferry-building.fcm": "2c021e2b7e3bfda3b31aeff4a8191fac483d8f4f7bf20c155f4975b20fe35257",
   "landmark-r-evolution.fcm": "bd341e0fb64c805a1755162b3b1351c3d7d63c4f31d995fa2be72b8a5659d2b9",

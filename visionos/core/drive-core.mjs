@@ -51,6 +51,7 @@ import { COURSE, createProgress, advanceProgress, wrongWay, respawnPose, rejoinP
 import { crashReset } from '../../waterfront/race/crash-view.js';
 import { makeCar } from '../../src/sim/car.ts';
 import { restoreWorld, checkSlice } from './slice-world.mjs';
+import { restoreTraffic } from './slice-traffic.mjs';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 
 export const CORE_VERSION = 8;
@@ -323,8 +324,8 @@ export function createDriveCore(source, options = {}) {
   /** After the car's tick: the parked cars it struck are shoved (the game's parked.update), and each one moving is told to the app until it stands still. */
   function shoveParked(contacts) {
     if (!fleet) return;
-    // (main.js: a shoved car stops short of anyone near it; this street has no people yet)
-    fleet.update(contacts, () => []);
+    // (main.js: a shoved car stops short of anyone near it)
+    fleet.update(contacts, peopleNear);
     for (let i = 0; i < fleet.cars.length; i++) {
       const v = fleet.cars[i];
       if (!v.awake && !stirred.has(i)) continue;
@@ -343,6 +344,20 @@ export function createDriveCore(source, options = {}) {
       })),
     };
   }
+
+  // Moving traffic: the game's own createTraffic on the streets, signals and stop lines the slice
+  // carries for it (slice-traffic.mjs); a test's whole city brings the game's own. Until the app
+  // draws the cars and the guided driver keeps to their rules it is made only when asked for
+  // (options.traffic).
+  const streets = harness || !options.traffic ? null
+    : context ? (context.traffic ? { traffic: context.traffic, intersections: context.intersections ?? null } : null)
+      : restoreTraffic(slice, world, route);
+  const traffic = streets?.traffic ?? null;
+  // (main.js peopleNear: the people among what stands near a car the cab shoved, which stops short
+  // of them. This street has no people yet, so the answer is none; but the game's lookup asks the
+  // traffic what is near as well, and the traffic takes its range from whoever asked last
+  // (traffic.mjs nearby sets each car's `active`), so that call is kept.)
+  const peopleNear = (p) => { traffic?.nearby(p); return []; };
 
   // The neighbourhood's kerb cars (KERB), as furnish() was given them: `kerbHomes` where each was
   // planned, `kerbCars` the game's records as they are now (kerb-cars.mjs moves a shoved one in place).
@@ -404,11 +419,11 @@ export function createDriveCore(source, options = {}) {
    * (index.js step), and each one moving is told to the app, tick by tick, then once more at rest.
    */
   function shoveKerb(contacts) {
-    // (main.js: a shoved car stops short of anyone near it; this street has no people yet)
-    if (life) { life.step(contacts, world, DT, () => []); return; }
+    // (main.js: a shoved car stops short of anyone near it)
+    if (life) { life.step(contacts, world, DT, peopleNear); return; }
     if (!kerbCars.length) return;
     kerb.hit(contacts);
-    const moved = kerb.moving() ? kerb.step(world, DT, (c) => kerbNear(c.x, c.z, KERB.othersM), () => []) : [];
+    const moved = kerb.moving() ? kerb.step(world, DT, (c) => kerbNear(c.x, c.z, KERB.othersM), peopleNear) : [];
     for (const c of moved) {
       const cell = Math.floor(c.x / KERB.cellM) + ',' + Math.floor(c.z / KERB.cellM);
       if (cell !== c.cell) { unindexKerb(c); indexKerb(c); }
@@ -587,6 +602,8 @@ export function createDriveCore(source, options = {}) {
     fleet?.reset();
     fleet?.keepOut([]);
     stirred.clear();
+    // (the traffic starts on its own streets again: main.js traffic.reset)
+    traffic?.reset();
     // (and the neighbourhood's kerb cars; index.js keepOut)
     kept = keepOutLookup([]);
     life?.keepOut([]);
@@ -637,8 +654,8 @@ export function createDriveCore(source, options = {}) {
     race = createRaceSession({
       def: slice.race, route, world, ground, tireHeight: tyre, harness,
       feel: harness ? null : (c, springs) => surface.sample(c, springs, curbs.contact),
-      // (main.js nearbyObjects: the roadside, then the parked cars, then the neighbourhood's kerb cars)
-      street: harness ? null : (point) => [...streetNear(point), ...(fleet ? fleet.nearby(point) : []), ...kerbNearby(point)],
+      // (main.js nearbyObjects: the roadside, then the parked cars, the traffic, the neighbourhood's kerb cars)
+      street: harness ? null : (point) => [...streetNear(point), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...kerbNearby(point)],
     }, raceOptions);
     // (race/index.js: the opening race keeps kerb-parked cars off its street, main.js kerbCars: both kinds)
     if (race.course.opening) {
@@ -725,6 +742,7 @@ export function createDriveCore(source, options = {}) {
     const contacts = [];
     const obstacles = harness ? [] : obstaclesNear(car);
     if (fleet) obstacles.push(...fleet.nearby(car));
+    if (traffic) obstacles.push(...traffic.nearby(car));
     if ((kerbCars.length || life) && !harness) obstacles.push(...kerbNearby(car));
     if (race) obstacles.push(...race.obstacles(car));
     const result = stepCarBody({ world, car, input, obstacles, contacts, suspension, limits, roadFeel, tireHeight: tyre, dt: DT, player: !harness });
@@ -736,6 +754,8 @@ export function createDriveCore(source, options = {}) {
     shoveParked(contacts);
     shoveKerb(contacts);
     race?.impacts(contacts);
+    // (main.js step: the traffic, after the cars the cab shoved; the game counts its tick before the step)
+    traffic?.update(contacts, car, tick + 1, [], [], peopleNear);
     // (main.js step: streetAudio.contact, heard from inside the cab)
     const heard = impacts.update({ before, car, prevSusp: previousSuspension, susp: suspension, contacts, obstacles, viewer: null, inCar: true });
     for (const event of heard.events) events.push(contactSound(event));
@@ -932,6 +952,8 @@ export function createDriveCore(source, options = {}) {
       parked: fleet?.cars.length ?? 0,
       // (and how many neighbourhood kerb cars furnish() gave it: kerbInfo lists them)
       kerbCars: kerbHomes.length,
+      // (the game's moving traffic: how many cars it has across the city, when it is made)
+      traffic: traffic?.vehicles.length ?? 0,
     }),
     world, route, curbs, surface, tireHeight, ground,
     reset: () => reset(), furnish, parkedInfo, kerbInfo, startRace, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, frame, packed, takeEvents,
@@ -951,6 +973,8 @@ export function createDriveCore(source, options = {}) {
     /** The neighbourhood's kerb cars as the game's records stand now, and those a car at `point` meets (circles with their bodies), for tests. */
     get kerbCars() { return kerbCars; },
     kerbNearby: (point) => kerbNearby(point),
+    /** The moving traffic (the game's createTraffic record) and its intersections, for tests; null without it. */
+    traffic, intersections: streets?.intersections ?? null,
     get race() { return race; },
     get car() { return car; },
     get suspension() { return suspension; },

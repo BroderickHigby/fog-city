@@ -542,7 +542,7 @@ test('the kerb-parked cars are still filled, drawn, met and shoved as main.js an
   assert.ok(nearby.indexOf('...street.nearby(point)') > 0 && nearby.indexOf('...parked.nearby(point)') > nearby.indexOf('...street.nearby(point)'));
   assert.ok(main.includes('body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)],'), 'the rivals meet them too');
   assert.ok(core.indexOf('if (fleet) obstacles.push(...fleet.nearby(car));') > core.indexOf('const obstacles = harness ? [] : obstaclesNear(car);'));
-  assert.ok(core.includes('street: harness ? null : (point) => [...streetNear(point), ...(fleet ? fleet.nearby(point) : []), ...kerbNearby(point)],'));
+  assert.ok(core.includes('street: harness ? null : (point) => [...streetNear(point), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...kerbNearby(point)],'));
   // -- shoved: after the roadside's props, before the race hears of the tick's contacts
   const order = ['street.update(DT, contacts);', 'parked.update(contacts, peopleNear);', 'race.impacts(contacts);'].map((line) => main.indexOf(line));
   assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], 'main.js step order');
@@ -611,7 +611,7 @@ test('the neighbourhood\'s kerb cars are still captured, looked up, met, shoved,
   assert.ok(index.includes('const body = onFoot ? kerbCar(c)?.body ?? kerb.body(c) : fixed ? undefined : kerb.body(c);') && core.includes('const body = kerb.body(c);'));
   // -- shoved: the blow, then every struck car slides on among the kerb cars within 7 m of it
   assert.ok(index.includes(`      kerb.hit(contacts);\n      if (!kerb.moving()) return;\n      for (const c of kerb.step(world, dt, (c) => carsNear(c.x, c.z, ${KERB.othersM}), people)) {`));
-  assert.ok(core.includes('    kerb.hit(contacts);\n    const moved = kerb.moving() ? kerb.step(world, DT, (c) => kerbNear(c.x, c.z, KERB.othersM), () => []) : [];'));
+  assert.ok(core.includes('    kerb.hit(contacts);\n    const moved = kerb.moving() ? kerb.step(world, DT, (c) => kerbNear(c.x, c.z, KERB.othersM), peopleNear) : [];'));
   assert.ok(index.includes("const cell = Math.floor(c.x / 20) + ',' + Math.floor(c.z / 20);\n        if (cell !== c.cell) { unindexCar(c); indexCar(c); }"));
   assert.ok(core.includes("const cell = Math.floor(c.x / KERB.cellM) + ',' + Math.floor(c.z / KERB.cellM);\n      if (cell !== c.cell) { unindexKerb(c); indexKerb(c); }"));
   // -- main.js: met after the parked cars and before the race's own, by cab and rivals; stepped after the parked cars
@@ -647,4 +647,62 @@ test('the neighbourhood\'s kerb cars are still captured, looked up, met, shoved,
   assert.ok(tool.includes("const HELD_NODES = { held: 'props', kerb: 'kerb', 'kerb-course': 'kerb-course' };"));
   const session = read('visionos/FogCityVision/Sources/DriveSession.swift');
   assert.ok(session.includes('shoveKerb(out.events)') && session.includes('hasSuffix(SceneryManifest.courseKerbSuffix)'));
+});
+
+test('the moving traffic is still made, met, stepped and started again as main.js does, and the slice still carries what traffic.mjs reads', async () => {
+  const { ACTIVE_RANGE, SPAWN_REACH, RESPAWN_HIDDEN } = await import('../../waterfront/traffic.mjs');
+  const { EMBARCADERO } = await import('../core/slices.mjs');
+  const core = read('visionos/core/drive-core.mjs'), mine = read('visionos/core/slice-traffic.mjs'), traffic = read('waterfront/traffic.mjs'), tool = read('visionos/tools/export-slice.mjs');
+  // -- made: on the game's world, its north route, its streets and its intersections
+  assert.ok(main.includes('const route=south ? makeBallparkRoute(roads) : northRoute;'));
+  assert.ok(main.includes('const traffic = createTraffic(world, route, roads, intersections),'));
+  assert.ok(read('waterfront/world.mjs').includes('intersections: makeIntersections(result.roads, signals, markings, furniture),'));
+  assert.ok(mine.includes('const traffic = createTraffic(world, route, streets, intersections);'));
+  const lines = read('waterfront/intersections.mjs');
+  // (what makeIntersections reads of its four arguments: the slice's record gives exactly these)
+  assert.ok(lines.includes('const controls=new Map(buildTrafficSignals(buildRoadGraph(roads),signals));'));
+  assert.ok(lines.includes('const junctions=new Map(markings.junctions.map(raw=>[raw.id,raw]));'));
+  assert.ok(lines.includes('const stops=new Set(furniture.stopSigns.map(sign=>sign.id));'));
+  assert.ok(read('src/sim/traffic-signals.ts').includes('const controlled = new Map(file.signals.filter(signal => signal.kind === "signal").map(signal => [signal.node, signal]));'));
+  assert.ok(lines.includes('if(!next||next.s-metres>64)return null;'), 'a car acts on a rule within 64 m of it');
+  // -- met: after the parked cars, before the kerb cars and the race's own, by the cab and by every rival
+  const nearby = main.slice(main.indexOf('function nearbyObjects(point, onFoot = false) {'), main.indexOf('...(multiplayer?.obstacles(point) ?? [])];'));
+  const met = ['...parked.nearby(point)', '...traffic.nearby(point)', '...city.streetLife.nearby(point, { onFoot })', '...(race?.obstacles(point) ?? [])'].map((line) => nearby.indexOf(line));
+  assert.ok(met[0] > 0 && met[0] < met[1] && met[1] < met[2] && met[2] < met[3], 'main.js nearbyObjects');
+  const own = ['if (fleet) obstacles.push(...fleet.nearby(car));', 'if (traffic) obstacles.push(...traffic.nearby(car));', 'if ((kerbCars.length || life) && !harness) obstacles.push(...kerbNearby(car));', 'if (race) obstacles.push(...race.obstacles(car));'].map((line) => core.indexOf(line));
+  assert.ok(own[0] > 0 && own[0] < own[1] && own[1] < own[2] && own[2] < own[3]);
+  // -- the range a car is stepped in is taken from whoever asked last: the cab, a rival, or the lookup of people near a shoved car
+  assert.ok(traffic.includes('v.active = !v.taken && !v.gone && Math.hypot(player.x - c.x, player.z - c.z) < ACTIVE_RANGE;'));
+  assert.ok(main.includes('const peopleNear = (p) => { const out = nearbyObjects(p).filter((o) => o.person);'));
+  assert.ok(core.includes('const peopleNear = (p) => { traffic?.nearby(p); return []; };'));
+  assert.ok(core.includes('fleet.update(contacts, peopleNear);') && core.includes('life.step(contacts, world, DT, peopleNear);'));
+  // -- stepped: after the parked cars, the kerb cars and the race's contacts, with the tick the game has already counted
+  const order = ['simTick++;', 'parked.update(contacts, peopleNear);', 'city.streetLife.step?.(contacts, world, DT, peopleNear);', 'race.impacts(contacts);', 'traffic.update(contacts, car, simTick, movingPeople, [], peopleNear);'].map((line) => main.indexOf(line));
+  assert.ok(order[0] > 0 && order.every((at, i) => i === 0 || at > order[i - 1]), 'main.js step order');
+  const stepped = ['shoveParked(contacts);', 'shoveKerb(contacts);', 'race?.impacts(contacts);', 'traffic?.update(contacts, car, tick + 1, [], [], peopleNear);', 'tick++;'].map((line) => core.indexOf(line));
+  assert.ok(stepped[0] > 0 && stepped.every((at, i) => i === 0 || at > stepped[i - 1]));
+  // -- a new drive: the cars start on their own streets again
+  const restart = main.slice(main.indexOf("$('restart').onclick = () => {"), main.indexOf("$('restart').onclick = () => {") + 700);
+  assert.ok(restart.includes('traffic.reset();') && restart.includes('parked.reset();'));
+  assert.ok(core.includes('traffic?.reset();'));
+  // -- how far the game reads, which the slice's reaches are measured by (slices.mjs traffic; the core puts the cab back 0.7 x buffer from the route)
+  const T = EMBARCADERO.traffic, strayM = EMBARCADERO.buffer * 0.7;
+  assert.ok(core.includes('near.dist > def.buffer * 0.7'));
+  assert.deepEqual([ACTIVE_RANGE, RESPAWN_HIDDEN, SPAWN_REACH], [420, 330, 410]);
+  assert.ok(T.ground >= strayM + ACTIVE_RANGE + 20, 'the ground reaches every car that is stepped');
+  assert.ok(T.rules >= strayM + ACTIVE_RANGE + 64 + 60, 'and the rules every line such a car acts on');
+  assert.ok(traffic.includes('for (let hop = 0; hop < 6 && added < 900; hop++) {'), 'a car\'s way ahead: six streets or 900 m');
+  assert.ok(traffic.includes('if (!v.deadEnd && pos.s > v.path.length - 110 && pos.dist < 12) {'), 'read again 110 m before its end');
+  assert.ok(T.sure >= strayM + SPAWN_REACH + 900 + 500, 'exits are right as far as a way ahead is read from a street round the player');
+  assert.ok(T.graph >= T.sure + 500);
+  // -- the exporter's check of the cut graph follows traffic.mjs streetExits and deadExits
+  assert.ok(traffic.includes("const DRIVABLE = ['residential', 'collector', 'arterial'];") && tool.includes("const TRAFFIC_KINDS = ['residential', 'collector', 'arterial'];"));
+  assert.ok(traffic.includes('if (!edge.name || !DRIVABLE.includes(edge.kind) || edge.points.length < 2) continue;\n    add(edge, false);\n    if (!edge.oneway) add(edge, true);'));
+  assert.ok(tool.includes('if (!trafficStreet(edge)) continue;\n    add(edge, false);\n    if (!edge.oneway) add(edge, true);'));
+  assert.ok(traffic.includes('if (!blocked.has(exit.edge.id) && (exits.get(exit.to) ?? []).some((on) => on.edge !== exit.edge && !dead.has(on))) continue;'));
+  assert.ok(tool.includes('if ((exits.get(exit.to) ?? []).some((on) => on.edge !== exit.edge && !dead.has(on))) continue;'));
+  // -- the Marina pier's water survey on the one far tile the traffic's ground reaches
+  assert.ok(read('waterfront/landscape/north-grades.mjs').includes("if (field && tile.tileId==='t-9_-3'){\n      // Harbor grading owns the adjacent street and promenade contact elevations.\n      return {...tile,ground:{...field,surveyedWater:(x,z)=>pierWater(x,z)??field.surveyedWater?.(x,z)??null}};"));
+  const worldCode = read('visionos/core/slice-world.mjs');
+  assert.ok(worldCode.includes("const SCOTT_PIER_TILE = 't-9_-3';") && worldCode.includes('surveyedWater: (x, z) => pierWater(x, z) ?? field.surveyedWater?.(x, z) ?? null'));
 });

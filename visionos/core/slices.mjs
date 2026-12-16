@@ -27,6 +27,13 @@ export const EMBARCADERO = Object.freeze({
   // exported for the car step. The core puts the car back on the route long before it gets here
   // (COURSE.onRoute, 25 m, in waterfront/race/course.mjs).
   buffer: 160,
+  // Moving traffic (waterfront/traffic.mjs). The game steps its cars within 420 m of the player and
+  // lets a car join a street up to 410 m away, so the slice carries for them, beyond `buffer`: the
+  // ground and the buildings that reach into a street (within `band` m of its kerb line) out to
+  // `ground` m of the route; signals, stop lines and stop signs to `rules` m; and the street graph
+  // to `graph` m, far enough that every exit within `sure` m (as far as a car's way ahead is read)
+  // leads on or nowhere exactly as it does in the whole city. The exporter checks each of these.
+  traffic: Object.freeze({ ground: 560, band: 1.5, rules: 700, graph: 3000, sure: 2000 }),
   // City tiles drawn within this many metres of the route (visionos/tools/export-scene.py).
   drawRadius: 1100,
   // Landmark models (content/landmarks.json) placed within this many metres: the skyline and the Bay Bridge.

@@ -247,6 +247,25 @@ Only rendering, head tracking, comfort and native input live in Swift.
   The same capture brings the street life's facade pieces on ordinary buildings (bay windows,
   cornices, doors, stairs, garages, awnings, shopfronts and tile roofs: 1,085 pieces, 89,590
   triangles), which were missing until then for the same reason.
+- **Moving traffic (in the core, not yet in the headset).** The web game's traffic is one
+  module, `waterfront/traffic.mjs`: 53 cars across the city, of which it steps the dozen or so
+  within 420 m of the player and brings the others back onto a street 330 to 410 m away, out of
+  sight. The drive core now runs that module itself (`core/slice-traffic.mjs`, with the game's
+  `intersections.mjs` for signals, stop lines and stop signs), made, met, stepped and started
+  again at the places `main.js` does it, behind an option (`createDriveCore(slice, { traffic:
+  true })`) until the cars are drawn and the assisted drive keeps the road rules the game's
+  guided driver keeps. To give the game's traffic and not a look-alike, the slice carries what
+  the module reads, each reach found by trying it against the whole city: the street graph
+  3 km round the course (4,248 of the city's 15,670 streets, because whether an exit leads
+  anywhere is a fact about the whole graph, and the exporter refuses a cut that changes an
+  exit within 2 km), the ground out to 560 m (15 more tiles), the buildings out there that
+  reach into a street (740 of them: one car clips one 341 m from the course), and the signals,
+  junction records and stop signs to 700 m. The slice grew from 1.9 to 3.9 MB. The exporter
+  builds the traffic on the slice's own parts and stops unless all 53 cars are the game's, and
+  the tests hold the representative drive with traffic to the same drive on the game's whole
+  city: the cab, its events and every field of every traffic car equal on all 20,232 ticks,
+  through 22 knocks between the cab and a car. Cost in Node without a JIT: a tick goes from
+  0.6 to 2.9 ms with 12 cars stepped, and the core starts in 0.6 s instead of 0.2 s.
 - **Credits.** The launcher shows the map notice the web game's menu always shows ("Map data
   © OpenStreetMap contributors (ODbL)") and a Credits button. The list behind it is the game's
   own: `tools/credits.mjs` runs the menu's renderer (`waterfront/credits/render.mjs`) over the
@@ -409,6 +428,15 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     pack holding every car once, with the kit's triangles. A drift guard holds the lines of
     `street-life/index.js`, `main.js`, `journey.mjs` and `city-dispatch.mjs` that the capture,
     the core's glue and the app lean on.
+  - moving traffic (`traffic.spec-node.mjs`, the core's option): the slice's streets, signals,
+    junction records and stop signs against the city's, and the slice's ground and solid things
+    against the city's at 44,306 places on the streets traffic can reach; the 53 cars against
+    the game's (model, pace, first way, place); the representative drive with traffic against
+    the whole city, tick for tick; the traffic passing a standing cab for 150 s at the Ferry
+    Building, Pier 39 and Marina Boulevard (cars seen waiting for the player, a queue, a signal
+    and a stop sign); and the bundle with traffic in a bare context, with its tick timed
+    without a JIT. A drift guard holds the lines of `main.js`, `traffic.mjs`,
+    `intersections.mjs` and `north-grades.mjs` this leans on.
 - **Hosted Intel Mac** (macOS 26 and macOS 15, two jobs, so that either image GitHub hands
   out compiles the Swift): `swift test` of FogCityDriveKit without RealityKit, a
   JIT-off timing run, and a type-check of the kit and the app against the visionOS SDK. The
@@ -470,10 +498,10 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
 
 ### Results so far (Dec 15, 2026)
 
-- Node checks: 103 of 103 pass with the whole opening course, the contact sounds, the sign's
+- Node checks: 109 of 109 pass with the whole opening course, the contact sounds, the sign's
   knock, the credits, the game's own street props, the street's furnishings, the kerb-parked
-  cars and the neighbourhood's kerb cars in; every export is fresh. With the neighbourhood's
-  1,123 kerb cars standing, the race runs to its line with its street clear and no kerb car
+  cars, the neighbourhood's kerb cars and the traffic in the core; every export is fresh. With
+  the neighbourhood's 1,123 kerb cars standing, the race runs to its line with its street clear and no kerb car
   shoved, and the assisted drive is the bare drive to route metre 4,841, touches no kerb car
   and stops beside the row parked at the finish. On the
   whole course the game's test driver wins against three rivals in 1:54.7, the core beside the
@@ -497,8 +525,13 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   parked cars' view now comes first (the test reads the pending events before it recovers,
   from the commit that adds this line). With the JIT off and the parked fleet in: a free
   drive's tick is median 1.6 ms, a race tick 9.1 ms with 3 rivals and 23.2 ms with 7.
-- The neighbourhood's kerb cars (the game's street life) came after that run, Swift and all:
-  see the run of the commit that adds this line for whether a Mac has compiled it yet.
+- Hosted Intel Mac (the macOS 26 image), at commit 7f064e3, 00:05 to 00:16 UTC on Dec 16: the
+  neighbourhood's kerb cars (the game's street life), Swift and all, compiled at the first
+  try. The kit's 81 tests pass, 3 skipped (RealityKit), and the visionOS type-check passes.
+  With the JIT off and those cars in: a free drive's tick is median 1.2 ms, a race tick 8.0 ms
+  with 3 rivals and 17.7 ms with 7.
+- The traffic in the core came after that run. It changes no Swift: the slice is larger and
+  the bundle has the game's traffic module in it, switched off.
 - The older Mac results below are from the course as it was cut at Pier 39.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
   VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped
@@ -737,7 +770,8 @@ furniture (the furniture kit's benches, racks, planters, cabinets and bus shelte
 tables and chairs, hydrants and bike-share docks are drawn, from the scenery capture, but the
 taxi drives through them, where in the web game the kit's light things are knocked about like
 the bins and its heavy ones stop the car; the three work-zone cones the game stands just ahead
-of the grid are not drawn at all), traffic, the cars the game stands in car parks, the whole
+of the grid are not drawn at all), traffic in the headset (the core can run the game's, above;
+it is not drawn or switched on yet), the cars the game stands in car parks, the whole
 fleet models it swaps in for the kerb cars nearest the player and those cars' lighter far form,
 the driver seated in one of the Marina's two show cars, people (a shoved parked car stops
 short of anyone near it in the game; this street has no one yet), driving into the water, night

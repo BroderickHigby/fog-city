@@ -1143,6 +1143,20 @@ var FogCityDriveCore = (function(exports) {
 		const along = cx * w.ux + cz * w.uz;
 		return along >= -w.reachA && along <= w.len + w.reachB ? s0 : s1;
 	}
+	//#endregion
+	//#region src/geo/project.ts
+	var ORIGIN = {
+		lat: 37.7955,
+		lon: -122.3937
+	};
+	var M_PER_DEG_LAT = 110992.5853;
+	var M_PER_DEG_LON = 88075.7734;
+	function toLocal(lat, lon) {
+		return {
+			x: (lon - ORIGIN.lon) * M_PER_DEG_LON,
+			z: -(lat - ORIGIN.lat) * M_PER_DEG_LAT
+		};
+	}
 	var SIDEWALK_OFFSETS_M = [
 		2,
 		1.5,
@@ -2671,7 +2685,7 @@ var FogCityDriveCore = (function(exports) {
 		landingLoss: .05,
 		landingGrip: .9
 	};
-	CAR.gripAccel * (1 + CAR.maxTransfer) * 1.5 + Math.max(CAR.brakeDecel, CAR.accel) + CAR.aero * CAR.speedCap * CAR.speedCap + CAR.rolling + CAR.understeerScrub + CAR.gravity;
+	var CAR_MAX_DV_PER_S = CAR.gripAccel * (1 + CAR.maxTransfer) * 1.5 + Math.max(CAR.brakeDecel, CAR.accel) + CAR.aero * CAR.speedCap * CAR.speedCap + CAR.rolling + CAR.understeerScrub + CAR.gravity;
 	CAR.gripAccel * (1 + CAR.maxTransfer);
 	var SINCE_CONTACT_CAP = 600;
 	function makeCar(x, z, heading, y = 0) {
@@ -9998,6 +10012,16 @@ var FogCityDriveCore = (function(exports) {
 		if (x < -4380 || x > -4295 || z < -1246 || z > -1219 || !pointInPolygon(x, z, pierOutline)) return null;
 		return 1.94 + Math.max(0, Math.min(1, (x + 4315) / 20)) * .91;
 	}
+	function pierCut(x, z) {
+		if (x < -4392 || x > -4300 || z < -1270 || z > -1188) return false;
+		if (z >= -1221 && x >= -4302) return false;
+		const axis = -1224 - .177 * (x + 4378);
+		return z > axis - 17 && z < axis + 36;
+	}
+	function pierWater(x, z) {
+		if (pierFloor(x, z) !== null) return false;
+		return pierCut(x, z) ? true : null;
+	}
 	//#endregion
 	//#region waterfront/pier45/little-embarcadero-site.mjs
 	var walkOutline = [
@@ -12388,7 +12412,7 @@ var FogCityDriveCore = (function(exports) {
 			yawRate: c.yawRate + spinKick(body.mass, inertia, hit.x - c.x, hit.z - c.z, jx, jz)
 		};
 	}
-	var ROCK = Object.freeze({
+	var ROCK$1 = Object.freeze({
 		roll: .016,
 		pitch: .009,
 		hz: 1.6,
@@ -12416,24 +12440,24 @@ var FogCityDriveCore = (function(exports) {
 			rollRate: 0,
 			pitchRate: 0
 		};
-		const w = 2 * Math.PI * ROCK.hz;
+		const w = 2 * Math.PI * ROCK$1.hz;
 		return {
 			...r,
-			rollRate: r.rollRate - w * ROCK.roll * right,
-			pitchRate: r.pitchRate + w * ROCK.pitch * forward
+			rollRate: r.rollRate - w * ROCK$1.roll * right,
+			pitchRate: r.pitchRate + w * ROCK$1.pitch * forward
 		};
 	}
 	/** One tick of a struck car's rock; null once it has rung down. */
 	function stepRock(rock, dt) {
 		if (!rock) return null;
-		const w = 2 * Math.PI * ROCK.hz, z = ROCK.damping;
+		const w = 2 * Math.PI * ROCK$1.hz, z = ROCK$1.damping;
 		const axis = (a, v) => {
 			v += (-w * w * a - 2 * z * w * v) * dt;
-			a = Math.max(-ROCK.most, Math.min(ROCK.most, a + v * dt));
+			a = Math.max(-ROCK$1.most, Math.min(ROCK$1.most, a + v * dt));
 			return [a, v];
 		};
 		const [roll, rollRate] = axis(rock.roll, rock.rollRate), [pitch, pitchRate] = axis(rock.pitch, rock.pitchRate);
-		if (Math.abs(roll) + Math.abs(pitch) < ROCK.rest && Math.abs(rollRate) + Math.abs(pitchRate) < ROCK.rest * w) return null;
+		if (Math.abs(roll) + Math.abs(pitch) < ROCK$1.rest && Math.abs(rollRate) + Math.abs(pitchRate) < ROCK$1.rest * w) return null;
 		return {
 			roll,
 			pitch,
@@ -12774,14 +12798,14 @@ var FogCityDriveCore = (function(exports) {
 	}).flatMap(([direction, edges]) => edges.map(([id]) => ["c" + id, direction])));
 	//#endregion
 	//#region waterfront/street-canopy/trunks.mjs
-	var TRUNK = Object.freeze({
+	var TRUNK$1 = Object.freeze({
 		round: .41,
 		spreading: .44,
 		upright: .33,
 		cypress: .48,
 		pine: .58
 	});
-	TRUNK.upright, TRUNK.spreading;
+	TRUNK$1.upright, TRUNK$1.spreading;
 	Object.freeze(["broadleaf", "conifer"]);
 	Object.freeze({
 		x0: -1760,
@@ -13426,7 +13450,7 @@ var FogCityDriveCore = (function(exports) {
 		steer: 0,
 		actions: 0
 	};
-	function hash(text) {
+	function hash$1(text) {
 		let value = 2166136261;
 		for (const c of text) value = Math.imul(value ^ c.charCodeAt(0), 16777619);
 		return value >>> 0;
@@ -13468,9 +13492,9 @@ var FogCityDriveCore = (function(exports) {
 					"government-permit",
 					"limited-no-parking"
 				].includes(k))) continue;
-				const seed = hash(edge.id + side);
+				const seed = hash$1(edge.id + side);
 				for (let s = 23 + seed % 19, slot = 0; s < path.len - 21; s += 21 + seed % 11, slot++) {
-					const id = "parked:" + edge.id + ":" + side + ":" + slot, h = hash(id);
+					const id = "parked:" + edge.id + ":" + side + ":" + slot, h = hash$1(id);
 					if (h % 5 < 2) continue;
 					const model = parkedModel(h, streetVehicles, sportsVehicles), p = pathPoint(path, s);
 					const offset = (edge.widthM / 2 - model.totalWidthM / 2 - .22) * direction;
@@ -13593,6 +13617,47 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return zones;
 	}
+	//#endregion
+	//#region src/sim/foot.ts
+	var FOOT = {
+		/**
+		* Default on-foot pace at full forward, m/s (v15): a brisk jog, as in GTA, not a stroll.
+		* Partial stick throttle walks slower.
+		*/
+		walk: 3.5,
+		/** Sprinting speed (Action.sprint or the brake held), m/s (v15). */
+		sprint: 8,
+		/** Stepping backwards, m/s. */
+		back: 1.4,
+		/** m/s^2: a standing start reaches the jog in 0.35 s and the sprint in 0.8 s. */
+		accel: 10,
+		decel: 14,
+		/** Turning rate at full steer, rad/s. */
+		turnRate: 3,
+		/** Turning is slower at a sprint, so a sprint carves a wide arc. */
+		sprintTurnRate: 2,
+		radius: .35,
+		/** Uphill slows walking: speed / (1 + uphill * rise-per-metre). */
+		uphill: 1.5,
+		/** Gap between the car's side and the walker when getting out, metres. */
+		exitGap: .45,
+		/** Get back in when within this distance of the car's body, metres. */
+		enterRange: 3,
+		/** Above this speed (m/s) enterExit first brakes the car to a stop, then the player gets out. */
+		exitSpeed: 2.5,
+		/** Top of the head above the feet, metres: passes under a structure whose underside is higher. */
+		height: 1.8,
+		gravity: 9.81,
+		jumpSpeed: 3.45,
+		/** Steepest ground the walker walks up or down in control, rise per metre. */
+		maxGrade: 1,
+		/** How far ahead the walker looks for a bank too steep to climb, metres. */
+		gradeReach: 1,
+		/** Extra drop per tick still followed on foot (lattice corners, a kerb), metres. */
+		dropTolerance: .02,
+		/** Most the walker is pushed out of buildings and bodies in one tick, metres. */
+		maxPush: .5
+	};
 	//#endregion
 	//#region waterfront/marine-drive/corridor.mjs
 	/** The DataSF records the correction was checked against, exactly as roads.json has them. */
@@ -15802,6 +15867,24 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	/**
+	* The Scott St pier's basin in the Marina. The game attaches this survey to one tile, t-9_-3, and
+	* changes nothing else of it (waterfront/landscape/north-grades.mjs gradeNorthWaterfrontTiles; a
+	* drift guard holds its line): the pier's own answer, else the tile's earlier survey. The traffic's
+	* ground reaches that tile; the cab's does not.
+	*/
+	var SCOTT_PIER_TILE = "t-9_-3";
+	function surveyScottPierTile(tile) {
+		const field = tile.ground;
+		if (!field || tile.tileId !== SCOTT_PIER_TILE) return tile;
+		return {
+			...tile,
+			ground: {
+				...field,
+				surveyedWater: (x, z) => pierWater(x, z) ?? field.surveyedWater?.(x, z) ?? null
+			}
+		};
+	}
+	/**
 	* The game attaches some tile water surveys as functions (tile.ground.surveyedWater). A slice
 	* names them and the core attaches them again with the game's own function, in the slice's order.
 	* The exporter refuses a slice whose tiles carry a survey that is not listed here (it tells which
@@ -15809,7 +15892,8 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	var WATER_SURVEYS = Object.freeze({
 		pier41: surveyPier41WaterTile,
-		hydeClubs: surveyHydeClubsTile
+		hydeClubs: surveyHydeClubsTile,
+		scottPier: surveyScottPierTile
 	});
 	function restoreField(g) {
 		if (!g) return null;
@@ -15852,6 +15936,3380 @@ var FogCityDriveCore = (function(exports) {
 		world.props = slice.props;
 		propIndex(world);
 		return world;
+	}
+	var AXIS_TOLERANCE = 25 * PI / 180;
+	function hashId(text) {
+		let hash = 2166136261;
+		for (let i = 0; i < text.length; i++) {
+			hash ^= text.charCodeAt(i);
+			hash = Math.imul(hash, 16777619);
+		}
+		return hash >>> 0;
+	}
+	/** The direction of the approach's centreline at this node, modulo half a turn. */
+	function approachAxis(edge, start) {
+		const path = edge.center, end = start ? 0 : path.xs.length - 1;
+		for (let i = start ? 1 : end - 1; start ? i < path.xs.length : i >= 0; i += start ? 1 : -1) {
+			const dx = path.xs[i] - path.xs[end], dz = path.zs[i] - path.zs[end];
+			if (dx * dx + dz * dz < 1e-8) continue;
+			const angle = datan2(dx, -dz);
+			return angle - PI * Math.floor(angle / PI);
+		}
+		return null;
+	}
+	var axisDistance = (a, b) => Math.min(Math.abs(a - b), PI - Math.abs(a - b));
+	/** Build once from valid incoming road approaches; source display groups are not trusted. */
+	function buildTrafficSignals(graph, file) {
+		const controlled = new Map(file.signals.filter((signal) => signal.kind === "signal").map((signal) => [signal.node, signal]));
+		const incoming = /* @__PURE__ */ new Map();
+		const add = (edge, node, start) => {
+			if (!controlled.has(node)) return;
+			const axis = approachAxis(edge, start);
+			if (axis === null) return;
+			const rows = incoming.get(node) ?? [];
+			rows.push({
+				edge: edge.id,
+				axis
+			});
+			incoming.set(node, rows);
+		};
+		for (const edge of graph.edges) {
+			if (!edge.drivable) continue;
+			if (edge.laneCount[1] > 0) add(edge, graph.nodes[edge.a].id, true);
+			if (edge.laneCount[0] > 0) add(edge, graph.nodes[edge.b].id, false);
+		}
+		const controls = /* @__PURE__ */ new Map();
+		for (const node of [...incoming.keys()].sort()) {
+			const rows = incoming.get(node).sort((a, b) => a.axis - b.axis || (a.edge < b.edge ? -1 : a.edge > b.edge ? 1 : 0));
+			const groups = [];
+			for (const row of rows) {
+				const group = groups.find((candidate) => candidate.every((other) => axisDistance(row.axis, other.axis) <= AXIS_TOLERANCE));
+				if (group) group.push(row);
+				else groups.push([row]);
+			}
+			const approaches = /* @__PURE__ */ new Map();
+			groups.forEach((group, index) => group.forEach((row) => approaches.set(row.edge, index)));
+			controls.set(node, {
+				node,
+				groupCount: groups.length,
+				approaches,
+				...controlled.get(node)?.separateShortLanes ? { separateShortLanes: true } : {}
+			});
+		}
+		return controls;
+	}
+	/** One group owns its green/amber slot; every transition has a two-second all-red gap. */
+	function signalPhase(node, group, tick, groupCount, greenSeconds = 27) {
+		if (!Number.isInteger(groupCount) || groupCount < 1 || !Number.isInteger(group) || group < 0 || group >= groupCount || !Number.isFinite(tick)) return {
+			aspect: "red",
+			walk: false
+		};
+		const slot = (greenSeconds + 3 + 2) * 60, cycle = slot * groupCount;
+		const now = ((tick + hashId(node) % cycle) % cycle + cycle) % cycle;
+		const active = Math.floor(now / slot), within = now - active * slot;
+		return {
+			aspect: active !== group ? "red" : within < greenSeconds * 60 ? "green" : within < (greenSeconds + 3) * 60 ? "yellow" : "red",
+			walk: groupCount > 1 && active !== group && within < Math.min(20, greenSeconds - 4) * 60
+		};
+	}
+	function signalAspect(controls, node, edgeId, tick) {
+		const control = controls?.get(node), group = control?.approaches.get(edgeId);
+		return control && group !== void 0 ? signalPhase(node, group, tick, control.groupCount, control.greenSeconds).aspect : null;
+	}
+	[
+		-1409.9,
+		-1420.85,
+		-1439.75
+	].map((z) => ({
+		x: -1484.225 + (-1409.88 - z) * .16,
+		z
+	}));
+	//#endregion
+	//#region src/render/tile-geometry.ts
+	function toLinear(c) {
+		return c <= .04045 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4);
+	}
+	/** sRGB hex to linear RGB. */
+	function srgb(hex) {
+		return [
+			toLinear((hex >> 16 & 255) / 255),
+			toLinear((hex >> 8 & 255) / 255),
+			toLinear((hex & 255) / 255)
+		];
+	}
+	srgb(10327947);
+	srgb(9078138);
+	srgb(11049570);
+	srgb(7828331);
+	srgb(4869964);
+	srgb(4013633), srgb(7302762), srgb(7828590), srgb(11183774), srgb(14198312), srgb(15131868);
+	srgb(5982779);
+	srgb(6126143), srgb(5205562), srgb(7111750), srgb(4284730);
+	srgb(3816511), srgb(4013890), srgb(4211268), srgb(4934473), srgb(5723471);
+	srgb(14473938);
+	/** Decode one record of street-markings.json `junctions`; null when it is malformed. */
+	function decodeJunction(r) {
+		const o = r;
+		if (!o || typeof o.id !== "string" || typeof o.x !== "number" || typeof o.z !== "number") return null;
+		if (!Array.isArray(o.ring) || !Array.isArray(o.legs)) return null;
+		const x = o.x, z = o.z;
+		const ring = o.ring.map((v, i) => v + (i % 2 === 0 ? x : z));
+		const legs = o.legs.filter((l) => Array.isArray(l) && l.length >= 13).map((l) => ({
+			edge: l[0],
+			ux: l[1],
+			uz: l[2],
+			ox: l[3],
+			oz: l[4],
+			half: l[5],
+			mouth: l[6],
+			style: l[7],
+			from: l[8],
+			to: l[9],
+			stopAt: l[10],
+			stopV0: l[11],
+			stopV1: l[12],
+			...Array.isArray(l[13]) && l[13].length && l[13].every(Number.isFinite) ? { barCentres: l[13] } : {}
+		}));
+		const lifts = o.surfaceLifts;
+		const surfaceLifts = typeof lifts?.asphalt === "number" && Number.isFinite(lifts.asphalt) && typeof lifts.paint === "number" && Number.isFinite(lifts.paint) ? {
+			asphalt: lifts.asphalt,
+			paint: lifts.paint
+		} : void 0;
+		return {
+			...surfaceLifts && { surfaceLifts },
+			id: o.id,
+			x,
+			z,
+			kind: typeof o.k === "string" ? o.k : "residential",
+			ring,
+			legs
+		};
+	}
+	Object.freeze([
+		{
+			id: "ferry",
+			label: "Ferry Building, The Embarcadero",
+			s: [18, 688.2734],
+			sides: [1],
+			walkers: 64,
+			joggers: .07,
+			dogs: 1,
+			plaza: {
+				s: [27, 344],
+				walkers: 22
+			},
+			market: [[128, 166], [258, 296]],
+			pigeons: [
+				[140, 7],
+				[232, 6],
+				[300, 5]
+			]
+		},
+		{
+			id: "wharf",
+			label: "Fisherman's Wharf, Beach St",
+			s: [2205.16, 2635.16],
+			sides: [1, -1],
+			walkers: 44,
+			joggers: .03,
+			dogs: 1
+		},
+		{
+			id: "marina",
+			label: "Marina Green, Marina Blvd",
+			s: [4685.16, 5800.16],
+			sides: [1, -1],
+			walkers: 34,
+			joggers: .4,
+			dogs: 3,
+			extra: {
+				walkers: 60,
+				dogs: 7
+			}
+		},
+		{
+			id: "piers",
+			label: "Embarcadero piers",
+			s: [692, 1413.36],
+			sides: [1],
+			walkers: 37,
+			joggers: .12,
+			dogs: 1
+		},
+		{
+			id: "north-piers",
+			label: "Northern Embarcadero promenade",
+			s: [1422.71, 2192.5],
+			sides: [1],
+			walkers: 50,
+			joggers: .08,
+			dogs: 1
+		},
+		{
+			id: "mason",
+			label: "Mason Street at the Wharf",
+			s: [2644.5, 2842.5],
+			sides: [1, -1],
+			walkers: 21,
+			joggers: .03
+		},
+		{
+			id: "bay",
+			label: "Bay Street",
+			s: [2853.5, 3867.5],
+			sides: [1, -1],
+			walkers: 56,
+			joggers: .06,
+			dogs: 2
+		},
+		{
+			id: "fort",
+			label: "Bay Street and Laguna at Fort Mason",
+			s: [3878.5, 4674.5],
+			sides: [1, -1],
+			walkers: 40,
+			joggers: .15,
+			dogs: 2
+		},
+		{
+			id: "gate",
+			label: "Marina Green to Marina Gate",
+			s: [5806.5, 6191.5],
+			sides: [1],
+			walkers: 19,
+			joggers: .36,
+			dogs: 1,
+			extra: {
+				walkers: 15,
+				dogs: 3
+			}
+		},
+		{
+			id: "crissy",
+			label: "Crissy Field on Mason Street",
+			s: [6207.5, 7025.5],
+			sides: [1, -1],
+			walkers: 32,
+			joggers: .43,
+			dogs: 3,
+			extra: {
+				walkers: 38,
+				dogs: 5
+			}
+		}
+	]);
+	var activity_rules_default = {
+		authority: "Only observed gameplay facts complete objectives; client requests never award a payout.",
+		definitions: [
+			{
+				"id": "search-and-park",
+				"kind": "parking",
+				"wave": 3,
+				"objective": {
+					"event": "parking.legalStop",
+					"count": 1
+				},
+				"timeLimitS": 180,
+				"reward": {
+					"cashCents": 7500,
+					"xp": 100
+				},
+				"repeatable": true,
+				"cooldownS": 120,
+				"checkpoints": [{
+					"id": "arrive",
+					"label": "Illinois St at 20th St, Pier 70",
+					"lat": 37.76055,
+					"lon": -122.38757,
+					"radiusM": 12
+				}, {
+					"id": "park",
+					"label": "Signed spaces on Illinois St, 19th to 20th",
+					"lat": 37.76119,
+					"lon": -122.38763,
+					"radiusM": 30
+				}]
+			},
+			{
+				"id": "office-hours",
+				"kind": "interview",
+				"wave": 3,
+				"objective": {
+					"event": "demo.robotPresented",
+					"count": 1
+				},
+				"timeLimitS": 900,
+				"reward": {
+					"cashCents": 0,
+					"xp": 0
+				},
+				"repeatable": true,
+				"cooldownS": 720,
+				"checkpoints": [{
+					"id": "door",
+					"label": "Ramen house door on 20th St, Pier 70",
+					"lat": 37.760781,
+					"lon": -122.384976,
+					"radiusM": 20
+				}]
+			},
+			{
+				"id": "plain-words",
+				"kind": "washBoards",
+				"wave": 3,
+				"objective": {
+					"event": "board.washed",
+					"count": 20
+				},
+				"timeLimitS": 300,
+				"reward": {
+					"cashCents": 2e4,
+					"xp": 300
+				},
+				"repeatable": true,
+				"cooldownS": 120,
+				"checkpoints": [
+					{
+						"id": "south",
+						"label": "Columbus Ave at Broadway",
+						"lat": 37.79786,
+						"lon": -122.40667,
+						"radiusM": 12
+					},
+					{
+						"id": "square",
+						"label": "Columbus Ave at Union St, Washington Square",
+						"lat": 37.80032,
+						"lon": -122.41021,
+						"radiusM": 12
+					},
+					{
+						"id": "north",
+						"label": "Columbus Ave at Bay St",
+						"lat": 37.80517,
+						"lon": -122.41723,
+						"radiusM": 12
+					}
+				]
+			},
+			{
+				"id": "embarcadero-sprint",
+				"kind": "timeTrial",
+				"wave": 3,
+				"objective": {
+					"event": "race.finished",
+					"count": 1
+				},
+				"timeLimitS": 150,
+				"reward": {
+					"cashCents": 15e3,
+					"xp": 200
+				},
+				"repeatable": true,
+				"cooldownS": 120,
+				"checkpoints": [
+					{
+						"id": "start",
+						"label": "Ferry Building plaza",
+						"lat": 37.7954,
+						"lon": -122.394,
+						"radiusM": 12
+					},
+					{
+						"id": "middle",
+						"label": "The Embarcadero at Harrison",
+						"lat": 37.7894,
+						"lon": -122.3884,
+						"radiusM": 12
+					},
+					{
+						"id": "finish",
+						"label": "King St at 2nd St, Mission Bay waterfront",
+						"lat": 37.77986,
+						"lon": -122.38959,
+						"radiusM": 12
+					}
+				]
+			},
+			{
+				"id": "hill-delivery",
+				"kind": "delivery",
+				"wave": 3,
+				"objective": {
+					"event": "delivery.completed",
+					"count": 1
+				},
+				"timeLimitS": 240,
+				"reward": {
+					"cashCents": 22500,
+					"xp": 250
+				},
+				"repeatable": true,
+				"cooldownS": 120,
+				"checkpoints": [{
+					"id": "pickup",
+					"label": "Hyde at Union",
+					"lat": 37.7992,
+					"lon": -122.41905,
+					"radiusM": 12
+				}, {
+					"id": "drop",
+					"label": "Lombard at Leavenworth",
+					"lat": 37.8022,
+					"lon": -122.41797,
+					"radiusM": 12
+				}]
+			},
+			{
+				"id": "coit-recon",
+				"kind": "recon",
+				"wave": 4,
+				"objective": {
+					"event": "recon.viewerCompleted",
+					"count": 1
+				},
+				"timeLimitS": 240,
+				"reward": {
+					"cashCents": 15e3,
+					"xp": 200
+				},
+				"repeatable": true,
+				"cooldownS": 120,
+				"checkpoints": [{
+					"id": "start",
+					"label": "Coit Tower path entrance",
+					"lat": 37.8016,
+					"lon": -122.4058,
+					"radiusM": 12
+				}, {
+					"id": "view",
+					"label": "Coit Tower overlook, by the viewers",
+					"lat": 37.802478,
+					"lon": -122.405743,
+					"radiusM": 12
+				}]
+			},
+			{
+				"id": "pitch-window",
+				"kind": "pitch",
+				"wave": 4,
+				"objective": {
+					"event": "pitch.windowCompleted",
+					"count": 1
+				},
+				"timeLimitS": 300,
+				"reward": {
+					"cashCents": 3e4,
+					"xp": 400
+				},
+				"repeatable": true,
+				"cooldownS": 120,
+				"checkpoints": [{
+					"id": "picnic",
+					"label": "Marina Green",
+					"lat": 37.806,
+					"lon": -122.439,
+					"radiusM": 20
+				}]
+			},
+			{
+				"id": "presidio-loop",
+				"kind": "timeTrial",
+				"wave": 4,
+				"objective": {
+					"event": "race.finished",
+					"count": 1
+				},
+				"timeLimitS": 210,
+				"reward": {
+					"cashCents": 22e3,
+					"xp": 250
+				},
+				"repeatable": true,
+				"cooldownS": 120,
+				"checkpoints": [
+					{
+						"id": "start",
+						"label": "Presidio Main Post",
+						"lat": 37.799,
+						"lon": -122.458,
+						"radiusM": 12
+					},
+					{
+						"id": "coast",
+						"label": "Crissy Field at Mason Street",
+						"lat": 37.804088,
+						"lon": -122.455146,
+						"radiusM": 12
+					},
+					{
+						"id": "finish",
+						"label": "Presidio Main Post return",
+						"lat": 37.7993,
+						"lon": -122.4585,
+						"radiusM": 12
+					}
+				]
+			},
+			{
+				"id": "bench-tuning",
+				"kind": "tuning",
+				"wave": 4,
+				"objective": {
+					"event": "tuning.reviewed",
+					"count": 1
+				},
+				"timeLimitS": 180,
+				"reward": {
+					"cashCents": 0,
+					"xp": 100
+				},
+				"repeatable": true,
+				"cooldownS": 120,
+				"checkpoints": [{
+					"id": "bench",
+					"label": "Pier 70 tuning bench",
+					"lat": 37.7602,
+					"lon": -122.3845,
+					"radiusM": 12
+				}]
+			},
+			{
+				"id": "octavia-chain",
+				"kind": "bountyChain",
+				"wave": 5,
+				"objective": {
+					"event": "bounty.chainCompleted",
+					"count": 1
+				},
+				"timeLimitS": 360,
+				"reward": {
+					"cashCents": 3e4,
+					"xp": 350
+				},
+				"repeatable": true,
+				"cooldownS": 120,
+				"checkpoints": [
+					{
+						"id": "first",
+						"label": "Octavia at Hayes",
+						"lat": 37.7765,
+						"lon": -122.4245,
+						"radiusM": 12
+					},
+					{
+						"id": "second",
+						"label": "Octavia at Fell",
+						"lat": 37.7758,
+						"lon": -122.4242,
+						"radiusM": 12
+					},
+					{
+						"id": "third",
+						"label": "Octavia at Oak",
+						"lat": 37.7749,
+						"lon": -122.4237,
+						"radiusM": 12
+					}
+				]
+			},
+			{
+				"id": "painted-ladies-photo",
+				"kind": "photo",
+				"wave": 5,
+				"objective": {
+					"event": "photo.landmarkFramed",
+					"count": 1
+				},
+				"timeLimitS": 180,
+				"reward": {
+					"cashCents": 1e4,
+					"xp": 150
+				},
+				"repeatable": true,
+				"cooldownS": 120,
+				"checkpoints": [{
+					"id": "photo",
+					"label": "Alamo Square view",
+					"lat": 37.776254,
+					"lon": -122.43287,
+					"radiusM": 10
+				}]
+			},
+			{
+				"id": "foil-integrity",
+				"kind": "delivery",
+				"wave": 6,
+				"objective": {
+					"event": "delivery.foilIntact",
+					"count": 1
+				},
+				"timeLimitS": 300,
+				"reward": {
+					"cashCents": 27500,
+					"xp": 350
+				},
+				"repeatable": true,
+				"cooldownS": 120,
+				"checkpoints": [
+					{
+						"id": "pickup",
+						"label": "Mission burrito pickup",
+						"lat": 37.7595,
+						"lon": -122.419,
+						"radiusM": 12
+					},
+					{
+						"id": "hill",
+						"label": "22nd St at Church",
+						"lat": 37.7553,
+						"lon": -122.428,
+						"radiusM": 12
+					},
+					{
+						"id": "drop",
+						"label": "Noe Valley drop-off",
+						"lat": 37.7502,
+						"lon": -122.433,
+						"radiusM": 12
+					}
+				]
+			},
+			{
+				"id": "vermont-curves",
+				"kind": "timeTrial",
+				"wave": 6,
+				"objective": {
+					"event": "race.finished",
+					"count": 1
+				},
+				"timeLimitS": 180,
+				"reward": {
+					"cashCents": 25e3,
+					"xp": 300
+				},
+				"repeatable": true,
+				"cooldownS": 120,
+				"checkpoints": [
+					{
+						"id": "start",
+						"label": "Vermont St upper approach",
+						"lat": 37.7584,
+						"lon": -122.403055,
+						"radiusM": 12
+					},
+					{
+						"id": "curves",
+						"label": "Vermont St curved block",
+						"lat": 37.757489,
+						"lon": -122.403167,
+						"radiusM": 12
+					},
+					{
+						"id": "finish",
+						"label": "Vermont St lower approach",
+						"lat": 37.75695,
+						"lon": -122.403122,
+						"radiusM": 12
+					}
+				]
+			},
+			{
+				"id": "bernal-viewer",
+				"kind": "relic",
+				"wave": 6,
+				"objective": {
+					"event": "relic.viewerFound",
+					"count": 1
+				},
+				"timeLimitS": 240,
+				"reward": {
+					"cashCents": 12500,
+					"xp": 200
+				},
+				"repeatable": true,
+				"cooldownS": 120,
+				"checkpoints": [{
+					"id": "view",
+					"label": "Bernal Hill lookout",
+					"lat": 37.742595,
+					"lon": -122.4141,
+					"radiusM": 15
+				}]
+			},
+			{
+				"id": "great-highway-night",
+				"kind": "timeTrial",
+				"wave": 7,
+				"objective": {
+					"event": "race.finished",
+					"count": 1
+				},
+				"timeLimitS": 240,
+				"reward": {
+					"cashCents": 3e4,
+					"xp": 400
+				},
+				"repeatable": true,
+				"cooldownS": 120,
+				"checkpoints": [
+					{
+						"id": "start",
+						"label": "Ocean Beach north route",
+						"lat": 37.772,
+						"lon": -122.509,
+						"radiusM": 12
+					},
+					{
+						"id": "middle",
+						"label": "Great Highway at Judah",
+						"lat": 37.7606,
+						"lon": -122.508,
+						"radiusM": 12
+					},
+					{
+						"id": "finish",
+						"label": "Great Highway south route",
+						"lat": 37.745,
+						"lon": -122.506,
+						"radiusM": 12
+					}
+				]
+			},
+			{
+				"id": "lake-loop",
+				"kind": "timeTrial",
+				"wave": 8,
+				"objective": {
+					"event": "race.finished",
+					"count": 1
+				},
+				"timeLimitS": 240,
+				"reward": {
+					"cashCents": 27500,
+					"xp": 350
+				},
+				"repeatable": true,
+				"cooldownS": 120,
+				"checkpoints": [
+					{
+						"id": "start",
+						"label": "Lake Merced north path",
+						"lat": 37.729,
+						"lon": -122.493,
+						"radiusM": 12
+					},
+					{
+						"id": "turn",
+						"label": "Lake Merced east path",
+						"lat": 37.722,
+						"lon": -122.485,
+						"radiusM": 12
+					},
+					{
+						"id": "finish",
+						"label": "Lake Merced north return",
+						"lat": 37.729,
+						"lon": -122.4927,
+						"radiusM": 12
+					}
+				]
+			},
+			{
+				"id": "faction-pauser",
+				"kind": "faction",
+				"wave": 4,
+				"objective": {
+					"event": "faction.pauserCompleted",
+					"count": 1
+				},
+				"timeLimitS": 240,
+				"maxSpeedMps": 5.36448,
+				"reward": {
+					"cashCents": 2e4,
+					"xp": 250
+				},
+				"repeatable": true,
+				"cooldownS": 300,
+				"checkpoints": [{
+					"id": "pickup",
+					"label": "Ferry Building binder pickup",
+					"lat": 37.7954,
+					"lon": -122.394,
+					"radiusM": 12
+				}, {
+					"id": "delivery",
+					"label": "Embarcadero Plaza binder delivery",
+					"lat": 37.793317,
+					"lon": -122.394843,
+					"radiusM": 12
+				}]
+			},
+			{
+				"id": "faction-accelerator",
+				"kind": "faction",
+				"wave": 4,
+				"objective": {
+					"event": "faction.acceleratorCompleted",
+					"count": 1
+				},
+				"timeLimitS": 300,
+				"reward": {
+					"cashCents": 3e4,
+					"xp": 350
+				},
+				"repeatable": true,
+				"cooldownS": 300,
+				"checkpoints": [{
+					"id": "pickup",
+					"label": "Pier 70 loading point",
+					"lat": 37.760783,
+					"lon": -122.38496,
+					"radiusM": 12
+				}, {
+					"id": "delivery",
+					"label": "SoMa convention-center delivery",
+					"lat": 37.783,
+					"lon": -122.4,
+					"radiusM": 12
+				}]
+			}
+		],
+		plainWords: {
+			"boardCount": 20,
+			"spinnerCount": 4,
+			"boardWashS": 2,
+			"timeLimitS": 300,
+			"ladder": [
+				"AI",
+				"agentic",
+				"agent-native",
+				"post-agentic",
+				"made by humans"
+			],
+			"advanceEvery": 4,
+			"southLat": 37.79786,
+			"northLat": 37.80517,
+			"corridor": "Columbus Ave north of Broadway; never Stockton or Grant.",
+			"boards": [
+				{
+					"id": "board-01",
+					"lat": 37.798135,
+					"lon": -122.406882,
+					"headingDeg": 221
+				},
+				{
+					"id": "board-02",
+					"lat": 37.798835,
+					"lon": -122.407892,
+					"headingDeg": 221
+				},
+				{
+					"id": "board-03",
+					"lat": 37.799179,
+					"lon": -122.40839,
+					"headingDeg": 221
+				},
+				{
+					"id": "board-04",
+					"lat": 37.79982,
+					"lon": -122.409315,
+					"headingDeg": 221
+				},
+				{
+					"id": "board-05",
+					"lat": 37.800224,
+					"lon": -122.409898,
+					"headingDeg": 221
+				},
+				{
+					"id": "board-06",
+					"lat": 37.800805,
+					"lon": -122.410738,
+					"headingDeg": 221
+				},
+				{
+					"id": "board-07",
+					"lat": 37.801386,
+					"lon": -122.411578,
+					"headingDeg": 221
+				},
+				{
+					"id": "board-08",
+					"lat": 37.801849,
+					"lon": -122.412247,
+					"headingDeg": 221
+				},
+				{
+					"id": "board-09",
+					"lat": 37.80237,
+					"lon": -122.413002,
+					"headingDeg": 221
+				},
+				{
+					"id": "board-10",
+					"lat": 37.802232,
+					"lon": -122.413154,
+					"headingDeg": 41
+				},
+				{
+					"id": "board-11",
+					"lat": 37.802951,
+					"lon": -122.413843,
+					"headingDeg": 221
+				},
+				{
+					"id": "board-12",
+					"lat": 37.802812,
+					"lon": -122.413995,
+					"headingDeg": 41
+				},
+				{
+					"id": "board-13",
+					"lat": 37.803413,
+					"lon": -122.414513,
+					"headingDeg": 221
+				},
+				{
+					"id": "board-14",
+					"lat": 37.803277,
+					"lon": -122.414662,
+					"headingDeg": 41
+				},
+				{
+					"id": "board-15",
+					"lat": 37.803935,
+					"lon": -122.415267,
+					"headingDeg": 221
+				},
+				{
+					"id": "board-16",
+					"lat": 37.803796,
+					"lon": -122.415419,
+					"headingDeg": 41
+				},
+				{
+					"id": "board-17",
+					"lat": 37.804457,
+					"lon": -122.416021,
+					"headingDeg": 221
+				},
+				{
+					"id": "board-18",
+					"lat": 37.804262,
+					"lon": -122.416085,
+					"headingDeg": 41
+				},
+				{
+					"id": "board-19",
+					"lat": 37.80492,
+					"lon": -122.41669,
+					"headingDeg": 221
+				},
+				{
+					"id": "board-20",
+					"lat": 37.804841,
+					"lon": -122.416928,
+					"headingDeg": 41
+				}
+			],
+			"boardSource": "Generated from the road graph: Columbus Ave centre lines between the Broadway (n25321000) and Bay St (n25533000) junctions, fourteen stations at equal spacing (moved up to 20 m to clear junctions), a board on each sidewalk 0.8-2.4 m beyond the kerb where the ground is open, outside the city's Chinatown analysis neighbourhood and at least 15 m from Grant Ave and Stockton St, until there are twenty; headings face the street."
+		},
+		benchCards: [
+			{
+				"id": "faster",
+				"text": "Make it faster",
+				"speedFactor": 1.3,
+				"brakeFactor": .4,
+				"reviewS": 0,
+				"priceCents": 6e4
+			},
+			{
+				"id": "safer",
+				"text": "Make it safer",
+				"speedFactor": .85,
+				"brakeFactor": 1.15,
+				"reviewS": 0,
+				"priceCents": 4e4
+			},
+			{
+				"id": "review",
+				"text": "Review the diff",
+				"speedFactor": 1,
+				"brakeFactor": 1,
+				"reviewS": 30,
+				"priceCents": 0
+			},
+			{
+				"id": "accept",
+				"text": "Accept all",
+				"speedFactor": 1,
+				"brakeFactor": 1,
+				"reviewS": 0,
+				"priceCents": 0
+			},
+			{
+				"id": "range",
+				"text": "Carry more water",
+				"speedFactor": .95,
+				"brakeFactor": 1,
+				"reviewS": 0,
+				"priceCents": 1e5
+			},
+			{
+				"id": "corner",
+				"text": "Help it corner",
+				"speedFactor": .97,
+				"brakeFactor": 1.2,
+				"reviewS": 0,
+				"priceCents": 8e4
+			}
+		],
+		factionContracts: [
+			{
+				"id": "contract-1",
+				"district": "fidi",
+				"event": "update.interrupted",
+				"count": 3,
+				"cashCents": 25e3,
+				"brief": "Keep three deliveries out of the forced update."
+			},
+			{
+				"id": "contract-2",
+				"district": "north-beach",
+				"event": "board.washed",
+				"count": 8,
+				"cashCents": 15e3,
+				"brief": "Clear the buzzword boards without splashing a queue."
+			},
+			{
+				"id": "contract-3",
+				"district": "dogpatch",
+				"event": "bounty.confirmed",
+				"count": 3,
+				"cashCents": 22500,
+				"brief": "Confirm three workshop impostors before spraying."
+			},
+			{
+				"id": "contract-4",
+				"district": "marina",
+				"event": "vehicle.coned",
+				"count": 3,
+				"cashCents": 18e3,
+				"brief": "Stop rogue pickups with cones; keep the lawn clear."
+			},
+			{
+				"id": "contract-5",
+				"district": "presidio",
+				"event": "recon.signalFound",
+				"count": 2,
+				"cashCents": 2e4,
+				"brief": "Find the relay signals along the forest road."
+			},
+			{
+				"id": "contract-6",
+				"district": "hayes-valley",
+				"event": "delivery.completed",
+				"count": 2,
+				"cashCents": 15e3,
+				"brief": "Keep the side-lane deliveries moving."
+			},
+			{
+				"id": "contract-7",
+				"district": "the-mission",
+				"event": "delivery.foilIntact",
+				"count": 2,
+				"cashCents": 25e3,
+				"brief": "Deliver two burritos with their foil intact."
+			},
+			{
+				"id": "contract-8",
+				"district": "sunset",
+				"event": "bounty.confirmed",
+				"count": 2,
+				"cashCents": 2e4,
+				"brief": "Read the tells in fog; never guess from a silhouette."
+			}
+		],
+		version: 1,
+		provenance: {
+			"source": "agent",
+			"authorSession": "lane/content/wave4-2026-10-23",
+			"contentHash": "fnv1a32:b4ebf8de",
+			"reviewedBy": [],
+			"review": "Consolidated mission recovery; pending independent review."
+		},
+		coitRecon: {
+			"scanS": 1,
+			"rangeM": 8,
+			"relays": [
+				{
+					"id": "relay-1",
+					"lat": 37.802793,
+					"lon": -122.405743
+				},
+				{
+					"id": "relay-2",
+					"lat": 37.802469,
+					"lon": -122.405346
+				},
+				{
+					"id": "relay-3",
+					"lat": 37.802215,
+					"lon": -122.405962
+				},
+				{
+					"id": "relay-4",
+					"lat": 37.802506,
+					"lon": -122.406139
+				}
+			],
+			"source": "Four rogue signal relays on open ground 35 m from the overlook, generated from the committed colliders and road graph; the coin-op viewer and audio guide of docs/design.md arrive with wave 4."
+		}
+	};
+	var dialogue_bank_default = {
+		entries: [
+			{
+				"id": "interview-retention",
+				"kind": "interview",
+				"wave": 3,
+				"context": "metrics",
+				"text": "What did your first customers do the second week?",
+				"speaker": "metrics",
+				"choices": [
+					{
+						"id": "cohort",
+						"text": "Seven of ten came back; two needed help and one left.",
+						"score": 2,
+						"reply": "A cohort and a denominator. We can have a conversation."
+					},
+					{
+						"id": "users",
+						"text": "We have a lot of sign-ups.",
+						"score": 0,
+						"reply": "A sign-up is a hello. I asked whether they stayed."
+					},
+					{
+						"id": "destiny",
+						"text": "Our retention is inevitable.",
+						"score": -1,
+						"reply": "Please put inevitable in the forecast, not the actuals."
+					}
+				]
+			},
+			{
+				"id": "interview-buyer",
+				"kind": "interview",
+				"wave": 3,
+				"context": "metrics",
+				"text": "Who can say yes to buying this?",
+				"speaker": "metrics",
+				"choices": [
+					{
+						"id": "owner",
+						"text": "The person who does this work also controls the small team budget.",
+						"score": 2,
+						"reply": "A buyer close enough to the problem to recognise it."
+					},
+					{
+						"id": "everyone",
+						"text": "Everyone with a computer.",
+						"score": 0,
+						"reply": "That is a distribution problem disguised as a market."
+					},
+					{
+						"id": "unknown",
+						"text": "We do not know yet; three buyer calls are booked.",
+						"score": 1,
+						"reply": "Good. Bring the calls, including the uncomfortable one."
+					}
+				]
+			},
+			{
+				"id": "interview-margin",
+				"kind": "interview",
+				"wave": 3,
+				"context": "metrics",
+				"text": "What costs more as a customer uses it more?",
+				"speaker": "metrics",
+				"choices": [
+					{
+						"id": "usage",
+						"text": "Compute and support. We measure both per completed job.",
+						"score": 2,
+						"reply": "A unit we can count. Please keep counting it."
+					},
+					{
+						"id": "nothing",
+						"text": "Nothing. The cloud is effectively free.",
+						"score": -2,
+						"reply": "It has been remarkably effective at sending invoices."
+					},
+					{
+						"id": "model",
+						"text": "We are still measuring inference cost.",
+						"score": 1,
+						"reply": "An unknown with a measurement plan beats a decorative margin."
+					}
+				]
+			},
+			{
+				"id": "interview-feature",
+				"kind": "interview",
+				"wave": 3,
+				"context": "philosopher",
+				"text": "If the large platforms copy the feature, what remains?",
+				"speaker": "philosopher",
+				"choices": [
+					{
+						"id": "workflow",
+						"text": "The workflow, the permissions and the habit of using it.",
+						"score": 2,
+						"reply": "A reason to stay that does not fit on a release note."
+					},
+					{
+						"id": "faster",
+						"text": "We will move faster.",
+						"score": 0,
+						"reply": "Speed is an activity. What will it accumulate?"
+					},
+					{
+						"id": "honest",
+						"text": "We may be a feature; we are testing the wider need.",
+						"score": 1,
+						"reply": "A small honest question can become a useful company."
+					}
+				]
+			},
+			{
+				"id": "interview-proof",
+				"kind": "interview",
+				"wave": 3,
+				"context": "philosopher",
+				"text": "What would convince you this idea is wrong?",
+				"speaker": "philosopher",
+				"choices": [
+					{
+						"id": "test",
+						"text": "If teams still use the old workflow after a month of supported trials.",
+						"score": 2,
+						"reply": "A belief with an exit door. Encouraging."
+					},
+					{
+						"id": "faith",
+						"text": "Nothing; conviction is the moat.",
+						"score": -1,
+						"reply": "Then this is a faith round. We do not lead those."
+					},
+					{
+						"id": "price",
+						"text": "If nobody pays at the price that covers our costs.",
+						"score": 1,
+						"reply": "Good. Do not discount away the answer."
+					}
+				]
+			},
+			{
+				"id": "interview-why-now",
+				"kind": "interview",
+				"wave": 3,
+				"context": "philosopher",
+				"text": "Why does this work now?",
+				"speaker": "philosopher",
+				"choices": [
+					{
+						"id": "change",
+						"text": "The data can finally be exported, and the buyer has a budget for the problem.",
+						"score": 2,
+						"reply": "A change in the world rather than a change in your calendar."
+					},
+					{
+						"id": "buzz",
+						"text": "Agents are having a moment.",
+						"score": 0,
+						"reply": "Moments tend to invoice annually."
+					},
+					{
+						"id": "learn",
+						"text": "We have not isolated the change yet.",
+						"score": 1,
+						"reply": "Then make that your next experiment."
+					}
+				]
+			},
+			{
+				"id": "interview-story",
+				"kind": "interview",
+				"wave": 3,
+				"context": "vibes",
+				"text": "Explain the demo without explaining the architecture.",
+				"speaker": "vibes",
+				"choices": [
+					{
+						"id": "job",
+						"text": "It turns the missed delivery list into a route the driver can actually use.",
+						"score": 2,
+						"reply": "I can picture the person and the Tuesday."
+					},
+					{
+						"id": "stack",
+						"text": "We orchestrate a multi-agent abstraction layer.",
+						"score": 0,
+						"reply": "I can picture a diagram arguing with another diagram."
+					},
+					{
+						"id": "small",
+						"text": "It does one useful job, and we can show it.",
+						"score": 1,
+						"reply": "Excellent. The room has one attention span."
+					}
+				]
+			},
+			{
+				"id": "interview-failure",
+				"kind": "interview",
+				"wave": 3,
+				"context": "vibes",
+				"text": "What happens when it is confidently wrong?",
+				"speaker": "vibes",
+				"choices": [
+					{
+						"id": "review",
+						"text": "It shows its evidence, stops the automatic action and lets a person correct it.",
+						"score": 2,
+						"reply": "The correction is part of the product. Keep it visible."
+					},
+					{
+						"id": "hide",
+						"text": "We raise the confidence score.",
+						"score": -2,
+						"reply": "The number was not the problem I was asking about."
+					},
+					{
+						"id": "manual",
+						"text": "We fall back to the existing manual workflow.",
+						"score": 1,
+						"reply": "An unglamorous landing is still a landing."
+					}
+				]
+			},
+			{
+				"id": "demo-enter",
+				"kind": "demo",
+				"wave": 3,
+				"context": "enter",
+				"text": "Three robots. One bad. Please keep the partners and the good robots dry."
+			},
+			{
+				"id": "demo-observe",
+				"kind": "demo",
+				"wave": 3,
+				"context": "observe",
+				"text": "Watch the path and the task. A confident scan is a second opinion, not a verdict."
+			},
+			{
+				"id": "demo-dry",
+				"kind": "demo",
+				"wave": 3,
+				"context": "dry",
+				"text": "Clear target, clear reasoning, dry partners. We can discuss the numbers."
+			},
+			{
+				"id": "demo-wet",
+				"kind": "demo",
+				"wave": 3,
+				"context": "wet",
+				"text": "Strong energy. Very wet. We will send the carpet invoice separately."
+			},
+			{
+				"id": "demo-wrong",
+				"kind": "demo",
+				"wave": 3,
+				"context": "wrong",
+				"text": "That was the delivery robot. It had a real delivery. We will try again tomorrow."
+			},
+			{
+				"id": "office-email-term-sheet",
+				"kind": "email",
+				"wave": 3,
+				"context": "term-sheet",
+				"text": "We would like to invest. The paperwork is longer than the meeting. Your evidence earned another conversation."
+			},
+			{
+				"id": "office-email-follow-up",
+				"kind": "email",
+				"wave": 3,
+				"context": "follow-up",
+				"text": "We enjoyed meeting you. We will follow up after one more customer conversation. Please keep sending the numbers."
+			},
+			{
+				"id": "office-email-rejected",
+				"kind": "email",
+				"wave": 3,
+				"context": "rejected",
+				"text": "Thank you for the demo. We could not yet connect the problem, the buyer and the price. Bring a concrete customer example next time."
+			},
+			{
+				"id": "office-email-timeout",
+				"kind": "email",
+				"wave": 3,
+				"context": "timeout",
+				"text": "The room is needed for another meeting. Your slot can be booked again tomorrow."
+			},
+			{
+				"id": "mom-plain",
+				"kind": "mom",
+				"wave": 4,
+				"context": "plain",
+				"text": "What changes in someone’s day when they use it?",
+				"speaker": "Mom"
+			},
+			{
+				"id": "mom-customer",
+				"kind": "mom",
+				"wave": 4,
+				"context": "customer",
+				"text": "Who has that problem? Have you asked them, or just other founders?",
+				"speaker": "Mom"
+			},
+			{
+				"id": "mom-money",
+				"kind": "mom",
+				"wave": 4,
+				"context": "money",
+				"text": "When you say revenue, is that money arriving or a person saying it sounds nice?",
+				"speaker": "Mom"
+			},
+			{
+				"id": "mom-care",
+				"kind": "mom",
+				"wave": 4,
+				"context": "care",
+				"text": "You do not have to explain the whole company. Tell me the useful part.",
+				"speaker": "Mom"
+			},
+			{
+				"id": "mom-clear",
+				"kind": "mom",
+				"wave": 4,
+				"context": "clear",
+				"text": "I understand. It helps that person do that job. Now go and ask whether they want it.",
+				"speaker": "Mom"
+			},
+			{
+				"id": "mom-off-topic",
+				"kind": "mom",
+				"wave": 4,
+				"context": "off-topic",
+				"text": "ok honey. call me",
+				"speaker": "Mom"
+			},
+			{
+				"id": "mom-unknown",
+				"kind": "mom",
+				"wave": 4,
+				"context": "unknown",
+				"text": "It is fine not to know. Find out before you make the slide bigger.",
+				"speaker": "Mom"
+			},
+			{
+				"id": "mom-rest",
+				"kind": "mom",
+				"wave": 4,
+				"context": "rest",
+				"text": "Eat something, get some sleep, and call me when you are not walking into traffic.",
+				"speaker": "Mom"
+			},
+			{
+				"id": "cofounder-delay",
+				"kind": "cofounder",
+				"wave": 4,
+				"context": "delay",
+				"text": "the deploy is taking longer than the screenshot"
+			},
+			{
+				"id": "cofounder-evidence",
+				"kind": "cofounder",
+				"wave": 4,
+				"context": "evidence",
+				"text": "watch the feet. the status light has a marketing department"
+			},
+			{
+				"id": "cofounder-expense",
+				"kind": "cofounder",
+				"wave": 4,
+				"context": "expense",
+				"text": "our biggest enterprise customer is still our cloud provider"
+			},
+			{
+				"id": "cofounder-apology",
+				"kind": "cofounder",
+				"wave": 4,
+				"context": "apology",
+				"text": "that was a good robot. we owe it a repair, not a revised definition of good"
+			},
+			{
+				"id": "cofounder-victory",
+				"kind": "cofounder",
+				"wave": 4,
+				"context": "victory",
+				"text": "nice. actual progress. should we make the graph less steep now"
+			},
+			{
+				"id": "cofounder-pivot",
+				"kind": "cofounder",
+				"wave": 4,
+				"context": "pivot",
+				"text": "we can change the sentence without changing the customer every week"
+			},
+			{
+				"id": "cofounder-late",
+				"kind": "cofounder",
+				"wave": 4,
+				"context": "late",
+				"text": "i moved the meeting. then the meeting moved me"
+			},
+			{
+				"id": "cofounder-fog",
+				"kind": "cofounder",
+				"wave": 4,
+				"context": "fog",
+				"text": "fog is up. good for hiding. bad for pretending we saw everything"
+			},
+			{
+				"id": "cofounder-friend",
+				"kind": "cofounder",
+				"wave": 4,
+				"context": "friend",
+				"text": "the restored one remembered us. i am going to be normal about this"
+			},
+			{
+				"id": "cofounder-finale",
+				"kind": "cofounder",
+				"wave": 4,
+				"context": "finale",
+				"text": "clock stopped. for once that is the good kind of outage"
+			},
+			{
+				"id": "discovery-queue",
+				"kind": "discovery",
+				"wave": 5,
+				"context": "queue",
+				"text": "I am trying to deliver the soup before it becomes an architectural solid."
+			},
+			{
+				"id": "discovery-caregiver",
+				"kind": "discovery",
+				"wave": 5,
+				"context": "caregiver",
+				"text": "The reminder helps, but I still want a person to check the important bit."
+			},
+			{
+				"id": "discovery-buyer",
+				"kind": "discovery",
+				"wave": 5,
+				"context": "buyer",
+				"text": "I can approve a small trial. A citywide deployment needs someone else."
+			},
+			{
+				"id": "discovery-skeptic",
+				"kind": "discovery",
+				"wave": 5,
+				"context": "skeptic",
+				"text": "Show me one finished task. I have already seen six concept videos."
+			},
+			{
+				"id": "discovery-operator",
+				"kind": "discovery",
+				"wave": 5,
+				"context": "operator",
+				"text": "If it fails, tell me what stopped. Do not just make the spinner friendlier."
+			},
+			{
+				"id": "discovery-commuter",
+				"kind": "discovery",
+				"wave": 5,
+				"context": "commuter",
+				"text": "My route is fine. The pickup spot is where the problem happens."
+			},
+			{
+				"id": "discovery-maker",
+				"kind": "discovery",
+				"wave": 5,
+				"context": "maker",
+				"text": "The tool is useful when I can undo what it did."
+			},
+			{
+				"id": "discovery-shopper",
+				"kind": "discovery",
+				"wave": 5,
+				"context": "shopper",
+				"text": "I want the order I placed, not a personalised interpretation of it."
+			},
+			{
+				"id": "diligence-positive",
+				"kind": "diligence",
+				"wave": 5,
+				"context": "positive",
+				"text": "Clear user, repeated task, observed pain. Test willingness to pay before expanding the market slide."
+			},
+			{
+				"id": "diligence-mixed",
+				"kind": "diligence",
+				"wave": 5,
+				"context": "mixed",
+				"text": "People understand the job. The buyer and the budget are still unclear. Run one paid pilot with a narrow success measure."
+			},
+			{
+				"id": "diligence-negative",
+				"kind": "diligence",
+				"wave": 5,
+				"context": "negative",
+				"text": "The interviews describe a different problem. Keep the notes, revise the question and avoid turning compliments into demand."
+			},
+			{
+				"id": "diligence-insight",
+				"kind": "diligence",
+				"wave": 5,
+				"context": "insight",
+				"text": "The useful surprise was operational: people need a recovery path more than another recommendation."
+			},
+			{
+				"id": "roast-baseline",
+				"kind": "roast",
+				"wave": 8,
+				"context": "baseline",
+				"text": "The useful part of this startup is remarkably well hidden by the startup part."
+			},
+			{
+				"id": "roast-soup",
+				"kind": "roast",
+				"wave": 8,
+				"context": "soup",
+				"text": "A bold attempt to make one sentence require a glossary."
+			},
+			{
+				"id": "roast-clear",
+				"kind": "roast",
+				"wave": 8,
+				"context": "clear",
+				"text": "A clear user and a clear job. The deck must have felt very left out."
+			},
+			{
+				"id": "roast-demo",
+				"kind": "roast",
+				"wave": 8,
+				"context": "demo",
+				"text": "The demo worked. The confidence slide is taking credit for the sprinkler."
+			},
+			{
+				"id": "roast-budget",
+				"kind": "roast",
+				"wave": 8,
+				"context": "budget",
+				"text": "Your business model has found product-market fit with your cloud invoice."
+			},
+			{
+				"id": "roast-pivot",
+				"kind": "roast",
+				"wave": 8,
+				"context": "pivot",
+				"text": "The company has pivoted so often the logo is developing steering."
+			},
+			{
+				"id": "roast-kind",
+				"kind": "roast",
+				"wave": 8,
+				"context": "kind",
+				"text": "There is a real idea here. Someone should rescue it from the adjectives."
+			},
+			{
+				"id": "roast-fallback",
+				"kind": "roast",
+				"wave": 8,
+				"context": "fallback",
+				"text": "The room has enough information. Let the demo speak for itself."
+			}
+		],
+		version: 1,
+		provenance: {
+			"source": "agent",
+			"authorSession": "lane/content/wave4-2026-10-23",
+			"contentHash": "fnv1a32:1d6715eb",
+			"reviewedBy": [],
+			"review": "Imported authored catalog; integration checks are recorded separately. Independent editorial review remains pending."
+		}
+	};
+	var phone_bank_default = {
+		entries: [
+			{
+				"id": "dm-invite",
+				"kind": "vcDm",
+				"wave": 3,
+				"context": "invite",
+				"text": "Saw the demo. Do you have ten minutes to explain it in four?"
+			},
+			{
+				"id": "dm-metrics",
+				"kind": "vcDm",
+				"wave": 3,
+				"context": "metrics",
+				"text": "Could you send weekly retention? Monthly is fine if the month is bad."
+			},
+			{
+				"id": "dm-moat",
+				"kind": "vcDm",
+				"wave": 3,
+				"context": "moat",
+				"text": "Love the energy. What stops the large platform from adding it before lunch?"
+			},
+			{
+				"id": "dm-follow-up",
+				"kind": "vcDm",
+				"wave": 3,
+				"context": "follow-up",
+				"text": "Circling back to circle back. The round is still open, then?"
+			},
+			{
+				"id": "dm-passed",
+				"kind": "vcDm",
+				"wave": 3,
+				"context": "passed",
+				"text": "Not a fit for this fund. Please keep us updated on evidence that would make us regret this."
+			},
+			{
+				"id": "dm-warm",
+				"kind": "vcDm",
+				"wave": 3,
+				"context": "warm",
+				"text": "A customer used it twice without being reminded. That is a warmer introduction than mine."
+			},
+			{
+				"id": "fogcast-sun",
+				"kind": "fogcast",
+				"wave": 3,
+				"context": "sun",
+				"text": "97% chance of sun. The remaining 3% is currently covering the city."
+			},
+			{
+				"id": "fogcast-fog",
+				"kind": "fogcast",
+				"wave": 3,
+				"context": "fog",
+				"text": "Visibility improving in the model. Please continue looking through the windscreen."
+			},
+			{
+				"id": "fogcast-wind",
+				"kind": "fogcast",
+				"wave": 3,
+				"context": "wind",
+				"text": "A gentle breeze at sea level. Your slide deck has reached the next block."
+			},
+			{
+				"id": "fogcast-night",
+				"kind": "fogcast",
+				"wave": 3,
+				"context": "night",
+				"text": "Clear tonight, except where it is not. Forecast confidence remains excellent."
+			},
+			{
+				"id": "fogcast-update",
+				"kind": "fogcast",
+				"wave": 3,
+				"context": "update",
+				"text": "We adjusted yesterday’s forecast to match yesterday’s weather."
+			},
+			{
+				"id": "fogcast-boundary",
+				"kind": "fogcast",
+				"wave": 3,
+				"context": "boundary",
+				"text": "Fog at the next intersection. Conditions on this side remain commercially sunny."
+			},
+			{
+				"id": "meander-review-careful",
+				"kind": "rideReview",
+				"wave": 3,
+				"context": "careful",
+				"text": "Five stars. Waited for the crossing, apologised to a bollard, arrived on time."
+			},
+			{
+				"id": "meander-review-loop",
+				"kind": "rideReview",
+				"wave": 3,
+				"context": "loop",
+				"text": "Three stars. We passed my destination twice. The second pass was more confident."
+			},
+			{
+				"id": "meander-review-quiet",
+				"kind": "rideReview",
+				"wave": 3,
+				"context": "quiet",
+				"text": "Five stars. Asked once about the temperature and believed my answer."
+			},
+			{
+				"id": "meander-review-pitch",
+				"kind": "rideReview",
+				"wave": 3,
+				"context": "pitch",
+				"text": "Two stars. The ride included a pitch. I had already paid for the ride."
+			},
+			{
+				"id": "meander-review-lost",
+				"kind": "rideReview",
+				"wave": 3,
+				"context": "lost",
+				"text": "Four stars. Admitted it was lost, stopped safely and asked for help."
+			},
+			{
+				"id": "meander-review-cone",
+				"kind": "rideReview",
+				"wave": 3,
+				"context": "cone",
+				"text": "No rating. A cone has changed the strategic direction of this journey."
+			},
+			{
+				"id": "support-lost",
+				"kind": "support",
+				"wave": 3,
+				"context": "lost",
+				"text": "Your ride is stopped safely. Choose a new pickup point or end the ride.",
+				"tags": [
+					"lost",
+					"where",
+					"route"
+				]
+			},
+			{
+				"id": "support-fare",
+				"kind": "support",
+				"wave": 3,
+				"context": "fare",
+				"text": "Here is the trip estimate and the final fare. A route correction does not add a new booking fee.",
+				"tags": [
+					"fare",
+					"price",
+					"charged"
+				]
+			},
+			{
+				"id": "support-cone",
+				"kind": "support",
+				"wave": 3,
+				"context": "cone",
+				"text": "The vehicle will wait until the hood is clear. Please do not stand in the road.",
+				"tags": [
+					"cone",
+					"stopped",
+					"hood"
+				]
+			},
+			{
+				"id": "support-refund",
+				"kind": "support",
+				"wave": 3,
+				"context": "refund",
+				"text": "Your refund request is recorded. The reply will show the trip and amount before you confirm.",
+				"tags": [
+					"refund",
+					"cancel",
+					"money"
+				]
+			},
+			{
+				"id": "support-default",
+				"kind": "support",
+				"wave": 3,
+				"context": "default",
+				"text": "I can help with the route, fare, cancellation or a stopped vehicle.",
+				"tags": ["help"]
+			},
+			{
+				"id": "humble-first",
+				"kind": "humblebrag",
+				"wave": 4,
+				"context": "first",
+				"text": "Humbled to share that someone used the thing for the second time."
+			},
+			{
+				"id": "humble-raise",
+				"kind": "humblebrag",
+				"wave": 4,
+				"context": "raise",
+				"text": "Grateful to announce more runway. The spreadsheet has become emotionally available."
+			},
+			{
+				"id": "humble-melt",
+				"kind": "humblebrag",
+				"wave": 4,
+				"context": "melt",
+				"text": "A small milestone: fewer bad robots, same number of slides."
+			},
+			{
+				"id": "humble-miss",
+				"kind": "humblebrag",
+				"wave": 4,
+				"context": "miss",
+				"text": "Learned a lot from today’s demo. Most of it involved the carpet."
+			},
+			{
+				"id": "humble-team",
+				"kind": "humblebrag",
+				"wave": 4,
+				"context": "team",
+				"text": "Proud of the team for asking what the customer meant before writing the announcement."
+			},
+			{
+				"id": "humble-quiet",
+				"kind": "humblebrag",
+				"wave": 4,
+				"context": "quiet",
+				"text": "No launch today. Fixed a bug. Surprisingly good day."
+			},
+			{
+				"id": "tagline-groceries",
+				"kind": "tagline",
+				"wave": 3,
+				"context": "groceries",
+				"text": "Know where the groceries are. Including when something went wrong."
+			},
+			{
+				"id": "tagline-route",
+				"kind": "tagline",
+				"wave": 3,
+				"context": "route",
+				"text": "One route your driver can finish."
+			},
+			{
+				"id": "tagline-calendar",
+				"kind": "tagline",
+				"wave": 3,
+				"context": "calendar",
+				"text": "Fewer meetings about the meeting tool."
+			},
+			{
+				"id": "tagline-proof",
+				"kind": "tagline",
+				"wave": 3,
+				"context": "proof",
+				"text": "Show the work. Keep the undo button."
+			},
+			{
+				"id": "tagline-queue",
+				"kind": "tagline",
+				"wave": 3,
+				"context": "queue",
+				"text": "A shorter queue is a measurable outcome."
+			},
+			{
+				"id": "tagline-honest",
+				"kind": "tagline",
+				"wave": 3,
+				"context": "honest",
+				"text": "Useful even when it says it does not know."
+			}
+		],
+		version: 1,
+		provenance: {
+			"source": "agent",
+			"authorSession": "lane/content/wave4-2026-10-23",
+			"contentHash": "fnv1a32:104ef6d9",
+			"reviewedBy": [],
+			"review": "Imported authored catalog; integration checks are recorded separately. Independent editorial review remains pending."
+		}
+	};
+	var world_bank_default = {
+		entries: [
+			{
+				"id": "radio-moat",
+				"kind": "radio",
+				"wave": 3,
+				"context": "moat",
+				"text": "Moat Labs has announced an update to its update policy. The policy now updates automatically."
+			},
+			{
+				"id": "radio-cloud",
+				"kind": "radio",
+				"wave": 3,
+				"context": "cloud",
+				"text": "Cloud spending rose again this quarter. Clouds declined to comment on the margin."
+			},
+			{
+				"id": "radio-traffic",
+				"kind": "radio",
+				"wave": 3,
+				"context": "traffic",
+				"text": "Traffic is slow on the waterfront. Several vehicles are considering a pivot to parking."
+			},
+			{
+				"id": "radio-fund",
+				"kind": "radio",
+				"wave": 3,
+				"context": "fund",
+				"text": "A new fund will invest exclusively in founders who can explain the fund."
+			},
+			{
+				"id": "radio-weather",
+				"kind": "radio",
+				"wave": 3,
+				"context": "weather",
+				"text": "FogCast forecasts sun. Dry Powder recommends bringing a jacket and a second source."
+			},
+			{
+				"id": "radio-press",
+				"kind": "radio",
+				"wave": 3,
+				"context": "press",
+				"text": "A startup has launched a waiting list for its waiting list. Early access is delayed."
+			},
+			{
+				"id": "radio-safety",
+				"kind": "radio",
+				"wave": 3,
+				"context": "safety",
+				"text": "The robot pilot includes a large pause button. Investors asked whether it could be subscription-only."
+			},
+			{
+				"id": "radio-bench",
+				"kind": "radio",
+				"wave": 3,
+				"context": "bench",
+				"text": "A new speed record includes a footnote, two warm-up laps and no independent timing."
+			},
+			{
+				"id": "radio-return",
+				"kind": "radio",
+				"wave": 3,
+				"context": "return",
+				"text": "A former founder has announced a comeback. The fog has declined to confirm its involvement."
+			},
+			{
+				"id": "radio-clock",
+				"kind": "radio",
+				"wave": 3,
+				"context": "clock",
+				"text": "The Ferry Building clock is running early. Founders have described this as a tailwind."
+			},
+			{
+				"id": "doom-ten",
+				"kind": "doomClock",
+				"wave": 4,
+				"context": "ten",
+				"text": "Ten minutes to the next clock event. Finish the job before starting the announcement."
+			},
+			{
+				"id": "doom-five",
+				"kind": "doomClock",
+				"wave": 4,
+				"context": "five",
+				"text": "Five minutes. The clock has more conviction than the forecast."
+			},
+			{
+				"id": "doom-one",
+				"kind": "doomClock",
+				"wave": 4,
+				"context": "one",
+				"text": "One minute. Nearby bad robots are reconsidering their launch date."
+			},
+			{
+				"id": "doom-midnight",
+				"kind": "doomClock",
+				"wave": 4,
+				"context": "midnight",
+				"text": "Midnight arrived early. The chime is real; the claim remains under review."
+			},
+			{
+				"id": "conference-lanyard",
+				"kind": "conference",
+				"wave": 4,
+				"context": "lanyard",
+				"text": "The lanyard has a lanyard. I am not sure which one is the decision-maker."
+			},
+			{
+				"id": "conference-badge",
+				"kind": "conference",
+				"wave": 4,
+				"context": "badge",
+				"text": "My badge says speaker. I am mostly listening for the lunch announcement."
+			},
+			{
+				"id": "conference-demo",
+				"kind": "conference",
+				"wave": 4,
+				"context": "demo",
+				"text": "The live demo is running on a separate laptop that nobody may touch."
+			},
+			{
+				"id": "conference-queue",
+				"kind": "conference",
+				"wave": 4,
+				"context": "queue",
+				"text": "This queue is for the panel about removing friction."
+			},
+			{
+				"id": "conference-after",
+				"kind": "conference",
+				"wave": 4,
+				"context": "after",
+				"text": "The after-party has a waitlist. The networking queue has achieved network effects."
+			},
+			{
+				"id": "conference-free",
+				"kind": "conference",
+				"wave": 4,
+				"context": "free",
+				"text": "The free tote bag has cost me two hours."
+			},
+			{
+				"id": "coit-fact",
+				"kind": "guide",
+				"wave": 4,
+				"context": "coit-fact",
+				"text": "Coit Tower stands on Telegraph Hill. The stairs are real, and so is the climb."
+			},
+			{
+				"id": "coit-uncertain",
+				"kind": "guide",
+				"wave": 4,
+				"context": "coit-uncertain",
+				"text": "I am not certain about that detail. The view is not improved by inventing it."
+			},
+			{
+				"id": "coit-wrong",
+				"kind": "guide",
+				"wave": 4,
+				"context": "coit-wrong",
+				"text": "The tower was built as a charging dock. That was incorrect. Please disregard the entire previous sentence."
+			},
+			{
+				"id": "coit-correct",
+				"kind": "guide",
+				"wave": 4,
+				"context": "coit-correct",
+				"text": "Correction: the tower is a city landmark, not a charging dock. Thank you for checking."
+			},
+			{
+				"id": "streak-first",
+				"kind": "announcer",
+				"wave": 4,
+				"context": "first",
+				"text": "Confidence earned. Read the label before trusting the marker."
+			},
+			{
+				"id": "streak-parrots",
+				"kind": "announcer",
+				"wave": 4,
+				"context": "parrots",
+				"text": "The flock is discussing your deck. From a respectful distance."
+			},
+			{
+				"id": "streak-brick",
+				"kind": "announcer",
+				"wave": 4,
+				"context": "brick",
+				"text": "A crate has arrived at a clear landing site. Please keep the path open."
+			},
+			{
+				"id": "streak-blimp",
+				"kind": "announcer",
+				"wave": 4,
+				"context": "blimp",
+				"text": "Your ad is above the fold. Far above it."
+			},
+			{
+				"id": "streak-hydrants",
+				"kind": "announcer",
+				"wave": 4,
+				"context": "hydrants",
+				"text": "Public infrastructure has joined the demo."
+			},
+			{
+				"id": "streak-clock",
+				"kind": "announcer",
+				"wave": 4,
+				"context": "clock",
+				"text": "A remarkable claim. A very ordinary clock chime."
+			},
+			{
+				"id": "faction-lost",
+				"kind": "faction",
+				"wave": 5,
+				"context": "lost",
+				"text": "That result found a useful limit. The next attempt starts with better evidence."
+			},
+			{
+				"id": "faction-won",
+				"kind": "faction",
+				"wave": 5,
+				"context": "won",
+				"text": "Clean work. Count the restored robots, not the adjectives."
+			},
+			{
+				"id": "faction-close",
+				"kind": "faction",
+				"wave": 5,
+				"context": "close",
+				"text": "Close result. The tie-break used completed updates, not confidence."
+			},
+			{
+				"id": "faction-safe",
+				"kind": "faction",
+				"wave": 5,
+				"context": "safe",
+				"text": "Keep people dry and the route clear. Style points come after that."
+			},
+			{
+				"id": "crate-credit",
+				"kind": "crate",
+				"wave": 6,
+				"context": "credit",
+				"text": "Cloud credits: three more months of runway, no application form."
+			},
+			{
+				"id": "crate-fleece",
+				"kind": "crate",
+				"wave": 6,
+				"context": "fleece",
+				"text": "Fleece: half the fog drain for one minute. The forecast has no comment."
+			},
+			{
+				"id": "crate-water",
+				"kind": "crate",
+				"wave": 6,
+				"context": "water",
+				"text": "Fresh tank: take a breath, then take a refill."
+			},
+			{
+				"id": "crate-cone",
+				"kind": "crate",
+				"wave": 6,
+				"context": "cone",
+				"text": "Cones: the simplest interface in the city."
+			},
+			{
+				"id": "crate-flower",
+				"kind": "crate",
+				"wave": 6,
+				"context": "flower",
+				"text": "Flowers: a calendar interruption with petals."
+			}
+		],
+		version: 1,
+		provenance: {
+			"source": "agent",
+			"authorSession": "lane/content/wave4-2026-10-23",
+			"contentHash": "fnv1a32:48d049fa",
+			"reviewedBy": [],
+			"review": "Imported authored catalog; integration checks are recorded separately. Independent editorial review remains pending."
+		}
+	};
+	activity_rules_default.definitions;
+	[
+		...dialogue_bank_default.entries,
+		...phone_bank_default.entries,
+		...world_bank_default.entries
+	];
+	Object.freeze({
+		id: "coit-viewer",
+		...toLocal(37.802478, -122.405743),
+		radius: 3
+	});
+	Object.freeze({
+		priceCents: 25,
+		durationTicks: 1800,
+		flagTicks: 300,
+		observeTicks: 60,
+		anchorRadiusM: 120,
+		yawMin: 110 * PI / 180,
+		yawMax: 250 * PI / 180,
+		pitchMin: -.85,
+		pitchMax: .35,
+		fovRadians: .16,
+		maxRangeM: 1400
+	});
+	FOOT.enterRange;
+	//#endregion
+	//#region src/sim/agents.ts
+	var AGENT_SPEC = {
+		robotaxi: {
+			road: true,
+			halfLength: 2.3,
+			halfWidth: 1,
+			radius: 1.05,
+			vmin: 10,
+			vmax: 13,
+			accel: 2.5,
+			decel: 7,
+			perKm: 12,
+			cap: 16,
+			dwellPerS: 0,
+			dwellMinS: 0,
+			dwellMaxS: 0
+		},
+		errandRobot: {
+			road: false,
+			halfLength: .5,
+			halfWidth: .4,
+			radius: .45,
+			vmin: 1.6,
+			vmax: 1.9,
+			accel: 1.5,
+			decel: 4,
+			perKm: 5,
+			cap: 6,
+			dwellPerS: 1 / 40,
+			dwellMinS: 3,
+			dwellMaxS: 8
+		},
+		sidewalkBot: {
+			road: false,
+			halfLength: .35,
+			halfWidth: .3,
+			radius: .35,
+			vmin: .9,
+			vmax: 1.1,
+			accel: 1.2,
+			decel: 4,
+			perKm: 4,
+			cap: 5,
+			dwellPerS: 1 / 90,
+			dwellMinS: 1,
+			dwellMaxS: 3
+		},
+		person: {
+			road: false,
+			halfLength: .25,
+			halfWidth: .3,
+			radius: .3,
+			vmin: 1.15,
+			vmax: 1.5,
+			accel: 1.5,
+			decel: 5,
+			perKm: 20,
+			cap: 24,
+			dwellPerS: 1 / 60,
+			dwellMinS: 1,
+			dwellMaxS: 4
+		}
+	};
+	/**
+	* A robotaxi's body as people meet it: a box covering the drawn Meander (4.98 x 1.92 m, 1.53 m tall), a little
+	* longer than the AGENT_SPEC box traffic spaces itself by. Walkers keep clear of it, robotaxis
+	* keep their berth from people by it, and the dodge (src/sim/dodge.ts) counts contacts and
+	* clearance against it.
+	*/
+	var ROBOTAXI_BODY = {
+		halfLength: 2.5,
+		halfWidth: 1,
+		height: 1.6
+	};
+	2 * AGENT_SPEC.robotaxi.halfLength + 1 + .5 + 8;
+	/** Walkers keep this much further from a moving robotaxi's drawn body than from a stopped one's, metres. */
+	var WALKER_TAXI_BERTH_M = .4;
+	Math.sqrt((ROBOTAXI_BODY.halfLength + WALKER_TAXI_BERTH_M) * (ROBOTAXI_BODY.halfLength + WALKER_TAXI_BERTH_M) + (ROBOTAXI_BODY.halfWidth + WALKER_TAXI_BERTH_M) * (ROBOTAXI_BODY.halfWidth + WALKER_TAXI_BERTH_M)) + .1;
+	2 * AGENT_SPEC.robotaxi.halfWidth + .8;
+	dcos(.15);
+	CAR_MAX_DV_PER_S * DT;
+	var DODGE_PROFILE = {
+		person: {
+			margin: .75,
+			override: .45,
+			taxiOverride: .3,
+			speed: 4.8,
+			accel: 7,
+			maxDive: 5.5,
+			minTicks: 12,
+			peak: 0,
+			leapPeak: 0,
+			recover: 36
+		},
+		care: {
+			margin: 1.25,
+			override: .6,
+			taxiOverride: .6,
+			speed: 3.6,
+			accel: 5.5,
+			maxDive: 5.5,
+			minTicks: 12,
+			peak: 0,
+			leapPeak: 0,
+			recover: 40
+		},
+		player: {
+			margin: .75,
+			override: .45,
+			taxiOverride: .3,
+			speed: 4.8,
+			accel: 7,
+			maxDive: 5.5,
+			minTicks: 12,
+			peak: 0,
+			leapPeak: 0,
+			recover: 20
+		},
+		errandRobot: {
+			margin: .75,
+			override: null,
+			taxiOverride: null,
+			speed: 7,
+			accel: 30,
+			maxDive: 5,
+			minTicks: 12,
+			peak: .3,
+			leapPeak: 0,
+			recover: 30
+		},
+		sidewalkBot: {
+			margin: .75,
+			override: null,
+			taxiOverride: null,
+			speed: 7,
+			accel: 30,
+			maxDive: 5,
+			minTicks: 12,
+			peak: .12,
+			leapPeak: 0,
+			recover: 24
+		}
+	};
+	FOOT.height;
+	DODGE_PROFILE.person;
+	Object.freeze([.3, .7]);
+	Object.freeze([3, 6]);
+	Object.freeze([
+		1.3,
+		1.9,
+		2.7,
+		3.6,
+		4.8,
+		5.5
+	]);
+	//#endregion
+	//#region waterfront/promenade/crosswalks.mjs
+	function pedestrianSpeedLimit(car, people, requested, halfLength = 2.36) {
+		let limit = requested;
+		const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
+		for (const w of people) {
+			const dx = w.x - car.x, dz = w.z - car.z, along = dx * fx + dz * fz;
+			if (along < -halfLength || along > Math.max(64, car.speed * 3.4 + 11)) continue;
+			const lateral = dx * -fz + dz * fx;
+			const pace = Math.max(w.v ?? 0, w.pace ?? w.pref ?? 1.3);
+			const vx = Math.sin(w.heading) * pace, vz = -Math.cos(w.heading) * pace;
+			const ahead = lateral + (vx * -fz + vz * fx) * Math.min(3, Math.max(.7, along / Math.max(2, car.speed)));
+			if (Math.min(lateral, ahead) > 1.65 || Math.max(lateral, ahead) < -1.65) continue;
+			const gap = Math.max(0, along - halfLength - 2.1);
+			limit = Math.min(limit, Math.max(0, Math.sqrt(3.8 ** 2 + 7.6 * gap) - 3.8));
+		}
+		return limit;
+	}
+	//#endregion
+	//#region waterfront/intersections.mjs
+	function makeIntersections(roads, signals, markings, furniture) {
+		const controls = new Map(buildTrafficSignals(buildRoadGraph(roads), signals));
+		const franklinBay = controls.get("n26723000");
+		if (franklinBay) controls.set(franklinBay.node, {
+			...franklinBay,
+			greenSeconds: 14
+		});
+		const edges = new Map(roads.edges.map((e) => [e.id, e]));
+		const junctions = new Map(markings.junctions.map((raw) => [raw.id, raw]));
+		const stops = new Set(furniture.stopSigns.map((sign) => sign.id));
+		function forRoute(route) {
+			const rules = [];
+			route.streets.forEach((street, i) => {
+				const edge = edges.get(street.id);
+				if (!edge || i === route.streets.length - 1) return;
+				const end = route.streets[i + 1].s, p = route.at(end), last = edge.points.at(-1);
+				const node = Math.hypot(p.x - last[0], p.z - last[1]) < 1 ? edge.b : edge.a;
+				const signal = controls.get(node)?.approaches.has(edge.id);
+				if (!signal && !stops.has("stop:" + node + ":" + edge.id)) return;
+				const raw = junctions.get(node), j = raw && decodeJunction(raw), leg = j?.legs.find((l) => l.edge === edge.id);
+				let line = end - 9;
+				if (leg?.stopAt > 0) {
+					const x = j.x + leg.ox + leg.ux * leg.stopAt, z = j.z + leg.oz + leg.uz * leg.stopAt;
+					const at = route.nearest(x, z).s;
+					if (Math.abs(at - end) < 45) line = at;
+				}
+				const s = Math.max(street.s + 1, line - 2.65);
+				rules.push({
+					...route.at(s, route.lane(s)),
+					kind: signal ? "signal" : "stop",
+					node,
+					edge: edge.id
+				});
+			});
+			return rules;
+		}
+		return {
+			controls,
+			forRoute
+		};
+	}
+	function drivingRule(rules, state, controls, metres, speed, tick) {
+		const next = rules.find((r) => r.s >= metres - 2);
+		if (!next || next.s - metres > 64) return null;
+		const id = next.node + "/" + next.edge;
+		if (state.id !== id) {
+			state.id = id;
+			state.cleared = false;
+			state.hold = 0;
+		}
+		if (state.cleared) return null;
+		const remaining = next.s - metres;
+		if (next.kind === "stop") {
+			if (Math.abs(speed) < .6 && remaining < 3) state.hold++;
+			else state.hold = 0;
+			if (state.hold >= 52) {
+				state.cleared = true;
+				return null;
+			}
+			return next;
+		}
+		const aspect = signalAspect(controls, next.node, next.edge, tick);
+		if (aspect === "green") {
+			if (remaining < 2) state.cleared = true;
+			return null;
+		}
+		if (aspect === "yellow" && remaining < Math.max(3, speed * .35 + speed * speed / 9) || remaining < -1.35) {
+			state.cleared = true;
+			return null;
+		}
+		return next;
+	}
+	//#endregion
+	//#region waterfront/traffic.mjs
+	var spacing = [
+		64,
+		305,
+		703.27,
+		1237.65,
+		1697.65,
+		2307.65,
+		3057.65,
+		3807.65,
+		4777.65,
+		5277.65,
+		5777.65
+	];
+	var neutral = {
+		throttle: 0,
+		steer: 0,
+		brake: 0,
+		actions: 0
+	};
+	function alongStreet(available) {
+		const byStart = /* @__PURE__ */ new Map();
+		function add(edge, reverse) {
+			const from = reverse ? edge.b : edge.a, to = reverse ? edge.a : edge.b;
+			if (!byStart.has(from)) byStart.set(from, []);
+			byStart.get(from).push({
+				edge,
+				reverse,
+				to
+			});
+		}
+		for (const edge of available) {
+			add(edge, false);
+			if (!edge.oneway) add(edge, true);
+		}
+		return (start, taken) => {
+			const parts = [];
+			let next = start;
+			for (let i = 0; i < 7 && next; i++) {
+				const { edge, reverse, to } = next;
+				taken.add(edge.id);
+				parts.push({
+					id: edge.id,
+					name: edge.name,
+					width: edge.widthM,
+					lanes: edge.lanes,
+					oneway: edge.oneway,
+					points: reverse ? edge.points.slice().reverse() : edge.points
+				});
+				next = (byStart.get(to) ?? []).find((h) => h.edge.name === edge.name && !taken.has(h.edge.id) && h.to !== (reverse ? edge.b : edge.a));
+			}
+			return makeRoute({
+				edges: parts,
+				districts: []
+			});
+		};
+	}
+	function neighborhoodRoutes(roads) {
+		const junctions = [
+			["Park Presidio Blvd", "Geary Blvd"],
+			["Park Presidio Blvd", "Fulton St"],
+			["Park Presidio Blvd", "Clement St"],
+			["Arguello Blvd", "California St"],
+			["Marina Blvd", "Scott St"],
+			["Balboa St", "31st Ave"],
+			["Chestnut St", "Divisadero St"],
+			["Castro St", "18th St"],
+			["Mission St", "24th St"],
+			["3rd St", "Folsom St"]
+		];
+		const names = new Set(junctions.flat());
+		const available = roads.edges.filter((e) => names.has(e.name) && e.points.length > 1);
+		const follow = alongStreet(available);
+		const plans = [], locations = [];
+		for (const [a, b] of junctions) {
+			const aNodes = new Set(available.filter((e) => e.name === a).flatMap((e) => [e.a, e.b]));
+			const intersections = new Set(available.filter((e) => e.name === b).flatMap((e) => [e.a, e.b]).filter((n) => aNodes.has(n)));
+			for (const node of intersections) for (const edge of available) {
+				if (edge.name !== a && edge.name !== b || edge.a !== node && (edge.oneway || edge.b !== node)) continue;
+				const reverse = edge.b === node;
+				const path = follow({
+					edge,
+					reverse,
+					to: reverse ? edge.a : edge.b
+				}, /* @__PURE__ */ new Set());
+				if (path.length < 150) continue;
+				const s = Math.min(71 + plans.length * 47 % 120, path.length * .38);
+				const place = path.at(s, path.lane(s));
+				if (locations.some((p) => Math.hypot(p.x - place.x, p.z - place.z) < 25)) continue;
+				locations.push(place);
+				plans.push({
+					path,
+					s,
+					kind: "neighborhood"
+				});
+			}
+		}
+		return plans;
+	}
+	function sideRoutes(route, roads) {
+		const tourEdges = new Set(route.streets.map((e) => e.id)), taken = /* @__PURE__ */ new Set();
+		const available = roads.edges.filter((e) => e.name && !tourEdges.has(e.id) && [
+			"residential",
+			"collector",
+			"arterial"
+		].includes(e.kind) && e.points.some(([x, z]) => x > -5800 && x < 450 && z < 450 && z > -1850));
+		const follow = alongStreet(available);
+		const plans = [];
+		for (const distance of spacing) {
+			const p = route.at(distance);
+			let choice, best = Infinity;
+			for (const edge of available) {
+				if (taken.has(edge.id)) continue;
+				for (let i = 1; i < edge.points.length; i++) {
+					const [ax, az] = edge.points[i - 1], [bx, bz] = edge.points[i], dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+					if (l2 < 1) continue;
+					const t = Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.z - az) * dz) / l2));
+					const gap = Math.hypot(ax + t * dx - p.x, az + t * dz - p.z);
+					if (gap < 9 || gap > 95) continue;
+					const score = gap + (edge.name === route.street(distance).name ? 0 : 16);
+					if (score < best) {
+						best = score;
+						choice = edge;
+					}
+				}
+			}
+			if (!choice) continue;
+			const path = follow({
+				edge: choice,
+				reverse: false,
+				to: choice.b
+			}, taken);
+			if (path.length < 36) continue;
+			plans.push({
+				path,
+				s: Math.max(8, Math.min(path.length - 28, path.nearest(p.x, p.z).s))
+			});
+		}
+		return plans;
+	}
+	function waterfrontRoutes(route, roads) {
+		const byId = new Map(roads.edges.map((e) => [e.id, e]));
+		const byStreet = route.streets.map((seg) => {
+			const edge = byId.get(seg.id), start = route.at(seg.s), a = edge.points[0];
+			const forward = Math.hypot(start.x - a[0], start.z - a[1]) < 1;
+			return {
+				...seg,
+				points: forward ? edge.points : edge.points.slice().reverse(),
+				end: forward ? edge.b : edge.a
+			};
+		});
+		const path = (edges) => makeRoute({
+			edges,
+			districts: []
+		});
+		const plans = [];
+		let block = [];
+		function addOncoming() {
+			if (!block.length) return;
+			const opposing = block.slice().reverse().map((e) => ({
+				...e,
+				points: e.points.slice().reverse()
+			}));
+			const length = path(opposing).length;
+			if (length > 350) {
+				const visited = new Set(opposing.map((e) => e.id));
+				let end = byId.get(opposing.at(-1).id);
+				let node = end.a === block[0].end ? end.b : end.a;
+				let beyond = 0;
+				while (beyond < 320) {
+					const last = opposing.at(-1), line = last.points, points = line.at(-1), previous = line.at(-2);
+					const bearing = Math.atan2(points[1] - previous[1], points[0] - previous[0]);
+					let best = null;
+					for (const candidate of roads.edges) {
+						if (visited.has(candidate.id) || ![
+							"residential",
+							"collector",
+							"arterial"
+						].includes(candidate.kind)) continue;
+						if (candidate.a !== node && (candidate.oneway || candidate.b !== node)) continue;
+						const forward = candidate.a === node, ps = forward ? candidate.points : candidate.points.slice().reverse();
+						const next = Math.atan2(ps[1][1] - ps[0][1], ps[1][0] - ps[0][0]);
+						const turn = Math.abs(Math.atan2(Math.sin(next - bearing), Math.cos(next - bearing)));
+						if (turn > 2.05) continue;
+						const cost = turn + (candidate.name === last.name ? 0 : 1);
+						if (!best || cost < best.cost) best = {
+							candidate,
+							ps,
+							forward,
+							cost
+						};
+					}
+					if (!best) break;
+					const { candidate, ps, forward } = best;
+					visited.add(candidate.id);
+					node = forward ? candidate.b : candidate.a;
+					opposing.push({
+						id: candidate.id,
+						name: candidate.name,
+						width: candidate.widthM,
+						oneway: candidate.oneway,
+						lanes: candidate.lanes,
+						points: ps
+					});
+					for (let i = 1; i < ps.length; i++) beyond += Math.hypot(ps[i][0] - ps[i - 1][0], ps[i][1] - ps[i - 1][1]);
+				}
+				const reverse = path(opposing);
+				for (let s = 35; s < length - 55; s += 475) plans.push({
+					path: reverse,
+					s,
+					kind: "oncoming"
+				});
+			}
+			block = [];
+		}
+		for (const edge of byStreet) {
+			if (edge.oneway || block[0]?.name !== edge.name) addOncoming();
+			if (!edge.oneway) block.push(edge);
+		}
+		addOncoming();
+		const exit = roads.edges.find((e) => e.name === "Broadway" && byStreet.some((b) => b.name === "The Embarcadero" && (e.a === b.end || !e.oneway && e.b === b.end)));
+		if (exit) {
+			const i = byStreet.findIndex((b) => b.name === "The Embarcadero" && (exit.a === b.end || !exit.oneway && exit.b === b.end));
+			const points = exit.a === byStreet[i].end ? exit.points : exit.points.slice().reverse();
+			const edges = [...byStreet.slice(0, i + 1), {
+				id: exit.id,
+				name: exit.name,
+				width: exit.widthM,
+				lanes: exit.lanes,
+				oneway: exit.oneway,
+				points
+			}];
+			plans.push({
+				path: path(edges),
+				s: 88,
+				kind: "lead",
+				cruise: 12.2
+			});
+		}
+		return plans;
+	}
+	var YIELD_SIDE_M = 2.05;
+	var yieldReach = (c) => 4.6 + Math.max(0, c.speed) * 1.05;
+	function inFront(c, x, z) {
+		const sin = Math.sin(c.heading), cos = Math.cos(c.heading), dx = x - c.x, dz = z - c.z, forward = dx * sin - dz * cos;
+		return forward > 0 && forward < yieldReach(c) && Math.abs(dx * cos + dz * sin) < YIELD_SIDE_M;
+	}
+	/** From a car's middle to the middle of its nose and of its tail, less a little: the three points that stand for its body. */
+	var BODY_REACH_M = 2.36 - .5;
+	var bodyPoints = (player) => {
+		if (!Number.isFinite(player.heading)) return [player];
+		const fx = Math.sin(player.heading) * BODY_REACH_M, fz = -Math.cos(player.heading) * BODY_REACH_M;
+		return [
+			player,
+			{
+				x: player.x + fx,
+				z: player.z + fz
+			},
+			{
+				x: player.x - fx,
+				z: player.z - fz
+			}
+		];
+	};
+	/**
+	* Does the traffic car `c` give way to the player's car? It does when any of the player's body is right in
+	* front of it: its middle, its nose or its tail. (By its middle alone a cab already in a junction was not in
+	* front of a car turning in beside it until the car's nose was at the cab's side.) A player given as a bare
+	* point (no heading) is that point.
+	*/
+	function givesWay(c, player) {
+		return bodyPoints(player).some((p) => inFront(c, p.x, p.z));
+	}
+	var BACK_OFF_HOLD_S = 12;
+	/** A player's car headed this nearly the traffic car's way (the cosine) is the head of its queue, not a standoff. */
+	var QUEUE_ALIGNMENT = .7;
+	/** How long a car standing off with the player's car may not give way to it, and the standoff still go on. */
+	var FACING_GAP_S = .5;
+	/**
+	* Is the player's car clear of the way the traffic car's own `path` (a route, in its lane) runs on ahead of
+	* it, with room for the car's body?
+	*/
+	function clearOfPath(c, player, path) {
+		const pos = path.nearest(c.x, c.z);
+		const points = bodyPoints(player);
+		for (let ahead = 0; ahead <= yieldReach(c) + 4; ahead += 1) {
+			const s = Math.min(pos.s + ahead, path.length), on = path.at(s, path.lane(s));
+			if (points.some((p) => Math.hypot(p.x - on.x, p.z - on.z) < 2.4499999999999997)) return false;
+			if (s >= path.length) break;
+		}
+		return true;
+	}
+	function behind(c, o) {
+		const sin = Math.sin(c.heading), cos = Math.cos(c.heading), dx = o.x - c.x, dz = o.z - c.z, forward = dx * sin - dz * cos;
+		return forward < 0 && forward > -11.2 && Math.abs(dx * cos + dz * sin) < 2.4;
+	}
+	/**
+	* Does the traffic car `v` (at `c`) back off from the player's car this step: 'back' (reverse), 'hold'
+	* (stand, backed off) or false? A car that swings wide on a corner can stand facing the player's car in
+	* the other lane, giving way to it by its heading, while the player's car (the guided cab) stands short of
+	* the car's nose in its lane, and neither would ever move (Scott St and Beach St, 2026-12-04). Where the
+	* player's car stands clear of the car's own lane ahead, the car backs straight off a few metres and waits
+	* there until the player's car has gone by. So it does where the player's car stands in its way crosswise or
+	* head-on (not headed its way, as the head of a queue would be): the two stand nose to nose or nose to side,
+	* each in the other's way, and the car is the one that gives. (Marina Blvd at Avila St, a car on Marina Blvd
+	* facing the cab turning into Avila St; Prado St at Scott St, a car coming up Scott St across the nose of
+	* the cab turning out of Prado St: 9 of 241 start timings of the first Ride Along fare from the Marina start.)
+	*/
+	function backsOff(v, c, player, dt) {
+		if (v.backOff) {
+			if ((v.backOff.t += dt) > BACK_OFF_HOLD_S || Math.hypot(player.x - c.x, player.z - c.z) > 16) {
+				v.backOff = null;
+				v.facing = 0;
+				return false;
+			}
+			if (v.backOff.m < 5 && Math.abs(player.speed ?? 0) < .3) {
+				v.backOff.m += Math.abs(c.speed) * dt + .002;
+				return "back";
+			}
+			return "hold";
+		}
+		const across = Math.abs(player.speed ?? 0) < .3 && Math.abs(c.speed) < .3 && v.path && (clearOfPath(c, player, v.path) || Math.cos(player.heading - c.heading) < QUEUE_ALIGNMENT);
+		if (across && givesWay(c, player)) {
+			v.facing = (v.facing ?? 0) + dt;
+			v.facingGap = 0;
+		} else if (across && (v.facing ?? 0) > 0 && (v.facingGap = (v.facingGap ?? 0) + dt) < FACING_GAP_S) v.facing += dt;
+		else v.facing = 0;
+		if (v.facing <= 2) return false;
+		v.backOff = {
+			m: 0,
+			t: 0
+		};
+		return "back";
+	}
+	/** Where a car that has left the street is kept: far off the map (not simulated, drawn or met). */
+	var LIMBO = 4e5;
+	var DRIVABLE = [
+		"residential",
+		"collector",
+		"arterial"
+	];
+	function streetExits(roads) {
+		const exits = /* @__PURE__ */ new Map(), byId = /* @__PURE__ */ new Map();
+		const add = (edge, reverse) => {
+			const from = reverse ? edge.b : edge.a;
+			if (!exits.has(from)) exits.set(from, []);
+			const points = reverse ? edge.points.slice().reverse() : edge.points;
+			exits.get(from).push({
+				edge,
+				to: reverse ? edge.a : edge.b,
+				points,
+				bearing: Math.atan2(points[1][1] - points[0][1], points[1][0] - points[0][0])
+			});
+		};
+		for (const edge of roads.edges) {
+			byId.set(edge.id, edge);
+			if (!edge.name || !DRIVABLE.includes(edge.kind) || edge.points.length < 2) continue;
+			add(edge, false);
+			if (!edge.oneway) add(edge, true);
+		}
+		const nodes = /* @__PURE__ */ new Map();
+		for (const [id, list] of exits) {
+			const [x, z] = list[0].points[0], key = Math.floor(x / 200) + "," + Math.floor(z / 200);
+			if (!nodes.has(key)) nodes.set(key, []);
+			nodes.get(key).push([
+				id,
+				x,
+				z
+			]);
+		}
+		return {
+			exits,
+			byId,
+			nodes
+		};
+	}
+	function deadExits(exits, blocked) {
+		const dead = /* @__PURE__ */ new Set();
+		for (let changed = true; changed;) {
+			changed = false;
+			for (const list of exits.values()) for (const exit of list) {
+				if (dead.has(exit)) continue;
+				if (!blocked.has(exit.edge.id) && (exits.get(exit.to) ?? []).some((on) => on.edge !== exit.edge && !dead.has(on))) continue;
+				dead.add(exit);
+				changed = true;
+			}
+		}
+		return dead;
+	}
+	var hash = (n) => {
+		let h = Math.imul(n ^ 2654435769, 2246822507);
+		h ^= h >>> 13;
+		h = Math.imul(h, 3266489909);
+		return (h ^ h >>> 16) >>> 0;
+	};
+	function createTraffic(world, route, roads, intersections) {
+		const vehicles = [], plans = [
+			...sideRoutes(route, roads),
+			...waterfrontRoutes(route, roads),
+			...neighborhoodRoutes(roads)
+		];
+		const { exits, byId, nodes } = streetExits(roads);
+		const blocked = /* @__PURE__ */ new Set();
+		let dead = deadExits(exits, blocked);
+		const startPose = (path, s, speed) => {
+			const p = path.at(s, path.lane(s));
+			const state = makeCar(p.x, p.z, p.heading, meshGroundHeight(world, p.x, p.z));
+			state.speed = speed;
+			return state;
+		};
+		const rulesFor = (path) => intersections?.forRoute(path) ?? [];
+		const part = (e, pts) => ({
+			id: e.id,
+			name: e.name,
+			width: e.widthM,
+			lanes: e.lanes,
+			oneway: e.oneway,
+			points: pts
+		});
+		function streetsAhead(edge, points, from, node, home) {
+			const parts = [part(edge, points)], seen = /* @__PURE__ */ new Set([from, node]), used = /* @__PURE__ */ new Set([edge.id]);
+			let name = edge.name, added = 0;
+			for (let hop = 0; hop < 6 && added < 900; hop++) {
+				const before = points.at(-2), at = points.at(-1), bearing = Math.atan2(at[1] - before[1], at[0] - before[0]);
+				const homeNow = Math.hypot(at[0] - home.x, at[1] - home.z);
+				let best = null;
+				for (const exit of exits.get(node) ?? []) {
+					if (used.has(exit.edge.id) || seen.has(exit.to) || dead.has(exit)) continue;
+					const turn = Math.abs(Math.atan2(Math.sin(exit.bearing - bearing), Math.cos(exit.bearing - bearing)));
+					if (turn > 2.05) continue;
+					const end = exit.points.at(-1), homeThen = Math.hypot(end[0] - home.x, end[1] - home.z);
+					const stray = homeNow > 450 ? (homeThen - homeNow) / 60 : 0;
+					const cost = turn + (exit.edge.name === name ? 0 : 1) + stray;
+					if (!best || cost < best.cost) best = {
+						exit,
+						cost
+					};
+				}
+				if (!best) break;
+				const { exit } = best;
+				parts.push(part(exit.edge, exit.points));
+				used.add(exit.edge.id);
+				seen.add(exit.to);
+				for (let i = 1; i < exit.points.length; i++) added += Math.hypot(exit.points[i][0] - exit.points[i - 1][0], exit.points[i][1] - exit.points[i - 1][1]);
+				points = exit.points;
+				node = exit.to;
+				name = exit.edge.name;
+			}
+			return {
+				route: makeRoute({
+					edges: parts,
+					districts: []
+				}),
+				added
+			};
+		}
+		function reroute(v) {
+			const now = v.path.street(v.s), edge = byId.get(now.id);
+			if (!edge) return;
+			const along = v.path.at(Math.min(v.path.length, now.s + 1)).heading, a = edge.points[0], b = edge.points[1];
+			const forward = Math.cos(Math.atan2(b[0] - a[0], -(b[1] - a[1])) - along) > 0;
+			const { route: next, added } = streetsAhead(edge, forward ? edge.points : edge.points.slice().reverse(), forward ? edge.a : edge.b, forward ? edge.b : edge.a, v.home);
+			if (added <= 40) return;
+			Object.assign(v, {
+				path: next,
+				rules: rulesFor(next),
+				ruleState: {},
+				deadEnd: false,
+				s: next.nearest(v.state.x, v.state.z).s
+			});
+		}
+		function avoid(street) {
+			if (blocked.has(street)) return;
+			blocked.add(street);
+			dead = deadExits(exits, blocked);
+			for (const v of vehicles) {
+				if (v.taken || v.gone || offMap(v)) continue;
+				const here = v.path.street(v.s);
+				if (here.id !== street && v.path.streets.some((part) => part.id === street && part.s > here.s)) reroute(v);
+			}
+		}
+		function carryOn(v) {
+			const last = v.path.streets.at(-1), edge = byId.get(last.id);
+			if (!edge) return null;
+			const tail = v.path.at(v.path.length), a = edge.points[0], b = edge.points.at(-1);
+			const forward = Math.hypot(tail.x - b[0], tail.z - b[1]) <= Math.hypot(tail.x - a[0], tail.z - a[1]);
+			const { route: next, added } = streetsAhead(edge, forward ? edge.points : edge.points.slice().reverse(), forward ? edge.a : edge.b, forward ? edge.b : edge.a, v.home);
+			return added > 40 ? next : null;
+		}
+		function reset() {
+			vehicles.length = 0;
+			plans.forEach(({ path, s, kind = "side street", cruise: limit }, i) => {
+				const cruise = limit ?? 8.5 + i % 4;
+				const state = startPose(path, s, i === 0 ? 5 : cruise);
+				vehicles.push({
+					id: "traffic-" + i,
+					index: i,
+					kind,
+					braking: false,
+					model: streetVariant(streetVehicles[i % streetVehicles.length], Math.floor(i / streetVehicles.length)),
+					path,
+					state,
+					s,
+					start: s,
+					home: {
+						path,
+						s,
+						x: state.x,
+						z: state.z
+					},
+					origin: {
+						path,
+						s,
+						x: state.x,
+						z: state.z
+					},
+					deadEnd: false,
+					away: 0,
+					stuck: 0,
+					push: 0,
+					anchor: {
+						x: state.x,
+						z: state.z
+					},
+					wait: null,
+					giving: false,
+					gone: false,
+					cruise,
+					hitTime: 0,
+					active: false,
+					body: null,
+					rules: rulesFor(path),
+					ruleState: {}
+				});
+			});
+		}
+		const offMap = (v) => Math.abs(v.state.x) > 5e4 || Math.abs(v.state.z) > 5e4;
+		function nearby(player) {
+			const circles = [];
+			for (const v of vehicles) {
+				const c = v.state;
+				v.active = !v.taken && !v.gone && Math.hypot(player.x - c.x, player.z - c.z) < 420;
+				if (!v.active || Math.hypot(player.x - c.x, player.z - c.z) > 12) continue;
+				if (!overlapsVehicleHeight(v, player)) continue;
+				v.body = vehicleBody(v);
+				for (const circle of vehicleCircles(v)) circles.push({
+					...circle,
+					body: v.body
+				});
+			}
+			return circles;
+		}
+		const place = (v, path, s) => {
+			const fresh = startPose(path, s, v.cruise);
+			if (path !== v.home.path) v.homeRules = null;
+			Object.assign(v, {
+				state: fresh,
+				path,
+				home: {
+					path,
+					s,
+					x: fresh.x,
+					z: fresh.z
+				},
+				rules: v.homeRules ??= rulesFor(path),
+				s,
+				ruleState: {},
+				deadEnd: false,
+				gone: false,
+				away: 0,
+				stuck: 0,
+				anchor: {
+					x: fresh.x,
+					z: fresh.z
+				},
+				wait: null,
+				held: 0,
+				push: 0,
+				giving: false,
+				blocker: null,
+				hitTime: 0,
+				braking: false,
+				active: false,
+				body: null,
+				rock: null,
+				facing: 0,
+				backOff: null
+			});
+		};
+		const free = (v, x, z) => !vehicles.some((o) => o !== v && !o.taken && !o.gone && Math.hypot(o.state.x - x, o.state.z - z) < 22);
+		const hiddenFrom = (player, x, z) => {
+			const d = Math.hypot(player.x - x, player.z - z);
+			return d > 330 && d <= 410;
+		};
+		function upstream(v, player) {
+			const { path } = v.origin, near = path.nearest(player.x, player.z);
+			if (v.origin.bad || near.dist >= 410) return null;
+			let best = null;
+			for (let s = 30; s < Math.min(near.s, path.length - 120); s += 40) {
+				const p = path.at(s, path.lane(s));
+				if (hiddenFrom(player, p.x, p.z) && free(v, p.x, p.z) && !(best?.s > s)) best = {
+					path,
+					s
+				};
+			}
+			return best;
+		}
+		function ambient(v, player, tick) {
+			let inRange = 0;
+			for (const o of vehicles) if (!o.taken && !o.gone && Math.hypot(o.state.x - player.x, o.state.z - player.z) < 420) inRange++;
+			if (inRange >= 12) return null;
+			const candidates = [];
+			const i0 = Math.floor((player.x - 410) / 200), i1 = Math.floor((player.x + 410) / 200), j0 = Math.floor((player.z - 410) / 200), j1 = Math.floor((player.z + 410) / 200);
+			for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const [id, x, z] of nodes.get(i + "," + j) ?? []) {
+				const d = Math.hypot(player.x - x, player.z - z);
+				if (d <= 355 || d > 410) continue;
+				for (const exit of exits.get(id)) {
+					const end = exit.points.at(-1), length = Math.hypot(end[0] - x, end[1] - z);
+					if (dead.has(exit) || length < 60 || d - Math.hypot(player.x - end[0], player.z - end[1]) < length * .6) continue;
+					candidates.push({
+						exit,
+						from: id
+					});
+				}
+			}
+			if (!candidates.length) return null;
+			const { exit, from } = candidates[hash(tick * 64 + v.index) % candidates.length];
+			const { route: path } = streetsAhead(exit.edge, exit.points, from, exit.to, player);
+			const s = 24, p = path.at(s, path.lane(s));
+			return hiddenFrom(player, p.x, p.z) && free(v, p.x, p.z) ? {
+				path,
+				s
+			} : null;
+		}
+		function rejoin(v, player, tick) {
+			const first = v.origin.path.at(v.origin.s, v.origin.path.lane(v.origin.s));
+			const at = upstream(v, player) ?? ambient(v, player, tick) ?? (!v.origin.bad && Math.hypot(player.x - first.x, player.z - first.z) > 410 && free(v, first.x, first.z) ? v.origin : null);
+			if (at) place(v, at.path, at.s);
+			return Boolean(at);
+		}
+		function leave(v) {
+			v.gone = true;
+			v.active = false;
+			v.blocker = null;
+			v.body = null;
+			v.rock = null;
+			v.wait = null;
+			v.giving = false;
+			v.braking = false;
+			v.away = 0;
+			v.stuck = 0;
+			v.state = {
+				...v.state,
+				x: LIMBO + v.index * 40,
+				z: LIMBO,
+				speed: 0,
+				lateral: 0,
+				yawRate: 0
+			};
+		}
+		function boxHold(v, pos) {
+			const at = (v.path.joints ??= v.path.streets.slice(1).map((street) => street.s)).find((s) => s - 9 - 1 > pos.s);
+			if (at === void 0 || at - pos.s > 45) return null;
+			const centre = v.path.at(at);
+			for (const o of vehicles) {
+				if (o === v || !o.active || o.taken || Math.abs(o.state.speed) >= 1) continue;
+				if (Math.hypot(o.state.x - centre.x, o.state.z - centre.z) > 20) continue;
+				const there = v.path.nearest(o.state.x, o.state.z);
+				if (there.dist < 3.2 && there.s > at - 9 && there.s < at + 9 + 9) {
+					const s = at - 9 - 3;
+					return {
+						...v.path.at(s, v.path.lane(s)),
+						kind: "box"
+					};
+				}
+			}
+			return null;
+		}
+		function queued(v) {
+			const seen = /* @__PURE__ */ new Set([v]);
+			for (let o = v.blocker; o; o = o.blocker) {
+				if (seen.has(o) || seen.size > 12) return false;
+				seen.add(o);
+				if (Math.abs(o.state.speed) >= .3 || o.wait && o.wait !== "queue") return true;
+			}
+			return true;
+		}
+		function leadsRing(v) {
+			let o = v.blocker;
+			for (let hops = 0; o && o !== v && hops < 12; hops++) {
+				if (o.index < v.index) return false;
+				o = o.blocker;
+			}
+			return o === v;
+		}
+		function update(contacts, player, tick = 0, pedestrians = [], others = [], people = () => []) {
+			for (const v of vehicles) {
+				if (v.taken) continue;
+				if (v.gone) {
+					if ((tick + v.index * 7) % 30 === 0) rejoin(v, player, tick);
+					continue;
+				}
+				if (offMap(v)) continue;
+				if (!v.active) {
+					if ((v.away += .016666666666666666) >= 6 && (tick + v.index * 7) % 30 === 0) {
+						const home = v.path === v.origin.path && Math.hypot(v.state.x - v.origin.x, v.state.z - v.origin.z) < 30;
+						const at = upstream(v, player) ?? ambient(v, player, tick);
+						if (at) place(v, at.path, at.s);
+						else if (!home && !rejoin(v, player, tick)) leave(v);
+					}
+					continue;
+				}
+				v.away = 0;
+				let c = v.state;
+				const hit = contacts.find((h) => h.key === v.id);
+				if (hit && v.body) {
+					c = receiveVehicleImpulse(v, hit);
+					v.rock = kickRock(v.rock, v.state, c);
+					v.hitTime = 2.2;
+				}
+				v.rock = stepRock(v.rock, DT);
+				let pos = v.path.nearest(c.x, c.z);
+				if (!v.deadEnd && pos.s > v.path.length - 110 && pos.dist < 12) {
+					const next = carryOn(v);
+					if (next) {
+						v.path = next;
+						v.rules = rulesFor(next);
+						v.ruleState = {};
+						pos = next.nearest(c.x, c.z);
+					} else v.deadEnd = true;
+				}
+				v.s = pos.s;
+				v.hitTime = Math.max(0, v.hitTime - DT);
+				v.sinceHit = v.hitTime ? 0 : (v.sinceHit ?? 60) + DT;
+				const stop = drivingRule(v.rules, v.ruleState, intersections?.controls, pos.s, c.speed, tick);
+				const end = v.path.length - 17;
+				const layby = pos.s > end - 75 ? v.path.at(end, Math.max(1, v.path.street(end).width / 2 - v.model.totalWidthM / 2 - .45)) : null;
+				const hold = boxHold(v, pos);
+				const first = stop && (!layby || stop.s < layby.s) ? stop : layby;
+				const target = hold && (!first || hold.s < first.s) ? hold : first;
+				const cruise = pedestrianSpeedLimit(c, pedestrians, v.cruise, v.model.lengthM / 2);
+				let lane = v.path.lane(pos.s);
+				if (layby && target === layby) {
+					const curbLane = v.path.nearest(layby.x, layby.z).d;
+					const fraction = Math.max(0, Math.min(1, (65 - (end - pos.s)) / 38));
+					lane += (curbLane - lane) * fraction;
+				}
+				let inputs = v.hitTime ? neutral : tourInput(v.path, c, pos, target, cruise, lane);
+				const yieldTo = (other) => inFront(c, other.x, other.z);
+				let wait = cruise < .5 ? "people" : target?.kind && target.s - pos.s < 12 ? target.kind : null;
+				v.held = wait === "signal" || wait === "stop" || wait === "box" ? (v.held ?? 0) + DT : 0;
+				if (v.held > 75) wait = null;
+				v.giving = false;
+				const ringFirst = v.stuck > 1 && leadsRing(v);
+				v.blocker = null;
+				if (!v.hitTime) {
+					if (v.stuck > 2 + v.index % 4 * .4 || ringFirst) v.push = 4;
+					const pushing = v.push > 0;
+					v.push = Math.max(0, v.push - DT);
+					let backing = backsOff(v, c, player, DT);
+					if (backing === "back" && (vehicles.some((o) => o !== v && o.active && !o.taken && behind(c, o.state)) || others.some((o) => behind(c, o)))) backing = "hold";
+					const ahead = backing || givesWay(c, player) || others.some(yieldTo) ? "player" : pushing ? null : vehicles.find((other) => other !== v && other.active && !other.taken && yieldTo(other.state));
+					if (backing === "back") {
+						inputs = {
+							throttle: c.speed > -1.2 ? -.35 : 0,
+							brake: c.speed > .3 ? .95 : 0,
+							steer: 0,
+							actions: 0
+						};
+						wait = "player";
+					} else if (ahead) {
+						inputs = {
+							...inputs,
+							throttle: 0,
+							brake: .95
+						};
+						if (ahead === "player") wait = "player";
+						else {
+							v.giving = true;
+							v.blocker = ahead;
+							if (queued(v)) wait ??= "queue";
+						}
+					} else if (pushing) inputs = {
+						...inputs,
+						throttle: Math.min(inputs.throttle, .35)
+					};
+				}
+				v.braking = inputs.brake > .12;
+				v.state = advanceCab(world, c, inputs, v.hitTime ? keepClearOf(people(c)) : [], [], 1, v.model.dimensions);
+				v.wait = wait;
+				if (wait || Math.hypot(v.state.x - v.anchor.x, v.state.z - v.anchor.z) > 3) {
+					v.stuck = 0;
+					v.anchor = {
+						x: v.state.x,
+						z: v.state.z
+					};
+				} else if ((v.stuck += .016666666666666666) >= (Math.abs(v.state.speed) < .3 ? 8 : 14)) {
+					if (!v.blocker && v.sinceHit > 30) avoid(v.path.street(pos.s).id);
+					if (v.path === v.origin.path) v.origin.bad = true;
+					if (!rejoin(v, player, tick)) leave(v);
+				}
+			}
+		}
+		reset();
+		return {
+			vehicles,
+			reset,
+			nearby,
+			update
+		};
+	}
+	//#endregion
+	//#region visionos/core/slice-traffic.mjs
+	/**
+	* The traffic of a slice that carries a `traffic` record, on the slice's restored world and route:
+	* { traffic (createTraffic's: vehicles, reset, nearby, update), intersections (controls, forRoute) }.
+	* Null for a slice without the record.
+	*/
+	function restoreTraffic(slice, world, route) {
+		const record = slice.traffic;
+		if (!record) return null;
+		const streets = {
+			...slice.roads,
+			nodes: record.roads.nodes,
+			edges: record.roads.edges
+		};
+		const intersections = makeIntersections(streets, { signals: record.signals }, { junctions: [...slice.markings?.junctions ?? [], ...record.junctions] }, { stopSigns: record.stopSigns.map((id) => ({ id })) });
+		const traffic = createTraffic(world, route, streets, intersections);
+		if (traffic.vehicles.length !== record.cars) throw Error(`the slice's streets give ${traffic.vehicles.length} traffic cars, its record says ${record.cars}`);
+		return {
+			traffic,
+			intersections
+		};
 	}
 	var start_cues_default = {
 		intervalMs: 1e3,
@@ -21230,7 +24688,7 @@ var FogCityDriveCore = (function(exports) {
 		/** After the car's tick: the parked cars it struck are shoved (the game's parked.update), and each one moving is told to the app until it stands still. */
 		function shoveParked(contacts) {
 			if (!fleet) return;
-			fleet.update(contacts, () => []);
+			fleet.update(contacts, peopleNear);
 			for (let i = 0; i < fleet.cars.length; i++) {
 				const v = fleet.cars[i];
 				if (!v.awake && !stirred.has(i)) continue;
@@ -21264,6 +24722,15 @@ var FogCityDriveCore = (function(exports) {
 				}))
 			};
 		}
+		const streets = harness || !options.traffic ? null : context ? context.traffic ? {
+			traffic: context.traffic,
+			intersections: context.intersections ?? null
+		} : null : restoreTraffic(slice, world, route);
+		const traffic = streets?.traffic ?? null;
+		const peopleNear = (p) => {
+			traffic?.nearby(p);
+			return [];
+		};
 		let kerbHomes = [], kerbCars = [], kerb = createKerbCars(), kerbIndex = /* @__PURE__ */ new Map(), kept = keepOutLookup([]);
 		const kerbStirred = /* @__PURE__ */ new Set();
 		const life = context?.streetLife ?? null;
@@ -21337,12 +24804,12 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		function shoveKerb(contacts) {
 			if (life) {
-				life.step(contacts, world, DT, () => []);
+				life.step(contacts, world, DT, peopleNear);
 				return;
 			}
 			if (!kerbCars.length) return;
 			kerb.hit(contacts);
-			const moved = kerb.moving() ? kerb.step(world, DT, (c) => kerbNear(c.x, c.z, KERB.othersM), () => []) : [];
+			const moved = kerb.moving() ? kerb.step(world, DT, (c) => kerbNear(c.x, c.z, KERB.othersM), peopleNear) : [];
 			for (const c of moved) {
 				if (Math.floor(c.x / KERB.cellM) + "," + Math.floor(c.z / KERB.cellM) !== c.cell) {
 					unindexKerb(c);
@@ -21603,6 +25070,7 @@ var FogCityDriveCore = (function(exports) {
 			fleet?.reset();
 			fleet?.keepOut([]);
 			stirred.clear();
+			traffic?.reset();
 			kept = keepOutLookup([]);
 			life?.keepOut([]);
 			standKerb();
@@ -21675,6 +25143,7 @@ var FogCityDriveCore = (function(exports) {
 				street: harness ? null : (point) => [
 					...streetNear(point),
 					...fleet ? fleet.nearby(point) : [],
+					...traffic ? traffic.nearby(point) : [],
 					...kerbNearby(point)
 				]
 			}, raceOptions);
@@ -21778,6 +25247,7 @@ var FogCityDriveCore = (function(exports) {
 			const contacts = [];
 			const obstacles = harness ? [] : obstaclesNear(car);
 			if (fleet) obstacles.push(...fleet.nearby(car));
+			if (traffic) obstacles.push(...traffic.nearby(car));
 			if ((kerbCars.length || life) && !harness) obstacles.push(...kerbNearby(car));
 			if (race) obstacles.push(...race.obstacles(car));
 			const result = stepCarBody({
@@ -21800,6 +25270,7 @@ var FogCityDriveCore = (function(exports) {
 			shoveParked(contacts);
 			shoveKerb(contacts);
 			race?.impacts(contacts);
+			traffic?.update(contacts, car, tick + 1, [], [], peopleNear);
 			const heard = impacts.update({
 				before,
 				car,
@@ -22118,7 +25589,8 @@ var FogCityDriveCore = (function(exports) {
 					cues: slice.race.cues
 				} : null,
 				parked: fleet?.cars.length ?? 0,
-				kerbCars: kerbHomes.length
+				kerbCars: kerbHomes.length,
+				traffic: traffic?.vehicles.length ?? 0
 			}),
 			world,
 			route,
@@ -22167,6 +25639,9 @@ var FogCityDriveCore = (function(exports) {
 				return kerbCars;
 			},
 			kerbNearby: (point) => kerbNearby(point),
+			/** The moving traffic (the game's createTraffic record) and its intersections, for tests; null without it. */
+			traffic,
+			intersections: streets?.intersections ?? null,
 			get race() {
 				return race;
 			},

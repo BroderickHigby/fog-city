@@ -36,6 +36,8 @@ import { steinerParkedCars } from '../../waterfront/alamo-square/steiner-parked.
 import { lombardQueueCars } from '../../waterfront/lombard/queue.mjs';
 import { landingParkedCars } from '../../waterfront/south-waterfront/landing-parking.mjs';
 import { createPresidioSite } from '../../waterfront/presidio-frontages/site.mjs';
+import { createTraffic } from '../../waterfront/traffic.mjs';
+import { restoreTraffic } from '../core/slice-traffic.mjs';
 import { SLICE_FORMAT, SLICE_FORMAT_VERSION, WATER_SURVEYS, restoreWorld } from '../core/slice-world.mjs';
 import { SLICES, COURSE_LINE } from '../core/slices.mjs';
 import { gameCredits } from './credits.mjs';
@@ -269,6 +271,117 @@ function sliceParked(def, game, part, parking, distance) {
 
 const pointDistance = (points, x, z) => points.reduce((b, [px, pz]) => Math.min(b, Math.hypot(px - x, pz - z)), Infinity);
 
+/** The streets traffic drives (traffic.mjs DRIVABLE: named, of these kinds). */
+const TRAFFIC_KINDS = ['residential', 'collector', 'arterial'];
+const trafficStreet = (e) => Boolean(e.name) && TRAFFIC_KINDS.includes(e.kind) && e.points.length >= 2;
+
+/** Is (x, z) on a street or within `margin` m of its kerb line? The streets' segments by 40 m cell. */
+function streetBand(edges, margin) {
+  const cell = 40, grid = new Map();
+  for (const e of edges) {
+    const r = (e.widthM ?? 12) / 2 + margin;
+    for (let i = 0; i + 1 < e.points.length; i++) {
+      const [ax, az] = e.points[i], [bx, bz] = e.points[i + 1];
+      for (let cx = Math.floor((Math.min(ax, bx) - r) / cell); cx <= Math.floor((Math.max(ax, bx) + r) / cell); cx++)
+        for (let cz = Math.floor((Math.min(az, bz) - r) / cell); cz <= Math.floor((Math.max(az, bz) + r) / cell); cz++) {
+          const k = cx + ',' + cz;
+          (grid.get(k) ?? grid.set(k, []).get(k)).push([ax, az, bx, bz, r]);
+        }
+    }
+  }
+  return (x, z) => {
+    for (const [ax, az, bx, bz, r] of grid.get(Math.floor(x / cell) + ',' + Math.floor(z / cell)) ?? []) {
+      const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+      const t = l2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)) : 0;
+      if (Math.hypot(ax + dx * t - x, az + dz * t - z) <= r) return true;
+    }
+    return false;
+  };
+}
+
+/** Does a closed outline (sampled every 2 m) come into the band? */
+function outlineIn(band, ring) {
+  for (let i = 0; i < ring.length; i++) {
+    const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length];
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 2));
+    for (let k = 0; k < n; k++) if (band(ax + (bx - ax) * k / n, az + (bz - az) * k / n)) return true;
+  }
+  return false;
+}
+
+/**
+ * Which exits of a street graph lead nowhere, as traffic.mjs works it out before any street is
+ * found blocked (its streetExits and deadExits; a drift guard holds this to the game's lines).
+ * Only a check of the cut graph: the drive core runs the game's own module. Exits are named by
+ * their edge and direction.
+ */
+function exitsOf(edges) {
+  const exits = new Map();
+  const add = (edge, reverse) => {
+    const from = reverse ? edge.b : edge.a;
+    if (!exits.has(from)) exits.set(from, []);
+    exits.get(from).push({ edge, to: reverse ? edge.a : edge.b, key: edge.id + (reverse ? '<' : '>') });
+  };
+  for (const edge of edges) {
+    if (!trafficStreet(edge)) continue;
+    add(edge, false);
+    if (!edge.oneway) add(edge, true);
+  }
+  const dead = new Set();
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const list of exits.values()) for (const exit of list) {
+      if (dead.has(exit)) continue;
+      if ((exits.get(exit.to) ?? []).some((on) => on.edge !== exit.edge && !dead.has(on))) continue;
+      dead.add(exit);
+      changed = true;
+    }
+  }
+  return { exits, dead: new Set([...dead].map((e) => e.key)) };
+}
+
+/**
+ * Moving traffic (waterfront/traffic.mjs createTraffic, as main.js makes it): what the game's own
+ * module needs, beyond the corridor, to give on this slice the traffic it gives in the whole city.
+ *  - The street graph within `graph` m of the route, in the city's order, with the streets of
+ *    every car's own first way (most of the 53 cars start far across the city and come to the
+ *    streets round the player from there). Checked: the cars and their ways come out the same,
+ *    and within `sure` m of the route no junction has lost an exit and no exit leads nowhere that
+ *    leads on in the city, or the other way about (a cut street is a dead end, and the game never
+ *    sends a car into one, so the cut must stand well beyond any exit a car's way ahead is read from).
+ *  - The signals, the junction records (their stop lines) and the stop signs within `rules` m:
+ *    intersections.mjs makeIntersections reads these. A car acts on a rule within 64 m of it.
+ * The ground and the buildings out to `ground` m travel with the slice's tiles.
+ */
+function sliceTraffic(def, { loaded, world, roads, route, points, wide, markings, furniture, signals, held }) {
+  const T = def.traffic;
+  const game = createTraffic(world, route, roads, loaded.intersections);
+  const own = new Set([...route.streets.map((s) => s.id), ...game.vehicles.flatMap((v) => v.path.streets.map((s) => s.id))]);
+  const fromSpine = (x, z) => pointDistance(points, x, z);
+  const edges = roads.edges.filter((e) => own.has(e.id) || e.points.some(([x, z]) => fromSpine(x, z) <= T.graph));
+  const nodeIds = new Set(edges.flatMap((e) => [e.a, e.b]));
+  const graph = { nodes: roads.nodes.filter((n) => nodeIds.has(n.id)), edges };
+
+  const city = exitsOf(roads.edges), cut = exitsOf(edges);
+  for (const n of graph.nodes) {
+    if (fromSpine(n.x, n.z) > T.sure) continue;
+    const there = (city.exits.get(n.id) ?? []).map((e) => e.key), here = (cut.exits.get(n.id) ?? []).map((e) => e.key);
+    if (there.join() !== here.join()) throw Error(`traffic: junction ${n.id}, ${fromSpine(n.x, n.z).toFixed(0)} m from the route, has lost an exit in the cut graph: widen slices.mjs traffic.graph`);
+    for (const key of here) if (city.dead.has(key) !== cut.dead.has(key))
+      throw Error(`traffic: exit ${key} at ${n.id}, ${fromSpine(n.x, n.z).toFixed(0)} m from the route, leads ${cut.dead.has(key) ? 'nowhere' : 'on'} in the cut graph and not in the city: widen slices.mjs traffic.graph`);
+  }
+
+  const near = (r) => wide(r.x, r.z) <= T.rules;
+  const record = {
+    cars: game.vehicles.length,
+    roads: graph,
+    signals: signals.signals.filter(near),
+    junctions: markings.junctions.filter((r) => near(r) && !held.has(r.id)),
+    stopSigns: furniture.stopSigns.filter(near).map((s) => s.id),
+  };
+  return { record, game };
+}
+
 function typed(v) {
   return v instanceof Float32Array ? 'Float32Array' : v instanceof Uint8Array ? 'Uint8Array' : v ? 'Array' : null;
 }
@@ -346,12 +459,23 @@ export async function exportSlice(id = 'embarcadero') {
   const distance = corridorDistance(points, reach + 40);
 
   // Tiles: every tile with ground within reach keeps its whole lattice; buildings within reach.
+  // For the traffic (sliceTraffic), further out: the ground to its `ground` m, and there the
+  // buildings that reach into a street, which a car driving the street can touch.
+  const T = def.traffic ?? null;
+  const wide = T ? corridorDistance(points, Math.max(T.ground, T.rules) + 60) : distance;
+  const inStreet = T ? streetBand(roads.edges.filter((e) => trafficStreet(e) && e.points.some(([x, z]) => wide(x, z) <= T.ground + 40)), T.band) : () => false;
   const tiles = [];
+  let streetBuildings = 0;
   for (const tile of world.tiles) {
     const x0 = tile.ix * TILE, z0 = tile.iz * TILE;
-    if (rectDistance(points, x0, z0, x0 + TILE, z0 + TILE) > reach + 15) continue;
+    if (rectDistance(points, x0, z0, x0 + TILE, z0 + TILE) > Math.max(reach + 15, T?.ground ?? 0)) continue;
     const g = tile.ground;
-    const buildings = tile.buildings.filter((b) => lineDistance(distance, [...b.footprint, b.footprint[0]]) <= reach);
+    const buildings = tile.buildings.filter((b) => {
+      if (lineDistance(distance, [...b.footprint, b.footprint[0]]) <= reach) return true;
+      if (!T || lineDistance(wide, [...b.footprint, b.footprint[0]]) > T.ground || !outlineIn(inStreet, b.footprint)) return false;
+      streetBuildings++;
+      return true;
+    });
     tiles.push({
       tileId: tile.tileId, ix: tile.ix, iz: tile.iz,
       ground: g && {
@@ -394,6 +518,21 @@ export async function exportSlice(id = 'embarcadero') {
   });
 
   const parked = sliceParked(def, await gameParked(loaded), { tiles, walls: { segments, cells }, props, roads: sliceRoads, itinerary: { edges: itinerary.edges, districts: itinerary.districts } }, loaded.parking, distance);
+
+  // Moving traffic: the record, and the check that the game's module makes of it the game's cars
+  // (each with its number, model, pace and first way, standing where the game starts it).
+  let traffic = null;
+  if (T) {
+    const made = sliceTraffic(def, { loaded, world, roads, route, points, wide, markings, furniture: await loaded.streetJson('street-furniture.json'),
+      signals: await loaded.streetJson('signals.json'), held: new Set(junctions.map((r) => r.id)) });
+    traffic = made.record;
+    const part = { format: SLICE_FORMAT, formatVersion: SLICE_FORMAT_VERSION, tiles, walls: { segments, cells }, props, roads: sliceRoads, markings: { junctions }, traffic };
+    const { traffic: mine } = restoreTraffic(part, restoreWorld(part), route);
+    const plan = (v) => JSON.stringify([v.id, v.kind, v.model.id, v.cruise, v.s, v.path.streets.map((s) => s.id), v.state.x, v.state.z, v.state.heading, v.state.speed]);
+    if (mine.vehicles.length !== made.game.vehicles.length) throw Error(`traffic: ${mine.vehicles.length} cars on the slice's streets, ${made.game.vehicles.length} in the game`);
+    mine.vehicles.forEach((v, i) => { if (plan(v) !== plan(made.game.vehicles[i])) throw Error(`traffic: ${v.id} is not the game's car on the slice's streets`); });
+    traffic.streetBuildings = streetBuildings;
+  }
 
   const race = openingRace(def, { roads, route, world, junctions: markings?.junctions ?? [] });
   const finish = race.finish;
@@ -446,6 +585,7 @@ export async function exportSlice(id = 'embarcadero') {
     props,
     roads: sliceRoads,
     parked,
+    ...(traffic ? { traffic } : {}),
     lawns: { ...lawns, grass },
     markings: { junctions },
     landmarks,
@@ -481,6 +621,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       'tiles', slice.tiles.length, 'buildings', slice.tiles.reduce((n, t) => n + t.buildings.length, 0),
       'walls', slice.walls.segments.length, 'props', slice.props.length, 'edges', slice.roads.edges.length,
       'parked', slice.parked.count, 'rules', slice.parked.rules.length, 'absent', slice.parked.absent.length, 'show', slice.parked.show.length,
+      'traffic', slice.traffic ? `${slice.traffic.cars} cars, ${slice.traffic.roads.edges.length} edges, ${slice.traffic.signals.length} signals, ${slice.traffic.junctions.length} more junctions, ${slice.traffic.stopSigns.length} stop signs, ${slice.traffic.streetBuildings} street buildings` : 'none',
       'landmarks', slice.landmarks.map((l) => l.id).join(','), 'draw tiles', slice.render.tiles.length);
   }
 }
