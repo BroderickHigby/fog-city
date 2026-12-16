@@ -1135,10 +1135,17 @@ The cloud cannot measure or judge these:
     light reads from blocks away and how its glow looks blended rather than added (the
     game's), whether the band and disc sit on the road without flicker, and whether the
     chevrons point the way at a glance. On empty pavements (`-people NO`) a pickup shows the
-    game's stand-in rider. One tick in 2,800 of a shift has taken 0.3 to 0.5 s on both hosted
-    Intel Macs, with and without the JIT, where Node's worst is 29 ms (a booking, without a
-    JIT): JavaScriptCore's collector or the shared VM, not the game's code; the timing test
-    now names the tick. Watch the five-second log line's worst tick for a hitch.
+    game's stand-in rider. One tick in 2,800 of a shift took 0.3 to 1.6 s on the hosted Intel
+    Macs, with and without the JIT, always the same tick (2,459 or 2,460), where Node's worst
+    is 29 ms: nothing of the game's happens there. The cause was the kit's: every JSValue
+    JavaScriptCore hands back is autoreleased and keeps what it wraps from the collector until
+    released, and nothing drained a pool between ticks (the timing test's loop, and the game's
+    own thread in the app, which runs no run loop), so a drive held every tick's arrays and
+    texts to its end and the collector marked them all again each time it ran; the app's
+    memory grew with it. Each bridge call now drains its own pool (`DriveCore.invoke`, held by
+    `DriveCoreTests.testABridgeCallLetsGoOfWhatItReturns`), and number arrays are read through
+    JavaScriptCore's C interface rather than a wrapper object a number. Watch the five-second
+    log line's worst tick for a hitch, and the app's memory over a long drive in Instruments.
 
 ## Street scenery from the running game
 

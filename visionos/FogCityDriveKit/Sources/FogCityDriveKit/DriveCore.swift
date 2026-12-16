@@ -94,11 +94,11 @@ public final class DriveCore {
         if let thrown { throw DriveCoreError.script(thrown) }
         guard let bridge, bridge.isObject else { throw DriveCoreError.missing("the bridge") }
         self.bridge = bridge
-        let infoText = bridge.invokeMethod("info", withArguments: [])?.toString() ?? "{}"
+        let infoText = DriveCore.invoke(bridge, "info", []) { $0?.toString() } ?? "{}"
         info = try JSONDecoder().decode(DriveInfo.self, from: Data(infoText.utf8))
         let chord = api.objectForKeyedSubscript("HUM_CHORD")?.toArray() as? [[NSNumber]] ?? []
         humChord = chord.compactMap { $0.count == 2 ? (ratio: $0[0].doubleValue, level: $0[1].doubleValue) : nil }
-        frame = DriveFrame(values: DriveCore.doubles(bridge.invokeMethod("frame", withArguments: [])))
+        frame = DriveFrame(values: DriveCore.invoke(bridge, "frame", [], DriveCore.doubles))
         context.exceptionHandler = { [weak self] _, exception in self?.lastScriptError = exception?.toString() }
     }
 
@@ -116,24 +116,23 @@ public final class DriveCore {
     /// One 60 Hz tick (info.dt).
     @discardableResult
     public func step(_ input: DriveInput) -> DriveFrame {
-        frame = DriveFrame(values: DriveCore.doubles(bridge.invokeMethod("tick", withArguments: input.call)))
+        frame = DriveFrame(values: numbers("tick", input.call))
         return frame
     }
 
     /// The cab between the last two ticks (alpha 0...1), through the game's body filter for a render frame of `dt` seconds.
     public func pose(alpha: Double, dt: Double) -> DrivePose {
-        DrivePose(values: DriveCore.doubles(bridge.invokeMethod("pose", withArguments: [alpha, dt])))
+        DrivePose(values: numbers("pose", [alpha, dt]))
     }
 
     /// Events since the last call.
     public func takeEvents() -> [DriveEvent] {
-        guard let text = bridge.invokeMethod("events", withArguments: [])?.toString(), text != "[]" else { return [] }
-        return (try? JSONDecoder().decode([DriveEvent].self, from: Data(text.utf8))) ?? []
+        decoded([DriveEvent].self, "events", none: "[]") ?? []
     }
 
     /// Back to the start as a free drive.
     public func reset() {
-        frame = DriveFrame(values: DriveCore.doubles(bridge.invokeMethod("reset", withArguments: [])))
+        frame = DriveFrame(values: numbers("reset"))
         race = nil
         shift = nil
     }
@@ -145,8 +144,8 @@ public final class DriveCore {
     /// as a free drive. Returns how many furnishings the street now has (0 for a record without them).
     @discardableResult
     public func furnish(scenery text: String) -> Int {
-        let count = bridge.invokeMethod("furnish", withArguments: [text])?.toDouble() ?? 0
-        frame = DriveFrame(values: DriveCore.doubles(bridge.invokeMethod("frame", withArguments: [])))
+        let count = number("furnish", [text])
+        frame = DriveFrame(values: numbers("frame"))
         race = nil
         shift = nil
         return count.isFinite ? Int(count.rounded()) : 0
@@ -166,9 +165,9 @@ public final class DriveCore {
     @discardableResult
     public func populate(people text: String, inRace: Bool = true) throws -> Int {
         lastScriptError = nil
-        let count = bridge.invokeMethod("populate", withArguments: [text, inRace])?.toDouble() ?? 0
+        let count = number("populate", [text, inRace])
         if let error = lastScriptError { throw DriveCoreError.script(error) }
-        frame = DriveFrame(values: DriveCore.doubles(bridge.invokeMethod("frame", withArguments: [])))
+        frame = DriveFrame(values: numbers("frame"))
         race = nil
         shift = nil
         people = count.isFinite ? Int(count.rounded()) : 0
@@ -179,22 +178,21 @@ public final class DriveCore {
     /// own crowdDigest: every person's place and pace to the millimetre); 0 for empty pavements.
     /// Two drives with the same number have the same crowd: the replay tests compare it with Node's.
     public func peopleDigest() -> UInt32 {
-        bridge.invokeMethod("peopleDigest", withArguments: [])?.toUInt32() ?? 0
+        call("peopleDigest") { $0?.toUInt32() ?? 0 }
     }
 
     /// The people as they are drawn: everyone's look (body shape, colours, height, place in the
     /// walking cycle) as the game's view picks it, the figure's clips and the numbers of the
     /// game's view; nil for empty pavements and for a people record without figures.
     public func figures() -> PeopleInfo? {
-        guard let text = bridge.invokeMethod("people", withArguments: [])?.toString(), text != "null" else { return nil }
-        return try? JSONDecoder().decode(PeopleInfo.self, from: Data(text.utf8))
+        decoded(PeopleInfo.self, "people")
     }
 
     /// The people in sight of the cab as the last tick left them, the nearest first, as the game's
     /// view lists them for its figures: each one's place in figures().looks, the figure's tier,
     /// the clip they play and where they stand. None on empty pavements.
     public func peoplePoses() -> [PersonInSight] {
-        PeoplePoses.people(packed: DriveCore.doubles(bridge.invokeMethod("peoplePoses", withArguments: [])))
+        PeoplePoses.people(packed: numbers("peoplePoses"))
     }
 
     /// The kerb-parked cars as they stand at their kerbs, in the order the "parkedView" and "parked"
@@ -202,30 +200,27 @@ public final class DriveCore {
     /// are the game's own (waterfront/parked.mjs on the slice's streets and parking rules): solid,
     /// shoved by the cab with their parking brakes on, kept off the opening race's street.
     public func parked() -> ParkedInfo? {
-        guard let text = bridge.invokeMethod("parked", withArguments: [])?.toString(), text != "null" else { return nil }
-        return try? JSONDecoder().decode(ParkedInfo.self, from: Data(text.utf8))
+        decoded(ParkedInfo.self, "parked")
     }
 
     /// The neighbourhood's kerb cars as they stand at their kerbs, once furnish() has handed the
     /// core the scenery pack's record of them; nil when the street has none. "kerb" events name
     /// them by `id`.
     public func kerbCars() -> KerbInfo? {
-        guard let text = bridge.invokeMethod("kerb", withArguments: [])?.toString(), text != "null" else { return nil }
-        return try? JSONDecoder().decode(KerbInfo.self, from: Data(text.utf8))
+        decoded(KerbInfo.self, "kerb")
     }
 
     /// The street's moving traffic: the game's cars in the order trafficPoses() counts them, with
     /// the numbers of the game's view; nil from a core that runs none (init's `traffic`).
     public func traffic() -> TrafficInfo? {
-        guard let text = bridge.invokeMethod("traffic", withArguments: [])?.toString(), text != "null" else { return nil }
-        return try? JSONDecoder().decode(TrafficInfo.self, from: Data(text.utf8))
+        decoded(TrafficInfo.self, "traffic")
     }
 
     /// The traffic cars in sight of the cab as the last tick left them (the game draws its traffic
     /// at the tick's own state): each one's place in traffic().cars, its tier and its chassis.
     /// None from a core that runs no traffic.
     public func trafficPoses() -> [TrafficCar] {
-        TrafficPoses.cars(packed: DriveCore.doubles(bridge.invokeMethod("trafficPoses", withArguments: [])))
+        TrafficPoses.cars(packed: numbers("trafficPoses"))
     }
 
     /// The opening race from its grid: `rivals` of the game's field (0...7, in its order) and the seed
@@ -235,19 +230,19 @@ public final class DriveCore {
     public func startRace(rivals: Int, seed: Int = 1, kept: [String: String] = [:]) throws -> RaceInfo {
         lastScriptError = nil
         let saved = (try? JSONEncoder().encode(kept)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-        let text = bridge.invokeMethod("startRace", withArguments: [rivals, seed, saved])?.toString() ?? ""
+        let text = call("startRace", [rivals, seed, saved]) { $0?.toString() } ?? ""
         if let error = lastScriptError { throw DriveCoreError.script(error) }
         guard let info = try? JSONDecoder().decode(RaceInfo.self, from: Data(text.utf8)) else { throw DriveCoreError.missing("the race (this slice has none)") }
         race = info
         shift = nil
-        frame = DriveFrame(values: DriveCore.doubles(bridge.invokeMethod("frame", withArguments: [])))
+        frame = DriveFrame(values: numbers("frame"))
         return info
     }
 
     /// The rivals between their last two ticks (alpha 0...1), in the order of `race.rivals`; none in a free drive.
     public func rivalPoses(alpha: Double) -> [DrivePose] {
         guard let race, !race.rivals.isEmpty else { return [] }
-        let values = DriveCore.doubles(bridge.invokeMethod("rivals", withArguments: [alpha]))
+        let values = numbers("rivals", [alpha])
         let width = PoseField.allCases.count
         guard values.count >= width * race.rivals.count else { return [] }
         return (0..<race.rivals.count).map { DrivePose(values: Array(values[($0 * width)..<(($0 + 1) * width)])) }
@@ -255,8 +250,8 @@ public final class DriveCore {
 
     /// The race HUD's lines as the game words them; nil in a free drive.
     public func raceText() -> RaceText? {
-        guard race != nil, let text = bridge.invokeMethod("raceText", withArguments: [])?.toString(), text != "null" else { return nil }
-        return try? JSONDecoder().decode(RaceText.self, from: Data(text.utf8))
+        guard race != nil else { return nil }
+        return decoded(RaceText.self, "raceText")
     }
 
     /// Once per drawn frame in a race, before its ticks: the web game's race pause. `stop`: the pause
@@ -265,15 +260,14 @@ public final class DriveCore {
     /// that count again. A free drive is never held by it.
     public func racePause(stop: Bool, dt: Double) -> RaceHold {
         guard race != nil else { return .running }
-        let value = bridge.invokeMethod("racePause", withArguments: [stop ? 1 : 0, dt])?.toDouble() ?? 0
+        let value = number("racePause", [stop ? 1 : 0, dt])
         if value > 0.5 { return .countIn(Int(value.rounded())) }
         return value < -0.5 ? .held : .running
     }
 
     /// The game's start chime as samples at `rate` Hz: the count's nth note (1...3) or, for 0, Go.
     public func chime(count n: Int, rate: Double) -> [Float] {
-        let samples = bridge.invokeMethod("chime", withArguments: [n, rate])?.toArray() as? [NSNumber]
-        return samples?.map { $0.floatValue } ?? []
+        call("chime", [n, rate]) { ($0?.toArray() as? [NSNumber])?.map { $0.floatValue } ?? [] }
     }
 
     /// A taxi shift from the start of the drive: the web game's fares (its dispatch, taximeter and
@@ -286,19 +280,19 @@ public final class DriveCore {
     public func startShift(kept: [String: String] = [:]) throws -> ShiftInfo {
         lastScriptError = nil
         let saved = (try? JSONEncoder().encode(kept)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-        let text = bridge.invokeMethod("startShift", withArguments: [saved])?.toString() ?? ""
+        let text = call("startShift", [saved]) { $0?.toString() } ?? ""
         if let error = lastScriptError { throw DriveCoreError.script(error) }
         guard let info = try? JSONDecoder().decode(ShiftInfo.self, from: Data(text.utf8)) else { throw DriveCoreError.missing("the taxi shift") }
         shift = info
         race = nil
-        frame = DriveFrame(values: DriveCore.doubles(bridge.invokeMethod("frame", withArguments: [])))
+        frame = DriveFrame(values: numbers("frame"))
         return info
     }
 
     /// The shift's dashboard lines as the game words them after the last tick; nil outside a shift.
     public func fareText() -> FareText? {
-        guard shift != nil, let text = bridge.invokeMethod("fareText", withArguments: [])?.toString(), text != "null" else { return nil }
-        return try? JSONDecoder().decode(FareText.self, from: Data(text.utf8))
+        guard shift != nil else { return nil }
+        return decoded(FareText.self, "fareText")
     }
 
     /// The player asks for a ride (the web game's E, or its Find a fare button): the person hailing
@@ -308,7 +302,7 @@ public final class DriveCore {
     @discardableResult
     public func requestFare(assisted: Bool) -> Bool {
         guard shift != nil else { return false }
-        return (bridge.invokeMethod("requestFare", withArguments: [assisted ? 1 : 0])?.toDouble() ?? 0) > 0.5
+        return number("requestFare", [assisted ? 1 : 0]) > 0.5
     }
 
     /// The player gives the ride in hand up (the web game's Cancel fare): it pays nothing, and a
@@ -316,27 +310,66 @@ public final class DriveCore {
     @discardableResult
     public func cancelFare() -> Bool {
         guard shift != nil else { return false }
-        return (bridge.invokeMethod("cancelFare", withArguments: [])?.toDouble() ?? 0) > 0.5
+        return number("cancelFare") > 0.5
     }
 
     /// The fare's stop and the chevrons to it as the game marks them after the last tick; nil with
     /// no stop to make for.
     public func fareMarks() -> FareMark? {
         guard shift != nil else { return nil }
-        return FareMark.parse(DriveCore.doubles(bridge.invokeMethod("fareMarks", withArguments: [])))
+        return FareMark.parse(numbers("fareMarks"))
     }
 
     /// Put the car back on the course, rolling (the race's R).
     public func recover() {
-        frame = DriveFrame(values: DriveCore.doubles(bridge.invokeMethod("recover", withArguments: [])))
+        frame = DriveFrame(values: numbers("recover"))
     }
 
+    // MARK: calling the bundle
+
+    /// One call into the bundle's bridge, what it returns read before the call ends. Every JSValue
+    /// JavaScriptCore hands back is autoreleased, and until it is released it keeps what it wraps
+    /// from the collector; the game's own thread (DriveRunner) has no run loop to drain a pool. So
+    /// each call drains its own: else a drive would hold every tick's arrays and texts to its end,
+    /// and the collector would mark them all again each time it ran (a shift's tick of 0.4 to 1.6 s
+    /// on the hosted Macs, tick after tick of the same drive).
+    static func invoke<T>(_ bridge: JSValue, _ name: String, _ arguments: [Any], _ read: (JSValue?) throws -> T) rethrows -> T {
+        try autoreleasepool { try read(bridge.invokeMethod(name, withArguments: arguments)) }
+    }
+
+    private func call<T>(_ name: String, _ arguments: [Any] = [], _ read: (JSValue?) throws -> T) rethrows -> T {
+        try DriveCore.invoke(bridge, name, arguments, read)
+    }
+
+    /// The numbers a bridge call returns (DriveCore.doubles).
+    private func numbers(_ name: String, _ arguments: [Any] = []) -> [Double] {
+        call(name, arguments, DriveCore.doubles)
+    }
+
+    /// The number a bridge call returns (0 for none).
+    private func number(_ name: String, _ arguments: [Any] = []) -> Double {
+        call(name, arguments) { $0?.toDouble() ?? 0 }
+    }
+
+    /// The text a bridge call returns, decoded; nil for none (`none`: "null", or "[]" for a list) and
+    /// for text that does not decode.
+    private func decoded<T: Decodable>(_ type: T.Type, _ name: String, none: String = "null") -> T? {
+        call(name) { value -> T? in
+            guard let text = value?.toString(), text != none else { return nil }
+            return try? JSONDecoder().decode(T.self, from: Data(text.utf8))
+        }
+    }
+
+    /// A JavaScript array of numbers as Swift's (a number that is not finite as 0), read through
+    /// JavaScriptCore's C interface: JSValue's atIndex would make a wrapper object for each number.
     static func doubles(_ value: JSValue?) -> [Double] {
-        guard let value, value.isArray || value.isObject else { return [] }
+        guard let value, value.isObject, let context = value.context?.jsGlobalContextRef,
+              let object = JSValueToObject(context, value.jsValueRef, nil) else { return [] }
         let count = Int(value.objectForKeyedSubscript("length")?.toInt32() ?? 0)
+        guard count > 0 else { return [] }
         var out = [Double](repeating: 0, count: count)
         for i in 0..<count {
-            let d = value.atIndex(i)?.toDouble() ?? 0
+            let d = JSValueToNumber(context, JSObjectGetPropertyAtIndex(context, object, UInt32(i), nil), nil)
             out[i] = d.isFinite ? d : 0
         }
         return out

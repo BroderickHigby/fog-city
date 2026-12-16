@@ -479,7 +479,7 @@ test('the street\'s furnishings are still stood, struck, thrown and drawn as the
   assert.ok(session.includes('e.position = SIMD3(Float(x), Float(y), Float(z))'));
   assert.ok(session.includes('simd_quatf(angle: tilt, axis: simd_normalize(axis))'));
   assert.ok(read('visionos/core/bridge.mjs').includes("furnish: (text) => { const n = core.furnish(String(text ?? '')); return n.lamps + n.stones + n.knockables; },"));
-  assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveCore.swift').includes('bridge.invokeMethod("furnish", withArguments: [text])'));
+  assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveCore.swift').includes('let count = number("furnish", [text])'));
   // -- the capture: the batches it names the furnishings by, and the game's near-model distances it serves changed
   const tool = read('visionos/tools/capture-scenery.mjs');
   assert.ok(roadside.includes("pole.name='waterfront-'+style+'-frames';") && roadside.includes("head.name='waterfront-'+style+'-lenses';"));
@@ -568,7 +568,7 @@ test('the kerb-parked cars are still filled, drawn, met and shoved as main.js an
   const { FLEET_TIER_FILES } = await import('../../waterfront/fleet-tiers.mjs');
   assert.deepEqual(FLEET_TIER_FILES, ['.lod0.glb', '.glb', '.lod2.glb']);
   assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/SceneData.swift').includes('public func drawn(at tier: Int) -> Tier { tier >= 2 ? far : mid }'));
-  assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveCore.swift').includes('bridge.invokeMethod("parked", withArguments: [])'));
+  assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveCore.swift').includes('decoded(ParkedInfo.self, "parked")'));
   assert.ok(read('visionos/FogCityVision/Sources/DriveSession.swift').includes('parked?.apply(out.events)'));
 });
 
@@ -645,7 +645,7 @@ test('the neighbourhood\'s kerb cars are still captured, looked up, met, shoved,
   assert.ok(kit.includes('simd_quatf(rotationY(-self[.heading]) * rotationX(self[.pitch]) * rotationZ(-self[.roll]))'));
   assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/CockpitRig.swift').includes('translation(self[.x], self[.y], self[.z]) * rotationY(-self[.heading]) * rotationX(self[.pitch]) * rotationZ(-self[.roll])'));
   assert.ok(kit.includes('let turn = simd_normalize(chassisTurn * home.chassisTurn.inverse)') && kit.includes('return (turn, to + turn.act(foot - from))'));
-  assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveCore.swift').includes('bridge.invokeMethod("kerb", withArguments: [])'));
+  assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveCore.swift').includes('decoded(KerbInfo.self, "kerb")'));
   assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/SceneData.swift').includes('public static let courseKerbSuffix = ":kerb-course"'));
   assert.ok(tool.includes("const HELD_NODES = { held: 'props', kerb: 'kerb', 'kerb-course': 'kerb-course' };"));
   const session = read('visionos/FogCityVision/Sources/DriveSession.swift');

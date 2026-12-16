@@ -234,7 +234,8 @@ public final class DriveRunner: @unchecked Sendable {
             let asked = jobs
             jobs.removeAll()
             lock.unlock()
-            for job in asked { job(loop) }
+            // (this thread drains no pool of its own: each piece of the game's work drains what it made, DriveCore.invoke)
+            for job in asked { autoreleasepool { job(loop) } }
             guard alive else { return }
             guard begun else {
                 Thread.sleep(forTimeInterval: dt / 2)
@@ -277,7 +278,7 @@ public final class DriveRunner: @unchecked Sendable {
             pending.removeAll()
             if dropped { drops += 1 }
             lock.unlock()
-            let step = loop.advance(dt: dt, inputs: inputs, commands: commands, pace: .tick(away: away))
+            let step = autoreleasepool { loop.advance(dt: dt, inputs: inputs, commands: commands, pace: .tick(away: away)) }
             let ended = clock()
             let tick = snapshot(loop, step, due: planned + dt, cut: cut, cost: ended - now, late: ended - planned)
             lock.lock()

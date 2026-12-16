@@ -237,6 +237,30 @@ final class DriveCoreTests: XCTestCase {
         XCTAssertLessThan(median, 4, "a 60 Hz tick must leave most of a 90 Hz frame for drawing")
     }
 
+    /// A call into the bundle lets go of what it returned when it ends, on any thread: a JSValue is
+    /// autoreleased and, until released, keeps what it wraps from the collector, and the game's
+    /// own thread drains no pool (DriveRunner). And the numbers read through JavaScriptCore's C
+    /// interface (DriveCore.doubles) are the array's own, to the bit.
+    func testABridgeCallLetsGoOfWhatItReturns() throws {
+        let core = try makeCore()
+        for _ in 0..<60 { core.step(.assist(cruise: 0, gas: 1, brake: 0, lane: 0)) }
+        weak var held: JSValue?
+        var read: [Double] = [], whole: [Double] = []
+        let count = DriveCore.invoke(core.bridge, "frame", []) { value -> Int in
+            held = value
+            read = DriveCore.doubles(value)
+            whole = (value?.toArray() as? [NSNumber])?.map(\.doubleValue) ?? []
+            return read.count
+        }
+        XCTAssertNil(held, "the frame's array is let go of when the call ends")
+        XCTAssertEqual(count, FrameField.allCases.count)
+        XCTAssertEqual(read.map(\.bitPattern), whole.map { ($0.isFinite ? $0 : 0).bitPattern })
+        XCTAssertEqual(read.map(\.bitPattern), core.frame.values.map(\.bitPattern), "the same as the last tick's frame")
+        XCTAssertEqual(DriveCore.doubles(nil), [])
+        XCTAssertEqual(DriveCore.doubles(JSValue(object: [Double](), in: core.context)), [])
+        XCTAssertEqual(DriveCore.doubles(JSValue(object: [1.5, Double.nan, 3], in: core.context)), [1.5, 0, 3], "a number that is not finite as 0")
+    }
+
     func testResetAndRecover() throws {
         let core = try makeCore()
         let start = core.frame
