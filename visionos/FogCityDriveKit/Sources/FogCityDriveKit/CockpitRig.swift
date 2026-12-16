@@ -50,7 +50,7 @@ public struct RigOutput {
 /// around is the headset's own head tracking and never steers. The cab (open top, so nothing hides
 /// the view behind) carries the car's pitch and roll around the player instead.
 public struct CockpitRig {
-    /// The driver's eye in the cab's model frame (scene.json cab.eye, from the model's seat data).
+    /// The driver's eye in the cab's model frame (scene.json cab.eye: where the game's own seated driver has their eyes).
     public var eye: SIMD3<Double>
     public var calibration: RigCalibration
     public var settings: RigSettings

@@ -25,6 +25,8 @@ final class DriveSession {
     private let body = Entity()
     private var bay: Entity?
     private var steeringWheel: (entity: Entity, rest: Transform, radPerSteer: Float)?
+    /// The cab's door the rider's boarding swings (the game's crossover: the rear right one), and how.
+    private var cabDoor: (entity: Entity, rest: Transform, door: SceneManifest.Cab.Door)?
     private var wheels: [(entity: Entity, rest: Transform, radius: Float, steer: Bool, spin: Float)] = []
     private var props: [String: Entity] = [:]
     /// What is going over now: a prop (PropFall) or, `lamp`, one of the street's lamp posts (LampFall).
@@ -219,6 +221,7 @@ final class DriveSession {
             for w in manifest.cab.wheels {
                 if let e = cab.findEntity(named: w.node) { wheels.append((e, e.transform, Float(w.radius), w.steer, 0)) }
             }
+            if let door = manifest.cab.door, let e = cab.findEntity(named: door.node) { cabDoor = (e, e.transform, door) }
             // the fare's rider in the curbside seat while aboard, posed by the game's own code in the cab's frame
             if let rider = manifest.rider {
                 let seated = CabRider(scene: rider, dir: dir) { [weak self] entity in self?.lightFromSky(entity) }
@@ -683,6 +686,7 @@ final class DriveSession {
         people?.update(out.people, dt: running ? dt : 0)
         fareMarks?.update(out.fareMark, style: runner.shift?.mark)
         cabRider?.update(out.frame)
+        swingDoor(out.frame[.door])
         animateCells(frame: out.frame, dt: running ? dt : 0)
         showArrows(frame: out.frame, eye: e)
         vignetteEntity?.components.set(OpacityComponent(opacity: Float(out.vignette)))
@@ -997,6 +1001,14 @@ final class DriveSession {
             let angle = lamp ? LampFall.angle(Double(falls[i].t)) : PropFall.angle(Double(falls[i].t))
             falls[i].entity.orientation = simd_quatf(angle: Float(angle), axis: falls[i].axis) * falls[i].rest
         }
+    }
+
+    /// The rider's door at the frame's fraction (0 shut ... 1 open), as the game's vehicle.js turns it.
+    private func swingDoor(_ fraction: Double) {
+        guard let d = cabDoor else { return }
+        var t = d.rest
+        t.rotation = d.rest.rotation * d.door.turn(at: fraction.isFinite ? fraction : 0)
+        d.entity.transform = t
     }
 
     private func poseCab(_ pose: DrivePose, dt: Double) {

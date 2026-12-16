@@ -10,6 +10,8 @@ import { createBridge } from '../core/bridge.mjs';
 import { FRAME_FIELDS, POSE_FIELDS } from '../core/drive-core.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { DRAWN_ROAD_FORMAT, STATIONS } from '../tools/capture-drawn-road.mjs';
+import { seatedDriverEyes, DRIVER_EYE_BONES } from '../tools/game-occupants.mjs';
+import { cabCabin } from '../tools/cab-model.mjs';
 
 const root = new URL('../../', import.meta.url);
 const fresh = await exportScene('embarcadero');
@@ -133,10 +135,23 @@ test('every mesh file reads back whole, with the cab rigged as the game rigs it'
   }
   const cab = readFCMesh(fresh.files.get('cab.fcm'));
   const names = new Set(cab.header.nodes.map((n) => n.name));
-  for (const n of ['steering_wheel', 'wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR', 'body']) assert.ok(names.has(n), n);
-  const [x, y, z] = fresh.scene.cab.eye;
-  assert.ok(x < -0.2 && y > 1 && y < 1.3 && z > 0.6 && z < 1.1, `driver's eye ${fresh.scene.cab.eye}`);
+  for (const n of ['steering_wheel', 'wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR', 'body', 'door_RR']) assert.ok(names.has(n), n);
   assert.equal(fresh.scene.cab.steeringWheel.radPerSteer, -0.75);
+});
+
+test("the headset's eyes are where the game's own seated driver has theirs, behind the wheel", async () => {
+  // (occupants seat the game's driver body; its eye bones, Bip01_REye and Bip01_LEye, and the point between them)
+  assert.deepEqual(DRIVER_EYE_BONES, ['Bip01_REye', 'Bip01_LEye']);
+  const eyes = await seatedDriverEyes(cabCabin());
+  const cab = fresh.scene.cab;
+  assert.deepEqual(cab.eye, eyes.eye.map((v) => Math.round(v * 1e4) / 1e4));
+  assert.deepEqual([cab.eyes.right, cab.eyes.left], [eyes.right, eyes.left].map((p) => p.map((v) => Math.round(v * 1e4) / 1e4)));
+  // (two eyes 6.4 cm apart, level, across the driver's seat; over the wheel's hub and behind it, under the windscreen's header)
+  const [x, y, z] = cab.eye;
+  assert.ok(Math.abs(Math.hypot(...eyes.right.map((v, i) => v - eyes.left[i])) - 0.064) < 0.005 && Math.abs(eyes.right[1] - eyes.left[1]) < 1e-3);
+  assert.ok(Math.abs(x - cabCabin().driver.seatX) < 0.01, `across the driver's seat: ${x}`);
+  const wheel = cab.steeringWheel.pivot;
+  assert.ok(y > wheel[1] + 0.15 && y < 1.54 - 0.15 && z > wheel[2] + 0.3 && z < wheel[2] + 0.6, `driver's eye ${cab.eye}, the wheel's hub ${wheel}`);
 });
 
 test("the sky is the game's baked clear sky, read from the iOS assets by reference", () => {

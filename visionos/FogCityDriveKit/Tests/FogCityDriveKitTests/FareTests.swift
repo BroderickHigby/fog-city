@@ -416,32 +416,68 @@ final class FareTests: XCTestCase {
         XCTAssertEqual(file.header.nodes.first { $0.name == "chevron-pickup" }?.parts.count, fare.chevronShades.count)
     }
 
-    /// The rider sits beside the driver while aboard, in the body the game seats for their id: the
+    /// The rider gets in by the taxi's rear right door, which swings as the game's vehicle.js swings
+    /// it: the frame's door fraction times the door's open angle, about its upright hinge (three.js's
+    /// rotation.y), open only while the rider gets in, unlatched and shut once for each rider.
+    func testTheRearDoorSwingsWhileTheRiderGetsIn() throws {
+        let manifest = try SceneManifest.load(Paths.scene.appendingPathComponent("scene.json"))
+        let door = try XCTUnwrap(manifest.cab.door)
+        XCTAssertEqual(door.node, "door_RR")
+        let ref = try reference()
+        var open = 0, most = 0.0
+        for values in ref.frames {
+            let frame = DriveFrame(values: values)
+            let fraction = frame[.door]
+            XCTAssertTrue(fraction >= 0 && fraction <= 1)
+            if fraction > 0 {
+                open += 1
+                most = max(most, fraction)
+                XCTAssertEqual(frame.riderState, .boarding, "the door is open only while the rider gets in")
+            }
+            // three.js rotation.y of the door's node: (x, z) -> (x cos a + z sin a, -x sin a + z cos a)
+            let a = door.openAngle * fraction
+            let x = door.turn(at: fraction).act(SIMD3<Float>(1, 0, 0)), z = door.turn(at: fraction).act(SIMD3<Float>(0, 0, 1))
+            XCTAssertEqual(Double(x.x), cos(a), accuracy: 1e-6)
+            XCTAssertEqual(Double(x.z), -sin(a), accuracy: 1e-6)
+            XCTAssertEqual(Double(z.x), sin(a), accuracy: 1e-6)
+            XCTAssertEqual(Double(z.y), 0, accuracy: 1e-6)
+        }
+        XCTAssertGreaterThanOrEqual(open, 3, "the door seen open in the reference's frames")
+        XCTAssertGreaterThan(most, 0.99, "and all the way open")
+        let doors = ref.events.filter { $0.event.type == "door" }.map { $0.event.event ?? "" }
+        let aboard = ref.events.filter { $0.event.type == "fare" && $0.event.phase == "aboard" }.count
+        XCTAssertGreaterThan(aboard, 0)
+        XCTAssertEqual(doors, Array(repeating: ["unlatch", "shut"], count: aboard).flatMap { $0 })
+    }
+
+    /// The rider sits in the cab while aboard, in the body the game seats for their id: the
     /// scene has every body the game can seat, in the cab's curbside seat, and which each look
     /// wears; the reference shift's frames say whose look the rider has, and SeatedRider shows
     /// that body only while they are aboard.
-    func testTheRiderSitsBesideTheDriverWhileAboard() throws {
+    func testTheRiderSitsInTheCabWhileAboard() throws {
         let manifest = try SceneManifest.load(Paths.scene.appendingPathComponent("scene.json"))
         let rider = try XCTUnwrap(manifest.rider)
         XCTAssertEqual(rider.source, "waterfront/occupants")
-        XCTAssertEqual(rider.seat, "frontRight", "the open cab's curbside seat is beside the driver")
+        XCTAssertEqual(rider.seat, "rearRight", "the taxi's curbside seat is the rear one, behind the empty front passenger seat")
         XCTAssertEqual(rider.bodies.count, 13, "the game's crowd bodies but the one it keeps off the seat")
         let core = try makeCore()
         let looks = try XCTUnwrap(core.figures()).looks.count
         XCTAssertEqual(rider.byLook.count, looks, "a body for every look, the residents' and the dispatched riders'")
         XCTAssertTrue(rider.byLook.allSatisfy { rider.bodies.indices.contains($0) })
         XCTAssertEqual(Set(rider.byLook).count, rider.bodies.count, "every body is someone's")
-        // each body sits in the curbside seat: right of the cab's middle, feet on the floor, head under the roof line
+        // each body sits in the curbside seat: right of the cab's middle, feet on the floor, head under the roof line, between the footwell and the seat's back
         for body in rider.bodies {
             let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(body.file))
             let node = try XCTUnwrap(file.header.nodes.first { $0.name == rider.node }, body.file)
             XCTAssertEqual(node.parts.reduce(0) { $0 + $1.indexCount / 3 }, body.triangles, body.file)
             let points = node.parts.flatMap { file.positions($0) }
-            let xs = points.map(\.x), ys = points.map(\.y)
+            let xs = points.map(\.x), ys = points.map(\.y), zs = points.map(\.z)
             XCTAssertGreaterThan(xs.min() ?? 0, 0.1, "\(body.file): on the curbside, clear of the driver")
             XCTAssertLessThan(xs.max() ?? 1, 0.8, body.file)
             XCTAssertGreaterThan(ys.min() ?? 0, 0.2, "\(body.file): feet on the floor")
             XCTAssertLessThan(ys.max() ?? 2, 1.5, "\(body.file): seated")
+            XCTAssertGreaterThan(zs.min() ?? -1, -0.3, "\(body.file): behind the front seats' backs")
+            XCTAssertLessThan(zs.max() ?? 2, 1.05, "\(body.file): in front of the seat's back")
         }
         // the reference shift: the rider's look while there is a rider, and their body shown only aboard
         let ref = try reference()

@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 /// The parts of the exported slice (visionos/tools/export-slice.mjs) the app reads besides the drive core.
 public struct SliceData: Decodable {
@@ -128,12 +129,25 @@ public struct SceneManifest: Decodable {
     public struct Cab: Decodable {
         public struct SteeringWheel: Decodable { public var radPerSteer: Double; public var maxSteer: Double?; public var maxTurnRad: Double? }
         public struct Wheel: Decodable { public var node: String; public var radius: Double; public var steer: Bool }
+        /// The door the rider's boarding swings, as the game's vehicle.js names and turns it.
+        public struct Door: Decodable {
+            public var node: String
+            public var hingeAxis: [Double]
+            public var openAngle: Double
+            /// The door's turn at `fraction` (the frame's door: 0 shut ... 1 open) after its node's own
+            /// place: vehicle.js's `door.rotation.y = door.userData.openAngle * doorFraction`.
+            public func turn(at fraction: Double) -> simd_quatf {
+                simd_quatf(angle: Float(openAngle * fraction), axis: SIMD3<Float>(0, 1, 0))
+            }
+        }
         public var file: String
+        /// The driver's eyes in the cab's frame: where the game's own seated driver has theirs.
         public var eye: [Double]
         public var lengthM: Double?
         public var wheelbaseM: Double?
         public var steeringWheel: SteeringWheel?
         public var wheels: [Wheel]
+        public var door: Door?
     }
     public struct Atmosphere: Decodable {
         public struct Sun: Decodable { public var azimuth: Double; public var elevation: Double; public var color: String; public var intensity: Double }

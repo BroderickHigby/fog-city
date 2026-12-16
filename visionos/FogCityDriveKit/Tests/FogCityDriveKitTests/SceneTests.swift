@@ -33,10 +33,20 @@ final class SceneTests: XCTestCase {
                 }
             }
         }
-        // the eye sits in the driver's seat of the cab, over the seat and behind the wheel
-        XCTAssertLessThan(scene.eye.x, 0)
-        XCTAssertGreaterThan(scene.eye.y, 0.9)
-        XCTAssertGreaterThan(scene.eye.z, 0.4)
+        // the eye is where the game's seated driver has theirs: across the driver's seat, over the
+        // wheel's hub and behind it (the crossover's column pivots at y 1.0, z -0.5)
+        XCTAssertEqual(scene.eye.x, -0.37, accuracy: 0.01)
+        XCTAssertGreaterThan(scene.eye.y, 1.15)
+        XCTAssertLessThan(scene.eye.y, 1.4)
+        XCTAssertGreaterThan(scene.eye.z, -0.2)
+        XCTAssertLessThan(scene.eye.z, 0.1)
+        // and the rider's door is the crossover's rear right one, a node of the cab's own
+        let door = try XCTUnwrap(scene.cab.door)
+        XCTAssertEqual(door.node, "door_RR")
+        XCTAssertEqual(door.hingeAxis, [0, 1, 0])
+        XCTAssertEqual(door.openAngle, 1.1868, accuracy: 1e-4)
+        let cab = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(scene.cab.file))
+        XCTAssertTrue(cab.header.nodes.contains { $0.name == door.node })
         XCTAssertEqual(scene.landmarks.contains { $0.id == "ferry-building" }, true)
     }
 

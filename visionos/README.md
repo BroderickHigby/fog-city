@@ -30,8 +30,9 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   content hash (`sliceVersion`) and hashes of every source file it read.
 - **What you see and hear.** `tools/export-scene.mjs` turns the game's own files into what
   RealityKit draws: the SF tiles (`public/tiles/sf`, ground, roads, buildings with the game's
-  `facadeGrid()` window layout), the landmark models at the game's placements, the taxi with its
-  rig (steering wheel, wheels, driver's eye from the cabin data), the clear-weather sun, water
+  `facadeGrid()` window layout), the landmark models at the game's placements, the game's taxi
+  (the four-seat crossover, `cab-cross-open.glb`) with its rig (steering wheel, wheels, the
+  rider's rear door, the driver's eyes where the game's seated driver has them), the clear-weather sun, water
   and sky (`ios/FogCity/Assets/MarinaSky.png`, read by reference), Bay FM's playlist and guide
   clips, and the props grounded with the game's `meshGroundHeight`. Output goes to
   `FogCityVision/Resources/Scene/embarcadero/` (about 160 MB, not committed; `scene.json` with
@@ -103,7 +104,10 @@ Only rendering, head tracking, comfort and native input live in Swift.
 
 ## The drive
 
-- **Seat and look.** The player's head is the driver's eye in the taxi at world scale. The
+- **Seat and look.** The player's head is the driver's eye in the taxi at world scale: where
+  the game's own driver has their eyes, seated at the wheel of the game's taxi (the driver body
+  `waterfront/occupants` seats there, its eye bones, `tools/game-occupants.mjs`
+  `seatedDriverEyes`: 1.24 m up, 0.42 m behind the wheel's hub). The
   world moves around the head by the taxi's position and heading only: pitch, roll and the
   suspension move the cab body around you, never the horizon. Head tracking is RealityKit's
   own, so 360° look-around, including over the shoulder behind the cab, costs nothing extra.
@@ -454,9 +458,9 @@ Only rendering, head tracking, comfort and native input live in Swift.
   where there are no Web Locks, as in JavaScriptCore), `fare-kerb.mjs` `kerbFree` (a stop is
   booked clear of the kerb's parked cars, against the neighbourhood's cars the core carries),
   the rider from the game's promenade crowd (`crowd.mjs`: a resident who hails from the
-  pavement, or one of the 997 the dispatch sends, walking to the stop and vaulting into the
-  open cab's front seat as `vehicle.js` seats them for the cab the app draws, out again at the
-  drop). The glue that ties them in `main.js` (acceptHail, bookTrip, changeLeg, requestRider,
+  pavement, or one of the 997 the dispatch sends, walking to the stop and getting in by the
+  taxi's rear right door as `vehicle.js` seats them for the cab the app draws, out again over
+  the side at the drop). The glue that ties them in `main.js` (acceptHail, bookTrip, changeLeg, requestRider,
   toggleFare, the pull-over beside someone hailing, the step's order) and the dashboard's
   words (`instruments.js` paint, the trip and shift meters, `markers.js` and `fare-arrows.mjs`
   for the stop's mark) are page code, so `core/fare-session.mjs` follows them line for line
@@ -482,10 +486,18 @@ Only rendering, head tracking, comfort and native input live in Swift.
   widens and how strongly it shows is the core's (its mark rows after each tick), posed as
   `markers.js` poses it (`FareMarkPose`; app `FareMarks.swift`). The game's column adds its
   glow to what is behind it; RealityKit's material blends it instead.
-  While the rider is aboard they sit beside the driver, in the open cab's front curbside seat,
+  The taxi is the game's own, the four-seat electric crossover it has driven since 13 December
+  (the web game loads `cab-cross-open-web.glb`; the app draws `cab-cross-open.glb`, the source
+  the cab's README keeps for Apple's ports: the same seat contract, nodes and triangles, a
+  test holds the two together, with JPEG and PNG maps rather than WebP; 162,223 triangles and
+  eight 2048-pixel maps, 14 MB as `cab.fcm`). Its rider walks to the rear right door, which
+  unlatches, swings open and shuts behind them as `vehicle.js` swings it (the frame's `door`
+  times the door's open angle about its hinge, `SceneManifest.Cab.Door`), sits behind the
+  empty front passenger seat, and vaults out over the side at the drop with the door shut.
+  While the rider is aboard they sit in the cab's rear curbside seat,
   in the body the game seats for their id (`waterfront/occupants`: one of its 13 Microsoft
   Rocketbox crowd bodies, by `riderFileFor`): `tools/game-occupants.mjs` runs the game's own
-  `createOccupants` in Node with the open cab's seat contract, which seats each body with
+  `createOccupants` in Node with the taxi's seat contract, which seats each body with
   `seat-pose.mjs`, and reads off its first seated frame with three.js's own skinning;
   `export-scene.mjs` writes each body with its GLB's own materials and pictures
   (`rider-<body>.fcm`, 1.0 to 1.6 MB each), drawn from both sides and the hair cut at the
@@ -737,8 +749,11 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     those in sight are the view's own list over 4,200 ticks (a plain rewrite of its lines
     beside the core), within its two caps in a crowd, a leap drawn aside and up; and the
     bridge hands the app the same;
-  - taxi shifts (`fares.spec-node.mjs`): smoothstep is three's; the cab drawn seats its rider
-    as `vehicle.js` does and the people are made for it; the dispatch over the course's
+  - taxi shifts (`fares.spec-node.mjs`): smoothstep is three's; the cab drawn is the game's
+    taxi (the source and the copy the browser loads one model), seats its rider and names
+    its door as `vehicle.js` does, and the people are made for it; each rider in by the rear
+    door, unlatched and shut once each, open only while they get in, the board and the vault
+    out each the game's length; the dispatch over the course's
     streets books the slice's rides as on the whole city; a whole guided shift (riders picked
     up and set down at their stops, every ride paid in full, every stop clear of the kerb's
     cars, the rider first in sight with their own look, the marks and chevrons the game's,
@@ -836,7 +851,8 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   chevrons and stand-in rider posed (`FareMarkPose`) where `markers.js` put them beside the
   same shift in Node (29 samples, and 12 on empty pavements with the stand-in rider: within
   2 mm and a hundred-thousandth, opacities to 1e-12), the scene's marker shapes the game's;
-  the rider seated beside the driver (13 bodies, each within the curbside seat, a body for
+  the rear door swung as `vehicle.js` swings it, open only while the rider gets in and
+  unlatched and shut once each; the rider seated in the cab (13 bodies, each within the curbside seat, a body for
   every look; the reference shift's frames show the rider's own body only while aboard,
   two riders in turn); and what a booking costs a tick (also with the JIT off).
 - **Hosted Apple silicon Mac** (macOS 26 or 15, no signing)
@@ -1121,11 +1137,13 @@ The cloud cannot measure or judge these:
     and again). First the cost: a booking is one long tick a ride (18 to 29 ms without a JIT
     in Node; the five-second log line's worst tick shows it on the headset), on top of the
     people's tick; say whether the drive hitches when a ride is booked. Then the ride: the
-    rider is one of the people at the kerb, walks to the cab when it stands at the stop and
-    is then seated beside the driver, in the game's own body for them (the game vaults
-    them in; here the walker goes and the seated body comes), and steps out at the drop;
-    say whether the seated rider sits right in the seat from where you sit (scale, nothing
-    through the seat, door or dash), whether loading their body (1 to 1.6 MB, when the ride
+    rider is one of the people at the kerb, walks to the cab's rear right door when it
+    stands at the stop, the door swings open and shut, and they are then seated behind the
+    empty front passenger seat, in the game's own body for them (the game walks that body in
+    through the door; here the walker goes as the door opens and the seated body comes when
+    it has shut), and vault out at the drop; say whether the seated rider sits right in the
+    seat when you look over your shoulder (scale, nothing through the seat, door or
+    backrest), whether the door swings about its hinge without a gap, whether loading their body (1 to 1.6 MB, when the ride
     is booked) hitches the drive, whether the rider can be picked out among the others, and whether stopping beside them by hand is easy with look and pinch
     and with a controller. The dashboard has the game's words (the way to the stop and the
     turn before it, the rider's line, the trip meter, the shift's total) and the fare button
@@ -1288,14 +1306,12 @@ short of anyone near it in the game; this street has no one yet), driving into t
 lighting, and the city beyond about 1.1 km of the route (only the landmarks stand out there).
 Taxi shifts, as far as they go: the stop's column of light is blended where the game adds its
 glow; the seated rider holds the first seated frame's pose (the game's slowly looks about)
-and appears as the walker goes (the game walks that same body in and out:
-`waterfront/boarding`), and no one waves while hailing; a dispatched rider on empty pavements
-(`-people NO`) is never drawn, as the game's are not without its crowd. The game's default
-taxi since Dec 13 is the four-seat crossover (`cab-cross-open-web.glb`, 162,000 triangles, its
-rider in by the rear right door and out over the side), while the app draws the two-seat open
-cab (`cab-open.glb`), whose rider vaults into the front seat beside the driver: the crowd is
-made for the cab drawn (`tools/cab-model.mjs` reads its seats as `vehicle.js` does), so moving
-to the crossover is a scene export and a people export. Only rides over the course's streets
+and appears only once the rider is in: while the door swings no one is seen getting in (the
+game walks that same body in through the door and out over the side: `waterfront/boarding`), and no one waves while hailing; the
+door makes no sound (the game's `street-audio.js` plays its door clip filtered at the unlatch
+and the shut); the game's seated driver is not drawn (the headset's wearer is the driver); a
+dispatched rider on empty pavements (`-people NO`) is never drawn, as the game's are not
+without its crowd. Only rides over the course's streets
 are booked: the game's ride on to Golden Gate Park after its opening race (`marina-fare.mjs`,
 8.6 km, 7.8 km of it off the slice) needs about twice the city the app carries. The race's
 prize does not go into the taxi wallet, where the game's does.

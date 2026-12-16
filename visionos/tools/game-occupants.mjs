@@ -58,17 +58,51 @@ function drawnSkin(mesh) {
   return { name: mesh.name, material: mesh.material.name, positions, normals, uvs: uv ? Float64Array.from(uv.array) : null, indices: index };
 }
 
+/** The game's occupants for a cab, their bodies read from public/ without their images, their skins left as they are. */
+function gameOccupants(cabin) {
+  return createOccupants({
+    cabin,
+    bytes: async (p) => new Uint8Array(withoutImages(readFileSync(new URL('public/' + p, root)))),
+    compact: async (scene) => { let skin = null; scene.traverse((o) => { if (!skin && o.isSkinnedMesh) skin = o; }); return skin; },
+  });
+}
+
+/** The eye bones of the game's driver body (driver.glb, a Biped rig). */
+export const DRIVER_EYE_BONES = ['Bip01_REye', 'Bip01_LEye'];
+
+/**
+ * Where the game's own driver has their eyes in the cab whose seat contract is `cabin`: the
+ * driver body the game seats at the wheel (occupants' driver, seated by seat-pose.mjs as the drive
+ * starts, the wheel straight), its two eye bones and the point between them, in the cab's frame.
+ * A headset's wearer sits where that driver sits.
+ */
+export async function seatedDriverEyes(cabin) {
+  const occupants = gameOccupants(cabin);
+  const body = new T.Group();
+  body.add(occupants.group);
+  try {
+    await occupants.ready;
+    // (main.js's first frame of the drive: occupants.update(dt, { steer }) with no rider)
+    occupants.update(0, { steer: 0 });
+    body.updateMatrixWorld(true);
+    const [right, left] = DRIVER_EYE_BONES.map((name) => {
+      const bone = occupants.group.getObjectByName(name);
+      if (!bone) throw Error(`the game's seated driver has no ${name}`);
+      return bone.getWorldPosition(new T.Vector3()).toArray();
+    });
+    return { right, left, eye: right.map((v, i) => (v + left[i]) / 2) };
+  } finally {
+    occupants.dispose();
+  }
+}
+
 /**
  * Every body the game can seat (RIDER_FILES), seated in the curbside seat of the cab whose seat
  * contract is `cabin` (the GLB's cab.extras.cabin) as the game shows them on their first seated
  * frame: { seat: the seat's id, bodies: [{ file, id (one the game gives it), skins: [drawnSkin] }] }.
  */
 export async function seatedRiders(cabin) {
-  const occupants = createOccupants({
-    cabin,
-    bytes: async (p) => new Uint8Array(withoutImages(readFileSync(new URL('public/' + p, root)))),
-    compact: async (scene) => { let skin = null; scene.traverse((o) => { if (!skin && o.isSkinnedMesh) skin = o; }); return skin; },
-  });
+  const occupants = gameOccupants(cabin);
   const seat = passengerSeatFor(cabin);
   const body = new T.Group();
   body.add(occupants.group);

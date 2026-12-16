@@ -42,10 +42,10 @@ import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
 import { parkedFinish } from '../../waterfront/parked-detail.mjs';
 import { EV_BASES, FLEET_TIER_FILES } from '../../waterfront/fleet-tiers.mjs';
 import { bakeFigures, FIGURES_FILE, FIGURE_MATERIAL } from './game-figures.mjs';
-import { CAB_MODEL } from './cab-model.mjs';
+import { CAB_MODEL, cabDoorNode } from './cab-model.mjs';
 import { gameMarkers, FARE_PIECES, FARE_KINDS } from './game-markers.mjs';
 import { FARE_MARK } from '../core/fare-session.mjs';
-import { seatedRiders, RIDER_FILES, riderFileFor, HAIR_ALPHA_CUT } from './game-occupants.mjs';
+import { seatedRiders, seatedDriverEyes, RIDER_FILES, riderFileFor, HAIR_ALPHA_CUT } from './game-occupants.mjs';
 
 const root = new URL('../../', import.meta.url);
 export const SCENE_DIR = (id) => new URL(`visionos/FogCityVision/Resources/Scene/${id}/`, root);
@@ -971,11 +971,16 @@ function placement(l) {
   return [c * k, 0, -s * k, 0, 0, k, 0, 0, s * k, 0, c * k, 0, round(l.x, 4), round(l.y, 4), round(l.z, 4), 1].map((v) => round(v, 7));
 }
 
-/** The driver's eye in the cab's model frame, from the model's own seat data (cab.extras.cabin). */
-function driverEye(cabin) {
-  const head = cabin.driver.headrest.centre;
-  // the back of the head rests on the headrest's front; the eyes sit about 0.2 m ahead of it and a little below its centre
-  return [cabin.driver.seatX, round(head[1] - 0.03, 4), round(head[2] - 0.21, 4)];
+/**
+ * The cab's door the rider's boarding swings, as vehicle.js names it (cab-model.mjs cabDoorNode) and
+ * turns it: `door.rotation.y = door.userData.openAngle * doorFraction`, the frame's `door` its
+ * fraction. The node is a hinge's place and no turn of its own (a test holds that), so the app's
+ * turn about the hinge's axis after the node's own place is three.js's rotation.y.
+ */
+function cabDoor(cab, cabin) {
+  const node = cab.nodes.find((n) => n.name === cabDoorNode(cabin));
+  if (!node?.extras?.hingeAxis || !Number.isFinite(node.extras.openAngle)) return null;
+  return { node: node.name, hingeAxis: node.extras.hingeAxis, openAngle: node.extras.openAngle, source: 'waterfront/vehicle.js' };
 }
 
 export async function exportScene(id = 'embarcadero') {
@@ -993,6 +998,8 @@ export async function exportScene(id = 'embarcadero') {
   const cab = await readModel(CAB_MODEL, { keepNodes: true });
   files.set('cab.fcm', writeFCMesh({ ...cab, meta: { kind: 'cab' } }));
   const cabNode = cab.nodes.find((n) => n.name === 'cab');
+  // (the driver's eyes: where the game's own seated driver has theirs, game-occupants.mjs)
+  const driverEyes = await seatedDriverEyes(cabNode.extras.cabin);
   const wheelNode = (n) => ({ node: n.name, ...n.extras });
   // The race's field (slice.race.field, the game's own): each rival's car is the fleet's mid model
   // of its family (the tier the game draws from 32 m to 120 m; the headset's budget for up to seven
@@ -1228,8 +1235,10 @@ export async function exportScene(id = 'embarcadero') {
     landmarks,
     cab: {
       file: 'cab.fcm', source: CAB_MODEL,
-      eye: driverEye(cabNode.extras.cabin),
+      eye: driverEyes.eye.map((v) => round(v, 4)),
+      eyes: { source: 'waterfront/occupants', right: driverEyes.right.map((v) => round(v, 4)), left: driverEyes.left.map((v) => round(v, 4)) },
       cabin: cabNode.extras.cabin,
+      door: cabDoor(cab, cabNode.extras.cabin),
       lengthM: cabNode.extras.lengthM, wheelbaseM: cabNode.extras.wheelbaseM,
       steeringWheel: cab.nodes.find((n) => n.name === 'steering_wheel')?.extras ?? null,
       wheels: cab.nodes.filter((n) => /^wheel_/.test(n.name)).map(wheelNode),

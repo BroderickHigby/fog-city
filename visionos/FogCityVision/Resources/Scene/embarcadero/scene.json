@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "dac0d3998a971747"
  },
- "sceneVersion": "5d6891f9d31c0f8a",
+ "sceneVersion": "807c985040b11997",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -295,139 +295,88 @@
  ],
  "cab": {
   "file": "cab.fcm",
-  "source": "waterfront/assets/cab/cab-open.glb",
+  "source": "waterfront/assets/cab/cab-cross-open.glb",
   "eye": [
    -0.37,
-   1.155,
-   0.855
+   1.2417,
+   -0.0844
   ],
+  "eyes": {
+   "source": "waterfront/occupants",
+   "right": [
+    -0.3381,
+    1.2417,
+    -0.0844
+   ],
+   "left": [
+    -0.4019,
+    1.2417,
+    -0.0844
+   ]
+  },
   "cabin": {
-   "frame": "glTF model frame of cab.glb (metres; +x right, +y up, +z rear, front is -z; y 0 on the tyre contact plane). The occupants group sits at identity under the sprung body, so these are its local coordinates. Points on the seat centre plane are [y, z] (height, then fore-aft); 3D points are [x, y, z].",
-   "driver": {
-    "seatX": -0.37,
-    "back": {
-     "angleDeg": 11,
-     "material": "upholstery",
-     "line": [
-      [
-       0.4594,
-       0.8591
-      ],
-      [
-       1.0857,
-       0.9808
-      ]
-     ],
-     "note": "front face of the bucket structure beneath the padded insert",
-     "headrest": {
-      "centre": [
-       -0.37,
-       1.185,
-       1.065
-      ],
-      "width": 0.263,
-      "height": 0.213
-     }
-    },
-    "headrest": {
-     "centre": [
-      -0.37,
-      1.185,
-      1.065
-     ],
-     "width": 0.263,
-     "height": 0.213
-    }
-   },
    "bodyStyle": "convertible",
-   "frontRight": {
+   "seatCount": 4,
+   "boardingDoor": "RR",
+   "rearRight": {
     "seatX": 0.43,
-    "cushion": {
-     "material": "upholstery",
-     "xRange": [
-      0.182,
-      0.678
-     ],
-     "angleDeg": 10,
-     "bight": [
-      0.356,
-      0.8831
-     ],
-     "frontEdge": [
-      0.4288,
-      0.47
-     ],
-     "flatTo": [
-      0.42,
-      0.52
-     ],
-     "note": "top face y = bight.y + (bight.z - z) * tan(angleDeg); flat from the bight to flatTo, then a 41 mm round nose down to the plinth"
-    },
     "hip": [
      0.43,
-     0.4478,
-     0.7596
+     0.4832390258711265,
+     0.72
     ],
-    "hipNote": "hip joint (midpoint of the two Bip01 thigh roots) of a seated 1.8 m Rocketbox rider: buttocks 0.025 m into the cushion, 0.14 m ahead of the back face",
-    "sinkM": 0.025,
+    "sinkM": 0.022,
+    "cushion": {
+     "angleDeg": 5.385803274229739,
+     "bight": [
+      0.39975401996653714,
+      0.81
+     ],
+     "flatTo": [
+      0.42709459454799176,
+      0.52
+     ]
+    },
     "back": {
-     "angleDeg": 11,
-     "material": "upholstery",
      "line": [
       [
-       0.3864,
-       0.8591
+       0.48,
+       0.8052718007405703
       ],
       [
-       1.0127,
-       0.9808
+       0.89,
+       0.8862508212310504
       ]
-     ],
-     "note": "front face of the bucket structure beneath the padded insert",
-     "headrest": {
-      "centre": [
-       0.43,
-       1.112,
-       1.065
-      ],
-      "width": 0.263,
-      "height": 0.213
-     }
+     ]
     },
     "head": {
      "open": true
     },
     "floor": {
-     "y": 0.27,
-     "matTopY": 0.27,
-     "xRange": [
-      0,
-      0.733
-     ],
-     "zRange": [
-      -0.46,
-      1.17
-     ]
-    },
-    "feet": {
-     "footwell": "Open front passenger floor"
+     "matTopY": 0.271
     }
    },
-   "seatCount": 2,
-   "driverOffset": [
-    0,
-    -0.14,
-    0.78
-   ]
+   "driver": {
+    "seatX": -0.37
+   }
   },
-  "lengthM": 4.74,
+  "door": {
+   "node": "door_RR",
+   "hingeAxis": [
+    0,
+    1,
+    0
+   ],
+   "openAngle": 1.1868238913561442,
+   "source": "waterfront/vehicle.js"
+  },
   "wheelbaseM": 2.7,
   "steeringWheel": {
    "steeringWheel": true,
    "pivot": [
     -0.37,
-    0.86,
-    0.28
+    1,
+    -0.5
    ],
    "steerAxis": [
     0,
@@ -452,13 +401,13 @@
    "columnInBody": [
     [
      -0.37,
-     0.86,
-     0.28
+     1,
+     -0.5
     ],
     [
      -0.37,
-     0.815,
-     0.12
+     0.955,
+     -0.66
     ]
    ],
    "rule": "rotation.z = radPerSteer * car.steer (rad, about local +Z, the column, pointing at the driver). +Z turns the rim counter-clockwise as the driver sees it, so a right turn (car.steer > 0) turns it clockwise. Rim angle 0 is local +X (3 o'clock), PI/2 is +Y (12 o'clock)."
@@ -467,46 +416,46 @@
    {
     "node": "wheel_FL",
     "wheel": "FL",
+    "radius": 0.34,
+    "steer": true,
     "spinAxis": [
      1,
      0,
      0
-    ],
-    "radius": 0.34,
-    "steer": true
+    ]
    },
    {
     "node": "wheel_FR",
     "wheel": "FR",
+    "radius": 0.34,
+    "steer": true,
     "spinAxis": [
      1,
      0,
      0
-    ],
-    "radius": 0.34,
-    "steer": true
+    ]
    },
    {
     "node": "wheel_RL",
     "wheel": "RL",
+    "radius": 0.34,
+    "steer": false,
     "spinAxis": [
      1,
      0,
      0
-    ],
-    "radius": 0.34,
-    "steer": false
+    ]
    },
    {
     "node": "wheel_RR",
     "wheel": "RR",
+    "radius": 0.34,
+    "steer": false,
     "spinAxis": [
      1,
      0,
      0
-    ],
-    "radius": 0.34,
-    "steer": false
+    ]
    }
   ]
  },
@@ -18080,7 +18029,7 @@
  },
  "rider": {
   "source": "waterfront/occupants",
-  "seat": "frontRight",
+  "seat": "rearRight",
   "node": "rider",
   "bodies": [
    {
@@ -20021,7 +19970,7 @@
   "landmark-dragon-gate.fcm": "36ce1ccbe1f0b800b014c0229e6da61e579ed1bb5ac314a4caab1bb5c4c88a93",
   "landmark-pier39-garage.fcm": "887b9da28c91f8b37c561ef2b155b57b31b567447be38ce3e523042a86a6b555",
   "landmark-oracle-park.fcm": "54f7c6a1acfa487d725956f4208b60a7fee3890918e6154386ee35e689d4a083",
-  "cab.fcm": "2874d3671a3b5fcf9b07f5de4b08fc41096a9ff291ffbe71eaa50158824384e3",
+  "cab.fcm": "89b3581ca85f8758b984e76bed2b23093fd07d26416ea13476eb482e116dec4e",
   "rival-dax.fcm": "a9918beeb689547a0cf6ee37e79eb211effc620d507efc901ada4ff8685cf301",
   "rival-priya.fcm": "de6d28856b767b0cc67614eb226459cc3ad132594e64552c7f1901a1536f4ecd",
   "rival-moss.fcm": "1eeb4734682883605888c22927eb9f502194cb82782aac2b9f18d8a5324ea8be",
@@ -20125,18 +20074,18 @@
   "audio/contact/sign-knock-4.wav": "1a27e6d51d3856af29c09de66d4548c4d61cb7bb2f89f30a8e85c852e7112190",
   "traffic-cone.fcm": "b39310176e55b24babbbaf522d01f65e88ecb523aa33fe05032d1427543aa621",
   "fare-marks.fcm": "fa5b7a89ee8ef7568f8d82640140c5a1e4af6bcfdb8a586ca817b2f594733825",
-  "rider-Female_Adult_01.fcm": "915a13656be35dd696510bd3e92c982bdfcc202e3627895a87a5f5e360024dac",
-  "rider-Female_Adult_03.fcm": "e817bdae08b3928585b0890d4f27bdc737ad6daa8e09fcb9631212e7b066abbd",
-  "rider-Female_Adult_05.fcm": "4309ed6dbad8118b664a83cc9884763ce80bd1440e12eea6e9957f40605b70cd",
-  "rider-Female_Adult_07.fcm": "8d1a1d06602ea5d48c99944e61d340858be12dd9b4fc4c7158b51f389c13734f",
-  "rider-Female_Adult_09.fcm": "d87fb7c6eddce8bc1effe9bb2cb59a65ea39ce54e8f2375d8ae1577d1aebe9b9",
-  "rider-Female_Adult_11.fcm": "28770386f3a6bf7f4d43a38ae2b9c48f7b75de98e77a03896728936c25328aad",
-  "rider-Male_Adult_02.fcm": "bb882d106c8be252fdc240ca4c1f877c6fe190317ef52c415efc9d6c34ef1032",
-  "rider-Male_Adult_04.fcm": "1338b12eb48c74738b545aff2e5016961cfcc618d68fb2e2c36a6594e7cfaa3b",
-  "rider-Male_Adult_06.fcm": "c495905e7af32f64cbef058f015fe932b2a600a9160d7c540d9fdaacbef5faf9",
-  "rider-Male_Adult_08.fcm": "d32bbcd86f6b86d1e27d71a15b867903691fc2f7f194f2cef15388cb4d6f27c0",
-  "rider-Male_Adult_12.fcm": "5f4d8462ee688576a1ee925e2c261c75c3303b04c51aaebb8ab914c51ddfb793",
-  "rider-Female_Adult_02.fcm": "b08d6eda5ab8e308c8ad6ac1fd833fd64580cf5ce554354f8097dc9b4056f7cc",
-  "rider-Male_Adult_03.fcm": "1d894e218449f8850f3ebcef1bf2d51cbb1ab8263b4b8d0672812d8e6fcd65cf"
+  "rider-Female_Adult_01.fcm": "bacc26058dcc73ce75897cbcd1e2c49b2d7bb99429346cf9fd86252758de4633",
+  "rider-Female_Adult_03.fcm": "e4c40d201c23707df181e7926340b098d1cc6b4f1bfa0c99bf42bde924f3c8b5",
+  "rider-Female_Adult_05.fcm": "b855b6abebb4d8a7dfd6c41e4eb0755af635938cd9e7023daa615755edf5fd38",
+  "rider-Female_Adult_07.fcm": "75314ecbf2113e5e565a66d30ff458b972192d62daf1af55825d27cbf98fc822",
+  "rider-Female_Adult_09.fcm": "4666fe5fd37f4ca980ea8298c52067e7e8ccf01f7be5da72b562aaab89ee4885",
+  "rider-Female_Adult_11.fcm": "a8c467d28de9bd0e71e17191208072977565daa72cb772ea39e3d7b8b898b99c",
+  "rider-Male_Adult_02.fcm": "39d004b60c2917319cb5a0bffd57c6e39ffae174476a597adb29a81c17767063",
+  "rider-Male_Adult_04.fcm": "4598d5c5364abf3831cced003b899b7676eef383e16e17a7e92b0e557a29348d",
+  "rider-Male_Adult_06.fcm": "32eb6453b768cb3d039b2696c47f184c6aebe9ff50f0bfa6f4ec6a71ee020c18",
+  "rider-Male_Adult_08.fcm": "84da73a5efe304788da33d3964f8f761fc4b8ab487a4467ffbc9f49c99c94ab3",
+  "rider-Male_Adult_12.fcm": "f10ffc8a3d733da6ff8f187bac71a63b512cc747e9cb380175311e7aeb5490fd",
+  "rider-Female_Adult_02.fcm": "faa97bfd65a612fb293a67a87c80d69171f434d84b33d6f668932f0ec082be58",
+  "rider-Male_Adult_03.fcm": "022a78212615532ed4c46f1ba3d9114813e08cb3be3a0b1bc075ac96b1343f08"
  }
 }
