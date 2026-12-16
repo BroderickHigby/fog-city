@@ -1069,7 +1069,7 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
   them.
 - **Sim CPU.** See Simulation scale: step p95 ≤ 0.7 ms per tick for 4 anchors, measured in CI.
 
-## Legal and taste (also in CLAUDE.md)
+## Legal and taste (also in AGENTS.md)
 - Owner update, 26 October 2026: use recognizable real SF landmark names and accurate marks
   where supported by source and asset rights. This supersedes blanket name substitution.
   Original fictional companies remain fictional; do not invent affiliations or scatter unrelated
@@ -1283,7 +1283,7 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
 - 2026-10-21 · **The player looks like the owner** (user request, with the owner's own reference photos and
   consent). `founder-default` in `player.glb` is a stylised likeness of the project owner in the house art style:
   the swept-up dark-brown quiff, colouring and build, black bomber jacket, black tee, jeans and black sneakers. It is
-  the one consented exception to "never real private people" in `CLAUDE.md`, and it covers the owner only. The photos
+  the one consented exception to "never real private people" in the [agent guide](../AGENTS.md), and it covers the owner only. The photos
   never enter the repository (`tests/assets/privacy.test.ts`). It is the single-player default and the owner's own
   profile look; when online play lands (wave 4), other players start from a neutral look in the customizer, so no one
   else appears as the owner by default.

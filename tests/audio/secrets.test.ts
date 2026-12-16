@@ -51,7 +51,7 @@ const skipDirs = (rel: string): boolean => /(^|\/)(node_modules|\.git|dist|test-
 describe("ElevenLabs secrets", () => {
   it("no key-shaped string or the live key anywhere in the checkout's sources and assets", () => {
     const files = ["src", "public", "scripts", "assets", "content", "tests", "docs", "pipeline", "schemas", "server"].flatMap((d) => walk(join(ROOT, d), skipDirs));
-    files.push(...["index.html", "vite.config.ts", "package.json", "CLAUDE.md", "README.md"].map((f) => join(ROOT, f)).filter(existsSync));
+    files.push(...["index.html", "vite.config.ts", "package.json", "AGENTS.md", "CLAUDE.md", "README.md"].map((f) => join(ROOT, f)).filter(existsSync));
     expect(files.length).toBeGreaterThan(100);
     expect(scan(files.filter((f) => !f.endsWith("tests/audio/secrets.test.ts")), ROOT, [KEY_PATTERN])).toEqual([]);
   });
