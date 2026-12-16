@@ -253,8 +253,18 @@ public struct SceneManifest: Decodable {
         /// By the game's car family id (TrafficInfo.Car.model).
         public var models: [String: Model]
     }
+    /// The work zone's cones (export-scene.mjs): the game's cone model (waterfront/roadside.js
+    /// draws one for each of its three cones). Where each cone is comes from the drive (ConePose).
+    public struct Cones: Decodable {
+        public var file: String
+        public var source: String
+        /// How many cones the drive core stands.
+        public var count: Int
+        public var triangles: Int
+    }
     public var parked: Parked?
     public var traffic: Traffic?
+    public var cones: Cones?
     public var race: Race?
     public var format: String
     public var formatVersion: Int

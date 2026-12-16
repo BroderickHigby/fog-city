@@ -105,7 +105,7 @@ export function createRaceSession(env, options = {}) {
   let pickups = createPickups(cells);
   let keyState = createRaceKeysState();
   const crossedAt = new Map(), hitQuiet = new Map();
-  let graceUntil = -1, respawns = 0, slip = false, slipNoticeAt = -Infinity, chimes = 0, nearMemory = new Map(), nearCount = 0;
+  let graceUntil = -1, respawns = 0, slip = false, slipNoticeAt = -Infinity, chimes = 0, nearMemory = new Map(), nearCount = 0, lastBodies = [];
   let events = [];
   let stats = { bursts: 0, drifts: 0, cells: 0, hits: 0, rivalHits: 0 };
   // The pause and its count-in (race/pause.mjs), once per drawn frame through pauseFrame().
@@ -256,9 +256,19 @@ export function createRaceSession(env, options = {}) {
           break;
         }
       }
-      // Near misses: a rival passed with under 0.9 m between the bodies (the headless race has none).
-      if (!harness && state.tick >= graceUntil) {
-        const bodies = rivals.map((it) => { const b = daxBody(it.d, it.key); return { key: b.key, x: b.x, z: b.z, heading: b.box.heading, hl: b.box.hl, hw: b.box.hw, vx: b.vx, vz: b.vz }; });
+      // Near misses: a vehicle passed with under 0.9 m between the bodies (the headless race has none):
+      // the field's cars (none while a put-back's grace runs: obstacles), and the street's vehicles
+      // among the car's obstacles of its last step (race/index.js nearBodies over filter's list:
+      // a parked car, a car of the traffic; never a kerb car, every street is lined with them).
+      if (!harness) {
+        const bodies = state.tick >= graceUntil ? rivals.map((it) => { const b = daxBody(it.d, it.key); return { key: b.key, x: b.x, z: b.z, heading: b.box.heading, hl: b.box.hl, hw: b.box.hw, vx: b.vx, vz: b.vz }; }) : [];
+        const seen = new Set(bodies.map((b) => b.key));
+        for (const c of lastBodies) {
+          const b = c.body;
+          if (!b?.key || c.person || b.breakSpeed !== undefined || seen.has(b.key) || b.key.startsWith('kerb-')) continue;
+          seen.add(b.key);
+          bodies.push({ key: b.key, x: b.x ?? c.x, z: b.z ?? c.z, vx: b.vx ?? 0, vz: b.vz ?? 0, heading: b.box?.heading ?? 0, hl: b.box?.hl ?? c.r, hw: b.box?.hw ?? c.r });
+        }
         const nm = nearMisses(car, bodies, nearMemory, state.tick);
         nearMemory = nm.memory;
         for (const key of nm.keys) { nearCount++; gain(BOOST.gains.nearMiss, 'nearMiss'); events.push({ type: 'near-miss', key, note: HUD_WORDS.near }); }
@@ -321,6 +331,18 @@ export function createRaceSession(env, options = {}) {
       if (e.from === 'drift' && e.type === 'kick') { stats.drifts++; events.push({ type: 'drift', level: e.level, kick: e.kick, note: HUD_WORDS.drift(e.level, e.kick) }); }
     }
     return r.tune;
+  }
+
+  /**
+   * What stands or drives near the player's car, as its step meets it this tick (race/index.js
+   * filter over main.js's list): no other car while a put-back's grace runs (a parked car, a car
+   * of the traffic and a kerb car are passed through; a person, a wall's circle and a prop that
+   * breaks stay). The list is kept for the near misses.
+   */
+  function filter(list) {
+    lastBodies = list;
+    if (state.tick >= graceUntil) return list;
+    return list.filter((c) => c.person || !c.body || c.body.breakSpeed !== undefined);
   }
 
   /** The rivals' bodies round the player's car (race/index.js obstacles): none while a put-back's grace runs. */
@@ -459,7 +481,7 @@ export function createRaceSession(env, options = {}) {
 
   return {
     course, cells, grid, entries,
-    before, tune, obstacles, impacts, respawn, keys, testDriver, assist, frame, text, takeEvents, pauseFrame,
+    before, tune, filter, obstacles, impacts, respawn, keys, testDriver, assist, frame, text, takeEvents, pauseFrame,
     /** What the device should keep between races ({ [key]: text }): the NOS hint's record (race/nos-hint.mjs NOS_HINT.key). */
     kept: () => ({ ...kept }),
     hint: () => ({ shown: hintShown, first: firstCell, saved: { ...hint.saved }, key: NOS_HINT.key }),

@@ -24270,7 +24270,7 @@ var FogCityDriveCore = (function(exports) {
 		let pickups = createPickups(cells);
 		let keyState = createRaceKeysState();
 		const crossedAt = /* @__PURE__ */ new Map(), hitQuiet = /* @__PURE__ */ new Map();
-		let graceUntil = -1, respawns = 0, slip = false, slipNoticeAt = -Infinity, chimes = 0, nearMemory = /* @__PURE__ */ new Map(), nearCount = 0;
+		let graceUntil = -1, respawns = 0, slip = false, slipNoticeAt = -Infinity, chimes = 0, nearMemory = /* @__PURE__ */ new Map(), nearCount = 0, lastBodies = [];
 		let events = [];
 		let stats = {
 			bursts: 0,
@@ -24538,8 +24538,8 @@ var FogCityDriveCore = (function(exports) {
 						break;
 					}
 				}
-				if (!harness && state.tick >= graceUntil) {
-					const nm = nearMisses(car, rivals.map((it) => {
+				if (!harness) {
+					const bodies = state.tick >= graceUntil ? rivals.map((it) => {
 						const b = daxBody(it.d, it.key);
 						return {
 							key: b.key,
@@ -24551,7 +24551,24 @@ var FogCityDriveCore = (function(exports) {
 							vx: b.vx,
 							vz: b.vz
 						};
-					}), nearMemory, state.tick);
+					}) : [];
+					const seen = new Set(bodies.map((b) => b.key));
+					for (const c of lastBodies) {
+						const b = c.body;
+						if (!b?.key || c.person || b.breakSpeed !== void 0 || seen.has(b.key) || b.key.startsWith("kerb-")) continue;
+						seen.add(b.key);
+						bodies.push({
+							key: b.key,
+							x: b.x ?? c.x,
+							z: b.z ?? c.z,
+							vx: b.vx ?? 0,
+							vz: b.vz ?? 0,
+							heading: b.box?.heading ?? 0,
+							hl: b.box?.hl ?? c.r,
+							hw: b.box?.hw ?? c.r
+						});
+					}
+					const nm = nearMisses(car, bodies, nearMemory, state.tick);
 					nearMemory = nm.memory;
 					for (const key of nm.keys) {
 						nearCount++;
@@ -24672,6 +24689,17 @@ var FogCityDriveCore = (function(exports) {
 				}
 			}
 			return r.tune;
+		}
+		/**
+		* What stands or drives near the player's car, as its step meets it this tick (race/index.js
+		* filter over main.js's list): no other car while a put-back's grace runs (a parked car, a car
+		* of the traffic and a kerb car are passed through; a person, a wall's circle and a prop that
+		* breaks stay). The list is kept for the near misses.
+		*/
+		function filter(list) {
+			lastBodies = list;
+			if (state.tick >= graceUntil) return list;
+			return list.filter((c) => c.person || !c.body || c.body.breakSpeed !== void 0);
 		}
 		/** The rivals' bodies round the player's car (race/index.js obstacles): none while a put-back's grace runs. */
 		function obstacles(car) {
@@ -24872,6 +24900,7 @@ var FogCityDriveCore = (function(exports) {
 			entries,
 			before,
 			tune,
+			filter,
 			obstacles,
 			impacts,
 			respawn,
@@ -25102,6 +25131,39 @@ var FogCityDriveCore = (function(exports) {
 		]),
 		/** A knocked thing lies this far over its half width (street-furniture-layer.js write: `+ 0.05`). */
 		lyingLift: .05
+	});
+	/**
+	* The work zone by the kerb just past the start: three loose traffic cones, each a body with real
+	* mass that the car sends skidding (waterfront/roadside.js createRoadside `cones`, in its scene
+	* code: where they stand, what a strike does to one and how it is drawn tipped). Mirrored here
+	* number for number; visionos/tests/drift-guard.spec-node.mjs fails when those lines change.
+	*/
+	var CONES = Object.freeze({
+		/** The route metres they stand at, each `inset` m in from the carriageway's edge. */
+		at: Object.freeze([
+			61,
+			65,
+			69
+		]),
+		inset: .65,
+		/** A cone's circle and its mass (kg). */
+		r: .2,
+		mass: 3.6,
+		/** A car meets the cones within this of it (roadside.js nearby). */
+		reachM: 12,
+		/** A sliding cone slows by this much a second (m/s²). */
+		drag: 3.6,
+		/** A struck cone tips: its spin (rad/s) is `spinPerSpeed` of its speed, `spinMost` at most, and fades by `spinFade` a second; it lies at `tiltMost`. */
+		spinPerSpeed: 1.1,
+		spinMost: 9,
+		spinFade: 3,
+		tiltMost: 1.24,
+		/** It turns to the way it slides above this speed (m/s). */
+		turnAbove: .5,
+		/** Its root stands this far over the ground mesh, and its model this far over the root, each turned 2.4 rad on from the last. */
+		lift: .22,
+		modelLift: .0075,
+		modelTurn: 2.4
 	});
 	/**
 	* Kerb-parked cars. Where they stand, which model each is, what a shove does to one and which the
@@ -25344,6 +25406,29 @@ var FogCityDriveCore = (function(exports) {
 		};
 		const breakables = createBreakableProps(fallView);
 		breakables.attach(fallView);
+		const coneHome = (s) => route.at(s, route.street(s).width / 2 - CONES.inset);
+		const cones = harness || CONES.at.some((s) => s < slice.drive.from || s > slice.drive.to) ? [] : CONES.at.map((s, i) => {
+			const p = coneHome(s);
+			return {
+				x: p.x,
+				z: p.z,
+				r: CONES.r,
+				person: false,
+				body: {
+					key: "cone-" + i,
+					x: p.x,
+					z: p.z,
+					vx: 0,
+					vz: 0,
+					mass: CONES.mass
+				},
+				tilt: 0,
+				spin: 0,
+				turn: 0,
+				home: p,
+				stirred: false
+			};
+		});
 		let fixtures = /* @__PURE__ */ new Map(), light = [];
 		const knocks = createKnocks();
 		const flung = /* @__PURE__ */ new Map();
@@ -25628,6 +25713,7 @@ var FogCityDriveCore = (function(exports) {
 				const obstacle = breakables.obstacle(prop, car);
 				if (obstacle) out.push(obstacle);
 			}
+			for (const c of cones) if (Math.hypot(car.x - c.x, car.z - c.z) < CONES.reachM) out.push(c);
 			return out;
 		}
 		/** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the roadside, the parked cars, the traffic, the kerb cars). */
@@ -25651,7 +25737,76 @@ var FogCityDriveCore = (function(exports) {
 				const obstacle = breakables.obstacle(prop, STANDING);
 				if (obstacle) out.push(obstacle);
 			}
+			for (const c of cones) if (Math.hypot(point.x - c.x, point.z - c.z) < CONES.reachM) out.push(c);
 			return out;
+		}
+		/**
+		* A cone as the game draws it (roadside.js update: its root on the ground mesh, lifted, on a
+		* kerb where it lies on one; turned about the vertical, then tipped about the level x axis; its
+		* model a little over the root and turned its own way): where the model's foot is, its compass
+		* `heading` (the model turned by `-heading` about the vertical) and its `tilt` about +x after that.
+		*/
+		function conePose(c, i) {
+			const y = meshGroundHeight(world, c.x, c.z) + CONES.lift + curbs.contact(c.x, c.z);
+			return {
+				x: c.x,
+				y: y + CONES.modelLift * Math.cos(c.tilt),
+				z: c.z + CONES.modelLift * Math.sin(c.tilt),
+				heading: -(c.turn + i * CONES.modelTurn) || 0,
+				tilt: c.tilt
+			};
+		}
+		/** After the car's tick (roadside.js update): a struck cone takes its share of the blow, slides, slows and tips over; each one moving is told to the app, tick by tick until it lies still. */
+		function stepCones(contacts) {
+			cones.forEach((c, i) => {
+				const hit = contacts.find((h) => h.key === c.body.key);
+				if (hit) {
+					Object.assign(c.body, bodyAfter(c.body, hit));
+					c.spin = Math.min(CONES.spinMost, Math.hypot(c.body.vx, c.body.vz) * CONES.spinPerSpeed);
+					c.stirred = true;
+				}
+				const speed = Math.hypot(c.body.vx, c.body.vz), drag = speed > 0 ? Math.max(0, 1 - CONES.drag * DT / speed) : 0;
+				if (speed > .01) {
+					c.x += c.body.vx * DT;
+					c.z += c.body.vz * DT;
+					c.body.x = c.x;
+					c.body.z = c.z;
+					c.body.vx *= drag;
+					c.body.vz *= drag;
+				}
+				c.tilt = Math.min(CONES.tiltMost, c.tilt + c.spin * DT);
+				c.spin *= Math.exp(-DT * CONES.spinFade);
+				if (speed > CONES.turnAbove) c.turn = Math.atan2(c.body.vx, c.body.vz);
+				if (!c.stirred) return;
+				const rest = speed <= .01 && c.spin * .016666666666666666 < .001;
+				events.push({
+					type: "cone",
+					index: i,
+					id: c.body.key,
+					...conePose(c, i),
+					rest
+				});
+				if (rest) c.stirred = false;
+			});
+		}
+		/** A new drive (roadside.js reset): every cone stands at its place again. */
+		function standCones() {
+			for (const c of cones) {
+				c.body.x = c.x = c.home.x;
+				c.body.z = c.z = c.home.z;
+				c.body.vx = c.body.vz = c.tilt = c.spin = c.turn = 0;
+				c.stirred = false;
+			}
+		}
+		/** Where every cone is, told to the app (a new drive, or the race at its grid). */
+		function coneView() {
+			cones.forEach((c, i) => events.push({
+				type: "cone",
+				index: i,
+				id: c.body.key,
+				...conePose(c, i),
+				rest: true
+			}));
 		}
 		/**
 		* The street's furnishings (FURNISHINGS), as the scenery pack lists what it draws: `given` is its
@@ -25850,9 +26005,11 @@ var FogCityDriveCore = (function(exports) {
 			impacts = createImpactTracker();
 			strikes = 0;
 			scrapeLoop = null;
+			standCones();
 			if (view) {
 				parkedView(true);
 				kerbView();
+				coneView();
 			}
 		}
 		/**
@@ -25919,6 +26076,7 @@ var FogCityDriveCore = (function(exports) {
 			place(race.grid);
 			parkedView(true);
 			kerbView();
+			coneView();
 			return frame();
 		}
 		/**
@@ -26025,11 +26183,11 @@ var FogCityDriveCore = (function(exports) {
 				tune
 			});
 			const contacts = [];
-			const obstacles = harness ? [] : obstaclesNear(car);
+			let obstacles = harness ? [] : obstaclesNear(car);
 			if (fleet) obstacles.push(...fleet.nearby(car));
 			if (traffic) obstacles.push(...traffic.nearby(car));
 			if ((kerbCars.length || life) && !harness) obstacles.push(...kerbNearby(car));
-			if (race) obstacles.push(...race.obstacles(car));
+			if (race) obstacles = [...race.filter(obstacles), ...race.obstacles(car)];
 			const result = stepCarBody({
 				world,
 				car,
@@ -26047,6 +26205,7 @@ var FogCityDriveCore = (function(exports) {
 			if (!harness) knockLight();
 			suspension = harness ? result.suspension : collisionJolt(result.suspension, before, result.advanced, contacts, DT);
 			breakables.update(contacts);
+			stepCones(contacts);
 			shoveParked(contacts);
 			shoveKerb(contacts);
 			race?.impacts(contacts);

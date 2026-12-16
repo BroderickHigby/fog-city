@@ -541,7 +541,7 @@ test('the kerb-parked cars are still filled, drawn, met and shoved as main.js an
   const nearby = main.slice(main.indexOf('function nearbyObjects(point, onFoot = false) {'), main.indexOf('...(multiplayer?.obstacles(point) ?? [])];'));
   assert.ok(nearby.indexOf('...street.nearby(point)') > 0 && nearby.indexOf('...parked.nearby(point)') > nearby.indexOf('...street.nearby(point)'));
   assert.ok(main.includes('body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)],'), 'the rivals meet them too');
-  assert.ok(core.indexOf('if (fleet) obstacles.push(...fleet.nearby(car));') > core.indexOf('const obstacles = harness ? [] : obstaclesNear(car);'));
+  assert.ok(core.indexOf('if (fleet) obstacles.push(...fleet.nearby(car));') > core.indexOf('let obstacles = harness ? [] : obstaclesNear(car);'));
   assert.ok(core.includes('street: harness ? null : around,') && core.includes('const around = (point) => [...streetNear(point), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...kerbNearby(point)];'));
   // -- shoved: after the roadside's props, before the race hears of the tick's contacts
   const order = ['street.update(DT, contacts);', 'parked.update(contacts, peopleNear);', 'race.impacts(contacts);'].map((line) => main.indexOf(line));
@@ -618,7 +618,7 @@ test('the neighbourhood\'s kerb cars are still captured, looked up, met, shoved,
   const nearby = main.slice(main.indexOf('function nearbyObjects(point, onFoot = false) {'), main.indexOf('...(multiplayer?.obstacles(point) ?? [])];'));
   const met = ['...parked.nearby(point)', '...city.streetLife.nearby(point, { onFoot })', '...(race?.obstacles(point) ?? [])'].map((line) => nearby.indexOf(line));
   assert.ok(met[0] > 0 && met[0] < met[1] && met[1] < met[2], 'main.js nearbyObjects');
-  const mine = ['if (fleet) obstacles.push(...fleet.nearby(car));', 'if ((kerbCars.length || life) && !harness) obstacles.push(...kerbNearby(car));', 'if (race) obstacles.push(...race.obstacles(car));'].map((line) => core.indexOf(line));
+  const mine = ['if (fleet) obstacles.push(...fleet.nearby(car));', 'if ((kerbCars.length || life) && !harness) obstacles.push(...kerbNearby(car));', 'if (race) obstacles = [...race.filter(obstacles), ...race.obstacles(car)];'].map((line) => core.indexOf(line));
   assert.ok(mine[0] > 0 && mine[0] < mine[1] && mine[1] < mine[2]);
   const order = ['parked.update(contacts, peopleNear);', 'city.streetLife.step?.(contacts, world, DT, peopleNear);', 'race.impacts(contacts);'].map((line) => main.indexOf(line));
   assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], 'main.js step order');
@@ -669,7 +669,7 @@ test('the moving traffic is still made, met, stepped and started again as main.j
   const nearby = main.slice(main.indexOf('function nearbyObjects(point, onFoot = false) {'), main.indexOf('...(multiplayer?.obstacles(point) ?? [])];'));
   const met = ['...parked.nearby(point)', '...traffic.nearby(point)', '...city.streetLife.nearby(point, { onFoot })', '...(race?.obstacles(point) ?? [])'].map((line) => nearby.indexOf(line));
   assert.ok(met[0] > 0 && met[0] < met[1] && met[1] < met[2] && met[2] < met[3], 'main.js nearbyObjects');
-  const own = ['if (fleet) obstacles.push(...fleet.nearby(car));', 'if (traffic) obstacles.push(...traffic.nearby(car));', 'if ((kerbCars.length || life) && !harness) obstacles.push(...kerbNearby(car));', 'if (race) obstacles.push(...race.obstacles(car));'].map((line) => core.indexOf(line));
+  const own = ['if (fleet) obstacles.push(...fleet.nearby(car));', 'if (traffic) obstacles.push(...traffic.nearby(car));', 'if ((kerbCars.length || life) && !harness) obstacles.push(...kerbNearby(car));', 'if (race) obstacles = [...race.filter(obstacles), ...race.obstacles(car)];'].map((line) => core.indexOf(line));
   assert.ok(own[0] > 0 && own[0] < own[1] && own[1] < own[2] && own[2] < own[3]);
   // -- the range a car is stepped in is taken from whoever asked last: the cab, a rival, or the lookup of people near a shoved car
   assert.ok(traffic.includes('v.active = !v.taken && !v.gone && Math.hypot(player.x - c.x, player.z - c.z) < ACTIVE_RANGE;'));
@@ -840,4 +840,106 @@ test('the traffic is still shown, tinted and turned as traffic-view.js does, and
   assert.ok(rules.includes('const wrapped = (contacts, player, tick, people, _others, ...rest) => update(contacts, player, tick, people, racers(), ...rest);'));
   assert.ok(session.includes('racers: () => (RACE_ACTIVE.includes(state.phase) ? rivals.map((it) => it.d.car) : []),'));
   assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, [], race ? race.racers() : [], peopleNear);'));
+  // -- among the street's vehicles the race counts a near miss of one, and lets its car through them for a put-back's grace
+  assert.ok(main.includes('knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi]));'), 'the race filters what the car\'s step meets');
+  const filter = [
+    'filter(obstacles) {',
+    'lastBodies = obstacles;',
+    'if (state.tick >= graceUntil) return obstacles;',
+    'return obstacles.filter((c) => c.person || !c.body || c.body.breakSpeed !== undefined);',
+  ].map((line) => index.indexOf(line));
+  assert.ok(filter.every((at, i) => at > 0 && (i === 0 || at > filter[i - 1])) && filter.at(-1) - filter[0] < 260, 'race/index.js filter');
+  assert.ok(session.includes('lastBodies = list;') && session.includes('if (state.tick >= graceUntil) return list;'));
+  assert.ok(session.includes('return list.filter((c) => c.person || !c.body || c.body.breakSpeed !== undefined);'));
+  assert.ok(core.includes('if (race) obstacles = [...race.filter(obstacles), ...race.obstacles(car)];'));
+  assert.ok(index.includes('for (const c of lastBodies) {'));
+  assert.ok(index.includes("if (!b?.key || c.person || b.breakSpeed !== undefined || out.has(b.key) || b.key.startsWith('kerb-')) continue;"));
+  assert.ok(session.includes("if (!b?.key || c.person || b.breakSpeed !== undefined || seen.has(b.key) || b.key.startsWith('kerb-')) continue;"));
+  const body = '{ key: b.key, x: b.x ?? c.x, z: b.z ?? c.z, vx: b.vx ?? 0, vz: b.vz ?? 0, heading: b.box?.heading ?? 0, hl: b.box?.hl ?? c.r, hw: b.box?.hw ?? c.r }';
+  assert.ok(index.includes(`out.set(b.key, ${body});`) && session.includes(`bodies.push(${body});`), 'a near miss\'s body');
+  assert.ok(index.includes('const nm = nearMisses(car, nearBodies(), nearMemory, state.tick);'));
+});
+
+test('the work zone\'s cones still stand, are met, struck, drawn and stood up again as roadside.js does', async () => {
+  const { CONES } = await import('../core/drive-core.mjs');
+  const roadside = read('waterfront/roadside.js'), core = read('visionos/core/drive-core.mjs'), tool = read('visionos/tools/export-scene.mjs');
+  // -- where they stand and what they are: the game's lines, in its order
+  const made = [
+    'const cones = [61, 65, 69].map((s, i) => {',
+    'const p = route.at(s, route.street(s).width / 2 - 0.65),',
+    'r: 0.2,',
+    'person: false,',
+    "body: { key: 'cone-' + i, x: p.x, z: p.z, vx: 0, vz: 0, mass: 3.6 },",
+    'home: p,',
+    "propLoader.loadAsync(CITY_ASSET_ROOT + 'models/traffic-cone.glb').then(({ scene: model }) => {",
+    'm.position.y = 0.0075; // the primitive foot started 7.5 mm above the root',
+    'm.rotation.y = i * 2.4;',
+    'c.root.clear();',
+  ].map((line) => roadside.indexOf(line));
+  assert.ok(made.every((at, i) => at > 0 && (i === 0 || at > made[i - 1])), `roadside.js makes its cones another way (${made})`);
+  assert.deepEqual([[...CONES.at], CONES.inset, CONES.r, CONES.mass, CONES.modelLift, CONES.modelTurn], [[61, 65, 69], 0.65, 0.2, 3.6, 0.0075, 2.4]);
+  assert.ok(core.includes('const coneHome = (s) => route.at(s, route.street(s).width / 2 - CONES.inset);'));
+  assert.ok(core.includes("return { x: p.x, z: p.z, r: CONES.r, person: false, body: { key: 'cone-' + i, x: p.x, z: p.z, vx: 0, vz: 0, mass: CONES.mass }, tilt: 0, spin: 0, turn: 0, home: p, stirred: false };"));
+  assert.ok(tool.includes("const CONE_MODEL = 'public/models/traffic-cone.glb';"), 'the app draws the game\'s cone model');
+  // -- a car meets them within 12 m, after the roadside's props (nearby), the player's and a rival's alike
+  const near = roadside.indexOf('for (const c of cones) if (Math.hypot(car.x - c.x, car.z - c.z) < 12) out.push(c);');
+  assert.ok(near > roadside.indexOf('for (const prop of propsNear(world, car.x, car.z, 9)) {') && roadside.indexOf('return out;', near) - near < 100);
+  assert.equal(CONES.reachM, 12);
+  assert.ok(core.includes('for (const c of cones) if (Math.hypot(car.x - c.x, car.z - c.z) < CONES.reachM) out.push(c);'));
+  assert.ok(core.includes('for (const c of cones) if (Math.hypot(point.x - c.x, point.z - c.z) < CONES.reachM) out.push(c);'));
+  // -- a strike, the slide and the tipping: update's lines, in its order
+  const update = [
+    'function update(dt, contacts) {',
+    'breakables.update(contacts);',
+    'for (const c of cones) {',
+    'const hit = contacts.find((h) => h.key === c.body.key);',
+    'Object.assign(c.body, bodyAfter(c.body, hit));',
+    'c.spin = Math.min(9, Math.hypot(c.body.vx, c.body.vz) * 1.1);',
+    'const speed = Math.hypot(c.body.vx, c.body.vz),',
+    'drag = speed > 0 ? Math.max(0, 1 - (3.6 * dt) / speed) : 0;',
+    'if (speed > 0.01) {',
+    'c.x += c.body.vx * dt;',
+    'c.z += c.body.vz * dt;',
+    'c.body.x = c.x;',
+    'c.body.z = c.z;',
+    'c.body.vx *= drag;',
+    'c.body.vz *= drag;',
+    'c.tilt = Math.min(1.24, c.tilt + c.spin * dt);',
+    'c.spin *= Math.exp(-dt * 3);',
+    'c.root.position.set(c.x, meshGroundHeight(world, c.x, c.z) + 0.22 + curbs.contact(c.x, c.z), c.z);',
+    'if (speed > 0.5) c.root.rotation.y = Math.atan2(c.body.vx, c.body.vz);',
+    'c.root.rotation.x = c.tilt;',
+  ].map((line) => roadside.indexOf(line));
+  assert.ok(update.every((at, i) => at > 0 && (i === 0 || at > update[i - 1])) && update.at(-1) - update[0] < 1400, `roadside.js update moves its cones another way (${update})`);
+  assert.deepEqual([CONES.spinMost, CONES.spinPerSpeed, CONES.drag, CONES.tiltMost, CONES.spinFade, CONES.lift, CONES.turnAbove], [9, 1.1, 3.6, 1.24, 3, 0.22, 0.5]);
+  const mine = [
+    'function stepCones(contacts) {',
+    'const hit = contacts.find((h) => h.key === c.body.key);',
+    'Object.assign(c.body, bodyAfter(c.body, hit));',
+    'c.spin = Math.min(CONES.spinMost, Math.hypot(c.body.vx, c.body.vz) * CONES.spinPerSpeed);',
+    'const speed = Math.hypot(c.body.vx, c.body.vz), drag = speed > 0 ? Math.max(0, 1 - (CONES.drag * DT) / speed) : 0;',
+    'if (speed > 0.01) {',
+    'c.x += c.body.vx * DT;',
+    'c.z += c.body.vz * DT;',
+    'c.body.x = c.x;',
+    'c.body.z = c.z;',
+    'c.body.vx *= drag;',
+    'c.body.vz *= drag;',
+    'c.tilt = Math.min(CONES.tiltMost, c.tilt + c.spin * DT);',
+    'c.spin *= Math.exp(-DT * CONES.spinFade);',
+    'if (speed > CONES.turnAbove) c.turn = Math.atan2(c.body.vx, c.body.vz);',
+  ].map((line) => core.indexOf(line));
+  assert.ok(mine.every((at, i) => at > 0 && (i === 0 || at > mine[i - 1])), `the core's cones (${mine})`);
+  // (three.js turns an object by its Euler XYZ as Rx Ry Rz: the turn about the vertical first, then the tilt about the level x axis)
+  assert.ok(core.includes('const y = meshGroundHeight(world, c.x, c.z) + CONES.lift + curbs.contact(c.x, c.z);'));
+  assert.ok(core.includes('return { x: c.x, y: y + CONES.modelLift * Math.cos(c.tilt), z: c.z + CONES.modelLift * Math.sin(c.tilt), heading: -(c.turn + i * CONES.modelTurn) || 0, tilt: c.tilt };'));
+  assert.ok(!/c\.root\.rotation\.order|root\.rotation\.order/.test(roadside.slice(update[0], update.at(-1))), 'the cone\'s root keeps three.js\'s own order of turns');
+  // -- the car's tick steps them right after the props it broke, and a new drive stands them up
+  assert.ok(main.includes('const street = harborGrade.wrapRoadside(createRoadside(scene, route, world, curbs, roads));'));
+  assert.ok(main.includes('street.update(DT, contacts);') && main.includes('street.reset();'));
+  assert.ok(core.indexOf('stepCones(contacts);') > core.indexOf('breakables.update(contacts);\n    stepCones') - 1 && core.includes('breakables.update(contacts);\n    stepCones(contacts);'));
+  const reset = roadside.indexOf('function reset() {', update.at(-1));
+  for (const line of ['c.body.x = c.x = c.home.x;', 'c.body.z = c.z = c.home.z;', 'c.body.vx = c.body.vz = c.tilt = c.spin = 0;']) assert.ok(roadside.indexOf(line, reset) > reset && roadside.indexOf(line, reset) - reset < 260, line);
+  assert.ok(core.includes('c.body.x = c.x = c.home.x;') && core.includes('c.body.z = c.z = c.home.z;') && core.includes('c.body.vx = c.body.vz = c.tilt = c.spin = c.turn = 0;'));
+  assert.ok(core.includes('standCones();\n    if (view) { parkedView(true); kerbView(); coneView(); }'));
 });

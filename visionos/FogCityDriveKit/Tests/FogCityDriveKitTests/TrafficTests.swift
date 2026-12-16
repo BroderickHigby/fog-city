@@ -427,7 +427,12 @@ final class TrafficTests: XCTestCase {
             var here: [Int: DrivePose] = [:]
             for car in out.traffic {
                 here[car.index] = car.pose
-                if let was = last[car.index] { furthest = max(furthest, hypot(car.pose[.x] - was[.x], car.pose[.z] - was[.z])) }
+                if let was = last[car.index] {
+                    let moved = hypot(car.pose[.x] - was[.x], car.pose[.z] - was[.z])
+                    furthest = max(furthest, moved)
+                    // (a frame that waited on a slow host shows several ticks' way at once: half a metre a tick is 30 m/s)
+                    XCTAssertLessThan(moved, 1 + 0.5 * Double(out.ticks), "car \(car.index) between two frames, \(out.ticks) ticks apart")
+                }
                 XCTAssertLessThan(hypot(car.pose[.x] - out.frame[.x], car.pose[.z] - out.frame[.z]), 320, "car \(car.index) in sight of the cab")
             }
             last = here
@@ -436,6 +441,55 @@ final class TrafficTests: XCTestCase {
         print("threaded among traffic: \(frames) frames and \(ticks) ticks; a car moved at most \(String(format: "%.2f", furthest)) m between two frames")
         XCTAssertGreaterThanOrEqual(ticks, 240, "the game's thread ran")
         XCTAssertEqual(withCars, frames, "every frame has the traffic in sight")
-        XCTAssertLessThan(furthest, TrafficPoses.jumpM, "between two frames a car is only a little further along")
+    }
+
+    /// What the traffic costs a tick: each car round the cab runs the game's own traffic driver,
+    /// and in a race the rivals look out for them too. The headset has no JIT for an app's
+    /// JavaScriptCore, so the JIT-off line is the one to read (beside DriveCoreTests' and
+    /// RaceTests' lines for a quiet street).
+    func testATickAmongTrafficTiming() throws {
+        let jit = ProcessInfo.processInfo.environment["JSC_useJIT"] ?? "default"
+        func spread(_ times: [Double]) -> (median: Double, p99: Double) {
+            let sorted = times.sorted()
+            return (sorted[sorted.count / 2], sorted[sorted.count * 99 / 100])
+        }
+        // the street, the cab assisted at the middle pace
+        let core = try makeCore()
+        for _ in 0..<240 { core.step(.assist(cruise: 13.41, gas: 0, brake: 0, lane: 0)) }
+        _ = core.takeEvents()
+        var times: [Double] = []
+        var most = 0
+        for _ in 0..<1200 {
+            let t0 = DispatchTime.now().uptimeNanoseconds
+            core.step(.assist(cruise: 13.41, gas: 0, brake: 0, lane: 0))
+            _ = core.pose(alpha: 0.5, dt: 1.0 / 90.0)
+            let cars = core.trafficPoses()
+            _ = core.takeEvents()
+            times.append(Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6)
+            most = max(most, cars.count)
+        }
+        let street = spread(times)
+        print("JSC tick among traffic (JIT \(jit)): median \(String(format: "%.3f", street.median)) ms, p99 \(String(format: "%.3f", street.p99)) ms; at most \(most) cars in sight")
+        XCTAssertGreaterThan(most, 0)
+        XCTAssertLessThan(street.median, 1000.0 / 60.0, "a tick among traffic must at least fit a 60 Hz tick on this Mac")
+
+        // the opening race with the default field
+        let racing = try makeCore()
+        try racing.startRace(rivals: 3, seed: 1)
+        for _ in 0..<400 { racing.step(.driver()) }
+        _ = racing.takeEvents()
+        times = []
+        for _ in 0..<900 {
+            let t0 = DispatchTime.now().uptimeNanoseconds
+            racing.step(.driver())
+            _ = racing.pose(alpha: 0.5, dt: 1.0 / 90.0)
+            _ = racing.rivalPoses(alpha: 0.5)
+            _ = racing.trafficPoses()
+            _ = racing.takeEvents()
+            times.append(Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6)
+        }
+        let race = spread(times)
+        print("JSC race tick among traffic, 3 rivals (JIT \(jit)): median \(String(format: "%.3f", race.median)) ms, p99 \(String(format: "%.3f", race.p99)) ms")
+        XCTAssertEqual(racing.frame.racePhase, .racing)
     }
 }

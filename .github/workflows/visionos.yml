@@ -139,7 +139,7 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           JSC_useJIT: "false"
-        run: swift test --package-path visionos/FogCityDriveKit --filter "DriveCoreTests/testATickFitsWellInsideAFrame|RaceTests/testARaceTickTiming|RunnerTests/testATickDoesNotHoldTheThreadThatDraws" 2>&1 | grep -E "JSC tick|JSC race tick|drawing thread|passed|failed|error:" || true
+        run: swift test --package-path visionos/FogCityDriveKit --filter "DriveCoreTests/testATickFitsWellInsideAFrame|RaceTests/testARaceTickTiming|TrafficTests/testATickAmongTrafficTiming|RunnerTests/testATickDoesNotHoldTheThreadThatDraws" 2>&1 | grep -E "JSC tick|JSC race tick|drawing thread|passed|failed|error:" || true
       - name: Type-check the kit and the app against the visionOS SDK
         # The Intel image lists the visionOS SDK but has no visionOS destination, so compile with
         # swiftc directly: the kit as a module, then every app source against it.

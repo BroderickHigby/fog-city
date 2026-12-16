@@ -52,6 +52,10 @@ final class DriveSession {
     private var courseKerb: [Entity] = []
     /// The street's moving traffic, drawn where the drive has each car in sight.
     private var traffic: TrafficCars?
+    /// The work zone's cones by the start: the game's cone model, and one of it for each cone the
+    /// drive has told, placed as its "cone" events say (ConePose).
+    private var coneModel: Entity?
+    private var cones: [Int: Entity] = [:]
     private var vignetteEntity: Entity?
     private var fadeEntity: Entity?
     private var pauseCard: Entity?
@@ -266,6 +270,16 @@ final class DriveSession {
                     say("the scene has \(scene.cars) traffic cars and the drive runs \(info.cars.count): export the scene again")
                 }
                 await Task.yield()
+            }
+            // The work zone's cones: the game's cone model; the drive's events say where each one is.
+            if let scene = manifest.cones {
+                do {
+                    let tree = try builder.entity(for: FCMeshFile(contentsOf: dir.appendingPathComponent(scene.file)), name: "cone")
+                    tree.forEachModel { $0.components.set(GroundingShadowComponent(castsShadow: true)) }
+                    coneModel = tree
+                } catch {
+                    say("could not load the cone model \(scene.file): \(error)")
+                }
             }
             let tracks = manifest.audio.radio.map { dir.appendingPathComponent($0.file) }
             let sound = DriveAudio(chord: runner.sync { $0.core.humChord } ?? [], tracks: tracks)
@@ -529,6 +543,7 @@ final class DriveSession {
         knock(out.events.filter { $0.type == "knock" })
         parked?.apply(out.events)
         shoveKerb(out.events)
+        placeCones(out.events)
         for event in out.events {
             switch event.type {
             case "count": audio?.playChime(event.n ?? 1)
@@ -675,6 +690,26 @@ final class DriveSession {
             let axis = SIMD3<Float>(Float(event.nx ?? 0), 0, Float(event.nz ?? 0))
             let tilt = Float(event.tilt ?? 0)
             e.orientation = simd_length(axis) > 1e-6 ? simd_quatf(angle: tilt, axis: simd_normalize(axis)) : simd_quatf(angle: 0, axis: SIMD3(0, 1, 0))
+        }
+    }
+
+    /// The work zone's cones: each stands or lies where the drive last said (a new drive and the
+    /// race's grid say all three; a struck one is told every tick until it lies still). A cone's
+    /// model is made the first time the drive tells it.
+    private func placeCones(_ events: [DriveEvent]) {
+        guard let model = coneModel else { return }
+        for (index, pose) in ConePose.latest(events) {
+            let entity: Entity
+            if let made = cones[index] {
+                entity = made
+            } else {
+                entity = model.clone(recursive: true)
+                entity.name = "cone:\(index)"
+                lightFromSky(entity)
+                world.addChild(entity)
+                cones[index] = entity
+            }
+            entity.transform = Transform(matrix: pose.matrix)
         }
     }
 

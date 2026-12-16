@@ -546,3 +546,25 @@ test("the traffic's cars are the game's fleet: each family's middle file with it
   console.log(`# traffic: ${files} families' files; at most ${most} triangles at once (${cars} cars in sight)`);
   assert.ok(most > 10000 && most < 90000, `${most} triangles of traffic at once`);
 });
+
+test("the work zone's cone is the game's model, standing on its foot", async () => {
+  const { CONES } = await import('../core/drive-core.mjs');
+  const cones = fresh.scene.cones;
+  assert.equal(cones.source, 'public/models/traffic-cone.glb');
+  assert.ok(existsSync(new URL(cones.source, root)), 'the model roadside.js loads');
+  assert.equal(cones.count, CONES.at.length);
+  const mesh = readFCMesh(fresh.files.get(cones.file));
+  // (one mesh: its foot, the cone and the white band, on the model's own three materials)
+  assert.equal(mesh.header.nodes.length, 1);
+  assert.deepEqual(mesh.header.materials.map((m) => m.name), ['cone_base', 'cone_orange', 'cone_band_white']);
+  assert.equal(cones.triangles, mesh.header.nodes[0].parts.reduce((t, p) => t + p.indexCount / 3, 0));
+  let low = Infinity, high = -Infinity, wide = 0;
+  for (const part of mesh.header.nodes[0].parts) {
+    const { positions } = mesh.part(part);
+    for (let i = 0; i < positions.length; i += 3) { low = Math.min(low, positions[i + 1]); high = Math.max(high, positions[i + 1]); wide = Math.max(wide, Math.hypot(positions[i], positions[i + 2])); }
+  }
+  // (the core places the model's origin where the game places it: the foot on the road; its circle in the core is about its foot's)
+  assert.ok(Math.abs(low) < 1e-6 && high > 0.5 && high < 0.9, `from ${low} to ${high} m`);
+  assert.ok(wide > CONES.r && wide < CONES.r + 0.1, `its foot reaches ${wide.toFixed(3)} m, its circle ${CONES.r} m`);
+  console.log(`cone: ${cones.triangles} triangles, ${high.toFixed(2)} m tall, drawn ${cones.count} times`);
+});

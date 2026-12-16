@@ -29,7 +29,7 @@ import { meshGroundHeight, heightOnField } from '../../src/sim/world.ts';
 import { loadWorld } from '../../waterfront/world.mjs';
 import { buildMarkingMeshes, decodeJunction } from '../../src/render/street-markings.ts';
 import { curbGeometry, CURB_COLORS } from '../../waterfront/curbs.mjs';
-import { createDriveCore, CONTACT_CLIPS, SYNTH_CLIPS } from '../core/drive-core.mjs';
+import { createDriveCore, CONTACT_CLIPS, SYNTH_CLIPS, CONES } from '../core/drive-core.mjs';
 import { addRoadMarkings } from '../../waterfront/markings.js';
 import { clipStripes } from '../../waterfront/embarcadero/markings.js';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
@@ -47,6 +47,8 @@ export const SCENE_DIR = (id) => new URL(`visionos/FogCityVision/Resources/Scene
 export const SCENE_FORMAT = 'fog-city-vision-scene';
 export const SCENE_FORMAT_VERSION = 1;
 const CAB_MODEL = 'waterfront/assets/cab/cab-open.glb';
+/** The work zone's cone (waterfront/roadside.js: the textured model that replaces its three primitive cones). */
+const CONE_MODEL = 'public/models/traffic-cone.glb';
 /**
  * A rival's car as the web game draws the race's field (waterfront/race/field-game.js, a browser file:
  * the drift guard test reads these lines there): the street fleet's model of its family (the taxi
@@ -1049,6 +1051,14 @@ export async function exportScene(id = 'embarcadero') {
     files.set(file, bytes);
     audio.contact[clip] = file;
   }
+  // The work zone's cones (drive-core.mjs CONES): the game's cone model whole, as roadside.js
+  // clones it for each; the core's 'cone' events say where each one is.
+  const coneModel = await readModel(CONE_MODEL);
+  files.set('traffic-cone.fcm', writeFCMesh({ ...coneModel, meta: { kind: 'cone' } }));
+  const cones = {
+    file: 'traffic-cone.fcm', source: CONE_MODEL, count: CONES.at.length,
+    triangles: coneModel.nodes.reduce((sum, n) => sum + n.parts.reduce((t, q) => t + q.indices.length / 3, 0), 0),
+  };
   // Street props (the core's obstacles, which it may topple) on the game's ground
   const world = restoreWorld(slice);
   const props = slice.props.map((p) => ({ id: p.id, kind: p.kind, x: p.x, y: round(meshGroundHeight(world, p.x, p.z) ?? 0, 3), z: p.z, ...(p.height ? { height: p.height } : {}) }));
@@ -1080,6 +1090,7 @@ export async function exportScene(id = 'embarcadero') {
     props,
     parked,
     traffic: trafficView,
+    cones,
     race: raceView,
     files: hashes,
   };

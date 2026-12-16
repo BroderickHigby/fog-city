@@ -302,9 +302,26 @@ Only rendering, head tracking, comfort and native input live in Swift.
   street (25 cars at most over the race), cars on side streets stay and give way to every
   racing car, the rivals see the street's cars 95 m ahead, and the race's end or a new drive
   puts every car back where it was. The race is won in the same 1:54.7 with and without the
-  traffic, and no car is struck. Not carried yet: the lamps the game lights on each car (brake
-  lights, headlights at dusk), the close-up model within 25 m (the middle one is drawn, as for
-  the parked cars), and people, so nothing waits at a crossing for someone on foot.
+  traffic, and no car is struck. With vehicles on the street the race also counts them as the
+  game does (`race/index.js` `filter` and `nearBodies`, mirrored in `race-session.mjs`): a
+  parked or moving car passed with under 0.9 m to spare is a near miss (NOS +5; never a kerb
+  car, every street is lined with them), and for the 1.5 s after a put-back the player's car
+  goes through other cars instead of being stood inside one. Not carried yet: the lamps the
+  game lights on each car (brake lights, headlights at dusk), the close-up model within 25 m
+  (the middle one is drawn, as for the parked cars), and people, so nothing waits at a crossing
+  for someone on foot.
+- **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
+  45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`): 3.6 kg
+  each, sent skidding by the car through the game's own collision (`src/sim/car.ts`
+  `bodyAfter`), slowing by 3.6 m/s each second, tipping over as they go and lying where they
+  stop until a new drive. Those lines are in the game's scene code, so the core mirrors them
+  number for number under a drift guard (`CONES` in `drive-core.mjs`): the cab and the race's
+  rivals meet them as the roadside's `nearby` gives them, only the player's car moves them,
+  and a strike is heard as the game's synthesised knock. A "cone" event says where each one
+  is (a new drive and the race's grid tell all three; a struck one every tick until it lies
+  still), and the app draws the game's cone model (`public/models/traffic-cone.glb`, 346
+  triangles, exported as `traffic-cone.fcm`) turned and tipped as the game turns it
+  (`ConePose`). Neither reference drive touches them.
 - **Credits.** The launcher shows the map notice the web game's menu always shows ("Map data
   © OpenStreetMap contributors (ODbL)") and a Credits button. The list behind it is the game's
   own: `tools/credits.mjs` runs the menu's renderer (`waterfront/credits/render.mjs`) over the
@@ -493,6 +510,17 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     finish's stop; and a cab nosed into a wall stood back on its lane as `recovery.mjs` does
     it, while a cab held on the player's brake is left alone. A drift guard holds `main.js`'s
     tour-mode lines against the core's.
+  - the race among street vehicles (`traffic.spec-node.mjs`): a car 0.5 m beside the racing
+    cab is a near miss once in four seconds and a kerb car is none; after a put-back only a
+    person, a wall and a prop that breaks are in the car's way for the race's 90 ticks of
+    grace, then every car again;
+  - the work zone's cones (`cones.spec-node.mjs`): the three stand where `roadside.js` stands
+    them on the game's whole city, on the carriageway 0.65 m from the kerb; a new drive and
+    the race's grid tell them; the cab driven along the kerb sends the first 17.7 m, losing
+    0.04 m/s itself, the cone told every tick, tipping to 1.24 rad, slowing by exactly
+    3.6 m/s each second once free, heard as the game's knock, and stood up again by a new
+    drive; the bundle tells the same. `scene.spec-node.mjs` holds the cone's model (one mesh
+    on its foot, 0.71 m tall), and a drift guard `roadside.js`'s lines.
 - **Hosted Intel Mac** (macOS 26 and macOS 15, two jobs, so that either image GitHub hands
   out compiles the Swift): `swift test` of FogCityDriveKit without RealityKit, a
   JIT-off timing run, and a type-check of the kit and the app against the visionOS SDK. The
@@ -564,9 +592,10 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
 
 ### Results so far (Dec 15, 2026)
 
-- Node checks: 117 of 117 pass with the whole opening course, the contact sounds, the sign's
+- Node checks: 123 of 123 pass with the whole opening course, the contact sounds, the sign's
   knock, the credits, the game's own street props, the street's furnishings, the kerb-parked
-  cars, the neighbourhood's kerb cars and the traffic in the core; every export is fresh. With
+  cars, the neighbourhood's kerb cars, the traffic and the work zone's cones in the core; every
+  export is fresh. With
   the neighbourhood's 1,123 kerb cars standing, the race runs to its line with its street clear and no kerb car
   shoved, and the assisted drive is the bare drive to route metre 4,841, touches no kerb car
   and stops beside the row parked at the finish. On the
@@ -601,9 +630,23 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   pass again, 3 skipped, and the type-check passes. (That run's Mac was a slow one: with the
   JIT off a free tick was median 2.6 ms and a race tick 15.7 ms with 3 rivals, about twice the
   run before it on the same code path.)
-- The traffic in the headset (the Swift that draws it, the kit's `TrafficTests` and the
-  dashboard's wait) was written after that run and, like the rest, read rather than compiled
-  here; its tests' numbers are Node's through the same bridge calls.
+- Hosted Intel Mac (macos-15-intel, Xcode 26.3), at commit b9bbc60, 01:06 to 01:18 UTC on
+  Dec 16: the traffic in the headset compiled first time (the Swift that draws it, the kit's
+  `TrafficTests`, the dashboard's wait), the kit's 91 tests pass, 3 skipped, and the
+  type-check of the kit and every app source against the visionOS SDK passes. The 9,000-tick
+  assisted drive among traffic replays in Apple's JavaScriptCore identical to Node's: no
+  tick differs, the worst position difference is under a picometre, the cab stands at the same
+  red light for the same 340 ticks from tick 6,286, with 12 cars in sight at most and 28 in
+  all. On the game's own thread a traffic car moved at most 1.28 m between two drawn frames.
+  With the JIT off on that Mac (a quiet street, as these tests run): a free tick median
+  1.1 ms, a race tick 9.5 ms with 3 rivals and 18.8 ms with 7. The tick's cost with traffic
+  on that Mac is timed from the next push (`TrafficTests/testATickAmongTrafficTiming`).
+- The other Intel Mac of that run (macos-26-intel) compiled the same and passed 90 of the 91:
+  one older test of the game's thread gave a race half a second to begin and that Mac took
+  longer. The test now waits for the restart it asked for, as the others wait for counts.
+- The cones, the race's near misses of street vehicles and its grace after a put-back were
+  written after that run: their Swift (`ConePose`, `ConeTests`, the session's `placeCones`) is
+  read rather than compiled here, its tests' numbers Node's through the same bridge calls.
 - The older Mac results below are from the course as it was cut at Pier 39.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
   VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped
@@ -717,6 +760,9 @@ The cloud cannot measure or judge these:
     look stepped: say if it does (the app could draw it between two ticks, as it does the
     cars). A knock builds one mesh again as for a prop, now up to 81,000 triangles where a
     chunk holds many bins (a bin's far model is 1,700 triangles): watch the frame time there.
+    The three cones by the kerb just past the start (on the right, 40 m on) have never been
+    seen at all: that each stands on the road, slides and tips over when struck and lies where
+    it stops, and whether its one pose a tick looks steppy as it skids.
 
 ## Street scenery from the running game
 
@@ -845,12 +891,13 @@ without head or brake lights.
 These are wired in the web game's scene code rather than in shared modules, so the slice does
 not have them yet: the F-line median and streetcar contact, the Ferry Building forecourt
 apron's tyre height, pier decks, side-street kerbs off the route, the rest of the street's
-furniture (the furniture kit's benches, racks, planters, cabinets and bus shelters, the cafe
-tables and chairs, hydrants and bike-share docks are drawn, from the scenery capture, but the
-taxi drives through them, where in the web game the kit's light things are knocked about like
-the bins and its heavy ones stop the car; the three work-zone cones the game stands just ahead
-of the grid are not drawn at all), the traffic's lamps and its close-up models, the cars the
-game stands in car parks, the whole
+furniture (the cafe tables and chairs are drawn, from the scenery capture, but the taxi drives
+through them, where the web game knocks them about like the bins; so are the furniture kit's
+two seats at Pier 17 and three bike racks at Pier 19, 28 m and 15 m from the route's line on
+the piers' aprons: every other piece of that kit, its planters, cabinets and bus shelter among
+them, stands on Marina Boulevard past this course's finish; hydrants and bike-share docks are
+in no car's way in the web game either), the traffic's lamps and its close-up models, the
+cars the game stands in car parks, the whole
 fleet models it swaps in for the kerb cars nearest the player and those cars' lighter far form,
 the driver seated in one of the Marina's two show cars, people (a shoved parked car stops
 short of anyone near it in the game; this street has no one yet), driving into the water, night

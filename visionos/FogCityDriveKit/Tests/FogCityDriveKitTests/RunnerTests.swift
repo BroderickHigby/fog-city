@@ -309,10 +309,13 @@ final class RunnerTests: XCTestCase {
         XCTAssertEqual(runner.calibration, RigCalibration.from(head: moved))
 
         // a race: the drive begins again once, behind a black fade, and the display has the new race
+        // (waited for by what is drawn, not by the clock: a hosted Mac's game thread can take over half a second to make a race)
         var restarts = 0, black = 0.0
-        draw(runner, seconds: 0.5, inputs: inputs, commands: [.start(.race(rivals: 1, seed: 3))]) { out in
-            if out.restarted { restarts += 1; black = out.fade }
+        let raceBegun = Enough()
+        draw(runner, seconds: 20, inputs: inputs, commands: [.start(.race(rivals: 1, seed: 3))], stop: raceBegun) { out in
+            if out.restarted { restarts += 1; black = out.fade; raceBegun.reached = true }
         }
+        draw(runner, seconds: 0.3, inputs: inputs) { out in if out.restarted { restarts += 1 } }
         XCTAssertEqual(restarts, 1)
         XCTAssertGreaterThan(black, 0.9)
         XCTAssertEqual(runner.plan, .race(rivals: 1, seed: 3))
@@ -320,7 +323,12 @@ final class RunnerTests: XCTestCase {
         XCTAssertEqual(runner.rivals.count, 1)
         restarts = 0
         var cruising: DriveFrame?
-        draw(runner, seconds: 0.5, inputs: inputs, commands: [.start(.cruise)]) { out in
+        let cruiseBegun = Enough()
+        draw(runner, seconds: 20, inputs: inputs, commands: [.start(.cruise)], stop: cruiseBegun) { out in
+            if out.restarted { restarts += 1; cruiseBegun.reached = true }
+            cruising = out.frame
+        }
+        draw(runner, seconds: 0.3, inputs: inputs) { out in
             if out.restarted { restarts += 1 }
             cruising = out.frame
         }

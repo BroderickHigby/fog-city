@@ -23,6 +23,8 @@ import { placeVehicle } from '../../waterfront/vehicle-ground.mjs';
 import { fleetTier } from '../../waterfront/fleet-tiers.mjs';
 import { STREET_COLORS } from '../../waterfront/fleet-colors.mjs';
 import { leavesForRace } from '../../waterfront/race/race-traffic.mjs';
+import { NEAR_MISS } from '../../waterfront/race/boost.mjs';
+import { RESPAWN } from '../../waterfront/race/course.mjs';
 import { runDrive } from './representative-drive.mjs';
 import { namedParked, parkedIds } from './parked-events.mjs';
 import { sliceText, slice, city, wholeCity, snap } from './traffic-city.mjs';
@@ -371,4 +373,41 @@ test('the opening race keeps the street\'s traffic off its course as the game\'s
   assert.equal(core.hiddenTraffic(), 0);
   assert.equal(JSON.stringify(core.traffic.vehicles.map(snap)), start);
   console.log(`race among traffic: ${race.rivals.length} rivals, ${crossed.title} in ${crossed.clock}; at most ${hiddenMost} traffic cars stood aside, none on the street for more than ${longest} ticks, none struck`);
+});
+
+test('in a race a street vehicle passed closely is a near miss and a put-back lets the car through other cars for its grace, as race/index.js counts and filters them', () => {
+  const core = createDriveCore(sliceText, { traffic: true });
+  core.startRace({ rivals: 3, seed: 7 });
+  let frame = core.frame();
+  // (to racing pace on the course's first straight)
+  for (let tick = 0; tick < 60 * 20 && !(frame.racePhase === 2 && frame.speed > NEAR_MISS.minSpeed + 3); tick++) { frame = core.stepRaceDriver({ boost: true }); core.takeEvents(); }
+  assert.ok(frame.racePhase === 2 && frame.speed > NEAR_MISS.minSpeed + 3, `racing at ${frame.speed.toFixed(1)} m/s`);
+  // What stands near the car, as main.js lists it for the car's step: a vehicle, a kerb car, a person, a wall's circle, a lamp that breaks.
+  const beside = (key, side) => {
+    const x = frame.x + Math.cos(frame.heading) * side, z = frame.z + Math.sin(frame.heading) * side;
+    return { x, z, r: 1, body: { key, x, z, vx: 0, vz: 0, mass: 1400, box: { heading: frame.heading, hl: 2.2, hw: 0.9 } } };
+  };
+  // (0.5 m between the bodies: the cab's half width 0.95, the other's 0.9)
+  const vehicle = beside('traffic-test', 2.35), kerb = beside('kerb-9999', -2.35);
+  const person = { x: frame.x, z: frame.z + 30, r: 0.3, person: true, body: { key: 'someone' } }, wall = { x: frame.x + 40, z: frame.z, r: 1 };
+  const lamp = { x: frame.x - 40, z: frame.z, r: 0.16, body: { key: 'lamp-test', breakSpeed: 4, mass: 90 } };
+  const list = [vehicle, kerb, person, wall, lamp];
+  assert.equal(core.race.filter(list), list, 'every one of them is in the car\'s way while it races');
+  frame = core.stepRaceDriver({ boost: true });
+  const near = core.takeEvents().filter((e) => e.type === 'near-miss');
+  assert.deepEqual(near.map((e) => e.key), ['traffic-test'], 'the vehicle counts, the kerb car beside it does not');
+  // (once in four seconds a vehicle: the same car a tick later is no second near miss)
+  core.race.filter([beside('traffic-test', 2.35)]);
+  frame = core.stepRaceDriver({ boost: true });
+  assert.deepEqual(core.takeEvents().filter((e) => e.type === 'near-miss'), []);
+  // The put-back: for its grace only the person, the wall and the lamp are in the car's way.
+  core.recover();
+  assert.ok(core.takeEvents().some((e) => e.type === 'recover'));
+  assert.equal(core.frame().raceGrace, 1);
+  assert.deepEqual(core.race.filter(list), [person, wall, lamp]);
+  let through = 0;
+  for (let tick = 0; tick < RESPAWN.graceTicks + 5 && core.frame().raceGrace === 1; tick++) { core.stepRaceDriver({ boost: true }); core.takeEvents(); through++; }
+  assert.ok(through >= RESPAWN.graceTicks - 1 && through <= RESPAWN.graceTicks, `the grace ran ${through} ticks`);
+  assert.equal(core.race.filter(list), list, 'solid again after it');
+  console.log(`race among street vehicles: a near miss of a car 0.5 m off at ${frame.speed.toFixed(1)} m/s, none of a kerb car; after a put-back other cars are passed through for ${through} ticks`);
 });
