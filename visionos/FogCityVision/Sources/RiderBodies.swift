@@ -1,5 +1,6 @@
 import Foundation
 import RealityKit
+import simd
 import FogCityDriveKit
 
 /// The bodies the game seats (waterfront/occupants RIDER_FILES), one file a body
@@ -7,9 +8,26 @@ import FogCityDriveKit
 /// kept: the fare's rider in the cab's curbside seat (node `rider`) and the F line's riders seated
 /// and standing in its cars (nodes `streetcar-seated` and `streetcar-standing`) are clones of its
 /// nodes, sharing its meshes and pictures. The cab's rider can be skinned instead (skinned), so
-/// that its head turns as the game's seated rider looks about.
+/// that its head turns as the game's seated rider looks about, and the whole body moves as the
+/// game's boarding moves it getting into and out of the cab.
 @MainActor
 final class RiderBodies {
+    /// A body skinned by its skin file, its joints as the entity names them.
+    struct Skinned {
+        let entity: ModelEntity
+        /// The joint the seated rider looks about with, and the entity's index for it.
+        let look: SkinFile.Look
+        let joint: Int
+        /// The entity's joint for each of the skin's joints, in the skin's order.
+        let joints: [Int]
+        /// The skin's joints with no parent (their places are in the frame the skin is drawn in).
+        let tops: Set<Int>
+        /// The entity's joints as made: the seated pose the skin was taken in.
+        let rests: [Transform]
+        /// From the frame the skin is drawn in (the cab's sprung body) to the entity's own.
+        let unplace: simd_float4x4
+    }
+
     private let scene: SceneManifest.Rider
     private let dir: URL
     private let light: (Entity) -> Void
@@ -37,9 +55,9 @@ final class RiderBodies {
     }
 
     /// Body `i`'s node `name` skinned (its skin file, `rider-<body>.skin`: SkinFile), not yet in
-    /// any scene, with the joint its look turns as the entity's `jointTransforms` name it; nil if
-    /// the body has no skin or it cannot be made (then the posed node is drawn as it is).
-    func skinned(_ i: Int, _ name: String) -> (entity: ModelEntity, look: SkinFile.Look, joint: Int)? {
+    /// any scene, with its joints as the entity's `jointTransforms` name them; nil if the body has
+    /// no skin or it cannot be made (then the posed node is drawn as it is).
+    func skinned(_ i: Int, _ name: String) -> Skinned? {
         guard scene.bodies.indices.contains(i), let skinName = scene.bodies[i].skin else { return nil }
         do {
             let file = try FCMeshFile(contentsOf: dir.appendingPathComponent(scene.bodies[i].file))
@@ -52,13 +70,25 @@ final class RiderBodies {
             entity.transform = Transform(matrix: node.transform)
             // (the entity's joints by its own names: RealityKit may give a joint's name with its path)
             let names = entity.jointNames
-            guard let joint = names.firstIndex(where: { $0 == look.name || $0.hasSuffix("/" + look.name) })
-                ?? (names.count == skin.header.joints.count ? look.joint : nil) else {
+            let at = { (name: String, k: Int) -> Int? in
+                names.firstIndex(where: { $0 == name || $0.hasSuffix("/" + name) }) ?? (names.count == skin.header.joints.count ? k : nil)
+            }
+            guard let joint = at(look.name, look.joint) else {
                 say("the rider's body \(scene.bodies[i].file) has no joint \(look.name) to look about with")
                 return nil
             }
+            var joints: [Int] = []
+            for (k, j) in skin.header.joints.enumerated() {
+                guard let e = at(j.name, k) else {
+                    say("the rider's body \(scene.bodies[i].file) has no joint \(j.name)")
+                    return nil
+                }
+                joints.append(e)
+            }
+            let tops = Set(skin.header.joints.indices.filter { skin.header.joints[$0].parent < 0 })
             light(entity)
-            return (entity, look, joint)
+            return Skinned(entity: entity, look: look, joint: joint, joints: joints, tops: tops, rests: entity.jointTransforms,
+                           unplace: node.transform.inverse)
         } catch {
             say("could not skin the rider's body \(scene.bodies[i].file): \(error)")
             return nil

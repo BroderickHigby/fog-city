@@ -105,6 +105,21 @@ export function createBridge(sliceText, options = {}) {
      */
     nearPoses: () => core.nearPacked(),
     /**
+     * The fare's rider getting into and out of the cab as the game draws it, from the record (the
+     * text of scene.json boarding.file, tools/game-boarding.mjs; '' for none: the rider then shows
+     * only seated): the game's own boarding (waterfront/boarding) poses the body the game seats
+     * (drive-core.mjs boardingRecord). Returns how many bodies the record has.
+     */
+    boarding: (text) => core.boardingRecord(text ? String(text) : null),
+    /**
+     * The boarding after the last tick (drive-core.mjs boardingPacked; core/boarding.mjs
+     * BOARDING_ROW): the body (its place in the record's bodies), the motion (1 board, 2 alight,
+     * 3 vault, 4 vault-out), its time (s), how many joints follow, then each joint of the rider's
+     * skin: position, turn (x, y, z, w) and scale in its parent's frame, the top joint in the cab's
+     * sprung body's frame. Empty while no one is getting in or out.
+     */
+    boardingPose: () => core.boardingPacked(),
+    /**
      * The promenade's animals after the last tick (drive-core.mjs animalsPacked, ANIMAL_ROW each):
      * the dogs its dog walkers lead, then the pigeons of the Ferry Building's plaza, each kind all
      * while any of it is within the view's reach of the cab: kind (0 dog, 1 pigeon), key, x, y, z,

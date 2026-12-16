@@ -1571,8 +1571,8 @@ test('the taxi shift still books, drives, settles and words a fare as main.js, i
   const index = read('waterfront/promenade/index.js');
   has(index, "holdCab(){const p=state.passenger;return !!p&&(p.state==='approaching'||p.state==='boarding'||p.state==='exiting');},");
   has(session, "const holdCab = () => { const p = crowd()?.passenger; return !!p && (p.state === 'approaching' || p.state === 'boarding' || p.state === 'exiting'); };");
-  has(index, "const t=p.state==='boarding'?p.boardT:p.state==='exiting'?p.exitT:null;\n      return {id:p.id,tripId:p.tripId,state:p.state,entryMode:state.convertible?'vault':'board',exitMode:state.vaultExit?'vault-out':'alight',x:p.x,z:p.z,visible:p.visible,t,");
-  has(session, "return { id: p.id, tripId: p.tripId, state: p.state, entryMode: state.convertible ? 'vault' : 'board', exitMode: state.vaultExit ? 'vault-out' : 'alight', x: p.x, z: p.z, visible: p.visible, t };");
+  has(index, "const t=p.state==='boarding'?p.boardT:p.state==='exiting'?p.exitT:null;\n      return {id:p.id,tripId:p.tripId,state:p.state,entryMode:state.convertible?'vault':'board',exitMode:state.vaultExit?'vault-out':'alight',x:p.x,z:p.z,visible:p.visible,t,y:t===null?undefined:state.surface(p.x,p.z,p.base)};");
+  has(session, "return { id: p.id, tripId: p.tripId, state: p.state, entryMode: state.convertible ? 'vault' : 'board', exitMode: state.vaultExit ? 'vault-out' : 'alight', x: p.x, z: p.z, visible: p.visible, t, y: t === null ? undefined : state.surface(p.x, p.z, p.base) };");
   has(index, 'localHail(car,canStop,guided=false){return localHail(state,car,canStop,guided);},');
 
   // -- every tenth of a second: who is hailing near a driver with no ride
@@ -3189,7 +3189,7 @@ test('the fare\'s rider still looks about as seat-pose.mjs and occupants/index.j
   inOrder(occupants, ['if(shown!==body&&!claimed)body.rig.time=0;', 'body.root.visible=true;if(!claimed)pose(body.rig,0,dt);'], 'occupants/index.js (update)');
   inOrder(occupants, ['c.rig.time=0;pose(c.rig,0,0);'], 'occupants/index.js (releaseRider)');
   // -- the app: as the game counts them
-  inOrder(rider, ['if want != shown {', 'seated = 0', 'guard let shown, let head = heads[shown], let look = scene.look else { return }', 'seated += max(0, dt)',
+  inOrder(rider, ['if seatWants != seat { seat = seatWants; seated = 0 }', 'guard lookAbout, let head = skins[shown], let look = scene.look else { return }', 'seated += max(0, dt)',
     'let q = SkinFile.turn(head.look, angle: look.angle(at: seated))'], 'CabRider.swift');
   inOrder(kit, ['return simd_quatd(angle: angle, axis: simd_normalize(SIMD3(look.axis[0], look.axis[1], look.axis[2]))) * rest'], 'SkinFile.swift (turn)');
   assert.deepEqual(missed, [], 'lines of the game or the app that have moved');
@@ -3269,4 +3269,50 @@ test('the nearest people are still chosen, played, lifted and turned as view.js,
   inOrder(app, ['person.entity.transform = Transform(scale: SIMD3(repeating: 1), rotation: simd_quatf(angle: Float(-pose.yaw), axis: SIMD3(0, 1, 0)),'], 'NearPeople.swift (the root)');
   inOrder(loop, ['if let poser = nearPoser { nearBefore = nearNow; nearNow = poser.pose(core.nearPoses()) }'], 'DriveLoop.swift (posed each tick)');
   assert.deepEqual(missed, [], 'lines of the game or of three.js that have moved');
+});
+
+test('the fare\'s rider still gets in and out as main.js, vehicle.js, boarding/index.js and the occupants have it', () => {
+  const main = read('waterfront/main.js'), vehicle = read('waterfront/vehicle.js'), boarding = read('waterfront/boarding/index.js');
+  const occupants = read('waterfront/occupants/index.js'), door = read('waterfront/passenger-door.mjs'), crowd = read('waterfront/promenade/crowd.mjs');
+  const mirror = read('visionos/core/boarding.mjs'), core = read('visionos/core/drive-core.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- main.js: the step swings the fare's door before the crowd moves; the frame draws the cab, then the boarding
+  inOrder(main, ['const doorEvent = door.step(rider);', 'promenade?.step(car,riding && fare ? {...fare, phase:\'paused\'} : fare,door.fraction,cab.boardPoint,guests,walking.player);'], 'main.js (step)');
+  inOrder(main, ['} else cab.update(rendered.car, rendered.suspension, dt, braking, door.fraction);', 'const rider = promenade?.passenger();', 'cab.boarding.update(dt, {',
+    "id:rider?.id, mode:rider?.state==='boarding'?rider.entryMode:rider?.state==='exiting'?rider.exitMode:null,",
+    't:rider?.t ?? 0, groundY:rider?.y, handoff:promenade?.group.userData.passengerHandoff,'], 'main.js (frame)');
+  // -- vehicle.js: the occupants hang in the sprung body; the door the hand follows; the body placed with the crossing's drop
+  inOrder(vehicle, ['body.add(occupants.group);', "const door = model.getObjectByName(cabin.frontRight ? 'door_FR' : 'door_RR');", 'const boarding = createBoarding({ occupants, door });',
+    'const crossingDrop=.172*crossingBlend(c.x,c.z);', 'const pose = placeVehicle(chassis, body, c, susp, landingPlane ? null : vehicleSurface, .205 - crossingDrop);',
+    'if (door) door.rotation.y = door.userData.openAngle * doorFraction;'], 'vehicle.js');
+  // -- the boarding: what it reads of the occupants and the door, and the walker's blends the core leaves out
+  inOrder(boarding, ['if (door && Number.isFinite(door.rotation.y)) return door.rotation.y / DOOR.openAngle;', 'return doorFor(mode, t) ?? 0;'], 'boarding/index.js (the door)');
+  inOrder(boarding, ['update(dt, { id = null, mode = null, t = 0, groundY, handoff = null } = {}) {', 'if (!mode || id == null) { release(); return; }',
+    'if (claimed && (claimedId !== id || claimedMode !== mode)) release();', 'const parent = occupants.group;', 'groundFrame(parent, groundY, G);',
+    'const body = occupants.claimRider(id);', 'if (!body) return;', 'rig = createRiderRig(body.root, body.poses);', 'const last = handoff?.lastWalker(id);',
+    '} else if (handoff) {', 'const time = Math.max(0, t);', 'const fromW = from ? 1 - smooth(time / BLEND_IN_S) : 0;'], 'boarding/index.js (update)');
+  inOrder(occupants, ['export function riderFileFor(id){return RIDER_FILES[characterFor(id,RIDER_FILES.length)];}', 'return {root:claimed.root,mesh:claimed.mesh,poses:claimed.poses,file:claimed.file};'], 'occupants/index.js');
+  inOrder(door, ['fraction = doorFor(mode, time) ?? 0;'], 'passenger-door.mjs');
+  // (the walker is hidden while the boarding has the body)
+  inOrder(crowd, ["p.state='boarding';p.boardT=0;p.visible=false;"], 'promenade/crowd.mjs');
+  // -- the mirror
+  inOrder(mirror, ['door.rotation.y = door.userData.openAngle * doorFraction;', "const mode = passenger?.state === 'boarding' ? passenger.entryMode : passenger?.state === 'exiting' ? passenger.exitMode : null;",
+    'if (mode && car) placeVehicle(chassis, sprung, car, suspension, null, drawLift(car));', 'boarding.update(0, { id: passenger?.id, mode, t: passenger?.t ?? 0, groundY: passenger?.y, handoff: null });'], 'core/boarding.mjs');
+  inOrder(mirror, ['const drawLift = (c) => 0.205 - 0.172 * crossingBlend(c.x, c.z);'], 'core/boarding.mjs (the lift)');
+  inOrder(core, ['fileFor: (id) => RIDER_FILES[characterFor(id, RIDER_FILES.length)],', 'if (crowd && nearBodies) stepNear();',
+    'if (boarding) boarding.step(shift && crowd ? shift.rider() : null, car, suspension, shift ? shift.door : 0);'], 'drive-core.mjs');
+  // -- the app: read each tick, the top joint from the cab body's frame into the entity's
+  const loop = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveLoop.swift'), rider = read('visionos/FogCityVision/Sources/CabRider.swift');
+  inOrder(loop, ['if posesBoarding { boardingBefore = boardingNow; boardingNow = core.boardingPose() }', 'boarding = BoardingPose.between(boardingBefore, boardingNow, alpha)'], 'DriveLoop.swift');
+  inOrder(rider, ['skin.entity.jointTransforms = skin.rests', 'if skin.tops.contains(k) { place = Transform(matrix: skin.unplace * place.matrix) }'], 'CabRider.swift');
+  assert.deepEqual(missed, [], 'lines of the game that have moved');
 });

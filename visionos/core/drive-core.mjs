@@ -75,6 +75,8 @@ import { createAirTaxis, AIR_TAXI_ROW, AIR_TAXIS_VIEW } from './air-taxis.mjs';
 import { createSliceArt, ART_LEVELS, ART_REACH_M, LOOP_REACH } from './public-art.mjs';
 import { createSouthContacts, stallContacts, STALLS } from './south-contacts.mjs';
 import { createNearBodies, NEAR_VIEW, NEAR_ROW, NEAR_PLAY } from './near-bodies.mjs';
+import { createSliceBoarding } from './boarding.mjs';
+import { RIDER_FILES } from '../../waterfront/occupants/roster.mjs';
 import { leapDrawOffset } from '../../src/render/human-motion.ts';
 import { buildAlignment, frameLocal as railFrameLocal } from '../../waterfront/streetcar/alignment.mjs';
 import { LAYOUT as RAIL_LAYOUT, SPEC as RAIL_SPEC, SERVICE as RAIL_SERVICE } from '../../waterfront/streetcar/layout.mjs';
@@ -86,7 +88,7 @@ import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { restoreFans, createFanStand, FAN_CARD, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from './fans.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 36;
+export const CORE_VERSION = 37;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -892,6 +894,10 @@ export function createDriveCore(source, options = {}) {
   // everyone as a figure. (A test may give the game's own bodies in `options.nearGame`, to run the
   // same choices on the real bones.)
   let nearRecord = options.nearBodies ?? null, nearBodies = null;
+  // The fare's rider getting into and out of the cab (core/boarding.mjs, the game's boarding on
+  // the bodies the game seats): made from the record (tools/game-boarding.mjs, the scene's
+  // `boarding.file`), or null with none.
+  let boarding = null;
   /**
    * The crowd's guests, everyone else on foot (main.js
    * `guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people())`):
@@ -1182,6 +1188,21 @@ export function createDriveCore(source, options = {}) {
     nearRecord = given == null ? null : typeof given === 'string' ? JSON.parse(given) : given;
     nearBodies = crowd && nearRecord ? createNearBodies(nearRecord, options.nearGame) : null;
     return nearRecord?.bodies?.length ?? 0;
+  }
+  /**
+   * The boarding's record (tools/game-boarding.mjs gameBoarding, as an object or JSON text), or null
+   * for none: the fare's rider then shows only seated. Returns how many bodies it has (0 for none).
+   */
+  function boardingRecord(given) {
+    boarding = given == null ? null : createSliceBoarding(typeof given === 'string' ? JSON.parse(given) : given, {
+      // (waterfront/occupants riderFileFor: `RIDER_FILES[characterFor(id,RIDER_FILES.length)]`)
+      fileFor: (id) => RIDER_FILES[characterFor(id, RIDER_FILES.length)],
+    });
+    return boarding?.bodies ?? 0;
+  }
+  /** The fare's rider's boarding after the last tick (core/boarding.mjs BOARDING_ROW), or none. */
+  function boardingPacked() {
+    return boarding ? Float64Array.from(boarding.packed(), (n) => finite(n)) : new Float64Array(0);
   }
   function peoplePacked() {
     const out = [];
@@ -1618,6 +1639,8 @@ export function createDriveCore(source, options = {}) {
     animals = crowd ? createAnimals(crowd) : null;
     // (and the near bodies, none drawn yet: the view's are kept across a restart, a new drive's start afresh here)
     nearBodies = crowd && nearRecord ? createNearBodies(nearRecord, options.nearGame) : null;
+    // (and no one getting in or out: the boarding lets its body go)
+    boarding?.step(null, car, suspension);
     // (the people at the crosswalks start over: main.js restart, crossings.reset; made once, with the
     // people they walk among, and on the drive's signals, so only among the traffic)
     if (crosswalksOf !== people) {
@@ -2024,6 +2047,10 @@ export function createDriveCore(source, options = {}) {
     // (view.js render, its near tier: the people nearest its camera drawn as the game's skinned
     // bodies, their clips chosen and stepped by the frame's time)
     if (crowd && nearBodies) stepNear();
+    // (main.js frame, after the promenade's: `cab.boarding.update(dt, {id: rider?.id, mode, t: rider?.t ?? 0,
+    // groundY: rider?.y, handoff})`, the fare's rider getting in or out on the body the game seats,
+    // the hand on the door as cab.update drew it, `door.fraction`)
+    if (boarding) boarding.step(shift && crowd ? shift.rider() : null, car, suspension, shift ? shift.door : 0);
     // (main.js step: the powertrain the drive sound follows; the taxi is electric, drive-sound.mjs hums with it)
     const braking = input.brake > 0.03 || (Math.abs(before.speed) >= 0.05 && before.speed * input.throttle < 0);
     engine = stepPowertrain(engine, powertrainFor(null), car.speed, braking ? 0 : input.throttle, DT, {
@@ -2501,7 +2528,7 @@ export function createDriveCore(source, options = {}) {
     publicArt: art,
     /** The south waterfront's circles (core/south-contacts.mjs createSouthContacts), or null; the market's tents the tables stand at. */
     southContacts: south, stallTents: () => tents,
-    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
+    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /** The running race: its course, grid, rivals and cells (race-session.mjs info), or null in a free drive. */
     raceInfo: () => (race ? race.info() : null),
     /** The race HUD's lines as the game words them (race-session.mjs text), or null in a free drive. */
@@ -2594,6 +2621,8 @@ export function createDriveCore(source, options = {}) {
     get car() { return car; },
     /** The near bodies (core/near-bodies.mjs), or null: for the tests. */
     get nearBodies() { return nearBodies; },
+    /** The boarding (core/boarding.mjs createSliceBoarding), or null without its record. */
+    get boarding() { return boarding; },
     get suspension() { return suspension; },
     get progress() { return race ? race.progress : progress; },
     // (a car placed by a test: the same pose as spawnCab would give, or any CarState)

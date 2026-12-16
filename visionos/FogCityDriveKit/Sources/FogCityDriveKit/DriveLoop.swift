@@ -187,6 +187,9 @@ public final class DriveLoop {
         public var fansRead: Int = 0
         /// The people nearest the cab as the game's skinned bodies, posed (none without a poser).
         public var near: [NearPose] = []
+        /// The fare's rider getting into or out of the cab, between its last two ticks (nil while no
+        /// one is, and without the boarding's record).
+        public var boarding: BoardingPose? = nil
     }
 
     /// How `advance` is paced: by a display's frames (the fixed-step clock runs none, one or more
@@ -261,6 +264,9 @@ public final class DriveLoop {
         public var fansRead: Int = 0
         /// The people nearest the cab as the game's skinned bodies, posed (none without a poser).
         public var near: [NearPose] = []
+        /// The fare's rider getting into or out of the cab, between its last two ticks (nil while no
+        /// one is, and without the boarding's record).
+        public var boarding: BoardingPose? = nil
     }
 
     /// Events the dashboard shows at once, not at its next tenth of a second.
@@ -339,6 +345,12 @@ public final class DriveLoop {
     private var nearBefore: [NearPose] = []
     private var nearNow: [NearPose] = []
     private var near: [NearPose] = []
+    /// The fare's rider getting in or out at the last tick and the one before it, and between them.
+    private var boardingBefore: BoardingPose?
+    private var boardingNow: BoardingPose?
+    private var boarding: BoardingPose?
+    /// The core poses a rider getting in and out: a shift, with the boarding's record.
+    private var posesBoarding: Bool { core.boardingBodies > 0 && core.shift != nil }
     /// The promenade's animals at the last tick and the one before it, and between them (drawn with the people).
     private var animalsBefore: [AnimalInSight] = []
     private var animalsNow: [AnimalInSight] = []
@@ -478,6 +490,13 @@ public final class DriveLoop {
         near = nearNow
     }
 
+    /// The rider getting in or out as they are now, with no tick before them to draw from.
+    private func seeBoarding() {
+        boardingNow = posesBoarding ? core.boardingPose() : nil
+        boardingBefore = boardingNow
+        boarding = boardingNow
+    }
+
     /// The traffic as it stands now, with no tick before it to draw from.
     private func seeTraffic() {
         trafficNow = hasTraffic ? core.trafficPoses() : []
@@ -488,6 +507,8 @@ public final class DriveLoop {
         peopleBefore = peopleNow
         people = peopleNow
         seeNear()
+        // (and the fare's rider getting in or out)
+        seeBoarding()
         // (and their animals)
         animalsNow = hasPeople ? core.animalPoses() : []
         animalsBefore = animalsNow
@@ -539,7 +560,7 @@ public final class DriveLoop {
         Step(pose: pose, frame: core.frame, ticks: 0, events: [], phase: phase, phaseChanged: false, restarted: false,
              guide: nil, hud: makeHUD(core.frame), rivals: rivals, hold: hold, spoken: [], askedRecover: false, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
              fareMark: core.shift != nil ? core.fareMarks() : nil, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
-             fans: fans, fansRead: fansRead, near: near)
+             fans: fans, fansRead: fansRead, near: near, boarding: boarding)
     }
 
     /// The half of a frame that runs the game's code. Paced by a display, `rawDt` is the frame's
@@ -632,6 +653,7 @@ public final class DriveLoop {
                         animalsBefore = animalsNow; animalsNow = core.animalPoses()
                         if let poser = nearPoser { nearBefore = nearNow; nearNow = poser.pose(core.nearPoses()) }
                     }
+                    if posesBoarding { boardingBefore = boardingNow; boardingNow = core.boardingPose() }
                     if hasStreetcars { streetcarsBefore = streetcarsNow; streetcarsNow = core.streetcarPoses() }
                     boatsBefore = boatsNow; boatsNow = core.boatPoses()
                     airTaxisBefore = airTaxisNow; airTaxisNow = core.airTaxiPoses()
@@ -649,6 +671,8 @@ public final class DriveLoop {
                     animals = AnimalPoses.between(animalsBefore, animalsNow, alpha)
                     near = NearPoses.between(nearBefore, nearNow, alpha)
                 }
+                // (the rider's joints mixed between ticks as the near bodies' are)
+                boarding = BoardingPose.between(boardingBefore, boardingNow, alpha)
                 if hasStreetcars { streetcars = StreetcarPose.between(streetcarsBefore, streetcarsNow, alpha) }
                 boats = BoatPoses.between(boatsBefore, boatsNow, alpha)
                 airTaxis = AirTaxiPoses.between(airTaxisBefore, airTaxisNow, alpha)
@@ -760,7 +784,7 @@ public final class DriveLoop {
         return Step(pose: pose, frame: frame, ticks: ticks, events: events, phase: phase, phaseChanged: phase != before, restarted: restarted,
                     guide: cue, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
                     fareMark: fareMark, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
-                    fans: fans, fansRead: fansRead, near: near)
+                    fans: fans, fansRead: fansRead, near: near, boarding: boarding)
     }
 
     /// A shift's drive does not end while a ride is in hand, its rider is still at the cab, or a ride

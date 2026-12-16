@@ -388,6 +388,7 @@ public final class DriveRunner: @unchecked Sendable {
                 shown.people = PeoplePoses.between(a.step.people, b.step.people, t)
                 shown.animals = AnimalPoses.between(a.step.animals, b.step.animals, t)
                 shown.near = NearPoses.between(a.step.near, b.step.near, t)
+                shown.boarding = BoardingPose.between(a.step.boarding, b.step.boarding, t)
                 shown.boats = BoatPoses.between(a.step.boats, b.step.boats, t)
                 shown.airTaxis = AirTaxiPoses.between(a.step.airTaxis, b.step.airTaxis, t)
                 shown.streetcars = StreetcarPose.between(a.step.streetcars, b.step.streetcars, t)
@@ -400,7 +401,7 @@ public final class DriveRunner: @unchecked Sendable {
                                   phaseChanged: phaseChanged, restarted: restarted, guide: guide, hud: hud, rivals: shown.rivals,
                                   hold: newest.step.hold, spoken: spoken, askedRecover: askedRecover, traffic: shown.traffic, people: shown.people, animals: shown.animals, boats: shown.boats, airTaxis: shown.airTaxis, publicArt: shown.publicArt,
                                   fareMark: shown.fareMark, rivalLamps: shown.rivalLamps, streetcars: shown.streetcars, streetcarRiders: shown.streetcarRiders, ghost: shown.ghost,
-                                  fans: shown.fans, fansRead: shown.fansRead, near: shown.near)
+                                  fans: shown.fans, fansRead: shown.fansRead, near: shown.near, boarding: shown.boarding)
         return presenter.present(step, dt: dt, inputs: inputs, recenter: recenter)
     }
 

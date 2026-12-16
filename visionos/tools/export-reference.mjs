@@ -719,10 +719,99 @@ export async function exportNearBodiesReference() {
 }
 const RIDER_FILES_OF = (record) => record.bodies.map((b) => b.file);
 
+export const BOARDING_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-boarding.json', import.meta.url);
+/** Every `every`-th tick the rider is posed is kept whole; every `picksEvery`-th also with the game's drawn vertices. */
+export const REFERENCE_BOARDING = Object.freeze({ every: 12, picksEvery: 36, limitTicks: 60 * 240 });
+
+/**
+ * The fare's rider getting into and out of the cab (core/boarding.mjs) on the reference shift
+ * (REFERENCE_FARES' call) through the bridge as the app drives it, given the scene's record
+ * (tools/game-boarding.mjs gameBoarding), from the start to the first rider out: `heads`, each
+ * tick the rider is posed as [tick, body, mode, t]; `rows`, the whole pose (boardingPose) every
+ * REFERENCE_BOARDING.every of those ticks. And beside it the game's own boarding on the game's own
+ * body, the cab placed where the tick left it: every `picksEvery` of those ticks, where three of the
+ * body's drawn vertices are in the cab body's frame (`picks`: [part, vertex, x, y, z] of the rider's
+ * skin, rider-<body>.skin, the first moved wholly by Bip01_Head, Bip01_L_Foot and Bip01_R_Hand).
+ */
+export async function exportBoardingReference() {
+  const { gameBoarding, gameBoardingRun } = await import('./game-boarding.mjs');
+  const { readSkin } = await import('./fcskin.mjs');
+  const { BOARDING_ROW, BOARDING_JOINT, BOARDING_MODES } = await import('../core/boarding.mjs');
+  const { riderFileFor, RIDER_FILES } = await import('../../waterfront/occupants/index.js');
+  const { placeVehicle } = await import('../../waterfront/vehicle-ground.mjs');
+  const { crossingBlend } = await import('../../waterfront/soma-streets/crossing.mjs');
+  const { Matrix4, Vector3 } = await import('three');
+  const record = await gameBoarding();
+  const bridge = createBridge(readFileSync(SLICE_FILE('embarcadero'), 'utf8'), { traffic: true });
+  bridge.populate(readFileSync(PEOPLE_FILE('embarcadero'), 'utf8'));
+  bridge.startShift('');
+  const bodies = bridge.boarding(JSON.stringify(record));
+  const B = REFERENCE_BOARDING, call = [MODES.assist, REFERENCE_FARES.cruise, 0, 0, 0, 0];
+  const game = await gameBoardingRun();
+  const skinOf = (file) => readSkin(readFileSync(new URL(`../FogCityVision/Resources/Scene/embarcadero/rider-${file.split('/').pop().replace(/\.glb$/, '')}.skin`, import.meta.url)));
+  const weight = (part, v, j) => [0, 1, 2, 3].reduce((w, k) => w + (part.joints[v * 4 + k] === j ? part.weights[v * 4 + k] : 0), 0);
+  const round = (v) => +v.toFixed(12);
+  // (the ways out: alight and vault-out)
+  const exits = ['alight', 'vault-out'].map((m) => BOARDING_MODES.indexOf(m) + 1);
+  const heads = [], rows = [];
+  let posed = 0, prepared = null, out = false, tick = 0;
+  try {
+    for (; tick < B.limitTicks && !out; tick++) {
+      bridge.tick(...call); bridge.events();
+      const rider = bridge.core.shift.rider(), packed = Array.from(bridge.boardingPose());
+      if (rider && rider.id !== prepared) { await game.occupants.prepare(rider.id); prepared = rider.id; }
+      const mode = rider?.state === 'boarding' ? rider.entryMode : rider?.state === 'exiting' ? rider.exitMode : null;
+      if (!packed.length) { if (heads.some((h) => exits.includes(h[2]))) out = true; continue; }
+      heads.push([tick, ...packed.slice(0, 3).map(round)]);
+      if (posed % B.every === 0) {
+        const row = { tick, pose: packed.map(round) };
+        if (posed % B.picksEvery === 0) {
+          // (the game's own boarding on the game's own body, as main.js runs it each frame)
+          const car = bridge.core.car;
+          placeVehicle(game.chassis, game.body, car, bridge.core.suspension, null, 0.205 - 0.172 * crossingBlend(car.x, car.z));
+          game.swing(bridge.core.shift.door);
+          game.boarding.update(0, { id: rider.id, mode, t: rider.t ?? 0, groundY: rider.y, handoff: null });
+          const file = riderFileFor(rider.id), skin = skinOf(file), root = game.occupants.claimRider(rider.id).root;
+          if (RIDER_FILES.indexOf(file) !== packed[0]) throw new Error(`tick ${tick}: the boarding's body is not the game's`);
+          root.updateMatrixWorld(true);
+          const meshes = [];
+          root.traverse((o) => { if (o.isSkinnedMesh) meshes.push(o); });
+          if (meshes.length !== skin.parts.length || meshes.some((m, p) => m.geometry.getAttribute('position').count * 3 !== skin.parts[p].positions.length)) throw new Error(`${file}: the game's body is not the skin`);
+          const group = game.occupants.group.matrixWorld, inverse = new Matrix4().copy(group).invert();
+          // (three's skinning of the vertex, each bone's place taken in the cab body's frame, as
+          // RealityKit skins in the body's own frame: three sums them in the world, where a vertex
+          // whose weights come to a hair under one is drawn a hair toward the world's origin)
+          const drawn = (mesh, v) => {
+            const g = mesh.geometry, base = new Vector3().fromBufferAttribute(g.getAttribute('position'), v).applyMatrix4(mesh.bindMatrix), sum = new Vector3(), at = new Vector3();
+            for (let k = 0; k < 4; k++) {
+              const w = g.getAttribute('skinWeight').getComponent(v, k), j = g.getAttribute('skinIndex').getComponent(v, k);
+              if (w) sum.addScaledVector(at.copy(base).applyMatrix4(new Matrix4().multiplyMatrices(inverse, mesh.skeleton.bones[j].matrixWorld).multiply(mesh.skeleton.boneInverses[j])), w);
+            }
+            return sum.applyMatrix4(new Matrix4().multiplyMatrices(inverse, mesh.matrixWorld).multiply(mesh.bindMatrixInverse).multiply(group));
+          };
+          row.picks = ['Bip01_Head', 'Bip01_L_Foot', 'Bip01_R_Hand'].map((name) => {
+            const j = skin.header.joints.findIndex((joint) => joint.name === name);
+            for (const [p, part] of skin.parts.entries()) for (let v = 0; v < part.positions.length / 3; v++) {
+              if (weight(part, v, j) > 0.99) return [p, v, ...drawn(meshes[p], v).toArray().map(round)];
+            }
+            throw new Error(`no vertex moved wholly by ${name}`);
+          });
+        }
+        rows.push(row);
+      }
+      posed++;
+    }
+  } finally {
+    game.dispose();
+  }
+  if (!out || !heads.some((h) => !exits.includes(h[2]))) throw new Error(`the reference shift had no rider in and out in ${tick} ticks`);
+  return { source: 'waterfront/boarding', row: BOARDING_ROW, joint: BOARDING_JOINT, modes: BOARDING_MODES, bodies, call, ticks: tick, every: B.every, heads, rows };
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

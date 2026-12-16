@@ -798,6 +798,20 @@ public struct SceneManifest: Decodable {
         public var keys: Int
     }
     public var nearBodies: NearBodies?
+    /// The fare's rider getting into and out of the cab (export-scene.mjs exportBoarding:
+    /// waterfront/boarding on the bodies the game seats): `file` is the record the drive core takes
+    /// (DriveCore.boarding), its bodies the riders' (`rider.bodies`, each posed through its skin),
+    /// `row`, `joint` and `modes` the shape of what the core gives back (BoardingPose). Nil in a
+    /// scene exported before it, or without people.
+    public struct Boarding: Decodable {
+        public var source: String
+        public var file: String
+        public var row: [String]
+        public var joint: Int
+        public var modes: [String]
+        public var bodies: Int
+    }
+    public var boarding: Boarding?
     /// The side streets' kerbs (export-scene.mjs exportSideCurbs): one node a chunk of the game's
     /// stream with strips (waterfront/neighborhood-curbs.mjs, `chunkM` squares), named by the game's
     /// key "cx,cz", for every chunk the stream can put up while the cab is near the course (within

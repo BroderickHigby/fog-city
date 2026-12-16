@@ -77,6 +77,8 @@ public final class DriveCore {
     public private(set) var fans = 0
     /// The taxi shift on now (startShift), or nil.
     public private(set) var shift: ShiftInfo?
+    /// How many bodies the boarding's record has (0: none given, the fare's rider shows only seated).
+    public private(set) var boardingBodies = 0
 
     /// `traffic`: the street's moving traffic runs (the web game's own, waterfront/traffic.mjs:
     /// traffic() lists its cars), and the assisted drive keeps the game's road rules among it. It
@@ -231,6 +233,24 @@ public final class DriveCore {
     /// root stands and the way it faces, the floor, the head's glance and the clips weighing on it.
     public func nearPoses() -> [NearBody] {
         NearBody.bodies(packed: numbers("nearPoses"))
+    }
+
+    /// The fare's rider getting into and out of the cab as the web game draws it (waterfront/boarding:
+    /// to the curbside rear door, the door pulled open, in and seated; at the drop, out over the
+    /// side), from the scene's record (the text of its boarding.file; "" for none: the rider then
+    /// shows only seated). The game's own createBoarding then poses the body the game seats on each
+    /// tick the rider is getting in or out (boardingPose). Returns how many bodies the record has.
+    @discardableResult
+    public func boarding(record text: String) -> Int {
+        let count = number("boarding", [text])
+        boardingBodies = count.isFinite ? max(Int(count.rounded()), 0) : 0
+        return boardingBodies
+    }
+
+    /// The fare's rider getting in or out after the last tick: the body, the motion, its time and
+    /// each joint of the body's skin; nil while no one is getting in or out (and without the record).
+    public func boardingPose() -> BoardingPose? {
+        boardingBodies > 0 ? BoardingPose.pose(packed: numbers("boardingPose")) : nil
     }
 
     /// The promenade's animals as the last tick left them (drive-core.mjs animalsPacked, the web

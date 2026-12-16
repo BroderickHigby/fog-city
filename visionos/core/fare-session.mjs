@@ -158,7 +158,7 @@ export function createFareSession(host, options = {}) {
     const state = crowd(), p = state?.passenger;
     if (!p) return null;
     const t = p.state === 'boarding' ? p.boardT : p.state === 'exiting' ? p.exitT : null;
-    return { id: p.id, tripId: p.tripId, state: p.state, entryMode: state.convertible ? 'vault' : 'board', exitMode: state.vaultExit ? 'vault-out' : 'alight', x: p.x, z: p.z, visible: p.visible, t };
+    return { id: p.id, tripId: p.tripId, state: p.state, entryMode: state.convertible ? 'vault' : 'board', exitMode: state.vaultExit ? 'vault-out' : 'alight', x: p.x, z: p.z, visible: p.visible, t, y: t === null ? undefined : state.surface(p.x, p.z, p.base) };
   }
   /** (promenade/index.js holdCab()) */
   const holdCab = () => { const p = crowd()?.passenger; return !!p && (p.state === 'approaching' || p.state === 'boarding' || p.state === 'exiting'); };

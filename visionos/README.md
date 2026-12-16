@@ -703,10 +703,43 @@ Only rendering, head tracking, comfort and native input live in Swift.
   record (`reference-near-bodies.json`). `-nearPeople NO` draws everyone as a figure. Not
   carried: the game's dyed clothes (one of seven dyes a person, `wardrobe.mjs`, by a shader:
   everyone in a body wears its own colours), portraits, market bags, joggers (the game's runner
-  bodies; a jogger stays a figure, as the game draws one while those load), the hand-over of a
-  fare's rider from the kerb to the cab, a floor under each shoe (the game reads the ground
-  under each shoe's cell; here one floor a body). Each body's pictures are loaded a second time
+  bodies; a jogger stays a figure, as the game draws one while those load), the blend of a
+  fare's rider's walk into their getting in, and of their getting out into the walk (below), a
+  floor under each shoe (the game reads the ground under each shoe's cell; here one floor a
+  body). Each body's pictures are loaded a second time
   for the bodies the cab's rider wears too.
+- **The fare getting into and out of the cab.** In the game a rider at the kerb does not vanish
+  into the seat: `waterfront/boarding` takes the body the occupants seat (the rider's own of
+  the thirteen `RIDER_FILES` bodies) and, on the crossover cab, walks it to the curbside rear
+  door, reaches for the handle and pulls the door open with it, ducks under the roof and sits;
+  at the drop the rider vaults out over the side. Each frame main.js asks it for the rider's
+  state and time (`cab.boarding.update(dt, {id, mode, t, groundY, handoff})`), and it poses
+  every bone by keyed poses, two-bone IK for the legs and arms, a reach assist that bends the
+  knees or the back for a handle a little out of reach, and a duck under the roof's edge. Here
+  the core runs that same `createBoarding` (`core/boarding.mjs`) after each tick of a shift,
+  with the crowd's passenger, the cab's sprung body placed as `vehicle.js` places it
+  (`placeVehicle` with the crossing's drop) and the rear door swung as `vehicle.js` swings it
+  (the model's own open angle times the passenger door's fraction, which the hand follows). It
+  runs on stand-in bodies: `tools/game-boarding.mjs` loads every body through the game's
+  occupants and keeps its tree of nodes down to the bones, its standing and seated poses, and of
+  its skins only the vertices the boarding's rig measures (the left shoe's lowest point and the
+  head's outline in 13 directions, 1 to 14 vertices a skin), checking that the rig the game
+  builds from the cut body is the rig it builds from the whole one, number for number
+  (`boarding.json`, 0.69 MB). The core gives back every joint of the rider's skin, the top joint
+  in the cab body's frame (`boardingPose`); the app's `CabRider` shows that body's skinned mesh
+  with those `jointTransforms` while the rider gets in or out, mixed between two ticks as the
+  near bodies are, and puts the seated pose back once they sit. In Node, for all 13 bodies and
+  all four ways in and out (board, alight, vault, vault-out), every bone of the stand-ins is
+  the game's own body's to the last bit, and on the reference shift the core's rider is the
+  game's boarding on the game's body, tick for tick; the rider's skin posed by those joints lies
+  where three.js draws the game's body to 2e-8 m. It costs about 1.7 ms a tick in Node
+  `--jitless` while someone gets in or out (none otherwise); the bundle grows from 2.0 to 2.16
+  MB. `-boarding NO` leaves the rider unseen between the kerb and the seat, as before. Not
+  carried: the 0.3 s blend from the walker's last pose into the boarding and the 0.35 s blend
+  back into the walker at the kerb (`boarding/handoff.mjs`: the walker's bones are posed by
+  the app, not the core), and the body's place follows the tick's cab and springs rather than
+  the drawn body's filtered springs (the cab stands still at the kerb, so they agree to within
+  the filter's settling).
 - **The bay's boats.** The web game sails 23 boats on its lanes across the bay
   (`waterfront/bay-water/lanes.mjs`: 2 ferries, 2 container ships, 15 sloops and 4 launches,
   each on its own loop or out and back) and draws every one at any distance, bobbing, pitching
@@ -1456,6 +1489,20 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     the bundle in JavaScriptCore against Node's rows, the mix between two ticks and the loop. The
     drift guard pins the view's lines, `CrowdHumans`, `PlayerBodies`, `HumanFeet`, `glances.mjs`,
     three.js's mixer lines and the Swift that follows them.
+  - the fare getting in and out (`boarding.spec-node.mjs`, 5 tests): the scene's record is what
+    the exporter makes from the game's bodies now, each body's joints the rider's skin's and its
+    door the one the scene's cab swings; for all 13 bodies and all four ways in and out every
+    bone of the stand-ins is the game's own body's to the last bit (4,979 frames); on a taxi
+    shift the core poses its rider as the game's boarding poses the game's body on every tick
+    (a rider in and another out), and the rider's skin posed by those joints lies where three.js
+    draws the game's body (2e-8 m over 1,072 vertices); the bundle gives the module's numbers;
+    without the record nothing is posed, and a new drive lets the body go. The kit's
+    `BoardingTests` check the scene's record against the skins and the cab's door, the bundle
+    in JavaScriptCore against Node's reference shift (`reference-boarding.json`: every tick
+    posed, every joint of every twelfth), the skin posed by those joints against where the game
+    draws its body, a pose read and mixed between two ticks, and the loop. The drift guard pins
+    main.js's step and frame lines, `vehicle.js`, `boarding/index.js`'s update, the occupants'
+    `riderFileFor` and `claimRider`, the passenger door and the Swift that follows them.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -1817,6 +1864,18 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   stretch takes 9.1 to 9.2 ms with the animals and 8.6 to 9.0 ms without them. The artifact upload at the
   end failed on GitHub's side (ENOTFOUND). macos-15-intel and the Apple silicon jobs were
   cancelled without a runner.
+- Commit 273efaf (the nearest people as the game's bodies), 23:02 to 23:26 UTC on Dec 16: both
+  Intel Macs compiled it first time and ran the kit's 195 tests (4 skipped); four asserts of
+  `NearBodiesTests` failed, all of them the tests' own: the top joint given to RealityKit held to
+  1e-9 where float32 nodes above it allow 2.6e-9 (now 1e-7), and a `slerpFlat` expectation with
+  the wrong sign (three's goes the shorter way, so -b gives b's half). The JavaScriptCore replay
+  of the near bodies' rows and the loop passed; the type-check (`NearPeople.swift`) passed on
+  both. Posing the 14 bodies took 21.3 and 25.2 ms a tick in that debug build, many times what a
+  release build should take: the Intel job now times it in a release build too. With the JIT
+  off a tick among traffic and people at the start took 24.3 ms (macos-26-intel) and 21.2 ms
+  (macos-15-intel) median, 18.4 ms on macos-15-intel before the near bodies. The Node job failed
+  its reference check, which read the riders' skins before the job had written the scene: the
+  scene is now written first. The Apple silicon jobs were cancelled without a runner.
 - Commits e4a7c91 and 91d76c0 (the jitless tests' pace; the rider looking about), 22:14 to
   22:40 UTC on Dec 16: macos-15-intel compiled them first time and ran the kit's 189 tests (4
   skipped) with no failure, the three `RiderLookTests` among them; the type-check of the kit and
@@ -2172,6 +2231,14 @@ The cloud cannot measure or judge these:
     it passes and to the horn. Someone 64 m off should change from figure to body without a jump
     in where they stand. Say what a frame costs with them and without (`-nearPeople NO`), and
     whether the log says `could not make the near body` or `has no joint`.
+29. **The fare getting into and out of the cab** has never been seen on a device: a whole
+    skinned body moved through `jointTransforms` (80 joints) each frame while a rider gets in
+    or out. On a taxi shift, at a pickup look out of the right-hand side: the rider should walk
+    to the rear door, pull it open with their hand on the handle, duck in and sit, with no jump
+    from the walker to the body or from the body to the seat (the game blends those 0.3 s and
+    0.35 s; here they cut). At the drop the rider vaults out over the side. Say whether the feet
+    stay on the pavement and the head clears the roof, and what a frame costs while it happens;
+    `-boarding NO` to compare.
 
 ## Street scenery from the running game
 
@@ -2375,9 +2442,10 @@ the driver seated in one of the Marina's two show cars, people (a shoved parked 
 short of anyone near it in the game; this street has no one yet), night
 lighting, and the city beyond about 1.1 km of the route (only the landmarks stand out there).
 Taxi shifts, as far as they go: the stop's column of light is blended where the game adds its
-glow; the seated rider looks about as the game's does but is otherwise still, as the game's is,
-and appears only once the rider is in: while the door swings no one is seen getting in (the
-game walks that same body in through the door and out over the side: `waterfront/boarding`), and no one waves while hailing; the game's seated driver is not drawn (the headset's wearer is the driver); a
+glow; the seated rider looks about as the game's does but is otherwise still, as the game's is;
+the rider is seen getting in through the door and vaulting out over the side as the game's
+boarding poses them, but steps from the walk into it and back without the game's short blends
+(`boarding/handoff.mjs`); no one waves while hailing; the game's seated driver is not drawn (the headset's wearer is the driver); a
 dispatched rider on empty pavements (`-people NO`) is never drawn, as the game's are not
 without its crowd. Only rides over the course's streets
 are booked: the game's ride on to Golden Gate Park after its opening race (`marina-fare.mjs`,

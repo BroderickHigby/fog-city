@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "d829c7b467efd0a9"
  },
- "sceneVersion": "3363ff228844e4f9",
+ "sceneVersion": "19c716f4f653ee96",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -20831,6 +20831,24 @@
   "tracks": 13392,
   "keys": 1000657
  },
+ "boarding": {
+  "source": "waterfront/boarding (index.js, choreography.mjs, pose.mjs, script.mjs), waterfront/occupants",
+  "file": "boarding.json",
+  "row": [
+   "body",
+   "mode",
+   "t",
+   "joints"
+  ],
+  "joint": 10,
+  "modes": [
+   "board",
+   "alight",
+   "vault",
+   "vault-out"
+  ],
+  "bodies": 13
+ },
  "waterSplash": {
   "file": "water-splash.fcm",
   "source": "waterfront/water-crash-view.js",
@@ -21777,6 +21795,7 @@
   "rider-Male_Adult_03.skin": "254df830ad11c2c5f136c15317d521c30f451040d6c5baaa5c3a7050cfa963c1",
   "near-clips.fcclip": "09deccbf240306653fcb97bc8bbc4a053c0636f534a60f8eb5c2a8eaeef91f04",
   "near-bodies.json": "1b5db1ce4d1079fda879e0fe88ddcca60462e62bc22eaf9e1c09eb08ccf2c32d",
+  "boarding.json": "4618971f25b76fcc7ac853e0ee2d90679dec0f08516e59a142b9c6e9d4086ac7",
   "audio/door/door-unlatch.wav": "c0a9cf1f2712beb0e6ddf8a67b4f3b6e4d5ff15a0d07eb63fb12e63106372b34",
   "audio/door/door-shut.wav": "0b2b46e744859dc58e501a70c9cd20c221143f5c3bb80da6e0cda6a82351b06a"
  }

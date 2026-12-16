@@ -5746,11 +5746,11 @@ var FogCityDriveCore = (function(exports) {
 		x = (x - min) / (max - min);
 		return x * x * (3 - 2 * x);
 	} });
-	var BufferAttribute = void 0;
+	var BufferAttribute$1 = void 0;
 	var ClampToEdgeWrapping$1 = void 0;
-	var DataTexture = void 0;
+	var DataTexture$1 = void 0;
 	var DoubleSide = void 0;
-	var FloatType = void 0;
+	var FloatType$1 = void 0;
 	var InterleavedBuffer = void 0;
 	var InterleavedBufferAttribute = void 0;
 	var LinearFilter$1 = void 0;
@@ -5759,7 +5759,7 @@ var FogCityDriveCore = (function(exports) {
 	var NoColorSpace$1 = void 0;
 	var RGBAFormat$1 = void 0;
 	var SRGBColorSpace$1 = void 0;
-	var SkinnedMesh = void 0;
+	var SkinnedMesh$1 = void 0;
 	var Texture$1 = void 0;
 	var UnsignedByteType$1 = void 0;
 	var mergeGeometries = void 0;
@@ -5871,7 +5871,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/kerb-physics.mjs
-	var g = 9.81;
+	var g$1 = 9.81;
 	var KERB$1 = Object.freeze({
 		wheelRadius: .34,
 		probes: Object.freeze([
@@ -5935,7 +5935,7 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function edgeLoss(into, rise, travel, dt) {
 		if (!(into > 0) || !(rise > 0)) return 0;
-		const lift = Math.min(into - Math.sqrt(Math.max(0, into * into - 2 * KERB$1.liftShare * g * rise)), KERB$1.climbResist * dt);
+		const lift = Math.min(into - Math.sqrt(Math.max(0, into * into - 2 * KERB$1.liftShare * g$1 * rise)), KERB$1.climbResist * dt);
 		const slope = rise / Math.max(1e-6, Math.min(travel, arcRun(rise)));
 		const steep = Math.max(0, Math.min(1, (slope - KERB$1.steep[0]) / KERB$1.steep[1]));
 		const hit = KERB$1.strike * Math.sqrt(into * KERB$1.strikeRef) * (rise / KERB$1.wheelRadius) * steep;
@@ -11756,7 +11756,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/race/car-step.mjs
-	var IDLE = Object.freeze({
+	var IDLE$1 = Object.freeze({
 		throttle: 0,
 		steer: 0,
 		brake: 0,
@@ -11816,7 +11816,7 @@ var FogCityDriveCore = (function(exports) {
 	function stepCarBody({ world, car, input, obstacles = [], contacts = [], suspension, dimensions, limits, roadFeel, tireHeight, dt, player = false }) {
 		const raceRules = Boolean(limits?.race) && !player;
 		const before = car;
-		const advanced = advanceCab(world, car, suspension.tumble ? IDLE : roadInput(car, input, limits), obstacles, contacts, Math.min(1, suspension.traction), dimensions, limits);
+		const advanced = advanceCab(world, car, suspension.tumble ? IDLE$1 : roadInput(car, input, limits), obstacles, contacts, Math.min(1, suspension.traction), dimensions, limits);
 		const stepped = stepCurb(rollingResistance(advanced, roadFeel, dt), suspension, tireHeight, dt, before);
 		const next = unstick(stepped.car, stepped.suspension, input, dt);
 		let springs = crashed(next.suspension, before, advanced, contacts, raceRules);
@@ -15347,6 +15347,16 @@ var FogCityDriveCore = (function(exports) {
 			springs
 		};
 	}
+	function placeVehicle(chassis, body, c, springs, surface, lift, rock) {
+		const p = vehiclePose(c, springs, surface, lift);
+		chassis.position.set(c.x, p.y, c.z);
+		chassis.rotation.set(p.pitch + (rock?.pitch ?? 0), -c.heading, -p.roll + (rock?.roll ?? 0), "YXZ");
+		if (body) {
+			body.position.y = p.springs?.offset ?? 0;
+			body.rotation.set(p.springs?.pitch ?? 0, 0, p.springs?.roll ?? 0);
+		}
+		return p.springs;
+	}
 	//#endregion
 	//#region waterfront/street-life/kerb-cars.mjs
 	/** Kit body type -> fleet model id (the model real-cars.js draws and the one the player drives). */
@@ -15359,9 +15369,9 @@ var FogCityDriveCore = (function(exports) {
 		wagon: "surf-wagon"
 	});
 	var models = new Map(streetVehicles.map((m) => [m.id, m]));
-	var turn$1 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var turn$2 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	/** The compass heading of a kit car turned by `angle`. */
-	var kerbHeading = (angle) => turn$1(Math.PI - angle);
+	var kerbHeading = (angle) => turn$2(Math.PI - angle);
 	/**
 	* A planned kerb car as a usable vehicle, or null when no fleet model matches its type.
 	* `body` is the walker's vehicle body (waterfront/on-foot.js: a box with a top to stand on).
@@ -21005,7 +21015,13 @@ var FogCityDriveCore = (function(exports) {
 			})
 		};
 	}
-	Object.freeze({
+	//#endregion
+	//#region waterfront/boarding/script.mjs
+	/**
+	* cab.glb node `door_RR` (waterfront/assets/cab/README.md): the hinge on the front shut line,
+	* a yaw about +y, 68 degrees open. boarding.spec-node.mjs fails if the GLB says otherwise.
+	*/
+	var DOOR = Object.freeze({
 		hinge: Object.freeze([
 			.945,
 			.27,
@@ -21013,7 +21029,22 @@ var FogCityDriveCore = (function(exports) {
 		]),
 		openAngle: 1.1868
 	});
-	Object.freeze({
+	/**
+	* Grip points on the door, in the door node's own frame (relative to the hinge, the door shut),
+	* measured from the door's meshes in cab.glb. `p` is where the palm centre goes; `x` the hand's
+	* direction (wrist to knuckles) and `y` the palm normal, both in the door frame.
+	* - handle: the exterior pull bar (brightwork, 135 mm long, its outer face at x -0.010, centre
+	*   y 0.515, z 0.50). The palm against its outer face, the fingers forward round it into the
+	*   recess behind it (a handshake grip: the wrist stays at the bar's height).
+	* - edgePush: the door's rear shut face (z 0.79) at belt height, the palm on it, fingers up: to
+	*   swing the door on open from outside.
+	* - edge: the same palm, the fingers round onto the door's outer skin: to pull it shut from
+	*   behind the open door.
+	* - armrest: the door card's armrest (upholstery, inner face x -0.209, top y 0.395, z 0.12-0.46),
+	*   the palm on its inner face, the fingers over its top. From inside.
+	* - lever: the inside release lever (brightwork at x -0.153, y 0.47, z 0.09). From inside.
+	*/
+	var GRIPS = Object.freeze({
 		belt: Object.freeze({
 			p: [
 				-.045,
@@ -21117,6 +21148,30 @@ var FogCityDriveCore = (function(exports) {
 			]
 		})
 	});
+	/** A point of the door frame (`p`, [x, y, z] relative to the hinge) in the cab frame, the door at `fraction`. */
+	function doorPoint(p, fraction, out = [
+		0,
+		0,
+		0
+	]) {
+		const a = DOOR.openAngle * fraction, c = Math.cos(a), s = Math.sin(a);
+		out[0] = DOOR.hinge[0] + p[0] * c + p[2] * s;
+		out[1] = DOOR.hinge[1] + p[1];
+		out[2] = DOOR.hinge[2] - p[0] * s + p[2] * c;
+		return out;
+	}
+	/** A direction of the door frame in the cab frame, the door at `fraction`. */
+	function doorDirection(d, fraction, out = [
+		0,
+		0,
+		0
+	]) {
+		const a = DOOR.openAngle * fraction, c = Math.cos(a), s = Math.sin(a);
+		out[0] = d[0] * c + d[2] * s;
+		out[1] = d[1];
+		out[2] = -d[0] * s + d[2] * c;
+		return out;
+	}
 	var clamp01 = (x) => x <= 0 ? 0 : x >= 1 ? 1 : x;
 	var EASE = {
 		inOut: (x) => x * x * (3 - 2 * x),
@@ -21260,6 +21315,19 @@ var FogCityDriveCore = (function(exports) {
 			"in"
 		]
 	]);
+	function phaseOf(phases, t) {
+		let name = phases[0][1];
+		for (const [start, n] of phases) if (t >= start) name = n;
+		return name;
+	}
+	/** The boarding phase at t (for the HUD, debug and tests). */
+	function boardPhase(t) {
+		return t >= BOARD.duration ? "seated" : phaseOf(BOARD.phases, t);
+	}
+	/** The alighting phase at t. */
+	function alightPhase(t) {
+		return t >= ALIGHT.duration ? "walking" : phaseOf(ALIGHT.phases, t);
+	}
 	/** The door fraction for a mode ('board' | 'alight') at t, or null for no mode. */
 	function doorFor(mode, t) {
 		return mode === "vault" || mode === "vault-out" ? 0 : mode === "board" ? boardDoor(t) : mode === "alight" ? alightDoor(t) : null;
@@ -25039,12 +25107,12 @@ var FogCityDriveCore = (function(exports) {
 	//#region waterfront/hyde-pier/clubs-site.mjs
 	var angle = 9.15 * Math.PI / 180;
 	var clubOrigin = [-2448.5, -1345.2];
-	var C$4 = Math.cos(angle);
-	var S$2 = Math.sin(angle);
-	var clubWorld = (u, v) => [clubOrigin[0] + u * C$4 - v * S$2, clubOrigin[1] - u * S$2 - v * C$4];
+	var C$5 = Math.cos(angle);
+	var S$3 = Math.sin(angle);
+	var clubWorld = (u, v) => [clubOrigin[0] + u * C$5 - v * S$3, clubOrigin[1] - u * S$3 - v * C$5];
 	function clubLocal(x, z) {
 		const dx = x - clubOrigin[0], dz = z - clubOrigin[1];
-		return [C$4 * dx - S$2 * dz, -S$2 * dx - C$4 * dz];
+		return [C$5 * dx - S$3 * dz, -S$3 * dx - C$5 * dz];
 	}
 	var main = "201006.0001236";
 	var workshop = "201006.0155384";
@@ -25707,14 +25775,14 @@ var FogCityDriveCore = (function(exports) {
 		"ramp"
 	]);
 	var chunkKey = (cx, cz) => cx + "," + cz;
-	function orient(ax, az, bx, bz, cx, cz) {
+	function orient$1(ax, az, bx, bz, cx, cz) {
 		return (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
 	}
 	function onBox(ax, az, bx, bz, x, z) {
 		return x >= Math.min(ax, bx) - 1e-9 && x <= Math.max(ax, bx) + 1e-9 && z >= Math.min(az, bz) - 1e-9 && z <= Math.max(az, bz) + 1e-9;
 	}
 	function crosses(ax, az, bx, bz, cx, cz, dx, dz) {
-		const o1 = orient(ax, az, bx, bz, cx, cz), o2 = orient(ax, az, bx, bz, dx, dz), o3 = orient(cx, cz, dx, dz, ax, az), o4 = orient(cx, cz, dx, dz, bx, bz);
+		const o1 = orient$1(ax, az, bx, bz, cx, cz), o2 = orient$1(ax, az, bx, bz, dx, dz), o3 = orient$1(cx, cz, dx, dz, ax, az), o4 = orient$1(cx, cz, dx, dz, bx, bz);
 		if ((o1 > 0 && o2 < 0 || o1 < 0 && o2 > 0) && (o3 > 0 && o4 < 0 || o3 < 0 && o4 > 0)) return true;
 		return o1 === 0 && onBox(ax, az, bx, bz, cx, cz) || o2 === 0 && onBox(ax, az, bx, bz, dx, dz) || o3 === 0 && onBox(cx, cz, dx, dz, ax, az) || o4 === 0 && onBox(cx, cz, dx, dz, bx, bz);
 	}
@@ -26568,20 +26636,20 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/presidio-frontages/site.mjs
 	var T = Math.atan2(-1038.01 + 1028.25, -4840.27 + 4900.76);
-	var C$3 = Math.cos(T);
-	var S$1 = Math.sin(T);
+	var C$4 = Math.cos(T);
+	var S$2 = Math.sin(T);
 	Object.freeze({
 		radians: T,
-		cos: C$3,
-		sin: S$1
+		cos: C$4,
+		sin: S$2
 	});
 	/** Project frame (x, z) to the aligned frame [u, v]. */
-	var toUV = (x, z) => [x * C$3 + z * S$1, -x * S$1 + z * C$3];
+	var toUV = (x, z) => [x * C$4 + z * S$2, -x * S$2 + z * C$4];
 	/** Aligned frame (u, v) to the project frame [x, z]. */
-	var fromUV = (u, v) => [u * C$3 - v * S$1, u * S$1 + v * C$3];
+	var fromUV = (u, v) => [u * C$4 - v * S$2, u * S$2 + v * C$4];
 	Object.freeze({
-		east: Math.atan2(C$3, -S$1),
-		south: Math.atan2(-S$1, -C$3)
+		east: Math.atan2(C$4, -S$2),
+		south: Math.atan2(-S$2, -C$4)
 	});
 	var r2 = (v) => Math.round(v * 100) / 100;
 	Object.freeze({
@@ -28790,10 +28858,10 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/streetcar/physics.mjs
-	var C$2 = SPEC.car;
-	var HALF$2 = C$2.length / 2;
-	var HW$2 = C$2.width / 2;
-	var TRUCK = C$2.truckCentres / 2;
+	var C$3 = SPEC.car;
+	var HALF$2 = C$3.length / 2;
+	var HW$2 = C$3.width / 2;
+	var TRUCK = C$3.truckCentres / 2;
 	var FOOTPRINT = Object.freeze({
 		halfLength: HALF$2,
 		halfWidth: HW$2,
@@ -28831,7 +28899,7 @@ var FogCityDriveCore = (function(exports) {
 	function impactBody(id, pose, speed) {
 		return {
 			key: id,
-			mass: C$2.mass,
+			mass: C$3.mass,
 			x: pose.x,
 			z: pose.z,
 			vx: pose.tx * speed,
@@ -28843,7 +28911,7 @@ var FogCityDriveCore = (function(exports) {
 			},
 			y: pose.y,
 			kind: "streetcar",
-			height: C$2.height
+			height: C$3.height
 		};
 	}
 	/** Circles of radius half the width along the body axis; they cover the box to within 0.18 m. */
@@ -29256,9 +29324,9 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/streetcar/riders/platforms.mjs
-	var C$1 = SPEC.car;
-	var HW$1 = C$1.width / 2;
-	var K$1 = (C$1.length - .3) / 14;
+	var C$2 = SPEC.car;
+	var HW$1 = C$2.width / 2;
+	var K$1 = (C$2.length - .3) / 14;
 	/** model.js DOORS[0] (front right) and DOORS[1] (centre right): opening centre (model z) and half width. */
 	var DOOR_TABLE = Object.freeze([Object.freeze({
 		lz: -4.7 * K$1,
@@ -29270,7 +29338,7 @@ var FogCityDriveCore = (function(exports) {
 	/** A body whose centre is this far inside the car's side wall is entirely within the body. */
 	var HIDE_INSET = .32;
 	/** Inside the car: the floor above the rail top (layout.mjs SPEC.car.floor). */
-	var FLOOR$1 = C$1.floor;
+	var FLOOR$1 = C$2.floor;
 	/** The island's drawn top above the rail-top surface (track-view.js: slab lift then the island height). */
 	var ISLAND_TOP = LAYOUT.island.height - (SPEC.railLift - SPEC.slabLift);
 	/** Stone top above the collider ground (curbs.mjs CURB_BASE_LIFT + CURB_HEIGHT). */
@@ -30473,7 +30541,7 @@ var FogCityDriveCore = (function(exports) {
 	};
 	var bound$1 = (x) => Math.max(0, Math.min(1, x));
 	[...Array.from({ length: 12 }, (_, i) => 8 + (s$4.run - 8) * (i + 1) / 12)];
-	var sideAt = (d) => s$4.darkEnd + (s$4.length - s$4.darkEnd) * bound$1((d - 8) / (s$4.run - 8));
+	var sideAt$1 = (d) => s$4.darkEnd + (s$4.length - s$4.darkEnd) * bound$1((d - 8) / (s$4.run - 8));
 	({ ...s$4 }), xy$3(L$1, s$4.run), Math.hypot(...vector$2) * s$4.run / (vector$2[0] * s$4.axis[1] - vector$2[1] * s$4.axis[0]), vector$2.map((q) => q / Math.hypot(...vector$2));
 	function pier17Ground(v, d, ground) {
 		const [x, z] = xy$3(v, d), h = ground(x, z);
@@ -30484,7 +30552,7 @@ var FogCityDriveCore = (function(exports) {
 		if (Math.abs(x - north$5[0]) > 24 || Math.abs(z - north$5[1]) > 23) return null;
 		const [v, d] = pier17Local(x, z);
 		if (v < 0 || v > s$4.canopyEnd || d < -4.4 || d > s$4.run) return null;
-		if (d > 0 && !(v >= s$4.door[0] && v <= s$4.door[1] && d <= s$4.leaf + .03) && v < sideAt(d)) return null;
+		if (d > 0 && !(v >= s$4.door[0] && v <= s$4.door[1] && d <= s$4.leaf + .03) && v < sideAt$1(d)) return null;
 		return pier17Ground(v, d, ground);
 	}
 	[3.85, 6.75].map((v, i) => {
@@ -30649,13 +30717,13 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/embarcadero/pier-seventeen-gable-site.mjs
 	var N = [-495.22, -693.13];
-	var S = pier17.north;
-	var L = Math.hypot(S[0] - N[0], S[1] - N[1]);
-	var ax = (S[0] - N[0]) / L;
-	var az = (S[1] - N[1]) / L;
+	var S$1 = pier17.north;
+	var L = Math.hypot(S$1[0] - N[0], S$1[1] - N[1]);
+	var ax = (S$1[0] - N[0]) / L;
+	var az = (S$1[1] - N[1]) / L;
 	var s$1 = {
 		north: N,
-		south: S,
+		south: S$1,
 		length: L,
 		axis: [ax, az],
 		edge: 3,
@@ -30683,7 +30751,7 @@ var FogCityDriveCore = (function(exports) {
 	var up = (dx, dz) => (dx * ax + dz * az) / (dx * az - dz * ax);
 	var kN = up(-300.9 - N[0], -831.13 - N[1]);
 	var sw = pier17Point(0, 0, 1);
-	var kS = up(sw[0] - S[0], sw[2] - S[1]);
+	var kS = up(sw[0] - S$1[0], sw[2] - S$1[1]);
 	function gablePoint(v, y, d) {
 		const u = v + d * (kN + (kS - kN) * v / L);
 		return [
@@ -33160,7 +33228,7 @@ var FogCityDriveCore = (function(exports) {
 		const u = (t - s[lo]) / Math.max(1e-6, s[hi] - s[lo]);
 		return [pts[lo][0] + (pts[hi][0] - pts[lo][0]) * u, pts[lo][1] + (pts[hi][1] - pts[lo][1]) * u];
 	}
-	var smooth$2 = (x) => x * x * (3 - 2 * x);
+	var smooth$3 = (x) => x * x * (3 - 2 * x);
 	var wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	/** Seconds for one full cycle of a lane. */
 	function laneCycle(lane, track = lane.mode === "pingpong" ? laneTrack(lane) : null) {
@@ -33202,7 +33270,7 @@ var FogCityDriveCore = (function(exports) {
 				heading = dirAt(d);
 			} else if (c < run + T) {
 				[x, z] = along(track, L);
-				const k = smooth$2((c - run) / T);
+				const k = smooth$3((c - run) / T);
 				heading = dirAt(L) + Math.PI * k;
 				speed = lane.speed * .15;
 			} else if (c < 2 * run + T) {
@@ -33211,7 +33279,7 @@ var FogCityDriveCore = (function(exports) {
 				heading = dirAt(d) + Math.PI;
 			} else {
 				[x, z] = along(track, 0);
-				const k = smooth$2((c - 2 * run - T) / T);
+				const k = smooth$3((c - 2 * run - T) / T);
 				heading = dirAt(0) + Math.PI * (1 + k);
 				speed = lane.speed * .15;
 			}
@@ -34436,6 +34504,13 @@ var FogCityDriveCore = (function(exports) {
 	* SPDX-License-Identifier: MIT
 	*/
 	/**
+	* The skinned mesh shares the same world space as the skeleton.
+	*
+	* @type {string}
+	* @constant
+	*/
+	var AttachedBindMode = "attached";
+	/**
 	* The texture will simply repeat to infinity.
 	*
 	* @type {number}
@@ -34456,6 +34531,14 @@ var FogCityDriveCore = (function(exports) {
 	* @constant
 	*/
 	var MirroredRepeatWrapping = 1002;
+	/**
+	* Returns the value of the texture element that is nearest (in Manhattan distance)
+	* to the specified texture coordinates.
+	*
+	* @type {number}
+	* @constant
+	*/
+	var NearestFilter = 1003;
 	/**
 	* Returns the weighted average of the four texture elements that are closest to the specified
 	* texture coordinates, and can include items wrapped or repeated from other parts of a texture,
@@ -34481,6 +34564,13 @@ var FogCityDriveCore = (function(exports) {
 	* @constant
 	*/
 	var UnsignedByteType = 1009;
+	/**
+	* A float data type for textures.
+	*
+	* @type {number}
+	* @constant
+	*/
+	var FloatType = 1015;
 	/**
 	* Reads the red, green, blue and alpha components.
 	*
@@ -34614,12 +34704,89 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	var KeepStencilOp = 7680;
 	/**
+	* The contents are intended to be specified once by the application, and used many
+	* times as the source for drawing and image specification commands.
+	*
+	* @type {number}
+	* @constant
+	*/
+	var StaticDrawUsage = 35044;
+	/**
 	* WebGL coordinate system.
 	*
 	* @type {number}
 	* @constant
 	*/
 	var WebGLCoordinateSystem = 2e3;
+	/**
+	* This type represents mouse buttons and interaction types in context of controls.
+	*
+	* @typedef {Object} ConstantsMouse
+	* @property {number} MIDDLE - The left mouse button.
+	* @property {number} LEFT - The middle mouse button.
+	* @property {number} RIGHT - The right mouse button.
+	* @property {number} ROTATE - A rotate interaction.
+	* @property {number} DOLLY - A dolly interaction.
+	* @property {number} PAN - A pan interaction.
+	**/
+	/**
+	* This type represents touch interaction types in context of controls.
+	*
+	* @typedef {Object} ConstantsTouch
+	* @property {number} ROTATE - A rotate interaction.
+	* @property {number} PAN - A pan interaction.
+	* @property {number} DOLLY_PAN - The dolly-pan interaction.
+	* @property {number} DOLLY_ROTATE - A dolly-rotate interaction.
+	**/
+	/**
+	* This type represents the different timestamp query types.
+	*
+	* @typedef {Object} ConstantsTimestampQuery
+	* @property {string} COMPUTE - A `compute` timestamp query.
+	* @property {string} RENDER - A `render` timestamp query.
+	**/
+	/**
+	* Represents the different interpolation sampling types.
+	*
+	* @typedef {Object} ConstantsInterpolationSamplingType
+	* @property {string} PERSPECTIVE - Perspective-correct interpolation.
+	* @property {string} LINEAR - Linear interpolation.
+	* @property {string} FLAT - Flat interpolation.
+	*/
+	/**
+	* Represents the different interpolation sampling modes.
+	*
+	* @typedef {Object} ConstantsInterpolationSamplingMode
+	* @property {string} NORMAL - Normal sampling mode.
+	* @property {string} CENTROID - Centroid sampling mode.
+	* @property {string} SAMPLE - Sample-specific sampling mode.
+	* @property {string} FIRST - Flat interpolation using the first vertex.
+	* @property {string} EITHER - Flat interpolation using either vertex.
+	*/
+	/**
+	* Represents the refresh types of render objects.
+	*
+	* @typedef {Object} ConstantsRenderObjectRefreshType
+	* @property {number} NONE - No refresh required.
+	* @property {number} SHARED - Only shared uniform buffers require an update.
+	* @property {number} FULL - The render object requires a full refresh.
+	*/
+	/**
+	* Checks if an array contains values that require Uint32 representation.
+	*
+	* This function determines whether the array contains any values >= 65535,
+	* which would require a Uint32Array rather than a Uint16Array for proper storage.
+	* The function iterates from the end of the array, assuming larger values are
+	* typically located at the end.
+	*
+	* @private
+	* @param {Array<number>} array - The array to check.
+	* @return {boolean} True if the array contains values >= 65535, false otherwise.
+	*/
+	function arrayNeedsUint32(array) {
+		for (let i = array.length - 1; i >= 0; --i) if (array[i] >= 65535) return true;
+		return false;
+	}
 	/**
 	* Returns `true` if the given object is a typed array.
 	*
@@ -39201,7 +39368,31 @@ var FogCityDriveCore = (function(exports) {
 	* @default 1
 	*/
 	Texture.DEFAULT_ANISOTROPY = 1;
-	(class Vector4 {
+	/**
+	* Class representing a 4D vector. A 4D vector is an ordered quadruplet of numbers
+	* (labeled x, y, z and w), which can be used to represent a number of things, such as:
+	*
+	* - A point in 4D space.
+	* - A direction and length in 4D space. In three.js the length will
+	* always be the Euclidean distance(straight-line distance) from `(0, 0, 0, 0)` to `(x, y, z, w)`
+	* and the direction is also measured from `(0, 0, 0, 0)` towards `(x, y, z, w)`.
+	* - Any arbitrary ordered quadruplet of numbers.
+	*
+	* There are other things a 4D vector can be used to represent, however these
+	* are the most common uses in *three.js*.
+	*
+	* Iterating through a vector instance will yield its components `(x, y, z, w)` in
+	* the corresponding order.
+	* ```js
+	* const a = new THREE.Vector4( 0, 1, 0, 0 );
+	*
+	* //no arguments; will be initialised to (0, 0, 0, 1)
+	* const b = new THREE.Vector4( );
+	*
+	* const d = a.dot( b );
+	* ```
+	*/
+	var Vector4 = class Vector4 {
 		static {
 			/**
 			* This flag can be used for type testing.
@@ -39951,7 +40142,7 @@ var FogCityDriveCore = (function(exports) {
 			yield this.z;
 			yield this.w;
 		}
-	});
+	};
 	/**
 	* Represents a 4x4 matrix.
 	*
@@ -40343,23 +40534,23 @@ var FogCityDriveCore = (function(exports) {
 			_z.subVectors(eye, target);
 			if (_z.lengthSq() === 0) _z.z = 1;
 			_z.normalize();
-			_x.crossVectors(up, _z);
-			if (_x.lengthSq() === 0) {
+			_x$1.crossVectors(up, _z);
+			if (_x$1.lengthSq() === 0) {
 				if (Math.abs(up.z) === 1) _z.x += 1e-4;
 				else _z.z += 1e-4;
 				_z.normalize();
-				_x.crossVectors(up, _z);
+				_x$1.crossVectors(up, _z);
 			}
-			_x.normalize();
-			_y.crossVectors(_z, _x);
-			te[0] = _x.x;
-			te[4] = _y.x;
+			_x$1.normalize();
+			_y$1.crossVectors(_z, _x$1);
+			te[0] = _x$1.x;
+			te[4] = _y$1.x;
 			te[8] = _z.x;
-			te[1] = _x.y;
-			te[5] = _y.y;
+			te[1] = _x$1.y;
+			te[5] = _y$1.y;
 			te[9] = _z.y;
-			te[2] = _x.z;
-			te[6] = _y.z;
+			te[2] = _x$1.z;
+			te[6] = _y$1.z;
 			te[10] = _z.z;
 			return this;
 		}
@@ -40926,8 +41117,8 @@ var FogCityDriveCore = (function(exports) {
 	var _m1$2 = /*@__PURE__*/ new Matrix4();
 	var _zero = /*@__PURE__*/ new Vector3(0, 0, 0);
 	var _one = /*@__PURE__*/ new Vector3(1, 1, 1);
-	var _x = /*@__PURE__*/ new Vector3();
-	var _y = /*@__PURE__*/ new Vector3();
+	var _x$1 = /*@__PURE__*/ new Vector3();
+	var _y$1 = /*@__PURE__*/ new Vector3();
 	var _z = /*@__PURE__*/ new Vector3();
 	var _matrix$2 = /*@__PURE__*/ new Matrix4();
 	var _quaternion$4 = /*@__PURE__*/ new Quaternion();
@@ -43292,6 +43483,2632 @@ var FogCityDriveCore = (function(exports) {
 	* @type {Object}
 	*/
 	Color.NAMES = _colorKeywords;
+	var _v0$2 = /*@__PURE__*/ new Vector3();
+	var _v1$5 = /*@__PURE__*/ new Vector3();
+	var _v2$4 = /*@__PURE__*/ new Vector3();
+	var _v3$2 = /*@__PURE__*/ new Vector3();
+	var _vab = /*@__PURE__*/ new Vector3();
+	var _vac = /*@__PURE__*/ new Vector3();
+	var _vbc = /*@__PURE__*/ new Vector3();
+	var _vap = /*@__PURE__*/ new Vector3();
+	var _vbp = /*@__PURE__*/ new Vector3();
+	var _vcp = /*@__PURE__*/ new Vector3();
+	var _v40 = /*@__PURE__*/ new Vector4();
+	var _v41 = /*@__PURE__*/ new Vector4();
+	var _v42 = /*@__PURE__*/ new Vector4();
+	/**
+	* A geometric triangle as defined by three vectors representing its three corners.
+	*/
+	var Triangle = class Triangle {
+		/**
+		* Constructs a new triangle.
+		*
+		* @param {Vector3} [a=(0,0,0)] - The first corner of the triangle.
+		* @param {Vector3} [b=(0,0,0)] - The second corner of the triangle.
+		* @param {Vector3} [c=(0,0,0)] - The third corner of the triangle.
+		*/
+		constructor(a = new Vector3(), b = new Vector3(), c = new Vector3()) {
+			/**
+			* The first corner of the triangle.
+			*
+			* @type {Vector3}
+			*/
+			this.a = a;
+			/**
+			* The second corner of the triangle.
+			*
+			* @type {Vector3}
+			*/
+			this.b = b;
+			/**
+			* The third corner of the triangle.
+			*
+			* @type {Vector3}
+			*/
+			this.c = c;
+		}
+		/**
+		* Computes the normal vector of a triangle.
+		*
+		* @param {Vector3} a - The first corner of the triangle.
+		* @param {Vector3} b - The second corner of the triangle.
+		* @param {Vector3} c - The third corner of the triangle.
+		* @param {Vector3} target - The target vector that is used to store the method's result.
+		* @return {Vector3} The triangle's normal.
+		*/
+		static getNormal(a, b, c, target) {
+			target.subVectors(c, b);
+			_v0$2.subVectors(a, b);
+			target.cross(_v0$2);
+			const targetLengthSq = target.lengthSq();
+			if (targetLengthSq > 0) return target.multiplyScalar(1 / Math.sqrt(targetLengthSq));
+			return target.set(0, 0, 0);
+		}
+		/**
+		* Computes a barycentric coordinates from the given vector.
+		* Returns `null` if the triangle is degenerate.
+		*
+		* @param {Vector3} point - A point in 3D space.
+		* @param {Vector3} a - The first corner of the triangle.
+		* @param {Vector3} b - The second corner of the triangle.
+		* @param {Vector3} c - The third corner of the triangle.
+		* @param {Vector3} target - The target vector that is used to store the method's result.
+		* @return {?Vector3} The barycentric coordinates for the given point
+		*/
+		static getBarycoord(point, a, b, c, target) {
+			_v0$2.subVectors(c, a);
+			_v1$5.subVectors(b, a);
+			_v2$4.subVectors(point, a);
+			const dot00 = _v0$2.dot(_v0$2);
+			const dot01 = _v0$2.dot(_v1$5);
+			const dot02 = _v0$2.dot(_v2$4);
+			const dot11 = _v1$5.dot(_v1$5);
+			const dot12 = _v1$5.dot(_v2$4);
+			const denom = dot00 * dot11 - dot01 * dot01;
+			if (denom === 0) {
+				target.set(0, 0, 0);
+				return null;
+			}
+			const invDenom = 1 / denom;
+			const u = (dot11 * dot02 - dot01 * dot12) * invDenom;
+			const v = (dot00 * dot12 - dot01 * dot02) * invDenom;
+			return target.set(1 - u - v, v, u);
+		}
+		/**
+		* Returns `true` if the given point, when projected onto the plane of the
+		* triangle, lies within the triangle.
+		*
+		* @param {Vector3} point - The point in 3D space to test.
+		* @param {Vector3} a - The first corner of the triangle.
+		* @param {Vector3} b - The second corner of the triangle.
+		* @param {Vector3} c - The third corner of the triangle.
+		* @return {boolean} Whether the given point, when projected onto the plane of the
+		* triangle, lies within the triangle or not.
+		*/
+		static containsPoint(point, a, b, c) {
+			if (this.getBarycoord(point, a, b, c, _v3$2) === null) return false;
+			return _v3$2.x >= 0 && _v3$2.y >= 0 && _v3$2.x + _v3$2.y <= 1;
+		}
+		/**
+		* Computes the value barycentrically interpolated for the given point on the
+		* triangle. Returns `null` if the triangle is degenerate.
+		*
+		* @param {Vector3} point - Position of interpolated point.
+		* @param {Vector3} p1 - The first corner of the triangle.
+		* @param {Vector3} p2 - The second corner of the triangle.
+		* @param {Vector3} p3 - The third corner of the triangle.
+		* @param {Vector3} v1 - Value to interpolate of first vertex.
+		* @param {Vector3} v2 - Value to interpolate of second vertex.
+		* @param {Vector3} v3 - Value to interpolate of third vertex.
+		* @param {Vector3} target - The target vector that is used to store the method's result.
+		* @return {?Vector3} The interpolated value.
+		*/
+		static getInterpolation(point, p1, p2, p3, v1, v2, v3, target) {
+			if (this.getBarycoord(point, p1, p2, p3, _v3$2) === null) {
+				target.x = 0;
+				target.y = 0;
+				if ("z" in target) target.z = 0;
+				if ("w" in target) target.w = 0;
+				return null;
+			}
+			target.setScalar(0);
+			target.addScaledVector(v1, _v3$2.x);
+			target.addScaledVector(v2, _v3$2.y);
+			target.addScaledVector(v3, _v3$2.z);
+			return target;
+		}
+		/**
+		* Computes the value barycentrically interpolated for the given attribute and indices.
+		*
+		* @param {BufferAttribute} attr - The attribute to interpolate.
+		* @param {number} i1 - Index of first vertex.
+		* @param {number} i2 - Index of second vertex.
+		* @param {number} i3 - Index of third vertex.
+		* @param {Vector3} barycoord - The barycoordinate value to use to interpolate.
+		* @param {Vector3} target - The target vector that is used to store the method's result.
+		* @return {Vector3} The interpolated attribute value.
+		*/
+		static getInterpolatedAttribute(attr, i1, i2, i3, barycoord, target) {
+			_v40.setScalar(0);
+			_v41.setScalar(0);
+			_v42.setScalar(0);
+			_v40.fromBufferAttribute(attr, i1);
+			_v41.fromBufferAttribute(attr, i2);
+			_v42.fromBufferAttribute(attr, i3);
+			target.setScalar(0);
+			target.addScaledVector(_v40, barycoord.x);
+			target.addScaledVector(_v41, barycoord.y);
+			target.addScaledVector(_v42, barycoord.z);
+			return target;
+		}
+		/**
+		* Returns `true` if the triangle is oriented towards the given direction.
+		*
+		* @param {Vector3} a - The first corner of the triangle.
+		* @param {Vector3} b - The second corner of the triangle.
+		* @param {Vector3} c - The third corner of the triangle.
+		* @param {Vector3} direction - The (normalized) direction vector.
+		* @return {boolean} Whether the triangle is oriented towards the given direction or not.
+		*/
+		static isFrontFacing(a, b, c, direction) {
+			_v0$2.subVectors(c, b);
+			_v1$5.subVectors(a, b);
+			return _v0$2.cross(_v1$5).dot(direction) < 0;
+		}
+		/**
+		* Sets the triangle's vertices by copying the given values.
+		*
+		* @param {Vector3} a - The first corner of the triangle.
+		* @param {Vector3} b - The second corner of the triangle.
+		* @param {Vector3} c - The third corner of the triangle.
+		* @return {Triangle} A reference to this triangle.
+		*/
+		set(a, b, c) {
+			this.a.copy(a);
+			this.b.copy(b);
+			this.c.copy(c);
+			return this;
+		}
+		/**
+		* Sets the triangle's vertices by copying the given array values.
+		*
+		* @param {Array<Vector3>} points - An array with 3D points.
+		* @param {number} i0 - The array index representing the first corner of the triangle.
+		* @param {number} i1 - The array index representing the second corner of the triangle.
+		* @param {number} i2 - The array index representing the third corner of the triangle.
+		* @return {Triangle} A reference to this triangle.
+		*/
+		setFromPointsAndIndices(points, i0, i1, i2) {
+			this.a.copy(points[i0]);
+			this.b.copy(points[i1]);
+			this.c.copy(points[i2]);
+			return this;
+		}
+		/**
+		* Sets the triangle's vertices by copying the given attribute values.
+		*
+		* @param {BufferAttribute} attribute - A buffer attribute with 3D points data.
+		* @param {number} i0 - The attribute index representing the first corner of the triangle.
+		* @param {number} i1 - The attribute index representing the second corner of the triangle.
+		* @param {number} i2 - The attribute index representing the third corner of the triangle.
+		* @return {Triangle} A reference to this triangle.
+		*/
+		setFromAttributeAndIndices(attribute, i0, i1, i2) {
+			this.a.fromBufferAttribute(attribute, i0);
+			this.b.fromBufferAttribute(attribute, i1);
+			this.c.fromBufferAttribute(attribute, i2);
+			return this;
+		}
+		/**
+		* Returns a new triangle with copied values from this instance.
+		*
+		* @return {Triangle} A clone of this instance.
+		*/
+		clone() {
+			return new this.constructor().copy(this);
+		}
+		/**
+		* Copies the values of the given triangle to this instance.
+		*
+		* @param {Triangle} triangle - The triangle to copy.
+		* @return {Triangle} A reference to this triangle.
+		*/
+		copy(triangle) {
+			this.a.copy(triangle.a);
+			this.b.copy(triangle.b);
+			this.c.copy(triangle.c);
+			return this;
+		}
+		/**
+		* Computes the area of the triangle.
+		*
+		* @return {number} The triangle's area.
+		*/
+		getArea() {
+			_v0$2.subVectors(this.c, this.b);
+			_v1$5.subVectors(this.a, this.b);
+			return _v0$2.cross(_v1$5).length() * .5;
+		}
+		/**
+		* Computes the midpoint of the triangle.
+		*
+		* @param {Vector3} target - The target vector that is used to store the method's result.
+		* @return {Vector3} The triangle's midpoint.
+		*/
+		getMidpoint(target) {
+			return target.addVectors(this.a, this.b).add(this.c).multiplyScalar(1 / 3);
+		}
+		/**
+		* Computes the normal of the triangle.
+		*
+		* @param {Vector3} target - The target vector that is used to store the method's result.
+		* @return {Vector3} The triangle's normal.
+		*/
+		getNormal(target) {
+			return Triangle.getNormal(this.a, this.b, this.c, target);
+		}
+		/**
+		* Computes a plane the triangle lies within.
+		*
+		* @param {Plane} target - The target vector that is used to store the method's result.
+		* @return {Plane} The plane the triangle lies within.
+		*/
+		getPlane(target) {
+			return target.setFromCoplanarPoints(this.a, this.b, this.c);
+		}
+		/**
+		* Computes a barycentric coordinates from the given vector.
+		* Returns `null` if the triangle is degenerate.
+		*
+		* @param {Vector3} point - A point in 3D space.
+		* @param {Vector3} target - The target vector that is used to store the method's result.
+		* @return {?Vector3} The barycentric coordinates for the given point
+		*/
+		getBarycoord(point, target) {
+			return Triangle.getBarycoord(point, this.a, this.b, this.c, target);
+		}
+		/**
+		* Computes the value barycentrically interpolated for the given point on the
+		* triangle. Returns `null` if the triangle is degenerate.
+		*
+		* @param {Vector3} point - Position of interpolated point.
+		* @param {Vector3} v1 - Value to interpolate of first vertex.
+		* @param {Vector3} v2 - Value to interpolate of second vertex.
+		* @param {Vector3} v3 - Value to interpolate of third vertex.
+		* @param {Vector3} target - The target vector that is used to store the method's result.
+		* @return {?Vector3} The interpolated value.
+		*/
+		getInterpolation(point, v1, v2, v3, target) {
+			return Triangle.getInterpolation(point, this.a, this.b, this.c, v1, v2, v3, target);
+		}
+		/**
+		* Returns `true` if the given point, when projected onto the plane of the
+		* triangle, lies within the triangle.
+		*
+		* @param {Vector3} point - The point in 3D space to test.
+		* @return {boolean} Whether the given point, when projected onto the plane of the
+		* triangle, lies within the triangle or not.
+		*/
+		containsPoint(point) {
+			return Triangle.containsPoint(point, this.a, this.b, this.c);
+		}
+		/**
+		* Returns `true` if the triangle is oriented towards the given direction.
+		*
+		* @param {Vector3} direction - The (normalized) direction vector.
+		* @return {boolean} Whether the triangle is oriented towards the given direction or not.
+		*/
+		isFrontFacing(direction) {
+			return Triangle.isFrontFacing(this.a, this.b, this.c, direction);
+		}
+		/**
+		* Returns `true` if this triangle intersects with the given box.
+		*
+		* @param {Box3} box - The box to intersect.
+		* @return {boolean} Whether this triangle intersects with the given box or not.
+		*/
+		intersectsBox(box) {
+			return box.intersectsTriangle(this);
+		}
+		/**
+		* Returns the closest point on the triangle to the given point.
+		*
+		* @param {Vector3} p - The point to compute the closest point for.
+		* @param {Vector3} target - The target vector that is used to store the method's result.
+		* @return {Vector3} The closest point on the triangle.
+		*/
+		closestPointToPoint(p, target) {
+			const a = this.a, b = this.b, c = this.c;
+			let v, w;
+			_vab.subVectors(b, a);
+			_vac.subVectors(c, a);
+			_vap.subVectors(p, a);
+			const d1 = _vab.dot(_vap);
+			const d2 = _vac.dot(_vap);
+			if (d1 <= 0 && d2 <= 0) return target.copy(a);
+			_vbp.subVectors(p, b);
+			const d3 = _vab.dot(_vbp);
+			const d4 = _vac.dot(_vbp);
+			if (d3 >= 0 && d4 <= d3) return target.copy(b);
+			const vc = d1 * d4 - d3 * d2;
+			if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+				v = d1 / (d1 - d3);
+				return target.copy(a).addScaledVector(_vab, v);
+			}
+			_vcp.subVectors(p, c);
+			const d5 = _vab.dot(_vcp);
+			const d6 = _vac.dot(_vcp);
+			if (d6 >= 0 && d5 <= d6) return target.copy(c);
+			const vb = d5 * d2 - d1 * d6;
+			if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+				w = d2 / (d2 - d6);
+				return target.copy(a).addScaledVector(_vac, w);
+			}
+			const va = d3 * d6 - d5 * d4;
+			if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
+				_vbc.subVectors(c, b);
+				w = (d4 - d3) / (d4 - d3 + (d5 - d6));
+				return target.copy(b).addScaledVector(_vbc, w);
+			}
+			const denom = 1 / (va + vb + vc);
+			v = vb * denom;
+			w = vc * denom;
+			return target.copy(a).addScaledVector(_vab, v).addScaledVector(_vac, w);
+		}
+		/**
+		* Returns `true` if this triangle is equal with the given one.
+		*
+		* @param {Triangle} triangle - The triangle to test for equality.
+		* @return {boolean} Whether this triangle is equal with the given one.
+		*/
+		equals(triangle) {
+			return triangle.a.equals(this.a) && triangle.b.equals(this.b) && triangle.c.equals(this.c);
+		}
+	};
+	/**
+	* Represents an axis-aligned bounding box (AABB) in 3D space.
+	*/
+	var Box3 = class {
+		/**
+		* Constructs a new bounding box.
+		*
+		* @param {Vector3} [min=(Infinity,Infinity,Infinity)] - A vector representing the lower boundary of the box.
+		* @param {Vector3} [max=(-Infinity,-Infinity,-Infinity)] - A vector representing the upper boundary of the box.
+		*/
+		constructor(min = new Vector3(Infinity, Infinity, Infinity), max = new Vector3(-Infinity, -Infinity, -Infinity)) {
+			/**
+			* This flag can be used for type testing.
+			*
+			* @type {boolean}
+			* @readonly
+			* @default true
+			*/
+			this.isBox3 = true;
+			/**
+			* The lower boundary of the box.
+			*
+			* @type {Vector3}
+			*/
+			this.min = min;
+			/**
+			* The upper boundary of the box.
+			*
+			* @type {Vector3}
+			*/
+			this.max = max;
+		}
+		/**
+		* Sets the lower and upper boundaries of this box.
+		* Please note that this method only copies the values from the given objects.
+		*
+		* @param {Vector3} min - The lower boundary of the box.
+		* @param {Vector3} max - The upper boundary of the box.
+		* @return {Box3} A reference to this bounding box.
+		*/
+		set(min, max) {
+			this.min.copy(min);
+			this.max.copy(max);
+			return this;
+		}
+		/**
+		* Sets the upper and lower bounds of this box so it encloses the position data
+		* in the given array.
+		*
+		* @param {Array<number>} array - An array holding 3D position data.
+		* @return {Box3} A reference to this bounding box.
+		*/
+		setFromArray(array) {
+			this.makeEmpty();
+			for (let i = 0, il = array.length; i < il; i += 3) this.expandByPoint(_vector$b.fromArray(array, i));
+			return this;
+		}
+		/**
+		* Sets the upper and lower bounds of this box so it encloses the position data
+		* in the given buffer attribute.
+		*
+		* @param {BufferAttribute} attribute - A buffer attribute holding 3D position data.
+		* @return {Box3} A reference to this bounding box.
+		*/
+		setFromBufferAttribute(attribute) {
+			this.makeEmpty();
+			for (let i = 0, il = attribute.count; i < il; i++) this.expandByPoint(_vector$b.fromBufferAttribute(attribute, i));
+			return this;
+		}
+		/**
+		* Sets the upper and lower bounds of this box so it encloses the position data
+		* in the given array.
+		*
+		* @param {Array<Vector3>} points - An array holding 3D position data as instances of {@link Vector3}.
+		* @return {Box3} A reference to this bounding box.
+		*/
+		setFromPoints(points) {
+			this.makeEmpty();
+			for (let i = 0, il = points.length; i < il; i++) this.expandByPoint(points[i]);
+			return this;
+		}
+		/**
+		* Centers this box on the given center vector and sets this box's width, height and
+		* depth to the given size values.
+		*
+		* @param {Vector3} center - The center of the box.
+		* @param {Vector3} size - The x, y and z dimensions of the box.
+		* @return {Box3} A reference to this bounding box.
+		*/
+		setFromCenterAndSize(center, size) {
+			const halfSize = _vector$b.copy(size).multiplyScalar(.5);
+			this.min.copy(center).sub(halfSize);
+			this.max.copy(center).add(halfSize);
+			return this;
+		}
+		/**
+		* Computes the world-axis-aligned bounding box for the given 3D object
+		* (including its children), accounting for the object's, and children's,
+		* world transforms. The function may result in a larger box than strictly necessary.
+		*
+		* Note: To compute the correct bounding box, make sure the given 3D object
+		* has an up-to-date world matrix that reflects the current transformation of its
+		* ancestor nodes. Call `object.updateWorldMatrix( true, false )` beforehand if
+		* you're unsure.
+		*
+		* @param {Object3D} object - The 3D object to compute the bounding box for.
+		* @param {boolean} [precise=false] - If set to `true`, the method computes the smallest
+		* world-axis-aligned bounding box at the expense of more computation.
+		* @return {Box3} A reference to this bounding box.
+		*/
+		setFromObject(object, precise = false) {
+			this.makeEmpty();
+			return this.expandByObject(object, precise);
+		}
+		/**
+		* Returns a new box with copied values from this instance.
+		*
+		* @return {Box3} A clone of this instance.
+		*/
+		clone() {
+			return new this.constructor().copy(this);
+		}
+		/**
+		* Copies the values of the given box to this instance.
+		*
+		* @param {Box3} box - The box to copy.
+		* @return {Box3} A reference to this bounding box.
+		*/
+		copy(box) {
+			this.min.copy(box.min);
+			this.max.copy(box.max);
+			return this;
+		}
+		/**
+		* Makes this box empty which means in encloses a zero space in 3D.
+		*
+		* @return {Box3} A reference to this bounding box.
+		*/
+		makeEmpty() {
+			this.min.x = this.min.y = this.min.z = Infinity;
+			this.max.x = this.max.y = this.max.z = -Infinity;
+			return this;
+		}
+		/**
+		* Returns true if this box includes zero points within its bounds.
+		* Note that a box with equal lower and upper bounds still includes one
+		* point, the one both bounds share.
+		*
+		* @return {boolean} Whether this box is empty or not.
+		*/
+		isEmpty() {
+			return this.max.x < this.min.x || this.max.y < this.min.y || this.max.z < this.min.z;
+		}
+		/**
+		* Returns the center point of this box.
+		*
+		* @param {Vector3} target - The target vector that is used to store the method's result.
+		* @return {Vector3} The center point.
+		*/
+		getCenter(target) {
+			return this.isEmpty() ? target.set(0, 0, 0) : target.addVectors(this.min, this.max).multiplyScalar(.5);
+		}
+		/**
+		* Returns the dimensions of this box.
+		*
+		* @param {Vector3} target - The target vector that is used to store the method's result.
+		* @return {Vector3} The size.
+		*/
+		getSize(target) {
+			return this.isEmpty() ? target.set(0, 0, 0) : target.subVectors(this.max, this.min);
+		}
+		/**
+		* Expands the boundaries of this box to include the given point.
+		*
+		* @param {Vector3} point - The point that should be included by the bounding box.
+		* @return {Box3} A reference to this bounding box.
+		*/
+		expandByPoint(point) {
+			this.min.min(point);
+			this.max.max(point);
+			return this;
+		}
+		/**
+		* Expands this box equilaterally by the given vector. The width of this
+		* box will be expanded by the x component of the vector in both
+		* directions. The height of this box will be expanded by the y component of
+		* the vector in both directions. The depth of this box will be
+		* expanded by the z component of the vector in both directions.
+		*
+		* @param {Vector3} vector - The vector that should expand the bounding box.
+		* @return {Box3} A reference to this bounding box.
+		*/
+		expandByVector(vector) {
+			this.min.sub(vector);
+			this.max.add(vector);
+			return this;
+		}
+		/**
+		* Expands each dimension of the box by the given scalar. If negative, the
+		* dimensions of the box will be contracted.
+		*
+		* @param {number} scalar - The scalar value that should expand the bounding box.
+		* @return {Box3} A reference to this bounding box.
+		*/
+		expandByScalar(scalar) {
+			this.min.addScalar(-scalar);
+			this.max.addScalar(scalar);
+			return this;
+		}
+		/**
+		* Expands the boundaries of this box to include the given 3D object and
+		* its children, accounting for the object's, and children's, world
+		* transforms. The function may result in a larger box than strictly
+		* necessary (unless the precise parameter is set to true).
+		*
+		* @param {Object3D} object - The 3D object that should expand the bounding box.
+		* @param {boolean} precise - If set to `true`, the method expands the bounding box
+		* as little as necessary at the expense of more computation.
+		* @return {Box3} A reference to this bounding box.
+		*/
+		expandByObject(object, precise = false) {
+			object.updateWorldMatrix(false, false);
+			const geometry = object.geometry;
+			if (geometry !== void 0) {
+				const positionAttribute = geometry.getAttribute("position");
+				if (precise === true && positionAttribute !== void 0 && object.isInstancedMesh !== true) for (let i = 0, l = positionAttribute.count; i < l; i++) {
+					if (object.isMesh === true) object.getVertexPosition(i, _vector$b);
+					else _vector$b.fromBufferAttribute(positionAttribute, i);
+					_vector$b.applyMatrix4(object.matrixWorld);
+					this.expandByPoint(_vector$b);
+				}
+				else {
+					if (object.boundingBox !== void 0) {
+						if (object.boundingBox === null) object.computeBoundingBox();
+						_box$4.copy(object.boundingBox);
+					} else {
+						if (geometry.boundingBox === null) geometry.computeBoundingBox();
+						_box$4.copy(geometry.boundingBox);
+					}
+					_box$4.applyMatrix4(object.matrixWorld);
+					this.union(_box$4);
+				}
+			}
+			const children = object.children;
+			for (let i = 0, l = children.length; i < l; i++) this.expandByObject(children[i], precise);
+			return this;
+		}
+		/**
+		* Returns `true` if the given point lies within or on the boundaries of this box.
+		*
+		* @param {Vector3} point - The point to test.
+		* @return {boolean} Whether the bounding box contains the given point or not.
+		*/
+		containsPoint(point) {
+			return point.x >= this.min.x && point.x <= this.max.x && point.y >= this.min.y && point.y <= this.max.y && point.z >= this.min.z && point.z <= this.max.z;
+		}
+		/**
+		* Returns `true` if this bounding box includes the entirety of the given bounding box.
+		* If this box and the given one are identical, this function also returns `true`.
+		*
+		* @param {Box3} box - The bounding box to test.
+		* @return {boolean} Whether the bounding box contains the given bounding box or not.
+		*/
+		containsBox(box) {
+			return this.min.x <= box.min.x && box.max.x <= this.max.x && this.min.y <= box.min.y && box.max.y <= this.max.y && this.min.z <= box.min.z && box.max.z <= this.max.z;
+		}
+		/**
+		* Returns a point as a proportion of this box's width, height and depth.
+		*
+		* @param {Vector3} point - A point in 3D space.
+		* @param {Vector3} target - The target vector that is used to store the method's result.
+		* @return {Vector3} A point as a proportion of this box's width, height and depth.
+		*/
+		getParameter(point, target) {
+			return target.set((point.x - this.min.x) / (this.max.x - this.min.x), (point.y - this.min.y) / (this.max.y - this.min.y), (point.z - this.min.z) / (this.max.z - this.min.z));
+		}
+		/**
+		* Returns `true` if the given bounding box intersects with this bounding box.
+		*
+		* @param {Box3} box - The bounding box to test.
+		* @return {boolean} Whether the given bounding box intersects with this bounding box.
+		*/
+		intersectsBox(box) {
+			return box.max.x >= this.min.x && box.min.x <= this.max.x && box.max.y >= this.min.y && box.min.y <= this.max.y && box.max.z >= this.min.z && box.min.z <= this.max.z;
+		}
+		/**
+		* Returns `true` if the given bounding sphere intersects with this bounding box.
+		*
+		* @param {Sphere} sphere - The bounding sphere to test.
+		* @return {boolean} Whether the given bounding sphere intersects with this bounding box.
+		*/
+		intersectsSphere(sphere) {
+			this.clampPoint(sphere.center, _vector$b);
+			return _vector$b.distanceToSquared(sphere.center) <= sphere.radius * sphere.radius;
+		}
+		/**
+		* Returns `true` if the given plane intersects with this bounding box.
+		*
+		* @param {Plane} plane - The plane to test.
+		* @return {boolean} Whether the given plane intersects with this bounding box.
+		*/
+		intersectsPlane(plane) {
+			let min, max;
+			if (plane.normal.x > 0) {
+				min = plane.normal.x * this.min.x;
+				max = plane.normal.x * this.max.x;
+			} else {
+				min = plane.normal.x * this.max.x;
+				max = plane.normal.x * this.min.x;
+			}
+			if (plane.normal.y > 0) {
+				min += plane.normal.y * this.min.y;
+				max += plane.normal.y * this.max.y;
+			} else {
+				min += plane.normal.y * this.max.y;
+				max += plane.normal.y * this.min.y;
+			}
+			if (plane.normal.z > 0) {
+				min += plane.normal.z * this.min.z;
+				max += plane.normal.z * this.max.z;
+			} else {
+				min += plane.normal.z * this.max.z;
+				max += plane.normal.z * this.min.z;
+			}
+			return min <= -plane.constant && max >= -plane.constant;
+		}
+		/**
+		* Returns `true` if the given triangle intersects with this bounding box.
+		*
+		* @param {Triangle} triangle - The triangle to test.
+		* @return {boolean} Whether the given triangle intersects with this bounding box.
+		*/
+		intersectsTriangle(triangle) {
+			if (this.isEmpty()) return false;
+			this.getCenter(_center);
+			_extents.subVectors(this.max, _center);
+			_v0$1.subVectors(triangle.a, _center);
+			_v1$4.subVectors(triangle.b, _center);
+			_v2$3.subVectors(triangle.c, _center);
+			_f0.subVectors(_v1$4, _v0$1);
+			_f1.subVectors(_v2$3, _v1$4);
+			_f2.subVectors(_v0$1, _v2$3);
+			let axes = [
+				0,
+				-_f0.z,
+				_f0.y,
+				0,
+				-_f1.z,
+				_f1.y,
+				0,
+				-_f2.z,
+				_f2.y,
+				_f0.z,
+				0,
+				-_f0.x,
+				_f1.z,
+				0,
+				-_f1.x,
+				_f2.z,
+				0,
+				-_f2.x,
+				-_f0.y,
+				_f0.x,
+				0,
+				-_f1.y,
+				_f1.x,
+				0,
+				-_f2.y,
+				_f2.x,
+				0
+			];
+			if (!satForAxes(axes, _v0$1, _v1$4, _v2$3, _extents)) return false;
+			axes = [
+				1,
+				0,
+				0,
+				0,
+				1,
+				0,
+				0,
+				0,
+				1
+			];
+			if (!satForAxes(axes, _v0$1, _v1$4, _v2$3, _extents)) return false;
+			_triangleNormal.crossVectors(_f0, _f1);
+			axes = [
+				_triangleNormal.x,
+				_triangleNormal.y,
+				_triangleNormal.z
+			];
+			return satForAxes(axes, _v0$1, _v1$4, _v2$3, _extents);
+		}
+		/**
+		* Clamps the given point within the bounds of this box.
+		*
+		* @param {Vector3} point - The point to clamp.
+		* @param {Vector3} target - The target vector that is used to store the method's result.
+		* @return {Vector3} The clamped point.
+		*/
+		clampPoint(point, target) {
+			return target.copy(point).clamp(this.min, this.max);
+		}
+		/**
+		* Returns the euclidean distance from any edge of this box to the specified point. If
+		* the given point lies inside of this box, the distance will be `0`.
+		*
+		* @param {Vector3} point - The point to compute the distance to.
+		* @return {number} The euclidean distance.
+		*/
+		distanceToPoint(point) {
+			return this.clampPoint(point, _vector$b).distanceTo(point);
+		}
+		/**
+		* Returns a bounding sphere that encloses this bounding box.
+		*
+		* @param {Sphere} target - The target sphere that is used to store the method's result.
+		* @return {Sphere} The bounding sphere that encloses this bounding box.
+		*/
+		getBoundingSphere(target) {
+			if (this.isEmpty()) target.makeEmpty();
+			else {
+				this.getCenter(target.center);
+				target.radius = this.getSize(_vector$b).length() * .5;
+			}
+			return target;
+		}
+		/**
+		* Computes the intersection of this bounding box and the given one, setting the upper
+		* bound of this box to the lesser of the two boxes' upper bounds and the
+		* lower bound of this box to the greater of the two boxes' lower bounds. If
+		* there's no overlap, makes this box empty.
+		*
+		* @param {Box3} box - The bounding box to intersect with.
+		* @return {Box3} A reference to this bounding box.
+		*/
+		intersect(box) {
+			this.min.max(box.min);
+			this.max.min(box.max);
+			if (this.isEmpty()) this.makeEmpty();
+			return this;
+		}
+		/**
+		* Computes the union of this box and another and the given one, setting the upper
+		* bound of this box to the greater of the two boxes' upper bounds and the
+		* lower bound of this box to the lesser of the two boxes' lower bounds.
+		*
+		* @param {Box3} box - The bounding box that will be unioned with this instance.
+		* @return {Box3} A reference to this bounding box.
+		*/
+		union(box) {
+			this.min.min(box.min);
+			this.max.max(box.max);
+			return this;
+		}
+		/**
+		* Transforms this bounding box by the given 4x4 transformation matrix.
+		*
+		* @param {Matrix4} matrix - The transformation matrix.
+		* @return {Box3} A reference to this bounding box.
+		*/
+		applyMatrix4(matrix) {
+			if (this.isEmpty()) return this;
+			_points[0].set(this.min.x, this.min.y, this.min.z).applyMatrix4(matrix);
+			_points[1].set(this.min.x, this.min.y, this.max.z).applyMatrix4(matrix);
+			_points[2].set(this.min.x, this.max.y, this.min.z).applyMatrix4(matrix);
+			_points[3].set(this.min.x, this.max.y, this.max.z).applyMatrix4(matrix);
+			_points[4].set(this.max.x, this.min.y, this.min.z).applyMatrix4(matrix);
+			_points[5].set(this.max.x, this.min.y, this.max.z).applyMatrix4(matrix);
+			_points[6].set(this.max.x, this.max.y, this.min.z).applyMatrix4(matrix);
+			_points[7].set(this.max.x, this.max.y, this.max.z).applyMatrix4(matrix);
+			this.setFromPoints(_points);
+			return this;
+		}
+		/**
+		* Adds the given offset to both the upper and lower bounds of this bounding box,
+		* effectively moving it in 3D space.
+		*
+		* @param {Vector3} offset - The offset that should be used to translate the bounding box.
+		* @return {Box3} A reference to this bounding box.
+		*/
+		translate(offset) {
+			this.min.add(offset);
+			this.max.add(offset);
+			return this;
+		}
+		/**
+		* Returns `true` if this bounding box is equal with the given one.
+		*
+		* @param {Box3} box - The box to test for equality.
+		* @return {boolean} Whether this bounding box is equal with the given one.
+		*/
+		equals(box) {
+			return box.min.equals(this.min) && box.max.equals(this.max);
+		}
+		/**
+		* Returns a serialized structure of the bounding box.
+		*
+		* @return {Object} Serialized structure with fields representing the object state.
+		*/
+		toJSON() {
+			return {
+				min: this.min.toArray(),
+				max: this.max.toArray()
+			};
+		}
+		/**
+		* Returns a serialized structure of the bounding box.
+		*
+		* @param {Object} json - The serialized json to set the box from.
+		* @return {Box3} A reference to this bounding box.
+		*/
+		fromJSON(json) {
+			this.min.fromArray(json.min);
+			this.max.fromArray(json.max);
+			return this;
+		}
+	};
+	var _points = [
+		/*@__PURE__*/ new Vector3(),
+		/*@__PURE__*/ new Vector3(),
+		/*@__PURE__*/ new Vector3(),
+		/*@__PURE__*/ new Vector3(),
+		/*@__PURE__*/ new Vector3(),
+		/*@__PURE__*/ new Vector3(),
+		/*@__PURE__*/ new Vector3(),
+		/*@__PURE__*/ new Vector3()
+	];
+	var _vector$b = /*@__PURE__*/ new Vector3();
+	var _box$4 = /*@__PURE__*/ new Box3();
+	var _v0$1 = /*@__PURE__*/ new Vector3();
+	var _v1$4 = /*@__PURE__*/ new Vector3();
+	var _v2$3 = /*@__PURE__*/ new Vector3();
+	var _f0 = /*@__PURE__*/ new Vector3();
+	var _f1 = /*@__PURE__*/ new Vector3();
+	var _f2 = /*@__PURE__*/ new Vector3();
+	var _center = /*@__PURE__*/ new Vector3();
+	var _extents = /*@__PURE__*/ new Vector3();
+	var _triangleNormal = /*@__PURE__*/ new Vector3();
+	var _testAxis = /*@__PURE__*/ new Vector3();
+	function satForAxes(axes, v0, v1, v2, extents) {
+		for (let i = 0, j = axes.length - 3; i <= j; i += 3) {
+			_testAxis.fromArray(axes, i);
+			const r = extents.x * Math.abs(_testAxis.x) + extents.y * Math.abs(_testAxis.y) + extents.z * Math.abs(_testAxis.z);
+			const p0 = v0.dot(_testAxis);
+			const p1 = v1.dot(_testAxis);
+			const p2 = v2.dot(_testAxis);
+			if (Math.max(-Math.max(p0, p1, p2), Math.min(p0, p1, p2)) > r) return false;
+		}
+		return true;
+	}
+	var _vector$a = /*@__PURE__*/ new Vector3();
+	var _vector2$1 = /*@__PURE__*/ new Vector2();
+	var _id$2 = 0;
+	/**
+	* This class stores data for an attribute (such as vertex positions, face
+	* indices, normals, colors, UVs, and any custom attributes ) associated with
+	* a geometry, which allows for more efficient passing of data to the GPU.
+	*
+	* When working with vector-like data, the `fromBufferAttribute( attribute, index )`
+	* helper methods on vector and color class might be helpful. E.g. {@link Vector3#fromBufferAttribute}.
+	*/
+	var BufferAttribute = class extends EventDispatcher {
+		/**
+		* Constructs a new buffer attribute.
+		*
+		* @param {TypedArray} array - The array holding the attribute data.
+		* @param {number} itemSize - The item size.
+		* @param {boolean} [normalized=false] - Whether the data are normalized or not.
+		*/
+		constructor(array, itemSize, normalized = false) {
+			super();
+			if (Array.isArray(array)) throw new TypeError("THREE.BufferAttribute: array should be a Typed Array.");
+			/**
+			* This flag can be used for type testing.
+			*
+			* @type {boolean}
+			* @readonly
+			* @default true
+			*/
+			this.isBufferAttribute = true;
+			/**
+			* The ID of the buffer attribute.
+			*
+			* @name BufferAttribute#id
+			* @type {number}
+			* @readonly
+			*/
+			Object.defineProperty(this, "id", { value: _id$2++ });
+			/**
+			* The name of the buffer attribute.
+			*
+			* @type {string}
+			*/
+			this.name = "";
+			/**
+			* The array holding the attribute data. It should have `itemSize * numVertices`
+			* elements, where `numVertices` is the number of vertices in the associated geometry.
+			*
+			* @type {TypedArray}
+			*/
+			this.array = array;
+			/**
+			* The number of values of the array that should be associated with a particular vertex.
+			* For instance, if this attribute is storing a 3-component vector (such as a position,
+			* normal, or color), then the value should be `3`.
+			*
+			* @type {number}
+			*/
+			this.itemSize = itemSize;
+			/**
+			* Represents the number of items this buffer attribute stores. It is internally computed
+			* by dividing the `array` length by the `itemSize`.
+			*
+			* @type {number}
+			* @readonly
+			*/
+			this.count = array !== void 0 ? array.length / itemSize : 0;
+			/**
+			* Applies to integer data only. Indicates how the underlying data in the buffer maps to
+			* the values in the GLSL code. For instance, if `array` is an instance of `UInt16Array`,
+			* and `normalized` is `true`, the values `0 - +65535` in the array data will be mapped to
+			* `0.0f - +1.0f` in the GLSL attribute. If `normalized` is `false`, the values will be converted
+			* to floats unmodified, i.e. `65535` becomes `65535.0f`.
+			*
+			* @type {boolean}
+			*/
+			this.normalized = normalized;
+			/**
+			* Defines the intended usage pattern of the data store for optimization purposes.
+			*
+			* Note: After the initial use of a buffer, its usage cannot be changed. Instead,
+			* instantiate a new one and set the desired usage before the next render.
+			*
+			* @type {(StaticDrawUsage|DynamicDrawUsage|StreamDrawUsage|StaticReadUsage|DynamicReadUsage|StreamReadUsage|StaticCopyUsage|DynamicCopyUsage|StreamCopyUsage)}
+			* @default StaticDrawUsage
+			*/
+			this.usage = StaticDrawUsage;
+			/**
+			* This can be used to only update some components of stored vectors (for example, just the
+			* component related to color). Use the `addUpdateRange()` function to add ranges to this array.
+			*
+			* @type {Array<Object>}
+			*/
+			this.updateRanges = [];
+			/**
+			* Configures the bound GPU type for use in shaders.
+			*
+			* Note: this only has an effect for integer arrays and is not configurable for float arrays.
+			* For lower precision float types, use `Float16BufferAttribute`.
+			*
+			* @type {(FloatType|IntType)}
+			* @default FloatType
+			*/
+			this.gpuType = FloatType;
+			/**
+			* A version number, incremented every time the `needsUpdate` is set to `true`.
+			*
+			* @type {number}
+			*/
+			this.version = 0;
+		}
+		/**
+		* A callback function that is executed after the renderer has transferred the attribute
+		* array data to the GPU.
+		*/
+		onUploadCallback() {}
+		/**
+		* Flag to indicate that this attribute has changed and should be re-sent to
+		* the GPU. Set this to `true` when you modify the value of the array.
+		*
+		* @type {number}
+		* @default false
+		* @param {boolean} value
+		*/
+		set needsUpdate(value) {
+			if (value === true) this.version++;
+		}
+		/**
+		* Sets the usage of this buffer attribute.
+		*
+		* @param {(StaticDrawUsage|DynamicDrawUsage|StreamDrawUsage|StaticReadUsage|DynamicReadUsage|StreamReadUsage|StaticCopyUsage|DynamicCopyUsage|StreamCopyUsage)} value - The usage to set.
+		* @return {BufferAttribute} A reference to this buffer attribute.
+		*/
+		setUsage(value) {
+			this.usage = value;
+			return this;
+		}
+		/**
+		* Adds a range of data in the data array to be updated on the GPU.
+		*
+		* @param {number} start - Position at which to start update.
+		* @param {number} count - The number of components to update.
+		*/
+		addUpdateRange(start, count) {
+			this.updateRanges.push({
+				start,
+				count
+			});
+		}
+		/**
+		* Clears the update ranges.
+		*/
+		clearUpdateRanges() {
+			this.updateRanges.length = 0;
+		}
+		/**
+		* Copies the values of the given buffer attribute to this instance.
+		*
+		* @param {BufferAttribute} source - The buffer attribute to copy.
+		* @return {BufferAttribute} A reference to this instance.
+		*/
+		copy(source) {
+			this.name = source.name;
+			this.array = new source.array.constructor(source.array);
+			this.itemSize = source.itemSize;
+			this.count = source.count;
+			this.normalized = source.normalized;
+			this.usage = source.usage;
+			this.gpuType = source.gpuType;
+			return this;
+		}
+		/**
+		* Copies a vector from the given buffer attribute to this one. The start
+		* and destination position in the attribute buffers are represented by the
+		* given indices.
+		*
+		* @param {number} index1 - The destination index into this buffer attribute.
+		* @param {BufferAttribute} attribute - The buffer attribute to copy from.
+		* @param {number} index2 - The source index into the given buffer attribute.
+		* @return {BufferAttribute} A reference to this instance.
+		*/
+		copyAt(index1, attribute, index2) {
+			index1 *= this.itemSize;
+			index2 *= attribute.itemSize;
+			for (let i = 0, l = this.itemSize; i < l; i++) this.array[index1 + i] = attribute.array[index2 + i];
+			return this;
+		}
+		/**
+		* Copies the given array data into this buffer attribute.
+		*
+		* @param {(TypedArray|Array)} array - The array to copy.
+		* @return {BufferAttribute} A reference to this instance.
+		*/
+		copyArray(array) {
+			this.array.set(array);
+			return this;
+		}
+		/**
+		* Applies the given 3x3 matrix to the given attribute. Works with
+		* item size `2` and `3`.
+		*
+		* @param {Matrix3} m - The matrix to apply.
+		* @return {BufferAttribute} A reference to this instance.
+		*/
+		applyMatrix3(m) {
+			if (this.itemSize === 2) for (let i = 0, l = this.count; i < l; i++) {
+				_vector2$1.fromBufferAttribute(this, i);
+				_vector2$1.applyMatrix3(m);
+				this.setXY(i, _vector2$1.x, _vector2$1.y);
+			}
+			else if (this.itemSize === 3) for (let i = 0, l = this.count; i < l; i++) {
+				_vector$a.fromBufferAttribute(this, i);
+				_vector$a.applyMatrix3(m);
+				this.setXYZ(i, _vector$a.x, _vector$a.y, _vector$a.z);
+			}
+			return this;
+		}
+		/**
+		* Applies the given 4x4 matrix to the given attribute. Only works with
+		* item size `3`.
+		*
+		* @param {Matrix4} m - The matrix to apply.
+		* @return {BufferAttribute} A reference to this instance.
+		*/
+		applyMatrix4(m) {
+			for (let i = 0, l = this.count; i < l; i++) {
+				_vector$a.fromBufferAttribute(this, i);
+				_vector$a.applyMatrix4(m);
+				this.setXYZ(i, _vector$a.x, _vector$a.y, _vector$a.z);
+			}
+			return this;
+		}
+		/**
+		* Applies the given 3x3 normal matrix to the given attribute. Only works with
+		* item size `3`.
+		*
+		* @param {Matrix3} m - The normal matrix to apply.
+		* @return {BufferAttribute} A reference to this instance.
+		*/
+		applyNormalMatrix(m) {
+			for (let i = 0, l = this.count; i < l; i++) {
+				_vector$a.fromBufferAttribute(this, i);
+				_vector$a.applyNormalMatrix(m);
+				this.setXYZ(i, _vector$a.x, _vector$a.y, _vector$a.z);
+			}
+			return this;
+		}
+		/**
+		* Applies the given 4x4 matrix to the given attribute. Only works with
+		* item size `3` and with direction vectors.
+		*
+		* @param {Matrix4} m - The matrix to apply.
+		* @return {BufferAttribute} A reference to this instance.
+		*/
+		transformDirection(m) {
+			for (let i = 0, l = this.count; i < l; i++) {
+				_vector$a.fromBufferAttribute(this, i);
+				_vector$a.transformDirection(m);
+				this.setXYZ(i, _vector$a.x, _vector$a.y, _vector$a.z);
+			}
+			return this;
+		}
+		/**
+		* Sets the given array data in the buffer attribute.
+		*
+		* @param {(TypedArray|Array)} value - The array data to set.
+		* @param {number} [offset=0] - The offset in this buffer attribute's array.
+		* @return {BufferAttribute} A reference to this instance.
+		*/
+		set(value, offset = 0) {
+			this.array.set(value, offset);
+			return this;
+		}
+		/**
+		* Returns the given component of the vector at the given index.
+		*
+		* @param {number} index - The index into the buffer attribute.
+		* @param {number} component - The component index.
+		* @return {number} The returned value.
+		*/
+		getComponent(index, component) {
+			let value = this.array[index * this.itemSize + component];
+			if (this.normalized) value = denormalize(value, this.array);
+			return value;
+		}
+		/**
+		* Sets the given value to the given component of the vector at the given index.
+		*
+		* @param {number} index - The index into the buffer attribute.
+		* @param {number} component - The component index.
+		* @param {number} value - The value to set.
+		* @return {BufferAttribute} A reference to this instance.
+		*/
+		setComponent(index, component, value) {
+			if (this.normalized) value = normalize(value, this.array);
+			this.array[index * this.itemSize + component] = value;
+			return this;
+		}
+		/**
+		* Returns the x component of the vector at the given index.
+		*
+		* @param {number} index - The index into the buffer attribute.
+		* @return {number} The x component.
+		*/
+		getX(index) {
+			let x = this.array[index * this.itemSize];
+			if (this.normalized) x = denormalize(x, this.array);
+			return x;
+		}
+		/**
+		* Sets the x component of the vector at the given index.
+		*
+		* @param {number} index - The index into the buffer attribute.
+		* @param {number} x - The value to set.
+		* @return {BufferAttribute} A reference to this instance.
+		*/
+		setX(index, x) {
+			if (this.normalized) x = normalize(x, this.array);
+			this.array[index * this.itemSize] = x;
+			return this;
+		}
+		/**
+		* Returns the y component of the vector at the given index.
+		*
+		* @param {number} index - The index into the buffer attribute.
+		* @return {number} The y component.
+		*/
+		getY(index) {
+			let y = this.array[index * this.itemSize + 1];
+			if (this.normalized) y = denormalize(y, this.array);
+			return y;
+		}
+		/**
+		* Sets the y component of the vector at the given index.
+		*
+		* @param {number} index - The index into the buffer attribute.
+		* @param {number} y - The value to set.
+		* @return {BufferAttribute} A reference to this instance.
+		*/
+		setY(index, y) {
+			if (this.normalized) y = normalize(y, this.array);
+			this.array[index * this.itemSize + 1] = y;
+			return this;
+		}
+		/**
+		* Returns the z component of the vector at the given index.
+		*
+		* @param {number} index - The index into the buffer attribute.
+		* @return {number} The z component.
+		*/
+		getZ(index) {
+			let z = this.array[index * this.itemSize + 2];
+			if (this.normalized) z = denormalize(z, this.array);
+			return z;
+		}
+		/**
+		* Sets the z component of the vector at the given index.
+		*
+		* @param {number} index - The index into the buffer attribute.
+		* @param {number} z - The value to set.
+		* @return {BufferAttribute} A reference to this instance.
+		*/
+		setZ(index, z) {
+			if (this.normalized) z = normalize(z, this.array);
+			this.array[index * this.itemSize + 2] = z;
+			return this;
+		}
+		/**
+		* Returns the w component of the vector at the given index.
+		*
+		* @param {number} index - The index into the buffer attribute.
+		* @return {number} The w component.
+		*/
+		getW(index) {
+			let w = this.array[index * this.itemSize + 3];
+			if (this.normalized) w = denormalize(w, this.array);
+			return w;
+		}
+		/**
+		* Sets the w component of the vector at the given index.
+		*
+		* @param {number} index - The index into the buffer attribute.
+		* @param {number} w - The value to set.
+		* @return {BufferAttribute} A reference to this instance.
+		*/
+		setW(index, w) {
+			if (this.normalized) w = normalize(w, this.array);
+			this.array[index * this.itemSize + 3] = w;
+			return this;
+		}
+		/**
+		* Sets the x and y component of the vector at the given index.
+		*
+		* @param {number} index - The index into the buffer attribute.
+		* @param {number} x - The value for the x component to set.
+		* @param {number} y - The value for the y component to set.
+		* @return {BufferAttribute} A reference to this instance.
+		*/
+		setXY(index, x, y) {
+			index *= this.itemSize;
+			if (this.normalized) {
+				x = normalize(x, this.array);
+				y = normalize(y, this.array);
+			}
+			this.array[index + 0] = x;
+			this.array[index + 1] = y;
+			return this;
+		}
+		/**
+		* Sets the x, y and z component of the vector at the given index.
+		*
+		* @param {number} index - The index into the buffer attribute.
+		* @param {number} x - The value for the x component to set.
+		* @param {number} y - The value for the y component to set.
+		* @param {number} z - The value for the z component to set.
+		* @return {BufferAttribute} A reference to this instance.
+		*/
+		setXYZ(index, x, y, z) {
+			index *= this.itemSize;
+			if (this.normalized) {
+				x = normalize(x, this.array);
+				y = normalize(y, this.array);
+				z = normalize(z, this.array);
+			}
+			this.array[index + 0] = x;
+			this.array[index + 1] = y;
+			this.array[index + 2] = z;
+			return this;
+		}
+		/**
+		* Sets the x, y, z and w component of the vector at the given index.
+		*
+		* @param {number} index - The index into the buffer attribute.
+		* @param {number} x - The value for the x component to set.
+		* @param {number} y - The value for the y component to set.
+		* @param {number} z - The value for the z component to set.
+		* @param {number} w - The value for the w component to set.
+		* @return {BufferAttribute} A reference to this instance.
+		*/
+		setXYZW(index, x, y, z, w) {
+			index *= this.itemSize;
+			if (this.normalized) {
+				x = normalize(x, this.array);
+				y = normalize(y, this.array);
+				z = normalize(z, this.array);
+				w = normalize(w, this.array);
+			}
+			this.array[index + 0] = x;
+			this.array[index + 1] = y;
+			this.array[index + 2] = z;
+			this.array[index + 3] = w;
+			return this;
+		}
+		/**
+		* Sets the given callback function that is executed after the Renderer has transferred
+		* the attribute array data to the GPU. Can be used to perform clean-up operations after
+		* the upload when attribute data are not needed anymore on the CPU side.
+		*
+		* @param {Function} callback - The `onUpload()` callback.
+		* @return {BufferAttribute} A reference to this instance.
+		*/
+		onUpload(callback) {
+			this.onUploadCallback = callback;
+			return this;
+		}
+		/**
+		* Returns a new buffer attribute with copied values from this instance.
+		*
+		* @return {BufferAttribute} A clone of this instance.
+		*/
+		clone() {
+			return new this.constructor(this.array, this.itemSize).copy(this);
+		}
+		/**
+		* Serializes the buffer attribute into JSON.
+		*
+		* @return {Object} A JSON object representing the serialized buffer attribute.
+		*/
+		toJSON() {
+			const data = {
+				itemSize: this.itemSize,
+				type: this.array.constructor.name,
+				array: Array.from(this.array),
+				normalized: this.normalized
+			};
+			data.name = this.name;
+			data.usage = this.usage;
+			data.gpuType = this.gpuType;
+			return data;
+		}
+		/**
+		* Disposes of the buffer attribute. Available only in {@link WebGPURenderer}.
+		*/
+		dispose() {
+			this.dispatchEvent({ type: "dispose" });
+		}
+	};
+	/**
+	* Convenient class that can be used when creating a `UInt16` buffer attribute with
+	* a plain `Array` instance.
+	*
+	* @augments BufferAttribute
+	*/
+	var Uint16BufferAttribute = class extends BufferAttribute {
+		/**
+		* Constructs a new buffer attribute.
+		*
+		* @param {(Array<number>|Uint16Array)} array - The array holding the attribute data.
+		* @param {number} itemSize - The item size.
+		* @param {boolean} [normalized=false] - Whether the data are normalized or not.
+		*/
+		constructor(array, itemSize, normalized) {
+			super(new Uint16Array(array), itemSize, normalized);
+		}
+	};
+	/**
+	* Convenient class that can be used when creating a `UInt32` buffer attribute with
+	* a plain `Array` instance.
+	*
+	* @augments BufferAttribute
+	*/
+	var Uint32BufferAttribute = class extends BufferAttribute {
+		/**
+		* Constructs a new buffer attribute.
+		*
+		* @param {(Array<number>|Uint32Array)} array - The array holding the attribute data.
+		* @param {number} itemSize - The item size.
+		* @param {boolean} [normalized=false] - Whether the data are normalized or not.
+		*/
+		constructor(array, itemSize, normalized) {
+			super(new Uint32Array(array), itemSize, normalized);
+		}
+	};
+	/**
+	* Convenient class that can be used when creating a `Float32` buffer attribute with
+	* a plain `Array` instance.
+	*
+	* @augments BufferAttribute
+	*/
+	var Float32BufferAttribute = class extends BufferAttribute {
+		/**
+		* Constructs a new buffer attribute.
+		*
+		* @param {(Array<number>|Float32Array)} array - The array holding the attribute data.
+		* @param {number} itemSize - The item size.
+		* @param {boolean} [normalized=false] - Whether the data are normalized or not.
+		*/
+		constructor(array, itemSize, normalized) {
+			super(new Float32Array(array), itemSize, normalized);
+		}
+	};
+	var _box$3 = /*@__PURE__*/ new Box3();
+	var _v1$3 = /*@__PURE__*/ new Vector3();
+	var _v2$2 = /*@__PURE__*/ new Vector3();
+	/**
+	* An analytical 3D sphere defined by a center and radius. This class is mainly
+	* used as a Bounding Sphere for 3D objects.
+	*/
+	var Sphere = class {
+		/**
+		* Constructs a new sphere.
+		*
+		* @param {Vector3} [center=(0,0,0)] - The center of the sphere
+		* @param {number} [radius=-1] - The radius of the sphere.
+		*/
+		constructor(center = new Vector3(), radius = -1) {
+			/**
+			* This flag can be used for type testing.
+			*
+			* @type {boolean}
+			* @readonly
+			* @default true
+			*/
+			this.isSphere = true;
+			/**
+			* The center of the sphere
+			*
+			* @type {Vector3}
+			*/
+			this.center = center;
+			/**
+			* The radius of the sphere.
+			*
+			* @type {number}
+			*/
+			this.radius = radius;
+		}
+		/**
+		* Sets the sphere's components by copying the given values.
+		*
+		* @param {Vector3} center - The center.
+		* @param {number} radius - The radius.
+		* @return {Sphere} A reference to this sphere.
+		*/
+		set(center, radius) {
+			this.center.copy(center);
+			this.radius = radius;
+			return this;
+		}
+		/**
+		* Computes the minimum bounding sphere for list of points.
+		* If the optional center point is given, it is used as the sphere's
+		* center. Otherwise, the center of the axis-aligned bounding box
+		* encompassing the points is calculated.
+		*
+		* @param {Array<Vector3>} points - A list of points in 3D space.
+		* @param {Vector3} [optionalCenter] - The center of the sphere.
+		* @return {Sphere} A reference to this sphere.
+		*/
+		setFromPoints(points, optionalCenter) {
+			const center = this.center;
+			if (optionalCenter !== void 0) center.copy(optionalCenter);
+			else _box$3.setFromPoints(points).getCenter(center);
+			let maxRadiusSq = 0;
+			for (let i = 0, il = points.length; i < il; i++) maxRadiusSq = Math.max(maxRadiusSq, center.distanceToSquared(points[i]));
+			this.radius = Math.sqrt(maxRadiusSq);
+			return this;
+		}
+		/**
+		* Copies the values of the given sphere to this instance.
+		*
+		* @param {Sphere} sphere - The sphere to copy.
+		* @return {Sphere} A reference to this sphere.
+		*/
+		copy(sphere) {
+			this.center.copy(sphere.center);
+			this.radius = sphere.radius;
+			return this;
+		}
+		/**
+		* Returns `true` if the sphere is empty (the radius set to a negative number).
+		*
+		* Spheres with a radius of `0` contain only their center point and are not
+		* considered to be empty.
+		*
+		* @return {boolean} Whether this sphere is empty or not.
+		*/
+		isEmpty() {
+			return this.radius < 0;
+		}
+		/**
+		* Makes this sphere empty which means in encloses a zero space in 3D.
+		*
+		* @return {Sphere} A reference to this sphere.
+		*/
+		makeEmpty() {
+			this.center.set(0, 0, 0);
+			this.radius = -1;
+			return this;
+		}
+		/**
+		* Returns `true` if this sphere contains the given point inclusive of
+		* the surface of the sphere.
+		*
+		* @param {Vector3} point - The point to check.
+		* @return {boolean} Whether this sphere contains the given point or not.
+		*/
+		containsPoint(point) {
+			return point.distanceToSquared(this.center) <= this.radius * this.radius;
+		}
+		/**
+		* Returns the closest distance from the boundary of the sphere to the
+		* given point. If the sphere contains the point, the distance will
+		* be negative.
+		*
+		* @param {Vector3} point - The point to compute the distance to.
+		* @return {number} The distance to the point.
+		*/
+		distanceToPoint(point) {
+			return point.distanceTo(this.center) - this.radius;
+		}
+		/**
+		* Returns `true` if this sphere intersects with the given one.
+		*
+		* @param {Sphere} sphere - The sphere to test.
+		* @return {boolean} Whether this sphere intersects with the given one or not.
+		*/
+		intersectsSphere(sphere) {
+			const radiusSum = this.radius + sphere.radius;
+			return sphere.center.distanceToSquared(this.center) <= radiusSum * radiusSum;
+		}
+		/**
+		* Returns `true` if this sphere intersects with the given box.
+		*
+		* @param {Box3} box - The box to test.
+		* @return {boolean} Whether this sphere intersects with the given box or not.
+		*/
+		intersectsBox(box) {
+			return box.intersectsSphere(this);
+		}
+		/**
+		* Returns `true` if this sphere intersects with the given plane.
+		*
+		* @param {Plane} plane - The plane to test.
+		* @return {boolean} Whether this sphere intersects with the given plane or not.
+		*/
+		intersectsPlane(plane) {
+			return Math.abs(plane.distanceToPoint(this.center)) <= this.radius;
+		}
+		/**
+		* Clamps a point within the sphere. If the point is outside the sphere, it
+		* will clamp it to the closest point on the edge of the sphere. Points
+		* already inside the sphere will not be affected.
+		*
+		* @param {Vector3} point - The plane to clamp.
+		* @param {Vector3} target - The target vector that is used to store the method's result.
+		* @return {Vector3} The clamped point.
+		*/
+		clampPoint(point, target) {
+			const deltaLengthSq = this.center.distanceToSquared(point);
+			target.copy(point);
+			if (deltaLengthSq > this.radius * this.radius) {
+				target.sub(this.center).normalize();
+				target.multiplyScalar(this.radius).add(this.center);
+			}
+			return target;
+		}
+		/**
+		* Returns a bounding box that encloses this sphere.
+		*
+		* @param {Box3} target - The target box that is used to store the method's result.
+		* @return {Box3} The bounding box that encloses this sphere.
+		*/
+		getBoundingBox(target) {
+			if (this.isEmpty()) {
+				target.makeEmpty();
+				return target;
+			}
+			target.set(this.center, this.center);
+			target.expandByScalar(this.radius);
+			return target;
+		}
+		/**
+		* Transforms this sphere with the given 4x4 transformation matrix.
+		*
+		* @param {Matrix4} matrix - The transformation matrix.
+		* @return {Sphere} A reference to this sphere.
+		*/
+		applyMatrix4(matrix) {
+			this.center.applyMatrix4(matrix);
+			this.radius = this.radius * matrix.getMaxScaleOnAxis();
+			return this;
+		}
+		/**
+		* Translates the sphere's center by the given offset.
+		*
+		* @param {Vector3} offset - The offset.
+		* @return {Sphere} A reference to this sphere.
+		*/
+		translate(offset) {
+			this.center.add(offset);
+			return this;
+		}
+		/**
+		* Expands the boundaries of this sphere to include the given point.
+		*
+		* @param {Vector3} point - The point to include.
+		* @return {Sphere} A reference to this sphere.
+		*/
+		expandByPoint(point) {
+			if (this.isEmpty()) {
+				this.center.copy(point);
+				this.radius = 0;
+				return this;
+			}
+			_v1$3.subVectors(point, this.center);
+			const lengthSq = _v1$3.lengthSq();
+			if (lengthSq > this.radius * this.radius) {
+				const length = Math.sqrt(lengthSq);
+				const delta = (length - this.radius) * .5;
+				this.center.addScaledVector(_v1$3, delta / length);
+				this.radius += delta;
+			}
+			return this;
+		}
+		/**
+		* Expands this sphere to enclose both the original sphere and the given sphere.
+		*
+		* @param {Sphere} sphere - The sphere to include.
+		* @return {Sphere} A reference to this sphere.
+		*/
+		union(sphere) {
+			if (sphere.isEmpty()) return this;
+			if (this.isEmpty()) {
+				this.copy(sphere);
+				return this;
+			}
+			if (this.center.equals(sphere.center) === true) this.radius = Math.max(this.radius, sphere.radius);
+			else {
+				_v2$2.subVectors(sphere.center, this.center).setLength(sphere.radius);
+				this.expandByPoint(_v1$3.copy(sphere.center).add(_v2$2));
+				this.expandByPoint(_v1$3.copy(sphere.center).sub(_v2$2));
+			}
+			return this;
+		}
+		/**
+		* Returns `true` if this sphere is equal with the given one.
+		*
+		* @param {Sphere} sphere - The sphere to test for equality.
+		* @return {boolean} Whether this bounding sphere is equal with the given one.
+		*/
+		equals(sphere) {
+			return sphere.center.equals(this.center) && sphere.radius === this.radius;
+		}
+		/**
+		* Returns a new sphere with copied values from this instance.
+		*
+		* @return {Sphere} A clone of this instance.
+		*/
+		clone() {
+			return new this.constructor().copy(this);
+		}
+		/**
+		* Returns a serialized structure of the bounding sphere.
+		*
+		* @return {Object} Serialized structure with fields representing the object state.
+		*/
+		toJSON() {
+			return {
+				radius: this.radius,
+				center: this.center.toArray()
+			};
+		}
+		/**
+		* Returns a serialized structure of the bounding sphere.
+		*
+		* @param {Object} json - The serialized json to set the sphere from.
+		* @return {Sphere} A reference to this bounding sphere.
+		*/
+		fromJSON(json) {
+			this.radius = json.radius;
+			this.center.fromArray(json.center);
+			return this;
+		}
+	};
+	var _id$1 = 0;
+	var _m1 = /*@__PURE__*/ new Matrix4();
+	var _obj = /*@__PURE__*/ new Object3D();
+	var _offset = /*@__PURE__*/ new Vector3();
+	var _box$2 = /*@__PURE__*/ new Box3();
+	var _boxMorphTargets = /*@__PURE__*/ new Box3();
+	var _vector$9 = /*@__PURE__*/ new Vector3();
+	/**
+	* A representation of mesh, line, or point geometry. Includes vertex
+	* positions, face indices, normals, colors, UVs, and custom attributes
+	* within buffers, reducing the cost of passing all this data to the GPU.
+	*
+	* ```js
+	* const geometry = new THREE.BufferGeometry();
+	* // create a simple square shape. We duplicate the top left and bottom right
+	* // vertices because each vertex needs to appear once per triangle.
+	* const vertices = new Float32Array( [
+	* 	-1.0, -1.0,  1.0, // v0
+	* 	 1.0, -1.0,  1.0, // v1
+	* 	 1.0,  1.0,  1.0, // v2
+	*
+	* 	 1.0,  1.0,  1.0, // v3
+	* 	-1.0,  1.0,  1.0, // v4
+	* 	-1.0, -1.0,  1.0  // v5
+	* ] );
+	* // itemSize = 3 because there are 3 values (components) per vertex
+	* geometry.setAttribute( 'position', new THREE.BufferAttribute( vertices, 3 ) );
+	* const material = new THREE.MeshBasicMaterial( { color: 0xff0000 } );
+	* const mesh = new THREE.Mesh( geometry, material );
+	* ```
+	*
+	* @augments EventDispatcher
+	*/
+	var BufferGeometry = class BufferGeometry extends EventDispatcher {
+		/**
+		* Constructs a new geometry.
+		*/
+		constructor() {
+			super();
+			/**
+			* This flag can be used for type testing.
+			*
+			* @type {boolean}
+			* @readonly
+			* @default true
+			*/
+			this.isBufferGeometry = true;
+			/**
+			* The ID of the geometry.
+			*
+			* @name BufferGeometry#id
+			* @type {number}
+			* @readonly
+			*/
+			Object.defineProperty(this, "id", { value: _id$1++ });
+			/**
+			* The UUID of the geometry.
+			*
+			* @type {string}
+			* @readonly
+			*/
+			this.uuid = generateUUID();
+			/**
+			* The name of the geometry.
+			*
+			* @type {string}
+			*/
+			this.name = "";
+			this.type = "BufferGeometry";
+			/**
+			* Allows for vertices to be re-used across multiple triangles; this is
+			* called using "indexed triangles". Each triangle is associated with the
+			* indices of three vertices. This attribute therefore stores the index of
+			* each vertex for each triangular face. If this attribute is not set, the
+			* renderer assumes that each three contiguous positions represent a single triangle.
+			*
+			* @type {?BufferAttribute}
+			* @default null
+			*/
+			this.index = null;
+			/**
+			* A (storage) buffer attribute which was generated with a compute shader and
+			* now defines indirect draw calls.
+			*
+			* Can only be used with {@link WebGPURenderer} and a WebGPU backend.
+			*
+			* @type {?BufferAttribute}
+			* @default null
+			*/
+			this.indirect = null;
+			/**
+			* The offset, in bytes, into the indirect drawing buffer where the value data begins. If an array is provided, multiple indirect draw calls will be made for each offset.
+			*
+			* Can only be used with {@link WebGPURenderer} and a WebGPU backend.
+			*
+			* @type {number|Array<number>}
+			* @default 0
+			*/
+			this.indirectOffset = 0;
+			/**
+			* This dictionary has as id the name of the attribute to be set and as value
+			* the buffer attribute to set it to. Rather than accessing this property directly,
+			* use `setAttribute()` and `getAttribute()` to access attributes of this geometry.
+			*
+			* @type {Object<string,(BufferAttribute|InterleavedBufferAttribute)>}
+			*/
+			this.attributes = {};
+			/**
+			* This dictionary holds the morph targets of the geometry.
+			*
+			* Note: Once the geometry has been rendered, the morph attribute data cannot
+			* be changed. You will have to call `dispose()`, and create a new geometry instance.
+			*
+			* @type {Object}
+			*/
+			this.morphAttributes = {};
+			/**
+			* Used to control the morph target behavior; when set to `true`, the morph
+			* target data is treated as relative offsets, rather than as absolute
+			* positions/normals.
+			*
+			* @type {boolean}
+			* @default false
+			*/
+			this.morphTargetsRelative = false;
+			/**
+			* Split the geometry into groups, each of which will be rendered in a
+			* separate draw call. This allows an array of materials to be used with the geometry.
+			*
+			* Use `addGroup()` and `clearGroups()` to edit groups, rather than modifying this array directly.
+			*
+			* Every vertex and index must belong to exactly one group — groups must not share vertices or
+			* indices, and must not leave vertices or indices unused.
+			*
+			* @type {Array<Object>}
+			*/
+			this.groups = [];
+			/**
+			* Bounding box for the geometry which can be calculated with `computeBoundingBox()`.
+			*
+			* @type {?Box3}
+			* @default null
+			*/
+			this.boundingBox = null;
+			/**
+			* Bounding sphere for the geometry which can be calculated with `computeBoundingSphere()`.
+			*
+			* @type {?Sphere}
+			* @default null
+			*/
+			this.boundingSphere = null;
+			/**
+			* Determines the part of the geometry to render. This should not be set directly,
+			* instead use `setDrawRange()`.
+			*
+			* @type {{start:number,count:number}}
+			*/
+			this.drawRange = {
+				start: 0,
+				count: Infinity
+			};
+			/**
+			* An object that can be used to store custom data about the geometry.
+			* It should not hold references to functions as these will not be cloned.
+			*
+			* @type {Object}
+			*/
+			this.userData = {};
+			/**
+			* `true` when the geometry has been transformed since construction
+			* (e.g. via {@link BufferGeometry#applyMatrix4}). Only relevant for
+			* geometry generators (subclasses that populate `parameters`): when set,
+			* {@link BufferGeometry#toJSON} omits `parameters` since they no longer
+			* describe the geometry.
+			*
+			* @private
+			* @type {boolean}
+			* @default false
+			*/
+			this._transformed = false;
+		}
+		/**
+		* Returns the index of this geometry.
+		*
+		* @return {?BufferAttribute} The index. Returns `null` if no index is defined.
+		*/
+		getIndex() {
+			return this.index;
+		}
+		/**
+		* Sets the given index to this geometry.
+		*
+		* @param {Array<number>|BufferAttribute} index - The index to set.
+		* @return {BufferGeometry} A reference to this instance.
+		*/
+		setIndex(index) {
+			if (Array.isArray(index)) this.index = new (arrayNeedsUint32(index) ? Uint32BufferAttribute : Uint16BufferAttribute)(index, 1);
+			else this.index = index;
+			return this;
+		}
+		/**
+		* Sets the given indirect attribute to this geometry.
+		*
+		* @param {BufferAttribute} indirect - The attribute holding indirect draw calls.
+		* @param {number|Array<number>} [indirectOffset=0] - The offset, in bytes, into the indirect drawing buffer where the value data begins. If an array is provided, multiple indirect draw calls will be made for each offset.
+		* @return {BufferGeometry} A reference to this instance.
+		*/
+		setIndirect(indirect, indirectOffset = 0) {
+			this.indirect = indirect;
+			this.indirectOffset = indirectOffset;
+			return this;
+		}
+		/**
+		* Returns the indirect attribute of this geometry.
+		*
+		* @return {?BufferAttribute} The indirect attribute. Returns `null` if no indirect attribute is defined.
+		*/
+		getIndirect() {
+			return this.indirect;
+		}
+		/**
+		* Returns the buffer attribute for the given name.
+		*
+		* @param {string} name - The attribute name.
+		* @return {BufferAttribute|InterleavedBufferAttribute|undefined} The buffer attribute.
+		* Returns `undefined` if not attribute has been found.
+		*/
+		getAttribute(name) {
+			return this.attributes[name];
+		}
+		/**
+		* Sets the given attribute for the given name.
+		*
+		* @param {string} name - The attribute name.
+		* @param {BufferAttribute|InterleavedBufferAttribute} attribute - The attribute to set.
+		* @return {BufferGeometry} A reference to this instance.
+		*/
+		setAttribute(name, attribute) {
+			this.attributes[name] = attribute;
+			return this;
+		}
+		/**
+		* Deletes the attribute for the given name.
+		*
+		* @param {string} name - The attribute name to delete.
+		* @return {BufferGeometry} A reference to this instance.
+		*/
+		deleteAttribute(name) {
+			delete this.attributes[name];
+			return this;
+		}
+		/**
+		* Returns `true` if this geometry has an attribute for the given name.
+		*
+		* @param {string} name - The attribute name.
+		* @return {boolean} Whether this geometry has an attribute for the given name or not.
+		*/
+		hasAttribute(name) {
+			return this.attributes[name] !== void 0;
+		}
+		/**
+		* Adds a group to this geometry.
+		*
+		* @param {number} start - The first element in this draw call. That is the first
+		* vertex for non-indexed geometry, otherwise the first triangle index.
+		* @param {number} count - Specifies how many vertices (or indices) are part of this group.
+		* @param {number} [materialIndex=0] - The material array index to use.
+		*/
+		addGroup(start, count, materialIndex = 0) {
+			this.groups.push({
+				start,
+				count,
+				materialIndex
+			});
+		}
+		/**
+		* Clears all groups.
+		*/
+		clearGroups() {
+			this.groups = [];
+		}
+		/**
+		* Sets the draw range for this geometry.
+		*
+		* @param {number} start - The first vertex for non-indexed geometry, otherwise the first triangle index.
+		* @param {number} count - For non-indexed BufferGeometry, `count` is the number of vertices to render.
+		* For indexed BufferGeometry, `count` is the number of indices to render.
+		*/
+		setDrawRange(start, count) {
+			this.drawRange.start = start;
+			this.drawRange.count = count;
+		}
+		/**
+		* Applies the given 4x4 transformation matrix to the geometry.
+		*
+		* @param {Matrix4} matrix - The matrix to apply.
+		* @return {BufferGeometry} A reference to this instance.
+		*/
+		applyMatrix4(matrix) {
+			const position = this.attributes.position;
+			if (position !== void 0) {
+				position.applyMatrix4(matrix);
+				position.needsUpdate = true;
+			}
+			const normal = this.attributes.normal;
+			if (normal !== void 0) {
+				const normalMatrix = new Matrix3().getNormalMatrix(matrix);
+				normal.applyNormalMatrix(normalMatrix);
+				normal.needsUpdate = true;
+			}
+			const tangent = this.attributes.tangent;
+			if (tangent !== void 0) {
+				tangent.transformDirection(matrix);
+				tangent.needsUpdate = true;
+			}
+			if (this.boundingBox !== null) this.computeBoundingBox();
+			if (this.boundingSphere !== null) this.computeBoundingSphere();
+			this._transformed = true;
+			return this;
+		}
+		/**
+		* Applies the rotation represented by the Quaternion to the geometry.
+		*
+		* @param {Quaternion} q - The Quaternion to apply.
+		* @return {BufferGeometry} A reference to this instance.
+		*/
+		applyQuaternion(q) {
+			_m1.makeRotationFromQuaternion(q);
+			this.applyMatrix4(_m1);
+			return this;
+		}
+		/**
+		* Rotates the geometry about the X axis. This is typically done as a one time
+		* operation, and not during a loop. Use {@link Object3D#rotation} for typical
+		* real-time mesh rotation.
+		*
+		* @param {number} angle - The angle in radians.
+		* @return {BufferGeometry} A reference to this instance.
+		*/
+		rotateX(angle) {
+			_m1.makeRotationX(angle);
+			this.applyMatrix4(_m1);
+			return this;
+		}
+		/**
+		* Rotates the geometry about the Y axis. This is typically done as a one time
+		* operation, and not during a loop. Use {@link Object3D#rotation} for typical
+		* real-time mesh rotation.
+		*
+		* @param {number} angle - The angle in radians.
+		* @return {BufferGeometry} A reference to this instance.
+		*/
+		rotateY(angle) {
+			_m1.makeRotationY(angle);
+			this.applyMatrix4(_m1);
+			return this;
+		}
+		/**
+		* Rotates the geometry about the Z axis. This is typically done as a one time
+		* operation, and not during a loop. Use {@link Object3D#rotation} for typical
+		* real-time mesh rotation.
+		*
+		* @param {number} angle - The angle in radians.
+		* @return {BufferGeometry} A reference to this instance.
+		*/
+		rotateZ(angle) {
+			_m1.makeRotationZ(angle);
+			this.applyMatrix4(_m1);
+			return this;
+		}
+		/**
+		* Translates the geometry. This is typically done as a one time
+		* operation, and not during a loop. Use {@link Object3D#position} for typical
+		* real-time mesh rotation.
+		*
+		* @param {number} x - The x offset.
+		* @param {number} y - The y offset.
+		* @param {number} z - The z offset.
+		* @return {BufferGeometry} A reference to this instance.
+		*/
+		translate(x, y, z) {
+			_m1.makeTranslation(x, y, z);
+			this.applyMatrix4(_m1);
+			return this;
+		}
+		/**
+		* Scales the geometry. This is typically done as a one time
+		* operation, and not during a loop. Use {@link Object3D#scale} for typical
+		* real-time mesh rotation.
+		*
+		* @param {number} x - The x scale.
+		* @param {number} y - The y scale.
+		* @param {number} z - The z scale.
+		* @return {BufferGeometry} A reference to this instance.
+		*/
+		scale(x, y, z) {
+			_m1.makeScale(x, y, z);
+			this.applyMatrix4(_m1);
+			return this;
+		}
+		/**
+		* Rotates the geometry to face a point in 3D space. This is typically done as a one time
+		* operation, and not during a loop. Use {@link Object3D#lookAt} for typical
+		* real-time mesh rotation.
+		*
+		* @param {Vector3} vector - The target point.
+		* @return {BufferGeometry} A reference to this instance.
+		*/
+		lookAt(vector) {
+			_obj.lookAt(vector);
+			_obj.updateMatrix();
+			this.applyMatrix4(_obj.matrix);
+			return this;
+		}
+		/**
+		* Center the geometry based on its bounding box.
+		*
+		* @return {BufferGeometry} A reference to this instance.
+		*/
+		center() {
+			this.computeBoundingBox();
+			this.boundingBox.getCenter(_offset).negate();
+			this.translate(_offset.x, _offset.y, _offset.z);
+			return this;
+		}
+		/**
+		* Defines a geometry by creating a `position` attribute based on the given array of points. The array
+		* can hold 2D or 3D vectors. When using two-dimensional data, the `z` coordinate for all vertices is
+		* set to `0`.
+		*
+		* If the method is used with an existing `position` attribute, the vertex data are overwritten with the
+		* data from the array. The length of the array must match the vertex count.
+		*
+		* @param {Array<Vector2>|Array<Vector3>} points - The points.
+		* @return {BufferGeometry} A reference to this instance.
+		*/
+		setFromPoints(points) {
+			const positionAttribute = this.getAttribute("position");
+			if (positionAttribute === void 0) {
+				const position = [];
+				for (let i = 0, l = points.length; i < l; i++) {
+					const point = points[i];
+					position.push(point.x, point.y, point.z || 0);
+				}
+				this.setAttribute("position", new Float32BufferAttribute(position, 3));
+			} else {
+				const l = Math.min(points.length, positionAttribute.count);
+				for (let i = 0; i < l; i++) {
+					const point = points[i];
+					positionAttribute.setXYZ(i, point.x, point.y, point.z || 0);
+				}
+				if (points.length > positionAttribute.count) warn("BufferGeometry: Buffer size too small for points data. Use .dispose() and create a new geometry.");
+				positionAttribute.needsUpdate = true;
+			}
+			return this;
+		}
+		/**
+		* Computes the bounding box of the geometry, and updates the `boundingBox` member.
+		* The bounding box is not computed by the engine; it must be computed by your app.
+		* You may need to recompute the bounding box if the geometry vertices are modified.
+		*/
+		computeBoundingBox() {
+			if (this.boundingBox === null) this.boundingBox = new Box3();
+			const position = this.attributes.position;
+			const morphAttributesPosition = this.morphAttributes.position;
+			if (position && position.isGLBufferAttribute) {
+				error("BufferGeometry.computeBoundingBox(): GLBufferAttribute requires a manual bounding box.", this);
+				this.boundingBox.set(new Vector3(-Infinity, -Infinity, -Infinity), new Vector3(Infinity, Infinity, Infinity));
+				return;
+			}
+			if (position !== void 0) {
+				this.boundingBox.setFromBufferAttribute(position);
+				if (morphAttributesPosition) for (let i = 0, il = morphAttributesPosition.length; i < il; i++) {
+					const morphAttribute = morphAttributesPosition[i];
+					_box$2.setFromBufferAttribute(morphAttribute);
+					if (this.morphTargetsRelative) {
+						_vector$9.addVectors(this.boundingBox.min, _box$2.min);
+						this.boundingBox.expandByPoint(_vector$9);
+						_vector$9.addVectors(this.boundingBox.max, _box$2.max);
+						this.boundingBox.expandByPoint(_vector$9);
+					} else {
+						this.boundingBox.expandByPoint(_box$2.min);
+						this.boundingBox.expandByPoint(_box$2.max);
+					}
+				}
+			} else this.boundingBox.makeEmpty();
+			if (isNaN(this.boundingBox.min.x) || isNaN(this.boundingBox.min.y) || isNaN(this.boundingBox.min.z)) error("BufferGeometry.computeBoundingBox(): Computed min/max have NaN values. The \"position\" attribute is likely to have NaN values.", this);
+		}
+		/**
+		* Computes the bounding sphere of the geometry, and updates the `boundingSphere` member.
+		* The engine automatically computes the bounding sphere when it is needed, e.g., for ray casting or view frustum culling.
+		* You may need to recompute the bounding sphere if the geometry vertices are modified.
+		*/
+		computeBoundingSphere() {
+			if (this.boundingSphere === null) this.boundingSphere = new Sphere();
+			const position = this.attributes.position;
+			const morphAttributesPosition = this.morphAttributes.position;
+			if (position && position.isGLBufferAttribute) {
+				error("BufferGeometry.computeBoundingSphere(): GLBufferAttribute requires a manual bounding sphere.", this);
+				this.boundingSphere.set(new Vector3(), Infinity);
+				return;
+			}
+			if (position) {
+				const center = this.boundingSphere.center;
+				_box$2.setFromBufferAttribute(position);
+				if (morphAttributesPosition) for (let i = 0, il = morphAttributesPosition.length; i < il; i++) {
+					const morphAttribute = morphAttributesPosition[i];
+					_boxMorphTargets.setFromBufferAttribute(morphAttribute);
+					if (this.morphTargetsRelative) {
+						_vector$9.addVectors(_box$2.min, _boxMorphTargets.min);
+						_box$2.expandByPoint(_vector$9);
+						_vector$9.addVectors(_box$2.max, _boxMorphTargets.max);
+						_box$2.expandByPoint(_vector$9);
+					} else {
+						_box$2.expandByPoint(_boxMorphTargets.min);
+						_box$2.expandByPoint(_boxMorphTargets.max);
+					}
+				}
+				_box$2.getCenter(center);
+				let maxRadiusSq = 0;
+				for (let i = 0, il = position.count; i < il; i++) {
+					_vector$9.fromBufferAttribute(position, i);
+					maxRadiusSq = Math.max(maxRadiusSq, center.distanceToSquared(_vector$9));
+				}
+				if (morphAttributesPosition) for (let i = 0, il = morphAttributesPosition.length; i < il; i++) {
+					const morphAttribute = morphAttributesPosition[i];
+					const morphTargetsRelative = this.morphTargetsRelative;
+					for (let j = 0, jl = morphAttribute.count; j < jl; j++) {
+						_vector$9.fromBufferAttribute(morphAttribute, j);
+						if (morphTargetsRelative) {
+							_offset.fromBufferAttribute(position, j);
+							_vector$9.add(_offset);
+						}
+						maxRadiusSq = Math.max(maxRadiusSq, center.distanceToSquared(_vector$9));
+					}
+				}
+				this.boundingSphere.radius = Math.sqrt(maxRadiusSq);
+				if (isNaN(this.boundingSphere.radius)) error("BufferGeometry.computeBoundingSphere(): Computed radius is NaN. The \"position\" attribute is likely to have NaN values.", this);
+			}
+		}
+		/**
+		* Calculates and adds a tangent attribute to this geometry.
+		*
+		* The computation is only supported for indexed geometries and if position, normal, and uv attributes
+		* are defined. When using a tangent space normal map, prefer the MikkTSpace algorithm provided by
+		* {@link BufferGeometryUtils#computeMikkTSpaceTangents} instead.
+		*/
+		computeTangents() {
+			const index = this.index;
+			const attributes = this.attributes;
+			if (index === null || attributes.position === void 0 || attributes.normal === void 0 || attributes.uv === void 0) {
+				error("BufferGeometry: .computeTangents() failed. Missing required attributes (index, position, normal or uv)");
+				return;
+			}
+			const positionAttribute = attributes.position;
+			const normalAttribute = attributes.normal;
+			const uvAttribute = attributes.uv;
+			let tangentAttribute = this.getAttribute("tangent");
+			if (tangentAttribute === void 0 || tangentAttribute.count !== positionAttribute.count) {
+				tangentAttribute = new BufferAttribute(new Float32Array(4 * positionAttribute.count), 4);
+				this.setAttribute("tangent", tangentAttribute);
+			}
+			const tan1 = [], tan2 = [];
+			for (let i = 0; i < positionAttribute.count; i++) {
+				tan1[i] = new Vector3();
+				tan2[i] = new Vector3();
+			}
+			const vA = new Vector3(), vB = new Vector3(), vC = new Vector3(), uvA = new Vector2(), uvB = new Vector2(), uvC = new Vector2(), sdir = new Vector3(), tdir = new Vector3();
+			function handleTriangle(a, b, c) {
+				vA.fromBufferAttribute(positionAttribute, a);
+				vB.fromBufferAttribute(positionAttribute, b);
+				vC.fromBufferAttribute(positionAttribute, c);
+				uvA.fromBufferAttribute(uvAttribute, a);
+				uvB.fromBufferAttribute(uvAttribute, b);
+				uvC.fromBufferAttribute(uvAttribute, c);
+				vB.sub(vA);
+				vC.sub(vA);
+				uvB.sub(uvA);
+				uvC.sub(uvA);
+				const r = 1 / (uvB.x * uvC.y - uvC.x * uvB.y);
+				if (!isFinite(r)) return;
+				sdir.copy(vB).multiplyScalar(uvC.y).addScaledVector(vC, -uvB.y).multiplyScalar(r);
+				tdir.copy(vC).multiplyScalar(uvB.x).addScaledVector(vB, -uvC.x).multiplyScalar(r);
+				tan1[a].add(sdir);
+				tan1[b].add(sdir);
+				tan1[c].add(sdir);
+				tan2[a].add(tdir);
+				tan2[b].add(tdir);
+				tan2[c].add(tdir);
+			}
+			let groups = this.groups;
+			if (groups.length === 0) groups = [{
+				start: 0,
+				count: index.count
+			}];
+			for (let i = 0, il = groups.length; i < il; ++i) {
+				const group = groups[i];
+				const start = group.start;
+				const count = group.count;
+				for (let j = start, jl = start + count; j < jl; j += 3) handleTriangle(index.getX(j + 0), index.getX(j + 1), index.getX(j + 2));
+			}
+			const tmp = new Vector3(), tmp2 = new Vector3();
+			const n = new Vector3(), n2 = new Vector3();
+			function handleVertex(v) {
+				n.fromBufferAttribute(normalAttribute, v);
+				n2.copy(n);
+				const t = tan1[v];
+				tmp.copy(t);
+				tmp.sub(n.multiplyScalar(n.dot(t))).normalize();
+				tmp2.crossVectors(n2, t);
+				const w = tmp2.dot(tan2[v]) < 0 ? -1 : 1;
+				tangentAttribute.setXYZW(v, tmp.x, tmp.y, tmp.z, w);
+			}
+			for (let i = 0, il = groups.length; i < il; ++i) {
+				const group = groups[i];
+				const start = group.start;
+				const count = group.count;
+				for (let j = start, jl = start + count; j < jl; j += 3) {
+					handleVertex(index.getX(j + 0));
+					handleVertex(index.getX(j + 1));
+					handleVertex(index.getX(j + 2));
+				}
+			}
+			this._transformed = true;
+		}
+		/**
+		* Computes vertex normals for the given vertex data. For indexed geometries, the method sets
+		* each vertex normal to be the average of the face normals of the faces that share that vertex.
+		* For non-indexed geometries, vertices are not shared, and the method sets each vertex normal
+		* to be the same as the face normal.
+		*/
+		computeVertexNormals() {
+			const index = this.index;
+			const positionAttribute = this.getAttribute("position");
+			if (positionAttribute !== void 0) {
+				let normalAttribute = this.getAttribute("normal");
+				if (normalAttribute === void 0 || normalAttribute.count !== positionAttribute.count) {
+					normalAttribute = new BufferAttribute(new Float32Array(positionAttribute.count * 3), 3);
+					this.setAttribute("normal", normalAttribute);
+				} else for (let i = 0, il = normalAttribute.count; i < il; i++) normalAttribute.setXYZ(i, 0, 0, 0);
+				const pA = new Vector3(), pB = new Vector3(), pC = new Vector3();
+				const nA = new Vector3(), nB = new Vector3(), nC = new Vector3();
+				const cb = new Vector3(), ab = new Vector3();
+				if (index) for (let i = 0, il = index.count; i < il; i += 3) {
+					const vA = index.getX(i + 0);
+					const vB = index.getX(i + 1);
+					const vC = index.getX(i + 2);
+					pA.fromBufferAttribute(positionAttribute, vA);
+					pB.fromBufferAttribute(positionAttribute, vB);
+					pC.fromBufferAttribute(positionAttribute, vC);
+					cb.subVectors(pC, pB);
+					ab.subVectors(pA, pB);
+					cb.cross(ab);
+					nA.fromBufferAttribute(normalAttribute, vA);
+					nB.fromBufferAttribute(normalAttribute, vB);
+					nC.fromBufferAttribute(normalAttribute, vC);
+					nA.add(cb);
+					nB.add(cb);
+					nC.add(cb);
+					normalAttribute.setXYZ(vA, nA.x, nA.y, nA.z);
+					normalAttribute.setXYZ(vB, nB.x, nB.y, nB.z);
+					normalAttribute.setXYZ(vC, nC.x, nC.y, nC.z);
+				}
+				else for (let i = 0, il = positionAttribute.count; i < il; i += 3) {
+					pA.fromBufferAttribute(positionAttribute, i + 0);
+					pB.fromBufferAttribute(positionAttribute, i + 1);
+					pC.fromBufferAttribute(positionAttribute, i + 2);
+					cb.subVectors(pC, pB);
+					ab.subVectors(pA, pB);
+					cb.cross(ab);
+					normalAttribute.setXYZ(i + 0, cb.x, cb.y, cb.z);
+					normalAttribute.setXYZ(i + 1, cb.x, cb.y, cb.z);
+					normalAttribute.setXYZ(i + 2, cb.x, cb.y, cb.z);
+				}
+				this.normalizeNormals();
+				normalAttribute.needsUpdate = true;
+			}
+		}
+		/**
+		* Ensures every normal vector in a geometry will have a magnitude of `1`. This will
+		* correct lighting on the geometry surfaces.
+		*/
+		normalizeNormals() {
+			const normals = this.attributes.normal;
+			for (let i = 0, il = normals.count; i < il; i++) {
+				_vector$9.fromBufferAttribute(normals, i);
+				_vector$9.normalize();
+				normals.setXYZ(i, _vector$9.x, _vector$9.y, _vector$9.z);
+			}
+		}
+		/**
+		* Return a new non-index version of this indexed geometry. If the geometry
+		* is already non-indexed, the method is a NOOP.
+		*
+		* @return {BufferGeometry} The non-indexed version of this indexed geometry.
+		*/
+		toNonIndexed() {
+			function convertBufferAttribute(attribute, indices) {
+				const array = attribute.array;
+				const itemSize = attribute.itemSize;
+				const normalized = attribute.normalized;
+				const array2 = new array.constructor(indices.length * itemSize);
+				let index = 0, index2 = 0;
+				for (let i = 0, l = indices.length; i < l; i++) {
+					if (attribute.isInterleavedBufferAttribute) index = indices[i] * attribute.data.stride + attribute.offset;
+					else index = indices[i] * itemSize;
+					for (let j = 0; j < itemSize; j++) array2[index2++] = array[index++];
+				}
+				return new BufferAttribute(array2, itemSize, normalized);
+			}
+			if (this.index === null) {
+				warn("BufferGeometry.toNonIndexed(): BufferGeometry is already non-indexed.");
+				return this;
+			}
+			const geometry2 = new BufferGeometry();
+			const indices = this.index.array;
+			const attributes = this.attributes;
+			for (const name in attributes) {
+				const attribute = attributes[name];
+				const newAttribute = convertBufferAttribute(attribute, indices);
+				geometry2.setAttribute(name, newAttribute);
+			}
+			const morphAttributes = this.morphAttributes;
+			for (const name in morphAttributes) {
+				const morphArray = [];
+				const morphAttribute = morphAttributes[name];
+				for (let i = 0, il = morphAttribute.length; i < il; i++) {
+					const attribute = morphAttribute[i];
+					const newAttribute = convertBufferAttribute(attribute, indices);
+					morphArray.push(newAttribute);
+				}
+				geometry2.morphAttributes[name] = morphArray;
+			}
+			geometry2.morphTargetsRelative = this.morphTargetsRelative;
+			const groups = this.groups;
+			for (let i = 0, l = groups.length; i < l; i++) {
+				const group = groups[i];
+				geometry2.addGroup(group.start, group.count, group.materialIndex);
+			}
+			return geometry2;
+		}
+		/**
+		* Serializes the geometry into JSON.
+		*
+		* @return {Object} A JSON object representing the serialized geometry.
+		*/
+		toJSON() {
+			const data = { metadata: {
+				version: 4.7,
+				type: "BufferGeometry",
+				generator: "BufferGeometry.toJSON"
+			} };
+			data.uuid = this.uuid;
+			data.type = this.parameters !== void 0 && this._transformed === true ? "BufferGeometry" : this.type;
+			data.name = this.name;
+			if (Object.keys(this.userData).length > 0) data.userData = this.userData;
+			if (this.parameters !== void 0 && this._transformed !== true) {
+				const parameters = this.parameters;
+				for (const key in parameters) if (parameters[key] !== void 0) data[key] = parameters[key];
+				return data;
+			}
+			data.data = { attributes: {} };
+			const index = this.index;
+			if (index !== null) data.data.index = {
+				type: index.array.constructor.name,
+				array: Array.prototype.slice.call(index.array)
+			};
+			const attributes = this.attributes;
+			for (const key in attributes) {
+				const attribute = attributes[key];
+				data.data.attributes[key] = attribute.toJSON(data.data);
+			}
+			const morphAttributes = {};
+			let hasMorphAttributes = false;
+			for (const key in this.morphAttributes) {
+				const attributeArray = this.morphAttributes[key];
+				const array = [];
+				for (let i = 0, il = attributeArray.length; i < il; i++) {
+					const attribute = attributeArray[i];
+					array.push(attribute.toJSON(data.data));
+				}
+				if (array.length > 0) {
+					morphAttributes[key] = array;
+					hasMorphAttributes = true;
+				}
+			}
+			if (hasMorphAttributes) {
+				data.data.morphAttributes = morphAttributes;
+				data.data.morphTargetsRelative = this.morphTargetsRelative;
+			}
+			const groups = this.groups;
+			if (groups.length > 0) data.data.groups = JSON.parse(JSON.stringify(groups));
+			const boundingSphere = this.boundingSphere;
+			if (boundingSphere !== null) data.data.boundingSphere = boundingSphere.toJSON();
+			return data;
+		}
+		/**
+		* Returns a new geometry with copied values from this instance.
+		*
+		* @return {BufferGeometry} A clone of this instance.
+		*/
+		clone() {
+			return new this.constructor().copy(this);
+		}
+		/**
+		* Copies the values of the given geometry to this instance.
+		*
+		* @param {BufferGeometry} source - The geometry to copy.
+		* @return {BufferGeometry} A reference to this instance.
+		*/
+		copy(source) {
+			this.index = null;
+			this.attributes = {};
+			this.morphAttributes = {};
+			this.groups = [];
+			this.boundingBox = null;
+			this.boundingSphere = null;
+			const data = {};
+			this.name = source.name;
+			const index = source.index;
+			if (index !== null) this.setIndex(index.clone());
+			const attributes = source.attributes;
+			for (const name in attributes) {
+				const attribute = attributes[name];
+				this.setAttribute(name, attribute.clone(data));
+			}
+			const morphAttributes = source.morphAttributes;
+			for (const name in morphAttributes) {
+				const array = [];
+				const morphAttribute = morphAttributes[name];
+				for (let i = 0, l = morphAttribute.length; i < l; i++) array.push(morphAttribute[i].clone(data));
+				this.morphAttributes[name] = array;
+			}
+			this.morphTargetsRelative = source.morphTargetsRelative;
+			const groups = source.groups;
+			for (let i = 0, l = groups.length; i < l; i++) {
+				const group = groups[i];
+				this.addGroup(group.start, group.count, group.materialIndex);
+			}
+			const boundingBox = source.boundingBox;
+			if (boundingBox !== null) this.boundingBox = boundingBox.clone();
+			const boundingSphere = source.boundingSphere;
+			if (boundingSphere !== null) this.boundingSphere = boundingSphere.clone();
+			this.drawRange.start = source.drawRange.start;
+			this.drawRange.count = source.drawRange.count;
+			this.userData = source.userData;
+			this._transformed = source._transformed;
+			return this;
+		}
+		/**
+		* Frees the GPU-related resources allocated by this instance. Call this
+		* method whenever this instance is no longer used in your app.
+		*
+		* @fires BufferGeometry#dispose
+		*/
+		dispose() {
+			this.dispatchEvent({ type: "dispose" });
+		}
+	};
 	var _vector1 = /*@__PURE__*/ new Vector3();
 	var _vector2 = /*@__PURE__*/ new Vector3();
 	var _normalMatrix = /*@__PURE__*/ new Matrix3();
@@ -44479,6 +47296,1526 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		set needsUpdate(value) {
 			if (value === true) this.version++;
+		}
+	};
+	var _vector$7 = /*@__PURE__*/ new Vector3();
+	var _segCenter = /*@__PURE__*/ new Vector3();
+	var _segDir = /*@__PURE__*/ new Vector3();
+	var _diff = /*@__PURE__*/ new Vector3();
+	/**
+	* A ray that emits from an origin in a certain direction. The class is used by
+	* {@link Raycaster} to assist with raycasting. Raycasting is used for
+	* mouse picking (working out what objects in the 3D space the mouse is over)
+	* amongst other things.
+	*/
+	var Ray = class {
+		/**
+		* Constructs a new ray.
+		*
+		* @param {Vector3} [origin=(0,0,0)] - The origin of the ray.
+		* @param {Vector3} [direction=(0,0,-1)] - The (normalized) direction of the ray.
+		*/
+		constructor(origin = new Vector3(), direction = new Vector3(0, 0, -1)) {
+			/**
+			* The origin of the ray.
+			*
+			* @type {Vector3}
+			*/
+			this.origin = origin;
+			/**
+			* The (normalized) direction of the ray.
+			*
+			* @type {Vector3}
+			*/
+			this.direction = direction;
+		}
+		/**
+		* Sets the ray's components by copying the given values.
+		*
+		* @param {Vector3} origin - The origin.
+		* @param {Vector3} direction - The direction.
+		* @return {Ray} A reference to this ray.
+		*/
+		set(origin, direction) {
+			this.origin.copy(origin);
+			this.direction.copy(direction);
+			return this;
+		}
+		/**
+		* Copies the values of the given ray to this instance.
+		*
+		* @param {Ray} ray - The ray to copy.
+		* @return {Ray} A reference to this ray.
+		*/
+		copy(ray) {
+			this.origin.copy(ray.origin);
+			this.direction.copy(ray.direction);
+			return this;
+		}
+		/**
+		* Returns a vector that is located at a given distance along this ray.
+		*
+		* @param {number} t - The distance along the ray to retrieve a position for.
+		* @param {Vector3} target - The target vector that is used to store the method's result.
+		* @return {Vector3} A position on the ray.
+		*/
+		at(t, target) {
+			return target.copy(this.origin).addScaledVector(this.direction, t);
+		}
+		/**
+		* Adjusts the direction of the ray to point at the given vector in world space.
+		*
+		* @param {Vector3} v - The target position.
+		* @return {Ray} A reference to this ray.
+		*/
+		lookAt(v) {
+			this.direction.copy(v).sub(this.origin).normalize();
+			return this;
+		}
+		/**
+		* Shift the origin of this ray along its direction by the given distance.
+		*
+		* @param {number} t - The distance along the ray to interpolate.
+		* @return {Ray} A reference to this ray.
+		*/
+		recast(t) {
+			this.origin.copy(this.at(t, _vector$7));
+			return this;
+		}
+		/**
+		* Returns the point along this ray that is closest to the given point.
+		*
+		* @param {Vector3} point - A point in 3D space to get the closet location on the ray for.
+		* @param {Vector3} target - The target vector that is used to store the method's result.
+		* @return {Vector3} The closest point on this ray.
+		*/
+		closestPointToPoint(point, target) {
+			target.subVectors(point, this.origin);
+			const directionDistance = target.dot(this.direction);
+			if (directionDistance < 0) return target.copy(this.origin);
+			return target.copy(this.origin).addScaledVector(this.direction, directionDistance);
+		}
+		/**
+		* Returns the distance of the closest approach between this ray and the given point.
+		*
+		* @param {Vector3} point - A point in 3D space to compute the distance to.
+		* @return {number} The distance.
+		*/
+		distanceToPoint(point) {
+			return Math.sqrt(this.distanceSqToPoint(point));
+		}
+		/**
+		* Returns the squared distance of the closest approach between this ray and the given point.
+		*
+		* @param {Vector3} point - A point in 3D space to compute the distance to.
+		* @return {number} The squared distance.
+		*/
+		distanceSqToPoint(point) {
+			const directionDistance = _vector$7.subVectors(point, this.origin).dot(this.direction);
+			if (directionDistance < 0) return this.origin.distanceToSquared(point);
+			_vector$7.copy(this.origin).addScaledVector(this.direction, directionDistance);
+			return _vector$7.distanceToSquared(point);
+		}
+		/**
+		* Returns the squared distance between this ray and the given line segment.
+		*
+		* @param {Vector3} v0 - The start point of the line segment.
+		* @param {Vector3} v1 - The end point of the line segment.
+		* @param {Vector3} [optionalPointOnRay] - When provided, it receives the point on this ray that is closest to the segment.
+		* @param {Vector3} [optionalPointOnSegment] - When provided, it receives the point on the line segment that is closest to this ray.
+		* @return {number} The squared distance.
+		*/
+		distanceSqToSegment(v0, v1, optionalPointOnRay, optionalPointOnSegment) {
+			_segCenter.copy(v0).add(v1).multiplyScalar(.5);
+			_segDir.copy(v1).sub(v0).normalize();
+			_diff.copy(this.origin).sub(_segCenter);
+			const segExtent = v0.distanceTo(v1) * .5;
+			const a01 = -this.direction.dot(_segDir);
+			const b0 = _diff.dot(this.direction);
+			const b1 = -_diff.dot(_segDir);
+			const c = _diff.lengthSq();
+			const det = Math.abs(1 - a01 * a01);
+			let s0, s1, sqrDist, extDet;
+			if (det > 0) {
+				s0 = a01 * b1 - b0;
+				s1 = a01 * b0 - b1;
+				extDet = segExtent * det;
+				if (s0 >= 0) {
+					if (s1 >= -extDet) {
+						if (s1 <= extDet) {
+							const invDet = 1 / det;
+							s0 *= invDet;
+							s1 *= invDet;
+							sqrDist = s0 * (s0 + a01 * s1 + 2 * b0) + s1 * (a01 * s0 + s1 + 2 * b1) + c;
+						} else {
+							s1 = segExtent;
+							s0 = Math.max(0, -(a01 * s1 + b0));
+							sqrDist = -s0 * s0 + s1 * (s1 + 2 * b1) + c;
+						}
+					} else {
+						s1 = -segExtent;
+						s0 = Math.max(0, -(a01 * s1 + b0));
+						sqrDist = -s0 * s0 + s1 * (s1 + 2 * b1) + c;
+					}
+				} else if (s1 <= -extDet) {
+					s0 = Math.max(0, -(-a01 * segExtent + b0));
+					s1 = s0 > 0 ? -segExtent : Math.min(Math.max(-segExtent, -b1), segExtent);
+					sqrDist = -s0 * s0 + s1 * (s1 + 2 * b1) + c;
+				} else if (s1 <= extDet) {
+					s0 = 0;
+					s1 = Math.min(Math.max(-segExtent, -b1), segExtent);
+					sqrDist = s1 * (s1 + 2 * b1) + c;
+				} else {
+					s0 = Math.max(0, -(a01 * segExtent + b0));
+					s1 = s0 > 0 ? segExtent : Math.min(Math.max(-segExtent, -b1), segExtent);
+					sqrDist = -s0 * s0 + s1 * (s1 + 2 * b1) + c;
+				}
+			} else {
+				s1 = a01 > 0 ? -segExtent : segExtent;
+				s0 = Math.max(0, -(a01 * s1 + b0));
+				sqrDist = -s0 * s0 + s1 * (s1 + 2 * b1) + c;
+			}
+			if (optionalPointOnRay) optionalPointOnRay.copy(this.origin).addScaledVector(this.direction, s0);
+			if (optionalPointOnSegment) optionalPointOnSegment.copy(_segCenter).addScaledVector(_segDir, s1);
+			return sqrDist;
+		}
+		/**
+		* Intersects this ray with the given sphere, returning the intersection
+		* point or `null` if there is no intersection.
+		*
+		* @param {Sphere} sphere - The sphere to intersect.
+		* @param {Vector3} target - The target vector that is used to store the method's result.
+		* @return {?Vector3} The intersection point.
+		*/
+		intersectSphere(sphere, target) {
+			if (sphere.radius < 0) return null;
+			_vector$7.subVectors(sphere.center, this.origin);
+			const tca = _vector$7.dot(this.direction);
+			const d2 = _vector$7.dot(_vector$7) - tca * tca;
+			const radius2 = sphere.radius * sphere.radius;
+			if (d2 > radius2) return null;
+			const thc = Math.sqrt(radius2 - d2);
+			const t0 = tca - thc;
+			const t1 = tca + thc;
+			if (t1 < 0) return null;
+			if (t0 < 0) return this.at(t1, target);
+			return this.at(t0, target);
+		}
+		/**
+		* Returns `true` if this ray intersects with the given sphere.
+		*
+		* @param {Sphere} sphere - The sphere to intersect.
+		* @return {boolean} Whether this ray intersects with the given sphere or not.
+		*/
+		intersectsSphere(sphere) {
+			if (sphere.radius < 0) return false;
+			return this.distanceSqToPoint(sphere.center) <= sphere.radius * sphere.radius;
+		}
+		/**
+		* Computes the distance from the ray's origin to the given plane. Returns `null` if the ray
+		* does not intersect with the plane.
+		*
+		* @param {Plane} plane - The plane to compute the distance to.
+		* @return {?number} Whether this ray intersects with the given sphere or not.
+		*/
+		distanceToPlane(plane) {
+			const denominator = plane.normal.dot(this.direction);
+			if (denominator === 0) {
+				if (plane.distanceToPoint(this.origin) === 0) return 0;
+				return null;
+			}
+			const t = -(this.origin.dot(plane.normal) + plane.constant) / denominator;
+			return t >= 0 ? t : null;
+		}
+		/**
+		* Intersects this ray with the given plane, returning the intersection
+		* point or `null` if there is no intersection.
+		*
+		* @param {Plane} plane - The plane to intersect.
+		* @param {Vector3} target - The target vector that is used to store the method's result.
+		* @return {?Vector3} The intersection point.
+		*/
+		intersectPlane(plane, target) {
+			const t = this.distanceToPlane(plane);
+			if (t === null) return null;
+			return this.at(t, target);
+		}
+		/**
+		* Returns `true` if this ray intersects with the given plane.
+		*
+		* @param {Plane} plane - The plane to intersect.
+		* @return {boolean} Whether this ray intersects with the given plane or not.
+		*/
+		intersectsPlane(plane) {
+			const distToPoint = plane.distanceToPoint(this.origin);
+			if (distToPoint === 0) return true;
+			if (plane.normal.dot(this.direction) * distToPoint < 0) return true;
+			return false;
+		}
+		/**
+		* Intersects this ray with the given bounding box, returning the intersection
+		* point or `null` if there is no intersection.
+		*
+		* @param {Box3} box - The box to intersect.
+		* @param {Vector3} target - The target vector that is used to store the method's result.
+		* @return {?Vector3} The intersection point.
+		*/
+		intersectBox(box, target) {
+			let tmin, tmax, tymin, tymax, tzmin, tzmax;
+			const invdirx = 1 / this.direction.x, invdiry = 1 / this.direction.y, invdirz = 1 / this.direction.z;
+			const origin = this.origin;
+			if (invdirx >= 0) {
+				tmin = (box.min.x - origin.x) * invdirx;
+				tmax = (box.max.x - origin.x) * invdirx;
+			} else {
+				tmin = (box.max.x - origin.x) * invdirx;
+				tmax = (box.min.x - origin.x) * invdirx;
+			}
+			if (invdiry >= 0) {
+				tymin = (box.min.y - origin.y) * invdiry;
+				tymax = (box.max.y - origin.y) * invdiry;
+			} else {
+				tymin = (box.max.y - origin.y) * invdiry;
+				tymax = (box.min.y - origin.y) * invdiry;
+			}
+			if (tmin > tymax || tymin > tmax) return null;
+			if (tymin > tmin || isNaN(tmin)) tmin = tymin;
+			if (tymax < tmax || isNaN(tmax)) tmax = tymax;
+			if (invdirz >= 0) {
+				tzmin = (box.min.z - origin.z) * invdirz;
+				tzmax = (box.max.z - origin.z) * invdirz;
+			} else {
+				tzmin = (box.max.z - origin.z) * invdirz;
+				tzmax = (box.min.z - origin.z) * invdirz;
+			}
+			if (tmin > tzmax || tzmin > tmax) return null;
+			if (tzmin > tmin || tmin !== tmin) tmin = tzmin;
+			if (tzmax < tmax || tmax !== tmax) tmax = tzmax;
+			if (tmax < 0) return null;
+			return this.at(tmin >= 0 ? tmin : tmax, target);
+		}
+		/**
+		* Returns `true` if this ray intersects with the given box.
+		*
+		* @param {Box3} box - The box to intersect.
+		* @return {boolean} Whether this ray intersects with the given box or not.
+		*/
+		intersectsBox(box) {
+			return this.intersectBox(box, _vector$7) !== null;
+		}
+		/**
+		* Intersects this ray with the given triangle, returning the intersection
+		* point or `null` if there is no intersection.
+		*
+		* @param {Vector3} a - The first vertex of the triangle.
+		* @param {Vector3} b - The second vertex of the triangle.
+		* @param {Vector3} c - The third vertex of the triangle.
+		* @param {boolean} backfaceCulling - Whether to use backface culling or not.
+		* @param {Vector3} target - The target vector that is used to store the method's result.
+		* @return {?Vector3} The intersection point.
+		*/
+		intersectTriangle(a, b, c, backfaceCulling, target) {
+			const origin = this.origin;
+			const direction = this.direction;
+			const dx = direction.x;
+			const dy = direction.y;
+			const dz = direction.z;
+			const aox = a.x - origin.x, aoy = a.y - origin.y, aoz = a.z - origin.z;
+			const box = b.x - origin.x, boy = b.y - origin.y, boz = b.z - origin.z;
+			const cox = c.x - origin.x, coy = c.y - origin.y, coz = c.z - origin.z;
+			const adx = Math.abs(dx), ady = Math.abs(dy), adz = Math.abs(dz);
+			let dkx, dky, dkz;
+			let akx, aky, akz, bkx, bky, bkz, ckx, cky, ckz;
+			if (adx >= ady && adx >= adz) {
+				dkz = dx;
+				akz = aox;
+				bkz = box;
+				ckz = cox;
+				if (dx >= 0) {
+					dkx = dy;
+					dky = dz;
+					akx = aoy;
+					aky = aoz;
+					bkx = boy;
+					bky = boz;
+					ckx = coy;
+					cky = coz;
+				} else {
+					dkx = dz;
+					dky = dy;
+					akx = aoz;
+					aky = aoy;
+					bkx = boz;
+					bky = boy;
+					ckx = coz;
+					cky = coy;
+				}
+			} else if (ady >= adz) {
+				dkz = dy;
+				akz = aoy;
+				bkz = boy;
+				ckz = coy;
+				if (dy >= 0) {
+					dkx = dz;
+					dky = dx;
+					akx = aoz;
+					aky = aox;
+					bkx = boz;
+					bky = box;
+					ckx = coz;
+					cky = cox;
+				} else {
+					dkx = dx;
+					dky = dz;
+					akx = aox;
+					aky = aoz;
+					bkx = box;
+					bky = boz;
+					ckx = cox;
+					cky = coz;
+				}
+			} else {
+				dkz = dz;
+				akz = aoz;
+				bkz = boz;
+				ckz = coz;
+				if (dz >= 0) {
+					dkx = dx;
+					dky = dy;
+					akx = aox;
+					aky = aoy;
+					bkx = box;
+					bky = boy;
+					ckx = cox;
+					cky = coy;
+				} else {
+					dkx = dy;
+					dky = dx;
+					akx = aoy;
+					aky = aox;
+					bkx = boy;
+					bky = box;
+					ckx = coy;
+					cky = cox;
+				}
+			}
+			if (dkz === 0) return null;
+			const sx = dkx / dkz, sy = dky / dkz, sz = 1 / dkz;
+			const ax = akx - sx * akz, ay = aky - sy * akz;
+			const bx = bkx - sx * bkz, by = bky - sy * bkz;
+			const cx = ckx - sx * ckz, cy = cky - sy * ckz;
+			const u = cx * by - cy * bx;
+			const v = ax * cy - ay * cx;
+			const w = bx * ay - by * ax;
+			if (backfaceCulling) {
+				if (u < 0 || v < 0 || w < 0) return null;
+			} else if ((u < 0 || v < 0 || w < 0) && (u > 0 || v > 0 || w > 0)) return null;
+			const det = u + v + w;
+			if (det === 0) return null;
+			const tScaled = sz * (u * akz + v * bkz + w * ckz);
+			if (det > 0 ? tScaled < 0 : tScaled > 0) return null;
+			return this.at(tScaled / det, target);
+		}
+		/**
+		* Transforms this ray with the given 4x4 transformation matrix.
+		*
+		* @param {Matrix4} matrix4 - The transformation matrix.
+		* @return {Ray} A reference to this ray.
+		*/
+		applyMatrix4(matrix4) {
+			this.origin.applyMatrix4(matrix4);
+			this.direction.transformDirection(matrix4);
+			return this;
+		}
+		/**
+		* Returns `true` if this ray is equal with the given one.
+		*
+		* @param {Ray} ray - The ray to test for equality.
+		* @return {boolean} Whether this ray is equal with the given one.
+		*/
+		equals(ray) {
+			return ray.origin.equals(this.origin) && ray.direction.equals(this.direction);
+		}
+		/**
+		* Returns a new ray with copied values from this instance.
+		*
+		* @return {Ray} A clone of this instance.
+		*/
+		clone() {
+			return new this.constructor().copy(this);
+		}
+	};
+	/**
+	* A material for drawing geometries in a simple shaded (flat or wireframe) way.
+	*
+	* This material is not affected by lights.
+	*
+	* @augments Material
+	* @demo scenes/material-browser.html#MeshBasicMaterial
+	*/
+	var MeshBasicMaterial = class extends Material {
+		/**
+		* Constructs a new mesh basic material.
+		*
+		* @param {Object} [parameters] - An object with one or more properties
+		* defining the material's appearance. Any property of the material
+		* (including any property from inherited materials) can be passed
+		* in here. Color values can be passed any type of value accepted
+		* by {@link Color#set}.
+		*/
+		constructor(parameters) {
+			super();
+			/**
+			* This flag can be used for type testing.
+			*
+			* @type {boolean}
+			* @readonly
+			* @default true
+			*/
+			this.isMeshBasicMaterial = true;
+			this.type = "MeshBasicMaterial";
+			/**
+			* Color of the material.
+			*
+			* @type {Color}
+			* @default (1,1,1)
+			*/
+			this.color = new Color(16777215);
+			/**
+			* The color map. May optionally include an alpha channel, typically combined
+			* with {@link Material#transparent} or {@link Material#alphaTest}. The texture map
+			* color is modulated by the diffuse `color`.
+			*
+			* `map` represents color data, and the texture must be assigned a
+			* {@link Texture#colorSpace}. Most `map` textures set
+			* `texture.colorSpace = SRGBColorSpace`.
+			*
+			* @type {?Texture}
+			* @default null
+			*/
+			this.map = null;
+			/**
+			* The light map. Requires a second set of UVs.
+			*
+			* `lightMap` represents pre-baked illuminance data, and the texture must be assigned
+			* a {@link Texture#colorSpace}. Most `lightMap` textures set
+			* `texture.colorSpace = LinearSRGBColorSpace` and use float-type formats
+			* such as `.exr` or `.hdr`.
+			*
+			* @type {?Texture}
+			* @default null
+			*/
+			this.lightMap = null;
+			/**
+			* Intensity of the baked light.
+			*
+			* @type {number}
+			* @default 1
+			*/
+			this.lightMapIntensity = 1;
+			/**
+			* The red channel of this texture is used as the ambient occlusion map.
+			* Requires a second set of UVs.
+			*
+			* `aoMap` represents non-color data. Any texture assigned must have
+			* `texture.colorSpace = NoColorSpace` (default).
+			*
+			* @type {?Texture}
+			* @default null
+			*/
+			this.aoMap = null;
+			/**
+			* Intensity of the ambient occlusion effect. Range is `[0,1]`, where `0`
+			* disables ambient occlusion. Where intensity is `1` and the AO map's
+			* red channel is also `1`, ambient light is fully occluded on a surface.
+			*
+			* @type {number}
+			* @default 1
+			*/
+			this.aoMapIntensity = 1;
+			/**
+			* Specular map used by the material.
+			*
+			* `specularMap` represents color data, and the texture must be assigned a
+			* {@link Texture#colorSpace}. Most `specularMap` textures set
+			* `texture.colorSpace = SRGBColorSpace`.
+			*
+			* @type {?Texture}
+			* @default null
+			*/
+			this.specularMap = null;
+			/**
+			* The alpha map is a grayscale texture that controls the opacity across the
+			* surface (black: fully transparent; white: fully opaque).
+			*
+			* Only the color of the texture is used, ignoring the alpha channel if one
+			* exists. For RGB and RGBA textures, the renderer will use the green channel
+			* when sampling this texture due to the extra bit of precision provided for
+			* green in DXT-compressed and uncompressed RGB 565 formats. Luminance-only and
+			* luminance/alpha textures will also still work as expected.
+			*
+			* `alphaMap` represents non-color data. Any texture assigned must have
+			* `texture.colorSpace = NoColorSpace` (default).
+			*
+			* @type {?Texture}
+			* @default null
+			*/
+			this.alphaMap = null;
+			/**
+			* The environment map.
+			*
+			* `envMap` represents luminance data, and the texture must be assigned
+			* a {@link Texture#colorSpace}. Most `envMap` textures set
+			* `texture.colorSpace = LinearSRGBColorSpace` and use float-type formats
+			* such as `.exr` or `.hdr`.
+			*
+			* @type {?Texture}
+			* @default null
+			*/
+			this.envMap = null;
+			/**
+			* The rotation of the environment map in radians.
+			*
+			* @type {Euler}
+			* @default (0,0,0)
+			*/
+			this.envMapRotation = new Euler();
+			/**
+			* How to combine the result of the surface's color with the environment map, if any.
+			*
+			* When set to `MixOperation`, the {@link MeshBasicMaterial#reflectivity} is used to
+			* blend between the two colors.
+			*
+			* @type {(MultiplyOperation|MixOperation|AddOperation)}
+			* @default MultiplyOperation
+			*/
+			this.combine = 0;
+			/**
+			* How much the environment map affects the surface.
+			* The valid range is between `0` (no reflections) and `1` (full reflections).
+			*
+			* @type {number}
+			* @default 1
+			*/
+			this.reflectivity = 1;
+			/**
+			* The index of refraction (IOR) of air (approximately 1) divided by the
+			* index of refraction of the material. It is used with environment mapping
+			* modes {@link CubeRefractionMapping} and {@link EquirectangularRefractionMapping}.
+			* The refraction ratio should not exceed `1`.
+			*
+			* @type {number}
+			* @default 0.98
+			*/
+			this.refractionRatio = .98;
+			/**
+			* Renders the geometry as a wireframe.
+			*
+			* @type {boolean}
+			* @default false
+			*/
+			this.wireframe = false;
+			/**
+			* Controls the thickness of the wireframe.
+			*
+			* Can only be used with {@link SVGRenderer}.
+			*
+			* @type {number}
+			* @default 1
+			*/
+			this.wireframeLinewidth = 1;
+			/**
+			* Defines appearance of wireframe ends.
+			*
+			* Can only be used with {@link SVGRenderer}.
+			*
+			* @type {('round'|'bevel'|'miter')}
+			* @default 'round'
+			*/
+			this.wireframeLinecap = "round";
+			/**
+			* Defines appearance of wireframe joints.
+			*
+			* Can only be used with {@link SVGRenderer}.
+			*
+			* @type {('round'|'bevel'|'miter')}
+			* @default 'round'
+			*/
+			this.wireframeLinejoin = "round";
+			/**
+			* Whether the material is affected by fog or not.
+			*
+			* @type {boolean}
+			* @default true
+			*/
+			this.fog = true;
+			this.setValues(parameters);
+		}
+		copy(source) {
+			super.copy(source);
+			this.color.copy(source.color);
+			this.map = source.map;
+			this.lightMap = source.lightMap;
+			this.lightMapIntensity = source.lightMapIntensity;
+			this.aoMap = source.aoMap;
+			this.aoMapIntensity = source.aoMapIntensity;
+			this.specularMap = source.specularMap;
+			this.alphaMap = source.alphaMap;
+			this.envMap = source.envMap;
+			this.envMapRotation.copy(source.envMapRotation);
+			this.combine = source.combine;
+			this.reflectivity = source.reflectivity;
+			this.refractionRatio = source.refractionRatio;
+			this.wireframe = source.wireframe;
+			this.wireframeLinewidth = source.wireframeLinewidth;
+			this.wireframeLinecap = source.wireframeLinecap;
+			this.wireframeLinejoin = source.wireframeLinejoin;
+			this.fog = source.fog;
+			return this;
+		}
+	};
+	var _inverseMatrix$3 = /*@__PURE__*/ new Matrix4();
+	var _ray$3 = /*@__PURE__*/ new Ray();
+	var _sphere$6 = /*@__PURE__*/ new Sphere();
+	var _sphereHitAt = /*@__PURE__*/ new Vector3();
+	var _vA = /*@__PURE__*/ new Vector3();
+	var _vB = /*@__PURE__*/ new Vector3();
+	var _vC = /*@__PURE__*/ new Vector3();
+	var _tempA = /*@__PURE__*/ new Vector3();
+	var _morphA = /*@__PURE__*/ new Vector3();
+	var _intersectionPoint = /*@__PURE__*/ new Vector3();
+	var _intersectionPointWorld = /*@__PURE__*/ new Vector3();
+	/**
+	* Class representing triangular polygon mesh based objects.
+	*
+	* ```js
+	* const geometry = new THREE.BoxGeometry( 1, 1, 1 );
+	* const material = new THREE.MeshBasicMaterial( { color: 0xffff00 } );
+	* const mesh = new THREE.Mesh( geometry, material );
+	* scene.add( mesh );
+	* ```
+	*
+	* @augments Object3D
+	*/
+	var Mesh = class extends Object3D {
+		/**
+		* Constructs a new mesh.
+		*
+		* @param {BufferGeometry} [geometry] - The mesh geometry.
+		* @param {Material|Array<Material>} [material] - The mesh material.
+		*/
+		constructor(geometry = new BufferGeometry(), material = new MeshBasicMaterial()) {
+			super();
+			/**
+			* This flag can be used for type testing.
+			*
+			* @type {boolean}
+			* @readonly
+			* @default true
+			*/
+			this.isMesh = true;
+			this.type = "Mesh";
+			/**
+			* The mesh geometry.
+			*
+			* @type {BufferGeometry}
+			*/
+			this.geometry = geometry;
+			/**
+			* The mesh material.
+			*
+			* @type {Material|Array<Material>}
+			* @default MeshBasicMaterial
+			*/
+			this.material = material;
+			/**
+			* A dictionary representing the morph targets in the geometry. The key is the
+			* morph targets name, the value its attribute index. This member is `undefined`
+			* by default and only set when morph targets are detected in the geometry.
+			*
+			* @type {Object<string,number>|undefined}
+			* @default undefined
+			*/
+			this.morphTargetDictionary = void 0;
+			/**
+			* An array of weights typically in the range `[0,1]` that specify how much of the morph
+			* is applied. This member is `undefined` by default and only set when morph targets are
+			* detected in the geometry.
+			*
+			* @type {Array<number>|undefined}
+			* @default undefined
+			*/
+			this.morphTargetInfluences = void 0;
+			/**
+			* The number of instances of this mesh.
+			* Can only be used with {@link WebGPURenderer}.
+			*
+			* @type {number}
+			* @default 1
+			*/
+			this.count = 1;
+			this.updateMorphTargets();
+		}
+		copy(source, recursive) {
+			super.copy(source, recursive);
+			if (source.morphTargetInfluences !== void 0) this.morphTargetInfluences = source.morphTargetInfluences.slice();
+			if (source.morphTargetDictionary !== void 0) this.morphTargetDictionary = Object.assign({}, source.morphTargetDictionary);
+			this.material = Array.isArray(source.material) ? source.material.slice() : source.material;
+			this.geometry = source.geometry;
+			return this;
+		}
+		/**
+		* Sets the values of {@link Mesh#morphTargetDictionary} and {@link Mesh#morphTargetInfluences}
+		* to make sure existing morph targets can influence this 3D object.
+		*/
+		updateMorphTargets() {
+			const morphAttributes = this.geometry.morphAttributes;
+			const keys = Object.keys(morphAttributes);
+			if (keys.length > 0) {
+				const morphAttribute = morphAttributes[keys[0]];
+				if (morphAttribute !== void 0) {
+					this.morphTargetInfluences = [];
+					this.morphTargetDictionary = {};
+					for (let m = 0, ml = morphAttribute.length; m < ml; m++) {
+						const name = morphAttribute[m].name || String(m);
+						this.morphTargetInfluences.push(0);
+						this.morphTargetDictionary[name] = m;
+					}
+				}
+			}
+		}
+		/**
+		* Returns the local-space position of the vertex at the given index, taking into
+		* account the current animation state of both morph targets and skinning.
+		*
+		* @param {number} index - The vertex index.
+		* @param {Vector3} target - The target object that is used to store the method's result.
+		* @return {Vector3} The vertex position in local space.
+		*/
+		getVertexPosition(index, target) {
+			const geometry = this.geometry;
+			const position = geometry.attributes.position;
+			const morphPosition = geometry.morphAttributes.position;
+			const morphTargetsRelative = geometry.morphTargetsRelative;
+			target.fromBufferAttribute(position, index);
+			const morphInfluences = this.morphTargetInfluences;
+			if (morphPosition && morphInfluences) {
+				_morphA.set(0, 0, 0);
+				for (let i = 0, il = morphPosition.length; i < il; i++) {
+					const influence = morphInfluences[i];
+					const morphAttribute = morphPosition[i];
+					if (influence === 0) continue;
+					_tempA.fromBufferAttribute(morphAttribute, index);
+					if (morphTargetsRelative) _morphA.addScaledVector(_tempA, influence);
+					else _morphA.addScaledVector(_tempA.sub(target), influence);
+				}
+				target.add(_morphA);
+			}
+			return target;
+		}
+		/**
+		* Returns `true` if this mesh intersects the given frustum.
+		*
+		* @param {Frustum|FrustumArray} frustum - The frustum to test.
+		* @return {boolean} Whether this mesh intersects the given frustum or not.
+		*/
+		intersectsFrustum(frustum) {
+			return frustum.intersectsObject(this);
+		}
+		/**
+		* Computes intersection points between a casted ray and this line.
+		*
+		* @param {Raycaster} raycaster - The raycaster.
+		* @param {Array<Object>} intersects - The target array that holds the intersection points.
+		*/
+		raycast(raycaster, intersects) {
+			const geometry = this.geometry;
+			const material = this.material;
+			const matrixWorld = this.matrixWorld;
+			if (material === void 0) return;
+			if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
+			_sphere$6.copy(geometry.boundingSphere);
+			_sphere$6.applyMatrix4(matrixWorld);
+			_ray$3.copy(raycaster.ray).recast(raycaster.near);
+			if (_sphere$6.containsPoint(_ray$3.origin) === false) {
+				if (_ray$3.intersectSphere(_sphere$6, _sphereHitAt) === null) return;
+				if (_ray$3.origin.distanceToSquared(_sphereHitAt) > (raycaster.far - raycaster.near) ** 2) return;
+			}
+			_inverseMatrix$3.copy(matrixWorld).invert();
+			_ray$3.copy(raycaster.ray).applyMatrix4(_inverseMatrix$3);
+			if (geometry.boundingBox !== null) {
+				if (_ray$3.intersectsBox(geometry.boundingBox) === false) return;
+			}
+			this._computeIntersections(raycaster, intersects, _ray$3);
+		}
+		_computeIntersections(raycaster, intersects, rayLocalSpace) {
+			let intersection;
+			const geometry = this.geometry;
+			const material = this.material;
+			const index = geometry.index;
+			const position = geometry.attributes.position;
+			const uv = geometry.attributes.uv;
+			const uv1 = geometry.attributes.uv1;
+			const normal = geometry.attributes.normal;
+			const groups = geometry.groups;
+			const drawRange = geometry.drawRange;
+			if (index !== null) {
+				if (Array.isArray(material)) for (let i = 0, il = groups.length; i < il; i++) {
+					const group = groups[i];
+					const groupMaterial = material[group.materialIndex];
+					const start = Math.max(group.start, drawRange.start);
+					const end = Math.min(index.count, Math.min(group.start + group.count, drawRange.start + drawRange.count));
+					for (let j = start, jl = end; j < jl; j += 3) {
+						const a = index.getX(j);
+						const b = index.getX(j + 1);
+						const c = index.getX(j + 2);
+						intersection = checkGeometryIntersection(this, groupMaterial, raycaster, rayLocalSpace, uv, uv1, normal, a, b, c);
+						if (intersection) {
+							intersection.faceIndex = Math.floor(j / 3);
+							intersection.face.materialIndex = group.materialIndex;
+							intersects.push(intersection);
+						}
+					}
+				}
+				else {
+					const start = Math.max(0, drawRange.start);
+					const end = Math.min(index.count, drawRange.start + drawRange.count);
+					for (let i = start, il = end; i < il; i += 3) {
+						const a = index.getX(i);
+						const b = index.getX(i + 1);
+						const c = index.getX(i + 2);
+						intersection = checkGeometryIntersection(this, material, raycaster, rayLocalSpace, uv, uv1, normal, a, b, c);
+						if (intersection) {
+							intersection.faceIndex = Math.floor(i / 3);
+							intersects.push(intersection);
+						}
+					}
+				}
+			} else if (position !== void 0) {
+				if (Array.isArray(material)) for (let i = 0, il = groups.length; i < il; i++) {
+					const group = groups[i];
+					const groupMaterial = material[group.materialIndex];
+					const start = Math.max(group.start, drawRange.start);
+					const end = Math.min(position.count, Math.min(group.start + group.count, drawRange.start + drawRange.count));
+					for (let j = start, jl = end; j < jl; j += 3) {
+						const a = j;
+						const b = j + 1;
+						const c = j + 2;
+						intersection = checkGeometryIntersection(this, groupMaterial, raycaster, rayLocalSpace, uv, uv1, normal, a, b, c);
+						if (intersection) {
+							intersection.faceIndex = Math.floor(j / 3);
+							intersection.face.materialIndex = group.materialIndex;
+							intersects.push(intersection);
+						}
+					}
+				}
+				else {
+					const start = Math.max(0, drawRange.start);
+					const end = Math.min(position.count, drawRange.start + drawRange.count);
+					for (let i = start, il = end; i < il; i += 3) {
+						const a = i;
+						const b = i + 1;
+						const c = i + 2;
+						intersection = checkGeometryIntersection(this, material, raycaster, rayLocalSpace, uv, uv1, normal, a, b, c);
+						if (intersection) {
+							intersection.faceIndex = Math.floor(i / 3);
+							intersects.push(intersection);
+						}
+					}
+				}
+			}
+		}
+	};
+	function checkIntersection$1(object, material, raycaster, ray, pA, pB, pC, point) {
+		let intersect;
+		if (material.side === 1) intersect = ray.intersectTriangle(pC, pB, pA, true, point);
+		else intersect = ray.intersectTriangle(pA, pB, pC, material.side === 0, point);
+		if (intersect === null) return null;
+		_intersectionPointWorld.copy(point);
+		_intersectionPointWorld.applyMatrix4(object.matrixWorld);
+		const distance = raycaster.ray.origin.distanceTo(_intersectionPointWorld);
+		if (distance < raycaster.near || distance > raycaster.far) return null;
+		return {
+			distance,
+			point: _intersectionPointWorld.clone(),
+			object
+		};
+	}
+	function checkGeometryIntersection(object, material, raycaster, ray, uv, uv1, normal, a, b, c) {
+		object.getVertexPosition(a, _vA);
+		object.getVertexPosition(b, _vB);
+		object.getVertexPosition(c, _vC);
+		const intersection = checkIntersection$1(object, material, raycaster, ray, _vA, _vB, _vC, _intersectionPoint);
+		if (intersection) {
+			const barycoord = new Vector3();
+			Triangle.getBarycoord(_intersectionPoint, _vA, _vB, _vC, barycoord);
+			if (uv) intersection.uv = Triangle.getInterpolatedAttribute(uv, a, b, c, barycoord, new Vector2());
+			if (uv1) intersection.uv1 = Triangle.getInterpolatedAttribute(uv1, a, b, c, barycoord, new Vector2());
+			if (normal) {
+				intersection.normal = Triangle.getInterpolatedAttribute(normal, a, b, c, barycoord, new Vector3());
+				if (intersection.normal.dot(ray.direction) > 0) intersection.normal.multiplyScalar(-1);
+			}
+			const face = {
+				a,
+				b,
+				c,
+				normal: new Vector3(),
+				materialIndex: 0
+			};
+			Triangle.getNormal(_vA, _vB, _vC, face.normal);
+			intersection.face = face;
+			intersection.barycoord = barycoord;
+		}
+		return intersection;
+	}
+	var _baseVector = /*@__PURE__*/ new Vector4();
+	var _skinIndex = /*@__PURE__*/ new Vector4();
+	var _skinWeight = /*@__PURE__*/ new Vector4();
+	var _vector4 = /*@__PURE__*/ new Vector4();
+	var _matrix4 = /*@__PURE__*/ new Matrix4();
+	var _vertex = /*@__PURE__*/ new Vector3();
+	var _sphere$5 = /*@__PURE__*/ new Sphere();
+	var _inverseMatrix$2 = /*@__PURE__*/ new Matrix4();
+	var _ray$2 = /*@__PURE__*/ new Ray();
+	/**
+	* A mesh that has a {@link Skeleton} that can then be used to animate the
+	* vertices of the geometry with skinning/skeleton animation.
+	*
+	* Next to a valid skeleton, the skinned mesh requires skin indices and weights
+	* as buffer attributes in its geometry. These attribute define which bones affect a single
+	* vertex to a certain extend.
+	*
+	* Typically skinned meshes are not created manually but loaders like {@link GLTFLoader}
+	* or {@link FBXLoader } import respective models.
+	*
+	* @augments Mesh
+	* @demo scenes/bones-browser.html
+	*/
+	var SkinnedMesh = class extends Mesh {
+		/**
+		* Constructs a new skinned mesh.
+		*
+		* @param {BufferGeometry} [geometry] - The mesh geometry.
+		* @param {Material|Array<Material>} [material] - The mesh material.
+		*/
+		constructor(geometry, material) {
+			super(geometry, material);
+			/**
+			* This flag can be used for type testing.
+			*
+			* @type {boolean}
+			* @readonly
+			* @default true
+			*/
+			this.isSkinnedMesh = true;
+			this.type = "SkinnedMesh";
+			/**
+			* `AttachedBindMode` means the skinned mesh shares the same world space as the skeleton.
+			* This is not true when using `DetachedBindMode` which is useful when sharing a skeleton
+			* across multiple skinned meshes.
+			*
+			* @type {(AttachedBindMode|DetachedBindMode)}
+			* @default AttachedBindMode
+			*/
+			this.bindMode = AttachedBindMode;
+			/**
+			* The base matrix that is used for the bound bone transforms.
+			*
+			* @type {Matrix4}
+			*/
+			this.bindMatrix = new Matrix4();
+			/**
+			* The base matrix that is used for resetting the bound bone transforms.
+			*
+			* @type {Matrix4}
+			*/
+			this.bindMatrixInverse = new Matrix4();
+			/**
+			* The bounding box of the skinned mesh. Can be computed via {@link SkinnedMesh#computeBoundingBox}.
+			*
+			* @type {?Box3}
+			* @default null
+			*/
+			this.boundingBox = null;
+			/**
+			* The bounding sphere of the skinned mesh. Can be computed via {@link SkinnedMesh#computeBoundingSphere}.
+			*
+			* @type {?Sphere}
+			* @default null
+			*/
+			this.boundingSphere = null;
+		}
+		/**
+		* Computes the bounding box of the skinned mesh, and updates {@link SkinnedMesh#boundingBox}.
+		* The bounding box is not automatically computed by the engine; this method must be called by your app.
+		* If the skinned mesh is animated, the bounding box should be recomputed per frame in order to reflect
+		* the current animation state.
+		*/
+		computeBoundingBox() {
+			const geometry = this.geometry;
+			if (this.boundingBox === null) this.boundingBox = new Box3();
+			this.boundingBox.makeEmpty();
+			const positionAttribute = geometry.getAttribute("position");
+			for (let i = 0; i < positionAttribute.count; i++) {
+				this.getVertexPosition(i, _vertex);
+				this.boundingBox.expandByPoint(_vertex);
+			}
+		}
+		/**
+		* Computes the bounding sphere of the skinned mesh, and updates {@link SkinnedMesh#boundingSphere}.
+		* The bounding sphere is automatically computed by the engine once when it is needed, e.g., for ray casting
+		* and view frustum culling. If the skinned mesh is animated, the bounding sphere should be recomputed
+		* per frame in order to reflect the current animation state.
+		*/
+		computeBoundingSphere() {
+			const geometry = this.geometry;
+			if (this.boundingSphere === null) this.boundingSphere = new Sphere();
+			this.boundingSphere.makeEmpty();
+			const positionAttribute = geometry.getAttribute("position");
+			for (let i = 0; i < positionAttribute.count; i++) {
+				this.getVertexPosition(i, _vertex);
+				this.boundingSphere.expandByPoint(_vertex);
+			}
+		}
+		copy(source, recursive) {
+			super.copy(source, recursive);
+			this.bindMode = source.bindMode;
+			this.bindMatrix.copy(source.bindMatrix);
+			this.bindMatrixInverse.copy(source.bindMatrixInverse);
+			this.skeleton = source.skeleton;
+			if (source.boundingBox !== null) this.boundingBox = source.boundingBox.clone();
+			if (source.boundingSphere !== null) this.boundingSphere = source.boundingSphere.clone();
+			return this;
+		}
+		raycast(raycaster, intersects) {
+			const material = this.material;
+			const matrixWorld = this.matrixWorld;
+			if (material === void 0) return;
+			if (this.boundingSphere === null) this.computeBoundingSphere();
+			_sphere$5.copy(this.boundingSphere);
+			_sphere$5.applyMatrix4(matrixWorld);
+			if (raycaster.ray.intersectsSphere(_sphere$5) === false) return;
+			_inverseMatrix$2.copy(matrixWorld).invert();
+			_ray$2.copy(raycaster.ray).applyMatrix4(_inverseMatrix$2);
+			if (this.boundingBox !== null) {
+				if (_ray$2.intersectsBox(this.boundingBox) === false) return;
+			}
+			this._computeIntersections(raycaster, intersects, _ray$2);
+		}
+		getVertexPosition(index, target) {
+			super.getVertexPosition(index, target);
+			this.applyBoneTransform(index, target);
+			return target;
+		}
+		/**
+		* Binds the given skeleton to the skinned mesh.
+		*
+		* @param {Skeleton} skeleton - The skeleton to bind.
+		* @param {Matrix4} [bindMatrix] - The bind matrix. If no bind matrix is provided,
+		* the skinned mesh's world matrix will be used instead.
+		*/
+		bind(skeleton, bindMatrix) {
+			this.skeleton = skeleton;
+			if (bindMatrix === void 0) {
+				this.updateMatrixWorld(true);
+				this.skeleton.calculateInverses();
+				bindMatrix = this.matrixWorld;
+			}
+			this.bindMatrix.copy(bindMatrix);
+			this.bindMatrixInverse.copy(bindMatrix).invert();
+		}
+		/**
+		* This method sets the skinned mesh in the rest pose).
+		*/
+		pose() {
+			this.skeleton.pose();
+		}
+		/**
+		* Normalizes the skin weights which are defined as a buffer attribute
+		* in the skinned mesh's geometry.
+		*/
+		normalizeSkinWeights() {
+			const vector = new Vector4();
+			const skinWeight = this.geometry.attributes.skinWeight;
+			for (let i = 0, l = skinWeight.count; i < l; i++) {
+				vector.fromBufferAttribute(skinWeight, i);
+				const scale = 1 / vector.manhattanLength();
+				if (scale !== Infinity) vector.multiplyScalar(scale);
+				else vector.set(1, 0, 0, 0);
+				skinWeight.setXYZW(i, vector.x, vector.y, vector.z, vector.w);
+			}
+		}
+		updateMatrixWorld(force) {
+			super.updateMatrixWorld(force);
+			if (this.bindMode === "attached") this.bindMatrixInverse.copy(this.matrixWorld).invert();
+			else if (this.bindMode === "detached") this.bindMatrixInverse.copy(this.bindMatrix).invert();
+			else warn("SkinnedMesh: Unrecognized bindMode: " + this.bindMode);
+		}
+		/**
+		* Applies the bone transform associated with the given index to the given
+		* vector. Can be used to transform positions or direction vectors by providing
+		* a Vector4 with 1 or 0 in the w component respectively. Returns the updated vector.
+		*
+		* @param {number} index - The vertex index.
+		* @param {Vector3|Vector4} target - The target object that is used to store the method's result.
+		* @return {Vector3|Vector4} The updated vertex attribute data.
+		*/
+		applyBoneTransform(index, target) {
+			const skeleton = this.skeleton;
+			const geometry = this.geometry;
+			_skinIndex.fromBufferAttribute(geometry.attributes.skinIndex, index);
+			_skinWeight.fromBufferAttribute(geometry.attributes.skinWeight, index);
+			if (target.isVector4) {
+				_baseVector.copy(target);
+				target.set(0, 0, 0, 0);
+			} else {
+				_baseVector.set(...target, 1);
+				target.set(0, 0, 0);
+			}
+			_baseVector.applyMatrix4(this.bindMatrix);
+			for (let i = 0; i < 4; i++) {
+				const weight = _skinWeight.getComponent(i);
+				if (weight !== 0) {
+					const boneIndex = _skinIndex.getComponent(i);
+					_matrix4.multiplyMatrices(skeleton.bones[boneIndex].matrixWorld, skeleton.boneInverses[boneIndex]);
+					target.addScaledVector(_vector4.copy(_baseVector).applyMatrix4(_matrix4), weight);
+				}
+			}
+			if (target.isVector4) target.w = _baseVector.w;
+			return target.applyMatrix4(this.bindMatrixInverse);
+		}
+	};
+	/**
+	* A bone which is part of a {@link Skeleton}. The skeleton in turn is used by
+	* the {@link SkinnedMesh}.
+	*
+	* ```js
+	* const root = new THREE.Bone();
+	* const child = new THREE.Bone();
+	*
+	* root.add( child );
+	* child.position.y = 5;
+	* ```
+	*
+	* @augments Object3D
+	*/
+	var Bone = class extends Object3D {
+		/**
+		* Constructs a new bone.
+		*/
+		constructor() {
+			super();
+			/**
+			* This flag can be used for type testing.
+			*
+			* @type {boolean}
+			* @readonly
+			* @default true
+			*/
+			this.isBone = true;
+			this.type = "Bone";
+		}
+	};
+	/**
+	* Creates a texture directly from raw buffer data.
+	*
+	* The interpretation of the data depends on type and format: If the type is
+	* `UnsignedByteType`, a `Uint8Array` will be useful for addressing the
+	* texel data. If the format is `RGBAFormat`, data needs four values for
+	* one texel; Red, Green, Blue and Alpha (typically the opacity).
+	*
+	* @augments Texture
+	*/
+	var DataTexture = class extends Texture {
+		/**
+		* Constructs a new data texture.
+		*
+		* @param {?TypedArray} [data=null] - The buffer data.
+		* @param {number} [width=1] - The width of the texture.
+		* @param {number} [height=1] - The height of the texture.
+		* @param {number} [format=RGBAFormat] - The texture format.
+		* @param {number} [type=UnsignedByteType] - The texture type.
+		* @param {number} [mapping=Texture.DEFAULT_MAPPING] - The texture mapping.
+		* @param {number} [wrapS=ClampToEdgeWrapping] - The wrapS value.
+		* @param {number} [wrapT=ClampToEdgeWrapping] - The wrapT value.
+		* @param {number} [magFilter=NearestFilter] - The mag filter value.
+		* @param {number} [minFilter=NearestFilter] - The min filter value.
+		* @param {number} [anisotropy=Texture.DEFAULT_ANISOTROPY] - The anisotropy value.
+		* @param {string} [colorSpace=NoColorSpace] - The color space.
+		*/
+		constructor(data = null, width = 1, height = 1, format, type, mapping, wrapS, wrapT, magFilter = NearestFilter, minFilter = NearestFilter, anisotropy, colorSpace) {
+			super(null, mapping, wrapS, wrapT, magFilter, minFilter, format, type, anisotropy, colorSpace);
+			/**
+			* This flag can be used for type testing.
+			*
+			* @type {boolean}
+			* @readonly
+			* @default true
+			*/
+			this.isDataTexture = true;
+			/**
+			* The image definition of a data texture.
+			*
+			* @type {{data:TypedArray,width:number,height:number}}
+			*/
+			this.image = {
+				data,
+				width,
+				height
+			};
+			/**
+			* Whether to generate mipmaps (if possible) for a texture.
+			*
+			* Overwritten and set to `false` by default.
+			*
+			* @type {boolean}
+			* @default false
+			*/
+			this.generateMipmaps = false;
+			/**
+			* If set to `true`, the texture is flipped along the vertical axis when
+			* uploaded to the GPU.
+			*
+			* Overwritten and set to `false` by default.
+			*
+			* @type {boolean}
+			* @default false
+			*/
+			this.flipY = false;
+			/**
+			* Specifies the alignment requirements for the start of each pixel row in memory.
+			*
+			* Overwritten and set to `1` by default.
+			*
+			* @type {boolean}
+			* @default 1
+			*/
+			this.unpackAlignment = 1;
+		}
+	};
+	var _offsetMatrix = /*@__PURE__*/ new Matrix4();
+	var _identityMatrix = /*@__PURE__*/ new Matrix4();
+	/**
+	* Class for representing the armatures in `three.js`. The skeleton
+	* is defined by a hierarchy of bones.
+	*
+	* ```js
+	* const bones = [];
+	*
+	* const shoulder = new THREE.Bone();
+	* const elbow = new THREE.Bone();
+	* const hand = new THREE.Bone();
+	*
+	* shoulder.add( elbow );
+	* elbow.add( hand );
+	*
+	* bones.push( shoulder , elbow, hand);
+	*
+	* shoulder.position.y = -5;
+	* elbow.position.y = 0;
+	* hand.position.y = 5;
+	*
+	* const armSkeleton = new THREE.Skeleton( bones );
+	* ```
+	*/
+	var Skeleton = class Skeleton {
+		/**
+		* Constructs a new skeleton.
+		*
+		* @param {Array<Bone>} [bones] - An array of bones.
+		* @param {Array<Matrix4>} [boneInverses] - An array of bone inverse matrices.
+		* If not provided, these matrices will be computed automatically via {@link Skeleton#calculateInverses}.
+		*/
+		constructor(bones = [], boneInverses = []) {
+			this.uuid = generateUUID();
+			/**
+			* An array of bones defining the skeleton.
+			*
+			* @type {Array<Bone>}
+			*/
+			this.bones = bones.slice(0);
+			/**
+			* An array of bone inverse matrices.
+			*
+			* @type {Array<Matrix4>}
+			*/
+			this.boneInverses = boneInverses;
+			/**
+			* An array buffer holding the bone data.
+			* Input data for {@link Skeleton#boneTexture}.
+			*
+			* @type {?Float32Array}
+			* @default null
+			*/
+			this.boneMatrices = null;
+			/**
+			* A texture holding the bone data for use
+			* in the vertex shader.
+			*
+			* @type {?DataTexture}
+			* @default null
+			*/
+			this.boneTexture = null;
+			this.init();
+		}
+		/**
+		* Initializes the skeleton. This method gets automatically called by the constructor
+		* but depending on how the skeleton is created it might be necessary to call this method
+		* manually.
+		*/
+		init() {
+			const bones = this.bones;
+			const boneInverses = this.boneInverses;
+			this.boneMatrices = new Float32Array(bones.length * 16);
+			if (boneInverses.length === 0) this.calculateInverses();
+			else if (bones.length !== boneInverses.length) {
+				warn("Skeleton: Number of inverse bone matrices does not match amount of bones.");
+				this.boneInverses = [];
+				for (let i = 0, il = this.bones.length; i < il; i++) this.boneInverses.push(new Matrix4());
+			}
+		}
+		/**
+		* Computes the bone inverse matrices. This method resets {@link Skeleton#boneInverses}
+		* and fills it with new matrices.
+		*/
+		calculateInverses() {
+			this.boneInverses.length = 0;
+			for (let i = 0, il = this.bones.length; i < il; i++) {
+				const inverse = new Matrix4();
+				if (this.bones[i]) inverse.copy(this.bones[i].matrixWorld).invert();
+				this.boneInverses.push(inverse);
+			}
+		}
+		/**
+		* Resets the skeleton to the base pose.
+		*/
+		pose() {
+			for (let i = 0, il = this.bones.length; i < il; i++) {
+				const bone = this.bones[i];
+				if (bone) bone.matrixWorld.copy(this.boneInverses[i]).invert();
+			}
+			for (let i = 0, il = this.bones.length; i < il; i++) {
+				const bone = this.bones[i];
+				if (bone) {
+					if (bone.parent && bone.parent.isBone) {
+						bone.matrix.copy(bone.parent.matrixWorld).invert();
+						bone.matrix.multiply(bone.matrixWorld);
+					} else bone.matrix.copy(bone.matrixWorld);
+					bone.matrix.decompose(bone.position, bone.quaternion, bone.scale);
+				}
+			}
+		}
+		/**
+		* Resets the skeleton to the base pose.
+		*/
+		update() {
+			const bones = this.bones;
+			const boneInverses = this.boneInverses;
+			const boneMatrices = this.boneMatrices;
+			const boneTexture = this.boneTexture;
+			for (let i = 0, il = bones.length; i < il; i++) {
+				const matrix = bones[i] ? bones[i].matrixWorld : _identityMatrix;
+				_offsetMatrix.multiplyMatrices(matrix, boneInverses[i]);
+				_offsetMatrix.toArray(boneMatrices, i * 16);
+			}
+			if (boneTexture !== null) boneTexture.needsUpdate = true;
+		}
+		/**
+		* Returns a new skeleton with copied values from this instance.
+		*
+		* @return {Skeleton} A clone of this instance.
+		*/
+		clone() {
+			return new Skeleton(this.bones, this.boneInverses);
+		}
+		/**
+		* Computes a data texture for passing bone data to the vertex shader.
+		*
+		* @return {Skeleton} A reference of this instance.
+		*/
+		computeBoneTexture() {
+			let size = Math.sqrt(this.bones.length * 4);
+			size = Math.ceil(size / 4) * 4;
+			size = Math.max(size, 4);
+			const boneMatrices = new Float32Array(size * size * 4);
+			boneMatrices.set(this.boneMatrices);
+			const boneTexture = new DataTexture(boneMatrices, size, size, RGBAFormat, FloatType);
+			boneTexture.needsUpdate = true;
+			this.boneMatrices = boneMatrices;
+			this.boneTexture = boneTexture;
+			return this;
+		}
+		/**
+		* Searches through the skeleton's bone array and returns the first with a
+		* matching name.
+		*
+		* @param {string} name - The name of the bone.
+		* @return {Bone|undefined} The found bone. `undefined` if no bone has been found.
+		*/
+		getBoneByName(name) {
+			for (let i = 0, il = this.bones.length; i < il; i++) {
+				const bone = this.bones[i];
+				if (bone.name === name) return bone;
+			}
+		}
+		/**
+		* Frees the GPU-related resources allocated by this instance. Call this
+		* method whenever this instance is no longer used in your app.
+		*/
+		dispose() {
+			if (this.boneTexture !== null) {
+				this.boneTexture.dispose();
+				this.boneTexture = null;
+			}
+		}
+		/**
+		* Setups the skeleton by the given JSON and bones.
+		*
+		* @param {Object} json - The skeleton as serialized JSON.
+		* @param {Object<string, Bone>} bones - An array of bones.
+		* @return {Skeleton} A reference of this instance.
+		*/
+		fromJSON(json, bones) {
+			this.uuid = json.uuid;
+			for (let i = 0, l = json.bones.length; i < l; i++) {
+				const uuid = json.bones[i];
+				let bone = bones[uuid];
+				if (bone === void 0) {
+					warn("Skeleton: No bone found with UUID:", uuid);
+					bone = new Bone();
+				}
+				this.bones.push(bone);
+				this.boneInverses.push(new Matrix4().fromArray(json.boneInverses[i]));
+			}
+			this.init();
+			return this;
+		}
+		/**
+		* Serializes the skeleton into JSON.
+		*
+		* @return {Object} A JSON object representing the serialized skeleton.
+		* @see {@link ObjectLoader#parse}
+		*/
+		toJSON() {
+			const data = {
+				metadata: {
+					version: 4.7,
+					type: "Skeleton",
+					generator: "Skeleton.toJSON"
+				},
+				bones: [],
+				boneInverses: []
+			};
+			data.uuid = this.uuid;
+			const bones = this.bones;
+			const boneInverses = this.boneInverses;
+			for (let i = 0, l = bones.length; i < l; i++) {
+				const bone = bones[i];
+				data.bones.push(bone.uuid);
+				const boneInverse = boneInverses[i];
+				data.boneInverses.push(boneInverse.toArray());
+			}
+			return data;
 		}
 	};
 	/**
@@ -48750,7 +53087,7 @@ var FogCityDriveCore = (function(exports) {
 			}
 			top += image.height + 32;
 		}
-		const texture = new DataTexture(data, width, height, RGBAFormat$1, UnsignedByteType$1);
+		const texture = new DataTexture$1(data, width, height, RGBAFormat$1, UnsignedByteType$1);
 		texture.name = name;
 		texture.colorSpace = colorSpace;
 		texture.flipY = false;
@@ -48771,7 +53108,7 @@ var FogCityDriveCore = (function(exports) {
 			array[i * 2] = (rect.x + (constant ? .5 : source.getX(i) * rect.width)) / width;
 			array[i * 2 + 1] = (rect.y + (constant ? .5 : source.getY(i) * rect.height)) / height;
 		}
-		return new BufferAttribute(array, 2);
+		return new BufferAttribute$1(array, 2);
 	}
 	function textureTransformIsPlain(texture) {
 		return texture.channel === 0 && !texture.flipY && texture.offset.x === 0 && texture.offset.y === 0 && texture.repeat.x === 1 && texture.repeat.y === 1 && texture.rotation === 0;
@@ -48855,7 +53192,7 @@ var FogCityDriveCore = (function(exports) {
 				1,
 				1
 			], i * 4));
-			roughness = new DataTexture(rough, materials.length, 1, RGBAFormat$1, FloatType);
+			roughness = new DataTexture$1(rough, materials.length, 1, RGBAFormat$1, FloatType$1);
 			roughness.name = "crowd:roughness";
 			roughness.channel = 2;
 			roughness.needsUpdate = true;
@@ -48867,7 +53204,7 @@ var FogCityDriveCore = (function(exports) {
 				geometry.setAttribute("uv1", uv(oldUV, normalAtlas.rects[i], normalAtlas.texture.image.width, normalAtlas.texture.image.height, !materials[i].normalMap));
 				const roughUV = new Float32Array(oldUV.count * 2);
 				for (let k = 0; k < oldUV.count; k++) roughUV.set([(i + .5) / materials.length, .5], k * 2);
-				geometry.setAttribute("uv2", new BufferAttribute(roughUV, 2));
+				geometry.setAttribute("uv2", new BufferAttribute$1(roughUV, 2));
 				geometry.clearGroups();
 			}
 			merged = mergeGeometries(copies, false);
@@ -48887,7 +53224,7 @@ var FogCityDriveCore = (function(exports) {
 				alphaTest: materials.some((m) => m.transparent || m.alphaTest > 0) ? options.alphaTest ?? .45 : 0,
 				vertexColors: materials[0].vertexColors
 			});
-			const compact = new SkinnedMesh(merged, material);
+			const compact = new SkinnedMesh$1(merged, material);
 			compact.name = first.name;
 			compact.userData = {
 				...first.userData,
@@ -49356,57 +53693,57 @@ var FogCityDriveCore = (function(exports) {
 			arms
 		};
 	}
-	var _a = new Vector3();
-	var _b = new Vector3();
-	var _c = new Vector3();
-	var _t = new Vector3();
-	var _d = new Vector3();
+	var _a$1 = new Vector3();
+	var _b$1 = new Vector3();
+	var _c$1 = new Vector3();
+	var _t$1 = new Vector3();
+	var _d$1 = new Vector3();
 	var _p = new Vector3();
-	var _w = new Vector3();
+	var _w$1 = new Vector3();
 	var _u = new Vector3();
-	var _q = new Quaternion();
-	var _qa = new Quaternion();
+	var _q$1 = new Quaternion();
+	var _qa$1 = new Quaternion();
 	var _qp = new Quaternion();
-	var UP = new Vector3(0, 1, 0);
+	var UP$1 = new Vector3(0, 1, 0);
 	/** Turn a bone by a world-space rotation q (its children follow). */
 	function rotateWorld(bone, q) {
-		bone.getWorldQuaternion(_qa);
+		bone.getWorldQuaternion(_qa$1);
 		bone.parent.getWorldQuaternion(_qp);
-		bone.quaternion.copy(_qp.invert().multiply(q.clone().multiply(_qa)));
+		bone.quaternion.copy(_qp.invert().multiply(q.clone().multiply(_qa$1)));
 		bone.updateMatrixWorld(true);
 	}
 	/** Two-bone reach: the limb's end goes to `target` (as near as it reaches), its middle joint toward `pole`. */
-	function reach(limb, target, pole) {
-		limb.upper.getWorldPosition(_a);
-		limb.lower.getWorldPosition(_b);
-		limb.end.getWorldPosition(_c);
-		const la = _a.distanceTo(_b), lb = _b.distanceTo(_c);
+	function reach$1(limb, target, pole) {
+		limb.upper.getWorldPosition(_a$1);
+		limb.lower.getWorldPosition(_b$1);
+		limb.end.getWorldPosition(_c$1);
+		const la = _a$1.distanceTo(_b$1), lb = _b$1.distanceTo(_c$1);
 		if (!(la > 1e-4 && lb > 1e-4)) return;
-		_d.subVectors(target, _a);
-		const dist = Math.min(Math.max(_d.length(), Math.abs(la - lb) + .001), la + lb - .001);
-		_d.normalize();
-		_p.copy(pole).addScaledVector(_d, -pole.dot(_d));
-		if (_p.lengthSq() < 1e-8) _p.set(0, 0, 1).addScaledVector(_d, -_d.z);
+		_d$1.subVectors(target, _a$1);
+		const dist = Math.min(Math.max(_d$1.length(), Math.abs(la - lb) + .001), la + lb - .001);
+		_d$1.normalize();
+		_p.copy(pole).addScaledVector(_d$1, -pole.dot(_d$1));
+		if (_p.lengthSq() < 1e-8) _p.set(0, 0, 1).addScaledVector(_d$1, -_d$1.z);
 		_p.normalize();
 		const cosA = Math.min(1, Math.max(-1, (la * la + dist * dist - lb * lb) / (2 * la * dist)));
-		_w.copy(_a).addScaledVector(_d, la * cosA).addScaledVector(_p, la * Math.sqrt(1 - cosA * cosA));
-		_u.subVectors(_b, _a).normalize();
-		_t.subVectors(_w, _a).normalize();
-		rotateWorld(limb.upper, _q.setFromUnitVectors(_u, _t));
-		limb.lower.getWorldPosition(_b);
-		limb.end.getWorldPosition(_c);
-		_u.subVectors(_c, _b).normalize();
-		_t.subVectors(target, _b).normalize();
-		rotateWorld(limb.lower, _q.setFromUnitVectors(_u, _t));
+		_w$1.copy(_a$1).addScaledVector(_d$1, la * cosA).addScaledVector(_p, la * Math.sqrt(1 - cosA * cosA));
+		_u.subVectors(_b$1, _a$1).normalize();
+		_t$1.subVectors(_w$1, _a$1).normalize();
+		rotateWorld(limb.upper, _q$1.setFromUnitVectors(_u, _t$1));
+		limb.lower.getWorldPosition(_b$1);
+		limb.end.getWorldPosition(_c$1);
+		_u.subVectors(_c$1, _b$1).normalize();
+		_t$1.subVectors(target, _b$1).normalize();
+		rotateWorld(limb.lower, _q$1.setFromUnitVectors(_u, _t$1));
 	}
 	var _ankles = [new Vector3(), new Vector3()];
 	var _soles = [new Quaternion(), new Quaternion()];
 	var _fwd = new Vector3();
 	var _right = new Vector3();
-	var _pole = new Vector3();
+	var _pole$1 = new Vector3();
 	var _hand = new Vector3();
 	/** Lay a move's pose over the clip's (after the mixer, before the shoes' contact correction). */
-	function applyPose(body, pose) {
+	function applyPose$1(body, pose) {
 		if (body.rig === void 0) body.rig = findRig(body.content);
 		const rig = body.rig;
 		if (!rig) return;
@@ -49430,14 +53767,14 @@ var FogCityDriveCore = (function(exports) {
 			turns: bones.map((b) => [b, b.quaternion.clone()])
 		};
 		_fwd.set(Math.sin(body.yaw), 0, -Math.cos(body.yaw));
-		_right.crossVectors(_fwd, UP).normalize();
+		_right.crossVectors(_fwd, UP$1).normalize();
 		if (pose.roll) {
 			const pivot = .55;
-			_q.setFromAxisAngle(_right, -pose.roll);
-			_a.set(0, pivot, 0);
-			_b.copy(_a).applyQuaternion(_q);
-			root.quaternion.premultiply(_q);
-			root.position.add(_a.sub(_b));
+			_q$1.setFromAxisAngle(_right, -pose.roll);
+			_a$1.set(0, pivot, 0);
+			_b$1.copy(_a$1).applyQuaternion(_q$1);
+			root.quaternion.premultiply(_q$1);
+			root.position.add(_a$1.sub(_b$1));
 		}
 		root.updateMatrixWorld(true);
 		rig.legs.forEach((leg, i) => {
@@ -49445,26 +53782,26 @@ var FogCityDriveCore = (function(exports) {
 			leg.end.getWorldQuaternion(_soles[i]);
 		});
 		if (pose.drop > 0) {
-			rig.pelvis.getWorldPosition(_a);
-			_a.y -= pose.drop;
-			rig.pelvis.parent.worldToLocal(_a);
-			rig.pelvis.position.copy(_a);
+			rig.pelvis.getWorldPosition(_a$1);
+			_a$1.y -= pose.drop;
+			rig.pelvis.parent.worldToLocal(_a$1);
+			rig.pelvis.position.copy(_a$1);
 			rig.pelvis.updateMatrixWorld(true);
 		}
-		if (pose.lean) rotateWorld(rig.spine, _q.setFromAxisAngle(_right, -pose.lean));
+		if (pose.lean) rotateWorld(rig.spine, _q$1.setFromAxisAngle(_right, -pose.lean));
 		rig.legs.forEach((leg, i) => {
-			const target = _t.copy(_ankles[i]);
+			const target = _t$1.copy(_ankles[i]);
 			if (pose.tuck > 0) {
-				leg.upper.getWorldPosition(_c);
-				leg.lower.getWorldPosition(_a);
-				leg.end.getWorldPosition(_b);
-				const length = _c.distanceTo(_a) + _a.distanceTo(_b);
-				target.copy(_c).addScaledVector(UP, -(length - .06 - pose.tuck * .42)).addScaledVector(_fwd, (i === 0 ? .06 : -.04) - .05 * pose.tuck);
+				leg.upper.getWorldPosition(_c$1);
+				leg.lower.getWorldPosition(_a$1);
+				leg.end.getWorldPosition(_b$1);
+				const length = _c$1.distanceTo(_a$1) + _a$1.distanceTo(_b$1);
+				target.copy(_c$1).addScaledVector(UP$1, -(length - .06 - pose.tuck * .42)).addScaledVector(_fwd, (i === 0 ? .06 : -.04) - .05 * pose.tuck);
 			}
-			_pole.copy(_fwd).addScaledVector(UP, .1);
-			reach(leg, target.clone(), _pole);
+			_pole$1.copy(_fwd).addScaledVector(UP$1, .1);
+			reach$1(leg, target.clone(), _pole$1);
 			if (pose.roll === 0) {
-				leg.end.getWorldQuaternion(_qa);
+				leg.end.getWorldQuaternion(_qa$1);
 				leg.end.parent.getWorldQuaternion(_qp);
 				leg.end.quaternion.copy(_qp.invert().multiply(_soles[i]));
 				leg.end.updateMatrixWorld(true);
@@ -49474,42 +53811,42 @@ var FogCityDriveCore = (function(exports) {
 		if (k <= 0) return;
 		rig.arms.forEach((arm, i) => {
 			const side = i === 0 ? -1 : 1;
-			arm.upper.getWorldPosition(_a);
+			arm.upper.getWorldPosition(_a$1);
 			arm.end.getWorldPosition(_hand);
-			const want = _b.copy(_a);
+			const want = _b$1.copy(_a$1);
 			switch (pose.arms) {
 				case "back":
-					want.addScaledVector(_fwd, -.32).addScaledVector(UP, -.42).addScaledVector(_right, side * .12);
+					want.addScaledVector(_fwd, -.32).addScaledVector(UP$1, -.42).addScaledVector(_right, side * .12);
 					break;
 				case "up":
-					want.addScaledVector(_fwd, .3).addScaledVector(UP, .42).addScaledVector(_right, side * .08);
+					want.addScaledVector(_fwd, .3).addScaledVector(UP$1, .42).addScaledVector(_right, side * .08);
 					break;
 				case "side":
-					want.addScaledVector(_fwd, .18).addScaledVector(UP, -.35).addScaledVector(_right, side * .32);
+					want.addScaledVector(_fwd, .18).addScaledVector(UP$1, -.35).addScaledVector(_right, side * .32);
 					break;
 				case "push":
-					want.addScaledVector(_fwd, .28).addScaledVector(UP, -.5).addScaledVector(_right, side * .1);
+					want.addScaledVector(_fwd, .28).addScaledVector(UP$1, -.5).addScaledVector(_right, side * .1);
 					break;
 				case "grip": if (pose.grip) want.set(pose.grip.x, pose.grip.y, pose.grip.z).addScaledVector(_right, side * .24);
-				else want.addScaledVector(UP, .6);
+				else want.addScaledVector(UP$1, .6);
 			}
 			_hand.lerp(want, k);
-			_pole.copy(_fwd).multiplyScalar(-1).addScaledVector(UP, -.4).addScaledVector(_right, side * .4);
-			reach(arm, _hand.clone(), _pole);
+			_pole$1.copy(_fwd).multiplyScalar(-1).addScaledVector(UP$1, -.4).addScaledVector(_right, side * .4);
+			reach$1(arm, _hand.clone(), _pole$1);
 		});
 	}
 	/** Shortest signed turn from a to b, in (-pi, pi]. */
-	function turn(a, b) {
+	function turn$1(a, b) {
 		const d = (b - a) % (2 * Math.PI);
 		return d > Math.PI ? d - 2 * Math.PI : d <= -Math.PI ? d + 2 * Math.PI : d;
 	}
 	/** Drawn heading for the frame: eases toward the sim heading, snapping on the first frame or a reversal. */
 	function easeYaw(drawn, target, dt) {
 		if (!Number.isFinite(drawn) || !(dt > 0)) return target;
-		const d = turn(drawn, target);
+		const d = turn$1(drawn, target);
 		if (Math.abs(d) > 2.6) return target;
 		const next = drawn + d * (1 - Math.exp(-14 * dt));
-		return Math.abs(turn(next, target)) < 1e-4 ? target : next;
+		return Math.abs(turn$1(next, target)) < 1e-4 ? target : next;
 	}
 	var PlayerBodies = class PlayerBodies {
 		group = new Group();
@@ -49762,7 +54099,7 @@ var FogCityDriveCore = (function(exports) {
 			} else if (action && this.activityBank && body.current === "walk" && !dodge) action.timeScale = Math.min(2, velocity / this.walkSpeed);
 			else if (action) action.timeScale = body.current === "walk" ? Math.max(.6, Math.min(2, velocity / this.walkSpeed)) : body.current === "jog" ? Math.max(.7, Math.min(2, velocity / MIXAMO_JOG_MPS)) : body.current === "run" ? Math.max(.7, Math.min(2, velocity / (body.actions.jog ? MIXAMO_RUN_MPS : this.runSpeed))) : body.current === "sprint" ? Math.max(.7, Math.min(1.5, velocity / this.sprintSpeed)) : 1;
 			body.mixer.update(pose?.freeze ? 0 : Math.max(0, dt));
-			if (pose) applyPose(body, pose);
+			if (pose) applyPose$1(body, pose);
 			const running = Boolean(body.actions.jog) && (wanted === "jog" || wanted === "run") || this.driverGait && (wanted === "run" || wanted === "sprint");
 			body.feet.update(!pose && running, this.supportHeight);
 			this.drawnCount++;
@@ -50307,6 +54644,2380 @@ var FogCityDriveCore = (function(exports) {
 			get count() {
 				return nearNow.size;
 			}
+		};
+	}
+	//#endregion
+	//#region waterfront/boarding/choreography.mjs
+	/** The walker's stance and the facing at the handle (script.mjs BOARD). */
+	var S = {
+		x: BOARD.stance[0],
+		z: BOARD.stance[2]
+	};
+	/** Where the rider steps back to, clear of the open door's sweep (1.2 m from the hinge). */
+	var S2 = {
+		x: 1.55,
+		z: 1.38
+	};
+	/** Between the body side and the open door (cab.glb door_RR extras.boardPoint), facing the curb. */
+	var W = {
+		x: 1.185,
+		z: .957
+	};
+	/** The alighting rider's last stance (script.mjs ALIGHT.exit), behind the open door's sweep. */
+	var C$1 = {
+		x: ALIGHT.exit[0],
+		z: ALIGHT.exit[2]
+	};
+	var g = (x, z, drop = 0, back = 0) => ({
+		ref: "ground",
+		x,
+		z,
+		drop,
+		back
+	});
+	var seat = (dx = 0, dy = 0, dz = 0) => ({
+		ref: "seat",
+		dx,
+		dy,
+		dz
+	});
+	var gf = (x, z, lift) => ({
+		ref: "ground",
+		x,
+		z,
+		lift
+	});
+	var bf = (x, y, z, lift) => ({
+		ref: "body",
+		x,
+		y,
+		z,
+		lift
+	});
+	var sf = (dx = 0, dz = 0, lift) => ({
+		ref: "seat",
+		dx,
+		dz,
+		lift
+	});
+	var STAND = { ref: "stand" };
+	var hand = (w, at = null, curl = 0) => ({
+		w,
+		at,
+		curl
+	});
+	var IDLE = hand(0);
+	/** Feet at a stance centred on (x, z), facing yaw, `spread` apart; `ahead` moves the right foot forward. */
+	function stance(x, z, yaw, spread = .2, ahead = 0) {
+		const dx = Math.sin(yaw), dz = -Math.cos(yaw), rx = Math.cos(yaw), rz = Math.sin(yaw);
+		return {
+			L: gf(x - rx * spread / 2, z - rz * spread / 2),
+			R: gf(x + rx * spread / 2 + dx * ahead, z + rz * spread / 2 + dz * ahead)
+		};
+	}
+	var FACE_OUT = 1.92;
+	var SIT_FEET = {
+		L: gf(1.26, .775),
+		R: gf(1.2, .945)
+	};
+	var SWING = [
+		[
+			1.6,
+			[
+				.14,
+				.02,
+				-.08
+			],
+			[
+				1.09,
+				.41,
+				.79
+			],
+			[
+				1.2,
+				.26,
+				.945
+			],
+			1.3
+		],
+		[
+			1.2,
+			[
+				.13,
+				.015,
+				-.06
+			],
+			[
+				.92,
+				.47,
+				.68
+			],
+			[
+				1.065,
+				.43,
+				.875
+			],
+			.5
+		],
+		[
+			.6,
+			[
+				.12,
+				.01,
+				-.06
+			],
+			[
+				.8,
+				.45,
+				.44
+			],
+			[
+				.85,
+				.5,
+				.6
+			],
+			-.1
+		]
+	];
+	var swingKey = (t, [yaw, h, l, r, toes], extra = {}) => ({
+		t,
+		yaw,
+		toes,
+		hips: seat(...h),
+		feet: {
+			L: bf(...l),
+			R: bf(...r)
+		},
+		...extra
+	});
+	/** Boarding keys (BOARD.duration). */
+	var BOARD_KEYS = Object.freeze([
+		{
+			t: 0,
+			phase: "settle",
+			hips: g(S.x, S.z),
+			yaw: BOARD.heading,
+			lean: 0,
+			side: 0,
+			twist: 0,
+			nod: 0,
+			look: 0,
+			seat: 0,
+			exact: 0,
+			splay: 1,
+			feet: {
+				L: STAND,
+				R: STAND
+			},
+			hands: {
+				L: IDLE,
+				R: IDLE
+			}
+		},
+		{
+			t: .3,
+			feet: stance(S.x, S.z, BOARD.heading, .26, -.02)
+		},
+		{
+			t: 1,
+			phase: "grip",
+			hips: g(S.x, S.z, .17, .06),
+			lean: .3,
+			twist: -.25,
+			nod: .36,
+			look: .12,
+			hands: {
+				L: IDLE,
+				R: hand(1, "handle", 0)
+			}
+		},
+		{
+			t: 1.15,
+			phase: "pull",
+			hands: {
+				L: IDLE,
+				R: hand(1, "handle", 1)
+			}
+		},
+		{
+			t: 1.55,
+			phase: "swing",
+			hips: g(S.x + .07, S.z + .03, .16, .07),
+			lean: .28,
+			twist: -.2,
+			nod: .3,
+			hands: {
+				L: IDLE,
+				R: hand(1, "handle", 1)
+			}
+		},
+		{
+			t: 1.85,
+			hips: g(S.x + .13, S.z + .07, .08, .04),
+			lean: .22,
+			twist: 0,
+			nod: .12,
+			look: .25,
+			feet: { R: gf(1.5, 1.13, .07) },
+			hands: {
+				L: IDLE,
+				R: hand(0, "handle", .2)
+			}
+		},
+		{
+			t: 2.1,
+			hips: g(1.5, 1.22, .02),
+			yaw: -1.2,
+			lean: .1,
+			nod: .05,
+			hands: {
+				L: IDLE,
+				R: IDLE
+			}
+		},
+		{
+			t: 2.35,
+			phase: "step-in",
+			hips: g(S2.x, S2.z),
+			yaw: -.9,
+			lean: 0,
+			look: .15,
+			feet: { L: gf(S2.x - .12, S2.z + .08, .07) }
+		},
+		{
+			t: 2.55,
+			feet: { R: gf(S2.x + .1, S2.z - .1, .05) }
+		},
+		{
+			t: 2.95,
+			hips: g(1.33, 1.19),
+			yaw: -.4,
+			feet: { L: gf(1.27, 1.17, .09) },
+			look: -.1
+		},
+		{
+			t: 3.25,
+			hips: g(1.24, 1.03),
+			yaw: .5,
+			feet: { R: gf(1.3, 1.04, .08) }
+		},
+		{
+			t: 3.55,
+			hips: g(W.x, W.z),
+			yaw: 1.45,
+			feet: { L: {
+				...SIT_FEET.L,
+				lift: .06
+			} },
+			look: 0
+		},
+		{
+			t: 3.8,
+			phase: "sit",
+			yaw: FACE_OUT,
+			feet: { R: {
+				...SIT_FEET.R,
+				lift: .06
+			} },
+			lean: 0,
+			nod: 0,
+			splay: .5
+		},
+		{
+			t: 4.02,
+			hips: g(1.17, .92, .11, .035),
+			lean: .29,
+			nod: .22,
+			hands: {
+				L: hand(.42, "seatEdge", 0),
+				R: hand(.25, "knee", .15)
+			}
+		},
+		{
+			t: 4.25,
+			hips: g(1.15, .89, .27, .04),
+			lean: .62,
+			nod: .5,
+			seat: .2,
+			splay: 0,
+			hands: {
+				L: hand(.83, "seatEdge", 0),
+				R: hand(.6, "knee", .3)
+			}
+		},
+		{
+			t: 4.5,
+			hips: seat(.47, .16, -.01),
+			lean: .55
+		},
+		{
+			t: 4.75,
+			phase: "swing-in",
+			hips: seat(.27, .02, -.12),
+			lean: .5,
+			nod: .6,
+			seat: .4,
+			splay: 0,
+			hands: {
+				L: hand(1, "seatEdge", .2),
+				R: hand(1, "knee", .4)
+			}
+		},
+		swingKey(5.05, SWING[0], {
+			lean: .38,
+			nod: .55,
+			seat: .5,
+			splay: -.6
+		}),
+		swingKey(5.35, SWING[1], {
+			lean: .26,
+			nod: .45,
+			seat: .55,
+			hands: {
+				L: hand(1, "seatEdge", .2),
+				R: hand(.6, "knee", .3)
+			}
+		}),
+		swingKey(5.65, SWING[2], {
+			lean: .16,
+			nod: .32,
+			seat: .65,
+			hands: {
+				L: hand(.4, "seatEdge", 0),
+				R: hand(0, "knee", 0)
+			}
+		}),
+		{
+			t: 6,
+			phase: "slide",
+			hips: seat(.1, 0, -.03),
+			yaw: .08,
+			toes: null,
+			lean: .05,
+			nod: .1,
+			seat: .8,
+			splay: 1,
+			feet: {
+				L: sf(.1, .03, .05),
+				R: sf(.12, .03, .05)
+			},
+			hands: {
+				L: IDLE,
+				R: IDLE
+			}
+		},
+		{
+			t: 6.3,
+			phase: "close",
+			hips: seat(.08),
+			yaw: 0,
+			lean: 0,
+			nod: .05,
+			seat: .85,
+			feet: {
+				L: sf(.08),
+				R: sf(.08)
+			},
+			look: .35
+		},
+		{
+			t: 6.7,
+			side: .2,
+			twist: .18,
+			lean: .12,
+			hands: {
+				L: IDLE,
+				R: hand(1, "armrest", .8)
+			}
+		},
+		{
+			t: 7.13,
+			phase: "settle-seat",
+			side: .06,
+			twist: .06,
+			lean: .03,
+			hands: {
+				L: IDLE,
+				R: hand(1, "armrest", .8)
+			}
+		},
+		{
+			t: 7.36,
+			side: 0,
+			twist: 0,
+			lean: 0,
+			look: .1,
+			hands: {
+				L: IDLE,
+				R: hand(0, "armrest", 0)
+			},
+			seat: .95
+		},
+		{
+			t: BOARD.duration,
+			hips: seat(0),
+			look: 0,
+			nod: 0,
+			seat: 1,
+			exact: 1,
+			feet: {
+				L: sf(0),
+				R: sf(0)
+			}
+		}
+	]);
+	/** Alighting keys (ALIGHT.duration): the same path out, by the inside lever, and the door shut by its rear edge. */
+	var ALIGHT_KEYS = Object.freeze([
+		{
+			t: 0,
+			phase: "reach-lever",
+			hips: seat(0),
+			yaw: 0,
+			lean: 0,
+			side: 0,
+			twist: 0,
+			nod: 0,
+			look: 0,
+			seat: 1,
+			exact: 1,
+			splay: 1,
+			feet: {
+				L: sf(0),
+				R: sf(0)
+			},
+			hands: {
+				L: IDLE,
+				R: IDLE
+			}
+		},
+		{
+			t: .3,
+			exact: 0,
+			look: .45
+		},
+		{
+			t: .6,
+			phase: "unlatch",
+			hips: seat(.07),
+			side: .12,
+			twist: .14,
+			lean: .12,
+			feet: {
+				L: sf(.06),
+				R: sf(.06)
+			},
+			hands: {
+				L: IDLE,
+				R: hand(1, "lever", .6)
+			}
+		},
+		{
+			t: .75,
+			phase: "push",
+			hands: {
+				L: IDLE,
+				R: hand(1, "lever", 1)
+			}
+		},
+		{
+			t: 1,
+			hands: {
+				L: IDLE,
+				R: hand(1, "armrest", .6)
+			}
+		},
+		{
+			t: 1.3,
+			side: .18,
+			hands: {
+				L: IDLE,
+				R: hand(1, "armrest", .6)
+			}
+		},
+		{
+			t: 1.35,
+			phase: "slide"
+		},
+		{
+			t: 1.75,
+			side: 0,
+			twist: 0,
+			hands: {
+				L: IDLE,
+				R: hand(0, "armrest", 0)
+			},
+			seat: .9
+		},
+		{
+			t: 1.95,
+			phase: "swing-out",
+			hips: seat(.1, 0, -.03),
+			yaw: .08,
+			toes: null,
+			lean: .05,
+			nod: .15,
+			seat: .8,
+			look: .05,
+			splay: 1,
+			feet: {
+				L: sf(.1, .03),
+				R: sf(.12, .03)
+			},
+			hands: {
+				L: hand(.4, "seatEdge", 0),
+				R: IDLE
+			}
+		},
+		swingKey(2.15, SWING[2], {
+			lean: .16,
+			nod: .32,
+			seat: .65,
+			hands: {
+				L: hand(1, "seatEdge", .2),
+				R: hand(.6, "knee", .3)
+			}
+		}),
+		swingKey(2.45, SWING[1], {
+			lean: .26,
+			nod: .45,
+			seat: .55
+		}),
+		swingKey(2.75, SWING[0], {
+			lean: .38,
+			nod: .55,
+			seat: .5,
+			splay: -.6,
+			hands: {
+				L: hand(1, "seatEdge", .2),
+				R: hand(1, "knee", .4)
+			}
+		}),
+		{
+			t: 3.05,
+			phase: "stand",
+			hips: seat(.27, .02, -.12),
+			yaw: FACE_OUT,
+			toes: null,
+			lean: .6,
+			nod: .55,
+			seat: .4,
+			splay: 0,
+			feet: {
+				L: {
+					...SIT_FEET.L,
+					lift: .08
+				},
+				R: {
+					...SIT_FEET.R,
+					lift: .08
+				}
+			}
+		},
+		{
+			t: 3.35,
+			hips: seat(.47, .16, -.01),
+			lean: .58
+		},
+		{
+			t: 3.6,
+			hips: g(1.15, .89, .27, .04),
+			lean: .65,
+			nod: .5,
+			seat: .2,
+			splay: 0,
+			hands: {
+				L: hand(.83, "seatEdge", 0),
+				R: hand(.6, "knee", .3)
+			}
+		},
+		{
+			t: 3.85,
+			hands: {
+				L: hand(.15, "seatEdge", 0),
+				R: hand(.3, "knee", .1)
+			}
+		},
+		{
+			t: 4.15,
+			phase: "step-out",
+			hips: g(W.x + .03, W.z + .06),
+			lean: .05,
+			nod: .05,
+			seat: 0,
+			splay: 1,
+			hands: {
+				L: IDLE,
+				R: IDLE
+			}
+		},
+		{
+			t: 4.45,
+			hips: g(1.42, 1.02),
+			yaw: 1.75,
+			feet: { R: gf(1.46, 1.1, .08) },
+			look: -.1
+		},
+		{
+			t: 4.75,
+			hips: g(1.65, 1.06),
+			yaw: 1.2,
+			feet: { L: gf(1.7, .96, .09) }
+		},
+		{
+			t: 5.05,
+			phase: "reach-door",
+			hips: g(C$1.x, C$1.z),
+			yaw: -.62,
+			feet: stance(C$1.x, C$1.z, -.62, .24),
+			look: 0
+		},
+		{
+			t: 5.4,
+			phase: "close",
+			hips: g(C$1.x, C$1.z, .06, .03),
+			lean: .3,
+			twist: .15,
+			nod: .2,
+			hands: {
+				L: hand(1, "edge", .9),
+				R: IDLE
+			}
+		},
+		{
+			t: 5.95,
+			hips: g(C$1.x - .03, C$1.z + .03, .04),
+			yaw: -.85,
+			lean: .25,
+			twist: .05,
+			nod: .15,
+			hands: {
+				L: hand(1, "edge", .9),
+				R: IDLE
+			}
+		},
+		{
+			t: 6.2,
+			phase: "turn",
+			lean: .05,
+			twist: 0,
+			nod: 0,
+			look: .2,
+			hands: {
+				L: hand(0, "edge", 0),
+				R: IDLE
+			}
+		},
+		{
+			t: 6.5,
+			hips: g(C$1.x, C$1.z),
+			yaw: .6,
+			feet: { R: gf(C$1.x + .1, C$1.z + .02, .06) },
+			look: 0
+		},
+		{
+			t: ALIGHT.duration,
+			hips: g(C$1.x, C$1.z),
+			yaw: ALIGHT.heading,
+			lean: 0,
+			feet: {
+				L: STAND,
+				R: STAND
+			}
+		}
+	]);
+	var CHANNELS = [
+		"hips",
+		"yaw",
+		"lean",
+		"side",
+		"twist",
+		"nod",
+		"look",
+		"seat",
+		"exact",
+		"splay"
+	];
+	/** Keys with every channel filled in from the previous key (and each foot and hand separately). */
+	function fill(keys) {
+		const out = [];
+		let prev = null;
+		for (const k of keys) {
+			const f = {
+				t: k.t,
+				phase: k.phase ?? prev?.phase
+			};
+			for (const c of CHANNELS) f[c] = k[c] ?? prev?.[c];
+			f.toes = k.toes !== void 0 ? k.toes : prev?.toes ?? null;
+			f.feet = {
+				L: k.feet?.L ?? prev?.feet.L,
+				R: k.feet?.R ?? prev?.feet.R
+			};
+			f.hands = {
+				L: k.hands?.L ?? prev?.hands.L,
+				R: k.hands?.R ?? prev?.hands.R
+			};
+			for (const s of ["L", "R"]) if (!k.feet?.[s] && f.feet[s]?.lift) f.feet[s] = {
+				...f.feet[s],
+				lift: 0
+			};
+			out.push(f);
+			prev = f;
+		}
+		for (let i = 1; i < out.length; i++) if (!(out[i].t > out[i - 1].t)) throw Error("keys out of order at " + out[i].t);
+		return Object.freeze(out);
+	}
+	var vaultHip = (x, y, z) => ({
+		ref: "body",
+		x,
+		y,
+		z
+	});
+	var vaultPlant = stance(1.3, 1.01, BOARD.heading, .24, -.1);
+	var VAULT_KEYS = [
+		BOARD_KEYS[0],
+		{
+			t: .26,
+			phase: "plant-hand",
+			hips: g(1.3, 1.02, .07),
+			feet: vaultPlant,
+			lean: .22,
+			twist: .12,
+			nod: .14,
+			look: .19,
+			hands: { R: hand(.76, "belt", .16) }
+		},
+		{
+			t: .48,
+			phase: "load",
+			hips: g(1.28, 1.01, .23, .045),
+			lean: .46,
+			side: .13,
+			twist: .19,
+			nod: .22,
+			hands: { R: hand(1, "belt", .34) }
+		},
+		{
+			t: .64,
+			phase: "push-off",
+			hips: g(1.22, .96, .105),
+			yaw: -1.12,
+			toes: BOARD.heading,
+			lean: .64,
+			side: .2,
+			twist: .24,
+			nod: .14,
+			feet: {
+				L: bf(1.31, .56, .79),
+				R: {
+					...vaultPlant.R,
+					toeDown: .48
+				}
+			},
+			hands: { L: hand(.32, "counterbalance") }
+		},
+		{
+			t: .82,
+			hips: vaultHip(1.13, 1.28, .9),
+			yaw: -.78,
+			toes: -.65,
+			seat: .19,
+			lean: .6,
+			feet: {
+				L: bf(1.25, 1.18, .54),
+				R: {
+					...bf(1.38, .51, .9),
+					toeDown: .34
+				}
+			},
+			hands: {
+				R: hand(.86, "belt", .25),
+				L: hand(.65, "counterbalance")
+			}
+		},
+		{
+			t: .98,
+			phase: "clear-door",
+			hips: vaultHip(.98, 1.43, .84),
+			yaw: -.45,
+			toes: -.23,
+			seat: .37,
+			lean: .52,
+			side: .24,
+			twist: .16,
+			nod: .08,
+			feet: {
+				L: bf(.91, 1.22, .41),
+				R: bf(1.19, 1.12, .7)
+			},
+			hands: {
+				R: hand(.48, "belt", .12),
+				L: hand(.86, "counterbalance")
+			}
+		},
+		{
+			t: 1.12,
+			hips: vaultHip(.8, 1.47, .8),
+			yaw: -.22,
+			toes: -.11,
+			lean: .37,
+			side: .18,
+			seat: .49,
+			twist: .1,
+			look: .05,
+			feet: {
+				L: bf(.68, 1.02, .35),
+				R: bf(1.03, 1.18, .6)
+			},
+			hands: {
+				R: IDLE,
+				L: hand(.82, "counterbalance")
+			}
+		},
+		{
+			t: 1.28,
+			hips: vaultHip(.64, 1.36, .79),
+			yaw: -.06,
+			toes: 0,
+			seat: .61,
+			lean: .26,
+			side: .1,
+			twist: .04,
+			feet: {
+				L: bf(.46, .76, .32),
+				R: bf(.74, 1.14, .48)
+			},
+			hands: { L: hand(.53, "counterbalance") }
+		},
+		{
+			t: 1.47,
+			phase: "land",
+			hips: seat(.08, .43, .03),
+			yaw: 0,
+			toes: null,
+			seat: .72,
+			lean: .24,
+			side: .06,
+			twist: 0,
+			feet: {
+				L: sf(.015, .035),
+				R: bf(.6, .68, .4)
+			},
+			hands: { L: IDLE }
+		},
+		{
+			t: 1.7,
+			phase: "seat-contact",
+			hips: seat(.025, .015, .02),
+			seat: .85,
+			lean: .39,
+			nod: .24,
+			feet: { R: sf(.025, .035) }
+		},
+		{
+			t: 1.8,
+			phase: "absorb",
+			hips: seat(.018, -.045, .008),
+			seat: .89,
+			lean: .46,
+			nod: .27,
+			side: .035
+		},
+		{
+			t: 2.04,
+			phase: "settle-seat",
+			hips: seat(.004, .012, -.006),
+			seat: .95,
+			lean: .16,
+			nod: .1,
+			side: 0,
+			look: 0,
+			feet: {
+				L: sf(),
+				R: sf()
+			}
+		},
+		{
+			t: VAULT.duration,
+			hips: seat(),
+			seat: 1,
+			exact: 1,
+			lean: 0,
+			nod: 0
+		}
+	];
+	var VAULT_OUT_KEYS = [
+		{
+			...ALIGHT_KEYS[0],
+			phase: "seated"
+		},
+		{
+			t: .24,
+			phase: "brace",
+			exact: 0,
+			hips: seat(.04, .015),
+			lean: .32,
+			side: .14,
+			twist: .22,
+			look: .5,
+			hands: {
+				R: hand(.85, "belt", .25),
+				L: hand(.65, "seatEdge", .15)
+			}
+		},
+		{
+			t: .48,
+			phase: "push-off",
+			hips: vaultHip(.57, .92, .77),
+			yaw: .24,
+			seat: .7,
+			lean: .46,
+			side: .16,
+			feet: {
+				L: bf(.37, .43, .34),
+				R: bf(.57, .56, .45)
+			},
+			hands: {
+				R: hand(1, "belt", .25),
+				L: IDLE
+			}
+		},
+		{
+			t: .68,
+			hips: vaultHip(.72, 1.36, .79),
+			yaw: .68,
+			seat: .44,
+			twist: .37,
+			lean: .55,
+			hands: { L: hand(.8, "counterbalance") },
+			feet: {
+				L: bf(.57, .89, .48),
+				R: bf(.79, 1.13, .62)
+			}
+		},
+		{
+			t: .84,
+			phase: "clear-door",
+			hips: vaultHip(1.01, 1.48, .79),
+			yaw: 1.08,
+			seat: .32,
+			side: .26,
+			lean: .47,
+			feet: {
+				L: bf(.81, 1.17, .63),
+				R: bf(1.18, 1.2, .77)
+			},
+			hands: {
+				R: hand(.76, "belt", .12),
+				L: hand(1, "counterbalance")
+			}
+		},
+		{
+			t: 1,
+			hips: vaultHip(1.3, 1.4, .84),
+			yaw: 1.38,
+			lean: .16,
+			seat: .18,
+			twist: .12,
+			feet: {
+				L: bf(1.15, 1.16, .8),
+				R: bf(1.53, .88, 1)
+			},
+			hands: { R: IDLE }
+		},
+		{
+			t: 1.2,
+			phase: "land",
+			hips: g(1.63, .98, .03),
+			yaw: ALIGHT.heading,
+			seat: 0,
+			lean: .2,
+			side: 0,
+			twist: 0,
+			look: .12,
+			feet: {
+				L: bf(1.38, .45, .82),
+				R: gf(1.77, 1.12)
+			}
+		},
+		{
+			t: 1.35,
+			phase: "absorb",
+			hips: g(1.71, 1.01, .2),
+			nod: .19,
+			lean: .33,
+			hands: { L: IDLE },
+			feet: { L: gf(1.56, .91) }
+		},
+		{
+			t: 1.6,
+			hips: g(1.82, C$1.z, .055),
+			nod: .06,
+			lean: .13,
+			feet: { L: gf(C$1.x, .94, .06) }
+		},
+		{
+			t: VAULT_OUT.duration,
+			phase: "walk-away",
+			hips: g(C$1.x, C$1.z),
+			yaw: ALIGHT.heading,
+			lean: 0,
+			nod: 0,
+			look: 0,
+			feet: {
+				L: STAND,
+				R: STAND
+			}
+		}
+	];
+	var KEYS$1 = Object.freeze({
+		board: fill(BOARD_KEYS),
+		vault: fill(VAULT_KEYS),
+		"vault-out": fill(VAULT_OUT_KEYS),
+		alight: fill(ALIGHT_KEYS)
+	});
+	/** The segment of `keys` holding time t: {i, s} with keys[i].t <= t <= keys[i+1].t, s in [0, 1]. */
+	function segment(keys, t) {
+		if (t <= keys[0].t) return {
+			i: 0,
+			s: 0
+		};
+		const last = keys.length - 1;
+		if (t >= keys[last].t) return {
+			i: last - 1,
+			s: 1
+		};
+		let i = 0;
+		while (keys[i + 1].t < t) i++;
+		return {
+			i,
+			s: (t - keys[i].t) / (keys[i + 1].t - keys[i].t)
+		};
+	}
+	/**
+	* A monotone cubic (Fritsch-Carlson) through the values v[k] at times keys[k].t, at segment
+	* (i, s). It eases in and out where the value holds, passes through each key, never overshoots.
+	*/
+	function monotone(keys, v, i, s) {
+		const n = keys.length;
+		const t0 = keys[i].t, h = keys[Math.min(n - 1, i + 1)].t - t0;
+		const y0 = v[i], y1 = v[Math.min(n - 1, i + 1)];
+		if (!(h > 0)) return y0;
+		const slope = (a, b) => (v[b] - v[a]) / (keys[b].t - keys[a].t);
+		const tangent = (k) => {
+			if (k <= 0 || k >= n - 1) return 0;
+			const d0 = slope(k - 1, k), d1 = slope(k, k + 1);
+			if (d0 * d1 <= 0) return 0;
+			const w0 = 2 * (keys[k + 1].t - keys[k].t) + (keys[k].t - keys[k - 1].t);
+			const w1 = keys[k + 1].t - keys[k].t + 2 * (keys[k].t - keys[k - 1].t);
+			return (w0 + w1) / (w0 / d0 + w1 / d1);
+		};
+		const m0 = tangent(i), m1 = tangent(i + 1);
+		const s2 = s * s, s3 = s2 * s;
+		return (2 * s3 - 3 * s2 + 1) * y0 + (s3 - 2 * s2 + s) * h * m0 + (-2 * s3 + 3 * s2) * y1 + (s3 - s2) * h * m1;
+	}
+	/** The shoes' facing at t: the `toes` channel, where a null key follows that key's body yaw. */
+	function toesAt(keys, t, seg = segment(keys, t)) {
+		return monotone(keys, keys.map((k) => k.toes ?? k.yaw), seg.i, seg.s);
+	}
+	/** Scalar channel `name` of `keys` at time t. */
+	function scalar(keys, name, t, seg = segment(keys, t)) {
+		return monotone(keys, keys.map((k) => k[name]), seg.i, seg.s);
+	}
+	/** The keys for a mode ('board' | 'alight'). */
+	function keysFor(mode) {
+		const k = KEYS$1[mode];
+		if (!k) throw Error("unknown boarding mode " + mode);
+		return k;
+	}
+	//#endregion
+	//#region waterfront/boarding/pose.mjs
+	/** The bones of `root` in a snapshot's order (null where the root lacks one). */
+	function boneList(root, snap) {
+		const map = /* @__PURE__ */ new Map();
+		root.traverse((o) => {
+			if (o.isBone) map.set(o.name, o);
+		});
+		return snap.names.map((n) => map.get(n) ?? null);
+	}
+	/** Put a snapshot's bone transforms (not the root's) on `bones`. */
+	function applyPose(bones, snap) {
+		bones.forEach((b, i) => {
+			if (!b) return;
+			b.position.fromArray(snap.pos, i * 3);
+			b.quaternion.fromArray(snap.quat, i * 4);
+			b.scale.fromArray(snap.scale, i * 3);
+		});
+	}
+	/** A pose as plain arrays (same layout as a snapshot), read from `bones` and a root transform. */
+	function readPose(bones, rootPos, rootQuat, out = null) {
+		const n = bones.length;
+		out ??= {
+			pos: new Float32Array(n * 3),
+			quat: new Float32Array(n * 4),
+			scale: new Float32Array(n * 3),
+			rootPos: new Vector3(),
+			rootQuat: new Quaternion()
+		};
+		bones.forEach((b, i) => {
+			if (!b) return;
+			b.position.toArray(out.pos, i * 3);
+			b.quaternion.toArray(out.quat, i * 4);
+			b.scale.toArray(out.scale, i * 3);
+		});
+		out.rootPos.copy(rootPos);
+		out.rootQuat.copy(rootQuat);
+		return out;
+	}
+	var _qa = new Quaternion();
+	new Quaternion();
+	/** Blend the current pose of `bones` (and root `r`) toward `pose` by w (0 keeps it, 1 is `pose`). */
+	function blendToward(bones, r, pose, w) {
+		if (!(w > 0)) return;
+		const k = Math.min(1, w);
+		bones.forEach((b, i) => {
+			if (!b) return;
+			_qa.fromArray(pose.quat, i * 4);
+			b.quaternion.slerp(_qa, k);
+			b.position.x += (pose.pos[i * 3] - b.position.x) * k;
+			b.position.y += (pose.pos[i * 3 + 1] - b.position.y) * k;
+			b.position.z += (pose.pos[i * 3 + 2] - b.position.z) * k;
+		});
+		r.position.lerp(pose.rootPos, k);
+		r.quaternion.slerp(pose.rootQuat, k);
+	}
+	var LIMB = (s) => [
+		s + "_Thigh",
+		s + "_Calf",
+		s + "_Foot",
+		s + "_Toe0",
+		s + "_Clavicle",
+		s + "_UpperArm",
+		s + "_Forearm",
+		s + "_Hand",
+		s + "_Finger0",
+		s + "_Finger01",
+		s + "_Finger02",
+		...[
+			1,
+			2,
+			3,
+			4
+		].flatMap((f) => [
+			s + "_Finger" + f,
+			s + "_Finger" + f + "1",
+			s + "_Finger" + f + "2"
+		])
+	];
+	var NAMES = [
+		"Pelvis",
+		"Spine",
+		"Spine1",
+		"Spine2",
+		"Neck",
+		"Head",
+		...LIMB("L"),
+		...LIMB("R")
+	];
+	/** The Rocketbox bones under `root`, keyed without the Bip01_ prefix; throws on another rig. */
+	function rocketboxBones(root) {
+		const out = {};
+		for (const n of NAMES) {
+			const bone = root.getObjectByName("Bip01_" + n);
+			if (!bone) throw Error("Not a Rocketbox skeleton: missing Bip01_" + n);
+			out[n] = bone;
+		}
+		return out;
+	}
+	var _a = new Vector3();
+	var _b = new Vector3();
+	var _c = new Vector3();
+	var _d = new Vector3();
+	var _e = new Vector3();
+	var _q = new Quaternion();
+	var _q2 = new Quaternion();
+	var _m = new Matrix4();
+	var pos = (o, v) => v.setFromMatrixPosition(o.matrixWorld);
+	/** Rotate `bone` (a world-space swing, its roll kept) so the line to `child` points along `dir`. */
+	function aim(bone, child, dir) {
+		pos(child, _a).sub(pos(bone, _b));
+		if (_a.lengthSq() < 1e-12 || dir.lengthSq() < 1e-12) return;
+		_q.setFromUnitVectors(_a.normalize(), _c.copy(dir).normalize());
+		bone.getWorldQuaternion(_q2).premultiply(_q);
+		bone.parent.getWorldQuaternion(_q).invert();
+		bone.quaternion.copy(_q.multiply(_q2));
+		bone.updateWorldMatrix(false, true);
+	}
+	/** Set a bone's world rotation from its local X (along the bone) and local Y, given in world space. */
+	function orient(bone, x, y) {
+		_a.copy(x).normalize();
+		_b.copy(y).addScaledVector(_a, -_a.dot(y)).normalize();
+		_c.crossVectors(_a, _b);
+		_m.makeBasis(_a, _b, _c);
+		_q2.setFromRotationMatrix(_m);
+		bone.parent.getWorldQuaternion(_q).invert();
+		bone.quaternion.copy(_q.multiply(_q2));
+		bone.updateWorldMatrix(false, true);
+	}
+	/** Turn a bone about a world axis by `angle` (rad), keeping the rest of its pose. */
+	function turn(bone, axis, angle) {
+		if (!angle) return;
+		_q.setFromAxisAngle(axis, angle);
+		bone.getWorldQuaternion(_q2).premultiply(_q);
+		bone.parent.getWorldQuaternion(_q).invert();
+		bone.quaternion.copy(_q.multiply(_q2));
+		bone.updateWorldMatrix(false, true);
+	}
+	var _s = new Vector3();
+	var _to = new Vector3();
+	var _pv = new Vector3();
+	var _elbow = new Vector3();
+	/**
+	* Two-bone IK: `upper` (hip or shoulder), `fore` (knee or elbow), `end` (ankle or wrist) to `target`,
+	* bending toward `pole` (a world direction). Out of reach, the limb points at it nearly straight.
+	*/
+	function reach(upper, fore, end, target, pole) {
+		pos(upper, _s);
+		const la = pos(fore, _d).distanceTo(_s), lb = pos(end, _e).distanceTo(_d);
+		_to.subVectors(target, _s);
+		const d = Math.min(Math.max(_to.length(), Math.abs(la - lb) + .001), la + lb - .001);
+		_to.normalize();
+		_pv.copy(pole).addScaledVector(_to, -_to.dot(pole));
+		if (_pv.lengthSq() < 1e-10) _pv.set(0, 1, 0).addScaledVector(_to, -_to.y);
+		_pv.normalize();
+		const cosA = (la * la + d * d - lb * lb) / (2 * la * d), sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+		_elbow.copy(_to).multiplyScalar(la * cosA).addScaledVector(_pv, la * sinA).add(_s);
+		aim(upper, fore, _elbow.sub(_s));
+		aim(fore, end, _e.copy(target).sub(pos(fore, _d)));
+	}
+	/** The palm point is this far along the hand (x) and toward the palm (y) from the wrist joint (seat-pose.mjs PALM). */
+	var PALM = Object.freeze({
+		along: .085,
+		in: .03
+	});
+	/** The palm point of a posed hand bone, in the root's parent frame. */
+	function palmPoint(hand, out = new Vector3()) {
+		const e = hand.matrixWorld.elements;
+		return hand.getWorldPosition(out).addScaledVector(_a.set(e[0], e[1], e[2]).normalize(), PALM.along).addScaledVector(_b.set(e[4], e[5], e[6]).normalize(), PALM.in);
+	}
+	function curlFingers(b, s, curl) {
+		if (!curl) return;
+		for (const f of [
+			1,
+			2,
+			3,
+			4
+		]) {
+			const k = curl * (1 + .08 * (f - 1));
+			b[s + "_Finger" + f].rotateZ(k * .85);
+			b[s + "_Finger" + f + "1"].rotateZ(k * 1.1);
+			b[s + "_Finger" + f + "2"].rotateZ(k * .8);
+		}
+		b[s + "_Finger01"].rotateZ(curl * .35);
+		b[s + "_Finger02"].rotateZ(curl * .3);
+		b[s + "_Hand"].updateWorldMatrix(false, true);
+	}
+	var _v = new Vector3();
+	var LEADS = /* @__PURE__ */ new WeakMap();
+	function leads(o) {
+		let l = LEADS.get(o.geometry);
+		if (!l) {
+			const si = o.geometry.getAttribute("skinIndex"), sw = o.geometry.getAttribute("skinWeight");
+			l = new Uint16Array(si.count);
+			for (let i = 0; i < si.count; i++) {
+				let lead = 0, w = -1;
+				for (let k = 0; k < 4; k++) {
+					const wk = sw.getComponent(i, k);
+					if (wk > w) {
+						w = wk;
+						lead = si.getComponent(i, k);
+					}
+				}
+				l[i] = lead;
+			}
+			LEADS.set(o.geometry, l);
+		}
+		return l;
+	}
+	/** Every posed vertex of the skinned meshes under `root`, in the frame of `root`'s parent, with its lead bone's name. */
+	function eachVertex(root, fn) {
+		const parent = root.parent;
+		const inv = parent ? new Matrix4().copy(parent.matrixWorld).invert() : null;
+		root.updateMatrixWorld(true);
+		root.traverse((o) => {
+			if (!o.isSkinnedMesh) return;
+			const n = o.geometry.getAttribute("position").count, lead = leads(o), bones = o.skeleton.bones;
+			for (let i = 0; i < n; i++) {
+				o.getVertexPosition(i, _v);
+				_v.applyMatrix4(o.matrixWorld);
+				if (inv) _v.applyMatrix4(inv);
+				fn(_v, bones[lead[i]].name, i);
+			}
+		});
+	}
+	var UP = new Vector3(0, 1, 0);
+	var hipCentre = (b, out) => pos(b.L_Thigh, out).add(pos(b.R_Thigh, _e)).multiplyScalar(.5);
+	/**
+	* Prepare the rider `root` (a compacted Rocketbox body, its parent the cab frame) for boarding.
+	* `stand` and `seated` are snapshotPose() of its standing idle and of the occupants' seated pose
+	* (with the seated root transform). Measures what the choreography needs, once.
+	*/
+	function createRiderRig(root, { stand, seated }) {
+		const b = rocketboxBones(root), list = boneList(root, stand);
+		const parent = root.parent;
+		parent?.remove(root);
+		const keep = readPose(list, root.position, root.quaternion);
+		applyPose(list, stand);
+		root.position.set(0, 0, 0);
+		root.quaternion.identity();
+		root.updateMatrixWorld(true);
+		let sole = Infinity;
+		eachVertex(root, (v, bone) => {
+			if (/L_Foot|L_Toe/.test(bone) && v.y < sole) sole = v.y;
+		});
+		const ankleL = pos(b.L_Foot, new Vector3()), ankleR = pos(b.R_Foot, new Vector3()), toe = pos(b.L_Toe0, new Vector3());
+		const hip = hipCentre(b, new Vector3());
+		const headInv = new Matrix4().copy(b.Head.matrixWorld).invert(), dirs = [];
+		for (const el of [
+			Math.PI / 2,
+			1,
+			.45
+		]) for (let k = 0, n = el === Math.PI / 2 ? 1 : 6; k < n; k++) {
+			const az = k / n * Math.PI * 2;
+			dirs.push(new Vector3(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)));
+		}
+		const best = dirs.map(() => ({
+			d: -Infinity,
+			p: new Vector3()
+		})), neckY = pos(b.Neck, new Vector3()).y;
+		eachVertex(root, (v, bone) => {
+			if (bone !== "Bip01_Head" || v.y < neckY) return;
+			dirs.forEach((d, i) => {
+				const k = v.dot(d);
+				if (k > best[i].d) {
+					best[i].d = k;
+					best[i].p.copy(v);
+				}
+			});
+		});
+		const headPoints = best.filter((x) => Number.isFinite(x.d)).map((x) => x.p.clone().applyMatrix4(headInv));
+		const standParams = {
+			sole,
+			hipH: hip.y - sole,
+			ankleH: ankleL.y - sole,
+			toeLength: toe.distanceTo(ankleL),
+			toePitch: Math.atan2(toe.y - ankleL.y, Math.hypot(toe.x - ankleL.x, toe.z - ankleL.z)),
+			hipXZ: new Vector2(hip.x, hip.z),
+			feet: {
+				L: ankleL.clone().setY(ankleL.y - sole),
+				R: ankleR.clone().setY(ankleR.y - sole)
+			}
+		};
+		applyPose(list, seated);
+		root.position.copy(seated.rootPos);
+		root.quaternion.copy(seated.rootQuat);
+		root.updateMatrixWorld(true);
+		const seatParams = {
+			hip: hipCentre(b, new Vector3()),
+			feet: {
+				L: pos(b.L_Foot, new Vector3()),
+				R: pos(b.R_Foot, new Vector3())
+			}
+		};
+		applyPose(list, keep);
+		root.position.copy(keep.rootPos);
+		root.quaternion.copy(keep.rootQuat);
+		parent?.add(root);
+		root.updateMatrixWorld(true);
+		return {
+			root,
+			bones: b,
+			list,
+			stand,
+			seated,
+			standParams,
+			seatParams,
+			headPoints,
+			scratch: null,
+			from: null
+		};
+	}
+	/** The arm reaches this share of its length at most (a straight arm looks locked). */
+	var REACH_SHARE = .965;
+	/** The most the torso bends further toward a grip (rad). */
+	var ASSIST_MAX = .45;
+	/** The most the hips sink further (knees bend) toward a grip while standing (m). */
+	var DROP_MAX = .14;
+	var _hipT = new Vector3();
+	var _sh = new Vector3();
+	var _gw = new Vector3();
+	var _dir = new Vector3();
+	var _axis = new Vector3();
+	var _gx = new Vector3();
+	var _gy = new Vector3();
+	/** The wrist target of a grip {p, x, y} into `out`. */
+	function wristOf(h, out) {
+		_gx.copy(h.x).normalize();
+		_gy.copy(h.y).addScaledVector(_gx, -_gx.dot(h.y)).normalize();
+		return out.copy(h.p).addScaledVector(_gx, -PALM.along).addScaledVector(_gy, -PALM.in);
+	}
+	/** How far (m) hand `s`'s shoulder is beyond the reach of its grip, and the direction (into _dir). */
+	function shortfall(rig, s, h) {
+		const b = rig.bones, arm = rig.armLength[s];
+		pos(b[s + "_UpperArm"], _sh);
+		wristOf(h, _gw);
+		_dir.subVectors(_gw, _sh);
+		return _dir.length() - REACH_SHARE * arm;
+	}
+	var smoothW = (x) => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
+	var _sq0 = new Quaternion();
+	var _sq1 = new Quaternion();
+	/**
+	* Bend for a grip the arm cannot quite reach, as if the reach were full, then scaled by the reach's
+	* weight: the assist grows and fades with the reach, so nothing jumps when a hand lets go.
+	*/
+	function reachAssist(rig, f, up) {
+		rig.assist = {
+			lean: 0,
+			drop: 0
+		};
+		if (f.vaultEntry) return;
+		const b = rig.bones;
+		rig.armLength ??= Object.fromEntries(SIDES.map(([s]) => {
+			const a = pos(b[s + "_UpperArm"], new Vector3()), e = pos(b[s + "_Forearm"], new Vector3()), w = pos(b[s + "_Hand"], new Vector3());
+			return [s, a.distanceTo(e) + e.distanceTo(w)];
+		}));
+		let weight = 0;
+		const assisted = (h) => h && h.w > 0 && h.p && !h.knee && h.at !== "seatEdge";
+		for (const [s] of SIDES) {
+			const h = f.hands[s];
+			if (assisted(h)) weight = Math.max(weight, h.w);
+		}
+		if (!(weight > 0)) return;
+		_sq0.copy(b.Spine.quaternion);
+		_sq1.copy(b.Spine1.quaternion);
+		const standing = f.seat < .1;
+		const target = _hipT.copy(f.hips);
+		let total = 0, drop = 0;
+		for (let i = 0; i < 10 && total < .45; i++) {
+			let worst = 0, side = null;
+			for (const [s] of SIDES) {
+				const h = f.hands[s];
+				if (!assisted(h)) continue;
+				const d = shortfall(rig, s, h);
+				if (d > worst) {
+					worst = d;
+					side = s;
+				}
+			}
+			if (!side || worst < .002) break;
+			if (standing && drop < .14) {
+				const d = Math.min(DROP_MAX - drop, worst + .004);
+				drop += d;
+				target.addScaledVector(up, -d);
+			} else {
+				shortfall(rig, side, f.hands[side]);
+				_dir.addScaledVector(up, -_dir.dot(up));
+				if (_dir.lengthSq() < 1e-8) break;
+				_axis.crossVectors(up, _dir.normalize());
+				const step = Math.min(ASSIST_MAX - total, worst * 1.5 + .01);
+				turn(b.Spine, _axis, step * .6);
+				turn(b.Spine1, _axis, step * .4);
+				total += step;
+			}
+			rig.root.updateMatrixWorld(true);
+			hipCentre(b, _hip);
+			rig.root.position.add(_t.copy(target).sub(_hip));
+			rig.root.updateMatrixWorld(true);
+		}
+		const k = smoothW(weight);
+		if (k < 1) {
+			b.Spine.quaternion.slerp(_sq0, 1 - k);
+			b.Spine1.quaternion.slerp(_sq1, 1 - k);
+			target.copy(f.hips).addScaledVector(up, -drop * k);
+			rig.root.updateMatrixWorld(true);
+			hipCentre(b, _hip);
+			rig.root.position.add(_t.copy(target).sub(_hip));
+			rig.root.updateMatrixWorld(true);
+		}
+		rig.assist = {
+			lean: total * k,
+			drop: drop * k
+		};
+	}
+	/**
+	* The underside of the cab over the curbside rear opening, as a height for the head's highest
+	* point at (x, z), cab frame; Infinity where nothing is overhead. Measured from cab.glb: the
+	* headliner over the rear seat (1.398 at its outboard edge, x 0.70), the cant rail's lip over the
+	* opening (1.245 from x 0.73 to 0.82), open sky beyond the tumblehome (x > 0.92). Piecewise
+	* linear in x, so the bend it asks for changes smoothly as the head moves.
+	*/
+	function ceilingOver(x, z) {
+		const OPEN = 1.8;
+		const pts = [
+			[.6, 1.415],
+			[.68, 1.398],
+			[.73, 1.245],
+			[.82, 1.245],
+			[.92, OPEN]
+		];
+		let y = OPEN;
+		if (x <= pts[0][0]) y = 1.42;
+		else for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) {
+			const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
+			y = y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+			break;
+		}
+		const outside = Math.max(0, .3 - z, z - 1), k = Math.min(1, outside / .1);
+		return y + (OPEN - y) * k * k * (3 - 2 * k);
+	}
+	/** The head's points stay this far under the ceiling. */
+	var HEAD_CLEAR = .012;
+	/** The most the upper back and head bend further for headroom (rad). */
+	var DUCK_MAX = .6;
+	var _hp = new Vector3();
+	/**
+	* The cab's right side, as the least x the head may have at height y beside it (cab.glb, measured
+	* at z 0.3 to 1.5): the body to the belt (0.92), the side glass tumbling in to 0.80 at the cant
+	* rail, and over the roof's edge and drip rail (to 1.52 m) the head keeps outside x 0.90.
+	*/
+	function sideAt(y, z) {
+		if (y > 1.52) return -Infinity;
+		if (y > 1.38) return z > -.8 && z < 1.15 ? .9 : -Infinity;
+		if (z < .3 || z > 2) return -Infinity;
+		if (y <= .95) return .93;
+		if (y <= 1.05) return .93 - (y - .95) * .7;
+		return .86 - (y - 1.05) * .18;
+	}
+	/** How far the head is over the ceiling, and into the cab's side from outside (m; below 0 is clear). */
+	function headExcess(rig) {
+		let ceil = -Infinity, side = -Infinity;
+		for (const p of rig.headPoints) {
+			_hp.copy(p).applyMatrix4(rig.bones.Head.matrixWorld);
+			let c = 0;
+			for (const dx of [
+				-.1,
+				-.05,
+				0,
+				.05,
+				.1
+			]) c += ceilingOver(_hp.x + dx, _hp.z);
+			ceil = Math.max(ceil, _hp.y + HEAD_CLEAR - c / 5);
+			if (_hp.x > .8) side = Math.max(side, sideAt(_hp.y, _hp.z) + HEAD_CLEAR - _hp.x);
+		}
+		return {
+			ceil,
+			side
+		};
+	}
+	var _away = new Vector3();
+	var _ax2 = new Vector3();
+	var UPV = new Vector3(0, 1, 0);
+	function bendAway(b, away, angle) {
+		if (!(angle > 0) || away.lengthSq() < 1e-8) return;
+		_ax2.crossVectors(UPV, away.normalize());
+		turn(b.Spine1, _ax2, angle * .45);
+		turn(b.Spine2, _ax2, angle * .25);
+		turn(b.Head, _ax2, angle * .3);
+	}
+	/**
+	* Keep the head under the roof and off the cab's side, as one smooth function of the keyed pose:
+	* - sitting in or getting out (the base pose toward seated), the roof over the opening: facing
+	*   the curb the head ducks forward over the knees, out of the opening; turned toward the front it
+	*   bends in toward the cabin, away from the rail and the open door. Between the two the bend
+	*   fades through zero, so it never flips from one side to the other;
+	* - standing beside the cab, its glass, pillars and roof edge: the head bends away from them.
+	*/
+	function headroomAssist(rig, f, right, fwd) {
+		const b = rig.bones;
+		rig.root.updateMatrixWorld(true);
+		const { ceil, side } = headExcess(rig);
+		const sitting = smoothW((f.seat - .05) / .15);
+		const outW = smoothW((f.yaw - 1.3) / .25), scale = Math.abs(2 * outW - 1);
+		const duckCeil = Math.min(DUCK_MAX, 4 * Math.max(0, ceil)) * sitting * scale;
+		const duckSide = Math.min(DUCK_MAX, 4 * Math.max(0, side)) * (1 - sitting);
+		if (outW > .5) _away.copy(fwd).setY(0);
+		else _away.set(-1, 0, 0);
+		bendAway(b, _away, duckCeil);
+		bendAway(b, _away.set(1, 0, 0), duckSide);
+		rig.root.updateMatrixWorld(true);
+		rig.duck = duckCeil + duckSide;
+	}
+	var _bp = new Vector3();
+	var _bx = new Vector3();
+	var _by = new Vector3();
+	var _hip = new Vector3();
+	var _t = new Vector3();
+	var _r = new Vector3();
+	var _f = new Vector3();
+	var _x = new Vector3();
+	var _y = new Vector3();
+	var _w = new Vector3();
+	var _pole = new Vector3();
+	var _ax = new Vector3();
+	var _yawQ = new Quaternion();
+	var _uprQ = new Quaternion();
+	var SIDES = [["L", -1], ["R", 1]];
+	var ARM = [
+		"UpperArm",
+		"Forearm",
+		"Hand"
+	];
+	/**
+	* Pose `rig` for one frame. `f` is a frame of targets already in the root's parent frame:
+	* {hips: Vector3, yaw, upright: Quaternion|null (the world's upright as a rotation in this frame),
+	*  lean, side, twist, nod, look, seat, exact,
+	*  feet: {L: {ankle: Vector3, yaw}, R}, hands: {L: {w, curl, p, x, y}|null, R}}
+	* and `from` (optional) {pose, w}: blend from an earlier pose (the walker's) by w.
+	*/
+	function solveFrame(rig, f, from = null) {
+		const { root, bones: b, list } = rig;
+		const parent = root.parent;
+		parent?.remove(root);
+		const seatW = Math.min(1, Math.max(0, f.seat));
+		rig.scratch ??= readPose(list, root.position, root.quaternion);
+		applyPose(list, rig.stand);
+		if (seatW > 0) {
+			const s = rig.seated;
+			list.forEach((bone, i) => {
+				if (!bone) return;
+				_qa.fromArray(s.quat, i * 4);
+				bone.quaternion.slerp(_qa, seatW);
+				bone.position.x += (s.pos[i * 3] - bone.position.x) * seatW;
+				bone.position.y += (s.pos[i * 3 + 1] - bone.position.y) * seatW;
+				bone.position.z += (s.pos[i * 3 + 2] - bone.position.z) * seatW;
+			});
+		}
+		_yawQ.setFromAxisAngle(UP, -f.yaw);
+		if (f.upright) _uprQ.copy(f.upright).multiply(_yawQ).slerp(_yawQ, seatW);
+		else _uprQ.copy(_yawQ);
+		root.quaternion.copy(_uprQ);
+		root.position.set(0, 0, 0);
+		root.updateMatrixWorld(true);
+		hipCentre(b, _hip);
+		root.position.copy(f.hips).sub(_hip);
+		root.updateMatrixWorld(true);
+		const fwd = _f.set(0, 0, -1).applyQuaternion(_uprQ), right = _r.set(1, 0, 0).applyQuaternion(_uprQ), up = _ax.set(0, 1, 0).applyQuaternion(_uprQ);
+		for (const [n, k] of [
+			["Spine", .6],
+			["Spine1", .25],
+			["Spine2", .15]
+		]) {
+			turn(b[n], up, -f.twist * k);
+			turn(b[n], fwd, f.side * k);
+			turn(b[n], right, -f.lean * k);
+		}
+		turn(b.Spine2, right, -f.nod * .3);
+		turn(b.Head, right, -f.nod * .7);
+		turn(b.Head, up, -f.look);
+		root.updateMatrixWorld(true);
+		hipCentre(b, _hip);
+		root.position.add(_t.copy(f.hips).sub(_hip));
+		root.updateMatrixWorld(true);
+		reachAssist(rig, f, up);
+		if (!f.openTop) headroomAssist(rig, f, right, fwd);
+		for (const [s, side] of SIDES) {
+			const foot = f.feet[s];
+			if (!foot) continue;
+			_pole.copy(fwd);
+			if (f.vaultEntry) {
+				_pole.lerp(_t.set(0, 0, -1), .72);
+				_pole.normalize();
+			}
+			_pole.addScaledVector(up, .35 + .65 * seatW).addScaledVector(right, side * .18 * (f.splay ?? 1));
+			reach(b[s + "_Thigh"], b[s + "_Calf"], b[s + "_Foot"], foot.ankle, _pole);
+			const fy = foot.yaw + side * .12, p = rig.standParams.toePitch - (foot.toeDown ?? 0);
+			_t.set(Math.sin(fy) * Math.cos(p), Math.sin(p), -Math.cos(fy) * Math.cos(p));
+			if (f.upright) _t.applyQuaternion(_q.copy(f.upright));
+			aim(b[s + "_Foot"], b[s + "_Toe0"], _t);
+		}
+		for (const [s, side] of SIDES) {
+			const h = f.hands[s];
+			const arm = ARM.map((n) => b[s + "_" + n]);
+			if (h?.knee) {
+				const knee = pos(b[s + "_Calf"], _t), hip = pos(b[s + "_Thigh"], _e);
+				_gx.subVectors(knee, hip);
+				if (_gx.lengthSq() < 1e-8) _gx.copy(fwd);
+				_gx.normalize();
+				h.p = h.kneeP ??= new Vector3();
+				h.x = h.kneeX ??= new Vector3();
+				h.y = h.kneeY ??= new Vector3();
+				h.p.copy(hip).lerp(knee, .62).addScaledVector(up, .09).addScaledVector(right, -side * .02);
+				h.x.copy(_gx).addScaledVector(up, -.25);
+				h.y.copy(up).negate();
+			}
+			if (h && h.w > 0 && h.p) {
+				const before = arm.map((bone) => bone.quaternion.clone());
+				const e = arm[2].matrixWorld.elements, w = Math.min(1, h.w);
+				palmPoint(arm[2], _bp);
+				_bx.set(e[0], e[1], e[2]).normalize();
+				_by.set(e[4], e[5], e[6]).normalize();
+				_x.copy(_bx).lerp(_gx.copy(h.x).normalize(), w).normalize();
+				_y.copy(_by).lerp(_gy.copy(h.y).normalize(), w);
+				_y.addScaledVector(_x, -_x.dot(_y)).normalize();
+				_bp.lerp(h.p, w);
+				_w.copy(_bp).addScaledVector(_x, -PALM.along).addScaledVector(_y, -PALM.in);
+				if (h.at === "knee") _pole.copy(up).multiplyScalar(.5).addScaledVector(right, side * .35).addScaledVector(fwd, .3);
+				else if (h.at === "seatEdge") _pole.copy(up).multiplyScalar(.25).addScaledVector(right, side * .5).addScaledVector(fwd, -.8);
+				else if (h.at === "lever" || h.at === "armrest") _pole.copy(up).multiplyScalar(-.7).addScaledVector(right, -side * .45);
+				else _pole.copy(up).multiplyScalar(-.7).addScaledVector(right, side * .75).addScaledVector(fwd, -.15);
+				reach(arm[0], arm[1], arm[2], _w, _pole);
+				orient(arm[2], _x, _y);
+				if (w < .35) {
+					const k = smoothW(w / .35);
+					arm.forEach((bone, i) => {
+						const ik = bone.quaternion.clone();
+						bone.quaternion.copy(before[i]).slerp(ik, k);
+					});
+					b[s + "_Clavicle"].updateWorldMatrix(false, true);
+				}
+			}
+			if (h?.curl) curlFingers(b, s, h.curl * (h.w ?? 1));
+		}
+		if (f.exact > 0) blendToward(list, root, rig.seated, f.exact);
+		if (from?.pose && from.w > 0) blendToward(list, root, from.pose, from.w);
+		parent?.add(root);
+		root.updateMatrixWorld(true);
+	}
+	//#endregion
+	//#region waterfront/boarding/index.js
+	/** The walker's pose blends into the boarding over this long (s). */
+	var BLEND_IN_S = .3;
+	/** The support point on the cushion for the hand behind the sitting rider (cab frame, palm down). */
+	var SEAT_EDGE = Object.freeze({
+		p: [
+			.5,
+			.418,
+			.62
+		],
+		x: [
+			-.75,
+			0,
+			-.66
+		],
+		y: [
+			0,
+			-1,
+			0
+		]
+	});
+	/** Suggested chase-camera orbit (the `look` argument of chase.js) while boarding or alighting. */
+	var CAMERA_HINT = Object.freeze({
+		yaw: -.55,
+		pitch: -.06
+	});
+	var VAULT_CAMERA = Object.freeze({
+		yaw: -1.15,
+		pitch: .095,
+		subject: Object.freeze([
+			.83,
+			.9,
+			.78
+		])
+	});
+	var smooth$2 = (x) => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
+	/**
+	* The ground frame under the cab: its origin on the cab's centre at the ground's height, turned
+	* with the cab's heading but kept upright (the walker's frame: passenger-door.mjs
+	* curbsideDoorPoint). Built from the occupants group's world matrix.
+	*/
+	function groundFrame(group, groundY, out) {
+		group.updateWorldMatrix(true, false);
+		const m = group.matrixWorld, e = m.elements;
+		const heading = Math.atan2(-e[8], e[10]);
+		out.heading = heading;
+		out.origin.set(e[12], Number.isFinite(groundY) ? groundY : _o.set(0, 0, 0).applyMatrix4(m).y, e[14]);
+		out.inv.copy(m).invert();
+		group.getWorldQuaternion(out.groupQ);
+		out.upright.setFromAxisAngle(_up, -heading).premultiply(_qi.copy(out.groupQ).invert());
+		return out;
+	}
+	var _o = new Vector3();
+	var _up = new Vector3(0, 1, 0);
+	var _qi = new Quaternion();
+	/** A ground-frame point (cab x, height over the ground, cab z) in the occupants group's frame. */
+	function fromGround(G, x, h, z, out) {
+		const c = Math.cos(G.heading), s = Math.sin(G.heading);
+		return out.set(G.origin.x + c * x - s * z, G.origin.y + h, G.origin.z + s * x + c * z).applyMatrix4(G.inv);
+	}
+	/**
+	* Options: occupants (createOccupants' result; required), door (cab.glb's door_RR node: the hand
+	* follows the door as drawn; optional, else the script's fraction).
+	*/
+	function createBoarding({ occupants, door = null } = {}) {
+		if (!occupants?.claimRider) throw TypeError("createBoarding needs the occupants module (claimRider)");
+		let claimed = null, claimedId = null, claimedMode = null, rig = null, from = null, lastT = 0, lastFrame = null, disposed = false;
+		const G = {
+			heading: 0,
+			origin: new Vector3(),
+			inv: new Matrix4(),
+			groupQ: new Quaternion(),
+			upright: new Quaternion()
+		};
+		const tmp = {
+			hips: [],
+			feet: {
+				L: [],
+				R: []
+			}
+		};
+		const frame = {
+			hips: new Vector3(),
+			yaw: 0,
+			upright: G.upright,
+			lean: 0,
+			side: 0,
+			twist: 0,
+			nod: 0,
+			look: 0,
+			seat: 0,
+			exact: 0,
+			splay: 1,
+			feet: {
+				L: {
+					ankle: new Vector3(),
+					yaw: 0
+				},
+				R: {
+					ankle: new Vector3(),
+					yaw: 0
+				}
+			},
+			hands: {
+				L: {
+					w: 0,
+					curl: 0,
+					p: new Vector3(),
+					x: new Vector3(),
+					y: new Vector3()
+				},
+				R: {
+					w: 0,
+					curl: 0,
+					p: new Vector3(),
+					x: new Vector3(),
+					y: new Vector3()
+				}
+			}
+		};
+		const _p = new Vector3(), _q = new Vector3(), _inv = new Matrix4(), arr = [
+			0,
+			0,
+			0
+		], arr2 = [
+			0,
+			0,
+			0
+		];
+		/** The door fraction as drawn (the node), or the script's. */
+		function doorNow(mode, t) {
+			if (door && Number.isFinite(door.rotation.y)) return door.rotation.y / DOOR.openAngle;
+			return doorFor(mode, t) ?? 0;
+		}
+		function hipsOf(k, out) {
+			const h = k.hips, sp = rig.standParams;
+			if (h.ref === "ground") {
+				const c = Math.cos(k.yaw), s = Math.sin(k.yaw), back = h.back ?? 0;
+				const hx = sp.hipXZ.x, hz = sp.hipXZ.y + back;
+				return fromGround(G, h.x + c * hx - s * hz, sp.hipH - (h.drop ?? 0), h.z + s * hx + c * hz, out);
+			}
+			if (h.ref === "seat") return out.copy(rig.seatParams.hip).add(_q.set(h.dx ?? 0, h.dy ?? 0, h.dz ?? 0));
+			return out.set(h.x, h.y, h.z);
+		}
+		function footOf(k, s, out) {
+			const f = k.feet[s], sp = rig.standParams;
+			if (f.ref === "ground") {
+				if (!f.toeDown) return fromGround(G, f.x, sp.ankleH, f.z, out);
+				const pitch = sp.toePitch - f.toeDown;
+				const forward = sp.toeLength * (Math.cos(sp.toePitch) - Math.cos(pitch));
+				const rise = sp.toeLength * (Math.sin(sp.toePitch) - Math.sin(pitch));
+				const yaw = (k.toes ?? k.yaw) + (s === "R" ? .12 : -.12);
+				return fromGround(G, f.x + forward * Math.sin(yaw), sp.ankleH + rise, f.z - forward * Math.cos(yaw), out);
+			}
+			if (f.ref === "stand") {
+				const c = Math.cos(k.yaw), sn = Math.sin(k.yaw), a = sp.feet[s];
+				return fromGround(G, k.hips.x + c * a.x - sn * a.z, a.y, k.hips.z + sn * a.x + c * a.z, out);
+			}
+			if (f.ref === "seat") return out.copy(rig.seatParams.feet[s]).add(_q.set(f.dx ?? 0, 0, f.dz ?? 0));
+			return out.set(f.x, f.y, f.z);
+		}
+		/** A hand's grip in the cab frame now: {p, x, y} into `h`, or false for none. */
+		function gripOf(at, fraction, h, k) {
+			if (at === "knee") {
+				if (k == null) h.knee = true;
+				return true;
+			}
+			if (k == null) h.knee = false;
+			if (at === "counterbalance") {
+				const angle = frame.yaw, sn = Math.sin(angle), cs = Math.cos(angle);
+				_p.set(.3 * sn - .53 * cs, .53, -.3 * cs - .53 * sn).add(frame.hips);
+				_q.set(sn, -.25, -cs).normalize();
+				if (k == null) {
+					h.p.copy(_p);
+					h.x.copy(_q);
+					h.y.set(0, -1, 0);
+				} else {
+					h.p.lerp(_p, k);
+					h.x.lerp(_q, k);
+					h.y.lerp(_p.set(0, -1, 0), k);
+				}
+				return true;
+			}
+			if (at === "seatEdge") {
+				const sp = SEAT_EDGE;
+				if (k == null) {
+					h.p.set(...sp.p);
+					h.x.set(...sp.x);
+					h.y.set(...sp.y);
+				} else {
+					h.p.lerp(_p.set(...sp.p), k);
+					h.x.lerp(_q.set(...sp.x), k);
+					h.y.lerp(_q.set(...sp.y), k);
+				}
+				return true;
+			}
+			const g = GRIPS[at];
+			if (!g) return false;
+			doorPoint(g.p, fraction, arr);
+			doorDirection(g.x, fraction, arr2);
+			const p = _p.set(...arr), x = _q.set(...arr2), y = new Vector3(...doorDirection(g.y, fraction, arr));
+			if (k == null) {
+				h.p.copy(p);
+				h.x.copy(x);
+				h.y.copy(y);
+			} else {
+				h.p.lerp(p, k);
+				h.x.lerp(x, k);
+				h.y.lerp(y, k);
+			}
+			return true;
+		}
+		/** The targets of `mode` at time t, in the occupants group's frame. */
+		function targets(mode, t) {
+			const keys = keysFor(mode), seg = segment(keys, t), n = keys.length;
+			while (tmp.hips.length < n) {
+				tmp.hips.push(new Vector3());
+				tmp.feet.L.push(new Vector3());
+				tmp.feet.R.push(new Vector3());
+			}
+			for (let i = 0; i < n; i++) {
+				hipsOf(keys[i], tmp.hips[i]);
+				footOf(keys[i], "L", tmp.feet.L[i]);
+				footOf(keys[i], "R", tmp.feet.R[i]);
+			}
+			const cubic = (vs, out) => out.set(monotone(keys, vs.map((v) => v.x), seg.i, seg.s), monotone(keys, vs.map((v) => v.y), seg.i, seg.s), monotone(keys, vs.map((v) => v.z), seg.i, seg.s));
+			cubic(tmp.hips, frame.hips);
+			for (const c of [
+				"yaw",
+				"lean",
+				"side",
+				"twist",
+				"nod",
+				"look",
+				"seat",
+				"exact",
+				"splay"
+			]) frame[c] = scalar(keys, c, t, seg);
+			const k0 = keys[seg.i], k1 = keys[Math.min(n - 1, seg.i + 1)], toes = toesAt(keys, t, seg);
+			for (const s of ["L", "R"]) {
+				const foot = frame.feet[s];
+				cubic(tmp.feet[s], foot.ankle);
+				const lift = k1.feet[s].lift ?? 0;
+				if (lift > 0 && seg.s > 0 && seg.s < 1) foot.ankle.y += lift * Math.sin(Math.PI * seg.s);
+				foot.yaw = toes;
+				foot.toeDown = mode === "vault" ? monotone(keys, keys.map((k) => k.feet[s].toeDown ?? 0), seg.i, seg.s) : 0;
+			}
+			if (mode === "alight" && t > 4.15 && t < 5.05) {
+				const elapsed = (t - 4.15) / .9;
+				const rise = .64 * elapsed * (1 - elapsed);
+				frame.hips.y += rise;
+				frame.feet.L.ankle.y += rise;
+				frame.feet.R.ankle.y += rise;
+			}
+			const fraction = doorNow(mode, t);
+			for (const s of ["L", "R"]) {
+				const h = frame.hands[s], a = k0.hands[s], b = k1.hands[s];
+				h.w = monotone(keys, keys.map((k) => k.hands[s].w), seg.i, seg.s);
+				h.curl = monotone(keys, keys.map((k) => k.hands[s].curl), seg.i, seg.s);
+				const atA = a.at, atB = b.at;
+				h.at = h.w > 0 && (seg.s < .5 ? atA : atB) || atA || atB || null;
+				let ok = false;
+				if (atA && gripOf(atA, fraction, h)) {
+					ok = true;
+					if (atB && atB !== atA) gripOf(atB, fraction, h, smooth$2(seg.s));
+				} else if (atB) ok = gripOf(atB, fraction, h);
+				if (!ok) h.w = 0;
+			}
+			frame.vaultEntry = mode === "vault";
+			frame.openTop = frame.vaultEntry || mode === "vault-out";
+			frame.upright = G.upright;
+			return frame;
+		}
+		function release() {
+			if (!claimed) return;
+			occupants.releaseRider();
+			claimed = null;
+			claimedId = null;
+			claimedMode = null;
+			rig = null;
+			from = null;
+			lastFrame = null;
+		}
+		return {
+			/** True once the rider body for passenger `id` is loaded and can board (gate the 'boarding' state on it). */
+			ready(id) {
+				return !disposed && id != null && occupants.riderReady(id);
+			},
+			/** Each frame, after promenade.draw(...) and before cab.occupants.update(...). */
+			update(dt, { id = null, mode = null, t = 0, groundY, handoff = null } = {}) {
+				if (disposed) return;
+				if (!mode || id == null) {
+					release();
+					return;
+				}
+				if (claimed && (claimedId !== id || claimedMode !== mode)) release();
+				const parent = occupants.group;
+				groundFrame(parent, groundY, G);
+				if (!claimed) {
+					const body = occupants.claimRider(id);
+					if (!body) return;
+					claimed = body;
+					claimedId = id;
+					claimedMode = mode;
+					rig = createRiderRig(body.root, body.poses);
+					from = null;
+					if (mode === "board" || mode === "vault") {
+						const last = handoff?.lastWalker(id);
+						if (last) {
+							const m = new Matrix4().copy(G.inv).multiply(last.matrixWorld), p = new Vector3(), q = new Quaternion(), s = new Vector3();
+							m.decompose(p, q, s);
+							from = {
+								pose: {
+									pos: last.pose.pos,
+									quat: last.pose.quat,
+									scale: last.pose.scale,
+									rootPos: p,
+									rootQuat: q
+								},
+								w: 1
+							};
+							from.pose = remap(from.pose, last.pose.names, rig.list);
+						}
+					} else if (handoff) {
+						solveFrame(rig, targets(mode, keysFor(mode).at(-1).t));
+						const pose = readPose(rig.list, rig.root.position, rig.root.quaternion);
+						const world = new Matrix4().compose(pose.rootPos, pose.rootQuat, new Vector3(1, 1, 1)).premultiply(parent.matrixWorld);
+						handoff.seedWalker(id, {
+							names: rig.list.map((b) => b?.name ?? ""),
+							pos: pose.pos,
+							quat: pose.quat,
+							scale: pose.scale,
+							matrixWorld: world
+						});
+					}
+				}
+				const time = Math.max(0, t);
+				const f = targets(mode, time);
+				const fromW = from ? 1 - smooth$2(time / BLEND_IN_S) : 0;
+				solveFrame(rig, f, from && fromW > 0 ? {
+					pose: from.pose,
+					w: fromW
+				} : null);
+				lastT = time;
+				lastFrame = f;
+			},
+			/** The suggested chase orbit while active ({yaw, pitch}, the `look` of chase.js), else null. */
+			cameraHint(passenger, atDrop = false) {
+				if (passenger?.exitMode === "vault-out" && (atDrop || passenger.state === "alighting")) return VAULT_CAMERA;
+				if (claimedMode === "vault-out") return VAULT_CAMERA;
+				if (claimedMode === "vault" || passenger?.entryMode === "vault" && (passenger.state === "approaching" || passenger.state === "boarding")) return VAULT_CAMERA;
+				if (passenger && (atDrop || [
+					"approaching",
+					"exiting",
+					"alighting"
+				].includes(passenger.state))) return CAMERA_HINT;
+				return claimed ? CAMERA_HINT : null;
+			},
+			/** Read-only state for tests and the perf overlay. */
+			info() {
+				const out = {
+					mode: claimedMode,
+					id: claimedId,
+					t: lastT,
+					active: !!claimed,
+					phase: claimedMode?.startsWith("vault") ? keysFor(claimedMode)[segment(keysFor(claimedMode), lastT).i].phase : claimedMode === "board" ? boardPhase(lastT) : claimedMode === "alight" ? alightPhase(lastT) : null,
+					doorFraction: claimedMode ? doorFor(claimedMode, lastT) : null,
+					doorDrawn: door ? door.rotation.y / DOOR.openAngle : null,
+					palmGapM: null,
+					handOnHandle: false,
+					assist: rig?.assist ?? null,
+					duck: rig?.duck ?? null
+				};
+				if (claimed && lastFrame) {
+					out.palmGapM = {};
+					for (const s of ["L", "R"]) {
+						const h = lastFrame.hands[s];
+						out.palmGapM[s] = h.w > .99 ? palmPoint(rig.bones[s + "_Hand"], _p).applyMatrix4(_inv.copy(occupants.group.matrixWorld).invert()).distanceTo(h.p) : null;
+					}
+					out.handOnHandle = claimedMode === "board" && lastT >= BOARD.events.contact && lastT < 1.8 && (out.palmGapM.R ?? 1) < .02;
+				}
+				return out;
+			},
+			/** For tests: the solved frame targets of a mode at t, without a body. */
+			targets,
+			dispose() {
+				if (disposed) return;
+				release();
+				disposed = true;
+			}
+		};
+	}
+	/** A pose in another bone order (`names`) mapped onto `bones` (missing bones keep a zero quaternion out). */
+	function remap(pose, names, bones) {
+		const index = new Map(names.map((n, i) => [n, i]));
+		const n = bones.length, out = {
+			pos: new Float32Array(n * 3),
+			quat: new Float32Array(n * 4),
+			scale: new Float32Array(n * 3),
+			rootPos: pose.rootPos,
+			rootQuat: pose.rootQuat
+		};
+		bones.forEach((b, i) => {
+			const j = b ? index.get(b.name) : void 0;
+			if (j === void 0) {
+				if (b) {
+					b.position.toArray(out.pos, i * 3);
+					b.quaternion.toArray(out.quat, i * 4);
+					b.scale.toArray(out.scale, i * 3);
+				}
+				return;
+			}
+			for (let c = 0; c < 3; c++) {
+				out.pos[i * 3 + c] = pose.pos[j * 3 + c];
+				out.scale[i * 3 + c] = pose.scale[j * 3 + c];
+			}
+			for (let c = 0; c < 4; c++) out.quat[i * 4 + c] = pose.quat[j * 4 + c];
+		});
+		return out;
+	}
+	//#endregion
+	//#region visionos/core/boarding.mjs
+	/**
+	* A boarding in boardingPacked(): the body (its place in the record's bodies, RIDER_FILES' order),
+	* the motion (BOARDING_MODES, from 1), its time (s), how many joints follow; then each of the
+	* body's skin joints (the rider's skin's order): position x, y, z, turn x, y, z, w, scale x, y, z
+	* in its parent's frame, the top joint in the cab's sprung body's frame.
+	*/
+	var BOARDING_ROW = Object.freeze([
+		"body",
+		"mode",
+		"t",
+		"joints"
+	]);
+	var BOARDING_JOINT = 10;
+	/** The motions (main.js: the rider's entryMode while 'boarding', exitMode while 'exiting'). */
+	var BOARDING_MODES = Object.freeze([
+		"board",
+		"alight",
+		"vault",
+		"vault-out"
+	]);
+	/** vehicle.js's draw lift over the tyres' plane, less the crossing's drop (drive-core renderPacked). */
+	var drawLift = (c) => .205 - .172 * crossingBlend(c.x, c.z);
+	Object.freeze([
+		"kind",
+		"name",
+		"parent",
+		"px",
+		"py",
+		"pz",
+		"qx",
+		"qy",
+		"qz",
+		"qw",
+		"sx",
+		"sy",
+		"sz"
+	]);
+	/** A snapshot of the record as pose.mjs snapshotPose makes it. */
+	function snapshot(s) {
+		return Object.freeze({
+			names: Object.freeze(s.names.slice()),
+			pos: Float32Array.from(s.pos),
+			quat: Float32Array.from(s.quat),
+			scale: Float32Array.from(s.scale),
+			rootPos: new Vector3().fromArray(s.root, 0),
+			rootQuat: new Quaternion().fromArray(s.root, 3)
+		});
+	}
+	/**
+	* A body of the record as a three.js tree: its root (as the occupants hold it, under no parent),
+	* its poses ({stand, seated}) and the bones in its skin's joint order. Its skins hold only the
+	* record's vertices, skinned by the game's own bones, inverse binds and bind matrices.
+	*/
+	function standInBody(body) {
+		const nodes = body.nodes.map((n) => {
+			const o = n[0] === 1 ? new Bone() : n[0] === 2 ? new SkinnedMesh(new BufferGeometry()) : new Object3D();
+			o.name = n[1];
+			o.position.set(n[3], n[4], n[5]);
+			o.quaternion.set(n[6], n[7], n[8], n[9]);
+			o.scale.set(n[10], n[11], n[12]);
+			return o;
+		});
+		body.nodes.forEach((n, i) => {
+			if (n[2] >= 0) nodes[n[2]].add(nodes[i]);
+		});
+		for (const skin of body.skins) {
+			const mesh = nodes[skin.node];
+			if (!mesh.isSkinnedMesh) throw Error(`${body.file}: node ${skin.node} is not a skin`);
+			const n = skin.vertices.length / 11, position = new Float32Array(n * 3), index = new Uint16Array(n * 4), weight = new Float32Array(n * 4);
+			for (let v = 0; v < n; v++) {
+				const at = v * 11;
+				for (let k = 0; k < 3; k++) position[v * 3 + k] = skin.vertices[at + k];
+				for (let k = 0; k < 4; k++) {
+					index[v * 4 + k] = skin.vertices[at + 3 + k];
+					weight[v * 4 + k] = skin.vertices[at + 7 + k];
+				}
+			}
+			mesh.geometry.setAttribute("position", new BufferAttribute(position, 3));
+			mesh.geometry.setAttribute("skinIndex", new Uint16BufferAttribute(index, 4));
+			mesh.geometry.setAttribute("skinWeight", new BufferAttribute(weight, 4));
+			const bones = skin.bones.map((i) => nodes[i]);
+			const inverses = bones.map(() => new Matrix4());
+			for (const [k, ...e] of skin.inverses) inverses[k].fromArray(e);
+			mesh.bind(new Skeleton(bones, inverses), new Matrix4().fromArray(skin.bind));
+			mesh.bindMatrixInverse.fromArray(skin.unbind);
+		}
+		const root = nodes[0];
+		const poses = {
+			stand: snapshot(body.stand),
+			seated: snapshot(body.seated)
+		};
+		const byName = /* @__PURE__ */ new Map();
+		root.traverse((o) => {
+			if (o.isBone) byName.set(o.name, o);
+		});
+		const joints = body.joints.map((name) => {
+			const bone = byName.get(name);
+			if (!bone) throw Error(`${body.file} has no bone ${name}`);
+			return bone;
+		});
+		return {
+			root,
+			poses,
+			joints,
+			tops: joints.map((bone) => !joints.includes(bone.parent)),
+			file: body.file
+		};
+	}
+	/**
+	* The boarding for a record (tools/game-boarding.mjs, the text of the scene's boarding file):
+	* step(passenger, car, suspension, doorFraction) after each tick, as main.js calls
+	* cab.boarding.update each frame (`passenger`: promenade passenger(), with `y`; `doorFraction`: the
+	* fare's door as passenger-door.mjs left it); packed() what it posed; info() the game's own
+	* account of it. `fileFor`: the rider's body for a passenger id (occupants riderFileFor).
+	*/
+	function createSliceBoarding(record, { fileFor }) {
+		const data = typeof record === "string" ? JSON.parse(record) : record;
+		if (data?.format !== "fog-city-boarding" || !Array.isArray(data.bodies)) throw Error("not a boarding record");
+		const files = data.bodies.map((b) => b.file);
+		for (const [i, file] of RIDER_FILES.entries()) if (files[i] !== file) throw Error(`the boarding record's body ${i} is ${files[i]}, the game's ${file}`);
+		const made = /* @__PURE__ */ new Map();
+		const bodyOf = (file) => {
+			let body = made.get(file);
+			if (!body) {
+				body = standInBody(data.bodies[files.indexOf(file)]);
+				body.root.visible = false;
+				made.set(file, body);
+			}
+			return body;
+		};
+		const chassis = new Object3D(), sprung = new Object3D(), group = new Group();
+		group.name = "cab:occupants";
+		chassis.add(sprung);
+		sprung.add(group);
+		let claimed = null;
+		const occupants = {
+			group,
+			riderReady: (id) => id != null,
+			claimRider(id) {
+				if (id == null) return null;
+				const file = fileFor(id);
+				if (claimed && claimed.file !== file) this.releaseRider();
+				if (!claimed) {
+					claimed = bodyOf(file);
+					group.add(claimed.root);
+					claimed.root.visible = true;
+				}
+				return {
+					root: claimed.root,
+					mesh: null,
+					poses: claimed.poses,
+					file: claimed.file
+				};
+			},
+			releaseRider() {
+				if (!claimed) return;
+				claimed.root.visible = false;
+				group.remove(claimed.root);
+				claimed = null;
+			}
+		};
+		if (!Number.isFinite(data.door?.openAngle)) throw Error("the boarding record has no door");
+		const door = {
+			name: data.door.node,
+			rotation: { y: 0 },
+			userData: { openAngle: data.door.openAngle }
+		};
+		const boarding = createBoarding({
+			occupants,
+			door
+		});
+		let shown = null;
+		const _m = new Matrix4(), _p = new Vector3(), _q = new Quaternion(), _s = new Vector3();
+		function step(passenger, car, suspension, doorFraction = 0) {
+			door.rotation.y = door.userData.openAngle * doorFraction;
+			const mode = passenger?.state === "boarding" ? passenger.entryMode : passenger?.state === "exiting" ? passenger.exitMode : null;
+			if (mode && car) placeVehicle(chassis, sprung, car, suspension, null, drawLift(car));
+			boarding.update(0, {
+				id: passenger?.id,
+				mode,
+				t: passenger?.t ?? 0,
+				groundY: passenger?.y,
+				handoff: null
+			});
+			shown = mode && claimed ? {
+				body: files.indexOf(claimed.file),
+				mode: BOARDING_MODES.indexOf(mode) + 1,
+				t: Math.max(0, passenger.t ?? 0)
+			} : null;
+		}
+		/** The boarding's pose after the last step (BOARDING_ROW), or none. */
+		function packed() {
+			if (!shown || !claimed) return [];
+			const { joints, tops, root } = claimed;
+			root.updateMatrixWorld(true);
+			const out = [
+				shown.body,
+				shown.mode,
+				shown.t,
+				joints.length
+			];
+			const inverse = _m.copy(group.matrixWorld).invert(), local = new Matrix4();
+			for (const [j, bone] of joints.entries()) if (!tops[j]) out.push(bone.position.x, bone.position.y, bone.position.z, bone.quaternion.x, bone.quaternion.y, bone.quaternion.z, bone.quaternion.w, bone.scale.x, bone.scale.y, bone.scale.z);
+			else {
+				local.multiplyMatrices(inverse, bone.matrixWorld).decompose(_p, _q, _s);
+				out.push(_p.x, _p.y, _p.z, _q.x, _q.y, _q.z, _q.w, _s.x, _s.y, _s.z);
+			}
+			return out;
+		}
+		return {
+			step,
+			packed,
+			/** The game's account of the boarding (boarding/index.js info()). */
+			info: () => boarding.info(),
+			/** For tests: the body being posed ({root, joints, file}) or null. */
+			claimed: () => claimed,
+			bodies: files.length
 		};
 	}
 	//#endregion
@@ -57382,7 +64093,8 @@ var FogCityDriveCore = (function(exports) {
 				x: p.x,
 				z: p.z,
 				visible: p.visible,
-				t
+				t,
+				y: t === null ? void 0 : state.surface(p.x, p.z, p.base)
 			};
 		}
 		/** (promenade/index.js holdCab()) */
@@ -57772,7 +64484,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 36;
+	var CORE_VERSION = 37;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -58781,6 +65493,7 @@ var FogCityDriveCore = (function(exports) {
 		let scenic = 0;
 		let animals = null;
 		let nearRecord = options.nearBodies ?? null, nearBodies = null;
+		let boarding = null;
 		/**
 		* The crowd's guests, everyone else on foot (main.js
 		* `guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people())`):
@@ -59155,6 +65868,18 @@ var FogCityDriveCore = (function(exports) {
 			nearRecord = given == null ? null : typeof given === "string" ? JSON.parse(given) : given;
 			nearBodies = crowd && nearRecord ? createNearBodies(nearRecord, options.nearGame) : null;
 			return nearRecord?.bodies?.length ?? 0;
+		}
+		/**
+		* The boarding's record (tools/game-boarding.mjs gameBoarding, as an object or JSON text), or null
+		* for none: the fare's rider then shows only seated. Returns how many bodies it has (0 for none).
+		*/
+		function boardingRecord(given) {
+			boarding = given == null ? null : createSliceBoarding(typeof given === "string" ? JSON.parse(given) : given, { fileFor: (id) => RIDER_FILES[characterFor(id, RIDER_FILES.length)] });
+			return boarding?.bodies ?? 0;
+		}
+		/** The fare's rider's boarding after the last tick (core/boarding.mjs BOARDING_ROW), or none. */
+		function boardingPacked() {
+			return boarding ? Float64Array.from(boarding.packed(), (n) => finite(n)) : /* @__PURE__ */ new Float64Array(0);
 		}
 		function peoplePacked() {
 			const out = [];
@@ -59718,6 +66443,7 @@ var FogCityDriveCore = (function(exports) {
 			crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;
 			animals = crowd ? createAnimals(crowd) : null;
 			nearBodies = crowd && nearRecord ? createNearBodies(nearRecord, options.nearGame) : null;
+			boarding?.step(null, car, suspension);
 			if (crosswalksOf !== people) {
 				crosswalksOf = people;
 				crosswalksMade = people?.crosswalks && streets?.intersections ? people.crosswalks(streets.intersections) : null;
@@ -60199,6 +66925,7 @@ var FogCityDriveCore = (function(exports) {
 			streetWalkers?.frame(car);
 			if (crowd && animals) animals.pose(car, shyOf, DT);
 			if (crowd && nearBodies) stepNear();
+			if (boarding) boarding.step(shift && crowd ? shift.rider() : null, car, suspension, shift ? shift.door : 0);
 			const braking = input.brake > .03 || Math.abs(before.speed) >= .05 && before.speed * input.throttle < 0;
 			engine = stepPowertrain(engine, powertrainFor(null), car.speed, braking ? 0 : input.throttle, DT, {
 				wetness,
@@ -60813,7 +67540,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 36,
+				coreVersion: 37,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -60878,6 +67605,8 @@ var FogCityDriveCore = (function(exports) {
 			peoplePacked,
 			nearPeople,
 			nearPacked,
+			boardingRecord,
+			boardingPacked,
 			animalsPacked,
 			boatsPacked,
 			airTaxisPacked,
@@ -61042,6 +67771,10 @@ var FogCityDriveCore = (function(exports) {
 			/** The near bodies (core/near-bodies.mjs), or null: for the tests. */
 			get nearBodies() {
 				return nearBodies;
+			},
+			/** The boarding (core/boarding.mjs createSliceBoarding), or null without its record. */
+			get boarding() {
+				return boarding;
 			},
 			get suspension() {
 				return suspension;
@@ -61225,6 +67958,21 @@ var FogCityDriveCore = (function(exports) {
 			* its time and its weight, in the mixer's order. Someone here is not in peoplePoses.
 			*/
 			nearPoses: () => core.nearPacked(),
+			/**
+			* The fare's rider getting into and out of the cab as the game draws it, from the record (the
+			* text of scene.json boarding.file, tools/game-boarding.mjs; '' for none: the rider then shows
+			* only seated): the game's own boarding (waterfront/boarding) poses the body the game seats
+			* (drive-core.mjs boardingRecord). Returns how many bodies the record has.
+			*/
+			boarding: (text) => core.boardingRecord(text ? String(text) : null),
+			/**
+			* The boarding after the last tick (drive-core.mjs boardingPacked; core/boarding.mjs
+			* BOARDING_ROW): the body (its place in the record's bodies), the motion (1 board, 2 alight,
+			* 3 vault, 4 vault-out), its time (s), how many joints follow, then each joint of the rider's
+			* skin: position, turn (x, y, z, w) and scale in its parent's frame, the top joint in the cab's
+			* sprung body's frame. Empty while no one is getting in or out.
+			*/
+			boardingPose: () => core.boardingPacked(),
 			/**
 			* The promenade's animals after the last tick (drive-core.mjs animalsPacked, ANIMAL_ROW each):
 			* the dogs its dog walkers lead, then the pigeons of the Ferry Building's plaza, each kind all
@@ -61427,6 +68175,9 @@ var FogCityDriveCore = (function(exports) {
 	if (typeof globalThis.btoa !== "function") globalThis.btoa = btoa$1;
 	if (typeof globalThis.atob !== "function") globalThis.atob = atob$1;
 	//#endregion
+	exports.BOARDING_JOINT = BOARDING_JOINT;
+	exports.BOARDING_MODES = BOARDING_MODES;
+	exports.BOARDING_ROW = BOARDING_ROW;
 	exports.CORE_VERSION = CORE_VERSION;
 	exports.DRIVE_WEATHER = DRIVE_WEATHER;
 	exports.FARE_MARK = FARE_MARK;

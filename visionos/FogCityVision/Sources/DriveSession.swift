@@ -298,7 +298,7 @@ final class DriveSession {
             if let rider = manifest.rider {
                 let files = RiderBodies(scene: rider, dir: dir) { [weak self] entity in self?.lightFromSky(entity) }
                 riderBodies = files
-                let seated = CabRider(scene: rider, files: files, lookAbout: model.riderLooks)
+                let seated = CabRider(scene: rider, files: files, lookAbout: model.riderLooks, boards: model.boarding && manifest.boarding != nil)
                 body.addChild(seated.root)
                 cabRider = seated
             }
@@ -392,7 +392,15 @@ final class DriveSession {
                     say("the near bodies could not all be made (\(near.made) of \(scene.bodies.count)); everyone is drawn as a figure")
                 }
             }
-            let nearText = nearRecord, nearBodies = nearScene, nearDir = dir
+            // The fare's rider getting into and out of the cab as the game draws it (the scene's
+            // boarding record: the game's own waterfront/boarding in the core, on the body it seats);
+            // -boarding NO leaves the rider unseen between the kerb and the seat, as before it.
+            var boardingRecord: String?
+            if model.boarding, crowd != nil, cabRider != nil, let scene = manifest.boarding {
+                boardingRecord = try? String(contentsOf: dir.appendingPathComponent(scene.file), encoding: .utf8)
+                if boardingRecord == nil { say("could not read the boarding \(scene.file); the fare's rider shows only seated") }
+            }
+            let nearText = nearRecord, nearBodies = nearScene, nearDir = dir, boardingText = boardingRecord
             let runner = try DriveRunner(threaded: model.simThread) {
                 let core = try DriveCore(bundleURL: coreURL, sliceURL: sliceURL, traffic: withTraffic)
                 // (before the drive is set up: furnishing the street starts the drive again)
@@ -415,6 +423,8 @@ final class DriveSession {
                         say("could not read the near bodies' clips \(nearBodies.file): \(error); everyone is drawn as a figure")
                     }
                 }
+                // (the fare's rider getting in and out: posed by the core on a shift's ticks, drawn by CabRider)
+                if let boardingText, core.people > 0 { core.boarding(record: boardingText) }
                 loop.autodrive = autodrive
                 return loop
             }
@@ -1034,7 +1044,7 @@ final class DriveSession {
         fareMarks?.update(out.fareMark, style: runner.shift?.mark)
         streetcars?.update(out.streetcars, viewer: e)
         streetcars?.riders(out.streetcarRiders, poses: out.streetcars, viewer: e)
-        cabRider?.update(out.frame, dt: running ? dt : 0)
+        cabRider?.update(out.frame, dt: running ? dt : 0, boarding: out.boarding)
         showCab(out.frame)
         waterSplash?.update(out.frame)
         swingDoor(out.frame[.door])

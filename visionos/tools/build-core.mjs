@@ -16,6 +16,8 @@ export const REAL_THREE = Object.freeze([
   'visionos/core/near-bodies.mjs', 'src/render/crowd-humans.ts', 'src/render/player-body.ts', 'src/render/crowd-activities.ts',
   'src/render/human-feet.ts', 'src/render/renderer-warmup.ts', 'waterfront/promenade/glances.mjs',
   'node_modules/three/examples/jsm/utils/SkeletonUtils.js',
+  // (the fare's boarding: the game's own rig, IK and keyed poses on the bodies the game seats)
+  'visionos/core/boarding.mjs', 'waterfront/boarding/index.js', 'waterfront/boarding/pose.mjs',
 ]);
 export const REAL_THREE_NAMES = Object.freeze(['three', 'three/addons/utils/SkeletonUtils.js']);
 

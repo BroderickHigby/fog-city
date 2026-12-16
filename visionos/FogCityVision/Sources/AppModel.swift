@@ -119,6 +119,10 @@ final class AppModel {
     /// The fare's rider slowly looks about while seated, as the game's does (the body skinned, its
     /// head turned each frame); -riderLooks NO holds their first seated frame's pose.
     let riderLooks = UserDefaults.standard.object(forKey: "riderLooks") == nil || UserDefaults.standard.bool(forKey: "riderLooks")
+    /// The fare's rider is drawn getting into and out of the cab as the game draws it (its own
+    /// waterfront/boarding: to the curbside rear door, in, and out over the side at the drop);
+    /// -boarding NO leaves them unseen between the kerb and the seat.
+    let boarding = UserDefaults.standard.object(forKey: "boarding") == nil || UserDefaults.standard.bool(forKey: "boarding")
     /// The people nearest the cab are the game's skinned crowd bodies, their clips played as its
     /// PlayerBodies plays them (view.js's near tier: fourteen within 64 m); -nearPeople NO draws
     /// them as figures, as everyone further off is drawn.
