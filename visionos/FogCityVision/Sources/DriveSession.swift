@@ -385,6 +385,10 @@ final class DriveSession {
             if let files = manifest.audio.contact {
                 contact = ContactAudio(world: world, chassis: chassis, dir: dir, files: files, gainDb: model.contactGainDb)
             }
+            // the rear door's unlatch and shut, heard from the door
+            if let d = cabDoor, let sounds = d.door.sounds, let at = d.door.soundAt, at.count == 3 {
+                contact?.fitDoor(d.entity, at: SIMD3(Float(at[0]), Float(at[1]), Float(at[2])), dir: dir, files: sounds)
+            }
             if runner.plan.isRace { model.assist.moving = true }
             loaded = true
             model.phase = .driving
@@ -641,6 +645,7 @@ final class DriveSession {
             case "count": audio?.playChime(event.n ?? 1)
             case "go": audio?.playChime(0)
             case "sound": contact?.play(event, carY: out.frame[.y])
+            case "door": contact?.door(event)
             case "store": model.raceKept = runner.kept
             default: break
             }

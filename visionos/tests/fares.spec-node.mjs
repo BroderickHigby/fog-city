@@ -170,7 +170,11 @@ test('the cab the drive draws is the game\'s taxi, seats its rider and swings it
   const scene = JSON.parse(readFileSync(new URL('../FogCityVision/Resources/Scene/embarcadero/scene.json', import.meta.url), 'utf8'));
   assert.equal(scene.cab.source, CAB_MODEL);
   const doorNode = mine.nodes.find((n) => n.name === 'door_RR');
-  assert.deepEqual(scene.cab.door, { node: 'door_RR', hingeAxis: [0, 1, 0], openAngle: doorNode.extras.openAngle, source: 'waterfront/vehicle.js' });
+  // (with the sounds street-audio.js plays for it: door-sounds.spec-node.mjs)
+  const { sounds, soundAt, ...hinge } = scene.cab.door;
+  assert.deepEqual(hinge, { node: 'door_RR', hingeAxis: [0, 1, 0], openAngle: doorNode.extras.openAngle, source: 'waterfront/vehicle.js' });
+  assert.deepEqual(Object.keys(sounds), ['unlatch', 'shut']);
+  assert.equal(soundAt.length, 3);
   assert.ok(!doorNode.rotation && !doorNode.scale && !doorNode.matrix && doorNode.translation);
   // (the people's crowd was made for its seats: main.js `convertible: cab.vaultEntry, vaultExit: cab.vaultExit`)
   assert.equal(record.source.made.convertible, false);
@@ -632,7 +636,7 @@ test('a slow cruise is late at the game\'s price, and a second shift takes up th
   assert.deepEqual(fresh.shiftInfo().wallet, { cents: 0, rides: 0 });
 });
 
-test('on empty pavements the rides run without a rider drawn, as the game\'s do without its crowd; a shift needs the street\'s traffic; a new drive ends it', () => {
+test('on empty pavements the rides run without a rider drawn and the door is heard shut, as the game\'s do without its crowd; a shift needs the street\'s traffic; a new drive ends it', () => {
   const core = shiftCore({ furnish: false, people: false });
   // (no crowd: main.js gives the markers their stand-in rider, shown at the pickup)
   const game = gameMarkers(core, true);
@@ -642,7 +646,11 @@ test('on empty pavements the rides run without a rider drawn, as the game\'s do 
     f = core.stepAssist({ cruise: GAME_PACE });
     assert.equal(f.rider, RIDER_STATES.none);
     assert.deepEqual(core.peoplePacked(), []);
-    for (const e of core.takeEvents()) if (e.type === 'fare') phases.push(e.phase);
+    for (const e of core.takeEvents()) {
+      if (e.type === 'fare') phases.push(e.phase);
+      // (no rider works the door: main.js plays it shut as the ride is taken on and as it ends)
+      if (e.type === 'door') phases.push(`door ${e.event}`);
+    }
     if (tick % 5 === 0) {
       for (const d of game.differ(f)) if (problems.length < 8) problems.push(`tick ${f.tick}: markers.js: ${d}`);
       compared++;
@@ -651,7 +659,7 @@ test('on empty pavements the rides run without a rider drawn, as the game\'s do 
   }
   assert.deepEqual(problems, []);
   assert.ok(standIn > 20 && compared > standIn, `the stand-in rider at the pickup on ${standIn} of ${compared} ticks compared`);
-  assert.deepEqual(phases, ['booked', 'aboard', 'arrived', 'paid']);
+  assert.deepEqual(phases, ['booked', 'door shut', 'aboard', 'door shut', 'arrived', 'paid']);
   assert.ok(f.shiftCents > 1250);
   // (a shift's frame fields are zero outside one)
   core.reset();

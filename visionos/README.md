@@ -195,6 +195,14 @@ Only rendering, head tracking, comfort and native input live in Swift.
   plays the game's own recipe (`voices.js`) into an offline audio context in headless Chromium,
   once for each of the five steps of the strike's speed the recipe hears, and the clips are
   committed in `FogCityVision/Resources/ContactSynth/`; the core names the one for the speed.
+  The taxi's rear door is heard the same way: the game's `street-audio.js` plays its
+  door-close recording quick, soft and dulled as the latch gives and slower and fuller as the
+  door shuts, each through a lowpass of its own, which a RealityKit playback controller does
+  not have. `tools/capture-door-sounds.mjs` has the game's own street audio play both into an
+  offline audio context in headless Chromium (before the game's pan to the right: the headset
+  hears them from the door's panel, and they swing with it), and the clips are committed in
+  `FogCityVision/Resources/DoorSounds/` with the numbers the game's player was given; the
+  core's "door" events, as `main.js` calls `streetAudio.passenger`, name the one to play.
   Launch option `-contactGainDb -6` plays all of it that much quieter.
 - **Lamp posts, bollards, bins and benches.** Along the course the street's furnishings are
   the game's own and do what the game's do. A lamp post stops a slow cab and goes over under
@@ -492,7 +500,8 @@ Only rendering, head tracking, comfort and native input live in Swift.
   test holds the two together, with JPEG and PNG maps rather than WebP; 162,223 triangles and
   eight 2048-pixel maps, 14 MB as `cab.fcm`). Its rider walks to the rear right door, which
   unlatches, swings open and shuts behind them as `vehicle.js` swings it (the frame's `door`
-  times the door's open angle about its hinge, `SceneManifest.Cab.Door`), sits behind the
+  times the door's open angle about its hinge, `SceneManifest.Cab.Door`) and as the game's
+  street audio sounds it (heard from the door), sits behind the
   empty front passenger seat, and vaults out over the side at the drop with the door shut.
   While the rider is aboard they sit in the cab's rear curbside seat,
   in the body the game seats for their id (`waterfront/occupants`: one of its 13 Microsoft
@@ -537,6 +546,7 @@ node visionos/tools/export-people.mjs         # make the pavements' people again
 node visionos/tools/export-reference.mjs      # re-record the reference drives, race and taxi shift the Swift tests replay
 node visionos/tools/capture-race-art.mjs      # re-capture the bottle's atlas and the finish banner after the game's drawing code changes (headless Chromium, a few seconds)
 node visionos/tools/capture-contact-synth.mjs # re-render the sign's knock after the game's voices.js changes (headless Chromium, 2 s)
+node visionos/tools/capture-door-sounds.mjs   # re-render the taxi door's unlatch and shut after the game's street-audio.js or its door clip changes (headless Chromium, 2 s)
 node visionos/tools/export-scene.mjs          # export the scene the app draws, the people's figures with it (about 20 s)
 node visionos/tools/capture-drawn-road.mjs    # re-record the web game's drawn road heights after its ground or road drawing changes (headless Chromium, about 5 min)
 pnpm test:visionos                            # Node checks (about 2 min)
@@ -753,7 +763,11 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     taxi (the source and the copy the browser loads one model), seats its rider and names
     its door as `vehicle.js` does, and the people are made for it; each rider in by the rear
     door, unlatched and shut once each, open only while they get in, the board and the vault
-    out each the game's length; the dispatch over the course's
+    out each the game's length (and on empty pavements the door heard shut as the ride is
+    taken on and as it ends, as the game's is without its crowd); the door's sounds
+    (`door-sounds.spec-node.mjs`) the game's street audio's, rendered with the gain, rate,
+    lowpass and pan its passenger lines give its player, heard from the middle of the door's
+    panel; the dispatch over the course's
     streets books the slice's rides as on the whole city; a whole guided shift (riders picked
     up and set down at their stops, every ride paid in full, every stop clear of the kerb's
     cars, the rider first in sight with their own look, the marks and chevrons the game's,
@@ -852,7 +866,7 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   same shift in Node (29 samples, and 12 on empty pavements with the stand-in rider: within
   2 mm and a hundred-thousandth, opacities to 1e-12), the scene's marker shapes the game's;
   the rear door swung as `vehicle.js` swings it, open only while the rider gets in and
-  unlatched and shut once each; the rider seated in the cab (13 bodies, each within the curbside seat, a body for
+  unlatched and shut once each, its two sounds short mono clips heard from its panel; the rider seated in the cab (13 bodies, each within the curbside seat, a body for
   every look; the reference shift's frames show the rider's own body only while aboard,
   two riders in turn); and what a booking costs a tick (also with the JIT off).
 - **Hosted Apple silicon Mac** (macOS 26 or 15, no signing)
@@ -1143,7 +1157,8 @@ The cloud cannot measure or judge these:
     through the door; here the walker goes as the door opens and the seated body comes when
     it has shut), and vault out at the drop; say whether the seated rider sits right in the
     seat when you look over your shoulder (scale, nothing through the seat, door or
-    backrest), whether the door swings about its hinge without a gap, whether loading their body (1 to 1.6 MB, when the ride
+    backrest), whether the door swings about its hinge without a gap and is heard from the
+    door as it unlatches and shuts (and not too loud or soft beside the kerb strikes), whether loading their body (1 to 1.6 MB, when the ride
     is booked) hitches the drive, whether the rider can be picked out among the others, and whether stopping beside them by hand is easy with look and pinch
     and with a controller. The dashboard has the game's words (the way to the stop and the
     turn before it, the rider's line, the trip meter, the shift's total) and the fare button
@@ -1307,9 +1322,7 @@ lighting, and the city beyond about 1.1 km of the route (only the landmarks stan
 Taxi shifts, as far as they go: the stop's column of light is blended where the game adds its
 glow; the seated rider holds the first seated frame's pose (the game's slowly looks about)
 and appears only once the rider is in: while the door swings no one is seen getting in (the
-game walks that same body in through the door and out over the side: `waterfront/boarding`), and no one waves while hailing; the
-door makes no sound (the game's `street-audio.js` plays its door clip filtered at the unlatch
-and the shut); the game's seated driver is not drawn (the headset's wearer is the driver); a
+game walks that same body in through the door and out over the side: `waterfront/boarding`), and no one waves while hailing; the game's seated driver is not drawn (the headset's wearer is the driver); a
 dispatched rider on empty pavements (`-people NO`) is never drawn, as the game's are not
 without its crowd. Only rides over the course's streets
 are booked: the game's ride on to Golden Gate Park after its opening race (`marina-fare.mjs`,

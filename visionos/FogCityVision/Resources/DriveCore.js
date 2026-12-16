@@ -30599,6 +30599,10 @@ var FogCityDriveCore = (function(exports) {
 			if (tour) fare = creditTrafficStop(fare, waitingFor, car.speed);
 			const aboard = rider()?.state === "boarded";
 			fare = updateFare(scoreRide(fare, before, advanced), car, DT, waitingFor !== null, !crowd() || aboard, aboard);
+			if (!crowd() && (was === "pickup" && fare?.phase === "drop" || was === "drop" && fare?.phase === "complete")) events.push({
+				type: "door",
+				event: "shut"
+			});
 			if (was === "pickup" && fare?.phase === "drop") events.push({
 				type: "fare",
 				phase: "aboard",

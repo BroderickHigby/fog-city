@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "dac0d3998a971747"
  },
- "sceneVersion": "807c985040b11997",
+ "sceneVersion": "f76a01e291bedaa9",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -368,7 +368,16 @@
     0
    ],
    "openAngle": 1.1868238913561442,
-   "source": "waterfront/vehicle.js"
+   "source": "waterfront/vehicle.js",
+   "sounds": {
+    "unlatch": "audio/door/door-unlatch.wav",
+    "shut": "audio/door/door-shut.wav"
+   },
+   "soundAt": [
+    -0.094,
+    0.399,
+    0.425
+   ]
   },
   "wheelbaseM": 2.7,
   "steeringWheel": {
@@ -20086,6 +20095,8 @@
   "rider-Male_Adult_08.fcm": "84da73a5efe304788da33d3964f8f761fc4b8ab487a4467ffbc9f49c99c94ab3",
   "rider-Male_Adult_12.fcm": "f10ffc8a3d733da6ff8f187bac71a63b512cc747e9cb380175311e7aeb5490fd",
   "rider-Female_Adult_02.fcm": "faa97bfd65a612fb293a67a87c80d69171f434d84b33d6f668932f0ec082be58",
-  "rider-Male_Adult_03.fcm": "022a78212615532ed4c46f1ba3d9114813e08cb3be3a0b1bc075ac96b1343f08"
+  "rider-Male_Adult_03.fcm": "022a78212615532ed4c46f1ba3d9114813e08cb3be3a0b1bc075ac96b1343f08",
+  "audio/door/door-unlatch.wav": "c0a9cf1f2712beb0e6ddf8a67b4f3b6e4d5ff15a0d07eb63fb12e63106372b34",
+  "audio/door/door-shut.wav": "0b2b46e744859dc58e501a70c9cd20c221143f5c3bb80da6e0cda6a82351b06a"
  }
 }

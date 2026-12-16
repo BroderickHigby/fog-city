@@ -134,6 +134,11 @@ public struct SceneManifest: Decodable {
             public var node: String
             public var hingeAxis: [Double]
             public var openAngle: Double
+            /// The door's sounds by its events (a "door" event's `event`: unlatch, shut): files the
+            /// game's street audio rendered (capture-door-sounds.mjs), to play as they are.
+            public var sounds: [String: String]?
+            /// Where they are heard: the middle of the door's panel, in the door's own frame.
+            public var soundAt: [Double]?
             /// The door's turn at `fraction` (the frame's door: 0 shut ... 1 open) after its node's own
             /// place: vehicle.js's `door.rotation.y = door.userData.openAngle * doorFraction`.
             public func turn(at fraction: Double) -> simd_quatf {

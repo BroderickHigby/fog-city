@@ -1415,7 +1415,14 @@ test('the taxi shift still books, drives, settles and words a fare as main.js, i
     'if (tour) fare = creditTrafficStop(fare, waitingFor, car.speed);',
     "const aboard = rider()?.state === 'boarded';",
     'fare = updateFare(scoreRide(fare, before, advanced), car, DT, waitingFor !== null, !crowd() || aboard, aboard);',
+    "if (!crowd() && ((was === 'pickup' && fare?.phase === 'drop') || (was === 'drop' && fare?.phase === 'complete'))) events.push({ type: 'door', event: 'shut' });",
   ], 'fare-session.mjs, a tick');
+  // (with no crowd the door is heard shut as the ride is taken on and as it ends, before the next tick's door)
+  inOrder(main, [
+    'previousPhase = fare?.phase;',
+    "promenade?.passenger()?.state === 'boarded',",
+    "!promenade &&\n      ((previousPhase === 'pickup' && fare?.phase === 'drop') ||\n        (previousPhase === 'drop' && fare?.phase === 'complete'))\n    )\n      streetAudio?.passenger();",
+  ], 'main.js step, the door with no crowd');
   has(main, "promenade.passenger()?.state === 'boarded',\n      promenade?.passenger()?.state === 'boarded',");
   assert.deepEqual([FARES.armSpeed, FARES.pullOverM, FARES.pullOverSpeed, FARES.dwellS, FARES.afterSettle, FARES.retry], [2.2, 5.4, 0.45, 0.85, 120, 60]);
   inOrder(core, [

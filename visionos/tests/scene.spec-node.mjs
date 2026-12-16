@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { readDoorSounds } from '../tools/capture-door-sounds.mjs';
 import { exportScene, SCENE_DIR, SCENE_FORMAT, CITY_CHUNK_M, CITY_DRAW_M, CITY_DETAIL_M, CITY_LAYERS } from '../tools/export-scene.mjs';
 import { readFCMesh } from '../tools/fcmesh.mjs';
 import { createBridge } from '../core/bridge.mjs';
@@ -152,6 +153,15 @@ test("the headset's eyes are where the game's own seated driver has theirs, behi
   assert.ok(Math.abs(x - cabCabin().driver.seatX) < 0.01, `across the driver's seat: ${x}`);
   const wheel = cab.steeringWheel.pivot;
   assert.ok(y > wheel[1] + 0.15 && y < 1.54 - 0.15 && z > wheel[2] + 0.3 && z < wheel[2] + 0.6, `driver's eye ${cab.eye}, the wheel's hub ${wheel}`);
+});
+
+test("the rear door's sounds go with the scene, the clips the game's street audio rendered", () => {
+  const { record, files } = readDoorSounds();
+  for (const [event, file] of Object.entries(fresh.scene.cab.door.sounds)) {
+    assert.ok(fresh.files.has(file), file);
+    assert.ok(fresh.files.get(file).equals(files.get(`door-${event}`)), file);
+    assert.equal(fresh.scene.cab.door.sounds[record.clips[`door-${event}`].event], file);
+  }
 });
 
 test("the sky is the game's baked clear sky, read from the iOS assets by reference", () => {

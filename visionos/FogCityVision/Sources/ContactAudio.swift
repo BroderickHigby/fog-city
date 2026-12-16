@@ -22,11 +22,17 @@ final class ContactAudio {
     private var scrapeQuiet = 0.0
     /// Clips started so far, by id (the unattended run's log says how many).
     private(set) var played: [String: Int] = [:]
+    /// The level of all of it (init's gainDb).
+    private let level: Double
+    /// On the cab's rear door, where its sounds are heard (fitDoor), and its clips by the door's event.
+    private var doorEmitter: Entity?
+    private var doorClips: [String: AudioFileResource] = [:]
 
     /// `files`: clip id -> file under `dir` (SceneManifest.audio.contact). `gainDb`: the level of all
     /// of it against the recordings as they are (0 or less).
     init(world: Entity, chassis: Entity, dir: URL, files: [String: String], gainDb: Double) {
         let level = min(0, gainDb)
+        self.level = level
         var made: [Entity] = []
         for i in 0..<8 {
             let emitter = Entity()
@@ -47,8 +53,34 @@ final class ContactAudio {
         }
     }
 
-    /// The clips that loaded (the scene names twelve).
-    var loaded: Int { clips.count }
+    /// The clips that loaded (the scene names twelve), and the door's (two).
+    var loaded: Int { clips.count + doorClips.count }
+
+    /// The cab's rear door: its sounds (SceneManifest.Cab.Door.sounds, a file under `dir` by the door's
+    /// event) are heard from `at` in the door's own frame, so they swing with it and stay at the cab's
+    /// side when the head turns.
+    func fitDoor(_ door: Entity, at: SIMD3<Float>, dir: URL, files: [String: String]) {
+        let emitter = Entity()
+        emitter.name = "door-sound"
+        emitter.position = at
+        emitter.components.set(SpatialAudioComponent(gain: level))
+        door.addChild(emitter)
+        doorEmitter = emitter
+        for (event, file) in files {
+            let configuration = AudioFileResource.Configuration(loadingStrategy: .preload, shouldLoop: false, normalization: nil)
+            doorClips[event] = try? AudioFileResource.load(contentsOf: dir.appendingPathComponent(file), withName: "door-\(event)", configuration: configuration)
+        }
+    }
+
+    /// A "door" event (the rider's door unlatching or shutting): its clip as the game's street audio
+    /// rendered it, its gain, rate and lowpass already in it, so it plays as it is.
+    func door(_ event: DriveEvent) {
+        guard let name = event.event, let emitter = doorEmitter, let clip = doorClips[name] else { return }
+        let controller = emitter.prepareAudio(clip)
+        controller.gain = 0
+        played["door-\(name)", default: 0] += 1
+        controller.play()
+    }
 
     /// A "sound" event: its clips, from where it happened. `carY`: the road under the car (FrameField.y).
     func play(_ event: DriveEvent, carY: Double) {

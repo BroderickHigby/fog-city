@@ -277,6 +277,9 @@ export function createFareSession(host, options = {}) {
     if (tour) fare = creditTrafficStop(fare, waitingFor, car.speed);
     const aboard = rider()?.state === 'boarded';
     fare = updateFare(scoreRide(fare, before, advanced), car, DT, waitingFor !== null, !crowd() || aboard, aboard);
+    // (main.js: with no crowd there is no rider to work the door, and the game plays it shut as the
+    // ride is taken on and as it ends: `streetAudio?.passenger();`)
+    if (!crowd() && ((was === 'pickup' && fare?.phase === 'drop') || (was === 'drop' && fare?.phase === 'complete'))) events.push({ type: 'door', event: 'shut' });
     if (was === 'pickup' && fare?.phase === 'drop') events.push({ type: 'fare', phase: 'aboard', trip: fare.tripId, left: fare.left });
     if (was === 'drop' && fare?.phase === 'complete') events.push({ type: 'fare', phase: 'arrived', trip: fare.tripId, depleted: !!fare.depleted });
   }

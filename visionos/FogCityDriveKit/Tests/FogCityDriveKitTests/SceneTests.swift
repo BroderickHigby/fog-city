@@ -47,6 +47,28 @@ final class SceneTests: XCTestCase {
         XCTAssertEqual(door.openAngle, 1.1868, accuracy: 1e-4)
         let cab = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(scene.cab.file))
         XCTAssertTrue(cab.header.nodes.contains { $0.name == door.node })
+        // its sounds as the game's street audio rendered them (capture-door-sounds.mjs): short mono
+        // WAVs for the headset to place, heard from the middle of the door's panel
+        let sounds = try XCTUnwrap(door.sounds)
+        XCTAssertEqual(Set(sounds.keys), ["unlatch", "shut"])
+        for (event, file) in sounds {
+            let data = try Data(contentsOf: Paths.scene.appendingPathComponent(file))
+            XCTAssertGreaterThan(data.count, 44, event)
+            XCTAssertEqual(String(decoding: data.prefix(4), as: UTF8.self), "RIFF", event)
+            let word: (Int) -> Int = { Int(data[$0]) | Int(data[$0 + 1]) << 8 }
+            let long: (Int) -> Int = { word($0) | word($0 + 2) << 16 }
+            XCTAssertEqual(word(20), 1, "\(event): PCM")
+            XCTAssertEqual(word(22), 1, "\(event): mono")
+            XCTAssertEqual(long(24), 48000, event)
+            XCTAssertEqual(word(34), 16, event)
+            let seconds = Double(long(40)) / 2 / 48000
+            XCTAssertGreaterThan(seconds, 0.1, event)
+            XCTAssertLessThan(seconds, 0.7, event)
+        }
+        let at = try XCTUnwrap(door.soundAt)
+        XCTAssertEqual(at.count, 3)
+        XCTAssertGreaterThan(at[1], 0.3)
+        XCTAssertLessThan(at[1], 0.5)
         XCTAssertEqual(scene.landmarks.contains { $0.id == "ferry-building" }, true)
     }
 

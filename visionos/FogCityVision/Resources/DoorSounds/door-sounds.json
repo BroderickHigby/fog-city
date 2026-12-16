@@ -1,0 +1,63 @@
+{
+ "format": "fog-city-vision-door-sounds",
+ "formatVersion": 1,
+ "inputs": {
+  "waterfront/street-audio.js": "ed90fd8dc03d922fe7d557c416b2c48ca2b1f677fef55e2ed3eb69d98fc48836",
+  "public/audio/door-close.mp3": "62129c62afebde14d5c8ee6dc6abb9701a6e69e6d89b2a6e3f4cd90f11d56ef5",
+  "render": "3875a80a7368dc66021294c4b74621afdd113e13d8f55355bcab48556c3b01a9",
+  "visionos/tools/capture-door-sounds.mjs": "450d0dcd6b597e936c1d2bde3b4ff7f6dde27d72237a4216163144a44e03fd6c",
+  "visionos/tools/door-sounds-entry.mjs": "b50089bcd45ff9378f5456ef544f22c249bc2a6383688b9c448d3fd1d867f7ca"
+ },
+ "source": "waterfront/street-audio.js passenger(event)",
+ "rendered": {
+  "channels": "mono, before the pan",
+  "rate": 48000,
+  "bus": 1
+ },
+ "clips": {
+  "door-unlatch": {
+   "file": "door-unlatch.wav",
+   "event": "unlatch",
+   "asked": {
+    "clip": "door-close",
+    "gain": 0.075,
+    "rate": 2.45,
+    "filter": "lowpass",
+    "cutoff": 3600,
+    "pan": 0.4,
+    "clipSeconds": 0.5485625
+   },
+   "sha256": "c0a9cf1f2712beb0e6ddf8a67b4f3b6e4d5ff15a0d07eb63fb12e63106372b34",
+   "bytes": 20374,
+   "rate": 48000,
+   "seconds": 0.21177,
+   "peak": 0.04645,
+   "rms": 0.00796,
+   "firstTenth": 0.99815
+  },
+  "door-shut": {
+   "file": "door-shut.wav",
+   "event": "shut",
+   "asked": {
+    "clip": "door-close",
+    "gain": 0.26,
+    "rate": 0.96,
+    "filter": "lowpass",
+    "cutoff": 1800,
+    "pan": 0.4,
+    "clipSeconds": 0.5485625
+   },
+   "sha256": "0b2b46e744859dc58e501a70c9cd20c221143f5c3bb80da6e0cda6a82351b06a",
+   "bytes": 52110,
+   "rate": 48000,
+   "seconds": 0.54235,
+   "peak": 0.16083,
+   "rms": 0.02755,
+   "firstTenth": 0.86495
+  }
+ },
+ "capturedWith": {
+  "browser": "chromium 158.0.8127.88",
+  "platform": "linux"
+ }
+}

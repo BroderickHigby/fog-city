@@ -38,6 +38,7 @@ import { drapePavement } from '../../src/render/pavement-drape.ts';
 import { bottleGeometry, BOTTLE } from '../../waterfront/race/pickups-view.js';
 import { readRaceArt } from './capture-race-art.mjs';
 import { readContactSynth } from './capture-contact-synth.mjs';
+import { readDoorSounds, DOOR_EVENTS, doorClip } from './capture-door-sounds.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
 import { parkedFinish } from '../../waterfront/parked-detail.mjs';
 import { EV_BASES, FLEET_TIER_FILES } from '../../waterfront/fleet-tiers.mjs';
@@ -977,10 +978,30 @@ function placement(l) {
  * fraction. The node is a hinge's place and no turn of its own (a test holds that), so the app's
  * turn about the hinge's axis after the node's own place is three.js's rotation.y.
  */
-function cabDoor(cab, cabin) {
+function cabDoor(cab, cabin, files) {
   const node = cab.nodes.find((n) => n.name === cabDoorNode(cabin));
   if (!node?.extras?.hingeAxis || !Number.isFinite(node.extras.openAngle)) return null;
-  return { node: node.name, hingeAxis: node.extras.hingeAxis, openAngle: node.extras.openAngle, source: 'waterfront/vehicle.js' };
+  // Its sounds as the game's street audio plays them for the door's events (capture-door-sounds.mjs),
+  // heard from the middle of the door's panel, in the door's own frame (it swings with the door).
+  const doorSounds = readDoorSounds();
+  if (!doorSounds) throw new Error('no door sounds: run node visionos/tools/capture-door-sounds.mjs');
+  const sounds = {};
+  for (const event of DOOR_EVENTS) {
+    const clip = doorClip(event), bytes = doorSounds.files.get(clip);
+    if (!bytes) throw new Error(`no rendered clip for the door's ${event}: run node visionos/tools/capture-door-sounds.mjs`);
+    const file = `audio/door/${doorSounds.record.clips[clip].file}`;
+    files.set(file, bytes);
+    sounds[event] = file;
+  }
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const part of node.parts) for (let i = 0; i < part.positions.length; i += 3) for (let k = 0; k < 3; k++) {
+    lo[k] = Math.min(lo[k], part.positions[i + k]); hi[k] = Math.max(hi[k], part.positions[i + k]);
+  }
+  if (!lo.every(Number.isFinite)) throw new Error(`the cab's ${node.name} has no panel to be heard from`);
+  return {
+    node: node.name, hingeAxis: node.extras.hingeAxis, openAngle: node.extras.openAngle, source: 'waterfront/vehicle.js',
+    sounds, soundAt: lo.map((v, k) => round((v + hi[k]) / 2, 3)),
+  };
 }
 
 export async function exportScene(id = 'embarcadero') {
@@ -1224,6 +1245,8 @@ export async function exportScene(id = 'embarcadero') {
   const world = restoreWorld(slice);
   const props = slice.props.map((p) => ({ id: p.id, kind: p.kind, x: p.x, y: round(meshGroundHeight(world, p.x, p.z) ?? 0, 3), z: p.z, ...(p.height ? { height: p.height } : {}) }));
   const preset = PRESETS[DRIVE_WEATHER];
+  // The rear door the rider's boarding swings, and its sounds
+  const door = cabDoor(cab, cabNode.extras.cabin, files);
   const hashes = Object.fromEntries([...files.entries()].map(([name, bytes]) => [name, sha256(bytes)]));
   const scene = {
     format: SCENE_FORMAT,
@@ -1238,7 +1261,7 @@ export async function exportScene(id = 'embarcadero') {
       eye: driverEyes.eye.map((v) => round(v, 4)),
       eyes: { source: 'waterfront/occupants', right: driverEyes.right.map((v) => round(v, 4)), left: driverEyes.left.map((v) => round(v, 4)) },
       cabin: cabNode.extras.cabin,
-      door: cabDoor(cab, cabNode.extras.cabin),
+      door,
       lengthM: cabNode.extras.lengthM, wheelbaseM: cabNode.extras.wheelbaseM,
       steeringWheel: cab.nodes.find((n) => n.name === 'steering_wheel')?.extras ?? null,
       wheels: cab.nodes.filter((n) => /^wheel_/.test(n.name)).map(wheelNode),
