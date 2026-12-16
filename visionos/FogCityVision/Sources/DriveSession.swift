@@ -150,6 +150,8 @@ final class DriveSession {
     private var cityCulling: SceneryCulling?
     private var roadChunks: [Entity] = []
     private var roadCulling: SceneryCulling?
+    /// The side streets' kerbs (Scene side-curbs.fcm), drawn chunk by chunk as the core's stream has them up.
+    private var sideCurbs: SideCurbs?
     private var cullClock: Double = 1
     /// Unattended runs (the cloud simulator check) read a line every five seconds: progress and frame times.
     private var logClock: Double = 0
@@ -196,6 +198,17 @@ final class DriveSession {
                 if let reach = manifest.city.detailM {
                     roadChunks = roads.map { $0.0 }
                     roadCulling = SceneryCulling(centres: roads.map { $0.1.centre }, chunkM: size, radius: reach)
+                }
+            }
+            // The side streets' kerbs, drawn where the game's stream of them is up round the cab
+            // (optional: a scene exported before them has none, and the tyres feel the core's alone)
+            if let entry = manifest.sideCurbs {
+                do {
+                    let kerbs = try SideCurbs(file: FCMeshFile(contentsOf: dir.appendingPathComponent(entry.file)), builder: builder)
+                    world.addChild(kerbs.root)
+                    sideCurbs = kerbs
+                } catch {
+                    say("no side-street kerbs: \(error)")
                 }
             }
             await Task.yield()
@@ -463,7 +476,7 @@ final class DriveSession {
             model.phase = .driving
             model.status = ""
             loadingCard?.isEnabled = false
-            say("loaded \(builder.stats.meshes) meshes, \(builder.stats.triangles) triangles, \(builder.stats.textures) textures, \(manifest.props.count) props (\(drawnProps.count) drawn as the game's own, \(built.byID.count) stand-ins), \(furnished) street furnishings, \(held.count) things able to fall or slide, \(parked?.count ?? 0) parked cars from \(parked?.files ?? 0) models, \(kerb?.count ?? 0) kerb cars in the scenery (\(courseKerb.count) meshes of them on the race's course; the nearest \(kerbWhole?.most ?? 0) whole from \(kerbWhole?.files ?? 0) models), \(traffic?.count ?? 0) traffic cars from \(traffic?.files ?? 0) models, \(contact?.loaded ?? 0) contact sounds, \(footsteps?.loaded ?? 0) footstep sounds; the game's code runs \(runner.threaded ? "on its own thread" : "inside the frame")")
+            say("loaded \(builder.stats.meshes) meshes, \(builder.stats.triangles) triangles, \(builder.stats.textures) textures, \(manifest.props.count) props (\(drawnProps.count) drawn as the game's own, \(built.byID.count) stand-ins), \(furnished) street furnishings, \(held.count) things able to fall or slide, \(parked?.count ?? 0) parked cars from \(parked?.files ?? 0) models, \(kerb?.count ?? 0) kerb cars in the scenery (\(courseKerb.count) meshes of them on the race's course; the nearest \(kerbWhole?.most ?? 0) whole from \(kerbWhole?.files ?? 0) models), \(traffic?.count ?? 0) traffic cars from \(traffic?.files ?? 0) models, \(sideCurbs?.count ?? 0) chunks of side-street kerbs, \(contact?.loaded ?? 0) contact sounds, \(footsteps?.loaded ?? 0) footstep sounds; the game's code runs \(runner.threaded ? "on its own thread" : "inside the frame")")
         } catch {
             model.status = "Could not load the drive: \(error)"
             say("load failed: \(error)")
@@ -816,6 +829,7 @@ final class DriveSession {
         topple(out.events.filter { $0.type == "topple" })
         knock(out.events.filter { $0.type == "knock" })
         parked?.apply(out.events)
+        sideCurbs?.apply(out.events)
         shoveKerb(out.events)
         placeCones(out.events)
         for event in out.events {
@@ -911,7 +925,7 @@ final class DriveSession {
             let ticks = "; \(work.ticks) ticks, median \(one(work.tickMedian)) ms, p95 \(one(work.tickP95)) ms, worst \(one(work.tickWorst)) ms"
                 + (runner.threaded ? ", \(work.starved) of \(work.frames) frames held, drawn \(one(work.lag)) ms behind, a tick up to \(one(work.late)) ms after its time, \(work.stalls) waits for the display, \(work.drops) drops" : ", inside the frame")
             let clipsPlayed = contact?.played.values.reduce(0, +) ?? 0
-            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(footsteps?.played ?? 0) footsteps, \(parked?.shown ?? 0) parked cars in view, \(kerbWhole?.shown ?? 0) kerb cars whole, \(traffic?.shown ?? 0) traffic cars in sight, \(people?.shown ?? 0) people in sight (\(people?.meshes ?? 0) figure frames made so far)\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
+            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(footsteps?.played ?? 0) footsteps, \(parked?.shown ?? 0) parked cars in view, \(kerbWhole?.shown ?? 0) kerb cars whole, \(sideCurbs?.shown ?? 0) chunks of side-street kerbs up, \(traffic?.shown ?? 0) traffic cars in sight, \(people?.shown ?? 0) people in sight (\(people?.meshes ?? 0) figure frames made so far)\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
         }
     }
 

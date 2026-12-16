@@ -546,6 +546,22 @@ public struct SceneManifest: Decodable {
         public var streetcar: InCars?
     }
     public var rider: Rider?
+    /// The side streets' kerbs (export-scene.mjs exportSideCurbs): one node a chunk of the game's
+    /// stream with strips (waterfront/neighborhood-curbs.mjs, `chunkM` squares), named by the game's
+    /// key "cx,cz", for every chunk the stream can put up while the cab is near the course (within
+    /// `reachM` of it). A node is drawn while the core's stream has its chunk up (SideCurbView).
+    public struct SideCurbs: Decodable {
+        public var file: String
+        public var source: String
+        public var chunkM: Double
+        public var reachM: Double
+        /// Chunks within reach, and those of them with strips (the file's nodes).
+        public var chunks: Int
+        public var drawn: Int
+        public var strips: Int
+    }
+    /// Nil in a scene exported before the side streets' kerbs.
+    public var sideCurbs: SideCurbs?
     public var parked: Parked?
     public var kerb: Kerb?
     public var traffic: Traffic?

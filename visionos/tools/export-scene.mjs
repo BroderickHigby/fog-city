@@ -29,6 +29,9 @@ import { meshGroundHeight, heightOnField } from '../../src/sim/world.ts';
 import { loadWorld } from '../../waterfront/world.mjs';
 import { buildMarkingMeshes, decodeJunction } from '../../src/render/street-markings.ts';
 import { curbGeometry, CURB_COLORS } from '../../waterfront/curbs.mjs';
+import { createNeighborhoodCurbs, NEIGHBORHOOD_DEFAULTS, CHUNK_M as SIDE_CHUNK_M } from '../../waterfront/neighborhood-curbs.mjs';
+import { curbRoads } from '../../waterfront/presidio-frontages/site.mjs';
+import { COURSE } from '../../waterfront/race/course.mjs';
 import { createDriveCore, CONTACT_CLIPS, SYNTH_CLIPS, HORN, CONES, DRIVE_WEATHER, KERB_WHOLE, TRAFFIC_LAMPS, FARE_RIDER_IDS } from '../core/drive-core.mjs';
 import { addRoadMarkings } from '../../waterfront/markings.js';
 import { clipStripes } from '../../waterfront/embarcadero/markings.js';
@@ -297,6 +300,50 @@ function byChunk(layer, parts, keep = () => true) {
     name,
     parts: [...mats.entries()].sort(([a], [b]) => a - b).map(([material, { seen, ...p }]) => ({ material, ...p })),
   }));
+}
+
+/** The kerb stone's three colours (curbs.mjs CURB_COLORS), linear. */
+function curbStone() {
+  const lin = (hex) => { const v = parseInt(hex.slice(1), 16); return [16, 8, 0].map((k) => ((v >> k) & 255) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); };
+  return Object.fromEntries(Object.entries(CURB_COLORS).map(([k, hex]) => [k, lin(hex)]));
+}
+
+/**
+ * Kerbs and sidewalk slabs as the web game draws them (waterfront/roadside.js: curbGeometry over
+ * curb segments), in parts by `mats` ({ top, seam, side }: material numbers).
+ */
+function curbParts(segments, mats) {
+  const g = curbGeometry(segments);
+  // curbGeometry: 12 vertices per segment, the 6-point profile (inner foot, inner top, top
+  // inner edge, top outer edge, outer top, outer foot) at each end; quads inner face, top,
+  // outer face. The web draws it with computed normals; its winding flips with the side of the
+  // road, so here each face is wound and lit by its own outward direction (RealityKit culls).
+  const stone = curbStone();
+  const isSeam = (v) => { const c = [0, 1, 2].map((k) => g.colors[v * 3 + k]); return Math.hypot(c[0] - stone.seam[0], c[1] - stone.seam[1], c[2] - stone.seam[2]) < Math.hypot(c[0] - stone.top[0], c[1] - stone.top[1], c[2] - stone.top[2]); };
+  const nrm = new Float32Array(g.positions.length);
+  const facing = (v) => {
+    const seg = segments[Math.floor(v / 12)], q = (v % 12) % 6;
+    return q === 2 || q === 3 ? [0, 1, 0] : q < 2 ? [-seg.a.nx, 0, -seg.a.nz] : [seg.a.nx, 0, seg.a.nz];
+  };
+  for (let v = 0; v < g.positions.length / 3; v++) nrm.set(facing(v), v * 3);
+  const P = g.positions, indices = Array.from(g.indices);
+  for (let f = 0; f < indices.length; f += 3) {
+    const [a, b, c] = [indices[f], indices[f + 1], indices[f + 2]];
+    const e1 = [0, 1, 2].map((k) => P[b * 3 + k] - P[a * 3 + k]), e2 = [0, 1, 2].map((k) => P[c * 3 + k] - P[a * 3 + k]);
+    const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+    const want = facing(a);
+    if (n[0] * want[0] + n[1] * want[1] + n[2] * want[2] < 0) { indices[f + 1] = c; indices[f + 2] = b; }
+  }
+  const src = { pos: P, nrm, indices };
+  const byMat = new Map();
+  for (let f = 0; f < indices.length / 3; f++) {
+    const vs = [indices[f * 3], indices[f * 3 + 1], indices[f * 3 + 2]];
+    const q = (vs[0] % 12) % 6;
+    const kind = q === 2 || q === 3 ? (vs.some(isSeam) ? 'seam' : 'top') : 'side';
+    (byMat.get(mats[kind]) ?? byMat.set(mats[kind], []).get(mats[kind])).push(f);
+  }
+  return [...byMat.entries()].sort(([x], [y]) => x - y)
+    .map(([mat, tris]) => ({ material: mat, ...gather(src, tris, { uv: (v) => [P[v * 3] / 2, -P[v * 3 + 2] / 2] }) }));
 }
 
 /** Collect a part's triangles into compact vertex arrays (positions, normals, planar or given uvs). */
@@ -605,43 +652,13 @@ async function exportCity(slice) {
   const inSlice = new Set(slice.tiles.map((t) => `${t.ix},${t.iz}`));
   const segments = core.curbs.segments ?? [];
   if (segments.length) {
-    const g = curbGeometry(segments);
-    // curbGeometry: 12 vertices per segment, the 6-point profile (inner foot, inner top, top
-    // inner edge, top outer edge, outer top, outer foot) at each end; quads inner face, top,
-    // outer face. The web draws it with computed normals; its winding flips with the side of the
-    // road, so here each face is wound and lit by its own outward direction (RealityKit culls).
-    const lin = (hex) => { const v = parseInt(hex.slice(1), 16); return [16, 8, 0].map((k) => ((v >> k) & 255) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); };
-    const stone = Object.fromEntries(Object.entries(CURB_COLORS).map(([k, hex]) => [k, lin(hex)]));
-    const isSeam = (v) => { const c = [0, 1, 2].map((k) => g.colors[v * 3 + k]); return Math.hypot(c[0] - stone.seam[0], c[1] - stone.seam[1], c[2] - stone.seam[2]) < Math.hypot(c[0] - stone.top[0], c[1] - stone.top[1], c[2] - stone.top[2]); };
-    const nrm = new Float32Array(g.positions.length);
-    const facing = (v) => {
-      const seg = segments[Math.floor(v / 12)], q = (v % 12) % 6;
-      return q === 2 || q === 3 ? [0, 1, 0] : q < 2 ? [-seg.a.nx, 0, -seg.a.nz] : [seg.a.nx, 0, seg.a.nz];
-    };
-    for (let v = 0; v < g.positions.length / 3; v++) nrm.set(facing(v), v * 3);
-    const P = g.positions, indices = Array.from(g.indices);
-    for (let f = 0; f < indices.length; f += 3) {
-      const [a, b, c] = [indices[f], indices[f + 1], indices[f + 2]];
-      const e1 = [0, 1, 2].map((k) => P[b * 3 + k] - P[a * 3 + k]), e2 = [0, 1, 2].map((k) => P[c * 3 + k] - P[a * 3 + k]);
-      const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
-      const want = facing(a);
-      if (n[0] * want[0] + n[1] * want[1] + n[2] * want[2] < 0) { indices[f + 1] = c; indices[f + 2] = b; }
-    }
-    const src = { pos: P, nrm, indices };
+    const stone = curbStone();
     const mats = {
       top: material('curb-top', () => ({ base: base(stone.top), roughness: 0.92, metallic: 0, baseTex: groundTex })),
       seam: material('curb-seam', () => ({ base: base(stone.seam), roughness: 0.92, metallic: 0, baseTex: groundTex })),
       side: material('curb-side', () => ({ base: base(stone.side), roughness: 0.95, metallic: 0, baseTex: null })),
     };
-    const byMat = new Map();
-    for (let f = 0; f < indices.length / 3; f++) {
-      const vs = [indices[f * 3], indices[f * 3 + 1], indices[f * 3 + 2]];
-      const q = (vs[0] % 12) % 6;
-      const kind = q === 2 || q === 3 ? (vs.some(isSeam) ? 'seam' : 'top') : 'side';
-      (byMat.get(mats[kind]) ?? byMat.set(mats[kind], []).get(mats[kind])).push(f);
-    }
-    const parts = [...byMat.entries()].sort(([x], [y]) => x - y)
-      .map(([mat, tris]) => ({ material: mat, ...gather(src, tris, { uv: (v) => [P[v * 3] / 2, -P[v * 3 + 2] / 2] }) }));
+    const parts = curbParts(segments, mats);
     // (the kerbs run on along the whole route; the drive draws those over the slice's own ground)
     nodes.push(...byChunk('curbs', parts, (x, z) => inSlice.has(`${Math.floor(x / 500)},${Math.floor(z / 500)}`)));
   }
@@ -1188,11 +1205,56 @@ function hornAt(cab) {
   return [0, round(wheel.matrix[13] + 0.2, 3), round(front + 0.2, 3)];
 }
 
+/**
+ * The side streets' kerbs (core/side-curbs.mjs), as the game's curb view draws a chunk its stream
+ * puts up (waterfront/roadside.js createCurbView onAdd: curbGeometry over the chunk's strips, in the
+ * route's kerb stone). One node a chunk with strips, named by the game's key ("cx,cz"), for every
+ * chunk the stream can put up while the cab is within COURSE.onRoute of the course (within the
+ * stream's load radius of such a cab): the whole city's own strips, made by the game's stream on
+ * the whole city. The app shows a node while the core's stream has its chunk up ('curbView' events).
+ */
+async function exportSideCurbs(slice) {
+  const read = (file) => readFileSync(new URL(`public/tiles/sf/${file}`, root));
+  const loaded = await loadWorld(async (url) => new Response(read(url.split('/').at(-1))));
+  const markings = await loaded.streetJson('street-markings.json');
+  const stream = createNeighborhoodCurbs(curbRoads(loaded.roads), loaded.world, { route: loaded.route, markings });
+  const reach = NEIGHBORHOOD_DEFAULTS.loadM + COURSE.onRoute;
+  const line = [];
+  for (let d = slice.drive.from; d <= slice.drive.to; d += 4) { const p = loaded.route.at(d, 0); line.push([p.x, p.z]); }
+  const away = (x0, z0, x1, z1) => { let best = Infinity; for (const [x, z] of line) best = Math.min(best, Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1))); return best; };
+  const xs = line.map((p) => p[0]), zs = line.map((p) => p[1]);
+  const images = [{ name: 'ground-detail', bytes: greyTexture(256, 8, 3, 196, 255), mime: 'image/png' }];
+  const stone = curbStone(), base = (c) => [round(c[0], 5), round(c[1], 5), round(c[2], 5), 1];
+  const materials = [
+    { name: 'curb-top', base: base(stone.top), roughness: 0.92, metallic: 0, baseTex: 0 },
+    { name: 'curb-seam', base: base(stone.seam), roughness: 0.92, metallic: 0, baseTex: 0 },
+    { name: 'curb-side', base: base(stone.side), roughness: 0.95, metallic: 0, baseTex: null },
+  ];
+  const mats = { top: 0, seam: 1, side: 2 };
+  const nodes = [];
+  let strips = 0, near = 0;
+  for (let cx = Math.floor((Math.min(...xs) - reach) / SIDE_CHUNK_M); cx <= Math.floor((Math.max(...xs) + reach) / SIDE_CHUNK_M); cx++)
+    for (let cz = Math.floor((Math.min(...zs) - reach) / SIDE_CHUNK_M); cz <= Math.floor((Math.max(...zs) + reach) / SIDE_CHUNK_M); cz++) {
+      if (away(cx * SIDE_CHUNK_M, cz * SIDE_CHUNK_M, (cx + 1) * SIDE_CHUNK_M, (cz + 1) * SIDE_CHUNK_M) > reach) continue;
+      near++;
+      const chunk = stream.inspectChunk(cx, cz);
+      if (!chunk.segments.length) continue;
+      strips += chunk.segments.length;
+      nodes.push({ name: chunk.key, parent: -1, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], extras: null, parts: curbParts(chunk.segments, mats) });
+    }
+  return {
+    file: writeFCMesh({ materials, images, nodes, meta: { kind: 'side-curbs', slice: slice.sliceId } }),
+    view: { file: 'side-curbs.fcm', source: 'waterfront/neighborhood-curbs.mjs', chunkM: SIDE_CHUNK_M, reachM: reach, chunks: near, drawn: nodes.length, strips },
+  };
+}
+
 export async function exportScene(id = 'embarcadero') {
   const slice = JSON.parse(readFileSync(SLICE_FILE(id), 'utf8'));
   const files = new Map();
   const city = await exportCity(slice);
   files.set('city.fcm', city.file);
+  const sideCurbs = await exportSideCurbs(slice);
+  files.set(sideCurbs.view.file, sideCurbs.file);
   const landmarks = [];
   for (const l of slice.landmarks) {
     const model = await readModel(`public/${l.model}`);
@@ -1554,6 +1616,7 @@ export async function exportScene(id = 'embarcadero') {
     sceneVersion: sha256(JSON.stringify(hashes)).slice(0, 16),
     exporter: 'visionos/tools/export-scene.mjs',
     city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M },
+    sideCurbs: sideCurbs.view,
     landmarks,
     cab: {
       file: 'cab.fcm', source: CAB_MODEL,

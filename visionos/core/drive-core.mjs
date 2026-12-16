@@ -61,6 +61,7 @@ import { COURSE, createProgress, advanceProgress, wrongWay, respawnPose, rejoinP
 import { crashReset } from '../../waterfront/race/crash-view.js';
 import { makeCar } from '../../src/sim/car.ts';
 import { restoreWorld, checkSlice } from './slice-world.mjs';
+import { makeSideCurbs, chunkCode } from './side-curbs.mjs';
 import { restoreTraffic } from './slice-traffic.mjs';
 import { restorePeople } from './people.mjs';
 import { leapDrawOffset } from '../../src/render/human-motion.ts';
@@ -73,7 +74,7 @@ import { railHoldFor } from '../../waterfront/race/rail-hold.mjs';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 22;
+export const CORE_VERSION = 23;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -509,9 +510,15 @@ export function createDriveCore(source, options = {}) {
   // on a slice without the line's reference street.
   const rails = !harness && roads.edges?.some((e) => e.id === RAIL_LAYOUT.edge)
     ? buildAlignment(roads, null, (x, z) => meshGroundHeight(world, x, z)) : null;
+  // The side streets' kerbs (core/side-curbs.mjs): the game's stream of them round the cab, whose
+  // strips the tyres touch with the route's (roadside.js createCurbView: `stream.contactWith`, the
+  // `curbs.contact` main.js steps the car on). A whole-city context brings the game's own stream
+  // (`sideCurbs`: the slice's record fits only the slice's streets); the headless race harness has none.
+  const sides = harness ? null : context?.sideCurbs !== undefined ? context.sideCurbs : context?.roads ? null : makeSideCurbs(slice, world, route);
+  const kerbContact = sides ? sides.contactWith(curbs.contact) : curbs.contact;
   // The tyre's height over the ground (main.js tireHeight, its street branch): a kerb, else the
   // Washington St boarding island (streetcars.contact), else the surface.
-  const tireHeight = (x, z) => curbs.contact(x, z) || (rails ? islandContact(rails, x, z) : 0) || surface.height(x, z);
+  const tireHeight = (x, z) => kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || surface.height(x, z);
   const wetness = finite(options.wetness, 0);
   const tyre = harness ? () => 0 : tireHeight;
   const ground = (x, z) => roadGround(world, x, z);
@@ -1029,7 +1036,7 @@ export function createDriveCore(source, options = {}) {
    * `heading` (the model turned by `-heading` about the vertical) and its `tilt` about +x after that.
    */
   function conePose(c, i) {
-    const y = meshGroundHeight(world, c.x, c.z) + CONES.lift + curbs.contact(c.x, c.z);
+    const y = meshGroundHeight(world, c.x, c.z) + CONES.lift + kerbContact(c.x, c.z);
     return { x: c.x, y: y + CONES.modelLift * Math.cos(c.tilt), z: c.z + CONES.modelLift * Math.sin(c.tilt), heading: -(c.turn + i * CONES.modelTurn) || 0, tilt: c.tilt };
   }
   /** After the car's tick (roadside.js update): a struck cone takes its share of the blow, slides, slows and tips over; each one moving is told to the app, tick by tick until it lies still. */
@@ -1172,9 +1179,22 @@ export function createDriveCore(source, options = {}) {
   let impacts = createImpactTracker(), strikes = 0, scrapeLoop = null;
   const bodyFilter = createBodyFilter();
 
+  /**
+   * The side streets' kerbs the stream has up now, for the app to draw as the game's curb view does
+   * (a chunk with strips is drawn while it is live): a 'curbView' event names the chunks put up
+   * (`show`) and taken down (`hide`) by their codes (side-curbs.mjs chunkCode); with `reset` every
+   * chunk up now, and no other.
+   */
+  function curbView(changed, reset = false) {
+    if (!reset && !changed.added.length && !changed.removed.length) return;
+    events.push({ type: 'curbView', reset, show: (reset ? sides.liveChunks() : changed.added).map(chunkCode), hide: reset ? [] : changed.removed.map(chunkCode) });
+  }
+
   function place(pose, speed = 0) {
     // (main.js: makeCar on the road's ground, journey.mjs spawnCab and roadGround)
     car = { ...makeCar(pose.x, pose.z, pose.heading, ground(pose.x, pose.z)), speed };
+    // (main.js reset and recoverCab: the side streets' kerbs are streamed round the car anew, before its springs settle on them)
+    if (sides) curbView(sides.reset(car), true);
     previousCar = car;
     suspension = restingSuspension(wheelSupports(car, tyre));
     previousSuspension = suspension;
@@ -1282,7 +1302,7 @@ export function createDriveCore(source, options = {}) {
     reset(false, true);
     race = createRaceSession({
       def: slice.race, route, world, ground, tireHeight: tyre, harness,
-      feel: harness ? null : (c, springs) => surface.sample(c, springs, curbs.contact),
+      feel: harness ? null : (c, springs) => surface.sample(c, springs, kerbContact),
       // (main.js nearbyObjects: the roadside, then the parked cars, the traffic, the neighbourhood's kerb cars)
       street: harness ? null : around,
       traffic,
@@ -1396,6 +1416,8 @@ export function createDriveCore(source, options = {}) {
    * pedal in `raw` is automatic gas (race-session.mjs before).
    */
   function advance(raw, driver, auto = false) {
+    // (main.js step, first: `curbs.stream.update(...car)`, the side streets' kerbs streamed round the cab)
+    if (sides) curbView(sides.update(car));
     if (race) race.before(car, clamp(finite(raw?.throttle), 0, 1), auto);
     // (a taxi shift: `guided`, main.js's tour mode, the assisted driver at the wheel)
     const guided = Boolean(driver) && !race;
@@ -1438,7 +1460,7 @@ export function createDriveCore(source, options = {}) {
     previousCar = car;
     previousSuspension = suspension;
     // (main.js step: the road feel, the tyre limits, the car body, the collision jolt)
-    const roadFeel = harness ? PAVEMENT : surface.sample(car, suspension, curbs.contact);
+    const roadFeel = harness ? PAVEMENT : surface.sample(car, suspension, kerbContact);
     const tune = race ? race.tune({ ...input,
       drift: !held && (Boolean(raw.drift) || handbrake > MANUAL.handbrakeOn), boost: !held && (Boolean(raw.boost) || Boolean(raw.kickdown)) }, car) : null;
     const limits = carLimits(car, suspension, roadFeel.wheels, wetness, {
@@ -1890,7 +1912,7 @@ export function createDriveCore(source, options = {}) {
     const near = route.nearest(car.x, car.z);
     const counted = race ? race.progress : progress;
     const kerb = [0, 1, 2, 3].some((i) => (suspension.wheels?.[i] ?? 0) > CURB_HEIGHT * 0.5);
-    const roadFeel = surface.sample(car, suspension, curbs.contact);
+    const roadFeel = surface.sample(car, suspension, kerbContact);
     return {
       tick, x: car.x, y: car.y, z: car.z, heading: car.heading, pitch: car.pitch, roll: car.roll,
       speed: car.speed, lateral: car.lateral, yawRate: car.yawRate, steer: car.steer,
@@ -1948,6 +1970,8 @@ export function createDriveCore(source, options = {}) {
       streetcars: rail?.cars.length ?? 0,
     }),
     world, route, curbs, surface, tireHeight, ground,
+    /** The game's stream of side-street kerbs (neighborhood-curbs.mjs), or null; and the kerbs the tyres touch, the route's and those. */
+    sideCurbs: sides, kerbContact,
     reset: () => reset(), furnish, populate, peopleInfo, peoplePacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /** The running race: its course, grid, rivals and cells (race-session.mjs info), or null in a free drive. */
     raceInfo: () => (race ? race.info() : null),
@@ -2028,6 +2052,6 @@ export function createDriveCore(source, options = {}) {
     get suspension() { return suspension; },
     get progress() { return race ? race.progress : progress; },
     // (a car placed by a test: the same pose as spawnCab would give, or any CarState)
-    placeCar(state) { car = { ...makeCar(state.x, state.z, state.heading, state.y ?? 0), ...state }; previousCar = car; suspension = restingSuspension(wheelSupports(car, tireHeight)); previousSuspension = suspension; },
+    placeCar(state) { car = { ...makeCar(state.x, state.z, state.heading, state.y ?? 0), ...state }; if (sides) curbView(sides.reset(car), true); previousCar = car; suspension = restingSuspension(wheelSupports(car, tireHeight)); previousSuspension = suspension; },
   };
 }

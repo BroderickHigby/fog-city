@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { SLICE_FILE, gameParked } from '../tools/export-slice.mjs';
 import { loadWorld, waterfrontCurbs } from '../../waterfront/world.mjs';
 import { createTraffic } from '../../waterfront/traffic.mjs';
+import { gameSideCurbs } from './game-side-curbs.mjs';
 
 export const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
 export const slice = JSON.parse(sliceText);
@@ -11,12 +12,12 @@ const tiles = new URL('../../public/tiles/sf/', import.meta.url);
 /** The game's city as waterfront/main.js loads it. */
 export const city = loadWorld(async (url) => new Response(readFileSync(new URL(url.split('/').at(-1), tiles))));
 
-/** The game's whole city as a drive core's context, with the game's own traffic on it (and its own parked fleet). A new traffic each call. */
+/** The game's whole city as a drive core's context, with the game's own traffic on it (and its own parked fleet, and side-street kerbs). A new traffic each call. */
 export async function wholeCity() {
   const loaded = await city;
   const { world, roads, route, lawns, intersections } = loaded;
   const game = await gameParked(loaded);
-  return { world, roads, route, lawns, curbs: waterfrontCurbs(route, roads, world).routeCurbs, parked: game.fleet, traffic: createTraffic(world, route, roads, intersections), intersections };
+  return { world, roads, route, lawns, curbs: waterfrontCurbs(route, roads, world).routeCurbs, parked: game.fleet, traffic: createTraffic(world, route, roads, intersections), intersections, sideCurbs: await gameSideCurbs(loaded) };
 }
 
 /** A traffic car as the game's record has it now: all of a car that is being stepped, and where any other stands. */

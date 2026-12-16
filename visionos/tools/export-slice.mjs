@@ -37,6 +37,9 @@ import { lombardQueueCars } from '../../waterfront/lombard/queue.mjs';
 import { landingParkedCars } from '../../waterfront/south-waterfront/landing-parking.mjs';
 import { createPresidioSite } from '../../waterfront/presidio-frontages/site.mjs';
 import { createTraffic } from '../../waterfront/traffic.mjs';
+import { createNeighborhoodCurbs, CHUNK_M, CURB_REACH_M } from '../../waterfront/neighborhood-curbs.mjs';
+import { curbRoads } from '../../waterfront/presidio-frontages/site.mjs';
+import { sideCurbStreets, sideCurbMarkings } from '../core/side-curbs.mjs';
 import { restoreTraffic } from '../core/slice-traffic.mjs';
 import { SLICE_FORMAT, SLICE_FORMAT_VERSION, WATER_SURVEYS, restoreWorld } from '../core/slice-world.mjs';
 import { SLICES, COURSE_LINE } from '../core/slices.mjs';
@@ -108,6 +111,51 @@ function rectDistance(points, x0, z0, x1, z1) {
   for (const [x, z] of points) best = Math.min(best, Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)));
   return best;
 }
+/**
+ * How far from the course's line the side streets' kerbs must be the game's to the bit: a car the
+ * core lets stray to COURSE.onRoute, its wheels 3 m about it, and a strip reaching CURB_REACH_M out
+ * of the chunk that holds it (waterfront/neighborhood-curbs.mjs).
+ */
+export const SIDE_CURB_NEAR_M = COURSE.onRoute + 3 + CURB_REACH_M + 2;
+
+/**
+ * The side streets' kerbs (core/side-curbs.mjs). The game streams them round the cab over the whole
+ * city's streets, and trims each strip at its street's corners by every street that meets it there
+ * and by that corner's junction legs: so, beyond the slice's own streets, the streets that meet them
+ * at their corners (each with `at`, how many of the slice's streets come before it in the city's
+ * list: the stream ranks strips by that order) and those corners' junction records. Then the check:
+ * the game's stream made on the slice has every chunk within SIDE_CURB_NEAR_M of the course as the
+ * game's own stream on the whole city has it, strip for strip, to the bit.
+ */
+function sideCurbRecord({ loaded, markings, sliceRoads, junctions, part, points }) {
+  const { roads, world, route } = loaded;
+  const own = new Set(sliceRoads.edges.map((e) => e.id));
+  const corners = new Set(sliceRoads.edges.flatMap((e) => [e.a, e.b]));
+  const edges = [];
+  let at = 0;
+  for (const e of roads.edges) {
+    if (own.has(e.id)) at++;
+    else if (corners.has(e.a) || corners.has(e.b)) edges.push({ at, edge: e });
+  }
+  const have = new Set(junctions.map((j) => j.id));
+  const kerbs = { edges, junctions: (markings?.junctions ?? []).filter((j) => !have.has(j.id) && corners.has(j.id)) };
+  const sliceLike = { roads: sliceRoads, markings: { junctions }, kerbs };
+  const game = createNeighborhoodCurbs(curbRoads(roads), world, { route, markings });
+  const mine = createNeighborhoodCurbs(curbRoads(sideCurbStreets(sliceLike)), restoreWorld(part), { route, markings: sideCurbMarkings(sliceLike) });
+  const xs = points.map((p) => p[0]), zs = points.map((p) => p[1]), near = SIDE_CURB_NEAR_M;
+  let chunks = 0, strips = 0;
+  for (let cx = Math.floor((Math.min(...xs) - near) / CHUNK_M); cx <= Math.floor((Math.max(...xs) + near) / CHUNK_M); cx++)
+    for (let cz = Math.floor((Math.min(...zs) - near) / CHUNK_M); cz <= Math.floor((Math.max(...zs) + near) / CHUNK_M); cz++) {
+      if (rectDistance(points, cx * CHUNK_M, cz * CHUNK_M, (cx + 1) * CHUNK_M, (cz + 1) * CHUNK_M) > near) continue;
+      const a = game.inspectChunk(cx, cz).segments, b = mine.inspectChunk(cx, cz).segments;
+      if (JSON.stringify(a) !== JSON.stringify(b)) throw Error(`side-street kerbs: chunk ${cx},${cz} (within ${near} m of the course) has ${b.length} strips on the slice, ${a.length} in the game, or not the game's`);
+      chunks++;
+      strips += a.length;
+    }
+  kerbs.checked = { nearM: near, chunks, strips };
+  return kerbs;
+}
+
 /**
  * The opening race on this stretch: the web game's opening course (waterfront/sticky/opening-course.mjs
  * built by race/courses.mjs buildCourse) from its own grid to the slice's finish, with the gates, the
@@ -534,6 +582,9 @@ export async function exportSlice(id = 'embarcadero') {
     traffic.streetBuildings = streetBuildings;
   }
 
+  const kerbs = sideCurbRecord({ loaded, markings, sliceRoads, junctions, points,
+    part: { format: SLICE_FORMAT, formatVersion: SLICE_FORMAT_VERSION, tiles, walls: { segments, cells }, props, roads: sliceRoads, markings: { junctions } } });
+
   const race = openingRace(def, { roads, route, world, junctions: markings?.junctions ?? [] });
   const finish = race.finish;
   const grid = race.grid.slots[OPENING_SLOT];
@@ -588,6 +639,8 @@ export async function exportSlice(id = 'embarcadero') {
     ...(traffic ? { traffic } : {}),
     lawns: { ...lawns, grass },
     markings: { junctions },
+    // (the streets meeting the slice's at their corners, and those corners' junctions: for the side streets' kerbs)
+    kerbs,
     landmarks,
     render: { tiles: drawTiles },
     audio: {

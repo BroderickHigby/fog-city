@@ -15,6 +15,7 @@ import { OPENING_COURSE, OPENING_SIGHTS } from '../../waterfront/sticky/opening-
 import { exportSlice, SLICE_FILE, gameParked } from '../tools/export-slice.mjs';
 import { runDrive } from './representative-drive.mjs';
 import { namedParked, parkedIds } from './parked-events.mjs';
+import { gameSideCurbs } from './game-side-curbs.mjs';
 
 const json = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
 const slice = JSON.parse(json);
@@ -104,7 +105,7 @@ test('ground, roofs, buildings, walls and props in the slice answer as the whole
 test('a representative drive on the slice matches the game\'s whole city tick for tick', async () => {
   const { world, roads, route, lawns } = await full;
   // (the whole city has the game's whole parked fleet; the cars the slice has are shown, hidden and met the same)
-  const context = { world, roads, route, lawns, curbs: waterfrontCurbs(route, roads, world).routeCurbs, parked: (await gameParked(await full)).fleet };
+  const context = { world, roads, route, lawns, curbs: waterfrontCurbs(route, roads, world).routeCurbs, parked: (await gameParked(await full)).fleet, sideCurbs: await gameSideCurbs(await full) };
   const source = createDriveCore(slice, { context });
   const vision = createDriveCore(json);
   const mine = parkedIds(vision), named = { source: namedParked(source, mine), vision: namedParked(vision, mine) };

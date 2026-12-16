@@ -247,7 +247,8 @@ public enum ContactSound {
 /// and how finely) and parked (a parked car the cab shoved: where it is now; ParkedView reads both),
 /// kerbView (the neighbourhood's kerb cars stand at their kerbs again, with or without those on the
 /// race's course) and kerb (one of them the cab shoved: where it is now; KerbView reads both),
-/// kerbWhole (which of them are drawn whole now; KerbWholeView reads it).
+/// kerbWhole (which of them are drawn whole now; KerbWholeView reads it), curbView (the chunks of
+/// the side streets' kerbs put up and taken down, by code; SideCurbView reads it).
 /// The race: count (n of 3, its label and chime pitch), go,
 /// launch (kind bonus or wheelspin), boost, boost-empty, drift (level, kick), cell (cell, kind, units),
 /// near-miss, slipstream, rival-boost, rival-hit (key, speed, spun), lead (leader), caption (who, text, seconds),

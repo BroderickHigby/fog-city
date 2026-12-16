@@ -29,6 +29,7 @@ import { DT } from '../../src/sim/contract.ts';
 import { RACE_PHASES, RACES_KEY } from '../core/race-session.mjs';
 import { SLICE_FILE, gameParked } from '../tools/export-slice.mjs';
 import { namedParked, parkedIds } from './parked-events.mjs';
+import { gameSideCurbs } from './game-side-curbs.mjs';
 import { BUNDLE_FILE } from '../tools/build-core.mjs';
 
 const json = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
@@ -139,7 +140,7 @@ export function runRace(core, options, record) {
 
 test('a representative race on the slice matches the game\'s whole city tick for tick', async () => {
   // (the whole city with the game's whole parked fleet; the opening race clears its street of them on both)
-  const context = { ...(await city), parked: (await gameParked(await full)).fleet };
+  const context = { ...(await city), parked: (await gameParked(await full)).fleet, sideCurbs: await gameSideCurbs(await full) };
   const options = { rivals: 7, seed: 7 };
   const source = createDriveCore(slice, { context });
   const vision = createDriveCore(json);

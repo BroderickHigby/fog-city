@@ -23,6 +23,7 @@ import { courseKeepOut } from '../../waterfront/race/race-traffic.mjs';
 import { keepOutLookup } from '../../waterfront/street-life/keep-out.mjs';
 import { vehicleCircles } from '../../waterfront/street-vehicles.mjs';
 import { namedParked, parkedIds } from './parked-events.mjs';
+import { gameSideCurbs } from './game-side-curbs.mjs';
 
 const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
 const slice = JSON.parse(sliceText);
@@ -34,7 +35,7 @@ async function wholeCity() {
   const loaded = await city;
   const { world, roads, route, lawns } = loaded;
   const game = await gameParked(loaded);
-  return { game, context: { world, roads, route, lawns, curbs: waterfrontCurbs(route, roads, world).routeCurbs, parked: game.fleet } };
+  return { game, context: { world, roads, route, lawns, curbs: waterfrontCurbs(route, roads, world).routeCurbs, parked: game.fleet, sideCurbs: await gameSideCurbs(loaded) } };
 }
 
 /** The parked car on the course's own street that stands nearest the route's line, and a place `back` m behind it. */

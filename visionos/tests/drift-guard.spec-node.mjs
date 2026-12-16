@@ -991,7 +991,7 @@ test('the work zone\'s cones still stand, are met, struck, drawn and stood up ag
   ].map((line) => core.indexOf(line));
   assert.ok(mine.every((at, i) => at > 0 && (i === 0 || at > mine[i - 1])), `the core's cones (${mine})`);
   // (three.js turns an object by its Euler XYZ as Rx Ry Rz: the turn about the vertical first, then the tilt about the level x axis)
-  assert.ok(core.includes('const y = meshGroundHeight(world, c.x, c.z) + CONES.lift + curbs.contact(c.x, c.z);'));
+  assert.ok(core.includes('const y = meshGroundHeight(world, c.x, c.z) + CONES.lift + kerbContact(c.x, c.z);'));
   assert.ok(core.includes('return { x: c.x, y: y + CONES.modelLift * Math.cos(c.tilt), z: c.z + CONES.modelLift * Math.sin(c.tilt), heading: -(c.turn + i * CONES.modelTurn) || 0, tilt: c.tilt };'));
   assert.ok(!/c\.root\.rotation\.order|root\.rotation\.order/.test(roadside.slice(update[0], update.at(-1))), 'the cone\'s root keeps three.js\'s own order of turns');
   // -- the car's tick steps them right after the props it broke, and a new drive stands them up
@@ -1954,7 +1954,7 @@ test('the streetcars still run, meet the cab and the traffic, hold for a race an
   assert.ok(read('waterfront/streetcar/alignment.mjs').includes('if(s>=path.length)return [n-2,1];'), 'pathAt stops at the path\'s end');
   // (the core: the same order and calls)
   inOrder(core, [
-    'const tireHeight = (x, z) => curbs.contact(x, z) || (rails ? islandContact(rails, x, z) : 0) || surface.height(x, z);',
+    'const tireHeight = (x, z) => kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || surface.height(x, z);',
     'traffic?.reset();', 'rail = rails ? railsAtStart(rails) : null;', 'railHeld = null;',
     'railHeld = rails ? railHoldFor(race.course) : null;',
     'if (traffic) obstacles.push(...traffic.nearby(car));', 'obstacles.push(...railsNear(car, true));',
@@ -2135,5 +2135,45 @@ test('the people at the crosswalks are still made, stepped, given way to and dra
     'const moving = crossing();',
     'const everyone = [...(crossings?.crossing ?? NO_ONE), ...(crowd?.people ?? NO_ONE)].map((person) => ({ x: person.x, z: person.z, r: 0.35 }));',
   ], 'drive-core.mjs (the guided cab and the people at the crosswalks)');
+  assert.deepEqual(missed, [], 'lines of the game or of the core that have moved');
+});
+
+test('the side streets\' kerbs are still streamed round the cab, felt by its tyres and drawn as roadside.js and main.js have them', () => {
+  const main = read('waterfront/main.js'), roadside = read('waterfront/roadside.js'), core = read('visionos/core/drive-core.mjs');
+  const sides = read('visionos/core/side-curbs.mjs'), slice = read('visionos/tools/export-slice.mjs'), scene = read('visionos/tools/export-scene.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- the game: the curb view streams the side streets' kerbs (presidio-frontages curbRoads) with
+  // the route and the junctions; its contact is the higher of the route's kerbs and the stream's;
+  // a chunk is drawn only when it has strips
+  inOrder(main, ['const pavement = createCurbView(', 'curbRoads(roads),', 'markings,', 'forecourt.strips,', 'const curb = presidio.contact(x, z) || pavement.contact(x, z);', 'curbs.stream.prime(car);'], 'main.js (made)');
+  inOrder(roadside, ['const stream = createNeighborhoodCurbs(roads, world, {', 'route,', 'markings,', 'onAdd(chunk) {', 'return chunk.segments.length ? add(chunk.geometry(),chunk.segments) : null;', 'contact: stream.contactWith(routeCurbs.contact), stream,'], 'roadside.js');
+  // -- streamed round the car first in each step, before the race's tick; and anew where a car is
+  // made (a restart, a recovery), before its springs settle
+  inOrder(main, ['curbs.stream.update(mode===\'intro\' && surveyViewer ? surveyViewer : worldHold.focus(walking.player ?? car));', 'pos = navigation.nearest(car.x, car.z);', 'race.tick({ car,'], 'main.js (step)');
+  inOrder(main, ['function recoverCab(safePose) {', 'car = makeCar(p.x,p.z,p.heading,p.y);', 'curbs.stream.reset(car);'], 'main.js (recoverCab)');
+  inOrder(main, ['function reset(s, targetRoute=route) {', 'car = spawnCab(world, navigation, s);', 'curbs.stream.reset(car);', 'suspension = restingSuspension(wheelSupports(car, tireHeight));'], 'main.js (reset)');
+  // -- the core: the same stream over the slice's streets and the corners it carries, its contact
+  // under the tyres, the cones and the road's feel, streamed in the same places
+  inOrder(sides, ['return createNeighborhoodCurbs(curbRoads(sideCurbStreets(slice)), world, { route, markings: sideCurbMarkings(slice) });'], 'side-curbs.mjs');
+  inOrder(core, [
+    'const kerbContact = sides ? sides.contactWith(curbs.contact) : curbs.contact;',
+    'const tireHeight = (x, z) => kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || surface.height(x, z);',
+    'const y = meshGroundHeight(world, c.x, c.z) + CONES.lift + kerbContact(c.x, c.z);',
+    'car = { ...makeCar(pose.x, pose.z, pose.heading, ground(pose.x, pose.z)), speed };', 'if (sides) curbView(sides.reset(car), true);', 'suspension = restingSuspension(wheelSupports(car, tyre));',
+    'function advance(raw, driver, auto = false) {', 'if (sides) curbView(sides.update(car));', 'if (race) race.before(',
+    'const roadFeel = harness ? PAVEMENT : surface.sample(car, suspension, kerbContact);',
+  ], 'drive-core.mjs');
+  // -- the slice and the scene: the game's stream over the whole city, checked and drawn from
+  inOrder(slice, ['const game = createNeighborhoodCurbs(curbRoads(roads), world, { route, markings });'], 'export-slice.mjs');
+  inOrder(scene, ['const stream = createNeighborhoodCurbs(curbRoads(loaded.roads), loaded.world, { route: loaded.route, markings });', 'if (!chunk.segments.length) continue;'], 'export-scene.mjs');
   assert.deepEqual(missed, [], 'lines of the game or of the core that have moved');
 });

@@ -48,6 +48,19 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   `tools/capture-drawn-road.mjs` asks the running web game for the height of its own drawn
   ground and road at 1,550 points along the course (ten places, the Bay St climb, crest and
   descent among them), and a test holds the exported road to those: the worst is 0.6 mm off.
+- **The side streets' kerbs.** Away from the route the game's tyres also meet the kerbs of
+  every street round the cab: `roadside.js` `createCurbView` streams them in 64 m chunks
+  (`neighborhood-curbs.mjs`, over `presidio-frontages` `curbRoads`), loading those within 160 m
+  ahead and 80 m behind as the cab moves, and the tyres stand on the higher of the route's kerb
+  and the stream's. The core runs that stream (`core/side-curbs.mjs`) over the slice's streets,
+  which carry for it every street meeting theirs at a corner and the junctions there
+  (`kerbs` in the slice: 113 streets and 55 junctions), so a kerb trimmed at a corner is
+  trimmed as the game trims it: `export-slice.mjs` builds the game's stream on the whole city
+  beside it and fails unless all 202 chunks within 39 m of the line come out the same. Each tick
+  it moves the stream as `main.js` step does, first, and streams anew where a car is put down;
+  a "curbView" event says which chunks went up and came down. The app draws a chunk while it is
+  up, from `side-curbs.fcm`: the game's own kerb stones and slabs of the 373 chunks with kerbs
+  the stream can reach from the course, built by the game's stream on the whole city.
 - **The city by squares.** The city's blocks, junction patches, kerbs and lane stripes are cut
   into 1 km squares, and the app draws the blocks within 2.5 km of the cab and the road layers
   within 600 m (`scene.json` `city.drawM` and `detailM`, written by the exporter).
@@ -1006,6 +1019,14 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     `scene.json` counts their triangles; the drift guard pins the lines of `main.js`,
     `streetcar/index.js` and `cabin/index.js` (the range, the cap, the poses' order) the
     core and the app follow, and `characterFor`'s body.
+  - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
+    the slice carries are the city's, in its order; the stream on the slice builds the same
+    chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
+    the game's at every point within 25 m of it (over 5,000 of them on side-street kerbs); over
+    an assisted drive the core's live chunks are the game's on every tick, the "curbView"
+    events name them, every chunk up is one the scene could draw, and no cap ever holds a
+    chunk back. The whole-city drives, races and shoves above give their cores the game's own
+    stream, and a drift guard pins the lines of `main.js` and `roadside.js` the core follows.
 - **Hosted Intel Mac** (macOS 26 and macOS 15, two jobs, so that either image GitHub hands
   out compiles the Swift): `swift test` of FogCityDriveKit without RealityKit, a
   JIT-off timing run, and a type-check of the kit and the app against the visionOS SDK. The
@@ -1302,6 +1323,14 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   tick among traffic and people took 14.5 to 17.1 ms median (21.8 to 33.9 on Marina Blvd; the
   timing step's own check of a 16.7 ms tick failed on macos-15-intel, which only informs), and
   as the two cars pass 8.7 to 10.6 ms. The Apple silicon jobs got no runner in 15 minutes.
+- Commit d0e390e (the people at the crosswalks), 12:21 to 12:50 UTC on Dec 16: both hosted
+  Intel Macs passed the kit's 141 tests (4 skipped on each) and the type-check, and the Node
+  job passed. In Apple's JavaScriptCore the people's replay did not part from Node's: someone
+  was crossing on 5,014 ticks and 9 at most at once, as in Node. With the JIT off a tick among
+  traffic and people took 12.1 ms median on macos-15-intel (p99 27.1; 18.1 on Marina Blvd) and
+  14.6 ms on macos-26-intel (22.4 on Marina Blvd); a race with three rivals 7.2 and 12.1 ms,
+  23.95 ms on macos-26-intel with the people beside it. The Apple silicon jobs were cancelled
+  again without a runner.
 - The older Mac results below are from the course as it was cut at Pier 39.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
   VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped
@@ -1363,7 +1392,9 @@ The cloud cannot measure or judge these:
    textures at distance, aliasing on facades, the water; the captured street scenery (far-level
    street trees from the seat, palm fronds' alpha edges, chunks appearing at 450 m), and its
    draw count against the frame time (the scenery's tiers and `drawM` are set in
-   `tools/capture-scenery.mjs`).
+   `tools/capture-scenery.mjs`). The side streets' kerbs appear and go 64 m chunk by chunk as
+   the game's stream has them (32 up at most along the course, all 373 built at load: 89k triangles
+   in all): say whether one is seen arriving, and whether one comes up as a hitch.
 4. **Head-tracked look-around**: turning to look behind the cab, the horizon staying level over
    kerbs and in a crash, recenter from a different seated position.
 5. **Comfort**: assisted driving at 40 mph, the vignette levels, Reduce Motion on and off,
@@ -1654,7 +1685,7 @@ here; it is not drawn either way.
 
 These are wired in the web game's scene code rather than in shared modules, so the slice does
 not have them yet: the Ferry Building forecourt
-apron's tyre height, pier decks, side-street kerbs off the route, the rest of the street's
+apron's tyre height, the piers' and the south waterfront's decks under the tyres, the rest of the street's
 furniture (the cafe tables and chairs are drawn, from the scenery capture, but the taxi drives
 through them, where the web game knocks them about like the bins; so are the furniture kit's
 two seats at Pier 17 and three bike racks at Pier 19, 28 m and 15 m from the route's line on
@@ -1689,5 +1720,6 @@ each junction box, crosswalks and stop bars, built by `src/render/street-marking
 corrected junction records the slice carries. At Washington St and Broadway those patches are
 what covers the median the tile ribbons leave open. The route's kerbs and sidewalk slabs are
 `waterfront/curbs.mjs` `curbGeometry` over the same curb segments the core's tyres touch (the
-web game's sidewalk finishes are not carried over yet); side-street kerbs are not drawn. Lane
+web game's sidewalk finishes are not carried over yet); the side streets' kerbs are drawn chunk
+by chunk while the game's stream of them has them up round the cab (above). Lane
 stripes are main.js's `addRoadMarkings` over the route, clipped at the corrected junctions.
