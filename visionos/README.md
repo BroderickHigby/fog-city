@@ -716,10 +716,14 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   type-check passes. The 9,000-tick drive among traffic still replays without a tick's
   difference. With the JIT off and the lamps reckoned each tick: a tick among traffic is
   median 4.0 and 4.3 ms, a race tick among traffic with 3 rivals 10.8 and 11.9 ms.
-- The kerb cars drawn whole were written after that run: their Swift (`KerbWholeView` and
-  `KerbInfo.Whole` in the kit, `KerbWholeCars` and the swapping in `DriveSession`) is read
-  rather than compiled here, its tests' numbers Node's through the same bridge calls and
-  three.js's for the placing.
+- Both hosted Intel Macs again, at commit f5bef4d, 02:25 to 02:37 UTC on Dec 16: the kerb
+  cars drawn whole (`KerbWholeView` and `KerbInfo.Whole` in the kit, `KerbWholeCars` and the
+  swapping in `DriveSession`) compiled first time; the kit's 103 tests pass on both, 3
+  skipped, and the type-check of the kit and every app source passes. Under Apple's
+  JavaScriptCore the core chooses the same cars on the same ticks as under Node, and the
+  whole cars stand where three.js puts the game's. With the JIT off a tick among traffic is
+  median 4.0 ms on both and a race tick among traffic with 3 rivals 10.8 and 10.1 ms: the
+  choosing costs nothing that shows.
 - The older Mac results below are from the course as it was cut at Pier 39.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
   VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped
