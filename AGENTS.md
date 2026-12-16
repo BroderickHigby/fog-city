@@ -95,9 +95,11 @@ SF data + authored assets + gameplay rules + audio
   for imported assets, music and voices. Keep held data out of releases.
 - Keep play nonviolent. Flowers and robot rust are slapstick. People dodge vehicles and never suffer
   injury. Water on eligible adults causes annoyance and a penalty. Water must never reach animals,
-  children, seated or lying people or anyone using a mobility aid. Follow the design’s likeness, lexicon and
-  location restrictions. Never depict real private people except for the owner’s explicitly consented
-  stylized player likeness. Keep public satire fictional and clearly caricatured. Satirize tech and venture culture.
+  children, seated or lying people or anyone using a mobility aid.
+- Use the [licensed generic player](src/render/player-body.ts). Keep private reference photos out of
+  the repository and run the [asset privacy checks](tests/assets/privacy.test.ts). Never depict real
+  private people or revive the superseded owner likeness. Follow the design’s lexicon and location
+  restrictions. Keep public satire fictional and clearly caricatured. Satirize tech and venture culture.
   Never make homelessness, poverty, drug use or crime victims the joke.
 
 ## Verify and hand off
