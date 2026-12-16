@@ -8,8 +8,8 @@
 # The scene under Resources/Scene is generated from the game's own files by
 # `node visionos/tools/export-scene.mjs` (run from the repo root after `pnpm install`). The
 # pre-build script below runs it when the files on disk are not the ones scene.json records.
-# Resources/RaceArt holds the race's pictures the game paints at run time (committed; they go into
-# the scene's files, not into the app by themselves). Resources/Scenery holds the street
+# Resources/RaceArt holds the race's pictures the game paints at run time and the two rival cars it
+# builds as cabs (committed; they go into the scene's files, not into the app by themselves). Resources/Scenery holds the street
 # scenery captured from the running web game by `node visionos/tools/capture-scenery.mjs`
 # (scenery.json is committed, scenery.fcm is not; the second pre-build script captures it).
 name: FogCityVision

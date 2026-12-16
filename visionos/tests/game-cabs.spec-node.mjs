@@ -1,0 +1,96 @@
+// The race's two cars the web game builds as cabs, taken from the game's own code in a browser
+// (visionos/tools/capture-game-cabs.mjs) and committed: Moss's hard-top taxi (cab.glb as vehicle.js
+// createCab builds it with no open top: the paint's finish, the glass, the roof sign and the taxi's
+// lamps and fleet numbers) and Dax's Riptide Spider (the sports ride race/index.js draws him in).
+// Here: each is still what that code makes (its sources have not changed since), the model is the
+// recorded one, its pictures are the game model's own, and it is built as the game's code says.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { readGameCab, gameCabStale, cabInputs, cabSource, cabModel, glbParts, modelImages, GAME_CABS, CAB_FORMAT, CAB_WEATHER } from '../tools/capture-game-cabs.mjs';
+
+const root = new URL('../../', import.meta.url);
+const read = (path) => readFileSync(new URL(path, root), 'utf8');
+
+test('each committed game cab was captured from the game\'s current model and code', () => {
+  assert.deepEqual(Object.keys(GAME_CABS), ['hardtop', 'riptide-spider']);
+  for (const car of Object.keys(GAME_CABS)) {
+    const made = readGameCab(car);
+    assert.ok(made, 'run node visionos/tools/capture-game-cabs.mjs');
+    assert.equal(made.record.format, CAB_FORMAT);
+    assert.equal(made.record.car, car);
+    assert.equal(gameCabStale(car), null, car);
+    assert.deepEqual(made.record.inputs, cabInputs(car));
+    // (a binary glTF: its magic, version 2, and its length)
+    assert.equal(made.bytes.toString('latin1', 0, 4), 'glTF');
+    assert.equal(made.bytes.readUInt32LE(4), 2);
+    assert.equal(made.bytes.readUInt32LE(8), made.bytes.length);
+    assert.ok(made.bytes.length < 5 * 1024 * 1024, `${car}: small (${made.bytes.length} bytes)`);
+  }
+  // the lines of vehicle.js it ran: the sign, the paint's finish, the glass, the lamps
+  const { sign, block } = cabSource();
+  assert.ok(sign.startsWith('function taxiSign() {') && sign.includes('new T.BoxGeometry(0.68, 0.16, 0.22)'));
+  for (const line of ["if (material.name === 'glass') finishGlass(material, convertible);", 'material.clearcoat = 0.87;', 'const sign = convertible ? null : taxiSign();',
+    'const headBulbs = ride ? ride.bulbs.map(([x, y, z]) => [x, y, z, 0.030]) : lampPoints.headBulbs ?? (convertible'])
+    assert.ok(block.includes(line), line);
+  // the models vehicle.js builds them from: cab.glb (cabUrl) and the sports ride's own file
+  assert.equal(cabModel('hardtop').file, 'waterfront/assets/cab/cab.glb');
+  const ride = cabModel('riptide-spider');
+  assert.equal(ride.file, 'waterfront/assets/cab/riptide-spider.glb');
+  assert.ok(read('waterfront/vehicle.js').includes("url: new URL('./assets/cab/riptide-spider.glb', import.meta.url).href,"));
+  assert.deepEqual(ride.ride.bulbs, [[0.48, 0.55, -2.14], [0.63, 0.575, -2.00]]);
+});
+
+test('the hard-top taxi is built as the game builds it: the sign on the roof, three fleet numbers, the lamps of the clear afternoon', async () => {
+  const { cabTargets, WEATHER_LAMPS } = await import('../../waterfront/taxi-lighting/conditions.mjs');
+  const R = readGameCab('hardtop').record;
+  // the roof sign: a box of six faces (the two ends, the crown, the base and the two lettered sides) where vehicle.js stands it
+  assert.equal(R.sign.faces, 6);
+  assert.ok(read('waterfront/vehicle.js').includes('sign.position.set(0, roof + 0.108, 0.26);'));
+  assert.ok(Math.abs(R.sign.position[1] - (R.roof + 0.108)) < 1e-6 && R.sign.position[0] === 0 && R.sign.position[2] === 0.26, 'on the roof');
+  // the fleet number on the boot lid and both rear quarters, cut from the paint, offset in depth
+  assert.equal(R.decals.length, 3);
+  for (const d of R.decals) assert.ok(d.triangles > 0 && d.transparent && d.polygonOffset);
+  // the lamps as the game sets them in this weather under way, for hire and with no brake
+  assert.equal(CAB_WEATHER, 'clear');
+  const want = cabTargets({ speed: 10, brake: false, weather: CAB_WEATHER, hired: false });
+  assert.deepEqual(R.lamps.levels, { tail: want.tail, brake: want.brake, reverse: want.reverse, sign: want.sign });
+  assert.equal(R.lamps.levels.sign, WEATHER_LAMPS.clear.sign, 'the roof light at its day level');
+  assert.equal(R.lamps.tailIntensity, 0, 'tail lamps dark by day');
+  // the glass as cab-glass.js finishes a hard top's, the paint as createCab finishes the taxi's
+  assert.ok(read('waterfront/cab-glass.js').includes('material.opacity = convertible ? 0.19 : 0.43;'));
+  assert.deepEqual([R.materials.glass.opacity, R.materials.glass.transparent], [0.43, true]);
+  // (the sign's lettered faces and ends: pictures, lit at 0.8 of the roof light's level)
+  const lit = Object.entries(R.materials).filter(([k]) => k.startsWith('(pictured 512x144)') || k.startsWith('(pictured 192x152)'));
+  assert.equal(lit.length, 2, 'the TAXI face and the fleet-number end');
+  for (const [, m] of lit) assert.ok(Math.abs(m.emissiveIntensity - 0.8 * WEATHER_LAMPS.clear.sign) < 1e-9);
+  // (its pictures are the ones the game paints: none stands in for the model's, cab.glb has none)
+  assert.equal(R.images, 0);
+});
+
+test('Dax\'s Riptide Spider is built as the game builds that ride: open, no sign or fleet number, its own pictures by reference', () => {
+  const made = readGameCab('riptide-spider'), R = made.record;
+  assert.equal(R.ride, 'Riptide Spider');
+  assert.equal(R.convertible, true);
+  // (race/index.js: main.js's createView, loadCab(true, 'riptide-spider'))
+  assert.ok(read('waterfront/main.js').includes("createView: () => loadCab(true, 'riptide-spider').then(view => {"));
+  // a sports ride carries no roof sign and no fleet number (the number belongs to the taxi: the model carries extras.drive)
+  assert.equal(R.sign, null);
+  assert.equal(R.decals.length, 0);
+  assert.ok(read('waterfront/taxi-lighting/index.js').includes("const decals = model.getObjectByName('cab')?.userData?.drive ? [] : addFleetNumbers(model);"));
+  // the glass as cab-glass.js finishes an open car's, the lamps dark by day with no brake
+  assert.deepEqual([R.materials.glass.opacity, R.materials.glass.transparent], [0.19, true]);
+  assert.deepEqual([R.lamps.levels.brake, R.lamps.tailIntensity], [0, 0]);
+  // its LED banks' spill light is a run-time light, left out of the model
+  assert.equal(R.lights, 1);
+  // every picture of the model stands in by name for the game model's own, and readGameCab hands those back
+  const { json } = glbParts(made.bytes), own = modelImages('waterfront/assets/cab/riptide-spider.glb');
+  assert.equal(R.images, own.length);
+  assert.deepEqual(json.images.map((im) => im.name).sort(), own.map((_, i) => `game-image:${i}`).sort());
+  for (const im of json.images) assert.ok(json.bufferViews[im.bufferView].byteLength < 1000, 'a stand-in of one pixel');
+  assert.deepEqual(made.images.map((im) => im.mime), own.map((im) => im.mime));
+  // (the seats' contract the game seats Dax by)
+  const cab = json.nodes.find((n) => n.name === 'cab');
+  assert.equal(cab.extras.cabin.bodyStyle, 'convertible');
+  assert.ok(cab.extras.drive, 'the sports car\'s drive numbers');
+});

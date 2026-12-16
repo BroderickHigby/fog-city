@@ -1,6 +1,8 @@
 {
- "format": "fog-city-vision-hardtop-cab",
+ "format": "fog-city-vision-game-cab",
  "formatVersion": 1,
+ "car": "hardtop",
+ "source": "waterfront/assets/cab/cab.glb",
  "inputs": {
   "waterfront/assets/cab/cab.glb": "fc5da515ffc6d42b4a2ef768caf2933e207cba29e9e357248733edb563c61d41",
   "waterfront/vehicle.js createCab": "183ffc34351d4fea8bf554c343e7c515b13a92f204b0c6419bf315ab141ed0b1",
@@ -11,14 +13,16 @@
   "waterfront/taxi-lighting/conditions.mjs": "0a2eb0b03f911c1c969ce9af039a2726c8b87d005b9de525c89446a700391aeb",
   "waterfront/cab-glass.js": "f90f55b1d04c985a9b2551c390c91178fcd6fd83bf91bfe33c5dd62636f3d279",
   "weather": "clear",
-  "visionos/tools/capture-hardtop-cab.mjs": "6d6739e725680320cc768473f766e859be1bdff074688fd7ad60f77e9dff2ef5",
-  "visionos/tools/hardtop-cab-entry.mjs": "b6d801a267c6fa81d79f12a14afe9ab2162d29843eb622a4dbe3ec46af1a694d"
+  "visionos/tools/capture-game-cabs.mjs": "3da0da449c796381a75b256456f0f9ce31f58dbb3fea7b29080ae776a28c8ecf",
+  "visionos/tools/game-cabs-entry.mjs": "16a53ef1ad22459e955bfdf627aa1ed3f8ce066357abd58d7d5c459c5f7fcb9f"
  },
  "model": {
   "file": "hardtop-cab.glb",
   "sha256": "08528a02624830f5ad4471a3584450cb8e2fc09d874604bdf844ac241e38cd3a",
   "bytes": 1172108
  },
+ "ride": null,
+ "convertible": false,
  "paints": 2,
  "headlights": 1,
  "roof": 1.472999930381775,
@@ -43,6 +47,7 @@
   "tailIntensity": 0,
   "glows": 11
  },
+ "lights": 0,
  "decals": [
   {
    "triangles": 7,
@@ -212,6 +217,7 @@
    "transparent": false
   }
  },
+ "images": 0,
  "capturedWith": {
   "browser": "chromium 158.0.8127.88",
   "platform": "linux"

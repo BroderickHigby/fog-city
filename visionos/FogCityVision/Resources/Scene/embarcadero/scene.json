@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "dac0d3998a971747"
  },
- "sceneVersion": "f1dbef49fd065059",
+ "sceneVersion": "7d5c1d3cbe5da183",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -20117,7 +20117,7 @@
     "key": "race:dax",
     "name": "Dax",
     "file": "rival-dax.fcm",
-    "source": "public/models/waterfront-fleet/riptide-spider.glb",
+    "source": "visionos/FogCityVision/Resources/RaceArt/riptide-spider-ride.glb",
     "wheels": [
      {
       "node": "wheel_FL",
@@ -20140,40 +20140,13 @@
       "steer": false
      }
     ],
-    "triangles": 6759,
+    "triangles": 105962,
     "paint": "#d4127a",
-    "near": {
-     "file": "rival-dax-near.fcm",
-     "source": "public/models/waterfront-fleet/riptide-spider.lod0.glb",
-     "wheels": [
-      {
-       "node": "wheel_FL",
-       "radius": 0.335,
-       "steer": true
-      },
-      {
-       "node": "wheel_FR",
-       "radius": 0.335,
-       "steer": true
-      },
-      {
-       "node": "wheel_RL",
-       "radius": 0.355,
-       "steer": false
-      },
-      {
-       "node": "wheel_RR",
-       "radius": 0.355,
-       "steer": false
-      }
-     ],
-     "triangles": 29691
-    },
-    "far": {
-     "file": "rival-dax-far.fcm",
-     "source": "public/models/waterfront-fleet/riptide-spider.lod2.glb",
-     "wheels": [],
-     "triangles": 840
+    "driver": {
+     "file": "rival-dax-driver.fcm",
+     "source": "public/models/crowd/dax.glb",
+     "triangles": 7456,
+     "byDistance": false
     }
    },
    {
@@ -20712,9 +20685,8 @@
   "landmark-pier39-garage.fcm": "887b9da28c91f8b37c561ef2b155b57b31b567447be38ce3e523042a86a6b555",
   "landmark-oracle-park.fcm": "54f7c6a1acfa487d725956f4208b60a7fee3890918e6154386ee35e689d4a083",
   "cab.fcm": "89b3581ca85f8758b984e76bed2b23093fd07d26416ea13476eb482e116dec4e",
-  "rival-dax.fcm": "a9918beeb689547a0cf6ee37e79eb211effc620d507efc901ada4ff8685cf301",
-  "rival-dax-near.fcm": "1dbbc2eac86be50c44332c53fb253cd42c8c2f097332fc0582b164598b372144",
-  "rival-dax-far.fcm": "c984782b88e47769bbf7f8dd5ac969dfd2fa03f16d44d408d9b929703fefb4b1",
+  "rival-dax.fcm": "22c81ee06adafa1521b6b2f60c8d9fdbc212226fa287307eaf70d0c239ac9938",
+  "rival-dax-driver.fcm": "8605466f0b529a19094743a55f9dca6582988261a5fdfae03c49b74840aaa93b",
   "rival-priya.fcm": "bfb4a648cd1fb347149bcb06c84b98c211b1f473a1b84db10cc5d4f007484618",
   "rival-priya-driver.fcm": "c0c9f1cdf95a326be0ed17c7c8b06f2b743ad932b1dec736b8fcb921f62c6419",
   "rival-priya-near.fcm": "45972b821b751e475d035c25e13b23db7a4bc02c6a634edb142d416a5a16a3fd",
@@ -20779,7 +20751,7 @@
   "figures.fcfig": "3d18c28179603edb98076e7c3d70b1032d3fba5686e85bda2115075a911a176e",
   "race-cell.fcm": "49d61ab26882055e202145eb86cf431c0ab41ca807686e0ae5183c5e164575a8",
   "race-gate.fcm": "6079940496c43441b51026169ff2944966729642f994ac56f46440fdab8fce21",
-  "race-tags.fcm": "59ba3e5c89a93c39d778bf0d393cb52d9ff6029ae0d20d4545d350d626bf847a",
+  "race-tags.fcm": "0f1802696eafb8bd6645e761443c7e295c2ae9eaff45ec08ca4ba2f598828942",
   "race-arrows.fcm": "81aaaf671a5c30f9e60090f850f6fb51a5af8d59ba088abae409a750d058f328",
   "audio/radio/all-i-want-is-tonight.mp3": "af86563c13585811638538c51792c11421e26349ba88e51964ab0612520f6aaa",
   "audio/radio/dream-killer.mp3": "80f5cf92d2d9faf4682486307b269d28a27610df155b373543e64f725ca254e7",

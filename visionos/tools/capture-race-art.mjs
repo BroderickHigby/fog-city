@@ -10,8 +10,10 @@
 //    turn; its two instanced meshes carry the canvases);
 //  - the rivals' name tags, each name on a dark panel with its driver's paint down the left edge
 //    (waterfront/race/field-game.js nameTag, a function the module keeps to itself: its source
-//    text is run as it stands, for each of the field's drivers in race/field.mjs), and how the game
-//    sizes and lifts the sprite that carries it.
+//    text is run as it stands, for each of the field's drivers in race/field.mjs that the field
+//    draws, every one but Dax), and how the game sizes and lifts the sprite that carries it; and
+//    Dax's own, DAX on a dark panel over a strip of his paint (race/index.js nameTag: the race
+//    draws him apart from the field).
 // The pictures are small PNGs, committed in visionos/FogCityVision/Resources/RaceArt/ with a record
 // (race-art.json) of what they were made from. export-scene.mjs puts them on the bottle and the gate.
 // Text is drawn with the fonts of the machine that captures (the game names "Arial Black" and a
@@ -58,17 +60,34 @@ export function tagSource() {
   const to = from < 0 ? -1 : text.indexOf('\n}\n', from);
   const lift = /c\.tag\.position\.set\(p\.x, \(p\.y \?\? 0\) \+ ([\d.]+), p\.z\);/.exec(text)?.[1];
   if (from < 0 || to < 0 || !lift) throw new Error(`${FIELD_GAME}: nameTag or the tag's place not found (the game's tags changed: update capture-race-art.mjs)`);
-  return { source: text.slice(from, to + 2), lift: Number(lift), field: FIELD.map((f) => ({ id: f.id, name: f.name, paint: f.paint })) };
+  // (the field's views draw the race's others, field.slice(1): Dax, the first, is race/index.js's own)
+  return { source: text.slice(from, to + 2), lift: Number(lift), field: FIELD.slice(1).map((f) => ({ id: f.id, name: f.name, paint: f.paint })) };
+}
+
+/**
+ * Dax's name tag as race/index.js writes it (its own nameTag, a function the module keeps to
+ * itself, in DAX_PAINT), where it stands it over his car and the distances it shows it between.
+ */
+export function daxTagSource() {
+  const text = read(RACE_INDEX);
+  const from = text.indexOf('function nameTag() {');
+  const to = from < 0 ? -1 : text.indexOf('\n}\n', from);
+  const lift = /tag\.position\.set\(pose\.x, pose\.y \+ ([\d.]+), pose\.z\);/.exec(text)?.[1];
+  const shown = /tag\.visible = !trailerQuiet && d > ([\d.]+) && d < ([\d.]+);/.exec(text);
+  const paint = /export const DAX_PAINT = '(#[0-9a-fA-F]{6})';/.exec(text)?.[1];
+  if (from < 0 || to < 0 || !lift || !shown || !paint) throw new Error(`${RACE_INDEX}: Dax's nameTag or its place not found (the game's tag changed: update capture-race-art.mjs)`);
+  return { id: FIELD[0].id, source: text.slice(from, to + 2), paint, lift: Number(lift), from: Number(shown[1]), to: Number(shown[2]) };
 }
 
 /** What the pictures are made from: the bottle view's file, the gate function's text and its paint, the tag function's and its drivers, and this tool. */
 export function artInputs() {
-  const gate = gateSource(), tag = tagSource();
+  const gate = gateSource(), tag = tagSource(), dax = daxTagSource();
   return {
     [PICKUPS_VIEW]: sha(read(PICKUPS_VIEW)),
     [WAYPOINTS_VIEW]: sha(read(WAYPOINTS_VIEW)),
     [`${RACE_INDEX} finishGate`]: sha(gate.source + '\n' + gate.paint),
     [`${FIELD_GAME} nameTag`]: sha(tag.source + '\n' + tag.lift + '\n' + JSON.stringify(tag.field)),
+    [`${RACE_INDEX} nameTag`]: sha(JSON.stringify(dax)),
     ...Object.fromEntries(TOOLS.map((t) => [t, sha(read(t))])),
   };
 }
@@ -91,7 +110,7 @@ async function bundle() {
 }
 
 /** Runs in the page (no closures: Playwright sends the source). */
-function pageCapture({ gate, paint, tag }) {
+function pageCapture({ gate, paint, tag, dax }) {
   const { T, createPickupsView, createWaypoints } = window.FogCityRaceArt;
   const png = (canvas) => canvas.toDataURL('image/png');
   /** The share of a canvas rectangle's pixels that `test` accepts. */
@@ -179,6 +198,17 @@ function pageCapture({ gate, paint, tag }) {
       panelAlpha: picture.getContext('2d').getImageData(250, 12, 1, 1).data[3], letters: share(picture, [18, 8, 238, 48], white) };
     out.tag = { width: sprite.scale.x, height: sprite.scale.y, lift: tag.lift, sprite: Boolean(sprite.isSprite), sizeAttenuation: m.sizeAttenuation, depthWrite: m.depthWrite, depthTest: m.depthTest, transparent: m.transparent, toneMapped: m.toneMapped, fog: m.fog, renderOrder: sprite.renderOrder };
   }
+  // Dax's own tag (race/index.js nameTag, in his paint): its sprite's size is its own
+  {
+    const sprite = new Function('T', 'document', 'DAX_PAINT', `${dax.source}\nreturn nameTag;`)(T, document, dax.paint)(), m = sprite.material, picture = m.map?.image;
+    if (!picture) throw new Error('nameTag made no picture for Dax');
+    keep(`tag-${dax.id}.png`, picture);
+    out.tags[dax.id] = { name: 'DAX', paint: dax.paint, source: 'waterfront/race/index.js', width: sprite.scale.x, height: sprite.scale.y, lift: dax.lift, from: dax.from, to: dax.to,
+      sprite: Boolean(sprite.isSprite), sizeAttenuation: m.sizeAttenuation, depthWrite: m.depthWrite, depthTest: m.depthTest, transparent: m.transparent, renderOrder: sprite.renderOrder };
+    // (the strip of his paint along the foot, the panel over it, the pale pink letters)
+    out.probes[`tag-${dax.id}`] = { bar: hex(picture, 64, 46), panel: hex(picture, 4, 4), panelAlpha: picture.getContext('2d').getImageData(4, 4, 1, 1).data[3],
+      letters: share(picture, [0, 0, 128, 44], (r, g, b) => r > 240 && g > 200 && b > 220) };
+  }
   return out;
 }
 
@@ -191,8 +221,8 @@ export async function captureRaceArt({ log = console.log } = {}) {
     const page = await browser.newPage();
     await page.setContent('<!doctype html><html><body></body></html>');
     await page.addScriptTag({ content: code });
-    const tag = tagSource();
-    const got = await page.evaluate(pageCapture, { gate: gate.source, paint: gate.paint, tag });
+    const tag = tagSource(), dax = daxTagSource();
+    const got = await page.evaluate(pageCapture, { gate: gate.source, paint: gate.paint, tag, dax });
     const fonts = await page.evaluate(() => ['900 64px "Arial Black"', '900 64px "Helvetica Neue"', '900 64px Arial', '600 26px system-ui'].map((f) => [f, document.fonts.check(f)]));
     const files = new Map();
     for (const [name, url] of Object.entries(got.images)) files.set(name, Buffer.from(url.split(',')[1], 'base64'));
@@ -202,7 +232,8 @@ export async function captureRaceArt({ log = console.log } = {}) {
       if (name === 'finish-banner' && !(p.letters > .08 && p.letters < .6 && p.block.toLowerCase() === gate.paint.toLowerCase())) throw new Error(`finish-banner: the word did not draw (${JSON.stringify(p)})`);
       if (name === 'arrow-board' && !(p.chevron === p.chevronTip && p.chevron !== p.panel && p.clearCorner === 1)) throw new Error(`arrow-board: the chevrons did not draw (${JSON.stringify(p)})`);
       if (name === 'arrow-gate' && !(p.chevron === p.bar && p.clearTop === 1 && p.band > .9)) throw new Error(`arrow-gate: the chevrons did not draw (${JSON.stringify(p)})`);
-      if (name.startsWith('tag-') && !(p.bar === got.tags[name.slice(4)].paint.toLowerCase() && p.clearTop === 1 && p.clearBottom === 1 && p.letters > .02 && p.letters < .4)) throw new Error(`${name}: the name did not draw (${JSON.stringify(p)})`);
+      if (name === `tag-${dax.id}` && !(p.bar === dax.paint.toLowerCase() && p.letters > .05 && p.letters < .5)) throw new Error(`${name}: DAX did not draw (${JSON.stringify(p)})`);
+      else if (name.startsWith('tag-') && name !== `tag-${dax.id}` && !(p.bar === got.tags[name.slice(4)].paint.toLowerCase() && p.clearTop === 1 && p.clearBottom === 1 && p.letters > .02 && p.letters < .4)) throw new Error(`${name}: the name did not draw (${JSON.stringify(p)})`);
     }
     const record = {
       format: ART_FORMAT, formatVersion: ART_FORMAT_VERSION,

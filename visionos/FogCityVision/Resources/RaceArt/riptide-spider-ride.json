@@ -1,0 +1,185 @@
+{
+ "format": "fog-city-vision-game-cab",
+ "formatVersion": 1,
+ "car": "riptide-spider",
+ "source": "waterfront/assets/cab/riptide-spider.glb",
+ "inputs": {
+  "waterfront/assets/cab/riptide-spider.glb": "78b8e9b6bd0033329371ed77183f9f0ed24d34ca8ce935277d7a77d39ad465dd",
+  "waterfront/vehicle.js createCab": "183ffc34351d4fea8bf554c343e7c515b13a92f204b0c6419bf315ab141ed0b1",
+  "waterfront/vehicle.js SPORTS_RIDES.riptide-spider": "07b2a5f50473fa6b542e19bcd07d4dadbe903e93b79502d579a1e962ec6c3b18",
+  "waterfront/taxi-lighting/index.js": "f1ef2ee379f174a4b734846a0dd537df61a2745802144d2efc538f255dca4cbe",
+  "waterfront/taxi-lighting/sign.js": "109d77803afae80a74efc07fb44d0e6ecbf0059ef41b200235858eae2d65c396",
+  "waterfront/taxi-lighting/lens.js": "a890273dc706692e80ec12e68fe0580270a5d365bfe5b65c2bef3b1de6e51b85",
+  "waterfront/taxi-lighting/glow.js": "87904e1387fe82c07f74cb709c61b63387c0598d534f5e73410b0f5587a4d379",
+  "waterfront/taxi-lighting/conditions.mjs": "0a2eb0b03f911c1c969ce9af039a2726c8b87d005b9de525c89446a700391aeb",
+  "waterfront/cab-glass.js": "f90f55b1d04c985a9b2551c390c91178fcd6fd83bf91bfe33c5dd62636f3d279",
+  "weather": "clear",
+  "visionos/tools/capture-game-cabs.mjs": "3da0da449c796381a75b256456f0f9ce31f58dbb3fea7b29080ae776a28c8ecf",
+  "visionos/tools/game-cabs-entry.mjs": "16a53ef1ad22459e955bfdf627aa1ed3f8ce066357abd58d7d5c459c5f7fcb9f"
+ },
+ "model": {
+  "file": "riptide-spider-ride.glb",
+  "sha256": "bcd7057108ac2b191d3b7d40d1dd0c6ee473c2bc03d55c5361940ce4b91acf57",
+  "bytes": 4614260
+ },
+ "ride": "Riptide Spider",
+ "convertible": true,
+ "paints": 3,
+ "headlights": 1,
+ "roof": 1.2349998950958252,
+ "sign": null,
+ "lamps": {
+  "weather": "clear",
+  "levels": {
+   "tail": 0,
+   "brake": 0,
+   "reverse": 0,
+   "sign": 0.16
+  },
+  "hired": false,
+  "decals": 0,
+  "tailIntensity": 0,
+  "glows": 7
+ },
+ "lights": 1,
+ "decals": [],
+ "materials": {
+  "paint": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "glass": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 0.19,
+   "transparent": true
+  },
+  "trim_black": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "trim_gloss": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "light_stop_cells": {
+   "emissive": "#d6101d",
+   "emissiveIntensity": 0,
+   "opacity": 1,
+   "transparent": false
+  },
+  "lamp_red_dark": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "light_taillight": {
+   "emissive": "#bf0703",
+   "emissiveIntensity": 0,
+   "opacity": 1,
+   "transparent": false
+  },
+  "carbon": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "light_headlight": {
+   "emissive": "#fff3df",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "light_stop_centre": {
+   "emissive": "#d71319",
+   "emissiveIntensity": 0,
+   "opacity": 1,
+   "transparent": false
+  },
+  "light_reverse": {
+   "emissive": "#fff1df",
+   "emissiveIntensity": 0,
+   "opacity": 1,
+   "transparent": false
+  },
+  "brightwork": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "underbody": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "caliper": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "interior": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "screen": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "interior_accent": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "plate": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "upholstery": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "tyre": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "rim": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "brake_disc": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  }
+ },
+ "images": 8,
+ "capturedWith": {
+  "browser": "chromium 158.0.8127.88",
+  "platform": "linux"
+ }
+}

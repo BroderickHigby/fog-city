@@ -318,23 +318,26 @@ test("the race's cars, bottles and gate are the game's: the field's fleet models
     });
     assert.ok(lo > -0.05 && lo < 0.05, `${r.id} stands on the ground (${lo.toFixed(3)})`);
     assert.ok(hi > 1 && hi < 2.2 && back - front > 3.4 && back - front < 5.6, `${r.id} is ${(back - front).toFixed(2)} m long, ${hi.toFixed(2)} m tall`);
-    // (Moss's hard-top taxi is the game's whole taxi model, as the game draws it at every distance)
+    // (Moss's hard-top taxi and Dax's Riptide Spider are the game's whole cab models, as the game draws them at every distance)
     if (r.id === 'moss') assert.ok(r.triangles > 30000 && r.triangles < 45000, `moss's taxi ${r.triangles} triangles`);
+    else if (r.id === 'dax') assert.ok(r.triangles > 90000 && r.triangles < 120000, `dax's ride ${r.triangles} triangles`);
     else assert.ok(r.triangles > 3000 && r.triangles < 9000, `${r.id} ${r.triangles} triangles for a headset`);
   }
   // The drivers as the game seats them: within FIELD_VIEW.far of the camera driver-takeover seats a
   // civilian (civilianFile of the record's seed, field-game.js ensure()) in a tiered car with a cabin
-  // (FIELD_CABINS), until FIELD_VIEW.far * 1.25; Moss's taxi has the cab's own driver always; Dax's
-  // car (no cabin) no one. Each sits in the car's seat: inside the car, on its seat's height.
+  // (FIELD_CABINS), until FIELD_VIEW.far * 1.25; Moss's taxi has the cab's own driver always; Dax
+  // his own body (DAX_FILE, race/index.js seats it while he races, always). Each sits in the car's
+  // seat: inside the car, on its seat's height.
   {
     const { FIELD_VIEW, FIELD_CABINS, TIERED } = await import('../../waterfront/race/field-game.js');
     const { civilianFile } = await import('../../waterfront/driver-takeover/index.js');
-    const { DRIVER_FILE } = await import('../../waterfront/occupants/roster.mjs');
+    const { DRIVER_FILE, DAX_FILE } = await import('../../waterfront/occupants/roster.mjs');
     assert.deepEqual([race.rivalView.seat, race.rivalView.standDown], [FIELD_VIEW.far, FIELD_VIEW.far * 1.25]);
     for (const r of race.rivals) {
       const model = FIELD.find((f) => f.id === r.id).model;
       const seed = 101 + [...r.key].reduce((a, ch) => a + ch.charCodeAt(0), 0);
-      if (model === 'taxi-sedan') assert.deepEqual([r.driver.source, r.driver.byDistance], ['public/' + DRIVER_FILE, false], 'the taxi\'s own driver');
+      if (r.key === 'race:dax') assert.deepEqual([r.driver.source, r.driver.byDistance], ['public/' + DAX_FILE, false], 'Dax at his own wheel');
+      else if (model === 'taxi-sedan') assert.deepEqual([r.driver.source, r.driver.byDistance], ['public/' + DRIVER_FILE, false], 'the taxi\'s own driver');
       else if (TIERED.has(model) && FIELD_CABINS[model]) assert.deepEqual([r.driver.source, r.driver.byDistance], ['public/' + civilianFile(seed), true], `${r.id}: the civilian the game seats`);
       else { assert.equal(r.driver, undefined, `${r.id}: no one in a car with no cabin`); continue; }
       assert.equal(r.driver.file, `rival-${r.id}-driver.fcm`);
@@ -350,13 +353,13 @@ test("the race's cars, bottles and gate are the game's: the field's fleet models
     }
   }
   // Moss drives the taxi sedan, which the game draws as its own hard-top taxi (main.js rivalView:
-  // vehicle.js createCab with no open top), taken from the game's code by capture-hardtop-cab.mjs:
+  // vehicle.js createCab with no open top), taken from the game's code by capture-game-cabs.mjs:
   // the taxi's paint finish in his colour, the roof sign with its lettered faces, the three fleet
   // numbers stood off the paint.
   {
     const { RIVAL_VIEW } = await import('../tools/export-scene.mjs');
-    const { readHardtopCab } = await import('../tools/capture-hardtop-cab.mjs');
-    const moss = race.rivals.find((r) => r.id === 'moss'), cab = readHardtopCab();
+    const { readGameCab } = await import('../tools/capture-game-cabs.mjs');
+    const moss = race.rivals.find((r) => r.id === 'moss'), cab = readGameCab('hardtop');
     assert.equal(FIELD.find((f) => f.id === 'moss').model, 'taxi-sedan');
     assert.equal(moss.source, 'visionos/FogCityVision/Resources/RaceArt/hardtop-cab.glb');
     assert.ok(!moss.near && !moss.far, 'one model at every distance, as the game draws a cab');
@@ -375,6 +378,29 @@ test("the race's cars, bottles and gate are the game's: the field's fleet models
     }
     assert.ok(names.includes('door_RR') && names.includes('steering_wheel'));
   }
+  // Dax is not the field's to draw (race/index.js: the others are field.slice(1)); the race draws him
+  // in its createView, main.js loadCab(true, 'riptide-spider'): the Riptide Spider as vehicle.js
+  // builds that sports ride, taken from the game's code by capture-game-cabs.mjs, in DAX_PAINT with
+  // createCab's paint finish, its pictures the game model's own.
+  {
+    const { readGameCab, gameCabPath, modelImages } = await import('../tools/capture-game-cabs.mjs');
+    const { daxTagSource } = await import('../tools/capture-race-art.mjs');
+    const dax = race.rivals.find((r) => r.key === 'race:dax');
+    assert.equal(dax.id, FIELD[0].id);
+    assert.equal(dax.source, gameCabPath('riptide-spider'));
+    assert.ok(readGameCab('riptide-spider'));
+    assert.ok(!dax.near && !dax.far, 'one model at every distance, as the game draws a cab');
+    const mesh = readFCMesh(fresh.files.get(dax.file)), names = mesh.header.nodes.map((n) => n.name);
+    const paint = mesh.header.materials.find((m) => m.name === 'paint');
+    assert.deepEqual([paint.metallic, paint.roughness, paint.clearcoat, paint.clearcoatRoughness], [.16, .29, .87, .12], 'createCab\'s paint finish');
+    assert.equal(dax.paint, daxTagSource().paint, 'DAX_PAINT');
+    // (the game model's own pictures, byte for byte)
+    const own = modelImages('waterfront/assets/cab/riptide-spider.glb').map((im) => Buffer.from(im.bytes).toString('base64'));
+    const used = mesh.header.images.map((_, i) => Buffer.from(mesh.image(i)).toString('base64'));
+    assert.ok(used.length > 0 && used.every((b) => own.includes(b)), `${used.length} of the game model's ${own.length} pictures`);
+    assert.ok(!names.includes('fleet-number'), 'no fleet number on a sports ride');
+    assert.ok(names.includes('steering_wheel'));
+  }
   // A rival in a family with tier files is drawn tiered, as race/field-game.js createTieredView draws
   // it: the close-up and far models of the family (family-models.js vehicleFamilyTiers), each in the
   // driver's paint with dark glass and its wheels as nodes; the others keep the middle model.
@@ -386,7 +412,7 @@ test("the race's cars, bottles and gate are the game's: the field's fleet models
   let tiered = 0;
   for (const r of race.rivals) {
     const model = FIELD.find((f) => f.id === r.id).model, sources = PARKED_MODELS.sources(model);
-    if (!TIERED.has(model)) { assert.equal(r.near, undefined, r.id); assert.equal(r.far, undefined, r.id); continue; }
+    if (!TIERED.has(model) || r.key === 'race:dax') { assert.equal(r.near, undefined, r.id); assert.equal(r.far, undefined, r.id); continue; }
     tiered++;
     assert.equal(r.near.source, sources.near, `${r.id}: the family's close-up file`);
     assert.equal(r.far.source, sources.far, `${r.id}: the family's far file`);
@@ -410,7 +436,7 @@ test("the race's cars, bottles and gate are the game's: the field's fleet models
     }
     assert.deepEqual(r.near.wheels.map((w) => w.node).sort(), ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR'], r.id);
   }
-  assert.equal(tiered, 6, 'every rival but the taxi');
+  assert.equal(tiered, 5, 'every rival but the taxi and Dax\'s ride');
   // The bottle: the game's geometry, a node for each cell type in the slice's colour.
   const cells = readFCMesh(fresh.files.get(race.cell.file));
   assert.deepEqual(cells.header.nodes.map((n) => n.name), Object.keys(slice.race.cell.types));
@@ -526,10 +552,14 @@ test("the rivals' name tags are quads with the game's own pictures, shown over t
     assert.equal(node.parts.length, 1);
     assert.equal(node.parts[0].indexCount, 6, `${node.name} is one quad`);
     const { positions: P, normals: N, uvs: U } = mesh.part(node.parts[0]);
+    // (Dax's is race/index.js's own sprite, its own size, standing and shown as the field's)
+    const own = f.key === 'race:dax' ? art.record.tags[f.id] : null;
+    if (own) assert.deepEqual([own.width, own.height, own.lift, own.from, own.to, own.source], [1.3, .49, view.lift, view.from, view.to, 'waterfront/race/index.js']);
+    const [w, h] = own ? [own.width, own.height] : [look.width, look.height];
     for (let k = 0; k < P.length / 3; k++) {
       const [x, y, z] = [P[k * 3], P[k * 3 + 1], P[k * 3 + 2]];
       // the sprite's size, centred on its place, its face along +z (BillboardComponent turns +z to the eye)
-      assert.deepEqual([Math.abs(x), Math.abs(y), z], [Math.fround(look.width / 2), Math.fround(look.height / 2), 0], `${node.name} corner ${k}`);
+      assert.deepEqual([Math.abs(x), Math.abs(y), z], [Math.fround(w / 2), Math.fround(h / 2), 0], `${node.name} corner ${k}`);
       assert.deepEqual([N[k * 3], N[k * 3 + 1], N[k * 3 + 2]], [0, 0, 1]);
       assert.deepEqual([U[k * 2], U[k * 2 + 1]], [x < 0 ? 0 : 1, y < 0 ? 0 : 1], `${node.name} corner ${k}: its picture the right way round`);
     }

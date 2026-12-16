@@ -92,10 +92,12 @@ final class SceneTests: XCTestCase {
         // (a driver sits in from 30 m and stands down past 37.5 m; between, as he was)
         XCTAssertEqual([10, 29.99, 30, 35, 37.5, 37.51].map { view.seated(distance: $0, was: false) }, [true, true, false, false, false, false])
         XCTAssertEqual([10, 29.99, 30, 35, 37.5, 37.51].map { view.seated(distance: $0, was: true) }, [true, true, true, true, true, false])
-        // the field's civilians in every tiered car with a cabin, the taxi's own driver in Moss's, no one in Dax's
+        // the field's civilians in every tiered car with a cabin; the taxi's own driver in Moss's and Dax
+        // at his own wheel, always (race/index.js seats him while he races)
         XCTAssertEqual(race.rivals.filter { $0.driver?.byDistance == true }.map(\.id), ["priya", "juno", "tobias", "lark", "wes"])
         XCTAssertEqual(race.rivals.first { $0.id == "moss" }?.driver?.byDistance, false)
-        XCTAssertNil(race.rivals.first { $0.id == "dax" }?.driver)
+        XCTAssertEqual(race.rivals.first { $0.id == "dax" }?.driver?.byDistance, false)
+        XCTAssertEqual(race.rivals.first { $0.id == "dax" }?.driver?.source, "public/models/crowd/dax.glb")
         for rival in race.rivals {
             guard let driver = rival.driver else { continue }
             let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(driver.file))
@@ -105,7 +107,10 @@ final class SceneTests: XCTestCase {
         XCTAssertEqual([0, 31.99, 32, 80, 119.99, 120, 400].map { view.tier(distance: $0) }, [0, 0, 1, 1, 1, 2, 2])
         XCTAssertTrue(view.shows(distance: 419.9))
         XCTAssertFalse(view.shows(distance: 420))
-        XCTAssertEqual(race.rivals.filter { $0.near != nil && $0.far != nil }.map(\.id), ["dax", "priya", "juno", "tobias", "lark", "wes"])
+        // (the field's tiered cars; Moss's taxi and Dax's Riptide Spider are the game's cabs, one model at every distance)
+        XCTAssertEqual(race.rivals.filter { $0.near != nil && $0.far != nil }.map(\.id), ["priya", "juno", "tobias", "lark", "wes"])
+        XCTAssertEqual(race.rivals.filter { $0.near == nil && $0.far == nil }.map(\.source), [
+            "visionos/FogCityVision/Resources/RaceArt/riptide-spider-ride.glb", "visionos/FogCityVision/Resources/RaceArt/hardtop-cab.glb"])
         for rival in race.rivals {
             XCTAssertEqual(rival.drawn(at: 1).file, rival.file, rival.id)
             XCTAssertEqual(rival.drawn(at: 0).file, rival.near?.file ?? rival.file, rival.id)
@@ -126,8 +131,9 @@ final class SceneTests: XCTestCase {
     }
 
     /// The rivals' name tags as race/field-game.js shows them: 2.05 m over the car between 9 and 70 m
-    /// of the camera, 2.6 by 0.65 m, one quad a driver in the field's order (the numbers:
-    /// tests/scene.spec-node.mjs and race-art.spec-node.mjs, from the game's own code).
+    /// of the camera, 2.6 by 0.65 m (Dax's, race/index.js's own, 1.3 by 0.49 m), one quad a driver in
+    /// the field's order (the numbers: tests/scene.spec-node.mjs and race-art.spec-node.mjs, from the
+    /// game's own code).
     func testEachRivalHasItsNameTagShownAsTheGameShowsIt() throws {
         let race = try XCTUnwrap(try manifest().race, "the scene has the race")
         let tags = try XCTUnwrap(race.tags, "the scene has the name tags")
@@ -139,6 +145,10 @@ final class SceneTests: XCTestCase {
             XCTAssertEqual(node.parts.count, 1, node.name)
             XCTAssertEqual(node.parts.first?.indexCount, 6, "\(node.name): one quad")
         }
+        let dax = try XCTUnwrap(file.header.nodes.first { $0.name == SceneManifest.Race.Tags.node("dax") })
+        let corners = try file.positions(XCTUnwrap(dax.parts.first))
+        XCTAssertEqual(corners.map { abs($0.x) }.max() ?? 0, 0.65, accuracy: 1e-6, "Dax's own tag, 1.3 m wide")
+        XCTAssertEqual(corners.map { abs($0.y) }.max() ?? 0, 0.245, accuracy: 1e-6, "and 0.49 m tall")
     }
 
     func testTheSliceTheAppDrawsMatchesTheScene() throws {

@@ -36,8 +36,8 @@ import { roadGround } from '../../waterfront/crossings/streets.mjs';
 import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute, Matrix4, MeshPhysicalMaterial, PlaneGeometry, Texture } from 'three';
 import { drapePavement } from '../../src/render/pavement-drape.ts';
 import { bottleGeometry, BOTTLE } from '../../waterfront/race/pickups-view.js';
-import { readRaceArt } from './capture-race-art.mjs';
-import { readHardtopCab } from './capture-hardtop-cab.mjs';
+import { readRaceArt, daxTagSource } from './capture-race-art.mjs';
+import { readGameCab, gameCabPath } from './capture-game-cabs.mjs';
 import { readContactSynth } from './capture-contact-synth.mjs';
 import { readCabinContact } from './capture-cabin-contact.mjs';
 import { readDoorSounds, DOOR_EVENTS, doorClip } from './capture-door-sounds.mjs';
@@ -60,10 +60,13 @@ const CONE_MODEL = 'public/models/traffic-cone.glb';
 /**
  * A rival's car as the web game draws the race's field (waterfront/race/field-game.js, a browser file:
  * the drift guard test reads these lines there): the street fleet's model of its family, or for the
- * taxi sedan the game's hard-top taxi (main.js rivalView: vehicle.js createCab with no open top, as
- * capture-hardtop-cab.mjs takes it from the game's code), and with no seated driver the glass goes dark.
- * `lift`: how far the hard-top's fleet numbers stand off its paint, where the game offsets their
- * depth (polygonOffset), which RealityKit has not.
+ * taxi sedan the game's hard-top taxi (main.js rivalView: vehicle.js createCab with no open top), and
+ * with no seated driver the glass goes dark. The race's Dax, the field's first, is not the field's
+ * to draw: race/index.js draws him in its createView, main.js loadCab(true, 'riptide-spider'), the
+ * Riptide Spider as vehicle.js createCab builds that sports ride. `cab` names the two cars the game
+ * builds as cabs (capture-game-cabs.mjs takes each from the game's code). `lift`: how far the
+ * hard-top's fleet numbers stand off its paint, where the game offsets their depth (polygonOffset),
+ * which RealityKit has not.
  */
 /**
  * A NOS cell as waterfront/race/pickups-view.js draws it: the game's own bottle (bottleGeometry) over
@@ -91,7 +94,8 @@ export const GATE_VIEW = Object.freeze({
  */
 export const ARROW_VIEW = Object.freeze({ later: .42 });
 export const RIVAL_VIEW = Object.freeze({
-  model: (id) => (id === 'taxi-sedan' ? 'visionos/FogCityVision/Resources/RaceArt/hardtop-cab.glb' : `public/models/waterfront-fleet/${id}.glb`),
+  cab: (entry) => (entry.key === 'race:dax' ? 'riptide-spider' : entry.model === 'taxi-sedan' ? 'hardtop' : null),
+  model(entry) { const cab = this.cab(entry); return cab ? gameCabPath(cab) : `public/models/waterfront-fleet/${entry.model}.glb`; },
   darkGlass: Object.freeze({ color: '#0d1014', opacity: .92 }),
   numbers: Object.freeze({ node: 'fleet-number', lift: .002 }),
 });
@@ -666,12 +670,22 @@ async function exportCity(slice) {
 // ---------- glTF models (landmarks, cab) ----------
 const LIGHT_MATERIAL = /^light_/; // lit by the web game at dusk and night only (the clear afternoon has them off)
 
-async function readModel(path, { keepNodes = false } = {}) {
+/**
+ * `gameImages`: the game model's own pictures for a model whose pictures stand in by name
+ * (`game-image:<n>`, capture-game-cabs.mjs readGameCab).
+ */
+async function readModel(path, { keepNodes = false, gameImages = null } = {}) {
   const doc = await (await reader()).read(fileURLToPath(new URL(path, root)));
   const images = [], imageOf = new Map(), materials = [], matOf = new Map();
+  const picture = (texture) => {
+    const n = /^game-image:(\d+)$/.exec(texture.getName())?.[1];
+    if (n == null) return { bytes: texture.getImage(), mime: texture.getMimeType() };
+    if (!gameImages?.[n]) throw new Error(`${path}: picture ${n} of the game's model is not given`);
+    return gameImages[n];
+  };
   const tex = (texture, info) => {
     if (!texture) return null;
-    if (!imageOf.has(texture)) { images.push({ name: texture.getName() || texture.getURI() || `image${images.length}`, bytes: texture.getImage(), mime: texture.getMimeType() }); imageOf.set(texture, images.length - 1); }
+    if (!imageOf.has(texture)) { const { bytes, mime } = picture(texture); images.push({ name: texture.getName() || texture.getURI() || `image${images.length}`, bytes, mime }); imageOf.set(texture, images.length - 1); }
     return { image: imageOf.get(texture), texCoord: info?.getTexCoord() ?? 0, wrap: info?.getWrapS() === 33071 ? 'clamp' : 'repeat' };
   };
   function material(m) {
@@ -886,15 +900,21 @@ function exportTags(def, art, FIELD_VIEW) {
   if (!look) throw new Error('no race art for the name tags: run node visionos/tools/capture-race-art.mjs');
   if (!(look.sprite && look.sizeAttenuation && look.transparent && !look.depthWrite && look.depthTest)) throw new Error('the name tags: the game draws them another way now (update exportTags)');
   const field = def.field ?? [];
+  // (the race's Dax carries race/index.js's own tag, DAX in his paint, its own size; it stands and
+  // shows as the field's do, which the app's one rule for all of them needs)
+  const own = (f) => f.key === 'race:dax';
   const images = field.map((f) => {
     const bytes = art.files.get(`tag-${f.id}.png`), drawn = art.record.tags?.[f.id];
-    if (!bytes || !drawn || drawn.name !== f.name || drawn.paint !== f.paint) throw new Error(`no race art for ${f.name}'s tag: run node visionos/tools/capture-race-art.mjs`);
+    const right = drawn && drawn.paint === f.paint && (own(f) ? drawn.source === 'waterfront/race/index.js' : drawn.name === f.name);
+    if (!bytes || !right) throw new Error(`no race art for ${f.name}'s tag: run node visionos/tools/capture-race-art.mjs`);
+    if (own(f) && !(drawn.lift === look.lift && drawn.from === FIELD_VIEW.tagFrom && drawn.to === FIELD_VIEW.tagTo)) throw new Error("Dax's tag stands or shows apart from the field's now (update exportTags and the app)");
     return { name: `tag-${f.id}`, bytes, mime: 'image/png' };
   });
   // (the game's sprite is unlit, SpriteMaterial: the picture as it is, its alpha cutting it out)
   const materials = field.map((f, i) => plainMaterial(`tag-${f.id}`, [1, 1, 1], { baseTex: i, unlit: true, alpha: 'blend', doubleSided: true, wrap: 'clamp' }));
   const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-  const nodes = field.map((f, i) => ({ name: `tag:${f.id}`, parent: -1, matrix: flat, extras: null, parts: [geometryPart(new PlaneGeometry(look.width, look.height), i)] }));
+  const size = (f) => (own(f) ? [art.record.tags[f.id].width, art.record.tags[f.id].height] : [look.width, look.height]);
+  const nodes = field.map((f, i) => ({ name: `tag:${f.id}`, parent: -1, matrix: flat, extras: null, parts: [geometryPart(new PlaneGeometry(...size(f)), i)] }));
   return {
     file: writeFCMesh({ materials, images, nodes, meta: { kind: 'race-tags' } }),
     view: { file: 'race-tags.fcm', from: FIELD_VIEW.tagFrom, to: FIELD_VIEW.tagTo, lift: look.lift, width: look.width, height: look.height, source: 'waterfront/race/field-game.js' },
@@ -1084,9 +1104,10 @@ export async function exportScene(id = 'embarcadero') {
   const wheelNode = (n) => ({ node: n.name, ...n.extras });
   // The race's field (slice.race.field, the game's own): each rival's car is the fleet's middle model
   // of its family in the driver's paint, with the game's paint finish (taxi-lighting/fleet-materials.js
-  // fleetPaint) and dark glass; Moss's is the game's hard-top taxi in his paint, the finish createCab
-  // gives the taxi's paint kept (setPaint changes only its colour). Wheels stay nodes, so the app
-  // turns them. A rival in a family with
+  // fleetPaint) and dark glass; Moss's is the game's hard-top taxi in his paint and Dax's the game's
+  // Riptide Spider in DAX_PAINT (race/index.js setPaint), the finish createCab gives a cab's paint
+  // kept (setPaint changes only its colour), one model at every distance as the game's cabs are.
+  // Wheels stay nodes, so the app turns them. A rival in a family with
   // tier files (race/field-game.js TIERED, createTieredView) is drawn as the game draws it: its
   // close-up model within FIELD_VIEW.nearTier m of the camera, the middle one to midTier, the far
   // one beyond, each in the driver's paint and with its wheels turning; `rivalView` carries those
@@ -1098,30 +1119,43 @@ export async function exportScene(id = 'embarcadero') {
   // one in it). Moss's hard-top taxi carries the cab's own driver (vehicle.js createCab's occupants,
   // the taxi driver, seated always); the civilian the game also seats there within 30 m sits where
   // he sits, and is not drawn. Each body seated by the game's own occupants code (game-occupants.mjs).
+  // Dax's is his own body (DAX_FILE, a fixed civilian race/index.js seats through driver-takeover in
+  // his car's cabin while he races, always), and his car's own driver hidden (driverSeated: false).
   const { civilianFile } = await import('../../waterfront/driver-takeover/index.js');
-  const seatsDriver = (entry) => entry.model === 'taxi-sedan' || Boolean(TIERED.has(entry.model) && FIELD_CABINS[entry.model]);
+  const { DAX_FILE } = await import('../../waterfront/occupants/roster.mjs');
+  const { paint: DAX_PAINT } = daxTagSource();
+  const gameCab = (entry) => {
+    const cab = RIVAL_VIEW.cab(entry);
+    if (!cab) return null;
+    const made = readGameCab(cab);
+    if (!made) throw new Error(`no ${cab} cab: run node visionos/tools/capture-game-cabs.mjs`);
+    return { car: cab, ...made };
+  };
+  const seatsDriver = (entry) => RIVAL_VIEW.cab(entry) !== null || Boolean(TIERED.has(entry.model) && FIELD_CABINS[entry.model]);
   const rivalSeed = (key) => 101 + [...key].reduce((a, ch) => a + ch.charCodeAt(0), 0);
   const rivalDriver = async (entry) => {
     if (!seatsDriver(entry)) return null;
-    const cab = entry.model === 'taxi-sedan';
+    const cab = gameCab(entry);
     let cabin = FIELD_CABINS[entry.model];
     if (cab) {
-      const glb = readHardtopCab().bytes, n = glb.readUInt32LE(12);
+      const glb = cab.bytes, n = glb.readUInt32LE(12);
       cabin = JSON.parse(glb.subarray(20, 20 + n).toString()).nodes.find((x) => x.name === 'cab')?.extras?.cabin;
-      if (!cabin) throw new Error('the hard-top cab has no seat contract');
+      if (!cabin) throw new Error(`the ${cab.car} cab has no seat contract`);
     }
-    const seated = await seatedDriver(cabin, cab ? undefined : civilianFile(rivalSeed(entry.key)));
+    // (the taxi: the cab's own driver; Dax: his own body; the field's: the civilian of the record's seed)
+    const body = !cab ? civilianFile(rivalSeed(entry.key)) : cab.car === 'riptide-spider' ? DAX_FILE : undefined;
+    const seated = await seatedDriver(cabin, body);
     const file = `rival-${entry.id}-driver.fcm`, made = await seatedBodyMesh(seated, 'driver');
     files.set(file, made.bytes);
     return { file, source: 'public/' + seated.file, triangles: made.triangles, byDistance: !cab };
   };
   const rivalModel = async (source, file, entry) => {
-    const model = await readModel(source, { keepNodes: true });
-    const cab = entry.model === 'taxi-sedan';
-    if (cab && !readHardtopCab()) throw new Error('no hard-top cab: run node visionos/tools/capture-hardtop-cab.mjs');
+    const cab = gameCab(entry);
+    const model = await readModel(source, { keepNodes: true, gameImages: cab?.images });
+    const paint = cab?.car === 'riptide-spider' ? DAX_PAINT : entry.paint;
     for (const m of model.materials) {
       if (m.name === 'paint' && cab) {
-        const c = new Color().set(entry.paint);
+        const c = new Color().set(paint);
         m.base = [round(c.r, 5), round(c.g, 5), round(c.b, 5), 1];
       } else if (m.name === 'paint') {
         const map = m.mrTex != null ? new Texture() : null;
@@ -1147,8 +1181,8 @@ export async function exportScene(id = 'embarcadero') {
   };
   const rivals = [];
   for (const entry of slice.race?.field ?? []) {
-    const mid = await rivalModel(RIVAL_VIEW.model(entry.model), `rival-${entry.id}.fcm`, entry);
-    const tiers = TIERED.has(entry.model) ? PARKED_MODELS.sources(entry.model) : null;
+    const mid = await rivalModel(RIVAL_VIEW.model(entry), `rival-${entry.id}.fcm`, entry);
+    const tiers = !RIVAL_VIEW.cab(entry) && TIERED.has(entry.model) ? PARKED_MODELS.sources(entry.model) : null;
     const driver = await rivalDriver(entry);
     rivals.push({
       id: entry.id, key: entry.key, name: entry.name, ...mid, paint: entry.paint,

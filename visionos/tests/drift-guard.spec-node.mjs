@@ -125,14 +125,26 @@ test('the race as drawn is still the web game\'s: rival cars and their tiers, th
   assert.ok(game.includes(`export const DARK_GLASS = Object.freeze({ color: '${RIVAL_VIEW.darkGlass.color}', opacity: .92 });`), 'dark glass with no seated driver');
   assert.equal(RIVAL_VIEW.darkGlass.opacity, .92);
   // (the taxi sedan is drawn as the game's own hard-top taxi: field-game.js hands its id to main.js's
-  // rivalView, which loads vehicle.js's cab with no open top, cab.glb; capture-hardtop-cab.mjs runs it)
+  // rivalView, which loads vehicle.js's cab with no open top, cab.glb; capture-game-cabs.mjs runs it)
   assert.ok(game.includes("const viewModel = (id) => (['riptide-spider', 'longshore-roadster', 'taxi-sedan'].includes(id) ? id : streetVehicles.find((m) => m.id === id) ?? 'taxi-sedan');"), 'the taxi sedan goes to rivalView as itself');
   assert.ok(game.includes("c.loading = Promise.resolve(TIERED.has(entry.model) ? createTieredView(scene, entry.model, vehicleSurface) : rivalView(viewModel(entry.model))).then(async (v) => {"));
   const main = read('waterfront/main.js'), vehicle = read('waterfront/vehicle.js');
   assert.ok(main.includes("rivalView: (m) => (typeof m === 'string' ? loadCab(m !== 'taxi-sedan', m === 'taxi-sedan' ? null : m) : createFamilyRideView(scene, m, vehicleSurface))"), 'a hard top for the taxi sedan');
   assert.ok(vehicle.includes("const url = ride?.url ?? (convertible ? openCabUrl : cabUrl);") && vehicle.includes("import cabUrl from './assets/cab/cab.glb?url';"), 'the hard top is cab.glb');
   assert.ok(game.includes("v.setPaint?.(entry.paint);") && vehicle.includes('setPaint(color) { for (const material of paints) material.color.set(color); },'), 'the driver\'s colour on the paint alone');
-  assert.equal(RIVAL_VIEW.model('taxi-sedan'), 'visionos/FogCityVision/Resources/RaceArt/hardtop-cab.glb');
+  assert.equal(RIVAL_VIEW.model({ key: 'race:moss', model: 'taxi-sedan' }), 'visionos/FogCityVision/Resources/RaceArt/hardtop-cab.glb');
+  // (Dax, the field's first, is race/index.js's to draw, not the field's: the others are field.slice(1);
+  // its createView is main.js loadCab(true, 'riptide-spider'), the sports ride, in DAX_PAINT, his own
+  // body seated in its cabin by the takeover while he races, the ride's own driver hidden)
+  const index = read('waterfront/race/index.js');
+  assert.ok(index.includes('others = solo ? field : field.slice(1);'), 'Dax is not one of the field\'s views');
+  assert.ok(main.includes("createView: () => loadCab(true, 'riptide-spider').then(view => {"), 'his car is the Riptide Spider ride');
+  assert.equal(RIVAL_VIEW.model({ key: 'race:dax', model: 'riptide-spider' }), 'visionos/FogCityVision/Resources/RaceArt/riptide-spider-ride.glb');
+  assert.equal(RIVAL_VIEW.model({ key: 'race:juno', model: 'compact-hatch' }), 'public/models/waterfront-fleet/compact-hatch.glb');
+  assert.ok(index.includes('v.setPaint(DAX_PAINT);') && index.includes('if (dax) takeover?.seat(record, v.cabin);'), 'in his paint, his body at the wheel');
+  assert.ok(index.includes("const newRecord = () => ({ id: 'race:dax', occupied: true, seed: 64, body: DAX_FILE, tint: 3, paint: DAX_PAINT, model: RIPTIDE,"), 'his own body');
+  assert.ok(index.includes('view.occupants?.update(dt, { driverSeated: false, steer: 0 });'), 'the ride\'s own driver hidden');
+  assert.ok(index.includes('tag.visible = !trailerQuiet && d > 9 && d < 70;') && index.includes('tag.position.set(pose.x, pose.y + 2.05, pose.z);'), 'his tag stands and shows as the field\'s');
   assert.ok(read('waterfront/taxi-lighting/sign.js').includes('polygonOffset: true,') && RIVAL_VIEW.numbers.lift > 0 && RIVAL_VIEW.numbers.lift < .005, 'the fleet numbers stand off the paint a little where the game offsets their depth');
   assert.ok(game.includes("if (o.material.name === 'paint') { o.material = fleetPaint(o.material); paints.push(o.material); }"), 'the paint material takes the driver\'s colour');
   assert.ok(game.includes("if (!cabin && /glass/.test(o.material.name))"), 'glass by material name');
@@ -165,7 +177,7 @@ test('the race as drawn is still the web game\'s: rival cars and their tiers, th
   assert.ok(cells.includes(`const HOVER = .9;`) && CELL_VIEW.hover === .9, 'the bottle\'s height over the road');
   assert.ok(cells.includes(`const BOB = .05;`) && CELL_VIEW.bob === .05, 'its float');
   assert.ok(cells.includes('const SPIN = Object.freeze({ boost: .75, gold: 1.05 });') && CELL_VIEW.spin.boost === .75 && CELL_VIEW.spin.gold === 1.05, 'its turn');
-  const index = read('waterfront/race/index.js'), G = GATE_VIEW;
+  const G = GATE_VIEW;
   const gate = index.slice(index.indexOf('function finishGate(route, s, ground)'), index.indexOf('group.visible = false;', index.indexOf('function finishGate(route, s, ground)')));
   assert.ok(gate.length > 400, 'finishGate found');
   assert.ok(gate.includes(`half = route.street(s).width / 2 + 0.6;`) && G.margin === .6, 'the gate spans the street and a margin');

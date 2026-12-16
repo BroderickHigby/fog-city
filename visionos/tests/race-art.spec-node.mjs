@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { readRaceArt, raceArtStale, artInputs, gateSource, tagSource, ART_FORMAT } from '../tools/capture-race-art.mjs';
+import { readRaceArt, raceArtStale, artInputs, gateSource, tagSource, daxTagSource, ART_FORMAT } from '../tools/capture-race-art.mjs';
 
 const root = new URL('../../', import.meta.url);
 const art = readRaceArt();
@@ -42,8 +42,10 @@ test('the rivals\' name tags are the game\'s: each name in white on a dark panel
   // how the game draws it: a sprite the size it is in the world, see-through, behind what stands in front of it
   const L = art.record.tag;
   assert.deepEqual([L.sprite, L.sizeAttenuation, L.transparent, L.depthWrite, L.depthTest], [true, true, true, false, true]);
-  assert.deepEqual(Object.keys(art.record.tags), FIELD.map((f) => f.id));
-  for (const f of FIELD) {
+  // (the field's views draw every rival but Dax, the first: race/index.js draws him and his own tag)
+  assert.deepEqual(tag.field.map((f) => f.id), FIELD.slice(1).map((f) => f.id));
+  assert.deepEqual(Object.keys(art.record.tags).sort(), FIELD.map((f) => f.id).sort());
+  for (const f of FIELD.slice(1)) {
     const p = P[`tag-${f.id}`];
     assert.deepEqual(art.record.tags[f.id], { name: f.name, paint: f.paint });
     assert.deepEqual(art.record.images[`tag-${f.id}.png`].size, [256, 64]);
@@ -54,6 +56,25 @@ test('the rivals\' name tags are the game\'s: each name in white on a dark panel
     assert.ok(p.clearTop === 1 && p.clearBottom === 1, `${f.name}: clear over and under the panel`);
     assert.ok(p.letters > .02 && p.letters < .4, `${f.name}: white letters (${p.letters})`);
   }
+});
+
+test('Dax\'s name tag is race/index.js\'s own: DAX in pale pink on a dark panel over a strip of his paint, a smaller sprite over his car', () => {
+  const dax = daxTagSource(), P = art.record.probes['tag-dax'], R = art.record.tags.dax;
+  assert.equal(dax.id, 'dax');
+  // (the lines of its nameTag: the panel, the strip, the letters, the sprite's size and its drawing)
+  for (const line of ["g.fillStyle = 'rgba(20,10,18,.78)'; g.fillRect(0, 0, 128, 48);", 'g.fillStyle = DAX_PAINT; g.fillRect(0, 44, 128, 4);',
+    "g.fillStyle = '#ffe3f2'; g.font = '700 30px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';", "g.fillText('DAX', 64, 23);", 'sprite.scale.set(1.3, 0.49, 1);'])
+    assert.ok(dax.source.includes(line), line);
+  assert.deepEqual([R.name, R.paint, R.width, R.height, R.source], ['DAX', dax.paint, 1.3, .49, 'waterfront/race/index.js']);
+  // (it stands and shows as the field's tags do: 2.05 m over the car, from 9 to 70 m on the ground)
+  assert.deepEqual([R.lift, R.from, R.to], [art.record.tag.lift, 9, 70]);
+  assert.deepEqual(art.record.images['tag-dax.png'].size, [128, 48]);
+  assert.equal(P.bar, dax.paint.toLowerCase(), 'his paint along the foot');
+  for (const [got, want] of [[P.panel.slice(1, 3), 20], [P.panel.slice(3, 5), 10], [P.panel.slice(5, 7), 18]]) assert.ok(Math.abs(parseInt(got, 16) - want) <= 1, `the dark panel (${P.panel})`);
+  assert.ok(Math.abs(P.panelAlpha - .78 * 255) <= 1, "the panel's .78");
+  assert.ok(P.letters > .05 && P.letters < .5, `the letters (${P.letters})`);
+  // (drawn over everything, as the game's sprite: depthTest false, which the app's quads do not carry)
+  assert.deepEqual([R.sprite, R.depthTest, R.transparent], [true, false, true]);
 });
 
 test('the arrows are the game\'s: a turn board\'s two chevrons on its dark panel, an arrow gate\'s three over a clear band, both unlit and floating', async () => {
