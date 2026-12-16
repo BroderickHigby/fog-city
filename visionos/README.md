@@ -355,7 +355,11 @@ Only rendering, head tracking, comfort and native input live in Swift.
   237 of the city's 545, each in its place, of the family and in the paint the game gives it,
   two of them the sports cars the game shows off at its Marina start. The slice carries the
   parking rules of its streets and the core runs the game's `parked.mjs` on them (the export
-  fails unless that gives the game's cars exactly). They are solid: a parked car is struck with
+  fails unless that gives the game's cars exactly). After them, as `main.js` fills its fleet,
+  come the 62 cars of Pier 3's landing lot by the Ferry Building, parked by the game's own
+  `landingParkedCars` on the slice's decks (the export fails unless that gives the game's lot),
+  two of them the show cars of its Ferry Building start (a Riptide Spider and a Longshore
+  Roadster, the roadster with its driver in the game). They are solid: a parked car is struck with
   the crash of a panel and is shoved along with its parking brake on, rocks on its springs
   and stays where it came to rest until a new drive. The opening race keeps its own street
   clear of them, by the game's zones, and its rivals meet the ones left on the side streets.
@@ -365,14 +369,19 @@ Only rendering, head tracking, comfort and native input live in Swift.
   `vehicleFamilyTiers` does), its middle model up to 90 m and its far model beyond, switching
   3 and 6 m past those edges. The scene has each of the 11 families in the finish the game
   gives parked cars (`parkedFinish`), and the app paints each car's paint parts in its own
-  colour: at most 162,190 triangles at once along the assisted drive (146,706 with the middle
-  model close up, `-nearCars NO`; unmeasured on a headset). The game lays a soft shade under each car within 65 m; here the
+  colour: at most 162,190 triangles at once at the kerbs along the assisted drive (146,706 with
+  the middle model close up, `-nearCars NO`), and 209,323 when the whole landing lot is in
+  sight at metre 520 (unmeasured on a headset). The game lays a soft shade under each car within 65 m; here the
   cars cast the sun's shadow instead. Along the Embarcadero itself the kerbs take no parking:
   the first parked cars are on the side streets 1.3 km in (Sansome St, Chestnut St), and most
   stand on and beside the second half of the course, from the Bay St hill to the Marina (27
-  of them at the course's own kerbs). The cars the game stands in car parks (Pier 3's landing
-  and the Pier 45 court, 80 of them within sight of the course) are not carried yet: none is
-  within 70 m of the road.
+  of them at the course's own kerbs). Pier 3's landing lot is the first in sight: its cars
+  stand 74 m and more off the road on a deck 3.46 m up, drawn level on its top as the game draws
+  a car standing on a deck, and from 330 m off (the lot's own draw range) where a kerb car is
+  drawn from 175 m, so all 62 come into sight, far off, 130 m after the start. A cab that
+  reaches the deck shoves them along it (their ride surface is the game's). The Pier 45 court's
+  18 cars, 144 m and more off the road and past where the drive lets the cab go, are not
+  carried.
 - **The neighbourhood's kerb cars.** Most cars at the web game's kerbs come from a second
   system, its street life (`waterfront/street-life/`), which parks plainer cars along ordinary
   streets as the player nears. The drive has them along the whole course: 1,123 cars within
@@ -1031,8 +1040,10 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   - the kerb-parked cars, against the game's whole fleet built in Node as `main.js` builds it
     (kerb cars, car parks, show cars, street variants): every car the slice parks is the
     game's, in place, model, mass, seed and paint, drawn in the pose the game's own surface
-    gives it, and no game kerb car within 160 m of the course is missing; a parked van struck
-    at 9 m/s moves the same, tick for tick, on the slice and on the whole city, with the cab's
+    gives it, and no game kerb car within 160 m of the course is missing; Pier 3's landing lot
+    is the game's car for car, with its two show cars, level on the deck, and first in sight
+    within its 330 m; a parked van struck at 9 m/s, and a car on the landing struck at 6 m/s on
+    the deck, move the same, tick for tick, on the slice and on the whole city, with the cab's
     frames and every event; the cars shown are those the game's view would show, at a tier its
     distance allows, at most 60 at once; the opening race clears its street by the game's
     zones and a free drive has the cars back; the whole assisted drive touches none; and the
@@ -1288,8 +1299,9 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   102 to 194, the lamp at 262 with the crash's three clips), a slow cab stopped at a lamp post,
   and the lamp's fall by `falling-lamps.js`'s numbers. The parked cars' tests: the two events
   as Swift reads them, the view that keeps each car's last word (shown, moved between tiers,
-  hidden, shoved, stood again by a new drive), the core's list (237 cars, the families' counts,
-  the two show cars), a van shoved on Node's ticks (struck at tick 54, at rest at 124, 2.21 m
+  hidden, shoved, stood again by a new drive), the core's list (299 cars: 237 at the kerbs and
+  62 on Pier 3's landing, the families' counts, the four show cars, the landing's first car
+  level on its deck), a van shoved on Node's ticks (struck at tick 54, at rest at 124, 2.21 m
   along the kerb, the crash's three clips) and stood at its kerb again, the chassis placed as
   three.js places the game's, the paint, and the scene's model files. The kerb cars' tests
   (the neighbourhood's): the two events as Swift reads them, the view that keeps each car's
@@ -2059,7 +2071,7 @@ two seats at Pier 17 and three bike racks at Pier 19, 28 m and 15 m from the rou
 the piers' aprons: every other piece of that kit, its planters, cabinets and bus shelter among
 them, stands on Marina Boulevard past this course's finish; hydrants and bike-share docks are
 in no car's way in the web game either), the lens pattern and flare of the traffic's lamps, the
-cars the game stands in car parks, the kerb cars' lighter far form and the close-up glass and
+cars of the Pier 45 court's car park, the kerb cars' lighter far form and the close-up glass and
 lamps of those drawn whole,
 the driver seated in one of the Marina's two show cars, people (a shoved parked car stops
 short of anyone near it in the game; this street has no one yet), night

@@ -573,10 +573,16 @@ test('the kerb-parked cars are still filled, drawn, met and shoved as main.js an
   const ground = read('waterfront/vehicle-ground.mjs');
   assert.ok(ground.includes("chassis.rotation.set(p.pitch + (rock?.pitch ?? 0), -c.heading, -p.roll + (rock?.roll ?? 0), 'YXZ');"), 'the rock on top of the ground\'s pitch and roll');
   assert.ok(core.includes('return { x: c.x, y: p.y, z: c.z, heading: c.heading, pitch: p.pitch + (v.rock?.pitch ?? 0), roll: p.roll - (v.rock?.roll ?? 0) };'));
-  // (what the view's surface answers at a kerb: the ground's plane; its decks are piers and platforms)
+  // (what the view's surface answers: a wheel's deck, where a car on all four wheels is drawn level
+  // (Pier 3's landing), else the ground's plane; Pier 45's drawLift lifts no car the slice parks)
   assert.ok(main.includes('deckAt: wheelDeck,') && main.includes('drawLift: bakeryDrawLift,') && main.includes('plane: c => sampleGround(world, c.x, c.z, c.heading, c.y),'));
   assert.ok(main.includes('return southWaterfront.deckHeight(x, z) ?? chinaBasin.deckHeight(x, z) ?? pier39.platformHeight(x, z);'));
-  assert.ok(core.includes('const kerbSurface = Object.freeze({ deckAt: () => null, plane: (c) => sampleGround(world, c.x, c.z, c.heading, c.y) });'));
+  assert.ok(core.includes('const parkedSurface = Object.freeze({ deckAt: wheelDeck, plane: (c) => sampleGround(world, c.x, c.z, c.heading, c.y) });'));
+  assert.ok(core.includes('const wheelDeck = (x, z) => southDeck?.(x, z) ?? platform?.(x, z) ?? null;'));
+  // (Pier 3's landing lot: the game's own landingParkedCars on the south waterfront's decks, after the kerb cars)
+  assert.ok(main.includes('...landingParkedCars(southWaterfront.deckHeight));'));
+  assert.ok(core.includes('const landing = southDeck ? landingParkedCars(southDeck) : [];'));
+  assert.ok(core.indexOf('made.cars.push(...landing);') > core.indexOf('const made = createParked(world, roads, route, record);') && core.indexOf('made.cars.push(...landing);') < core.indexOf('for (const show of record.show ?? []) {'));
   assert.ok(main.includes('showParked(sceneryViewer, parkedDirty);'));
   // -- the fleet: the street variants after the show cars (the lots and the show cars' picking: export-slice.mjs gameParked reads those lines itself)
   const show = main.indexOf('placeShowCars(parked.cars, ['), variant = main.indexOf('for (const v of parked.cars) v.model = streetVariant(v.model, v.seed >>> 20);');

@@ -42,7 +42,7 @@ import { createTraffic } from '../../waterfront/traffic.mjs';
 import { createNeighborhoodCurbs, CHUNK_M, CURB_REACH_M } from '../../waterfront/neighborhood-curbs.mjs';
 import { curbRoads } from '../../waterfront/presidio-frontages/site.mjs';
 import { sideCurbStreets, sideCurbMarkings } from '../core/side-curbs.mjs';
-import { deckSurfaces, southDeckHeight } from '../core/decks.mjs';
+import { deckSurfaces, southDeckHeight, makeSouthDeck } from '../core/decks.mjs';
 import { withoutPage } from './game-crowd.mjs';
 import { restoreTraffic } from '../core/slice-traffic.mjs';
 import { SLICE_FORMAT, SLICE_FORMAT_VERSION, WATER_SURVEYS, restoreWorld } from '../core/slice-world.mjs';
@@ -339,8 +339,10 @@ function openingRace(def, { roads, route, world, junctions }) {
  * placeShowCars), then every car's street variant. main.js does this inline, in its page; each
  * line is looked for in its source here, so a change there stops the export until this follows.
  * Returns { fleet (the game's parked record), cars (all, in the game's order), kerb (createParked's
- * own), base (each kerb car's model before the show cars and variants), deckAt (the south
- * waterfront's deck tops, which the game draws a car standing on one level with) }.
+ * own), landing (Pier 3's landing lot, south-waterfront/landing-parking.mjs), base (each kerb and
+ * landing car's model before the show cars and variants), deckAt (the south waterfront's deck
+ * tops, which the game draws a car standing on one level with), drawLift (main.js vehicleSurface's
+ * drawLift, Pier 45's bakery court apron) }.
  */
 export async function gameParked(loaded) {
   const { world, roads, route } = loaded;
@@ -360,7 +362,7 @@ export async function gameParked(loaded) {
   console.warn = (...args) => { if (!/did not load/.test(String(args[0]))) warn(...args); };
   try {
     const T = await import('three');
-    const { addBakeryCourt } = await import('../../waterfront/pier45/bakery-court.js');
+    const { addBakeryCourt, bakeryDrawLift } = await import('../../waterfront/pier45/bakery-court.js');
     const { createSouthWaterfront } = await import('../../waterfront/south-waterfront/index.js');
     const parked = createParked(world, roads, route, loaded.parking);
     const kerb = parked.cars.slice(), base = new Map(kerb.map((v) => [v.id, v.model.id]));
@@ -370,13 +372,15 @@ export async function gameParked(loaded) {
     const presidio = createPresidioSite({ world, roads, routeCurbs });
     // (sky.waterY is 0 when the game loads: low-sky.js, atmosphere.js)
     const southWaterfront = createSouthWaterfront(new T.Scene(), { world, ground, roads, waterY: 0, quality: 'high', shadows: false, benchModels: true });
-    parked.cars.push(...bakeryCourt.parkedCars, ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...landingParkedCars(southWaterfront.deckHeight));
+    const landing = landingParkedCars(southWaterfront.deckHeight);
+    for (const v of landing) base.set(v.id, v.model.id);
+    parked.cars.push(...bakeryCourt.parkedCars, ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...landing);
     parked.cars.push(...steinerParkedCars(world));
     parked.cars.push(...lombardQueueCars(world));
     placeShowCars(parked.cars, [{ ...spawnCab(world, route, startMetre('ferry')), reach: 520 }, spawnCab(world, route, startMetre('marina'))], sportsVehicles);
     for (const v of parked.cars) v.model = streetVariant(v.model, v.seed >>> 20);
     await new Promise((done) => setImmediate(done));
-    return { fleet: parked, cars: parked.cars, kerb, base, deckAt: southWaterfront.deckHeight };
+    return { fleet: parked, cars: parked.cars, kerb, landing, base, deckAt: southWaterfront.deckHeight, drawLift: bakeryDrawLift };
   } finally {
     console.warn = warn;
   }
@@ -403,8 +407,11 @@ const PARKED_LINES = [
  * (out past the slice's buildings, where a wall that blocks a space is missing), and `show`, the
  * game's show cars among the rest. Checked here: every car the game parks within the slice's reach
  * of the route is one the slice's streets give, to the same place, facing and model.
+ * `lots`: the car parks the core fills with the game's own function after the kerb cars, as main.js
+ * does: `landing`, Pier 3's landing lot (south-waterfront/landing-parking.mjs landingParkedCars on
+ * the slice's decks), with how many cars it gives; checked here to give the game's own cars.
  */
-function sliceParked(def, game, part, parking, distance) {
+function sliceParked(def, game, part, parking, distance, decks) {
   const edgeIds = new Set(part.roads.edges.map((e) => e.id));
   const rules = parking.rules.filter((rule) => edgeIds.has(rule.edge));
   // (the world and the roads as the core restores them from the slice's text)
@@ -423,11 +430,32 @@ function sliceParked(def, game, part, parking, distance) {
     if (!keptIds.has(g.id) && distance(g.home.x, g.home.z) <= def.buffer)
       throw Error(`the game parks ${g.id} ${distance(g.home.x, g.home.z).toFixed(0)} m from the route, and the slice's streets do not give that car`);
   }
+  // Pier 3's landing lot: when any of its cars is within the slice's reach, the core parks the whole
+  // lot with the game's landingParkedCars on its own decks, which must give the game's cars.
+  const lots = {};
+  const lotIds = new Set();
+  if (game.landing.some((g) => distance(g.home.x, g.home.z) <= def.buffer)) {
+    const mine = landingParkedCars(makeSouthDeck({ decks: JSON.parse(JSON.stringify(decks)) }));
+    const lot = (v, model) => JSON.stringify([v.id, v.home.x, v.home.z, v.home.y, v.home.heading, v.seed, model, v.drawRange]);
+    if (mine.length !== game.landing.length) throw Error(`Pier 3's landing: the slice's decks give ${mine.length} cars, the game's ${game.landing.length}`);
+    mine.forEach((v, i) => {
+      const g = game.landing[i];
+      if (lot(v, v.model.id) !== lot(g, game.base.get(g.id))) throw Error(`Pier 3's landing: ${v.id} is not the game's car on the slice's decks: ${lot(v, v.model.id)} ${lot(g, game.base.get(g.id))}`);
+      lotIds.add(v.id);
+    });
+    lots.landing = mine.length;
+  }
+  // (main.js vehicleSurface's drawLift lifts a car on Pier 45's bakery court apron; the core does not carry it, so no car it parks may stand there)
+  for (const id of [...keptIds, ...lotIds]) {
+    const v = game.cars.find((g) => g.id === id);
+    if (game.drawLift(v.home.x, v.home.z) !== undefined) throw Error(`the game draws ${id} lifted on Pier 45's bakery court apron, which the core does not carry`);
+  }
   return {
     rules,
     absent: own.cars.filter((v) => !keptIds.has(v.id)).map((v) => v.id),
-    show: game.kerb.filter((g) => g.show && keptIds.has(g.id)).map((g) => ({ id: g.id, model: g.model.id, tint: g.tint, occupied: Boolean(g.occupied) })),
+    show: game.cars.filter((g) => g.show && (keptIds.has(g.id) || lotIds.has(g.id))).map((g) => ({ id: g.id, model: g.model.id, tint: g.tint, occupied: Boolean(g.occupied) })),
     count: kept.length,
+    ...(lots.landing ? { lots } : {}),
   };
 }
 
@@ -679,7 +707,8 @@ export async function exportSlice(id = 'embarcadero') {
     return best <= reach;
   });
 
-  const parked = sliceParked(def, await gameParked(loaded), { tiles, walls: { segments, cells }, props, roads: sliceRoads, itinerary: { edges: itinerary.edges, districts: itinerary.districts } }, loaded.parking, distance);
+  const decks = await southDeckRecord({ loaded, points, reach: def.buffer });
+  const parked = sliceParked(def, await gameParked(loaded), { tiles, walls: { segments, cells }, props, roads: sliceRoads, itinerary: { edges: itinerary.edges, districts: itinerary.districts } }, loaded.parking, distance, decks);
 
   // Moving traffic: the record, and the check that the game's module makes of it the game's cars
   // (each with its number, model, pace and first way, standing where the game starts it).
@@ -699,7 +728,6 @@ export async function exportSlice(id = 'embarcadero') {
   const kerbs = sideCurbRecord({ loaded, markings, sliceRoads, junctions, points,
     part: { format: SLICE_FORMAT, formatVersion: SLICE_FORMAT_VERSION, tiles, walls: { segments, cells }, props, roads: sliceRoads, markings: { junctions } } });
 
-  const decks = await southDeckRecord({ loaded, points, reach: def.buffer });
   const shore = shoreRecord(world, points, def.buffer);
 
   const race = openingRace(def, { roads, route, world, junctions: markings?.junctions ?? [] });
@@ -795,7 +823,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log('wrote', fileURLToPath(file), slice.sliceVersion, (serialize(slice).length / 1e6).toFixed(2), 'MB',
       'tiles', slice.tiles.length, 'buildings', slice.tiles.reduce((n, t) => n + t.buildings.length, 0),
       'walls', slice.walls.segments.length, 'props', slice.props.length, 'edges', slice.roads.edges.length,
-      'parked', slice.parked.count, 'rules', slice.parked.rules.length, 'absent', slice.parked.absent.length, 'show', slice.parked.show.length,
+      'parked', slice.parked.count, 'rules', slice.parked.rules.length, 'absent', slice.parked.absent.length, 'show', slice.parked.show.length, 'lots', JSON.stringify(slice.parked.lots ?? {}),
       'traffic', slice.traffic ? `${slice.traffic.cars} cars, ${slice.traffic.roads.edges.length} edges, ${slice.traffic.signals.length} signals, ${slice.traffic.junctions.length} more junctions, ${slice.traffic.stopSigns.length} stop signs, ${slice.traffic.streetBuildings} street buildings` : 'none',
       'landmarks', slice.landmarks.map((l) => l.id).join(','), 'draw tiles', slice.render.tiles.length);
   }

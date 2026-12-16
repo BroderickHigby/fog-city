@@ -88,7 +88,10 @@ test('a cab driven off the promenade into the bay bursts into the water, holds t
     for (let t = 0; t < 320; t++) {
       const want = source.step({ throttle: 0.6, steer: 0 }), got = vision.step({ throttle: 0.6, steer: 0 });
       FRAME_FIELDS.forEach((k) => assert.equal(got[k], want[k], `route metre ${s}, call ${t}: ${k}`));
-      const ew = source.takeEvents(), eg = vision.takeEvents();
+      // (the whole city here has no parked fleet: Pier 3's landing lot comes into the slice's view
+      // near metre 700; tests/parked.spec-node.mjs holds the parked cars' view to the game's)
+      const unparked = (events) => events.filter((e) => e.type !== 'parkedView');
+      const ew = unparked(source.takeEvents()), eg = unparked(vision.takeEvents());
       assert.deepEqual(eg, ew, `route metre ${s}, call ${t}: events`);
       for (const e of eg) if (e.type === 'water' || e.type === 'recover' || (e.type === 'sound' && e.kind === 'splash')) seen.push([t, e.type, e.water ?? e.kind ?? null]);
       const water = eg.find((e) => e.type === 'water');

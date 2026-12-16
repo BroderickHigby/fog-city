@@ -1932,6 +1932,14 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       console.error(`scene ${id} is stale: committed ${committed?.sceneVersion ?? 'none'}, fresh ${scene.sceneVersion}. Run node visionos/tools/export-scene.mjs`);
       process.exit(1);
     }
+    // (sceneVersion hashes the files only: what scene.json itself says, such as how many cars the
+    // drive parks, which the app checks before it draws them, must be the fresh export's too)
+    if (readFileSync(file, 'utf8') !== JSON.stringify(scene, null, 1) + '\n') {
+      const fresh = JSON.parse(JSON.stringify(scene));
+      const stale = Object.keys({ ...committed, ...fresh }).filter((k) => JSON.stringify(committed[k]) !== JSON.stringify(fresh[k]));
+      console.error(`scene ${id}: scene.json is stale (its files are current; it differs in ${stale.join(', ')}). Run node visionos/tools/export-scene.mjs`);
+      process.exit(1);
+    }
     console.log(`scene up to date ${scene.sceneVersion}`);
   } else {
     const t0 = Date.now();

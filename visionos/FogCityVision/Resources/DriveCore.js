@@ -14116,6 +14116,66 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
+	//#region waterfront/south-waterfront/landing-parking.mjs
+	var rows = [
+		[[-130.56, -272.88], [-22.44, -352.25]],
+		[[-130.88, -257.25], [-90.88, -285.69]],
+		[[-30.88, -331.31], [-9.94, -346.31]],
+		[[-148.38, -272.56], [-112.44, -298.5]],
+		[[-63.69, -338.5], [-18.69, -371.31]]
+	];
+	function forEachBay(visit) {
+		rows.forEach(([[ax, az], [bx, bz]], row) => {
+			const dx = bx - ax, dz = bz - az;
+			const bays = Math.floor(Math.hypot(dx, dz) / 2.75);
+			const heading = Math.atan2(dx, -dz);
+			for (let i = 0; i < bays; i++) {
+				const t = (i + .5) / bays;
+				visit({
+					x: ax + t * dx,
+					z: az + t * dz,
+					heading,
+					row,
+					i,
+					stepX: dx / bays,
+					stepZ: dz / bays,
+					bays
+				});
+			}
+		});
+	}
+	function landingParkedCars(deckHeight) {
+		const cars = [];
+		const rideSurface = (base, x, z) => {
+			const height = deckHeight(x, z);
+			return height !== null && height > base.h ? {
+				h: height,
+				slopeF: 0,
+				slopeR: 0
+			} : base;
+		};
+		forEachBay(({ x, z, heading, row, i }) => {
+			const seed = Math.imul((row + 1) * 64 + i, 2654435761) >>> 0;
+			if (seed % 7 > 3) return;
+			const y = deckHeight(x, z);
+			if (y === null) return;
+			const model = streetVehicles[(seed >>> 13) % streetVehicles.length];
+			const state = makeCar(x, z, heading + (seed % 3 ? 1 : -1) * Math.PI / 2, y);
+			cars.push({
+				id: "pier3-parked:" + row + ":" + i,
+				model,
+				mass: model.mass,
+				seed,
+				state,
+				home: state,
+				drawRange: 330,
+				rideSurface,
+				awake: false
+			});
+		});
+		return cars;
+	}
+	//#endregion
 	//#region waterfront/taxi-lighting/conditions.mjs
 	/** What each weather preset lights. Clear day: tail lamps off, the lenses show their daytime colour. */
 	var WEATHER_LAMPS = Object.freeze({
@@ -40241,7 +40301,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 30;
+	var CORE_VERSION = 31;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -41060,6 +41120,11 @@ var FogCityDriveCore = (function(exports) {
 			const absent = new Set(record.absent ?? []);
 			for (let i = made.cars.length - 1; i >= 0; i--) if (absent.has(made.cars[i].id)) made.cars.splice(i, 1);
 			if (made.cars.length !== record.count) throw Error(`the slice parks ${record.count} cars; its streets gave ${made.cars.length}`);
+			if (record.lots?.landing) {
+				const landing = southDeck ? landingParkedCars(southDeck) : [];
+				if (landing.length !== record.lots.landing) throw Error(`the slice parks ${record.lots.landing} cars on Pier 3's landing; its decks gave ${landing.length}`);
+				made.cars.push(...landing);
+			}
 			for (const show of record.show ?? []) {
 				const v = made.cars.find((it) => it.id === show.id), model = sportsVehicles.find((m) => m.id === show.model);
 				if (!v || !model) throw Error("the slice names a show car its streets do not give: " + show.id);
@@ -41074,13 +41139,13 @@ var FogCityDriveCore = (function(exports) {
 			for (const v of made.cars) v.model = streetVariant(v.model, v.seed >>> 20);
 			return made;
 		}
-		const kerbSurface = Object.freeze({
-			deckAt: () => null,
+		const parkedSurface = Object.freeze({
+			deckAt: wheelDeck,
 			plane: (c) => sampleGround(world, c.x, c.z, c.heading, c.y)
 		});
 		/** A parked car as the game draws it (parked-view.js: placeVehicle with its rock), in the chassis's terms of POSE_FIELDS. */
 		function parkedPose(v, c = v.state) {
-			const p = vehiclePose(c, null, kerbSurface);
+			const p = vehiclePose(c, null, parkedSurface);
 			return {
 				x: c.x,
 				y: p.y,
@@ -43127,7 +43192,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 30,
+				coreVersion: 31,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,

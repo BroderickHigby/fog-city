@@ -34,6 +34,7 @@ import { FURNITURE_KINDS } from '../../waterfront/street-furniture-plan.mjs';
 import { createParked } from '../../waterfront/parked.mjs';
 import { sportsVehicles, streetVariant } from '../../waterfront/street-vehicles.mjs';
 import { parkedTint } from '../../waterfront/sports-cars.mjs';
+import { landingParkedCars } from '../../waterfront/south-waterfront/landing-parking.mjs';
 import { STREET_COLORS } from '../../waterfront/fleet-colors.mjs';
 import { fleetTier, FLEET_TIER_EDGES_M, FLEET_TIER_HYSTERESIS_M } from '../../waterfront/fleet-tiers.mjs';
 import { cabTargets, FLEET_EMISSIVE, fleetTargets, filament, stopTail, weatherLamps } from '../../waterfront/taxi-lighting/conditions.mjs';
@@ -80,7 +81,7 @@ import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { restoreFans, createFanStand, FAN_CARD, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from './fans.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 30;
+export const CORE_VERSION = 31;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -681,14 +682,21 @@ export function createDriveCore(source, options = {}) {
     },
   });
   // The kerb-parked cars: the game's createParked on the slice's streets, less the few the slice
-  // names as not the game's, then (main.js) the show cars the exporter found and every car's
-  // street variant. A test's whole city brings the game's own fleet.
+  // names as not the game's, then (main.js) the car parks the slice names (`lots`: Pier 3's landing,
+  // the game's landingParkedCars on the slice's decks), the show cars the exporter found and every
+  // car's street variant. A test's whole city brings the game's own fleet.
   const fleet = harness ? null : context ? context.parked ?? null : slice.parked ? parkedFleet(slice.parked) : null;
   function parkedFleet(record) {
     const made = createParked(world, roads, route, record);
     const absent = new Set(record.absent ?? []);
     for (let i = made.cars.length - 1; i >= 0; i--) if (absent.has(made.cars[i].id)) made.cars.splice(i, 1);
     if (made.cars.length !== record.count) throw Error(`the slice parks ${record.count} cars; its streets gave ${made.cars.length}`);
+    // (main.js: `parked.cars.push(...bakeryCourt.parkedCars, ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...landingParkedCars(southWaterfront.deckHeight));`)
+    if (record.lots?.landing) {
+      const landing = southDeck ? landingParkedCars(southDeck) : [];
+      if (landing.length !== record.lots.landing) throw Error(`the slice parks ${record.lots.landing} cars on Pier 3's landing; its decks gave ${landing.length}`);
+      made.cars.push(...landing);
+    }
     for (const show of record.show ?? []) {
       const v = made.cars.find((it) => it.id === show.id), model = sportsVehicles.find((m) => m.id === show.model);
       if (!v || !model) throw Error('the slice names a show car its streets do not give: ' + show.id);
@@ -697,12 +705,14 @@ export function createDriveCore(source, options = {}) {
     for (const v of made.cars) v.model = streetVariant(v.model, v.seed >>> 20);
     return made;
   }
-  // (main.js vehicleSurface, for a car at a kerb: the ground's plane under it; the decks it also
-  // answers for are piers and platforms, where the slice parks nothing)
-  const kerbSurface = Object.freeze({ deckAt: () => null, plane: (c) => sampleGround(world, c.x, c.z, c.heading, c.y) });
+  // (main.js vehicleSurface: the decks a wheel stands on, where a car on all four wheels is drawn
+  // level at the deck's top (Pier 3's landing lot), else the ground's plane under it. Its drawLift,
+  // Pier 45's bakery court apron, lifts no car the slice parks: the exporter checks that. Its
+  // ground and apron serve only a car with springs.)
+  const parkedSurface = Object.freeze({ deckAt: wheelDeck, plane: (c) => sampleGround(world, c.x, c.z, c.heading, c.y) });
   /** A parked car as the game draws it (parked-view.js: placeVehicle with its rock), in the chassis's terms of POSE_FIELDS. */
   function parkedPose(v, c = v.state) {
-    const p = vehiclePose(c, null, kerbSurface);
+    const p = vehiclePose(c, null, parkedSurface);
     return { x: c.x, y: p.y, z: c.z, heading: c.heading, pitch: p.pitch + (v.rock?.pitch ?? 0), roll: p.roll - (v.rock?.roll ?? 0) };
   }
   // Which cars are drawn and at which tier (parked-view.js render), told to the app as they change.

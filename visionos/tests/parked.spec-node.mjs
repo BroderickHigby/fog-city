@@ -56,18 +56,18 @@ test('the slice parks the game\'s own cars: the same places, models and paint', 
   const game = await gameParked(await city);
   const core = createDriveCore(sliceText);
   const info = core.parkedInfo();
-  assert.equal(info.cars.length, slice.parked.count);
+  assert.equal(info.cars.length, slice.parked.count + (slice.parked.lots?.landing ?? 0));
   assert.equal(core.info().parked, info.cars.length);
   assert.ok(info.cars.length >= 200, `${info.cars.length} cars`);
   const byId = new Map(game.cars.map((v) => [v.id, v]));
-  const kerb = new Set(game.kerb.map((v) => v.id));
-  // (what main.js vehicleSurface answers for a car at a kerb, with the game's own decks and court)
+  const kerb = new Set(game.kerb.map((v) => v.id)), landing = new Set(game.landing.map((v) => v.id));
+  // (what main.js vehicleSurface answers for a parked car, with the game's own decks and court)
   const surface = { deckAt: game.deckAt, drawLift: bakeryDrawLift, plane: (c) => sampleGround(world, c.x, c.z, c.heading, c.y) };
   const models = new Set(), tints = new Set();
   let electric = 0;
   core.fleet.cars.forEach((v, i) => {
     const g = byId.get(v.id), listed = info.cars[i];
-    assert.ok(g && kerb.has(v.id), `${v.id} is one of the game's kerb cars`);
+    assert.ok(g && (kerb.has(v.id) || landing.has(v.id)), `${v.id} is one of the game's kerb cars, or of Pier 3's landing`);
     assert.deepEqual([v.home.x, v.home.z, v.home.y, v.home.heading], [g.home.x, g.home.z, g.home.y, g.home.heading], `${v.id} stands where the game parks it`);
     assert.equal(v.model.id, g.model.id, `${v.id}: the model, after the game's show cars and variants`);
     assert.deepEqual(v.model.dimensions, g.model.dimensions);
@@ -79,10 +79,14 @@ test('the slice parks the game\'s own cars: the same places, models and paint', 
     assert.equal(listed.model, g.model.id);
     assert.equal(listed.tint, parkedTint(g, STREET_COLORS));
     assert.match(listed.tint, /^#[0-9a-f]{6}$/);
-    assert.equal(game.deckAt(g.home.x, g.home.z), null, `${v.id} stands on no deck`);
     const pose = vehiclePose(g.state, null, surface);
     assert.deepEqual([listed.x, listed.y, listed.z, listed.heading, listed.pitch, listed.roll], [g.state.x, pose.y, g.state.z, g.state.heading, pose.pitch, pose.roll], `${v.id} as drawn`);
-    assert.ok(listed.y - g.home.y > 0.02 && listed.y - g.home.y < 0.2, `${v.id} sits on the road's ribbon`);
+    if (landing.has(v.id)) {
+      assert.deepEqual([listed.y, listed.pitch, listed.roll], [game.deckAt(g.home.x, g.home.z), 0, 0], `${v.id} stands level on the landing's deck`);
+    } else {
+      assert.equal(game.deckAt(g.home.x, g.home.z), null, `${v.id} stands on no deck`);
+      assert.ok(listed.y - g.home.y > 0.02 && listed.y - g.home.y < 0.2, `${v.id} sits on the road's ribbon`);
+    }
     models.add(listed.model);
     tints.add(listed.tint);
     if (/^bay-/.test(listed.model)) electric++;
@@ -102,7 +106,7 @@ test('the slice parks the game\'s own cars: the same places, models and paint', 
   assert.ok(near >= 150, `${near} of the game's kerb cars within ${slice.drive.buffer} m`);
   // the slice names the cars its streets would add, and the game's show cars among its own
   for (const id of slice.parked.absent) assert.ok(!have.has(id) && !(byId.get(id) && kerb.has(id) && sameHome(byId.get(id), id, core)), id);
-  assert.deepEqual(slice.parked.show.map((s) => s.id).sort(), game.kerb.filter((g) => g.show && have.has(g.id)).map((g) => g.id).sort());
+  assert.deepEqual(slice.parked.show.map((s) => s.id).sort(), game.cars.filter((g) => g.show && have.has(g.id)).map((g) => g.id).sort());
   for (const s of slice.parked.show) assert.equal(core.fleet.cars.find((v) => v.id === s.id).model.sports, true);
 });
 // (a car the slice leaves out is not one of the game's at that place)
@@ -110,6 +114,75 @@ function sameHome(g, id, core) {
   const v = core.fleet.cars.find((it) => it.id === id);
   return Boolean(v) && v.home.x === g.home.x && v.home.z === g.home.z;
 }
+
+test('Pier 3\'s landing lot by the Ferry Building start is the game\'s: its cars, its two show cars, level on the deck, in sight soon after the start', async () => {
+  const game = await gameParked(await city);
+  const core = createDriveCore(sliceText);
+  const lot = core.fleet.cars.slice(slice.parked.count);
+  // (main.js: the kerb cars, then the lots; the slice's core parks the landing's with the game's landingParkedCars on its own decks)
+  assert.equal(lot.length, game.landing.length);
+  assert.ok(lot.length >= 50, `${lot.length} cars on the landing`);
+  lot.forEach((v, i) => {
+    const g = game.landing[i];
+    assert.equal(v.id, g.id);
+    assert.deepEqual([v.home.x, v.home.z, v.home.y, v.home.heading, v.seed, v.drawRange, v.model.id, v.mass], [g.home.x, g.home.z, g.home.y, g.home.heading, g.seed, g.drawRange, g.model.id, g.mass], v.id);
+    assert.equal(typeof v.rideSurface, 'function', `${v.id} rides the deck when shoved`);
+  });
+  // the game's show cars at the Ferry Building start: one of each sports family, on the landing ahead on the right
+  const show = lot.filter((v) => v.show);
+  assert.deepEqual(show.map((v) => [v.id, v.model.id, v.tint, v.occupied]), game.landing.filter((g) => g.show).map((g) => [g.id, g.model.id, g.tint, g.occupied]));
+  assert.deepEqual(show.map((v) => v.model.sports), [true, true]);
+  // the drive starts 461 m short of it, where the kerbs take no parking: nothing in sight. The game's
+  // view shows each of the landing's cars within its drawRange, 330 m, so it comes into sight
+  // (far off) about 130 m up the road, before any kerb car.
+  const info = core.parkedInfo();
+  const shown = new Map();
+  const apply = (e) => {
+    if (e.reset) shown.clear();
+    for (let k = 0; k < e.show.length; k += 2) shown.set(info.cars[e.show[k]].id, e.show[k + 1]);
+    for (const i of e.hide) shown.delete(info.cars[i].id);
+  };
+  core.takeEvents().filter((e) => e.type === 'parkedView').forEach(apply);
+  assert.equal(shown.size, 0);
+  let at = null;
+  for (let t = 0; t < 60 * 60 && !at; t++) {
+    core.stepAssist({ cruise: 13 });
+    core.takeEvents().filter((e) => e.type === 'parkedView').forEach(apply);
+    if (shown.size) at = { t, s: core.route.nearest(core.car.x, core.car.z).s };
+  }
+  assert.ok(at, 'the landing comes into sight');
+  const near = Math.min(...lot.map((v) => Math.hypot(v.state.x - core.car.x, v.state.z - core.car.z)));
+  assert.ok(near <= 330 && near > 330 - PARKED_VIEW.stepM - 1, `first seen ${near.toFixed(0)} m off, from route metre ${at.s.toFixed(0)}`);
+  for (const [id, tier] of shown) assert.ok(id.startsWith('pier3-parked:') && tier === 2, `${id} far off`);
+});
+
+test('a shove on Pier 3\'s landing is the game\'s: the cab and the struck car on the deck, tick for tick against the whole city', async () => {
+  const { context } = await wholeCity();
+  const source = createDriveCore(slice, { context });
+  const vision = createDriveCore(sliceText);
+  const index = slice.parked.count, c = vision.parkedInfo().cars[index];
+  assert.equal(c.id, 'pier3-parked:0:0');
+  // (on the deck, 8 m behind it, rolling at 6 m/s the way it points)
+  const x = c.x - Math.sin(c.heading) * 8, z = c.z + Math.cos(c.heading) * 8;
+  assert.equal(vision.deckAt(x, z), c.y, 'on the landing\'s deck');
+  const only = parkedIds(vision), named = { source: namedParked(source, only), vision: namedParked(vision, only) };
+  const sourceCar = source.fleet.cars.find((v) => v.id === c.id), visionCar = vision.fleet.cars[index];
+  for (const core of [source, vision]) { core.placeCar({ x, z, y: c.y, heading: c.heading, speed: 6 }); core.takeEvents(); }
+  const poses = [];
+  for (let t = 0; t < 300; t++) {
+    const input = { throttle: t < 30 ? 0.4 : 0, steer: 0 };
+    const want = source.step(input), got = vision.step(input);
+    FRAME_FIELDS.forEach((k) => assert.equal(got[k], want[k], `tick ${t}: ${k}`));
+    const events = named.vision(vision.takeEvents());
+    assert.deepEqual(events, named.source(source.takeEvents()), `tick ${t}: events`);
+    assert.deepEqual(visionCar.state, sourceCar.state, `tick ${t}: the struck car`);
+    for (const e of events) if (e.type === 'parked' && e.id === c.id) poses.push(e);
+  }
+  assert.ok(poses.length > 10 && poses.at(-1).rest, `shoved and at rest (${poses.length} poses)`);
+  const moved = Math.hypot(poses.at(-1).x - c.x, poses.at(-1).z - c.z);
+  assert.ok(moved > 0.2 && moved < 4, `pushed ${moved.toFixed(2)} m along the deck`);
+  assert.ok(poses.every((p) => p.y === c.y), 'drawn on the deck all the while');
+});
 
 test('a shove on the slice is the game\'s: the cab and the struck car move the same tick for tick on the whole city', async () => {
   const { context } = await wholeCity();
@@ -185,8 +258,9 @@ test('the cars shown are the game view\'s: every car within its draw distance of
       const slack = PARKED_VIEW.stepM + 1;
       cars.forEach((v, i) => {
         const d = Math.hypot(v.state.x - core.car.x, v.state.z - core.car.z);
-        if (d <= PARKED_VIEW.drawM - slack) assert.ok(shown.has(i), `tick ${t}: ${v.id} at ${d.toFixed(1)} m is not shown`);
-        if (d > PARKED_VIEW.drawM + slack) assert.ok(!shown.has(i), `tick ${t}: ${v.id} at ${d.toFixed(1)} m is still shown`);
+        const drawM = v.drawRange ?? PARKED_VIEW.drawM;
+        if (d <= drawM - slack) assert.ok(shown.has(i), `tick ${t}: ${v.id} at ${d.toFixed(1)} m is not shown`);
+        if (d > drawM + slack) assert.ok(!shown.has(i), `tick ${t}: ${v.id} at ${d.toFixed(1)} m is still shown`);
       });
     } else {
       views++;
@@ -195,7 +269,7 @@ test('the cars shown are the game view\'s: every car within its draw distance of
       // the whole view, against the cab's place now
       cars.forEach((v, i) => {
         const d = Math.hypot(v.state.x - at.x, v.state.z - at.z);
-        assert.equal(shown.has(i), d <= PARKED_VIEW.drawM, `tick ${t}: ${v.id} at ${d.toFixed(1)} m`);
+        assert.equal(shown.has(i), d <= (v.drawRange ?? PARKED_VIEW.drawM), `tick ${t}: ${v.id} at ${d.toFixed(1)} m`);
         if (!shown.has(i)) return;
         const tier = shown.get(i), plain = fleetTier(d);
         const band = Math.abs(d - near) <= nearBand || Math.abs(d - far) <= farBand;
@@ -210,7 +284,7 @@ test('the cars shown are the game view\'s: every car within its draw distance of
   assert.equal(touched, 0, 'and touched no parked car on the way, nor where it pulled up');
   assert.ok(core.fleet.open(core.car.x, core.car.z, 4.8), 'it pulled up clear of the parked cars');
   assert.ok(views > 150, `${views} changes of view`);
-  assert.ok(most >= 25 && most <= 60, `at most ${most} parked cars drawn at once`);
+  assert.ok(most >= 25 && most <= 100, `at most ${most} parked cars drawn at once (Pier 3's landing lot all in sight near the start)`);
   assert.ok(tiers[0] > 0 && tiers[1] > 0 && tiers[2] > 0, 'near, middle and far');
 });
 
