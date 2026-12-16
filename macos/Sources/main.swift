@@ -244,8 +244,11 @@ final class Player: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         record("WebKit content process terminated")
+        if let smokeRunner {
+            smokeRunner.webContentProcessDidTerminate()
+            return
+        }
         NSLog("Fog City WebKit content process terminated; awaiting manual retry.")
-        smokeRunner?.note("WebKit content process terminated")
         showError("The game’s WebKit process stopped. Choose Try Again to restart the city.")
     }
 

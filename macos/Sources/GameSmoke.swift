@@ -47,9 +47,15 @@ final class GameSmoke {
     private let launch = Date()
     private var stage = "loading"
     private var history: [String] = []
-    func note(_ value: String) {
+    private func note(_ value: String) {
         history.append(value)
         FileHandle.standardError.write(Data((value + "\n").utf8))
+    }
+
+    func webContentProcessDidTerminate() {
+        // The page can no longer answer the polling loop or provide a snapshot.
+        finish(["pass": false, "stage": stage, "error": "WebKit content process terminated",
+                "history": history, "url": web.url?.absoluteString ?? ""])
     }
 
     func start() {
@@ -119,17 +125,27 @@ final class GameSmoke {
                             (() => {
                               const city = window.__waterfront, g = city.info(), load = g.cityLoad;
                               const cars = city.vehiclesNear(g.car.x, g.car.z, 180);
+                              // Measure from the taxi after key-up, not the camera or the spawn.
+                              // At 100 m this smaller radius excludes actors left at the start.
+                              const near = p => Math.hypot(p.x - g.car.x, p.z - g.car.z) < 85;
+                              const vehicles = [...cars.traffic, ...cars.parked, ...cars.kerb];
                               const look = window.__look?.info();
                               const street = window.__macStreet = {
+                                revision: document.querySelector('meta[name="fogcity-revision"]')?.content ?? '',
+                                metres: Math.hypot(g.car.x - \(x), g.car.z - \(z)),
                                 quality: look?.level ?? 'unknown', cinematic: Boolean(look?.cinema),
                                 vehicle: g.vehicle, tiles: load.drawn.length, ferry: load.ferryStage,
                                 missing: load.landmarksMissing, pedestrians: g.pedestrians?.visible ?? 0,
-                                vehicles: cars.traffic.length + cars.parked.length + cars.kerb.length,
+                                vehicles: vehicles.length,
+                                nearbyPedestrians: g.pedestrians?.closest?.filter(near).length ?? 0,
+                                nearbyVehicles: vehicles.filter(near).length,
                                 httpResources: performance.getEntriesByType('resource').filter(r => /^https?:/.test(r.name)).length
                               };
                               return g.mode === 'driver' && g.car.grounded && street.vehicle === 'taxi'
                                 && street.tiles > 0 && ['preview','detail'].includes(street.ferry)
                                 && street.pedestrians > 0 && street.vehicles > 0
+                                && street.nearbyPedestrians > 0 && street.nearbyVehicles > 0
+                                && (!\(demo) || street.metres >= \(minimumMetres))
                                 && street.missing.length === 0 ? street : null;
                             })()
                             """, timeout: 60)
