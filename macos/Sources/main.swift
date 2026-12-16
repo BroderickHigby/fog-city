@@ -27,6 +27,12 @@ final class Player: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
     private let clock = ISO8601DateFormatter()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // The native frame check cannot run with a sleeping display. Stop before
+        // starting WebKit and loading the city. Normal launches and local QA are unaffected.
+        if smoke && compositorProbe && !GameSmoke.hasDisplay {
+            GameSmoke.finish(["pass": false, "stage": "display", "error": GameSmoke.displayError])
+            return
+        }
         if !smoke { previousLaunch = UserDefaults.standard.string(forKey: "fogCityLaunchEvents") ?? "" }
         let settings = WKWebViewConfiguration()
         settings.websiteDataStore = smoke ? .nonPersistent() : .default()
@@ -108,7 +114,7 @@ final class Player: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
             reloadGame()
         }
         if smoke {
-            smokeRunner = GameSmoke(web: web, window: window)
+            smokeRunner = GameSmoke(web: web, window: window, nativeFrames: compositorProbe)
             smokeRunner?.start()
         }
     }

@@ -6,7 +6,16 @@ import WebKit
 final class GameSmoke {
     private let web: WKWebView
     private let window: NSWindow
-    init(web: WKWebView, window: NSWindow) { self.web = web; self.window = window }
+    private let nativeFrames: Bool
+    private var hiddenSince: TimeInterval?
+    static let displayError = "The Mac cannot present verification frames. Unlock the Mac, keep the display on and retry."
+    static var hasDisplay: Bool { CGDisplayIsActive(CGMainDisplayID()) != 0 }
+
+    init(web: WKWebView, window: NSWindow, nativeFrames: Bool) {
+        self.web = web
+        self.window = window
+        self.nativeFrames = nativeFrames
+    }
 
     // WebKit may suppress rAF in a fully occluded window, even with its CPU scheduling enabled.
     // Keep the game's existing frame callback and simulation intact. Only the QA driver supplies
@@ -54,7 +63,7 @@ final class GameSmoke {
 
     func webContentProcessDidTerminate() {
         // The page can no longer answer the polling loop or provide a snapshot.
-        finish(["pass": false, "stage": stage, "error": "WebKit content process terminated",
+        Self.finish(["pass": false, "stage": stage, "error": "WebKit content process terminated",
                 "history": history, "url": web.url?.absoluteString ?? ""])
     }
 
@@ -162,8 +171,14 @@ final class GameSmoke {
                         throw failure("The bundled game did not produce a driving image")
                     }
                 }
+                if nativeFrames {
+                    let presentation = try await web.evaluateJavaScript("window.__macPresentationProbe()") as? [String: Any]
+                    guard Self.hasDisplay, presentation?["visibility"] as? String == "visible" else {
+                        throw failure(Self.displayError)
+                    }
+                }
                 result["elapsedSeconds"] = Date().timeIntervalSince(launch)
-                finish(result)
+                Self.finish(result)
             } catch {
                 if stage == "driving" { try? postW(.keyUp) }
                 let snapshot = try? await web.evaluateJavaScript("""
@@ -175,7 +190,7 @@ final class GameSmoke {
                       speed:g?.car.speed || 0, grounded:g?.car.grounded || false, inputs:g?.controls || {},
                       draws:g?.draws || 0, street:window.__macStreet || {}, presentation:window.__macPresentationProbe?.() || {} }; })()
                     """)
-                finish(["pass": false, "stage": stage, "error": error.localizedDescription,
+                Self.finish(["pass": false, "stage": stage, "error": error.localizedDescription,
                         "snapshot": snapshot ?? [:], "history": history, "url": web.url?.absoluteString ?? ""])
             }
         }
@@ -184,7 +199,21 @@ final class GameSmoke {
     private func waitFor(_ javascript: String, timeout: Double = 150) async throws -> [String: Any] {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            _ = try? await web.evaluateJavaScript("window.__macPresentationProbe?.()")
+            if nativeFrames && !Self.hasDisplay { throw failure(Self.displayError) }
+            let sample = try? await web.evaluateJavaScript("window.__macPresentationProbe?.()") as? [String: Any]
+            if nativeFrames, sample?["visibility"] as? String == "hidden" {
+                // Give a newly ordered panel time to become visible. Never send input
+                // or take a screenshot while WebKit is withholding native frames.
+                let now = ProcessInfo.processInfo.systemUptime
+                if let start = hiddenSince {
+                    if now - start >= 3 { throw failure(Self.displayError) }
+                } else {
+                    hiddenSince = now
+                }
+                try await Task.sleep(nanoseconds: 250_000_000)
+                continue
+            }
+            hiddenSince = nil
             if let url = web.url, isGameSite(url),
                let value = try? await web.evaluateJavaScript(javascript),
                let fields = value as? [String: Any] { return fields }
@@ -206,7 +235,7 @@ final class GameSmoke {
         NSError(domain: "FogCitySmoke", code: 1, userInfo: [NSLocalizedDescriptionKey: text])
     }
 
-    private func finish(_ value: [String: Any]) {
+    static func finish(_ value: [String: Any]) {
         if let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]) {
             FileHandle.standardOutput.write(data)
             FileHandle.standardOutput.write(Data([10]))

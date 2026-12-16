@@ -29,7 +29,9 @@ Use the [Mac demo checklist](AGENTS.md). Build the local archive above with `FOG
 macos/verify.sh demo "$qa_output/Fog-City-macOS-QA.zip" "$demo_evidence"
 ```
 
-Keep the Mac unlocked with the display on during verification. This mode requires a bundled city, native WebKit frames and the Cinematic renderer. It drives at least 100 metres along the Embarcadero so an impressive starting frame cannot hide an empty street. All bundled checks require a grounded taxi, drawn city tiles, a Ferry Building model, visible pedestrians, nearby cars, zero HTTP resources and a decodable driving capture. The Ferry Building can still be using its preview model. The nearby vehicle count includes parked cars.
+Keep the Mac unlocked with the display on during verification. Demo and release probes stop before loading the city if the main display is asleep. They also reject a hidden WebKit view during the drive. A failed display check leaves a reason in `smoke.json`. Use a fresh evidence directory to retry when the Mac is visible again. Ordinary launches and background local checks keep their existing behavior.
+
+Demo mode requires a bundled city, native WebKit frames and the Cinematic renderer. It drives at least 100 metres along the Embarcadero so an impressive starting frame cannot hide an empty street. All bundled checks require a grounded taxi, drawn city tiles, a Ferry Building model, visible pedestrians, nearby cars, zero HTTP resources and a decodable driving capture. The Ferry Building can still be using its preview model. The nearby vehicle count includes parked cars.
 
 Check `smoke.json` and inspect `driving.jpg` before opening that exact app. The test is muted. Start the race with W to check input and audio in the normal window.
 

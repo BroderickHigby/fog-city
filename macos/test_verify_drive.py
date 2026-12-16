@@ -54,6 +54,25 @@ class DriveReceiptTest(unittest.TestCase):
     def test_valid_demo(self):
         self.check_receipt(accepted=True)
 
+    def test_display_failure_cannot_fall_back_to_hidden_ticks(self):
+        raw = {"pass": False, "stage": "display", "error": "No active display"}
+        for mode in ("demo", "release"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                def hidden(command, **kwargs):
+                    self.assertIn("--system-frames", command)
+                    kwargs["stdout"].write(json.dumps(raw) + "\n")
+
+                out = Path(tmp)
+                with patch("subprocess.run", side_effect=hidden) as run:
+                    with self.assertRaisesRegex(ValueError, raw["error"]):
+                        verify("fixture", out, mode, self.revision)
+                    run.assert_called_once()
+                receipt = json.loads((out/"smoke.json").read_text())
+                self.assertIs(receipt["pass"], False)
+                self.assertEqual(receipt["stage"], "display")
+                self.assertEqual(receipt["verificationError"], raw["error"])
+                self.assertFalse((out/"driving.jpg").exists())
+
     def test_reject_after_app_reports_success(self):
         for field, value in (("revision", "b" * 40), ("metres", 99), ("cinematic", False),
                              ("nearbyVehicles", 0), ("nearbyPedestrians", 0)):
