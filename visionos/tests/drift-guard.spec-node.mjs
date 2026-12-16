@@ -559,7 +559,8 @@ test('the kerb-parked cars are still filled, drawn, met and shoved as main.js an
   assert.ok(view.includes('if (paint) own.setColor(k, set.count, color);'));
   assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/Parked.swift').includes('func part(_ i: Int) -> Float { srgbEncoded(t[i] * (i < base.count ? base[i] : 1)) }'));
   const cars = read('visionos/FogCityVision/Sources/ParkedCars.swift');
-  assert.ok(cars.includes('let colour = ParkedPaint.tint(tint, over: paint.base)'));
+  assert.ok(cars.includes('let out = prototype.materials(painted: { ParkedPaint.tint(tint, over: $0) })'));
+  assert.ok(cars.includes('let c = colour(own.base)'));
   assert.ok(cars.includes('car.entity.transform = Transform(matrix: view.pose(of: i).chassisMatrix * prototype.local)'));
   assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/CockpitRig.swift').includes('translation(self[.x], self[.y], self[.z]) * rotationY(-self[.heading]) * rotationX(self[.pitch]) * rotationZ(-self[.roll])'));
   const { FLEET_TIER_FILES } = await import('../../waterfront/fleet-tiers.mjs');
@@ -941,7 +942,7 @@ test('the work zone\'s cones still stand, are met, struck, drawn and stood up ag
   const reset = roadside.indexOf('function reset() {', update.at(-1));
   for (const line of ['c.body.x = c.x = c.home.x;', 'c.body.z = c.z = c.home.z;', 'c.body.vx = c.body.vz = c.tilt = c.spin = 0;']) assert.ok(roadside.indexOf(line, reset) > reset && roadside.indexOf(line, reset) - reset < 260, line);
   assert.ok(core.includes('c.body.x = c.x = c.home.x;') && core.includes('c.body.z = c.z = c.home.z;') && core.includes('c.body.vx = c.body.vz = c.tilt = c.spin = c.turn = 0;'));
-  assert.ok(core.includes('standCones();\n    if (view) { parkedView(true); kerbView(); coneView(); }'));
+  assert.ok(core.includes('standCones();\n    if (view) { parkedView(true); kerbView(); kerbWholeView(true); coneView(); }'));
 });
 
 test('the moving cars\' stop lamps are still lit as traffic-view.js and taxi-lighting/fleet.js light them, for the weather the scene is exported in', async () => {
@@ -999,4 +1000,76 @@ test('the moving cars\' stop lamps are still lit as traffic-view.js and taxi-lig
   assert.ok(Object.hasOwn(WEATHER_LAMPS, DRIVE_WEATHER), `conditions.mjs has no lamps for ${DRIVE_WEATHER}`);
   assert.ok(tool.includes('const preset = PRESETS[DRIVE_WEATHER];') && tool.includes("weather: DRIVE_WEATHER, source: 'waterfront/art/presets.js',"));
   assert.ok(FLEET_EMISSIVE.brake > FLEET_EMISSIVE.tail && FLEET_EMISSIVE.tail > 0);
+});
+
+test('the nearest kerb cars are still chosen, fitted, placed and painted whole as street-life/index.js and real-cars.js draw them', async () => {
+  const { KERB_WHOLE } = await import('../core/drive-core.mjs');
+  const life = read('waterfront/street-life/index.js'), real = read('waterfront/street-life/real-cars.js'), zone = read('waterfront/marina-boulevard/car-zone.mjs');
+  const core = read('visionos/core/drive-core.mjs'), tool = read('visionos/tools/export-scene.mjs');
+  // -- the numbers the game keeps inline (the exported ones are compared in kerb-whole.spec-node.mjs)
+  assert.ok(life.includes(`const REFRESH_M = ${KERB_WHOLE.stepM};`), 'how far the camera moves before the choice is made again');
+  assert.ok(life.includes(`if (dirty || Math.hypot(p.x - lastX, p.y - lastY, p.z - lastZ) > REFRESH_M || dir.dot(lastDir) < ${KERB_WHOLE.turn}) {`), 'or how far it turns');
+  assert.ok(real.includes(`const k = Math.min(${KERB_WHOLE.fit[1]}, Math.max(${KERB_WHOLE.fit[0]}, (2 * c.half) / rec.length));`), 'the fit to the parking space');
+  assert.ok(zone.includes(`export const MARINA_CAR_ZONE = Object.freeze({ box: Object.freeze([${KERB_WHOLE.zones[0].box.join(', ')}]), range: ${KERB_WHOLE.zones[0].range}, max: ${KERB_WHOLE.zones[0].max} });`));
+  // -- the choice: index.js refresh's lines, in their order
+  const refresh = [
+    'const zone = realCarZone(cx, cz), realNear = zone?.range ?? RANGES.realNear;',
+    'if (kept(c)) continue;',
+    'const d = Math.hypot(c.x - cx, c.y - cy, c.z - cz);',
+    'if (d < realNear) { close.push([d, c]); cars++; }',
+    'close.sort((a, b) => a[0] - b[0]);',
+    'const drawn = real.show(close.filter(([, c]) => !view || view.intersectsSphere(sphere.set(v.set(c.x, c.y + 0.8, c.z), c.half + 0.5))).map((o) => o[1]), zone?.max ?? REAL_CAR_MAX);',
+  ].map((line) => life.indexOf(line));
+  assert.ok(refresh.every((at, i) => at > 0 && (i === 0 || at > refresh[i - 1])), `index.js refresh: ${refresh.join(' ')}`);
+  // (a struck car that is whole is redrawn where it now is, and a new keep-out makes the choice again)
+  assert.ok(life.includes('real.place(c);'));
+  assert.ok(/keepOut\(zones = \[\]\) \{\s+kept = keepOutLookup\(zones\);[\s\S]{0,160}dirty = true;/.test(life), 'index.js keepOut makes the choice again');
+  // -- which are drawn and where: real-cars.js show and compose, in their order
+  const show = [
+    'function compose(c, rec) {',
+    "e.set((c.pitch ?? 0) - (c.rock?.pitch ?? 0), c.angle, (c.roll ?? 0) - (c.rock?.roll ?? 0), 'YXZ');",
+    'm4.compose(v.set(c.x, c.y + fleetDrawLift(c.x, c.z), c.z), q.setFromEuler(e), s.set(k, 1, k));',
+    'show(cars, limit = REAL_CAR_MAX) {',
+    'if (drawn.size >= Math.min(max, limit)) break;',
+    'const id = REAL_CAR_MODELS[c.type];',
+    'if (!id) continue;',
+    'if (mesh.userData.painted) mesh.setColorAt(i, col.setRGB(c.color[0], c.color[1], c.color[2]));',
+  ].map((line) => real.indexOf(line));
+  assert.ok(show.every((at, i) => at > 0 && (i === 0 || at > show[i - 1])), `real-cars.js show: ${show.join(' ')}`);
+  // -- the model: the fleet's middle tier turned into the kit's frame, set on its wheels, measured
+  for (const line of [
+    'const toCar = new THREE.Matrix4().makeRotationY(Math.PI).multiply(new THREE.Matrix4().copy(root.matrixWorld).invert());',
+    'for (const g of Object.values(geo)) if (g) { g.translate(0, -box.min.y, 0); g.computeBoundingSphere(); }',
+    'return { parts: out, length: box.max.z - box.min.z, width: box.max.x - box.min.x, triangles };',
+    'const merged = root.isObject3D ? mergeFleetModel(root) : mergeFleetModel(fullDetail ? root.near : root.mid, root.near);',
+    "if (name === 'paint') { paintSrc ??= mat; bake(o, toCar, white, sets.paint); return; }",
+    "name: 'street-life:real-glass', color: 0x0a0d10, roughness: 0.105, metalness: 0.0, transparent: true, opacity: 0.48,",
+  ]) assert.ok(real.includes(line), line);
+  // -- the core's own lines
+  const mine = [
+    'function kerbWholeView(force = false) {',
+    'const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);',
+    'if (!force && wholeAt && Math.hypot(car.x - wholeAt.x, car.y - wholeAt.y, car.z - wholeAt.z) <= KERB_WHOLE.stepM',
+    '&& fx * wholeAt.fx + fz * wholeAt.fz >= KERB_WHOLE.turn) return;',
+    'const zone = KERB_WHOLE.zones.find((o) => car.x >= o.box[0] && car.x <= o.box[2] && car.z >= o.box[1] && car.z <= o.box[3]) ?? null;',
+    'const range = zone?.range ?? KERB_WHOLE.rangeM, max = zone?.max ?? KERB_WHOLE.max;',
+    'for (const c of kerbNear(car.x, car.z, range)) {',
+    'const d = Math.hypot(c.x - car.x, c.y - car.y, c.z - car.z);',
+    'if (d < range && KERB_WHOLE.models[c.type]) close.push({ i: kerbOrder.get(c), d, behind: (c.x - car.x) * fx + (c.z - car.z) * fz < -c.half });',
+    'close.sort((a, b) => a.behind - b.behind || a.d - b.d || a.i - b.i);',
+    'const now = new Set(close.slice(0, max).map((o) => o.i));',
+  ].map((line) => core.indexOf(line));
+  assert.ok(mine.every((at, i) => at > 0 && (i === 0 || at > mine[i - 1])), `the core's choice of whole cars (${mine})`);
+  // (the game's zone test, which the core's `find` repeats)
+  assert.ok(real.includes('for (const zone of REAL_CAR_ZONES) if (x >= zone.box[0] && x <= zone.box[2] && z >= zone.box[1] && z <= zone.box[3]) return zone;'));
+  // (said with the other views: at a new drive, at the race's grid, and after every tick)
+  assert.ok(core.includes('if (view) { parkedView(true); kerbView(); kerbWholeView(true); coneView(); }'));
+  assert.ok(core.includes('parkedView(true);\n    kerbView();\n    kerbWholeView(true);\n    coneView();'));
+  assert.ok(core.includes('parkedView();\n    kerbWholeView();\n    return frame();'));
+  // -- the exporter: a body's model is its family's file in the parked finish, with the model's own size
+  for (const line of [
+    'for (const [type, id] of Object.entries(KERB_WHOLE.models).sort(([a], [b]) => (a < b ? -1 : 1))) {',
+    'const { node, tail, box, ...whole } = await wholeCar(PARKED_MODELS.sources(id).mid);',
+    'box: { length: round(high[2] - low[2], 4), width: round(high[0] - low[0], 4), low: round(low[1], 4) },',
+  ]) assert.ok(tool.includes(line), line);
 });

@@ -29,7 +29,7 @@ import { meshGroundHeight, heightOnField } from '../../src/sim/world.ts';
 import { loadWorld } from '../../waterfront/world.mjs';
 import { buildMarkingMeshes, decodeJunction } from '../../src/render/street-markings.ts';
 import { curbGeometry, CURB_COLORS } from '../../waterfront/curbs.mjs';
-import { createDriveCore, CONTACT_CLIPS, SYNTH_CLIPS, CONES, DRIVE_WEATHER, TRAFFIC_LAMPS } from '../core/drive-core.mjs';
+import { createDriveCore, CONTACT_CLIPS, SYNTH_CLIPS, CONES, DRIVE_WEATHER, KERB_WHOLE, TRAFFIC_LAMPS } from '../core/drive-core.mjs';
 import { addRoadMarkings } from '../../waterfront/markings.js';
 import { clipStripes } from '../../waterfront/embarcadero/markings.js';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
@@ -945,7 +945,11 @@ export async function exportScene(id = 'embarcadero') {
     }
     const file = PARKED_MODELS.file(source), parts = model.nodes[0].parts;
     files.set(file, writeFCMesh({ ...model, meta: { kind: 'parked', source } }));
+    const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+    for (const q of parts) for (let i = 0; i < q.positions.length; i++) { low[i % 3] = Math.min(low[i % 3], q.positions[i]); high[i % 3] = Math.max(high[i % 3], q.positions[i]); }
     made.set(source, {
+      // (the model's own size: how long and wide it is, and how far under its origin it reaches)
+      box: { length: round(high[2] - low[2], 4), width: round(high[0] - low[0], 4), low: round(low[1], 4) },
       file, source, node: model.nodes[0].name, triangles: parts.reduce((t, q) => t + q.indices.length / 3, 0),
       // (the parts that take a car's tint: the node's parts whose material is the fleet's `paint`)
       paint: parts.map((q, i) => (model.materials[q.material]?.name === 'paint' ? i : -1)).filter((i) => i >= 0),
@@ -958,10 +962,24 @@ export async function exportScene(id = 'embarcadero') {
     const models = {};
     for (const id of [...new Set(fleet.cars.map((c) => c.model))].sort()) {
       const sources = PARKED_MODELS.sources(id), entry = {};
-      for (const tier of ['mid', 'far']) { const { node, tail, ...whole } = await wholeCar(sources[tier]); entry[tier] = whole; }
+      for (const tier of ['mid', 'far']) { const { node, tail, box, ...whole } = await wholeCar(sources[tier]); entry[tier] = whole; }
       models[id] = entry;
     }
     parked = { cars: fleet.cars.length, view: fleet.view, models };
+  }
+  // The neighbourhood's kerb cars drawn whole (KERB_WHOLE). The game draws the kerb cars nearest
+  // its camera from the fleet's own models in place of the kit's box car (street-life/real-cars.js
+  // mergeFleetModel: a kit body's model at its middle tier, the paint white under each car's own
+  // colour, the glass dark and see-through, the car set on its wheels at y = 0 and fitted to its
+  // parking space by its length). That is the car the parked fleet draws, so each kit body takes
+  // its family's parked file; `length`, `width` and `low` are the model's own, for the fit and
+  // the wheels. Not carried: the game takes these cars' glass and lamp meshes from the close-up
+  // model, and gives its lamps one plain finish.
+  const kerbView = { models: {} };
+  for (const [type, id] of Object.entries(KERB_WHOLE.models).sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const { node, tail, box, ...whole } = await wholeCar(PARKED_MODELS.sources(id).mid);
+    if (!whole.paint.length || !(box.length > 0)) throw Error(`the kerb cars' ${type} (${id}) has no paint or no length`);
+    kerbView.models[type] = { ...whole, ...box };
   }
   // The moving traffic (the cars themselves are the core's: trafficInfo). The game draws each in
   // its family's tiers with the car's own paint (waterfront/traffic-view.js buildCar: fleetPaint in
@@ -1097,6 +1115,7 @@ export async function exportScene(id = 'embarcadero') {
     audio,
     props,
     parked,
+    kerb: kerbView,
     traffic: trafficView,
     cones,
     race: raceView,

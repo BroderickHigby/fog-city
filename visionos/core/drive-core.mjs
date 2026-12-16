@@ -38,7 +38,7 @@ import { STREET_COLORS } from '../../waterfront/fleet-colors.mjs';
 import { fleetTier, FLEET_TIER_EDGES_M, FLEET_TIER_HYSTERESIS_M } from '../../waterfront/fleet-tiers.mjs';
 import { FLEET_EMISSIVE, fleetTargets, filament, stopTail, weatherLamps } from '../../waterfront/taxi-lighting/conditions.mjs';
 import { courseKeepOut } from '../../waterfront/race/race-traffic.mjs';
-import { createKerbCars, kerbHeading } from '../../waterfront/street-life/kerb-cars.mjs';
+import { createKerbCars, kerbHeading, REAL_CAR_MODELS } from '../../waterfront/street-life/kerb-cars.mjs';
 import { kerbFree, LANE_SIDE_M } from '../../waterfront/fare-kerb.mjs';
 import { keepOutLookup } from '../../waterfront/street-life/keep-out.mjs';
 import { drivingPose, createBodyFilter } from '../../waterfront/driving-pose.mjs';
@@ -61,7 +61,7 @@ import { restoreWorld, checkSlice } from './slice-world.mjs';
 import { restoreTraffic } from './slice-traffic.mjs';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 
-export const CORE_VERSION = 10;
+export const CORE_VERSION = 11;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -209,6 +209,32 @@ export const KERB = Object.freeze({
   meetM: 11,
   /** A shoved car meets the others within this of it (index.js step: `carsNear(c.x, c.z, 7)`). */
   othersM: 7,
+});
+
+/**
+ * The kerb cars nearest the viewer are drawn whole: the game draws them from its fleet's own
+ * models in place of the kit's box car (street-life/real-cars.js, picked by index.js refresh).
+ * Which body takes which model is the game's own table (kerb-cars.mjs REAL_CAR_MODELS). The rest
+ * is in the game's scene code, mirrored here with drift guards: a car within `rangeM` of the
+ * viewer can be drawn whole, at most `max` of them, the nearest first; the choice is made again
+ * when the viewer has moved `stepM` or turned so far that the cosine between the old and new
+ * directions is under `turn`; while the viewer is inside one of `zones` (a showcase street:
+ * marina-boulevard/car-zone.mjs) that zone's range and count hold instead; and a whole car is
+ * fitted to its parking space in plan, its model scaled by twice the car's `half` over the
+ * model's length, kept within `fit`.
+ * The game draws whole only the cars its camera sees, and its camera rides behind the cab looking
+ * where the cab goes. A headset has no such camera and its wearer may look round, so here the
+ * cars at or ahead of the cab are taken first, the nearest first, and what is left of the count
+ * goes to the nearest behind it.
+ */
+export const KERB_WHOLE = Object.freeze({
+  rangeM: 45,
+  max: 12,
+  stepM: 10,
+  turn: 0.985,
+  fit: Object.freeze([0.9, 1.1]),
+  zones: Object.freeze([Object.freeze({ box: Object.freeze([-4860, -1330, -3480, -1000]), range: 80, max: 18 })]),
+  models: REAL_CAR_MODELS,
 });
 
 /**
@@ -460,6 +486,9 @@ export function createDriveCore(source, options = {}) {
   // planned, `kerbCars` the game's records as they are now (kerb-cars.mjs moves a shoved one in place).
   let kerbHomes = [], kerbCars = [], kerb = createKerbCars(), kerbIndex = new Map(), kept = keepOutLookup([]);
   const kerbStirred = new Set();
+  // Which of them are drawn whole (KERB_WHOLE), by their place in the record, and where the choice was last made.
+  let kerbOrder = new Map(), wholeAt = null;
+  const whole = new Set();
   // (a test's whole game: street-life/index.js itself looks its cars up, hands them over and steps them)
   const life = context?.streetLife ?? null;
   // (index.js indexCar, unindexCar)
@@ -480,6 +509,7 @@ export function createDriveCore(source, options = {}) {
     kerbIndex = new Map();
     kerbStirred.clear();
     kerbCars = kerbHomes.map((home) => ({ ...home }));
+    kerbOrder = new Map(kerbCars.map((c, i) => [c, i]));
     for (const c of kerbCars) indexKerb(c);
   }
   /** The kerb cars within `reach` of (x, z) (box test), not kept out (index.js carsNear). */
@@ -537,10 +567,49 @@ export function createDriveCore(source, options = {}) {
   function kerbView() {
     if (kerbHomes.length) events.push({ type: 'kerbView', course: kept.size === 0 });
   }
-  /** The kerb cars as they stand at their kerbs (kerbPose), in the record's order; `away`: kept out now. Null when the street has none. */
+  /**
+   * Which kerb cars are drawn whole (KERB_WHOLE; index.js refresh and real-cars.js show), told to
+   * the app as the choice changes: the cars not kept out within the range of the cab, by the
+   * straight distance the game measures from its camera, those with a model for their body, the
+   * ones at or ahead of the cab before the ones behind, nearest first, up to the count. Made again
+   * when the cab has moved or turned as far as the game's camera must (`force`: at once, and the
+   * app is told the whole choice: a new drive, the race's grid).
+   */
+  function kerbWholeView(force = false) {
+    // (no kerb cars, or a test's whole game, which draws its own)
+    if (!kerbHomes.length || life) { whole.clear(); return; }
+    const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
+    if (!force && wholeAt && Math.hypot(car.x - wholeAt.x, car.y - wholeAt.y, car.z - wholeAt.z) <= KERB_WHOLE.stepM
+      && fx * wholeAt.fx + fz * wholeAt.fz >= KERB_WHOLE.turn) return;
+    wholeAt = { x: car.x, y: car.y, z: car.z, fx, fz };
+    // (real-cars.js realCarZone)
+    const zone = KERB_WHOLE.zones.find((o) => car.x >= o.box[0] && car.x <= o.box[2] && car.z >= o.box[1] && car.z <= o.box[3]) ?? null;
+    const range = zone?.range ?? KERB_WHOLE.rangeM, max = zone?.max ?? KERB_WHOLE.max;
+    const close = [];
+    for (const c of kerbNear(car.x, car.z, range)) {
+      const d = Math.hypot(c.x - car.x, c.y - car.y, c.z - car.z);
+      if (d < range && KERB_WHOLE.models[c.type]) close.push({ i: kerbOrder.get(c), d, behind: (c.x - car.x) * fx + (c.z - car.z) * fz < -c.half });
+    }
+    close.sort((a, b) => a.behind - b.behind || a.d - b.d || a.i - b.i);
+    const now = new Set(close.slice(0, max).map((o) => o.i));
+    if (force) whole.clear();
+    const show = [...now].filter((i) => !whole.has(i)).sort((a, b) => a - b), hide = [...whole].filter((i) => !now.has(i)).sort((a, b) => a - b);
+    for (const i of hide) whole.delete(i);
+    for (const i of show) whole.add(i);
+    // (`show`, `hide`: cars by their place in kerbInfo().cars; `reset`: no car is whole but those shown)
+    if (force || show.length || hide.length) events.push({ type: 'kerbWhole', reset: force, show, hide });
+  }
+  /**
+   * The kerb cars as they stand at their kerbs (kerbPose), in the record's order; `away`: kept out
+   * now; `half` and `paint` (linear red, green, blue) are the game's record of the car, for the
+   * one drawn whole; `whole`: KERB_WHOLE. Null when the street has none.
+   */
   function kerbInfo() {
     if (!kerbHomes.length) return null;
-    return { cars: kerbHomes.map((home) => ({ id: home.id, type: home.type, ...kerbPose(home), ...(kept(home) ? { away: true } : {}) })) };
+    return {
+      whole: { ...KERB_WHOLE, fit: [...KERB_WHOLE.fit], zones: KERB_WHOLE.zones.map((o) => ({ ...o, box: [...o.box] })), models: { ...KERB_WHOLE.models } },
+      cars: kerbHomes.map((home) => ({ id: home.id, type: home.type, ...kerbPose(home), half: home.half, ...(home.color ? { paint: [...home.color] } : {}), ...(kept(home) ? { away: true } : {}) })),
+    };
   }
 
   /** The fixtures of the cell at (x, z) and the eight round it (roadside.js nearby). */
@@ -668,7 +737,9 @@ export function createDriveCore(source, options = {}) {
     const num = (e, keys) => keys.every((k) => Number.isFinite(e[k]));
     kerbHomes = placed((doc?.kerbCars ?? f.kerbCars)?.cars).filter((e) => typeof e.type === 'string' && num(e, ['y', 'angle', 'half', 'r']) && e.half > 0 && e.r > 0)
       .map((e) => Object.freeze({ id: e.id, type: e.type, x: e.x, y: e.y, z: e.z, angle: e.angle, pitch: finite(e.pitch), roll: finite(e.roll), half: e.half, r: e.r,
-        ...(Number.isFinite(e.height) ? { height: e.height } : {}) }));
+        ...(Number.isFinite(e.height) ? { height: e.height } : {}),
+        // (the car's paint, linear red, green and blue: plan.mjs gives every kerb car one, and a whole car is drawn in it)
+        ...(Array.isArray(e.color) && e.color.length === 3 && e.color.every(Number.isFinite) ? { color: Object.freeze([...e.color]) } : {}) }));
     finishStop = bookFinishStop();
     if (car) reset(); else standKerb();
     return { lamps: lamps.length, stones: stones.length, knockables: light.length, kerbCars: kerbHomes.length };
@@ -776,7 +847,7 @@ export function createDriveCore(source, options = {}) {
     strikes = 0;
     scrapeLoop = null;
     standCones();
-    if (view) { parkedView(true); kerbView(); coneView(); }
+    if (view) { parkedView(true); kerbView(); kerbWholeView(true); coneView(); }
   }
 
   /**
@@ -827,6 +898,7 @@ export function createDriveCore(source, options = {}) {
     place(race.grid);
     parkedView(true);
     kerbView();
+    kerbWholeView(true);
     coneView();
     return frame();
   }
@@ -974,6 +1046,7 @@ export function createDriveCore(source, options = {}) {
     // (the slice holds the city only `buffer` m either side of the route: never let the car reach its edge)
     if (putBack || crashReset(suspension) || near.dist > def.buffer * 0.7 || near.s > def.to - 20) recover(true);
     parkedView();
+    kerbWholeView();
     return frame();
   }
 
@@ -1251,6 +1324,8 @@ export function createDriveCore(source, options = {}) {
     keptOut: (point) => kept(point),
     /** The neighbourhood's kerb cars as the game's records stand now, and those a car at `point` meets (circles with their bodies), for tests. */
     get kerbCars() { return kerbCars; },
+    /** The kerb cars drawn whole now, by their place in kerbInfo().cars, for tests. */
+    get kerbWhole() { return [...whole].sort((a, b) => a - b); },
     kerbNearby: (point) => kerbNearby(point),
     /** The moving traffic (the game's createTraffic record) and its intersections, for tests; null without it. */
     traffic, intersections: streets?.intersections ?? null,

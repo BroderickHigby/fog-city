@@ -222,6 +222,25 @@ public struct SceneManifest: Decodable {
         /// By the game's car family id (ParkedInfo.Car.model).
         public var models: [String: Model]
     }
+    /// The neighbourhood's kerb cars drawn whole (export-scene.mjs): for each body of the game's
+    /// kit, the fleet model the game draws the nearest kerb cars from (street-life/real-cars.js),
+    /// which is the family's middle model in the parked finish, so the parked fleet's own file.
+    /// `paint` names the parts that take a car's colour; `length`, `width` and `low` are the
+    /// model's own size, m, and how far under its origin it reaches (KerbInfo.Whole.scale and
+    /// DrivePose.wholeCarMatrix use them).
+    public struct Kerb: Decodable {
+        public struct Model: Decodable, Equatable {
+            public var file: String
+            public var source: String
+            public var triangles: Int
+            public var paint: [Int]
+            public var length: Double
+            public var width: Double
+            public var low: Double
+        }
+        /// By kit body (KerbInfo.Car.type).
+        public var models: [String: Model]
+    }
     /// The moving traffic's models (export-scene.mjs): for each of the game's car families in the
     /// traffic, the family's middle model with its nodes kept, so that its wheels turn and its
     /// paint parts take each car's colour, and the far model the parked fleet draws. As for the
@@ -267,6 +286,7 @@ public struct SceneManifest: Decodable {
         public var triangles: Int
     }
     public var parked: Parked?
+    public var kerb: Kerb?
     public var traffic: Traffic?
     public var cones: Cones?
     public var race: Race?
@@ -472,6 +492,15 @@ public struct SceneryProps {
     public mutating func knock(_ id: String) -> Bool {
         guard let place = standing(id) else { return false }
         out[place.node, default: []].append(id)
+        return true
+    }
+
+    /// `id` stands in its node again (a kerb car no longer drawn whole). False when it was not out.
+    @discardableResult
+    public mutating func stand(_ id: String) -> Bool {
+        guard let place = places[id], let at = out[place.node]?.firstIndex(of: id) else { return false }
+        out[place.node]?.remove(at: at)
+        if out[place.node]?.isEmpty == true { out[place.node] = nil }
         return true
     }
 

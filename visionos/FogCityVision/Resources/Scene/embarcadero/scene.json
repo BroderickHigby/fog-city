@@ -17373,6 +17373,76 @@
    }
   }
  },
+ "kerb": {
+  "models": {
+   "hatch": {
+    "file": "parked-compact-hatch.fcm",
+    "source": "public/models/waterfront-fleet/compact-hatch.glb",
+    "triangles": 6482,
+    "paint": [
+     6
+    ],
+    "length": 3.7772,
+    "width": 1.8907,
+    "low": 0
+   },
+   "pickup": {
+    "file": "parked-short-pickup.fcm",
+    "source": "public/models/waterfront-fleet/short-pickup.glb",
+    "triangles": 6534,
+    "paint": [
+     6
+    ],
+    "length": 4.579,
+    "width": 1.9818,
+    "low": 0
+   },
+   "sedan": {
+    "file": "parked-sedan.fcm",
+    "source": "public/models/waterfront-fleet/sedan.glb",
+    "triangles": 6474,
+    "paint": [
+     6
+    ],
+    "length": 4.2966,
+    "width": 1.9901,
+    "low": 0
+   },
+   "suv": {
+    "file": "parked-utility-suv.fcm",
+    "source": "public/models/waterfront-fleet/utility-suv.glb",
+    "triangles": 6528,
+    "paint": [
+     6
+    ],
+    "length": 4.4771,
+    "width": 2.0323,
+    "low": 0
+   },
+   "van": {
+    "file": "parked-cargo-van.fcm",
+    "source": "public/models/waterfront-fleet/cargo-van.glb",
+    "triangles": 5980,
+    "paint": [
+     6
+    ],
+    "length": 4.5765,
+    "width": 2.0159,
+    "low": 0
+   },
+   "wagon": {
+    "file": "parked-surf-wagon.fcm",
+    "source": "public/models/waterfront-fleet/surf-wagon.glb",
+    "triangles": 6888,
+    "paint": [
+     6
+    ],
+    "length": 4.4771,
+    "width": 2.0323,
+    "low": 0
+   }
+  }
+ },
  "traffic": {
   "cars": 53,
   "view": {

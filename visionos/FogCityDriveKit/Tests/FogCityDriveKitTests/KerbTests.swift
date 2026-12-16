@@ -389,4 +389,254 @@ final class KerbTests: XCTestCase {
         XCTAssertEqual(triangles, record.triangles)
         XCTAssertLessThan(most, 20000, "a shove builds a small mesh again")
     }
+
+    // MARK: - The kerb cars nearest the cab, drawn whole
+
+    /// A "kerbWhole" event as the bridge writes it, and the view that keeps its last word and says
+    /// only what changed.
+    func testAKerbWholeEventSaysWhichCarsAreWholeAndTheViewKeepsTheLastWord() throws {
+        let read = try events("[{\"type\":\"kerbWhole\",\"reset\":true,\"show\":[1,4,5],\"hide\":[]},"
+            + "{\"type\":\"kerbWhole\",\"reset\":false,\"show\":[2,3],\"hide\":[4]},"
+            + "{\"type\":\"kerbWhole\",\"reset\":false,\"show\":\"all\",\"hide\":[1]}]")
+        XCTAssertEqual(read.count, 3)
+        XCTAssertEqual(read[0].reset, true)
+        XCTAssertEqual(read[0].show, [1, 4, 5])
+        XCTAssertEqual(read[0].hide, [])
+        XCTAssertEqual(read[1].reset, false)
+        XCTAssertEqual(read[1].show, [2, 3])
+        XCTAssertEqual(read[1].hide, [4])
+        XCTAssertNil(read[2].show, "a list of another kind reads as absent, and the event is kept")
+        XCTAssertEqual(read[2].hide, [1])
+
+        var view = KerbWholeView(count: 6)
+        XCTAssertEqual(view.count, 6)
+        XCTAssertTrue(view.shown.isEmpty)
+        XCTAssertTrue(view.apply([]).isEmpty)
+        XCTAssertTrue(view.apply([DriveEvent(type: "kerbView"), DriveEvent(type: "parkedView")]).isEmpty, "other events are not its business")
+        var changes = view.apply([read[0]])
+        XCTAssertEqual(changes.show, [1, 4, 5])
+        XCTAssertEqual(changes.hide, [])
+        XCTAssertFalse(changes.isEmpty)
+        XCTAssertEqual(view.shown, [1, 4, 5])
+        changes = view.apply([read[1]])
+        XCTAssertEqual(changes.show, [2, 3])
+        XCTAssertEqual(changes.hide, [4])
+        XCTAssertEqual(view.shown, [1, 2, 3, 5])
+        // two choices in one frame: what changed over both; a car past the list's end is left out
+        changes = view.apply(try events("[{\"type\":\"kerbWhole\",\"reset\":false,\"show\":[0],\"hide\":[1,2]},"
+            + "{\"type\":\"kerbWhole\",\"reset\":false,\"show\":[2,9,-1],\"hide\":[5]}]"))
+        XCTAssertEqual(changes.show, [0])
+        XCTAssertEqual(changes.hide, [1, 5], "the car hidden and shown again within the frame is whole as before")
+        XCTAssertEqual(view.shown, [0, 2, 3])
+        // a new drive: no car is whole but those it shows
+        changes = view.apply(try events("[{\"type\":\"kerbWhole\",\"reset\":true,\"show\":[3,4],\"hide\":[]}]"))
+        XCTAssertEqual(changes.show, [4])
+        XCTAssertEqual(changes.hide, [0, 2])
+        XCTAssertEqual(view.shown, [3, 4])
+        // what draws them put every car back (it does at a new drive): the same choice shows them all again
+        XCTAssertEqual(view.clear(), [3, 4])
+        XCTAssertTrue(view.shown.isEmpty)
+        XCTAssertEqual(view.clear(), [])
+        changes = view.apply(try events("[{\"type\":\"kerbWhole\",\"reset\":true,\"show\":[3,4],\"hide\":[]}]"))
+        XCTAssertEqual(changes.show, [3, 4])
+        XCTAssertEqual(changes.hide, [])
+        // a choice that changes nothing
+        changes = view.apply(try events("[{\"type\":\"kerbWhole\",\"reset\":true,\"show\":[3,4],\"hide\":[]}]"))
+        XCTAssertTrue(changes.isEmpty)
+        XCTAssertEqual(KerbWholeView(count: -3).count, 0)
+    }
+
+    /// The core says the game's numbers for the whole cars, each car's half length and paint, and
+    /// which cars are whole: none from the start, far from this street; the nearest twelve of its
+    /// fifteen once the cab stands behind the pickup, those ahead of the cab before those behind
+    /// it; two swapped when the cab has gone ten metres on. Node's numbers through the same calls.
+    func testTheCoreChoosesTheNearestKerbCarsAheadOfTheCabToBeDrawnWhole() throws {
+        let core = try makeCore()
+        _ = core.takeEvents()
+        XCTAssertEqual(core.furnish(scenery: Self.street), 0)
+        XCTAssertNil(core.lastScriptError)
+        let info = try XCTUnwrap(core.kerbCars())
+        let whole = try XCTUnwrap(info.whole)
+        XCTAssertEqual(whole.rangeM, 45)
+        XCTAssertEqual(whole.max, 12)
+        XCTAssertEqual(whole.stepM, 10)
+        XCTAssertEqual(whole.turn, 0.985, accuracy: 1e-12)
+        XCTAssertEqual(whole.fit.count, 2)
+        XCTAssertEqual(whole.fit.first ?? 0, 0.9, accuracy: 1e-12)
+        XCTAssertEqual(whole.fit.last ?? 0, 1.1, accuracy: 1e-12)
+        XCTAssertEqual(whole.zones, [KerbInfo.Whole.Zone(box: [-4860, -1330, -3480, -1000], range: 80, max: 18)], "Marina Boulevard, where the game draws more of them")
+        XCTAssertEqual(whole.most, 18)
+        XCTAssertEqual(whole.models, ["sedan": "sedan", "hatch": "compact-hatch", "suv": "utility-suv", "pickup": "short-pickup", "van": "cargo-van", "wagon": "surf-wagon"])
+        let halves = [2.36719, 2.326636, 2.437262, 2.282884, 2.453709, 2.33088, 2.70179, 2.249444, 2.424564, 2.404547, 2.341065, 2.397492, 2.421443, 2.121536, 2.344984]
+        XCTAssertEqual(info.cars.count, halves.count)
+        for (car, half) in zip(info.cars, halves) {
+            XCTAssertEqual(car.half ?? 0, half, accuracy: 1e-9, car.id)
+        }
+        XCTAssertTrue(info.cars.allSatisfy { $0.paint?.count == 3 })
+        for (car, rgb) in [(6, [0.7529, 0.7758, 0.7529]), (13, [0.7991, 0.8148, 0.8308])] {
+            for (a, b) in zip(info.cars[car].paint ?? [], rgb) {
+                XCTAssertEqual(a, b, accuracy: 1e-9, "the paint of car \(car)")
+            }
+        }
+        // each fitted to its parking space, by the lengths of the scene's models (Node's numbers)
+        let lengths = ["hatch": 3.7772, "pickup": 4.579, "sedan": 4.2966, "suv": 4.4771, "van": 4.5765, "wagon": 4.4771]
+        let fits = [1.1, 1.083013, 1.1, 1.019805, 1.1, 1.041245, 1.1, 1.004867, 1.059571, 1.1, 1.045795, 1.1, 1.1, 1.1, 1.047546]
+        for (car, fit) in zip(info.cars, fits) {
+            XCTAssertEqual(whole.scale(half: car.half ?? 0, length: lengths[car.type] ?? 0), fit, accuracy: 1e-6, car.id)
+        }
+
+        var view = KerbWholeView(count: info.cars.count)
+        let begun = core.takeEvents().filter { $0.type == "kerbWhole" }
+        XCTAssertEqual(begun.count, 1)
+        XCTAssertEqual(begun.first?.reset, true, "a new drive says the whole choice")
+        XCTAssertEqual(begun.first?.show, [], "none within range of the start")
+        XCTAssertTrue(view.apply(begun).isEmpty)
+
+        // 12 m behind the pickup, rolling at 9 m/s, as the shove above
+        let pickup = info.cars[6]
+        let game: JSValue = try XCTUnwrap(core.bridge.objectForKeyedSubscript("core"))
+        game.invokeMethod("placeCar", withArguments: [["x": -1764.9016744141147, "y": 4.330520903441688, "z": -1172.0685494596905, "heading": pickup.heading, "speed": 9.0]])
+        var said: [(tick: Int, event: DriveEvent)] = []
+        var shoved = 0
+        for tick in 0..<420 {
+            core.step(.raw(throttle: tick < 60 ? 0.6 : 0, steer: 0, handbrake: 0, kickdown: false))
+            let events = core.takeEvents()
+            for event in events where event.type == "kerbWhole" { said.append((tick, event)) }
+            if events.contains(where: { $0.type == "kerb" && $0.id == pickup.id }) {
+                shoved += 1
+                XCTAssertTrue(view.shown.contains(6) || said.last?.event.show?.contains(6) == true, "the pickup is whole while it is shoved")
+            }
+            let changes = view.apply(events)
+            if tick == 0 {
+                XCTAssertEqual(changes.show, [1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
+                XCTAssertEqual(changes.hide, [])
+            }
+        }
+        XCTAssertNil(core.lastScriptError)
+        XCTAssertEqual(shoved, 70)
+        XCTAssertEqual(said.map(\.tick), [0, 102])
+        XCTAssertEqual(said.map { $0.event.reset }, [false, false])
+        // (of the fifteen, 2, 3 and 0 are the farthest ahead: 47.5 m and more, out of range)
+        XCTAssertEqual(said.first?.event.show, [1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
+        XCTAssertEqual(said.first?.event.hide, [])
+        // (ten metres on, the two beyond come within range ahead, and the two farthest behind give way)
+        XCTAssertEqual(said.last?.event.show, [2, 3])
+        XCTAssertEqual(said.last?.event.hide, [8, 11])
+        XCTAssertEqual(view.shown, [1, 2, 3, 4, 5, 6, 7, 9, 10, 12, 13, 14])
+        XCTAssertEqual(view.shown.count, whole.max)
+
+        // the race at its grid, far from here, and a new drive: each says the whole choice again
+        _ = try core.startRace(rivals: 3, seed: 7)
+        let grid = core.takeEvents().filter { $0.type == "kerbWhole" }
+        XCTAssertEqual(grid.map(\.reset), [true])
+        XCTAssertEqual(grid.first?.show, [])
+        var changes = view.apply(grid)
+        XCTAssertEqual(changes.hide, [1, 2, 3, 4, 5, 6, 7, 9, 10, 12, 13, 14])
+        XCTAssertEqual(changes.show, [])
+        core.reset()
+        let again = core.takeEvents().filter { $0.type == "kerbWhole" }
+        XCTAssertEqual(again.map(\.reset), [true])
+        changes = view.apply(again)
+        XCTAssertTrue(changes.isEmpty)
+        // a street without kerb cars has none to choose
+        XCTAssertEqual(core.furnish(scenery: "{}"), 0)
+        XCTAssertTrue(core.takeEvents().allSatisfy { $0.type != "kerbWhole" })
+    }
+
+    /// Where a whole car's model stands: the chassis as the game lays it, scaled along and across
+    /// to fit the parking space, lifted so that the model's lowest point is on the car's ground
+    /// (three.js's numbers for real-cars.js compose, with the fleet's model nose at -z).
+    func testAWholeCarsModelStandsAsTheGamePlacesIt() {
+        let pose = DrivePose.standing(x: 12, y: 2.1, z: -23, heading: 0.9, pitch: 0.06, roll: 0.03)
+        func near(_ a: SIMD3<Float>, _ b: SIMD3<Double>, _ why: String, line: UInt = #line) {
+            XCTAssertEqual(Double(a.x), b.x, accuracy: 1e-4, why, line: line)
+            XCTAssertEqual(Double(a.y), b.y, accuracy: 1e-4, why, line: line)
+            XCTAssertEqual(Double(a.z), b.z, accuracy: 1e-4, why, line: line)
+        }
+        let point = SIMD3<Float>(0.8, 1.2, -2.1)
+        // unfitted and standing on its origin, it is the chassis
+        var m = pose.wholeCarMatrix(fit: 1, low: 0)
+        near(m.transformPoint(point), SIMD3(14.106252040602199, 3.3992728540652166, -23.604642367146315), "the chassis's own point")
+        XCTAssertEqual(m, pose.chassisMatrix)
+        // a tenth longer and wider, no taller
+        m = pose.wholeCarMatrix(fit: 1.1, low: 0)
+        near(m.transformPoint(point), SIMD3(14.320273818550609, 3.4094699734660794, -23.67239705200077), "fitted to a longer space")
+        func long(_ c: SIMD4<Float>) -> Double { Double(simd_length(SIMD3<Float>(c.x, c.y, c.z))) }
+        XCTAssertEqual(long(m.columns.0), 1.1, accuracy: 1e-5)
+        XCTAssertEqual(long(m.columns.1), 1, accuracy: 1e-5, "its roof stays at the height it was drawn")
+        XCTAssertEqual(long(m.columns.2), 1.1, accuracy: 1e-5)
+        XCTAssertEqual(Double(m.columns.3.x), 12, accuracy: 1e-6)
+        XCTAssertEqual(Double(m.columns.3.y), 2.1, accuracy: 1e-6)
+        XCTAssertEqual(Double(m.columns.3.z), -23, accuracy: 1e-6)
+        // a model that reaches 2 cm under its origin is lifted by that, along the chassis's own upright
+        m = pose.wholeCarMatrix(fit: 0.9512, low: -0.02)
+        near(m.transformPoint(point), SIMD3(14.001243317315344, 3.4142516874652054, -23.570363006247373), "shorter, and lifted")
+        near(SIMD3<Float>(m.columns.3.x, m.columns.3.y, m.columns.3.z), SIMD3(11.999433904, 2.119955028, -22.998784925), "its origin")
+
+        // the fit is held within the game's bounds, and a record without the numbers leaves the model as it is
+        let whole = KerbInfo.Whole(rangeM: 45, max: 12, stepM: 10, turn: 0.985, fit: [0.9, 1.1], zones: [], models: [:])
+        XCTAssertEqual(whole.most, 12)
+        XCTAssertEqual(whole.scale(half: 2.2, length: 4.4), 1)
+        XCTAssertEqual(whole.scale(half: 2.249444, length: 4.4771), 1.004867, accuracy: 1e-6)
+        XCTAssertEqual(whole.scale(half: 3, length: 4.4), 1.1)
+        XCTAssertEqual(whole.scale(half: 1.5, length: 4.4), 0.9)
+        XCTAssertEqual(whole.scale(half: 2.2, length: 0), 1)
+        XCTAssertEqual(whole.scale(half: .nan, length: 4.4), 1)
+        XCTAssertEqual(KerbInfo.Whole(rangeM: 45, max: 12, stepM: 10, turn: 0.985, fit: [], zones: [], models: [:]).scale(half: 3, length: 4.4), 1)
+
+        // a kerb car's paint is recorded in linear light; a part's own colour is under it
+        func paint(_ a: SIMD3<Float>, _ b: SIMD3<Double>, line: UInt = #line) {
+            XCTAssertEqual(Double(a.x), b.x, accuracy: 1e-5, line: line)
+            XCTAssertEqual(Double(a.y), b.y, accuracy: 1e-5, line: line)
+            XCTAssertEqual(Double(a.z), b.z, accuracy: 1e-5, line: line)
+        }
+        paint(ParkedPaint.tint(linear: [0.7529, 0.7758, 0.7529]), SIMD3(0.8823328158451248, 0.8941079277266203, 0.8823328158451248))
+        paint(ParkedPaint.tint(linear: [0.0212, 0.0482, 0.107]), SIMD3(0.15678907787425667, 0.2432159298973965, 0.36075310793549625))
+        paint(ParkedPaint.tint(linear: [1, 0, 0.5]), SIMD3(1, 0, 0.7353606352856507))
+        paint(ParkedPaint.tint(linear: [2, -1, 0.5]), SIMD3(1, 0, 0.7353606352856507))
+        paint(ParkedPaint.tint(linear: [1, 1, 1], over: [0.7529, 0.7758, 0.7529]), SIMD3(0.8823328158451248, 0.8941079277266203, 0.8823328158451248))
+        paint(ParkedPaint.tint(linear: [], over: [0.7529, 0.7758, 0.7529]), SIMD3(0.8823328158451248, 0.8941079277266203, 0.8823328158451248))
+    }
+
+    /// The scene names a whole model for every body of the kit, with the model's own size.
+    func testTheSceneHasAWholeModelForEveryKerbBody() throws {
+        let scene = try SceneManifest.load(Paths.resources.appendingPathComponent("Scene/embarcadero/scene.json"))
+        let kerb = try XCTUnwrap(scene.kerb, "exported with the kerb cars' whole models")
+        XCTAssertEqual(Set(kerb.models.keys), ["sedan", "hatch", "suv", "pickup", "van", "wagon"])
+        for (type, model) in kerb.models {
+            XCTAssertTrue(model.file.hasPrefix("parked-") && model.file.hasSuffix(".fcm"), "\(type): the family's file in the parked finish")
+            XCTAssertNotNil(scene.files[model.file], "\(type): \(model.file) is a file of the scene")
+            XCTAssertFalse(model.paint.isEmpty, type)
+            XCTAssertTrue(model.length > 3.5 && model.length < 5, "\(type): \(model.length) m long")
+            XCTAssertTrue(model.width > 1.7 && model.width < 2.2, "\(type): \(model.width) m wide")
+            XCTAssertEqual(model.low, 0, accuracy: 0.01, "\(type): the fleet's models stand on their origin")
+            XCTAssertTrue(model.triangles > 4000 && model.triangles < 9000, type)
+        }
+    }
+
+    /// A kerb car drawn whole is out of its node's mesh like a shoved one, and stands in it again
+    /// when it is whole no longer; the others out of the node stay out.
+    func testACarNoLongerWholeStandsInItsMeshAgain() {
+        let held = { (id: String, first: Int) in FCMeshFile.Node.Held(id: id, foot: [0, 0, 0], ranges: [[0, first, 6]]) }
+        let part = FCMeshFile.Part(material: 0, vertexCount: 8, indexCount: 18, positions: 0, normals: 0, uvs: nil, tangents: nil, indices: 0, min: [0, 0, 0], max: [1, 1, 1])
+        let node = FCMeshFile.Node(name: "scenery:0_0:kerb", parent: -1, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], parts: [part],
+                                   extras: FCMeshFile.Node.Extras(props: [held("kerb:a:0", 0), held("kerb:a:1", 6), held("kerb:a:2", 12)]))
+        var props = SceneryProps(nodes: [node])
+        XCTAssertEqual(props.count, 3)
+        XCTAssertFalse(props.stand("kerb:a:0"), "it stands already")
+        XCTAssertTrue(props.knock("kerb:a:0"))
+        XCTAssertTrue(props.knock("kerb:a:2"))
+        XCTAssertEqual(props.gone(from: 0), [0: [[0, 6], [12, 6]]])
+        XCTAssertNil(props.standing("kerb:a:0"))
+        XCTAssertTrue(props.stand("kerb:a:0"))
+        XCTAssertNotNil(props.standing("kerb:a:0"))
+        XCTAssertEqual(props.gone(from: 0), [0: [[12, 6]]], "the other is still out")
+        XCTAssertFalse(props.stand("kerb:a:0"))
+        XCTAssertFalse(props.stand("kerb:zz:9"), "not one the pack holds")
+        XCTAssertTrue(props.stand("kerb:a:2"))
+        XCTAssertEqual(props.gone(from: 0), [:])
+        XCTAssertNil(props.out[0], "nothing is out of the node")
+        XCTAssertTrue(props.knock("kerb:a:2"), "and it can go again")
+        XCTAssertEqual(props.standAll(), [0])
+    }
 }

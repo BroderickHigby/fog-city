@@ -201,7 +201,8 @@ public enum ContactSound {
 /// a kind the web game only synthesises has none), parkedView (which kerb-parked cars are drawn now,
 /// and how finely) and parked (a parked car the cab shoved: where it is now; ParkedView reads both),
 /// kerbView (the neighbourhood's kerb cars stand at their kerbs again, with or without those on the
-/// race's course) and kerb (one of them the cab shoved: where it is now; KerbView reads both).
+/// race's course) and kerb (one of them the cab shoved: where it is now; KerbView reads both),
+/// kerbWhole (which of them are drawn whole now; KerbWholeView reads it).
 /// The race: count (n of 3, its label and chime pitch), go,
 /// launch (kind bonus or wheelspin), boost, boost-empty, drift (level, kick), cell (cell, kind, units),
 /// near-miss, slipstream, rival-boost, rival-hit (key, speed, spun), lead (leader), caption (who, text, seconds),
@@ -273,7 +274,10 @@ public struct DriveEvent: Decodable, Equatable {
     /// kerb cars on the race's course stand (true) or are kept off its street (false). Every kerb
     /// car is at its kerb again. A "kerb" event is one of those cars shoved by the cab (one a tick
     /// while it moves, then one with `rest`): `id` names it as DriveCore.kerbCars() does, and x, y,
-    /// z, heading, pitch and roll are how its chassis lies, as a "parked" event's.
+    /// z, heading, pitch and roll are how its chassis lies, as a "parked" event's. A "kerbWhole"
+    /// event (the kerb cars nearest the cab, which the game draws from its fleet's own models):
+    /// `show` and `hide` are cars by their place in DriveCore.kerbCars().cars; with `reset` no car
+    /// is whole but those in `show`.
     public var course: Bool?
 
     public init(type: String) { self.type = type }

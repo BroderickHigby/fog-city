@@ -76,6 +76,10 @@ final class AppModel {
     /// The street's moving traffic runs (the web game's own, and the assisted drive keeps its road
     /// rules among it); -traffic NO drives a quiet street, to compare what a tick costs on the headset.
     let traffic = UserDefaults.standard.object(forKey: "traffic") == nil || UserDefaults.standard.bool(forKey: "traffic")
+    /// The kerb cars nearest the cab are drawn whole, from the game's own car models, as the web
+    /// game draws them; -kerbWhole NO leaves every kerb car the light box car of the scenery, to
+    /// compare what the models and the swapping cost on the headset.
+    let kerbWhole = UserDefaults.standard.object(forKey: "kerbWhole") == nil || UserDefaults.standard.bool(forKey: "kerbWhole")
     /// -cityDrawM 1500: draw the city's blocks within this many metres of the cab instead of the
     /// scene's own distance (scene.json city.drawM), to find what the headset holds at its frame rate.
     let cityDrawM: Double? = UserDefaults.standard.object(forKey: "cityDrawM") == nil ? nil : UserDefaults.standard.double(forKey: "cityDrawM")

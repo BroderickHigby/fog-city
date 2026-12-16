@@ -50,6 +50,14 @@ final class DriveSession {
     /// and lies where the drive's events say.
     private var kerb: KerbView?
     private var courseKerb: [Entity] = []
+    /// The kerb cars nearest the cab are drawn whole, as the game draws them: while the drive says
+    /// a car is whole its triangles are out of its mesh and the game's own model of it stands
+    /// there (KerbWholeCars). `kerbIDs`: the cars' names in the drive's order, by which a
+    /// "kerbWhole" event counts them.
+    private var kerbWhole: KerbWholeCars?
+    private var kerbWholeView = KerbWholeView(count: 0)
+    private var kerbIDs: [String] = []
+    private var kerbPlace: [String: Int] = [:]
     /// The street's moving traffic, drawn where the drive has each car in sight.
     private var traffic: TrafficCars?
     /// The work zone's cones by the start: the game's cone model, and one of it for each cone the
@@ -258,7 +266,22 @@ final class DriveSession {
             }
             // The neighbourhood's kerb cars: the pack draws them, the drive (given the pack's record)
             // lists them as it has them. The drive's first tick says whether the race's course is clear.
-            if let listed = runner.sync({ $0.core.kerbCars() }), let info = listed { kerb = KerbView(info) }
+            if let listed = runner.sync({ $0.core.kerbCars() }), let info = listed {
+                kerb = KerbView(info)
+                // The nearest of them are drawn whole, from the models the scene names for the
+                // kit's bodies (the parked fleet's own files, shared where it has them loaded).
+                if model.kerbWhole, let scene = manifest.kerb {
+                    let cars = KerbWholeCars(info: info, scene: scene, dir: dir, shared: parked) { [weak self] entity in self?.lightFromSky(entity) }
+                    if let cars, cars.files > 0 {
+                        world.addChild(cars.root)
+                        kerbWhole = cars
+                        kerbWholeView = KerbWholeView(count: info.cars.count)
+                        kerbIDs = info.cars.map(\.id)
+                        kerbPlace = Dictionary(info.cars.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
+                    }
+                    await Task.yield()
+                }
+            }
             // The street's moving traffic: the drive lists its cars, the scene has each family's
             // models. Every frame says which are in sight and where.
             if let scene = manifest.traffic, let listed = runner.sync({ $0.core.traffic() }), let info = listed {
@@ -298,7 +321,7 @@ final class DriveSession {
             model.phase = .driving
             model.status = ""
             loadingCard?.isEnabled = false
-            say("loaded \(builder.stats.meshes) meshes, \(builder.stats.triangles) triangles, \(builder.stats.textures) textures, \(manifest.props.count) props (\(drawnProps.count) drawn as the game's own, \(built.byID.count) stand-ins), \(furnished) street furnishings, \(held.count) things able to fall or slide, \(parked?.count ?? 0) parked cars from \(parked?.files ?? 0) models, \(kerb?.count ?? 0) kerb cars in the scenery (\(courseKerb.count) meshes of them on the race's course), \(traffic?.count ?? 0) traffic cars from \(traffic?.files ?? 0) models, \(contact?.loaded ?? 0) contact sounds; the game's code runs \(runner.threaded ? "on its own thread" : "inside the frame")")
+            say("loaded \(builder.stats.meshes) meshes, \(builder.stats.triangles) triangles, \(builder.stats.textures) textures, \(manifest.props.count) props (\(drawnProps.count) drawn as the game's own, \(built.byID.count) stand-ins), \(furnished) street furnishings, \(held.count) things able to fall or slide, \(parked?.count ?? 0) parked cars from \(parked?.files ?? 0) models, \(kerb?.count ?? 0) kerb cars in the scenery (\(courseKerb.count) meshes of them on the race's course; the nearest \(kerbWhole?.most ?? 0) whole from \(kerbWhole?.files ?? 0) models), \(traffic?.count ?? 0) traffic cars from \(traffic?.files ?? 0) models, \(contact?.loaded ?? 0) contact sounds; the game's code runs \(runner.threaded ? "on its own thread" : "inside the frame")")
         } catch {
             model.status = "Could not load the drive: \(error)"
             say("load failed: \(error)")
@@ -625,7 +648,7 @@ final class DriveSession {
             let ticks = "; \(work.ticks) ticks, median \(one(work.tickMedian)) ms, p95 \(one(work.tickP95)) ms, worst \(one(work.tickWorst)) ms"
                 + (runner.threaded ? ", \(work.starved) of \(work.frames) frames held, drawn \(one(work.lag)) ms behind, a tick up to \(one(work.late)) ms after its time, \(work.stalls) waits for the display, \(work.drops) drops" : ", inside the frame")
             let clipsPlayed = contact?.played.values.reduce(0, +) ?? 0
-            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(parked?.shown ?? 0) parked cars in view, \(traffic?.shown ?? 0) traffic cars in sight\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
+            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(parked?.shown ?? 0) parked cars in view, \(kerbWhole?.shown ?? 0) kerb cars whole, \(traffic?.shown ?? 0) traffic cars in sight\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
         }
     }
 
@@ -718,6 +741,8 @@ final class DriveSession {
     /// mesh the first time the game moves it and is then carried as the game moves the car: turned
     /// about the car's own place and set where the car now lies (DrivePose.carried). The last
     /// word of a frame on a car counts.
+    /// The nearest of them are drawn whole (swapWhole), and a whole car the cab shoves is moved as
+    /// its model.
     private func shoveKerb(_ events: [DriveEvent]) {
         guard var view = kerb else { return }
         let changes = view.apply(events)
@@ -725,18 +750,115 @@ final class DriveSession {
         if let stands = changes.course {
             for e in courseKerb where e.isEnabled != stands { e.isEnabled = stands }
         }
+        let swaps = kerbWholeView.apply(events)
+        swapWhole(swaps, view)
+        if changes.stood, let whole = kerbWhole {
+            // (a new drive: a whole car that was shoved is at its kerb again)
+            for i in kerbWholeView.shown where i < kerbIDs.count {
+                if let pose = view.pose(of: kerbIDs[i]) { whole.place(i, at: pose) }
+            }
+        }
         guard !changes.moved.isEmpty else { return }
         var own: [Int: [String]] = [:]
-        for id in changes.moved {
+        for id in changes.moved where wholeKerb(id) == nil {
             guard loose[id] == nil, let place = held.standing(id) else { continue }
             own[place.node, default: []].append(id)
         }
         for (node, ids) in own { loose.merge(lift(ids, from: node)) { first, _ in first } }
         for id in changes.moved {
+            if let i = wholeKerb(id) {
+                if let now = view.shoved[id] { kerbWhole?.place(i, at: now) }
+                continue
+            }
             guard let e = loose[id], let home = view.homes[id], let now = view.shoved[id], let place = held.places[id] else { continue }
             let lies = now.carried(from: home, foot: place.held.footPoint)
             e.orientation = lies.turn
             e.position = lies.foot
+        }
+    }
+
+    /// The kerb car `id`'s place in the drive's list, where it is drawn whole now.
+    private func wholeKerb(_ id: String) -> Int? {
+        guard let whole = kerbWhole, let i = kerbPlace[id], whole.isShown(i) else { return nil }
+        return i
+    }
+
+    /// The kerb cars the drive draws whole from now on, and those it no longer does
+    /// (KerbWholeView). A car shown whole leaves its mesh of the scenery, as a shoved one does,
+    /// and the game's own model of it stands where the car lies. A car hidden stands in its mesh
+    /// again; one that was shoved from its kerb while whole is carried on as the scenery's own
+    /// triangles instead. Each mesh that changed is built once.
+    private func swapWhole(_ changes: KerbWholeView.Changes, _ view: KerbView) {
+        guard let whole = kerbWhole, !changes.isEmpty else { return }
+        var touched: Set<Int> = []
+        var carried: [String] = []
+        for i in changes.hide where i < kerbIDs.count && whole.isShown(i) {
+            let id = kerbIDs[i]
+            whole.hide(i)
+            if view.shoved[id] != nil {
+                carried.append(id)
+            } else if let place = held.places[id], held.stand(id) {
+                touched.insert(place.node)
+            }
+        }
+        for i in changes.show where i < kerbIDs.count && whole.canDraw(i) {
+            let id = kerbIDs[i]
+            guard let pose = view.pose(of: id) else { continue }
+            if let box = loose[id] {
+                // (shoved earlier and carried as the scenery's triangles: those go, and stay out of the mesh)
+                box.removeFromParent()
+                lifted.removeAll { $0 === box }
+                loose[id] = nil
+            } else if let place = held.standing(id) {
+                held.knock(id)
+                touched.insert(place.node)
+            }
+            whole.show(i, at: pose)
+        }
+        for node in touched.sorted() { redraw(node) }
+        for id in carried { carry(id, view) }
+    }
+
+    /// The mesh of the scenery's node `node`, built again for what is out of it now (the mesh it
+    /// was loaded with when nothing is). False, with a line said, when it cannot be built.
+    @discardableResult
+    private func redraw(_ node: Int) -> Bool {
+        guard let file = sceneryFile, let holder = holders[node], var model = holder.components[ModelComponent.self] else { return false }
+        let gone = held.gone(from: node)
+        if gone.isEmpty {
+            guard let rest = holderRest[node] else { return true }
+            model.mesh = rest
+            holder.components.set(model)
+            holderRest[node] = nil
+            return true
+        }
+        do {
+            let rest = try FCMeshBuilder.mesh(for: file.header.nodes[node], in: file, without: gone)
+            if holderRest[node] == nil { holderRest[node] = model.mesh }
+            model.mesh = rest
+            holder.components.set(model)
+            return true
+        } catch {
+            say("could not build \(file.header.nodes[node].name) again: \(error)")
+            return false
+        }
+    }
+
+    /// A shoved kerb car that is whole no longer: its own triangles of the scenery, which are out
+    /// of their mesh already, as a model carried to where the car lies.
+    private func carry(_ id: String, _ view: KerbView) {
+        guard loose[id] == nil, let file = sceneryFile, let place = held.places[id], let holder = holders[place.node],
+              let model = holder.components[ModelComponent.self], let home = view.homes[id], let now = view.shoved[id] else { return }
+        do {
+            guard let prop = try FCMeshBuilder.entity(for: file.pieces(of: place.held, in: file.header.nodes[place.node]), materials: model.materials, name: "prop:\(id)") else { return }
+            let lies = now.carried(from: home, foot: place.held.footPoint)
+            prop.orientation = lies.turn
+            prop.position = lies.foot
+            holder.addChild(prop)
+            lifted.append(prop)
+            loose[id] = prop
+        } catch {
+            say("could not lift \(id) out of \(file.header.nodes[place.node].name): \(error)")
         }
     }
 
@@ -776,6 +898,9 @@ final class DriveSession {
         for e in lifted { e.removeFromParent() }
         lifted.removeAll()
         loose.removeAll()
+        // (and no kerb car is whole: the drive says its choice again as it begins)
+        kerbWhole?.hideAll()
+        kerbWholeView.clear()
         for (node, mesh) in holderRest {
             guard let holder = holders[node], var model = holder.components[ModelComponent.self] else { continue }
             model.mesh = mesh

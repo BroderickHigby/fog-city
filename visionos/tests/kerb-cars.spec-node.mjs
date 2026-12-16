@@ -313,7 +313,8 @@ test('a shove is the game\'s: the cab and the struck car move tick for tick as w
     const want = game.step(input), got = vision.step(input);
     FRAME_FIELDS.forEach((k) => assert.equal(got[k], want[k], `tick ${t}: ${k}`));
     const events = vision.takeEvents();
-    assert.deepEqual(events.filter((e) => e.type !== 'kerb'), game.takeEvents(), `tick ${t}: what else the cab felt and heard`);
+    // (the game's street life draws its own cars; which the core would draw whole is kerb-whole.spec-node.mjs)
+    assert.deepEqual(events.filter((e) => e.type !== 'kerb' && e.type !== 'kerbWhole'), game.takeEvents(), `tick ${t}: what else the cab felt and heard`);
     for (const k of fields) assert.deepEqual(mine[k], game0[k], `tick ${t}: the struck car's ${k}`);
     for (const e of events) {
       if (e.type === 'kerb' && e.id === t0.c.id) seen.poses.push({ t, ...e });

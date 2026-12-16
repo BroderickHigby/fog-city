@@ -132,4 +132,15 @@ public enum ParkedPaint {
         func part(_ i: Int) -> Float { srgbEncoded(t[i] * (i < base.count ? base[i] : 1)) }
         return SIMD3(part(0), part(1), part(2))
     }
+
+    /// The same for a paint given in linear light (a kerb car's, as the game's street life records
+    /// it: KerbInfo.Car.paint). A paint that is not three numbers leaves the part its own colour.
+    public static func tint(linear: [Double], over base: [Float] = [1, 1, 1]) -> SIMD3<Float> {
+        func part(_ i: Int) -> Float {
+            let own = i < base.count ? base[i] : 1
+            guard linear.count == 3, linear[i].isFinite else { return srgbEncoded(own) }
+            return srgbEncoded(Float(Swift.min(Swift.max(linear[i], 0), 1)) * own)
+        }
+        return SIMD3(part(0), part(1), part(2))
+    }
 }

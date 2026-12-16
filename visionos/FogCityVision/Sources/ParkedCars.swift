@@ -4,6 +4,59 @@ import UIKit
 import simd
 import FogCityDriveKit
 
+/// One whole-car file of the scene as it is drawn: a car family's model at one distance tier, in
+/// the finish the game gives parked cars (export-scene.mjs wholeCar). The parked fleet draws its
+/// cars from these, and the neighbourhood's kerb cars nearest the cab are drawn whole from the
+/// same ones (KerbWholeCars).
+@MainActor
+struct WholeCarModel {
+    let mesh: MeshResource
+    let materials: [RealityKit.Material]
+    /// The model's node in its file's frame.
+    let local: simd_float4x4
+    /// The parts that are paint, and each one's own colour in the model (linear).
+    let paint: [(part: Int, base: [Float])]
+
+    /// The model in the file `name` of `dir`, whose parts `parts` take a car's colour. Nil, with a
+    /// line said, when it cannot be read or has nothing to draw.
+    static func load(_ name: String, paint parts: [Int], dir: URL, builder: FCMeshBuilder) -> WholeCarModel? {
+        do {
+            let file = try FCMeshFile(contentsOf: dir.appendingPathComponent(name))
+            let built = try builder.entity(for: file, name: name)
+            var found: ModelEntity?
+            built.forEachModel { if found == nil { found = $0 } }
+            guard let entity = found, let component = entity.model,
+                  let node = file.header.nodes.first(where: { $0.name == entity.name }) else {
+                say("nothing to draw in the parked car model \(name)")
+                return nil
+            }
+            var paint: [(part: Int, base: [Float])] = []
+            for part in parts where part >= 0 && part < node.parts.count {
+                let material = node.parts[part].material
+                let known = material >= 0 && material < file.header.materials.count
+                paint.append((part: part, base: known ? Array(file.header.materials[material].base.prefix(3)) : [1, 1, 1]))
+            }
+            return WholeCarModel(mesh: component.mesh, materials: component.materials, local: entity.transformMatrix(relativeTo: built), paint: paint)
+        } catch {
+            say("could not load the parked car model \(name): \(error)")
+            return nil
+        }
+    }
+
+    /// The model's materials with its paint parts in a car's colour: `colour` gives, for a part
+    /// whose own colour is `base` (linear), the colour it shows, sRGB-encoded as a UIColor takes it.
+    func materials(painted colour: ([Float]) -> SIMD3<Float>) -> [RealityKit.Material] {
+        var out = materials
+        for own in paint where own.part < out.count {
+            guard var material = out[own.part] as? PhysicallyBasedMaterial else { continue }
+            let c = colour(own.base)
+            material.baseColor.tint = UIColor(red: CGFloat(c.x), green: CGFloat(c.y), blue: CGFloat(c.z), alpha: 1)
+            out[own.part] = material
+        }
+        return out
+    }
+}
+
 /// The kerb-parked cars. Which cars stand where, which are in view, each one's distance tier and
 /// where a shoved one is are the drive core's (the web game's own parked-car code; the kit's
 /// ParkedView keeps the last word of its events), and the models are the game's fleet files as
@@ -13,22 +66,13 @@ import FogCityDriveKit
 /// the sun's own shadow on the ground instead.
 @MainActor
 final class ParkedCars {
-    /// One file of the scene: a car family's model at one distance tier.
-    private struct Prototype {
-        let mesh: MeshResource
-        let materials: [RealityKit.Material]
-        /// The model's node in its file's frame.
-        let local: simd_float4x4
-        /// The parts that are paint, and each one's own colour in the model (linear).
-        let paint: [(part: Int, base: [Float])]
-    }
-
     /// Everything of the parked cars is under this.
     let root = Entity()
     private let cars: [ParkedInfo.Car]
     private let models: [String: SceneManifest.Parked.Model]
     private var view: ParkedView
-    private var prototypes: [String: Prototype] = [:]
+    /// The scene's files drawn so far: a car family's model at one distance tier each.
+    private var prototypes: [String: WholeCarModel] = [:]
     /// A file's materials in a car's paint, by file and tint: cars of one family and colour share them.
     private var painted: [String: [RealityKit.Material]] = [:]
     /// The cars drawn so far, and the file each one's mesh is from.
@@ -54,30 +98,14 @@ final class ParkedCars {
                 continue
             }
             for tier in [model.mid, model.far] where prototypes[tier.file] == nil {
-                do {
-                    let file = try FCMeshFile(contentsOf: dir.appendingPathComponent(tier.file))
-                    let built = try builder.entity(for: file, name: tier.file)
-                    var found: ModelEntity?
-                    built.forEachModel { if found == nil { found = $0 } }
-                    guard let entity = found, let component = entity.model,
-                          let node = file.header.nodes.first(where: { $0.name == entity.name }) else {
-                        say("nothing to draw in the parked car model \(tier.file)")
-                        continue
-                    }
-                    var paint: [(part: Int, base: [Float])] = []
-                    for part in tier.paint where part >= 0 && part < node.parts.count {
-                        let material = node.parts[part].material
-                        let known = material >= 0 && material < file.header.materials.count
-                        paint.append((part: part, base: known ? Array(file.header.materials[material].base.prefix(3)) : [1, 1, 1]))
-                    }
-                    prototypes[tier.file] = Prototype(mesh: component.mesh, materials: component.materials,
-                                                      local: entity.transformMatrix(relativeTo: built), paint: paint)
-                } catch {
-                    say("could not load the parked car model \(tier.file): \(error)")
-                }
+                prototypes[tier.file] = WholeCarModel.load(tier.file, paint: tier.paint, dir: dir, builder: builder)
             }
         }
     }
+
+    /// The scene's file `file` as these cars draw it, where one of them is drawn from it (the
+    /// kerb cars drawn whole use the same models).
+    func model(file: String) -> WholeCarModel? { prototypes[file] }
 
     /// A frame's events from the drive: the cars they bring into view are shown, each in the model
     /// of its tier; those that left it are hidden; a shoved car, or one a new drive stood at its
@@ -119,16 +147,10 @@ final class ParkedCars {
     }
 
     /// A file's materials with its paint parts in a car's colour (ParkedPaint: the game multiplies the part's own colour by the car's).
-    private func materials(of file: String, _ prototype: Prototype, tint: String) -> [RealityKit.Material] {
+    private func materials(of file: String, _ prototype: WholeCarModel, tint: String) -> [RealityKit.Material] {
         let key = file + " " + tint
         if let made = painted[key] { return made }
-        var out = prototype.materials
-        for paint in prototype.paint where paint.part < out.count {
-            guard var material = out[paint.part] as? PhysicallyBasedMaterial else { continue }
-            let colour = ParkedPaint.tint(tint, over: paint.base)
-            material.baseColor.tint = UIColor(red: CGFloat(colour.x), green: CGFloat(colour.y), blue: CGFloat(colour.z), alpha: 1)
-            out[paint.part] = material
-        }
+        let out = prototype.materials(painted: { ParkedPaint.tint(tint, over: $0) })
         painted[key] = out
         return out
     }

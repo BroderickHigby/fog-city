@@ -583,3 +583,59 @@ test("the work zone's cone is the game's model, standing on its foot", async () 
   assert.ok(wide > CONES.r && wide < CONES.r + 0.1, `its foot reaches ${wide.toFixed(3)} m, its circle ${CONES.r} m`);
   console.log(`cone: ${cones.triangles} triangles, ${high.toFixed(2)} m tall, drawn ${cones.count} times`);
 });
+
+test("a kerb body's whole car is its family's parked file, with the size the game's own merge measures of the same triangles", async () => {
+  const THREE = await import('three');
+  const { mergeFleetModel, REAL_CAR_MODELS } = await import('../../waterfront/street-life/real-cars.js');
+  const { PARKED_MODELS } = await import('../tools/export-scene.mjs');
+  const kerb = fresh.scene.kerb;
+  assert.deepEqual(Object.keys(kerb.models), Object.keys(REAL_CAR_MODELS).sort(), 'a model for every body of the game\'s kit');
+  const lengths = [];
+  for (const [type, model] of Object.entries(kerb.models)) {
+    const source = PARKED_MODELS.sources(REAL_CAR_MODELS[type]).mid;
+    assert.equal(model.source, source, `${type}: the family's middle tier, as real-cars.js draws it`);
+    assert.equal(model.file, PARKED_MODELS.file(source));
+    assert.deepEqual(Object.keys(model), ['file', 'source', 'triangles', 'paint', 'length', 'width', 'low']);
+    const file = readFCMesh(fresh.files.get(model.file));
+    assert.equal(file.header.nodes.length, 1, 'one mesh');
+    const node = file.header.nodes[0];
+    assert.deepEqual(node.matrix, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    assert.ok(model.paint.length > 0);
+    for (const part of model.paint) {
+      const m = file.header.materials[node.parts[part].material];
+      assert.equal(m.name, 'paint');
+      assert.deepEqual(m.base, [1, 1, 1, 1], 'white under each car\'s own colour');
+    }
+    // The file's triangles as a three.js model, each part on a material of its own name (the surf
+    // wagon's bars and boards are unnamed, and the game knows them by their parent), through the
+    // game's own merge: it turns the fleet's model half a turn, sets it on its wheels and
+    // measures it; real-cars.js compose fits the car to its space by that length.
+    const root = new THREE.Group(), roof = new THREE.Group();
+    roof.name = 'surf-wagon_roof_equipment';
+    root.add(roof);
+    let lowest = Infinity, nose = Infinity;
+    for (const q of node.parts) {
+      const p = file.part(q), g = new THREE.BufferGeometry(), name = file.header.materials[q.material].name ?? '';
+      g.setAttribute('position', new THREE.BufferAttribute(p.positions, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(p.normals, 3));
+      g.setIndex(new THREE.BufferAttribute(p.indices, 1));
+      (name ? root : roof).add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ name })));
+      for (let i = 0; i < p.positions.length; i += 3) { lowest = Math.min(lowest, p.positions[i + 1]); nose = Math.min(nose, p.positions[i + 2]); }
+    }
+    const merged = mergeFleetModel(root);
+    assert.equal(merged.triangles, model.triangles, `${type}: the game merges every triangle of the file`);
+    assert.ok(Math.abs(merged.length - model.length) < 2e-4, `${type}: ${model.length} m long, the game measures ${merged.length}`);
+    assert.ok(Math.abs(merged.width - model.width) < 2e-4, `${type}: ${model.width} m wide, the game measures ${merged.width}`);
+    // (the merge lifts the model by -box.min.y: `low` is what the app must lift it by, the other way)
+    assert.ok(Math.abs(lowest - model.low) < 1e-4 && Math.abs(model.low) < 0.01, `${type}: its wheels are ${model.low} m from the model's origin`);
+    assert.ok(nose < 0 && Math.abs(nose + model.length / 2) < 0.05, `${type}: the file keeps the fleet's frame, nose at -z about its middle`);
+    // the glass is the dark, see-through glass the game gives a whole kerb car (0x0a0d10 at 0.48)
+    const glass = file.header.materials.find((m) => m.name === 'fleet_glass');
+    const dark = new THREE.Color(0x0a0d10);
+    assert.equal(glass.alpha, 'blend');
+    assert.ok(Math.abs(glass.base[3] - 0.48) < 1e-6 && Math.abs(glass.roughness - 0.105) < 1e-6);
+    [dark.r, dark.g, dark.b].forEach((v, i) => assert.ok(Math.abs(glass.base[i] - v) < 0.02, `${type}: glass ${glass.base} for ${[dark.r, dark.g, dark.b]}`));
+    lengths.push(`${type} ${model.length}`);
+  }
+  console.log(`# whole kerb cars: ${lengths.join(', ')} m long`);
+});

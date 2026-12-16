@@ -74,8 +74,10 @@ export function createBridge(sliceText, options = {}) {
      */
     parked: () => JSON.stringify(core.parkedInfo()),
     /**
-     * The neighbourhood's kerb cars as JSON text ({ cars: [{ id, type, x, y, z, heading, pitch, roll }] };
-     * drive-core.mjs kerbInfo: each as it stands at its kerb, a 'kerb' event's terms), or "null".
+     * The neighbourhood's kerb cars as JSON text ({ whole: { rangeM, max, stepM, turn, fit, zones, models },
+     * cars: [{ id, type, x, y, z, heading, pitch, roll, half, paint }] }; drive-core.mjs kerbInfo:
+     * each as it stands at its kerb, a 'kerb' event's terms; a 'kerbWhole' event counts them by
+     * their place in `cars`), or "null".
      */
     kerb: () => JSON.stringify(core.kerbInfo()),
     /**

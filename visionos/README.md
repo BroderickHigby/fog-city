@@ -241,9 +241,32 @@ Only rendering, head tracking, comfort and native input live in Swift.
   drive has them back. A shoved car is lifted out of its node (a rebuild of 8,700 triangles at
   most) and carried as a small model until a new drive stands it at its kerb again. With a
   row parked at the finish, the assisted drive books its stop as the game books a fare's
-  (`fare-kerb.mjs`): at the kerb where the row has a gap, else beside the row. Not carried:
-  the whole fleet models the game swaps in for the nearest dozen within 45 m, its lighter far
-  form past 170 m (the near car is drawn at any distance), and the cars of landmark car parks.
+  (`fare-kerb.mjs`): at the kerb where the row has a gap, else beside the row.
+  The kerb cars nearest the cab are drawn whole, as the game draws them
+  (`street-life/real-cars.js`): from its fleet's own car model of the body's family in place
+  of the kit's box car, in the car's own paint, fitted in plan to its parking space by the
+  game's rule (0.9 to 1.1 times). The numbers are the game's, read from its exports under a
+  drift guard (`KERB_WHOLE` in `drive-core.mjs`): the cars within 45 m, 12 at most, chosen
+  again when the cab has moved 10 m or turned 10 degrees, and on Marina Boulevard (the
+  course's last 90 m) within 80 m and 18 at most. One thing differs and has to: the game
+  takes the nearest cars its camera can see, and a headset has no such camera, since the
+  rider looks where they like. So the core takes the cars at or ahead of the cab first,
+  nearest first, then the nearest behind it. Measured over the course, the nearest all round
+  would leave a car ahead as a box at half the places sampled, the nearest of them 19 m away;
+  ahead first leaves one at a sixth of them, never nearer than 27 m. The core says which cars
+  are whole (`kerbWhole` events) and the app swaps them: a car going whole leaves its mesh of
+  the scenery as a shoved one does (a rebuild of 8,700 triangles at most) and the family's
+  model stands where the car lies; a car no longer whole stands in its mesh again. A whole
+  car the cab shoves moves as its model, and is carried on as the scenery's own triangles
+  once the cab has left it behind. The models are the files the parked fleet already draws
+  (`parked-<family>.fcm`, 6,000 to 6,900 triangles and 10 to 14 draw parts each), so they
+  cost no download and are loaded once; `scene.json` names one for each kit body under
+  `kerb`, with the size the game's own merge measures. Twelve whole cars are about 78,000
+  triangles in 125 draw parts, where their boxes were 2,300 triangles inside meshes drawn
+  anyway; eighteen are about 117,000 in 190. `-kerbWhole NO` leaves every kerb car a box. Not carried: these cars' glass and lamps
+  from the game's close-up model (the middle model's own are drawn), the soft contact shade
+  under each (the sun's shadow instead), the kerb cars' lighter far form past 170 m (the near
+  car is drawn at any distance), and the cars of landmark car parks.
   The same capture brings the street life's facade pieces on ordinary buildings (bay windows,
   cornices, doors, stairs, garages, awnings, shopfronts and tile roofs: 1,085 pieces, 89,590
   triangles), which were missing until then for the same reason.
@@ -372,7 +395,8 @@ as the race's cars, is picked up by the next build. Launch arguments
 `-autostart YES -autodrive YES` start at once and run the opening race against three rivals with
 the game's race test driver at the wheel, again and again. `-simThread NO` runs the game's code
 inside the frame that draws it instead of on its own thread. `-traffic NO` drives a street
-without the game's moving traffic. `-cityDrawM 1500` and
+without the game's moving traffic. `-kerbWhole NO` leaves the kerb cars nearest the cab as the
+scenery's box cars instead of whole car models. `-cityDrawM 1500` and
 `-sceneryDrawM 300` draw the city's blocks and the street scenery within that many metres of the
 cab instead of the exports' own 2,500 m and 450 m.
 
@@ -496,6 +520,16 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     pack holding every car once, with the kit's triangles. A drift guard holds the lines of
     `street-life/index.js`, `main.js`, `journey.mjs` and `city-dispatch.mjs` that the capture,
     the core's glue and the app lean on.
+  - the kerb cars drawn whole (`kerb-whole.spec-node.mjs`): the core's numbers and body
+    families against the game's exports; the choice along the whole course (22,673 ticks, 444
+    changes, 814 cars whole at some time, 18 at most at once) against a plain count of the
+    cars in range, ahead first, with a bound on how stale it may be; the race's grid and a
+    new drive saying the choice afresh; the game's own `createRealCars` layer drawing the
+    chosen cars from models of the scene's sizes, its instance matrix equal to the app's
+    composition at 1,047 placings, a rammed whole car among them; and the bundle. The scene's
+    test builds each family's file as a three.js model and holds its size to what the game's
+    own `mergeFleetModel` measures of the same triangles. A drift guard holds the lines of
+    `real-cars.js`, `car-zone.mjs` and `index.js` that the choice and the placing lean on.
   - moving traffic (`traffic.spec-node.mjs`, the core's option): the slice's streets, signals,
     junction records and stop signs against the city's, and the slice's ground and solid things
     against the city's at 44,306 places on the streets traffic can reach; the 53 cars against
@@ -575,7 +609,11 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   standing a 15-car street, a pickup shoved on Node's ticks (struck at tick 41 at 8.4 m/s, at
   rest at 110, 3.12 m along) with the crash's clips, the race clearing its street and a new
   drive standing the cars again, the pack's record against the core's list, and every car of
-  the record lifted whole out of the pack. The traffic's tests: the wait's numbers and the
+  the record lifted whole out of the pack; and for the cars drawn whole, the event and the
+  view that says only what changed, the core choosing twelve of the 15-car street on Node's
+  ticks (two swapped 10 m on, the pickup whole while it is shoved), the model placed by
+  three.js's numbers for the game's own composition, the paint, the scene's model for every
+  body, and a car standing in its mesh again. The traffic's tests: the wait's numbers and the
   rows' width against the bundle, a quiet street without the option, the core's list (53
   cars, the families' counts, the first and last car) and the scene's models with the nodes
   and paint parts the app looks up by name, two and a half minutes of the assisted drive
@@ -610,10 +648,10 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
 
 ### Results so far (Dec 15, 2026)
 
-- Node checks: 125 of 125 pass with the whole opening course, the contact sounds, the sign's
+- Node checks: 132 of 132 pass with the whole opening course, the contact sounds, the sign's
   knock, the credits, the game's own street props, the street's furnishings, the kerb-parked
-  cars, the neighbourhood's kerb cars, the traffic with its stop lamps and the work zone's
-  cones in the core; every export is fresh. With
+  cars, the neighbourhood's kerb cars and the nearest of them drawn whole, the traffic with
+  its stop lamps and the work zone's cones in the core; every export is fresh. With
   the neighbourhood's 1,123 kerb cars standing, the race runs to its line with its street clear and no kerb car
   shoved, and the assisted drive is the bare drive to route metre 4,841, touches no kerb car
   and stops beside the row parked at the finish. On the
@@ -672,9 +710,16 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   2.5 to 3 ms a tick there; the slowest tick in a hundred took 26 and 12 ms. A race tick
   with 3 rivals and the street's traffic: median 10.3 and 11.5 ms (8.4 and 9.0 ms without
   the traffic), the slowest in a hundred 20 and 38 ms, against a tick of 16.7 ms.
-- The traffic's stop lamps were written after that run: their Swift (`TrafficLamps`, the lamp
-  in `TrafficCar`, the lenses in `TrafficCars`) is read rather than compiled here, its tests'
-  numbers Node's through the same bridge calls.
+- Both hosted Intel Macs again, at commit 80b2c0d, 01:44 to 01:56 UTC on Dec 16: the
+  traffic's stop lamps (`TrafficLamps`, the lamp in `TrafficCar`, the lenses in
+  `TrafficCars`) compiled first time; the kit's 98 tests pass on both, 3 skipped, and the
+  type-check passes. The 9,000-tick drive among traffic still replays without a tick's
+  difference. With the JIT off and the lamps reckoned each tick: a tick among traffic is
+  median 4.0 and 4.3 ms, a race tick among traffic with 3 rivals 10.8 and 11.9 ms.
+- The kerb cars drawn whole were written after that run: their Swift (`KerbWholeView` and
+  `KerbInfo.Whole` in the kit, `KerbWholeCars` and the swapping in `DriveSession`) is read
+  rather than compiled here, its tests' numbers Node's through the same bridge calls and
+  three.js's for the placing.
 - The older Mac results below are from the course as it was cut at Pier 39.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
   VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped
@@ -758,6 +803,13 @@ The cloud cannot measure or judge these:
    on the queue at a red light, whether the steps of its rise and fall show, and any hitch
    as lamps change (each change assigns a material to one small part); the dashboard's "Green
    in N s" where the eye finds it.
+9. **Kerb cars drawn whole**: from Bay St on, the nearest kerb cars are whole car models
+   (12 at once, 18 on Marina Boulevard; about 78,000 and 117,000 triangles in 125 and 190
+   draw parts, in place of boxes). Every 10 m some are swapped, and each swap builds a scenery
+   mesh again on the main thread (8,700 triangles at most) and makes or drops a model: say
+   whether that shows as a hitch, whether a box turning into a car (27 m ahead at the
+   nearest, usually at the 45 m edge) catches the eye, and what the models cost in frame
+   time. `-kerbWhole NO` is the comparison.
 9. **The race**: the tick's cost during the race with three rivals and with all seven (every
    rival runs the game's full race driver each tick: on the hosted Intel Mac without a JIT a
    tick is about 12 ms with three rivals and 24 to 28 ms with seven, against a 16.7 ms tick, so
@@ -929,8 +981,8 @@ two seats at Pier 17 and three bike racks at Pier 19, 28 m and 15 m from the rou
 the piers' aprons: every other piece of that kit, its planters, cabinets and bus shelter among
 them, stands on Marina Boulevard past this course's finish; hydrants and bike-share docks are
 in no car's way in the web game either), the traffic's close-up models and the lens pattern and flare of its lamps, the
-cars the game stands in car parks, the whole
-fleet models it swaps in for the kerb cars nearest the player and those cars' lighter far form,
+cars the game stands in car parks, the kerb cars' lighter far form and the close-up glass and
+lamps of those drawn whole,
 the driver seated in one of the Marina's two show cars, people (a shoved parked car stops
 short of anyone near it in the game; this street has no one yet), driving into the water, night
 lighting, and the city beyond about 1.1 km of the route (only the landmarks stand out there).
