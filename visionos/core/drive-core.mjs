@@ -78,7 +78,7 @@ import { railHoldFor } from '../../waterfront/race/rail-hold.mjs';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 26;
+export const CORE_VERSION = 27;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -380,6 +380,11 @@ export const FRAME_FIELDS = Object.freeze([
   // playback rate against the loop as rendered, and where on the body it slides (metres ahead of the
   // cab's centre and to its right).
   'grindClip', 'grindGain', 'grindRate', 'grindAhead', 'grindRight',
+  // The ghost race (race-session.mjs, the game's waterfront/ghost; all zero with no ghost to race):
+  // whether its car shows, and where (its run's place a tick after this one), its heading, its
+  // pitch (nose up on a climb), and how far its car is lifted as the fleet's cars are drawn (its
+  // name tag is not).
+  'ghostOn', 'ghostX', 'ghostY', 'ghostZ', 'ghostHeading', 'ghostPitch', 'ghostLift',
 ]);
 /** What the guided cab stands for (main.js waitingFor), as the frame's `waiting`. */
 export const WAITS = Object.freeze({ signal: 1, stop: 2, traffic: 3, crosswalk: 4 });
@@ -532,7 +537,8 @@ export const FARE_RIDER_IDS = Object.freeze({ from: 1000000, count: 997 });
  */
 export const TRANSIT_RIDER_IDS = Object.freeze({ from: RIDER_ID_BASE, span: RIDER_ID_SPAN });
 const NO_RACE = Object.freeze({ racePhase: RACE_PHASES.none, goIn: -1, chimes: 0, raceClock: 0, place: 0, fieldSize: 0, gapAhead: -1, gapBehind: -1,
-  boost: 0, pips: 0, boostFiring: 0, drifting: 0, slip: 0, gate: 0, cellsReady: 0, rewardCents: 0, raceGrace: 0, nextArrow: -1, arrowsOn: 0 });
+  boost: 0, pips: 0, boostFiring: 0, drifting: 0, slip: 0, gate: 0, cellsReady: 0, rewardCents: 0, raceGrace: 0, nextArrow: -1, arrowsOn: 0,
+  ghostOn: 0, ghostX: 0, ghostY: 0, ghostZ: 0, ghostHeading: 0, ghostPitch: 0, ghostLift: 0 });
 /** No water crash (waterFrame). */
 const NO_WATER = Object.freeze({ water: 0, cabHidden: 0, waterAge: 0 });
 const NO_GRIND = Object.freeze({ grindClip: 0, grindGain: 0, grindRate: 1, grindAhead: 0, grindRight: 0 });
@@ -1451,7 +1457,8 @@ export function createDriveCore(source, options = {}) {
   /**
    * The opening race from its grid (the slice's `race` block): the count, then the race to the
    * slice's line. `options`: { rivals (0..7 of the game's field, in its order; all by default),
-   * seed, paceBase, kept (what the device remembers between races) }. reset() goes back to a free drive.
+   * seed, paceBase, kept (what the device remembers between races), ghost (whose ghost to race:
+   * race-session.mjs) }. reset() goes back to a free drive.
    */
   function startRace(raceOptions = {}) {
     if (!slice.race) throw Error('this slice has no race');

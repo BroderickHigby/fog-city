@@ -46,6 +46,11 @@ final class AppModel {
     /// (the race, for the views that only ask whether it is one)
     var raceOn: Bool { choice == .race }
     var rivalCount: Int
+    /// The ghost of the player's best run races with them (the web game's choice of ghost, kept in its
+    /// own shelf with the runs, GhostShelf: off is its "No ghost"). The race writes a change there when it starts.
+    var ghostOn: Bool
+    /// The colours of the ghost's line under the race's status (scene.json race.ghost.line), once the scene is read.
+    var ghostLine: SceneManifest.Race.Ghost.Line?
     /// The race's key map is on (from the count to the line): the panel shows Drift and NOS.
     var racing = false
     /// How the race ended, for the finish card.
@@ -150,6 +155,7 @@ final class AppModel {
         choice = (d.string(forKey: Keys.race) ?? "1") == "1" ? .race : d.string(forKey: Keys.shift) == "1" ? .shift : .sightseeing
         let saved = d.integer(forKey: Keys.rivals)
         rivalCount = AppModel.fields.contains(saved) ? saved : 3
+        ghostOn = GhostShelf.choice(in: d.dictionary(forKey: Keys.raceKept) as? [String: String] ?? [:]) != "off"
         if autodrive {
             // (-autoshift YES: the unattended run drives a taxi shift instead of the race)
             controlMode = .assisted; assist.moving = true; rivalCount = 3

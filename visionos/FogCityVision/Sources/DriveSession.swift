@@ -124,6 +124,8 @@ final class DriveSession {
     private var tagQuads: Entity?
     /// The cars loaded so far, by the rival's id, and the ids racing now in the order of the core's poses.
     private var rivalCars: [String: RivalCar] = [:]
+    /// The ghost of the player's best run on this device (made at the first race that has one to show).
+    private var ghostCar: GhostCar?
     private var racing: [String] = []
     /// The NOS bottle for each type of cell, and one bottle over each of the race's cells (in the core's order).
     private var bottles: [String: Entity] = [:]
@@ -191,6 +193,7 @@ final class DriveSession {
             sceneDir = dir
             let manifest = try SceneManifest.load(dir.appendingPathComponent("scene.json"))
             self.manifest = manifest
+            model.ghostLine = manifest.race?.ghost?.line
             let slice = try SliceData.load(sliceURL)
             await Task.yield()
             let builder = FCMeshBuilder()
@@ -316,6 +319,7 @@ final class DriveSession {
             // The game's code runs on a thread of its own, which makes its JavaScript context there
             // (-simThread NO: inside the frame that draws it, as a check against that thread).
             let eye = manifest.eye, plan = model.nextPlan(), kept = model.raceKept, autodrive = model.autodrive
+            let ghost = GhostShelf.choice(on: model.ghostOn, kept: kept)
             let street = furnishings
             // (the game's moving traffic runs unless the scene has no cars for it, or -traffic NO asks for a quiet street)
             let withTraffic = model.traffic && manifest.traffic != nil
@@ -353,7 +357,7 @@ final class DriveSession {
                     let shapes = core.figures()?.shapes ?? []
                     if took > 0, shapes.isEmpty || !drawable.isSuperset(of: shapes) { _ = try? core.populate(people: "") }
                 }
-                let loop = DriveLoop(core: core, slice: slice, eye: eye, plan: plan, kept: kept)
+                let loop = DriveLoop(core: core, slice: slice, eye: eye, plan: plan, kept: kept, ghost: ghost)
                 loop.autodrive = autodrive
                 return loop
             }
@@ -613,8 +617,12 @@ final class DriveSession {
         for b in arrowBoards { b.entity.removeFromParent() }
         arrowBoards.removeAll()
         arrowsShown = nil
+        ghostCar?.hide()
         guard let runner, let race = runner.race, let dir = sceneDir else { return }
         racing = race.rivals.map(\.id)
+        if ghostCar == nil, let view = manifest?.race?.ghost {
+            ghostCar = GhostCar(view: view, dir: dir, world: world) { [weak self] entity in self?.lightFromSky(entity) }
+        }
         let poses = runner.rivals
         for (i, id) in racing.enumerated() {
             guard let car = rivalCar(id) else { continue }
@@ -903,6 +911,7 @@ final class DriveSession {
         for (i, pose) in out.rivals.enumerated() where i < racing.count {
             place(racing[i], pose, dt: running ? dt : 0, eye: e, lamps: i < out.rivalLamps.count ? out.rivalLamps[i] : nil)
         }
+        ghostCar?.update(out.ghost, label: out.hud?.race?.ghostLabel, eye: e)
         traffic?.update(out.traffic, dt: running ? dt : 0)
         people?.update(out.people, dt: running ? dt : 0)
         fareMarks?.update(out.fareMark, style: runner.shift?.mark)

@@ -5,7 +5,11 @@ export { RACE_PHASES } from './race-session.mjs';
 export { FARE_PHASES, RIDER_STATES, FARE_MARK, MARK_STOP, MARK_CHEVRON } from './fare-session.mjs';
 export { SLICE_FORMAT, SLICE_FORMAT_VERSION } from './slice-world.mjs';
 export { chunkCode, chunkKeyOf } from './side-curbs.mjs';
+import { btoa, atob } from './base64.mjs';
 
 // (waterfront/neighborhood-curbs.mjs times its own work with performance.now(), for its stats alone:
 // nothing it decides reads the clock. JavaScriptCore has no such clock: Date.now() stands in.)
 if (typeof globalThis.performance?.now !== 'function') globalThis.performance = { now: () => Date.now() };
+// (waterfront/ghost/codec.mjs packs a ghost run with the web's btoa and atob, which JavaScriptCore lacks)
+if (typeof globalThis.btoa !== 'function') globalThis.btoa = btoa;
+if (typeof globalThis.atob !== 'function') globalThis.atob = atob;

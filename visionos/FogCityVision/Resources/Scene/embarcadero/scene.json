@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "79893a312dcd2c3e"
  },
- "sceneVersion": "cef83df0916e6fca",
+ "sceneVersion": "d089d274166c35f0",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -20954,6 +20954,56 @@
    "height": 0.65,
    "source": "waterfront/race/field-game.js"
   },
+  "ghost": {
+   "file": "ghost-car.fcm",
+   "source": "public/models/waterfront-fleet/sedan.glb",
+   "triangles": 6474,
+   "hide": 420,
+   "tagFrom": 14,
+   "tagTo": 160,
+   "tag": {
+    "canvas": [
+     384,
+     64
+    ],
+    "band": [
+     0,
+     8,
+     384,
+     48
+    ],
+    "bandColour": [
+     12,
+     22,
+     28,
+     0.8
+    ],
+    "bar": [
+     0,
+     8,
+     8,
+     48
+    ],
+    "barColour": "#9fe8ff",
+    "textX": 18,
+    "textY": 33,
+    "textMax": 358,
+    "textSize": 26,
+    "textWeight": 600,
+    "textColour": "#ffffff",
+    "width": 3,
+    "height": 0.5,
+    "lift": 2.05
+   },
+   "line": {
+    "colour": "#9fe8ff",
+    "ahead": "#9ff0b4",
+    "behind": "#ffb3a1",
+    "fill": "#101d22",
+    "fillAlpha": 0.8784313725490196,
+    "edgeAlpha": 0.3333333333333333
+   }
+  },
   "arrows": {
    "file": "race-arrows.fcm",
    "gates": 23,
@@ -21044,6 +21094,7 @@
   "race-cell.fcm": "49d61ab26882055e202145eb86cf431c0ab41ca807686e0ae5183c5e164575a8",
   "race-gate.fcm": "6079940496c43441b51026169ff2944966729642f994ac56f46440fdab8fce21",
   "race-tags.fcm": "0f1802696eafb8bd6645e761443c7e295c2ae9eaff45ec08ca4ba2f598828942",
+  "ghost-car.fcm": "bc50d6d37f945cefe5b594f6224c328bd2970b2842cfab1655703d2c05a8a6f6",
   "race-arrows.fcm": "81aaaf671a5c30f9e60090f850f6fb51a5af8d59ba088abae409a750d058f328",
   "audio/radio/all-i-want-is-tonight.mp3": "af86563c13585811638538c51792c11421e26349ba88e51964ab0612520f6aaa",
   "audio/radio/dream-killer.mp3": "80f5cf92d2d9faf4682486307b269d28a27610df155b373543e64f725ca254e7",

@@ -221,6 +221,8 @@ test('the grind\'s loops are the game\'s voice grinding at full gain and pressur
   assert.ok(!(GRIND.knockKind in CONTACT_VOICE.kindGain), 'the knock has no gain of its own: the clip carries the other kinds\'');
 });
 
-test('the frame ends with the grind', () => {
-  assert.deepEqual(FRAME_FIELDS.slice(-5), ['grindClip', 'grindGain', 'grindRate', 'grindAhead', 'grindRight']);
+test('the frame carries the grind, before the ghost race', () => {
+  const at = FRAME_FIELDS.indexOf('grindClip');
+  assert.deepEqual(FRAME_FIELDS.slice(at, at + 5), ['grindClip', 'grindGain', 'grindRate', 'grindAhead', 'grindRight']);
+  assert.equal(FRAME_FIELDS[at + 5], 'ghostOn');
 });

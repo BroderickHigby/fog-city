@@ -79,13 +79,14 @@ export function createBridge(sliceText, options = {}) {
     /**
      * The opening race from its grid: `rivals` of the game's field (0..7), `seed` its grid draw.
      * `kept`: what the device remembers between races, as JSON text ({ [key]: text }; the race's
-     * 'store' events say what to keep). Returns the race as JSON text (race-session.mjs info: the
-     * rivals in the order of rivals(), the cells).
+     * 'store' events say what to keep). `ghost`: whose ghost to race ('best', 'off'; '' keeps the
+     * choice kept). Returns the race as JSON text (race-session.mjs info: the rivals in the order of
+     * rivals(), the cells).
      */
-    startRace: (rivals, seed, kept = '') => {
+    startRace: (rivals, seed, kept = '', ghost = '') => {
       let saved = {};
       try { saved = JSON.parse(kept || '{}') ?? {}; } catch { /* (an unreadable record is no record) */ }
-      core.startRace({ rivals, seed, kept: saved });
+      core.startRace({ rivals, seed, kept: saved, ...(ghost ? { ghost } : {}) });
       return JSON.stringify(core.raceInfo());
     },
     /**

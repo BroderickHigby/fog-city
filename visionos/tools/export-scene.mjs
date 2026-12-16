@@ -122,6 +122,21 @@ export const PARKED_MODELS = Object.freeze({
   },
   file: (source) => 'parked-' + source.split('/').pop().replace(/\.glb$/, '').replace('.lod2', '-far').replace('.lod0', '-near') + '.fcm',
 });
+/**
+ * The ghost car's look where waterfront/ghost/view.js has it in code rather than in GHOST_VIEW: its
+ * material's roughness and metalness, and its tag, the canvas tagTexture draws (a band, a bar in the
+ * ghost's colour, the label) and the sprite's size and lift; and the colours of its line under the
+ * race's status (ghost/index.js STYLE). visionos/tests/drift-guard.spec-node.mjs reads these lines there.
+ */
+export const GHOST_LOOK = Object.freeze({
+  roughness: .5, metalness: 0,
+  tag: Object.freeze({
+    canvas: [384, 64], band: [0, 8, 384, 48], bandColour: [12, 22, 28, .8], bar: [0, 8, 8, 48], barColour: '#9fe8ff',
+    textX: 18, textY: 33, textMax: 384 - 26, textSize: 26, textWeight: 600, textColour: '#ffffff', width: 3, height: .5, lift: 2.05,
+  }),
+  // (index.js STYLE's pill: its words' colour, with the player ahead or behind; its fill #101d22e0; its edge the words' colour at 55)
+  line: Object.freeze({ colour: '#9fe8ff', ahead: '#9ff0b4', behind: '#ffb3a1', fill: '#101d22', fillAlpha: 0xe0 / 255, edgeAlpha: 0x55 / 255 }),
+});
 /** The game's clear-weather sky, baked from its sky shader by ios/Tools/marina-sky.mjs (Apple packaging, reused by reference). */
 const SKY_IMAGE = 'ios/FogCity/Assets/MarinaSky.png';
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -809,6 +824,35 @@ async function readModel(path, { keepNodes = false, gameImages = null } = {}) {
     nodes.push({ name: node.getName(), parent: parent ? index.get(parent) : -1, matrix: node.getMatrix().map((v) => round(v, 7)), extras: Object.keys(node.getExtras()).length ? node.getExtras() : null, parts: merge(parts) });
   });
   return { images, materials, nodes };
+}
+
+/**
+ * The ghost car (waterfront/ghost/view.js): the fleet's model GHOST_VIEW names as the game loads it
+ * (vehicleFamilyTiers: its middle tier), every part in the one see-through pale material the game
+ * gives it (MeshStandardMaterial: GHOST_VIEW's colour, glow and opacity, GHOST_LOOK's roughness and
+ * metalness); its textures and the model's own materials are not used, so they are left out.
+ */
+async function exportGhost() {
+  const { GHOST_VIEW } = await import('../../waterfront/ghost/view.js');
+  const hex = (n) => '#' + n.toString(16).padStart(6, '0');
+  if (hex(GHOST_VIEW.colour) !== GHOST_LOOK.tag.barColour || hex(GHOST_VIEW.colour) !== GHOST_LOOK.line.colour) throw new Error('the ghost\'s colour is not its tag\'s bar or its line\'s now: update GHOST_LOOK');
+  const source = PARKED_MODELS.sources(GHOST_VIEW.model).mid;
+  const model = await readModel(source);
+  const one = { material: 0, positions: [], normals: [], uvs: null, indices: [] };
+  for (const node of model.nodes) for (const q of node.parts) {
+    const at = one.positions.length / 3;
+    append(one.positions, q.positions);
+    append(one.normals, q.normals);
+    for (const i of q.indices) one.indices.push(i + at);
+  }
+  const look = plainMaterial('ghost', linear(GHOST_VIEW.colour), { roughness: GHOST_LOOK.roughness, metallic: GHOST_LOOK.metalness, emissive: linear(GHOST_VIEW.glow), alpha: 'blend' });
+  look.base[3] = GHOST_VIEW.opacity;
+  const file = writeFCMesh({ images: [], materials: [look], nodes: [{ name: 'ghost', parts: [one] }], meta: { kind: 'ghost', source } });
+  return {
+    file,
+    view: { file: 'ghost-car.fcm', source, triangles: one.indices.length / 3, hide: GHOST_VIEW.hide, tagFrom: GHOST_VIEW.tagFrom, tagTo: GHOST_VIEW.tagTo,
+      tag: GHOST_LOOK.tag, line: GHOST_LOOK.line },
+  };
 }
 
 /** A three.js geometry as one FCMesh part (three's uvs are bottom-left, as FCMesh's), moved by (dx, dy, dz) after a turn of `yaw` about +y. */
@@ -1541,6 +1585,9 @@ export async function exportScene(id = 'embarcadero') {
     const tags = exportTags(slice.race, art, FIELD_VIEW);
     files.set(tags.view.file, tags.file);
     raceView.tags = tags.view;
+    const ghost = await exportGhost();
+    files.set(ghost.view.file, ghost.file);
+    raceView.ghost = ghost.view;
     if (slice.race.arrows) {
       const arrows = exportArrows(slice.race, art);
       files.set(arrows.view.file, arrows.file);

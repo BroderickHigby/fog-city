@@ -4,8 +4,9 @@
 // race tune, the drift and the NOS meter (race/tune.mjs, race-car.mjs, boost.mjs), the cells
 // (race/pickups.mjs), the gates and the line (race/course.mjs), the race key map (race/input.mjs),
 // the race's test driver (race/autopilot.mjs), the pause and its 3, 2, 1 count-in (race/pause.mjs)
-// the first-race NOS hint (race/nos-hint.mjs), and the waypoints' rules (race/waypoints.mjs: the
-// next arrow gate, the turn warning and the way back to the course).
+// the first-race NOS hint (race/nos-hint.mjs), the waypoints' rules (race/waypoints.mjs: the
+// next arrow gate, the turn warning and the way back to the course), and the ghost race
+// (waterfront/ghost: the player's best run on this device, recorded and raced against).
 //
 // A tick runs in the game's order (race/index.js tick, then main.js step, then impacts; the same
 // order as the game's headless race, race/field-race.mjs runFieldRace): the rivals step (each meets
@@ -34,6 +35,9 @@ import { WAYPOINTS, turnWarning, backToCourse } from '../../waterfront/race/wayp
 import { leavesForRace, trafficAhead } from '../../waterfront/race/race-traffic.mjs';
 import { settleFinish } from '../../waterfront/race/settle.mjs';
 import { createTaximeter } from '../../waterfront/taximeter.mjs';
+import { createGhostRace } from '../../waterfront/ghost/race.mjs';
+import { createGhostShelf, GHOST_CHOICES } from '../../waterfront/ghost/run.mjs';
+import { fleetDrawLift } from '../../waterfront/vehicle-ground.mjs';
 
 /** The phases the street's traffic gives way to the race's cars in (race/index.js ACTIVE). */
 const RACE_ACTIVE = ['grid', 'countdown', 'racing', 'banner', 'result'];
@@ -92,7 +96,9 @@ export function courseOf(def, route) {
  * solid things round a rival, or null), traffic (the street's moving traffic, traffic.mjs's record,
  * or null), harness (as the game's headless race: no count and no launch) }. `options`: { rivals (0..7 of the game's field, in its order), seed, paceBase, kept (what
  * the device remembers between races: { [key]: text }, as the game's localStorage; the NOS hint's
- * record is in it, and a 'store' event carries each change for the app to keep) }.
+ * record and the ghost's runs are in it, and a 'store' event carries each change for the app to
+ * keep), ghost (whose ghost to race, one of the game's GHOST_CHOICES ids: kept as the game keeps
+ * the choice; none given keeps the one kept) }.
  */
 export function createRaceSession(env, options = {}) {
   const { def, world, ground, tireHeight, feel = null, street = null, traffic = null, harness = false } = env;
@@ -137,6 +143,35 @@ export function createRaceSession(env, options = {}) {
   };
   const firstCell = firstCellMetre(cells);
   let hint = createHint(readHint(storage)), hintShown = null;
+  // The ghost race (main.js attachGhosts, waterfront/ghost/index.js): the game's createGhostRace over
+  // this race's clock (race/index.js clock()) and the game's shelf of runs in the device's store. The
+  // ghost car, its tag and its line are the app's to draw: here they are what the game's view and
+  // line were last told. The leaderboard's ghosts ('ahead', 'leader') are not here: the game's own
+  // opening race asks no board either (sticky/board.mjs OPENING_RECORD), so the ghost is the
+  // player's best run on this device.
+  const ghostShelf = createGhostShelf(storage);
+  if (GHOST_CHOICES.some((c) => c.id === options.ghost) && ghostShelf.choice !== options.ghost) ghostShelf.choice = options.ghost;
+  const ghostSeen = { label: '', shown: false, pose: { x: 0, y: 0, z: 0, heading: 0, pitch: 0 }, line: null, tone: null };
+  const clockOut = {};
+  const ghosts = createGhostRace({
+    race: {
+      clock() {
+        clockOut.phase = state.phase; clockOut.raceId = state.raceId; clockOut.courseId = course.id;
+        clockOut.ticks = state.phase === 'racing' ? state.tick - state.startTick : 0;
+        clockOut.crossed = crossedAt.get('player') ?? null;
+        return clockOut;
+      },
+    },
+    shelf: ghostShelf,
+    view: {
+      load() {},
+      setLabel(text) { ghostSeen.label = text; },
+      update(pose) { ghostSeen.shown = true; Object.assign(ghostSeen.pose, pose); },
+      hide() { ghostSeen.shown = false; },
+    },
+    line: { show(text, tone) { ghostSeen.line = text; ghostSeen.tone = tone; }, hide() { ghostSeen.line = null; ghostSeen.tone = null; } },
+    board: () => null,
+  });
   // The waypoints (slice.race.arrows, placed by the game's race/waypoints-view.js createWaypoints):
   // the arrow gates over the course, the chevron boards at its turns, and the turn warning's memory.
   const arrows = def.arrows ?? { corners: [], boards: [], gates: [], board: WAYPOINTS.board, gate: WAYPOINTS.gate, near: WAYPOINTS.near };
@@ -333,6 +368,8 @@ export function createRaceSession(env, options = {}) {
       if (h.save) writeHint(storage, h.save);
       if (h.show !== hintShown) { hintShown = h.show; events.push({ type: 'hint', kind: h.show }); }
     }
+    // (main.js step: `ghosts?.tick(car)` after the race's tick, with the car the race ticked on)
+    ghosts.tick(car);
     return state.phase;
   }
 
@@ -440,6 +477,11 @@ export function createRaceSession(env, options = {}) {
 
   /** The numbers a frame carries (drive-core.mjs FRAME_FIELDS). */
   function frame(car) {
+    // (main.js frame: `ghosts?.frame(accumulator / DT, camera.position)`. The ghost is where its run
+    // was a tick after this one: the app draws it between this frame's place and the last one's, at
+    // the part of a tick since this one, so it stands where the game's frame puts it.)
+    ghosts.frame(1, car);
+    const g = ghostSeen.shown ? ghostSeen.pose : null;
     const list = cars(), keysNow = standings(list), at = keysNow.indexOf('player');
     const byKey = new Map(list.map((c) => [c.key, c]));
     const v = Math.max(8, Math.hypot(car.speed ?? 0, car.lateral ?? 0));
@@ -461,6 +503,10 @@ export function createRaceSession(env, options = {}) {
       // (race/waypoints-view.js update: the next gate is bright, the ones after it dim, the passed ones gone)
       nextArrow: arrowsShown() ? arrows.gates.findIndex((g) => g.s > you.best) : -1,
       arrowsOn: arrowsShown() ? 1 : 0,
+      // (ghost/view.js update: the car at the run's place, lifted as the fleet's cars are drawn, turned
+      // by -heading and pitched nose up on a climb; its tag over the run's place, not lifted)
+      ghostOn: g ? 1 : 0, ghostX: g ? g.x : 0, ghostY: g ? g.y : 0, ghostZ: g ? g.z : 0,
+      ghostHeading: g ? g.heading : 0, ghostPitch: g ? g.pitch ?? 0 : 0, ghostLift: g ? fleetDrawLift(g.x, g.z) : 0,
     };
   }
 
@@ -497,6 +543,9 @@ export function createRaceSession(env, options = {}) {
       turn: warning ? { text: warning.brake ? HUD_WORDS.brake(warning.distance) : warning.text, brake: Boolean(warning.brake), angle: Math.max(-HUD_WORDS.lean, Math.min(HUD_WORDS.lean, warning.angle)) } : null,
       // ("Back to the course · 30 m"; `bearing` rad from straight ahead of the car, + right)
       back: off ? { text: HUD_WORDS.back(off.dist), bearing: off.bearing } : null,
+      // (ghost/index.js: the pill under the race's status bar, "Ghost +1.2 s", toned 'ahead' or
+      // 'behind'; and the ghost's tag, ghost/view.js setLabel: "Your best · 3:12.45")
+      ghost: ghostSeen.line !== null || ghostSeen.label ? { line: ghostSeen.line, tone: ghostSeen.tone, label: ghostSeen.label } : null,
     };
   }
 
@@ -517,6 +566,8 @@ export function createRaceSession(env, options = {}) {
     get rivals() { return rivals; },
     get raceCar() { return rc; },
     get pickups() { return pickups; },
+    /** The ghost race as the game reads it out (ghost/race.mjs info), and what its view and line were last told. */
+    ghost: () => ({ info: ghosts.info(), choice: ghostShelf.choice, seen: { ...ghostSeen, pose: { ...ghostSeen.pose } } }),
     held: () => brakesHeld(state),
     /** The cars the street's traffic gives way to besides the player's (race/index.js yieldToRacers: the field, from the grid to the result). */
     racers: () => (RACE_ACTIVE.includes(state.phase) ? rivals.map((it) => it.d.car) : []),

@@ -114,6 +114,8 @@ struct SettingsForm: View {
                 .pickerStyle(.segmented)
                 Text("Race the web game's field, \(model.drive.name), for $1,000 at the line. Take the blue NOS bottles, drift the corners, tuck in behind a car for a tow. The choice applies from the next start.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                // (the web game's choice of ghost: on this course every choice but "No ghost" races your best)
+                Toggle("Race the ghost of my best run", isOn: $model.ghostOn)
             }
             Picker("Controls", selection: $model.controlMode) {
                 Text("Assisted").tag(ControlMode.assisted)

@@ -387,6 +387,7 @@ public final class DriveRunner: @unchecked Sendable {
                 shown.traffic = TrafficPoses.between(a.step.traffic, b.step.traffic, t)
                 shown.people = PeoplePoses.between(a.step.people, b.step.people, t)
                 shown.streetcars = StreetcarPose.between(a.step.streetcars, b.step.streetcars, t)
+                shown.ghost = GhostPose.between(a.step.ghost, b.step.ghost, t)
             }
         } else if a.step.ticks > 0, at > a.due + 0.0005 {
             starved += 1
@@ -394,7 +395,7 @@ public final class DriveRunner: @unchecked Sendable {
         let step = DriveLoop.Step(pose: shown.pose, frame: shown.frame, ticks: ticks, events: events, phase: newest.step.phase,
                                   phaseChanged: phaseChanged, restarted: restarted, guide: guide, hud: hud, rivals: shown.rivals,
                                   hold: newest.step.hold, spoken: spoken, askedRecover: askedRecover, traffic: shown.traffic, people: shown.people,
-                                  fareMark: shown.fareMark, rivalLamps: shown.rivalLamps, streetcars: shown.streetcars, streetcarRiders: shown.streetcarRiders)
+                                  fareMark: shown.fareMark, rivalLamps: shown.rivalLamps, streetcars: shown.streetcars, streetcarRiders: shown.streetcarRiders, ghost: shown.ghost)
         return presenter.present(step, dt: dt, inputs: inputs, recenter: recenter)
     }
 

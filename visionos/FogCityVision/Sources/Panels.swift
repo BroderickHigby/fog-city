@@ -124,7 +124,7 @@ struct HUDView: View {
                 }
             }
             if let race = model.hud.race {
-                RaceStatus(race: race)
+                RaceStatus(race: race, ghostLook: model.ghostLine)
             } else if let fare = model.hud.fare {
                 FareStatus(fare: fare)
             } else if let guide = model.hud.guide {
@@ -141,6 +141,8 @@ struct HUDView: View {
 /// the cars ahead and behind, the NOS meter with its note, and a rival's line.
 struct RaceStatus: View {
     let race: RaceHUD
+    /// The ghost's line's colours (scene.json race.ghost.line): ghost/index.js STYLE.
+    var ghostLook: SceneManifest.Race.Ghost.Line? = nil
 
     var body: some View {
         VStack(spacing: 6) {
@@ -152,6 +154,18 @@ struct RaceStatus: View {
             }
             if !race.gap.isEmpty {
                 Text(race.gap).font(.title3).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            if let line = race.ghostLine, let look = ghostLook {
+                // the ghost race's pill under the status (ghost/index.js): "Ghost +1.2 s", green ahead, red behind
+                let words = Color(hex: look.colour(tone: race.ghostTone))
+                Text(line)
+                    .font(.system(.title3, design: .monospaced).weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(words)
+                    .lineLimit(1)
+                    .padding(.horizontal, 12).padding(.vertical, 4)
+                    .background(Capsule().fill(Color(hex: look.fill).opacity(look.fillAlpha)))
+                    .overlay(Capsule().stroke(words.opacity(look.edgeAlpha), lineWidth: 1))
             }
             if let turn = race.turn {
                 // the game's turn warning: the way the course turns and how far off, red when it is time to brake

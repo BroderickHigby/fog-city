@@ -31,10 +31,12 @@ final class GrindTests: XCTestCase {
         XCTAssertNil(grind.clip(.nan))
     }
 
-    func testTheFrameEndsWithTheGrindAsTheBundleDoes() throws {
+    func testTheFrameCarriesTheGrindAsTheBundleDoes() throws {
         let core = try makeCore()
         XCTAssertEqual(core.scriptFieldNames().frame, FrameField.names)
-        XCTAssertEqual(Array(FrameField.names.suffix(5)), ["grindClip", "grindGain", "grindRate", "grindAhead", "grindRight"])
+        let at = try XCTUnwrap(FrameField.names.firstIndex(of: "grindClip"))
+        XCTAssertEqual(Array(FrameField.names[at..<at + 5]), ["grindClip", "grindGain", "grindRate", "grindAhead", "grindRight"])
+        XCTAssertEqual(FrameField.names[at + 5], "ghostOn", "the ghost race's columns after it")
         XCTAssertNil(DriveFrame.zero.grindPlace(), "a frame of zeros grinds nothing")
     }
 

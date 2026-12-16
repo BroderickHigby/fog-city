@@ -34,6 +34,7 @@ export const FIGURES_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityD
 /** The game's splash where the cab goes into the bay, drawn at a run of moments (game-splash.mjs): the kit's WaterSplash mirrors that draw. */
 export const SPLASH_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-splash.json', import.meta.url);
 export const FARES_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-fares.json', import.meta.url);
+export const GHOST_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-ghost.json', import.meta.url);
 const EVERY = 10;
 /**
  * The reference drive among traffic: assisted at the app's middle pace (AssistState.paces[1], the
@@ -42,6 +43,14 @@ const EVERY = 10;
 export const REFERENCE_TRAFFIC = Object.freeze({ cruise: 13.41, ticks: 60 * 150, every: 30 });
 /** The reference race: three of the game's field, this grid draw. */
 export const REFERENCE_RACE = Object.freeze({ rivals: 3, seed: 7, limitTicks: 60 * 240 });
+
+/**
+ * The reference ghost race: the run to beat is the game's test driver's without its boost, on the
+ * reference race's grid; the race against it is the reference race's (the driver with its boost).
+ * The ghost's columns every `every` ticks, its words every `textEvery`.
+ */
+export const REFERENCE_GHOST = Object.freeze({ rivals: 3, seed: 7, limitTicks: 60 * 240, every: 10, textEvery: 30 });
+const GHOST_COLUMNS = ['ghostOn', 'ghostX', 'ghostY', 'ghostZ', 'ghostHeading', 'ghostPitch', 'ghostLift'];
 
 /** A DRIVE phase as a bridge tick: [mode, a, b, c, d, e]. */
 export function bridgeCall(method, input) {
@@ -63,6 +72,47 @@ export function exportReference() {
     tick++;
   }
   return { fields: FRAME_FIELDS, poseFields: POSE_FIELDS, every: EVERY, ticks: tick, script, frames, poses, events, final: bridge.frame() };
+}
+
+/**
+ * The opening race twice through the bridge, as the app keeps what a race stores between them: first
+ * the run to beat, then the race against its ghost. The second race's ghost every so often (the car
+ * as the frame has it, the line and the tag as the race words them), every event, and what each race
+ * kept of the ghost's runs. A row: the tick, the car's x and z, and the frame's ghost columns.
+ */
+export function exportGhostReference() {
+  const G = REFERENCE_GHOST;
+  const finished = FRAME_FIELDS.indexOf('finished'), speed = FRAME_FIELDS.indexOf('speed');
+  const columns = ['x', 'z', ...GHOST_COLUMNS].map((name) => FRAME_FIELDS.indexOf(name));
+  if (columns.some((i) => i < 0)) throw new Error('the frame has no ghost columns');
+  const run = (bridge, boost, sample) => {
+    const kept = {}, events = [];
+    let tick = 0, stopped = 0, f = bridge.frame();
+    sample?.(-1, f);
+    while (tick < G.limitTicks && stopped < 30) {
+      f = f[finished] > .5 ? bridge.tick(MODES.assist, 0, 0, 1, 0, 0) : bridge.tick(MODES.driver, boost ? 1 : 0);
+      for (const e of JSON.parse(bridge.events())) {
+        events.push({ tick, type: e.type });
+        if (e.type === 'store') kept[e.key] = e.text;
+      }
+      sample?.(tick, f);
+      stopped = f[finished] > .5 && Math.abs(f[speed]) < .5 ? stopped + 1 : 0;
+      tick++;
+    }
+    return { kept, events, ticks: tick };
+  };
+  const first = createBridge(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
+  first.startRace(G.rivals, G.seed);
+  const before = run(first, false);
+  const bridge = createBridge(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
+  bridge.startRace(G.rivals, G.seed, JSON.stringify(before.kept));
+  const ghost = [], texts = [];
+  const after = run(bridge, true, (tick, f) => {
+    if (tick % G.every === 0) ghost.push([tick, ...columns.map((i) => f[i])]);
+    if (tick % G.textEvery === 0) texts.push({ tick, ghost: JSON.parse(bridge.raceText())?.ghost ?? null });
+  });
+  if (!ghost.some((row) => row[3] > .5)) throw new Error('the second race showed no ghost');
+  return { columns: ['x', 'z', ...GHOST_COLUMNS], race: G, kept: before.kept, firstTicks: before.ticks, ticks: after.ticks, ghost, texts, events: after.events, keptAfter: after.kept };
 }
 
 /**
@@ -301,7 +351,7 @@ export function exportFaresReference() {
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 /// Fields of a packed frame, in the order of FRAME_FIELDS in visionos/core/drive-core.mjs.
 /// DriveCoreTests checks this list against the bundle, so a change there fails here first.
@@ -38,6 +39,10 @@ public enum FrameField: Int, CaseIterable {
     // silent), its gain and playback rate against the loop as rendered, and where on the body it
     // slides (metres ahead of the cab's centre and to its right)
     case grindClip, grindGain, grindRate, grindAhead, grindRight
+    // the ghost race (race-session.mjs, the web game's waterfront/ghost; zeros with no ghost to race):
+    // whether its car shows, where (its run's place a tick after this one), its heading, its pitch
+    // (nose up on a climb), and how far its car is lifted as the fleet's cars are drawn (its tag is not)
+    case ghostOn, ghostX, ghostY, ghostZ, ghostHeading, ghostPitch, ghostLift
 
     public static var names: [String] { allCases.map { "\($0)" } }
 }
@@ -138,6 +143,12 @@ public struct DriveFrame: Equatable {
     /// The wallet: cents earned (below 0 in the hole) and rides paid, over every shift the device kept.
     public var shiftCents: Int { Int(self[.shiftCents].rounded()) }
     public var shiftRides: Int { Int(self[.shiftRides].rounded()) }
+
+    /// The ghost car of the player's best run, while it shows (in this frame: a tick ahead of the race's clock).
+    public var ghost: GhostPose? {
+        guard self[.ghostOn] > 0.5 else { return nil }
+        return GhostPose(x: self[.ghostX], y: self[.ghostY], z: self[.ghostZ], heading: self[.ghostHeading], pitch: self[.ghostPitch], lift: self[.ghostLift])
+    }
 
     public var racePhase: RacePhase { RacePhase(rawValue: Int(self[.racePhase])) ?? RacePhase.none }
     /// A race is on this drive (from its count to the end of its result).
@@ -612,6 +623,19 @@ public struct RaceText: Decodable, Equatable {
     public var turn: Turn?
     /// Off the course: the way back to it ("Back to the course · 30 m").
     public var back: Back?
+    /// The ghost race (waterfront/ghost): its line under the race's status and its tag; nil with no ghost.
+    public var ghost: Ghost?
+
+    /// The web game's ghost race in words (ghost/index.js's line, ghost/view.js's tag).
+    public struct Ghost: Decodable, Equatable {
+        /// "Ghost: Your best 1:54.68" through the count and after the line, "Ghost +1.2 s" while
+        /// racing; nil while it shows nothing.
+        public var line: String?
+        /// "ahead" or "behind" (the player against the ghost), nil with no gap to tell.
+        public var tone: String?
+        /// The ghost's tag: "Your best · 1:54.68".
+        public var label: String
+    }
 
     public struct Turn: Decodable, Equatable {
         public var text: String
@@ -679,4 +703,71 @@ public struct DriveInfo: Decodable {
     public var traffic: Int?
     /// How many of the F line's streetcars run in the median (DriveCore.streetcars() describes them); 0 or nil on a drive without the line.
     public var streetcars: Int?
+}
+
+/// Where the ghost car stands (ghost/codec.mjs ghostPoseAt, as ghost/view.js update places it): the
+/// game's frame, metres and radians; turned by -heading and pitched nose up on a climb. The car is
+/// drawn `lift` m over the run's place, as the fleet's cars are (vehicle-ground.mjs fleetDrawLift);
+/// its tag stands over the place itself.
+public struct GhostPose: Equatable {
+    public var x: Double
+    public var y: Double
+    public var z: Double
+    public var heading: Double
+    public var pitch: Double
+    public var lift: Double
+
+    public init(x: Double, y: Double, z: Double, heading: Double, pitch: Double, lift: Double = 0) {
+        self.x = x; self.y = y; self.z = z; self.heading = heading; self.pitch = pitch; self.lift = lift
+    }
+
+    /// Two frames further apart than this are a jump (the run's own resets, or a new race): the later is drawn.
+    public static let jumpM = 8.0
+
+    /// Between the last two ticks' places (alpha 0...1). Each frame's place is a tick ahead of its
+    /// race clock, so this is the game's own `(ticks + alpha) / HZ`. A ghost that comes or goes, or
+    /// jumps, is drawn where the later tick has it.
+    public static func between(_ a: GhostPose?, _ b: GhostPose?, _ alpha: Double) -> GhostPose? {
+        guard let b else { return nil }
+        guard let a, hypot(b.x - a.x, b.z - a.z) <= jumpM else { return b }
+        let t = min(max(alpha, 0), 1)
+        let turn = 2 * Double.pi
+        // (codec.mjs: the heading blends the short way round)
+        let dh = b.heading - a.heading
+        let wrapped = dh - turn * (dh / turn).rounded()
+        return GhostPose(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t,
+                         heading: a.heading + wrapped * t, pitch: a.pitch + (b.pitch - a.pitch) * t, lift: a.lift + (b.lift - a.lift) * t)
+    }
+
+    /// The car's place in the game's frame (ghost/view.js: `rotation.set(pitch, -heading, 0, 'YXZ')`,
+    /// turned about y, then pitched about its own x), as the player's car is placed (DrivePose.chassisMatrix).
+    public var matrix: simd_float4x4 { translation(x, y + lift, z) * rotationY(-heading) * rotationX(pitch) }
+}
+
+/// The web game's shelf of ghost runs, as the race keeps it on this device (ghost/run.mjs
+/// createGhostShelf, under its localStorage key, in DriveLoop.kept): read here only for the choice
+/// of ghost, which the launcher shows. The race itself reads and writes the shelf in the game's code.
+public enum GhostShelf {
+    /// ghost/run.mjs GHOST_KEY.
+    public static let key = "fogcity.ghost.v1"
+    /// ghost/run.mjs GHOST_CHOICES, by id, and DEFAULT_GHOST_CHOICE.
+    public static let choices = ["ahead", "leader", "best", "off"]
+    public static let defaultChoice = "ahead"
+
+    /// The shelf's choice as the game's `shelf.choice` reads it: the default unless the kept text is
+    /// an object with a `runs` object and a choice the game knows.
+    public static func choice(in kept: [String: String]) -> String {
+        guard let text = kept[key], let data = text.data(using: .utf8),
+              let shelf = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              shelf["runs"] is [String: Any],
+              let choice = shelf["choice"] as? String, choices.contains(choice) else { return defaultChoice }
+        return choice
+    }
+
+    /// The choice to hand a race (DriveLoop.ghostChoice) for the launcher's switch: off is the game's
+    /// "No ghost"; on keeps the player's choice, or takes their best run when it was off. On this
+    /// course every choice but off races the player's best (its record is not shared on a board).
+    public static func choice(on: Bool, kept: [String: String]) -> String? {
+        on ? (choice(in: kept) == "off" ? "best" : nil) : "off"
+    }
 }

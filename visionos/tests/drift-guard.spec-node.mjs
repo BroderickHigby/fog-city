@@ -519,7 +519,7 @@ test('the street\'s furnishings are still stood, struck, thrown and drawn as the
   // -- the app: the record goes to the core whole, before the drive is set up; a knocked thing is placed as the game's pose says
   const session = read('visionos/FogCityVision/Sources/DriveSession.swift');
   // (and so are the people: both start the drive again, so both come before the loop is made)
-  const setUp = ['if let street { core.furnish(scenery: street) }', 'let took = (try? core.populate(people: walkers, inRace: racePeople)) ?? 0', 'let loop = DriveLoop(core: core, slice: slice, eye: eye, plan: plan, kept: kept)'].map((line) => session.indexOf(line));
+  const setUp = ['if let street { core.furnish(scenery: street) }', 'let took = (try? core.populate(people: walkers, inRace: racePeople)) ?? 0', 'let loop = DriveLoop(core: core, slice: slice, eye: eye, plan: plan, kept: kept, ghost: ghost)'].map((line) => session.indexOf(line));
   assert.ok(setUp[0] > 0 && setUp[1] > setUp[0] && setUp[2] > setUp[1] && setUp[2] - setUp[0] < 900, `DriveSession's set-up of the core: ${setUp.join(' ')}`);
   assert.ok(session.includes('e.position = SIMD3(Float(x), Float(y), Float(z))'));
   assert.ok(session.includes('simd_quatf(angle: tilt, axis: simd_normalize(axis))'));
@@ -2402,4 +2402,95 @@ test('the cab still grinds along walls, cars, streetcars and posts as voices.js 
     'old.controller.fade(to: ContactSound.floorDecibels, duration: 3 * grind.fade)', 'grindsFading.append((controller: old.controller, stopIn: grind.stop))',
   ], 'ContactAudio.swift');
   assert.deepEqual(missed, [], 'lines of the game or of the core that have moved');
+});
+
+test('the ghost of the best run is still raced, kept, placed, drawn and worded as main.js and waterfront/ghost have it', async () => {
+  const { GHOST_LOOK } = await import('../tools/export-scene.mjs');
+  const { GHOST_CHOICES, DEFAULT_GHOST_CHOICE, GHOST_KEY } = await import('../../waterfront/ghost/run.mjs');
+  const main = read('waterfront/main.js'), index = read('waterfront/ghost/index.js'), view = read('waterfront/ghost/view.js');
+  const run = read('waterfront/ghost/run.mjs'), session = read('visionos/core/race-session.mjs');
+  const kit = (f) => read(`visionos/FogCityDriveKit/Sources/FogCityDriveKit/${f}`);
+  const app = read('visionos/FogCityVision/Sources/GhostCar.swift'), panels = read('visionos/FogCityVision/Sources/Panels.swift');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  const num = (v) => String(v).replace(/^0\./, '.');
+  const hex2 = (a) => Math.round(a * 255).toString(16).padStart(2, '0');
+  const { tag, line } = GHOST_LOOK;
+  // -- main.js: the ghosts made with the race, ticked after it with its car, drawn after it with the camera
+  inOrder(main, ["import { attachGhosts } from './ghost/index.js';", 'ghosts = attachGhosts({ scene, race });',
+    'race.tick({ car, horn: horn && !hornHeld,', 'ghosts?.tick(car);',
+    'race.frame(dt, accumulator / DT,', 'ghosts?.frame(accumulator / DT, camera.position);'], 'main.js');
+  inOrder(session, ['ghosts.tick(car);', 'return state.phase;', 'ghosts.frame(1, car);'], 'race-session.mjs');
+  // -- index.js: the race over the shelf, its view and its line; the line's pill and colours
+  inOrder(index, [
+    `font: 600 11px/1 Menlo, monospace; color: ${line.colour}; background: ${line.fill}${hex2(line.fillAlpha)}; border: 1px solid ${line.colour}${hex2(line.edgeAlpha)}; border-radius: 999px; }`,
+    `#race-ghost.ahead { color: ${line.ahead}; border-color: ${line.ahead}${hex2(line.edgeAlpha)}; } #race-ghost.behind { color: ${line.behind}; border-color: ${line.behind}${hex2(line.edgeAlpha)}; }`,
+    'if (k !== tone) { span.className = k ?? \'\'; tone = k; }',
+    'const shelf = createGhostShelf(storage);',
+    'const ghosts = createGhostRace({ race, shelf, view, line: createGhostLine(), board: () => client });'], 'ghost/index.js');
+  // -- run.mjs: the shelf's key, choices and how its choice is read (the app's GhostShelf reads it so)
+  inOrder(run, [
+    "return v && typeof v === 'object' && v.runs && typeof v.runs === 'object' ? v : { choice: DEFAULT_GHOST_CHOICE, runs: {} };",
+    'get choice() { const { choice } = read(storage); return GHOST_CHOICES.some((c) => c.id === choice) ? choice : DEFAULT_GHOST_CHOICE; },',
+  ], 'ghost/run.mjs');
+  inOrder(kit('DriveFields.swift'), [
+    // (the car's place: view.js update)
+    'public var matrix: simd_float4x4 { translation(x, y + lift, z) * rotationY(-heading) * rotationX(pitch) }',
+    `public static let key = "${GHOST_KEY}"`,
+    `public static let choices = [${GHOST_CHOICES.map((c) => `"${c.id}"`).join(', ')}]`,
+    `public static let defaultChoice = "${DEFAULT_GHOST_CHOICE}"`,
+    'shelf["runs"] is [String: Any],', 'let choice = shelf["choice"] as? String, choices.contains(choice) else { return defaultChoice }',
+  ], 'DriveFields.swift');
+  // -- view.js: the car's material and model, its place, the tag's canvas, size and place, what shows when
+  inOrder(view, [
+    `const material = new T.MeshStandardMaterial({ color: GHOST_VIEW.colour, emissive: GHOST_VIEW.glow, roughness: ${num(GHOST_LOOK.roughness)}, metalness: ${GHOST_LOOK.metalness},`,
+    'transparent: true, opacity: GHOST_VIEW.opacity, depthWrite: false });',
+    `canvas.width = ${tag.canvas[0]}; canvas.height = ${tag.canvas[1]};`, `tag.scale.set(${tag.width}, ${num(tag.height)}, 1);`,
+    'const car = (tiers.mid ?? tiers.near ?? tiers.far).clone(true);',
+    'car.traverse((o) => { if (o.isMesh) { o.material = material; o.castShadow = false;',
+    'group.visible = loaded && d < GHOST_VIEW.hide;',
+    'group.position.set(pose.x, pose.y + fleetDrawLift(pose.x, pose.z), pose.z);',
+    "group.rotation.set(pose.pitch ?? 0, -pose.heading, 0, 'YXZ');",
+    'tag.visible = loaded && d > GHOST_VIEW.tagFrom && d < GHOST_VIEW.tagTo;',
+    `tag.position.set(pose.x, pose.y + ${tag.lift}, pose.z);`,
+  ], 'ghost/view.js');
+  assert.equal(tag.band[2], tag.canvas[0], 'the band runs across the canvas');
+  inOrder(view, [
+    'function tagTexture(canvas, text) {', 'g.clearRect(0, 0, canvas.width, canvas.height);',
+    `g.fillStyle = 'rgba(${tag.bandColour.map(num).join(',')})'; g.fillRect(${tag.band[0]}, ${tag.band[1]}, canvas.width, ${tag.band[3]});`,
+    `g.fillStyle = '${tag.barColour}'; g.fillRect(${tag.bar.join(', ')});`,
+    `g.fillStyle = '${tag.textColour}'; g.font = '${tag.textWeight} ${tag.textSize}px system-ui, sans-serif'; g.textBaseline = 'middle';`,
+    `g.fillText(text, ${tag.textX}, ${tag.textY}, canvas.width - ${tag.canvas[0] - tag.textMax});`,
+  ], 'ghost/view.js (tag)');
+  // -- the app draws them so
+  inOrder(kit('SceneData.swift'), [
+    'public func colour(tone: String?) -> String { tone == "ahead" ? ahead : tone == "behind" ? behind : colour }',
+    'public func shows(distance d: Double) -> Bool { d < hide }',
+    'public func tagShows(distance d: Double) -> Bool { d > tagFrom && d < tagTo }',
+  ], 'SceneData.swift');
+  inOrder(app, [
+    'car.forEachModel { $0.components.set(DynamicLightShadowComponent(castsShadow: false)) }',
+    'let d = hypot(pose.x - eye.x, pose.z - eye.z)', 'let shown = view.shows(distance: d)',
+    'if shown { car.transform = Transform(matrix: pose.matrix) }',
+    'let tagged = !self.label.isEmpty && view.tagShows(distance: d)',
+    'if tagged { tag.position = SIMD3(Float(pose.x), Float(pose.y + view.tag.lift), Float(pose.z)) }',
+    'g.fill(rect(tag.band))', 'g.fill(rect(tag.bar))',
+    '.font: UIFont.systemFont(ofSize: tag.textSize, weight: weight),',
+    'g.translateBy(x: tag.textX, y: tag.textY)', 'if wide.width > tag.textMax { g.scaleBy(x: tag.textMax / wide.width, y: 1) }',
+    'words.draw(at: CGPoint(x: 0, y: -wide.height / 2))',
+  ], 'GhostCar.swift');
+  inOrder(panels, [
+    'let words = Color(hex: look.colour(tone: race.ghostTone))',
+    '.background(Capsule().fill(Color(hex: look.fill).opacity(look.fillAlpha)))',
+    '.overlay(Capsule().stroke(words.opacity(look.edgeAlpha), lineWidth: 1))',
+  ], 'Panels.swift');
+  assert.deepEqual(missed, [], 'lines of the game, the core or the app that have moved');
 });

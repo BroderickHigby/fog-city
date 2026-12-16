@@ -360,12 +360,63 @@ public struct SceneManifest: Decodable {
         public struct Arrows: Decodable {
             public var file: String
         }
+        /// The ghost car of the player's best run (waterfront/ghost/view.js): the game's sedan in one
+        /// see-through pale material (`file`, made so by the export), casting no shadow, drawn while
+        /// it is within `hide` m of the camera on the ground; its name tag, drawn on the device from
+        /// the game's canvas recipe (`tag`), between `tagFrom` and `tagTo` m; and the colours of the
+        /// line under the race's status (ghost/index.js STYLE).
+        public struct Ghost: Decodable, Equatable {
+            /// The game's canvas (ghost/view.js tagTexture), in its pixels: a band across it, a bar at
+            /// its left in the ghost's colour, and the label in a 600-weight system font, its middle on
+            /// `textY`, from `textX`, squeezed to fit `textMax` as the canvas's fillText does. The
+            /// sprite is `width` by `height` m, its centre `lift` m over the car.
+            public struct Tag: Decodable, Equatable {
+                public var canvas: [Int]
+                public var band: [Double]
+                public var bandColour: [Double]
+                public var bar: [Double]
+                public var barColour: String
+                public var textX: Double
+                public var textY: Double
+                public var textMax: Double
+                public var textSize: Double
+                public var textWeight: Int
+                public var textColour: String
+                public var width: Double
+                public var height: Double
+                public var lift: Double
+            }
+            /// The line's pill: its words' colour as it is, and with the player ahead of the ghost or
+            /// behind it; its fill, and its edge (the words' colour at `edgeAlpha`).
+            public struct Line: Decodable, Equatable {
+                public var colour: String
+                public var ahead: String
+                public var behind: String
+                public var fill: String
+                public var fillAlpha: Double
+                public var edgeAlpha: Double
+                public func colour(tone: String?) -> String { tone == "ahead" ? ahead : tone == "behind" ? behind : colour }
+            }
+            public var file: String
+            public var source: String
+            public var triangles: Int
+            public var hide: Double
+            public var tagFrom: Double
+            public var tagTo: Double
+            public var tag: Tag
+            public var line: Line
+            /// The game's `group.visible = loaded && d < GHOST_VIEW.hide`, on the ground.
+            public func shows(distance d: Double) -> Bool { d < hide }
+            /// The game's `tag.visible = loaded && d > GHOST_VIEW.tagFrom && d < GHOST_VIEW.tagTo`.
+            public func tagShows(distance d: Double) -> Bool { d > tagFrom && d < tagTo }
+        }
         public var rivals: [Rival]
         public var rivalView: RivalView?
         public var tags: Tags?
         public var cell: Cell?
         public var gate: Gate?
         public var arrows: Arrows?
+        public var ghost: Ghost?
     }
     /// The kerb-parked cars as drawn (export-scene.mjs): for each of the game's car families the
     /// drive core parks, the game's own model at its distance tiers (the close-up one where the

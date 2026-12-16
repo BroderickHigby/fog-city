@@ -66,6 +66,11 @@ public struct RaceHUD: Equatable {
     public var caption: String?
     /// At the line ("You earned $1,000").
     public var banner: String?
+    /// The ghost race's line under the status ("Ghost +1.2 s", "Ghost: Your best 1:54.68"), its tone
+    /// ("ahead", "behind" or nil) and the ghost's tag ("Your best · 1:54.68"); nil with no ghost.
+    public var ghostLine: String?
+    public var ghostTone: String?
+    public var ghostLabel: String?
     public init() {}
 }
 
@@ -166,6 +171,8 @@ public final class DriveLoop {
         public var streetcars: [StreetcarPose] = []
         /// The F line's riders inside the cars and in their doorways after the last tick (none on empty pavements).
         public var streetcarRiders: [StreetcarRider] = []
+        /// The ghost car of the player's best run, between its last two ticks (nil while none shows).
+        public var ghost: GhostPose? = nil
     }
 
     /// How `advance` is paced: by a display's frames (the fixed-step clock runs none, one or more
@@ -221,6 +228,8 @@ public final class DriveLoop {
         /// The F line's riders inside the cars and in their doorways after the last tick, each in
         /// its car's frame (StreetcarRider.drawn picks those the cabin draws); none on empty pavements.
         public var streetcarRiders: [StreetcarRider] = []
+        /// The ghost car of the player's best run as this frame draws it; nil while none shows.
+        public var ghost: GhostPose? = nil
     }
 
     /// Events the dashboard shows at once, not at its next tenth of a second.
@@ -257,6 +266,14 @@ public final class DriveLoop {
     /// How the shift ended, from its end until the next start: the wallet's words, and this
     /// shift's own rides and money.
     public private(set) var shiftSummary: FareHUD.Summary?
+    /// Whose ghost a race begun from now on races (the web game's choice: "best", the player's best
+    /// run on this device; "off", none); nil keeps the choice the device kept. The first race starts
+    /// with the loop: its choice is the init's `ghost`.
+    public var ghostChoice: String?
+    /// The ghost car between the last two ticks, as this frame draws it; nil while none shows.
+    public private(set) var ghost: GhostPose?
+    private var ghostBefore: GhostPose?
+    private var ghostNow: GhostPose?
 
     private let controls = DriveControls()
     private var clock = FixedStepClock()
@@ -325,11 +342,13 @@ public final class DriveLoop {
     /// The wait at a red light as it is spoken: the dashboard's "Green in 12 s" with its unit said whole.
     public static func speech(wait seconds: Int) -> String { "Green in \(seconds) second\(seconds == 1 ? "" : "s")" }
 
-    public init(core: DriveCore, slice: SliceData, eye: SIMD3<Double>, plan: DrivePlan = .cruise, kept: [String: String] = [:]) {
+    /// `ghost`: whose ghost the first race races (ghostChoice; set it here, as the race starts at once).
+    public init(core: DriveCore, slice: SliceData, eye: SIMD3<Double>, plan: DrivePlan = .cruise, kept: [String: String] = [:], ghost: String? = nil) {
         self.core = core
         self.slice = slice
         self.plan = plan
         self.kept = kept
+        ghostChoice = ghost
         presenter = DrivePresenter(eye: eye)
         hasTraffic = (core.info.traffic ?? 0) > 0
         hasPeople = core.people > 0 && core.figures() != nil
@@ -354,6 +373,9 @@ public final class DriveLoop {
         banner = nil
         rivals = []
         rivalLamps = []
+        ghost = nil
+        ghostBefore = nil
+        ghostNow = nil
         hold = .running
         turnSeen = nil
         turnMetres = 0
@@ -375,9 +397,12 @@ public final class DriveLoop {
         }
         if case let .race(field, seed) = plan {
             do {
-                try core.startRace(rivals: field, seed: seed, kept: kept)
+                try core.startRace(rivals: field, seed: seed, kept: kept, ghost: ghostChoice)
                 rivals = core.rivalPoses(alpha: 1)
                 rivalLamps = core.rivalLamps()
+                ghostNow = core.frame.ghost
+                ghostBefore = ghostNow
+                ghost = ghostNow
                 return
             } catch {
                 plan = .cruise
@@ -423,7 +448,7 @@ public final class DriveLoop {
     public func standing() -> Step {
         Step(pose: pose, frame: core.frame, ticks: 0, events: [], phase: phase, phaseChanged: false, restarted: false,
              guide: nil, hud: makeHUD(core.frame), rivals: rivals, hold: hold, spoken: [], askedRecover: false, traffic: traffic, people: people,
-             fareMark: core.shift != nil ? core.fareMarks() : nil, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders)
+             fareMark: core.shift != nil ? core.fareMarks() : nil, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost)
     }
 
     /// The half of a frame that runs the game's code. Paced by a display, `rawDt` is the frame's
@@ -508,6 +533,8 @@ public final class DriveLoop {
                 for _ in 0..<steps {
                     frame = core.step(input(inputs, after: frame))
                     events += core.takeEvents()
+                    ghostBefore = ghostNow
+                    ghostNow = frame.ghost
                     if hasTraffic { trafficBefore = trafficNow; trafficNow = core.trafficPoses() }
                     if hasPeople { peopleBefore = peopleNow; peopleNow = core.peoplePoses() }
                     if hasStreetcars { streetcarsBefore = streetcarsNow; streetcarsNow = core.streetcarPoses() }
@@ -517,6 +544,7 @@ public final class DriveLoop {
                 ticks = steps
                 pose = core.pose(alpha: alpha, dt: dt)
                 if core.race != nil { rivals = core.rivalPoses(alpha: alpha); rivalLamps = core.rivalLamps() }
+                ghost = GhostPose.between(ghostBefore, ghostNow, alpha)
                 // (the game draws its traffic at the tick's own state; between two ticks the display mixes it as it does the race's cars)
                 if hasTraffic { traffic = TrafficPoses.between(trafficBefore, trafficNow, alpha) }
                 if hasPeople { people = PeoplePoses.between(peopleBefore, peopleNow, alpha) }
@@ -624,7 +652,7 @@ public final class DriveLoop {
         if ticks > 0 || restarted || fareAsked { fareMark = core.shift != nil ? core.fareMarks() : nil }
         return Step(pose: pose, frame: frame, ticks: ticks, events: events, phase: phase, phaseChanged: phase != before, restarted: restarted,
                     guide: cue, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover, traffic: traffic, people: people,
-                    fareMark: fareMark, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders)
+                    fareMark: fareMark, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost)
     }
 
     /// A shift's drive does not end while a ride is in hand, its rider is still at the cab, or a ride
@@ -689,6 +717,9 @@ public final class DriveLoop {
                 race.hint = text.hint?.line(for: device)
                 race.turn = text.turn
                 race.back = text.back
+                race.ghostLine = text.ghost?.line
+                race.ghostTone = text.ghost?.tone
+                race.ghostLabel = text.ghost?.label
                 // ("Get ready" under the count-in, where the game's notice shows it)
                 if let ready = text.ready { race.note = ready }
             }

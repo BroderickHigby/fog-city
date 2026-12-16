@@ -242,12 +242,14 @@ public final class DriveCore {
 
     /// The opening race from its grid: `rivals` of the game's field (0...7, in its order) and the seed
     /// of its grid draw. The count begins on the next tick. `kept`: what the device remembers between
-    /// races (the web game's localStorage: the NOS hint's record); a "store" event carries each change.
+    /// races (the web game's localStorage: the NOS hint's record, the ghost's runs); a "store" event
+    /// carries each change. `ghost`: whose ghost to race, the game's choice ("best": the player's best
+    /// run on this device; "off": none), kept with the runs; nil keeps the choice kept.
     @discardableResult
-    public func startRace(rivals: Int, seed: Int = 1, kept: [String: String] = [:]) throws -> RaceInfo {
+    public func startRace(rivals: Int, seed: Int = 1, kept: [String: String] = [:], ghost: String? = nil) throws -> RaceInfo {
         lastScriptError = nil
         let saved = (try? JSONEncoder().encode(kept)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-        let text = call("startRace", [rivals, seed, saved]) { $0?.toString() } ?? ""
+        let text = call("startRace", [rivals, seed, saved, ghost ?? ""]) { $0?.toString() } ?? ""
         if let error = lastScriptError { throw DriveCoreError.script(error) }
         guard let info = try? JSONDecoder().decode(RaceInfo.self, from: Data(text.utf8)) else { throw DriveCoreError.missing("the race (this slice has none)") }
         race = info

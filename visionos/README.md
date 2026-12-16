@@ -240,6 +240,21 @@ Only rendering, head tracking, comfort and native input live in Swift.
   look and pinch (the panel's race buttons are named Boost and Drift, as the game's touch
   buttons), "LB to use it" for a controller, "Shift to use it" for a keyboard. The record is
   kept on the device under the game's own key, so the hint shows once.
+- **Racing your best run's ghost.** The game's ghost races (`waterfront/ghost/`) run in the core:
+  every race is recorded as the game records it (the car's place every sixth tick from Go,
+  packed with the game's codec; JavaScriptCore has no `btoa` or `atob`, so the bundle brings the
+  web's own, `core/base64.mjs`), and the best run on the device is kept under the game's key
+  (`fogcity.ghost.v1`) with the race's other records. The next race shows it as the game shows
+  it: the game's sedan in one see-through pale material (`ghost-car.fcm`, exported from the
+  game's model with `ghost/view.js`'s colour, glow and opacity), casting no shadow and drawn
+  within 420 m, between ticks a tick ahead of the race's clock as the game draws it; its tag
+  ("Your best · 2:18.55", drawn on the device from the game's canvas recipe) between 14 m and
+  160 m; and the pill under the race's status, "Ghost: Your best 2:18.55" through the count and
+  "Ghost −7.6 s" while racing, green ahead and red behind, in `ghost/index.js`'s colours. The
+  launcher's "Race the ghost of my best run" is the game's choice of ghost: off is its "No
+  ghost", kept with the runs. The leaderboard's ghosts ("Next driver ahead of me", "Course
+  leader") are not here: the game's opening race asks no board either (`sticky/board.mjs`
+  `OPENING_RECORD` is not shared), so on this course every choice but off races your best.
 - **Controls.** Assisted (default): the game's Ride Along driver steers and keeps to the lane;
   you pick 20/30/40 mph, go/stop and lane changes by look and pinch. Look and pinch: hold the
   dashboard's gas, brake, left and right. Game controller: the web game's pad mapping; Menu
@@ -1102,6 +1117,17 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     as the speed rises and for metal than for concrete; a drive repeats after a reset. The drift
     guard pins the grind's lines in `voices.js` and `street-audio.js`, the core's and the app's
     fades.
+  - the ghost (`ghost.spec-node.mjs`): the bundle's `btoa` and `atob` are the web's for every
+    byte and fail where the web's fail; three races on the opening course beside the game's own
+    `createGhostRace` on the same clock and car: the first run kept (1,386 samples, the car's
+    place to the centimetre), a faster one replacing it and a slower one not, the store text the
+    game's shelf writes; every tick the frame's ghost columns, its tag and its line equal the
+    game's (the car `ghostPoseAt` a tick on, lifted by `fleetDrawLift`); "No ghost" shows none
+    and is kept as the game keeps it; and the bundle in a context with no `btoa` or `atob`
+    races the ghost the same. `reference-ghost.json` (`export-reference.mjs`) is a race against
+    a slower run's ghost for the kit's replay; the drift guard pins `main.js`'s hooks, `view.js`'s
+    material, model, place, tag and distances, `index.js`'s pill, the shelf's choice and the
+    app's drawing of them.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -1131,7 +1157,11 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   the kerb and the wall of the reference drive's opening as the same clips Node hears and
   three signs going over as the rendered knock, read the game's credits from the slice (every
   link an address the system takes), and time a race tick with 1, 3 and 7
-  rivals (also with the JIT off). The scenery's tests read the captured pack: every prop it
+  rivals (also with the JIT off). The ghost's tests (GhostTests) race the reference ghost race
+  under JavaScriptCore against Node's (the ghost's car every tenth tick to 1e-9, its tag and
+  line, the faster run kept byte for byte), read the shelf's choice as the game reads it, blend
+  and stand the car as the game does, read its model from the scene, and run the loop with the
+  ghost on and with "No ghost". The scenery's tests read the captured pack: every prop it
   holds, lifted out, is all of its triangles and only the corners they use, about its foot; a
   prop's pieces are its mesh's own corners in order, and the mesh keeps every other triangle
   when one prop and then another goes; a new drive stands them up; a knocked prop turns as the
@@ -1437,6 +1467,12 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   the flashes on Node's calls; the splash's mirror matched the view's draw. With the JIT off a
   tick among traffic and people took 19.9 ms median (29.1 on Marina Blvd), a race with three
   rivals 14.5 ms. macos-15-intel and the Apple silicon jobs were cancelled without a runner.
+- Commit f8675f5 (the grind), 14:41 to 15:06 UTC on Dec 16: the macos-26-intel Mac compiled it
+  first time and ran the kit's 152 tests (4 skipped) with no failure, the two fixed in it among
+  them; the type-check passed. The seawall grind matched Node's (from call 92, 264 ticks over
+  three loops, 37 knocks). With the JIT off on that slower Mac a tick among traffic and people
+  took 22.6 ms median (34.4 on Marina Blvd), a race with three rivals 14.1 ms. macos-15-intel
+  and the Apple silicon jobs were cancelled without a runner.
 - The older Mac results below are from the course as it was cut at Pier 39.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
   VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped
@@ -1670,6 +1706,14 @@ The cloud cannot measure or judge these:
     concrete than for a car's panel or a streetcar's steel, change loops without a click or a
     jump in level, carry no audible repeat every 1.25 s, and fade within a third of a second
     when the cab comes off the wall. Say whether it is too loud beside the crash recordings.
+19. **The ghost** has never been seen. Race once, then again: from the count a pale blue
+    see-through sedan should stand on your own grid slot (where your last best run started),
+    leave at Go along your old line without a jerk at the display's rate, its tag "Your best ·
+    m:ss.hh" over it from 14 m away, and the pill under the race's status should read "Ghost
+    −1.2 s" in green when you lead it and "+" in red when you trail. Say whether the
+    see-through car reads well against the bay and the road in both eyes (RealityKit sorts
+    see-through things per entity, three.js per mesh), whether its tag is crisp, and turn
+    "Race the ghost of my best run" off to check no ghost comes in the next race.
 
 ## Street scenery from the running game
 
@@ -1793,7 +1837,10 @@ game's voice moves smoothly with the speed: its band can be up to about 9 % off 
 and its knock is one of four renders where the game throws the dice each time.
 The sign's knock is one of five rendered takes, so two signs struck at the same speed sound
 alike where the game varies each a little. The pavements' people walk beside the race only
-when asked (`-racePeople YES`), and there is no best-time ghost or leaderboard post. The turn line is read ten times a second with the rest of the dashboard, not
+when asked (`-racePeople YES`). Your best run's ghost is raced; the leaderboard's (the next
+driver ahead, the course leader) and posting a time to the board are not, as the game's opening
+race asks no board, and the tag's words are drawn in the system font on the device, not
+captured from the page. The turn line is read ten times a second with the rest of the dashboard, not
 every frame. The rival cars have
 no head or brake lights (the game lights none on its tiered rival cars either; only
 Moss's taxi and Dax's Riptide Spider, which the game draws as cabs, have lamps there), and a rival changes model at
