@@ -1123,6 +1123,14 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   image and its light were made (`sky:` line); the dome is 9 km out, and the next run also
   launches with `-skyRadius 900` and takes a picture (`sky-900`) to tell whether the far
   dome is cut off. The first picture now waits for the scene to load instead of 30 s.
+- Commits 70d45bc to d363530, 07:24 to 09:10 UTC on Dec 16 (the door's and the horn's sounds,
+  footsteps, the race's prize into the wallet, the cab's muffled contact sounds, the close-up
+  car models): both hosted Intel Macs compiled each first time and passed the kit's 123 to
+  127 tests, 3 skipped, with the type-check passing; no Apple silicon Mac was handed over in
+  that time (each simulator job dropped after 15 minutes in the queue).
+- Commit 6cc48fd (the rivals' tiers, their name tags and Moss's hard-top taxi), 09:20 to 09:41
+  UTC on Dec 16: both hosted Intel Macs compiled it first time; the kit's 129 tests pass on
+  both, 3 skipped, and the type-check passes. The simulator jobs were dropped again.
 - The older Mac results below are from the course as it was cut at Pier 39.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
   VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped
