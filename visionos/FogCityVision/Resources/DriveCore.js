@@ -13621,6 +13621,75 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
+	//#region waterfront/taxi-lighting/conditions.mjs
+	/** What each weather preset lights. Clear day: tail lamps off, the lenses show their daytime colour. */
+	var WEATHER_LAMPS = Object.freeze({
+		dusk: Object.freeze({
+			tail: 1,
+			head: 1,
+			sign: 1,
+			glow: 1,
+			spread: 1
+		}),
+		fog: Object.freeze({
+			tail: 1,
+			head: 1,
+			sign: 1,
+			glow: 1.15,
+			spread: 1.55
+		}),
+		clear: Object.freeze({
+			tail: 0,
+			head: .1,
+			sign: .16,
+			glow: .42,
+			spread: .8
+		})
+	});
+	function weatherLamps(id) {
+		return WEATHER_LAMPS[id] ?? WEATHER_LAMPS.dusk;
+	}
+	/**
+	* The weather the lamps were last set for. vehicle.js forwards cab.setWeather here, and the
+	* traffic fleet reads it each frame, so main.js needs no new call.
+	*/
+	var lampWeather = {
+		id: "dusk",
+		...WEATHER_LAMPS.dusk
+	};
+	/** Incandescent filament time constants (s): a brake lamp lights in about 0.1 s and fades in about 0.3 s. */
+	var RISE_S = .035;
+	var FALL_S = .1;
+	function filament(level, target, dt) {
+		if (!(dt > 0)) return level;
+		const tau = target > level ? RISE_S : FALL_S;
+		return target + (level - target) * Math.exp(-dt / tau);
+	}
+	/** Target levels for a moving street car (parked cars stay dark). */
+	function fleetTargets({ speed = 0, braking = false, weather = lampWeather }) {
+		const w = typeof weather === "string" ? weatherLamps(weather) : weather;
+		return {
+			tail: w.tail,
+			brake: braking || Math.abs(speed) < .2 ? 1 : 0,
+			head: w.head
+		};
+	}
+	Object.freeze({
+		tail: .42,
+		brake: 2.6,
+		chmsl: 2.4,
+		reverse: 2.4
+	});
+	var FLEET_EMISSIVE = Object.freeze({
+		tail: .32,
+		brake: 2.2,
+		head: 1.15
+	});
+	function stopTail(tail, brake, tailIntensity, brakeIntensity) {
+		const t = tail * tailIntensity;
+		return t + (brakeIntensity - t) * brake;
+	}
+	//#endregion
 	//#region waterfront/race/race-traffic.mjs
 	var RACE_TRAFFIC = Object.freeze({
 		/** A traffic car this near the course's centre line (m) counts as on it. */
@@ -25045,7 +25114,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 9;
+	var CORE_VERSION = 10;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -25293,8 +25362,33 @@ var FogCityDriveCore = (function(exports) {
 		edges: FLEET_TIER_EDGES_M,
 		hysteresis: FLEET_TIER_HYSTERESIS_M
 	});
-	/** A traffic car in trafficPacked(): its place in trafficInfo().cars, its tier, then its pose in POSE_FIELDS order. */
-	var TRAFFIC_HEAD = 2;
+	/**
+	* The weather the drive is shown in: the atmosphere preset export-scene.mjs writes the scene's sun,
+	* sky and water from. The web game sets its lamps for its weather (taxi-lighting/index.js
+	* setWeather: setLampWeather(id)); on a clear day the tail lamps are off and a stop lamp is lit
+	* only by the brake (conditions.mjs WEATHER_LAMPS).
+	*/
+	var DRIVE_WEATHER = "clear";
+	/**
+	* The moving cars' stop lamps as the game's view lights them (waterfront/traffic-view.js buildCar:
+	* every mesh whose material's name starts with `material` takes its own copy of it, glowing in
+	* `tail`; update: `lamps.update(v.braking, c.speed, dt)` for each car drawn; taxi-lighting/fleet.js
+	* adopt: the levels start at the weather's tail level with no brake, follow conditions.mjs
+	* fleetTargets through its filament, and the lens glows by stopTail). Mirrored because the view is
+	* browser code; the drift guard holds its lines. The levels and the filament are the game's own
+	* conditions.mjs. Not carried: the lens's moulded pattern and hot core (taxi-lighting/lens.js) and
+	* the soft flare round a lit lamp (glow.js).
+	*/
+	var TRAFFIC_LAMPS = Object.freeze({
+		material: "light_taillight",
+		tail: "#de180a"
+	});
+	/**
+	* A traffic car in trafficPacked(): its place in trafficInfo().cars, its tier and its stop lamps'
+	* glow (the lens's emissive intensity as the game sets it: 0 dark, FLEET_EMISSIVE.brake full), then
+	* its pose in POSE_FIELDS order.
+	*/
+	var TRAFFIC_HEAD = 3;
 	var NO_RACE = Object.freeze({
 		racePhase: RACE_PHASES.none,
 		goIn: -1,
@@ -25993,6 +26087,7 @@ var FogCityDriveCore = (function(exports) {
 			fleet?.keepOut([]);
 			stirred.clear();
 			traffic?.reset();
+			standLamps();
 			kept = keepOutLookup([]);
 			life?.keepOut([]);
 			standKerb();
@@ -26210,6 +26305,7 @@ var FogCityDriveCore = (function(exports) {
 			shoveKerb(contacts);
 			race?.impacts(contacts);
 			traffic?.update(contacts, car, tick + 1, [], race ? race.racers() : [], peopleNear);
+			stepLamps();
 			const heard = impacts.update({
 				before,
 				car,
@@ -26478,6 +26574,10 @@ var FogCityDriveCore = (function(exports) {
 					edges: [...TRAFFIC_VIEW.edges],
 					hysteresis: [...TRAFFIC_VIEW.hysteresis]
 				},
+				lamps: {
+					tail: TRAFFIC_LAMPS.tail,
+					full: FLEET_EMISSIVE.brake
+				},
 				cars: traffic.vehicles.map((v, i) => ({
 					id: v.id,
 					model: v.model.id,
@@ -26486,11 +26586,36 @@ var FogCityDriveCore = (function(exports) {
 				}))
 			};
 		}
+		const lampWeather = weatherLamps(DRIVE_WEATHER);
+		let lamps = [];
+		const standLamps = () => {
+			lamps = traffic ? traffic.vehicles.map(() => ({
+				tail: lampWeather.tail,
+				brake: 0
+			})) : [];
+		};
+		function stepLamps() {
+			if (!traffic) return;
+			traffic.vehicles.forEach((v, i) => {
+				const c = v.state;
+				if (!(Math.hypot(car.x - c.x, car.z - c.z) < TRAFFIC_VIEW.drawM) || v.taken) return;
+				const target = fleetTargets({
+					speed: c.speed,
+					braking: v.braking,
+					weather: lampWeather
+				}), level = lamps[i];
+				level.tail = filament(level.tail, target.tail, DT);
+				level.brake = filament(level.brake, target.brake, DT);
+			});
+		}
+		/** A car's stop lamp lens as the game lights it (fleet.js adopt update: `mat.emissiveIntensity = stopTail(...)`). */
+		const lampGlow = (i) => stopTail(lamps[i].tail, lamps[i].brake, FLEET_EMISSIVE.tail, FLEET_EMISSIVE.brake);
 		/**
 		* The traffic in sight after the last tick, as the game draws it (traffic-view.js update: a car
 		* within drawM of the player, placeVehicle on the ground with its rock, its tier by distance):
-		* for each such car its place in trafficInfo().cars, its tier, and its chassis in POSE_FIELDS
-		* order (the wheels' steer and the speed that turns them; no springs), one car after another.
+		* for each such car its place in trafficInfo().cars, its tier, its stop lamps' glow and its chassis
+		* in POSE_FIELDS order (the wheels' steer and the speed that turns them; no springs), one car
+		* after another.
 		* Once a tick: a car's tier is kept from call to call, as the view keeps it from frame to frame.
 		*/
 		const trafficTiers = [];
@@ -26502,7 +26627,7 @@ var FogCityDriveCore = (function(exports) {
 				if (!(distance < TRAFFIC_VIEW.drawM) || v.taken) return;
 				trafficTiers[i] = fleetTier(distance, trafficTiers[i]);
 				const p = parkedPose(v, c);
-				out.push(i, trafficTiers[i], p.x, p.y, p.z, p.heading, p.pitch, p.roll, 0, 0, 0, c.steer ?? 0, c.speed ?? 0, 1, 0, 0, 0, 0, 0);
+				out.push(i, trafficTiers[i], lampGlow(i), p.x, p.y, p.z, p.heading, p.pitch, p.roll, 0, 0, 0, c.steer ?? 0, c.speed ?? 0, 1, 0, 0, 0, 0, 0);
 			});
 			return out.map((n) => finite(n));
 		}
@@ -26583,7 +26708,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 9,
+				coreVersion: 10,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -26847,13 +26972,15 @@ var FogCityDriveCore = (function(exports) {
 			*/
 			kerb: () => JSON.stringify(core.kerbInfo()),
 			/**
-			* The moving traffic as JSON text ({ view: { drawM, edges, hysteresis }, cars: [{ id, model, paint,
-			* wheelRadius }] }; drive-core.mjs trafficInfo), or "null" when the drive has none.
+			* The moving traffic as JSON text ({ view: { drawM, edges, hysteresis }, lamps: { tail, full },
+			* cars: [{ id, model, paint, wheelRadius }] }; drive-core.mjs trafficInfo), or "null" when the
+			* drive has none.
 			*/
 			traffic: () => JSON.stringify(core.trafficInfo()),
 			/**
 			* The traffic in sight after the last tick (drive-core.mjs trafficPacked): for each car its place
-			* in traffic().cars, its tier (0 near, 1 middle, 2 far) and its chassis in POSE_FIELDS order.
+			* in traffic().cars, its tier (0 near, 1 middle, 2 far), its stop lamps' glow (0 dark to
+			* traffic().lamps.full) and its chassis in POSE_FIELDS order.
 			*/
 			trafficPoses: () => core.trafficPacked(),
 			/** The rivals between their last two ticks (alpha 0..1): POSE_FIELDS for each, one after another. */
@@ -26873,6 +27000,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	exports.CORE_VERSION = CORE_VERSION;
+	exports.DRIVE_WEATHER = DRIVE_WEATHER;
 	exports.FRAME_FIELDS = FRAME_FIELDS;
 	exports.HUM_CHORD = HUM_CHORD;
 	exports.KEYS = KEYS;
@@ -26883,6 +27011,7 @@ var FogCityDriveCore = (function(exports) {
 	exports.SLICE_FORMAT = SLICE_FORMAT;
 	exports.SLICE_FORMAT_VERSION = SLICE_FORMAT_VERSION;
 	exports.TRAFFIC_HEAD = TRAFFIC_HEAD;
+	exports.TRAFFIC_LAMPS = TRAFFIC_LAMPS;
 	exports.TRAFFIC_VIEW = TRAFFIC_VIEW;
 	exports.WAITS = WAITS;
 	exports.createBridge = createBridge;

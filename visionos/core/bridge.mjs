@@ -79,13 +79,15 @@ export function createBridge(sliceText, options = {}) {
      */
     kerb: () => JSON.stringify(core.kerbInfo()),
     /**
-     * The moving traffic as JSON text ({ view: { drawM, edges, hysteresis }, cars: [{ id, model, paint,
-     * wheelRadius }] }; drive-core.mjs trafficInfo), or "null" when the drive has none.
+     * The moving traffic as JSON text ({ view: { drawM, edges, hysteresis }, lamps: { tail, full },
+     * cars: [{ id, model, paint, wheelRadius }] }; drive-core.mjs trafficInfo), or "null" when the
+     * drive has none.
      */
     traffic: () => JSON.stringify(core.trafficInfo()),
     /**
      * The traffic in sight after the last tick (drive-core.mjs trafficPacked): for each car its place
-     * in traffic().cars, its tier (0 near, 1 middle, 2 far) and its chassis in POSE_FIELDS order.
+     * in traffic().cars, its tier (0 near, 1 middle, 2 far), its stop lamps' glow (0 dark to
+     * traffic().lamps.full) and its chassis in POSE_FIELDS order.
      */
     trafficPoses: () => core.trafficPacked(),
     /** The rivals between their last two ticks (alpha 0..1): POSE_FIELDS for each, one after another. */

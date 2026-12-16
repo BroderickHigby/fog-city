@@ -795,7 +795,7 @@ test('the traffic is still shown, tinted and turned as traffic-view.js does, and
     'if (!(distance < TRAFFIC_VIEW.drawM) || v.taken) return;',
     'trafficTiers[i] = fleetTier(distance, trafficTiers[i]);',
     'const p = parkedPose(v, c);',
-    'out.push(i, trafficTiers[i], p.x, p.y, p.z, p.heading, p.pitch, p.roll, 0, 0, 0, c.steer ?? 0, c.speed ?? 0, 1, 0, 0, 0, 0, 0);',
+    'out.push(i, trafficTiers[i], lampGlow(i), p.x, p.y, p.z, p.heading, p.pitch, p.roll, 0, 0, 0, c.steer ?? 0, c.speed ?? 0, 1, 0, 0, 0, 0, 0);',
   ].map((line) => core.indexOf(line));
   assert.ok(own[0] > 0 && own.every((at, i) => i === 0 || at > own[i - 1]), `drive-core.mjs trafficPacked: ${own.join(' ')}`);
   // (the view is given the game's own surface, and the cab's place to measure from)
@@ -942,4 +942,61 @@ test('the work zone\'s cones still stand, are met, struck, drawn and stood up ag
   for (const line of ['c.body.x = c.x = c.home.x;', 'c.body.z = c.z = c.home.z;', 'c.body.vx = c.body.vz = c.tilt = c.spin = 0;']) assert.ok(roadside.indexOf(line, reset) > reset && roadside.indexOf(line, reset) - reset < 260, line);
   assert.ok(core.includes('c.body.x = c.x = c.home.x;') && core.includes('c.body.z = c.z = c.home.z;') && core.includes('c.body.vx = c.body.vz = c.tilt = c.spin = c.turn = 0;'));
   assert.ok(core.includes('standCones();\n    if (view) { parkedView(true); kerbView(); coneView(); }'));
+});
+
+test('the moving cars\' stop lamps are still lit as traffic-view.js and taxi-lighting/fleet.js light them, for the weather the scene is exported in', async () => {
+  const { TRAFFIC_LAMPS, DRIVE_WEATHER, TRAFFIC_VIEW } = await import('../core/drive-core.mjs');
+  const { WEATHER_LAMPS, FLEET_EMISSIVE } = await import('../../waterfront/taxi-lighting/conditions.mjs');
+  const view = read('waterfront/traffic-view.js'), fleet = read('waterfront/taxi-lighting/fleet.js'), cab = read('waterfront/taxi-lighting/index.js');
+  const core = read('visionos/core/drive-core.mjs'), tool = read('visionos/tools/export-scene.mjs');
+  // -- which parts are lenses and the colour they glow in: buildCar's lines, in their order
+  const build = [
+    "if (o.material.name.startsWith('light_taillight')) {",
+    'o.material = o.material.clone();',
+    'o.material.emissive.setHex(0xde180a);',
+    'tail.push(o.material);',
+    'lamps: fleet.adopt(root, tail),',
+  ].map((line) => view.indexOf(line));
+  assert.ok(build.every((at, i) => at > 0 && (i === 0 || at > build[i - 1])), `traffic-view.js buildCar: ${build.join(' ')}`);
+  assert.equal(TRAFFIC_LAMPS.material, 'light_taillight');
+  assert.equal(parseInt(TRAFFIC_LAMPS.tail.slice(1), 16), 0xde180a);
+  for (const line of [
+    "tail: parts.map((q, i) => (model.materials[q.material]?.name?.startsWith(TRAFFIC_LAMPS.material) ? i : -1)).filter((i) => i >= 0),",
+    'tail: partsOf(model.nodes, (name) => name.startsWith(TRAFFIC_LAMPS.material)),',
+  ]) assert.ok(tool.includes(line), line);
+  // -- each drawn car's lamps a frame, by its brake flag and its speed, after it is found in sight
+  const update = ['root.visible = distance < 310 && !v.taken;', 'if (!root.visible) return;', 'lamps.update(v.braking, c.speed, dt);'].map((line) => view.indexOf(line));
+  assert.ok(update.every((at, i) => at > 0 && (i === 0 || at > update[i - 1])), `traffic-view.js update: ${update.join(' ')}`);
+  // -- the levels and the lens (fleet.js adopt), in their order
+  const adopt = [
+    'level: { tail: lampWeather.tail, brake: 0 },',
+    'update(braking, speed, dt) {',
+    'const target = fleetTargets({ speed, braking, weather: lampWeather });',
+    'car.level.tail = filament(car.level.tail, target.tail, step);',
+    'car.level.brake = filament(car.level.brake, target.brake, step);',
+    'const e = stopTail(car.level.tail, car.level.brake, FLEET_EMISSIVE.tail, FLEET_EMISSIVE.brake);',
+    'mat.emissiveIntensity = e;',
+  ].map((line) => fleet.indexOf(line));
+  assert.ok(adopt.every((at, i) => at > 0 && (i === 0 || at > adopt[i - 1])), `fleet.js adopt: ${adopt.join(' ')}`);
+  const mine = [
+    'const lampWeather = weatherLamps(DRIVE_WEATHER);',
+    'const standLamps = () => { lamps = traffic ? traffic.vehicles.map(() => ({ tail: lampWeather.tail, brake: 0 })) : []; };',
+    'function stepLamps() {',
+    'if (!(Math.hypot(car.x - c.x, car.z - c.z) < TRAFFIC_VIEW.drawM) || v.taken) return;',
+    'const target = fleetTargets({ speed: c.speed, braking: v.braking, weather: lampWeather }), level = lamps[i];',
+    'level.tail = filament(level.tail, target.tail, DT);',
+    'level.brake = filament(level.brake, target.brake, DT);',
+    'const lampGlow = (i) => stopTail(lamps[i].tail, lamps[i].brake, FLEET_EMISSIVE.tail, FLEET_EMISSIVE.brake);',
+  ].map((line) => core.indexOf(line));
+  assert.ok(mine.every((at, i) => at > 0 && (i === 0 || at > mine[i - 1])), `the core's lamps (${mine})`);
+  assert.equal(TRAFFIC_VIEW.drawM, 310);
+  // (the lamps after the traffic moved, as the game's frame draws after its ticks; dark again on a new drive)
+  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, [], race ? race.racers() : [], peopleNear);\n    // (traffic-view.js update: each drawn car\'s lamps, after the cars moved)\n    stepLamps();'));
+  assert.ok(core.includes('traffic?.reset();\n    standLamps();'));
+  assert.ok(core.includes('lamps: { tail: TRAFFIC_LAMPS.tail, full: FLEET_EMISSIVE.brake },'));
+  // -- the weather: the game sets its lamps for the weather it shows, and the scene is exported in DRIVE_WEATHER
+  assert.ok(cab.includes('const w = setLampWeather(id);'));
+  assert.ok(Object.hasOwn(WEATHER_LAMPS, DRIVE_WEATHER), `conditions.mjs has no lamps for ${DRIVE_WEATHER}`);
+  assert.ok(tool.includes('const preset = PRESETS[DRIVE_WEATHER];') && tool.includes("weather: DRIVE_WEATHER, source: 'waterfront/art/presets.js',"));
+  assert.ok(FLEET_EMISSIVE.brake > FLEET_EMISSIVE.tail && FLEET_EMISSIVE.tail > 0);
 });

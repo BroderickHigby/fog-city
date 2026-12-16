@@ -36,6 +36,7 @@ import { sportsVehicles, streetVariant } from '../../waterfront/street-vehicles.
 import { parkedTint } from '../../waterfront/sports-cars.mjs';
 import { STREET_COLORS } from '../../waterfront/fleet-colors.mjs';
 import { fleetTier, FLEET_TIER_EDGES_M, FLEET_TIER_HYSTERESIS_M } from '../../waterfront/fleet-tiers.mjs';
+import { FLEET_EMISSIVE, fleetTargets, filament, stopTail, weatherLamps } from '../../waterfront/taxi-lighting/conditions.mjs';
 import { courseKeepOut } from '../../waterfront/race/race-traffic.mjs';
 import { createKerbCars, kerbHeading } from '../../waterfront/street-life/kerb-cars.mjs';
 import { kerbFree, LANE_SIDE_M } from '../../waterfront/fare-kerb.mjs';
@@ -60,7 +61,7 @@ import { restoreWorld, checkSlice } from './slice-world.mjs';
 import { restoreTraffic } from './slice-traffic.mjs';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 
-export const CORE_VERSION = 9;
+export const CORE_VERSION = 10;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -246,8 +247,30 @@ export const WAITS = Object.freeze({ signal: 1, stop: 2, traffic: 3 });
  * holds its lines.
  */
 export const TRAFFIC_VIEW = Object.freeze({ drawM: 310, edges: FLEET_TIER_EDGES_M, hysteresis: FLEET_TIER_HYSTERESIS_M });
-/** A traffic car in trafficPacked(): its place in trafficInfo().cars, its tier, then its pose in POSE_FIELDS order. */
-export const TRAFFIC_HEAD = 2;
+/**
+ * The weather the drive is shown in: the atmosphere preset export-scene.mjs writes the scene's sun,
+ * sky and water from. The web game sets its lamps for its weather (taxi-lighting/index.js
+ * setWeather: setLampWeather(id)); on a clear day the tail lamps are off and a stop lamp is lit
+ * only by the brake (conditions.mjs WEATHER_LAMPS).
+ */
+export const DRIVE_WEATHER = 'clear';
+/**
+ * The moving cars' stop lamps as the game's view lights them (waterfront/traffic-view.js buildCar:
+ * every mesh whose material's name starts with `material` takes its own copy of it, glowing in
+ * `tail`; update: `lamps.update(v.braking, c.speed, dt)` for each car drawn; taxi-lighting/fleet.js
+ * adopt: the levels start at the weather's tail level with no brake, follow conditions.mjs
+ * fleetTargets through its filament, and the lens glows by stopTail). Mirrored because the view is
+ * browser code; the drift guard holds its lines. The levels and the filament are the game's own
+ * conditions.mjs. Not carried: the lens's moulded pattern and hot core (taxi-lighting/lens.js) and
+ * the soft flare round a lit lamp (glow.js).
+ */
+export const TRAFFIC_LAMPS = Object.freeze({ material: 'light_taillight', tail: '#de180a' });
+/**
+ * A traffic car in trafficPacked(): its place in trafficInfo().cars, its tier and its stop lamps'
+ * glow (the lens's emissive intensity as the game sets it: 0 dark, FLEET_EMISSIVE.brake full), then
+ * its pose in POSE_FIELDS order.
+ */
+export const TRAFFIC_HEAD = 3;
 const NO_RACE = Object.freeze({ racePhase: RACE_PHASES.none, goIn: -1, chimes: 0, raceClock: 0, place: 0, fieldSize: 0, gapAhead: -1, gapBehind: -1,
   boost: 0, pips: 0, boostFiring: 0, drifting: 0, slip: 0, gate: 0, cellsReady: 0, rewardCents: 0, raceGrace: 0, nextArrow: -1, arrowsOn: 0 });
 /** Flat pavement under every wheel (the game's headless race: race/field-race.mjs ROAD). */
@@ -738,6 +761,7 @@ export function createDriveCore(source, options = {}) {
     stirred.clear();
     // (the traffic starts on its own streets again: main.js traffic.reset)
     traffic?.reset();
+    standLamps();
     // (and the neighbourhood's kerb cars; index.js keepOut)
     kept = keepOutLookup([]);
     life?.keepOut([]);
@@ -910,6 +934,8 @@ export function createDriveCore(source, options = {}) {
     // step. In a race it gives way to the field's cars as to the player's: race-traffic.mjs
     // yieldToRacers hands them to traffic.update as its `others`.)
     traffic?.update(contacts, car, tick + 1, [], race ? race.racers() : [], peopleNear);
+    // (traffic-view.js update: each drawn car's lamps, after the cars moved)
+    stepLamps();
     // (main.js step: streetAudio.contact, heard from inside the cab)
     const heard = impacts.update({ before, car, prevSusp: previousSuspension, susp: suspension, contacts, obstacles, viewer: null, inCar: true });
     for (const event of heard.events) events.push(contactSound(event));
@@ -1097,14 +1123,36 @@ export function createDriveCore(source, options = {}) {
     if (!traffic) return null;
     return {
       view: { drawM: TRAFFIC_VIEW.drawM, edges: [...TRAFFIC_VIEW.edges], hysteresis: [...TRAFFIC_VIEW.hysteresis] },
+      // (the stop lamps: the lit lens's colour and its glow at full brake, the game's FLEET_EMISSIVE.brake)
+      lamps: { tail: TRAFFIC_LAMPS.tail, full: FLEET_EMISSIVE.brake },
       cars: traffic.vehicles.map((v, i) => ({ id: v.id, model: v.model.id, paint: v.paint ?? STREET_COLORS[i % STREET_COLORS.length], wheelRadius: v.model.wheelRadiusM })),
     };
   }
+  // The stop lamps of the cars in sight, a tick at a time as the game's view steps them a frame at
+  // a time (the filament's curve is the same sampled either way): lit while the car brakes
+  // (traffic.mjs `v.braking`) or stands (conditions.mjs HOLD_SPEED), through the filament's rise
+  // and fall. A car out of sight keeps its levels, as the game's hidden car does.
+  const lampWeather = weatherLamps(DRIVE_WEATHER);
+  let lamps = [];
+  const standLamps = () => { lamps = traffic ? traffic.vehicles.map(() => ({ tail: lampWeather.tail, brake: 0 })) : []; };
+  function stepLamps() {
+    if (!traffic) return;
+    traffic.vehicles.forEach((v, i) => {
+      const c = v.state;
+      if (!(Math.hypot(car.x - c.x, car.z - c.z) < TRAFFIC_VIEW.drawM) || v.taken) return;
+      const target = fleetTargets({ speed: c.speed, braking: v.braking, weather: lampWeather }), level = lamps[i];
+      level.tail = filament(level.tail, target.tail, DT);
+      level.brake = filament(level.brake, target.brake, DT);
+    });
+  }
+  /** A car's stop lamp lens as the game lights it (fleet.js adopt update: `mat.emissiveIntensity = stopTail(...)`). */
+  const lampGlow = (i) => stopTail(lamps[i].tail, lamps[i].brake, FLEET_EMISSIVE.tail, FLEET_EMISSIVE.brake);
   /**
    * The traffic in sight after the last tick, as the game draws it (traffic-view.js update: a car
    * within drawM of the player, placeVehicle on the ground with its rock, its tier by distance):
-   * for each such car its place in trafficInfo().cars, its tier, and its chassis in POSE_FIELDS
-   * order (the wheels' steer and the speed that turns them; no springs), one car after another.
+   * for each such car its place in trafficInfo().cars, its tier, its stop lamps' glow and its chassis
+   * in POSE_FIELDS order (the wheels' steer and the speed that turns them; no springs), one car
+   * after another.
    * Once a tick: a car's tier is kept from call to call, as the view keeps it from frame to frame.
    */
   const trafficTiers = [];
@@ -1116,7 +1164,7 @@ export function createDriveCore(source, options = {}) {
       if (!(distance < TRAFFIC_VIEW.drawM) || v.taken) return;
       trafficTiers[i] = fleetTier(distance, trafficTiers[i]);
       const p = parkedPose(v, c);
-      out.push(i, trafficTiers[i], p.x, p.y, p.z, p.heading, p.pitch, p.roll, 0, 0, 0, c.steer ?? 0, c.speed ?? 0, 1, 0, 0, 0, 0, 0);
+      out.push(i, trafficTiers[i], lampGlow(i), p.x, p.y, p.z, p.heading, p.pitch, p.roll, 0, 0, 0, c.steer ?? 0, c.speed ?? 0, 1, 0, 0, 0, 0, 0);
     });
     return out.map((n) => finite(n));
   }

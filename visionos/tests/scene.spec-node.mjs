@@ -474,7 +474,7 @@ test("the parked cars' models are the game's fleet at its middle and far tiers, 
 });
 
 test("the traffic's cars are the game's fleet: each family's middle file with its wheels to turn and its paint to take a car's colour, and the far car of the parked fleet", async () => {
-  const { createDriveCore, TRAFFIC_VIEW } = await import('../core/drive-core.mjs');
+  const { createDriveCore, TRAFFIC_VIEW, TRAFFIC_HEAD, TRAFFIC_LAMPS, POSE_FIELDS, DRIVE_WEATHER } = await import('../core/drive-core.mjs');
   const { PARKED_MODELS } = await import('../tools/export-scene.mjs');
   const { FLEET_TIER_FILES } = await import('../../waterfront/fleet-tiers.mjs');
   const { streetModel } = await import('../../waterfront/street-vehicles.mjs');
@@ -513,6 +513,13 @@ test("the traffic's cars are the game's fleet: each family's middle file with it
     assert.deepEqual(entry.mid.paint, painted);
     assert.ok(painted.length >= 1);
     for (const m of mesh.header.materials.filter((it) => it.name === 'paint')) { assert.deepEqual(m.base, [1, 1, 1, 1]); assert.equal(m.clearcoatRoughness, 0.08); }
+    // (the stop lamps: every part of the fleet's `light_taillight`, a node of its own, dark in the file: the drive says when it glows)
+    const lenses = [];
+    for (const n of mesh.header.nodes) n.parts.forEach((q, part) => { if (mesh.header.materials[q.material].name.startsWith(TRAFFIC_LAMPS.material)) lenses.push({ node: n.name, part }); });
+    assert.deepEqual(entry.mid.tail, lenses);
+    assert.ok(lenses.length >= 1, `${id} has a stop lamp lens`);
+    for (const { node } of lenses) assert.equal(mesh.header.nodes.filter((n) => n.name === node).length, 1, `${id}: one ${node}`);
+    for (const m of mesh.header.materials.filter((it) => it.name.startsWith(TRAFFIC_LAMPS.material))) assert.deepEqual(m.emissive, [0, 0, 0]);
     // -- the far tier: the whole far car the parked fleet draws (its own middle car where the family has no far file)
     const far = PARKED_MODELS.sources(id).far;
     assert.equal(entry.far.source, far);
@@ -526,12 +533,20 @@ test("the traffic's cars are the game's fleet: each family's middle file with it
       assert.equal(node, whole.header.nodes[0].name);
       assert.equal(whole.header.materials[whole.header.nodes[0].parts[part].material].name, 'paint');
     }
+    // (its lenses where the far file has them: the lightest far cars have no lamps of their own, as in the game)
+    const farLenses = [];
+    whole.header.nodes[0].parts.forEach((q, part) => { if (whole.header.materials[q.material].name.startsWith(TRAFFIC_LAMPS.material)) farLenses.push({ node: whole.header.nodes[0].name, part }); });
+    assert.deepEqual(entry.far.tail, farLenses);
     const shared = fresh.scene.parked.models[id];
     if (shared) assert.equal(entry.far.file, shared.far.file, 'the parked fleet\'s own far file');
+    // (the parked cars' own record is as it was: a parked car's lamps stay dark)
+    if (shared) assert.deepEqual(Object.keys(shared.far), ['file', 'source', 'triangles', 'paint']);
     assert.ok(entry.mid.triangles > 3000 && entry.mid.triangles < 9000 && entry.far.triangles <= entry.mid.triangles);
   }
   // The draw load: the most the traffic in sight asks for at once along the assisted drive.
-  const core = createDriveCore(sliceText, { traffic: true });
+  const core = createDriveCore(sliceText, { traffic: true }), width = TRAFFIC_HEAD + POSE_FIELDS.length;
+  // (the lamps are set for the weather the scene's sun and sky are exported in)
+  assert.equal(fresh.scene.atmosphere.weather, DRIVE_WEATHER);
   let most = 0, cars = 0;
   for (let tick = 0; tick < 60 * 500; tick++) {
     const frame = core.stepAssist({ gas: 1 });
@@ -539,8 +554,8 @@ test("the traffic's cars are the game's fleet: each family's middle file with it
     if (tick % 30) continue;
     const poses = core.trafficPacked();
     let triangles = 0;
-    for (let k = 0; k < poses.length; k += 19) triangles += traffic.models[info.cars[poses[k]].model][poses[k + 1] === 2 ? 'far' : 'mid'].triangles;
-    if (triangles > most) { most = triangles; cars = poses.length / 19; }
+    for (let k = 0; k < poses.length; k += width) triangles += traffic.models[info.cars[poses[k]].model][poses[k + 1] === 2 ? 'far' : 'mid'].triangles;
+    if (triangles > most) { most = triangles; cars = poses.length / width; }
     if (frame.finished) break;
   }
   console.log(`# traffic: ${files} families' files; at most ${most} triangles at once (${cars} cars in sight)`);

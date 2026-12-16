@@ -225,7 +225,8 @@ public struct SceneManifest: Decodable {
     /// The moving traffic's models (export-scene.mjs): for each of the game's car families in the
     /// traffic, the family's middle model with its nodes kept, so that its wheels turn and its
     /// paint parts take each car's colour, and the far model the parked fleet draws. As for the
-    /// parked cars, the game's close-up model is not carried, nor the lamps it lights on them.
+    /// parked cars, the game's close-up model is not carried. `tail`: the stop lamps' lenses,
+    /// which the game lights while a car brakes or stands (TrafficCar.lamp says how brightly).
     public struct Traffic: Decodable {
         /// A part that is paint: the node's name in the file, and the part's place in that node.
         public struct Paint: Decodable, Equatable {
@@ -237,6 +238,9 @@ public struct SceneManifest: Decodable {
             public var source: String
             public var triangles: Int
             public var paint: [Paint]
+            /// The parts that are stop lamp lenses (the game's `light_taillight` material); none in
+            /// the lightest far models, which have no lamps of their own.
+            public var tail: [Paint]?
             /// The wheels to turn, by their nodes (none in a far model: it is one mesh).
             public var wheels: [Cab.Wheel]
         }

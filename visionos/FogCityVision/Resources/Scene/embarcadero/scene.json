@@ -17402,6 +17402,12 @@
        "part": 0
       }
      ],
+     "tail": [
+      {
+       "node": "body_light_taillight",
+       "part": 0
+      }
+     ],
      "wheels": [
       {
        "node": "wheel_FL",
@@ -17435,6 +17441,7 @@
        "part": 0
       }
      ],
+     "tail": [],
      "wheels": []
     }
    },
@@ -17450,6 +17457,12 @@
       },
       {
        "node": "nose",
+       "part": 0
+      }
+     ],
+     "tail": [
+      {
+       "node": "body_light_taillight",
        "part": 0
       }
      ],
@@ -17486,6 +17499,7 @@
        "part": 0
       }
      ],
+     "tail": [],
      "wheels": []
     }
    },
@@ -17497,6 +17511,12 @@
      "paint": [
       {
        "node": "body_paint",
+       "part": 0
+      }
+     ],
+     "tail": [
+      {
+       "node": "body_light_taillight",
        "part": 0
       }
      ],
@@ -17533,6 +17553,7 @@
        "part": 0
       }
      ],
+     "tail": [],
      "wheels": []
     }
    },
@@ -17544,6 +17565,12 @@
      "paint": [
       {
        "node": "body_paint",
+       "part": 0
+      }
+     ],
+     "tail": [
+      {
+       "node": "body_light_taillight",
        "part": 0
       }
      ],
@@ -17580,6 +17607,7 @@
        "part": 0
       }
      ],
+     "tail": [],
      "wheels": []
     }
    },
@@ -17591,6 +17619,12 @@
      "paint": [
       {
        "node": "body_paint",
+       "part": 0
+      }
+     ],
+     "tail": [
+      {
+       "node": "body_light_taillight",
        "part": 0
       }
      ],
@@ -17627,6 +17661,7 @@
        "part": 0
       }
      ],
+     "tail": [],
      "wheels": []
     }
    },
@@ -17638,6 +17673,12 @@
      "paint": [
       {
        "node": "body_paint",
+       "part": 0
+      }
+     ],
+     "tail": [
+      {
+       "node": "body_light_taillight",
        "part": 0
       }
      ],
@@ -17674,6 +17715,12 @@
        "part": 6
       }
      ],
+     "tail": [
+      {
+       "node": "model",
+       "part": 4
+      }
+     ],
      "wheels": []
     }
    },
@@ -17685,6 +17732,12 @@
      "paint": [
       {
        "node": "body_paint",
+       "part": 0
+      }
+     ],
+     "tail": [
+      {
+       "node": "body_light_taillight",
        "part": 0
       }
      ],
@@ -17721,6 +17774,7 @@
        "part": 0
       }
      ],
+     "tail": [],
      "wheels": []
     }
    },
@@ -17732,6 +17786,12 @@
      "paint": [
       {
        "node": "body_paint",
+       "part": 0
+      }
+     ],
+     "tail": [
+      {
+       "node": "body_light_taillight",
        "part": 0
       }
      ],
@@ -17768,6 +17828,12 @@
        "part": 6
       }
      ],
+     "tail": [
+      {
+       "node": "model",
+       "part": 4
+      }
+     ],
      "wheels": []
     }
    },
@@ -17779,6 +17845,12 @@
      "paint": [
       {
        "node": "body_paint",
+       "part": 0
+      }
+     ],
+     "tail": [
+      {
+       "node": "body_light_taillight",
        "part": 0
       }
      ],
@@ -17815,6 +17887,7 @@
        "part": 0
       }
      ],
+     "tail": [],
      "wheels": []
     }
    }

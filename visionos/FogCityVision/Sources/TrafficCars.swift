@@ -9,20 +9,27 @@ import FogCityDriveKit
 /// waterfront/traffic-view.js draws it; the kit mixes the poses between two ticks), and the models
 /// are the game's fleet files as export-scene.mjs wrote them. This only draws: a car's model is
 /// made the first time the car comes into sight at that tier, in the car's own paint, its wheels
-/// turning by the way it goes and its front pair pointing as it steers.
-/// The web game also lights each car's lamps (its brake lights, its headlights at dusk); not here yet.
+/// turning by the way it goes and its front pair pointing as it steers, its stop lamps' lenses
+/// glowing as brightly as the drive says (the game's own lamp rule: lit while a car brakes or
+/// stands). The web game's lens pattern and the soft flare it draws round a lit lamp are not here,
+/// nor its headlights (a tenth lit on the game's clear afternoon, which this drive is).
 @MainActor
 final class TrafficCars {
     /// One file of the scene: a car family's model at one distance tier, as the tree its file holds.
     private struct Prototype {
         let tree: Entity
         let paint: [SceneManifest.Traffic.Paint]
+        let tail: [SceneManifest.Traffic.Paint]
         let wheels: [SceneManifest.Cab.Wheel]
     }
-    /// A car's model at one tier, and its wheels as they rest in it.
+    /// A car's model at one tier, its wheels as they rest in it, and its stop lamps' lenses: each
+    /// a part of a node, with the part's material as the file has it (the lamp dark).
     private struct Body {
         let entity: Entity
         let wheels: [(entity: Entity, rest: Transform, steer: Bool)]
+        let lenses: [(node: ModelEntity, part: Int, dark: PhysicallyBasedMaterial)]
+        /// The glow its lenses show now (TrafficLamps.shown).
+        var glow = 0.0
     }
     private struct Car {
         /// Placed where the chassis is; the tiers' models are under it.
@@ -44,6 +51,9 @@ final class TrafficCars {
     private var inSight: Set<Int> = []
     private var wheels: TrafficWheels
     private let light: (Entity) -> Void
+    /// A lit lens's colour (the game's, sRGB-encoded as a UIColor takes it) and the glow at full brake.
+    private let lampColour: UIColor
+    private let lampFull: Double
 
     var count: Int { info.cars.count }
     var files: Int { prototypes.count }
@@ -56,6 +66,10 @@ final class TrafficCars {
         models = scene.models
         wheels = TrafficWheels(info)
         self.light = light
+        // (a drive that says nothing of lamps lights none: TrafficLamps.shown stays dark while `full` is 0)
+        let c = ParkedPaint.tint(info.lamps?.tail ?? "#000000")
+        lampColour = UIColor(red: CGFloat(c.x), green: CGFloat(c.y), blue: CGFloat(c.z), alpha: 1)
+        lampFull = info.lamps?.full ?? 0
         root.name = "traffic"
         let builder = FCMeshBuilder()
         for family in Set(info.cars.map(\.model)).sorted() {
@@ -68,7 +82,7 @@ final class TrafficCars {
                     let file = try FCMeshFile(contentsOf: dir.appendingPathComponent(tier.file))
                     let tree = try builder.entity(for: file, name: tier.file)
                     tree.forEachModel { $0.components.set(GroundingShadowComponent(castsShadow: true)) }
-                    prototypes[tier.file] = Prototype(tree: tree, paint: tier.paint, wheels: tier.wheels)
+                    prototypes[tier.file] = Prototype(tree: tree, paint: tier.paint, tail: tier.tail ?? [], wheels: tier.wheels)
                 } catch {
                     say("could not load the traffic car model \(tier.file): \(error)")
                 }
@@ -96,6 +110,12 @@ final class TrafficCars {
                 t.rotation = wheel.steer ? yaw * wheel.rest.rotation * roll : wheel.rest.rotation * roll
                 wheel.entity.transform = t
             }
+            // (traffic-view.js update: lamps.update, the lens glowing by the car's brake)
+            let glow = TrafficLamps.shown(body.glow, now: car.lamp, full: lampFull)
+            if glow != body.glow {
+                glowLenses(body, glow)
+                cars[car.index]?.bodies[file]?.glow = glow
+            }
         }
         for i in inSight.subtracting(seen) { cars[i]?.root.isEnabled = false }
         inSight = seen
@@ -116,7 +136,14 @@ final class TrafficCars {
             for w in prototype.wheels {
                 if let e = entity.findEntity(named: w.node) { turning.append((entity: e, rest: e.transform, steer: w.steer)) }
             }
-            car.bodies[file] = Body(entity: entity, wheels: turning)
+            var lenses: [(node: ModelEntity, part: Int, dark: PhysicallyBasedMaterial)] = []
+            for spot in prototype.tail {
+                if let node = entity.findEntity(named: spot.node) as? ModelEntity, let materials = node.model?.materials,
+                   spot.part >= 0, spot.part < materials.count, let dark = materials[spot.part] as? PhysicallyBasedMaterial {
+                    lenses.append((node: node, part: spot.part, dark: dark))
+                }
+            }
+            car.bodies[file] = Body(entity: entity, wheels: turning, lenses: lenses)
         }
         if let body = car.bodies[file], car.file != file {
             if let old = car.file { car.bodies[old]?.entity.isEnabled = false }
@@ -126,6 +153,23 @@ final class TrafficCars {
         guard car.file != nil else { return false }
         if !car.root.isEnabled { car.root.isEnabled = true }
         return true
+    }
+
+    /// A body's stop lamp lenses at `glow` (traffic-view.js buildCar and fleet.js: each lens its
+    /// own material, glowing in the lamp's colour by `emissiveIntensity`; dark, the file's own).
+    private func glowLenses(_ body: Body, _ glow: Double) {
+        for lens in body.lenses {
+            guard var component = lens.node.model, lens.part < component.materials.count else { continue }
+            if glow > 0 {
+                var lit = lens.dark
+                lit.emissiveColor = .init(color: lampColour)
+                lit.emissiveIntensity = Float(glow)
+                component.materials[lens.part] = lit
+            } else {
+                component.materials[lens.part] = lens.dark
+            }
+            lens.node.model = component
+        }
     }
 
     private func makeRoot(_ i: Int) -> Entity {

@@ -29,7 +29,7 @@ import { meshGroundHeight, heightOnField } from '../../src/sim/world.ts';
 import { loadWorld } from '../../waterfront/world.mjs';
 import { buildMarkingMeshes, decodeJunction } from '../../src/render/street-markings.ts';
 import { curbGeometry, CURB_COLORS } from '../../waterfront/curbs.mjs';
-import { createDriveCore, CONTACT_CLIPS, SYNTH_CLIPS, CONES } from '../core/drive-core.mjs';
+import { createDriveCore, CONTACT_CLIPS, SYNTH_CLIPS, CONES, DRIVE_WEATHER, TRAFFIC_LAMPS } from '../core/drive-core.mjs';
 import { addRoadMarkings } from '../../waterfront/markings.js';
 import { clipStripes } from '../../waterfront/embarcadero/markings.js';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
@@ -949,6 +949,8 @@ export async function exportScene(id = 'embarcadero') {
       file, source, node: model.nodes[0].name, triangles: parts.reduce((t, q) => t + q.indices.length / 3, 0),
       // (the parts that take a car's tint: the node's parts whose material is the fleet's `paint`)
       paint: parts.map((q, i) => (model.materials[q.material]?.name === 'paint' ? i : -1)).filter((i) => i >= 0),
+      // (the stop lamps' lenses, which the moving traffic lights: traffic-view.js buildCar's test of the material's name)
+      tail: parts.map((q, i) => (model.materials[q.material]?.name?.startsWith(TRAFFIC_LAMPS.material) ? i : -1)).filter((i) => i >= 0),
     });
     return made.get(source);
   }
@@ -956,7 +958,7 @@ export async function exportScene(id = 'embarcadero') {
     const models = {};
     for (const id of [...new Set(fleet.cars.map((c) => c.model))].sort()) {
       const sources = PARKED_MODELS.sources(id), entry = {};
-      for (const tier of ['mid', 'far']) { const { node, ...whole } = await wholeCar(sources[tier]); entry[tier] = whole; }
+      for (const tier of ['mid', 'far']) { const { node, tail, ...whole } = await wholeCar(sources[tier]); entry[tier] = whole; }
       models[id] = entry;
     }
     parked = { cars: fleet.cars.length, view: fleet.view, models };
@@ -965,8 +967,10 @@ export async function exportScene(id = 'embarcadero') {
   // its family's tiers with the car's own paint (waterfront/traffic-view.js buildCar: fleetPaint in
   // `v.paint`) and turns its wheels. Here the middle tier is the family's own file with its wheels
   // kept as nodes, as the rivals' cars, its paint white under each car's colour; the far tier is
-  // the whole far car the parked fleet draws. The near files are left out, as for the parked cars,
-  // and so are the lamps the game lights on them.
+  // the whole far car the parked fleet draws. The near files are left out, as for the parked cars.
+  // `tail`: the stop lamps' lenses, which the game lights while a car brakes or stands (buildCar:
+  // the meshes whose material's name starts `light_taillight`, in every tier that has them; the
+  // lightest far files have none). How bright is the drive's (trafficPacked).
   let trafficView = null;
   const moving = createDriveCore(slice, { traffic: true }).trafficInfo();
   if (moving) {
@@ -982,17 +986,21 @@ export async function exportScene(id = 'embarcadero') {
       }
       const file = `traffic-${id}.fcm`;
       files.set(file, writeFCMesh({ ...model, meta: { kind: 'traffic', source: sources.mid } }));
-      const paintOf = (nodes) => nodes.flatMap((n) => n.parts.map((q, part) => (model.materials[q.material]?.name === 'paint' ? { node: n.name, part } : null)).filter(Boolean));
+      const partsOf = (nodes, is) => nodes.flatMap((n) => n.parts.map((q, part) => (is(model.materials[q.material]?.name ?? '') ? { node: n.name, part } : null)).filter(Boolean));
+      const paintOf = (nodes) => partsOf(nodes, (name) => name === 'paint');
       const far = await wholeCar(sources.far);
       models[id] = {
         mid: {
           file, source: sources.mid, triangles: model.nodes.reduce((sum, n) => sum + n.parts.reduce((t, q) => t + q.indices.length / 3, 0), 0),
           paint: paintOf(model.nodes),
+          tail: partsOf(model.nodes, (name) => name.startsWith(TRAFFIC_LAMPS.material)),
           wheels: model.nodes.filter((n) => /^wheel_[FR][LR]$/.test(n.name)).map((n) => ({ node: n.name, radius: round(n.matrix[13], 4), steer: /^wheel_F/.test(n.name) })),
         },
-        far: { file: far.file, source: far.source, triangles: far.triangles, paint: far.paint.map((part) => ({ node: far.node, part })), wheels: [] },
+        far: { file: far.file, source: far.source, triangles: far.triangles, paint: far.paint.map((part) => ({ node: far.node, part })),
+          tail: far.tail.map((part) => ({ node: far.node, part })), wheels: [] },
       };
       if (!models[id].mid.paint.length || models[id].mid.wheels.length !== 4) throw Error(`the traffic's ${id} has no paint or not four wheels`);
+      if (!models[id].mid.tail.length) throw Error(`the traffic's ${id} has no stop lamp lens`);
     }
     trafficView = { cars: moving.cars.length, view: moving.view, models };
   }
@@ -1062,7 +1070,7 @@ export async function exportScene(id = 'embarcadero') {
   // Street props (the core's obstacles, which it may topple) on the game's ground
   const world = restoreWorld(slice);
   const props = slice.props.map((p) => ({ id: p.id, kind: p.kind, x: p.x, y: round(meshGroundHeight(world, p.x, p.z) ?? 0, 3), z: p.z, ...(p.height ? { height: p.height } : {}) }));
-  const preset = PRESETS.clear;
+  const preset = PRESETS[DRIVE_WEATHER];
   const hashes = Object.fromEntries([...files.entries()].map(([name, bytes]) => [name, sha256(bytes)]));
   const scene = {
     format: SCENE_FORMAT,
@@ -1081,7 +1089,7 @@ export async function exportScene(id = 'embarcadero') {
       wheels: cab.nodes.filter((n) => /^wheel_/.test(n.name)).map(wheelNode),
     },
     atmosphere: {
-      weather: 'clear', source: 'waterfront/art/presets.js',
+      weather: DRIVE_WEATHER, source: 'waterfront/art/presets.js',
       sun: preset.sun, hemi: preset.hemi, envIntensity: preset.envIntensity,
       water: preset.water, fog: preset.fog,
       sky: { image: SKY_IMAGE, sha256: sha256(readFileSync(fileURLToPath(new URL(SKY_IMAGE, root)))) },

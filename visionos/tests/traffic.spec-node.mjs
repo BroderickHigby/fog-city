@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import * as THREE from 'three';
-import { createDriveCore, FRAME_FIELDS, POSE_FIELDS, TRAFFIC_VIEW, TRAFFIC_HEAD, WAITS } from '../core/drive-core.mjs';
+import { createDriveCore, FRAME_FIELDS, POSE_FIELDS, TRAFFIC_VIEW, TRAFFIC_HEAD, TRAFFIC_LAMPS, DRIVE_WEATHER, WAITS } from '../core/drive-core.mjs';
 import { createBridge, MODES } from '../core/bridge.mjs';
 import { restoreWorld } from '../core/slice-world.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
@@ -22,6 +22,7 @@ import { sampleGround } from '../../src/sim/car.ts';
 import { placeVehicle } from '../../waterfront/vehicle-ground.mjs';
 import { fleetTier } from '../../waterfront/fleet-tiers.mjs';
 import { STREET_COLORS } from '../../waterfront/fleet-colors.mjs';
+import { FLEET_EMISSIVE, HOLD_SPEED, fleetTargets, filament, stopTail, weatherLamps } from '../../waterfront/taxi-lighting/conditions.mjs';
 import { leavesForRace } from '../../waterfront/race/race-traffic.mjs';
 import { NEAR_MISS } from '../../waterfront/race/boost.mjs';
 import { RESPAWN } from '../../waterfront/race/course.mjs';
@@ -333,6 +334,74 @@ test('the traffic in sight is told to the app as the game draws it: which cars, 
   for (let tick = 0; tick < 120; tick++) { held = hand.tick(MODES.raw, 0, 0, 1, 0, 0); assert.equal(held[W], WAITS.signal, `tick ${tick} by hand`); }
   assert.equal(held[G], stood[G] - 2, 'two seconds on, two seconds less');
   console.log(`traffic for the app: at most ${most} cars in sight at once, ${seen.size} of ${cars.length} seen in 150 s, ${rocked} rocking poses checked`);
+});
+
+test('a moving car\'s stop lamps glow as the game lights them: while it brakes or stands, through the game\'s filament, and dark otherwise on a clear day', () => {
+  const core = createDriveCore(sliceText, { traffic: true });
+  const info = core.trafficInfo(), cars = core.traffic.vehicles, weather = weatherLamps(DRIVE_WEATHER), full = FLEET_EMISSIVE.brake;
+  assert.deepEqual(info.lamps, { tail: '#de180a', full });
+  assert.deepEqual({ ...TRAFFIC_LAMPS }, { material: 'light_taillight', tail: '#de180a' });
+  // (a row: the car, its tier, its lamps' glow, its pose)
+  assert.equal(TRAFFIC_HEAD, 3);
+  // (the clear afternoon the scene is exported in: tail lamps off, so a lens glows by the brake alone)
+  assert.equal(DRIVE_WEATHER, 'clear');
+  assert.equal(weather.tail, 0);
+  const width = TRAFFIC_HEAD + POSE_FIELDS.length, LAMP = 2, DT = core.info().dt;
+  const rowsOf = (packed) => { const out = new Map(); for (let k = 0; k < packed.length; k += width) out.set(packed[k], packed.slice(k, k + width)); return out; };
+  // The game's own lamps for the same cars, a tick a frame (taxi-lighting/fleet.js adopt and its
+  // update, called by traffic-view.js update for each car it draws): levels from the weather's
+  // tail and no brake, conditions.mjs's targets through its filament, the lens by stopTail.
+  function drive(ticks) {
+    const levels = cars.map(() => ({ tail: weather.tail, brake: 0 })), run = cars.map(() => ({ lit: 0, dark: 0 })), log = [];
+    const met = { stood: new Set(), braked: new Set(), lit: new Set(), most: 0, rose: 0, fell: 0 };
+    for (const row of rowsOf(core.trafficPacked()).values()) assert.equal(row[LAMP], 0, 'every lamp dark before the first tick');
+    for (let tick = 0; tick < ticks; tick++) {
+      core.stepAssist({ gas: 1 });
+      core.takeEvents();
+      const packed = core.trafficPacked(), told = rowsOf(packed);
+      if (tick < 900) log.push(packed);
+      let lit = 0;
+      cars.forEach((v, i) => {
+        const row = told.get(i), c = v.state;
+        if (!row) { run[i].lit = run[i].dark = 0; return; }
+        const target = fleetTargets({ speed: c.speed, braking: v.braking, weather }), level = levels[i];
+        level.tail = filament(level.tail, target.tail, DT);
+        level.brake = filament(level.brake, target.brake, DT);
+        assert.equal(row[LAMP], stopTail(level.tail, level.brake, FLEET_EMISSIVE.tail, FLEET_EMISSIVE.brake), `${v.id}'s lamps at tick ${tick}`);
+        assert.ok(row[LAMP] >= 0 && row[LAMP] <= full + 1e-12);
+        // (conditions.mjs: a brake lamp lights in about 0.1 s and fades in about 0.3 s)
+        if (target.brake) { run[i].lit++; run[i].dark = 0; } else { run[i].dark++; run[i].lit = 0; }
+        if (run[i].lit === 9) { assert.ok(row[LAMP] > 0.98 * full, `${v.id} lit within 0.15 s at tick ${tick}: ${row[LAMP]}`); met.rose++; }
+        if (run[i].dark === 30) { assert.ok(row[LAMP] < 0.01 * full, `${v.id} dark within 0.5 s at tick ${tick}: ${row[LAMP]}`); met.fell++; }
+        if (Math.abs(c.speed) < HOLD_SPEED) met.stood.add(i);
+        if (v.braking && Math.abs(c.speed) > 2) met.braked.add(i);
+        if (row[LAMP] > 0.9 * full) { lit++; met.lit.add(i); }
+      });
+      met.most = Math.max(met.most, lit);
+    }
+    return { log, met };
+  }
+  const first = drive(60 * 150), met = first.met;
+  assert.ok(met.stood.size >= 4 && met.braked.size >= 4, `${met.stood.size} cars stood and ${met.braked.size} braked on the move`);
+  assert.ok(met.lit.size >= 8 && met.most >= 3, `${met.lit.size} cars lit, ${met.most} at once`);
+  assert.ok(met.rose >= 8 && met.fell >= 8, `${met.rose} lamps seen to light and ${met.fell} to fade`);
+  // -- a new drive: every lamp dark again, and the same drive lights the same lamps on the same ticks
+  core.reset();
+  const again = drive(900);
+  assert.deepEqual(again.log, first.log.slice(0, 900));
+  // -- the bundle the app runs tells the same
+  const context = vm.createContext(Object.create(null));
+  vm.runInContext(readFileSync(BUNDLE_FILE, 'utf8'), context, { filename: 'DriveCore.js' });
+  context.sliceText = sliceText;
+  assert.equal(vm.runInContext('JSON.stringify([FogCityDriveCore.TRAFFIC_HEAD, FogCityDriveCore.TRAFFIC_LAMPS, FogCityDriveCore.DRIVE_WEATHER])', context), JSON.stringify([TRAFFIC_HEAD, TRAFFIC_LAMPS, DRIVE_WEATHER]));
+  const bundled = vm.runInContext('FogCityDriveCore.createDriveCore(sliceText, { traffic: true })', context);
+  assert.equal(JSON.stringify(bundled.trafficInfo().lamps), JSON.stringify(info.lamps));
+  for (let tick = 0; tick < 900; tick++) {
+    bundled.stepAssist({ gas: 1 });
+    bundled.takeEvents();
+    if (tick % 30 === 0 || tick === 899) assert.deepEqual([...bundled.trafficPacked()], first.log[tick], `the bundle's rows at tick ${tick}`);
+  }
+  console.log(`stop lamps: ${met.lit.size} cars lit in 150 s (${met.stood.size} stood, ${met.braked.size} braked on the move), ${met.most} lit at once, ${met.rose} seen to light and ${met.fell} to fade`);
 });
 
 test('the opening race keeps the street\'s traffic off its course as the game\'s race does, and gives the cars back at its end and to a new drive', () => {

@@ -8,8 +8,8 @@ import JavaScriptCore
 /// them (visionos/tests/traffic.spec-node.mjs and guided-drive.spec-node.mjs hold both to the
 /// game's whole city, tick for tick). Here: the same under Apple's JavaScript engine, against
 /// what Node recorded through the same bridge calls (visionos/tools/export-reference.mjs), the
-/// list and the rows as Swift reads them, the cars drawn between two ticks, the dashboard's wait
-/// at a red light, and the race keeping its course clear.
+/// list and the rows as Swift reads them, the cars drawn between two ticks, their stop lamps, the
+/// dashboard's wait at a red light, and the race keeping its course clear.
 final class TrafficTests: XCTestCase {
     struct Reference: Decodable {
         struct Met: Decodable {
@@ -63,14 +63,14 @@ final class TrafficTests: XCTestCase {
 
     /// A tick's traffic as the bridge's row of numbers again.
     static func flat(_ cars: [TrafficCar]) -> [Double] {
-        cars.flatMap { [Double($0.index), Double($0.tier)] + $0.pose.values }
+        cars.flatMap { [Double($0.index), Double($0.tier), $0.lamp] + $0.pose.values }
     }
 
-    static func car(_ index: Int, tier: Int, x: Double, z: Double, heading: Double, speed: Double, steer: Double = 0) -> TrafficCar {
+    static func car(_ index: Int, tier: Int, x: Double, z: Double, heading: Double, speed: Double, steer: Double = 0, lamp: Double = 0) -> TrafficCar {
         var values = DrivePose.standing(x: x, y: 2, z: z, heading: heading).values
         values[PoseField.speed.rawValue] = speed
         values[PoseField.steer.rawValue] = steer
-        return TrafficCar(index: index, tier: tier, pose: DrivePose(values: values))
+        return TrafficCar(index: index, tier: tier, lamp: lamp, pose: DrivePose(values: values))
     }
 
     func testTheWaitsAndTheRowsMatchTheBundle() throws {
@@ -82,7 +82,7 @@ final class TrafficTests: XCTestCase {
             XCTAssertEqual((waits["\(wait)"] as? NSNumber)?.intValue, wait.rawValue, "\(wait)")
         }
         XCTAssertEqual(api.objectForKeyedSubscript("TRAFFIC_HEAD")?.toInt32(), Int32(TrafficPoses.head))
-        XCTAssertEqual(TrafficPoses.width, 19)
+        XCTAssertEqual(TrafficPoses.width, 20)
         let ref = try reference()
         XCTAssertEqual(ref.head, TrafficPoses.head)
         XCTAssertEqual(ref.fields, FrameField.names)
@@ -121,6 +121,7 @@ final class TrafficTests: XCTestCase {
         XCTAssertEqual(info, ref.info)
         XCTAssertEqual(info.cars.count, 53)
         XCTAssertEqual(info.view, TrafficInfo.View(drawM: 310, edges: [25, 90], hysteresis: [3, 6]))
+        XCTAssertEqual(info.lamps, TrafficInfo.Lamps(tail: "#de180a", full: 2.2))
         XCTAssertEqual(info.cars.first, TrafficInfo.Car(id: "traffic-0", model: "compact-hatch", paint: "#e7e9eb", wheelRadius: 0.3))
         XCTAssertEqual(info.cars.last, TrafficInfo.Car(id: "traffic-52", model: "short-pickup", paint: "#b96540", wheelRadius: 0.355))
         var families: [String: Int] = [:]
@@ -148,8 +149,25 @@ final class TrafficTests: XCTestCase {
             XCTAssertTrue(model.far.wheels.isEmpty, family)
             XCTAssertFalse(model.mid.paint.isEmpty, family)
             XCTAssertFalse(model.far.paint.isEmpty, family)
+            XCTAssertFalse((model.mid.tail ?? []).isEmpty, "\(family) has a stop lamp lens")
             for tier in [model.mid, model.far] {
                 let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(tier.file))
+                // (the stop lamps' lenses: the parts of the game's `light_taillight`, dark in the file)
+                for spot in tier.tail ?? [] {
+                    let nodes = file.header.nodes.filter { $0.name == spot.node }
+                    XCTAssertEqual(nodes.count, 1, "\(tier.file): one \(spot.node)")
+                    guard let node = nodes.first, spot.part >= 0, spot.part < node.parts.count else {
+                        XCTFail("\(tier.file): no part \(spot.part) in \(spot.node)")
+                        continue
+                    }
+                    let material = node.parts[spot.part].material
+                    guard material >= 0, material < file.header.materials.count else {
+                        XCTFail("\(tier.file) \(spot.node): no material \(material)")
+                        continue
+                    }
+                    XCTAssertTrue(file.header.materials[material].name.hasPrefix("light_taillight"), "\(tier.file) \(spot.node) part \(spot.part)")
+                    XCTAssertEqual(file.header.materials[material].emissive ?? [0, 0, 0], [0, 0, 0], "\(tier.file): the lens is dark until the drive lights it")
+                }
                 for wheel in tier.wheels {
                     XCTAssertEqual(file.header.nodes.filter { $0.name == wheel.node }.count, 1, "\(tier.file): one \(wheel.node)")
                     XCTAssertEqual(wheel.steer, wheel.node.hasPrefix("wheel_F"), "\(tier.file) \(wheel.node)")
@@ -232,12 +250,12 @@ final class TrafficTests: XCTestCase {
     /// tick's cars and tiers, a car seen in both on its way, a new one or one that jumped where it is.
     func testTrafficBetweenTwoTicksIsMixedCarByCar() {
         let a = [Self.car(4, tier: 1, x: 10, z: 0, heading: 3.1, speed: 8),
-                 Self.car(9, tier: 2, x: -50, z: 40, heading: 0, speed: 0),
+                 Self.car(9, tier: 2, x: -50, z: 40, heading: 0, speed: 0, lamp: 2.2),
                  Self.car(2, tier: 2, x: 100, z: 100, heading: 1, speed: 5)]
-        let b = [Self.car(9, tier: 2, x: -50, z: 40, heading: 0, speed: 0),
-                 Self.car(4, tier: 0, x: 10.2, z: -0.1, heading: -3.1, speed: 10, steer: 0.2),
-                 Self.car(7, tier: 2, x: 300, z: 0, heading: 2, speed: 12),
-                 Self.car(2, tier: 2, x: 100, z: 450, heading: 1, speed: 5)]
+        let b = [Self.car(9, tier: 2, x: -50, z: 40, heading: 0, speed: 0, lamp: 2.2),
+                 Self.car(4, tier: 0, x: 10.2, z: -0.1, heading: -3.1, speed: 10, steer: 0.2, lamp: 1.6),
+                 Self.car(7, tier: 2, x: 300, z: 0, heading: 2, speed: 12, lamp: 0.7),
+                 Self.car(2, tier: 2, x: 100, z: 450, heading: 1, speed: 5, lamp: 2.2)]
         let half = TrafficPoses.between(a, b, 0.5)
         XCTAssertEqual(half.map(\.index), [9, 4, 7, 2], "the later tick's cars, in its order")
         XCTAssertEqual(half.map(\.tier), [2, 0, 2, 2], "and its tiers")
@@ -249,6 +267,9 @@ final class TrafficTests: XCTestCase {
         XCTAssertEqual(half[1].pose[.heading], Double.pi, accuracy: 1e-9)
         XCTAssertEqual(half[1].pose[.speed], 9, accuracy: 1e-12)
         XCTAssertEqual(half[1].pose[.steer], 0.2)
+        // (and its stop lamps halfway lit, from dark to the later tick's glow)
+        XCTAssertEqual(half[1].lamp, 0.8, accuracy: 1e-12)
+        XCTAssertEqual(half[0].lamp, 2.2, "a standing car's lamps stay lit")
         XCTAssertEqual(half[2], b[2], "a car that came into sight this tick is where the tick has it")
         XCTAssertEqual(half[3], b[3], "a car put somewhere else is not drawn on the way there")
         XCTAssertEqual(TrafficPoses.between(a, b, 1), b)
@@ -258,8 +279,10 @@ final class TrafficTests: XCTestCase {
         let from = TrafficPoses.between(a, b, 0)
         XCTAssertEqual(from[1].pose[.x], 10, accuracy: 1e-12)
         XCTAssertEqual(from[1].tier, 0)
+        XCTAssertEqual(from[1].lamp, 0, "the earlier tick's lamps")
+        XCTAssertEqual(from[3].lamp, 2.2, "a car put somewhere else has the later tick's")
 
-        // the rows: [index, tier, the pose in PoseField order], an unfinished row left out, a tier kept to 0...2
+        // the rows: [index, tier, the lamps' glow, the pose in PoseField order], an unfinished row left out, a tier kept to 0...2
         let packed = Self.flat(b)
         XCTAssertEqual(packed.count, b.count * TrafficPoses.width)
         XCTAssertEqual(TrafficPoses.cars(packed: packed), b)
@@ -271,6 +294,86 @@ final class TrafficTests: XCTestCase {
         XCTAssertEqual(TrafficPoses.cars(packed: odd).first?.tier, 2)
         odd[0] = -1
         XCTAssertTrue(TrafficPoses.cars(packed: odd).isEmpty)
+        // (a glow that is no number, or below dark, is dark)
+        var dim = Self.flat([b[1]])
+        XCTAssertEqual(TrafficPoses.cars(packed: dim).first?.lamp, 1.6)
+        dim[2] = -Double.infinity
+        XCTAssertEqual(TrafficPoses.cars(packed: dim).first?.lamp, 0)
+        dim[2] = -0.5
+        XCTAssertEqual(TrafficPoses.cars(packed: dim).first?.lamp, 0)
+    }
+
+    /// The stop lamps are the game's (taxi-lighting/conditions.mjs under JavaScriptCore): dark
+    /// while a car drives on this clear afternoon, lit while it brakes or stands, through the
+    /// filament's rise. The numbers are Node's, through the same bridge calls.
+    func testTheStopLampsGlowWhileACarBrakesOrStands() throws {
+        let core = try makeCore()
+        let lamps = try XCTUnwrap(core.traffic()?.lamps, "the drive says how its traffic's stop lamps glow")
+        XCTAssertEqual(lamps, TrafficInfo.Lamps(tail: "#de180a", full: 2.2))
+        XCTAssertEqual(core.trafficPoses().map(\.lamp), [0, 0, 0], "dark before the first tick")
+        var firstLit: Int?
+        var firstFull: Int?
+        var braking = -1.0, standing = -1.0, stoodAt = -1.0
+        for tick in 0..<600 {
+            core.step(.assist(cruise: 13.41, gas: 0, brake: 0, lane: 0))
+            _ = core.takeEvents()
+            for car in core.trafficPoses() {
+                XCTAssertTrue(car.lamp >= 0 && car.lamp <= lamps.full + 1e-9, "car \(car.index) at tick \(tick): \(car.lamp)")
+                if car.index == 0 {
+                    if car.lamp > 0, firstLit == nil { firstLit = tick }
+                    if car.lamp > 0.98 * lamps.full, firstFull == nil { firstFull = tick }
+                    if tick == 299 { braking = car.lamp }
+                    if tick == 599 { standing = car.lamp; stoodAt = car.pose[.speed] }
+                } else {
+                    XCTAssertEqual(car.lamp, 0, "car \(car.index) drives on at tick \(tick)")
+                }
+            }
+        }
+        // (Node: the hatch in sight ahead, traffic-0, brakes from tick 195, its lamps full eight
+        // ticks on; at tick 299 it is still braking, at 4.4 m/s, and at tick 599 it stands, lit)
+        XCTAssertEqual(firstLit, 195)
+        XCTAssertEqual(firstFull, 203)
+        XCTAssertEqual(braking, 2.2, accuracy: 1e-9)
+        XCTAssertEqual(standing, 2.2, accuracy: 1e-9)
+        XCTAssertEqual(stoodAt, 0, accuracy: 1e-3)
+        // a new drive: dark again
+        core.reset()
+        XCTAssertEqual(core.trafficPoses().map(\.lamp), [0, 0, 0])
+    }
+
+    /// A lens is given a new glow a step at a time and at the two ends (a RealityKit material is a
+    /// value to assign to its part; the web game sets its lens every frame): through the game's
+    /// filament a lamp lights in four steps and fades in six.
+    func testALensIsDrawnAStepAtATime() {
+        let full = 2.2
+        XCTAssertEqual(TrafficLamps.shown(0, now: 0.04, full: full), 0, "as good as dark")
+        XCTAssertEqual(TrafficLamps.shown(0, now: 0.2, full: full), 0, "within a step of what it shows")
+        XCTAssertEqual(TrafficLamps.shown(0, now: 0.4, full: full), 0.4)
+        XCTAssertEqual(TrafficLamps.shown(0.4, now: 0.6, full: full), 0.4)
+        XCTAssertEqual(TrafficLamps.shown(0.4, now: 2.17, full: full), full, "as good as full")
+        XCTAssertEqual(TrafficLamps.shown(full, now: 2.1, full: full), full)
+        XCTAssertEqual(TrafficLamps.shown(full, now: 1.8, full: full), 1.8)
+        XCTAssertEqual(TrafficLamps.shown(1.8, now: 0.03, full: full), 0)
+        XCTAssertEqual(TrafficLamps.shown(1.8, now: .nan, full: full), 0)
+        XCTAssertEqual(TrafficLamps.shown(1.8, now: 1.8, full: 0), 0, "a drive that lights no lamps")
+        // (conditions.mjs: the filament rises with a time constant of 0.035 s and falls with 0.1 s;
+        // a tick is a sixtieth of a second. Node counts the same redraws on the same ticks.)
+        var level = 0.0, shown = 0.0
+        var rise: [Int] = [], fall: [Int] = []
+        for n in 1...30 {
+            level = 1 + (level - 1) * exp(-(1.0 / 60) / 0.035)
+            let next = TrafficLamps.shown(shown, now: level * full, full: full)
+            if next != shown { rise.append(n); shown = next }
+        }
+        XCTAssertEqual(rise, [1, 2, 4, 9])
+        XCTAssertEqual(shown, full)
+        for n in 1...60 {
+            level *= exp(-(1.0 / 60) / 0.1)
+            let next = TrafficLamps.shown(shown, now: level * full, full: full)
+            if next != shown { fall.append(n); shown = next }
+        }
+        XCTAssertEqual(fall, [1, 3, 5, 8, 14, 24])
+        XCTAssertEqual(shown, 0)
     }
 
     /// The wheels turn by the way gone over the family's wheel radius, backwards about the axle as
