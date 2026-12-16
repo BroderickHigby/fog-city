@@ -596,7 +596,9 @@ without the game's moving traffic. `-people NO` leaves the pavements empty, and
 runs taxi shifts with the assisted driver instead of the race. `-kerbWhole NO` leaves the kerb cars nearest the cab as the
 scenery's box cars instead of whole car models. `-cityDrawM 1500` and
 `-sceneryDrawM 300` draw the city's blocks and the street scenery within that many metres of the
-cab instead of the exports' own 2,500 m and 450 m.
+cab instead of the exports' own 2,500 m and 450 m. `-skyRadius 900` draws the sky's dome that many
+metres round the cab instead of 9 km (the unattended simulator run launches a second time with it,
+to tell whether the far dome is cut off).
 
 ## Automated checks
 
@@ -1056,8 +1058,9 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   thread) and drove the opening race 1.5 km in 34 s of game time, first of four for a while,
   ticks median 2.3 ms, worst 35 ms. Its screenshot shows the cockpit, the dashboard, the
   panel and the street, lit, but a black sky: the next run's log says whether the sky's
-  image and its light were made (`sky:` line); the dome is 9 km out, and whether the
-  simulator or the headset draw that far is a hardware question.
+  image and its light were made (`sky:` line); the dome is 9 km out, and the next run also
+  launches with `-skyRadius 900` and takes a picture (`sky-900`) to tell whether the far
+  dome is cut off. The first picture now waits for the scene to load instead of 30 s.
 - The older Mac results below are from the course as it was cut at Pier 39.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
   VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped

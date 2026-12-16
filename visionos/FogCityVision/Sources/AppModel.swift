@@ -110,6 +110,11 @@ final class AppModel {
     /// -sceneryDrawM 300: the same for the street scenery's chunks (scenery.json drawM).
     let sceneryDrawM: Double? = UserDefaults.standard.object(forKey: "sceneryDrawM") == nil ? nil : UserDefaults.standard.double(forKey: "sceneryDrawM")
 
+    /// -skyRadius 900: the sky's dome this many metres round the cab instead of its 9 km. The first
+    /// simulator screenshots (16 Dec) drew no sky; the unattended run launches once more with a near
+    /// dome, so one run tells whether the far one is cut off by the view's far limit.
+    let skyRadius: Float? = UserDefaults.standard.object(forKey: "skyRadius") == nil ? nil : UserDefaults.standard.float(forKey: "skyRadius")
+
     /// -contactGainDb -6: the kerb and crash recordings this many decibels under their own level
     /// (0, the default: as the game's plans set them), to balance against the cab's hum by ear on the headset.
     let contactGainDb: Double = UserDefaults.standard.object(forKey: "contactGainDb") == nil ? 0 : UserDefaults.standard.double(forKey: "contactGainDb")

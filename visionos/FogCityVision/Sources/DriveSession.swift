@@ -245,11 +245,11 @@ final class DriveSession {
             let skyURL = Bundle.main.url(forResource: (manifest.atmosphere.sky.image as NSString).lastPathComponent.replacingOccurrences(of: ".png", with: ""), withExtension: "png")
             let skyImage = skyURL.flatMap { SceneAssembly.cgImage($0) }
             if let skyImage {
-                skyAnchor.addChild(try SceneAssembly.skyDome(image: skyImage))
+                skyAnchor.addChild(try SceneAssembly.skyDome(image: skyImage, radius: model.skyRadius ?? 9_000))
                 await applyImageBasedLight(skyImage)
             }
             // (the first simulator screenshots, 16 Dec, show a black sky: say which part is missing)
-            let skyNote = skyURL == nil ? "no image in the app" : skyImage.map { "a dome of \($0.width) x \($0.height) pixels" } ?? "its image does not read"
+            let skyNote = skyURL == nil ? "no image in the app" : skyImage.map { "a dome of \($0.width) x \($0.height) pixels, \(Int(model.skyRadius ?? 9_000)) m round" } ?? "its image does not read"
             say("sky: \(skyNote), its light \(skyLight == nil ? "not made" : "made")")
             let headAnchor = AnchorEntity(.head)
             let ring = try SceneAssembly.vignette()
