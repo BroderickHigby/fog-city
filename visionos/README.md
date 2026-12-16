@@ -692,6 +692,26 @@ Only rendering, head tracking, comfort and native input live in Swift.
   (`BayBoats.swift`) draws one entity a boat, the sloop's sails as its children, shown by tack.
   All 24 are drawn all the time, 17,114 triangles. Without a JIT they add 0.08 ms a tick in
   Node. `-boats NO` leaves them out.
+- **The air taxis.** The web game flies 24 electric air taxis of its own design over the city
+  as ambient traffic, six on each of four closed loops (`waterfront/air-taxis/routes.js`: over
+  the Bay, the Pacific side, across the city to Treasure Island and the southern districts), on
+  cubic splines on the page's clock, nosing along their path and banking into the turns. Its
+  view draws each one within 2,300 m of the camera (`index.js`), the detailed body with six
+  turning propeller discs within 440 m and a plain one beyond, the navigation lamps within 740 m,
+  every other aircraft of a loop in orange rather than teal (`model.js`). The game's README says
+  to look just left of the Ferry Building's clock in the first few seconds: at the start the lead
+  Bay aircraft is about 420 m off, near enough for the detailed body. The core flies the game's
+  own `routes.js` (`flightPose` over a stand-in for three's Object3D) and copies the view's picks
+  word for word (`core/air-taxis.mjs`, under a drift guard), once a call with the boats, the
+  cab's eye for the camera; the bridge's `airTaxiPoses` gives a row each in sight: loop, place,
+  position, the 'YXZ' turn, near, livery, lamps and the discs' turn. The shapes are the game's:
+  the scene exporter runs `buildFleet` in Node (`tools/game-air-taxis.mjs`) and writes
+  `air-taxis.fcm` (0.42 MB): both bodies in both liveries (5,032 and 576 triangles), the lamps
+  (unlit, 240) and one propeller disc in the game's own turning picture (96 px, unlit and
+  see-through) with where the six stand. The game turns the discs' one shared picture; the app
+  (`AirTaxiFleet.swift`) turns each disc about its centre, which shows the same since the picture
+  is round. Along the assisted drive about three are in sight at once (at most four). Without a
+  JIT they add 0.035 ms a tick in Node. `-airTaxis NO` leaves them out.
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`): 3.6 kg
   each, sent skidding by the car through the game's own collision (`src/sim/car.ts`
@@ -1285,6 +1305,18 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     `BoatTests` (and its JavaScriptCore replay). The drift guard pins the view's pose lines
     the core runs, the float's, the calls that pose them and the kit's and app's lines that
     read and draw them.
+  - the air taxis (`air-taxis.spec-node.mjs`): the game's own view (`air-taxis/index.js` with
+    `model.js`'s full fleet) run in Node beside the core through a guided minute, a new drive
+    and the assisted drive to the finish draws in each of its six batches (the far and near
+    bodies by livery, the lamps, the discs) exactly the aircraft the core's rows put there, each
+    at the matrix the row composes to, to the last bit of the view's float32 instances, and the
+    discs' picture turned as the rows say; at the start the lead Bay aircraft is near, at the
+    game's README's place; the clock runs on through a new drive; `air-taxis.fcm` is what
+    `exportAirTaxis` writes, every corner the game's with its colour, the propeller picture the
+    game's row for row; the bundle hands the app the module's numbers.
+    `reference-air-taxis.json` has the rows and the game's matrices at three ticks for the kit's
+    `AirTaxiTests` (and its JavaScriptCore replay). The drift guard pins the view's lines the
+    core copies, `main.js`'s calls and the kit's and app's lines that read and draw them.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -1942,6 +1974,11 @@ The cloud cannot measure or judge these:
     sails stand on its lee side and swap as it tacks, whether a far sloop or launch looks too
     big (the game grows them up to 1.8 times past 1.4 km so they read from the air; here the
     cab's eye is the camera), and what a frame costs with them (`-boats NO` to compare).
+24. **The air taxis** have never been seen. In the first seconds from the start one should cross
+    just left of the Ferry Building's clock tower, about 420 m off, banking, its six propeller
+    discs turning; later ones pass far over the city and the bay. Say whether the discs read as
+    a soft blur (not a hard square), whether the near and far bodies swap without a jump at
+    440 m and the lamps show, and what a frame costs with them (`-airTaxis NO` to compare).
 
 ## Street scenery from the running game
 
@@ -2116,6 +2153,9 @@ the game's camera for the far boats' grow is the cab's eye here (the page's is i
 Not drawn: the wakes the game's water draws behind each boat (the drive's water is plain) and
 the boats' and the float's lamps the game lights after sunset (the drive is by day). The cove's
 catamaran (ferries/index.js) is never within its 1,750 m of the course and is left out.
+
+The air taxis: posed once a tick (the kit mixes them between ticks), the camera for the view's
+picks the cab's eye (the page's is its chase camera); the low-graphics fleet is not carried.
 
 These are wired in the web game's scene code rather than in shared modules, so the slice does
 not have them yet: the harbour's grade by the Marina under the tyres (past the finish, 47 m and

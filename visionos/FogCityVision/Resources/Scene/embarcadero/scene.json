@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "c45484f920fb5389"
  },
- "sceneVersion": "88ed823224476d6a",
+ "sceneVersion": "0b649cfe02e6a044",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -18556,6 +18556,85 @@
    }
   }
  },
+ "airTaxis": {
+  "file": "air-taxis.fcm",
+  "source": "waterfront/air-taxis/model.js buildFleet (waterfront/air-taxis/index.js)",
+  "colours": 15,
+  "bodies": [
+   [
+    "far-0",
+    "near-0"
+   ],
+   [
+    "far-1",
+    "near-1"
+   ]
+  ],
+  "lamps": "lamps",
+  "prop": "prop",
+  "propCentres": [
+   [
+    -2.32,
+    0.88,
+    -1.25
+   ],
+   [
+    -4.92,
+    1.03,
+    -0.42
+   ],
+   [
+    -7.07,
+    1.19,
+    0.61
+   ],
+   [
+    2.32,
+    0.88,
+    -1.25
+   ],
+   [
+    4.92,
+    1.03,
+    -0.42
+   ],
+   [
+    7.07,
+    1.19,
+    0.61
+   ]
+  ],
+  "paint": {
+   "roughness": 0.32,
+   "metalness": 0.19
+  },
+  "meshes": {
+   "far-0": {
+    "vertices": 579,
+    "triangles": 576
+   },
+   "far-1": {
+    "vertices": 579,
+    "triangles": 576
+   },
+   "near-0": {
+    "vertices": 3649,
+    "triangles": 5032
+   },
+   "near-1": {
+    "vertices": 3649,
+    "triangles": 5032
+   },
+   "lamps": {
+    "vertices": 150,
+    "triangles": 240
+   },
+   "prop": {
+    "vertices": 4,
+    "triangles": 2
+   }
+  }
+ },
  "cones": {
   "file": "traffic-cone.fcm",
   "source": "public/models/traffic-cone.glb",
@@ -21231,6 +21310,7 @@
   "figures.fcfig": "3d18c28179603edb98076e7c3d70b1032d3fba5686e85bda2115075a911a176e",
   "animals.fcm": "88047e398fcc7349a966a0d3152b229c3a8934a4c92d8f06df46da0072e1974f",
   "boats.fcm": "27f5911d7c154518f9bf21b7da62ca62340bd0dc919f2a1feff4f0a43e07a6be",
+  "air-taxis.fcm": "1bc1ac7635367d8e0dda3f28a972959f08322f87541a310ce1347385c4c6b177",
   "race-cell.fcm": "49d61ab26882055e202145eb86cf431c0ab41ca807686e0ae5183c5e164575a8",
   "race-gate.fcm": "6079940496c43441b51026169ff2944966729642f994ac56f46440fdab8fce21",
   "race-tags.fcm": "0f1802696eafb8bd6645e761443c7e295c2ae9eaff45ec08ca4ba2f598828942",

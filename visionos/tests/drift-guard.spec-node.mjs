@@ -2941,3 +2941,65 @@ test('the bay\'s boats and the float\'s catamaran are still posed as boats.js an
   inOrder(read('visionos/FogCityVision/Sources/DriveSession.swift'), ['animals?.update(out.animals, viewer: e)', 'boats?.update(out.boats)'], 'DriveSession.swift');
   assert.deepEqual(missed, [], 'lines of the game, the core or the app that have moved');
 });
+
+test('the air taxis are still picked and drawn as air-taxis/index.js and model.js pick and draw them', async () => {
+  const { AIR_TAXI_ROW, AIR_TAXIS_VIEW } = await import('../core/air-taxis.mjs');
+  const view = read('waterfront/air-taxis/index.js'), model = read('waterfront/air-taxis/model.js'), mirror = read('visionos/core/air-taxis.mjs');
+  const core = read('visionos/core/drive-core.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- index.js's frame: every loop's aircraft flown by the game's own routes, those within reach handed to the fleet
+  const picked = [
+    'for (let i=0; i<lane.count; i++) {',
+    'flightPose(pose,lane,seconds,i);',
+    'const d=pose.position.distanceToSquared(camera.position);',
+    'if (d<(low ? 1500**2 : 2300**2))',
+  ];
+  inOrder(view, ['import { lanes, flightPose } from \'./routes.js\';', 'const pose=new T.Object3D();', 'for (const lane of lanes) {', ...picked, 'fleet.draw(pose,d,i);'], 'air-taxis/index.js');
+  inOrder(mirror, ['import { lanes, flightPose } from \'../../waterfront/air-taxis/routes.js\';', 'lanes.forEach((lane, at) => {', ...picked, 'draw(pose,d,i,at);'], 'core/air-taxis.mjs');
+  // -- model.js's fleet: the full fleet's far and near bodies by livery, the lamps within 740 m, the discs when close, turned by the clock
+  inOrder(model, [
+    'const bodies=detail=>[0x167c82,0xe26730].map(accent=>batch(shell(accent,detail),paint));',
+    'const far=bodies(false),near=low ? far : bodies(true);',
+    'const lights=batch(lamps(),new T.MeshBasicMaterial({vertexColors:true,toneMapped:false}));',
+    'const props=low ? null : batch(...propellers());',
+    'if(props)props.material.map.rotation=seconds*6.8;',
+    'const close=d2<440**2;',
+    'const body=(close ? near : far)[id%2];',
+    'pose.updateMatrix();',
+    'if(d2<740**2)lights.setMatrixAt(lights.count++,pose.matrix);',
+    'if(close && props)props.setMatrixAt(props.count++,pose.matrix);',
+  ], 'air-taxis/model.js');
+  inOrder(model, ['map.center.set(.5,.5);', 'pos.push(x*sign+(u-.5)*2.21,y+(v-.5)*2.21,z-.07);uv.push(u,v);', 'mesh.frustumCulled=false;'], 'model.js discs');
+  inOrder(mirror, ['const low = AIR_TAXIS_VIEW.low, props = !low;', 'const close=d2<440**2;', 'const lit = d2<740**2;',
+    'close ? 1 : 0, id%2, lit ? 1 : 0, close && props ? spin : 0);', 'spin = seconds*6.8;'], 'core/air-taxis.mjs');
+  assert.equal(AIR_TAXIS_VIEW.low, false);
+  assert.equal(AIR_TAXI_ROW.length, 12);
+  // -- main.js: made with the scene, flown every frame on the page's `seconds` with the camera
+  inOrder(read('waterfront/main.js'), ['const airTaxis = createAirTaxis(scene, low);', 'seconds += dt;', 'airTaxis(seconds,camera);'], 'main.js');
+  // -- the core: posed once a call, before the tick, with the boats, on the clock no new drive sets back
+  inOrder(core, ['const airTaxis = harness ? null : createAirTaxis();', 'let scenic = 0;',
+    'airTaxis?.pose(scenic * DT, { position: { x: car.x, y: car.y + BOATS_EYE_M, z: car.z } });'], 'drive-core.mjs');
+  // -- the bridge, the kit and the app
+  inOrder(read('visionos/core/bridge.mjs'), ['airTaxiPoses: () => core.airTaxisPacked(),'], 'bridge.mjs');
+  const kit = (f) => read(`visionos/FogCityDriveKit/Sources/FogCityDriveKit/${f}`);
+  inOrder(kit('DriveCore.swift'), ['AirTaxiPoses.taxis(packed: numbers("airTaxiPoses"))'], 'DriveCore.swift');
+  inOrder(kit('AirTaxis.swift'), [
+    'simd_quatd(angle: euler.y, axis: [0, 1, 0]) * simd_quatd(angle: euler.x, axis: [1, 0, 0]) * simd_quatd(angle: euler.z, axis: [0, 0, 1])',
+    'simd_quatf(angle: Float(spin.truncatingRemainder(dividingBy: 2 * Double.pi)), axis: [0, 0, 1])',
+    'public static let width = 12',
+  ], 'AirTaxis.swift');
+  inOrder(read('visionos/FogCityVision/Sources/AirTaxiFleet.swift'), ['shown.aircraft.transform = Transform(matrix: taxi.matrix())',
+    'if shown.near == nil { shown.near = clone(livery[1], into: shown.aircraft) }', 'let turn = AirTaxiInSight.disc(spin: taxi.spin)',
+    'shown.far = clone(livery[0], into: shown.aircraft)', 'shown.lamps?.isEnabled = taxi.lit'], 'AirTaxiFleet.swift');
+  inOrder(read('visionos/FogCityVision/Sources/DriveSession.swift'), ['boats?.update(out.boats)', 'airTaxis?.update(out.airTaxis)'], 'DriveSession.swift');
+  assert.deepEqual(missed, [], 'lines of the game, the core or the app that have moved');
+});

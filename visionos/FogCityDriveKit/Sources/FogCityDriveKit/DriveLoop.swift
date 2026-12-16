@@ -166,6 +166,8 @@ public final class DriveLoop {
         public var animals: [AnimalInSight] = []
         /// The bay's boats and the catamaran at the Ferry Building's float.
         public var boats: [BoatInSight] = []
+        /// The game's electric air taxis in sight.
+        public var airTaxis: [AirTaxiInSight] = []
         /// In a taxi shift: the fare's stop and the chevrons to it as the game marks them after the
         /// last tick (nil with no stop to make for, and outside a shift).
         public var fareMark: FareMark? = nil
@@ -229,6 +231,8 @@ public final class DriveLoop {
         public var animals: [AnimalInSight] = []
         /// The bay's boats and the catamaran at the Ferry Building's float between their last two poses.
         public var boats: [BoatInSight] = []
+        /// The game's electric air taxis in sight, between their last two poses.
+        public var airTaxis: [AirTaxiInSight] = []
         /// In a taxi shift: the fare's stop and the chevrons to it after the last tick (FareMarkPose
         /// poses them as the game's markers.js does); nil with no stop to make for.
         public var fareMark: FareMark? = nil
@@ -324,6 +328,10 @@ public final class DriveLoop {
     private var boatsBefore: [BoatInSight] = []
     private var boatsNow: [BoatInSight] = []
     private var boats: [BoatInSight] = []
+    /// The air taxis at the last call and the one before it, and between them.
+    private var airTaxisBefore: [AirTaxiInSight] = []
+    private var airTaxisNow: [AirTaxiInSight] = []
+    private var airTaxis: [AirTaxiInSight] = []
     /// The drive has the F line's streetcars: as the last tick and the one before it left them, and between them as this frame draws them.
     private let hasStreetcars: Bool
     private var streetcarsBefore: [StreetcarPose] = []
@@ -459,6 +467,10 @@ public final class DriveLoop {
         boatsNow = core.boatPoses()
         boatsBefore = boatsNow
         boats = boatsNow
+        // (and the air taxis)
+        airTaxisNow = core.airTaxiPoses()
+        airTaxisBefore = airTaxisNow
+        airTaxis = airTaxisNow
         // (and the streetcars)
         streetcarsNow = hasStreetcars ? core.streetcarPoses() : []
         streetcarsBefore = streetcarsNow
@@ -494,7 +506,7 @@ public final class DriveLoop {
     /// The drive as it stands, with no tick run: what the display draws before the game's first tick.
     public func standing() -> Step {
         Step(pose: pose, frame: core.frame, ticks: 0, events: [], phase: phase, phaseChanged: false, restarted: false,
-             guide: nil, hud: makeHUD(core.frame), rivals: rivals, hold: hold, spoken: [], askedRecover: false, traffic: traffic, people: people, animals: animals, boats: boats,
+             guide: nil, hud: makeHUD(core.frame), rivals: rivals, hold: hold, spoken: [], askedRecover: false, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis,
              fareMark: core.shift != nil ? core.fareMarks() : nil, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
              fans: fans, fansRead: fansRead)
     }
@@ -590,6 +602,7 @@ public final class DriveLoop {
                     }
                     if hasStreetcars { streetcarsBefore = streetcarsNow; streetcarsNow = core.streetcarPoses() }
                     boatsBefore = boatsNow; boatsNow = core.boatPoses()
+                    airTaxisBefore = airTaxisNow; airTaxisNow = core.airTaxiPoses()
                 }
                 // (a count begun again says so before its first tick)
                 if steps == 0, core.race != nil { events += core.takeEvents() }
@@ -605,6 +618,7 @@ public final class DriveLoop {
                 }
                 if hasStreetcars { streetcars = StreetcarPose.between(streetcarsBefore, streetcarsNow, alpha) }
                 boats = BoatPoses.between(boatsBefore, boatsNow, alpha)
+                airTaxis = AirTaxiPoses.between(airTaxisBefore, airTaxisNow, alpha)
                 // (the riders inside as the last tick placed them: those in a car move with it as it is drawn)
                 if hasStreetcars, steps > 0 { streetcarRiders = core.streetcarRiders() }
                 // (the fans as the last tick posed them; the game's view poses them each drawn frame)
@@ -709,7 +723,7 @@ public final class DriveLoop {
         // (the fare's stop and chevrons, read again after a tick, a new drive or a fare asked for or given up)
         if ticks > 0 || restarted || fareAsked { fareMark = core.shift != nil ? core.fareMarks() : nil }
         return Step(pose: pose, frame: frame, ticks: ticks, events: events, phase: phase, phaseChanged: phase != before, restarted: restarted,
-                    guide: cue, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover, traffic: traffic, people: people, animals: animals, boats: boats,
+                    guide: cue, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis,
                     fareMark: fareMark, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
                     fans: fans, fansRead: fansRead)
     }

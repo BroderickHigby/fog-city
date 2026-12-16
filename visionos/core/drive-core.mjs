@@ -71,6 +71,7 @@ import { restoreTraffic } from './slice-traffic.mjs';
 import { restorePeople } from './people.mjs';
 import { createAnimals, DOG_VIEW, PIGEON_VIEW, ANIMALS, ANIMAL_ROW } from './animals.mjs';
 import { createBoats, BOAT_KINDS, BOAT_ROW, BOATS_VIEW, DOCKED_LANE } from './boats.mjs';
+import { createAirTaxis, AIR_TAXI_ROW, AIR_TAXIS_VIEW } from './air-taxis.mjs';
 import { leapDrawOffset } from '../../src/render/human-motion.ts';
 import { buildAlignment, frameLocal as railFrameLocal } from '../../waterfront/streetcar/alignment.mjs';
 import { LAYOUT as RAIL_LAYOUT, SPEC as RAIL_SPEC, SERVICE as RAIL_SERVICE } from '../../waterfront/streetcar/layout.mjs';
@@ -82,7 +83,7 @@ import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { restoreFans, createFanStand, FAN_CARD, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from './fans.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 32;
+export const CORE_VERSION = 33;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -528,8 +529,12 @@ export const PEOPLE_JOG = Object.freeze({ from: 1.85, share: 0.6 });
  */
 export const PEOPLE_ROW = Object.freeze(['index', 'tier', 'clip', 'speed', 'x', 'y', 'z', 'heading']);
 export { DOG_VIEW, PIGEON_VIEW, ANIMALS, ANIMAL_ROW };
-export { BOAT_KINDS, BOAT_ROW, BOATS_VIEW, DOCKED_LANE };
-/** The eye the bay's boats are posed for (boats.js grows a far sloop or launch by its distance from the camera): the headset's, in the cab, about this far over the car's place. */
+export { BOAT_KINDS, BOAT_ROW, BOATS_VIEW, DOCKED_LANE, AIR_TAXI_ROW, AIR_TAXIS_VIEW };
+/**
+ * The eye the bay's boats and the air taxis are posed for (boats.js grows a far sloop or launch by
+ * its distance from the camera; the air taxis' view picks and details them by it): the headset's,
+ * in the cab, about this far over the car's place.
+ */
 export const BOATS_EYE_M = 1.25;
 /**
  * A fare's rider who is not one of the residents has one of these ids (promenade/crowd.mjs, the
@@ -851,6 +856,8 @@ export function createDriveCore(source, options = {}) {
   // The bay's boats (core/boats.mjs), on the page's clock: `scenic` counts every call of the drive,
   // which no new drive sets back.
   const boats = harness ? null : createBoats();
+  // The air taxis over the city (core/air-taxis.mjs), on the same clock.
+  const airTaxis = harness ? null : createAirTaxis();
   let scenic = 0;
   // The dogs the crowd's dog walkers lead and its pigeons (view.js render, core/animals.mjs): made
   // with each new crowd
@@ -1012,9 +1019,16 @@ export function createDriveCore(source, options = {}) {
   const animalsPacked = () => (animals && people?.record?.figures ? animals.packed(car.x, car.z) : []);
   /** The bay's boats and the catamaran at the Ferry Building's float, as last posed: BOAT_ROW each (core/boats.mjs). */
   const boatsPacked = () => boats?.packed() ?? [];
-  /** The bay's boats posed by the page's clock, which runs from the drive's making through every tick, crash and new drive alike (main.js `seconds`). */
+  /** The air taxis in sight, as last posed: AIR_TAXI_ROW each (core/air-taxis.mjs). */
+  const airTaxisPacked = () => airTaxis?.packed() ?? [];
+  /**
+   * The bay's boats and the air taxis posed by the page's clock, which runs from the drive's making
+   * through every tick, crash and new drive alike (main.js `seconds`; its frame hands it to
+   * `airTaxis(seconds,camera)` too).
+   */
   function poseBoats() {
     boats?.pose(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, car);
+    airTaxis?.pose(scenic * DT, { position: { x: car.x, y: car.y + BOATS_EYE_M, z: car.z } });
   }
   /**
    * Those the pigeons step off from (view.js render's `list`, then `pcells=list.filter(it=>it.d<60)`):
@@ -2363,7 +2377,7 @@ export function createDriveCore(source, options = {}) {
     forecourt, southDeck,
     /** The water's edge (main.js deckAt and levelAt): the deck over a point, or null; the water's level there, or null. */
     deckAt, levelAt,
-    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, animalsPacked, boatsPacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
+    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, animalsPacked, boatsPacked, airTaxisPacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /** The running race: its course, grid, rivals and cells (race-session.mjs info), or null in a free drive. */
     raceInfo: () => (race ? race.info() : null),
     /** The race HUD's lines as the game words them (race-session.mjs text), or null in a free drive. */
@@ -2394,6 +2408,8 @@ export function createDriveCore(source, options = {}) {
     get animals() { return animals; },
     /** The bay's boats (core/boats.mjs), for tests. */
     boats,
+    /** The air taxis (core/air-taxis.mjs), for tests. */
+    airTaxis,
     /** The bodies inside the cars and in their doorways after the last tick (aboard.mjs update), for tests. */
     get streetcarRiders() { return insideBodies; },
     /** The scrape the impact tracker heard on the last tick (impacts.mjs update's `scrape`, as street-audio.js hands voices.scrape), for tests; null when nothing slid. */

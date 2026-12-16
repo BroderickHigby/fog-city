@@ -104,6 +104,14 @@ export function createBridge(sliceText, options = {}) {
      */
     boatPoses: () => core.boatsPacked(),
     /**
+     * The air taxis in sight, as the last call posed them (drive-core.mjs airTaxisPacked,
+     * AIR_TAXI_ROW each): lane (routes.js loop), index (place in the loop), x, y, z, the turn as
+     * three's 'YXZ' Euler (ex climb, ey the negated heading, ez bank), near (1: the detailed body
+     * and the propeller discs), livery (0 teal, 1 orange), lit (1: the lamps drawn) and the
+     * propeller discs' turn in radians (0 unless near).
+     */
+    airTaxiPoses: () => core.airTaxisPacked(),
+    /**
      * The opening race from its grid: `rivals` of the game's field (0..7), `seed` its grid draw.
      * `kept`: what the device remembers between races, as JSON text ({ [key]: text }; the race's
      * 'store' events say what to keep). `ghost`: whose ghost to race ('best', 'off'; '' keeps the

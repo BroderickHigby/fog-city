@@ -111,6 +111,8 @@ final class AppModel {
     /// The Bay's boats sail their lanes and a catamaran lies at the Ferry Building's float (the web
     /// game's bay-water/boats.js and ferries/index.js); -boats NO leaves them out.
     let boats = UserDefaults.standard.object(forKey: "boats") == nil || UserDefaults.standard.bool(forKey: "boats")
+    /// The game's electric air taxis fly their loops over the city (waterfront/air-taxis); -airTaxis NO leaves them out.
+    let airTaxis = UserDefaults.standard.object(forKey: "airTaxis") == nil || UserDefaults.standard.bool(forKey: "airTaxis")
     /// The opening race's fans cheer along the kerbs (the web game's own cast, embarcadero.fans.json);
     /// -fans NO leaves the kerbs empty, to compare what they cost on the headset.
     let fans = UserDefaults.standard.object(forKey: "fans") == nil || UserDefaults.standard.bool(forKey: "fans")

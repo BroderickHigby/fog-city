@@ -16,7 +16,7 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { DRIVE } from '../tests/representative-drive.mjs';
 import { createBridge, MODES, KEYS } from '../core/bridge.mjs';
-import { FRAME_FIELDS, POSE_FIELDS, TRAFFIC_HEAD, WAITS, PEOPLE_ROW, PEOPLE_VIEW, PEOPLE_CLIPS, ANIMAL_ROW, DOG_VIEW, BOAT_ROW, BOATS_EYE_M, DOCKED_LANE } from '../core/drive-core.mjs';
+import { FRAME_FIELDS, POSE_FIELDS, TRAFFIC_HEAD, WAITS, PEOPLE_ROW, PEOPLE_VIEW, PEOPLE_CLIPS, ANIMAL_ROW, DOG_VIEW, BOAT_ROW, BOATS_EYE_M, DOCKED_LANE, AIR_TAXI_ROW } from '../core/drive-core.mjs';
 import { dogWeights } from '../core/animals.mjs';
 import { gameAnimals } from './game-animals.mjs';
 import { readFCMesh } from './fcmesh.mjs';
@@ -44,6 +44,7 @@ export const GHOST_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDri
 export const FANS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-fans.json', import.meta.url);
 export const ANIMALS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-animals.json', import.meta.url);
 export const BOATS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-boats.json', import.meta.url);
+export const AIR_TAXIS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-air-taxis.json', import.meta.url);
 const EVERY = 10;
 /**
  * The reference drive among traffic: assisted at the app's middle pace (AssistState.paces[1], the
@@ -503,10 +504,51 @@ export async function exportBoatsReference() {
   return { source: 'waterfront/bay-water/boats.js, waterfront/ferries/index.js', row: BOAT_ROW, eyeM: BOATS_EYE_M, docked: DOCKED_LANE, calls };
 }
 
+/** The calls after which the air taxis are recorded (the lead Bay aircraft is near at the first). */
+export const REFERENCE_AIR_TAXIS = Object.freeze({ calls: [1, 600, 3600] });
+
+/**
+ * The air taxis as the bridge gives them after REFERENCE_AIR_TAXIS.calls raw calls with the pedals
+ * up, with the matrix the game's own view (air-taxis/index.js, the full fleet, built in Node) gave
+ * each in the batch that draws it (its body by detail and livery), and the propeller picture's
+ * turn: the kit's AirTaxiTests read the rows and compose them against these.
+ */
+export async function exportAirTaxisReference() {
+  const T = await import('three');
+  const { createAirTaxis } = await import('../../waterfront/air-taxis/index.js');
+  const { AIR_TAXI_BATCHES } = await import('./game-air-taxis.mjs');
+  const scene = new T.Scene(), update = createAirTaxis(scene, false);
+  const batches = Object.fromEntries(scene.children[0].children.map((mesh, i) => [AIR_TAXI_BATCHES[i], mesh]));
+  const bridge = createBridge(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
+  const W = AIR_TAXI_ROW.length, m = new T.Matrix4();
+  const calls = [];
+  let call = 0;
+  for (const at of REFERENCE_AIR_TAXIS.calls) {
+    let eye = null;
+    while (call < at) {
+      // (the drive poses them at the top of each call, for the cab where the call finds it)
+      const car = bridge.core.car;
+      eye = { x: car.x, y: car.y + BOATS_EYE_M, z: car.z };
+      bridge.tick(MODES.raw, 0, 0, 0, 0, 0);
+      call++;
+    }
+    const rows = Array.from(bridge.airTaxiPoses()), t = call * DT;
+    update(t, { position: new T.Vector3(eye.x, eye.y, eye.z) });
+    const taken = {}, matrices = [];
+    for (let i = 0; i < rows.length; i += W) {
+      const name = `${rows[i + 8] ? 'near' : 'far'}-${rows[i + 9]}`;
+      batches[name].getMatrixAt(taken[name] = (taken[name] ?? -1) + 1, m);
+      matrices.push([...m.elements]);
+    }
+    calls.push({ call, t, eye, rows, matrices, spin: batches.props.material.map.rotation });
+  }
+  return { source: 'waterfront/air-taxis/index.js, waterfront/air-taxis/model.js', row: AIR_TAXI_ROW, eyeM: BOATS_EYE_M, calls };
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

@@ -230,6 +230,13 @@ public final class DriveCore {
         BoatPoses.boats(packed: numbers("boatPoses"))
     }
 
+    /// The game's electric air taxis in sight as the last call posed them (drive-core.mjs
+    /// airTaxisPacked: the game's routes, waterfront/air-taxis/routes.js, picked and detailed as
+    /// its view does, on the page's clock).
+    public func airTaxiPoses() -> [AirTaxiInSight] {
+        AirTaxiPoses.taxis(packed: numbers("airTaxiPoses"))
+    }
+
     /// The kerb-parked cars as they stand at their kerbs, in the order the "parkedView" and "parked"
     /// events count them, with the numbers of the game's view; nil when the street has none. They
     /// are the game's own (waterfront/parked.mjs on the slice's streets and parking rules): solid,

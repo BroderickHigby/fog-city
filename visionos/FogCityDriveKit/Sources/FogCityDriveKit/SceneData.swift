@@ -605,6 +605,33 @@ public struct SceneManifest: Decodable {
     }
     /// Nil in a scene exported before the boats.
     public var boats: Boats?
+    /// The game's electric air taxis (export-scene.mjs exportAirTaxis: waterfront/air-taxis/model.js
+    /// buildFleet's own shapes): the bodies by livery and detail, the navigation lamps (unlit) and
+    /// one propeller disc (its turning picture, unlit and see-through) with where the six stand.
+    /// Where each aircraft flies, and which it shows, comes from the drive (AirTaxiInSight).
+    public struct AirTaxis: Decodable {
+        public struct Mesh: Decodable, Equatable {
+            public var vertices: Int
+            public var triangles: Int
+        }
+        public struct Paint: Decodable, Equatable {
+            public var roughness: Double
+            public var metalness: Double
+        }
+        public var file: String
+        public var source: String
+        public var colours: Int
+        /// The body nodes by livery: [far, near] each.
+        public var bodies: [[String]]
+        public var lamps: String
+        public var prop: String
+        /// Each propeller disc's centre on the aircraft, in its model's frame (metres).
+        public var propCentres: [[Double]]
+        public var paint: Paint
+        public var meshes: [String: Mesh]
+    }
+    /// Nil in a scene exported before the air taxis.
+    public var airTaxis: AirTaxis?
     /// The work zone's cones (export-scene.mjs): the game's cone model (waterfront/roadside.js
     /// draws one for each of its three cones). Where each cone is comes from the drive (ConePose).
     public struct Cones: Decodable {

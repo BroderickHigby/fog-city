@@ -61,6 +61,7 @@ import { gameWaterSplash, SPLASH_SOURCE } from './game-splash.mjs';
 import { Figures } from '../../waterfront/park-life/figures.js';
 import { FAN_PARTS } from '../core/fans.mjs';
 import { gameBoats, BOATS_FILE } from './game-boats.mjs';
+import { gameAirTaxis, AIR_TAXIS_FILE, AIR_TAXIS_MODEL_FILE } from './game-air-taxis.mjs';
 import { BOAT_KINDS, DOCKED_LANE } from '../core/boats.mjs';
 
 const root = new URL('../../', import.meta.url);
@@ -1226,6 +1227,56 @@ export async function exportAnimals() {
   };
 }
 
+/**
+ * A palette picture of `side` by `side` texels, a texel for each colour handed to `texel` (linear
+ * red, green, blue, as three's vertex colours hold them; written as the sRGB the game shows).
+ */
+function palettePicture(side, label) {
+  const colours = new Map();
+  return {
+    colours,
+    texel(r, g, b) {
+      const seen = new Color(...[r, g, b].map((c) => Math.min(1, Math.max(0, c)))).convertLinearToSRGB();
+      const key = [seen.r, seen.g, seen.b].map((c) => Math.round(c * 255)).join(',');
+      if (!colours.has(key)) colours.set(key, colours.size);
+      if (colours.size > side * side) throw new Error(`${label} palette full`);
+      return colours.get(key);
+    },
+    png() {
+      const rgb = new Uint8Array(side * side * 3);
+      for (const [key, i] of colours) rgb.set(key.split(',').map(Number), i * 3);
+      return encodePNG(side, side, 3, rgb);
+    },
+  };
+}
+
+/**
+ * A vertex-coloured geometry as one part over a palette picture: its corners welded where place,
+ * normal and colour agree, each corner's colour the centre of its texel.
+ */
+function paletteWeld(geometry, palette, side) {
+  const g = geometry.index ? geometry.toNonIndexed() : geometry;
+  const pos = g.attributes.position, nrm = g.attributes.normal, col = g.attributes.color;
+  const seen = new Map(), positions = [], normals = [], uvs = [], indices = [];
+  for (let i = 0; i < pos.count; i++) {
+    const values = [pos.getX(i), pos.getY(i), pos.getZ(i), nrm.getX(i), nrm.getY(i), nrm.getZ(i), col.getX(i), col.getY(i), col.getZ(i)];
+    const k = values.join(',');
+    let at = seen.get(k);
+    if (at === undefined) {
+      at = positions.length / 3;
+      seen.set(k, at);
+      positions.push(round(pos.getX(i), 6), round(pos.getY(i), 6), round(pos.getZ(i), 6));
+      normals.push(round(nrm.getX(i), 6), round(nrm.getY(i), 6), round(nrm.getZ(i), 6));
+      const t = palette.texel(col.getX(i), col.getY(i), col.getZ(i));
+      uvs.push(round(((t % side) + 0.5) / side, 6), round(1 - (Math.floor(t / side) + 0.5) / side, 6));
+    }
+    indices.push(at);
+  }
+  return { positions, normals, uvs, indices };
+}
+
+const FLAT = Object.freeze([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+
 /** The palette picture's side, in texels: one texel for each of the boats' colours. */
 const BOAT_PALETTE = 8;
 
@@ -1239,17 +1290,9 @@ const BOAT_PALETTE = 8;
  */
 export function exportBoats() {
   const game = gameBoats();
-  const colours = new Map();
-  const texel = (r, g, b) => {
-    const seen = new Color(...[r, g, b].map((c) => Math.min(1, Math.max(0, c)))).convertLinearToSRGB();
-    const key = [seen.r, seen.g, seen.b].map((c) => Math.round(c * 255)).join(',');
-    if (!colours.has(key)) colours.set(key, colours.size);
-    if (colours.size > BOAT_PALETTE * BOAT_PALETTE) throw new Error('boats palette full');
-    return colours.get(key);
-  };
+  const palette = palettePicture(BOAT_PALETTE, 'boats');
   const images = [{ bytes: null, mime: 'image/png', name: 'boat-palette' }];
   const materials = [], finishes = new Map();
-  const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
   const nodes = [], view = {};
   for (const { name, geometry, finish } of game.meshes) {
     // (the view's material's own colour multiplies the vertices': white in each)
@@ -1259,36 +1302,96 @@ export function exportBoats() {
       finishes.set(key, materials.length);
       materials.push(plainMaterial(`boat-${finish.name}`, [1, 1, 1], { baseTex: 0, filter: 'nearest', wrap: 'clamp', roughness: finish.roughness, metallic: finish.metalness, doubleSided: finish.doubleSided }));
     }
-    const g = geometry.index ? geometry.toNonIndexed() : geometry;
-    const pos = g.attributes.position, nrm = g.attributes.normal, col = g.attributes.color;
-    const seen = new Map(), positions = [], normals = [], uvs = [], indices = [];
-    for (let i = 0; i < pos.count; i++) {
-      const values = [pos.getX(i), pos.getY(i), pos.getZ(i), nrm.getX(i), nrm.getY(i), nrm.getZ(i), col.getX(i), col.getY(i), col.getZ(i)];
-      const k = values.join(',');
-      let at = seen.get(k);
-      if (at === undefined) {
-        at = positions.length / 3;
-        seen.set(k, at);
-        positions.push(round(pos.getX(i), 6), round(pos.getY(i), 6), round(pos.getZ(i), 6));
-        normals.push(round(nrm.getX(i), 6), round(nrm.getY(i), 6), round(nrm.getZ(i), 6));
-        const t = texel(col.getX(i), col.getY(i), col.getZ(i));
-        uvs.push(round(((t % BOAT_PALETTE) + 0.5) / BOAT_PALETTE, 6), round(1 - (Math.floor(t / BOAT_PALETTE) + 0.5) / BOAT_PALETTE, 6));
-      }
-      indices.push(at);
-    }
-    nodes.push({ name, parent: -1, matrix: flat, extras: null, parts: [{ material: finishes.get(key), positions, normals, uvs, indices }] });
-    view[name] = { vertices: positions.length / 3, triangles: indices.length / 3, roughness: finish.roughness, metalness: finish.metalness, doubleSided: finish.doubleSided };
+    const part = paletteWeld(geometry, palette, BOAT_PALETTE);
+    nodes.push({ name, parent: -1, matrix: [...FLAT], extras: null, parts: [{ material: finishes.get(key), ...part }] });
+    view[name] = { vertices: part.positions.length / 3, triangles: part.indices.length / 3, roughness: finish.roughness, metalness: finish.metalness, doubleSided: finish.doubleSided };
   }
-  const rgb = new Uint8Array(BOAT_PALETTE * BOAT_PALETTE * 3);
-  for (const [key, i] of colours) rgb.set(key.split(',').map(Number), i * 3);
-  images[0].bytes = encodePNG(BOAT_PALETTE, BOAT_PALETTE, 3, rgb);
+  images[0].bytes = palette.png();
   return {
     file: writeFCMesh({ materials, images, nodes, meta: { kind: 'boats' } }),
     view: {
-      file: 'boats.fcm', source: `${BOATS_FILE} (waterfront/ferries/model.js, waterfront/harbor/models.js)`, colours: colours.size,
+      file: 'boats.fcm', source: `${BOATS_FILE} (waterfront/ferries/model.js, waterfront/harbor/models.js)`, colours: palette.colours.size,
       // (the rows' kinds, which node draws each, and the lane the float's catamaran has)
       kinds: Object.fromEntries(Object.entries(BOAT_KINDS).map(([k, v]) => [v, k])), docked: DOCKED_LANE, sails: { port: 'sails-port', starboard: 'sails-starboard' },
       meshes: view,
+    },
+  };
+}
+
+/** The palette picture's side, in texels: one texel for each of the air taxis' colours. */
+const AIR_TAXI_PALETTE = 8;
+
+/**
+ * The electric air taxis as the game builds them (tools/game-air-taxis.mjs: model.js buildFleet,
+ * the full fleet, run in Node): nodes `far-0`, `far-1`, `near-0` and `near-1` (the bodies in
+ * each livery, in the fleet's paint), `lamps` (the navigation lamps, unlit as the game's are) and
+ * `prop`, one of the six propeller discs centred on its motor, in the fleet's own turning picture,
+ * unlit, see-through and seen from both sides; `propCentres` says where the six stand on the
+ * aircraft. The game turns the one picture they share; the app turns each disc about its centre,
+ * which shows the same (the picture is round). Colours in a palette picture as the boats'.
+ */
+export function exportAirTaxis() {
+  const { batches } = gameAirTaxis();
+  const mesh = (name) => batches.find((b) => b.name === name).mesh;
+  const paint = mesh('near-0').material;
+  for (const name of ['far-0', 'far-1', 'near-1']) if (mesh(name).material !== paint) throw new Error(`model.js paints its ${name} apart now`);
+  const palette = palettePicture(AIR_TAXI_PALETTE, 'air taxis');
+  const images = [{ bytes: null, mime: 'image/png', name: 'air-taxi-palette' }, { bytes: null, mime: 'image/png', name: 'air-taxi-propeller' }];
+  const materials = [
+    plainMaterial('air-taxi-paint', [1, 1, 1], { baseTex: 0, filter: 'nearest', wrap: 'clamp', roughness: paint.roughness, metallic: paint.metalness }),
+    plainMaterial('air-taxi-lamps', [1, 1, 1], { baseTex: 0, filter: 'nearest', wrap: 'clamp', unlit: true }),
+    plainMaterial('air-taxi-propeller', [1, 1, 1], { baseTex: 1, wrap: 'clamp', unlit: true, alpha: 'blend', doubleSided: true }),
+  ];
+  const nodes = [], meshes = {};
+  for (const name of ['far-0', 'far-1', 'near-0', 'near-1', 'lamps']) {
+    const part = paletteWeld(mesh(name).geometry, palette, AIR_TAXI_PALETTE);
+    nodes.push({ name, parent: -1, matrix: [...FLAT], extras: null, parts: [{ material: name === 'lamps' ? 1 : 0, ...part }] });
+    meshes[name] = { vertices: part.positions.length / 3, triangles: part.indices.length / 3 };
+  }
+  // (the discs: model.js lays one square a motor, each side of the aircraft, all alike)
+  const props = mesh('props'), pos = props.geometry.attributes.position, uv = props.geometry.attributes.uv;
+  if (pos.count % 6 !== 0) throw new Error('model.js\'s propeller discs are not squares of two triangles now');
+  const propCentres = [], corners = new Map();
+  let disc = null;
+  for (let q = 0; q < pos.count / 6; q++) {
+    const xs = [], ys = [], zs = [];
+    for (let i = q * 6; i < q * 6 + 6; i++) { xs.push(pos.getX(i)); ys.push(pos.getY(i)); zs.push(pos.getZ(i)); }
+    const centre = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2, zs[0]];
+    if (zs.some((z) => z !== zs[0])) throw new Error('a propeller disc is not square to the motor now');
+    propCentres.push(centre.map((v) => round(v, 6)));
+    const own = [];
+    for (let i = q * 6; i < q * 6 + 6; i++) own.push([round(pos.getX(i) - centre[0], 6), round(pos.getY(i) - centre[1], 6), uv.getX(i), uv.getY(i)]);
+    if (disc && JSON.stringify(own) !== JSON.stringify(disc)) throw new Error('model.js\'s propeller discs are not all alike now');
+    disc = own;
+  }
+  const positions = [], normals = [], uvs = [], indices = [];
+  for (const [x, y, u, v] of disc) {
+    const key = `${x},${y},${u},${v}`;
+    if (!corners.has(key)) {
+      corners.set(key, positions.length / 3);
+      positions.push(x, y, 0);
+      normals.push(0, 0, 1);
+      uvs.push(u, v);
+    }
+    indices.push(corners.get(key));
+  }
+  nodes.push({ name: 'prop', parent: -1, matrix: [...FLAT], extras: null, parts: [{ material: 2, positions, normals, uvs, indices }] });
+  meshes.prop = { vertices: positions.length / 3, triangles: indices.length / 3 };
+  // (the picture as three samples it: its first row at the bottom, v = 0; a PNG's first row is its top)
+  const map = props.material.map, n = map.image.width, data = map.image.data;
+  if (map.image.height !== n || map.flipY || data.length !== n * n * 4) throw new Error('model.js\'s propeller picture is not square RGBA now');
+  const rows = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++) rows.set(data.subarray((n - 1 - y) * n * 4, (n - y) * n * 4), y * n * 4);
+  images[0].bytes = palette.png();
+  images[1].bytes = encodePNG(n, n, 4, rows);
+  return {
+    file: writeFCMesh({ materials, images, nodes, meta: { kind: 'air-taxis' } }),
+    view: {
+      file: 'air-taxis.fcm', source: `${AIR_TAXIS_MODEL_FILE} buildFleet (${AIR_TAXIS_FILE})`, colours: palette.colours.size,
+      // (the body each row's `near` and `livery` pick: [far, near] by livery)
+      bodies: [['far-0', 'near-0'], ['far-1', 'near-1']], lamps: 'lamps', prop: 'prop', propCentres,
+      paint: { roughness: paint.roughness, metalness: paint.metalness },
+      meshes,
     },
   };
 }
@@ -1806,6 +1909,9 @@ export async function exportScene(id = 'embarcadero') {
   // are the drive's: boatsPacked)
   const boats = exportBoats();
   files.set(boats.view.file, boats.file);
+  // The air taxis over the city
+  const airTaxis = exportAirTaxis();
+  files.set(airTaxis.view.file, airTaxis.file);
   // The race's NOS bottles and the gate at its line
   let raceView = null;
   if (slice.race) {
@@ -1959,6 +2065,7 @@ export async function exportScene(id = 'embarcadero') {
     people: peopleView,
     animals: animalsView,
     boats: boats.view,
+    airTaxis: airTaxis.view,
     cones,
     fare: fareMarks.view,
     streetcars: streetcar.view,

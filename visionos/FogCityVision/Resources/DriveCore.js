@@ -30432,8 +30432,8 @@ var FogCityDriveCore = (function(exports) {
 	};
 	var s$4 = pier17;
 	var next$1 = [-295.78, -775.24];
-	var vector$1 = [next$1[0] - south$5[0], next$1[1] - south$5[1]];
-	var drift = (vector$1[0] * s$4.axis[0] + vector$1[1] * s$4.axis[1]) / (vector$1[0] * s$4.axis[1] - vector$1[1] * s$4.axis[0]);
+	var vector$2 = [next$1[0] - south$5[0], next$1[1] - south$5[1]];
+	var drift = (vector$2[0] * s$4.axis[0] + vector$2[1] * s$4.axis[1]) / (vector$2[0] * s$4.axis[1] - vector$2[1] * s$4.axis[0]);
 	var pier17Point = (v, y, d) => sitePoint(s$4, v + d * drift, y, -d);
 	function pier17Local(x, z) {
 		const dx = x - north$5[0], dz = z - north$5[1], d = dx * s$4.axis[1] - dz * s$4.axis[0];
@@ -30446,7 +30446,7 @@ var FogCityDriveCore = (function(exports) {
 	var bound$1 = (x) => Math.max(0, Math.min(1, x));
 	[...Array.from({ length: 12 }, (_, i) => 8 + (s$4.run - 8) * (i + 1) / 12)];
 	var sideAt = (d) => s$4.darkEnd + (s$4.length - s$4.darkEnd) * bound$1((d - 8) / (s$4.run - 8));
-	({ ...s$4 }), xy$3(L$1, s$4.run), Math.hypot(...vector$1) * s$4.run / (vector$1[0] * s$4.axis[1] - vector$1[1] * s$4.axis[0]), vector$1.map((q) => q / Math.hypot(...vector$1));
+	({ ...s$4 }), xy$3(L$1, s$4.run), Math.hypot(...vector$2) * s$4.run / (vector$2[0] * s$4.axis[1] - vector$2[1] * s$4.axis[0]), vector$2.map((q) => q / Math.hypot(...vector$2));
 	function pier17Ground(v, d, ground) {
 		const [x, z] = xy$3(v, d), h = ground(x, z);
 		const mix = bound$1(Math.min(v, s$4.canopyEnd - v) / .95) * bound$1((d + 4.4) / 2.8) * bound$1((s$4.run - d) / 2.4);
@@ -33240,7 +33240,7 @@ var FogCityDriveCore = (function(exports) {
 			}
 		};
 	}
-	function vector() {
+	function vector$1() {
 		return {
 			x: 0,
 			y: 0,
@@ -33259,9 +33259,9 @@ var FogCityDriveCore = (function(exports) {
 			lane,
 			track: lane.mode === "pingpong" ? laneTrack(lane) : null
 		}));
-		const e = euler(), v = vector(), s = vector();
+		const e = euler(), v = vector$1(), s = vector$1();
 		const downtown = {
-			position: vector(),
+			position: vector$1(),
 			rotation: euler(),
 			visible: true
 		};
@@ -33310,6 +33310,738 @@ var FogCityDriveCore = (function(exports) {
 			/** BOAT_ROW rows, one a boat in sight. */
 			packed: () => rows,
 			lanes: LANES.length
+		};
+	}
+	//#endregion
+	//#region waterfront/air-taxis/routes.js
+	var lanes = [
+		{
+			name: "Bay",
+			count: 6,
+			interval: 16,
+			offset: 0,
+			points: [
+				[
+					-205,
+					90,
+					-131
+				],
+				[
+					-813,
+					145,
+					-709
+				],
+				[
+					-1050,
+					147,
+					-1250
+				],
+				[
+					-1560,
+					139,
+					-1670
+				],
+				[
+					-2456,
+					147,
+					-1888
+				],
+				[
+					-3375,
+					144,
+					-1745
+				],
+				[
+					-4060,
+					162,
+					-1386
+				],
+				[
+					-4342,
+					195,
+					-705
+				],
+				[
+					-4224,
+					236,
+					155
+				],
+				[
+					-3882,
+					257,
+					1050
+				],
+				[
+					-3285,
+					271,
+					1688
+				],
+				[
+					-2630,
+					255,
+					2277
+				],
+				[
+					-2026,
+					214,
+					3062
+				],
+				[
+					-1775,
+					180,
+					3916
+				],
+				[
+					-1328,
+					161,
+					4710
+				],
+				[
+					-497,
+					134,
+					5084
+				],
+				[
+					252,
+					124,
+					4875
+				],
+				[
+					852,
+					107,
+					4362
+				],
+				[
+					1220,
+					117,
+					3562
+				],
+				[
+					1518,
+					131,
+					2862
+				],
+				[
+					1758,
+					172,
+					2127
+				],
+				[
+					1667,
+					203,
+					1376
+				],
+				[
+					1220,
+					196,
+					728
+				],
+				[
+					681,
+					165,
+					154
+				]
+			]
+		},
+		{
+			name: "Pacific",
+			count: 6,
+			interval: 17,
+			offset: 0,
+			points: [
+				[
+					-10490,
+					97,
+					2062
+				],
+				[
+					-11145,
+					104,
+					2140
+				],
+				[
+					-11610,
+					122,
+					2850
+				],
+				[
+					-11525,
+					132,
+					3750
+				],
+				[
+					-11137,
+					127,
+					4680
+				],
+				[
+					-10772,
+					109,
+					5468
+				],
+				[
+					-10307,
+					107,
+					6326
+				],
+				[
+					-9480,
+					146,
+					6900
+				],
+				[
+					-8518,
+					186,
+					6955
+				],
+				[
+					-7700,
+					212,
+					6495
+				],
+				[
+					-6860,
+					302,
+					5933
+				],
+				[
+					-6346,
+					314,
+					5168
+				],
+				[
+					-6194,
+					300,
+					4322
+				],
+				[
+					-6200,
+					250,
+					3522
+				],
+				[
+					-6093,
+					212,
+					2621
+				],
+				[
+					-5997,
+					191,
+					1763
+				],
+				[
+					-5891,
+					204,
+					938
+				],
+				[
+					-5714,
+					227,
+					-13
+				],
+				[
+					-5889,
+					214,
+					-833
+				],
+				[
+					-6558,
+					201,
+					-1358
+				],
+				[
+					-7418,
+					187,
+					-1455
+				],
+				[
+					-8265,
+					174,
+					-1170
+				],
+				[
+					-8912,
+					179,
+					-345
+				],
+				[
+					-9060,
+					189,
+					536
+				],
+				[
+					-9200,
+					178,
+					1322
+				],
+				[
+					-9726,
+					160,
+					1866
+				]
+			]
+		},
+		{
+			name: "Cross-city",
+			count: 6,
+			interval: 18,
+			offset: 4.1,
+			points: [
+				[
+					-1365,
+					220,
+					-2111
+				],
+				[
+					-2071,
+					232,
+					-1512
+				],
+				[
+					-2784,
+					274,
+					-627
+				],
+				[
+					-3707,
+					284,
+					278
+				],
+				[
+					-4719,
+					286,
+					907
+				],
+				[
+					-5618,
+					288,
+					1476
+				],
+				[
+					-6694,
+					289,
+					2082
+				],
+				[
+					-7772,
+					288,
+					2532
+				],
+				[
+					-8627,
+					239,
+					3095
+				],
+				[
+					-8741,
+					218,
+					3985
+				],
+				[
+					-8384,
+					206,
+					4929
+				],
+				[
+					-7830,
+					238,
+					5765
+				],
+				[
+					-7274,
+					290,
+					6705
+				],
+				[
+					-6553,
+					346,
+					7481
+				],
+				[
+					-5504,
+					363,
+					7754
+				],
+				[
+					-4505,
+					314,
+					7658
+				],
+				[
+					-3539,
+					277,
+					7256
+				],
+				[
+					-2588,
+					236,
+					6881
+				],
+				[
+					-1557,
+					213,
+					6452
+				],
+				[
+					-664,
+					192,
+					5902
+				],
+				[
+					-443,
+					197,
+					4925
+				],
+				[
+					-566,
+					192,
+					3805
+				],
+				[
+					-1030,
+					221,
+					2921
+				],
+				[
+					-1317,
+					299,
+					1970
+				],
+				[
+					-1595,
+					332,
+					966
+				],
+				[
+					-1554,
+					327,
+					-90
+				],
+				[
+					-1036,
+					296,
+					-959
+				],
+				[
+					-165,
+					258,
+					-1313
+				],
+				[
+					852,
+					224,
+					-1330
+				],
+				[
+					1756,
+					206,
+					-1421
+				],
+				[
+					2468,
+					184,
+					-1949
+				],
+				[
+					2668,
+					166,
+					-2642
+				],
+				[
+					2097,
+					158,
+					-3284
+				],
+				[
+					1167,
+					175,
+					-3419
+				],
+				[
+					245,
+					199,
+					-3249
+				],
+				[
+					-580,
+					205,
+					-2678
+				]
+			]
+		},
+		{
+			name: "South",
+			count: 6,
+			interval: 17,
+			offset: 5.5,
+			points: [
+				[
+					-3573,
+					240,
+					4890
+				],
+				[
+					-3956,
+					274,
+					4010
+				],
+				[
+					-4638,
+					325,
+					3560
+				],
+				[
+					-5542,
+					335,
+					3726
+				],
+				[
+					-6136,
+					328,
+					4527
+				],
+				[
+					-6926,
+					371,
+					5428
+				],
+				[
+					-7637,
+					330,
+					6202
+				],
+				[
+					-8480,
+					221,
+					6713
+				],
+				[
+					-9136,
+					183,
+					7497
+				],
+				[
+					-9335,
+					154,
+					8314
+				],
+				[
+					-8871,
+					133,
+					9091
+				],
+				[
+					-7983,
+					153,
+					9632
+				],
+				[
+					-6977,
+					183,
+					9800
+				],
+				[
+					-5937,
+					194,
+					9697
+				],
+				[
+					-4918,
+					216,
+					9419
+				],
+				[
+					-3957,
+					239,
+					9132
+				],
+				[
+					-2982,
+					248,
+					9015
+				],
+				[
+					-1931,
+					250,
+					9172
+				],
+				[
+					-831,
+					228,
+					9311
+				],
+				[
+					254,
+					174,
+					9236
+				],
+				[
+					1191,
+					149,
+					8943
+				],
+				[
+					1871,
+					133,
+					8345
+				],
+				[
+					2069,
+					115,
+					7332
+				],
+				[
+					1753,
+					121,
+					6455
+				],
+				[
+					991,
+					127,
+					5961
+				],
+				[
+					123,
+					134,
+					5891
+				],
+				[
+					-792,
+					142,
+					6221
+				],
+				[
+					-1762,
+					164,
+					6497
+				],
+				[
+					-2637,
+					180,
+					6160
+				],
+				[
+					-3234,
+					221,
+					5551
+				]
+			]
+		}
+	];
+	function flightPose(out, lane, seconds, index = 0) {
+		const { points: p, interval: h } = lane, n = p.length;
+		const t = seconds / h + index * n / lane.count + lane.offset;
+		const k = Math.floor(t), u = t - k, j = (k % n + n) % n;
+		const a = p[(j + n - 1) % n], b = p[j], c = p[(j + 1) % n], d = p[(j + 2) % n];
+		let dx, dy, dz, ax, az;
+		for (let i = 0; i < 3; i++) {
+			const c0 = (a[i] + 4 * b[i] + c[i]) / 6, c1 = (c[i] - a[i]) * .5;
+			const c2 = (a[i] - 2 * b[i] + c[i]) * .5, c3 = (-a[i] + 3 * b[i] - 3 * c[i] + d[i]) / 6;
+			out.position.setComponent(i, c0 + u * (c1 + u * (c2 + u * c3)));
+			const rate = (c1 + u * (2 * c2 + 3 * c3 * u)) / h;
+			const accel = (2 * c2 + 6 * u * c3) / (h * h);
+			if (i === 0) {
+				dx = rate;
+				ax = accel;
+			}
+			if (i === 1) dy = rate;
+			if (i === 2) {
+				dz = rate;
+				az = accel;
+			}
+		}
+		const horizontal = Math.hypot(dx, dz);
+		const lateral = (dx * az - dz * ax) / horizontal;
+		out.rotation.set(Math.atan2(dy, horizontal), Math.atan2(-dx, -dz), -Math.atan2(lateral, 9.81), "YXZ");
+		return out;
+	}
+	Object.freeze([
+		"lane",
+		"index",
+		"x",
+		"y",
+		"z",
+		"ex",
+		"ey",
+		"ez",
+		"near",
+		"livery",
+		"lit",
+		"spin"
+	]);
+	/** The views' numbers (index.js and model.js), as the drive uses them: the full fleet, not the low-graphics one. */
+	var AIR_TAXIS_VIEW = Object.freeze({
+		/** index.js: `if (d<(low ? 1500**2 : 2300**2))`; the drive draws the full fleet. */
+		low: false,
+		/** How many aircraft fly: every loop's `count`. */
+		count: lanes.reduce((n, lane) => n + lane.count, 0),
+		/** The loops' order and how many each has, as the rows' `lane` and `index` count them. */
+		lanes: lanes.map((lane) => ({
+			name: lane.name,
+			count: lane.count
+		}))
+	});
+	function vector() {
+		return {
+			x: 0,
+			y: 0,
+			z: 0,
+			setComponent(index, value) {
+				if (index === 0) this.x = value;
+				else if (index === 1) this.y = value;
+				else if (index === 2) this.z = value;
+				return this;
+			},
+			distanceToSquared(v) {
+				const dx = this.x - v.x, dy = this.y - v.y, dz = this.z - v.z;
+				return dx * dx + dy * dy + dz * dz;
+			}
+		};
+	}
+	function object3d() {
+		return {
+			position: vector(),
+			rotation: {
+				x: 0,
+				y: 0,
+				z: 0,
+				order: "XYZ",
+				set(x, y, z, order) {
+					this.x = x;
+					this.y = y;
+					this.z = z;
+					this.order = order;
+					return this;
+				}
+			}
+		};
+	}
+	/** The fleet; `pose(seconds, camera)` flies it to the page's time (s) and picks those in sight of `camera.position`. */
+	function createAirTaxis() {
+		const low = AIR_TAXIS_VIEW.low, props = !low;
+		const pose = object3d();
+		let rows = [], spin = 0;
+		function draw(pose, d2, id, lane) {
+			const close = d2 < 440 ** 2;
+			const lit = d2 < 740 ** 2;
+			rows.push(lane, id, pose.position.x, pose.position.y, pose.position.z, pose.rotation.x, pose.rotation.y, pose.rotation.z, close ? 1 : 0, id % 2, lit ? 1 : 0, close && props ? spin : 0);
+		}
+		return {
+			lanes,
+			/** index.js's frame: every loop's aircraft flown to `seconds`, those within the view's reach of the camera drawn. */
+			pose(seconds, camera) {
+				rows = [];
+				spin = seconds * 6.8;
+				lanes.forEach((lane, at) => {
+					for (let i = 0; i < lane.count; i++) {
+						flightPose(pose, lane, seconds, i);
+						const d = pose.position.distanceToSquared(camera.position);
+						if (d < (low ? 1500 ** 2 : 2300 ** 2)) draw(pose, d, i, at);
+					}
+				});
+			},
+			/** The rows of the last pose (AIR_TAXI_ROW each). */
+			packed: () => rows
 		};
 	}
 	//#endregion
@@ -40801,7 +41533,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 32;
+	var CORE_VERSION = 33;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -41380,7 +42112,11 @@ var FogCityDriveCore = (function(exports) {
 		"z",
 		"heading"
 	]);
-	/** The eye the bay's boats are posed for (boats.js grows a far sloop or launch by its distance from the camera): the headset's, in the cab, about this far over the car's place. */
+	/**
+	* The eye the bay's boats and the air taxis are posed for (boats.js grows a far sloop or launch by
+	* its distance from the camera; the air taxis' view picks and details them by it): the headset's,
+	* in the cab, about this far over the car's place.
+	*/
 	var BOATS_EYE_M = 1.25;
 	/**
 	* A fare's rider who is not one of the residents has one of these ids (promenade/crowd.mjs, the
@@ -41779,6 +42515,7 @@ var FogCityDriveCore = (function(exports) {
 		const crossing = () => !crowd ? NO_ONE : crossings ? crossings.crossing.concat(crowd.crossing) : crowd.crossing;
 		let walkersOf = null, walkersMade = null, streetWalkers = null, residents = NO_ONE;
 		const boats = harness ? null : createBoats();
+		const airTaxis = harness ? null : createAirTaxis();
 		let scenic = 0;
 		let animals = null;
 		/**
@@ -41981,13 +42718,24 @@ var FogCityDriveCore = (function(exports) {
 		const animalsPacked = () => animals && people?.record?.figures ? animals.packed(car.x, car.z) : [];
 		/** The bay's boats and the catamaran at the Ferry Building's float, as last posed: BOAT_ROW each (core/boats.mjs). */
 		const boatsPacked = () => boats?.packed() ?? [];
-		/** The bay's boats posed by the page's clock, which runs from the drive's making through every tick, crash and new drive alike (main.js `seconds`). */
+		/** The air taxis in sight, as last posed: AIR_TAXI_ROW each (core/air-taxis.mjs). */
+		const airTaxisPacked = () => airTaxis?.packed() ?? [];
+		/**
+		* The bay's boats and the air taxis posed by the page's clock, which runs from the drive's making
+		* through every tick, crash and new drive alike (main.js `seconds`; its frame hands it to
+		* `airTaxis(seconds,camera)` too).
+		*/
 		function poseBoats() {
 			boats?.pose(scenic * DT, {
 				x: car.x,
 				y: car.y + BOATS_EYE_M,
 				z: car.z
 			}, car);
+			airTaxis?.pose(scenic * DT, { position: {
+				x: car.x,
+				y: car.y + BOATS_EYE_M,
+				z: car.z
+			} });
 		}
 		/**
 		* Those the pigeons step off from (view.js render's `list`, then `pcells=list.filter(it=>it.d<60)`):
@@ -43709,7 +44457,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 32,
+				coreVersion: 33,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -43769,6 +44517,7 @@ var FogCityDriveCore = (function(exports) {
 			peoplePacked,
 			animalsPacked,
 			boatsPacked,
+			airTaxisPacked,
 			parkedInfo,
 			kerbInfo,
 			startRace,
@@ -43840,6 +44589,8 @@ var FogCityDriveCore = (function(exports) {
 			},
 			/** The bay's boats (core/boats.mjs), for tests. */
 			boats,
+			/** The air taxis (core/air-taxis.mjs), for tests. */
+			airTaxis,
 			/** The bodies inside the cars and in their doorways after the last tick (aboard.mjs update), for tests. */
 			get streetcarRiders() {
 				return insideBodies;
@@ -44104,6 +44855,14 @@ var FogCityDriveCore = (function(exports) {
 			* three's 'YXZ' Euler (ex, ey, ez), scale, and a sloop's tack (+1 sails to port, -1 to starboard).
 			*/
 			boatPoses: () => core.boatsPacked(),
+			/**
+			* The air taxis in sight, as the last call posed them (drive-core.mjs airTaxisPacked,
+			* AIR_TAXI_ROW each): lane (routes.js loop), index (place in the loop), x, y, z, the turn as
+			* three's 'YXZ' Euler (ex climb, ey the negated heading, ez bank), near (1: the detailed body
+			* and the propeller discs), livery (0 teal, 1 orange), lit (1: the lamps drawn) and the
+			* propeller discs' turn in radians (0 unless near).
+			*/
+			airTaxiPoses: () => core.airTaxisPacked(),
 			/**
 			* The opening race from its grid: `rivals` of the game's field (0..7), `seed` its grid draw.
 			* `kept`: what the device remembers between races, as JSON text ({ [key]: text }; the race's
