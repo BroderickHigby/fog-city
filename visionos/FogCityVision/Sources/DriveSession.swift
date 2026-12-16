@@ -308,8 +308,10 @@ final class DriveSession {
             await Task.yield()
             // The kerb-parked cars: the drive lists them, the scene has each family's model. The
             // drive's first tick says which are in view.
-            if let scene = manifest.parked, let listed = runner.sync({ $0.core.parked() }), let info = listed {
+            if var scene = manifest.parked, let listed = runner.sync({ $0.core.parked() }), let info = listed {
                 if info.cars.count == scene.cars {
+                    // (-nearCars NO: the middle model within 25 m too)
+                    if !model.nearCars { for family in Array(scene.models.keys) { scene.models[family]?.near = nil } }
                     let cars = ParkedCars(info: info, scene: scene, dir: dir) { [weak self] entity in self?.lightFromSky(entity) }
                     world.addChild(cars.root)
                     parked = cars

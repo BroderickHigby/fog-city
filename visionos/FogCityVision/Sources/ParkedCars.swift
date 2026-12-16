@@ -97,7 +97,7 @@ final class ParkedCars {
                 say("no model for the parked \(family)")
                 continue
             }
-            for tier in [model.mid, model.far] where prototypes[tier.file] == nil {
+            for tier in model.tiers where prototypes[tier.file] == nil {
                 prototypes[tier.file] = WholeCarModel.load(tier.file, paint: tier.paint, dir: dir, builder: builder)
             }
         }

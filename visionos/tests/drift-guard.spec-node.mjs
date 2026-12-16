@@ -557,7 +557,8 @@ test('the kerb-parked cars are still filled, drawn, met and shoved as main.js an
   assert.ok(main.includes('    parked.reset();\n'));
   assert.ok(core.includes('fleet?.reset();'));
   // -- the app: a car's colour goes on the paint parts over their own, the chassis is placed as the
-  // game's, and the middle model stands in for the near one (the tiers' files: near, middle, far)
+  // game's, and the middle model stands in for the near one where the family has no close-up file
+  // (the tiers' files: near, middle, far; family-models.js vehicleFamilyTiers `near ?? mid`)
   assert.ok(view.includes('if (paint) own.setColor(k, set.count, color);'));
   assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/Parked.swift').includes('func part(_ i: Int) -> Float { srgbEncoded(t[i] * (i < base.count ? base[i] : 1)) }'));
   const cars = read('visionos/FogCityVision/Sources/ParkedCars.swift');
@@ -567,7 +568,8 @@ test('the kerb-parked cars are still filled, drawn, met and shoved as main.js an
   assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/CockpitRig.swift').includes('translation(self[.x], self[.y], self[.z]) * rotationY(-self[.heading]) * rotationX(self[.pitch]) * rotationZ(-self[.roll])'));
   const { FLEET_TIER_FILES } = await import('../../waterfront/fleet-tiers.mjs');
   assert.deepEqual(FLEET_TIER_FILES, ['.lod0.glb', '.glb', '.lod2.glb']);
-  assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/SceneData.swift').includes('public func drawn(at tier: Int) -> Tier { tier >= 2 ? far : mid }'));
+  assert.ok(read('waterfront/family-models.js').includes('.then(([near, mid, far]) => ({ near: near ?? mid, mid, far: far ?? mid }));'));
+  assert.equal(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/SceneData.swift').split('public func drawn(at tier: Int) -> Tier { tier >= 2 ? far : tier <= 0 ? (near ?? mid) : mid }').length, 3, 'the parked and the traffic models');
   assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveCore.swift').includes('decoded(ParkedInfo.self, "parked")'));
   assert.ok(read('visionos/FogCityVision/Sources/DriveSession.swift').includes('parked?.apply(out.events)'));
 });

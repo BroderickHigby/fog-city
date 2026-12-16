@@ -297,12 +297,17 @@ final class ParkedTests: XCTestCase {
         XCTAssertEqual(Set(scene.models.keys), Set(info.cars.map(\.model)))
         var files: Set<String> = []
         for (family, model) in scene.models {
-            XCTAssertEqual(model.drawn(at: 0), model.mid, family)
+            // (the close-up model within 25 m where the family has one, as the game's vehicleFamilyTiers gives it)
+            XCTAssertEqual(model.drawn(at: 0), model.near ?? model.mid, family)
             XCTAssertEqual(model.drawn(at: 1), model.mid, family)
             XCTAssertEqual(model.drawn(at: 2), model.far, family)
             XCTAssertLessThanOrEqual(model.far.triangles, model.mid.triangles, family)
             XCTAssertLessThan(model.mid.triangles, 8_000, family)
-            for tier in [model.mid, model.far] where files.insert(tier.file).inserted {
+            if let near = model.near {
+                XCTAssertEqual(near.file, "parked-\(family)-near.fcm")
+                XCTAssertGreaterThan(near.triangles, 3 * model.mid.triangles, family)
+            }
+            for tier in model.tiers where files.insert(tier.file).inserted {
                 let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(tier.file))
                 XCTAssertEqual(file.header.nodes.count, 1, "\(tier.file): one model, drawn whole")
                 XCTAssertEqual(file.triangleCount, tier.triangles, tier.file)
@@ -317,6 +322,7 @@ final class ParkedTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(files.count, 18, "eleven families: two share another's far model, two have none of their own")
+        XCTAssertEqual(scene.models.values.filter { $0.near != nil }.count, 7, "the seven parked families with a close-up model")
+        XCTAssertEqual(files.count, 25, "eleven families: two share another's far model, two have none of their own; seven close-up models")
     }
 }

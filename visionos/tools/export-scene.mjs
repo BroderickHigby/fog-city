@@ -94,18 +94,17 @@ export const RIVAL_VIEW = Object.freeze({
  * The kerb-parked cars' models (the cars themselves are the core's: parkedInfo). The game draws a
  * family at three tiers by distance (waterfront/family-models.js vehicleFamilyTiers, fleet-tiers.mjs):
  * <id>.lod0.glb near, <id>.glb in the middle, and far the .lod2.glb of the family or, for an
- * electric variant, of the family it is based on; a tier with no file of its own is the middle one.
- * The near files (23,000 to 30,000 triangles a car) are left out for the headset: a car in the near
- * tier draws its middle model.
+ * electric variant, of the family it is based on; a tier with no file of its own is the middle one
+ * (`near` is left out then: the app draws the middle model in its place).
  */
 export const PARKED_MODELS = Object.freeze({
   dir: 'public/models/waterfront-fleet/',
   sources(id) {
-    const [, mid, far] = FLEET_TIER_FILES;
-    const own = this.dir + id + mid, distant = this.dir + (EV_BASES.get(id) ?? id) + far;
-    return { mid: own, far: existsSync(new URL(distant, root)) ? distant : own };
+    const [near, mid, far] = FLEET_TIER_FILES;
+    const close = this.dir + id + near, own = this.dir + id + mid, distant = this.dir + (EV_BASES.get(id) ?? id) + far;
+    return { ...(existsSync(new URL(close, root)) ? { near: close } : {}), mid: own, far: existsSync(new URL(distant, root)) ? distant : own };
   },
-  file: (source) => 'parked-' + source.split('/').pop().replace(/\.glb$/, '').replace('.lod2', '-far') + '.fcm',
+  file: (source) => 'parked-' + source.split('/').pop().replace(/\.glb$/, '').replace('.lod2', '-far').replace('.lod0', '-near') + '.fcm',
 });
 /** The game's clear-weather sky, baked from its sky shader by ios/Tools/marina-sky.mjs (Apple packaging, reused by reference). */
 const SKY_IMAGE = 'ios/FogCity/Assets/MarinaSky.png';
@@ -1108,7 +1107,7 @@ export async function exportScene(id = 'embarcadero') {
     const models = {};
     for (const id of [...new Set(fleet.cars.map((c) => c.model))].sort()) {
       const sources = PARKED_MODELS.sources(id), entry = {};
-      for (const tier of ['mid', 'far']) { const { node, tail, box, ...whole } = await wholeCar(sources[tier]); entry[tier] = whole; }
+      for (const tier of ['near', 'mid', 'far']) { if (!sources[tier]) continue; const { node, tail, box, ...whole } = await wholeCar(sources[tier]); entry[tier] = whole; }
       models[id] = entry;
     }
     parked = { cars: fleet.cars.length, view: fleet.view, models };
@@ -1162,10 +1161,9 @@ export async function exportScene(id = 'embarcadero') {
     };
     for (const id of [...new Set(moving.cars.map((c) => c.model))].sort()) {
       const sources = PARKED_MODELS.sources(id);
-      const near = PARKED_MODELS.dir + id + FLEET_TIER_FILES[0];
       const far = await wholeCar(sources.far);
       models[id] = {
-        ...(existsSync(new URL(near, root)) ? { near: await keptTier(near, `traffic-${id}-near.fcm`) } : {}),
+        ...(sources.near ? { near: await keptTier(sources.near, `traffic-${id}-near.fcm`) } : {}),
         mid: await keptTier(sources.mid, `traffic-${id}.fcm`),
         far: { file: far.file, source: far.source, triangles: far.triangles, paint: far.paint.map((part) => ({ node: far.node, part })),
           tail: far.tail.map((part) => ({ node: far.node, part })), wheels: [] },

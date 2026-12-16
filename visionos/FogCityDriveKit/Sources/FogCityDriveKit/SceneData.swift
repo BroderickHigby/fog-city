@@ -252,8 +252,8 @@ public struct SceneManifest: Decodable {
         public var arrows: Arrows?
     }
     /// The kerb-parked cars as drawn (export-scene.mjs): for each of the game's car families the
-    /// drive core parks, the game's own model at its middle and far distance tiers, in the finish
-    /// the game gives parked cars. Every car of a family is drawn from these; `paint` names the
+    /// drive core parks, the game's own model at its distance tiers (the close-up one where the
+    /// family has it), in the finish the game gives parked cars. Every car of a family is drawn from these; `paint` names the
     /// parts of the model's one node that take a car's own colour (ParkedPaint).
     public struct Parked: Decodable {
         public struct Tier: Decodable, Equatable {
@@ -263,12 +263,15 @@ public struct SceneManifest: Decodable {
             public var paint: [Int]
         }
         public struct Model: Decodable, Equatable {
+            /// The close-up model, drawn within 25 m, where the family has one (the game's
+            /// family-models.js vehicleFamilyTiers draws the middle model there otherwise).
+            public var near: Tier?
             public var mid: Tier
             public var far: Tier
-            /// The model for a car at a distance tier (ParkedView: 0 near, 1 middle, 2 far). The near
-            /// tier, the game's close-up model, is not carried: a parked car is seen from the cab's
-            /// seat, and its middle model is drawn from 25 m in as from 90 m.
-            public func drawn(at tier: Int) -> Tier { tier >= 2 ? far : mid }
+            /// The model for a car at a distance tier (ParkedView: 0 near, 1 middle, 2 far).
+            public func drawn(at tier: Int) -> Tier { tier >= 2 ? far : tier <= 0 ? (near ?? mid) : mid }
+            /// Every tier's model the scene has, the close-up one first where there is one.
+            public var tiers: [Tier] { [near, mid, far].compactMap { $0 } }
         }
         /// How many cars the drive core parks on this scene's slice.
         public var cars: Int

@@ -417,7 +417,7 @@ test("the race's floating arrows are quads with the game's own pictures: the nex
   assert.ok(fresh.files.get(view.file).length < 64 * 1024, 'small');
 });
 
-test("the parked cars' models are the game's fleet at its middle and far tiers, in the parked finish, and light enough at the busiest kerb", async () => {
+test("the parked cars' models are the game's fleet at its tiers, in the parked finish, and light enough at the busiest kerb", async () => {
   const { createDriveCore, PARKED_VIEW } = await import('../core/drive-core.mjs');
   const { PARKED_MODELS } = await import('../tools/export-scene.mjs');
   const { EV_BASES, FLEET_TIER_FILES } = await import('../../waterfront/fleet-tiers.mjs');
@@ -440,7 +440,10 @@ test("the parked cars' models are the game's fleet at its middle and far tiers, 
     assert.equal(entry.mid.source, PARKED_MODELS.dir + id + FLEET_TIER_FILES[1]);
     assert.equal(entry.far.source, listed.includes(base) ? PARKED_MODELS.dir + base + FLEET_TIER_FILES[2] : entry.mid.source, `${id}: the far file, as the game finds it`);
     assert.equal(existsSync(new URL(PARKED_MODELS.dir + base + FLEET_TIER_FILES[2], root)), listed.includes(base));
-    for (const tier of [entry.mid, entry.far]) {
+    // (the close-up file where the game looks for one: the family's own, of the families with tier files)
+    assert.equal(entry.near?.source, listed.includes(id) ? PARKED_MODELS.dir + id + FLEET_TIER_FILES[0] : undefined, `${id}: the near file, as the game finds it`);
+    if (entry.near) assert.ok(existsSync(new URL(entry.near.source, root)) && entry.near.triangles > 20000 && entry.near.triangles < 35000, `${id}: ${entry.near.triangles} close up`);
+    for (const tier of [entry.near, entry.mid, entry.far].filter(Boolean)) {
       const mesh = readFCMesh(fresh.files.get(tier.file));
       assert.equal(mesh.header.nodes.length, 1, 'one whole car');
       const node = mesh.header.nodes[0];
@@ -471,7 +474,7 @@ test("the parked cars' models are the game's fleet at its middle and far tiers, 
     }
     assert.ok(entry.mid.triangles > 3000 && entry.mid.triangles < 9000 && entry.far.triangles <= entry.mid.triangles, `${id}: ${entry.mid.triangles} and ${entry.far.triangles} triangles`);
   }
-  // The draw load: along the assisted drive, the triangles of the parked cars shown (the near tier draws the middle model).
+  // The draw load: along the assisted drive, the triangles of the parked cars shown (the near tier draws the close-up model where there is one).
   const shown = new Map();
   let most = 0, where = 0, cars = 0;
   const count = (events, s) => {
@@ -485,7 +488,7 @@ test("the parked cars' models are the game's fleet at its middle and far tiers, 
     }
     if (!changed) return;
     let triangles = 0;
-    for (const [i, tier] of shown) triangles += parked.models[info.cars[i].model][tier === 2 ? 'far' : 'mid'].triangles;
+    for (const [i, tier] of shown) { const m = parked.models[info.cars[i].model]; triangles += (tier === 2 ? m.far : tier === 0 ? m.near ?? m.mid : m.mid).triangles; }
     if (triangles > most) { most = triangles; where = s; cars = shown.size; }
   };
   count(core.takeEvents(), 0);
@@ -515,6 +518,8 @@ test("the traffic's cars are the game's fleet: each family's close-up and middle
     // -- the near and middle tiers: the family's own files, nodes kept (the near one only where the
     // family has a close-up file, as the game's vehicleFamilyTiers draws the middle one there otherwise)
     const nearSource = PARKED_MODELS.dir + id + FLEET_TIER_FILES[0];
+    const withTiers = /const familiesWithTierFiles = new Set\(\[([^\]]+)\]\);/.exec(readFileSync(new URL('waterfront/family-models.js', root), 'utf8'))[1];
+    assert.equal(existsSync(new URL(nearSource, root)), withTiers.includes(`'${id}'`), `${id}: a close-up file where the game looks for one`);
     if (existsSync(new URL(nearSource, root))) {
       assert.ok(entry.near, `${id}: its close-up model`);
       assert.equal(entry.near.source, nearSource);

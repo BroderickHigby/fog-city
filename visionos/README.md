@@ -248,11 +248,13 @@ Only rendering, head tracking, comfort and native input live in Swift.
   and stays where it came to rest until a new drive. The opening race keeps its own street
   clear of them, by the game's zones, and its rivals meet the ones left on the side streets.
   Which cars are drawn is the game's view too (`parked-view.js`): those within 175 m of the
-  cab, in the fleet's middle model up to 90 m and its far model beyond, switching 6 m past
-  that edge (the game's close-up model under 25 m is not carried). The scene has each of the
-  11 families once in the finish the game gives parked cars (`parkedFinish`), and the app paints
-  each car's paint parts in its own colour: at most 39 cars and 147,000 triangles at once
-  (unmeasured on a headset). The game lays a soft shade under each car within 65 m; here the
+  cab, in the fleet's close-up model within 25 m where the family has one (7 of the 11, 27,000
+  to 30,000 triangles; the others keep the middle model there, as the game's
+  `vehicleFamilyTiers` does), its middle model up to 90 m and its far model beyond, switching
+  3 and 6 m past those edges. The scene has each of the 11 families in the finish the game
+  gives parked cars (`parkedFinish`), and the app paints each car's paint parts in its own
+  colour: at most 162,190 triangles at once along the assisted drive (146,706 with the middle
+  model close up, `-nearCars NO`; unmeasured on a headset). The game lays a soft shade under each car within 65 m; here the
   cars cast the sun's shadow instead. Along the Embarcadero itself the kerbs take no parking:
   the first parked cars are on the side streets 1.3 km in (Sansome St, Chestnut St), and most
   stand on and beside the second half of the course, from the Bay St hill to the Marina (27
@@ -608,8 +610,8 @@ without the game's moving traffic. `-people NO` leaves the pavements empty, and
 runs taxi shifts with the assisted driver instead of the race. `-kerbWhole NO` leaves the kerb cars nearest the cab as the
 scenery's box cars instead of whole car models. `-cityDrawM 1500` and
 `-sceneryDrawM 300` draw the city's blocks and the street scenery within that many metres of the
-cab instead of the exports' own 2,500 m and 450 m. `-nearCars NO` draws the traffic's middle
-model within 25 m too instead of its close-up one. `-skyRadius 900` draws the sky's dome that many
+cab instead of the exports' own 2,500 m and 450 m. `-nearCars NO` draws the traffic's and the parked
+fleet's middle model within 25 m too instead of their close-up one. `-skyRadius 900` draws the sky's dome that many
 metres round the cab instead of 9 km (the unattended simulator run launches a second time with it,
 to tell whether the far dome is cut off).
 
@@ -1160,7 +1162,7 @@ The cloud cannot measure or judge these:
    Intel Macs without a JIT it goes from about 1.5 to 4 or 5 ms, and a race tick with three
    rivals from about 9 to 11 ms; `-traffic NO` is the comparison); a hitch when a car first
    comes into sight, first comes within 90 m or first comes within 25 m (its model is made
-   then); what the close-up models of the cars within 25 m cost against the frame
+   then); what the close-up models of the moving and parked cars within 25 m cost against the frame
    (`-nearCars NO` is the comparison) and how they look beside the cab at a red light: paint,
    wheels, size, and no jump as a car changes model at 25 m; whether cars seen moving between ticks look
    smooth; the stop lamps: whether a lit lens reads as a brake light in the afternoon sun (it
