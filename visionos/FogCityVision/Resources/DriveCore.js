@@ -22129,6 +22129,21 @@ var FogCityDriveCore = (function(exports) {
 		state.tick++;
 		return state;
 	}
+	/** Only a few nearby people interrupt what they were doing to look at a horn. */
+	function noticeHorn(state, car) {
+		for (const w of state.people) {
+			if (w.dodge || w.jog || w.v > .2 || w.mode === "wait" || w.mode === "cross" || w.id % 4 === 1) continue;
+			if ((w.lastHorn ?? -1e3) + 270 > state.tick || Math.hypot(w.x - car.x, w.z - car.z) > 18) continue;
+			const start = state.tick + 6 + w.id % 18;
+			w.attention = {
+				x: car.x,
+				z: car.z,
+				start,
+				end: start + 65 + w.id % 49
+			};
+			w.lastHorn = state.tick;
+		}
+	}
 	/** A compact, comparable digest of the crowd (determinism checks). */
 	function crowdDigest(state) {
 		let h = 2166136261;
@@ -30891,6 +30906,14 @@ var FogCityDriveCore = (function(exports) {
 		clip: (step) => `sign-knock-${step}`
 	});
 	Object.freeze(Array.from({ length: CONTACT_SYNTH.steps + 1 }, (_, step) => CONTACT_SYNTH.clip(step)));
+	Object.freeze({
+		clip: "horn",
+		gain: .34,
+		attack: .015,
+		release: .035,
+		stop: .045,
+		loop: true
+	});
 	/**
 	* The street's furnishings: the lamp posts, the Ferry Building's granite bollards and the light
 	* furniture (bins, benches, news and bike racks) the game stands along the road. The game places
@@ -32993,6 +33016,22 @@ var FogCityDriveCore = (function(exports) {
 			fareMarks: () => shift ? shift.marks(car, tick * DT, ground).map((n) => finite(n)) : [],
 			/** The player gives the ride in hand up (main.js toggleFare). True when there was one to give up. */
 			cancelFare: () => Boolean(shift?.cancel()),
+			/**
+			* The horn pressed (main.js step: `if(horn&&!hornHeld)promenade?.horn(car);`): a few of the
+			* people near the cab stop what they were doing and turn to look at it (promenade/crowd.mjs
+			* noticeHorn; the game's view also turns their heads, which the app's figures cannot). How it
+			* sounds is the app's (HORN). Returns how many turn to look; 0 on empty pavements.
+			*/
+			horn: () => {
+				if (!crowd || !car) return 0;
+				const looked = crowd.people.map((w) => w.lastHorn);
+				noticeHorn(crowd, car);
+				let turned = 0;
+				crowd.people.forEach((w, i) => {
+					if (w.lastHorn !== looked[i]) turned++;
+				});
+				return turned;
+			},
 			get car() {
 				return car;
 			},
@@ -33240,6 +33279,8 @@ var FogCityDriveCore = (function(exports) {
 			* signs it stops at). Returns 1 when a ride was booked.
 			*/
 			requestFare: (assisted) => core.requestFare(!(assisted > .5)) ? 1 : 0,
+			/** The horn pressed (drive-core.mjs horn): how many of the people near the cab turn to look. */
+			horn: () => core.horn(),
 			/** The player gives the ride in hand up (main.js toggleFare); a rider aboard gets out where the cab next stands. Returns 1 when there was one. */
 			cancelFare: () => core.cancelFare() ? 1 : 0,
 			/**

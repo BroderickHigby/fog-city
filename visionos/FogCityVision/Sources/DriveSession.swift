@@ -107,6 +107,9 @@ final class DriveSession {
     private var audio: DriveAudio?
     /// What the cab strikes, heard where it is struck (the web game's recorded kerb and crash clips).
     private var contact: ContactAudio?
+    /// The taxi's horn, and its button as last read.
+    private var horn: HornAudio?
+    private var hornKey = HornKey()
     /// The street scenery taken from the web game (Resources/Scenery), by chunk, and which to draw.
     private var sceneryChunks: [Entity] = []
     private var sceneryCulling: SceneryCulling?
@@ -238,10 +241,14 @@ final class DriveSession {
             self.bay = bay
             world.addChild(SceneAssembly.sun(manifest: manifest))
             let skyURL = Bundle.main.url(forResource: (manifest.atmosphere.sky.image as NSString).lastPathComponent.replacingOccurrences(of: ".png", with: ""), withExtension: "png")
-            if let skyURL, let image = SceneAssembly.cgImage(skyURL) {
-                skyAnchor.addChild(try SceneAssembly.skyDome(image: image))
-                await applyImageBasedLight(image)
+            let skyImage = skyURL.flatMap { SceneAssembly.cgImage($0) }
+            if let skyImage {
+                skyAnchor.addChild(try SceneAssembly.skyDome(image: skyImage))
+                await applyImageBasedLight(skyImage)
             }
+            // (the first simulator screenshots, 16 Dec, show a black sky: say which part is missing)
+            let skyNote = skyURL == nil ? "no image in the app" : skyImage.map { "a dome of \($0.width) x \($0.height) pixels" } ?? "its image does not read"
+            say("sky: \(skyNote), its light \(skyLight == nil ? "not made" : "made")")
             let headAnchor = AnchorEntity(.head)
             let ring = try SceneAssembly.vignette()
             let fade = SceneAssembly.fade()
@@ -384,6 +391,10 @@ final class DriveSession {
             audio = sound
             if let files = manifest.audio.contact {
                 contact = ContactAudio(world: world, chassis: chassis, dir: dir, files: files, gainDb: model.contactGainDb)
+            }
+            // the horn, heard from the cab's nose
+            if let spec = manifest.audio.horn {
+                horn = HornAudio(spec: spec, cab: cab, dir: dir, gainDb: model.contactGainDb)
             }
             // the rear door's unlatch and shut, heard from the door
             if let d = cabDoor, let sounds = d.door.sounds, let at = d.door.soundAt, at.count == 3 {
@@ -604,6 +615,8 @@ final class DriveSession {
         runner?.stop()
         audio?.stop()
         contact?.stop()
+        horn?.stop()
+        hornKey = HornKey()
         head.stop()
         loaded = false
     }
@@ -625,7 +638,19 @@ final class DriveSession {
         inputs.comfort = model.comfort
         inputs.head = head.head()
         inputs.voiceBusy = audio?.isVoicePlaying ?? false
-        let out = runner.frame(dt: rawDt, inputs: inputs, commands: model.takeCommands() + input.pressed(pad: pad))
+        var asked = model.takeCommands() + input.pressed(pad: pad)
+        // the horn sounds while held, and a press turns the nearest people to look (main.js `horn`, `hornHeld`)
+        let honking = model.phase == .driving && HornKey.isDown(pad: pad, touch: model.touch, key: input.hornKey())
+        switch hornKey.update(honking) {
+        case .press?:
+            horn?.press()
+            asked.append(.horn)
+        case .release?:
+            horn?.release()
+        case nil:
+            break
+        }
+        let out = runner.frame(dt: rawDt, inputs: inputs, commands: asked)
 
         if out.restarted {
             for (_, e) in props { e.orientation = simd_quatf(angle: 0, axis: [0, 1, 0]) }

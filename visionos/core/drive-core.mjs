@@ -51,7 +51,7 @@ import { tourInput } from '../../waterfront/journey.mjs';
 import { drivingRule } from '../../waterfront/intersections.mjs';
 import { curbMergeBlocked, followingSpeed } from '../../waterfront/traffic.mjs';
 import { createTourPassing } from '../../waterfront/tour-traffic.mjs';
-import { stepCrowd } from '../../waterfront/promenade/crowd.mjs';
+import { stepCrowd, noticeHorn } from '../../waterfront/promenade/crowd.mjs';
 import { pedestrianSpeedLimit } from '../../waterfront/promenade/crosswalks.mjs';
 import { clearTourLane, createTourStallMonitor } from '../../waterfront/recovery.mjs';
 import { secondsToGreen } from '../../src/sim/traffic-signals.ts';
@@ -120,6 +120,15 @@ export const CONTACT_SYNTH = Object.freeze({
 });
 /** The rendered clips (one a step). */
 export const SYNTH_CLIPS = Object.freeze(Array.from({ length: CONTACT_SYNTH.steps + 1 }, (_, step) => CONTACT_SYNTH.clip(step)));
+
+/**
+ * The taxi's horn as street-audio.js `horn(held)` sounds the stock one (no garage horn here): its
+ * recording (public/audio/horn.mp3) looped while the horn is held, rising to `gain` in `attack`
+ * seconds, and once let go falling to nothing in `release` and stopped at `stop`. A page's Web
+ * Audio, so the app plays it with these numbers (a drift guard holds them to the game's lines);
+ * what the street does about a honk is the game's code (horn()).
+ */
+export const HORN = Object.freeze({ clip: 'horn', gain: 0.34, attack: 0.015, release: 0.035, stop: 0.045, loop: true });
 
 /**
  * The street's furnishings: the lamp posts, the Ferry Building's granite bollards and the light
@@ -1627,6 +1636,20 @@ export function createDriveCore(source, options = {}) {
     fareMarks: () => (shift ? shift.marks(car, tick * DT, ground).map((n) => finite(n)) : []),
     /** The player gives the ride in hand up (main.js toggleFare). True when there was one to give up. */
     cancelFare: () => Boolean(shift?.cancel()),
+    /**
+     * The horn pressed (main.js step: `if(horn&&!hornHeld)promenade?.horn(car);`): a few of the
+     * people near the cab stop what they were doing and turn to look at it (promenade/crowd.mjs
+     * noticeHorn; the game's view also turns their heads, which the app's figures cannot). How it
+     * sounds is the app's (HORN). Returns how many turn to look; 0 on empty pavements.
+     */
+    horn: () => {
+      if (!crowd || !car) return 0;
+      const looked = crowd.people.map((w) => w.lastHorn);
+      noticeHorn(crowd, car);
+      let turned = 0;
+      crowd.people.forEach((w, i) => { if (w.lastHorn !== looked[i]) turned++; });
+      return turned;
+    },
     get car() { return car; },
     get suspension() { return suspension; },
     get progress() { return race ? race.progress : progress; },

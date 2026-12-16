@@ -313,6 +313,11 @@ public final class DriveCore {
         return number("cancelFare") > 0.5
     }
 
+    /// The horn pressed (drive-core.mjs horn): a few of the people near the cab turn to look at it.
+    /// Returns how many; 0 on empty pavements.
+    @discardableResult
+    public func horn() -> Int { Int(number("horn")) }
+
     /// The fare's stop and the chevrons to it as the game marks them after the last tick; nil with
     /// no stop to make for.
     public func fareMarks() -> FareMark? {

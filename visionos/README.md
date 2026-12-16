@@ -203,6 +203,12 @@ Only rendering, head tracking, comfort and native input live in Swift.
   hears them from the door's panel, and they swing with it), and the clips are committed in
   `FogCityVision/Resources/DoorSounds/` with the numbers the game's player was given; the
   core's "door" events, as `main.js` calls `streetAudio.passenger`, name the one to play.
+  The horn is the game's too, held on a controller's A, a keyboard's H or the panel's Horn
+  as `main.js` reads it: its stock recording looped while held, at the level, rise and fall
+  `street-audio.js` gives it (`HORN`, under a drift guard), heard from the cab's nose; and a
+  press does what the game's does, through the game's crowd code (`noticeHorn`): the few
+  people standing within 18 m turn to look at the cab for a second or two (the game also
+  turns their heads, which the app's figures have not got).
   Launch option `-contactGainDb -6` plays all of it that much quieter.
 - **Lamp posts, bollards, bins and benches.** Along the course the street's furnishings are
   the game's own and do what the game's do. A lamp post stops a slow cab and goes over under
@@ -767,7 +773,9 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     taken on and as it ends, as the game's is without its crowd); the door's sounds
     (`door-sounds.spec-node.mjs`) the game's street audio's, rendered with the gain, rate,
     lowpass and pan its passenger lines give its player, heard from the middle of the door's
-    panel; the dispatch over the course's
+    panel; the horn (`horn.spec-node.mjs`): a honk turns the few people standing near the
+    cab to face it and no one twice at once, through the bundle as through the module, and
+    the scene's horn is the game's recording at its levels, from the cab's nose; the dispatch over the course's
     streets books the slice's rides as on the whole city; a whole guided shift (riders picked
     up and set down at their stops, every ride paid in full, every stop clear of the kerb's
     cars, the rider first in sight with their own look, the marks and chevrons the game's,
@@ -1001,6 +1009,29 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   xcodebuild (no errors); the simulator would not boot ("Incompatible device": the job took
   the newest Vision Pro device type, which the 26.5 runtime does not run; it now takes one
   the runtime lists), so the app tests and the unattended drive have still not run.
+- Commit 365cdc8 (the stop's mark), 06:20 to 06:55 UTC on Dec 16: macos-15-intel passed all
+  120 kit tests; macos-26-intel hung in them (38 minutes where it had taken 6). The cause:
+  every value the game's code hands Swift comes wrapped in an autoreleased JSValue that keeps
+  what it wraps alive, and neither the game's thread (no run loop) nor the tests' loops ever
+  let a pool go, so every tick's arrays stayed reachable and the collector's passes grew long
+  (a shift's worst tick 1.6 s). Fixed in 9b7689e: each bridge call in `DriveCore.invoke` runs
+  in its own autorelease pool, the runner drains one a tick, and arrays are read through
+  JavaScriptCore's C API.
+- Commit 9b7689e, 07:02 to 07:24 UTC on Dec 16, the first full run on a hosted Apple silicon
+  Mac (macos-26, Xcode 26.6, visionOS 26.5 runtime, an Apple Vision Pro 4K simulator): the
+  kit's test target did not compile (a new test lacked `import JavaScriptCore`, fixed in
+  a38b9a8; the kit and the app compiled), the app built for the simulator, the simulator
+  booted, and the app's own 6 tests all passed there: the bundle carries the game, the
+  drive and the race run in the app's JavaScriptCore (a street tick median 0.24 ms, a race
+  tick with three rivals 0.76 ms, the race finished 1st of 4 in 1:54.7; simulator timing),
+  and RealityKit builds the cab and city (1.05 million triangles), the people's figures,
+  the race's cars, bottles and gate. The unattended drive then ran: the app loaded the whole
+  scene (5.6 million triangles, 379 textures, 17 contact sounds, the game's code on its own
+  thread) and drove the opening race 1.5 km in 34 s of game time, first of four for a while,
+  ticks median 2.3 ms, worst 35 ms. Its screenshot shows the cockpit, the dashboard, the
+  panel and the street, lit, but a black sky: the next run's log says whether the sky's
+  image and its light were made (`sky:` line); the dome is 9 km out, and whether the
+  simulator or the headset draw that far is a hardware question.
 - The older Mac results below are from the course as it was cut at Pier 39.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
   VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped
@@ -1031,11 +1062,11 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   52 pass: that VM ran the game's thread at about 31 ticks a second, and one more test counted
   ticks in a fixed time; it now waits for its counts (065254d, not yet run on the Mac).
 - The kit and every app source type-check against the visionOS 26.5 SDK.
-- Not yet run: the app tests and the unattended drive on the simulator. GitHub's hosted Apple
-  silicon Macs were not acquired for this repository on Dec 15 (each attempt dropped after 15
-  minutes in the queue, the same for the Safari smoke test); the first came on Dec 16 at
-  05:57 UTC (above: the RealityKit tests and the app's simulator build ran, the simulator did
-  not boot). Re-run the workflow's failed jobs when one is dropped.
+- GitHub's hosted Apple silicon Macs were not acquired for this repository on Dec 15 (each
+  attempt dropped after 15 minutes in the queue, the same for the Safari smoke test); the
+  first came on Dec 16 at 05:57 UTC, and at 07:02 UTC the app tests and the unattended drive
+  ran on the simulator for the first time (above). Re-run the workflow's failed jobs when one
+  is dropped.
 
 ## Needs Apple hardware (for whoever has the headset)
 
@@ -1057,7 +1088,8 @@ The cloud cannot measure or judge these:
    waited for frames or dropped time. A tick must stay under 16.7 ms for the game to keep
    time; held frames, waits and drops should be rare. Compare with `-simThread NO` (the game inside
    the frame), and say whether the drawing margin (up to 33 ms) can be felt in the steering.
-3. **Stereo look**: scale of the cab and city, sky and image-based light, shadows, window
+3. **Stereo look**: scale of the cab and city, sky and image-based light (the simulator showed
+   a black sky on Dec 16: say whether the headset draws the sky dome, 9 km out), shadows, window
    textures at distance, aliasing on facades, the water; the captured street scenery (far-level
    street trees from the seat, palm fronds' alpha edges, chunks appearing at 450 m), and its
    draw count against the frame time (the scenery's tiers and `drawM` are set in
@@ -1067,14 +1099,17 @@ The cloud cannot measure or judge these:
 5. **Comfort**: assisted driving at 40 mph, the vignette levels, Reduce Motion on and off,
    crash fade.
 6. **Input**: a paired game controller (PS5/Xbox), look and pinch on the dashboard panels,
-   the Digital Crown exit, pause from the controller's Menu button.
+   the Digital Crown exit, pause from the controller's Menu button. The horn (a controller's
+   A, a keyboard's H, the panel's Horn, held): heard from the cab's nose at the game's level
+   against the hum, and the few people standing near the cab turning to look.
 7. **Audio**: hum and tyre level against Bay FM, spatial placement, guide ducking. The kerb
    and crash recordings have never been heard from the app: their level against the hum
    (`-contactGainDb`; the web game lifts its impacts 2.2 times into a limiter, the app plays
    them as its plans set them), that RealityKit plays them from the wheel or bumper that
    struck, and whether the cab's interior should muffle them as the web game's 3 kHz filter
    does. The sign's knock (rendered outside the cab's muffling, like the recordings as played)
-   against a kerb strike.
+   against a kerb strike. The rear door's unlatch and shut (rendered from the game's street
+   audio, heard from the door) and the horn.
 8. **Traffic**: what a tick costs with the game's traffic stepped round the cab (on the hosted
    Intel Macs without a JIT it goes from about 1.5 to 4 or 5 ms, and a race tick with three
    rivals from about 9 to 11 ms; `-traffic NO` is the comparison); a hitch when a car first

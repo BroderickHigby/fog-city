@@ -27,9 +27,28 @@ public struct PadState: Equatable {
 }
 
 /// The held buttons of the gaze-and-pinch panel. In a race `handbrake` is the drift button and `boost` fires a NOS burst.
+/// `horn` is the panel's Horn, held as long as it sounds.
 public struct TouchState: Equatable {
     public var gas = false, brake = false, left = false, right = false, handbrake = false, boost = false
+    public var horn = false
     public init() {}
+}
+
+/// The horn's button, held or not, as the web game reads it each step (main.js: `const horn =
+/// foot('h') || (!padInMenu && !!pad?.buttons[0]?.pressed) || touch.has('horn');` and `hornHeld`):
+/// the H key, a controller's button 0 (A) or the panel's Horn. A press sounds it and turns the
+/// nearest people to look (DriveCommand.horn); letting go ends the sound.
+public struct HornKey: Equatable {
+    public enum Edge: Equatable { case press, release }
+    public private(set) var held = false
+    public init() {}
+    public static func isDown(pad: PadState?, touch: TouchState, key: Bool) -> Bool { key || (pad?.a ?? false) || touch.horn }
+    /// The horn's button now; a press or a let-go when it changed since the last call.
+    public mutating func update(_ now: Bool) -> Edge? {
+        defer { held = now }
+        guard now != held else { return nil }
+        return now ? .press : .release
+    }
 }
 
 /// Assisted driving's pace and lane, changed by taps.

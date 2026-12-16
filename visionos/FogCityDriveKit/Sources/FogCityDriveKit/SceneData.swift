@@ -182,6 +182,19 @@ public struct SceneManifest: Decodable {
         public var guide: [String: [String: String]]
         /// The web game's recorded kerb and crash clips: clip id (a "sound" event's SoundLayer.clip) -> file.
         public var contact: [String: String]?
+        /// The taxi's horn as the game's street-audio.js sounds the stock one (drive-core.mjs HORN):
+        /// its recording, looped while held, up to `gain` in `attack` s, and let go down to nothing in
+        /// `release` s and stopped at `stop` s; heard from `at` in the cab's frame.
+        public struct Horn: Decodable, Equatable {
+            public var file: String
+            public var gain: Double
+            public var attack: Double
+            public var release: Double
+            public var stop: Double
+            public var loop: Bool
+            public var at: [Double]
+        }
+        public var horn: Horn?
     }
     /// The race as drawn (export-scene.mjs): the field's cars from the game's fleet models in their
     /// drivers' paint, the game's NOS bottle and the gate at the line.

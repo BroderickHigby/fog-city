@@ -28,9 +28,9 @@ public enum DrivePlan: Equatable {
 /// `restart` begins the loop's plan again; `start` changes the plan and begins it; `pause` pauses a
 /// drive that is running (the app went out of sight); `fare` is a shift's fare button (the web
 /// game's: it asks for a ride, or gives the one in hand up) and `askFare` its E key and its
-/// controller's X (they only ask).
+/// controller's X (they only ask). `horn` is a press of the horn (HornKey): the street turns to look.
 public enum DriveCommand: Equatable {
-    case recenter, recover, restart, togglePause, resume, pause, fare, askFare
+    case recenter, recover, restart, togglePause, resume, pause, fare, askFare, horn
     case start(DrivePlan)
 }
 
@@ -433,6 +433,10 @@ public final class DriveLoop {
                 if phase == .paused { phase = .driving; clock.reset() }
             case .pause:
                 if phase == .driving { phase = .paused }
+            case .horn:
+                // (main.js: `if(horn&&!hornHeld)promenade?.horn(car);`, whatever the drive)
+                guard phase == .driving else { break }
+                core.horn()
             case .fare, .askFare:
                 // (main.js toggleFare: the ride in hand is given up, else one is asked for, and nothing
                 // while a rider gets out; requestRider, its E and the pad's button 2: only asks)

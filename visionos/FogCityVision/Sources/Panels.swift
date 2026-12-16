@@ -41,12 +41,14 @@ struct ControlPanel: View {
                     HoldButton(title: "Brake and reverse", systemImage: "minus", held: $model.touch.brake, tint: .orange)
                     HoldButton(title: "Accelerate", systemImage: "plus", held: $model.touch.gas, tint: .green)
                 }
-                if model.racing {
-                    // the race's two extra buttons, named as the web game's touch buttons (its Space and Shift)
-                    HStack(spacing: 14) {
+                HStack(spacing: 14) {
+                    if model.racing {
+                        // the race's two extra buttons, named as the web game's touch buttons (its Space and Shift)
                         HoldButton(title: "Drift", systemImage: "arrow.triangle.turn.up.right.circle", held: $model.touch.handbrake, tint: .yellow)
                         HoldButton(title: "Boost", systemImage: "bolt.fill", held: $model.touch.boost, tint: .cyan)
                     }
+                    // the web game's touch Horn (its H), held as long as it sounds
+                    HoldButton(title: "Horn", systemImage: "horn.fill", held: $model.touch.horn)
                 }
             case .assisted:
                 HStack(spacing: 14) {
@@ -71,10 +73,11 @@ struct ControlPanel: View {
                     if model.racing {
                         HoldButton(title: "Boost", systemImage: "bolt.fill", held: $model.touch.boost, tint: .cyan)
                     }
+                    HoldButton(title: "Horn", systemImage: "horn.fill", held: $model.touch.horn)
                 }
             case .controller:
                 Text(model.controllerConnected
-                     ? (model.racing ? "Right bumper drifts. Left bumper or a click of the right stick fires NOS." : "Controller connected")
+                     ? (model.racing ? "Right bumper drifts. Left bumper or a click of the right stick fires NOS. A sounds the horn." : "Controller connected. A sounds the horn.")
                      : "Connect a game controller, or pick other controls in the pause menu.")
                     .font(.title3).multilineTextAlignment(.center).frame(width: 470)
             }

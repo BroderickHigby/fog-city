@@ -29,7 +29,7 @@ import { meshGroundHeight, heightOnField } from '../../src/sim/world.ts';
 import { loadWorld } from '../../waterfront/world.mjs';
 import { buildMarkingMeshes, decodeJunction } from '../../src/render/street-markings.ts';
 import { curbGeometry, CURB_COLORS } from '../../waterfront/curbs.mjs';
-import { createDriveCore, CONTACT_CLIPS, SYNTH_CLIPS, CONES, DRIVE_WEATHER, KERB_WHOLE, TRAFFIC_LAMPS, FARE_RIDER_IDS } from '../core/drive-core.mjs';
+import { createDriveCore, CONTACT_CLIPS, SYNTH_CLIPS, HORN, CONES, DRIVE_WEATHER, KERB_WHOLE, TRAFFIC_LAMPS, FARE_RIDER_IDS } from '../core/drive-core.mjs';
 import { addRoadMarkings } from '../../waterfront/markings.js';
 import { clipStripes } from '../../waterfront/embarcadero/markings.js';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
@@ -1004,6 +1004,20 @@ function cabDoor(cab, cabin, files) {
   };
 }
 
+/**
+ * Where the horn is heard, in the cab's frame: behind its nose (the body's front, 20 cm in), 20 cm
+ * over the front wheels' hubs, on the middle line. The game plays it unplaced (street-audio.js:
+ * straight into the street's bus); the headset hears it from the cab.
+ */
+function hornAt(cab) {
+  const body = cab.nodes.find((n) => n.name === 'body'), wheel = cab.nodes.find((n) => n.name === 'wheel_FL');
+  if (!body || !wheel) throw new Error('the cab has no body or front wheel to place the horn by');
+  if (body.matrix.some((v, i) => Math.abs(v - (i % 5 === 0 ? 1 : 0)) > 1e-6)) throw new Error("the cab's body node is moved: place the horn in its frame");
+  let front = Infinity;
+  for (const part of body.parts) for (let i = 2; i < part.positions.length; i += 3) front = Math.min(front, part.positions[i]);
+  return [0, round(wheel.matrix[13] + 0.2, 3), round(front + 0.2, 3)];
+}
+
 export async function exportScene(id = 'embarcadero') {
   const slice = JSON.parse(readFileSync(SLICE_FILE(id), 'utf8'));
   const files = new Map();
@@ -1216,6 +1230,11 @@ export async function exportScene(id = 'embarcadero') {
     files.set(file, readFileSync(src));
     audio.contact[clip] = file;
   }
+  // The horn: the stock recording street-audio.js loops while it is held, and how it plays it
+  const hornSource = new URL(`public/audio/${HORN.clip}.mp3`, root);
+  if (!existsSync(hornSource)) throw new Error(`no recording public/audio/${HORN.clip}.mp3 for the horn`);
+  files.set(`audio/${HORN.clip}.mp3`, readFileSync(hornSource));
+  audio.horn = { file: `audio/${HORN.clip}.mp3`, gain: HORN.gain, attack: HORN.attack, release: HORN.release, stop: HORN.stop, loop: HORN.loop, at: hornAt(cab), source: 'waterfront/street-audio.js' };
   // A sign or a cone going over, which the game synthesises: its own recipe as rendered from its
   // code (capture-contact-synth.mjs), one clip for each step of the strike's speed.
   const synth = readContactSynth();

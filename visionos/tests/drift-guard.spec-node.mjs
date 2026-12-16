@@ -1649,3 +1649,51 @@ test('the taxi shift still books, drives, settles and words a fare as main.js, i
   has(tests, "|| ['approaching', 'boarding', 'boarded', 'exiting', 'alighting'].includes(riderName[f.rider]);");
   assert.deepEqual(missed, [], 'lines of the game or of the core that have moved');
 });
+
+test('the horn still sounds as street-audio.js plays the stock one, is read as main.js reads it, and turns the crowd as promenade/index.js does', async () => {
+  const { HORN } = await import('../core/drive-core.mjs');
+  const audio = read('waterfront/street-audio.js'), promenade = read('waterfront/promenade/index.js');
+  const core = read('visionos/core/drive-core.mjs'), loop = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveLoop.swift');
+  const controls = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/Controls.swift'), app = read('visionos/FogCityVision/Sources/DriveSession.swift');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const has = (text, line, what = line) => { if (!squash(text).includes(squash(line))) missed.push(what.slice(0, 140)); };
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- the sound: the stock recording, looped, up to 0.34 in 15 ms; let go, to nothing at 35 ms and stopped at 45 ms
+  assert.deepEqual({ ...HORN }, { clip: 'horn', gain: 0.34, attack: 0.015, release: 0.035, stop: 0.045, loop: true });
+  inOrder(audio, [
+    "for (const id of ['door-close', 'horn','step-1','step-2','step-3','step-4']) {",
+    "fetch(CITY_ASSET_ROOT + 'audio/' + id + '.mp3')",
+    "if (!custom) return sounds.get('horn');",
+    'function horn(held) {',
+    'level.gain.setTargetAtTime(level.gain.value, t, 0.004);',
+    `level.gain.linearRampToValueAtTime(0, t + ${HORN.release});`,
+    `voice.stop(t + ${HORN.stop});`,
+    "} else if (held && !sounding && ctx.state === 'running' && (custom || sounds.has('horn'))) {",
+    'voice.loop = !custom || custom.loop;',
+    'level.gain.setValueAtTime(0, t);',
+    `level.gain.linearRampToValueAtTime(${HORN.gain}, t + ${HORN.attack});`,
+    'level.connect(bus);',
+  ], 'street-audio.js horn');
+  // -- read each step: the H key, a controller's button 0, the touch Horn; a press turns the crowd
+  inOrder(main, [
+    "const horn = foot('h') || (!padInMenu && !!pad?.buttons[0]?.pressed) || touch.has('horn');",
+    'else streetAudio?.horn(horn);',
+    'if(horn&&!hornHeld)promenade?.horn(car);',
+    'hornHeld=horn;',
+  ], 'main.js step, the horn');
+  has(promenade, 'horn(car){noticeHorn(state,car);view.horn();},');
+  has(core, 'noticeHorn(crowd, car);');
+  // -- the app reads the same three and presses once a press
+  has(controls, 'public static func isDown(pad: PadState?, touch: TouchState, key: Bool) -> Bool { key || (pad?.a ?? false) || touch.horn }');
+  has(app, 'let honking = model.phase == .driving && HornKey.isDown(pad: pad, touch: model.touch, key: input.hornKey())');
+  inOrder(loop, ['case .horn:', 'guard phase == .driving else { break }', 'core.horn()'], 'DriveLoop.swift, the horn');
+  assert.deepEqual(missed, [], 'lines of the game or of the app that have moved');
+});

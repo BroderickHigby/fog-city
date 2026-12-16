@@ -43,6 +43,9 @@ final class GameInput {
         return k
     }
 
+    /// The horn's key (the web game's H; a controller's A and the panel's Horn are read with it: HornKey.isDown).
+    func hornKey() -> Bool { GCKeyboard.coalesced?.keyboardInput?.button(forKeyCode: .keyH)?.isPressed ?? false }
+
     /// Buttons pressed since the last call: pause (Menu, Esc), recenter (View/Options), put back (Y, R),
     /// and in a taxi shift ask for a ride (the web game's E, and its controller's button 2: X).
     func pressed(pad: PadState?) -> [AppModel.Command] {

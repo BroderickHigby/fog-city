@@ -69,6 +69,15 @@ final class SceneTests: XCTestCase {
         XCTAssertEqual(at.count, 3)
         XCTAssertGreaterThan(at[1], 0.3)
         XCTAssertLessThan(at[1], 0.5)
+        // the horn as street-audio.js plays the stock one, its recording in the scene, heard from the cab's nose
+        let horn = try XCTUnwrap(scene.audio.horn)
+        XCTAssertEqual(horn.file, "audio/horn.mp3")
+        XCTAssertEqual([horn.gain, horn.attack, horn.release, horn.stop], [0.34, 0.015, 0.035, 0.045])
+        XCTAssertTrue(horn.loop)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: Paths.scene.appendingPathComponent(horn.file).path))
+        XCTAssertEqual(horn.at.count, 3)
+        XCTAssertEqual(horn.at[0], 0)
+        XCTAssertLessThan(horn.at[2], -1.8)
         XCTAssertEqual(scene.landmarks.contains { $0.id == "ferry-building" }, true)
     }
 

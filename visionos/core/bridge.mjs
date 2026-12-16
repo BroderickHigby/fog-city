@@ -156,6 +156,8 @@ export function createBridge(sliceText, options = {}) {
      * signs it stops at). Returns 1 when a ride was booked.
      */
     requestFare: (assisted) => (core.requestFare(!(assisted > 0.5)) ? 1 : 0),
+    /** The horn pressed (drive-core.mjs horn): how many of the people near the cab turn to look. */
+    horn: () => core.horn(),
     /** The player gives the ride in hand up (main.js toggleFare); a rider aboard gets out where the cab next stands. Returns 1 when there was one. */
     cancelFare: () => (core.cancelFare() ? 1 : 0),
     /**
