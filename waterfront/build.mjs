@@ -124,7 +124,23 @@ await build({
   }],
   build: {
     outDir, emptyOutDir: false, reportCompressedSize: false, target: 'es2022',
-    rollupOptions: {input: entries},
+    rolldownOptions: {
+      input: entries,
+      output: release ? {
+        codeSplitting: {
+          groups: [
+            // Claim the menu and its static dependencies first. The game reuses
+            // that module, so Play and the radio keep a single instance.
+            { name: 'grid', priority: 2, test: id => id === entries.grid },
+            // Cache Three separately from city edits. Only group startup code,
+            // leaving dynamic districts, CSS and Vite's shared page helpers alone.
+            { name: 'three', priority: 1, tags: ['$initial'], test: /[/\\]node_modules[/\\]three[/\\]/ },
+            { name: 'driving', tags: ['$initial'], minShareCount: 2,
+              test: id => path.isAbsolute(id) && /\.[cm]?[jt]s$/.test(id) },
+          ],
+        },
+      } : undefined,
+    },
   },
 });
 const home = path.join(outDir, 'index.html');
