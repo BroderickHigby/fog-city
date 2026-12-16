@@ -160,6 +160,8 @@ public final class DriveLoop {
         /// In a taxi shift: the fare's stop and the chevrons to it as the game marks them after the
         /// last tick (nil with no stop to make for, and outside a shift).
         public var fareMark: FareMark? = nil
+        /// The rivals' lamps after the last tick, in the order of `rivals` (none in a free drive).
+        public var rivalLamps: [RivalLamp] = []
     }
 
     /// How `advance` is paced: by a display's frames (the fixed-step clock runs none, one or more
@@ -206,6 +208,9 @@ public final class DriveLoop {
         /// In a taxi shift: the fare's stop and the chevrons to it after the last tick (FareMarkPose
         /// poses them as the game's markers.js does); nil with no stop to make for.
         public var fareMark: FareMark? = nil
+        /// The rivals' lamps after the last tick, in the order of `rivals` (none in a free drive):
+        /// RivalLamp.glow lights a lens of a car the game draws as a cab.
+        public var rivalLamps: [RivalLamp] = []
     }
 
     /// Events the dashboard shows at once, not at its next tenth of a second.
@@ -253,6 +258,7 @@ public final class DriveLoop {
     /// Seconds driven (not paused): the race's labels run on it.
     private var driven: Double = 0
     private var rivals: [DrivePose] = []
+    private var rivalLamps: [RivalLamp] = []
     /// The core runs the street's traffic: the cars in sight at the last tick and the one before
     /// it, and between them as this frame draws them.
     private let hasTraffic: Bool
@@ -330,6 +336,7 @@ public final class DriveLoop {
         caption = nil
         banner = nil
         rivals = []
+        rivalLamps = []
         hold = .running
         turnSeen = nil
         turnMetres = 0
@@ -353,6 +360,7 @@ public final class DriveLoop {
             do {
                 try core.startRace(rivals: field, seed: seed, kept: kept)
                 rivals = core.rivalPoses(alpha: 1)
+                rivalLamps = core.rivalLamps()
                 return
             } catch {
                 plan = .cruise
@@ -393,7 +401,7 @@ public final class DriveLoop {
     public func standing() -> Step {
         Step(pose: pose, frame: core.frame, ticks: 0, events: [], phase: phase, phaseChanged: false, restarted: false,
              guide: nil, hud: makeHUD(core.frame), rivals: rivals, hold: hold, spoken: [], askedRecover: false, traffic: traffic, people: people,
-             fareMark: core.shift != nil ? core.fareMarks() : nil)
+             fareMark: core.shift != nil ? core.fareMarks() : nil, rivalLamps: rivalLamps)
     }
 
     /// The half of a frame that runs the game's code. Paced by a display, `rawDt` is the frame's
@@ -485,7 +493,7 @@ public final class DriveLoop {
                 if steps == 0, core.race != nil { events += core.takeEvents() }
                 ticks = steps
                 pose = core.pose(alpha: alpha, dt: dt)
-                if core.race != nil { rivals = core.rivalPoses(alpha: alpha) }
+                if core.race != nil { rivals = core.rivalPoses(alpha: alpha); rivalLamps = core.rivalLamps() }
                 // (the game draws its traffic at the tick's own state; between two ticks the display mixes it as it does the race's cars)
                 if hasTraffic { traffic = TrafficPoses.between(trafficBefore, trafficNow, alpha) }
                 if hasPeople { people = PeoplePoses.between(peopleBefore, peopleNow, alpha) }
@@ -590,7 +598,7 @@ public final class DriveLoop {
         if ticks > 0 || restarted || fareAsked { fareMark = core.shift != nil ? core.fareMarks() : nil }
         return Step(pose: pose, frame: frame, ticks: ticks, events: events, phase: phase, phaseChanged: phase != before, restarted: restarted,
                     guide: cue, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover, traffic: traffic, people: people,
-                    fareMark: fareMark)
+                    fareMark: fareMark, rivalLamps: rivalLamps)
     }
 
     /// A shift's drive does not end while a ride is in hand, its rider is still at the cab, or a ride

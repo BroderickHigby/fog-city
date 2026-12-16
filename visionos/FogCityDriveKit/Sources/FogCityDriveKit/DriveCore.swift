@@ -248,6 +248,13 @@ public final class DriveCore {
         return (0..<race.rivals.count).map { DrivePose(values: Array(values[($0 * width)..<(($0 + 1) * width)])) }
     }
 
+    /// The rivals' lamps after the last tick, in the order of `race.rivals`; none in a free drive.
+    public func rivalLamps() -> [RivalLamp] {
+        guard let race, !race.rivals.isEmpty else { return [] }
+        let lamps = RivalLamp.lamps(packed: numbers("rivalLamps"))
+        return lamps.count == race.rivals.count ? lamps : []
+    }
+
     /// The race HUD's lines as the game words them; nil in a free drive.
     public func raceText() -> RaceText? {
         guard race != nil else { return nil }

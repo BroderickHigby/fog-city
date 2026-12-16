@@ -180,6 +180,64 @@ final class RaceTests: XCTestCase {
         XCTAssertEqual(pose.bodyMatrix.transformPoint(SIMD3(0, 0, 0)).y, 0.04, accuracy: 1e-6)
     }
 
+    /// The race's cars' lamps as the game's cab lighting keeps them (drive-core.mjs rivalLampsPacked:
+    /// race/index.js hands each view `phase !== 'racing' || lastBrake > .1`, taxi-lighting/index.js
+    /// runs cabTargets through the filament): lit on the grid through the count, dark at Go under way,
+    /// lit again as Dax brakes. The numbers are Node's, through the same bundle with the same driver.
+    func testTheRivalsLampsLightAsTheGameLightsThem() throws {
+        let core = try makeCore()
+        let info = try core.startRace(rivals: 3, seed: 9)
+        XCTAssertEqual(info.rivals.map(\.id), ["dax", "priya", "moss"])
+        XCTAssertEqual(core.rivalLamps(), Array(repeating: RivalLamp(stopNow: 0, stop: 0, reverse: 0), count: 3), "dark before the first tick")
+        var rows: [[RivalLamp]] = []
+        var lit = [0, 0, 0]
+        for _ in 0..<(60 * 25) {
+            core.step(.driver())
+            let lamps = core.rivalLamps()
+            XCTAssertEqual(lamps.count, 3)
+            for (i, lamp) in lamps.enumerated() where lamp.stopNow == 1 { lit[i] += 1 }
+            rows.append(lamps)
+        }
+        // (one tick of the filament's rise from dark, and its fall at Go: 1 - e^(-dt/0.035), e^(-dt/0.1))
+        func near(_ a: RivalLamp, _ b: RivalLamp, _ what: String) {
+            XCTAssertEqual(a.stopNow, b.stopNow, what)
+            XCTAssertEqual(a.stop, b.stop, accuracy: 1e-12, what)
+            XCTAssertEqual(a.reverse, b.reverse, accuracy: 1e-12, what)
+        }
+        for i in 0..<3 {
+            near(rows[0][i], RivalLamp(stopNow: 1, stop: 0.3788548423845485, reverse: 0), "tick 0, rival \(i): lit on the grid")
+            near(rows[156][i], RivalLamp(stopNow: 1, stop: 0.9999999999999999, reverse: 0), "the count's last tick")
+            near(rows[157][i], RivalLamp(stopNow: 0, stop: 0.8464817248906139, reverse: 0), "Go: under way, the filament fading")
+            near(rows[158][i], RivalLamp(stopNow: 0, stop: 0.716531310573789, reverse: 0), "a tick after Go")
+        }
+        XCTAssertTrue((0..<157).allSatisfy { t in rows[t].allSatisfy { $0.stopNow == 1 } }, "every car lit through the count")
+        // (Dax brakes first at tick 617 of the race driver's run; the others hold on through 25 s)
+        near(rows[617][0], RivalLamp(stopNow: 1, stop: 0.3788548423845485, reverse: 0), "Dax brakes")
+        near(rows[618][0], RivalLamp(stopNow: 1, stop: 0.6141786931708759, reverse: 0), "his filament rising")
+        XCTAssertTrue((157..<617).allSatisfy { rows[$0][0].stopNow == 0 }, "Dax dark under way until then")
+        XCTAssertEqual(Double(lit[0]), 212, accuracy: 2)
+        XCTAssertEqual(Double(lit[1]), 157, accuracy: 2)
+        XCTAssertEqual(Double(lit[2]), 157, accuracy: 2)
+        print("rivals' lamps over 25 s: lit \(lit) ticks")
+    }
+
+    /// A lens glows its full glow times its lamp's level; an LED stop bank's level is its target now.
+    func testALensGlowsByItsLamp() {
+        typealias Lens = SceneManifest.Race.Rival.Lamps.Lens
+        let lamp = RivalLamp(stopNow: 1, stop: 0.3788548423845485, reverse: 0.25)
+        let tail = Lens(node: "body_11", part: 0, lamp: "brake", full: 2.6, colour: "#bf0603")
+        let back = Lens(node: "body_18", part: 0, lamp: "reverse", full: 2.4, colour: "#fff1df")
+        XCTAssertEqual(lamp.glow(tail, led: false), 2.6 * 0.3788548423845485, accuracy: 1e-12, "a filament: its level")
+        XCTAssertEqual(lamp.glow(tail, led: true), 2.6, "an LED bank: its target at once")
+        XCTAssertEqual(lamp.glow(back, led: true), 0.6, accuracy: 1e-12, "the reversing lamps by their own level")
+        XCTAssertEqual(lamp.glow(Lens(node: "x", part: 0, lamp: "fog", full: 2, colour: "#ffffff"), led: false), 0, "no such lamp")
+        XCTAssertEqual(lamp.glow(Lens(node: "x", part: 0, lamp: "brake", full: .nan, colour: "#ffffff"), led: false), 0)
+        // (a packed list: rows of three, an unfinished row left out, each level kept to 0...1)
+        XCTAssertEqual(RivalLamp.lamps(packed: [1, 0.5, 0, 0, 0.2]), [RivalLamp(stopNow: 1, stop: 0.5, reverse: 0)])
+        XCTAssertEqual(RivalLamp.lamps(packed: [2, -1, .nan]), [RivalLamp(stopNow: 1, stop: 0, reverse: 0)])
+        XCTAssertEqual(RivalLamp.lamps(packed: []), [])
+    }
+
     /// The unattended simulator run: the game's race test driver from the grid, the count, the race,
     /// the line, a stop, the result, and the next race by itself.
     func testTheLoopRunsARaceUnattended() throws {
@@ -209,6 +267,7 @@ final class RaceTests: XCTestCase {
             }
             if i == 0 { first = out.rivals }
             last = out.rivals
+            XCTAssertEqual(out.rivalLamps.count, out.rivals.count, "each rival's lamps with its pose")
             if out.phase == .finished { finishedAt = i; break }
         }
         XCTAssertEqual(labels, ["3", "2", "1", "Go"])

@@ -13958,6 +13958,18 @@ var FogCityDriveCore = (function(exports) {
 		const tau = target > level ? RISE_S : FALL_S;
 		return target + (level - target) * Math.exp(-dt / tau);
 	}
+	/** Target levels (0..1) for the cab: tail, stop, reverse and the roof sign. */
+	function cabTargets({ speed = 0, brake = false, weather = lampWeather, hired = false }) {
+		const w = typeof weather === "string" ? weatherLamps(weather) : weather;
+		const reversing = speed < -.12;
+		return {
+			tail: w.tail,
+			brake: brake || !reversing && Math.abs(speed) < .2 ? 1 : 0,
+			reverse: reversing ? 1 : 0,
+			sign: hired ? 0 : w.sign,
+			head: w.head
+		};
+	}
 	/** Target levels for a moving street car (parked cars stay dark). */
 	function fleetTargets({ speed = 0, braking = false, weather = lampWeather }) {
 		const w = typeof weather === "string" ? weatherLamps(weather) : weather;
@@ -31019,7 +31031,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 17;
+	var CORE_VERSION = 18;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -31362,6 +31374,22 @@ var FogCityDriveCore = (function(exports) {
 	* its pose in POSE_FIELDS order.
 	*/
 	var TRAFFIC_HEAD = 3;
+	/**
+	* The lamps of the race's cars the game draws as cabs (Moss's hard-top taxi and Dax's sports ride:
+	* vehicle.js createCab, its update handing `brake` to taxi-lighting/index.js update, which runs
+	* conditions.mjs cabTargets of the car's speed and that brake through the filament, an LED stop
+	* bank following its target at once). race/index.js hands each view `braking = state.phase !==
+	* 'racing' || lastBrake > .1` (the field's views by fieldPoses, Dax's by his own view.update):
+	* `lastBrake` is that threshold. Mirrored because the views are browser code; the drift guard holds
+	* the lines. rivalLampsPacked() gives RIVAL_LAMP_FIELDS for each rival: the stop lamps' target now
+	* (an LED bank's level), the stop filament's level and the reversing lamps' level, each 0 to 1.
+	*/
+	var RIVAL_LAMPS = Object.freeze({ lastBrake: .1 });
+	var RIVAL_LAMP_FIELDS = Object.freeze([
+		"stopNow",
+		"stop",
+		"reverse"
+	]);
 	/**
 	* The people on the pavements as the web game's view draws them past its few skinned bodies
 	* (waterfront/promenade/view.js, mirrored under a drift guard): the humanoid figure in full within
@@ -32376,6 +32404,7 @@ var FogCityDriveCore = (function(exports) {
 			stirred.clear();
 			traffic?.reset();
 			standLamps();
+			rivalLamps = [];
 			crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;
 			stood = [];
 			footsteps = createFootsteps();
@@ -32669,6 +32698,7 @@ var FogCityDriveCore = (function(exports) {
 			race?.impacts(contacts);
 			traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);
 			stepLamps();
+			stepRivalLamps();
 			if (crowd) {
 				people.before?.(before);
 				stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, void 0, [], null);
@@ -33004,6 +33034,46 @@ var FogCityDriveCore = (function(exports) {
 				level.brake = filament(level.brake, target.brake, DT);
 			});
 		}
+		let rivalLamps = [];
+		function stepRivalLamps() {
+			if (!race) return;
+			const racing = race.state.phase === "racing";
+			race.rivals.forEach((it, i) => {
+				const level = rivalLamps[i] ??= {
+					tail: lampWeather.tail,
+					brake: 0,
+					reverse: 0,
+					now: 0
+				};
+				const target = cabTargets({
+					speed: it.d.car.speed,
+					brake: !racing || (it.d.lastBrake ?? 0) > RIVAL_LAMPS.lastBrake,
+					weather: lampWeather
+				});
+				level.now = target.brake;
+				for (const k of [
+					"tail",
+					"brake",
+					"reverse"
+				]) level[k] = filament(level[k], target[k], DT);
+			});
+		}
+		/** RIVAL_LAMP_FIELDS for each rival after the last tick, in the order of raceInfo().rivals (dark before its first tick). */
+		function rivalLampsPacked() {
+			if (!race) return [];
+			return race.rivals.flatMap((_, i) => {
+				const l = rivalLamps[i];
+				return l ? [
+					l.now,
+					l.brake,
+					l.reverse
+				] : [
+					0,
+					0,
+					0
+				];
+			}).map((v) => finite(v));
+		}
 		/** A car's stop lamp lens as the game lights it (fleet.js adopt update: `mat.emissiveIntensity = stopTail(...)`). */
 		const lampGlow = (i) => stopTail(lamps[i].tail, lamps[i].brake, FLEET_EMISSIVE.tail, FLEET_EMISSIVE.brake);
 		/**
@@ -33106,7 +33176,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 17,
+				coreVersion: 18,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -33160,6 +33230,7 @@ var FogCityDriveCore = (function(exports) {
 			renderPose,
 			renderPacked,
 			rivalsPacked,
+			rivalLampsPacked,
 			frame,
 			packed,
 			takeEvents,
@@ -33465,6 +33536,12 @@ var FogCityDriveCore = (function(exports) {
 			trafficPoses: () => core.trafficPacked(),
 			/** The rivals between their last two ticks (alpha 0..1): POSE_FIELDS for each, one after another. */
 			rivals: (alpha) => core.rivalsPacked(alpha),
+			/**
+			* The lamps of the rivals after the last tick (drive-core.mjs rivalLampsPacked): RIVAL_LAMP_FIELDS
+			* for each, one after another (the stop lamps' target now, the stop filament's level, the
+			* reversing lamps' level; 0 to 1).
+			*/
+			rivalLamps: () => core.rivalLampsPacked(),
 			/** The race HUD's lines as JSON text ({ place, gap, clock, rows }), or "null" in a free drive. */
 			raceText: () => JSON.stringify(core.raceText()),
 			/**
@@ -33532,6 +33609,8 @@ var FogCityDriveCore = (function(exports) {
 	exports.POSE_FIELDS = POSE_FIELDS;
 	exports.RACE_PHASES = RACE_PHASES;
 	exports.RIDER_STATES = RIDER_STATES;
+	exports.RIVAL_LAMPS = RIVAL_LAMPS;
+	exports.RIVAL_LAMP_FIELDS = RIVAL_LAMP_FIELDS;
 	exports.SLICE_FORMAT = SLICE_FORMAT;
 	exports.SLICE_FORMAT_VERSION = SLICE_FORMAT_VERSION;
 	exports.TRAFFIC_HEAD = TRAFFIC_HEAD;

@@ -95,6 +95,18 @@ final class DriveSession {
         let driver: Entity?
         let driverByDistance: Bool
         var seated: Bool
+        /// A cab's lenses that light (scene.json `lamps`: Moss's taxi, Dax's car), each a part of
+        /// its model with the part's dark material and the glow it shows now (TrafficLamps.shown);
+        /// none for the field's street cars, whose views light no lamp.
+        var lenses: [RivalLens] = []
+        let led: Bool
+    }
+    private struct RivalLens {
+        let lens: SceneManifest.Race.Rival.Lamps.Lens
+        let node: ModelEntity
+        let dark: PhysicallyBasedMaterial
+        let colour: UIColor
+        var shown: Double
     }
     /// The rivals' name tags as loaded, one quad a driver (scene.json race.tags).
     private var tagQuads: Entity?
@@ -515,8 +527,22 @@ final class DriveSession {
             world.addChild(e)
             tag = e
         }
+        // (a cab's lamps: each lens a part of its one model, dark as the file has it)
+        var lenses: [RivalLens] = []
+        if let lamps = entry.lamps, let model = models[1] {
+            for lens in lamps.lenses {
+                guard let node = model.findEntity(named: lens.node) as? ModelEntity, let materials = node.model?.materials,
+                      lens.part >= 0, lens.part < materials.count, let dark = materials[lens.part] as? PhysicallyBasedMaterial else {
+                    say("the rival \(id)'s lens \(lens.node) is not in its model")
+                    continue
+                }
+                let c = ParkedPaint.tint(lens.colour)
+                lenses.append(RivalLens(lens: lens, node: node, dark: dark, colour: UIColor(red: CGFloat(c.x), green: CGFloat(c.y), blue: CGFloat(c.z), alpha: 1), shown: 0))
+            }
+        }
         let car = RivalCar(chassis: chassis, body: body, wheels: wheels, models: models, tier: 1, tag: tag,
-                           driver: driver, driverByDistance: entry.driver?.byDistance ?? false, seated: false)
+                           driver: driver, driverByDistance: entry.driver?.byDistance ?? false, seated: false,
+                           lenses: lenses, led: entry.lamps?.led ?? false)
         rivalCars[id] = car
         return car
     }
@@ -614,7 +640,7 @@ final class DriveSession {
 
     /// `eye`: the camera in the game's frame, which picks the model a tiered rival is drawn in and
     /// hides one too far off to draw (race/field-game.js: by the distance on the ground); nil keeps both.
-    private func place(_ id: String, _ pose: DrivePose, dt: Double, eye: SIMD3<Double>? = nil) {
+    private func place(_ id: String, _ pose: DrivePose, dt: Double, eye: SIMD3<Double>? = nil, lamps: RivalLamp? = nil) {
         guard var car = rivalCars[id] else { return }
         if let eye, let view = manifest?.race?.rivalView {
             let d = hypot(pose[.x] - eye.x, pose[.z] - eye.z)
@@ -645,6 +671,25 @@ final class DriveSession {
             let yaw = simd_quatf(angle: car.wheels[i].steer ? -steer * 0.45 : 0, axis: SIMD3(0, 1, 0))
             t.rotation = yaw * car.wheels[i].rest.rotation * simd_quatf(angle: -car.wheels[i].spin, axis: SIMD3(1, 0, 0))
             car.wheels[i].entity.transform = t
+        }
+        // (vehicle.js update: lighting.update, each lens glowing by its lamp; a lens is given a new
+        // material only once its glow has moved a step, as the traffic's lenses are)
+        if let lamps {
+            for i in car.lenses.indices {
+                let lens = car.lenses[i], full = lens.lens.full
+                let glow = TrafficLamps.shown(lens.shown, now: lamps.glow(lens.lens, led: car.led), full: full)
+                guard glow != lens.shown, var component = lens.node.model, lens.lens.part < component.materials.count else { continue }
+                if glow > 0 {
+                    var lit = lens.dark
+                    lit.emissiveColor = .init(color: lens.colour)
+                    lit.emissiveIntensity = Float(glow)
+                    component.materials[lens.lens.part] = lit
+                } else {
+                    component.materials[lens.lens.part] = lens.dark
+                }
+                lens.node.model = component
+                car.lenses[i].shown = glow
+            }
         }
         rivalCars[id] = car
     }
@@ -798,7 +843,9 @@ final class DriveSession {
             Self.show(roadChunks, roadCulling, x: x, z: z)
         }
         animateFalls(dt: dt)
-        for (i, pose) in out.rivals.enumerated() where i < racing.count { place(racing[i], pose, dt: running ? dt : 0, eye: e) }
+        for (i, pose) in out.rivals.enumerated() where i < racing.count {
+            place(racing[i], pose, dt: running ? dt : 0, eye: e, lamps: i < out.rivalLamps.count ? out.rivalLamps[i] : nil)
+        }
         traffic?.update(out.traffic, dt: running ? dt : 0)
         people?.update(out.people, dt: running ? dt : 0)
         fareMarks?.update(out.fareMark, style: runner.shift?.mark)

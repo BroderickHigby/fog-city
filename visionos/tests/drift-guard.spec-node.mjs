@@ -155,7 +155,7 @@ test('the race as drawn is still the web game\'s: rival cars and their tiers, th
   assert.ok(game.includes("for (const k of ['near', 'mid', 'far']) {") && game.includes('const tiers = await vehicleFamilyTiers(id);'));
   const kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/SceneData.swift'), app = read('visionos/FogCityVision/Sources/DriveSession.swift');
   assert.ok(kit.includes('public func tier(distance d: Double) -> Int { d < nearTier ? 0 : d < midTier ? 1 : 2 }') && kit.includes('public func shows(distance d: Double) -> Bool { d < hide }'));
-  assert.ok(app.includes('let d = hypot(pose[.x] - eye.x, pose[.z] - eye.z)') && app.includes('place(racing[i], pose, dt: running ? dt : 0, eye: e)'));
+  assert.ok(app.includes('let d = hypot(pose[.x] - eye.x, pose[.z] - eye.z)') && app.includes('place(racing[i], pose, dt: running ? dt : 0, eye: e, lamps: i < out.rivalLamps.count ? out.rivalLamps[i] : nil)'));
   // (a rival's name tag: shown between tagFrom and tagTo m of the camera, over the car by the lift the
   // capture reads from this line; the kit and the app as frame() does it)
   assert.ok(game.includes('c.tag.visible = Boolean(c.view || c.grid.visible) && !quiet && d > FIELD_VIEW.tagFrom && d < FIELD_VIEW.tagTo;'));
@@ -1059,6 +1059,57 @@ test('the moving cars\' stop lamps are still lit as traffic-view.js and taxi-lig
   assert.ok(Object.hasOwn(WEATHER_LAMPS, DRIVE_WEATHER), `conditions.mjs has no lamps for ${DRIVE_WEATHER}`);
   assert.ok(tool.includes('const preset = PRESETS[DRIVE_WEATHER];') && tool.includes("weather: DRIVE_WEATHER, source: 'waterfront/art/presets.js',"));
   assert.ok(FLEET_EMISSIVE.brake > FLEET_EMISSIVE.tail && FLEET_EMISSIVE.tail > 0);
+});
+
+test('the race\'s cabs still light their lamps as race/index.js, vehicle.js and taxi-lighting/index.js do, in the weather the scene is exported in', async () => {
+  const { RIVAL_LAMPS, RIVAL_LAMP_FIELDS, DRIVE_WEATHER } = await import('../core/drive-core.mjs');
+  const { CAB_WEATHER } = await import('../tools/capture-game-cabs.mjs');
+  const { WEATHER_LAMPS } = await import('../../waterfront/taxi-lighting/conditions.mjs');
+  const race = read('waterfront/race/index.js'), field = read('waterfront/race/field-game.js'), vehicle = read('waterfront/vehicle.js'), cab = read('waterfront/taxi-lighting/index.js');
+  const core = read('visionos/core/drive-core.mjs'), kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveFields.swift'), app = read('visionos/FogCityVision/Sources/DriveSession.swift');
+  // -- the brake each view is handed: the field's in fieldPoses, Dax's by his own view (the trailer's pinned wreck aside)
+  assert.ok(race.includes("braking: state.phase !== 'racing' || (it.d.lastBrake ?? 0) > .1,"));
+  assert.ok(race.includes("view.update(pose, pinned?.susp ?? dax.susp ?? springs(pose), dt, !pinned && (state.phase !== 'racing' || (dax.lastBrake ?? 0) > .1), 0);"));
+  assert.ok(field.includes('if (on) c.view.update(p, it.susp ?? springs?.(p), dt, it.braking, 0);'));
+  // (a tiered street car's view takes no brake: only the cabs light lamps)
+  assert.ok(field.includes('    update(c, susp) {\n      placeVehicle(chassis, body, c, susp, vehicleSurface);\n    },'));
+  assert.ok(read('waterfront/race/rival-driver.mjs').includes('lastBrake: input.brake ?? 0 };'));
+  assert.equal(RIVAL_LAMPS.lastBrake, 0.1);
+  // -- the cab hands it to its lighting each frame; the levels (index.js), in their order
+  assert.ok(vehicle.includes('lighting.update(c, brake, dt);'));
+  const update = [
+    "const hasLedBanks = meshes.some(mesh => mesh.material.name === 'light_stop_cells');",
+    'const level = { tail: lampWeather.tail, brake: 0, reverse: 0, sign: lampWeather.sign };',
+    'update(c, brake, dt) {',
+    'const target = cabTargets({ speed: c.speed, brake, weather: lampWeather, hired: readSeated(dt) });',
+    "for (const k of ['tail', 'brake', 'reverse', 'sign']) {",
+    "level[k] = hasLedBanks && k === 'brake' && dt > 0 ? target[k] : filament(level[k], target[k], dt);",
+  ].map((line) => cab.indexOf(line));
+  assert.ok(update.every((at, i) => at > 0 && (i === 0 || at > update[i - 1])), `taxi-lighting/index.js update: ${update.join(' ')}`);
+  const mine = [
+    'let rivalLamps = [];',
+    'function stepRivalLamps() {',
+    "const racing = race.state.phase === 'racing';",
+    'const level = rivalLamps[i] ??= { tail: lampWeather.tail, brake: 0, reverse: 0, now: 0 };',
+    'const target = cabTargets({ speed: it.d.car.speed, brake: !racing || (it.d.lastBrake ?? 0) > RIVAL_LAMPS.lastBrake, weather: lampWeather });',
+    'level.now = target.brake;',
+    "for (const k of ['tail', 'brake', 'reverse']) level[k] = filament(level[k], target[k], DT);",
+    'return l ? [l.now, l.brake, l.reverse] : [0, 0, 0];',
+  ].map((line) => core.indexOf(line));
+  assert.ok(mine.every((at, i) => at > 0 && (i === 0 || at > mine[i - 1])), `the core's rival lamps (${mine})`);
+  assert.deepEqual(RIVAL_LAMP_FIELDS, ['stopNow', 'stop', 'reverse']);
+  // (after the race's step and the traffic's, as the game's frame draws after its ticks; dark again on a new drive)
+  assert.ok(core.includes('    stepLamps();\n    // (and the race\'s cars\' lamps, as race/index.js\'s frame hands each view its brake)\n    stepRivalLamps();'));
+  assert.ok(core.includes('    standLamps();\n    rivalLamps = [];'));
+  // -- a lens's glow: on the clear afternoon the tail lamps are off, so index.js apply() lights each
+  // lens by its lamp's level alone (the capture checks the line through dark, a part and full)
+  assert.equal(CAB_WEATHER, DRIVE_WEATHER);
+  assert.equal(WEATHER_LAMPS[DRIVE_WEATHER].tail, 0);
+  assert.ok(cab.includes('lens.tail.material.emissiveIntensity = stopTail(level.tail, level.brake, CAB_EMISSIVE.tail, CAB_EMISSIVE.brake);'));
+  // -- the kit picks the level as index.js does (an LED bank its target), and the app lights each lens by it
+  assert.ok(kit.includes('case "brake": level = led ? stopNow : stop'));
+  assert.ok(kit.includes('case "reverse": level = reverse'));
+  assert.ok(app.includes('let glow = TrafficLamps.shown(lens.shown, now: lamps.glow(lens.lens, led: car.led), full: full)'));
 });
 
 test('the nearest kerb cars are still chosen, fitted, placed and painted whole as street-life/index.js and real-cars.js draw them', async () => {

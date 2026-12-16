@@ -94,3 +94,22 @@ test('Dax\'s Riptide Spider is built as the game builds that ride: open, no sign
   assert.equal(cab.extras.cabin.bodyStyle, 'convertible');
   assert.ok(cab.extras.drive, 'the sports car\'s drive numbers');
 });
+
+test('each cab\'s lenses that light were read from the game\'s lighting: one node each, dark with no lamp lit, the full glow times the level', async () => {
+  const { CAB_EMISSIVE } = await import('../../waterfront/taxi-lighting/conditions.mjs');
+  for (const car of Object.keys(GAME_CABS)) {
+    const made = readGameCab(car), R = made.record, { json } = glbParts(made.bytes);
+    assert.equal(R.lamps.led, car === 'riptide-spider', `${car}: LED stop banks (light_stop_cells)`);
+    assert.ok(R.lamps.lenses.some((l) => l.lamp === 'brake') && R.lamps.lenses.some((l) => l.lamp === 'reverse'), car);
+    for (const l of R.lamps.lenses) {
+      assert.equal(json.nodes.filter((n) => n.name === l.node).length, 1, `${car}: one ${l.node} in the model`);
+      assert.ok(l.full > 0 && ['brake', 'reverse'].includes(l.lamp));
+      // (and the file keeps it as the clear afternoon under way has it: dark)
+      assert.equal(R.materials[l.material].emissiveIntensity, 0, `${car} ${l.material}`);
+    }
+  }
+  // the hard top's are CAB_EMISSIVE's (index.js apply: the lens, the high stop lamp it splits off, the reversing lamp)
+  assert.deepEqual(readGameCab('hardtop').record.lamps.lenses.map((l) => [l.node, l.material, l.lamp, l.full]),
+    [['body_11', 'light_taillight', 'brake', CAB_EMISSIVE.brake], ['body_18', 'light_reverse', 'reverse', CAB_EMISSIVE.reverse], ['chmsl', 'light_taillight', 'brake', CAB_EMISSIVE.chmsl]]);
+  assert.ok(read('waterfront/taxi-lighting/index.js').includes("stop.name = 'chmsl';"));
+});

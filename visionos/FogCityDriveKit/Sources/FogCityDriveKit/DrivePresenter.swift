@@ -49,6 +49,6 @@ public struct DrivePresenter {
         return DriveLoop.Output(rig: out, pose: step.pose, frame: step.frame, ticks: step.ticks, events: step.events, vignette: strength, fade: fade,
                                 phase: step.phase, phaseChanged: step.phaseChanged, restarted: step.restarted, guide: step.guide, hud: step.hud,
                                 rivals: step.rivals, hold: step.hold, spoken: step.spoken, traffic: step.traffic, people: step.people,
-                                fareMark: step.fareMark)
+                                fareMark: step.fareMark, rivalLamps: step.rivalLamps)
     }
 }

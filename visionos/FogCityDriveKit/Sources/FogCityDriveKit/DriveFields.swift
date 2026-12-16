@@ -419,6 +419,49 @@ public struct FareStop: Decodable, Equatable {
     public var street: String
 }
 
+/// A rival's lamps after a tick (DriveCore.rivalLamps(): drive-core.mjs rivalLampsPacked, its
+/// RIVAL_LAMP_FIELDS), each 0 dark to 1 full, as the web game's cab lighting keeps them for a car it
+/// draws as a cab (taxi-lighting/index.js update: conditions.mjs cabTargets of the car's speed and
+/// the brake race/index.js hands its view, `phase !== 'racing' || lastBrake > .1`, through the
+/// filament). Every rival has them; only a car whose model has lenses that light shows them.
+public struct RivalLamp: Equatable {
+    /// The stop lamps' target now (lit while the rival brakes or stands): an LED bank's level.
+    public var stopNow: Double
+    /// The stop lamps' filament, rising to and fading from the target.
+    public var stop: Double
+    /// The reversing lamps.
+    public var reverse: Double
+    /// Numbers a rival in a packed list.
+    public static let width = 3
+
+    public init(stopNow: Double, stop: Double, reverse: Double) {
+        self.stopNow = stopNow; self.stop = stop; self.reverse = reverse
+    }
+
+    /// The rivals' lamps of a packed list (rows of `width` numbers; an unfinished last row is left
+    /// out, and a number that is not one of 0...1 is kept to it, or dark).
+    public static func lamps(packed values: [Double]) -> [RivalLamp] {
+        func level(_ v: Double) -> Double { v.isFinite ? Swift.min(Swift.max(v, 0), 1) : 0 }
+        return stride(from: 0, to: values.count - width + 1, by: width).map {
+            RivalLamp(stopNow: level(values[$0]), stop: level(values[$0 + 1]), reverse: level(values[$0 + 2]))
+        }
+    }
+
+    /// A lens's glow (its emissive intensity) as the game sets it: on the clear afternoon its full glow
+    /// times its lamp's level (taxi-lighting/index.js apply(), stopTail with the tail lamps off); a car
+    /// with LED stop banks lights its stop lamps by the target at once (index.js update:
+    /// `hasLedBanks && k === 'brake' && dt > 0 ? target[k] : filament(...)`).
+    public func glow(_ lens: SceneManifest.Race.Rival.Lamps.Lens, led: Bool) -> Double {
+        let level: Double
+        switch lens.lamp {
+        case "brake": level = led ? stopNow : stop
+        case "reverse": level = reverse
+        default: level = 0
+        }
+        return lens.full.isFinite ? Swift.max(lens.full, 0) * level : 0
+    }
+}
+
 /// The opening race as the core set it up (race-session.mjs info): the rivals in the order of
 /// DriveCore.rivalPoses(), the NOS cells in the order of DriveFrame.cellReady(), and the count's timing.
 public struct RaceInfo: Decodable, Equatable {

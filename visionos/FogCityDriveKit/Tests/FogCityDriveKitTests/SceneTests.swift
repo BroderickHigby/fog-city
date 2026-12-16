@@ -111,6 +111,28 @@ final class SceneTests: XCTestCase {
         XCTAssertEqual(race.rivals.filter { $0.near != nil && $0.far != nil }.map(\.id), ["priya", "juno", "tobias", "lark", "wes"])
         XCTAssertEqual(race.rivals.filter { $0.near == nil && $0.far == nil }.map(\.source), [
             "visionos/FogCityVision/Resources/RaceArt/riptide-spider-ride.glb", "visionos/FogCityVision/Resources/RaceArt/hardtop-cab.glb"])
+        // (the two cabs' lamps as the game's lighting sets them: Moss's filament lamps, his high stop
+        // lamp split off the lens; Dax's LED stop banks; each lens one node of the car's model)
+        XCTAssertEqual(race.rivals.filter { $0.lamps != nil }.map(\.id), ["dax", "moss"])
+        let moss = try XCTUnwrap(race.rivals.first { $0.id == "moss" }?.lamps), dax = try XCTUnwrap(race.rivals.first { $0.id == "dax" }?.lamps)
+        XCTAssertFalse(moss.led)
+        XCTAssertTrue(dax.led)
+        XCTAssertEqual(moss.lenses.map(\.node), ["body_11", "body_18", "chmsl"])
+        XCTAssertEqual(moss.lenses.map(\.lamp), ["brake", "reverse", "brake"])
+        XCTAssertEqual(moss.lenses.map(\.full), [2.6, 2.4, 2.4])
+        XCTAssertEqual(dax.lenses.map(\.lamp), ["brake", "brake", "brake", "reverse"])
+        XCTAssertEqual(dax.lenses.map(\.full), [2.85, 1.84, 2.65, 2.4])
+        for rival in race.rivals {
+            guard let lamps = rival.lamps else { continue }
+            XCTAssertEqual(lamps.source, "waterfront/taxi-lighting/index.js")
+            let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(rival.file))
+            for lens in lamps.lenses {
+                let nodes = file.header.nodes.filter { $0.name == lens.node }
+                XCTAssertEqual(nodes.count, 1, "\(rival.id): one \(lens.node)")
+                XCTAssertLessThan(lens.part, nodes.first?.parts.count ?? 0, "\(rival.id): \(lens.node) part \(lens.part)")
+                XCTAssertTrue(lens.colour.hasPrefix("#") && lens.colour.count == 7, lens.colour)
+            }
+        }
         for rival in race.rivals {
             XCTAssertEqual(rival.drawn(at: 1).file, rival.file, rival.id)
             XCTAssertEqual(rival.drawn(at: 0).file, rival.near?.file ?? rival.file, rival.id)

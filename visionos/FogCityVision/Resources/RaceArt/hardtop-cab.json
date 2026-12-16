@@ -13,7 +13,7 @@
   "waterfront/taxi-lighting/conditions.mjs": "0a2eb0b03f911c1c969ce9af039a2726c8b87d005b9de525c89446a700391aeb",
   "waterfront/cab-glass.js": "f90f55b1d04c985a9b2551c390c91178fcd6fd83bf91bfe33c5dd62636f3d279",
   "weather": "clear",
-  "visionos/tools/capture-game-cabs.mjs": "3da0da449c796381a75b256456f0f9ce31f58dbb3fea7b29080ae776a28c8ecf",
+  "visionos/tools/capture-game-cabs.mjs": "7ba9c14ce9100a0db4a7f846291df55630235b264c63b94050bf1df539044c3c",
   "visionos/tools/game-cabs-entry.mjs": "16a53ef1ad22459e955bfdf627aa1ed3f8ce066357abd58d7d5c459c5f7fcb9f"
  },
  "model": {
@@ -45,7 +45,31 @@
   "hired": false,
   "decals": 3,
   "tailIntensity": 0,
-  "glows": 11
+  "glows": 11,
+  "led": false,
+  "lenses": [
+   {
+    "node": "body_11",
+    "material": "light_taillight",
+    "lamp": "brake",
+    "full": 2.6,
+    "emissive": "#bf0603"
+   },
+   {
+    "node": "body_18",
+    "material": "light_reverse",
+    "lamp": "reverse",
+    "full": 2.4,
+    "emissive": "#fff1df"
+   },
+   {
+    "node": "chmsl",
+    "material": "light_taillight",
+    "lamp": "brake",
+    "full": 2.4,
+    "emissive": "#bf0603"
+   }
+  ]
  },
  "lights": 0,
  "decals": [

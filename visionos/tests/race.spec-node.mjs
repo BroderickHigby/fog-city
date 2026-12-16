@@ -23,7 +23,9 @@ import { RACE_TUNES } from '../../waterfront/race/tune.mjs';
 import { BOOST } from '../../waterfront/race/boost.mjs';
 import { RESPAWN } from '../../waterfront/race/course.mjs';
 import { OPENING_COURSE } from '../../waterfront/sticky/opening-course.mjs';
-import { createDriveCore, FRAME_FIELDS, POSE_FIELDS } from '../core/drive-core.mjs';
+import { createDriveCore, FRAME_FIELDS, POSE_FIELDS, RIVAL_LAMPS, RIVAL_LAMP_FIELDS, DRIVE_WEATHER } from '../core/drive-core.mjs';
+import { cabTargets, filament } from '../../waterfront/taxi-lighting/conditions.mjs';
+import { DT } from '../../src/sim/contract.ts';
 import { RACE_PHASES, RACES_KEY } from '../core/race-session.mjs';
 import { SLICE_FILE, gameParked } from '../tools/export-slice.mjs';
 import { namedParked, parkedIds } from './parked-events.mjs';
@@ -346,6 +348,7 @@ test('the bundle races in a bare JavaScript context exactly as the core module',
     assert.deepEqual([...packed], FRAME_FIELDS.map((k) => f[k]), `tick ${t}`);
     assert.equal(bridge.events(), JSON.stringify(core.takeEvents()), `tick ${t}: events`);
     if (t % 30 === 0) assert.deepEqual([...bridge.rivals(0.5)], core.rivalsPacked(0.5), `tick ${t}: rivals`);
+    if (t % 30 === 0) assert.deepEqual([...bridge.rivalLamps()], core.rivalLampsPacked(), `tick ${t}: the rivals' lamps`);
   }
   assert.ok(core.frame().racePhase === RACE_PHASES.racing && core.frame().routeS > 500);
   // (a free drive again through the bridge)
@@ -785,4 +788,39 @@ test('the line pays into the taxi\'s wallet as the game books it: $1,000 a race 
   assert.equal(c.kept[RACES_KEY], '1');
   assert.equal(c.kept[WALLET], '{broken');
   assert.deepEqual(c.stores.map((e) => e.key), [RACES_KEY]);
+});
+
+test('the race\'s cars light their stop and reversing lamps as the game\'s cab lighting does: on the grid, as each brakes or stands, through the filament', () => {
+  // race/index.js hands each rival's view `braking = state.phase !== 'racing' || lastBrake > .1` every
+  // drawn frame; the cab's lighting (taxi-lighting/index.js update) runs cabTargets of the car's speed
+  // and that brake through the filament, an LED stop bank following its target at once. The core
+  // keeps each lamp's level a tick at a time from the race's own state after the tick.
+  const core = createDriveCore(json);
+  core.startRace({ rivals: 7, seed: 3 });
+  const ids = core.race.info().rivals.map((r) => r.id), width = RIVAL_LAMP_FIELDS.length;
+  assert.deepEqual(RIVAL_LAMP_FIELDS, ['stopNow', 'stop', 'reverse']);
+  assert.deepEqual(core.rivalLampsPacked(), Array(ids.length * width).fill(0), 'dark before the first tick, as a cab is made');
+  let level = ids.map(() => ({ tail: cabTargets({ weather: DRIVE_WEATHER }).tail, brake: 0, reverse: 0 }));
+  const lit = ids.map(() => ({ grid: 0, racing: 0, dark: 0, backing: 0 }));
+  let f, t = 0;
+  do {
+    f = core.stepAssist({ gas: 1 });
+    const l = core.rivalLampsPacked(), phase = core.race.state.phase;
+    core.race.rivals.forEach((it, i) => {
+      const target = cabTargets({ speed: it.d.car.speed, brake: phase !== 'racing' || (it.d.lastBrake ?? 0) > RIVAL_LAMPS.lastBrake, weather: DRIVE_WEATHER });
+      level[i] = { tail: filament(level[i].tail, target.tail, DT), brake: filament(level[i].brake, target.brake, DT), reverse: filament(level[i].reverse, target.reverse, DT) };
+      assert.deepEqual(l.slice(i * width, (i + 1) * width), [target.brake, level[i].brake, level[i].reverse], `${ids[i]} at tick ${t} (${phase})`);
+      if (target.brake && phase === 'racing') lit[i].racing++;
+      else if (target.brake) lit[i].grid++;
+      else lit[i].dark++;
+      if (target.reverse) lit[i].backing++;
+    });
+    t++;
+  } while (f.racePhase < RACE_PHASES.banner && t < 60 * 200);
+  // (every car lit on the grid and through the count; under way each brakes now and then and is dark the rest)
+  for (const [i, n] of lit.entries()) {
+    assert.ok(n.grid >= GO_TICK - TIMING.countIn - 1, `${ids[i]}: lit while it waits (${JSON.stringify(n)})`);
+    assert.ok(n.racing > 30 && n.dark > 60 * 30, `${ids[i]}: lit as it brakes, dark under way (${JSON.stringify(n)})`);
+  }
+  process.stdout.write(`rivals' lamps over ${t} ticks: ${ids.map((id, i) => `${id} ${lit[i].racing} braking, ${lit[i].backing} backing`).join('; ')}\n`);
 });

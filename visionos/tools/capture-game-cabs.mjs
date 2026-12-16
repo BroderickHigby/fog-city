@@ -138,8 +138,35 @@ async function pageBuild({ glb, sign, block, weather, ride, convertible }) {
   const build = new Function('T', 'model', 'body', 'cabNode', 'ride', 'convertible', 'renderer', 'occupants', 'finishGlass', 'fitHeadlight', 'createTaxiLighting',
     `${sign}\nconst headlights = [];\n${block}\nreturn { paints, sign, lighting, headlights, roof };`);
   const made = build(T, model, body, cabNode, ride, convertible, null, null, finishGlass, fitHeadlight, createTaxiLighting);
+  // The lenses the game lights as the car brakes or backs (taxi-lighting/index.js: each its own
+  // material, its glow `emissiveIntensity` set by apply() from the lamps' levels), each read at its
+  // lamp's full level, with no lamp lit, and at a level between (one 20 ms step from dark: a filament
+  // part of the way up, an LED stop bank there at once), so the export can check the glow is the
+  // full glow times the level. (lighting.update(c, brake, dt): the levels cabTargets sets, settled.)
+  const lensMeshes = [];
+  model.traverse((o) => { if (o.isMesh && !Array.isArray(o.material) && /^light_(taillight|stop_cells|stop_centre|reverse)$/.test(o.material.name)) lensMeshes.push(o); });
+  const glowNow = () => lensMeshes.map((o) => o.material.emissiveIntensity);
+  // (a step this long leaves each level at its target to the bit: the filament's exp underflows)
+  const settle = (speed, brake) => made.lighting.update({ speed }, brake, 1e6);
+  settle(10, true);
+  const braked = glowNow();
+  settle(-1, false);
+  const backing = glowNow();
+  settle(10, false);
+  const dark = glowNow();
+  made.lighting.update({ speed: 10 }, true, .02);
+  const partBrake = { level: made.lighting.info().levels.brake, glow: glowNow() };
+  settle(10, false);
+  made.lighting.update({ speed: -1 }, false, .02);
+  const partBack = { level: made.lighting.info().levels.reverse, glow: glowNow() };
+  const named = new Map();
+  model.traverse((o) => named.set(o.name, (named.get(o.name) ?? 0) + 1));
+  const lenses = lensMeshes.map((o, i) => ({
+    node: o.name, nodes: named.get(o.name), material: o.material.name, emissive: '#' + o.material.emissive.getHexString(),
+    brake: braked[i], reverse: backing[i], dark: dark[i], partBrake: partBrake.glow[i], partBack: partBack.glow[i],
+  }));
   // (the lamps as cabTargets sets them in this weather, under way with no brake, for hire: settled)
-  made.lighting.update({ speed: 10 }, false, 10);
+  settle(10, false);
   const lamps = made.lighting.info();
   // the roof sign into the model's own frame (the model stands at the body's origin)
   if (made.sign) model.attach(made.sign);
@@ -154,7 +181,8 @@ async function pageBuild({ glb, sign, block, weather, ride, convertible }) {
     ride: ride?.name ?? null, convertible,
     paints: made.paints.length, headlights: made.headlights.length, roof: made.roof,
     sign: made.sign ? { position: made.sign.position.toArray(), faces: [made.sign.material].flat().length } : null,
-    lamps: { weather: lamps.weather, levels: lamps.levels, hired: lamps.hired, decals: lamps.decals, tailIntensity: lamps.tailIntensity, glows: lamps.glows.length },
+    lamps: { weather: lamps.weather, levels: lamps.levels, hired: lamps.hired, decals: lamps.decals, tailIntensity: lamps.tailIntensity, glows: lamps.glows.length,
+      led: lamps.stopBankIntensity !== null, parts: { brake: partBrake.level, reverse: partBack.level }, lenses },
     lights: lights.length, decals: [], materials: {}, images: 0,
   };
   model.traverse((o) => {
@@ -238,6 +266,20 @@ export async function captureGameCab(car, { log = console.log } = {}) {
     const lampsRight = f.paints >= 1 && f.lamps.weather === CAB_WEATHER && f.lamps.levels.brake === 0;
     const taxiRight = spec.ride ? f.sign === null && f.decals.length === 0 : f.sign?.faces === 6 && f.decals.length === 3 && f.lamps.hired === false;
     if (!lampsRight || !taxiRight) throw new Error(`${spec.who} did not build as the game builds it (${JSON.stringify(f)})`);
+    // The lenses that light: each by its node (one of that name in the model), the lamp it is (the
+    // stop lamps or the reversing lamps), its glow at that lamp's full level and its colour. Each
+    // is dark with no lamp lit and at a level between glows the full glow times the level (on the
+    // clear afternoon index.js apply() is stopTail(0, level, ...) = full * level), so the app may
+    // light it by the level the drive core hands over.
+    f.lamps.lenses = f.lamps.lenses.map((l) => {
+      const lamp = l.brake > 0 ? 'brake' : 'reverse', full = l[lamp], other = l[lamp === 'brake' ? 'reverse' : 'brake'];
+      const part = lamp === 'brake' ? l.partBrake : l.partBack, level = f.lamps.parts[lamp];
+      if (l.nodes !== 1 || !(full > 0) || other !== 0 || l.dark !== 0 || !(Math.abs(part - full * level) < 1e-9) || !(level > 0))
+        throw new Error(`${spec.who}: the lens ${l.node} (${l.material}) does not glow as its lamp's level times its full glow (${JSON.stringify(l)})`);
+      return { node: l.node, material: l.material, lamp, full, emissive: l.emissive };
+    });
+    if (!f.lamps.lenses.some((l) => l.lamp === 'brake')) throw new Error(`${spec.who}: no stop lamp lens`);
+    delete f.lamps.parts;
     // (each stand-in picture named by the game model's image it stands for; the pictures the game
     // paints at run time, the sign's faces and the fleet numbers, are written whole)
     const { json, bin } = glbParts(Buffer.from(got.glb, 'base64'));

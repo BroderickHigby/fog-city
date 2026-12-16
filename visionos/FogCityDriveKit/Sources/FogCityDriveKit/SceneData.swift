@@ -231,8 +231,34 @@ public struct SceneManifest: Decodable {
             public var key: String
             public var name: String
             public var file: String
+            /// The game's model the middle one is made from (the street fleet's, or one of the game's
+            /// cabs as capture-game-cabs.mjs wrote it).
+            public var source: String
             public var paint: String
             public var wheels: [Cab.Wheel]
+            /// The lamps of a car the game draws as a cab (Moss's hard-top taxi, Dax's sports ride:
+            /// vehicle.js createCab and taxi-lighting/index.js, as capture-game-cabs.mjs read each
+            /// lens in the browser); none for the field's street cars, whose views light no lamp.
+            public struct Lamps: Decodable, Equatable {
+                /// A lens that lights: a part of a node of the model (dark in the file), the lamp it
+                /// is (`brake`: the stop lamps; `reverse`), its glow at that lamp's full level (the
+                /// emissive intensity the game sets) and its colour ("#rrggbb").
+                public struct Lens: Decodable, Equatable {
+                    public var node: String
+                    public var part: Int
+                    public var lamp: String
+                    public var full: Double
+                    public var colour: String
+                    public init(node: String, part: Int, lamp: String, full: Double, colour: String) {
+                        self.node = node; self.part = part; self.lamp = lamp; self.full = full; self.colour = colour
+                    }
+                }
+                /// The stop lamps are LED banks, which follow their target at once (a filament rises and fades).
+                public var led: Bool
+                public var source: String
+                public var lenses: [Lens]
+            }
+            public var lamps: Lamps?
             /// The close-up and far models, for a rival the game draws tiered (race/field-game.js
             /// TIERED: a family with tier files); none for the others, drawn in the middle model.
             public var near: Tier?

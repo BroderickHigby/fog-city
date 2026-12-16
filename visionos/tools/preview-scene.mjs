@@ -6,6 +6,8 @@
 //   node visionos/tools/preview-scene.mjs [out.png] [--s=<route metre>] [--look=<deg right of ahead>] [--chase]
 //   node visionos/tools/preview-scene.mjs [out.png] --race [--rivals=<0..7>] [--t=<seconds into the race>] [--look=..] [--chase]
 //     [--watch=<rival id>]   (a camera standing beside that rival's car, to see its driver)
+//     [--behind]             (with --watch: the camera behind that car instead, to see its lamps)
+//     [--brake]              (the rivals' stop lamps at full, as when a car brakes or stands)
 import { createServer } from 'node:http';
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -32,7 +34,10 @@ if (args.includes('--race')) {
   const info = JSON.parse(bridge.startRace(opt('rivals', 3), 1));
   for (let i = 0; i < 60 * opt('t', 0); i++) frame = bridge.tick(MODES.driver, 1);
   const packed = bridge.rivals(1), n = POSE_FIELDS.length;
-  rivals = info.rivals.map((r, i) => ({ id: r.id, ...Object.fromEntries(POSE_FIELDS.map((k, j) => [k, packed[i * n + j]])) }));
+  // (each rival's lamps as the core has them: the stop lamps' target, their filament, the reversing lamps)
+  const lamps = bridge.rivalLamps(), brake = args.includes('--brake');
+  rivals = info.rivals.map((r, i) => ({ id: r.id, ...Object.fromEntries(POSE_FIELDS.map((k, j) => [k, packed[i * n + j]])),
+    lamps: brake ? [1, 1, lamps[i * 3 + 2]] : [...lamps.slice(i * 3, i * 3 + 3)] }));
   cells = info.cells;
   // the waypoints: the gates over the course (the next one bright, the passed ones gone) and the turn's boards
   arrows = { ...info.arrows, next: frame[FRAME_FIELDS.indexOf('nextArrow')] };
@@ -120,6 +125,15 @@ for (const r of rivals) {
   for (const o of roots) if (o.parent === world) bd.add(o);
   ch.position.set(r.x, r.y, r.z); ch.rotation.set(r.pitch, -r.heading, -r.roll, 'YXZ');
   bd.position.y = r.springOffset; bd.rotation.set(r.springPitch, 0, r.springRoll);
+  // (a cab's lenses glowing as the app lights them: the full glow times the lamp's level, an LED bank by its target)
+  for (const lens of entry.lamps?.lenses ?? []) {
+    const node = roots.find((o) => o.name === lens.node), mesh = node?.children[lens.part];
+    if (!mesh) continue;
+    const level = lens.lamp === 'brake' ? (entry.lamps.led ? r.lamps[0] : r.lamps[1]) : r.lamps[2];
+    mesh.material = mesh.material.clone();
+    mesh.material.emissive.set(lens.colour);
+    mesh.material.emissiveIntensity = lens.full * level;
+  }
 }
 // the race's NOS bottles over the road and the gate at its line
 if (cells.length && scene.race?.cell) {
@@ -150,7 +164,7 @@ const h = pose.heading + look;
 camera.lookAt(eye.x + Math.sin(h) * 10, eye.y - (chase ? 1.2 : 0.4), eye.z - Math.cos(h) * 10);
 if (watch && rivalChassis[watch]) {
   // beside the watched car's left front, looking in at the driver's seat
-  const ch = rivalChassis[watch], at = new T.Vector3(-3.2, 1.7, -1.6), to = new T.Vector3(-0.35, 1.0, 0.1);
+  const ch = rivalChassis[watch], at = ${args.includes('--behind')} ? new T.Vector3(1.6, 1.5, 6.5) : new T.Vector3(-3.2, 1.7, -1.6), to = ${args.includes('--behind')} ? new T.Vector3(0, 0.7, 1.5) : new T.Vector3(-0.35, 1.0, 0.1);
   ch.localToWorld(at); ch.localToWorld(to); camera.fov = 60; camera.updateProjectionMatrix();
   camera.position.copy(at); camera.lookAt(to);
 }

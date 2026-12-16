@@ -36,7 +36,7 @@ import { sportsVehicles, streetVariant } from '../../waterfront/street-vehicles.
 import { parkedTint } from '../../waterfront/sports-cars.mjs';
 import { STREET_COLORS } from '../../waterfront/fleet-colors.mjs';
 import { fleetTier, FLEET_TIER_EDGES_M, FLEET_TIER_HYSTERESIS_M } from '../../waterfront/fleet-tiers.mjs';
-import { FLEET_EMISSIVE, fleetTargets, filament, stopTail, weatherLamps } from '../../waterfront/taxi-lighting/conditions.mjs';
+import { cabTargets, FLEET_EMISSIVE, fleetTargets, filament, stopTail, weatherLamps } from '../../waterfront/taxi-lighting/conditions.mjs';
 import { courseKeepOut } from '../../waterfront/race/race-traffic.mjs';
 import { createKerbCars, kerbHeading, REAL_CAR_MODELS } from '../../waterfront/street-life/kerb-cars.mjs';
 import { kerbFree, LANE_SIDE_M } from '../../waterfront/fare-kerb.mjs';
@@ -67,7 +67,7 @@ import { leapDrawOffset } from '../../src/render/human-motion.ts';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 17;
+export const CORE_VERSION = 18;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -338,6 +338,18 @@ export const TRAFFIC_LAMPS = Object.freeze({ material: 'light_taillight', tail: 
  * its pose in POSE_FIELDS order.
  */
 export const TRAFFIC_HEAD = 3;
+/**
+ * The lamps of the race's cars the game draws as cabs (Moss's hard-top taxi and Dax's sports ride:
+ * vehicle.js createCab, its update handing `brake` to taxi-lighting/index.js update, which runs
+ * conditions.mjs cabTargets of the car's speed and that brake through the filament, an LED stop
+ * bank following its target at once). race/index.js hands each view `braking = state.phase !==
+ * 'racing' || lastBrake > .1` (the field's views by fieldPoses, Dax's by his own view.update):
+ * `lastBrake` is that threshold. Mirrored because the views are browser code; the drift guard holds
+ * the lines. rivalLampsPacked() gives RIVAL_LAMP_FIELDS for each rival: the stop lamps' target now
+ * (an LED bank's level), the stop filament's level and the reversing lamps' level, each 0 to 1.
+ */
+export const RIVAL_LAMPS = Object.freeze({ lastBrake: 0.1 });
+export const RIVAL_LAMP_FIELDS = Object.freeze(['stopNow', 'stop', 'reverse']);
 /**
  * The people on the pavements as the web game's view draws them past its few skinned bodies
  * (waterfront/promenade/view.js, mirrored under a drift guard): the humanoid figure in full within
@@ -1056,6 +1068,7 @@ export function createDriveCore(source, options = {}) {
     // (the traffic starts on its own streets again: main.js traffic.reset)
     traffic?.reset();
     standLamps();
+    rivalLamps = [];
     // (and the people stand where they stood when the game loaded: the crowd's state made anew)
     crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;
     stood = [];
@@ -1295,6 +1308,8 @@ export function createDriveCore(source, options = {}) {
     traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);
     // (traffic-view.js update: each drawn car's lamps, after the cars moved)
     stepLamps();
+    // (and the race's cars' lamps, as race/index.js's frame hands each view its brake)
+    stepRivalLamps();
     // (main.js step: `promenade?.step(car, fare, door.fraction, cab.boardPoint, guests, walking.player)`,
     // the crowd's tick after the traffic's, round the cab where it now stands: with a shift's fare
     // and the cab's door, else no fare and the door shut. The crowd's step does not read the board
@@ -1542,6 +1557,27 @@ export function createDriveCore(source, options = {}) {
       level.brake = filament(level.brake, target.brake, DT);
     });
   }
+  // The race's cars' lamps, a tick at a time as the game's views step them a frame at a time, after
+  // the field and the race have stepped (race/index.js frame, after step): each lamp's level as
+  // taxi-lighting/index.js keeps it, from the weather's tail level and dark. Every rival is stepped
+  // (the app lights only a car whose model has lenses that light); the game updates a field car's
+  // view only while it is drawn, within 420 m of the camera, where a car is not seen.
+  let rivalLamps = [];
+  function stepRivalLamps() {
+    if (!race) return;
+    const racing = race.state.phase === 'racing';
+    race.rivals.forEach((it, i) => {
+      const level = rivalLamps[i] ??= { tail: lampWeather.tail, brake: 0, reverse: 0, now: 0 };
+      const target = cabTargets({ speed: it.d.car.speed, brake: !racing || (it.d.lastBrake ?? 0) > RIVAL_LAMPS.lastBrake, weather: lampWeather });
+      level.now = target.brake;
+      for (const k of ['tail', 'brake', 'reverse']) level[k] = filament(level[k], target[k], DT);
+    });
+  }
+  /** RIVAL_LAMP_FIELDS for each rival after the last tick, in the order of raceInfo().rivals (dark before its first tick). */
+  function rivalLampsPacked() {
+    if (!race) return [];
+    return race.rivals.flatMap((_, i) => { const l = rivalLamps[i]; return l ? [l.now, l.brake, l.reverse] : [0, 0, 0]; }).map((v) => finite(v));
+  }
   /** A car's stop lamp lens as the game lights it (fleet.js adopt update: `mat.emissiveIntensity = stopTail(...)`). */
   const lampGlow = (i) => stopTail(lamps[i].tail, lamps[i].brake, FLEET_EMISSIVE.tail, FLEET_EMISSIVE.brake);
   /**
@@ -1626,7 +1662,7 @@ export function createDriveCore(source, options = {}) {
       people: crowd?.people.length ?? 0,
     }),
     world, route, curbs, surface, tireHeight, ground,
-    reset: () => reset(), furnish, populate, peopleInfo, peoplePacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, frame, packed, takeEvents,
+    reset: () => reset(), furnish, populate, peopleInfo, peoplePacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /** The running race: its course, grid, rivals and cells (race-session.mjs info), or null in a free drive. */
     raceInfo: () => (race ? race.info() : null),
     /** The race HUD's lines as the game words them (race-session.mjs text), or null in a free drive. */

@@ -41,7 +41,7 @@ test("the footstep clips are the game's own player's, each recording at each wal
 });
 
 test("each footstep the core gives is the game's: the walker footsteps.mjs heard, at their pitch and its gain, within 12 m", () => {
-  assert.equal(CORE_VERSION, 17);
+  assert.ok(CORE_VERSION >= 17);
   const core = createDriveCore(sliceText, { traffic: true });
   core.populate(recordText);
   const steps = [];

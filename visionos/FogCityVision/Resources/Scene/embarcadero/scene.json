@@ -20141,6 +20141,40 @@
      }
     ],
     "triangles": 105962,
+    "lamps": {
+     "led": true,
+     "source": "waterfront/taxi-lighting/index.js",
+     "lenses": [
+      {
+       "node": "body_5",
+       "part": 0,
+       "lamp": "brake",
+       "full": 2.85,
+       "colour": "#d6101d"
+      },
+      {
+       "node": "body_7",
+       "part": 0,
+       "lamp": "brake",
+       "full": 1.84,
+       "colour": "#bf0703"
+      },
+      {
+       "node": "body_10",
+       "part": 0,
+       "lamp": "brake",
+       "full": 2.65,
+       "colour": "#d71319"
+      },
+      {
+       "node": "body_11",
+       "part": 0,
+       "lamp": "reverse",
+       "full": 2.4,
+       "colour": "#fff1df"
+      }
+     ]
+    },
     "paint": "#d4127a",
     "driver": {
      "file": "rival-dax-driver.fcm",
@@ -20248,6 +20282,33 @@
      }
     ],
     "triangles": 38556,
+    "lamps": {
+     "led": false,
+     "source": "waterfront/taxi-lighting/index.js",
+     "lenses": [
+      {
+       "node": "body_11",
+       "part": 0,
+       "lamp": "brake",
+       "full": 2.6,
+       "colour": "#bf0603"
+      },
+      {
+       "node": "body_18",
+       "part": 0,
+       "lamp": "reverse",
+       "full": 2.4,
+       "colour": "#fff1df"
+      },
+      {
+       "node": "chmsl",
+       "part": 0,
+       "lamp": "brake",
+       "full": 2.4,
+       "colour": "#bf0603"
+      }
+     ]
+    },
     "paint": "#30333b",
     "driver": {
      "file": "rival-moss-driver.fcm",

@@ -82,7 +82,18 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   `DAX_PAINT`; the same tool captures it (`Resources/RaceArt/riptide-spider-ride.glb`, 4.6 MB:
   the game model's eight pictures are not copied but stand in by name, and the exporter takes
   the game's own files for them). It is the game's whole model, 106,000 triangles, at every
-  distance, as the game draws it. The bottle is `race/pickups-view.js` `bottleGeometry()`, and the gate follows
+  distance, as the game draws it. These two light their stop and reversing lamps as the game's
+  cab does: `race/index.js` hands each view `braking` (`phase !== 'racing' || lastBrake > .1`:
+  lit on the grid, through the count and after the line, and as the rival's driver brakes), and
+  `taxi-lighting/index.js` runs `conditions.mjs` `cabTargets` of the car's speed and that brake
+  through the filament (an LED stop bank, Dax's, follows its target at once). The core keeps
+  each rival's levels a tick at a time (`rivalLampsPacked`, the bridge's `rivalLamps`); the
+  capture reads, in the browser, which lenses light and each one's glow at full (Moss's lens
+  2.6, its high stop lamp, which `index.js` splits off the lens, 2.4, the reversing lamp 2.4;
+  Dax's LED banks 2.85, 1.84 and 2.65), checks each is dark with no lamp lit and glows its
+  full times the level between, and the app lights each lens by its lamp's level as the
+  traffic's lenses are lit. The street cars of the field light none, as their game views
+  (`createTieredView`, which takes no brake) do not. The bottle is `race/pickups-view.js` `bottleGeometry()`, and the gate follows
   `race/index.js` `finishGate`. The floating arrows are the game's waypoints: the exporter runs
   the game's own `race/waypoints-view.js` `createWaypoints` over the whole opening course against
   the real buildings (23 arrow gates over the road, and 23 chevron boards in rows at the bend by
@@ -720,7 +731,10 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     `vehicle.js` stands it, three fleet numbers, the lamps as `cabTargets` sets them in the clear
     afternoon, the hard top's glass; the ride open with no sign or number, its pictures the game
     model's own byte for byte, Dax drawn apart from the field in his paint with his body at the
-    wheel; a pause in
+    wheel; each cab's lenses that light read from the game's lighting (one node each, dark with
+    no lamp lit, the full glow times the level; the hard top's the game's `CAB_EMISSIVE`, Dax's
+    LED banks `index.js`'s own numbers); every rival's lamps on every tick of a whole race are
+    `cabTargets` of its own brake and speed through the filament, lit on the grid; a pause in
     the start count restarts it and a pause after Go holds every car and the race clock through
     a 3, 2, 1 of 135 frames at 90 Hz; the NOS hint shows 140 m before the first bottles, in the
     game's words for each control, once per device, and never after a burst; the line's $1,000
@@ -1131,6 +1145,11 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
 - Commit 6cc48fd (the rivals' tiers, their name tags and Moss's hard-top taxi), 09:20 to 09:41
   UTC on Dec 16: both hosted Intel Macs compiled it first time; the kit's 129 tests pass on
   both, 3 skipped, and the type-check passes. The simulator jobs were dropped again.
+- Commits 781dc34 and e7900f2 (the rivals' seated drivers, Dax in his Riptide Spider with his
+  own tag), 09:45 to 09:57 UTC on Dec 16: the kit and every app source type-checked against the
+  visionOS SDK on both Intel Macs, and the Node job passed; the kit's tests did not compile (a
+  new scene test read a rival's `source`, which the kit did not decode yet; it does from the
+  next commit). The Apple silicon jobs got no runner in 15 minutes again.
 - The older Mac results below are from the course as it was cut at Pier 39.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
   VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped
@@ -1221,7 +1240,9 @@ The cloud cannot measure or judge these:
    smooth; the stop lamps: whether a lit lens reads as a brake light in the afternoon sun (it
    glows evenly at the game's 2.2, with no flare round it), on the car ahead as it slows and
    on the queue at a red light, whether the steps of its rise and fall show, and any hitch
-   as lamps change (each change assigns a material to one small part); the dashboard's "Green
+   as lamps change (each change assigns a material to one small part); the same for Moss's
+   and Dax's stop lamps in the race (Dax's LED banks follow his brake tick by tick, so they
+   flicker as he feathers it, as in the game); the dashboard's "Green
    in N s" where the eye finds it.
 9. **Kerb cars drawn whole**: from Bay St on, the nearest kerb cars are whole car models
    (12 at once, 18 on Marina Boulevard; about 78,000 and 117,000 triangles in 125 and 190
@@ -1452,10 +1473,11 @@ The seated drivers sit still: the game turns their arms with the steering (`crea
 `update`), and the app poses them once with the wheel straight.
 Dax's tag is drawn over everything in the game (its sprite does not test depth); here it is a
 quad like the others, hidden behind what stands in front of it.
-Moss's taxi and Dax's car carry their lamps as they stand by day under way: their stop lamps do not
-light as they brake (the core does not hand over a rival's brake yet), and the parts of the
-game's taxi lighting that are shader code or run-time lights (the lenses' bulb pattern, the
-glass's edge reflection, the lamps' glow sprites, the tail's spill) are not carried.
+The parts of the game's taxi lighting on Moss's and Dax's cars that are shader code or run-time
+lights (the lenses' bulb pattern and hot core, the glass's edge reflection, the lamps' glow
+sprites, the LED banks' spill under the bumper) are not carried; their lenses glow evenly. A
+rival past 420 m keeps its lamps' levels in the game (its view is not updated) and is stepped
+here; it is not drawn either way.
 
 These are wired in the web game's scene code rather than in shared modules, so the slice does
 not have them yet: the F-line median and streetcar contact, the Ferry Building forecourt

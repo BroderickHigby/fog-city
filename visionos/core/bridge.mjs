@@ -123,6 +123,12 @@ export function createBridge(sliceText, options = {}) {
     trafficPoses: () => core.trafficPacked(),
     /** The rivals between their last two ticks (alpha 0..1): POSE_FIELDS for each, one after another. */
     rivals: (alpha) => core.rivalsPacked(alpha),
+    /**
+     * The lamps of the rivals after the last tick (drive-core.mjs rivalLampsPacked): RIVAL_LAMP_FIELDS
+     * for each, one after another (the stop lamps' target now, the stop filament's level, the
+     * reversing lamps' level; 0 to 1).
+     */
+    rivalLamps: () => core.rivalLampsPacked(),
     /** The race HUD's lines as JSON text ({ place, gap, clock, rows }), or "null" in a free drive. */
     raceText: () => JSON.stringify(core.raceText()),
     /**

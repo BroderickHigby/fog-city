@@ -401,6 +401,40 @@ test("the race's cars, bottles and gate are the game's: the field's fleet models
     assert.ok(!names.includes('fleet-number'), 'no fleet number on a sports ride');
     assert.ok(names.includes('steering_wheel'));
   }
+  // The lamps of the race's two cabs (Moss's taxi, Dax's ride): the lenses capture-game-cabs.mjs read
+  // in the browser, each one part of one node of the model written, dark in the file. Their glows at
+  // full are those taxi-lighting/index.js apply() sets: the hard-top's lens, high stop lamp and
+  // reversing lamp CAB_EMISSIVE's, the LED banks' apply()'s own numbers. The field's street cars,
+  // whose views light no lamp (field-game.js createTieredView update takes no brake), have none.
+  {
+    const { CAB_EMISSIVE } = await import('../../waterfront/taxi-lighting/conditions.mjs');
+    const apply = readFileSync(new URL('waterfront/taxi-lighting/index.js', root), 'utf8');
+    const number = (re) => Number(re.exec(apply)?.[1]);
+    const banks = {
+      stop: number(/led\.stop\.emissiveIntensity = ([\d.]+) \* level\.brake;/),
+      centre: number(/led\.centre\.emissiveIntensity = ([\d.]+) \* level\.brake;/),
+      guide: number(/led\.guide\.emissiveIntensity = stopTail\(.*, level\.brake, [\d.]+, ([\d.]+)\);/),
+    };
+    assert.ok(Object.values(banks).every((v) => v > 0), JSON.stringify(banks));
+    const byId = Object.fromEntries(race.rivals.map((r) => [r.id, r]));
+    assert.deepEqual(race.rivals.filter((r) => r.lamps).map((r) => r.id).sort(), ['dax', 'moss']);
+    assert.deepEqual([byId.moss.lamps.led, byId.dax.lamps.led], [false, true], 'Dax\'s stop lamps are LED banks');
+    assert.deepEqual(byId.moss.lamps.lenses.map((l) => [l.lamp, l.full]), [['brake', CAB_EMISSIVE.brake], ['reverse', CAB_EMISSIVE.reverse], ['brake', CAB_EMISSIVE.chmsl]]);
+    assert.deepEqual(byId.dax.lamps.lenses.map((l) => [l.lamp, l.full]), [['brake', banks.stop], ['brake', banks.guide], ['brake', banks.centre], ['reverse', CAB_EMISSIVE.reverse]]);
+    assert.equal(byId.moss.lamps.lenses[2].node, 'chmsl', 'the high stop lamp index.js splits off the lens');
+    for (const r of [byId.moss, byId.dax]) {
+      assert.equal(r.lamps.source, 'waterfront/taxi-lighting/index.js');
+      const mesh = readFCMesh(fresh.files.get(r.file));
+      for (const l of r.lamps.lenses) {
+        const nodes = mesh.header.nodes.filter((n) => n.name === l.node);
+        assert.equal(nodes.length, 1, `${r.id}: one ${l.node}`);
+        const m = mesh.header.materials[nodes[0].parts[l.part].material];
+        assert.ok(/^light_(taillight|stop_cells|stop_centre|reverse)$/.test(m.name), `${r.id} ${l.node}: ${m.name}`);
+        assert.deepEqual(m.emissive, [0, 0, 0], `${r.id} ${l.node}: dark in the file`);
+        assert.match(l.colour, /^#[0-9a-f]{6}$/);
+      }
+    }
+  }
   // A rival in a family with tier files is drawn tiered, as race/field-game.js createTieredView draws
   // it: the close-up and far models of the family (family-models.js vehicleFamilyTiers), each in the
   // driver's paint with dark glass and its wheels as nodes; the others keep the middle model.

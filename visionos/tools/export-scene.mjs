@@ -1177,7 +1177,22 @@ export async function exportScene(id = 'embarcadero') {
       file, source,
       wheels: model.nodes.filter((n) => /^wheel_[FR][LR]$/.test(n.name)).map((n) => ({ node: n.name, radius: round(n.matrix[13], 4), steer: /^wheel_F/.test(n.name) })),
       triangles: model.nodes.reduce((sum, n) => sum + n.parts.reduce((t, q) => t + q.indices.length / 3, 0), 0),
+      ...(cab ? { lamps: cabLamps(cab, model) } : {}),
     };
+  };
+  // A cab's lamps (capture-game-cabs.mjs read each lens of the game's lighting): the lenses that
+  // light, each a part of its node, the lamp it is ('brake' or 'reverse'), its glow at that lamp's
+  // full level (its emissive intensity as taxi-lighting/index.js apply() sets it) and its colour
+  // ("#rrggbb", the material's emissive); `led`: the car's stop lamps are LED banks, which follow
+  // their target at once where a filament rises and fades. The file keeps every lens dark.
+  const cabLamps = (cab, model) => {
+    const lenses = cab.record.lamps.lenses.map((l) => {
+      const nodes = model.nodes.filter((n) => n.name === l.node);
+      const parts = nodes[0]?.parts.flatMap((q, i) => (model.materials[q.material]?.name === l.material ? [i] : [])) ?? [];
+      if (nodes.length !== 1 || parts.length !== 1) throw new Error(`the ${cab.car} cab: its lens ${l.node} (${l.material}) is not one part of one node`);
+      return { node: l.node, part: parts[0], lamp: l.lamp, full: l.full, colour: l.emissive };
+    });
+    return { led: cab.record.lamps.led, source: 'waterfront/taxi-lighting/index.js', lenses };
   };
   const rivals = [];
   for (const entry of slice.race?.field ?? []) {
