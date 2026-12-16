@@ -25,6 +25,9 @@ import { clipFrame } from '../../assets/blender/runtime/humanoid-vat.ts';
 import { gameMarkers } from './game-markers.mjs';
 import { MARK_STOP } from '../core/fare-session.mjs';
 import { DT } from '../../src/sim/contract.ts';
+import { FANS_FILE } from './export-fans.mjs';
+import { restoreFans, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from '../core/fans.mjs';
+import { Figures } from '../../waterfront/park-life/figures.js';
 
 export const REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-drive.json', import.meta.url);
 export const RACE_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-race.json', import.meta.url);
@@ -35,6 +38,7 @@ export const FIGURES_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityD
 export const SPLASH_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-splash.json', import.meta.url);
 export const FARES_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-fares.json', import.meta.url);
 export const GHOST_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-ghost.json', import.meta.url);
+export const FANS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-fans.json', import.meta.url);
 const EVERY = 10;
 /**
  * The reference drive among traffic: assisted at the app's middle pace (AssistState.paces[1], the
@@ -50,6 +54,13 @@ export const REFERENCE_RACE = Object.freeze({ rivals: 3, seed: 7, limitTicks: 60
  * The ghost's columns every `every` ticks, its words every `textEvery`.
  */
 export const REFERENCE_GHOST = Object.freeze({ rivals: 3, seed: 7, limitTicks: 60 * 240, every: 10, textEvery: 30 });
+/**
+ * The reference fans: the reference race's grid with the cast handed over (full view) and the game's
+ * test driver at the wheel for `ticks` ticks; every `every` ticks the fans drawn (how many, the first
+ * `rows` rows whole, and all their numbers summed), and for the first `posedSamples` samples with
+ * fans, the pieces the game's own Figures.person puts for each of those rows.
+ */
+export const REFERENCE_FANS = Object.freeze({ rivals: 3, seed: 7, ticks: 1800, every: 150, rows: 6, posedSamples: 2 });
 const GHOST_COLUMNS = ['ghostOn', 'ghostX', 'ghostY', 'ghostZ', 'ghostHeading', 'ghostPitch', 'ghostLift'];
 
 /** A DRIVE phase as a bridge tick: [mode, a, b, c, d, e]. */
@@ -113,6 +124,66 @@ export function exportGhostReference() {
   });
   if (!ghost.some((row) => row[3] > .5)) throw new Error('the second race showed no ghost');
   return { columns: ['x', 'z', ...GHOST_COLUMNS], race: G, kept: before.kept, firstTicks: before.ticks, ticks: after.ticks, ghost, texts, events: after.events, keptAfter: after.kept };
+}
+
+/**
+ * The opening race's fans through the bridge as the app hands them over and draws them (see
+ * REFERENCE_FANS), with the game's own figures.js Figures.person run on the rows sampled: what it
+ * puts for each fan, a piece at a time ([the shape's place in FAN_PARTS, the colour's place in the
+ * record's palette, then its basis columns X, Y, Z and its place P]), which the kit's FanFigure
+ * copies.
+ */
+export function exportFansReference() {
+  const F = REFERENCE_FANS, recordText = readFileSync(FANS_FILE('embarcadero'), 'utf8');
+  const bridge = createBridge(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
+  const count = bridge.cheer(recordText, false);
+  const info = JSON.parse(bridge.fans());
+  const before = bridge.fanPoses().length;
+  bridge.startRace(F.rivals, F.seed);
+  const restored = restoreFans(recordText);
+  const finished = FRAME_FIELDS.indexOf('finished');
+  // (Figures.person with put recorded: every other method is the game's own)
+  const person = (row) => {
+    let n = FAN_HEAD.length;
+    const d = {};
+    for (const k of FAN_BODY) d[k] = row[n++];
+    const j = {};
+    for (const [k, size] of FAN_JOINTS) { j[k] = Array.from(row.slice(n, n + size)); n += size; }
+    const look = restored.fans[row[0]].look, out = [];
+    const game = Object.create(Figures.prototype);
+    game.put = (key, X, Y, Z, P, color) => {
+      const colour = restored.palette.indexOf(color);
+      if (colour < 0 || !FAN_PARTS.includes(key)) throw new Error(`person put ${key} in a colour of no look`);
+      out.push([FAN_PARTS.indexOf(key), colour, ...X, ...Y, ...Z, ...P]);
+    };
+    game.person([row[1], row[2], row[3]], row[4], j, d, look);
+    return out;
+  };
+  const samples = [], covered = new Set();
+  const lookSwitches = (look) => [...['skirt', 'shorts', 'shortSleeve', 'skates', 'print'].filter((k) => look[k]), `style${look.style}`];
+  let f = bridge.frame(), posed = 0;
+  for (let tick = 0; tick < F.ticks; tick++) {
+    f = f[finished] > .5 ? bridge.tick(MODES.assist, 0, 0, 1, 0, 0) : bridge.tick(MODES.driver, 1);
+    bridge.events();
+    if (tick % F.every) continue;
+    const all = bridge.fanPoses(), n = all.length / FAN_ROW;
+    const rows = Array.from({ length: Math.min(n, F.rows) }, (_, i) => Array.from(all.slice(i * FAN_ROW, (i + 1) * FAN_ROW)));
+    const sample = { tick, count: n, sum: all.reduce((a, v) => a + v, 0), rows };
+    if (n && posed < F.posedSamples) { sample.pieces = rows.map(person); posed++; }
+    // (and one fan for each switch of a look not posed yet: a skirt, shorts, short sleeves, skates, a print, each hair style)
+    for (let i = 0; i < n; i++) {
+      const row = Array.from(all.slice(i * FAN_ROW, (i + 1) * FAN_ROW)), look = restored.fans[row[0]].look;
+      const fresh = lookSwitches(look).filter((k) => !covered.has(k));
+      if (!fresh.length) continue;
+      fresh.forEach((k) => covered.add(k));
+      (sample.extra ??= []).push({ row, pieces: person(row) });
+    }
+    samples.push(sample);
+  }
+  if (posed < F.posedSamples) throw new Error(`the reference race drew fans at ${posed} samples`);
+  const cast = new Set(restored.fans.flatMap((it) => lookSwitches(it.look)));
+  const missing = [...cast].filter((k) => !covered.has(k));
+  return { race: F, count, info, before, samples, switches: [...covered].sort(), missing };
 }
 
 /**
@@ -351,7 +422,7 @@ export function exportFaresReference() {
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

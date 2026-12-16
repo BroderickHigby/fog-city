@@ -67,6 +67,9 @@ final class DriveSession {
     private var traffic: TrafficCars?
     /// The people on the pavements, drawn where the drive has each one in sight.
     private var people: PeopleFigures?
+    /// The opening race's fans along the kerbs (made at the first race), and the cast the drive was handed.
+    private var raceFans: RaceFans?
+    private var fansRecord: FansRecord?
     /// The work zone's cones by the start: the game's cone model, and one of it for each cone the
     /// drive has told, placed as its "cone" events say (ConePose).
     private var coneModel: Entity?
@@ -347,6 +350,20 @@ final class DriveSession {
             let drawable = levels.dropFirst().reduce(levels.first ?? []) { $0.intersection($1) }
             // (beside a race only when asked, -racePeople YES: AppModel.racePeople says why)
             let walkers = crowd, racePeople = model.racePeople
+            // The opening race's fans: the game's cast along the course's kerbs (embarcadero.fans.json:
+            // export-fans.mjs), whom the game's own code picks and poses. Handed over only when the
+            // scene has their shapes (-fans NO: empty kerbs; AppModel.fansFull says which view).
+            var fansText: String?
+            if model.fans, manifest.race?.fans != nil {
+                if let url = Bundle.main.url(forResource: "embarcadero.fans", withExtension: "json"),
+                   let data = try? Data(contentsOf: url), let record = FansRecord.decode(data) {
+                    fansText = String(decoding: data, as: UTF8.self)
+                    fansRecord = record
+                } else {
+                    say("the app has no record of the race's fans (embarcadero.fans.json) that it can read; the kerbs stay empty")
+                }
+            }
+            let cheers = fansText, fansLight = !model.fansFull
             let runner = try DriveRunner(threaded: model.simThread) {
                 let core = try DriveCore(bundleURL: coreURL, sliceURL: sliceURL, traffic: withTraffic)
                 // (before the drive is set up: furnishing the street starts the drive again)
@@ -357,6 +374,8 @@ final class DriveSession {
                     let shapes = core.figures()?.shapes ?? []
                     if took > 0, shapes.isEmpty || !drawable.isSuperset(of: shapes) { _ = try? core.populate(people: "") }
                 }
+                // (the fans touch nothing: handing them over changes no drive)
+                if let cheers { _ = core.cheer(fans: cheers, light: fansLight) }
                 let loop = DriveLoop(core: core, slice: slice, eye: eye, plan: plan, kept: kept, ghost: ghost)
                 loop.autodrive = autodrive
                 return loop
@@ -618,10 +637,20 @@ final class DriveSession {
         arrowBoards.removeAll()
         arrowsShown = nil
         ghostCar?.hide()
+        raceFans?.hide()
         guard let runner, let race = runner.race, let dir = sceneDir else { return }
         racing = race.rivals.map(\.id)
         if ghostCar == nil, let view = manifest?.race?.ghost {
             ghostCar = GhostCar(view: view, dir: dir, world: world) { [weak self] entity in self?.lightFromSky(entity) }
+        }
+        if raceFans == nil, let record = fansRecord, let view = manifest?.race?.fans {
+            if let fans = RaceFans(record: record, scene: view, dir: dir, light: { [weak self] entity in self?.lightFromSky(entity) }) {
+                world.addChild(fans.root)
+                raceFans = fans
+            } else {
+                say("could not read the fans' shapes (\(view.file)); the kerbs stay empty")
+                fansRecord = nil
+            }
         }
         let poses = runner.rivals
         for (i, id) in racing.enumerated() {
@@ -912,6 +941,7 @@ final class DriveSession {
             place(racing[i], pose, dt: running ? dt : 0, eye: e, lamps: i < out.rivalLamps.count ? out.rivalLamps[i] : nil)
         }
         ghostCar?.update(out.ghost, label: out.hud?.race?.ghostLabel, eye: e)
+        raceFans?.update(out.fans, read: out.fansRead)
         traffic?.update(out.traffic, dt: running ? dt : 0)
         people?.update(out.people, dt: running ? dt : 0)
         fareMarks?.update(out.fareMark, style: runner.shift?.mark)
@@ -948,7 +978,7 @@ final class DriveSession {
             frameTimes.removeAll(keepingCapacity: true)
             let ms = { (q: Double) in String(format: "%.1f", times[min(times.count - 1, Int(Double(times.count) * q))] * 1000) }
             let f = out.frame
-            let race = f.inRace ? ", race \(f.racePhase) place \(f.place) of \(f.fieldSize) at \(String(format: "%.1f", f[.raceClock])) s"
+            let race = f.inRace ? ", race \(f.racePhase) place \(f.place) of \(f.fieldSize) at \(String(format: "%.1f", f[.raceClock])) s, \(raceFans?.shown ?? 0) fans drawn holding \(raceFans?.held ?? 0) cards"
                 : runner.plan.isShift ? ", shift: fare \(f.farePhase), rider \(f.riderState.name), \(f.shiftRides) rides paid, \(FareHUD.dollars(f.shiftCents)) in the wallet" : ""
             // (what the game's ticks cost, and on its own thread how often the display had no newer tick to draw
             // toward, how late ticks came, and how often the game waited for frames or dropped time)

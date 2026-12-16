@@ -410,6 +410,22 @@ public struct SceneManifest: Decodable {
             /// The game's `tag.visible = loaded && d > GHOST_VIEW.tagFrom && d < GHOST_VIEW.tagTo`.
             public func tagShows(distance d: Double) -> Bool { d > tagFrom && d < tagTo }
         }
+        /// The opening race's fans (waterfront/race/fans-view.js draws them with park-life's
+        /// Figures): `file` holds one node a shape of Figures (`parts`, by name: FanPart), coloured
+        /// by the game's vertex colours as texels of one small palette picture, white in
+        /// `roughness` (hair in `hairRoughness`); each piece takes its look's colour as a tint, as
+        /// the game's instance colour multiplies the vertex colours. `record` is the cast
+        /// (FansRecord), which the drive core poses.
+        public struct Fans: Decodable, Equatable {
+            public var file: String
+            public var source: String
+            public var record: String
+            public var parts: [String]
+            public var roughness: Double
+            public var hairRoughness: Double
+            public var tints: Int
+            public var triangles: [String: Int]
+        }
         public var rivals: [Rival]
         public var rivalView: RivalView?
         public var tags: Tags?
@@ -417,6 +433,7 @@ public struct SceneManifest: Decodable {
         public var gate: Gate?
         public var arrows: Arrows?
         public var ghost: Ghost?
+        public var fans: Fans?
     }
     /// The kerb-parked cars as drawn (export-scene.mjs): for each of the game's car families the
     /// drive core parks, the game's own model at its distance tiers (the close-up one where the

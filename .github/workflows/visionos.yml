@@ -38,6 +38,7 @@ jobs:
           node visionos/tools/export-slice.mjs --check
           node visionos/tools/build-core.mjs --check
           node visionos/tools/export-people.mjs --check
+          node visionos/tools/export-fans.mjs --check
           node visionos/tools/export-reference.mjs --check
           node visionos/tools/capture-race-art.mjs --check
           node visionos/tools/capture-game-cabs.mjs --check
@@ -149,7 +150,7 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           JSC_useJIT: "false"
-        run: swift test --package-path visionos/FogCityDriveKit --filter "DriveCoreTests/testATickFitsWellInsideAFrame|RaceTests/testARaceTickTiming|TrafficTests/testATickAmongTrafficTiming|PeopleTests/testATickAmongPeopleTiming|FareTests/testABookingTiming|StreetcarTests/testATickAsTheStreetcarsPassTiming|RunnerTests/testATickDoesNotHoldTheThreadThatDraws" 2>&1 | grep -E "JSC tick|JSC race tick|JSC shift tick|streetcars pass|drawing thread|passed|failed|error:" || true
+        run: swift test --package-path visionos/FogCityDriveKit --filter "DriveCoreTests/testATickFitsWellInsideAFrame|RaceTests/testARaceTickTiming|TrafficTests/testATickAmongTrafficTiming|PeopleTests/testATickAmongPeopleTiming|FareTests/testABookingTiming|StreetcarTests/testATickAsTheStreetcarsPassTiming|FanTests/testARaceTickWithTheFansTiming|RunnerTests/testATickDoesNotHoldTheThreadThatDraws" 2>&1 | grep -E "JSC tick|JSC race tick|JSC shift tick|streetcars pass|drawing thread|passed|failed|error:" || true
       - name: Type-check the kit and the app against the visionOS SDK
         # The Intel image lists the visionOS SDK but has no visionOS destination, so compile with
         # swiftc directly: the kit as a module, then every app source against it.

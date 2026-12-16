@@ -2494,3 +2494,151 @@ test('the ghost of the best run is still raced, kept, placed, drawn and worded a
   ], 'Panels.swift');
   assert.deepEqual(missed, [], 'lines of the game, the core or the app that have moved');
 });
+
+// figures.js person, limb, framed, ball and put as FanFigure.pieces (Fans.swift) copied them (squashed, SHA-256, first 16 digits)
+const FANS_PERSON_HASH = '27463bed5caa140c';
+
+test('the opening race\'s fans are still picked, posed, held up and drawn as fans-view.js, race/index.js and figures.js have them', async () => {
+  const { FAN_VIEW, FAN_CHEER, FAN_CARD, FAN_PARTS } = await import('../core/fans.mjs');
+  const { FAN_FINISH } = await import('../tools/export-scene.mjs');
+  const view = read('waterfront/race/fans-view.js'), index = read('waterfront/race/index.js'), figures = read('waterfront/park-life/figures.js');
+  const core = read('visionos/core/fans.mjs'), session = read('visionos/core/race-session.mjs'), driveCore = read('visionos/core/drive-core.mjs');
+  const exporter = read('visionos/tools/export-fans.mjs');
+  const kit = (f) => read(`visionos/FogCityDriveKit/Sources/FogCityDriveKit/${f}`);
+  const app = read('visionos/FogCityVision/Sources/RaceFans.swift'), drive = read('visionos/FogCityVision/Sources/DriveSession.swift');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  const num = (v) => String(v).replace(/^0\./, '.');
+  const body = (text, start, end) => {
+    const from = text.indexOf(start);
+    return from < 0 ? '' : text.slice(from, text.indexOf(end, from + start.length));
+  };
+  const c = FAN_CARD;
+  // -- fans-view.js: the card's recipe (makeCard), how it is held (holdCard), who each fan is (member),
+  // the view's budget, reach and choice, and what the frame poses and draws
+  inOrder(view, [
+    `const PAPER = [${c.paper.map((p) => `'${p}'`).join(', ')}];`,
+    `canvas.width = ${c.canvas[0]}; canvas.height = ${c.canvas[1]};`,
+    'ctx.fillStyle = PAPER[SIGNS.indexOf(text) % PAPER.length];', `ctx.fillRect(0, 0, ${c.canvas[0]}, ${c.canvas[1]});`,
+    `ctx.fillStyle = ctx.strokeStyle = '${c.ink}';`, `ctx.lineWidth = ${c.line};`, `ctx.strokeRect(${c.border.join(', ')});`,
+    "ctx.textAlign = 'center';", `ctx.font = '${c.font.weight} ${c.font.px}px ${c.font.family}';`,
+    `text.split('\\n').forEach((line, i) => ctx.fillText(line, ${c.centre}, ${c.baseline} + ${c.leading} * i, ${c.maxWidth}));`,
+    'texture.colorSpace = T.SRGBColorSpace;',
+    `const paper = new T.PlaneGeometry(${c.size[0]}, ${num(c.size[1])}).translate(0, ${num(c.lift)}, 0);`,
+    'const card = new T.Mesh(paper, new T.MeshLambertMaterial({ map: texture }));',
+    `card.add(new T.Mesh(paper, new T.MeshLambertMaterial({ side: T.BackSide, color: '${c.back}' })));`,
+  ], 'fans-view.js makeCard');
+  assert.equal(squash(body(view, 'function holdCard(card, e, { wrL: l, wrR: r }) {', 'function member(f)')), squash(`function holdCard(card, e, { wrL: l, wrR: r }) {
+  const x = (l[0] + r[0]) / 2, z = (l[2] + r[2]) / 2 - ${num(c.ahead)};
+  const c = Math.cos(e.wh), s = Math.sin(e.wh);
+  card.position.set(e.wx + c * x - s * z, e.wy + (l[1] + r[1]) / 2, e.wz + s * x + c * z);
+  const dx = r[0] - l[0], dz = r[2] - l[2];
+  card.rotation.set(0, Math.PI - e.wh - Math.atan2(dz, dx), Math.atan2(l[1] - r[1], Math.hypot(dx, dz)), 'YXZ');
+  card.visible = true;
+}`), 'fans-view.js holdCard: compare core/fans.mjs holdCard');
+  inOrder(core, [
+    'const x = (l[0] + r[0]) / 2, z = (l[2] + r[2]) / 2 - FAN_CARD.ahead;', 'const c = Math.cos(e.wh), s = Math.sin(e.wh);',
+    'const position = [e.wx + c * x - s * z, e.wy + (l[1] + r[1]) / 2, e.wz + s * x + c * z];', 'const dx = r[0] - l[0], dz = r[2] - l[2];',
+    'return { position, yaw: Math.PI - e.wh - Math.atan2(dz, dx), roll: Math.atan2(l[1] - r[1], Math.hypot(dx, dz)) };',
+  ], 'core/fans.mjs holdCard');
+  // (the exporter's member is the view's, word for word)
+  const member = (text, start) => squash(body(text, start, '\n}') + '\n}');
+  assert.equal(member(exporter, 'export function member(f) {').replace('export function', 'function'), member(view, 'function member(f) {'),
+    'fans-view.js member: copy it into export-fans.mjs again and re-export');
+  inOrder(view, [
+    "const light = low || matchMedia('(pointer: coarse)').matches;",
+    `const budget = light ? ${FAN_VIEW.light.budget} : ${FAN_VIEW.full.budget}, reach = light ? ${FAN_VIEW.light.reach} : ${FAN_VIEW.full.reach};`,
+    'root.visible = active;', 'if (!active) {', 'return;', 'time += dt;',
+    'occupied = furniture && furnitureBlocksFans(furniture);',
+    'for (const f of fans) {', 'if (Math.abs(f.x - eye.x) > reach || Math.abs(f.z - eye.z) > reach) continue;',
+    `sphere.center.set(f.x, f.y + ${FAN_VIEW.centre}, f.z);`, 'const distance = sphere.center.distanceTo(eye);',
+    'if (distance > reach || !frustum.intersectsSphere(sphere) || occupied?.(f.x, f.z)) continue;',
+    'visible.sort((a, b) => a.distance - b.distance);', 'if (visible.length > budget) visible.length = budget;',
+    'f.m ??= member(f);', 'f.pose = fanPose(f, f.m.d, time, viewer);', 'f.wx = f.x; f.wz = f.z; f.wh = f.heading;',
+    'f.wy = floor(f.x, f.z, f.y) ?? f.y;',
+    `const skinned = near.choose(visible.filter(f => f.distance < ${FAN_VIEW.skinned}));`,
+    'for (const card of cards.values()) card.visible = false;',
+    'const joints = solvePose(m.d, f.pose);', 'else figures.person([x, f.wy, z], heading, joints, m.d, m.look);',
+    'if (!f.sign) continue;', 'holdCard(cards.get(f.sign), f, joints);',
+  ], 'fans-view.js createFans');
+  inOrder(core, [
+    'if (Math.abs(f.x - eye.x) > reach || Math.abs(f.z - eye.z) > reach) continue;',
+    'const distance = Math.hypot(f.x - eye.x, f.y + FAN_VIEW.centre - eye.y, f.z - eye.z);',
+    'if (distance > reach || occupied?.(f.x, f.z)) continue;',
+    'visible.sort((a, b) => a.distance - b.distance || a.slot - b.slot);', 'if (visible.length > view.budget) visible.length = view.budget;',
+    'f.pose = fanPose(f, f.d, time, viewer);', 'f.wx = f.x; f.wz = f.z; f.wh = f.heading;', 'const j = solvePose(f.d, f.pose);',
+    'occupy(items) { occupied = Array.isArray(items) && items.length ? furnitureBlocksFans(items) : null; },',
+    'tick(dt) { time += dt; ticks++; },',
+  ], 'core/fans.mjs');
+  // -- race/index.js: when the fans cheer, and the clock runs only then; the drive's race session asks the same
+  inOrder(index, [
+    `const ACTIVE = [${FAN_CHEER.phases.map((p) => `'${p}'`).join(', ')}];`,
+    'const marina = opening?.route.at(opening.finish);',
+    'reward: settled.rewardCents };',
+    `const atFinish = fieldResult?.reward && marina && Math.hypot(viewer.x - marina.x, viewer.z - marina.z) < ${FAN_CHEER.finishM};`,
+    'const cheering = Boolean(preview || atFinish || (course.opening && ACTIVE.includes(state.phase)));',
+    'fans?.frame(dt, viewer, cheering, furniture);',
+  ], 'race/index.js drawFans');
+  inOrder(session, [
+    'const marina = course.opening ? route.at(finish) : null;', 'paid = settled.rewardCents;',
+    'const atFinish = paid && marina && Math.hypot(viewer.x - marina.x, viewer.z - marina.z) < FAN_CHEER.finishM;',
+    'return Boolean(atFinish || (course.opening && FAN_CHEER.phases.includes(state.phase)));',
+  ], 'race-session.mjs');
+  inOrder(driveCore, ['const cheering = () => Boolean(stand && race?.cheering(car));', 'return cheering() ? stand.packed(car) : noFans;',
+    'if (cheering()) stand.tick(DT);'], 'drive-core.mjs');
+  // -- figures.js: the shapes and their finish (the scene's fans.fcm), and person as the kit's FanFigure copies it
+  inOrder(figures, [
+    'const REF_H = 1.72;',
+    `const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: ${FAN_FINISH.roughness}, metalness: ${FAN_FINISH.metalness} });`,
+    `const hairMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: ${FAN_FINISH.hairRoughness}, metalness: ${FAN_FINISH.metalness} });`,
+    'mesh.frustumCulled = false; mesh.count = 0; mesh.castShadow = false; mesh.receiveShadow = false;',
+  ], 'figures.js');
+  for (const part of FAN_PARTS) assert.ok(figures.includes(`${part}:`) || figures.includes(`'${part}'`) || figures.includes(`${part} `), `figures.js still has the shape ${part}`);
+  // person and the pieces it puts, as they stood when FanFigure.pieces copied them (FanTests holds the copy to
+  // the game's own person through the fixture; when this fails, read the change into Fans.swift and run export-reference.mjs)
+  const { createHash } = await import('node:crypto');
+  const pieces = ['  put(key, X, Y, Z, P, color) {', '  limb(A, B, r, color, key = \'limb\') {', '  framed(key, cx, cy, cz, s, P, color) {', '  person(root, heading, j, d, look) {']
+    .map((start) => squash(body(figures, start, '\n  }\n') + '\n  }')).join('\n') + squash(body(figures, '  ball(P, r, color, stretch = 1) {', '\n'));
+  assert.equal(createHash('sha256').update(pieces).digest('hex').slice(0, 16), FANS_PERSON_HASH,
+    'figures.js person, limb, framed, ball or put changed: bring FanFigure.pieces (Fans.swift) to it, then set FANS_PERSON_HASH');
+  inOrder(kit('Fans.swift'), [
+    '/// The card\'s turn: three\'s Euler (0, yaw, roll) in the order YXZ (fans-view.js holdCard).',
+    'simd_quatd(angle: cardYaw, axis: SIMD3(0, 1, 0)) * simd_quatd(angle: cardRoll, axis: SIMD3(0, 0, 1))',
+    'public static let refH = 1.72',
+    '// (d.child is false: every fan is a grown-up, member\'s `kind: \'adult\'`)', 'let k = d.H / refH, g = d.girth * k',
+    'framed(.torso, col(Rc, 0), col(Rc, 1), col(Rc, 2), SIMD3(g, d.torso, g), P, look.torso)',
+    'limb(neck, head, 0.052 * g, look.skin)',
+    'framed(.hair0, hx, hy, hz, SIMD3(r, r, r), head + 0.031 * k * hy + 0.023 * k * hz, look.hair)',
+    'ball(Wr + (Wr - E) * 0.22, 0.045 * k, look.skin, 1.25)',
+    'let base = A - Y * d.ankleY * 0.95 + f * 0.06 * k',
+    'framed(look.skates ? .skate : .shoe, X, Y, Z, SIMD3(k, k, k * (d.footLen / 0.258)), base, look.shoes)',
+  ], 'Fans.swift');
+  assert.ok(member(view, 'function member(f) {').includes("const m = { kind: 'adult', role, seed, d };"), 'every fan is a grown-up (FanFigure leaves out a child\'s girth)');
+  // -- the app draws them so
+  inOrder(app, [
+    'entity.components.set(DynamicLightShadowComponent(castsShadow: false))',
+    'let plane = MeshResource.generatePlane(width: Float(recipe.size[0]), height: Float(recipe.size[1]))',
+    'back.baseColor = .init(tint: Self.colour(recipe.back))',
+    'face.position = SIMD3(0, Float(recipe.lift), 0)',
+    'behind.transform = Transform(scale: SIMD3(repeating: 1), rotation: simd_quatf(angle: .pi, axis: SIMD3(0, 1, 0)),',
+    'g.setFillColor(colour(paper).cgColor)', 'g.setLineWidth(recipe.line)',
+    'g.stroke(CGRect(x: recipe.border[0], y: recipe.border[1], width: recipe.border[2], height: recipe.border[3]))',
+    'for (i, line) in text.components(separatedBy: "\\n").enumerated() {',
+    'g.translateBy(x: recipe.centre, y: recipe.baseline + recipe.leading * Double(i))',
+    'if wide > recipe.maxWidth { g.scaleBy(x: recipe.maxWidth / wide, y: 1) }',
+    'words.draw(at: CGPoint(x: -wide / 2, y: -font.ascender))',
+  ], 'RaceFans.swift');
+  inOrder(drive, ['if let cheers { _ = core.cheer(fans: cheers, light: fansLight) }',
+    'let loop = DriveLoop(core: core, slice: slice, eye: eye, plan: plan, kept: kept, ghost: ghost)',
+    'raceFans?.update(out.fans, read: out.fansRead)'], 'DriveSession.swift');
+  assert.ok(read('visionos/FogCityVision/Sources/AppModel.swift').includes('let fansFull = UserDefaults.standard.bool(forKey: "fansFull")'));
+  assert.deepEqual(missed, [], 'lines of the game, the core or the app that have moved');
+});

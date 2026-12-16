@@ -76,9 +76,10 @@ import { createStreetcarRiders, stoneTop as railStoneTop, ID_BASE as RIDER_ID_BA
 import { createAboard } from '../../waterfront/streetcar/cabin/aboard.mjs';
 import { railHoldFor } from '../../waterfront/race/rail-hold.mjs';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
+import { restoreFans, createFanStand, FAN_CARD, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from './fans.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 27;
+export const CORE_VERSION = 28;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -800,6 +801,8 @@ export function createDriveCore(source, options = {}) {
   let people = context?.people ?? null, crowd = null;
   // (populate's `race`: whether the people are on the pavements beside a race too)
   let peopleRace = true;
+  // The opening race's fans (cheer: core/fans.mjs over the fans record), or null.
+  let stand = null;
   const NO_ONE = Object.freeze([]);
   // The people at the crosswalks (main.js `crossings`: promenade/crosswalks.mjs createCrosswalks,
   // made once with the page's people, walking to and fro across the route's signalled junctions
@@ -858,6 +861,40 @@ export function createDriveCore(source, options = {}) {
     peopleRace = Boolean(beside);
     if (car) reset();
     return { people: crowd?.people.length ?? 0, tracks: crowd?.tracks.length ?? 0 };
+  }
+
+  /**
+   * The opening race's fans: `given` is the fans record (export-fans.mjs: the game's cast along the
+   * course, as an object or JSON text), or null for none. `light`: the view's light setting (fewer
+   * drawn, less far: FAN_VIEW). They cheer while the race says so (race-session.mjs cheering) and
+   * are drawn by fansPacked. Returns how many the cast has (0 for a record this core cannot read).
+   */
+  function cheer(given, { light: lightView = false } = {}) {
+    const restored = given == null ? null : restoreFans(given);
+    stand = restored ? createFanStand(restored, { light: lightView }) : null;
+    stand?.occupy(light);
+    return stand?.fans.length ?? 0;
+  }
+  const noFans = new Float64Array(0);
+  /** Do the fans cheer now (and so draw and keep their clock)? */
+  const cheering = () => Boolean(stand && race?.cheering(car));
+  /**
+   * The fans drawn after the last tick (core/fans.mjs createFanStand packed: a row of FAN_ROW
+   * numbers a fan, the nearest first), or none while they do not cheer.
+   */
+  function fansPacked() {
+    return cheering() ? stand.packed(car) : noFans;
+  }
+  /**
+   * The fans as the app draws them: { count, view: { budget, reach }, palette: the looks' colours
+   * (linear red, green and blue), parts: FAN_PARTS, row: { head: FAN_HEAD, body: FAN_BODY, joints:
+   * FAN_JOINTS, size: FAN_ROW }, card: FAN_CARD, signs }, or null without fans. Each fan's look is
+   * the record's (the app reads the record it handed cheer).
+   */
+  function fansInfo() {
+    if (!stand) return null;
+    return { count: stand.fans.length, view: { budget: stand.view.budget, reach: stand.view.reach }, palette: stand.palette, parts: FAN_PARTS,
+      row: { head: FAN_HEAD, body: FAN_BODY, joints: FAN_JOINTS.map(([k, n]) => ({ name: k, size: n })), size: FAN_ROW }, card: FAN_CARD, signs: stand.signs };
   }
 
   /**
@@ -1227,6 +1264,9 @@ export function createDriveCore(source, options = {}) {
       const [w, , d] = FURNITURE_KINDS[k.kind].size;
       return { key: k.id, kind: k.kind, x: k.x, z: k.z, y: finite(k.y), yaw: finite(k.yaw), r: Math.max(w, d) / 2, mass: knockMass(k.kind) };
     });
+    // (fans-view.js frame: `occupied = furniture && furnitureBlocksFans(furniture)`, the street's
+    // furniture items the game draws round the fans; here the light things the scenery pack draws)
+    stand?.occupy(light);
     const num = (e, keys) => keys.every((k) => Number.isFinite(e[k]));
     kerbHomes = placed((doc?.kerbCars ?? f.kerbCars)?.cars).filter((e) => typeof e.type === 'string' && num(e, ['y', 'angle', 'half', 'r']) && e.half > 0 && e.r > 0)
       .map((e) => Object.freeze({ id: e.id, type: e.type, x: e.x, y: e.y, z: e.z, angle: e.angle, pitch: finite(e.pitch), roll: finite(e.roll), half: e.half, r: e.r,
@@ -1740,6 +1780,8 @@ export function createDriveCore(source, options = {}) {
     tick++;
     speedHistory.push(car.speed);
     if (speedHistory.length > 60) speedHistory.shift();
+    // (fans-view.js frame: `time += dt` while the fans cheer)
+    if (cheering()) stand.tick(DT);
     // (main.js frame, every tenth of a second: who is hailing near a driver with no ride)
     if (shift && tick % FARES.hailEvery === 0) shift.lookForHail(car, guided);
     // The course: progress, then the race's help: put back after 3 s off the course, or 3.5 s on
@@ -2196,7 +2238,7 @@ export function createDriveCore(source, options = {}) {
     forecourt, southDeck,
     /** The water's edge (main.js deckAt and levelAt): the deck over a point, or null; the water's level there, or null. */
     deckAt, levelAt,
-    reset: () => reset(), furnish, populate, peopleInfo, peoplePacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
+    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /** The running race: its course, grid, rivals and cells (race-session.mjs info), or null in a free drive. */
     raceInfo: () => (race ? race.info() : null),
     /** The race HUD's lines as the game words them (race-session.mjs text), or null in a free drive. */
@@ -2242,6 +2284,8 @@ export function createDriveCore(source, options = {}) {
     /** The people on the pavements (the game's crowd state, crowd.mjs), for tests; null until populate(). */
     get crowd() { return crowd; },
     get race() { return race; },
+    /** The opening race's fans (core/fans.mjs createFanStand), for tests; null until cheer(). */
+    get fans() { return stand; },
     /** The running taxi shift (fare-session.mjs), or null. */
     get shift() { return shift; },
     /** The streets the guided cab follows now (main.js `navigation`): the course, or a booked ride's. */

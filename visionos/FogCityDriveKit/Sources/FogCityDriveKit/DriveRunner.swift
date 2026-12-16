@@ -395,7 +395,8 @@ public final class DriveRunner: @unchecked Sendable {
         let step = DriveLoop.Step(pose: shown.pose, frame: shown.frame, ticks: ticks, events: events, phase: newest.step.phase,
                                   phaseChanged: phaseChanged, restarted: restarted, guide: guide, hud: hud, rivals: shown.rivals,
                                   hold: newest.step.hold, spoken: spoken, askedRecover: askedRecover, traffic: shown.traffic, people: shown.people,
-                                  fareMark: shown.fareMark, rivalLamps: shown.rivalLamps, streetcars: shown.streetcars, streetcarRiders: shown.streetcarRiders, ghost: shown.ghost)
+                                  fareMark: shown.fareMark, rivalLamps: shown.rivalLamps, streetcars: shown.streetcars, streetcarRiders: shown.streetcarRiders, ghost: shown.ghost,
+                                  fans: shown.fans, fansRead: shown.fansRead)
         return presenter.present(step, dt: dt, inputs: inputs, recenter: recenter)
     }
 

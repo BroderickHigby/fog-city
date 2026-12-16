@@ -57,6 +57,8 @@ import { buildCarParts, DOORS as STREETCAR_DOORS, HW as STREETCAR_HW } from '../
 import { buildCabin } from '../../waterfront/streetcar/cabin/furnish.js';
 import { readStreetcarSigns } from './capture-streetcar-signs.mjs';
 import { gameWaterSplash, SPLASH_SOURCE } from './game-splash.mjs';
+import { Figures } from '../../waterfront/park-life/figures.js';
+import { FAN_PARTS } from '../core/fans.mjs';
 
 const root = new URL('../../', import.meta.url);
 export const SCENE_DIR = (id) => new URL(`visionos/FogCityVision/Resources/Scene/${id}/`, root);
@@ -1074,6 +1076,67 @@ export function exportWaterSplash() {
 }
 
 /**
+ * The finish of waterfront/park-life/figures.js Figures's materials: `mat` for every part but the
+ * hair, `hairMat` for the hair (both vertex-coloured, metalness 0). The drift guard holds the lines.
+ */
+export const FAN_FINISH = Object.freeze({ roughness: 0.82, hairRoughness: 0.6, metalness: 0 });
+/** The fans' palette picture's side, in texels: one texel for each of the shapes' tints. */
+const FAN_PALETTE = 8;
+
+/**
+ * The shapes the game draws its race fans with (waterfront/park-life/figures.js Figures, made here
+ * as the game makes them: the head with its eyes, brows, nose, mouth and ears; the three hair caps;
+ * the torso, hips and skirt shells; the limb, ball, shoe and skate boot), a node each named as
+ * FAN_PARTS names them. The game colours each instance and tints a few faces darker by their
+ * vertices (the eyes, brows, mouth, the soles); RealityKit has neither, so the tints are texels of
+ * one small palette picture read unfiltered, and the app multiplies them by the fan's colour.
+ */
+function exportFans() {
+  const figures = new Figures(1);
+  const colours = new Map();
+  const texel = (r, g, b) => {
+    const seen = new Color(...[r, g, b].map((c) => Math.min(1, Math.max(0, c)))).convertLinearToSRGB();
+    const key = [seen.r, seen.g, seen.b].map((c) => Math.round(c * 255)).join(',');
+    if (!colours.has(key)) colours.set(key, colours.size);
+    if (colours.size > FAN_PALETTE * FAN_PALETTE) throw new Error('fans palette full');
+    return colours.get(key);
+  };
+  const images = [{ bytes: null, mime: 'image/png', name: 'fan-palette' }];
+  const finish = (name, roughness) => plainMaterial(name, [1, 1, 1], { baseTex: 0, filter: 'nearest', wrap: 'clamp', roughness, metallic: FAN_FINISH.metalness });
+  const materials = [finish('fan', FAN_FINISH.roughness), finish('fan-hair', FAN_FINISH.hairRoughness)];
+  const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const nodes = FAN_PARTS.map((name) => {
+    const entry = figures.m[name];
+    if (!entry) throw new Error(`figures.js has no ${name} now`);
+    const mesh = entry.mesh;
+    const geo = mesh.geometry, pos = geo.attributes.position, nrm = geo.attributes.normal, col = geo.attributes.color;
+    if (geo.index) throw new Error(`figures.js's ${name} is indexed now`);
+    const positions = [], normals = [], uvs = [];
+    for (let i = 0; i < pos.count; i++) {
+      positions.push(round(pos.getX(i), 6), round(pos.getY(i), 6), round(pos.getZ(i), 6));
+      normals.push(round(nrm.getX(i), 6), round(nrm.getY(i), 6), round(nrm.getZ(i), 6));
+      const t = texel(col.getX(i), col.getY(i), col.getZ(i));
+      uvs.push(round(((t % FAN_PALETTE) + 0.5) / FAN_PALETTE, 6), round(1 - (Math.floor(t / FAN_PALETTE) + 0.5) / FAN_PALETTE, 6));
+    }
+    const material = mesh.material.roughness === FAN_FINISH.hairRoughness ? 1 : 0;
+    if (mesh.material.roughness !== (material ? FAN_FINISH.hairRoughness : FAN_FINISH.roughness)) throw new Error(`figures.js's ${name} has another finish now`);
+    return { name, parent: -1, matrix: flat, extras: null, parts: [{ material, positions, normals, uvs, indices: Array.from({ length: pos.count }, (_, i) => i) }] };
+  });
+  const rgb = new Uint8Array(FAN_PALETTE * FAN_PALETTE * 3);
+  for (const [key, i] of colours) rgb.set(key.split(',').map(Number), i * 3);
+  images[0].bytes = encodePNG(FAN_PALETTE, FAN_PALETTE, 3, rgb);
+  const triangles = (node) => node.parts.reduce((t, q) => t + q.indices.length / 3, 0);
+  return {
+    file: writeFCMesh({ materials, images, nodes, meta: { kind: 'fans' } }),
+    view: {
+      file: 'fans.fcm', source: 'waterfront/park-life/figures.js Figures', record: 'embarcadero.fans.json',
+      parts: [...FAN_PARTS], roughness: FAN_FINISH.roughness, hairRoughness: FAN_FINISH.hairRoughness, tints: colours.size,
+      triangles: Object.fromEntries(nodes.map((n) => [n.name, triangles(n)])),
+    },
+  };
+}
+
+/**
  * How index.js finishes the streetcar's parts (its materials, mirrored under a drift guard): the
  * vertex-coloured paint (body and door leaves), metal and cabin in their roughness and metal, the
  * glass one tint, clear and lightly reflecting, drawn from both sides, and the lights unlit.
@@ -1588,6 +1651,10 @@ export async function exportScene(id = 'embarcadero') {
     const ghost = await exportGhost();
     files.set(ghost.view.file, ghost.file);
     raceView.ghost = ghost.view;
+    // (the opening race's fans: the shapes the game draws them with; who stands where is the fans record's)
+    const fans = exportFans();
+    files.set(fans.view.file, fans.file);
+    raceView.fans = fans.view;
     if (slice.race.arrows) {
       const arrows = exportArrows(slice.race, art);
       files.set(arrows.view.file, arrows.file);

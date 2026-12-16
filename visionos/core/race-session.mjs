@@ -38,6 +38,7 @@ import { createTaximeter } from '../../waterfront/taximeter.mjs';
 import { createGhostRace } from '../../waterfront/ghost/race.mjs';
 import { createGhostShelf, GHOST_CHOICES } from '../../waterfront/ghost/run.mjs';
 import { fleetDrawLift } from '../../waterfront/vehicle-ground.mjs';
+import { FAN_CHEER } from './fans.mjs';
 
 /** The phases the street's traffic gives way to the race's cars in (race/index.js ACTIVE). */
 const RACE_ACTIVE = ['grid', 'countdown', 'racing', 'banner', 'result'];
@@ -104,6 +105,10 @@ export function createRaceSession(env, options = {}) {
   const { def, world, ground, tireHeight, feel = null, street = null, traffic = null, harness = false } = env;
   const course = courseOf(def, env.route), route = course.route, finish = course.finish, gates = course.gates;
   const cells = def.cells ?? [];
+  // (race/index.js: `const marina = opening?.route.at(opening.finish);`, where the fans keep cheering
+  // after a paid finish, and the paid finish itself, fieldResult's `reward: settled.rewardCents`)
+  const marina = course.opening ? route.at(finish) : null;
+  let paid = 0;
   const count = Math.max(0, Math.min(FIELD.length, Math.round(Number.isFinite(options.rivals) ? options.rivals : FIELD.length)));
   const entries = FIELD.slice(0, count);
   const seed = (Number.isFinite(options.seed) ? options.seed : 1) >>> 0;
@@ -239,6 +244,7 @@ export function createRaceSession(env, options = {}) {
         if (settled.stake) meter.adjust(settled.stake.id, settled.stake.cents);
         const award = settled.reward ?? settled.purse;
         if (award) meter.adjust(award.id, award.cents);
+        paid = settled.rewardCents;
         events.push({ type: 'finish', place, of: rivals.length + 1, seconds: e.seconds, cents: e.deltaCents, how: e.how,
           first: first === 'player' ? HUD_WORDS.you : rivals.find((it) => it.key === first)?.entry.name ?? null,
           // (race/index.js banner and the result's title and time)
@@ -569,6 +575,16 @@ export function createRaceSession(env, options = {}) {
     /** The ghost race as the game reads it out (ghost/race.mjs info), and what its view and line were last told. */
     ghost: () => ({ info: ghosts.info(), choice: ghostShelf.choice, seen: { ...ghostSeen, pose: { ...ghostSeen.pose } } }),
     held: () => brakesHeld(state),
+    /**
+     * Do the opening race's fans cheer, with the viewer here (race/index.js drawFans `cheering`: in
+     * the race's phases on the opening course, or after a paid finish within FAN_CHEER.finishM of
+     * the line; the game's `preview`, the field shown before the player commits, has no part in the
+     * drive, whose race starts at its grid)?
+     */
+    cheering(viewer) {
+      const atFinish = paid && marina && Math.hypot(viewer.x - marina.x, viewer.z - marina.z) < FAN_CHEER.finishM;
+      return Boolean(atFinish || (course.opening && FAN_CHEER.phases.includes(state.phase)));
+    },
     /** The cars the street's traffic gives way to besides the player's (race/index.js yieldToRacers: the field, from the grid to the result). */
     racers: () => (RACE_ACTIVE.includes(state.phase) ? rivals.map((it) => it.d.car) : []),
     /** The traffic cars the race keeps off its street now (their own states, kept for their return). */

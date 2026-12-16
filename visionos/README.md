@@ -255,6 +255,24 @@ Only rendering, head tracking, comfort and native input live in Swift.
   ghost", kept with the runs. The leaderboard's ghosts ("Next driver ahead of me", "Course
   leader") are not here: the game's opening race asks no board either (`sticky/board.mjs`
   `OPENING_RECORD` is not shared), so on this course every choice but off races your best.
+- **The fans along the kerbs.** The game's opening race has its crowd: 1,891 fans planned along
+  the course's kerbs by the game's own `race/fans-city.mjs`, waving, cheering, clapping, playing
+  air guitar, doing the robot, raising the roof and holding up 78 cardboard signs in 16 slogans.
+  `tools/export-fans.mjs` writes the cast with each fan's look (`fans-view.js` `member`, the
+  game's `lookFor` and `parkPrint`) to `embarcadero.fans.json`; the core (`core/fans.mjs`) picks
+  whom the view draws (the 60 nearest within 132 m, none where the street's drawn furniture
+  stands), poses each with the game's `fanPose` and `solvePose` on the view's own clock (which
+  runs only while they cheer: from the count to the result, and after a paid finish within
+  172 m of the line, as `race/index.js` `drawFans` has it) and holds each slogan's card where
+  `holdCard` holds it. The game's `Figures.person`, which turns a pose into the pieces it draws
+  (torso, hips, head, hair, limbs, joints and shoes), runs in the kit (`FanFigure`, a line-for-line
+  copy held to the game's own `person` by a fixture and a drift guard), so the headset's
+  JavaScriptCore, which has no JIT, only poses: half the fans a tick, by turns, about 1.3 ms
+  a race tick in Node without a JIT. The app draws each piece in the game's own shapes
+  (`fans.fcm`, from `figures.js`) tinted with the look's colour, and each card from the game's
+  canvas recipe. It draws the game's light view by default (the 32 nearest within 83 m, as the
+  game draws on a low setting or a touch screen), because every piece is a model of its own
+  here: `-fansFull YES` for the full view, `-fans NO` for empty kerbs.
 - **Controls.** Assisted (default): the game's Ride Along driver steers and keeps to the lane;
   you pick 20/30/40 mph, go/stop and lane changes by look and pinch. Look and pinch: hold the
   dashboard's gas, brake, left and right. Game controller: the web game's pad mapping; Menu
@@ -802,6 +820,7 @@ pnpm install
 node visionos/tools/export-slice.mjs          # re-export the slice after a game change
 node visionos/tools/build-core.mjs            # rebuild DriveCore.js after a game change
 node visionos/tools/export-people.mjs         # make the pavements' people again after the game's crowd or its page's kerbs change (about 10 s)
+node visionos/tools/export-fans.mjs           # make the race's fans again after the game's fan plan, member or looks change (about 5 s)
 node visionos/tools/export-reference.mjs      # re-record the reference drives, race and taxi shift the Swift tests replay
 node visionos/tools/capture-race-art.mjs      # re-capture the bottle's atlas, the finish banner, the arrows and the name tags after the game's drawing code changes (headless Chromium, a few seconds)
 node visionos/tools/capture-contact-synth.mjs # re-render the sign's knock after the game's voices.js changes (headless Chromium, 2 s)
@@ -1128,6 +1147,19 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     a slower run's ghost for the kit's replay; the drift guard pins `main.js`'s hooks, `view.js`'s
     material, model, place, tag and distances, `index.js`'s pill, the shelf's choice and the
     app's drawing of them.
+  - the race's fans (`fans.spec-node.mjs`): the record is the game's cast with the game's looks
+    (every fan's place, action, slogan, height, build and colours), and a fresh export matches
+    it; through a whole race with the game's test driver, beside a twin of `fans-view.js`'s frame
+    built from the game's own modules (its choice round the eye, `furnitureBlocksFans` over the
+    drawn furniture, `member`, `fanPose`, `solvePose`, `holdCard`), the core draws the same fans
+    in the same order with the same joints, bodies and cards on every tick, its clock runs only
+    while they cheer and they cheer when `drawFans` says (7,279 ticks, 59 fans and 2.3 cards a
+    tick); posing half of them a tick leaves each row this tick's pose or last tick's; and the
+    bundle hands the app the module's numbers. `reference-fans.json` (`export-reference.mjs`) has
+    the fans drawn every 150th tick of the first 30 s of the race and the pieces the game's own
+    `Figures.person` puts for 19 of them, in every kind of look the cast has. The drift guard pins
+    `fans-view.js`'s card recipe, `holdCard`, `member`, budget, reach and frame, `race/index.js`'s
+    cheering, `figures.js`'s finish, and `person` with the pieces it puts (by a hash of their lines).
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -1161,7 +1193,12 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   under JavaScriptCore against Node's (the ghost's car every tenth tick to 1e-9, its tag and
   line, the faster run kept byte for byte), read the shelf's choice as the game reads it, blend
   and stand the car as the game does, read its model from the scene, and run the loop with the
-  ghost on and with "No ghost". The scenery's tests read the captured pack: every prop it
+  ghost on and with "No ghost". The fans' tests (FanTests) read the cast's record, replay the
+  reference fans under JavaScriptCore against Node's (every 150th tick, the first rows to 1e-9
+  and every number of every fan summed), put each fan's pieces as the game's own `person` puts
+  them (to 1e-12), place each piece as its matrix draws it (a limb's mirrored basis turned
+  round), run the loop with fans in a race and none in a free drive, read the shapes from the
+  scene, and time a race tick with them in either view (also with the JIT off). The scenery's tests read the captured pack: every prop it
   holds, lifted out, is all of its triangles and only the corners they use, about its foot; a
   prop's pieces are its mesh's own corners in order, and the mesh keeps every other triangle
   when one prop and then another goes; a new drive stands them up; a knocked prop turns as the
@@ -1473,6 +1510,12 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   three loops, 37 knocks). With the JIT off on that slower Mac a tick among traffic and people
   took 22.6 ms median (34.4 on Marina Blvd), a race with three rivals 14.1 ms. macos-15-intel
   and the Apple silicon jobs were cancelled without a runner.
+- Commit fa1c02a (the ghost), 15:22 to 15:50 UTC on Dec 16: the macos-26-intel Mac compiled it
+  first time and ran the kit's 158 tests (4 skipped) with no failure; the type-check passed.
+  The race against the ghost replayed in JavaScriptCore with the car never apart from Node's
+  (7,198 ticks) and the ghost's columns within 3e-17. With the JIT off a tick among traffic and
+  people took 14.8 ms median (25.3 on Marina Blvd), a race with three rivals 12.0 ms.
+  macos-15-intel and the Apple silicon jobs were cancelled without a runner.
 - The older Mac results below are from the course as it was cut at Pier 39.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
   VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped
@@ -1714,6 +1757,14 @@ The cloud cannot measure or judge these:
     see-through car reads well against the bay and the road in both eyes (RealityKit sorts
     see-through things per entity, three.js per mesh), whether its tag is crisp, and turn
     "Race the ghost of my best run" off to check no ghost comes in the next race.
+20. **The fans** have never been seen. In the opening race the kerbs by the grid should hold a
+    crowd: about 32 fans in the light view, each about 24 small models, waving, clapping and
+    holding up cards ("GO GO GO" and the like) that read the right way round from the road, and
+    keep cheering past the line. Say what a drawn frame costs with them (the 5 s log line counts
+    "fans drawn holding cards"; compare `-fans NO`) and whether `-fansFull YES` (the 60 nearest
+    within 132 m) still holds 90 Hz; whether their arms step visibly (each fan is posed every
+    other tick, 30 times a second); whether they float or sink (they stand where the game's plan
+    put them, not on the game's floor under each); and whether the cards' type reads well.
 
 ## Street scenery from the running game
 
@@ -1847,6 +1898,17 @@ Moss's taxi and Dax's Riptide Spider, which the game draws as cabs, have lamps t
 32 m and 120 m with no hysteresis, as the game's race does (the fleet's own tiers hold 3 to 6 m).
 The seated drivers sit still: the game turns their arms with the steering (`createOccupants`
 `update`), and the app poses them once with the wheel straight.
+The race's fans: the game draws only those in its camera's view and swaps in skinned bodies,
+with contact shadows, for the few within 25 m; here the nearest are drawn all round the cab
+(the rider can turn to any of them), every fan is the figure, and the body's two middle pieces
+cast the system's soft grounding shadow. Each fan is posed every other tick where the game
+poses each every frame, stands on the stone top its plan found (not `main.js`
+`footSupportHeight`), and measures its distance from the cab, not the camera. A limb's piece is
+drawn as the mirror of the game's (its basis is left-handed; RealityKit needs a turn), which for
+its eight-sided tube is the same shape. The fire hydrants hide no fan here: the game's furniture
+list has them, the drawn knockables the core reads do not (about 5 of the cast stand where a
+hydrant would hide them). The cards' type is the system's black weight where the page's is its
+`sans-serif`.
 Dax's tag is drawn over everything in the game (its sprite does not test depth); here it is a
 quad like the others, hidden behind what stands in front of it.
 The parts of the game's taxi lighting on Moss's and Dax's cars that are shader code or run-time

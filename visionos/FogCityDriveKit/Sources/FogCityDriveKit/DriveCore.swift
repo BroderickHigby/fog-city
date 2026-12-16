@@ -73,6 +73,8 @@ public final class DriveCore {
     public private(set) var race: RaceInfo?
     /// How many people populate(people:) put on the pavements; 0 until then.
     public private(set) var people = 0
+    /// How many fans the opening race's kerbs have (cheer); 0 for none.
+    public private(set) var fans = 0
     /// The taxi shift on now (startShift), or nil.
     public private(set) var shift: ShiftInfo?
 
@@ -172,6 +174,24 @@ public final class DriveCore {
         shift = nil
         people = count.isFinite ? Int(count.rounded()) : 0
         return people
+    }
+
+    /// The opening race's fans from the record visionos/tools/export-fans.mjs wrote (the text of
+    /// embarcadero.fans.json; "" for none): the web game's cast along the course's kerbs. The
+    /// game's own code poses them while the race cheers (race/index.js drawFans: from the count to
+    /// the result, and after a paid finish near the line); fanPoses() hands them over. `light`:
+    /// the game's light view (fewer drawn, less far). Returns how many fans the cast has.
+    @discardableResult
+    public func cheer(fans text: String, light: Bool = false) -> Int {
+        let count = number("cheer", [text, light])
+        fans = count.isFinite ? Int(count.rounded()) : 0
+        return fans
+    }
+
+    /// The fans the race's view draws after the last tick, the nearest first, as the core posed
+    /// them (none while they do not cheer).
+    public func fanPoses() -> [FanInSight] {
+        FanInSight.fans(packed: numbers("fanPoses"))
     }
 
     /// Where everyone on the pavements stands and how fast each walks, as one number (the game's
@@ -396,6 +416,15 @@ public final class DriveCore {
     static func doubles(_ value: JSValue?) -> [Double] {
         guard let value, value.isObject, let context = value.context?.jsGlobalContextRef,
               let object = JSValueToObject(context, value.jsValueRef, nil) else { return [] }
+        // (a Float64Array, as the fans come: its numbers read straight from its store)
+        if JSValueGetTypedArrayType(context, value.jsValueRef, nil) == kJSTypedArrayTypeFloat64Array {
+            let count = JSObjectGetTypedArrayLength(context, object, nil)
+            // (the pointer is the start of the array's buffer: the view starts its offset in)
+            let offset = JSObjectGetTypedArrayByteOffset(context, object, nil)
+            guard count > 0, let bytes = JSObjectGetTypedArrayBytesPtr(context, object, nil) else { return [] }
+            let store = UnsafeBufferPointer(start: (bytes + offset).assumingMemoryBound(to: Double.self), count: count)
+            return store.map { $0.isFinite ? $0 : 0 }
+        }
         let count = Int(value.objectForKeyedSubscript("length")?.toInt32() ?? 0)
         guard count > 0 else { return [] }
         var out = [Double](repeating: 0, count: count)

@@ -58,6 +58,19 @@ export function createBridge(sliceText, options = {}) {
      */
     populate: (text, race) => core.populate(text ? String(text) : null, { race: race === undefined || race === null ? true : Boolean(race) }).people,
     /**
+     * The opening race's fans from the record visionos/tools/export-fans.mjs wrote (JSON text; ''
+     * for none): the game's cast along the course (drive-core.mjs cheer). `light` true draws the
+     * view's light setting. Returns how many fans the cast has.
+     */
+    cheer: (text, light) => core.cheer(text ? String(text) : null, { light: Boolean(light) }),
+    /** The fans as the app draws them, as JSON text (drive-core.mjs fansInfo), or "null" without fans. */
+    fans: () => JSON.stringify(core.fansInfo()),
+    /**
+     * The fans drawn after the last tick, as numbers (a Float64Array: core/fans.mjs FAN_ROW numbers
+     * a fan), none while they do not cheer.
+     */
+    fanPoses: () => core.fansPacked(),
+    /**
      * Where everyone on the pavements stands and how fast each walks, as one number (the game's
      * own `crowdDigest`: every person's place and pace to the millimetre); 0 for empty pavements.
      * For the replay tests: two drives with the same number have the same crowd.

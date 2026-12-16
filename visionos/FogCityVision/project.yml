@@ -37,6 +37,8 @@ targets:
         buildPhase: resources
       - path: Resources/embarcadero.people.json
         buildPhase: resources
+      - path: Resources/embarcadero.fans.json
+        buildPhase: resources
       - path: Resources/Scene
         type: folder
         buildPhase: resources

@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "79893a312dcd2c3e"
  },
- "sceneVersion": "d089d274166c35f0",
+ "sceneVersion": "d22e18996d9f85a0",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -21004,6 +21004,40 @@
     "edgeAlpha": 0.3333333333333333
    }
   },
+  "fans": {
+   "file": "fans.fcm",
+   "source": "waterfront/park-life/figures.js Figures",
+   "record": "embarcadero.fans.json",
+   "parts": [
+    "torso",
+    "hips",
+    "skirt",
+    "head",
+    "hair0",
+    "hair1",
+    "hair2",
+    "limb",
+    "ball",
+    "shoe",
+    "skate"
+   ],
+   "roughness": 0.82,
+   "hairRoughness": 0.6,
+   "tints": 8,
+   "triangles": {
+    "torso": 140,
+    "hips": 80,
+    "skirt": 96,
+    "head": 316,
+    "hair0": 127,
+    "hair1": 151,
+    "hair2": 207,
+    "limb": 16,
+    "ball": 80,
+    "shoe": 104,
+    "skate": 232
+   }
+  },
   "arrows": {
    "file": "race-arrows.fcm",
    "gates": 23,
@@ -21095,6 +21129,7 @@
   "race-gate.fcm": "6079940496c43441b51026169ff2944966729642f994ac56f46440fdab8fce21",
   "race-tags.fcm": "0f1802696eafb8bd6645e761443c7e295c2ae9eaff45ec08ca4ba2f598828942",
   "ghost-car.fcm": "bc50d6d37f945cefe5b594f6224c328bd2970b2842cfab1655703d2c05a8a6f6",
+  "fans.fcm": "0e9bac14bb3187ee68145ea071434fb255717e50658dcb33e3c2fd5716d11973",
   "race-arrows.fcm": "81aaaf671a5c30f9e60090f850f6fb51a5af8d59ba088abae409a750d058f328",
   "audio/radio/all-i-want-is-tonight.mp3": "af86563c13585811638538c51792c11421e26349ba88e51964ab0612520f6aaa",
   "audio/radio/dream-killer.mp3": "80f5cf92d2d9faf4682486307b269d28a27610df155b373543e64f725ca254e7",

@@ -105,6 +105,15 @@ final class AppModel {
     /// step on top it did not fit a sixtieth of a second on the hosted Mac without a JIT (the
     /// README's results); the headset's own time for it is still to be measured.
     let racePeople = UserDefaults.standard.bool(forKey: "racePeople")
+    /// The opening race's fans cheer along the kerbs (the web game's own cast, embarcadero.fans.json);
+    /// -fans NO leaves the kerbs empty, to compare what they cost on the headset.
+    let fans = UserDefaults.standard.object(forKey: "fans") == nil || UserDefaults.standard.bool(forKey: "fans")
+    /// The fans are drawn in the game's light view (fans-view.js: 32 nearest within 83 m, as the
+    /// game draws them on a low setting or a touch screen) unless -fansFull YES asks for its full
+    /// one (60 within 132 m). The game draws each shape of every fan as one instanced mesh; here
+    /// each fan is about 24 models of its own, so the lighter view is the default until the
+    /// headset's frame time says the full one fits.
+    let fansFull = UserDefaults.standard.bool(forKey: "fansFull")
     /// The kerb cars nearest the cab are drawn whole, from the game's own car models, as the web
     /// game draws them; -kerbWhole NO leaves every kerb car the light box car of the scenery, to
     /// compare what the models and the swapping cost on the headset.
