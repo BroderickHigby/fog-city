@@ -76,6 +76,15 @@ final class AppModel {
     /// The street's moving traffic runs (the web game's own, and the assisted drive keeps its road
     /// rules among it); -traffic NO drives a quiet street, to compare what a tick costs on the headset.
     let traffic = UserDefaults.standard.object(forKey: "traffic") == nil || UserDefaults.standard.bool(forKey: "traffic")
+    /// The people on the pavements walk (the web game's own promenade crowd, and the cab and the
+    /// traffic give way to those crossing); -people NO leaves the pavements empty, to compare what
+    /// a tick and the figures cost on the headset.
+    let people = UserDefaults.standard.object(forKey: "people") == nil || UserDefaults.standard.bool(forKey: "people")
+    /// The people are on the pavements beside the race too, as in the web game: off unless
+    /// -racePeople YES asks. A race tick already runs every rival's driver, and with the crowd's
+    /// step on top it did not fit a sixtieth of a second on the hosted Mac without a JIT (the
+    /// README's results); the headset's own time for it is still to be measured.
+    let racePeople = UserDefaults.standard.bool(forKey: "racePeople")
     /// The kerb cars nearest the cab are drawn whole, from the game's own car models, as the web
     /// game draws them; -kerbWhole NO leaves every kerb car the light box car of the scenery, to
     /// compare what the models and the swapping cost on the headset.

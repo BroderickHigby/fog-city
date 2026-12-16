@@ -2,6 +2,9 @@
 # .xcodeproj is not committed. Apple packaging for iOS and the Mac lives in ios/ (owned there);
 # this app only reads ios/FogCity/Assets/MarinaSky.png by reference.
 #
+# Resources/embarcadero.people.json is the game's promenade crowd as it stands when the game
+# loads, written by `node visionos/tools/export-people.mjs` (committed, like the slice).
+#
 # The scene under Resources/Scene is generated from the game's own files by
 # `node visionos/tools/export-scene.mjs` (run from the repo root after `pnpm install`). The
 # pre-build script below runs it when the files on disk are not the ones scene.json records.
@@ -31,6 +34,8 @@ targets:
       - path: Resources/DriveCore.js
         buildPhase: resources
       - path: Resources/embarcadero.slice.json
+        buildPhase: resources
+      - path: Resources/embarcadero.people.json
         buildPhase: resources
       - path: Resources/Scene
         type: folder

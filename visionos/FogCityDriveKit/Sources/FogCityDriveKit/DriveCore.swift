@@ -154,13 +154,15 @@ public final class DriveCore {
     /// after the traffic, and the assisted cab and the traffic give way to those crossing a street
     /// (DriveWait.crosswalk while the cab stands for them). The cab never touches a walker, in the
     /// game as here. Once, before the drive: it starts the drive again as a free drive. It costs
-    /// every tick the stepping of the people within 230 m of the cab. Returns how many people the
-    /// pavements now have; throws for a record that is not this drive's, and leaves the pavements
-    /// as they were.
+    /// every tick the stepping of the people within 230 m of the cab. `inRace` false keeps the
+    /// pavements empty beside a race, for a device whose race tick has no time for them (the web
+    /// game walks them beside its race; the race's cars drive the same either way). Returns how
+    /// many people the pavements have; throws for a record that is not this drive's, and leaves
+    /// the pavements as they were.
     @discardableResult
-    public func populate(people text: String) throws -> Int {
+    public func populate(people text: String, inRace: Bool = true) throws -> Int {
         lastScriptError = nil
-        let count = bridge.invokeMethod("populate", withArguments: [text])?.toDouble() ?? 0
+        let count = bridge.invokeMethod("populate", withArguments: [text, inRace])?.toDouble() ?? 0
         if let error = lastScriptError { throw DriveCoreError.script(error) }
         frame = DriveFrame(values: DriveCore.doubles(bridge.invokeMethod("frame", withArguments: [])))
         race = nil
@@ -173,6 +175,21 @@ public final class DriveCore {
     /// Two drives with the same number have the same crowd: the replay tests compare it with Node's.
     public func peopleDigest() -> UInt32 {
         bridge.invokeMethod("peopleDigest", withArguments: [])?.toUInt32() ?? 0
+    }
+
+    /// The people as they are drawn: everyone's look (body shape, colours, height, place in the
+    /// walking cycle) as the game's view picks it, the figure's clips and the numbers of the
+    /// game's view; nil for empty pavements and for a people record without figures.
+    public func figures() -> PeopleInfo? {
+        guard let text = bridge.invokeMethod("people", withArguments: [])?.toString(), text != "null" else { return nil }
+        return try? JSONDecoder().decode(PeopleInfo.self, from: Data(text.utf8))
+    }
+
+    /// The people in sight of the cab as the last tick left them, the nearest first, as the game's
+    /// view lists them for its figures: each one's place in figures().looks, the figure's tier,
+    /// the clip they play and where they stand. None on empty pavements.
+    public func peoplePoses() -> [PersonInSight] {
+        PeoplePoses.people(packed: DriveCore.doubles(bridge.invokeMethod("peoplePoses", withArguments: [])))
     }
 
     /// The kerb-parked cars as they stand at their kerbs, in the order the "parkedView" and "parked"

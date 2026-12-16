@@ -386,11 +386,45 @@ Only rendering, head tracking, comfort and native input live in Swift.
   traffic goes from 3.1 ms to 5.6 ms with the people (p99 12.8 ms), and to 9.0 ms on Marina
   Blvd; handing them over takes 0.16 s and a new drive 6 ms more. The hosted Mac's and the
   headset's own numbers are under Results and Needs Apple hardware.
-  Not carried yet: the figures. The app does not hand the people over until they are drawn,
-  so the cab does not yet slow for anyone unseen; the kit and its tests run them
-  (`PeopleTests`). Then the dogs, the pigeons, the vendors' bags, the walkers' turning to
-  look at a horn, the fares hailing from the kerb, the people at the crosswalks
-  (`promenade/crosswalks.mjs`) and the neighbourhood's own walkers.
+  How they look is the game's too. Its view (`promenade/view.js`) gives each person a body
+  shape of the game's humanoid figure, a row of its palette, a height and a place in the
+  walking cycle (`lookOf`, with the game's wardrobe, runners' kit, street prints and
+  silhouettes). `tools/game-figures.mjs` follows it with those same modules (the view is a
+  page file, so its lines are under a drift guard) and the people's record carries the
+  result: 8 body shapes, 303 palette rows of ten colours, a look a person. The game poses the
+  figure in its vertex shader from animation textures and colours it there by palette row;
+  RealityKit on visionOS has neither a custom vertex shader nor a colour an instance. So
+  `export-scene.mjs` bakes the figure's frames with the game's own decoder (`VatData`): the
+  walk, idle and talk clips, 62 frames, at the game's two levels of detail (1,670 and 579
+  vertices), for each of the 8 shapes, into `figures.fcfig` (10 MB, a scene file like the
+  models; `scene.json` `people` records it). The core tells who is in sight as the view
+  lists them (`peoplePoses()`: everyone within 175 m, the nearest first, the full figure
+  within 70 m for at most 56 and the light one for at most 170, each on the ground with
+  their clip and pace; a leap out of the cab's way drawn aside and up as the view draws it),
+  the kit mixes them between two ticks and paces the clips as the game does (`FigureGait`: a
+  walk turns by how fast the walker goes, `gait.mjs` `stepStride`; a clip's frame is
+  `humanoid-vat.ts` `clipFrame`), and the app (`PeopleFigures`) draws each person as a model
+  of their own showing the mesh of the stored frame their clip is at, in a material of their
+  palette row (a ten-colour picture read unblended, a colour a slot), with the system's
+  grounding shadow under the full figures where the game draws its soft contact shadow. A
+  frame's mesh is made the first time anyone shows it and shared by everyone who does: at
+  most 6,000 vertices of new meshes a drawn frame, someone whose next frame is not made yet
+  keeping the one they show, and someone coming into sight drawn at once.
+  Two defaults, both launch arguments. The app hands the people over in the sightseeing
+  drive and the free drive (`-people NO` for empty pavements), and only when the scene has
+  every body shape's figure, so the cab never slows for someone unseen. Beside the race the
+  pavements are empty unless `-racePeople YES` asks: the game walks them there, but a race
+  tick with three rivals and the people took 22 to 27 ms on the hosted Macs without a JIT,
+  against a 16.7 ms tick (Results). The race is the same race either way, tick for tick: no
+  car is stopped by a walker and the race's street has no traffic to give way to one.
+  Not carried: the fourteen skinned bodies the game gives those nearest its camera (they
+  get the full figure), the blend from one stored frame to the next (the nearer frame is
+  shown: 20, 6 and 8 a second for walk, idle and talk), the dive of someone leaping clear
+  (they are moved aside as the game moves them, walking), wet looks, the view's cull to what
+  its camera sees (a headset looks every way, so the list is all round the cab). Then the
+  dogs, the pigeons, the vendors' bags, the walkers' turning to look at a horn, the fares
+  hailing from the kerb, the people at the crosswalks (`promenade/crosswalks.mjs`), the
+  neighbourhood's own walkers and the race's spectators.
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`): 3.6 kg
   each, sent skidding by the car through the game's own collision (`src/sim/car.ts`
@@ -421,7 +455,7 @@ node visionos/tools/export-people.mjs         # make the pavements' people again
 node visionos/tools/export-reference.mjs      # re-record the reference drives and race the Swift tests replay
 node visionos/tools/capture-race-art.mjs      # re-capture the bottle's atlas and the finish banner after the game's drawing code changes (headless Chromium, a few seconds)
 node visionos/tools/capture-contact-synth.mjs # re-render the sign's knock after the game's voices.js changes (headless Chromium, 2 s)
-node visionos/tools/export-scene.mjs          # export the scene the app draws (about 16 s)
+node visionos/tools/export-scene.mjs          # export the scene the app draws, the people's figures with it (about 20 s)
 node visionos/tools/capture-drawn-road.mjs    # re-record the web game's drawn road heights after its ground or road drawing changes (headless Chromium, about 5 min)
 pnpm test:visionos                            # Node checks (about 2 min)
 node visionos/tools/preview-scene.mjs         # desk preview PNG from the driver's eye (headless Chromium)
@@ -443,7 +477,8 @@ as the race's cars, is picked up by the next build. Launch arguments
 `-autostart YES -autodrive YES` start at once and run the opening race against three rivals with
 the game's race test driver at the wheel, again and again. `-simThread NO` runs the game's code
 inside the frame that draws it instead of on its own thread. `-traffic NO` drives a street
-without the game's moving traffic. `-kerbWhole NO` leaves the kerb cars nearest the cab as the
+without the game's moving traffic. `-people NO` leaves the pavements empty, and
+`-racePeople YES` walks the people beside the race too. `-kerbWhole NO` leaves the kerb cars nearest the cab as the
 scenery's box cars instead of whole car models. `-cityDrawM 1500` and
 `-sceneryDrawM 300` draw the city's blocks and the street scenery within that many metres of the
 cab instead of the exports' own 2,500 m and 450 m.
@@ -618,6 +653,19 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     3.6 m/s each second once free, heard as the game's knock, and stood up again by a new
     drive; the bundle tells the same. `scene.spec-node.mjs` holds the cone's model (one mesh
     on its foot, 0.71 m tall), and a drift guard `roadside.js`'s lines.
+  - the people on the pavements (`people.spec-node.mjs`): the committed record is the game's
+    crowd today; put back over the slice it is the game's state person for person; along the
+    whole assisted course everyone is where the game's own crowd has them on every tick, with
+    the cab and the traffic among them as on the whole city; a new drive stands everyone
+    where they stood; the kerbs answered from small cells give the game's number at every
+    point asked; the cab stands for someone in its lane and says so; and the pavements kept
+    empty beside a race leave the race the same race, with the people back in the drive after it;
+  - their figures (`figures.spec-node.mjs`): everyone's look is the one the game's view
+    gives them; the baked frames are the game's own poses to a twentieth of a millimetre for
+    every body shape, a triangle one colour; the scene's file and record are today's bake;
+    those in sight are the view's own list over 4,200 ticks (a plain rewrite of its lines
+    beside the core), within its two caps in a crowd, a leap drawn aside and up; and the
+    bridge hands the app the same.
 - **Hosted Intel Mac** (macOS 26 and macOS 15, two jobs, so that either image GitHub hands
   out compiles the Swift): `swift test` of FogCityDriveKit without RealityKit, a
   JIT-off timing run, and a type-check of the kit and the app against the visionOS SDK. The
@@ -682,7 +730,16 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   frames held: the test prints what the host kept); pause, resume, a new drive, recenter and
   a question between two ticks through the thread, and the game waiting while no frame is
   drawn; and what a drawn frame costs the drawing thread with the game inside the frame and on
-  its own thread (also with the JIT off).
+  its own thread (also with the JIT off). The people's tests (`PeopleTests`): the crowd as
+  the game made it, the 15,000-tick drive among people replayed against Node's frames and
+  crowd digests with those in sight compared along the way, the cab standing for someone in
+  its lane, a new drive and a race's grid, and what a tick among people costs (also with the
+  JIT off). Their figures' (`FigureTests`): a walk paced and a clip framed as the game's own
+  functions do it, number for number; the clock of a drawn frame; the scene's figure file
+  read as Node baked it (clips, both levels, sampled frames to the vertex, a colour a
+  triangle, a cut-short file refused); people on their way between two ticks; and everyone's
+  look and those in sight as Node has them, handed on by the loop, with the pavements empty
+  beside a race when asked.
 - **Hosted Apple silicon Mac** (macOS 26 or 15, no signing)
   - `swift test` of FogCityDriveKit: the reference drive replayed in Apple's JavaScriptCore
     against Node's frames, tick timing (also with the JIT off), rig, clock, controls, comfort,
@@ -696,10 +753,11 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
 
 ### Results so far (Dec 15, 2026)
 
-- Node checks: 132 of 132 pass with the whole opening course, the contact sounds, the sign's
+- Node checks: 148 of 148 pass with the whole opening course, the contact sounds, the sign's
   knock, the credits, the game's own street props, the street's furnishings, the kerb-parked
   cars, the neighbourhood's kerb cars and the nearest of them drawn whole, the traffic with
-  its stop lamps and the work zone's cones in the core; every export is fresh. With
+  its stop lamps, the work zone's cones and the people on the pavements with their figures
+  in the core; every export is fresh. With
   the neighbourhood's 1,123 kerb cars standing, the race runs to its line with its street clear and no kerb car
   shoved, and the assisted drive is the bare drive to route metre 4,841, touches no kerb car
   and stops beside the row parked at the finish. On the
@@ -772,6 +830,19 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   whole cars stand where three.js puts the game's. With the JIT off a tick among traffic is
   median 4.0 ms on both and a race tick among traffic with 3 rivals 10.8 and 10.1 ms: the
   choosing costs nothing that shows.
+- Both hosted Intel Macs again, at commit 3502662, 03:55 to 04:14 UTC on Dec 16: the people
+  on the pavements, stepped but not yet drawn (`DriveCore.populate(people:)`, `PeopleTests`),
+  compiled first time; the kit's 108 tests pass on both, 3 skipped, and the type-check
+  passes. Under Apple's JavaScriptCore on macOS 15 the 15,000-tick drive among 606 people
+  replays with every crowd digest equal to Node's; on macOS 26 a last-bit difference first
+  shows at tick 2,580 (the first time the two engines' Math has differed on these Macs) and
+  the cab is never more than 8e-13 m from Node's. The people's cost with the JIT off: a
+  tick among traffic and people is median 12.0 and 12.5 ms where it was 4.6 and 5.1 ms
+  without them, 25.3 and 21.3 ms on Marina Blvd's wide walk among its runners, and a race
+  tick among them with 3 rivals 21.8 and 27.4 ms where it was 12.0 and 14.5 ms; handing the
+  people over takes 0.35 to 0.42 s. With the JIT a tick is 3.1 and 2.6 ms. That is why the
+  app leaves the pavements empty beside the race unless asked, and why the headset's own
+  numbers matter most here.
 - The older Mac results below are from the course as it was cut at Pier 39.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
   VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped
@@ -862,7 +933,25 @@ The cloud cannot measure or judge these:
    whether that shows as a hitch, whether a box turning into a car (27 m ahead at the
    nearest, usually at the 45 m edge) catches the eye, and what the models cost in frame
    time. `-kerbWhole NO` is the comparison.
-9. **The race**: the tick's cost during the race with three rivals and with all seven (every
+10. **People on the pavements**: never seen. First what a tick costs with them (the 5 s log
+   line gives the tick's median and worst): in the sightseeing drive at the Ferry Building,
+   on Marina Blvd's walk among its runners (the dearest place: 21 to 25 ms a tick on the
+   hosted Macs without a JIT, more than a 16.7 ms tick), and in the race with
+   `-racePeople YES` (22 to 27 ms there); `-people NO` is the comparison. If the headset
+   cannot keep its ticks among them, say where. Then how they look: a figure is a whole
+   stored frame at a time, so a walk steps 20 times a second and someone standing 6 or 8,
+   with no blend between; say whether that reads as stiff near the cab, whether the full
+   figure turning into the light one at 70 m shows, whether colours are clean (each is a
+   block of a small picture read unblended), whether feet meet the pavement and the
+   grounding shadows sit under them, whether people face the way they walk, and whether a
+   runner's legs keep pace with the ground. A frame's mesh is made the first time anyone
+   shows it (up to 6,000 vertices of new meshes a drawn frame, on the main thread, and one for
+   everyone in sight in a drive's first frame; about 990 meshes and 57 MB if every frame of
+   every shape were ever shown): watch for hitches in the first seconds and as new shapes
+   come into sight, and the app's memory. If making them shows, they could be made ahead
+   while the drive loads, or off the main thread (`MeshResource(from:)` is async). Up to 226
+   people are drawn at once, each a draw of their own, 56 of them with a grounding shadow.
+11. **The race**: the tick's cost during the race with three rivals and with all seven (every
    rival runs the game's full race driver each tick: on the hosted Intel Mac without a JIT a
    tick is about 12 ms with three rivals and 24 to 28 ms with seven, against a 16.7 ms tick, so
    seven may not keep time on the headset even on the game's own thread); the count and banner over the bonnet (2 m ahead, readable,
@@ -876,10 +965,10 @@ The cloud cannot measure or judge these:
    parts truly clear, the bend's chevrons pointing left and shrinking away as the cab passes
    under them, the turn line's arrow on the dashboard); with VoiceOver on, that the race's
    announcements are heard over the hum and do not talk over each other.
-10. **Simulator by hand**: the interactive launcher, settings and panels in Xcode's simulator
+12. **Simulator by hand**: the interactive launcher, settings and panels in Xcode's simulator
    (the cloud run only drives unattended). The Credits sheet has never been seen: its length
    and type size in the window, that it scrolls, and that a link opens its page in Safari.
-11. **Knocking a tree, a signal pole or a sign over** has never been seen. Along the road the
+13. **Knocking a tree, a signal pole or a sign over** has never been seen. Along the road the
     game's own prop should go over from where it stood, turning about its foot, with no second
     copy left standing and no plainer stand-in beside it; nothing else nearby should flicker in
     the frame of the knock; it should lie on the pavement, not through it; a new drive should
@@ -887,7 +976,7 @@ The cloud cannot measure or judge these:
     81,000 triangles): watch the frame time there. If it shows, the chunks' meshes could be
     made as `LowLevelMesh` and a knocked prop's indices blanked in place, with no rebuild.
     Further than about 75 m from the road the stand-ins still stand and fall as before.
-12. **Lamp posts, bins and benches** have never been seen struck. A lamp post should hold a
+14. **Lamp posts, bins and benches** have never been seen struck. A lamp post should hold a
     creeping cab and go over under a faster one, about its foot, with its lantern; a bin or a
     bench should leave its place the moment the bumper reaches it, tumble and lie on its side
     on the pavement, with no copy left standing. The game moves a knocked thing sixty times a

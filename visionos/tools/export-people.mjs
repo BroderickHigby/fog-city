@@ -13,6 +13,9 @@
 //   decks      the tops of the south waterfront's decks (the Ferry Building's plaza) on an
 //              eighth-metre lattice wherever a person within reach of the drive can stand on one
 //   buildings  the buildings such a person can come within reach of past the slice's own
+// and how each person looks, as the game's view picks it (game-figures.mjs):
+//   figures    the body shapes and palette rows in use, a row [shape, palette row, height,
+//              phase] a person, and the numbers of the clips the figures play
 // and it is checked here that, as far as the drive reaches, nothing else of the page's kerbs is
 // under anyone's feet (the harbour's decks and the Presidio's kerbs lie further on).
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -26,6 +29,7 @@ import { AREAS, makeFrame, framePoint } from '../../waterfront/promenade/places.
 import { PEOPLE_FORMAT, PEOPLE_FORMAT_VERSION, ATTACHED, TRACK_ATTACHED, FRAME_MARGIN_M, encodeGraph, decodeGraph, bandOf } from '../core/people.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
 import { gameCrowd } from './game-crowd.mjs';
+import { figureRecord, FIGURE_SOURCES } from './game-figures.mjs';
 
 const root = new URL('../../', import.meta.url);
 const tilesDir = new URL('public/tiles/sf/', root);
@@ -245,7 +249,10 @@ export async function gamePeople(id = 'embarcadero', loaded = null) {
     source: {
       exporter: 'visionos/tools/export-people.mjs',
       commit: gitCommit(),
-      files: Object.fromEntries(SOURCE_FILES.map((f) => ['public/tiles/sf/' + f, sha256(read(f))])),
+      files: {
+        ...Object.fromEntries(SOURCE_FILES.map((f) => ['public/tiles/sf/' + f, sha256(read(f))])),
+        [FIGURE_SOURCES.meta]: sha256(readFileSync(new URL(FIGURE_SOURCES.meta, root))),
+      },
       // (the crowd as waterfront/main.js makes it: promenade/index.js createPromenade's own defaults, no fare)
       made: { density: game.options.density, lively: game.options.lively, convertible: game.options.convertible, vaultExit: game.options.vaultExit, areas: AREAS.map((a) => a.id), roadsideCircles: game.obstacles.length },
     },
@@ -260,6 +267,7 @@ export async function gamePeople(id = 'embarcadero', loaded = null) {
     state: encoded,
     decks: { cell: DECK_CELL_M, searched, lattice, decked, rows },
     buildings,
+    figures: figureRecord(state),
   };
   record.peopleVersion = sha256(JSON.stringify({ ...record, source: { ...record.source, commit: null } })).slice(0, 16);
   return { record, game, traffic, slice };
@@ -285,7 +293,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log('wrote', fileURLToPath(file), record.peopleVersion, (serialize(record).length / 1e6).toFixed(2), 'MB',
       'people', record.count, 'tracks', record.tracks, 'digest', record.digest,
       'deck points', record.decks.decked, 'of', record.decks.lattice, 'read round the decks found among', record.decks.searched, 'in', record.decks.rows.length, 'rows',
-      'buildings', record.buildings.reduce((n, b) => n + b.buildings.length, 0), 'in', record.buildings.length, 'tiles');
+      'buildings', record.buildings.reduce((n, b) => n + b.buildings.length, 0), 'in', record.buildings.length, 'tiles',
+      'figures', record.figures.shapes.length, 'body shapes and', record.figures.palette.length, 'palette rows');
   }
   // (the page's parts leave timers and loaders behind)
   process.exit(0);

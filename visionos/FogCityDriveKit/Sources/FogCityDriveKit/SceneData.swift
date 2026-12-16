@@ -276,6 +276,30 @@ public struct SceneManifest: Decodable {
         /// By the game's car family id (TrafficInfo.Car.model).
         public var models: [String: Model]
     }
+    /// The figures of the people on the pavements (export-scene.mjs): the file of the game's
+    /// humanoid figure's frames (FigureFile) for the body shapes the people have, and the
+    /// figure's material as the game makes it. Who is in sight and what each plays is the drive's
+    /// (PersonInSight); how each looks is the drive's too (PeopleInfo).
+    public struct People: Decodable {
+        public struct Level: Decodable, Equatable {
+            public var lod: Int
+            public var vertices: Int
+            public var triangles: Int
+        }
+        public struct Finish: Decodable, Equatable {
+            public var roughness: Double
+            public var metallic: Double
+        }
+        public var file: String
+        public var model: String
+        /// The body shapes the file has, by the game's names (PeopleInfo.shapes).
+        public var shapes: [String]
+        public var slots: [String]
+        public var clips: [FigureFile.Clip]
+        public var frames: Int
+        public var lods: [Level]
+        public var material: Finish
+    }
     /// The work zone's cones (export-scene.mjs): the game's cone model (waterfront/roadside.js
     /// draws one for each of its three cones). Where each cone is comes from the drive (ConePose).
     public struct Cones: Decodable {
@@ -288,6 +312,7 @@ public struct SceneManifest: Decodable {
     public var parked: Parked?
     public var kerb: Kerb?
     public var traffic: Traffic?
+    public var people: People?
     public var cones: Cones?
     public var race: Race?
     public var format: String

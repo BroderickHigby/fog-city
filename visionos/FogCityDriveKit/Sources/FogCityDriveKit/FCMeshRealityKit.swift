@@ -213,4 +213,118 @@ public final class FCMeshBuilder {
                        shouldInterpolate: true, intent: .defaultIntent)
     }
 }
+
+/// Builds what RealityKit draws of the people's figures from the scene's figure file (FigureFile):
+/// a mesh a stored frame, made the first time someone shows it and kept, and a material a palette
+/// row. The web game draws everyone with one instanced mesh, posed and coloured in its shaders
+/// (assets/blender/runtime/humanoid-vat-three.ts); RealityKit on visionOS has neither custom
+/// vertex shaders nor a colour an instance, so a person is a model of their own showing the mesh
+/// of the frame their clip is at, in the material of their palette row.
+@MainActor
+public final class FigureBuilder {
+    /// How many texels wide and high a colour is in a palette row's picture: a block, so that a
+    /// texture the system stores in compressed blocks keeps each colour whole.
+    public static let texelsAColour = 8
+
+    public let file: FigureFile
+    private let indices: [[UInt32]]
+    private let uvs: [[SIMD2<Float>]]
+    private let roughness: Float
+    private let metallic: Float
+    private var meshes: [Int: MeshResource] = [:]
+    private var materials: [Int: RealityKit.Material] = [:]
+    /// Meshes and materials made so far.
+    public private(set) var stats = (meshes: 0, materials: 0, triangles: 0)
+
+    /// `roughness`, `metallic`: the figure's finish as the game makes it (scene.json people.material).
+    public init(file: FigureFile, roughness: Double, metallic: Double) {
+        self.file = file
+        self.roughness = Float(roughness)
+        self.metallic = Float(metallic)
+        var allIndices: [[UInt32]] = []
+        var allUVs: [[SIMD2<Float>]] = []
+        for lod in 0..<file.header.lods.count {
+            allIndices.append(file.indices(lod: lod))
+            allUVs.append(file.textureCoordinates(lod: lod))
+        }
+        indices = allIndices
+        uvs = allUVs
+    }
+
+    /// One number for a level of detail, a shape of it and a frame of the file.
+    public func key(lod: Int, shape: Int, frame: Int) -> Int {
+        (lod * 1024 + shape) * 1024 + frame
+    }
+
+    /// The mesh of a frame if it has been made.
+    public func mesh(_ key: Int) -> MeshResource? { meshes[key] }
+
+    /// The mesh of a frame, made now if this is its first showing; nil for a frame the file does
+    /// not have, or one that could not be made.
+    public func makeMesh(lod: Int, shape: Int, frame: Int) -> MeshResource? {
+        let k = key(lod: lod, shape: shape, frame: frame)
+        if let made = meshes[k] { return made }
+        guard lod >= 0, lod < file.header.lods.count, shape >= 0, shape < file.header.lods[lod].shapes.count,
+              frame >= 0, frame < file.header.frames else { return nil }
+        var d = MeshDescriptor(name: "figure-\(lod)-\(shape)-\(frame)")
+        d.positions = MeshBuffers.Positions(file.positions(lod: lod, shape: shape, frame: frame))
+        d.normals = MeshBuffers.Normals(file.normals(lod: lod, shape: shape, frame: frame))
+        d.textureCoordinates = MeshBuffers.TextureCoordinates(uvs[lod])
+        d.primitives = .triangles(indices[lod])
+        guard let mesh = try? MeshResource.generate(from: [d]) else { return nil }
+        meshes[k] = mesh
+        stats.meshes += 1
+        stats.triangles += indices[lod].count / 3
+        return mesh
+    }
+
+    /// A palette row as a picture: its colours side by side, each a block of texelsAColour texels
+    /// ("#rrggbb", sRGB; a colour that does not read is mid grey).
+    public static func paletteImage(_ colours: [String]) -> CGImage? {
+        guard !colours.isEmpty else { return nil }
+        let block = texelsAColour
+        let wide = colours.count * block
+        var line: [UInt8] = []
+        line.reserveCapacity(wide * 4)
+        for colour in colours {
+            let digits = colour.hasPrefix("#") ? String(colour.dropFirst()) : colour
+            let value = digits.count == 6 ? (UInt32(digits, radix: 16) ?? 0x808080) : 0x808080
+            let texel: [UInt8] = [UInt8((value >> 16) & 255), UInt8((value >> 8) & 255), UInt8(value & 255), 255]
+            for _ in 0..<block { line.append(contentsOf: texel) }
+        }
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(line.count * block)
+        for _ in 0..<block { bytes.append(contentsOf: line) }
+        guard let provider = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
+        return CGImage(width: wide, height: block, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: wide * 4,
+                       space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: provider, decode: nil,
+                       shouldInterpolate: false, intent: .defaultIntent)
+    }
+
+    /// The material of a palette row (`row`: its place in PeopleInfo.palette), made the first time
+    /// someone wears it: the row's colours as a picture read unblended, a colour a slot (the game's
+    /// shader reads its palette texture by the vertex's slot, unfiltered), in the figure's finish.
+    public func material(row: Int, colours: [String]) -> RealityKit.Material? {
+        if let made = materials[row] { return made }
+        guard let image = FigureBuilder.paletteImage(colours),
+              let resource = try? TextureResource(image: image, options: .init(semantic: .color)) else { return nil }
+        var texture = PhysicallyBasedMaterial.Texture(resource)
+        let sampler = MTLSamplerDescriptor()
+        sampler.sAddressMode = .clampToEdge
+        sampler.tAddressMode = .clampToEdge
+        sampler.minFilter = .nearest
+        sampler.magFilter = .nearest
+        sampler.mipFilter = .notMipmapped
+        sampler.maxAnisotropy = 1
+        texture.sampler = MaterialParameters.Texture.Sampler(sampler)
+        var pbr = PhysicallyBasedMaterial()
+        pbr.baseColor = .init(tint: PlatformColor.white, texture: texture)
+        pbr.roughness = .init(floatLiteral: roughness)
+        pbr.metallic = .init(floatLiteral: metallic)
+        materials[row] = pbr
+        stats.materials += 1
+        return pbr
+    }
+}
 #endif

@@ -146,6 +146,8 @@ public final class DriveLoop {
         public var askedRecover: Bool
         /// The street's traffic in sight of the cab (none from a core that runs no traffic).
         public var traffic: [TrafficCar] = []
+        /// The people in sight of the cab (none on empty pavements, or without figures).
+        public var people: [PersonInSight] = []
     }
 
     /// How `advance` is paced: by a display's frames (the fixed-step clock runs none, one or more
@@ -185,6 +187,10 @@ public final class DriveLoop {
         /// The street's traffic in sight of the cab, between its last two ticks: each car's place in
         /// DriveCore.traffic().cars, its tier and its chassis (none from a core that runs no traffic).
         public var traffic: [TrafficCar] = []
+        /// The people in sight of the cab, between their last two ticks, the nearest first: each
+        /// one's place in DriveCore.figures().looks, the figure's tier, the clip they play and
+        /// where they stand (none on empty pavements, or without figures).
+        public var people: [PersonInSight] = []
     }
 
     /// Events the dashboard shows at once, not at its next tenth of a second.
@@ -234,6 +240,12 @@ public final class DriveLoop {
     private var trafficBefore: [TrafficCar] = []
     private var trafficNow: [TrafficCar] = []
     private var traffic: [TrafficCar] = []
+    /// The pavements have people with figures: those in sight at the last tick and the one before
+    /// it, and between them as this frame draws them.
+    private let hasPeople: Bool
+    private var peopleBefore: [PersonInSight] = []
+    private var peopleNow: [PersonInSight] = []
+    private var people: [PersonInSight] = []
     private var count: (label: String, go: Bool, until: Double)?
     /// The control last used, for the NOS hint's wording; nil until one is used (then by the control mode).
     private var usedDevice: HintDevice?
@@ -272,6 +284,7 @@ public final class DriveLoop {
         self.kept = kept
         presenter = DrivePresenter(eye: eye)
         hasTraffic = (core.info.traffic ?? 0) > 0
+        hasPeople = core.people > 0 && core.figures() != nil
         pose = core.pose(alpha: 1, dt: 1.0 / 90)
         seeTraffic()
         if plan.isRace {
@@ -315,6 +328,10 @@ public final class DriveLoop {
         trafficNow = hasTraffic ? core.trafficPoses() : []
         trafficBefore = trafficNow
         traffic = trafficNow
+        // (and the people on the pavements)
+        peopleNow = hasPeople ? core.peoplePoses() : []
+        peopleBefore = peopleNow
+        people = peopleNow
     }
 
     /// The race's key map drives the car (from the count to the end of the banner at the line).
@@ -337,7 +354,7 @@ public final class DriveLoop {
     /// The drive as it stands, with no tick run: what the display draws before the game's first tick.
     public func standing() -> Step {
         Step(pose: pose, frame: core.frame, ticks: 0, events: [], phase: phase, phaseChanged: false, restarted: false,
-             guide: nil, hud: makeHUD(core.frame), rivals: rivals, hold: hold, spoken: [], askedRecover: false, traffic: traffic)
+             guide: nil, hud: makeHUD(core.frame), rivals: rivals, hold: hold, spoken: [], askedRecover: false, traffic: traffic, people: people)
     }
 
     /// The half of a frame that runs the game's code. Paced by a display, `rawDt` is the frame's
@@ -412,6 +429,7 @@ public final class DriveLoop {
                     frame = core.step(input(inputs, after: frame))
                     events += core.takeEvents()
                     if hasTraffic { trafficBefore = trafficNow; trafficNow = core.trafficPoses() }
+                    if hasPeople { peopleBefore = peopleNow; peopleNow = core.peoplePoses() }
                 }
                 // (a count begun again says so before its first tick)
                 if steps == 0, core.race != nil { events += core.takeEvents() }
@@ -420,6 +438,7 @@ public final class DriveLoop {
                 if core.race != nil { rivals = core.rivalPoses(alpha: alpha) }
                 // (the game draws its traffic at the tick's own state; between two ticks the display mixes it as it does the race's cars)
                 if hasTraffic { traffic = TrafficPoses.between(trafficBefore, trafficNow, alpha) }
+                if hasPeople { people = PeoplePoses.between(peopleBefore, peopleNow, alpha) }
                 if frame.finished && abs(frame.speed) < 0.5 { phase = .finished; finishedAt = time }
             }
         }
@@ -503,7 +522,7 @@ public final class DriveLoop {
             }
         }
         return Step(pose: pose, frame: frame, ticks: ticks, events: events, phase: phase, phaseChanged: phase != before, restarted: restarted,
-                    guide: cue, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover, traffic: traffic)
+                    guide: cue, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover, traffic: traffic, people: people)
     }
 
     /// This tick's controls. In a race: the game's race test driver when unattended, and after the

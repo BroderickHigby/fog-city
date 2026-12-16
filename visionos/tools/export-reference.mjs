@@ -14,14 +14,18 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { DRIVE } from '../tests/representative-drive.mjs';
 import { createBridge, MODES, KEYS } from '../core/bridge.mjs';
-import { FRAME_FIELDS, POSE_FIELDS, TRAFFIC_HEAD, WAITS } from '../core/drive-core.mjs';
+import { FRAME_FIELDS, POSE_FIELDS, TRAFFIC_HEAD, WAITS, PEOPLE_ROW, PEOPLE_VIEW, PEOPLE_CLIPS } from '../core/drive-core.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
 import { PEOPLE_FILE } from './export-people.mjs';
+import { bakeFigures, readFigures, figureMeta, FIGURE_CLIPS } from './game-figures.mjs';
+import { stepStride } from '../../waterfront/promenade/gait.mjs';
+import { clipFrame } from '../../assets/blender/runtime/humanoid-vat.ts';
 
 export const REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-drive.json', import.meta.url);
 export const RACE_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-race.json', import.meta.url);
 export const TRAFFIC_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-traffic.json', import.meta.url);
 export const PEOPLE_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-people.json', import.meta.url);
+export const FIGURES_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-figures.json', import.meta.url);
 const EVERY = 10;
 /**
  * The reference drive among traffic: assisted at the app's middle pace (AssistState.paces[1], the
@@ -105,7 +109,7 @@ export function exportTrafficReference() {
  * The reference drive among traffic and people (the app's drive): assisted at the middle pace for
  * long enough to meet someone crossing in the cab's way, at Pier 39.
  */
-export const REFERENCE_PEOPLE = Object.freeze({ cruise: 13.41, ticks: 60 * 250, every: 30 });
+export const REFERENCE_PEOPLE = Object.freeze({ cruise: 13.41, ticks: 60 * 250, every: 30, sightAt: Object.freeze([0, 599, 3000, 9000, 13200, 14999]) });
 
 /**
  * The assisted drive among the game's traffic with the people on the pavements, through the bridge
@@ -113,6 +117,9 @@ export const REFERENCE_PEOPLE = Object.freeze({ cruise: 13.41, ticks: 60 * 250, 
  * what the drive met: the ticks someone was crossing a street and the most at once, the ticks the
  * cab stood at a red light and for people, and the first tick at which the drive is no longer the
  * one without people (the cab gives way to those crossing), found beside a twin without them.
+ * `sight`: the people in sight as the app is told them (peoplePoses, rows of `row`) before the
+ * first tick and after the ticks of REFERENCE_PEOPLE.sightAt, and `seen`: how many were in sight
+ * at each sample, the most in the full figure and in all, and how often each clip played.
  */
 export function exportPeopleReference() {
   const slice = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
@@ -123,6 +130,9 @@ export function exportPeopleReference() {
   const start = bridge.peopleDigest();
   const frames = [], digests = [];
   const met = { crossingTicks: 0, mostCrossing: 0, signalTicks: 0, crosswalkTicks: 0, apartAt: -1 };
+  const W = PEOPLE_ROW.length, sight = [{ tick: -1, rows: bridge.peoplePoses() }];
+  const seen = { counts: [], mostFull: 0, most: 0, clips: Object.fromEntries(Object.keys(PEOPLE_CLIPS).map((name) => [name, 0])) };
+  const clipNames = Object.keys(PEOPLE_CLIPS);
   for (let tick = 0; tick < T.ticks; tick++) {
     const f = bridge.tick(...call);
     bridge.events();
@@ -136,15 +146,91 @@ export function exportPeopleReference() {
     met.mostCrossing = Math.max(met.mostCrossing, crossing);
     if (f[waiting] === WAITS.signal) met.signalTicks++;
     if (f[waiting] === WAITS.crosswalk) met.crosswalkTicks++;
-    if (tick % T.every === 0) { frames.push(f); digests.push(bridge.peopleDigest()); }
+    if (tick % T.every === 0) {
+      frames.push(f); digests.push(bridge.peopleDigest());
+      const rows = bridge.peoplePoses();
+      let full = 0;
+      for (let at = 0; at < rows.length; at += W) { if (rows[at + 1] === 0) full++; seen.clips[clipNames[rows[at + 2]]]++; }
+      seen.counts.push(rows.length / W);
+      seen.mostFull = Math.max(seen.mostFull, full);
+      seen.most = Math.max(seen.most, rows.length / W);
+    }
+    if (T.sightAt.includes(tick)) sight.push({ tick, rows: bridge.peoplePoses() });
   }
-  return { fields: FRAME_FIELDS, every: T.every, ticks: T.ticks, call, count, start, frames, digests, final: bridge.frame(), finalDigest: bridge.peopleDigest(), met };
+  return { fields: FRAME_FIELDS, every: T.every, ticks: T.ticks, call, count, start, frames, digests, final: bridge.frame(), finalDigest: bridge.peopleDigest(), met,
+    row: PEOPLE_ROW, view: PEOPLE_VIEW, sight, seen };
+}
+
+/**
+ * What the app's figure code is held to (the kit's People.swift, PeopleTests): the game's own
+ * numbers for it.
+ *   strides   walks as the game's view paces them (gait.mjs stepStride from a look's phase and
+ *             height at a speed, a drawn frame of `dt` seconds after another) and the clip frame
+ *             its shader shows for each (humanoid-vat.ts clipFrame: `f0`, `f1` and the share `t`
+ *             of the way between them)
+ *   stands    the same for the idle and talk clips at a time on the view's clock, from a phase
+ *   frames    vertices of the scene's figure file (game-figures.mjs bakeFigures for the people's
+ *             body shapes): for a level of detail, a shape and a frame, where a few vertices are
+ *             and the way their faces look, every coordinate of the frame summed, and its lowest
+ *             and highest points
+ */
+export async function exportFiguresReference() {
+  const record = JSON.parse(readFileSync(PEOPLE_FILE('embarcadero'), 'utf8'));
+  const prepared = figureMeta();
+  const clip = Object.fromEntries(FIGURE_CLIPS.map((name) => [name, prepared.clip(name)]));
+  const walk = record.figures.walk;
+  const strides = [];
+  // (a slow stroll, a walk at the clip's own pace by a short and a tall person, a jogger past the
+  // rate the view caps, a display that drops frames)
+  for (const [look, speed, dts] of [
+    [record.figures.looks[0], 0.6, [1 / 90]], [record.figures.looks[1], 1.287, [1 / 90]], [record.figures.looks[7], 1.34, [1 / 90, 1 / 45]],
+    [record.figures.looks[12], 3.4 * 0.6, [1 / 90]], [record.figures.looks[30], 4.1, [1 / 60, 1 / 90, 0.1]],
+  ]) {
+    const state = { phase: look[3], height: look[2] }, steps = [];
+    for (let n = 0; n < 240; n++) {
+      const dt = dts[n % dts.length];
+      const stride = stepStride(state, speed, dt, walk.mps, walk.duration);
+      const { f0, f1, t } = clipFrame(clip.walk, stride);
+      if (n < 12 || n % 20 === 0) steps.push([n, stride, f0 - clip.walk.startFrame, f1 - clip.walk.startFrame, t]);
+    }
+    strides.push({ height: look[2], phase: look[3], speed, dts, steps });
+  }
+  const stands = [];
+  for (const name of ['idle', 'talk']) {
+    for (const look of [record.figures.looks[3], record.figures.looks[100]]) {
+      const steps = [];
+      // (view.js: `startTime=…:-look.phase`, the shader's clock `vatTime - startTime`)
+      for (const time of [0, 1 / 90, 0.5, 1.2345, 2.999, 3, 77.77, 3600.125]) {
+        const { f0, f1, t } = clipFrame(clip[name], time + look[3]);
+        steps.push([time, f0 - clip[name].startFrame, f1 - clip[name].startFrame, t]);
+      }
+      stands.push({ clip: name, phase: look[3], steps });
+    }
+  }
+  const baked = await bakeFigures(record.figures.shapes, prepared), file = readFigures(baked.file);
+  const frames = [];
+  for (const [lod, shape, frame] of [[0, 0, 0], [0, 4, 7], [0, 7, 20], [0, 2, 61], [1, 0, 0], [1, 5, 13], [1, 6, 38], [1, 3, 61]]) {
+    const l = baked.header.lods[lod], s = l.shapes[shape], f = file.frame(lod, shape, frame);
+    const vertices = [0, 1, Math.floor(l.vertices / 3), Math.floor(l.vertices / 2), l.vertices - 1];
+    let sum = 0, low = Infinity, high = -Infinity;
+    for (let o = 0; o < f.positions.length; o++) sum += f.positions[o];
+    for (let i = 0; i < l.vertices; i++) { low = Math.min(low, f.positions[i * 3 + 1]); high = Math.max(high, f.positions[i * 3 + 1]); }
+    // (a normal as the reader hands it on: the stored one made 1 long)
+    const unit = (i) => { const n = [...f.normals.slice(i * 3, i * 3 + 3)], long = Math.hypot(...n); return n.map((v) => v / long); };
+    frames.push({ lod, shape, id: s.id, frame, vertices, positions: vertices.map((i) => [...f.positions.slice(i * 3, i * 3 + 3)]), normals: vertices.map(unit), sum, low, high });
+  }
+  const lods = baked.header.lods.map((l, lod) => {
+    const indices = file.indices(lod), slots = file.slots(lod);
+    return { lod: l.lod, vertices: l.vertices, triangles: l.triangles, indexSum: indices.reduce((a, b) => a + b, 0), firstTriangle: [...indices.slice(0, 3)], lastTriangle: [...indices.slice(-3)],
+      slotCounts: Array.from({ length: baked.header.slots }, (_, k) => slots.reduce((a, b) => a + (b === k ? 1 : 0), 0)) };
+  });
+  return { people: record.peopleVersion, walk, clips: baked.header.clips, shapes: record.figures.shapes, slots: baked.header.slots, frameCount: baked.header.frames, bytes: baked.file.length, lods, strides, stands, frames };
 }
 
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

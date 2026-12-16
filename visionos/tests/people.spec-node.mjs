@@ -365,3 +365,38 @@ test('the guided cab stands for someone crossing in its way and says so; the tra
   for (let tick = 0; tick < 900; tick++) assert.deepEqual(hand.tick(MODES.assist, 0, 1, 0, 0, 0), quiet.tick(MODES.assist, 0, 1, 0, 0, 0), `tick ${tick}`);
   assert.throws(() => hand.populate('{"format":"other"}'), /not a Fog City vision people record/);
 });
+
+test('the pavements can be kept empty beside a race, and the race is the same race; a free drive after it has its people again', () => {
+  // (the web game walks its people beside its race. A race tick with them costs twice one without
+  // where JavaScript has no JIT, so the app may leave them out of the race: DriveCore.populate(people:inRace:))
+  const walks = createBridge(sliceText, { traffic: true }), empty = createBridge(sliceText, { traffic: true });
+  assert.equal(walks.populate(recordText), committed.count);
+  assert.equal(empty.populate(recordText, false), committed.count);
+  const start = walks.peopleDigest();
+  assert.equal(empty.peopleDigest(), start, 'the free drive has its people either way');
+  walks.startRace(3, 7);
+  empty.startRace(3, 7);
+  assert.equal(walks.peopleDigest(), start);
+  assert.equal(empty.core.crowd, null);
+  assert.equal(empty.peopleDigest(), 0);
+  assert.deepEqual(empty.peoplePoses(), []);
+  assert.equal(JSON.parse(empty.info()).people, 0);
+  // (how the people look is still told: the app's figures are made once, whichever drive comes first)
+  assert.equal(JSON.parse(empty.people()).count, committed.count);
+  for (let tick = 0; tick < 2400; tick++) {
+    assert.deepEqual(empty.tick(MODES.driver, 1), walks.tick(MODES.driver, 1), `tick ${tick}`);
+    if (tick % 300 === 0) assert.deepEqual(empty.rivals(1), walks.rivals(1), `tick ${tick}: the rivals`);
+    empty.events(); walks.events();
+  }
+  assert.notEqual(walks.peopleDigest(), start, 'the people walked on beside the race');
+  assert.equal(empty.core.crowd, null);
+  // -- the race left for a free drive: everyone where they stood
+  empty.reset();
+  walks.reset();
+  assert.equal(empty.peopleDigest(), start);
+  assert.deepEqual(empty.peoplePoses(), walks.peoplePoses());
+  // -- and handed over again as the game has them, they walk beside the next race
+  empty.populate(recordText);
+  empty.startRace(3, 7);
+  assert.equal(empty.peopleDigest(), start);
+});

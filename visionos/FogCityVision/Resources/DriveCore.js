@@ -15253,7 +15253,7 @@ var FogCityDriveCore = (function(exports) {
 	});
 	//#endregion
 	//#region waterfront/car-sound.mjs
-	var ease = (n, target, dt, time) => n + (target - n) * (1 - Math.exp(-dt / time));
+	var ease$1 = (n, target, dt, time) => n + (target - n) * (1 - Math.exp(-dt / time));
 	var unit$1 = (n) => Math.max(0, Math.min(1, n));
 	/** The taxi as a petrol car: a revvy 2.3 litre inline four (the recorded engine's own speeds). */
 	var TAXI_FOUR = {
@@ -15458,9 +15458,9 @@ var FogCityDriveCore = (function(exports) {
 		if (boost > .5) kickdown = true;
 		const last = before?.model === model ? before : void 0;
 		const lastThrottle = last?.throttle ?? 0;
-		const throttle = ease(lastThrottle, p, dt, p > lastThrottle ? pt.kind === "electric" ? .12 : .1 : .07);
+		const throttle = ease$1(lastThrottle, p, dt, p > lastThrottle ? pt.kind === "electric" ? .12 : .1 : .07);
 		const speedChange = (v - (last?.speed ?? v)) / Math.max(.001, dt);
-		const acceleration = ease(last?.acceleration ?? 0, speedChange, dt, .24);
+		const acceleration = ease$1(last?.acceleration ?? 0, speedChange, dt, .24);
 		const overrun = unit$1((v - 2) / 8) * (1 - throttle) * (.4 + .6 * unit$1(-acceleration / 2));
 		if (pt.kind === "electric") {
 			const rpm = v * pt.motorRpmPerMps;
@@ -15513,7 +15513,7 @@ var FogCityDriveCore = (function(exports) {
 		const wheel = v * (speed < 0 ? g[0] * .8 : g[gear]);
 		const target = Math.min(e.redlineRpm, Math.max(e.idleRpm + 500 * throttle, wheel + slip));
 		const lastRpm = last?.rpm ?? e.idleRpm;
-		const rpm = ease(lastRpm, target, dt, target > lastRpm ? pt.rise : pt.fall);
+		const rpm = ease$1(lastRpm, target, dt, target > lastRpm ? pt.rise : pt.fall);
 		const pulling = cut > 0 ? throttle * .2 : throttle;
 		const rolling = unit$1(v / 29);
 		return {
@@ -24404,6 +24404,32 @@ var FogCityDriveCore = (function(exports) {
 			forecourt
 		};
 	}
+	//#endregion
+	//#region src/render/human-motion.ts
+	/** Smoothstep: eases in and out; its steepest slope is 1.5. */
+	function ease(u) {
+		return u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u);
+	}
+	/**
+	* Where to draw a body the override has just moved, relative to where the sim has it: from
+	* where it was (sx, sz) to where it is (tx, tz), eased over the leap's ticks. `alpha` is the
+	* fraction of a tick since the state the dodge comes from. Fills `out` with the offset to add to
+	* the sim's position (0, 0 for anything but an override's leap, or once it is over); y is never
+	* touched. When the leap is too long to draw at OVERRIDE_DRAW_MPS over its ticks (never in
+	* practice: the sim gives a leap the ticks it needs, dodge.ts leapShape), it is drawn where it is.
+	*/
+	function leapDrawOffset(dodge, alpha, out) {
+		out.x = 0;
+		out.z = 0;
+		if (!dodge || !dodge.leap || dodge.phase !== "dive" || dodge.dur <= 0) return out;
+		const dx = dodge.sx - dodge.tx;
+		const dz = dodge.sz - dodge.tz;
+		if (Math.sqrt(dx * dx + dz * dz) * 1.5 > 6 * (dodge.dur / 60) + 1e-9) return out;
+		const k = 1 - ease((dodge.t + alpha) / dodge.dur);
+		out.x = dx * k;
+		out.z = dz * k;
+		return out;
+	}
 	var start_cues_default = {
 		intervalMs: 1e3,
 		goDelayMs: 600,
@@ -29323,7 +29349,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 12;
+	var CORE_VERSION = 13;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -29633,6 +29659,47 @@ var FogCityDriveCore = (function(exports) {
 	* its pose in POSE_FIELDS order.
 	*/
 	var TRAFFIC_HEAD = 3;
+	/**
+	* The people on the pavements as the web game's view draws them past its few skinned bodies
+	* (waterfront/promenade/view.js, mirrored under a drift guard): the humanoid figure in full within
+	* `lod0M` of the eye and the light one out to `farM`, at most `caps` of each at once
+	* (`LOD0_M=70,FAR_M=175` and `LOD0_CAP=56,LOD1_CAP=170`), the nearest first.
+	*/
+	var PEOPLE_VIEW = Object.freeze({
+		lod0M: 70,
+		farM: 175,
+		caps: Object.freeze([56, 170])
+	});
+	/** The clip a figure plays, as view.js picks it: walking above PEOPLE_MOVING m/s, else talking in a chat, else standing. */
+	var PEOPLE_CLIPS = Object.freeze({
+		walk: 0,
+		idle: 1,
+		talk: 2
+	});
+	var PEOPLE_MOVING = .2;
+	/**
+	* A jogger's walk is paced by this share of its speed from `from` m/s up (view.js:
+	* `stepStride(look,w.jog&&speed>=1.85?speed*.6:speed,dt,walkMps,walkDuration)`).
+	*/
+	var PEOPLE_JOG = Object.freeze({
+		from: 1.85,
+		share: .6
+	});
+	/**
+	* A person in peoplePacked(): their place in peopleInfo().looks, the tier (0 full, 1 light), the
+	* clip (PEOPLE_CLIPS), the speed that paces a walk (m/s; 0 standing), where their feet are and
+	* the way they face (a compass heading).
+	*/
+	var PEOPLE_ROW = Object.freeze([
+		"index",
+		"tier",
+		"clip",
+		"speed",
+		"x",
+		"y",
+		"z",
+		"heading"
+	]);
 	var NO_RACE = Object.freeze({
 		racePhase: RACE_PHASES.none,
 		goIn: -1,
@@ -29913,6 +29980,7 @@ var FogCityDriveCore = (function(exports) {
 			guide.stall.reset();
 		}
 		let people = context?.people ?? null, crowd = null;
+		let peopleRace = true;
 		const NO_ONE = Object.freeze([]);
 		/** Who is crossing the street now, as the crowd's last tick left them (main.js movingPeople: `promenade.state.crossing`). */
 		const crossing = () => crowd?.crossing ?? NO_ONE;
@@ -29920,8 +29988,12 @@ var FogCityDriveCore = (function(exports) {
 		* The people of the drive's pavements: `given` is the record visionos/tools/export-people.mjs
 		* wrote (an object or JSON text), or null for empty pavements. Starts the drive again as reset()
 		* does. Returns how many people and pavements it took; throws if the record is not this drive's.
+		* `race: false` keeps the pavements empty beside a race (startRace), for a device whose race
+		* tick has no time for them; the web game walks them beside its race, and so does the default.
+		* The race's cars drive the same either way: no car is stopped by a walker, and the race's
+		* street has no traffic to give way to one.
 		*/
-		function populate(given) {
+		function populate(given, { race: beside = true } = {}) {
 			people = given == null ? null : restorePeople(given, {
 				slice,
 				world,
@@ -29929,11 +30001,89 @@ var FogCityDriveCore = (function(exports) {
 				curbs,
 				whole: Boolean(context)
 			});
+			peopleRace = Boolean(beside);
 			if (car) reset();
 			return {
 				people: crowd?.people.length ?? 0,
 				tracks: crowd?.tracks.length ?? 0
 			};
+		}
+		/**
+		* The people as the app draws them: { count, view: PEOPLE_VIEW, clips, walk: { mps, duration },
+		* shapes: the body shapes in use (the scene's figure file has their frames), palette: the palette
+		* rows in use (ten sRGB colours each, a slot of the figure each), looks: a row [shape, palette
+		* row, height, phase] a person, as the game's view picks them (the record's `figures`) }, or null
+		* for empty pavements and for people without figures.
+		*/
+		function peopleInfo() {
+			const figures = people?.record?.figures;
+			if (!figures) return null;
+			return {
+				count: people.record.count,
+				view: PEOPLE_VIEW,
+				clips: figures.clips,
+				walk: figures.walk,
+				slots: figures.slots,
+				shapes: figures.shapes,
+				palette: figures.palette,
+				looks: figures.looks
+			};
+		}
+		let stood = [];
+		const leap = {
+			x: 0,
+			z: 0
+		};
+		/**
+		* The people in sight after the last tick, as the game's view lists them for its figures
+		* (view.js render, mirrored under a drift guard): everyone within PEOPLE_VIEW.farM of the cab,
+		* the nearest first, the full figure for those within lod0M while its cap lasts and the light
+		* one for the rest while its cap lasts; each where the view draws them (on the surface, a leap
+		* out of the cab's way drawn as a shove aside) with the clip and pace it gives them. Rows of
+		* PEOPLE_ROW, one person after another. The view keeps to those its camera sees; a headset has
+		* no one way it looks, so the list is all round the cab.
+		*/
+		function peoplePacked() {
+			const out = [];
+			if (!crowd) return out;
+			const cx = car.x, cz = car.z, far = PEOPLE_VIEW.farM, list = [];
+			crowd.people.forEach((w, index) => {
+				if (w.onFare || !(Math.abs(w.x - cx) < far) || !(Math.abs(w.z - cz) < far)) return;
+				const d = Math.hypot(w.x - cx, w.z - cz);
+				if (d > far) return;
+				list.push({
+					w,
+					d,
+					index
+				});
+			});
+			list.sort((a, b) => a.d - b.d || a.w.id - b.w.id);
+			let n0 = 0, n1 = 0;
+			for (const { w, d, index } of list) {
+				const tier = d < PEOPLE_VIEW.lod0M && n0 < PEOPLE_VIEW.caps[0] ? 0 : n1 < PEOPLE_VIEW.caps[1] ? 1 : -1;
+				if (tier < 0) continue;
+				if (tier === 0) n0++;
+				else n1++;
+				let y = w.y;
+				if (y === void 0 || y === null) {
+					const was = stood[index];
+					if (was && was.x === w.x && was.z === w.z && was.base === w.base) y = was.y;
+					else {
+						y = crowd.surface(w.x, w.z, w.base);
+						stood[index] = {
+							x: w.x,
+							z: w.z,
+							base: w.base,
+							y
+						};
+					}
+				}
+				leapDrawOffset(w.dodge, 0, leap);
+				const speed = w.dodge ? Math.hypot(w.dodge.vx, w.dodge.vz) : w.groundSpeed ?? w.v ?? 0;
+				const moving = speed > PEOPLE_MOVING;
+				out.push(index, tier, moving ? PEOPLE_CLIPS.walk : w.chat ? PEOPLE_CLIPS.talk : PEOPLE_CLIPS.idle, moving ? w.jog && speed >= PEOPLE_JOG.from ? speed * PEOPLE_JOG.share : speed : 0, w.x + leap.x, y + (w.dodge?.hop ?? 0), w.z + leap.z, w.heading);
+			}
+			return out.map((n) => finite(n));
 		}
 		let kerbHomes = [], kerbCars = [], kerb = createKerbCars(), kerbIndex = /* @__PURE__ */ new Map(), kept = keepOutLookup([]);
 		const kerbStirred = /* @__PURE__ */ new Set();
@@ -30404,7 +30554,7 @@ var FogCityDriveCore = (function(exports) {
 			bodyFilter.reset();
 			guideReset();
 		}
-		function reset(view = true) {
+		function reset(view = true, racing = false) {
 			race?.restoreCourse();
 			race = null;
 			tick = 0;
@@ -30422,7 +30572,8 @@ var FogCityDriveCore = (function(exports) {
 			stirred.clear();
 			traffic?.reset();
 			standLamps();
-			crowd = people ? people.fresh(traffic?.vehicles ?? []) : null;
+			crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;
+			stood = [];
 			kept = keepOutLookup([]);
 			life?.keepOut([]);
 			standKerb();
@@ -30486,7 +30637,7 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		function startRace(raceOptions = {}) {
 			if (!slice.race) throw Error("this slice has no race");
-			reset(false);
+			reset(false, true);
 			race = createRaceSession({
 				def: slice.race,
 				route,
@@ -31065,7 +31216,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 12,
+				coreVersion: 13,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -31103,6 +31254,8 @@ var FogCityDriveCore = (function(exports) {
 			reset: () => reset(),
 			furnish,
 			populate,
+			peopleInfo,
+			peoplePacked,
 			parkedInfo,
 			kerbInfo,
 			startRace,
@@ -31306,15 +31459,30 @@ var FogCityDriveCore = (function(exports) {
 			* The people of the drive's pavements from the record visionos/tools/export-people.mjs wrote
 			* (JSON text; '' for empty pavements): the game's promenade crowd as it stood when the game
 			* loaded (drive-core.mjs populate). Call it once, before the drive: it starts the drive again.
-			* Returns how many people the pavements now have; throws if the record is not this drive's.
+			* `race` false keeps the pavements empty beside a race (left out: the people walk there too,
+			* as in the game). Returns how many people the pavements have; throws if the record is not
+			* this drive's.
 			*/
-			populate: (text) => core.populate(text ? String(text) : null).people,
+			populate: (text, race) => core.populate(text ? String(text) : null, { race: race === void 0 || race === null ? true : Boolean(race) }).people,
 			/**
 			* Where everyone on the pavements stands and how fast each walks, as one number (the game's
 			* own `crowdDigest`: every person's place and pace to the millimetre); 0 for empty pavements.
 			* For the replay tests: two drives with the same number have the same crowd.
 			*/
 			peopleDigest: () => core.crowd ? crowdDigest(core.crowd) : 0,
+			/**
+			* The people as the app draws them, as JSON text ({ count, view: { lod0M, farM, caps }, clips:
+			* [{ name, fps, frames, duration }], walk: { mps, duration }, slots, shapes, palette, looks:
+			* [[shape, palette row, height, phase]] }; drive-core.mjs peopleInfo), or "null" for empty
+			* pavements.
+			*/
+			people: () => JSON.stringify(core.peopleInfo()),
+			/**
+			* The people in sight after the last tick (drive-core.mjs peoplePacked): for each, the nearest
+			* first, their place in people().looks, the figure's tier (0 full, 1 light), the clip (0 walk,
+			* 1 idle, 2 talk), the speed that paces a walk, x, y, z of their feet and their heading.
+			*/
+			peoplePoses: () => core.peoplePacked(),
 			/**
 			* The opening race from its grid: `rivals` of the game's field (0..7), `seed` its grid draw.
 			* `kept`: what the device remembers between races, as JSON text ({ [key]: text }; the race's
@@ -31389,6 +31557,9 @@ var FogCityDriveCore = (function(exports) {
 	exports.KEYS = KEYS;
 	exports.MANUAL = MANUAL;
 	exports.MODES = MODES;
+	exports.PEOPLE_CLIPS = PEOPLE_CLIPS;
+	exports.PEOPLE_ROW = PEOPLE_ROW;
+	exports.PEOPLE_VIEW = PEOPLE_VIEW;
 	exports.POSE_FIELDS = POSE_FIELDS;
 	exports.RACE_PHASES = RACE_PHASES;
 	exports.SLICE_FORMAT = SLICE_FORMAT;

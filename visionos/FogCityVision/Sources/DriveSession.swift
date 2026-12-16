@@ -60,6 +60,8 @@ final class DriveSession {
     private var kerbPlace: [String: Int] = [:]
     /// The street's moving traffic, drawn where the drive has each car in sight.
     private var traffic: TrafficCars?
+    /// The people on the pavements, drawn where the drive has each one in sight.
+    private var people: PeopleFigures?
     /// The work zone's cones by the start: the game's cone model, and one of it for each cone the
     /// drive has told, placed as its "cone" events say (ConePose).
     private var coneModel: Entity?
@@ -241,10 +243,40 @@ final class DriveSession {
             let street = furnishings
             // (the game's moving traffic runs unless the scene has no cars for it, or -traffic NO asks for a quiet street)
             let withTraffic = model.traffic && manifest.traffic != nil
+            // The people on the pavements: the game's promenade crowd as it stood when the game
+            // loaded (embarcadero.people.json: export-people.mjs), which the game's own code then
+            // walks. They are handed to the drive only when the scene has their figures, so that
+            // the cab never gives way to someone who is not drawn (-people NO: empty pavements).
+            var crowd: String?
+            var figureFile: FigureFile?
+            if model.people, let scene = manifest.people {
+                if let url = Bundle.main.url(forResource: "embarcadero.people", withExtension: "json"),
+                   let text = try? String(contentsOf: url, encoding: .utf8) {
+                    do {
+                        figureFile = try FigureFile(contentsOf: dir.appendingPathComponent(scene.file))
+                        crowd = text
+                    } catch {
+                        say("could not read the people's figures \(scene.file): \(error); the pavements stay empty")
+                    }
+                } else {
+                    say("the app has no record of the people (embarcadero.people.json); the pavements stay empty")
+                }
+            }
+            // (the body shapes the figure file has at every level of detail)
+            let levels = figureFile?.header.lods.map { Set($0.shapes.map(\.id)) } ?? []
+            let drawable = levels.dropFirst().reduce(levels.first ?? []) { $0.intersection($1) }
+            // (beside a race only when asked, -racePeople YES: AppModel.racePeople says why)
+            let walkers = crowd, racePeople = model.racePeople
             let runner = try DriveRunner(threaded: model.simThread) {
                 let core = try DriveCore(bundleURL: coreURL, sliceURL: sliceURL, traffic: withTraffic)
                 // (before the drive is set up: furnishing the street starts the drive again)
                 if let street { core.furnish(scenery: street) }
+                // (and so does handing the people over; everyone must have a figure in the scene's file, or nobody walks)
+                if let walkers {
+                    let took = (try? core.populate(people: walkers, inRace: racePeople)) ?? 0
+                    let shapes = core.figures()?.shapes ?? []
+                    if took > 0, shapes.isEmpty || !drawable.isSuperset(of: shapes) { _ = try? core.populate(people: "") }
+                }
                 let loop = DriveLoop(core: core, slice: slice, eye: eye, plan: plan, kept: kept)
                 loop.autodrive = autodrive
                 return loop
@@ -291,6 +323,20 @@ final class DriveSession {
                     traffic = cars
                 } else {
                     say("the scene has \(scene.cars) traffic cars and the drive runs \(info.cars.count): export the scene again")
+                }
+                await Task.yield()
+            }
+            // The people on the pavements: the drive lists everyone's look, the scene has the
+            // figure's frames. Every frame says who is in sight, where, and what each plays.
+            if let scene = manifest.people, let file = figureFile {
+                if let listed = runner.sync({ $0.core.figures() }), let info = listed {
+                    let figures = PeopleFigures(info: info, file: file, scene: scene) { [weak self] entity in self?.lightFromSky(entity) }
+                    world.addChild(figures.root)
+                    people = figures
+                    let beside = racePeople ? "beside a race too" : "the pavements are empty beside a race (-racePeople YES walks them there too)"
+                    say("\(info.count) people on the pavements in \(info.shapes.count) body shapes and \(info.palette.count) sets of colours; \(beside)")
+                } else {
+                    say("the drive did not take the people's record, or the scene's figure file lacks one of their body shapes: export the people and the scene again; the pavements stay empty")
                 }
                 await Task.yield()
             }
@@ -613,6 +659,7 @@ final class DriveSession {
         animateFalls(dt: dt)
         for (i, pose) in out.rivals.enumerated() where i < racing.count { place(racing[i], pose, dt: running ? dt : 0) }
         traffic?.update(out.traffic, dt: running ? dt : 0)
+        people?.update(out.people, dt: running ? dt : 0)
         animateCells(frame: out.frame, dt: running ? dt : 0)
         showArrows(frame: out.frame, eye: e)
         vignetteEntity?.components.set(OpacityComponent(opacity: Float(out.vignette)))
@@ -648,7 +695,7 @@ final class DriveSession {
             let ticks = "; \(work.ticks) ticks, median \(one(work.tickMedian)) ms, p95 \(one(work.tickP95)) ms, worst \(one(work.tickWorst)) ms"
                 + (runner.threaded ? ", \(work.starved) of \(work.frames) frames held, drawn \(one(work.lag)) ms behind, a tick up to \(one(work.late)) ms after its time, \(work.stalls) waits for the display, \(work.drops) drops" : ", inside the frame")
             let clipsPlayed = contact?.played.values.reduce(0, +) ?? 0
-            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(parked?.shown ?? 0) parked cars in view, \(kerbWhole?.shown ?? 0) kerb cars whole, \(traffic?.shown ?? 0) traffic cars in sight\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
+            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(parked?.shown ?? 0) parked cars in view, \(kerbWhole?.shown ?? 0) kerb cars whole, \(traffic?.shown ?? 0) traffic cars in sight, \(people?.shown ?? 0) people in sight (\(people?.meshes ?? 0) figure frames made so far)\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
         }
     }
 

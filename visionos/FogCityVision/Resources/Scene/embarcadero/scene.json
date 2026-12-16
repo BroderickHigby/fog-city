@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "dac0d3998a971747"
  },
- "sceneVersion": "c253f9ff521248cf",
+ "sceneVersion": "954e843c6b71fa78",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -17963,6 +17963,80 @@
    }
   }
  },
+ "people": {
+  "file": "figures.fcfig",
+  "sources": {
+   "meta": "public/models/humanoid-vat.json",
+   "model": "public/models/humanoid-crowd.glb",
+   "data": [
+    "public/models/humanoid-vat-adult-lod0.bin",
+    "public/models/humanoid-vat-adult-lod1.bin"
+   ]
+  },
+  "model": "adult",
+  "shapes": [
+   "founder",
+   "engineer",
+   "partner",
+   "attendee",
+   "local",
+   "elder",
+   "runner",
+   "student"
+  ],
+  "slots": [
+   "skin",
+   "hair",
+   "top",
+   "bottom",
+   "shoes",
+   "outer",
+   "accent",
+   "sole",
+   "eyes",
+   "badge"
+  ],
+  "clips": [
+   {
+    "name": "walk",
+    "first": 0,
+    "frames": 20,
+    "fps": 20,
+    "duration": 1
+   },
+   {
+    "name": "idle",
+    "first": 20,
+    "frames": 18,
+    "fps": 6,
+    "duration": 3
+   },
+   {
+    "name": "talk",
+    "first": 38,
+    "frames": 24,
+    "fps": 8,
+    "duration": 3
+   }
+  ],
+  "frames": 62,
+  "lods": [
+   {
+    "lod": 0,
+    "vertices": 1670,
+    "triangles": 2879
+   },
+   {
+    "lod": 1,
+    "vertices": 579,
+    "triangles": 871
+   }
+  ],
+  "material": {
+   "roughness": 0.8,
+   "metallic": 0
+  }
+ },
  "cones": {
   "file": "traffic-cone.fcm",
   "source": "public/models/traffic-cone.glb",
@@ -18270,6 +18344,7 @@
   "traffic-short-pickup.fcm": "d2b9bf7fdd6fc679ebd44dae0ec8d19861604c965ef50011160b7f1dc8ffda55",
   "traffic-surf-wagon.fcm": "22d6e8c94e64c6a2786b45acf830a6a2ceacfc21836c5018274326cede3aba80",
   "traffic-utility-suv.fcm": "fa064a3be393ca92b7784f3c6bc0b7a8a543256e0d8fc0b922e9645ad21d86d3",
+  "figures.fcfig": "3d18c28179603edb98076e7c3d70b1032d3fba5686e85bda2115075a911a176e",
   "race-cell.fcm": "49d61ab26882055e202145eb86cf431c0ab41ca807686e0ae5183c5e164575a8",
   "race-gate.fcm": "6079940496c43441b51026169ff2944966729642f994ac56f46440fdab8fce21",
   "race-arrows.fcm": "81aaaf671a5c30f9e60090f850f6fb51a5af8d59ba088abae409a750d058f328",

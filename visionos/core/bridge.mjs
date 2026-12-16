@@ -52,15 +52,30 @@ export function createBridge(sliceText, options = {}) {
      * The people of the drive's pavements from the record visionos/tools/export-people.mjs wrote
      * (JSON text; '' for empty pavements): the game's promenade crowd as it stood when the game
      * loaded (drive-core.mjs populate). Call it once, before the drive: it starts the drive again.
-     * Returns how many people the pavements now have; throws if the record is not this drive's.
+     * `race` false keeps the pavements empty beside a race (left out: the people walk there too,
+     * as in the game). Returns how many people the pavements have; throws if the record is not
+     * this drive's.
      */
-    populate: (text) => core.populate(text ? String(text) : null).people,
+    populate: (text, race) => core.populate(text ? String(text) : null, { race: race === undefined || race === null ? true : Boolean(race) }).people,
     /**
      * Where everyone on the pavements stands and how fast each walks, as one number (the game's
      * own `crowdDigest`: every person's place and pace to the millimetre); 0 for empty pavements.
      * For the replay tests: two drives with the same number have the same crowd.
      */
     peopleDigest: () => (core.crowd ? crowdDigest(core.crowd) : 0),
+    /**
+     * The people as the app draws them, as JSON text ({ count, view: { lod0M, farM, caps }, clips:
+     * [{ name, fps, frames, duration }], walk: { mps, duration }, slots, shapes, palette, looks:
+     * [[shape, palette row, height, phase]] }; drive-core.mjs peopleInfo), or "null" for empty
+     * pavements.
+     */
+    people: () => JSON.stringify(core.peopleInfo()),
+    /**
+     * The people in sight after the last tick (drive-core.mjs peoplePacked): for each, the nearest
+     * first, their place in people().looks, the figure's tier (0 full, 1 light), the clip (0 walk,
+     * 1 idle, 2 talk), the speed that paces a walk, x, y, z of their feet and their heading.
+     */
+    peoplePoses: () => core.peoplePacked(),
     /**
      * The opening race from its grid: `rivals` of the game's field (0..7), `seed` its grid draw.
      * `kept`: what the device remembers between races, as JSON text ({ [key]: text }; the race's

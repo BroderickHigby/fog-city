@@ -11,6 +11,7 @@ final class FogCityVisionTests: XCTestCase {
     func testTheAppBundleCarriesTheGame() throws {
         XCTAssertNotNil(Bundle.main.url(forResource: "DriveCore", withExtension: "js"))
         XCTAssertNotNil(Bundle.main.url(forResource: "embarcadero.slice", withExtension: "json"))
+        XCTAssertNotNil(Bundle.main.url(forResource: "embarcadero.people", withExtension: "json"), "the game's promenade crowd")
         XCTAssertNotNil(Bundle.main.url(forResource: "MarinaSky", withExtension: "png"), "the game's baked sky")
         let manifest = try SceneManifest.load(scene.appendingPathComponent("scene.json"))
         for file in manifest.files.keys {
@@ -113,5 +114,44 @@ final class FogCityVisionTests: XCTestCase {
         let city = try builder.entity(for: FCMeshFile(contentsOf: scene.appendingPathComponent(manifest.city.file)), name: "city")
         XCTAssertEqual(city.children.count, manifest.city.chunks)
         print("visionOS built \(builder.stats.meshes) meshes, \(builder.stats.triangles) triangles, \(builder.stats.textures) textures")
+    }
+
+    /// The people on the pavements in the app: the drive takes the bundle's record of them, the
+    /// scene's figure file has every body shape they have, RealityKit makes a stored frame's mesh
+    /// at both levels of detail and a palette row's material, and those in sight are drawn.
+    @MainActor
+    func testThePeoplesFiguresBuildOnVisionOS() throws {
+        let record = try XCTUnwrap(Bundle.main.url(forResource: "embarcadero.people", withExtension: "json"))
+        let manifest = try SceneManifest.load(scene.appendingPathComponent("scene.json"))
+        let listed = try XCTUnwrap(manifest.people, "scene.json carries the people's figures")
+        let file = try FigureFile(contentsOf: scene.appendingPathComponent(listed.file))
+        let core = try DriveCore(bundleURL: Bundle.main.url(forResource: "DriveCore", withExtension: "js")!,
+                                 sliceURL: Bundle.main.url(forResource: "embarcadero.slice", withExtension: "json")!, traffic: true)
+        XCTAssertEqual(try core.populate(people: try String(contentsOf: record, encoding: .utf8)), 606)
+        let info = try XCTUnwrap(core.figures())
+        for shape in info.shapes {
+            for lod in 0..<file.header.lods.count { XCTAssertNotNil(file.shape(named: shape, lod: lod), "\(shape) at level \(lod)") }
+        }
+        let builder = FigureBuilder(file: file, roughness: listed.material.roughness, metallic: listed.material.metallic)
+        for lod in 0..<file.header.lods.count {
+            let mesh = try XCTUnwrap(builder.makeMesh(lod: lod, shape: 0, frame: 0), "level \(lod)")
+            XCTAssertGreaterThan(mesh.bounds.extents.y, 1.5, "a grown-up's height")
+            XCTAssertLessThan(abs(mesh.bounds.min.y), 0.06, "standing on the ground")
+        }
+        XCTAssertNotNil(builder.material(row: 0, colours: info.palette[0]), "a palette row as a material")
+        let figures = PeopleFigures(info: info, file: file, scene: listed) { _ in }
+        let inSight = core.peoplePoses()
+        XCTAssertGreaterThan(inSight.count, 20, "people stand round the Ferry Building at the start")
+        // (everyone in sight is drawn from the first frame; the frames their clips move on to are made a few a drawn frame)
+        figures.update(inSight, dt: 1.0 / 90)
+        XCTAssertEqual(figures.shown, inSight.count)
+        let first = figures.meshes
+        for _ in 0..<90 { figures.update(inSight, dt: 1.0 / 90) }
+        XCTAssertGreaterThan(figures.meshes, first, "a second on, their clips have moved to other frames")
+        XCTAssertEqual(figures.shown, inSight.count)
+        XCTAssertEqual(figures.root.children.filter(\.isEnabled).count, inSight.count)
+        figures.update([], dt: 1.0 / 90)
+        XCTAssertEqual(figures.shown, 0)
+        print("visionOS drew \(inSight.count) people from \(figures.meshes) figure frames (\(figures.triangles) triangles) in \(figures.materials) sets of colours")
     }
 }

@@ -41,6 +41,7 @@ import { readContactSynth } from './capture-contact-synth.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
 import { parkedFinish } from '../../waterfront/parked-detail.mjs';
 import { EV_BASES, FLEET_TIER_FILES } from '../../waterfront/fleet-tiers.mjs';
+import { bakeFigures, FIGURES_FILE, FIGURE_MATERIAL } from './game-figures.mjs';
 
 const root = new URL('../../', import.meta.url);
 export const SCENE_DIR = (id) => new URL(`visionos/FogCityVision/Resources/Scene/${id}/`, root);
@@ -1022,6 +1023,25 @@ export async function exportScene(id = 'embarcadero') {
     }
     trafficView = { cars: moving.cars.length, view: moving.view, models };
   }
+  // The people on the pavements (export-people.mjs writes who they are and how each looks): the
+  // game's humanoid figure for the body shapes they have, one mesh frame after another for the
+  // walk, idle and talk clips (game-figures.mjs bakeFigures). The game poses that figure in its
+  // vertex shader from animation textures; RealityKit has no custom vertex shaders on visionOS,
+  // so the app shows the frame a person's clip is at. Who is in sight, in which tier and clip, is
+  // the drive's (peoplePacked).
+  let peopleView = null;
+  const peopleFile = new URL(`visionos/FogCityVision/Resources/${id}.people.json`, root);
+  const figures = existsSync(peopleFile) ? JSON.parse(readFileSync(peopleFile, 'utf8')).figures : null;
+  if (figures) {
+    const baked = await bakeFigures(figures.shapes);
+    files.set(FIGURES_FILE, baked.file);
+    peopleView = {
+      file: FIGURES_FILE, sources: figures.sources, model: baked.header.model, shapes: figures.shapes, slots: figures.slots,
+      clips: baked.header.clips, frames: baked.header.frames,
+      lods: baked.header.lods.map((l) => ({ lod: l.lod, vertices: l.vertices, triangles: l.triangles })),
+      material: FIGURE_MATERIAL,
+    };
+  }
   // The race's NOS bottles and the gate at its line
   let raceView = null;
   if (slice.race) {
@@ -1117,6 +1137,7 @@ export async function exportScene(id = 'embarcadero') {
     parked,
     kerb: kerbView,
     traffic: trafficView,
+    people: peopleView,
     cones,
     race: raceView,
     files: hashes,

@@ -473,7 +473,9 @@ test('the street\'s furnishings are still stood, struck, thrown and drawn as the
   assert.ok(kit.includes('return min(rest, rate * age + gather * age * age)'));
   // -- the app: the record goes to the core whole, before the drive is set up; a knocked thing is placed as the game's pose says
   const session = read('visionos/FogCityVision/Sources/DriveSession.swift');
-  assert.ok(session.includes('if let street { core.furnish(scenery: street) }\n                let loop = DriveLoop(core: core, slice: slice, eye: eye, plan: plan, kept: kept)'));
+  // (and so are the people: both start the drive again, so both come before the loop is made)
+  const setUp = ['if let street { core.furnish(scenery: street) }', 'let took = (try? core.populate(people: walkers, inRace: racePeople)) ?? 0', 'let loop = DriveLoop(core: core, slice: slice, eye: eye, plan: plan, kept: kept)'].map((line) => session.indexOf(line));
+  assert.ok(setUp[0] > 0 && setUp[1] > setUp[0] && setUp[2] > setUp[1] && setUp[2] - setUp[0] < 900, `DriveSession's set-up of the core: ${setUp.join(' ')}`);
   assert.ok(session.includes('e.position = SIMD3(Float(x), Float(y), Float(z))'));
   assert.ok(session.includes('simd_quatf(angle: tilt, axis: simd_normalize(axis))'));
   assert.ok(read('visionos/core/bridge.mjs').includes("furnish: (text) => { const n = core.furnish(String(text ?? '')); return n.lamps + n.stones + n.knockables; },"));
@@ -1145,7 +1147,7 @@ test('the people on the pavements are still made, stepped, given way to and told
   assert.ok(core.includes('const crossing = () => crowd?.crossing ?? NO_ONE;'));
   assert.ok(core.includes('const moving = crossing();'));
   // -- a new drive: the state made anew, with the drive's own traffic for the crowd to watch
-  assert.ok(core.includes('crowd = people ? people.fresh(traffic?.vehicles ?? []) : null;'));
+  assert.ok(core.includes('crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;'));
   assert.ok(squash(main).includes('roadside: street, traffic: traffic.vehicles, curbTop,'));
   // -- the car is never stopped by a walker: only the player on foot meets them (main.js createOnFoot's lookup)
   const near = main.slice(main.indexOf('function nearbyObjects(point, onFoot = false) {'), main.indexOf('let strays = [];'));
@@ -1155,4 +1157,85 @@ test('the people on the pavements are still made, stepped, given way to and told
   // -- the wait the cab's frame carries
   const { WAITS } = await import('../core/drive-core.mjs');
   assert.deepEqual({ ...WAITS }, { signal: 1, stop: 2, traffic: 3, crosswalk: 4 });
+});
+
+test('the people\'s figures are still picked, listed, paced, placed and coloured as promenade/view.js and the humanoid figure\'s own code do', async () => {
+  const view = read('waterfront/promenade/view.js'), core = read('visionos/core/drive-core.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const has = (text, line, what = line) => assert.ok(squash(text).includes(squash(line)), what.slice(0, 120));
+  // -- each one's look: the lines visionos/tools/game-figures.mjs follows (view.js keeps lookOf in its page code)
+  const { VIEW_LINES, FIGURE_CLIPS, FIGURE_MATERIAL, figureMeta } = await import('../tools/game-figures.mjs');
+  for (const line of VIEW_LINES) has(view, line);
+  // -- who is listed, the nearest first, and which figure each gets
+  const { PEOPLE_VIEW, PEOPLE_CLIPS, PEOPLE_MOVING, PEOPLE_JOG, PEOPLE_ROW } = await import('../core/drive-core.mjs');
+  has(view, 'export const LOD0_M=70,FAR_M=175;');
+  has(view, 'const LOD0_CAP=56,LOD1_CAP=170;');
+  assert.deepEqual(JSON.parse(JSON.stringify(PEOPLE_VIEW)), { lod0M: 70, farM: 175, caps: [56, 170] });
+  has(view, 'for(const w of people)if(!w.onFare&&Math.abs(w.x-cx)<FAR_M&&Math.abs(w.z-cz)<FAR_M)consider(w);');
+  has(view, 'const dx=w.x-cx,dz=w.z-cz,d=Math.hypot(dx,dz);if(d>FAR_M)return;');
+  has(view, 'list.sort((a,b)=>(a.w===pas?-1:b.w===pas?1:0)||a.d-b.d||a.w.id-b.w.id);');
+  has(view, 'const look=lookOf(w),mesh=d<LOD0_M&&n0<LOD0_CAP?lod0:n1<LOD1_CAP?lod1:null;\n      if(!mesh)continue;\n      const i=mesh===lod0?n0++:n1++;');
+  has(core, 'if (w.onFare || !(Math.abs(w.x - cx) < far) || !(Math.abs(w.z - cz) < far)) return;');
+  has(core, 'const d = Math.hypot(w.x - cx, w.z - cz);\n      if (d > far) return;');
+  has(core, 'list.sort((a, b) => a.d - b.d || a.w.id - b.w.id);');
+  has(core, 'const tier = d < PEOPLE_VIEW.lod0M && n0 < PEOPLE_VIEW.caps[0] ? 0 : n1 < PEOPLE_VIEW.caps[1] ? 1 : -1;\n      if (tier < 0) continue;\n      if (tier === 0) n0++; else n1++;');
+  // -- where each is drawn: on the surface, a hop up and a leap aside as the view draws them
+  has(view, 'const y=(w.y??surface(w.x,w.z,w.base))+(w.dodge?.hop??0);');
+  has(view, 'leapDrawOffset(w.dodge,0,offset);\n      const x=w.x+offset.x,z=w.z+offset.z;');
+  has(core, 'else { y = crowd.surface(w.x, w.z, w.base); stood[index] = { x: w.x, z: w.z, base: w.base, y }; }');
+  has(core, 'leapDrawOffset(w.dodge, 0, leap);');
+  has(core, 'w.x + leap.x, y + (w.dodge?.hop ?? 0), w.z + leap.z, w.heading);');
+  has(core, "import { leapDrawOffset } from '../../src/render/human-motion.ts';", 'the game\'s own leap offset');
+  // -- what each plays and at what pace
+  has(view, 'const speed=w.dodge?Math.hypot(w.dodge.vx,w.dodge.vz):w.groundSpeed??w.v??0;');
+  has(view, 'const moving=speed>.2;\n      const clip=moving?walk:w.chat?talk:idle;\n      const startTime=moving?time-stepStride(look,w.jog&&speed>=1.85?speed*.6:speed,dt,walkMps,walkDuration):-look.phase;');
+  has(core, 'const speed = w.dodge ? Math.hypot(w.dodge.vx, w.dodge.vz) : w.groundSpeed ?? w.v ?? 0;\n      const moving = speed > PEOPLE_MOVING;');
+  has(core, 'out.push(index, tier, moving ? PEOPLE_CLIPS.walk : w.chat ? PEOPLE_CLIPS.talk : PEOPLE_CLIPS.idle,\n        moving ? (w.jog && speed >= PEOPLE_JOG.from ? speed * PEOPLE_JOG.share : speed) : 0,');
+  assert.equal(PEOPLE_MOVING, 0.2);
+  assert.deepEqual({ ...PEOPLE_JOG }, { from: 1.85, share: 0.6 });
+  assert.deepEqual(FIGURE_CLIPS.map((name) => PEOPLE_CLIPS[name]), [0, 1, 2], 'the clips in the order the figure file stores them');
+  assert.deepEqual([...PEOPLE_ROW], ['index', 'tier', 'clip', 'speed', 'x', 'y', 'z', 'heading']);
+  // (the clips the view plays on these figures all come round again: the kit's frame rule is the looping one)
+  const figure = figureMeta();
+  for (const name of FIGURE_CLIPS) assert.equal(figure.clip(name).loop, true, name);
+  // -- the walk's pace and a clip's frame, mirrored in Swift (FigureGait, FigureClock)
+  const swift = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/People.swift');
+  has(read('waterfront/promenade/gait.mjs'), 'export function stepStride(look, speed, dt, walkMps, duration) {\n  const rate = Math.min(2.2, speed / (walkMps * look.height));\n  look.stride = ((look.stride ?? look.phase) + dt * rate) % duration;\n  return look.stride;\n}');
+  has(swift, 'public static let topRate = 2.2');
+  has(swift, 'let rate = min(topRate, speed / (walk.mps * height))\n        return (stride + dt * rate).truncatingRemainder(dividingBy: walk.duration)');
+  has(swift, 'strides = looks.map { $0?.phase ?? 0 }', 'a stride starts at the look\'s phase');
+  has(read('assets/blender/runtime/humanoid-vat.ts'), 'const n = clip.frameCount;\n  const elapsed = Math.max(timeS, 0) * clip.fps;\n  const f = clip.loop ? elapsed % n : Math.min(elapsed, n - 1);\n  const i0 = Math.floor(f);\n  const i1 = clip.loop ? (i0 + 1) % n : Math.min(i0 + 1, n - 1);\n  return { f0: clip.startFrame + i0, f1: clip.startFrame + i1, t: f - i0 };');
+  has(swift, 'let elapsed = max(time, 0) * fps\n        let f = elapsed.truncatingRemainder(dividingBy: Double(count))\n        let i0 = min(max(Int(f.rounded(.down)), 0), count - 1)\n        return (i0, (i0 + 1) % count, f - Double(i0))');
+  // (view.js: `time+=dt` a drawn frame; a walker's clip time is their stride, anyone else's the view's time from their phase)
+  has(view, 'time+=dt;\n    for(const v of vats)v.vat.uniforms.vatTime.value=time;');
+  has(swift, 'self.dt = step\n        time += step');
+  has(swift, 'return FigureGait.nearest(of: clip.frames, fps: clip.fps, at: next)');
+  has(swift, 'return FigureGait.nearest(of: clip.frames, fps: clip.fps, at: time + look.phase)');
+  // -- placed and scaled as the view's instance matrix, on a shadow where the view draws one
+  has(view, 'o3.position.set(x,y,z);o3.rotation.set(0,-w.heading,0);o3.scale.setScalar(look.height);o3.updateMatrix();mesh.setMatrixAt(i,o3.matrix);\n      if(mesh===lod0)shadows.add(x,y,z,w.heading,.6,.48);');
+  has(swift, 'let turn = simd_quatf(angle: Float(-heading), axis: SIMD3<Float>(0, 1, 0))');
+  const app = read('visionos/FogCityVision/Sources/PeopleFigures.swift');
+  has(app, 'drawn.entity.transform = Transform(matrix: person.matrix(height: look.height))');
+  has(app, 'drawn.entity.components.set(GroundingShadowComponent(castsShadow: person.tier == 0))');
+  // -- the figure's finish and its colours: a palette row read unblended, a texel a slot, sRGB
+  const three = read('assets/blender/runtime/humanoid-vat-three.ts');
+  has(three, 'const material = new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0 });');
+  assert.deepEqual({ ...FIGURE_MATERIAL }, { roughness: 0.8, metallic: 0 });
+  has(three, 'const pal = nearest(new THREE.DataTexture(pdata, meta.slots.length, palette.rows.length, THREE.RGBAFormat, THREE.UnsignedByteType));\n  pal.colorSpace = THREE.SRGBColorSpace;');
+  has(three, 't.magFilter = THREE.NearestFilter;\n  t.minFilter = THREE.NearestFilter;\n  t.generateMipmaps = false;');
+  const kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/FCMeshRealityKit.swift');
+  const builder = kit.slice(kit.indexOf('public final class FigureBuilder {'));
+  assert.ok(builder.length > 2000, 'FigureBuilder');
+  has(builder, 'let resource = try? TextureResource(image: image, options: .init(semantic: .color))');
+  has(builder, 'space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),');
+  has(builder, 'sampler.minFilter = .nearest\n        sampler.magFilter = .nearest\n        sampler.mipFilter = .notMipmapped');
+  has(swift, 'return slots(lod: lod).map { SIMD2<Float>((Float($0) + 0.5) / wide, 0.5) }', 'a vertex reads the middle of its slot\'s texel');
+  // -- the people are handed to the drive only with their figures, and not beside a race unless asked
+  const session = read('visionos/FogCityVision/Sources/DriveSession.swift');
+  has(session, 'let took = (try? core.populate(people: walkers, inRace: racePeople)) ?? 0');
+  has(session, 'if took > 0, shapes.isEmpty || !drawable.isSuperset(of: shapes) { _ = try? core.populate(people: "") }');
+  has(session, 'people?.update(out.people, dt: running ? dt : 0)');
+  has(core, 'function reset(view = true, racing = false) {');
+  has(session, 'let walkers = crowd, racePeople = model.racePeople');
+  has(read('visionos/FogCityVision/Sources/AppModel.swift'), 'let racePeople = UserDefaults.standard.bool(forKey: "racePeople")');
 });

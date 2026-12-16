@@ -62,9 +62,10 @@ import { makeCar } from '../../src/sim/car.ts';
 import { restoreWorld, checkSlice } from './slice-world.mjs';
 import { restoreTraffic } from './slice-traffic.mjs';
 import { restorePeople } from './people.mjs';
+import { leapDrawOffset } from '../../src/render/human-motion.ts';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 
-export const CORE_VERSION = 12;
+export const CORE_VERSION = 13;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -301,6 +302,27 @@ export const TRAFFIC_LAMPS = Object.freeze({ material: 'light_taillight', tail: 
  * its pose in POSE_FIELDS order.
  */
 export const TRAFFIC_HEAD = 3;
+/**
+ * The people on the pavements as the web game's view draws them past its few skinned bodies
+ * (waterfront/promenade/view.js, mirrored under a drift guard): the humanoid figure in full within
+ * `lod0M` of the eye and the light one out to `farM`, at most `caps` of each at once
+ * (`LOD0_M=70,FAR_M=175` and `LOD0_CAP=56,LOD1_CAP=170`), the nearest first.
+ */
+export const PEOPLE_VIEW = Object.freeze({ lod0M: 70, farM: 175, caps: Object.freeze([56, 170]) });
+/** The clip a figure plays, as view.js picks it: walking above PEOPLE_MOVING m/s, else talking in a chat, else standing. */
+export const PEOPLE_CLIPS = Object.freeze({ walk: 0, idle: 1, talk: 2 });
+export const PEOPLE_MOVING = 0.2;
+/**
+ * A jogger's walk is paced by this share of its speed from `from` m/s up (view.js:
+ * `stepStride(look,w.jog&&speed>=1.85?speed*.6:speed,dt,walkMps,walkDuration)`).
+ */
+export const PEOPLE_JOG = Object.freeze({ from: 1.85, share: 0.6 });
+/**
+ * A person in peoplePacked(): their place in peopleInfo().looks, the tier (0 full, 1 light), the
+ * clip (PEOPLE_CLIPS), the speed that paces a walk (m/s; 0 standing), where their feet are and
+ * the way they face (a compass heading).
+ */
+export const PEOPLE_ROW = Object.freeze(['index', 'tier', 'clip', 'speed', 'x', 'y', 'z', 'heading']);
 const NO_RACE = Object.freeze({ racePhase: RACE_PHASES.none, goIn: -1, chimes: 0, raceClock: 0, place: 0, fieldSize: 0, gapAhead: -1, gapBehind: -1,
   boost: 0, pips: 0, boostFiring: 0, drifting: 0, slip: 0, gate: 0, cellsReady: 0, rewardCents: 0, raceGrace: 0, nextArrow: -1, arrowsOn: 0 });
 /** Flat pavement under every wheel (the game's headless race: race/field-race.mjs ROAD). */
@@ -493,6 +515,8 @@ export function createDriveCore(source, options = {}) {
   // called the pavements are empty, and a drive without it is as it was. A test's whole city may
   // bring the game's own crowd instead (context.people: { fresh(traffic), before(car) }).
   let people = context?.people ?? null, crowd = null;
+  // (populate's `race`: whether the people are on the pavements beside a race too)
+  let peopleRace = true;
   const NO_ONE = Object.freeze([]);
   /** Who is crossing the street now, as the crowd's last tick left them (main.js movingPeople: `promenade.state.crossing`). */
   const crossing = () => crowd?.crossing ?? NO_ONE;
@@ -500,11 +524,74 @@ export function createDriveCore(source, options = {}) {
    * The people of the drive's pavements: `given` is the record visionos/tools/export-people.mjs
    * wrote (an object or JSON text), or null for empty pavements. Starts the drive again as reset()
    * does. Returns how many people and pavements it took; throws if the record is not this drive's.
+   * `race: false` keeps the pavements empty beside a race (startRace), for a device whose race
+   * tick has no time for them; the web game walks them beside its race, and so does the default.
+   * The race's cars drive the same either way: no car is stopped by a walker, and the race's
+   * street has no traffic to give way to one.
    */
-  function populate(given) {
+  function populate(given, { race: beside = true } = {}) {
     people = given == null ? null : restorePeople(given, { slice, world, route, curbs, whole: Boolean(context) });
+    peopleRace = Boolean(beside);
     if (car) reset();
     return { people: crowd?.people.length ?? 0, tracks: crowd?.tracks.length ?? 0 };
+  }
+
+  /**
+   * The people as the app draws them: { count, view: PEOPLE_VIEW, clips, walk: { mps, duration },
+   * shapes: the body shapes in use (the scene's figure file has their frames), palette: the palette
+   * rows in use (ten sRGB colours each, a slot of the figure each), looks: a row [shape, palette
+   * row, height, phase] a person, as the game's view picks them (the record's `figures`) }, or null
+   * for empty pavements and for people without figures.
+   */
+  function peopleInfo() {
+    const figures = people?.record?.figures;
+    if (!figures) return null;
+    return { count: people.record.count, view: PEOPLE_VIEW, clips: figures.clips, walk: figures.walk, slots: figures.slots, shapes: figures.shapes, palette: figures.palette, looks: figures.looks };
+  }
+  // A walker's height off the surface is asked again only when they have moved (the view asks it
+  // of everyone it draws every frame; most people within sight stand, sit out of reach of the
+  // crowd's step, or have not moved since).
+  let stood = [];
+  const leap = { x: 0, z: 0 };
+  /**
+   * The people in sight after the last tick, as the game's view lists them for its figures
+   * (view.js render, mirrored under a drift guard): everyone within PEOPLE_VIEW.farM of the cab,
+   * the nearest first, the full figure for those within lod0M while its cap lasts and the light
+   * one for the rest while its cap lasts; each where the view draws them (on the surface, a leap
+   * out of the cab's way drawn as a shove aside) with the clip and pace it gives them. Rows of
+   * PEOPLE_ROW, one person after another. The view keeps to those its camera sees; a headset has
+   * no one way it looks, so the list is all round the cab.
+   */
+  function peoplePacked() {
+    const out = [];
+    if (!crowd) return out;
+    const cx = car.x, cz = car.z, far = PEOPLE_VIEW.farM, list = [];
+    crowd.people.forEach((w, index) => {
+      if (w.onFare || !(Math.abs(w.x - cx) < far) || !(Math.abs(w.z - cz) < far)) return;
+      const d = Math.hypot(w.x - cx, w.z - cz);
+      if (d > far) return;
+      list.push({ w, d, index });
+    });
+    list.sort((a, b) => a.d - b.d || a.w.id - b.w.id);
+    let n0 = 0, n1 = 0;
+    for (const { w, d, index } of list) {
+      const tier = d < PEOPLE_VIEW.lod0M && n0 < PEOPLE_VIEW.caps[0] ? 0 : n1 < PEOPLE_VIEW.caps[1] ? 1 : -1;
+      if (tier < 0) continue;
+      if (tier === 0) n0++; else n1++;
+      let y = w.y;
+      if (y === undefined || y === null) {
+        const was = stood[index];
+        if (was && was.x === w.x && was.z === w.z && was.base === w.base) y = was.y;
+        else { y = crowd.surface(w.x, w.z, w.base); stood[index] = { x: w.x, z: w.z, base: w.base, y }; }
+      }
+      leapDrawOffset(w.dodge, 0, leap);
+      const speed = w.dodge ? Math.hypot(w.dodge.vx, w.dodge.vz) : w.groundSpeed ?? w.v ?? 0;
+      const moving = speed > PEOPLE_MOVING;
+      out.push(index, tier, moving ? PEOPLE_CLIPS.walk : w.chat ? PEOPLE_CLIPS.talk : PEOPLE_CLIPS.idle,
+        moving ? (w.jog && speed >= PEOPLE_JOG.from ? speed * PEOPLE_JOG.share : speed) : 0,
+        w.x + leap.x, y + (w.dodge?.hop ?? 0), w.z + leap.z, w.heading);
+    }
+    return out.map((n) => finite(n));
   }
 
   // The neighbourhood's kerb cars (KERB), as furnish() was given them: `kerbHomes` where each was
@@ -837,7 +924,7 @@ export function createDriveCore(source, options = {}) {
     guideReset();
   }
 
-  function reset(view = true) {
+  function reset(view = true, racing = false) {
     // (a race left before its end gives the street its cars back, as race/index.js does at its end)
     race?.restoreCourse();
     race = null;
@@ -859,7 +946,8 @@ export function createDriveCore(source, options = {}) {
     traffic?.reset();
     standLamps();
     // (and the people stand where they stood when the game loaded: the crowd's state made anew)
-    crowd = people ? people.fresh(traffic?.vehicles ?? []) : null;
+    crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;
+    stood = [];
     // (and the neighbourhood's kerb cars; index.js keepOut)
     kept = keepOutLookup([]);
     life?.keepOut([]);
@@ -907,7 +995,7 @@ export function createDriveCore(source, options = {}) {
    */
   function startRace(raceOptions = {}) {
     if (!slice.race) throw Error('this slice has no race');
-    reset(false);
+    reset(false, true);
     race = createRaceSession({
       def: slice.race, route, world, ground, tireHeight: tyre, harness,
       feel: harness ? null : (c, springs) => surface.sample(c, springs, curbs.contact),
@@ -1349,7 +1437,7 @@ export function createDriveCore(source, options = {}) {
       people: crowd?.people.length ?? 0,
     }),
     world, route, curbs, surface, tireHeight, ground,
-    reset: () => reset(), furnish, populate, parkedInfo, kerbInfo, startRace, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, frame, packed, takeEvents,
+    reset: () => reset(), furnish, populate, peopleInfo, peoplePacked, parkedInfo, kerbInfo, startRace, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, frame, packed, takeEvents,
     /** The running race: its course, grid, rivals and cells (race-session.mjs info), or null in a free drive. */
     raceInfo: () => (race ? race.info() : null),
     /** The race HUD's lines as the game words them (race-session.mjs text), or null in a free drive. */

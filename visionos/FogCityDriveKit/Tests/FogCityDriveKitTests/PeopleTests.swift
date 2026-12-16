@@ -19,6 +19,12 @@ final class PeopleTests: XCTestCase {
             var crosswalkTicks: Int
             var apartAt: Int
         }
+        /// The people in sight as the app is told them (DriveCore.peoplePoses(), rows of `row`)
+        /// after a tick; -1: before the first.
+        struct Sight: Decodable {
+            var tick: Int
+            var rows: [Double]
+        }
         var fields: [String]
         var every: Int
         var ticks: Int
@@ -30,6 +36,8 @@ final class PeopleTests: XCTestCase {
         var final: [Double]
         var finalDigest: UInt32
         var met: Met
+        var row: [String]?
+        var sight: [Sight]?
     }
 
     /// Assisted driving at the middle pace, as the reference drives.
@@ -55,6 +63,18 @@ final class PeopleTests: XCTestCase {
     static func crossingCount(_ core: DriveCore) -> Int {
         guard let crowd = core.bridge.objectForKeyedSubscript("core")?.objectForKeyedSubscript("crowd"), crowd.isObject else { return 0 }
         return Int(crowd.objectForKeyedSubscript("crossing")?.objectForKeyedSubscript("length")?.toInt32() ?? 0)
+    }
+
+    /// Two lists of people in sight are the same people in the same tiers and clips, each within
+    /// a thousandth of a millimetre of where the other has them (a long drive's last-bit differences
+    /// between the two engines' Math are let by, as for the cab's frames).
+    static func alike(_ a: [PersonInSight], _ b: [PersonInSight]) -> Bool {
+        guard a.count == b.count else { return false }
+        for (x, y) in zip(a, b) {
+            guard x.index == y.index, x.tier == y.tier, x.clip == y.clip else { return false }
+            guard abs(x.speed - y.speed) < 1e-6, abs(x.heading - y.heading) < 1e-6, simd_length(x.position - y.position) < 1e-6 else { return false }
+        }
+        return true
     }
 
     func testThePeopleAreTheGamesCrowdAsItStoodWhenTheGameLoaded() throws {
@@ -104,7 +124,7 @@ final class PeopleTests: XCTestCase {
         XCTAssertEqual(quiet.call, ref.call, "the traffic's reference drive, with people")
         XCTAssertEqual(quiet.every, ref.every)
         XCTAssertTrue(ref.met.apartAt > quiet.ticks && ref.met.apartAt < ref.ticks, "the reference meets someone, past the end of the traffic's reference")
-        var sample = 0, quietSamples = 0
+        var sample = 0, quietSamples = 0, sightings = 0, sightingsToTheBit = 0
         var firstDivergence: Int?
         var worstEarly = 0.0, worstPosition = 0.0
         var crossingTicks = 0, mostCrossing = 0, signalTicks = 0, crosswalkTicks = 0
@@ -130,8 +150,15 @@ final class PeopleTests: XCTestCase {
                 }
                 sample += 1
             }
+            // (those in sight, as the app is told them: the same people in the same tiers and clips, where Node has them)
+            if firstDivergence == nil, let kept = ref.sight?.first(where: { $0.tick == tick }) {
+                let want = PeoplePoses.people(packed: kept.rows), got = core.peoplePoses()
+                XCTAssertTrue(Self.alike(got, want), "tick \(tick): the people in sight")
+                if got == want { sightingsToTheBit += 1 }
+                sightings += 1
+            }
         }
-        print("JSC people replay: \(ref.ticks) ticks with \(core.people) people; first divergence at tick \(firstDivergence.map(String.init) ?? "none"); worst position error \(worstPosition) m (first 10 s: \(worstEarly) m); someone crossing on \(crossingTicks) ticks, \(mostCrossing) at most (Node: \(ref.met.crossingTicks), \(ref.met.mostCrossing)); at a red light for \(signalTicks) ticks (Node: \(ref.met.signalTicks))")
+        print("JSC people replay: \(ref.ticks) ticks with \(core.people) people; first divergence at tick \(firstDivergence.map(String.init) ?? "none"); those in sight compared at \(sightings) ticks (\(sightingsToTheBit) of them equal to the last bit); worst position error \(worstPosition) m (first 10 s: \(worstEarly) m); someone crossing on \(crossingTicks) ticks, \(mostCrossing) at most (Node: \(ref.met.crossingTicks), \(ref.met.mostCrossing)); at a red light for \(signalTicks) ticks (Node: \(ref.met.signalTicks))")
         XCTAssertEqual(sample, ref.frames.count)
         XCTAssertLessThan(worstEarly, 1e-6, "the first ten seconds drive the same under JavaScriptCore")
         XCTAssertGreaterThan(crossingTicks, 600, "people cross the street along the way")
@@ -255,6 +282,7 @@ final class PeopleTests: XCTestCase {
                 _ = core.pose(alpha: 0.5, dt: 1.0 / 90.0)
                 if rivals { _ = core.rivalPoses(alpha: 0.5) }
                 _ = core.trafficPoses()
+                _ = core.peoplePoses()
                 _ = core.takeEvents()
                 times.append(Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6)
             }
