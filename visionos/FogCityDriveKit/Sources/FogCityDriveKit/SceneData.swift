@@ -768,6 +768,36 @@ public struct SceneManifest: Decodable {
         public var look: Look?
     }
     public var rider: Rider?
+    /// The people nearest the cab as the game's skinned crowd bodies (export-scene.mjs
+    /// exportNearBodies: waterfront/promenade/view.js's near tier). The bodies are the riders'
+    /// (`node` of each `file`, skinned by `skin`), the clips' keyframes are `file` (NearClipFile)
+    /// and `core` is the record the drive core takes (DriveCore.nearPeople). Nil in a scene
+    /// exported before them, or without people.
+    public struct NearBodies: Decodable {
+        public struct Body: Decodable {
+            public var file: String
+            public var skin: String
+            public var source: String
+        }
+        public struct Feet: Decodable {
+            /// HumanFeet's CLEARANCE_M and MAX_CORRECTION_M.
+            public var clearance: Double
+            public var most: Double
+        }
+        public var source: String
+        public var file: String
+        public var core: String
+        public var node: String
+        /// view.js's NEAR_CAP, NEAR_M and NEAR_KEEP_M.
+        public var cap: Int
+        public var nearM: Double
+        public var keepM: Double
+        public var feet: Feet
+        public var bodies: [Body]
+        public var tracks: Int
+        public var keys: Int
+    }
+    public var nearBodies: NearBodies?
     /// The side streets' kerbs (export-scene.mjs exportSideCurbs): one node a chunk of the game's
     /// stream with strips (waterfront/neighborhood-curbs.mjs, `chunkM` squares), named by the game's
     /// key "cx,cz", for every chunk the stream can put up while the cab is near the course (within

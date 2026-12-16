@@ -119,6 +119,10 @@ final class AppModel {
     /// The fare's rider slowly looks about while seated, as the game's does (the body skinned, its
     /// head turned each frame); -riderLooks NO holds their first seated frame's pose.
     let riderLooks = UserDefaults.standard.object(forKey: "riderLooks") == nil || UserDefaults.standard.bool(forKey: "riderLooks")
+    /// The people nearest the cab are the game's skinned crowd bodies, their clips played as its
+    /// PlayerBodies plays them (view.js's near tier: fourteen within 64 m); -nearPeople NO draws
+    /// them as figures, as everyone further off is drawn.
+    let nearPeople = UserDefaults.standard.object(forKey: "nearPeople") == nil || UserDefaults.standard.bool(forKey: "nearPeople")
     /// The opening race's fans cheer along the kerbs (the web game's own cast, embarcadero.fans.json);
     /// -fans NO leaves the kerbs empty, to compare what they cost on the headset.
     let fans = UserDefaults.standard.object(forKey: "fans") == nil || UserDefaults.standard.bool(forKey: "fans")

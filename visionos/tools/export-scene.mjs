@@ -65,6 +65,10 @@ import { gameBoats, BOATS_FILE } from './game-boats.mjs';
 import { gameAirTaxis, AIR_TAXIS_FILE, AIR_TAXIS_MODEL_FILE } from './game-air-taxis.mjs';
 import { BOAT_KINDS, DOCKED_LANE } from '../core/boats.mjs';
 import { gamePublicArt, PUBLIC_ART_FILE, LOOP_GALLERY_FILE } from './game-public-art.mjs';
+import { gameNearBodies, nearCore, writeNearClips, readNearClips, NEAR_CLIPS_FILE, NEAR_CORE_FILE } from './game-near-bodies.mjs';
+import { FEET } from './near-pose.mjs';
+import { readSkin } from './fcskin.mjs';
+import { NEAR_VIEW } from '../core/near-bodies.mjs';
 
 const root = new URL('../../', import.meta.url);
 export const SCENE_DIR = (id) => new URL(`visionos/FogCityVision/Resources/Scene/${id}/`, root);
@@ -1668,6 +1672,45 @@ async function exportRiders(cabin, residents, riders) {
   const byLook = Array.from({ length: residents + riders }, (_, i) => RIDER_FILES.indexOf(riderFileFor(i < residents ? i : FARE_RIDER_IDS.from + (i - residents))));
   return { files, view: { source: 'waterfront/occupants', seat: seated.seat, node: 'rider', bodies, byLook, look: seated.look, streetcar: { source: 'waterfront/streetcar/cabin/pose.mjs', nodes: CABIN_RIDER_NODES } } };
 }
+/**
+ * The people nearest the cab as the game draws those nearest its camera (waterfront/promenade/
+ * view.js: CrowdHumans' skinned bodies, RIDER_FILES, posed by PlayerBodies' mixer): the bodies are
+ * the ones the fare's riders wear (exportRiders' files, node `rider`, and their skins: the same
+ * triangles, materials and bones as the game's crowd body), their clips' keyframes are
+ * NEAR_CLIPS_FILE (game-near-bodies.mjs writeNearClips) and what the drive core needs to run the
+ * game's own choice of clips is NEAR_CORE_FILE (nearCore). `files`: the riders' files, to check
+ * each skin's bones against the clips file's body.
+ */
+async function exportNearBodies(rider, riderFiles) {
+  const near = await gameNearBodies();
+  if (near.files.join() !== RIDER_FILES.join()) throw new Error('the near bodies are not the riders\' bodies');
+  const clips = writeNearClips(near);
+  const { header } = readNearClips(clips);
+  for (const [i, b] of rider.bodies.entries()) {
+    const body = header.bodies[i];
+    if ('public/' + body.file !== b.source) throw new Error(`the near clips' body ${i} is ${body.file}, the riders' ${b.source}`);
+    const skin = readSkin(riderFiles.get(b.skin));
+    const bones = body.skeleton.map((g) => header.bones[g]);
+    if (skin.header.joints.map((j) => j.name).join() !== bones.join()) throw new Error(`${b.skin}: its joints are not the near clips' bones of ${body.file}`);
+    if (skin.header.joints.some((j, k) => j.parent !== body.parents[k])) throw new Error(`${b.skin}: its joints hang otherwise than ${body.file}'s bones`);
+    // (the app draws the body at the root, lifted: the game's content has no turn, scale or offset of its own)
+    const { t, r, s } = body.content;
+    if (t.some((v) => v !== 0) || r.join() !== '0,0,0,1' || s.join() !== '1,1,1') throw new Error(`${body.file}: its scene is moved within the body`);
+  }
+  const core = Buffer.from(JSON.stringify(nearCore(near)) + '\n');
+  return {
+    files: new Map([[NEAR_CLIPS_FILE, clips], [NEAR_CORE_FILE, core]]),
+    view: {
+      source: 'waterfront/promenade/view.js, src/render/crowd-humans.ts, src/render/player-body.ts, src/render/human-feet.ts',
+      file: NEAR_CLIPS_FILE, core: NEAR_CORE_FILE, node: rider.node,
+      cap: NEAR_VIEW.cap, nearM: NEAR_VIEW.nearM, keepM: NEAR_VIEW.keepM,
+      feet: { clearance: FEET.clearance, most: FEET.most },
+      bodies: rider.bodies.map((b) => ({ file: b.file, skin: b.skin, source: b.source })),
+      tracks: header.tracks, keys: header.keys,
+    },
+  };
+}
+
 /** The nodes of a rider body's file that the F line's cabin draws (export-scene exportRiders). */
 export const CABIN_RIDER_NODES = Object.freeze({ seated: 'streetcar-seated', standing: 'streetcar-standing' });
 
@@ -2154,6 +2197,9 @@ export async function exportScene(id = 'embarcadero') {
   // rider has is the drive's (the frame's riderLook)
   const seatedRider = await exportRiders(cabNode.extras.cabin, figures ? JSON.parse(readFileSync(peopleFile, 'utf8')).count : 0, figures?.riders?.length ?? 0);
   for (const [name, bytes] of seatedRider.files) files.set(name, bytes);
+  // The people nearest the cab as the game's skinned bodies (view.js's near tier), in the riders' bodies
+  const nearBodies = figures ? await exportNearBodies(seatedRider.view, seatedRider.files) : null;
+  for (const [name, bytes] of nearBodies?.files ?? []) files.set(name, bytes);
   // Street props (the core's obstacles, which it may topple) on the game's ground
   const world = restoreWorld(slice);
   const props = slice.props.map((p) => ({ id: p.id, kind: p.kind, x: p.x, y: round(meshGroundHeight(world, p.x, p.z) ?? 0, 3), z: p.z, ...(p.height ? { height: p.height } : {}) }));
@@ -2200,6 +2246,7 @@ export async function exportScene(id = 'embarcadero') {
     fare: fareMarks.view,
     streetcars: streetcar.view,
     rider: seatedRider.view,
+    ...(nearBodies ? { nearBodies: nearBodies.view } : {}),
     waterSplash: waterSplash.view,
     race: raceView,
     files: hashes,

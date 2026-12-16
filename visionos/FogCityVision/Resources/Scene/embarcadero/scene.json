@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "d829c7b467efd0a9"
  },
- "sceneVersion": "73e83ad951188e90",
+ "sceneVersion": "3363ff228844e4f9",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -20749,6 +20749,88 @@
    }
   }
  },
+ "nearBodies": {
+  "source": "waterfront/promenade/view.js, src/render/crowd-humans.ts, src/render/player-body.ts, src/render/human-feet.ts",
+  "file": "near-clips.fcclip",
+  "core": "near-bodies.json",
+  "node": "rider",
+  "cap": 14,
+  "nearM": 64,
+  "keepM": 70,
+  "feet": {
+   "clearance": 0.004,
+   "most": 0.25
+  },
+  "bodies": [
+   {
+    "file": "rider-Female_Adult_01.fcm",
+    "skin": "rider-Female_Adult_01.skin",
+    "source": "public/models/crowd/Female_Adult_01.glb"
+   },
+   {
+    "file": "rider-Female_Adult_03.fcm",
+    "skin": "rider-Female_Adult_03.skin",
+    "source": "public/models/crowd/Female_Adult_03.glb"
+   },
+   {
+    "file": "rider-Female_Adult_05.fcm",
+    "skin": "rider-Female_Adult_05.skin",
+    "source": "public/models/crowd/Female_Adult_05.glb"
+   },
+   {
+    "file": "rider-Female_Adult_07.fcm",
+    "skin": "rider-Female_Adult_07.skin",
+    "source": "public/models/crowd/Female_Adult_07.glb"
+   },
+   {
+    "file": "rider-Female_Adult_09.fcm",
+    "skin": "rider-Female_Adult_09.skin",
+    "source": "public/models/crowd/Female_Adult_09.glb"
+   },
+   {
+    "file": "rider-Female_Adult_11.fcm",
+    "skin": "rider-Female_Adult_11.skin",
+    "source": "public/models/crowd/Female_Adult_11.glb"
+   },
+   {
+    "file": "rider-Male_Adult_02.fcm",
+    "skin": "rider-Male_Adult_02.skin",
+    "source": "public/models/crowd/Male_Adult_02.glb"
+   },
+   {
+    "file": "rider-Male_Adult_04.fcm",
+    "skin": "rider-Male_Adult_04.skin",
+    "source": "public/models/crowd/Male_Adult_04.glb"
+   },
+   {
+    "file": "rider-Male_Adult_06.fcm",
+    "skin": "rider-Male_Adult_06.skin",
+    "source": "public/models/crowd/Male_Adult_06.glb"
+   },
+   {
+    "file": "rider-Male_Adult_08.fcm",
+    "skin": "rider-Male_Adult_08.skin",
+    "source": "public/models/crowd/Male_Adult_08.glb"
+   },
+   {
+    "file": "rider-Male_Adult_12.fcm",
+    "skin": "rider-Male_Adult_12.skin",
+    "source": "public/models/crowd/Male_Adult_12.glb"
+   },
+   {
+    "file": "rider-Female_Adult_02.fcm",
+    "skin": "rider-Female_Adult_02.skin",
+    "source": "public/models/crowd/Female_Adult_02.glb"
+   },
+   {
+    "file": "rider-Male_Adult_03.fcm",
+    "skin": "rider-Male_Adult_03.skin",
+    "source": "public/models/crowd/Male_Adult_03.glb"
+   }
+  ],
+  "tracks": 13392,
+  "keys": 1000657
+ },
  "waterSplash": {
   "file": "water-splash.fcm",
   "source": "waterfront/water-crash-view.js",
@@ -21693,6 +21775,8 @@
   "rider-Female_Adult_02.skin": "9257d11a586d243547a8d001a75ba27ce5fec177f97484986b526d12dab9f475",
   "rider-Male_Adult_03.fcm": "96e59cd7f0bfd837785e96b41e15e8f61e1bb90a06dc6be86ba86a43bec2c8fa",
   "rider-Male_Adult_03.skin": "254df830ad11c2c5f136c15317d521c30f451040d6c5baaa5c3a7050cfa963c1",
+  "near-clips.fcclip": "09deccbf240306653fcb97bc8bbc4a053c0636f534a60f8eb5c2a8eaeef91f04",
+  "near-bodies.json": "1b5db1ce4d1079fda879e0fe88ddcca60462e62bc22eaf9e1c09eb08ccf2c32d",
   "audio/door/door-unlatch.wav": "c0a9cf1f2712beb0e6ddf8a67b4f3b6e4d5ff15a0d07eb63fb12e63106372b34",
   "audio/door/door-shut.wav": "0b2b46e744859dc58e501a70c9cd20c221143f5c3bb80da6e0cda6a82351b06a"
  }

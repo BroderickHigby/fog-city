@@ -67,6 +67,8 @@ final class DriveSession {
     private var traffic: TrafficCars?
     /// The people on the pavements, drawn where the drive has each one in sight.
     private var people: PeopleFigures?
+    /// The people nearest the cab as the game's skinned crowd bodies (view.js's near tier).
+    private var nearPeople: NearPeople?
     /// The promenade's dogs and pigeons, drawn where the drive has them (with the people).
     private var animals: AnimalFigures?
     /// The Bay's boats and the catamaran at the Ferry Building's float, where the drive has them.
@@ -371,6 +373,26 @@ final class DriveSession {
                 }
             }
             let cheers = fansText, fansLight = !model.fansFull
+            // The people nearest the cab as the game draws those nearest its camera: its skinned
+            // crowd bodies (the scene's nearBodies), each body's mesh made before the drive. The
+            // drive core is told of them only when every body could be made, so that nobody it
+            // takes from the figures goes undrawn (-nearPeople NO: everyone is a figure).
+            var nearRecord: String?
+            var nearScene: SceneManifest.NearBodies?
+            if model.nearPeople, crowd != nil, let scene = manifest.nearBodies {
+                let near = NearPeople(scene: scene, dir: dir) { [weak self] entity in self?.lightFromSky(entity) }
+                var i = 0
+                while near.preload(i) { i += 1; await Task.yield() }
+                if near.made == scene.bodies.count, let text = try? String(contentsOf: dir.appendingPathComponent(scene.core), encoding: .utf8) {
+                    world.addChild(near.root)
+                    nearPeople = near
+                    nearRecord = text
+                    nearScene = scene
+                } else {
+                    say("the near bodies could not all be made (\(near.made) of \(scene.bodies.count)); everyone is drawn as a figure")
+                }
+            }
+            let nearText = nearRecord, nearBodies = nearScene, nearDir = dir
             let runner = try DriveRunner(threaded: model.simThread) {
                 let core = try DriveCore(bundleURL: coreURL, sliceURL: sliceURL, traffic: withTraffic)
                 // (before the drive is set up: furnishing the street starts the drive again)
@@ -384,6 +406,15 @@ final class DriveSession {
                 // (the fans touch nothing: handing them over changes no drive)
                 if let cheers { _ = core.cheer(fans: cheers, light: fansLight) }
                 let loop = DriveLoop(core: core, slice: slice, eye: eye, plan: plan, kept: kept, ghost: ghost)
+                // (the near bodies: the game's own choice of clips in the core, posed on this thread)
+                if let nearText, let nearBodies, core.people > 0 {
+                    do {
+                        let poser = try NearPoser.load(nearBodies, dir: nearDir)
+                        if core.nearPeople(record: nearText) > 0 { loop.nearPoser = poser }
+                    } catch {
+                        say("could not read the near bodies' clips \(nearBodies.file): \(error); everyone is drawn as a figure")
+                    }
+                }
                 loop.autodrive = autodrive
                 return loop
             }
@@ -995,6 +1026,7 @@ final class DriveSession {
         raceFans?.update(out.fans, read: out.fansRead)
         traffic?.update(out.traffic, dt: running ? dt : 0)
         people?.update(out.people, dt: running ? dt : 0)
+        nearPeople?.update(out.near)
         animals?.update(out.animals, viewer: e)
         boats?.update(out.boats)
         airTaxis?.update(out.airTaxis)

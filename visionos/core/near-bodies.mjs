@@ -1,0 +1,231 @@
+// The people nearest the cab as the web game draws those nearest its camera: not the humanoid
+// figure but a real skinned body (src/render/crowd-humans.ts CrowdHumans, RIDER_FILES) whose
+// clips its PlayerBodies (src/render/player-body.ts) plays: idle, walk and run by the person's
+// speed, the dodge clips while they get out of a car's way, and the activities its view asks for
+// (crowd-activities.ts: a hail's wave, waiting, looking about, chatting, the gaits), each blended
+// into the next as three.js's mixer blends them; the head turned to a passing cab (glances.mjs).
+//
+// The game's own CrowdHumans and PlayerBodies run here, on stand-in bodies that have the clips'
+// names and lengths but no bones or keyframes (tools/game-near-bodies.mjs nearCore): each tick
+// they decide, as in the game, which clips play, at what time in each and how heavily, and how the
+// body faces. The app poses the bones from that and the clips' keyframes (FogCityDriveKit
+// NearBodies.swift: three.js's mixing, which this core cannot afford to run without a JIT).
+//
+// Which people get a body is the view's choice (waterfront/promenade/view.js render, a page file:
+// its lines are mirrored here under a drift guard): the nearest first, the fare's rider ahead of
+// all, while fewer than NEAR_VIEW.cap have one, within nearM of the eye, or keepM for one who had
+// a body the frame before, or keepM + fareM for the fare's rider. A jogger is drawn by the game's
+// runner bodies (promenade/runners), not carried: here the view's own fallback while those load,
+// the figure. The eye is the cab, all round (a headset has no one way it looks).
+import { AnimationClip, Group, LoopPingPong, Object3D, Quaternion, Vector3 } from 'three';
+import { CrowdHumans } from '../../src/render/crowd-humans.ts';
+import { PlayerBodies } from '../../src/render/player-body.ts';
+import { ActivityBank } from '../../src/render/crowd-activities.ts';
+import { leapDrawOffset } from '../../src/render/human-motion.ts';
+import { createGlances, glanceYaw } from '../../waterfront/promenade/glances.mjs';
+import { walkingGait } from '../../waterfront/promenade/gait.mjs';
+import { eagerHail } from '../../waterfront/lively-fares/pace.mjs';
+import { RIDER_FILES } from '../../waterfront/occupants/roster.mjs';
+import { DT } from '../../src/sim/contract.ts';
+
+/**
+ * view.js: `export const NEAR_CAP=14;`, `export const NEAR_M=64,NEAR_KEEP_M=70;`, the frame's
+ * `w===pas&&d<nearKeep+10` and `const step=wasNear?dt:dt+lookOf(w).phase*.3;` (a body shown for
+ * the first time starts its clips that far into them).
+ */
+export const NEAR_VIEW = Object.freeze({ cap: 14, nearM: 64, keepM: 70, fareM: 10, phaseStep: 0.3 });
+/** view.js `horn(){if(time-hornAt>4.5)hornAt=time;}`: a horn heard again so soon is not noticed again. */
+export const NEAR_HORN_S = 4.5;
+/**
+ * A body in nearPacked(): the person's id; their body (RIDER_FILES); where its root stands and the
+ * way it faces (PlayerBodies' eased yaw, a compass heading); the floor under them (the surface,
+ * less a dodge's hop: HumanFeet keeps the shoes above it); the head's turn (glances.mjs, radians
+ * about up, + to the left); how many clips weigh on the pose; then that many of NEAR_PLAY.
+ */
+export const NEAR_ROW = Object.freeze(['id', 'body', 'x', 'y', 'z', 'yaw', 'floor', 'glance', 'plays']);
+/**
+ * A clip weighing on a body's pose, in the order three.js's mixer mixes them: its place in the
+ * body's clips (its own, then the activity bank's), the clip's time and its weight.
+ */
+export const NEAR_PLAY = Object.freeze(['clip', 'time', 'weight']);
+
+/**
+ * view.js activityFor (mirrored under a drift guard): what the person is doing for the body's
+ * activity clips, or null for its plain motion.
+ */
+export function activityFor(w, tick, speed, look) {
+  if (w.dodge || w.jog || speed >= 2.4) return null;
+  if (w.hailSince !== undefined && !w.onFare && !w.dodge && speed < .2 && w.hailActive) return { activity: 'hail', t: (tick - w.hailSince) * DT };
+  if (w.attention && tick >= w.attention.start && tick < w.attention.end) return { activity: 'lookAround' };
+  if ((w.state === 'waiting' || w.state === 'hailing') && w.hailTick !== undefined) {
+    return { activity: 'hail', t: (tick - w.hailTick) * DT };
+  }
+  if (speed > .2) {
+    const gait = walkingGait(look, speed);
+    // Keep some of the walking clips that came with each character.
+    return w.id % 4 === 0 ? null : { activity: gait };
+  }
+  if (w.chat) return { activity: 'chat' };
+  if (w.mode === 'talk') return { activity: 'wait' };
+  if (w.lookOut || w.phase === 'rest' || w.mode === 'pause' || w.activity === 'watching') return { activity: 'lookAround' };
+  return { activity: 'wait' };
+}
+
+/**
+ * A body for PlayerBodies made as PlayerBodies.load makes it, from what nearCore says of the
+ * model and the dodge file: a scene that carries the model's notes of its speeds (and the one
+ * bone glances.mjs turns), the model's clips by name and length, the dodge file's note of the
+ * sprint's speed. Its clips move nothing: the mixer only keeps their times and weights.
+ */
+function standIn(body) {
+  const scene = new Group();
+  scene.userData = { walkSpeedMps: body.walkSpeedMps, runSpeedMps: body.runSpeedMps };
+  const head = new Object3D();
+  head.name = 'Bip01_Head';
+  scene.add(head);
+  const dodge = sprintNote(body.sprintSpeedMps);
+  // (PlayerBodies.load: `new PlayerBodies(gltf, shadows, dodge, mixamoDodge, driverGait)`; its clips are
+  // `[...gltf.animations, ...dodge.animations, ...mixamoDodge]`, looked up by name in that order)
+  return oneDraw(new PlayerBodies({ scene, animations: body.clips.map(([name, duration]) => new AnimationClip(name, duration, [])) },
+    false, { scene: dodge, animations: [] }, [], false));
+}
+/**
+ * A body costs CrowdHumans' budget what the game's crowd body costs it: one draw (CrowdHumans loads
+ * each with `compactCrowd`, crowd-avatar-compact.ts: one skin, one geometry, one material), so the
+ * view's fourteen always fit its budget of fourteen.
+ */
+export function oneDraw(bodies) {
+  bodies.renderCost = Object.freeze({ drawCalls: 1, triangles: bodies.renderCost.triangles });
+  return bodies;
+}
+/** The note of the sprint's speed PlayerBodies reads from the dodge file (its scene's `userData.clips`). */
+export function sprintNote(mps) {
+  const dodge = new Group();
+  dodge.userData = { clips: JSON.stringify([{ name: 'sprint', sourceSpeed: mps }]) };
+  return dodge;
+}
+
+/** The clip's time the mixer evaluated its tracks at this update (AnimationAction._updateTime's return). */
+function clipTime(action) {
+  const t = action.time, loops = action._loopCount;
+  if (loops === -1) return t;
+  return action.loop === LoopPingPong && (loops & 1) === 1 ? action._clip.duration - t : t;
+}
+
+/**
+ * The near bodies for the record nearCore wrote. `step(list, ...)` once a tick does the view's
+ * near part for the people listed (the view's list: the nearest first, the fare's rider ahead of
+ * all, each { w, d, y, phase }); `packed()` gives the bodies drawn, NEAR_ROW each; `near(id)` says
+ * whether a person has one (their figure is not drawn then).
+ */
+export function createNearBodies(record, game = null) {
+  if (!record?.bodies || record.bodies.length !== RIDER_FILES.length || record.bodies.some((b, i) => b.file !== RIDER_FILES[i]))
+    throw new Error('the near bodies\' record is not the game\'s RIDER_FILES: run node visionos/tools/export-scene.mjs');
+  const humans = new CrowdHumans(() => Promise.reject(new Error('the near bodies have no files here')), false, RIDER_FILES, { stream: true });
+  // (`game`, for the tests: the game's own bodies and bank as tools/game-near-bodies.mjs loads them,
+  // each made afresh here, so the same choices are made on real bones)
+  const bank = game ? game.bank : new ActivityBank(new Map(record.activity.map(([name, duration]) => [name, new AnimationClip(name, duration, [])])), new Map(), new WeakSet());
+  // (CrowdHumans' own loading, made here at once: `this.kinds[i] = bodies` and the shared activity bank)
+  const kinds = game ? game.make() : record.bodies.map((b) => standIn(b));
+  kinds.forEach((k, i) => { humans.kinds[i] = k; k.useActivities(bank); });
+  humans.activityBank = bank;
+  // (view.js: `humans.setSupportHeight((x,_y,z)=>absoluteFloor??surface(x,z,base));`, the floor its
+  // HumanFeet keeps each shoe above: the person's own height where they have one, else the surface
+  // under the shoe. Here the surface where the person stands, for both shoes: see NEAR_ROW's floor.)
+  let floor = 0;
+  humans.setSupportHeight(() => floor);
+  // Each body's clips by name, as the file of keyframes numbers them (game-near-bodies.mjs clipsOf).
+  const clipIndex = record.bodies.map((b) => {
+    const at = new Map();
+    b.clips.forEach(([name], i) => { if (!at.has(name)) at.set(name, i); });
+    record.activity.forEach(([name], i) => at.set(`activity:${name}`, b.clips.length + i));
+    return at;
+  });
+  const glances = createGlances();
+  const seen = new Set(), nearNow = new Set(), looks = new Map(), offset = { x: 0, z: 0 };
+  const before = new Quaternion(), turn = new Quaternion(), parentTurn = new Quaternion(), up = new Vector3();
+  let time = 0, hornAt = -Infinity, lastSweep = 0, rows = [];
+  /** view.js lookOf, the part the near bodies use: the phase, and the gait walkingGait keeps on it. */
+  const lookOf = (w, phase) => {
+    let l = looks.get(w.id);
+    if (!l) looks.set(w.id, l = { phase });
+    return l;
+  };
+  return {
+    /** view.js horn(), when main.js's step hands the horn to the promenade. */
+    horn() { if (time - hornAt > NEAR_HORN_S) hornAt = time; },
+    /**
+     * The view's frame for its near tier. `dt` the frame's seconds, `tick` the crowd's, `car` the
+     * cab (x, y, z, speed), `pas` the fare's rider (or null), `lively` the crowd's `state.lively`,
+     * `keep(id)` whether a person's look is kept (a resident, or one of the view's other people now).
+     */
+    step(list, dt, tick, car, pas, lively = false, keep = null) {
+      glances.begin();
+      time += dt;
+      if (keep && time - lastSweep > 8) {
+        // (view.js: `if(time-lastLookSweep>8){` the residents persist, fares and streetcar riders arrive
+        // and leave: a look, with the gait walkingGait keeps on it, goes with one who has gone)
+        for (const id of looks.keys()) if (!keep(id)) looks.delete(id);
+        lastSweep = time;
+      }
+      humans.begin(dt, NEAR_VIEW.cap);
+      nearNow.clear();
+      rows = [];
+      for (const item of list) {
+        const { w, d, y } = item;
+        leapDrawOffset(w.dodge, 0, offset);
+        const x = w.x + offset.x, z = w.z + offset.z;
+        const speed = w.dodge ? Math.hypot(w.dodge.vx, w.dodge.vz) : w.groundSpeed ?? w.v ?? 0;
+        // A ground escape is ordinary locomotion. The player's authored dodge
+        // sequence starts a run even at walking speed and holds it while braking.
+        const pose = w.dodge?.phase === 'dive' && !w.dodge.leap ? null : w.dodge;
+        const wasNear = seen.has(w.id);
+        if (nearNow.size < NEAR_VIEW.cap && (d < NEAR_VIEW.nearM || wasNear && d < NEAR_VIEW.keepM || w === pas && d < NEAR_VIEW.keepM + NEAR_VIEW.fareM)) {
+          // (the jogger: the runner bodies, not carried, stand in as the view's figure while they load)
+          if (w.jog) continue;
+          const look = lookOf(w, item.phase);
+          const step = wasNear ? dt : dt + look.phase * NEAR_VIEW.phaseStep;
+          let activity = activityFor(w, tick, speed, look);
+          if (lively && w === pas) activity = eagerHail(activity); // (lively fares: the fare's rider waves hard)
+          floor = y - (w.dodge?.hop ?? 0);
+          if (humans.add(w.id, x, y, z, w.heading, speed, step, pose, activity)) {
+            nearNow.add(w.id);
+            let glance = 0;
+            const root = humans.rootOf(w.id);
+            if (w !== pas && root) {
+              const head = root.getObjectByName('Bip01_Head');
+              before.copy(head.quaternion);
+              glances.apply(root, glanceYaw(w, -root.rotation.y, car, time - hornAt, y, null), dt, wasNear);
+              // (glances.mjs turns the head about up as its parent sees it: the turn is what it put
+              // before the head's own, and its angle is read about that axis)
+              turn.copy(head.quaternion).multiply(before.invert());
+              head.parent.getWorldQuaternion(parentTurn);
+              up.set(0, 1, 0).applyQuaternion(parentTurn.invert());
+              glance = 2 * Math.atan2(turn.x * up.x + turn.y * up.y + turn.z * up.z, turn.w);
+            }
+            const index = humans.characterIndex(w.id);
+            const body = humans.kinds[index].bodies.get(String(w.id));
+            const mixer = body.mixer, plays = [];
+            for (let i = 0; i < mixer._nActiveActions; i++) {
+              const action = mixer._actions[i];
+              if (!(action._effectiveWeight > 0)) continue;
+              const clip = clipIndex[index].get(action._clip.name);
+              if (clip === undefined) throw new Error(`a near body plays ${action._clip.name}, a clip the record does not have`);
+              plays.push(clip, clipTime(action), action._effectiveWeight);
+            }
+            rows.push(w.id, index, x, y, z, body.yaw, floor, glance, plays.length / 3, ...plays);
+            continue;
+          }
+        }
+      }
+      humans.end();
+      seen.clear();
+      for (const id of nearNow) seen.add(id);
+    },
+    packed: () => rows,
+    /** The body PlayerBodies keeps for a person (its root, mixer, feet: for the tests). */
+    bodyOf: (id) => humans.kinds[humans.characterIndex(id)]?.bodies.get(String(id)) ?? null,
+    near: (id) => nearNow.has(id),
+    get count() { return nearNow.size; },
+  };
+}

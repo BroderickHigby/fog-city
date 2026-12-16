@@ -74,6 +74,7 @@ import { createBoats, BOAT_KINDS, BOAT_ROW, BOATS_VIEW, DOCKED_LANE } from './bo
 import { createAirTaxis, AIR_TAXI_ROW, AIR_TAXIS_VIEW } from './air-taxis.mjs';
 import { createSliceArt, ART_LEVELS, ART_REACH_M, LOOP_REACH } from './public-art.mjs';
 import { createSouthContacts, stallContacts, STALLS } from './south-contacts.mjs';
+import { createNearBodies, NEAR_VIEW, NEAR_ROW, NEAR_PLAY } from './near-bodies.mjs';
 import { leapDrawOffset } from '../../src/render/human-motion.ts';
 import { buildAlignment, frameLocal as railFrameLocal } from '../../waterfront/streetcar/alignment.mjs';
 import { LAYOUT as RAIL_LAYOUT, SPEC as RAIL_SPEC, SERVICE as RAIL_SERVICE } from '../../waterfront/streetcar/layout.mjs';
@@ -85,7 +86,7 @@ import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { restoreFans, createFanStand, FAN_CARD, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from './fans.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 35;
+export const CORE_VERSION = 36;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -531,6 +532,7 @@ export const PEOPLE_JOG = Object.freeze({ from: 1.85, share: 0.6 });
  */
 export const PEOPLE_ROW = Object.freeze(['index', 'tier', 'clip', 'speed', 'x', 'y', 'z', 'heading']);
 export { DOG_VIEW, PIGEON_VIEW, ANIMALS, ANIMAL_ROW };
+export { NEAR_VIEW, NEAR_ROW, NEAR_PLAY };
 export { BOAT_KINDS, BOAT_ROW, BOATS_VIEW, DOCKED_LANE, AIR_TAXI_ROW, AIR_TAXIS_VIEW };
 export { ART_LEVELS, ART_REACH_M, LOOP_REACH, STALLS };
 /**
@@ -885,6 +887,11 @@ export function createDriveCore(source, options = {}) {
   // The dogs the crowd's dog walkers lead and its pigeons (view.js render, core/animals.mjs): made
   // with each new crowd
   let animals = null;
+  // The people nearest the cab as the game's skinned bodies (core/near-bodies.mjs): the record of
+  // the bodies (tools/game-near-bodies.mjs nearCore, the scene's `nearBodies.core`), or null to draw
+  // everyone as a figure. (A test may give the game's own bodies in `options.nearGame`, to run the
+  // same choices on the real bones.)
+  let nearRecord = options.nearBodies ?? null, nearBodies = null;
   /**
    * The crowd's guests, everyone else on foot (main.js
    * `guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people())`):
@@ -1073,10 +1080,14 @@ export function createDriveCore(source, options = {}) {
     list.sort((a, b) => (a.w === pas ? -1 : b.w === pas ? 1 : 0) || a.d - b.d || a.w.id - b.w.id);
     return list;
   }
-  function peoplePacked() {
-    const out = [];
-    if (!crowd) return out;
-    const cx = car.x, cz = car.z, far = PEOPLE_VIEW.farM, list = [];
+  /**
+   * The view's list of people within `far` of the cab (view.js render, mirrored under a drift
+   * guard): the crowd's (not those on a fare), the F line's riders on foot, the people at the
+   * crosswalks and the walkers of the side streets and the market, the nearest first, and the fare's
+   * rider ahead of all while they show; each { w, d, index (their look), rider }.
+   */
+  function peopleInSight(far) {
+    const cx = car.x, cz = car.z, list = [];
     crowd.people.forEach((w, index) => {
       if (w.onFare || !(Math.abs(w.x - cx) < far) || !(Math.abs(w.z - cz) < far)) return;
       const d = Math.hypot(w.x - cx, w.z - cz);
@@ -1114,18 +1125,76 @@ export function createDriveCore(source, options = {}) {
     // own look, one the dispatch sent has the look of their id)
     const pas = crowd.passenger;
     if (pas?.visible && Math.hypot(pas.x - cx, pas.z - cz) <= far) list.unshift({ w: pas, d: Math.hypot(pas.x - cx, pas.z - cz), index: lookOf(pas.id), rider: true });
+    return list;
+  }
+  /** Where the view stands a person: their own height, else the surface under them (view.js `w.y??surface(w.x,w.z,w.base)`). */
+  function standY(w, index, rider) {
+    let y = w.y;
+    if (y === undefined || y === null) {
+      // (the rider moves most ticks: asked as they stand)
+      const was = rider ? null : stood[index];
+      if (was && was.x === w.x && was.z === w.z && was.base === w.base) y = was.y;
+      else { y = crowd.surface(w.x, w.z, w.base); if (!rider) stood[index] = { x: w.x, z: w.z, base: w.base, y }; }
+    }
+    return y;
+  }
+  /**
+   * The view's near tier for this tick (core/near-bodies.mjs): of the people within the reach a
+   * body can be had, the fare's rider first and then the nearest, each where the view stands them
+   * (a dodge's hop on top) with their look's phase.
+   */
+  function stepNear() {
+    const list = peopleInSight(NEAR_VIEW.keepM + NEAR_VIEW.fareM).map(({ w, d, index, rider }) => ({
+      w, d, y: standY(w, index, rider) + (w.dodge?.hop ?? 0), phase: lookPhase(index),
+    }));
+    let others = null;
+    const keep = (id) => {
+      if (id < crowd.people.length || id === crowd.passenger?.id) return true;
+      others ??= new Set(guests().map((w) => w.id));
+      return others.has(id);
+    };
+    nearBodies.step(list, DT, crowd.tick, car, crowd.passenger ?? null, Boolean(crowd.lively), keep);
+  }
+  /** The phase of a look (peopleInfo().looks[index][3]) without making the list. */
+  function lookPhase(index) {
+    const figures = people?.record?.figures;
+    if (!figures) return 0;
+    const runs = [figures.looks, figures.riders ?? [], figures.transit ?? [], figures.crosswalk ?? []];
+    for (const rows of runs) {
+      if (index < rows.length) return rows[index][3];
+      index -= rows.length;
+    }
+    const row = figures.walkers?.[index];
+    return row ? row[4] : 0;
+  }
+  /**
+   * The near bodies drawn after the last tick (core/near-bodies.mjs): NEAR_ROW numbers a body, then
+   * its NEAR_PLAY clips; none without the record or on empty pavements.
+   */
+  function nearPacked() {
+    return nearBodies ? Float64Array.from(nearBodies.packed(), (n) => finite(n)) : new Float64Array(0);
+  }
+  /**
+   * The near bodies' record (tools/game-near-bodies.mjs nearCore, as an object or JSON text), or
+   * null to draw every person as a figure. Returns how many bodies it has (0 for none).
+   */
+  function nearPeople(given) {
+    nearRecord = given == null ? null : typeof given === 'string' ? JSON.parse(given) : given;
+    nearBodies = crowd && nearRecord ? createNearBodies(nearRecord, options.nearGame) : null;
+    return nearRecord?.bodies?.length ?? 0;
+  }
+  function peoplePacked() {
+    const out = [];
+    if (!crowd) return out;
+    const list = peopleInSight(PEOPLE_VIEW.farM);
     let n0 = 0, n1 = 0;
     for (const { w, d, index, rider } of list) {
+      // (view.js: one the near tier drew as a skinned body is not drawn as a figure, nor counted in a figure's cap)
+      if (nearBodies?.near(w.id)) continue;
       const tier = d < PEOPLE_VIEW.lod0M && n0 < PEOPLE_VIEW.caps[0] ? 0 : n1 < PEOPLE_VIEW.caps[1] ? 1 : -1;
       if (tier < 0) continue;
       if (tier === 0) n0++; else n1++;
-      let y = w.y;
-      if (y === undefined || y === null) {
-        // (the rider moves most ticks: asked as they stand)
-        const was = rider ? null : stood[index];
-        if (was && was.x === w.x && was.z === w.z && was.base === w.base) y = was.y;
-        else { y = crowd.surface(w.x, w.z, w.base); if (!rider) stood[index] = { x: w.x, z: w.z, base: w.base, y }; }
-      }
+      const y = standY(w, index, rider);
       leapDrawOffset(w.dodge, 0, leap);
       const speed = w.dodge ? Math.hypot(w.dodge.vx, w.dodge.vz) : w.groundSpeed ?? w.v ?? 0;
       const moving = speed > PEOPLE_MOVING;
@@ -1547,6 +1616,8 @@ export function createDriveCore(source, options = {}) {
     crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;
     // (and its animals: the dogs beside their walkers and the pigeons at home, as the view first has them)
     animals = crowd ? createAnimals(crowd) : null;
+    // (and the near bodies, none drawn yet: the view's are kept across a restart, a new drive's start afresh here)
+    nearBodies = crowd && nearRecord ? createNearBodies(nearRecord, options.nearGame) : null;
     // (the people at the crosswalks start over: main.js restart, crossings.reset; made once, with the
     // people they walk among, and on the drive's signals, so only among the traffic)
     if (crosswalksOf !== people) {
@@ -1950,6 +2021,9 @@ export function createDriveCore(source, options = {}) {
     // their walkers, their trot moved on by the ground covered and eased by the frame's time, and
     // the pigeons pecking, stepping off from those near and drifting home)
     if (crowd && animals) animals.pose(car, shyOf, DT);
+    // (view.js render, its near tier: the people nearest its camera drawn as the game's skinned
+    // bodies, their clips chosen and stepped by the frame's time)
+    if (crowd && nearBodies) stepNear();
     // (main.js step: the powertrain the drive sound follows; the taxi is electric, drive-sound.mjs hums with it)
     const braking = input.brake > 0.03 || (Math.abs(before.speed) >= 0.05 && before.speed * input.throttle < 0);
     engine = stepPowertrain(engine, powertrainFor(null), car.speed, braking ? 0 : input.throttle, DT, {
@@ -2427,7 +2501,7 @@ export function createDriveCore(source, options = {}) {
     publicArt: art,
     /** The south waterfront's circles (core/south-contacts.mjs createSouthContacts), or null; the market's tents the tables stand at. */
     southContacts: south, stallTents: () => tents,
-    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
+    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /** The running race: its course, grid, rivals and cells (race-session.mjs info), or null in a free drive. */
     raceInfo: () => (race ? race.info() : null),
     /** The race HUD's lines as the game words them (race-session.mjs text), or null in a free drive. */
@@ -2511,11 +2585,15 @@ export function createDriveCore(source, options = {}) {
       if (!crowd || !car) return 0;
       const looked = crowd.people.map((w) => w.lastHorn);
       noticeHorn(crowd, car);
+      // (and the view's: the near bodies' heads turn to it, glances.mjs)
+      nearBodies?.horn();
       let turned = 0;
       crowd.people.forEach((w, i) => { if (w.lastHorn !== looked[i]) turned++; });
       return turned;
     },
     get car() { return car; },
+    /** The near bodies (core/near-bodies.mjs), or null: for the tests. */
+    get nearBodies() { return nearBodies; },
     get suspension() { return suspension; },
     get progress() { return race ? race.progress : progress; },
     // (a car placed by a test: the same pose as spawnCab would give, or any CarState)

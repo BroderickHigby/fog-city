@@ -586,8 +586,8 @@ Only rendering, head tracking, comfort and native input live in Swift.
   tick with three rivals and the people took 22 to 27 ms on the hosted Macs without a JIT,
   against a 16.7 ms tick (Results). The race is the same race either way, tick for tick: no
   car is stopped by a walker and the race's street has no traffic to give way to one.
-  Not carried: the fourteen skinned bodies the game gives those nearest its camera (they
-  get the full figure), the blend from one stored frame to the next (the nearer frame is
+  The fourteen skinned bodies the game gives those nearest its camera are carried since
+  (below). Not carried: the blend from one stored frame to the next (the nearer frame is
   shown: 20, 6 and 8 a second for walk, idle and talk), the dive of someone leaping clear
   (they are moved aside as the game moves them, walking), wet looks, the view's cull to what
   its camera sees (a headset looks every way, so the list is all round the cab). Then the
@@ -671,6 +671,42 @@ Only rendering, head tracking, comfort and native input live in Swift.
   half minute. Without a JIT the animals add 0.1 to 0.5 ms a tick in Node (each animal's ground
   is looked up again only when it moves, and the list of people is made only while a pigeon is
   within 62 m of the cab). `-animals NO` leaves them out.
+- **The nearest people as the game's own bodies.** The game draws the fourteen people nearest
+  its camera within 64 m (70 m for one already drawn so, 80 m for the fare's rider, who comes
+  first) not as the humanoid figure but as one of its skinned crowd bodies (`promenade/view.js`'s
+  near tier: `CrowdHumans` with the thirteen `RIDER_FILES` bodies, their clips played by
+  `PlayerBodies`: idle, walk and run by their pace, the dodge clips while they get out of a car's
+  way, and the activities the view asks for, a hail's wave, waiting, looking about, chatting and
+  the walking gaits, each blended into the next; the shoes kept on the pavement by `HumanFeet`;
+  the head turned to a passing cab, and to a horn, by `glances.mjs`). Here the core runs the
+  game's own `CrowdHumans` and `PlayerBodies` (`core/near-bodies.mjs`, the view's choice of who
+  gets a body mirrored under a drift guard) on stand-in bodies: each has its clips' names and
+  lengths but no bones (`tools/game-near-bodies.mjs` reads them from the game's files), so the
+  game's mixer decides each tick which clips play, at what time and how heavily, and the eased
+  way the body faces, at a cost a core without a JIT can afford (0.75 ms more a tick at the
+  start in Node `--jitless`; the bundle grows from 1.47 to 2.0 MB with the three.js parts these
+  need). Those people leave the figures' list (`peoplePoses`), so no one is drawn twice.
+  `export-scene.mjs` writes every body's clips, the game's own keyframes, to `near-clips.fcclip`
+  (4.7 MB: 13,392 tracks, a million floats) and the core's record of them to `near-bodies.json`;
+  the bodies are the cab rider's files (`rider-<body>.fcm` node `rider` and its skin), whose
+  joints are the clips' bones in order. The kit's `NearPoser` poses the bones from the core's
+  list as three.js's mixer does (its interpolants, `slerpFlat`, `PropertyMixer`'s blend toward
+  the rest when the weights fall short of one), lifts the body as `HumanFeet` does (its shoes'
+  vertices skinned, the lowest kept 4 mm above the floor, at most 25 cm) and turns the head as
+  `glances.mjs` does, on the game's thread; between two ticks the loop mixes the poses. The app
+  (`NearPeople.swift`) makes each body's skinned mesh once, before the drive, and moves each
+  person's model through `jointTransforms`, on the system's grounding shadow where the game
+  draws its contact shadow. `tools/near-pose.mjs` is the same posing in JavaScript: over 600
+  ticks of the cruise it leaves every bone of every body where the game's own bodies, loaded
+  with their real bones in Node, have them (turns to 6e-8 rad, the lift to 1e-7 m) and 46,652
+  skinned vertices within 0.1 micrometre; the Swift tests hold `NearPoser` to the same
+  record (`reference-near-bodies.json`). `-nearPeople NO` draws everyone as a figure. Not
+  carried: the game's dyed clothes (one of seven dyes a person, `wardrobe.mjs`, by a shader:
+  everyone in a body wears its own colours), portraits, market bags, joggers (the game's runner
+  bodies; a jogger stays a figure, as the game draws one while those load), the hand-over of a
+  fare's rider from the kerb to the cab, a floor under each shoe (the game reads the ground
+  under each shoe's cell; here one floor a body). Each body's pictures are loaded a second time
+  for the bodies the cab's rider wears too.
 - **The bay's boats.** The web game sails 23 boats on its lanes across the bay
   (`waterfront/bay-water/lanes.mjs`: 2 ferries, 2 container ships, 15 sloops and 4 launches,
   each on its own loop or out and back) and draws every one at any distance, bobbing, pitching
@@ -1408,6 +1444,18 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     0.001 mm, the face moving more than 3 cm. The kit's `RiderLookTests` read the same skins and
     the game's first seated body over those frames (`reference-rider-look.json`). The drift guard
     pins `pose`, `yawBone` and `occupants/index.js`'s count of the seconds, and the app's.
+  - the nearest people as the game's bodies (`near-bodies.spec-node.mjs`, 5 tests): the scene's
+    clips and the core's record are what the exporter makes from the game's files now; the core's
+    stand-in bodies pick the same people, clips, times, weights, yaw, floor and glance on every
+    tick as the game's `CrowdHumans` with its real bodies (900 ticks of the cruise); posed by
+    `tools/near-pose.mjs`, every bone of every body is where the real bodies' mixer, `HumanFeet`
+    and `glances.mjs` leave it (600 ticks; 46,652 skinned vertices within 0.1 micrometre); the
+    bundle in a `vm` context gives the module's numbers; and with the bodies taken out the figures
+    are the same people as without, tick for tick. The kit's `NearBodiesTests` check the scene's
+    files against each other, `NearPoser` against the record's bones, lifts and world vertices,
+    the bundle in JavaScriptCore against Node's rows, the mix between two ticks and the loop. The
+    drift guard pins the view's lines, `CrowdHumans`, `PlayerBodies`, `HumanFeet`, `glances.mjs`,
+    three.js's mixer lines and the Swift that follows them.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -1769,6 +1817,21 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   stretch takes 9.1 to 9.2 ms with the animals and 8.6 to 9.0 ms without them. The artifact upload at the
   end failed on GitHub's side (ENOTFOUND). macos-15-intel and the Apple silicon jobs were
   cancelled without a runner.
+- Commits e4a7c91 and 91d76c0 (the jitless tests' pace; the rider looking about), 22:14 to
+  22:40 UTC on Dec 16: macos-15-intel compiled them first time and ran the kit's 189 tests (4
+  skipped) with no failure, the three `RiderLookTests` among them; the type-check of the kit and
+  the app (`CabRider.swift` with the skinned mesh) passed. With the JIT off a tick among traffic
+  and people at the start took 18.4 ms median, a race tick with three rivals 11.9 ms. The Node job
+  failed three `rider-look.spec` tests: it only checked the scene (`export-scene.mjs --check`)
+  and never wrote its files, which those tests read. It now writes the scene and fails if
+  `scene.json` changes. The macos-26-intel VM sat in its checkout step for over half an hour.
+- Commit f893cb3 (the public art and the south waterfront's posts), 21:30 to 22:14 UTC on Dec 16:
+  both Intel Macs compiled it first time and ran the kit's 186 tests (4 skipped) with no
+  failure, `PublicArtTests` (its JavaScriptCore replay too) and `FurnishingsTests` among them;
+  the type-check passed on both. With the JIT off a tick among traffic and people at the start
+  took 22.9 ms median. The Node job's tests passed but for its two timing tests, on a runner
+  about 1.55 times slower at everything: since e4a7c91 they time a fixed loop in the same
+  process first and scale their bounds by it (`tests/jitless-pace.mjs`).
 - Commit 5cf73a4 (the air taxis), 20:42 to 21:00 UTC on Dec 16: both Intel Macs compiled it
   first time and ran the kit's 182 tests (4 skipped) with no failure, the six `AirTaxiTests`
   among them (the air taxis' JavaScriptCore replay too); the type-check of the kit and the app
@@ -2101,6 +2164,14 @@ The cloud cannot measure or judge these:
     aboard, look back over the right shoulder: the rider should sit as before and turn their
     head slowly, up to about 35 degrees one way and 15 the other, the neck bending smoothly with no tear. If the log says
     `could not skin the rider's body`, the posed body is drawn instead; `-riderLooks NO` to compare.
+28. **The nearest people as the game's bodies** have never been drawn on a device: fourteen
+    skinned meshes moved through `jointTransforms` every frame (about 80 joints each). On the
+    sightseeing drive, look at the people walking past within a few metres: they should be the
+    game's crowd bodies, not the plain figure, walking with their feet on the pavement (no
+    sliding, no sinking), slowing into an idle or a chat, and turning their heads to the cab as
+    it passes and to the horn. Someone 64 m off should change from figure to body without a jump
+    in where they stand. Say what a frame costs with them and without (`-nearPeople NO`), and
+    whether the log says `could not make the near body` or `has no joint`.
 
 ## Street scenery from the running game
 

@@ -90,6 +90,21 @@ export function createBridge(sliceText, options = {}) {
      */
     peoplePoses: () => core.peoplePacked(),
     /**
+     * The game's skinned bodies for the people nearest the cab, from the scene's record (JSON text:
+     * scene.json nearBodies.core, tools/game-near-bodies.mjs nearCore; '' to draw everyone as a
+     * figure): the game's own CrowdHumans and PlayerBodies then pick who is near and run each one's
+     * mixer (drive-core.mjs nearPeople). Call it after populate. Returns how many bodies it has.
+     */
+    nearPeople: (text) => core.nearPeople(text ? String(text) : null),
+    /**
+     * The near bodies after the last tick (drive-core.mjs nearPacked; core/near-bodies.mjs
+     * NEAR_ROW then NEAR_PLAY): for each, the person's id, the body (its place in the record's
+     * bodies), x, y, z of the body's root, its turn (the eased heading), the floor under it, the
+     * head's glance (rad), how many clips weigh on it, then each clip's index in the body's clips,
+     * its time and its weight, in the mixer's order. Someone here is not in peoplePoses.
+     */
+    nearPoses: () => core.nearPacked(),
+    /**
      * The promenade's animals after the last tick (drive-core.mjs animalsPacked, ANIMAL_ROW each):
      * the dogs its dog walkers lead, then the pigeons of the Ferry Building's plaza, each kind all
      * while any of it is within the view's reach of the cab: kind (0 dog, 1 pigeon), key, x, y, z,

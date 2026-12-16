@@ -16,6 +16,7 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { DRIVE } from '../tests/representative-drive.mjs';
 import { createBridge, MODES, KEYS } from '../core/bridge.mjs';
+import { createDriveCore } from '../core/drive-core.mjs';
 import { FRAME_FIELDS, POSE_FIELDS, TRAFFIC_HEAD, WAITS, PEOPLE_ROW, PEOPLE_VIEW, PEOPLE_CLIPS, ANIMAL_ROW, DOG_VIEW, BOAT_ROW, BOATS_EYE_M, DOCKED_LANE, AIR_TAXI_ROW, ART_LEVELS } from '../core/drive-core.mjs';
 import { dogWeights } from '../core/animals.mjs';
 import { gameAnimals } from './game-animals.mjs';
@@ -47,6 +48,11 @@ export const BOATS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDri
 export const AIR_TAXIS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-air-taxis.json', import.meta.url);
 export const PUBLIC_ART_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-public-art.json', import.meta.url);
 /** The game's seated rider looking about (waterfront/occupants seat-pose.mjs pose): one body drawn over a minute of the game's frames. */
+export const NEAR_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-near-bodies.json', import.meta.url);
+/** The near bodies' reference: the people's cruise for `ticks`, the rows every `every` ticks, the posed bodies at `poseAt`. */
+export const REFERENCE_NEAR = Object.freeze({ ticks: 600, every: 60, poseAt: Object.freeze([1, 62, 300, 599]) });
+/** The bones whose turns the reference keeps of each posed body (the head with its glance). */
+export const NEAR_REFERENCE_BONES = Object.freeze(['Bip01_Pelvis', 'Bip01_Spine1', 'Bip01_Head', 'Bip01_L_Foot', 'Bip01_R_Hand']);
 export const RIDER_LOOK_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-rider-look.json', import.meta.url);
 /** The frames' seconds after the rider's first seated frame: three at 90 Hz, then longer ones. */
 export const RIDER_LOOK_STEPS = Object.freeze([1 / 90, 1 / 90, 1 / 90, 0.5, 3.3, 7, 12, 30]);
@@ -641,10 +647,82 @@ function descends(joints, j, of) {
   return false;
 }
 
+/**
+ * The people nearest the cab as the game's skinned bodies (core/near-bodies.mjs), on the people's
+ * cruise (REFERENCE_PEOPLE.cruise) for REFERENCE_NEAR.ticks through the bridge as the app drives
+ * it, given the scene's record (nearCore): `rows`, the near bodies the app is told (nearPoses)
+ * every REFERENCE_NEAR.every ticks. And beside it the same drive with the game's own bodies
+ * (tools/game-near-bodies.mjs: the real bones and clips, which make the same choices): at each of
+ * REFERENCE_NEAR.poseAt, every near body as three.js left it: the lift HumanFeet gave it, the
+ * position, turn and scale of NEAR_REFERENCE_BONES in their parents' frames (the head with the
+ * glance glances.mjs gave it), and where three of its vertices are in the world (`picks`: [part,
+ * vertex] of the body's skin, rider-<body>.skin, the first moved wholly by Bip01_Head,
+ * Bip01_L_Foot and Bip01_R_Hand).
+ */
+export async function exportNearBodiesReference() {
+  const { gameNearBodies, nearCore, gameNearMaker } = await import('./game-near-bodies.mjs');
+  const { readSkin } = await import('./fcskin.mjs');
+  const { NEAR_ROW, NEAR_PLAY } = await import('../core/near-bodies.mjs');
+  const { Vector3 } = await import('three');
+  const near = await gameNearBodies();
+  const record = nearCore(near);
+  const slice = readFileSync(SLICE_FILE('embarcadero'), 'utf8'), people = readFileSync(PEOPLE_FILE('embarcadero'), 'utf8');
+  const bridge = createBridge(slice, { traffic: true }), real = createDriveCore(slice, { traffic: true, nearBodies: record, nearGame: gameNearMaker(near) });
+  bridge.populate(people); real.populate(people);
+  const bodies = bridge.nearPeople(JSON.stringify(record));
+  const T = REFERENCE_NEAR, call = [MODES.assist, REFERENCE_PEOPLE.cruise, 0, 0, 0, 0];
+  const skins = RIDER_FILES_OF(record).map((file) => readSkin(readFileSync(new URL(`../FogCityVision/Resources/Scene/embarcadero/rider-${file.split('/').pop().replace(/\.glb$/, '')}.skin`, import.meta.url))));
+  const weight = (part, v, j) => [0, 1, 2, 3].reduce((w, k) => w + (part.joints[v * 4 + k] === j ? part.weights[v * 4 + k] : 0), 0);
+  const picksOf = (skin) => ['Bip01_Head', 'Bip01_L_Foot', 'Bip01_R_Hand'].map((name) => {
+    const j = skin.header.joints.findIndex((joint) => joint.name === name);
+    for (const [p, part] of skin.parts.entries()) for (let v = 0; v < part.positions.length / 3; v++) if (weight(part, v, j) > 0.99) return [p, v];
+    throw new Error(`no vertex moved wholly by ${name}`);
+  });
+  const rows = [], poses = [], at = new Vector3(), round = (v) => +v.toFixed(12);
+  for (let tick = 0; tick < T.ticks; tick++) {
+    bridge.tick(...call); bridge.events();
+    real.stepAssist({ cruise: REFERENCE_PEOPLE.cruise, gas: 0, brake: 0, lane: 0, boost: 0 }); real.takeEvents();
+    const mine = Array.from(bridge.nearPoses()), theirs = Array.from(real.nearPacked());
+    // (the stand-ins choose as the game's bodies do: the same rows, the glance read off other bones aside)
+    const glance = NEAR_ROW.indexOf('glance');
+    for (let i = 0; i < mine.length;) {
+      const n = mine[i + NEAR_ROW.length - 1];
+      for (let c = 0; c < NEAR_ROW.length + n * NEAR_PLAY.length; c++) {
+        if (c === glance ? Math.abs(mine[i + c] - theirs[i + c]) > 1e-7 : mine[i + c] !== theirs[i + c]) throw new Error(`tick ${tick}: the stand-ins' near bodies are not the game's`);
+      }
+      i += NEAR_ROW.length + n * NEAR_PLAY.length;
+    }
+    if (mine.length !== theirs.length) throw new Error(`tick ${tick}: the stand-ins' near bodies are not the game's`);
+    if (tick % T.every === 0) rows.push({ tick, rows: mine });
+    if (!T.poseAt.includes(tick)) continue;
+    for (let i = 0; i < theirs.length;) {
+      const n = theirs[i + NEAR_ROW.length - 1], row = theirs.slice(i, i + NEAR_ROW.length + n * NEAR_PLAY.length);
+      i += row.length;
+      const [id, b] = row, body = real.nearBodies.bodyOf(id), skin = skins[b];
+      body.root.updateMatrixWorld(true);
+      const meshes = [];
+      body.root.traverse((o) => { if (o.isSkinnedMesh) meshes.push(o); });
+      const bones = meshes[0].skeleton.bones;
+      if (meshes.length !== skin.parts.length || meshes.some((m, p) => m.geometry.getAttribute('position').count * 3 !== skin.parts[p].positions.length)) throw new Error(`${record.bodies[b].file}: the game's body is not the skin`);
+      if (bones.map((x) => x.name).join() !== skin.header.joints.map((j) => j.name).join()) throw new Error(`${record.bodies[b].file}: the game's bones are not the skin's joints`);
+      const picks = picksOf(skin);
+      poses.push({
+        tick, row,
+        lift: round(body.content.position.y),
+        bones: Object.fromEntries(NEAR_REFERENCE_BONES.map((name) => { const x = bones.find((y) => y.name === name); return [name, [...x.position.toArray(), ...x.quaternion.toArray(), ...x.scale.toArray()].map(round)]; })),
+        picks: picks.map(([p, v]) => [p, v, ...meshes[p].getVertexPosition(v, at).applyMatrix4(meshes[p].matrixWorld).toArray().map(round)]),
+      });
+    }
+  }
+  return { source: 'waterfront/promenade/view.js, src/render/player-body.ts, src/render/human-feet.ts, waterfront/promenade/glances.mjs', row: NEAR_ROW, play: NEAR_PLAY,
+    bodies, call, ticks: T.ticks, every: T.every, rows, poses, boneNames: NEAR_REFERENCE_BONES };
+}
+const RIDER_FILES_OF = (record) => record.bodies.map((b) => b.file);
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

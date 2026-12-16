@@ -3194,3 +3194,79 @@ test('the fare\'s rider still looks about as seat-pose.mjs and occupants/index.j
   inOrder(kit, ['return simd_quatd(angle: angle, axis: simd_normalize(SIMD3(look.axis[0], look.axis[1], look.axis[2]))) * rest'], 'SkinFile.swift (turn)');
   assert.deepEqual(missed, [], 'lines of the game or the app that have moved');
 });
+
+test('the nearest people are still chosen, played, lifted and turned as view.js, CrowdHumans, PlayerBodies, HumanFeet and glances.mjs have them', async () => {
+  const { NEAR_VIEW, NEAR_HORN_S } = await import('../core/near-bodies.mjs');
+  const { FEET } = await import('../tools/near-pose.mjs');
+  const view = read('waterfront/promenade/view.js'), crowd = read('src/render/crowd-humans.ts'), player = read('src/render/player-body.ts');
+  const feet = read('src/render/human-feet.ts'), glances = read('waterfront/promenade/glances.mjs'), mirror = read('visionos/core/near-bodies.mjs');
+  const three = (p) => read('node_modules/three/src/' + p);
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  const short = (n) => String(n).replace(/^0\./, '.');
+  // -- view.js: who gets a body, how it is played, and the head's glance
+  inOrder(view, [`export const NEAR_CAP=${NEAR_VIEW.cap};`, `export const NEAR_M=${NEAR_VIEW.nearM},NEAR_KEEP_M=${NEAR_VIEW.keepM};`,
+    'const nearCap=low?7:NEAR_CAP,nearM=low?43:NEAR_M,nearKeep=low?49:NEAR_KEEP_M;', 'new CrowdHumans(bytes,!low,RIDER_FILES,{activities:true,stream:true})',
+    'humans.setSupportHeight((x,_y,z)=>absoluteFloor??surface(x,z,base));'], 'view.js (the near tier)');
+  inOrder(view, ['if(time-lastLookSweep>8){', 'for(const id of looks.keys())if(id>=state.people.length&&!transient.has(id))looks.delete(id);',
+    'humans.begin(dt,nearCap);', 'leapDrawOffset(w.dodge,0,offset);', 'const x=w.x+offset.x,z=w.z+offset.z;',
+    'const speed=w.dodge?Math.hypot(w.dodge.vx,w.dodge.vz):w.groundSpeed??w.v??0;', "const pose=w.dodge?.phase==='dive'&&!w.dodge.leap?null:w.dodge;",
+    'const wasNear=seen.has(w.id);', `if(nearNow.size<nearCap&&(d<nearM*zoom||wasNear&&d<nearKeep*zoom||w===pas&&d<nearKeep+${NEAR_VIEW.fareM})){`,
+    'base=w.base??0;absoluteFloor=w.y;', `const step=wasNear?dt:dt+lookOf(w).phase*${short(NEAR_VIEW.phaseStep)};`,
+    'item.activity=activityFor(w,state.tick,speed,lookOf(w));', 'if(state.lively&&w===pas)item.activity=eagerHail(item.activity);',
+    'if(w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose):humans.add(rigId,x,y,z,w.heading,speed,step,pose,item.activity)){',
+    'nearNow.add(w.id);', 'if(!w.jog&&w!==pas){', 'glances.apply(root,glanceYaw(w,-root.rotation.y,car,time-hornAt,y,player),dt,wasNear);',
+    'humans.end();'], 'view.js (render)');
+  inOrder(view, [`horn(){if(time-hornAt>${NEAR_HORN_S})hornAt=time;}`], 'view.js (horn)');
+  // (the mirror's activityFor is view.js's, letter for letter but for spaces and comments)
+  const body = (text, head, end) => { const at = text.indexOf(head); return at < 0 ? '' : text.slice(at + head.length, text.indexOf(end, at)).replace(/\/\/[^\n]*/g, '').replace(/\s+/g, ''); };
+  const theirs = body(view, 'function activityFor(w,tick,speed,look){', '\n}\n'), mine = body(mirror, 'export function activityFor(w, tick, speed, look) {', '\n}\n');
+  if (!theirs || theirs !== mine) missed.push('view.js activityFor is not core/near-bodies.mjs activityFor');
+  // -- CrowdHumans: each body loaded as one draw, played through its PlayerBodies
+  inOrder(crowd, ['PlayerBodies.load(bytes, shadows, file, { compactCrowd: true })', 'if (this.activityBank) bodies.useActivities(this.activityBank);', 'this.kinds[i] = bodies;'], 'crowd-humans.ts (load)');
+  inOrder(crowd, ['add(id: number, x: number, y: number, z: number, heading: number, speed: number, dt: number, dodge: Readonly<DodgeState> | null = null, activity: ActivityRequest | null = null): boolean {',
+    'const index = this.characterIndex(id);', 'const bodies = this.kinds[index];', 'if (this.calls + cost.drawCalls > this.drawBudget) return false;',
+    'bodies.add(String(id), x, y, z, heading, speed, dt, undefined, dodge, play);'], 'crowd-humans.ts (add)');
+  // -- PlayerBodies: the root where the person stands, turned by the eased heading; the shoes kept up, never the toe correction for a crowd body
+  inOrder(player, ["file === PLAYER_BODY_FILE ? mixamoMotions(bytes) : Promise.resolve([] as THREE.AnimationClip[])"], 'player-body.ts (load: no jog for a crowd body)');
+  inOrder(player, ['body.root.position.set(x, y, z);', 'body.yaw = easeYaw(body.yaw, heading, dt);', 'body.root.rotation.set(0, -body.yaw, 0);',
+    'body.mixer.update(Math.max(0, dt));', 'body.feet.update(false, this.supportHeight);', 'body.mixer.update(pose?.freeze ? 0 : Math.max(0, dt));',
+    'const running = Boolean(body.actions.jog) && (wanted === "jog" || wanted === "run")', '|| this.driverGait && (wanted === "run" || wanted === "sprint");',
+    'body.feet.update(!pose && running, this.supportHeight);'], 'player-body.ts (add)');
+  // -- HumanFeet: the shoes, the clearance and the most it lifts
+  inOrder(feet, [`const CLEARANCE_M = ${FEET.clearance};`, `const MAX_CORRECTION_M = ${FEET.most};`, 'this.baseY = content.position.y;',
+    'const bone = content.getObjectByName(`Bip01_${side}_Foot`);', 'const toe = content.getObjectByName(`Bip01_${side}_Toe0`);', 'if (!bone || !toe) continue;',
+    'const bones = new Set(mesh.skeleton.bones.flatMap((b, i) => b.name.startsWith(`Bip01_${side}_`) && /_Foot$|_Toe/.test(b.name) ? [i] : []));',
+    'if (weight < 0.5) continue;', 'this.content.position.y = this.baseY;', 'for (const shoe of this.shoes) low = Math.min(low, this.low(shoe, support));',
+    'if (Number.isFinite(low) && low < CLEARANCE_M) {', 'this.content.position.y += Math.min(MAX_CORRECTION_M, CLEARANCE_M - low);'], 'human-feet.ts');
+  // -- glances.mjs: the head turned about up as its parent sees it, before its own turn
+  inOrder(glances, ["const head = root.getObjectByName('Bip01_Head');", 'if (Math.abs(rig.yaw) < .001) return;', 'head.parent.getWorldQuaternion(parent);',
+    'up.set(0, 1, 0).applyQuaternion(parent.invert());', 'head.quaternion.premultiply(turn.setFromAxisAngle(up, rig.yaw));'], 'glances.mjs (apply)');
+  // -- three.js's mixer: what the core reads of it (the posing itself is held to three's numbers by near-bodies.spec-node.mjs)
+  inOrder(three('animation/AnimationMixer.js'), ['this._actions = [];', 'this._nActiveActions = 0;'], 'three AnimationMixer');
+  inOrder(three('animation/AnimationAction.js'), ['this._loopCount = - 1;', 'this._effectiveWeight = 1;', 'return ( pingPong && ( loopCount & 1 ) === 1 ) ? duration - time : time;'], 'three AnimationAction');
+  inOrder(three('animation/PropertyMixer.js'), ['if ( currentWeight === 0 ) {', 'currentWeight = weight;', 'currentWeight += weight;', 'const mix = weight / currentWeight;',
+    'if ( weight < 1 ) {', 'const originalValueOffset = stride * this._origIndex;', 'this._mixBufferRegion( buffer, offset, originalValueOffset, 1 - weight, stride );'], 'three PropertyMixer');
+  inOrder(three('math/Quaternion.js'), ['static slerpFlat( dst, dstOffset, src0, srcOffset0, src1, srcOffset1, t ) {', 'if ( w0 !== w1 || x0 !== x1 || y0 !== y1 || z0 !== z1 ) {',
+    'if ( dot < 0 ) {', 'let s = 1 - t;', 'if ( dot < 0.9995 ) {', 'const theta = Math.acos( dot );', 's = Math.sin( s * theta ) / sin;', 't = Math.sin( t * theta ) / sin;'], 'three Quaternion.slerpFlat');
+  // -- the app: the kit poses as near-pose.mjs (the Node tests hold that to three's numbers), the app places the root as PlayerBodies does
+  const kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/NearBodies.swift'), app = read('visionos/FogCityVision/Sources/NearPeople.swift'), loop = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveLoop.swift');
+  inOrder(kit, ['guard w0 != w1 || x0 != x1 || y0 != y1 || z0 != z1 else { return a }', 'if dot < 0 { x1 = -x1; y1 = -y1; z1 = -z1; w1 = -w1; dot = -dot }',
+    'if dot < 0.9995 {', 'let theta = acos(dot), sine = sin(theta)'], 'NearBodies.swift (slerpFlat)');
+  inOrder(kit, ['if i1 == 0 { return key(0) }', 'if i1 == n { return key(n - 1) }', 'if track.interpolation == 0 { return key(i1 - 1) }'], 'NearBodies.swift (sample)');
+  inOrder(kit, ['if cumulative == 0 {', 'acc = incoming', 'cumulative = play.weight', 'cumulative += play.weight', 'let mix = play.weight / cumulative',
+    'if cumulative == 0 { continue }', 'if cumulative < 1 {', 'let mix = 1 - cumulative'], 'NearBodies.swift (the mixer)');
+  inOrder(kit, ['return low.isFinite && low < clearance ? min(most, clearance - low) : 0'], 'NearBodies.swift (the lift)');
+  inOrder(kit, ['let pose = NearPose(id: near.id, body: b, position: SIMD3(near.position.x, near.position.y + body.content.t[1] + lift, near.position.z),'], 'NearBodies.swift (the root lifted)');
+  inOrder(app, ['person.entity.transform = Transform(scale: SIMD3(repeating: 1), rotation: simd_quatf(angle: Float(-pose.yaw), axis: SIMD3(0, 1, 0)),'], 'NearPeople.swift (the root)');
+  inOrder(loop, ['if let poser = nearPoser { nearBefore = nearNow; nearNow = poser.pose(core.nearPoses()) }'], 'DriveLoop.swift (posed each tick)');
+  assert.deepEqual(missed, [], 'lines of the game or of three.js that have moved');
+});

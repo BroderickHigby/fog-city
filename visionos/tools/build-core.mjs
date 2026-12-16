@@ -11,6 +11,13 @@ import { build } from 'vite';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 export const BUNDLE_FILE = new URL('../FogCityVision/Resources/DriveCore.js', import.meta.url);
+/** The modules that import the real three.js into the bundle (the near bodies: core/near-bodies.mjs), and what of it they may import. */
+export const REAL_THREE = Object.freeze([
+  'visionos/core/near-bodies.mjs', 'src/render/crowd-humans.ts', 'src/render/player-body.ts', 'src/render/crowd-activities.ts',
+  'src/render/human-feet.ts', 'src/render/renderer-warmup.ts', 'waterfront/promenade/glances.mjs',
+  'node_modules/three/examples/jsm/utils/SkeletonUtils.js',
+]);
+export const REAL_THREE_NAMES = Object.freeze(['three', 'three/addons/utils/SkeletonUtils.js']);
 
 export async function bundleCore() {
   const result = await build({
@@ -18,8 +25,22 @@ export async function bundleCore() {
     configFile: false,
     logLevel: 'silent',
     publicDir: false,
-    // (no three.js in JavaScriptCore: visionos/core/no-three.mjs)
-    resolve: { alias: [{ find: /^three(\/.*)?$/, replacement: fileURLToPath(new URL('../core/no-three.mjs', import.meta.url)) }] },
+    // (no three.js in JavaScriptCore, visionos/core/no-three.mjs, but for the near bodies' choices:
+    // the game's CrowdHumans and PlayerBodies, which keep their clips' times and weights in three's
+    // AnimationMixer and their bodies in its scene graph, get the real three.js: REAL_THREE)
+    plugins: [{
+      name: 'drive-core-three',
+      enforce: 'pre',
+      async resolveId(source, importer, options) {
+        // (the render modules' model loader is never called here: core/no-gltf-loader.mjs)
+        if (/(^|\/)gltf-loader\.ts$/.test(source) && importer && /[\\/]src[\\/]render[\\/]/.test(importer))
+          return fileURLToPath(new URL('../core/no-gltf-loader.mjs', import.meta.url));
+        if (!/^three(\/.*)?$/.test(source)) return null;
+        if (importer && REAL_THREE.some((file) => importer.replace(/\\/g, '/').endsWith(file)) && REAL_THREE_NAMES.includes(source))
+          return this.resolve(source, importer, { ...options, skipSelf: true });
+        return fileURLToPath(new URL('../core/no-three.mjs', import.meta.url));
+      },
+    }],
     build: {
       write: false,
       minify: false,

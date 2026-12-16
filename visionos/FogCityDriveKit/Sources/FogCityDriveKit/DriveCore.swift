@@ -215,6 +215,24 @@ public final class DriveCore {
         PeoplePoses.people(packed: numbers("peoplePoses"))
     }
 
+    /// The people nearest the cab drawn as the web game draws those nearest its camera: its skinned
+    /// crowd bodies (view.js's near tier), from the scene's record (the text of its
+    /// nearBodies.core file; "" to draw everyone as a figure). The game's own CrowdHumans and
+    /// PlayerBodies then pick, each tick, who is near (they are no longer among peoplePoses) and
+    /// which clips play on each (nearPoses). After populate. Returns how many bodies the record has.
+    @discardableResult
+    public func nearPeople(record text: String) -> Int {
+        let count = number("nearPeople", [text])
+        return count.isFinite ? Int(count.rounded()) : 0
+    }
+
+    /// The near bodies after the last tick, the fare's rider first, then the nearest (none without
+    /// the record, on empty pavements, or before the first tick): who, in which body, where its
+    /// root stands and the way it faces, the floor, the head's glance and the clips weighing on it.
+    public func nearPoses() -> [NearBody] {
+        NearBody.bodies(packed: numbers("nearPoses"))
+    }
+
     /// The promenade's animals as the last tick left them (drive-core.mjs animalsPacked, the web
     /// game's view.js render): the dogs its dog walkers lead, then the pigeons of the Ferry
     /// Building's plaza, each kind all while any of it is within the view's reach of the cab; none
