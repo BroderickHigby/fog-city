@@ -72,6 +72,8 @@ final class DriveSession {
     private var fareMarks: FareMarks?
     /// The fare's rider seated beside the driver while aboard (the game's occupants).
     private var cabRider: CabRider?
+    /// The bodies the game seats, each loaded once: the fare's rider in the cab and the F line's riders in its cars.
+    private var riderBodies: RiderBodies?
     /// The F line's two streetcars in the median (the game's model; the drive says where).
     private var streetcars: Streetcars?
     private var vignetteEntity: Entity?
@@ -257,7 +259,9 @@ final class DriveSession {
             if let door = manifest.cab.door, let e = cab.findEntity(named: door.node) { cabDoor = (e, e.transform, door) }
             // the fare's rider in the curbside seat while aboard, posed by the game's own code in the cab's frame
             if let rider = manifest.rider {
-                let seated = CabRider(scene: rider, dir: dir) { [weak self] entity in self?.lightFromSky(entity) }
+                let files = RiderBodies(scene: rider, dir: dir) { [weak self] entity in self?.lightFromSky(entity) }
+                riderBodies = files
+                let seated = CabRider(scene: rider, files: files)
                 body.addChild(seated.root)
                 cabRider = seated
             }
@@ -418,6 +422,10 @@ final class DriveSession {
             if let scene = manifest.streetcars, let listed = runner.sync({ $0.core.streetcars() }), let info = listed {
                 do {
                     let cars = try Streetcars(scene: scene, info: info, dir: dir) { [weak self] entity in self?.lightFromSky(entity) }
+                    // (and its riders inside, in the bodies the game seats: the cab's rider's files)
+                    if let files = riderBodies, let nodes = manifest.rider?.streetcar?.nodes, info.riders != nil {
+                        cars.seatRiders(from: files, nodes: nodes)
+                    }
                     world.addChild(cars.root)
                     streetcars = cars
                     say("\(info.cars.count) streetcars on the F line (\(info.legs.map(\.destination).joined(separator: " and ")))")
@@ -864,6 +872,7 @@ final class DriveSession {
         people?.update(out.people, dt: running ? dt : 0)
         fareMarks?.update(out.fareMark, style: runner.shift?.mark)
         streetcars?.update(out.streetcars, viewer: e)
+        streetcars?.riders(out.streetcarRiders, poses: out.streetcars, viewer: e)
         cabRider?.update(out.frame)
         swingDoor(out.frame[.door])
         animateCells(frame: out.frame, dt: running ? dt : 0)

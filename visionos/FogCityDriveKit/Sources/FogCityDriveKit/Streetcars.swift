@@ -27,12 +27,23 @@ public struct StreetcarInfo: Decodable, Equatable {
         public var swing: Double
         public var inset: Double
     }
+    /// The riders inside the cars (StreetcarRider): drawn within `view.cabinM` of the viewer, at
+    /// most `cap` of one body in one pose, of `bodies` bodies (the scene's rider bodies, in order).
+    public struct Riders: Decodable, Equatable {
+        public var source: String
+        public var row: [String]
+        public var poses: [String]
+        public var cap: Int
+        public var bodies: Int
+    }
     public var source: String
     public var cars: [String]
     public var legs: [Leg]
     public var view: View
     public var doors: Doors
     public var fields: [String]
+    /// Nil from a core that does not seat the line's riders.
+    public var riders: Riders?
 
     /// Whether the game draws the cars for a viewer at (x, z) (index.js view()).
     public func shown(x: Double, z: Double) -> Bool {
@@ -115,5 +126,69 @@ public struct StreetcarPose: Equatable {
     /// car's frame, facing out (index.js draw()).
     public static func sign(end: Int, y: Double, z: Double) -> simd_float4x4 {
         translation(0, y, Double(end) * z) * rotationY(end < 0 ? Double.pi : 0)
+    }
+}
+
+/// One of the F line's riders inside a car or in its doorway at a tick, as the game's cabin
+/// places them (waterfront/streetcar/cabin/aboard.mjs; drive-core.mjs STREETCAR_RIDER_ROW): the
+/// car (its place in StreetcarInfo.cars; nil in a doorway, where the place is the world's), seated
+/// or standing, the body they wear (its place in the scene's rider bodies), and where: in the
+/// car's frame over its rail top, turned `yaw` about the up axis (three.js rotation.y).
+public struct StreetcarRider: Equatable {
+    public enum Pose: Int { case seated = 0, standing = 1 }
+    public var car: Int?
+    public var pose: Pose
+    public var body: Int
+    public var x: Double
+    public var y: Double
+    public var z: Double
+    public var yaw: Double
+
+    public init(car: Int?, pose: Pose, body: Int, x: Double, y: Double, z: Double, yaw: Double) {
+        self.car = car; self.pose = pose; self.body = body; self.x = x; self.y = y; self.z = z; self.yaw = yaw
+    }
+
+    /// A rider's numbers in a packed list (drive-core.mjs STREETCAR_RIDER_ROW).
+    public static let width = 7
+
+    /// The riders of a packed list (rows of `width` numbers; an unfinished last row is left out).
+    public static func riders(packed values: [Double]) -> [StreetcarRider] {
+        var out: [StreetcarRider] = []
+        var at = 0
+        while at + width <= values.count {
+            let v = values[at..<(at + width)].map { $0.isFinite ? $0 : 0 }
+            let base = v.startIndex
+            let car = Int(v[base].rounded())
+            out.append(StreetcarRider(car: car >= 0 ? car : nil, pose: Pose(rawValue: Int(v[base + 1].rounded())) ?? .standing,
+                                      body: max(Int(v[base + 2].rounded()), 0), x: v[base + 3], y: v[base + 4], z: v[base + 5], yaw: v[base + 6]))
+            at += width
+        }
+        return out
+    }
+
+    /// The body's place: in its car's frame (a child of the car drawn at StreetcarPose.matrix), or
+    /// the world's in a doorway (index.js passengers: `local.compose(pos, q, one)`, q a turn of `yaw` about +y).
+    public var matrix: simd_float4x4 {
+        translation(x, y, z) * rotationY(yaw)
+    }
+
+    /// Those the cabin draws for a viewer at (x, z) (index.js passengers): a car's riders while the
+    /// car is within `cabinM`, those in a doorway while any car is, at most `cap` of one body in one
+    /// pose (the first in the list), and none of a body outside `bodies`.
+    public static func drawn(_ riders: [StreetcarRider], cars: [StreetcarPose], cabinM: Double, cap: Int, bodies: Int, x: Double, z: Double) -> [StreetcarRider] {
+        let near = cars.map { $0.within(cabinM, x: x, z: z) }
+        var filled: [Int: Int] = [:]
+        var out: [StreetcarRider] = []
+        for rider in riders {
+            let inRange: Bool
+            if let car = rider.car { inRange = near.indices.contains(car) && near[car] } else { inRange = near.contains(true) }
+            guard inRange, rider.body < bodies else { continue }
+            let key = rider.body * 2 + rider.pose.rawValue
+            let slot = filled[key, default: 0]
+            guard slot < cap else { continue }
+            filled[key] = slot + 1
+            out.append(rider)
+        }
+        return out
     }
 }

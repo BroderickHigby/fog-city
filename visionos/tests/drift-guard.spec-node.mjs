@@ -1980,7 +1980,47 @@ test('the streetcars still run, meet the cab and the traffic, hold for a race an
     'open: pose.open, halfWidth: scene.halfWidth, doors: info.doors))',
     'for sign in signs where sign.isEnabled != (leg == pose.leg) { sign.isEnabled = leg == pose.leg }',
   ], 'Streetcars.swift (app)');
-  inOrder(read('visionos/FogCityVision/Sources/DriveSession.swift'), ['fareMarks?.update(out.fareMark, style: runner.shift?.mark)', 'streetcars?.update(out.streetcars, viewer: e)'], 'DriveSession.swift');
+  inOrder(read('visionos/FogCityVision/Sources/DriveSession.swift'), ['fareMarks?.update(out.fareMark, style: runner.shift?.mark)', 'streetcars?.update(out.streetcars, viewer: e)',
+    'streetcars?.riders(out.streetcarRiders, poses: out.streetcars, viewer: e)'], 'DriveSession.swift');
+  // -- the riders inside the cars: placed by the cabin's aboard.mjs with each car's carPose, in the
+  // body the cabin picks (characterFor of the roster, copied by the core), posed by pose.mjs as
+  // the cabin poses its bodies, drawn within the cabin's range to its cap, in the car's frame
+  inOrder(main, ['streetcars.passengers(transitPeople, camera);'], 'main.js (the riders inside)');
+  inOrder(index, [
+    'const p = carPose(alignment, car);', 'poses[i] = p;',
+    'passengers(people = [], camera = null) {',
+    'near[i] = !!poses[i] && Math.hypot(viewer.x - poses[i].x, viewer.z - poses[i].z) < cabinRange;',
+    'cabin.passengers(people, state.cars, poses, dt, matrices, near);',
+  ], 'streetcar/index.js (the riders inside)');
+  inOrder(cabin, [
+    "import {RIDER_FILES} from '../../occupants/roster.mjs';",
+    'export const kindOf=id=>characterFor(id,RIDER_FILES.length);', 'const CAP=12;',
+    "const clip=gltf.animations.find(a=>a.name==='idle');",
+    'if(clip){const mixer=new T.AnimationMixer(root);mixer.clipAction(clip).play();mixer.update(0);mixer.stopAllAction();mixer.uncacheRoot(root);}',
+    'const standMeasures=step(()=>standRocketbox(root));', 'const standingGeo=step(()=>bakeSkinned(skinned));',
+    'const {measures}=step(()=>seatRocketbox(root));', 'const seatedGeo=step(()=>bakeSkinned(skinned));',
+    'const bodies=aboard.update(people,cars,poses,dt);', 'const k=kindOf(b.id);',
+    'const inRange=b.car===null?near.some(Boolean):near[b.car];', 'if(!inRange){culled++;continue;}',
+    'if(slot>=CAP)continue;', 'q.setFromAxisAngle(up,b.yaw);pos.set(b.x,b.y,b.z);local.compose(pos,q,one);',
+    'if(b.car===null)mesh.setMatrixAt(slot,local);', 'else mesh.setMatrixAt(slot,world.multiplyMatrices(matrices[b.car],local));',
+  ], 'streetcar/cabin/index.js');
+  const humans = read('src/render/crowd-humans.ts');
+  const bodyOf = (text, head) => { const at = text.indexOf(head); assert.ok(at >= 0, head); return text.slice(text.indexOf('{', at), text.indexOf('\n}\n', at)); };
+  assert.equal(squash(bodyOf(core, 'export function characterFor(id, characters) {')), squash(bodyOf(humans, 'export function characterFor(id: number, characters: number = CROWD_FILES.length): number {')),
+    'the core\'s characterFor is crowd-humans.ts\'s');
+  inOrder(core, [
+    'const inside = transit ? createAboard() : null;',
+    'insideBodies = inside.update(transitPeople, rail.cars, rail.cars.map((c) => railCarPose(rails, c)), DT);',
+    'out.push(b.car ?? -1, STREETCAR_RIDER_POSES.indexOf(b.pose), characterFor(b.id, STREETCAR_RIDERS.bodies), b.x, b.y, b.z, b.yaw);',
+  ], 'drive-core.mjs (the riders inside)');
+  inOrder(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/Streetcars.swift'), [
+    'translation(x, y, z) * rotationY(yaw)',
+    'if let car = rider.car { inRange = near.indices.contains(car) && near[car] } else { inRange = near.contains(true) }',
+    'guard slot < cap else { continue }',
+  ], 'Streetcars.swift (kit, the riders inside)');
+  inOrder(read('visionos/FogCityVision/Sources/Streetcars.swift'), [
+    '(place >= 0 ? cars[place].root : root).addChild(made)', 'entity.transform = Transform(matrix: rider.matrix)',
+  ], 'Streetcars.swift (app, the riders inside)');
   // -- the F line's riders: made on main.js's ground and the route kerbs' stone top, stepped after
   // the streetcars with the cab and the game's camera, among the crowd's guests, heard, drawn on foot
   // by the view (their looks by their ids alone), started over on a restart

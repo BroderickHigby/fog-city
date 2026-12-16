@@ -1151,7 +1151,7 @@ var FogCityDriveCore = (function(exports) {
 	};
 	var M_PER_DEG_LAT = 110992.5853;
 	var M_PER_DEG_LON = 88075.7734;
-	function toLocal(lat, lon) {
+	function toLocal$1(lat, lon) {
 		return {
 			x: (lon - ORIGIN.lon) * M_PER_DEG_LON,
 			z: -(lat - ORIGIN.lat) * M_PER_DEG_LAT
@@ -5807,7 +5807,7 @@ var FogCityDriveCore = (function(exports) {
 		const hit = KERB$1.strike * Math.sqrt(into * KERB$1.strikeRef) * (rise / KERB$1.wheelRadius) * steep;
 		return Math.min(into, lift + hit);
 	}
-	var FLOOR$1 = Object.freeze([
+	var FLOOR$2 = Object.freeze([
 		[
 			-.6,
 			-.66,
@@ -5886,7 +5886,7 @@ var FogCityDriveCore = (function(exports) {
 	function floorGround(car, contact) {
 		const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
 		let any = false;
-		const h = FLOOR$1.map((p) => {
+		const h = FLOOR$2.map((p) => {
 			const y = contact(...floorPoint(car, p, sin, cos));
 			if (y > KERB$1.floorFrom) {
 				any = true;
@@ -6512,9 +6512,9 @@ var FogCityDriveCore = (function(exports) {
 				peak = Math.max(peak, (tire / staticTire - 1) / 5);
 			}
 			floorLoad = 0;
-			if (under) for (let k = 0; k < FLOOR$1.length; k++) {
+			if (under) for (let k = 0; k < FLOOR$2.length; k++) {
 				if (under[k] === null) continue;
-				const [right, rear, clear] = FLOOR$1[k];
+				const [right, rear, clear] = FLOOR$2[k];
 				const f = floorForce(under[k], clear + s.offset + right * s.roll - rear * s.pitch, s.velocity + right * s.rollRate - rear * s.pitchRate);
 				if (!f) continue;
 				up += f;
@@ -7731,7 +7731,7 @@ var FogCityDriveCore = (function(exports) {
 			8
 		]
 	];
-	var STEPS = {
+	var STEPS$1 = {
 		count: 5,
 		run: .79,
 		rise: .21
@@ -7807,21 +7807,21 @@ var FogCityDriveCore = (function(exports) {
 	var rampRise = (x) => Math.max(0, Math.min(1, (x - LOWER_WALK.rampWest) / (LOWER_WALK.rampEast - LOWER_WALK.rampWest)));
 	/** The height of the stair band at offset d (0 > d >= -STEPS.count*STEPS.run) from the promenade edge. */
 	function stairY(x, section, d) {
-		const steps = section.y - Math.ceil(-d / STEPS.run) * STEPS.rise;
+		const steps = section.y - Math.ceil(-d / STEPS$1.run) * STEPS$1.rise;
 		if (x < LOWER_WALK.rampWest) return steps;
 		const u = rampRise(x);
-		const foot = section.y - STEPS.count * STEPS.rise;
+		const foot = section.y - STEPS$1.count * STEPS$1.rise;
 		return foot + (section.y - foot) * u;
 	}
 	/** The lower promenade's height: the foot of the steps. */
-	var lowerWalkY = (section) => section.y - STEPS.count * STEPS.rise;
+	var lowerWalkY = (section) => section.y - STEPS$1.count * STEPS$1.rise;
 	function shoreAt(x) {
 		return x >= firstX && x <= lastX ? shoreSection(x) : null;
 	}
 	function beachY(section, offset) {
-		const stairWidth = STEPS.count * STEPS.run, lower = section.lower ?? 0;
+		const stairWidth = STEPS$1.count * STEPS$1.run, lower = section.lower ?? 0;
 		const t = Math.max(0, Math.min(1, (-offset - stairWidth - lower) / (section.sand - lower)));
-		return lerp(section.y - STEPS.count * STEPS.rise - (lower > 0 ? LOWER_WALK.kerb : .06), -.14, t ** .76);
+		return lerp(section.y - STEPS$1.count * STEPS$1.rise - (lower > 0 ? LOWER_WALK.kerb : .06), -.14, t ** .76);
 	}
 	function shoreSurface(x, z) {
 		const apron = municipalSurface(x, z);
@@ -7830,7 +7830,7 @@ var FogCityDriveCore = (function(exports) {
 		if (seating) return seating;
 		const s = shoreAt(x);
 		if (!s) return clubSandSurface(x, z);
-		const d = z - s.z, stair = STEPS.run * STEPS.count;
+		const d = z - s.z, stair = STEPS$1.run * STEPS$1.count;
 		if (d >= 0 && d <= s.walk) return {
 			y: s.y,
 			kind: "pavement"
@@ -13787,7 +13787,7 @@ var FogCityDriveCore = (function(exports) {
 		steer: 0,
 		actions: 0
 	};
-	function hash$5(text) {
+	function hash$6(text) {
 		let value = 2166136261;
 		for (const c of text) value = Math.imul(value ^ c.charCodeAt(0), 16777619);
 		return value >>> 0;
@@ -13829,9 +13829,9 @@ var FogCityDriveCore = (function(exports) {
 					"government-permit",
 					"limited-no-parking"
 				].includes(k))) continue;
-				const seed = hash$5(edge.id + side);
+				const seed = hash$6(edge.id + side);
 				for (let s = 23 + seed % 19, slot = 0; s < path.len - 21; s += 21 + seed % 11, slot++) {
-					const id = "parked:" + edge.id + ":" + side + ":" + slot, h = hash$5(id);
+					const id = "parked:" + edge.id + ":" + side + ":" + slot, h = hash$6(id);
 					if (h % 5 < 2) continue;
 					const model = parkedModel(h, streetVehicles, sportsVehicles), p = pathPoint(path, s);
 					const offset = (edge.widthM / 2 - model.totalWidthM / 2 - .22) * direction;
@@ -14009,7 +14009,7 @@ var FogCityDriveCore = (function(exports) {
 		see: 95,
 		inside: 13
 	});
-	var hash$4 = (s) => {
+	var hash$5 = (s) => {
 		let h = 2166136261;
 		for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
 		return h >>> 0;
@@ -14024,7 +14024,7 @@ var FogCityDriveCore = (function(exports) {
 		if (course.clear) return true;
 		if (near.s >= course.start - R.gridBack && near.s <= course.start + R.clearAfter) return true;
 		if (course.north && near.s >= R.pinch[0] && near.s <= R.pinch[1]) return true;
-		return hash$4(v.id) % R.thin !== 0;
+		return hash$5(v.id) % R.thin !== 0;
 	}
 	/**
 	* The street's cars a rival at `point` sees beyond the street's own 12 m reach: contact circles (each
@@ -18448,7 +18448,7 @@ var FogCityDriveCore = (function(exports) {
 	];
 	Object.freeze({
 		id: "coit-viewer",
-		...toLocal(37.802478, -122.405743),
+		...toLocal$1(37.802478, -122.405743),
 		radius: 3
 	});
 	Object.freeze({
@@ -19240,13 +19240,13 @@ var FogCityDriveCore = (function(exports) {
 	/** Braking a person counts on: this share of what they saw, once above BRAKE_MIN, up to BRAKE_MAX m/s^2. */
 	var BRAKE_SHARE = .95;
 	var SLIP_COS = Math.cos(SLIP_RAD);
-	function hash$3(n) {
+	function hash$4(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
 		return (h ^ h >>> 16) >>> 0;
 	}
-	var unit$1 = (n) => hash$3(n) / 4294967296;
+	var unit$1 = (n) => hash$4(n) / 4294967296;
 	/** A person's own timing: reaction time and look-ahead window (seconds), and how many ticks a conflict must last. */
 	function personalTiming(id) {
 		const n = (id | 0) ^ 795549075;
@@ -19980,7 +19980,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return dead;
 	}
-	var hash$2 = (n) => {
+	var hash$3 = (n) => {
 		let h = Math.imul(n ^ 2654435769, 2246822507);
 		h ^= h >>> 13;
 		h = Math.imul(h, 3266489909);
@@ -20217,7 +20217,7 @@ var FogCityDriveCore = (function(exports) {
 				}
 			}
 			if (!candidates.length) return null;
-			const { exit, from } = candidates[hash$2(tick * 64 + v.index) % candidates.length];
+			const { exit, from } = candidates[hash$3(tick * 64 + v.index) % candidates.length];
 			const { route: path } = streetsAhead(exit.edge, exit.points, from, exit.to, player);
 			const s = 24, p = path.at(s, path.lane(s));
 			return hiddenFrom(player, p.x, p.z) && free(v, p.x, p.z) ? {
@@ -21129,7 +21129,7 @@ var FogCityDriveCore = (function(exports) {
 		return ((t ^ t >>> 14) >>> 0) / 4294967296;
 	}
 	var range = (w, a, b) => a + (b - a) * next(w);
-	function hash$1(n) {
+	function hash$2(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
@@ -21175,11 +21175,11 @@ var FogCityDriveCore = (function(exports) {
 			else w.heading = bearing;
 		}
 	}
-	var wrap$6 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var wrap$7 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	/** Turn on the spot toward a bearing at a person's pace (no snapping round). */
 	function turnToward$1(w, target, rate = 3.2) {
-		const d = wrap$6(target - w.heading), m = rate * DT;
-		w.heading = wrap$6(w.heading + Math.max(-m, Math.min(m, d)));
+		const d = wrap$7(target - w.heading), m = rate * DT;
+		w.heading = wrap$7(w.heading + Math.max(-m, Math.min(m, d)));
 	}
 	/** Where a person not walking looks: the stall, the view, or back the way they came when turning. */
 	function standingLook(w, track) {
@@ -21626,7 +21626,7 @@ var FogCityDriveCore = (function(exports) {
 				framePoint$1(track.frame, w.s, w.u, tmp);
 				const towardPath = Math.atan2(w.dir * tmp.tx, -w.dir * tmp.tz);
 				turnToward$1(w, towardPath, 2.8);
-				if (Math.abs(wrap$6(towardPath - w.heading)) < .06 && (w.leader < 0 || state.people[w.leader].mode !== "depart")) w.mode = "walk";
+				if (Math.abs(wrap$7(towardPath - w.heading)) < .06 && (w.leader < 0 || state.people[w.leader].mode !== "depart")) w.mode = "walk";
 				break;
 			}
 			case "stand": {
@@ -21913,7 +21913,7 @@ var FogCityDriveCore = (function(exports) {
 			p = state.passenger = {
 				tripId: fare.tripId,
 				track: -1,
-				id: resident?.id ?? 1e6 + hash$1(Math.round(fare.pickup.s * 10)) % 997,
+				id: resident?.id ?? 1e6 + hash$2(Math.round(fare.pickup.s * 10)) % 997,
 				state: "waiting",
 				spot,
 				x: resident?.x ?? pt.x,
@@ -21927,7 +21927,7 @@ var FogCityDriveCore = (function(exports) {
 				timer: 0,
 				dir: 1,
 				mode: "stand",
-				rng: hash$1(key.length * 31 + Math.round(fare.pickup.s)),
+				rng: hash$2(key.length * 31 + Math.round(fare.pickup.s)),
 				tx: 0,
 				tz: -1,
 				boardedAt: null,
@@ -22016,7 +22016,7 @@ var FogCityDriveCore = (function(exports) {
 					const toRail = Math.hypot(stance.x - p.x, stance.z - p.z);
 					const travel = Math.atan2(waypoint.x - p.x, p.z - waypoint.z);
 					const turn = Math.max(0, Math.min(1, (.65 - toRail) / .58));
-					facing = travel + wrap$6(entryHeading - travel) * turn;
+					facing = travel + wrap$7(entryHeading - travel) * turn;
 					pace = Math.min(pace, .32 + 1.8 * toRail);
 				}
 				const d = walkTo(waypoint.x, waypoint.z, pace, facing, state.lively ? LIVELY.accel : ACCEL$1);
@@ -22026,7 +22026,7 @@ var FogCityDriveCore = (function(exports) {
 					break;
 				}
 				if (p.approachPath.length <= 1 && d < .05 && speed < .55) {
-					if (state.convertible && Math.abs(wrap$6(entryHeading - p.heading)) > .08) break;
+					if (state.convertible && Math.abs(wrap$7(entryHeading - p.heading)) > .08) break;
 					p.x = stance.x;
 					p.z = stance.z;
 					p.v = 0;
@@ -23258,12 +23258,12 @@ var FogCityDriveCore = (function(exports) {
 	//#region waterfront/hyde-pier/clubs-site.mjs
 	var angle = 9.15 * Math.PI / 180;
 	var clubOrigin = [-2448.5, -1345.2];
-	var C$2 = Math.cos(angle);
+	var C$3 = Math.cos(angle);
 	var S = Math.sin(angle);
-	var clubWorld = (u, v) => [clubOrigin[0] + u * C$2 - v * S, clubOrigin[1] - u * S - v * C$2];
+	var clubWorld = (u, v) => [clubOrigin[0] + u * C$3 - v * S, clubOrigin[1] - u * S - v * C$3];
 	function clubLocal(x, z) {
 		const dx = x - clubOrigin[0], dz = z - clubOrigin[1];
-		return [C$2 * dx - S * dz, -S * dx - C$2 * dz];
+		return [C$3 * dx - S * dz, -S * dx - C$3 * dz];
 	}
 	var main = "201006.0001236";
 	var workshop = "201006.0155384";
@@ -23766,21 +23766,21 @@ var FogCityDriveCore = (function(exports) {
 	]);
 	//#endregion
 	//#region waterfront/streetcar/riders/platforms.mjs
-	var C$1 = SPEC.car;
-	var HW$1 = C$1.width / 2;
-	var K = (C$1.length - .3) / 14;
+	var C$2 = SPEC.car;
+	var HW$2 = C$2.width / 2;
+	var K$1 = (C$2.length - .3) / 14;
 	/** model.js DOORS[0] (front right) and DOORS[1] (centre right): opening centre (model z) and half width. */
 	var DOOR_TABLE = Object.freeze([Object.freeze({
-		lz: -4.7 * K,
-		half: .6 * K
+		lz: -4.7 * K$1,
+		half: .6 * K$1
 	}), Object.freeze({
 		lz: 0,
-		half: .62 * K
+		half: .62 * K$1
 	})]);
 	/** A body whose centre is this far inside the car's side wall is entirely within the body. */
 	var HIDE_INSET = .32;
 	/** Inside the car: the floor above the rail top (layout.mjs SPEC.car.floor). */
-	var FLOOR = C$1.floor;
+	var FLOOR$1 = C$2.floor;
 	/** The island's drawn top above the rail-top surface (track-view.js: slab lift then the island height). */
 	var ISLAND_TOP = LAYOUT.island.height - (SPEC.railLift - SPEC.slabLift);
 	/** Stone top above the collider ground (curbs.mjs CURB_BASE_LIFT + CURB_HEIGHT). */
@@ -23801,7 +23801,7 @@ var FogCityDriveCore = (function(exports) {
 			arriveLeg: "sb",
 			track: LAYOUT.nb,
 			platSign: 1,
-			edge: LAYOUT.nb + HW$1 + .33,
+			edge: LAYOUT.nb + HW$2 + .33,
 			band: Object.freeze([-9.3, -7.8]),
 			along: Object.freeze([87, 232]),
 			boardDoor: 0,
@@ -23865,7 +23865,7 @@ var FogCityDriveCore = (function(exports) {
 	/** Model-z door centre to frame a, for a car standing at the platform (departure leg heading). */
 	var doorA = (p, i, carA = p.terminalA) => carA - (p.departLeg === "nb" ? 1 : -1) * DOOR_TABLE[i].lz;
 	/** The car's side wall on the platform side (d), for a platform. */
-	var wallD = (p) => p.track + p.platSign * HW$1;
+	var wallD = (p) => p.track + p.platSign * HW$2;
 	/** How far a point at d is inside the car's side wall (negative outside, on the platform side). */
 	var insetOf = (p, d) => p.platSign * (wallD(p) - d);
 	/**
@@ -24867,7 +24867,7 @@ var FogCityDriveCore = (function(exports) {
 	function ferryTransform(doc = landmarks_default) {
 		const e = (doc?.landmarks ?? []).find((l) => l.id === "ferry-building");
 		if (!e) return null;
-		const o = toLocal(e.lat, e.lon), th = -e.headingDeg * Math.PI / 180, c = Math.cos(th), s = Math.sin(th);
+		const o = toLocal$1(e.lat, e.lon), th = -e.headingDeg * Math.PI / 180, c = Math.cos(th), s = Math.sin(th);
 		return {
 			x: o.x,
 			z: o.z,
@@ -25814,13 +25814,13 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/streetcar/physics.mjs
-	var C = SPEC.car;
-	var HALF$2 = C.length / 2;
-	var HW = C.width / 2;
-	var TRUCK = C.truckCentres / 2;
+	var C$1 = SPEC.car;
+	var HALF$2 = C$1.length / 2;
+	var HW$1 = C$1.width / 2;
+	var TRUCK = C$1.truckCentres / 2;
 	var FOOTPRINT = Object.freeze({
 		halfLength: HALF$2,
-		halfWidth: HW,
+		halfWidth: HW$1,
 		circles: 10
 	});
 	/**
@@ -25855,7 +25855,7 @@ var FogCityDriveCore = (function(exports) {
 	function impactBody(id, pose, speed) {
 		return {
 			key: id,
-			mass: C.mass,
+			mass: C$1.mass,
 			x: pose.x,
 			z: pose.z,
 			vx: pose.tx * speed,
@@ -25863,22 +25863,22 @@ var FogCityDriveCore = (function(exports) {
 			box: {
 				heading: pose.heading,
 				hl: HALF$2,
-				hw: HW
+				hw: HW$1
 			},
 			y: pose.y,
 			kind: "streetcar",
-			height: C.height
+			height: C$1.height
 		};
 	}
 	/** Circles of radius half the width along the body axis; they cover the box to within 0.18 m. */
 	function footprintCircles(pose, body) {
-		const n = FOOTPRINT.circles, span = HALF$2 - HW, out = [];
+		const n = FOOTPRINT.circles, span = HALF$2 - HW$1, out = [];
 		for (let i = 0; i < n; i++) {
 			const o = -span + 2 * span * i / (n - 1);
 			out.push({
 				x: pose.x + pose.tx * o,
 				z: pose.z + pose.tz * o,
-				r: HW,
+				r: HW$1,
 				person: false,
 				body
 			});
@@ -25947,7 +25947,7 @@ var FogCityDriveCore = (function(exports) {
 			z: (front.z + back.z) / 2,
 			heading: Math.atan2(dx / l, -dz / l),
 			hl: slice / 2,
-			hw: HW
+			hw: HW$1
 		};
 	}
 	/** Front slices every `step` metres from 0 to `reach` (inclusive). */
@@ -26293,17 +26293,17 @@ var FogCityDriveCore = (function(exports) {
 	var PASS_S = 1.9;
 	var ALIGHT_GAP = .95;
 	var clamp$5 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-	var wrap$5 = (a) => {
+	var wrap$6 = (a) => {
 		a %= 2 * Math.PI;
 		return a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a;
 	};
-	function hash(n) {
+	function hash$1(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
 		return (h ^ h >>> 16) >>> 0;
 	}
-	var unit = (n, salt) => hash(n * 2654435761 ^ salt) / 4294967296;
+	var unit = (n, salt) => hash$1(n * 2654435761 ^ salt) / 4294967296;
 	/**
 	* The fixed part: the platforms in world terms and the height functions.
 	* options.ground(x,z)  collider ground (meshGroundHeight), required
@@ -26349,7 +26349,7 @@ var FogCityDriveCore = (function(exports) {
 		const serial = state.serial++;
 		return {
 			id: ID_BASE + serial % ID_SPAN,
-			seed: hash(serial * 7919 + 13),
+			seed: hash$1(serial * 7919 + 13),
 			plat: null,
 			a: 0,
 			d: 0,
@@ -26521,7 +26521,7 @@ var FogCityDriveCore = (function(exports) {
 		return Math.acos(clamp$5(cos, -1, 1)) > SIGHT_BEHIND;
 	}
 	function turnToward(r, phi, rate) {
-		r.phi = wrap$5(r.phi + clamp$5(wrap$5(phi - r.phi), -rate * DT, rate * DT));
+		r.phi = wrap$6(r.phi + clamp$5(wrap$6(phi - r.phi), -rate * DT, rate * DT));
 	}
 	/**
 	* Walk toward (ta, td) in the frame; true on arrival. A walker gives way to anyone standing
@@ -26538,7 +26538,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		const dir = Math.atan2(dd, da);
 		turnToward(r, dir, TURN_WALK);
-		const along = Math.max(0, Math.cos(wrap$5(dir - r.phi)));
+		const along = Math.max(0, Math.cos(wrap$6(dir - r.phi)));
 		let want = Math.min(speed, Math.sqrt(2 * ACCEL * dist) + .05) * (.25 + .75 * along);
 		let block = null;
 		const ua = da / dist, ud = dd / dist;
@@ -26613,7 +26613,7 @@ var FogCityDriveCore = (function(exports) {
 		const j = exit === "far" ? i : i - p.cluster.length;
 		return [end - dir * .75 * (j + 1), exit === "far" ? p.far.laneOut : p.laneOut];
 	}
-	var queueSpot = (p, q, doorPos) => [doorPos + p.queue[clamp$5(q, 0, p.queue.length - 1)][0], p.queue[clamp$5(q, 0, p.queue.length - 1)][1]];
+	var queueSpot$1 = (p, q, doorPos) => [doorPos + p.queue[clamp$5(q, 0, p.queue.length - 1)][0], p.queue[clamp$5(q, 0, p.queue.length - 1)][1]];
 	var lookAtTrack = (p) => p.platSign > 0 ? -Math.PI / 2 : Math.PI / 2;
 	/**
 	* input: { cars: streetcar state.cars, cab: {x,z,heading,speed}, viewer: {x,z,heading} or {x,z,fx,fz} }
@@ -26672,12 +26672,12 @@ var FogCityDriveCore = (function(exports) {
 				if (n < p.queue.length) {
 					const cands = here.filter((r) => r.state === "waiting" && r.startle <= 0 && r.letPass !== stand.car.id + ":" + stand.car.trip).map((r) => ({
 						r,
-						dist: Math.abs(r.a - queueSpot(p, n, boardA)[0]) + Math.abs(r.d - p.queueLane)
+						dist: Math.abs(r.a - queueSpot$1(p, n, boardA)[0]) + Math.abs(r.d - p.queueLane)
 					})).sort((x, y) => x.dist - y.dist || x.r.id - y.r.id);
 					for (const { r, dist } of cands) {
 						if (n >= p.queue.length) break;
 						if (dist / r.pref + 1.1 * n + PASS_S + .8 > stand.left) continue;
-						const [qa, qd] = queueSpot(p, n, boardA);
+						const [qa, qd] = queueSpot$1(p, n, boardA);
 						r.state = "to-queue";
 						r.q = n++;
 						r.slot = -1;
@@ -26716,7 +26716,7 @@ var FogCityDriveCore = (function(exports) {
 					case "queueing":
 						if (r.state === "queueing" || !r.path.length) {
 							r.state = "queueing";
-							const [qa, qd] = queueSpot(p, r.q, boardA);
+							const [qa, qd] = queueSpot$1(p, r.q, boardA);
 							if (walk(r, qa, qd, live, r.pref, true)) {
 								turnToward(r, r.q === 0 || !coming ? lookAtTrack(p) : Math.atan2(coming.d - r.d, coming.a - r.a), TURN_STAND);
 								const ahead = here.some((o) => o !== r && (o.state === "queueing" || o.state === "to-queue") && o.q === r.q - 1);
@@ -26731,7 +26731,7 @@ var FogCityDriveCore = (function(exports) {
 							const ahead = here.some((o) => o !== r && (o.state === "queueing" || o.state === "to-queue") && o.q === r.q - 1);
 							if (r.q > 0 && !ahead) {
 								r.q--;
-								const [qa, qd] = queueSpot(p, r.q, boardA);
+								const [qa, qd] = queueSpot$1(p, r.q, boardA);
 								r.path = r.path.length > 2 ? [
 									r.path[0],
 									[qa, p.queueLane],
@@ -26871,7 +26871,7 @@ var FogCityDriveCore = (function(exports) {
 		for (const c of cars) {
 			if (c.mode !== "run" || c.door > 0) continue;
 			const dest = c.leg === "nb" ? "north" : "south", on = live.filter((r) => (r.state === "aboard" || r.state === "to-alight") && r.car === c.id);
-			const want = 2 + hash(c.trip * 7 + (c.id === "pcc-1" ? 1 : 2)) % 3;
+			const want = 2 + hash$1(c.trip * 7 + (c.id === "pcc-1" ? 1 : 2)) % 3;
 			if (on.length < want && live.filter((r) => r.state !== "gone").length < 44) live.push(rider(s, {
 				state: "aboard",
 				car: c.id,
@@ -26915,7 +26915,7 @@ var FogCityDriveCore = (function(exports) {
 				const pose = carPose(al, c), lz = -HALF + 1.6 + r.seat * 2.3 % (SPEC.car.length - 3.2), lx = (r.seat % 2 ? -1 : 1) * .55;
 				x = pose.x + Math.cos(pose.heading) * lx - Math.sin(pose.heading) * lz;
 				z = pose.z + Math.sin(pose.heading) * lx + Math.cos(pose.heading) * lz;
-				y = pose.y + FLOOR;
+				y = pose.y + FLOOR$1;
 				heading = pose.heading;
 				visible = false;
 				role = "rider";
@@ -26923,11 +26923,11 @@ var FogCityDriveCore = (function(exports) {
 				const p = model.plats[r.plat], w = al.frameWorld(r.a, r.d), inset = insetOf(p, r.d);
 				x = w.x;
 				z = w.z;
-				heading = wrap$5(headingOf(w.tx, w.tz) + r.phi);
+				heading = wrap$6(headingOf(w.tx, w.tz) + r.phi);
 				const lo = Math.min(p.band[0], p.edge) + .01, hi = Math.max(p.band[1], p.edge) - .01, top = model.platformY(p, r.a, clamp$5(r.d, lo, hi));
 				if (inset > -.45) {
 					const rail = al.railTop(r.a, p.track), f = clamp$5((inset + .45) / 1, 0, 1), k = f * f * (3 - 2 * f);
-					y = top + (rail + FLOOR - top) * k;
+					y = top + (rail + FLOOR$1 - top) * k;
 				} else y = top;
 				visible = inset < HIDE_INSET;
 				role = r.state === "leaving" || r.state === "alighting" || r.state === "crossing-wait" ? "alighter" : "boarder";
@@ -27012,6 +27012,397 @@ var FogCityDriveCore = (function(exports) {
 					states: count,
 					digest: ridersDigest(state)
 				};
+			}
+		};
+	}
+	//#endregion
+	//#region waterfront/streetcar/cabin/layout.mjs
+	var C = SPEC.car;
+	var K = (C.length - .3) / 14;
+	var FLOOR = C.floor;
+	/** Inside face of the side wall (the shell is about 6 cm thick, lined inside). */
+	var WALL_IN = C.width / 2 - .075;
+	/** Door openings (same numbers as model.js DOORS, which index.js passes in). */
+	var DOOR_Z = Object.freeze([
+		[
+			-5.3 * K,
+			-4.1 * K,
+			1
+		],
+		[
+			-.62 * K,
+			.62 * K,
+			1
+		],
+		[
+			-.62 * K,
+			.62 * K,
+			-1
+		],
+		[
+			4.1 * K,
+			5.3 * K,
+			-1
+		]
+	]);
+	Object.freeze({
+		sill: .42,
+		tread: .635,
+		floor: FLOOR,
+		depth: .26
+	});
+	/**
+	* One transverse seat, in its own frame: floor at y = 0, the sitter faces -z, x = 0 is the
+	* seat's centre line and z = 0 its cushion's front edge. The pose solve sits every character
+	* on this shape; furnish.js draws exactly this shape.
+	*/
+	var SEAT = Object.freeze({
+		width: .44,
+		cushionY: .41,
+		cushionRise: .02,
+		depth: .43,
+		backRecline: .14,
+		backTop: .98,
+		backThick: .06,
+		/** The sitter's soles stay in front of this (the pedestal and the rider ahead's seat back are behind it). */
+		footZ: -.12
+	});
+	/** Seat pitch: front edge to front edge of the next row (knee room 0.34 m: the longest thighs measured reach 0.30 m). */
+	var PITCH = .84;
+	/** Seat place centres across the car: window and aisle, each side. The aisle is 0.62 m. */
+	var PLACE_X = Object.freeze([WALL_IN - .04 - SEAT.width / 2, WALL_IN - .04 - SEAT.width * 1.5]);
+	var doorFree = (side, z0, z1) => !DOOR_Z.some(([a, b, s]) => s === side && z1 > a - .12 && z0 < b + .12);
+	/**
+	* Every seat place in the car frame: {i, x, z (cushion front edge), facing (-1: the sitter
+	* faces -z, +1: faces +z), side, window}. Rows face the nearer end: a car changes ends by
+	* turning, so half the riders always face the way it goes. Rows stop clear of each door's
+	* vestibule and of the operator's end.
+	*/
+	function seatPlaces() {
+		const out = [];
+		for (const side of [1, -1]) for (const facing of [-1, 1]) {
+			const start = .95;
+			for (let r = 0;; r++) {
+				const front = facing * (start + r * PITCH + SEAT.depth + .06);
+				const back = front - facing * (SEAT.depth + SEAT.backThick + .08);
+				const z0 = Math.min(front, back) - (facing < 0 ? .3 : 0), z1 = Math.max(front, back) + (facing > 0 ? .3 : 0);
+				if (Math.max(Math.abs(z0), Math.abs(z1)) > 5.75) break;
+				if (!doorFree(side, z0, z1)) continue;
+				for (const [k, x] of PLACE_X.entries()) out.push({
+					i: out.length,
+					x: side * x,
+					z: front,
+					facing,
+					side,
+					window: k === 0
+				});
+			}
+		}
+		return out;
+	}
+	var SEATS = Object.freeze(seatPlaces().map(Object.freeze));
+	/** Door table entry k (index into DOOR_Z) in the car frame: centre z, half width, side. */
+	var doorOf = (k) => {
+		const [z0, z1, side] = DOOR_Z[k];
+		return {
+			z: (z0 + z1) / 2,
+			half: (z1 - z0) / 2,
+			side,
+			k
+		};
+	};
+	Object.freeze([0, 1]);
+	var fract = (v) => v - Math.floor(v);
+	function hash(n) {
+		let h = n >>> 0;
+		h = Math.imul(h ^ h >>> 16, 2246822507);
+		h = Math.imul(h ^ h >>> 13, 3266489909);
+		return (h ^ h >>> 16) >>> 0;
+	}
+	/**
+	* A free seat for a rider, stable for its id: the nearest free place to the door it came in
+	* by, with a small id-based preference (window, facing) so riders spread out like people do.
+	* taken: Set of seat indices in use in this car. door: DOOR_Z index or null (aboard at start).
+	*/
+	function chooseSeat(id, taken, door = null) {
+		const from = door == null ? null : doorOf(door);
+		let best = null, bestCost = Infinity;
+		const u = hash(id * 2654435761) / 4294967296;
+		for (const s of SEATS) {
+			if (taken.has(s.i)) continue;
+			const mate = SEATS.find((o) => o !== s && o.z === s.z && Math.sign(o.x) === Math.sign(s.x));
+			const crowded = mate && taken.has(mate.i) ? 3.2 : 0;
+			const walk = from ? Math.abs(s.z - from.z) + .6 * Math.abs(s.x - from.side * .3) : Math.abs(fract(u * 7.13 + s.i * .618) - .5) * 14;
+			const taste = (s.window ? 0 : .8) + fract(u * 3.7 + s.i * .37) * 1.6;
+			const cost = walk + crowded + taste;
+			if (cost < bestCost) {
+				bestCost = cost;
+				best = s;
+			}
+		}
+		return best;
+	}
+	//#endregion
+	//#region waterfront/streetcar/cabin/aboard.mjs
+	var HW = SPEC.car.width / 2;
+	/** riders.mjs: a boarder turns 'aboard' 0.57 m inside the wall; an alighter starts 0.60 m inside. */
+	var BOARD_DONE_INSET = .57;
+	var ALIGHT_START_INSET = .6;
+	var WALK = 1.05;
+	var TURN = 4.5;
+	var QUEUE_GAP = .62;
+	var PAUSE_AT_DOOR = .35;
+	var GET_UP = .35;
+	var wrap$5 = (a) => {
+		a %= 2 * Math.PI;
+		return a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a;
+	};
+	/** World (x, z) to the car frame of a pose {x, z, heading}. */
+	function toLocal(pose, x, z) {
+		const dx = x - pose.x, dz = z - pose.z, c = Math.cos(pose.heading), s = Math.sin(pose.heading);
+		return {
+			x: dx * c + dz * s,
+			z: -dx * s + dz * c
+		};
+	}
+	/** Car-frame yaw (rotation.y) that turns a -z facing body toward (dx, dz). */
+	var yawToward = (dx, dz) => Math.atan2(-dx, -dz);
+	/** Exit door (DOOR_Z index) at the platform where a car dwells: its departure leg names it. */
+	var exitDoor = (car) => (car.leg === "nb" ? PLATFORMS.south : PLATFORMS.north).alightDoor;
+	function nearestDoor(local) {
+		let best = 0, d = Infinity;
+		DOOR_Z.forEach(([z0, z1, side], k) => {
+			const e = Math.abs((z0 + z1) / 2 - local.z) + (Math.sign(local.x) === side ? 0 : 5);
+			if (e < d) {
+				d = e;
+				best = k;
+			}
+		});
+		return best;
+	}
+	/** Where a rider stands to queue for door k: q = 0 at the riders.mjs start point, then up the aisle. */
+	function queueSpot(k, q) {
+		const d = doorOf(k), toward = -Math.sign(d.z) || 1;
+		if (q === 0) return {
+			x: d.side * (HW - ALIGHT_START_INSET),
+			z: d.z
+		};
+		return {
+			x: d.side * .12,
+			z: d.z + toward * (.35 + QUEUE_GAP * (q - 1))
+		};
+	}
+	var aisleX = (id, side) => side * (.06 + .05 * (id * 7 % 3) / 2);
+	/**
+	* createAboard(): the inside state, kept across frames.
+	* update(people, cars, poses, dt) with publishRiders' people, the streetcar state.cars and
+	* carPose() of each car (same order). Returns the bodies to draw:
+	*   {id, pose:'seated'|'standing', car:index|null, x, y, z, yaw}   (car-frame when car != null:
+	*   x/z on the floor plane, y above the rail top, yaw = rotation.y; world when car == null:
+	*   y absolute, yaw = -heading)
+	*/
+	function createAboard() {
+		const riders = /* @__PURE__ */ new Map(), lastMode = /* @__PURE__ */ new Map();
+		let stats = {
+			seated: 0,
+			standing: 0,
+			corridor: 0
+		};
+		function walkTo(r, target, dt) {
+			const dx = target.x - r.x, dz = target.z - r.z, dist = Math.hypot(dx, dz);
+			if (dist < .02) {
+				r.x = target.x;
+				r.z = target.z;
+				r.moving = false;
+				return true;
+			}
+			const turn = wrap$5(yawToward(dx, dz) - r.yaw);
+			r.yaw = wrap$5(r.yaw + Math.max(-4.5 * dt, Math.min(TURN * dt, turn)));
+			const step = Math.min(dist, WALK * dt * (.3 + .7 * Math.max(0, Math.cos(turn))));
+			r.x += dx / dist * step;
+			r.z += dz / dist * step;
+			r.moving = true;
+			return dist - step < .02;
+		}
+		function follow(r, dt) {
+			while (r.path.length) {
+				if (!walkTo(r, r.path[0], dt)) return false;
+				r.path.shift();
+			}
+			return true;
+		}
+		function update(people, cars, poses, dt) {
+			const out = [], seen = /* @__PURE__ */ new Set(), byCar = new Map(cars.map((c, i) => [c.id, i]));
+			cars.forEach((c) => {
+				const was = lastMode.get(c.id);
+				lastMode.set(c.id, c.mode);
+				if (was === "run" && c.mode === "dwell") {
+					const k = exitDoor(c);
+					[...riders.values()].filter((r) => r.car === c.id && (r.phase === "seated" || r.phase === "entering")).sort((a, b) => a.id - b.id).forEach((r, n) => {
+						r.phase = "leaving";
+						r.exit = k;
+						r.wait = GET_UP * (1 + n * .8);
+						r.path = [];
+					});
+				}
+			});
+			const taken = /* @__PURE__ */ new Map();
+			for (const r of riders.values()) if (r.seat) {
+				if (!taken.has(r.car)) taken.set(r.car, /* @__PURE__ */ new Set());
+				taken.get(r.car).add(r.seat.i);
+			}
+			for (const p of people) {
+				if (p.visible !== false) continue;
+				seen.add(p.id);
+				let r = riders.get(p.id);
+				if (p.activity === "boarding" || p.activity === "alighting") {
+					let ci = -1, best = 12;
+					poses.forEach((q, i) => {
+						const d = Math.hypot(q.x - p.x, q.z - p.z);
+						if (d < best) {
+							best = d;
+							ci = i;
+						}
+					});
+					const local = ci >= 0 ? toLocal(poses[ci], p.x, p.z) : null;
+					if (!r) {
+						r = { id: p.id };
+						riders.set(p.id, r);
+					}
+					Object.assign(r, {
+						phase: "corridor",
+						car: ci >= 0 ? cars[ci].id : null,
+						door: local ? nearestDoor(local) : null,
+						seat: null,
+						path: [],
+						local,
+						activity: p.activity
+					});
+					out.push({
+						id: p.id,
+						pose: "standing",
+						car: null,
+						x: p.x,
+						y: p.y,
+						z: p.z,
+						yaw: -p.heading
+					});
+					continue;
+				}
+				if (p.activity !== "aboard") continue;
+				const ci = byCar.get(p.car);
+				if (ci === void 0) continue;
+				if (!taken.has(p.car)) taken.set(p.car, /* @__PURE__ */ new Set());
+				const used = taken.get(p.car);
+				if (!r || r.car !== p.car || r.phase === "corridor" && r.door == null) {
+					const seat = chooseSeat(p.id, used, null);
+					r = {
+						id: p.id,
+						car: p.car,
+						phase: "seated",
+						seat,
+						x: seat?.x ?? 0,
+						z: seat?.z ?? 0,
+						yaw: 0,
+						path: []
+					};
+					riders.set(p.id, r);
+					if (seat) used.add(seat.i);
+				} else if (r.phase === "corridor") {
+					const d = doorOf(r.door), seat = chooseSeat(p.id, used, r.door);
+					if (seat) used.add(seat.i);
+					const ax = aisleX(p.id, Math.sign(seat?.x ?? 1)), az = seat ? seat.z + seat.facing * SEAT.depth * .35 : d.z;
+					Object.assign(r, {
+						phase: "entering",
+						seat,
+						x: d.side * (HW - BOARD_DONE_INSET),
+						z: d.z,
+						yaw: yawToward(-d.side, 0),
+						wait: PAUSE_AT_DOOR,
+						path: [{
+							x: ax,
+							z: d.z + (Math.sign(az - d.z) || 1) * .25
+						}, {
+							x: ax,
+							z: az
+						}]
+					});
+				}
+				if (r.phase === "entering") {
+					if (r.wait > 0) r.wait -= dt;
+					else if (follow(r, dt)) {
+						r.phase = "seated";
+						r.moving = false;
+					}
+				} else if (r.phase === "leaving") {
+					if (r.wait > 0) r.wait -= dt;
+					else if (r.up || r.seat) {
+						const order = [...riders.values()].filter((o) => o.car === p.car && o.phase === "leaving" && o.exit === r.exit).sort((a, b) => a.id - b.id);
+						const rank = order.indexOf(r);
+						if (r.seat && r.path.length === 0 && !r.up && rank <= 1) {
+							r.up = true;
+							r.x = aisleX(p.id, Math.sign(r.seat.x));
+							r.z = r.seat.z + r.seat.facing * SEAT.depth * .35;
+							r.yaw = yawToward(0, doorOf(r.exit).z - r.z);
+						}
+						if (r.up) {
+							const d0 = doorOf(r.exit), busy = [...riders.values()].some((o) => o.phase === "corridor" && o.activity === "alighting" && o.car === p.car && o.door === r.exit && o.local && Math.abs(o.local.z - d0.z) < 1.2 && d0.side * o.local.x < HW - .05);
+							const q = order.filter((o) => o.up).indexOf(r) + (busy ? 1 : 0), spot = queueSpot(r.exit, Math.max(0, q));
+							const d = doorOf(r.exit);
+							if (!r.target || Math.hypot(r.target.x - spot.x, r.target.z - spot.z) > .01) {
+								r.target = spot;
+								r.path = q === 0 ? [{
+									x: aisleX(p.id, d.side),
+									z: d.z
+								}, spot] : [{
+									x: spot.x,
+									z: r.z
+								}, spot];
+								if (Math.hypot(r.x - spot.x, r.z - spot.z) < .6) r.path = [spot];
+							}
+							if (follow(r, dt) && q === 0) r.yaw = yawToward(d.side, 0);
+						}
+					}
+				}
+				const seated = r.phase === "seated" || r.phase === "leaving" && !r.up;
+				if (seated && r.seat) out.push({
+					id: p.id,
+					pose: "seated",
+					car: ci,
+					x: r.seat.x,
+					y: FLOOR,
+					z: r.seat.z,
+					yaw: r.seat.facing < 0 ? 0 : Math.PI,
+					seat: r.seat.i
+				});
+				else if (!seated) out.push({
+					id: p.id,
+					pose: "standing",
+					car: ci,
+					x: r.x,
+					y: FLOOR,
+					z: r.z,
+					yaw: r.yaw,
+					moving: !!r.moving
+				});
+			}
+			for (const id of [...riders.keys()]) if (!seen.has(id)) riders.delete(id);
+			stats = {
+				seated: out.filter((o) => o.pose === "seated").length,
+				standing: out.filter((o) => o.pose === "standing" && o.car !== null).length,
+				corridor: out.filter((o) => o.car === null).length
+			};
+			return out;
+		}
+		return {
+			update,
+			riders,
+			get stats() {
+				return stats;
+			},
+			reset() {
+				riders.clear();
+				lastMode.clear();
 			}
 		};
 	}
@@ -32719,7 +33110,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 20;
+	var CORE_VERSION = 21;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -33108,6 +33499,51 @@ var FogCityDriveCore = (function(exports) {
 		"leg"
 	]);
 	var STREETCAR_LEGS = Object.freeze(["nb", "sb"]);
+	/**
+	* A rider inside one of the F line's cars, or in its doorway, in streetcarRidersPacked(), as the
+	* game's cabin draws them (streetcar/cabin/aboard.mjs, index.js passengers): the car's place in
+	* streetcarInfo().cars (-1 in a doorway, where x, y, z and yaw are the world's), the pose
+	* (STREETCAR_RIDER_POSES), the body (its place in occupants' RIDER_FILES, as the cabin picks it:
+	* `characterFor(id, RIDER_FILES.length)`), and the place: in the car's frame over its rail top
+	* (aboard.mjs: x and z on the floor, y the floor's height) and the turn about the up axis
+	* (three.js rotation.y; -heading in a doorway).
+	*/
+	var STREETCAR_RIDER_ROW = Object.freeze([
+		"car",
+		"pose",
+		"body",
+		"x",
+		"y",
+		"z",
+		"yaw"
+	]);
+	var STREETCAR_RIDER_POSES = Object.freeze(["seated", "standing"]);
+	/**
+	* The cabin's riders as index.js draws them: within `cabinM` (STREETCARS) of the viewer, at most
+	* `cap` bodies a character and pose (index.js `const CAP=12;`), of `bodies` characters (occupants'
+	* RIDER_FILES, the promenade's near roster less the one it keeps off a seat).
+	*/
+	var STREETCAR_RIDERS = Object.freeze({
+		cap: 12,
+		bodies: 13
+	});
+	/**
+	* src/render/crowd-humans.ts characterFor, word for word but its types: the character a person
+	* wears, stable for their id. That module draws the crowd with three.js, which the core does not
+	* carry; the drift guard compares the two.
+	*/
+	function characterFor(id, characters) {
+		const index = id >>> 0;
+		const slot = index % characters;
+		const start = slot - slot % 3;
+		let h = index - slot + start;
+		h = Math.imul(h ^ h >>> 16, 2246822507);
+		h = Math.imul(h ^ h >>> 13, 3266489909);
+		const width = Math.min(3, characters - start);
+		const shift = (h ^ h >>> 16) >>> 0;
+		const pick = start + (slot - start + shift) % width;
+		return (pick >> 1) + pick % 2 * Math.ceil(characters / 2);
+	}
 	/**
 	* index.js islandContact: the height over the road of the Washington St boarding island (0
 	* elsewhere), for the tyres (main.js tireHeight). As index.js writes it; the drift guard compares
@@ -34171,6 +34607,8 @@ var FogCityDriveCore = (function(exports) {
 			crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;
 			transit?.reset();
 			transitPeople = crowd && transit ? transit.people() : NO_ONE;
+			inside?.reset();
+			insideBodies = [];
 			stood = [];
 			footsteps = createFootsteps();
 			kept = keepOutLookup([]);
@@ -34886,13 +35324,17 @@ var FogCityDriveCore = (function(exports) {
 			stripTop: stoneTop(curbs.segments)
 		}) : null;
 		let transitPeople = NO_ONE;
+		const inside = transit ? createAboard() : null;
+		let insideBodies = [];
 		function stepTransit() {
 			if (!transit || !crowd) {
 				transitPeople = NO_ONE;
+				insideBodies = [];
 				return;
 			}
 			transit.step(car);
 			transitPeople = transit.people();
+			insideBodies = inside.update(transitPeople, rail.cars, rail.cars.map((c) => carPose(rails, c)), DT);
 		}
 		/**
 		* index.js update, after the traffic (main.js step): the cab's contacts this tick, the cab and the
@@ -34917,6 +35359,18 @@ var FogCityDriveCore = (function(exports) {
 			railBodies = {};
 		}
 		/** STREETCAR_FIELDS for each car after the last tick (index.js draw: carPose, the doors open only at a terminal), or none without the line. */
+		/**
+		* The F line's riders inside the cars and in their doorways after the last tick, as the game's
+		* cabin places them (STREETCAR_RIDER_ROW, one rider after another, in aboard.mjs's order; none
+		* with empty pavements). The cabin draws a car's riders while the car is within cabinM of the
+		* viewer and those in a doorway while any car is, up to STREETCAR_RIDERS.cap a character and
+		* pose: the app's to test, as it is the viewer.
+		*/
+		function streetcarRidersPacked() {
+			const out = [];
+			for (const b of insideBodies) out.push(b.car ?? -1, STREETCAR_RIDER_POSES.indexOf(b.pose), characterFor(b.id, STREETCAR_RIDERS.bodies), b.x, b.y, b.z, b.yaw);
+			return out.map((v) => finite(v));
+		}
 		function streetcarsPacked() {
 			if (!rail) return [];
 			return rail.cars.flatMap((c) => {
@@ -34957,7 +35411,14 @@ var FogCityDriveCore = (function(exports) {
 					swing: STREETCARS.doorSwing,
 					inset: STREETCARS.doorInset
 				},
-				fields: STREETCAR_FIELDS
+				fields: STREETCAR_FIELDS,
+				riders: {
+					source: "waterfront/streetcar/cabin",
+					row: STREETCAR_RIDER_ROW,
+					poses: STREETCAR_RIDER_POSES,
+					cap: STREETCAR_RIDERS.cap,
+					bodies: STREETCAR_RIDERS.bodies
+				}
 			};
 		}
 		/** A car's stop lamp lens as the game lights it (fleet.js adopt update: `mat.emissiveIntensity = stopTail(...)`). */
@@ -35062,7 +35523,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 20,
+				coreVersion: 21,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -35148,6 +35609,7 @@ var FogCityDriveCore = (function(exports) {
 			trafficPacked,
 			streetcarInfo,
 			streetcarsPacked,
+			streetcarRidersPacked,
 			/** The streetcars' service state (service.mjs) and their track (alignment.mjs), for tests; null without the line. */
 			get streetcars() {
 				return rail;
@@ -35156,6 +35618,10 @@ var FogCityDriveCore = (function(exports) {
 			/** The F line's riders on foot and aboard after the last tick (riders index.mjs people()), for tests; empty without the crowd. */
 			get transitPeople() {
 				return transitPeople;
+			},
+			/** The bodies inside the cars and in their doorways after the last tick (aboard.mjs update), for tests. */
+			get streetcarRiders() {
+				return insideBodies;
 			},
 			/** How many traffic cars the race keeps off its street now (race-session.mjs clearCourse), for tests. */
 			hiddenTraffic: () => race?.hidden.size ?? 0,
@@ -35444,6 +35910,12 @@ var FogCityDriveCore = (function(exports) {
 			* doors' opening, its leg's place in streetcars().legs).
 			*/
 			streetcarPoses: () => core.streetcarsPacked(),
+			/**
+			* The F line's riders inside the cars and in their doorways after the last tick (drive-core.mjs
+			* streetcarRidersPacked): STREETCAR_RIDER_ROW for each, one after another (the car's place in
+			* streetcars().cars or -1 in a doorway, seated 0 or standing 1, the body, x, y, z, yaw).
+			*/
+			streetcarRiders: () => core.streetcarRidersPacked(),
 			/** The rivals between their last two ticks (alpha 0..1): POSE_FIELDS for each, one after another. */
 			rivals: (alpha) => core.rivalsPacked(alpha),
 			/**

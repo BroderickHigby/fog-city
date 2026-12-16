@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { createDriveCore, STREETCARS, STREETCAR_FIELDS, STREETCAR_LEGS, islandContact } from '../core/drive-core.mjs';
+import { createDriveCore, STREETCARS, STREETCAR_FIELDS, STREETCAR_LEGS, STREETCAR_RIDER_ROW, STREETCAR_RIDER_POSES, STREETCAR_RIDERS, islandContact, characterFor as coreCharacterFor } from '../core/drive-core.mjs';
 import { createBridge } from '../core/bridge.mjs';
 import { restoreWorld } from '../core/slice-world.mjs';
 import { BUNDLE_FILE } from '../tools/build-core.mjs';
@@ -20,6 +20,14 @@ import { CAB_KEY, initialState, stepStreetcars, carPose, vehicleBox } from '../.
 import { railHoldFor } from '../../waterfront/race/rail-hold.mjs';
 import { createStreetcarRiders, stoneTop, ID_BASE, ID_SPAN, ridersDigest } from '../../waterfront/streetcar/riders/index.mjs';
 import { PEOPLE_FILE } from '../tools/export-people.mjs';
+import { createAboard } from '../../waterfront/streetcar/cabin/aboard.mjs';
+import { FLOOR, SEATS, SEAT, cushionTopAt } from '../../waterfront/streetcar/cabin/layout.mjs';
+import { HEAD_LIMIT } from '../../waterfront/streetcar/cabin/pose.mjs';
+import { RIDER_FILES } from '../../waterfront/occupants/roster.mjs';
+import { characterFor } from '../../src/render/crowd-humans.ts';
+import { cabinRiders } from '../tools/game-occupants.mjs';
+import { CABIN_RIDER_NODES, SCENE_DIR } from '../tools/export-scene.mjs';
+import { DT } from '../../src/sim/contract.ts';
 
 const world = restoreWorld(slice);
 /** The track as index.js builds it, on the slice: the game's ground mesh under it. */
@@ -223,4 +231,94 @@ test('the F line\'s riders come to its platforms, board, ride and get off as the
   core.startRace();
   core.stepAssist({ cruise: 13.41 });
   assert.equal(core.transitPeople.length, 0);
+});
+
+test('the riders inside the cars sit, stand and queue for the door as the game\'s cabin places them, each in the body they wore on the platform', () => {
+  const core = createDriveCore(sliceText, { traffic: true });
+  core.populate(readFileSync(PEOPLE_FILE('embarcadero'), 'utf8'));
+  assert.deepEqual(core.streetcarRidersPacked(), [], 'before the first tick');
+  // (main.js, each drawn frame: `streetcars.passengers(transitPeople, camera)`, index.js handing the
+  // cabin's aboard.mjs the riders, the cars and each car's carPose, with the frame's seconds)
+  const aboard = createAboard();
+  const seen = { seated: 0, standing: 0, doorway: 0 }, bodies = new Set();
+  let most = 0, walked = 0;
+  for (let tick = 0; tick < 7200; tick++) {
+    core.stepAssist({ cruise: 13.41 });
+    core.takeEvents();
+    const cars = core.streetcars.cars, poses = cars.map((c) => carPose(core.rails, c));
+    const want = aboard.update(core.transitPeople, cars, poses, DT);
+    assert.deepEqual(core.streetcarRiders, want, `tick ${tick}`);
+    const packed = core.streetcarRidersPacked(), W = STREETCAR_RIDER_ROW.length;
+    assert.equal(packed.length, want.length * W);
+    want.forEach((b, i) => {
+      const row = packed.slice(i * W, i * W + W);
+      // (the cabin's character: `RIDER_FILES[characterFor(id, RIDER_FILES.length)]`)
+      assert.deepEqual(row, [b.car ?? -1, STREETCAR_RIDER_POSES.indexOf(b.pose), characterFor(b.id, RIDER_FILES.length), b.x, b.y, b.z, b.yaw], `tick ${tick} rider ${i}`);
+      bodies.add(row[2]);
+      if (b.car === null) seen.doorway++; else seen[b.pose]++;
+      if (b.moving) walked++;
+      if (b.pose === 'seated') {
+        // (on one of the car's 36 places, at the floor's height, facing along the car)
+        assert.ok(SEATS.some((p) => p.x === b.x && p.z === b.z), `tick ${tick}: a seat at ${b.x}, ${b.z}`);
+        assert.equal(b.y, FLOOR);
+        assert.ok(b.yaw === 0 || b.yaw === Math.PI);
+      }
+    });
+    most = Math.max(most, want.length);
+  }
+  assert.ok(most >= 8 && seen.seated > 10000 && seen.standing > 1000 && seen.doorway > 200 && walked > 500, `${most} at most; ${JSON.stringify(seen)}; ${walked} walking`);
+  assert.ok(bodies.size >= 10, `${bodies.size} bodies`);
+  assert.deepEqual(STREETCAR_RIDER_POSES, ['seated', 'standing']);
+  // -- the bridge says the same, and the info says how the cabin draws them
+  const bridge = createBridge(sliceText, { traffic: true });
+  bridge.populate(readFileSync(PEOPLE_FILE('embarcadero'), 'utf8'));
+  for (let t = 0; t < 1200; t++) { bridge.tick(2, 13.41, 0, 0, 0, 0); bridge.events(); }
+  const again = createDriveCore(sliceText, { traffic: true });
+  again.populate(readFileSync(PEOPLE_FILE('embarcadero'), 'utf8'));
+  for (let t = 0; t < 1200; t++) { again.stepAssist({ cruise: 13.41 }); again.takeEvents(); }
+  assert.ok(again.streetcarRidersPacked().length > 0);
+  assert.deepEqual(bridge.streetcarRiders(), again.streetcarRidersPacked());
+  const info = JSON.parse(bridge.streetcars());
+  assert.deepEqual(info.riders, { source: 'waterfront/streetcar/cabin', row: STREETCAR_RIDER_ROW, poses: STREETCAR_RIDER_POSES, cap: 12, bodies: RIDER_FILES.length });
+  assert.equal(STREETCAR_RIDERS.bodies, RIDER_FILES.length);
+  // -- a new drive empties the cars
+  core.reset();
+  assert.deepEqual(core.streetcarRidersPacked(), []);
+  // -- the character as crowd-humans.ts picks it, which the core copies (it does not carry three.js)
+  for (let id = 0; id < 3000; id++) assert.equal(coreCharacterFor(id, 13), characterFor(id, 13), `id ${id}`);
+  for (let id = ID_BASE; id < ID_BASE + ID_SPAN; id += 7) assert.equal(coreCharacterFor(id, 13), characterFor(id, 13), `id ${id}`);
+  for (const n of [8, 14, 24]) for (let id = 0; id < 500; id++) assert.equal(coreCharacterFor(id, n), characterFor(id, n));
+});
+
+test('the bodies the riders inside wear are the game\'s, seated and standing as its cabin poses them', async () => {
+  const bodies = await cabinRiders();
+  assert.deepEqual(bodies.map((b) => b.file), [...RIDER_FILES]);
+  const scene = JSON.parse(readFileSync(new URL('scene.json', SCENE_DIR('embarcadero')), 'utf8'));
+  assert.deepEqual(scene.rider.streetcar, { source: 'waterfront/streetcar/cabin/pose.mjs', nodes: CABIN_RIDER_NODES });
+  assert.deepEqual(scene.rider.bodies.map((b) => b.source), RIDER_FILES.map((f) => 'public/' + f), 'the cabin\'s characters in its order');
+  const triangles = (skins) => skins.reduce((t, k) => t + k.indices.length / 3, 0);
+  for (const [i, b] of bodies.entries()) {
+    const name = b.file.replace(/.*\//, '');
+    const { seated, standing } = b;
+    // (pose.spec-node.mjs's own bounds: the soles on the floor, the head under the ceiling, nothing into the row ahead)
+    assert.ok(Math.abs(seated.measures.soleY) <= 0.015, `${name} seated soles ${seated.measures.soleY}`);
+    assert.ok(seated.measures.headTop >= 1.05 && seated.measures.headTop <= HEAD_LIMIT, `${name} seated head ${seated.measures.headTop}`);
+    assert.ok(seated.measures.minZ >= -0.32, `${name} reaches ${seated.measures.minZ} toward the row ahead`);
+    assert.ok(Math.abs(standing.measures.soleY) < 1e-9 && standing.measures.headTop > 1.6 && standing.measures.headTop < 1.95, `${name} stands ${standing.measures.headTop} m`);
+    // (every skin baked as the cabin bakes it: the same vertices, both poses)
+    assert.equal(seated.skins.length, standing.skins.length);
+    for (const [k, skin] of seated.skins.entries()) {
+      assert.equal(skin.positions.length, standing.skins[k].positions.length);
+      assert.ok(skin.positions.every(Number.isFinite) && skin.normals.every(Number.isFinite));
+    }
+    // (the seated body sits on the cushion: its lowest point under the knees is at the cushion's top)
+    let low = Infinity;
+    for (const skin of seated.skins) for (let v = 0; v < skin.positions.length; v += 3) {
+      const [x, y, z] = [skin.positions[v], skin.positions[v + 1], skin.positions[v + 2]];
+      if (z > 0.1 && z < SEAT.depth - 0.05 && Math.abs(x) < 0.15) low = Math.min(low, y - cushionTopAt(z));
+    }
+    assert.ok(low > -0.04 && low < 0.03, `${name}: ${low} over the cushion`);
+    const listed = scene.rider.bodies[i];
+    assert.deepEqual(listed.streetcar.triangles, { seated: triangles(seated.skins), standing: triangles(standing.skins) }, name);
+  }
 });

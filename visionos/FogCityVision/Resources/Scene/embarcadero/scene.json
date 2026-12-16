@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "dac0d3998a971747"
  },
- "sceneVersion": "a7df3a030d302797",
+ "sceneVersion": "544811e8fd777579",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -18490,67 +18490,171 @@
    {
     "file": "rider-Female_Adult_01.fcm",
     "source": "public/models/crowd/Female_Adult_01.glb",
-    "triangles": 8732
+    "triangles": 8732,
+    "streetcar": {
+     "triangles": {
+      "seated": 8732,
+      "standing": 8732
+     },
+     "headTop": 1.2999,
+     "height": 1.7433
+    }
    },
    {
     "file": "rider-Female_Adult_03.fcm",
     "source": "public/models/crowd/Female_Adult_03.glb",
-    "triangles": 9208
+    "triangles": 9208,
+    "streetcar": {
+     "triangles": {
+      "seated": 9208,
+      "standing": 9208
+     },
+     "headTop": 1.308,
+     "height": 1.7389
+    }
    },
    {
     "file": "rider-Female_Adult_05.fcm",
     "source": "public/models/crowd/Female_Adult_05.glb",
-    "triangles": 8288
+    "triangles": 8288,
+    "streetcar": {
+     "triangles": {
+      "seated": 8288,
+      "standing": 8288
+     },
+     "headTop": 1.2967,
+     "height": 1.7362
+    }
    },
    {
     "file": "rider-Female_Adult_07.fcm",
     "source": "public/models/crowd/Female_Adult_07.glb",
-    "triangles": 8308
+    "triangles": 8308,
+    "streetcar": {
+     "triangles": {
+      "seated": 8308,
+      "standing": 8308
+     },
+     "headTop": 1.2838,
+     "height": 1.7226
+    }
    },
    {
     "file": "rider-Female_Adult_09.fcm",
     "source": "public/models/crowd/Female_Adult_09.glb",
-    "triangles": 9032
+    "triangles": 9032,
+    "streetcar": {
+     "triangles": {
+      "seated": 9032,
+      "standing": 9032
+     },
+     "headTop": 1.3759,
+     "height": 1.7354
+    }
    },
    {
     "file": "rider-Female_Adult_11.fcm",
     "source": "public/models/crowd/Female_Adult_11.glb",
-    "triangles": 8896
+    "triangles": 8896,
+    "streetcar": {
+     "triangles": {
+      "seated": 8896,
+      "standing": 8896
+     },
+     "headTop": 1.3511,
+     "height": 1.7364
+    }
    },
    {
     "file": "rider-Male_Adult_02.fcm",
     "source": "public/models/crowd/Male_Adult_02.glb",
-    "triangles": 7312
+    "triangles": 7312,
+    "streetcar": {
+     "triangles": {
+      "seated": 7312,
+      "standing": 7312
+     },
+     "headTop": 1.4026,
+     "height": 1.8227
+    }
    },
    {
     "file": "rider-Male_Adult_04.fcm",
     "source": "public/models/crowd/Male_Adult_04.glb",
-    "triangles": 8684
+    "triangles": 8684,
+    "streetcar": {
+     "triangles": {
+      "seated": 8684,
+      "standing": 8684
+     },
+     "headTop": 1.4577,
+     "height": 1.8686
+    }
    },
    {
     "file": "rider-Male_Adult_06.fcm",
     "source": "public/models/crowd/Male_Adult_06.glb",
-    "triangles": 7456
+    "triangles": 7456,
+    "streetcar": {
+     "triangles": {
+      "seated": 7456,
+      "standing": 7456
+     },
+     "headTop": 1.4036,
+     "height": 1.8313
+    }
    },
    {
     "file": "rider-Male_Adult_08.fcm",
     "source": "public/models/crowd/Male_Adult_08.glb",
-    "triangles": 7364
+    "triangles": 7364,
+    "streetcar": {
+     "triangles": {
+      "seated": 7364,
+      "standing": 7364
+     },
+     "headTop": 1.3982,
+     "height": 1.8257
+    }
    },
    {
     "file": "rider-Male_Adult_12.fcm",
     "source": "public/models/crowd/Male_Adult_12.glb",
-    "triangles": 6722
+    "triangles": 6722,
+    "streetcar": {
+     "triangles": {
+      "seated": 6722,
+      "standing": 6722
+     },
+     "headTop": 1.3903,
+     "height": 1.8069
+    }
    },
    {
     "file": "rider-Female_Adult_02.fcm",
     "source": "public/models/crowd/Female_Adult_02.glb",
-    "triangles": 8940
+    "triangles": 8940,
+    "streetcar": {
+     "triangles": {
+      "seated": 8940,
+      "standing": 8940
+     },
+     "headTop": 1.3784,
+     "height": 1.7352
+    }
    },
    {
     "file": "rider-Male_Adult_03.fcm",
     "source": "public/models/crowd/Male_Adult_03.glb",
-    "triangles": 7200
+    "triangles": 7200,
+    "streetcar": {
+     "triangles": {
+      "seated": 7200,
+      "standing": 7200
+     },
+     "headTop": 1.3885,
+     "height": 1.8072
+    }
    }
   ],
   "byLook": [
@@ -20157,7 +20261,14 @@
    3,
    10,
    11
-  ]
+  ],
+  "streetcar": {
+   "source": "waterfront/streetcar/cabin/pose.mjs",
+   "nodes": {
+    "seated": "streetcar-seated",
+    "standing": "streetcar-standing"
+   }
+  }
  },
  "race": {
   "rivals": [
@@ -20954,19 +21065,19 @@
   "traffic-cone.fcm": "b39310176e55b24babbbaf522d01f65e88ecb523aa33fe05032d1427543aa621",
   "fare-marks.fcm": "fa5b7a89ee8ef7568f8d82640140c5a1e4af6bcfdb8a586ca817b2f594733825",
   "streetcar.fcm": "81ac6e256db5c1c38ca88a9c492cd2102a0586753907dd7463a3a9b0eb44a168",
-  "rider-Female_Adult_01.fcm": "bacc26058dcc73ce75897cbcd1e2c49b2d7bb99429346cf9fd86252758de4633",
-  "rider-Female_Adult_03.fcm": "e4c40d201c23707df181e7926340b098d1cc6b4f1bfa0c99bf42bde924f3c8b5",
-  "rider-Female_Adult_05.fcm": "b855b6abebb4d8a7dfd6c41e4eb0755af635938cd9e7023daa615755edf5fd38",
-  "rider-Female_Adult_07.fcm": "75314ecbf2113e5e565a66d30ff458b972192d62daf1af55825d27cbf98fc822",
-  "rider-Female_Adult_09.fcm": "4666fe5fd37f4ca980ea8298c52067e7e8ccf01f7be5da72b562aaab89ee4885",
-  "rider-Female_Adult_11.fcm": "a8c467d28de9bd0e71e17191208072977565daa72cb772ea39e3d7b8b898b99c",
-  "rider-Male_Adult_02.fcm": "39d004b60c2917319cb5a0bffd57c6e39ffae174476a597adb29a81c17767063",
-  "rider-Male_Adult_04.fcm": "4598d5c5364abf3831cced003b899b7676eef383e16e17a7e92b0e557a29348d",
-  "rider-Male_Adult_06.fcm": "32eb6453b768cb3d039b2696c47f184c6aebe9ff50f0bfa6f4ec6a71ee020c18",
-  "rider-Male_Adult_08.fcm": "84da73a5efe304788da33d3964f8f761fc4b8ab487a4467ffbc9f49c99c94ab3",
-  "rider-Male_Adult_12.fcm": "f10ffc8a3d733da6ff8f187bac71a63b512cc747e9cb380175311e7aeb5490fd",
-  "rider-Female_Adult_02.fcm": "faa97bfd65a612fb293a67a87c80d69171f434d84b33d6f668932f0ec082be58",
-  "rider-Male_Adult_03.fcm": "022a78212615532ed4c46f1ba3d9114813e08cb3be3a0b1bc075ac96b1343f08",
+  "rider-Female_Adult_01.fcm": "e2901182c6d545992d990c89f54965c32fb0426cd032349a8f9efcad8f443063",
+  "rider-Female_Adult_03.fcm": "d8ea41ba257d1913088950eb5366c5fbd6659f2bb2639e2e0197708c03a8f27e",
+  "rider-Female_Adult_05.fcm": "ece508f7355b6aca4f201783e44354c77a6d3fe1625ffeba0b5827d65a1b52d8",
+  "rider-Female_Adult_07.fcm": "74518e700788c5f87a67b3516e2c8a030e98a18efeacb5e6219464deb6545200",
+  "rider-Female_Adult_09.fcm": "b2a1a636862946193d80c898a24946a0eb46b743bd469e0121fd93ced54eb4d7",
+  "rider-Female_Adult_11.fcm": "feab85b8df3e7c8784c34a75994e8c2c1a7ec5febf4e221b9cb884d46588714d",
+  "rider-Male_Adult_02.fcm": "66f78c5cbec15b5321f515c4a78569cb6b8359b98e1a6fa6365fc215a5503b89",
+  "rider-Male_Adult_04.fcm": "300a3251ed684a09db9d6adc2a668b3e18be3eff70e4945640b981f55be9c419",
+  "rider-Male_Adult_06.fcm": "ea44e10798bae44f703d9e923a19e2bd9a7be0962f5a55e04bd3655e5ed71ffa",
+  "rider-Male_Adult_08.fcm": "8674dfdc1a3145418bbbb0ce673d80c63b1e46d37cf77b07d42a3f25cd79cd3f",
+  "rider-Male_Adult_12.fcm": "2971303d64f376faed9e9085af55b520cf3775a1d24160ad7b3eec85b0b752ca",
+  "rider-Female_Adult_02.fcm": "50b79a7be395723f59480fd8fb96c5ad5cf82f8934fa9aa91bd23df223afbb55",
+  "rider-Male_Adult_03.fcm": "96e59cd7f0bfd837785e96b41e15e8f61e1bb90a06dc6be86ba86a43bec2c8fa",
   "audio/door/door-unlatch.wav": "c0a9cf1f2712beb0e6ddf8a67b4f3b6e4d5ff15a0d07eb63fb12e63106372b34",
   "audio/door/door-shut.wav": "0b2b46e744859dc58e501a70c9cd20c221143f5c3bb80da6e0cda6a82351b06a"
  }

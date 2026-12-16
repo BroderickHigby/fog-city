@@ -133,6 +133,12 @@ export function createBridge(sliceText, options = {}) {
      * doors' opening, its leg's place in streetcars().legs).
      */
     streetcarPoses: () => core.streetcarsPacked(),
+    /**
+     * The F line's riders inside the cars and in their doorways after the last tick (drive-core.mjs
+     * streetcarRidersPacked): STREETCAR_RIDER_ROW for each, one after another (the car's place in
+     * streetcars().cars or -1 in a doorway, seated 0 or standing 1, the body, x, y, z, yaw).
+     */
+    streetcarRiders: () => core.streetcarRidersPacked(),
     /** The rivals between their last two ticks (alpha 0..1): POSE_FIELDS for each, one after another. */
     rivals: (alpha) => core.rivalsPacked(alpha),
     /**

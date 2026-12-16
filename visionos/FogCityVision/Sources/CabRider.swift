@@ -4,7 +4,8 @@ import FogCityDriveKit
 
 /// The fare's rider seated beside the driver while aboard, as the web game seats them
 /// (waterfront/occupants): the body their id wears, posed by the game's own code in the cab's
-/// curbside seat (`rider-<body>.fcm`: export-scene.mjs exportRiders, one file a body). A child of
+/// curbside seat (node `rider` of `rider-<body>.fcm`: export-scene.mjs exportRiders, one file a
+/// body, RiderBodies). A child of
 /// the cab's sprung body at no offset, as the game adds its occupants to vehicle.js's body. A body
 /// loads as soon as its rider is known (the game loads it while they wait at the kerb) and stays
 /// loaded; it shows only while the rider is aboard (SeatedRider). This only draws. The game's
@@ -13,18 +14,15 @@ import FogCityDriveKit
 final class CabRider {
     let root = Entity()
     private let scene: SceneManifest.Rider
-    private let dir: URL
-    private let light: (Entity) -> Void
+    private let files: RiderBodies
     private var bodies: [Int: Entity] = [:]
     private var failed: Set<Int> = []
     private var shown: Int?
 
-    /// `scene`: the scene's seated bodies, their files in `dir`. `light`: lights a new entity as the
-    /// rest of the world is lit.
-    init(scene: SceneManifest.Rider, dir: URL, light: @escaping (Entity) -> Void) {
+    /// `scene`: the scene's seated bodies, loaded by `files` (lit as the rest of the world is).
+    init(scene: SceneManifest.Rider, files: RiderBodies) {
         self.scene = scene
-        self.dir = dir
-        self.light = light
+        self.files = files
         root.name = "cab-rider"
     }
 
@@ -47,18 +45,15 @@ final class CabRider {
     private func body(_ i: Int) -> Entity? {
         if let entity = bodies[i] { return entity }
         guard !failed.contains(i), scene.bodies.indices.contains(i) else { return nil }
-        let file = scene.bodies[i].file
-        do {
-            let entity = try FCMeshBuilder().entity(for: FCMeshFile(contentsOf: dir.appendingPathComponent(file)), name: "rider:\(i)")
-            entity.isEnabled = false
-            light(entity)
-            root.addChild(entity)
-            bodies[i] = entity
-            return entity
-        } catch {
+        // (the body's file has the F line's poses too: only its node `rider` sits in the cab)
+        guard let entity = files.node(i, scene.node) else {
             failed.insert(i)
-            say("could not load the rider's body \(file): \(error)")
+            say("the rider's body \(scene.bodies[i].file) has no \(scene.node)")
             return nil
         }
+        entity.isEnabled = false
+        root.addChild(entity)
+        bodies[i] = entity
+        return entity
     }
 }

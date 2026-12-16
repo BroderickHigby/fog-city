@@ -68,11 +68,12 @@ import { buildAlignment, frameLocal as railFrameLocal } from '../../waterfront/s
 import { LAYOUT as RAIL_LAYOUT, SPEC as RAIL_SPEC, SERVICE as RAIL_SERVICE } from '../../waterfront/streetcar/layout.mjs';
 import { CAB_KEY as RAIL_CAB_KEY, initialState as railsAtStart, stepStreetcars, carPose as railCarPose, vehicleBox, nearbyBodies } from '../../waterfront/streetcar/service.mjs';
 import { createStreetcarRiders, stoneTop as railStoneTop, ID_BASE as RIDER_ID_BASE, ID_SPAN as RIDER_ID_SPAN } from '../../waterfront/streetcar/riders/index.mjs';
+import { createAboard } from '../../waterfront/streetcar/cabin/aboard.mjs';
 import { railHoldFor } from '../../waterfront/race/rail-hold.mjs';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 20;
+export const CORE_VERSION = 21;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -371,6 +372,44 @@ export const RIVAL_LAMP_FIELDS = Object.freeze(['stopNow', 'stop', 'reverse']);
 export const STREETCARS = Object.freeze({ islandRamp: 0.24, viewPastM: 900, cabinM: 70, doorSwing: 1.45, doorInset: 0.02 });
 export const STREETCAR_FIELDS = Object.freeze(['x', 'y', 'z', 'heading', 'pitch', 'open', 'leg']);
 export const STREETCAR_LEGS = Object.freeze(['nb', 'sb']);
+/**
+ * A rider inside one of the F line's cars, or in its doorway, in streetcarRidersPacked(), as the
+ * game's cabin draws them (streetcar/cabin/aboard.mjs, index.js passengers): the car's place in
+ * streetcarInfo().cars (-1 in a doorway, where x, y, z and yaw are the world's), the pose
+ * (STREETCAR_RIDER_POSES), the body (its place in occupants' RIDER_FILES, as the cabin picks it:
+ * `characterFor(id, RIDER_FILES.length)`), and the place: in the car's frame over its rail top
+ * (aboard.mjs: x and z on the floor, y the floor's height) and the turn about the up axis
+ * (three.js rotation.y; -heading in a doorway).
+ */
+export const STREETCAR_RIDER_ROW = Object.freeze(['car', 'pose', 'body', 'x', 'y', 'z', 'yaw']);
+export const STREETCAR_RIDER_POSES = Object.freeze(['seated', 'standing']);
+/**
+ * The cabin's riders as index.js draws them: within `cabinM` (STREETCARS) of the viewer, at most
+ * `cap` bodies a character and pose (index.js `const CAP=12;`), of `bodies` characters (occupants'
+ * RIDER_FILES, the promenade's near roster less the one it keeps off a seat).
+ */
+export const STREETCAR_RIDERS = Object.freeze({ cap: 12, bodies: 13 });
+/**
+ * src/render/crowd-humans.ts characterFor, word for word but its types: the character a person
+ * wears, stable for their id. That module draws the crowd with three.js, which the core does not
+ * carry; the drift guard compares the two.
+ */
+export function characterFor(id, characters) {
+  // Companions often spawn with consecutive ids. Deal the roster once per block,
+  // shuffling small groups within it. Even across a block boundary, copies of a
+  // character stay at least (characters - 2) ids apart for a full-size roster.
+  const index = id >>> 0;
+  const slot = index % characters;
+  const start = slot - slot % 3;
+  let h = index - slot + start;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  const width = Math.min(3, characters - start);
+  const shift = (h ^ (h >>> 16)) >>> 0;
+  const pick = start + (slot - start + shift) % width;
+  // Interleave the two halves of the roster (female and male runs in CROWD_FILES).
+  return (pick >> 1) + (pick % 2) * Math.ceil(characters / 2);
+}
 
 /**
  * index.js islandContact: the height over the road of the Washington St boarding island (0
@@ -1143,9 +1182,11 @@ export function createDriveCore(source, options = {}) {
     railHeld = null;
     // (and the people stand where they stood when the game loaded: the crowd's state made anew)
     crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;
-    // (the F line's riders start over: main.js restart, transit.reset)
+    // (the F line's riders start over: main.js restart, transit.reset; and those inside the cars, cabin reset)
     transit?.reset();
     transitPeople = crowd && transit ? transit.people() : NO_ONE;
+    inside?.reset();
+    insideBodies = [];
     stood = [];
     // (the shoes heard are chosen again: street-audio.js's footsteps, made with the page)
     footsteps = createFootsteps();
@@ -1704,10 +1745,17 @@ export function createDriveCore(source, options = {}) {
   // camera; here it is the cab, as index.mjs takes it without one: a headset looks every way.
   const transit = rails ? createStreetcarRiders({ alignment: rails, get state() { return rail; } }, { ground, stripTop: railStoneTop(curbs.segments) }) : null;
   let transitPeople = NO_ONE;
+  // Those inside the cars and in their doorways (main.js `streetcars.passengers(transitPeople,
+  // camera)`: cabin/index.js passengers, its aboard.mjs `update(people, cars, poses, dt)`). The game
+  // moves them a drawn frame at a time by the frame's time; here a tick at a time by the tick's, as
+  // the game at 60 frames a second. Where the viewer is only decides which are drawn (the app's).
+  const inside = transit ? createAboard() : null;
+  let insideBodies = [];
   function stepTransit() {
-    if (!transit || !crowd) { transitPeople = NO_ONE; return; }
+    if (!transit || !crowd) { transitPeople = NO_ONE; insideBodies = []; return; }
     transit.step(car);
     transitPeople = transit.people();
+    insideBodies = inside.update(transitPeople, rail.cars, rail.cars.map((c) => railCarPose(rails, c)), DT);
   }
 
   /**
@@ -1729,6 +1777,20 @@ export function createDriveCore(source, options = {}) {
     railBodies = {};
   }
   /** STREETCAR_FIELDS for each car after the last tick (index.js draw: carPose, the doors open only at a terminal), or none without the line. */
+  /**
+   * The F line's riders inside the cars and in their doorways after the last tick, as the game's
+   * cabin places them (STREETCAR_RIDER_ROW, one rider after another, in aboard.mjs's order; none
+   * with empty pavements). The cabin draws a car's riders while the car is within cabinM of the
+   * viewer and those in a doorway while any car is, up to STREETCAR_RIDERS.cap a character and
+   * pose: the app's to test, as it is the viewer.
+   */
+  function streetcarRidersPacked() {
+    const out = [];
+    for (const b of insideBodies) {
+      out.push(b.car ?? -1, STREETCAR_RIDER_POSES.indexOf(b.pose), characterFor(b.id, STREETCAR_RIDERS.bodies), b.x, b.y, b.z, b.yaw);
+    }
+    return out.map((v) => finite(v));
+  }
   function streetcarsPacked() {
     if (!rail) return [];
     return rail.cars.flatMap((c) => {
@@ -1750,6 +1812,8 @@ export function createDriveCore(source, options = {}) {
       view: { x: middle.x, z: middle.z, rangeM: (RAIL_LAYOUT.north - RAIL_LAYOUT.south) / 2 + STREETCARS.viewPastM, cabinM: STREETCARS.cabinM },
       doors: { swing: STREETCARS.doorSwing, inset: STREETCARS.doorInset },
       fields: STREETCAR_FIELDS,
+      // (the riders inside, streetcarRidersPacked: drawn within cabinM, cap a body and pose, of the scene's rider bodies)
+      riders: { source: 'waterfront/streetcar/cabin', row: STREETCAR_RIDER_ROW, poses: STREETCAR_RIDER_POSES, cap: STREETCAR_RIDERS.cap, bodies: STREETCAR_RIDERS.bodies },
     };
   }
   /** A car's stop lamp lens as the game lights it (fleet.js adopt update: `mat.emissiveIntensity = stopTail(...)`). */
@@ -1855,12 +1919,14 @@ export function createDriveCore(source, options = {}) {
      * (tour-traffic.mjs info). Null without traffic.
      */
     waiting: () => (guide ? { kind: guide.waitingFor, greenIn: guide.signalWait, passing: guide.passing.info() } : null),
-    trafficInfo, trafficPacked, streetcarInfo, streetcarsPacked,
+    trafficInfo, trafficPacked, streetcarInfo, streetcarsPacked, streetcarRidersPacked,
     /** The streetcars' service state (service.mjs) and their track (alignment.mjs), for tests; null without the line. */
     get streetcars() { return rail; },
     rails,
     /** The F line's riders on foot and aboard after the last tick (riders index.mjs people()), for tests; empty without the crowd. */
     get transitPeople() { return transitPeople; },
+    /** The bodies inside the cars and in their doorways after the last tick (aboard.mjs update), for tests. */
+    get streetcarRiders() { return insideBodies; },
     /** How many traffic cars the race keeps off its street now (race-session.mjs clearCourse), for tests. */
     hiddenTraffic: () => race?.hidden.size ?? 0,
     /** The route's signals and stop signs as the guided cab keeps them (intersections.mjs forRoute), for tests; null without traffic. */

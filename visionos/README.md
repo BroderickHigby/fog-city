@@ -554,8 +554,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
   Building") at both ends: `model.js` `signTexture`, the game's canvas drawn in Chromium by
   `tools/capture-streetcar-signs.mjs` (`--check` in the Node job). The kit mixes their poses
   between ticks (`StreetcarPose`); a car that turned about at its terminal or was put there is
-  drawn where it is. Not carried: the riders seated and standing inside the cars (the game's
-  `cabin/` people; those on the platforms are, below), the night glow of the cabin and its lamps, the cab's own riding of a car
+  drawn where it is. Not carried: the night glow of the cabin and its lamps, the cab's own riding of a car
   (`foot-moves`), and the cable cars and Muni metro, which are off this course. What it costs:
   without a JIT, about 200 ticks a pass (the two cars passing each other mid-block) take 4 to
   6.5 ms in Node where a tick otherwise takes 0.7 ms: each car's look ahead sweeps its front
@@ -577,11 +576,31 @@ Only rendering, head tracking, comfort and native input live in Swift.
   beside the core's for a minute among the traffic and the crowd and finds them the same
   people at the same places on every tick. Where the game's riders appear and vanish only out
   of its camera's sight, here it is out of the cab's (a headset looks every way: a rider may
-  be seen to step out of a car's door or vanish at the platform's end). Not carried: those
-  inside the cars (`main.js` `streetcars.passengers`, the cabin's own seated and standing
-  bodies), and the game's near bodies' boarding steps (they get the walking figure). What
-  they cost: without a JIT in Node, a tick among the traffic and the people from 6.6 to
-  7.4 ms (median).
+  be seen to step out of a car's door or vanish at the platform's end). Not carried: the
+  game's near bodies' boarding steps (they get the walking figure). What they cost: without a
+  JIT in Node, a tick among the traffic and the people from 6.6 to 7.4 ms (median).
+- **The F line's riders inside the cars.** Those who have boarded sit on the car's seats,
+  stand when the seats are taken, get up at the far terminal and queue for the door, and
+  stand in the doorway as they step in and out, as the web game's cabin has them
+  (`main.js` `streetcars.passengers`): the game's `cabin/aboard.mjs` (`createAboard`, pure)
+  run by the core after the riders each tick with the tick's length (the game runs it once a
+  drawn frame with the frame's). Each wears one of the 13 bodies the game seats in the cab
+  (`RIDER_FILES`), picked by their id alone as `src/render/crowd-humans.ts` `characterFor`
+  picks it (copied into the core, as that file imports three.js; a test holds the copy to the
+  original over many ids), so, as in the game, it need not be the figure they wore on the
+  platform. The bodies are posed by the game's `cabin/pose.mjs` (`seatRocketbox`,
+  `standRocketbox`, `bakeSkinned`) in Node (`tools/game-occupants.mjs` `cabinRiders`), each
+  skin baked on its own where the game bakes its compacted avatar (the same skeleton and
+  vertices), and written as two more nodes of each body's file (`rider-<body>.fcm`:
+  `streetcar-seated`, `streetcar-standing`; 2.2 MB a file, was 1.5, the same pictures). The
+  core tells where each one is (bridge `streetcarRiders`: car, pose, body, place and turn in
+  the car's frame, or the world's in a doorway); the app (`RiderBodies`, shared with the
+  cab's seated rider, and `Streetcars.riders`) draws a car's riders while the car is within
+  70 m (`CABIN_M`, with its seats), those in a doorway while either car is, at most 12 of one
+  body in one pose (`CAP`), as children of their car, so they ride with it as it is drawn
+  between ticks. On the reference drive at most 11 are inside at once (6,700 to 9,300
+  triangles a body). Not carried: the cabin's night glow on them, and the near bodies' own
+  boarding steps (`waterfront/boarding`).
 - **Taxi shifts.** The launcher's third drive: the web game's fares along the waterfront, from
   the Ferry Building on. The game books a ride with its own dispatch (`city-dispatch.mjs`
   `createCityDispatch`) over the streets it can reach; here those are the course's own 31
@@ -958,7 +977,14 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     and leave, their steps are heard, a new drive starts the platforms over and a race
     without the people has none; `figures.spec-node.mjs` holds their looks to `view.js`'s
     `lookOf` and lists them in sight as the view lists its guests; the drift guard pins the
-    lines of `main.js`, `view.js` and `riders/index.mjs` the core follows.
+    lines of `main.js`, `view.js` and `riders/index.mjs` the core follows. The riders inside:
+    the game's `createAboard` run beside the core over two minutes of the drive seats,
+    stands and queues the same riders at the same places on every tick, the packed rows
+    wear `characterFor`'s body, the bridge tells the same, and a new drive empties the cars;
+    the posed bodies sit under `pose.mjs`'s `HEAD_LIMIT` with their soles on the floor and
+    `scene.json` counts their triangles; the drift guard pins the lines of `main.js`,
+    `streetcar/index.js` and `cabin/index.js` (the range, the cap, the poses' order) the
+    core and the app follow, and `characterFor`'s body.
 - **Hosted Intel Mac** (macOS 26 and macOS 15, two jobs, so that either image GitHub hands
   out compiles the Swift): `swift test` of FogCityDriveKit without RealityKit, a
   JIT-off timing run, and a type-check of the kit and the app against the visionOS SDK. The
@@ -1240,6 +1266,14 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   against 2, and 14.1 ms against 14 with the traffic), at 1.9 to 3.5 times this container's
   numbers for the same code, while other test files ran beside them: those two now run in a
   step of their own, one file at a time. The Apple silicon jobs got no runner in 15 minutes.
+- Commit f213a23 (the F line's riders on the platforms), 11:31 to 11:49 UTC on Dec 16: both
+  hosted Intel Macs passed the kit's 138 tests (4 skipped on each) with the riders' looks
+  (2,603) and the type-check passed; the Node job passed, its two timings without a JIT in
+  their own step (a tick median 0.72 ms; 2.71 ms with the traffic, p99 7.73). With the JIT
+  off a tick among traffic and people took 15.3 to 19.9 ms median (22.5 to 27.1 on Marina
+  Blvd), from 12.1 to 15.1 before the platforms' riders; as the two cars pass, 9.1 to 9.7 ms. On
+  this run macos-15-intel was the slower of the two. The Apple silicon jobs got no runner in
+  15 minutes.
 - The older Mac results below are from the course as it was cut at Pier 39.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
   VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped
@@ -1446,7 +1480,10 @@ The cloud cannot measure or judge these:
     tyres climb its 0.24 m ramp as the game's do). And the riders on the platforms: that
     they stand on the strip and the island and not in the air or under them, walk to a door
     as it opens and vanish into the car at its step, and that one appearing or vanishing at
-    a platform's end does not catch the eye.
+    a platform's end does not catch the eye. And those inside: seated on the seats and not
+    in them, the standing ones' soles on the floor, the queue at a terminal facing the door,
+    the riders coming in with the seats at 70 m, and the frame time as the cab passes a full
+    car (up to 11 bodies, about 90,000 triangles more).
 
 ## Street scenery from the running game
 

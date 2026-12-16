@@ -164,6 +164,8 @@ public final class DriveLoop {
         public var rivalLamps: [RivalLamp] = []
         /// The F line's streetcars (none on a drive without the line).
         public var streetcars: [StreetcarPose] = []
+        /// The F line's riders inside the cars and in their doorways after the last tick (none on empty pavements).
+        public var streetcarRiders: [StreetcarRider] = []
     }
 
     /// How `advance` is paced: by a display's frames (the fixed-step clock runs none, one or more
@@ -216,6 +218,9 @@ public final class DriveLoop {
         /// The F line's streetcars between their last two ticks, in the order of
         /// DriveCore.streetcars().cars (none on a drive without the line).
         public var streetcars: [StreetcarPose] = []
+        /// The F line's riders inside the cars and in their doorways after the last tick, each in
+        /// its car's frame (StreetcarRider.drawn picks those the cabin draws); none on empty pavements.
+        public var streetcarRiders: [StreetcarRider] = []
     }
 
     /// Events the dashboard shows at once, not at its next tenth of a second.
@@ -281,6 +286,7 @@ public final class DriveLoop {
     private var streetcarsBefore: [StreetcarPose] = []
     private var streetcarsNow: [StreetcarPose] = []
     private var streetcars: [StreetcarPose] = []
+    private var streetcarRiders: [StreetcarRider] = []
     private var count: (label: String, go: Bool, until: Double)?
     /// The control last used, for the NOS hint's wording; nil until one is used (then by the control mode).
     private var usedDevice: HintDevice?
@@ -393,6 +399,7 @@ public final class DriveLoop {
         streetcarsNow = hasStreetcars ? core.streetcarPoses() : []
         streetcarsBefore = streetcarsNow
         streetcars = streetcarsNow
+        streetcarRiders = hasStreetcars ? core.streetcarRiders() : []
     }
 
     /// The race's key map drives the car (from the count to the end of the banner at the line).
@@ -416,7 +423,7 @@ public final class DriveLoop {
     public func standing() -> Step {
         Step(pose: pose, frame: core.frame, ticks: 0, events: [], phase: phase, phaseChanged: false, restarted: false,
              guide: nil, hud: makeHUD(core.frame), rivals: rivals, hold: hold, spoken: [], askedRecover: false, traffic: traffic, people: people,
-             fareMark: core.shift != nil ? core.fareMarks() : nil, rivalLamps: rivalLamps, streetcars: streetcars)
+             fareMark: core.shift != nil ? core.fareMarks() : nil, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders)
     }
 
     /// The half of a frame that runs the game's code. Paced by a display, `rawDt` is the frame's
@@ -514,6 +521,8 @@ public final class DriveLoop {
                 if hasTraffic { traffic = TrafficPoses.between(trafficBefore, trafficNow, alpha) }
                 if hasPeople { people = PeoplePoses.between(peopleBefore, peopleNow, alpha) }
                 if hasStreetcars { streetcars = StreetcarPose.between(streetcarsBefore, streetcarsNow, alpha) }
+                // (the riders inside as the last tick placed them: those in a car move with it as it is drawn)
+                if hasStreetcars, steps > 0 { streetcarRiders = core.streetcarRiders() }
                 // (a shift's ride set down is paid once its rider is out: until then the drive goes on)
                 for event in events where event.type == "fare" {
                     if event.phase == "arrived" { awaitingPay = true } else if event.phase == "paid" || event.phase == "cancelled" || event.phase == "booked" { awaitingPay = false }
@@ -615,7 +624,7 @@ public final class DriveLoop {
         if ticks > 0 || restarted || fareAsked { fareMark = core.shift != nil ? core.fareMarks() : nil }
         return Step(pose: pose, frame: frame, ticks: ticks, events: events, phase: phase, phaseChanged: phase != before, restarted: restarted,
                     guide: cue, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover, traffic: traffic, people: people,
-                    fareMark: fareMark, rivalLamps: rivalLamps, streetcars: streetcars)
+                    fareMark: fareMark, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders)
     }
 
     /// A shift's drive does not end while a ride is in hand, its rider is still at the cab, or a ride

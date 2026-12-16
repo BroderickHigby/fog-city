@@ -11,6 +11,8 @@ import * as T from 'three';
 import { createOccupants, RIDER_FILES, riderFileFor } from '../../waterfront/occupants/index.js';
 import { passengerSeatFor } from '../../waterfront/occupants/seat-pose.mjs';
 import { HAIR_ALPHA_CUT } from '../../src/render/player-body.ts';
+import { createGltfLoader } from '../../src/render/gltf-loader.ts';
+import { seatRocketbox, standRocketbox, bakeSkinned } from '../../waterfront/streetcar/cabin/pose.mjs';
 
 const root = new URL('../../', import.meta.url);
 export { RIDER_FILES, riderFileFor, HAIR_ALPHA_CUT };
@@ -150,4 +152,47 @@ export async function seatedDriver(cabin, driver = undefined) {
   } finally {
     occupants.dispose();
   }
+}
+
+/** A skinned mesh baked by the cabin's own bakeSkinned (pose.mjs) as drawnSkin gives one. */
+function bakedSkin(mesh) {
+  const g = bakeSkinned(mesh), uv = g.getAttribute('uv');
+  const n = g.getAttribute('position').count;
+  return {
+    name: mesh.name, material: mesh.material.name,
+    positions: Float64Array.from(g.getAttribute('position').array), normals: Float64Array.from(g.getAttribute('normal').array),
+    uvs: uv ? Float64Array.from(uv.array) : null,
+    indices: g.index ? Array.from(g.index.array) : Array.from({ length: n }, (_, i) => i),
+  };
+}
+
+/**
+ * Every body the game can seat (RIDER_FILES, which the F line's cabin draws its riders from too:
+ * cabin/index.js `RIDER_FILES[characterFor(id, RIDER_FILES.length)]`), posed as the cabin poses it
+ * (index.js ensure: the GLB at its idle clip's first frame; standRocketbox and a bake, then
+ * seatRocketbox and a bake; pose.mjs). The cabin bakes the avatar the promenade compacts, its
+ * skins merged into one with their pictures in an atlas; here each skin is baked on its own, the
+ * same skeleton moving the same vertices, and keeps its own material and pictures:
+ * [{ file, standing: { skins, measures }, seated: { skins, measures } }], the standing body about
+ * the point between its feet with its soles at 0, the seated one in the seat's frame (layout.mjs
+ * SEAT: the floor at 0, facing -z, the cushion's front edge at z 0).
+ */
+export async function cabinRiders() {
+  const bodies = [];
+  for (const file of RIDER_FILES) {
+    const data = withoutImages(readFileSync(new URL('public/' + file, root)));
+    const gltf = await createGltfLoader().parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '');
+    const scene = gltf.scene, skins = [];
+    scene.traverse((o) => { if (o.isSkinnedMesh) skins.push(o); });
+    if (!skins.length) throw Error(`${file} has no skin`);
+    // (index.js: `const clip=gltf.animations.find(a=>a.name==='idle'); if(clip){...mixer.update(0);...}`)
+    const clip = gltf.animations.find((a) => a.name === 'idle');
+    if (clip) { const mixer = new T.AnimationMixer(scene); mixer.clipAction(clip).play(); mixer.update(0); mixer.stopAllAction(); mixer.uncacheRoot(scene); }
+    const standing = { measures: standRocketbox(scene) };
+    standing.skins = skins.map(bakedSkin);
+    const seated = { measures: seatRocketbox(scene).measures };
+    seated.skins = skins.map(bakedSkin);
+    bodies.push({ file, standing, seated });
+  }
+  return bodies;
 }

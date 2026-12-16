@@ -9,7 +9,10 @@ import FogCityDriveKit
 /// the platform side while the car stands at a terminal, and its leg's destination sign at both
 /// ends. The model is the game's own (streetcar.fcm: export-scene.mjs exportStreetcar runs
 /// model.js and cabin/furnish.js; the signs are model.js's canvases); where each car is comes from
-/// the drive (StreetcarPose after each tick), placed as index.js places it. This only draws.
+/// the drive (StreetcarPose after each tick), placed as index.js places it. And the riders inside
+/// the cars and in their doorways as the game's cabin draws them (cabin/index.js passengers): each
+/// the body they wore on the platform (RiderBodies), seated or standing as the game's pose.mjs
+/// poses it, where the drive's cabin (aboard.mjs) has them. This only draws.
 @MainActor
 final class Streetcars {
     /// Everything of the streetcars is under this.
@@ -27,6 +30,15 @@ final class Streetcars {
         var leg = -1
     }
     private var cars: [Car] = []
+    /// A rider's body drawn in a car (`place` its index) or a doorway (-1), in a pose.
+    private struct RiderKey: Hashable {
+        let place: Int
+        let body: Int
+        let pose: Int
+    }
+    private var riderPools: [RiderKey: [Entity]] = [:]
+    private var riderFiles: RiderBodies?
+    private var riderNodes: SceneManifest.Rider.InCars.Nodes?
 
     /// `scene`: the model scene.json names, in `dir`. `info`: the drive's streetcars. `light`:
     /// lights a new entity as the rest of the world is lit (the signs and lamps are unlit, as the game's are).
@@ -78,6 +90,45 @@ final class Streetcars {
             }
             root.addChild(car)
             cars.append(Car(root: car, cabin: seats, leaves: leaves, signs: signs))
+        }
+    }
+
+    /// The riders inside are drawn with the bodies `files` loads, the nodes `nodes` of their files.
+    func seatRiders(from files: RiderBodies, nodes: SceneManifest.Rider.InCars.Nodes) {
+        riderFiles = files
+        riderNodes = nodes
+    }
+
+    /// A drawn frame, after update: the riders inside the cars and in their doorways that the
+    /// game's cabin draws for a viewer at `viewer` (StreetcarRider.drawn: a car's within cabinM,
+    /// those in a doorway while any car is, at most `cap` of one body in one pose). A car's riders
+    /// are its children, placed in its frame, so they move with the car as it is drawn between two
+    /// ticks; those in a doorway stand where the drive has them.
+    func riders(_ list: [StreetcarRider], poses: [StreetcarPose], viewer: SIMD3<Double>) {
+        guard let files = riderFiles, let nodes = riderNodes, let spec = info.riders else { return }
+        let drawn = root.isEnabled
+            ? StreetcarRider.drawn(list, cars: poses, cabinM: info.view.cabinM, cap: spec.cap, bodies: min(spec.bodies, files.count), x: viewer.x, z: viewer.z)
+            : []
+        var used: [RiderKey: Int] = [:]
+        for rider in drawn {
+            let place = rider.car ?? -1
+            guard place < cars.count else { continue }
+            let key = RiderKey(place: place, body: rider.body, pose: rider.pose.rawValue)
+            let slot = used[key, default: 0]
+            var pool = riderPools[key, default: []]
+            if slot >= pool.count {
+                guard let made = files.node(rider.body, rider.pose == .seated ? nodes.seated : nodes.standing) else { continue }
+                (place >= 0 ? cars[place].root : root).addChild(made)
+                pool.append(made)
+                riderPools[key] = pool
+            }
+            used[key] = slot + 1
+            let entity = pool[slot]
+            entity.transform = Transform(matrix: rider.matrix)
+            if !entity.isEnabled { entity.isEnabled = true }
+        }
+        for (key, pool) in riderPools {
+            for entity in pool.dropFirst(used[key, default: 0]) where entity.isEnabled { entity.isEnabled = false }
         }
     }
 

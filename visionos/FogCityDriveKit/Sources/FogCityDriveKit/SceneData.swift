@@ -511,17 +511,39 @@ public struct SceneManifest: Decodable {
     /// in the cab's curbside `seat`, in the cab's frame (a child of the cab's sprung body at no
     /// offset), one file a body with its node `node`; and which body each look wears (`byLook`, by
     /// the place in DriveCore.peopleInfo().looks: the game's riderFileFor of the person's id).
+    /// Each file also has the body as the F line's cabin poses it (`streetcar`: its two nodes).
     public struct Rider: Decodable {
         public struct Body: Decodable {
+            /// The body as the cabin poses it: triangles seated and standing, the hair's top over
+            /// the floor seated and the body's height standing (m).
+            public struct InCar: Decodable {
+                public var triangles: [String: Int]
+                public var headTop: Double
+                public var height: Double
+            }
             public var file: String
             public var source: String
             public var triangles: Int
+            public var streetcar: InCar?
+        }
+        /// The F line's riders (waterfront/streetcar/cabin/pose.mjs): the nodes of each body's file
+        /// seated in the seat's frame (the floor at 0, facing -z, the cushion's front edge at z 0)
+        /// and standing (the soles at 0 between the feet, facing -z).
+        public struct InCars: Decodable {
+            public struct Nodes: Decodable {
+                public var seated: String
+                public var standing: String
+            }
+            public var source: String
+            public var nodes: Nodes
         }
         public var source: String
         public var seat: String
         public var node: String
         public var bodies: [Body]
         public var byLook: [Int]
+        /// Nil in a scene exported before the F line's riders.
+        public var streetcar: InCars?
     }
     public var rider: Rider?
     public var parked: Parked?

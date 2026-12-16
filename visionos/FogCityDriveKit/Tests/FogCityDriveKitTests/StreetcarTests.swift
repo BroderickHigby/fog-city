@@ -207,4 +207,130 @@ final class StreetcarTests: XCTestCase {
         XCTAssertLessThan(closest, 6, "the cars pass each other in this stretch")
         XCTAssertLessThan(median, 1000.0 / 60.0, "a tick as the streetcars pass must at least fit a 60 Hz tick on this Mac")
     }
+
+    /// The F line's riders inside the cars as the game's cabin places them (cabin/aboard.mjs, run
+    /// by the core after the riders): those riding through from the start seated on the car's
+    /// places, then at a terminal everyone aboard getting up and queueing for the door, each in the
+    /// body the cabin picks for their id. Node's numbers, through the same bundle and bridge calls.
+    func testTheRidersInsideAreSeatedAsTheGamesCabinSeatsThem() throws {
+        let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice, traffic: true)
+        XCTAssertEqual(core.streetcarRiders(), [], "no one on the pavements, no one in the cars")
+        try core.populate(people: try String(contentsOf: Paths.people, encoding: .utf8))
+        let info = try XCTUnwrap(core.streetcars()?.riders)
+        XCTAssertEqual(info.source, "waterfront/streetcar/cabin")
+        XCTAssertEqual(info.row, ["car", "pose", "body", "x", "y", "z", "yaw"])
+        XCTAssertEqual(info.poses, ["seated", "standing"])
+        XCTAssertEqual(info.cap, 12, "cabin/index.js CAP")
+        XCTAssertEqual(info.bodies, 13, "the occupants' RIDER_FILES")
+        let want: [Int: [Double]] = [
+            600: [0, 0, 12, 1.0350000000000001, 0.85, -3.96, 0, 0, 0, 11, -0.5950000000000001, 0.85, -4.799999999999999, 0,
+                  1, 0, 6, -1.0350000000000001, 0.85, 1.44, 3.141592653589793, 0, 0, 0, -1.0350000000000001, 0.85, 1.44, 3.141592653589793,
+                  0, 0, 7, 0.5950000000000001, 0.85, -3.12, 0, 0, 0, 1, 1.0350000000000001, 0.85, 4.799999999999999, 3.141592653589793,
+                  1, 0, 8, -1.0350000000000001, 0.85, -2.2800000000000002, 0, 1, 0, 2, 1.0350000000000001, 0.85, -1.44, 0],
+            3600: [1, 0, 12, -0.5950000000000001, 0.85, -4.799999999999999, 0, 1, 0, 11, -1.0350000000000001, 0.85, -3.96, 0,
+                   1, 0, 6, 1.0350000000000001, 0.85, -3.96, 0, 1, 0, 7, -1.0350000000000001, 0.85, -3.12, 0,
+                   1, 1, 1, 0.12624125552638465, 0.85, -4.759419117416023, 2.293403186550786, 0, 0, 9, 1.0350000000000001, 0.85, 1.44, 3.141592653589793,
+                   0, 0, 10, -1.0350000000000001, 0.85, -1.44, 0, 0, 0, 4, 1.0350000000000001, 0.85, -1.44, 0,
+                   0, 0, 3, -1.0350000000000001, 0.85, 1.44, 3.141592653589793, 0, 1, 5, 0.08517536795997152, 0.85, 2.366594256228117, 3.138848494623428,
+                   0, 1, 6, 0.21011759066471133, 0.85, 0.1620556069602442, 1.8389071098647236],
+        ]
+        var most = 0, seated = 0, standing = 0, doorway = 0
+        for tick in 1...3600 {
+            core.step(.assist(cruise: 13.41, gas: 0, brake: 0, lane: 0))
+            _ = core.takeEvents()
+            let riders = core.streetcarRiders()
+            most = max(most, riders.count)
+            for rider in riders {
+                if rider.car == nil { doorway += 1 } else if rider.pose == .seated { seated += 1 } else { standing += 1 }
+            }
+            guard let rows = want[tick] else { continue }
+            let expected = StreetcarRider.riders(packed: rows)
+            XCTAssertEqual(riders.count, expected.count, "tick \(tick)")
+            for (i, (got, w)) in zip(riders, expected).enumerated() {
+                XCTAssertEqual(got.car, w.car, "tick \(tick) rider \(i) car")
+                XCTAssertEqual(got.pose, w.pose, "tick \(tick) rider \(i) pose")
+                XCTAssertEqual(got.body, w.body, "tick \(tick) rider \(i) body")
+                XCTAssertEqual(got.x, w.x, accuracy: 1e-6, "tick \(tick) rider \(i) x")
+                XCTAssertEqual(got.y, w.y, accuracy: 1e-6, "tick \(tick) rider \(i) y")
+                XCTAssertEqual(got.z, w.z, accuracy: 1e-6, "tick \(tick) rider \(i) z")
+                XCTAssertEqual(got.yaw, w.yaw, accuracy: 1e-6, "tick \(tick) rider \(i) yaw")
+            }
+        }
+        // (Node over the same 3,600 ticks: at most 11 inside at once; 22,202 seated, 2,991 standing, 491 in a doorway)
+        XCTAssertEqual(most, 11)
+        XCTAssertEqual(Double(seated), 22202, accuracy: 60)
+        XCTAssertEqual(Double(standing), 2991, accuracy: 30)
+        XCTAssertEqual(Double(doorway), 491, accuracy: 10)
+        print("the F line's riders inside over 3,600 ticks: at most \(most), \(seated) seated, \(standing) standing, \(doorway) in a doorway")
+    }
+
+    /// A packed list reads as the riders; those the cabin draws are a car's within its range of the
+    /// viewer, those in a doorway while any car is, to the cap of one body in one pose; and each is
+    /// placed in its car's frame as index.js composes it (points from three.js's Matrix4).
+    func testTheRidersInsideAreDrawnAndPlacedAsTheCabinDrawsThem() {
+        XCTAssertEqual(StreetcarRider.riders(packed: [1, 0, 12, 0.5, 0.85, -3, 3.14, 9]),
+                       [StreetcarRider(car: 1, pose: .seated, body: 12, x: 0.5, y: 0.85, z: -3, yaw: 3.14)], "an unfinished row left out")
+        XCTAssertEqual(StreetcarRider.riders(packed: [-1, 1, 3, 8, 4.2, 77, .nan]),
+                       [StreetcarRider(car: nil, pose: .standing, body: 3, x: 8, y: 4.2, z: 77, yaw: 0)], "-1: in a doorway")
+        let cars = [StreetcarPose(x: 0, y: 3, z: 0, heading: 0, pitch: 0, open: 0, leg: 0),
+                    StreetcarPose(x: 0, y: 3, z: -200, heading: 0, pitch: 0, open: 0, leg: 1)]
+        var riders = (0..<14).map { StreetcarRider(car: 0, pose: .seated, body: 2, x: 0, y: 0.85, z: Double($0) * 0.1, yaw: 0) }
+        riders.append(StreetcarRider(car: 0, pose: .standing, body: 2, x: 0, y: 0.85, z: 0, yaw: 0))
+        riders.append(StreetcarRider(car: 1, pose: .seated, body: 4, x: 0, y: 0.85, z: 0, yaw: 0))
+        riders.append(StreetcarRider(car: nil, pose: .standing, body: 5, x: 1, y: 4, z: 1, yaw: 0))
+        riders.append(StreetcarRider(car: 0, pose: .seated, body: 13, x: 0, y: 0.85, z: 0, yaw: 0))
+        // (a viewer 30 m from the first car: its riders, twelve of one body seated, and the one in the doorway; not the far car's)
+        let drawn = StreetcarRider.drawn(riders, cars: cars, cabinM: 70, cap: 12, bodies: 13, x: 30, z: 0)
+        XCTAssertEqual(drawn.filter { $0.car == 0 && $0.body == 2 && $0.pose == .seated }.count, 12, "index.js CAP")
+        XCTAssertEqual(Array(drawn.prefix(12)), Array(riders.prefix(12)), "the first in the list")
+        XCTAssertTrue(drawn.contains(riders[14]), "the same body standing has a cap of its own")
+        XCTAssertFalse(drawn.contains(riders[15]), "the far car's rider")
+        XCTAssertTrue(drawn.contains(riders[16]), "in a doorway while a car is near")
+        XCTAssertFalse(drawn.contains { $0.body == 13 }, "no such body")
+        XCTAssertEqual(StreetcarRider.drawn(riders, cars: cars, cabinM: 70, cap: 12, bodies: 13, x: 500, z: 0), [], "no car near: no one")
+        // (the placing: the car's matrix times the rider's, a point of the body into the world)
+        let car = StreetcarPose(x: -97.67467470959625, y: 3.366134859478821, z: -64.04831517446718, heading: -0.6705766913432794, pitch: 0.014749492131915589, open: 0, leg: 0)
+        let walking = StreetcarRider(car: 0, pose: .standing, body: 1, x: 0.12624125552638465, y: 0.85, z: -4.759419117416023, yaw: 2.293403186550786)
+        let point = SIMD3<Float>(0.1, 1.2, -0.3)
+        let inCar = (car.matrix * walking.matrix).transformPoint(point)
+        XCTAssertEqual(Double(inCar.x), -100.66578093662557, accuracy: 2e-4)
+        XCTAssertEqual(Double(inCar.y), 5.484288410232715, accuracy: 2e-4)
+        XCTAssertEqual(Double(inCar.z), -67.55390122958062, accuracy: 2e-4)
+        let door = StreetcarRider(car: nil, pose: .standing, body: 1, x: 8.1, y: 4.2, z: 77.3, yaw: 0.6380486914219984)
+        let atDoor = door.matrix.transformPoint(point)
+        XCTAssertEqual(Double(atDoor.x), 8.001637203545767, accuracy: 2e-4)
+        XCTAssertEqual(Double(atDoor.y), 5.4, accuracy: 2e-4)
+        XCTAssertEqual(Double(atDoor.z), 76.99945922028166, accuracy: 2e-4)
+    }
+
+    /// The bodies the riders inside wear: each body the game seats has, in its file beside the cab's
+    /// seated rider, the body as the cabin poses it (pose.mjs): seated in the seat's frame, its soles
+    /// on the floor, and standing about the point between its feet; as many triangles as scene.json says.
+    func testTheRiderBodiesHaveTheCabinsSeatedAndStandingPoses() throws {
+        let manifest = try SceneManifest.load(Paths.scene.appendingPathComponent("scene.json"))
+        let rider = try XCTUnwrap(manifest.rider)
+        let cabin = try XCTUnwrap(rider.streetcar)
+        XCTAssertEqual(cabin.source, "waterfront/streetcar/cabin/pose.mjs")
+        XCTAssertEqual(cabin.nodes.seated, "streetcar-seated")
+        XCTAssertEqual(cabin.nodes.standing, "streetcar-standing")
+        XCTAssertEqual(rider.bodies.count, 13)
+        for body in rider.bodies {
+            let inCar = try XCTUnwrap(body.streetcar, body.file)
+            let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(body.file))
+            XCTAssertEqual(file.header.nodes.map(\.name), [rider.node, cabin.nodes.seated, cabin.nodes.standing], body.file)
+            for (name, key) in [(cabin.nodes.seated, "seated"), (cabin.nodes.standing, "standing")] {
+                let node = try XCTUnwrap(file.header.nodes.first { $0.name == name }, "\(body.file) \(name)")
+                XCTAssertEqual(node.parts.reduce(0) { $0 + $1.indexCount / 3 }, inCar.triangles[key], "\(body.file) \(key)")
+                let ys = node.parts.flatMap { file.positions($0) }.map { Double($0.y) }
+                if key == "seated" {
+                    XCTAssertEqual(ys.max() ?? 0, inCar.headTop, accuracy: 3e-3, "\(body.file): the hair's top over the floor seated")
+                    XCTAssertEqual(ys.min() ?? 1, 0, accuracy: 0.016, "\(body.file): the soles on the floor")
+                    XCTAssertLessThan(ys.max() ?? 2, 1.53, "\(body.file): under pose.mjs HEAD_LIMIT")
+                } else {
+                    XCTAssertEqual(ys.max() ?? 0, inCar.height, accuracy: 3e-3, "\(body.file): standing height")
+                    XCTAssertEqual(ys.min() ?? 1, 0, accuracy: 1e-3, "\(body.file): the soles at 0")
+                }
+            }
+        }
+    }
 }

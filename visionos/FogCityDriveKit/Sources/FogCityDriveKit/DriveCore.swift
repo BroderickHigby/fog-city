@@ -234,6 +234,12 @@ public final class DriveCore {
         StreetcarPose.cars(packed: numbers("streetcarPoses"))
     }
 
+    /// The F line's riders inside the cars and in their doorways as the last tick left them; none
+    /// with empty pavements or without the line.
+    public func streetcarRiders() -> [StreetcarRider] {
+        StreetcarRider.riders(packed: numbers("streetcarRiders"))
+    }
+
     /// The opening race from its grid: `rivals` of the game's field (0...7, in its order) and the seed
     /// of its grid draw. The count begins on the next tick. `kept`: what the device remembers between
     /// races (the web game's localStorage: the NOS hint's record); a "store" event carries each change.

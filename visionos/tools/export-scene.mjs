@@ -49,7 +49,7 @@ import { bakeFigures, FIGURES_FILE, FIGURE_MATERIAL } from './game-figures.mjs';
 import { CAB_MODEL, cabDoorNode } from './cab-model.mjs';
 import { gameMarkers, FARE_PIECES, FARE_KINDS } from './game-markers.mjs';
 import { FARE_MARK } from '../core/fare-session.mjs';
-import { seatedRiders, seatedDriverEyes, seatedDriver, RIDER_FILES, riderFileFor, HAIR_ALPHA_CUT } from './game-occupants.mjs';
+import { seatedRiders, seatedDriverEyes, seatedDriver, cabinRiders, RIDER_FILES, riderFileFor, HAIR_ALPHA_CUT } from './game-occupants.mjs';
 import { buildCarParts, DOORS as STREETCAR_DOORS, HW as STREETCAR_HW } from '../../waterfront/streetcar/model.js';
 import { buildCabin } from '../../waterfront/streetcar/cabin/furnish.js';
 import { readStreetcarSigns } from './capture-streetcar-signs.mjs';
@@ -1080,10 +1080,10 @@ function exportStreetcar() {
  * game's, drawn from both sides and the hair cut at HAIR_ALPHA_CUT as the game's compacted crowd
  * avatar draws them.
  */
-async function seatedBodyMesh(b, node) {
+async function seatedBodyMesh(b, node, more = []) {
   const model = await readModel('public/' + b.file);
   const byName = new Map(model.materials.map((m, i) => [m.name, i]));
-  const parts = b.skins.map((skin) => {
+  const partsOf = (skins) => skins.map((skin) => {
     const material = byName.get(skin.material);
     if (material === undefined) throw new Error(`${b.file}: no material ${skin.material}`);
     const positions = Array.from(skin.positions, (v) => round(v, 5)), normals = Array.from(skin.normals, (v) => round(v, 5));
@@ -1093,10 +1093,15 @@ async function seatedBodyMesh(b, node) {
     if (uvs && model.materials[material].normalTex != null) part.tangents = Array.from(computeTangents(positions, normals, uvs, skin.indices), (v) => round(v, 5));
     return part;
   });
+  const parts = partsOf(b.skins);
+  // (`more`: other poses of the same body, [{ name, skins }], nodes of the same file sharing its pictures)
+  const others = more.map((m) => ({ name: m.name, parts: partsOf(m.skins) }));
   const materials = model.materials.map((m) => ({ ...m, doubleSided: true, ...(m.alpha === 'blend' ? { alpha: 'mask', cutoff: HAIR_ALPHA_CUT } : {}) }));
+  const count = (list) => list.reduce((t, q) => t + q.indices.length / 3, 0);
   return {
-    bytes: writeFCMesh({ images: model.images, materials, nodes: [{ name: node, parts }], meta: { kind: node, source: 'public/' + b.file } }),
-    triangles: parts.reduce((t, q) => t + q.indices.length / 3, 0),
+    bytes: writeFCMesh({ images: model.images, materials, nodes: [{ name: node, parts }, ...others], meta: { kind: node, source: 'public/' + b.file } }),
+    triangles: count(parts),
+    others: Object.fromEntries(others.map((o) => [o.name, count(o.parts)])),
   };
 }
 
@@ -1111,16 +1116,25 @@ async function seatedBodyMesh(b, node) {
  */
 async function exportRiders(cabin, residents, riders) {
   const seated = await seatedRiders(cabin);
+  // (and each body as the F line's cabin poses it, seated on its seat and standing: two more nodes of the body's file)
+  const inCars = await cabinRiders();
   const files = new Map(), bodies = [];
-  for (const b of seated.bodies) {
+  for (const [i, b] of seated.bodies.entries()) {
     const file = `rider-${b.file.split('/').pop().replace(/\.glb$/, '')}.fcm`;
-    const made = await seatedBodyMesh(b, 'rider');
+    const car = inCars[i];
+    if (car.file !== b.file) throw new Error(`the cabin's bodies are not the cab's: ${car.file}, ${b.file}`);
+    const made = await seatedBodyMesh(b, 'rider', [{ name: CABIN_RIDER_NODES.seated, skins: car.seated.skins }, { name: CABIN_RIDER_NODES.standing, skins: car.standing.skins }]);
     files.set(file, made.bytes);
-    bodies.push({ file, source: 'public/' + b.file, triangles: made.triangles });
+    bodies.push({
+      file, source: 'public/' + b.file, triangles: made.triangles,
+      streetcar: { triangles: { seated: made.others[CABIN_RIDER_NODES.seated], standing: made.others[CABIN_RIDER_NODES.standing] }, headTop: round(car.seated.measures.headTop, 4), height: round(car.standing.measures.headTop, 4) },
+    });
   }
   const byLook = Array.from({ length: residents + riders }, (_, i) => RIDER_FILES.indexOf(riderFileFor(i < residents ? i : FARE_RIDER_IDS.from + (i - residents))));
-  return { files, view: { source: 'waterfront/occupants', seat: seated.seat, node: 'rider', bodies, byLook } };
+  return { files, view: { source: 'waterfront/occupants', seat: seated.seat, node: 'rider', bodies, byLook, streetcar: { source: 'waterfront/streetcar/cabin/pose.mjs', nodes: CABIN_RIDER_NODES } } };
 }
+/** The nodes of a rider body's file that the F line's cabin draws (export-scene exportRiders). */
+export const CABIN_RIDER_NODES = Object.freeze({ seated: 'streetcar-seated', standing: 'streetcar-standing' });
 
 function placement(l) {
   const c = Math.cos(l.rotationY), s = Math.sin(l.rotationY), k = l.scale ?? 1;
