@@ -46,6 +46,11 @@ import { vehiclePose, fleetDrawLift } from '../../waterfront/vehicle-ground.mjs'
 import { crossingBlend } from '../../waterfront/soma-streets/crossing.mjs';
 import { keyboardSteering } from '../../waterfront/keyboard-steering.mjs';
 import { tourInput } from '../../waterfront/journey.mjs';
+import { drivingRule } from '../../waterfront/intersections.mjs';
+import { curbMergeBlocked, followingSpeed } from '../../waterfront/traffic.mjs';
+import { createTourPassing } from '../../waterfront/tour-traffic.mjs';
+import { clearTourLane, createTourStallMonitor } from '../../waterfront/recovery.mjs';
+import { secondsToGreen } from '../../src/sim/traffic-signals.ts';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
 import { COURSE, createProgress, advanceProgress, wrongWay, respawnPose, rejoinProgress, respawnSpeed, createHelp, stepHelp, upright, RESPAWN } from '../../waterfront/race/course.mjs';
 import { crashReset } from '../../waterfront/race/crash-view.js';
@@ -358,6 +363,23 @@ export function createDriveCore(source, options = {}) {
   // traffic what is near as well, and the traffic takes its range from whoever asked last
   // (traffic.mjs nearby sets each car's `active`), so that call is kept.)
   const peopleNear = (p) => { traffic?.nearby(p); return []; };
+  // With traffic on the streets the assisted drive is the game's guided cab (main.js step, tour
+  // mode): it keeps the route's signals and stop signs (intersections.mjs forRoute and
+  // drivingRule), follows and passes the traffic (traffic.mjs followingSpeed, tour-traffic.mjs),
+  // waits to merge from a kerb (curbMergeBlocked), and a cab that stands while it means to drive
+  // is put on a clear stretch of its lane (recovery.mjs). `waitingFor`: what it stands for now.
+  const guide = traffic && streets.intersections ? {
+    controls: streets.intersections.controls, rules: streets.intersections.forRoute(route), state: {},
+    passing: createTourPassing(), stall: createTourStallMonitor(), waitingFor: null, signalWait: null,
+  } : null;
+  function guideReset() {
+    if (!guide) return;
+    guide.state = {};
+    guide.waitingFor = null;
+    guide.signalWait = null;
+    guide.passing.reset();
+    guide.stall.reset();
+  }
 
   // The neighbourhood's kerb cars (KERB), as furnish() was given them: `kerbHomes` where each was
   // planned, `kerbCars` the game's records as they are now (kerb-cars.mjs moves a shoved one in place).
@@ -468,6 +490,8 @@ export function createDriveCore(source, options = {}) {
     }
     return out;
   }
+  /** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the roadside, the parked cars, the traffic, the kerb cars). */
+  const around = (point) => [...streetNear(point), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...kerbNearby(point)];
   // (what a rival meets on the street: the fixtures and props still standing, each solid; only the player's car knocks one over)
   const STANDING = Object.freeze({ speed: 0, lateral: 0 });
   function streetNear(point) {
@@ -584,6 +608,8 @@ export function createDriveCore(source, options = {}) {
     suspension = restingSuspension(wheelSupports(car, tyre));
     previousSuspension = suspension;
     bodyFilter.reset();
+    // (main.js recoverCab and its restart: the guided cab's rules start over with the car)
+    guideReset();
   }
 
   function reset(view = true) {
@@ -655,7 +681,7 @@ export function createDriveCore(source, options = {}) {
       def: slice.race, route, world, ground, tireHeight: tyre, harness,
       feel: harness ? null : (c, springs) => surface.sample(c, springs, curbs.contact),
       // (main.js nearbyObjects: the roadside, then the parked cars, the traffic, the neighbourhood's kerb cars)
-      street: harness ? null : (point) => [...streetNear(point), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...kerbNearby(point)],
+      street: harness ? null : around,
     }, raceOptions);
     // (race/index.js: the opening race keeps kerb-parked cars off its street, main.js kerbCars: both kinds)
     if (race.course.opening) {
@@ -713,6 +739,17 @@ export function createDriveCore(source, options = {}) {
   function advance(raw, driver, auto = false) {
     if (race) race.before(car, clamp(finite(raw?.throttle), 0, 1), auto);
     if (driver) raw = driver();
+    if (raw.putAt) {
+      // (main.js step: `if (open && recoverCab(open)) return;` the stalled guided cab is stood on the
+      // clear stretch and that tick, already counted, moves nothing)
+      place(raw.putAt);
+      help = createHelp();
+      recoveries++;
+      speedHistory = [];
+      events.push({ type: 'recover', x: car.x, z: car.z, heading: car.heading, s: raw.putAt.s, stalled: true });
+      tick++;
+      return frame();
+    }
     const handbrake = clamp(finite(raw.handbrake), 0, 1);
     const raceTune = Boolean(race?.keyMap());
     // (Ride Along's driver gives the car's own input, gas and the service brake, as main.js passes
@@ -847,10 +884,32 @@ export function createDriveCore(source, options = {}) {
     if (race?.keyMap()) return race.assist(car, { cruise: finite(cruise), gas: finite(gas), brake: finite(brake), lane: finite(lane), boost });
     const near = route.nearest(car.x, car.z);
     const width = route.street(near.s).width;
-    const offset = clamp(route.lane(near.s) + finite(lane), -width / 2 + 1.4, width / 2 - 1.4);
     const pace = finite(cruise) > 0 ? finite(cruise) : 17 * clamp(finite(gas), 0, 1);
-    const drive = tourInput(route, car, near, finishStop, pace, offset);
     const slow = clamp(finite(brake), 0, 1);
+    const within = (d) => clamp(d + finite(lane), -width / 2 + 1.4, width / 2 - 1.4);
+    let stop = finishStop, offset = within(route.lane(near.s)), speed = pace;
+    if (guide) {
+      // (main.js step, tour mode, with the finish's stop where the game has a fare's; the game counts
+      // its tick before the rule is read. No one walks this street yet: no people to slow for.)
+      const rule = drivingRule(guide.rules, guide.state, guide.controls, near.s, car.speed, tick + 1);
+      const stopping = rule && rule.s < finishStop.s ? rule : null;
+      guide.waitingFor = stopping && Math.abs(stopping.s - near.s) < 4 && Math.abs(car.speed) < 1 ? stopping.kind : null;
+      guide.signalWait = guide.waitingFor === 'signal' ? secondsToGreen(guide.controls, stopping.node, stopping.edge, tick + 1) : null;
+      stop = stopping ?? finishStop;
+      offset = within(guide.passing.update(route, near, car, traffic.vehicles, fleet?.cars ?? [], [], stop, DT));
+      const mergingAtCurb = curbMergeBlocked(route, near, car, offset, stop, traffic.vehicles);
+      // (the pace is the player's, where the game's own guide asks for all the road allows)
+      speed = mergingAtCurb ? 0 : followingSpeed(car, traffic.vehicles, pace, { route, pos: near, lane: offset });
+      if (pace >= 0.8 && speed < 0.8 && Math.abs(car.speed) < 1 && !guide.waitingFor) guide.waitingFor = 'traffic';
+    }
+    const drive = tourInput(route, car, near, stop, speed, offset);
+    if (guide) {
+      const tryingToDrive = slow === 0 && !guide.waitingFor && speed > 1.5 && Math.abs(drive.throttle) > 0.3 && drive.brake < 0.05;
+      if (guide.stall.step(car, tryingToDrive, DT)) {
+        const open = clearTourLane(route, near.s, stop, world, ground, (point) => around(point));
+        if (open) return { tour: true, throttle: 0, steer: 0, brake: 1, putAt: open };
+      }
+    }
     // (the player's brake; else the driver's own gas and brake; else, with no pace asked for, an easy
     // stop and the brake held, so the car stands on the hill on Bay St)
     if (slow > 0) return { tour: true, throttle: 0, steer: drive.steer, brake: slow };
@@ -966,7 +1025,14 @@ export function createDriveCore(source, options = {}) {
      * Returns { paused, digit }; a free drive is never held by it.
      */
     racePause: (stop, dt) => (race ? race.pauseFrame(stop, dt) : { paused: false, digit: null }),
-    /** Where the assisted drive pulls up past the finish line: at the kerb, or beside the kerb cars' row. */
+    /**
+     * What the assisted drive stands for now, as the game's guided cab names it (main.js waitingFor:
+     * 'signal', 'stop' or 'traffic'; null when it is not waiting), for a signal the seconds to its
+     * green (the game's "Green in N s"), and its passing (tour-traffic.mjs info). Null without traffic.
+     */
+    waiting: () => (guide ? { kind: guide.waitingFor, greenIn: guide.signalWait, passing: guide.passing.info() } : null),
+    /** The route's signals and stop signs as the guided cab keeps them (intersections.mjs forRoute), for tests; null without traffic. */
+    get rules() { return guide?.rules ?? null; },
     get finishStop() { return finishStop; },
     /** Is a kerb car at this point kept out now (the opening race's street, from its grid to a new drive)? */
     keptOut: (point) => kept(point),

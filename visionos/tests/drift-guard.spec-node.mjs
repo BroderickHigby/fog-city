@@ -542,7 +542,7 @@ test('the kerb-parked cars are still filled, drawn, met and shoved as main.js an
   assert.ok(nearby.indexOf('...street.nearby(point)') > 0 && nearby.indexOf('...parked.nearby(point)') > nearby.indexOf('...street.nearby(point)'));
   assert.ok(main.includes('body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)],'), 'the rivals meet them too');
   assert.ok(core.indexOf('if (fleet) obstacles.push(...fleet.nearby(car));') > core.indexOf('const obstacles = harness ? [] : obstaclesNear(car);'));
-  assert.ok(core.includes('street: harness ? null : (point) => [...streetNear(point), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...kerbNearby(point)],'));
+  assert.ok(core.includes('street: harness ? null : around,') && core.includes('const around = (point) => [...streetNear(point), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...kerbNearby(point)];'));
   // -- shoved: after the roadside's props, before the race hears of the tick's contacts
   const order = ['street.update(DT, contacts);', 'parked.update(contacts, peopleNear);', 'race.impacts(contacts);'].map((line) => main.indexOf(line));
   assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], 'main.js step order');
@@ -679,7 +679,7 @@ test('the moving traffic is still made, met, stepped and started again as main.j
   // -- stepped: after the parked cars, the kerb cars and the race's contacts, with the tick the game has already counted
   const order = ['simTick++;', 'parked.update(contacts, peopleNear);', 'city.streetLife.step?.(contacts, world, DT, peopleNear);', 'race.impacts(contacts);', 'traffic.update(contacts, car, simTick, movingPeople, [], peopleNear);'].map((line) => main.indexOf(line));
   assert.ok(order[0] > 0 && order.every((at, i) => i === 0 || at > order[i - 1]), 'main.js step order');
-  const stepped = ['shoveParked(contacts);', 'shoveKerb(contacts);', 'race?.impacts(contacts);', 'traffic?.update(contacts, car, tick + 1, [], [], peopleNear);', 'tick++;'].map((line) => core.indexOf(line));
+  const stepped = ['shoveParked(contacts);', 'shoveKerb(contacts);', 'race?.impacts(contacts);', 'traffic?.update(contacts, car, tick + 1, [], [], peopleNear);', 'tick++;\n    speedHistory.push(car.speed);'].map((line) => core.indexOf(line));
   assert.ok(stepped[0] > 0 && stepped.every((at, i) => i === 0 || at > stepped[i - 1]));
   // -- a new drive: the cars start on their own streets again
   const restart = main.slice(main.indexOf("$('restart').onclick = () => {"), main.indexOf("$('restart').onclick = () => {") + 700);
@@ -705,4 +705,65 @@ test('the moving traffic is still made, met, stepped and started again as main.j
   assert.ok(read('waterfront/landscape/north-grades.mjs').includes("if (field && tile.tileId==='t-9_-3'){\n      // Harbor grading owns the adjacent street and promenade contact elevations.\n      return {...tile,ground:{...field,surveyedWater:(x,z)=>pierWater(x,z)??field.surveyedWater?.(x,z)??null}};"));
   const worldCode = read('visionos/core/slice-world.mjs');
   assert.ok(worldCode.includes("const SCOTT_PIER_TILE = 't-9_-3';") && worldCode.includes('surveyedWater: (x, z) => pierWater(x, z) ?? field.surveyedWater?.(x, z) ?? null'));
+});
+
+test('the assisted drive among traffic still keeps the road rules as main.js keeps them for its guided cab', async () => {
+  const core = read('visionos/core/drive-core.mjs');
+  // -- made once: the passing, the stall monitor, the route's rules
+  assert.ok(main.includes('const passing = createTourPassing();') && main.includes('const tourStall = createTourStallMonitor();'));
+  assert.ok(main.includes('let rules = intersections.forRoute(navigation);'));
+  assert.ok(core.includes('controls: streets.intersections.controls, rules: streets.intersections.forRoute(route), state: {},'));
+  assert.ok(core.includes('passing: createTourPassing(), stall: createTourStallMonitor(), waitingFor: null, signalWait: null,'));
+  // -- each tick, in this order: the rule, what the cab stands for, its lane, its pace, the driver, the stall
+  const lines = [
+    'simTick++;',
+    'const rule = drivingRule(rules, ruleState, intersections.controls, pos.s, car.speed, simTick);',
+    'const passenger = autopilot?.stop ?? fareTarget(fare);',
+    'const stopping = rule && (!passenger || rule.s < passenger.s) ? rule : null;',
+    'waitingFor =\n      stopping && Math.abs(stopping.s - pos.s) < 4 && Math.abs(car.speed) < 1 ? stopping.kind : null;',
+    "signalWait=waitingFor==='signal' ? secondsToGreen(intersections.controls,stopping.node,stopping.edge,simTick) : null;",
+    'const stop = stopping ?? passenger;',
+    "const lane = mode === 'tour'\n      ? passing.update(navigation, pos, car, traffic.vehicles, parked.cars, movingPeople, stop, DT)\n      : navigation.lane(pos.s);",
+    'let pedestrianLimit = pedestrianSpeedLimit(car, movingPeople, 23.8);',
+    "const mergingAtCurb = mode === 'tour' && curbMergeBlocked(navigation, pos, car, lane, stop, traffic.vehicles);",
+    "const cruise = mode === 'tour' ? (standStill || mergingAtCurb ? 0 : followingSpeed(car, traffic.vehicles, pedestrianLimit, { route: navigation, pos, lane })) : 17;",
+    "if (mode === 'tour' && !standStill && cruise < 0.8 && Math.abs(car.speed) < 1 && !waitingFor)\n      waitingFor = pedestrianLimit < .8 ? 'crosswalk' : 'traffic';",
+    ": mode === 'tour' ? tourInput(navigation, car, pos, stop, cruise, lane) : manual;",
+    "const tryingToDrive = mode === 'tour' && !walking.player && !handlingDoor && !standStill\n      && !waitingFor && cruise > 1.5 && Math.abs(input.throttle) > .3 && input.brake < .05;",
+    'if (tourStall.step(car, tryingToDrive, DT)) {',
+    'const open = clearTourLane(navigation, pos.s, stop, world, ground,\n        point => [...nearbyObjects(point), ...beachCarBarrier(point), ...people]);',
+    'if (open && recoverCab(open)) return;',
+    'const limits = carLimits(car, suspension, roadFeel.wheels, wetness, {',
+  ].map((line) => main.indexOf(line));
+  assert.ok(lines[0] > 0 && lines.every((at, i) => i === 0 || at > lines[i - 1]), `main.js step, tour mode: ${lines.join(' ')}`);
+  const own = [
+    'const rule = drivingRule(guide.rules, guide.state, guide.controls, near.s, car.speed, tick + 1);',
+    'const stopping = rule && rule.s < finishStop.s ? rule : null;',
+    'guide.waitingFor = stopping && Math.abs(stopping.s - near.s) < 4 && Math.abs(car.speed) < 1 ? stopping.kind : null;',
+    "guide.signalWait = guide.waitingFor === 'signal' ? secondsToGreen(guide.controls, stopping.node, stopping.edge, tick + 1) : null;",
+    'stop = stopping ?? finishStop;',
+    'offset = within(guide.passing.update(route, near, car, traffic.vehicles, fleet?.cars ?? [], [], stop, DT));',
+    'const mergingAtCurb = curbMergeBlocked(route, near, car, offset, stop, traffic.vehicles);',
+    'speed = mergingAtCurb ? 0 : followingSpeed(car, traffic.vehicles, pace, { route, pos: near, lane: offset });',
+    "if (pace >= 0.8 && speed < 0.8 && Math.abs(car.speed) < 1 && !guide.waitingFor) guide.waitingFor = 'traffic';",
+    'const drive = tourInput(route, car, near, stop, speed, offset);',
+    'const tryingToDrive = slow === 0 && !guide.waitingFor && speed > 1.5 && Math.abs(drive.throttle) > 0.3 && drive.brake < 0.05;',
+    'if (guide.stall.step(car, tryingToDrive, DT)) {',
+    'const open = clearTourLane(route, near.s, stop, world, ground, (point) => around(point));',
+    "if (open) return { tour: true, throttle: 0, steer: 0, brake: 1, putAt: open };",
+  ].map((line) => core.indexOf(line));
+  assert.ok(own[0] > 0 && own.every((at, i) => i === 0 || at > own[i - 1]), `drive-core.mjs assistInput: ${own.join(' ')}`);
+  // (the rule's tick is the one the traffic is stepped with)
+  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, [], [], peopleNear);'));
+  // -- the stalled cab stood on the clear stretch: a new car there, its rules started over, and that tick moves nothing
+  const put = main.slice(main.indexOf('function recoverCab(safePose) {'), main.indexOf('function recoverCab(safePose) {') + 900);
+  for (const line of ['tourStall.reset();\n    passing.reset();\n    car = makeCar(p.x,p.z,p.heading,p.y);', 'suspension = restingSuspension(wheelSupports(car,tireHeight));', 'ruleState = {};\n    waitingFor = null;'])
+    assert.ok(put.includes(line), line);
+  assert.ok(core.includes('if (raw.putAt) {') && core.includes('place(raw.putAt);'));
+  assert.ok(core.includes('car = { ...makeCar(pose.x, pose.z, pose.heading, ground(pose.x, pose.z)), speed };'));
+  assert.ok(core.includes('guide.state = {};\n    guide.waitingFor = null;\n    guide.signalWait = null;\n    guide.passing.reset();\n    guide.stall.reset();'));
+  // -- what stands near a point, for that clear stretch and for the race's cars
+  assert.ok(core.includes('const around = (point) => [...streetNear(point), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...kerbNearby(point)];'));
+  // -- the wait at a red light as the game's dashboard words it
+  assert.ok(read('waterfront/instruments.js').includes("const light='Green in '+signalWait+' s';"));
 });

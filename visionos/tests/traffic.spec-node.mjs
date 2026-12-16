@@ -12,31 +12,20 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { createDriveCore, FRAME_FIELDS } from '../core/drive-core.mjs';
 import { restoreWorld } from '../core/slice-world.mjs';
-import { SLICE_FILE, gameParked } from '../tools/export-slice.mjs';
+import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { BUNDLE_FILE } from '../tools/build-core.mjs';
-import { loadWorld, waterfrontCurbs } from '../../waterfront/world.mjs';
 import { createTraffic, ACTIVE_RANGE, AMBIENT_CARS, RESPAWN_HIDDEN } from '../../waterfront/traffic.mjs';
 import { meshGroundHeight, circleBlocked } from '../../src/sim/world.ts';
 import { runDrive } from './representative-drive.mjs';
 import { namedParked, parkedIds } from './parked-events.mjs';
+import { sliceText, slice, city, wholeCity, snap } from './traffic-city.mjs';
 
-const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
-const slice = JSON.parse(sliceText);
 const T = slice.drive.traffic, record = slice.traffic;
-const tiles = new URL('../../public/tiles/sf/', import.meta.url);
-const city = loadWorld(async (url) => new Response(readFileSync(new URL(url.split('/').at(-1), tiles))));
 /** How far the cab can be from the route's line before the core puts it back (drive-core.mjs advance). */
 const STRAY_M = slice.drive.buffer * 0.7;
 /** Traffic is drawn this near the player (waterfront/traffic-view.js; traffic.mjs's own note). */
 const DRAWN_M = 310;
 
-/** The game's whole city as a drive core's context, with the game's own traffic on it (and its own parked fleet). */
-async function wholeCity() {
-  const loaded = await city;
-  const { world, roads, route, lawns, intersections } = loaded;
-  const game = await gameParked(loaded);
-  return { world, roads, route, lawns, curbs: waterfrontCurbs(route, roads, world).routeCurbs, parked: game.fleet, traffic: createTraffic(world, route, roads, intersections), intersections };
-}
 /** Distance from the slice's stretch of the route (its line, every 4 m), by 100 m cells out to `reach`. */
 function fromSpine(route, reach) {
   const cell = 100, grid = new Map(), points = [];
@@ -52,10 +41,6 @@ function fromSpine(route, reach) {
     return best;
   };
 }
-/** A traffic car as the game's record has it now: all of a car that is being stepped, and where any other stands. */
-const snap = (v) => (v.active
-  ? [v.id, v.state, v.s, v.wait, v.path.streets.map((s) => s.id), v.braking, v.rock ?? null, v.hitTime, v.gone]
-  : [v.id, v.gone, v.gone ? null : [v.state.x, v.state.z, v.state.heading, v.state.speed]]);
 const trafficStreet = (e) => Boolean(e.name) && ['residential', 'collector', 'arterial'].includes(e.kind) && e.points.length >= 2;
 
 test('the slice carries the city\'s own streets, signals, stop lines and ground as far as the game\'s traffic reads them', async () => {

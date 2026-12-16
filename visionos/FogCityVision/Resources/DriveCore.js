@@ -2295,6 +2295,34 @@ var FogCityDriveCore = (function(exports) {
 		for (const [l, f] of samplePoints(hl, hw)) out.push(pose.x + rx * l + fx * f, pose.z + rz * l + fz * f);
 		return out;
 	}
+	/** Does the wall segment itself (no reach) pass through the inside of the box? */
+	function wallInBox(cx, cz, fx, fz, rx, rz, hl, hw, w) {
+		const al = (w.ax - cx) * rx + (w.az - cz) * rz;
+		const af = (w.ax - cx) * fx + (w.az - cz) * fz;
+		const bl = (w.bx - cx) * rx + (w.bz - cz) * rz;
+		const bf = (w.bx - cx) * fx + (w.bz - cz) * fz;
+		let t0 = 0;
+		let t1 = 1;
+		const dl = bl - al;
+		const df = bf - af;
+		for (const [p, q] of [
+			[-dl, al + hw],
+			[dl, hw - al],
+			[-df, af + hl],
+			[df, hl - af]
+		]) {
+			if (p === 0) {
+				if (q <= 0) return false;
+				continue;
+			}
+			const r = q / p;
+			if (p < 0) {
+				if (r > t0) t0 = r;
+			} else if (r < t1) t1 = r;
+			if (t0 >= t1) return false;
+		}
+		return true;
+	}
 	/** Push that separates an oriented box from a circle, or null. */
 	function boxCirclePush(cx, cz, fx, fz, rx, rz, hl, hw, c) {
 		const ox = c.x - cx;
@@ -2475,6 +2503,22 @@ var FogCityDriveCore = (function(exports) {
 			pushed,
 			circle: deepestCircle
 		};
+	}
+	/** Does an oriented box overlap any building that blocks the band from y to top (blocksBand), any wall or any circle? */
+	function boxBlocked(world, box, y, circles = [], top = Infinity) {
+		const fx = dsin(box.heading);
+		const fz = -dcos(box.heading);
+		const rx = -fz;
+		const rz = fx;
+		for (const b of nearbyBuildings(world, box.x, box.z, box.hl + box.hw + 1)) {
+			if (!blocksBand(b, y, top)) continue;
+			if (boxPolygonPush(box.x, box.z, fx, fz, rx, rz, box.hl, box.hw, b.footprint)) return true;
+		}
+		if (world.walls) {
+			for (const k of wallsNear(world.walls, box.x, box.z, box.hl + box.hw + 1)) if (wallInBox(box.x, box.z, fx, fz, rx, rz, box.hl, box.hw, world.walls.segments[k])) return true;
+		}
+		for (const c of circles) if (boxCirclePush(box.x, box.z, fx, fz, rx, rz, box.hl, box.hw, c)) return true;
+		return false;
 	}
 	//#endregion
 	//#region src/sim/vehicle-contacts.ts
@@ -15408,535 +15452,6 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return value + sign * Math.min(Math.abs(sign - value), travelTime * windRate);
 	}
-	//#endregion
-	//#region waterfront/race/course.mjs
-	var COURSE = Object.freeze({
-		start: 24,
-		finish: 5954,
-		gates: Object.freeze([
-			992,
-			2200,
-			2848,
-			3435,
-			4462,
-			4679
-		]),
-		gateNames: Object.freeze([
-			"The Embarcadero",
-			"Beach St",
-			"Bay St",
-			"Bay St crest",
-			"Laguna St",
-			"Marina Blvd"
-		]),
-		slot: 1.8,
-		onRoute: 25,
-		jump: 60,
-		wrongWay: 60
-	});
-	function createProgress(start = COURSE.start) {
-		return {
-			s: start,
-			best: start,
-			gate: 0,
-			back: 0,
-			dist: 0
-		};
-	}
-	/**
-	* One tick of a car's progress. `near` is route.nearest(x, z): { s, dist }.
-	* Returns the new progress. `best` is the counted progress; `gate` the next gate to pass.
-	*/
-	function advanceProgress(p, near, gates = COURSE.gates) {
-		if (!(near.dist <= COURSE.onRoute && Math.abs(near.s - p.s) <= COURSE.jump)) return {
-			...p,
-			dist: near.dist
-		};
-		const back = near.s < p.s ? p.back + (p.s - near.s) : Math.max(0, p.back - (near.s - p.s));
-		let best = Math.max(p.best, near.s), gate = p.gate;
-		while (gate < gates.length && best >= gates[gate]) gate++;
-		if (gate < gates.length) best = Math.min(best, gates[gate] + COURSE.jump);
-		return {
-			s: near.s,
-			best,
-			gate,
-			back,
-			dist: near.dist
-		};
-	}
-	var wrongWay = (p) => p.back > COURSE.wrongWay;
-	/** True once the car has passed every gate and the finish metre. */
-	var crossed = (p, finish = COURSE.finish, gates = COURSE.gates) => p.gate >= gates.length && p.best >= finish;
-	/**
-	* The race R key: the last counted metre less 15 m, in the start lane's line, facing along the route.
-	* Never in a sharp turn: a car put back rolling at a street corner's apex faces the street it came
-	* from and runs into the corner (the Alamo course's Oak St to Scott St, field balance 2026-11-29), so
-	* the point steps back (5 m at a time, at most RESPAWN_TURN.back m) to where the route turns less than
-	* RESPAWN_TURN.turn rad over the next RESPAWN_TURN.ahead m.
-	*/
-	var RESPAWN_TURN = Object.freeze({
-		ahead: 30,
-		turn: .35,
-		back: 60
-	});
-	function respawnPose(route, progress) {
-		const s0 = Math.max(COURSE.start, progress.best - 15), R = RESPAWN_TURN;
-		const turnAt = (s) => {
-			const a = route.at(s).heading, b = route.at(s + R.ahead).heading;
-			return Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
-		};
-		let s = s0;
-		while (s > Math.max(COURSE.start, s0 - R.back) && turnAt(s) > R.turn) s -= 5;
-		if (turnAt(s) > R.turn) s = s0;
-		return route.at(s, route.lane(s));
-	}
-	function rejoinProgress(progress, pose) {
-		return {
-			...progress,
-			s: pose.s,
-			back: 0,
-			dist: 0
-		};
-	}
-	/**
-	* M3, the rolling respawn (race plan 2.2): the car comes back at the larger of 12 m/s and 60% of
-	* its speed one second before the respawn, and has no car-to-car contact for 1.5 s.
-	*/
-	var RESPAWN = Object.freeze({
-		least: 12,
-		share: .6,
-		graceTicks: 90
-	});
-	var respawnSpeed = (speedOneSecondBefore) => Math.max(RESPAWN.least, RESPAWN.share * Math.abs(speedOneSecondBefore ?? 0));
-	/**
-	* Help for a car in a race that cannot carry on (drive notes 2026-11-29, item 1): far off the course
-	* (more than COURSE.onRoute from the route, where progress stops counting) the race says so at once;
-	* stuck (under HELP.slow m/s, or tipped past HELP.tipped) for HELP.stuck seconds it offers the way back.
-	* The offer is one key, R (or the Recover button): respawn() puts the car back on the course rolling.
-	*/
-	var HELP = Object.freeze({
-		slow: 1,
-		stuck: 2,
-		tipped: .7,
-		auto: 1.5,
-		offAuto: 3
-	});
-	var createHelp = () => ({
-		stuck: 0,
-		off: 0,
-		offer: null,
-		rejoinIn: null,
-		auto: false
-	});
-	/** One tick: { speed (m/s), dist (m from the route), upright (true unless on its side or roof) }. */
-	function stepHelp(h, { speed, dist, upright: up = true }, dt) {
-		const stuck = speed < HELP.slow || !up ? h.stuck + dt : 0;
-		const off = dist > COURSE.onRoute ? h.off + dt : 0;
-		const left = off > 0 ? HELP.offAuto - off : stuck >= HELP.stuck ? HELP.stuck + HELP.auto - stuck : null;
-		return {
-			stuck,
-			off,
-			offer: off > 0 ? "off" : stuck >= HELP.stuck ? "stuck" : null,
-			rejoinIn: left === null ? null : Math.max(0, left),
-			auto: left !== null && left <= 0
-		};
-	}
-	/** True unless the car's roll or pitch is past HELP.tipped (rad). */
-	var upright = (car) => Math.abs(car.roll ?? 0) < HELP.tipped && Math.abs(car.pitch ?? 0) < HELP.tipped;
-	/** "1:02.4" */
-	function raceClock(seconds) {
-		const whole = Math.max(0, seconds);
-		const m = Math.floor(whole / 60), rest = whole - m * 60;
-		return m + ":" + rest.toFixed(1).padStart(4, "0");
-	}
-	//#endregion
-	//#region waterfront/race/crash-view.js
-	/** True when a tumbling car is due to be put back: a race car 2 s at rest on its side or roof, or any car not righted in TUMBLE.most s (suspension.mjs). */
-	var crashReset = (suspension) => Boolean(suspension?.tumble?.reset);
-	//#endregion
-	//#region waterfront/pier41/water.mjs
-	var basin = [
-		[-1692, -1585],
-		[-1692, -1521.5],
-		[-1670, -1510.5],
-		[-1670, -1509.5],
-		[-1666.5, -1507.5],
-		[-1656, -1506],
-		[-1648, -1511.5],
-		[-1647.5, -1515.5],
-		[-1646.5, -1515.5],
-		[-1645, -1518],
-		[-1643.5, -1519],
-		[-1637.5, -1519],
-		[-1622.5, -1529],
-		[-1621, -1534],
-		[-1619.5, -1535.5],
-		[-1616.5, -1537.5],
-		[-1612, -1536.5],
-		[-1604, -1542],
-		[-1603.5, -1543],
-		[-1607, -1547.5],
-		[-1600, -1552],
-		[-1600, -1558],
-		[-1617, -1583],
-		[-1625.5, -1577.5],
-		[-1630, -1585]
-	];
-	function pier41Water(x, z) {
-		if (x < -1692 || x > -1600 || z < -1585 || z > -1504) return null;
-		if (boardingHeight(x, z) !== null || wharfHeight(x, z) !== null) return false;
-		return pointInPolygon(x, z, basin) ? true : null;
-	}
-	function surveyPier41WaterTile(tile) {
-		if (tile.tileId !== "t-4_-4" || !tile.ground) return tile;
-		return {
-			...tile,
-			ground: {
-				...tile.ground,
-				surveyedWater: pier41Water
-			}
-		};
-	}
-	//#endregion
-	//#region waterfront/hyde-pier/clubs-site.mjs
-	var angle = 9.15 * Math.PI / 180;
-	var clubOrigin = [-2448.5, -1345.2];
-	var C = Math.cos(angle);
-	var S = Math.sin(angle);
-	var clubWorld = (u, v) => [clubOrigin[0] + u * C - v * S, clubOrigin[1] - u * S - v * C];
-	function clubLocal(x, z) {
-		const dx = x - clubOrigin[0], dz = z - clubOrigin[1];
-		return [C * dx - S * dz, -S * dx - C * dz];
-	}
-	var main = "201006.0001236";
-	var workshop = "201006.0155384";
-	var beachShed = "201006.0138054";
-	var clubSourceIds = /* @__PURE__ */ new Set([
-		main,
-		workshop,
-		beachShed
-	]);
-	var rect = (u, s, r, n) => [
-		[u, s],
-		[r, s],
-		[r, n],
-		[u, n]
-	];
-	var clubParts = [
-		[
-			"blue-west",
-			rect(.5, .08, 5.6, 18.82),
-			9.2,
-			main
-		],
-		[
-			"blue-solar",
-			rect(5.58, .1, 15.31, 17.45),
-			10.73,
-			main
-		],
-		[
-			"blue-street",
-			rect(15.28, -1.09, 28.12, 6.64),
-			12.04,
-			main
-		],
-		[
-			"blue-veranda",
-			rect(15.29, 6.6, 27.55, 24.62),
-			10.15,
-			main
-		],
-		[
-			"blue-tall-link",
-			rect(27.52, -.89, 33.99, 30.7),
-			10.93,
-			main
-		],
-		[
-			"red-front-hall",
-			rect(33.97, -.82, 41.93, 17.3),
-			10.55,
-			main
-		],
-		[
-			"red-middle-hall",
-			rect(32.25, 17.28, 42.02, 31.02),
-			9.3,
-			main
-		],
-		[
-			"red-terrace",
-			rect(32.22, 31, 42.08, 43.72),
-			10.25,
-			main
-		],
-		[
-			"red-clock",
-			rect(41.6, -1.52, 52.81, 12.05),
-			10.86,
-			main
-		],
-		[
-			"red-main",
-			rect(41.82, 12.02, 52.24, 32.31),
-			10.01,
-			main
-		],
-		[
-			"red-boat-room",
-			rect(42.06, 32.28, 52.12, 39.87),
-			8.38,
-			main
-		],
-		[
-			"east-annex",
-			[
-				[52.8, 1.1],
-				[60.5, 1.4],
-				[60.5, 3.4],
-				[59.5, 4.1],
-				[59.6, 12.5],
-				[62, 12.6],
-				[62.2, 20],
-				[56.2, 20.2],
-				[56.1, 16],
-				[53, 16]
-			],
-			7.62,
-			main
-		],
-		[
-			"blue-workshop",
-			rect(20.04, 33.22, 27.58, 42.75),
-			8.6,
-			workshop
-		],
-		[
-			"blue-beach-house",
-			[
-				[10.2, 35.4],
-				[5.7, 39.7],
-				[-3.2, 30.7],
-				[-3.2, 26],
-				[1.4, 25.9]
-			],
-			7.52,
-			beachShed
-		]
-	];
-	var clubYards = [[
-		[.2, 21.2],
-		[13.6, 20.5],
-		[15.4, 24.6],
-		[25.3, 24.6],
-		[26.6, 29.3],
-		[26.8, 42.5],
-		[20, 43.8],
-		[12.3, 40.7],
-		[8.9, 40.4],
-		[-3, 31.1],
-		[-3.2, 26]
-	], [
-		[30, 32.4],
-		[52.4, 32.4],
-		[52.2, 51.8],
-		[49.1, 55.2],
-		[36.1, 53.6],
-		[30.9, 51.25]
-	]];
-	var clubLaunches = [[
-		[10.3, 40.32],
-		[-10.26, 87.69],
-		2.92,
-		3.8
-	], [
-		[37.75, 52.77],
-		[10.01, 104.03],
-		3.23,
-		5.75
-	]];
-	function clubFootHeight(x, z) {
-		if (x < -2490 || x > -2392 || z < -1459 || z > -1362) return null;
-		const [u, v] = clubLocal(x, z);
-		for (const [a, b, width, landing] of clubLaunches) {
-			const du = b[0] - a[0], dv = b[1] - a[1], length = Math.hypot(du, dv);
-			const t = ((u - a[0]) * du + (v - a[1]) * dv) / (length * length);
-			const offset = Math.abs((u - a[0]) * dv - (v - a[1]) * du) / length;
-			if (t >= 0 && t <= 1 && offset <= (t >= .68 && t <= .85 ? landing : width) / 2) return 3.14 - .66 * t;
-		}
-		for (const ring of clubYards) {
-			let inside = false;
-			for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-				const [a, b] = ring[i], [c, d] = ring[j];
-				if (b > v !== d > v && u < (c - a) * (v - b) / (d - b) + a) inside = !inside;
-			}
-			if (inside) return 3.14;
-		}
-		return null;
-	}
-	var cupolas = [[
-		1.4,
-		18.67,
-		2.57,
-		10.03,
-		11.06
-	], [
-		24.16,
-		22.87,
-		2.48,
-		13.53,
-		14.62
-	]];
-	var polygon8 = (u, v, r) => Array.from({ length: 8 }, (_, i) => [u + r * Math.cos(i * Math.PI / 4 + .3927), v + r * Math.sin(i * Math.PI / 4 + .3927)]);
-	function replaceHydeClubsTile(tile) {
-		const sources = tile.buildings.filter((b) => clubSourceIds.has(b.id));
-		if (!sources.length) return tile;
-		const buildings = tile.buildings.flatMap((b) => {
-			if (!clubSourceIds.has(b.id)) return [b];
-			const parts = clubParts.filter((part) => part[3] === b.id).map(([name, ring, top]) => ({
-				...b,
-				id: "hyde:clubs:" + name,
-				footprint: ring.map((p) => clubWorld(...p)),
-				topY: top
-			}));
-			if (b.id === main) parts.push({
-				...b,
-				id: "hyde:clubs:red-projecting-bay",
-				footprint: rect(39.12, 39.66, 42.4, 44.27).map((p) => clubWorld(...p)),
-				baseY: 5.49,
-				underY: 5.49,
-				topY: 10.29
-			});
-			if (b.id === main) for (const [i, [u, v, r, eave, top]] of cupolas.entries()) parts.push({
-				...b,
-				id: "hyde:clubs:cupola-" + i,
-				footprint: polygon8(u, v, r).map((p) => clubWorld(...p)),
-				baseY: i ? 9.92 : b.baseY,
-				topY: top,
-				...i ? { underY: 9.92 } : {}
-			});
-			return parts;
-		});
-		if (!tile.ground) return {
-			...tile,
-			buildings,
-			hydeClubSources: sources
-		};
-		const original = tile.ground.surveyedWater;
-		function surveyedWater(x, z) {
-			if (clubFootHeight(x, z) !== null) return false;
-			const sand = clubSandSurface(x, z);
-			if (sand) return sand.y < 0;
-			return original?.(x, z) ?? null;
-		}
-		return {
-			...tile,
-			buildings,
-			hydeClubSources: sources,
-			ground: {
-				...tile.ground,
-				surveyedWater
-			}
-		};
-	}
-	//#endregion
-	//#region visionos/core/slice-world.mjs
-	var SLICE_FORMAT = "fog-city-vision-slice";
-	var SLICE_FORMAT_VERSION = 1;
-	/**
-	* The Dolphin and South End clubs' shore (waterfront/hyde-pier/clubs-site.mjs). The game attaches
-	* this survey while it replaces the clubs' surveyed buildings with their parts, and to no other
-	* tile. A slice already holds the parts, so the game's function is given a tile that has only one
-	* of the buildings it looks for and this tile's ground: the survey it returns is the game's own
-	* closure (launch ramps and yards dry, the sand by its own surface, else the tile's earlier survey).
-	*/
-	function surveyHydeClubsTile(tile) {
-		if (!tile.ground) return tile;
-		const [id] = clubSourceIds;
-		const surveyed = replaceHydeClubsTile({
-			buildings: [{ id }],
-			ground: tile.ground
-		}).ground.surveyedWater;
-		return {
-			...tile,
-			ground: {
-				...tile.ground,
-				surveyedWater: surveyed
-			}
-		};
-	}
-	/**
-	* The Scott St pier's basin in the Marina. The game attaches this survey to one tile, t-9_-3, and
-	* changes nothing else of it (waterfront/landscape/north-grades.mjs gradeNorthWaterfrontTiles; a
-	* drift guard holds its line): the pier's own answer, else the tile's earlier survey. The traffic's
-	* ground reaches that tile; the cab's does not.
-	*/
-	var SCOTT_PIER_TILE = "t-9_-3";
-	function surveyScottPierTile(tile) {
-		const field = tile.ground;
-		if (!field || tile.tileId !== SCOTT_PIER_TILE) return tile;
-		return {
-			...tile,
-			ground: {
-				...field,
-				surveyedWater: (x, z) => pierWater(x, z) ?? field.surveyedWater?.(x, z) ?? null
-			}
-		};
-	}
-	/**
-	* The game attaches some tile water surveys as functions (tile.ground.surveyedWater). A slice
-	* names them and the core attaches them again with the game's own function, in the slice's order.
-	* The exporter refuses a slice whose tiles carry a survey that is not listed here (it tells which
-	* of these a tile carries by the function itself, or by its answers across the whole tile).
-	*/
-	var WATER_SURVEYS = Object.freeze({
-		pier41: surveyPier41WaterTile,
-		hydeClubs: surveyHydeClubsTile,
-		scottPier: surveyScottPierTile
-	});
-	function restoreField(g) {
-		if (!g) return null;
-		const field = { ...g };
-		if (g.heightsType === "Float32Array") field.heights = Float32Array.from(g.heights);
-		if (g.water && g.waterType === "Uint8Array") field.water = Uint8Array.from(g.water);
-		delete field.heightsType;
-		delete field.waterType;
-		return field;
-	}
-	function checkSlice(slice) {
-		if (slice?.format !== "fog-city-vision-slice") throw Error("not a Fog City vision slice");
-		if (slice.formatVersion !== 1) throw Error(`slice format ${slice.formatVersion}, this core reads 1`);
-		return slice;
-	}
-	function restoreWorld(slice) {
-		checkSlice(slice);
-		const world = buildWorld(slice.tiles.map((t) => {
-			let tile = {
-				tileId: t.tileId,
-				ix: t.ix,
-				iz: t.iz,
-				buildings: t.buildings,
-				ground: restoreField(t.ground)
-			};
-			for (const name of t.waterSurveys ?? []) {
-				const survey = WATER_SURVEYS[name];
-				if (!survey) throw Error("unknown water survey " + name);
-				tile = survey(tile);
-			}
-			return tile;
-		}));
-		world.walls = {
-			segments: slice.walls.segments,
-			cells: new Map(slice.walls.cells),
-			gaps: 0,
-			corridors: [],
-			shore: null
-		};
-		world.props = slice.props;
-		propIndex(world);
-		return world;
-	}
 	var AXIS_TOLERANCE = 25 * PI / 180;
 	function hashId(text) {
 		let hash = 2166136261;
@@ -16016,6 +15531,15 @@ var FogCityDriveCore = (function(exports) {
 		const control = controls?.get(node), group = control?.approaches.get(edgeId);
 		return control && group !== void 0 ? signalPhase(node, group, tick, control.groupCount, control.greenSeconds).aspect : null;
 	}
+	function secondsToGreen(controls, node, edgeId, tick) {
+		const control = controls.get(node), group = control?.approaches.get(edgeId);
+		if (!control || group === void 0) return null;
+		const green = control.greenSeconds ?? 27;
+		const slot = (green + 3 + 2) * 60;
+		const cycle = slot * control.groupCount;
+		const local = ((tick + hashId(node) % cycle - group * slot) % cycle + cycle) % cycle;
+		return local < green * 60 ? 0 : Math.ceil((cycle - local) / 60);
+	}
 	[
 		-1409.9,
 		-1420.85,
@@ -16084,6 +15608,80 @@ var FogCityDriveCore = (function(exports) {
 			ring,
 			legs
 		};
+	}
+	//#endregion
+	//#region waterfront/intersections.mjs
+	function makeIntersections(roads, signals, markings, furniture) {
+		const controls = new Map(buildTrafficSignals(buildRoadGraph(roads), signals));
+		const franklinBay = controls.get("n26723000");
+		if (franklinBay) controls.set(franklinBay.node, {
+			...franklinBay,
+			greenSeconds: 14
+		});
+		const edges = new Map(roads.edges.map((e) => [e.id, e]));
+		const junctions = new Map(markings.junctions.map((raw) => [raw.id, raw]));
+		const stops = new Set(furniture.stopSigns.map((sign) => sign.id));
+		function forRoute(route) {
+			const rules = [];
+			route.streets.forEach((street, i) => {
+				const edge = edges.get(street.id);
+				if (!edge || i === route.streets.length - 1) return;
+				const end = route.streets[i + 1].s, p = route.at(end), last = edge.points.at(-1);
+				const node = Math.hypot(p.x - last[0], p.z - last[1]) < 1 ? edge.b : edge.a;
+				const signal = controls.get(node)?.approaches.has(edge.id);
+				if (!signal && !stops.has("stop:" + node + ":" + edge.id)) return;
+				const raw = junctions.get(node), j = raw && decodeJunction(raw), leg = j?.legs.find((l) => l.edge === edge.id);
+				let line = end - 9;
+				if (leg?.stopAt > 0) {
+					const x = j.x + leg.ox + leg.ux * leg.stopAt, z = j.z + leg.oz + leg.uz * leg.stopAt;
+					const at = route.nearest(x, z).s;
+					if (Math.abs(at - end) < 45) line = at;
+				}
+				const s = Math.max(street.s + 1, line - 2.65);
+				rules.push({
+					...route.at(s, route.lane(s)),
+					kind: signal ? "signal" : "stop",
+					node,
+					edge: edge.id
+				});
+			});
+			return rules;
+		}
+		return {
+			controls,
+			forRoute
+		};
+	}
+	function drivingRule(rules, state, controls, metres, speed, tick) {
+		const next = rules.find((r) => r.s >= metres - 2);
+		if (!next || next.s - metres > 64) return null;
+		const id = next.node + "/" + next.edge;
+		if (state.id !== id) {
+			state.id = id;
+			state.cleared = false;
+			state.hold = 0;
+		}
+		if (state.cleared) return null;
+		const remaining = next.s - metres;
+		if (next.kind === "stop") {
+			if (Math.abs(speed) < .6 && remaining < 3) state.hold++;
+			else state.hold = 0;
+			if (state.hold >= 52) {
+				state.cleared = true;
+				return null;
+			}
+			return next;
+		}
+		const aspect = signalAspect(controls, next.node, next.edge, tick);
+		if (aspect === "green") {
+			if (remaining < 2) state.cleared = true;
+			return null;
+		}
+		if (aspect === "yellow" && remaining < Math.max(3, speed * .35 + speed * speed / 9) || remaining < -1.35) {
+			state.cleared = true;
+			return null;
+		}
+		return next;
 	}
 	Object.freeze([
 		{
@@ -18403,80 +18001,6 @@ var FogCityDriveCore = (function(exports) {
 		return limit;
 	}
 	//#endregion
-	//#region waterfront/intersections.mjs
-	function makeIntersections(roads, signals, markings, furniture) {
-		const controls = new Map(buildTrafficSignals(buildRoadGraph(roads), signals));
-		const franklinBay = controls.get("n26723000");
-		if (franklinBay) controls.set(franklinBay.node, {
-			...franklinBay,
-			greenSeconds: 14
-		});
-		const edges = new Map(roads.edges.map((e) => [e.id, e]));
-		const junctions = new Map(markings.junctions.map((raw) => [raw.id, raw]));
-		const stops = new Set(furniture.stopSigns.map((sign) => sign.id));
-		function forRoute(route) {
-			const rules = [];
-			route.streets.forEach((street, i) => {
-				const edge = edges.get(street.id);
-				if (!edge || i === route.streets.length - 1) return;
-				const end = route.streets[i + 1].s, p = route.at(end), last = edge.points.at(-1);
-				const node = Math.hypot(p.x - last[0], p.z - last[1]) < 1 ? edge.b : edge.a;
-				const signal = controls.get(node)?.approaches.has(edge.id);
-				if (!signal && !stops.has("stop:" + node + ":" + edge.id)) return;
-				const raw = junctions.get(node), j = raw && decodeJunction(raw), leg = j?.legs.find((l) => l.edge === edge.id);
-				let line = end - 9;
-				if (leg?.stopAt > 0) {
-					const x = j.x + leg.ox + leg.ux * leg.stopAt, z = j.z + leg.oz + leg.uz * leg.stopAt;
-					const at = route.nearest(x, z).s;
-					if (Math.abs(at - end) < 45) line = at;
-				}
-				const s = Math.max(street.s + 1, line - 2.65);
-				rules.push({
-					...route.at(s, route.lane(s)),
-					kind: signal ? "signal" : "stop",
-					node,
-					edge: edge.id
-				});
-			});
-			return rules;
-		}
-		return {
-			controls,
-			forRoute
-		};
-	}
-	function drivingRule(rules, state, controls, metres, speed, tick) {
-		const next = rules.find((r) => r.s >= metres - 2);
-		if (!next || next.s - metres > 64) return null;
-		const id = next.node + "/" + next.edge;
-		if (state.id !== id) {
-			state.id = id;
-			state.cleared = false;
-			state.hold = 0;
-		}
-		if (state.cleared) return null;
-		const remaining = next.s - metres;
-		if (next.kind === "stop") {
-			if (Math.abs(speed) < .6 && remaining < 3) state.hold++;
-			else state.hold = 0;
-			if (state.hold >= 52) {
-				state.cleared = true;
-				return null;
-			}
-			return next;
-		}
-		const aspect = signalAspect(controls, next.node, next.edge, tick);
-		if (aspect === "green") {
-			if (remaining < 2) state.cleared = true;
-			return null;
-		}
-		if (aspect === "yellow" && remaining < Math.max(3, speed * .35 + speed * speed / 9) || remaining < -1.35) {
-			state.cleared = true;
-			return null;
-		}
-		return next;
-	}
-	//#endregion
 	//#region waterfront/traffic.mjs
 	var spacing = [
 		64,
@@ -18718,6 +18242,20 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return plans;
 	}
+	function curbMergeBlocked(route, pos, car, lane, stop, vehicles) {
+		if (Math.abs(car.speed) > 3 || Math.abs(pos.d - lane) < 2.1) return false;
+		if (stop && !stop.kind && stop.s - pos.s < 34) return false;
+		const centre = route.at(pos.s, lane);
+		const sin = Math.sin(centre.heading), cos = Math.cos(centre.heading);
+		return vehicles.some(({ state: other, model }) => {
+			const dx = other.x - centre.x, dz = other.z - centre.z;
+			const alignment = Math.cos(other.heading - centre.heading);
+			if (alignment < .7 || Math.abs(dx * cos + dz * sin) > model.totalWidthM / 2 + 1.1) return false;
+			const ahead = dx * sin - dz * cos;
+			const clearance = 2.36 + model.lengthM / 2 + 1.2;
+			return ahead < clearance + 2 && ahead > -clearance - Math.max(0, other.speed * alignment) * 2;
+		});
+	}
 	var YIELD_SIDE_M = 2.05;
 	var yieldReach = (c) => 4.6 + Math.max(0, c.speed) * 1.05;
 	function inFront(c, x, z) {
@@ -18810,6 +18348,107 @@ var FogCityDriveCore = (function(exports) {
 			t: 0
 		};
 		return "back";
+	}
+	function stoppingSpeed(available, lead = 0) {
+		const a = 3.8, t = .8;
+		return Math.max(0, -3.8 * t + Math.sqrt((a * t) ** 2 + lead ** 2 + 2 * a * Math.max(0, available)));
+	}
+	/** Room each side of the guided cab's body that a car standing across its way must leave for the cab to drive by. */
+	var ACROSS_CLEARANCE_M = .35;
+	function bodyAcrossTheWay(car, v, way, reach) {
+		const { route, pos, lane } = way;
+		const other = v.state;
+		const there = route.nearest(other.x, other.z);
+		const along0 = there.s - pos.s;
+		if (along0 < -12 || along0 > reach + 12) return Infinity;
+		const oncoming = other.speed > 1.5 && Math.abs(Math.sin(other.heading - route.at(there.s).heading)) < .34;
+		const waiting = Math.abs(other.speed) < .3 && givesWay(other, car);
+		const side = .98 + (oncoming ? 0 : waiting ? .1 : ACROSS_CLEARANCE_M);
+		const from = Math.min(pos.d, lane) - side, to = Math.max(pos.d, lane) + side;
+		const hl = v.model.lengthM / 2, hw = v.model.totalWidthM / 2;
+		const onStrip = (p) => {
+			const sin = Math.sin(p.heading), cos = Math.cos(p.heading);
+			let near = Infinity, far = -Infinity, lo = Infinity, hi = -Infinity, mid = 0;
+			for (const [a, b] of [
+				[1, 1],
+				[1, 0],
+				[1, -1],
+				[0, -1],
+				[-1, -1],
+				[-1, 0],
+				[-1, 1],
+				[0, 1]
+			]) {
+				const q = route.nearest(p.x + sin * hl * a + cos * hw * b, p.z - cos * hl * a + sin * hw * b);
+				lo = Math.min(lo, q.d);
+				hi = Math.max(hi, q.d);
+				mid += (q.s - pos.s) / 8;
+				if (q.d > from && q.d < to) {
+					near = Math.min(near, q.s - pos.s);
+					far = Math.max(far, q.s - pos.s);
+				}
+			}
+			if (near === Infinity && lo < from && hi > to) {
+				near = mid - Math.max(hl, hw);
+				far = mid + Math.max(hl, hw);
+			}
+			return {
+				near,
+				far
+			};
+		};
+		const now = onStrip(other);
+		let limit = now.near === Infinity || now.near <= 0 || now.near > reach ? Infinity : stoppingSpeed(now.near - 2.36 - 2.4);
+		if (other.speed > .3 && v.path && Number.isFinite(v.s) && !oncoming && !givesWay(other, car)) {
+			const top = Math.max(other.speed, v.cruise ?? 0), cabTop = Math.max(car.speed, 8);
+			for (let t = CROSSING_STEP_S; t <= 4 + 1e-9; t += CROSSING_STEP_S) {
+				const ahead = v.s + travelled(other.speed, top, 3, t);
+				if (ahead > v.path.length) break;
+				const { near, far } = onStrip(v.path.at(ahead, v.path.lane(ahead)));
+				if (near === Infinity || far + 2.36 < 0 || near - 2.36 > reach) continue;
+				if (near - 2.36 < 0) continue;
+				if (travelled(Math.max(0, car.speed), cabTop, 2.5, Math.max(0, t - 1)) > far + 2.36 + 1) continue;
+				const room = near - 2.36 - 2.4;
+				limit = Math.min(limit, Math.max(stoppingSpeed(room), room / (t + .5)));
+			}
+		}
+		return limit;
+	}
+	var CROSSING_STEP_S = .25;
+	function travelled(speed, top, gain, t) {
+		if (speed >= top) return speed * t;
+		const rise = (top - speed) / gain;
+		return t <= rise ? speed * t + gain * t * t / 2 : speed * rise + gain * rise * rise / 2 + top * (t - rise);
+	}
+	function followingSpeed(car, vehicles, requested = 17, way = null) {
+		let limit = requested;
+		const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
+		for (const v of vehicles) {
+			const other = v.state, alignment = Math.cos(other.heading - car.heading);
+			const dx = other.x - car.x, dz = other.z - car.z, along = dx * sin - dz * cos;
+			if (alignment < .7) {
+				if (way && Math.abs(dx) < 80 && Math.abs(dz) < 80) limit = Math.min(limit, bodyAcrossTheWay(car, v, way, Math.max(30, car.speed * 3.4 + 6)));
+				const right = dx * cos + dz * sin;
+				const lateralRate = Math.sin(other.heading - car.heading) * other.speed;
+				if (along < 0 || along > Math.max(30, car.speed * 3.4 + 6) || Math.abs(lateralRate) < .75 || right * lateralRate >= 0) continue;
+				const arrival = -right / lateralRate;
+				const leadAlong = Math.cos(other.heading - car.heading) * other.speed;
+				const gapAtCrossing = along + leadAlong * arrival;
+				const half = v.model.totalWidthM / 2 + Math.abs(Math.sin(other.heading - car.heading)) * v.model.lengthM / 2 + 2.36;
+				if (arrival > 0 && arrival <= 4 && Math.abs(gapAtCrossing - car.speed * arrival) < half + 3.5) {
+					const clearAfter = arrival + half / Math.abs(lateralRate) + .45;
+					limit = Math.min(limit, Math.sqrt(7.6 * Math.max(0, gapAtCrossing - 4)) + Math.max(0, leadAlong));
+					if (clearAfter < .1) continue;
+				}
+				continue;
+			}
+			if (along <= 0 || along > Math.max(64, car.speed * 3.4 + 12) || Math.abs(dx * cos + dz * sin) > 1.9) continue;
+			const lead = Math.max(0, other.speed * alignment);
+			const available = Math.max(0, along - 2.36 - v.model.lengthM / 2 - 2.4);
+			const a = 3.8, t = .8;
+			limit = Math.min(limit, Math.max(0, -3.8 * t + Math.sqrt((a * t) ** 2 + lead ** 2 + 2 * a * available)));
+		}
+		return limit;
 	}
 	/** Where a car that has left the street is kept: far off the map (not simulated, drawn or met). */
 	var LIMBO = 4e5;
@@ -19287,6 +18926,999 @@ var FogCityDriveCore = (function(exports) {
 			nearby,
 			update
 		};
+	}
+	//#endregion
+	//#region waterfront/tour-traffic.mjs
+	function adjacentLanes(route, s) {
+		const street = route.street(s), home = route.lane(s);
+		const count = street.lanes ?? 2, width = Math.min(MAX_LANE_WIDTH_M, street.width / count);
+		if (width < 2.7 || (street.oneway ? count < 2 : count < 4)) return [];
+		const bound = (street.oneway ? count : Math.floor(count / 2) * 2) * width / 2;
+		return [home - width, home + width].filter((lane) => Math.abs(lane) <= bound - width / 2 + .01 && (street.oneway || lane > 0));
+	}
+	function trafficAround(route, s, car, vehicles, parked) {
+		const nearby = [];
+		for (const group of [vehicles, parked]) for (const vehicle of group) {
+			const other = vehicle.state;
+			if (Math.abs(other.x - car.x) > 90 || Math.abs(other.z - car.z) > 90) continue;
+			const pos = route.nearest(other.x, other.z);
+			if (Math.abs(pos.s - s) > 90 || pos.dist > route.street(pos.s).width / 2 + 2) continue;
+			const heading = other.heading - route.at(pos.s).heading;
+			nearby.push({
+				vehicle,
+				along: pos.s - s,
+				lane: pos.d,
+				alignment: Math.cos(heading),
+				forward: other.speed * Math.cos(heading),
+				sideways: other.speed * Math.sin(heading)
+			});
+		}
+		return nearby;
+	}
+	function clearLane(lane, traffic, speed) {
+		return traffic.every(({ vehicle, along, lane: d, forward, sideways }) => {
+			const clearance = vehicle.model.totalWidthM / 2 + 1.2;
+			const end = d + sideways * 2.8;
+			if (Math.min(d, end) > lane + clearance || Math.max(d, end) < lane - clearance) return true;
+			const gap = vehicle.model.lengthM / 2 + 2.4 + 3;
+			const predicted = along + (forward - speed) * 2.8;
+			return Math.min(along, predicted) > gap + speed * .55 || Math.max(along, predicted) < -gap;
+		});
+	}
+	function createTourPassing() {
+		let target = null, offset = 0, side = 0, clock = 0, passes = 0;
+		function reset() {
+			target = null;
+			offset = 0;
+			side = 0;
+			clock = 0;
+		}
+		function update(route, pos, car, vehicles, parked, people, stop, dt) {
+			const s = pos.s, home = route.lane(s);
+			clock -= dt;
+			if (clock <= 0) {
+				clock = .22;
+				const lanes = adjacentLanes(route, s);
+				if (lanes.length || target) {
+					const traffic = trafficAround(route, s, car, vehicles, parked);
+					const heading = route.at(s).heading;
+					const horizon = Math.max(55, car.speed * 4.3);
+					const clearRoad = (lane) => ![
+						12,
+						29,
+						horizon
+					].some((distance) => {
+						const p = route.at(s + distance);
+						return Math.cos(p.heading - heading) < .93 || !adjacentLanes(route, p.s).some((d) => Math.abs(d - lane) < .4);
+					});
+					if (target) {
+						const lead = traffic.find((v) => v.vehicle === target);
+						const passed = !lead || lead.along < -9;
+						const mustMerge = !clearRoad(home + side) || stop && stop.s - s < 48;
+						if ((passed || mustMerge) && clearLane(home, traffic, car.speed)) {
+							if (passed) passes++;
+							target = null;
+							side = 0;
+						}
+					} else if (Math.abs(offset) < .05 && Math.abs(pos.d - home) < 1.35 && (stop?.s ?? route.length) - s > horizon && Math.cos(car.heading - heading) > .95) {
+						const lead = traffic.filter((v) => v.along > 7 && v.along < Math.max(34, car.speed * 2.9) && Math.abs(v.lane - home) < 1.6 && v.alignment > .85 && v.forward < 18.5).sort((a, b) => a.along - b.along)[0];
+						if (lead && pedestrianSpeedLimit(car, people, 24) === 24) for (const lane of lanes) {
+							const candidate = {
+								...route.at(s, lane),
+								speed: car.speed
+							};
+							if (!clearRoad(lane) || !clearLane(lane, traffic, car.speed) || pedestrianSpeedLimit(candidate, people, 24) < 24) continue;
+							target = lead.vehicle;
+							side = lane - home;
+							break;
+						}
+					}
+				}
+			}
+			const step = 1.65 * dt;
+			offset += Math.max(-step, Math.min(step, side - offset));
+			return home + offset;
+		}
+		return {
+			update,
+			reset,
+			info: () => ({
+				vehicle: target?.id ?? null,
+				offset,
+				completed: passes
+			})
+		};
+	}
+	Object.freeze({
+		metres: 600,
+		min: 300,
+		max: 600
+	});
+	({ ...Object.fromEntries([
+		{
+			"id": "bayview-hunters-point",
+			"name": "Bayview Hunters Point",
+			"edge": "c7222000",
+			"street": "Ingalls St",
+			"station": 33
+		},
+		{
+			"id": "bernal-heights",
+			"name": "Bernal Heights",
+			"edge": "c5308000",
+			"street": "Eugenia Ave",
+			"station": 25
+		},
+		{
+			"id": "castro-upper-market",
+			"name": "Castro/Upper Market",
+			"edge": "c812000",
+			"street": "17th St",
+			"station": 36
+		},
+		{
+			"id": "chinatown",
+			"name": "Chinatown",
+			"edge": "c7761000",
+			"street": "Kearny St",
+			"station": 35
+		},
+		{
+			"id": "excelsior",
+			"name": "Excelsior",
+			"edge": "c11191000",
+			"street": "Russia Ave",
+			"station": 37
+		},
+		{
+			"id": "financial-district-south-beach",
+			"name": "Financial District/South Beach",
+			"edge": "c8739101",
+			"street": "Market St",
+			"station": 50
+		},
+		{
+			"id": "glen-park",
+			"name": "Glen Park",
+			"edge": "c4780201",
+			"street": "Diamond Heights Blvd",
+			"station": 79
+		},
+		{
+			"id": "golden-gate-park",
+			"name": "Golden Gate Park",
+			"edge": "c12240000",
+			"street": "Stow Lake Dr",
+			"station": 391
+		},
+		{
+			"id": "haight-ashbury",
+			"name": "Haight Ashbury",
+			"edge": "c3368000",
+			"street": "Buena Vista Ave West",
+			"station": 30
+		},
+		{
+			"id": "hayes-valley",
+			"name": "Hayes Valley",
+			"edge": "c5446000",
+			"street": "Fell St",
+			"station": 66
+		},
+		{
+			"id": "inner-richmond",
+			"name": "Inner Richmond",
+			"edge": "c6063201",
+			"street": "Geary Blvd",
+			"station": 45
+		},
+		{
+			"id": "inner-sunset",
+			"name": "Inner Sunset",
+			"edge": "c13401000",
+			"street": "Warren Dr",
+			"station": 128
+		},
+		{
+			"id": "japantown",
+			"name": "Japantown",
+			"edge": "c6041203",
+			"street": "Geary Blvd",
+			"station": 38
+		},
+		{
+			"id": "lakeshore",
+			"name": "Lakeshore",
+			"edge": "c8049201",
+			"street": "Lake Merced Blvd",
+			"station": 272
+		},
+		{
+			"id": "lincoln-park",
+			"name": "Lincoln Park",
+			"edge": "c19089000",
+			"street": "El Camino Del Mar",
+			"station": 317
+		},
+		{
+			"id": "lone-mountain-usf",
+			"name": "Lone Mountain/USF",
+			"edge": "c12744000",
+			"street": "Turk Blvd",
+			"station": 36
+		},
+		{
+			"id": "marina",
+			"name": "Marina",
+			"edge": "c5569101",
+			"street": "Fillmore St",
+			"station": 51
+		},
+		{
+			"id": "mclaren-park",
+			"name": "McLaren Park",
+			"edge": "c8673201",
+			"street": "Mansell St",
+			"station": 178
+		},
+		{
+			"id": "mission",
+			"name": "Mission",
+			"edge": "c5693000",
+			"street": "Folsom St",
+			"station": 80
+		},
+		{
+			"id": "mission-bay",
+			"name": "Mission Bay",
+			"edge": "c19992000",
+			"street": "Channel St",
+			"station": 113
+		},
+		{
+			"id": "nob-hill",
+			"name": "Nob Hill",
+			"edge": "c4102000",
+			"street": "Clay St",
+			"station": 66
+		},
+		{
+			"id": "noe-valley",
+			"name": "Noe Valley",
+			"edge": "c3803000",
+			"street": "Castro St",
+			"station": 40
+		},
+		{
+			"id": "north-beach",
+			"name": "North Beach",
+			"edge": "c2774000",
+			"street": "Bay St",
+			"station": 66
+		},
+		{
+			"id": "oceanview-merced-ingleside",
+			"name": "Oceanview/Merced/Ingleside",
+			"edge": "c5423000",
+			"street": "Faxon Ave",
+			"station": 43
+		},
+		{
+			"id": "outer-mission",
+			"name": "Outer Mission",
+			"edge": "c6130101",
+			"street": "Geneva Ave",
+			"station": 32
+		},
+		{
+			"id": "outer-richmond",
+			"name": "Outer Richmond",
+			"edge": "c6090101",
+			"street": "Geary Blvd",
+			"station": 44
+		},
+		{
+			"id": "pacific-heights",
+			"name": "Pacific Heights",
+			"edge": "c5555000",
+			"street": "Fillmore St",
+			"station": 45
+		},
+		{
+			"id": "portola",
+			"name": "Portola",
+			"edge": "c3411000",
+			"street": "Burrows St",
+			"station": 41
+		},
+		{
+			"id": "potrero-hill",
+			"name": "Potrero Hill",
+			"edge": "c10335000",
+			"street": "Pennsylvania Ave",
+			"station": 128
+		},
+		{
+			"id": "presidio",
+			"name": "Presidio",
+			"edge": "c19455000",
+			"street": "Lincoln Blvd",
+			"station": 154
+		},
+		{
+			"id": "presidio-heights",
+			"name": "Presidio Heights",
+			"edge": "c3568000",
+			"street": "California St",
+			"station": 66
+		},
+		{
+			"id": "russian-hill",
+			"name": "Russian Hill",
+			"edge": "c7145000",
+			"street": "Hyde St",
+			"station": 47
+		},
+		{
+			"id": "seacliff",
+			"name": "Seacliff",
+			"edge": "c5120000",
+			"street": "El Camino Del Mar",
+			"station": 45
+		},
+		{
+			"id": "south-of-market",
+			"name": "South of Market",
+			"edge": "c5668000",
+			"street": "Folsom St",
+			"station": 16
+		},
+		{
+			"id": "sunset-parkside",
+			"name": "Sunset/Parkside",
+			"edge": "c12283101",
+			"street": "Sunset Blvd",
+			"station": 95
+		},
+		{
+			"id": "tenderloin",
+			"name": "Tenderloin",
+			"edge": "c6261000",
+			"street": "Golden Gate Ave",
+			"station": 33
+		},
+		{
+			"id": "treasure-island",
+			"name": "Treasure Island",
+			"edge": "c14027000",
+			"street": "3rd Ti St",
+			"station": 71
+		},
+		{
+			"id": "twin-peaks",
+			"name": "Twin Peaks",
+			"edge": "c6211000",
+			"street": "Gladeview Way",
+			"station": 78
+		},
+		{
+			"id": "visitacion-valley",
+			"name": "Visitacion Valley",
+			"edge": "c5168000",
+			"street": "Elliot St",
+			"station": 35
+		},
+		{
+			"id": "west-of-twin-peaks",
+			"name": "West of Twin Peaks",
+			"edge": "c3377000",
+			"street": "Burlwood Dr",
+			"station": 111
+		},
+		{
+			"id": "western-addition",
+			"name": "Western Addition",
+			"edge": "c5545000",
+			"street": "Fillmore St",
+			"station": 48
+		}
+	].map((d) => ["district-" + d.id, [
+		d.name + " · " + d.street,
+		d.edge,
+		d.station
+	]])) });
+	//#endregion
+	//#region waterfront/recovery.mjs
+	function createTourStallMonitor() {
+		let anchor = null, elapsed = 0;
+		function reset() {
+			anchor = null;
+			elapsed = 0;
+		}
+		return {
+			reset,
+			step(car, driving, dt) {
+				if (!driving || !car.grounded) {
+					reset();
+					return false;
+				}
+				if (!anchor || Math.hypot(car.x - anchor.x, car.z - anchor.z) > .85) {
+					anchor = {
+						x: car.x,
+						z: car.z
+					};
+					elapsed = 0;
+				}
+				elapsed += dt;
+				if (elapsed < 3.5) return false;
+				reset();
+				return true;
+			}
+		};
+	}
+	function clearTourLane(route, station, stop, world, height, nearby) {
+		const end = Math.min(stop?.s ?? route.length, route.length);
+		for (const offset of [
+			4,
+			9,
+			16,
+			0,
+			-6,
+			-14
+		]) {
+			const s = station + offset;
+			if (s < 0 || s + 5 > end) continue;
+			const lane = route.lane(s), p = route.at(s, lane), y = height(p.x, p.z);
+			if ([
+				0,
+				2.5,
+				5
+			].every((d) => {
+				const q = route.at(s + d, lane), h = height(q.x, q.z);
+				const box = {
+					...q,
+					hl: CAR.halfLength,
+					hw: CAR.halfWidth + .12
+				};
+				return Math.abs(h - y) < .45 + .32 * d && !groundWater(world, q.x, q.z) && !boxBlocked(world, box, h + .18, nearby({
+					...q,
+					y: h
+				}), h + CAR.bodyHeight);
+			})) return {
+				...p,
+				y
+			};
+		}
+		return null;
+	}
+	//#endregion
+	//#region waterfront/race/course.mjs
+	var COURSE = Object.freeze({
+		start: 24,
+		finish: 5954,
+		gates: Object.freeze([
+			992,
+			2200,
+			2848,
+			3435,
+			4462,
+			4679
+		]),
+		gateNames: Object.freeze([
+			"The Embarcadero",
+			"Beach St",
+			"Bay St",
+			"Bay St crest",
+			"Laguna St",
+			"Marina Blvd"
+		]),
+		slot: 1.8,
+		onRoute: 25,
+		jump: 60,
+		wrongWay: 60
+	});
+	function createProgress(start = COURSE.start) {
+		return {
+			s: start,
+			best: start,
+			gate: 0,
+			back: 0,
+			dist: 0
+		};
+	}
+	/**
+	* One tick of a car's progress. `near` is route.nearest(x, z): { s, dist }.
+	* Returns the new progress. `best` is the counted progress; `gate` the next gate to pass.
+	*/
+	function advanceProgress(p, near, gates = COURSE.gates) {
+		if (!(near.dist <= COURSE.onRoute && Math.abs(near.s - p.s) <= COURSE.jump)) return {
+			...p,
+			dist: near.dist
+		};
+		const back = near.s < p.s ? p.back + (p.s - near.s) : Math.max(0, p.back - (near.s - p.s));
+		let best = Math.max(p.best, near.s), gate = p.gate;
+		while (gate < gates.length && best >= gates[gate]) gate++;
+		if (gate < gates.length) best = Math.min(best, gates[gate] + COURSE.jump);
+		return {
+			s: near.s,
+			best,
+			gate,
+			back,
+			dist: near.dist
+		};
+	}
+	var wrongWay = (p) => p.back > COURSE.wrongWay;
+	/** True once the car has passed every gate and the finish metre. */
+	var crossed = (p, finish = COURSE.finish, gates = COURSE.gates) => p.gate >= gates.length && p.best >= finish;
+	/**
+	* The race R key: the last counted metre less 15 m, in the start lane's line, facing along the route.
+	* Never in a sharp turn: a car put back rolling at a street corner's apex faces the street it came
+	* from and runs into the corner (the Alamo course's Oak St to Scott St, field balance 2026-11-29), so
+	* the point steps back (5 m at a time, at most RESPAWN_TURN.back m) to where the route turns less than
+	* RESPAWN_TURN.turn rad over the next RESPAWN_TURN.ahead m.
+	*/
+	var RESPAWN_TURN = Object.freeze({
+		ahead: 30,
+		turn: .35,
+		back: 60
+	});
+	function respawnPose(route, progress) {
+		const s0 = Math.max(COURSE.start, progress.best - 15), R = RESPAWN_TURN;
+		const turnAt = (s) => {
+			const a = route.at(s).heading, b = route.at(s + R.ahead).heading;
+			return Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
+		};
+		let s = s0;
+		while (s > Math.max(COURSE.start, s0 - R.back) && turnAt(s) > R.turn) s -= 5;
+		if (turnAt(s) > R.turn) s = s0;
+		return route.at(s, route.lane(s));
+	}
+	function rejoinProgress(progress, pose) {
+		return {
+			...progress,
+			s: pose.s,
+			back: 0,
+			dist: 0
+		};
+	}
+	/**
+	* M3, the rolling respawn (race plan 2.2): the car comes back at the larger of 12 m/s and 60% of
+	* its speed one second before the respawn, and has no car-to-car contact for 1.5 s.
+	*/
+	var RESPAWN = Object.freeze({
+		least: 12,
+		share: .6,
+		graceTicks: 90
+	});
+	var respawnSpeed = (speedOneSecondBefore) => Math.max(RESPAWN.least, RESPAWN.share * Math.abs(speedOneSecondBefore ?? 0));
+	/**
+	* Help for a car in a race that cannot carry on (drive notes 2026-11-29, item 1): far off the course
+	* (more than COURSE.onRoute from the route, where progress stops counting) the race says so at once;
+	* stuck (under HELP.slow m/s, or tipped past HELP.tipped) for HELP.stuck seconds it offers the way back.
+	* The offer is one key, R (or the Recover button): respawn() puts the car back on the course rolling.
+	*/
+	var HELP = Object.freeze({
+		slow: 1,
+		stuck: 2,
+		tipped: .7,
+		auto: 1.5,
+		offAuto: 3
+	});
+	var createHelp = () => ({
+		stuck: 0,
+		off: 0,
+		offer: null,
+		rejoinIn: null,
+		auto: false
+	});
+	/** One tick: { speed (m/s), dist (m from the route), upright (true unless on its side or roof) }. */
+	function stepHelp(h, { speed, dist, upright: up = true }, dt) {
+		const stuck = speed < HELP.slow || !up ? h.stuck + dt : 0;
+		const off = dist > COURSE.onRoute ? h.off + dt : 0;
+		const left = off > 0 ? HELP.offAuto - off : stuck >= HELP.stuck ? HELP.stuck + HELP.auto - stuck : null;
+		return {
+			stuck,
+			off,
+			offer: off > 0 ? "off" : stuck >= HELP.stuck ? "stuck" : null,
+			rejoinIn: left === null ? null : Math.max(0, left),
+			auto: left !== null && left <= 0
+		};
+	}
+	/** True unless the car's roll or pitch is past HELP.tipped (rad). */
+	var upright = (car) => Math.abs(car.roll ?? 0) < HELP.tipped && Math.abs(car.pitch ?? 0) < HELP.tipped;
+	/** "1:02.4" */
+	function raceClock(seconds) {
+		const whole = Math.max(0, seconds);
+		const m = Math.floor(whole / 60), rest = whole - m * 60;
+		return m + ":" + rest.toFixed(1).padStart(4, "0");
+	}
+	//#endregion
+	//#region waterfront/race/crash-view.js
+	/** True when a tumbling car is due to be put back: a race car 2 s at rest on its side or roof, or any car not righted in TUMBLE.most s (suspension.mjs). */
+	var crashReset = (suspension) => Boolean(suspension?.tumble?.reset);
+	//#endregion
+	//#region waterfront/pier41/water.mjs
+	var basin = [
+		[-1692, -1585],
+		[-1692, -1521.5],
+		[-1670, -1510.5],
+		[-1670, -1509.5],
+		[-1666.5, -1507.5],
+		[-1656, -1506],
+		[-1648, -1511.5],
+		[-1647.5, -1515.5],
+		[-1646.5, -1515.5],
+		[-1645, -1518],
+		[-1643.5, -1519],
+		[-1637.5, -1519],
+		[-1622.5, -1529],
+		[-1621, -1534],
+		[-1619.5, -1535.5],
+		[-1616.5, -1537.5],
+		[-1612, -1536.5],
+		[-1604, -1542],
+		[-1603.5, -1543],
+		[-1607, -1547.5],
+		[-1600, -1552],
+		[-1600, -1558],
+		[-1617, -1583],
+		[-1625.5, -1577.5],
+		[-1630, -1585]
+	];
+	function pier41Water(x, z) {
+		if (x < -1692 || x > -1600 || z < -1585 || z > -1504) return null;
+		if (boardingHeight(x, z) !== null || wharfHeight(x, z) !== null) return false;
+		return pointInPolygon(x, z, basin) ? true : null;
+	}
+	function surveyPier41WaterTile(tile) {
+		if (tile.tileId !== "t-4_-4" || !tile.ground) return tile;
+		return {
+			...tile,
+			ground: {
+				...tile.ground,
+				surveyedWater: pier41Water
+			}
+		};
+	}
+	//#endregion
+	//#region waterfront/hyde-pier/clubs-site.mjs
+	var angle = 9.15 * Math.PI / 180;
+	var clubOrigin = [-2448.5, -1345.2];
+	var C = Math.cos(angle);
+	var S = Math.sin(angle);
+	var clubWorld = (u, v) => [clubOrigin[0] + u * C - v * S, clubOrigin[1] - u * S - v * C];
+	function clubLocal(x, z) {
+		const dx = x - clubOrigin[0], dz = z - clubOrigin[1];
+		return [C * dx - S * dz, -S * dx - C * dz];
+	}
+	var main = "201006.0001236";
+	var workshop = "201006.0155384";
+	var beachShed = "201006.0138054";
+	var clubSourceIds = /* @__PURE__ */ new Set([
+		main,
+		workshop,
+		beachShed
+	]);
+	var rect = (u, s, r, n) => [
+		[u, s],
+		[r, s],
+		[r, n],
+		[u, n]
+	];
+	var clubParts = [
+		[
+			"blue-west",
+			rect(.5, .08, 5.6, 18.82),
+			9.2,
+			main
+		],
+		[
+			"blue-solar",
+			rect(5.58, .1, 15.31, 17.45),
+			10.73,
+			main
+		],
+		[
+			"blue-street",
+			rect(15.28, -1.09, 28.12, 6.64),
+			12.04,
+			main
+		],
+		[
+			"blue-veranda",
+			rect(15.29, 6.6, 27.55, 24.62),
+			10.15,
+			main
+		],
+		[
+			"blue-tall-link",
+			rect(27.52, -.89, 33.99, 30.7),
+			10.93,
+			main
+		],
+		[
+			"red-front-hall",
+			rect(33.97, -.82, 41.93, 17.3),
+			10.55,
+			main
+		],
+		[
+			"red-middle-hall",
+			rect(32.25, 17.28, 42.02, 31.02),
+			9.3,
+			main
+		],
+		[
+			"red-terrace",
+			rect(32.22, 31, 42.08, 43.72),
+			10.25,
+			main
+		],
+		[
+			"red-clock",
+			rect(41.6, -1.52, 52.81, 12.05),
+			10.86,
+			main
+		],
+		[
+			"red-main",
+			rect(41.82, 12.02, 52.24, 32.31),
+			10.01,
+			main
+		],
+		[
+			"red-boat-room",
+			rect(42.06, 32.28, 52.12, 39.87),
+			8.38,
+			main
+		],
+		[
+			"east-annex",
+			[
+				[52.8, 1.1],
+				[60.5, 1.4],
+				[60.5, 3.4],
+				[59.5, 4.1],
+				[59.6, 12.5],
+				[62, 12.6],
+				[62.2, 20],
+				[56.2, 20.2],
+				[56.1, 16],
+				[53, 16]
+			],
+			7.62,
+			main
+		],
+		[
+			"blue-workshop",
+			rect(20.04, 33.22, 27.58, 42.75),
+			8.6,
+			workshop
+		],
+		[
+			"blue-beach-house",
+			[
+				[10.2, 35.4],
+				[5.7, 39.7],
+				[-3.2, 30.7],
+				[-3.2, 26],
+				[1.4, 25.9]
+			],
+			7.52,
+			beachShed
+		]
+	];
+	var clubYards = [[
+		[.2, 21.2],
+		[13.6, 20.5],
+		[15.4, 24.6],
+		[25.3, 24.6],
+		[26.6, 29.3],
+		[26.8, 42.5],
+		[20, 43.8],
+		[12.3, 40.7],
+		[8.9, 40.4],
+		[-3, 31.1],
+		[-3.2, 26]
+	], [
+		[30, 32.4],
+		[52.4, 32.4],
+		[52.2, 51.8],
+		[49.1, 55.2],
+		[36.1, 53.6],
+		[30.9, 51.25]
+	]];
+	var clubLaunches = [[
+		[10.3, 40.32],
+		[-10.26, 87.69],
+		2.92,
+		3.8
+	], [
+		[37.75, 52.77],
+		[10.01, 104.03],
+		3.23,
+		5.75
+	]];
+	function clubFootHeight(x, z) {
+		if (x < -2490 || x > -2392 || z < -1459 || z > -1362) return null;
+		const [u, v] = clubLocal(x, z);
+		for (const [a, b, width, landing] of clubLaunches) {
+			const du = b[0] - a[0], dv = b[1] - a[1], length = Math.hypot(du, dv);
+			const t = ((u - a[0]) * du + (v - a[1]) * dv) / (length * length);
+			const offset = Math.abs((u - a[0]) * dv - (v - a[1]) * du) / length;
+			if (t >= 0 && t <= 1 && offset <= (t >= .68 && t <= .85 ? landing : width) / 2) return 3.14 - .66 * t;
+		}
+		for (const ring of clubYards) {
+			let inside = false;
+			for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+				const [a, b] = ring[i], [c, d] = ring[j];
+				if (b > v !== d > v && u < (c - a) * (v - b) / (d - b) + a) inside = !inside;
+			}
+			if (inside) return 3.14;
+		}
+		return null;
+	}
+	var cupolas = [[
+		1.4,
+		18.67,
+		2.57,
+		10.03,
+		11.06
+	], [
+		24.16,
+		22.87,
+		2.48,
+		13.53,
+		14.62
+	]];
+	var polygon8 = (u, v, r) => Array.from({ length: 8 }, (_, i) => [u + r * Math.cos(i * Math.PI / 4 + .3927), v + r * Math.sin(i * Math.PI / 4 + .3927)]);
+	function replaceHydeClubsTile(tile) {
+		const sources = tile.buildings.filter((b) => clubSourceIds.has(b.id));
+		if (!sources.length) return tile;
+		const buildings = tile.buildings.flatMap((b) => {
+			if (!clubSourceIds.has(b.id)) return [b];
+			const parts = clubParts.filter((part) => part[3] === b.id).map(([name, ring, top]) => ({
+				...b,
+				id: "hyde:clubs:" + name,
+				footprint: ring.map((p) => clubWorld(...p)),
+				topY: top
+			}));
+			if (b.id === main) parts.push({
+				...b,
+				id: "hyde:clubs:red-projecting-bay",
+				footprint: rect(39.12, 39.66, 42.4, 44.27).map((p) => clubWorld(...p)),
+				baseY: 5.49,
+				underY: 5.49,
+				topY: 10.29
+			});
+			if (b.id === main) for (const [i, [u, v, r, eave, top]] of cupolas.entries()) parts.push({
+				...b,
+				id: "hyde:clubs:cupola-" + i,
+				footprint: polygon8(u, v, r).map((p) => clubWorld(...p)),
+				baseY: i ? 9.92 : b.baseY,
+				topY: top,
+				...i ? { underY: 9.92 } : {}
+			});
+			return parts;
+		});
+		if (!tile.ground) return {
+			...tile,
+			buildings,
+			hydeClubSources: sources
+		};
+		const original = tile.ground.surveyedWater;
+		function surveyedWater(x, z) {
+			if (clubFootHeight(x, z) !== null) return false;
+			const sand = clubSandSurface(x, z);
+			if (sand) return sand.y < 0;
+			return original?.(x, z) ?? null;
+		}
+		return {
+			...tile,
+			buildings,
+			hydeClubSources: sources,
+			ground: {
+				...tile.ground,
+				surveyedWater
+			}
+		};
+	}
+	//#endregion
+	//#region visionos/core/slice-world.mjs
+	var SLICE_FORMAT = "fog-city-vision-slice";
+	var SLICE_FORMAT_VERSION = 1;
+	/**
+	* The Dolphin and South End clubs' shore (waterfront/hyde-pier/clubs-site.mjs). The game attaches
+	* this survey while it replaces the clubs' surveyed buildings with their parts, and to no other
+	* tile. A slice already holds the parts, so the game's function is given a tile that has only one
+	* of the buildings it looks for and this tile's ground: the survey it returns is the game's own
+	* closure (launch ramps and yards dry, the sand by its own surface, else the tile's earlier survey).
+	*/
+	function surveyHydeClubsTile(tile) {
+		if (!tile.ground) return tile;
+		const [id] = clubSourceIds;
+		const surveyed = replaceHydeClubsTile({
+			buildings: [{ id }],
+			ground: tile.ground
+		}).ground.surveyedWater;
+		return {
+			...tile,
+			ground: {
+				...tile.ground,
+				surveyedWater: surveyed
+			}
+		};
+	}
+	/**
+	* The Scott St pier's basin in the Marina. The game attaches this survey to one tile, t-9_-3, and
+	* changes nothing else of it (waterfront/landscape/north-grades.mjs gradeNorthWaterfrontTiles; a
+	* drift guard holds its line): the pier's own answer, else the tile's earlier survey. The traffic's
+	* ground reaches that tile; the cab's does not.
+	*/
+	var SCOTT_PIER_TILE = "t-9_-3";
+	function surveyScottPierTile(tile) {
+		const field = tile.ground;
+		if (!field || tile.tileId !== SCOTT_PIER_TILE) return tile;
+		return {
+			...tile,
+			ground: {
+				...field,
+				surveyedWater: (x, z) => pierWater(x, z) ?? field.surveyedWater?.(x, z) ?? null
+			}
+		};
+	}
+	/**
+	* The game attaches some tile water surveys as functions (tile.ground.surveyedWater). A slice
+	* names them and the core attaches them again with the game's own function, in the slice's order.
+	* The exporter refuses a slice whose tiles carry a survey that is not listed here (it tells which
+	* of these a tile carries by the function itself, or by its answers across the whole tile).
+	*/
+	var WATER_SURVEYS = Object.freeze({
+		pier41: surveyPier41WaterTile,
+		hydeClubs: surveyHydeClubsTile,
+		scottPier: surveyScottPierTile
+	});
+	function restoreField(g) {
+		if (!g) return null;
+		const field = { ...g };
+		if (g.heightsType === "Float32Array") field.heights = Float32Array.from(g.heights);
+		if (g.water && g.waterType === "Uint8Array") field.water = Uint8Array.from(g.water);
+		delete field.heightsType;
+		delete field.waterType;
+		return field;
+	}
+	function checkSlice(slice) {
+		if (slice?.format !== "fog-city-vision-slice") throw Error("not a Fog City vision slice");
+		if (slice.formatVersion !== 1) throw Error(`slice format ${slice.formatVersion}, this core reads 1`);
+		return slice;
+	}
+	function restoreWorld(slice) {
+		checkSlice(slice);
+		const world = buildWorld(slice.tiles.map((t) => {
+			let tile = {
+				tileId: t.tileId,
+				ix: t.ix,
+				iz: t.iz,
+				buildings: t.buildings,
+				ground: restoreField(t.ground)
+			};
+			for (const name of t.waterSurveys ?? []) {
+				const survey = WATER_SURVEYS[name];
+				if (!survey) throw Error("unknown water survey " + name);
+				tile = survey(tile);
+			}
+			return tile;
+		}));
+		world.walls = {
+			segments: slice.walls.segments,
+			cells: new Map(slice.walls.cells),
+			gaps: 0,
+			corridors: [],
+			shore: null
+		};
+		world.props = slice.props;
+		propIndex(world);
+		return world;
 	}
 	//#endregion
 	//#region visionos/core/slice-traffic.mjs
@@ -24731,6 +25363,23 @@ var FogCityDriveCore = (function(exports) {
 			traffic?.nearby(p);
 			return [];
 		};
+		const guide = traffic && streets.intersections ? {
+			controls: streets.intersections.controls,
+			rules: streets.intersections.forRoute(route),
+			state: {},
+			passing: createTourPassing(),
+			stall: createTourStallMonitor(),
+			waitingFor: null,
+			signalWait: null
+		} : null;
+		function guideReset() {
+			if (!guide) return;
+			guide.state = {};
+			guide.waitingFor = null;
+			guide.signalWait = null;
+			guide.passing.reset();
+			guide.stall.reset();
+		}
 		let kerbHomes = [], kerbCars = [], kerb = createKerbCars(), kerbIndex = /* @__PURE__ */ new Map(), kept = keepOutLookup([]);
 		const kerbStirred = /* @__PURE__ */ new Set();
 		const life = context?.streetLife ?? null;
@@ -24872,6 +25521,13 @@ var FogCityDriveCore = (function(exports) {
 			}
 			return out;
 		}
+		/** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the roadside, the parked cars, the traffic, the kerb cars). */
+		const around = (point) => [
+			...streetNear(point),
+			...fleet ? fleet.nearby(point) : [],
+			...traffic ? traffic.nearby(point) : [],
+			...kerbNearby(point)
+		];
 		const STANDING = Object.freeze({
 			speed: 0,
 			lateral: 0
@@ -25054,6 +25710,7 @@ var FogCityDriveCore = (function(exports) {
 			suspension = restingSuspension(wheelSupports(car, tyre));
 			previousSuspension = suspension;
 			bodyFilter.reset();
+			guideReset();
 		}
 		function reset(view = true) {
 			race = null;
@@ -25140,12 +25797,7 @@ var FogCityDriveCore = (function(exports) {
 				tireHeight: tyre,
 				harness,
 				feel: harness ? null : (c, springs) => surface.sample(c, springs, curbs.contact),
-				street: harness ? null : (point) => [
-					...streetNear(point),
-					...fleet ? fleet.nearby(point) : [],
-					...traffic ? traffic.nearby(point) : [],
-					...kerbNearby(point)
-				]
+				street: harness ? null : around
 			}, raceOptions);
 			if (race.course.opening) {
 				const zones = courseKeepOut(race.course);
@@ -25211,6 +25863,22 @@ var FogCityDriveCore = (function(exports) {
 		function advance(raw, driver, auto = false) {
 			if (race) race.before(car, clamp(finite(raw?.throttle), 0, 1), auto);
 			if (driver) raw = driver();
+			if (raw.putAt) {
+				place(raw.putAt);
+				help = createHelp();
+				recoveries++;
+				speedHistory = [];
+				events.push({
+					type: "recover",
+					x: car.x,
+					z: car.z,
+					heading: car.heading,
+					s: raw.putAt.s,
+					stalled: true
+				});
+				tick++;
+				return frame();
+			}
 			const handbrake = clamp(finite(raw.handbrake), 0, 1);
 			const raceTune = Boolean(race?.keyMap());
 			const tour = Boolean(raw.tour) && !raceTune;
@@ -25412,10 +26080,38 @@ var FogCityDriveCore = (function(exports) {
 			});
 			const near = route.nearest(car.x, car.z);
 			const width = route.street(near.s).width;
-			const offset = clamp(route.lane(near.s) + finite(lane), -width / 2 + 1.4, width / 2 - 1.4);
 			const pace = finite(cruise) > 0 ? finite(cruise) : 17 * clamp(finite(gas), 0, 1);
-			const drive = tourInput(route, car, near, finishStop, pace, offset);
 			const slow = clamp(finite(brake), 0, 1);
+			const within = (d) => clamp(d + finite(lane), -width / 2 + 1.4, width / 2 - 1.4);
+			let stop = finishStop, offset = within(route.lane(near.s)), speed = pace;
+			if (guide) {
+				const rule = drivingRule(guide.rules, guide.state, guide.controls, near.s, car.speed, tick + 1);
+				const stopping = rule && rule.s < finishStop.s ? rule : null;
+				guide.waitingFor = stopping && Math.abs(stopping.s - near.s) < 4 && Math.abs(car.speed) < 1 ? stopping.kind : null;
+				guide.signalWait = guide.waitingFor === "signal" ? secondsToGreen(guide.controls, stopping.node, stopping.edge, tick + 1) : null;
+				stop = stopping ?? finishStop;
+				offset = within(guide.passing.update(route, near, car, traffic.vehicles, fleet?.cars ?? [], [], stop, DT));
+				speed = curbMergeBlocked(route, near, car, offset, stop, traffic.vehicles) ? 0 : followingSpeed(car, traffic.vehicles, pace, {
+					route,
+					pos: near,
+					lane: offset
+				});
+				if (pace >= .8 && speed < .8 && Math.abs(car.speed) < 1 && !guide.waitingFor) guide.waitingFor = "traffic";
+			}
+			const drive = tourInput(route, car, near, stop, speed, offset);
+			if (guide) {
+				const tryingToDrive = slow === 0 && !guide.waitingFor && speed > 1.5 && Math.abs(drive.throttle) > .3 && drive.brake < .05;
+				if (guide.stall.step(car, tryingToDrive, .016666666666666666)) {
+					const open = clearTourLane(route, near.s, stop, world, ground, (point) => around(point));
+					if (open) return {
+						tour: true,
+						throttle: 0,
+						steer: 0,
+						brake: 1,
+						putAt: open
+					};
+				}
+			}
 			if (slow > 0) return {
 				tour: true,
 				throttle: 0,
@@ -25628,7 +26324,20 @@ var FogCityDriveCore = (function(exports) {
 				paused: false,
 				digit: null
 			},
-			/** Where the assisted drive pulls up past the finish line: at the kerb, or beside the kerb cars' row. */
+			/**
+			* What the assisted drive stands for now, as the game's guided cab names it (main.js waitingFor:
+			* 'signal', 'stop' or 'traffic'; null when it is not waiting), for a signal the seconds to its
+			* green (the game's "Green in N s"), and its passing (tour-traffic.mjs info). Null without traffic.
+			*/
+			waiting: () => guide ? {
+				kind: guide.waitingFor,
+				greenIn: guide.signalWait,
+				passing: guide.passing.info()
+			} : null,
+			/** The route's signals and stop signs as the guided cab keeps them (intersections.mjs forRoute), for tests; null without traffic. */
+			get rules() {
+				return guide?.rules ?? null;
+			},
 			get finishStop() {
 				return finishStop;
 			},

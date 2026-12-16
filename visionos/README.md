@@ -266,6 +266,17 @@ Only rendering, head tracking, comfort and native input live in Swift.
   city: the cab, its events and every field of every traffic car equal on all 20,232 ticks,
   through 22 knocks between the cab and a car. Cost in Node without a JIT: a tick goes from
   0.6 to 2.9 ms with 12 cars stepped, and the core starts in 0.6 s instead of 0.2 s.
+  With the traffic on, the assisted drive is the game's guided cab (`main.js`, Ride Along): it
+  stops at the route's red lights and stop signs (`intersections.mjs`), holds back behind a
+  car and for one crossing its way (`followingSpeed`), passes a slower one where the street
+  has a lane for it (`tour-traffic.mjs`), waits to merge from a kerb, and a cab that stands
+  stuck for 3.5 s while it means to drive is stood on a clear stretch of its lane
+  (`recovery.mjs`). The player still sets the pace and can brake or shift the lane; steering by
+  hand keeps no rules, as in the game. `main.js` keeps those lines inline, so the core mirrors
+  them under a drift guard. The whole course takes 8:05 that way: 23 signals passed, 10 of
+  them waited at (127 s in all), nothing struck, and the same on the slice as on the whole
+  city, tick for tick. `waiting()` says what the cab stands for and, at a light, the seconds
+  to green, for the dashboard's "Green in N s".
 - **Credits.** The launcher shows the map notice the web game's menu always shows ("Map data
   © OpenStreetMap contributors (ODbL)") and a Credits button. The list behind it is the game's
   own: `tools/credits.mjs` runs the menu's renderer (`waterfront/credits/render.mjs`) over the
@@ -436,7 +447,15 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     Building, Pier 39 and Marina Boulevard (cars seen waiting for the player, a queue, a signal
     and a stop sign); and the bundle with traffic in a bare context, with its tick timed
     without a JIT. A drift guard holds the lines of `main.js`, `traffic.mjs`,
-    `intersections.mjs` and `north-grades.mjs` this leans on.
+    `intersections.mjs` and `north-grades.mjs` this leans on;
+  - the assisted drive among traffic (`guided-drive.spec-node.mjs`): the route's signals and
+    stop signs against the city's; the whole course at full pace, equal on the slice and the
+    whole city on all 29,092 ticks (the cab, its events, every traffic car and what the cab
+    waits for), never over a line on a light three seconds red (by the signals' own clock),
+    standing at the line whenever it says it waits, striking nothing, and stopping at the
+    finish's stop; and a cab nosed into a wall stood back on its lane as `recovery.mjs` does
+    it, while a cab held on the player's brake is left alone. A drift guard holds `main.js`'s
+    tour-mode lines against the core's.
 - **Hosted Intel Mac** (macOS 26 and macOS 15, two jobs, so that either image GitHub hands
   out compiles the Swift): `swift test` of FogCityDriveKit without RealityKit, a
   JIT-off timing run, and a type-check of the kit and the app against the visionOS SDK. The
@@ -498,7 +517,7 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
 
 ### Results so far (Dec 15, 2026)
 
-- Node checks: 109 of 109 pass with the whole opening course, the contact sounds, the sign's
+- Node checks: 113 of 113 pass with the whole opening course, the contact sounds, the sign's
   knock, the credits, the game's own street props, the street's furnishings, the kerb-parked
   cars, the neighbourhood's kerb cars and the traffic in the core; every export is fresh. With
   the neighbourhood's 1,123 kerb cars standing, the race runs to its line with its street clear and no kerb car
