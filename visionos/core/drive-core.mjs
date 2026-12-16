@@ -54,7 +54,10 @@ import { createTourPassing } from '../../waterfront/tour-traffic.mjs';
 import { stepCrowd, noticeHorn } from '../../waterfront/promenade/crowd.mjs';
 import { createFootsteps } from '../../waterfront/promenade/footsteps.mjs';
 import { pedestrianSpeedLimit } from '../../waterfront/promenade/crosswalks.mjs';
-import { clearTourLane, createTourStallMonitor } from '../../waterfront/recovery.mjs';
+import { clearTourLane, createTourStallMonitor, recoveryPose } from '../../waterfront/recovery.mjs';
+import { createWaterCrash, dryCabPose, respawnNearWater, waterEntry, waterLevel } from '../../waterfront/water-crash.mjs';
+import { pierFloor as scottPierFloor } from '../../waterfront/harbor-grade/scott-pier.mjs';
+import { wharfHeight } from '../../waterfront/fishermans-wharf/sites.mjs';
 import { secondsToGreen } from '../../src/sim/traffic-signals.ts';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
 import { COURSE, createProgress, advanceProgress, wrongWay, respawnPose, rejoinProgress, respawnSpeed, createHelp, stepHelp, upright, RESPAWN } from '../../waterfront/race/course.mjs';
@@ -75,7 +78,7 @@ import { railHoldFor } from '../../waterfront/race/rail-hold.mjs';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 24;
+export const CORE_VERSION = 25;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -129,6 +132,8 @@ export const CONTACT_SYNTH = Object.freeze({
 });
 /** The rendered clips (one a step). */
 export const SYNTH_CLIPS = Object.freeze(Array.from({ length: CONTACT_SYNTH.steps + 1 }, (_, step) => CONTACT_SYNTH.clip(step)));
+/** Every clip rendered from the game's voices (capture-contact-synth.mjs): the knock's steps, then the splash (SPLASH). */
+export const RENDERED_CLIPS = Object.freeze([...SYNTH_CLIPS, 'water-splash']);
 
 /**
  * The taxi's horn as street-audio.js `horn(held)` sounds the stock one (no garage horn here): its
@@ -312,6 +317,11 @@ export const FRAME_FIELDS = Object.freeze([
   // body the game seats beside the driver while they are aboard is the one their id wears
   // (waterfront/occupants riderFileFor; the scene's rider.byLook).
   'riderLook',
+  // The water crash (water-crash.mjs info, as main.js step runs it): 0 driving, 1 the burst (the cab
+  // gone into the water: nothing moves), 2 the cab put back ashore, flashing; whether the cab is
+  // hidden (the game hides it in the burst and flashes it three times after: 1 hidden, so a frame
+  // of zeros draws it); the crash's seconds.
+  'water', 'cabHidden', 'waterAge',
 ]);
 /** What the guided cab stands for (main.js waitingFor), as the frame's `waiting`. */
 export const WAITS = Object.freeze({ signal: 1, stop: 2, traffic: 3, crosswalk: 4 });
@@ -465,6 +475,15 @@ export const FARE_RIDER_IDS = Object.freeze({ from: 1000000, count: 997 });
 export const TRANSIT_RIDER_IDS = Object.freeze({ from: RIDER_ID_BASE, span: RIDER_ID_SPAN });
 const NO_RACE = Object.freeze({ racePhase: RACE_PHASES.none, goIn: -1, chimes: 0, raceClock: 0, place: 0, fieldSize: 0, gapAhead: -1, gapBehind: -1,
   boost: 0, pips: 0, boostFiring: 0, drifting: 0, slip: 0, gate: 0, cellsReady: 0, rewardCents: 0, raceGrace: 0, nextArrow: -1, arrowsOn: 0 });
+/** No water crash (waterFrame). */
+const NO_WATER = Object.freeze({ water: 0, cabHidden: 0, waterAge: 0 });
+/**
+ * The splash as main.js's `streetAudio.waterBurst()` asks the game's voices for it (street-audio.js:
+ * `voices.hit({kind:'splash',level:.76,speed:12}, …, {inCar})`), a voice the game synthesises
+ * (contact-effects/voices.js RECIPES.splash): rendered from the game's own code at full level by
+ * visionos/tools/capture-contact-synth.mjs as `clip`, played at `level`.
+ */
+export const SPLASH = Object.freeze({ kind: 'splash', level: 0.76, speed: 12, clip: 'water-splash' });
 const NO_SHIFT = Object.freeze({ farePhase: FARE_PHASES.none, fareLeft: 0, farePrice: 0, fareQuote: 0, fareMetres: -1, fareBearing: 0, rider: RIDER_STATES.none, door: 0, shiftCents: 0, shiftRides: 0, hail: 0 });
 /** Flat pavement under every wheel (the game's headless race: race/field-race.mjs ROAD). */
 const PAVEMENT = Object.freeze({ grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels: Object.freeze(['pavement', 'pavement', 'pavement', 'pavement']) });
@@ -545,6 +564,16 @@ export function createDriveCore(source, options = {}) {
   };
   const wetness = finite(options.wetness, 0);
   const tyre = harness ? () => 0 : tireHeight;
+  // The water's edge (main.js deckAt and levelAt, water-crash.mjs waterLevel): open water with no
+  // deck over it, at the water's level. main.js's deckAt asks the north piers, Scott pier, the west
+  // bluff, the south waterfront, China Basin, Pier 39's platforms, the wharves and the harbour's
+  // grade, in that order; within the drive's reach of this course the bluff, China Basin and the
+  // harbour's grade have no deck (visionos/tests/water.spec-node.mjs holds this to main.js's).
+  const deckAt = (x, z) => pierFloor(x, z) ?? scottPierFloor(x, z) ?? southDeck?.(x, z) ?? platform?.(x, z) ?? wharfHeight(x, z);
+  const levelAt = harness || !world.walls?.shore ? () => null : (x, z) => waterLevel(world, x, z, deckAt);
+  // (main.js clearSpawn: a dry place for the cab, clear of what stands near it; `around` is main.js nearbyObjects)
+  const clearSpawn = (x, z, heading) => dryCabPose(world, ground, levelAt, around, x, z, heading);
+  const waterCrash = harness ? null : createWaterCrash();
 
   // Knock-over props: the game's rules; the app draws the fall (events).
   let events = [];
@@ -1245,6 +1274,8 @@ export function createDriveCore(source, options = {}) {
     breakables.reset();
     knocks.reset();
     flung.clear();
+    // (main.js reset: `waterCrash.reset()`)
+    waterCrash?.reset();
     // (the parked cars stand at their kerbs again, the race's street as any other: main.js parked.reset)
     fleet?.reset();
     fleet?.keepOut([]);
@@ -1431,7 +1462,45 @@ export function createDriveCore(source, options = {}) {
    * (the pedal), drift and boost (buttons held); the hand brake is then the drift button and
    * kickdown the boost button, as Space, RB, Shift and R3 are in the game.
    */
-  const step = (raw = {}) => advance(raw, null);
+  const step = (raw = {}) => (waterTick() ? frame() : advance(raw, null));
+
+  /**
+   * main.js step, first: the water crash (water-crash.mjs). Its burst over, the cab is put back
+   * ashore where the game found it a dry place (recoverCab). While it bursts the tick is the
+   * crash's alone: main.js's step returns there, so nothing moves and the game counts no tick. A
+   * cab whose nose goes into open water this tick (waterEntry, swept before the walls stop it)
+   * bursts there. Returns true when this tick was the crash's.
+   */
+  function waterTick() {
+    if (!waterCrash) return false;
+    const safe = waterCrash.advance(DT);
+    if (safe) putAshore(safe);
+    const phase = waterCrash.info().phase;
+    if (phase === 'burst') return true;
+    if (phase !== 'driving') return false;
+    const entry = waterEntry(car, DT, levelAt);
+    if (!entry) return false;
+    const spawn = respawnNearWater(entry, clearSpawn) ?? recoveryPose(car, roads, world, ground, around);
+    if (!waterCrash.begin(entry, spawn)) return false;
+    // (the view holds still while the cab is gone: the game draws nothing of it to move)
+    previousCar = car;
+    previousSuspension = suspension;
+    // (main.js: `streetAudio?.waterBurst()`, the splash as the game's voices make it, heard from inside the cab)
+    events.push({ type: 'water', x: entry.x, y: entry.y, z: entry.z, heading: entry.heading });
+    events.push({ type: 'sound', kind: 'splash', level: SPLASH.level, speed: SPLASH.speed, x: entry.x, y: entry.y, z: entry.z, pan: 0, behind: false,
+      layers: [{ clip: SPLASH.clip, gain: SPLASH.level, rate: 1, delay: 0 }] });
+    return true;
+  }
+
+  /** main.js recoverCab with the water crash's dry place: the cab stands there, the guide and the controls start over. */
+  function putAshore(pose) {
+    place(pose, 0);
+    keySteer = 0;
+    keyPedal = 0;
+    help = createHelp();
+    speedHistory = [];
+    events.push({ type: 'recover', x: car.x, z: car.z, heading: car.heading, s: navigation.nearest(car.x, car.z).s, water: true });
+  }
 
   /**
    * `driver()`, when given, reads the controls after the race has moved this tick (the rivals, the
@@ -1598,6 +1667,7 @@ export function createDriveCore(source, options = {}) {
    * standstill), handbrake the drift button, kickdown the boost button.
    */
   function stepDigital(keys = {}) {
+    if (waterTick()) return frame();
     if (race?.keyMap()) {
       return advance(race.keys({ left: keys.left, right: keys.right, gas: keys.gas, brake: keys.reverse, handbrake: keys.handbrake, boost: keys.kickdown || keys.boost }, null, car.speed), null);
     }
@@ -1607,7 +1677,7 @@ export function createDriveCore(source, options = {}) {
     if (keyPedal * pedalTarget < 0 || pedalTarget === 0) keyPedal = 0;
     keyPedal += Math.sign(pedalTarget - keyPedal) * Math.min(Math.abs(pedalTarget - keyPedal), DT * MANUAL.pedalRate);
     const steer = keySteer * (MANUAL.easeBase + MANUAL.easeGain * Math.abs(keySteer));
-    return step({ throttle: pedalTarget ? keyPedal : 0, steer, handbrake: keys.handbrake ? 1 : 0, kickdown: keys.kickdown });
+    return advance({ throttle: pedalTarget ? keyPedal : 0, steer, handbrake: keys.handbrake ? 1 : 0, kickdown: keys.kickdown }, null);
   }
 
   /**
@@ -1616,10 +1686,11 @@ export function createDriveCore(source, options = {}) {
    * race key map (race/input.mjs): rb holds a drift, lb (buttons[4]) or rs fires a burst.
    */
   function stepPad(pad = {}) {
+    if (waterTick()) return frame();
     if (race?.keyMap()) return advance(race.keys({}, padOf(pad), car.speed), null);
     const axis = finite(pad.stickX);
     const wheel = Math.abs(axis) > MANUAL.stickDeadZone ? (Math.sign(axis) * (Math.abs(axis) - MANUAL.stickDeadZone)) / (1 - MANUAL.stickDeadZone) : 0;
-    return step({ throttle: finite(pad.rt) - finite(pad.lt), steer: wheel, handbrake: finite(pad.rb), kickdown: Boolean(pad.rs) });
+    return advance({ throttle: finite(pad.rt) - finite(pad.lt), steer: wheel, handbrake: finite(pad.rb), kickdown: Boolean(pad.rs) }, null);
   }
 
   /**
@@ -1699,10 +1770,10 @@ export function createDriveCore(source, options = {}) {
     return { tour: true, throttle: 0, steer: drive.steer, brake: Math.abs(car.speed) > 0.5 ? 0.35 : 1 };
   }
   // (assisted driving's pace is automatic gas to the race's launch: held through the count it is no wheelspin)
-  const stepAssist = (options) => advance({ throttle: clamp(finite(options?.gas), 0, 1) }, () => assistInput(options), true);
+  const stepAssist = (options) => (waterTick() ? frame() : advance({ throttle: clamp(finite(options?.gas), 0, 1) }, () => assistInput(options), true));
 
   /** A race with the game's race test driver at the wheel (race/autopilot.mjs, drift and NOS): the unattended drive. */
-  const stepRaceDriver = (options) => advance({ throttle: 0 }, () => (race ? race.testDriver(car, options) : assistInput({ gas: 1 })));
+  const stepRaceDriver = (options) => (waterTick() ? frame() : advance({ throttle: 0 }, () => (race ? race.testDriver(car, options) : assistInput({ gas: 1 }))));
 
   /** The car and springs between the last two ticks, alpha 0..1, through the game's body filter (render frame `dt`). */
   function renderPose(alpha = 1, dt = DT) {
@@ -1954,7 +2025,15 @@ export function createDriveCore(source, options = {}) {
       waiting: WAITS[guide?.waitingFor] ?? 0, greenIn: guide?.signalWait ?? 0,
       ...(shift ? shift.frame(car) : NO_SHIFT),
       riderLook: shift ? riderLook() : -1,
+      ...waterFrame(),
     };
+  }
+
+  /** The water crash's part of the frame (water-crash.mjs info: its phase, whether the cab is hidden, its seconds). */
+  function waterFrame() {
+    const crash = waterCrash?.info();
+    if (!crash?.event) return NO_WATER;
+    return { water: crash.phase === 'burst' ? 1 : 2, cabHidden: crash.visible ? 0 : 1, waterAge: crash.age };
   }
 
   /** A frame as numbers in FRAME_FIELDS order (cheap to read from Swift). */
@@ -2001,6 +2080,8 @@ export function createDriveCore(source, options = {}) {
     sideCurbs: sides, pavement, kerbContact,
     /** The Ferry Building forecourt (forecourt.mjs createForecourt), and the south waterfront's deck height (core/decks.mjs), or null. */
     forecourt, southDeck,
+    /** The water's edge (main.js deckAt and levelAt): the deck over a point, or null; the water's level there, or null. */
+    deckAt, levelAt,
     reset: () => reset(), furnish, populate, peopleInfo, peoplePacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /** The running race: its course, grid, rivals and cells (race-session.mjs info), or null in a free drive. */
     raceInfo: () => (race ? race.info() : null),

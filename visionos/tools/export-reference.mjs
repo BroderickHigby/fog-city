@@ -11,6 +11,7 @@
 //
 //   node visionos/tools/export-reference.mjs           write the fixtures
 //   node visionos/tools/export-reference.mjs --check   exit 1 if one is stale
+import { splashReference } from './game-splash.mjs';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { DRIVE } from '../tests/representative-drive.mjs';
@@ -30,6 +31,8 @@ export const RACE_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriv
 export const TRAFFIC_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-traffic.json', import.meta.url);
 export const PEOPLE_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-people.json', import.meta.url);
 export const FIGURES_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-figures.json', import.meta.url);
+/** The game's splash where the cab goes into the bay, drawn at a run of moments (game-splash.mjs): the kit's WaterSplash mirrors that draw. */
+export const SPLASH_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-splash.json', import.meta.url);
 export const FARES_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-fares.json', import.meta.url);
 const EVERY = 10;
 /**
@@ -298,7 +301,7 @@ export function exportFaresReference() {
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

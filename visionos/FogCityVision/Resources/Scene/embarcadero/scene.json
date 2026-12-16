@@ -3,9 +3,9 @@
  "formatVersion": 1,
  "slice": {
   "id": "embarcadero",
-  "version": "97ba98b5bdbb1d15"
+  "version": "79893a312dcd2c3e"
  },
- "sceneVersion": "f027d1c4c7c03118",
+ "sceneVersion": "b8b3e842225d38f7",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -630,7 +630,8 @@
    "sign-knock-1": "audio/contact/sign-knock-1.wav",
    "sign-knock-2": "audio/contact/sign-knock-2.wav",
    "sign-knock-3": "audio/contact/sign-knock-3.wav",
-   "sign-knock-4": "audio/contact/sign-knock-4.wav"
+   "sign-knock-4": "audio/contact/sign-knock-4.wav",
+   "water-splash": "audio/contact/water-splash.wav"
   },
   "contactShade": {
    "type": "lowpass",
@@ -20279,6 +20280,16 @@
    }
   }
  },
+ "waterSplash": {
+  "file": "water-splash.fcm",
+  "source": "waterfront/water-crash-view.js",
+  "sphere": "sphere",
+  "ring": "ring",
+  "triangles": {
+   "sphere": 180,
+   "ring": 1024
+  }
+ },
  "race": {
   "rivals": [
    {
@@ -21068,12 +21079,14 @@
   "audio/steps/step-4-4.wav": "f7594b85cce86775e306e1f5013162fb158ca95c195d14083a683b824790f8a0",
   "audio/steps/step-4-5.wav": "faa0f0dfd71b86aaf453e02c1eb7d53da7f004d6a2ed578af4e6c7e4c7ef4905",
   "audio/contact/sign-knock-0.wav": "83739f556990bfa4ecf1701268892d721399d5ac333c8f5e332af5ccfdfb74c5",
-  "audio/contact/sign-knock-1.wav": "4592ff5ee44625d114403b6aba72c1aed045cf093dd61a34318e9c03f2838c10",
+  "audio/contact/sign-knock-1.wav": "040d1d50e5671d1612626f34e74c507b44fd65606755029e5f913c877762ab89",
   "audio/contact/sign-knock-2.wav": "6f1b6eae8f99273da5b8b78f63da4e2b8a210c4d644edb4350062b306cc53cab",
   "audio/contact/sign-knock-3.wav": "07467d38df290d043ea8938d5316702db1ef4d7ec19460c0589550fbc13dac06",
-  "audio/contact/sign-knock-4.wav": "50b3bf170645ca224d6361e493e498f9adf258e826c970c8cc310ac79abe93c4",
+  "audio/contact/sign-knock-4.wav": "bc43990d90af4de141c46f7f09e06ea6037e8e422068abcb50f5c87b6781fc3c",
+  "audio/contact/water-splash.wav": "f7c1d3bacac45a75f83b9bb51f4e21170a714e56b3641d0f855015b499a7b27b",
   "traffic-cone.fcm": "b39310176e55b24babbbaf522d01f65e88ecb523aa33fe05032d1427543aa621",
   "fare-marks.fcm": "fa5b7a89ee8ef7568f8d82640140c5a1e4af6bcfdb8a586ca817b2f594733825",
+  "water-splash.fcm": "81bf27943ae651ed2df58cd0e58a747ea4fcefdad1aa1d0506f674e25e29b18d",
   "streetcar.fcm": "81ac6e256db5c1c38ca88a9c492cd2102a0586753907dd7463a3a9b0eb44a168",
   "rider-Female_Adult_01.fcm": "e2901182c6d545992d990c89f54965c32fb0426cd032349a8f9efcad8f443063",
   "rider-Female_Adult_03.fcm": "d8ea41ba257d1913088950eb5366c5fbd6659f2bb2639e2e0197708c03a8f27e",

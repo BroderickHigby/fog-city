@@ -562,6 +562,20 @@ public struct SceneManifest: Decodable {
     }
     /// Nil in a scene exported before the side streets' kerbs.
     public var sideCurbs: SideCurbs?
+    /// The splash where the cab goes into the bay (export-scene.mjs exportWaterSplash): the web
+    /// game's two shapes for it (waterfront/water-crash-view.js), the cloud's sphere and the ring of
+    /// spray lying flat, each a node of `file` at its own size; WaterSplash places, sizes, colours
+    /// and fades the parts made of them.
+    public struct WaterSplashShapes: Decodable {
+        public var file: String
+        public var source: String
+        /// The nodes.
+        public var sphere: String
+        public var ring: String
+        public var triangles: [String: Int]
+    }
+    /// Nil in a scene exported before the water crash.
+    public var waterSplash: WaterSplashShapes?
     public var parked: Parked?
     public var kerb: Kerb?
     public var traffic: Traffic?

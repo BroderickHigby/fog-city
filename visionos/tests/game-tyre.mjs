@@ -20,6 +20,9 @@ import { northApronFloor } from '../../waterfront/embarcadero/pier-fifteen-north
 import { gateFloor } from '../../waterfront/embarcadero/pier-fifteen-gate-site.mjs';
 import { pierFifteenFloor } from '../../waterfront/embarcadero/pier-fifteen-site.mjs';
 import { northFloor } from '../../waterfront/embarcadero/pier-nine-north-site.mjs';
+import { pierFloor } from '../../waterfront/harbor-grade/scott-pier.mjs';
+import { wharfHeight } from '../../waterfront/fishermans-wharf/sites.mjs';
+import { waterLevel } from '../../waterfront/water-crash.mjs';
 import { withoutPage } from '../tools/game-crowd.mjs';
 
 /** The game's south waterfront's deck height on the whole city (main.js createSouthWaterfront, as it calls it). Made once a city: it keeps no state. */
@@ -42,7 +45,8 @@ async function makeSouthDeck(loaded) {
 /**
  * main.js's tyre height on the loaded city (world.mjs loadWorld's result). `stream`: the side
  * streets' kerbs (tests/game-side-curbs.mjs gameSideCurbs), streamed by the caller. Returns
- * { tireHeight, contact: main.js `curbs.contact`, parts: each part's own answer, for counting }.
+ * { tireHeight, contact: main.js `curbs.contact`, parts: each part's own answer, for counting; deckAt and
+ * levelAt: main.js's, for the water's edge; decks: each of deckAt's parts' own answer }.
  */
 export async function gameTyre(loaded, { stream }) {
   const { world, roads, route, lawns } = loaded;
@@ -112,5 +116,16 @@ export async function gameTyre(loaded, { stream }) {
     presidio: (x, z) => presidio.contact(x, z) || null,
     harbor: (x, z) => harbor.contact(x, z) || null,
   };
-  return { tireHeight, contact: (x, z) => curbs.contact(x, z), parts };
+  // (main.js deckAt and levelAt: the decks over the water, and where the cab's nose meets it)
+  function deckAt(x,z) {
+    return northPierHeight(x,z) ?? pierFloor(x,z) ?? westBluff.deckAt(x,z) ?? southWaterfront.deckHeight(x,z) ?? chinaBasin.deckHeight(x,z)
+      ?? pier39.platformHeight(x,z) ?? wharfHeight(x,z) ?? harborGrade.model.deckAt(x,z);
+  }
+  const levelAt=(x,z)=>waterLevel(world,x,z,deckAt);
+  const decks = {
+    pierFloor: northPierHeight, scott: (x, z) => pierFloor(x, z), bluff: (x, z) => westBluff.deckAt(x, z) ?? null,
+    southDeck: (x, z) => southWaterfront.deckHeight(x, z), china: (x, z) => chinaBasin.deckHeight(x, z),
+    pier39: (x, z) => pier39.platformHeight(x, z), wharf: (x, z) => wharfHeight(x, z), harbor: (x, z) => harborGrade.model.deckAt(x, z) ?? null,
+  };
+  return { tireHeight, contact: (x, z) => curbs.contact(x, z), parts, deckAt, levelAt, decks };
 }

@@ -4,7 +4,8 @@
  "inputs": {
   "waterfront/contact-effects/voices.js": "74e1e161bc0f19e7304fa4fb1caac9bc5aef57df3f1b1aa62f849e7fd1b8a711",
   "steps": "6b160f236ffa4d04df974be37c71920f822091a80361b56f40f02338254bd121",
-  "visionos/tools/capture-contact-synth.mjs": "cb71a678ea11840726935e012f59a230e223ae0da94050f8b2c1444d54dadf98",
+  "splash": "99da5133d18bdc95c30f04d9a3082e01394979113ee3a82ca4de2357cf4a121c",
+  "visionos/tools/capture-contact-synth.mjs": "55c7ad15723f9bc2656b3b073bdc035d9e5c4de040591e61a78b54d3e46097dc",
   "visionos/tools/contact-synth-entry.mjs": "eff7844460f9d3993849746c6c56a2ff12e0a70622b79fb4327c55aee16050e5"
  },
  "kind": "cone",
@@ -33,7 +34,7 @@
    "file": "sign-knock-1.wav",
    "step": 1,
    "speed": 3,
-   "sha256": "4592ff5ee44625d114403b6aba72c1aed045cf093dd61a34318e9c03f2838c10",
+   "sha256": "040d1d50e5671d1612626f34e74c507b44fd65606755029e5f913c877762ab89",
    "bytes": 44734,
    "rate": 48000,
    "seconds": 0.46552,
@@ -75,7 +76,7 @@
    "file": "sign-knock-4.wav",
    "step": 4,
    "speed": 12,
-   "sha256": "50b3bf170645ca224d6361e493e498f9adf258e826c970c8cc310ac79abe93c4",
+   "sha256": "bc43990d90af4de141c46f7f09e06ea6037e8e422068abcb50f5c87b6781fc3c",
    "bytes": 51710,
    "rate": 48000,
    "seconds": 0.53819,
@@ -84,6 +85,20 @@
    "knockShare": 0.65474,
    "skitterShare": 0.34526,
    "knockHz": 395
+  },
+  "water-splash": {
+   "file": "water-splash.wav",
+   "kind": "splash",
+   "speed": 12,
+   "sha256": "f7c1d3bacac45a75f83b9bb51f4e21170a714e56b3641d0f855015b499a7b27b",
+   "bytes": 181464,
+   "rate": 48000,
+   "seconds": 1.88979,
+   "peak": 0.74831,
+   "rms": 0.10439,
+   "knockShare": 0.48011,
+   "skitterShare": 0.51989,
+   "knockHz": 260
   }
  },
  "capturedWith": {

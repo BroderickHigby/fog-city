@@ -32,7 +32,7 @@ import { curbGeometry, CURB_COLORS } from '../../waterfront/curbs.mjs';
 import { createNeighborhoodCurbs, NEIGHBORHOOD_DEFAULTS, CHUNK_M as SIDE_CHUNK_M } from '../../waterfront/neighborhood-curbs.mjs';
 import { curbRoads } from '../../waterfront/presidio-frontages/site.mjs';
 import { COURSE } from '../../waterfront/race/course.mjs';
-import { createDriveCore, CONTACT_CLIPS, SYNTH_CLIPS, HORN, CONES, DRIVE_WEATHER, KERB_WHOLE, TRAFFIC_LAMPS, FARE_RIDER_IDS } from '../core/drive-core.mjs';
+import { createDriveCore, CONTACT_CLIPS, RENDERED_CLIPS, HORN, CONES, DRIVE_WEATHER, KERB_WHOLE, TRAFFIC_LAMPS, FARE_RIDER_IDS } from '../core/drive-core.mjs';
 import { addRoadMarkings } from '../../waterfront/markings.js';
 import { clipStripes } from '../../waterfront/embarcadero/markings.js';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
@@ -56,6 +56,7 @@ import { seatedRiders, seatedDriverEyes, seatedDriver, cabinRiders, RIDER_FILES,
 import { buildCarParts, DOORS as STREETCAR_DOORS, HW as STREETCAR_HW } from '../../waterfront/streetcar/model.js';
 import { buildCabin } from '../../waterfront/streetcar/cabin/furnish.js';
 import { readStreetcarSigns } from './capture-streetcar-signs.mjs';
+import { gameWaterSplash, SPLASH_SOURCE } from './game-splash.mjs';
 
 const root = new URL('../../', import.meta.url);
 export const SCENE_DIR = (id) => new URL(`visionos/FogCityVision/Resources/Scene/${id}/`, root);
@@ -1005,6 +1006,30 @@ export function exportFareMarks() {
 }
 
 /**
+ * The splash where the cab goes into the bay (waterfront/water-crash-view.js, made as main.js makes
+ * it: game-splash.mjs): its two shapes, the cloud's sphere (three's IcosahedronGeometry(1, 2), the
+ * one shape of the core, the stem and the ten lobes) and the ring of spray (its TorusGeometry, the
+ * view's turn to lie flat baked in), at their own size. Unlit and see-through, as the view's are;
+ * where each part is, how big, in what colour and how faded at each moment is the view's draw,
+ * mirrored in the kit (WaterSplash) and held to the game's numbers (reference-splash.json).
+ */
+export function exportWaterSplash() {
+  const { parts: { core, ring } } = gameWaterSplash();
+  ring.updateMatrix();
+  const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const materials = [plainMaterial('water-splash', [1, 1, 1], { unlit: true, alpha: 'blend' })];
+  const nodes = [
+    { name: 'sphere', parent: -1, matrix: flat, extras: null, parts: [geometryPart(core.geometry, 0)] },
+    { name: 'ring', parent: -1, matrix: flat, extras: null, parts: [geometryPart(ring.geometry.clone().applyMatrix4(ring.matrix), 0)] },
+  ];
+  const triangles = (node) => node.parts.reduce((t, q) => t + q.indices.length / 3, 0);
+  return {
+    file: writeFCMesh({ materials, images: [], nodes, meta: { kind: 'water-splash' } }),
+    view: { file: 'water-splash.fcm', source: SPLASH_SOURCE, sphere: 'sphere', ring: 'ring', triangles: Object.fromEntries(nodes.map((n) => [n.name, triangles(n)])) },
+  };
+}
+
+/**
  * How index.js finishes the streetcar's parts (its materials, mirrored under a drift guard): the
  * vertex-coloured paint (body and door leaves), metal and cabin in their roughness and metal, the
  * glass one tint, clear and lightly reflecting, drawn from both sides, and the lights unlit.
@@ -1574,10 +1599,11 @@ export async function exportScene(id = 'embarcadero') {
     files.set(file, bytes);
     audio.footsteps.clips.push({ clip: info.clip, rate: info.rate, file });
   }
-  // A sign or a cone going over, which the game synthesises: its own recipe as rendered from its
-  // code (capture-contact-synth.mjs), one clip for each step of the strike's speed.
+  // A sign or a cone going over, and the splash of a cab going into the bay, which the game
+  // synthesises: its own recipes as rendered from its code (capture-contact-synth.mjs), the knock
+  // one clip for each step of the strike's speed.
   const synth = readContactSynth();
-  for (const clip of SYNTH_CLIPS) {
+  for (const clip of RENDERED_CLIPS) {
     const bytes = synth?.files.get(clip);
     if (!bytes) throw new Error(`no rendered clip for the contact sound ${clip}: run node visionos/tools/capture-contact-synth.mjs`);
     const file = `audio/contact/${synth.record.clips[clip].file}`;
@@ -1595,6 +1621,9 @@ export async function exportScene(id = 'embarcadero') {
   // A taxi shift's stop and chevrons (markers.js): where each is is the drive's (fareMarks)
   const fareMarks = exportFareMarks();
   files.set(fareMarks.view.file, fareMarks.file);
+  // The splash where the cab goes into the bay (water-crash-view.js): when and where is the drive's ('water' events, the frame's waterAge)
+  const waterSplash = exportWaterSplash();
+  files.set(waterSplash.view.file, waterSplash.file);
   // The F line's two streetcars in the median (waterfront/streetcar)
   const streetcar = exportStreetcar();
   files.set(streetcar.view.file, streetcar.file);
@@ -1644,6 +1673,7 @@ export async function exportScene(id = 'embarcadero') {
     fare: fareMarks.view,
     streetcars: streetcar.view,
     rider: seatedRider.view,
+    waterSplash: waterSplash.view,
     race: raceView,
     files: hashes,
   };

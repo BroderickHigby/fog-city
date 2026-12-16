@@ -2,6 +2,9 @@ import Foundation
 import RealityKit
 import UIKit
 import simd
+#if canImport(MediaAccessibility)
+import MediaAccessibility
+#endif
 import FogCityDriveKit
 
 /// One drive: loads the slice's scene and, each displayed frame, asks the kit's DriveRunner for the
@@ -76,6 +79,11 @@ final class DriveSession {
     private var riderBodies: RiderBodies?
     /// The F line's two streetcars in the median (the game's model; the drive says where).
     private var streetcars: Streetcars?
+    /// The cab's model, which the game hides while the cab is in the bay and flashes once it is put
+    /// back ashore (the frame's cabHidden), the rider in it with it.
+    private var cabModel: Entity?
+    /// The splash where the cab went into the bay (the game's water-crash-view.js shapes; the drive says where and when).
+    private var waterSplash: WaterSplashView?
     private var vignetteEntity: Entity?
     private var fadeEntity: Entity?
     private var pauseCard: Entity?
@@ -262,6 +270,7 @@ final class DriveSession {
             }
             let cab = try builder.entity(for: FCMeshFile(contentsOf: dir.appendingPathComponent(manifest.cab.file)), name: "cab")
             body.addChild(cab)
+            cabModel = cab
             cab.forEachModel { $0.components.set(GroundingShadowComponent(castsShadow: true)) }
             if let wheel = cab.findEntity(named: "steering_wheel"), let spec = manifest.cab.steeringWheel {
                 steeringWheel = (wheel, wheel.transform, Float(spec.radPerSteer))
@@ -419,6 +428,16 @@ final class DriveSession {
                     coneModel = tree
                 } catch {
                     say("could not load the cone model \(scene.file): \(error)")
+                }
+            }
+            // The splash where the cab goes into the bay: the game's own shapes; the drive says where and when.
+            if let scene = manifest.waterSplash {
+                do {
+                    let splash = try WaterSplashView(scene: scene, dir: dir, builder: builder)
+                    world.addChild(splash.root)
+                    waterSplash = splash
+                } catch {
+                    say("could not load the splash \(scene.file): \(error)")
                 }
             }
             // A taxi shift's stop and chevrons: the game's own marker shapes; the drive's marks say where.
@@ -823,6 +842,7 @@ final class DriveSession {
             falls.removeAll()
             standScenery()
             setUpRace()
+            waterSplash?.reset()
             // a race rolls at Go by itself in assisted driving; the sightseeing drive waits for the player
             model.assist.moving = model.autodrive || runner.plan.isRace
         }
@@ -839,6 +859,7 @@ final class DriveSession {
             case "sound": contact?.play(event, carY: out.frame[.y])
             case "door": contact?.door(event)
             case "footstep": footsteps?.play(event)
+            case "water": waterSplash?.begin(event)
             case "store": model.raceKept = runner.kept
             default: break
             }
@@ -888,6 +909,8 @@ final class DriveSession {
         streetcars?.update(out.streetcars, viewer: e)
         streetcars?.riders(out.streetcarRiders, poses: out.streetcars, viewer: e)
         cabRider?.update(out.frame)
+        showCab(out.frame)
+        waterSplash?.update(out.frame)
         swingDoor(out.frame[.door])
         animateCells(frame: out.frame, dt: running ? dt : 0)
         showArrows(frame: out.frame, eye: e)
@@ -1211,6 +1234,28 @@ final class DriveSession {
         var t = d.rest
         t.rotation = d.rest.rotation * d.door.turn(at: fraction.isFinite ? fraction : 0)
         d.entity.transform = t
+    }
+
+    /// The cab drawn or not as the game draws it (main.js `cab.setVisible(crash.visible)`): gone in
+    /// the burst when it goes into the bay, and flashing three times once it is put back ashore,
+    /// unless the device asks for flashing lights to be dimmed (Dim Flashing Lights): then it is
+    /// simply there again.
+    private func showCab(_ frame: DriveFrame) {
+        var hidden = frame.cabHidden
+        if hidden, frame.waterPhase == .ashore, Self.dimFlashingLights { hidden = false }
+        if let cabModel, cabModel.isEnabled == hidden {
+            cabModel.isEnabled = !hidden
+            cabRider?.root.isEnabled = !hidden
+        }
+    }
+
+    /// The device's Dim Flashing Lights setting.
+    private static var dimFlashingLights: Bool {
+        #if canImport(MediaAccessibility)
+        MADimFlashingLightsEnabled()
+        #else
+        false
+        #endif
     }
 
     private func poseCab(_ pose: DrivePose, dt: Double) {

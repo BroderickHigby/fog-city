@@ -584,6 +584,29 @@ Only rendering, head tracking, comfort and native input live in Swift.
   still), and the app draws the game's cone model (`public/models/traffic-cone.glb`, 346
   triangles, exported as `traffic-cone.fcm`) turned and tipped as the game turns it
   (`ConePose`). Neither reference drive touches them.
+- **Into the bay.** As in the web game, a cab driven off the promenade goes into the water
+  (`waterfront/water-crash.mjs`, run by the core as `main.js` step runs it): its nose is swept
+  each tick for open water before the walls stop it (`waterEntry`), and where it meets the
+  water the game's splash goes up and is heard, the cab is gone and nothing moves for 1.05 s
+  (the game counts no tick), then it is put back ashore at the dry, clear place the game finds
+  (`respawnNearWater`, `dryCabPose`; else its recovery pose), turned inland, and flashes three
+  times. The water's edge is the game's: `export-slice.mjs` carries the shore's segments and
+  cells within reach of the course (617 segments) and fails unless the water's level from the
+  slice equals the game's at all 1.8 million points it reads; where a deck lies over the water
+  (the south waterfront's, the wharves', Pier 39's, the piers' floors) the cab stands on it, as
+  `main.js`'s `deckAt` has it. The frame says where the crash is (`water`, `cabHidden`,
+  `waterAge`), a "water" event where the cab met the water, a "sound" of kind splash comes with
+  it and a "recover" with `water` once it is ashore. The splash's sound is the game's
+  synthesised one (`voices.js` RECIPES.splash at `street-audio.js` `waterBurst`'s speed),
+  rendered from the game's code like the sign's knock (`water-splash.wav`, 1.9 s). The splash's
+  drawing is the game's `water-crash-view.js`: its two shapes are exported from the view itself
+  (`water-splash.fcm`: three's icosphere for the core, the column and the ten lobes, and the
+  ring of spray), and how each part is placed, sized, coloured and faded at each moment is
+  mirrored in the kit (`WaterSplash`) and held to the view's own draw in Node at 2,340 numbers.
+  The app hides the cab as the game does, but for the three flashes when the device asks for
+  flashing lights to be dimmed (Dim Flashing Lights): then the cab is simply there again. Not
+  carried: `main.js` stops the horn at the splash, and it refuses a race while a crash is on;
+  the app's race starts from its grid, which ends any crash.
 - **The F line's streetcars.** Two PCC streetcars run in the Embarcadero's median as the web
   game runs them (`waterfront/streetcar/`), between the stub terminal at the Ferry Building and
   the one at Washington St: the game's own service (`service.mjs`: the dwell with the doors
@@ -1044,6 +1067,15 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     waterfront's decks on 21,345, Pier 39's platforms on 105), but for the harbour's grade past
     the finish; and a cab driven over the decks and up the apron moves as the game's does on the
     whole city, tick for tick.
+  - driving into the bay (`water.spec-node.mjs`): the slice's shore was checked against the
+    game's water's edge; the core's water's level (the shore, the open water and the decks over
+    it) equals `main.js`'s `levelAt`, put together on the whole city with its page modules, at
+    1.47 million points out to 146 m from the line; cabs driven into the bay at two places are
+    tick for tick, event for event, the core on the whole city's, the crash's phase and the cab's
+    hiding are the game's crash clock's, the burst counts no tick, and the cab is put back
+    ashore 63 ticks on; a new drive forgets the crash. `sounds.spec-node.mjs` checks the
+    rendered splash; the drift guard pins `main.js`'s step and deck lines, `waterBurst`, the
+    view's draw and the kit's copy of it; `reference-splash.json` is the view's own draw.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -1365,6 +1397,11 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   same. With the JIT off a tick among traffic and people took 14.4 to 16.3 ms median (19.7 to
   25.0 on Marina Blvd), a race with three rivals 8.3 to 9.6 ms. The Apple silicon jobs were
   cancelled again without a runner.
+- Commit ed55985 (the aprons, pier floors and decks), 13:25 to 13:49 UTC on Dec 16: the
+  macos-26-intel Mac ran the kit's 145 tests (4 skipped) with no failure, the apron's clunks and
+  the recover's curbView among them, and the type-check passed; macos-15-intel and the Apple
+  silicon jobs were cancelled without a runner. With the JIT off on that slower Mac a tick among
+  traffic and people took 20.4 ms median (25.6 on Marina Blvd; the 16.7 ms check informs only).
 - The older Mac results below are from the course as it was cut at Pier 39.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
   VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped
@@ -1583,6 +1620,15 @@ The cloud cannot measure or judge these:
     in them, the standing ones' soles on the floor, the queue at a terminal facing the door,
     the riders coming in with the seats at 70 m, and the frame time as the cab passes a full
     car (up to 11 bodies, about 90,000 triangles more).
+17. **Into the bay** has never been seen or heard. Drive off the promenade into the water (a
+    place that reaches it: route metre 700, steering hard right off the line at 10 m/s). The
+    splash should stand where the cab's nose met the water, its ring spreading flat on the
+    surface and the orange cloud cooling to smoke, see-through and not cut by the cockpit; the
+    cab gone around the seat for about a second while nothing moves; then the fade, the view
+    ashore 12 m inland facing the city, and the cab flashing three times. Say whether the
+    cockpit vanishing about the wearer is uncomfortable (the game does it in its own views),
+    whether the flashes stop with Dim Flashing Lights on, and whether the splash's sound
+    (heard from the water's edge, 1.9 s) is too loud beside the kerb and crash recordings.
 
 ## Street scenery from the running game
 
@@ -1732,7 +1778,7 @@ in no car's way in the web game either), the lens pattern and flare of the traff
 cars the game stands in car parks, the kerb cars' lighter far form and the close-up glass and
 lamps of those drawn whole,
 the driver seated in one of the Marina's two show cars, people (a shoved parked car stops
-short of anyone near it in the game; this street has no one yet), driving into the water, night
+short of anyone near it in the game; this street has no one yet), night
 lighting, and the city beyond about 1.1 km of the route (only the landmarks stand out there).
 Taxi shifts, as far as they go: the stop's column of light is blended where the game adds its
 glow; the seated rider holds the first seated frame's pose (the game's slowly looks about)

@@ -21,7 +21,7 @@ import { KERB_CLIPS, underbodyLoop, KERB_SOUND } from '../../waterfront/contact-
 import { CRASH_CLIPS, CRASH_SOUND } from '../../waterfront/contact-effects/crash-sounds.mjs';
 import { propsNear } from '../../src/sim/props.ts';
 import { circleBlocked } from '../../src/sim/world.ts';
-import { createDriveCore, CONTACT_CLIPS, CONTACT_VOICE, CONTACT_SYNTH, SYNTH_CLIPS, FRAME_FIELDS } from '../core/drive-core.mjs';
+import { createDriveCore, CONTACT_CLIPS, CONTACT_VOICE, CONTACT_SYNTH, SYNTH_CLIPS, RENDERED_CLIPS, SPLASH, FRAME_FIELDS } from '../core/drive-core.mjs';
 import { readContactSynth, contactSynthStale, synthInputs, stepSpeed, samplesOf, measure, SAMPLE_RATE, RENDER } from '../tools/capture-contact-synth.mjs';
 import { readCabinContact, cabinContactStale, cabinInputs, cabinShade, recordingOf, brightness, CABIN_FORMAT } from '../tools/capture-cabin-contact.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
@@ -292,7 +292,8 @@ test('the rendered knock is the game\'s voices as they are now, and sounds like 
   assert.equal(contactSynthStale(), null, 'run node visionos/tools/capture-contact-synth.mjs');
   const { record, files } = readContactSynth();
   assert.deepEqual(record.inputs, synthInputs());
-  assert.deepEqual(Object.keys(record.clips), [...SYNTH_CLIPS]);
+  assert.deepEqual(Object.keys(record.clips), [...RENDERED_CLIPS]);
+  assert.deepEqual(RENDERED_CLIPS, [...SYNTH_CLIPS, SPLASH.clip]);
   assert.deepEqual(SYNTH_CLIPS, ['sign-knock-0', 'sign-knock-1', 'sign-knock-2', 'sign-knock-3', 'sign-knock-4']);
   // (at the voice's full level, inside the cab's muffling as the driver hears it and the recordings are muffled, the master at 1)
   assert.deepEqual(RENDER, { level: 1, inCar: true, makeup: 1 });
@@ -320,6 +321,28 @@ test('the rendered knock is the game\'s voices as they are now, and sounds like 
   assert.ok(skitter[4] > skitter[0] * 1.5, `a harder strike skitters more (${skitter.map((v) => v.toFixed(3)).join(', ')})`);
 });
 
+test('the rendered splash is the game\'s water burst: its voices\' splash at 12 m/s, a deep thump under a long wash', () => {
+  // (main.js streetAudio.waterBurst: voices.hit({kind:'splash',level:.76,speed:12}); the kind has no gain of its own)
+  assert.deepEqual({ ...SPLASH }, { kind: 'splash', level: 0.76, speed: 12, clip: 'water-splash' });
+  assert.ok(!(SPLASH.kind in CONTACT_VOICE.kindGain));
+  const { record, files } = readContactSynth();
+  const info = record.clips[SPLASH.clip], audio = samplesOf(files.get(SPLASH.clip)), m = measure(audio);
+  assert.deepEqual([info.kind, info.speed, info.file, info.rate], ['splash', 12, 'water-splash.wav', SAMPLE_RATE]);
+  assert.equal(audio.rate, SAMPLE_RATE);
+  assert.equal(files.get(SPLASH.clip).length, 44 + 2 * audio.samples.length, 'a whole WAV file');
+  // (the recipe: a thump of .54 s, a lowpassed wash of .42 s, a hiss of .67 s from .13 s: near two seconds with their tails)
+  assert.ok(m.seconds > 1.2 && m.seconds < 2.2, `${m.seconds.toFixed(2)} s`);
+  // (at the voice's level with the other kinds' gain, .8: loud, never clipped)
+  assert.ok(m.peak > 0.4 && m.peak < 0.99, `peak ${m.peak.toFixed(3)}`);
+  assert.ok(m.knockHz < 300, `a deep thump first, not a knock (${Math.round(m.knockHz)} Hz)`);
+  assert.ok(m.skitterShare > 0.3, `and most of its sound the water after it (${m.skitterShare.toFixed(2)})`);
+  const head = audio.samples.slice(0, Math.round(0.01 * audio.rate)), tail = audio.samples.slice(-Math.round(0.015 * audio.rate));
+  assert.ok(Math.max(...head.map(Math.abs)) > 0.02, 'no dead air before the splash');
+  assert.ok(Math.max(...tail.map(Math.abs)) < 0.001, 'silent at its end');
+  // (louder than a sign going over, as the game levels them)
+  assert.ok(m.rms > 2 * measure(samplesOf(files.get(SYNTH_CLIPS[4]))).rms);
+});
+
 test('the floor on a kerb plays the game\'s underbody loop: its gain and rate come from kerb-sounds.mjs', () => {
   const scrapeAt = FRAME_FIELDS.indexOf('scrapeGain');
   assert.ok(scrapeAt > 0);
@@ -334,7 +357,7 @@ test('the floor on a kerb plays the game\'s underbody loop: its gain and rate co
 test('the scene carries every clip the core can name, byte for byte the game\'s', () => {
   assert.deepEqual([...CONTACT_CLIPS], [...KERB_CLIPS, ...CRASH_CLIPS]);
   const scene = JSON.parse(readFileSync(new URL('scene.json', SCENE_DIR('embarcadero')), 'utf8'));
-  assert.deepEqual(Object.keys(scene.audio.contact).sort(), [...CONTACT_CLIPS, ...SYNTH_CLIPS].sort());
+  assert.deepEqual(Object.keys(scene.audio.contact).sort(), [...CONTACT_CLIPS, ...RENDERED_CLIPS].sort());
   // (the game's recordings, as the driver hears them: through the lowpass of the game's voice inside the cab)
   const cabin = readCabinContact();
   assert.deepEqual(scene.audio.contactShade, { ...cabinShade(), source: 'waterfront/contact-effects/voices.js' });
@@ -346,9 +369,9 @@ test('the scene carries every clip the core can name, byte for byte the game\'s'
     assert.equal(file, `audio/contact/${clip}.wav`);
     assert.equal(scene.files[file], createHash('sha256').update(cabin.files.get(clip)).digest('hex'), `${clip}: the clip as heard in the cab`);
   }
-  // (and the sign's knock as rendered from the game's voices: the committed clips, whole)
+  // (and the sign's knock and the splash as rendered from the game's voices: the committed clips, whole)
   const synth = readContactSynth();
-  for (const clip of SYNTH_CLIPS) {
+  for (const clip of RENDERED_CLIPS) {
     const file = scene.audio.contact[clip];
     assert.equal(file, `audio/contact/${clip}.wav`);
     // (the committed clip, not the exported copy: only scene.json is in git, the rest of the
@@ -356,7 +379,7 @@ test('the scene carries every clip the core can name, byte for byte the game\'s'
     assert.equal(scene.files[file], createHash('sha256').update(synth.files.get(clip)).digest('hex'), `${clip}: the rendered clip`);
     assert.equal(scene.files[file], synth.record.clips[clip].sha256, `${clip}: as its record names it`);
   }
-  assert.equal(Object.keys(scene.audio.contact).length, 17);
+  assert.equal(Object.keys(scene.audio.contact).length, 18);
 });
 
 test('the recordings as the driver hears them: each through the lowpass the game\'s voice sets inside the cab, and duller for it', () => {

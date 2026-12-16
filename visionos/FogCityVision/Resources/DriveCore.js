@@ -1143,6 +1143,11 @@ var FogCityDriveCore = (function(exports) {
 		const along = cx * w.ux + cz * w.uz;
 		return along >= -w.reachA && along <= w.len + w.reachB ? s0 : s1;
 	}
+	/** Is (x, z) inside one of the world's road corridors over water? */
+	function inCorridor(walls, x, z) {
+		for (const c of walls.corridors) if (insideCorridor(c, x, z)) return true;
+		return false;
+	}
 	//#endregion
 	//#region src/geo/project.ts
 	var ORIGIN = {
@@ -5708,7 +5713,7 @@ var FogCityDriveCore = (function(exports) {
 	} });
 	//#endregion
 	//#region src/render/grass.ts
-	function bounds$1(p) {
+	function bounds$2(p) {
 		let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
 		for (const [x, z] of p) {
 			if (x < x0) x0 = x;
@@ -5745,7 +5750,7 @@ var FogCityDriveCore = (function(exports) {
 				rings.push(pts);
 			}
 			if (rings.length !== r.rings.length) continue;
-			const bbox = bounds$1(rings[0]);
+			const bbox = bounds$2(rings[0]);
 			if (bbox[2] - bbox[0] > 200 || bbox[3] - bbox[1] > 200) continue;
 			out.push({
 				id: r.id,
@@ -23302,6 +23307,70 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/recovery.mjs
+	function recoveryPose(car, roads, world, height, nearby) {
+		const lanes = [];
+		for (const edge of roads.edges) {
+			if (!isDispatchStreet(edge)) continue;
+			for (let i = 1; i < edge.points.length; i++) {
+				const [ax, az] = edge.points[i - 1], [bx, bz] = edge.points[i];
+				const length = Math.hypot(bx - ax, bz - az);
+				if (length < 8) continue;
+				const dx = (bx - ax) / length, dz = (bz - az) / length;
+				const x = ax - 1.6 * dz, z = az + 1.6 * dx;
+				const s = Math.max(3, Math.min(length - 3, (car.x - x) * dx + (car.z - z) * dz));
+				lanes.push({
+					x,
+					z,
+					dx,
+					dz,
+					length,
+					s,
+					distance: Math.hypot(x + dx * s - car.x, z + dz * s - car.z)
+				});
+			}
+		}
+		lanes.sort((a, b) => a.distance - b.distance);
+		let best = null, bestDistance = Infinity;
+		for (const lane of lanes) {
+			if (lane.distance >= bestDistance) break;
+			for (const delta of [
+				0,
+				-8,
+				8,
+				-20,
+				20
+			]) {
+				const s = Math.min(lane.length - 3, Math.max(3, lane.s + delta));
+				const x = lane.x + lane.dx * s, z = lane.z + lane.dz * s;
+				const distance = Math.hypot(x - car.x, z - car.z);
+				if (distance >= bestDistance) continue;
+				const y = height(x, z);
+				if ([
+					-1.4,
+					0,
+					1.4,
+					4,
+					8
+				].every((along) => {
+					const px = x + lane.dx * along, pz = z + lane.dz * along, h = height(px, pz);
+					return Math.abs(h - y) < .7 + Math.abs(along) * .31 && !groundWater(world, px, pz) && !circleBlockedBand(world, px, pz, 1.1, h + .18, h + 1.75) && nearby({
+						x: px,
+						y: h,
+						z: pz
+					}).every((o) => Math.hypot(o.x - px, o.z - pz) > 1.15 + o.r);
+				})) {
+					bestDistance = distance;
+					best = {
+						x,
+						y,
+						z,
+						heading: Math.atan2(lane.dx, -lane.dz)
+					};
+				}
+			}
+		}
+		return best;
+	}
 	function createTourStallMonitor() {
 		let anchor = null, elapsed = 0;
 		function reset() {
@@ -23363,6 +23432,1211 @@ var FogCityDriveCore = (function(exports) {
 			};
 		}
 		return null;
+	}
+	var site_default = {
+		bounds: [
+			-4925,
+			-1e3,
+			-4650,
+			-665
+		],
+		shore: [
+			[-4774.06, -933.85],
+			[-4781.18, -951.23],
+			[-4782.11, -954.81],
+			[-4778.75, -958.7],
+			[-4776.69, -957.18],
+			[-4771.98, -956.67],
+			[-4761.67, -958.91],
+			[-4758.14, -958.59],
+			[-4754.58, -957.27],
+			[-4750.32, -954.57],
+			[-4739.8, -947.27],
+			[-4737.39, -944.84],
+			[-4735.82, -941.87],
+			[-4732.11, -931.72],
+			[-4724.72, -922.58],
+			[-4723.72, -920],
+			[-4723.97, -917.31],
+			[-4727.21, -908.39],
+			[-4728.3, -903.45],
+			[-4727.74, -898.74],
+			[-4725.75, -894.48],
+			[-4723.01, -890.77],
+			[-4718.89, -886.74],
+			[-4716.22, -882.59],
+			[-4714.29, -877.74],
+			[-4713.42, -872.45],
+			[-4712.86, -859.38],
+			[-4711.53, -847.11],
+			[-4709.4, -836.07],
+			[-4709.92, -833.49],
+			[-4711.08, -831.76],
+			[-4713.37, -830.59],
+			[-4717.34, -830.2],
+			[-4719.96, -828.49],
+			[-4721.28, -825.84],
+			[-4721.11, -822.43],
+			[-4719.42, -816.81],
+			[-4716.28, -810.9],
+			[-4709.6, -800.97],
+			[-4701.56, -794.13],
+			[-4700.02, -790.8],
+			[-4700.04, -787.17],
+			[-4701.59, -784.37],
+			[-4704.52, -782.35],
+			[-4706.31, -779.81],
+			[-4706.73, -776.48],
+			[-4706.01, -772.46],
+			[-4704.18, -769.16],
+			[-4701.53, -766.59],
+			[-4700.13, -763.54],
+			[-4700.6, -760.58],
+			[-4702.26, -757.82],
+			[-4705.31, -755.44],
+			[-4707.78, -752.11],
+			[-4708.68, -748.7],
+			[-4708.5, -745.53],
+			[-4709.25, -742.97],
+			[-4711.3, -740.3],
+			[-4718.58, -736.84],
+			[-4722.45, -732.6],
+			[-4722.25, -730.58],
+			[-4715.07, -724.54],
+			[-4714.43, -722.63],
+			[-4715.1, -720.72],
+			[-4717.04, -719.31],
+			[-4720.14, -718.92],
+			[-4727.62, -720.56],
+			[-4730.6, -719.94],
+			[-4735.57, -716.71],
+			[-4737.59, -716.6],
+			[-4739.69, -717.64],
+			[-4751.26, -724.47],
+			[-4758.68, -731.51],
+			[-4761.18, -732.83],
+			[-4762.42, -734.74],
+			[-4763.29, -737.21],
+			[-4766.78, -750.51],
+			[-4767.52, -754.92],
+			[-4769.43, -758.68],
+			[-4772.01, -761.68],
+			[-4774.96, -763.45],
+			[-4778.47, -764.36],
+			[-4782.22, -763.98],
+			[-4790.2, -761.62],
+			[-4795.37, -759.57],
+			[-4800.4, -759.41],
+			[-4804.45, -760.82],
+			[-4808.6, -763.34],
+			[-4813.72, -767.2],
+			[-4818.75, -771.54],
+			[-4822.88, -775.8],
+			[-4824.79, -778.56],
+			[-4825.46, -781.08],
+			[-4824.93, -783.5],
+			[-4823.49, -785.42],
+			[-4820.62, -787.4],
+			[-4817.62, -788.51],
+			[-4813.38, -789.04],
+			[-4807.88, -789.08],
+			[-4797.05, -787.15],
+			[-4791.99, -787.86],
+			[-4787.15, -790.2],
+			[-4782.62, -793.22],
+			[-4779.37, -797.17],
+			[-4777.16, -802.67],
+			[-4770.64, -826.21],
+			[-4770.39, -830.1],
+			[-4771.17, -833.35],
+			[-4773.25, -837],
+			[-4784.81, -853.27],
+			[-4789.45, -858.34],
+			[-4793.84, -862.1],
+			[-4797.47, -864.58],
+			[-4800.59, -865.79],
+			[-4804.11, -866.1],
+			[-4807.59, -865.64],
+			[-4810.85, -864.58],
+			[-4814.22, -862.66],
+			[-4817.33, -860.07],
+			[-4820.89, -857.98],
+			[-4824.75, -856.57],
+			[-4828.75, -856.49],
+			[-4832.96, -857.61],
+			[-4835.86, -859.73],
+			[-4837.6, -862.56],
+			[-4837.91, -865.4],
+			[-4837.35, -868.55],
+			[-4833.53, -876.46],
+			[-4828.01, -885.14],
+			[-4825.12, -888.76],
+			[-4821.74, -891.65],
+			[-4817.54, -893],
+			[-4798.15, -894.7],
+			[-4785.98, -902.08],
+			[-4793.63, -914.72],
+			[-4794.33, -926.95],
+			[-4787.96, -931.19],
+			[-4783.71, -918.64],
+			[-4778.42, -920.15],
+			[-4774.64, -923.16]
+		],
+		islands: [[
+			[-4764.17, -934.09],
+			[-4759.05, -914.12],
+			[-4755.9, -905.41],
+			[-4751.11, -895.68],
+			[-4738.34, -896.96],
+			[-4735.63, -905.08],
+			[-4739.86, -914.88],
+			[-4742.13, -929.93],
+			[-4748.24, -944.74],
+			[-4760.91, -947.3]
+		], [
+			[-4769.46, -914.38],
+			[-4770.91, -913.5],
+			[-4770.67, -911.02],
+			[-4769.54, -910.69],
+			[-4767.69, -911.17],
+			[-4768.18, -913.1]
+		]],
+		trees: [
+			[
+				-4794.62,
+				-686.88,
+				6.2,
+				7.81,
+				.117
+			],
+			[
+				-4702.38,
+				-736.62,
+				6.62,
+				10.65,
+				.837
+			],
+			[
+				-4696.38,
+				-724.38,
+				4.52,
+				12.22,
+				.862
+			],
+			[
+				-4749.12,
+				-923.62,
+				5.51,
+				9.02,
+				.073
+			],
+			[
+				-4679.88,
+				-728.62,
+				3.92,
+				13.1,
+				.563
+			],
+			[
+				-4746.88,
+				-915.12,
+				5.3,
+				6.8,
+				.496
+			],
+			[
+				-4846.88,
+				-780.62,
+				6.43,
+				11.65,
+				.257
+			],
+			[
+				-4711.62,
+				-913.62,
+				6.6,
+				13.69,
+				.923
+			],
+			[
+				-4733.12,
+				-707.88,
+				5.32,
+				10.8,
+				.908
+			],
+			[
+				-4695.88,
+				-805.38,
+				4.47,
+				7.31,
+				.892
+			],
+			[
+				-4712.38,
+				-897.38,
+				5.29,
+				9.07,
+				.173
+			],
+			[
+				-4755.12,
+				-938.38,
+				5.84,
+				10.16,
+				.639
+			],
+			[
+				-4829.62,
+				-909.62,
+				3.85,
+				10.48,
+				.735
+			],
+			[
+				-4747.62,
+				-710.38,
+				4.03,
+				10.59,
+				.531
+			],
+			[
+				-4704.12,
+				-717.38,
+				6.37,
+				9.44,
+				.923
+			],
+			[
+				-4761.88,
+				-705.12,
+				5.63,
+				11.4,
+				.814
+			],
+			[
+				-4690.88,
+				-774.88,
+				6.43,
+				8.83,
+				.192
+			],
+			[
+				-4781.38,
+				-840.62,
+				5.49,
+				12.15,
+				.971
+			],
+			[
+				-4786.38,
+				-847.62,
+				4.99,
+				11.39,
+				.552
+			],
+			[
+				-4856.12,
+				-865.88,
+				3.84,
+				10.39,
+				.619
+			],
+			[
+				-4747.62,
+				-932.38,
+				6.47,
+				10.86,
+				.604
+			],
+			[
+				-4694.12,
+				-713.88,
+				5.67,
+				8.9,
+				.623
+			],
+			[
+				-4677.62,
+				-717.62,
+				6.42,
+				6.96,
+				.568
+			],
+			[
+				-4684.62,
+				-736.38,
+				6.33,
+				10.83,
+				.089
+			],
+			[
+				-4758.12,
+				-925.12,
+				5.42,
+				13.36,
+				.48
+			],
+			[
+				-4852.62,
+				-788.62,
+				5.94,
+				10.92,
+				.779
+			],
+			[
+				-4717.62,
+				-906.88,
+				6.12,
+				8.97,
+				.384
+			],
+			[
+				-4825.62,
+				-919.38,
+				6.1,
+				12.06,
+				.346
+			],
+			[
+				-4757.38,
+				-723.62,
+				5.22,
+				10.68,
+				.709
+			],
+			[
+				-4702.12,
+				-857.12,
+				3.86,
+				13.41,
+				.244
+			],
+			[
+				-4796.38,
+				-696.12,
+				6.37,
+				6.61,
+				.782
+			],
+			[
+				-4844.62,
+				-960.62,
+				5.13,
+				13.3,
+				.944
+			],
+			[
+				-4858.12,
+				-801.62,
+				4.57,
+				8.26,
+				.843
+			],
+			[
+				-4763.62,
+				-695.88,
+				5.62,
+				11.46,
+				.438
+			],
+			[
+				-4709.88,
+				-711.38,
+				6.06,
+				11.09,
+				.943
+			],
+			[
+				-4857.12,
+				-838.88,
+				6.15,
+				9.73,
+				.711
+			],
+			[
+				-4837.62,
+				-903.88,
+				6.67,
+				13.53,
+				.137
+			],
+			[
+				-4700.12,
+				-829.38,
+				4.69,
+				7.66,
+				.826
+			],
+			[
+				-4692.12,
+				-782.38,
+				3.85,
+				9.25,
+				.502
+			],
+			[
+				-4687.62,
+				-763.62,
+				4.44,
+				8.55,
+				.513
+			],
+			[
+				-4787.62,
+				-694.12,
+				5.54,
+				12.54,
+				.205
+			],
+			[
+				-4750.12,
+				-900.38,
+				4.34,
+				7.63,
+				.117
+			],
+			[
+				-4686.62,
+				-722.88,
+				6.42,
+				8.44,
+				.806
+			],
+			[
+				-4696.38,
+				-820.62,
+				4.01,
+				13.13,
+				.266
+			],
+			[
+				-4719.12,
+				-962.38,
+				6.53,
+				12.04,
+				.606
+			],
+			[
+				-4722.62,
+				-702.88,
+				5.54,
+				9.08,
+				.185
+			],
+			[
+				-4712.12,
+				-819.38,
+				4.43,
+				11.06,
+				.892
+			],
+			[
+				-4684.38,
+				-709.38,
+				3.86,
+				7.59,
+				.418
+			],
+			[
+				-4756.38,
+				-916.38,
+				4.91,
+				10.97,
+				.214
+			],
+			[
+				-4702.12,
+				-708.38,
+				6.33,
+				7.93,
+				.732
+			],
+			[
+				-4692.62,
+				-792.62,
+				4.63,
+				8.76,
+				.074
+			],
+			[
+				-4798.38,
+				-963.38,
+				4.32,
+				12.71,
+				.422
+			],
+			[
+				-4692.38,
+				-755.62,
+				6.6,
+				8.75,
+				.555
+			],
+			[
+				-4688.38,
+				-745.88,
+				4.4,
+				12.77,
+				.253
+			],
+			[
+				-4800.62,
+				-735.88,
+				4.33,
+				8.06,
+				.115
+			],
+			[
+				-4742.38,
+				-700.12,
+				4.09,
+				10.36,
+				.697
+			],
+			[
+				-4724.88,
+				-711.38,
+				4.01,
+				13.26,
+				.319
+			],
+			[
+				-4847.62,
+				-895.88,
+				4.61,
+				11.76,
+				.864
+			],
+			[
+				-4855.88,
+				-831.38,
+				5.73,
+				13.5,
+				.418
+			],
+			[
+				-4724.62,
+				-934.38,
+				5.22,
+				10.39,
+				.745
+			],
+			[
+				-4777.38,
+				-933.12,
+				4.12,
+				10.23,
+				.798
+			],
+			[
+				-4796.88,
+				-710.38,
+				6.69,
+				12.64,
+				.9
+			],
+			[
+				-4736.62,
+				-958.88,
+				6.27,
+				9.83,
+				.011
+			],
+			[
+				-4815.88,
+				-742.88,
+				5.94,
+				9.64,
+				.457
+			],
+			[
+				-4699.12,
+				-748.62,
+				6.45,
+				12.63,
+				.965
+			],
+			[
+				-4804.38,
+				-957.88,
+				6,
+				9.33,
+				.022
+			],
+			[
+				-4785.12,
+				-757.38,
+				4.28,
+				13.54,
+				.217
+			],
+			[
+				-4788.12,
+				-955.38,
+				5.2,
+				7.74,
+				.636
+			],
+			[
+				-4715.38,
+				-952.62,
+				6.61,
+				8.21,
+				.036
+			],
+			[
+				-4821.88,
+				-909.88,
+				4.34,
+				9.32,
+				.205
+			],
+			[
+				-4792.88,
+				-900.62,
+				5.39,
+				12.79,
+				.627
+			],
+			[
+				-4773.88,
+				-831.12,
+				5.6,
+				10.94,
+				.008
+			],
+			[
+				-4803.38,
+				-860.12,
+				6.67,
+				9.21,
+				.938
+			],
+			[
+				-4713.88,
+				-702.88,
+				5.32,
+				8.78,
+				.345
+			],
+			[
+				-4852.88,
+				-873.12,
+				4.33,
+				9.71,
+				.535
+			],
+			[
+				-4750.12,
+				-721.12,
+				4.55,
+				8.49,
+				.888
+			],
+			[
+				-4763.38,
+				-731.12,
+				5.83,
+				8.75,
+				.145
+			],
+			[
+				-4718.38,
+				-940.12,
+				3.98,
+				12.05,
+				.692
+			],
+			[
+				-4784.38,
+				-797.88,
+				3.92,
+				8.56,
+				.305
+			],
+			[
+				-4801.62,
+				-690.62,
+				6.41,
+				9.66,
+				.957
+			],
+			[
+				-4849.12,
+				-772.12,
+				4.6,
+				8.49,
+				.012
+			],
+			[
+				-4715.38,
+				-828.12,
+				3.83,
+				13.39,
+				.282
+			],
+			[
+				-4766.12,
+				-719.62,
+				3.9,
+				6.75,
+				.27
+			],
+			[
+				-4695.88,
+				-836.12,
+				4.91,
+				9.13,
+				.533
+			],
+			[
+				-4741.62,
+				-902.12,
+				6.17,
+				12.08,
+				.193
+			],
+			[
+				-4848.12,
+				-836.38,
+				5.73,
+				12.47,
+				.692
+			],
+			[
+				-4756.62,
+				-711.12,
+				6.02,
+				11.69,
+				.75
+			],
+			[
+				-4720.62,
+				-896.62,
+				4.92,
+				8.36,
+				.164
+			],
+			[
+				-4855.88,
+				-880.38,
+				4.91,
+				6.63,
+				.046
+			],
+			[
+				-4786.12,
+				-963.88,
+				6.47,
+				8.45,
+				.365
+			],
+			[
+				-4784.62,
+				-713.62,
+				4.18,
+				12.17,
+				.03
+			],
+			[
+				-4775.38,
+				-818.62,
+				3.95,
+				13.37,
+				.149
+			],
+			[
+				-4832.88,
+				-764.88,
+				5.02,
+				12.82,
+				.148
+			],
+			[
+				-4707.38,
+				-812.62,
+				5.3,
+				7.02,
+				.237
+			],
+			[
+				-4698.12,
+				-797.88,
+				4.4,
+				9.16,
+				.909
+			],
+			[
+				-4792.88,
+				-929.88,
+				5.31,
+				7.65,
+				.845
+			],
+			[
+				-4716.62,
+				-927.38,
+				3.94,
+				12.47,
+				.639
+			],
+			[
+				-4758.62,
+				-945.38,
+				3.83,
+				13.64,
+				.456
+			],
+			[
+				-4845.38,
+				-764.88,
+				4.99,
+				7.73,
+				.358
+			],
+			[
+				-4794.88,
+				-798.88,
+				4.49,
+				8.02,
+				.61
+			],
+			[
+				-4708.12,
+				-801.88,
+				5.32,
+				10.77,
+				.508
+			],
+			[
+				-4833.38,
+				-752.88,
+				6.39,
+				9.01,
+				.714
+			],
+			[
+				-4808.88,
+				-747.88,
+				6.49,
+				10.87,
+				.33
+			],
+			[
+				-4827.38,
+				-933.62,
+				4.12,
+				7.51,
+				.019
+			],
+			[
+				-4839.12,
+				-862.62,
+				4.05,
+				11.55,
+				.519
+			],
+			[
+				-4756.38,
+				-964.88,
+				5.32,
+				10.35,
+				.873
+			],
+			[
+				-4808.38,
+				-734.38,
+				5.02,
+				10.66,
+				.629
+			],
+			[
+				-4779.62,
+				-696.62,
+				6.5,
+				7.26,
+				.497
+			],
+			[
+				-4781.88,
+				-950.38,
+				3.95,
+				11.66,
+				.236
+			],
+			[
+				-4859.12,
+				-849.62,
+				3.84,
+				12.55,
+				.713
+			],
+			[
+				-4702.88,
+				-897.12,
+				6.08,
+				10.09,
+				.574
+			],
+			[
+				-4823.88,
+				-787.12,
+				6.09,
+				7.56,
+				.221
+			]
+		],
+		hall: {
+			"id": "201006.0000031",
+			"footprint": [
+				[-4848.09, -948.25],
+				[-4855.47, -957.26],
+				[-4864.87, -949.3],
+				[-4864.32, -948.69],
+				[-4877.85, -934.9],
+				[-4885.22, -925.28],
+				[-4886, -925.82],
+				[-4887.4, -923.81],
+				[-4886.61, -923.26],
+				[-4895.8, -908.66],
+				[-4904.44, -889.77],
+				[-4905.38, -890.15],
+				[-4906.3, -887.86],
+				[-4905.38, -887.49],
+				[-4909.01, -875.78],
+				[-4913.56, -856],
+				[-4915.01, -837.3],
+				[-4915.85, -837.33],
+				[-4915.95, -834.65],
+				[-4915.18, -834.62],
+				[-4913.94, -813.6],
+				[-4906.97, -781.32],
+				[-4906.41, -781.5],
+				[-4902.76, -772.27],
+				[-4896.48, -759.7],
+				[-4899.87, -757.95],
+				[-4896.91, -752.2],
+				[-4893.23, -754.09],
+				[-4881.37, -736.7],
+				[-4882.05, -736.14],
+				[-4880.31, -734.01],
+				[-4879.66, -734.53],
+				[-4869.67, -723.16],
+				[-4860.43, -714.65],
+				[-4852.23, -708.24],
+				[-4852.73, -707.51],
+				[-4850.6, -706.06],
+				[-4850.11, -706.75],
+				[-4836.31, -697.57],
+				[-4823.25, -691.13],
+				[-4823.43, -690.71],
+				[-4812.04, -686.08],
+				[-4807.99, -696.88],
+				[-4809.87, -697.56],
+				[-4803.02, -716.38],
+				[-4800.96, -715.66],
+				[-4796.9, -726.28],
+				[-4815.36, -734.14],
+				[-4823.79, -739.54],
+				[-4837.44, -750.95],
+				[-4845.52, -759.65],
+				[-4854.83, -772.35],
+				[-4863.72, -789.63],
+				[-4869.51, -807.9],
+				[-4871.17, -816.96],
+				[-4872.44, -826.87],
+				[-4872.54, -835.69],
+				[-4870.09, -858.93],
+				[-4867.9, -867.58],
+				[-4860.88, -883.9],
+				[-4855.84, -893.42],
+				[-4849.45, -903.04],
+				[-4836.51, -918.28],
+				[-4835.81, -917.52],
+				[-4828.65, -924.1],
+				[-4835.98, -932.57],
+				[-4837.64, -931.2],
+				[-4850.14, -946.57]
+			],
+			"baseY": 3.2,
+			"topY": 17.05,
+			"meta": {
+				"footY": 2.69,
+				"heightM": 13.8,
+				"heightSource": "lidar",
+				"lidarM": [13.8, 23.6],
+				"parcel": "0916002",
+				"year": 1900,
+				"use": "Miscellaneous/Mixed-Use",
+				"tower": "201006.0000031-tower"
+			}
+		},
+		hallTower: {
+			"id": "201006.0000031-tower",
+			"footprint": [
+				[-4858.86, -739.25],
+				[-4854.47, -718.92],
+				[-4834.14, -723.31],
+				[-4838.53, -743.64]
+			],
+			"baseY": 3.2,
+			"topY": 26.85,
+			"meta": {
+				"footY": 3.05,
+				"heightM": 23.6,
+				"heightSource": "lidar",
+				"lidarM": [13.8, 23.6],
+				"towerOf": "201006.0000031",
+				"podiumTopY": 17.05
+			}
+		},
+		roofBounds: [
+			-4925,
+			-1e3,
+			-4795,
+			-665
+		]
+	};
+	//#endregion
+	//#region waterfront/water-crash.mjs
+	var LAGOON_LEVEL = 1.65;
+	var RESPAWN_DISTANCE = 12.192;
+	var burstDuration = 1.05;
+	var flashPeriod = .34;
+	function waterLevel(world, x, z, deckAt) {
+		if (x >= -4849 && x <= -4688 && z >= -972 && z <= -704) return pointInPolygon(x, z, site_default.shore) && !site_default.islands.some((ring) => pointInPolygon(x, z, ring)) ? LAGOON_LEVEL : null;
+		const walls = world.walls;
+		if (!groundWater(world, x, z) && !wallsNearShore(walls, x, z)) return null;
+		if (walls && (inCorridor(walls, x, z) || !onWater(walls.shore, x, z))) return null;
+		return deckAt(x, z) == null ? 0 : null;
+	}
+	function wallsNearShore(walls, x, z) {
+		return walls && wallsNear(walls, x, z, 4).some((index) => walls.segments[index].kind === "shore" || walls.segments[index].kind === "water");
+	}
+	function waterEntry(car, dt, levelAt) {
+		const f = Math.sin(car.heading), g = -Math.cos(car.heading);
+		const vx = car.speed * f - (car.lateral ?? 0) * g, vz = car.speed * g + (car.lateral ?? 0) * f;
+		const direction = Math.sign(vx * f + vz * g) || Math.sign(car.speed) || 1;
+		if (Math.hypot(vx, vz) < .1 && car.grounded) return null;
+		const nose = direction * (CAR.halfLength + .14);
+		for (const side of [
+			0,
+			-CAR.halfWidth,
+			CAR.halfWidth
+		]) {
+			const x = car.x + vx * dt + f * nose - g * side, z = car.z + vz * dt + g * nose + f * side;
+			const level = levelAt(x, z);
+			if (level != null && car.y <= level + (car.grounded ? 4.5 : .6)) return {
+				x,
+				z,
+				y: level,
+				heading: car.heading,
+				direction
+			};
+		}
+		return null;
+	}
+	function respawnNearWater(hit, clearPose) {
+		const inland = hit.heading + (hit.direction === 1 ? Math.PI : 0);
+		for (const radius of [
+			RESPAWN_DISTANCE,
+			15,
+			19,
+			8,
+			26
+		]) for (const degrees of [
+			0,
+			22.5,
+			-22.5,
+			45,
+			-45,
+			67.5,
+			-67.5,
+			90,
+			-90,
+			112.5,
+			-112.5,
+			135,
+			-135,
+			157.5,
+			-157.5,
+			180
+		]) {
+			const heading = inland + degrees * Math.PI / 180;
+			const pose = clearPose(hit.x + radius * Math.sin(heading), hit.z - radius * Math.cos(heading), heading);
+			if (pose) return pose;
+		}
+		return null;
+	}
+	function dryCabPose(world, ground, levelAt, nearby, x, z, heading) {
+		const y = ground(x, z), f = Math.sin(heading), g = -Math.cos(heading);
+		for (const along of [
+			-2.3,
+			0,
+			2.3,
+			4
+		]) for (const side of [-1.05, 1.05]) {
+			const px = x + f * along - g * side, pz = z + g * along + f * side;
+			if (levelAt(px, pz) != null || Math.abs(ground(px, pz) - y) > 1.05) return null;
+		}
+		const pose = {
+			x,
+			y,
+			z,
+			heading
+		};
+		const box = {
+			...pose,
+			hl: CAR.halfLength,
+			hw: CAR.halfWidth + .1
+		};
+		return Number.isFinite(y) && !boxBlocked(world, box, y + .15, nearby(pose), y + CAR.bodyHeight) ? pose : null;
+	}
+	function createWaterCrash() {
+		let event = null, age = 0, returned = false, serial = 0;
+		function begin(hit, spawn) {
+			if (event || !spawn) return false;
+			event = {
+				hit,
+				spawn,
+				id: ++serial
+			};
+			age = 0;
+			returned = false;
+			return true;
+		}
+		function advance(dt) {
+			if (!event) return null;
+			age += dt;
+			if (!returned && age >= burstDuration) {
+				returned = true;
+				return event.spawn;
+			}
+			if (age >= 2.0700000000000003) event = null;
+			return null;
+		}
+		function info() {
+			const flashAge = Math.max(0, age - burstDuration);
+			const flash = event && returned ? Math.min(3, 1 + Math.floor(flashAge / flashPeriod)) : 0;
+			return {
+				event,
+				age,
+				phase: !event ? "driving" : returned ? "flashing" : "burst",
+				flash,
+				visible: !event || returned && flashAge % flashPeriod < flashPeriod * .56
+			};
+		}
+		return {
+			begin,
+			advance,
+			info,
+			reset() {
+				event = null;
+				age = 0;
+				returned = false;
+			}
+		};
 	}
 	//#endregion
 	//#region waterfront/race/course.mjs
@@ -23882,12 +25156,17 @@ var FogCityDriveCore = (function(exports) {
 			}
 			return tile;
 		}));
+		const shore = slice.walls.shore ?? null;
 		world.walls = {
 			segments: slice.walls.segments,
 			cells: new Map(slice.walls.cells),
 			gaps: 0,
-			corridors: [],
-			shore: null
+			corridors: slice.walls.corridors ?? [],
+			shore: shore ? {
+				segs: Float64Array.from(shore.segs),
+				cells: new Map(shore.cells),
+				farWater: (x, z) => groundWater(world, x, z)
+			} : null
 		};
 		world.props = slice.props;
 		propIndex(world);
@@ -36233,7 +37512,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 24;
+	var CORE_VERSION = 25;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -36291,7 +37570,9 @@ var FogCityDriveCore = (function(exports) {
 		step: (speed) => Math.round(SYNTH_STEPS * clamp((speed ?? 0) / SYNTH_SPEED, 0, 1)),
 		clip: (step) => `sign-knock-${step}`
 	});
-	Object.freeze(Array.from({ length: CONTACT_SYNTH.steps + 1 }, (_, step) => CONTACT_SYNTH.clip(step)));
+	/** The rendered clips (one a step). */
+	var SYNTH_CLIPS = Object.freeze(Array.from({ length: CONTACT_SYNTH.steps + 1 }, (_, step) => CONTACT_SYNTH.clip(step)));
+	Object.freeze([...SYNTH_CLIPS, "water-splash"]);
 	Object.freeze({
 		clip: "horn",
 		gain: .34,
@@ -36529,7 +37810,10 @@ var FogCityDriveCore = (function(exports) {
 		"shiftCents",
 		"shiftRides",
 		"hail",
-		"riderLook"
+		"riderLook",
+		"water",
+		"cabHidden",
+		"waterAge"
 	]);
 	/** What the guided cab stands for (main.js waitingFor), as the frame's `waiting`. */
 	var WAITS = Object.freeze({
@@ -36763,6 +38047,24 @@ var FogCityDriveCore = (function(exports) {
 		nextArrow: -1,
 		arrowsOn: 0
 	});
+	/** No water crash (waterFrame). */
+	var NO_WATER = Object.freeze({
+		water: 0,
+		cabHidden: 0,
+		waterAge: 0
+	});
+	/**
+	* The splash as main.js's `streetAudio.waterBurst()` asks the game's voices for it (street-audio.js:
+	* `voices.hit({kind:'splash',level:.76,speed:12}, …, {inCar})`), a voice the game synthesises
+	* (contact-effects/voices.js RECIPES.splash): rendered from the game's own code at full level by
+	* visionos/tools/capture-contact-synth.mjs as `clip`, played at `level`.
+	*/
+	var SPLASH = Object.freeze({
+		kind: "splash",
+		level: .76,
+		speed: 12,
+		clip: "water-splash"
+	});
 	var NO_SHIFT = Object.freeze({
 		farePhase: FARE_PHASES.none,
 		fareLeft: 0,
@@ -36856,16 +38158,20 @@ var FogCityDriveCore = (function(exports) {
 			return deck === null ? curb : Math.max(curb, deck - ground(x, z) - CURB_BASE_LIFT);
 		};
 		const forecourt = harness ? null : makeForecourt(curbs, terrainGround);
-		const pierFloor = northPierHeight(terrainGround);
+		const pierFloor$1 = northPierHeight(terrainGround);
 		const tireHeight = (x, z) => {
 			const apron = forecourt?.tireHeight(x, z);
 			if (apron != null) return apron;
-			const deck = pierFloor(x, z);
+			const deck = pierFloor$1(x, z);
 			if (deck != null) return deck - ground(x, z) - CURB_BASE_LIFT;
 			return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || surface.height(x, z);
 		};
 		const wetness = finite(options.wetness, 0);
 		const tyre = harness ? () => 0 : tireHeight;
+		const deckAt = (x, z) => pierFloor$1(x, z) ?? pierFloor(x, z) ?? southDeck?.(x, z) ?? platform?.(x, z) ?? wharfHeight(x, z);
+		const levelAt = harness || !world.walls?.shore ? () => null : (x, z) => waterLevel(world, x, z, deckAt);
+		const clearSpawn = (x, z, heading) => dryCabPose(world, ground, levelAt, around, x, z, heading);
+		const waterCrash = harness ? null : createWaterCrash();
 		let events = [];
 		let toppled = 0;
 		const fallView = {
@@ -37782,6 +39088,7 @@ var FogCityDriveCore = (function(exports) {
 			breakables.reset();
 			knocks.reset();
 			flung.clear();
+			waterCrash?.reset();
 			fleet?.reset();
 			fleet?.keepOut([]);
 			stirred.clear();
@@ -37998,7 +39305,69 @@ var FogCityDriveCore = (function(exports) {
 		* (the pedal), drift and boost (buttons held); the hand brake is then the drift button and
 		* kickdown the boost button, as Space, RB, Shift and R3 are in the game.
 		*/
-		const step = (raw = {}) => advance(raw, null);
+		const step = (raw = {}) => waterTick() ? frame() : advance(raw, null);
+		/**
+		* main.js step, first: the water crash (water-crash.mjs). Its burst over, the cab is put back
+		* ashore where the game found it a dry place (recoverCab). While it bursts the tick is the
+		* crash's alone: main.js's step returns there, so nothing moves and the game counts no tick. A
+		* cab whose nose goes into open water this tick (waterEntry, swept before the walls stop it)
+		* bursts there. Returns true when this tick was the crash's.
+		*/
+		function waterTick() {
+			if (!waterCrash) return false;
+			const safe = waterCrash.advance(DT);
+			if (safe) putAshore(safe);
+			const phase = waterCrash.info().phase;
+			if (phase === "burst") return true;
+			if (phase !== "driving") return false;
+			const entry = waterEntry(car, DT, levelAt);
+			if (!entry) return false;
+			const spawn = respawnNearWater(entry, clearSpawn) ?? recoveryPose(car, roads, world, ground, around);
+			if (!waterCrash.begin(entry, spawn)) return false;
+			previousCar = car;
+			previousSuspension = suspension;
+			events.push({
+				type: "water",
+				x: entry.x,
+				y: entry.y,
+				z: entry.z,
+				heading: entry.heading
+			});
+			events.push({
+				type: "sound",
+				kind: "splash",
+				level: SPLASH.level,
+				speed: SPLASH.speed,
+				x: entry.x,
+				y: entry.y,
+				z: entry.z,
+				pan: 0,
+				behind: false,
+				layers: [{
+					clip: SPLASH.clip,
+					gain: SPLASH.level,
+					rate: 1,
+					delay: 0
+				}]
+			});
+			return true;
+		}
+		/** main.js recoverCab with the water crash's dry place: the cab stands there, the guide and the controls start over. */
+		function putAshore(pose) {
+			place(pose, 0);
+			keySteer = 0;
+			keyPedal = 0;
+			help = createHelp();
+			speedHistory = [];
+			events.push({
+				type: "recover",
+				x: car.x,
+				z: car.z,
+				heading: car.heading,
+				s: navigation.nearest(car.x, car.z).s,
+				water: true
+			});
+		}
 		/**
 		* `driver()`, when given, reads the controls after the race has moved this tick (the rivals, the
 		* cells and the line), as the game's test drivers read them (race/field-race.mjs). `auto`: the
@@ -38196,6 +39565,7 @@ var FogCityDriveCore = (function(exports) {
 		* standstill), handbrake the drift button, kickdown the boost button.
 		*/
 		function stepDigital(keys = {}) {
+			if (waterTick()) return frame();
 			if (race?.keyMap()) return advance(race.keys({
 				left: keys.left,
 				right: keys.right,
@@ -38210,12 +39580,12 @@ var FogCityDriveCore = (function(exports) {
 			if (keyPedal * pedalTarget < 0 || pedalTarget === 0) keyPedal = 0;
 			keyPedal += Math.sign(pedalTarget - keyPedal) * Math.min(Math.abs(pedalTarget - keyPedal), DT * MANUAL.pedalRate);
 			const steer = keySteer * (MANUAL.easeBase + MANUAL.easeGain * Math.abs(keySteer));
-			return step({
+			return advance({
 				throttle: pedalTarget ? keyPedal : 0,
 				steer,
 				handbrake: keys.handbrake ? 1 : 0,
 				kickdown: keys.kickdown
-			});
+			}, null);
 		}
 		/**
 		* A controller in the standard gamepad layout (main.js manualInput): stickX is axes[0], rt and lt
@@ -38223,15 +39593,16 @@ var FogCityDriveCore = (function(exports) {
 		* race key map (race/input.mjs): rb holds a drift, lb (buttons[4]) or rs fires a burst.
 		*/
 		function stepPad(pad = {}) {
+			if (waterTick()) return frame();
 			if (race?.keyMap()) return advance(race.keys({}, padOf(pad), car.speed), null);
 			const axis = finite(pad.stickX);
 			const wheel = Math.abs(axis) > MANUAL.stickDeadZone ? Math.sign(axis) * (Math.abs(axis) - MANUAL.stickDeadZone) / (1 - MANUAL.stickDeadZone) : 0;
-			return step({
+			return advance({
 				throttle: finite(pad.rt) - finite(pad.lt),
 				steer: wheel,
 				handbrake: finite(pad.rb),
 				kickdown: Boolean(pad.rs)
-			});
+			}, null);
 		}
 		/**
 		* Assisted driving (accessibility): Ride Along's driver (journey.mjs tourInput) holds the lane and
@@ -38335,9 +39706,9 @@ var FogCityDriveCore = (function(exports) {
 				brake: Math.abs(car.speed) > .5 ? .35 : 1
 			};
 		}
-		const stepAssist = (options) => advance({ throttle: clamp(finite(options?.gas), 0, 1) }, () => assistInput(options), true);
+		const stepAssist = (options) => waterTick() ? frame() : advance({ throttle: clamp(finite(options?.gas), 0, 1) }, () => assistInput(options), true);
 		/** A race with the game's race test driver at the wheel (race/autopilot.mjs, drift and NOS): the unattended drive. */
-		const stepRaceDriver = (options) => advance({ throttle: 0 }, () => race ? race.testDriver(car, options) : assistInput({ gas: 1 }));
+		const stepRaceDriver = (options) => waterTick() ? frame() : advance({ throttle: 0 }, () => race ? race.testDriver(car, options) : assistInput({ gas: 1 }));
 		/** The car and springs between the last two ticks, alpha 0..1, through the game's body filter (render frame `dt`). */
 		function renderPose(alpha = 1, dt = DT) {
 			const a = clamp(finite(alpha, 1), 0, 1);
@@ -38699,7 +40070,18 @@ var FogCityDriveCore = (function(exports) {
 				waiting: WAITS[guide?.waitingFor] ?? 0,
 				greenIn: guide?.signalWait ?? 0,
 				...shift ? shift.frame(car) : NO_SHIFT,
-				riderLook: shift ? riderLook() : -1
+				riderLook: shift ? riderLook() : -1,
+				...waterFrame()
+			};
+		}
+		/** The water crash's part of the frame (water-crash.mjs info: its phase, whether the cab is hidden, its seconds). */
+		function waterFrame() {
+			const crash = waterCrash?.info();
+			if (!crash?.event) return NO_WATER;
+			return {
+				water: crash.phase === "burst" ? 1 : 2,
+				cabHidden: crash.visible ? 0 : 1,
+				waterAge: crash.age
 			};
 		}
 		/** A frame as numbers in FRAME_FIELDS order (cheap to read from Swift). */
@@ -38718,7 +40100,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 24,
+				coreVersion: 25,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -38765,6 +40147,9 @@ var FogCityDriveCore = (function(exports) {
 			/** The Ferry Building forecourt (forecourt.mjs createForecourt), and the south waterfront's deck height (core/decks.mjs), or null. */
 			forecourt,
 			southDeck,
+			/** The water's edge (main.js deckAt and levelAt): the deck over a point, or null; the water's level there, or null. */
+			deckAt,
+			levelAt,
 			reset: () => reset(),
 			furnish,
 			populate,

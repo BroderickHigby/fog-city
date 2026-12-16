@@ -29,6 +29,10 @@ public enum FrameField: Int, CaseIterable {
     case farePhase, fareLeft, farePrice, fareQuote, fareMetres, fareBearing, rider, door, shiftCents, shiftRides, hail
     // the fare's rider's place in DriveCore.peopleInfo().looks (-1: none, or people without figures)
     case riderLook
+    // the cab gone into the bay (the web game's water-crash.mjs, as main.js step runs it): its phase
+    // (WaterPhase), whether the cab is hidden (1; the game hides it in the burst and flashes it
+    // after) and the crash's seconds
+    case water, cabHidden, waterAge
 
     public static var names: [String] { allCases.map { "\($0)" } }
 }
@@ -63,6 +67,13 @@ public enum RiderState: Int, CaseIterable {
     public var name: String { self == .walkingOff ? "walking-off" : "\(self)" }
     /// The cab stands for its rider: they are coming to it, getting in, or getting out.
     public var holdsCab: Bool { self == .approaching || self == .boarding || self == .exiting }
+}
+
+/// The cab driven into the bay, as the web game has it (waterfront/water-crash.mjs; the numbers are
+/// the frame's `water`): driving, the burst (the cab gone into the water: 1.05 s in which nothing
+/// moves and the game counts no tick), and put back ashore, the cab flashing three times.
+public enum WaterPhase: Int, CaseIterable {
+    case none, burst, ashore
 }
 
 /// Fields of a packed render pose, in the order of POSE_FIELDS in visionos/core/drive-core.mjs.
@@ -107,6 +118,12 @@ public struct DriveFrame: Equatable {
         let look = Int(self[.riderLook].rounded())
         return riderState == .none || look < 0 ? nil : look
     }
+    /// The cab gone into the bay (WaterPhase.none while it drives).
+    public var waterPhase: WaterPhase { WaterPhase(rawValue: Int(self[.water].rounded())) ?? WaterPhase.none }
+    /// The game does not draw the cab: in the burst, and off in each of the three flashes after.
+    public var cabHidden: Bool { self[.cabHidden] > 0.5 }
+    /// Seconds since the cab met the water (0 while it drives).
+    public var waterAge: Double { self[.waterAge] }
     /// The wallet: cents earned (below 0 in the hole) and rides paid, over every shift the device kept.
     public var shiftCents: Int { Int(self[.shiftCents].rounded()) }
     public var shiftRides: Int { Int(self[.shiftRides].rounded()) }
@@ -248,7 +265,9 @@ public enum ContactSound {
 /// kerbView (the neighbourhood's kerb cars stand at their kerbs again, with or without those on the
 /// race's course) and kerb (one of them the cab shoved: where it is now; KerbView reads both),
 /// kerbWhole (which of them are drawn whole now; KerbWholeView reads it), curbView (the chunks of
-/// the side streets' kerbs put up and taken down, by code; SideCurbView reads it).
+/// the side streets' kerbs put up and taken down, by code; SideCurbView reads it), water (the cab
+/// driven into the bay: where it met the water; a "sound" of kind splash comes with it, and a
+/// "recover" with `water` once the burst is over).
 /// The race: count (n of 3, its label and chime pitch), go,
 /// launch (kind bonus or wheelspin), boost, boost-empty, drift (level, kick), cell (cell, kind, units),
 /// near-miss, slipstream, rival-boost, rival-hit (key, speed, spun), lead (leader), caption (who, text, seconds),
@@ -297,6 +316,9 @@ public struct DriveEvent: Decodable, Equatable {
     public var behind: Bool?
     /// A "sound" event: the recorded clips to start.
     public var layers: [SoundLayer]?
+    /// A "recover" event: the cab put back ashore after it went into the bay (a "water" event is
+    /// the cab meeting the water: x, y, z where, and its heading).
+    public var water: Bool?
     /// A "knock" event (a bin, bench or rack the cab sent sliding; one a tick while it moves, the
     /// last with `rest`): its middle's height in the game's metres (x and z are beside it), how far
     /// it has tipped, radians, about the level axis (nx, nz), and whether it has come to rest.

@@ -2,7 +2,7 @@
 // rebuilt by the sim's own code (src/sim/world.ts buildWorld, src/sim/props.ts propIndex); the wall
 // index is the game's own, kept with its order (src/sim/boundary.ts wallsNear returns ascending
 // indices, and the export renumbers them in the same order). Pure: no three.js, no DOM.
-import { buildWorld } from '../../src/sim/world.ts';
+import { buildWorld, groundWater } from '../../src/sim/world.ts';
 import { propIndex } from '../../src/sim/props.ts';
 import { surveyPier41WaterTile } from '../../waterfront/pier41/water.mjs';
 import { replaceHydeClubsTile, clubSourceIds } from '../../waterfront/hyde-pier/clubs-site.mjs';
@@ -79,12 +79,16 @@ export function restoreWorld(slice) {
     return tile;
   });
   const world = buildWorld(tiles);
+  // (the shore near the course: boundary.ts buildShoreIndex's own segments and cells, renumbered in
+  // order; farther than SHORE_SEARCH_M from every shore, the ground's water mask, as
+  // waterfront/world.mjs loadWorld gives buildWalls; and the road corridors over water near it)
+  const shore = slice.walls.shore ?? null;
   world.walls = {
     segments: slice.walls.segments,
     cells: new Map(slice.walls.cells),
     gaps: 0,
-    corridors: [],
-    shore: null,
+    corridors: slice.walls.corridors ?? [],
+    shore: shore ? { segs: Float64Array.from(shore.segs), cells: new Map(shore.cells), farWater: (x, z) => groundWater(world, x, z) } : null,
   };
   world.props = slice.props;
   propIndex(world);

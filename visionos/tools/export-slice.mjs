@@ -24,6 +24,8 @@ import { COURSE, RESPAWN, HELP } from '../../waterfront/race/course.mjs';
 import { CAR } from '../../src/sim/car.ts';
 import { DT, SIM_VERSION } from '../../src/sim/contract.ts';
 import { meshGroundHeight, circleBlocked } from '../../src/sim/world.ts';
+import { SHORE_SEARCH_M } from '../../src/sim/boundary.ts';
+import { waterLevel } from '../../waterfront/water-crash.mjs';
 import { placeLandmark } from '../../src/render/landmarks.ts';
 import { CURB_HEIGHT, CURB_BASE_LIFT } from '../../waterfront/curbs.mjs';
 import { RECORDED } from '../../waterfront/car-sound.mjs';
@@ -186,6 +188,57 @@ async function southDeckRecord({ loaded, points, reach }) {
   sw.dispose?.();
   record.checked = { outM: out, points: checked, decked };
   return record;
+}
+
+/** boundary.ts buildShoreIndex: the numbers of one shore segment ([ax, az, bx, bz, nx, nz, nax, naz, nbx, nbz]). */
+const SHORE_STRIDE = 10;
+
+/**
+ * The shore near the course, for the water's edge (waterfront/water-crash.mjs waterLevel, which
+ * main.js asks where the cab's nose goes): the game's shore index (boundary.ts) cut to the
+ * segments within SHORE_SEARCH_M of anywhere the drive can put the cab or look for a dry place to
+ * put it back, renumbered in order, with the game's own cells; and the road corridors over water
+ * near it (boundary.ts inCorridor). Past SHORE_SEARCH_M from every shore the index asks the
+ * ground's water mask, which the slice's tiles carry.
+ */
+function shoreRecord(world, points, reach) {
+  const far = corridorDistance(points, reach + SHORE_SEARCH_M + 10);
+  const { shore, corridors } = world.walls, s = shore.segs, keep = new Map();
+  for (let i = 0; i < s.length / SHORE_STRIDE; i++) {
+    const o = i * SHORE_STRIDE;
+    if (lineDistance(far, [[s[o], s[o + 1]], [s[o + 2], s[o + 3]]]) <= reach + SHORE_SEARCH_M) keep.set(i, keep.size);
+  }
+  const segs = [...keep.keys()].flatMap((i) => Array.from(s.subarray(i * SHORE_STRIDE, (i + 1) * SHORE_STRIDE)));
+  const cells = [];
+  for (const [key, list] of shore.cells) {
+    const mapped = list.filter((k) => keep.has(k)).map((k) => keep.get(k));
+    if (mapped.length) cells.push([key, mapped]);
+  }
+  const near = corridors.filter((c) => rectDistance(points, c.minX, c.minZ, c.maxX, c.maxZ) <= reach)
+    .map((c) => ({ ...c, ring: Array.from(c.ring) }));
+  return { segs, cells, corridors: near };
+}
+
+/**
+ * The water's edge on the slice's world against the game's, at every point 2 m along and 0.5 m
+ * across out to `out` from the line: waterLevel with no decks over it (the decks are the core's
+ * and main.js's deckAt, held to the game's by visionos/tests/water.spec-node.mjs).
+ */
+function checkWater(world, sliceWorld, points, out) {
+  const none = () => null;
+  let checked = 0, wet = 0;
+  for (let i = 0; i + 1 < points.length; i++) {
+    const [ax, az] = points[i], [bx, bz] = points[i + 1];
+    const L = Math.hypot(bx - ax, bz - az) || 1, tx = (bx - ax) / L, tz = (bz - az) / L;
+    for (let t = 0; t < L; t += 2) for (let u = -out; u <= out; u += 0.5) {
+      const x = ax + tx * t - tz * u, z = az + tz * t + tx * u;
+      const want = waterLevel(world, x, z, none), got = waterLevel(sliceWorld, x, z, none);
+      checked++;
+      if (want !== null) wet++;
+      if (!Object.is(want, got)) throw Error(`the slice's water's edge gives ${got} at ${x.toFixed(2)}, ${z.toFixed(2)} where the game's gives ${want}`);
+    }
+  }
+  return { outM: out, points: checked, wet };
 }
 
 function sideCurbRecord({ loaded, markings, sliceRoads, junctions, part, points }) {
@@ -647,6 +700,7 @@ export async function exportSlice(id = 'embarcadero') {
     part: { format: SLICE_FORMAT, formatVersion: SLICE_FORMAT_VERSION, tiles, walls: { segments, cells }, props, roads: sliceRoads, markings: { junctions } } });
 
   const decks = await southDeckRecord({ loaded, points, reach: def.buffer });
+  const shore = shoreRecord(world, points, def.buffer);
 
   const race = openingRace(def, { roads, route, world, junctions: markings?.junctions ?? [] });
   const finish = race.finish;
@@ -695,7 +749,7 @@ export async function exportSlice(id = 'embarcadero') {
     race,
     itinerary: { edges: itinerary.edges, districts: itinerary.districts },
     tiles,
-    walls: { segments, cells },
+    walls: { segments, cells, shore: { segs: shore.segs, cells: shore.cells }, corridors: shore.corridors },
     props,
     roads: sliceRoads,
     parked,
@@ -715,6 +769,9 @@ export async function exportSlice(id = 'embarcadero') {
     // The game's credits (its menu's list and the pages that list links to), for the launcher.
     credits: gameCredits(),
   };
+  // (the water's edge, checked where the drive can take the cab: out to where it turns it back,
+  // its nose, and the farthest the game looks for a dry place to put it back, respawnNearWater's 26 m and dryCabPose's 4 m)
+  slice.walls.shore.checked = checkWater(world, restoreWorld(slice), points, Math.ceil(def.buffer * 0.7 + 3 + 26 + 5));
   // (the version is the content's own hash, so the app and the tests can tell two exports apart)
   slice.sliceVersion = sha256(json({ ...slice, source: { ...slice.source, commit: null } })).slice(0, 16);
   return slice;

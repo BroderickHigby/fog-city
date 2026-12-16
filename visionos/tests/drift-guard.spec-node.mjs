@@ -2273,3 +2273,76 @@ test('the aprons, pier floors, decks and platforms under the tyres are still mai
   inOrder(decks, [RING[0].replace('export ', ''), ...RING.slice(1)], 'decks.mjs (pointInRing)');
   assert.deepEqual(missed, [], 'lines of the game or of the core that have moved');
 });
+
+test('the cab still goes into the bay, bursts, is put back ashore, flashes and splashes as main.js, water-crash-view.js and street-audio.js have it', () => {
+  const main = read('waterfront/main.js'), view = read('waterfront/water-crash-view.js'), audio = read('waterfront/street-audio.js');
+  const voices = read('waterfront/contact-effects/voices.js'), core = read('visionos/core/drive-core.mjs');
+  const kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/WaterSplash.swift'), app = read('visionos/FogCityVision/Sources/DriveSession.swift');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- main.js: the decks over the water, the water's level, a dry place for the cab, and its step
+  inOrder(main, [
+    'const waterCrash=createWaterCrash(), drawWaterCrash=createWaterCrashView(scene);', 'function deckAt(x,z) {',
+    'return northPierHeight(x,z) ?? pierFloor(x,z) ?? westBluff.deckAt(x,z) ?? southWaterfront.deckHeight(x,z) ?? chinaBasin.deckHeight(x,z)',
+    '?? pier39.platformHeight(x,z) ?? wharfHeight(x,z) ?? harborGrade.model.deckAt(x,z);',
+    'const levelAt=(x,z)=>waterLevel(world,x,z,deckAt);', 'const clearSpawn=(x,z,heading)=>dryCabPose(world,ground,levelAt,nearbyObjects,x,z,heading);',
+  ], 'main.js (the water)');
+  inOrder(main, [
+    'function step() {', 'const safe=waterCrash.advance(DT);', 'if(safe)recoverCab(safe);', 'const crashPhase=waterCrash.info().phase;', "if(crashPhase==='burst')return;",
+    "if(crashPhase==='driving' && !walking.player) {", 'const entry=waterEntry(car,DT,levelAt);', 'if(entry) {',
+    'const spawn=respawnNearWater(entry,clearSpawn) ?? recoveryPose(car,roads,world,ground,nearbyObjects);', 'if(waterCrash.begin(entry,spawn)) {',
+    'streetAudio?.horn(false);', 'streetAudio?.waterBurst();', 'return;',
+  ], 'main.js (step)');
+  inOrder(main, ['const crash=waterCrash.info();', '(riding ? riding.view : cab).setVisible(crash.visible);', 'drawWaterCrash(crash);'], 'main.js (drawn)');
+  // -- the core: the same, less the decks that lie nowhere near this course (water.spec-node.mjs counts them)
+  inOrder(core, [
+    'const deckAt = (x, z) => pierFloor(x, z) ?? scottPierFloor(x, z) ?? southDeck?.(x, z) ?? platform?.(x, z) ?? wharfHeight(x, z);',
+    'const levelAt = harness || !world.walls?.shore ? () => null : (x, z) => waterLevel(world, x, z, deckAt);',
+    'const clearSpawn = (x, z, heading) => dryCabPose(world, ground, levelAt, around, x, z, heading);',
+    'const safe = waterCrash.advance(DT);', 'if (safe) putAshore(safe);', 'const phase = waterCrash.info().phase;', "if (phase === 'burst') return true;",
+    "if (phase !== 'driving') return false;", 'const entry = waterEntry(car, DT, levelAt);',
+    'const spawn = respawnNearWater(entry, clearSpawn) ?? recoveryPose(car, roads, world, ground, around);', 'if (!waterCrash.begin(entry, spawn)) return false;',
+  ], 'drive-core.mjs');
+  // -- the splash's sound: street-audio.js's waterBurst (the clip is voices.js's recipe as rendered: capture-contact-synth.mjs --check)
+  inOrder(audio, ["waterBurst() { if(audible()) voices.hit({kind:'splash',level:.76,speed:12},ctx.currentTime,{inCar}); },"], 'street-audio.js');
+  const gains = voices.slice(voices.indexOf('const KIND_GAIN'), voices.indexOf('};', voices.indexOf('const KIND_GAIN')));
+  assert.ok(gains.length > 20 && !/\bsplash\s*:/.test(gains), 'a splash has no level of its own in KIND_GAIN: the clip carries the other kinds\' level');
+  // -- the view, which the kit's WaterSplash mirrors number for number (and reference-splash.json holds to the view's own draw)
+  inOrder(view, [
+    'const root=new T.Group(), sphere=new T.IcosahedronGeometry(1,2);',
+    'const core=cloud(0xffdf73), stem=cloud(0xf57819);', 'const lobes=Array.from({length:10},(_,i)=>cloud(i%2?0xff9b28:0xfd5916));',
+    'const ring=new T.Mesh(new T.TorusGeometry(1,.029,8,64),new T.MeshBasicMaterial({color:0xbbeaff,transparent:true,depthWrite:false}));',
+    'ring.rotation.x=Math.PI/2;root.add(ring);', 'const hot=new T.Color(),smoke=new T.Color(0x594a48);',
+    'root.visible=Boolean(event) && age<1.98;', 'root.position.set(event.hit.x,event.hit.y+.16,event.hit.z);',
+    'const t=age, swell=1-Math.exp(-5*t),fade=Math.min(1,Math.max(0,(1.98-t)/.9));',
+    'ring.scale.setScalar(1+8.2*t);ring.material.opacity=Math.max(0,.88-t*.60);',
+    'core.position.y=1+1.2*t;core.scale.setScalar(.65+2.4*swell);core.material.opacity=Math.max(0,1-t/.85);',
+    'stem.position.y=1.3+1.5*t;stem.scale.set(.75+swell,1.1+1.85*t,.75+swell);stem.material.opacity=.88*fade;',
+    'const a=i*2.39996,r=(i<7?2.35:1.05)*swell;', 'mesh.position.set(Math.sin(a)*r,1.4+4.1*t+(i>=7?.65:0)+.3*Math.sin(i*2.1),Math.cos(a)*r);',
+    'mesh.scale.set(1.55*swell+.3,1.18*swell+.28,1.55*swell+.3);',
+    'mesh.material.color.copy(hot.setHex(i%2?0xffaa3e:0xff5d13)).lerp(smoke,Math.min(1,t*.87));', 'mesh.material.opacity=.95*fade;',
+  ], 'water-crash-view.js');
+  inOrder(kit, [
+    'public static let shownFor = 1.98', 'public static let lift = 0.16', 'public static let lobeCount = 10',
+    'let swell = 1 - exp(-5 * t), fade = min(1, max(0, (shownFor - t) / 0.9))',
+    'out.append(Part(position: SIMD3(0, 1 + 1.2 * t, 0), scale: SIMD3(repeating: 0.65 + 2.4 * swell),', 'color: coreColor, opacity: max(0, 1 - t / 0.85), ring: false))',
+    'out.append(Part(position: SIMD3(0, 1.3 + 1.5 * t, 0), scale: SIMD3(0.75 + swell, 1.1 + 1.85 * t, 0.75 + swell),', 'color: stemColor, opacity: 0.88 * fade, ring: false))',
+    'let cooled = min(1, t * 0.87)', 'let a = Double(i) * 2.39996, r = (i < 7 ? 2.35 : 1.05) * swell', 'let hot = i % 2 == 1 ? lobeOddColor : lobeEvenColor',
+    'let y = 1.4 + 4.1 * t + (i >= 7 ? 0.65 : 0) + 0.3 * sin(Double(i) * 2.1)', 'out.append(Part(position: SIMD3(sin(a) * r, y, cos(a) * r),',
+    'scale: SIMD3(1.55 * swell + 0.3, 1.18 * swell + 0.28, 1.55 * swell + 0.3),', 'color: hot + (smokeColor - hot) * cooled, opacity: 0.95 * fade, ring: false))',
+    'out.append(Part(position: .zero, scale: SIMD3(repeating: 1 + 8.2 * t), color: ringColor, opacity: max(0, 0.88 - t * 0.60), ring: true))',
+    'public static let coreColor = linear(0xffdf73)', 'public static let stemColor = linear(0xf57819)', 'public static let lobeEvenColor = linear(0xff5d13)',
+    'public static let lobeOddColor = linear(0xffaa3e)', 'public static let smokeColor = linear(0x594a48)', 'public static let ringColor = linear(0xbbeaff)',
+  ], 'WaterSplash.swift');
+  // -- the app hides the cab as main.js does (but for the flashes, with Dim Flashing Lights on)
+  inOrder(app, ['var hidden = frame.cabHidden', 'if hidden, frame.waterPhase == .ashore, Self.dimFlashingLights { hidden = false }'], 'DriveSession.swift');
+  assert.deepEqual(missed, [], 'lines of the game or of the core that have moved');
+});

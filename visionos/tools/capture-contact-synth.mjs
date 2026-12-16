@@ -1,11 +1,13 @@
-// The one strike the web game has no recording for, a street sign or a cone going over, which it
-// synthesises in Web Audio (waterfront/contact-effects/voices.js RECIPES.cone). JavaScriptCore has
-// no Web Audio, so the sound is taken from the game's own code in a browser rather than made
-// again here: createImpactVoices plays its 'cone' recipe into an OfflineAudioContext, once for each
-// step of the strike's speed the recipe hears (drive-core.mjs CONTACT_SYNTH), and what it renders
+// The sounds the web game has no recording for, which it synthesises in Web Audio
+// (waterfront/contact-effects/voices.js): a street sign or a cone going over (RECIPES.cone), and
+// the splash of the cab going into the bay (RECIPES.splash, main.js streetAudio.waterBurst).
+// JavaScriptCore has no Web Audio, so the sound is taken from the game's own code in a browser
+// rather than made again here: createImpactVoices plays the recipe into an OfflineAudioContext,
+// the knock once for each step of the strike's speed the recipe hears (drive-core.mjs
+// CONTACT_SYNTH), the splash once at the speed the game gives it (SPLASH), and what it renders
 // is kept as short WAV files, committed in visionos/FogCityVision/Resources/ContactSynth/ with a
 // record (contact-synth.json) of what they were made from. export-scene.mjs puts them among the
-// scene's contact sounds; a 'sound' event of the drive core names the one for its speed.
+// scene's contact sounds; a 'sound' event of the drive core names the one to play.
 //
 // As rendered: the voice at full level, inside the cab's muffling as the driver hears it (the
 // recordings are muffled the same way, capture-cabin-contact.mjs), its master at 1 (the app has no
@@ -19,7 +21,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { CONTACT_SYNTH, SYNTH_CLIPS } from '../core/drive-core.mjs';
+import { CONTACT_SYNTH, CONTACT_VOICE, SYNTH_CLIPS, RENDERED_CLIPS, SPLASH } from '../core/drive-core.mjs';
 
 const root = new URL('../../', import.meta.url);
 export const SYNTH_DIR = new URL('visionos/FogCityVision/Resources/ContactSynth/', root);
@@ -43,6 +45,7 @@ export function synthInputs() {
   return {
     [VOICES]: sha(read(VOICES)),
     steps: sha(JSON.stringify({ kind: CONTACT_SYNTH.kind, speed: CONTACT_SYNTH.speed, steps: CONTACT_SYNTH.steps, clips: SYNTH_CLIPS, rate: SAMPLE_RATE })),
+    splash: sha(JSON.stringify({ kind: SPLASH.kind, speed: SPLASH.speed, clip: SPLASH.clip })),
     ...Object.fromEntries(TOOLS.map((t) => [t, sha(read(t))])),
   };
 }
@@ -154,6 +157,24 @@ export async function captureContactSynth({ log = console.log } = {}) {
       clips[name] = { file: name + '.wav', step, speed, sha256: sha(file), bytes: file.length, rate: SAMPLE_RATE, ...Object.fromEntries(Object.entries(m).map(([k, v]) => [k, Number(v.toFixed(5))])) };
       log(`${name}: ${speed} m/s, ${m.seconds.toFixed(3)} s, peak ${m.peak.toFixed(3)}, rms ${m.rms.toFixed(4)}, knock ${Math.round(m.knockHz)} Hz, ${(100 * m.skitterShare).toFixed(1)}% of it the skitter`);
     }
+    // The splash of a cab going into the bay (main.js streetAudio.waterBurst: the voices' 'splash' at
+    // the speed it names), at the voice's full level as the game levels a splash: the kind has no gain
+    // of its own in voices.js KIND_GAIN, so the clip carries the voice's other-kind gain and a 'sound'
+    // event plays it at the event's level alone.
+    {
+      if (SPLASH.kind in CONTACT_VOICE.kindGain) throw new Error('a splash has a kind gain of its own now: the clip and the event would both carry it');
+      const got = await page.evaluate(pageRender, { kind: SPLASH.kind, speed: SPLASH.speed, rate: SAMPLE_RATE, ...RENDER });
+      let pcm = Buffer.from(got.pcm, 'base64');
+      let last = pcm.length / 2 - 1;
+      while (last > 0 && Math.abs(pcm.readInt16LE(2 * last)) < 4) last--;
+      pcm = pcm.subarray(0, 2 * Math.min(pcm.length / 2, last + 1 + Math.round(0.02 * SAMPLE_RATE)));
+      const file = wav(pcm), m = measure(samplesOf(file)), name = SPLASH.clip;
+      if (got.kind !== SPLASH.kind || got.started !== 1 || Object.keys(got.played).length || Math.abs(got.level - RENDER.level * CONTACT_VOICE.otherGain) > 1e-6) throw new Error(`${name}: not the game's synthesised voice alone (${JSON.stringify(got.played)})`);
+      if (got.clipped || got.apart > 1e-6 || !(m.peak > 0.05 && m.peak < 0.999 && m.seconds > 0.4 && m.seconds < 2)) throw new Error(`${name}: not a splash (${JSON.stringify({ ...m, clipped: got.clipped, apart: got.apart })})`);
+      files.set(name + '.wav', file);
+      clips[name] = { file: name + '.wav', kind: SPLASH.kind, speed: SPLASH.speed, sha256: sha(file), bytes: file.length, rate: SAMPLE_RATE, ...Object.fromEntries(Object.entries(m).map(([k, v]) => [k, Number(v.toFixed(5))])) };
+      log(`${name}: ${SPLASH.speed} m/s, ${m.seconds.toFixed(3)} s, peak ${m.peak.toFixed(3)}, rms ${m.rms.toFixed(4)}`);
+    }
     const record = {
       format: SYNTH_FORMAT, formatVersion: SYNTH_FORMAT_VERSION,
       inputs: synthInputs(),
@@ -191,7 +212,7 @@ export function contactSynthStale() {
   const now = synthInputs();
   const changed = Object.keys({ ...now, ...synth.record.inputs }).filter((k) => now[k] !== synth.record.inputs[k]);
   if (changed.length) return `changed since the capture: ${changed.join(', ')}`;
-  const missing = SYNTH_CLIPS.filter((clip) => !synth.files.has(clip));
+  const missing = RENDERED_CLIPS.filter((clip) => !synth.files.has(clip));
   return missing.length ? `no clip for ${missing.join(', ')}` : null;
 }
 
