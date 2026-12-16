@@ -498,7 +498,7 @@ test("the parked cars' models are the game's fleet at its middle and far tiers, 
   assert.ok(most > 20000 && most < 260000, `${most} triangles of parked cars at once`);
 });
 
-test("the traffic's cars are the game's fleet: each family's middle file with its wheels to turn and its paint to take a car's colour, and the far car of the parked fleet", async () => {
+test("the traffic's cars are the game's fleet: each family's close-up and middle files with their wheels to turn and their paint to take a car's colour, and the far car of the parked fleet", async () => {
   const { createDriveCore, TRAFFIC_VIEW, TRAFFIC_HEAD, TRAFFIC_LAMPS, POSE_FIELDS, DRIVE_WEATHER } = await import('../core/drive-core.mjs');
   const { PARKED_MODELS } = await import('../tools/export-scene.mjs');
   const { FLEET_TIER_FILES } = await import('../../waterfront/fleet-tiers.mjs');
@@ -512,39 +512,52 @@ test("the traffic's cars are the game's fleet: each family's middle file with it
   for (const [id, entry] of Object.entries(traffic.models)) {
     const model = streetModel(id);
     assert.ok(model, id);
-    // -- the middle tier: the family's own file, nodes kept
+    // -- the near and middle tiers: the family's own files, nodes kept (the near one only where the
+    // family has a close-up file, as the game's vehicleFamilyTiers draws the middle one there otherwise)
+    const nearSource = PARKED_MODELS.dir + id + FLEET_TIER_FILES[0];
+    if (existsSync(new URL(nearSource, root))) {
+      assert.ok(entry.near, `${id}: its close-up model`);
+      assert.equal(entry.near.source, nearSource);
+      assert.equal(entry.near.file, `traffic-${id}-near.fcm`);
+    } else assert.equal(entry.near, undefined, `${id} has no close-up file`);
     assert.equal(entry.mid.source, PARKED_MODELS.dir + id + FLEET_TIER_FILES[1]);
     assert.equal(entry.mid.file, `traffic-${id}.fcm`);
-    const mesh = readFCMesh(fresh.files.get(entry.mid.file));
-    files++;
-    const byName = new Map(mesh.header.nodes.map((n) => [n.name, n]));
-    // (the nodes the app finds by name are the only ones of that name; each wheel's rim and tyre share theirs)
-    for (const name of [...entry.mid.wheels.map((w) => w.node), ...entry.mid.paint.map((q) => q.node)]) assert.equal(mesh.header.nodes.filter((n) => n.name === name).length, 1, `${id}: one ${name}`);
-    assert.equal(entry.mid.triangles, mesh.header.nodes.reduce((t, n) => t + n.parts.reduce((k, p) => k + p.indexCount / 3, 0), 0));
-    // (the wheels: four nodes at their hubs, the front pair steering; the game turns each by speed over the model's wheel radius)
-    assert.deepEqual(entry.mid.wheels.map((w) => w.node).sort(), ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR']);
-    for (const w of entry.mid.wheels) {
-      const node = byName.get(w.node);
-      // (a hub: its rim and tyre are the nodes under it, so the whole wheel turns with it)
-      assert.ok(node && mesh.header.nodes.filter((n) => mesh.header.nodes[n.parent] === node && n.parts.length >= 1).length >= 2, w.node);
-      assert.equal(w.steer, w.node.startsWith('wheel_F'));
-      assert.ok(Math.abs(w.radius - model.wheelRadiusM) < 0.03, `${id} ${w.node}: hub ${w.radius} m up, the model's wheel radius ${model.wheelRadiusM}`);
-      assert.ok(Math.abs(node.matrix[13] - w.radius) < 1e-3);
+    for (const tier of [entry.near, entry.mid].filter(Boolean)) {
+      const mesh = readFCMesh(fresh.files.get(tier.file));
+      files++;
+      const byName = new Map(mesh.header.nodes.map((n) => [n.name, n]));
+      // (the nodes the app finds by name are the only ones of that name; each wheel's rim and tyre share theirs)
+      for (const name of [...tier.wheels.map((w) => w.node), ...tier.paint.map((q) => q.node)]) assert.equal(mesh.header.nodes.filter((n) => n.name === name).length, 1, `${id}: one ${name}`);
+      assert.equal(tier.triangles, mesh.header.nodes.reduce((t, n) => t + n.parts.reduce((k, p) => k + p.indexCount / 3, 0), 0));
+      // (the wheels: four nodes at their hubs, the front pair steering; the game turns each by speed over the model's wheel radius)
+      assert.deepEqual(tier.wheels.map((w) => w.node).sort(), ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR']);
+      for (const w of tier.wheels) {
+        const node = byName.get(w.node);
+        // (a hub: its rim and tyre are the nodes under it, so the whole wheel turns with it)
+        assert.ok(node && mesh.header.nodes.filter((n) => mesh.header.nodes[n.parent] === node && n.parts.length >= 1).length >= 2, w.node);
+        assert.equal(w.steer, w.node.startsWith('wheel_F'));
+        assert.ok(Math.abs(w.radius - model.wheelRadiusM) < 0.03, `${id} ${w.node}: hub ${w.radius} m up, the model's wheel radius ${model.wheelRadiusM}`);
+        assert.ok(Math.abs(node.matrix[13] - w.radius) < 1e-3);
+        // (and where the middle model's is: a car changing tier moves no wheel)
+        const mid = entry.mid.wheels.find((v) => v.node === w.node);
+        assert.ok(Math.abs(mid.radius - w.radius) < 0.01, `${tier.file} ${w.node}`);
+      }
+      // (the paint: every part of the fleet's `paint`, white under a car's own colour, with the game's paint finish)
+      const painted = [];
+      for (const n of mesh.header.nodes) n.parts.forEach((q, part) => { if (mesh.header.materials[q.material].name === 'paint') painted.push({ node: n.name, part }); });
+      assert.deepEqual(tier.paint, painted);
+      assert.ok(painted.length >= 1);
+      for (const m of mesh.header.materials.filter((it) => it.name === 'paint')) { assert.deepEqual(m.base, [1, 1, 1, 1]); assert.equal(m.clearcoatRoughness, 0.08); }
+      // (the stop lamps: every part of the fleet's `light_taillight`, a node of its own, dark in the file: the drive says when it glows)
+      const lenses = [];
+      for (const n of mesh.header.nodes) n.parts.forEach((q, part) => { if (mesh.header.materials[q.material].name.startsWith(TRAFFIC_LAMPS.material)) lenses.push({ node: n.name, part }); });
+      assert.deepEqual(tier.tail, lenses);
+      assert.ok(lenses.length >= 1, `${tier.file} has a stop lamp lens`);
+      for (const { node } of lenses) assert.equal(mesh.header.nodes.filter((n) => n.name === node).length, 1, `${tier.file}: one ${node}`);
+      for (const m of mesh.header.materials.filter((it) => it.name.startsWith(TRAFFIC_LAMPS.material))) assert.deepEqual(m.emissive, [0, 0, 0]);
     }
     assert.equal(info.cars.find((c) => c.model === id).wheelRadius, model.wheelRadiusM);
-    // (the paint: every part of the fleet's `paint`, white under a car's own colour, with the game's paint finish)
-    const painted = [];
-    for (const n of mesh.header.nodes) n.parts.forEach((q, part) => { if (mesh.header.materials[q.material].name === 'paint') painted.push({ node: n.name, part }); });
-    assert.deepEqual(entry.mid.paint, painted);
-    assert.ok(painted.length >= 1);
-    for (const m of mesh.header.materials.filter((it) => it.name === 'paint')) { assert.deepEqual(m.base, [1, 1, 1, 1]); assert.equal(m.clearcoatRoughness, 0.08); }
-    // (the stop lamps: every part of the fleet's `light_taillight`, a node of its own, dark in the file: the drive says when it glows)
-    const lenses = [];
-    for (const n of mesh.header.nodes) n.parts.forEach((q, part) => { if (mesh.header.materials[q.material].name.startsWith(TRAFFIC_LAMPS.material)) lenses.push({ node: n.name, part }); });
-    assert.deepEqual(entry.mid.tail, lenses);
-    assert.ok(lenses.length >= 1, `${id} has a stop lamp lens`);
-    for (const { node } of lenses) assert.equal(mesh.header.nodes.filter((n) => n.name === node).length, 1, `${id}: one ${node}`);
-    for (const m of mesh.header.materials.filter((it) => it.name.startsWith(TRAFFIC_LAMPS.material))) assert.deepEqual(m.emissive, [0, 0, 0]);
+    if (entry.near) assert.ok(entry.near.triangles > 20000 && entry.near.triangles < 35000, `${id}: ${entry.near.triangles} triangles close up`);
     // -- the far tier: the whole far car the parked fleet draws (its own middle car where the family has no far file)
     const far = PARKED_MODELS.sources(id).far;
     assert.equal(entry.far.source, far);
@@ -579,12 +592,13 @@ test("the traffic's cars are the game's fleet: each family's middle file with it
     if (tick % 30) continue;
     const poses = core.trafficPacked();
     let triangles = 0;
-    for (let k = 0; k < poses.length; k += width) triangles += traffic.models[info.cars[poses[k]].model][poses[k + 1] === 2 ? 'far' : 'mid'].triangles;
+    for (let k = 0; k < poses.length; k += width) { const m = traffic.models[info.cars[poses[k]].model]; triangles += (poses[k + 1] === 2 ? m.far : poses[k + 1] === 0 ? m.near ?? m.mid : m.mid).triangles; }
     if (triangles > most) { most = triangles; cars = poses.length / width; }
     if (frame.finished) break;
   }
   console.log(`# traffic: ${files} families' files; at most ${most} triangles at once (${cars} cars in sight)`);
-  assert.ok(most > 10000 && most < 90000, `${most} triangles of traffic at once`);
+  // (with the close-up models of the cars within 25 m: 95,024 at most on 16 Dec, 53,536 without)
+  assert.ok(most > 10000 && most < 150000, `${most} triangles of traffic at once`);
 });
 
 test("the work zone's cone is the game's model, standing on its foot", async () => {

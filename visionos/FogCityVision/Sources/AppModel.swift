@@ -104,6 +104,10 @@ final class AppModel {
     /// game draws them; -kerbWhole NO leaves every kerb car the light box car of the scenery, to
     /// compare what the models and the swapping cost on the headset.
     let kerbWhole = UserDefaults.standard.object(forKey: "kerbWhole") == nil || UserDefaults.standard.bool(forKey: "kerbWhole")
+    /// The traffic's cars within 25 m of the cab are drawn in the game's close-up models (about
+    /// 27,000 triangles a car, four times the middle model), as the web game draws them;
+    /// -nearCars NO draws the middle model there too, to compare what they cost on the headset.
+    let nearCars = UserDefaults.standard.object(forKey: "nearCars") == nil || UserDefaults.standard.bool(forKey: "nearCars")
     /// -cityDrawM 1500: draw the city's blocks within this many metres of the cab instead of the
     /// scene's own distance (scene.json city.drawM), to find what the headset holds at its frame rate.
     let cityDrawM: Double? = UserDefaults.standard.object(forKey: "cityDrawM") == nil ? nil : UserDefaults.standard.double(forKey: "cityDrawM")

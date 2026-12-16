@@ -1129,42 +1129,52 @@ export async function exportScene(id = 'embarcadero') {
   }
   // The moving traffic (the cars themselves are the core's: trafficInfo). The game draws each in
   // its family's tiers with the car's own paint (waterfront/traffic-view.js buildCar: fleetPaint in
-  // `v.paint`) and turns its wheels. Here the middle tier is the family's own file with its wheels
-  // kept as nodes, as the rivals' cars, its paint white under each car's colour; the far tier is
-  // the whole far car the parked fleet draws. The near files are left out, as for the parked cars.
-  // `tail`: the stop lamps' lenses, which the game lights while a car brakes or stands (buildCar:
-  // the meshes whose material's name starts `light_taillight`, in every tier that has them; the
-  // lightest far files have none). How bright is the drive's (trafficPacked).
+  // `v.paint`) and turns its wheels. Here the near and middle tiers are the family's own files with
+  // their wheels kept as nodes, as the rivals' cars, their paint white under each car's colour (the
+  // near file, the close-up model within 25 m, only where the family has one: family-models.js
+  // vehicleFamilyTiers draws the middle model there otherwise); the far tier is the whole far car
+  // the parked fleet draws. `tail`: the stop lamps' lenses, which the game lights while a car
+  // brakes or stands (buildCar: the meshes whose material's name starts `light_taillight`, in every
+  // tier that has them; the lightest far files have none). How bright is the drive's (trafficPacked).
   let trafficView = null;
   const moving = createDriveCore(slice, { traffic: true }).trafficInfo();
   if (moving) {
     const models = {};
-    for (const id of [...new Set(moving.cars.map((c) => c.model))].sort()) {
-      const sources = PARKED_MODELS.sources(id);
-      const model = await readModel(sources.mid, { keepNodes: true });
+    const keptTier = async (source, file) => {
+      const model = await readModel(source, { keepNodes: true });
       for (const m of model.materials) {
         if (m.name !== 'paint') continue;
         const map = m.mrTex != null ? new Texture() : null;
         const finish = fleetPaint(new MeshPhysicalMaterial({ roughness: m.roughness, metalness: m.metallic, roughnessMap: map, metalnessMap: map, clearcoat: m.clearcoat, clearcoatRoughness: m.clearcoatRoughness }));
         Object.assign(m, { base: [1, 1, 1, 1], roughness: round(finish.roughness, 4), metallic: round(finish.metalness, 4), clearcoatRoughness: round(finish.clearcoatRoughness, 4) });
       }
-      const file = `traffic-${id}.fcm`;
-      files.set(file, writeFCMesh({ ...model, meta: { kind: 'traffic', source: sources.mid } }));
+      files.set(file, writeFCMesh({ ...model, meta: { kind: 'traffic', source } }));
       const partsOf = (nodes, is) => nodes.flatMap((n) => n.parts.map((q, part) => (is(model.materials[q.material]?.name ?? '') ? { node: n.name, part } : null)).filter(Boolean));
-      const paintOf = (nodes) => partsOf(nodes, (name) => name === 'paint');
+      const tier = {
+        file, source, triangles: model.nodes.reduce((sum, n) => sum + n.parts.reduce((t, q) => t + q.indices.length / 3, 0), 0),
+        paint: partsOf(model.nodes, (name) => name === 'paint'),
+        tail: partsOf(model.nodes, (name) => name.startsWith(TRAFFIC_LAMPS.material)),
+        wheels: model.nodes.filter((n) => /^wheel_[FR][LR]$/.test(n.name)).map((n) => ({ node: n.name, radius: round(n.matrix[13], 4), steer: /^wheel_F/.test(n.name) })),
+      };
+      if (!tier.paint.length || tier.wheels.length !== 4) throw Error(`the traffic's ${source} has no paint or not four wheels`);
+      if (!tier.tail.length) throw Error(`the traffic's ${source} has no stop lamp lens`);
+      return tier;
+    };
+    for (const id of [...new Set(moving.cars.map((c) => c.model))].sort()) {
+      const sources = PARKED_MODELS.sources(id);
+      const near = PARKED_MODELS.dir + id + FLEET_TIER_FILES[0];
       const far = await wholeCar(sources.far);
       models[id] = {
-        mid: {
-          file, source: sources.mid, triangles: model.nodes.reduce((sum, n) => sum + n.parts.reduce((t, q) => t + q.indices.length / 3, 0), 0),
-          paint: paintOf(model.nodes),
-          tail: partsOf(model.nodes, (name) => name.startsWith(TRAFFIC_LAMPS.material)),
-          wheels: model.nodes.filter((n) => /^wheel_[FR][LR]$/.test(n.name)).map((n) => ({ node: n.name, radius: round(n.matrix[13], 4), steer: /^wheel_F/.test(n.name) })),
-        },
+        ...(existsSync(new URL(near, root)) ? { near: await keptTier(near, `traffic-${id}-near.fcm`) } : {}),
+        mid: await keptTier(sources.mid, `traffic-${id}.fcm`),
         far: { file: far.file, source: far.source, triangles: far.triangles, paint: far.paint.map((part) => ({ node: far.node, part })),
           tail: far.tail.map((part) => ({ node: far.node, part })), wheels: [] },
       };
-      if (!models[id].mid.paint.length || models[id].mid.wheels.length !== 4) throw Error(`the traffic's ${id} has no paint or not four wheels`);
-      if (!models[id].mid.tail.length) throw Error(`the traffic's ${id} has no stop lamp lens`);
+      // (the close-up model's wheels where the middle model's are: a tier swap moves no wheel)
+      if (models[id].near) for (const w of models[id].near.wheels) {
+        const m = models[id].mid.wheels.find((v) => v.node === w.node);
+        if (!m || Math.abs(m.radius - w.radius) > 0.01) throw Error(`the traffic's ${id}: the close-up model's ${w.node} is not the middle model's`);
+      }
     }
     trafficView = { cars: moving.cars.length, view: moving.view, models };
   }

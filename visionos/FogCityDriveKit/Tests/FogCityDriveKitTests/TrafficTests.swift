@@ -143,8 +143,20 @@ final class TrafficTests: XCTestCase {
         XCTAssertEqual(Set(scene.models.keys), Set(families.keys))
         for (family, model) in scene.models {
             XCTAssertEqual(model.mid.file, "traffic-\(family).fcm")
-            // (the game's close-up model is not carried: near and middle draw the middle file)
-            XCTAssertEqual(model.drawn(at: 0).file, model.mid.file)
+            // (the close-up model within 25 m where the family has one, as the game's vehicleFamilyTiers
+            // gives it: the five traffic families with a .lod0.glb; the other four draw the middle file)
+            let closeUp = ["cargo-van", "compact-hatch", "sedan", "short-pickup", "utility-suv"]
+            if closeUp.contains(family) {
+                let near = try XCTUnwrap(model.near, "\(family) has its close-up model")
+                XCTAssertEqual(near.file, "traffic-\(family)-near.fcm")
+                XCTAssertEqual(near.wheels.map(\.node).sorted(), ["wheel_FL", "wheel_FR", "wheel_RL", "wheel_RR"], family)
+                XCTAssertFalse(near.paint.isEmpty, family)
+                XCTAssertFalse((near.tail ?? []).isEmpty, "\(family)'s close-up model has a stop lamp lens")
+                XCTAssertTrue(near.triangles > 3 * model.mid.triangles, "\(family): \(near.triangles) against \(model.mid.triangles)")
+            } else {
+                XCTAssertNil(model.near, family)
+            }
+            XCTAssertEqual(model.drawn(at: 0).file, (model.near ?? model.mid).file)
             XCTAssertEqual(model.drawn(at: 1).file, model.mid.file)
             XCTAssertEqual(model.drawn(at: 2).file, model.far.file)
             XCTAssertEqual(model.mid.wheels.map(\.node).sorted(), ["wheel_FL", "wheel_FR", "wheel_RL", "wheel_RR"], family)
@@ -152,7 +164,7 @@ final class TrafficTests: XCTestCase {
             XCTAssertFalse(model.mid.paint.isEmpty, family)
             XCTAssertFalse(model.far.paint.isEmpty, family)
             XCTAssertFalse((model.mid.tail ?? []).isEmpty, "\(family) has a stop lamp lens")
-            for tier in [model.mid, model.far] {
+            for tier in model.tiers {
                 let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(tier.file))
                 // (the stop lamps' lenses: the parts of the game's `light_taillight`, dark in the file)
                 for spot in tier.tail ?? [] {

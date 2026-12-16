@@ -355,10 +355,14 @@ Only rendering, head tracking, comfort and native input live in Swift.
   model with its nodes kept (`traffic-<family>.fcm`, about 6,500 triangles), so that its four
   wheels turn by the way gone over the family's wheel radius and the front pair points with
   the steering, its paint white in the fleet's paint finish under each car's own colour (the
-  game's street colours, 19 in the 53 cars); and past 90 m the far model the parked cars
-  draw (under 900 triangles; the two vans without one keep the middle model). `TrafficCars`
-  makes a car's model the first time it comes into sight at that tier. At most 53,536
-  triangles of traffic are in sight at once on the assisted drive.
+  game's street colours, 19 in the 53 cars); within 25 m the family's close-up model in the
+  same way (`traffic-<family>-near.fcm`, 27,000 to 30,000 triangles, its wheels where the
+  middle model's are), for the five families that have one, the others keeping the middle
+  model there as the game's `vehicleFamilyTiers` does; and past 90 m the far model the parked
+  cars draw (under 900 triangles; the two vans without one keep the middle model).
+  `TrafficCars` makes a car's model the first time it comes into sight at that tier. At most
+  95,024 triangles of traffic are in sight at once on the assisted drive (53,536 with the
+  middle model close up: `-nearCars NO`).
   A car's stop lamps are lit as the game lights them: while it brakes (the traffic driver's
   own brake flag) or stands, as a driver holds a car on the foot brake, the glow rising in
   about a tenth of a second and fading in about three tenths as the game's filament does
@@ -380,9 +384,8 @@ Only rendering, head tracking, comfort and native input live in Swift.
   car, every street is lined with them), and for the 1.5 s after a put-back the player's car
   goes through other cars instead of being stood inside one. Not carried yet: the moulded
   pattern and hot centre the game's shader draws on a lit lens and the soft flare round it
-  (`taxi-lighting/lens.js`, `glow.js`; a lens here glows evenly), the headlights (a tenth lit
-  on a clear day in the game), and the close-up model within 25 m (the middle one is drawn, as
-  for the parked cars).
+  (`taxi-lighting/lens.js`, `glow.js`; a lens here glows evenly) and the headlights (a tenth lit
+  on a clear day in the game).
 - **People on the pavements.** The web game's promenade crowd (`waterfront/promenade/`): 606
   people on 17 pavements and plazas from the Ferry Building to the Marina, strolling, running
   (86 of them), walking dogs, talking, keeping the market's stalls. The game makes that crowd
@@ -605,7 +608,8 @@ without the game's moving traffic. `-people NO` leaves the pavements empty, and
 runs taxi shifts with the assisted driver instead of the race. `-kerbWhole NO` leaves the kerb cars nearest the cab as the
 scenery's box cars instead of whole car models. `-cityDrawM 1500` and
 `-sceneryDrawM 300` draw the city's blocks and the street scenery within that many metres of the
-cab instead of the exports' own 2,500 m and 450 m. `-skyRadius 900` draws the sky's dome that many
+cab instead of the exports' own 2,500 m and 450 m. `-nearCars NO` draws the traffic's middle
+model within 25 m too instead of its close-up one. `-skyRadius 900` draws the sky's dome that many
 metres round the cab instead of 9 km (the unattended simulator run launches a second time with it,
 to tell whether the far dome is cut off).
 
@@ -1155,8 +1159,10 @@ The cloud cannot measure or judge these:
 8. **Traffic**: what a tick costs with the game's traffic stepped round the cab (on the hosted
    Intel Macs without a JIT it goes from about 1.5 to 4 or 5 ms, and a race tick with three
    rivals from about 9 to 11 ms; `-traffic NO` is the comparison); a hitch when a car first
-   comes into sight or first comes within 90 m (its model is made then); the cars' paint,
-   wheels and size beside the cab at a red light; whether cars seen moving between ticks look
+   comes into sight, first comes within 90 m or first comes within 25 m (its model is made
+   then); what the close-up models of the cars within 25 m cost against the frame
+   (`-nearCars NO` is the comparison) and how they look beside the cab at a red light: paint,
+   wheels, size, and no jump as a car changes model at 25 m; whether cars seen moving between ticks look
    smooth; the stop lamps: whether a lit lens reads as a brake light in the afternoon sun (it
    glows evenly at the game's 2.2, with no flare round it), on the car ahead as it slows and
    on the queue at a red light, whether the steps of its rise and fall show, and any hitch
@@ -1390,7 +1396,7 @@ through them, where the web game knocks them about like the bins; so are the fur
 two seats at Pier 17 and three bike racks at Pier 19, 28 m and 15 m from the route's line on
 the piers' aprons: every other piece of that kit, its planters, cabinets and bus shelter among
 them, stands on Marina Boulevard past this course's finish; hydrants and bike-share docks are
-in no car's way in the web game either), the traffic's close-up models and the lens pattern and flare of its lamps, the
+in no car's way in the web game either), the lens pattern and flare of the traffic's lamps, the
 cars the game stands in car parks, the kerb cars' lighter far form and the close-up glass and
 lamps of those drawn whole,
 the driver seated in one of the Marina's two show cars, people (a shoved parked car stops

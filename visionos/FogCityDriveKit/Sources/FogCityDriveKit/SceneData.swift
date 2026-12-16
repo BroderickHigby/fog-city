@@ -295,10 +295,10 @@ public struct SceneManifest: Decodable {
         public var models: [String: Model]
     }
     /// The moving traffic's models (export-scene.mjs): for each of the game's car families in the
-    /// traffic, the family's middle model with its nodes kept, so that its wheels turn and its
-    /// paint parts take each car's colour, and the far model the parked fleet draws. As for the
-    /// parked cars, the game's close-up model is not carried. `tail`: the stop lamps' lenses,
-    /// which the game lights while a car brakes or stands (TrafficCar.lamp says how brightly).
+    /// traffic, the family's close-up model (where it has one) and middle model with their nodes
+    /// kept, so that the wheels turn and the paint parts take each car's colour, and the far model
+    /// the parked fleet draws. `tail`: the stop lamps' lenses, which the game lights while a car
+    /// brakes or stands (TrafficCar.lamp says how brightly).
     public struct Traffic: Decodable {
         /// A part that is paint: the node's name in the file, and the part's place in that node.
         public struct Paint: Decodable, Equatable {
@@ -317,10 +317,15 @@ public struct SceneManifest: Decodable {
             public var wheels: [Cab.Wheel]
         }
         public struct Model: Decodable {
+            /// The close-up model, drawn within 25 m, where the family has one (the game's
+            /// family-models.js vehicleFamilyTiers draws the middle model there otherwise).
+            public var near: Tier?
             public var mid: Tier
             public var far: Tier
             /// The model for a car at a distance tier (TrafficCar.tier: 0 near, 1 middle, 2 far).
-            public func drawn(at tier: Int) -> Tier { tier >= 2 ? far : mid }
+            public func drawn(at tier: Int) -> Tier { tier >= 2 ? far : tier <= 0 ? (near ?? mid) : mid }
+            /// Every tier's model the scene has, the close-up one first where there is one.
+            public var tiers: [Tier] { [near, mid, far].compactMap { $0 } }
         }
         /// How many cars the drive core's traffic has on this scene's slice.
         public var cars: Int

@@ -77,7 +77,7 @@ final class TrafficCars {
                 say("no model for the traffic's \(family)")
                 continue
             }
-            for tier in [model.mid, model.far] where prototypes[tier.file] == nil {
+            for tier in model.tiers where prototypes[tier.file] == nil {
                 do {
                     let file = try FCMeshFile(contentsOf: dir.appendingPathComponent(tier.file))
                     let tree = try builder.entity(for: file, name: tier.file)

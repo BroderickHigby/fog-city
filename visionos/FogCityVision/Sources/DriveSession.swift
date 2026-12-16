@@ -338,8 +338,10 @@ final class DriveSession {
             }
             // The street's moving traffic: the drive lists its cars, the scene has each family's
             // models. Every frame says which are in sight and where.
-            if let scene = manifest.traffic, let listed = runner.sync({ $0.core.traffic() }), let info = listed {
+            if var scene = manifest.traffic, let listed = runner.sync({ $0.core.traffic() }), let info = listed {
                 if info.cars.count == scene.cars {
+                    // (-nearCars NO: the middle model within 25 m too)
+                    if !model.nearCars { for family in Array(scene.models.keys) { scene.models[family]?.near = nil } }
                     let cars = TrafficCars(info: info, scene: scene, dir: dir) { [weak self] entity in self?.lightFromSky(entity) }
                     world.addChild(cars.root)
                     traffic = cars
