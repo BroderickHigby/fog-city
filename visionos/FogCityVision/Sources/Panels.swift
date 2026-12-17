@@ -170,8 +170,13 @@ struct HUDView: View {
                 RaceStatus(race: race, ghostLook: model.ghostLine)
             } else if let fare = model.hud.fare {
                 FareStatus(fare: fare, run: model.hud.fareRun?.panel)
-            } else if let guide = model.hud.guide {
-                Text(guide).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(3)
+            }
+            // Bay FM's caption while the host is on air, as the game shows it (grid.js: the place, then the line)
+            if let guide = model.hud.guide {
+                VStack(spacing: 2) {
+                    Text(guide.title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(guide.text).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(3)
+                }
             }
         }
         .padding(.horizontal, 26).padding(.vertical, 14)

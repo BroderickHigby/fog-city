@@ -33,8 +33,9 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   `facadeGrid()` window layout), the landmark models at the game's placements, the game's taxi
   (the four-seat crossover, `cab-cross-open.glb`) with its rig (steering wheel, wheels, the
   rider's rear door, the driver's eyes where the game's seated driver has them), the clear-weather sun, water
-  and sky (`ios/FogCity/Assets/MarinaSky.png`, read by reference), Bay FM's playlist and guide
-  clips, and the props grounded with the game's `meshGroundHeight`. Output goes to
+  and sky (`ios/FogCity/Assets/MarinaSky.png`, read by reference), Bay FM's playlist and its
+  host's lines (each recording put through the game's radio tone, below), and the props grounded
+  with the game's `meshGroundHeight`. Output goes to
   `FogCityVision/Resources/Scene/embarcadero/` (about 160 MB, not committed; `scene.json` with
   its `sceneVersion` hash is).
 - **The road under the tyres.** The game does not draw its tiles as built: as a tile loads it
@@ -178,7 +179,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
 | `core/` | glue over the game's modules, the bridge, the bundle entry |
 | `tools/` | exporters: slice, bundle, scene (`fcmesh.mjs` is the mesh file format, `fcskin.mjs` a seated body's skin), the street scenery captured from the running web game, the reference drive and reference race for Swift, a desk preview (`--race` draws the grid, the bottles and the gate) |
 | `tests/` | Node checks (below) |
-| `FogCityDriveKit/` | Swift package: JavaScriptCore bridge, fixed-step clock, cockpit rig (steady horizon, recenter, Reduce Motion), comfort vignette, controls, the drive loop (pause, finish, restart, recoveries, guide cues, dashboard) in a game half and a display half, the runner that ticks the game on its own thread, scene and mesh readers, RealityKit mesh builder. Builds and tests on a Mac. |
+| `FogCityDriveKit/` | Swift package: JavaScriptCore bridge, fixed-step clock, cockpit rig (steady horizon, recenter, Reduce Motion), comfort vignette, controls, the drive loop (pause, finish, restart, recoveries, Bay FM's host, dashboard) in a game half and a display half, the runner that ticks the game on its own thread, scene and mesh readers, RealityKit mesh builder. Builds and tests on a Mac. |
 | `FogCityVision/` | the visionOS app: launcher window, full immersive space, dashboard and pause panels, game controller and keyboard input, ARKit head pose, audio. `project.yml` is its XcodeGen spec. |
 
 ## The drive
@@ -292,7 +293,9 @@ Only rendering, head tracking, comfort and native input live in Swift.
 - **Pause and exit.** Pause card with Resume, Drive again (New shift in a shift), Recenter and
   End drive; the Digital Crown also leaves the immersive space.
 - **Sound.** The electric taxi's soft hum and tyre noise from the game's own powertrain mix,
-  Bay FM's playlist through a light car-radio filter, and the guide's landmark lines.
+  Bay FM's playlist at the game's level (no filter: the game's music plays straight), and its
+  host's landmark lines through the game's car-radio tone, as the game's own radio host times
+  them (below).
 - **What the cab strikes.** The web game's own recordings (`public/audio`: a tyre tapping,
   climbing or dropping off a kerb, the suspension's clunk, a bumper's knock, sheet metal
   folding, the full crash, glass, the floor scraping on stone). Each tick the core hears the
@@ -831,6 +834,37 @@ Only rendering, head tracking, comfort and native input live in Swift.
   `vision-1`, `vision-2`, ..., so a new device's first three fares are all "Founder on a call",
   by the game's own rule. At the guided 30 mph pace, with its stops for lights and people, the
   fare clocks often run late, as they would for any driver that slow.
+- **Bay FM's host.** In the web game Bay FM's host is the city guide: as the cab drives, one
+  true fact about the nearest place it has not told yet, in one of two recorded voices (Ray or
+  Mack, `waterfront/bay-fm/guide-lines.json`, 88 places and 15 station lines); a station line
+  fills a long stretch with no sight; and the game's one voice budget (`voice-budget.mjs`, the
+  owner's rule of 2026-11-28) lets at most one line be spoken every 90 s. With the music on,
+  a line waits for the song's first bars and never runs into its last 3 s, and the music dips
+  under the line and comes back after it. The host keeps quiet through a race's countdown and
+  its first 7 s (`race/index.js` `launching`). Turning the host's voice off fades the line out
+  in 0.6 s; muting the sound, turning the music off or changing the host cuts it. The core runs
+  the game's `radio-host.mjs`, `city-guide.mjs` and `voice-budget.mjs` as they are, with the glue
+  of `radio.js`, `grid.js` and `main.js` mirrored (`core/bay-fm.mjs`), on a stand-in audio graph
+  that plays nothing and remembers what the host asks of it: the music's level and the voice's
+  (each set now, or aimed at with a time constant, as Web Audio's `setTargetAtTime`), a line's
+  recording started at a time, stopped or played out. The bridge's `bayFm` takes the app's
+  choices (voice, music, muted, away), the music player's place in its song and the chosen host
+  once a display frame, and gives those asks and the line on air with its caption ("BAY FM ·
+  FERRY BUILDING", then the line, as `grid.js` shows it). The radio's clock stands while the
+  drive is paused, as a suspended audio context's does, and nothing new starts then. The app
+  (`DriveAudio.playRadio`) plays the asks on its own engine: the levels as Web Audio would run
+  them (`BayFm.Level`), a line from the radio-clock time it was started at. The host's lines are
+  the game's recordings put through the game's car-radio tone (`radio-tone.mjs`: a 170 to 4,200
+  Hz band, a little presence, a compressor and soft saturation, no static) by
+  `tools/capture-bay-fm-host.mjs` in Chromium's Web Audio, for the 30 lines this course can use
+  from each host (its 15 places and the 15 station lines), and written as AAC (6.5 MB,
+  committed under `Resources/BayFmHost`); the scene exporter copies them into the scene with how
+  long the game's audio decodes each to be. The music is no longer filtered (the app had put a
+  car-radio colour on it; the game puts its tone on the host only). Not carried: the browser's
+  own voice for a line with no recording (the game uses it only with `?robotVoice=1`; every
+  line this course uses is recorded for both hosts), the music joining a song in progress after
+  it was turned off (`bay-fm/live.mjs`), and street reactions (the game has no recordings of
+  them).
 - **The race's own effects.** In the web game a race shows its own smoke, rubber, sparks and
   flames (`waterfront/race/fx.js`, stepped once a frame by `race/index.js`): a drifting car (the
   player's, Dax's and, while Dax races, the others') trails billows of tyre smoke from its rear
@@ -1192,6 +1226,7 @@ node visionos/tools/export-reference.mjs      # re-record the reference drives, 
 node visionos/tools/capture-race-art.mjs      # re-capture the bottle's atlas, the finish banner, the arrows and the name tags after the game's drawing code changes (headless Chromium, a few seconds)
 node visionos/tools/capture-contact-synth.mjs # re-render the sign's knock after the game's voices.js changes (headless Chromium, 2 s)
 node visionos/tools/capture-cabin-contact.mjs # re-render the kerb and crash recordings as heard in the cab after voices.js or a recording changes (headless Chromium, 3 s)
+node visionos/tools/capture-bay-fm-host.mjs # re-render Bay FM's host lines through the game's radio tone after radio-tone.mjs, guide-lines.json or a recording changes (headless Chromium and ffmpeg, 30 s)
 node visionos/tools/capture-game-cabs.mjs     # re-capture Moss's hard-top taxi and Dax's Riptide Spider after the game's cab models, vehicle.js's cab lines or SPORTS_RIDES, taxi-lighting or cab-glass.js change (headless Chromium, 20 s)
 node visionos/tools/capture-door-sounds.mjs   # re-render the taxi door's unlatch and shut after the game's street-audio.js or its door clip changes (headless Chromium, 2 s)
 node visionos/tools/capture-footsteps.mjs     # re-render the walkers' 24 footstep sounds after the game's street-audio.js, footsteps.mjs or its step clips change (headless Chromium, a few seconds)
@@ -1691,6 +1726,20 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     sparks' streaks and the flames' parts; and the pictures, the ring, and the loop handing a
     reading a tick. The drift guard pins fx.js's lines the core mirrors, race/index.js's calls and
     main.js's surface rule.
+  - Bay FM's host (`bay-fm.spec-node.mjs`, 5 tests): the game's own `radio.js`
+    (`createCabRadio`, loaded through vite as the game's build loads it, with `grid.js`'s voice
+    budget) on the same stand-in audio as the core, fed the core's car every frame of the
+    representative drive and the same choices (the host's voice off mid-line, a 5 s pause, the
+    other host, music under the host, the sound muted mid-line): what each asks of the audio,
+    frame by frame, the lines put on air and taken off and the general lines' place kept on the
+    device are the same (3 lines: the Ferry Building, Coit Tower, a station ident). A race holds
+    the host until 7 s after Go, then the start's own place is told; with the music on a line waits
+    for the song's first 0.65 s and never runs into its last 3 s; a line with no recording is a
+    caption for its spoken length; voice off fades a line, mute and the app away cut it, and
+    nothing starts while they last. The kit's `BayFmTests` replay the drive's radio in
+    JavaScriptCore against Node's answers (`reference-bay-fm.json`) and hold `BayFm.Level` to Web
+    Audio's rules; the drift guard pins grid.js's budget and caption, main.js's update and mute
+    and race/index.js's `launching`.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -1706,7 +1755,9 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   display frames run the game's 60 Hz tick, looking around never changes a frame, the horizon
   stays level (with and without Reduce Motion), recenter, pause and resume without a catch-up
   burst, recoveries behind a fade, the whole assisted drive to the finish and the unattended
-  restart, Bay FM guide lines once each and 20 s apart, and the dashboard's text. The race
+  restart, Bay FM's host (the Ferry Building's line at once, the music ducked under it and back,
+  no second line within the game's 90 s, a restart that does not tell a place again), and the
+  dashboard's text. The race
   tests replay the reference race in Apple's JavaScriptCore against Node's frames, run the
   loop through a whole unattended race (count labels, places, NOS meter, banner, result,
   the next race), hold the car through the count under a floored controller, switch between
@@ -2322,7 +2373,9 @@ The cloud cannot measure or judge these:
    the Digital Crown exit, pause from the controller's Menu button. The horn (a controller's
    A, a keyboard's H, the panel's Horn, held): heard from the cab's nose at the game's level
    against the hum, and the few people standing near the cab turning to look.
-7. **Audio**: hum and tyre level against Bay FM, spatial placement, guide ducking. The kerb
+7. **Audio**: hum and tyre level against Bay FM, spatial placement, the host's lines through
+   the game's radio tone (they should sound like a car radio, the music unfiltered) and the
+   music dipping under them and back; turning the host's voice off mid-line should fade it. The kerb
    and crash recordings have never been heard from the app: their level against the hum
    (`-contactGainDb`; the web game lifts its impacts 2.2 times into a limiter, the app plays
    them as its plans set them), that RealityKit plays them from the wheel or bumper that

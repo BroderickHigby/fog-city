@@ -3633,3 +3633,23 @@ test('the race\'s smoke, rubber, sparks and flames are still made as race/fx.js 
     'const input = race.fxInput(car), view = { position: { x: car.x, z: car.z } };', 'raceFx.update(DT, input, view);'], 'drive-core.mjs');
   assert.deepEqual(missed, [], 'lines of the game that have moved');
 });
+
+test('Bay FM\'s host is still made, updated, held and cut short as grid.js, main.js and race/index.js have it', () => {
+  // (visionos/tests/bay-fm.spec-node.mjs runs radio.js itself beside the core: these are the lines around it)
+  const grid = read('waterfront/menu-starts/grid.js');
+  assert.ok(grid.includes('const voiceBudget = createVoiceBudget({ clock: () => audioContext.currentTime });'), 'one voice budget on the audio clock');
+  assert.ok(grid.includes("const radio = createCabRadio(audioContext, bus, showRadio, line => {"), 'the radio made with captions from its lines');
+  assert.ok(grid.includes("if (line) caption.replaceChildren(Object.assign(document.createElement('small'), {textContent: line.place ? 'BAY FM · '+line.place.toUpperCase() : 'BAY FM'}), line.text);"), 'the caption: the place, then the line');
+  assert.ok(grid.includes("}, () => isMuted(), voiceBudget, { musicByDefault: opening, startMuted: params.get('mute') === '1' });"), 'muted sound silences the host');
+  assert.ok(main.includes("if (mode !== 'intro' && !race.launching()) radio?.update({x:car.x, z:car.z, driving:mode !== 'flight' && !walking.player, weather});"), 'updated every frame but at a race\'s start');
+  assert.ok(main.includes('if (muted) { radio?.cancelBreak(); streetAudio?.silenceSpeech(); }'), 'the sound muted cuts the line on air');
+  const race = read('waterfront/race/index.js');
+  assert.ok(race.includes("launching: () => Boolean(course.opening) && (state.phase === 'countdown' || (state.phase === 'racing' && state.tick - state.startTick < HZ * 7)),"), 'a race\'s start: the countdown and seven seconds after Go');
+  const session = readFileSync(new URL('../core/race-session.mjs', import.meta.url), 'utf8');
+  assert.ok(session.includes("launching: () => Boolean(course.opening) && (state.phase === 'countdown' || (state.phase === 'racing' && state.tick - state.startTick < HZ * 7)),"), 'the core\'s race says the same');
+  const radio = read('waterfront/radio.js');
+  assert.ok(radio.includes('gain.gain.value = .55;'), 'the music\'s level (core/bay-fm.mjs BAY_FM.musicLevel)');
+  assert.ok(radio.includes("try { generalCursor = Number(globalThis.localStorage.getItem('bayFmGuideCursor')) || 0; } catch { /* Storage is optional. */ }"), 'the general rotation read from the device');
+  assert.ok(radio.includes('    () => hostOn && !blocked && !isMuted() && !document.hidden && !budget?.onFoot,'), 'when the host may speak');
+  assert.ok(radio.includes("if (document.hidden) { host.cancel(); player.pause(); } else play();"), 'the page hidden cuts the line');
+});

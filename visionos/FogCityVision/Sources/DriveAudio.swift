@@ -3,8 +3,11 @@ import FogCityDriveKit
 
 /// The cab's sound: the taxi's soft electric drive hum and tyre bed as the web game plays it
 /// (waterfront/drive-sound.mjs, its levels computed by the game's code in the drive core each
-/// tick), Bay FM through a light car-radio filter, the city guide's line for each place, and the
-/// race's start chimes (the game's own notes, rendered by its code in the drive core).
+/// tick), Bay FM's music and its host as the game's radio plays them (waterfront/radio.js: the
+/// music straight to the mix at its own level; the host's lines, already through the game's
+/// car-radio tone, started, stopped, faded and ducked under as the game's own radio host asks, in
+/// the drive core), and the race's start chimes (the game's own notes, rendered by its code in the
+/// drive core).
 @MainActor
 final class DriveAudio {
     /// Shared with the render thread: target hum Hz, tone gain, tyre gain, tyre cutoff, tone cutoff, master.
@@ -15,12 +18,25 @@ final class DriveAudio {
     private let chime = AVAudioPlayerNode()
     private var chimeFormat: AVAudioFormat?
     private var chimes: [Int: AVAudioPCMBuffer] = [:]
-    private let radioFilter = AVAudioUnitEQ(numberOfBands: 2)
     private var hum: AVAudioSourceNode?
     private let tracks: [URL]
     private var track = 0
     private var musicOn = false
     private var voicePlaying = false
+    /// Bay FM as the game's radio host runs it: its clock (the radio's, which stands still while the
+    /// drive is paused), the music's gain and the host's (Web Audio params as the host sets them),
+    /// the line on air (the host's source number) and when it is to stop.
+    private var radioClock: Double = 0
+    private var radioPaused = false
+    private var musicLevel = BayFm.Level(0.55)
+    private var voiceLevel = BayFm.Level(1)
+    private var lineSource: Int?
+    private var lineStopAt: Double?
+    /// The music's place: seconds the player has played when the current song began, and the song's length.
+    private var songBegan: Double = 0
+    private var songLength: Double = 0
+    private var songsQueued: Double = 0
+    private var songQueued = false
     private(set) var started = false
 
     init(chord: [(ratio: Double, level: Double)], tracks: [URL]) {
@@ -38,18 +54,11 @@ final class DriveAudio {
         hum = node
         engine.attach(node)
         engine.connect(node, to: engine.mainMixerNode, format: mono)
-        // light car-radio colour: no deep bass, soft top (the owner: a light effect, never heavy static)
-        radioFilter.bands[0].filterType = .highPass
-        radioFilter.bands[0].frequency = 160
-        radioFilter.bands[0].bypass = false
-        radioFilter.bands[1].filterType = .lowPass
-        radioFilter.bands[1].frequency = 6_500
-        radioFilter.bands[1].bypass = false
+        // (radio.js: the music straight to the mix, `gain.gain.value = .55`; the car-radio tone the owner
+        // asked for is the host's, radio-tone.mjs, and is in the host's recordings already)
         engine.attach(music)
-        engine.attach(radioFilter)
         engine.attach(voice)
-        engine.connect(music, to: radioFilter, format: nil)
-        engine.connect(radioFilter, to: engine.mainMixerNode, format: nil)
+        engine.connect(music, to: engine.mainMixerNode, format: nil)
         engine.connect(voice, to: engine.mainMixerNode, format: nil)
         engine.attach(chime)
         engine.connect(chime, to: engine.mainMixerNode, format: mono)
@@ -99,13 +108,9 @@ final class DriveAudio {
         started = false
     }
 
-    /// Paused: the hum fades out; music and voice hold.
+    /// Held (paused, or a race held in its count): the hum fades out.
     func setPaused(_ paused: Bool) {
         params[5] = paused ? 0 : 1
-        if paused { music.pause(); voice.pause() } else {
-            if musicOn { music.play() }
-            if voicePlaying { voice.play() }
-        }
     }
 
     func update(frame: DriveFrame) {
@@ -120,8 +125,8 @@ final class DriveAudio {
         guard started, on != musicOn else { return }
         musicOn = on
         if on, !tracks.isEmpty {
-            if !music.isPlaying { scheduleNext() }
-            music.play()
+            if !songQueued { scheduleNext() }
+            if !radioPaused { music.play() }
         } else {
             music.pause()
         }
@@ -130,29 +135,95 @@ final class DriveAudio {
     private func scheduleNext() {
         guard !tracks.isEmpty, let file = try? AVAudioFile(forReading: tracks[track % tracks.count]) else { return }
         track += 1
+        let length = Double(file.length) / file.processingFormat.sampleRate
+        songBegan = songsQueued
+        songLength = length
+        songsQueued += length
+        songQueued = true
         music.scheduleFile(file, at: nil, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.musicOn else { return }
+                guard let self else { return }
+                self.songQueued = false
+                guard self.musicOn else { return }
                 self.scheduleNext()
             }
         }
     }
 
-    /// The city guide's line (Bay FM's host) for a place; the music dips under it.
-    func playGuide(_ url: URL) {
-        guard started, !voicePlaying, let file = try? AVAudioFile(forReading: url) else { return }
-        voicePlaying = true
-        music.volume = 0.2
-        voice.scheduleFile(file, at: nil, completionCallbackType: .dataPlayedBack) { [weak self] _ in
-            Task { @MainActor in
-                self?.voicePlaying = false
-                self?.music.volume = 0.55
-            }
+    /// Bay FM as the app has it, for the game's radio host: the choices, and the music's player (is
+    /// it playing, its place in the song and the song's length, as radio-host.mjs reads its player).
+    func radio(voice: Bool, music on: Bool, host: String) -> BayFm.Radio {
+        var radio = BayFm.Radio()
+        radio.voice = voice
+        radio.music = on
+        radio.host = host
+        if started, musicOn, !radioPaused, music.isPlaying, let now = music.lastRenderTime, let played = music.playerTime(forNodeTime: now), played.sampleRate > 0 {
+            radio.playing = true
+            radio.at = max(0, Double(played.sampleTime) / played.sampleRate - songBegan)
+            radio.length = songLength
         }
-        voice.play()
+        return radio
     }
 
-    var isVoicePlaying: Bool { voicePlaying }
+    /// One frame of Bay FM's host (DriveLoop.Output.radio): its calls played as its Web Audio graph
+    /// would play them, on the radio's clock (which runs while `running`: the drive not paused; the
+    /// music and the line hold while it stands). `file` names a line's recording.
+    func playRadio(_ frame: BayFm.Frame?, running: Bool, dt: Double, file: (BayFm.Call.Clip) -> URL?) {
+        if running { radioClock += dt }
+        if let frame {
+            radioClock = frame.clock
+            for call in frame.calls {
+                switch (call.node, call.call) {
+                case ("music", _): musicLevel.apply(call)
+                case ("voice", _): voiceLevel.apply(call)
+                case ("source", "start"): startLine(call, url: call.clip.flatMap(file))
+                case ("source", "stop"): if call.source == lineSource { lineStopAt = min(lineStopAt ?? .infinity, call.at) }
+                default: break
+                }
+            }
+        }
+        if let stop = lineStopAt, radioClock >= stop {
+            voice.stop()
+            voicePlaying = false
+            lineSource = nil
+            lineStopAt = nil
+        }
+        musicLevel.settle(upTo: radioClock)
+        voiceLevel.settle(upTo: radioClock)
+        music.volume = Float(max(0, musicLevel.value(at: radioClock)))
+        voice.volume = Float(max(0, voiceLevel.value(at: radioClock)))
+        if running == radioPaused {
+            radioPaused = !running
+            if radioPaused { music.pause(); voice.pause() } else {
+                if musicOn { music.play() }
+                if voicePlaying { voice.play() }
+            }
+        }
+    }
+
+    /// A line's recording from when the host started it (`call.at` on the radio's clock).
+    private func startLine(_ call: BayFm.Call, url: URL?) {
+        voice.stop()
+        voicePlaying = false
+        lineSource = nil
+        lineStopAt = nil
+        guard started, let url, let file = try? AVAudioFile(forReading: url) else { return }
+        lineSource = call.source
+        voicePlaying = true
+        voice.scheduleFile(file, at: nil, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.lineSource == call.source else { return }
+                self.voicePlaying = false
+            }
+        }
+        let delay = max(0, call.at - radioClock)
+        if radioPaused { return }
+        if delay > 0.001 {
+            voice.play(at: AVAudioTime(hostTime: mach_absolute_time() + AVAudioTime.hostTime(forSeconds: delay)))
+        } else {
+            voice.play()
+        }
+    }
 }
 
 /// The hum's oscillators and the tyre bed, on the audio render thread.

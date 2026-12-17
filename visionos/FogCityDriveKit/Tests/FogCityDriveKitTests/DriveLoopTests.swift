@@ -4,15 +4,27 @@ import simd
 
 /// The loop the app runs every displayed frame (DriveLoop), with the real drive core and slice:
 /// the game's 60 Hz tick under the headset's display clock, looking never steering, pause and
-/// resume, recoveries behind a fade, the finish and the unattended restart, Bay FM's guide lines
-/// and the dashboard. (The app only turns its output into entity transforms, overlays and sound.)
+/// resume, recoveries behind a fade, the finish and the unattended restart, Bay FM's host and the
+/// dashboard. (The app only turns its output into entity transforms, overlays and sound.)
 final class DriveLoopTests: XCTestCase {
     static let eye = SIMD3<Double>(-0.37, 1.155, 0.855)
     static let display = 1.0 / 90
 
-    func makeLoop() throws -> DriveLoop {
+    /// `clips`: hand the core Bay FM's recorded lines and their lengths from the scene, as the app
+    /// does (DriveSession); without, every line runs as a caption for its spoken length.
+    func makeLoop(clips: Bool = false) throws -> DriveLoop {
         let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice)
+        if clips { core.bayFmClips(try SceneManifest.load(Paths.scene.appendingPathComponent("scene.json")).audio.guideSeconds ?? [:]) }
         return DriveLoop(core: core, slice: try SliceData.load(Paths.slice), eye: Self.eye)
+    }
+
+    /// Each line the host started in an output: the radio's clock it starts at and the recording.
+    static func starts(_ out: DriveLoop.Output) -> [(at: Double, clip: BayFm.Call.Clip)] {
+        var found: [(at: Double, clip: BayFm.Call.Clip)] = []
+        for c in out.radio?.calls ?? [] where c.node == "source" && c.call == "start" {
+            if let clip = c.clip { found.append((at: c.at, clip: clip)) }
+        }
+        return found
     }
 
     /// Assisted driving at the middle pace (13.41 m/s), as the unattended simulator run drives.
@@ -109,7 +121,7 @@ final class DriveLoopTests: XCTestCase {
             let out = loop.update(dt: Self.display, inputs: inputs)
             XCTAssertEqual(out.ticks, 0)
             XCTAssertFalse(out.phaseChanged)
-            XCTAssertNil(out.guide)
+            XCTAssertNil(out.radio, "the radio's clock holds: the host asks nothing")
         }
         // a long hitch while paused (the app in the background) runs nothing either
         XCTAssertEqual(loop.update(dt: 3, inputs: inputs).ticks, 0)
@@ -149,23 +161,50 @@ final class DriveLoopTests: XCTestCase {
         XCTAssertEqual(Int(paused.frame[.recoveries]), 1)
     }
 
-    func testGuideLinesWaitWhileTheHostIsSpeaking() throws {
-        let loop = try makeLoop()
-        var inputs = Self.cruising()
-        inputs.voiceBusy = true
-        for _ in 0..<180 { XCTAssertNil(loop.update(dt: Self.display, inputs: inputs).guide) }
-        inputs.voiceBusy = false
-        let out = loop.update(dt: Self.display, inputs: inputs)
-        XCTAssertEqual(out.guide?.id, "ferry-building", "the start is inside the Ferry Building's 220 m")
-        XCTAssertEqual(out.hud?.guide, "\(out.guide?.place ?? ""): \(out.guide?.text ?? "")")
-        XCTAssertNil(loop.update(dt: Self.display, inputs: inputs).guide)
+    /// Bay FM's host as the game's radio runs it (core/bay-fm.mjs): the start is inside the Ferry
+    /// Building's 220 m, so its line starts in the first frames, the music ducks under it and comes
+    /// back when it ends, the caption shows the place and the line, and the game's one voice budget
+    /// keeps the next line 90 s off.
+    func testBayFmsHostTalksAsTheGamesRadioDoes() throws {
+        let loop = try makeLoop(clips: true)
+        let inputs = Self.cruising()
+        var music = BayFm.Level(0.55)
+        var starts: [(at: Double, clip: BayFm.Call.Clip)] = []
+        var ended: Double?
+        var caption: BayFm.Caption?, captionGone = false
+        for _ in 0..<Int(60 / Self.display) {
+            let out = loop.update(dt: Self.display, inputs: inputs)
+            for c in out.radio?.calls ?? [] {
+                if c.node == "music" { music.apply(c) }
+                if c.node == "source", c.call == "ended" { ended = c.at }
+            }
+            starts += Self.starts(out)
+            if let hud = out.hud {
+                if caption == nil { caption = hud.guide } else if hud.guide == nil { captionGone = true }
+            }
+        }
+        let first = try XCTUnwrap(starts.first, "a line in the first minute")
+        XCTAssertEqual(first.clip, BayFm.Call.Clip(host: "a", id: "ferry-building"))
+        XCTAssertLessThan(first.at, 0.2, "at once: the radio's clock \(first.at)")
+        XCTAssertEqual(caption?.title, "BAY FM · FERRY BUILDING")
+        XCTAssertTrue(caption?.text.hasPrefix("The Ferry Building opened in 1898.") ?? false, caption?.text ?? "no caption")
+        // (radio-host.mjs: the music to .16 with a .035 s time constant under the line, back to .55 with .22 after)
+        XCTAssertEqual(music.value(at: first.at + 1), 0.16, accuracy: 1e-3)
+        let end = try XCTUnwrap(ended, "the line plays out")
+        XCTAssertEqual(end - first.at, 11.44, accuracy: 0.01, "the recording's length as the game decodes it")
+        XCTAssertEqual(music.value(at: end + 2), 0.55, accuracy: 1e-3)
+        XCTAssertTrue(captionGone, "the caption goes with the line")
+        XCTAssertEqual(starts.count, 1, "the game's voice budget: one line in 90 s")
     }
 
-    func testRestartGoesBackToTheGridAndPlaysTheGuideAgain() throws {
-        let loop = try makeLoop()
+    /// A restart puts the cab back on the grid; the radio plays on as the game's does across races,
+    /// and its guide tells each place once.
+    func testRestartGoesBackToTheGridAndTheRadioPlaysOn() throws {
+        let loop = try makeLoop(clips: true)
         let inputs = Self.cruising()
-        run(loop, seconds: 3, inputs: inputs)
-        XCTAssertTrue(loop.guidePlayed.contains("ferry-building"))
+        var starts: [String] = []
+        for _ in 0..<Int(3 / Self.display) { starts += Self.starts(loop.update(dt: Self.display, inputs: inputs)).map { $0.clip.id } }
+        XCTAssertEqual(starts, ["ferry-building"])
         let out = loop.update(dt: Self.display, inputs: inputs, commands: [.restart])
         XCTAssertTrue(out.restarted)
         XCTAssertEqual(out.phase, .driving)
@@ -173,13 +212,14 @@ final class DriveLoopTests: XCTestCase {
         XCTAssertLessThanOrEqual(loop.core.frame.tick, 1)
         XCTAssertEqual(loop.core.frame.routeS, 48, accuracy: 1, "the opening grid")
         XCTAssertNotNil(out.hud)
-        XCTAssertEqual(out.guide?.id, "ferry-building", "a new drive plays its lines again")
+        for _ in 0..<Int(30 / Self.display) { starts += Self.starts(loop.update(dt: Self.display, inputs: inputs)).map { $0.clip.id } }
+        XCTAssertEqual(starts, ["ferry-building"], "the Ferry Building's line is not told again")
     }
 
     /// The whole assisted drive, as the unattended simulator run does it: Ferry Building to Marina
     /// Boulevard along the opening course, pulling up past the line, then a fresh start a second later.
     func testAnUnattendedDriveFinishesAtMarinaBoulevardAndStartsAgain() throws {
-        let loop = try makeLoop()
+        let loop = try makeLoop(clips: true)
         loop.autodrive = true
         let slice = loop.slice
         let inputs = Self.cruising()
@@ -190,11 +230,10 @@ final class DriveLoopTests: XCTestCase {
         var maxMph = 0
         var sights = Set<String>()
         var first: DriveHUD?
-        var replay: GuideCue?
         for _ in 0..<Int(480 / dt) {
             let out = loop.update(dt: dt, inputs: inputs)
-            if out.restarted { restartedAt = loop.time; replay = out.guide; break }
-            if let cue = out.guide { cues.append((loop.time, cue.id)) }
+            if out.restarted { restartedAt = loop.time; break }
+            for start in Self.starts(out) { cues.append((time: start.at, id: start.clip.id)) }
             if let hud = out.hud {
                 if first == nil { first = hud }
                 maxMph = max(maxMph, hud.speedMph)
@@ -210,13 +249,13 @@ final class DriveLoopTests: XCTestCase {
         let restart = try XCTUnwrap(restartedAt, "an unattended run starts again")
         XCTAssertEqual(restart - finish, 1, accuracy: 0.1)
         XCTAssertLessThanOrEqual(loop.core.frame.tick, 2)
-        XCTAssertEqual(replay?.id, "ferry-building", "the new drive starts its guide again")
 
-        // Bay FM's guide: each place once, at least 20 s apart, starting at the Ferry Building
-        XCTAssertGreaterThanOrEqual(cues.count, 6, "\(cues)")
+        // Bay FM's host: from the Ferry Building on, each line once, never two within the game's
+        // voice budget of 90 s (times on the radio's clock)
+        XCTAssertGreaterThanOrEqual(cues.count, 3, "\(cues)")
         XCTAssertEqual(cues.first?.id, "ferry-building")
         XCTAssertEqual(Set(cues.map(\.id)).count, cues.count)
-        for (a, b) in zip(cues, cues.dropFirst()) { XCTAssertGreaterThan(b.time - a.time, 20) }
+        for (a, b) in zip(cues, cues.dropFirst()) { XCTAssertGreaterThanOrEqual(b.time - a.time, 90 - 1e-6, "\(cues)") }
 
         // the dashboard
         let opening = try XCTUnwrap(first)

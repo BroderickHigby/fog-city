@@ -93,6 +93,7 @@ import { tireFeedback } from '../../waterfront/tire-feedback.mjs';
 import { impactFeedback } from '../../waterfront/gamepad-feedback.mjs';
 import { createSliceTrails, MARK_HEAD, MARK_ROW, MARK_WIDTH, MARK_IMPRINT } from './tyre-marks.mjs';
 import { createSliceRaceFx, FX_HEAD, SMOKE_ROW, SKID_ROW, SPARK_ROW, FLAME_ROW } from './race-fx.mjs';
+import { createBayFm } from './bay-fm.mjs';
 
 export const CORE_VERSION = 42;
 
@@ -1597,6 +1598,8 @@ export function createDriveCore(source, options = {}) {
   let car, previousCar, suspension, previousSuspension, progress, help, tick, recoveries, keySteer, keyPedal;
   /** The race round the car (race-session.mjs), or null in a free drive. */
   let race = null;
+  // Bay FM's host (core/bay-fm.mjs), made at the app's first radio frame: it lives as long as the core, as the game's lives as long as the page.
+  let bayFm = null;
   /** The taxi shift round the car (fare-session.mjs), or null; `fareNow`: what its tick found before the controls were read. */
   let shift = null, fareNow = null;
   /** The game's fare run round the shift (fare-run.mjs), or null. */
@@ -2701,6 +2704,21 @@ export function createDriveCore(source, options = {}) {
     raceFxPacked: () => (raceFx ? raceFx.packed() : new Float64Array(FX_HEAD.length + 2 * FLAME_ROW.length)),
     /** For the tests: the effects' own state (race-fx.mjs: the smoke sim, the skids, the sparks). */
     raceFx: () => raceFx,
+    /**
+     * Bay FM's host for one display frame (core/bay-fm.mjs: the game's own radio host, city guide and
+     * voice budget on a stand-in audio graph), with the cab where it is now and the race's start
+     * held back as main.js holds it (`if (mode !== 'intro' && !race.launching()) radio?.update(...)`).
+     * `input`: bay-fm.mjs frame's { dt, running, on, music, host }. `clips`: the recordings the app
+     * has and their lengths ({ [host]: { [line id]: seconds } }), handed once; the host is made at
+     * the first frame, reading the general lines' place in their rotation from what the device kept.
+     * Returns what the host asked of the audio since the last frame.
+     */
+    bayFm(input = {}, clips = null) {
+      bayFm ??= createBayFm({ seconds: clips ?? {}, store: hintStore, host: input.host, weather: DRIVE_WEATHER });
+      return bayFm.frame({ ...input, car: car ? { x: car.x, z: car.z } : null, launching: Boolean(race?.launching()) });
+    },
+    /** The line on air and its caption in the game's words (null: none), and the host's status; null before the first frame. */
+    bayFmInfo: () => (bayFm ? { line: bayFm.line, caption: bayFm.caption(), status: bayFm.status() } : null),
     /**
      * What the device remembers between drives ({ [key]: text }, as the game's localStorage): the
      * reset prompt's record (how many prompts have carried the tip) is read from it; a 'store'

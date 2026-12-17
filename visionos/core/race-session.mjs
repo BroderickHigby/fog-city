@@ -590,6 +590,8 @@ export function createRaceSession(env, options = {}) {
     /** The ghost race as the game reads it out (ghost/race.mjs info), and what its view and line were last told. */
     ghost: () => ({ info: ghosts.info(), choice: ghostShelf.choice, seen: { ...ghostSeen, pose: { ...ghostSeen.pose } } }),
     held: () => brakesHeld(state),
+    /** The opening race's start, from its count to 7 s after Go (race/index.js launching): main.js gives the radio no update then. */
+    launching: () => Boolean(course.opening) && (state.phase === 'countdown' || (state.phase === 'racing' && state.tick - state.startTick < HZ * 7)),
     /**
      * Do the opening race's fans cheer, with the viewer here (race/index.js drawFans `cheering`: in
      * the race's phases on the opening course, or after a paid finish within FAN_CHEER.finishM of

@@ -273,6 +273,26 @@ public final class DriveCore {
         call("keep", [text]) { _ in }
     }
 
+    /// The Bay FM lines the app has and how long the game's audio decodes each to be (the scene's
+    /// audio.guideSeconds: host id -> line id -> seconds), before the first bayFm(). A line without
+    /// one runs as a caption only, as the game runs a line with no recording.
+    public func bayFmClips(_ seconds: [String: [String: Double]]) {
+        guard let data = try? JSONEncoder().encode(seconds), let text = String(data: data, encoding: .utf8) else { return }
+        call("bayFmClips", [text]) { _ in }
+    }
+
+    /// Bay FM's host for one frame of `dt` seconds (core/bay-fm.mjs: the web game's own radio host,
+    /// city guide and voice budget, with the cab where it is now): `radio` as the app has it, and
+    /// whether the radio's clock runs (not while the drive is paused). Returns what the host asked of
+    /// the audio, and the line on air, when either changed; nil when nothing did. (A line the host
+    /// starts in a frame is asked for by the next: the game's host loads it first.)
+    public func bayFm(dt: Double, radio: BayFm.Radio, running: Bool) -> BayFm.Frame? {
+        call("bayFm", [dt, radio.flags(running: running).rawValue, radio.at, radio.length, radio.host]) { value -> BayFm.Frame? in
+            guard let text = value?.toString(), !text.isEmpty, text != "undefined" else { return nil }
+            return try? JSONDecoder().decode(BayFm.Frame.self, from: Data(text.utf8))
+        }
+    }
+
     /// The reset prompt showing now in the game's words (waterfront/reset-hint resetHintText) for a
     /// keyboard, the panel and a controller; nil while none shows.
     public func resetHintWords() -> ResetHintWords? {

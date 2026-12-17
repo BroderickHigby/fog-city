@@ -178,8 +178,12 @@ public struct SceneManifest: Decodable {
     public struct Audio: Decodable {
         public struct Track: Decodable { public var title: String; public var file: String }
         public var radio: [Track]
-        /// host id -> guide place id -> file
+        /// Bay FM's host lines as heard in the cab (the game's recordings through its radio tone,
+        /// tools/capture-bay-fm-host.mjs): host id -> line id (a place's or a general line's) -> file.
         public var guide: [String: [String: String]]
+        /// How long the game's audio decodes each of those lines to be: host id -> line id -> seconds
+        /// (DriveCore.bayFmClips; the game's host times its lines by them).
+        public var guideSeconds: [String: [String: Double]]?
         /// The web game's recorded kerb and crash clips: clip id (a "sound" event's SoundLayer.clip) -> file.
         public var contact: [String: String]?
         /// The taxi's horn as the game's street-audio.js sounds the stock one (drive-core.mjs HORN):

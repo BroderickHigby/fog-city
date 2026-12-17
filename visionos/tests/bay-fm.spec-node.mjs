@@ -1,0 +1,226 @@
+// Bay FM's host in the drive as the web game runs it. The core (visionos/core/bay-fm.mjs) makes the
+// game's radio host, city guide and voice budget with radio.js's glue mirrored; here the game's own
+// radio.js (createCabRadio, loaded through vite as the game's build loads it) runs beside it on the
+// same stand-in audio, with grid.js's budget and main.js's update, fed the core's car every frame and
+// the same choices (the host's voice off mid-line, a pause, the other host, music under the host, the
+// sound muted mid-line). What each asks of the audio, the lines they put on air and the rotation they
+// keep must be the same, frame by frame. Then the rules the drive leans on: a race's start holds the
+// host, a song's first bars and last bars are kept clear, and a line with no recording is a caption.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'vite';
+import { createBridge, BAY_FM_FLAGS } from '../core/bridge.mjs';
+import { createDriveCore } from '../core/drive-core.mjs';
+import { createBayFm, createStandInAudio, BAY_FM } from '../core/bay-fm.mjs';
+import { createVoiceBudget } from '../../waterfront/voice-budget.mjs';
+import { estimateSeconds } from '../../waterfront/bay-fm/city-guide.mjs';
+import guideScript from '../../waterfront/bay-fm/guide-lines.json' with { type: 'json' };
+import { GO_TICK, TIMING } from '../../waterfront/race/state.mjs';
+import { SLICE_FILE } from '../tools/export-slice.mjs';
+import { DRIVE } from './representative-drive.mjs';
+import { BAY_FM_SCRIPT, BAY_FM_REFERENCE_FILE, bridgeCall } from '../tools/export-reference.mjs';
+
+const slice = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
+const scene = JSON.parse(readFileSync(new URL('../FogCityVision/Resources/Scene/embarcadero/scene.json', import.meta.url), 'utf8'));
+const clips = scene.audio.guideSeconds;
+const drain = () => new Promise((done) => setImmediate(done));
+const place = (id) => guideScript.places.find((p) => p.id === id);
+
+/** The game's radio.js as its build serves it (import.meta.glob, ?url, JSON imports), through vite. */
+async function gameRadio() {
+  const server = await createServer({
+    configFile: false, root: fileURLToPath(new URL('../../waterfront/', import.meta.url)), logLevel: 'error', appType: 'custom',
+    server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  try { return await server.ssrLoadModule('/radio.js'); } finally { await server.close(); }
+}
+
+/** The page radio.js touches: its music player, the document, storage and the address. Put back by the returned function. */
+function standInPage() {
+  const kept = new Map(), writes = [];
+  const page = {
+    hidden: false, listeners: {},
+    addEventListener(type, fn) { (page.listeners[type] ??= []).push(fn); },
+    body: { classList: { contains: () => true } },
+  };
+  const players = [];
+  class Player {
+    constructor() { Object.assign(this, { paused: true, ended: false, currentTime: 0, duration: NaN, readyState: 0, src: '', preload: '', buffered: null, listeners: {} }); players.push(this); }
+    addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
+    play() { this.paused = false; this.readyState = 4; for (const fn of this.listeners.playing ?? []) fn(); return Promise.resolve(); }
+    pause() { this.paused = true; for (const fn of this.listeners.pause ?? []) fn(); }
+  }
+  const globals = {
+    Audio: Player, document: page, location: { search: '' },
+    localStorage: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, String(v)); writes.push({ key: k, text: String(v) }); } },
+  };
+  const before = Object.fromEntries(Object.keys(globals).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+  for (const [k, v] of Object.entries(globals)) Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+  return {
+    page, writes, players,
+    restore() { for (const [k, d] of Object.entries(before)) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; } },
+  };
+}
+
+/** The script's stretches as one entry a display frame, the last running to the drive's end. */
+function scriptFrames(ticks) {
+  const used = BAY_FM_SCRIPT.reduce((n, s) => n + (s.held || s.frames === null ? 0 : s.frames), 0);
+  return BAY_FM_SCRIPT.flatMap((s) => Array.from({ length: s.frames ?? ticks - used }, (_, i) => ({ ...s, at: s.song ? (s.songAt ?? 0) + i / 60 : 0 })));
+}
+
+test('Bay FM\'s host along the drive is the game\'s radio.js, call for call', async () => {
+  const { createCabRadio } = await gameRadio();
+  const calls = DRIVE.flatMap(([seconds, method, input]) => Array(Math.round(seconds * 60)).fill(bridgeCall(method, input)));
+  const frames = scriptFrames(calls.length);
+  const bridge = createBridge(slice);
+  bridge.bayFmClips(JSON.stringify(clips));
+
+  const page = standInPage();
+  try {
+    // (grid.js openRadio: the budget on the audio clock, the radio on the context, captions from onLine)
+    const audio = createStandInAudio(clips);
+    let muted = false, frame = 0, draining = false;
+    const budget = createVoiceBudget({ clock: () => audio.context.currentTime });
+    // (a line put on air by the load's promises comes with the next frame's answer from the core)
+    const gameChanges = [];
+    const radio = createCabRadio(audio.context, {}, () => {}, (line) => gameChanges.push({ frame: frame + (draining ? 1 : 0), line }), () => muted, budget);
+    const [player] = page.players;
+    // (the core's first answer carries what it made at the start: held to what radio.js made)
+    let gameCalls = audio.take();
+    const coreChanges = [], coreStores = [];
+    let tick = 0, was = { voice: true, music: false, muted: false, host: 'a' }, lastLine = 'null';
+    for (frame = 0; frame < frames.length; frame++) {
+      const s = frames[frame], has = (bit) => Boolean(s.flags & bit);
+      // -- the core, through the bridge as the app calls it (JavaScriptCore runs the promises after each call)
+      if (!s.held) { bridge.tick(...calls[tick++]); await drain(); }
+      const text = bridge.bayFm(1 / 60, s.flags, s.at, s.song ?? 0, s.host);
+      await drain();
+      const out = text ? JSON.parse(text) : { calls: [] };
+      if (text && JSON.stringify(out.line) !== lastLine) { coreChanges.push({ frame, line: out.line }); lastLine = JSON.stringify(out.line); }
+      for (const e of JSON.parse(bridge.events())) if (e.type === 'store' && e.key === BAY_FM.cursorKey) coreStores.push(e.text);
+      // -- the game's radio, as the player's choices reach it and main.js's frame updates it
+      audio.advance(1 / 60, has(BAY_FM_FLAGS.running));
+      const now = { voice: has(BAY_FM_FLAGS.voice), music: has(BAY_FM_FLAGS.music), muted: has(BAY_FM_FLAGS.muted), host: s.host };
+      if (now.host !== was.host) radio.setHost(now.host);
+      if (now.voice !== was.voice) radio.toggleHost();
+      if (now.music !== was.music) radio.toggle();
+      // (main.js: `if (muted) { radio?.cancelBreak(); ... }`)
+      if (now.muted && !was.muted) { muted = true; radio.cancelBreak(); }
+      if (!now.muted) muted = false;
+      was = now;
+      if (now.music) { player.currentTime = s.at; player.duration = s.song; }
+      audio.endSources();
+      const car = bridge.core.frame();
+      audio.fetching(() => radio.update({ x: car.x, z: car.z, driving: true, weather: 'clear' }));
+      gameCalls = gameCalls.concat(audio.take());
+      assert.deepEqual(out.calls, gameCalls, `frame ${frame}: what the host asked of the audio`);
+      draining = true;
+      await drain();
+      draining = false;
+      gameCalls = audio.take();
+    }
+    assert.equal(tick, calls.length);
+    assert.deepEqual(coreChanges, gameChanges, 'the lines put on air and taken off, frame by frame');
+    assert.deepEqual(coreStores, page.writes.filter((w) => w.key === BAY_FM.cursorKey).map((w) => w.text), 'the general rotation kept as the game keeps it');
+    assert.deepEqual(coreChanges.filter((c) => c.line).map((c) => `${c.line.host}/${c.line.id}`), ['a/ferry-building', 'a/coit-tower-view', 'b/ident-1'], 'the lines this drive puts on air');
+    const reference = JSON.parse(readFileSync(BAY_FM_REFERENCE_FILE, 'utf8'));
+    assert.deepEqual(reference.outputs.filter((o) => o.line).map((o) => o.line.id), ['ferry-building', 'coit-tower-view', 'ident-1'], 'the Swift replay\'s reference has the same lines');
+  } finally { page.restore(); }
+});
+
+/** A core's Bay FM frame by frame, JavaScriptCore's promises run after each: [the frame, its calls] for frames with any. */
+async function radioFrames(core, n, { tick = null, input = {} } = {}) {
+  const asked = [];
+  for (let frame = 0; frame < n; frame++) {
+    if (tick) tick(frame);
+    const calls = core.bayFm({ dt: 1 / 60, running: true, on: { voice: true }, music: {}, host: 'a', ...(typeof input === 'function' ? input(frame) : input) }, clips);
+    await drain();
+    if (calls.length) asked.push([frame, calls]);
+  }
+  return asked;
+}
+const starts = (asked) => asked.flatMap(([frame, calls]) => calls.filter((c) => c.node === 'source' && c.call === 'start').map((c) => ({ frame, ...c })));
+
+test('a race\'s start holds the host until seven seconds after Go, as main.js and race/index.js have it', async () => {
+  const core = createDriveCore(slice, {});
+  core.startRace({ rivals: 3, seed: 7 });
+  // (race/state.mjs starts the countdown with its clock at TIMING.countIn: Go comes GO_TICK - countIn ticks in)
+  const hold = GO_TICK - TIMING.countIn + 7 * 60;
+  const asked = await radioFrames(core, hold + 120, { tick: () => core.stepRaceDriver({}) });
+  const [first] = starts(asked);
+  assert.ok(first, 'a line once the start is over');
+  assert.ok(first.frame >= hold - 1 && first.frame < hold + 60, `the first line ${first.frame} ticks in, the start held for ${hold}`);
+  assert.equal(first.clip.id, 'ferry-building', 'the start\'s own place');
+  // (a free drive from the same spot is talked to at once)
+  const free = createDriveCore(slice, {});
+  const [now] = starts(await radioFrames(free, 30, { tick: () => free.stepAssist({ cruise: 0 }) }));
+  assert.ok(now && now.frame <= 2, 'the free drive\'s first line starts in its first frames');
+});
+
+test('with Bay FM\'s music on, a line waits for a song\'s first bars and keeps clear of its last', async () => {
+  const fb = place('ferry-building'), seconds = clips.a['ferry-building'];
+  const car = { x: fb.x, z: fb.z };
+  const run = async (at, length) => {
+    const bay = createBayFm({ seconds: clips, store: null });
+    for (let f = 0; f < 90; f++) {
+      const calls = bay.frame({ dt: 1 / 60, car, on: { voice: true, music: true }, music: { playing: true, at: at + f / 60, length } });
+      await drain();
+      const start = calls.find((c) => c.call === 'start');
+      if (start) return { frame: f, at: at + f / 60 };
+    }
+    return null;
+  };
+  // (radio-host.mjs eligible: not before the song's first .65 s, nor where the line would run into its last 3 s)
+  const early = await run(0, 180);
+  assert.ok(early && early.at >= 0.65 && early.at < 0.65 + 0.4, `the line waits for the lead-in (${early?.at})`);
+  assert.equal(await run(180 - seconds - 3 + 0.05, 180), null, 'no line that would run into the last bars');
+  assert.ok(await run(180 - seconds - 3 - 2, 180), 'a line that ends before them');
+  // (music on but paused: nothing)
+  const bay = createBayFm({ seconds: clips, store: null });
+  for (let f = 0; f < 60; f++) { assert.deepEqual(bay.frame({ dt: 1 / 60, car, on: { voice: true, music: true }, music: { playing: false, at: 10, length: 180 } }).filter((c) => c.call === 'start'), []); await drain(); }
+});
+
+test('a line with no recording is a caption for its spoken length, and a kept rotation carries on', async () => {
+  const kept = new Map([[BAY_FM.cursorKey, '2']]);
+  const store = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) };
+  const bay = createBayFm({ seconds: {}, store });
+  assert.equal(bay.status().generalCursor, 2, 'the rotation starts where the device left it');
+  const fb = place('ferry-building'), car = { x: fb.x, z: fb.z };
+  let on = null, off = null;
+  for (let f = 0; f < 60 * 40 && off === null; f++) {
+    const calls = bay.frame({ dt: 1 / 60, car, on: { voice: true } });
+    await drain();
+    assert.ok(!calls.some((c) => c.node === 'source'), 'no recording is played');
+    if (!on && bay.line) on = { frame: f, line: bay.line, caption: bay.caption() };
+    if (on && !bay.line) off = f;
+  }
+  assert.equal(on.line.source, 'caption');
+  assert.equal(on.line.seconds, estimateSeconds(fb.text));
+  assert.deepEqual(on.caption, { title: 'BAY FM · FERRY BUILDING', text: fb.text });
+  assert.ok(Math.abs((off - on.frame) / 60 - on.line.seconds) < 0.05, `on air ${(off - on.frame) / 60} s for ${on.line.seconds} s`);
+  assert.equal(kept.get(BAY_FM.cursorKey), '2', 'the rotation is kept as the host goes');
+});
+
+test('the host\'s voice off cuts a line with the game\'s fade; the sound muted cuts it at once', async () => {
+  const fb = place('ferry-building'), car = { x: fb.x, z: fb.z };
+  for (const [on, fade] of [[{ voice: false }, true], [{ voice: true, muted: true }, false], [{ voice: true, hidden: true }, false]]) {
+    const bay = createBayFm({ seconds: clips, store: null });
+    for (let f = 0; f < 30; f++) { bay.frame({ dt: 1 / 60, car, on: { voice: true } }); await drain(); }
+    assert.equal(bay.status().speaking, 'ferry-building');
+    const calls = bay.frame({ dt: 1 / 60, car, on });
+    const t = bay.status().clock, stop = calls.find((c) => c.call === 'stop');
+    assert.equal(bay.line, null, 'the caption goes');
+    if (fade) {
+      assert.deepEqual(calls.filter((c) => c.node === 'voice'), [
+        { node: 'voice', call: 'cancel', at: t }, { node: 'voice', call: 'target', value: 0, at: t, tau: 0.15 },
+        { node: 'voice', call: 'set', value: 0.63, at: t + 0.6 + 0.05 }]);
+      assert.equal(stop.at, t + 0.6);
+    } else {
+      assert.equal(calls.filter((c) => c.node === 'voice').length, 0);
+      assert.equal(stop.at, t);
+    }
+    for (let f = 0; f < 600; f++) { assert.ok(!bay.frame({ dt: 1 / 60, car, on }).some((c) => c.call === 'start'), 'nothing new while it is off'); await drain(); }
+  }
+});

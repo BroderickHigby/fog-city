@@ -15,7 +15,7 @@ import { splashReference } from './game-splash.mjs';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { DRIVE } from '../tests/representative-drive.mjs';
-import { createBridge, MODES, KEYS } from '../core/bridge.mjs';
+import { createBridge, MODES, KEYS, BAY_FM_FLAGS } from '../core/bridge.mjs';
 import { createDriveCore } from '../core/drive-core.mjs';
 import { MARK_HEAD } from '../core/tyre-marks.mjs';
 import { FX_HEAD, SMOKE_ROW, SKID_ROW, SPARK_ROW, FLAME_ROW } from '../core/race-fx.mjs';
@@ -1022,10 +1022,63 @@ export async function exportRaceFxReference() {
   return { source: fxInfo.source, info: fxInfo, race: R, eye: RACE_FX_EYE, script, ticks: tick, start: info, readings, views };
 }
 
+export const BAY_FM_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-bay-fm.json', import.meta.url);
+const BAY_FM_SCENE = new URL('../FogCityVision/Resources/Scene/embarcadero/scene.json', import.meta.url);
+const BAY_FM_ON = BAY_FM_FLAGS.running | BAY_FM_FLAGS.voice;
+/**
+ * The radio along the representative drive, a display frame a tick (1/60 s): what the app tells the
+ * core of its audio in each stretch. `held`: the app paused, no ticks and the radio's clock held.
+ * `song`: Bay FM's music playing a song that long, `songAt` seconds into it at the stretch's start.
+ * The last stretch runs to the drive's end. Along it: the guide's first lines; the host's voice
+ * turned off while the Coit Tower line is on air (it fades); a pause; the other host; music under the
+ * host (it ducks) and the sound muted while a line is on air (it stops).
+ */
+export const BAY_FM_SCRIPT = Object.freeze([
+  { frames: 95 * 60, flags: BAY_FM_ON, host: 'a' },
+  { frames: 2 * 60, flags: BAY_FM_FLAGS.running, host: 'a' },
+  { frames: 23 * 60, flags: BAY_FM_ON, host: 'a' },
+  { frames: 300, flags: BAY_FM_FLAGS.voice, host: 'a', held: true },
+  { frames: 80 * 60, flags: BAY_FM_ON, host: 'a' },
+  { frames: 35 * 60, flags: BAY_FM_ON, host: 'b' },
+  { frames: 12 * 60, flags: BAY_FM_ON | BAY_FM_FLAGS.music | BAY_FM_FLAGS.playing, host: 'b', song: 120 },
+  { frames: 2 * 60, flags: BAY_FM_ON | BAY_FM_FLAGS.music | BAY_FM_FLAGS.playing | BAY_FM_FLAGS.muted, host: 'b', song: 120, songAt: 12 },
+  { frames: 26 * 60, flags: BAY_FM_ON | BAY_FM_FLAGS.music | BAY_FM_FLAGS.playing, host: 'b', song: 120, songAt: 14 },
+  { frames: null, flags: BAY_FM_ON, host: 'b' },
+]);
+
+/**
+ * Bay FM's host along the representative drive through the bridge, as the app calls it: a tick,
+ * then bayFm for the frame, with JavaScriptCore's microtasks run after each call (a line's load is a
+ * chain of promises). Every answer that was not empty, with the frame and tick it came at, and the
+ * general rotation's place each time the core stored it.
+ */
+export async function exportBayFmReference() {
+  const clips = JSON.parse(readFileSync(BAY_FM_SCENE, 'utf8')).audio.guideSeconds;
+  const bridge = createBridge(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
+  bridge.bayFmClips(JSON.stringify(clips));
+  const calls = DRIVE.flatMap(([seconds, method, input]) => Array(Math.round(seconds * 60)).fill(bridgeCall(method, input)));
+  const used = BAY_FM_SCRIPT.reduce((n, s) => n + (s.held || s.frames === null ? 0 : s.frames), 0);
+  const script = BAY_FM_SCRIPT.map((s) => ({ ...s, held: Boolean(s.held), song: s.song ?? 0, songAt: s.songAt ?? 0, frames: s.frames ?? calls.length - used }));
+  const drain = () => new Promise((done) => setImmediate(done));
+  const outputs = [], stores = [];
+  let tick = 0, frame = 0;
+  for (const s of script) for (let i = 0; i < s.frames; i++) {
+    if (!s.held) { bridge.tick(...calls[tick++]); await drain(); }
+    const out = bridge.bayFm(1 / 60, s.flags, s.song ? s.songAt + i / 60 : 0, s.song, s.host);
+    await drain();
+    if (out) outputs.push({ frame, tick, ...JSON.parse(out) });
+    for (const e of JSON.parse(bridge.events())) if (e.type === 'store' && e.key === 'bayFmGuideCursor') stores.push({ frame, text: e.text });
+    frame++;
+  }
+  if (tick !== calls.length) throw new Error(`the Bay FM script ran ${tick} of the drive's ${calls.length} ticks`);
+  const drive = DRIVE.map(([seconds, method, input]) => ({ ticks: Math.round(seconds * 60), call: bridgeCall(method, input) }));
+  return { flags: BAY_FM_FLAGS, clips, drive, script, frames: frame, ticks: tick, outputs, stores, final: bridge.core.bayFmInfo() };
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

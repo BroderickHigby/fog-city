@@ -101,7 +101,8 @@ public struct DriveHUD: Equatable {
     public var wait: String?
     public var sight: String?
     public var sightLine: String?
-    public var guide: String?
+    /// Bay FM's caption while a line is on air (the game's: "BAY FM · <PLACE>", then the line); nil off air.
+    public var guide: BayFm.Caption?
     /// The race, from its count to the end of its result; nil in a free drive.
     public var race: RaceHUD?
     /// A taxi shift's fare, trip meter, shift meter and fare button; nil outside a shift.
@@ -110,13 +111,6 @@ public struct DriveHUD: Equatable {
     /// line, the tip, the rating and the next fare's tag while each shows; nil with none of them.
     public var fareRun: FareRunText?
     public init() {}
-}
-
-/// A city-guide line to play now (Bay FM's host speaking about a place the cab drives through).
-public struct GuideCue: Equatable {
-    public var id: String
-    public var place: String
-    public var text: String
 }
 
 /// Everything a displayed frame needs from the drive, with no RealityKit in it: the app turns this
@@ -141,8 +135,9 @@ public final class DriveLoop {
         public var comfort = ComfortSettings()
         /// The head pose now, when tracked (recenter takes it; untracked keeps the seated default).
         public var head: simd_float4x4?
-        /// A guide line is still playing: hold the next one.
-        public var voiceBusy = false
+        /// Bay FM as chosen and as it plays: the host's voice and the music on or off, the music's
+        /// place in its song, the host (the game's radio host is handed these each frame).
+        public var radio = BayFm.Radio()
         public init() {}
     }
 
@@ -156,7 +151,8 @@ public final class DriveLoop {
         public var phase: DrivePhase
         public var phaseChanged: Bool
         public var restarted: Bool
-        public var guide: GuideCue?
+        /// What Bay FM's host asked of the audio this frame (core/bay-fm.mjs; nil: nothing new).
+        public var radio: BayFm.Frame?
         public var hud: DriveHUD?
         public var rivals: [DrivePose]
         public var hold: RaceHold
@@ -226,7 +222,8 @@ public final class DriveLoop {
         public var phaseChanged: Bool
         /// The drive was reset this frame (stand knocked props back up).
         public var restarted: Bool
-        public var guide: GuideCue?
+        /// What Bay FM's host asked of the audio this frame (core/bay-fm.mjs; nil: nothing new).
+        public var radio: BayFm.Frame?
         /// A fresh dashboard, at 10 Hz.
         public var hud: DriveHUD?
         /// The race's other cars between their last two ticks, in the order of core.race.rivals (none in a free drive).
@@ -298,7 +295,6 @@ public final class DriveLoop {
     public private(set) var presenter: DrivePresenter
     public private(set) var phase: DrivePhase = .driving
     public private(set) var time: Double = 0
-    public private(set) var guidePlayed: Set<String> = []
     /// Finished drives start again by themselves, and a race is driven by the game's race test driver
     /// (the unattended simulator run).
     public var autodrive = false
@@ -332,8 +328,8 @@ public final class DriveLoop {
     private var clock = FixedStepClock()
     private var pose: DrivePose
     private var hudClock: Double = 0
-    private var lastGuide: Double = -100
-    private var guideLine: String?
+    /// Bay FM's caption while a line is on air.
+    private var caption: BayFm.Caption?
     private var finishedAt: Double?
     /// Seconds driven (not paused): the race's labels run on it.
     private var driven: Double = 0
@@ -595,7 +591,7 @@ public final class DriveLoop {
     /// The drive as it stands, with no tick run: what the display draws before the game's first tick.
     public func standing() -> Step {
         Step(pose: pose, frame: core.frame, ticks: 0, events: [], phase: phase, phaseChanged: false, restarted: false,
-             guide: nil, hud: makeHUD(core.frame), rivals: rivals, hold: hold, spoken: [], askedRecover: false, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
+             radio: nil, hud: makeHUD(core.frame), rivals: rivals, hold: hold, spoken: [], askedRecover: false, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
              fareMark: core.shift != nil ? core.fareMarks() : nil, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
              fans: fans, fansRead: fansRead, near: near, boarding: boarding)
     }
@@ -626,9 +622,6 @@ public final class DriveLoop {
                 if case let .start(next) = command { plan = next }
                 begin()
                 clock.reset()
-                guidePlayed.removeAll()
-                guideLine = nil
-                lastGuide = -100
                 finishedAt = nil
                 pose = core.pose(alpha: 1, dt: 1.0 / 90)
                 phase = .driving
@@ -775,17 +768,15 @@ public final class DriveLoop {
                 if let text = event.note { note = (text, driven + 1.6) }
             }
         }
-        var cue: GuideCue?
-        if phase == .driving, !inputs.voiceBusy, time - lastGuide > 20,
-           let place = slice.audio.guidePlaces.first(where: { !guidePlayed.contains($0.id) && hypot($0.x - frame[.x], $0.z - frame[.z]) < $0.radius }) {
-            guidePlayed.insert(place.id)
-            lastGuide = time
-            guideLine = "\(place.place): \(place.text)"
-            cue = GuideCue(id: place.id, place: place.place, text: place.text)
-        }
+        // Bay FM's host (core/bay-fm.mjs: the game's own radio host, city guide and voice budget), once
+        // a frame as main.js updates the radio, where the cab is now; the radio's clock stands still
+        // while the drive is paused, as a suspended audio context's does. A new drive keeps the host:
+        // the game's lives as long as its page (each place is told once in a session).
+        let radio = core.bayFm(dt: dt, radio: inputs.radio, running: phase != .paused)
+        if let radio { caption = radio.caption }
         var hud: DriveHUD?
         hudClock += dt
-        if hudClock > 0.1 || cue != nil || restarted || fareAsked || phase != before || hold != heldBefore || events.contains(where: { DriveLoop.prompt.contains($0.type) || $0.type == "fare" || $0.type == "run" }) {
+        if hudClock > 0.1 || radio != nil || restarted || fareAsked || phase != before || hold != heldBefore || events.contains(where: { DriveLoop.prompt.contains($0.type) || $0.type == "fare" || $0.type == "run" }) {
             hudClock = 0
             let fresh = makeHUD(frame)
             hud = fresh
@@ -842,7 +833,7 @@ public final class DriveLoop {
         // (the fare's stop and chevrons, read again after a tick, a new drive or a fare asked for or given up)
         if ticks > 0 || restarted || fareAsked { fareMark = core.shift != nil ? core.fareMarks() : nil }
         return Step(pose: pose, frame: frame, ticks: ticks, events: events, phase: phase, phaseChanged: phase != before, restarted: restarted,
-                    guide: cue, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
+                    radio: radio, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
                     fareMark: fareMark, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
                     fans: fans, fansRead: fansRead, near: near, boarding: boarding, marks: marks, raceFx: raceFx)
     }
@@ -905,7 +896,7 @@ public final class DriveLoop {
             hud.sight = sight.name
             hud.sightLine = sight.line
         }
-        hud.guide = guideLine
+        hud.guide = caption
         if let info = core.race, frame.inRace, frame.racePhase != .over {
             var race = RaceHUD()
             race.phase = frame.racePhase

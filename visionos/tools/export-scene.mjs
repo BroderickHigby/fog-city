@@ -45,6 +45,7 @@ import { readRaceArt, daxTagSource } from './capture-race-art.mjs';
 import { readGameCab, gameCabPath } from './capture-game-cabs.mjs';
 import { readContactSynth } from './capture-contact-synth.mjs';
 import { readCabinContact } from './capture-cabin-contact.mjs';
+import { readBayFmHost } from './capture-bay-fm-host.mjs';
 import { readDoorSounds, DOOR_EVENTS, doorClip } from './capture-door-sounds.mjs';
 import { readFootsteps, STEP_VARIANTS, STEP_PITCHES, stepClip, CUTOFF as STEP_CUTOFF } from './capture-footsteps.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
@@ -2186,7 +2187,7 @@ export async function exportScene(id = 'embarcadero') {
     }
   }
   // Bay FM and the city guide (waterfront/radio.js, bay-fm): the slice's playlist and the guide's
-  // lines for the places along it, both hosts; copied so the app bundle carries only these.
+  // lines for the places along it and its general lines, both hosts; copied so the app bundle carries only these.
   const audio = { radio: [], guide: {} };
   for (const t of slice.audio.bayFm.playlist) {
     const src = new URL(t.file, root);
@@ -2195,14 +2196,20 @@ export async function exportScene(id = 'embarcadero') {
     files.set(file, readFileSync(src));
     audio.radio.push({ title: t.title, file });
   }
-  for (const host of slice.audio.bayFm.hosts) {
-    audio.guide[host.id] = {};
-    for (const place of slice.audio.guidePlaces) {
-      const src = new URL(`waterfront/assets/radio/guide/${host.id}/${place.id}.mp3`, root);
-      if (!existsSync(src)) continue;
-      const file = `audio/guide/${host.id}/${place.id}.mp3`;
-      files.set(file, readFileSync(src));
-      audio.guide[host.id][place.id] = file;
+  // The host's lines as the driver hears them: each recording through the game's radio tone
+  // (capture-bay-fm-host.mjs), for the places along the course and the general lines, with how long
+  // the game's audio decodes each to be (core/bay-fm.mjs runs the game's host on those lengths).
+  const host = readBayFmHost();
+  if (!host) throw new Error("no Bay FM host lines as heard in the cab: run node visionos/tools/capture-bay-fm-host.mjs");
+  audio.guideSeconds = {};
+  for (const { id } of slice.audio.bayFm.hosts) {
+    audio.guide[id] = {};
+    audio.guideSeconds[id] = {};
+    for (const [line, info] of Object.entries(host.record.clips[id] ?? {})) {
+      const file = `audio/guide/${id}/${line}.m4a`;
+      files.set(file, host.files.get(`${id}/${line}`));
+      audio.guide[id][line] = file;
+      audio.guideSeconds[id][line] = info.seconds;
     }
   }
   // The recorded kerb and crash clips the core's 'sound' events name (waterfront/street-audio.js

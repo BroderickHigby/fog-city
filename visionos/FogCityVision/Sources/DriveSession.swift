@@ -429,6 +429,8 @@ final class DriveSession {
                 }
                 // (the fare's rider getting in and out: posed by the core on a shift's ticks, drawn by CabRider)
                 if let boardingText, core.people > 0 { core.boarding(record: boardingText) }
+                // (Bay FM's host: the lines the scene has, as long as the game's audio decodes them)
+                core.bayFmClips(manifest.audio.guideSeconds ?? [:])
                 loop.autodrive = autodrive
                 return loop
             }
@@ -975,7 +977,13 @@ final class DriveSession {
         inputs.reduceMotion = model.reduceMotion
         inputs.comfort = model.comfort
         inputs.head = head.head()
-        inputs.voiceBusy = audio?.isVoicePlaying ?? false
+        inputs.radio = audio?.radio(voice: model.bayFmVoice, music: model.bayFmOn, host: model.bayFmHost) ?? {
+            var radio = BayFm.Radio()
+            radio.voice = model.bayFmVoice
+            radio.music = model.bayFmOn
+            radio.host = model.bayFmHost
+            return radio
+        }()
         var asked = model.takeCommands() + input.pressed(pad: pad)
         // the horn sounds while held, and a press turns the nearest people to look (main.js `horn`, `hornHeld`)
         let honking = model.phase == .driving && HornKey.isDown(pad: pad, touch: model.touch, key: input.hornKey())
@@ -1084,11 +1092,13 @@ final class DriveSession {
             audio.update(frame: out.frame)
             audio.setPaused(!running)
             audio.setMusic(model.bayFmOn)
-            // Bay FM's city guide: the host's line for a place the cab drives through (waterfront/radio.js
-            // plays it with or without the music)
-            if let cue = out.guide, model.bayFmVoice, let dir = sceneDir,
-               let file = manifest.audio.guide[model.bayFmHost]?[cue.id] ?? manifest.audio.guide["a"]?[cue.id] {
-                audio.playGuide(dir.appendingPathComponent(file))
+            // Bay FM's host: what the game's radio host asked of the audio (a line started or stopped,
+            // the music dipped under it and back, the voice faded), played as its Web Audio would
+            if let dir = sceneDir {
+                // (the radio's clock stands only while the drive is paused, as DriveLoop runs the host's)
+                audio.playRadio(out.radio, running: out.phase != .paused, dt: dt) { clip in
+                    manifest.audio.guide[clip.host]?[clip.id].map { dir.appendingPathComponent($0) }
+                }
             }
         }
         contact?.update(frame: out.frame, running: running, dt: dt)

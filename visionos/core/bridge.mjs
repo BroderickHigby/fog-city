@@ -9,11 +9,14 @@ import cues from '../../waterfront/race/start-cues.json' with { type: 'json' };
 export const MODES = Object.freeze({ pad: 0, digital: 1, assist: 2, raw: 3, driver: 4 });
 /** Bits of a digital tick's first argument. In a race `reverse` is the brake, `handbrake` the drift button and `kickdown` the boost button. */
 export const KEYS = Object.freeze({ gas: 1, reverse: 2, left: 4, right: 8, handbrake: 16, kickdown: 32 });
+/** Bits of bayFm()'s flags: the radio's clock runs, the host's voice is chosen on, Bay FM's music is chosen on, the sound is muted, the app is away, the music is playing. */
+export const BAY_FM_FLAGS = Object.freeze({ running: 1, voice: 2, music: 4, muted: 8, hidden: 16, playing: 32 });
 
 const pack = (frame) => FRAME_FIELDS.map((k) => (Number.isFinite(frame[k]) ? frame[k] : 0));
 
 export function createBridge(sliceText, options = {}) {
   const core = createDriveCore(sliceText, options);
+  let bayFmClips = {}, bayFmLine = null;
   return {
     core,
     info: () => JSON.stringify(core.info()),
@@ -47,6 +50,25 @@ export function createBridge(sliceText, options = {}) {
     raceFx: () => core.raceFxPacked(),
     /** What the device remembers ({ [key]: text } as JSON text): the reset prompt's record is read from it. */
     keep: (text) => { core.keep(JSON.parse(text || '{}')); },
+    /** The Bay FM lines the app has and their lengths ({ [host]: { [line id]: seconds } } as JSON text), before the first bayFm(). */
+    bayFmClips: (text) => { bayFmClips = JSON.parse(text || '{}'); },
+    /**
+     * Bay FM's host for one display frame (drive-core.mjs bayFm): `dt` seconds since the last,
+     * `flags` BAY_FM_FLAGS bits, the music's place in its song and the song's length (seconds), the
+     * chosen host's id. Returns JSON text { clock, calls, line, caption } (the radio's clock now, what
+     * the host asked of the audio since the last frame, the line on air and its caption) when the host
+     * asked anything or the line on air changed since the last frame, else ''.
+     */
+    bayFm(dt, flags, at, length, host) {
+      const f = flags | 0, has = (bit) => Boolean(f & bit);
+      const calls = core.bayFm({ dt, running: has(BAY_FM_FLAGS.running),
+        on: { voice: has(BAY_FM_FLAGS.voice), music: has(BAY_FM_FLAGS.music), muted: has(BAY_FM_FLAGS.muted), hidden: has(BAY_FM_FLAGS.hidden) },
+        music: { playing: has(BAY_FM_FLAGS.playing), at, length }, host: String(host || '') }, bayFmClips);
+      const info = core.bayFmInfo(), line = info?.line ?? null;
+      if (!calls.length && line === bayFmLine) return '';
+      bayFmLine = line;
+      return JSON.stringify({ clock: info?.status.clock ?? 0, calls, line, caption: info?.caption ?? null });
+    },
     /** The reset prompt showing now, in the game's words for a keyboard, the panel and a controller (JSON text; null: none). */
     resetHintWords: () => JSON.stringify(core.resetHintWords()),
     frame: () => pack(core.frame()),

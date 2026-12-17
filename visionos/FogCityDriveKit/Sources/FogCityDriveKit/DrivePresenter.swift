@@ -47,7 +47,7 @@ public struct DrivePresenter {
         let strength = step.phase == .driving ? vignette.update(frame: step.frame, dt: dt) : 0
         if fadeHold > 0 { fadeHold -= dt } else { fade = max(0, fade - dt * 2.5) }
         return DriveLoop.Output(rig: out, pose: step.pose, frame: step.frame, ticks: step.ticks, events: step.events, vignette: strength, fade: fade,
-                                phase: step.phase, phaseChanged: step.phaseChanged, restarted: step.restarted, guide: step.guide, hud: step.hud,
+                                phase: step.phase, phaseChanged: step.phaseChanged, restarted: step.restarted, radio: step.radio, hud: step.hud,
                                 rivals: step.rivals, hold: step.hold, spoken: step.spoken, traffic: step.traffic, people: step.people, animals: step.animals, boats: step.boats, airTaxis: step.airTaxis, publicArt: step.publicArt,
                                 fareMark: step.fareMark, rivalLamps: step.rivalLamps, streetcars: step.streetcars, streetcarRiders: step.streetcarRiders, ghost: step.ghost,
                                 fans: step.fans, fansRead: step.fansRead, near: step.near, boarding: step.boarding, marks: step.marks, raceFx: step.raceFx)

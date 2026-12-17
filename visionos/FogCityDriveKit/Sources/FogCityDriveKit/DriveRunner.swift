@@ -341,7 +341,7 @@ public final class DriveRunner: @unchecked Sendable {
         // What the new ticks say once: their events and lines, a restart, a change of phase.
         var events: [DriveEvent] = [], spoken: [String] = [], marks: [[Double]] = [], raceFx: [RaceFx] = []
         var ticks = 0, restarted = false, phaseChanged = false, askedRecover = false
-        var guide: GuideCue?, hud: DriveHUD?
+        var radio: BayFm.Frame?, hud: DriveHUD?
         for tick in fresh {
             events += tick.step.events
             spoken += tick.step.spoken
@@ -351,7 +351,7 @@ public final class DriveRunner: @unchecked Sendable {
             restarted = restarted || tick.step.restarted
             phaseChanged = phaseChanged || tick.step.phaseChanged
             askedRecover = askedRecover || tick.step.askedRecover
-            if guide == nil { guide = tick.step.guide }
+            if let more = tick.step.radio { radio = radio.map { $0.followed(by: more) } ?? more }
             if let fresher = tick.step.hud { hud = fresher }
             if tick.step.ticks > 0 {
                 costs.append(tick.cost)
@@ -400,7 +400,7 @@ public final class DriveRunner: @unchecked Sendable {
             starved += 1
         }
         let step = DriveLoop.Step(pose: shown.pose, frame: shown.frame, ticks: ticks, events: events, phase: newest.step.phase,
-                                  phaseChanged: phaseChanged, restarted: restarted, guide: guide, hud: hud, rivals: shown.rivals,
+                                  phaseChanged: phaseChanged, restarted: restarted, radio: radio, hud: hud, rivals: shown.rivals,
                                   hold: newest.step.hold, spoken: spoken, askedRecover: askedRecover, traffic: shown.traffic, people: shown.people, animals: shown.animals, boats: shown.boats, airTaxis: shown.airTaxis, publicArt: shown.publicArt,
                                   fareMark: shown.fareMark, rivalLamps: shown.rivalLamps, streetcars: shown.streetcars, streetcarRiders: shown.streetcarRiders, ghost: shown.ghost,
                                   fans: shown.fans, fansRead: shown.fansRead, near: shown.near, boarding: shown.boarding, marks: marks, raceFx: raceFx)
