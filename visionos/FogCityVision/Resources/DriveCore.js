@@ -69268,6 +69268,22 @@ var FogCityDriveCore = (function(exports) {
 			setHost
 		};
 	}
+	//#endregion
+	//#region waterfront/bay-fm/live.mjs
+	/**
+	* Where to join the song when the radio comes back on after `awaySeconds` off.
+	* @returns {{ at: number } | { next: true }} a time in the same song, or the next song when this one has ended.
+	*/
+	function joinInProgress(position, duration, awaySeconds, buffered = null) {
+		const away = Number.isFinite(awaySeconds) && awaySeconds > 0 ? awaySeconds : 0;
+		const pausedAt = Number.isFinite(position) && position > 0 ? position : 0;
+		const at = pausedAt + away;
+		if (!Number.isFinite(duration) || duration <= 0) {
+			for (let i = 0; i < (buffered?.length ?? 0); i++) if (at >= buffered.start(i) && at < buffered.end(i)) return { at };
+			return { at: pausedAt };
+		}
+		return at < duration - 3 ? { at } : { next: true };
+	}
 	var guide_lines_default = {
 		version: 1,
 		note: "Bay FM city guide. One true, checked fact per place; the host says it when the cab drives into the radius (metres, origin at the Ferry Building clock tower, +x east, +z south). General lines fill long stretches with no sight; `when` is a weather id of the game or any. Sources and the checked fact are per line. Recordings: scripts/audio/generate-bayfm-guide.mjs.",
@@ -70602,6 +70618,13 @@ var FogCityDriveCore = (function(exports) {
 					else globalThis.fetch = real;
 				}
 			},
+			/** Note an ask of the music's player (where to join the song, the next song) among the graph's. */
+			record: (call) => {
+				calls.push({
+					...call,
+					at: now
+				});
+			},
 			/** What was asked of the audio since the last read: { node: 'music' | 'voice' | 'source', call, ... }, in order. */
 			take: () => calls.splice(0)
 		};
@@ -70625,6 +70648,7 @@ var FogCityDriveCore = (function(exports) {
 		};
 		const clipUrl = (hostId, id) => Number.isFinite(seconds[hostId]?.[id]) ? `${CLIP}${hostId}/${id}` : null;
 		let hostOn = true, enabled = false, muted = false, hidden = false;
+		let wall = 0, offAt = null, everOn = false;
 		const isMuted = () => muted;
 		const budget = createVoiceBudget({ clock: () => context.currentTime });
 		const gain = context.createGain();
@@ -70664,10 +70688,33 @@ var FogCityDriveCore = (function(exports) {
 			*/
 			frame({ dt = 0, running = true, car, launching = false, on = {}, music = {}, host: hostId } = {}) {
 				audio.advance(dt, running);
+				if (dt > 0) wall += dt * 1e3;
 				if (hostId && BAY_FM_HOST_IDS.includes(hostId)) host.setHost(hostId);
 				const voice = on.voice !== false, playMusic = Boolean(on.music);
 				if (hostOn && !voice) host.cancel(true);
-				if (enabled && !playMusic) host.cancel();
+				if (enabled && !playMusic) {
+					host.cancel();
+					offAt = wall;
+				}
+				if (!enabled && playMusic) {
+					if (offAt !== null && everOn) {
+						const join = joinInProgress(player.currentTime, player.duration, (wall - offAt) / 1e3, null);
+						offAt = null;
+						if (join.next) {
+							host.cancel();
+							audio.record({
+								node: "music",
+								call: "next"
+							});
+						} else audio.record({
+							node: "music",
+							call: "join",
+							value: join.at
+						});
+					}
+					offAt = null;
+					everOn = true;
+				}
 				if (!muted && on.muted) host.cancel();
 				if (!hidden && on.hidden) host.cancel();
 				hostOn = voice;
@@ -70676,9 +70723,11 @@ var FogCityDriveCore = (function(exports) {
 				hidden = Boolean(on.hidden);
 				player.paused = !enabled || !music.playing;
 				player.ended = false;
-				player.currentTime = Number(music.at) || 0;
-				player.readyState = music.playing ? 4 : 0;
-				player.duration = Number.isFinite(music.length) && music.length > 0 ? music.length : NaN;
+				if (enabled) {
+					player.currentTime = Number(music.at) || 0;
+					player.readyState = music.playing ? 4 : 0;
+					player.duration = Number.isFinite(music.length) && music.length > 0 ? music.length : NaN;
+				}
 				audio.endSources();
 				if (car && !launching) audio.fetching(() => host.update({
 					x: car.x,

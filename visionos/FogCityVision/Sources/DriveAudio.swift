@@ -37,6 +37,14 @@ final class DriveAudio {
     private var songLength: Double = 0
     private var songsQueued: Double = 0
     private var songQueued = false
+    /// The song queued now, and a count that a song's end compares to know it is still the one queued.
+    private var song: AVAudioFile?
+    private var queued = 0
+    /// The music was turned off once: turned back on, it waits for the host's radio to say where the
+    /// station is now (bay-fm/live.mjs: Bay FM plays on while it is off), for at most `joinWait` frames.
+    private var musicWasOff = false
+    private var awaitingJoin = 0
+    private static let joinWait = 45
     private(set) var started = false
 
     init(chord: [(ratio: Double, level: Double)], tracks: [URL]) {
@@ -101,6 +109,8 @@ final class DriveAudio {
     }
 
     func stop() {
+        queued += 1
+        songQueued = false
         music.stop()
         voice.stop()
         chime.stop()
@@ -126,28 +136,54 @@ final class DriveAudio {
         musicOn = on
         if on, !tracks.isEmpty {
             if !songQueued { scheduleNext() }
-            if !radioPaused { music.play() }
+            if musicWasOff { awaitingJoin = Self.joinWait } else if !radioPaused { music.play() }
         } else {
             music.pause()
+            musicWasOff = true
+            awaitingJoin = 0
         }
     }
 
     private func scheduleNext() {
         guard !tracks.isEmpty, let file = try? AVAudioFile(forReading: tracks[track % tracks.count]) else { return }
         track += 1
-        let length = Double(file.length) / file.processingFormat.sampleRate
-        songBegan = songsQueued
+        queue(file, from: 0)
+    }
+
+    /// Queues `file` from `seconds` in, after what is queued; when it has played, the next song.
+    private func queue(_ file: AVAudioFile, from seconds: Double) {
+        let rate = file.processingFormat.sampleRate
+        let length = Double(file.length) / rate
+        let start = AVAudioFramePosition(max(0, min(seconds, length)) * rate)
+        guard file.length - start > 0 else { return scheduleNext() }
+        let begin = Double(start) / rate
+        song = file
+        songBegan = songsQueued - begin
         songLength = length
-        songsQueued += length
+        songsQueued += length - begin
         songQueued = true
-        music.scheduleFile(file, at: nil, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+        let mine = queued
+        music.scheduleSegment(file, startingFrame: start, frameCount: AVAudioFrameCount(file.length - start), at: nil, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, self.queued == mine else { return }
                 self.songQueued = false
                 guard self.musicOn else { return }
                 self.scheduleNext()
             }
         }
+    }
+
+    /// The station's song where the host's radio says it is now: `seconds` into the song queued, or
+    /// the next song (`seconds` nil). The music plays from there.
+    private func join(at seconds: Double?) {
+        awaitingJoin = 0
+        guard started, musicOn, !tracks.isEmpty else { return }
+        queued += 1
+        music.stop()
+        songsQueued = 0
+        songQueued = false
+        if let seconds, let song { queue(song, from: seconds) } else { scheduleNext() }
+        if !radioPaused { music.play() }
     }
 
     /// Bay FM as the app has it, for the game's radio host: the choices, and the music's player (is
@@ -174,6 +210,8 @@ final class DriveAudio {
             radioClock = frame.clock
             for call in frame.calls {
                 switch (call.node, call.call) {
+                case ("music", "join"): join(at: call.value ?? 0)
+                case ("music", "next"): join(at: nil)
                 case ("music", _): musicLevel.apply(call)
                 case ("voice", _): voiceLevel.apply(call)
                 case ("source", "start"): startLine(call, url: call.clip.flatMap(file))
@@ -195,9 +233,14 @@ final class DriveAudio {
         if running == radioPaused {
             radioPaused = !running
             if radioPaused { music.pause(); voice.pause() } else {
-                if musicOn { music.play() }
+                if musicOn, awaitingJoin == 0 { music.play() }
                 if voicePlaying { voice.play() }
             }
+        }
+        // (no word from the host's radio on where to join: play on from where the song stopped)
+        if awaitingJoin > 0 {
+            awaitingJoin -= 1
+            if awaitingJoin == 0, musicOn, !radioPaused { music.play() }
         }
     }
 

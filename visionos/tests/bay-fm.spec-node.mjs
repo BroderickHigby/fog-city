@@ -45,21 +45,29 @@ function standInPage() {
     addEventListener(type, fn) { (page.listeners[type] ??= []).push(fn); },
     body: { classList: { contains: () => true } },
   };
+  // (radio.js seeks its player to join the song in progress, and moves it to the next song: both are
+  // handed to `asked` as the core words them)
   const players = [];
+  let asked = () => {};
   class Player {
-    constructor() { Object.assign(this, { paused: true, ended: false, currentTime: 0, duration: NaN, readyState: 0, src: '', preload: '', buffered: null, listeners: {} }); players.push(this); }
+    constructor() { Object.assign(this, { paused: true, ended: false, at: 0, url: '', duration: NaN, readyState: 0, preload: '', buffered: null, listeners: {} }); players.push(this); }
+    get currentTime() { return this.at; }
+    set currentTime(v) { this.at = v; asked({ node: 'music', call: 'join', value: v }); }
+    get src() { return this.url; }
+    set src(v) { if (this.url && v !== this.url) asked({ node: 'music', call: 'next' }); this.url = v; }
     addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
     play() { this.paused = false; this.readyState = 4; for (const fn of this.listeners.playing ?? []) fn(); return Promise.resolve(); }
     pause() { this.paused = true; for (const fn of this.listeners.pause ?? []) fn(); }
   }
+  const clock = { ms: 0 };
   const globals = {
-    Audio: Player, document: page, location: { search: '' },
+    Audio: Player, document: page, location: { search: '' }, performance: { now: () => clock.ms },
     localStorage: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, String(v)); writes.push({ key: k, text: String(v) }); } },
   };
   const before = Object.fromEntries(Object.keys(globals).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
   for (const [k, v] of Object.entries(globals)) Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
   return {
-    page, writes, players,
+    page, writes, players, clock, asking: (fn) => { asked = fn; },
     restore() { for (const [k, d] of Object.entries(before)) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; } },
   };
 }
@@ -87,9 +95,10 @@ test('Bay FM\'s host along the drive is the game\'s radio.js, call for call', as
     const gameChanges = [];
     const radio = createCabRadio(audio.context, {}, () => {}, (line) => gameChanges.push({ frame: frame + (draining ? 1 : 0), line }), () => muted, budget);
     const [player] = page.players;
+    page.asking((call) => audio.record(call));
     // (the core's first answer carries what it made at the start: held to what radio.js made)
     let gameCalls = audio.take();
-    const coreChanges = [], coreStores = [];
+    const coreChanges = [], coreStores = [], joins = [];
     let tick = 0, was = { voice: true, music: false, muted: false, host: 'a' }, lastLine = 'null';
     for (frame = 0; frame < frames.length; frame++) {
       const s = frames[frame], has = (bit) => Boolean(s.flags & bit);
@@ -98,10 +107,12 @@ test('Bay FM\'s host along the drive is the game\'s radio.js, call for call', as
       const text = bridge.bayFm(1 / 60, s.flags, s.at, s.song ?? 0, s.host);
       await drain();
       const out = text ? JSON.parse(text) : { calls: [] };
+      joins.push(...out.calls.filter((c) => c.call === 'join' || c.call === 'next').map((c) => ({ frame, ...c })));
       if (text && JSON.stringify(out.line) !== lastLine) { coreChanges.push({ frame, line: out.line }); lastLine = JSON.stringify(out.line); }
       for (const e of JSON.parse(bridge.events())) if (e.type === 'store' && e.key === BAY_FM.cursorKey) coreStores.push(e.text);
       // -- the game's radio, as the player's choices reach it and main.js's frame updates it
       audio.advance(1 / 60, has(BAY_FM_FLAGS.running));
+      page.clock.ms += (1 / 60) * 1000;
       const now = { voice: has(BAY_FM_FLAGS.voice), music: has(BAY_FM_FLAGS.music), muted: has(BAY_FM_FLAGS.muted), host: s.host };
       if (now.host !== was.host) radio.setHost(now.host);
       if (now.voice !== was.voice) radio.toggleHost();
@@ -110,7 +121,7 @@ test('Bay FM\'s host along the drive is the game\'s radio.js, call for call', as
       if (now.muted && !was.muted) { muted = true; radio.cancelBreak(); }
       if (!now.muted) muted = false;
       was = now;
-      if (now.music) { player.currentTime = s.at; player.duration = s.song; }
+      if (now.music) { player.at = s.at; player.duration = s.song; }
       audio.endSources();
       const car = bridge.core.frame();
       audio.fetching(() => radio.update({ x: car.x, z: car.z, driving: true, weather: 'clear' }));
@@ -123,6 +134,8 @@ test('Bay FM\'s host along the drive is the game\'s radio.js, call for call', as
     }
     assert.equal(tick, calls.length);
     assert.deepEqual(coreChanges, gameChanges, 'the lines put on air and taken off, frame by frame');
+    // (the music off at 275 s with the song 40 s in, on again 25 s later: the station's song 65 s in)
+    assert.deepEqual(joins.map((j) => [j.call, Math.round(j.value)]), [['join', 65]], 'the music back on joins the song in progress');
     assert.deepEqual(coreStores, page.writes.filter((w) => w.key === BAY_FM.cursorKey).map((w) => w.text), 'the general rotation kept as the game keeps it');
     assert.deepEqual(coreChanges.filter((c) => c.line).map((c) => `${c.line.host}/${c.line.id}`), ['a/ferry-building', 'a/coit-tower-view', 'b/ident-1'], 'the lines this drive puts on air');
     const reference = JSON.parse(readFileSync(BAY_FM_REFERENCE_FILE, 'utf8'));
@@ -223,4 +236,24 @@ test('the host\'s voice off cuts a line with the game\'s fade; the sound muted c
     }
     for (let f = 0; f < 600; f++) { assert.ok(!bay.frame({ dt: 1 / 60, car, on }).some((c) => c.call === 'start'), 'nothing new while it is off'); await drain(); }
   }
+});
+
+test('the music back on after its song would have ended moves to the next song, as bay-fm/live.mjs has it', () => {
+  const car = { x: 2000, z: 2000 };
+  const bay = createBayFm({ seconds: clips, store: null });
+  const frame = (music, at) => bay.frame({ dt: 1 / 60, car, on: { voice: true, music }, music: { playing: music, at, length: 120 } });
+  const asked = (calls) => calls.filter((c) => c.call === 'join' || c.call === 'next').map((c) => [c.call, c.value]);
+  // (a first time on joins nothing: the song plays where the app has it)
+  assert.deepEqual(asked(frame(true, 100)), []);
+  for (let f = 1; f < 60; f++) frame(true, 100 + f / 60);
+  // (off with the song at 101 s of 120 for 10 s: back in the same song at 111 s)
+  for (let f = 0; f < 600; f++) frame(false, 0);
+  const back = asked(frame(true, 0));
+  assert.equal(back.length, 1);
+  assert.equal(back[0][0], 'join');
+  assert.ok(Math.abs(back[0][1] - (100 + 59 / 60 + 10)) < 1e-9, `joined at ${back[0][1]}`);
+  // (off at 111 s for 7 s: the song would end in its last 3 s, so the next song)
+  for (let f = 0; f < 60; f++) frame(true, 111 + f / 60);
+  for (let f = 0; f < 420; f++) frame(false, 0);
+  assert.deepEqual(asked(frame(true, 0)), [['next', undefined]]);
 });

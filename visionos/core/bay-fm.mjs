@@ -21,6 +21,7 @@
 import { createRadioHost } from '../../waterfront/radio-host.mjs';
 import { createCityGuide } from '../../waterfront/bay-fm/city-guide.mjs';
 import { createVoiceBudget } from '../../waterfront/voice-budget.mjs';
+import { joinInProgress } from '../../waterfront/bay-fm/live.mjs';
 import guideScript from '../../waterfront/bay-fm/guide-lines.json' with { type: 'json' };
 
 /** radio.js: the music's own gain (`gain.gain.value = .55`) and the key the general lines' place in their rotation is kept under. */
@@ -113,6 +114,8 @@ export function createStandInAudio(seconds = {}) {
         if (real === undefined) delete globalThis.fetch; else globalThis.fetch = real;
       }
     },
+    /** Note an ask of the music's player (where to join the song, the next song) among the graph's. */
+    record: (call) => { calls.push({ ...call, at: now }); },
     /** What was asked of the audio since the last read: { node: 'music' | 'voice' | 'source', call, ... }, in order. */
     take: () => calls.splice(0),
   };
@@ -134,6 +137,9 @@ export function createBayFm({ seconds = {}, store, host: firstHost = BAY_FM_HOST
 
   // -- radio.js and grid.js, as they make the guide, the budget and the host
   let hostOn = true, enabled = false, blocked = false, muted = false, hidden = false;
+  // (radio.js toggle: when the music went off on the page's clock, performance.now(), which runs on
+  // through the app's pause as the game's does; and whether a song was ever put on, player.src)
+  let wall = 0, offAt = null, everOn = false;
   const isMuted = () => muted;
   const budget = createVoiceBudget({ clock: () => context.currentTime });
   const gain = context.createGain();
@@ -163,24 +169,40 @@ export function createBayFm({ seconds = {}, store, host: firstHost = BAY_FM_HOST
      */
     frame({ dt = 0, running = true, car, launching = false, on = {}, music = {}, host: hostId } = {}) {
       audio.advance(dt, running);
+      if (dt > 0) wall += dt * 1000;
       // (radio.js setHost: the host's own setHost cuts the line on air)
       if (hostId && BAY_FM_HOST_IDS.includes(hostId)) host.setHost(hostId);
       // (radio.js toggleHost: `if (!hostOn) host.cancel(true);`; toggle, music off: `host.cancel()`;
       // grid.js, the sound muted: `radio?.cancelBreak()`; the page hidden: `host.cancel()`)
       const voice = on.voice !== false, playMusic = Boolean(on.music);
       if (hostOn && !voice) host.cancel(true);
-      if (enabled && !playMusic) host.cancel();
+      if (enabled && !playMusic) { host.cancel(); offAt = wall; }
+      // (radio.js toggle, the music back on: Bay FM played on while it was off, bay-fm/live.mjs; the
+      // player's place is where it stopped, as the app last told it)
+      if (!enabled && playMusic) {
+        if (offAt !== null && everOn) {
+          const join = joinInProgress(player.currentTime, player.duration, (wall - offAt) / 1000, null);
+          offAt = null;
+          // (radio.js next(): the host's line cut, then the next song)
+          if (join.next) { host.cancel(); audio.record({ node: 'music', call: 'next' }); } else audio.record({ node: 'music', call: 'join', value: join.at });
+        }
+        offAt = null;
+        everOn = true;
+      }
       if (!muted && on.muted) host.cancel();
       if (!hidden && on.hidden) host.cancel();
       hostOn = voice;
       enabled = playMusic;
       muted = Boolean(on.muted);
       hidden = Boolean(on.hidden);
+      // (the player as the app last told it while the music was on: paused where it stopped while off)
       player.paused = !enabled || !music.playing;
       player.ended = false;
-      player.currentTime = Number(music.at) || 0;
-      player.readyState = music.playing ? 4 : 0;
-      player.duration = Number.isFinite(music.length) && music.length > 0 ? music.length : NaN;
+      if (enabled) {
+        player.currentTime = Number(music.at) || 0;
+        player.readyState = music.playing ? 4 : 0;
+        player.duration = Number.isFinite(music.length) && music.length > 0 ? music.length : NaN;
+      }
       audio.endSources();
       if (car && !launching) audio.fetching(() => host.update({ x: car.x, z: car.z, driving: true, weather }));
       return audio.take();

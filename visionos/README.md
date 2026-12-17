@@ -860,11 +860,13 @@ Only rendering, head tracking, comfort and native input live in Swift.
   from each host (its 15 places and the 15 station lines), and written as AAC (6.5 MB,
   committed under `Resources/BayFmHost`); the scene exporter copies them into the scene with how
   long the game's audio decodes each to be. The music is no longer filtered (the app had put a
-  car-radio colour on it; the game puts its tone on the host only). Not carried: the browser's
-  own voice for a line with no recording (the game uses it only with `?robotVoice=1`; every
-  line this course uses is recorded for both hosts), the music joining a song in progress after
-  it was turned off (`bay-fm/live.mjs`), and street reactions (the game has no recordings of
-  them).
+  car-radio colour on it; the game puts its tone on the host only). Bay FM plays on while its
+  music is off, as the game's does (`bay-fm/live.mjs`, `radio.js` `toggle`): turned back on, the
+  core works out with the game's `joinInProgress` where the station's song would be by now (on
+  the page's clock, which runs through a pause) and asks the app to join it there, or to move to
+  the next song when it would have ended. Not carried: the browser's own voice for a line with no
+  recording (the game uses it only with `?robotVoice=1`; every line this course uses is recorded
+  for both hosts), and street reactions (the game has no recordings of them).
 - **The race's own effects.** In the web game a race shows its own smoke, rubber, sparks and
   flames (`waterfront/race/fx.js`, stepped once a frame by `race/index.js`): a drifting car (the
   player's, Dax's and, while Dax races, the others') trails billows of tyre smoke from its rear
@@ -1726,17 +1728,18 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     sparks' streaks and the flames' parts; and the pictures, the ring, and the loop handing a
     reading a tick. The drift guard pins fx.js's lines the core mirrors, race/index.js's calls and
     main.js's surface rule.
-  - Bay FM's host (`bay-fm.spec-node.mjs`, 5 tests): the game's own `radio.js`
+  - Bay FM's host (`bay-fm.spec-node.mjs`, 6 tests): the game's own `radio.js`
     (`createCabRadio`, loaded through vite as the game's build loads it, with `grid.js`'s voice
     budget) on the same stand-in audio as the core, fed the core's car every frame of the
     representative drive and the same choices (the host's voice off mid-line, a 5 s pause, the
-    other host, music under the host, the sound muted mid-line): what each asks of the audio,
+    other host, music under the host, the sound muted mid-line, the music off for 25 s and back
+    on, joining the song 65 s in): what each asks of the audio and of its music player,
     frame by frame, the lines put on air and taken off and the general lines' place kept on the
     device are the same (3 lines: the Ferry Building, Coit Tower, a station ident). A race holds
     the host until 7 s after Go, then the start's own place is told; with the music on a line waits
     for the song's first 0.65 s and never runs into its last 3 s; a line with no recording is a
     caption for its spoken length; voice off fades a line, mute and the app away cut it, and
-    nothing starts while they last. The kit's `BayFmTests` replay the drive's radio in
+    nothing starts while they last; the music back on joins its song or, past its end, the next. The kit's `BayFmTests` replay the drive's radio in
     JavaScriptCore against Node's answers (`reference-bay-fm.json`) and hold `BayFm.Level` to Web
     Audio's rules; the drift guard pins grid.js's budget and caption, main.js's update and mute
     and race/index.js's `launching`.
@@ -2375,7 +2378,9 @@ The cloud cannot measure or judge these:
    against the hum, and the few people standing near the cab turning to look.
 7. **Audio**: hum and tyre level against Bay FM, spatial placement, the host's lines through
    the game's radio tone (they should sound like a car radio, the music unfiltered) and the
-   music dipping under them and back; turning the host's voice off mid-line should fade it. The kerb
+   music dipping under them and back; turning the host's voice off mid-line should fade it;
+   turning the music off and on again after a while should join the song further on, with no
+   blip of where it stopped. The kerb
    and crash recordings have never been heard from the app: their level against the hum
    (`-contactGainDb`; the web game lifts its impacts 2.2 times into a limiter, the app plays
    them as its plans set them), that RealityKit plays them from the wheel or bumper that

@@ -1031,7 +1031,8 @@ const BAY_FM_ON = BAY_FM_FLAGS.running | BAY_FM_FLAGS.voice;
  * `song`: Bay FM's music playing a song that long, `songAt` seconds into it at the stretch's start.
  * The last stretch runs to the drive's end. Along it: the guide's first lines; the host's voice
  * turned off while the Coit Tower line is on air (it fades); a pause; the other host; music under the
- * host (it ducks) and the sound muted while a line is on air (it stops).
+ * host (it ducks) and the sound muted while a line is on air (it stops); the music off for 25 s and
+ * back on, joining the song where the station would be (bay-fm/live.mjs).
  */
 export const BAY_FM_SCRIPT = Object.freeze([
   { frames: 95 * 60, flags: BAY_FM_ON, host: 'a' },
@@ -1043,7 +1044,8 @@ export const BAY_FM_SCRIPT = Object.freeze([
   { frames: 12 * 60, flags: BAY_FM_ON | BAY_FM_FLAGS.music | BAY_FM_FLAGS.playing, host: 'b', song: 120 },
   { frames: 2 * 60, flags: BAY_FM_ON | BAY_FM_FLAGS.music | BAY_FM_FLAGS.playing | BAY_FM_FLAGS.muted, host: 'b', song: 120, songAt: 12 },
   { frames: 26 * 60, flags: BAY_FM_ON | BAY_FM_FLAGS.music | BAY_FM_FLAGS.playing, host: 'b', song: 120, songAt: 14 },
-  { frames: null, flags: BAY_FM_ON, host: 'b' },
+  { frames: 25 * 60, flags: BAY_FM_ON, host: 'b' },
+  { frames: null, flags: BAY_FM_ON | BAY_FM_FLAGS.music | BAY_FM_FLAGS.playing, host: 'b', song: 120, songAt: 65 },
 ]);
 
 /**
