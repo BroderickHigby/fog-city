@@ -46,6 +46,7 @@ import { readGameCab, gameCabPath } from './capture-game-cabs.mjs';
 import { readContactSynth } from './capture-contact-synth.mjs';
 import { readCabinContact } from './capture-cabin-contact.mjs';
 import { readBayFmHost } from './capture-bay-fm-host.mjs';
+import { readSurfaceScans, asphaltWeight, SURFACE_SOURCE } from './capture-surface-scans.mjs';
 import { readDoorSounds, DOOR_EVENTS, doorClip } from './capture-door-sounds.mjs';
 import { readFootsteps, STEP_VARIANTS, STEP_PITCHES, stepClip, CUTOFF as STEP_CUTOFF } from './capture-footsteps.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
@@ -571,6 +572,12 @@ async function exportCity(slice) {
   const image = (name, bytes) => { images.push({ name, bytes, mime: 'image/png' }); return images.length - 1; };
   const groundTex = image('ground-detail', greyTexture(256, 8, 3, 196, 255));
   const roadTex = image('asphalt', greyTexture(256, 32, 5, 200, 255));
+  // The game's asphalt scan, as its shader lays it on a road (capture-surface-scans.mjs): on every
+  // road colour it lays in full, in world metres, with the road's colour as the tint.
+  const scans = readSurfaceScans();
+  if (!scans?.record.scans.asphalt) throw new Error('no surface scans: run node visionos/tools/capture-surface-scans.mjs');
+  const asphalt = scans.record.scans.asphalt, asphaltM = asphalt.sizeM;
+  const asphaltTex = Object.fromEntries(['colour', 'normal', 'orm'].map((ch) => [ch, image(`asphalt-scan-${ch}`, scans.files.get(`asphalt/${ch}`))]));
   const wallPlain = image('wall-plain', greyTexture(128, 4, 7, 214, 250));
   const windowSets = GLAZING.map((c) => (c.g > 0 ? windowTextures(c.g) : null));
   const windowTex = windowSets.map((w, i) => (w ? { albedo: image(`windows-${GLAZING[i].id}`, w.albedo), rough: image(`windows-${GLAZING[i].id}-roughness`, w.roughness) } : null));
@@ -585,7 +592,16 @@ async function exportCity(slice) {
     return isWater(c) ? { base: base(c), roughness: 0.12, metallic: 0, baseTex: null, water: true }
       : { base: base(c), roughness: 0.95, metallic: 0, baseTex: groundTex, uvScale: 1 };
   });
-  const matRoad = (j) => material(`road-${j}`, () => ({ base: base(roadK.centres[j]), roughness: 0.88, metallic: 0, baseTex: roadTex }));
+  const matRoad = (j) => material(`road-${j}`, () => {
+    const c = roadK.centres[j], w = asphaltWeight(c);
+    // (the pictures are the scan as the shader lays it in full; a colour it would lay in part has none)
+    if (w > 0.001 && w < 0.999) throw new Error(`road colour ${j} (${c.map((v) => v.toFixed(3))}) takes ${w.toFixed(3)} of the asphalt scan in the game: the pictures are made for all of it or none`);
+    if (w < 0.999) return { base: base(c), roughness: 0.88, metallic: 0, baseTex: roadTex };
+    const tint = c.map((v) => v * asphalt.colourScale);
+    if (Math.max(...tint) > 1) throw new Error(`road colour ${j} is too light to carry the asphalt scan's factor in its tint`);
+    // (roughness and metal: the scan's, as the shader holds them; the occlusion is its red, on the sky's light)
+    return { base: base(tint), roughness: 1, metallic: 1, baseTex: asphaltTex.colour, normalTex: asphaltTex.normal, mrTex: asphaltTex.orm, occlusionTex: asphaltTex.orm, scan: 'asphalt' };
+  });
   const matRoof = (j) => material(`roof-${j}`, () => ({ base: base(buildingK.centres[j].map((v) => v * 0.9)), roughness: 0.9, metallic: 0, baseTex: wallPlain }));
   const matWall = (j, g) => material(`wall-${j}-${GLAZING[g].id}`, () => windowTex[g]
     ? { base: base(buildingK.centres[j]), roughness: 1, metallic: 0, baseTex: windowTex[g].albedo, roughnessTex: windowTex[g].rough }
@@ -623,7 +639,7 @@ async function exportCity(slice) {
         const mat = matRoad(roadK.of(key(m.col, m.indices[f * 3]).split(',').map(Number)));
         (byMat.get(mat) ?? byMat.set(mat, []).get(mat)).push(f);
       }
-      for (const [mat, tris] of byMat) add(mat, gather(m, tris, { uv: (v) => [m.pos[v * 3] / 3, -m.pos[v * 3 + 2] / 3] }));
+      for (const [mat, tris] of byMat) add(mat, gather(m, tris, { uv: (v) => [m.pos[v * 3] / asphaltM, -m.pos[v * 3 + 2] / asphaltM] }));
     }
     if (t.buildings) {
       const b = t.buildings;
@@ -680,7 +696,7 @@ async function exportCity(slice) {
       const mat = matRoad(roadK.of(rgb));
       (byMat.get(mat) ?? byMat.set(mat, []).get(mat)).push(f);
     }
-    for (const [mat, tris] of byMat) parts.set(mat, gather(patch, tris, { uv: (v) => [patch.pos[v * 3] / 3, -patch.pos[v * 3 + 2] / 3] }));
+    for (const [mat, tris] of byMat) parts.set(mat, gather(patch, tris, { uv: (v) => [patch.pos[v * 3] / asphaltM, -patch.pos[v * 3 + 2] / asphaltM] }));
     const paint = asMesh(marks.paint);
     if (paint.indices.length) {
       const pc = marks.paint.colors, ps = pc.length / (marks.paint.positions.length / 3), n = pc.length / ps;
@@ -728,7 +744,15 @@ async function exportCity(slice) {
     const list = [...parts.entries()].filter(([, p]) => p.indices.length).map(([material, p]) => ({ material, ...p }));
     nodes.push(...byChunk('lanes', list));
   }
-  return { file: writeFCMesh({ materials, images, nodes, meta: { kind: 'city', slice: slice.sliceId, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M } }), materials: materials.length, chunks: nodes.length, conformed };
+  // (a part with a normal picture carries tangents: along +x where its uvs are (x, -z) / 3 m)
+  for (const node of nodes) for (const p of node.parts) {
+    if (materials[p.material].normalTex != null && p.uvs?.length) p.tangents = Array.from(computeTangents(p.positions, p.normals, p.uvs, p.indices), (v) => round(v, 5));
+  }
+  const scanned = materials.filter((m) => m.scan === 'asphalt').map((m) => m.name);
+  return {
+    file: writeFCMesh({ materials, images, nodes, meta: { kind: 'city', slice: slice.sliceId, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M } }), materials: materials.length, chunks: nodes.length, conformed,
+    asphalt: { source: SURFACE_SOURCE, sizeM: asphaltM, colourScale: asphalt.colourScale, pictures: Object.fromEntries(Object.entries(asphalt.files).map(([ch, f]) => [ch, f.sha256])), roads: scanned },
+  };
 }
 
 // ---------- glTF models (landmarks, cab) ----------
@@ -2335,7 +2359,7 @@ export async function exportScene(id = 'embarcadero') {
     slice: { id: slice.sliceId, version: slice.sliceVersion },
     sceneVersion: sha256(JSON.stringify(hashes)).slice(0, 16),
     exporter: 'visionos/tools/export-scene.mjs',
-    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M },
+    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, asphalt: city.asphalt },
     sideCurbs: sideCurbs.view,
     landmarks,
     cab: {

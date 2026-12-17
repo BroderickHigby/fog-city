@@ -1,0 +1,54 @@
+{
+  "format": "fog-city-vision-surface-scans",
+  "formatVersion": 1,
+  "inputs": {
+    "src/render/surface-textures.ts": "b5f6a2449df41d7ced105fec28b682ce371d80f754b29cb19ec52e37afb3f460",
+    "public/textures/surfaces/asphalt_albedo.webp": "47dd1a07480ab74354cf7ff940920889fe97fc2701384230d5b36c7496e7acd3",
+    "public/textures/surfaces/asphalt_normal.webp": "9a748439dce9aecdbfd7dca2081074122d7fec3ae76d4d330cd3ad8460f584b2",
+    "public/textures/surfaces/asphalt_orm.webp": "29e4feb190e3868003cb6b555376e64b11ad3be170f3afd71b2c252169b676d7",
+    "visionos/tools/capture-surface-scans.mjs": "28471034eb8da967f9f40f51f21c4389a2ea60742fd47c80cfd3f3e9b34d2620"
+  },
+  "source": "src/render/surface-textures.ts loadSurfaceTextures, as waterfront/city.js lays the scans on the city's roads",
+  "scans": {
+    "asphalt": {
+      "sizeM": 3,
+      "mean": [
+        0.11198,
+        0.11036,
+        0.09824
+      ],
+      "strength": 0.55,
+      "weight": 1,
+      "colourScale": 2,
+      "width": 1024,
+      "height": 1024,
+      "stats": {
+        "meanFactor": 0.9128,
+        "maxFactor": 1.85,
+        "clampedLow": 30299,
+        "clampedHigh": 217405
+      },
+      "files": {
+        "colour": {
+          "file": "asphalt-colour.png",
+          "sha256": "6d3d11f48f93ee3c64017b4b091018d8919fbf490877e8b1e5c8aaf6888231c4",
+          "bytes": 2651051
+        },
+        "normal": {
+          "file": "asphalt-normal.png",
+          "sha256": "b01f8dd429baec1e4281ab4befeeff9c8221f97569ec01a20e50a0d8ad9ed97b",
+          "bytes": 2090835
+        },
+        "orm": {
+          "file": "asphalt-orm.png",
+          "sha256": "849c458bd4359ca50279db362c801f55daf53706136f593299ac16ad937ac8f1",
+          "bytes": 1995994
+        }
+      }
+    }
+  },
+  "capturedWith": {
+    "browser": "chromium 158.0.8127.88",
+    "platform": "linux"
+  }
+}

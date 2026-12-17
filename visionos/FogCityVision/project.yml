@@ -14,7 +14,9 @@
 # (scenery.json is committed, scenery.fcm is not; the second pre-build script captures it).
 # Resources/BayFmHost holds Bay FM's host lines as heard in the cab, each recording through the
 # game's radio tone (`node visionos/tools/capture-bay-fm-host.mjs`; committed; they go into the
-# scene's files, not into the app by themselves).
+# scene's files, not into the app by themselves). Resources/SurfaceScans holds the road's asphalt
+# pictures as the game's shader reads its scans (`node visionos/tools/capture-surface-scans.mjs`;
+# committed; they go into city.fcm, not into the app by themselves).
 name: FogCityVision
 options:
   minimumXcodeGenVersion: 2.42.0

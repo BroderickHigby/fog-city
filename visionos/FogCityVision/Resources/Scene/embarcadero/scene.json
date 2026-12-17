@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "d829c7b467efd0a9"
  },
- "sceneVersion": "d415c062547ecee8",
+ "sceneVersion": "d6ebb4cd495384cb",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -13,7 +13,25 @@
   "chunks": 51,
   "chunkM": 1000,
   "drawM": 2500,
-  "detailM": 600
+  "detailM": 600,
+  "asphalt": {
+   "source": "src/render/surface-textures.ts",
+   "sizeM": 3,
+   "colourScale": 2,
+   "pictures": {
+    "colour": "6d3d11f48f93ee3c64017b4b091018d8919fbf490877e8b1e5c8aaf6888231c4",
+    "normal": "b01f8dd429baec1e4281ab4befeeff9c8221f97569ec01a20e50a0d8ad9ed97b",
+    "orm": "849c458bd4359ca50279db362c801f55daf53706136f593299ac16ad937ac8f1"
+   },
+   "roads": [
+    "road-1",
+    "road-0",
+    "road-4",
+    "road-3",
+    "road-6",
+    "road-2"
+   ]
+  }
  },
  "sideCurbs": {
   "file": "side-curbs.fcm",
@@ -22473,7 +22491,7 @@
   }
  },
  "files": {
-  "city.fcm": "4243448b7d6cebcd6b6b0358969ac6906abf0d84861b037d6825ea20c3e18368",
+  "city.fcm": "975cd7027a3258e19d4596b1786cdf3c9c73a7e7033878607493fe4dcd7f108c",
   "side-curbs.fcm": "3c8f7c6d4451182a27001ae80017be81404855023bf8b9550d94ccb7eb7892d3",
   "landmark-palace-of-fine-arts.fcm": "a3f349c006dfb0fa60942e9e74c7f31d582edb71c1fd8203d6ed2ec643c29fc9",
   "landmark-ferry-building.fcm": "2c021e2b7e3bfda3b31aeff4a8191fac483d8f4f7bf20c155f4975b20fe35257",

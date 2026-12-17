@@ -3678,3 +3678,44 @@ test('Bay FM\'s host is still made, updated, held and cut short as grid.js, main
   assert.ok(radio.includes('    () => hostOn && !blocked && !isMuted() && !document.hidden && !budget?.onFoot,'), 'when the host may speak');
   assert.ok(radio.includes("if (document.hidden) { host.cancel(); player.pause(); } else play();"), 'the page hidden cuts the line');
 });
+
+test("the road's asphalt scan is still laid, weighed and read as surface-textures.ts, city.js and street-detail.ts have it", () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const surface = read('src/render/surface-textures.ts');
+  // (capture-surface-scans.mjs makes the pictures as these lines read the scan, at the weight 1)
+  for (const line of [
+    'vec2 fcSurfaceUv = vFcWorld.xz / fcSurfaceRepeatM;',
+    'float fcSurfaceWeight = smoothstep( 0.65, 0.95, fcSurfaceUp )',
+    '* smoothstep( -0.2, 0.45, vFcWorld.y )',
+    '${kind === "asphalt" ? `* ( 1.0 - smoothstep( 0.12, 0.20, fcSurfaceMax ) )',
+    '* ( 1.0 - smoothstep( 0.23, 0.42, fcSurfaceChroma ) );` : `',
+    'vec3 fcSurfaceRelative = clamp( textureGrad( fcSurfaceAlbedo, fcSurfaceUv, fcSurfaceGx, fcSurfaceGy ).rgb / fcSurfaceMean,',
+    'vec3( 0.25 ), vec3( 2.0 ) );',
+    'diffuseColor.rgb *= mix( vec3( 1.0 ), fcSurfaceRelative, fcSurfaceWeight * 0.85 );',
+    'vec3 fcSurfaceN = textureGrad( fcSurfaceNormal, fcSurfaceUv, fcSurfaceGx, fcSurfaceGy ).xyz * 2.0 - 1.0;',
+    'fcSurfaceN.xy *= fcSurfaceNormalStrength * fcSurfaceWeight * fcSurfaceFlip;',
+    'normal = normalize( fcSurfaceT * fcSurfaceN.x + fcSurfaceB * fcSurfaceN.y',
+    '+ normal * max( fcSurfaceN.z, 0.2 ) );',
+    'vec3 fcSurfaceX = mat3( viewMatrix ) * vec3( 1.0, 0.0, 0.0 );',
+    'fcSurfaceB *= dot( fcSurfaceB, mat3( viewMatrix ) * vec3( 0.0, 0.0, 1.0 ) ) < 0.0 ? -1.0 : 1.0;',
+    'roughnessFactor = mix( roughnessFactor, clamp( fcSurfaceData.g, 0.54, 0.98 ), fcSurfaceWeight );',
+    'metalnessFactor = mix( metalnessFactor, min( fcSurfaceData.b, 0.05 ), fcSurfaceWeight );',
+    'float fcSurfaceAo = mix( 1.0, fcSurfaceData.r, fcSurfaceWeight * 0.4 );',
+    'reflectedLight.indirectDiffuse *= fcSurfaceAo;',
+    'reflectedLight.indirectSpecular *= fcSurfaceAo;',
+    'const bitmap = await createImageBitmap(blob, { imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none" });',
+    'texture.flipY = false; // ImageBitmap was flipped exactly once while decoding.',
+    'texture.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;',
+    'const targets = kind === "asphalt" ? [materials.road, materials.roadUv, materials.freewayUv] : [materials.ground];',
+  ]) assert.ok(surface.includes(line), `surface-textures.ts: ${line}`);
+  // (the asphalt's slab flip is the concrete's alone)
+  assert.ok(surface.includes('float fcSurfaceFlip = 1.0;\n  ${kind === "concrete" ? `{'), 'the asphalt is never turned over');
+  const city = read('waterfront/city.js');
+  assert.ok(city.includes('const surfaces = loadSurfaceTextures(shared, bytes, { anisotropy: 8, waitForMaps: waitForSurfaceMaps, onAsphaltAlbedo: crosswalkFinish.setScan });'), 'city.js lays the scans');
+  assert.ok((city.match(/setGpuMaterialsEnabled\(false\);/g) ?? []).length >= 2, 'city.js keeps the shaders that read the scans (not the node path)');
+  assert.ok(read('src/render/street-detail.ts').includes('const patch = new THREE.Mesh(geometryFromMeshData(m.patch), this.opts.materials.road);'), "a junction's patch is the road's material");
+  // (the app's road uvs are (x, -z) over the scan's metres, the frame capture-surface-scans.mjs turns the green for)
+  const exporter = read('visionos/tools/export-scene.mjs');
+  assert.ok(exporter.includes('uv: (v) => [m.pos[v * 3] / asphaltM, -m.pos[v * 3 + 2] / asphaltM]'), 'road ribbon uvs');
+  assert.ok(exporter.includes('uv: (v) => [patch.pos[v * 3] / asphaltM, -patch.pos[v * 3 + 2] / asphaltM]'), 'junction patch uvs');
+});
