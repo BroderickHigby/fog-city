@@ -1252,11 +1252,12 @@ node visionos/tools/capture-bay-fm-host.mjs # re-render Bay FM's host lines thro
 node visionos/tools/capture-game-cabs.mjs     # re-capture Moss's hard-top taxi and Dax's Riptide Spider after the game's cab models, vehicle.js's cab lines or SPORTS_RIDES, taxi-lighting or cab-glass.js change (headless Chromium, 20 s)
 node visionos/tools/capture-door-sounds.mjs   # re-render the taxi door's unlatch and shut after the game's street-audio.js or its door clip changes (headless Chromium, 2 s)
 node visionos/tools/capture-footsteps.mjs     # re-render the walkers' 24 footstep sounds after the game's street-audio.js, footsteps.mjs or its step clips change (headless Chromium, a few seconds)
-node visionos/tools/capture-surface-scans.mjs # re-make the road's asphalt and the ground's paving pictures after the game's scans or surface-textures.ts change, or the ground lines of materials.ts the drift guard pins (headless Chromium, 25 s)
+node visionos/tools/capture-surface-scans.mjs # re-make the road's asphalt, the ground's paving and the sidewalks' pictures after the game's scans, surface-textures.ts or harbor-grade/concrete.js change, or the ground lines of materials.ts the drift guard pins (headless Chromium, about 100 s)
 node visionos/tools/export-scene.mjs          # export the scene the app draws, the people's figures with it (about 20 s)
 node visionos/tools/capture-drawn-road.mjs    # re-record the web game's drawn road heights after its ground or road drawing changes (headless Chromium, about 5 min)
 pnpm test:visionos                            # Node checks (about 2 min)
 node visionos/tools/preview-scene.mjs         # desk preview PNG from the driver's eye (headless Chromium)
+node visionos/tools/preview-scene.mjs --s=1500 --look=60 --down=30 --side=3   # standing 3 m right of the cab, looking down at the kerb
 node visionos/tools/preview-scene.mjs --race --rivals=3 --t=6   # the same with the race drawn, 6 s in
 ```
 
@@ -1773,7 +1774,7 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     taken and back, one taken again as it pops, one back while nothing is shown, 679 poses) and
     hold the beam's fade, the ring's pulse and the core's colour to the shader's numbers; the drift
     guard pins the view's update, the shader's lines and race/index.js's `collected` and `ACTIVE`.
-  - the road's and the ground's surface (`surface-scans.spec-node.mjs`, 5 tests): the committed asphalt pictures are
+  - the road's, the ground's and the sidewalks' surface (`surface-scans.spec-node.mjs`, 7 tests): the committed asphalt pictures are
     what the game's scans and `surface-textures.ts` make now (`capture-surface-scans.mjs --check`
     holds them to the scans' and the shader's hashes); four texels through the tool hold the
     shader's numbers (the albedo over its mean held to 0.25..2 and mixed at 0.85, the slope at the
@@ -1784,8 +1785,14 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     pictures from a plain scan show the running bond's joints where the game's are (between rows,
     across an even row's slabs, half a slab on in an odd row and none there in an even one), a
     tone for each slab, the slab across the window's edge one slab, and the joints' grooves in the
-    normal; every ground colour but the water's is paved, at the window's metres. The drift guard
-    pins the shaders' lines, the scan's decode and city.js and street-detail.ts laying it.
+    normal; every ground colour but the water's is paved, at the window's metres. The sidewalks'
+    pour, sampled as the bake samples it, has its joints near each 1.83 m, every fifth wider, the
+    joint 0.5 m in from the kerb, grooves in its height and no seam a window on, and Marina Blvd's
+    flags every 1.52 m in a cool cast; the exported strips, the route's and the side streets', are
+    in the deck colour (the faces at 0.9) with the committed pictures, at the street's metres
+    (median stretch 1, 90 % within 10 %), every top's normal picture read the right way round but
+    where a strip folds at a sharp bend. The drift guard pins the shaders' lines, the scan's decode,
+    city.js and street-detail.ts laying it, and roadside.js's material, finishes and strip metres.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -2699,7 +2706,13 @@ The cloud cannot measure or judge these:
     tangent make); if the stones look lit from the side away from the sun, the green is the other
     way up: say so (the fix is one sign in `scanPictures` and `pavingPictures`). Compare
     `-cityDrawM` costs before and after if the frame time moved (three 1K pictures for the road,
-    four 768 by 1024 for the ground, and tangents on both).
+    four 768 by 1024 for the ground, and tangents on both). The sidewalks too: from the seat and
+    standing by the kerb, they should read as pale warm concrete slabs with saw-cut joints every
+    1.83 m and one along the walk half a metre in, and on Marina Blvd as wide panels scored into
+    flags; say whether the 36.6 m repeat shows (the same crack again) and whether the joints
+    shimmer far off. Their pictures are large (4880 by 334 and 3650 by 640, a colour and a normal
+    each, about 30 MB with mips): the side streets' file should add no texture of its own to the
+    app's count (`FCMeshBuilder.stats.textures`), its pictures being the city's.
 
 ## Street scenery from the running game
 
@@ -2919,10 +2932,10 @@ are booked: the game's ride on to Golden Gate Park after its opening race (`mari
 8.6 km, 7.8 km of it off the slice) needs about twice the city the app carries.
 
 Shader effects of the web game (palm leaf translucency, wet roads, window lights) are not
-carried into the scenery's materials. Of the ground's surfaces the road's asphalt and the pale
-ground's paving are carried (above); the kerb strips' poured slabs (`harbor-grade/concrete.js`:
-saw-cut joints, per-slab tints, Market St's brick) are the kerb stone's colours over a plain
-grain here. The desk preview's sky is rotated (preview only).
+carried into the scenery's materials. Of the ground's surfaces the road's asphalt, the pale
+ground's paving and the sidewalks' poured concrete are carried (below); the scenery's own pieces
+in that concrete (the harbour's decks and copings, the forecourt's apron) have its colour but not
+its slabs. The desk preview's sky is rotated (preview only).
 
 Away from the course the game corrects a few drawn tiles further as they load, and the export
 does not: the ground round the Coit Tower loop keeps its 10 m triangles where the game redraws
@@ -2953,11 +2966,37 @@ each colour takes the nearer, and its own warm cast is the tint's), with the joi
 scan's slope in one normal picture. Not carried: the ground's broad grain (6 m noise), the paving's
 fade with distance (the pictures' mips average it instead), the scan's lighter hand on slopes.
 
+The sidewalks and kerbs are the game's poured concrete. The game draws its strips
+(`roadside.js` `createCurbView`) in one material, `harbor-grade/concrete.js`: the deck colour
+`#b8ac9a` times a shader with no picture, in the strip's own metres (along the street, across from
+the kerb line) and in world metres: saw-cut slabs every 1.83 m along by 2.44 m across, their joints
+jittered, skewed and wobbling, every fifth a wider expansion joint, the walk's first joint 0.5 m in
+from the kerb line, each slab its own pour (tint, a few repaired or soaked), a broad wash and a
+warm or cool cast, aggregate, a trowel cloud, broom grain across the walk, stains, spots and a
+hairline crack in some; the kerb faces the same pour at 0.9; and on Marina Blvd's 6.25 m walk wide
+panels (3.65 by 3.05 m) with the concrete scan scored over them in 1.52 m flags. (The strips'
+vertex colours, `curbs.mjs` `CURB_COLORS`, are not read: the app's old kerb stone and its paler
+seam every sixth strip were never the game's.) `capture-surface-scans.mjs` bakes that pour line
+for line (`sidewalkPictures`) over windows that repeat along a strip: the ordinary walk's 20 slabs
+(36.6 m, 7.5 mm a pixel) and Marina Blvd's 10 panels and 24 flags (36.5 m, 1 cm), with what the
+game reads in world metres read in the strip's here, each frequency rounded to whole repeats of the
+window and each slab's hashes by its number within it, so a window has no seam; the relief
+(`hgBump`'s height, doubled) is a normal picture. The export lays a window along each strip by the
+kerb point's `s`, as the game's `slab.x`, its uvs turned (not mirrored) on a strip whose across
+runs to the left of its along, so the normal picture reads the right way round on both sides of a
+street; the faces read the deck's picture at their edge, without relief. The game reproduces its
+slab tints at the nearest joint's number, so a tint changes halfway across a slab, as it does here.
+Both the city's file and the side streets' carry the deck's pictures; the app makes one texture of
+them (`FCMeshBuilder` shares a texture by its picture's bytes across the files it reads). Not
+carried: Market St's brick (44 side-street strips), Howard St's setts (9) and the Ferry Building
+forecourt's scanned paving (82 strips at the start), all drawn as the ordinary walk; the material's
+dimmer reflection of the sky (`envMapIntensity` 0.3); the faces' relief; the pour's lack of repeat.
+
 Junctions are drawn as the web game's street-detail layer draws them: the asphalt patch over
 each junction box, crosswalks and stop bars, built by `src/render/street-markings.ts` from the
 corrected junction records the slice carries. At Washington St and Broadway those patches are
 what covers the median the tile ribbons leave open. The route's kerbs and sidewalk slabs are
-`waterfront/curbs.mjs` `curbGeometry` over the same curb segments the core's tyres touch (the
-web game's sidewalk finishes are not carried over yet); the side streets' kerbs are drawn chunk
+`waterfront/curbs.mjs` `curbGeometry` over the same curb segments the core's tyres touch, in the
+game's poured concrete (above); the side streets' kerbs are drawn chunk
 by chunk while the game's stream of them has them up round the cab (above). Lane
 stripes are main.js's `addRoadMarkings` over the route, clipped at the corrected junctions.

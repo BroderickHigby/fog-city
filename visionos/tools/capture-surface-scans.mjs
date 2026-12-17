@@ -23,6 +23,12 @@
 // that over a window of 4 by 4 slabs that repeats (PAVING), for the two shares of paving the slice's
 // ground colours take (GROUND_LEVELS).
 //
+// The sidewalks and kerbs take neither: the game draws its strips (roadside.js createCurbView) in
+// harbor-grade/concrete.js's poured concrete, a shader with no picture but Marina Blvd's scan. Its
+// saw-cut slabs, joints, per-slab pours, cracks and grain are baked over windows that repeat along a
+// strip (SIDEWALKS, `sidewalkPictures`): the ordinary walk's, and Marina Blvd's wide walk with the
+// concrete scan scored into flags over it.
+//
 // Each picture's rows run as the game uploads the scan (`createImageBitmap(..., { imageOrientation:
 // "flipY" })` with `flipY = false`: row 0 is v = 0, z = 0 metres), which is how the app's uvs, with
 // their origin at the bottom left and v = -z / 3, read a PNG's rows from the top. The scans are
@@ -41,7 +47,8 @@ const root = new URL('../../', import.meta.url);
 export const SCANS_DIR = new URL('visionos/FogCityVision/Resources/SurfaceScans/', root);
 export const SCANS_FILE = new URL('surface-scans.json', SCANS_DIR);
 export const SCANS_FORMAT = 'fog-city-vision-surface-scans';
-export const SCANS_FORMAT_VERSION = 1;
+/** 2: the sidewalks' poured concrete (`sidewalk`). */
+export const SCANS_FORMAT_VERSION = 2;
 export const SURFACE_SOURCE = 'src/render/surface-textures.ts';
 const TOOL = 'visionos/tools/capture-surface-scans.mjs';
 /** The scans the app lays as the game does: the road's asphalt and the pale ground's concrete. */
@@ -114,6 +121,7 @@ export function asphaltWeight(rgb) {
 export function scanInputs() {
   return {
     [SURFACE_SOURCE]: sha(readText(SURFACE_SOURCE)),
+    [SIDEWALK_SOURCE]: sha(readText(SIDEWALK_SOURCE)),
     ...Object.fromEntries(SCANS_CARRIED.flatMap((kind) => CHANNELS.map((ch) => [scanFile(kind, ch), sha(readFileSync(new URL(scanFile(kind, ch), root)))]))),
     [TOOL]: sha(readText(TOOL)),
   };
@@ -272,6 +280,184 @@ export function pavingPictures({ albedo, normal, orm, width: W, height: H }, spe
   return { ...out, stats: { meanFactor: Number((factorSum / (width * height * S * S * 3)).toFixed(4)), maxFactor: Number(factorMax.toFixed(4)) } };
 }
 
+// The sidewalks and kerbs. The game draws its route's and side streets' strips (roadside.js
+// createCurbView) in harbor-grade/concrete.js's poured concrete: CONCRETE_SRGB.deck times the
+// shader's hgConcrete (the strips' vertex colours are not read). Its pattern runs in the strip's own
+// metres (`slab`: along the street, across from the kerb line) and in world metres (`local`).
+/** The game's poured concrete (its shader, `hgConcrete`, and its Marina Blvd branch). */
+export const SIDEWALK_SOURCE = 'waterfront/harbor-grade/concrete.js';
+/**
+ * The windows baked, each repeating along a strip: the ordinary sidewalk (`part` 0: slabs 1.83 m
+ * along by 2.44 m across, their first joint 0.5 m in from the kerb line), 20 slabs (36.6 m) at 7.5
+ * mm a pixel, across 0.05 m inside the kerb line to 0.1 m past the strip's 2.35 m; and Marina Blvd's
+ * 6.25 m walk (`part` -3: wide panels 3.65 by 3.05 m, the concrete scan scored into 1.52 m flags
+ * over them), 10 panels and 24 flags (36.5 m: a flag 1.5208 m) at 1 cm.
+ */
+export const SIDEWALKS = Object.freeze({
+  deck: Object.freeze({ part: 0, slabM: [1.83, 2.44], slabs: 20, across: [-0.05, 2.45], width: 4880, height: 334, samples: 2 }),
+  marina: Object.freeze({ part: -3, slabM: [3.65, 3.05], slabs: 10, flags: 24, scanM: 3.4, wearM: 6.8, across: [-0.05, 6.35], width: 3650, height: 640, samples: 2 }),
+});
+
+/** concrete.js hgHash, which is materials.ts's fcRand line for line. */
+const hgHash = fcRand;
+/** concrete.js hgHash1: `fract( sin( n * 12.9898 ) * 43758.5453 )`. */
+const hgHash1 = (n) => fract(f(f(Math.sin(f(n * f(12.9898)))) * f(43758.5453)));
+/** concrete.js hgNoise, its lattice wrapping every `wrap` cells along x when `wrap` is given. */
+function hgNoise(x, y, wrap = 0) {
+  const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+  const i0 = wrap ? ((ix % wrap) + wrap) % wrap : ix, i1 = wrap ? (i0 + 1) % wrap : ix + 1;
+  const a = hgHash(i0, iy), b = hgHash(i1, iy), c = hgHash(i0, iy + 1), d = hgHash(i1, iy + 1);
+  const lo = a + (b - a) * ux, hi = c + (d - c) * ux;
+  return lo + (hi - lo) * uy;
+}
+/** concrete.js hgFbm (four octaves); wrapping, each octave doubles exactly (the game's 2.03) so it wraps too. */
+function hgFbm(x, y, wrap = 0) {
+  let s = 0, amp = 0.5;
+  for (let i = 0; i < 4; i++) {
+    s += amp * hgNoise(x, y, wrap ? wrap * 2 ** i : 0);
+    x = x * (wrap ? 2 : 2.03) + 17.1; y = y * 2.03 + 17.1; amp *= 0.5;
+  }
+  return s;
+}
+/** concrete.js hgLine: an antialiased dark line of half width w at distance d. */
+const hgLine = (d, w, fw) => 1 - smoothstep(w - fw, w + fw, d);
+const mix = (a, b, t) => a + (b - a) * t;
+
+/**
+ * The sidewalk at (a, y) metres of a strip (along, across) in a window: { tint (RGB), h (m) }, as
+ * concrete.js hgConcrete gives a deck (`part` 0 or Marina's -3: no lot, paint, wall, coping or kerb
+ * face) at a sample's footprint `fp` m, then roadside.js's Marina Blvd branch for `part` -3. What the
+ * game reads in world metres (`local.xz`: its pour mottle, broad wash, warm or cool cast, stains,
+ * spots, Marina's wear) is read in the strip's (along, across) here, so it repeats with the window:
+ * each such frequency is rounded to whole repeats of the window (`tile`), as are the slabs' own
+ * noises; hashes of a slab, joint or flag take its number within the window.
+ */
+export function sidewalkSampler(win, scan) {
+  const [SA, SB] = win.slabM, N = win.slabs, W = SA * N, B0 = 0.5, wide = win.part === -3;
+  const tile = (freq) => { const L = Math.max(1, Math.round(W * freq)); return { k: L / W, L }; };
+  const T = Object.fromEntries(Object.entries({ grit41: 41, grit97: 97, pit: 38, dark: 150, pale: 120, cloud: 0.9, broom: 55, wobB: 0.45,
+    mottle: 0.35, mottle2: 2.1, big: 0.045, hue: 0.07, stain: 0.16, spots: 2.3 }).map(([name, freq]) => [name, tile(freq)]));
+  const wrapN = (k, n) => ((k % n) + n) % n;
+  const FL = wide ? W / win.flags : 0;
+  const scanK = wide ? tile(1 / win.scanM).k : 0, wearK = wide ? tile(1 / win.wearM).k : 0;
+  return (a, y, fp) => {
+    const foot = fp, fine = 1 - smoothstep(0.012, 0.05, foot), mid = 1 - smoothstep(0.05, 0.22, foot);
+    const tint = [1, 1, 1];
+    let h = 0;
+    const lx = a, lz = y;
+    // pour mottle and fine aggregate, pitting
+    const mottle = hgFbm(lx * T.mottle.k, lz * 0.35, T.mottle.L) - 0.5;
+    const mottle2 = hgFbm(lx * T.mottle2.k + 7, lz * 2.1 + 7, T.mottle2.L) - 0.5;
+    const grit = (hgNoise(a * T.grit41.k, y * 41, T.grit41.L) - 0.5) * fine + (hgNoise(a * T.grit97.k + 3, y * 97 + 3, T.grit97.L) - 0.5) * fine * 0.6;
+    const pit = smoothstep(0.84, 0.95, hgNoise(a * T.pit.k + 17, y * 38 + 17, T.pit.L)) * fine;
+    const grain = (1 + mottle * 0.16 + mottle2 * 0.07 + grit * 0.13) * (1 - pit * 0.12);
+    h += grit * 0.0009 - pit * 0.0012;
+    // saw-cut slabs: the joints across the walk (jittered, skewed, wobbling, every fifth wider)
+    const b = y - B0, kc = Math.floor(a / SA + 0.5);
+    let dA = 1e3, kNear = kc, expansion = 0;
+    for (let i = -1; i <= 1; i++) {
+      const k = kc + i, kw = wrapN(k, N);
+      const jitter = (hgHash1(kw) - 0.5) * 0.22, skew = (hgHash1(kw + 7.7) - 0.5) * 0.035;
+      const wob = (hgNoise(kw * 3.1, b * 0.6) - 0.5) * 0.025;
+      const jointX = k * SA + jitter + b * skew + wob, d = Math.abs(a - jointX);
+      if (d < dA) { dA = d; kNear = k; expansion = kw % 5 < 0.5 ? 1 : 0; }
+    }
+    // and along it, with the deck's joint 0.5 m in from the kerb line
+    const jb = Math.floor(b / SB + 0.5);
+    const wobB = (hgNoise(a * T.wobB.k, jb * 5.3, T.wobB.L) - 0.5) * 0.03 + (hgHash1(jb + 91) - 0.5) * 0.08;
+    let dB = Math.abs(b - (jb * SB + wobB));
+    if (y < 0.6) dB = Math.min(dB, Math.abs(y - 0.5));
+    const wA = mix(0.0045, 0.0095, expansion) * (0.75 + hgHash1(wrapN(kNear, N) + 3.3) * 0.5);
+    const wB = 0.0042 * (0.75 + hgHash1(jb + 5.5) * 0.5);
+    const lineA = hgLine(dA, wA, fp) * mid, lineB = hgLine(dB, wB, fp) * mid;
+    const grime = ((1 - smoothstep(0, 0.11, dA)) * (1 - lineA) + (1 - smoothstep(0, 0.09, dB)) * (1 - lineB)) * mid;
+    const avgJ = (1 - mid) * (wA / SA + wB / SB) * 3;
+    const joints = Math.min(1, Math.max(0, Math.max(lineA * mix(0.42, 0.62, expansion), lineB * 0.36) + avgJ * 0.7));
+    // each slab's pour: tint, repairs and soaked slabs, the broad wash and cast, aggregate
+    const cx = wrapN(kc, N), cy = jb;
+    const s1 = hgHash(cx + 0.31, cy + 0.31), s2 = hgHash(cx + 4.7, cy + 4.7), s3 = hgHash(cx + 8.2, cy + 8.2);
+    const slab = [(1 + (s2 - 0.5) * 0.05), (1 + (s3 - 0.5) * 0.02), (1 - (s2 - 0.5) * 0.05)].map((c) => c * (1 + (s1 - 0.5) * 0.14));
+    const repair = hgHash(cx + 13.3, cy + 13.3) >= 0.94 ? 1 : 0, soaked = hgHash(cx + 21.7, cy + 21.7) >= 0.95 ? 1 : 0;
+    const big = hgFbm(lx * T.big.k + 3, lz * 0.045 + 3, T.big.L) - 0.5, hue = hgFbm(lx * T.hue.k + 41, lz * 0.07 + 41, T.hue.L) - 0.5;
+    const dark = smoothstep(0.8, 0.97, hgNoise(a * T.dark.k, y * 150, T.dark.L)) * fine, pale = smoothstep(0.86, 0.98, hgNoise(a * T.pale.k + 9, y * 120 + 9, T.pale.L)) * fine;
+    const slabAll = (1 + repair * 0.13) * (1 - soaked * 0.14) * (1 + big * 0.32) * (1 - dark * 0.22) * (1 + pale * 0.16);
+    const cast = [1 + hue * 0.08, 1, 1 - hue * 0.08];
+    // within a slab: trowel cloud, broom grain, stains, spots, a hairline crack in some
+    const cloud = hgFbm(a * T.cloud.k + cx * 3.7, y * 0.9 + cy * 3.7, T.cloud.L) - 0.5;
+    const broom = (hgNoise(a * T.broom.k, b * 1.8 + cx, T.broom.L) - 0.5) * fine;
+    const stain = smoothstep(0.6, 0.82, hgFbm(lx * T.stain.k + 11, lz * 0.16 + 11, T.stain.L)) * 0.16;
+    const spots = smoothstep(0.86, 0.93, hgNoise(lx * T.spots.k + 5, lz * 2.3 + 5, T.spots.L)) * 0.12 * fine;
+    let crack = 0;
+    if (hgHash(cx + 9.1, cy + 9.1) < 0.16) {
+      const ox = kc * SA, oy = cy * SB + B0, ang = f(hgHash(cx + 2.2, cy + 2.2) * f(3.14159));
+      const dx = Math.cos(ang), dy = Math.sin(ang), qx = a - ox, qy = y - oy, along = qx * dx + qy * dy;
+      const off = qx * -dy + qy * dx + (hgNoise(along * 3, cy) - 0.5) * 0.12;
+      const lenMask = 1 - smoothstep(0.3, 0.9, Math.abs(along) / Math.max(SA, SB));
+      crack = hgLine(Math.abs(off), 0.0016, fp) * lenMask * mid;
+    }
+    const within = (1 + cloud * 0.11 + broom * 0.07) * (1 - joints) * (1 - grime * 0.1) * (1 - crack * 0.5) * (1 - stain) * (1 - spots);
+    for (let k = 0; k < 3; k++) tint[k] = grain * slab[k] * slabAll * cast[k] * within;
+    h += -lineA * mix(0.004, 0.008, expansion) - lineB * 0.004 + broom * 0.0007 + cloud * 0.0006 - crack * 0.0015;
+    if (wide) {
+      // roadside.js's Marina Blvd branch: the concrete scan in 1.52 m flags, each its own patch and tone
+      const flag = Math.floor(a / FL + 0.5), fw = wrapN(flag, win.flags);
+      const off = [fract(f(f(Math.sin(f(f(fw * f(127.1)) + f(3.1)))) * f(43758.5453))), fract(f(f(Math.sin(f(f(fw * f(269.5)) + f(7.7)))) * f(43758.5453)))];
+      const mJoint = (1 - smoothstep(0.004, 0.004 + 1.5 * fp, Math.abs(a - flag * FL))) * (1 - smoothstep(0.04, 0.12, fp));
+      const u = a * scanK + off[0] * 5, v = y / win.scanM + off[1] * 5;
+      const sc = [scan(u, v, 0), scan(u, v, 1), scan(u, v, 2)];
+      const tone = 0.21 * sc[0] + 0.72 * sc[1] + 0.07 * sc[2];
+      const other = scan(lz / win.wearM, lx * wearK, 1);
+      const wear = Math.min(1.28, Math.max(0.69, 0.7 + tone * 0.84 + other * 0.2));
+      const flagTone = (1 + (off[1] - 0.5) * 0.08) * (1 - mJoint * 0.42);
+      [0.93, 0.96, 1].forEach((c, k) => { tint[k] *= flagTone * c * wear; });
+      h += -mJoint * 0.003 + (tone - 0.35) * 0.0018;
+    }
+    return { tint, h };
+  };
+}
+
+/**
+ * A sidewalk window's pictures: { colour (RGB, sRGB), normal (RGB), stats }. Column q is a = (q +
+ * .5) * span / width metres along, row p is y = across[0] + (p + .5) * (across[1] - across[0]) /
+ * height across, so uvs (a / span, -(y - across[0]) / (across[1] - across[0])) read a PNG's rows from
+ * the top as the road's do. Per pixel, `samples` squared samples are averaged at their own
+ * footprint (the shader's `fwidth`). colour: the shader's tint over COLOUR_SCALE (the deck colour
+ * is the material's tint); normal: concrete.js hgBump's `dHdxy * 2.0` from the averaged height's
+ * slope between pixels, in the strip's frame (red along, green against the across direction as
+ * the uvs' v runs, blue up). `scan` (Marina only): the concrete scan as `sampler` reads it.
+ */
+export function sidewalkPictures(win, scan = null) {
+  const { width, height, samples: S, across: [y0, y1] } = win;
+  const span = win.slabM[0] * win.slabs, px = span / width, py = (y1 - y0) / height, fp = Math.min(px, py) / S;
+  if (win.part === -3 && !scan) throw new Error('Marina Blvd\'s walk needs the concrete scan');
+  const at = sidewalkSampler(win, scan);
+  const colour = new Uint8Array(width * height * 3), normal = new Uint8Array(width * height * 3), hs = new Float64Array(width * height);
+  const sum = [0, 0, 0];
+  let max = 0;
+  for (let p = 0; p < height; p++) for (let q = 0; q < width; q++) {
+    const c = [0, 0, 0];
+    let hh = 0;
+    for (let i = 0; i < S; i++) for (let j = 0; j < S; j++) {
+      const got = at((q + (j + 0.5) / S) * px, y0 + (p + (i + 0.5) / S) * py, fp);
+      for (let k = 0; k < 3; k++) c[k] += got.tint[k];
+      hh += got.h;
+    }
+    const o = (p * width + q) * 3;
+    for (let k = 0; k < 3; k++) { const v = c[k] / (S * S); sum[k] += v; max = Math.max(max, v); colour[o + k] = byte(toSrgb(Math.min(1, v / COLOUR_SCALE))); }
+    hs[p * width + q] = hh / (S * S);
+  }
+  for (let p = 0; p < height; p++) for (let q = 0; q < width; q++) {
+    const hAt = (pp, qq) => hs[Math.min(height - 1, Math.max(0, pp)) * width + ((qq % width) + width) % width];
+    const gx = (hAt(p, q + 1) - hAt(p, q - 1)) / (2 * px);
+    const gy = (hAt(p + 1, q) - hAt(p - 1, q)) / ((Math.min(height - 1, p + 1) - Math.max(0, p - 1)) * py);
+    const n = [-2 * gx, -2 * gy, 1], l = Math.hypot(...n), o = (p * width + q) * 3;
+    normal[o] = byte((n[0] / l + 1) / 2); normal[o + 1] = byte((-n[1] / l + 1) / 2); normal[o + 2] = byte((n[2] / l + 1) / 2);
+  }
+  const n = width * height;
+  return { colour, normal, stats: { meanTint: sum.map((v) => Number((v / n).toFixed(4))), maxTint: Number(max.toFixed(4)) } };
+}
+
 /** A PNG (8-bit RGB) with each row filtered as it compresses best (Paeth, Sub, Up or none), zlib at level 9. */
 export function encodeFilteredPNG(width, height, rgb) {
   const stride = width * 3, raw = Buffer.alloc((stride + 1) * height);
@@ -356,13 +542,26 @@ export async function captureSurfaceScans({ log = console.log } = {}) {
           keep(`${level.id}-colour`, PAVING.width, PAVING.height, made.colour);
           if (i === 0) { keep('normal', PAVING.width, PAVING.height, made.normal); keep('orm', PAVING.width, PAVING.height, made.orm); }
         }
+        // the sidewalks: concrete.js's poured slabs, and Marina Blvd's walk with the scan in it
+        const scan = sampler(decoded.albedo, decoded.width, decoded.height, (b) => toLinear(b / 255));
+        scans.sidewalk = { source: SIDEWALK_SOURCE, colourScale: COLOUR_SCALE, windows: SIDEWALKS, stats: {}, files: {} };
+        for (const [id, win] of Object.entries(SIDEWALKS)) {
+          const made = sidewalkPictures(win, win.part === -3 ? scan : null);
+          scans.sidewalk.stats[id] = made.stats;
+          for (const ch of ['colour', 'normal']) {
+            const png = encodeFilteredPNG(win.width, win.height, made[ch]), name = `sidewalk-${id}-${ch}.png`;
+            files.set(name, png);
+            scans.sidewalk.files[`${id}-${ch}`] = { file: name, sha256: sha(png), bytes: png.length };
+          }
+        }
+        log(`sidewalk: ${JSON.stringify(scans.sidewalk.stats)}; pictures ${Object.values(scans.sidewalk.files).map((f) => `${f.file} ${(f.bytes / 1e6).toFixed(2)} MB`).join(', ')}`);
       }
       log(`${kind}: ${JSON.stringify(scans[kind].stats)}; pictures ${Object.values(scans[kind].files).map((f) => `${f.file} ${(f.bytes / 1e6).toFixed(2)} MB`).join(', ')}`);
     }
     const record = {
       format: SCANS_FORMAT, formatVersion: SCANS_FORMAT_VERSION,
       inputs: scanInputs(),
-      source: `${SURFACE_SOURCE} loadSurfaceTextures, as waterfront/city.js lays the scans on the city's roads`,
+      source: `${SURFACE_SOURCE} loadSurfaceTextures, as waterfront/city.js lays the scans on the city's roads; ${SIDEWALK_SOURCE}, as waterfront/roadside.js draws the sidewalks`,
       scans,
       capturedWith: { browser: `${browser.browserType().name()} ${browser.version()}`, platform: process.platform },
     };
@@ -404,6 +603,7 @@ export function surfaceScansStale() {
     if (!s) return `no pictures for ${kind}`;
     if (JSON.stringify([s.sizeM, s.mean, s.strength]) !== JSON.stringify([specs[kind].sizeM, specs[kind].mean, specs[kind].strength])) return `${kind}'s numbers changed`;
   }
+  if (!got.record.scans.sidewalk) return 'no sidewalk pictures';
   return null;
 }
 
@@ -411,7 +611,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   if (process.argv.includes('--check')) {
     const why = surfaceScansStale();
     if (why) { console.error(`The road's surface scans are stale (${why}): run node ${TOOL}`); process.exit(1); }
-    console.log(`The road's surface scans are up to date (${SCANS_CARRIED.join(', ')})`);
+    console.log(`The road's surface scans are up to date (${SCANS_CARRIED.join(', ')}, and the sidewalks')`);
   } else {
     const started = Date.now();
     const { record, files } = await captureSurfaceScans();

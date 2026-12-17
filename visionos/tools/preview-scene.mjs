@@ -3,7 +3,7 @@
 // the visionOS renderer; it shows whether the exported geometry, uvs, materials and placements
 // are right before they reach RealityKit.
 //
-//   node visionos/tools/preview-scene.mjs [out.png] [--s=<route metre>] [--look=<deg right of ahead>] [--chase]
+//   node visionos/tools/preview-scene.mjs [out.png] [--s=<route metre>] [--look=<deg right of ahead>] [--down=<deg further down>] [--side=<m right>] [--chase]
 //   node visionos/tools/preview-scene.mjs [out.png] --race [--rivals=<0..7>] [--t=<seconds into the race>] [--look=..] [--chase]
 //     [--watch=<rival id>]   (a camera standing beside that rival's car, to see its driver)
 //     [--behind]             (with --watch: the camera behind that car instead, to see its lamps)
@@ -182,10 +182,12 @@ world.updateMatrixWorld(true);
 const camera = new T.PerspectiveCamera(chase ? 60 : 90, 1280 / 800, 0.05, 20000);
 const eye = new T.Vector3(...scene.cab.eye);
 if (chase) eye.set(0, 2.6, 7.5);
+// (--side=<m>: the eye that far to the right of the cab, as standing beside it)
+eye.x += ${opt('side', 0)};
 body.localToWorld(eye);
 camera.position.copy(eye);
 const h = pose.heading + look;
-camera.lookAt(eye.x + Math.sin(h) * 10, eye.y - (chase ? 1.2 : 0.4), eye.z - Math.cos(h) * 10);
+camera.lookAt(eye.x + Math.sin(h) * 10, eye.y - (chase ? 1.2 : 0.4) - 10 * Math.tan(${opt('down', 0)} * Math.PI / 180), eye.z - Math.cos(h) * 10);
 if (watch && rivalChassis[watch]) {
   // beside the watched car's left front, looking in at the driver's seat
   const ch = rivalChassis[watch], at = ${args.includes('--behind')} ? new T.Vector3(1.6, 1.5, 6.5) : new T.Vector3(-3.2, 1.7, -1.6), to = ${args.includes('--behind')} ? new T.Vector3(0, 0.7, 1.5) : new T.Vector3(-0.35, 1.0, 0.1);

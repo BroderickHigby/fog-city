@@ -1,11 +1,12 @@
 // The road the app draws carries the web game's asphalt scan as the game's shader lays it: the
 // pictures capture-surface-scans.mjs made are the game's scans read by its shader's numbers, and the
-// exported city lays them on the road colours the game lays them on, at the game's metres.
+// exported city lays them on the road colours the game lays them on, at the game's metres. The pale
+// ground takes the game's paving the same way, and the sidewalks the game's poured concrete.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { surfaceScansStale, readSurfaceScans, scanPictures, pavingPictures, groundShares, surfaceScanSpecs, asphaltWeight, COLOUR_SCALE } from '../tools/capture-surface-scans.mjs';
+import { surfaceScansStale, readSurfaceScans, scanPictures, pavingPictures, groundShares, surfaceScanSpecs, asphaltWeight, sidewalkSampler, SIDEWALKS, COLOUR_SCALE } from '../tools/capture-surface-scans.mjs';
 import { SCENE_DIR } from '../tools/export-scene.mjs';
 import { readFCMesh } from '../tools/fcmesh.mjs';
 
@@ -198,4 +199,138 @@ test("the city lays the paving on every pale ground colour the game paves, at th
     }
   }
   assert.ok(vertices > 1000);
+});
+
+test("the sidewalks hold concrete.js's pour: saw-cut joints, every fifth wider, the joint by the kerb, and a window that repeats without a seam", () => {
+  const { record } = readSurfaceScans();
+  const sidewalk = record.scans.sidewalk;
+  assert.equal(sidewalk.source, 'waterfront/harbor-grade/concrete.js');
+  assert.deepEqual(sidewalk.windows, JSON.parse(JSON.stringify(SIDEWALKS)));
+  assert.deepEqual([SIDEWALKS.deck.slabM, SIDEWALKS.marina.slabM], [[1.83, 2.44], [3.65, 3.05]], "concrete.js's slabs and Marina's wide panels");
+  for (const [id, w] of Object.entries(SIDEWALKS)) {
+    // whole slabs (and whole expansion runs of five) in a window, a pixel of 7.5 mm to 1 cm
+    assert.equal(w.slabs % 5, 0, id);
+    const span = w.slabM[0] * w.slabs;
+    assert.ok(span / w.width <= 0.01 + 1e-12 && (w.across[1] - w.across[0]) / w.height <= 0.01 + 1e-12, id);
+    assert.ok(sidewalk.stats[id].maxTint < COLOUR_SCALE, `${id}: the pour's tint fits the picture`);
+  }
+  // the pour itself, sampled as the bake samples it (a plain scan for Marina: the mean everywhere)
+  const deck = sidewalkSampler(SIDEWALKS.deck, null), fp = 0.002;
+  const lum = (a, y) => { const { tint } = deck(a, y, fp); return (tint[0] + tint[1] + tint[2]) / 3; };
+  const line = (f, n = 60) => { let t = 0; for (let i = 0; i < n; i++) t += f(i / n); return t / n; };
+  // seamless: a metre the window's length on is the same pour
+  for (const [a, y] of [[0.1, 0.3], [5.3, 1.2], [36.5, 2.0], [17.0, 0.5]]) {
+    const p = deck(a, y, fp), q = deck(a + 36.6, y, fp);
+    for (let k = 0; k < 3; k++) assert.ok(Math.abs(p.tint[k] - q.tint[k]) < 1e-6, `${a}, ${y}: ${p.tint[k]} vs ${q.tint[k]}`);
+    assert.ok(Math.abs(p.h - q.h) < 1e-9);
+  }
+  // a joint across the walk near each 1.83 m (jittered up to 11 cm): the darkest line within 15 cm of it
+  const darkest = (k) => {
+    let best = Infinity, at = 0;
+    for (let i = -150; i <= 150; i++) { const a = k * 1.83 + i / 1000, v = line((t) => lum(a, 0.7 + t * 1.5)); if (v < best) { best = v; at = a; } }
+    return { best, at, sides: line((t) => (lum(at - 0.06, 0.7 + t * 1.5) + lum(at + 0.06, 0.7 + t * 1.5)) / 2) };
+  };
+  const widthAt = (k) => { const { at } = darkest(k); let w = 0; for (let i = -40; i <= 40; i++) if (line((t) => lum(at + i / 4000, 0.7 + t * 1.5)) < line((t) => lum(at + 0.06, 0.7 + t * 1.5)) * 0.8) w++; return w / 4; };
+  // (a straight line across meets a skewed joint over part of its length: 10 % darker on the whole)
+  for (const k of [1, 2, 3, 5, 6]) { const j = darkest(k); assert.ok(j.best < j.sides * 0.9, `joint ${k} at ${j.at.toFixed(3)} m: ${j.best.toFixed(3)} vs ${j.sides.toFixed(3)}`); }
+  // every fifth (k = 0, 5, 10, ...) a wider expansion joint
+  assert.ok(widthAt(5) > Math.max(widthAt(1), widthAt(2), widthAt(3)), `expansion ${widthAt(5)} mm vs ${widthAt(1)}, ${widthAt(2)}, ${widthAt(3)} mm`);
+  // the deck's joint 0.5 m in from the kerb line, along the walk; none at 1.0 m
+  const along = (y) => line((t) => lum(0.2 + t * 1.4, y), 80);
+  assert.ok(along(0.5) < (along(0.44) + along(0.56)) / 2 * 0.85, `kerb joint ${along(0.5).toFixed(3)}`);
+  assert.ok(Math.abs(along(1.0) - (along(0.94) + along(1.06)) / 2) < 0.03, 'no joint at 1.0 m');
+  // the joints are grooves: the height dips in them
+  const j = darkest(2);
+  let groove = Infinity;
+  for (let i = -40; i <= 40; i++) groove = Math.min(groove, deck(j.at + i / 1000, 1.2, fp).h);
+  assert.ok(groove < deck(j.at + 0.08, 1.2, fp).h - 0.002, `groove ${groove}`);
+  // Marina Blvd's walk: the scan's flags every 1.52 m (24 to its 36.5 m), over the wide panels
+  const n = 8, plain = new Uint8Array(n * n * 4).fill(128);
+  const scan = (u, v, k) => 0.2;
+  const marina = sidewalkSampler(SIDEWALKS.marina, scan), FL = 36.5 / 24;
+  assert.ok(Math.abs(FL - 1.52) < 0.002, 'a flag of 1.52 m, as near as whole flags in the window come');
+  const mLum = (a, y) => { const { tint } = marina(a, y, fp); return (tint[0] + tint[1] + tint[2]) / 3; };
+  for (const k of [1, 2, 4, 7]) {
+    const at = line((t) => mLum(k * FL, 1 + t * 1.5)), sides = line((t) => (mLum(k * FL - 0.05, 1 + t * 1.5) + mLum(k * FL + 0.05, 1 + t * 1.5)) / 2);
+    assert.ok(at < sides * 0.8, `flag ${k}: ${at.toFixed(3)} vs ${sides.toFixed(3)}`);
+  }
+  // (the flags' scan is the cool cast and the wear: a scan of tone .2 gives wear .868)
+  const p = marina(FL / 2, 1.3, fp), q = deck(FL / 2, 1.3, fp);
+  assert.ok(p.tint[2] / p.tint[0] > q.tint[2] / q.tint[0], 'the flags take a cool cast');
+  void plain;
+});
+
+const sideFile = new URL('side-curbs.fcm', SCENE_DIR('embarcadero'));
+
+test("the route's and the side streets' sidewalks are drawn in the pour, along each strip, the tops' normal pictures read the right way round", (t) => {
+  if (!existsSync(cityFile) || !existsSync(sceneFile) || !existsSync(sideFile)) return t.skip('no exported scene: run node visionos/tools/export-scene.mjs');
+  const scene = JSON.parse(readFileSync(sceneFile, 'utf8'));
+  const cityBytes = readFileSync(cityFile), sideBytes = readFileSync(sideFile);
+  if (scene.files?.['city.fcm'] && scene.files['city.fcm'] !== sha(cityBytes)) return t.skip('city.fcm on disk is not the one scene.json records');
+  if (scene.files?.['side-curbs.fcm'] && scene.files['side-curbs.fcm'] !== sha(sideBytes)) return t.skip('side-curbs.fcm on disk is not the one scene.json records');
+  const { record, files } = readSurfaceScans();
+  const sidewalk = record.scans.sidewalk;
+  // (concrete.js CONCRETE_SRGB.deck, linear, doubled for the pictures' half; the faces at .9 of it)
+  const deckLin = [0xb8, 0xac, 0x9a].map((b) => { const c = b / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+  assert.equal(scene.city.sidewalks.deckSrgb, '#b8ac9a');
+  assert.deepEqual(scene.city.sidewalks.finishes, { 0: 4159, '-3': 537 }, "the route's strips: the ordinary walk and Marina Blvd's");
+  assert.equal(scene.city.sidewalks.forecourtStrips, 82, "the Ferry Building forecourt's strips (the game's ferry paving: drawn as the deck here)");
+  assert.deepEqual(scene.sideCurbs.sidewalk.finishes, { 0: 14855, '-1': 44, '-4': 9 }, "the side streets': Market St's brick and Howard St's setts are drawn as the deck here");
+  for (const [file, ids, record_] of [[readFCMesh(cityBytes), ['deck', 'face', 'marina'], scene.city.sidewalks], [readFCMesh(sideBytes), ['deck', 'face'], scene.sideCurbs.sidewalk]]) {
+    const mats = file.header.materials.map((m, i) => ({ m, i })).filter(({ m }) => m.sidewalk);
+    assert.deepEqual(mats.map(({ m }) => m.sidewalk).sort(), ids);
+    for (const { m } of mats) {
+      const id = m.sidewalk === 'face' ? 'deck' : m.sidewalk, scale = m.sidewalk === 'face' ? 0.9 : 1;
+      assert.equal(sha(file.image(m.baseTex)), sha(files.get(`sidewalk/${id}-colour`)), `${m.name} colour picture`);
+      if (m.sidewalk === 'face') assert.equal(m.normalTex ?? null, null, 'no relief on the faces');
+      else assert.equal(sha(file.image(m.normalTex)), sha(files.get(`sidewalk/${id}-normal`)), `${m.name} normal picture`);
+      m.base.slice(0, 3).forEach((c, k) => assert.ok(Math.abs(c - deckLin[k] * COLOUR_SCALE * scale) < 1e-4, `${m.name} tint`));
+      assert.deepEqual([m.roughness, m.metallic], [0.9, 0]);
+    }
+    for (const id of Object.keys(record_.pictures)) assert.equal(record_.pictures[id], sidewalk.files[id].sha256);
+    const byIndex = new Map(mats.map(({ m, i }) => [i, m]));
+    let tops = 0, faces = 0;
+    const stretch = [], turned = [];
+    for (const node of file.header.nodes) for (const p of node.parts) {
+      const m = byIndex.get(p.material);
+      if (!m) continue;
+      const w = sidewalk.windows[m.sidewalk === 'marina' ? 'marina' : 'deck'], [y0, y1] = w.across, span = w.slabM[0] * w.slabs;
+      const { positions: P, normals: N, uvs: U, tangents: T, indices: I } = file.part(p);
+      // v: the kerb line or the strip's back edge (a face's held to the deck window's 2.35 m)
+      const edges = m.sidewalk === 'marina' ? [0, 6.25] : [0, 2.35];
+      for (let v = 0; v < U.length / 2; v++) {
+        const y = -U[v * 2 + 1] * (y1 - y0) + y0;
+        assert.ok(edges.some((e) => Math.abs(y - e) < 1e-3), `${node.name} ${m.name}: v at ${y} m across`);
+        assert.ok(U[v * 2] >= -1e-6 && U[v * 2] < 1.2, `${node.name}: u within the segment's first repeat`);
+      }
+      for (let i = 0; i < I.length; i += 3) {
+        const [a, b, c] = [I[i], I[i + 1], I[i + 2]];
+        const e1 = [0, 1, 2].map((k) => P[b * 3 + k] - P[a * 3 + k]), e2 = [0, 1, 2].map((k) => P[c * 3 + k] - P[a * 3 + k]);
+        const du1 = U[b * 2] - U[a * 2], dv1 = U[b * 2 + 1] - U[a * 2 + 1], du2 = U[c * 2] - U[a * 2], dv2 = U[c * 2 + 1] - U[a * 2 + 1];
+        const det = du1 * dv2 - du2 * dv1;
+        if (m.sidewalk === 'face') { faces++; continue; }
+        if (Math.abs(det) < 1e-9) continue;
+        tops++;
+        // a metre along a strip is 1 / span of u: u is the kerb point's `s`, the street's own metres
+        // (as the game's `slab.x`: on a bend the strip's edge runs a little longer or shorter)
+        const dPdu = [0, 1, 2].map((k) => (e1[k] * dv2 - e2[k] * dv1) / det);
+        stretch.push(Math.hypot(...dPdu) / span);
+        // RealityKit reads green along the normal crossed with the tangent: the uvs are a turn of the
+        // strip, not a mirror, so that runs with the uvs' v and the tangent with their u
+        const dPdv = [0, 1, 2].map((k) => (e2[k] * du1 - e1[k] * du2) / det);
+        for (const v of [a, b, c]) {
+          const n = [N[v * 3], N[v * 3 + 1], N[v * 3 + 2]], tt = [T[v * 3], T[v * 3 + 1], T[v * 3 + 2]];
+          const bt = [n[1] * tt[2] - n[2] * tt[1], n[2] * tt[0] - n[0] * tt[2], n[0] * tt[1] - n[1] * tt[0]];
+          if (tt[0] * dPdu[0] + tt[1] * dPdu[1] + tt[2] * dPdu[2] <= 0 || bt[0] * dPdv[0] + bt[1] * dPdv[1] + bt[2] * dPdv[2] <= 0) turned.push(node.name);
+        }
+      }
+    }
+    assert.ok(tops > 1000 && faces > 1000, `${tops} top triangles, ${faces} face triangles`);
+    // (a strip folded on itself at a sharp bend, as the game's are, may lean its tangent off)
+    assert.ok(turned.length <= tops * 3e-4, `${turned.length} of ${tops * 3} top corners read the normal picture turned: ${[...new Set(turned)].slice(0, 5)}`);
+    stretch.sort((x, y) => x - y);
+    const q = (f) => stretch[Math.floor(f * (stretch.length - 1))];
+    console.log(`# sidewalk tops' metres to the street's: ${[0.01, 0.05, 0.5, 0.95, 0.99].map((f) => q(f).toFixed(3)).join(', ')}`);
+    assert.ok(Math.abs(q(0.5) - 1) < 0.01 && q(0.05) > 0.9 && q(0.95) < 1.1, 'the strips are laid at the street\'s metres');
+  }
 });

@@ -29,7 +29,10 @@ import { restoreWorld } from '../core/slice-world.mjs';
 import { meshGroundHeight, heightOnField } from '../../src/sim/world.ts';
 import { loadWorld } from '../../waterfront/world.mjs';
 import { buildMarkingMeshes, decodeJunction } from '../../src/render/street-markings.ts';
-import { curbGeometry, CURB_COLORS } from '../../waterfront/curbs.mjs';
+import { curbGeometry, MARINA_WALK_WIDTH } from '../../waterfront/curbs.mjs';
+import { CONCRETE_SRGB } from '../../waterfront/harbor-grade/concrete.js';
+import { sidewalkFinish } from '../../waterfront/city-surfaces/neighborhoods.mjs';
+import { isHowardMedianPaving } from '../../waterfront/embarcadero/median-paving.mjs';
 import { createNeighborhoodCurbs, NEIGHBORHOOD_DEFAULTS, CHUNK_M as SIDE_CHUNK_M } from '../../waterfront/neighborhood-curbs.mjs';
 import { curbRoads } from '../../waterfront/presidio-frontages/site.mjs';
 import { COURSE } from '../../waterfront/race/course.mjs';
@@ -46,7 +49,7 @@ import { readGameCab, gameCabPath } from './capture-game-cabs.mjs';
 import { readContactSynth } from './capture-contact-synth.mjs';
 import { readCabinContact } from './capture-cabin-contact.mjs';
 import { readBayFmHost } from './capture-bay-fm-host.mjs';
-import { readSurfaceScans, asphaltWeight, groundShares, warmPaving, SURFACE_SOURCE } from './capture-surface-scans.mjs';
+import { readSurfaceScans, asphaltWeight, groundShares, warmPaving, SURFACE_SOURCE, SIDEWALK_SOURCE } from './capture-surface-scans.mjs';
 import { readDoorSounds, DOOR_EVENTS, doorClip } from './capture-door-sounds.mjs';
 import { readFootsteps, STEP_VARIANTS, STEP_PITCHES, stepClip, CUTOFF as STEP_CUTOFF } from './capture-footsteps.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
@@ -347,24 +350,57 @@ function byChunk(layer, parts, keep = () => true) {
   }));
 }
 
-/** The kerb stone's three colours (curbs.mjs CURB_COLORS), linear. */
-function curbStone() {
+/**
+ * The sidewalks' look as the game draws its strips (waterfront/roadside.js createCurbView): one
+ * material, harbor-grade/concrete.js's poured concrete, over CONCRETE_SRGB.deck (the strips' vertex
+ * colours, curbs.mjs CURB_COLORS, are not read). Its pattern is baked by capture-surface-scans.mjs
+ * (SIDEWALKS) over windows that repeat along a strip: the ordinary walk's (`deck`) and Marina Blvd's
+ * (`marina`). `add(name, bytes)` takes a picture into the file and gives its number; `windows`: the
+ * windows the file's strips take (the deck's always, for the faces).
+ * Returns { record, materials: { deck, marina?, face } (material records), finishOf(segment) }.
+ */
+function sidewalkLook(add, names, windows = ['deck', 'marina']) {
+  const scans = readSurfaceScans(), sidewalk = scans?.record.scans.sidewalk;
+  if (!sidewalk) throw new Error('no sidewalk pictures: run node visionos/tools/capture-surface-scans.mjs');
   const lin = (hex) => { const v = parseInt(hex.slice(1), 16); return [16, 8, 0].map((k) => ((v >> k) & 255) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); };
-  return Object.fromEntries(Object.entries(CURB_COLORS).map(([k, hex]) => [k, lin(hex)]));
+  const deck = lin(CONCRETE_SRGB.deck), base = (scale) => [...deck.map((c) => round(c * sidewalk.colourScale * scale, 5)), 1];
+  if (Math.max(...base(1)) > 1) throw new Error('the deck colour is too light to carry the sidewalk pictures\' factor in its tint');
+  if (!windows.includes('deck')) windows = ['deck', ...windows];
+  const pictures = Object.fromEntries(windows.flatMap((id) => ['colour', 'normal'].map((ch) => [`${id}-${ch}`, add(`sidewalk-${id}-${ch}`, scans.files.get(`sidewalk/${id}-${ch}`))])));
+  const look = (id) => ({ base: base(1), roughness: 0.9, metallic: 0, baseTex: pictures[`${id}-colour`], normalTex: pictures[`${id}-normal`], sidewalk: id });
+  return {
+    record: sidewalk,
+    materials: {
+      ...Object.fromEntries(windows.map((id) => [id, look(id)])),
+      // (the kerb faces, `part` 3: the deck's pour at the strip's edge, `tint *= 0.9`; no relief: the picture's is the top's)
+      face: { base: base(0.9), roughness: 0.9, metallic: 0, baseTex: pictures['deck-colour'], sidewalk: 'face' },
+    },
+    /** roadside.js's finish for a strip: Howard St's setts -4, Marina Blvd's walk -3, else sidewalkFinish (Market St's brick -1, Van Ness -2, 0). */
+    finishOf: (segment) => (isHowardMedianPaving(segment) ? -4 : segment.width === MARINA_WALK_WIDTH ? -3 : sidewalkFinish(names.get(segment.edge), segment.a.x, segment.a.z)),
+  };
 }
 
 /**
  * Kerbs and sidewalk slabs as the web game draws them (waterfront/roadside.js: curbGeometry over
- * curb segments), in parts by `mats` ({ top, seam, side }: material numbers).
+ * curb segments), in parts by `mats` ({ deck, marina, face }: material numbers) and `look`
+ * (sidewalkLook). The top of a strip on Marina Blvd's walk takes the marina window, every other top
+ * the deck's (Market St's brick, Howard St's setts and the Ferry Building forecourt's paving are the
+ * deck's here); the faces take the deck's pour at the strip's edge.
+ *
+ * uvs: roadside.js's `slab` metres (along: the kerb point's `s`; across: 0 at the kerb line, the
+ * strip's width at its back edge, on the faces too) over the window, v turned over as the road's
+ * (row 0 of a picture at its window's first across metre). Along, each segment's u starts within
+ * the window's first repeat (the picture repeats), and runs backwards on a strip whose across
+ * direction lies to the left of its along: so every top's uvs are a turn, not a mirror, of the strip
+ * (right-handed, as RealityKit reads a normal picture). A face reads the deck's picture at its edge,
+ * held to the deck window's strip (Marina's back faces at 2.35 m).
  */
-function curbParts(segments, mats) {
+function curbParts(segments, mats, look) {
   const g = curbGeometry(segments);
   // curbGeometry: 12 vertices per segment, the 6-point profile (inner foot, inner top, top
   // inner edge, top outer edge, outer top, outer foot) at each end; quads inner face, top,
   // outer face. The web draws it with computed normals; its winding flips with the side of the
   // road, so here each face is wound and lit by its own outward direction (RealityKit culls).
-  const stone = curbStone();
-  const isSeam = (v) => { const c = [0, 1, 2].map((k) => g.colors[v * 3 + k]); return Math.hypot(c[0] - stone.seam[0], c[1] - stone.seam[1], c[2] - stone.seam[2]) < Math.hypot(c[0] - stone.top[0], c[1] - stone.top[1], c[2] - stone.top[2]); };
   const nrm = new Float32Array(g.positions.length);
   const facing = (v) => {
     const seg = segments[Math.floor(v / 12)], q = (v % 12) % 6;
@@ -379,16 +415,30 @@ function curbParts(segments, mats) {
     const want = facing(a);
     if (n[0] * want[0] + n[1] * want[1] + n[2] * want[2] < 0) { indices[f + 1] = c; indices[f + 2] = b; }
   }
+  const windows = look.record.windows, kinds = segments.map((seg) => (look.finishOf(seg) === -3 ? 'marina' : 'deck'));
+  // (per segment: its along direction's sign, and its first repeat of the window)
+  const slabX = (seg, end) => seg[end].s ?? (seg[end].x * seg.dx + seg[end].z * seg.dz) / seg.len;
+  const turn = segments.map((seg) => {
+    const ahead = slabX(seg, 'b') >= slabX(seg, 'a') ? 1 : -1;
+    return (seg.a.nx * -seg.dz + seg.a.nz * seg.dx) * ahead > 0 ? 1 : -1;
+  });
+  const uv = (v) => {
+    const i = Math.floor(v / 12), seg = segments[i], q = (v % 12) % 6, end = v % 12 < 6 ? 'a' : 'b';
+    const top = q === 2 || q === 3, win = windows[top ? kinds[i] : 'deck'];
+    const span = win.slabM[0] * win.slabs, [y0, y1] = win.across;
+    const start = Math.floor(Math.min(turn[i] * slabX(seg, 'a'), turn[i] * slabX(seg, 'b')) / span);
+    const across = q < 3 ? 0 : seg.width, y = top ? across : Math.min(across, windows.deck.across[1] - 0.1);
+    return [turn[i] * slabX(seg, end) / span - start, -(y - y0) / (y1 - y0)];
+  };
   const src = { pos: P, nrm, indices };
   const byMat = new Map();
   for (let f = 0; f < indices.length / 3; f++) {
-    const vs = [indices[f * 3], indices[f * 3 + 1], indices[f * 3 + 2]];
-    const q = (vs[0] % 12) % 6;
-    const kind = q === 2 || q === 3 ? (vs.some(isSeam) ? 'seam' : 'top') : 'side';
-    (byMat.get(mats[kind]) ?? byMat.set(mats[kind], []).get(mats[kind])).push(f);
+    const v0 = indices[f * 3], q = (v0 % 12) % 6;
+    const mat = q === 2 || q === 3 ? mats[kinds[Math.floor(v0 / 12)]] : mats.face;
+    if (mat === undefined) throw new Error(`a strip takes the ${kinds[Math.floor(v0 / 12)]} window, which this file has no material for`);
+    (byMat.get(mat) ?? byMat.set(mat, []).get(mat)).push(f);
   }
-  return [...byMat.entries()].sort(([x], [y]) => x - y)
-    .map(([mat, tris]) => ({ material: mat, ...gather(src, tris, { uv: (v) => [P[v * 3] / 2, -P[v * 3 + 2] / 2] }) }));
+  return [...byMat.entries()].sort(([x], [y]) => x - y).map(([mat, tris]) => ({ material: mat, ...gather(src, tris, { uv }) }));
 }
 
 /** Collect a part's triangles into compact vertex arrays (positions, normals, planar or given uvs). */
@@ -726,14 +776,13 @@ async function exportCity(slice) {
   // curbGeometry over the route's curb segments), from the very segments the core's tyres touch.
   const inSlice = new Set(slice.tiles.map((t) => `${t.ix},${t.iz}`));
   const segments = core.curbs.segments ?? [];
+  const streetNames = new Map(slice.roads.edges.filter((e) => e.name === 'Market St' || e.name === 'Van Ness Ave').map((e) => [e.id, e.name]));
+  const look = sidewalkLook(image, streetNames);
+  const sidewalks = { finishes: {} };
   if (segments.length) {
-    const stone = curbStone();
-    const mats = {
-      top: material('curb-top', () => ({ base: base(stone.top), roughness: 0.92, metallic: 0, baseTex: groundTex })),
-      seam: material('curb-seam', () => ({ base: base(stone.seam), roughness: 0.92, metallic: 0, baseTex: groundTex })),
-      side: material('curb-side', () => ({ base: base(stone.side), roughness: 0.95, metallic: 0, baseTex: null })),
-    };
-    const parts = curbParts(segments, mats);
+    const mats = Object.fromEntries(Object.entries(look.materials).map(([id, m]) => [id, material(`sidewalk-${id}`, () => m)]));
+    for (const seg of segments) { const k = look.finishOf(seg); sidewalks.finishes[k] = (sidewalks.finishes[k] ?? 0) + 1; }
+    const parts = curbParts(segments, mats, look);
     // (the kerbs run on along the whole route; the drive draws those over the slice's own ground)
     nodes.push(...byChunk('curbs', parts, (x, z) => inSlice.has(`${Math.floor(x / 500)},${Math.floor(z / 500)}`)));
   }
@@ -769,6 +818,10 @@ async function exportCity(slice) {
     file: writeFCMesh({ materials, images, nodes, meta: { kind: 'city', slice: slice.sliceId, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M } }), materials: materials.length, chunks: nodes.length, conformed,
     asphalt: { source: SURFACE_SOURCE, sizeM: asphaltM, colourScale: asphalt.colourScale, pictures: Object.fromEntries(Object.entries(asphalt.files).map(([ch, f]) => [ch, f.sha256])), roads: scanned },
     paving: { source: 'src/render/materials.ts', scanM: concrete.sizeM, windowM: pavingM, colourScale: concrete.colourScale, pictures: Object.fromEntries(Object.entries(concrete.files).map(([ch, f]) => [ch, f.sha256])), grounds: paved },
+    // (the strips' finishes by roadside.js's part: 0 and -3 are carried; -1, -4 and the forecourt's -5 take the deck's)
+    sidewalks: { source: SIDEWALK_SOURCE, deckSrgb: CONCRETE_SRGB.deck, colourScale: look.record.colourScale,
+      windowsM: Object.fromEntries(Object.entries(look.record.windows).map(([id, w]) => [id, [round(w.slabM[0] * w.slabs, 4), w.across]])),
+      pictures: Object.fromEntries(Object.entries(look.record.files).map(([id, f]) => [id, f.sha256])), finishes: sidewalks.finishes, forecourtStrips: core.forecourt?.strips.length ?? 0 },
   };
 }
 
@@ -1917,7 +1970,7 @@ function hornAt(cab) {
 /**
  * The side streets' kerbs (core/side-curbs.mjs), as the game's curb view draws a chunk its stream
  * puts up (waterfront/roadside.js createCurbView onAdd: curbGeometry over the chunk's strips, in the
- * route's kerb stone). One node a chunk with strips, named by the game's key ("cx,cz"), for every
+ * route's poured concrete: sidewalkLook). One node a chunk with strips, named by the game's key ("cx,cz"), for every
  * chunk the stream can put up while the cab is within COURSE.onRoute of the course (within the
  * stream's load radius of such a cab): the whole city's own strips, made by the game's stream on
  * the whole city. The app shows a node while the core's stream has its chunk up ('curbView' events).
@@ -1928,18 +1981,18 @@ async function exportSideCurbs(slice) {
   const markings = await loaded.streetJson('street-markings.json');
   const stream = createNeighborhoodCurbs(curbRoads(loaded.roads), loaded.world, { route: loaded.route, markings });
   const reach = NEIGHBORHOOD_DEFAULTS.loadM + COURSE.onRoute;
+  // (the same roads the stream reads; main.js gives roadside.js these too)
   const line = [];
   for (let d = slice.drive.from; d <= slice.drive.to; d += 4) { const p = loaded.route.at(d, 0); line.push([p.x, p.z]); }
   const away = (x0, z0, x1, z1) => { let best = Infinity; for (const [x, z] of line) best = Math.min(best, Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1))); return best; };
   const xs = line.map((p) => p[0]), zs = line.map((p) => p[1]);
-  const images = [{ name: 'ground-detail', bytes: greyTexture(256, 8, 3, 196, 255), mime: 'image/png' }];
-  const stone = curbStone(), base = (c) => [round(c[0], 5), round(c[1], 5), round(c[2], 5), 1];
-  const materials = [
-    { name: 'curb-top', base: base(stone.top), roughness: 0.92, metallic: 0, baseTex: 0 },
-    { name: 'curb-seam', base: base(stone.seam), roughness: 0.92, metallic: 0, baseTex: 0 },
-    { name: 'curb-side', base: base(stone.side), roughness: 0.95, metallic: 0, baseTex: null },
-  ];
-  const mats = { top: 0, seam: 1, side: 2 };
+  // (the side streets' strips are all 2.35 m: the deck's window and the faces)
+  const images = [], add = (name, bytes) => images.push({ name, bytes, mime: 'image/png' }) - 1;
+  const roads = curbRoads(loaded.roads);
+  const look = sidewalkLook(add, new Map(roads.edges.filter((e) => e.name === 'Market St' || e.name === 'Van Ness Ave').map((e) => [e.id, e.name])), ['deck']);
+  const materials = Object.entries(look.materials).map(([id, m]) => ({ name: `sidewalk-${id}`, ...m }));
+  const mats = Object.fromEntries(Object.keys(look.materials).map((id, i) => [id, i]));
+  const finishes = {};
   const nodes = [];
   let strips = 0, near = 0;
   for (let cx = Math.floor((Math.min(...xs) - reach) / SIDE_CHUNK_M); cx <= Math.floor((Math.max(...xs) + reach) / SIDE_CHUNK_M); cx++)
@@ -1949,11 +2002,16 @@ async function exportSideCurbs(slice) {
       const chunk = stream.inspectChunk(cx, cz);
       if (!chunk.segments.length) continue;
       strips += chunk.segments.length;
-      nodes.push({ name: chunk.key, parent: -1, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], extras: null, parts: curbParts(chunk.segments, mats) });
+      for (const seg of chunk.segments) { const k = look.finishOf(seg); finishes[k] = (finishes[k] ?? 0) + 1; }
+      const parts = curbParts(chunk.segments, mats, look);
+      // (the tops' normal pictures read along the tangent their uvs give)
+      for (const p of parts) if (materials[p.material].normalTex != null) p.tangents = Array.from(computeTangents(p.positions, p.normals, p.uvs, p.indices), (v) => round(v, 5));
+      nodes.push({ name: chunk.key, parent: -1, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], extras: null, parts });
     }
   return {
     file: writeFCMesh({ materials, images, nodes, meta: { kind: 'side-curbs', slice: slice.sliceId } }),
-    view: { file: 'side-curbs.fcm', source: 'waterfront/neighborhood-curbs.mjs', chunkM: SIDE_CHUNK_M, reachM: reach, chunks: near, drawn: nodes.length, strips },
+    view: { file: 'side-curbs.fcm', source: 'waterfront/neighborhood-curbs.mjs', chunkM: SIDE_CHUNK_M, reachM: reach, chunks: near, drawn: nodes.length, strips,
+      sidewalk: { source: SIDEWALK_SOURCE, finishes, pictures: Object.fromEntries(['deck-colour', 'deck-normal'].map((id) => [id, look.record.files[id].sha256])) } },
   };
 }
 
@@ -2376,7 +2434,7 @@ export async function exportScene(id = 'embarcadero') {
     slice: { id: slice.sliceId, version: slice.sliceVersion },
     sceneVersion: sha256(JSON.stringify(hashes)).slice(0, 16),
     exporter: 'visionos/tools/export-scene.mjs',
-    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, asphalt: city.asphalt, paving: city.paving },
+    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks },
     sideCurbs: sideCurbs.view,
     landmarks,
     cab: {

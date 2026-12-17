@@ -1,6 +1,7 @@
 #if canImport(RealityKit)
 import Foundation
 import RealityKit
+import CryptoKit
 import CoreGraphics
 import ImageIO
 import Metal
@@ -27,6 +28,10 @@ public final class FCMeshBuilder {
     }
     public var options: Options
     public private(set) var stats = (meshes: 0, materials: 0, textures: 0, triangles: 0)
+    /// The textures this builder has made, by their picture's bytes (with the channel and use): a
+    /// picture two files both carry is one texture (the sidewalks' pictures are in the city's file
+    /// and in the side streets' kerbs' file).
+    private var madeTextures: [String: TextureResource] = [:]
 
     public init(options: Options = Options()) {
         self.options = options
@@ -160,11 +165,18 @@ public final class FCMeshBuilder {
             if let cached = cache[key] {
                 resource = cached
             } else {
-                guard var image = FCMeshBuilder.decode(file.imageData(index)) else { return nil }
-                if let channel, let grey = FCMeshBuilder.channel(image, channel) { image = grey }
-                resource = try TextureResource(image: image, options: .init(semantic: semantic))
+                let data = file.imageData(index)
+                let content = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() + ":\(channel ?? -1):\(semantic)"
+                if let same = madeTextures[content] {
+                    resource = same
+                } else {
+                    guard var image = FCMeshBuilder.decode(data) else { return nil }
+                    if let channel, let grey = FCMeshBuilder.channel(image, channel) { image = grey }
+                    resource = try TextureResource(image: image, options: .init(semantic: semantic))
+                    madeTextures[content] = resource
+                    stats.textures += 1
+                }
                 cache[key] = resource
-                stats.textures += 1
             }
             var t = PhysicallyBasedMaterial.Texture(resource)
             let sampler = MTLSamplerDescriptor()

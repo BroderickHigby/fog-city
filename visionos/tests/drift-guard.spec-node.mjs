@@ -3756,3 +3756,43 @@ test("the pale ground's concrete scan and paving are still laid as materials.ts 
   const exporter = read('visionos/tools/export-scene.mjs');
   assert.ok(exporter.includes('uv: (v) => [t.ground.pos[v * 3] / pavingM[0], -t.ground.pos[v * 3 + 2] / pavingM[1]]'), 'ground uvs over the paving window');
 });
+
+test("the sidewalks are still drawn in concrete.js's poured concrete, by roadside.js's finishes, as the exporter lays them", () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const roadside = read('waterfront/roadside.js'), concrete = read('waterfront/harbor-grade/concrete.js'), curbs = read('waterfront/curbs.mjs');
+  // (export-scene.mjs sidewalkLook and curbParts: one material over the deck colour, the strips' own
+  // metres, the finish by street, the faces part 3; capture-surface-scans.mjs bakes concrete.js, whose
+  // whole text its record hashes)
+  for (const line of [
+    "const stone = createConcreteMaterial({ name:'street-sidewalk-finishes',brick,concrete });",
+    "const concrete = new T.TextureLoader().load(CITY_ASSET_ROOT+'textures/surfaces/concrete_albedo.webp');",
+    'const finish=isHowardMedianPaving(segment) ? -4 :',
+    'segment.width===MARINA_WALK_WIDTH ? -3 : sidewalkFinish(names.get(segment.edge),segment.a.x,segment.a.z);',
+    'slab[vertex*2] = point.s ?? point.x*segment.dx/segment.len + point.z*segment.dz/segment.len;',
+    'slab[vertex*2+1] = face >= 3 ? segment.width : 0;',
+    'part[vertex] = face === 2 || face === 3 ? finish : 3;',
+    'if (ferry.has(segment)) finishFerryCurb(positions, slab, part, vertex - 6);',
+    "g.setAttribute('slab', new T.BufferAttribute(slab, 2));",
+    'const mesh = new T.Mesh(g, stone);',
+  ]) assert.ok(roadside.includes(line), `roadside.js: ${line}`);
+  // (no colour attribute on the strips, and the material reads none: curbs.mjs CURB_COLORS are not drawn)
+  assert.ok(!/setAttribute\('color'/.test(roadside.slice(roadside.indexOf('export function createCurbView'), roadside.indexOf('function radial'))), 'the curb view gives its strips no colours');
+  assert.ok(!concrete.includes('vertexColors'), 'the poured concrete reads no vertex colours');
+  for (const line of [
+    "export const CONCRETE_SRGB = Object.freeze({ deck: '#b8ac9a', wall: '#a39d92' });",
+    "const mat = new T.MeshStandardMaterial({ name, color: new T.Color(CONCRETE_SRGB.deck), roughness: 0.9, metalness: 0, envMapIntensity: 0.3 });",
+    'float SA = widePanels ? 3.65 : (isLot || isPaint ? 3.0 : 1.83), SB = widePanels ? 3.05 : (isLot || isPaint ? 3.0 : 2.44), B0 = isLot || isPaint ? 0.0 : 0.5;',
+    'if (isEdge) tint *= 0.9;',
+    'float mFlag = floor(vHgSlab.x/1.52 + .5);',
+    'vec2 mUv = vHgSlab/3.4;',
+    'float other = texture2D(uMarinaConcrete, vHgLocal.zx/6.8).g;',
+    'normal = hgBump(-vViewPosition, normal, vec2(dFdx(hgHeight), dFdy(hgHeight)) * 2.0, faceDirection);',
+  ]) assert.ok(concrete.includes(line), `concrete.js: ${line}`);
+  assert.ok(curbs.includes('export const MARINA_WALK_WIDTH=6.25;') && curbs.includes('export const CURB_STEP=2.5, CURB_WIDTH=2.35, CURB_CELL=16;'));
+  const exporter = read('visionos/tools/export-scene.mjs');
+  for (const line of [
+    "finishOf: (segment) => (isHowardMedianPaving(segment) ? -4 : segment.width === MARINA_WALK_WIDTH ? -3 : sidewalkFinish(names.get(segment.edge), segment.a.x, segment.a.z)),",
+    "const slabX = (seg, end) => seg[end].s ?? (seg[end].x * seg.dx + seg[end].z * seg.dz) / seg.len;",
+    "face: { base: base(0.9), roughness: 0.9, metallic: 0, baseTex: pictures['deck-colour'], sidewalk: 'face' },",
+  ]) assert.ok(exporter.includes(line), `export-scene.mjs: ${line}`);
+});

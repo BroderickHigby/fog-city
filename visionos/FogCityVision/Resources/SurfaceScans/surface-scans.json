@@ -1,17 +1,18 @@
 {
   "format": "fog-city-vision-surface-scans",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "inputs": {
     "src/render/surface-textures.ts": "b5f6a2449df41d7ced105fec28b682ce371d80f754b29cb19ec52e37afb3f460",
+    "waterfront/harbor-grade/concrete.js": "ab033561bed417a7267d348fcf6881897a419cc1dc6ec11c51c28a6bd1c9808d",
     "public/textures/surfaces/asphalt_albedo.webp": "47dd1a07480ab74354cf7ff940920889fe97fc2701384230d5b36c7496e7acd3",
     "public/textures/surfaces/asphalt_normal.webp": "9a748439dce9aecdbfd7dca2081074122d7fec3ae76d4d330cd3ad8460f584b2",
     "public/textures/surfaces/asphalt_orm.webp": "29e4feb190e3868003cb6b555376e64b11ad3be170f3afd71b2c252169b676d7",
     "public/textures/surfaces/concrete_albedo.webp": "b01c18f46f60031d391e18a63a27f70ff8ef85c181379b919942dcc1e288e51e",
     "public/textures/surfaces/concrete_normal.webp": "a12cfdd76efbfcb262c809cac3af508bce5872ef6a8d19e43adcc2cc22563a59",
     "public/textures/surfaces/concrete_orm.webp": "8138efb32fd8f46032a850e687eeb91fd853c5021a5d8190a58c777123a163ea",
-    "visionos/tools/capture-surface-scans.mjs": "73667f42bf05ed872a2a2d8763683a803109ede81d3b7b68c0f519d3d25ecdb8"
+    "visionos/tools/capture-surface-scans.mjs": "4885226d29bf643d0d4f80bb486040a16ac9baf307d76f38397507ab66c02ffe"
   },
-  "source": "src/render/surface-textures.ts loadSurfaceTextures, as waterfront/city.js lays the scans on the city's roads",
+  "source": "src/render/surface-textures.ts loadSurfaceTextures, as waterfront/city.js lays the scans on the city's roads; waterfront/harbor-grade/concrete.js, as waterfront/roadside.js draws the sidewalks",
   "scans": {
     "asphalt": {
       "sizeM": 3,
@@ -115,6 +116,85 @@
           "file": "concrete-verge-colour.png",
           "sha256": "cbcb49c7ed1cce56446ca62933f1f9f5081f9dbd191c8581c15940f46ca11fac",
           "bytes": 1187594
+        }
+      }
+    },
+    "sidewalk": {
+      "source": "waterfront/harbor-grade/concrete.js",
+      "colourScale": 2,
+      "windows": {
+        "deck": {
+          "part": 0,
+          "slabM": [
+            1.83,
+            2.44
+          ],
+          "slabs": 20,
+          "across": [
+            -0.05,
+            2.45
+          ],
+          "width": 4880,
+          "height": 334,
+          "samples": 2
+        },
+        "marina": {
+          "part": -3,
+          "slabM": [
+            3.65,
+            3.05
+          ],
+          "slabs": 10,
+          "flags": 24,
+          "scanM": 3.4,
+          "wearM": 6.8,
+          "across": [
+            -0.05,
+            6.35
+          ],
+          "width": 3650,
+          "height": 640,
+          "samples": 2
+        }
+      },
+      "stats": {
+        "deck": {
+          "meanTint": [
+            0.8792,
+            0.8798,
+            0.8781
+          ],
+          "maxTint": 1.3252
+        },
+        "marina": {
+          "meanTint": [
+            0.7351,
+            0.7586,
+            0.7905
+          ],
+          "maxTint": 1.1498
+        }
+      },
+      "files": {
+        "deck-colour": {
+          "file": "sidewalk-deck-colour.png",
+          "sha256": "17353ef46e33a55f18fb285ec0337683002ccbe762e6b12512d2aa732138a595",
+          "bytes": 1816966
+        },
+        "deck-normal": {
+          "file": "sidewalk-deck-normal.png",
+          "sha256": "bd55b2cbc02e4cac485123994ab691441ec197fac2e491abcc0057e568ebc148",
+          "bytes": 2205102
+        },
+        "marina-colour": {
+          "file": "sidewalk-marina-colour.png",
+          "sha256": "62b791bfe272fbb141f979036191d81a8d54d0b2ca7d753d96d4f5056e855a31",
+          "bytes": 2671321
+        },
+        "marina-normal": {
+          "file": "sidewalk-marina-normal.png",
+          "sha256": "016fb4370838740af9dc4b996aeeafee253d12de59596c1e79f4574487e0a8b6",
+          "bytes": 3075827
         }
       }
     }
