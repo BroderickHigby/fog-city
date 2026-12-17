@@ -123,11 +123,18 @@ public struct FarCellSelection {
         return (dx * dx + dz * dz).squareRoot()
     }
 
+    struct Picked { var id: String; var d: Double }
+
     /// far-selection.ts selectFarCells: the cells within `radius`, nearest first (ties by id), at most `maxCells`.
     public static func select(_ cells: [SceneManifest.FarLand.Cell], x: Double, z: Double, radius: Double, maxCells: Int) -> [String] {
-        let near = cells.map { (id: $0.id, d: distance($0.bbox, x: x, z: z)) }.filter { $0.d <= radius }
-            .sorted { $0.d != $1.d ? $0.d < $1.d : $0.id < $1.id }
-        return near.prefix(Swift.max(0, maxCells)).map(\.id)
+        // (spelled out: as one chain of closures the compiler cannot type-check it in time)
+        var near: [Picked] = []
+        for cell in cells {
+            let d: Double = distance(cell.bbox, x: x, z: z)
+            if d <= radius { near.append(Picked(id: cell.id, d: d)) }
+        }
+        near.sort { (a: Picked, b: Picked) -> Bool in a.d != b.d ? a.d < b.d : a.id < b.id }
+        return near.prefix(Swift.max(0, maxCells)).map { (p: Picked) -> String in p.id }
     }
 
     /// The cells drawn once the eye is at (x, z).

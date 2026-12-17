@@ -4360,7 +4360,7 @@ test("the game's far city is still the far layer city.js starts with its trims a
   for (const line of [
     'let dx = Swift.max(Swift.min(b[0], b[2]) - x, x - Swift.max(b[0], b[2]), 0)',
     'let dz = Swift.max(Swift.min(b[1], b[3]) - z, z - Swift.max(b[1], b[3]), 0)',
-    '.sorted { $0.d != $1.d ? $0.d < $1.d : $0.id < $1.id }',
+    'near.sort { (a: Picked, b: Picked) -> Bool in a.d != b.d ? a.d < b.d : a.id < b.id }',
     'let keep = Set(Self.select(cells, x: x, z: z, radius: budget.retainRadius, maxCells: budget.maxCells))',
     'shown = shown.intersection(keep).union(Self.select(cells, x: x, z: z, radius: budget.radius, maxCells: budget.maxCells))',
   ]) assert.ok(swift.includes(line), `FarLand.swift: ${line}`);
