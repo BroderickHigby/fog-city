@@ -106,8 +106,8 @@ public struct Credits: Decodable, Equatable {
 /// visionos/tools/export-scene.mjs scene.json: what to draw and where.
 public struct SceneManifest: Decodable {
     /// The city in squares of `chunkM` metres: its blocks ("chunk_<i>_<j>": ground, roads, buildings)
-    /// and the road layers laid over them ("junctions_", "curbs_" and "lanes_<i>_<j>": asphalt
-    /// patches and paint, kerbs, lane stripes). Blocks are drawn while their square is within
+    /// and the road layers laid over them ("junctions_", "curbs_", "lanes_" and "wear_<i>_<j>": asphalt
+    /// patches and paint, kerbs, lane stripes, the game's road wear). Blocks are drawn while their square is within
     /// `drawM` of the cab, the road layers within `detailM`. (A scene without these is drawn whole.)
     public struct City: Decodable {
         public var file: String

@@ -158,20 +158,21 @@ public final class FCMeshBuilder {
         let alpha = base.count >= 4 ? base[3] : 1
         let tint = PlatformColor(red: CGFloat(srgbEncoded(base[0])), green: CGFloat(srgbEncoded(base[1])), blue: CGFloat(srgbEncoded(base[2])), alpha: 1)
         let wrap: MTLSamplerAddressMode = m.wrap == "clamp" ? .clampToEdge : .repeat
-        func texture(_ index: Int?, _ semantic: TextureResource.Semantic, channel: Int? = nil) throws -> PhysicallyBasedMaterial.Texture? {
+        func texture(_ index: Int?, _ semantic: TextureResource.Semantic, channel: Int? = nil, opacity: Bool = false) throws -> PhysicallyBasedMaterial.Texture? {
             guard let index, index >= 0, index < file.header.images.count else { return nil }
-            let key = "\(index):\(channel ?? -1):\(semantic)"
+            let key = "\(index):\(channel ?? -1):\(semantic)\(opacity ? ":opacity" : "")"
             let resource: TextureResource
             if let cached = cache[key] {
                 resource = cached
             } else {
                 let data = file.imageData(index)
-                let content = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() + ":\(channel ?? -1):\(semantic)"
+                let content = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() + ":\(channel ?? -1):\(semantic)\(opacity ? ":opacity" : "")"
                 if let same = madeTextures[content] {
                     resource = same
                 } else {
                     guard var image = FCMeshBuilder.decode(data) else { return nil }
-                    if let channel, let grey = FCMeshBuilder.channel(image, channel) { image = grey }
+                    if opacity, let every = FCMeshBuilder.opacity(image) { image = every }
+                    else if let channel, let grey = FCMeshBuilder.channel(image, channel) { image = grey }
                     resource = try TextureResource(image: image, options: .init(semantic: semantic))
                     madeTextures[content] = resource
                     stats.textures += 1
@@ -235,7 +236,12 @@ public final class FCMeshBuilder {
         if m.doubleSided == true || options.doubleSidedEverything { pbr.faceCulling = .none }
         switch m.alpha {
         case "blend":
-            pbr.blending = .transparent(opacity: .init(floatLiteral: alpha))
+            // (an opacity picture is made raw with its value in every channel, as the tyre marks' is: never an sRGB colour picture with its alpha)
+            if let opacity = try texture(m.opacityTex, .raw, opacity: true) {
+                pbr.blending = .transparent(opacity: .init(scale: alpha, texture: opacity))
+            } else {
+                pbr.blending = .transparent(opacity: .init(floatLiteral: alpha))
+            }
         case "mask":
             pbr.blending = .transparent(opacity: .init(floatLiteral: 1))
             pbr.opacityThreshold = m.cutoff ?? 0.5
@@ -248,6 +254,25 @@ public final class FCMeshBuilder {
     static func decode(_ data: Data) -> CGImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+
+    /// An opacity picture's red as every channel of a raw RGBA image, alpha included (the tyre marks'
+    /// and the vignette's form of an opacity picture), whatever channel RealityKit reads it from.
+    static func opacity(_ image: CGImage) -> CGImage? {
+        let w = image.width, h = image.height
+        var rgba = [UInt8](repeating: 0, count: w * h * 4)
+        let drawn: Bool = rgba.withUnsafeMutableBytes { buffer in
+            guard let ctx = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn else { return nil }
+        for i in 0..<(w * h) { let v = rgba[i * 4]; rgba[i * 4 + 1] = v; rgba[i * 4 + 2] = v; rgba[i * 4 + 3] = v }
+        guard let provider = CGDataProvider(data: Data(rgba) as CFData) else { return nil }
+        return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue), provider: provider, decode: nil,
+                       shouldInterpolate: true, intent: .defaultIntent)
     }
 
     /// One channel (0 red, 1 green, 2 blue) of an image as a grey image: glTF packs roughness in green and metal in blue.

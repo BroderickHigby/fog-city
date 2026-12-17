@@ -13,7 +13,7 @@
   "public/models": "0b9ac21291c43d875db7a6b6b40812d2b4f8342e",
   "public/tiles/sf": "3f7bba026fbb924233786b939f65b8e2017f64de",
   "public/textures": "ed27e1cc7de7b95896af4b5b4c478a6aa57856fd",
-  "visionos/tools/capture-scenery.mjs": "f48912cf8a7cb646049b8eaeda52f381315ae570",
+  "visionos/tools/capture-scenery.mjs": "fb0d3617f1832f5995ab6f391480fc8b1728aa89",
   "visionos/tools/fcmesh.mjs": "84f32015ff86fd1c5637d15a6f81e430c8ee195b"
  },
  "capture": {
@@ -27,10 +27,10 @@
  "file": "scenery.fcm",
  "drawM": 450,
  "chunks": 75,
- "materials": 744,
+ "materials": 739,
  "images": 244,
- "triangles": 4121065,
- "instances": 7776,
+ "triangles": 4120263,
+ "instances": 7777,
  "kinds": {
   "waterfront-city/building-character-details": [
    51,
@@ -240,6 +240,10 @@
    1,
    3174
   ],
+  "promenade/market canvas totes": [
+   8,
+   2816
+  ],
   "street-row-2-ferry-platform/row2-platform": [
    1,
    2718
@@ -263,10 +267,6 @@
   "Fisherman’s Wharf quays and pier decks": [
    1,
    2301
-  ],
-  "promenade/market canvas totes": [
-   6,
-   2112
   ],
   "Coastal ground upper-fort-mason": [
    1,
@@ -311,10 +311,6 @@
   "Neighborhood lane markings": [
    15,
    1535
-  ],
-  "Street repairs (Embarcadero bike lane, Pier 35 crosswalk, flush rails, Pier 5 hedge, road wear)/Embarcadero and Jefferson road wear (patches, manholes, drains, oil lines, faded old paint)": [
-   1,
-   1506
   ],
   "street-furniture-kit/bench_promenade:body:lod1": [
    1,

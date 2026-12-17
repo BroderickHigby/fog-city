@@ -1796,6 +1796,15 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     where a strip folds at a sharp bend, each of the forecourt's 82 strips topped in its paving,
     and each of Market St's 44 cut 0.22 m from the kerb and topped in the game's paver picture at
     (x, -z) / 3.2 m.
+  - the road wear (`road-wear.spec-node.mjs`): the city's wear is every decal `roadWear` lays
+    (829), at the corners of the game's own mesh float for float, on `roadGround` and its lifts,
+    facing up; each decal's patch holds `wearTexel` at its texels and its gutter is clear, no two
+    patches overlap; the shapes read as the game's (whole round manholes with a brighter rim, oil
+    lines soft across and never solid, about a quarter opaque on average, patches clear at their
+    border and whole in the middle, faded bars mostly worn away); the city file has the three looks
+    over one RGB colour picture and one grey opacity picture, as scene.json records. The drift
+    guard pins the shader's lines, decalMesh's corners and attributes, main.js's call and the
+    capture leaving the game's mesh out.
     The drift guard pins the shaders' lines, the scan's decode, city.js and street-detail.ts laying
     it, roadside.js's material, finishes and strip metres, the brick's picture and lines, and
     forecourt.mjs's lowered feet.
@@ -2721,6 +2730,15 @@ The cloud cannot measure or judge these:
     pictures to the app's count (`FCMeshBuilder.stats.textures`), its deck pictures being the
     city's. Market St's walk, behind the start on the left, should read as herringbone brick with a
     strip of concrete along the kerb.
+35. **The road wear** (`FCMesh` `opacityTex`, the app's first see-through picture on a city
+    material) has never been seen on a device. From the start, the lanes ahead should show soft
+    dark oil lines down their middles, faint and broken, not black bars; patches as ragged darker
+    or paler asphalt; manholes as round studded lids with a bright rim. If the oil lines come out
+    solid, RealityKit read the opacity picture from a channel other than red (the builder puts the
+    value in all four; say which look is wrong), and if they vanish, the opacity is not read at all.
+    Say whether the 8 cm texels of the oil lines look soft or blurred from the seat, and whether
+    the wear flickers against the road beneath it at a distance (it lies 0.5 mm over it; the game
+    pulls it forward with a polygon offset, which RealityKit has none of).
 
 ## Street scenery from the running game
 
@@ -2728,7 +2746,8 @@ Much of what makes the Embarcadero look like itself is placed by the web game's 
 rather than by shared data: the palms and street trees, signal poles and heads, signs, lamps,
 benches, bins, hydrants and bollards, the facades and pier sheds along the front, roof detail,
 the F-line's track and overhead, the bike lane paint. (The public art, which it once held too,
-is drawn from its own export since Dec 16.) `tools/capture-scenery.mjs`
+is drawn from its own export since Dec 16, and the road wear, whose shader cuts each decal's
+shape, from the scene exporter's bake since Dec 17.) `tools/capture-scenery.mjs`
 takes them from the game itself rather than porting each module: it serves the game with Vite,
 boots it in headless Chromium at the Ferry Building, puts the taxi down every 100 m along the
 slice's route, and at each stop reads the static meshes the game draws within 75 m of the road
@@ -3011,6 +3030,24 @@ and its relief as a normal picture at half that size; the export cuts each brick
 0.22 m, the pour on the kerb's side, and lays the brick at (x, -z) / 3.2 m as the ground's paving.
 Not carried: Howard St's setts (9 side-street strips, drawn as the ordinary walk); the material's
 dimmer reflection of the sky (`envMapIntensity` 0.3); the faces' relief; the pour's lack of repeat.
+
+The road wear is the game's own (`waterfront/street-repairs`): the 829 decals `paint.mjs`
+`roadWear` lays on 13 Embarcadero and Jefferson St edges (538 oil lines down the lanes in 12 m
+pieces, 208 asphalt patches, dark and pale, 54 manholes, 13 drain grates at the kerb, 16 faded old
+crosswalk bars), as the very quads main.js's `addStreetRepairs` makes (index.js `decalMesh`, run by
+the export on the drive's world: on `roadGround` + 0.2705 m, manholes and drains 1.2 mm higher).
+`wear.mjs` `decalMaterial` makes each one's shape in its shader (a ragged edge, a studded lid with a
+bright rim, slots in a frame, an oil line soft across and mottled, old paint worn through) from the
+decal's own metres and noise in world metres; `road-wear.mjs` runs that shader texel by texel over
+each decal's own patch of one 2048 by 1320 atlas (an oil line at 8 cm a texel, a patch at 4 cm,
+the faded bars at 2 cm, manholes and drains at 1 cm), a colour picture and an opacity picture, and
+the city's `wear` layer lays it in three looks: plain, and the manholes' and drains' metal (.55,
+.45), roughness .86, see-through by the opacity picture (`FCMesh` `opacityTex`, which the app
+reads raw with its value in every channel, as the tyre marks' is). The scenery capture leaves the
+game's own wear mesh out: it had kept each decal's colour at full opacity, so the oil lines were
+solid black bars down every lane. Not carried: the shader's `fwidth` softening (a texel's width
+here) and the GPU's own `sin` in the noise's hash (the pattern is the game's in kind, not texel
+for texel).
 
 Junctions are drawn as the web game's street-detail layer draws them: the asphalt patch over
 each junction box, crosswalks and stop bars, built by `src/render/street-markings.ts` from the

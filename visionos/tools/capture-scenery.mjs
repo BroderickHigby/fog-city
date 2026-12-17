@@ -197,8 +197,11 @@ function pageCapture({ station, reach }) {
     }
     return true;
   };
+  // (the street repairs' road wear, waterfront/street-repairs/wear.mjs decalMaterial: its shader cuts
+  // each decal's shape and wear, which a captured colour cannot carry; export-scene bakes it, road-wear.mjs)
   const usable = (m) => m && !m.isShaderMaterial && !m.isRawShaderMaterial && !m.isPointsMaterial && !m.isLineBasicMaterial && !m.isSpriteMaterial
-    && !(m.isMeshBasicMaterial && m.transparent) && m.visible !== false && !(m.transparent && m.opacity < 0.05) && !m.isShadowMaterial;
+    && !(m.isMeshBasicMaterial && m.transparent) && m.visible !== false && !(m.transparent && m.opacity < 0.05) && !m.isShadowMaterial
+    && m.name !== 'fc:road-wear';
   const attr = (a, size) => {
     if (!a) return null;
     const out = new Float32Array(a.count * size);

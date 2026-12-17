@@ -42,6 +42,8 @@ import { gameAnimals, VIEW_FILE, DOG_FILE, PIGEON_FILE } from './game-animals.mj
 import { addRoadMarkings } from '../../waterfront/markings.js';
 import { clipStripes } from '../../waterfront/embarcadero/markings.js';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
+import { bakeRoadWear, ROAD_WEAR_SOURCE, WEAR_LIFT, WEAR_LOOK, WEAR_SHAPES, WEAR_TEXEL, WEAR_MESH, WEAR_MATERIAL } from './road-wear.mjs';
+import { addStreetRepairs } from '../../waterfront/street-repairs/index.js';
 import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Matrix4, MeshPhysicalMaterial, PlaneGeometry, Texture } from 'three';
 import { drapePavement } from '../../src/render/pavement-drape.ts';
 import { bottleGeometry, BOTTLE } from '../../waterfront/race/pickups-view.js';
@@ -315,13 +317,13 @@ function smoothNormals(pos, indices) {
 }
 
 // The city's blocks are chunks of 2 x 2 tiles. The road layers laid over them (junction patches
-// and paint, kerbs, lane stripes) are cut by the same squares, by each triangle's centre, so the
+// and paint, kerbs, lane stripes, road wear) are cut by the same squares, by each triangle's centre, so the
 // app can leave out what is too far to see (scene.json city.chunkM, drawM, detailM).
 export const CITY_CHUNK_M = 1000;
 /** City blocks are drawn while their square is within this of the cab; the road layers within `CITY_DETAIL_M`. */
 export const CITY_DRAW_M = 2500;
 export const CITY_DETAIL_M = 600;
-export const CITY_LAYERS = Object.freeze(['junctions', 'curbs', 'lanes']);
+export const CITY_LAYERS = Object.freeze(['junctions', 'curbs', 'lanes', 'wear']);
 function byChunk(layer, parts, keep = () => true) {
   const chunks = new Map();
   for (const part of parts) {
@@ -855,6 +857,35 @@ async function exportCity(slice) {
     const list = [...parts.entries()].filter(([, p]) => p.indices.length).map(([material, p]) => ({ material, ...p }));
     nodes.push(...byChunk('lanes', list));
   }
+  // The game's road wear (waterfront/street-repairs: oil lines down the lanes, patches, manholes,
+  // drain grates, faded old crosswalk bars): the game's own mesh, as main.js makes it with
+  // addStreetRepairs, its shader baked per decal into one atlas of colour and opacity (road-wear.mjs).
+  // The scenery capture leaves that mesh out: a capture keeps a material's colour and opacity, not the
+  // shape and wear its shader cuts.
+  const repairs = addStreetRepairs({ add() {} }, { world: core.world, roads: slice.roads, routeCurbs: core.curbs, camera: null });
+  const wearMesh = repairs.group.children.find((m) => WEAR_MESH.test(m.name) && m.material?.name === WEAR_MATERIAL);
+  if (!wearMesh) throw new Error("the game's street repairs made no road wear");
+  const wear = bakeRoadWear(wearMesh.geometry, (x, z) => inSlice.has(`${Math.floor(x / 500)},${Math.floor(z / 500)}`));
+  const wearPictures = { colour: encodePNG(wear.width, wear.height, 3, wear.colour), opacity: encodePNG(wear.width, wear.height, 1, wear.opacity) };
+  {
+    const baseTex = image('road-wear-colour', wearPictures.colour), opacityTex = image('road-wear-opacity', wearPictures.opacity);
+    const list = [];
+    for (const [kind, quads] of Object.entries(wear.parts)) {
+      if (!quads.length) continue;
+      const metallic = WEAR_LOOK.metal[WEAR_SHAPES.indexOf(kind === 'plain' ? 'patch' : kind)];
+      const mat = material(`road-wear-${kind}`, () => ({ base: [1, 1, 1, 1], roughness: WEAR_LOOK.roughness, metallic, baseTex, opacityTex, alpha: 'blend', wrap: 'clamp', wear: kind }));
+      const p = { material: mat, positions: [], normals: [], uvs: [], indices: [] };
+      for (const q of quads) {
+        const off = p.positions.length / 3;
+        p.positions.push(...q.positions.map((v) => round(v, 4)));
+        p.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+        p.uvs.push(...q.uvs.map((v) => round(v, 6)));
+        p.indices.push(...q.indices.map((i) => i + off));
+      }
+      list.push(p);
+    }
+    nodes.push(...byChunk('wear', list));
+  }
   // (a part with a normal picture carries tangents: along +x where its uvs are (x, -z) / 3 m)
   for (const node of nodes) for (const p of node.parts) {
     if (materials[p.material].normalTex != null && p.uvs?.length) p.tangents = Array.from(computeTangents(p.positions, p.normals, p.uvs, p.indices), (v) => round(v, 5));
@@ -869,6 +900,8 @@ async function exportCity(slice) {
     sidewalks: { source: SIDEWALK_SOURCE, deckSrgb: CONCRETE_SRGB.deck, colourScale: look.record.colourScale,
       windowsM: Object.fromEntries(Object.entries(look.record.windows).map(([id, w]) => [id, [round(w.slabM[0] * w.slabs, 4), w.across]])),
       pictures: Object.fromEntries(Object.entries(look.record.files).map(([id, f]) => [id, f.sha256])), finishes: sidewalks.finishes, forecourtStrips: core.forecourt?.strips.length ?? 0 },
+    roadWear: { source: ROAD_WEAR_SOURCE, lift: WEAR_LIFT, decals: wear.counts, texelM: Object.fromEntries(WEAR_SHAPES.map((k, i) => [k, WEAR_TEXEL[i]])), atlas: [wear.width, wear.height],
+      pictures: Object.fromEntries(Object.entries(wearPictures).map(([id, bytes]) => [id, sha256(bytes)])) },
   };
 }
 
@@ -2481,7 +2514,7 @@ export async function exportScene(id = 'embarcadero') {
     slice: { id: slice.sliceId, version: slice.sliceVersion },
     sceneVersion: sha256(JSON.stringify(hashes)).slice(0, 16),
     exporter: 'visionos/tools/export-scene.mjs',
-    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks },
+    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks, roadWear: city.roadWear },
     sideCurbs: sideCurbs.view,
     landmarks,
     cab: {

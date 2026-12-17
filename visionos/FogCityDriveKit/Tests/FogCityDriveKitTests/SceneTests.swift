@@ -297,6 +297,7 @@ final class SceneTests: XCTestCase {
         XCTAssertEqual(city.chunk("chunk_0_0")?.detail, false)
         XCTAssertEqual(city.chunk("junctions_-3_-2")?.centre, SIMD2<Double>(-2500, -1500))
         XCTAssertEqual(city.chunk("lanes_-1_0")?.detail, true)
+        XCTAssertEqual(city.chunk("wear_0_0")?.detail, true, "the road wear is a road layer")
         XCTAssertNil(city.chunk("city"))
         XCTAssertNil(city.chunk("chunk_a_1"))
 
@@ -328,6 +329,33 @@ final class SceneTests: XCTestCase {
         // a street's paint and kerbs are still drawn half a kilometre ahead
         XCTAssertEqual(drawn(near, ferry, x: -400, z: 500), true, "its square's near edge is 400 m away")
         XCTAssertGreaterThanOrEqual(detailM, 400)
+    }
+
+    /// The game's road wear (export-scene.mjs, road-wear.mjs): three looks (the shader's metal by
+    /// shape) that blend over one colour picture and one opacity picture, grey, which the builder
+    /// reads as how see-through each texel is.
+    func testTheRoadWearBlendsOverAnOpacityPicture() throws {
+        let city = try manifest().city
+        let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(city.file))
+        let wear = file.header.materials.filter { $0.name.hasPrefix("road-wear-") }
+        XCTAssertEqual(wear.map(\.name), ["road-wear-plain", "road-wear-manhole", "road-wear-drain"])
+        XCTAssertEqual(wear.map { $0.metallic ?? -1 }, [0, 0.55, 0.45])
+        guard let first = wear.first else { return }
+        for m in wear {
+            XCTAssertEqual(m.alpha, "blend")
+            XCTAssertEqual(m.wrap, "clamp")
+            XCTAssertEqual(m.base, [1, 1, 1, 1])
+            XCTAssertNotNil(m.opacityTex)
+            XCTAssertEqual(m.opacityTex, first.opacityTex)
+            XCTAssertEqual(m.baseTex, first.baseTex)
+        }
+        // (PNG colour types: the colour RGB with no alpha, the opacity grey)
+        let colourIndex = try XCTUnwrap(first.baseTex), opacityIndex = try XCTUnwrap(first.opacityTex)
+        let colour = file.imageData(colourIndex), opacity = file.imageData(opacityIndex)
+        XCTAssertEqual(colour[colour.startIndex + 25], 2)
+        XCTAssertEqual(opacity[opacity.startIndex + 25], 0)
+        // every other material that blends keeps one opacity for all of it
+        XCTAssertEqual(file.header.materials.filter { $0.opacityTex != nil }.count, 3)
     }
 
     #if canImport(RealityKit)

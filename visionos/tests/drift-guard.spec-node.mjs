@@ -3837,3 +3837,54 @@ test("the sidewalks are still drawn in concrete.js's poured concrete, by roadsid
     'const uvBrick = (v) => [pos[v * 3] / brick.sizeM, -pos[v * 3 + 2] / brick.sizeM];',
   ]) assert.ok(exporter.includes(line), `export-scene.mjs: ${line}`);
 });
+
+test("the road wear is still wear.mjs decalMaterial's shader over index.js decalMesh, as road-wear.mjs bakes it", () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const wear = read('waterfront/street-repairs/wear.mjs'), index = read('waterfront/street-repairs/index.js');
+  const bake = read('visionos/tools/road-wear.mjs'), capture = read('visionos/tools/capture-scenery.mjs');
+  // (road-wear.mjs wearTexel runs the shader line by line; srNoise its noise)
+  for (const line of [
+    'float srHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+    'f = f * f * (3. - 2. * f);',
+    "const m = new T.MeshStandardMaterial({ name: 'fc:road-wear', vertexColors: true, transparent: true, roughness: 0.86, metalness: 0,",
+    'vec2 e = h - abs(u);',
+    'float aa = max(fwidth(min(e.x, e.y)), 1e-4);',
+    'float rag = srNoise(w * 2.3) * .35 + srNoise(w * 7.) * .12;',
+    'float d = min(e.x, e.y) - rag * min(h.x, h.y) * .6;',
+    'a = smoothstep(0., .06 + aa, d);',
+    'diffuseColor.rgb *= .85 + .3 * srNoise(w * 3.1) + .08 * srNoise(w * 19.);',
+    'float r = length(u) / h.x;',
+    'a = 1. - smoothstep(1. - aa / h.x * 2., 1., r);',
+    'float rim = smoothstep(.84, .88, r);',
+    'vec2 g = fract(u * 9.) - .5;',
+    'float stud = smoothstep(.18, .12, length(g)) * (1. - rim);',
+    'diffuseColor.rgb *= mix(.75 + .5 * stud, 1.45, rim) * (.85 + .3 * srNoise(w * 11.));',
+    'srMetal = .55;',
+    'float frame = step(min(e.x, e.y), .05);',
+    'float slot = step(.45, fract(u.x / (2. * h.x) * 9.));',
+    'diffuseColor.rgb *= mix(mix(1.4, .25, slot), 1.6, frame);',
+    'a = smoothstep(0., aa, min(e.x, e.y));',
+    'srMetal = .45;',
+    'float across = abs(u.x) / h.x;',
+    'a = (1. - smoothstep(.2, 1., across)) * (.45 + .55 * srNoise(vec2(w.x + w.y, w.x - w.y) * .35));',
+    'a *= .6 + .4 * srNoise(w * 4.);',
+    'a = smoothstep(0., .03 + aa, d) * smoothstep(.35, .75, srNoise(w * 3.3) * .7 + srNoise(w * 11.) * .3);',
+    'diffuseColor.a *= a;',
+    'metalnessFactor = max(metalnessFactor, srMetal);',
+  ]) assert.ok(wear.includes(line), `wear.mjs: ${line}`);
+  // (five shapes in that order, and no sixth)
+  assert.equal((wear.slice(wear.indexOf('export function decalMaterial'), wear.indexOf('export function hedgeTexture')).match(/if \(vSrShape < /g) ?? []).length, 4);
+  for (const line of [
+    'if (wear.length) group.add(decalMesh(wear, road, 0.2705));',
+    "for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {",
+    'rgba.push(c.r, c.g, c.b, d.alpha); uv.push(hx * a, hy * b); half.push(hx, hy); shape.push(d.shape);',
+    "mesh.name = 'Embarcadero and Jefferson road wear (patches, manholes, drains, oil lines, faded old paint)';",
+  ]) assert.ok(index.includes(line), `index.js: ${line}`);
+  for (const line of [
+    "const rag = srNoise(wx * 2.3, wz * 2.3) * 0.35 + srNoise(wx * 7, wz * 7) * 0.12;",
+    'a = (1 - smoothstep(0.2, 1, across)) * (0.45 + 0.55 * srNoise((wx + wz) * 0.35, (wx - wz) * 0.35));',
+    "export const WEAR_MATERIAL = 'fc:road-wear';",
+  ]) assert.ok(bake.includes(line), `road-wear.mjs: ${line}`);
+  assert.ok(main.includes('addStreetRepairs(scene, { world, roads, routeCurbs });'), "main.js: the street repairs over the game's roads and route kerbs, as export-scene calls them");
+  assert.ok(capture.includes("&& m.name !== 'fc:road-wear';"), 'the scenery capture leaves the game\'s wear mesh out');
+});

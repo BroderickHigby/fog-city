@@ -20,6 +20,8 @@ public struct FCMeshFile {
         public var emissive: [Float]?
         public var emissiveTex: Int?
         public var alpha: String?
+        /// How see-through it is where it blends ("blend"), a grey picture (red read): times `base`'s alpha.
+        public var opacityTex: Int?
         public var cutoff: Float?
         public var doubleSided: Bool?
         public var clearcoat: Float?

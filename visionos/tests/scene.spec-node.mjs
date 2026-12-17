@@ -65,7 +65,7 @@ test('the city is cut into squares the app can leave out by distance: blocks and
   const tiles = new Set(slice.tiles.map((t) => `${t.ix},${t.iz}`));
   const seen = new Set(), triangles = { chunk: 0 };
   for (const node of city.header.nodes) {
-    const m = /^(chunk|junctions|curbs|lanes)_(-?\d+)_(-?\d+)$/.exec(node.name);
+    const m = new RegExp(`^(chunk|${CITY_LAYERS.join('|')})_(-?\\d+)_(-?\\d+)$`).exec(node.name);
     assert.ok(m, `a city node the app cannot place: ${node.name}`);
     assert.ok(!seen.has(node.name), node.name); seen.add(node.name);
     const [layer, i, j] = [m[1], Number(m[2]), Number(m[3])];
@@ -194,7 +194,8 @@ function drawnTop(x, z, { paint = true } = {}) {
     const mats = city.header.materials;
     for (const node of city.header.nodes) for (const p of node.parts) {
       const name = mats[p.material].name;
-      if (!/^(ground|road)/.test(name)) continue;
+      // (the road wear lies a few tenths of a millimetre over the road: a layer, as the paint is, and not the road)
+      if (!/^(ground|road)/.test(name) || name.startsWith('road-wear-')) continue;
       const { positions: P, indices } = city.part(p);
       for (let i = 0; i < indices.length; i += 3) {
         const t = [indices[i] * 3, indices[i + 1] * 3, indices[i + 2] * 3].flatMap((a) => [P[a], P[a + 1], P[a + 2]]);
