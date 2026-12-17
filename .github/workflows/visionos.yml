@@ -343,6 +343,14 @@ jobs:
           grep -q "FogCityVision: loaded" "$RUNNER_TEMP/app.err"
           grep -q "FogCityVision: t .*driving" "$RUNNER_TEMP/app.err"
           if [ -n "$died" ]; then echo "the app stopped by $died"; exit 1; fi
+      - name: Tick timing with JavaScriptCore's JIT off on Apple silicon (nearer the headset than the Intel Macs)
+        # (after the drive, so it never delays it; the headset runs JSC without its JIT in apps, and
+        # the Intel VMs' figures vary 1.5 to 2 times run to run)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        env:
+          JSC_useJIT: "false"
+        run: swift test --package-path visionos/FogCityDriveKit --filter "DriveCoreTests/testATickFitsWellInsideAFrame|RaceTests/testARaceTickTiming|TrafficTests/testATickAmongTrafficTiming|PeopleTests/testATickAmongPeopleTiming|FareTests/testABookingTiming|StreetcarTests/testATickAsTheStreetcarsPassTiming|FanTests/testARaceTickWithTheFansTiming|RunnerTests/testATickDoesNotHoldTheThreadThatDraws" 2>&1 | grep -E "JSC tick|JSC race tick|JSC shift tick|streetcars pass|drawing thread|passed|failed|error:" || true
       - if: always()
         uses: actions/upload-artifact@v6
         with:
