@@ -58,6 +58,7 @@ import { readContactSynth } from './capture-contact-synth.mjs';
 import { readCabinContact } from './capture-cabin-contact.mjs';
 import { readBayFmHost } from './capture-bay-fm-host.mjs';
 import { readSurfaceScans, asphaltWeight, groundShares, warmPaving, SURFACE_SOURCE, SIDEWALK_SOURCE } from './capture-surface-scans.mjs';
+import { readRoadPaint, PAINT, PAINT_WEAR, paintWorn, levelOf, levelUv, ROAD_PAINT_SOURCE } from './capture-road-paint.mjs';
 import { readDoorSounds, DOOR_EVENTS, doorClip } from './capture-door-sounds.mjs';
 import { readFootsteps, STEP_VARIANTS, STEP_PITCHES, stepClip, CUTOFF as STEP_CUTOFF } from './capture-footsteps.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
@@ -531,6 +532,88 @@ function gather(src, tris, { uv = null } = {}) {
   return { positions: P, normals: N, uvs: U, indices: I };
 }
 
+/**
+ * The game's worn paint (capture-road-paint.mjs) over a paint mesh: each triangle cut by the grid
+ * of the world `look.cellM` a side (whole metres or halves), each piece reading, in the atlas, the 1 m tile of the level of wear the game's
+ * noise gives its cell's middle (`paintWorn` for `look`), at (x, -z) within its metre as the asphalt
+ * reads its scan. `normals` (the game's own at each corner, as street-markings.ts gives its bars the
+ * ground's) go along with the cuts; without, the paint faces straight up. `keep(x, z)` keeps a polygon
+ * by its centre. Returns the part's arrays and the levels' use.
+ */
+export function wornPaintPart(positions, indices, look, { normals = null, keep = () => true } = {}) {
+  const P = [], N = [], U = [], I = [], cell = look.cellM, film = PAINT.filmM, levels = new Map(), used = new Array(PAINT.levels).fill(0);
+  const levelAt = (cx, cz) => {
+    const key = `${cx},${cz}`;
+    let k = levels.get(key);
+    if (k === undefined) { k = levelOf(paintWorn((cx + 0.5) * cell, (cz + 0.5) * cell, look)); levels.set(key, k); }
+    return k;
+  };
+  // (Sutherland-Hodgman against one side of a grid line: axis 0 is x, 2 is z; sign +1 keeps >= at, -1 keeps <= at)
+  const clip = (poly, axis, at, sign) => {
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length], da = (a[axis] - at) * sign, db = (b[axis] - at) * sign;
+      if (da >= 0) out.push(a);
+      if ((da >= 0) !== (db >= 0)) { const t = da / (da - db); out.push(a.map((v, k) => v + (b[k] - v) * t)); }
+    }
+    return out;
+  };
+  // (two triangles in a row that share an edge are the halves of one of the game's quads: a stripe,
+  // or a cell of a bar's grid; each is cut whole, so fewer pieces come of it)
+  const corner = (v) => [positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2], ...(normals ? [normals[v * 3], normals[v * 3 + 1], normals[v * 3 + 2]] : [0, 1, 0])];
+  const polys = [];
+  for (let t = 0; t < indices.length; t += 3) {
+    const a = [indices[t], indices[t + 1], indices[t + 2]], b = t + 5 < indices.length ? [indices[t + 3], indices[t + 4], indices[t + 5]] : null;
+    const shared = b ? a.filter((v) => b.includes(v)) : [];
+    if (shared.length === 2) {
+      // (a's edge u -> v that b runs v -> u: the quad is u, b's fourth corner, v, a's third)
+      const i = [0, 1, 2].find((k) => shared.includes(a[k]) && shared.includes(a[(k + 1) % 3]));
+      const u = a[i], v = a[(i + 1) % 3], w = a[(i + 2) % 3], x = b.find((c) => c !== u && c !== v);
+      const j = b.indexOf(v);
+      if (b[(j + 1) % 3] === u) {
+        const quad = [u, x, v, w].map(corner);
+        let turn = 0, convex = true;
+        for (let k = 0; k < 4; k++) {
+          const p = quad[k], q = quad[(k + 1) % 4], r = quad[(k + 2) % 4];
+          const c = (q[0] - p[0]) * (r[2] - q[2]) - (q[2] - p[2]) * (r[0] - q[0]);
+          if (Math.abs(c) < 1e-12) continue;
+          if (turn === 0) turn = Math.sign(c); else if (Math.sign(c) !== turn) convex = false;
+        }
+        if (convex) { polys.push(quad); t += 3; continue; }
+      }
+    }
+    polys.push(a.map(corner));
+  }
+  for (const tri of polys) {
+    const cx0 = tri.reduce((sum, p) => sum + p[0], 0) / tri.length, cz0 = tri.reduce((sum, p) => sum + p[2], 0) / tri.length;
+    if (!keep(cx0, cz0)) continue;
+    const xs = tri.map((p) => p[0]), zs = tri.map((p) => p[2]);
+    for (let cx = Math.floor(Math.min(...xs) / cell); cx * cell < Math.max(...xs); cx++) {
+      for (let cz = Math.floor(Math.min(...zs) / cell); cz * cell < Math.max(...zs); cz++) {
+        let poly = clip(clip(tri, 0, cx * cell, 1), 0, (cx + 1) * cell, -1);
+        poly = clip(clip(poly, 2, cz * cell, 1), 2, (cz + 1) * cell, -1);
+        if (poly.length < 3) continue;
+        let area = 0;
+        for (let i = 1; i + 1 < poly.length; i++) area += Math.abs((poly[i][0] - poly[0][0]) * (poly[i + 1][2] - poly[0][2]) - (poly[i][2] - poly[0][2]) * (poly[i + 1][0] - poly[0][0])) / 2;
+        if (area < 1e-6) continue;
+        const k = levelAt(cx, cz), mx = Math.floor((cx * cell) / film) * film, mz = Math.floor((cz * cell) / film) * film;
+        used[k] += area;
+        const off = P.length / 3;
+        for (const q of poly) {
+          P.push(round(q[0], 4), round(q[1], 4), round(q[2], 4));
+          const nl = Math.hypot(q[3], q[4], q[5]) || 1;
+          N.push(round(q[3] / nl, 5), round(q[4] / nl, 5), round(q[5] / nl, 5));
+          const [u, v] = levelUv(k, Math.min(1, Math.max(0, (q[0] - mx) / film)), Math.min(1, Math.max(0, 1 - (q[2] - mz) / film)));
+          U.push(round(u, 6), round(v, 6));
+        }
+        // (the piece keeps the triangle's turn: a fan from its first corner)
+        for (let i = 1; i + 1 < poly.length; i++) I.push(off, off + i, off + i + 1);
+      }
+    }
+  }
+  return { part: { positions: P, normals: N, uvs: U, indices: I }, used };
+}
+
 // The web game lays each drawn tile on the ground the car drives, in two steps this mirrors.
 //
 // Conform (waterfront/city.js prepareTile: city/terrain.js conformField and conformGeometry): the
@@ -706,6 +789,14 @@ async function exportCity(slice) {
   if (!concrete) throw new Error('no concrete scan: run node visionos/tools/capture-surface-scans.mjs');
   const pavingM = [concrete.window.slabM[0] * concrete.window.slabs[0], concrete.window.slabM[1] * concrete.window.slabs[1]];
   const pavingTex = Object.fromEntries(Object.keys(concrete.files).map((ch) => [ch, image(`concrete-scan-${ch}`, scans.files.get(`concrete/${ch}`))]));
+  // The game's worn paint film (capture-road-paint.mjs): the lane stripes and the junctions' bars
+  // take its colour, roughness, occlusion and relief, and its durability through their level of wear.
+  const roadPaint = readRoadPaint();
+  if (!roadPaint) throw new Error('no road paint pictures: run node visionos/tools/capture-road-paint.mjs');
+  const paintTex = Object.fromEntries(['colour', 'opacity', 'normal', 'orm'].map((ch) => [ch, image(`road-paint-${ch}`, roadPaint.files.get(ch))]));
+  const paintUse = { stripes: new Array(PAINT.levels).fill(0), junctions: new Array(PAINT.levels).fill(0) };
+  const paintMaterial = (id, rgb, kind) => material(id, () => ({ base: [...base(rgb).slice(0, 3), PAINT_WEAR[kind].opacity], roughness: 1, metallic: 0,
+    baseTex: paintTex.colour, opacityTex: paintTex.opacity, normalTex: paintTex.normal, mrTex: paintTex.orm, occlusionTex: paintTex.orm, alpha: 'blend', paint: kind }));
   const wallPlain = image('wall-plain', greyTexture(128, 4, 7, 214, 250));
   const windowSets = GLAZING.map((c) => (c.g > 0 ? windowTextures(c.g) : null));
   const windowTex = windowSets.map((w, i) => (w ? { albedo: image(`windows-${GLAZING[i].id}`, w.albedo), rough: image(`windows-${GLAZING[i].id}-roughness`, w.roughness) } : null));
@@ -909,8 +1000,11 @@ async function exportCity(slice) {
     if (paint.indices.length) {
       const pc = marks.paint.colors, ps = pc.length / (marks.paint.positions.length / 3), n = pc.length / ps;
       const mean = [0, 1, 2].map((k) => { let t = 0; for (let i = 0; i < n; i++) t += pc[i * ps + k]; return t / n / 255; });
-      const mat = material('road-paint', () => ({ base: base(mean), roughness: 0.7, metallic: 0, baseTex: null }));
-      parts.set(mat, gather(paint, Array.from({ length: paint.indices.length / 3 }, (_, f) => f), { uv: () => [0, 0] }));
+      // (worn as city.js paintForCell wears them: wornJunctionPaint)
+      const mat = paintMaterial('road-paint', mean, 'junctions');
+      const worn = wornPaintPart(paint.pos, paint.indices, PAINT_WEAR.junctions, { normals: paint.nrm });
+      worn.used.forEach((a, k) => { paintUse.junctions[k] += a; });
+      parts.set(mat, worn.part);
     }
     nodes.push(...byChunk('junctions', [...parts.entries()].sort(([a], [b]) => a - b).map(([material, p]) => ({ material, ...p }))));
   }
@@ -936,19 +1030,24 @@ async function exportCity(slice) {
     const g = addRoadMarkings({ add() {} }, core.route, slice.roads, (x, z) => roadGround(core.world, x, z));
     clipStripes(g);
     const pos = g.getAttribute('position'), col = g.getAttribute('color'), index = g.getIndex();
-    const parts = new Map();
+    const quads = new Map();
     for (let i = 0; i < index.count; i += 6) {
       const first = index.getX(i), corners = [0, 1, 2, 3].map((k) => first + k);
       if (!corners.every((v) => Number.isFinite(pos.getY(v)) && inSlice.has(`${Math.floor(pos.getX(v) / 500)},${Math.floor(pos.getZ(v) / 500)}`))) continue;
-      // (main.js paints with two colours: '#eceada' lane lines and '#e9b649' centre pair, linear here)
+      // (main.js paints with two colours: '#eceada' lane lines and '#e9b649' centre pair, linear here;
+      // worn as markings.js paintMaterial wears them)
       const rgb = [col.getX(first), col.getY(first), col.getZ(first)];
-      const mat = material(rgb[0] > rgb[2] * 2 ? 'lane-gold' : 'lane-white', () => ({ base: base(rgb), roughness: 0.7, metallic: 0, baseTex: null }));
-      if (!parts.has(mat)) parts.set(mat, { positions: [], normals: [], uvs: [], indices: [] });
-      const p = parts.get(mat), off = p.positions.length / 3;
-      for (const v of corners) { p.positions.push(round(pos.getX(v), 4), round(pos.getY(v), 4), round(pos.getZ(v), 4)); p.normals.push(0, 1, 0); p.uvs.push(0, 0); }
-      for (let k = 0; k < 6; k++) p.indices.push(index.getX(i + k) - first + off);
+      const mat = paintMaterial(rgb[0] > rgb[2] * 2 ? 'lane-gold' : 'lane-white', rgb, 'stripes');
+      if (!quads.has(mat)) quads.set(mat, { positions: [], indices: [] });
+      const q = quads.get(mat), off = q.positions.length / 3;
+      for (const v of corners) q.positions.push(pos.getX(v), pos.getY(v), pos.getZ(v));
+      for (let k = 0; k < 6; k++) q.indices.push(index.getX(i + k) - first + off);
     }
-    const list = [...parts.entries()].filter(([, p]) => p.indices.length).map(([material, p]) => ({ material, ...p }));
+    const list = [...quads.entries()].map(([material, q]) => {
+      const worn = wornPaintPart(q.positions, q.indices, PAINT_WEAR.stripes);
+      worn.used.forEach((a, k) => { paintUse.stripes[k] += a; });
+      return { material, ...worn.part };
+    }).filter((p) => p.indices.length);
     nodes.push(...byChunk('lanes', list));
   }
   // The game's road wear (waterfront/street-repairs: oil lines down the lanes, patches, manholes,
@@ -996,6 +1095,10 @@ async function exportCity(slice) {
       pictures: Object.fromEntries(Object.entries(look.record.files).map(([id, f]) => [id, f.sha256])), finishes: sidewalks.finishes, forecourtStrips: core.forecourt?.strips.length ?? 0 },
     roadWear: { source: ROAD_WEAR_SOURCE, lift: WEAR_LIFT, decals: wear.counts, texelM: Object.fromEntries(WEAR_SHAPES.map((k, i) => [k, WEAR_TEXEL[i]])), atlas: [wear.width, wear.height],
       pictures: Object.fromEntries(Object.entries(wearPictures).map(([id, bytes]) => [id, sha256(bytes)])) },
+    roadPaint: { source: ROAD_PAINT_SOURCE, levels: PAINT.levels, wear: PAINT_WEAR,
+      pictures: Object.fromEntries(Object.entries(roadPaint.record.pictures).map(([ch, f]) => [ch, f.sha256])),
+      materials: materials.filter((m) => m.paint).map((m) => m.name),
+      areaByLevel: Object.fromEntries(Object.entries(paintUse).map(([kind, list]) => [kind, list.map((a) => round(a, 1))])) },
     facades: { source: facades.record.source, record: sha256(readFileSync(FACADES_FILE)), looks: facades.record.styles.length, ppm: facades.record.ppm,
       materials: materials.filter((m) => m.facade).length, pictures: facadeImages.size, ...facadeStats },
   };
@@ -2681,7 +2784,7 @@ export async function exportScene(id = 'embarcadero') {
     slice: { id: slice.sliceId, version: slice.sliceVersion },
     sceneVersion: sha256(JSON.stringify(hashes)).slice(0, 16),
     exporter: 'visionos/tools/export-scene.mjs',
-    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks, roadWear: city.roadWear, facades: city.facades },
+    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks, roadWear: city.roadWear, roadPaint: city.roadPaint, facades: city.facades },
     sideCurbs: sideCurbs.view,
     landmarks,
     cab: {

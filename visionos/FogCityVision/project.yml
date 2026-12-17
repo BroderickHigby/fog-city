@@ -21,6 +21,8 @@
 # Resources/Playground holds the playground markers' name badges as the game's playground/view.js
 # paints them (`node visionos/tools/capture-playground-badges.mjs`; committed; they go into
 # playground.fcm, not into the app by themselves).
+# Resources/RoadPaint holds the road paint's worn film as the game's road-paint.js wears it (`node
+# visionos/tools/capture-road-paint.mjs`; committed; it goes into city.fcm, not into the app by itself).
 name: FogCityVision
 options:
   minimumXcodeGenVersion: 2.42.0

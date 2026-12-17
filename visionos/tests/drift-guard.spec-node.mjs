@@ -3889,6 +3889,51 @@ test("the road wear is still wear.mjs decalMaterial's shader over index.js decal
   assert.ok(capture.includes("&& m.name !== 'fc:road-wear';"), 'the scenery capture leaves the game\'s wear mesh out');
 });
 
+test("the road paint is still worn by road-paint.js's film as markings.js and city.js wear it, as capture-road-paint.mjs and the exporter carry it", async () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const paint = read('waterfront/city-surfaces/road-paint.js'), markings = read('waterfront/markings.js'), city = read('waterfront/city.js');
+  const detail = read('src/render/street-detail.ts'), tool = read('visionos/tools/capture-road-paint.mjs'), exporter = read('visionos/tools/export-scene.mjs');
+  const { PAINT, PAINT_WEAR } = await import('../tools/capture-road-paint.mjs');
+  // (the film, its size, the threshold's noise and the cover; capture-road-paint.mjs paintVar and paintPictures run these)
+  for (const line of [
+    `export const PAINT_FILM_M = ${PAINT.filmM.toFixed(1)};`,
+    "['film', 'road-paint_albedo.webp', T.SRGBColorSpace],",
+    "['normal', 'road-paint_normal.webp', T.NoColorSpace],",
+    "['orm', 'road-paint_orm.webp', T.NoColorSpace],",
+    'float paintHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+    'f = f * f * (3. - 2. * f);',
+    `export function wearPaint(material, { centred = false, wear = 0.3, spread = 0.3, normal = ${PAINT.normalK}, chain = null, key = '' } = {}) {`,
+    'vec2 paintUv = vPaintWorld.xz / PAINT_FILM_M;',
+    'vec4 paintTex = texture2D(paintFilm, paintUv);',
+    'float paintVar = .65 * paintNoise(vPaintWorld.xz / 2.3) + .35 * paintNoise(vPaintWorld.xz / 9.1 + 7.);',
+    'float paintWorn = clamp(paintWear + (paintVar - .5) * 2. * paintSpread, .02, .93);',
+    `float paintAaa = max(fwidth(paintTex.a), ${String(PAINT.aa).replace(/^0/, '')});`,
+    'float paintKeep = smoothstep(paintWorn - paintAaa, paintWorn + paintAaa, paintTex.a);',
+    'diffuseColor.a *= mix(1., paintCover, paintReady);',
+    'diffuseColor.rgb *= mix(vec3(1.), paintTex.rgb, paintReady);',
+    'roughnessFactor = mix(roughnessFactor, paintOrmTex.g, paintReady);',
+    'normal = normalize(normal + paintReady * paintNormalK * (mat3(viewMatrix) * vec3(paintN.x, 0., paintN.y)));',
+    'reflectedLight.indirectDiffuse *= mix(1., paintOrmTex.r, paintReady);',
+    // (not carried: the bite out of the edges; the far fade, which the pictures' mips stand in for)
+    'float paintBite = .004 + (1. - paintTex.a) * .03;',
+    'paintKeep = mix(paintKeep, 1.05 - paintWorn, paintFar);',
+    `wearPaint(copy, { wear: ${PAINT_WEAR.junctions.wear}, spread: ${PAINT_WEAR.junctions.spread}, chain: material.onBeforeCompile, key: material.customProgramCacheKey() });`,
+  ]) assert.ok(paint.includes(line), `road-paint.js: ${line}`);
+  // (the route's stripes, see-through at .92 and worn .2 give or take .22; the junctions' bars worn as above at full)
+  assert.ok(markings.includes(`return wearPaint(new T.MeshStandardMaterial({name:'fc:lane-paint',vertexColors:true,side:T.DoubleSide,transparent:true,opacity:${String(PAINT_WEAR.stripes.opacity).replace(/^0/, '')},`), 'markings.js: the stripes\' paint');
+  assert.ok(markings.includes(`roughness:.7,metalness:0,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2}),{centred:true,wear:${String(PAINT_WEAR.stripes.wear).replace(/^0/, '')},spread:${PAINT_WEAR.stripes.spread.toString().replace(/^0/, '')}});`), 'markings.js: the stripes\' wear');
+  assert.ok(city.includes('paintForCell: (junctions, base) => wornJunctionPaint(crosswalkFinish.materialFor(junctions, base)),'), 'city.js: the junctions\' paint worn');
+  assert.ok(detail.includes('this.paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0, name: "fc:road-paint" });'), 'street-detail.ts: the bars\' paint');
+  // (the tool's GLSL as JavaScript, and the exporter's use of it)
+  for (const line of [
+    'return fract(f(f(Math.sin(f(f(px * f(127.1)) + f(py * f(311.7))))) * f(43758.5453)));',
+    'return f(f(f(0.65) * paintNoise(f(x / f(2.3)), f(z / f(2.3)))) + f(f(0.35) * paintNoise(f(f(x / f(9.1)) + 7), f(f(z / f(9.1)) + 7))));',
+    'return Math.min(0.93, Math.max(0.02, wear + (paintVar(x, z) - 0.5) * 2 * spread));',
+  ]) assert.ok(tool.includes(line), `capture-road-paint.mjs: ${line}`);
+  assert.ok(exporter.includes("const mat = paintMaterial(rgb[0] > rgb[2] * 2 ? 'lane-gold' : 'lane-white', rgb, 'stripes');"), 'export-scene.mjs: the stripes worn');
+  assert.ok(exporter.includes("const mat = paintMaterial('road-paint', mean, 'junctions');"), 'export-scene.mjs: the bars worn');
+});
+
 test("the facade looks still sort buildings as the game's building shader tells them apart, and the capture's two edits still land", () => {
   const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
   const shader = read('src/render/materials.ts'), kit = read('src/render/facade-textures.ts'), grid = read('src/render/tile-geometry.ts');

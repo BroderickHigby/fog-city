@@ -1836,6 +1836,15 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     over one RGB colour picture and one grey opacity picture, as scene.json records. The drift
     guard pins the shader's lines, decalMesh's corners and attributes, main.js's call and the
     capture leaving the game's mesh out.
+  - the road paint (`road-paint.spec-node.mjs`, 3 tests): the pictures are the game's film, up to
+    date (`capture-road-paint.mjs --check` in the Node CI job), the film's colour, relief and finish
+    the same in every tile, each level keeping less than the one below and about the film's share
+    above its threshold; the noise holds the stripes' wear to .02 to .42 and the bars' to .02 to
+    .50, and each wear takes its nearest level; in the city file every piece of stripe or bar lies
+    in one square of its grid and reads the tile of its square's level at its own place in the
+    metre, the three paints see-through over the four pictures as scene.json records, and the bars
+    cover what the game's own `buildMarkingMeshes` covers. The drift guard pins `wearPaint`'s
+    lines, markings.js's and city.js's wear and the tool's GLSL as JavaScript.
   - the playground (`playground.spec-node.mjs`, 10 tests): the game's own page module
     (`playground/index.js` `attachPlayground`, untouched, on a stand-in page over the game's whole
     city, fed the core's car each tick and the camera where the core's playground looks) beside the
@@ -2829,6 +2838,14 @@ The cloud cannot measure or judge these:
     card's buttons are easy to pinch 2 m ahead, and whether Retry, Drive on and Stop do what they
     say. Try the Ferry Building to Pier 39 trial (its blue column 34 m from the start, on the
     forecourt 24 m off the line).
+38. **The road paint's wear** (`capture-road-paint.mjs`, see-through paint over the road) has never
+    been seen on a device. The crosswalk bars ahead of the start and every lane stripe should look
+    worn as the game's: chipped and scuffed through to the asphalt in streaks, some bars nearly
+    whole and others half gone, never solid white slabs nor dotted with holes. Say whether the
+    stripes and bars flicker against the road at a distance (they lie a few millimetres over it, as
+    before, with no polygon offset), whether the half-metre and metre squares the wear changes by
+    show as lines across a bar or a stripe (they should not: only a few chips change at each), and
+    whether the paint's edges look too straight beside the game's (the ragged bite is not carried).
 
 ## Street scenery from the running game
 
@@ -3138,6 +3155,28 @@ game's own wear mesh out: it had kept each decal's colour at full opacity, so th
 solid black bars down every lane. Not carried: the shader's `fwidth` softening (a texel's width
 here) and the GPU's own `sin` in the noise's hash (the pattern is the game's in kind, not texel
 for texel).
+
+The road's paint is worn as the game wears it. The route's lane stripes (main.js
+`addRoadMarkings`, see-through at .92) and the junctions' crosswalk and stop bars
+(`street-markings.ts`, worn by `city.js` `paintForCell`) both go through `road-paint.js`
+`wearPaint`: a 1 m paint film laid in world metres whose alpha is a durability, the paint kept
+where it passes a threshold that a slow noise in world metres moves about the paint's wear (the
+stripes .2 give or take .22, the bars .26 give or take .24); the film's colour multiplies the
+paint's, its roughness replaces it, its occlusion darkens the sky's light and its normal tilts it
+(.55). RealityKit has no shader to take a threshold per pixel, so `capture-road-paint.mjs` decodes
+the film in Chromium as WebGL uploads it and keeps it thresholded at 16 levels (.02 to .50, the
+shader's `smoothstep` with its .03 floor, the film's 1024 texels averaged four by four to 3.9 mm)
+as a 4 by 4 atlas of 1 m tiles, with the film's colour, normal and occlusion-roughness in the same
+places; the export cuts the stripes into half-metre squares of the world and the bars into metre
+squares (each of the game's quads whole, its corners' own normals carried along), each piece
+reading the tile of the level the game's noise gives its square's middle at its own place in the
+metre, (x, -z) as the asphalt reads its scan (`wornPaintPart`). The stripes' 2,100 triangles
+become 39,000 and the bars' 32,600 become 122,000; the city file grows by 16 MB. Not carried: the
+ragged bite the shader takes out of the paint's edges (up to 3 cm where the film is thin), so the
+edges are straight; the far fade to the mean cover, which the pictures' mips stand in for; the
+crosswalks' shade apart (the bars take their mean colour, as before); and, as with the road wear,
+the GPU's own `sin` in the noise's hash. A desk preview beside the game's own picture of the
+crosswalk at the Ferry Building showed the same chipped, streaked bars.
 
 The buildings wear the game's own facades. The web game draws every wall with its shared building
 material (`src/render/materials.ts`, made by `waterfront/city/surface.js` `createCityMaterials`),

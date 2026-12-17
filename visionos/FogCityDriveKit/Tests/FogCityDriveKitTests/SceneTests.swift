@@ -354,8 +354,46 @@ final class SceneTests: XCTestCase {
         let colour = file.imageData(colourIndex), opacity = file.imageData(opacityIndex)
         XCTAssertEqual(colour[colour.startIndex + 25], 2)
         XCTAssertEqual(opacity[opacity.startIndex + 25], 0)
-        // every other material that blends keeps one opacity for all of it
-        XCTAssertEqual(file.header.materials.filter { $0.opacityTex != nil }.count, 3)
+        // (and the road paint's three, below) every other material that blends keeps one opacity for all of it
+        XCTAssertEqual(file.header.materials.filter { $0.opacityTex != nil }.map(\.name).sorted(),
+                       ["lane-gold", "lane-white", "road-paint", "road-wear-drain", "road-wear-manhole", "road-wear-plain"])
+    }
+
+    /// The game's worn road paint (capture-road-paint.mjs, export-scene.mjs wornPaintPart): the lane
+    /// stripes, see-through at .92 as markings.js paints them, and the junctions' bars, over the
+    /// paint film's colour, its levels' opacity atlas (grey), its relief and its finish, one set of
+    /// pictures for all three; every part that wears them carries tangents for the relief.
+    func testTheRoadPaintIsWornOverTheGamesFilm() throws {
+        let city = try manifest().city
+        let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(city.file))
+        let paints = file.header.materials.enumerated().filter { ["road-paint", "lane-white", "lane-gold"].contains($0.element.name) }
+        XCTAssertEqual(paints.map(\.element.name), ["road-paint", "lane-white", "lane-gold"])
+        guard let first = paints.first?.element else { return }
+        for (_, m) in paints {
+            XCTAssertEqual(m.alpha, "blend", m.name)
+            XCTAssertEqual(m.base.count, 4, m.name)
+            XCTAssertEqual(m.base.last ?? 0, m.name == "road-paint" ? 1 : 0.92, accuracy: 1e-6, m.name)
+            XCTAssertNotNil(m.opacityTex, m.name)
+            XCTAssertNotNil(m.normalTex, m.name)
+            XCTAssertEqual(m.opacityTex, first.opacityTex)
+            XCTAssertEqual(m.baseTex, first.baseTex)
+            XCTAssertEqual(m.normalTex, first.normalTex)
+            XCTAssertEqual(m.mrTex, first.mrTex)
+            XCTAssertEqual(m.occlusionTex, first.mrTex)
+        }
+        let opacity = file.imageData(try XCTUnwrap(first.opacityTex)), colour = file.imageData(try XCTUnwrap(first.baseTex))
+        XCTAssertEqual(opacity[opacity.startIndex + 25], 0, "the opacity atlas is grey")
+        XCTAssertEqual(colour[colour.startIndex + 25], 2, "the colour RGB with no alpha")
+        let worn = Set(paints.map(\.offset))
+        var parts = 0
+        for node in file.header.nodes {
+            for part in node.parts where worn.contains(part.material) {
+                parts += 1
+                XCTAssertNotNil(part.uvs, node.name)
+                XCTAssertNotNil(part.tangents, node.name)
+            }
+        }
+        XCTAssertGreaterThan(parts, 10)
     }
 
     /// The city's walls wear the game's facades (capture-facades.mjs): each look's colour, glow,

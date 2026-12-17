@@ -1,0 +1,167 @@
+// The paint the app draws on the road is the game's worn paint (waterfront/city-surfaces/road-paint.js
+// wearPaint): the route's lane stripes as markings.js wears them and the junctions' crosswalk and stop
+// bars as city.js wears them, each reading the film's colour, relief, roughness and occlusion in world
+// metres and keeping its paint where the film's durability passes the threshold the game's noise sets
+// there, taken in capture-road-paint.mjs's levels over the half-metre or metre pieces export-scene.mjs
+// cuts the paint into.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { inflateSync } from 'node:zlib';
+import { SLICE_FILE } from '../tools/export-slice.mjs';
+import { SCENE_DIR } from '../tools/export-scene.mjs';
+import { readFCMesh } from '../tools/fcmesh.mjs';
+import { readRoadPaint, roadPaintStale, PAINT, PAINT_WEAR, paintWorn, paintNoise, levelOf, levelUv, levelWorn } from '../tools/capture-road-paint.mjs';
+import { restoreWorld } from '../core/slice-world.mjs';
+import { meshGroundHeight } from '../../src/sim/world.ts';
+import { buildMarkingMeshes, decodeJunction } from '../../src/render/street-markings.ts';
+
+const sha = (data) => createHash('sha256').update(data).digest('hex');
+const slice = JSON.parse(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
+
+/** A PNG's pixels (8-bit grey or RGB, any row filter). */
+function readPNG(bytes) {
+  const width = bytes.readUInt32BE(16), height = bytes.readUInt32BE(20), channels = { 0: 1, 2: 3 }[bytes[25]];
+  const chunks = [];
+  for (let at = 8; at < bytes.length;) {
+    const length = bytes.readUInt32BE(at), type = bytes.toString('ascii', at + 4, at + 8);
+    if (type === 'IDAT') chunks.push(bytes.subarray(at + 8, at + 8 + length));
+    at += 12 + length;
+  }
+  const raw = inflateSync(Buffer.concat(chunks)), stride = width * channels, px = new Uint8Array(stride * height);
+  for (let y = 0; y < height; y++) {
+    const type = raw[y * (stride + 1)];
+    for (let i = 0; i < stride; i++) {
+      const x = raw[y * (stride + 1) + 1 + i], a = i >= channels ? px[y * stride + i - channels] : 0, b = y > 0 ? px[(y - 1) * stride + i] : 0;
+      const c = i >= channels && y > 0 ? px[(y - 1) * stride + i - channels] : 0;
+      const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+      const predict = [0, a, b, (a + b) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? b : c][type];
+      px[y * stride + i] = (x + predict) & 255;
+    }
+  }
+  return { width, height, channels, px };
+}
+/** Level k's tile of an atlas picture (its rows from the top of the tile). */
+function tileOf(pic, k) {
+  const T = pic.width / PAINT.grid, col = k % PAINT.grid, rowFromTop = PAINT.grid - 1 - Math.floor(k / PAINT.grid), out = new Uint8Array(T * T * pic.channels);
+  for (let y = 0; y < T; y++) out.set(pic.px.subarray(((rowFromTop * T + y) * pic.width + col * T) * pic.channels, ((rowFromTop * T + y) * pic.width + (col + 1) * T) * pic.channels), y * T * pic.channels);
+  return out;
+}
+const mean = (values, step = 1, from = 0) => { let t = 0, n = 0; for (let i = from; i < values.length; i += step) { t += values[i]; n++; } return t / n; };
+
+test("the pictures are the game's paint film, kept at each level of wear as the shader keeps it, and up to date", () => {
+  assert.equal(roadPaintStale(), null, 'run node visionos/tools/capture-road-paint.mjs');
+  const { record, files } = readRoadPaint();
+  assert.deepEqual(record.paint, PAINT);
+  assert.deepEqual(record.wear, PAINT_WEAR);
+  const pics = Object.fromEntries([...files].map(([ch, bytes]) => [ch, readPNG(bytes)]));
+  for (const pic of Object.values(pics)) assert.deepEqual([pic.width, pic.height], [PAINT.grid * PAINT.tilePx, PAINT.grid * PAINT.tilePx]);
+  assert.deepEqual([pics.colour.channels, pics.opacity.channels, pics.normal.channels, pics.orm.channels], [3, 1, 3, 3]);
+  // the film's colour, relief and finish: the same tile in every place
+  for (const ch of ['colour', 'normal', 'orm']) {
+    const first = tileOf(pics[ch], 0);
+    for (let k = 1; k < PAINT.grid * PAINT.grid; k++) assert.ok(Buffer.from(tileOf(pics[ch], k)).equals(Buffer.from(first)), `${ch}: tile ${k} is tile 0`);
+  }
+  const colour = tileOf(pics.colour, 0), normal = tileOf(pics.normal, 0), orm = tileOf(pics.orm, 0);
+  // (an off-white film, a little warm; its relief gentle about straight up; occlusion near none, roughness about .65, no metal)
+  const rgb = [0, 1, 2].map((k) => mean(colour, 3, k));
+  assert.ok(rgb[0] > 220 && rgb[2] > 210 && rgb[0] > rgb[2], `film colour ${rgb.map((v) => v.toFixed(1))}`);
+  const n = [0, 1, 2].map((k) => mean(normal, 3, k));
+  assert.ok(Math.abs(n[0] - 127.5) < 3 && Math.abs(n[1] - 127.5) < 3 && n[2] > 240, `film relief ${n.map((v) => v.toFixed(1))}`);
+  const o = [0, 1, 2].map((k) => mean(orm, 3, k));
+  assert.ok(o[0] > 240 && Math.abs(o[1] / 255 - 0.65) < 0.03 && o[2] === 0, `film finish ${o.map((v) => v.toFixed(1))}`);
+  // the cover: less at every level up, about the share of the film's durability above the level (rank-equalised)
+  const cover = Array.from({ length: PAINT.levels }, (_, k) => mean(tileOf(pics.opacity, k)) / 255);
+  for (let k = 0; k < PAINT.levels; k++) {
+    assert.ok(Math.abs(cover[k] - record.stats.cover[k]) < 0.002, `level ${k}: the picture's cover is the record's`);
+    if (k) assert.ok(cover[k] < cover[k - 1], `level ${k} keeps less than level ${k - 1}`);
+    assert.ok(Math.abs(cover[k] - (1 - levelWorn(k))) < 0.06, `level ${k} (${levelWorn(k).toFixed(3)}): ${cover[k].toFixed(3)} kept`);
+  }
+});
+
+test("the wear moves over the city as the game's noise moves it: each paint's reach, and the level each takes", () => {
+  const reach = { stripes: [1, 0], junctions: [1, 0] };
+  for (let x = -2200; x <= 900; x += 7.31) for (let z = -1600; z <= 700; z += 6.97) {
+    const v = paintNoise(x / 2.3, z / 2.3);
+    assert.ok(v >= 0 && v <= 1);
+    for (const kind of ['stripes', 'junctions']) {
+      const w = paintWorn(x, z, PAINT_WEAR[kind]);
+      reach[kind] = [Math.min(reach[kind][0], w), Math.max(reach[kind][1], w)];
+      const k = levelOf(w);
+      assert.ok(Math.abs(levelWorn(k) - w) <= PAINT.step / 2 + 1e-9, `${w} takes level ${k}`);
+    }
+  }
+  // (wear ± spread, held at .02: the stripes .02 to .42, the bars .02 to .50; the levels run .02 to .50)
+  assert.ok(reach.stripes[0] < 0.06 && reach.stripes[1] > 0.36 && reach.stripes[1] <= 0.42 + 1e-6, `stripes ${reach.stripes}`);
+  assert.ok(reach.junctions[0] < 0.08 && reach.junctions[1] > 0.42 && reach.junctions[1] <= 0.5 + 1e-6, `bars ${reach.junctions}`);
+  assert.ok(Math.abs(levelWorn(PAINT.levels - 1) - 0.5) < 1e-9);
+  assert.deepEqual(levelUv(0, 0, 0), [0, 0]);
+  assert.deepEqual(levelUv(5, 0.5, 1), [(1 + 0.5) / 4, (1 + 1) / 4]);
+});
+
+test("the city's stripes and bars wear the film: each piece within one square of its paint's grid, reading its level's tile at its place in the metre", (t) => {
+  const cityFile = new URL('city.fcm', SCENE_DIR('embarcadero')), sceneFile = new URL('scene.json', SCENE_DIR('embarcadero'));
+  if (!existsSync(cityFile) || !existsSync(sceneFile)) return t.skip('no exported scene: run node visionos/tools/export-scene.mjs');
+  const scene = JSON.parse(readFileSync(sceneFile, 'utf8'));
+  const bytes = readFileSync(cityFile);
+  if (scene.files?.['city.fcm'] && scene.files['city.fcm'] !== sha(bytes)) return t.skip('city.fcm on disk is not the one scene.json records');
+  const city = readFCMesh(bytes), record = scene.city.roadPaint, { record: pictures } = readRoadPaint();
+  assert.deepEqual(record.materials, ['road-paint', 'lane-white', 'lane-gold']);
+  assert.deepEqual(record.wear, PAINT_WEAR);
+  const kindOf = { 'road-paint': 'junctions', 'lane-white': 'stripes', 'lane-gold': 'stripes' };
+  const paints = city.header.materials.map((m, i) => ({ m, i })).filter(({ m }) => m.name in kindOf);
+  assert.equal(paints.length, 3);
+  for (const { m } of paints) {
+    const look = PAINT_WEAR[kindOf[m.name]];
+    assert.deepEqual([m.alpha, m.base[3], m.roughness, m.metallic], ['blend', look.opacity, 1, 0], m.name);
+    for (const [key, ch] of [['baseTex', 'colour'], ['opacityTex', 'opacity'], ['normalTex', 'normal'], ['mrTex', 'orm'], ['occlusionTex', 'orm']])
+      assert.equal(sha(city.image(m[key])), pictures.pictures[ch].sha256, `${m.name} ${key}`);
+  }
+  // (main.js's two paints, linear: '#eceada' and '#e9b649'; the bars the game's own colour, a shade off by crosswalk, as their mean)
+  const lin = (hex) => [1, 3, 5].map((i) => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+  const named = Object.fromEntries(paints.map(({ m }) => [m.name, m]));
+  for (const [name, hex] of [['lane-white', '#eceada'], ['lane-gold', '#e9b649']]) named[name].base.slice(0, 3).forEach((v, k) => assert.ok(Math.abs(v - lin(hex)[k]) < 2e-3, `${name} colour`));
+  const area = { stripes: 0, junctions: 0 }, byLevel = { stripes: new Array(PAINT.levels).fill(0), junctions: new Array(PAINT.levels).fill(0) };
+  const kinds = new Map(paints.map(({ m, i }) => [i, kindOf[m.name]]));
+  for (const node of city.header.nodes) for (const p of node.parts) {
+    if (!kinds.has(p.material)) continue;
+    const kind = kinds.get(p.material), look = PAINT_WEAR[kind], cell = look.cellM;
+    assert.match(node.name, kind === 'stripes' ? /^lanes_/ : /^junctions_/);
+    const { positions: P, normals: N, uvs: U, tangents, indices: I } = city.part(p);
+    assert.ok(tangents, `${node.name}: tangents for the relief`);
+    for (let i = 0; i < I.length; i += 3) {
+      const v = [I[i], I[i + 1], I[i + 2]];
+      // (the square the piece lies in, by its middle: a sliver along a grid line, its corners rounded to
+      // a tenth of a millimetre, may sit either side of it, so both are tried)
+      const mid = [0, 2].map((a) => (P[v[0] * 3 + a] + P[v[1] * 3 + a] + P[v[2] * 3 + a]) / 3);
+      const near = (c) => [...new Set([Math.floor((c - 1e-3) / cell), Math.floor((c + 1e-3) / cell)])];
+      const fits = (cx, cz) => {
+        const k = levelOf(paintWorn((cx + 0.5) * cell, (cz + 0.5) * cell, look)), mx = Math.floor(cx * cell), mz = Math.floor(cz * cell);
+        return v.every((j) => {
+          const x = P[j * 3], z = P[j * 3 + 2], [u, w] = levelUv(k, (x - mx), 1 - (z - mz));
+          return x >= cx * cell - 2e-4 && x <= (cx + 1) * cell + 2e-4 && z >= cz * cell - 2e-4 && z <= (cz + 1) * cell + 2e-4
+            && Math.abs(U[j * 2] - u) < 1e-4 && Math.abs(U[j * 2 + 1] - w) < 1e-4;
+        }) ? k : -1;
+      };
+      const k = near(mid[0]).flatMap((cx) => near(mid[1]).map((cz) => fits(cx, cz))).find((got) => got >= 0) ?? -1;
+      assert.ok(k >= 0, `${node.name}: the piece at (${mid.map((c) => c.toFixed(4))}) lies in one square and reads its level's tile where it lies (uv ${[...U.subarray(v[0] * 2, v[0] * 2 + 2)]})`);
+      // (the stripes straight up, as the exporter always laid them; the bars on the ground's own normals, as street-markings.ts gives them)
+      for (const j of v) assert.ok(kind === 'stripes' ? N[j * 3 + 1] === 1 : N[j * 3 + 1] > 0.8, 'faces up');
+      const a = Math.abs((P[v[1] * 3] - P[v[0] * 3]) * (P[v[2] * 3 + 2] - P[v[0] * 3 + 2]) - (P[v[1] * 3 + 2] - P[v[0] * 3 + 2]) * (P[v[2] * 3] - P[v[0] * 3])) / 2;
+      area[kind] += a; byLevel[kind][k] += a;
+    }
+  }
+  for (const kind of ['stripes', 'junctions']) byLevel[kind].forEach((a, k) => assert.ok(Math.abs(a - record.areaByLevel[kind][k]) < 0.1 + a * 1e-3, `${kind} level ${k}: ${a} m² as the scene records`));
+  // the bars cover what the game's own bars cover (src/render/street-markings.ts over the slice's corrected junctions)
+  const world = restoreWorld(slice);
+  const marks = buildMarkingMeshes((slice.markings?.junctions ?? []).map(decodeJunction).filter(Boolean), (x, z) => meshGroundHeight(world, x, z) ?? 0);
+  let game = 0;
+  const gp = marks.paint.positions, gi = marks.paint.indices;
+  for (let i = 0; i < gi.length; i += 3) {
+    const [a, b, c] = [gi[i] * 3, gi[i + 1] * 3, gi[i + 2] * 3];
+    game += Math.abs((gp[b] - gp[a]) * (gp[c + 2] - gp[a + 2]) - (gp[b + 2] - gp[a + 2]) * (gp[c] - gp[a])) / 2;
+  }
+  assert.ok(Math.abs(area.junctions - game) < game * 1e-4, `bars ${area.junctions.toFixed(1)} m², the game's ${game.toFixed(1)} m²`);
+  assert.ok(area.stripes > 500, `stripes ${area.stripes.toFixed(1)} m²`);
+});

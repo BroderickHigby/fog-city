@@ -1,0 +1,85 @@
+{
+  "format": "fog-city-vision-road-paint",
+  "formatVersion": 1,
+  "inputs": {
+    "waterfront/city-surfaces/road-paint.js": "80df021cd5f71367b29974c493ce3d692e7ce263717a3cfcbdcf4b1266546c2d",
+    "public/textures/surfaces/road-paint_albedo.webp": "190b8f47549c80798876c51e397b0a95c5ec3eb29c1df4f91247ddb0fef0bbc9",
+    "public/textures/surfaces/road-paint_normal.webp": "cbfedd23a26f34817b87a9a760124ea07bdebe926acc77257b3a941474ace880",
+    "public/textures/surfaces/road-paint_orm.webp": "e6940bc5979684a964a868d0d8e3d690a95100d85ee3bd8fd955b4c699eb6ced",
+    "visionos/tools/capture-road-paint.mjs": "f205af9d483f32fb072862768bee0f799d616330ccf121f94a75ab9db72b7f3e"
+  },
+  "source": "waterfront/city-surfaces/road-paint.js wearPaint, as waterfront/markings.js paints the route's stripes and waterfront/city.js wears the junctions' bars",
+  "paint": {
+    "filmM": 1,
+    "aa": 0.03,
+    "normalK": 0.55,
+    "levels": 16,
+    "from": 0.02,
+    "step": 0.032,
+    "grid": 4,
+    "tilePx": 256,
+    "filmPx": 1024
+  },
+  "wear": {
+    "stripes": {
+      "wear": 0.2,
+      "spread": 0.22,
+      "opacity": 0.92,
+      "cellM": 0.5
+    },
+    "junctions": {
+      "wear": 0.26,
+      "spread": 0.24,
+      "opacity": 1,
+      "cellM": 1
+    }
+  },
+  "width": 1024,
+  "height": 1024,
+  "stats": {
+    "cover": [
+      0.9603,
+      0.9432,
+      0.9037,
+      0.8739,
+      0.8434,
+      0.8074,
+      0.7824,
+      0.7442,
+      0.7164,
+      0.681,
+      0.6421,
+      0.613,
+      0.5778,
+      0.5479,
+      0.5151,
+      0.4842
+    ]
+  },
+  "pictures": {
+    "colour": {
+      "file": "road-paint-colour.png",
+      "sha256": "18bf11c3aaec9863084664d2edecd641405779ad0c9f7b2264bb121abf0609da",
+      "bytes": 360766
+    },
+    "opacity": {
+      "file": "road-paint-opacity.png",
+      "sha256": "ccf82ed1a38227ec297423943bec15147dc70d7b51979cc7aed8cf8e36bf474c",
+      "bytes": 602523
+    },
+    "normal": {
+      "file": "road-paint-normal.png",
+      "sha256": "6b1f796482661c933d3bc0ed21207a8bf683e4c04aad16ab797c2cb5c6b13689",
+      "bytes": 367592
+    },
+    "orm": {
+      "file": "road-paint-orm.png",
+      "sha256": "cb52626173c0235e8e43a73b19d1da6935ab6356e171a94ebdaf1db4d8570902",
+      "bytes": 385025
+    }
+  },
+  "capturedWith": {
+    "browser": "chromium 158.0.8127.88",
+    "platform": "linux"
+  }
+}
