@@ -190,7 +190,7 @@ jobs:
       matrix:
         mac: [macos-26, macos-15]
     runs-on: ${{ matrix.mac }}
-    # (up to five launches of the drive when it stops: 17 Dec)
+    # (up to three launches of the drive when it stops: 17 Dec)
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v5
@@ -296,13 +296,15 @@ jobs:
             echo "-- $1: $(running && echo "the app is running" || echo "THE APP IS NOT RUNNING"); $(memory_pressure 2>/dev/null | tail -1)"
             ps -axo pid,rss,vsz,%cpu,etime,comm | awk '/FogCityVision.app\/FogCityVision$/ || /\/backboardd$/' | cut -c1-200 || true
           }
-          # what backboardd and the app said that went wrong since a time (without the audio's room
-          # simulation, which fills the log), and anything backboardd said of the GPU's work
+          # what backboardd and the app said that went wrong since a time, the last of it (without the
+          # lines that fill the log at every launch: the audio's room simulation, the recessed
+          # material, key commands, sockets), and anything backboardd said of the GPU's work
+          noise="RoomSimulation|RecessedMaterialApplicator|EventDelivery|ECS.CARE|TCP_INFO|Placement|coreaudio|AudioToolbox"
           told() {
-            echo "---- backboardd's faults and errors, and what it said of the GPU, since $1 ----"
-            xcrun simctl spawn "$UDID" log show --start "$1" --style compact --predicate 'process == "backboardd" AND category != "RoomSimulation" AND (messageType == fault OR messageType == error OR eventMessage CONTAINS[c] "command buffer" OR eventMessage CONTAINS[c] "gpu")' 2>/dev/null | grep -v RoomSimulation | head -60 | cut -c1-500 || true
-            echo "---- the app's faults and errors since $1 ----"
-            xcrun simctl spawn "$UDID" log show --start "$1" --style compact --predicate 'process == "FogCityVision" AND (messageType == fault OR messageType == error)' 2>/dev/null | head -30 | cut -c1-500 || true
+            echo "---- backboardd's faults and errors, and what it said of the GPU, since $1 (the last 50) ----"
+            xcrun simctl spawn "$UDID" log show --start "$1" --style compact --predicate 'process == "backboardd" AND (messageType == fault OR messageType == error OR eventMessage CONTAINS[c] "command buffer" OR eventMessage CONTAINS[c] "gpu" OR eventMessage CONTAINS[c] "metal")' 2>/dev/null | grep -vE "$noise" | tail -50 | cut -c1-500 || true
+            echo "---- the app's faults and errors since $1 (the last 30) ----"
+            xcrun simctl spawn "$UDID" log show --start "$1" --style compact --predicate 'process == "FogCityVision" AND (messageType == fault OR messageType == error)' 2>/dev/null | grep -vE "$noise" | tail -30 | cut -c1-500 || true
           }
           # drive <name> <launch options...>: launch, wait for the load, watch it 30 s, a picture, watch it once more
           stopped=""
@@ -316,23 +318,21 @@ jobs:
             shoot "$name"
             sleep 20; memory "$name, after its picture"
             if running; then echo "==== $name ($*): THE APP RAN ON"; else echo "==== $name ($*): THE APP STOPPED"; stopped="$stopped $name"; told "$since"; fi
-            echo "---- $name's own log ----"; cat "$RUNNER_TEMP/$name.err" "$RUNNER_TEMP/$name.out" | grep -E "sky|loaded|t [0-9]+ s|drawn first" | tail -16 | cut -c1-700 || true
+            echo "---- $name's own log ----"; cat "$RUNNER_TEMP/$name.err" "$RUNNER_TEMP/$name.out" | grep -E "drawn first" | head -8 | cut -c1-400 || true
+            cat "$RUNNER_TEMP/$name.err" "$RUNNER_TEMP/$name.out" | grep -E "sky|loaded|t [0-9]+ s" | tail -12 | cut -c1-700 || true
           }
           drive drive
-          # (should it stop: on cabb64c, without the race's effects and the tyres' marks, the two parts
-          # drawn as LowLevelMesh, the race drove on for 476 s, and backboardd aborted as a frame's GPU
-          # work came back with an error otherwise. So each of the two alone, and should the effects
-          # stop it, the two of them that are drawn in a race's first seconds alone: smoke, rubber)
+          # (should it stop: on b7be1a0 the tyres' marks alone drove the whole race, and the race's
+          # effects stopped it within seconds of the start, with only the smoke or only the rubber
+          # drawn too, before either was drawn: what the effects make at the start. The flames' 64
+          # colour pictures were the app's only sRGB pictures with a straight alpha (now they have
+          # none, and -raceFxFlames NO makes no flames at all). So: the effects without the flames, and
+          # the flames alone)
+          # (the sky's dome, late in the first pictures on 17 Dec, stood whole in every picture taken
+          # 30 s after a load on cabb64c, so the launch with a 900 m dome is no longer made)
           if [ -n "$stopped" ]; then
-            drive marks -raceFx NO
-            drive fx -tyreMarks NO
-            if [[ " $stopped " == *" fx "* ]]; then
-              drive smoke -tyreMarks NO -raceFxRubber NO -raceFxSparks NO -raceFxFlames NO
-              drive rubber -tyreMarks NO -raceFxSmoke NO -raceFxSparks NO -raceFxFlames NO
-            fi
-          else
-            # once more with the sky's dome 900 m round: tells the sky's coming late from the dome's size
-            drive sky-900 -skyRadius 900
+            drive noflames -tyreMarks NO -raceFxFlames NO
+            drive flames -tyreMarks NO -raceFxSmoke NO -raceFxRubber NO -raceFxSparks NO
           fi
           echo "---- crash reports since the drive began ----"
           ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head -12
@@ -356,7 +356,7 @@ jobs:
                   print('  %s %s +%s %s:%s' % (image, fr.get('symbol', '?'), fr.get('symbolLocation', fr.get('imageOffset')), fr.get('sourceFile', ''), fr.get('sourceLine', '')))
           PY
           done
-          for shot in drive marks fx smoke rubber sky-900; do
+          for shot in drive noflames flames; do
             if [ -f "$RUNNER_TEMP/$shot.png" ]; then
               sips -Z 480 -s format jpeg -s formatOptions 70 "$RUNNER_TEMP/$shot.png" --out "$RUNNER_TEMP/$shot.jpg" >/dev/null
               echo "---- BEGIN $shot.jpg base64 ----"; base64 -i "$RUNNER_TEMP/$shot.jpg"; echo "---- END $shot.jpg ----"

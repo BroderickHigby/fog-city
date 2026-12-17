@@ -869,7 +869,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
   the bands' pull toward the camera (they lie where they were laid, 0.18 m over the road).
   `-raceFx NO` draws none; `-raceFxSmoke NO`, `-raceFxRubber NO`, `-raceFxSparks NO` and
   `-raceFxFlames NO` each leave one part out (made to tell which part the simulator's renderer
-  stumbles on, below).
+  stumbles on, below; the flames are not even made then).
 - **The bay's boats.** The web game sails 23 boats on its lanes across the bay
   (`waterfront/bay-water/lanes.mjs`: 2 ferries, 2 container ships, 15 sloops and 4 launches,
   each on its own loop or out and back) and draws every one at any distance, bobbing, pitching
@@ -2053,6 +2053,24 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   stretch takes 9.1 to 9.2 ms with the animals and 8.6 to 9.0 ms without them. The artifact upload at the
   end failed on GitHub's side (ENOTFOUND). macos-15-intel and the Apple silicon jobs were
   cancelled without a runner.
+- Commit b7be1a0 (each race effect alone), 06:21 to 07:53 UTC on Dec 17: the Node job and both
+  Intel Macs passed (the new switches type-checked against visionOS); on Apple silicon the kit's
+  tests, the app's build and its tests passed. This runner had the newer image (20261215), so
+  the image is not the cause. The drive stopped 4 s into the race as before. The tyres' marks
+  alone drove the whole race (717 s, 4,798 m). The race's effects alone stopped it, and so did
+  the smoke alone and the rubber alone, each within a few seconds of the start, with neither yet
+  drawn (each says so in the app's log when it is first drawn, and none did): what stopped it
+  was made when the race began, not drawn. The simulator's Metal host (`SimMetalHost`, which
+  runs the simulator's GPU work on the Mac's GPU) wrote why: "The Metal Simulator workload from
+  simulator process com.apple.backboardd encountered GPU execution error 4: Ignored (for causing
+  prior/excessive GPU errors)", "this may indicate a bug in a shader, or use of a shader feature
+  not supported by Metal Simulator". Of what the effects make at a race's start, the flames'
+  64 colour pictures (2 by 128 texels, a step of the flame's run each) were the app's only sRGB
+  pictures made with a straight alpha (Apple: "Don't write to sRGB textures in Simulator"); the
+  scene's own colour pictures, which have always drawn there, skip their alpha byte. So the
+  flames' colour pictures now skip it too (their opacity is a picture of its own, as before),
+  and the flames are made only when they are to be drawn (`-raceFxFlames NO` makes none). Should the
+  drive stop again, it is driven with the effects but no flames, and with the flames alone.
 - Commit cabb64c (the drive step's crash reports and launches without the effects), 05:04 to
   06:15 UTC on Dec 17: the Node job passed; both Intel Macs ran the kit's 221 tests (4 skipped)
   with no failure and the type-checks passed (visionOS 26.5 on macos-26-intel, 26.2 on

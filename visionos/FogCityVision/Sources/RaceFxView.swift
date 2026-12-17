@@ -68,12 +68,15 @@ final class RaceFxView {
     }
     private static let flameSteps = 16
     private var flames: [FlameGroup] = []
-    /// The parts drawn (AppModel.raceFxParts): smoke, rubber, sparks, flames.
-    var shownParts: Set<String> = ["smoke", "rubber", "sparks", "flames"]
+    /// The parts drawn (AppModel.raceFxParts): smoke, rubber, sparks, flames. The flames' cones,
+    /// halos and lights are made only when the flames are among them.
+    let shownParts: Set<String>
 
-    init(look: SceneManifest.RaceFxShapes, dir: URL, atmosphere: SceneManifest.Atmosphere, light: @escaping (Entity) -> Void) throws {
+    init(look: SceneManifest.RaceFxShapes, dir: URL, atmosphere: SceneManifest.Atmosphere, parts: Set<String> = ["smoke", "rubber", "sparks", "flames"],
+         light: @escaping (Entity) -> Void) throws {
         self.look = look
         self.light = light
+        shownParts = parts
         var smoke = RaceSmoke(look: look.smoke)
         // (tyre-smoke-view.js: the player's own smoke is lifted under a low sun)
         let dim = smoke.dimness(elevation: atmosphere.sun.elevation * .pi / 180, intensity: atmosphere.sun.intensity)
@@ -121,7 +124,11 @@ final class RaceFxView {
             return m
         }
 
-        // The flames: the game's cones (their run along them: v, 0 at the nozzle) and the light on the road.
+        if shownParts.contains("flames") { try makeFlames(dir: dir) }
+    }
+
+    /// The flames: the game's cones (their run along them: v, 0 at the nozzle) and the light on the road.
+    private func makeFlames(dir: URL) throws {
         let file = try FCMeshFile(contentsOf: dir.appendingPathComponent(look.file))
         var meshes: [String: MeshResource] = [:]
         for node in file.header.nodes {
@@ -420,12 +427,17 @@ final class RaceFxView {
         return try picture(bytes, width: width, height: height, colour: false)
     }
 
-    /// RGBA bytes as a picture: a colour (sRGB) or numbers read raw.
+    /// RGBA bytes as a picture: a colour (sRGB, its fourth byte unused: an opacity is a picture of
+    /// its own) or numbers read raw (all four bytes). (On cabb64c and b7be1a0 the simulator's
+    /// renderer stopped soon after these pictures were made at a race's start, the colours then
+    /// sRGB with a straight alpha, which no other picture of the app's is; the scene's colour
+    /// pictures, which have always drawn there, skip their fourth byte as these now do.)
     private static func picture(_ bytes: [UInt8], width: Int, height: Int, colour: Bool) throws -> TextureResource {
         let space = colour ? (CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()) : CGColorSpaceCreateDeviceRGB()
+        let alpha: CGImageAlphaInfo = colour ? .noneSkipLast : .last
         guard let provider = CGDataProvider(data: Data(bytes) as CFData),
               let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-                                  space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
+                                  space: space, bitmapInfo: CGBitmapInfo(rawValue: alpha.rawValue),
                                   provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else {
             throw CocoaError(.coderInvalidValue)
         }
