@@ -750,6 +750,7 @@ final class DriveSession {
         if raceFx == nil, model.raceFx, let view = manifest?.raceFx, let atmosphere = manifest?.atmosphere {
             do {
                 let fx = try RaceFxView(look: view, dir: dir, atmosphere: atmosphere) { [weak self] entity in self?.lightFromSky(entity) }
+                fx.shownParts = model.raceFxParts
                 world.addChild(fx.root)
                 raceFx = fx
             } catch {

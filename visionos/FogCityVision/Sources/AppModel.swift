@@ -129,6 +129,17 @@ final class AppModel {
     /// A race shows its own effects as the game's does (waterfront/race/fx.js: the smoke of a drift,
     /// the rubber it lays, the sparks of a crash, the boost's flames); -raceFx NO draws none.
     let raceFx = UserDefaults.standard.object(forKey: "raceFx") == nil || UserDefaults.standard.bool(forKey: "raceFx")
+    /// Which of the race's effects are drawn when -raceFx is on: -raceFxSmoke NO, -raceFxRubber NO,
+    /// -raceFxSparks NO and -raceFxFlames NO each leave one out (to tell, on the simulator, which
+    /// part the system's renderer stumbles on).
+    let raceFxParts: Set<String> = {
+        let keys: [(part: String, key: String)] = [("smoke", "raceFxSmoke"), ("rubber", "raceFxRubber"), ("sparks", "raceFxSparks"), ("flames", "raceFxFlames")]
+        var parts = Set<String>()
+        for (part, key) in keys where UserDefaults.standard.object(forKey: key) == nil || UserDefaults.standard.bool(forKey: key) {
+            parts.insert(part)
+        }
+        return parts
+    }()
     /// A controller pulses on a knock, a kerb strike or a hard landing as the game's does
     /// (waterfront/gamepad-feedback.mjs); -rumble NO keeps it still.
     let rumble = UserDefaults.standard.object(forKey: "rumble") == nil || UserDefaults.standard.bool(forKey: "rumble")

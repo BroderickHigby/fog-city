@@ -68,6 +68,8 @@ final class RaceFxView {
     }
     private static let flameSteps = 16
     private var flames: [FlameGroup] = []
+    /// The parts drawn (AppModel.raceFxParts): smoke, rubber, sparks, flames.
+    var shownParts: Set<String> = ["smoke", "rubber", "sparks", "flames"]
 
     init(look: SceneManifest.RaceFxShapes, dir: URL, atmosphere: SceneManifest.Atmosphere, light: @escaping (Entity) -> Void) throws {
         self.look = look
@@ -198,10 +200,10 @@ final class RaceFxView {
     func update(_ readings: [RaceFx], eye: SIMD3<Double>, car: (x: Double, z: Double, heading: Double)) {
         guard let last = readings.last else { return }
         root.isEnabled = true
-        layRubber(readings, now: last.now)
-        drawSmoke(last, eye: eye, car: car)
-        drawSparks(last)
-        placeFlames(last)
+        if shownParts.contains("rubber") { layRubber(readings, now: last.now) }
+        if shownParts.contains("smoke") { drawSmoke(last, eye: eye, car: car) }
+        if shownParts.contains("sparks") { drawSparks(last) }
+        if shownParts.contains("flames") { placeFlames(last) }
     }
 
     // MARK: the smoke
@@ -244,6 +246,7 @@ final class RaceFxView {
             light(entity)
             root.addChild(entity)
             smokeModel = entity
+            say("race smoke drawn first: \(quads.count) quads, from \(low) to \(high)")
         }
         smokeModel?.isEnabled = true
     }
@@ -302,6 +305,7 @@ final class RaceFxView {
             entity.name = "race-fx-rubber"
             root.addChild(entity)
             rubberModel = entity
+            say("race rubber drawn first: \(used) bands, from \(box.low) to \(box.high)")
         }
         rubberModel?.isEnabled = true
     }
@@ -346,6 +350,7 @@ final class RaceFxView {
             entity.name = "race-fx-sparks"
             root.addChild(entity)
             sparkModel = entity
+            say("race sparks drawn first: \(fx.sparks.count) sparks in \(parts.count) steps")
         }
         sparkModel?.isEnabled = true
     }

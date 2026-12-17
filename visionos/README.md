@@ -867,7 +867,9 @@ Only rendering, head tracking, comfort and native input live in Swift.
   road's spray (the drive is dry), the bottle's flash and sparks (fx.js's pickup is only called
   from a trailer's hook), the smoke's street-lamp light at night and the low sun through it, and
   the bands' pull toward the camera (they lie where they were laid, 0.18 m over the road).
-  `-raceFx NO` draws none.
+  `-raceFx NO` draws none; `-raceFxSmoke NO`, `-raceFxRubber NO`, `-raceFxSparks NO` and
+  `-raceFxFlames NO` each leave one part out (made to tell which part the simulator's renderer
+  stumbles on, below).
 - **The bay's boats.** The web game sails 23 boats on its lanes across the bay
   (`waterfront/bay-water/lanes.mjs`: 2 ferries, 2 container ships, 15 sloops and 4 launches,
   each on its own loop or out and back) and draws every one at any distance, bobbing, pitching
@@ -2051,6 +2053,25 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   stretch takes 9.1 to 9.2 ms with the animals and 8.6 to 9.0 ms without them. The artifact upload at the
   end failed on GitHub's side (ENOTFOUND). macos-15-intel and the Apple silicon jobs were
   cancelled without a runner.
+- Commit cabb64c (the drive step's crash reports and launches without the effects), 05:04 to
+  06:15 UTC on Dec 17: the Node job passed; both Intel Macs ran the kit's 221 tests (4 skipped)
+  with no failure and the type-checks passed (visionOS 26.5 on macos-26-intel, 26.2 on
+  macos-15-intel). On Apple silicon (macos-15) the kit's 221 tests passed, the app built and its
+  tests passed. With the simulator shut down, JavaScriptCore without its JIT on that Apple silicon
+  Mac took 4.6 ms a race tick with three rivals (11.0 with seven), 7.6 ms a tick among traffic and
+  people (9.3 on Marina Blvd), 9.7 ms a race tick among them and 6.2 ms a shift's tick: half or
+  less of the Intel Macs' (that macos-15-intel VM was a slow one: 18.9, 29.2, 43.0 and 26.8 ms).
+  The drive: the race began, and 4 s in (race time 0.9 s) the simulator's `backboardd` aborted in
+  `RealitySimulation`'s `-[RSXRRenderThreadCheckin finishedFinalPassForFrame:systemSettings:]`,
+  run as a frame's Metal command buffer completed: the GPU's work for a frame came back with an
+  error, and the app went with it. Launched again with `-raceFx NO -tyreMarks NO` (the two parts
+  drawn as a `LowLevelMesh` each, made in a race's first seconds by the launch's wheelspin), the
+  race drove on to 476 s and 4,810 m along the course; a lighter city without them drove on as
+  well. The one drive that had run on (e5f8fff, the tyre marks already in) had a newer runner
+  image (macos-15-arm64 20261215); every drive that stopped ran on 20261207, with the same Xcode
+  26.3 and visionOS 26.2 runtime (23N301). So the next run drives with each part alone, and
+  should the effects stop it, the smoke alone and the rubber alone (`-raceFxSmoke NO` and the
+  like), and prints backboardd's own words about the GPU's error from each launch.
 - Commit 7cb07bc (the race effects tests' sums; the drive step's crash reports), 04:09 to 05:00
   UTC on Dec 17: macos-15-intel compiled the kit's tests and ran all 221 (4 skipped) with no
   failure, the 9 `RaceFxTests` among them: under JavaScriptCore the reference race made the game's

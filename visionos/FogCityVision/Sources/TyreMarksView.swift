@@ -114,12 +114,16 @@ final class TyreMarksView {
         }
         mesh.parts.replaceAll(parts)
         if let model {
-            if model.model?.materials.count != materials.count { model.model?.materials = materials }
+            if model.model?.materials.count != materials.count {
+                model.model?.materials = materials
+                say("tyre marks drawn first in colour \(materials.count): \(drawn.count) quads")
+            }
         } else if let resource = try? MeshResource(from: mesh) {
             let entity = ModelEntity(mesh: resource, materials: materials)
             entity.name = "tyre-marks-mesh"
             root.addChild(entity)
             model = entity
+            say("tyre marks drawn first: \(drawn.count) quads in \(materials.count) colours")
         }
         root.isEnabled = model != nil
     }
