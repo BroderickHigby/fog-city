@@ -147,6 +147,10 @@ final class AppModel {
     /// the game's own shader, far-land.mjs) and the bay is a disc out to it; -farLand NO leaves the bay
     /// a square open to the sky, as before.
     let farLand = UserDefaults.standard.object(forKey: "farLand") == nil || UserDefaults.standard.bool(forKey: "farLand")
+    /// The rest of the city stands past the course's tiles as the game's far skyline draws it (its far
+    /// cells, src/render/far-layer.ts, in pictures of its own far material, far-city.mjs), the cells
+    /// the game picks round the cab; -farCity NO leaves the course's tiles alone on the bay, as before.
+    let farCity = UserDefaults.standard.object(forKey: "farCity") == nil || UserDefaults.standard.bool(forKey: "farCity")
     /// A race shows its own effects as the game's does (waterfront/race/fx.js: the smoke of a drift,
     /// the rubber it lays, the sparks of a crash, the boost's flames); -raceFx NO draws none.
     let raceFx = UserDefaults.standard.object(forKey: "raceFx") == nil || UserDefaults.standard.bool(forKey: "raceFx")

@@ -8,6 +8,7 @@
 //     [--no-far-fade]            (the worn paint's opacity with mips of its own making, not the file's)
 //     [--no-road-air]            (the road's colour with mips of its own making: no far asphalt darkening)
 //     [--no-far-land]            (no land round the bay and no water past the city)
+//     [--no-far-city]            (no far city past the course's tiles)
 //   node visionos/tools/preview-scene.mjs [out.png] --race [--rivals=<0..7>] [--t=<seconds into the race>] [--look=..] [--chase]
 //     [--watch=<rival id>]   (a camera standing beside that rival's car, to see its driver)
 //     [--behind]             (with --watch: the camera behind that car instead, to see its lamps)
@@ -140,7 +141,8 @@ await loadFCM(scene.city.file);
 if (scene.sideCurbs && (await fetch(dir + scene.sideCurbs.file, { method: 'HEAD' })).ok) await loadFCM(scene.sideCurbs.file);
 const sceneryDir = '/visionos/FogCityVision/Resources/Scenery/embarcadero/';
 if ((await fetch(sceneryDir + 'scenery.json')).ok) await loadFCM('../../Scenery/embarcadero/scenery.fcm');
-for (const l of scene.landmarks) { const [o] = await loadFCM(l.file); const g = new T.Group(); g.matrixAutoUpdate = false; g.matrix.fromArray(l.matrix); world.add(g); g.add(o); }
+const landmarkGroups = {};
+for (const l of scene.landmarks) { const [o] = await loadFCM(l.file); const g = new T.Group(); g.matrixAutoUpdate = false; g.matrix.fromArray(l.matrix); world.add(g); g.add(o); landmarkGroups[l.id] = g; }
 const cabRoots = await loadFCM(scene.cab.file);
 const chassis = new T.Group(), body = new T.Group(); world.add(chassis); chassis.add(body);
 for (const o of cabRoots) if (o.parent === world) body.add(o);
@@ -254,14 +256,13 @@ if (cells.length && scene.race?.cell?.glow) {
     ring.position.copy(foot); ring.quaternion.set(...r.turn); ring.scale.setScalar(r.scale); world.add(ring);
   }
 }
-// The land round the bay (far-land.fcm) as the app draws it (FarLandView): each vertex placed for the
-// eye as the game's landforms vertex shader places it, the pictures of the two eyes along the course
-// either side of this one blended, and the bay's water out to its reach round the eye (--no-far-land: neither)
-if (scene.farLand && !${args.includes('--no-far-land')} && (await fetch(dir + scene.farLand.file, { method: 'HEAD' })).ok) {
-  const v = scene.farLand, f = v.fit, sky = 9000;
+// The land round the bay and the far city as the app draws them (FarLandView): each vertex placed for
+// the eye as the game's landforms vertex shader places it (the far city's without the Earth's curve),
+// and the pictures of the two eyes along the course either side of this one blended
+function drawFar(v, roots, { curved, shown }) {
+  const f = v.fit, sky = 9000;
   const far = sky * f.skyShare / f.water, maxR = far * f.land, knee = maxR * f.knee, a = maxR - knee;
   const e = camera.position;
-  const roots = await loadFCM(v.file);
   // (the leg between two neighbouring eyes nearest the camera, and how far along it the camera stands)
   let leg = { from: 0, to: 0, t: 0 }, best = Infinity;
   for (let i = 0; i + 1 < v.stations.length; i++) {
@@ -270,12 +271,16 @@ if (scene.farLand && !${args.includes('--no-far-land')} && (await fetch(dir + sc
     const d = Math.hypot(e.x - ax - dx * t, e.z - az - dz * t);
     if (d < best) { best = d; leg = { from: i, to: i + 1, t }; }
   }
+  let drawn = 0;
   for (const m of v.masses) {
-    const node = roots.find((o) => o.name === m.node), mesh = node.children[0];
+    const node = roots.find((o) => o.name === m.node);
+    if (!shown(m)) { node.visible = false; continue; }
+    drawn++;
+    const mesh = node.children[0];
     const pos = mesh.geometry.getAttribute('position'), placed = new Float32Array(pos.array);
     for (let i = 0; i < placed.length; i += 3) {
       const rx = placed[i] - e.x, rz = placed[i + 2] - e.z, dh = Math.hypot(rx, rz);
-      const ry = placed[i + 1] - e.y - dh * dh / (2 * f.earthRadius);
+      const ry = placed[i + 1] - e.y - (curved ? dh * dh / (2 * f.earthRadius) : 0);
       const dc = dh > knee ? knee + a * (1 - Math.exp(-(dh - knee) / a)) : dh, k = dc / Math.max(dh, 1e-3);
       placed[i] = e.x + rx * k; placed[i + 1] = e.y + ry * k; placed[i + 2] = e.z + rz * k;
     }
@@ -292,12 +297,67 @@ if (scene.farLand && !${args.includes('--no-far-land')} && (await fetch(dir + sc
       world.add(over);
     }
   }
+  return { leg, far, maxR, drawn };
+}
+// (the land round the bay, far-land.fcm, and the bay's water out to its reach round the eye; --no-far-land: neither)
+if (scene.farLand && !${args.includes('--no-far-land')} && (await fetch(dir + scene.farLand.file, { method: 'HEAD' })).ok) {
+  const v = scene.farLand, f = v.fit;
+  const { leg, far, maxR } = drawFar(v, await loadFCM(v.file), { curved: true, shown: () => true });
   const water = new T.Mesh(new T.PlaneGeometry(2 * far * f.water, 2 * far * f.water).rotateX(-Math.PI / 2),
     new T.MeshStandardMaterial({ color: new T.Color(scene.atmosphere.water.deep), roughness: 0.08, metalness: 0 }));
-  water.position.set(e.x, -0.05, e.z);
+  water.position.set(camera.position.x, -0.05, camera.position.z);
   world.add(water);
+  // (a landmark coming far enough past the knee placed for the eye as the land is, without the curve: FarModelView)
+  const a = maxR - (maxR * f.knee), knee = maxR * f.knee, pulled = (d) => (d > knee ? knee + a * (1 - Math.exp(-(d - knee) / a)) : d);
+  const e = camera.position, placedLandmarks = [];
+  for (const l of scene.landmarks) {
+    const far = l.reachM?.far ?? 0, g = landmarkGroups[l.id];
+    if (!g || far - pulled(far) <= 25) continue;
+    world.updateMatrixWorld(true);
+    g.traverse((o) => {
+      if (!o.isMesh) return;
+      const pos = o.geometry.getAttribute('position'), out = new Float32Array(pos.count * 3), v = new T.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+        const rx = v.x - e.x, rz = v.z - e.z, dh = Math.hypot(rx, rz), k = pulled(dh) / Math.max(dh, 1e-3);
+        out[i * 3] = e.x + rx * k; out[i * 3 + 1] = e.y + (v.y - e.y) * k; out[i * 3 + 2] = e.z + rz * k;
+      }
+      const geo = o.geometry.clone(); geo.setAttribute('position', new T.BufferAttribute(out, 3)); geo.computeBoundingSphere();
+      const placed = new T.Mesh(geo, o.material); world.add(placed);
+      o.visible = false;
+    });
+    placedLandmarks.push(l.id);
+  }
   camera.far = 20000; camera.updateProjectionMatrix();
+  console.log('far land: landmarks placed for the eye: ' + (placedLandmarks.join(' ') || 'none'));
   console.log('far land: eyes ' + leg.from + ' to ' + leg.to + ' at ' + leg.t.toFixed(2) + ', placed within ' + maxR.toFixed(0) + ' m, water to ' + (far * f.water).toFixed(0) + ' m');
+}
+// (the far city, far-city.fcm: the cells the game's skyline picks for the eye, far-selection.ts
+// selectFarCells within STREET_SKYLINE's radius; the city's squares culled as the app culls them, and
+// the far city's pieces on the squares not drawn; --no-far-city: none, every square drawn)
+if (scene.farCity && !${args.includes('--no-far-city')} && (await fetch(dir + scene.farCity.file, { method: 'HEAD' })).ok) {
+  const v = scene.farCity, b = v.budget, e = camera.position;
+  const away = (c) => {
+    const [x0, z0, x1, z1] = c.bbox;
+    return Math.hypot(Math.max(Math.min(x0, x1) - e.x, e.x - Math.max(x0, x1), 0), Math.max(Math.min(z0, z1) - e.z, e.z - Math.max(z0, z1), 0));
+  };
+  const picked = new Set(v.cells.map((c) => ({ id: c.id, d: away(c) })).filter((c) => c.d <= b.radius)
+    .sort((p, q) => p.d - q.d || p.id.localeCompare(q.id)).slice(0, b.maxCells).map((c) => c.id));
+  // (the city's squares the app draws from here, SceneryCulling: a block square within drawM of the
+  // eye, a detail square within detailM; the far city's piece on any other square of the course shows)
+  const size = scene.city.chunkM, drawnSquares = new Set();
+  world.traverse((o) => {
+    const w = /^([a-z]+)_(-?[0-9]+)_(-?[0-9]+)$/.exec(o.name ?? '');
+    if (!w || !size || o.parent !== world) return;
+    const cx = (Number(w[2]) + 0.5) * size, cz = (Number(w[3]) + 0.5) * size;
+    const dx = Math.max(Math.abs(e.x - cx) - size / 2, 0), dz = Math.max(Math.abs(e.z - cz) - size / 2, 0);
+    const reach = w[1] === 'chunk' ? scene.city.drawM : scene.city.detailM;
+    o.visible = Math.hypot(dx, dz) < reach;
+    if (o.visible && w[1] === 'chunk') drawnSquares.add(o.name);
+  });
+  const { drawn } = drawFar(v, await loadFCM(v.file), { curved: false, shown: (m) => picked.has(m.cell) && (!m.chunk || !drawnSquares.has(m.chunk)) });
+  camera.far = 20000; camera.updateProjectionMatrix();
+  console.log('far city: ' + picked.size + ' cells picked (' + [...picked].join(' ') + '), ' + drawn + ' pieces drawn, ' + drawnSquares.size + ' squares of the city drawn');
 }
 renderer.render(world, camera);
 // (--probe=px,py;px,py: what each pixel shows, its material and the world point, in the log)

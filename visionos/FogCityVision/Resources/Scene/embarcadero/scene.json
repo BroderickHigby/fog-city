@@ -3,9 +3,9 @@
  "formatVersion": 1,
  "slice": {
   "id": "embarcadero",
-  "version": "d829c7b467efd0a9"
+  "version": "b7a73ef8b131a14b"
  },
- "sceneVersion": "72a64c47b4bc0b14",
+ "sceneVersion": "77a794d087302f46",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -1001,6 +1001,1741 @@
    }
   ]
  },
+ "farCity": {
+  "file": "far-city.fcm",
+  "source": "the game's far cells (src/render/far-layer.ts) as its page draws them, in the pictures of visionos/tools/capture-far-city.mjs (Resources/FarCity)",
+  "stations": [
+   [
+    105.8,
+    3,
+    192.2
+   ],
+   [
+    -1494.4,
+    3,
+    -1375.7
+   ],
+   [
+    -3390.1,
+    3,
+    -1077.2
+   ],
+   [
+    -5635.5,
+    3,
+    -919.2
+   ]
+  ],
+  "fit": {
+   "water": 0.985,
+   "land": 0.955,
+   "knee": 0.63,
+   "earthRadius": 7320000,
+   "skyShare": 0.99
+  },
+  "weather": "clear",
+  "budget": {
+   "radius": 3800,
+   "retainRadius": 4900,
+   "maxCells": 18
+  },
+  "cells": [
+   {
+    "id": "f0_0",
+    "bbox": [
+     -11000,
+     -4500,
+     -8500,
+     -2000
+    ]
+   },
+   {
+    "id": "f1_0",
+    "bbox": [
+     -8500,
+     -4500,
+     -6000,
+     -2000
+    ]
+   },
+   {
+    "id": "f3_0",
+    "bbox": [
+     -3500,
+     -4500,
+     -1000,
+     -2000
+    ]
+   },
+   {
+    "id": "f4_0",
+    "bbox": [
+     -1000,
+     -4500,
+     1500,
+     -2000
+    ]
+   },
+   {
+    "id": "f5_0",
+    "bbox": [
+     1500,
+     -4500,
+     3500,
+     -2000
+    ]
+   },
+   {
+    "id": "f1_1",
+    "bbox": [
+     -8500,
+     -2000,
+     -6000,
+     500
+    ]
+   },
+   {
+    "id": "f2_1",
+    "bbox": [
+     -6000,
+     -2000,
+     -3500,
+     500
+    ]
+   },
+   {
+    "id": "f3_1",
+    "bbox": [
+     -3500,
+     -2000,
+     -1000,
+     500
+    ]
+   },
+   {
+    "id": "f4_1",
+    "bbox": [
+     -1000,
+     -2000,
+     1500,
+     500
+    ]
+   },
+   {
+    "id": "f5_1",
+    "bbox": [
+     1500,
+     -2000,
+     3500,
+     500
+    ]
+   },
+   {
+    "id": "f0_2",
+    "bbox": [
+     -11000,
+     500,
+     -8500,
+     3000
+    ]
+   },
+   {
+    "id": "f1_2",
+    "bbox": [
+     -8500,
+     500,
+     -6000,
+     3000
+    ]
+   },
+   {
+    "id": "f2_2",
+    "bbox": [
+     -6000,
+     500,
+     -3500,
+     3000
+    ]
+   },
+   {
+    "id": "f3_2",
+    "bbox": [
+     -3500,
+     500,
+     -1000,
+     3000
+    ]
+   },
+   {
+    "id": "f4_2",
+    "bbox": [
+     -1000,
+     500,
+     1500,
+     3000
+    ]
+   },
+   {
+    "id": "f0_3",
+    "bbox": [
+     -11000,
+     3000,
+     -8500,
+     5500
+    ]
+   },
+   {
+    "id": "f1_3",
+    "bbox": [
+     -8500,
+     3000,
+     -6000,
+     5500
+    ]
+   },
+   {
+    "id": "f2_3",
+    "bbox": [
+     -6000,
+     3000,
+     -3500,
+     5500
+    ]
+   },
+   {
+    "id": "f3_3",
+    "bbox": [
+     -3500,
+     3000,
+     -1000,
+     5500
+    ]
+   },
+   {
+    "id": "f4_3",
+    "bbox": [
+     -1000,
+     3000,
+     1500,
+     5500
+    ]
+   },
+   {
+    "id": "f5_3",
+    "bbox": [
+     1500,
+     3000,
+     3500,
+     5500
+    ]
+   },
+   {
+    "id": "f0_4",
+    "bbox": [
+     -11000,
+     5500,
+     -8500,
+     8000
+    ]
+   },
+   {
+    "id": "f1_4",
+    "bbox": [
+     -8500,
+     5500,
+     -6000,
+     8000
+    ]
+   },
+   {
+    "id": "f2_4",
+    "bbox": [
+     -6000,
+     5500,
+     -3500,
+     8000
+    ]
+   },
+   {
+    "id": "f3_4",
+    "bbox": [
+     -3500,
+     5500,
+     -1000,
+     8000
+    ]
+   },
+   {
+    "id": "f4_4",
+    "bbox": [
+     -1000,
+     5500,
+     1500,
+     8000
+    ]
+   },
+   {
+    "id": "f5_4",
+    "bbox": [
+     1500,
+     5500,
+     3500,
+     8000
+    ]
+   },
+   {
+    "id": "f0_5",
+    "bbox": [
+     -11000,
+     8000,
+     -8500,
+     10500
+    ]
+   },
+   {
+    "id": "f1_5",
+    "bbox": [
+     -8500,
+     8000,
+     -6000,
+     10500
+    ]
+   },
+   {
+    "id": "f2_5",
+    "bbox": [
+     -6000,
+     8000,
+     -3500,
+     10500
+    ]
+   },
+   {
+    "id": "f3_5",
+    "bbox": [
+     -3500,
+     8000,
+     -1000,
+     10500
+    ]
+   },
+   {
+    "id": "f4_5",
+    "bbox": [
+     -1000,
+     8000,
+     1500,
+     10500
+    ]
+   },
+   {
+    "id": "f5_5",
+    "bbox": [
+     1500,
+     8000,
+     3500,
+     10500
+    ]
+   }
+  ],
+  "masses": [
+   {
+    "id": "f4_0-top",
+    "node": "far-f4_0-top",
+    "cell": "f4_0",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f4_0-top-0",
+     "far-f4_0-top-1",
+     "far-f4_0-top-2",
+     "far-f4_0-top-3"
+    ],
+    "vertices": 477,
+    "triangles": 201,
+    "nearM": 3319,
+    "farM": 7772
+   },
+   {
+    "id": "f4_0-walls",
+    "node": "far-f4_0-walls",
+    "cell": "f4_0",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f4_0-palette-0",
+     "far-f4_0-palette-1",
+     "far-f4_0-palette-2",
+     "far-f4_0-palette-3"
+    ],
+    "vertices": 1164,
+    "triangles": 388,
+    "nearM": 3464,
+    "farM": 7696
+   },
+   {
+    "id": "f5_0-top",
+    "node": "far-f5_0-top",
+    "cell": "f5_0",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f5_0-top-0",
+     "far-f5_0-top-1",
+     "far-f5_0-top-2",
+     "far-f5_0-top-3"
+    ],
+    "vertices": 3388,
+    "triangles": 1544,
+    "nearM": 2833,
+    "farM": 9255
+   },
+   {
+    "id": "f5_0-walls",
+    "node": "far-f5_0-walls",
+    "cell": "f5_0",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f5_0-palette-0",
+     "far-f5_0-palette-1",
+     "far-f5_0-palette-2",
+     "far-f5_0-palette-3"
+    ],
+    "vertices": 9423,
+    "triangles": 3141,
+    "nearM": 3091,
+    "farM": 8525
+   },
+   {
+    "id": "f1_1-top",
+    "node": "far-f1_1-top",
+    "cell": "f1_1",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f1_1-top-0",
+     "far-f1_1-top-1",
+     "far-f1_1-top-2",
+     "far-f1_1-top-3"
+    ],
+    "vertices": 4719,
+    "triangles": 2139,
+    "nearM": 365,
+    "farM": 8312
+   },
+   {
+    "id": "f1_1-walls",
+    "node": "far-f1_1-walls",
+    "cell": "f1_1",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f1_1-palette-0",
+     "far-f1_1-palette-1",
+     "far-f1_1-palette-2",
+     "far-f1_1-palette-3"
+    ],
+    "vertices": 10368,
+    "triangles": 3456,
+    "nearM": 429,
+    "farM": 7984
+   },
+   {
+    "id": "f2_1-top",
+    "node": "far-f2_1-top",
+    "cell": "f2_1",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f2_1-top-0",
+     "far-f2_1-top-1",
+     "far-f2_1-top-2",
+     "far-f2_1-top-3"
+    ],
+    "vertices": 7325,
+    "triangles": 3380,
+    "nearM": 40,
+    "farM": 6241
+   },
+   {
+    "id": "f2_1-walls",
+    "node": "far-f2_1-walls",
+    "cell": "f2_1",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f2_1-palette-0",
+     "far-f2_1-palette-1",
+     "far-f2_1-palette-2",
+     "far-f2_1-palette-3"
+    ],
+    "vertices": 20274,
+    "triangles": 6758,
+    "nearM": 116,
+    "farM": 6152
+   },
+   {
+    "id": "f2_1-top-chunk_-4_-1",
+    "node": "far-f2_1-top-chunk_-4_-1",
+    "cell": "f2_1",
+    "chunk": "chunk_-4_-1",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f2_1-top-0",
+     "far-f2_1-top-1",
+     "far-f2_1-top-2",
+     "far-f2_1-top-3"
+    ],
+    "vertices": 1465,
+    "triangles": 652,
+    "nearM": 134,
+    "farM": 4275
+   },
+   {
+    "id": "f2_1-walls-chunk_-4_-1",
+    "node": "far-f2_1-walls-chunk_-4_-1",
+    "cell": "f2_1",
+    "chunk": "chunk_-4_-1",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f2_1-palette-0",
+     "far-f2_1-palette-1",
+     "far-f2_1-palette-2",
+     "far-f2_1-palette-3"
+    ],
+    "vertices": 3636,
+    "triangles": 1212,
+    "nearM": 158,
+    "farM": 4266
+   },
+   {
+    "id": "f2_1-top-chunk_-4_-2",
+    "node": "far-f2_1-top-chunk_-4_-2",
+    "cell": "f2_1",
+    "chunk": "chunk_-4_-2",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f2_1-top-0",
+     "far-f2_1-top-1",
+     "far-f2_1-top-2",
+     "far-f2_1-top-3"
+    ],
+    "vertices": 291,
+    "triangles": 133,
+    "nearM": 112,
+    "farM": 4369
+   },
+   {
+    "id": "f2_1-walls-chunk_-4_-2",
+    "node": "far-f2_1-walls-chunk_-4_-2",
+    "cell": "f2_1",
+    "chunk": "chunk_-4_-2",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f2_1-palette-0",
+     "far-f2_1-palette-1",
+     "far-f2_1-palette-2",
+     "far-f2_1-palette-3"
+    ],
+    "vertices": 564,
+    "triangles": 188,
+    "nearM": 149,
+    "farM": 4326
+   },
+   {
+    "id": "f2_1-top-chunk_-5_-1",
+    "node": "far-f2_1-top-chunk_-5_-1",
+    "cell": "f2_1",
+    "chunk": "chunk_-5_-1",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f2_1-top-0",
+     "far-f2_1-top-1",
+     "far-f2_1-top-2",
+     "far-f2_1-top-3"
+    ],
+    "vertices": 704,
+    "triangles": 309,
+    "nearM": 615,
+    "farM": 4758
+   },
+   {
+    "id": "f2_1-walls-chunk_-5_-1",
+    "node": "far-f2_1-walls-chunk_-5_-1",
+    "cell": "f2_1",
+    "chunk": "chunk_-5_-1",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f2_1-palette-0",
+     "far-f2_1-palette-1",
+     "far-f2_1-palette-2",
+     "far-f2_1-palette-3"
+    ],
+    "vertices": 1662,
+    "triangles": 554,
+    "nearM": 620,
+    "farM": 4755
+   },
+   {
+    "id": "f2_1-top-chunk_-5_-2",
+    "node": "far-f2_1-top-chunk_-5_-2",
+    "cell": "f2_1",
+    "chunk": "chunk_-5_-2",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f2_1-top-0",
+     "far-f2_1-top-1",
+     "far-f2_1-top-2",
+     "far-f2_1-top-3"
+    ],
+    "vertices": 295,
+    "triangles": 127,
+    "nearM": 610,
+    "farM": 4873
+   },
+   {
+    "id": "f2_1-walls-chunk_-5_-2",
+    "node": "far-f2_1-walls-chunk_-5_-2",
+    "cell": "f2_1",
+    "chunk": "chunk_-5_-2",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f2_1-palette-0",
+     "far-f2_1-palette-1",
+     "far-f2_1-palette-2",
+     "far-f2_1-palette-3"
+    ],
+    "vertices": 570,
+    "triangles": 190,
+    "nearM": 611,
+    "farM": 4781
+   },
+   {
+    "id": "f3_1-top",
+    "node": "far-f3_1-top",
+    "cell": "f3_1",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f3_1-top-0",
+     "far-f3_1-top-1",
+     "far-f3_1-top-2",
+     "far-f3_1-top-3"
+    ],
+    "vertices": 5004,
+    "triangles": 2398,
+    "nearM": 510,
+    "farM": 4848
+   },
+   {
+    "id": "f3_1-walls",
+    "node": "far-f3_1-walls",
+    "cell": "f3_1",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f3_1-palette-0",
+     "far-f3_1-palette-1",
+     "far-f3_1-palette-2",
+     "far-f3_1-palette-3"
+    ],
+    "vertices": 15675,
+    "triangles": 5225,
+    "nearM": 521,
+    "farM": 4838
+   },
+   {
+    "id": "f3_1-top-chunk_-1_-1",
+    "node": "far-f3_1-top-chunk_-1_-1",
+    "cell": "f3_1",
+    "chunk": "chunk_-1_-1",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f3_1-top-0",
+     "far-f3_1-top-1",
+     "far-f3_1-top-2",
+     "far-f3_1-top-3"
+    ],
+    "vertices": 168,
+    "triangles": 56,
+    "nearM": 621,
+    "farM": 4726
+   },
+   {
+    "id": "f3_1-walls-chunk_-1_-1",
+    "node": "far-f3_1-walls-chunk_-1_-1",
+    "cell": "f3_1",
+    "chunk": "chunk_-1_-1",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f3_1-palette-0",
+     "far-f3_1-palette-1",
+     "far-f3_1-palette-2",
+     "far-f3_1-palette-3"
+    ],
+    "vertices": 132,
+    "triangles": 44,
+    "nearM": 721,
+    "farM": 4687
+   },
+   {
+    "id": "f3_1-top-chunk_-1_-2",
+    "node": "far-f3_1-top-chunk_-1_-2",
+    "cell": "f3_1",
+    "chunk": "chunk_-1_-2",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f3_1-top-0",
+     "far-f3_1-top-1",
+     "far-f3_1-top-2",
+     "far-f3_1-top-3"
+    ],
+    "vertices": 81,
+    "triangles": 27,
+    "nearM": 495,
+    "farM": 4762
+   },
+   {
+    "id": "f3_1-walls-chunk_-1_-2",
+    "node": "far-f3_1-walls-chunk_-1_-2",
+    "cell": "f3_1",
+    "chunk": "chunk_-1_-2",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f3_1-palette-0",
+     "far-f3_1-palette-1",
+     "far-f3_1-palette-2",
+     "far-f3_1-palette-3"
+    ],
+    "vertices": 42,
+    "triangles": 14,
+    "nearM": 515,
+    "farM": 4762
+   },
+   {
+    "id": "f3_1-top-chunk_-1_0",
+    "node": "far-f3_1-top-chunk_-1_0",
+    "cell": "f3_1",
+    "chunk": "chunk_-1_0",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f3_1-top-0",
+     "far-f3_1-top-1",
+     "far-f3_1-top-2",
+     "far-f3_1-top-3"
+    ],
+    "vertices": 102,
+    "triangles": 34,
+    "nearM": 1075,
+    "farM": 4848
+   },
+   {
+    "id": "f3_1-walls-chunk_-1_0",
+    "node": "far-f3_1-walls-chunk_-1_0",
+    "cell": "f3_1",
+    "chunk": "chunk_-1_0",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f3_1-palette-0",
+     "far-f3_1-palette-1",
+     "far-f3_1-palette-2",
+     "far-f3_1-palette-3"
+    ],
+    "vertices": 102,
+    "triangles": 34,
+    "nearM": 1075,
+    "farM": 4814
+   },
+   {
+    "id": "f3_1-top-chunk_-2_-1",
+    "node": "far-f3_1-top-chunk_-2_-1",
+    "cell": "f3_1",
+    "chunk": "chunk_-2_-1",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f3_1-top-0",
+     "far-f3_1-top-1",
+     "far-f3_1-top-2",
+     "far-f3_1-top-3"
+    ],
+    "vertices": 2253,
+    "triangles": 1056,
+    "nearM": 376,
+    "farM": 4726
+   },
+   {
+    "id": "f3_1-walls-chunk_-2_-1",
+    "node": "far-f3_1-walls-chunk_-2_-1",
+    "cell": "f3_1",
+    "chunk": "chunk_-2_-1",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f3_1-palette-0",
+     "far-f3_1-palette-1",
+     "far-f3_1-palette-2",
+     "far-f3_1-palette-3"
+    ],
+    "vertices": 6777,
+    "triangles": 2259,
+    "nearM": 376,
+    "farM": 4720
+   },
+   {
+    "id": "f3_1-top-chunk_-2_-2",
+    "node": "far-f3_1-top-chunk_-2_-2",
+    "cell": "f3_1",
+    "chunk": "chunk_-2_-2",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f3_1-top-0",
+     "far-f3_1-top-1",
+     "far-f3_1-top-2",
+     "far-f3_1-top-3"
+    ],
+    "vertices": 1178,
+    "triangles": 522,
+    "nearM": 21,
+    "farM": 4685
+   },
+   {
+    "id": "f3_1-walls-chunk_-2_-2",
+    "node": "far-f3_1-walls-chunk_-2_-2",
+    "cell": "f3_1",
+    "chunk": "chunk_-2_-2",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f3_1-palette-0",
+     "far-f3_1-palette-1",
+     "far-f3_1-palette-2",
+     "far-f3_1-palette-3"
+    ],
+    "vertices": 2976,
+    "triangles": 992,
+    "nearM": 21,
+    "farM": 4677
+   },
+   {
+    "id": "f3_1-top-chunk_-3_-1",
+    "node": "far-f3_1-top-chunk_-3_-1",
+    "cell": "f3_1",
+    "chunk": "chunk_-3_-1",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f3_1-top-0",
+     "far-f3_1-top-1",
+     "far-f3_1-top-2",
+     "far-f3_1-top-3"
+    ],
+    "vertices": 3576,
+    "triangles": 1672,
+    "nearM": 398,
+    "farM": 3750
+   },
+   {
+    "id": "f3_1-walls-chunk_-3_-1",
+    "node": "far-f3_1-walls-chunk_-3_-1",
+    "cell": "f3_1",
+    "chunk": "chunk_-3_-1",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f3_1-palette-0",
+     "far-f3_1-palette-1",
+     "far-f3_1-palette-2",
+     "far-f3_1-palette-3"
+    ],
+    "vertices": 11265,
+    "triangles": 3755,
+    "nearM": 423,
+    "farM": 3746
+   },
+   {
+    "id": "f3_1-top-chunk_-3_-2",
+    "node": "far-f3_1-top-chunk_-3_-2",
+    "cell": "f3_1",
+    "chunk": "chunk_-3_-2",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f3_1-top-0",
+     "far-f3_1-top-1",
+     "far-f3_1-top-2",
+     "far-f3_1-top-3"
+    ],
+    "vertices": 960,
+    "triangles": 440,
+    "nearM": 390,
+    "farM": 3718
+   },
+   {
+    "id": "f3_1-walls-chunk_-3_-2",
+    "node": "far-f3_1-walls-chunk_-3_-2",
+    "cell": "f3_1",
+    "chunk": "chunk_-3_-2",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f3_1-palette-0",
+     "far-f3_1-palette-1",
+     "far-f3_1-palette-2",
+     "far-f3_1-palette-3"
+    ],
+    "vertices": 2718,
+    "triangles": 906,
+    "nearM": 390,
+    "farM": 3683
+   },
+   {
+    "id": "f3_1-top-chunk_-4_-1",
+    "node": "far-f3_1-top-chunk_-4_-1",
+    "cell": "f3_1",
+    "chunk": "chunk_-4_-1",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f3_1-top-0",
+     "far-f3_1-top-1",
+     "far-f3_1-top-2",
+     "far-f3_1-top-3"
+    ],
+    "vertices": 1383,
+    "triangles": 627,
+    "nearM": 78,
+    "farM": 3798
+   },
+   {
+    "id": "f3_1-walls-chunk_-4_-1",
+    "node": "far-f3_1-walls-chunk_-4_-1",
+    "cell": "f3_1",
+    "chunk": "chunk_-4_-1",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f3_1-palette-0",
+     "far-f3_1-palette-1",
+     "far-f3_1-palette-2",
+     "far-f3_1-palette-3"
+    ],
+    "vertices": 3783,
+    "triangles": 1261,
+    "nearM": 123,
+    "farM": 3772
+   },
+   {
+    "id": "f3_1-top-chunk_-4_-2",
+    "node": "far-f3_1-top-chunk_-4_-2",
+    "cell": "f3_1",
+    "chunk": "chunk_-4_-2",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f3_1-top-0",
+     "far-f3_1-top-1",
+     "far-f3_1-top-2",
+     "far-f3_1-top-3"
+    ],
+    "vertices": 179,
+    "triangles": 91,
+    "nearM": 24,
+    "farM": 3902
+   },
+   {
+    "id": "f3_1-walls-chunk_-4_-2",
+    "node": "far-f3_1-walls-chunk_-4_-2",
+    "cell": "f3_1",
+    "chunk": "chunk_-4_-2",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f3_1-palette-0",
+     "far-f3_1-palette-1",
+     "far-f3_1-palette-2",
+     "far-f3_1-palette-3"
+    ],
+    "vertices": 552,
+    "triangles": 184,
+    "nearM": 24,
+    "farM": 3715
+   },
+   {
+    "id": "f4_1-top",
+    "node": "far-f4_1-top",
+    "cell": "f4_1",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f4_1-top-0",
+     "far-f4_1-top-1",
+     "far-f4_1-top-2",
+     "far-f4_1-top-3"
+    ],
+    "vertices": 224,
+    "triangles": 76,
+    "nearM": 680,
+    "farM": 7162
+   },
+   {
+    "id": "f4_1-walls",
+    "node": "far-f4_1-walls",
+    "cell": "f4_1",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f4_1-palette-0",
+     "far-f4_1-palette-1",
+     "far-f4_1-palette-2",
+     "far-f4_1-palette-3"
+    ],
+    "vertices": 303,
+    "triangles": 101,
+    "nearM": 994,
+    "farM": 5003
+   },
+   {
+    "id": "f4_1-top-chunk_-1_-1",
+    "node": "far-f4_1-top-chunk_-1_-1",
+    "cell": "f4_1",
+    "chunk": "chunk_-1_-1",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f4_1-top-0",
+     "far-f4_1-top-1",
+     "far-f4_1-top-2",
+     "far-f4_1-top-3"
+    ],
+    "vertices": 1851,
+    "triangles": 877,
+    "nearM": 219,
+    "farM": 5710
+   },
+   {
+    "id": "f4_1-walls-chunk_-1_-1",
+    "node": "far-f4_1-walls-chunk_-1_-1",
+    "cell": "f4_1",
+    "chunk": "chunk_-1_-1",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f4_1-palette-0",
+     "far-f4_1-palette-1",
+     "far-f4_1-palette-2",
+     "far-f4_1-palette-3"
+    ],
+    "vertices": 5880,
+    "triangles": 1960,
+    "nearM": 354,
+    "farM": 5679
+   },
+   {
+    "id": "f4_1-top-chunk_-1_-2",
+    "node": "far-f4_1-top-chunk_-1_-2",
+    "cell": "f4_1",
+    "chunk": "chunk_-1_-2",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f4_1-top-0",
+     "far-f4_1-top-1",
+     "far-f4_1-top-2",
+     "far-f4_1-top-3"
+    ],
+    "vertices": 160,
+    "triangles": 73,
+    "nearM": 495,
+    "farM": 5217
+   },
+   {
+    "id": "f4_1-walls-chunk_-1_-2",
+    "node": "far-f4_1-walls-chunk_-1_-2",
+    "cell": "f4_1",
+    "chunk": "chunk_-1_-2",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f4_1-palette-0",
+     "far-f4_1-palette-1",
+     "far-f4_1-palette-2",
+     "far-f4_1-palette-3"
+    ],
+    "vertices": 426,
+    "triangles": 142,
+    "nearM": 516,
+    "farM": 5217
+   },
+   {
+    "id": "f4_1-top-chunk_-1_0",
+    "node": "far-f4_1-top-chunk_-1_0",
+    "cell": "f4_1",
+    "chunk": "chunk_-1_0",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f4_1-top-0",
+     "far-f4_1-top-1",
+     "far-f4_1-top-2",
+     "far-f4_1-top-3"
+    ],
+    "vertices": 1784,
+    "triangles": 850,
+    "nearM": 106,
+    "farM": 5811
+   },
+   {
+    "id": "f4_1-walls-chunk_-1_0",
+    "node": "far-f4_1-walls-chunk_-1_0",
+    "cell": "f4_1",
+    "chunk": "chunk_-1_0",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f4_1-palette-0",
+     "far-f4_1-palette-1",
+     "far-f4_1-palette-2",
+     "far-f4_1-palette-3"
+    ],
+    "vertices": 6078,
+    "triangles": 2026,
+    "nearM": 110,
+    "farM": 5810
+   },
+   {
+    "id": "f4_1-top-chunk_-2_-1",
+    "node": "far-f4_1-top-chunk_-2_-1",
+    "cell": "f4_1",
+    "chunk": "chunk_-2_-1",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f4_1-top-0",
+     "far-f4_1-top-1",
+     "far-f4_1-top-2",
+     "far-f4_1-top-3"
+    ],
+    "vertices": 112,
+    "triangles": 38,
+    "nearM": 745,
+    "farM": 4708
+   },
+   {
+    "id": "f4_1-walls-chunk_-2_-1",
+    "node": "far-f4_1-walls-chunk_-2_-1",
+    "cell": "f4_1",
+    "chunk": "chunk_-2_-1",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f4_1-palette-0",
+     "far-f4_1-palette-1",
+     "far-f4_1-palette-2",
+     "far-f4_1-palette-3"
+    ],
+    "vertices": 228,
+    "triangles": 76,
+    "nearM": 745,
+    "farM": 4708
+   },
+   {
+    "id": "f4_1-top-chunk_-2_-2",
+    "node": "far-f4_1-top-chunk_-2_-2",
+    "cell": "f4_1",
+    "chunk": "chunk_-2_-2",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f4_1-top-0",
+     "far-f4_1-top-1",
+     "far-f4_1-top-2",
+     "far-f4_1-top-3"
+    ],
+    "vertices": 9,
+    "triangles": 3,
+    "nearM": 567,
+    "farM": 4639
+   },
+   {
+    "id": "f4_1-walls-chunk_-2_-2",
+    "node": "far-f4_1-walls-chunk_-2_-2",
+    "cell": "f4_1",
+    "chunk": "chunk_-2_-2",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f4_1-palette-0",
+     "far-f4_1-palette-1",
+     "far-f4_1-palette-2",
+     "far-f4_1-palette-3"
+    ],
+    "vertices": 36,
+    "triangles": 12,
+    "nearM": 567,
+    "farM": 4639
+   },
+   {
+    "id": "f4_1-top-chunk_0_-1",
+    "node": "far-f4_1-top-chunk_0_-1",
+    "cell": "f4_1",
+    "chunk": "chunk_0_-1",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f4_1-top-0",
+     "far-f4_1-top-1",
+     "far-f4_1-top-2",
+     "far-f4_1-top-3"
+    ],
+    "vertices": 59,
+    "triangles": 21,
+    "nearM": 192,
+    "farM": 5896
+   },
+   {
+    "id": "f4_1-walls-chunk_0_-1",
+    "node": "far-f4_1-walls-chunk_0_-1",
+    "cell": "f4_1",
+    "chunk": "chunk_0_-1",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f4_1-palette-0",
+     "far-f4_1-palette-1",
+     "far-f4_1-palette-2",
+     "far-f4_1-palette-3"
+    ],
+    "vertices": 90,
+    "triangles": 30,
+    "nearM": 192,
+    "farM": 5896
+   },
+   {
+    "id": "f4_1-top-chunk_0_0",
+    "node": "far-f4_1-top-chunk_0_0",
+    "cell": "f4_1",
+    "chunk": "chunk_0_0",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f4_1-top-0",
+     "far-f4_1-top-1",
+     "far-f4_1-top-2",
+     "far-f4_1-top-3"
+    ],
+    "vertices": 313,
+    "triangles": 134,
+    "nearM": 10,
+    "farM": 6297
+   },
+   {
+    "id": "f4_1-walls-chunk_0_0",
+    "node": "far-f4_1-walls-chunk_0_0",
+    "cell": "f4_1",
+    "chunk": "chunk_0_0",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f4_1-palette-0",
+     "far-f4_1-palette-1",
+     "far-f4_1-palette-2",
+     "far-f4_1-palette-3"
+    ],
+    "vertices": 582,
+    "triangles": 194,
+    "nearM": 29,
+    "farM": 5996
+   },
+   {
+    "id": "f5_1-top",
+    "node": "far-f5_1-top",
+    "cell": "f5_1",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f5_1-top-0",
+     "far-f5_1-top-1",
+     "far-f5_1-top-2",
+     "far-f5_1-top-3"
+    ],
+    "vertices": 846,
+    "triangles": 419,
+    "nearM": 2466,
+    "farM": 8802
+   },
+   {
+    "id": "f5_1-walls",
+    "node": "far-f5_1-walls",
+    "cell": "f5_1",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f5_1-palette-0",
+     "far-f5_1-palette-1",
+     "far-f5_1-palette-2",
+     "far-f5_1-palette-3"
+    ],
+    "vertices": 2250,
+    "triangles": 750,
+    "nearM": 2612,
+    "farM": 8551
+   },
+   {
+    "id": "f0_2-top",
+    "node": "far-f0_2-top",
+    "cell": "f0_2",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f0_2-top-0",
+     "far-f0_2-top-1",
+     "far-f0_2-top-2",
+     "far-f0_2-top-3"
+    ],
+    "vertices": 9691,
+    "triangles": 4461,
+    "nearM": 3290,
+    "farM": 11222
+   },
+   {
+    "id": "f0_2-walls",
+    "node": "far-f0_2-walls",
+    "cell": "f0_2",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f0_2-palette-0",
+     "far-f0_2-palette-1",
+     "far-f0_2-palette-2",
+     "far-f0_2-palette-3"
+    ],
+    "vertices": 24765,
+    "triangles": 8255,
+    "nearM": 3401,
+    "farM": 10725
+   },
+   {
+    "id": "f1_2-top",
+    "node": "far-f1_2-top",
+    "cell": "f1_2",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f1_2-top-0",
+     "far-f1_2-top-1",
+     "far-f1_2-top-2",
+     "far-f1_2-top-3"
+    ],
+    "vertices": 14090,
+    "triangles": 6462,
+    "nearM": 1465,
+    "farM": 9052
+   },
+   {
+    "id": "f1_2-walls",
+    "node": "far-f1_2-walls",
+    "cell": "f1_2",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f1_2-palette-0",
+     "far-f1_2-palette-1",
+     "far-f1_2-palette-2",
+     "far-f1_2-palette-3"
+    ],
+    "vertices": 37458,
+    "triangles": 12486,
+    "nearM": 1736,
+    "farM": 8929
+   },
+   {
+    "id": "f2_2-top",
+    "node": "far-f2_2-top",
+    "cell": "f2_2",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f2_2-top-0",
+     "far-f2_2-top-1",
+     "far-f2_2-top-2",
+     "far-f2_2-top-3"
+    ],
+    "vertices": 17179,
+    "triangles": 8028,
+    "nearM": 1420,
+    "farM": 6720
+   },
+   {
+    "id": "f2_2-walls",
+    "node": "far-f2_2-walls",
+    "cell": "f2_2",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f2_2-palette-0",
+     "far-f2_2-palette-1",
+     "far-f2_2-palette-2",
+     "far-f2_2-palette-3"
+    ],
+    "vertices": 50445,
+    "triangles": 16815,
+    "nearM": 1454,
+    "farM": 6666
+   },
+   {
+    "id": "f3_2-top",
+    "node": "far-f3_2-top",
+    "cell": "f3_2",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f3_2-top-0",
+     "far-f3_2-top-1",
+     "far-f3_2-top-2",
+     "far-f3_2-top-3"
+    ],
+    "vertices": 18929,
+    "triangles": 8659,
+    "nearM": 1148,
+    "farM": 6070
+   },
+   {
+    "id": "f3_2-walls",
+    "node": "far-f3_2-walls",
+    "cell": "f3_2",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f3_2-palette-0",
+     "far-f3_2-palette-1",
+     "far-f3_2-palette-2",
+     "far-f3_2-palette-3"
+    ],
+    "vertices": 57183,
+    "triangles": 19061,
+    "nearM": 1150,
+    "farM": 5928
+   },
+   {
+    "id": "f4_2-top",
+    "node": "far-f4_2-top",
+    "cell": "f4_2",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f4_2-top-0",
+     "far-f4_2-top-1",
+     "far-f4_2-top-2",
+     "far-f4_2-top-3"
+    ],
+    "vertices": 8409,
+    "triangles": 3864,
+    "nearM": 680,
+    "farM": 7539
+   },
+   {
+    "id": "f4_2-walls",
+    "node": "far-f4_2-walls",
+    "cell": "f4_2",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f4_2-palette-0",
+     "far-f4_2-palette-1",
+     "far-f4_2-palette-2",
+     "far-f4_2-palette-3"
+    ],
+    "vertices": 24753,
+    "triangles": 8251,
+    "nearM": 698,
+    "farM": 7539
+   },
+   {
+    "id": "f4_2-top-chunk_-1_0",
+    "node": "far-f4_2-top-chunk_-1_0",
+    "cell": "f4_2",
+    "chunk": "chunk_-1_0",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f4_2-top-0",
+     "far-f4_2-top-1",
+     "far-f4_2-top-2",
+     "far-f4_2-top-3"
+    ],
+    "vertices": 699,
+    "triangles": 334,
+    "nearM": 325,
+    "farM": 5953
+   },
+   {
+    "id": "f4_2-walls-chunk_-1_0",
+    "node": "far-f4_2-walls-chunk_-1_0",
+    "cell": "f4_2",
+    "chunk": "chunk_-1_0",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f4_2-palette-0",
+     "far-f4_2-palette-1",
+     "far-f4_2-palette-2",
+     "far-f4_2-palette-3"
+    ],
+    "vertices": 2508,
+    "triangles": 836,
+    "nearM": 379,
+    "farM": 5952
+   },
+   {
+    "id": "f4_2-top-chunk_0_0",
+    "node": "far-f4_2-top-chunk_0_0",
+    "cell": "f4_2",
+    "chunk": "chunk_0_0",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f4_2-top-0",
+     "far-f4_2-top-1",
+     "far-f4_2-top-2",
+     "far-f4_2-top-3"
+    ],
+    "vertices": 686,
+    "triangles": 332,
+    "nearM": 290,
+    "farM": 6620
+   },
+   {
+    "id": "f4_2-walls-chunk_0_0",
+    "node": "far-f4_2-walls-chunk_0_0",
+    "cell": "f4_2",
+    "chunk": "chunk_0_0",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f4_2-palette-0",
+     "far-f4_2-palette-1",
+     "far-f4_2-palette-2",
+     "far-f4_2-palette-3"
+    ],
+    "vertices": 2277,
+    "triangles": 759,
+    "nearM": 290,
+    "farM": 6616
+   },
+   {
+    "id": "f0_3-top",
+    "node": "far-f0_3-top",
+    "cell": "f0_3",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f0_3-top-0",
+     "far-f0_3-top-1",
+     "far-f0_3-top-2",
+     "far-f0_3-top-3"
+    ],
+    "vertices": 13610,
+    "triangles": 6301,
+    "nearM": 4854,
+    "farM": 11636
+   },
+   {
+    "id": "f0_3-walls",
+    "node": "far-f0_3-walls",
+    "cell": "f0_3",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f0_3-palette-0",
+     "far-f0_3-palette-1",
+     "far-f0_3-palette-2",
+     "far-f0_3-palette-3"
+    ],
+    "vertices": 41202,
+    "triangles": 13734,
+    "nearM": 5131,
+    "farM": 11444
+   },
+   {
+    "id": "f1_3-top",
+    "node": "far-f1_3-top",
+    "cell": "f1_3",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f1_3-top-0",
+     "far-f1_3-top-1",
+     "far-f1_3-top-2",
+     "far-f1_3-top-3"
+    ],
+    "vertices": 18261,
+    "triangles": 8632,
+    "nearM": 3935,
+    "farM": 10111
+   },
+   {
+    "id": "f1_3-walls",
+    "node": "far-f1_3-walls",
+    "cell": "f1_3",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f1_3-palette-0",
+     "far-f1_3-palette-1",
+     "far-f1_3-palette-2",
+     "far-f1_3-palette-3"
+    ],
+    "vertices": 56817,
+    "triangles": 18939,
+    "nearM": 3935,
+    "farM": 10058
+   },
+   {
+    "id": "f2_3-top",
+    "node": "far-f2_3-top",
+    "cell": "f2_3",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f2_3-top-0",
+     "far-f2_3-top-1",
+     "far-f2_3-top-2",
+     "far-f2_3-top-3"
+    ],
+    "vertices": 20274,
+    "triangles": 9517,
+    "nearM": 3919,
+    "farM": 8220
+   },
+   {
+    "id": "f2_3-walls",
+    "node": "far-f2_3-walls",
+    "cell": "f2_3",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f2_3-palette-0",
+     "far-f2_3-palette-1",
+     "far-f2_3-palette-2",
+     "far-f2_3-palette-3"
+    ],
+    "vertices": 63798,
+    "triangles": 21266,
+    "nearM": 3928,
+    "farM": 8211
+   },
+   {
+    "id": "f3_3-top",
+    "node": "far-f3_3-top",
+    "cell": "f3_3",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f3_3-top-0",
+     "far-f3_3-top-1",
+     "far-f3_3-top-2",
+     "far-f3_3-top-3"
+    ],
+    "vertices": 19269,
+    "triangles": 8892,
+    "nearM": 3018,
+    "farM": 7918
+   },
+   {
+    "id": "f3_3-walls",
+    "node": "far-f3_3-walls",
+    "cell": "f3_3",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f3_3-palette-0",
+     "far-f3_3-palette-1",
+     "far-f3_3-palette-2",
+     "far-f3_3-palette-3"
+    ],
+    "vertices": 57546,
+    "triangles": 19182,
+    "nearM": 3087,
+    "farM": 7874
+   },
+   {
+    "id": "f4_3-top",
+    "node": "far-f4_3-top",
+    "cell": "f4_3",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f4_3-top-0",
+     "far-f4_3-top-1",
+     "far-f4_3-top-2",
+     "far-f4_3-top-3"
+    ],
+    "vertices": 11631,
+    "triangles": 5407,
+    "nearM": 2800,
+    "farM": 9598
+   },
+   {
+    "id": "f4_3-walls",
+    "node": "far-f4_3-walls",
+    "cell": "f4_3",
+    "kind": "palette",
+    "curve": false,
+    "materials": [
+     "far-f4_3-palette-0",
+     "far-f4_3-palette-1",
+     "far-f4_3-palette-2",
+     "far-f4_3-palette-3"
+    ],
+    "vertices": 33213,
+    "triangles": 11071,
+    "nearM": 2800,
+    "farM": 9456
+   },
+   {
+    "id": "f5_3-top",
+    "node": "far-f5_3-top",
+    "cell": "f5_3",
+    "kind": "top",
+    "curve": false,
+    "materials": [
+     "far-f5_3-top-0",
+     "far-f5_3-top-1",
+     "far-f5_3-top-2",
+     "far-f5_3-top-3"
+    ],
+    "vertices": 59,
+    "triangles": 23,
+    "nearM": 4718,
+    "farM": 9748
+   }
+  ],
+  "cut": {
+   "tileM": 500,
+   "chunkTiles": 2,
+   "pieces": 69945,
+   "onCourseTiles": 26036
+  },
+  "triangles": 275318,
+  "vertices": 751214
+ },
  "landmarks": [
   {
    "id": "palace-of-fine-arts",
@@ -1023,7 +2758,11 @@
     -823.9325,
     1
    ],
-   "source": "public/models/palace-of-fine-arts.glb"
+   "source": "public/models/palace-of-fine-arts.glb",
+   "reachM": {
+    "near": 109,
+    "far": 5088
+   }
   },
   {
    "id": "ferry-building",
@@ -1046,7 +2785,11 @@
     10.0226,
     1
    ],
-   "source": "public/models/ferry-building.glb"
+   "source": "public/models/ferry-building.glb",
+   "reachM": {
+    "near": 8,
+    "far": 5829
+   }
   },
   {
    "id": "r-evolution",
@@ -1069,7 +2812,65 @@
     84.1324,
     1
    ],
-   "source": "public/models/r-evolution.glb"
+   "source": "public/models/r-evolution.glb",
+   "reachM": {
+    "near": 105,
+    "far": 5659
+   }
+  },
+  {
+   "id": "sutro-tower",
+   "file": "landmark-sutro-tower.fcm",
+   "matrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    -5210.2105,
+    255.2232,
+    4468.506,
+    1
+   ],
+   "source": "public/models/sutro-tower-v2.glb",
+   "reachM": {
+    "near": 5370,
+    "far": 7117
+   }
+  },
+  {
+   "id": "golden-gate-bridge",
+   "file": "landmark-golden-gate-bridge.fcm",
+   "matrix": [
+    0.9952274,
+    0,
+    -0.0975829,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0.0975829,
+    0,
+    0.9952274,
+    0,
+    -7415.2227,
+    0,
+    -2049.0674,
+    1
+   ],
+   "source": "public/models/golden-gate-span.glb",
+   "reachM": {
+    "near": 1709,
+    "far": 8668
+   }
   },
   {
    "id": "bay-bridge-west",
@@ -1092,7 +2893,11 @@
     -860.1481,
     1
    ],
-   "source": "public/models/bay-bridge-west.glb"
+   "source": "public/models/bay-bridge-west.glb",
+   "reachM": {
+    "near": 335,
+    "far": 8172
+   }
   },
   {
    "id": "600-montgomery",
@@ -1115,7 +2920,11 @@
     35.562,
     1
    ],
-   "source": "public/models/600-montgomery.glb"
+   "source": "public/models/600-montgomery.glb",
+   "reachM": {
+    "near": 597,
+    "far": 4966
+   }
   },
   {
    "id": "415-mission",
@@ -1138,7 +2947,11 @@
     633.5124,
     1
    ],
-   "source": "public/models/415-mission.glb"
+   "source": "public/models/415-mission.glb",
+   "reachM": {
+    "near": 529,
+    "far": 5625
+   }
   },
   {
    "id": "coit-tower",
@@ -1161,7 +2974,11 @@
     -769.1342,
     1
    ],
-   "source": "public/models/coit-tower.glb"
+   "source": "public/models/coit-tower.glb",
+   "reachM": {
+    "near": 354,
+    "far": 4581
+   }
   },
   {
    "id": "city-hall",
@@ -1184,7 +3001,11 @@
     1800.7104,
     1
    ],
-   "source": "public/models/city-hall.glb"
+   "source": "public/models/city-hall.glb",
+   "reachM": {
+    "near": 2601,
+    "far": 4563
+   }
   },
   {
    "id": "grace-cathedral",
@@ -1207,7 +3028,11 @@
     395.6997,
     1
    ],
-   "source": "public/models/grace-cathedral.glb"
+   "source": "public/models/grace-cathedral.glb",
+   "reachM": {
+    "near": 1461,
+    "far": 4168
+   }
   },
   {
    "id": "dragon-gate",
@@ -1230,7 +3055,11 @@
     536.6935,
     1
    ],
-   "source": "public/models/dragon-gate.glb"
+   "source": "public/models/dragon-gate.glb",
+   "reachM": {
+    "near": 1126,
+    "far": 4821
+   }
   },
   {
    "id": "pier39-garage",
@@ -1253,7 +3082,11 @@
     -1400,
     1
    ],
-   "source": "public/models/pier39-garage.glb"
+   "source": "public/models/pier39-garage.glb",
+   "reachM": {
+    "near": 13,
+    "far": 4149
+   }
   },
   {
    "id": "oracle-park",
@@ -1276,7 +3109,11 @@
     1900.8,
     1
    ],
-   "source": "public/models/oracle-park.glb"
+   "source": "public/models/oracle-park.glb",
+   "reachM": {
+    "near": 1564,
+    "far": 6797
+   }
   }
  ],
  "cab": {
@@ -23498,10 +25335,13 @@
  "files": {
   "city.fcm": "dc087fd2f225b1e521c09306eec3d430354ec91769334a9f8ebda6392994fee3",
   "side-curbs.fcm": "39e9b66f8e92e074c026afd2ce28eb7c22b0fe3d976f7209e4404a69199cb6ea",
+  "far-city.fcm": "227089d0cd69ed9aa23c6b231be9d3ad25f20e24e328bfcf80bab937999e36d9",
   "far-land.fcm": "3b0442944677b704742091a9efc72471a14e6b384063a765cd6069b81ef15066",
   "landmark-palace-of-fine-arts.fcm": "a3f349c006dfb0fa60942e9e74c7f31d582edb71c1fd8203d6ed2ec643c29fc9",
   "landmark-ferry-building.fcm": "2c021e2b7e3bfda3b31aeff4a8191fac483d8f4f7bf20c155f4975b20fe35257",
   "landmark-r-evolution.fcm": "bd341e0fb64c805a1755162b3b1351c3d7d63c4f31d995fa2be72b8a5659d2b9",
+  "landmark-sutro-tower.fcm": "3141546d996a35f87bbc0785c3f2eb24f8586bd44f21a32ef4948ecbcd5b2667",
+  "landmark-golden-gate-bridge.fcm": "be68b9e1ed89d191d985d30d471b8ac7bd20d196e567ecacc7e9e4825fd182da",
   "landmark-bay-bridge-west.fcm": "9ea651fb63eae822e83b9e4915a76dd15f0ec8a50b2b1672ea1a0f120a2c1d21",
   "landmark-600-montgomery.fcm": "dc90ed52fcd134bb5d9a43f385bc2ad266dc60d900759457608c4af77b7f2d73",
   "landmark-415-mission.fcm": "cdb345c916dbb3ad1572b7b2cd0963eea34105d1c29aa6386579a46273de0ec4",

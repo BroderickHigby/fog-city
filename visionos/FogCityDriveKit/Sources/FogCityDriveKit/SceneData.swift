@@ -125,7 +125,15 @@ public struct SceneManifest: Decodable {
             return (SIMD2((Double(i) + 0.5) * size, (Double(j) + 0.5) * size), words[0] != "chunk")
         }
     }
-    public struct Landmark: Decodable { public var id: String; public var file: String; public var matrix: [Float] }
+    public struct Landmark: Decodable {
+        public var id: String
+        public var file: String
+        public var matrix: [Float]
+        /// How near and far across the ground it comes to the course, metres (nil in a scene exported
+        /// before it): one coming farther than the land's knee is drawn placed for the eye as the land is.
+        public struct Reach: Decodable { public var near: Double; public var far: Double }
+        public var reachM: Reach?
+    }
     public struct Cab: Decodable {
         public struct SteeringWheel: Decodable { public var radPerSteer: Double; public var maxSteer: Double?; public var maxTurnRad: Double? }
         public struct Wheel: Decodable { public var node: String; public var radius: Double; public var steer: Bool }
@@ -934,6 +942,25 @@ public struct SceneManifest: Decodable {
             /// Nearest and farthest the mass comes to the eyes along the course, metres across the ground.
             public var nearM: Double
             public var farM: Double
+            /// False where the game's shader does not lower the mass by the Earth's curve (the far
+            /// city's cells); nil (the land) is lowered.
+            public var curve: Bool?
+            /// The far city's cell the mass is part of: drawn while the game's skyline picks that cell.
+            public var cell: String?
+            /// The far city's piece on one of the course's own tiles: drawn only while the app does
+            /// not draw that square of the city (scene.json city: `chunk_<i>_<j>`).
+            public var chunk: String?
+        }
+        /// A far cell and its bounds [x0, z0, x1, z1] (manifest.json far: the game's selection reads them).
+        public struct Cell: Decodable {
+            public var id: String
+            public var bbox: [Double]
+        }
+        /// The game's skyline in street view (far-budget.js STREET_SKYLINE).
+        public struct Budget: Decodable {
+            public var radius: Double
+            public var retainRadius: Double
+            public var maxCells: Int
         }
         public var file: String
         public var source: String
@@ -942,9 +969,15 @@ public struct SceneManifest: Decodable {
         public var fit: Fit
         public var weather: String
         public var masses: [Mass]
+        /// The far city's cells and how the game picks them (nil for the land round the bay).
+        public var cells: [Cell]?
+        public var budget: Budget?
     }
     /// Nil in a scene exported before the land round the bay.
     public var farLand: FarLand?
+    /// The far city past the course's tiles (export-scene.mjs far-city.mjs), the same kind of
+    /// record as the land's: nil in a scene exported before it.
+    public var farCity: FarLand?
     /// The splash where the cab goes into the bay (export-scene.mjs exportWaterSplash): the web
     /// game's two shapes for it (waterfront/water-crash-view.js), the cloud's sphere and the ring of
     /// spray lying flat, each a node of `file` at its own size; WaterSplash places, sizes, colours

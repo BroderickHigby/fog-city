@@ -31,15 +31,29 @@ public struct FarLandFit: Equatable {
         earthRadius = Float(fit.earthRadius)
     }
 
-    /// Where the game draws the vertex at `p` (game frame, metres) for an eye at `eye`.
+    /// Where the game draws the vertex at `p` (game frame, metres) for an eye at `eye`; `curved`
+    /// false leaves out the Earth's curve (the far city: only pulled in past the knee).
     @inline(__always)
-    public func place(_ p: SIMD3<Float>, eye: SIMD3<Float>) -> SIMD3<Float> {
+    public func place(_ p: SIMD3<Float>, eye: SIMD3<Float>, curved: Bool = true) -> SIMD3<Float> {
         var rel = p - eye
         let dh = (rel.x * rel.x + rel.z * rel.z).squareRoot()
-        rel.y -= dh * dh / (2 * earthRadius)
+        if curved { rel.y -= dh * dh / (2 * earthRadius) }
         let a = maxR - knee
         let dc = dh > knee ? knee + a * (1 - Foundation.exp(-(dh - knee) / a)) : dh
         return eye + rel * (dc / Swift.max(dh, 1e-3))
+    }
+
+    /// Where the placing puts what lies `dh` metres off across the ground (the same distance within the knee).
+    public func pulledIn(_ dh: Float) -> Float {
+        let a = maxR - knee
+        return dh > knee ? knee + a * (1 - Foundation.exp(-(dh - knee) / a)) : dh
+    }
+
+    /// Whether a model coming `farthest` metres from the course stands far enough past the knee to be
+    /// drawn placed for the eye (pulled in by more than `slackM` there): nearer, the land and the far city
+    /// behind it are pulled in by less than that past it, and it is drawn where it stands.
+    public func placesModel(reaching farthest: Float, slackM: Float = 25) -> Bool {
+        farthest - pulledIn(farthest) > slackM
     }
 
     /// Places every point for the eye into `out` (as long as `points`); returns the placed points' bounds.
@@ -61,10 +75,10 @@ public struct FarLandFit: Equatable {
     /// where it is seen from the new: a vertex `d` metres off moves across the view by the eye's step
     /// times (1 / placed distance - 1 / true distance), plus the curvature's change, 1 / earthRadius.
     /// `farthest` is the mass's farthest vertex from the course.
-    public func refreshDistance(farthest: Float, tolerance: Float = 1.5e-4) -> Float {
+    public func refreshDistance(farthest: Float, tolerance: Float = 1.5e-4, curved: Bool = true) -> Float {
         let a = maxR - knee, d = Swift.max(farthest, 1)
         let dc = d > knee ? knee + a * (1 - Foundation.exp(-(d - knee) / a)) : d
-        let rate = 1 / dc - 1 / d + 1 / earthRadius
+        let rate = 1 / dc - 1 / d + (curved ? 1 / earthRadius : 0)
         return Swift.min(500, Swift.max(0.5, tolerance / rate))
     }
 
@@ -83,5 +97,44 @@ public struct FarLandFit: Equatable {
             if d < bestD { bestD = d; best = (i, i + 1, Float(t)) }
         }
         return best
+    }
+}
+
+/// Which of the far city's cells the game draws round the eye in street view (src/render/far-layer.ts
+/// with far-selection.ts selectFarCells and far-budget.js STREET_SKYLINE): every cell within `radius`
+/// of the eye (the nearest point of its bounds), nearest first, at most `maxCells`; a cell already drawn
+/// stays until it is past `retainRadius` (FarLayer.update drops what `wanted(true)` leaves out, then
+/// loads what `wanted()` picks).
+public struct FarCellSelection {
+    public let cells: [SceneManifest.FarLand.Cell]
+    public let budget: SceneManifest.FarLand.Budget
+    public private(set) var shown: Set<String> = []
+
+    public init(cells: [SceneManifest.FarLand.Cell], budget: SceneManifest.FarLand.Budget) {
+        self.cells = cells
+        self.budget = budget
+    }
+
+    /// far-selection.ts farCellDistance: from (x, z) to the nearest point of the cell's bounds.
+    public static func distance(_ b: [Double], x: Double, z: Double) -> Double {
+        guard b.count == 4, b.allSatisfy(\.isFinite) else { return 0 }
+        let dx = Swift.max(Swift.min(b[0], b[2]) - x, x - Swift.max(b[0], b[2]), 0)
+        let dz = Swift.max(Swift.min(b[1], b[3]) - z, z - Swift.max(b[1], b[3]), 0)
+        return (dx * dx + dz * dz).squareRoot()
+    }
+
+    /// far-selection.ts selectFarCells: the cells within `radius`, nearest first (ties by id), at most `maxCells`.
+    public static func select(_ cells: [SceneManifest.FarLand.Cell], x: Double, z: Double, radius: Double, maxCells: Int) -> [String] {
+        let near = cells.map { (id: $0.id, d: distance($0.bbox, x: x, z: z)) }.filter { $0.d <= radius }
+            .sorted { $0.d != $1.d ? $0.d < $1.d : $0.id < $1.id }
+        return near.prefix(Swift.max(0, maxCells)).map(\.id)
+    }
+
+    /// The cells drawn once the eye is at (x, z).
+    @discardableResult
+    public mutating func update(x: Double, z: Double) -> Set<String> {
+        let keep = Set(Self.select(cells, x: x, z: z, radius: budget.retainRadius, maxCells: budget.maxCells))
+        shown = shown.intersection(keep).union(Self.select(cells, x: x, z: z, radius: budget.radius, maxCells: budget.maxCells))
+        return shown
     }
 }

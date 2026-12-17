@@ -4311,5 +4311,64 @@ test("the game's land round the bay is still placed by landforms.js's vertex sha
     'waterRadius = far * Float(fit.water)',
     'knee = maxR * Float(fit.knee)',
   ]) assert.ok(swift.includes(line), `FarLand.swift: ${line}`);
-  assert.ok(view.includes('let q = fit.place(points[i], eye: eye)'), 'FarLandView.swift places every vertex with FarLandFit');
+  assert.ok(view.includes('let q = fit.place(points[i], eye: eye, curved: curved)'), 'FarLandView.swift places every vertex with FarLandFit');
+});
+
+test("the game's far city is still the far layer city.js starts with its trims and edits, picked by the street skyline and masked under its tiles, as capture-far-city.mjs draws it and the app picks it", async () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const city = read('waterfront/city.js'), layer = read('src/render/far-layer.ts'), selection = read('src/render/far-selection.ts');
+  const farShader = read('waterfront/far-city/shader.js'), chunk = (name) => read(`node_modules/three/src/renderers/shaders/ShaderChunk/${name}.glsl.js`);
+  const swift = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/FarLand.swift'), session = read('visionos/FogCityVision/Sources/DriveSession.swift');
+  const view = read('visionos/FogCityVision/Sources/FarLandView.swift');
+  const { SHADER_EDITS } = await import('../tools/capture-far-city.mjs');
+  // city.js startFar: the cells' tint and trims, then the waterfront's edits on the far material (the
+  // capture reads the cells' geometry and material off the running page, after all of them)
+  const start = city.indexOf('const startFar = () => {');
+  assert.ok(start > 0, 'city.js: startFar');
+  const wiring = [
+    'tint: (geo, m, onLattice) => { tintParks(geo, m, parks, onLattice); markParkTerrain(geo, m, onLattice); cover.tintFar(geo, m, onLattice); farCity.tint(geo, m); },',
+    'const west = shortenPowerhouseHull(geo,m);',
+    'const hulls = filterLandmarkHulls(west??geo, m, landmarkSources)??west;',
+    'const terrain = omitMarinProxy(hulls ?? geo, m);',
+    'projectParkOverview(far.material);',
+    'installFarCover(far.material);',
+    'air.installFar(far.material);',
+    'farCity.install(far.material);',
+    'openWharfWater(far.material);',
+  ];
+  let at = start;
+  for (const line of wiring) { const i = city.indexOf(line, at); assert.ok(i > 0, `city.js startFar: ${line}`); at = i; }
+  // the lines the capture's shader edits replace: three's own chunks, the far city's normal, the tile mask
+  assert.ok(chunk('lights_fragment_begin').includes(SHADER_EDITS.view[0]), 'three lights_fragment_begin: the view direction');
+  assert.ok(chunk('project_vertex').includes(SHADER_EDITS.place[0]), 'three project_vertex: gl_Position');
+  assert.ok(chunk('normal_fragment_begin').includes(SHADER_EDITS.flat[0]), 'three normal_fragment_begin: the flat normal');
+  assert.ok(farShader.includes(SHADER_EDITS.farNormal[0]), 'far-city/shader.js: its normal from the screen');
+  assert.ok(layer.includes(SHADER_EDITS.mask[0]), 'far-layer.ts FAR_DISCARD: the tile mask');
+  // the skyline's picking (FarCellSelection mirrors it) and the layer's keeping of what it picked
+  for (const line of [
+    'const dx = Math.max(Math.min(b[0], b[2]) - x, x - Math.max(b[0], b[2]), 0);',
+    'const dz = Math.max(Math.min(b[1], b[3]) - z, z - Math.max(b[1], b[3]), 0);',
+    '.filter(entry => entry.distance <= radius)',
+    '.sort((a, b) => a.distance - b.distance || a.cell.id.localeCompare(b.cell.id))',
+    '.slice(0, maxCells).map(entry => entry.cell);',
+  ]) assert.ok(selection.includes(line), `far-selection.ts: ${line}`);
+  for (const line of [
+    'budget ? retain ? budget.retainRadius : budget.radius : Infinity, budget?.maxCells);',
+    'const keep = new Set(this.wanted(true).map(cell => cell.id));',
+    'this.cells = ((opts.manifest as Manifest & { far?: FarCell[] }).far ?? []).filter((c) => typeof c.glb === "string");',
+  ]) assert.ok(layer.includes(line), `far-layer.ts: ${line}`);
+  for (const line of [
+    'let dx = Swift.max(Swift.min(b[0], b[2]) - x, x - Swift.max(b[0], b[2]), 0)',
+    'let dz = Swift.max(Swift.min(b[1], b[3]) - z, z - Swift.max(b[1], b[3]), 0)',
+    '.sorted { $0.d != $1.d ? $0.d < $1.d : $0.id < $1.id }',
+    'let keep = Set(Self.select(cells, x: x, z: z, radius: budget.retainRadius, maxCells: budget.maxCells))',
+    'shown = shown.intersection(keep).union(Self.select(cells, x: x, z: z, radius: budget.radius, maxCells: budget.maxCells))',
+  ]) assert.ok(swift.includes(line), `FarLand.swift: ${line}`);
+  // (the app's far city placed without the Earth's curve, and a piece on a course square only while that square is not drawn)
+  assert.ok(view.includes('let curved = mass.curved') && view.includes('let curved = record.curve ?? true'), 'FarLandView.swift: the far city uncurved, as its record says');
+  assert.ok(session.includes('farCity?.update(eye: e, drawnSquares: cityCulling == nil ? nil : drawnSquares)'), 'DriveSession.swift: the far city told which squares are drawn');
+  // (the landmarks seen from past the knee placed with the same fit, without the curve: the game's landmarks have none)
+  const models = read('visionos/FogCityVision/Sources/FarModelView.swift');
+  assert.ok(models.includes('let q = fit.place(points[i], eye: eye, curved: false)'), 'FarModelView.swift: landmarks placed as the far city is');
+  assert.ok(session.includes('fit.placesModel(reaching: Float(far))'), 'DriveSession.swift: which landmarks are placed');
 });

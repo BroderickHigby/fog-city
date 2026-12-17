@@ -78,6 +78,7 @@ import { gamePlaygroundView } from './game-playground-view.mjs';
 import { readBadges } from './capture-playground-badges.mjs';
 import { FARE_MARK } from '../core/fare-session.mjs';
 import { farLandPack } from './far-land.mjs';
+import { farCityPack } from './far-city.mjs';
 import { SKY_IMAGE, skyDay, readSky } from './capture-sky.mjs';
 import { gameRaceFx, RACE_FX_SOURCE, SMOKE_VIEW, TYRE_SMOKE, SKID, FX } from './game-race-fx.mjs';
 import { gameRaceCells, GLOW_KINDS, RACE_CELLS_SOURCE } from './game-race-cells.mjs';
@@ -2493,6 +2494,33 @@ async function exportBoarding(rider, riderFiles, cabin) {
 /** The nodes of a rider body's file that the F line's cabin draws (export-scene exportRiders). */
 export const CABIN_RIDER_NODES = Object.freeze({ seated: 'streetcar-seated', standing: 'streetcar-standing' });
 
+/**
+ * How near and how far across the ground a landmark comes to the course (metres, whole): from the
+ * nearest point of its footprint (the box round its vertices where the game places it) to the
+ * farthest corner of that box, over every point of the course. The app draws a landmark that comes
+ * farther than the land's knee placed for the eye as the land is (FarModelView).
+ */
+export function landmarkReach(model, matrix, route) {
+  const world = model.nodes.map(() => null);
+  const mul = (a, b) => { const o = new Array(16).fill(0); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; };
+  const of = (i) => world[i] ?? (world[i] = mul(model.nodes[i].parent >= 0 ? of(model.nodes[i].parent) : matrix, model.nodes[i].matrix ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]));
+  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+  model.nodes.forEach((n, i) => {
+    const m = of(i);
+    for (const p of n.parts ?? []) for (let v = 0; v < p.positions.length; v += 3) {
+      const x = m[0] * p.positions[v] + m[4] * p.positions[v + 1] + m[8] * p.positions[v + 2] + m[12];
+      const z = m[2] * p.positions[v] + m[6] * p.positions[v + 1] + m[10] * p.positions[v + 2] + m[14];
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+    }
+  });
+  let near = Infinity, far = 0;
+  for (const [x, z] of route) {
+    near = Math.min(near, Math.hypot(Math.max(x0 - x, x - x1, 0), Math.max(z0 - z, z - z1, 0)));
+    far = Math.max(far, Math.hypot(Math.max(x - x0, x1 - x), Math.max(z - z0, z1 - z)));
+  }
+  return { near: Math.round(near), far: Math.round(far) };
+}
+
 function placement(l) {
   const c = Math.cos(l.rotationY), s = Math.sin(l.rotationY), k = l.scale ?? 1;
   // translate * rotateY * scale, column-major
@@ -2602,13 +2630,18 @@ export async function exportScene(id = 'embarcadero') {
   files.set(sideCurbs.view.file, sideCurbs.file);
   // The land round the bay (far-land.mjs), drawn past the city as the game draws it
   const farLand = await farLandPack(slice);
+  // The far city past the course's tiles (far-city.mjs), as the game's far skyline draws it
+  const farCity = await farCityPack(slice);
+  if (farCity) files.set(farCity.view.file, farCity.bytes);
   if (farLand) files.set(farLand.view.file, farLand.bytes);
   const landmarks = [];
+  const route = slice.itinerary.edges.flatMap((e) => e.points);
   for (const l of slice.landmarks) {
     const model = await readModel(`public/${l.model}`);
     const file = `landmark-${l.id}.fcm`;
     files.set(file, writeFCMesh({ ...model, meta: { kind: 'landmark', id: l.id } }));
-    landmarks.push({ id: l.id, file, matrix: placement(l), source: `public/${l.model}` });
+    const matrix = placement(l);
+    landmarks.push({ id: l.id, file, matrix, source: `public/${l.model}`, reachM: landmarkReach(model, matrix, route) });
   }
   const cab = await readModel(CAB_MODEL, { keepNodes: true });
   files.set('cab.fcm', writeFCMesh({ ...cab, meta: { kind: 'cab' } }));
@@ -3030,6 +3063,7 @@ export async function exportScene(id = 'embarcadero') {
     city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, seaGround: city.seaGround, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks, roadWear: city.roadWear, bikeLane: city.bikeLane, roadPaint: city.roadPaint, roadAir: city.roadAir, facades: city.facades, gameModels: city.gameModels },
     sideCurbs: sideCurbs.view,
     ...(farLand ? { farLand: farLand.view } : {}),
+    ...(farCity ? { farCity: farCity.view } : {}),
     landmarks,
     cab: {
       file: 'cab.fcm', source: CAB_MODEL,

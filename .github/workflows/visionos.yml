@@ -54,6 +54,7 @@ jobs:
           node visionos/tools/capture-facades.mjs --check
           node visionos/tools/capture-landforms.mjs --check
           node visionos/tools/capture-sky.mjs --check
+          node visionos/tools/capture-far-city.mjs --check
           node visionos/tools/capture-door-sounds.mjs --check
           node visionos/tools/capture-footsteps.mjs --check
           node visionos/tools/capture-streetcar-signs.mjs --check

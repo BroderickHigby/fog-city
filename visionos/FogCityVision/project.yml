@@ -27,6 +27,9 @@
 # Resources/Landforms holds the land round the bay in the game's own land shader's colours, drawn at
 # four eyes along the course (`node visionos/tools/capture-landforms.mjs`; committed; it goes into
 # far-land.fcm, not into the app by itself).
+# Resources/FarCity holds the game's far city cells round the course in its own far-city shader's
+# colours, drawn at four eyes along the course (`node visionos/tools/capture-far-city.mjs`, about 17
+# minutes; committed; it goes into far-city.fcm, not into the app by itself).
 name: FogCityVision
 options:
   minimumXcodeGenVersion: 2.42.0

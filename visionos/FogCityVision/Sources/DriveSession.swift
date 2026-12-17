@@ -29,6 +29,12 @@ final class DriveSession {
     private var bay: Entity?
     /// The land round the bay past the city (FarLandView), placed for the eye each frame.
     private var farLand: FarLandView?
+    /// The far city past the course's tiles (FarLandView over far-city.fcm), and the city's squares
+    /// drawn now, under which it is not.
+    private var farCity: FarLandView?
+    private var drawnSquares: Set<String> = []
+    /// The landmarks seen from past the land's knee, placed for the eye as the land is (FarModelView).
+    private var farModels: [FarModelView] = []
     private var steeringWheel: (entity: Entity, rest: Transform, radPerSteer: Float)?
     /// The cab's door the rider's boarding swings (the game's crossover: the rear right one), and how.
     private var cabDoor: (entity: Entity, rest: Transform, door: SceneManifest.Cab.Door)?
@@ -283,7 +289,24 @@ final class DriveSession {
             } else {
                 say("no scenery pack in the app: drawing the drive without the street scenery")
             }
+            // (with the land round the bay, a landmark the course sees from well past the land's knee is
+            // placed for the eye as the land is, so that the hills and the far city behind it stand behind it)
+            let landFit = model.farLand ? manifest.farLand.map { FarLandFit(skyRadius: model.skyRadius ?? 9_000, fit: $0.fit) } : nil
+            let startEye = manifest.farLand?.stations.first.map { SIMD3<Float>(Float($0[0]), Float($0[1]), Float($0[2])) } ?? .zero
             for landmark in manifest.landmarks {
+                if let fit = landFit, let far = landmark.reachM?.far, fit.placesModel(reaching: Float(far)) {
+                    do {
+                        let view = try FarModelView(file: FCMeshFile(contentsOf: dir.appendingPathComponent(landmark.file)), matrix: matrix(landmark.matrix),
+                                                    name: "landmark:\(landmark.id)", fit: fit, farthest: Float(far), builder: builder, eye: startEye)
+                        world.addChild(view.root)
+                        farModels.append(view)
+                        say("\(landmark.id) placed for the eye past the knee: \(view.summary)")
+                        await Task.yield()
+                        continue
+                    } catch {
+                        say("\(landmark.id) drawn where it stands: \(error)")
+                    }
+                }
                 let entity = try builder.entity(for: FCMeshFile(contentsOf: dir.appendingPathComponent(landmark.file)), name: landmark.id)
                 let place = Entity()
                 place.name = "landmark:\(landmark.id)"
@@ -327,6 +350,22 @@ final class DriveSession {
                     say("far land: \(land.summary)")
                 } catch {
                     say("no far land: \(error)")
+                }
+                await Task.yield()
+            }
+            // The far city past the course's tiles, as the game's far skyline draws it (optional: a scene
+            // exported before it has none; -farCity NO leaves the course's tiles alone on the bay)
+            if model.farCity, let entry = manifest.farCity {
+                do {
+                    let start = entry.stations.first.map { SIMD3<Float>(Float($0[0]), Float($0[1]), Float($0[2])) } ?? .zero
+                    let city = try FarLandView(file: FCMeshFile(contentsOf: dir.appendingPathComponent(entry.file)), entry: entry,
+                                               skyRadius: model.skyRadius ?? 9_000, builder: builder, eye: start, name: "far-city")
+                    world.addChild(city.root)
+                    farCity = city
+                    drawnSquares = Set(cityChunks.filter(\.isEnabled).map(\.name))
+                    say("far city: \(city.summary)")
+                } catch {
+                    say("no far city: \(error)")
                 }
                 await Task.yield()
             }
@@ -1073,6 +1112,9 @@ final class DriveSession {
         skyAnchor.transform = Transform(matrix: out.rig.world * translationMatrix(SIMD3(Float(e.x), Float(e.y), Float(e.z))))
         bay?.position = SIMD3(Float(e.x), -0.05, Float(e.z))
         farLand?.update(eye: e)
+        for view in farModels { view.update(eye: e) }
+        // (with no culling of the city's squares, every square is drawn: no piece under one is)
+        farCity?.update(eye: e, drawnSquares: cityCulling == nil ? nil : drawnSquares)
         poseCab(out.pose, dt: running ? dt : 0)
         cullClock += dt
         if cullClock > 0.25 {
@@ -1080,6 +1122,7 @@ final class DriveSession {
             let x = out.frame[.x], z = out.frame[.z]
             Self.show(sceneryChunks, sceneryCulling, x: x, z: z)
             Self.show(cityChunks, cityCulling, x: x, z: z)
+            drawnSquares = Set(cityChunks.filter(\.isEnabled).map(\.name))
             Self.show(roadChunks, roadCulling, x: x, z: z)
         }
         animateFalls(dt: dt)

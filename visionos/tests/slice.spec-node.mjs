@@ -13,6 +13,7 @@ import { restoreWorld } from '../core/slice-world.mjs';
 import { buildCourse } from '../../waterfront/race/courses.mjs';
 import { OPENING_COURSE, OPENING_SIGHTS } from '../../waterfront/sticky/opening-course.mjs';
 import { exportSlice, SLICE_FILE, gameParked } from '../tools/export-slice.mjs';
+import { SKYLINE_LANDMARKS } from '../../waterfront/city/landmarks.js';
 import { runDrive } from './representative-drive.mjs';
 import { namedParked, parkedIds } from './parked-events.mjs';
 import { gameSideCurbs } from './game-side-curbs.mjs';
@@ -56,6 +57,9 @@ test('the slice is the whole opening course: from its grid at the Ferry Building
   assert.ok(slice.landmarks.some((l) => l.id === 'ferry-building'));
   assert.ok(slice.landmarks.some((l) => l.id === 'bay-bridge-west'));
   assert.ok(slice.landmarks.some((l) => l.id === 'palace-of-fine-arts'));
+  // (and the game's whole skyline, wherever it stands: waterfront/city/landmarks.js SKYLINE_LANDMARKS)
+  for (const id of SKYLINE_LANDMARKS) assert.ok(slice.landmarks.some((l) => l.id === id), id);
+  assert.ok(slice.landmarks.some((l) => l.id === 'golden-gate-bridge') && slice.landmarks.some((l) => l.id === 'sutro-tower'));
 });
 
 test('the surveyed shores in the slice (Pier 41, the Hyde St clubs, and the Scott St pier out where only traffic drives) are the game\'s own, over their whole tiles', async () => {

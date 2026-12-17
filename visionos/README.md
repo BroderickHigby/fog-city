@@ -1287,6 +1287,7 @@ node visionos/tools/capture-footsteps.mjs     # re-render the walkers' 24 footst
 node visionos/tools/capture-surface-scans.mjs # re-make the road's asphalt, the ground's paving and the sidewalks' pictures after the game's scans, surface-textures.ts or harbor-grade/concrete.js change, or the ground lines of materials.ts the drift guard pins (headless Chromium, about 100 s)
 node visionos/tools/capture-sky.mjs           # re-draw the sky in the look's day after the game's sky.js, atmosphere.js, look or presets change (headless Chromium, a few seconds)
 node visionos/tools/capture-landforms.mjs     # re-draw the land round the bay's pictures after the game's landforms.js, atmosphere.js, look or presets change (headless Chromium, about 50 s)
+node visionos/tools/capture-far-city.mjs      # re-draw the far city's pictures after the game's far layer, far cells, far-city shader, look or presets change (headless Chromium, about 17 minutes)
 node visionos/tools/export-scene.mjs          # export the scene the app draws, the people's figures with it (about 20 s)
 node visionos/tools/capture-drawn-road.mjs    # re-record the web game's drawn road heights after its ground or road drawing changes (headless Chromium, about 5 min)
 pnpm test:visionos                            # Node checks (about 2 min)
@@ -1931,6 +1932,23 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     and land to the far plane, the round water's 128 sides, `look/index.js`'s day and haze, the look
     made before the atmosphere, and the Swift mirror (`FarLand.swift`); Swift `FarLandTests` holds
     the fit, the placing, the refresh distances, the blend's legs and the file.
+  - the far city (`far-city.spec-node.mjs`): the pictures are what the game's far material makes
+    now (`capture-far-city.mjs --check` in the Node CI job: the far layer, its selection, the
+    waterfront's edits on it, the look and presets, the far cells the drive sees, the course's
+    eyes), drawn with the far-city shader's edits on (a GPU's skyline), of the cells the street
+    skyline picks somewhere along the drive, in the game's order, with no page errors; every face
+    above the water is kept and sorted into tops and walls, every top vertex inside its picture, a
+    picture at every eye with every wall block drawn; a triangle cut on the tile grid keeps its area
+    and plane; `far-city.fcm` holds each cell's pieces with the captured pictures, each triangle off
+    the course's tiles in the cell's own piece and each on one in its square's, top uvs from above;
+    the picking at the start, at the finish and along the drive is the game's `selectFarCells` and
+    `FarLayer.update`; each landmark's recorded reach holds its origin's, and the Golden Gate
+    Bridge, Sutro Tower and the Bay Bridge are placed past the knee while the Ferry Building is not.
+    The drift guard pins `city.js`'s wiring of the far layer, the lines the capture's shader edits
+    replace (three's chunks, the far city's normal, the tile mask), the selection and keeping, and
+    the Swift mirrors (`FarCellSelection`, the uncurved placing, the squares the far city is told
+    of, `FarModelView`); Swift `FarCityTests` holds the scene's cells and budget, the picking, the
+    uncurved placing, the pull-in rule for landmarks and the file.
     The drift guard pins the shaders' lines, the scan's decode, city.js and street-detail.ts laying
     it, roadside.js's material, finishes and strip metres, the brick's picture and lines, and
     forecourt.mjs's lowered feet.
@@ -2955,6 +2973,18 @@ The cloud cannot measure or judge these:
     from the seawall out to the land: say if any square of paler water shows off the piers (the
     tiles' sea-level ground, now left out as the game leaves it out) or if the bay flickers where
     ground meets it (the game pushes its water back in the depth test; the app lowers the bay 5 cm).
+45. **The far city and the far landmarks** (`FarLandView` over `far-city.fcm`, `FarModelView`) have
+    never been seen on a device. From the start, Nob Hill, Russian Hill and Telegraph Hill should
+    stand west of the Financial District's towers in the game's far city (hulls with windows and
+    roofs painted on), Twin Peaks with Sutro Tower on it at the end of Market Street, the Golden Gate
+    Bridge's towers far off to the north-west in front of the Marin headlands; from the Marina,
+    downtown's towers should stand to the east where the app has stopped drawing its own city (past
+    2.5 km). Say whether a block of the far city shows over the app's own buildings (a piece on a
+    course square drawn while that square is drawn), whether far blocks appear or vanish with a
+    jump as the cab drives (cells picked and dropped as the game does: within 3.8 km, kept to 4.9 km;
+    squares at 2.5 km), whether the bridge or the tower jitters or shows lit wrong (the app's first
+    lit `LowLevelMesh`: normals and tangents as the model has them), and whether the hills cut into
+    the bridge's north end or Twin Peaks into the tower's foot. Compare with `-farCity NO`.
 
 ## Street scenery from the running game
 
@@ -3452,9 +3482,48 @@ land as the app does; `--no-far-land`) matched the game's own picture at full qu
 (`&quality=high`: on SwiftShader the game picks its low path, which draws no land) to within 7
 levels of 255 a channel on Marin, Alcatraz and Angel Island. Not carried: the game's surveyed Yerba Buena
 (`surveyedIsland`, off by default), the Marin cover's and the scans' detail finer than a texel,
-the colour changing with the eye between the four eyes (it blends), the Golden Gate Bridge and
-Sutro Tower (landmark models of the city's, not land: not in the slice yet), and the far city's
-cells.
+the colour changing with the eye between the four eyes (it blends). The Golden Gate Bridge, Sutro
+Tower and the far city are the next paragraph's.
+
+The rest of the city stands round the course as the game's far skyline draws it. Past its streamed
+500 m tiles the web game draws the whole city in 2.5 km far cells (`src/render/far-layer.ts`: each
+building a simplified hull, the ground a 100 m lattice), in one material finished by a stack of the
+waterfront's own edits (the park terrain, the ground cover, the city air, the far city's windows,
+roofs, streets, trees and shade in `waterfront/far-city/`, the open water by the wharf), after
+`city.js` trims the hulls its landmarks replace and tints the cells; it masks a cell out under its
+streamed tiles (`FAR_DISCARD`) and, in street view, draws the cells its skyline picks round the
+camera (`far-selection.ts` `selectFarCells` with `far-budget.js` `STREET_SKYLINE`: within 3.8 km,
+nearest first, at most 18, a picked cell kept to 4.9 km). Until Dec 17 the app drew only the
+course's own 37 tiles, so past them (Nob Hill, Russian Hill, Pacific Heights, Twin Peaks) it showed
+the bay and the sky. `capture-far-city.mjs` runs the game itself in Chromium (its page with a review
+camera, told a GPU's name so that it draws a player's skyline and the far city shader, not
+SwiftShader's few cells), reaches its scene through three's devtools hook, and renders its far
+material with every edit onto each of the 18 cells the skyline picks somewhere along the drive that
+hold anything above the water: what faces up (the ground and the roofs) from straight above, 3 to 8 m
+a pixel by how near the cell comes to the course (JPEG), and the walls a colour a triangle (each
+drawn into a block of its own and averaged, PNG), at the same four eyes as the land. The capture's
+changes to the game's shader are the eye (the material reads it per pixel: air, fog, light off the
+glass), for the walls the face's own normal and the block's place, and the tile mask left out; the
+fog's colour is the game's own for a view from that eye toward the cell. It also writes the cells'
+geometry as the page had it (`far-city.geo`, after the game's trims). `far-city.mjs` cuts each
+cell on the 500 m tile grid: what lies off the course's tiles is one piece, drawn while the game's
+skyline picks the cell (the app's `FarCellSelection`, the game's picking over the game's 33 cells);
+what lies on a tile of the course is a piece for that tile's square of the city, drawn only while
+the app does not draw that square (past the city's 2.5 km reach: from the Marina, downtown stands as
+the game draws it from there). The app's `FarLandView` places the far city's vertices for the eye
+with the land's fit, without the Earth's curve (the game's far city has none), so that the far
+city and the land stand in the same order along every view ray, and blends the eyes' pictures as it
+does the land's. `-farCity NO` leaves it out.
+
+The landmarks the course sees from well past the land's knee are placed the same way. The slice now
+carries the game's whole skyline (`waterfront/city/landmarks.js` `SKYLINE_LANDMARKS`, the game's
+landmarks for the whole route: the Golden Gate Bridge and Sutro Tower joined the slice's own), and
+the scene records how near and far each landmark comes to the course (`reachM`). A landmark pulled in
+by more than 25 m at its farthest (the Golden Gate Bridge, Sutro Tower, the Bay Bridge's west span,
+the ballpark) is drawn by `FarModelView`: its own lit materials on one `LowLevelMesh`, each vertex
+placed for the eye as the far city's are. Drawn where it stands, it would stand behind what is
+behind it: from the Ferry Building the bridge's north end stands 8.7 km off, farther than the land
+is ever drawn (8.64 km), so the Marin headlands behind it would cover it.
 
 The sky, the sun and the bay's colour are the game's in the look's own time of day. The web game
 lays its look's time of day over the weather presets before it makes the atmosphere (look/index.js,

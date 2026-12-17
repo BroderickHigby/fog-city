@@ -27,6 +27,7 @@ import { meshGroundHeight, circleBlocked } from '../../src/sim/world.ts';
 import { SHORE_SEARCH_M } from '../../src/sim/boundary.ts';
 import { waterLevel } from '../../waterfront/water-crash.mjs';
 import { placeLandmark } from '../../src/render/landmarks.ts';
+import { SKYLINE_LANDMARKS } from '../../waterfront/city/landmarks.js';
 import { CURB_HEIGHT, CURB_BASE_LIFT } from '../../waterfront/curbs.mjs';
 import { RECORDED } from '../../waterfront/car-sound.mjs';
 import { createParked } from '../../waterfront/parked.mjs';
@@ -845,7 +846,9 @@ export async function exportSlice(id = 'embarcadero') {
   const landmarksDoc = JSON.parse(readFileSync(new URL('content/landmarks.json', root), 'utf8'));
   const landmarks = landmarksDoc.landmarks
     .map((entry) => ({ entry, place: placeLandmark(entry, ground) }))
-    .filter(({ place }) => pointDistance(points, place.x, place.z) <= def.skylineRadius)
+    // (and, wherever they stand, the game's own skyline: the landmarks it places for the whole route, the
+    // Golden Gate Bridge and Sutro Tower among them, waterfront/city/landmarks.js SKYLINE_LANDMARKS)
+    .filter(({ entry, place }) => pointDistance(points, place.x, place.z) <= def.skylineRadius || SKYLINE_LANDMARKS.has(entry.id))
     .map(({ entry, place }) => ({ id: entry.id, model: place.url, x: place.x, y: place.y, z: place.z, rotationY: place.rotationY, scale: place.scale, replaces: place.replaces }));
   const sights = OPENING_SIGHTS.filter((s) => s.s >= def.from && s.s <= finish + 10);
 
