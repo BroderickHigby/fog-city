@@ -44,13 +44,17 @@ import { curbRoads } from '../../waterfront/presidio-frontages/site.mjs';
 import { COURSE } from '../../waterfront/race/course.mjs';
 import { createDriveCore, CONTACT_CLIPS, RENDERED_CLIPS, GRIND, GRIND_CLIPS, KNOCK_CLIPS, HORN, CONES, DRIVE_WEATHER, KERB_WHOLE, TRAFFIC_LAMPS, FARE_RIDER_IDS, DOG_VIEW } from '../core/drive-core.mjs';
 import { gameAnimals, VIEW_FILE, DOG_FILE, PIGEON_FILE } from './game-animals.mjs';
-import { addRoadMarkings } from '../../waterfront/markings.js';
+import { addRoadMarkings, createNeighborhoodMarkings } from '../../waterfront/markings.js';
+import { addStreetFixes } from '../../waterfront/street-fixes/index.js';
+import { createMarinaBoulevard } from '../../waterfront/marina-boulevard/index.js';
+import { makeSideCurbs } from '../core/side-curbs.mjs';
+import { corridorOf } from './capture-scenery.mjs';
 import { clipStripes } from '../../waterfront/embarcadero/markings.js';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
 import { bakeRoadWear, ROAD_WEAR_SOURCE, WEAR_LIFT, WEAR_LOOK, WEAR_SHAPES, WEAR_TEXEL, WEAR_MESH, WEAR_MATERIAL } from './road-wear.mjs';
 import { addStreetRepairs } from '../../waterfront/street-repairs/index.js';
 import { bakeGreenLane, GREEN_LANE_SOURCE, GREEN_LOOK, GREEN_MESH, GREEN_MATERIAL, REPAIR_LINES, REPAIR_PAINT } from './green-lane.mjs';
-import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Matrix4, MeshPhysicalMaterial, PlaneGeometry, Texture } from 'three';
+import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Matrix4, MeshPhysicalMaterial, PlaneGeometry, Texture } from 'three';
 import { drapePavement } from '../../src/render/pavement-drape.ts';
 import { bottleGeometry, BOTTLE } from '../../waterfront/race/pickups-view.js';
 import { readRaceArt, daxTagSource } from './capture-race-art.mjs';
@@ -515,6 +519,33 @@ function curbParts(segments, mats, look, ferry = new Set()) {
   return [...byMat.entries()].sort(([x], [y]) => x - y).map(([mat, list]) => ({ material: mat, ...gather(src, list, { uv: mat === mats.brick ? uvBrick : uv }) }));
 }
 
+/**
+ * The game's lane paint besides the route's stripes that it wears as those (road-paint.js wearPaint
+ * with markings.js paintMaterial's look): the side streets' markings (markings.js
+ * createNeighborhoodMarkings, every 250 m cell it puts up round the cab as main.js steps it, here at
+ * each of the scenery capture's stations, 100 m apart), the street fixes' 1800 Montgomery bike lane and
+ * Pier 39 crossing (street-fixes/index.js addStreetFixes over the side streets' kerb stream, as
+ * main.js gives it), Marina Blvd's lane paint (marina-boulevard/index.js createMarinaBoulevard). The
+ * meshes, named as the game names them.
+ */
+export function gameLanePaint(core, slice) {
+  const ground = (x, z) => roadGround(core.world, x, z);
+  const meshes = new Map();
+  const scene = new Group(), add = scene.add.bind(scene);
+  scene.add = (...objects) => { for (const o of objects) meshes.set(o.uuid, o); return add(...objects); };
+  const update = createNeighborhoodMarkings(scene, core.route, slice.roads, ground);
+  for (let s = 0; s <= slice.drive.to; s += 100) { const p = core.route.at(s, 0); update({ x: p.x, z: p.z }); }
+  const fixes = addStreetFixes(new Group(), { world: core.world, roads: slice.roads, routeCurbs: core.curbs, stream: makeSideCurbs(slice, core.world, core.route), footSurfaces: null, forecourt: core.forecourt });
+  const marina = new Group();
+  createMarinaBoulevard(marina, core.world, { quality: 'low' });
+  const out = [...meshes.values()].filter((m) => m.isMesh && m.material?.name === 'fc:lane-paint');
+  fixes.group.traverse((m) => { if (m.isMesh && m.material?.name === 'fc:lane-paint') out.push(m); });
+  marina.traverse((m) => { if (m.isMesh && m.material?.name === 'fc:lane-paint') out.push(m); });
+  for (const name of ['Neighborhood lane markings', 'The Embarcadero bike lane at 1800 Montgomery', 'Pier 39 crossing and lane lines', 'Marina Boulevard lane paint'])
+    if (!out.some((m) => m.name === name)) throw new Error(`the game made no ${name} now`);
+  return out;
+}
+
 /** Collect a part's triangles into compact vertex arrays (positions, normals, planar or given uvs). */
 function gather(src, tris, { uv = null } = {}) {
   const map = new Map(), P = [], N = [], U = [], I = [];
@@ -796,6 +827,7 @@ async function exportCity(slice) {
   if (!roadPaint) throw new Error('no road paint pictures: run node visionos/tools/capture-road-paint.mjs');
   const paintTex = Object.fromEntries(['colour', 'opacity', 'normal', 'orm'].map((ch) => [ch, image(`road-paint-${ch}`, roadPaint.files.get(ch))]));
   const paintUse = Object.fromEntries(Object.keys(PAINT_WEAR).map((kind) => [kind, new Array(PAINT.levels).fill(0)]));
+  const lanePaint = {};
   const paintMaterial = (id, rgb, kind) => material(id, () => ({ base: [...base(rgb).slice(0, 3), PAINT_WEAR[kind].opacity], roughness: 1, metallic: 0,
     baseTex: paintTex.colour, opacityTex: paintTex.opacity, normalTex: paintTex.normal, mrTex: paintTex.orm, occlusionTex: paintTex.orm, alpha: 'blend', paint: kind }));
   const wallPlain = image('wall-plain', greyTexture(128, 4, 7, 214, 250));
@@ -1025,29 +1057,55 @@ async function exportCity(slice) {
     nodes.push(...byChunk('curbs', parts, (x, z) => inSlice.has(`${Math.floor(x / 500)},${Math.floor(z / 500)}`)));
   }
 
-  // The route's lane stripes (white lane lines, the gold centre pair), as main.js paints them:
-  // addRoadMarkings over the route on the road's ground, clipped at the corrected junctions.
+  // A paint mesh's triangles by material (`lookOf(rgb)` names it from the game's vertex colour), the
+  // game's corners shared as it shares them (so wornPaintPart finds its quads): those with every corner
+  // on the ground and in the slice's squares, and their middle where `centre(x, z)` keeps it.
+  const inSquares = (x, z) => inSlice.has(`${Math.floor(x / 500)},${Math.floor(z / 500)}`);
+  const paintByLook = (geometry, lookOf, into, centre = () => true) => {
+    const pos = geometry.getAttribute('position'), col = geometry.getAttribute('color'), index = geometry.getIndex(), seen = new Map();
+    for (let i = 0; i < index.count; i += 3) {
+      const v = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+      if (!v.every((k) => Number.isFinite(pos.getY(k)) && inSquares(pos.getX(k), pos.getZ(k)))) continue;
+      if (!centre(v.reduce((a, k) => a + pos.getX(k), 0) / 3, v.reduce((a, k) => a + pos.getZ(k), 0) / 3)) continue;
+      const rgb = [col.getX(v[0]), col.getY(v[0]), col.getZ(v[0])], id = lookOf(rgb);
+      if (!into.has(id)) into.set(id, { rgb, positions: [], indices: [] });
+      const t = into.get(id);
+      if (rgb.some((c, k) => Math.abs(c - t.rgb[k]) > 1e-3)) throw new Error(`${id} in two colours: ${t.rgb} and ${rgb}`);
+      for (const k of v) {
+        let j = seen.get(`${id}|${k}`);
+        if (j === undefined) { j = t.positions.length / 3; seen.set(`${id}|${k}`, j); t.positions.push(pos.getX(k), pos.getY(k), pos.getZ(k)); }
+        t.indices.push(j);
+      }
+    }
+    return into;
+  };
+  // The game's lane paint, worn as markings.js paintMaterial wears it (PAINT_WEAR.stripes) and in its
+  // colours ('#eceada' white, '#e9b649' gold and the 1800 Montgomery bike lane's green, linear here):
+  // the route's stripes (main.js addRoadMarkings over the route on the road's ground, clipped at the
+  // corrected junctions), and the rest the game wears alike (gameLanePaint: the side streets'
+  // markings round the course, the street fixes' bike lane and Pier 39 crossing, Marina Blvd's
+  // paint), within the scenery capture's reach of the road, where it had kept them unworn.
   {
+    const laneLook = (rgb) => {
+      if (rgb[0] > rgb[2] * 2 && rgb[0] > rgb[1]) return 'lane-gold';
+      if (rgb[1] > rgb[0] * 2) return 'lane-green';
+      if (Math.min(...rgb) < 0.5) throw new Error(`the game paints its lanes in a colour of their own now: ${rgb}`);
+      return 'lane-white';
+    };
     const g = addRoadMarkings({ add() {} }, core.route, slice.roads, (x, z) => roadGround(core.world, x, z));
     clipStripes(g);
-    const pos = g.getAttribute('position'), col = g.getAttribute('color'), index = g.getIndex();
-    const quads = new Map();
-    for (let i = 0; i < index.count; i += 6) {
-      const first = index.getX(i), corners = [0, 1, 2, 3].map((k) => first + k);
-      if (!corners.every((v) => Number.isFinite(pos.getY(v)) && inSlice.has(`${Math.floor(pos.getX(v) / 500)},${Math.floor(pos.getZ(v) / 500)}`))) continue;
-      // (main.js paints with two colours: '#eceada' lane lines and '#e9b649' centre pair, linear here;
-      // worn as markings.js paintMaterial wears them)
-      const rgb = [col.getX(first), col.getY(first), col.getZ(first)];
-      const mat = paintMaterial(rgb[0] > rgb[2] * 2 ? 'lane-gold' : 'lane-white', rgb, 'stripes');
-      if (!quads.has(mat)) quads.set(mat, { positions: [], indices: [] });
-      const q = quads.get(mat), off = q.positions.length / 3;
-      for (const v of corners) q.positions.push(pos.getX(v), pos.getY(v), pos.getZ(v));
-      for (let k = 0; k < 6; k++) q.indices.push(index.getX(i + k) - first + off);
+    const looks = paintByLook(g, laneLook, new Map());
+    const near = corridorOf(core, slice);
+    const others = gameLanePaint(core, slice);
+    for (const mesh of others) paintByLook(mesh.geometry, laneLook, looks, near);
+    for (const m of others) {
+      const r = (lanePaint.meshes ??= {})[m.name] ??= { meshes: 0, triangles: 0 };
+      r.meshes++; r.triangles += m.geometry.getIndex().count / 3;
     }
-    const list = [...quads.entries()].map(([material, q]) => {
-      const worn = wornPaintPart(q.positions, q.indices, PAINT_WEAR.stripes);
+    const list = [...looks.entries()].map(([id, { rgb, positions, indices }]) => {
+      const worn = wornPaintPart(positions, indices, PAINT_WEAR.stripes);
       worn.used.forEach((a, k) => { paintUse.stripes[k] += a; });
-      return { material, ...worn.part };
+      return { material: paintMaterial(id, rgb, 'stripes'), ...worn.part };
     }).filter((p) => p.indices.length);
     nodes.push(...byChunk('lanes', list));
   }
@@ -1104,26 +1162,17 @@ async function exportCity(slice) {
       p.indices.push(...q.indices.map((i) => i + off));
     }
     // (paintMesh's colours: index.js COLORS white '#eceada' and red '#b0302a' for the kerbs, linear here)
-    const g = repairLines.geometry, pos = g.getAttribute('position'), col = g.getAttribute('color'), index = g.getIndex();
-    const tris = new Map();
-    for (let i = 0; i < index.count; i += 3) {
-      const v = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
-      if (!v.every((k) => inSlice.has(`${Math.floor(pos.getX(k) / 500)},${Math.floor(pos.getZ(k) / 500)}`))) continue;
-      const rgb = [col.getX(v[0]), col.getY(v[0]), col.getZ(v[0])];
-      const key = rgb.map((c) => c.toFixed(5)).join(',');
-      if (!tris.has(key)) tris.set(key, { rgb, positions: [], indices: [] });
-      const t = tris.get(key), off = t.positions.length / 3;
-      for (const k of v) t.positions.push(pos.getX(k), pos.getY(k), pos.getZ(k));
-      t.indices.push(off, off + 1, off + 2);
-    }
+    const looks = paintByLook(repairLines.geometry, (rgb) => {
+      if (rgb[0] > rgb[1] * 4) return 'repair-paint-red';
+      if (Math.min(...rgb) < 0.5) throw new Error(`the street repairs paint in a colour of their own now: ${rgb}`);
+      return 'repair-paint-white';
+    }, new Map());
     const list = [p];
-    for (const { rgb, positions, indices } of tris.values()) {
-      const kind = rgb[0] > rgb[1] * 4 ? 'red' : 'white';
-      if (kind === 'white' && Math.min(...rgb) < 0.5) throw new Error(`the street repairs paint in a colour of their own now: ${rgb}`);
-      bikeLines[kind] += indices.length / 3;
+    for (const [id, { rgb, positions, indices }] of looks) {
+      bikeLines[id.slice('repair-paint-'.length)] += indices.length / 3;
       const worn = wornPaintPart(positions, indices, PAINT_WEAR.repairs);
       worn.used.forEach((a, k) => { paintUse.repairs[k] += a; });
-      if (worn.part.indices.length) list.push({ material: paintMaterial(`repair-paint-${kind}`, rgb, 'repairs'), ...worn.part });
+      if (worn.part.indices.length) list.push({ material: paintMaterial(id, rgb, 'repairs'), ...worn.part });
     }
     nodes.push(...byChunk('bike', list));
   }
@@ -1147,7 +1196,7 @@ async function exportCity(slice) {
       pictures: Object.fromEntries(Object.entries(wearPictures).map(([id, bytes]) => [id, sha256(bytes)])) },
     roadPaint: { source: ROAD_PAINT_SOURCE, levels: PAINT.levels, wear: PAINT_WEAR,
       pictures: Object.fromEntries(Object.entries(roadPaint.record.pictures).map(([ch, f]) => [ch, f.sha256])),
-      materials: materials.filter((m) => m.paint).map((m) => m.name),
+      materials: materials.filter((m) => m.paint).map((m) => m.name), lanePaint: lanePaint.meshes,
       areaByLevel: Object.fromEntries(Object.entries(paintUse).map(([kind, list]) => [kind, list.map((a) => round(a, 1))])) },
     facades: { source: facades.record.source, record: sha256(readFileSync(FACADES_FILE)), looks: facades.record.styles.length, ppm: facades.record.ppm,
       materials: materials.filter((m) => m.facade).length, pictures: facadeImages.size, ...facadeStats },

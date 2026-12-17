@@ -5,11 +5,11 @@
   "id": "embarcadero",
   "version": "d829c7b467efd0a9"
  },
- "sceneVersion": "152792bea62ebc07",
+ "sceneVersion": "3d676aff26f9276a",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
-  "materials": 81,
+  "materials": 82,
   "chunks": 62,
   "chunkM": 1000,
   "drawM": 2500,
@@ -181,23 +181,42 @@
     "road-paint",
     "lane-white",
     "lane-gold",
+    "lane-green",
     "repair-paint-white",
     "repair-paint-red"
    ],
+   "lanePaint": {
+    "Neighborhood lane markings": {
+     "meshes": 28,
+     "triangles": 2902
+    },
+    "The Embarcadero bike lane at 1800 Montgomery": {
+     "meshes": 1,
+     "triangles": 716
+    },
+    "Pier 39 crossing and lane lines": {
+     "meshes": 1,
+     "triangles": 348
+    },
+    "Marina Boulevard lane paint": {
+     "meshes": 1,
+     "triangles": 1252
+    }
+   },
    "areaByLevel": {
     "stripes": [
-     4.1,
-     19.4,
-     41,
-     83.3,
-     123.1,
-     144.9,
-     146.4,
-     128.4,
-     97.4,
-     51.7,
-     25.8,
-     5.7,
+     8.4,
+     47.5,
+     98.9,
+     190.2,
+     271.6,
+     296.9,
+     313.9,
+     274.8,
+     196.1,
+     105.5,
+     46.2,
+     9.9,
      0.5,
      0,
      0,
@@ -22766,7 +22785,7 @@
   }
  },
  "files": {
-  "city.fcm": "ea5965ef9ef41c88985bca337a7a967dbc4f531d3a358f30cc6835529d609f3e",
+  "city.fcm": "a36d8df6a8a62b8469689736e161f16d3078c815a5061cde956aa0d18cf369a2",
   "side-curbs.fcm": "39e9b66f8e92e074c026afd2ce28eb7c22b0fe3d976f7209e4404a69199cb6ea",
   "landmark-palace-of-fine-arts.fcm": "a3f349c006dfb0fa60942e9e74c7f31d582edb71c1fd8203d6ed2ec643c29fc9",
   "landmark-ferry-building.fcm": "2c021e2b7e3bfda3b31aeff4a8191fac483d8f4f7bf20c155f4975b20fe35257",

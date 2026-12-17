@@ -1842,10 +1842,13 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     above its threshold; the noise holds the stripes' wear to .02 to .42 and the bars' to .02 to
     .50, and each wear takes its nearest level; in the city file every piece of stripe or bar lies
     in one square of its grid and reads the tile of its square's level at its own place in the
-    metre, the five paints see-through over the four pictures as scene.json records, the bars
-    cover what the game's own `buildMarkingMeshes` covers and the street repairs' lines what their
-    own mesh covers in the slice. The drift guard pins `wearPaint`'s lines, markings.js's, city.js's
-    and the street repairs' wear and the tool's GLSL as JavaScript.
+    metre, the six paints (white, gold and the 1800 Montgomery bike lane's green among the
+    stripes) see-through over the four pictures as scene.json records, with the four meshes of
+    the game's other lane paint, the bars cover what the game's own `buildMarkingMeshes` covers and
+    the street repairs' lines what their own mesh covers in the slice. The drift guard pins
+    `wearPaint`'s lines, markings.js's, city.js's, street-fixes', Marina Blvd's and the street
+    repairs' wear (and that the game paints `fc:lane-paint` in those four places and no fifth), the
+    exporter's calls of those modules and the tool's GLSL as JavaScript.
   - the green bike lanes (`green-lane.spec-node.mjs`, 4 tests): the city's green is every green
     stripe `paint.mjs` lays (794), at the corners of the game's own mesh, in `LANE_GREEN`, facing
     up; each stripe's patch holds `greenTexel` at its texels in its own world place and its gutter
@@ -2849,8 +2852,9 @@ The cloud cannot measure or judge these:
     say. Try the Ferry Building to Pier 39 trial (its blue column 34 m from the start, on the
     forecourt 24 m off the line).
 38. **The road paint's wear** (`capture-road-paint.mjs`, see-through paint over the road) has never
-    been seen on a device. The crosswalk bars ahead of the start and every lane stripe should look
-    worn as the game's: chipped and scuffed through to the asphalt in streaks, some bars nearly
+    been seen on a device. The crosswalk bars ahead of the start and every lane stripe (the side
+    streets' too, the 1800 Montgomery bike lane's green, the Pier 39 crossing, Marina Blvd's lines
+    at the finish) should look worn as the game's: chipped and scuffed through to the asphalt in streaks, some bars nearly
     whole and others half gone, never solid white slabs nor dotted with holes. Say whether the
     stripes and bars flicker against the road at a distance (they lie a few millimetres over it, as
     before, with no polygon offset), whether the half-metre and metre squares the wear changes by
@@ -2869,10 +2873,11 @@ The cloud cannot measure or judge these:
 Much of what makes the Embarcadero look like itself is placed by the web game's own scene code
 rather than by shared data: the palms and street trees, signal poles and heads, signs, lamps,
 benches, bins, hydrants and bollards, the facades and pier sheds along the front, roof detail,
-the F-line's track and overhead, the Marina's bike lane paint. (The public art, which it once held
-too, is drawn from its own export since Dec 16, and the road wear, whose shader cuts each decal's
-shape, the Embarcadero's green bike lanes and the street repairs' worn lines, from the scene
-exporter's bakes since Dec 17.) `tools/capture-scenery.mjs`
+the F-line's track and overhead. (The public art, which it once held too, is drawn from its own
+export since Dec 16, and the road wear, whose shader cuts each decal's shape, the Embarcadero's
+green bike lanes, the street repairs' worn lines and every other worn lane paint of the game's
+(the side streets', the 1800 Montgomery bike lane, the Pier 39 crossing, Marina Blvd's), from the
+scene exporter's bakes since Dec 17: a capture keeps a colour, not the wear a shader cuts.) `tools/capture-scenery.mjs`
 takes them from the game itself rather than porting each module: it serves the game with Vite,
 boots it in headless Chromium at the Ferry Building, puts the taxi down every 100 m along the
 slice's route, and at each stop reads the static meshes the game draws within 75 m of the road
@@ -3196,6 +3201,19 @@ crosswalks' shade apart (the bars take their mean colour, as before); and, as wi
 the GPU's own `sin` in the noise's hash. A desk preview beside the game's own picture of the
 crosswalk at the Ferry Building showed the same chipped, streaked bars.
 
+The rest of the game's lane paint is worn the same way, as the stripes (wear .2 give or take .22,
+see-through at .92): every other mesh the game paints in `fc:lane-paint` comes from the game's own
+modules run in Node (`export-scene.mjs` `gameLanePaint`): markings.js
+`createNeighborhoodMarkings`, the side streets' 250 m cells it puts up round the cab, stepped
+every 100 m along the course as the scenery capture's stations are; street-fixes' `addStreetFixes`
+(the Embarcadero bike lane at 1800 Montgomery, white lines and its green `#4f9a63`, and the Pier 39
+crossing and lane lines) over the side streets' kerb stream as main.js gives it; and Marina Blvd's
+lane paint (`createMarinaBoulevard`). Their triangles within 75 m of the road (the capture's reach)
+join the route's stripes in the `lanes` layer, white, gold or green by the game's own vertex
+colour, and the scenery capture leaves every `fc:lane-paint` out (it had kept 1,080 m² of it flat).
+The layer holds 1,860 m² of paint in 77,000 triangles (the route's own stripes alone had made
+39,000).
+
 The Embarcadero's green bike lanes are the game's own (`waterfront/street-repairs`): the 794
 green stripes `paint.mjs` lays for the northbound lane and the Don Chee pocket, 3,160 m² beside
 the first 2 km of the course, as the very quads main.js's `addStreetRepairs` makes (index.js
@@ -3211,7 +3229,7 @@ sees about 8 m ahead (`length(fwidth(w))` = 4 cm), the mips averaging it further
 repairs' other paint (the lane's white lines, buffer hatching and stencils, the Don Chee arrows,
 the Pier 35 crosswalk and stop line, the red kerbs; 899 m², index.js `paintMesh`) goes through
 `wearPaint` like the route's stripes (wear .18 give or take .22, see-through at .94), so the
-export cuts it into metre squares over the same film (8,300 triangles become 49,000). The scenery
+export cuts it into metre squares over the same film (8,300 triangles become 30,000). The scenery
 capture leaves both meshes out: it had kept them flat, the green whole and unworn. The city file
 grows by about 9 MB.
 

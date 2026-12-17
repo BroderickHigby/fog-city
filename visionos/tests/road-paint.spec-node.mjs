@@ -1,6 +1,7 @@
 // The paint the app draws on the road is the game's worn paint (waterfront/city-surfaces/road-paint.js
-// wearPaint): the route's lane stripes as markings.js wears them and the junctions' crosswalk and stop
-// bars as city.js wears them, each reading the film's colour, relief, roughness and occlusion in world
+// wearPaint): the route's lane stripes as markings.js wears them (and the rest of the game's lane paint
+// round the course, worn alike: the side streets', the street fixes', Marina Blvd's), the street repairs'
+// lines as index.js paintMesh wears them, and the junctions' crosswalk and stop bars as city.js wears them, each reading the film's colour, relief, roughness and occlusion in world
 // metres and keeping its paint where the film's durability passes the threshold the game's noise sets
 // there, taken in capture-road-paint.mjs's levels over the half-metre or metre pieces export-scene.mjs
 // cuts the paint into.
@@ -111,23 +112,25 @@ test("the city's stripes, bars and bike lines wear the film: each piece within o
   const bytes = readFileSync(cityFile);
   if (scene.files?.['city.fcm'] && scene.files['city.fcm'] !== sha(bytes)) return t.skip('city.fcm on disk is not the one scene.json records');
   const city = readFCMesh(bytes), record = scene.city.roadPaint, { record: pictures } = readRoadPaint();
-  assert.deepEqual(record.materials, ['road-paint', 'lane-white', 'lane-gold', 'repair-paint-white', 'repair-paint-red']);
+  assert.deepEqual(record.materials, ['road-paint', 'lane-white', 'lane-gold', 'lane-green', 'repair-paint-white', 'repair-paint-red']);
+  // (the rest of the game's lane paint, made by its own modules round the course: export-scene.mjs gameLanePaint)
+  assert.deepEqual(Object.keys(record.lanePaint).sort(), ['Marina Boulevard lane paint', 'Neighborhood lane markings', 'Pier 39 crossing and lane lines', 'The Embarcadero bike lane at 1800 Montgomery']);
   assert.deepEqual(record.wear, PAINT_WEAR);
-  const kindOf = { 'road-paint': 'junctions', 'lane-white': 'stripes', 'lane-gold': 'stripes', 'repair-paint-white': 'repairs', 'repair-paint-red': 'repairs' };
+  const kindOf = { 'road-paint': 'junctions', 'lane-white': 'stripes', 'lane-gold': 'stripes', 'lane-green': 'stripes', 'repair-paint-white': 'repairs', 'repair-paint-red': 'repairs' };
   const paints = city.header.materials.map((m, i) => ({ m, i })).filter(({ m }) => m.name in kindOf);
-  assert.equal(paints.length, 5);
+  assert.equal(paints.length, 6);
   for (const { m } of paints) {
     const look = PAINT_WEAR[kindOf[m.name]];
     assert.deepEqual([m.alpha, m.base[3], m.roughness, m.metallic], ['blend', look.opacity, 1, 0], m.name);
     for (const [key, ch] of [['baseTex', 'colour'], ['opacityTex', 'opacity'], ['normalTex', 'normal'], ['mrTex', 'orm'], ['occlusionTex', 'orm']])
       assert.equal(sha(city.image(m[key])), pictures.pictures[ch].sha256, `${m.name} ${key}`);
   }
-  // (main.js's two paints, linear: '#eceada' and '#e9b649'; the street repairs' white and red kerbs, index.js COLORS '#eceada' and
-  // '#b0302a'; the bars the game's own colour, a shade off by crosswalk, as their mean)
+  // (main.js's two paints, linear: '#eceada' and '#e9b649', and street-fixes' bike lane green '#4f9a63'; the street repairs' white and
+  // red kerbs, index.js COLORS '#eceada' and '#b0302a'; the bars the game's own colour, a shade off by crosswalk, as their mean)
   const lin = (hex) => [1, 3, 5].map((i) => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
   const named = Object.fromEntries(paints.map(({ m }) => [m.name, m]));
-  for (const [name, hex] of [['lane-white', '#eceada'], ['lane-gold', '#e9b649'], ['repair-paint-white', '#eceada'], ['repair-paint-red', '#b0302a']]) named[name].base.slice(0, 3).forEach((v, k) => assert.ok(Math.abs(v - lin(hex)[k]) < 2e-3, `${name} colour`));
-  const area = { stripes: 0, junctions: 0, repairs: 0 }, byLevel = Object.fromEntries(Object.keys(area).map((kind) => [kind, new Array(PAINT.levels).fill(0)]));
+  for (const [name, hex] of [['lane-white', '#eceada'], ['lane-gold', '#e9b649'], ['lane-green', '#4f9a63'], ['repair-paint-white', '#eceada'], ['repair-paint-red', '#b0302a']]) named[name].base.slice(0, 3).forEach((v, k) => assert.ok(Math.abs(v - lin(hex)[k]) < 2e-3, `${name} colour`));
+  const area = { stripes: 0, junctions: 0, repairs: 0 }, byName = {}, byLevel = Object.fromEntries(Object.keys(area).map((kind) => [kind, new Array(PAINT.levels).fill(0)]));
   const kinds = new Map(paints.map(({ m, i }) => [i, kindOf[m.name]]));
   for (const node of city.header.nodes) for (const p of node.parts) {
     if (!kinds.has(p.material)) continue;
@@ -154,7 +157,7 @@ test("the city's stripes, bars and bike lines wear the film: each piece within o
       // (the stripes and the street repairs' lines straight up, as the game's own are; the bars on the ground's own normals, as street-markings.ts gives them)
       for (const j of v) assert.ok(kind !== 'junctions' ? N[j * 3 + 1] === 1 : N[j * 3 + 1] > 0.8, 'faces up');
       const a = Math.abs((P[v[1] * 3] - P[v[0] * 3]) * (P[v[2] * 3 + 2] - P[v[0] * 3 + 2]) - (P[v[1] * 3 + 2] - P[v[0] * 3 + 2]) * (P[v[2] * 3] - P[v[0] * 3])) / 2;
-      area[kind] += a; byLevel[kind][k] += a;
+      area[kind] += a; byLevel[kind][k] += a; byName[city.header.materials[p.material].name] = (byName[city.header.materials[p.material].name] ?? 0) + a;
     }
   }
   for (const kind of ['stripes', 'junctions', 'repairs']) byLevel[kind].forEach((a, k) => assert.ok(Math.abs(a - record.areaByLevel[kind][k]) < 0.1 + a * 1e-3, `${kind} level ${k}: ${a} m² as the scene records`));
@@ -168,7 +171,10 @@ test("the city's stripes, bars and bike lines wear the film: each piece within o
     game += Math.abs((gp[b] - gp[a]) * (gp[c + 2] - gp[a + 2]) - (gp[b + 2] - gp[a + 2]) * (gp[c] - gp[a])) / 2;
   }
   assert.ok(Math.abs(area.junctions - game) < game * 1e-4, `bars ${area.junctions.toFixed(1)} m², the game's ${game.toFixed(1)} m²`);
-  assert.ok(area.stripes > 500, `stripes ${area.stripes.toFixed(1)} m²`);
+  assert.ok(area.stripes > 1500, `stripes ${area.stripes.toFixed(1)} m²`);
+  // (the 1800 Montgomery bike lane's green, and the gold the side streets' centre lines add to the route's)
+  assert.ok(byName['lane-green'] > 300 && byName['lane-green'] < 450, `the bike lane's green ${byName['lane-green']?.toFixed(1)} m²`);
+  assert.ok(byName['lane-gold'] > 600, `gold ${byName['lane-gold']?.toFixed(1)} m²`);
   // the street repairs' lines cover what the game's own mesh covers in the slice's squares (index.js paintMesh, as main.js makes it)
   const core = createDriveCore(slice);
   const repairs = addStreetRepairs({ add() {} }, { world: core.world, roads: slice.roads, routeCurbs: core.curbs, camera: null });

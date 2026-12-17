@@ -3930,7 +3930,11 @@ test("the road paint is still worn by road-paint.js's film as markings.js and ci
     'return f(f(f(0.65) * paintNoise(f(x / f(2.3)), f(z / f(2.3)))) + f(f(0.35) * paintNoise(f(f(x / f(9.1)) + 7), f(f(z / f(9.1)) + 7))));',
     'return Math.min(0.93, Math.max(0.02, wear + (paintVar(x, z) - 0.5) * 2 * spread));',
   ]) assert.ok(tool.includes(line), `capture-road-paint.mjs: ${line}`);
-  assert.ok(exporter.includes("const mat = paintMaterial(rgb[0] > rgb[2] * 2 ? 'lane-gold' : 'lane-white', rgb, 'stripes');"), 'export-scene.mjs: the stripes worn');
+  for (const line of [
+    "if (rgb[0] > rgb[2] * 2 && rgb[0] > rgb[1]) return 'lane-gold';",
+    "const worn = wornPaintPart(positions, indices, PAINT_WEAR.stripes);",
+    "return { material: paintMaterial(id, rgb, 'stripes'), ...worn.part };",
+  ]) assert.ok(exporter.includes(line), `export-scene.mjs: the stripes worn: ${line}`);
   assert.ok(exporter.includes("const mat = paintMaterial('road-paint', mean, 'junctions');"), 'export-scene.mjs: the bars worn');
 });
 
@@ -4134,7 +4138,36 @@ test("the green bike lanes are still wear.mjs greenLaneMaterial over index.js gr
     "export const GREEN_MATERIAL = 'fc:bike-lane-green-worn';",
   ]) assert.ok(bake.includes(line), `green-lane.mjs: ${line}`);
   assert.ok(tool.includes('repairs: Object.freeze({ wear: 0.18, spread: 0.22, opacity: 0.94, cellM: 1 }),'), "capture-road-paint.mjs: paintMesh's wear");
-  assert.ok(exporter.includes("list.push({ material: paintMaterial(`repair-paint-${kind}`, rgb, 'repairs'), ...worn.part });"), 'the exporter wears the lines as PAINT_WEAR.repairs');
-  assert.ok(capture.includes("if (/^Street repairs/.test(top) && /^fc:(bike-lane-green-worn|lane-paint)$/.test(o.material?.name ?? '')) return false;"), 'the scenery capture leaves the green and the lines out');
-  assert.ok(index.includes("group.name = 'Street repairs (Embarcadero bike lane, Pier 35 crosswalk, flush rails, Pier 5 hedge, road wear)';"), 'the group the capture knows them by');
+  assert.ok(exporter.includes("const worn = wornPaintPart(positions, indices, PAINT_WEAR.repairs);"), 'the exporter wears the lines as PAINT_WEAR.repairs');
+  assert.ok(exporter.includes("if (worn.part.indices.length) list.push({ material: paintMaterial(id, rgb, 'repairs'), ...worn.part });"), 'the exporter wears the lines as PAINT_WEAR.repairs');
+  assert.ok(capture.includes("if (/^fc:(bike-lane-green-worn|lane-paint)$/.test(o.material?.name ?? '')) return false;"), 'the scenery capture leaves the green and the lines out');
+});
+
+test("the rest of the game's lane paint is still worn as the route's stripes, by the modules gameLanePaint runs, and the capture still leaves it all out", () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const markings = read('waterfront/markings.js'), fixes = read('waterfront/street-fixes/index.js'), marina = read('waterfront/marina-boulevard/index.js');
+  const exporter = read('visionos/tools/export-scene.mjs'), capture = read('visionos/tools/capture-scenery.mjs');
+  // (every fc:lane-paint in the game: four makers, each worn as PAINT_WEAR.stripes; a fifth would be
+  // paint the exporter does not make, and the capture would drop it unseen)
+  const makers = ['waterfront/markings.js', 'waterfront/street-repairs/index.js', 'waterfront/marina-boulevard/index.js', 'waterfront/street-fixes/index.js'];
+  const all = [markings, read('waterfront/street-repairs/index.js'), marina, fixes];
+  all.forEach((src, k) => assert.equal((src.match(/name: ?'fc:lane-paint'/g) ?? []).length, 1, `${makers[k]}: one lane paint`));
+  for (const [src, where] of [[fixes, 'street-fixes'], [marina, 'marina-boulevard']]) {
+    const at = src.indexOf("name: 'fc:lane-paint'"), tail = src.slice(at, at + 400).replace(/0\./g, '.');
+    assert.ok(tail.includes('transparent: true, opacity: .92,'), `${where}: the stripes' opacity`);
+    assert.ok(tail.includes('roughness: .7, metalness: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), { centred: true, wear: .2, spread: .22 });'), `${where}: the stripes' wear`);
+  }
+  assert.ok(markings.includes("mesh.name='Neighborhood lane markings';scene.add(mesh);active.set(id,mesh);"), 'markings.js: the side streets\' cells');
+  assert.ok(markings.includes('const size=250, cells=new Map(), active=new Map(), material=paintMaterial();'), 'markings.js: the side streets worn as the route');
+  assert.ok(fixes.includes("const bike = paintMesh(bikeLaneStripes(kerb), drawn, CURB_BASE_LIFT - 0.012, 'The Embarcadero bike lane at 1800 Montgomery');"), 'street-fixes: the bike lane');
+  assert.ok(fixes.includes("const crossing = paintMesh(paint, road, PIER39_CROSSING.lift, 'Pier 39 crossing and lane lines');"), 'street-fixes: the Pier 39 crossing');
+  assert.ok(marina.includes("mesh.name = 'Marina Boulevard lane paint'; mesh.receiveShadow = true;"), 'marina-boulevard: its paint');
+  for (const line of [
+    "for (const name of ['Neighborhood lane markings', 'The Embarcadero bike lane at 1800 Montgomery', 'Pier 39 crossing and lane lines', 'Marina Boulevard lane paint'])",
+    "for (let s = 0; s <= slice.drive.to; s += 100) { const p = core.route.at(s, 0); update({ x: p.x, z: p.z }); }",
+    "const fixes = addStreetFixes(new Group(), { world: core.world, roads: slice.roads, routeCurbs: core.curbs, stream: makeSideCurbs(slice, core.world, core.route), footSurfaces: null, forecourt: core.forecourt });",
+    "createMarinaBoulevard(marina, core.world, { quality: 'low' });",
+    "for (const mesh of others) paintByLook(mesh.geometry, laneLook, looks, near);",
+  ]) assert.ok(exporter.includes(line), `export-scene.mjs: ${line}`);
+  assert.ok(capture.includes("if (/^fc:(bike-lane-green-worn|lane-paint)$/.test(o.material?.name ?? '')) return false;"), 'the scenery capture leaves every worn paint out');
 });

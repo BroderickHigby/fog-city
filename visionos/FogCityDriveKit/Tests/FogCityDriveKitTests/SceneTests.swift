@@ -354,9 +354,9 @@ final class SceneTests: XCTestCase {
         let colour = file.imageData(colourIndex), opacity = file.imageData(opacityIndex)
         XCTAssertEqual(colour[colour.startIndex + 25], 2)
         XCTAssertEqual(opacity[opacity.startIndex + 25], 0)
-        // (and the road paint's five and the green bike lane, below) every other material that blends keeps one opacity for all of it
+        // (and the road paint's six and the green bike lane, below) every other material that blends keeps one opacity for all of it
         XCTAssertEqual(file.header.materials.filter { $0.opacityTex != nil }.map(\.name).sorted(),
-                       ["bike-lane-green", "lane-gold", "lane-white", "repair-paint-red", "repair-paint-white", "road-paint",
+                       ["bike-lane-green", "lane-gold", "lane-green", "lane-white", "repair-paint-red", "repair-paint-white", "road-paint",
                         "road-wear-drain", "road-wear-manhole", "road-wear-plain"])
     }
 
@@ -398,14 +398,15 @@ final class SceneTests: XCTestCase {
     }
 
     /// The game's worn road paint (capture-road-paint.mjs, export-scene.mjs wornPaintPart): the lane
-    /// stripes, see-through at .92 as markings.js paints them, and the junctions' bars, over the
+    /// stripes (white, gold and the 1800 Montgomery bike lane's green), see-through at .92 as
+    /// markings.js and the game's other lane paint paint them, and the junctions' bars, over the
     /// paint film's colour, its levels' opacity atlas (grey), its relief and its finish, one set of
     /// pictures for all three; every part that wears them carries tangents for the relief.
     func testTheRoadPaintIsWornOverTheGamesFilm() throws {
         let city = try manifest().city
         let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(city.file))
-        let paints = file.header.materials.enumerated().filter { ["road-paint", "lane-white", "lane-gold"].contains($0.element.name) }
-        XCTAssertEqual(paints.map(\.element.name), ["road-paint", "lane-white", "lane-gold"])
+        let paints = file.header.materials.enumerated().filter { ["road-paint", "lane-white", "lane-gold", "lane-green"].contains($0.element.name) }
+        XCTAssertEqual(paints.map(\.element.name), ["road-paint", "lane-white", "lane-gold", "lane-green"])
         guard let first = paints.first?.element else { return }
         for (_, m) in paints {
             XCTAssertEqual(m.alpha, "blend", m.name)

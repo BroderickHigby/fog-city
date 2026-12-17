@@ -50,7 +50,7 @@ test("junctions carry the web game's asphalt patch, crosswalks and stop bars; th
       assert.ok(f[0] * N[a] + f[1] * N[a + 1] + f[2] * N[a + 2] >= 0, 'kerb face wound against its normal');
     }
   }
-  assert.deepEqual(materialsOf(layer('lanes')), ['lane-gold', 'lane-white']);
+  assert.deepEqual(materialsOf(layer('lanes')), ['lane-gold', 'lane-green', 'lane-white']);
   const slice = JSON.parse(sliceText);
   for (const id of ['n24572000', 'n24570000']) assert.ok(slice.markings.junctions.some((j) => j.id === id), `${id} (Washington St, Broadway) corrected junction`);
 });

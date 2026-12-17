@@ -189,10 +189,10 @@ function pageCapture({ station, reach }) {
     // bike-share stations: the far model (*_lod1.glb, a third of the triangles; waterfront/bike-share-layer.js)
     if (top === 'bike-share') return /_lod1/.test(names.join('/') + '/' + o.name);
     if (top === 'streetcars') return /^streetcar-(track|overhead)/.test(names[1] ?? '');
-    // (the street repairs' green bike lanes and worn lines, wear.mjs greenLaneMaterial and road-paint.js
-    // wearPaint: a captured colour cannot carry their wear; export-scene makes them from the game's own
-    // meshes and bakes it, green-lane.mjs and capture-road-paint.mjs)
-    if (/^Street repairs/.test(top) && /^fc:(bike-lane-green-worn|lane-paint)$/.test(o.material?.name ?? '')) return false;
+    // (the game's worn paint, road-paint.js wearPaint and the street repairs' wear.mjs greenLaneMaterial:
+    // a captured colour cannot carry its wear; export-scene makes every such mesh from the game's own
+    // modules and wears it, capture-road-paint.mjs and green-lane.mjs)
+    if (/^fc:(bike-lane-green-worn|lane-paint)$/.test(o.material?.name ?? '')) return false;
     if (top === 'waterfront-city') {
       const sub = names[1] ?? '';
       if (EXCLUDE_CITY.test(sub)) return false;
