@@ -160,7 +160,10 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   RB handbrake, kickdown on the stick click, eased digital steering). A drift guard test fails
   if `main.js` changes that mapping without this core.
 - **Preferences.** Bay FM uses the web game's keys and values (`bayFmOn`, `bayFmVoice`,
-  `bayFmHost`, `"1"`/`"0"`, music off by default, voice on).
+  `bayFmHost`, `"1"`/`"0"`, the host's voice on). The music, until the player chooses, is on for
+  the opening race and off for a drive or a shift, as the game's first start has it
+  (`menu-starts/grid.js` `musicByDefault: opening`: a page with no start of its own opens on the
+  opening race's grid).
 
 Only rendering, head tracking, comfort and native input live in Swift.
 

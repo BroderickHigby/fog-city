@@ -60,7 +60,15 @@ final class AppModel {
 
     var controlMode: ControlMode
     var comfort: ComfortSettings
-    var bayFmOn: Bool
+    /// Bay FM's music as the player chose it; nil until they choose (radio.js
+    /// `remembered('bayFmOn', musicByDefault)`).
+    var musicChosen: Bool? = nil
+    /// Bay FM's music: as chosen, else as the game's first start has it, on for the opening race
+    /// (menu-starts/grid.js `musicByDefault: opening`) and off for a drive or a shift.
+    var bayFmOn: Bool {
+        get { musicChosen ?? (choice == .race) }
+        set { musicChosen = newValue }
+    }
     var bayFmVoice: Bool
     var bayFmHost: String
 
@@ -69,7 +77,7 @@ final class AppModel {
         let d = UserDefaults.standard
         d.set(controlMode.rawValue, forKey: Keys.controls)
         if let data = try? JSONEncoder().encode(comfort) { d.set(data, forKey: Keys.comfort) }
-        d.set(bayFmOn ? "1" : "0", forKey: Keys.music)
+        if let musicChosen { d.set(musicChosen ? "1" : "0", forKey: Keys.music) }
         d.set(bayFmVoice ? "1" : "0", forKey: Keys.voice)
         d.set(bayFmHost, forKey: Keys.host)
         d.set(raceOn ? "1" : "0", forKey: Keys.race)
@@ -199,8 +207,8 @@ final class AppModel {
         credits = slice?.credits
         controlMode = ControlMode(rawValue: d.string(forKey: Keys.controls) ?? "") ?? .assisted
         comfort = (d.data(forKey: Keys.comfort)).flatMap { try? JSONDecoder().decode(ComfortSettings.self, from: $0) } ?? ComfortSettings()
-        // radio.js: music off unless chosen, the host's voice on, host A by default
-        bayFmOn = d.string(forKey: Keys.music) == "1"
+        // radio.js: the music as chosen (else by the start, above), the host's voice on, host A by default
+        musicChosen = d.string(forKey: Keys.music).map { $0 == "1" }
         bayFmVoice = (d.string(forKey: Keys.voice) ?? "1") == "1"
         bayFmHost = d.string(forKey: Keys.host) ?? "a"
         choice = (d.string(forKey: Keys.race) ?? "1") == "1" ? .race : d.string(forKey: Keys.shift) == "1" ? .shift : .sightseeing
