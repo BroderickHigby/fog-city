@@ -630,8 +630,9 @@ final class RaceTests: XCTestCase {
             first = out.hud?.race?.hint
         }
         XCTAssertEqual(first, "Grab the NOS · tap Boost", "look and pinch: the panel's Boost button")
-        XCTAssertEqual(stored, [record + " {\"approached\":true,\"used\":false}"])
-        XCTAssertEqual(loop.kept, [record: "{\"approached\":true,\"used\":false}"])
+        // (the hint's own record: Bay FM's host keeps its place in the guide on the device too, once it has told one)
+        XCTAssertEqual(stored.filter { $0.hasPrefix(record + " ") }, [record + " {\"approached\":true,\"used\":false}"])
+        XCTAssertEqual(loop.kept[record], "{\"approached\":true,\"used\":false}")
         XCTAssertEqual(launches, 0, "assisted driving's pace is automatic gas: no wheelspin at the start")
         // a keyboard, then a controller: the hint names the control last used
         func hint(after change: (inout DriveLoop.Inputs) -> Void) -> String? {
@@ -665,7 +666,7 @@ final class RaceTests: XCTestCase {
         for _ in 0..<Int(20.0 / Self.display) {
             let out = again.update(dt: Self.display, inputs: inputs)
             if let h = out.hud?.race?.hint { hints.insert(h) }
-            XCTAssertFalse(out.events.contains { $0.type == "store" })
+            XCTAssertFalse(out.events.contains { $0.type == "store" && $0.key == record })
         }
         XCTAssertTrue(hints.isEmpty, "shown in the first race only: \(hints)")
         XCTAssertGreaterThan(again.core.frame[.best], 400, "past the first row of bottles")
@@ -674,7 +675,7 @@ final class RaceTests: XCTestCase {
         let fired = DriveLoop(core: try makeCore(), slice: slice, eye: Self.eye, plan: .race(rivals: 3, seed: 7))
         fired.autodrive = true
         for _ in 0..<Int(10.0 / Self.display) { _ = fired.update(dt: Self.display, inputs: DriveLoop.Inputs()) }
-        XCTAssertEqual(fired.kept, [record: "{\"approached\":false,\"used\":true}"])
+        XCTAssertEqual(fired.kept[record], "{\"approached\":false,\"used\":true}")
         // and a record that cannot be read is no record
         let core = try makeCore()
         try core.startRace(rivals: 1, seed: 1, kept: [record: "{broken"])
