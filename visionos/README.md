@@ -2051,13 +2051,42 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   stretch takes 9.1 to 9.2 ms with the animals and 8.6 to 9.0 ms without them. The artifact upload at the
   end failed on GitHub's side (ENOTFOUND). macos-15-intel and the Apple silicon jobs were
   cancelled without a runner.
+- Commit 7cb07bc (the race effects tests' sums; the drive step's crash reports), 04:09 to 05:00
+  UTC on Dec 17: macos-15-intel compiled the kit's tests and ran all 221 (4 skipped) with no
+  failure, the 9 `RaceFxTests` among them: under JavaScriptCore the reference race made the game's
+  effects as Node did (up to 428 puffs and 120 sparks, 292 marks laid, the flames on 236 ticks);
+  its release build posed the near bodies in 0.23 ms. On Apple silicon (macos-15) the kit's 221
+  tests passed (RealityKit's builds among them), the app built and its tests passed. The Node job
+  was stopped at its 20 min limit on a runner half as fast as usual (279 tests passed, none
+  failed; 9e0d915 gives it 40). The drive's new checks found the app gone by the first picture,
+  its last line at race time 0.7 s, and the cause outside it: the simulator's `backboardd`, the
+  process that draws every app's RealityKit content, crashed as the app went (a
+  `backboardd-….ips` report; the app's links to it were cut, `Connection interrupted`, and the
+  simulator's home screen started again). The step now also prints that report, the memory of
+  the app and backboardd every 3 s from the load, and, when the app stops, drives again without
+  the race's effects and the tyres' marks, and then with a lighter city. The JIT-off timings on
+  that Mac were taken beside the running simulator and are left out (each 1.5 to 3 times the
+  Intel Mac's); the step now shuts the simulator down first.
+- Commit 3dd9603 (the race's own effects), 03:42 to 04:09 UTC on Dec 17: the Node job passed. The
+  kit's tests did not compile on any Mac: Swift could not type-check one sum of six array literals
+  in `RaceFxTests` "in reasonable time" (7cb07bc builds it a part at a time). The kit and every app
+  source, `RaceFxView` with its `LowLevelMesh`es among them, type-checked against the visionOS 26.2
+  SDK; on Apple silicon (macos-15) the app built for the simulator in under two minutes and its
+  tests passed (the simulator's race tick 1.25 ms median with the JIT on). The unattended app was
+  gone again between race time 2.7 s and 5.7 s, in both launches.
 - Commit 9ff803d (the fare run round a shift), 02:52 to 03:20 UTC on Dec 17: the Node job
   passed. Both Intel Macs compiled it first time and ran the kit's 212 tests (4 skipped) with no
   failure, `FareTests` with the run's cues, words and pays among them; the type-check passed on
   both SDKs (visionOS 26.5 and 26.2). Under JavaScriptCore a shift's tick took 3.78 / 3.80 ms
   median and a race's with three rivals 2.28 / 2.12 ms (the JIT on); the unattended race came
   first of four in 1:54.7. macos-15 (Apple silicon) was handed over for the third time: the kit's
-  tests passed, the app built and its tests passed on the simulator.
+  tests passed, the app built and its tests passed on the simulator. But the unattended app was
+  gone 3 to 6 s after Go in both of its launches (its last line `t 5 s, driving, route 71 m,
+  17.9 m/s`, race time 2.7 s; the later pictures show the visionOS home screen and `simctl
+  terminate` found nothing), with nothing in its own log; the run before it had raced 175 s. The
+  step only looked for the first lines, so it passed. 6f56d9f makes it check that the app is still
+  running after each picture, print its memory, its crash report and what the simulator logged of
+  its end, and fail when it stopped.
 - Commits 3ab4291 and e5f8fff (the game's reset prompt; the ghost's columns read by name),
   01:43 to 02:33 UTC on Dec 17: the Node job passed. Both Intel Macs compiled them first time
   and ran the kit's 212 tests (4 skipped) with no failure, `ResetPromptTests` among them; the

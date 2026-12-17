@@ -190,7 +190,8 @@ jobs:
       matrix:
         mac: [macos-26, macos-15]
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: 90
+    # (up to three launches of the drive when it stops: 17 Dec)
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
@@ -280,70 +281,76 @@ jobs:
         run: |
           APP=$(find "$RUNNER_TEMP/dd/Build/Products" -maxdepth 2 -name "FogCityVision.app" -path "*xrsimulator*" | head -1)
           xcrun simctl install "$UDID" "$APP"
+          touch "$RUNNER_TEMP/drive-start"
           # waits up to $3 seconds for a line in an app log
           wait_for() { for _ in $(seq 1 "$3"); do grep -q "$2" "$1" 2>/dev/null && return 0; sleep 1; done; echo "no \"$2\" after $3 s"; return 1; }
           shoot() { xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/$1.png" || true; }
-          xcrun simctl launch --stdout="$RUNNER_TEMP/app.out" --stderr="$RUNNER_TEMP/app.err" "$UDID" fun.fogcity.vision -autostart YES -autodrive YES
-          # the first picture once the city has loaded (30 s from launch caught the loading card on 16 Dec), two more as it drives
-          wait_for "$RUNNER_TEMP/app.err" "FogCityVision: loaded" 420 || true
-          # (17 Dec, 9ff803d: the app was gone within seconds of Go in both launches, with nothing in its
-          # log: say when it stops running, and print what the simulator kept of its end)
-          died=""
-          # (and what it holds: the simulator's app is a process of this Mac, and a VM of 7 GB can run short)
-          alive() {
-            if xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q fun.fogcity.vision; then echo "the app is running ($1)"; else echo "THE APP IS NOT RUNNING ($1)"; died="$1"; fi
-            ps -axo pid,rss,vsz,%cpu,etime,comm | awk 'NR == 1 || /FogCityVision.app\/FogCityVision$/' || true
-            memory_pressure 2>/dev/null | tail -1 || true
+          running() { xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q fun.fogcity.vision; }
+          # (17 Dec: from 9ff803d the app was gone within seconds of Go, with nothing in its own log; on
+          # 7cb07bc the simulator's backboardd, which draws every app's RealityKit content, crashed as it
+          # went. So: the app's and backboardd's memory every 3 s from the load, and the crash reports)
+          memory() {
+            echo "-- $1: $(running && echo "the app is running" || echo "THE APP IS NOT RUNNING"); $(memory_pressure 2>/dev/null | tail -1)"
+            ps -axo pid,rss,vsz,%cpu,etime,comm | awk '/FogCityVision.app\/FogCityVision$/ || /\/backboardd$/' | cut -c1-200 || true
           }
-          sleep 5; shoot drive-1; alive "drive-1"
-          sleep 10; alive "15 s after the load"
-          sleep 15; shoot drive-2; alive "drive-2"
-          sleep 25; shoot drive-3; alive "drive-3"
-          echo "---- app log ----"; cat "$RUNNER_TEMP/app.err" "$RUNNER_TEMP/app.out" | tail -60
-          echo "---- crash reports ----"
-          ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head -10
-          for f in $(ls -t ~/Library/Logs/DiagnosticReports/FogCityVision* 2>/dev/null | head -2); do
+          # drive <name> <launch options...>: launch, wait for the load, watch it 30 s, a picture, watch it once more
+          stopped=""
+          drive() {
+            local name=$1; shift
+            xcrun simctl terminate "$UDID" fun.fogcity.vision 2>/dev/null || true
+            xcrun simctl launch --stdout="$RUNNER_TEMP/$name.out" --stderr="$RUNNER_TEMP/$name.err" "$UDID" fun.fogcity.vision -autostart YES -autodrive YES "$@"
+            wait_for "$RUNNER_TEMP/$name.err" "FogCityVision: loaded" 420 || true
+            for i in $(seq 1 10); do sleep 3; memory "$name, $((i * 3)) s after the load"; done
+            shoot "$name"
+            sleep 20; memory "$name, after its picture"
+            if running; then echo "==== $name ($*): THE APP RAN ON"; else echo "==== $name ($*): THE APP STOPPED"; stopped="$stopped $name"; fi
+            echo "---- $name's own log ----"; cat "$RUNNER_TEMP/$name.err" "$RUNNER_TEMP/$name.out" | grep -E "sky|loaded|t [0-9]+ s" | tail -12 | cut -c1-700 || true
+          }
+          drive drive
+          # (should it stop: the same drive without the race's effects and the tyres' marks, the two
+          # parts drawn as LowLevelMesh; then a lighter city, to tell a part from the load as a whole)
+          if [ -n "$stopped" ]; then
+            drive bare -raceFx NO -tyreMarks NO
+            drive light -raceFx NO -tyreMarks NO -fans NO -nearCars NO -kerbWhole NO -publicArt NO -boats NO -airTaxis NO -animals NO -nearPeople NO -traffic NO
+          else
+            # once more with the sky's dome 900 m round: tells the sky's coming late from the dome's size
+            drive sky-900 -skyRadius 900
+          fi
+          echo "---- crash reports since the drive began ----"
+          ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head -12
+          for f in $(find ~/Library/Logs/DiagnosticReports -name '*.ips' -newer "$RUNNER_TEMP/drive-start" 2>/dev/null | head -4); do
             echo "== $f"
             python3 - "$f" <<'PY' || head -c 8000 "$f"
           import json, sys
           text = open(sys.argv[1]).read()
           head, _, body = text.partition('\n')
+          print(head[:600])
           report = json.loads(body)
-          print(json.dumps({k: report.get(k) for k in ('exception', 'termination', 'asi', 'faultingThread', 'vmRegionInfo', 'lastExceptionBacktrace')}, indent=1)[:6000])
+          print(json.dumps({k: report.get(k) for k in ('procName', 'exception', 'termination', 'asi', 'faultingThread', 'vmRegionInfo', 'ktriageinfo', 'lastExceptionBacktrace')}, indent=1)[:6000])
           images = report.get('usedImages', [])
           threads = report.get('threads', [])
           crashed = next((t for t in threads if t.get('triggered')), threads[0] if threads else None)
           if crashed:
               print('thread', crashed.get('name') or crashed.get('queue') or '')
-              for fr in crashed.get('frames', [])[:40]:
+              for fr in crashed.get('frames', [])[:48]:
                   i = fr.get('imageIndex', -1)
                   image = images[i].get('name', '?') if 0 <= i < len(images) else '?'
                   print('  %s %s +%s %s:%s' % (image, fr.get('symbol', '?'), fr.get('symbolLocation', fr.get('imageOffset')), fr.get('sourceFile', ''), fr.get('sourceLine', '')))
           PY
           done
-          echo "---- the app's errors and faults in the simulator's log ----"
-          xcrun simctl spawn "$UDID" log show --last 15m --style compact --predicate 'process == "FogCityVision" AND (messageType == fault OR messageType == error)' 2>/dev/null | tail -80 || true
-          echo "---- what the simulator's other processes said of the app (its end: a signal, a limit, a watchdog) ----"
-          xcrun simctl spawn "$UDID" log show --last 15m --style compact --predicate 'process != "FogCityVision" AND eventMessage CONTAINS[c] "fogcity"' 2>/dev/null | grep -v -i "screenshot" | tail -60 | cut -c1-400 || true
-          # once more with the sky's dome 900 m round instead of 9 km: the 16 Dec pictures drew no sky,
-          # and this tells whether the far dome is cut off by the view's far limit (README, the sky)
-          xcrun simctl terminate "$UDID" fun.fogcity.vision || true
-          xcrun simctl launch --stdout="$RUNNER_TEMP/app-sky.out" --stderr="$RUNNER_TEMP/app-sky.err" "$UDID" fun.fogcity.vision -autostart YES -autodrive YES -skyRadius 900
-          wait_for "$RUNNER_TEMP/app-sky.err" "FogCityVision: loaded" 420 || true
-          sleep 5; shoot sky-900
-          # (17 Dec: drive-1 and sky-900, 5 s after the load, drew no sky; drive-3 drew it whole. A later
-          # picture of the near dome says whether it comes in with time rather than with the dome's size)
-          sleep 50; shoot sky-900-late
-          grep -h "FogCityVision: sky" "$RUNNER_TEMP/app.err" "$RUNNER_TEMP/app-sky.err" || true
-          for shot in drive-1 drive-2 drive-3 sky-900 sky-900-late; do
+          echo "---- backboardd's faults and errors in the simulator's log ----"
+          xcrun simctl spawn "$UDID" log show --last 30m --style compact --predicate 'process == "backboardd" AND (messageType == fault OR messageType == error)' 2>/dev/null | tail -60 | cut -c1-400 || true
+          echo "---- the app's faults in the simulator's log ----"
+          xcrun simctl spawn "$UDID" log show --last 30m --style compact --predicate 'process == "FogCityVision" AND messageType == fault' 2>/dev/null | tail -40 | cut -c1-400 || true
+          for shot in drive bare light sky-900; do
             if [ -f "$RUNNER_TEMP/$shot.png" ]; then
               sips -Z 480 -s format jpeg -s formatOptions 70 "$RUNNER_TEMP/$shot.png" --out "$RUNNER_TEMP/$shot.jpg" >/dev/null
               echo "---- BEGIN $shot.jpg base64 ----"; base64 -i "$RUNNER_TEMP/$shot.jpg"; echo "---- END $shot.jpg ----"
             fi
           done
-          grep -q "FogCityVision: loaded" "$RUNNER_TEMP/app.err"
-          grep -q "FogCityVision: t .*driving" "$RUNNER_TEMP/app.err"
-          if [ -n "$died" ]; then echo "the app stopped by $died"; exit 1; fi
+          grep -q "FogCityVision: loaded" "$RUNNER_TEMP/drive.err"
+          grep -q "FogCityVision: t .*driving" "$RUNNER_TEMP/drive.err"
+          if [ -n "$stopped" ]; then echo "the app stopped in:$stopped"; exit 1; fi
       - name: Tick timing with JavaScriptCore's JIT off on Apple silicon (nearer the headset than the Intel Macs)
         # (after the drive, so it never delays it; the headset runs JSC without its JIT in apps, and
         # the Intel VMs' figures vary 1.5 to 2 times run to run)
@@ -351,7 +358,10 @@ jobs:
         timeout-minutes: 20
         env:
           JSC_useJIT: "false"
-        run: swift test --package-path visionos/FogCityDriveKit --filter "DriveCoreTests/testATickFitsWellInsideAFrame|RaceTests/testARaceTickTiming|TrafficTests/testATickAmongTrafficTiming|PeopleTests/testATickAmongPeopleTiming|FareTests/testABookingTiming|StreetcarTests/testATickAsTheStreetcarsPassTiming|FanTests/testARaceTickWithTheFansTiming|RunnerTests/testATickDoesNotHoldTheThreadThatDraws" 2>&1 | grep -E "JSC tick|JSC race tick|JSC shift tick|streetcars pass|drawing thread|passed|failed|error:" || true
+        # (the simulator shut down first: on 17 Dec, timed beside it, every tick took 1.5 to 3 times the Intel Macs')
+        run: |
+          xcrun simctl shutdown all || true
+          swift test --package-path visionos/FogCityDriveKit --filter "DriveCoreTests/testATickFitsWellInsideAFrame|RaceTests/testARaceTickTiming|TrafficTests/testATickAmongTrafficTiming|PeopleTests/testATickAmongPeopleTiming|FareTests/testABookingTiming|StreetcarTests/testATickAsTheStreetcarsPassTiming|FanTests/testARaceTickWithTheFansTiming|RunnerTests/testATickDoesNotHoldTheThreadThatDraws" 2>&1 | grep -E "JSC tick|JSC race tick|JSC shift tick|streetcars pass|drawing thread|passed|failed|error:" || true
       - if: always()
         uses: actions/upload-artifact@v6
         with:
