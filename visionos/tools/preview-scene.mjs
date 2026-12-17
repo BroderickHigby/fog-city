@@ -87,7 +87,7 @@ async function loadFCM(name) {
     t.needsUpdate = true; return t;
   };
   // (an unlit material is three's MeshBasicMaterial, as the game's own waypoints and banner are)
-  const mats = head.materials.map((m) => m.unlit ? new T.MeshBasicMaterial({
+  const mats = head.materials.map((m) => Object.assign(m.unlit ? new T.MeshBasicMaterial({
     color: new T.Color().setRGB(m.base[0], m.base[1], m.base[2], T.LinearSRGBColorSpace), opacity: m.base[3] ?? 1, map: tex(m.baseTex, true),
     transparent: m.alpha === 'blend', depthWrite: m.alpha !== 'blend', side: m.doubleSided ? T.DoubleSide : T.FrontSide, toneMapped: false, fog: false,
   }) : new T.MeshStandardMaterial({
@@ -97,7 +97,7 @@ async function loadFCM(name) {
     roughnessMap: tex(m.roughnessTex ?? m.mrTex, false), metalnessMap: tex(m.mrTex, false), normalMap: tex(m.normalTex, false), aoMap: tex(m.occlusionTex, false),
     emissive: new T.Color().setRGB(...(m.emissive ?? [0, 0, 0]), T.LinearSRGBColorSpace), emissiveMap: tex(m.emissiveTex, true, m.filter === 'nearest'),
     side: m.doubleSided ? T.DoubleSide : T.FrontSide,
-  }));
+  }), { name: m.name ?? "" }));
   const objects = head.nodes.map((n) => {
     const g = new T.Group(); g.name = n.name; g.matrixAutoUpdate = false; g.matrix.fromArray(n.matrix);
     for (const p of n.parts) {
@@ -233,6 +233,13 @@ if (cells.length && scene.race?.cell?.glow) {
   }
 }
 renderer.render(world, camera);
+// (--probe=px,py;px,py: what each pixel shows, its material and the world point, in the log)
+for (const spot of ${JSON.stringify(args.find((a) => a.startsWith('--probe='))?.slice(8) ?? '')}.split(';').filter(Boolean)) {
+  const [px, py] = spot.split(',').map(Number), ray = new T.Raycaster();
+  ray.setFromCamera(new T.Vector2(px / 640 - 1, 1 - py / 400), camera);
+  const hits = ray.intersectObjects(world.children, true).slice(0, 3);
+  console.log('probe ' + px + ',' + py + ': ' + hits.map((h) => (h.object.material?.name || '?') + ' [' + (h.object.parent?.name ?? '') + '] at ' + h.point.toArray().map((v) => v.toFixed(2)).join(',') + ' facing ' + h.face?.normal.toArray().map((v) => v.toFixed(2)).join(',')).join(' | '));
+}
 window.__done = true;
 </script></body></html>`;
 
@@ -255,4 +262,4 @@ await tab.waitForFunction(() => window.__done === true, null, { timeout: 240000 
 await tab.screenshot({ path: out });
 await browser.close();
 server.close();
-console.log(`preview at route metre ${frame[21].toFixed(0)}: ${out}`);
+console.log(`preview at route metre ${frame[21].toFixed(0)} (cab at x ${pose.x.toFixed(1)}, z ${pose.z.toFixed(1)}, heading ${(pose.heading * 180 / Math.PI).toFixed(1)}°): ${out}`);
