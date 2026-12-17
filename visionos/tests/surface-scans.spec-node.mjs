@@ -290,11 +290,22 @@ test("the route's and the side streets' sidewalks are drawn in the pour, along e
   assert.equal(scene.city.sidewalks.deckSrgb, '#b8ac9a');
   assert.deepEqual(scene.city.sidewalks.finishes, { 0: 4159, '-3': 537 }, "the route's strips: the ordinary walk and Marina Blvd's");
   assert.equal(scene.city.sidewalks.forecourtStrips, 82, "the Ferry Building forecourt's strips (the game's ferry paving)");
-  assert.deepEqual(scene.sideCurbs.sidewalk.finishes, { 0: 14855, '-1': 44, '-4': 9 }, "the side streets': Market St's brick and Howard St's setts are drawn as the deck here");
-  for (const [file, ids, record_] of [[readFCMesh(cityBytes), ['deck', 'face', 'ferry', 'marina'], scene.city.sidewalks], [readFCMesh(sideBytes), ['deck', 'face'], scene.sideCurbs.sidewalk]]) {
+  assert.deepEqual(scene.sideCurbs.sidewalk.finishes, { 0: 14855, '-1': 44, '-4': 9 }, "the side streets': Market St's brick (the game's paver), Howard St's setts (drawn as the deck here)");
+  // (Market St's brick: the game's own paver picture as its record names it, the relief at half its size)
+  const brick = sidewalk.brick;
+  assert.deepEqual([brick.file, brick.part, brick.sizeM, brick.tint, brick.roughness, brick.kerbBandM, brick.width, brick.normalEvery], ['waterfront/pier39/plaza-pavers.webp', -1, 3.2, [0.94, 0.72, 0.62], 0.93, 0.22, 2048, 2]);
+  assert.equal(scene.sideCurbs.sidewalk.brick, brick.file);
+  for (const [file, ids, record_] of [[readFCMesh(cityBytes), ['deck', 'face', 'ferry', 'marina'], scene.city.sidewalks], [readFCMesh(sideBytes), ['brick', 'deck', 'face'], scene.sideCurbs.sidewalk]]) {
+    const hasBrick = ids.includes('brick');
     const mats = file.header.materials.map((m, i) => ({ m, i })).filter(({ m }) => m.sidewalk);
     assert.deepEqual(mats.map(({ m }) => m.sidewalk).sort(), ids);
     for (const { m } of mats) {
+      if (m.sidewalk === 'brick') {
+        assert.equal(sha(file.image(m.baseTex)), sha(files.get('sidewalk/brick-colour')), 'the paver picture');
+        assert.equal(sha(file.image(m.normalTex)), sha(files.get('sidewalk/brick-normal')), "the paver's relief");
+        assert.deepEqual([...m.base, m.roughness, m.metallic], [...brick.tint, 1, 0.93, 0], 'the brick: the paver times concrete.js\'s dry tint');
+        continue;
+      }
       const id = m.sidewalk === 'face' ? 'deck' : m.sidewalk, scale = m.sidewalk === 'face' ? 0.9 : 1;
       assert.equal(sha(file.image(m.baseTex)), sha(files.get(`sidewalk/${id}-colour`)), `${m.name} colour picture`);
       if (m.sidewalk === 'face') assert.equal(m.normalTex ?? null, null, 'no relief on the faces');
@@ -304,19 +315,29 @@ test("the route's and the side streets' sidewalks are drawn in the pour, along e
     }
     for (const id of Object.keys(record_.pictures)) assert.equal(record_.pictures[id], sidewalk.files[id].sha256);
     const byIndex = new Map(mats.map(({ m, i }) => [i, m]));
-    let tops = 0, faces = 0;
+    let tops = 0, faces = 0, band = 0;
     const stretch = [], turned = [], byKind = {};
     for (const node of file.header.nodes) for (const p of node.parts) {
       const m = byIndex.get(p.material);
       if (!m) continue;
-      const w = sidewalk.windows[m.sidewalk === 'face' ? 'deck' : m.sidewalk], [y0, y1] = w.across, span = w.slabM[0] * w.slabs;
+      const isBrick = m.sidewalk === 'brick';
+      const w = isBrick ? { across: [0, 1], slabM: [brick.sizeM], slabs: 1 } : sidewalk.windows[m.sidewalk === 'face' ? 'deck' : m.sidewalk], [y0, y1] = w.across, span = w.slabM[0] * w.slabs;
       const { positions: P, normals: N, uvs: U, tangents: T, indices: I } = file.part(p);
-      // v: the kerb line or the strip's back edge (a face's held to the deck window's 2.35 m)
-      const edges = m.sidewalk === 'marina' ? [0, 6.25] : [0, 2.35];
-      for (let v = 0; v < U.length / 2; v++) {
-        const y = -U[v * 2 + 1] * (y1 - y0) + y0;
-        assert.ok(edges.some((e) => Math.abs(y - e) < 1e-3), `${node.name} ${m.name}: v at ${y} m across`);
-        assert.ok(U[v * 2] >= -1e-6 && U[v * 2] < 1.2, `${node.name}: u within the segment's first repeat`);
+      if (isBrick) {
+        // the brick in world metres, (x, -z) over the paver's 3.2 m, as concrete.js reads it
+        for (let v = 0; v < U.length / 2; v++) {
+          assert.ok(Math.abs(U[v * 2] - P[v * 3] / brick.sizeM) < 1e-4 && Math.abs(U[v * 2 + 1] + P[v * 3 + 2] / brick.sizeM) < 1e-4, `${node.name}: the brick at (x, -z) / 3.2 m`);
+        }
+      } else {
+        // v: the kerb line or the strip's back edge (a face's held to the deck window's 2.35 m), or
+        // where a brick strip's pour gives way to its brick
+        const edges = m.sidewalk === 'marina' ? [0, 6.25] : m.sidewalk === 'deck' && hasBrick ? [0, brick.kerbBandM, 2.35] : [0, 2.35];
+        for (let v = 0; v < U.length / 2; v++) {
+          const y = -U[v * 2 + 1] * (y1 - y0) + y0;
+          assert.ok(edges.some((e) => Math.abs(y - e) < 1e-3), `${node.name} ${m.name}: v at ${y} m across`);
+          if (m.sidewalk === 'deck' && Math.abs(y - brick.kerbBandM) < 1e-3) band++;
+          assert.ok(U[v * 2] >= -1e-6 && U[v * 2] < 1.2, `${node.name}: u within the segment's first repeat`);
+        }
       }
       for (let i = 0; i < I.length; i += 3) {
         const [a, b, c] = [I[i], I[i + 1], I[i + 2]];
@@ -330,7 +351,7 @@ test("the route's and the side streets' sidewalks are drawn in the pour, along e
         // a metre along a strip is 1 / span of u: u is the kerb point's `s`, the street's own metres
         // (as the game's `slab.x`: on a bend the strip's edge runs a little longer or shorter)
         const dPdu = [0, 1, 2].map((k) => (e1[k] * dv2 - e2[k] * dv1) / det);
-        stretch.push(Math.hypot(...dPdu) / span);
+        if (!isBrick) stretch.push(Math.hypot(...dPdu) / span);
         // RealityKit reads green along the normal crossed with the tangent: the uvs are a turn of the
         // strip, not a mirror, so that runs with the uvs' v and the tangent with their u
         const dPdv = [0, 1, 2].map((k) => (e2[k] * du1 - e1[k] * du2) / det);
@@ -344,6 +365,9 @@ test("the route's and the side streets' sidewalks are drawn in the pour, along e
     assert.ok(tops > 1000 && faces > 1000, `${tops} top triangles, ${faces} face triangles`);
     console.log(`# sidewalk top triangles by window: ${JSON.stringify(byKind)}`);
     assert.equal(byKind.ferry ?? 0, 2 * (record_.forecourtStrips ?? 0), "each forecourt strip's top in the forecourt's paving");
+    // (each of Market St's strips: its top past the kerb's 0.22 m in the brick, cut there from the pour)
+    assert.equal(byKind.brick ?? 0, hasBrick ? 2 * record_.finishes[-1] : 0, "each of Market St's strips' tops in the brick");
+    assert.equal(band, hasBrick ? 2 * record_.finishes[-1] : 0, 'the cut 0.22 m in from the kerb line at both ends of each brick strip');
     // (a strip folded on itself at a sharp bend, as the game's are, may lean its tangent off)
     assert.ok(turned.length <= tops * 3e-4, `${turned.length} of ${tops * 3} top corners read the normal picture turned: ${[...new Set(turned)].slice(0, 5)}`);
     stretch.sort((x, y) => x - y);

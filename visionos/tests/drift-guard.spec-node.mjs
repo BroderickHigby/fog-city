@@ -3797,6 +3797,23 @@ test("the sidewalks are still drawn in concrete.js's poured concrete, by roadsid
     'diffuseColor.rgb *= vec3(.92,.96,.99) * clamp(.98 + tone * .98 + wear * .36 - .13 * curb, .63, 1.28);',
     'hgHeight += tone * .0016;',
   ]) assert.ok(concrete.includes(line), `concrete.js: ${line}`);
+  // (Market St's brick walk: the paver picture, sRGB and repeating, in world metres past the kerb's
+  // 0.22 m, its colour the paver's own times the dry tint; capture-surface-scans.mjs SIDEWALK_BRICK)
+  for (const line of [
+    "const brick=new T.TextureLoader().load(new URL('./pier39/plaza-pavers.webp',import.meta.url).href);",
+    'brick.wrapS=brick.wrapT=T.RepeatWrapping;brick.colorSpace=T.SRGBColorSpace;brick.anisotropy=8;',
+  ]) assert.ok(roadside.includes(line), `roadside.js: ${line}`);
+  for (const line of [
+    'if (vHgPart > -1.5 && vHgPart < -.5 && vHgSlab.y > .22){',
+    'vec3 paver=texture2D(uSidewalkBrick,vHgLocal.xz/3.2).rgb;',
+    'diffuseColor.rgb=paver*vec3(.94,.72,.62)*mix(1.,.64,hgWet);',
+    'hgHeight=.004*dot(paver,vec3(.3,.59,.11));',
+    'hgRough=.93;',
+  ]) assert.ok(concrete.includes(line), `concrete.js: ${line}`);
+  // (the material's origin, which `vHgLocal` is measured from, lies whole repeats of the paver off the city's)
+  const origin = concrete.match(/export function createConcreteMaterial\(\{ origin = \[(-?\d+), 0, (-?\d+)\]/);
+  assert.ok(origin && [origin[1], origin[2]].every((v) => Number.isInteger(Number(v) / 3.2)), `concrete.js's origin ${origin?.slice(1)}`);
+  assert.ok(read('waterfront/city-surfaces/neighborhoods.mjs').includes("if(street==='Market St' && x > -2300 && x < -90) return -1;"), "neighborhoods.mjs: Market St's brick");
   // (forecourt.mjs: the strips the plaza fronts, their feet lowered to it and their tops the ferry paving)
   const forecourt = read('waterfront/street-fixes/forecourt.mjs');
   for (const line of [
@@ -3813,7 +3830,10 @@ test("the sidewalks are still drawn in concrete.js's poured concrete, by roadsid
     "const slabX = (seg, end) => seg[end].s ?? (seg[end].x * seg.dx + seg[end].z * seg.dz) / seg.len;",
     "face: { base: base(0.9), roughness: 0.9, metallic: 0, baseTex: pictures['deck-colour'], sidewalk: 'face' },",
     "segments.forEach((seg, i) => { if (ferry.has(seg)) for (const end of [0, 6]) finishFerryCurb(g.positions, slabs, partOf, i * 12 + end); });",
-    "const windows = look.record.windows, kinds = segments.map((seg) => (ferry.has(seg) ? 'ferry' : look.finishOf(seg) === -3 ? 'marina' : 'deck'));",
+    "if (ferry.has(seg)) return 'ferry';",
     'const parts = curbParts(segments, mats, look, new Set(core.forecourt?.strips ?? []));',
+    "return finish === -3 ? 'marina' : finish === brick.part && mats.brick !== undefined ? 'brick' : 'deck';",
+    'const t = brick.kerbBandM / seg.width, p2 = i * 12 + end + 2, p3 = p2 + 1;',
+    'const uvBrick = (v) => [pos[v * 3] / brick.sizeM, -pos[v * 3 + 2] / brick.sizeM];',
   ]) assert.ok(exporter.includes(line), `export-scene.mjs: ${line}`);
 });

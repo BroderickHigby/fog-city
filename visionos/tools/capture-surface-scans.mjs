@@ -26,8 +26,9 @@
 // The sidewalks and kerbs take neither: the game draws its strips (roadside.js createCurbView) in
 // harbor-grade/concrete.js's poured concrete, a shader with no picture but Marina Blvd's scan. Its
 // saw-cut slabs, joints, per-slab pours, cracks and grain are baked over windows that repeat along a
-// strip (SIDEWALKS, `sidewalkPictures`): the ordinary walk's, and Marina Blvd's wide walk with the
-// concrete scan scored into flags over it.
+// strip (SIDEWALKS, `sidewalkPictures`): the ordinary walk's, Marina Blvd's wide walk with the
+// concrete scan scored into flags over it, and the Ferry Building forecourt's. Market St's brick
+// walk is the game's own paver picture (SIDEWALK_BRICK, `brickPictures`: its bytes, and its relief).
 //
 // Each picture's rows run as the game uploads the scan (`createImageBitmap(..., { imageOrientation:
 // "flipY" })` with `flipY = false`: row 0 is v = 0, z = 0 metres), which is how the app's uvs, with
@@ -47,8 +48,8 @@ const root = new URL('../../', import.meta.url);
 export const SCANS_DIR = new URL('visionos/FogCityVision/Resources/SurfaceScans/', root);
 export const SCANS_FILE = new URL('surface-scans.json', SCANS_DIR);
 export const SCANS_FORMAT = 'fog-city-vision-surface-scans';
-/** 2: the sidewalks' poured concrete (`sidewalk`). */
-export const SCANS_FORMAT_VERSION = 2;
+/** 2: the sidewalks' poured concrete (`sidewalk`); 3: Market St's brick (`sidewalk.brick`). */
+export const SCANS_FORMAT_VERSION = 3;
 export const SURFACE_SOURCE = 'src/render/surface-textures.ts';
 const TOOL = 'visionos/tools/capture-surface-scans.mjs';
 /** The scans the app lays as the game does: the road's asphalt and the pale ground's concrete. */
@@ -122,6 +123,7 @@ export function scanInputs() {
   return {
     [SURFACE_SOURCE]: sha(readText(SURFACE_SOURCE)),
     [SIDEWALK_SOURCE]: sha(readText(SIDEWALK_SOURCE)),
+    [SIDEWALK_BRICK.file]: sha(readFileSync(new URL(SIDEWALK_BRICK.file, root))),
     ...Object.fromEntries(SCANS_CARRIED.flatMap((kind) => CHANNELS.map((ch) => [scanFile(kind, ch), sha(readFileSync(new URL(scanFile(kind, ch), root)))]))),
     [TOOL]: sha(readText(TOOL)),
   };
@@ -301,6 +303,54 @@ export const SIDEWALKS = Object.freeze({
   marina: Object.freeze({ part: -3, slabM: [3.65, 3.05], slabs: 10, flags: 24, scanM: 3.4, wearM: 6.8, across: [-0.05, 6.35], width: 3650, height: 640, samples: 2 }),
   ferry: Object.freeze({ part: -5, slabM: [1.83, 2.44], slabs: 10, scanM: 2.85, wearM: 7.1, across: [-0.05, 2.45], width: 1830, height: 250, samples: 2 }),
 });
+
+/**
+ * Market St's brick walk (`part` -1, city-surfaces/neighborhoods.mjs sidewalkFinish): roadside.js
+ * loads pier39/plaza-pavers.webp (sRGB, repeating) and concrete.js lays it where the strip is more
+ * than 0.22 m in from the kerb line, in world metres (`texture2D( uSidewalkBrick, vHgLocal.xz / 3.2
+ * )`: the material's origin is whole repeats off the city's), as the colour itself times (.94, .72,
+ * .62) dry, its height `.004 * dot( paver, vec3( .3, .59, .11 ) )` and roughness .93; the 0.22 m
+ * by the kerb is the ordinary pour (the deck window).
+ */
+export const SIDEWALK_BRICK = Object.freeze({ file: 'waterfront/pier39/plaza-pavers.webp', part: -1, sizeM: 3.2, tint: Object.freeze([0.94, 0.72, 0.62]), heightM: 0.004, luma: Object.freeze([0.3, 0.59, 0.11]), roughness: 0.93, kerbBandM: 0.22, normalEvery: 2 });
+
+/**
+ * The brick's pictures from the decoded paver (RGBA rows as the game uploads them, row 0 at the
+ * picture's v = 0): { colour (RGB: the paver's own bytes), normal (RGB), stats }. Laid at uvs (x,
+ * -z) / 3.2 m, as the ground's paving, so the rows run as the game's; the normal is concrete.js
+ * hgBump's `dHdxy * 2.0` from the height's slope between texels (wrapping, as the paver repeats),
+ * in the app's frame (red along +x, green along -z, blue up), at half the paver's size
+ * (`normalEvery` 2: the height averaged over 2 by 2 texels, 3.1 mm; the game takes its slope at
+ * the screen's pixel, which is about that from the cab's seat to the walk).
+ */
+export function brickPictures({ rgba, width, height }, brick = SIDEWALK_BRICK) {
+  const n = width * height, colour = new Uint8Array(n * 3), h = new Float64Array(n);
+  const sum = [0, 0, 0];
+  for (let i = 0; i < n; i++) {
+    let l = 0;
+    for (let k = 0; k < 3; k++) { colour[i * 3 + k] = rgba[i * 4 + k]; const lin = toLinear(rgba[i * 4 + k] / 255); l += brick.luma[k] * lin; sum[k] += lin * brick.tint[k]; }
+    h[i] = brick.heightM * l;
+  }
+  const E = brick.normalEvery, nw = width / E, nh = height / E;
+  if (!Number.isInteger(nw) || !Number.isInteger(nh)) throw new Error(`the paver's ${width} x ${height} does not halve`);
+  const hn = new Float64Array(nw * nh);
+  for (let p = 0; p < nh; p++) for (let q = 0; q < nw; q++) {
+    let t = 0;
+    for (let i = 0; i < E; i++) for (let j = 0; j < E; j++) t += h[(p * E + i) * width + q * E + j];
+    hn[p * nw + q] = t / (E * E);
+  }
+  const normal = new Uint8Array(nw * nh * 3);
+  const px = brick.sizeM / nw, pz = brick.sizeM / nh, at = (p, q) => hn[((p + nh) % nh) * nw + ((q + nw) % nw)];
+  let steep = 0;
+  for (let p = 0; p < nh; p++) for (let q = 0; q < nw; q++) {
+    const gx = (at(p, q + 1) - at(p, q - 1)) / (2 * px), gz = (at(p + 1, q) - at(p - 1, q)) / (2 * pz);
+    // (the world normal (-2 dh/dx, 1, -2 dh/dz): red its x, green its -z)
+    const m = [-2 * gx, 2 * gz, 1], l = Math.hypot(...m), o = (p * nw + q) * 3;
+    steep = Math.max(steep, Math.hypot(m[0], m[1]));
+    for (let k = 0; k < 3; k++) normal[o + k] = byte((m[k] / l + 1) / 2);
+  }
+  return { colour, normal, normalSize: [nw, nh], stats: { meanColour: sum.map((v) => Number((v / n).toFixed(4))), maxSlope: Number(steep.toFixed(4)) } };
+}
 
 /** concrete.js hgHash, which is materials.ts's fcRand line for line. */
 const hgHash = fcRand;
@@ -570,6 +620,16 @@ export async function captureSurfaceScans({ log = console.log } = {}) {
             scans.sidewalk.files[`${id}-${ch}`] = { file: name, sha256: sha(png), bytes: png.length };
           }
         }
+        // Market St's brick: the game's paver picture, decoded as the game's TextureLoader uploads it
+        const paver = await page.evaluate(pageDecode, { webp: readFileSync(new URL(SIDEWALK_BRICK.file, root)).toString('base64') });
+        const bricks = brickPictures({ rgba: Buffer.from(paver.rgba, 'base64'), width: paver.width, height: paver.height });
+        scans.sidewalk.brick = { ...SIDEWALK_BRICK, width: paver.width, height: paver.height, stats: bricks.stats };
+        for (const ch of ['colour', 'normal']) {
+          const [w, h] = ch === 'colour' ? [paver.width, paver.height] : bricks.normalSize;
+          const png = encodeFilteredPNG(w, h, bricks[ch]), name = `sidewalk-brick-${ch}.png`;
+          files.set(name, png);
+          scans.sidewalk.files[`brick-${ch}`] = { file: name, sha256: sha(png), bytes: png.length };
+        }
         log(`sidewalk: ${JSON.stringify(scans.sidewalk.stats)}; pictures ${Object.values(scans.sidewalk.files).map((f) => `${f.file} ${(f.bytes / 1e6).toFixed(2)} MB`).join(', ')}`);
       }
       log(`${kind}: ${JSON.stringify(scans[kind].stats)}; pictures ${Object.values(scans[kind].files).map((f) => `${f.file} ${(f.bytes / 1e6).toFixed(2)} MB`).join(', ')}`);
@@ -619,7 +679,7 @@ export function surfaceScansStale() {
     if (!s) return `no pictures for ${kind}`;
     if (JSON.stringify([s.sizeM, s.mean, s.strength]) !== JSON.stringify([specs[kind].sizeM, specs[kind].mean, specs[kind].strength])) return `${kind}'s numbers changed`;
   }
-  if (!got.record.scans.sidewalk) return 'no sidewalk pictures';
+  if (!got.record.scans.sidewalk?.brick) return 'no sidewalk pictures';
   return null;
 }
 

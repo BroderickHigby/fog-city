@@ -356,9 +356,10 @@ function byChunk(layer, parts, keep = () => true) {
  * material, harbor-grade/concrete.js's poured concrete, over CONCRETE_SRGB.deck (the strips' vertex
  * colours, curbs.mjs CURB_COLORS, are not read). Its pattern is baked by capture-surface-scans.mjs
  * (SIDEWALKS) over windows that repeat along a strip: the ordinary walk's (`deck`) and Marina Blvd's
- * (`marina`) and the Ferry Building forecourt's (`ferry`). `add(name, bytes)` takes a picture into the file and gives its number; `windows`: the
- * windows the file's strips take (the deck's always, for the faces).
- * Returns { record, materials: { deck, marina?, face } (material records), finishOf(segment) }.
+ * (`marina`) and the Ferry Building forecourt's (`ferry`); Market St's brick (`brick`) is the
+ * game's paver picture in world metres. `add(name, bytes)` takes a picture into the file and gives
+ * its number; `windows`: the windows the file's strips take (the deck's always, for the faces).
+ * Returns { record, materials: { deck, marina?, ferry?, brick?, face } (material records), finishOf(segment) }.
  */
 function sidewalkLook(add, names, windows = ['deck', 'marina', 'ferry']) {
   const scans = readSurfaceScans(), sidewalk = scans?.record.scans.sidewalk;
@@ -368,7 +369,11 @@ function sidewalkLook(add, names, windows = ['deck', 'marina', 'ferry']) {
   if (Math.max(...base(1)) > 1) throw new Error('the deck colour is too light to carry the sidewalk pictures\' factor in its tint');
   if (!windows.includes('deck')) windows = ['deck', ...windows];
   const pictures = Object.fromEntries(windows.flatMap((id) => ['colour', 'normal'].map((ch) => [`${id}-${ch}`, add(`sidewalk-${id}-${ch}`, scans.files.get(`sidewalk/${id}-${ch}`))])));
-  const look = (id) => ({ base: base(1), roughness: 0.9, metallic: 0, baseTex: pictures[`${id}-colour`], normalTex: pictures[`${id}-normal`], sidewalk: id });
+  // (Market St's brick: the paver's own colour times concrete.js's dry tint, its roughness)
+  const brick = sidewalk.brick;
+  const look = (id) => (id === 'brick'
+    ? { base: [...brick.tint, 1], roughness: brick.roughness, metallic: 0, baseTex: pictures['brick-colour'], normalTex: pictures['brick-normal'], sidewalk: id }
+    : { base: base(1), roughness: 0.9, metallic: 0, baseTex: pictures[`${id}-colour`], normalTex: pictures[`${id}-normal`], sidewalk: id });
   return {
     record: sidewalk,
     materials: {
@@ -387,8 +392,9 @@ function sidewalkLook(add, names, windows = ['deck', 'marina', 'ferry']) {
  * (sidewalkLook). The top of a strip on Marina Blvd's walk takes the marina window, one of the
  * Ferry Building forecourt's strips (`ferry`, forecourt.mjs createForecourt's `strips`) the ferry
  * window, with its feet lowered to the plaza as roadside.js lowers them (forecourt.mjs
- * finishFerryCurb, run on these vertices); every other top the deck's (Market St's brick and Howard
- * St's setts are the deck's here); the faces take the deck's pour at the strip's edge.
+ * finishFerryCurb, run on these vertices); one of Market St's (where `mats` has `brick`) the
+ * deck's for its 0.22 m by the kerb and the brick past it, in world metres; every other top the
+ * deck's (Howard St's setts are the deck's here); the faces take the deck's pour at the strip's edge.
  *
  * uvs: roadside.js's `slab` metres (along: the kerb point's `s`; across: 0 at the kerb line, the
  * strip's width at its back edge, on the faces too) over the window, v turned over as the road's
@@ -422,30 +428,64 @@ function curbParts(segments, mats, look, ferry = new Set()) {
     const want = facing(a);
     if (n[0] * want[0] + n[1] * want[1] + n[2] * want[2] < 0) { indices[f + 1] = c; indices[f + 2] = b; }
   }
-  const windows = look.record.windows, kinds = segments.map((seg) => (ferry.has(seg) ? 'ferry' : look.finishOf(seg) === -3 ? 'marina' : 'deck'));
+  const windows = look.record.windows, brick = look.record.brick;
+  const kinds = segments.map((seg) => {
+    if (ferry.has(seg)) return 'ferry';
+    const finish = look.finishOf(seg);
+    return finish === -3 ? 'marina' : finish === brick.part && mats.brick !== undefined ? 'brick' : 'deck';
+  });
   // (per segment: its along direction's sign, and its first repeat of the window)
   const slabX = (seg, end) => seg[end].s ?? (seg[end].x * seg.dx + seg[end].z * seg.dz) / seg.len;
   const turn = segments.map((seg) => {
     const ahead = slabX(seg, 'b') >= slabX(seg, 'a') ? 1 : -1;
     return (seg.a.nx * -seg.dz + seg.a.nz * seg.dx) * ahead > 0 ? 1 : -1;
   });
-  const uv = (v) => {
-    const i = Math.floor(v / 12), seg = segments[i], q = (v % 12) % 6, end = v % 12 < 6 ? 'a' : 'b';
-    const top = q === 2 || q === 3, win = windows[top ? kinds[i] : 'deck'];
-    const span = win.slabM[0] * win.slabs, [y0, y1] = win.across;
+  const at = (i, end, kind, across) => {
+    const seg = segments[i], win = windows[kind], span = win.slabM[0] * win.slabs, [y0, y1] = win.across;
     const start = Math.floor(Math.min(turn[i] * slabX(seg, 'a'), turn[i] * slabX(seg, 'b')) / span);
-    const across = q < 3 ? 0 : seg.width, y = top ? across : Math.min(across, windows.deck.across[1] - 0.1);
-    return [turn[i] * slabX(seg, end) / span - start, -(y - y0) / (y1 - y0)];
+    return [turn[i] * slabX(seg, end) / span - start, -(across - y0) / (y1 - y0)];
   };
-  const src = { pos: P, nrm, indices };
-  const byMat = new Map();
+  // A brick strip's top is the pour for its first kerbBandM in from the kerb line, then the brick
+  // (concrete.js: `vHgSlab.y > .22`): its top quad is cut there, the cut's two points (`split`) after
+  // the strips' own, the slab's across running straight from 0 to the strip's width over the top.
+  const base = P.length / 3, split = [];
+  const pos = Float32Array.from([...P, ...segments.flatMap((seg, i) => (kinds[i] !== 'brick' ? [] : [0, 6].flatMap((end) => {
+    split.push({ i, end: end ? 'b' : 'a' });
+    const t = brick.kerbBandM / seg.width, p2 = i * 12 + end + 2, p3 = p2 + 1;
+    return [0, 1, 2].map((k) => P[p2 * 3 + k] + (P[p3 * 3 + k] - P[p2 * 3 + k]) * t);
+  })))]);
+  const nrms = Float32Array.from([...nrm, ...split.flatMap(() => [0, 1, 0])]);
+  const uv = (v) => {
+    if (v >= base) { const { i, end } = split[v - base]; return at(i, end, 'deck', brick.kerbBandM); }
+    const i = Math.floor(v / 12), seg = segments[i], q = (v % 12) % 6, end = v % 12 < 6 ? 'a' : 'b';
+    const top = q === 2 || q === 3, kind = top && kinds[i] !== 'brick' ? kinds[i] : 'deck';
+    const across = q < 3 ? 0 : seg.width, y = top ? across : Math.min(across, windows.deck.across[1] - 0.1);
+    return at(i, end, kind, y);
+  };
+  // (the brick in world metres, as the ground's paving: (x, -z) over the paver's 3.2 m)
+  const uvBrick = (v) => [pos[v * 3] / brick.sizeM, -pos[v * 3 + 2] / brick.sizeM];
+  const tris = [], up = (a, b, c) => {
+    const e1 = [0, 1, 2].map((k) => pos[b * 3 + k] - pos[a * 3 + k]), e2 = [0, 1, 2].map((k) => pos[c * 3 + k] - pos[a * 3 + k]);
+    return e1[2] * e2[0] - e1[0] * e2[2] > 0 ? [a, b, c] : [a, c, b];
+  };
   for (let f = 0; f < indices.length / 3; f++) {
-    const v0 = indices[f * 3], q = (v0 % 12) % 6;
-    const mat = q === 2 || q === 3 ? mats[kinds[Math.floor(v0 / 12)]] : mats.face;
-    if (mat === undefined) throw new Error(`a strip takes the ${kinds[Math.floor(v0 / 12)]} window, which this file has no material for`);
-    (byMat.get(mat) ?? byMat.set(mat, []).get(mat)).push(f);
+    const v0 = indices[f * 3], q = (v0 % 12) % 6, kind = kinds[Math.floor(v0 / 12)], top = q === 2 || q === 3;
+    if (top && kind === 'brick') continue;
+    tris.push({ v: indices.slice(f * 3, f * 3 + 3), mat: top ? mats[kind] : mats.face, kind });
   }
-  return [...byMat.entries()].sort(([x], [y]) => x - y).map(([mat, tris]) => ({ material: mat, ...gather(src, tris, { uv }) }));
+  split.forEach(({ i, end }, k) => {
+    if (end === 'b') return;
+    const [a2, b2, ma, mb] = [i * 12 + 2, i * 12 + 8, base + k, base + k + 1], [a3, b3] = [a2 + 1, b2 + 1];
+    tris.push({ v: up(a2, b2, mb), mat: mats.deck }, { v: up(a2, mb, ma), mat: mats.deck });
+    tris.push({ v: up(ma, mb, b3), mat: mats.brick, kind: 'brick' }, { v: up(ma, b3, a3), mat: mats.brick, kind: 'brick' });
+  });
+  const src = { pos, nrm: nrms, indices: tris.flatMap((t) => t.v) };
+  const byMat = new Map();
+  tris.forEach((t, f) => {
+    if (t.mat === undefined) throw new Error(`a strip takes the ${t.kind} window, which this file has no material for`);
+    (byMat.get(t.mat) ?? byMat.set(t.mat, []).get(t.mat)).push(f);
+  });
+  return [...byMat.entries()].sort(([x], [y]) => x - y).map(([mat, list]) => ({ material: mat, ...gather(src, list, { uv: mat === mats.brick ? uvBrick : uv }) }));
 }
 
 /** Collect a part's triangles into compact vertex arrays (positions, normals, planar or given uvs). */
@@ -1996,7 +2036,7 @@ async function exportSideCurbs(slice) {
   // (the side streets' strips are all 2.35 m: the deck's window and the faces)
   const images = [], add = (name, bytes) => images.push({ name, bytes, mime: 'image/png' }) - 1;
   const roads = curbRoads(loaded.roads);
-  const look = sidewalkLook(add, new Map(roads.edges.filter((e) => e.name === 'Market St' || e.name === 'Van Ness Ave').map((e) => [e.id, e.name])), ['deck']);
+  const look = sidewalkLook(add, new Map(roads.edges.filter((e) => e.name === 'Market St' || e.name === 'Van Ness Ave').map((e) => [e.id, e.name])), ['deck', 'brick']);
   const materials = Object.entries(look.materials).map(([id, m]) => ({ name: `sidewalk-${id}`, ...m }));
   const mats = Object.fromEntries(Object.keys(look.materials).map((id, i) => [id, i]));
   const finishes = {};
@@ -2018,7 +2058,7 @@ async function exportSideCurbs(slice) {
   return {
     file: writeFCMesh({ materials, images, nodes, meta: { kind: 'side-curbs', slice: slice.sliceId } }),
     view: { file: 'side-curbs.fcm', source: 'waterfront/neighborhood-curbs.mjs', chunkM: SIDE_CHUNK_M, reachM: reach, chunks: near, drawn: nodes.length, strips,
-      sidewalk: { source: SIDEWALK_SOURCE, finishes, pictures: Object.fromEntries(['deck-colour', 'deck-normal'].map((id) => [id, look.record.files[id].sha256])) } },
+      sidewalk: { source: SIDEWALK_SOURCE, finishes, brick: look.record.brick.file, pictures: Object.fromEntries(['deck-colour', 'deck-normal', 'brick-colour', 'brick-normal'].map((id) => [id, look.record.files[id].sha256])) } },
   };
 }
 

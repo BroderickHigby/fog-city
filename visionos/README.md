@@ -1258,6 +1258,7 @@ node visionos/tools/capture-drawn-road.mjs    # re-record the web game's drawn r
 pnpm test:visionos                            # Node checks (about 2 min)
 node visionos/tools/preview-scene.mjs         # desk preview PNG from the driver's eye (headless Chromium)
 node visionos/tools/preview-scene.mjs --s=1500 --look=60 --down=30 --side=3   # standing 3 m right of the cab, looking down at the kerb
+node visionos/tools/preview-scene.mjs --eye=-110,5.2,112 --to=-119,3.6,123    # a camera anywhere: Market St's brick walk by the start
 node visionos/tools/preview-scene.mjs --race --rivals=3 --t=6   # the same with the race drawn, 6 s in
 ```
 
@@ -1792,9 +1793,12 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     darker at the kerb's edge; the exported strips, the route's and the side streets', are
     in the deck colour (the faces at 0.9) with the committed pictures, at the street's metres
     (median stretch 1, 90 % within 10 %), every top's normal picture read the right way round but
-    where a strip folds at a sharp bend, and each of the forecourt's 82 strips topped in its paving.
+    where a strip folds at a sharp bend, each of the forecourt's 82 strips topped in its paving,
+    and each of Market St's 44 cut 0.22 m from the kerb and topped in the game's paver picture at
+    (x, -z) / 3.2 m.
     The drift guard pins the shaders' lines, the scan's decode, city.js and street-detail.ts laying
-    it, roadside.js's material, finishes and strip metres, and forecourt.mjs's lowered feet.
+    it, roadside.js's material, finishes and strip metres, the brick's picture and lines, and
+    forecourt.mjs's lowered feet.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -2713,8 +2717,10 @@ The cloud cannot measure or judge these:
     1.83 m and one along the walk half a metre in, and on Marina Blvd as wide panels scored into
     flags; say whether the 36.6 m repeat shows (the same crack again) and whether the joints
     shimmer far off. Their pictures are large (4880 by 334 and 3650 by 640, a colour and a normal
-    each, about 30 MB with mips): the side streets' file should add no texture of its own to the
-    app's count (`FCMeshBuilder.stats.textures`), its pictures being the city's.
+    each, about 30 MB with mips): the side streets' file should add only Market St's two brick
+    pictures to the app's count (`FCMeshBuilder.stats.textures`), its deck pictures being the
+    city's. Market St's walk, behind the start on the left, should read as herringbone brick with a
+    strip of concrete along the kerb.
 
 ## Street scenery from the running game
 
@@ -2995,9 +3001,15 @@ are lowered at their feet by `finishFerryCurb` itself, run on the exported verti
 forecourt the game keys its slab tints by the nearest joint's number, so a tint changes halfway
 across a slab, as it does here.
 Both the city's file and the side streets' carry the deck's pictures; the app makes one texture of
-them (`FCMeshBuilder` shares a texture by its picture's bytes across the files it reads). Not
-carried: Market St's brick (44 side-street strips) and Howard St's setts (9), drawn as the
-ordinary walk; the material's
+them (`FCMeshBuilder` shares a texture by its picture's bytes across the files it reads).
+Market St's brick walk (44 side-street strips from the Ferry Building to x = -2300, three of them
+in sight of the start) is the game's own paver picture (`pier39/plaza-pavers.webp`, which
+`roadside.js` loads and `concrete.js` lays past the first 0.22 m from the kerb line, in world
+metres over 3.2 m, its colour times (.94, .72, .62), its luminance a 4 mm relief, roughness .93):
+`capture-surface-scans.mjs` keeps the decoded paver's bytes as the colour picture (2048 square)
+and its relief as a normal picture at half that size; the export cuts each brick strip's top at
+0.22 m, the pour on the kerb's side, and lays the brick at (x, -z) / 3.2 m as the ground's paving.
+Not carried: Howard St's setts (9 side-street strips, drawn as the ordinary walk); the material's
 dimmer reflection of the sky (`envMapIntensity` 0.3); the faces' relief; the pour's lack of repeat.
 
 Junctions are drawn as the web game's street-detail layer draws them: the asphalt patch over

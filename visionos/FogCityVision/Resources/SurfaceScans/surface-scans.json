@@ -1,16 +1,17 @@
 {
   "format": "fog-city-vision-surface-scans",
-  "formatVersion": 2,
+  "formatVersion": 3,
   "inputs": {
     "src/render/surface-textures.ts": "b5f6a2449df41d7ced105fec28b682ce371d80f754b29cb19ec52e37afb3f460",
     "waterfront/harbor-grade/concrete.js": "ab033561bed417a7267d348fcf6881897a419cc1dc6ec11c51c28a6bd1c9808d",
+    "waterfront/pier39/plaza-pavers.webp": "9405389666bd03f3be0e2add92a9759323395860cae6f229aa57a6e0859f72b8",
     "public/textures/surfaces/asphalt_albedo.webp": "47dd1a07480ab74354cf7ff940920889fe97fc2701384230d5b36c7496e7acd3",
     "public/textures/surfaces/asphalt_normal.webp": "9a748439dce9aecdbfd7dca2081074122d7fec3ae76d4d330cd3ad8460f584b2",
     "public/textures/surfaces/asphalt_orm.webp": "29e4feb190e3868003cb6b555376e64b11ad3be170f3afd71b2c252169b676d7",
     "public/textures/surfaces/concrete_albedo.webp": "b01c18f46f60031d391e18a63a27f70ff8ef85c181379b919942dcc1e288e51e",
     "public/textures/surfaces/concrete_normal.webp": "a12cfdd76efbfcb262c809cac3af508bce5872ef6a8d19e43adcc2cc22563a59",
     "public/textures/surfaces/concrete_orm.webp": "8138efb32fd8f46032a850e687eeb91fd853c5021a5d8190a58c777123a163ea",
-    "visionos/tools/capture-surface-scans.mjs": "dcf34fd9305c601c94535411e75957dcb2dfacf905b0cfa16efeedbf3ff7c26f"
+    "visionos/tools/capture-surface-scans.mjs": "6c7117145e2a9d9ff0126533097c00533d3ed3a37a693bfd71755602e7a295ef"
   },
   "source": "src/render/surface-textures.ts loadSurfaceTextures, as waterfront/city.js lays the scans on the city's roads; waterfront/harbor-grade/concrete.js, as waterfront/roadside.js draws the sidewalks",
   "scans": {
@@ -230,6 +231,45 @@
           "file": "sidewalk-ferry-normal.png",
           "sha256": "083b618eda61ac1237aff6efca7fb425ee89f90e1b5723fcfec7c5db8e8d31c1",
           "bytes": 602718
+        },
+        "brick-colour": {
+          "file": "sidewalk-brick-colour.png",
+          "sha256": "781f6ae2e980ff182723995dc5f12ade9851ada7b0e750541a561042ab1ee99b",
+          "bytes": 6644137
+        },
+        "brick-normal": {
+          "file": "sidewalk-brick-normal.png",
+          "sha256": "6810adf661d4ec46134d9e849194a856aa3d6ca1319c80e84ed98fb0feefefdb",
+          "bytes": 1792181
+        }
+      },
+      "brick": {
+        "file": "waterfront/pier39/plaza-pavers.webp",
+        "part": -1,
+        "sizeM": 3.2,
+        "tint": [
+          0.94,
+          0.72,
+          0.62
+        ],
+        "heightM": 0.004,
+        "luma": [
+          0.3,
+          0.59,
+          0.11
+        ],
+        "roughness": 0.93,
+        "kerbBandM": 0.22,
+        "normalEvery": 2,
+        "width": 2048,
+        "height": 2048,
+        "stats": {
+          "meanColour": [
+            0.3426,
+            0.1655,
+            0.0816
+          ],
+          "maxSlope": 0.3634
         }
       }
     }

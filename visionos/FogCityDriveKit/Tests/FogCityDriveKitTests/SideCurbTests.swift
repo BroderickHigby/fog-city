@@ -86,10 +86,11 @@ final class SideCurbTests: XCTestCase {
         guard FileManager.default.fileExists(atPath: fileURL.path) else { throw XCTSkip("no \(sides.file): run node visionos/tools/export-scene.mjs") }
         let file = try FCMeshFile(contentsOf: fileURL)
         XCTAssertEqual(file.header.nodes.count, sides.drawn)
-        // (the game's poured concrete: the walk's tops and the kerb faces, the deck's two pictures)
-        XCTAssertEqual(file.header.materials.map(\.name), ["sidewalk-deck", "sidewalk-face"])
-        XCTAssertEqual(file.header.images.map(\.name), ["sidewalk-deck-colour", "sidewalk-deck-normal"])
-        XCTAssertEqual(file.header.materials.map(\.normalTex), [1, nil])
+        // (the game's poured concrete: the walk's tops and the kerb faces, the deck's two pictures;
+        // Market St's brick walk, the game's paver picture and its relief)
+        XCTAssertEqual(file.header.materials.map(\.name), ["sidewalk-deck", "sidewalk-brick", "sidewalk-face"])
+        XCTAssertEqual(file.header.images.map(\.name), ["sidewalk-deck-colour", "sidewalk-deck-normal", "sidewalk-brick-colour", "sidewalk-brick-normal"])
+        XCTAssertEqual(file.header.materials.map(\.normalTex), [1, 3, nil])
         XCTAssertTrue(file.header.nodes.allSatisfy { $0.parent < 0 && !$0.parts.isEmpty })
         let keys = Set(file.header.nodes.map(\.name))
         XCTAssertEqual(keys.count, sides.drawn)
