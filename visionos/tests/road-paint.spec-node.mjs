@@ -13,7 +13,7 @@ import { inflateSync } from 'node:zlib';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { SCENE_DIR } from '../tools/export-scene.mjs';
 import { readFCMesh } from '../tools/fcmesh.mjs';
-import { readRoadPaint, roadPaintStale, PAINT, PAINT_WEAR, paintWorn, paintNoise, levelOf, levelUv, levelWorn } from '../tools/capture-road-paint.mjs';
+import { readRoadPaint, roadPaintStale, PAINT, PAINT_WEAR, PAINT_FAR, farOfLevel, farCover, paintWorn, paintNoise, levelOf, levelUv, levelWorn } from '../tools/capture-road-paint.mjs';
 import { restoreWorld } from '../core/slice-world.mjs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
 import { buildMarkingMeshes, decodeJunction } from '../../src/render/street-markings.ts';
@@ -60,7 +60,7 @@ test("the pictures are the game's paint film, kept at each level of wear as the 
   assert.deepEqual(record.paint, PAINT);
   assert.deepEqual(record.wear, PAINT_WEAR);
   const pics = Object.fromEntries([...files].map(([ch, bytes]) => [ch, readPNG(bytes)]));
-  for (const pic of Object.values(pics)) assert.deepEqual([pic.width, pic.height], [PAINT.grid * PAINT.tilePx, PAINT.grid * PAINT.tilePx]);
+  for (const ch of ['colour', 'opacity', 'normal', 'orm']) assert.deepEqual([pics[ch].width, pics[ch].height], [PAINT.grid * PAINT.tilePx, PAINT.grid * PAINT.tilePx]);
   assert.deepEqual([pics.colour.channels, pics.opacity.channels, pics.normal.channels, pics.orm.channels], [3, 1, 3, 3]);
   // the film's colour, relief and finish: the same tile in every place
   for (const ch of ['colour', 'normal', 'orm']) {
@@ -81,6 +81,37 @@ test("the pictures are the game's paint film, kept at each level of wear as the 
     assert.ok(Math.abs(cover[k] - record.stats.cover[k]) < 0.002, `level ${k}: the picture's cover is the record's`);
     if (k) assert.ok(cover[k] < cover[k - 1], `level ${k} keeps less than level ${k - 1}`);
     assert.ok(Math.abs(cover[k] - (1 - levelWorn(k))) < 0.06, `level ${k} (${levelWorn(k).toFixed(3)}): ${cover[k].toFixed(3)} kept`);
+  }
+});
+
+test("the opacity's own mip levels carry the game's far fade: each tile averaged, then moved to its far cover as a pixel spans more of the film", () => {
+  const { record, files } = readRoadPaint();
+  assert.deepEqual(record.far, PAINT_FAR);
+  const L0 = readPNG(files.get('opacity')), T = PAINT.tilePx, G = PAINT.grid;
+  // (road-paint.js: paintFar = smoothstep(.004, .03, length(fwidth(paintUv))), paintKeep = mix(paintKeep, 1.05 - paintWorn, paintFar))
+  const levels = Object.values(record.pictures).filter((p) => p.level).map((p) => p.level);
+  assert.deepEqual(levels, [1, 2, 3, 4, 5, 6, 7, 8], 'down to a pixel a tile, no level mixing two tiles');
+  // (a level is what the GPU reads where a pixel spans 2^L texels of 1 m / 256: the fade starts past level 0 and is whole by level 3)
+  assert.equal(farOfLevel(0), 0);
+  assert.ok(farOfLevel(1) > 0.03 && farOfLevel(1) < 0.1 && farOfLevel(2) > 0.3 && farOfLevel(2) < 0.5 && farOfLevel(3) === 1, [1, 2, 3].map((L) => farOfLevel(L)).join(' '));
+  for (let k = 0; k < PAINT.levels; k++) assert.ok(Math.abs(farCover(k) - Math.min(1, 1.05 - levelWorn(k))) < 1e-12);
+  for (const L of levels) {
+    const pic = readPNG(files.get(`opacity-${L}`)), t = T >> L, s = 1 << L, far = farOfLevel(L);
+    assert.deepEqual([pic.width, pic.height, pic.channels], [t * G, t * G, 1], `level ${L}`);
+    assert.equal(record.pictures[`opacity-${L}`].far, Number(far.toFixed(4)));
+    for (let k = 0; k < G * G; k++) {
+      const col = k % G, row = G - 1 - Math.floor(k / G), m = farCover(k);
+      let worst = 0, sum = 0;
+      for (let y = 0; y < t; y++) for (let x = 0; x < t; x++) {
+        let box = 0;
+        for (let sy = 0; sy < s; sy++) for (let sx = 0; sx < s; sx++) box += L0.px[(row * T + y * s + sy) * L0.width + col * T + x * s + sx];
+        const want = (box / (s * s * 255)) * (1 - far) + m * far, got = pic.px[(row * t + y) * pic.width + col * t + x] / 255;
+        worst = Math.max(worst, Math.abs(got - want)); sum += got;
+      }
+      assert.ok(worst <= 0.5 / 255 + 1e-9, `level ${L} tile ${k}: off by ${worst}`);
+      // (whole far off: the tile one cover, the game's 1.05 - paintWorn)
+      if (far === 1) assert.ok(Math.abs(sum / (t * t) - m) <= 0.5 / 255 + 1e-9, `level ${L} tile ${k} is its far cover`);
+    }
   }
 });
 
@@ -124,6 +155,8 @@ test("the city's stripes, bars and bike lines wear the film: each piece within o
     assert.deepEqual([m.alpha, m.base[3], m.roughness, m.metallic], ['blend', look.opacity, 1, 0], m.name);
     for (const [key, ch] of [['baseTex', 'colour'], ['opacityTex', 'opacity'], ['normalTex', 'normal'], ['mrTex', 'orm'], ['occlusionTex', 'orm']])
       assert.equal(sha(city.image(m[key])), pictures.pictures[ch].sha256, `${m.name} ${key}`);
+    // (the opacity's own mip levels, 1 to 8: the far fade)
+    assert.deepEqual(m.opacityMips.map((i) => sha(city.image(i))), [1, 2, 3, 4, 5, 6, 7, 8].map((L) => pictures.pictures[`opacity-${L}`].sha256), `${m.name} opacityMips`);
   }
   // (main.js's two paints, linear: '#eceada' and '#e9b649', and street-fixes' bike lane green '#4f9a63'; the street repairs' white and
   // red kerbs, index.js COLORS '#eceada' and '#b0302a'; the bars the game's own colour, a shade off by crosswalk, as their mean)

@@ -136,6 +136,10 @@ final class AppModel {
     /// The tyres lay their marks on the road as the game's do (waterfront/tire-trails.js: a sliding
     /// tyre's rubber, fading over 32 s); -tyreMarks NO leaves the road clean.
     let tyreMarks = UserDefaults.standard.object(forKey: "tyreMarks") == nil || UserDefaults.standard.bool(forKey: "tyreMarks")
+    /// The road paint's chips even out to its worn cover farther off, as the game's shader evens
+    /// them (road-paint.js paintFar, carried in the paint's own opacity mip levels); -paintFarFade NO
+    /// lets RealityKit average the levels itself, the chips' blotches seen to the horizon.
+    let paintFarFade = UserDefaults.standard.object(forKey: "paintFarFade") == nil || UserDefaults.standard.bool(forKey: "paintFarFade")
     /// A race shows its own effects as the game's does (waterfront/race/fx.js: the smoke of a drift,
     /// the rubber it lays, the sparks of a crash, the boost's flames); -raceFx NO draws none.
     let raceFx = UserDefaults.standard.object(forKey: "raceFx") == nil || UserDefaults.standard.bool(forKey: "raceFx")

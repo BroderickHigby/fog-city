@@ -44,7 +44,7 @@ const root = new URL('../../', import.meta.url);
 export const ROAD_PAINT_DIR = new URL('visionos/FogCityVision/Resources/RoadPaint/', root);
 export const ROAD_PAINT_FILE = new URL('road-paint.json', ROAD_PAINT_DIR);
 export const ROAD_PAINT_FORMAT = 'fog-city-vision-road-paint';
-export const ROAD_PAINT_FORMAT_VERSION = 1;
+export const ROAD_PAINT_FORMAT_VERSION = 2;
 export const ROAD_PAINT_SOURCE = 'waterfront/city-surfaces/road-paint.js';
 const TOOL = 'visionos/tools/capture-road-paint.mjs';
 const sha = (data) => createHash('sha256').update(data).digest('hex');
@@ -107,6 +107,42 @@ export const levelWorn = (k, paint = PAINT) => paint.from + k * paint.step;
 export function levelUv(k, u, v, paint = PAINT) {
   const g = paint.grid;
   return [((k % g) + u) / g, (Math.floor(k / g) + v) / g];
+}
+
+/**
+ * road-paint.js's far fade: once a pixel spans more than `from` metres of the film (`paintFar =
+ * smoothstep(.004, .03, length(fwidth(paintUv)))`, the film a metre) the cover moves to the
+ * expected `1.05 - paintWorn` (`over` = .05), the chips gone, by `to` wholly. The atlas carries it in
+ * its own mip levels: level L is what the GPU reads where a pixel spans 2^L texels, so it holds
+ * the tile box-averaged that far and moved to its level's far cover by `paintFar` at that span.
+ */
+export const PAINT_FAR = Object.freeze({ from: 0.004, to: 0.03, over: 0.05 });
+/** How far level L of the atlas has moved to the far cover: `paintFar` where a pixel spans its texel. */
+export const farOfLevel = (L, paint = PAINT) => smoothstep(PAINT_FAR.from, PAINT_FAR.to, (paint.filmM / paint.tilePx) * 2 ** L);
+/** The cover far off at level k: `1.05 - paintWorn`, at most whole. */
+export const farCover = (k, paint = PAINT) => Math.min(1, 1 + PAINT_FAR.over - levelWorn(k, paint));
+
+/**
+ * The opacity atlas's mip levels 1 to log2(tilePx) (a tile a pixel at the last; no level mixes two
+ * tiles): each tile's level-0 opacity averaged 2^L by 2^L, moved to its far cover by `farOfLevel(L)`.
+ * Returns [{ level, width, height, far, grey }].
+ */
+export function paintOpacityMips(opacity, paint = PAINT) {
+  const T = paint.tilePx, G = paint.grid, W = T * G, out = [];
+  if (opacity.length !== W * W) throw new Error(`the opacity atlas is ${opacity.length} pixels, not ${W} squared`);
+  for (let L = 1; T >> L >= 1; L++) {
+    const t = T >> L, w = t * G, s = 1 << L, far = farOfLevel(L, paint), grey = new Uint8Array(w * w);
+    for (let k = 0; k < G * G; k++) {
+      const col = k % G, row = G - 1 - Math.floor(k / G), m = farCover(Math.min(k, paint.levels - 1), paint);
+      for (let y = 0; y < t; y++) for (let x = 0; x < t; x++) {
+        let sum = 0;
+        for (let sy = 0; sy < s; sy++) for (let sx = 0; sx < s; sx++) sum += opacity[(row * T + y * s + sy) * W + col * T + x * s + sx];
+        grey[(row * t + y) * w + col * t + x] = byte((sum / (s * s * 255)) * (1 - far) + m * far);
+      }
+    }
+    out.push({ level: L, width: w, height: w, far, grey });
+  }
+  return out;
 }
 
 const toLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
@@ -214,12 +250,18 @@ export async function captureRoadPaint({ log = console.log } = {}) {
       files.set(name, png);
       pictures[ch] = { file: name, sha256: sha(png), bytes: png.length };
     }
+    // (the opacity's own mip levels: the far fade, paintOpacityMips)
+    for (const mip of paintOpacityMips(made.opacity)) {
+      const png = greyPNG(mip.width, mip.height, mip.grey), name = `road-paint-opacity-${mip.level}.png`;
+      files.set(name, png);
+      pictures[`opacity-${mip.level}`] = { file: name, sha256: sha(png), bytes: png.length, level: mip.level, far: Number(mip.far.toFixed(4)) };
+    }
     log(`road paint: cover by level ${made.stats.cover.join(' ')}; pictures ${Object.values(pictures).map((p) => `${p.file} ${(p.bytes / 1e6).toFixed(2)} MB`).join(', ')}`);
     const record = {
       format: ROAD_PAINT_FORMAT, formatVersion: ROAD_PAINT_FORMAT_VERSION,
       inputs: paintInputs(),
       source: `${ROAD_PAINT_SOURCE} wearPaint, as waterfront/markings.js paints the route's stripes and waterfront/city.js wears the junctions' bars`,
-      paint: PAINT, wear: PAINT_WEAR, width: made.width, height: made.height, stats: made.stats, pictures,
+      paint: PAINT, wear: PAINT_WEAR, far: PAINT_FAR, width: made.width, height: made.height, stats: made.stats, pictures,
       capturedWith: { browser: `${browser.browserType().name()} ${browser.version()}`, platform: process.platform },
     };
     return { record, files };
@@ -255,7 +297,7 @@ export function roadPaintStale() {
   const now = paintInputs();
   const changed = Object.keys({ ...now, ...got.record.inputs }).filter((k) => now[k] !== got.record.inputs[k]);
   if (changed.length) return `changed since the capture: ${changed.join(', ')}`;
-  if (JSON.stringify(got.record.paint) !== JSON.stringify(PAINT) || JSON.stringify(got.record.wear) !== JSON.stringify(PAINT_WEAR)) return "the tool's numbers changed";
+  if (JSON.stringify(got.record.paint) !== JSON.stringify(PAINT) || JSON.stringify(got.record.wear) !== JSON.stringify(PAINT_WEAR) || JSON.stringify(got.record.far) !== JSON.stringify(PAINT_FAR)) return "the tool's numbers changed";
   return null;
 }
 

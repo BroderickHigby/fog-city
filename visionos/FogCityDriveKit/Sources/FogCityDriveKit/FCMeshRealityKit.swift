@@ -24,6 +24,10 @@ public final class FCMeshBuilder {
         public var anisotropy = 8
         /// Faces the cockpit sees from inside: draw both sides of every part.
         public var doubleSidedEverything = false
+        /// An opacity picture's own mip levels where the file gives them (`opacityMips`: the worn
+        /// paint's chips evened out to its cover farther off, as the game's shader does); off, RealityKit
+        /// averages its own levels from the picture.
+        public var fileMips = true
         public init() {}
     }
     public var options: Options
@@ -158,22 +162,29 @@ public final class FCMeshBuilder {
         let alpha = base.count >= 4 ? base[3] : 1
         let tint = PlatformColor(red: CGFloat(srgbEncoded(base[0])), green: CGFloat(srgbEncoded(base[1])), blue: CGFloat(srgbEncoded(base[2])), alpha: 1)
         let wrap: MTLSamplerAddressMode = m.wrap == "clamp" ? .clampToEdge : .repeat
-        func texture(_ index: Int?, _ semantic: TextureResource.Semantic, channel: Int? = nil, opacity: Bool = false) throws -> PhysicallyBasedMaterial.Texture? {
+        func texture(_ index: Int?, _ semantic: TextureResource.Semantic, channel: Int? = nil, opacity: Bool = false, mips: [Int] = []) throws -> PhysicallyBasedMaterial.Texture? {
             guard let index, index >= 0, index < file.header.images.count else { return nil }
-            let key = "\(index):\(channel ?? -1):\(semantic)\(opacity ? ":opacity" : "")"
+            let mips = options.fileMips && mips.allSatisfy({ $0 >= 0 && $0 < file.header.images.count }) ? mips : []
+            let key = "\(index):\(channel ?? -1):\(semantic)\(opacity ? ":opacity" : "")\(mips.isEmpty ? "" : ":mips\(mips)")"
             let resource: TextureResource
             if let cached = cache[key] {
                 resource = cached
             } else {
                 let data = file.imageData(index)
-                let content = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() + ":\(channel ?? -1):\(semantic)\(opacity ? ":opacity" : "")"
+                let hex = { (d: Data) in SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined() }
+                let content = hex(data) + ":\(channel ?? -1):\(semantic)\(opacity ? ":opacity" : "")" + mips.map { ":" + hex(file.imageData($0)) }.joined()
                 if let same = madeTextures[content] {
                     resource = same
                 } else {
                     guard var image = FCMeshBuilder.decode(data) else { return nil }
-                    if opacity, let every = FCMeshBuilder.opacity(image) { image = every }
-                    else if let channel, let grey = FCMeshBuilder.channel(image, channel) { image = grey }
-                    resource = try TextureResource(image: image, options: .init(semantic: semantic))
+                    let levels = opacity && !mips.isEmpty ? [image] + mips.compactMap { FCMeshBuilder.decode(file.imageData($0)) } : []
+                    if !mips.isEmpty, levels.count == mips.count + 1, let mipped = FCMeshBuilder.mippedOpacity(levels) {
+                        resource = mipped
+                    } else {
+                        if opacity, let every = FCMeshBuilder.opacity(image) { image = every }
+                        else if let channel, let grey = FCMeshBuilder.channel(image, channel) { image = grey }
+                        resource = try TextureResource(image: image, options: .init(semantic: semantic))
+                    }
                     madeTextures[content] = resource
                     stats.textures += 1
                 }
@@ -193,7 +204,9 @@ public final class FCMeshBuilder {
                 sampler.minFilter = .linear
                 sampler.magFilter = .linear
                 sampler.mipFilter = .linear
-                sampler.maxAnisotropy = options.anisotropy
+                // (the file's own levels are chosen by the larger of a pixel's two spans, as the game's
+                // `length( fwidth( uv ) )` measures the span its fade goes by; no anisotropy)
+                sampler.maxAnisotropy = mips.isEmpty ? options.anisotropy : 1
             }
             t.sampler = MaterialParameters.Texture.Sampler(sampler)
             return t
@@ -237,7 +250,7 @@ public final class FCMeshBuilder {
         switch m.alpha {
         case "blend":
             // (an opacity picture is made raw with its value in every channel, as the tyre marks' is: never an sRGB colour picture with its alpha)
-            if let opacity = try texture(m.opacityTex, .raw, opacity: true) {
+            if let opacity = try texture(m.opacityTex, .raw, opacity: true, mips: m.opacityMips ?? []) {
                 pbr.blending = .transparent(opacity: .init(scale: alpha, texture: opacity))
             } else {
                 pbr.blending = .transparent(opacity: .init(floatLiteral: alpha))
@@ -256,9 +269,8 @@ public final class FCMeshBuilder {
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 
-    /// An opacity picture's red as every channel of a raw RGBA image, alpha included (the tyre marks'
-    /// and the vignette's form of an opacity picture), whatever channel RealityKit reads it from.
-    static func opacity(_ image: CGImage) -> CGImage? {
+    /// An opacity picture's red as every channel of RGBA bytes, alpha included, rows from the top.
+    static func opacityBytes(_ image: CGImage) -> [UInt8]? {
         let w = image.width, h = image.height
         var rgba = [UInt8](repeating: 0, count: w * h * 4)
         let drawn: Bool = rgba.withUnsafeMutableBytes { buffer in
@@ -269,7 +281,14 @@ public final class FCMeshBuilder {
         }
         guard drawn else { return nil }
         for i in 0..<(w * h) { let v = rgba[i * 4]; rgba[i * 4 + 1] = v; rgba[i * 4 + 2] = v; rgba[i * 4 + 3] = v }
-        guard let provider = CGDataProvider(data: Data(rgba) as CFData) else { return nil }
+        return rgba
+    }
+
+    /// An opacity picture's red as every channel of a raw RGBA image, alpha included (the tyre marks'
+    /// and the vignette's form of an opacity picture), whatever channel RealityKit reads it from.
+    static func opacity(_ image: CGImage) -> CGImage? {
+        let w = image.width, h = image.height
+        guard let rgba = opacityBytes(image), let provider = CGDataProvider(data: Data(rgba) as CFData) else { return nil }
         return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
                        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue), provider: provider, decode: nil,
                        shouldInterpolate: true, intent: .defaultIntent)
@@ -292,6 +311,42 @@ public final class FCMeshBuilder {
         return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(),
                        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue), provider: provider, decode: nil,
                        shouldInterpolate: true, intent: .defaultIntent)
+    }
+
+    /// An opacity texture whose mip levels are the given pictures (level 0 first, each half the one
+    /// before), in the raw RGBA form `opacity` makes: a LowLevelTexture filled by one blit, since a
+    /// picture made into a texture gets levels RealityKit averages itself. Nil (and the caller makes
+    /// the plain texture) where the sizes do not halve, or Metal or RealityKit will not make it.
+    static func mippedOpacity(_ levels: [CGImage]) -> TextureResource? {
+        guard let first = levels.first, let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
+        var staging: [(buffer: MTLBuffer, width: Int, height: Int)] = []
+        for (i, image) in levels.enumerated() {
+            let w = image.width, h = image.height
+            guard w == max(1, first.width >> i), h == max(1, first.height >> i), let rgba = opacityBytes(image),
+                  let buffer = rgba.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) }) else { return nil }
+            staging.append((buffer, w, h))
+        }
+        var descriptor = LowLevelTexture.Descriptor()
+        descriptor.textureType = .type2D
+        descriptor.arrayLength = 1
+        descriptor.width = first.width
+        descriptor.height = first.height
+        descriptor.depth = 1
+        descriptor.mipmapLevelCount = levels.count
+        descriptor.pixelFormat = .rgba8Unorm
+        descriptor.textureUsage = [.shaderRead]
+        guard let texture = try? LowLevelTexture(descriptor: descriptor), let resource = try? TextureResource(from: texture),
+              let commands = queue.makeCommandBuffer() else { return nil }
+        let target = texture.replace(using: commands)
+        guard let blit = commands.makeBlitCommandEncoder() else { return nil }
+        for (level, s) in staging.enumerated() {
+            blit.copy(from: s.buffer, sourceOffset: 0, sourceBytesPerRow: s.width * 4, sourceBytesPerImage: s.width * s.height * 4,
+                      sourceSize: MTLSize(width: s.width, height: s.height, depth: 1),
+                      to: target, destinationSlice: 0, destinationLevel: level, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+        }
+        blit.endEncoding()
+        commands.commit()
+        return resource
     }
 }
 

@@ -22,6 +22,10 @@ public struct FCMeshFile {
         public var alpha: String?
         /// How see-through it is where it blends ("blend"), a grey picture (red read): times `base`'s alpha.
         public var opacityTex: Int?
+        /// The opacity picture's own mip levels from 1 on, each half the one before (the worn road
+        /// paint's far fade, road-paint.js paintFar, carried in the pictures): used in place of the
+        /// levels RealityKit would average itself.
+        public var opacityMips: [Int]?
         public var cutoff: Float?
         public var doubleSided: Bool?
         public var clearcoat: Float?

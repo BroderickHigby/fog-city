@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "d829c7b467efd0a9"
  },
- "sceneVersion": "3d676aff26f9276a",
+ "sceneVersion": "1c72b8d7f07addcb",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -171,11 +171,24 @@
      "cellM": 1
     }
    },
+   "far": {
+    "from": 0.004,
+    "to": 0.03,
+    "over": 0.05
+   },
    "pictures": {
     "colour": "18bf11c3aaec9863084664d2edecd641405779ad0c9f7b2264bb121abf0609da",
     "opacity": "ccf82ed1a38227ec297423943bec15147dc70d7b51979cc7aed8cf8e36bf474c",
     "normal": "6b1f796482661c933d3bc0ed21207a8bf683e4c04aad16ab797c2cb5c6b13689",
-    "orm": "cb52626173c0235e8e43a73b19d1da6935ab6356e171a94ebdaf1db4d8570902"
+    "orm": "cb52626173c0235e8e43a73b19d1da6935ab6356e171a94ebdaf1db4d8570902",
+    "opacity-1": "12dd349371bd4f04bd581e7c0be9853d3455ab6732064ac7cb2177266a805fe1",
+    "opacity-2": "3e139519e5e3d188b6daa136373720a17993e93303dfd3b9e40f925993478034",
+    "opacity-3": "2f15ce262d54c0856f2c7ba6bdb1e808dcaeb9f828636142d129a8ed87751424",
+    "opacity-4": "8a875a07b8fe29bd613b9e00dfc2efd9184aab9190e9b08b22a1e04078de4af6",
+    "opacity-5": "c9b0a29cefa14c4052afcfa54e9327eda175eebc38d6d5ba6a420a8db7ec625c",
+    "opacity-6": "92abf5fc65bcb3b5eebf78b7aedb354b05f975b7982918a02e62561856b57f65",
+    "opacity-7": "fcef23096c81b36bf907a843b75147344b3109ed1b81e1c4b23e05634f534617",
+    "opacity-8": "43544494c12f0dc575889e0241b82ca9cc341bdaf2a53ba3fc80b0576d407d67"
    },
    "materials": [
     "road-paint",
@@ -22785,7 +22798,7 @@
   }
  },
  "files": {
-  "city.fcm": "a36d8df6a8a62b8469689736e161f16d3078c815a5061cde956aa0d18cf369a2",
+  "city.fcm": "a3ee29c262926bdd68ae2ab913e6afc5f4d5e227bfba1beb85f0439e6751d32a",
   "side-curbs.fcm": "39e9b66f8e92e074c026afd2ce28eb7c22b0fe3d976f7209e4404a69199cb6ea",
   "landmark-palace-of-fine-arts.fcm": "a3f349c006dfb0fa60942e9e74c7f31d582edb71c1fd8203d6ed2ec643c29fc9",
   "landmark-ferry-building.fcm": "2c021e2b7e3bfda3b31aeff4a8191fac483d8f4f7bf20c155f4975b20fe35257",

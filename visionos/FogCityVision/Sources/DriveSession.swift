@@ -213,7 +213,9 @@ final class DriveSession {
             model.ghostLine = manifest.race?.ghost?.line
             let slice = try SliceData.load(sliceURL)
             await Task.yield()
-            let builder = FCMeshBuilder()
+            var cityOptions = FCMeshBuilder.Options()
+            cityOptions.fileMips = model.paintFarFade
+            let builder = FCMeshBuilder(options: cityOptions)
             let city = try builder.entity(for: FCMeshFile(contentsOf: dir.appendingPathComponent(manifest.city.file)), name: "city")
             world.addChild(city)
             if let size = manifest.city.chunkM {

@@ -63,7 +63,7 @@ import { readContactSynth } from './capture-contact-synth.mjs';
 import { readCabinContact } from './capture-cabin-contact.mjs';
 import { readBayFmHost } from './capture-bay-fm-host.mjs';
 import { readSurfaceScans, asphaltWeight, groundShares, warmPaving, SURFACE_SOURCE, SIDEWALK_SOURCE } from './capture-surface-scans.mjs';
-import { readRoadPaint, PAINT, PAINT_WEAR, paintWorn, levelOf, levelUv, ROAD_PAINT_SOURCE } from './capture-road-paint.mjs';
+import { readRoadPaint, PAINT, PAINT_WEAR, PAINT_FAR, paintWorn, levelOf, levelUv, ROAD_PAINT_SOURCE } from './capture-road-paint.mjs';
 import { readDoorSounds, DOOR_EVENTS, doorClip } from './capture-door-sounds.mjs';
 import { readFootsteps, STEP_VARIANTS, STEP_PITCHES, stepClip, CUTOFF as STEP_CUTOFF } from './capture-footsteps.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
@@ -826,10 +826,13 @@ async function exportCity(slice) {
   const roadPaint = readRoadPaint();
   if (!roadPaint) throw new Error('no road paint pictures: run node visionos/tools/capture-road-paint.mjs');
   const paintTex = Object.fromEntries(['colour', 'opacity', 'normal', 'orm'].map((ch) => [ch, image(`road-paint-${ch}`, roadPaint.files.get(ch))]));
+  // (the opacity's own mip levels, 1 to 8, which carry road-paint.js's far fade: capture-road-paint.mjs paintOpacityMips)
+  const opacityMips = Object.entries(roadPaint.record.pictures).filter(([, p]) => p.level).sort((a, b) => a[1].level - b[1].level)
+    .map(([ch, p], i) => { if (p.level !== i + 1) throw new Error(`the road paint's opacity has no mip level ${i + 1}`); return image(`road-paint-${ch}`, roadPaint.files.get(ch)); });
   const paintUse = Object.fromEntries(Object.keys(PAINT_WEAR).map((kind) => [kind, new Array(PAINT.levels).fill(0)]));
   const lanePaint = {};
   const paintMaterial = (id, rgb, kind) => material(id, () => ({ base: [...base(rgb).slice(0, 3), PAINT_WEAR[kind].opacity], roughness: 1, metallic: 0,
-    baseTex: paintTex.colour, opacityTex: paintTex.opacity, normalTex: paintTex.normal, mrTex: paintTex.orm, occlusionTex: paintTex.orm, alpha: 'blend', paint: kind }));
+    baseTex: paintTex.colour, opacityTex: paintTex.opacity, opacityMips, normalTex: paintTex.normal, mrTex: paintTex.orm, occlusionTex: paintTex.orm, alpha: 'blend', paint: kind }));
   const wallPlain = image('wall-plain', greyTexture(128, 4, 7, 214, 250));
   const windowSets = GLAZING.map((c) => (c.g > 0 ? windowTextures(c.g) : null));
   const windowTex = windowSets.map((w, i) => (w ? { albedo: image(`windows-${GLAZING[i].id}`, w.albedo), rough: image(`windows-${GLAZING[i].id}-roughness`, w.roughness) } : null));
@@ -1194,7 +1197,7 @@ async function exportCity(slice) {
       pictures: Object.fromEntries(Object.entries(greenPictures).map(([id, bytes]) => [id, sha256(bytes)])), lineTriangles: bikeLines },
     roadWear: { source: ROAD_WEAR_SOURCE, lift: WEAR_LIFT, decals: wear.counts, texelM: Object.fromEntries(WEAR_SHAPES.map((k, i) => [k, WEAR_TEXEL[i]])), atlas: [wear.width, wear.height],
       pictures: Object.fromEntries(Object.entries(wearPictures).map(([id, bytes]) => [id, sha256(bytes)])) },
-    roadPaint: { source: ROAD_PAINT_SOURCE, levels: PAINT.levels, wear: PAINT_WEAR,
+    roadPaint: { source: ROAD_PAINT_SOURCE, levels: PAINT.levels, wear: PAINT_WEAR, far: PAINT_FAR,
       pictures: Object.fromEntries(Object.entries(roadPaint.record.pictures).map(([ch, f]) => [ch, f.sha256])),
       materials: materials.filter((m) => m.paint).map((m) => m.name), lanePaint: lanePaint.meshes,
       areaByLevel: Object.fromEntries(Object.entries(paintUse).map(([kind, list]) => [kind, list.map((a) => round(a, 1))])) },

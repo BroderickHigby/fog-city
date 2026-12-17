@@ -1836,10 +1836,12 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     over one RGB colour picture and one grey opacity picture, as scene.json records. The drift
     guard pins the shader's lines, decalMesh's corners and attributes, main.js's call and the
     capture leaving the game's mesh out.
-  - the road paint (`road-paint.spec-node.mjs`, 3 tests): the pictures are the game's film, up to
+  - the road paint (`road-paint.spec-node.mjs`, 4 tests): the pictures are the game's film, up to
     date (`capture-road-paint.mjs --check` in the Node CI job), the film's colour, relief and finish
     the same in every tile, each level keeping less than the one below and about the film's share
-    above its threshold; the noise holds the stripes' wear to .02 to .42 and the bars' to .02 to
+    above its threshold; the opacity's own mip levels 1 to 8 are each tile averaged and moved to
+    its far cover (`1.05 - paintWorn`) by the shader's `paintFar` at the level's span, whole from
+    level 3, and every paint in the city file carries them; the noise holds the stripes' wear to .02 to .42 and the bars' to .02 to
     .50, and each wear takes its nearest level; in the city file every piece of stripe or bar lies
     in one square of its grid and reads the tile of its square's level at its own place in the
     metre, the six paints (white, gold and the 1800 Montgomery bike lane's green among the
@@ -2858,8 +2860,13 @@ The cloud cannot measure or judge these:
     whole and others half gone, never solid white slabs nor dotted with holes. Say whether the
     stripes and bars flicker against the road at a distance (they lie a few millimetres over it, as
     before, with no polygon offset), whether the half-metre and metre squares the wear changes by
-    show as lines across a bar or a stripe (they should not: only a few chips change at each), and
-    whether the paint's edges look too straight beside the game's (the ragged bite is not carried).
+    show as lines across a bar or a stripe (they should not: only a few chips change at each),
+    whether the paint's edges look too straight beside the game's (the ragged bite is not carried),
+    and whether the chips even out to a steady coat a few metres ahead without a visible line where
+    they do (the paint's own mip levels, read without anisotropy: say if a stripe far ahead looks
+    blurred or shimmers; `-paintFarFade NO` shows RealityKit's own levels to compare). The
+    simulator has not drawn it either: if the app stops when the city loads, try `-paintFarFade NO`
+    first (a `LowLevelTexture` filled by a blit).
 39. **The green bike lanes** (`green-lane.mjs`, see-through green beside the first 2 km) have
     never been seen on a device. From the start the lane on the right should read as worn SFMTA
     green: paler along two wheel lines with grey asphalt through in spots, darker by the kerb,
@@ -3194,12 +3201,24 @@ places; the export cuts the stripes into half-metre squares of the world and the
 squares (each of the game's quads whole, its corners' own normals carried along), each piece
 reading the tile of the level the game's noise gives its square's middle at its own place in the
 metre, (x, -z) as the asphalt reads its scan (`wornPaintPart`). The stripes' 2,100 triangles
-become 39,000 and the bars' 32,600 become 122,000; the city file grows by 16 MB. Not carried: the
-ragged bite the shader takes out of the paint's edges (up to 3 cm where the film is thin), so the
-edges are straight; the far fade to the mean cover, which the pictures' mips stand in for; the
-crosswalks' shade apart (the bars take their mean colour, as before); and, as with the road wear,
-the GPU's own `sin` in the noise's hash. A desk preview beside the game's own picture of the
-crosswalk at the Ferry Building showed the same chipped, streaked bars.
+become 39,000 and the bars' 32,600 become 122,000; the city file grows by 16 MB. The shader evens
+the chips out farther off (`paintFar`: once a pixel spans more than 4 mm of road the cover moves
+toward `1.05 - paintWorn`, wholly by 3 cm), so a stripe or bar a few metres ahead reads as an even,
+slightly see-through coat and only the paint near the eye shows its chips. A picture's own mip
+levels, averaged, would keep the film's blotches to the horizon, so `capture-road-paint.mjs` makes
+the opacity's levels itself (`paintOpacityMips`): level L, which the GPU reads where a pixel spans
+2^L texels, is each tile averaged that far and moved to its level's far cover by `paintFar` at that
+span (level 1 by .06, level 2 by .41, level 3 on wholly), down to a pixel a tile so no level mixes
+two levels of wear. The city file carries them as `opacityMips`, and the app makes the paint's
+opacity one texture from them (a RealityKit `LowLevelTexture` filled by one blit; `-paintFarFade
+NO` lets RealityKit average its own), read by the larger of a pixel's two spans as the game's
+`length(fwidth(uv))` measures it. A desk preview of the 1800 Montgomery bike lane beside the
+game's own picture showed the same chips within a few metres and the same even green beyond.
+Not carried: the ragged bite the shader takes out of the paint's edges (up to 3 cm where the film
+is thin), so the edges are straight; the crosswalks' shade apart (the bars take their mean colour,
+as before); and, as with the road wear, the GPU's own `sin` in the noise's hash. A desk preview
+beside the game's own picture of the crosswalk at the Ferry Building showed the same chipped,
+streaked bars.
 
 The rest of the game's lane paint is worn the same way, as the stripes (wear .2 give or take .22,
 see-through at .92): every other mesh the game paints in `fc:lane-paint` comes from the game's own

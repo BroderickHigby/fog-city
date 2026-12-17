@@ -419,7 +419,16 @@ final class SceneTests: XCTestCase {
             XCTAssertEqual(m.normalTex, first.normalTex)
             XCTAssertEqual(m.mrTex, first.mrTex)
             XCTAssertEqual(m.occlusionTex, first.mrTex)
+            XCTAssertEqual(m.opacityMips, first.opacityMips, m.name)
         }
+        // (the opacity's own mip levels 1 to 8, each half the one before: the game's far fade, which
+        // the app reads in place of the levels RealityKit would average)
+        let mips = try XCTUnwrap(first.opacityMips)
+        XCTAssertEqual(mips.count, 8)
+        func side(_ index: Int) -> Int { let d = file.imageData(index); return d[(d.startIndex + 16)..<(d.startIndex + 20)].reduce(0) { $0 << 8 | Int($1) } }
+        let top = side(try XCTUnwrap(first.opacityTex))
+        XCTAssertEqual(top, 1024)
+        for (i, mip) in mips.enumerated() { XCTAssertEqual(side(mip), top >> (i + 1), "level \(i + 1)") }
         let opacity = file.imageData(try XCTUnwrap(first.opacityTex)), colour = file.imageData(try XCTUnwrap(first.baseTex))
         XCTAssertEqual(opacity[opacity.startIndex + 25], 0, "the opacity atlas is grey")
         XCTAssertEqual(colour[colour.startIndex + 25], 2, "the colour RGB with no alpha")

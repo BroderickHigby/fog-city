@@ -3893,7 +3893,7 @@ test("the road paint is still worn by road-paint.js's film as markings.js and ci
   const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
   const paint = read('waterfront/city-surfaces/road-paint.js'), markings = read('waterfront/markings.js'), city = read('waterfront/city.js');
   const detail = read('src/render/street-detail.ts'), tool = read('visionos/tools/capture-road-paint.mjs'), exporter = read('visionos/tools/export-scene.mjs');
-  const { PAINT, PAINT_WEAR } = await import('../tools/capture-road-paint.mjs');
+  const { PAINT, PAINT_WEAR, PAINT_FAR } = await import('../tools/capture-road-paint.mjs');
   // (the film, its size, the threshold's noise and the cover; capture-road-paint.mjs paintVar and paintPictures run these)
   for (const line of [
     `export const PAINT_FILM_M = ${PAINT.filmM.toFixed(1)};`,
@@ -3914,9 +3914,11 @@ test("the road paint is still worn by road-paint.js's film as markings.js and ci
     'roughnessFactor = mix(roughnessFactor, paintOrmTex.g, paintReady);',
     'normal = normalize(normal + paintReady * paintNormalK * (mat3(viewMatrix) * vec3(paintN.x, 0., paintN.y)));',
     'reflectedLight.indirectDiffuse *= mix(1., paintOrmTex.r, paintReady);',
-    // (not carried: the bite out of the edges; the far fade, which the pictures' mips stand in for)
+    // (not carried: the bite out of the edges)
     'float paintBite = .004 + (1. - paintTex.a) * .03;',
-    'paintKeep = mix(paintKeep, 1.05 - paintWorn, paintFar);',
+    // (the far fade: carried in the opacity's own mip levels, capture-road-paint.mjs paintOpacityMips)
+    `float paintFar = smoothstep(${String(PAINT_FAR.from).replace(/^0/, '')}, ${String(PAINT_FAR.to).replace(/^0/, '')}, length(fwidth(paintUv)));`,
+    `paintKeep = mix(paintKeep, ${1 + PAINT_FAR.over} - paintWorn, paintFar);`,
     `wearPaint(copy, { wear: ${PAINT_WEAR.junctions.wear}, spread: ${PAINT_WEAR.junctions.spread}, chain: material.onBeforeCompile, key: material.customProgramCacheKey() });`,
   ]) assert.ok(paint.includes(line), `road-paint.js: ${line}`);
   // (the route's stripes, see-through at .92 and worn .2 give or take .22; the junctions' bars worn as above at full)
@@ -3936,6 +3938,15 @@ test("the road paint is still worn by road-paint.js's film as markings.js and ci
     "return { material: paintMaterial(id, rgb, 'stripes'), ...worn.part };",
   ]) assert.ok(exporter.includes(line), `export-scene.mjs: the stripes worn: ${line}`);
   assert.ok(exporter.includes("const mat = paintMaterial('road-paint', mean, 'junctions');"), 'export-scene.mjs: the bars worn');
+  // (the far fade's levels reach the city file and the app reads them as the texture's own, by the larger span)
+  assert.ok(exporter.includes('baseTex: paintTex.colour, opacityTex: paintTex.opacity, opacityMips, normalTex: paintTex.normal,'), 'export-scene.mjs: the paint\'s opacity mips');
+  const builder = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/FCMeshRealityKit.swift');
+  for (const line of [
+    'if let opacity = try texture(m.opacityTex, .raw, opacity: true, mips: m.opacityMips ?? []) {',
+    'if !mips.isEmpty, levels.count == mips.count + 1, let mipped = FCMeshBuilder.mippedOpacity(levels) {',
+    'sampler.maxAnisotropy = mips.isEmpty ? options.anisotropy : 1',
+    'descriptor.mipmapLevelCount = levels.count',
+  ]) assert.ok(builder.includes(line), `FCMeshRealityKit.swift: ${line}`);
 });
 
 test("the facade looks still sort buildings as the game's building shader tells them apart, and the capture's two edits still land", () => {
