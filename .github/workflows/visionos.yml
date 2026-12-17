@@ -285,10 +285,45 @@ jobs:
           xcrun simctl launch --stdout="$RUNNER_TEMP/app.out" --stderr="$RUNNER_TEMP/app.err" "$UDID" fun.fogcity.vision -autostart YES -autodrive YES
           # the first picture once the city has loaded (30 s from launch caught the loading card on 16 Dec), two more as it drives
           wait_for "$RUNNER_TEMP/app.err" "FogCityVision: loaded" 420 || true
-          sleep 5; shoot drive-1
-          sleep 25; shoot drive-2
-          sleep 25; shoot drive-3
+          # (17 Dec, 9ff803d: the app was gone within seconds of Go in both launches, with nothing in its
+          # log: say when it stops running, and print what the simulator kept of its end)
+          died=""
+          # (and what it holds: the simulator's app is a process of this Mac, and a VM of 7 GB can run short)
+          alive() {
+            if xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q fun.fogcity.vision; then echo "the app is running ($1)"; else echo "THE APP IS NOT RUNNING ($1)"; died="$1"; fi
+            ps -axo pid,rss,vsz,%cpu,etime,comm | awk 'NR == 1 || /FogCityVision.app\/FogCityVision$/' || true
+            memory_pressure 2>/dev/null | tail -1 || true
+          }
+          sleep 5; shoot drive-1; alive "drive-1"
+          sleep 10; alive "15 s after the load"
+          sleep 15; shoot drive-2; alive "drive-2"
+          sleep 25; shoot drive-3; alive "drive-3"
           echo "---- app log ----"; cat "$RUNNER_TEMP/app.err" "$RUNNER_TEMP/app.out" | tail -60
+          echo "---- crash reports ----"
+          ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head -10
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/FogCityVision* 2>/dev/null | head -2); do
+            echo "== $f"
+            python3 - "$f" <<'PY' || head -c 8000 "$f"
+          import json, sys
+          text = open(sys.argv[1]).read()
+          head, _, body = text.partition('\n')
+          report = json.loads(body)
+          print(json.dumps({k: report.get(k) for k in ('exception', 'termination', 'asi', 'faultingThread', 'vmRegionInfo', 'lastExceptionBacktrace')}, indent=1)[:6000])
+          images = report.get('usedImages', [])
+          threads = report.get('threads', [])
+          crashed = next((t for t in threads if t.get('triggered')), threads[0] if threads else None)
+          if crashed:
+              print('thread', crashed.get('name') or crashed.get('queue') or '')
+              for fr in crashed.get('frames', [])[:40]:
+                  i = fr.get('imageIndex', -1)
+                  image = images[i].get('name', '?') if 0 <= i < len(images) else '?'
+                  print('  %s %s +%s %s:%s' % (image, fr.get('symbol', '?'), fr.get('symbolLocation', fr.get('imageOffset')), fr.get('sourceFile', ''), fr.get('sourceLine', '')))
+          PY
+          done
+          echo "---- the app's errors and faults in the simulator's log ----"
+          xcrun simctl spawn "$UDID" log show --last 15m --style compact --predicate 'process == "FogCityVision" AND (messageType == fault OR messageType == error)' 2>/dev/null | tail -80 || true
+          echo "---- what the simulator's other processes said of the app (its end: a signal, a limit, a watchdog) ----"
+          xcrun simctl spawn "$UDID" log show --last 15m --style compact --predicate 'process != "FogCityVision" AND eventMessage CONTAINS[c] "fogcity"' 2>/dev/null | grep -v -i "screenshot" | tail -60 | cut -c1-400 || true
           # once more with the sky's dome 900 m round instead of 9 km: the 16 Dec pictures drew no sky,
           # and this tells whether the far dome is cut off by the view's far limit (README, the sky)
           xcrun simctl terminate "$UDID" fun.fogcity.vision || true
@@ -307,6 +342,7 @@ jobs:
           done
           grep -q "FogCityVision: loaded" "$RUNNER_TEMP/app.err"
           grep -q "FogCityVision: t .*driving" "$RUNNER_TEMP/app.err"
+          if [ -n "$died" ]; then echo "the app stopped by $died"; exit 1; fi
       - if: always()
         uses: actions/upload-artifact@v6
         with:
