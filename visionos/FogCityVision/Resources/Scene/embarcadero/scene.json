@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "d829c7b467efd0a9"
  },
- "sceneVersion": "ec15e8667a623bd9",
+ "sceneVersion": "72a64c47b4bc0b14",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -14,6 +14,11 @@
   "chunkM": 1000,
   "drawM": 2500,
   "detailM": 600,
+  "seaGround": {
+   "source": "src/render/tile-streamer.ts dropWaterTriangles",
+   "tiles": 25,
+   "triangles": 1449
+  },
   "asphalt": {
    "source": "src/render/surface-textures.ts",
    "sizeM": 3,
@@ -23491,7 +23496,7 @@
   }
  },
  "files": {
-  "city.fcm": "212719aa65543968406bcb7d0e93d8e5f61f4ac617d53ceb67f927a6b7244f3b",
+  "city.fcm": "dc087fd2f225b1e521c09306eec3d430354ec91769334a9f8ebda6392994fee3",
   "side-curbs.fcm": "39e9b66f8e92e074c026afd2ce28eb7c22b0fe3d976f7209e4404a69199cb6ea",
   "far-land.fcm": "3b0442944677b704742091a9efc72471a14e6b384063a765cd6069b81ef15066",
   "landmark-palace-of-fine-arts.fcm": "a3f349c006dfb0fa60942e9e74c7f31d582edb71c1fd8203d6ed2ec643c29fc9",

@@ -55,6 +55,21 @@ test("junctions carry the web game's asphalt patch, crosswalks and stop bars; th
   for (const id of ['n24572000', 'n24570000']) assert.ok(slice.markings.junctions.some((j) => j.id === id), `${id} (Washington St, Broadway) corrected junction`);
 });
 
+test("the tiles' ground on the water plane is left out as the game's streamer leaves it out, so the bay shows through", () => {
+  const { seaGround } = fresh.scene.city;
+  assert.equal(seaGround.source, 'src/render/tile-streamer.ts dropWaterTriangles');
+  assert.ok(seaGround.tiles >= 20 && seaGround.triangles > 1000, JSON.stringify(seaGround));
+  // what still lies on the water plane is ground the conform lowered after the drop, as in the game
+  const city = readFCMesh(fresh.files.get('city.fcm'));
+  let wet = 0;
+  for (const node of city.header.nodes) for (const p of node.parts) {
+    if (!city.header.materials[p.material].name.startsWith('ground-')) continue;
+    const { positions: P, indices: I } = city.part(p);
+    for (let f = 0; f < I.length; f += 3) if ([0, 1, 2].every((k) => P[I[f + k] * 3 + 1] <= 0.02)) wet++;
+  }
+  assert.ok(wet < seaGround.triangles / 3, `${wet} ground triangles on the water plane`);
+});
+
 test('the city is cut into squares the app can leave out by distance: blocks and each road layer, every triangle in its own square', () => {
   const { chunkM, drawM, detailM, chunks } = fresh.scene.city;
   assert.deepEqual([chunkM, drawM, detailM], [CITY_CHUNK_M, CITY_DRAW_M, CITY_DETAIL_M]);

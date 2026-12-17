@@ -57,6 +57,7 @@ import { yellowPictures, yellowStrip, AIR_YELLOW, YELLOW_TEX, YELLOW_LIFT, ROAD_
 import { bakeGreenLane, GREEN_LANE_SOURCE, GREEN_LOOK, GREEN_MESH, GREEN_MATERIAL, REPAIR_LINES, REPAIR_PAINT } from './green-lane.mjs';
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Matrix4, MeshPhysicalMaterial, PlaneGeometry, Texture } from 'three';
 import { drapePavement } from '../../src/render/pavement-drape.ts';
+import { dropWaterTriangles } from '../../src/render/tile-streamer.ts';
 import { bottleGeometry, BOTTLE } from '../../waterfront/race/pickups-view.js';
 import { readRaceArt, daxTagSource } from './capture-race-art.mjs';
 import { readGameCab, gameCabPath } from './capture-game-cabs.mjs';
@@ -794,6 +795,19 @@ async function exportCity(slice) {
     return false;
   };
   const near = (x, z) => nearRoute(x, z, DRAPE_KEEP.nearM);
+  // Ground on the water plane is dropped so the bay shows through (src/render/tile-streamer.ts: the
+  // game's own dropWaterTriangles, on the tile as surveyed, before its conform, as the streamer does it)
+  const water = { tiles: 0, triangles: 0 };
+  for (const t of data) {
+    if (!t.ground) continue;
+    const geo = new BufferGeometry();
+    geo.setAttribute('position', new BufferAttribute(Float32Array.from(t.ground.pos), 3));
+    geo.setIndex(new BufferAttribute(Uint32Array.from(t.ground.indices), 1));
+    const dropped = dropWaterTriangles(geo, NO_MOVE);
+    if (!dropped) continue;
+    t.ground.indices = Array.from(geo.getIndex().array);
+    water.tiles++; water.triangles += dropped;
+  }
   const conformed = { vertices: 0, most: 0, ribbonTriangles: 0, cut: 0, drawnTriangles: 0, mostLeftFlat: 0 };
   for (const t of data) for (const layer of ['ground', 'roads', 'freeways']) {
     const pos = t[layer]?.pos; if (!pos) continue;
@@ -1256,6 +1270,8 @@ async function exportCity(slice) {
   const paved = Object.fromEntries(materials.filter((m) => m.scan === 'concrete').map((m) => [m.name, m.paving]));
   return {
     file: writeFCMesh({ materials, images, nodes, meta: { kind: 'city', slice: slice.sliceId, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M } }), materials: materials.length, chunks: nodes.length, conformed,
+    // (the tiles' ground on the water plane, dropped as the game drops it)
+    seaGround: { source: 'src/render/tile-streamer.ts dropWaterTriangles', ...water },
     asphalt: { source: SURFACE_SOURCE, sizeM: asphaltM, colourScale: asphalt.colourScale, pictures: Object.fromEntries(Object.entries(asphalt.files).map(([ch, f]) => [ch, f.sha256])), roads: scanned },
     paving: { source: 'src/render/materials.ts', scanM: concrete.sizeM, windowM: pavingM, colourScale: concrete.colourScale, pictures: Object.fromEntries(Object.entries(concrete.files).map(([ch, f]) => [ch, f.sha256])), grounds: paved },
     // (the strips' finishes by roadside.js's part: 0, -3 and the forecourt's -5 are carried; -1 and -4 take the deck's)
@@ -3011,7 +3027,7 @@ export async function exportScene(id = 'embarcadero') {
     slice: { id: slice.sliceId, version: slice.sliceVersion },
     sceneVersion: sha256(JSON.stringify(hashes)).slice(0, 16),
     exporter: 'visionos/tools/export-scene.mjs',
-    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks, roadWear: city.roadWear, bikeLane: city.bikeLane, roadPaint: city.roadPaint, roadAir: city.roadAir, facades: city.facades, gameModels: city.gameModels },
+    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, seaGround: city.seaGround, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks, roadWear: city.roadWear, bikeLane: city.bikeLane, roadPaint: city.roadPaint, roadAir: city.roadAir, facades: city.facades, gameModels: city.gameModels },
     sideCurbs: sideCurbs.view,
     ...(farLand ? { farLand: farLand.view } : {}),
     landmarks,

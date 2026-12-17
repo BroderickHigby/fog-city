@@ -2951,7 +2951,10 @@ The cloud cannot measure or judge these:
     Financial District, to the right of Market Street seen from the Ferry Building. Say whether the sun's disc in the sky and the light
     on the city agree, whether the sky shows bands or blocks (a JPEG at 0.95 of the game's dithered
     sky), whether the bay's colour reads deeper green-blue than before, and whether the sky's light
-    (made from the new picture) changed how bright the city looks.
+    (made from the new picture) changed how bright the city looks. The bay should be one colour
+    from the seawall out to the land: say if any square of paler water shows off the piers (the
+    tiles' sea-level ground, now left out as the game leaves it out) or if the bay flickers where
+    ground meets it (the game pushes its water back in the depth test; the app lowers the bay 5 cm).
 
 ## Street scenery from the running game
 
@@ -3438,7 +3441,12 @@ within the knee, every 500 m; the far hills every 1.5 to 2 m; at most 100,000 ve
 and blends the pictures of the two eyes either side of the cab by how far along it is between
 them: the first eye's on the mass, the second's over it, see-through by that share, 0.05 % nearer
 the eye. With the land, the bay is the game's round water (128 sides) out to the land's water
-line, 8.9 km round the eye; `-farLand NO` leaves the bay the old square open to the sky. Desk
+line, 8.9 km round the eye; `-farLand NO` leaves the bay the old square open to the sky. The
+tiles' own ground on the water plane is left out as the game's streamer leaves it out (the game's
+`dropWaterTriangles` from `src/render/tile-streamer.ts`, run by the exporter on each tile as surveyed,
+before its conform, as the streamer runs it before `city.js` conforms the tile: 1,449 triangles over
+25 tiles); until Dec 17 it lay on the bay in the tiles' own paler blue, 500 m squares with straight
+edges out in the water, the bay's deep colour only past them. Desk
 previews from the Embarcadero and from the Marina (`preview-scene.mjs`, which places and blends the
 land as the app does; `--no-far-land`) matched the game's own picture at full quality
 (`&quality=high`: on SwiftShader the game picks its low path, which draws no land) to within 7

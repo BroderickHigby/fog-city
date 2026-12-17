@@ -351,6 +351,15 @@ test('the drawn ground and road are still laid on the driven ground as city.js a
   const drape = read('src/render/pavement-drape.ts');
   assert.ok(drape.includes(`const HEIGHT_EPS = ${String(DRAPE_SAME_M).replace(/^0/, '')};`), 'a piece the drape moves less than this is the flat triangle');
   assert.ok(DRAPE_KEEP.nearM >= 100 && DRAPE_KEEP.clearM > 0 && DRAPE_KEEP.clearM < 0.15, 'far ribbons are cut before they reach the ground (the baked road floats 0.15 m)');
+  // the ground on the water plane is dropped as the streamer builds the tile, before city.js conforms it
+  // (onReady: prepareTile), so the exporter drops it with the same function before its own conform
+  const ground = ['else if (layer === "ground") {', 'dropWaterTriangles(geo, mesh.matrixWorld);'].map((line) => streamer.indexOf(line));
+  assert.ok(ground[0] > 0 && ground[1] > ground[0], `tile-streamer.ts: the ground layer's water triangles (${ground})`);
+  assert.ok(streamer.includes('export function dropWaterTriangles(geo: THREE.BufferGeometry, matrixWorld: THREE.Matrix4, waterY = 0.02): number {'));
+  assert.ok(city.includes('onReady: prepareTile,'), 'city.js conforms in onReady, after the streamer built the tile');
+  const tool = read('visionos/tools/export-scene.mjs');
+  const mine = ['const dropped = dropWaterTriangles(geo, NO_MOVE);', 'const d = deltaAt(pos[i], pos[i + 2]);'].map((line) => tool.indexOf(line));
+  assert.ok(mine[0] > 0 && mine[1] > mine[0], `export-scene.mjs: the water dropped before the conform (${mine})`);
 
   // the two local terms left out are nowhere near the drive
   const { crossingBlend } = await import('../../waterfront/soma-streets/crossing.mjs');
