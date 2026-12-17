@@ -6,7 +6,7 @@ import FogCityDriveKit
 /// Bluetooth keyboard's driving keys (arrows or WASD, Space hand brake, R put back).
 @MainActor
 final class GameInput {
-    private var lastButtons: (menu: Bool, options: Bool, y: Bool, keyR: Bool, keyEsc: Bool, x: Bool, keyE: Bool) = (false, false, false, false, false, false, false)
+    private var lastButtons: (menu: Bool, options: Bool, y: Bool, keyR: Bool, keyEsc: Bool, x: Bool, keyE: Bool, up: Bool) = (false, false, false, false, false, false, false, false)
 
     init() {
     }
@@ -77,18 +77,20 @@ final class GameInput {
     /// The horn's key (the web game's H; a controller's A and the panel's Horn are read with it: HornKey.isDown).
     func hornKey() -> Bool { GCKeyboard.coalesced?.keyboardInput?.button(forKeyCode: .keyH)?.isPressed ?? false }
 
-    /// Buttons pressed since the last call: pause (Menu, Esc), recenter (View/Options), put back (Y, R),
+    /// Buttons pressed since the last call: pause (Menu, Esc), recenter (View/Options), put back (Y, R,
+    /// and the web game's own reset on a controller, D-pad up: reset-hint.mjs RESET_HINT.padButton 12),
     /// and in a taxi shift ask for a ride (the web game's E, and its controller's button 2: X).
     func pressed(pad: PadState?) -> [AppModel.Command] {
         let kb = GCKeyboard.coalesced?.keyboardInput
         let keyR = kb?.button(forKeyCode: .keyR)?.isPressed ?? false
         let keyEsc = kb?.button(forKeyCode: .escape)?.isPressed ?? false
         let keyE = kb?.button(forKeyCode: .keyE)?.isPressed ?? false
-        let now = (menu: pad?.menu ?? false, options: pad?.options ?? false, y: pad?.y ?? false, keyR: keyR, keyEsc: keyEsc, x: pad?.x ?? false, keyE: keyE)
+        let now = (menu: pad?.menu ?? false, options: pad?.options ?? false, y: pad?.y ?? false, keyR: keyR, keyEsc: keyEsc, x: pad?.x ?? false, keyE: keyE,
+                   up: pad?.dpadUp ?? false)
         var out: [AppModel.Command] = []
         if (now.menu && !lastButtons.menu) || (now.keyEsc && !lastButtons.keyEsc) { out.append(.togglePause) }
         if now.options && !lastButtons.options { out.append(.recenter) }
-        if (now.y && !lastButtons.y) || (now.keyR && !lastButtons.keyR) { out.append(.recover) }
+        if (now.y && !lastButtons.y) || (now.keyR && !lastButtons.keyR) || (now.up && !lastButtons.up) { out.append(.recover) }
         if (now.x && !lastButtons.x) || (now.keyE && !lastButtons.keyE) { out.append(.askFare) }
         lastButtons = now
         return out

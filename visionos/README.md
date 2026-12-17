@@ -775,6 +775,28 @@ Only rendering, head tracking, comfort and native input live in Swift.
   drive is dry, so the game throws none either). A small difference: on a tick a flipped cab
   is put back, main.js returns before ticking the marks and the core ticks them, then empties
   them as main.js does, so only the 0.3 s rhythm of the fading moves on by a tick.
+- **The reset prompt.** When the car is in trouble the game says so in the middle of the screen
+  and says how to put it back (`waterfront/reset-hint`): flipped (on its side or roof for 2.5 s,
+  or counting down to the game putting it back), and in a race stuck (standing still 2 s after
+  Go) or off the course, each with the seconds before the car is put back by itself; the words
+  name the control in use ("Press R to reset", "Press D-pad ↑ to rejoin the race", or on a touch
+  screen a Reset button over "Stuck · auto reset in 1.1 s"), and the first three prompts on a
+  device carry a one-line tip, the count kept under the game's own key (`fogcity.resetHint`). A
+  big crash does not prompt (the game has that off). Here the core steps the game's own
+  `reset-hint.mjs` once a tick where main.js calls the view's `update` (after the collision jolt,
+  before a put-back), asked what main.js asks: the race's help while it races, the player driving
+  unless the assisted driver has the wheel; the frame carries why, the seconds left and the tip,
+  and `resetHintWords()` the game's words for all three controls. The app shows the prompt on the
+  dashboard as the game draws it (dark card, yellow edge, the game's colours), worded for the
+  control last used: driving by look and pinch it is a Reset button, as on the game's touch
+  screen. A controller's D-pad up now resets, as the game's does (`RESET_HINT.padButton`; Y still
+  does too), and what the device remembers is handed to the core at the start
+  (`DriveCore.keep`). Two changes came with it. A car left standing in a race is now put back,
+  rolling, as main.js does (`race.autoRejoin`: 3.5 s stuck or 3 s off the course); before, the
+  core put back only a car off the course or on its side. And on the free drive, where the game
+  has no such help, the slice's own put-back of a car 3 s off its route (the slice holds the city
+  only near the route) now shows the prompt with the race's words for it ("Off the course · auto
+  reset in 2.0 s") in place of the line the app made up for it.
 - **The bay's boats.** The web game sails 23 boats on its lanes across the bay
   (`waterfront/bay-water/lanes.mjs`: 2 ferries, 2 container ships, 15 sloops and 4 launches,
   each on its own loop or out and back) and draws every one at any distance, bobbing, pitching
@@ -1559,6 +1581,16 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     (`reference-tyre-marks.json`), a pulse read as the game asks it, and the loop handing the
     readings over. The drift guard pins main.js's step, recover, restart and `manualInput`
     lines, the view's ring, colours, edge and its only three writes, and the Swift that reads them.
+  - the reset prompt (`reset-hint.spec-node.mjs`, 3 tests): along the whole test drive (two
+    put-backs off the course, a flip) and in a race left standing after Go (stuck, put back twice),
+    untouched copies of the game's own view, one for a keyboard, one for a touch screen and one
+    for a controller, fed on each tick what the core asked, show what the core shows: why, the
+    tip, the same words for each control and the same record kept; each put-back comes on the tick
+    the prompt's count runs out; a device that has had three tips gets none; the bundle gives the
+    module's prompt through the bridge. The kit's `ResetPromptTests` check the bundle in
+    JavaScriptCore (the prompt from the tick Node shows it, its words, the put-back, the record),
+    the words picked for each control, and the loop's dashboard. The drift guard pins main.js's
+    call, the view's update and draw, race/index.js's help and put-back, and the Swift.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -2328,6 +2360,12 @@ The cloud cannot measure or judge these:
     thump, heavier on the left. Say whether the stripes flicker against the road, whether a
     pulse feels right on the controller you have, and what a frame costs while many marks are
     down; `-tyreMarks NO` and `-rumble NO` to compare.
+31. **The reset prompt** has never been seen on the headset. Start a race and leave the car on the
+    grid after Go: after two seconds the dashboard should show "Press D-pad ↑ to rejoin the race"
+    (with a controller) over "Stuck · auto reset in 1.5 s" counting down, the tip line under it,
+    and the car should be put back rolling when it reaches 0. Driving by look and pinch the card
+    should be a yellow Reset button that puts the car back when pinched. Say whether the card
+    reads well on the dashboard and whether D-pad up resets.
 
 ## Street scenery from the running game
 

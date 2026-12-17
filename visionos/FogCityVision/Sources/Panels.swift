@@ -100,6 +100,45 @@ struct ControlPanel: View {
     }
 }
 
+/// The web game's reset prompt as reset-hint-view.js draws it: a dark card with a yellow edge, what to
+/// press in large type and what is wrong under it (with the seconds before the car is put back by
+/// itself), the tip on a device's first three; driving by look and pinch, a Reset button stands in
+/// for the title, as the game's touch screen has it.
+struct ResetPromptView: View {
+    let prompt: ResetPrompt
+    let reset: () -> Void
+    // (the game's colours: #ffd23a, #1a1406, #fff4d7, #c3d1c2, #e6d9a8, the card rgba(12, 20, 22, .82))
+    private static let yellow = Color(red: 1, green: 0.824, blue: 0.227)
+    private static let ink = Color(red: 0.102, green: 0.078, blue: 0.024)
+    private static let cream = Color(red: 1, green: 0.957, blue: 0.843)
+    private static let sage = Color(red: 0.765, green: 0.820, blue: 0.761)
+    private static let straw = Color(red: 0.902, green: 0.851, blue: 0.659)
+
+    var body: some View {
+        VStack(spacing: 6) {
+            if prompt.button {
+                Button(action: reset) {
+                    Text("Reset").font(.title2.weight(.heavy)).foregroundStyle(Self.ink).frame(minWidth: 132, minHeight: 52)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Self.yellow)
+                .accessibilityLabel("Reset the car")
+            } else {
+                Text(prompt.title).font(.title.weight(.heavy)).foregroundStyle(Self.cream)
+            }
+            Text(prompt.detail).font(.headline).foregroundStyle(Self.sage).monospacedDigit()
+            if let tip = prompt.tip {
+                Text(tip).font(.callout).foregroundStyle(Self.straw)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 20).padding(.vertical, 12)
+        .background(Color(red: 0.047, green: 0.078, blue: 0.086).opacity(0.82))
+        .overlay(alignment: .bottom) { Rectangle().fill(Self.yellow).frame(height: 3) }
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+}
+
 /// Speed, the way to the finish, the next sight and any warning, on the dashboard.
 struct HUDView: View {
     @Environment(AppModel.self) private var model
@@ -111,6 +150,10 @@ struct HUDView: View {
                 Text("mph").font(.title2).foregroundStyle(.secondary)
                 Spacer(minLength: 12)
                 Text(model.hud.toFinish).font(.title2)
+            }
+            if let reset = model.hud.reset {
+                // (the game's reset prompt: flipped, stuck or off the course, and how to put the car back)
+                ResetPromptView(prompt: reset) { model.send(.recover) }
             }
             if let warning = model.hud.warning {
                 Text(warning).font(.title2.bold()).foregroundStyle(.orange)

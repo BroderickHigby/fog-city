@@ -46,6 +46,9 @@ public enum FrameField: Int, CaseIterable {
     // the tyres' marks (visionos/core/tyre-marks.mjs, the game's tire-trails.js): moves on each tick
     // they change, so DriveCore.tyreMarks() is read only then
     case marks
+    // the reset prompt (waterfront/reset-hint, as main.js steps it): why it shows (ResetHint.Reason,
+    // 0: none), the seconds before the car is put back by itself (-1: none), whether it carries the tip
+    case resetHint, resetCountdown, resetTip
 
     public static var names: [String] { allCases.map { "\($0)" } }
 }
@@ -679,6 +682,53 @@ public struct RaceText: Decodable, Equatable {
 /// player last used: a keyboard, the panel's look-and-pinch buttons, or a controller.
 public enum HintDevice: Equatable {
     case keys, touch, pad
+}
+
+/// The reset prompt as the web game words it (waterfront/reset-hint/reset-hint.mjs resetHintText,
+/// through the core's resetHintWords): why it shows, its words for each control it can name, and
+/// whether this one carries the one-line tip (the first three on a device do).
+public struct ResetHintWords: Decodable, Equatable {
+    /// "flip", "crash", "stuck" or "off".
+    public var reason: String
+    public var keys: Words
+    public var touch: Words
+    public var pad: Words
+    public var tip: Bool
+
+    /// The prompt's lines: what to press ("Press R to reset"), what is wrong and the seconds left
+    /// ("Flipped · auto reset in 1.3 s"), and the tip.
+    public struct Words: Decodable, Equatable {
+        public var title: String
+        public var detail: String
+        public var tip: String
+    }
+
+    public func words(for device: HintDevice) -> Words {
+        switch device {
+        case .keys: return keys
+        case .touch: return touch
+        case .pad: return pad
+        }
+    }
+}
+
+/// The reset prompt on the dashboard, as reset-hint-view.js draws it: on a touch screen (here the
+/// panel's look and pinch) a Reset button carries the action and the title is not shown.
+public struct ResetPrompt: Equatable {
+    public var title: String
+    public var detail: String
+    /// The tip line, on the first prompts a device shows; nil otherwise.
+    public var tip: String?
+    /// A Reset button to press (the touch screen's), in place of the title.
+    public var button: Bool
+
+    public init(_ words: ResetHintWords, device: HintDevice) {
+        let w = words.words(for: device)
+        title = w.title
+        detail = w.detail
+        tip = words.tip ? w.tip : nil
+        button = device == .touch
+    }
 }
 
 /// A race held by the web game's own pause rule (waterfront/race/pause.mjs, through the core).

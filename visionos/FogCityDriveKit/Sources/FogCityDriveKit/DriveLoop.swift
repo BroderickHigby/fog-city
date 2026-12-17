@@ -95,6 +95,8 @@ public struct DriveHUD: Equatable {
     public var speedMph = 0
     public var toFinish = ""
     public var warning: String?
+    /// The game's reset prompt: flipped, stuck, or off the course, and how to put the car back.
+    public var reset: ResetPrompt?
     /// Standing at a red light among traffic: the game's dashboard line for it ("Green in 12 s").
     public var wait: String?
     public var sight: String?
@@ -433,6 +435,8 @@ public final class DriveLoop {
         hasTraffic = (core.info.traffic ?? 0) > 0
         hasPeople = core.people > 0 && core.figures() != nil
         marksInfo = core.tyreMarksInfo()
+        // (what the device remembers: the reset prompt's record, as the game's page reads it at its start)
+        core.keep(kept)
         hasStreetcars = (core.info.streetcars ?? 0) > 0
         hasFans = core.fans > 0
         pose = core.pose(alpha: 1, dt: 1.0 / 90)
@@ -852,7 +856,9 @@ public final class DriveLoop {
         hud.speedMph = Int((abs(frame.speed) * 2.236_94).rounded())
         let left = max(0, slice.drive.finish - frame[.best])
         hud.toFinish = left > 0 ? String(format: "%@ %.1f mi", slice.drive.finishName, left / 1609.344) : slice.drive.finishName
-        if frame.wrongWay { hud.warning = "Wrong way" } else if frame.offer == 1 { hud.warning = "Back to the road: putting you back" } else if frame.offer == 2 { hud.warning = "Stuck: putting you back" }
+        // ("Wrong way": race/index.js's notice; off the course or stuck, the reset prompt says so, as there)
+        if frame.wrongWay { hud.warning = "Wrong way" }
+        if frame[.resetHint] > 0, let words = core.resetHintWords() { hud.reset = ResetPrompt(words, device: device) }
         // (waterfront/instruments.js paint: `if (signalWait ...) 'Green in ' + signalWait + ' s'`; in a race
         // the dashboard is the race's, and no one waits for a light)
         if frame.greenIn > 0, !frame.inRace { hud.wait = "Green in \(frame.greenIn) s" }

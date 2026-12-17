@@ -25059,6 +25059,196 @@ var FogCityDriveCore = (function(exports) {
 	//#region waterfront/race/crash-view.js
 	/** True when a tumbling car is due to be put back: a race car 2 s at rest on its side or roof, or any car not righted in TUMBLE.most s (suspension.mjs). */
 	var crashReset = (suspension) => Boolean(suspension?.tumble?.reset);
+	/**
+	* Seconds left before a car on its side or roof is put back (a race car, or any car still not righted
+	* near TUMBLE.most s), or null when none is coming (no tumble, still rolling, righting, or on its wheels).
+	*/
+	function resetIn(suspension) {
+		const t = suspension?.tumble;
+		if (!t || !t.flipped || !t.settled || t.righting) return null;
+		if (t.putBack) return Math.max(0, Math.min(TUMBLE.resetAfter - t.still, TUMBLE.most - t.t));
+		return t.t >= TUMBLE.most - TUMBLE.resetAfter ? Math.max(0, TUMBLE.most - t.t) : null;
+	}
+	//#endregion
+	//#region waterfront/reset-hint/reset-hint.mjs
+	var RESET_HINT = Object.freeze({
+		key: "fogcity.resetHint",
+		times: 3,
+		crashPrompt: false,
+		drop: 10,
+		window: .3,
+		slow: 4,
+		flipAfter: 2.5,
+		stuck: 3,
+		progress: 1,
+		pedal: .3,
+		going: 4,
+		away: 4,
+		jump: 3,
+		idle: 4,
+		padButton: 12,
+		padName: "D-pad ↑"
+	});
+	/** What this browser remembers: { shown (prompts that carried the tip) }. */
+	function readResetHint(storage) {
+		try {
+			const v = JSON.parse(storage?.getItem?.(RESET_HINT.key) ?? "null");
+			return { shown: Math.max(0, Math.floor(Number(v?.shown) || 0)) };
+		} catch {
+			return { shown: 0 };
+		}
+	}
+	function writeResetHint(storage, saved) {
+		try {
+			storage?.setItem?.(RESET_HINT.key, JSON.stringify({ shown: saved.shown }));
+			return true;
+		} catch {
+			return false;
+		}
+	}
+	function createResetHint(saved = { shown: 0 }) {
+		return {
+			saved: { shown: saved.shown ?? 0 },
+			reason: null,
+			tip: false,
+			at: null,
+			idle: 0,
+			crash: false,
+			stuckAt: null,
+			stuckFor: 0,
+			recent: [],
+			last: null
+		};
+	}
+	var speedOf = (car) => Math.hypot(car?.speed ?? 0, car?.lateral ?? 0);
+	/**
+	* One sim tick. s: {
+	*   car ({ x, z, speed, lateral, grounded }), tumble (suspension.tumble or null), resetIn (s left before the
+	*   game's auto reset, or null), throttle (-1..1), driving (the player drives this car: in the driver's seat,
+	*   no menu, not walking), held (the race holds the brakes: the grid and the count), race ('off' | 'stuck' |
+	*   null: the race's help), dt }.
+	* Returns { hint, show, reason ('flip' | 'crash' | 'stuck' | 'off' | null), countdown (s or null), tip, save }.
+	*/
+	function stepResetHint(h, { car = null, tumble = null, resetIn = null, throttle = 0, driving = false, held = false, race = null, dt = 0 } = {}) {
+		const none = (hint) => ({
+			hint,
+			show: false,
+			reason: null,
+			countdown: null,
+			tip: false,
+			save: null
+		});
+		if (!driving || !car) return none({ ...createResetHint(h.saved) });
+		const v = speedOf(car), pedal = Math.abs(throttle) >= RESET_HINT.pedal;
+		const last = {
+			x: car.x,
+			z: car.z
+		};
+		if (h.last && Math.hypot(car.x - h.last.x, car.z - h.last.z) > RESET_HINT.jump + 2 * v * dt) return none({
+			...createResetHint(h.saved),
+			last
+		});
+		const recent = tumble ? [] : [...h.recent, {
+			v,
+			dt
+		}];
+		let span = 0;
+		for (let i = recent.length - 1; i >= 0; i--) {
+			span += recent[i].dt;
+			if (span > RESET_HINT.window) {
+				recent.splice(0, i);
+				break;
+			}
+		}
+		const peak = Math.max(0, ...recent.map((r) => r.v));
+		const bigHit = RESET_HINT.crashPrompt && !tumble && peak - v >= RESET_HINT.drop && v < RESET_HINT.slow;
+		let { stuckAt, stuckFor } = h;
+		if (!pedal || held || tumble || car.grounded === false) {
+			stuckAt = null;
+			stuckFor = 0;
+		} else if (!stuckAt || Math.hypot(car.x - stuckAt.x, car.z - stuckAt.z) > RESET_HINT.progress) {
+			stuckAt = {
+				x: car.x,
+				z: car.z
+			};
+			stuckFor = 0;
+		} else stuckFor += dt;
+		const stuck = stuckFor >= RESET_HINT.stuck;
+		let { reason, at, idle, crash } = h;
+		const wasShown = reason !== null;
+		if (bigHit) crash = true;
+		const away = at ? Math.hypot(car.x - at.x, car.z - at.z) : 0;
+		const drivesOn = !tumble && car.grounded !== false && v >= RESET_HINT.going && away >= RESET_HINT.away;
+		idle = pedal ? 0 : idle + dt;
+		if (drivesOn || idle >= RESET_HINT.idle && !bigHit) crash = false;
+		let next = null;
+		if (tumble && (typeof resetIn === "number" || (tumble.t ?? Infinity) >= RESET_HINT.flipAfter)) next = "flip";
+		else if (race === "off") next = "off";
+		else if (race === "stuck") next = "stuck";
+		else if (crash) next = "crash";
+		else if (stuck) next = "stuck";
+		else if (reason === "stuck" && !drivesOn && idle < RESET_HINT.idle && !held) next = "stuck";
+		if (next === null) {
+			crash = false;
+			at = null;
+		} else if (!wasShown || bigHit || next === "stuck" && reason !== "stuck" && stuck) {
+			at = {
+				x: car.x,
+				z: car.z
+			};
+			idle = 0;
+		}
+		let saved = h.saved, save = null, tip = h.tip;
+		if (next !== null && !wasShown) {
+			tip = saved.shown < RESET_HINT.times;
+			if (tip) {
+				saved = { shown: saved.shown + 1 };
+				save = saved;
+			}
+		}
+		if (next === null) tip = false;
+		return {
+			hint: {
+				saved,
+				reason: next,
+				tip,
+				at,
+				idle,
+				crash,
+				stuckAt,
+				stuckFor,
+				recent,
+				last
+			},
+			show: next !== null,
+			reason: next,
+			countdown: next !== null && next !== "crash" && typeof resetIn === "number" ? Math.max(0, resetIn) : null,
+			tip,
+			save
+		};
+	}
+	/**
+	* The prompt's words: { title, detail, tip } for `reason` on `device` ('keys' | 'pad' | 'touch').
+	* racing: a race runs (R puts the car back on the course line, rolling). countdown: s left before the auto reset.
+	*/
+	function resetHintText(reason, { device = "keys", racing = false, countdown = null } = {}) {
+		if (!reason) return null;
+		const how = device === "touch" ? "Tap Reset" : device === "pad" ? `Press ${RESET_HINT.padName}` : "Press R";
+		const title = racing ? `${how} to rejoin the race` : `${how} to reset`;
+		const what = {
+			flip: "Flipped",
+			crash: "Big crash",
+			stuck: "Stuck",
+			off: "Off the course"
+		}[reason];
+		const detail = countdown !== null ? `${what} · auto reset in ${countdown.toFixed(1)} s` : what;
+		const where = racing ? "on the course, rolling" : "upright on the nearest road";
+		return {
+			title,
+			detail,
+			tip: device === "touch" ? `Tip: Reset puts the car back ${where} (also in the Menu).` : `Tip: ${device === "pad" ? RESET_HINT.padName : "R"} puts the car back ${where}, any time.`
+		};
+	}
 	//#endregion
 	//#region waterfront/pier41/water.mjs
 	var basin = [
@@ -66418,7 +66608,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 39;
+	var CORE_VERSION = 40;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -66804,8 +66994,18 @@ var FogCityDriveCore = (function(exports) {
 		"ghostHeading",
 		"ghostPitch",
 		"ghostLift",
-		"marks"
+		"marks",
+		"resetHint",
+		"resetCountdown",
+		"resetTip"
 	]);
+	/** The reset prompt's reasons (reset-hint.mjs stepResetHint), as the frame's `resetHint`. */
+	var RESET_REASONS = Object.freeze({
+		flip: 1,
+		crash: 2,
+		stuck: 3,
+		off: 4
+	});
 	/** What the guided cab stands for (main.js waitingFor), as the frame's `waiting`. */
 	var WAITS = Object.freeze({
 		signal: 1,
@@ -68338,6 +68538,24 @@ var FogCityDriveCore = (function(exports) {
 		const bodyFilter = createBodyFilter();
 		const trails = harness || options.tyreMarks === false ? null : createSliceTrails(ground, kerbContact);
 		let padDriving = false, nextPulse = 0;
+		const deviceKept = {};
+		const hintStore = {
+			getItem: (k) => deviceKept[k] ?? null,
+			setItem: (k, text) => {
+				deviceKept[k] = text;
+				events.push({
+					type: "store",
+					key: k,
+					text
+				});
+			}
+		};
+		let resetHint = createResetHint(readResetHint(hintStore)), resetShown = {
+			reason: null,
+			countdown: null,
+			tip: false,
+			racing: false
+		};
 		/**
 		* The side streets' kerbs the stream has up now, for the app to draw as the game's curb view does
 		* (a chunk with strips is drawn while it is live): a 'curbView' event names the chunks put up
@@ -68754,6 +68972,43 @@ var FogCityDriveCore = (function(exports) {
 		* cells and the line), as the game's test drivers read them (race/field-race.mjs). `auto`: the
 		* pedal in `raw` is automatic gas (race-session.mjs before).
 		*/
+		/**
+		* The reset prompt for this tick (main.js: `resetHint.update({ car, tumble: suspension.tumble ?? null,
+		* resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving, held:
+		* race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), ... })`). In a race the
+		* race's help says off the course or stuck, as race/index.js's resetHelp and rejoinIn do (the help as
+		* the race last stepped it, before this tick's move, as the game's race.tick steps it first). On
+		* the free drive the game has no such help; here the same help puts a car far off the slice's
+		* route back after 3 s (the slice holds the city only near it), and the prompt says so with the
+		* race's own words for it.
+		*/
+		function stepPrompt(throttle, driving) {
+			const racing = Boolean(race?.racing());
+			const offer = race ? racing ? help.offer : null : help.offer === "off" ? "off" : null;
+			const asked = {
+				car,
+				tumble: suspension.tumble ?? null,
+				resetIn: resetIn(suspension) ?? (offer ? help.rejoinIn ?? null : null),
+				throttle,
+				driving,
+				held: race ? race.held() : false,
+				race: offer,
+				dt: DT
+			};
+			options.resetTap?.({
+				...asked,
+				racing
+			});
+			const r = stepResetHint(resetHint, asked);
+			resetHint = r.hint;
+			if (r.save) writeResetHint(hintStore, r.save);
+			resetShown = {
+				reason: r.reason,
+				countdown: r.countdown,
+				tip: r.tip,
+				racing
+			};
+		}
 		function advance(raw, driver, auto = false) {
 			scenic++;
 			poseBoats();
@@ -68845,6 +69100,7 @@ var FogCityDriveCore = (function(exports) {
 			car = result.car;
 			if (!harness) knockLight();
 			suspension = harness ? result.suspension : collisionJolt(result.suspension, before, result.advanced, contacts, DT);
+			if (!harness) stepPrompt(input.throttle, !driver || Boolean(suspension.tumble));
 			if (!harness && !crashReset(suspension)) {
 				const tires = tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels, {
 					...limits,
@@ -68958,7 +69214,7 @@ var FogCityDriveCore = (function(exports) {
 					upright: up
 				}, DT);
 			}
-			if (help.auto && (help.offer === "off" || !up) || crashReset(suspension) || near.dist > def.buffer * .7 || near.s > def.to - 20) recover(true);
+			if (help.auto && (race ? race.racing() : help.offer === "off" || !up) || crashReset(suspension) || near.dist > def.buffer * .7 || near.s > def.to - 20) recover(true);
 			parkedView();
 			kerbWholeView();
 			return frame();
@@ -69500,7 +69756,10 @@ var FogCityDriveCore = (function(exports) {
 				...shift ? shift.frame(car) : NO_SHIFT,
 				riderLook: shift ? riderLook() : -1,
 				...waterFrame(),
-				marks: trails ? trails.version() : 0
+				marks: trails ? trails.version() : 0,
+				resetHint: RESET_REASONS[resetShown.reason] ?? 0,
+				resetCountdown: resetShown.countdown ?? -1,
+				resetTip: resetShown.tip ? 1 : 0
 			};
 		}
 		/** The water crash's part of the frame (water-crash.mjs info: its phase, whether the cab is hidden, its seconds). */
@@ -69529,7 +69788,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 39,
+				coreVersion: 40,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -69637,6 +69896,39 @@ var FogCityDriveCore = (function(exports) {
 			tyreMarksPacked: () => trails ? trails.packed() : new Float64Array(MARK_HEAD.length),
 			/** For the tests: the game's view itself (its geometry's attributes, draw range, shown, info()). */
 			tyreMarksView: () => trails?.view() ?? null,
+			/**
+			* What the device remembers between drives ({ [key]: text }, as the game's localStorage): the
+			* reset prompt's record (how many prompts have carried the tip) is read from it; a 'store'
+			* event carries each change. Races and shifts are handed it as they start.
+			*/
+			keep(kept = {}) {
+				for (const [key, text] of Object.entries(kept ?? {})) if (typeof text === "string") deviceKept[key] = text;
+				resetHint = {
+					...resetHint,
+					saved: readResetHint(hintStore)
+				};
+			},
+			/**
+			* The reset prompt showing now in the game's words (reset-hint.mjs resetHintText: { title, detail,
+			* tip }) for each control it names, a keyboard, a touch screen (the panel) and a controller, and
+			* whether it carries the tip; null while none shows.
+			*/
+			resetHintWords() {
+				const { reason, countdown, tip, racing } = resetShown;
+				if (!reason) return null;
+				const say = (device) => resetHintText(reason, {
+					device,
+					racing,
+					countdown
+				});
+				return {
+					reason,
+					keys: say("keys"),
+					touch: say("touch"),
+					pad: say("pad"),
+					tip
+				};
+			},
 			/** The running race: its course, grid, rivals and cells (race-session.mjs info), or null in a free drive. */
 			raceInfo: () => race ? race.info() : null,
 			/** The race HUD's lines as the game words them (race-session.mjs text), or null in a free drive. */
@@ -69892,11 +70184,17 @@ var FogCityDriveCore = (function(exports) {
 				}));
 			},
 			/** The cab between the last two ticks (alpha 0..1) through the game's body filter, POSE_FIELDS order. */
+			pose: (alpha, dt) => core.renderPacked(alpha, dt),
 			/** The tyres' marks: their layout as JSON text (drive-core.mjs tyreMarksInfo). */
 			tyreMarksInfo: () => JSON.stringify(core.tyreMarksInfo()),
 			/** The marks changed since the last call, read when the frame's `marks` moves (tyre-marks.mjs packed). */
 			tyreMarks: () => core.tyreMarksPacked(),
-			pose: (alpha, dt) => core.renderPacked(alpha, dt),
+			/** What the device remembers ({ [key]: text } as JSON text): the reset prompt's record is read from it. */
+			keep: (text) => {
+				core.keep(JSON.parse(text || "{}"));
+			},
+			/** The reset prompt showing now, in the game's words for a keyboard, the panel and a controller (JSON text; null: none). */
+			resetHintWords: () => JSON.stringify(core.resetHintWords()),
 			frame: () => pack(core.frame()),
 			/** Events since the last call, as JSON text: [{ type: 'hit' | 'land' | 'topple' | 'recover', ... }]. */
 			events: () => JSON.stringify(core.takeEvents()),

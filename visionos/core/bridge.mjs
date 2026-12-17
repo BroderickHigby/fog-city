@@ -36,11 +36,15 @@ export function createBridge(sliceText, options = {}) {
       return pack(core.step({ throttle: a, steer: b, handbrake: c, kickdown: d > 0.5, brake: e }));
     },
     /** The cab between the last two ticks (alpha 0..1) through the game's body filter, POSE_FIELDS order. */
+    pose: (alpha, dt) => core.renderPacked(alpha, dt),
     /** The tyres' marks: their layout as JSON text (drive-core.mjs tyreMarksInfo). */
     tyreMarksInfo: () => JSON.stringify(core.tyreMarksInfo()),
     /** The marks changed since the last call, read when the frame's `marks` moves (tyre-marks.mjs packed). */
     tyreMarks: () => core.tyreMarksPacked(),
-    pose: (alpha, dt) => core.renderPacked(alpha, dt),
+    /** What the device remembers ({ [key]: text } as JSON text): the reset prompt's record is read from it. */
+    keep: (text) => { core.keep(JSON.parse(text || '{}')); },
+    /** The reset prompt showing now, in the game's words for a keyboard, the panel and a controller (JSON text; null: none). */
+    resetHintWords: () => JSON.stringify(core.resetHintWords()),
     frame: () => pack(core.frame()),
     /** Events since the last call, as JSON text: [{ type: 'hit' | 'land' | 'topple' | 'recover', ... }]. */
     events: () => JSON.stringify(core.takeEvents()),

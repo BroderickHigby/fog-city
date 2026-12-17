@@ -62,7 +62,8 @@ import { wharfHeight } from '../../waterfront/fishermans-wharf/sites.mjs';
 import { secondsToGreen } from '../../src/sim/traffic-signals.ts';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
 import { COURSE, createProgress, advanceProgress, wrongWay, respawnPose, rejoinProgress, respawnSpeed, createHelp, stepHelp, upright, RESPAWN } from '../../waterfront/race/course.mjs';
-import { crashReset } from '../../waterfront/race/crash-view.js';
+import { crashReset, resetIn } from '../../waterfront/race/crash-view.js';
+import { createResetHint, readResetHint, writeResetHint, stepResetHint, resetHintText } from '../../waterfront/reset-hint/reset-hint.mjs';
 import { makeCar } from '../../src/sim/car.ts';
 import { restoreWorld, checkSlice } from './slice-world.mjs';
 import { makeSideCurbs, chunkCode } from './side-curbs.mjs';
@@ -91,7 +92,7 @@ import { tireFeedback } from '../../waterfront/tire-feedback.mjs';
 import { impactFeedback } from '../../waterfront/gamepad-feedback.mjs';
 import { createSliceTrails, MARK_HEAD, MARK_ROW, MARK_WIDTH, MARK_IMPRINT } from './tyre-marks.mjs';
 
-export const CORE_VERSION = 39;
+export const CORE_VERSION = 40;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -401,7 +402,13 @@ export const FRAME_FIELDS = Object.freeze([
   // The tyres' marks (core/tyre-marks.mjs, the game's tire-trails.js): bumped each tick they change,
   // so tyreMarksPacked() is read only then.
   'marks',
+  // The reset prompt (waterfront/reset-hint, as main.js steps it): why it shows (RESET_REASONS, 0:
+  // none), the seconds before the car is put back by itself (-1: none) and whether it carries the
+  // one-line tip; resetHintWords() words it.
+  'resetHint', 'resetCountdown', 'resetTip',
 ]);
+/** The reset prompt's reasons (reset-hint.mjs stepResetHint), as the frame's `resetHint`. */
+export const RESET_REASONS = Object.freeze({ flip: 1, crash: 2, stuck: 3, off: 4 });
 /** What the guided cab stands for (main.js waitingFor), as the frame's `waiting`. */
 export const WAITS = Object.freeze({ signal: 1, stop: 2, traffic: 3, crosswalk: 4 });
 /**
@@ -1601,6 +1608,13 @@ export function createDriveCore(source, options = {}) {
   // A controller's pulses (main.js: `gamepadDriving`, set while the pad steers or a trigger or RB is
   // pressed and dropped while keys or touch drive, and `nextPulse`, the tick before which no other plays)
   let padDriving = false, nextPulse = 0;
+  // The reset prompt (main.js: `resetHint.update({ car, tumble, resetIn, throttle, driving, held, race,
+  // racing, ... })` once a tick, reset-hint-view.js stepping the game's reset-hint.mjs): what the
+  // device remembers of it is kept as the page keeps it, under the game's own key (keep() hands it
+  // over; a 'store' event carries each change for the app to keep).
+  const deviceKept = {};
+  const hintStore = { getItem: (k) => deviceKept[k] ?? null, setItem: (k, text) => { deviceKept[k] = text; events.push({ type: 'store', key: k, text }); } };
+  let resetHint = createResetHint(readResetHint(hintStore)), resetShown = { reason: null, countdown: null, tip: false, racing: false };
 
   /**
    * The side streets' kerbs the stream has up now, for the app to draw as the game's curb view does
@@ -1948,6 +1962,31 @@ export function createDriveCore(source, options = {}) {
    * cells and the line), as the game's test drivers read them (race/field-race.mjs). `auto`: the
    * pedal in `raw` is automatic gas (race-session.mjs before).
    */
+  /**
+   * The reset prompt for this tick (main.js: `resetHint.update({ car, tumble: suspension.tumble ?? null,
+   * resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving, held:
+   * race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), ... })`). In a race the
+   * race's help says off the course or stuck, as race/index.js's resetHelp and rejoinIn do (the help as
+   * the race last stepped it, before this tick's move, as the game's race.tick steps it first). On
+   * the free drive the game has no such help; here the same help puts a car far off the slice's
+   * route back after 3 s (the slice holds the city only near it), and the prompt says so with the
+   * race's own words for it.
+   */
+  function stepPrompt(throttle, driving) {
+    const racing = Boolean(race?.racing());
+    const offer = race ? (racing ? help.offer : null) : help.offer === 'off' ? 'off' : null;
+    const asked = {
+      car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? (offer ? help.rejoinIn ?? null : null),
+      throttle, driving, held: race ? race.held() : false, race: offer, dt: DT,
+    };
+    // (for the tests: what the prompt is asked this tick, as main.js asks the game's view)
+    options.resetTap?.({ ...asked, racing });
+    const r = stepResetHint(resetHint, asked);
+    resetHint = r.hint;
+    if (r.save) writeResetHint(hintStore, r.save);
+    resetShown = { reason: r.reason, countdown: r.countdown, tip: r.tip, racing };
+  }
+
   function advance(raw, driver, auto = false) {
     // (main.js frame: `seconds += dt` every frame, and the bay's boats and the float's catamaran
     // posed by it, whatever the drive does; here once a call, before the tick)
@@ -2021,6 +2060,10 @@ export function createDriveCore(source, options = {}) {
     // (main.js step: the light things in the car's way, right after its body moved)
     if (!harness) knockLight();
     suspension = harness ? result.suspension : collisionJolt(result.suspension, before, result.advanced, contacts, DT);
+    // (main.js step, after the jolt, before a flipped car is put back: the reset prompt; the player
+    // drives unless the assisted driver or the race's test driver has the wheel, as main.js's
+    // `mode === 'driver'`, and a tumbling car shows it whoever drives)
+    if (!harness) stepPrompt(input.throttle, !driver || Boolean(suspension.tumble));
     // (main.js step, after the jolt, unless the car is put back this tick for lying on its side or
     // roof: the tyres' patches, `tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels,
     // { ...limits, throttle: input.throttle, puddleAt })`, the marks they lay, `trails.tick(tires, DT)`,
@@ -2122,9 +2165,10 @@ export function createDriveCore(source, options = {}) {
     if (cheering()) stand.tick(DT);
     // (main.js frame, every tenth of a second: who is hailing near a driver with no ride)
     if (shift && tick % FARES.hailEvery === 0) shift.lookForHail(car, guided);
-    // The course: progress, then the race's help: put back after 3 s off the course, or 3.5 s on
-    // its side or roof. (A seated player is never put back for standing still: the race's "stuck"
-    // only offers the way back here, and puts back by itself only a car that is not upright.)
+    // The course: progress, then the race's help: in a race, put back 3 s off the course or 3.5 s
+    // stuck, as main.js does (`race.autoRejoin?.()`: race/index.js `state.phase === 'racing' &&
+    // help.auto`). On the free drive the game has no help: here the same help puts back a car 3 s
+    // off the slice's route or 3.5 s on its side or roof, never one standing still.
     const up = upright(suspension);
     let near;
     if (race) {
@@ -2137,7 +2181,7 @@ export function createDriveCore(source, options = {}) {
       progress = advanceProgress(progress, near, []);
       help = stepHelp(help, { speed: up ? Infinity : 0, dist: near.dist, upright: up }, DT);
     }
-    const putBack = help.auto && (help.offer === 'off' || !up);
+    const putBack = help.auto && (race ? race.racing() : help.offer === 'off' || !up);
     // (the slice holds the city only `buffer` m either side of the route: never let the car reach its edge)
     if (putBack || crashReset(suspension) || near.dist > def.buffer * 0.7 || near.s > def.to - 20) recover(true);
     parkedView();
@@ -2526,6 +2570,7 @@ export function createDriveCore(source, options = {}) {
       riderLook: shift ? riderLook() : -1,
       ...waterFrame(),
       marks: trails ? trails.version() : 0,
+      resetHint: RESET_REASONS[resetShown.reason] ?? 0, resetCountdown: resetShown.countdown ?? -1, resetTip: resetShown.tip ? 1 : 0,
     };
   }
 
@@ -2597,6 +2642,26 @@ export function createDriveCore(source, options = {}) {
     tyreMarksPacked: () => (trails ? trails.packed() : new Float64Array(MARK_HEAD.length)),
     /** For the tests: the game's view itself (its geometry's attributes, draw range, shown, info()). */
     tyreMarksView: () => trails?.view() ?? null,
+    /**
+     * What the device remembers between drives ({ [key]: text }, as the game's localStorage): the
+     * reset prompt's record (how many prompts have carried the tip) is read from it; a 'store'
+     * event carries each change. Races and shifts are handed it as they start.
+     */
+    keep(kept = {}) {
+      for (const [key, text] of Object.entries(kept ?? {})) if (typeof text === 'string') deviceKept[key] = text;
+      resetHint = { ...resetHint, saved: readResetHint(hintStore) };
+    },
+    /**
+     * The reset prompt showing now in the game's words (reset-hint.mjs resetHintText: { title, detail,
+     * tip }) for each control it names, a keyboard, a touch screen (the panel) and a controller, and
+     * whether it carries the tip; null while none shows.
+     */
+    resetHintWords() {
+      const { reason, countdown, tip, racing } = resetShown;
+      if (!reason) return null;
+      const say = (device) => resetHintText(reason, { device, racing, countdown });
+      return { reason, keys: say('keys'), touch: say('touch'), pad: say('pad'), tip };
+    },
     /** The running race: its course, grid, rivals and cells (race-session.mjs info), or null in a free drive. */
     raceInfo: () => (race ? race.info() : null),
     /** The race HUD's lines as the game words them (race-session.mjs text), or null in a free drive. */

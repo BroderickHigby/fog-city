@@ -249,6 +249,19 @@ public final class DriveCore {
         numbers("tyreMarks")
     }
 
+    /// Hands the core what the device remembers between drives (the web game's localStorage): the
+    /// reset prompt reads its record from it, and a "store" event carries each change.
+    public func keep(_ kept: [String: String]) {
+        guard let data = try? JSONEncoder().encode(kept), let text = String(data: data, encoding: .utf8) else { return }
+        call("keep", [text]) { _ in }
+    }
+
+    /// The reset prompt showing now in the game's words (waterfront/reset-hint resetHintText) for a
+    /// keyboard, the panel and a controller; nil while none shows.
+    public func resetHintWords() -> ResetHintWords? {
+        decoded(ResetHintWords.self, "resetHintWords")
+    }
+
     /// The fare's rider getting into and out of the cab as the web game draws it (waterfront/boarding:
     /// to the curbside rear door, the door pulled open, in and seated; at the drop, out over the
     /// side), from the scene's record (the text of its boarding.file; "" for none: the rider then

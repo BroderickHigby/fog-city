@@ -3391,3 +3391,46 @@ test('the tyres still lay their marks and a controller still pulses as main.js, 
   inOrder(session, ['case "rumble": if model.rumble, let pulse = RumblePulse(event) { input.rumble(pulse) }', 'tyreMarks?.update(out.marks)'], 'DriveSession.swift');
   assert.deepEqual(missed, [], 'lines of the game that have moved');
 });
+
+test('the reset prompt is still asked, worded, kept and answered as main.js, reset-hint-view.js and race/index.js have it', () => {
+  const main = read('waterfront/main.js'), view = read('waterfront/reset-hint/reset-hint-view.js'), race = read('waterfront/race/index.js');
+  const core = read('visionos/core/drive-core.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- main.js: asked once a tick after the jolt, before a put-back (a flipped car's, or the race's own)
+  inOrder(main, ['const resetHint = createResetHintView({ parent: $(\'race-count\')?.parentElement ?? document.body, storage: store, onReset: () => recover() });',
+    'suspension = collisionJolt(suspension, before, advanced, contacts, DT);',
+    "resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving: !walking.player && !aboard && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: !$('options').hidden, dt: DT });",
+    'if (crashReset(suspension) || race.autoRejoin?.()) { recover(); return; }'], 'main.js');
+  // -- the view: what it reads and keeps, and the controller's reset (d-pad up while the player drives)
+  inOrder(view, ['let hint = createResetHint(readResetHint(storage));', 'const down = Boolean(pad?.buttons?.[RESET_HINT.padButton]?.pressed);',
+    'const r = stepResetHint(hint, s);', 'hint = r.hint;', 'if (r.save) writeResetHint(storage, r.save);', 'draw(r.reason, r.countdown, Boolean(s.racing), r.tip);',
+    'if (edge && s.driving && !s.menuOpen && onReset) { padResets++; onReset(); }'], 'reset-hint-view.js');
+  inOrder(view, ['const words = resetHintText(reason, { device, racing, countdown });', "tap.hidden = device !== 'touch';", "title.hidden = device === 'touch';", 'tip.hidden = !withTip;'], 'reset-hint-view.js (draw)');
+  // -- the race: its help while it races, and the put-back it asks for
+  inOrder(race, ["resetHelp: () => (state.phase === 'racing' ? help.offer : null),", "rejoinIn: () => (state.phase === 'racing' ? help.rejoinIn : null),",
+    "autoRejoin: () => state.phase === 'racing' && help.auto,"], 'race/index.js');
+  // -- the core
+  inOrder(core, ["if (!harness) stepPrompt(input.throttle, !driver || Boolean(suspension.tumble));", 'if (!harness && !crashReset(suspension)) {'], 'drive-core.mjs (the step)');
+  inOrder(core, ["const offer = race ? (racing ? help.offer : null) : help.offer === 'off' ? 'off' : null;",
+    'car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? (offer ? help.rejoinIn ?? null : null),',
+    'throttle, driving, held: race ? race.held() : false, race: offer, dt: DT,', 'const r = stepResetHint(resetHint, asked);',
+    'if (r.save) writeResetHint(hintStore, r.save);'], 'drive-core.mjs (the prompt)');
+  inOrder(core, ["const putBack = help.auto && (race ? race.racing() : help.offer === 'off' || !up);"], 'drive-core.mjs (the race\'s put-back)');
+  // -- the app: the words for the control in use, the touch screen's button, the controller's d-pad up
+  const loop = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveLoop.swift'), fields = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveFields.swift');
+  const input = read('visionos/FogCityVision/Sources/GameInput.swift'), panels = read('visionos/FogCityVision/Sources/Panels.swift');
+  inOrder(loop, ['core.keep(kept)', 'if frame[.resetHint] > 0, let words = core.resetHintWords() { hud.reset = ResetPrompt(words, device: device) }'], 'DriveLoop.swift');
+  inOrder(fields, ['tip = words.tip ? w.tip : nil', 'button = device == .touch'], 'DriveFields.swift');
+  inOrder(input, ['|| (now.up && !lastButtons.up) { out.append(.recover) }'], 'GameInput.swift');
+  inOrder(panels, ['if prompt.button {', 'Text(prompt.title)', 'Text(prompt.detail)', 'if let tip = prompt.tip {'], 'Panels.swift');
+  assert.deepEqual(missed, [], 'lines of the game that have moved');
+});
