@@ -5,11 +5,11 @@
   "id": "embarcadero",
   "version": "b7a73ef8b131a14b"
  },
- "sceneVersion": "a1a9201cb4e1f490",
+ "sceneVersion": "7ea94dd9af0c8e21",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
-  "materials": 87,
+  "materials": 91,
   "chunks": 80,
   "chunkM": 1000,
   "drawM": 2500,
@@ -174,6 +174,63 @@
     "colour": "2268d3d2a42fe8df5aaa085c6a7dab888e0351915d56ac3ed84a3f8f35509f09",
     "amount": "1315536a871b4fbec000beb7c6b1332689460e98ef7f66aa202490c47147af18"
    }
+  },
+  "coastalGround": {
+   "source": "the running web game's photographed coastal ground (waterfront/landscape/ground.js createCoastalGround, coastal-shader.mjs), drawn by visionos/tools/capture-coastal-ground.mjs",
+   "lift": 0.045,
+   "sites": [
+    {
+     "id": "west",
+     "picture": [
+      287,
+      618
+     ],
+     "texelM": 0.75,
+     "raiseM": 0,
+     "triangles": 1126
+    },
+    {
+     "id": "marina",
+     "picture": [
+      1648,
+      321
+     ],
+     "texelM": 0.7501,
+     "raiseM": 0.01,
+     "triangles": 4980
+    },
+    {
+     "id": "upper-fort-mason",
+     "picture": [
+      1104,
+      1104
+     ],
+     "texelM": 0.625,
+     "raiseM": 0,
+     "triangles": 23454
+    },
+    {
+     "id": "great-meadow",
+     "picture": [
+      954,
+      1233
+     ],
+     "texelM": 0.3008,
+     "raiseM": 0.01,
+     "triangles": 3264
+    }
+   ],
+   "pictures": {
+    "coastal-west-colour.jpg": "31da6a881f45782d784ace7761aeab0bb2c77d23efedc3122892659280f24333",
+    "coastal-west-alpha.png": "0b6f63859be20613eea38b329a139ac9478dbb03687739908c8d3c495b4e9989",
+    "coastal-marina-colour.jpg": "3bf2a7d2e3761d3dd2b14069cc5dc719bde5a79420eebb61eac51c948f100c24",
+    "coastal-marina-alpha.png": "d423587bdc7b8af57d177951d5906828d25c3f32ed226a400e51ca9db016a5b2",
+    "coastal-upper-fort-mason-colour.jpg": "879b5d2aaa8f84d1e783e04394bd8ee6228d82d2580950c609d281b79d220992",
+    "coastal-upper-fort-mason-alpha.png": "295efc6035a4a4dc7e3f62c87da1e27595969250ee17c1d2fd6e9bec407447e1",
+    "coastal-great-meadow-colour.jpg": "56e64b3b17e14069e61319811e5feb17f8f101f3400c9c7c8cf48cb4a5bf82c8",
+    "coastal-great-meadow-alpha.png": "70fd009d5ef54630df5bf5e538003f7421e8178391a5bcf511801ffc4f35e6e2"
+   },
+   "geometry": "e429dbb2d29add1d5862a79270f4a59b9a2c76c7d79ad4711fe081019c27395c"
   },
   "roadPaint": {
    "source": "waterfront/city-surfaces/road-paint.js",
@@ -25352,7 +25409,7 @@
   }
  },
  "files": {
-  "city.fcm": "433f008fdab6527b18b6fd3f566ee1a0d857f62eb8bd24dd2118dcff25e55e47",
+  "city.fcm": "e6426f48de1ed6997919643012408454661829a63fea5ff8e9dc7dfbd9f8952c",
   "side-curbs.fcm": "39e9b66f8e92e074c026afd2ce28eb7c22b0fe3d976f7209e4404a69199cb6ea",
   "far-city.fcm": "227089d0cd69ed9aa23c6b231be9d3ad25f20e24e328bfcf80bab937999e36d9",
   "far-land.fcm": "3b0442944677b704742091a9efc72471a14e6b384063a765cd6069b81ef15066",

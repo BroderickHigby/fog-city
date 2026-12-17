@@ -1289,6 +1289,7 @@ node visionos/tools/capture-sky.mjs           # re-draw the sky in the look's da
 node visionos/tools/capture-landforms.mjs     # re-draw the land round the bay's pictures after the game's landforms.js, atmosphere.js, look or presets change (headless Chromium, about 50 s)
 node visionos/tools/capture-far-city.mjs      # re-draw the far city's pictures after the game's far layer, far cells, far-city shader, look or presets change (headless Chromium, about 17 minutes)
 node visionos/tools/capture-ground-cover.mjs  # re-draw the ground's grass and scrub after the game's ground-cover.js, ground material, its edits, scans, tiles, roads or buildings change (headless Chromium, about 3 minutes)
+node visionos/tools/capture-coastal-ground.mjs # re-draw the photographed coastal lawns after the game's ground.js, coastal-shader.mjs, its photographs, turf, blades or sites change (headless Chromium, about 2.5 minutes)
 node visionos/tools/export-scene.mjs          # export the scene the app draws, the people's figures with it (about 20 s)
 node visionos/tools/capture-drawn-road.mjs    # re-record the web game's drawn road heights after its ground or road drawing changes (headless Chromium, about 5 min)
 pnpm test:visionos                            # Node checks (about 2 min)
@@ -1832,7 +1833,9 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     (median stretch 1, 90 % within 10 %), every top's normal picture read the right way round but
     where a strip folds at a sharp bend, each of the forecourt's 82 strips topped in its paving,
     and each of Market St's 44 cut 0.22 m from the kerb and topped in the game's paver picture at
-    (x, -z) / 3.2 m.
+    (x, -z) / 3.2 m. The drift guard pins the shaders' lines, the scan's decode,
+    city.js and street-detail.ts laying it, roadside.js's material, finishes and strip metres, the
+    brick's picture and lines, and forecourt.mjs's lowered feet.
   - the road wear (`road-wear.spec-node.mjs`): the city's wear is every decal `roadWear` lays
     (829), at the corners of the game's own mesh float for float, on `roadGround` and its lifts,
     facing up; each decal's patch holds `wearTexel` at its texels and its gutter is clear, no two
@@ -1953,17 +1956,29 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   - the ground cover (`ground-cover.spec-node.mjs`): the pictures are the game's ground material
     over the layout as it stands (`capture-ground-cover.mjs --check` in the Node CI job: the cover,
     the ground material and its waterfront edits, the scans, and the layout's hash, which holds the
-    tiles, the game's water drop and tint and the places), with no page errors and each of the
-    capture's edits found once in the game's text; no park of the game's park tint reaches the
-    course's tiles; every place lies in the atlas without overlap, at its texel, and every triangle
-    with a green corner has a place holding its corners; the amount is full on the green triangles
-    and nil beside the paved corners; `city.fcm` lays the cover in the chunks, blended by the amount,
-    with the captured pictures. The drift guard pins `city.js`'s cover and tint, the roads and
+    tiles, the game's water drop and tints and the places), with no page errors and each of the
+    capture's edits found once in the game's text; the parks' tint reaches the Marina's west tiles
+    (more than 1,000 vertices); every place lies in the atlas without overlap, at its texel, and every
+    triangle with a green corner has a place holding its corners; the amount is full on the green
+    triangles and within 20 of 255 of the cover the tinted colours give at all but 1 % of the places
+    (the game's own pictures of the wharf and plazas paint over those); `city.fcm` lays the cover in
+    the chunks, blended by the amount, with the captured pictures. The drift guard pins `city.js`'s cover and tint, the roads and
     buildings `main.js` hands the city, the streamer's drop before the tint, and the shader lines the
     capture reads out of `fcGroundCover`.
-    The drift guard pins the shaders' lines, the scan's decode, city.js and street-detail.ts laying
-    it, roadside.js's material, finishes and strip metres, the brick's picture and lines, and
-    forecourt.mjs's lowered feet.
+  - the photographed coastal lawns (`coastal-ground.spec-node.mjs`, 3 tests): the pictures are what
+    the game's coastal material makes now (`capture-coastal-ground.mjs --check` in the Node CI job:
+    `ground.js`, `coastal-shader.mjs`, the photographs, the turf and blade files, the sites and the
+    course's tiles), with no page errors, each of the capture's edits found once in the shader and
+    the game's own program key; the four sites over the course's tiles in the game's order, each
+    picture its photograph's texel cut to the tiles within a texel, its colour and outline at that
+    size; every vertex of the kept mesh on the game's 10 m lattice, 98 % of those over the course's
+    recorded ground 4.5 cm up within 1 cm, and none of the outline over a triangle off it (the
+    marina's edge over the harbour's lowered ground); `city.fcm` lays the triangles carrying the
+    outline (halved at its edge) in the chunks, blended, with the captured pictures and uvs in the
+    picture's bounds, every texel of the outline on one but under a site drawn over it, the Great
+    Meadow and Marina Green raised 1 cm over the sites under them. The drift guard pins `ground.js`'s sites, lattice, lift, uv, material and mesh names,
+    `main.js`'s ground for it and its update round the viewer, and the shader lines the capture
+    reads out.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -3007,6 +3022,15 @@ The cloud cannot measure or judge these:
     specks at the edges of their 10 m and 50 m places (the atlas's own mip levels reading a
     neighbour), and whether near the cab the grass looks too soft (0.25 m texels within 40 m of the
     course; the game adds the blade scan close up).
+47. **The photographed coastal lawns** (the `coastal-<site>` materials 4.5 cm over the ground at
+    Crissy Field's east end, Marina Green, the Great Meadow and Upper Fort Mason) have never been
+    seen on a device. From Marina Blvd and the finish they should read as the web game's: the
+    meadow's lawn, its grey paths and the paved forecourts, cut to the photograph's outline. Say
+    whether the lawn flickers against the cover or the lawn beds under it (4.5 cm over 1 and 2 cm,
+    all three blended) or the Great Meadow against Upper Fort Mason under it (1 cm apart), whether a strip of plain paving shows along an outline's edge where the
+    game shows the cover's grass (the triangles there are halved to 2.5 m and kept where they carry
+    any outline, as RealityKit's blend writes depth), and whether up close the turf looks too flat
+    (the game adds its blades within a few metres of the cab; 0.3 to 0.75 m texels).
 
 ## Street scenery from the running game
 
@@ -3572,6 +3596,34 @@ outline matches and sunlit grass is within 8 of 255 of the game's; `ground-cover
 place within 20 of 255 of the cover the ground's colours give, but for the 0.8 % the game's own
 pictures of the wharf, Pier 39 and the plazas paint over. Not carried: the blade scan the game adds
 within a few metres of the cab, and its slope shade on the paving.
+
+The open ground by the Marina is the game's photographed coastal ground. The game lays each site of
+`waterfront/landscape/surfaces.json` and Fort Mason's (Crissy Field's east end, Marina Green, the
+Great Meadow, Upper Fort Mason; the Washington campus is off the course) as one mesh on its 10 m
+lattice 4.5 cm over the drawn ground, with its NAIP photograph whose alpha is the traced outline
+(`ground.js`), blended over the city's ground without writing depth, and its coastal shader
+(`coastal-shader.mjs`) turns the turf a live green, varied by slow noise and the blade scan's broad
+scale, and gives paths, plazas and sand their grain. Until Dec 17 the app drew the plain ground
+there: the Great Meadow grey-brown where the game draws lawn. `capture-coastal-ground.mjs` runs the
+game's page in Chromium, finds each site's own mesh by its name and draws it with its own material
+from straight above at its photograph's texel over the part over the course's tiles (four sites:
+0.3 m texels at the Great Meadow, 0.625 m at Upper Fort Mason, 0.75 m on Crissy Field and Marina
+Green), its only edits to the shader reading out the colour before the light, as the game shows the
+turf beyond the first metres (the blade scan's fine scale and the thatch among drawn blades out,
+its broad scale and the blades' sides at grazing angles in), and keeps the site's mesh (`.geo`,
+cut to the course's tiles). The scene lays each site's part in the city's chunks in its own
+`coastal-<site>` material: the colour (JPEG) blended by the outline (a grey picture). RealityKit's
+blend writes depth, so a triangle carrying none of the outline is left out and one at its edge is
+halved twice (2.5 m legs) and kept where it carries any, and the cover and lawn beds under the rest
+stay seen, as in the game. Where two sites overlap the game draws the later over the earlier (the
+Great Meadow over Upper Fort Mason, Marina Green's west edge over Crissy Field's): the later one is
+raised 1 cm more so the depth keeps that order, and what lies under its whole outline is left out.
+The four meshes' 19,674 triangles over the course's tiles become 32,824. Checked at the desk
+against the game over the Great Meadow: outline, paths and lawn match, the lawn's colour to the
+paths' and the road's as in the game (the desk preview's light is darker than the game's
+everywhere there); before the overlap was ordered, Upper Fort Mason's forecourt picture showed over
+the meadow's lawn, and before the empty triangles went, the grass field beside the meadow drew grey. Not carried: the blades `blades.js` grows within a few metres of the cab, the
+shader's light on wet turf, and the Marina's sand at the waterline lit as the game lights it.
 
 The sky, the sun and the bay's colour are the game's in the look's own time of day. The web game
 lays its look's time of day over the weather presets before it makes the atmosphere (look/index.js,

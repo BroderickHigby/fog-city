@@ -4398,3 +4398,37 @@ test("the game still grows its ground cover as ground-cover.mjs runs it, and dra
   for (const [name, [from]] of Object.entries(COVER_EDITS)) assert.equal(cover.split(from).length - 1, 1, `ground-cover.js: ${name}: ${from}`);
   assert.ok(exporter.includes('const part = coverPart(t.ground, cover, coverPlan);'), 'export-scene.mjs: the cover over each tile\'s ground');
 });
+
+test('the game still lays its photographed coastal ground as ground.js and main.js have it, drawn with the shader capture-coastal-ground.mjs reads out', async () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const ground = read('waterfront/landscape/ground.js'), shader = read('waterfront/landscape/coastal-shader.mjs'), main = read('waterfront/main.js');
+  const tool = read('visionos/tools/capture-coastal-ground.mjs'), exporter = read('visionos/tools/export-scene.mjs');
+  const { COASTAL_EDITS, SITE_FILES, SITE_LIFT } = await import('../tools/capture-coastal-ground.mjs');
+  // ground.js: the sites (and their files: SITE_FILES), each a 10 m lattice 4.5 cm over the ground main.js hands it,
+  // with its photograph and the game's coastal material, blended over the ground without writing depth
+  for (const line of [
+    "import coastal from './surfaces.json' with { type: 'json' };",
+    "import upperFort from './fort-mason/upper-surfaces.json' with {type:'json'};",
+    "import fortMason from './fort-mason/surfaces.json' with { type: 'json' };",
+    "import campus from './washington-campus.json' with {type:'json'};",
+    'const surfaces = [...coastal, ...upperFort, ...fortMason, campus];',
+    "const photos = { west, marina, 'washington-campus':campusPhoto, 'upper-fort-mason':upperPhoto, 'great-meadow': meadow };",
+    'const CELL = 10;',
+    `xyz.push(x, height(x, z) + ${SITE_LIFT}, z);`,
+    'uv.push((x - x0) / (x1 - x0), 1 - (z - z0) / (z1 - z0));',
+    'indices.push(a, a + nx, a + 1, a + 1, a + nx, a + nx + 1);',
+    'map: texture, roughness: 1, metalness: 0,',
+    'transparent: true, depthWrite: false, alphaTest: 0.015, polygonOffset: true, polygonOffsetFactor: -1,',
+    "mat.customProgramCacheKey = () => 'coastal-ground:v5';",
+    'patchCoastalGround(shader);',
+    "site.mesh.name = 'Coastal ground ' + site.spec.id;",
+    'site.mesh = new T.Mesh(groundPatch(site.spec, ground), material(texture, turf));',
+  ]) assert.ok(ground.includes(line), `ground.js: ${line}`);
+  assert.deepEqual(SITE_FILES, ['waterfront/landscape/surfaces.json', 'waterfront/landscape/fort-mason/upper-surfaces.json', 'waterfront/landscape/fort-mason/surfaces.json', 'waterfront/landscape/washington-campus.json']);
+  assert.ok(main.includes('const groundCover = createCoastalGround(scene, (x,z)=>pierCut(x,z)||harborGrade.model.bankAt(x,z) ? harborGrade.drawnGround(x,z) : ground(x,z), renderer, bikeTrail.clearance);'), 'main.js: the coastal ground on the drawn ground');
+  assert.ok(main.includes('groundCover.update(sceneryViewer,camera.position.y);'), 'main.js: the sites met round the viewer');
+  // the capture's edits read out of the game's own shader text, each once; the capture draws the game's own mesh by its name
+  for (const [name, [from]] of Object.entries(COASTAL_EDITS)) assert.equal(shader.split(from).length - 1, 1, `coastal-shader.mjs: ${name}: ${from}`);
+  assert.ok(tool.includes("const mesh = (id) => B.scene.getObjectByName('Coastal ground ' + id);"), 'capture-coastal-ground.mjs: the game\'s meshes by name');
+  assert.ok(exporter.includes('c.rec.picture, [ti * TILE_M, tj * TILE_M, (ti + 1) * TILE_M, (tj + 1) * TILE_M], c.outline, c.raise);'), 'export-scene.mjs: each site over each tile, by its outline, raised over the sites under it');
+});

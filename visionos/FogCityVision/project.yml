@@ -33,6 +33,10 @@
 # Resources/GroundCover holds the ground's grass and scrub as the game's ground material draws them
 # on the course's tiles (`node visionos/tools/capture-ground-cover.mjs`, about 3 minutes; committed;
 # it goes into city.fcm, not into the app by itself).
+# Resources/CoastalGround holds the game's photographed coastal lawns by the Marina (Crissy Field's
+# east end, Marina Green, the Great Meadow, Upper Fort Mason) as its coastal material draws them, with
+# each site's own mesh (`node visionos/tools/capture-coastal-ground.mjs`, about 2.5 minutes; committed;
+# it goes into city.fcm, not into the app by itself).
 name: FogCityVision
 options:
   minimumXcodeGenVersion: 2.42.0

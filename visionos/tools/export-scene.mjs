@@ -68,6 +68,7 @@ import { readSurfaceScans, asphaltWeight, groundShares, warmPaving, SURFACE_SOUR
 import { readRoadPaint, PAINT, PAINT_WEAR, PAINT_FAR, paintWorn, levelOf, levelUv, ROAD_PAINT_SOURCE } from './capture-road-paint.mjs';
 import { coverLayout, coverUv, COVER } from './ground-cover.mjs';
 import { readGroundCover, AMOUNT_SCALE } from './capture-ground-cover.mjs';
+import { readCoastalGround, SITE_LIFT } from './capture-coastal-ground.mjs';
 import { readDoorSounds, DOOR_EVENTS, doorClip } from './capture-door-sounds.mjs';
 import { readFootsteps, STEP_VARIANTS, STEP_PITCHES, stepClip, CUTOFF as STEP_CUTOFF } from './capture-footsteps.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
@@ -582,6 +583,116 @@ export function coverPart(ground, tile, plan) {
   return { positions: P, normals: N, uvs: U, indices: I };
 }
 
+/**
+ * The part of a photographed coastal site (capture-coastal-ground.mjs: the game's own mesh, 4.5 cm over
+ * its drawn ground) whose triangles' middles lie in one tile's square, with the site's normals (made
+ * over the whole site, as the game's computeVertexNormals) and its uvs in the baked picture's bounds
+ * (ground.js's uv over the site's bounds, cut to the picture's). Only what carries the site's outline is
+ * kept (coastalOutline): a triangle at its edge is halved, and halved again, down to COASTAL_SPLITS, each
+ * half on the same plane, its normal the corners' blend.
+ */
+export function coastalPart(site, normals, picture, square, outline = () => 2, raise = 0) {
+  const { positions: P0, indices: I0 } = site, [x0, z0, x1, z1] = square;
+  const [lx, lz] = picture.lo, [hx, hz] = picture.hi;
+  const P = [], N = [], U = [], I = [], at = new Map();
+  // (a corner: [x, y, z, nx, ny, nz]; one vertex for each place, the lattice's and the halves')
+  const corner = (v) => [P0[v * 3], P0[v * 3 + 1], P0[v * 3 + 2], normals[v * 3], normals[v * 3 + 1], normals[v * 3 + 2]];
+  const half = (a, b) => {
+    const q = a.map((e, k) => (e + b[k]) / 2), n = Math.hypot(q[3], q[4], q[5]) || 1;
+    return [q[0], q[1], q[2], q[3] / n, q[4] / n, q[5] / n];
+  };
+  const vertex = (q) => {
+    const key = `${q[0]},${q[2]}`;
+    let j = at.get(key);
+    if (j === undefined) {
+      j = P.length / 3; at.set(key, j);
+      P.push(round(q[0], 4), round(q[1] + raise, 4), round(q[2], 4));
+      N.push(round(q[3], 5), round(q[4], 5), round(q[5], 5));
+      U.push(round((q[0] - lx) / (hx - lx), 7), round(1 - (q[2] - lz) / (hz - lz), 7));
+    }
+    return j;
+  };
+  const emit = (tri, depth) => {
+    const seen = outline(tri.map((q) => [q[0], q[2]]));
+    if (!seen) return;
+    if (seen === 2 || depth === COASTAL_SPLITS) { for (const q of tri) I.push(vertex(q)); return; }
+    const [a, b, c] = tri, ab = half(a, b), bc = half(b, c), ca = half(c, a);
+    for (const t of [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]]) emit(t, depth + 1);
+  };
+  for (let t = 0; t < I0.length; t += 3) {
+    const c = [I0[t], I0[t + 1], I0[t + 2]];
+    const x = (P0[c[0] * 3] + P0[c[1] * 3] + P0[c[2] * 3]) / 3, z = (P0[c[0] * 3 + 2] + P0[c[1] * 3 + 2] + P0[c[2] * 3 + 2]) / 3;
+    if (x >= x0 && x < x1 && z >= z0 && z < z1) emit(c.map(corner), 0);
+  }
+  return { positions: P, normals: N, uvs: U, indices: I };
+}
+
+/**
+ * Where two sites overlap (the Great Meadow on Upper Fort Mason, Marina Green's west edge on Crissy
+ * Field's), the game draws the later one over the earlier (ground.js makes them in its `surfaces`
+ * order, three draws same-placed see-through meshes in the order made, neither writing depth); the
+ * scene raises the later one this much over the one under it, so the depth RealityKit writes keeps
+ * that order and the two never fight.
+ */
+export const COASTAL_STACK_M = 0.01;
+
+/** Each site's raise over the game's 4.5 cm (COASTAL_STACK_M for each site under it), in the record's order. */
+export function coastalStack(sites) {
+  const over = (a, b) => a.lo[0] < b.hi[0] && b.lo[0] < a.hi[0] && a.lo[1] < b.hi[1] && b.lo[1] < a.hi[1];
+  const level = [];
+  for (const [k, s] of sites.entries()) level.push(Math.max(-1, ...sites.slice(0, k).map((e, j) => (over(e.picture, s.picture) ? level[j] : -1))) + 1);
+  return level.map((n) => n * COASTAL_STACK_M);
+}
+
+/**
+ * How many times a site's 10 m triangle is halved along its outline's edge: to 2.5 m legs (32,824
+ * triangles over the course's tiles; one more halving takes about two and a half times as many for a
+ * strip a metre narrower).
+ */
+export const COASTAL_SPLITS = 2;
+
+/**
+ * Whether a site's outline is whole (opaque) over all of a triangle, a texel round it too: a site drawn
+ * under it shows nothing there in the game, so the scene leaves that out.
+ */
+export function coastalOpaque(picture, alpha) {
+  const { lo, hi, width, height } = picture;
+  const ti = (x) => (x - lo[0]) / (hi[0] - lo[0]) * width, tj = (z) => (z - lo[1]) / (hi[1] - lo[1]) * height;
+  return (corners) => {
+    const is = corners.map((q) => ti(q[0])), js = corners.map((q) => tj(q[1]));
+    const i0 = Math.floor(Math.min(...is)) - 1, i1 = Math.floor(Math.max(...is)) + 1, j0 = Math.floor(Math.min(...js)) - 1, j1 = Math.floor(Math.max(...js)) + 1;
+    if (i0 < 0 || j0 < 0 || i1 >= width || j1 >= height) return false;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (alpha.px[(j * alpha.width + i) * alpha.channels] < 255) return false;
+    return true;
+  };
+}
+
+/**
+ * How much of a site's outline (its alpha picture, a texel round it kept for the picture's filtering
+ * at the edge) a triangle carries: 0 none, 1 some, 2 all of it. The game draws the whole mesh without
+ * writing depth, so the ground and its cover show through it outside the outline; RealityKit's blend
+ * writes depth (PhysicallyBasedMaterial.writesDepth, true unless told; turning it off would let the
+ * cover, drawn after the lawn in RealityKit's own order, cover the lawn), so the scene leaves out what
+ * carries none and halves the triangles at the outline's edge (coastalPart), and the cover under the
+ * rest stays. A triangle under the whole outline of a site drawn over this one (`over`) carries none.
+ */
+export function coastalOutline(picture, alpha, over = []) {
+  const { lo, hi, width, height } = picture;
+  const ti = (x) => (x - lo[0]) / (hi[0] - lo[0]) * width, tj = (z) => (z - lo[1]) / (hi[1] - lo[1]) * height;
+  const hidden = over.map((o) => coastalOpaque(o.picture, o.alpha));
+  return (corners) => {
+    if (hidden.some((h) => h(corners))) return 0;
+    const is = corners.map((q) => ti(q[0])), js = corners.map((q) => tj(q[1]));
+    const i0 = Math.max(0, Math.floor(Math.min(...is)) - 1), i1 = Math.min(width - 1, Math.floor(Math.max(...is)) + 1);
+    const j0 = Math.max(0, Math.floor(Math.min(...js)) - 1), j1 = Math.min(height - 1, Math.floor(Math.max(...js)) + 1);
+    let some = false, all = true;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      if (alpha.px[(j * alpha.width + i) * alpha.channels] > 0) some = true; else all = false;
+    }
+    return some ? (all ? 2 : 1) : 0;
+  };
+}
+
 function gather(src, tris, { uv = null } = {}) {
   const map = new Map(), P = [], N = [], U = [], I = [];
   for (const t of tris) for (let k = 0; k < 3; k++) {
@@ -925,6 +1036,25 @@ async function exportCity(slice) {
     // (the game's ground roughness where the scan does not reach: materials.ts fcSurfaceRoughness, mix( 0.87, 0.98, noise ))
     return { base: [1, 1, 1, 1], roughness: 0.925, metallic: 0, baseTex, opacityTex, alpha: 'blend', wrap: 'clamp', cover: true };
   });
+  // the photographed open ground by the Marina, each site in its own pictures (capture-coastal-ground.mjs)
+  const coastal = readCoastalGround();
+  if (!coastal) throw new Error('no coastal ground pictures: run node visionos/tools/capture-coastal-ground.mjs');
+  const coastalRaise = coastalStack(coastal.record.sites);
+  const coastalAlpha = coastal.record.sites.map((rec) => readPNG(coastal.files.get(rec.alpha.file)));
+  const coastalSites = coastal.record.sites.map((rec, k) => {
+    const site = coastal.geometry.find((g) => g.id === rec.id);
+    if (!site) throw new Error(`coastal ground: no geometry for ${rec.id}`);
+    // (the sites drawn over this one: what their whole outline covers shows nothing of this one)
+    const over = coastal.record.sites.map((o, j) => ({ picture: o.picture, alpha: coastalAlpha[j] })).filter((_, j) => j > k && coastalRaise[j] > coastalRaise[k]);
+    const outline = coastalOutline(rec.picture, coastalAlpha[k], over);
+    return { rec, site, outline, raise: coastalRaise[k], normals: smoothNormals(site.positions, site.indices), triangles: 0 };
+  });
+  const matCoastal = (rec) => material(`coastal-${rec.id}`, () => {
+    images.push({ name: `coastal-${rec.id}-colour`, bytes: coastal.files.get(rec.colour.file), mime: 'image/jpeg' });
+    const baseTex = images.length - 1, opacityTex = image(`coastal-${rec.id}-alpha`, coastal.files.get(rec.alpha.file));
+    // (ground.js material: roughness 1, metalness 0, the photograph's outline as its opacity)
+    return { base: [1, 1, 1, 1], roughness: 1, metallic: 0, baseTex, opacityTex, alpha: 'blend', wrap: 'clamp' };
+  });
   const matGround = (j) => material(`ground-${j}`, () => {
     const c = groundK.centres[j];
     if (isWater(c)) return { base: base(c), roughness: 0.12, metallic: 0, baseTex: null, water: true };
@@ -1025,6 +1155,13 @@ async function exportCity(slice) {
     if (cover) {
       const part = coverPart(t.ground, cover, coverPlan);
       if (part.indices.length) { add(matCover(), part); coverStats.triangles += part.indices.length / 3; coverStats.tiles++; }
+    }
+    if (t.ground) {
+      const [ti, tj] = t.name.match(/^t(-?\d+)_(-?\d+)$/).slice(1).map(Number);
+      for (const c of coastalSites) {
+        const part = coastalPart(c.site, c.normals, c.rec.picture, [ti * TILE_M, tj * TILE_M, (ti + 1) * TILE_M, (tj + 1) * TILE_M], c.outline, c.raise);
+        if (part.indices.length) { add(matCoastal(c.rec), part); c.triangles += part.indices.length / 3; }
+      }
     }
     for (const name of ['roads', 'freeways']) {
       const m = t[name]; if (!m) continue;
@@ -1335,6 +1472,9 @@ async function exportCity(slice) {
     groundCover: { source: coverShot.record.source, layout: coverPlan.hash, liftM: COVER.liftM, atlas: [coverPlan.atlas.width, coverPlan.atlas.height], amountScale: AMOUNT_SCALE,
       places: coverPlan.slots.length, cells: coverPlan.stats.cells, greenVertices: coverPlan.stats.green, ...coverStats,
       pictures: Object.fromEntries(Object.entries(coverShot.record.pictures).map(([kind, f]) => [kind, f.sha256])) },
+    coastalGround: { source: coastal.record.source, lift: SITE_LIFT,
+      sites: coastalSites.map((c) => ({ id: c.rec.id, picture: [c.rec.picture.width, c.rec.picture.height], texelM: round(c.rec.picture.texel[0], 4), raiseM: c.raise, triangles: c.triangles })),
+      pictures: Object.fromEntries(coastal.record.sites.flatMap((r) => [[r.colour.file, r.colour.sha256], [r.alpha.file, r.alpha.sha256]])), geometry: coastal.record.geometry.sha256 },
     roadWear: { source: ROAD_WEAR_SOURCE, lift: WEAR_LIFT, decals: wear.counts, texelM: Object.fromEntries(WEAR_SHAPES.map((k, i) => [k, WEAR_TEXEL[i]])), atlas: [wear.width, wear.height],
       pictures: Object.fromEntries(Object.entries(wearPictures).map(([id, bytes]) => [id, sha256(bytes)])) },
     roadPaint: { source: ROAD_PAINT_SOURCE, levels: PAINT.levels, wear: PAINT_WEAR, far: PAINT_FAR,
@@ -3114,7 +3254,7 @@ export async function exportScene(id = 'embarcadero') {
     slice: { id: slice.sliceId, version: slice.sliceVersion },
     sceneVersion: sha256(JSON.stringify(hashes)).slice(0, 16),
     exporter: 'visionos/tools/export-scene.mjs',
-    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, seaGround: city.seaGround, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks, roadWear: city.roadWear, bikeLane: city.bikeLane, groundCover: city.groundCover, roadPaint: city.roadPaint, roadAir: city.roadAir, facades: city.facades, gameModels: city.gameModels },
+    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, seaGround: city.seaGround, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks, roadWear: city.roadWear, bikeLane: city.bikeLane, groundCover: city.groundCover, coastalGround: city.coastalGround, roadPaint: city.roadPaint, roadAir: city.roadAir, facades: city.facades, gameModels: city.gameModels },
     sideCurbs: sideCurbs.view,
     ...(farLand ? { farLand: farLand.view } : {}),
     ...(farCity ? { farCity: farCity.view } : {}),

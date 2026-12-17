@@ -1,0 +1,226 @@
+{
+ "format": "fog-city-vision-coastal-ground",
+ "formatVersion": 1,
+ "source": "the running web game's photographed coastal ground (waterfront/landscape/ground.js createCoastalGround, coastal-shader.mjs), drawn by visionos/tools/capture-coastal-ground.mjs",
+ "weather": "clear",
+ "lookLevel": "high",
+ "three": "186",
+ "supersample": 2,
+ "lift": 0.045,
+ "review": "-4000,40,-1100,-4100,0,-1150,56",
+ "ready": [
+  {
+   "id": "west",
+   "key": "coastal-ground:v5"
+  },
+  {
+   "id": "marina",
+   "key": "coastal-ground:v5"
+  },
+  {
+   "id": "upper-fort-mason",
+   "key": "coastal-ground:v5"
+  },
+  {
+   "id": "great-meadow",
+   "key": "coastal-ground:v5"
+  }
+ ],
+ "sites": [
+  {
+   "id": "west",
+   "file": "waterfront/landscape/surfaces.json",
+   "bounds": [
+    -6624,
+    -1288.5,
+    -4785,
+    -825
+   ],
+   "picture": {
+    "lo": [
+     -5000.25,
+     -1288.5
+    ],
+    "hi": [
+     -4785,
+     -825
+    ],
+    "width": 287,
+    "height": 618,
+    "texel": [
+     0.75,
+     0.75
+    ]
+   },
+   "photo": [
+    2452,
+    618
+   ],
+   "key": "coastal-ground:v5",
+   "colour": {
+    "file": "coastal-west-colour.jpg",
+    "sha256": "31da6a881f45782d784ace7761aeab0bb2c77d23efedc3122892659280f24333"
+   },
+   "alpha": {
+    "file": "coastal-west-alpha.png",
+    "sha256": "0b6f63859be20613eea38b329a139ac9478dbb03687739908c8d3c495b4e9989"
+   },
+   "coveredShare": 0.092,
+   "triangles": 2068
+  },
+  {
+   "id": "marina",
+   "file": "waterfront/landscape/surfaces.json",
+   "bounds": [
+    -4816.746,
+    -1311.634,
+    -3580.56,
+    -1070.802
+   ],
+   "picture": {
+    "lo": [
+     -4816.746,
+     -1311.634
+    ],
+    "hi": [
+     -3580.56,
+     -1070.802
+    ],
+    "width": 1648,
+    "height": 321,
+    "texel": [
+     0.75011286407767,
+     0.750255451713396
+    ]
+   },
+   "photo": [
+    1648,
+    321
+   ],
+   "key": "coastal-ground:v5",
+   "colour": {
+    "file": "coastal-marina-colour.jpg",
+    "sha256": "3bf2a7d2e3761d3dd2b14069cc5dc719bde5a79420eebb61eac51c948f100c24"
+   },
+   "alpha": {
+    "file": "coastal-marina-alpha.png",
+    "sha256": "d423587bdc7b8af57d177951d5906828d25c3f32ed226a400e51ca9db016a5b2"
+   },
+   "coveredShare": 0.191,
+   "triangles": 6200
+  },
+  {
+   "id": "upper-fort-mason",
+   "file": "waterfront/landscape/fort-mason/upper-surfaces.json",
+   "bounds": [
+    -3320,
+    -1550,
+    -2630,
+    -860
+   ],
+   "picture": {
+    "lo": [
+     -3320,
+     -1550
+    ],
+    "hi": [
+     -2630,
+     -860
+    ],
+    "width": 1104,
+    "height": 1104,
+    "texel": [
+     0.625,
+     0.625
+    ]
+   },
+   "photo": [
+    1104,
+    1104
+   ],
+   "key": "coastal-ground:v5",
+   "colour": {
+    "file": "coastal-upper-fort-mason-colour.jpg",
+    "sha256": "879b5d2aaa8f84d1e783e04394bd8ee6228d82d2580950c609d281b79d220992"
+   },
+   "alpha": {
+    "file": "coastal-upper-fort-mason-alpha.png",
+    "sha256": "295efc6035a4a4dc7e3f62c87da1e27595969250ee17c1d2fd6e9bec407447e1"
+   },
+   "coveredShare": 0.213,
+   "triangles": 9202
+  },
+  {
+   "id": "great-meadow",
+   "file": "waterfront/landscape/fort-mason/surfaces.json",
+   "bounds": [
+    -3369.774,
+    -1240.248,
+    -3082.857,
+    -871.248
+   ],
+   "picture": {
+    "lo": [
+     -3369.774,
+     -1240.248
+    ],
+    "hi": [
+     -3082.857,
+     -871.248
+    ],
+    "width": 954,
+    "height": 1233,
+    "texel": [
+     0.3007515723270439,
+     0.29927007299270075
+    ]
+   },
+   "photo": [
+    954,
+    1233
+   ],
+   "key": "coastal-ground:v5",
+   "colour": {
+    "file": "coastal-great-meadow-colour.jpg",
+    "sha256": "56e64b3b17e14069e61319811e5feb17f8f101f3400c9c7c8cf48cb4a5bf82c8"
+   },
+   "alpha": {
+    "file": "coastal-great-meadow-alpha.png",
+    "sha256": "70fd009d5ef54630df5bf5e538003f7421e8178391a5bcf511801ffc4f35e6e2"
+   },
+   "coveredShare": 0.597,
+   "triangles": 2204
+  }
+ ],
+ "geometry": {
+  "file": "coastal-ground.geo",
+  "sha256": "e429dbb2d29add1d5862a79270f4a59b9a2c76c7d79ad4711fe081019c27395c"
+ },
+ "errors": [],
+ "inputs": {
+  "waterfront/landscape/ground.js": "83475fb0674222737cab53e334fa6ee61a9b4ebdaca2372823020ffbdc42b99b",
+  "waterfront/landscape/coastal-shader.mjs": "f0119fe65e447467ba5fba80b9b273091c93bacb36719b5196865b7efdf4c6d4",
+  "waterfront/landscape/sand-detail.js": "fbf330a398fa01954d334a6a8d1037627c51f030db46e5ccf5f719fd9934ae60",
+  "waterfront/landscape/coast-sand.webp": "ebda0c5438d3d1b2e055e151907ad3445ce0932692d95e2fb7198aa54e35477f",
+  "waterfront/landscape/turf.mjs": "ad34c9c0a9dd9c8581da4b853294e035912d91bc25b75f11c632829f9c2907db",
+  "waterfront/landscape/turf.json": "a3446fa10436fcd03ea0eb3a0414c87b2e1a14db203776a9cef019d329ef04b0",
+  "waterfront/landscape/fort-mason/turf.json": "dbecdd6425aaf356b90a1192a2491d0cf4d52f1356b5afa5e2ab5ccdfbfb20ea",
+  "waterfront/landscape/turf-detail.webp": "eea2602ccc283cb17f77c07c7d5ac71ee1bb7dd7e36968205fb5833f4304b354",
+  "waterfront/landscape/blades.js": "7b1c10bff9eb88241d68e72d805f614160f1f21aebd33100391f0c8d0a536d4c",
+  "waterfront/landscape/west.webp": "b38043fbafe36fd0e54fac7fc82f21f7dec288b74bc3c35f14ff8867be5fb7e1",
+  "waterfront/landscape/marina.webp": "bb7266db74576c90ae5fc0465211e8111d96d26f7b49137d83197c094fdb9af3",
+  "waterfront/landscape/fort-mason/upper.webp": "1b0d3e45fff5eee493975659391e50d1e623f80f2973ce11dc1d6431eadedd65",
+  "waterfront/landscape/fort-mason/great-meadow.webp": "1667a0fa3f470258ef402c97267129c9acb233e79528d83110149368192a3aa7",
+  "waterfront/marina-trail/alignment.mjs": "aae6d7cb628261037ddc3b861874e6bb160e690751f0e5c71228a7d5be308522",
+  "waterfront/curbs.mjs": "82adffbad4f578dbae0c421bdb7c77633fa32aedf2b61c0444650bbee3e1c0fc",
+  "src/render/grass-noise.ts": "6cb12b6c97a8c1138ede2d8d7a43110dca99bcc56902f8ea742eb34235277801",
+  "src/render/materials.ts": "383b0748c3843ed83737a467eb3d0af4b60e826fab02c43c0a556660c15c315d",
+  "waterfront/landscape/surfaces.json": "0a90a043388c65cde9cdec252046f743554a20aff1667344e4296b0dc8d42d91",
+  "waterfront/landscape/fort-mason/upper-surfaces.json": "9adbfc6b169832cb7a2744979cfeae284befc616660c4d5e337ef79cfa762d6a",
+  "waterfront/landscape/fort-mason/surfaces.json": "745f4a78a6c93a63e7618f6db36d93547f5877d001f2b12f303e4d978dc29060",
+  "waterfront/landscape/washington-campus.json": "a2729818af4625c4bf06f930e18e5c9895710c559e27ca337e4c86fc9fb8aca5",
+  "visionos/tools/capture-coastal-ground.mjs": "e745f127ec9f915b28fa6fd6b9ed64e97001deb012f49a35f9fa586a2a19511a",
+  "tiles": "ca915ee0382fb80914c6a519d18ffc74515a2712e157ca9144aeb12954c89aa4",
+  "weather": "clear"
+ }
+}
