@@ -1952,6 +1952,19 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   stretch takes 9.1 to 9.2 ms with the animals and 8.6 to 9.0 ms without them. The artifact upload at the
   end failed on GitHub's side (ENOTFOUND). macos-15-intel and the Apple silicon jobs were
   cancelled without a runner.
+- Commit a913511 (the tyres' marks and a controller's rumble), 01:03 to 01:35 UTC on Dec 17:
+  the Node job passed. Both Intel Macs compiled it first time; macos-15-intel ran the kit's 208
+  tests (4 skipped) with one failure, in a test that still took the ghost's columns to be the frame's
+  last ones (`GhostTests`, now asserted by name). Under JavaScriptCore the representative drive
+  laid the same 419 readings of marks as Node over 2,700 ticks, up to 1,078 quads drawn, and the
+  controller pulsed on the same 19 ticks. In its release build posing the 14 near bodies took
+  0.24 ms median a tick; with the JIT off a tick among traffic and people at the start took 17.5
+  ms median, a shift's tick 14.3 ms (its 3-rival race tick, to compare VMs by: 10.7 ms, 9.8 in
+  the run before). macos-26-intel had the same one failure of 208 and, on a slower VM, 0.32 ms
+  for the near bodies in its release build and with the JIT off 21.1 ms among traffic and
+  people, a shift's tick 20.5 ms (3-rival race 15.8 ms). The type-check of the kit and the app
+  (`TyreMarksView.swift`'s LowLevelMesh, the rumble through Core Haptics) passed on both. The
+  Apple silicon jobs were cancelled without a runner.
 - Commit a62a896 (the walker handed over to the boarding), 00:17 to 00:41 UTC on Dec 17: the
   Node job passed. macos-15-intel compiled it and ran the kit's 202 tests (4 skipped) with no
   failure: the walker `NearPoser.walker` hands over lay within 7.6e-9 of Node's (turns within

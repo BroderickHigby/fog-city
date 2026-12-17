@@ -42,9 +42,11 @@ final class GhostTests: XCTestCase {
         return (run["ms"] as? NSNumber)?.doubleValue
     }
 
-    func testTheGhostColumnsEndTheFrame() throws {
+    func testTheGhostColumnsAreTheFramesInTheCoresOrder() throws {
         let ref = try reference()
-        XCTAssertEqual(Array(FrameField.names.suffix(7)), Array(ref.columns.dropFirst(2)), "the frame's ghost columns, last, in the core's order")
+        // (by name: columns added after the ghost's follow them)
+        let names = FrameField.names, at = try XCTUnwrap(names.firstIndex(of: "ghostOn"))
+        XCTAssertEqual(Array(names[at..<min(at + 7, names.count)]), Array(ref.columns.dropFirst(2)), "the frame's ghost columns, together, in the core's order")
         XCTAssertNil(DriveFrame.zero.ghost, "no ghost in a frame without one")
         let core = try makeCore()
         XCTAssertNil(core.frame.ghost, "none in a free drive")
