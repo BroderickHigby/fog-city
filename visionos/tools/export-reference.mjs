@@ -1163,12 +1163,13 @@ export function exportPlaygroundReference() {
   };
   const inputs = [], keys = [], texts = [], stores = [];
   let last = null;
-  const look = () => {
+  // (`pressed`: the text seen right after a key at that tick, apart from the one seen after the tick's step)
+  const look = (pressed = false) => {
     const t = bridge.playgroundText();
     const plain = JSON.parse(t);
     if (plain?.run) plain.run = { ...plain.run, clock: null, progress: null, lines: null, target: plain.run.target && { ...plain.run.target, words: null, bearing: null } };
     const key = JSON.stringify(plain);
-    if (key !== last || inputs.length % 30 === 0) texts.push({ tick: inputs.length, text: JSON.parse(t) });
+    if (key !== last || inputs.length % 30 === 0) texts.push({ tick: inputs.length, ...(pressed ? { pressed } : {}), text: JSON.parse(t) });
     last = key;
   };
   const tick = ([throttle, steer]) => {
@@ -1178,7 +1179,7 @@ export function exportPlaygroundReference() {
     for (const e of JSON.parse(bridge.events())) if (e.type === 'store' && e.key === 'fog-city-playground.v1') stores.push({ tick: inputs.length, text: e.text });
     look();
   };
-  const press = (key) => { keys.push({ tick: inputs.length, key }); bridge.playgroundKey(key); look(); };
+  const press = (key) => { keys.push({ tick: inputs.length, key }); bridge.playgroundKey(key); look(true); };
   const phase = () => JSON.parse(bridge.playgroundText()).phase;
   // to the trap's marker along the route, coming to rest on it, until its card shows
   const at = core.route.nearest(trap.x, trap.z).s;

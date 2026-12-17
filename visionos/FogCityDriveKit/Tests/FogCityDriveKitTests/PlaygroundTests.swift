@@ -19,6 +19,8 @@ final class PlaygroundTests: XCTestCase {
         }
         struct Said: Decodable {
             var tick: Int
+            /// Seen right after a key at this tick (not after the tick's step).
+            var pressed: Bool?
             var text: PlaygroundText
         }
         struct Store: Decodable {
@@ -114,9 +116,10 @@ final class PlaygroundTests: XCTestCase {
         var key = keys.next()
         var stores: [Reference.Store] = []
         var compared = 0, cards = 0, counts: [String] = []
-        /// The words now against Node's at this tick: every word the same, the places within a millimetre.
-        func compare(_ tick: Int) {
-            while let want = next, want.tick == tick {
+        /// The words now against Node's at this tick, after its step or after its key: every word the
+        /// same, the places within a millimetre.
+        func compare(_ tick: Int, pressed: Bool) {
+            while let want = next, want.tick == tick, (want.pressed ?? false) == pressed {
                 let got = core.playgroundText()
                 XCTAssertNotNil(got, "tick \(tick)")
                 if let got { check(got, want.text, tick) }
@@ -131,10 +134,10 @@ final class PlaygroundTests: XCTestCase {
             for event in core.takeEvents() where event.type == "store" && event.key == "fog-city-playground.v1" {
                 stores.append(Reference.Store(tick: i + 1, text: event.text ?? ""))
             }
-            compare(i + 1)
+            compare(i + 1, pressed: false)
             if let k = key, k.tick == i + 1 {
                 core.playgroundKey(try XCTUnwrap(PlaygroundKey(rawValue: k.key)))
-                compare(i + 1)
+                compare(i + 1, pressed: true)
                 key = keys.next()
             }
             if i + 1 == ref.ticks { XCTAssertEqual(frame.playground, .free) }
