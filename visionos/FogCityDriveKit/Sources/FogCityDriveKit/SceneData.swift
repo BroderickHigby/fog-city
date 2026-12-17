@@ -354,6 +354,58 @@ public struct SceneManifest: Decodable {
             public var hover: Double
             public var bob: Double
             public var spin: [String: Double]
+            /// pickups-view.js update(): the float's rate (rad/s, each cell's phase its id) and the
+            /// turn's phase a cell (times its id); the fly-up when a cell is taken (`fly` s: it turns
+            /// `flySpin` rad more, rises `flyLift` m, swells by `flySwell` and shrinks away) and the pop
+            /// when it comes back (`pop` s: to `popPeak` of its size `popTurn` of the way, then to 1).
+            public var bobRate: Double
+            public var spinPhase: Double
+            public var fly: Double
+            public var flySpin: Double
+            public var flyLift: Double
+            public var flySwell: Double
+            public var pop: Double
+            public var popPeak: Double
+            public var popTurn: Double
+            /// The far cue (glowMaterial and glowGeometry): a beam over each cell and a ring on the road.
+            public var glow: Glow?
+
+            public struct Glow: Decodable {
+                /// The beam, its core and the ring (nodes "beam", "core", "ring"), each one quad as the game builds it.
+                public var file: String
+                /// The game's picture of them, one byte of alpha a texel, top row first (the beam's in its left half, the ring's in its right).
+                public var picture: Picture
+                /// Each type's light (linear; over 1: the game adds it to what is behind).
+                public var colour: [String: [Double]]
+                /// The beam fades in from `near` to `far` metres from the eye.
+                public var near: Double
+                public var far: Double
+                /// The ring's glow: (pulseBase + pulseSwing * sin(seconds * pulse + x * pulseX + z * pulseZ)) * ringGain.
+                public var pulse: Double
+                public var ringGain: Double
+                public var pulseBase: Double
+                public var pulseSwing: Double
+                public var pulseX: Double
+                public var pulseZ: Double
+                /// The beam's core: clamp(colour * coreShade + coreLift) laid over the sky at min(1, alpha * fade) * coreAlpha.
+                public var coreAlpha: Double
+                public var coreShade: Double
+                public var coreLift: Double
+                /// Where the game stands each cell's ring (and the foot of its beam): on the road, tilted to its slope; the gold cell's larger.
+                public var rings: [Ring]
+
+                public struct Picture: Decodable {
+                    public var file: String
+                    public var width: Int
+                    public var height: Int
+                }
+                public struct Ring: Decodable {
+                    public var id: Int
+                    public var position: [Double]
+                    public var turn: [Double]
+                    public var scale: Double
+                }
+            }
         }
         public struct Gate: Decodable {
             public var file: String

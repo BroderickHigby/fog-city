@@ -56,6 +56,7 @@ import { CAB_MODEL, cabDoorNode } from './cab-model.mjs';
 import { gameMarkers, FARE_PIECES, FARE_KINDS } from './game-markers.mjs';
 import { FARE_MARK } from '../core/fare-session.mjs';
 import { gameRaceFx, RACE_FX_SOURCE, SMOKE_VIEW, TYRE_SMOKE, SKID, FX } from './game-race-fx.mjs';
+import { gameRaceCells, GLOW_KINDS, RACE_CELLS_SOURCE } from './game-race-cells.mjs';
 import { seatedRiders, seatedDriverEyes, seatedDriver, cabinRiders, RIDER_FILES, riderFileFor, HAIR_ALPHA_CUT } from './game-occupants.mjs';
 import { buildCarParts, DOORS as STREETCAR_DOORS, HW as STREETCAR_HW } from '../../waterfront/streetcar/model.js';
 import { buildCabin } from '../../waterfront/streetcar/cabin/furnish.js';
@@ -97,7 +98,18 @@ const CONE_MODEL = 'public/models/traffic-cone.glb';
  * their lines). The bottle's material and its pictures are the game's own, captured from its code
  * in a browser (capture-race-art.mjs).
  */
-export const CELL_VIEW = Object.freeze({ hover: .9, bob: .05, spin: Object.freeze({ boost: .75, gold: 1.05 }) });
+export const CELL_VIEW = Object.freeze({ hover: .9, bob: .05, spin: Object.freeze({ boost: .75, gold: 1.05 }),
+  // (update(): the float's rate and each cell's phase, the turn's phase; the fly-up when a cell is
+  // collected (FLY s: spins 9 rad more, rises 1.4 m, swells by .35 and shrinks away) and the pop
+  // when it comes back (POP s: to 1.15 of its size at .7 of the way, then back to 1))
+  bobRate: 1.7, spinPhase: .7, fly: .3, flySpin: 9, flyLift: 1.4, flySwell: .35, pop: .25, popPeak: 1.15, popTurn: .7 });
+/**
+ * The far cue's shader in pickups-view.js glowMaterial (the drift guard reads its lines): the beam
+ * fades in from `near` to `far` from the camera (smoothstep); the ring's glow is (base + swing *
+ * sin(time * pulse + x * .37 + z * .23)) * ringGain; the core lays clamp(colour * shade + lift) at
+ * min(1, alpha * glow) * core.alpha over the sky.
+ */
+export const CELL_GLOW = Object.freeze({ pulseBase: .68, pulseSwing: .32, pulseX: .37, pulseZ: .23, coreShade: .55, coreLift: .1 });
 /**
  * The finish gate as waterfront/race/index.js finishGate builds it: two posts and a chequered banner
  * across the road, facing the road's way over ±`span` m. The banner's picture (the chequer and
@@ -896,7 +908,7 @@ const plainMaterial = (name, base, extra = {}) => ({
  * material: its colour atlas (body, "NOS" label, gauge, chrome, brass) and roughness and metal map
  * as the game paints them (capture-race-art.mjs), the label lit a little by itself as the game's is.
  */
-function exportCells(def, art) {
+function exportCells(def, art, core) {
   const types = Object.keys(def.cell.types);
   const images = [], materials = [];
   for (const type of types) {
@@ -910,9 +922,27 @@ function exportCells(def, art) {
   }
   const bottle = bottleGeometry();
   const nodes = types.map((type, i) => ({ name: type, parent: -1, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], extras: null, parts: [geometryPart(bottle, i)] }));
+  // The far cue (the game's glowGeometry and its picture, made by the game's own view for this course's cells)
+  const g = gameRaceCells(def.cells, core.ground);
+  const glowMaterials = [plainMaterial('race-cell-glow', [1, 1, 1], { unlit: true, alpha: 'blend', doubleSided: true })];
+  const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const glowNodes = Object.keys(GLOW_KINDS).map((name) => ({ name, parent: -1, matrix: flat, extras: null, parts: [geometryPart(g.parts[name], 0)] }));
+  const G = g.GLOW, C = CELL_VIEW;
   return {
     file: writeFCMesh({ materials, images, nodes, meta: { kind: 'race-cells' } }),
-    view: { file: 'race-cell.fcm', types, hover: CELL_VIEW.hover, bob: CELL_VIEW.bob, spin: CELL_VIEW.spin, radius: def.cell.radius, top: round(BOTTLE.foot + BOTTLE.top, 4), triangles: (bottle.index?.count ?? bottle.attributes.position.count) / 3 },
+    glowFile: writeFCMesh({ materials: glowMaterials, images: [], nodes: glowNodes, meta: { kind: 'race-cell-glow' } }),
+    glowPicture: Buffer.from(g.picture.alpha),
+    view: {
+      file: 'race-cell.fcm', source: RACE_CELLS_SOURCE, types, hover: C.hover, bob: C.bob, spin: C.spin, bobRate: C.bobRate, spinPhase: C.spinPhase,
+      fly: C.fly, flySpin: C.flySpin, flyLift: C.flyLift, flySwell: C.flySwell, pop: C.pop, popPeak: C.popPeak, popTurn: C.popTurn,
+      radius: def.cell.radius, top: round(BOTTLE.foot + BOTTLE.top, 4), triangles: (bottle.index?.count ?? bottle.attributes.position.count) / 3,
+      glow: {
+        file: 'race-cell-glow.fcm', picture: { file: 'race-cell-glow.alpha', width: g.picture.width, height: g.picture.height },
+        colour: Object.fromEntries(Object.entries(g.colour).map(([type, rgb]) => [type, rgb.map((v) => round(v, 5))])),
+        near: G.near, far: G.far, pulse: G.pulse, ringGain: G.ringGain, coreAlpha: G.core.alpha, ...CELL_GLOW,
+        rings: g.rings.map((r) => ({ id: r.id, position: r.position.map((v) => round(v, 5)), turn: r.turn.map((v) => round(v, 7)), scale: round(r.scale, 5) })),
+      },
+    },
   };
 }
 
@@ -2166,8 +2196,11 @@ export async function exportScene(id = 'embarcadero') {
   if (slice.race) {
     const art = readRaceArt();
     if (!art) throw new Error('no race art: run node visionos/tools/capture-race-art.mjs');
-    const cells = exportCells(slice.race, art), gate = exportGate(slice.race, createDriveCore(slice), art);
+    const raceCore = createDriveCore(slice);
+    const cells = exportCells(slice.race, art, raceCore), gate = exportGate(slice.race, raceCore, art);
     files.set(cells.view.file, cells.file);
+    files.set(cells.view.glow.file, cells.glowFile);
+    files.set(cells.view.glow.picture.file, cells.glowPicture);
     files.set(gate.view.file, gate.file);
     raceView = { rivals, rivalView, cell: cells.view, gate: gate.view };
     const tags = exportTags(slice.race, art, FIELD_VIEW);

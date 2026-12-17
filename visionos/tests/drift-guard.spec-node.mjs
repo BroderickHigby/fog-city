@@ -177,6 +177,31 @@ test('the race as drawn is still the web game\'s: rival cars and their tiers, th
   assert.ok(cells.includes(`const HOVER = .9;`) && CELL_VIEW.hover === .9, 'the bottle\'s height over the road');
   assert.ok(cells.includes(`const BOB = .05;`) && CELL_VIEW.bob === .05, 'its float');
   assert.ok(cells.includes('const SPIN = Object.freeze({ boost: .75, gold: 1.05 });') && CELL_VIEW.spin.boost === .75 && CELL_VIEW.spin.gold === 1.05, 'its turn');
+  // (update(): the float and turn, the fly-up of a taken cell and the pop of one that comes back, RaceCellView)
+  const C = CELL_VIEW, n = (v) => String(v).replace(/^0\./, '.');
+  assert.ok(cells.includes(`const FLY = ${n(C.fly)}; // s of the collect effect`) && cells.includes(`const POP = ${n(C.pop)}; // s of the respawn pop`), 'the fly-up and the pop last as long');
+  assert.ok(cells.includes(`const spin = seconds * spinRate + cell.id * ${n(C.spinPhase)};`), 'each cell turns in its own phase');
+  assert.ok(cells.includes(`if (t < FLY) { const f = t / FLY; place(entry, i, true, spin + f * ${n(C.flySpin)}, f * ${n(C.flyLift)}, (1 + ${n(C.flySwell)} * f) * (1 - f * f)); }`), 'the fly-up');
+  assert.ok(cells.includes(`scale = f < ${n(C.popTurn)} ? f / ${n(C.popTurn)} * ${n(C.popPeak)} : ${n(C.popPeak)} - ${n(+(C.popPeak - 1).toFixed(2))} * (f - ${n(C.popTurn)}) / ${n(+(1 - C.popTurn).toFixed(2))};`), 'the pop');
+  assert.ok(cells.includes(`place(entry, i, true, spin, Math.sin(seconds * ${n(C.bobRate)} + cell.id) * BOB, scale);`), 'the float');
+  assert.ok(cells.includes("const t = gone.has(cell.id) ? gone.get(cell.id) + dt : FLY;") && cells.includes('if (gone.has(cell.id)) { gone.delete(cell.id); back.set(cell.id, 0); }')
+    && cells.includes('if (t >= POP) back.delete(cell.id); else back.set(cell.id, t);'), 'a taken cell flies from its take, and pops from its return');
+  assert.ok(cells.includes('collected(id) { gone.set(id, 0); },') && index.includes('pickupsView.collected(t.id);'), 'the race tells the view of each cell taken');
+  assert.ok(index.includes("const ACTIVE = ['grid', 'countdown', 'racing', 'banner', 'result'];") && index.includes("raceVisible = ACTIVE.includes(state.phase) && state.phase !== 'result';")
+    && index.includes('pickupsView.update(dt, raceVisible && !trailerQuiet, (id) => pickups.ready[id] <= state.tick);'), 'the cells are shown from the grid to the banner');
+  // (the far cue's shader, RaceCellView's Glow: the beam's fade, the ring's pulse, the core over the sky)
+  const { CELL_GLOW } = await import('../tools/export-scene.mjs');
+  const K = CELL_GLOW;
+  assert.ok(cells.includes('vGlow = smoothstep(uNear, uFar, length(mvPosition.xyz));'), 'the beam fades by its distance from the camera');
+  assert.ok(cells.includes(`vGlow = (${n(K.pulseBase)} + ${n(K.pulseSwing)} * sin(uTime * uPulse + w.x * ${n(K.pulseX)} + w.z * ${n(K.pulseZ)})) * uRing;`), 'the ring pulses');
+  assert.ok(cells.includes(`if (vKind > 1.5) { float ca = min(1.0, ga) * uCore; gl_FragColor = vec4(clamp(gl_FragColor.rgb * ${n(K.coreShade)} + ${n(K.coreLift)}, 0.0, 1.0) * ca, ca); }`)
+    && cells.includes('else gl_FragColor = vec4(gl_FragColor.rgb * ga, 0.0);'), 'the core is laid over the sky, the beam and the ring add their light');
+  assert.ok(cells.includes('mvPosition = modelViewMatrix * vec4(inst[3].xyz + vec3(0.0, transformed.y * length(inst[1].xyz), 0.0), 1.0);')
+    && cells.includes('mvPosition.x += transformed.x * length(inst[0].xyz);'), 'the beam stands upright at the cell and turns to the camera');
+  assert.ok(cells.includes("uniforms = { uTime: { value: 0 }, uNear: { value: GLOW.near }, uFar: { value: GLOW.far }, uPulse: { value: GLOW.pulse }, uRing: { value: GLOW.ringGain } };")
+    && cells.includes('uniforms.uTime.value = seconds;'), 'the cue runs on the view\'s clock');
+  const bottlesApp = read('visionos/FogCityVision/Sources/RaceBottles.swift');
+  assert.ok(bottlesApp.includes('let visible = phase == .countdown || phase == .racing || phase == .banner'), 'the app shows the cells in the phases the frame names of the game\'s');
   const G = GATE_VIEW;
   const gate = index.slice(index.indexOf('function finishGate(route, s, ground)'), index.indexOf('group.visible = false;', index.indexOf('function finishGate(route, s, ground)')));
   assert.ok(gate.length > 400, 'finishGate found');

@@ -143,10 +143,9 @@ final class DriveSession {
     /// The ghost of the player's best run on this device (made at the first race that has one to show).
     private var ghostCar: GhostCar?
     private var racing: [String] = []
-    /// The NOS bottle for each type of cell, and one bottle over each of the race's cells (in the core's order).
+    /// The NOS bottle for each type of cell, and the race's bottles over its cells with their far cue (RaceBottles).
     private var bottles: [String: Entity] = [:]
-    private var cells: [(entity: Entity, base: SIMD3<Float>, spin: Float)] = []
-    private var cellClock: Float = 0
+    private var raceBottles: RaceBottles?
     private var gate: Entity?
     /// The waypoints: the quads to copy, a bright and a dim copy over each arrow gate's place, and a
     /// board at each of the turns' places (its centre, and -1 when it is mirrored to point left).
@@ -735,8 +734,8 @@ final class DriveSession {
     /// Show what the core's race needs (its rivals, a bottle over each cell, the gate) and hide the rest; a free drive shows none.
     private func setUpRace() {
         for car in rivalCars.values { car.chassis.isEnabled = false; car.tag?.isEnabled = false }
-        for cell in cells { cell.entity.removeFromParent() }
-        cells.removeAll()
+        raceBottles?.root.removeFromParent()
+        raceBottles = nil
         racing = []
         gate?.isEnabled = false
         for g in arrowGates { g.next.removeFromParent(); g.later.removeFromParent() }
@@ -781,15 +780,9 @@ final class DriveSession {
                let model = try? FCMeshBuilder().entity(for: file, name: "nos-bottles") {
                 for type in view.types { if let e = model.findEntity(named: type) { bottles[type] = e } }
             }
-            for cell in race.cells {
-                let entity = bottles[cell.kind]?.clone(recursive: true) ?? Entity()
-                let base = SIMD3<Float>(Float(cell.x), Float(cell.y + view.hover), Float(cell.z))
-                entity.name = "nos:\(cell.id)"
-                entity.position = base
-                lightFromSky(entity)
-                world.addChild(entity)
-                cells.append((entity, base, Float(view.spin[cell.kind] ?? 0.75)))
-            }
+            let made = RaceBottles(look: view, cells: race.cells, bottles: bottles, dir: dir, glowShown: model.cellGlow) { [weak self] entity in self?.lightFromSky(entity) }
+            world.addChild(made.root)
+            raceBottles = made
         }
         if gate == nil, let view = manifest?.race?.gate, let file = try? FCMeshFile(contentsOf: dir.appendingPathComponent(view.file)),
            let model = try? FCMeshBuilder().entity(for: file, name: "finish-gate") {
@@ -901,20 +894,6 @@ final class DriveSession {
             }
         }
         rivalCars[id] = car
-    }
-
-    /// The bottles float and turn; a taken one is gone until the game brings it back.
-    private func animateCells(frame: DriveFrame, dt: Double) {
-        guard !cells.isEmpty, let view = manifest?.race?.cell else { return }
-        cellClock += Float(dt)
-        let showing = frame.racePhase == .countdown || frame.racePhase == .racing
-        for (i, cell) in cells.enumerated() {
-            let on = showing && frame.cellReady(i)
-            if cell.entity.isEnabled != on { cell.entity.isEnabled = on }
-            guard on else { continue }
-            cell.entity.position = cell.base + SIMD3<Float>(0, Float(view.bob) * sin(cellClock * 1.6 + Float(i)), 0)
-            cell.entity.orientation = simd_quatf(angle: cellClock * cell.spin + Float(i), axis: SIMD3(0, 1, 0))
-        }
     }
 
     func attach(controlPanel: Entity?, hud: Entity?, pause: Entity?, loading: Entity?, race: Entity? = nil) {
@@ -1083,7 +1062,7 @@ final class DriveSession {
         showCab(out.frame)
         waterSplash?.update(out.frame)
         swingDoor(out.frame[.door])
-        animateCells(frame: out.frame, dt: running ? dt : 0)
+        raceBottles?.update(frame: out.frame, dt: running ? dt : 0, eye: e)
         showArrows(frame: out.frame, eye: e)
         vignetteEntity?.components.set(OpacityComponent(opacity: Float(out.vignette)))
         fadeEntity?.components.set(OpacityComponent(opacity: Float(out.fade)))

@@ -126,7 +126,24 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   full times the level between, and the app lights each lens by its lamp's level as the
   traffic's lenses are lit. The street cars of the field light none, as their game views
   (`createTieredView`, which takes no brake) do not. The bottle is `race/pickups-view.js` `bottleGeometry()`, and the gate follows
-  `race/index.js` `finishGate`. The floating arrows are the game's waypoints: the exporter runs
+  `race/index.js` `finishGate`. The bottles move as that view moves them (kit `RaceCellView`, app
+  `RaceBottles`): each floats and turns in its own phase, a taken one shoots up 1.4 m, spins and
+  shrinks away in 0.3 s, and one that comes back pops to 1.15 of its size and settles in 0.25 s;
+  they show from the count to the line's banner, as `race/index.js` shows them from the grid. Seen
+  from far, each cell that is there has the game's far cue: a soft beam 6 m high over it (its foot
+  brightest, a narrow core laid over the sky inside it), whole from 27 m and gone within 12 m of
+  the eye, and a ring 3.6 m across on the road, tilted to its slope, pulsing slowly; the gold
+  cell's is 1.2 times the size. `tools/game-race-cells.mjs` runs the game's own
+  `createPickupsView` for the course's cells on a stand-in page: export-scene.mjs takes from it the
+  beam, core and ring as `glowGeometry` builds them (`race-cell-glow.fcm`), the picture
+  `glowTexture` paints (`race-cell-glow.alpha`), each type's colour (the instance colours the view
+  sets) and where it stands each ring; the shader's numbers are held to its lines by the drift
+  guard. The game adds the beam's and ring's light to what is behind it (blue 2.1 for a boost
+  cell); RealityKit blends no added light, so they are drawn as see-through colours, as the
+  race's flames are: the colour over its brightest channel, the picture's alpha times that
+  channel. The beam turns to the eye, where the game's lies in the camera's plane (which a head
+  turn would swing), and fades by its foot's distance, where the game's fades by each corner's.
+  `-cellGlow NO` draws the bottles alone. The floating arrows are the game's waypoints: the exporter runs
   the game's own `race/waypoints-view.js` `createWaypoints` over the whole opening course against
   the real buildings (23 arrow gates over the road, and 23 chevron boards in rows at the bend by
   Pier 39 and the five street corners after it); the next gate, the turn
@@ -1746,6 +1763,15 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     JavaScriptCore against Node's answers (`reference-bay-fm.json`) and hold `BayFm.Level` to Web
     Audio's rules; the drift guard pins grid.js's budget and caption, main.js's update and mute
     and race/index.js's `launching`.
+  - the race's NOS bottles (`race-cells.spec-node.mjs`, 2 tests): the far cue in scene.json is
+    the one the game's own `createPickupsView` builds for the course's 38 cells (the picture by
+    its hash, the beam, core and ring by their size, the colours, each ring where the game stands
+    it, level with the road); and the reference the kit replays shows the game's own view floating
+    the bottles, flying taken ones up and popping them back. The kit's `RaceCellsTests` replay the
+    game's own view driven through a script (`reference-race-cells.json`: 300 drawn frames, cells
+    taken and back, one taken again as it pops, one back while nothing is shown, 679 poses) and
+    hold the beam's fade, the ring's pulse and the core's colour to the shader's numbers; the drift
+    guard pins the view's update, the shader's lines and race/index.js's `collected` and `ACTIVE`.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -2444,7 +2470,10 @@ The cloud cannot measure or judge these:
    close-up ones 27,000 to 30,000 triangles, and Dax's Riptide Spider the game's whole 106,000
    at every distance, as the game draws it); the name tags over the rivals readable from 9 to
    70 m and not in the way; the bottles'
-   glow and size; the chimes' level against the hum; Drift and NOS by look and pinch while
+   glow and size, and their far cue (the beams readable over the road ahead from 27 m and gone
+   as the cab comes within 12 m, their see-through blue and gold against the fog and against a
+   clear sky, the rings pulsing on the road, the fly-up of a bottle taken and its pop back;
+   `-cellGlow NO` to compare); the chimes' level against the hum; Drift and NOS by look and pinch while
    steering, and on a controller; whether assisted Easy, Quick and Flat out feel right; the
    3, 2, 1 after Resume, and that pressing the Digital Crown or taking the headset off
    mid-race pauses it (the app reads SwiftUI's scene phase for that, which only the headset
@@ -2760,8 +2789,8 @@ pack to its own record and the record to the game's rules, never to a fixed list
 The bottle's label and the banner's word were captured on Linux, so their typeface is that
 machine's stand-in for the "Arial Black" the game names, and the name tags' is Inter where the
 game names `system-ui` (re-run `capture-race-art.mjs` on a Mac for the Mac's own). A tag turns to
-face the eye, where the game's sprite lies in the screen's plane. The bottles have no far-off beam and
-road ring (the game draws those with a custom shader). The start chimes are the race's own
+face the eye, where the game's sprite lies in the screen's plane. The bottles' far beam and road
+ring are see-through colours where the game adds their light. The start chimes are the race's own
 sound, as in the web game (it has no NOS burst or drift sounds either); Dax's lines are
 captions only, as in the web game: none of his 110 lines has a recording yet
 (`waterfront/voices/VOICES.md`), and the app has no player for them when they come. Of the contact sounds the recordings, the sign's rendered knock and the grind of a wall or a panel scraped along are carried, and the

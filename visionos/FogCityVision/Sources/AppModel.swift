@@ -148,6 +148,10 @@ final class AppModel {
         }
         return parts
     }()
+    /// The race's NOS bottles are seen from far as the game's are (waterfront/race/pickups-view.js: a
+    /// soft beam over each cell that fades as the eye comes near, a ring on the road that pulses);
+    /// -cellGlow NO draws the bottles alone.
+    let cellGlow = UserDefaults.standard.object(forKey: "cellGlow") == nil || UserDefaults.standard.bool(forKey: "cellGlow")
     /// A controller pulses on a knock, a kerb strike or a hard landing as the game's does
     /// (waterfront/gamepad-feedback.mjs); -rumble NO keeps it still.
     let rumble = UserDefaults.standard.object(forKey: "rumble") == nil || UserDefaults.standard.bool(forKey: "rumble")

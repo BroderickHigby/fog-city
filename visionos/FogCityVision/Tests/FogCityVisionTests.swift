@@ -105,6 +105,35 @@ final class FogCityVisionTests: XCTestCase {
         print("visionOS built the race: \(builder.stats.meshes) meshes, \(builder.stats.triangles) triangles, \(builder.stats.textures) textures")
     }
 
+    /// The race's NOS bottles with the game's far cue: a beam and a ring for every cell, the beam
+    /// faded out near the eye and whole far off, the bottles hidden until the race is shown.
+    @MainActor
+    func testTheNOSBottlesAndTheirFarCueBuildOnVisionOS() throws {
+        let manifest = try SceneManifest.load(scene.appendingPathComponent("scene.json"))
+        let cell = try XCTUnwrap(manifest.race?.cell)
+        let glow = try XCTUnwrap(cell.glow, "scene.json carries the bottles' far cue")
+        let core = try DriveCore(bundleURL: Bundle.main.url(forResource: "DriveCore", withExtension: "js")!,
+                                 sliceURL: Bundle.main.url(forResource: "embarcadero.slice", withExtension: "json")!)
+        let info = try core.startRace(rivals: 1, seed: 1)
+        XCTAssertEqual(glow.rings.map(\.id), info.cells.map(\.id), "a ring for each of the race's cells")
+        let model = try FCMeshBuilder().entity(for: FCMeshFile(contentsOf: scene.appendingPathComponent(cell.file)), name: "nos-bottles")
+        var bottles: [String: Entity] = [:]
+        for type in cell.types { bottles[type] = model.findEntity(named: type) }
+        let view = RaceBottles(look: cell, cells: info.cells, bottles: bottles, dir: scene, glowShown: true) { _ in }
+        let beams = view.root.children.filter { $0.name.hasPrefix("nos-beam:") }, rings = view.root.children.filter { $0.name.hasPrefix("nos-ring:") }
+        XCTAssertEqual(beams.count, info.cells.count, "a beam over every cell")
+        XCTAssertEqual(rings.count, info.cells.count, "a ring under every cell")
+        XCTAssertFalse(view.root.isEnabled, "nothing shown before the race is")
+        let first = try XCTUnwrap(glow.rings.first), foot = SIMD3(first.position[0], first.position[1], first.position[2])
+        XCTAssertEqual(core.frame.racePhase, .countdown)
+        view.update(frame: core.frame, dt: 1.0 / 90.0, eye: foot + SIMD3(0, 1.2, 40))
+        XCTAssertTrue(view.root.isEnabled, "shown through the count")
+        XCTAssertTrue(beams[0].isEnabled, "the beam stands whole 40 m off")
+        view.update(frame: core.frame, dt: 1.0 / 90.0, eye: foot + SIMD3(0, 1.2, 5))
+        XCTAssertFalse(beams[0].isEnabled, "and is gone 5 m off")
+        XCTAssertTrue(rings[0].isEnabled, "the ring stays")
+    }
+
     @MainActor
     func testTheCabAndCityBuildOnVisionOS() throws {
         let manifest = try SceneManifest.load(scene.appendingPathComponent("scene.json"))

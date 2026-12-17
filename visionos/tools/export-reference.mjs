@@ -31,6 +31,7 @@ import { bakeFigures, readFigures, figureMeta, FIGURE_CLIPS } from './game-figur
 import { stepStride } from '../../waterfront/promenade/gait.mjs';
 import { clipFrame } from '../../assets/blender/runtime/humanoid-vat.ts';
 import { gameMarkers } from './game-markers.mjs';
+import { gameRaceCells, bottlesNow, glowsNow } from './game-race-cells.mjs';
 import { MARK_STOP } from '../core/fare-session.mjs';
 import { DT } from '../../src/sim/contract.ts';
 import { FANS_FILE } from './export-fans.mjs';
@@ -1077,10 +1078,57 @@ export async function exportBayFmReference() {
   return { flags: BAY_FM_FLAGS, clips, drive, script, frames: frame, ticks: tick, outputs, stores, final: bridge.core.bayFmInfo() };
 }
 
+export const RACE_CELLS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-race-cells.json', import.meta.url);
+/**
+ * The race's NOS bottles moved by the game's own view (pickups-view.js createPickupsView, made by
+ * game-race-cells.mjs for the course's cells on the core's ground), a drawn frame of `dt` each: hidden
+ * at first (no race shown), then floating and turning; cells taken (the view told `collected`, as
+ * race/index.js tells it, and no longer ready) and back again, one taken again as it pops back, one
+ * back while nothing is shown. `watch`: the cells whose bottles are recorded every second frame.
+ */
+export const RACE_CELLS_SCRIPT = Object.freeze({ dt: 1 / 90, frames: 300, hidden: [[0, 10], [150, 170]],
+  taken: [[41, 1], [61, 36], [81, 5], [127, 1]], back: [[120, 1], [160, 5], [200, 36], [250, 1]], watch: [0, 1, 5, 20, 36, 37] });
+
+/** The far cue's shader in numbers (pickups-view.js glowMaterial, the numbers from scene.json's): GLSL's smoothstep, the ring's pulse, the core's colour. */
+function cellGlowNumbers(glow) {
+  const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const fades = [0, 5, 11.99, 12, 12.5, 15, 19.5, 26, 26.99, 27, 40].map((d) => [d, smoothstep(glow.near, glow.far, d)]);
+  const pulses = [[0, 0, 0], [1.25, -109.2369, -94.2244], [7.5, 310.5, -1020.25], [33.3, -12, 4]].map(([t, x, z]) =>
+    [t, x, z, (glow.pulseBase + glow.pulseSwing * Math.sin(t * glow.pulse + x * glow.pulseX + z * glow.pulseZ)) * glow.ringGain]);
+  const core = Object.fromEntries(Object.entries(glow.colour).map(([type, rgb]) => [type, rgb.map((v) => Math.min(1, Math.max(0, v * glow.coreShade + glow.coreLift)))]));
+  return { fades, pulses, core };
+}
+
+export function exportRaceCellsReference() {
+  const S = RACE_CELLS_SCRIPT;
+  const slice = JSON.parse(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
+  const look = JSON.parse(readFileSync(BAY_FM_SCENE, 'utf8')).race.cell;
+  const core = createDriveCore(slice);
+  const cells = slice.race.cells;
+  const { view } = gameRaceCells(cells, core.ground);
+  const ready = new Set(cells.map((c) => c.id));
+  const at = new Map(cells.map((c, i) => [c.id, i]));
+  const r = (v, k) => +v.toFixed(k);
+  const frames = [];
+  for (let f = 0; f < S.frames; f++) {
+    for (const [when, id] of S.taken) if (when === f) { ready.delete(id); view.collected(id); }
+    for (const [when, id] of S.back) if (when === f) ready.add(id);
+    const visible = !S.hidden.some(([a, b]) => f >= a && f < b);
+    view.update(S.dt, visible, (id) => ready.has(id));
+    if (!visible || f % 2) continue;
+    const bottles = bottlesNow(view, cells), glows = glowsNow(view, cells);
+    frames.push({ frame: f, bottles: S.watch.map((id) => {
+      const b = bottles[at.get(id)];
+      return b && { id, position: b.position.map((v) => r(v, 6)), turn: b.turn.map((v) => r(v, 7)), scale: r(b.scale, 7) };
+    }).map((b, i) => b ?? { id: S.watch[i], hidden: true }), unlit: cells.filter((_, i) => !glows[i]).map((c) => c.id) });
+  }
+  return { look, cells: cells.map((c) => ({ id: c.id, kind: c.type, x: c.x, y: core.ground(c.x, c.z), z: c.z, heading: c.heading, s: c.s })), script: S, frames, glow: cellGlowNumbers(look.glow) };
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

@@ -14,7 +14,7 @@ import { SKID } from '../../waterfront/drift-visuals/skid-marks.mjs';
 export const RACE_FX_SOURCE = 'waterfront/race/fx.js';
 
 /** A canvas that keeps what putImageData puts (and draws nothing else). */
-function keepingCanvas() {
+export function keepingCanvas() {
   const canvas = { width: 0, height: 0, style: {}, kept: null, addEventListener() {}, removeEventListener() {} };
   const ctx = new Proxy({
     createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
@@ -27,14 +27,14 @@ function keepingCanvas() {
 }
 
 /** `build()` on a page of keeping canvases; the page is gone again after. */
-function onPage(build) {
+export function onPage(build) {
   const had = Object.getOwnPropertyDescriptor(globalThis, 'document');
   globalThis.document = { createElement: () => keepingCanvas(), createElementNS: () => keepingCanvas() };
   try { return build(); } finally { if (had) Object.defineProperty(globalThis, 'document', had); else delete globalThis.document; }
 }
 
 /** A picture's alpha, one byte a texel, top row first (as the canvas holds it). */
-function alphaOf(texture) {
+export function alphaOf(texture) {
   const img = texture?.image?.kept;
   if (!img) throw new Error('the game painted no picture');
   const out = new Uint8Array(img.width * img.height);
