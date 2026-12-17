@@ -3888,3 +3888,47 @@ test("the road wear is still wear.mjs decalMaterial's shader over index.js decal
   assert.ok(main.includes('addStreetRepairs(scene, { world, roads, routeCurbs });'), "main.js: the street repairs over the game's roads and route kerbs, as export-scene calls them");
   assert.ok(capture.includes("&& m.name !== 'fc:road-wear';"), 'the scenery capture leaves the game\'s wear mesh out');
 });
+
+test("the facade looks still sort buildings as the game's building shader tells them apart, and the capture's two edits still land", () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const shader = read('src/render/materials.ts'), kit = read('src/render/facade-textures.ts'), grid = read('src/render/tile-geometry.ts');
+  const styles = read('visionos/tools/facade-styles.mjs'), capture = read('visionos/tools/capture-facades.mjs');
+  // facade-styles.mjs kitLayerFor, glassStock, isOld, the dark trim, the arches, the glazing classes
+  for (const line of [
+    '  if ( family < 3.5 ) return seed > 0.55 ? 4 : 3;',
+    '    float tint = fract( fcSeed * 17.41 + fcSeed * fcSeed * 41.27 );',
+    '    vec3 glassTint = tint < 0.25 ? vec3( 0.105, 0.071, 0.048 ) :',
+    '                     ( tint < 0.52 ? vec3( 0.047, 0.104, 0.098 ) :',
+    '                     ( tint < 0.78 ? vec3( 0.057, 0.088, 0.143 ) : vec3( 0.087, 0.082, 0.091 ) ) );',
+    '    if ( vFcFacade.z > 0.01 && vFcFacade.z < 0.37 ) win = vec4( 0.5 + ( win.xy - 0.5 ) * 0.78, win.z * 0.8, min( 0.95, win.w + 0.06 ) );',
+    '  fcTrimColor = mix( fcTrimColor, mix( vec3( 0.105, 0.11, 0.098 ), fcTrimColor, step( 0.44, fcSeed ) ), fcHome * 0.72 );',
+    '    float arch = ( fcStone * step( 0.35, fcSeed ) + fcHome * step( 0.72, fcSeed ) ) * ( shop ? 0.0 : 1.0 );',
+    '  if ( vFcFacade.w < 0.5 && fcGlaze > 0.04 ) {',
+    '  float shopH = g >= 0.8 ? 5.0 : ( g >= 0.35 ? max( floorH, 3.8 ) : 0.0 );',
+    '      float grouped = fcBaseGrid.x * ( 2.0 + step( 0.55, fcSeed ) );',
+  ]) assert.ok(shader.includes(line) || kit.includes(line), `the building shader no longer has: ${line}`);
+  assert.ok(grid.includes('  const shopH = g >= 0.8 ? 5.0 : g >= 0.35 ? Math.max(floorH, 3.8) : 0;'));
+  for (const line of [
+    "export const kitLayerFor = (family, seed) => (family < 0.5 ? 0 : family < 1.5 ? 1 : family < 2.5 ? 2 : family < 3.5 ? (seed > 0.55 ? 4 : 3) : 5);",
+    "  const t = seed * 17.41 + seed * seed * 41.27, f = t - Math.floor(t);",
+    "  return f < 0.25 ? 0 : f < 0.52 ? 1 : f < 0.78 ? 2 : 3;",
+    "export const isOld = (date) => date > 0.01 && date < 0.37;",
+    "  if (layer === 3 && b.seed < 0.44) parts.push('dark');",
+    "  if ((layer === 0 && b.seed > 0.35) || (layer === 4 && b.seed > 0.72)) parts.push('arched');",
+    "  { id: 'none', below: 0.04 }, { id: 'blank', below: 0.2 }, { id: 'low', below: 0.35 }, { id: 'mid', below: 0.8 }, { id: 'high', below: Infinity },",
+    "  const group = 2 + (rep.seed > 0.55 ? 1 : 0);",
+  ]) assert.ok(styles.includes(line), `facade-styles.mjs no longer has: ${line}`);
+  // the capture's two edits: the eye a picture keeps, and the kit's stretch to repeat with the piece
+  assert.ok(shader.includes('    vec3 eye = normalize( cameraPosition - vFcBuildingWorld );'));
+  assert.ok(shader.includes('  vec2 fcKitUv = vFcUv / fcKitSpec.w + vec2( fract( fcSeed * 7.13 ), 0.0 );'));
+  assert.ok(capture.includes("  eye: ['vec3 eye = normalize( cameraPosition - vFcBuildingWorld );', 'vec3 eye = normalize( fcCaptureEye );'],"));
+  assert.ok(capture.includes("  kit: ['vec2 fcKitUv = vFcUv / fcKitSpec.w + vec2( fract( fcSeed * 7.13 ), 0.0 );', 'vec2 fcKitUv = vFcUv / ( fcKitSpec.w * fcCaptureKitStretch ) + vec2( fract( fcSeed * 7.13 ), 0.0 );'],"));
+  // city.js: the kit and the atlas wrap the shared building material, in that order, with the city's materials
+  const city = read('waterfront/city.js');
+  for (const line of [
+    '  const materials = createCityMaterials({ heightFog });',
+    '  const facadeKit = loadFacadeTextures(shared, bytes, { anisotropy: 8 });',
+    "  const windowAtlas = loadWindowAtlas(shared, bytes, { anisotropy: 8, tier: low ? 'low' : 'high' });",
+  ]) assert.ok(city.includes(line), `waterfront/city.js no longer has: ${line}`);
+  assert.ok(read('waterfront/city/surface.js').includes("  clear: Object.freeze({ wet: 0.06, night: 0.04 }),"));
+});

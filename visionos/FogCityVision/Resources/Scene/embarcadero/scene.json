@@ -5,11 +5,11 @@
   "id": "embarcadero",
   "version": "d829c7b467efd0a9"
  },
- "sceneVersion": "be456a92bffcefc1",
+ "sceneVersion": "b242c42f7f6d038d",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
-  "materials": 52,
+  "materials": 78,
   "chunks": 57,
   "chunkM": 1000,
   "drawM": 2500,
@@ -124,6 +124,18 @@
     "colour": "b24f7082d140891eb090d70b51114e6e85cd40eb9c53c93ca171b0c3b2bab06e",
     "opacity": "a4031aabf7d3e0d8d68632b41928a9aba27fb3c0b79b7e299fffb9005cb8e7db"
    }
+  },
+  "facades": {
+   "source": "src/render/materials.ts createSharedMaterials().building (waterfront/city/surface.js createCityMaterials), with facade-textures.ts loadFacadeTextures and window-atlas.ts loadWindowAtlas, as waterfront/city.js draws the city",
+   "record": "bf225adbe43450feb2388a9054f2c66aa30def889c6c93e3fb28c8d5467db641",
+   "looks": 22,
+   "ppm": 32,
+   "materials": 50,
+   "pictures": 116,
+   "walls": 13952,
+   "triangles": 360794,
+   "split": 14518,
+   "plain": 0
   }
  },
  "sideCurbs": {
@@ -22599,7 +22611,7 @@
   }
  },
  "files": {
-  "city.fcm": "116e3a61e0748fb60d39f568d9563610080768337c7776d3f5b37e86a241086b",
+  "city.fcm": "df6fb913022ab0203039151b9442101084e58731e982fd32f68cba32d0cf0909",
   "side-curbs.fcm": "39e9b66f8e92e074c026afd2ce28eb7c22b0fe3d976f7209e4404a69199cb6ea",
   "landmark-palace-of-fine-arts.fcm": "a3f349c006dfb0fa60942e9e74c7f31d582edb71c1fd8203d6ed2ec643c29fc9",
   "landmark-ferry-building.fcm": "2c021e2b7e3bfda3b31aeff4a8191fac483d8f4f7bf20c155f4975b20fe35257",

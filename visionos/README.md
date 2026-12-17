@@ -29,8 +29,8 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   constants, audio ids and the game's credits. It writes `FogCityVision/Resources/embarcadero.slice.json` with a
   content hash (`sliceVersion`) and hashes of every source file it read.
 - **What you see and hear.** `tools/export-scene.mjs` turns the game's own files into what
-  RealityKit draws: the SF tiles (`public/tiles/sf`, ground, roads, buildings with the game's
-  `facadeGrid()` window layout), the landmark models at the game's placements, the game's taxi
+  RealityKit draws: the SF tiles (`public/tiles/sf`, ground, roads, buildings in the game's own
+  facades, rendered from its building material by `tools/capture-facades.mjs`), the landmark models at the game's placements, the game's taxi
   (the four-seat crossover, `cab-cross-open.glb`) with its rig (steering wheel, wheels, the
   rider's rear door, the driver's eyes where the game's seated driver has them), the clear-weather sun, water
   and sky (`ios/FogCity/Assets/MarinaSky.png`, read by reference), Bay FM's playlist and its
@@ -1805,6 +1805,18 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     over one RGB colour picture and one grey opacity picture, as scene.json records. The drift
     guard pins the shader's lines, decalMesh's corners and attributes, main.js's call and the
     capture leaving the game's mesh out.
+  - the buildings' facades (`facades.spec-node.mjs`): every one of the slice's 13,967 buildings,
+    characterized by the game's own `characterizeBuildings`, wears one of the 22 looks the capture
+    drew, and each look's representative is one of its own; each look's piece of wall is a whole
+    number of the game's window cells at its representative's storey and glazing, its kit stretched
+    by under 14 %, its pictures the sizes the record gives (glow and mr at half), normals out of the
+    wall, glass as smooth as the shader makes it, metal only on the towers' frames, the towers'
+    glass reflecting a blue sky; in the city file every wall wears a look (none of the old
+    `wall-` materials), tinted at or under one, with the record's own pictures and tangents, and
+    each wall 4 m wide or more runs one picture across its look's columns at one of its buildings'
+    own column widths and up storeys of 2.6 to 8 m. The drift guard pins the shader lines the looks
+    are told apart by (kit layer, glass stock, old windows, dark trim, arches, glazing classes, pier
+    grouping), the capture's two edits, city.js's order of kit and atlas, and the clear look.
     The drift guard pins the shaders' lines, the scan's decode, city.js and street-detail.ts laying
     it, roadside.js's material, finishes and strip metres, the brick's picture and lines, and
     forecourt.mjs's lowered feet.
@@ -2739,6 +2751,19 @@ The cloud cannot measure or judge these:
     Say whether the 8 cm texels of the oil lines look soft or blurred from the seat, and whether
     the wear flickers against the road beneath it at a distance (it lies 0.5 mm over it; the game
     pulls it forward with a polygon offset, which RealityKit has none of).
+36. **The buildings' facades** (`capture-facades.mjs`, the app's first pictures that glow on a city
+    material) have never been seen on a device. From the start, the Embarcadero Center towers to
+    the left should read as the game's: pale grey-blue glass curtain walls with thin dark frames
+    and grey spandrels, not near-black slabs; the homes and offices behind as stucco, lap siding,
+    stone and terracotta fronts with framed windows, sills, arched heads on some, and rooms behind
+    the glass. The glass's sky is its glow (emissive at about 0.2 at most, the game's own radiance
+    figure): say whether the towers look lit from inside or flat grey instead of reflecting (then
+    the glow is too strong or too weak against RealityKit's light), and whether RealityKit's own
+    reflections on the glass (roughness 0.13 to 0.25) double the sky. Say whether the repeat of a
+    piece (about 10 to 24 m across) shows on a long wall, whether the shop band's line (where a
+    tower's ground piece meets its upper floors) looks cut, and whether the windows shimmer far
+    off. Compare `-cityDrawM` frame costs with the old walls if the frame time moved (116 pictures,
+    9.4 MB on disk; about 65 MB of textures with mips, tangents on every wall).
 
 ## Street scenery from the running game
 
@@ -3048,6 +3073,35 @@ game's own wear mesh out: it had kept each decal's colour at full opacity, so th
 solid black bars down every lane. Not carried: the shader's `fwidth` softening (a texel's width
 here) and the GPU's own `sin` in the noise's hash (the pattern is the game's in kind, not texel
 for texel).
+
+The buildings wear the game's own facades. The web game draws every wall with its shared building
+material (`src/render/materials.ts`, made by `waterfront/city/surface.js` `createCityMaterials`),
+wrapped by the facade kit (`facade-textures.ts`: scanned limestone, terracotta, brick, stucco, lap
+siding and precast, by the parcel's family) and the window atlas (`window-atlas.ts`: a room behind
+each window), and its shader paints a wall from the numbers `building-character.ts`
+`characterizeBuildings` gives its building: the parcel's finish colour and sash, the storey
+height, glazing and year, the family and a seed. `facade-styles.mjs` runs the game's own tile
+loader and `characterizeBuildings` over the slice's tiles and sorts the 13,967 buildings into the
+looks that change the picture: the kit layer the shader picks, the glazing class (none, wide-spaced,
+plain, with the shop band from 0.35, with the tall shop band from 0.8), a home's dark trim, arched
+heads, a tower's glass stock (bronze, green, blue or grey, which also tints its reflection) and the
+narrower windows from before 1910; looks under 0.75 % of the wall fold into the nearest of their
+layer (22 looks). `capture-facades.mjs` renders the game's material itself in Chromium over a
+piece of wall that repeats (a whole number of window columns, at least two floors, starting a floor
+up, or above the shop band, with a separate ground piece for a look with one), carrying its
+representative building's attributes, and reads back what the shader hands the light: its colour,
+its glow (the sky the glass reflects, `fcDayReflection`, and the few rooms the clear look lights),
+its roughness and metal, and its shaded normal (reveals, sills, frames, mullions, the kit's bumps).
+A picture keeps one eye where the shader reads it per pixel: a street viewer looking up 15 degrees
+from 30 degrees off the wall. The kit's repeat is stretched by a few percent to fit the piece a
+whole number of times. The export lays each look on its buildings at their own column width and
+storey height (u along the wall, v up from the piece's first floor), cuts a shop look's walls where
+its band ends, and tints each building by the nearest of a few of its look's finish colours (40
+tints over the slice, by wall area, at most 6 a look; the picture is painted in the look's
+brightest finish so every tint is at or under one). Not carried: each building's own sash, glass
+stock (but the towers'), seed-dependent rooms and lit windows (a look shows its representative's);
+the cornice at a roof's edge and the plinth at a wall's foot; the reflection following the eye;
+the roofs' joints and patches (roofs keep the tile colours).
 
 Junctions are drawn as the web game's street-detail layer draws them: the asphalt patch over
 each junction box, crosswalks and stop bars, built by `src/render/street-markings.ts` from the

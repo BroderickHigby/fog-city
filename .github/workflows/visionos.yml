@@ -50,6 +50,7 @@ jobs:
           node visionos/tools/capture-cabin-contact.mjs --check
           node visionos/tools/capture-bay-fm-host.mjs --check
           node visionos/tools/capture-surface-scans.mjs --check
+          node visionos/tools/capture-facades.mjs --check
           node visionos/tools/capture-door-sounds.mjs --check
           node visionos/tools/capture-footsteps.mjs --check
           node visionos/tools/capture-streetcar-signs.mjs --check

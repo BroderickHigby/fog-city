@@ -358,6 +358,36 @@ final class SceneTests: XCTestCase {
         XCTAssertEqual(file.header.materials.filter { $0.opacityTex != nil }.count, 3)
     }
 
+    /// The city's walls wear the game's facades (capture-facades.mjs): each look's colour, glow,
+    /// roughness-metal and normal pictures, the glow at its peak, the tint at or under one.
+    func testTheWallsWearTheGamesFacadePictures() throws {
+        let city = try manifest().city
+        let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(city.file))
+        let facades = file.header.materials.filter { $0.name.hasPrefix("facade-") }
+        XCTAssertGreaterThan(facades.count, 20)
+        XCTAssertFalse(file.header.materials.contains { $0.name.hasPrefix("wall-") }, "every wall wears a facade")
+        for m in facades {
+            let colour = try XCTUnwrap(m.baseTex, m.name), mr = try XCTUnwrap(m.mrTex, m.name)
+            let normal = try XCTUnwrap(m.normalTex, m.name), glow = try XCTUnwrap(m.emissiveTex, m.name)
+            XCTAssertEqual(Set([colour, mr, normal, glow]).count, 4, m.name)
+            XCTAssertEqual(m.roughness ?? -1, 1, m.name); XCTAssertEqual(m.metallic ?? -1, 1, m.name)
+            for k in 0..<3 { XCTAssertTrue(m.base[k] > 0 && m.base[k] <= 1, m.name) }
+            let peak = try XCTUnwrap(m.emissive, m.name)
+            XCTAssertEqual(peak.count, 3)
+            XCTAssertTrue(peak[0] > 0.02 && peak[0] < 0.5 && peak[0] == peak[1] && peak[1] == peak[2], m.name)
+            // (every picture RGB with no alpha: PNG colour type 2)
+            for index in [colour, mr, normal, glow] {
+                let data = file.imageData(index)
+                XCTAssertEqual(data[data.startIndex + 25], 2, m.name)
+            }
+        }
+        // the parts that wear them carry tangents, for the normal pictures
+        let indices = Set(file.header.materials.indices.filter { file.header.materials[$0].name.hasPrefix("facade-") })
+        var parts = 0
+        for node in file.header.nodes { for part in node.parts where indices.contains(part.material) { XCTAssertNotNil(part.tangents); parts += 1 } }
+        XCTAssertGreaterThan(parts, 100)
+    }
+
     #if canImport(RealityKit)
     /// RealityKit needs a working Metal device: hosted Intel Mac VMs crash inside it (signal 8), so
     /// that job sets FOGCITY_SKIP_REALITYKIT and leaves these to the Apple silicon job.

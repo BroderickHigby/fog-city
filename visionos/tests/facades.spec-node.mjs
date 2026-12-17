@@ -1,0 +1,171 @@
+// The city's walls wear the game's own facades: capture-facades.mjs renders the web game's building
+// material (materials.ts with the facade kit and the window atlas) over a repeating piece of wall
+// for each look the slice's buildings fall into (facade-styles.mjs), and export-scene.mjs lays each
+// look on its buildings at their own column width and storey height, tinted by their finish.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { inflateSync } from 'node:zlib';
+import { SLICE_FILE } from '../tools/export-slice.mjs';
+import { SCENE_DIR } from '../tools/export-scene.mjs';
+import { readFCMesh } from '../tools/fcmesh.mjs';
+import { characterizeSlice, facadeStyles, facadeKey, kitLayerFor, glassStock, FACADE_LAYERS } from '../tools/facade-styles.mjs';
+import { readFacades, facadesStale, FACADES_FILE, FACADE_PPM, EYE } from '../tools/capture-facades.mjs';
+import { facadeGrid } from '../../src/render/tile-geometry.ts';
+
+const sha = (data) => createHash('sha256').update(data).digest('hex');
+const slice = JSON.parse(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
+let made;
+const looks = async () => {
+  if (!made) { const characterized = await characterizeSlice(slice.render.tiles); made = { characterized, ...facadeStyles(characterized) }; }
+  return made;
+};
+/** RGB rows of an 8-bit RGB PNG (as encodePNG writes it: filter 0 on every row). */
+function rgbRows(png) {
+  const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
+  assert.deepEqual([png[24], png[25]], [8, 2], 'an 8-bit RGB picture with no alpha');
+  const chunks = [];
+  for (let at = 8; at < png.length;) {
+    const length = png.readUInt32BE(at), type = png.toString('ascii', at + 4, at + 8);
+    if (type === 'IDAT') chunks.push(png.subarray(at + 8, at + 8 + length));
+    at += 12 + length;
+  }
+  const raw = inflateSync(Buffer.concat(chunks)), px = new Uint8Array(width * height * 3);
+  for (let y = 0; y < height; y++) {
+    assert.equal(raw[y * (width * 3 + 1)], 0);
+    px.set(raw.subarray(y * (width * 3 + 1) + 1, (y + 1) * (width * 3 + 1)), y * width * 3);
+  }
+  return { width, height, px };
+}
+
+test('every building of the slice wears one of the game facade looks the capture drew, its representative one of its own', async () => {
+  const { characterized, styles, folds } = await looks();
+  const got = readFacades();
+  assert.ok(got, 'no facade pictures: run node visionos/tools/capture-facades.mjs');
+  assert.equal(facadesStale(), null);
+  const record = got.record;
+  assert.deepEqual(styles.map((s) => s.id), record.styles.map((s) => s.id));
+  assert.deepEqual(folds, record.folds);
+  const all = [...characterized.values()].flat().flatMap((m) => m.buildings);
+  assert.equal(all.length, 13967);
+  const byId = new Map(record.styles.map((s) => [s.id, s]));
+  let wall = 0;
+  for (const b of all) {
+    const look = byId.get(record.folds[facadeKey(b)]);
+    assert.ok(look, `${b.id} (${facadeKey(b)}) has no look`);
+    wall += b.area;
+    // (a look holds one facade kit layer; a modern tower's glass stock is its own look's unless folded)
+    assert.equal(FACADE_LAYERS[kitLayerFor(b.family, b.seed)], look.layer);
+    for (const k of [0, 1, 2]) assert.ok(b.finish[k] <= look.finish[k] + 1e-9, 'every finish at or under the look\'s painted finish');
+  }
+  assert.equal(Math.round(wall), record.wallM2);
+  for (const s of record.styles) {
+    const rep = all.find((b) => b.id === s.rep.id);
+    assert.equal(facadeKey(rep), s.id, `${s.id}: the representative wears its own look`);
+    if (s.layer === 'curtain') assert.match(s.id, new RegExp(['bronze', 'green', 'blue', 'grey'][glassStock(rep.seed)]));
+  }
+});
+
+test("each look's pictures are a whole number of the game's window cells, read back as the shader hands them to the light", () => {
+  const { record, files } = readFacades();
+  assert.equal(record.ppm, FACADE_PPM);
+  assert.deepEqual(record.eye, EYE.map((v) => +v.toFixed(6)));
+  for (const s of record.styles) {
+    const grid = facadeGrid(s.rep.storeyM, s.rep.glazing), tile = s.tile;
+    assert.ok(Math.abs(tile.upper.w - tile.columns * grid.colW) < 1e-9 && Math.abs(tile.upper.h - tile.floors * grid.floorH) < 1e-9, `${s.id}: whole cells`);
+    assert.equal(tile.upper.y0, Math.max(tile.shopFloors, 1) * grid.floorH);
+    assert.equal(Boolean(s.pieces.ground), grid.shopH > 0);
+    if (s.pieces.ground) assert.ok(tile.shopFloors * grid.floorH >= grid.shopH - 1e-9, `${s.id}: the ground piece holds the shop band`);
+    for (const [part, piece] of Object.entries(s.pieces)) {
+      // (the kit stretched by no more than 14 % to repeat with the piece)
+      for (const k of piece.kitStretch) assert.ok(Math.abs(Math.log(k)) < Math.log(1.14), `${s.id} ${part}: kit stretch ${k}`);
+      const colour = rgbRows(files.get(piece.files.colour.file)), normal = rgbRows(files.get(piece.files.normal.file));
+      const glow = rgbRows(files.get(piece.files.glow.file)), mr = rgbRows(files.get(piece.files.mr.file));
+      assert.deepEqual([colour.width, colour.height, normal.width, normal.height], [piece.width, piece.height, piece.width, piece.height]);
+      assert.deepEqual([glow.width, glow.height, mr.width, mr.height], [piece.width / 2, piece.height / 2, piece.width / 2, piece.height / 2]);
+      assert.ok(Math.abs(piece.width / piece.w - FACADE_PPM) < 0.2 && Math.abs(piece.height / piece.h - FACADE_PPM) < 0.25);
+      // normals face out of the wall; the glass is smoother than the wall; no metal outside modern frames
+      let out = 0, smooth = 0, rough = 0, metal = 0;
+      for (let i = 0; i < normal.px.length; i += 3) if (normal.px[i + 2] > 200) out++;
+      for (let i = 0; i < mr.px.length; i += 3) { if (mr.px[i + 1] < 80) smooth++; if (mr.px[i + 1] > 120) rough++; metal = Math.max(metal, mr.px[i + 2]); }
+      assert.ok(out / (normal.px.length / 3) > 0.97, `${s.id} ${part}: normals out of the wall`);
+      // (the glass is 0.13 to 0.25 rough; the walls are the kit's, rough but for deco's glazed terracotta)
+      const share = smooth / (mr.px.length / 3);
+      assert.ok(share >= piece.stats.glassShare - 0.08, `${s.id} ${part}: smooth share ${share} vs glass ${piece.stats.glassShare}`);
+      if (s.layer !== 'deco') assert.ok(rough > 0 && share < piece.stats.glassShare + 0.12, `${s.id} ${part}: smooth share ${share} vs glass ${piece.stats.glassShare}`);
+      if (s.layer === 'curtain') assert.ok(metal > 100); else assert.equal(metal, 0);
+      // the glow is the glass's sky: brightest where the panes are, under the look's peak
+      assert.ok(piece.files.glow.peak > 0.02 && piece.files.glow.peak < 0.5);
+      if (s.layer === 'curtain') assert.ok(piece.stats.glowMean[2] > piece.stats.glowMean[0], `${s.id}: blue sky in the glass`);
+    }
+  }
+  // the towers' glass reads lighter than the homes' walls are dark: glass over most of a curtain wall
+  const curtain = record.styles.filter((s) => s.layer === 'curtain'), homes = record.styles.filter((s) => s.layer === 'stucco' || s.layer === 'lap');
+  for (const s of curtain) assert.ok(s.pieces.upper.stats.glassShare > 0.6);
+  for (const s of homes) assert.ok(s.pieces.upper.stats.glassShare < 0.35);
+});
+
+test("the city's walls wear the looks at each building's own window cells, tinted at or under one, with the pictures the record names", async (t) => {
+  const cityFile = new URL('city.fcm', SCENE_DIR('embarcadero')), sceneFile = new URL('scene.json', SCENE_DIR('embarcadero'));
+  if (!existsSync(cityFile) || !existsSync(sceneFile)) return t.skip('no exported scene: run node visionos/tools/export-scene.mjs');
+  const scene = JSON.parse(readFileSync(sceneFile, 'utf8'));
+  const bytes = readFileSync(cityFile);
+  if (scene.files?.['city.fcm'] && scene.files['city.fcm'] !== sha(bytes)) return t.skip('city.fcm on disk is not the one scene.json records');
+  const { record, files } = readFacades();
+  const city = readFCMesh(bytes), rec = scene.city.facades;
+  assert.equal(rec.record, sha(readFileSync(FACADES_FILE)));
+  assert.equal(rec.looks, record.styles.length);
+  assert.equal(rec.plain, 0, 'every wall is characterized');
+  assert.ok(!city.header.materials.some((m) => m.name.startsWith('wall-')));
+  const byId = new Map(record.styles.map((s) => [s.id, s]));
+  const facadeMats = city.header.materials.map((m, i) => ({ m, i })).filter(({ m }) => m.facade);
+  assert.equal(facadeMats.length, rec.materials);
+  const seenLooks = new Set();
+  for (const { m } of facadeMats) {
+    const look = byId.get(m.facade), piece = look.pieces[m.piece];
+    seenLooks.add(m.facade);
+    assert.match(m.name, new RegExp(`^facade-${m.facade}-\\d+${m.piece === 'ground' ? '-ground' : ''}$`));
+    for (const k of [0, 1, 2]) assert.ok(m.base[k] > 0 && m.base[k] <= 1);
+    assert.deepEqual([m.roughness, m.metallic, m.emissive], [1, 1, [piece.files.glow.peak, piece.files.glow.peak, piece.files.glow.peak]]);
+    for (const [field, kind] of [['baseTex', 'colour'], ['mrTex', 'mr'], ['normalTex', 'normal'], ['emissiveTex', 'glow']]) {
+      assert.equal(sha(city.image(m[field])), piece.files[kind].sha256, `${m.name} ${field}`);
+    }
+  }
+  assert.equal(seenLooks.size, record.styles.length);
+  // Each wall triangle's uvs run one picture across N of its building's columns and up M of its
+  // storeys: across, a column width the look's buildings have; up, a storey within the game's 2.6..8 m.
+  const colWidths = new Map(record.styles.map((s) => [s.id, new Set()]));
+  const all = [...(await looks()).characterized.values()].flat().flatMap((mm) => mm.buildings);
+  for (const b of all) colWidths.get(record.folds[facadeKey(b)])?.add(facadeGrid(b.storeyM, b.glazing).colW);
+  const matOf = new Map(facadeMats.map(({ m, i }) => [i, m]));
+  let triangles = 0, checked = 0;
+  for (const node of city.header.nodes) for (const p of node.parts) {
+    const m = matOf.get(p.material);
+    if (!m) continue;
+    const look = byId.get(m.facade), part = city.part(p);
+    assert.ok(part.tangents, `${m.name}: tangents for its normal picture`);
+    triangles += p.indexCount / 3;
+    const { positions: P, uvs: U, indices: I } = part;
+    for (let f = 0; f < I.length; f += 3 * 37) {
+      const [a, b, c] = [I[f], I[f + 1], I[f + 2]];
+      // the triangle's horizontal and vertical scales of u and v (walls are upright)
+      const e1 = [P[b * 3] - P[a * 3], P[b * 3 + 1] - P[a * 3 + 1], P[b * 3 + 2] - P[a * 3 + 2]], e2 = [P[c * 3] - P[a * 3], P[c * 3 + 1] - P[a * 3 + 1], P[c * 3 + 2] - P[a * 3 + 2]];
+      // (s along the wall's horizontal, y up: u = a s + b y + c, v = d s + e y + f)
+      const h = Math.hypot(e1[0], e1[2]) > Math.hypot(e2[0], e2[2]) ? [e1[0], e1[2]] : [e2[0], e2[2]], hl = Math.hypot(...h);
+      const s1 = (e1[0] * h[0] + e1[2] * h[1]) / hl, s2 = (e2[0] * h[0] + e2[2] * h[1]) / hl, y1 = e1[1], y2 = e2[1];
+      const det = s1 * y2 - s2 * y1;
+      // (the tiles' positions are quantized to about 1.6 cm, their uvs are not: only walls 4 m wide and more)
+      if (Math.abs(det) < 0.5 || Math.max(Math.abs(s1), Math.abs(s2)) < 4) continue;
+      const du1 = U[b * 2] - U[a * 2], du2 = U[c * 2] - U[a * 2], dv1 = U[b * 2 + 1] - U[a * 2 + 1], dv2 = U[c * 2 + 1] - U[a * 2 + 1];
+      const duds = (du1 * y2 - du2 * y1) / det, dvdy = (s1 * dv2 - s2 * dv1) / det;
+      if (!Number.isFinite(duds) || Math.abs(duds) < 1e-6) continue;
+      const across = 1 / Math.abs(duds) / look.tile.columns, storey = 1 / Math.abs(dvdy) / (m.piece === 'ground' ? look.tile.shopFloors : look.tile.floors);
+      assert.ok([...colWidths.get(m.facade)].some((w) => Math.abs(w - across) < 0.01 * w), `${m.name}: a column of ${across.toFixed(3)} m`);
+      assert.ok(storey > 2.6 - 0.05 && storey < 8.05, `${m.name}: a storey of ${storey.toFixed(3)} m`);
+      checked++;
+    }
+  }
+  assert.equal(triangles, rec.triangles);
+  assert.ok(checked > 2000, `${checked} triangles checked`);
+});

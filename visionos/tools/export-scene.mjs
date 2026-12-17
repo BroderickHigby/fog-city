@@ -10,10 +10,13 @@
 //                                                  (the Xcode pre-build step exports again when it is not)
 //
 // The web renderer shades buildings with a procedural facade shader (src/render/materials.ts)
-// fed by each wall's _FACADE code. RealityKit has no vertex colours or custom shaders on
-// visionOS, so walls become a handful of materials: the tile colours clustered, times a
-// window-cell texture per glazing class drawn from the game's own facadeGrid() layout, with the
-// wall uvs rescaled from metres to window cells.
+// fed by each wall's _FACADE code and the building's character (building-character.ts). RealityKit
+// has no vertex colours or custom shaders on visionOS, so each wall wears the picture
+// capture-facades.mjs renders of the game's own material for its look (facade-styles.mjs), at
+// its own storey height and column width, tinted by the nearest of a few of its look's finish
+// colours; a look with a shop band splits its walls where the band ends. Roofs (and any wall the
+// game would not characterize) keep the tile colours clustered, the latter times a window-cell
+// texture per glazing class drawn from the game's own facadeGrid() layout.
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptDecoder } from 'meshoptimizer';
@@ -23,6 +26,8 @@ import { fileURLToPath } from 'node:url';
 import { facadeGrid } from '../../src/render/tile-geometry.ts';
 import { PRESETS, WEATHER_CHOICES } from '../../waterfront/art/presets.js';
 import { writeFCMesh, encodePNG, computeTangents, weldFlat } from './fcmesh.mjs';
+import { characterizeSlice, facadeKey } from './facade-styles.mjs';
+import { readFacades, FACADES_FILE } from './capture-facades.mjs';
 import { writeSkin } from './fcskin.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
 import { restoreWorld } from '../core/slice-world.mjs';
@@ -272,6 +277,22 @@ function windowTextures(glazing, size = 128) {
 /** Glazing classes: blank walls, then three window layouts. The class's own glazing picks the cell texture. */
 const GLAZING = [{ id: 'blank', max: 0.2, g: 0 }, { id: 'low', max: 0.5, g: 0.35 }, { id: 'mid', max: 0.75, g: 0.62 }, { id: 'high', max: 1.01, g: 0.86 }];
 const glazingClass = (g) => GLAZING.findIndex((c) => g < c.max);
+/** About how many tints the slice's facade looks share, by wall area, and the most one look takes. */
+const FACADE_TINTS = 40, FACADE_TINT_MOST = 6;
+/** A wall polygon ({ p, uv }) cut where its uv v (metres above the wall's base) is `at`: [below, above]. */
+function splitAtHeight(poly, at) {
+  const below = [], above = [];
+  for (let k = 0; k < poly.length; k++) {
+    const a = poly[k], b = poly[(k + 1) % poly.length], da = a.uv[1] - at, db = b.uv[1] - at;
+    (da < 0 ? below : above).push(a);
+    if ((da < 0) !== (db < 0)) {
+      const t = da / (da - db), lerp = (x, y) => x.map((v, i) => v + (y[i] - v) * t);
+      const c = { p: lerp(a.p, b.p), uv: [lerp(a.uv, b.uv)[0], at] };
+      below.push(c); above.push(c);
+    }
+  }
+  return [below, above];
+}
 
 // ---------- city tiles ----------
 const tileXY = (name) => name.slice(1).split('_').map(Number);
@@ -720,6 +741,38 @@ async function exportCity(slice) {
   const matWall = (j, g) => material(`wall-${j}-${GLAZING[g].id}`, () => windowTex[g]
     ? { base: base(buildingK.centres[j]), roughness: 1, metallic: 0, baseTex: windowTex[g].albedo, roughnessTex: windowTex[g].rough }
     : { base: base(buildingK.centres[j]), roughness: 0.9, metallic: 0, baseTex: wallPlain });
+  // The game's facades (capture-facades.mjs): each look's pictures, its buildings' finishes
+  // clustered into a few tints (about FACADE_TINTS over the slice, by wall area), each tint the
+  // cluster's finish over the finish the look was painted in (at or below one by construction).
+  const facades = readFacades();
+  if (!facades) throw new Error('no facade pictures: run node visionos/tools/capture-facades.mjs');
+  const looks = new Map(facades.record.styles.map((st) => [st.id, st]));
+  const characterized = await characterizeSlice(tiles);
+  const lookOf = (info) => {
+    const id = facades.record.folds[facadeKey(info)];
+    if (!id) throw new Error(`building ${info.id} wears a look the facade capture never saw (${facadeKey(info)}): run node visionos/tools/capture-facades.mjs`);
+    return looks.get(id);
+  };
+  const finishKey = (f) => f.map((v) => round(v, 5)).join(',');
+  const lookFinishes = new Map();
+  for (const meshes of characterized.values()) for (const m of meshes) for (const info of m.buildings) {
+    const map = lookFinishes.get(lookOf(info).id) ?? lookFinishes.set(lookOf(info).id, new Map()).get(lookOf(info).id);
+    map.set(finishKey(info.finish), (map.get(finishKey(info.finish)) ?? 0) + info.area);
+  }
+  const totalWall = facades.record.styles.reduce((t, st) => t + st.wallM2, 0);
+  const tints = new Map([...lookFinishes].map(([id, map]) => [id, cluster(map, Math.max(1, Math.min(FACADE_TINT_MOST, Math.round(FACADE_TINTS * looks.get(id).wallM2 / totalWall))))]));
+  const facadeImages = new Map();
+  const facadeImage = (file) => facadeImages.get(file) ?? facadeImages.set(file, image(`facade-${file.replace(/\.png$/, '')}`, facades.files.get(file))).get(file);
+  const matFacade = (look, j, part) => material(`facade-${look.id}-${j}${part === 'ground' ? '-ground' : ''}`, () => {
+    const piece = look.pieces[part], centre = tints.get(look.id).centres[j];
+    const tint = centre.map((v, k) => Math.min(1, v / look.finish[k]));
+    const peak = piece.files.glow.peak;
+    return {
+      base: base(tint), roughness: 1, metallic: 1, baseTex: facadeImage(piece.files.colour.file), mrTex: facadeImage(piece.files.mr.file),
+      normalTex: facadeImage(piece.files.normal.file), emissive: [peak, peak, peak], emissiveTex: facadeImage(piece.files.glow.file), facade: look.id, piece: part,
+    };
+  });
+  const facadeStats = { walls: 0, triangles: 0, split: 0, plain: 0 };
 
   // chunks of 2 x 2 tiles
   const chunks = new Map();
@@ -757,17 +810,56 @@ async function exportCity(slice) {
     }
     if (t.buildings) {
       const b = t.buildings;
-      const hidden = new Set();
-      for (const [id, first, count] of b.extras?.buildings ?? []) if (replaced.has(id)) for (let i = first; i < first + count; i += 3) hidden.add(i / 3);
-      const byMat = new Map();
+      const hidden = new Set(), owner = new Array(b.indices.length / 3).fill(null);
+      for (const [id, first, count] of b.extras?.buildings ?? []) for (let i = first; i < first + count; i += 3) { owner[i / 3] = id; if (replaced.has(id)) hidden.add(i / 3); }
+      // (the game's character of each building: the same tile through the game's loader, vertex for vertex)
+      const game = characterized.get(t.name)?.find((m) => m.node === 'buildings');
+      if (!game || game.vertices !== b.pos.length / 3) throw new Error(`${t.name}: the game's loader reads another building mesh (${game?.vertices} vertices, here ${b.pos.length / 3})`);
+      const infoOf = new Map(game.buildings.map((info) => [info.id, info]));
+      const byMat = new Map(), faces = new Map();
       for (let f = 0; f < b.indices.length / 3; f++) {
         if (hidden.has(f)) continue;
         const v = b.indices[f * 3];
         const colour = buildingK.of(key(b.col, v).split(',').map(Number));
         const roof = b.facade[v * 4 + 3] > 0.5;
+        const info = roof ? null : infoOf.get(owner[f]);
+        if (info) { (faces.get(info) ?? faces.set(info, []).get(info)).push(f); continue; }
+        if (!roof) facadeStats.plain += 1;
         const g = roof ? -1 : glazingClass(b.facade[v * 4 + 1]);
         const mat = roof ? matRoof(colour) : matWall(colour, g);
         (byMat.get(mat) ?? byMat.set(mat, { g, tris: [] }).get(mat)).tris.push(f);
+      }
+      // Walls in the game's facades: the look's piece of wall at this building's own column width
+      // and storey height (u along the wall, v up from the piece's first floor), the ground piece
+      // below the shop band's top where the look has one, cut there.
+      const facadeParts = new Map();
+      for (const [info, tris] of faces) {
+        const look = lookOf(info), tile = look.tile, grid = facadeGrid(info.storeyM, info.glazing);
+        const j = tints.get(look.id).of(info.finish);
+        const across = tile.columns * grid.colW, up = tile.floors * grid.floorH, from = Math.max(tile.shopFloors, 1) * grid.floorH;
+        const band = look.pieces.ground ? tile.shopFloors * grid.floorH : null;
+        const put = (part, poly) => {
+          const mat = matFacade(look, j, part);
+          const out = facadeParts.get(mat) ?? facadeParts.set(mat, { P: [], U: [], I: [] }).get(mat);
+          const uvOf = ([u, v]) => [u / across, part === 'ground' ? v / band : (v - from) / up];
+          for (let k = 1; k + 1 < poly.length; k++) for (const c of [poly[0], poly[k], poly[k + 1]]) {
+            out.P.push(c.p[0], c.p[1], c.p[2]); out.U.push(...uvOf(c.uv)); out.I.push(out.I.length);
+          }
+          facadeStats.triangles += poly.length - 2;
+        };
+        facadeStats.walls += 1;
+        for (const f of tris) {
+          const poly = [0, 1, 2].map((k) => { const v = b.indices[f * 3 + k]; return { p: [b.pos[v * 3], b.pos[v * 3 + 1], b.pos[v * 3 + 2]], uv: [b.uv[v * 2], b.uv[v * 2 + 1]] }; });
+          if (band === null) { put('upper', poly); continue; }
+          const [below, above] = splitAtHeight(poly, band);
+          if (below.length && above.length) facadeStats.split += 1;
+          if (below.length >= 3) put('ground', below);
+          if (above.length >= 3) put('upper', above);
+        }
+      }
+      for (const [mat, { P, U, I }] of facadeParts) {
+        const w = weldFlat(P.map((x) => round(x, 4)), U.map((x) => round(x, 6)), I);
+        add(mat, { positions: w.positions, normals: w.normals.map((x) => round(x, 5)), uvs: w.uvs, indices: w.indices });
       }
       for (const [mat, { g, tris }] of byMat) {
         // walls: uv in window cells (facadeGrid of the class's glazing, the wall's own storey height)
@@ -902,6 +994,8 @@ async function exportCity(slice) {
       pictures: Object.fromEntries(Object.entries(look.record.files).map(([id, f]) => [id, f.sha256])), finishes: sidewalks.finishes, forecourtStrips: core.forecourt?.strips.length ?? 0 },
     roadWear: { source: ROAD_WEAR_SOURCE, lift: WEAR_LIFT, decals: wear.counts, texelM: Object.fromEntries(WEAR_SHAPES.map((k, i) => [k, WEAR_TEXEL[i]])), atlas: [wear.width, wear.height],
       pictures: Object.fromEntries(Object.entries(wearPictures).map(([id, bytes]) => [id, sha256(bytes)])) },
+    facades: { source: facades.record.source, record: sha256(readFileSync(FACADES_FILE)), looks: facades.record.styles.length, ppm: facades.record.ppm,
+      materials: materials.filter((m) => m.facade).length, pictures: facadeImages.size, ...facadeStats },
   };
 }
 
@@ -2514,7 +2608,7 @@ export async function exportScene(id = 'embarcadero') {
     slice: { id: slice.sliceId, version: slice.sliceVersion },
     sceneVersion: sha256(JSON.stringify(hashes)).slice(0, 16),
     exporter: 'visionos/tools/export-scene.mjs',
-    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks, roadWear: city.roadWear },
+    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks, roadWear: city.roadWear, facades: city.facades },
     sideCurbs: sideCurbs.view,
     landmarks,
     cab: {

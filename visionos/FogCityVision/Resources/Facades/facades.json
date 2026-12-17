@@ -1,0 +1,2747 @@
+{
+  "format": "fog-city-vision-facades",
+  "formatVersion": 1,
+  "inputs": {
+    "src/render/materials.ts": "383b0748c3843ed83737a467eb3d0af4b60e826fab02c43c0a556660c15c315d",
+    "src/render/building-window-profile.ts": "f56cbcc9f78e60c11d7bb9ce1fe8b8d0226b325f03ac9b588b5fd01cf3920e9f",
+    "src/render/facade-textures.ts": "182fc8a04995937cac970aba7eb54b30b6139c74c07a11075e836fc408ae4e86",
+    "src/render/window-atlas.ts": "e11e7b65ea1b738f06a91b9fb31441ed5804bce1a02051b781c1f4164460fd8b",
+    "src/render/node-materials.ts": "384620f7caf23f128201c543f6e52a59a2dd930e75866a7de3440bf9da5bf8b9",
+    "src/render/building-character.ts": "2d51232af52b25ab14ad8cef4c5144051159161e00e4965589b3541982494584",
+    "src/render/facade-finish.ts": "1dfc60123a0674619dee8757d5f5cddc6f9c859878dadb4b3ecfcdec5cf14883",
+    "src/render/tile-geometry.ts": "325fdd12ec2b3fac77e52f450ef593335e81a97d81b24ad0e48b9be07a9c3e22",
+    "src/render/hash.ts": "bcef5865acff8ef3bda082cd28507296722da60b989632826634f232ac04fc3d",
+    "waterfront/city/surface.js": "280348767ec96ede18dc9e89afb37ea03acb58ee47b134c88b6f94f6a5580166",
+    "waterfront/atmosphere.js": "a1b4aaa235c1be622724867c989b172d47ba59139bc36634668250fd113b057e",
+    "waterfront/art/presets.js": "e24a3597e34292ae1efe8fe161a8e04e08b6f5633e719fd95b076a6aaea981f0",
+    "waterfront/art/sky.js": "d76a9c0d5beb23dc75546684b31b212fa2c0fd55e511c872b5d8babf21130090",
+    "waterfront/art/tonemap.js": "a02c74d3ddc709f2cbdc2e0396a34a9899bb4d79a21fad8b190a83e7e5476dfb",
+    "public/textures/facades/facade-kit.json": "ac60f619414d3193cc2b9ef1ee8bb0af42804093312ab97ec6d1e0eed9e80c64",
+    "public/textures/facades/facade-kit-albedo.webp": "5ba91d8b8924fdaed807c660a0cdf96c0421058b812d29ed442079d258b5fa03",
+    "public/textures/facades/facade-kit-detail.webp": "8459d1764513f8ab849110c36f995daeab014dbf0c1f592de091c82d1b60dab3",
+    "public/textures/facades/room-test-day.webp": "2cdc645452bdfd5453c4a08063a9a6b9cb5154542f2dbf1095bfa85bf16c4862",
+    "public/textures/facades/room-test-night.webp": "4bf01b62c42e4317aac9a8c873d3956dcdb24863a679a1e35949dffa45bc66c2",
+    "public/textures/facades/window-atlas.json": "de56405b36c9ebae037fb935e8b71f07f785ee368700184d3320e5941ad355f8",
+    "public/textures/facades/window-atlas-day.webp": "fc922b47d759b212a16bc6a835aa55b18ceffb6123acbd662d023262e22c15d7",
+    "public/textures/facades/window-atlas-night.webp": "7de2c4d897256e921e8e6a3f9d9283189eb213a40766f59af688169f2ee2f1d5",
+    "public/textures/facades/window-atlas-depth.webp": "d382fbf8dc618a605e01e83ae1e0ecf8aa9811ac1671d1fce2f42d97ac64d128",
+    "visionos/tools/facade-styles.mjs": "45b35534f5dbfd4b725d5854047a3bf2ff1db052f2d158b01e2b1a41e2fae9da",
+    "visionos/tools/game-facades-entry.mjs": "8459aaa006979e3cb21dc3bc3470d480a02f2100af53f14c00e1f60859c54380",
+    "visionos/tools/capture-facades.mjs": "a2cdf1ec0850e92a3fc243911b57dbdf8eba385876842e03801483679f47abda",
+    "public/tiles/sf/t-1_-1.glb": "dc6591e677d1afd073fb4c863aebb38d20735f0d0b7a65a844a6ddc301eccd82",
+    "public/tiles/sf/t-1_-1.collider.json": "64e0d5b653e368d79133a06df1703d3b32b1b3141f81073cf8d7c9f992f1501c",
+    "public/tiles/sf/t-1_-2.glb": "c3f89e8db7cf3b1d9ecd552846c22e7bbf911d433489e69ee28b1b8056e4be4e",
+    "public/tiles/sf/t-1_-2.collider.json": "bf2c5b36853d6b818ee5809094fe514594ac11abaa83e999f2ec0ac10ba12e1f",
+    "public/tiles/sf/t-1_0.glb": "b14797ce338af2904e9a4303240b6774d97cc515626830e1b6c73a0793a562d0",
+    "public/tiles/sf/t-1_0.collider.json": "87dc0b3ee43b179067ab8dd72d6d8ff16fae263aa9913f79e0278cabf61ce45a",
+    "public/tiles/sf/t-2_-2.glb": "8b149390f5817e3f630dc77a15c8fe6b204a0320b1445e946a6b82be0f3b8c38",
+    "public/tiles/sf/t-2_-2.collider.json": "a570e02df319ab55f7119129469654a305379cbf1935fffd42ec899055a275a9",
+    "public/tiles/sf/t-2_-3.glb": "4f6f44fd0c3f3a2617d4f3258718cb494c5a63259abbe60158a4c606f3be45e4",
+    "public/tiles/sf/t-2_-3.collider.json": "a68bbb439a682e60863100017e959e5ce211e0b8cf56b689b44e6e97e4cb6e8a",
+    "public/tiles/sf/t-3_-3.glb": "8cd7d5515d1ad58bd3c591aca1f1cfcaafdc6de816811747e8df063e6ab0351d",
+    "public/tiles/sf/t-3_-3.collider.json": "0ae336a5e23d44b75081cbebbafddc62ba8ad0ee1410f131f489729e0cfbf785",
+    "public/tiles/sf/t-4_-3.glb": "63d8c5df204da47af5b444a2e2315992efb350bb7db4e87ffa9e00468be9eb27",
+    "public/tiles/sf/t-4_-3.collider.json": "0f2f54e648d7227a259e470794d61b6fde863bd4b392a034c2f36d238779edb6",
+    "public/tiles/sf/t-5_-3.glb": "dfd3d2a8f7b76304b4005788022779c0e7091442822418fc2a48f09d4a0bed09",
+    "public/tiles/sf/t-5_-3.collider.json": "943192c87ec37ef35d3103128b4f5918c9aa4c870b8e781c8092b76025de9dd1",
+    "public/tiles/sf/t-6_-2.glb": "552e84df67de073f527b97d2cda640ecc7cf9e233f2dfda23f4e142a938dfc37",
+    "public/tiles/sf/t-6_-2.collider.json": "1644ee690f4e209005e611da3a3eda7666a230ceba7741d400f855a4957b8072",
+    "public/tiles/sf/t-6_-3.glb": "2706bc7363d02768baf28b793f58567cb5ac771976ecf206babe5f1cc988dc81",
+    "public/tiles/sf/t-6_-3.collider.json": "50c2e33b89c59b7a1ac86d4e30a32511598492d51b24f3736c6d058b0d1c4f36",
+    "public/tiles/sf/t-7_-2.glb": "24675960a719b723d63b3c82688b6fc53f4f7487ef1ed74fa090b54f525f7d21",
+    "public/tiles/sf/t-7_-2.collider.json": "a69472328c68aef60b37dac8331bffb73fa11426eb40facf2a8279dfe114378d",
+    "public/tiles/sf/t-7_-3.glb": "86c0f9f9c73582933c4156b7090bd2bd1d227734a5c3e6efb14b5dc89a929679",
+    "public/tiles/sf/t-7_-3.collider.json": "102ebb426b354f170f9f1e7b32372d03a59534ad234c8fe8754f7e5609819a22",
+    "public/tiles/sf/t-8_-3.glb": "66e84a30bf24cb4b17bb555f588b8e0fad17fcd0973471ee06cd4d7ba281619d",
+    "public/tiles/sf/t-8_-3.collider.json": "7721404bcc02df184c1f320b1846573b1673d4f3c9e9e88e821bb24aaef58d74",
+    "public/tiles/sf/t0_0.glb": "52e48c9a31315d8cc4fbf52b62ceec3d22deb68c31727d75e75ab28d42e32d3c",
+    "public/tiles/sf/t0_0.collider.json": "97a90fe7ce432889ad1e1ee8c6d45bf979393d39af5286ca99edf2df01a5bed0",
+    "public/tiles/sf/t-5_-2.glb": "3861d779900d4a38b20010de5ff0cfd465dfed292b289039d36bc4de620bd72b",
+    "public/tiles/sf/t-5_-2.collider.json": "eb5ecbb5ff2485cfd458e564802348bac2c6798addb59b8f71791a816b4b87ed",
+    "public/tiles/sf/t0_-1.glb": "cad11614323cf5db0d46826e71c00a6da11008883ab980b9dac2ece565a3dafc",
+    "public/tiles/sf/t0_-1.collider.json": "4c4ddda29a92d50773b0fe21be7d2eb8ecb72901b28bd436d3443cb057951cf9",
+    "public/tiles/sf/t-8_-2.glb": "2108f8ed6e7e29822070098baaff9afd0f1df2c79c14f605fed1f44b5ab438b1",
+    "public/tiles/sf/t-8_-2.collider.json": "51c4ec8d0519fa8a0bb6d1863740ed48c29d511efe587576e2e598b51632edb7",
+    "public/tiles/sf/t-4_-2.glb": "4a59bce34aae20d5516f74ddc3525c0553a18300818eedba03da60c603875041",
+    "public/tiles/sf/t-4_-2.collider.json": "96e62f665d68c378cc9807756244bffb29b7fa076dfbdd07198b939e6ff6e041",
+    "public/tiles/sf/t-2_-1.glb": "db164bfb3964d1d0c4d7566c29803f961652e2a87a7233d921721137cbc0d44f",
+    "public/tiles/sf/t-2_-1.collider.json": "246a21b75891ba7cf889ded6dcafeac87ead04f0ffb67cfda082ccc4a3d96f90",
+    "public/tiles/sf/t-3_-4.glb": "3f2d0ba5dfbfe0ee368b84f62c9926e4b311386d62cdc70b71a9762f5daf068c",
+    "public/tiles/sf/t-3_-4.collider.json": "f091c0a4ceefbae0f1d05840d928608f5e8b61999e24202715384f516d63bceb",
+    "public/tiles/sf/t-4_-4.glb": "5f3019fa814268cc3a642f8184e7d85f09126bab3e9bf111b001c19724074007",
+    "public/tiles/sf/t-4_-4.collider.json": "e9d4b52edb7abaf7fbde678aef1b7a9e474bfc95559ef5212f4e2e39893dd919",
+    "public/tiles/sf/t-3_-2.glb": "2c35e292ca5f0c9845e4596d9600d233a387fe7a51daa20be29584d1abe9dc9e",
+    "public/tiles/sf/t-3_-2.collider.json": "a941a6675098d2f9369409bd6ab05d023aebacb8fdbf76552716dd403a2ebab9",
+    "public/tiles/sf/t-1_-3.glb": "6a341c341b6a5748854a108522777547c464796c07499370e97403a14d6656d4",
+    "public/tiles/sf/t-1_-3.collider.json": "e30b7f6840eb1613dede9fa20cff9778fe4cf403e0219e7ca2339d2b8e769b49",
+    "public/tiles/sf/t-5_-4.glb": "fff5828e82c9c8dd84bdd9202ad7ca6eeffb46c8dff95922103b11c74101c6b7",
+    "public/tiles/sf/t-5_-4.collider.json": "1b6399e6b09baf89728594f42e49ccf521357d99c84f1d22ab22b23c028c1323",
+    "public/tiles/sf/t0_1.glb": "4e581ea8dfea1a476d1057d99d86787133b4b3a7bd2d0d7a499ea72652e75dce",
+    "public/tiles/sf/t0_1.collider.json": "3059b8e14b93dfce858c3adcee1b49d3c548a2b24b7d657c4febf06e05fa4c41",
+    "public/tiles/sf/t-9_-3.glb": "69400a6451bb01f689fcf83a1a4c90ec67919139eb4bbc81e3652d4d42bb093c",
+    "public/tiles/sf/t-9_-3.collider.json": "0d473ca70ab8e6cd351f995e76bb14e33d0a42792d813cf62d19fde0b9f189d0",
+    "public/tiles/sf/t-1_1.glb": "486afbc6662b87d940a9f626c8faa05fe5d3111dcd1b399fa31fce34628e0530",
+    "public/tiles/sf/t-1_1.collider.json": "499beb68ad47cb028979139c1b07aa3bd90101601bc661e5d5fcbab7499184b3",
+    "public/tiles/sf/t-7_-1.glb": "c23f569e12ad9cd13271da56ad3e51bd8946da3bf20c38777406b04e091803ee",
+    "public/tiles/sf/t-7_-1.collider.json": "50409d3a312e25c7daa9e4257d124ace9acda36c3f8d55c2ae19ef5778df1ce7",
+    "public/tiles/sf/t-9_-2.glb": "298eff0af88b9dc0fb2279a669872e7a3f4a721e13758db8b211bf07f472039d",
+    "public/tiles/sf/t-9_-2.collider.json": "b54c1228c2bfa17171b0908d54513b527b68e0dd439d05565540e5bf08835c68",
+    "public/tiles/sf/t-2_0.glb": "586a73d34d42b22e888cc406402ba09b20f14df6b837adc54cc07f6d44a2d0e1",
+    "public/tiles/sf/t-2_0.collider.json": "d79fbb79d10b0a7b27395cdef8391e75431998d5e51ad4e72807d0812829dec6",
+    "public/tiles/sf/t1_0.glb": "4b836aa9f083e330899acecc330cde9e5c0bc1c5bdb496d197e7110c2688b8b2",
+    "public/tiles/sf/t1_0.collider.json": "225d6898eae6fbfa113808ad9871127d83abe1c6fa979bb851805f5b6191fe5d",
+    "public/tiles/sf/t-8_-1.glb": "5272e9f0db6ee187893d9807450eabdbb22c75c9fde921a442462abdb7ca03fa",
+    "public/tiles/sf/t-8_-1.collider.json": "1b3e46da0c7e32bb746add4d2838293c48ba6df8132a2423114a75dcaffb42d1",
+    "public/tiles/sf/t-6_-1.glb": "f2340f0f4a565f28b7d5dfdff72d6670bcfcd0dcfcd715b1a1f45351356d17bf",
+    "public/tiles/sf/t-6_-1.collider.json": "c322335d6b6a7895185ac553d3281c451e6e732c232550c9ee91ba37f352257f",
+    "public/tiles/sf/t-6_-4.glb": "e730b749d3b6e35b9e55670394876008b5b11a1d9d524966c05cdb87bfad972c",
+    "public/tiles/sf/t-6_-4.collider.json": "1bfd61c14c2e2cbc94ad16aba6e58891af00dc16f95e2a052ae37fcc68d72361",
+    "public/tiles/sf/t-3_-1.glb": "734bbef079d7d908d2cdccf3d9ddb60a8546e3078c829c628a38eb52ab0641bb",
+    "public/tiles/sf/t-3_-1.collider.json": "343b9cbb989baa7e05d498421b8a01668dbccbac23ea830f6b3b267bc468fd44",
+    "public/tiles/sf/t-5_-1.glb": "be1348e58cf18ecaa9c9e01420a32ca752f810d86262c2250595cdabc4f60a21",
+    "public/tiles/sf/t-5_-1.collider.json": "afe330415ff4067887f39c5adcf62e6347002b959f7b79544f244301a4f8cc6d",
+    "public/tiles/sf/t1_1.glb": "bf4d78d7876487b027d3fd5f55b9e78ae5105df74d4042d5e732320e40f35dd8",
+    "public/tiles/sf/t1_1.collider.json": "1d6a13144a1c6c383292a54715c0b5a666f944ebce790811f0393725d7cf6cd2",
+    "public/tiles/sf/t-4_-1.glb": "95e3cdf9066016f0939283b2509457ba5070d75a66b6e4a45c991f085f79c66e",
+    "public/tiles/sf/t-4_-1.collider.json": "50d695583a047dedece0d81b2edbe670efed5dc17323d3b76840b2dd22cc3c08",
+    "public/tiles/sf/t-2_1.glb": "70d0f88cca4ef97da0985109ec5621c85f159aa52ef7505ebe97501ad5598c13",
+    "public/tiles/sf/t-2_1.collider.json": "5ad3f1b70067c396942f655ebc330efc8098a66e83c23f51d4f59db8d5636b48",
+    "public/tiles/sf/t-9_-1.glb": "226dae56b3cc50d4ea9f237c734dd5cbf62d69c460eebc6bb5961e37bab5fa73",
+    "public/tiles/sf/t-9_-1.collider.json": "49cdc3cc26e97663a586ea7a5c4409bf90c94e044d0dfc751d0f61fa01b6bd1b",
+    "public/tiles/sf/t-3_0.glb": "07fbdcf3e4ddc24a1de9c4129a22fcea6c9fce7d52a8f40308b5646bebab648e",
+    "public/tiles/sf/t-3_0.collider.json": "59784366ac24814535d05a89762a361c13000fbd50cd8830161de7908d175574",
+    "public/tiles/sf/t0_2.glb": "176cdf17be797f27e71ceee0ea453926eed162208bd3c84e75787de0c82bfb2b",
+    "public/tiles/sf/t0_2.collider.json": "0bbfd7fb5515ac95b00e509b70641bce7f14b63afbe0907334d87a3c82103e53",
+    "public/tiles/sf/t-1_2.glb": "f2940d8d0d5d8cd5acc541c57bd2591ddb7deacbab6d1386acdf5936c7b9ff66",
+    "public/tiles/sf/t-1_2.collider.json": "a1ff6f35f60dbf053f1ca4e026a4ee40af74d56f9571f7ca00d29acf04cc3c42",
+    "public/tiles/sf/t-10_-3.glb": "de9ba55038d15450520d2c6910af50abb2699b1d0b5cb28b23f5e22e73c09add",
+    "public/tiles/sf/t-10_-3.collider.json": "0939e46b70460eaea30d43560c59164b3799dff84f6b09b188088d6ca7d9e57a",
+    "public/tiles/sf/t-10_-2.glb": "f1c0a767f22b332117a36018a07f698a08f7b43f4701c942bd801220c4071196",
+    "public/tiles/sf/t-10_-2.collider.json": "57a20009771304867cd4f7a9e00f561263fbfe2e12c84860f00ff8bd9fb70baf",
+    "public/tiles/sf/t-7_0.glb": "2f696ae73b6c425938dcdb673c44acfcb14dcb95c4677e6ede857a03358d1356",
+    "public/tiles/sf/t-7_0.collider.json": "947c1893baa3860812c219628b9af0c7ac3997c2a70b3d2bc7766c988845abc5",
+    "public/tiles/sf/t-8_0.glb": "126ab8a862e5e49c7ffda469e4036366f6001f835fe67ae92322ae5f0151b9bb",
+    "public/tiles/sf/t-8_0.collider.json": "f8cc16b5509a9bdd579cba3fb1393daaf47d7bacd25c29d7139864156a601fd4",
+    "public/tiles/sf/t2_0.glb": "adf48e00ee0bbaf6f563547ea12713ce22fafa47efca48561b53c5e2b771a7f8",
+    "public/tiles/sf/t2_0.collider.json": "ced43fdb00228fa7a333a85edd02c2734862747e56892991b024d5aa75ca4676",
+    "public/tiles/sf/t1_2.glb": "e86d880485e7811f79731f1d6303274f48655c5969654edecbd67aef0778e755",
+    "public/tiles/sf/t1_2.collider.json": "13a93f8ec8b3f0f06622030798341204135eb66df157c4d692968893350ab069",
+    "public/tiles/sf/t-6_0.glb": "715ea425e0b7b72b86dfd61c9e6b4db0328509dce9f5f7f0d8613f4419936b4d",
+    "public/tiles/sf/t-6_0.collider.json": "e7cc563f93a51b3cf687b44f7e9dce1a802d7b8b4e3596f14428b42ac8c863cc",
+    "public/tiles/sf/t2_-1.glb": "4a4a60c878e67e72d375ce3bb1d1ec59daabeb64eade1434db0b0479938b771c",
+    "public/tiles/sf/t2_-1.collider.json": "e99deffc59936a0d637a5b33ea6c2d4595758beead28db6bcad626700f7b12b1",
+    "public/tiles/sf/t-5_0.glb": "95b5e9e86b6a3ef62f37b21aa3247fd139ba47bcb00db63792529dbb5c6cf3e4",
+    "public/tiles/sf/t-5_0.collider.json": "dcf23252fd110bbe4c1f13e822026ff2b29998a1421c7c3ecda1b818cc6d06fd",
+    "public/tiles/sf/t-2_2.glb": "428259cf5a6782fbdcbef9002ee40568a4a599526f33f7331d6ae3060ad855d0",
+    "public/tiles/sf/t-2_2.collider.json": "4569f4c7c1ea4d7a1c3eb3b553725042b6e5f0dd541dbe757828006b9c0672ae",
+    "public/tiles/sf/t-10_-1.glb": "36818f6267e312d358288290d51a70d1856c3de46a64c80f3aa3eb1502fee15b",
+    "public/tiles/sf/t-10_-1.collider.json": "89c19730bd372e15b99fc27d2f9fac19674f75248118592d78efbb8dfd1423ef",
+    "public/tiles/sf/t-4_0.glb": "e2ea05ebad13f3d44363308c947b6c8b7541b2aa39449f4d35a9dcd3a203c12d",
+    "public/tiles/sf/t-4_0.collider.json": "1347f418078a260e550503917bbcf52f5e16320d56aa879e2008b2d70a72bff4",
+    "public/tiles/sf/t-3_1.glb": "0a98f93000592f97b5d4f6cfb62c4195191418629cb39d91f6d797b1e6aaad67",
+    "public/tiles/sf/t-3_1.collider.json": "88443bad6c5456b5d77d928c4e473f1d179517e21519d21f4fd64133c39873fc",
+    "public/tiles/sf/t-9_0.glb": "4d08faf64770db5fa1a444886274d0cde775699fbaaac8974f1812215a744934",
+    "public/tiles/sf/t-9_0.collider.json": "622e7759f48fa2e07d876522a73cb8551bcb07d9c31978eb1b95da37695cbe1a"
+  },
+  "source": "src/render/materials.ts createSharedMaterials().building (waterfront/city/surface.js createCityMaterials), with facade-textures.ts loadFacadeTextures and window-atlas.ts loadWindowAtlas, as waterfront/city.js draws the city",
+  "ppm": 32,
+  "halfPictures": [
+    "glow",
+    "mr"
+  ],
+  "eye": [
+    0.482963,
+    -0.258819,
+    0.836516
+  ],
+  "look": {
+    "wet": 0.06,
+    "night": 0.04
+  },
+  "fog": [
+    0.77444,
+    0.82917,
+    0.87369
+  ],
+  "shaderEdits": {
+    "eye": [
+      "vec3 eye = normalize( cameraPosition - vFcBuildingWorld );",
+      "vec3 eye = normalize( fcCaptureEye );"
+    ],
+    "kit": [
+      "vec2 fcKitUv = vFcUv / fcKitSpec.w + vec2( fract( fcSeed * 7.13 ), 0.0 );",
+      "vec2 fcKitUv = vFcUv / ( fcKitSpec.w * fcCaptureKitStretch ) + vec2( fract( fcSeed * 7.13 ), 0.0 );"
+    ]
+  },
+  "wallM2": 19473160,
+  "folds": {
+    "brick-blank": "brick-blank",
+    "brick-blank-old": "brick-blank-old",
+    "brick-low": "brick-blank",
+    "curtain-high-blue": "curtain-high-blue",
+    "curtain-high-bronze": "curtain-high-bronze",
+    "curtain-high-green": "curtain-high-green",
+    "curtain-high-grey": "curtain-high-grey",
+    "curtain-low-bronze": "curtain-mid-green",
+    "curtain-low-green": "curtain-mid-green",
+    "curtain-mid-blue": "curtain-mid-green",
+    "curtain-mid-bronze": "curtain-mid-green",
+    "curtain-mid-green": "curtain-mid-green",
+    "curtain-mid-grey": "curtain-mid-grey",
+    "deco-low": "deco-low",
+    "deco-low-old": "deco-low-old",
+    "deco-mid": "deco-mid",
+    "deco-mid-old": "deco-mid",
+    "lap-low": "lap-low",
+    "lap-low-arched": "lap-low-arched",
+    "lap-low-arched-old": "lap-low-arched-old",
+    "lap-low-old": "lap-low-old",
+    "stone-low": "stone-low",
+    "stone-low-arched": "stone-low-arched",
+    "stone-low-arched-old": "stone-low-arched-old",
+    "stone-low-old": "stone-low",
+    "stucco-low": "stucco-low",
+    "stucco-low-dark": "stucco-low-dark",
+    "stucco-low-dark-old": "stucco-low-dark-old",
+    "stucco-low-old": "stucco-low-old"
+  },
+  "styles": [
+    {
+      "id": "brick-blank",
+      "keys": [
+        "brick-blank",
+        "brick-low"
+      ],
+      "buildings": 140,
+      "wallM2": 291055,
+      "rep": {
+        "id": "201006.0000010",
+        "seed": 0.9601121700834483,
+        "family": 2,
+        "storeyM": 4.988235294117647,
+        "glazing": 0.14901960784313725,
+        "date": 0,
+        "sash": 223,
+        "height": 10.296875042915344,
+        "finish": [
+          0.2235294117647059,
+          0.09803921568627451,
+          0.07450980392156863
+        ]
+      },
+      "layer": "brick",
+      "finish": [
+        0.49019607843137253,
+        0.41568627450980394,
+        0.3607843137254902
+      ],
+      "tile": {
+        "columns": 3,
+        "floors": 3,
+        "shopFloors": 0,
+        "colW": 6,
+        "floorH": 4.988235294117647,
+        "shopH": 0,
+        "upper": {
+          "x0": 0,
+          "y0": 4.988235294117647,
+          "w": 18,
+          "h": 14.964705882352941,
+          "kitStretch": [
+            1.0588235294117647,
+            1.1003460207612457
+          ]
+        },
+        "ground": null
+      },
+      "pieces": {
+        "upper": {
+          "x0": 0,
+          "y0": 4.988235294117647,
+          "w": 18,
+          "h": 14.964705882352941,
+          "kitStretch": [
+            1.0588235294117647,
+            1.1003460207612457
+          ],
+          "width": 576,
+          "height": 478,
+          "stats": {
+            "colourMean": [
+              0.4003,
+              0.3433,
+              0.298
+            ],
+            "glowMean": [
+              0.005,
+              0.0057,
+              0.0065
+            ],
+            "glowPeak": 0.10519,
+            "roughnessMean": 0.7412,
+            "metalMean": 0,
+            "glassShare": 0.224
+          },
+          "files": {
+            "colour": {
+              "file": "brick-blank-colour.png",
+              "sha256": "8072528eb327cf2cf82b045a247d972f9ded70aa132e296ed025272a29744b2b"
+            },
+            "normal": {
+              "file": "brick-blank-normal.png",
+              "sha256": "38fe0850186168d073b2bc3b31c7508e359ac459734cc1296ad966eb38abcf2d"
+            },
+            "glow": {
+              "file": "brick-blank-glow.png",
+              "sha256": "d422f01c9a4336372498d2887df8d01dc66decbf92e1832693530502ea97d505",
+              "peak": 0.10519
+            },
+            "mr": {
+              "file": "brick-blank-mr.png",
+              "sha256": "081bc39ed5c71ce57925fa1a167c4fda33f87b87e2e2fe9141fb7817369e837a"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "brick-blank-old",
+      "keys": [
+        "brick-blank-old"
+      ],
+      "buildings": 138,
+      "wallM2": 270700,
+      "rep": {
+        "id": "201006.0000217",
+        "seed": 0.18893826939165592,
+        "family": 2,
+        "storeyM": 4.988235294117647,
+        "glazing": 0.14901960784313725,
+        "date": 0.3176470588235294,
+        "sash": 42,
+        "height": 14.526875104904175,
+        "finish": [
+          0.4196078431372549,
+          0.2784313725490196,
+          0.11764705882352941
+        ]
+      },
+      "layer": "brick",
+      "finish": [
+        0.44313725490196076,
+        0.37254901960784315,
+        0.32941176470588235
+      ],
+      "tile": {
+        "columns": 4,
+        "floors": 2,
+        "shopFloors": 0,
+        "colW": 6,
+        "floorH": 4.988235294117647,
+        "shopH": 0,
+        "upper": {
+          "x0": 0,
+          "y0": 4.988235294117647,
+          "w": 24,
+          "h": 9.976470588235294,
+          "kitStretch": [
+            1.0084033613445378,
+            0.978085351787774
+          ]
+        },
+        "ground": null
+      },
+      "pieces": {
+        "upper": {
+          "x0": 0,
+          "y0": 4.988235294117647,
+          "w": 24,
+          "h": 9.976470588235294,
+          "kitStretch": [
+            1.0084033613445378,
+            0.978085351787774
+          ],
+          "width": 768,
+          "height": 320,
+          "stats": {
+            "colourMean": [
+              0.3508,
+              0.2985,
+              0.2629
+            ],
+            "glowMean": [
+              0.0055,
+              0.0064,
+              0.0072
+            ],
+            "glowPeak": 0.12818,
+            "roughnessMean": 0.7387,
+            "metalMean": 0,
+            "glassShare": 0.2327
+          },
+          "files": {
+            "colour": {
+              "file": "brick-blank-old-colour.png",
+              "sha256": "b8ee828282ad15813f22e551807c93c37dabff3652513b070a5f06f3ae6d25a7"
+            },
+            "normal": {
+              "file": "brick-blank-old-normal.png",
+              "sha256": "6750823ea01b801f29a1541ef8f8eac1f854bf5edd38f68ae88a65c9f2d52ce9"
+            },
+            "glow": {
+              "file": "brick-blank-old-glow.png",
+              "sha256": "ad5f5db88c5ec2547ed59b773f1305015329f143d1a295a287496725e30b481e",
+              "peak": 0.12818
+            },
+            "mr": {
+              "file": "brick-blank-old-mr.png",
+              "sha256": "6ca4dfa610842187cf71ce44cc15ae641aa9d807b842f07beb3524eefb22fd3d"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "curtain-high-blue",
+      "keys": [
+        "curtain-high-blue"
+      ],
+      "buildings": 54,
+      "wallM2": 708229,
+      "rep": {
+        "id": "201006.0001879",
+        "seed": 0.874396396568045,
+        "family": 4,
+        "storeyM": 4.235294117647059,
+        "glazing": 0.8509803921568627,
+        "date": 0.7647058823529411,
+        "sash": 0,
+        "height": 80.71624999940396,
+        "finish": [
+          0.3568627450980392,
+          0.36470588235294116,
+          0.34901960784313724
+        ]
+      },
+      "layer": "curtain",
+      "finish": [
+        0.37254901960784315,
+        0.3764705882352941,
+        0.3568627450980392
+      ],
+      "tile": {
+        "columns": 9,
+        "floors": 2,
+        "shopFloors": 2,
+        "colW": 1.7210374148011487,
+        "floorH": 4.235294117647059,
+        "shopH": 5,
+        "upper": {
+          "x0": 0,
+          "y0": 8.470588235294118,
+          "w": 15.489336733210338,
+          "h": 8.470588235294118,
+          "kitStretch": [
+            1.0326224488806892,
+            0.9411764705882354
+          ]
+        },
+        "ground": {
+          "x0": 0,
+          "y0": 0,
+          "w": 15.489336733210338,
+          "h": 8.470588235294118,
+          "kitStretch": [
+            1.0326224488806892,
+            1
+          ]
+        }
+      },
+      "pieces": {
+        "upper": {
+          "x0": 0,
+          "y0": 8.470588235294118,
+          "w": 15.489336733210338,
+          "h": 8.470588235294118,
+          "kitStretch": [
+            1.0326224488806892,
+            0.9411764705882354
+          ],
+          "width": 496,
+          "height": 272,
+          "stats": {
+            "colourMean": [
+              0.1319,
+              0.1334,
+              0.1239
+            ],
+            "glowMean": [
+              0.0494,
+              0.0707,
+              0.1075
+            ],
+            "glowPeak": 0.21218,
+            "roughnessMean": 0.2699,
+            "metalMean": 0.0518,
+            "glassShare": 0.7916
+          },
+          "files": {
+            "colour": {
+              "file": "curtain-high-blue-colour.png",
+              "sha256": "cdf034bf785da95ee909981b45f3384251d0fbfeeb6dc717f4d1dca692d28682"
+            },
+            "normal": {
+              "file": "curtain-high-blue-normal.png",
+              "sha256": "10b6ab1f999ca0f095dd6e2aaa9e43c4efad922d4a4acdc6c465ca0ee88f7f2f"
+            },
+            "glow": {
+              "file": "curtain-high-blue-glow.png",
+              "sha256": "cd05ecb2f716777aa600c0ab417cdefa65921e7dbc1694aba6335d5eb7f6c167",
+              "peak": 0.21218
+            },
+            "mr": {
+              "file": "curtain-high-blue-mr.png",
+              "sha256": "e54b4ada8041d66abdf8cbf0d19f3d8755e9b3ec1212617318aad3bd0671adbc"
+            }
+          }
+        },
+        "ground": {
+          "x0": 0,
+          "y0": 0,
+          "w": 15.489336733210338,
+          "h": 8.470588235294118,
+          "kitStretch": [
+            1.0326224488806892,
+            1
+          ],
+          "width": 496,
+          "height": 272,
+          "stats": {
+            "colourMean": [
+              0.1549,
+              0.1624,
+              0.1634
+            ],
+            "glowMean": [
+              0.0375,
+              0.0485,
+              0.0667
+            ],
+            "glowPeak": 0.14075,
+            "roughnessMean": 0.3714,
+            "metalMean": 0.0465,
+            "glassShare": 0.6572
+          },
+          "files": {
+            "colour": {
+              "file": "curtain-high-blue-ground-colour.png",
+              "sha256": "528156c93207a4fc057d98ecb3e3c7f4f1e472f559a29dbb012522ec63282b39"
+            },
+            "normal": {
+              "file": "curtain-high-blue-ground-normal.png",
+              "sha256": "def735c6bfa2c031d0c83ee0f2fa7c6e0f9da470b1828cf1ad34ff4fbc4eb7a9"
+            },
+            "glow": {
+              "file": "curtain-high-blue-ground-glow.png",
+              "sha256": "8b3772bd50868121f61328676d85952921b2de398886a2249b3810dd12ad1903",
+              "peak": 0.14075
+            },
+            "mr": {
+              "file": "curtain-high-blue-ground-mr.png",
+              "sha256": "5b7bcf8a533e0c47e371f9352d55677189929ecb9c1b8ed3a0decc08fbb65af5"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "curtain-high-bronze",
+      "keys": [
+        "curtain-high-bronze"
+      ],
+      "buildings": 67,
+      "wallM2": 808346,
+      "rep": {
+        "id": "201006.0000548",
+        "seed": 0.7609511923510581,
+        "family": 4,
+        "storeyM": 4.015686274509804,
+        "glazing": 0.8509803921568627,
+        "date": 0.9372549019607843,
+        "sash": 56,
+        "height": 325.1149999475479,
+        "finish": [
+          0.1843137254901961,
+          0.2627450980392157,
+          0.2784313725490196
+        ]
+      },
+      "layer": "curtain",
+      "finish": [
+        0.38823529411764707,
+        0.38823529411764707,
+        0.36470588235294116
+      ],
+      "tile": {
+        "columns": 9,
+        "floors": 3,
+        "shopFloors": 2,
+        "colW": 1.7210374148011487,
+        "floorH": 4.015686274509804,
+        "shopH": 5,
+        "upper": {
+          "x0": 0,
+          "y0": 8.031372549019608,
+          "w": 15.489336733210338,
+          "h": 12.047058823529412,
+          "kitStretch": [
+            1.0326224488806892,
+            1.003921568627451
+          ]
+        },
+        "ground": {
+          "x0": 0,
+          "y0": 0,
+          "w": 15.489336733210338,
+          "h": 8.031372549019608,
+          "kitStretch": [
+            1.0326224488806892,
+            1
+          ]
+        }
+      },
+      "pieces": {
+        "upper": {
+          "x0": 0,
+          "y0": 8.031372549019608,
+          "w": 15.489336733210338,
+          "h": 12.047058823529412,
+          "kitStretch": [
+            1.0326224488806892,
+            1.003921568627451
+          ],
+          "width": 496,
+          "height": 386,
+          "stats": {
+            "colourMean": [
+              0.1277,
+              0.1279,
+              0.1179
+            ],
+            "glowMean": [
+              0.0663,
+              0.0668,
+              0.0685
+            ],
+            "glowPeak": 0.17601,
+            "roughnessMean": 0.2827,
+            "metalMean": 0.0712,
+            "glassShare": 0.7578
+          },
+          "files": {
+            "colour": {
+              "file": "curtain-high-bronze-colour.png",
+              "sha256": "4ddaf83786b56edc7364502bf1535619f9cf7bc4f07f4fd01d8407468aef7d10"
+            },
+            "normal": {
+              "file": "curtain-high-bronze-normal.png",
+              "sha256": "ff0c297c403f4f1eacf47e7f0ea4cdd76d22665e311a9f87791f23352e22930f"
+            },
+            "glow": {
+              "file": "curtain-high-bronze-glow.png",
+              "sha256": "e979e08414771328d64f4fdef83df9e2a495c306ec430a7b9ddef4e2311e5099",
+              "peak": 0.17601
+            },
+            "mr": {
+              "file": "curtain-high-bronze-mr.png",
+              "sha256": "1416b2070b1dc8b793b34fef6e28e6c2c1603c66cbbd06bef7de92a980e0cf8e"
+            }
+          }
+        },
+        "ground": {
+          "x0": 0,
+          "y0": 0,
+          "w": 15.489336733210338,
+          "h": 8.031372549019608,
+          "kitStretch": [
+            1.0326224488806892,
+            1
+          ],
+          "width": 496,
+          "height": 258,
+          "stats": {
+            "colourMean": [
+              0.1714,
+              0.1672,
+              0.1542
+            ],
+            "glowMean": [
+              0.0419,
+              0.0429,
+              0.0441
+            ],
+            "glowPeak": 0.14583,
+            "roughnessMean": 0.374,
+            "metalMean": 0.0561,
+            "glassShare": 0.6283
+          },
+          "files": {
+            "colour": {
+              "file": "curtain-high-bronze-ground-colour.png",
+              "sha256": "9b3c3f6bc481376ee1b7a7781c554a25b14758097a4054eccc78e5fd779dea52"
+            },
+            "normal": {
+              "file": "curtain-high-bronze-ground-normal.png",
+              "sha256": "c5cf785c2fab1814d6e91a5301458f44ed73a80350007f8eecf2c806322d0689"
+            },
+            "glow": {
+              "file": "curtain-high-bronze-ground-glow.png",
+              "sha256": "27ca653b1dc611dee54b542d94ba922de67eeca45092c53007efc9f5ae2a3abe",
+              "peak": 0.14583
+            },
+            "mr": {
+              "file": "curtain-high-bronze-ground-mr.png",
+              "sha256": "c83e503b03fd10639ceea47344303b836b286572d83eb54bb7d7f1120528a599"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "curtain-high-green",
+      "keys": [
+        "curtain-high-green"
+      ],
+      "buildings": 61,
+      "wallM2": 723223,
+      "rep": {
+        "id": "201006.0001576",
+        "seed": 0.2097771216649562,
+        "family": 4,
+        "storeyM": 3.9529411764705884,
+        "glazing": 0.8509803921568627,
+        "date": 0.6941176470588235,
+        "sash": 5,
+        "height": 123.99812498569489,
+        "finish": [
+          0.21176470588235294,
+          0.29411764705882354,
+          0.2823529411764706
+        ]
+      },
+      "layer": "curtain",
+      "finish": [
+        0.38823529411764707,
+        0.38823529411764707,
+        0.36470588235294116
+      ],
+      "tile": {
+        "columns": 12,
+        "floors": 3,
+        "shopFloors": 2,
+        "colW": 1.7210374148011487,
+        "floorH": 3.9529411764705884,
+        "shopH": 5,
+        "upper": {
+          "x0": 0,
+          "y0": 7.905882352941177,
+          "w": 20.652448977613783,
+          "h": 11.858823529411765,
+          "kitStretch": [
+            0.9834499513149421,
+            0.9882352941176471
+          ]
+        },
+        "ground": {
+          "x0": 0,
+          "y0": 0,
+          "w": 20.652448977613783,
+          "h": 7.905882352941177,
+          "kitStretch": [
+            0.9834499513149421,
+            1
+          ]
+        }
+      },
+      "pieces": {
+        "upper": {
+          "x0": 0,
+          "y0": 7.905882352941177,
+          "w": 20.652448977613783,
+          "h": 11.858823529411765,
+          "kitStretch": [
+            0.9834499513149421,
+            0.9882352941176471
+          ],
+          "width": 660,
+          "height": 380,
+          "stats": {
+            "colourMean": [
+              0.1335,
+              0.1347,
+              0.1256
+            ],
+            "glowMean": [
+              0.0458,
+              0.0754,
+              0.0872
+            ],
+            "glowPeak": 0.14961,
+            "roughnessMean": 0.2831,
+            "metalMean": 0.0675,
+            "glassShare": 0.7655
+          },
+          "files": {
+            "colour": {
+              "file": "curtain-high-green-colour.png",
+              "sha256": "611aca9f1c8c3a6501bc30b59bbb70c81b3efcc7c0507b5c807d6a32807dc4df"
+            },
+            "normal": {
+              "file": "curtain-high-green-normal.png",
+              "sha256": "079cfe9c96df86db910ed7c66b05bda68ebd5cc5374a6a40c705a9dc3261d3fd"
+            },
+            "glow": {
+              "file": "curtain-high-green-glow.png",
+              "sha256": "f3f2d98978110101f981ee62f823b7a5b02d02843ec2dc249f915c98c0b8a6b2",
+              "peak": 0.14961
+            },
+            "mr": {
+              "file": "curtain-high-green-mr.png",
+              "sha256": "54d2b6f59ff4f509a23a38f9f3ebd2d86d8aa6ac04d095b0aebdb9e928ec488b"
+            }
+          }
+        },
+        "ground": {
+          "x0": 0,
+          "y0": 0,
+          "w": 20.652448977613783,
+          "h": 7.905882352941177,
+          "kitStretch": [
+            0.9834499513149421,
+            1
+          ],
+          "width": 660,
+          "height": 252,
+          "stats": {
+            "colourMean": [
+              0.1578,
+              0.1698,
+              0.1606
+            ],
+            "glowMean": [
+              0.0365,
+              0.0494,
+              0.0542
+            ],
+            "glowPeak": 0.11354,
+            "roughnessMean": 0.3772,
+            "metalMean": 0.0526,
+            "glassShare": 0.6303
+          },
+          "files": {
+            "colour": {
+              "file": "curtain-high-green-ground-colour.png",
+              "sha256": "9ed800864875dea2b51517cb6e9cab6810865430977d865032037ca2b615a946"
+            },
+            "normal": {
+              "file": "curtain-high-green-ground-normal.png",
+              "sha256": "d1f8d1a47ef046377fa80315ccbfb241e6a74c0ae1a42addfbaf34282a5c94c6"
+            },
+            "glow": {
+              "file": "curtain-high-green-ground-glow.png",
+              "sha256": "db2eb03fdbfce9917fb6f1ce56c6751c901b8734bcf1da4a0c0dcc4f485d4881",
+              "peak": 0.11354
+            },
+            "mr": {
+              "file": "curtain-high-green-ground-mr.png",
+              "sha256": "cd38f5e35997a18caf9f262bc65427a851b09823feae046af9b3ad5546b780a1"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "curtain-high-grey",
+      "keys": [
+        "curtain-high-grey"
+      ],
+      "buildings": 39,
+      "wallM2": 552714,
+      "rep": {
+        "id": "201006.0000392",
+        "seed": 0.5938195381313562,
+        "family": 4,
+        "storeyM": 3.9215686274509802,
+        "glazing": 0.8509803921568627,
+        "date": 0.7529411764705882,
+        "sash": 36,
+        "height": 189.27812499046325,
+        "finish": [
+          0.25098039215686274,
+          0.24705882352941178,
+          0.2235294117647059
+        ]
+      },
+      "layer": "curtain",
+      "finish": [
+        0.37254901960784315,
+        0.3764705882352941,
+        0.3568627450980392
+      ],
+      "tile": {
+        "columns": 9,
+        "floors": 3,
+        "shopFloors": 2,
+        "colW": 1.7210374148011487,
+        "floorH": 3.9215686274509802,
+        "shopH": 5,
+        "upper": {
+          "x0": 0,
+          "y0": 7.8431372549019605,
+          "w": 15.489336733210338,
+          "h": 11.76470588235294,
+          "kitStretch": [
+            1.0326224488806892,
+            0.9803921568627451
+          ]
+        },
+        "ground": {
+          "x0": 0,
+          "y0": 0,
+          "w": 15.489336733210338,
+          "h": 7.8431372549019605,
+          "kitStretch": [
+            1.0326224488806892,
+            1
+          ]
+        }
+      },
+      "pieces": {
+        "upper": {
+          "x0": 0,
+          "y0": 7.8431372549019605,
+          "w": 15.489336733210338,
+          "h": 11.76470588235294,
+          "kitStretch": [
+            1.0326224488806892,
+            0.9803921568627451
+          ],
+          "width": 496,
+          "height": 376,
+          "stats": {
+            "colourMean": [
+              0.1294,
+              0.1312,
+              0.1229
+            ],
+            "glowMean": [
+              0.0632,
+              0.073,
+              0.0887
+            ],
+            "glowPeak": 0.20141,
+            "roughnessMean": 0.284,
+            "metalMean": 0.0708,
+            "glassShare": 0.7593
+          },
+          "files": {
+            "colour": {
+              "file": "curtain-high-grey-colour.png",
+              "sha256": "be7b28d4d90145ce0d33c4c89c1bd03eeeba43eabf8643ee3480feb859c04042"
+            },
+            "normal": {
+              "file": "curtain-high-grey-normal.png",
+              "sha256": "9b4de262f40a0e0b90b2e431558b6bbd332a5e0fb870203c846b7b2d1fadc432"
+            },
+            "glow": {
+              "file": "curtain-high-grey-glow.png",
+              "sha256": "8e965af425a17b90cc998d34a49b0d96abd3c64911a537b23b47598ea197a3a1",
+              "peak": 0.20141
+            },
+            "mr": {
+              "file": "curtain-high-grey-mr.png",
+              "sha256": "b5a30fcb340a5b59d5f83ed3d5362bc284f69b16134c420cb65e4e36ce033ce9"
+            }
+          }
+        },
+        "ground": {
+          "x0": 0,
+          "y0": 0,
+          "w": 15.489336733210338,
+          "h": 7.8431372549019605,
+          "kitStretch": [
+            1.0326224488806892,
+            1
+          ],
+          "width": 496,
+          "height": 250,
+          "stats": {
+            "colourMean": [
+              0.1592,
+              0.1609,
+              0.1545
+            ],
+            "glowMean": [
+              0.0401,
+              0.0449,
+              0.0519
+            ],
+            "glowPeak": 0.11191,
+            "roughnessMean": 0.3818,
+            "metalMean": 0.056,
+            "glassShare": 0.6223
+          },
+          "files": {
+            "colour": {
+              "file": "curtain-high-grey-ground-colour.png",
+              "sha256": "5e170307fb1c9b2c311afdd021078dbd766b887e390d6b9820fa4f0d0ca5d8b6"
+            },
+            "normal": {
+              "file": "curtain-high-grey-ground-normal.png",
+              "sha256": "307cc206bc07e4498cc478121f126ba25a66c3c27c7408625c7ee4b527d187ca"
+            },
+            "glow": {
+              "file": "curtain-high-grey-ground-glow.png",
+              "sha256": "336fbf085427233ba231ab76906c26ed5db8cf0176b8330d76ee6f5664b2d6fb",
+              "peak": 0.11191
+            },
+            "mr": {
+              "file": "curtain-high-grey-ground-mr.png",
+              "sha256": "e5e6c1121e0b0b6661045dd1dc15ed78ba0d7da199e889abb5c52930ec62cd97"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "curtain-mid-green",
+      "keys": [
+        "curtain-low-bronze",
+        "curtain-low-green",
+        "curtain-mid-blue",
+        "curtain-mid-bronze",
+        "curtain-mid-green"
+      ],
+      "buildings": 43,
+      "wallM2": 562299,
+      "rep": {
+        "id": "201006.0002437",
+        "seed": 0.45212063333019614,
+        "family": 4,
+        "storeyM": 4.392156862745098,
+        "glazing": 0.5490196078431373,
+        "date": 0.6470588235294118,
+        "sash": 5,
+        "height": 84.15499999284744,
+        "finish": [
+          0.2627450980392157,
+          0.2627450980392157,
+          0.24313725490196078
+        ]
+      },
+      "layer": "curtain",
+      "finish": [
+        0.40784313725490196,
+        0.4117647058823529,
+        0.38823529411764707
+      ],
+      "tile": {
+        "columns": 6,
+        "floors": 2,
+        "shopFloors": 1,
+        "colW": 2.453151252262315,
+        "floorH": 4.392156862745098,
+        "shopH": 4.392156862745098,
+        "upper": {
+          "x0": 0,
+          "y0": 4.392156862745098,
+          "w": 14.71890751357389,
+          "h": 8.784313725490197,
+          "kitStretch": [
+            0.9812605009049261,
+            0.9760348583877997
+          ]
+        },
+        "ground": {
+          "x0": 0,
+          "y0": 0,
+          "w": 14.71890751357389,
+          "h": 4.392156862745098,
+          "kitStretch": [
+            0.9812605009049261,
+            1
+          ]
+        }
+      },
+      "pieces": {
+        "upper": {
+          "x0": 0,
+          "y0": 4.392156862745098,
+          "w": 14.71890751357389,
+          "h": 8.784313725490197,
+          "kitStretch": [
+            0.9812605009049261,
+            0.9760348583877997
+          ],
+          "width": 472,
+          "height": 282,
+          "stats": {
+            "colourMean": [
+              0.1768,
+              0.1813,
+              0.1725
+            ],
+            "glowMean": [
+              0.0428,
+              0.0683,
+              0.0782
+            ],
+            "glowPeak": 0.17915,
+            "roughnessMean": 0.3713,
+            "metalMean": 0.0481,
+            "glassShare": 0.6608
+          },
+          "files": {
+            "colour": {
+              "file": "curtain-mid-green-colour.png",
+              "sha256": "5fc05fca855727a253279c873339bbccda43e27f8f934d081656d57dd1880818"
+            },
+            "normal": {
+              "file": "curtain-mid-green-normal.png",
+              "sha256": "c6f965c5e792328b826b627c05b69bdf5acae03c044ac4cad07ce15e3e1cb51a"
+            },
+            "glow": {
+              "file": "curtain-mid-green-glow.png",
+              "sha256": "5cba60bd92d94fdafd0000ac44a83b1ef084fe811e05e8260ddf72efb972c835",
+              "peak": 0.17915
+            },
+            "mr": {
+              "file": "curtain-mid-green-mr.png",
+              "sha256": "cafb6915b1daabf0211853e6d1358f0afb4a5e7e9db5cf297120948cdbcd403a"
+            }
+          }
+        },
+        "ground": {
+          "x0": 0,
+          "y0": 0,
+          "w": 14.71890751357389,
+          "h": 4.392156862745098,
+          "kitStretch": [
+            0.9812605009049261,
+            1
+          ],
+          "width": 472,
+          "height": 140,
+          "stats": {
+            "colourMean": [
+              0.1804,
+              0.1976,
+              0.1881
+            ],
+            "glowMean": [
+              0.0253,
+              0.0299,
+              0.0321
+            ],
+            "glowPeak": 0.06761,
+            "roughnessMean": 0.4278,
+            "metalMean": 0.0432,
+            "glassShare": 0.5362
+          },
+          "files": {
+            "colour": {
+              "file": "curtain-mid-green-ground-colour.png",
+              "sha256": "d5413210c55e949730f337c47b3dbb88bc598417e79dc92869eef34c5f4179e0"
+            },
+            "normal": {
+              "file": "curtain-mid-green-ground-normal.png",
+              "sha256": "1a1f0815da8bd6e18d3325ff9831e1434ae2e1116d5c64defccbdaea22240114"
+            },
+            "glow": {
+              "file": "curtain-mid-green-ground-glow.png",
+              "sha256": "38e6cb52d2241052c347bf3e753588d1859f2fd3ed72247cc993e1a52181efa5",
+              "peak": 0.06761
+            },
+            "mr": {
+              "file": "curtain-mid-green-ground-mr.png",
+              "sha256": "f421d5d944e6ba7ac439d299492e80174c0f0cbc29a4bd452c6814714ef03af0"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "curtain-mid-grey",
+      "keys": [
+        "curtain-mid-grey"
+      ],
+      "buildings": 9,
+      "wallM2": 157978,
+      "rep": {
+        "id": "201006.0002430",
+        "seed": 0.4638396648224443,
+        "family": 4,
+        "storeyM": 4.486274509803922,
+        "glazing": 0.5490196078431373,
+        "date": 0.6784313725490196,
+        "sash": 36,
+        "height": 170.86562497615813,
+        "finish": [
+          0.19215686274509805,
+          0.23137254901960785,
+          0.2823529411764706
+        ]
+      },
+      "layer": "curtain",
+      "finish": [
+        0.3764705882352941,
+        0.3764705882352941,
+        0.3568627450980392
+      ],
+      "tile": {
+        "columns": 6,
+        "floors": 2,
+        "shopFloors": 1,
+        "colW": 2.453151252262315,
+        "floorH": 4.486274509803922,
+        "shopH": 4.486274509803922,
+        "upper": {
+          "x0": 0,
+          "y0": 4.486274509803922,
+          "w": 14.71890751357389,
+          "h": 8.972549019607843,
+          "kitStretch": [
+            0.9812605009049261,
+            0.9969498910675382
+          ]
+        },
+        "ground": {
+          "x0": 0,
+          "y0": 0,
+          "w": 14.71890751357389,
+          "h": 4.486274509803922,
+          "kitStretch": [
+            0.9812605009049261,
+            1
+          ]
+        }
+      },
+      "pieces": {
+        "upper": {
+          "x0": 0,
+          "y0": 4.486274509803922,
+          "w": 14.71890751357389,
+          "h": 8.972549019607843,
+          "kitStretch": [
+            0.9812605009049261,
+            0.9969498910675382
+          ],
+          "width": 472,
+          "height": 288,
+          "stats": {
+            "colourMean": [
+              0.1666,
+              0.1691,
+              0.1597
+            ],
+            "glowMean": [
+              0.0499,
+              0.0582,
+              0.0718
+            ],
+            "glowPeak": 0.17352,
+            "roughnessMean": 0.3713,
+            "metalMean": 0.0522,
+            "glassShare": 0.6527
+          },
+          "files": {
+            "colour": {
+              "file": "curtain-mid-grey-colour.png",
+              "sha256": "51bc1c76f4ca0e56a4156dfea40cacdaced9289fb4471a889ebf59c723cf9717"
+            },
+            "normal": {
+              "file": "curtain-mid-grey-normal.png",
+              "sha256": "f684163b7acb8e7939b8e280dabb73691f2c8f7ec17f724df06349c4ed5ac502"
+            },
+            "glow": {
+              "file": "curtain-mid-grey-glow.png",
+              "sha256": "5e4e522162da96d55642b9b89deeef882ca6c695b308bb59462cc790f8e6fe10",
+              "peak": 0.17352
+            },
+            "mr": {
+              "file": "curtain-mid-grey-mr.png",
+              "sha256": "fb37b486e14e14b8c26319be76b86e7eb77de23f35fbf7603474251031cd1dc2"
+            }
+          }
+        },
+        "ground": {
+          "x0": 0,
+          "y0": 0,
+          "w": 14.71890751357389,
+          "h": 4.486274509803922,
+          "kitStretch": [
+            0.9812605009049261,
+            1
+          ],
+          "width": 472,
+          "height": 144,
+          "stats": {
+            "colourMean": [
+              0.1826,
+              0.1842,
+              0.18
+            ],
+            "glowMean": [
+              0.0372,
+              0.0381,
+              0.0385
+            ],
+            "glowPeak": 0.08259,
+            "roughnessMean": 0.4478,
+            "metalMean": 0.0428,
+            "glassShare": 0.5362
+          },
+          "files": {
+            "colour": {
+              "file": "curtain-mid-grey-ground-colour.png",
+              "sha256": "97f5babb09e6e35dead9290339f0eae4018f17e6ce5422474f15590d7f180d5c"
+            },
+            "normal": {
+              "file": "curtain-mid-grey-ground-normal.png",
+              "sha256": "6b37b2e8d07625f94bf3bc4530162a3ad2d4c0bb83e345ecc05ce6c7d787664e"
+            },
+            "glow": {
+              "file": "curtain-mid-grey-ground-glow.png",
+              "sha256": "2fa8ce996e878d6388c52490aae7d74ea0956ec6ff1c069afa204a772b0561aa",
+              "peak": 0.08259
+            },
+            "mr": {
+              "file": "curtain-mid-grey-ground-mr.png",
+              "sha256": "ded065c410aaa0dd62fd96006b18ad0802d7aba3a5936deadccdf50bc5f00ebf"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "deco-low",
+      "keys": [
+        "deco-low"
+      ],
+      "buildings": 161,
+      "wallM2": 659111,
+      "rep": {
+        "id": "201006.0006003",
+        "seed": 0.05872271698899567,
+        "family": 1,
+        "storeyM": 4.078431372549019,
+        "glazing": 0.25098039215686274,
+        "date": 0.4588235294117647,
+        "sash": 5,
+        "height": 56.676875209808344,
+        "finish": [
+          0.596078431372549,
+          0.49019607843137253,
+          0.3607843137254902
+        ]
+      },
+      "layer": "deco",
+      "finish": [
+        0.6274509803921569,
+        0.5176470588235295,
+        0.48627450980392156
+      ],
+      "tile": {
+        "columns": 6,
+        "floors": 2,
+        "shopFloors": 0,
+        "colW": 3.1772905042722313,
+        "floorH": 4.078431372549019,
+        "shopH": 0,
+        "upper": {
+          "x0": 0,
+          "y0": 4.078431372549019,
+          "w": 19.063743025633386,
+          "h": 8.156862745098039,
+          "kitStretch": [
+            1.0590968347574103,
+            1.1328976034858387
+          ]
+        },
+        "ground": null
+      },
+      "pieces": {
+        "upper": {
+          "x0": 0,
+          "y0": 4.078431372549019,
+          "w": 19.063743025633386,
+          "h": 8.156862745098039,
+          "kitStretch": [
+            1.0590968347574103,
+            1.1328976034858387
+          ],
+          "width": 610,
+          "height": 262,
+          "stats": {
+            "colourMean": [
+              0.5139,
+              0.4323,
+              0.406
+            ],
+            "glowMean": [
+              0.0046,
+              0.0056,
+              0.0067
+            ],
+            "glowPeak": 0.03009,
+            "roughnessMean": 0.2882,
+            "metalMean": 0,
+            "glassShare": 0.2445
+          },
+          "files": {
+            "colour": {
+              "file": "deco-low-colour.png",
+              "sha256": "bda95cfcccf9ba742c3dda8fa9910dba875ce9f9c5423d653d8353c164b014de"
+            },
+            "normal": {
+              "file": "deco-low-normal.png",
+              "sha256": "38118a5c520736fad4efd8fb9f1bfd6f44e510401e4021816e3fed9d136c0d04"
+            },
+            "glow": {
+              "file": "deco-low-glow.png",
+              "sha256": "8f095d70c47a412b3eaef0696eac1d2d5bd5e8ab2e698592d0d880333a94953d",
+              "peak": 0.03009
+            },
+            "mr": {
+              "file": "deco-low-mr.png",
+              "sha256": "0bd0ac560ac789450d4ac855bdded2384652b031718823465dfb2e5ae4b297c3"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "deco-low-old",
+      "keys": [
+        "deco-low-old"
+      ],
+      "buildings": 89,
+      "wallM2": 375958,
+      "rep": {
+        "id": "201006.0009921",
+        "seed": 0.5838954311329871,
+        "family": 1,
+        "storeyM": 4.266666666666667,
+        "glazing": 0.34901960784313724,
+        "date": 0.34901960784313724,
+        "sash": 5,
+        "height": 34.29750001192093,
+        "finish": [
+          0.3843137254901961,
+          0.39215686274509803,
+          0.3803921568627451
+        ]
+      },
+      "layer": "deco",
+      "finish": [
+        0.592156862745098,
+        0.4980392156862745,
+        0.4196078431372549
+      ],
+      "tile": {
+        "columns": 6,
+        "floors": 3,
+        "shopFloors": 0,
+        "colW": 3.025003522582208,
+        "floorH": 4.266666666666667,
+        "shopH": 0,
+        "upper": {
+          "x0": 0,
+          "y0": 4.266666666666667,
+          "w": 18.150021135493247,
+          "h": 12.8,
+          "kitStretch": [
+            1.0083345075274026,
+            0.888888888888889
+          ]
+        },
+        "ground": null
+      },
+      "pieces": {
+        "upper": {
+          "x0": 0,
+          "y0": 4.266666666666667,
+          "w": 18.150021135493247,
+          "h": 12.8,
+          "kitStretch": [
+            1.0083345075274026,
+            0.888888888888889
+          ],
+          "width": 580,
+          "height": 410,
+          "stats": {
+            "colourMean": [
+              0.487,
+              0.4164,
+              0.3537
+            ],
+            "glowMean": [
+              0.0056,
+              0.0067,
+              0.0079
+            ],
+            "glowPeak": 0.09436,
+            "roughnessMean": 0.2851,
+            "metalMean": 0,
+            "glassShare": 0.2757
+          },
+          "files": {
+            "colour": {
+              "file": "deco-low-old-colour.png",
+              "sha256": "80572016bde96811ecb34966a6111809c40ac9ad78f5692b2000297d33a4530a"
+            },
+            "normal": {
+              "file": "deco-low-old-normal.png",
+              "sha256": "9f1d0d1d6a716a0aed45cce67ce42be83c35f3186897fe893f0d3259a7a9575e"
+            },
+            "glow": {
+              "file": "deco-low-old-glow.png",
+              "sha256": "4cf5e29a39552e13cb15c4d9a29d44dfd07f2b25a211b70e6ba215e2da4943b4",
+              "peak": 0.09436
+            },
+            "mr": {
+              "file": "deco-low-old-mr.png",
+              "sha256": "4892ba5cd3bd47fcb7a0fd6ce745ecbae3fafa5d2b877c276f04ada2ee37b458"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "deco-mid",
+      "keys": [
+        "deco-mid",
+        "deco-mid-old"
+      ],
+      "buildings": 312,
+      "wallM2": 1432528,
+      "rep": {
+        "id": "201006.0000442",
+        "seed": 0.8484589541330934,
+        "family": 1,
+        "storeyM": 3.984313725490196,
+        "glazing": 0.5019607843137255,
+        "date": 0.7019607843137254,
+        "sash": 57,
+        "height": 16.038125009536742,
+        "finish": [
+          0.5725490196078431,
+          0.4666666666666667,
+          0.3254901960784314
+        ]
+      },
+      "layer": "deco",
+      "finish": [
+        0.5725490196078431,
+        0.4666666666666667,
+        0.4470588235294118
+      ],
+      "tile": {
+        "columns": 3,
+        "floors": 3,
+        "shopFloors": 1,
+        "colW": 2.6034421150236335,
+        "floorH": 3.984313725490196,
+        "shopH": 3.984313725490196,
+        "upper": {
+          "x0": 0,
+          "y0": 3.984313725490196,
+          "w": 7.810326345070901,
+          "h": 11.952941176470588,
+          "kitStretch": [
+            1.084767547926514,
+            1.1067538126361656
+          ]
+        },
+        "ground": {
+          "x0": 0,
+          "y0": 0,
+          "w": 7.810326345070901,
+          "h": 3.984313725490196,
+          "kitStretch": [
+            1.084767547926514,
+            1
+          ]
+        }
+      },
+      "pieces": {
+        "upper": {
+          "x0": 0,
+          "y0": 3.984313725490196,
+          "w": 7.810326345070901,
+          "h": 11.952941176470588,
+          "kitStretch": [
+            1.084767547926514,
+            1.1067538126361656
+          ],
+          "width": 250,
+          "height": 382,
+          "stats": {
+            "colourMean": [
+              0.4417,
+              0.3729,
+              0.3558
+            ],
+            "glowMean": [
+              0.0088,
+              0.0104,
+              0.012
+            ],
+            "glowPeak": 0.08651,
+            "roughnessMean": 0.2796,
+            "metalMean": 0,
+            "glassShare": 0.3768
+          },
+          "files": {
+            "colour": {
+              "file": "deco-mid-colour.png",
+              "sha256": "528cb774e9a75530466131a656474549a9dab2b31abb285fe826e67f1c79df9f"
+            },
+            "normal": {
+              "file": "deco-mid-normal.png",
+              "sha256": "660a22c40c2f777c1766f0b6980e07a27b2b3012b7b40875c76e0cf9b85c71cb"
+            },
+            "glow": {
+              "file": "deco-mid-glow.png",
+              "sha256": "77213fb94aad96dbf20201b3d8631f82c17ede8ce1e8867f0842ea0c83b31b13",
+              "peak": 0.08651
+            },
+            "mr": {
+              "file": "deco-mid-mr.png",
+              "sha256": "b42334fbf90c1311eba3326476e640af009449491876cedfed41e4799a357f1e"
+            }
+          }
+        },
+        "ground": {
+          "x0": 0,
+          "y0": 0,
+          "w": 7.810326345070901,
+          "h": 3.984313725490196,
+          "kitStretch": [
+            1.084767547926514,
+            1
+          ],
+          "width": 250,
+          "height": 128,
+          "stats": {
+            "colourMean": [
+              0.3081,
+              0.2719,
+              0.2616
+            ],
+            "glowMean": [
+              0.0275,
+              0.0264,
+              0.0239
+            ],
+            "glowPeak": 0.05677,
+            "roughnessMean": 0.2542,
+            "metalMean": 0,
+            "glassShare": 0.5354
+          },
+          "files": {
+            "colour": {
+              "file": "deco-mid-ground-colour.png",
+              "sha256": "663cc75244c4d294f26e71f533e1a8aa6162c871ef31cb921420208756d1a657"
+            },
+            "normal": {
+              "file": "deco-mid-ground-normal.png",
+              "sha256": "7c5fc9ab8c8167b98eb8af438d6dda784464295b8ae29628dfcb14bd7a828d2d"
+            },
+            "glow": {
+              "file": "deco-mid-ground-glow.png",
+              "sha256": "bfa7993843da7e892b668e5b2fd6da2b4bbfbaa10b8e0af98aff1a05a72bc5f9",
+              "peak": 0.05677
+            },
+            "mr": {
+              "file": "deco-mid-ground-mr.png",
+              "sha256": "c55bb1906b171bddabaa80a63fccdeaf026ff3da3a7fd7a2c73ab24addc8f065"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "lap-low",
+      "keys": [
+        "lap-low"
+      ],
+      "buildings": 1287,
+      "wallM2": 1235129,
+      "rep": {
+        "id": "201006.0006032",
+        "seed": 0.6252453171182424,
+        "family": 3,
+        "storeyM": 4.988235294117647,
+        "glazing": 0.25098039215686274,
+        "date": 0.4627450980392157,
+        "sash": 88,
+        "height": 15.20187500655651,
+        "finish": [
+          0.33725490196078434,
+          0.4196078431372549,
+          0.48627450980392156
+        ]
+      },
+      "layer": "lap",
+      "finish": [
+        0.6509803921568628,
+        0.6274509803921569,
+        0.5529411764705883
+      ],
+      "tile": {
+        "columns": 3,
+        "floors": 3,
+        "shopFloors": 0,
+        "colW": 3.1772905042722313,
+        "floorH": 4.988235294117647,
+        "shopH": 0,
+        "upper": {
+          "x0": 0,
+          "y0": 4.988235294117647,
+          "w": 9.531871512816693,
+          "h": 14.964705882352941,
+          "kitStretch": [
+            1.0590968347574103,
+            0.9976470588235294
+          ]
+        },
+        "ground": null
+      },
+      "pieces": {
+        "upper": {
+          "x0": 0,
+          "y0": 4.988235294117647,
+          "w": 9.531871512816693,
+          "h": 14.964705882352941,
+          "kitStretch": [
+            1.0590968347574103,
+            0.9976470588235294
+          ],
+          "width": 306,
+          "height": 478,
+          "stats": {
+            "colourMean": [
+              0.536,
+              0.5182,
+              0.4568
+            ],
+            "glowMean": [
+              0.008,
+              0.0078,
+              0.0079
+            ],
+            "glowPeak": 0.19926,
+            "roughnessMean": 0.4628,
+            "metalMean": 0,
+            "glassShare": 0.2515
+          },
+          "files": {
+            "colour": {
+              "file": "lap-low-colour.png",
+              "sha256": "d96208a3f51b82882bf69448c0b7de3d92f05ee94fdebdac49aea01149d7641e"
+            },
+            "normal": {
+              "file": "lap-low-normal.png",
+              "sha256": "efa004d4bf63ae74ac51c04b5532ce5ae5277e10b1fc0f0f402d5687abf27f86"
+            },
+            "glow": {
+              "file": "lap-low-glow.png",
+              "sha256": "3277bd5e002c56df62ee146c0554a5664af7b56370247565a1d11420b424fe28",
+              "peak": 0.19926
+            },
+            "mr": {
+              "file": "lap-low-mr.png",
+              "sha256": "45bf50962bafda1ab5c4d6cd38a0b4234e5f83c4a8eb60a11d4ec88e528aa7ee"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "lap-low-arched",
+      "keys": [
+        "lap-low-arched"
+      ],
+      "buildings": 2043,
+      "wallM2": 1947447,
+      "rep": {
+        "id": "201006.0005674",
+        "seed": 0.9907593098469079,
+        "family": 3,
+        "storeyM": 4.956862745098039,
+        "glazing": 0.25098039215686274,
+        "date": 0.7803921568627451,
+        "sash": 56,
+        "height": 14.24749990463257,
+        "finish": [
+          0.5098039215686274,
+          0.30980392156862746,
+          0.2784313725490196
+        ]
+      },
+      "layer": "lap",
+      "finish": [
+        0.6509803921568628,
+        0.6274509803921569,
+        0.5529411764705883
+      ],
+      "tile": {
+        "columns": 3,
+        "floors": 3,
+        "shopFloors": 0,
+        "colW": 3.1772905042722313,
+        "floorH": 4.956862745098039,
+        "shopH": 0,
+        "upper": {
+          "x0": 0,
+          "y0": 4.956862745098039,
+          "w": 9.531871512816693,
+          "h": 14.870588235294118,
+          "kitStretch": [
+            1.0590968347574103,
+            0.9913725490196078
+          ]
+        },
+        "ground": null
+      },
+      "pieces": {
+        "upper": {
+          "x0": 0,
+          "y0": 4.956862745098039,
+          "w": 9.531871512816693,
+          "h": 14.870588235294118,
+          "kitStretch": [
+            1.0590968347574103,
+            0.9913725490196078
+          ],
+          "width": 306,
+          "height": 476,
+          "stats": {
+            "colourMean": [
+              0.5448,
+              0.5261,
+              0.4632
+            ],
+            "glowMean": [
+              0.0051,
+              0.0061,
+              0.0073
+            ],
+            "glowPeak": 0.03081,
+            "roughnessMean": 0.4627,
+            "metalMean": 0,
+            "glassShare": 0.2567
+          },
+          "files": {
+            "colour": {
+              "file": "lap-low-arched-colour.png",
+              "sha256": "6c7893bae72b44e23151b307b3b15bbc6decf2d64eab0215deba37e7ff302b52"
+            },
+            "normal": {
+              "file": "lap-low-arched-normal.png",
+              "sha256": "287335491cba05c681e237df2c7ec190b5bebde1383941da3b0df0e7bf99cf8a"
+            },
+            "glow": {
+              "file": "lap-low-arched-glow.png",
+              "sha256": "9e8dcfd98f7c3a3eb56d4bf2c7ca9109711d2c7803fad385568108341e1ff959",
+              "peak": 0.03081
+            },
+            "mr": {
+              "file": "lap-low-arched-mr.png",
+              "sha256": "f70ae75ae0413594f9c7ae0efc793000e4782f106120c4a104f72f2757f30aa1"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "lap-low-arched-old",
+      "keys": [
+        "lap-low-arched-old"
+      ],
+      "buildings": 1315,
+      "wallM2": 1199400,
+      "rep": {
+        "id": "201006.0013053",
+        "seed": 0.8731766729615629,
+        "family": 3,
+        "storeyM": 4.8313725490196076,
+        "glazing": 0.25098039215686274,
+        "date": 0.36470588235294116,
+        "sash": 57,
+        "height": 14.547500004768366,
+        "finish": [
+          0.34509803921568627,
+          0.396078431372549,
+          0.34509803921568627
+        ]
+      },
+      "layer": "lap",
+      "finish": [
+        0.6509803921568628,
+        0.6509803921568628,
+        0.6039215686274509
+      ],
+      "tile": {
+        "columns": 3,
+        "floors": 3,
+        "shopFloors": 0,
+        "colW": 3.1772905042722313,
+        "floorH": 4.8313725490196076,
+        "shopH": 0,
+        "upper": {
+          "x0": 0,
+          "y0": 4.8313725490196076,
+          "w": 9.531871512816693,
+          "h": 14.494117647058822,
+          "kitStretch": [
+            1.0590968347574103,
+            0.9662745098039215
+          ]
+        },
+        "ground": null
+      },
+      "pieces": {
+        "upper": {
+          "x0": 0,
+          "y0": 4.8313725490196076,
+          "w": 9.531871512816693,
+          "h": 14.494117647058822,
+          "kitStretch": [
+            1.0590968347574103,
+            0.9662745098039215
+          ],
+          "width": 306,
+          "height": 464,
+          "stats": {
+            "colourMean": [
+              0.5547,
+              0.5535,
+              0.5112
+            ],
+            "glowMean": [
+              0.0067,
+              0.0069,
+              0.0073
+            ],
+            "glowPeak": 0.20248,
+            "roughnessMean": 0.4726,
+            "metalMean": 0,
+            "glassShare": 0.2291
+          },
+          "files": {
+            "colour": {
+              "file": "lap-low-arched-old-colour.png",
+              "sha256": "c79a71dd65d1ccd3ad483db2aad5d85ccbb4fdf6c25dd87147d9dc71eb6d5f1d"
+            },
+            "normal": {
+              "file": "lap-low-arched-old-normal.png",
+              "sha256": "cb5cf19bf84d081d4a577b7117de659255723a0fb5327c33039313c616201e1e"
+            },
+            "glow": {
+              "file": "lap-low-arched-old-glow.png",
+              "sha256": "f4654df0a5c93b46ac56a9d3f0143632ce2125de487d7066664783b6a179d609",
+              "peak": 0.20248
+            },
+            "mr": {
+              "file": "lap-low-arched-old-mr.png",
+              "sha256": "08319b46cc0660748a8409aa100ea981aced15d78acf37f28e3ba1045f6647bd"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "lap-low-old",
+      "keys": [
+        "lap-low-old"
+      ],
+      "buildings": 796,
+      "wallM2": 714884,
+      "rep": {
+        "id": "201006.0017937",
+        "seed": 0.6148887423332781,
+        "family": 3,
+        "storeyM": 4.956862745098039,
+        "glazing": 0.25098039215686274,
+        "date": 0.3686274509803922,
+        "sash": 16,
+        "height": 14.987500052452091,
+        "finish": [
+          0.5490196078431373,
+          0.4117647058823529,
+          0.27450980392156865
+        ]
+      },
+      "layer": "lap",
+      "finish": [
+        0.6509803921568628,
+        0.6274509803921569,
+        0.5529411764705883
+      ],
+      "tile": {
+        "columns": 3,
+        "floors": 3,
+        "shopFloors": 0,
+        "colW": 3.1772905042722313,
+        "floorH": 4.956862745098039,
+        "shopH": 0,
+        "upper": {
+          "x0": 0,
+          "y0": 4.956862745098039,
+          "w": 9.531871512816693,
+          "h": 14.870588235294118,
+          "kitStretch": [
+            1.0590968347574103,
+            0.9913725490196078
+          ]
+        },
+        "ground": null
+      },
+      "pieces": {
+        "upper": {
+          "x0": 0,
+          "y0": 4.956862745098039,
+          "w": 9.531871512816693,
+          "h": 14.870588235294118,
+          "kitStretch": [
+            1.0590968347574103,
+            0.9913725490196078
+          ],
+          "width": 306,
+          "height": 476,
+          "stats": {
+            "colourMean": [
+              0.5426,
+              0.525,
+              0.4636
+            ],
+            "glowMean": [
+              0.0058,
+              0.0067,
+              0.0077
+            ],
+            "glowPeak": 0.12136,
+            "roughnessMean": 0.4667,
+            "metalMean": 0,
+            "glassShare": 0.2545
+          },
+          "files": {
+            "colour": {
+              "file": "lap-low-old-colour.png",
+              "sha256": "d7a975dd090c878c250d322af76ee3b5bf5fb28968e2235beb619af718500d2a"
+            },
+            "normal": {
+              "file": "lap-low-old-normal.png",
+              "sha256": "e0dd43e3f1fc811dfedd46db39c0bc0b26642327e9c7229f025c9b78c2fe34b9"
+            },
+            "glow": {
+              "file": "lap-low-old-glow.png",
+              "sha256": "94da2578a85de54999d7c9b7a322ec45cdafc572640903376b4104be80369930",
+              "peak": 0.12136
+            },
+            "mr": {
+              "file": "lap-low-old-mr.png",
+              "sha256": "8b4fbe332eba762d0d13fa213b1473cb0ec8661dd96b718753debb45e57dee18"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "stone-low",
+      "keys": [
+        "stone-low",
+        "stone-low-old"
+      ],
+      "buildings": 150,
+      "wallM2": 379716,
+      "rep": {
+        "id": "201006.0013245",
+        "seed": 0.02804599772207439,
+        "family": 0,
+        "storeyM": 4.517647058823529,
+        "glazing": 0.25098039215686274,
+        "date": 0.47843137254901963,
+        "sash": 218,
+        "height": 31.794375019073485,
+        "finish": [
+          0.49411764705882355,
+          0.403921568627451,
+          0.3176470588235294
+        ]
+      },
+      "layer": "stone",
+      "finish": [
+        0.6352941176470588,
+        0.5725490196078431,
+        0.44313725490196076
+      ],
+      "tile": {
+        "columns": 6,
+        "floors": 3,
+        "shopFloors": 0,
+        "colW": 3.1772905042722313,
+        "floorH": 4.517647058823529,
+        "shopH": 0,
+        "upper": {
+          "x0": 0,
+          "y0": 4.517647058823529,
+          "w": 19.063743025633386,
+          "h": 13.552941176470588,
+          "kitStretch": [
+            1.0590968347574103,
+            0.9411764705882353
+          ]
+        },
+        "ground": null
+      },
+      "pieces": {
+        "upper": {
+          "x0": 0,
+          "y0": 4.517647058823529,
+          "w": 19.063743025633386,
+          "h": 13.552941176470588,
+          "kitStretch": [
+            1.0590968347574103,
+            0.9411764705882353
+          ],
+          "width": 610,
+          "height": 434,
+          "stats": {
+            "colourMean": [
+              0.5204,
+              0.4714,
+              0.3682
+            ],
+            "glowMean": [
+              0.0064,
+              0.007,
+              0.0076
+            ],
+            "glowPeak": 0.20846,
+            "roughnessMean": 0.7013,
+            "metalMean": 0,
+            "glassShare": 0.2322
+          },
+          "files": {
+            "colour": {
+              "file": "stone-low-colour.png",
+              "sha256": "8aa188386b4a7ab0120140f248cf770f6033ce342911b1dae4f848de9ce55a30"
+            },
+            "normal": {
+              "file": "stone-low-normal.png",
+              "sha256": "6b7ea0ff39925581a2703013d86a51b3e5edd0219c09b294cee646daabc641ec"
+            },
+            "glow": {
+              "file": "stone-low-glow.png",
+              "sha256": "43ab8e10142f8de8363fbe106d507c3424430eddf1b524b1bcd9eb72067f518f",
+              "peak": 0.20846
+            },
+            "mr": {
+              "file": "stone-low-mr.png",
+              "sha256": "22d85e00b502bfab3eea555f769e40bb7a485d222db6d623cbdddb6fe43d9d60"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "stone-low-arched",
+      "keys": [
+        "stone-low-arched"
+      ],
+      "buildings": 175,
+      "wallM2": 510587,
+      "rep": {
+        "id": "201006.0003829",
+        "seed": 0.4673276636749506,
+        "family": 0,
+        "storeyM": 4.517647058823529,
+        "glazing": 0.25098039215686274,
+        "date": 0.4588235294117647,
+        "sash": 88,
+        "height": 27.55624998092651,
+        "finish": [
+          0.6,
+          0.49411764705882355,
+          0.3686274509803922
+        ]
+      },
+      "layer": "stone",
+      "finish": [
+        0.6352941176470588,
+        0.5725490196078431,
+        0.44313725490196076
+      ],
+      "tile": {
+        "columns": 6,
+        "floors": 3,
+        "shopFloors": 0,
+        "colW": 3.1772905042722313,
+        "floorH": 4.517647058823529,
+        "shopH": 0,
+        "upper": {
+          "x0": 0,
+          "y0": 4.517647058823529,
+          "w": 19.063743025633386,
+          "h": 13.552941176470588,
+          "kitStretch": [
+            1.0590968347574103,
+            0.9411764705882353
+          ]
+        },
+        "ground": null
+      },
+      "pieces": {
+        "upper": {
+          "x0": 0,
+          "y0": 4.517647058823529,
+          "w": 19.063743025633386,
+          "h": 13.552941176470588,
+          "kitStretch": [
+            1.0590968347574103,
+            0.9411764705882353
+          ],
+          "width": 610,
+          "height": 434,
+          "stats": {
+            "colourMean": [
+              0.5232,
+              0.4741,
+              0.371
+            ],
+            "glowMean": [
+              0.0074,
+              0.008,
+              0.0086
+            ],
+            "glowPeak": 0.20548,
+            "roughnessMean": 0.691,
+            "metalMean": 0,
+            "glassShare": 0.2435
+          },
+          "files": {
+            "colour": {
+              "file": "stone-low-arched-colour.png",
+              "sha256": "ee7603326450d73d0fa3968b9655e8522ae0f40ff6d9d7e35d881973d4a35a62"
+            },
+            "normal": {
+              "file": "stone-low-arched-normal.png",
+              "sha256": "6bb70236ae90dd843739bdfc502a226500a68c76065eb828b4f013623a517871"
+            },
+            "glow": {
+              "file": "stone-low-arched-glow.png",
+              "sha256": "1cdf9b091f7dace599ace3d1fe9fb5eb4c88607c302398528184e5daa88d0b64",
+              "peak": 0.20548
+            },
+            "mr": {
+              "file": "stone-low-arched-mr.png",
+              "sha256": "d9a8717ac52bf6d3fc902ca2ea5ac28f6c5836b926d35e369d9ef29b3effb56a"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "stone-low-arched-old",
+      "keys": [
+        "stone-low-arched-old"
+      ],
+      "buildings": 143,
+      "wallM2": 329629,
+      "rep": {
+        "id": "201006.0007613",
+        "seed": 0.6233303507324308,
+        "family": 0,
+        "storeyM": 4.517647058823529,
+        "glazing": 0.34901960784313724,
+        "date": 0.35294117647058826,
+        "sash": 16,
+        "height": 30.48124991416931,
+        "finish": [
+          0.5843137254901961,
+          0.4745098039215686,
+          0.3333333333333333
+        ]
+      },
+      "layer": "stone",
+      "finish": [
+        0.6352941176470588,
+        0.5725490196078431,
+        0.44313725490196076
+      ],
+      "tile": {
+        "columns": 6,
+        "floors": 3,
+        "shopFloors": 0,
+        "colW": 3.025003522582208,
+        "floorH": 4.517647058823529,
+        "shopH": 0,
+        "upper": {
+          "x0": 0,
+          "y0": 4.517647058823529,
+          "w": 18.150021135493247,
+          "h": 13.552941176470588,
+          "kitStretch": [
+            1.0083345075274026,
+            0.9411764705882353
+          ]
+        },
+        "ground": null
+      },
+      "pieces": {
+        "upper": {
+          "x0": 0,
+          "y0": 4.517647058823529,
+          "w": 18.150021135493247,
+          "h": 13.552941176470588,
+          "kitStretch": [
+            1.0083345075274026,
+            0.9411764705882353
+          ],
+          "width": 580,
+          "height": 434,
+          "stats": {
+            "colourMean": [
+              0.5107,
+              0.4622,
+              0.3609
+            ],
+            "glowMean": [
+              0.0077,
+              0.0083,
+              0.0089
+            ],
+            "glowPeak": 0.15904,
+            "roughnessMean": 0.6637,
+            "metalMean": 0,
+            "glassShare": 0.2879
+          },
+          "files": {
+            "colour": {
+              "file": "stone-low-arched-old-colour.png",
+              "sha256": "ca975b196dd04eac1d6e92c843fa43142e7afe43571cd6db5069a5150e2c2151"
+            },
+            "normal": {
+              "file": "stone-low-arched-old-normal.png",
+              "sha256": "0118ae758099b6f4b65035e4d8d7a2b5ed77ea021c18669e3b5bc457a21a14f3"
+            },
+            "glow": {
+              "file": "stone-low-arched-old-glow.png",
+              "sha256": "a6e047f0dbb62678a972ce9295bfe7045903f2a88d71c8d2372b6be53b9666f3",
+              "peak": 0.15904
+            },
+            "mr": {
+              "file": "stone-low-arched-old-mr.png",
+              "sha256": "4dbb517bf7622e73ffde40174b76be6e1a3b7e7f7b062768e91a3baa38625597"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "stucco-low",
+      "keys": [
+        "stucco-low"
+      ],
+      "buildings": 878,
+      "wallM2": 922851,
+      "rep": {
+        "id": "201006.0009832",
+        "seed": 0.46492587542161345,
+        "family": 3,
+        "storeyM": 4.956862745098039,
+        "glazing": 0.25098039215686274,
+        "date": 0.45098039215686275,
+        "sash": 56,
+        "height": 14.526874980926515,
+        "finish": [
+          0.5647058823529412,
+          0.403921568627451,
+          0.23921568627450981
+        ]
+      },
+      "layer": "stucco",
+      "finish": [
+        0.6509803921568628,
+        0.6274509803921569,
+        0.5529411764705883
+      ],
+      "tile": {
+        "columns": 4,
+        "floors": 3,
+        "shopFloors": 0,
+        "colW": 3.1772905042722313,
+        "floorH": 4.956862745098039,
+        "shopH": 0,
+        "upper": {
+          "x0": 0,
+          "y0": 4.956862745098039,
+          "w": 12.709162017088925,
+          "h": 14.870588235294118,
+          "kitStretch": [
+            1.0590968347574103,
+            0.9913725490196078
+          ]
+        },
+        "ground": null
+      },
+      "pieces": {
+        "upper": {
+          "x0": 0,
+          "y0": 4.956862745098039,
+          "w": 12.709162017088925,
+          "h": 14.870588235294118,
+          "kitStretch": [
+            1.0590968347574103,
+            0.9913725490196078
+          ],
+          "width": 406,
+          "height": 476,
+          "stats": {
+            "colourMean": [
+              0.5285,
+              0.5106,
+              0.4505
+            ],
+            "glowMean": [
+              0.0057,
+              0.0067,
+              0.0079
+            ],
+            "glowPeak": 0.06233,
+            "roughnessMean": 0.6936,
+            "metalMean": 0,
+            "glassShare": 0.2723
+          },
+          "files": {
+            "colour": {
+              "file": "stucco-low-colour.png",
+              "sha256": "d807cd0fba9f67d0f2a3cdab82635c61bfd45e29bc9ac7fdb8bd1eb151dfe4f6"
+            },
+            "normal": {
+              "file": "stucco-low-normal.png",
+              "sha256": "caff0abc6d66ed2ece18d56a87cd2355b6e2f45db511adad82a8270632bbe16d"
+            },
+            "glow": {
+              "file": "stucco-low-glow.png",
+              "sha256": "842111f109cab9fc32f59b8524012f86ef953a1ced666acdf612bb2716f96204",
+              "peak": 0.06233
+            },
+            "mr": {
+              "file": "stucco-low-mr.png",
+              "sha256": "e9f73e1d0092b0f7fdce5477489924da62a4e9c6160d5ac6f404b5846761bbf2"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "stucco-low-dark",
+      "keys": [
+        "stucco-low-dark"
+      ],
+      "buildings": 3370,
+      "wallM2": 3161770,
+      "rep": {
+        "id": "201006.0005157",
+        "seed": 0.41557860281318426,
+        "family": 3,
+        "storeyM": 5.050980392156863,
+        "glazing": 0.25098039215686274,
+        "date": 0.6745098039215687,
+        "sash": 5,
+        "height": 15.469999966621401,
+        "finish": [
+          0.4627450980392157,
+          0.4117647058823529,
+          0.4745098039215686
+        ]
+      },
+      "layer": "stucco",
+      "finish": [
+        0.6509803921568628,
+        0.6274509803921569,
+        0.5529411764705883
+      ],
+      "tile": {
+        "columns": 4,
+        "floors": 3,
+        "shopFloors": 0,
+        "colW": 3.1772905042722313,
+        "floorH": 5.050980392156863,
+        "shopH": 0,
+        "upper": {
+          "x0": 0,
+          "y0": 5.050980392156863,
+          "w": 12.709162017088925,
+          "h": 15.152941176470588,
+          "kitStretch": [
+            1.0590968347574103,
+            1.0101960784313724
+          ]
+        },
+        "ground": null
+      },
+      "pieces": {
+        "upper": {
+          "x0": 0,
+          "y0": 5.050980392156863,
+          "w": 12.709162017088925,
+          "h": 15.152941176470588,
+          "kitStretch": [
+            1.0590968347574103,
+            1.0101960784313724
+          ],
+          "width": 406,
+          "height": 484,
+          "stats": {
+            "colourMean": [
+              0.4856,
+              0.4689,
+              0.4133
+            ],
+            "glowMean": [
+              0.0055,
+              0.0066,
+              0.0079
+            ],
+            "glowPeak": 0.03204,
+            "roughnessMean": 0.6901,
+            "metalMean": 0,
+            "glassShare": 0.2774
+          },
+          "files": {
+            "colour": {
+              "file": "stucco-low-dark-colour.png",
+              "sha256": "17690dd3a0bb76325cee6455852cff98775787cf1c882f09dd0666953b9af945"
+            },
+            "normal": {
+              "file": "stucco-low-dark-normal.png",
+              "sha256": "5a261fa04f46a24e002722c91f5e63519667bf1dfe47121a47efd2879f1cbef5"
+            },
+            "glow": {
+              "file": "stucco-low-dark-glow.png",
+              "sha256": "a2211c0d8025c66ff7d774b78a96f14fd8ee7f9c010f908000db25e6f4507032",
+              "peak": 0.03204
+            },
+            "mr": {
+              "file": "stucco-low-dark-mr.png",
+              "sha256": "677c362f5e87e1d25b86a8b8c2f3f97aa4303c43bd0604f9857d46fdfde25324"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "stucco-low-dark-old",
+      "keys": [
+        "stucco-low-dark-old"
+      ],
+      "buildings": 2144,
+      "wallM2": 1987729,
+      "rep": {
+        "id": "201006.0002980",
+        "seed": 0.24980131979100406,
+        "family": 3,
+        "storeyM": 4.925490196078432,
+        "glazing": 0.25098039215686274,
+        "date": 0.35294117647058826,
+        "sash": 56,
+        "height": 15.235625004768373,
+        "finish": [
+          0.35294117647058826,
+          0.41568627450980394,
+          0.3803921568627451
+        ]
+      },
+      "layer": "stucco",
+      "finish": [
+        0.6509803921568628,
+        0.6274509803921569,
+        0.5529411764705883
+      ],
+      "tile": {
+        "columns": 4,
+        "floors": 3,
+        "shopFloors": 0,
+        "colW": 3.1772905042722313,
+        "floorH": 4.925490196078432,
+        "shopH": 0,
+        "upper": {
+          "x0": 0,
+          "y0": 4.925490196078432,
+          "w": 12.709162017088925,
+          "h": 14.776470588235295,
+          "kitStretch": [
+            1.0590968347574103,
+            0.9850980392156864
+          ]
+        },
+        "ground": null
+      },
+      "pieces": {
+        "upper": {
+          "x0": 0,
+          "y0": 4.925490196078432,
+          "w": 12.709162017088925,
+          "h": 14.776470588235295,
+          "kitStretch": [
+            1.0590968347574103,
+            0.9850980392156864
+          ],
+          "width": 406,
+          "height": 472,
+          "stats": {
+            "colourMean": [
+              0.4914,
+              0.4751,
+              0.4191
+            ],
+            "glowMean": [
+              0.0054,
+              0.0063,
+              0.0074
+            ],
+            "glowPeak": 0.0859,
+            "roughnessMean": 0.7117,
+            "metalMean": 0,
+            "glassShare": 0.2498
+          },
+          "files": {
+            "colour": {
+              "file": "stucco-low-dark-old-colour.png",
+              "sha256": "cd5b2b1232fab3f35ab1a9778b59b9daa8c82997b84c83c686011d1528da659a"
+            },
+            "normal": {
+              "file": "stucco-low-dark-old-normal.png",
+              "sha256": "71b004d8eb1660e1c56c3b7a6833fe75bc443f47c8fcb5bb2b4bba74c75799bc"
+            },
+            "glow": {
+              "file": "stucco-low-dark-old-glow.png",
+              "sha256": "d1e01f8e837db421497f9f84bfe81b0c43387f8275f79be01f770c41861d8317",
+              "peak": 0.0859
+            },
+            "mr": {
+              "file": "stucco-low-dark-old-mr.png",
+              "sha256": "96101ab49e6cdc60267d5a8256dc9e9fe8f9fe81de26ce938add2ceba409661d"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "stucco-low-old",
+      "keys": [
+        "stucco-low-old"
+      ],
+      "buildings": 553,
+      "wallM2": 541875,
+      "rep": {
+        "id": "201006.0015808",
+        "seed": 0.5111767444759607,
+        "family": 3,
+        "storeyM": 4.925490196078432,
+        "glazing": 0.25098039215686274,
+        "date": 0.35294117647058826,
+        "sash": 56,
+        "height": 15.203750066757209,
+        "finish": [
+          0.5254901960784314,
+          0.47843137254901963,
+          0.3843137254901961
+        ]
+      },
+      "layer": "stucco",
+      "finish": [
+        0.6509803921568628,
+        0.6274509803921569,
+        0.5529411764705883
+      ],
+      "tile": {
+        "columns": 4,
+        "floors": 3,
+        "shopFloors": 0,
+        "colW": 3.1772905042722313,
+        "floorH": 4.925490196078432,
+        "shopH": 0,
+        "upper": {
+          "x0": 0,
+          "y0": 4.925490196078432,
+          "w": 12.709162017088925,
+          "h": 14.776470588235295,
+          "kitStretch": [
+            1.0590968347574103,
+            0.9850980392156864
+          ]
+        },
+        "ground": null
+      },
+      "pieces": {
+        "upper": {
+          "x0": 0,
+          "y0": 4.925490196078432,
+          "w": 12.709162017088925,
+          "h": 14.776470588235295,
+          "kitStretch": [
+            1.0590968347574103,
+            0.9850980392156864
+          ],
+          "width": 406,
+          "height": 472,
+          "stats": {
+            "colourMean": [
+              0.5259,
+              0.5075,
+              0.4472
+            ],
+            "glowMean": [
+              0.0061,
+              0.0069,
+              0.0079
+            ],
+            "glowPeak": 0.13795,
+            "roughnessMean": 0.7116,
+            "metalMean": 0,
+            "glassShare": 0.2498
+          },
+          "files": {
+            "colour": {
+              "file": "stucco-low-old-colour.png",
+              "sha256": "769e3d01e5a1164cc7af087b372c1d405f1159e06417f40f2db9f1888f67ae3e"
+            },
+            "normal": {
+              "file": "stucco-low-old-normal.png",
+              "sha256": "b44c6e5dd3f607f3196a2fe5f7699dde3d70668cad60f1792043eec140f2c997"
+            },
+            "glow": {
+              "file": "stucco-low-old-glow.png",
+              "sha256": "ba338aab9b0f566ac347744d936d8f5e7735cd647fda4585959e816006c71acf",
+              "peak": 0.13795
+            },
+            "mr": {
+              "file": "stucco-low-old-mr.png",
+              "sha256": "8da728fdd1bb8cd115baf7dcb1fac76cddbd85907f7bb367e54ca9cc69f92dd2"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "capturedWith": {
+    "browser": "chromium 158.0.8127.88",
+    "platform": "linux"
+  }
+}
