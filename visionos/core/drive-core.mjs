@@ -87,8 +87,11 @@ import { railHoldFor } from '../../waterfront/race/rail-hold.mjs';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { restoreFans, createFanStand, FAN_CARD, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from './fans.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
+import { tireFeedback } from '../../waterfront/tire-feedback.mjs';
+import { impactFeedback } from '../../waterfront/gamepad-feedback.mjs';
+import { createSliceTrails, MARK_HEAD, MARK_ROW, MARK_WIDTH, MARK_IMPRINT } from './tyre-marks.mjs';
 
-export const CORE_VERSION = 38;
+export const CORE_VERSION = 39;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -395,6 +398,9 @@ export const FRAME_FIELDS = Object.freeze([
   // pitch (nose up on a climb), and how far its car is lifted as the fleet's cars are drawn (its
   // name tag is not).
   'ghostOn', 'ghostX', 'ghostY', 'ghostZ', 'ghostHeading', 'ghostPitch', 'ghostLift',
+  // The tyres' marks (core/tyre-marks.mjs, the game's tire-trails.js): bumped each tick they change,
+  // so tyreMarksPacked() is read only then.
+  'marks',
 ]);
 /** What the guided cab stands for (main.js waitingFor), as the frame's `waiting`. */
 export const WAITS = Object.freeze({ signal: 1, stop: 2, traffic: 3, crosswalk: 4 });
@@ -1589,6 +1595,12 @@ export function createDriveCore(source, options = {}) {
   // (and the grind the voice synthesises: the loop playing, and the knocks inside grinds so far)
   let grind = null, panelKnocks = 0, heardScrape = null;
   const bodyFilter = createBodyFilter();
+  // The marks the tyres lay (core/tyre-marks.mjs: the game's tire-trails.js, `createTireTrails(scene,
+  // ground, curbs)` in main.js, the curbs whose contact steps the car)
+  const trails = harness || options.tyreMarks === false ? null : createSliceTrails(ground, kerbContact);
+  // A controller's pulses (main.js: `gamepadDriving`, set while the pad steers or a trigger or RB is
+  // pressed and dropped while keys or touch drive, and `nextPulse`, the tick before which no other plays)
+  let padDriving = false, nextPulse = 0;
 
   /**
    * The side streets' kerbs the stream has up now, for the app to draw as the game's curb view does
@@ -1610,6 +1622,8 @@ export function createDriveCore(source, options = {}) {
     suspension = restingSuspension(wheelSupports(car, tyre));
     previousSuspension = suspension;
     bodyFilter.reset();
+    // (main.js recoverCab and its restart: `trails.reset()`, the tyres' marks gone)
+    trails?.reset();
     // (main.js recoverCab and its restart: the guided cab's rules start over with the car)
     guideReset();
   }
@@ -1627,6 +1641,9 @@ export function createDriveCore(source, options = {}) {
     recoveries = 0;
     keySteer = 0;
     keyPedal = 0;
+    // (main.js restart: `gamepadDriving = false; nextPulse = 0;`)
+    padDriving = false;
+    nextPulse = 0;
     speedHistory = [];
     events = [];
     toppled = 0;
@@ -1886,7 +1903,7 @@ export function createDriveCore(source, options = {}) {
    * (the pedal), drift and boost (buttons held); the hand brake is then the drift button and
    * kickdown the boost button, as Space, RB, Shift and R3 are in the game.
    */
-  const step = (raw = {}) => (waterTick() ? frame() : advance(raw, null));
+  const step = (raw = {}) => (waterTick() ? frame() : (padDriving = false, advance(raw, null)));
 
   /**
    * main.js step, first: the water crash (water-crash.mjs). Its burst over, the cab is put back
@@ -2004,6 +2021,24 @@ export function createDriveCore(source, options = {}) {
     // (main.js step: the light things in the car's way, right after its body moved)
     if (!harness) knockLight();
     suspension = harness ? result.suspension : collisionJolt(result.suspension, before, result.advanced, contacts, DT);
+    // (main.js step, after the jolt, unless the car is put back this tick for lying on its side or
+    // roof: the tyres' patches, `tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels,
+    // { ...limits, throttle: input.throttle, puddleAt })`, the marks they lay, `trails.tick(tires, DT)`,
+    // and a controller's pulse, `impactFeedback(suspension, previousSuspension, car, before)`, for a
+    // player driving with one, at most one every six ticks. The drive is dry: puddleAt is never asked.)
+    if (!harness && !crashReset(suspension)) {
+      const tires = tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels, { ...limits, throttle: input.throttle });
+      // (for the tests: what the tyres and the pulse read this tick)
+      options.tyreTap?.({ tires, car, suspension, previous: previousSuspension, before, tick: tick + 1 });
+      trails?.tick(tires, DT);
+      if (padDriving && tick + 1 >= nextPulse) {
+        const pulse = impactFeedback(suspension, previousSuspension, car, before);
+        if (pulse) {
+          nextPulse = tick + 1 + 6;
+          events.push({ type: 'rumble', ...pulse });
+        }
+      }
+    }
     breakables.update(contacts);
     stepCones(contacts);
     // (main.js step: `southWaterfront.impact(DT,contacts)` after the roadside's update, its props' and cones')
@@ -2126,6 +2161,8 @@ export function createDriveCore(source, options = {}) {
    */
   function stepDigital(keys = {}) {
     if (waterTick()) return frame();
+    // (main.js manualInput: `if (!pad || keys.size || touch.active) gamepadDriving = false`)
+    if (Object.values(keys).some(Boolean)) padDriving = false;
     if (race?.keyMap()) {
       return advance(race.keys({ left: keys.left, right: keys.right, gas: keys.gas, brake: keys.reverse, handbrake: keys.handbrake, boost: keys.kickdown || keys.boost }, null, car.speed), null);
     }
@@ -2145,9 +2182,11 @@ export function createDriveCore(source, options = {}) {
    */
   function stepPad(pad = {}) {
     if (waterTick()) return frame();
-    if (race?.keyMap()) return advance(race.keys({}, padOf(pad), car.speed), null);
     const axis = finite(pad.stickX);
     const wheel = Math.abs(axis) > MANUAL.stickDeadZone ? (Math.sign(axis) * (Math.abs(axis) - MANUAL.stickDeadZone)) / (1 - MANUAL.stickDeadZone) : 0;
+    // (main.js manualInput, first: `gamepadDriving = true` once the stick steers or RB, LT or RT is pressed)
+    if (wheel || [pad.rb, pad.lt, pad.rt].some((value) => finite(value) > 0.05)) padDriving = true;
+    if (race?.keyMap()) return advance(race.keys({}, padOf(pad), car.speed), null);
     return advance({ throttle: finite(pad.rt) - finite(pad.lt), steer: wheel, handbrake: finite(pad.rb), kickdown: Boolean(pad.rs) }, null);
   }
 
@@ -2228,10 +2267,11 @@ export function createDriveCore(source, options = {}) {
     return { tour: true, throttle: 0, steer: drive.steer, brake: Math.abs(car.speed) > 0.5 ? 0.35 : 1 };
   }
   // (assisted driving's pace is automatic gas to the race's launch: held through the count it is no wheelspin)
-  const stepAssist = (options) => (waterTick() ? frame() : advance({ throttle: clamp(finite(options?.gas), 0, 1) }, () => assistInput(options), true));
+  // (the assisted driver and the on-screen controls are the game's touch driving: no pad's pulses)
+  const stepAssist = (options) => (waterTick() ? frame() : (padDriving = false, advance({ throttle: clamp(finite(options?.gas), 0, 1) }, () => assistInput(options), true)));
 
   /** A race with the game's race test driver at the wheel (race/autopilot.mjs, drift and NOS): the unattended drive. */
-  const stepRaceDriver = (options) => (waterTick() ? frame() : advance({ throttle: 0 }, () => (race ? race.testDriver(car, options) : assistInput({ gas: 1 }))));
+  const stepRaceDriver = (options) => (waterTick() ? frame() : (padDriving = false, advance({ throttle: 0 }, () => (race ? race.testDriver(car, options) : assistInput({ gas: 1 })))));
 
   /** The car and springs between the last two ticks, alpha 0..1, through the game's body filter (render frame `dt`). */
   function renderPose(alpha = 1, dt = DT) {
@@ -2485,6 +2525,7 @@ export function createDriveCore(source, options = {}) {
       ...(shift ? shift.frame(car) : NO_SHIFT),
       riderLook: shift ? riderLook() : -1,
       ...waterFrame(),
+      marks: trails ? trails.version() : 0,
     };
   }
 
@@ -2546,6 +2587,16 @@ export function createDriveCore(source, options = {}) {
     /** The south waterfront's circles (core/south-contacts.mjs createSouthContacts), or null; the market's tents the tables stand at. */
     southContacts: south, stallTents: () => tents,
     reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
+    /**
+     * The tyres' marks (core/tyre-marks.mjs): the ring's size, the packed layout and the stripe's
+     * edge as the game paints it (segments 0 with no marks: the headless harness, or `tyreMarks: false`).
+     */
+    tyreMarksInfo: () => ({ segments: trails?.segments ?? 0, head: MARK_HEAD, row: MARK_ROW, width: MARK_WIDTH, imprint: MARK_IMPRINT,
+      source: 'waterfront/tire-trails.js' }),
+    /** The marks changed since the last call (tyre-marks.mjs packed: MARK_HEAD, then MARK_WIDTH numbers a quad). */
+    tyreMarksPacked: () => (trails ? trails.packed() : new Float64Array(MARK_HEAD.length)),
+    /** For the tests: the game's view itself (its geometry's attributes, draw range, shown, info()). */
+    tyreMarksView: () => trails?.view() ?? null,
     /** The running race: its course, grid, rivals and cells (race-session.mjs info), or null in a free drive. */
     raceInfo: () => (race ? race.info() : null),
     /** The race HUD's lines as the game words them (race-session.mjs text), or null in a free drive. */

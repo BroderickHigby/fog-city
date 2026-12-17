@@ -3333,3 +3333,61 @@ test('the fare\'s rider still gets in and out as main.js, vehicle.js, boarding/i
   inOrder(rider, ['skin.entity.jointTransforms = skin.rests', 'if skin.tops.contains(k) { place = Transform(matrix: skin.unplace * place.matrix) }'], 'CabRider.swift');
   assert.deepEqual(missed, [], 'lines of the game that have moved');
 });
+
+test('the tyres still lay their marks and a controller still pulses as main.js, tire-trails.js and gamepad-feedback.mjs have them', () => {
+  const main = read('waterfront/main.js'), trails = read('waterfront/tire-trails.js');
+  const mirror = read('visionos/core/tyre-marks.mjs'), core = read('visionos/core/drive-core.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- main.js: the view made on the ground and the kerbs; ticked right after the jolt and the put-back;
+  // emptied by recoverCab and the restart; a pulse played while the pad drives, then none for six ticks
+  inOrder(main, ['const trails = createTireTrails(scene, ground, curbs);'], 'main.js (the view)');
+  inOrder(main, ['suspension = collisionJolt(suspension, before, advanced, contacts, DT);', 'if (crashReset(suspension) || race.autoRejoin?.()) { recover(); return; }',
+    'const tires = tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels, { ...limits, throttle: input.throttle, puddleAt: tirePuddleAt });',
+    'trails.tick(tires, DT);', "mode === 'driver' &&", 'gamepadDriving &&', 'simTick >= nextPulse &&',
+    'const pulse = impactFeedback(suspension, previousSuspension, car, before);', 'if (pulse) {', 'nextPulse = simTick + 6;',
+    "actuator.playEffect('dual-rumble', pulse).catch(() => {});"], 'main.js (step)');
+  inOrder(main, ['previousSprings = suspension;', 'trails.reset();', 'function reset(s, targetRoute=route) {', 'trails.reset();', 'gamepadDriving = false;', 'nextPulse = 0;'], 'main.js (recoverCab, restart)');
+  inOrder(main, ['function manualInput(pad) {', 'const wheel = Math.abs(axis) > 0.1 ? (Math.sign(axis) * (Math.abs(axis) - 0.1)) / 0.9 : 0;',
+    'if (!pad || keys.size || touch.active) gamepadDriving = false;',
+    'else if (wheel || (walking.player && Math.abs(pad.axes[1] ?? 0) > .14) || [5, 6, 7].some((i) => pad.buttons[i]?.value > 0.05)) {', 'gamepadDriving = true;'], 'main.js (manualInput)');
+  // -- tire-trails.js: the ring, its six vertices a quad, the three writes watched, what it draws and the stripe's edge
+  inOrder(trails, ['const SEGMENTS = 1280,', 'LIFETIME = 32;', 'export function createTireTrails(scene, ground, curbs) {',
+    "geometry.setAttribute('position', position);", "geometry.setAttribute('color', tint);",
+    "pavement: new T.Color(0.025, 0.022, 0.02),", "meadow: new T.Color('#5c6142'),", "sand: new T.Color('#978466'),", "wetland: new T.Color('#655949'),",
+    'const opacity = { pavement: 0.6, meadow: 0.16, sand: 0.25, wetland: 0.24 };',
+    'for (let n = 0; n < SEGMENTS; n++) uv.set([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1], n * 12);',
+    'const imprint = document.createElement(\'canvas\');', 'imprint.width = 32;', 'imprint.height = 1;',
+    "edge.addColorStop(0, 'rgba(255,255,255,0)');", "edge.addColorStop(0.18, 'white');", "edge.addColorStop(0.81, 'white');", "edge.addColorStop(1, 'rgba(255,255,255,0)');",
+    'map: new T.CanvasTexture(imprint),', 'vertexColors: true,', 'transparent: true,', 'depthWrite: false,', 'side: T.DoubleSide,',
+    "streaks.name = 'Tire impressions';"], 'tire-trails.js (the view)');
+  inOrder(trails, ['for (const point of [0, 1, 2, 0, 2, 3]) {', 'position.setXYZ(index, ...corners[point]);', 'tint.setXYZW(index, color.r, color.g, color.b, alpha);',
+    'geometry.setDrawRange(0, used * 6);', 'for (let j = i * 6; j < i * 6 + 6; j++) tint.setW(j, alpha);', 'streaks.visible = time - lastMark < LIFETIME;',
+    'function reset() {', 'geometry.setDrawRange(0, 0);', 'streaks.visible = droplets.visible = false;'], 'tire-trails.js (the writes)');
+  // (no other write to the ring's position or colour than the three watched)
+  const writes = [...trails.matchAll(/\b(position|tint)\.(set\w*|array)\b/g)].map((m) => m[0]);
+  assert.deepEqual([...new Set(writes)].sort(), ['position.setXYZ', 'tint.setW', 'tint.setXYZW'], 'tire-trails.js writes its ring another way');
+  // -- the mirror and the core
+  inOrder(mirror, ["watch(position, 'setXYZ');", "watch(tint, 'setXYZW');", "watch(tint, 'setW');", 'for (const corner of [v, v + 1, v + 2, v + 5]) {'], 'core/tyre-marks.mjs');
+  inOrder(mirror, ['export const MARK_IMPRINT = Object.freeze({ width: 32, stops: Object.freeze([[0, 0], [0.18, 1], [0.81, 1], [1, 0]]) });'], 'core/tyre-marks.mjs (the edge)');
+  inOrder(core, ['const trails = harness || options.tyreMarks === false ? null : createSliceTrails(ground, kerbContact);', 'trails?.reset();', 'padDriving = false;', 'nextPulse = 0;'], 'drive-core.mjs (made, emptied)');
+  inOrder(core, ['if (!harness && !crashReset(suspension)) {', 'const tires = tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels, { ...limits, throttle: input.throttle });',
+    'trails?.tick(tires, DT);', 'if (padDriving && tick + 1 >= nextPulse) {', 'const pulse = impactFeedback(suspension, previousSuspension, car, before);',
+    "if (pulse) { nextPulse = tick + 1 + 6; events.push({ type: 'rumble', ...pulse }); }"], 'drive-core.mjs (the step)');
+  inOrder(core, ['if (Object.values(keys).some(Boolean)) padDriving = false;', 'if (wheel || [pad.rb, pad.lt, pad.rt].some((value) => finite(value) > 0.05)) padDriving = true;'], 'drive-core.mjs (who drives)');
+  // -- the app: read when the version moves; the quad's u as the game's uv
+  const loop = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveLoop.swift'), kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/TyreMarks.swift');
+  const session = read('visionos/FogCityVision/Sources/DriveSession.swift');
+  inOrder(loop, ['guard marksInfo != nil, frame[.marks] != marksSeen else { return }', 'marks.append(core.tyreMarks())'], 'DriveLoop.swift');
+  inOrder(kit, ['public static let cornerU: [Float] = [0, 1, 1, 0]'], 'TyreMarks.swift');
+  inOrder(session, ['case "rumble": if model.rumble, let pulse = RumblePulse(event) { input.rumble(pulse) }', 'tyreMarks?.update(out.marks)'], 'DriveSession.swift');
+  assert.deepEqual(missed, [], 'lines of the game that have moved');
+});

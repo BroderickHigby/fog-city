@@ -746,6 +746,35 @@ Only rendering, head tracking, comfort and native input live in Swift.
   the kerb (the two are about a centimetre apart there), and the body's place follows the tick's
   cab and springs rather than the drawn body's filtered springs (the cab stands still at the
   kerb, so they agree to within the filter's settling).
+- **The tyres' marks and a controller's pulses.** In the game a sliding tyre lays a dark
+  stripe of rubber on the paving, and a loaded one presses one into turf, sand or marsh, each
+  fading over the last five of its 32 seconds (`waterfront/tire-trails.js`: a ring of 1,280
+  quads in one mesh, six vertices a quad, a colour and alpha a vertex, a 32 x 1 canvas giving
+  the stripe its soft edges; main.js ticks it with `tire-feedback.mjs`'s patches right after the
+  collision jolt and empties it when the cab is put back or the drive restarts). And while a
+  controller drives, a knock, a kerb strike or a hard landing plays a pulse on its two motors
+  (`gamepad-feedback.mjs` `impactFeedback`, `playEffect('dual-rumble', pulse)`), then none for
+  six ticks. Here the core runs the game's own `createTireTrails` (`core/tyre-marks.mjs`, with
+  the real three.js and a stand-in page for its two little canvases) and `tireFeedback` on the
+  same tick, watches the only three writes the view makes to its ring (`position.setXYZ`,
+  `color.setXYZW`, `color.setW`, under a drift guard) and gives the app just the quads that
+  changed (`tyreMarks`, read when the frame's `marks` moves); it plays `impactFeedback` by
+  main.js's rule (`gamepadDriving`: on once the stick steers or RB, LT or RT is pressed, off
+  while keys, the panel or the assisted driver drive) as a `rumble` event. The app draws the
+  quads in one `LowLevelMesh`, a part a colour, unlit and blended on both faces as the game's
+  `MeshBasicMaterial` is, the stripe's edge and each quad's alpha read from one 32 x 256 opacity
+  picture painted from the game's gradient stops; a pulse plays through Core Haptics on the
+  controller, the heavy motor in its left handle and the light one in its right (the stronger
+  one on the whole controller when it has no handles). In Node, over the whole test drive (20,232
+  ticks, up to 1,078 marks at once, emptied three times), every number of every mark is an
+  untouched copy of the game's view's own, to the bit, and the 19 pulses are those main.js
+  plays; the Swift tests replay the drive's first 45 s under JavaScriptCore against Node's
+  readings (`reference-tyre-marks.json`). `-tyreMarks NO` keeps the road clean, `-rumble NO` the
+  controller still. Not carried: the turf, sand and mud a tyre throws up on soft ground
+  (`contact-effects/soil.mjs` runs, its bits are not drawn) and the spray off wet paving (the
+  drive is dry, so the game throws none either). A small difference: on a tick a flipped cab
+  is put back, main.js returns before ticking the marks and the core ticks them, then empties
+  them as main.js does, so only the 0.3 s rhythm of the fading moves on by a tick.
 - **The bay's boats.** The web game sails 23 boats on its lanes across the bay
   (`waterfront/bay-water/lanes.mjs`: 2 ferries, 2 container ships, 15 sloops and 4 launches,
   each on its own loop or out and back) and draws every one at any distance, bobbing, pitching
@@ -1517,6 +1546,19 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     keeps it, view.js keeping the passenger's walker (drawn with no glance), the walker's root in
     `player-body.ts`, the occupants' `riderFileFor` and `claimRider`, the passenger door and the
     Swift that follows them.
+  - the tyres' marks and a controller's pulses (`tyre-marks.spec-node.mjs`, 4 tests): over the
+    whole test drive (20,232 ticks, up to 1,078 marks at once, emptied three times, two of them
+    put-backs) an untouched copy of the game's own view, ticked with the same patches, holds the
+    same marks as the core's, every number to the bit every 30 ticks and how many it draws and
+    whether it shows them every tick, and the core's `rumble` events are the pulses main.js's rule
+    plays (19); a slide fades to nothing over 32 s and hides the marks; the stand-in page leaves
+    no `document` behind; the bundle gives the module's marks and pulses. The kit's
+    `TyreMarkTests` check the layout the bundle packs, the stripe's edge picture against the
+    game's gradient, a reading kept as the game's view keeps its ring, the bundle in
+    JavaScriptCore against Node's readings and pulses for the drive's first 45 s
+    (`reference-tyre-marks.json`), a pulse read as the game asks it, and the loop handing the
+    readings over. The drift guard pins main.js's step, recover, restart and `manualInput`
+    lines, the view's ring, colours, edge and its only three writes, and the Swift that reads them.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -1878,6 +1920,15 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   stretch takes 9.1 to 9.2 ms with the animals and 8.6 to 9.0 ms without them. The artifact upload at the
   end failed on GitHub's side (ENOTFOUND). macos-15-intel and the Apple silicon jobs were
   cancelled without a runner.
+- Commit a62a896 (the walker handed over to the boarding), 00:17 to 00:41 UTC on Dec 17: the
+  Node job passed. macos-15-intel compiled it and ran the kit's 202 tests (4 skipped) with no
+  failure: the walker `NearPoser.walker` hands over lay within 7.6e-9 of Node's (turns within
+  6e-8 rad, float32), the JavaScriptCore boarding replay within 5e-13 on the same 176 ticks. In
+  its release build posing the 14 near bodies took 0.23 ms median a tick and reading a boarding
+  pose 0.005 ms; with the JIT off a tick among traffic and people at the start took 16.4 ms
+  median, a shift's tick 15.2 ms (its 3-rival race tick, to compare VMs by: 9.8 ms). The
+  type-check passed. macos-26-intel passed the kit tests too and then sat over 20
+  minutes in the JIT-off timing step; the Apple silicon jobs were cancelled without a runner.
 - Commits 2830144 and 10ecba4 (the scene written before the reference check; the fare getting
   in and out), 23:46 UTC on Dec 16 to 00:14 UTC on Dec 17: the Node job passed. Both Intel Macs
   compiled it first time and ran the kit's 200 tests (4 skipped) with one failure, a test's own
@@ -2267,6 +2318,16 @@ The cloud cannot measure or judge these:
     boarding's last pose over 0.35 s; here it cuts, about a centimetre on the reference shift. At the drop the rider vaults out over the side. Say whether the feet
     stay on the pavement and the head clears the roof, and what a frame costs while it happens;
     `-boarding NO` to compare.
+30. **The tyres' marks and a controller's pulses** have never been seen or felt: the marks are
+    the app's first `LowLevelMesh` (the hosted Macs only compile it). Pick Controller driving
+    and, at speed on the Embarcadero, pull RB (the hand brake) with the stick over: dark rubber
+    stripes should be left on the road behind each sliding wheel, soft at their edges, lying on
+    the paving without flicker (the game lays them 0.216 m over its road ground and draws them
+    with a depth offset; here they have only the height), and
+    fading away about 30 s later. Clip a kerb or a post: the controller should give one short
+    thump, heavier on the left. Say whether the stripes flicker against the road, whether a
+    pulse feels right on the controller you have, and what a frame costs while many marks are
+    down; `-tyreMarks NO` and `-rumble NO` to compare.
 
 ## Street scenery from the running game
 
@@ -2404,6 +2465,11 @@ The race's seated drivers keep their hands where the wheel is straight, as the g
 { steer })`); `field-game.js` and `race/index.js` seat a rival's driver and never pose them again
 (Dax's ride's own occupants are updated with `steer: 0`), so in the game too a rival's wheel
 turns under still hands.
+The tyres' marks are the game's rubber and its prints in soft ground; the turf, sand and mud a
+tyre lifts there (`contact-effects/soil.mjs` runs in the core; its bits are not drawn) and the
+spray off wet paving (the drive is always dry) are not carried. A controller pulses as the
+game's does only while it drives: a touch on the panel or a key stops the pulses until the stick
+or a trigger is used again, as main.js's `gamepadDriving` has it.
 The race's fans: the game draws only those in its camera's view and swaps in skinned bodies,
 with contact shadows, for the few within 25 m; here the nearest are drawn all round the cab
 (the rider can turn to any of them), every fan is the figure, and the body's two middle pieces

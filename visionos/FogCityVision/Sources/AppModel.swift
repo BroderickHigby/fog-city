@@ -123,6 +123,12 @@ final class AppModel {
     /// waterfront/boarding: to the curbside rear door, in, and out over the side at the drop);
     /// -boarding NO leaves them unseen between the kerb and the seat.
     let boarding = UserDefaults.standard.object(forKey: "boarding") == nil || UserDefaults.standard.bool(forKey: "boarding")
+    /// The tyres lay their marks on the road as the game's do (waterfront/tire-trails.js: a sliding
+    /// tyre's rubber, fading over 32 s); -tyreMarks NO leaves the road clean.
+    let tyreMarks = UserDefaults.standard.object(forKey: "tyreMarks") == nil || UserDefaults.standard.bool(forKey: "tyreMarks")
+    /// A controller pulses on a knock, a kerb strike or a hard landing as the game's does
+    /// (waterfront/gamepad-feedback.mjs); -rumble NO keeps it still.
+    let rumble = UserDefaults.standard.object(forKey: "rumble") == nil || UserDefaults.standard.bool(forKey: "rumble")
     /// The people nearest the cab are the game's skinned crowd bodies, their clips played as its
     /// PlayerBodies plays them (view.js's near tier: fourteen within 64 m); -nearPeople NO draws
     /// them as figures, as everyone further off is drawn.

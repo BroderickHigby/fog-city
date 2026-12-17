@@ -85,6 +85,8 @@ final class DriveSession {
     private var cones: [Int: Entity] = [:]
     /// A taxi shift's stop and chevrons (the game's markers.js shapes; the drive says where).
     private var fareMarks: FareMarks?
+    /// The tyres' marks on the road (the game's tire-trails.js, run by the drive core).
+    private var tyreMarks: TyreMarksView?
     /// The fare's rider seated beside the driver while aboard (the game's occupants).
     private var cabRider: CabRider?
     /// The bodies the game seats, each loaded once: the fare's rider in the cab and the F line's riders in its cars.
@@ -555,6 +557,16 @@ final class DriveSession {
                     say("could not load the splash \(scene.file): \(error)")
                 }
             }
+            // The tyres' marks on the road: the game's own view of them runs in the drive, which says what changed.
+            if model.tyreMarks, let listed = runner.sync({ $0.core.tyreMarksInfo() }), let info = listed {
+                do {
+                    let marks = try TyreMarksView(info: info)
+                    world.addChild(marks.root)
+                    tyreMarks = marks
+                } catch {
+                    say("could not make the tyre marks: \(error)")
+                }
+            }
             // A taxi shift's stop and chevrons: the game's own marker shapes; the drive's marks say where.
             if let scene = manifest.fare {
                 do {
@@ -988,6 +1000,7 @@ final class DriveSession {
             case "sound": contact?.play(event, carY: out.frame[.y])
             case "door": contact?.door(event)
             case "footstep": footsteps?.play(event)
+            case "rumble": if model.rumble, let pulse = RumblePulse(event) { input.rumble(pulse) }
             case "water": waterSplash?.begin(event)
             case "store": model.raceKept = runner.kept
             default: break
@@ -1037,6 +1050,7 @@ final class DriveSession {
         traffic?.update(out.traffic, dt: running ? dt : 0)
         people?.update(out.people, dt: running ? dt : 0)
         nearPeople?.update(out.near)
+        tyreMarks?.update(out.marks)
         animals?.update(out.animals, viewer: e)
         boats?.update(out.boats)
         airTaxis?.update(out.airTaxis)

@@ -43,6 +43,9 @@ public enum FrameField: Int, CaseIterable {
     // whether its car shows, where (its run's place a tick after this one), its heading, its pitch
     // (nose up on a climb), and how far its car is lifted as the fleet's cars are drawn (its tag is not)
     case ghostOn, ghostX, ghostY, ghostZ, ghostHeading, ghostPitch, ghostLift
+    // the tyres' marks (visionos/core/tyre-marks.mjs, the game's tire-trails.js): moves on each tick
+    // they change, so DriveCore.tyreMarks() is read only then
+    case marks
 
     public static var names: [String] { allCases.map { "\($0)" } }
 }
@@ -404,6 +407,11 @@ public struct DriveEvent: Decodable, Equatable {
     public var rate: Double?
     public var cutoff: Double?
     public var person: Int?
+    /// A "rumble" event (a controller's pulse as the game's gamepad-feedback.mjs asks it, while a
+    /// controller drives): milliseconds, and the strengths of the heavy and the light motor, 0...1.
+    public var duration: Double?
+    public var strongMagnitude: Double?
+    public var weakMagnitude: Double?
 
     public init(type: String) { self.type = type }
 
@@ -417,6 +425,7 @@ public struct DriveEvent: Decodable, Equatable {
         case amount, quote, overdue, damageCents, fault, shiftCents, rides, event
         case clip, rate, cutoff, person
         case water
+        case duration, strongMagnitude, weakMagnitude
     }
 
     /// Lenient: a field of another type than expected reads as absent, so one odd event never loses a tick's events.
@@ -451,6 +460,7 @@ public struct DriveEvent: Decodable, Equatable {
         fault = string(.fault); shiftCents = number(.shiftCents); rides = whole(.rides); event = string(.event)
         clip = string(.clip); rate = number(.rate); cutoff = number(.cutoff); person = whole(.person)
         water = flag(.water)
+        duration = number(.duration); strongMagnitude = number(.strongMagnitude); weakMagnitude = number(.weakMagnitude)
     }
 }
 

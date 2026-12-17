@@ -190,6 +190,9 @@ public final class DriveLoop {
         /// The fare's rider getting into or out of the cab, between its last two ticks (nil while no
         /// one is, and without the boarding's record).
         public var boarding: BoardingPose? = nil
+        /// The tyres' marks the game's view changed in these ticks, readings in order for TyreMarks.apply
+        /// (none from a core that lays none).
+        public var marks: [[Double]] = []
     }
 
     /// How `advance` is paced: by a display's frames (the fixed-step clock runs none, one or more
@@ -267,6 +270,9 @@ public final class DriveLoop {
         /// The fare's rider getting into or out of the cab, between its last two ticks (nil while no
         /// one is, and without the boarding's record).
         public var boarding: BoardingPose? = nil
+        /// The tyres' marks the game's view changed since the last frame, readings in order for
+        /// TyreMarks.apply (none from a core that lays none).
+        public var marks: [[Double]] = []
     }
 
     /// Events the dashboard shows at once, not at its next tenth of a second.
@@ -351,6 +357,9 @@ public final class DriveLoop {
     private var boarding: BoardingPose?
     /// The core poses a rider getting in and out: a shift, with the boarding's record.
     private var posesBoarding: Bool { core.boardingBodies > 0 && core.shift != nil }
+    /// The tyres' marks, read when the frame's `marks` moves (nil: a core that lays none).
+    private let marksInfo: TyreMarks.Info?
+    private var marksSeen = -1.0
     /// The promenade's animals at the last tick and the one before it, and between them (drawn with the people).
     private var animalsBefore: [AnimalInSight] = []
     private var animalsNow: [AnimalInSight] = []
@@ -423,6 +432,7 @@ public final class DriveLoop {
         presenter = DrivePresenter(eye: eye)
         hasTraffic = (core.info.traffic ?? 0) > 0
         hasPeople = core.people > 0 && core.figures() != nil
+        marksInfo = core.tyreMarksInfo()
         hasStreetcars = (core.info.streetcars ?? 0) > 0
         hasFans = core.fans > 0
         pose = core.pose(alpha: 1, dt: 1.0 / 90)
@@ -582,6 +592,7 @@ public final class DriveLoop {
         var askedRecover = false
         var all = commands
         var fareAsked = false
+        var marks: [[Double]] = []
         if autodrive, phase == .finished, let at = finishedAt, time - at > 1 { all.append(.restart) }
         for command in all {
             switch command {
@@ -603,6 +614,8 @@ public final class DriveLoop {
                 pose = core.pose(alpha: 1, dt: 1.0 / 90)
                 phase = .driving
                 restarted = true
+                // (main.js restart: `trails.reset()`, the old drive's marks gone before its first tick)
+                readMarks(core.frame, into: &marks)
             case .togglePause:
                 if phase == .driving { phase = .paused } else if phase == .paused { phase = .driving; clock.reset() }
             case .resume:
@@ -668,6 +681,7 @@ public final class DriveLoop {
                     if hasStreetcars { streetcarsBefore = streetcarsNow; streetcarsNow = core.streetcarPoses() }
                     boatsBefore = boatsNow; boatsNow = core.boatPoses()
                     airTaxisBefore = airTaxisNow; airTaxisNow = core.airTaxiPoses()
+                    readMarks(frame, into: &marks)
                 }
                 // (a count begun again says so before its first tick)
                 if steps == 0, core.race != nil { events += core.takeEvents() }
@@ -795,7 +809,14 @@ public final class DriveLoop {
         return Step(pose: pose, frame: frame, ticks: ticks, events: events, phase: phase, phaseChanged: phase != before, restarted: restarted,
                     guide: cue, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
                     fareMark: fareMark, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
-                    fans: fans, fansRead: fansRead, near: near, boarding: boarding)
+                    fans: fans, fansRead: fansRead, near: near, boarding: boarding, marks: marks)
+    }
+
+    /// The marks the game's view changed, when the frame says they did (tyre-marks.mjs: its version).
+    private func readMarks(_ frame: DriveFrame, into marks: inout [[Double]]) {
+        guard marksInfo != nil, frame[.marks] != marksSeen else { return }
+        marksSeen = frame[.marks]
+        marks.append(core.tyreMarks())
     }
 
     /// A shift's drive does not end while a ride is in hand, its rider is still at the cab, or a ride

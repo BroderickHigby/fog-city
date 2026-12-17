@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { DRIVE } from '../tests/representative-drive.mjs';
 import { createBridge, MODES, KEYS } from '../core/bridge.mjs';
 import { createDriveCore } from '../core/drive-core.mjs';
+import { MARK_HEAD } from '../core/tyre-marks.mjs';
 import { FRAME_FIELDS, POSE_FIELDS, TRAFFIC_HEAD, WAITS, PEOPLE_ROW, PEOPLE_VIEW, PEOPLE_CLIPS, ANIMAL_ROW, DOG_VIEW, BOAT_ROW, BOATS_EYE_M, DOCKED_LANE, AIR_TAXI_ROW, ART_LEVELS } from '../core/drive-core.mjs';
 import { dogWeights } from '../core/animals.mjs';
 import { gameAnimals } from './game-animals.mjs';
@@ -848,10 +849,49 @@ export async function exportBoardingReference() {
   return { source: 'waterfront/boarding', row: BOARDING_ROW, joint: BOARDING_JOINT, modes: BOARDING_MODES, bodies, call, ticks: tick, every: B.every, blendTicks: B.blendTicks, heads, rows, handoff };
 }
 
+export const TYRE_MARKS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-tyre-marks.json', import.meta.url);
+/** The reference tyre marks: the representative drive's first `ticks` ticks (the hand-brake turn and the put-back), and the first `rows` quads laid in full. */
+export const REFERENCE_TYRE_MARKS = Object.freeze({ ticks: 2700, rows: 4 });
+
+/**
+ * The tyres' marks and the controller's pulses on the representative drive's opening, through the
+ * bridge as the app reads them (the frame's `marks` moving, then tyreMarks()), for the kit's
+ * JavaScriptCore replay (TyreMarkTests). A reading: the tick, its head (cleared, visible, used,
+ * changed) and the sum of its quads' numbers; `first` the first quads laid, whole.
+ */
+export function exportTyreMarksReference() {
+  const R = REFERENCE_TYRE_MARKS;
+  const bridge = createBridge(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
+  const info = JSON.parse(bridge.tyreMarksInfo());
+  const at = FRAME_FIELDS.indexOf('marks');
+  const script = [];
+  let left = R.ticks;
+  for (const [seconds, method, input] of DRIVE) {
+    const ticks = Math.min(Math.round(seconds * 60), left);
+    if (ticks > 0) script.push({ ticks, call: bridgeCall(method, input) });
+    left -= ticks;
+  }
+  const readings = [], rumbles = [];
+  let tick = 0, seen = -1, first = null;
+  for (const { ticks, call } of script) for (let i = 0; i < ticks; i++, tick++) {
+    const f = bridge.tick(...call);
+    for (const e of JSON.parse(bridge.events())) if (e.type === 'rumble') rumbles.push({ tick, duration: e.duration, strongMagnitude: e.strongMagnitude, weakMagnitude: e.weakMagnitude });
+    if (f[at] === seen) continue;
+    seen = f[at];
+    const p = Array.from(bridge.tyreMarks());
+    let sum = 0;
+    for (let k = MARK_HEAD.length; k < p.length; k++) sum += p[k];
+    readings.push([tick, ...p.slice(0, MARK_HEAD.length), sum]);
+    if (!first && p[3] >= R.rows) first = { tick, quads: p.slice(MARK_HEAD.length, MARK_HEAD.length + R.rows * info.width) };
+  }
+  if (!first || !rumbles.length || !readings.some((r) => r[1] === 1 && r[0] > 0)) throw new Error('the reference tyre marks laid no marks, gave no pulse or were never emptied');
+  return { source: info.source, info, script, ticks: tick, readings, first, rumbles };
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

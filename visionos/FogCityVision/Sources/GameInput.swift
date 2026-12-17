@@ -1,3 +1,4 @@
+import CoreHaptics
 import GameController
 import FogCityDriveKit
 
@@ -42,6 +43,36 @@ final class GameInput {
         if down(.leftShift, .rightShift) { k.insert(.kickdown) }
         return k
     }
+
+    /// A controller's pulse as the web game plays one (main.js: `actuator.playEffect('dual-rumble',
+    /// pulse)` with gamepad-feedback.mjs's pulse, while a controller drives): the heavy motor in the
+    /// left handle and the light one in the right, as Core Haptics plays a controller's handles. A
+    /// controller that has no handles of its own plays the stronger of the two on its whole body;
+    /// one with no haptics plays nothing.
+    func rumble(_ pulse: RumblePulse) {
+        guard let pad = GCController.current ?? GCController.controllers().first(where: { $0.extendedGamepad != nil }),
+              let haptics = pad.haptics else { return }
+        if pad !== rumbled { engines.removeAll(); rumbled = pad }
+        let handles = haptics.supportedLocalities.contains(.leftHandle) && haptics.supportedLocalities.contains(.rightHandle)
+        let motors = handles ? pulse.motors : Array(pulse.motors.sorted { $0.intensity > $1.intensity }.prefix(1))
+        for motor in motors {
+            let locality: GCHapticsLocality = !handles ? .default : motor.leftHandle ? .leftHandle : .rightHandle
+            guard let engine = engines[locality] ?? haptics.createEngine(withLocality: locality) else { continue }
+            do {
+                if engines[locality] == nil { try engine.start(); engines[locality] = engine }
+                let event = CHHapticEvent(eventType: .hapticContinuous, parameters: [
+                    CHHapticEventParameter(parameterID: .hapticIntensity, value: Float(motor.intensity)),
+                    CHHapticEventParameter(parameterID: .hapticSharpness, value: Float(motor.sharpness)),
+                ], relativeTime: 0, duration: motor.seconds)
+                try engine.makePlayer(with: CHHapticPattern(events: [event], parameters: [])).start(atTime: CHHapticTimeImmediate)
+            } catch {
+                // (a stopped engine is made again for the next pulse)
+                engines[locality] = nil
+            }
+        }
+    }
+    private var engines: [GCHapticsLocality: CHHapticEngine] = [:]
+    private weak var rumbled: GCController?
 
     /// The horn's key (the web game's H; a controller's A and the panel's Horn are read with it: HornKey.isDown).
     func hornKey() -> Bool { GCKeyboard.coalesced?.keyboardInput?.button(forKeyCode: .keyH)?.isPressed ?? false }

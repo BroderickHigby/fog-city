@@ -235,6 +235,20 @@ public final class DriveCore {
         NearBody.bodies(packed: numbers("nearPoses"))
     }
 
+    /// The tyres' marks as the web game lays them (waterfront/tire-trails.js, run by the core:
+    /// visionos/core/tyre-marks.mjs): the ring's size, the packed layout and the stripe's edge. Nil
+    /// from a core that lays none.
+    public func tyreMarksInfo() -> TyreMarks.Info? {
+        guard let info = decoded(TyreMarks.Info.self, "tyreMarksInfo"), info.segments > 0 else { return nil }
+        return info
+    }
+
+    /// The marks the game's view changed since the last reading (TyreMarks.apply takes it): read it
+    /// after a tick whose frame's `marks` moved.
+    public func tyreMarks() -> [Double] {
+        numbers("tyreMarks")
+    }
+
     /// The fare's rider getting into and out of the cab as the web game draws it (waterfront/boarding:
     /// to the curbside rear door, the door pulled open, in and seated; at the drop, out over the
     /// side), from the scene's record (the text of its boarding.file; "" for none: the rider then
