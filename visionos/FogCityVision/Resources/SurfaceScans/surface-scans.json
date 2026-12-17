@@ -10,7 +10,7 @@
     "public/textures/surfaces/concrete_albedo.webp": "b01c18f46f60031d391e18a63a27f70ff8ef85c181379b919942dcc1e288e51e",
     "public/textures/surfaces/concrete_normal.webp": "a12cfdd76efbfcb262c809cac3af508bce5872ef6a8d19e43adcc2cc22563a59",
     "public/textures/surfaces/concrete_orm.webp": "8138efb32fd8f46032a850e687eeb91fd853c5021a5d8190a58c777123a163ea",
-    "visionos/tools/capture-surface-scans.mjs": "4885226d29bf643d0d4f80bb486040a16ac9baf307d76f38397507ab66c02ffe"
+    "visionos/tools/capture-surface-scans.mjs": "dcf34fd9305c601c94535411e75957dcb2dfacf905b0cfa16efeedbf3ff7c26f"
   },
   "source": "src/render/surface-textures.ts loadSurfaceTextures, as waterfront/city.js lays the scans on the city's roads; waterfront/harbor-grade/concrete.js, as waterfront/roadside.js draws the sidewalks",
   "scans": {
@@ -155,6 +155,23 @@
           "width": 3650,
           "height": 640,
           "samples": 2
+        },
+        "ferry": {
+          "part": -5,
+          "slabM": [
+            1.83,
+            2.44
+          ],
+          "slabs": 10,
+          "scanM": 2.85,
+          "wearM": 7.1,
+          "across": [
+            -0.05,
+            2.45
+          ],
+          "width": 1830,
+          "height": 250,
+          "samples": 2
         }
       },
       "stats": {
@@ -173,6 +190,14 @@
             0.7905
           ],
           "maxTint": 1.1498
+        },
+        "ferry": {
+          "meanTint": [
+            0.591,
+            0.6236,
+            0.6512
+          ],
+          "maxTint": 0.9354
         }
       },
       "files": {
@@ -195,6 +220,16 @@
           "file": "sidewalk-marina-normal.png",
           "sha256": "016fb4370838740af9dc4b996aeeafee253d12de59596c1e79f4574487e0a8b6",
           "bytes": 3075827
+        },
+        "ferry-colour": {
+          "file": "sidewalk-ferry-colour.png",
+          "sha256": "0cd3d4e221caa5864eda46a6073aa646ced7e35b67c9eb5ab3896adc14f40d07",
+          "bytes": 523352
+        },
+        "ferry-normal": {
+          "file": "sidewalk-ferry-normal.png",
+          "sha256": "083b618eda61ac1237aff6efca7fb425ee89f90e1b5723fcfec7c5db8e8d31c1",
+          "bytes": 602718
         }
       }
     }

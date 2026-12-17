@@ -1788,11 +1788,13 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     normal; every ground colour but the water's is paved, at the window's metres. The sidewalks'
     pour, sampled as the bake samples it, has its joints near each 1.83 m, every fifth wider, the
     joint 0.5 m in from the kerb, grooves in its height and no seam a window on, and Marina Blvd's
-    flags every 1.52 m in a cool cast; the exported strips, the route's and the side streets', are
+    flags every 1.52 m in a cool cast, and the forecourt's pour changing at its cuts, not mid-slab,
+    darker at the kerb's edge; the exported strips, the route's and the side streets', are
     in the deck colour (the faces at 0.9) with the committed pictures, at the street's metres
     (median stretch 1, 90 % within 10 %), every top's normal picture read the right way round but
-    where a strip folds at a sharp bend. The drift guard pins the shaders' lines, the scan's decode,
-    city.js and street-detail.ts laying it, and roadside.js's material, finishes and strip metres.
+    where a strip folds at a sharp bend, and each of the forecourt's 82 strips topped in its paving.
+    The drift guard pins the shaders' lines, the scan's decode, city.js and street-detail.ts laying
+    it, roadside.js's material, finishes and strip metres, and forecourt.mjs's lowered feet.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -2974,22 +2976,28 @@ jittered, skewed and wobbling, every fifth a wider expansion joint, the walk's f
 from the kerb line, each slab its own pour (tint, a few repaired or soaked), a broad wash and a
 warm or cool cast, aggregate, a trowel cloud, broom grain across the walk, stains, spots and a
 hairline crack in some; the kerb faces the same pour at 0.9; and on Marina Blvd's 6.25 m walk wide
-panels (3.65 by 3.05 m) with the concrete scan scored over them in 1.52 m flags. (The strips'
+panels (3.65 by 3.05 m) with the concrete scan scored over them in 1.52 m flags; and on the Ferry
+Building forecourt's 82 strips at the start (`street-fixes/forecourt.mjs`: their feet lowered to the
+plaza, their tops the ferry paving) the concrete scan at 2.85 m with its wear at 7.1 m, a cool cast,
+darker at the kerb's edge, each slab's pour changing at its own cuts. (The strips'
 vertex colours, `curbs.mjs` `CURB_COLORS`, are not read: the app's old kerb stone and its paler
 seam every sixth strip were never the game's.) `capture-surface-scans.mjs` bakes that pour line
 for line (`sidewalkPictures`) over windows that repeat along a strip: the ordinary walk's 20 slabs
-(36.6 m, 7.5 mm a pixel) and Marina Blvd's 10 panels and 24 flags (36.5 m, 1 cm), with what the
+(36.6 m, 7.5 mm a pixel), Marina Blvd's 10 panels and 24 flags (36.5 m, 1 cm) and the forecourt's
+10 slabs (18.3 m, 1 cm), with what the
 game reads in world metres read in the strip's here, each frequency rounded to whole repeats of the
 window and each slab's hashes by its number within it, so a window has no seam; the relief
 (`hgBump`'s height, doubled) is a normal picture. The export lays a window along each strip by the
 kerb point's `s`, as the game's `slab.x`, its uvs turned (not mirrored) on a strip whose across
 runs to the left of its along, so the normal picture reads the right way round on both sides of a
-street; the faces read the deck's picture at their edge, without relief. The game reproduces its
-slab tints at the nearest joint's number, so a tint changes halfway across a slab, as it does here.
+street; the faces read the deck's picture at their edge, without relief. The forecourt's strips
+are lowered at their feet by `finishFerryCurb` itself, run on the exported vertices. Away from the
+forecourt the game keys its slab tints by the nearest joint's number, so a tint changes halfway
+across a slab, as it does here.
 Both the city's file and the side streets' carry the deck's pictures; the app makes one texture of
 them (`FCMeshBuilder` shares a texture by its picture's bytes across the files it reads). Not
-carried: Market St's brick (44 side-street strips), Howard St's setts (9) and the Ferry Building
-forecourt's scanned paving (82 strips at the start), all drawn as the ordinary walk; the material's
+carried: Market St's brick (44 side-street strips) and Howard St's setts (9), drawn as the
+ordinary walk; the material's
 dimmer reflection of the sky (`envMapIntensity` 0.3); the faces' relief; the pour's lack of repeat.
 
 Junctions are drawn as the web game's street-detail layer draws them: the asphalt patch over

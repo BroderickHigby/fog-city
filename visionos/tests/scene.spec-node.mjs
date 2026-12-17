@@ -39,7 +39,7 @@ test("junctions carry the web game's asphalt patch, crosswalks and stop bars; th
   const curbs = layer('curbs');
   assert.ok(curbs.length, "the route's kerbs and sidewalk slabs");
   // (the game's poured concrete on the walk, Marina Blvd's wide walk and the kerb faces: surface-scans.spec-node.mjs)
-  assert.deepEqual(materialsOf(curbs), ['sidewalk-deck', 'sidewalk-face', 'sidewalk-marina']);
+  assert.deepEqual(materialsOf(curbs), ['sidewalk-deck', 'sidewalk-face', 'sidewalk-ferry', 'sidewalk-marina']);
   // RealityKit culls back faces: every kerb face is wound the way its normal points
   for (const node of curbs) for (const p of node.parts) {
     const { positions: P, normals: N, indices: I } = city.part(p);

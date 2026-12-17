@@ -206,7 +206,8 @@ test("the sidewalks hold concrete.js's pour: saw-cut joints, every fifth wider, 
   const sidewalk = record.scans.sidewalk;
   assert.equal(sidewalk.source, 'waterfront/harbor-grade/concrete.js');
   assert.deepEqual(sidewalk.windows, JSON.parse(JSON.stringify(SIDEWALKS)));
-  assert.deepEqual([SIDEWALKS.deck.slabM, SIDEWALKS.marina.slabM], [[1.83, 2.44], [3.65, 3.05]], "concrete.js's slabs and Marina's wide panels");
+  assert.deepEqual([SIDEWALKS.deck.slabM, SIDEWALKS.marina.slabM, SIDEWALKS.ferry.slabM], [[1.83, 2.44], [3.65, 3.05], [1.83, 2.44]], "concrete.js's slabs, Marina's wide panels, the forecourt's slabs");
+  assert.deepEqual([SIDEWALKS.ferry.part, SIDEWALKS.ferry.scanM, SIDEWALKS.ferry.wearM], [-5, 2.85, 7.1], "the forecourt's paving: forecourt.mjs FERRY_PAVING, the scan's 2.85 m and its wear's 7.1 m");
   for (const [id, w] of Object.entries(SIDEWALKS)) {
     // whole slabs (and whole expansion runs of five) in a window, a pixel of 7.5 mm to 1 cm
     assert.equal(w.slabs % 5, 0, id);
@@ -258,6 +259,20 @@ test("the sidewalks hold concrete.js's pour: saw-cut joints, every fifth wider, 
   const p = marina(FL / 2, 1.3, fp), q = deck(FL / 2, 1.3, fp);
   assert.ok(p.tint[2] / p.tint[0] > q.tint[2] / q.tint[0], 'the flags take a cool cast');
   void plain;
+  // the Ferry Building forecourt: the pour changes at the cut itself, not halfway across a slab as on
+  // the deck (a millimetre either side of mid-slab, with the fine grain blurred away: fp of 30 cm)
+  const ferry = sidewalkSampler(SIDEWALKS.ferry, () => 0.35), blur = 0.3;
+  let deckJumps = 0, ferryJump = 0;
+  for (let k = 1; k <= 8; k++) {
+    const a = (k + 0.5) * 1.83, jump = (f) => Math.max(...[0, 1, 2].map((c) => Math.abs(f(a - 0.001, 1.2, blur).tint[c] - f(a + 0.001, 1.2, blur).tint[c])));
+    if (jump(deck) > 0.004) deckJumps++;
+    ferryJump = Math.max(ferryJump, jump(ferry));
+  }
+  assert.ok(deckJumps >= 5 && ferryJump < 0.002, `mid-slab: the deck's pour jumps at ${deckJumps} of 8, the forecourt's by at most ${ferryJump.toFixed(4)}`);
+  // (a scan of tone .35 leaves the shade at .98, darker by .13 at the kerb's edge, under the cool cast)
+  const fq = ferry(4.0, 1.2, blur), dq = deck(4.0, 1.2, blur);
+  [0.92, 0.96, 0.99].forEach((c, k) => assert.ok(Math.abs(fq.tint[k] / dq.tint[k] - c * 0.98) < 0.1, `forecourt cast ${k}`));
+  assert.ok(ferry(4.0, 0.0, blur).tint[1] < ferry(4.0, 0.3, blur).tint[1] * 0.92, "the forecourt's paving darker at the kerb's edge");
 });
 
 const sideFile = new URL('side-curbs.fcm', SCENE_DIR('embarcadero'));
@@ -274,9 +289,9 @@ test("the route's and the side streets' sidewalks are drawn in the pour, along e
   const deckLin = [0xb8, 0xac, 0x9a].map((b) => { const c = b / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
   assert.equal(scene.city.sidewalks.deckSrgb, '#b8ac9a');
   assert.deepEqual(scene.city.sidewalks.finishes, { 0: 4159, '-3': 537 }, "the route's strips: the ordinary walk and Marina Blvd's");
-  assert.equal(scene.city.sidewalks.forecourtStrips, 82, "the Ferry Building forecourt's strips (the game's ferry paving: drawn as the deck here)");
+  assert.equal(scene.city.sidewalks.forecourtStrips, 82, "the Ferry Building forecourt's strips (the game's ferry paving)");
   assert.deepEqual(scene.sideCurbs.sidewalk.finishes, { 0: 14855, '-1': 44, '-4': 9 }, "the side streets': Market St's brick and Howard St's setts are drawn as the deck here");
-  for (const [file, ids, record_] of [[readFCMesh(cityBytes), ['deck', 'face', 'marina'], scene.city.sidewalks], [readFCMesh(sideBytes), ['deck', 'face'], scene.sideCurbs.sidewalk]]) {
+  for (const [file, ids, record_] of [[readFCMesh(cityBytes), ['deck', 'face', 'ferry', 'marina'], scene.city.sidewalks], [readFCMesh(sideBytes), ['deck', 'face'], scene.sideCurbs.sidewalk]]) {
     const mats = file.header.materials.map((m, i) => ({ m, i })).filter(({ m }) => m.sidewalk);
     assert.deepEqual(mats.map(({ m }) => m.sidewalk).sort(), ids);
     for (const { m } of mats) {
@@ -290,11 +305,11 @@ test("the route's and the side streets' sidewalks are drawn in the pour, along e
     for (const id of Object.keys(record_.pictures)) assert.equal(record_.pictures[id], sidewalk.files[id].sha256);
     const byIndex = new Map(mats.map(({ m, i }) => [i, m]));
     let tops = 0, faces = 0;
-    const stretch = [], turned = [];
+    const stretch = [], turned = [], byKind = {};
     for (const node of file.header.nodes) for (const p of node.parts) {
       const m = byIndex.get(p.material);
       if (!m) continue;
-      const w = sidewalk.windows[m.sidewalk === 'marina' ? 'marina' : 'deck'], [y0, y1] = w.across, span = w.slabM[0] * w.slabs;
+      const w = sidewalk.windows[m.sidewalk === 'face' ? 'deck' : m.sidewalk], [y0, y1] = w.across, span = w.slabM[0] * w.slabs;
       const { positions: P, normals: N, uvs: U, tangents: T, indices: I } = file.part(p);
       // v: the kerb line or the strip's back edge (a face's held to the deck window's 2.35 m)
       const edges = m.sidewalk === 'marina' ? [0, 6.25] : [0, 2.35];
@@ -311,6 +326,7 @@ test("the route's and the side streets' sidewalks are drawn in the pour, along e
         if (m.sidewalk === 'face') { faces++; continue; }
         if (Math.abs(det) < 1e-9) continue;
         tops++;
+        byKind[m.sidewalk] = (byKind[m.sidewalk] ?? 0) + 1;
         // a metre along a strip is 1 / span of u: u is the kerb point's `s`, the street's own metres
         // (as the game's `slab.x`: on a bend the strip's edge runs a little longer or shorter)
         const dPdu = [0, 1, 2].map((k) => (e1[k] * dv2 - e2[k] * dv1) / det);
@@ -326,6 +342,8 @@ test("the route's and the side streets' sidewalks are drawn in the pour, along e
       }
     }
     assert.ok(tops > 1000 && faces > 1000, `${tops} top triangles, ${faces} face triangles`);
+    console.log(`# sidewalk top triangles by window: ${JSON.stringify(byKind)}`);
+    assert.equal(byKind.ferry ?? 0, 2 * (record_.forecourtStrips ?? 0), "each forecourt strip's top in the forecourt's paving");
     // (a strip folded on itself at a sharp bend, as the game's are, may lean its tangent off)
     assert.ok(turned.length <= tops * 3e-4, `${turned.length} of ${tops * 3} top corners read the normal picture turned: ${[...new Set(turned)].slice(0, 5)}`);
     stretch.sort((x, y) => x - y);

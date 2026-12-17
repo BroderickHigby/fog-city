@@ -291,11 +291,15 @@ export const SIDEWALK_SOURCE = 'waterfront/harbor-grade/concrete.js';
  * along by 2.44 m across, their first joint 0.5 m in from the kerb line), 20 slabs (36.6 m) at 7.5
  * mm a pixel, across 0.05 m inside the kerb line to 0.1 m past the strip's 2.35 m; and Marina Blvd's
  * 6.25 m walk (`part` -3: wide panels 3.65 by 3.05 m, the concrete scan scored into 1.52 m flags
- * over them), 10 panels and 24 flags (36.5 m: a flag 1.5208 m) at 1 cm.
+ * over them), 10 panels and 24 flags (36.5 m: a flag 1.5208 m) at 1 cm; and the Ferry Building
+ * forecourt's strips (`part` -5, street-fixes/forecourt.mjs FERRY_PAVING: the ordinary slabs, each
+ * slab's pour changing at its own joints, the concrete scan over them at 2.85 m), 10 slabs (18.3 m)
+ * at 1 cm.
  */
 export const SIDEWALKS = Object.freeze({
   deck: Object.freeze({ part: 0, slabM: [1.83, 2.44], slabs: 20, across: [-0.05, 2.45], width: 4880, height: 334, samples: 2 }),
   marina: Object.freeze({ part: -3, slabM: [3.65, 3.05], slabs: 10, flags: 24, scanM: 3.4, wearM: 6.8, across: [-0.05, 6.35], width: 3650, height: 640, samples: 2 }),
+  ferry: Object.freeze({ part: -5, slabM: [1.83, 2.44], slabs: 10, scanM: 2.85, wearM: 7.1, across: [-0.05, 2.45], width: 1830, height: 250, samples: 2 }),
 });
 
 /** concrete.js hgHash, which is materials.ts's fcRand line for line. */
@@ -334,13 +338,13 @@ const mix = (a, b, t) => a + (b - a) * t;
  * noises; hashes of a slab, joint or flag take its number within the window.
  */
 export function sidewalkSampler(win, scan) {
-  const [SA, SB] = win.slabM, N = win.slabs, W = SA * N, B0 = 0.5, wide = win.part === -3;
+  const [SA, SB] = win.slabM, N = win.slabs, W = SA * N, B0 = 0.5, wide = win.part === -3, ferry = win.part === -5;
   const tile = (freq) => { const L = Math.max(1, Math.round(W * freq)); return { k: L / W, L }; };
   const T = Object.fromEntries(Object.entries({ grit41: 41, grit97: 97, pit: 38, dark: 150, pale: 120, cloud: 0.9, broom: 55, wobB: 0.45,
     mottle: 0.35, mottle2: 2.1, big: 0.045, hue: 0.07, stain: 0.16, spots: 2.3 }).map(([name, freq]) => [name, tile(freq)]));
   const wrapN = (k, n) => ((k % n) + n) % n;
   const FL = wide ? W / win.flags : 0;
-  const scanK = wide ? tile(1 / win.scanM).k : 0, wearK = wide ? tile(1 / win.wearM).k : 0;
+  const scanK = wide || ferry ? tile(1 / win.scanM).k : 0, wearK = wide || ferry ? tile(1 / win.wearM).k : 0;
   return (a, y, fp) => {
     const foot = fp, fine = 1 - smoothstep(0.012, 0.05, foot), mid = 1 - smoothstep(0.05, 0.22, foot);
     const tint = [1, 1, 1];
@@ -355,13 +359,13 @@ export function sidewalkSampler(win, scan) {
     h += grit * 0.0009 - pit * 0.0012;
     // saw-cut slabs: the joints across the walk (jittered, skewed, wobbling, every fifth wider)
     const b = y - B0, kc = Math.floor(a / SA + 0.5);
-    let dA = 1e3, kNear = kc, expansion = 0;
+    let dA = 1e3, kNear = kc, cut = 0, expansion = 0;
     for (let i = -1; i <= 1; i++) {
       const k = kc + i, kw = wrapN(k, N);
       const jitter = (hgHash1(kw) - 0.5) * 0.22, skew = (hgHash1(kw + 7.7) - 0.5) * 0.035;
       const wob = (hgNoise(kw * 3.1, b * 0.6) - 0.5) * 0.025;
       const jointX = k * SA + jitter + b * skew + wob, d = Math.abs(a - jointX);
-      if (d < dA) { dA = d; kNear = k; expansion = kw % 5 < 0.5 ? 1 : 0; }
+      if (d < dA) { dA = d; kNear = k; cut = jointX; expansion = kw % 5 < 0.5 ? 1 : 0; }
     }
     // and along it, with the deck's joint 0.5 m in from the kerb line
     const jb = Math.floor(b / SB + 0.5);
@@ -374,8 +378,10 @@ export function sidewalkSampler(win, scan) {
     const grime = ((1 - smoothstep(0, 0.11, dA)) * (1 - lineA) + (1 - smoothstep(0, 0.09, dB)) * (1 - lineB)) * mid;
     const avgJ = (1 - mid) * (wA / SA + wB / SB) * 3;
     const joints = Math.min(1, Math.max(0, Math.max(lineA * mix(0.42, 0.62, expansion), lineB * 0.36) + avgJ * 0.7));
-    // each slab's pour: tint, repairs and soaked slabs, the broad wash and cast, aggregate
-    const cx = wrapN(kc, N), cy = jb;
+    // each slab's pour: tint, repairs and soaked slabs, the broad wash and cast, aggregate (the
+    // pour keyed by the nearest joint's number, so it changes halfway across a slab; at the Ferry
+    // Building by the slab's own: `cell = vec2( kNear - step( a, cut ), jb - step( b, jb * SB + wobB ) )`)
+    const ck = ferry ? kNear - (cut >= a ? 1 : 0) : kc, cy = ferry ? jb - (jb * SB + wobB >= b ? 1 : 0) : jb, cx = wrapN(ck, N);
     const s1 = hgHash(cx + 0.31, cy + 0.31), s2 = hgHash(cx + 4.7, cy + 4.7), s3 = hgHash(cx + 8.2, cy + 8.2);
     const slab = [(1 + (s2 - 0.5) * 0.05), (1 + (s3 - 0.5) * 0.02), (1 - (s2 - 0.5) * 0.05)].map((c) => c * (1 + (s1 - 0.5) * 0.14));
     const repair = hgHash(cx + 13.3, cy + 13.3) >= 0.94 ? 1 : 0, soaked = hgHash(cx + 21.7, cy + 21.7) >= 0.95 ? 1 : 0;
@@ -390,7 +396,7 @@ export function sidewalkSampler(win, scan) {
     const spots = smoothstep(0.86, 0.93, hgNoise(lx * T.spots.k + 5, lz * 2.3 + 5, T.spots.L)) * 0.12 * fine;
     let crack = 0;
     if (hgHash(cx + 9.1, cy + 9.1) < 0.16) {
-      const ox = kc * SA, oy = cy * SB + B0, ang = f(hgHash(cx + 2.2, cy + 2.2) * f(3.14159));
+      const ox = ck * SA, oy = cy * SB + B0, ang = f(hgHash(cx + 2.2, cy + 2.2) * f(3.14159));
       const dx = Math.cos(ang), dy = Math.sin(ang), qx = a - ox, qy = y - oy, along = qx * dx + qy * dy;
       const off = qx * -dy + qy * dx + (hgNoise(along * 3, cy) - 0.5) * 0.12;
       const lenMask = 1 - smoothstep(0.3, 0.9, Math.abs(along) / Math.max(SA, SB));
@@ -413,6 +419,16 @@ export function sidewalkSampler(win, scan) {
       [0.93, 0.96, 1].forEach((c, k) => { tint[k] *= flagTone * c * wear; });
       h += -mJoint * 0.003 + (tone - 0.35) * 0.0018;
     }
+    if (ferry) {
+      // roadside.js's forecourt branch: the concrete scan at 2.85 m, its wear at 7.1 m, the kerb's edge darker
+      const sc = [0, 1, 2].map((k) => scan(a * scanK, y / win.scanM, k));
+      const tone = 0.21 * sc[0] + 0.72 * sc[1] + 0.07 * sc[2] - 0.35;
+      const wear = scan(lz / win.wearM, lx * wearK, 1) - 0.35;
+      const curb = 1 - smoothstep(0, 0.18, y);
+      const shade = Math.min(1.28, Math.max(0.63, 0.98 + tone * 0.98 + wear * 0.36 - 0.13 * curb));
+      [0.92, 0.96, 0.99].forEach((c, k) => { tint[k] *= c * shade; });
+      h += tone * 0.0016;
+    }
     return { tint, h };
   };
 }
@@ -430,7 +446,7 @@ export function sidewalkSampler(win, scan) {
 export function sidewalkPictures(win, scan = null) {
   const { width, height, samples: S, across: [y0, y1] } = win;
   const span = win.slabM[0] * win.slabs, px = span / width, py = (y1 - y0) / height, fp = Math.min(px, py) / S;
-  if (win.part === -3 && !scan) throw new Error('Marina Blvd\'s walk needs the concrete scan');
+  if ((win.part === -3 || win.part === -5) && !scan) throw new Error('Marina Blvd\'s walk and the forecourt need the concrete scan');
   const at = sidewalkSampler(win, scan);
   const colour = new Uint8Array(width * height * 3), normal = new Uint8Array(width * height * 3), hs = new Float64Array(width * height);
   const sum = [0, 0, 0];
@@ -546,7 +562,7 @@ export async function captureSurfaceScans({ log = console.log } = {}) {
         const scan = sampler(decoded.albedo, decoded.width, decoded.height, (b) => toLinear(b / 255));
         scans.sidewalk = { source: SIDEWALK_SOURCE, colourScale: COLOUR_SCALE, windows: SIDEWALKS, stats: {}, files: {} };
         for (const [id, win] of Object.entries(SIDEWALKS)) {
-          const made = sidewalkPictures(win, win.part === -3 ? scan : null);
+          const made = sidewalkPictures(win, win.part < 0 ? scan : null);
           scans.sidewalk.stats[id] = made.stats;
           for (const ch of ['colour', 'normal']) {
             const png = encodeFilteredPNG(win.width, win.height, made[ch]), name = `sidewalk-${id}-${ch}.png`;

@@ -3787,12 +3787,33 @@ test("the sidewalks are still drawn in concrete.js's poured concrete, by roadsid
     'vec2 mUv = vHgSlab/3.4;',
     'float other = texture2D(uMarinaConcrete, vHgLocal.zx/6.8).g;',
     'normal = hgBump(-vViewPosition, normal, vec2(dFdx(hgHeight), dFdy(hgHeight)) * 2.0, faceDirection);',
+    // (the Ferry Building forecourt's strips: the pour keyed by the slab between its cuts, the scan at
+    // 2.85 m, its wear at 7.1 m, the kerb's edge darker; capture-surface-scans.mjs's `ferry` window)
+    'if (part < -4.5) cell = vec2(kNear - step(a, cut), jb - step(b, jb * SB + wobB));',
+    'vec3 scan = texture2D(uMarinaConcrete, vHgSlab / 2.85).rgb;',
+    'float tone = dot(scan, vec3(.21,.72,.07)) - .35;',
+    'float wear = texture2D(uMarinaConcrete, vHgLocal.zx / 7.1).g - .35;',
+    'float curb = 1. - smoothstep(.0, .18, vHgSlab.y);',
+    'diffuseColor.rgb *= vec3(.92,.96,.99) * clamp(.98 + tone * .98 + wear * .36 - .13 * curb, .63, 1.28);',
+    'hgHeight += tone * .0016;',
   ]) assert.ok(concrete.includes(line), `concrete.js: ${line}`);
+  // (forecourt.mjs: the strips the plaza fronts, their feet lowered to it and their tops the ferry paving)
+  const forecourt = read('waterfront/street-fixes/forecourt.mjs');
+  for (const line of [
+    'export const FERRY_PAVING = -5;',
+    'const drop = CURB_BASE_LIFT + 0.01;',
+    'positions[i * 3 + 1] -= drop;',
+    'part[start + 2] = part[start + 3] = FERRY_PAVING;',
+  ]) assert.ok(forecourt.includes(line), `forecourt.mjs: ${line}`);
+  assert.ok(read('waterfront/main.js').includes('const forecourt = createForecourt(routeCurbs, terrainGround, curbTop);') && /createCurbView\(\s*scene,\s*route,\s*routeCurbs,\s*world,\s*curbRoads\(roads\),\s*markings,\s*forecourt\.strips,\s*\)/.test(read('waterfront/main.js')), "main.js hands the forecourt's strips to the curb view");
   assert.ok(curbs.includes('export const MARINA_WALK_WIDTH=6.25;') && curbs.includes('export const CURB_STEP=2.5, CURB_WIDTH=2.35, CURB_CELL=16;'));
   const exporter = read('visionos/tools/export-scene.mjs');
   for (const line of [
     "finishOf: (segment) => (isHowardMedianPaving(segment) ? -4 : segment.width === MARINA_WALK_WIDTH ? -3 : sidewalkFinish(names.get(segment.edge), segment.a.x, segment.a.z)),",
     "const slabX = (seg, end) => seg[end].s ?? (seg[end].x * seg.dx + seg[end].z * seg.dz) / seg.len;",
     "face: { base: base(0.9), roughness: 0.9, metallic: 0, baseTex: pictures['deck-colour'], sidewalk: 'face' },",
+    "segments.forEach((seg, i) => { if (ferry.has(seg)) for (const end of [0, 6]) finishFerryCurb(g.positions, slabs, partOf, i * 12 + end); });",
+    "const windows = look.record.windows, kinds = segments.map((seg) => (ferry.has(seg) ? 'ferry' : look.finishOf(seg) === -3 ? 'marina' : 'deck'));",
+    'const parts = curbParts(segments, mats, look, new Set(core.forecourt?.strips ?? []));',
   ]) assert.ok(exporter.includes(line), `export-scene.mjs: ${line}`);
 });

@@ -5,11 +5,11 @@
   "id": "embarcadero",
   "version": "d829c7b467efd0a9"
  },
- "sceneVersion": "48ce3f4f6714bda5",
+ "sceneVersion": "e7837f036b1849c1",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
-  "materials": 48,
+  "materials": 49,
   "chunks": 51,
   "chunkM": 1000,
   "drawM": 2500,
@@ -74,13 +74,22 @@
       -0.05,
       6.35
      ]
+    ],
+    "ferry": [
+     18.3,
+     [
+      -0.05,
+      2.45
+     ]
     ]
    },
    "pictures": {
     "deck-colour": "17353ef46e33a55f18fb285ec0337683002ccbe762e6b12512d2aa732138a595",
     "deck-normal": "bd55b2cbc02e4cac485123994ab691441ec197fac2e491abcc0057e568ebc148",
     "marina-colour": "62b791bfe272fbb141f979036191d81a8d54d0b2ca7d753d96d4f5056e855a31",
-    "marina-normal": "016fb4370838740af9dc4b996aeeafee253d12de59596c1e79f4574487e0a8b6"
+    "marina-normal": "016fb4370838740af9dc4b996aeeafee253d12de59596c1e79f4574487e0a8b6",
+    "ferry-colour": "0cd3d4e221caa5864eda46a6073aa646ced7e35b67c9eb5ab3896adc14f40d07",
+    "ferry-normal": "083b618eda61ac1237aff6efca7fb425ee89f90e1b5723fcfec7c5db8e8d31c1"
    },
    "finishes": {
     "0": 4159,
@@ -22559,7 +22568,7 @@
   }
  },
  "files": {
-  "city.fcm": "3c77557ff944f5c985a771a87545039412a138ac41b1c038b9cc60f20eac547a",
+  "city.fcm": "61a4d03e9574efb1f0966473b98cb2f4196d7199f05442046c2879dc4ea20d60",
   "side-curbs.fcm": "5a9798b4fecf23c0fe1e54b457286de3ada76b0f26c1b11eb39bcf7e24cb0ada",
   "landmark-palace-of-fine-arts.fcm": "a3f349c006dfb0fa60942e9e74c7f31d582edb71c1fd8203d6ed2ec643c29fc9",
   "landmark-ferry-building.fcm": "2c021e2b7e3bfda3b31aeff4a8191fac483d8f4f7bf20c155f4975b20fe35257",

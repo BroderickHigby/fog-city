@@ -31,6 +31,7 @@ import { loadWorld } from '../../waterfront/world.mjs';
 import { buildMarkingMeshes, decodeJunction } from '../../src/render/street-markings.ts';
 import { curbGeometry, MARINA_WALK_WIDTH } from '../../waterfront/curbs.mjs';
 import { CONCRETE_SRGB } from '../../waterfront/harbor-grade/concrete.js';
+import { finishFerryCurb } from '../../waterfront/street-fixes/forecourt.mjs';
 import { sidewalkFinish } from '../../waterfront/city-surfaces/neighborhoods.mjs';
 import { isHowardMedianPaving } from '../../waterfront/embarcadero/median-paving.mjs';
 import { createNeighborhoodCurbs, NEIGHBORHOOD_DEFAULTS, CHUNK_M as SIDE_CHUNK_M } from '../../waterfront/neighborhood-curbs.mjs';
@@ -355,11 +356,11 @@ function byChunk(layer, parts, keep = () => true) {
  * material, harbor-grade/concrete.js's poured concrete, over CONCRETE_SRGB.deck (the strips' vertex
  * colours, curbs.mjs CURB_COLORS, are not read). Its pattern is baked by capture-surface-scans.mjs
  * (SIDEWALKS) over windows that repeat along a strip: the ordinary walk's (`deck`) and Marina Blvd's
- * (`marina`). `add(name, bytes)` takes a picture into the file and gives its number; `windows`: the
+ * (`marina`) and the Ferry Building forecourt's (`ferry`). `add(name, bytes)` takes a picture into the file and gives its number; `windows`: the
  * windows the file's strips take (the deck's always, for the faces).
  * Returns { record, materials: { deck, marina?, face } (material records), finishOf(segment) }.
  */
-function sidewalkLook(add, names, windows = ['deck', 'marina']) {
+function sidewalkLook(add, names, windows = ['deck', 'marina', 'ferry']) {
   const scans = readSurfaceScans(), sidewalk = scans?.record.scans.sidewalk;
   if (!sidewalk) throw new Error('no sidewalk pictures: run node visionos/tools/capture-surface-scans.mjs');
   const lin = (hex) => { const v = parseInt(hex.slice(1), 16); return [16, 8, 0].map((k) => ((v >> k) & 255) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); };
@@ -382,10 +383,12 @@ function sidewalkLook(add, names, windows = ['deck', 'marina']) {
 
 /**
  * Kerbs and sidewalk slabs as the web game draws them (waterfront/roadside.js: curbGeometry over
- * curb segments), in parts by `mats` ({ deck, marina, face }: material numbers) and `look`
- * (sidewalkLook). The top of a strip on Marina Blvd's walk takes the marina window, every other top
- * the deck's (Market St's brick, Howard St's setts and the Ferry Building forecourt's paving are the
- * deck's here); the faces take the deck's pour at the strip's edge.
+ * curb segments), in parts by `mats` ({ deck, marina, ferry, face }: material numbers) and `look`
+ * (sidewalkLook). The top of a strip on Marina Blvd's walk takes the marina window, one of the
+ * Ferry Building forecourt's strips (`ferry`, forecourt.mjs createForecourt's `strips`) the ferry
+ * window, with its feet lowered to the plaza as roadside.js lowers them (forecourt.mjs
+ * finishFerryCurb, run on these vertices); every other top the deck's (Market St's brick and Howard
+ * St's setts are the deck's here); the faces take the deck's pour at the strip's edge.
  *
  * uvs: roadside.js's `slab` metres (along: the kerb point's `s`; across: 0 at the kerb line, the
  * strip's width at its back edge, on the faces too) over the window, v turned over as the road's
@@ -395,8 +398,12 @@ function sidewalkLook(add, names, windows = ['deck', 'marina']) {
  * (right-handed, as RealityKit reads a normal picture). A face reads the deck's picture at its edge,
  * held to the deck window's strip (Marina's back faces at 2.35 m).
  */
-function curbParts(segments, mats, look) {
+function curbParts(segments, mats, look, ferry = new Set()) {
   const g = curbGeometry(segments);
+  // (roadside.js: `if (ferry.has(segment)) finishFerryCurb(positions, slab, part, vertex - 6);` at each end;
+  // its slab and part go to the game's shader, which the pictures and the faces' edge row stand for here)
+  const slabs = new Float32Array(segments.length * 24), partOf = new Float32Array(segments.length * 12);
+  segments.forEach((seg, i) => { if (ferry.has(seg)) for (const end of [0, 6]) finishFerryCurb(g.positions, slabs, partOf, i * 12 + end); });
   // curbGeometry: 12 vertices per segment, the 6-point profile (inner foot, inner top, top
   // inner edge, top outer edge, outer top, outer foot) at each end; quads inner face, top,
   // outer face. The web draws it with computed normals; its winding flips with the side of the
@@ -415,7 +422,7 @@ function curbParts(segments, mats, look) {
     const want = facing(a);
     if (n[0] * want[0] + n[1] * want[1] + n[2] * want[2] < 0) { indices[f + 1] = c; indices[f + 2] = b; }
   }
-  const windows = look.record.windows, kinds = segments.map((seg) => (look.finishOf(seg) === -3 ? 'marina' : 'deck'));
+  const windows = look.record.windows, kinds = segments.map((seg) => (ferry.has(seg) ? 'ferry' : look.finishOf(seg) === -3 ? 'marina' : 'deck'));
   // (per segment: its along direction's sign, and its first repeat of the window)
   const slabX = (seg, end) => seg[end].s ?? (seg[end].x * seg.dx + seg[end].z * seg.dz) / seg.len;
   const turn = segments.map((seg) => {
@@ -782,7 +789,7 @@ async function exportCity(slice) {
   if (segments.length) {
     const mats = Object.fromEntries(Object.entries(look.materials).map(([id, m]) => [id, material(`sidewalk-${id}`, () => m)]));
     for (const seg of segments) { const k = look.finishOf(seg); sidewalks.finishes[k] = (sidewalks.finishes[k] ?? 0) + 1; }
-    const parts = curbParts(segments, mats, look);
+    const parts = curbParts(segments, mats, look, new Set(core.forecourt?.strips ?? []));
     // (the kerbs run on along the whole route; the drive draws those over the slice's own ground)
     nodes.push(...byChunk('curbs', parts, (x, z) => inSlice.has(`${Math.floor(x / 500)},${Math.floor(z / 500)}`)));
   }
@@ -818,7 +825,7 @@ async function exportCity(slice) {
     file: writeFCMesh({ materials, images, nodes, meta: { kind: 'city', slice: slice.sliceId, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M } }), materials: materials.length, chunks: nodes.length, conformed,
     asphalt: { source: SURFACE_SOURCE, sizeM: asphaltM, colourScale: asphalt.colourScale, pictures: Object.fromEntries(Object.entries(asphalt.files).map(([ch, f]) => [ch, f.sha256])), roads: scanned },
     paving: { source: 'src/render/materials.ts', scanM: concrete.sizeM, windowM: pavingM, colourScale: concrete.colourScale, pictures: Object.fromEntries(Object.entries(concrete.files).map(([ch, f]) => [ch, f.sha256])), grounds: paved },
-    // (the strips' finishes by roadside.js's part: 0 and -3 are carried; -1, -4 and the forecourt's -5 take the deck's)
+    // (the strips' finishes by roadside.js's part: 0, -3 and the forecourt's -5 are carried; -1 and -4 take the deck's)
     sidewalks: { source: SIDEWALK_SOURCE, deckSrgb: CONCRETE_SRGB.deck, colourScale: look.record.colourScale,
       windowsM: Object.fromEntries(Object.entries(look.record.windows).map(([id, w]) => [id, [round(w.slabM[0] * w.slabs, 4), w.across]])),
       pictures: Object.fromEntries(Object.entries(look.record.files).map(([id, f]) => [id, f.sha256])), finishes: sidewalks.finishes, forecourtStrips: core.forecourt?.strips.length ?? 0 },
