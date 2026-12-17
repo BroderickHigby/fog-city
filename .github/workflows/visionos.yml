@@ -24,7 +24,8 @@ jobs:
   node:
     name: One source of truth (Node)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # (the suite takes 8 to 9 min on most runners; on 17 Dec one took twice as long and was stopped at 20)
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
