@@ -99,7 +99,14 @@ final class RaceFxTests: XCTestCase {
         let puff: [Double] = [1, 1, 10, 2.5, -30, 1.2, 1.6, 0.4, 0.7, 3, 1, 0.6, -0.8]
         let mark: [Double] = [5, 0.18, 6, 0, 0, 1, 0.9, 0.24, 0.7, 12.5]
         let spark: [Double] = [1, 2, 3, 4, 5, 6, 0.1, 0.4]
-        let packed: [Double] = [1, 1, 1, 1, 13.25] + puff + mark + spark + [2, 7, 8, 9, 0.5, 0.9] + [0, 0, 0, 0, 0, 0]
+        // (built a part at a time: as one sum of literals the compiler gave up on its types)
+        var packed: [Double] = [1, 1, 1, 1, 13.25]
+        packed += puff
+        packed += mark
+        packed += spark
+        let player: [Double] = [2, 7, 8, 9, 0.5, 0.9], dax: [Double] = [0, 0, 0, 0, 0, 0]
+        packed += player
+        packed += dax
         let fx = try XCTUnwrap(RaceFx(packed: packed))
         XCTAssertTrue(fx.cleared)
         XCTAssertEqual(fx.now, 13.25)
@@ -110,7 +117,9 @@ final class RaceFxTests: XCTestCase {
         XCTAssertNil(fx.dax, "Dax's burst is not firing")
         // (numbers that are not a reading)
         XCTAssertNil(RaceFx(packed: Array(packed.dropLast())))
-        XCTAssertNil(RaceFx(packed: [1.5] + packed.dropFirst()))
+        var odd = packed
+        odd[0] = 1.5
+        XCTAssertNil(RaceFx(packed: odd))
         XCTAssertNil(RaceFx(packed: [0, 0, 0, 0]))
     }
 
@@ -131,7 +140,10 @@ final class RaceFxTests: XCTestCase {
                 if tick >= ref.race.ticks { break outer }
                 _ = core.step(input)
                 let packed = core.raceFxPacked()
-                readings.append([Double(tick)] + packed.prefix(RaceFx.head.count) + [packed.dropFirst(RaceFx.head.count).reduce(0, +)])
+                var reading: [Double] = [Double(tick)]
+                reading += packed.prefix(RaceFx.head.count)
+                reading.append(packed.dropFirst(RaceFx.head.count).reduce(0, +))
+                readings.append(reading)
                 let fx = try XCTUnwrap(RaceFx(packed: packed), "tick \(tick): a reading")
                 if let view = views[tick] {
                     XCTAssertEqual(rubber.laid, view.laid, "tick \(tick): the marks laid before it")
