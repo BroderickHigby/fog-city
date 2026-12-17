@@ -329,7 +329,7 @@ public final class DriveLoop {
     private var pose: DrivePose
     private var hudClock: Double = 0
     /// Bay FM's caption while a line is on air.
-    private var caption: BayFm.Caption?
+    private var radioCaption: BayFm.Caption?
     private var finishedAt: Double?
     /// Seconds driven (not paused): the race's labels run on it.
     private var driven: Double = 0
@@ -773,7 +773,7 @@ public final class DriveLoop {
         // while the drive is paused, as a suspended audio context's does. A new drive keeps the host:
         // the game's lives as long as its page (each place is told once in a session).
         let radio = core.bayFm(dt: dt, radio: inputs.radio, running: phase != .paused)
-        if let radio { caption = radio.caption }
+        if let radio { radioCaption = radio.caption }
         var hud: DriveHUD?
         hudClock += dt
         if hudClock > 0.1 || radio != nil || restarted || fareAsked || phase != before || hold != heldBefore || events.contains(where: { DriveLoop.prompt.contains($0.type) || $0.type == "fare" || $0.type == "run" }) {
@@ -896,7 +896,7 @@ public final class DriveLoop {
             hud.sight = sight.name
             hud.sightLine = sight.line
         }
-        hud.guide = caption
+        hud.guide = radioCaption
         if let info = core.race, frame.inRace, frame.racePhase != .over {
             var race = RaceHUD()
             race.phase = frame.racePhase
