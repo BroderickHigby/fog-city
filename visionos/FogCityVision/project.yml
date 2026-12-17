@@ -1,6 +1,7 @@
 # XcodeGen spec for the native visionOS drive. Generate with `xcodegen` in this folder; the
-# .xcodeproj is not committed. Apple packaging for iOS and the Mac lives in ios/ (owned there);
-# this app only reads ios/FogCity/Assets/MarinaSky.png by reference.
+# .xcodeproj is not committed. Apple packaging for iOS and the Mac lives in ios/ (owned there).
+# Resources/Sky holds the game's sky drawn by its own sky shader in the look's time of day (`node
+# visionos/tools/capture-sky.mjs`; committed; the app carries VisionSky.jpg itself).
 #
 # Resources/embarcadero.people.json is the game's promenade crowd as it stands when the game
 # loads, written by `node visionos/tools/export-people.mjs` (committed, like the slice).
@@ -59,7 +60,7 @@ targets:
       - path: Resources/Scenery
         type: folder
         buildPhase: resources
-      - path: ../../ios/FogCity/Assets/MarinaSky.png
+      - path: Resources/Sky/VisionSky.jpg
         buildPhase: resources
       - path: ../../waterfront/assets/cab/LICENSE.txt
         buildPhase: resources

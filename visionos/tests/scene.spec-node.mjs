@@ -165,11 +165,20 @@ test("the rear door's sounds go with the scene, the clips the game's street audi
   }
 });
 
-test("the sky is the game's baked clear sky, read from the iOS assets by reference", () => {
+test("the sky is the game's own sky shader in the look's day, and the sun and bay are the look's", async () => {
   const sky = fresh.scene.atmosphere.sky;
   const bytes = readFileSync(new URL(sky.image, root));
   assert.equal(createHash('sha256').update(bytes).digest('hex'), sky.sha256);
+  assert.equal(sky.image, 'visionos/FogCityVision/Resources/Sky/VisionSky.jpg');
   assert.equal(fresh.scene.atmosphere.weather, 'clear');
+  // (look/day.js applyDay over the presets, as look/index.js lays it before the atmosphere is made)
+  const { skyDay } = await import('../tools/capture-sky.mjs');
+  const day = await skyDay('clear');
+  assert.deepEqual(fresh.scene.atmosphere.sun, day.sun);
+  assert.deepEqual(fresh.scene.atmosphere.water, day.water);
+  assert.deepEqual(fresh.scene.atmosphere.day, day.day);
+  assert.equal(fresh.scene.atmosphere.sun.azimuth, 264.62);
+  assert.equal(fresh.scene.atmosphere.water.deep, '#113a40');
 });
 
 test("Bay FM keeps the web game's preference keys and the slice's guide clips", () => {

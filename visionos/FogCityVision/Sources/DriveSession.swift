@@ -341,7 +341,9 @@ final class DriveSession {
             world.addChild(bay)
             self.bay = bay
             world.addChild(SceneAssembly.sun(manifest: manifest))
-            let skyURL = Bundle.main.url(forResource: (manifest.atmosphere.sky.image as NSString).lastPathComponent.replacingOccurrences(of: ".png", with: ""), withExtension: "png")
+            // (the game's own sky in the look's day, capture-sky.mjs: the app carries it by its file's name)
+            let skyName = (manifest.atmosphere.sky.image as NSString).lastPathComponent as NSString
+            let skyURL = Bundle.main.url(forResource: skyName.deletingPathExtension, withExtension: skyName.pathExtension)
             let skyImage = skyURL.flatMap { SceneAssembly.cgImage($0) }
             if let skyImage {
                 skyAnchor.addChild(try SceneAssembly.skyDome(image: skyImage, radius: model.skyRadius ?? 9_000))

@@ -33,7 +33,7 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   facades, rendered from its building material by `tools/capture-facades.mjs`), the landmark models at the game's placements, the game's taxi
   (the four-seat crossover, `cab-cross-open.glb`) with its rig (steering wheel, wheels, the
   rider's rear door, the driver's eyes where the game's seated driver has them), the clear-weather sun, water
-  and sky (`ios/FogCity/Assets/MarinaSky.png`, read by reference), the land round the bay (the game's
+  and sky in the look's own time of day (the sky drawn by the game's sky shader, `tools/capture-sky.mjs`), the land round the bay (the game's
   landform masses in pictures of its own land material, `tools/capture-landforms.mjs`), Bay FM's playlist and its
   host's lines (each recording put through the game's radio tone, below), and the props grounded
   with the game's `meshGroundHeight`. Output goes to
@@ -1285,6 +1285,7 @@ node visionos/tools/capture-game-cabs.mjs     # re-capture Moss's hard-top taxi 
 node visionos/tools/capture-door-sounds.mjs   # re-render the taxi door's unlatch and shut after the game's street-audio.js or its door clip changes (headless Chromium, 2 s)
 node visionos/tools/capture-footsteps.mjs     # re-render the walkers' 24 footstep sounds after the game's street-audio.js, footsteps.mjs or its step clips change (headless Chromium, a few seconds)
 node visionos/tools/capture-surface-scans.mjs # re-make the road's asphalt, the ground's paving and the sidewalks' pictures after the game's scans, surface-textures.ts or harbor-grade/concrete.js change, or the ground lines of materials.ts the drift guard pins (headless Chromium, about 100 s)
+node visionos/tools/capture-sky.mjs           # re-draw the sky in the look's day after the game's sky.js, atmosphere.js, look or presets change (headless Chromium, a few seconds)
 node visionos/tools/capture-landforms.mjs     # re-draw the land round the bay's pictures after the game's landforms.js, atmosphere.js, look or presets change (headless Chromium, about 50 s)
 node visionos/tools/export-scene.mjs          # export the scene the app draws, the people's figures with it (about 20 s)
 node visionos/tools/capture-drawn-road.mjs    # re-record the web game's drawn road heights after its ground or road drawing changes (headless Chromium, about 5 min)
@@ -1339,7 +1340,8 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   - the bundle, in a bare script context like JavaScriptCore's, drives identically to the
     source modules, through the same bridge calls the Swift code makes; interpreter-only
     (no JIT) timing stays within budget;
-  - every exported mesh reads back whole, the cab is rigged, the sky is the game's;
+  - every exported mesh reads back whole, the cab is rigged, the sky is the game's in the look's day
+    (`sky.spec-node.mjs`, `capture-sky.mjs --check` in the Node CI job);
   - the taxi's rendered tyre contact sits on the roads the app draws all the way to Marina
     Boulevard (756 samples of the assisted drive, within 16 cm everywhere, junction patches
     included), and the exported ground and road are the running web game's own drawn ones at
@@ -2941,8 +2943,15 @@ The cloud cannot measure or judge these:
     when it is), whether a seam or a doubled ridge shows where the second eye's picture lies over
     the first (0.05 % nearer the eye), whether any land is cut off by the view's far limit (it
     stands within 8.64 km, inside the 9 km dome) and whether the land's colours read like the
-    game's against the app's own sky, which is still the raw preset's (the land carries the look's
-    16:30 light). Compare with `-farLand NO`.
+    game's against the sky. Compare with `-farLand NO`.
+44. **The sky and sun in the game's own afternoon** (`capture-sky.mjs`) have never been seen on a
+    device. The sun now stands in the west-south-west, 44 degrees up (it stood in the south-west, 36
+    degrees up): at the start the cab's and the buildings' shadows should fall toward the
+    east, across the Embarcadero toward the piers, and the sky should be brightest over the
+    Financial District, to the right of Market Street seen from the Ferry Building. Say whether the sun's disc in the sky and the light
+    on the city agree, whether the sky shows bands or blocks (a JPEG at 0.95 of the game's dithered
+    sky), whether the bay's colour reads deeper green-blue than before, and whether the sky's light
+    (made from the new picture) changed how bright the city looks.
 
 ## Street scenery from the running game
 
@@ -3437,8 +3446,24 @@ levels of 255 a channel on Marin, Alcatraz and Angel Island. Not carried: the ga
 (`surveyedIsland`, off by default), the Marin cover's and the scans' detail finer than a texel,
 the colour changing with the eye between the four eyes (it blends), the Golden Gate Bridge and
 Sutro Tower (landmark models of the city's, not land: not in the slice yet), and the far city's
-cells. The app's own sky, sun and water colour are still the raw preset's (Codex's bake), not the
-look's 16:30 day the land is drawn in.
+cells.
+
+The sky, the sun and the bay's colour are the game's in the look's own time of day. The web game
+lays its look's time of day over the weather presets before it makes the atmosphere (look/index.js,
+`look/day.js` `applyDay`: the clear look's 16:30 sun, compass 264.6 and 43.7 degrees up, and the
+bay's deep colour `#113a40`), so the afternoon sun it drives under is not the raw preset's (compass
+232, 36 degrees up). Until Dec 17 the app took the raw preset's sun and the iOS app's sky picture
+baked from it (`ios/FogCity/Assets/MarinaSky.png`): its shadows fell 33 degrees round from the
+game's and its sky's bright side stood south of the game's. Now the scene's sun and water come
+from the presets with the look's day laid over them, in Node (`capture-sky.mjs` `skyDay`), and the
+dome wears the game's own sky shader (`waterfront/art/sky.js`) drawn in that day in Chromium:
+gradient, sun glow and disc, both cloud layers and the bank outside the Gate, tone-mapped as the
+game shows it, the horizon band blended into the fog colour the game shows when looking each way
+(`atmosphere.js` `updateFogColour` run for 1,024 headings with the game's 56-degree camera), 4096 x
+2048 (11 pixels a degree, twice the old picture), 0.5 MB as JPEG, `Resources/Sky/VisionSky.jpg`.
+The image-based light is made from the same picture. Not carried: the clouds drifting (the
+picture is the game's first frame), the fog colour turning with the eye (the band holds each
+heading's colour).
 
 Junctions are drawn as the web game's street-detail layer draws them: the asphalt patch over
 each junction box, crosswalks and stop bars, built by `src/render/street-markings.ts` from the

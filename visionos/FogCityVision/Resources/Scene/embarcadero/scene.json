@@ -1451,10 +1451,16 @@
  },
  "atmosphere": {
   "weather": "clear",
-  "source": "waterfront/art/presets.js",
+  "source": "waterfront/art/presets.js with look/day.js applyDay (the look's time of day)",
+  "day": {
+   "azimuth": 264.62,
+   "elevation": 43.66,
+   "time": "16:30",
+   "day": 150
+  },
   "sun": {
-   "azimuth": 232,
-   "elevation": 36,
+   "azimuth": 264.62,
+   "elevation": 43.66,
    "color": "#fff1df",
    "intensity": 3.4,
    "disc": 60,
@@ -1467,19 +1473,20 @@
   },
   "envIntensity": 0.5,
   "water": {
-   "deep": "#1d4250",
+   "deep": "#113a40",
    "waves": 1.15,
    "roughNear": 0.06,
    "roughFar": 0.17,
    "spec": 1.6,
-   "haze": 15000
+   "haze": 36000
   },
   "fog": {
    "density": 0.00006
   },
   "sky": {
-   "image": "ios/FogCity/Assets/MarinaSky.png",
-   "sha256": "dc658ae94bed8a799e08e7805a6c1f5428170072429d5b0721aa7aff9b4443f5"
+   "image": "visionos/FogCityVision/Resources/Sky/VisionSky.jpg",
+   "sha256": "6f975824e5b6db114cb6a7cfda221f6899a70eeacb5dfab11efbd69ec35a6f6c",
+   "source": "visionos/tools/capture-sky.mjs: waterfront/art/sky.js in the look's day"
   }
  },
  "audio": {

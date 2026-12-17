@@ -1091,7 +1091,7 @@ test('the moving cars\' stop lamps are still lit as traffic-view.js and taxi-lig
   // -- the weather: the game sets its lamps for the weather it shows, and the scene is exported in DRIVE_WEATHER
   assert.ok(cab.includes('const w = setLampWeather(id);'));
   assert.ok(Object.hasOwn(WEATHER_LAMPS, DRIVE_WEATHER), `conditions.mjs has no lamps for ${DRIVE_WEATHER}`);
-  assert.ok(tool.includes('const preset = PRESETS[DRIVE_WEATHER];') && tool.includes("weather: DRIVE_WEATHER, source: 'waterfront/art/presets.js',"));
+  assert.ok(tool.includes('const preset = await skyDay(DRIVE_WEATHER);') && tool.includes("weather: DRIVE_WEATHER, source: 'waterfront/art/presets.js with look/day.js applyDay"));
   assert.ok(FLEET_EMISSIVE.brake > FLEET_EMISSIVE.tail && FLEET_EMISSIVE.tail > 0);
 });
 

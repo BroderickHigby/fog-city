@@ -12,7 +12,7 @@ final class FogCityVisionTests: XCTestCase {
         XCTAssertNotNil(Bundle.main.url(forResource: "DriveCore", withExtension: "js"))
         XCTAssertNotNil(Bundle.main.url(forResource: "embarcadero.slice", withExtension: "json"))
         XCTAssertNotNil(Bundle.main.url(forResource: "embarcadero.people", withExtension: "json"), "the game's promenade crowd")
-        XCTAssertNotNil(Bundle.main.url(forResource: "MarinaSky", withExtension: "png"), "the game's baked sky")
+        XCTAssertNotNil(Bundle.main.url(forResource: "VisionSky", withExtension: "jpg"), "the game's sky in its look's day")
         let manifest = try SceneManifest.load(scene.appendingPathComponent("scene.json"))
         for file in manifest.files.keys {
             XCTAssertTrue(FileManager.default.fileExists(atPath: scene.appendingPathComponent(file).path), file)

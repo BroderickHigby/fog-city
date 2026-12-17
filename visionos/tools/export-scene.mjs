@@ -24,7 +24,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from 'node
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { facadeGrid } from '../../src/render/tile-geometry.ts';
-import { PRESETS, WEATHER_CHOICES } from '../../waterfront/art/presets.js';
+import { WEATHER_CHOICES } from '../../waterfront/art/presets.js';
 import { writeFCMesh, encodePNG, computeTangents, weldFlat } from './fcmesh.mjs';
 import { characterizeSlice, facadeKey } from './facade-styles.mjs';
 import { readFacades, FACADES_FILE } from './capture-facades.mjs';
@@ -77,6 +77,7 @@ import { gamePlaygroundView } from './game-playground-view.mjs';
 import { readBadges } from './capture-playground-badges.mjs';
 import { FARE_MARK } from '../core/fare-session.mjs';
 import { farLandPack } from './far-land.mjs';
+import { SKY_IMAGE, skyDay, readSky } from './capture-sky.mjs';
 import { gameRaceFx, RACE_FX_SOURCE, SMOKE_VIEW, TYRE_SMOKE, SKID, FX } from './game-race-fx.mjs';
 import { gameRaceCells, GLOW_KINDS, RACE_CELLS_SOURCE } from './game-race-cells.mjs';
 import { seatedRiders, seatedDriverEyes, seatedDriver, cabinRiders, RIDER_FILES, riderFileFor, HAIR_ALPHA_CUT } from './game-occupants.mjs';
@@ -187,8 +188,6 @@ export const GHOST_LOOK = Object.freeze({
   // (index.js STYLE's pill: its words' colour, with the player ahead or behind; its fill #101d22e0; its edge the words' colour at 55)
   line: Object.freeze({ colour: '#9fe8ff', ahead: '#9ff0b4', behind: '#ffb3a1', fill: '#101d22', fillAlpha: 0xe0 / 255, edgeAlpha: 0x55 / 255 }),
 });
-/** The game's clear-weather sky, baked from its sky shader by ios/Tools/marina-sky.mjs (Apple packaging, reused by reference). */
-const SKY_IMAGE = 'ios/FogCity/Assets/MarinaSky.png';
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 let io;
@@ -2995,7 +2994,14 @@ export async function exportScene(id = 'embarcadero') {
   // Street props (the core's obstacles, which it may topple) on the game's ground
   const world = restoreWorld(slice);
   const props = slice.props.map((p) => ({ id: p.id, kind: p.kind, x: p.x, y: round(meshGroundHeight(world, p.x, p.z) ?? 0, 3), z: p.z, ...(p.height ? { height: p.height } : {}) }));
-  const preset = PRESETS[DRIVE_WEATHER];
+  // The drive weather's light as the game has it once the look has laid its time of day over the
+  // presets (look/index.js applyDay, before main.js makes the atmosphere: the clear look's 16:30 sun,
+  // the bay's deep colour), and its sky in that day (capture-sky.mjs)
+  const preset = await skyDay(DRIVE_WEATHER);
+  const sky = readSky();
+  if (!sky) throw new Error('no sky picture: run node visionos/tools/capture-sky.mjs');
+  if (JSON.stringify(sky.record.sun) !== JSON.stringify({ azimuth: preset.sun.azimuth, elevation: preset.sun.elevation, color: preset.sun.color, intensity: preset.sun.intensity }))
+    throw new Error('the sky picture was drawn with another sun than the look\'s: run node visionos/tools/capture-sky.mjs');
   // The rear door the rider's boarding swings, and its sounds
   const door = cabDoor(cab, cabNode.extras.cabin, files);
   const hashes = Object.fromEntries([...files.entries()].map(([name, bytes]) => [name, sha256(bytes)]));
@@ -3020,10 +3026,10 @@ export async function exportScene(id = 'embarcadero') {
       wheels: cab.nodes.filter((n) => /^wheel_/.test(n.name)).map(wheelNode),
     },
     atmosphere: {
-      weather: DRIVE_WEATHER, source: 'waterfront/art/presets.js',
+      weather: DRIVE_WEATHER, source: 'waterfront/art/presets.js with look/day.js applyDay (the look\'s time of day)', day: preset.day,
       sun: preset.sun, hemi: preset.hemi, envIntensity: preset.envIntensity,
       water: preset.water, fog: preset.fog,
-      sky: { image: SKY_IMAGE, sha256: sha256(readFileSync(fileURLToPath(new URL(SKY_IMAGE, root)))) },
+      sky: { image: SKY_IMAGE, sha256: sha256(sky.bytes), source: 'visionos/tools/capture-sky.mjs: waterfront/art/sky.js in the look\'s day' },
     },
     audio,
     props,

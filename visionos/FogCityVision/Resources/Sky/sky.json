@@ -1,0 +1,104 @@
+{
+ "format": "fog-city-vision-sky",
+ "formatVersion": 1,
+ "inputs": {
+  "waterfront/art/sky.js": "d76a9c0d5beb23dc75546684b31b212fa2c0fd55e511c872b5d8babf21130090",
+  "waterfront/art/starlight.js": "cc8d99155e8784aca16be06d700d3abaa8b78f1b802ac4f91bb6981f106774ff",
+  "waterfront/art/noise.js": "6a1be31414328d7e55e6e8687209b834ef67d6f386b19a1cbd9bbc279aca3e98",
+  "waterfront/art/presets.js": "e24a3597e34292ae1efe8fe161a8e04e08b6f5633e719fd95b076a6aaea981f0",
+  "waterfront/art/tonemap.js": "a02c74d3ddc709f2cbdc2e0396a34a9899bb4d79a21fad8b190a83e7e5476dfb",
+  "waterfront/atmosphere.js": "a1b4aaa235c1be622724867c989b172d47ba59139bc36634668250fd113b057e",
+  "waterfront/look/air.js": "37b487ff15aa8cd6656f53300e6ca0410254898319c479a3e3294f1a5d7dfede",
+  "waterfront/look/settings.js": "02d2680f9a384e964535afecc59f82090647d090c1b78fd86caf2952c7cd1c1d",
+  "waterfront/look/day.js": "040e3c3a2c4483198932c534aabc642be851ad30e24860101c861482379a435c",
+  "waterfront/look/sun.js": "be25061d9a6ac6d82e11544c23dc2cc54b8d4461207717200551d5ac2fc403f3",
+  "visionos/tools/landforms-entry.mjs": "6738d9a39a742c435af828383f4d516da4e02805fb1b597a81c22a1e3a44d7b4",
+  "visionos/tools/capture-sky.mjs": "5ab642eb18dcc94f1f0772a5a49ac073b105a7973110a333cb4027c7ac288a37",
+  "weather": "clear"
+ },
+ "source": "waterfront/art/sky.js (atmosphere.js createAtmosphere), with look/day.js applyDay and look/air.js installAir, as waterfront/main.js draws the sky",
+ "weather": "clear",
+ "lookLevel": "high",
+ "day": {
+  "azimuth": 264.62,
+  "elevation": 43.66,
+  "time": "16:30",
+  "day": 150
+ },
+ "sun": {
+  "azimuth": 264.62,
+  "elevation": 43.66,
+  "color": "#fff1df",
+  "intensity": 3.4
+ },
+ "fogDensity": 0.000072,
+ "dithering": true,
+ "fogView": {
+  "fov": 56,
+  "aspect": 1.7777777777777777,
+  "columns": 1024
+ },
+ "fogRing": {
+  "north": [
+   0.529004,
+   0.631094,
+   0.723757
+  ],
+  "east": [
+   0.469249,
+   0.591569,
+   0.715853
+  ],
+  "south": [
+   0.549007,
+   0.644435,
+   0.726978
+  ],
+  "west": [
+   0.694382,
+   0.743921,
+   0.774264
+  ]
+ },
+ "probe": {
+  "zenith": [
+   40,
+   90,
+   173
+  ],
+  "sun": [
+   247,
+   247,
+   246
+  ],
+  "north": [
+   174,
+   198,
+   222
+  ],
+  "west": [
+   205,
+   216,
+   226
+  ]
+ },
+ "shaderEdits": {
+  "direction": [
+   "vec3 d = normalize(vDir);",
+   "float lng = (panorama.x - 0.5) * 2.0 * PI; float lat = (panorama.y - 0.5) * PI; vec3 d = vec3(sin(lng) * cos(lat), sin(lat), -cos(lng) * cos(lat));"
+  ],
+  "fog": [
+   "gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, 1.0 - smoothstep(uBand.x, uBand.y, d.y));",
+   "gl_FragColor.rgb = mix(gl_FragColor.rgb, texture2D(uFogRing, vec2(panorama.x, 0.5)).rgb, 1.0 - smoothstep(uBand.x, uBand.y, d.y));"
+  ]
+ },
+ "mapping": "u = 0.5 + compass azimuth / 2 pi, v = 0.5 + elevation / pi (top row the zenith)",
+ "width": 4096,
+ "height": 2048,
+ "file": "VisionSky.jpg",
+ "sha256": "6f975824e5b6db114cb6a7cfda221f6899a70eeacb5dfab11efbd69ec35a6f6c",
+ "capturedWith": {
+  "browser": "chromium 158.0.8127.88",
+  "platform": "linux"
+ }
+}
