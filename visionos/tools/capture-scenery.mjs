@@ -63,7 +63,20 @@ const CHUNK_M = 150;
 const MAX_TEXTURE = 1024;
 /** The app draws a chunk while its square is within this of the cab (FogCityDriveKit SceneryCulling). */
 const DRAW_M = 450;
+/**
+ * The street trees stand this far off the route, not REACH_M: the game draws its far trees out to
+ * FOLIAGE_FAR_M (700 m) from the eye (src/render/foliage.ts), and the trees of Fort Mason, the Great
+ * Meadow and the blocks behind the waterfront are a skyline of their own from the seat. The app
+ * draws a chunk out to DRAW_M, so no tree further off than that is ever drawn.
+ */
+export const FAR_TREES_M = DRAW_M;
 const MAX_COLOURS = 6;
+/**
+ * A chunk past the near ones (its centre further than REACH_M + CHUNK_M from the route) holds only
+ * the far trees, seen from 75 m off and more: its bark and its leaves take at most this many tints
+ * each, so a chunk of them is a few draw parts.
+ */
+const MAX_COLOURS_FAR = 2;
 /**
  * A tint is worth a draw part of its own only where it has triangles enough or no near tint to
  * share: a part under COLOUR_TRIANGLES triangles joins the nearest tint of the same surface look in
@@ -151,7 +164,7 @@ export function inputTrees() {
 // In the page: what to take, and reading it out of three.js.
 
 /** Runs in the game's page (no closures: Playwright sends the source). */
-function pageCapture({ station, reach }) {
+function pageCapture({ station, reach, treeReach = reach }) {
   const cap = window.__cap;
   const scene = cap.scenes.reduce((a, s) => (s.children.length > (a ? a.children.length : -1) ? s : a), null);
   const Matrix4 = scene.matrixWorld.constructor, Vector3 = scene.position.constructor;
@@ -304,6 +317,8 @@ function pageCapture({ station, reach }) {
     let g = o.geometry;
     const level = TREE_LEVEL.exec(o.name);
     if (level && level[2] !== '1') g = o.parent?.getObjectByName(`${level[1]}:1:${level[3]}`)?.geometry ?? g;
+    // (a street tree is taken further off: its far level is what the game draws there)
+    const far = level ? treeReach : reach;
     if (!g?.attributes?.position || g.attributes.position.count === 0) return;
     if (g.morphAttributes && Object.keys(g.morphAttributes).length) return;
     g.boundingSphere || g.computeBoundingSphere();
@@ -315,7 +330,7 @@ function pageCapture({ station, reach }) {
         o.getMatrixAt(i, m4);
         w.multiplyMatrices(o.matrixWorld, m4);
         v.copy(g.boundingSphere.center).applyMatrix4(w);
-        if (Math.hypot(v.x - sx, v.z - sz) > reach) continue;
+        if (Math.hypot(v.x - sx, v.z - sz) > far) continue;
         // the same tree or pole seen from two stations, whichever detail tier it had (palms: "... 1"):
         // where it stands and which way it faces, to the centimetre (the two faces of a kerbside
         // sign stand 8 cm apart, back to back; a signal's lenses 30 cm apart)
@@ -569,7 +584,7 @@ const byTriangles = (map) => Object.fromEntries([...map.entries()].sort((a, b) =
  * `props`: what the game said of each prop (pageProps). `onCourse({ x, z })`: the opening race
  * keeps a kerb car there off its street.
  */
-export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [], onCourse = null } = {}) {
+export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor = corridor, nearChunk = null, props = [], onCourse = null } = {}) {
   const geometries = new Map(), materials = new Map(), textures = new Map();
   const objects = [];
   for (const c of captures) {
@@ -676,13 +691,14 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [], o
     }
   }
   // A prop is drawn as the game's own when every piece of it was captured and its foot is within
-  // reach of the road; one caught in part (at the edge of a station's reach) is left out whole,
-  // and the app draws its stand-in there.
+  // reach of the road (a street tree's, within the trees' reach); one caught in part (at the edge
+  // of a station's reach) is left out whole, and the app draws its stand-in there.
   let partial = 0;
   for (const P of asked) {
     const got = P.entries.filter((e) => e.hits > 0).length + (P.tree ? P.tree.bark + P.tree.leaves : 0);
     const whole = P.entries.every((e) => e.hits > 0) && (P.tree ? P.tree.bark > 0 && P.tree.leaves > 0 : P.entries.length > 0);
-    P.drawn = whole && (!corridor || corridor(P.foot[0], P.foot[2]));
+    const reach = P.tree ? treeCorridor : corridor;
+    P.drawn = whole && (!reach || reach(P.foot[0], P.foot[2]));
     if (got && !P.drawn) partial++;
   }
   // ---- The street's furnishings within reach of the road (LAMP_BATCHES, STONE_BATCH, LIGHT_BATCH):
@@ -795,6 +811,8 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [], o
   for (const o of objects) {
     const g = geo(o.geometry);
     const ranges = g.groups.length ? g.groups : [{ start: 0, count: g.index.length, materialIndex: 0 }];
+    // (a street tree stands within the trees' own reach of the route, FAR_TREES_M)
+    const lane = o.instanced && o.path.startsWith(FOLIAGE) ? treeCorridor : corridor;
     for (const inst of o.instances) {
       const m = inst.m;
       // (a mesh that holds props' pieces is taken triangle by triangle too: each is its prop's, or its own place's)
@@ -802,7 +820,7 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [], o
       const centre = o.instanced || !o.center ? [m[12], m[13], m[14]] : o.center;
       const P = inst.prop ?? null;
       if (P && !P.drawn) { droppedTriangles += ranges.reduce((n, r) => n + Math.max(0, Math.floor((Math.min(g.index.length, r.start + r.count) - r.start) / 3)), 0); continue; }
-      if (corridor && !aggregate && !P && !corridor(centre[0], centre[2])) { skipped++; continue; }
+      if (lane && !aggregate && !P && !lane(centre[0], centre[2])) { skipped++; continue; }
       instances++;
       const before = triangles;
       const det = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[4] * (m[1] * m[10] - m[2] * m[9]) + m[8] * (m[1] * m[6] - m[2] * m[5]);
@@ -1022,10 +1040,14 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [], o
       return { material, held: list[0].held, positions: pos.array, normals: nrm.array, uvs: uvs ? uv.array : null, indices: idx.array, own: own.array };
     });
   };
-  const nodes = [];
+  const nodes = [], farChunks = [];
   let stretches = 0;
   for (const ck of [...buckets.keys()].sort()) {
     const parts = [];
+    const [ci, cj] = ck.split('_').map(Number);
+    const far = !!nearChunk && !nearChunk((ci + 0.5) * chunk, (cj + 0.5) * chunk);
+    if (far) farChunks.push(`scenery:${ck}`);
+    const tints = far ? MAX_COLOURS_FAR : MAX_COLOURS;
     for (const [, b] of [...buckets.get(ck).entries()].sort((a, b2) => (a[0] < b2[0] ? -1 : 1))) {
       const { mid, held } = b;
       const pos = b.pos.array, nrm = b.nrm.array, uv = b.uv.array, col = b.col.array, idx = b.idx.array, own = b.own.array;
@@ -1048,7 +1070,7 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [], o
         parts.push({ material: paletteMaterial(mid), held, positions: p.pos.array, normals: p.nrm.array, uvs: p.uv.array, indices: p.idx.array, own });
         continue;
       }
-      const { centres: raw, label } = cluster(col, MAX_COLOURS);
+      const { centres: raw, label } = cluster(col, tints);
       // (quantised, so chunks share materials: 1/32 steps in linear light)
       const centres = raw.map((c) => c.map((x) => Math.round(x * 32) / 32));
       if (centres.length <= 1) {
@@ -1139,7 +1161,7 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [], o
     triangles: kerbCars.reduce((n, K) => n + K.triangles, 0),
   };
   const lifeStats = { stations: life.stations, unplanned: life.unplanned, moved: life.moved, facadePieces, facadeTriangles: counts.get(FACADE_PATH)?.triangles ?? 0 };
-  return { materials: drawnMaterials, images, nodes, stats: { triangles, instances, skipped, objects: objects.length, props: propStats, furnishings: furnishingStats, kerbCars: kerbStats, streetLife: lifeStats, kinds: byTriangles(counts), detail: byTriangles(detail) } };
+  return { materials: drawnMaterials, images, nodes, farChunks, stats: { triangles, instances, skipped, objects: objects.length, props: propStats, furnishings: furnishingStats, kerbCars: kerbStats, streetLife: lifeStats, kinds: byTriangles(counts), detail: byTriangles(detail) } };
 }
 
 const round6 = (v) => Math.round(v * 1e6) / 1e6;
@@ -1235,7 +1257,7 @@ export function stations(slice, limit = Infinity) {
 function rawKey(slice, count) {
   const { 'visionos/tools/capture-scenery.mjs': tool, 'visionos/tools/fcmesh.mjs': mesh, ...game } = inputTrees();
   const page = createHash('sha256').update([pageCapture, pageDetailLayer, pageProps, pageStreetLife, pageHiddenBuildings, captureRaw, farModels, JSON.stringify(FAR_MODELS)].map(String).join('\n')).digest('hex').slice(0, 16);
-  return JSON.stringify({ game, corridor: corridorKey(slice), page, stations: count, reach: REACH_M, station: STATION_M });
+  return JSON.stringify({ game, corridor: corridorKey(slice), page, stations: count, reach: REACH_M, trees: FAR_TREES_M, station: STATION_M });
 }
 
 /** A capture kept with --keep-raw, to bake again. */
@@ -1317,7 +1339,8 @@ export async function captureRaw(id = 'embarcadero', { limit = Infinity, port = 
         log(`the game built ${props.filter((p) => p.built).length} of the slice's ${slice.props.length} props alone (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
         await settle();
       }
-      const c = await page.evaluate(pageCapture, { station: st, reach: REACH_M });
+      // (trees from each station out to half a station past their reach, so the bake has all of theirs)
+      const c = await page.evaluate(pageCapture, { station: st, reach: REACH_M, treeReach: FAR_TREES_M + STATION_M / 2 });
       // the game's street life there: its kerb cars and the facade pieces of its ordinary buildings
       c.streetLife = await page.evaluate(pageStreetLife, { station: st, reach: REACH_M });
       if (!c.streetLife) throw new Error('the game did not hand out its street life (waterfront/street-life/index.js attach, on a ?perf page)');
@@ -1350,7 +1373,7 @@ export async function captureScenery(id = 'embarcadero', options = {}) {
   }
   // (every building the game had hidden at any station: the captures are of its models there)
   const hiddenBuildings = [...new Set(captures.flatMap((c) => c.hiddenBuildings ?? []))].sort();
-  return { slice, baked: bake(captures, { corridor: corridorOf(core, slice), props, onCourse }), hiddenBuildings, seconds };
+  return { slice, baked: bake(captures, { corridor: corridorOf(core, slice), treeCorridor: corridorOf(core, slice, FAR_TREES_M), nearChunk: corridorOf(core, slice, REACH_M + CHUNK_M), props, onCourse }), hiddenBuildings, seconds };
 }
 
 export async function writeScenery(id = 'embarcadero', options = {}) {
@@ -1363,9 +1386,12 @@ export async function writeScenery(id = 'embarcadero', options = {}) {
     format: SCENERY_FORMAT, formatVersion: SCENERY_FORMAT_VERSION,
     slice: { id: slice.sliceId, corridor: corridorKey(slice) },
     capturedFrom: inputTrees(),
-    capture: { stationM: STATION_M, reachM: REACH_M, chunkM: CHUNK_M, maxTexture: MAX_TEXTURE, weather: 'clear', complete: !Number.isFinite(options.limit ?? Infinity) },
+    capture: { stationM: STATION_M, reachM: REACH_M, treeReachM: FAR_TREES_M, chunkM: CHUNK_M, maxTexture: MAX_TEXTURE, weather: 'clear', complete: !Number.isFinite(options.limit ?? Infinity) },
     file: 'scenery.fcm', drawM: DRAW_M,
     chunks: baked.nodes.filter((n) => n.parent === undefined).length, materials: baked.materials.length, images: baked.images.length,
+    // the chunks past the near ones, which hold only far trees (FAR_TREES_M): the app leaves them
+    // out with -farTrees NO, to weigh them against the headset's frame time
+    farTreeChunks: baked.farChunks,
     triangles: baked.stats.triangles, instances: baked.stats.instances, kinds: baked.stats.kinds,
     // The street props the pack draws as the game does (the app leaves their stand-ins out), and
     // how many of them the app can lift out of their chunk and tip over: `nodes` chunks have a

@@ -35,6 +35,10 @@ final class SceneryTests: XCTestCase {
         XCTAssertEqual(m.chunkCentre("scenery:0_1"), SIMD2(m.capture.chunkM / 2, m.capture.chunkM * 1.5))
         XCTAssertEqual(m.chunkCentre("scenery:-2_-3"), SIMD2(-1.5 * m.capture.chunkM, -2.5 * m.capture.chunkM))
         XCTAssertNil(m.chunkCentre("city"))
+        // the chunks of the far street trees alone (capture-scenery.mjs FAR_TREES_M), which -farTrees NO leaves out
+        let far = try XCTUnwrap(m.farTreeChunks, "a pack of Dec 17 2026 or later names its far trees' chunks")
+        XCTAssertFalse(far.isEmpty)
+        for name in far { XCTAssertNotNil(m.chunkCentre(name), name) }
     }
 
     @MainActor

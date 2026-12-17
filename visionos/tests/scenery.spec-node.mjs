@@ -389,13 +389,24 @@ test('the captured pack holds the street scenery along the route and nothing tha
   // nobody walking or riding, no cars but those parked at the kerbs (the game's street-life kit: plain paint)
   for (const k of byMaterial.keys()) assert.ok(!/humanoid|vat_|body_glass|body_paint|tyre|wheel_/.test(k), `nothing that moves: ${k}`);
   for (const k of Object.keys(manifest.kinds)) assert.ok(!/^waterfront:bicycles|cyclist|humanoid|vat-lod|pedestrian(?! heads)/.test(k), `nothing that moves: ${k}`);
-  // everything near the drive's road
+  // everything near the drive's road, and the street trees within their own reach of it (the
+  // game's far trees: capture-scenery.mjs FAR_TREES_M)
   const core = createDriveCore(sliceText);
   const near = corridorOf(core, slice, manifest.capture.reachM + manifest.capture.chunkM);
+  const treesNear = corridorOf(core, slice, manifest.capture.treeReachM + manifest.capture.chunkM);
+  assert.ok(manifest.capture.treeReachM >= manifest.capture.reachM && manifest.capture.treeReachM <= manifest.drawM, 'trees reach as far as the app draws, no further');
+  const treeChunks = [];
   for (const n of h.nodes) {
     const { i, j } = square(n.name);
-    assert.ok(near((i + 0.5) * manifest.capture.chunkM, (j + 0.5) * manifest.capture.chunkM), `${n.name} is by the route`);
+    const x = (i + 0.5) * manifest.capture.chunkM, z = (j + 0.5) * manifest.capture.chunkM;
+    if (near(x, z)) continue;
+    treeChunks.push(n.name);
+    assert.ok(treesNear(x, z), `${n.name} is by the route`);
+    // (a bark of one plain colour draws from the shared palette, whose name lists every look it holds)
+    for (const q of n.parts) assert.match(h.materials[q.material].name, /(^|: |, )sf-tree-(bark|leaves)(,|$)/, `${n.name}: only trees stand that far off the route`);
   }
+  assert.ok(treeChunks.length > 0, 'the far trees are in chunks of their own past the rest');
+  assert.deepEqual(treeChunks.sort(), [...manifest.farTreeChunks].sort(), 'the manifest names those chunks (the app leaves them out with -farTrees NO)');
   // a frame's worth: what the app draws at once (chunks whose square is within drawM of the cab, as
   // SceneryCulling does) stays a headset-sized load; the frame time itself needs the headset
   const c = manifest.capture.chunkM;
@@ -419,9 +430,12 @@ test('the captured pack holds the street scenery along the route and nothing tha
   // (the most is by the Marina's grocery, whose car park the game fills with whole car models:
   // 1.46 M on Dec 15 2026, and 1.57 M with the neighbourhood's kerb cars and facade pieces. As far
   // as Pier 39 it is under 0.9 M. Parts: 582 at most, since small parts share near tints; a part a
-  // tree's tint had made it 941.)
-  assert.ok(worst < 1.6e6, `at most 1.6 M scenery triangles drawn at once (worst ${worst}, at route metre ${where})`);
-  assert.ok(parts < 900, `at most 900 scenery draw parts at once (worst ${parts})`);
+  // tree's tint had made it 941. The street trees out to 450 m off the route, as the game draws its
+  // far trees (Dec 17), made it 1.94 M and 947 parts: 1.81 M and 803 parts without the chunks of
+  // far trees alone, which -farTrees NO leaves out. Every one of these counts the whole circle
+  // round the cab, of which the headset draws the part in view.)
+  assert.ok(worst < 2.0e6, `at most 2.0 M scenery triangles drawn at once (worst ${worst}, at route metre ${where})`);
+  assert.ok(parts < 1000, `at most 1,000 scenery draw parts at once (worst ${parts})`);
 });
 
 test('the captured pack draws the game\'s own trees, signals, signs, lamp posts and light furniture, and says which triangles are whose', { skip: !existsSync(packFile) && 'scenery.fcm not captured here' }, () => {

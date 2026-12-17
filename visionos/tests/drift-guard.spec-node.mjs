@@ -4432,3 +4432,24 @@ test('the game still lays its photographed coastal ground as ground.js and main.
   assert.ok(tool.includes("const mesh = (id) => B.scene.getObjectByName('Coastal ground ' + id);"), 'capture-coastal-ground.mjs: the game\'s meshes by name');
   assert.ok(exporter.includes('c.rec.picture, [ti * TILE_M, tj * TILE_M, (ti + 1) * TILE_M, (tj + 1) * TILE_M], c.outline, c.raise);'), 'export-scene.mjs: each site over each tile, by its outline, raised over the sites under it');
 });
+
+test('the game still draws its street trees at the far level out to 700 m, placed from cells out past that, as the scenery capture takes them', async () => {
+  const foliage = read('src/render/foliage.ts'), detail = read('src/render/street-detail.ts'), tool = read('visionos/tools/capture-scenery.mjs');
+  const { FAR_TREES_M, REACH_M } = await import('../tools/capture-scenery.mjs');
+  // foliage.ts: every placed tree within FOLIAGE_FAR_M of the eye is drawn, the nearest at the near and
+  // hero levels and the rest at the far level (level 1, the one the capture draws every tree with)
+  for (const line of [
+    'export const FOLIAGE_FAR_M = 700;',
+    'if (distance <= FOLIAGE_FAR_M) candidates.push({ ...placement, distance, source: placement });',
+    'const tierIndex = hero ? 2 : near ? 0 : 1;',
+  ]) assert.ok(foliage.includes(line), `foliage.ts: ${line}`);
+  // street-detail.ts: the cells' trees are handed to the foliage layer out past that
+  assert.ok(detail.includes('const TREES_NEAR_M = 1300;'), 'street-detail.ts: trees placed out to 1300 m');
+  assert.ok(detail.includes('this.treeQueue = this.near(x, z, TREES_NEAR_M, (cell) => cell.trees.length > 0 && cell.treesPlaced === false);'), 'street-detail.ts: by that distance');
+  assert.ok(FAR_TREES_M > REACH_M && FAR_TREES_M + 100 / 2 <= 700, 'the capture takes trees from a station no further than the game draws them');
+  for (const line of [
+    'const far = level ? treeReach : reach;',
+    'const lane = o.instanced && o.path.startsWith(FOLIAGE) ? treeCorridor : corridor;',
+    "const FOLIAGE = 'waterfront-city/sf:foliage';",
+  ]) assert.ok(tool.includes(line), `capture-scenery.mjs: ${line}`);
+});

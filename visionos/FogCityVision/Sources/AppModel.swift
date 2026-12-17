@@ -169,6 +169,10 @@ final class AppModel {
     /// soft beam over each cell that fades as the eye comes near, a ring on the road that pulses);
     /// -cellGlow NO draws the bottles alone.
     let cellGlow = UserDefaults.standard.object(forKey: "cellGlow") == nil || UserDefaults.standard.bool(forKey: "cellGlow")
+    /// The street trees stand out to 450 m off the route, as the game draws its far trees (scenery.json
+    /// `farTreeChunks`); -farTrees NO leaves the chunks that hold only those out, to weigh them
+    /// against the headset's frame time.
+    let farTrees = UserDefaults.standard.object(forKey: "farTrees") == nil || UserDefaults.standard.bool(forKey: "farTrees")
     /// A controller pulses on a knock, a kerb strike or a hard landing as the game's does
     /// (waterfront/gamepad-feedback.mjs); -rumble NO keeps it still.
     let rumble = UserDefaults.standard.object(forKey: "rumble") == nil || UserDefaults.standard.bool(forKey: "rumble")

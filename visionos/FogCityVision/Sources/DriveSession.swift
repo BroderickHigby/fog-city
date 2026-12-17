@@ -264,6 +264,10 @@ final class DriveSession {
                FileManager.default.fileExists(atPath: sceneryDir.appendingPathComponent(scenery.file).path) {
                 let file = try FCMeshFile(contentsOf: sceneryDir.appendingPathComponent(scenery.file))
                 let entity = try builder.entity(for: file, name: "scenery")
+                if !model.farTrees, let far = scenery.farTreeChunks {
+                    let leave = Set(far)
+                    for chunk in Array(entity.children) where leave.contains(chunk.name) { chunk.removeFromParent() }
+                }
                 world.addChild(entity)
                 let chunks = entity.children.compactMap { e in scenery.chunkCentre(e.name).map { (e, $0) } }
                 sceneryChunks = chunks.map(\.0)

@@ -1114,6 +1114,10 @@ public struct SceneryManifest: Decodable {
     /// Chunks are drawn while their square is within this many metres of the cab.
     public var drawM: Double
     public var chunks: Int
+    /// The chunks past the near ones, which hold only the game's far street trees (out to
+    /// `capture.treeReachM` off the route): -farTrees NO leaves them out. Absent in a pack captured
+    /// before Dec 17 2026.
+    public var farTreeChunks: [String]?
     public var materials: Int
     public var images: Int
     public var triangles: Int

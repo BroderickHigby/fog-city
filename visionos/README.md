@@ -1423,7 +1423,8 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     and leaves, a sign's face); every lamp post, bin, bench and rack of the street's record is
     held the same way, at the place the core is told; a small part takes a near tint's material
     while a far tint and a large part keep their own; nothing that moves is in the pack; what is
-    drawn at once stays under 1.6 M triangles and 900 parts; and the game's street layer still
+    drawn at once stays under 2.0 M triangles and 1,000 parts; the chunks past the near ones hold
+    only street trees, and scenery.json `farTreeChunks` names them; and the game's street layer still
     builds, keeps and tips a knocked prop on the lines the capture and the app lean on;
   - the street's furnishings: the bollards the pack draws are the game's `crossingStones`, each
     lamp post stands where the game's roadside plans one (every 29 m along the route, and the
@@ -3031,6 +3032,13 @@ The cloud cannot measure or judge these:
     game shows the cover's grass (the triangles there are halved to 2.5 m and kept where they carry
     any outline, as RealityKit's blend writes depth), and whether up close the turf looks too flat
     (the game adds its blades within a few metres of the cab; 0.3 to 0.75 m texels).
+48. **The far street trees** (the scenery's trees out to 450 m off the route, at the game's far
+    level) add the most load of anything since the scenery itself: at the Marina 1.94 M triangles
+    and 947 parts round the cab (whole circle) where 1.57 M and 582 were. Time the drive past
+    Fort Mason and the Marina with and without `-farTrees NO` (which leaves out the 89 chunks
+    that hold only far trees; the trees 75 to 225 m off stay, in the near chunks), and say
+    whether the tree line behind the waterfront and round the Great Meadow is worth it, and
+    whether the far chunks coming and going at 450 m can be seen.
 
 ## Street scenery from the running game
 
@@ -3045,7 +3053,7 @@ scene exporter's bakes since Dec 17: a capture keeps a colour, not the wear a sh
 takes them from the game itself rather than porting each module: it serves the game with Vite,
 boots it in headless Chromium at the Ferry Building, puts the taxi down every 100 m along the
 slice's route, and at each stop reads the static meshes the game draws within 75 m of the road
-out of its three.js scene (three's devtools hook; instance culling switched off so every pooled
+(its street trees within 450 m: below) out of its three.js scene (three's devtools hook; instance culling switched off so every pooled
 instance is there). Everything is baked to world space in 150 m chunks, one part per material.
 RealityKit has no vertex colours and draws a part per material, so untextured surfaces take
 their colour (material colour times vertex and instance colours, per triangle) from one shared
@@ -3077,9 +3085,29 @@ the slice's 2,169 props, reads where every piece of that prop stands, and has th
 street back (`resetFallen`). The bake gives a captured piece to a prop when it stands within
 2 cm of where the game put that prop's piece (a street tree by its place in the tree layer, a
 corner sign's name blades triangle by triangle). A prop is drawn as the game's own only when
-every piece of it was captured: 834 of them, all within about 75 m of the road. One caught in
-part at the edge of a station's reach is left out whole (35 of them), and like the props beyond
-reach it keeps the app's stand-in.
+every piece of it was captured: 1,627 of them, the signal poles and signs within about 75 m of
+the road and the trees within 450 m (834, all within 75 m, before the far trees came in on
+Dec 17). One caught in part at the edge of a station's reach is left out whole (34 of them), and
+like the props beyond reach it keeps the app's stand-in.
+
+**The far street trees.** The game draws every street tree within 700 m of its eye, the nearest
+192 at the near level and the rest at the far one (`src/render/foliage.ts` FOLIAGE_FAR_M; the
+street layer hands it the trees of every cell within 1,300 m). Until Dec 17 the capture took them
+only within 75 m of the road like the rest, so from Marina Blvd the trees of Fort Mason and round
+the Great Meadow, and the tree line behind the waterfront, were not there, and the slice's tree
+props past 75 m (717 of them) were the app's plain stand-ins. The capture now takes the foliage
+layer's trees from each stop out to 500 m and the bake keeps those within `FAR_TREES_M` (450 m,
+the app's `drawM`: a tree further off would never be drawn) of the route: 793 more of the game's
+own trees as props (the 717, and 106 within 75 m of the road that stood more than 75 m from
+every stop and so were in no capture), and the other trees the layer draws there, at the far
+level as every captured tree is. The chunks past the near ones (centre more than 225 m
+off the route: 89 of them) hold only these trees, so their bark and leaves take at most two
+tints each (`MAX_COLOURS_FAR`; six elsewhere): a few parts a chunk. The pack went from 4.1 M to
+6.0 M triangles; the most drawn at once round the cab from 1.57 M to 1.94 M (by the Marina) and
+582 to 947 parts. scenery.json `farTreeChunks` names those chunks and `-farTrees NO` leaves
+them out (1.81 M and 803 parts then). The palms (42 in the survey) and the signal poles and signs beyond 75 m
+are not carried further: the palms come in the street layer's own cells at a far tier the
+capture does not take (`PALM_TIER_M`), and the signs would add parts for little seen.
 
 Standing props cost nothing more to draw: their triangles stay in their chunk's parts. The
 parts of a chunk that hold props (sign faces, bark, leaves, a signal's kit: materials that are
@@ -3117,11 +3145,11 @@ the pack from 1,464 materials to 749.
 (`--check` fails when they change); `scenery.fcm` is not committed. CI captures it on Linux and
 hands it to the Mac jobs; the Xcode pre-build step captures it when missing (it needs the repo's
 Playwright Chromium; without it the app runs without the scenery). The app draws a chunk while
-its square is within `drawM` (450 m) of the cab. The whole course is 4.16 M triangles in 75
-chunks (a capture takes about 20 minutes here and 28 on CI). The Node test prints the most
-drawn at once and where (1.57 M at route metre 4,300, by the Marina's grocery, and 1.53 M
-there in the race, whose street is clear of kerb cars; 582 parts) and holds it under 1.6 M
-triangles and 900 parts. Whether that keeps 90 Hz in both eyes is for the headset to say
+its square is within `drawM` (450 m) of the cab. The whole course is 5.96 M triangles in 185
+chunks, 89 of them far trees alone (a capture takes about 17 minutes here and 28 on CI). The
+Node test prints the most drawn at once and where (1.94 M at route metre 4,300, by the Marina's
+grocery, and 1.91 M there in the race, whose street is clear of kerb cars; 947 parts; 1.57 M
+and 582 before the far trees) and holds it under 2.0 M triangles and 1,000 parts. Whether that keeps 90 Hz in both eyes is for the headset to say
 (items 1 and 3 above); the kerb cars' far form past 170 m, as the game has it, and lighter
 stand-ins for the game's parked car models and litter bins would be the first things to make
 if it does not.
