@@ -171,6 +171,10 @@ struct HUDView: View {
             } else if let fare = model.hud.fare {
                 FareStatus(fare: fare, run: model.hud.fareRun?.panel)
             }
+            if let run = model.hud.playground?.run {
+                // (the game's playground run: its clock, lines, bar and Stop)
+                PlaygroundRunBox(run: run, colour: Color(hex: model.playgroundColours[run.kind] ?? "#f7c774")) { model.send(.playground(.later)) }
+            }
             // Bay FM's caption while the host is on air, as the game shows it (grid.js: the place, then the line)
             if let guide = model.hud.guide {
                 VStack(spacing: 2) {
@@ -386,6 +390,177 @@ struct LivelyFare: View {
     }
 }
 
+// The game's playground (waterfront/playground/index.js), in its words and colours: the card
+// rgba(15, 26, 29, .94) edged on top in the kind's colour, its kick in that colour, #d9e0dc its line,
+// #a9b6b3 its meta and best, #f8f1df its words; buttons edged #f7c774, the first filled #f7c774 with
+// #16272b, each with its key; the medals #f7c774 gold, #cfd8dc silver, #c98a4b bronze; NEW BEST
+// #16272b on #96f3d1; the count #f7c774; the run box rgba(15, 26, 29, .88) edged left in the kind's
+// colour, its clock #ff7a62 when urgent, its lines #e9dcc0.
+private let playgroundInk = Color(red: 15 / 255, green: 26 / 255, blue: 29 / 255)
+private let medalColour = ["gold": "#f7c774", "silver": "#cfd8dc", "bronze": "#c98a4b"]
+
+/// A button of the playground's card with its key (index.js: `Start` with its Y, `Not now` with its X).
+struct PlaygroundButton: View {
+    let words: String
+    let key: String
+    let go: Bool
+    let press: () -> Void
+    var body: some View {
+        Button(action: press) {
+            HStack(spacing: 8) {
+                Text(words).fontWeight(go ? .bold : .medium)
+                Text(key).font(.caption.monospaced().weight(.semibold)).padding(.horizontal, 4)
+                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(lineWidth: 1)).opacity(0.75)
+            }
+            .foregroundStyle(go ? Color(hex: "#16272b") : Color(hex: "#f8f1df"))
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(Capsule().fill(go ? Color(hex: "#f7c774") : playgroundInk.opacity(0.9)))
+            .overlay(Capsule().stroke(Color(hex: "#f7c774"), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .hoverEffect()
+    }
+}
+
+/// Over the bonnet: a thing to do's card (its kind, name, line, district, goal and best, Start and
+/// Not now) or a run's result (the score, the medal, the best, Retry and Drive on), the 3, 2, 1 and
+/// GO!, a passing line, and the arrow to the run's target with its words. Pinching a button presses
+/// the game's key for it.
+struct PlaygroundOverlay: View {
+    let text: PlaygroundText
+    let turn: Double?
+    let colour: Color
+    let press: (PlaygroundKey) -> Void
+
+    var body: some View {
+        VStack(spacing: 12) {
+            if let toast = text.toast {
+                Text(toast).font(.title3.weight(.semibold)).foregroundStyle(Color(hex: "#f8f1df"))
+                    .padding(.horizontal, 18).padding(.vertical, 8)
+                    .background(playgroundInk.opacity(0.88), in: RoundedRectangle(cornerRadius: 12))
+            }
+            if let count = text.count {
+                Text(count).font(.system(size: 120, weight: .black)).foregroundStyle(Color(hex: "#f7c774"))
+                    .shadow(color: .black.opacity(0.6), radius: 12, y: 6)
+                    .accessibilityAddTraits(.updatesFrequently)
+            } else if let target = text.run?.target, let turn {
+                VStack(spacing: 4) {
+                    Image(systemName: "location.north.fill").font(.system(size: 44)).foregroundStyle(Color(hex: "#f7c774"))
+                        .rotationEffect(.radians(turn)).shadow(color: .black.opacity(0.6), radius: 4, y: 3)
+                    Text(target.words).font(.callout).foregroundStyle(Color(hex: "#f8f1df"))
+                        .padding(.horizontal, 10).padding(.vertical, 2)
+                        .background(Capsule().fill(playgroundInk.opacity(0.8)))
+                }
+                .accessibilityElement(children: .combine)
+            }
+            if let card = text.card {
+                PlaygroundCard(card: card, result: text.isResult, colour: colour, press: press)
+            }
+        }
+    }
+}
+
+/// The card itself (index.js showIntro and end).
+struct PlaygroundCard: View {
+    let card: PlaygroundText.Card
+    let result: Bool
+    let colour: Color
+    let press: (PlaygroundKey) -> Void
+
+    var body: some View {
+        VStack(alignment: result ? .center : .leading, spacing: 6) {
+            Text(card.kick).font(.caption.weight(.bold)).textCase(.uppercase).tracking(2).foregroundStyle(colour)
+            if let score = card.score {
+                Text(score).font(.system(size: 54, weight: .heavy)).foregroundStyle(Color(hex: "#f8f1df"))
+                if let medal = card.medal {
+                    HStack(spacing: 8) {
+                        Circle().fill(Color(hex: medalColour[medal] ?? "#f7c774")).frame(width: 26, height: 26)
+                            .shadow(color: Color(hex: medalColour[medal] ?? "#f7c774"), radius: 9)
+                        Text(medal.capitalized).font(.title3.weight(.bold))
+                    }
+                } else if let none = card.noMedal {
+                    Text(none).foregroundStyle(Color(hex: "#d9e0dc"))
+                }
+                if card.newBest == true {
+                    Text("NEW BEST").font(.callout.weight(.heavy)).tracking(1).foregroundStyle(Color(hex: "#16272b"))
+                        .padding(.horizontal, 12).padding(.vertical, 3).background(Capsule().fill(Color(hex: "#96f3d1")))
+                }
+                if let detail = card.detail { Text(detail).foregroundStyle(Color(hex: "#d9e0dc")) }
+                if let best = card.best { Text(best).font(.footnote).foregroundStyle(Color(hex: "#a9b6b3")) }
+            } else if result {
+                // (a run without a score: "No score" and why)
+                if let title = card.title { Text(title).font(.system(size: 27, weight: .heavy)) }
+                if let detail = card.detail { Text(detail).foregroundStyle(Color(hex: "#d9e0dc")) }
+            } else {
+                if let title = card.title { Text(title).font(.system(size: 27, weight: .heavy)).foregroundStyle(Color(hex: "#f8f1df")) }
+                if let line = card.line { Text(line).foregroundStyle(Color(hex: "#d9e0dc")) }
+                HStack(spacing: 12) {
+                    if let district = card.district, !district.isEmpty { Text(district) }
+                    if let goal = card.goal { Text(goal) }
+                    if let best = card.best {
+                        HStack(spacing: 5) {
+                            if card.tried == true {
+                                Circle().fill(card.medal.flatMap { medalColour[$0] }.map { Color(hex: $0) } ?? .clear).frame(width: 11, height: 11)
+                                    .overlay(Circle().stroke(Color(hex: "#64706d"), lineWidth: card.medal == nil ? 1 : 0))
+                            }
+                            Text(best).foregroundStyle(card.tried == true ? Color(hex: "#f8f1df") : Color(hex: "#a9b6b3"))
+                        }
+                    }
+                }
+                .font(.footnote).foregroundStyle(Color(hex: "#a9b6b3"))
+            }
+            HStack(spacing: 8) {
+                if card.buttons.count > 0 { PlaygroundButton(words: card.buttons[0], key: "Y", go: true) { press(.start) } }
+                if card.buttons.count > 1 { PlaygroundButton(words: card.buttons[1], key: "X", go: false) { press(.later) } }
+            }
+            .padding(.top, 6)
+        }
+        .multilineTextAlignment(result ? .center : .leading)
+        .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 16)
+        .frame(width: 420, alignment: result ? .center : .leading)
+        .background(playgroundInk.opacity(0.94), in: RoundedRectangle(cornerRadius: 18))
+        .overlay(alignment: .top) { Rectangle().fill(colour).frame(height: 5) }
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .shadow(color: .black.opacity(0.55), radius: 25, y: 14)
+    }
+}
+
+/// The run box (index.js hud: #pg-run): the kind, the thing's name, the clock, its lines, the bar
+/// and Stop.
+struct PlaygroundRunBox: View {
+    let run: PlaygroundText.Run
+    let colour: Color
+    let stop: () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Rectangle().fill(colour).frame(width: 5)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(run.label).font(.caption2.weight(.bold)).textCase(.uppercase).tracking(1.5).foregroundStyle(colour)
+                Text(run.name).font(.headline).foregroundStyle(Color(hex: "#f8f1df"))
+                Text(run.clock).font(.system(size: 32, weight: .bold, design: .monospaced)).monospacedDigit()
+                    .foregroundStyle(run.urgent ? Color(hex: "#ff7a62") : Color(hex: "#f8f1df"))
+                if !run.lines.isEmpty {
+                    Text(run.lines.joined(separator: "\n")).font(.footnote).foregroundStyle(Color(hex: "#e9dcc0"))
+                }
+                GeometryReader { box in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.12))
+                        Capsule().fill(colour).frame(width: box.size.width * CGFloat(min(max(run.progress, 0), 100)) / 100)
+                    }
+                }
+                .frame(height: 4)
+                PlaygroundButton(words: run.stop, key: "X", go: false, press: stop).frame(width: 120).font(.footnote)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 11)
+        }
+        .frame(width: 300, alignment: .leading)
+        .background(playgroundInk.opacity(0.88))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .contain)
+    }
+}
+
 /// The NOS meter: one bar for each burst, filling as the meter does.
 struct NOSMeter: View {
     let pips: Int
@@ -429,12 +604,16 @@ struct RaceOverlay: View {
                     .font(.system(size: 54, weight: .bold, design: .rounded))
                     .padding(.horizontal, 30).padding(.vertical, 16)
                     .glassBackgroundEffect()
+            } else if race == nil, let ground = model.hud.playground, ground.card != nil || ground.count != nil || ground.toast != nil || ground.run?.target != nil {
+                // the game's playground: a thing to do's card or a run's result, the 3, 2, 1, a passing line, the arrow to the target
+                PlaygroundOverlay(text: ground, turn: model.hud.playgroundTurn, colour: Color(hex: model.playgroundColours[ground.card?.kind ?? ground.run?.kind ?? ""] ?? "#f7c774")) { model.send(.playground($0)) }
             } else if race == nil, let run = model.hud.fareRun {
                 // a shift's fare: the passenger's line, the tip, the rating, the next fare's tag
                 LivelyFare(run: run)
             }
         }
-        .frame(width: 720, height: 300)
+        // (tall enough for the playground's result card with its medal, best line and buttons)
+        .frame(width: 720, height: 380)
     }
 }
 

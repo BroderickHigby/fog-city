@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "d829c7b467efd0a9"
  },
- "sceneVersion": "b242c42f7f6d038d",
+ "sceneVersion": "fb28b1983626b19b",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -19117,6 +19117,45 @@
    "stand-in-rider": 760
   }
  },
+ "playground": {
+  "file": "playground.fcm",
+  "source": "waterfront/playground/view.js",
+  "kinds": [
+   "trial",
+   "trap"
+  ],
+  "pieces": [
+   "column",
+   "core",
+   "ring"
+  ],
+  "opacity": {
+   "column": 0.22,
+   "core": 0.55,
+   "ring": 0.8
+  },
+  "target": {
+   "column": 0.3,
+   "core": 0.7,
+   "ring": 0.9
+  },
+  "badges": {
+   "tt-ferry-pier39": "badge-tt-ferry-pier39",
+   "trap-embarcadero": "badge-trap-embarcadero",
+   "tt-pier39-ghirardelli": "badge-tt-pier39-ghirardelli"
+  },
+  "triangles": {
+   "column-trial": 40,
+   "core-trial": 20,
+   "ring-trial": 96,
+   "column-trap": 40,
+   "core-trap": 20,
+   "ring-trap": 96,
+   "target-column": 40,
+   "target-core": 20,
+   "target-ring": 96
+  }
+ },
  "streetcars": {
   "file": "streetcar.fcm",
   "source": "waterfront/streetcar/model.js",
@@ -22843,6 +22882,7 @@
   "audio/contact/grind-knock-3.wav": "2a486608f4cb7e7a4e97a42f354ce69e2f2db95c21158a21ddce7c12e3821639",
   "traffic-cone.fcm": "b39310176e55b24babbbaf522d01f65e88ecb523aa33fe05032d1427543aa621",
   "fare-marks.fcm": "fa5b7a89ee8ef7568f8d82640140c5a1e4af6bcfdb8a586ca817b2f594733825",
+  "playground.fcm": "3b193d172262b83ce446dc294a9636fa91794b7c20ae0395b5e990d1f503b069",
   "water-splash.fcm": "81bf27943ae651ed2df58cd0e58a747ea4fcefdad1aa1d0506f674e25e29b18d",
   "race-fx.fcm": "1c00ec75ce5e33ecd90caaec428c2df1b07ac981569acf8ab70b58f01d39cd74",
   "race-smoke-shapes.alpha": "ab998290200d5814548416c160f7bb353a148a01ed7b1a0268dab1d3ed200628",

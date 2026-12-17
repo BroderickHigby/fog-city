@@ -85,6 +85,8 @@ final class DriveSession {
     private var cones: [Int: Entity] = [:]
     /// A taxi shift's stop and chevrons (the game's markers.js shapes; the drive says where).
     private var fareMarks: FareMarks?
+    /// The playground's markers (playground/view.js): the things to do along the drive.
+    private var playgroundMarkers: PlaygroundMarkers?
     /// The tyres' marks on the road (the game's tire-trails.js, run by the drive core).
     private var tyreMarks: TyreMarksView?
     /// A race's own smoke, rubber, sparks and boost flames (the game's race/fx.js, run by the drive core), made at the first race.
@@ -580,6 +582,18 @@ final class DriveSession {
                     say("could not load the fare marks \(scene.file): \(error)")
                 }
             }
+            // The playground's markers: the game's own columns, rings and badges; the drive says where each stands and how it shows.
+            if let scene = manifest.playground, let listed = runner.sync({ $0.core.playgroundInfo() }), let info = listed {
+                do {
+                    let markers = try PlaygroundMarkers(scene: scene, info: info, dir: dir)
+                    world.addChild(markers.root)
+                    playgroundMarkers = markers
+                    model.playgroundColours = Dictionary(info.markers.map { ($0.kind, $0.colour) }, uniquingKeysWith: { a, _ in a })
+                    say("\(markers.count) things to do from the game's playground (\(info.markers.map(\.name).joined(separator: ", ")))")
+                } catch {
+                    say("could not load the playground's markers \(scene.file): \(error)")
+                }
+            }
             // The F line's streetcars: the game's PCC car; the drive runs the line and says where each car is.
             if let scene = manifest.streetcars, let listed = runner.sync({ $0.core.streetcars() }), let info = listed {
                 do {
@@ -1056,6 +1070,7 @@ final class DriveSession {
         airTaxis?.update(out.airTaxis)
         publicArt?.update(out.publicArt)
         fareMarks?.update(out.fareMark, style: runner.shift?.mark)
+        playgroundMarkers?.update(dt: dt, eye: e, shown: (out.hud ?? model.hud).playground?.view)
         streetcars?.update(out.streetcars, viewer: e)
         streetcars?.riders(out.streetcarRiders, poses: out.streetcars, viewer: e)
         cabRider?.update(out.frame, dt: running ? dt : 0, boarding: out.boarding)

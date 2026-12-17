@@ -51,6 +51,8 @@ final class AppModel {
     var ghostOn: Bool
     /// The colours of the ghost's line under the race's status (scene.json race.ghost.line), once the scene is read.
     var ghostLine: SceneManifest.Race.Ghost.Line?
+    /// The playground's kinds' colours (challenges.mjs KINDS, through the drive core's markers): its cards and run box wear them.
+    var playgroundColours: [String: String] = [:]
     /// The race's key map is on (from the count to the line): the panel shows Drift and NOS.
     var racing = false
     /// How the race ended, for the finish card.

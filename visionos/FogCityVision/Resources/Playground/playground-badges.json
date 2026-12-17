@@ -1,0 +1,102 @@
+{
+ "format": "fog-city-vision-playground-badges",
+ "formatVersion": 1,
+ "inputs": {
+  "waterfront/playground/view.js badgeTexture": "2ba7900decde27a1ad72a288f63638640b948021b5877930ad1b663e5fcd0466",
+  "waterfront/playground/challenges.mjs KINDS": "b1f1d635537c8fc62053c626551398a0fe62508e111984cf5b6b239b82484339",
+  "visionos/tools/capture-playground-badges.mjs": "ed76edfa06af6b60a0d0d36fbe0eaaee816cc99b621d963044a6fbe1337850a4",
+  "visionos/tools/playground-badges-entry.mjs": "db7fae301bde0ae2bbece545043bd49b26e24eae614eb36bac784a1288b9599f"
+ },
+ "images": {
+  "badge-tt-ferry-pier39.png": {
+   "sha256": "e75d40b4185529c5be1b2c80ebbcf06260dbc98960e38da6c4094306724c8e43",
+   "bytes": 20389,
+   "size": [
+    512,
+    160
+   ]
+  },
+  "badge-trap-embarcadero.png": {
+   "sha256": "7369ce8bae954fefd213bb355d7b718a8a63079e36f85ab429db79787346fb6c",
+   "bytes": 24444,
+   "size": [
+    512,
+    160
+   ]
+  },
+  "badge-tt-pier39-ghirardelli.png": {
+   "sha256": "7b1724acd5a49a4a20c55fc189afccc3b0949e1a375cb5e219790e95734499ac",
+   "bytes": 21472,
+   "size": [
+    512,
+    160
+   ]
+  }
+ },
+ "badges": {
+  "tt-ferry-pier39": {
+   "kind": "trial",
+   "name": "Ferry Building to Pier 39",
+   "file": "badge-tt-ferry-pier39.png"
+  },
+  "trap-embarcadero": {
+   "kind": "trap",
+   "name": "Embarcadero speed trap",
+   "file": "badge-trap-embarcadero.png"
+  },
+  "tt-pier39-ghirardelli": {
+   "kind": "trial",
+   "name": "Pier 39 to Ghirardelli",
+   "file": "badge-tt-pier39-ghirardelli.png"
+  }
+ },
+ "sprite": {
+  "centre": [
+   0.16,
+   0
+  ],
+  "up": 5,
+  "transparent": true,
+  "depthWrite": false,
+  "depthTest": true,
+  "sizeAttenuation": true,
+  "fog": false,
+  "renderOrder": 6,
+  "colorSpace": "srgb"
+ },
+ "probes": {
+  "tt-ferry-pier39": {
+   "disc": "#62b8ff",
+   "panel": "#0f1a1d",
+   "panelAlpha": 219,
+   "clearCorner": 0,
+   "clearTop": 1,
+   "name": 0.2071524064171123
+  },
+  "trap-embarcadero": {
+   "disc": "#f7c774",
+   "panel": "#0f1a1d",
+   "panelAlpha": 219,
+   "clearCorner": 0,
+   "clearTop": 1,
+   "name": 0.20648395721925134
+  },
+  "tt-pier39-ghirardelli": {
+   "disc": "#62b8ff",
+   "panel": "#0f1a1d",
+   "panelAlpha": 219,
+   "clearCorner": 0,
+   "clearTop": 1,
+   "name": 0.21330213903743314
+  }
+ },
+ "capturedWith": {
+  "browser": "chromium 158.0.8127.88",
+  "platform": "linux",
+  "fonts": {
+   "800 72px system-ui": true,
+   "700 38px system-ui": true,
+   "600 26px system-ui": true
+  }
+ }
+}

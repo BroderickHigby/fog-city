@@ -31,6 +31,7 @@ import { bakeFigures, readFigures, figureMeta, FIGURE_CLIPS } from './game-figur
 import { stepStride } from '../../waterfront/promenade/gait.mjs';
 import { clipFrame } from '../../assets/blender/runtime/humanoid-vat.ts';
 import { gameMarkers } from './game-markers.mjs';
+import { gamePlaygroundView } from './game-playground-view.mjs';
 import { gameRaceCells, bottlesNow, glowsNow } from './game-race-cells.mjs';
 import { MARK_STOP } from '../core/fare-session.mjs';
 import { DT } from '../../src/sim/contract.ts';
@@ -1125,10 +1126,100 @@ export function exportRaceCellsReference() {
   return { look, cells: cells.map((c) => ({ id: c.id, kind: c.type, x: c.x, y: core.ground(c.x, c.z), z: c.z, heading: c.heading, s: c.s })), script: S, frames, glow: cellGlowNumbers(look.glow) };
 }
 
+export const PLAYGROUND_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-playground.json', import.meta.url);
+/** The time the playground's best is stamped with in the reference (the app's clock, ms since 1970). */
+export const PLAYGROUND_WALL = Date.UTC(2026, 11, 17, 12);
+/**
+ * The markers moved by the game's own view (playground/view.js, made by game-playground-view.mjs for
+ * the drive's markers on the core's ground), a drawn frame of `dt` each, the eye `from` the trap's
+ * marker out along +x `by` m a frame and `up` m over its ground: everything shown, then hidden
+ * (`hidden`), one marker active with a target (`run`: the target `ahead` m past the eye), the
+ * columns quiet (`quiet`). Every `every`th frame is recorded.
+ */
+export const PLAYGROUND_MARKS_SCRIPT = Object.freeze({ dt: 1 / 90, frames: 240, every: 4, from: 2, by: 6, up: 1.5, hidden: [30, 50], run: [80, 160], ahead: 140, quiet: [180, 210] });
+
+/**
+ * The game's playground through the bridge, as the app drives it: the cab driven by hand (raw
+ * controls, a steering law toward the route, then toward the speed trap's marker, coming to rest on
+ * it) until the trap's card shows, Start (Y), the 3, 2, 1 with the brakes on, then flat out through
+ * the camera at Pier 7 to the result, and Drive on (X). Each tick's controls (rounded as the bridge
+ * was handed them), the keys pressed after a tick, the playground's text whenever it changed in more
+ * than its run clock and every 30 ticks, and the best kept (the 'store' events' text). And the
+ * markers' look as the game's own view draws them (PLAYGROUND_MARKS_SCRIPT).
+ */
+export function exportPlaygroundReference() {
+  const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
+  const bridge = createBridge(sliceText), core = bridge.core;
+  bridge.playgroundClock(PLAYGROUND_WALL);
+  const info = JSON.parse(bridge.playgroundInfo());
+  const trap = info.markers.find((m) => m.kind === 'trap');
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  const r4 = (v) => Math.round(v * 1e4) / 1e4;
+  const toward = (p, cruise, stop) => {
+    const f = core.frame(), d = Math.hypot(p.x - f.x, p.z - f.z);
+    const steer = Math.max(-1, Math.min(1, wrap(Math.atan2(p.x - f.x, -(p.z - f.z)) - f.heading) * 2.5));
+    const want = stop ? Math.min(cruise, Math.sqrt(Math.max(0, 6 * (d - 2)))) : cruise;
+    return [f.speed < want - 0.3 ? 0.6 : f.speed > want + 0.5 ? -0.5 : 0, steer];
+  };
+  const inputs = [], keys = [], texts = [], stores = [];
+  let last = null;
+  const look = () => {
+    const t = bridge.playgroundText();
+    const plain = JSON.parse(t);
+    if (plain?.run) plain.run = { ...plain.run, clock: null, progress: null, lines: null, target: plain.run.target && { ...plain.run.target, words: null, bearing: null } };
+    const key = JSON.stringify(plain);
+    if (key !== last || inputs.length % 30 === 0) texts.push({ tick: inputs.length, text: JSON.parse(t) });
+    last = key;
+  };
+  const tick = ([throttle, steer]) => {
+    const raw = [r4(throttle), r4(steer)];
+    inputs.push(raw);
+    bridge.tick(MODES.raw, raw[0], raw[1], 0, 0, 0, 0);
+    for (const e of JSON.parse(bridge.events())) if (e.type === 'store' && e.key === 'fog-city-playground.v1') stores.push({ tick: inputs.length, text: e.text });
+    look();
+  };
+  const press = (key) => { keys.push({ tick: inputs.length, key }); bridge.playgroundKey(key); look(); };
+  const phase = () => JSON.parse(bridge.playgroundText()).phase;
+  // to the trap's marker along the route, coming to rest on it, until its card shows
+  const at = core.route.nearest(trap.x, trap.z).s;
+  while (phase() !== 1) {
+    if (inputs.length > 60 * 120) throw new Error('no card at the trap');
+    const f = core.frame(), here = core.route.nearest(f.x, f.z).s, near = Math.hypot(trap.x - f.x, trap.z - f.z) < 40;
+    tick(toward(near ? trap : core.route.at(Math.min(here + 20, at)), near ? 6 : 10, near));
+  }
+  press('y');
+  // flat out through the camera, aiming past it on the line from the start (the brakes on in the count)
+  const start = core.frame(), gate = core.playgroundState().hud?.target ?? null;
+  const placed = { x: start.x, z: start.z };
+  let aim = null;
+  while (phase() !== 4) {
+    if (inputs.length > 60 * 200) throw new Error('no result at the trap');
+    const target = JSON.parse(bridge.playgroundText()).view.target ?? gate;
+    if (!aim && target) aim = { x: target.x + (target.x - placed.x) * 0.5, z: target.z + (target.z - placed.z) * 0.5 };
+    const [, steer] = toward(aim ?? core.route.at(core.route.nearest(start.x, start.z).s - 60), 45, false);
+    tick([phase() === 2 ? -1 : 1, steer]);
+  }
+  for (let i = 0; i < 30; i++) tick([-1, 0]);
+  press('x');
+  for (let i = 0; i < 30; i++) tick([0, 0]);
+  // the markers' look, as the game's own view draws it
+  const S = PLAYGROUND_MARKS_SCRIPT;
+  const game = gamePlaygroundView(info.markers, core.ground);
+  const marks = [];
+  for (let f = 0; f < S.frames; f++) {
+    const eye = { x: trap.x + S.from + S.by * f, y: trap.y + S.up, z: trap.z };
+    const within = ([a, b]) => f >= a && f < b;
+    const shown = { hidden: within(S.hidden), active: within(S.run) ? trap.id : null, targetAt: within(S.run) ? { x: eye.x + S.ahead, z: eye.z } : null, quiet: within(S.quiet) };
+    game.update(S.dt, eye, shown);
+    if (f % S.every === 0) marks.push({ frame: f, eye: [eye.x, eye.y, eye.z], shown: { ...shown, targetAt: shown.targetAt && [shown.targetAt.x, shown.targetAt.z] }, drawn: game.drawn() });
+  }
+  return { wall: PLAYGROUND_WALL, info, inputs, keys, texts, stores, ticks: inputs.length, final: core.playgroundState(), marksScript: S, marks };
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

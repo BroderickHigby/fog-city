@@ -1228,6 +1228,37 @@ Only rendering, head tracking, comfort and native input live in Swift.
   queue's first car turned right across it, took a 1.7 m/s knock ($2.99): the game's passing
   rule and the game's traffic. A booking costs a tick 18 to 29 ms without a JIT in Node (a tick is 5.5 ms
   there), once a ride.
+- **The playground's things to do.** The web game scatters 43 things to do round the city
+  (`waterfront/playground`: time trials, speed traps, photo hunts, drift zones, stunt jumps and
+  deliveries), each with a light column in its kind's colour, a ring on the road and a badge with
+  its letter and name; stop by one and its card comes up (its line, district, goal and the best
+  the device keeps), Y starts it from its own line with a 3, 2, 1, a run box counts its clock with
+  an arrow to its target, and the result card gives the score, a medal and the best, kept under
+  the game's own key (`fog-city-playground.v1`). The drive carries the three the cab can reach and
+  run on the slice (`core/playground.mjs` `heldChallenges`, as `index.js` resolves each, a trial's
+  course built on the slice's streets as the game builds it on the city's): the **Ferry Building
+  to Pier 39** time trial (2.3 km, par 2:21.0), the **Embarcadero speed trap** (through the
+  camera at Pier 7; gold is 72 mph) and **Pier 39 to Ghirardelli** (its course leaves the drive's
+  line by up to 105 m along Jefferson and Beach St; while it runs the slice's put-back measures
+  from the trial's own course, so the cab is not pulled back to the route). Left out: the Ferry
+  Building's and the Wharf's photo hunts (the forecourt's marker stands 48 m off the route, past
+  the free drive's 25 m roam; the crab sign is 317 m off), Beach St's drift ring (105 m off) and
+  the two deliveries (their drops are on the streets round). The core runs the game's own pure
+  modules (`challenges.mjs`, `runs.mjs`, `score.mjs`, `bests.mjs`) and mirrors `index.js`'s page
+  glue line for line: who may start (the player driving, no race, no fare in hand), the card's
+  reach (10 m, at 9 m/s or under), a card put away until the cab leaves the marker (25 m), the
+  count's clock from the page's frame times, a run stopped by a race or the guided drive, the
+  game's camera at the bonnet for a run's sample, and a best stamped with the device's clock.
+  The app draws the markers with the game's own shapes and paint (`playground/view.js`, made in
+  Node by `tools/game-playground-view.mjs`; `playground.fcm`), each badge the picture view.js's
+  own `badgeTexture` paints in Chromium (`tools/capture-playground-badges.mjs`, 3 PNGs), sized and
+  pulsed from the eye as view.js's `update` does (the kit's `PlaygroundMarks`, numbers from the
+  core's `PLAYGROUND_VIEW`), and the card, the count, the run box and the arrow over the bonnet and
+  on the dashboard in the game's words and colours. Its keys are the game's: Y, X and K on a
+  keyboard (the game's controller has none for it), and the card's buttons pinched. VoiceOver
+  hears the card, the count and each passing line. Not carried: the deliveries, the city map and
+  its waypoint, the small map's pins and the photo album; the columns glow additively in the game,
+  RealityKit blends them.
 - **Credits.** The launcher shows the map notice the web game's menu always shows ("Map data
   © OpenStreetMap contributors (ODbL)") and a Credits button. The list behind it is the game's
   own: `tools/credits.mjs` runs the menu's renderer (`waterfront/credits/render.mjs`) over the
@@ -1805,6 +1836,27 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     over one RGB colour picture and one grey opacity picture, as scene.json records. The drift
     guard pins the shader's lines, decalMesh's corners and attributes, main.js's call and the
     capture leaving the game's mesh out.
+  - the playground (`playground.spec-node.mjs`, 10 tests): the game's own page module
+    (`playground/index.js` `attachPlayground`, untouched, on a stand-in page over the game's whole
+    city, fed the core's car each tick and the camera where the core's playground looks) beside the
+    core: the three things to do stand where the page puts them (each trial's course on the
+    slice's streets is the city's, to the millimetre), and the speed trap, both time trials, a card
+    put away, rearmed, stopped, retried and driven on are the page's tick for tick: its state, the
+    card's words, the count, the run box, the arrow and its turn, the passing lines and the best
+    kept (the same record but the clock it is stamped with); the guided drive gets no card and a
+    race's grid hides the markers; the bundle through the bridge runs as the module does; the kit's
+    marker numbers (mirrored in JavaScript) size, raise and pulse every marker and the target as
+    view.js does frame by frame; and the scene's `playground.fcm` holds view.js's own column, core,
+    ring and target shapes in each kind's paint, see-through and unlit, with each badge quad standing
+    on the sprite's centre and wearing the captured picture byte for byte. The kit's
+    `PlaygroundTests` replay the speed trap in JavaScriptCore (`reference-playground.json`: the same
+    words on the same ticks, the same best), draw the markers as the game's own view does frame by
+    frame (`game-playground-view.mjs`: shown and hidden, badge sizes and heights, columns' widths,
+    the rings' pulse, the gold target), and check the loop's card, its spoken line and Not now. The
+    drift guard pins main.js's `attachPlayground` and bonnet camera, index.js's list, `eligible`,
+    `showIntro`, `begin`, `end`, keys, sample, run box, arrow and tick, every number of view.js the
+    core's `PLAYGROUND_VIEW` names, and the core's own look. `capture-playground-badges.mjs
+    --check` (Node CI job) fails when view.js's `badgeTexture` or the kinds change.
   - the buildings' facades (`facades.spec-node.mjs`): every one of the slice's 13,967 buildings,
     characterized by the game's own `characterizeBuildings`, wears one of the 22 looks the capture
     drew, and each look's representative is one of its own; each look's piece of wall is a whole
@@ -2764,6 +2816,19 @@ The cloud cannot measure or judge these:
     tower's ground piece meets its upper floors) looks cut, and whether the windows shimmer far
     off. Compare `-cityDrawM` frame costs with the old walls if the frame time moved (116 pictures,
     9.4 MB on disk; about 65 MB of textures with mips, tangents on every wall).
+37. **The playground** has never been seen on the headset. On the free drive with a controller or
+    the keyboard (not the guided drive), the Embarcadero speed trap's yellow column and ring stand
+    386 m up the Embarcadero from the start, 20 m off the drive's line, its badge ("S",
+    "Embarcadero sp…", SPEED TRAP) over
+    it; say whether the badge (5 m high and 16 m wide up close, as the game sizes it for a screen)
+    is too big seen from the seat, whether the columns read through the windscreen, and whether
+    the rings pulse. Stop within 10 m: the card should come up over the bonnet; pinch Start (or Y)
+    and the cab is put on the trap's line, standing, with the screen's dip; the 3, 2, 1, GO! show;
+    the gold column stands at Pier 7's camera and the arrow on the dashboard turns to it; flat out
+    through it the result card gives the mph, a medal and "Your first run here". Say whether the
+    card's buttons are easy to pinch 2 m ahead, and whether Retry, Drive on and Stop do what they
+    say. Try the Ferry Building to Pier 39 trial (its blue column 34 m from the start, on the
+    forecourt 24 m off the line).
 
 ## Street scenery from the running game
 

@@ -29,9 +29,11 @@ public enum DrivePlan: Equatable {
 /// drive that is running (the app went out of sight); `fare` is a shift's fare button (the web
 /// game's: it asks for a ride, or gives the one in hand up) and `askFare` its E key and its
 /// controller's X (they only ask). `horn` is a press of the horn (HornKey): the street turns to look.
+/// `playground` is a key of the game's playground (its Y, X and K, and its card's buttons).
 public enum DriveCommand: Equatable {
     case recenter, recover, restart, togglePause, resume, pause, fare, askFare, horn
     case start(DrivePlan)
+    case playground(PlaygroundKey)
 }
 
 /// The race's part of the dashboard, in the web game's own words (DriveCore.raceText and the race's events).
@@ -110,6 +112,13 @@ public struct DriveHUD: Equatable {
     /// The game's fare run round a shift: its fare panel while the run is on, and the passenger's
     /// line, the tip, the rating and the next fare's tag while each shows; nil with none of them.
     public var fareRun: FareRunText?
+    /// The game's playground: its card, the 3, 2, 1, the run box, a passing line and how its markers
+    /// show; nil from a core without one.
+    public var playground: PlaygroundText?
+    /// The playground's arrow on the dashboard (index.js's #pg-arrow, turned by the target's bearing
+    /// less the way the camera looks): here the target's bearing less the cab's heading, rad, + to
+    /// the right; nil with no target.
+    public var playgroundTurn: Double?
     public init() {}
 }
 
@@ -417,6 +426,10 @@ public final class DriveLoop {
     public var wallClock: () -> Double = { Date().timeIntervalSince1970 * 1000 }
     /// The fare's mark after the last tick.
     private var fareMark: FareMark?
+    /// The core has the game's playground (its things to do along the drive).
+    private let hasPlayground: Bool
+    /// What VoiceOver last heard of the playground: the card (by its phase and thing), the count, the passing line.
+    private var saidPlayground: (card: String?, count: String?, toast: String?) = (nil, nil, nil)
 
     /// A dashboard line as it is spoken: the game's " · " between its parts becomes a pause.
     public static func speech(_ line: String) -> String { line.replacingOccurrences(of: " · ", with: ", ") }
@@ -448,6 +461,7 @@ public final class DriveLoop {
         core.keep(kept)
         hasStreetcars = (core.info.streetcars ?? 0) > 0
         hasFans = core.fans > 0
+        hasPlayground = core.playgroundInfo() != nil
         pose = core.pose(alpha: 1, dt: 1.0 / 90)
         seeTraffic()
         if plan.isRace || plan.isShift {
@@ -482,6 +496,7 @@ public final class DriveLoop {
         awaitingPay = false
         saidFare = nil
         saidRun = (nil, nil, nil)
+        saidPlayground = (nil, nil, nil)
         if plan == .shift {
             do {
                 try core.startShift(kept: kept, wall: wallClock())
@@ -606,6 +621,7 @@ public final class DriveLoop {
         var askedRecover = false
         var all = commands
         var fareAsked = false
+        var playgroundAsked = false
         var marks: [[Double]] = []
         var raceFx: [RaceFx] = []
         if autodrive, phase == .finished, let at = finishedAt, time - at > 1 { all.append(.restart) }
@@ -644,8 +660,17 @@ public final class DriveLoop {
                 guard phase == .driving, core.shift != nil else { break }
                 if command == .fare, core.frame.fareInHand { core.cancelFare() } else { core.requestFare(assisted: inputs.mode == .assisted) }
                 fareAsked = true
+            case let .playground(key):
+                // (index.js's keydown: Y, X and K, whatever the card; a jump, a trial or a trap put the
+                // cab on its own line, standing, as the game's act.place does: a 'recover' event)
+                guard phase == .driving, hasPlayground else { break }
+                core.playgroundClock(wallClock())
+                core.playgroundKey(key)
+                playgroundAsked = true
             }
         }
+        // (a best the playground keeps in these ticks is stamped with the device's clock, as the game's with Date.now())
+        if hasPlayground, phase == .driving { core.playgroundClock(wallClock()) }
 
         // The control in use, for the NOS hint's wording.
         if !inputs.keys.isEmpty { usedDevice = .keys } else if inputs.pad?.isActive == true { usedDevice = .pad } else if inputs.touch != TouchState() { usedDevice = .touch }
@@ -776,7 +801,7 @@ public final class DriveLoop {
         if let radio { radioCaption = radio.caption }
         var hud: DriveHUD?
         hudClock += dt
-        if hudClock > 0.1 || radio != nil || restarted || fareAsked || phase != before || hold != heldBefore || events.contains(where: { DriveLoop.prompt.contains($0.type) || $0.type == "fare" || $0.type == "run" }) {
+        if hudClock > 0.1 || radio != nil || restarted || fareAsked || playgroundAsked || phase != before || hold != heldBefore || events.contains(where: { DriveLoop.prompt.contains($0.type) || $0.type == "fare" || $0.type == "run" }) {
             hudClock = 0
             let fresh = makeHUD(frame)
             hud = fresh
@@ -825,6 +850,13 @@ public final class DriveLoop {
             if let tip = run?.tip, tip != saidRun.tip { spoken.append(DriveLoop.speech(FareRunText.speech(tip: tip))) }
             if let rating = run?.rating, rating != saidRun.rating { spoken.append(DriveLoop.speech(FareRunText.speech(rating: rating))) }
             saidRun = (run?.caption, run?.tip, run?.rating)
+            // (the playground's card when it shows, the count's 3, 2, 1 and GO!, and a passing line)
+            let ground = fresh.playground
+            let card = ground?.card.map { "\(ground?.phase ?? 0):\(ground?.id ?? ""):\($0.kick)" }
+            if let c = ground?.card, card != saidPlayground.card { spoken.append(DriveLoop.speech(PlaygroundText.speech(card: c))) }
+            if let count = ground?.count, count != saidPlayground.count { spoken.append(count) }
+            if let toast = ground?.toast, toast != saidPlayground.toast { spoken.append(DriveLoop.speech(toast)) }
+            saidPlayground = (card, ground?.count, ground?.toast)
             if phase == .finished, before != .finished, let summary = shiftSummary {
                 if let card = summary.run { spoken.append(DriveLoop.speech("\(card.title) · \(card.best) · \(card.line)")) }
                 spoken.append(DriveLoop.speech("\(summary.line) · \(summary.label) \(summary.total)"))
@@ -933,6 +965,13 @@ public final class DriveLoop {
         }
         if core.shift != nil, let text = core.fareText() { hud.fare = FareHUD(text) }
         if core.shift != nil, let run = core.fareRunText(), !run.isEmpty { hud.fareRun = run }
+        if hasPlayground {
+            hud.playground = core.playgroundText()
+            if let bearing = hud.playground?.run?.target?.bearing {
+                let turn = bearing - frame[.heading]
+                hud.playgroundTurn = atan2(sin(turn), cos(turn))
+            }
+        }
         return hud
     }
 }

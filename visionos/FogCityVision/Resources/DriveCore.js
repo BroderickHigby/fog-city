@@ -3659,6 +3659,111 @@ var FogCityDriveCore = (function(exports) {
 	Object.freeze(["c19781000"]);
 	//#endregion
 	//#region waterfront/route.mjs
+	var stops$1 = [
+		["n24550000", "Ferry Building"],
+		["n25475000", "North piers"],
+		["n26759000", "Fort Mason"],
+		["n27014000", "Marina Green"],
+		["n27027000", "Presidio · Marina Gate"]
+	];
+	var preferred = /* @__PURE__ */ new Set([
+		"The Embarcadero",
+		"Beach St",
+		"North Point St",
+		"Bay St",
+		"Laguna St",
+		"Buchanan St",
+		"Marina Blvd",
+		"Mason St"
+	]);
+	function connect(adjacency, start, end) {
+		const previous = /* @__PURE__ */ new Map(), best = /* @__PURE__ */ new Map([[start, 0]]), open = /* @__PURE__ */ new Set([start]);
+		while (open.size) {
+			let id;
+			for (const candidate of open) if (id === void 0 || best.get(candidate) < best.get(id)) id = candidate;
+			if (id === end) break;
+			open.delete(id);
+			for (const step of adjacency.get(id) ?? []) {
+				const cost = best.get(id) + step.cost;
+				if (cost >= (best.get(step.to) ?? Infinity)) continue;
+				best.set(step.to, cost);
+				previous.set(step.to, {
+					from: id,
+					step
+				});
+				open.add(step.to);
+			}
+		}
+		const steps = [];
+		for (let node = end; node !== start;) {
+			const hop = previous.get(node);
+			if (!hop) throw Error("Disconnected waterfront route at " + node);
+			steps.unshift(hop.step);
+			node = hop.from;
+		}
+		return steps;
+	}
+	function buildItinerary(roads, waypoints = stops$1, bounds = [
+		-6200,
+		450,
+		-1750,
+		420
+	]) {
+		const adjacency = /* @__PURE__ */ new Map();
+		const [minX, maxX, minZ, maxZ] = bounds;
+		for (const edge of roads.edges) {
+			if (!edge.name || [
+				"stairs",
+				"path",
+				"freeway",
+				"ramp"
+			].includes(edge.kind)) continue;
+			if (!edge.points.some(([x, z]) => x > minX && x < maxX && z > minZ && z < maxZ)) continue;
+			const points = edge.points, length = points.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - points[i][0], p[1] - points[i][1]), 0);
+			if (length < 1) continue;
+			const cost = length * (preferred.has(edge.name) ? 1 : 2.6);
+			const add = (from, to, reverse) => {
+				if (!adjacency.has(from)) adjacency.set(from, []);
+				adjacency.get(from).push({
+					edge,
+					to,
+					reverse,
+					cost
+				});
+			};
+			add(edge.a, edge.b, false);
+			if (!edge.oneway) add(edge.b, edge.a, true);
+		}
+		const edges = [], districts = [{
+			s: 0,
+			name: waypoints[0][1]
+		}];
+		let length = 0;
+		for (let i = 1; i < waypoints.length; i++) {
+			const hops = connect(adjacency, waypoints[i - 1][0], waypoints[i][0]);
+			for (const { edge, reverse } of hops) {
+				const points = reverse ? edge.points.slice().reverse() : edge.points;
+				edges.push({
+					id: edge.id,
+					name: edge.name,
+					points,
+					width: edge.widthM,
+					lanes: edge.lanes,
+					oneway: edge.oneway
+				});
+				for (let j = 1; j < points.length; j++) length += Math.hypot(points[j][0] - points[j - 1][0], points[j][1] - points[j - 1][1]);
+			}
+			districts.push({
+				s: length,
+				name: waypoints[i][1]
+			});
+		}
+		return {
+			edges,
+			districts,
+			attribution: roads.attribution
+		};
+	}
 	function makeRoute(itinerary) {
 		const xs = [], zs = [], streets = [];
 		let length = 0;
@@ -7989,7 +8094,7 @@ var FogCityDriveCore = (function(exports) {
 	/** Compass bearing (radians clockwise from north) of a direction (dx, dz). */
 	var bearing = (dx, dz) => Math.atan2(dx, -dz);
 	/** A frame from an origin and a unit +s axis; +t is 90 degrees to the left of +s. */
-	function frame$1(origin, axis) {
+	function frame$2(origin, axis) {
 		const [ex, ez] = axis, len = Math.hypot(ex, ez);
 		const e = [ex / len, ez / len], n = [e[1], -e[0]];
 		return {
@@ -8194,7 +8299,7 @@ var FogCityDriveCore = (function(exports) {
 		bays: 19,
 		replaces: ["201006.0001208"]
 	});
-	frame$1([-3490.96, -1012.85], [.98679, -.16186]);
+	frame$2([-3490.96, -1012.85], [.98679, -.16186]);
 	Object.freeze({
 		id: "marina-grocery",
 		address: "15 Marina Blvd",
@@ -8364,7 +8469,7 @@ var FogCityDriveCore = (function(exports) {
 		/** Seeded share of stalls with a parked car (the photo's daytime count). */
 		occupancy: .62
 	});
-	frame$1([-3474.14, -648.27], [27.53, -4.7]);
+	frame$2([-3474.14, -648.27], [27.53, -4.7]);
 	Object.freeze({
 		id: "moscone-clubhouse",
 		replaces: ["201006.0003101"],
@@ -16011,7 +16116,7 @@ var FogCityDriveCore = (function(exports) {
 	};
 	/** Recorded sets that are electric (they follow the motor, not an engine). None yet: no free recording was good enough. */
 	var ELECTRIC_SETS = /* @__PURE__ */ new Set();
-	var STORE_KEY$1 = "fogcity.engine";
+	var STORE_KEY$2 = "fogcity.engine";
 	/**
 	* The engine sound asked for: `?engine=<name>` in the address (kept for the session), else the
 	* one kept earlier this session, else null (each car's default). `?engine=default` forgets it.
@@ -16020,14 +16125,14 @@ var FogCityDriveCore = (function(exports) {
 		const asked = new URLSearchParams(search).get("engine");
 		try {
 			if (asked === "default") {
-				store?.removeItem(STORE_KEY$1);
+				store?.removeItem(STORE_KEY$2);
 				return null;
 			}
 			if (asked) {
-				store?.setItem(STORE_KEY$1, asked);
+				store?.setItem(STORE_KEY$2, asked);
 				return asked;
 			}
-			return store?.getItem(STORE_KEY$1) ?? null;
+			return store?.getItem(STORE_KEY$2) ?? null;
 		} catch {
 			return asked && asked !== "default" ? asked : null;
 		}
@@ -21756,11 +21861,11 @@ var FogCityDriveCore = (function(exports) {
 			else w.heading = bearing;
 		}
 	}
-	var wrap$8 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var wrap$9 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	/** Turn on the spot toward a bearing at a person's pace (no snapping round). */
 	function turnToward$1(w, target, rate = 3.2) {
-		const d = wrap$8(target - w.heading), m = rate * DT;
-		w.heading = wrap$8(w.heading + Math.max(-m, Math.min(m, d)));
+		const d = wrap$9(target - w.heading), m = rate * DT;
+		w.heading = wrap$9(w.heading + Math.max(-m, Math.min(m, d)));
 	}
 	/** Where a person not walking looks: the stall, the view, or back the way they came when turning. */
 	function standingLook(w, track) {
@@ -22207,7 +22312,7 @@ var FogCityDriveCore = (function(exports) {
 				framePoint$1(track.frame, w.s, w.u, tmp);
 				const towardPath = Math.atan2(w.dir * tmp.tx, -w.dir * tmp.tz);
 				turnToward$1(w, towardPath, 2.8);
-				if (Math.abs(wrap$8(towardPath - w.heading)) < .06 && (w.leader < 0 || state.people[w.leader].mode !== "depart")) w.mode = "walk";
+				if (Math.abs(wrap$9(towardPath - w.heading)) < .06 && (w.leader < 0 || state.people[w.leader].mode !== "depart")) w.mode = "walk";
 				break;
 			}
 			case "stand": {
@@ -22597,7 +22702,7 @@ var FogCityDriveCore = (function(exports) {
 					const toRail = Math.hypot(stance.x - p.x, stance.z - p.z);
 					const travel = Math.atan2(waypoint.x - p.x, p.z - waypoint.z);
 					const turn = Math.max(0, Math.min(1, (.65 - toRail) / .58));
-					facing = travel + wrap$8(entryHeading - travel) * turn;
+					facing = travel + wrap$9(entryHeading - travel) * turn;
 					pace = Math.min(pace, .32 + 1.8 * toRail);
 				}
 				const d = walkTo(waypoint.x, waypoint.z, pace, facing, state.lively ? LIVELY.accel : ACCEL$1);
@@ -22607,7 +22712,7 @@ var FogCityDriveCore = (function(exports) {
 					break;
 				}
 				if (p.approachPath.length <= 1 && d < .05 && speed < .55) {
-					if (state.convertible && Math.abs(wrap$8(entryHeading - p.heading)) > .08) break;
+					if (state.convertible && Math.abs(wrap$9(entryHeading - p.heading)) > .08) break;
 					p.x = stance.x;
 					p.z = stance.z;
 					p.v = 0;
@@ -24941,6 +25046,10 @@ var FogCityDriveCore = (function(exports) {
 		jump: 60,
 		wrongWay: 60
 	});
+	/** The district metre the finish gate stands at, read from the route itself when it has one. */
+	function finishMetre(route) {
+		return route?.districts?.find((d) => d.name === "Marina Green")?.s ?? COURSE.finish;
+	}
 	function createProgress(start = COURSE.start) {
 		return {
 			s: start,
@@ -27116,11 +27225,11 @@ var FogCityDriveCore = (function(exports) {
 		[-122.45046006846385, 37.806194946506295]
 	]);
 	Object.freeze([-122.45072647848204, 37.80600920847158]);
-	var local = ([lon, lat]) => [r2((lon + 122.3937) * 88075.7734), r2(-(lat - 37.7955) * 110992.5853)];
+	var local$1 = ([lon, lat]) => [r2((lon + 122.3937) * 88075.7734), r2(-(lat - 37.7955) * 110992.5853)];
 	/** East Crissy Trail (NPS 16141), project frame, gate end first. */
-	var EAST_CRISSY_TRAIL = Object.freeze(NPS_EAST_CRISSY.map(local));
+	var EAST_CRISSY_TRAIL = Object.freeze(NPS_EAST_CRISSY.map(local$1));
 	Object.freeze({
-		bayTrail: NPS_BAY_TRAIL.map(local),
+		bayTrail: NPS_BAY_TRAIL.map(local$1),
 		eastCrissy: EAST_CRISSY_TRAIL
 	});
 	Object.freeze({
@@ -28193,7 +28302,7 @@ var FogCityDriveCore = (function(exports) {
 	Number.isFinite;
 	var dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 	/** Unit direction a->b and its left normal (the bay side for south-going lines). */
-	function frame(a, b) {
+	function frame$1(a, b) {
 		const L = dist(a, b) || 1, dx = (b[0] - a[0]) / L, dz = (b[1] - a[1]) / L;
 		return {
 			L,
@@ -29658,7 +29767,7 @@ var FogCityDriveCore = (function(exports) {
 	var PASS_S = 1.9;
 	var ALIGHT_GAP = .95;
 	var clamp$13 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-	var wrap$7 = (a) => {
+	var wrap$8 = (a) => {
 		a %= 2 * Math.PI;
 		return a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a;
 	};
@@ -29886,7 +29995,7 @@ var FogCityDriveCore = (function(exports) {
 		return Math.acos(clamp$13(cos, -1, 1)) > SIGHT_BEHIND;
 	}
 	function turnToward(r, phi, rate) {
-		r.phi = wrap$7(r.phi + clamp$13(wrap$7(phi - r.phi), -rate * DT, rate * DT));
+		r.phi = wrap$8(r.phi + clamp$13(wrap$8(phi - r.phi), -rate * DT, rate * DT));
 	}
 	/**
 	* Walk toward (ta, td) in the frame; true on arrival. A walker gives way to anyone standing
@@ -29903,7 +30012,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		const dir = Math.atan2(dd, da);
 		turnToward(r, dir, TURN_WALK);
-		const along = Math.max(0, Math.cos(wrap$7(dir - r.phi)));
+		const along = Math.max(0, Math.cos(wrap$8(dir - r.phi)));
 		let want = Math.min(speed, Math.sqrt(2 * ACCEL * dist) + .05) * (.25 + .75 * along);
 		let block = null;
 		const ua = da / dist, ud = dd / dist;
@@ -30288,7 +30397,7 @@ var FogCityDriveCore = (function(exports) {
 				const p = model.plats[r.plat], w = al.frameWorld(r.a, r.d), inset = insetOf(p, r.d);
 				x = w.x;
 				z = w.z;
-				heading = wrap$7(headingOf(w.tx, w.tz) + r.phi);
+				heading = wrap$8(headingOf(w.tx, w.tz) + r.phi);
 				const lo = Math.min(p.band[0], p.edge) + .01, hi = Math.max(p.band[1], p.edge) - .01, top = model.platformY(p, r.a, clamp$13(r.d, lo, hi));
 				if (inset > -.45) {
 					const rail = al.railTop(r.a, p.track), f = clamp$13((inset + .45) / 1, 0, 1), k = f * f * (3 - 2 * f);
@@ -31413,7 +31522,7 @@ var FogCityDriveCore = (function(exports) {
 		return (x, z) => pier19ArchFloor(x, z, terrainGround) ?? pier19Floor(x, z, terrainGround) ?? gableFloor(x, z, terrainGround) ?? pier17Floor(x, z, terrainGround) ?? northApronFloor(x, z, terrainGround) ?? gateFloor(x, z, terrainGround) ?? pierFifteenFloor(x, z) ?? northFloor(x, z);
 	}
 	function boardingSurface(id, a, b, width) {
-		const { dx, dz, nx, nz, L } = frame(a, b);
+		const { dx, dz, nx, nz, L } = frame$1(a, b);
 		const half = width / 2;
 		const corner = ([x, z], side) => [x + side * nx * half, z + side * nz * half];
 		return {
@@ -31546,10 +31655,10 @@ var FogCityDriveCore = (function(exports) {
 		[-1461.1, -1428.9],
 		[-1470.1, -1430.06]
 	];
-	var [landing, lowEnd] = ramp$2;
-	var dx = lowEnd[0] - landing[0];
-	var dz = lowEnd[1] - landing[1];
-	var rampLift = (x, z) => lerp$1(.864, .18, clamp$9(((x - landing[0]) * dx + (z - landing[1]) * dz) / (dx * dx + dz * dz), 0, 1));
+	var [landing$1, lowEnd] = ramp$2;
+	var dx = lowEnd[0] - landing$1[0];
+	var dz = lowEnd[1] - landing$1[1];
+	var rampLift = (x, z) => lerp$1(.864, .18, clamp$9(((x - landing$1[0]) * dx + (z - landing$1[1]) * dz) / (dx * dx + dz * dz), 0, 1));
 	var platforms = [...grounds_default.stops.map((stop) => ({
 		...stop,
 		lift: () => stop.height
@@ -58428,7 +58537,7 @@ var FogCityDriveCore = (function(exports) {
 	var QUEUE_GAP = .62;
 	var PAUSE_AT_DOOR = .35;
 	var GET_UP = .35;
-	var wrap$6 = (a) => {
+	var wrap$7 = (a) => {
 		a %= 2 * Math.PI;
 		return a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a;
 	};
@@ -58491,8 +58600,8 @@ var FogCityDriveCore = (function(exports) {
 				r.moving = false;
 				return true;
 			}
-			const turn = wrap$6(yawToward(dx, dz) - r.yaw);
-			r.yaw = wrap$6(r.yaw + Math.max(-4.5 * dt, Math.min(TURN$1 * dt, turn)));
+			const turn = wrap$7(yawToward(dx, dz) - r.yaw);
+			r.yaw = wrap$7(r.yaw + Math.max(-4.5 * dt, Math.min(TURN$1 * dt, turn)));
 			const step = Math.min(dist, WALK * dt * (.3 + .7 * Math.max(0, Math.cos(turn))));
 			r.x += dx / dist * step;
 			r.z += dz / dist * step;
@@ -59136,7 +59245,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/race/autopilot.mjs
-	var wrap$5 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var wrap$6 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	var clamp$7 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	var AUTOPILOT = Object.freeze({
 		grip: .78,
@@ -59153,7 +59262,7 @@ var FogCityDriveCore = (function(exports) {
 		boostSpeed: 18
 	});
 	/** The turn of the route between s+a and s+b (rad, signed). */
-	var turnBetween = (route, a, b) => wrap$5(route.at(b).heading - route.at(a).heading);
+	var turnBetween = (route, a, b) => wrap$6(route.at(b).heading - route.at(a).heading);
 	/**
 	* One tick. ctx: { lateral (the car's lateral limit, m/s^2), cruise (top speed wanted), lane
 	* (offset, or null for the route's lane), drift (use it), boost (use it), pips (boost pips
@@ -59185,7 +59294,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		const look = clamp$7(lookMin + AUTOPILOT.lookPerMps * v, lookMin, AUTOPILOT.lookMax);
 		const target = route.at(s + look, lane ?? route.lane(s + look));
-		let steer = clamp$7(wrap$5(Math.atan2(target.x - car.x, -(target.z - car.z)) - chi) * (1.6 + .09 * v) - (drifting ? 0 : (car.yawRate ?? 0) * .22), -1, 1);
+		let steer = clamp$7(wrap$6(Math.atan2(target.x - car.x, -(target.z - car.z)) - chi) * (1.6 + .09 * v) - (drifting ? 0 : (car.yawRate ?? 0) * .22), -1, 1);
 		if (wantDrift && !drifting) steer = cornerSide * Math.max(.7, Math.abs(steer));
 		const over = v - limit;
 		const throttle = over > 0 ? 0 : clamp$7(-over * .8, 0, 1);
@@ -59583,20 +59692,20 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/race/drift.mjs
-	var DEG = Math.PI / 180;
+	var DEG$1 = Math.PI / 180;
 	var DRIFT = Object.freeze({
 		minSpeed: 14,
 		minSteer: .5,
 		endSpeed: 10,
-		slip: 28 * DEG,
-		slipIn: 40 * DEG,
-		slipOut: 18 * DEG,
+		slip: 28 * DEG$1,
+		slipIn: 40 * DEG$1,
+		slipOut: 18 * DEG$1,
 		lineIn: 1.3,
 		lineOut: .7,
 		brakeEnd: .3,
 		brakeOn: .5,
-		wallSin: Math.sin(20 * DEG),
-		exitSlip: 5 * DEG,
+		wallSin: Math.sin(20 * DEG$1),
+		exitSlip: 5 * DEG$1,
 		exitMost: .45,
 		linkWindow: .6,
 		levels: Object.freeze([
@@ -59677,9 +59786,9 @@ var FogCityDriveCore = (function(exports) {
 		lineOut: 0,
 		lineIn: 1.1,
 		line: .3,
-		slip: 30 * DEG,
-		slipIn: 36 * DEG,
-		slipOut: 25 * DEG
+		slip: 30 * DEG$1,
+		slipIn: 36 * DEG$1,
+		slipOut: 25 * DEG$1
 	});
 	/** Slip target and path share for a steer value, seen from the drift's side (+1 in, -1 out); `stunt`: the trailer's stunt tune. */
 	function driftHold(steerIn, stunt = null) {
@@ -60015,7 +60124,7 @@ var FogCityDriveCore = (function(exports) {
 		/** Not again for this long (s) after one ends. */
 		again: 4
 	});
-	var wrap$4 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var wrap$5 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	var clamp$6 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	/**
 	* Did he run on past a corner? ctx: { route, near (route.nearest of his car), car, v (his speed),
@@ -60025,14 +60134,14 @@ var FogCityDriveCore = (function(exports) {
 		const M = MISSED_TURN;
 		if (near.dist < halfRoad + M.past || v > M.most) return null;
 		const before = route.at(Math.max(0, near.s - M.span)).heading, after = route.at(near.s + M.span).heading;
-		const turn = wrap$4(after - before);
+		const turn = wrap$5(after - before);
 		if (Math.abs(turn) < M.turn) return null;
 		if (near.d * Math.sign(turn) > halfRoad) return null;
 		const p = route.at(near.s), fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
 		const ux = (car.x - p.x) / near.dist, uz = (car.z - p.z) / near.dist;
 		if (fx * ux + fz * uz < M.away || car.speed < -.5) return null;
-		if (Math.abs(wrap$4(car.heading - before)) > M.along) return null;
-		if (Math.abs(wrap$4(car.heading - after)) < M.notTurned) return null;
+		if (Math.abs(wrap$5(car.heading - before)) > M.along) return null;
+		if (Math.abs(wrap$5(car.heading - after)) < M.notTurned) return null;
 		return near.s;
 	}
 	/**
@@ -60103,7 +60212,7 @@ var FogCityDriveCore = (function(exports) {
 		};
 		const q = route.at(Math.max(0, m.s - M.aimBack), lane);
 		const rear = car.heading + Math.PI;
-		const err = wrap$4(Math.atan2(q.x - car.x, -(q.z - car.z)) - rear);
+		const err = wrap$5(Math.atan2(q.x - car.x, -(q.z - car.z)) - rear);
 		return {
 			miss: m,
 			input: {
@@ -60324,7 +60433,7 @@ var FogCityDriveCore = (function(exports) {
 			return ((t ^ t >>> 14) >>> 0) / 4294967296;
 		};
 	}
-	var wrap$3 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var wrap$4 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	var clamp$5 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	/**
 	* Dax on the grid at route metre `s`, offset `offset`, at rest. `ground(x, z)`: the road height;
@@ -60541,7 +60650,7 @@ var FogCityDriveCore = (function(exports) {
 		return Infinity;
 	}
 	/** The turn of the route from s+a to s+b (rad, + right). */
-	var turnOf = (route, s, a, b) => wrap$3(route.at(s + b).heading - route.at(s + a).heading);
+	var turnOf = (route, s, a, b) => wrap$4(route.at(s + b).heading - route.at(s + a).heading);
 	/** Has the course turned a corner (over 0.45 rad in 40 m) between route metres a and b? (a cover is once a straight) */
 	function cornerSince(route, a, b) {
 		if (!Number.isFinite(a)) return true;
@@ -60625,7 +60734,7 @@ var FogCityDriveCore = (function(exports) {
 		const margin = P && rel !== null && Math.abs(rel) < 2 * CAR.halfLength + 1 && Math.abs(turnOf(route, near.s, 0, 60)) > .4 ? W.tight : W.clear;
 		const length = Math.max(W.ahead, v * v / (2 * DAX_DRIVE.stopBrake) + W.extra);
 		const c = d.car, going = v > 3 ? Math.atan2(Math.sin(c.heading) * c.speed + Math.cos(c.heading) * (c.lateral ?? 0), -(-Math.cos(c.heading) * c.speed + Math.sin(c.heading) * (c.lateral ?? 0))) : c.heading;
-		const slope = Math.tan(clamp$5(wrap$3(going - route.at(near.s).heading) * (c.speed < -.3 ? 0 : 1), -.6, .6));
+		const slope = Math.tan(clamp$5(wrap$4(going - route.at(near.s).heading) * (c.speed < -.3 ? 0 : 1), -.6, .6));
 		const room0 = (o) => pathRoom(ctx, near, v, o, length, shape, margin, slope);
 		if (room0(want) === Infinity) {
 			d.commit = null;
@@ -60869,7 +60978,7 @@ var FogCityDriveCore = (function(exports) {
 			dax: d,
 			events
 		};
-		const off = wrap$3(route.at(near.s).heading - c.heading);
+		const off = wrap$4(route.at(near.s).heading - c.heading);
 		if (d.loose) {
 			const L = d.loose, t = L.t + dt;
 			if (t < L.seconds || v > DAX_DRIVE.gather * 2.5 && Math.abs(off) > 1 && t < L.seconds + DAX_DRIVE.spin.regrip) {
@@ -61032,7 +61141,7 @@ var FogCityDriveCore = (function(exports) {
 		if (d.rejoin !== void 0 && d.rejoin !== null) {
 			d.rejoin += dt;
 			const R = DAX_DRIVE.rejoin, look = Math.max(R.lookMin, R.lookPerMps * v + 6);
-			const q = route.at(near.s + look, d.lane), aimErr = wrap$3(Math.atan2(q.x - c.x, -(q.z - c.z)) - c.heading);
+			const q = route.at(near.s + look, d.lane), aimErr = wrap$4(Math.atan2(q.x - c.x, -(q.z - c.z)) - c.heading);
 			if (Math.abs(off) < R.aligned && Math.abs(near.d - d.lane) < R.onLine || d.rejoin > (near.dist > halfRoad ? R.mostOff : R.most)) {
 				d.rejoin = null;
 				d.turn = 0;
@@ -61052,7 +61161,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		const backUp = (bk) => {
 			const ahead = c.speed;
-			wrap$3(c.heading - route.at(near.s).heading) * bk.side;
+			wrap$4(c.heading - route.at(near.s).heading) * bk.side;
 			return {
 				throttle: ahead > -W.backSpeed ? -.45 : 0,
 				brake: ahead < -W.backSpeed - .5 ? .4 : 0,
@@ -61087,7 +61196,7 @@ var FogCityDriveCore = (function(exports) {
 			input = backUp(d.back);
 		} else if (d.reverse > 0) {
 			d.reverse = Math.max(0, d.reverse - dt);
-			const q = route.at(near.s + 10, d.lane), aim = wrap$3(Math.atan2(q.x - c.x, -(q.z - c.z)) - c.heading);
+			const q = route.at(near.s + 10, d.lane), aim = wrap$4(Math.atan2(q.x - c.x, -(q.z - c.z)) - c.heading);
 			input = {
 				throttle: c.speed > -DAX_DRIVE.path.backSpeed ? -.55 : 0,
 				steer: -Math.sign(aim || off || 1) * .8,
@@ -61418,7 +61527,7 @@ var FogCityDriveCore = (function(exports) {
 			x: a.x + (b.x - a.x) * t,
 			y: a.y + (b.y - a.y) * t,
 			z: a.z + (b.z - a.z) * t,
-			heading: a.heading + wrap$3(b.heading - a.heading) * t,
+			heading: a.heading + wrap$4(b.heading - a.heading) * t,
 			speed: a.speed + (b.speed - a.speed) * t
 		};
 	}
@@ -62267,7 +62376,8 @@ var FogCityDriveCore = (function(exports) {
 			nearest: (x, z, hint) => Number.isFinite(hint) ? projectWindow(route.path, x, z, hint - WINDOW.back, hint + WINDOW.ahead) : base(x, z)
 		};
 	}
-	Object.freeze({
+	/** Checkpoint gates: one each `gateEvery` m from 400 m after the start (a car counts the finish only past them all). */
+	var COURSE_RULES = Object.freeze({
 		gateEvery: 700,
 		gateFirst: 400,
 		bounds: Object.freeze([
@@ -62280,7 +62390,86 @@ var FogCityDriveCore = (function(exports) {
 		cellFirst: 300,
 		cellLast: 220
 	});
-	Object.freeze({
+	/**
+	* A closed course's route: the lap repeated `laps` times and a run-out, one makeRoute; nearest(x, z,
+	* hint) picks the lap nearest the car's own counted metre `hint` (lap 1 without one).
+	*/
+	function unrolled(lapItinerary, laps, runOut) {
+		const lap = makeRoute(lapItinerary), L = lap.length;
+		const extra = [];
+		let got = 0;
+		for (const e of lapItinerary.edges) {
+			if (got >= runOut) break;
+			extra.push(e);
+			for (let i = 1; i < e.points.length; i++) got += Math.hypot(e.points[i][0] - e.points[i - 1][0], e.points[i][1] - e.points[i - 1][1]);
+		}
+		const edges = [];
+		for (let k = 0; k < laps; k++) edges.push(...lapItinerary.edges);
+		edges.push(...extra);
+		const all = makeRoute({
+			edges,
+			districts: lapItinerary.districts.flatMap((d) => Array.from({ length: laps }, (_, k) => ({
+				...d,
+				s: d.s + k * L
+			})))
+		});
+		all.length;
+		return {
+			...windowedRoute(all, (x, z) => lap.nearest(x, z)),
+			lap,
+			lapLength: L,
+			closed: true
+		};
+	}
+	/**
+	* The course `def` built on `roads` (world.mjs's corrected road graph): { id, name, short, laps, pace (the
+	* field's pace on it, 1 when not given), closed, route (nearest takes a hint on a closed course), start, finish, gates, length (racing
+	* metres), lapLength, startPose }. The north course is `north` (the game's north route).
+	*/
+	function buildCourse(roads, def, { north = null } = {}) {
+		if (def.north) {
+			const route = windowedRoute(north), start = COURSE.start + 12;
+			const finish = finishMetre(route);
+			return {
+				...def,
+				route,
+				start,
+				finish,
+				gates: COURSE.gates,
+				length: finish - start,
+				lapLength: finish - start,
+				closed: false,
+				startPose: route.at(start)
+			};
+		}
+		const it = buildItinerary(roads, def.stops, def.bounds ?? COURSE_RULES.bounds);
+		let route;
+		if (def.closed) route = unrolled(it, def.laps, def.runOut ?? 80);
+		else route = windowedRoute(makeRoute(it));
+		const lapLength = def.closed ? route.lapLength : route.length;
+		const start = def.start ?? 40;
+		const finish = def.closed ? start + def.laps * lapLength : route.length - (def.runOut ?? 60);
+		const gates = [];
+		for (let s = start + COURSE_RULES.gateFirst; s < finish - 100; s += COURSE_RULES.gateEvery) gates.push(Math.round(s));
+		return {
+			...def,
+			route,
+			start,
+			finish,
+			gates: Object.freeze(gates),
+			length: finish - start,
+			lapLength,
+			closed: Boolean(def.closed),
+			startPose: route.at(start),
+			boostSpots: courseBoostSpots(route, start, finish)
+		};
+	}
+	/**
+	* The rivals' burst metres on a course (rival-driver.mjs boostCall, as DAX_BOOST.at on the north course):
+	* the start of each straight at least BOOST_SPOTS.straight m long, BOOST_SPOTS.apart m or more apart, from
+	* the line to BOOST_SPOTS.last m before the finish (a closed course's laps are one unrolled route).
+	*/
+	var BOOST_SPOTS = Object.freeze({
 		straight: 200,
 		turn: .15,
 		apart: 300,
@@ -62288,6 +62477,17 @@ var FogCityDriveCore = (function(exports) {
 		last: 150,
 		step: 10
 	});
+	function courseBoostSpots(route, start, finish) {
+		const B = BOOST_SPOTS, wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+		const straight = (s) => {
+			const h0 = route.at(s).heading;
+			for (let t = s + 20; t <= s + B.straight; t += 20) if (Math.abs(wrap(route.at(t).heading - h0)) > B.turn) return false;
+			return true;
+		};
+		const spots = [];
+		for (let s = start + B.first; s < finish - B.last; s += B.step) if ((!spots.length || s - spots.at(-1) >= B.apart) && straight(s)) spots.push(s);
+		return Object.freeze(spots);
+	}
 	Object.freeze({
 		version: 1,
 		maxPlayers: 8,
@@ -62693,7 +62893,7 @@ var FogCityDriveCore = (function(exports) {
 		/** A board the camera comes nearer than near[1] m shrinks away, gone at near[0] m (it never fills the view). */
 		near: Object.freeze([5, 11])
 	});
-	var wrap$2 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var wrap$3 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	/** The next turn ahead of route metre `s`: { corner, dist } or null. */
 	function nextCorner(corners, s) {
 		const c = corners.find((k) => k.s > s - 5);
@@ -62732,7 +62932,7 @@ var FogCityDriveCore = (function(exports) {
 		if (near.dist <= W.offDist) return null;
 		const p = route.at(Math.max(best, near.s) + W.backAhead);
 		return {
-			bearing: wrap$2(Math.atan2(p.x - car.x, -(p.z - car.z)) - car.heading),
+			bearing: wrap$3(Math.atan2(p.x - car.x, -(p.z - car.z)) - car.heading),
 			dist: near.dist
 		};
 	}
@@ -62782,7 +62982,7 @@ var FogCityDriveCore = (function(exports) {
 	});
 	var TURN = Math.PI * 2;
 	var clamp$3 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-	var wrap$1 = (a) => a - TURN * Math.round(a / TURN);
+	var wrap$2 = (a) => a - TURN * Math.round(a / TURN);
 	function toText(bytes) {
 		let s = "";
 		for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
@@ -62871,7 +63071,7 @@ var FogCityDriveCore = (function(exports) {
 		out.x = ghost.x[i] + dx * t;
 		out.z = ghost.z[i] + dz * t;
 		out.y = ghost.y[i] + (ghost.y[j] - ghost.y[i]) * t;
-		out.heading = ghost.heading[i] + wrap$1(ghost.heading[j] - ghost.heading[i]) * t;
+		out.heading = ghost.heading[i] + wrap$2(ghost.heading[j] - ghost.heading[i]) * t;
 		out.pitch = run > .5 && run <= GHOST.jump ? Math.atan2(ghost.y[j] - ghost.y[i], run) : 0;
 		out.done = seconds * ghost.rate >= last;
 		return out;
@@ -66162,7 +66362,7 @@ var FogCityDriveCore = (function(exports) {
 	//#region waterfront/fare-arrows.mjs
 	var SPACING = 12;
 	var COUNT = 9;
-	var wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var wrap$1 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	var smooth$1 = MathUtils$1.smoothstep;
 	function fareDirection(route, stop, car, here = route.nearest(car.x, car.z)) {
 		const dir = stop.s < here.s ? -1 : 1;
@@ -66170,7 +66370,7 @@ var FogCityDriveCore = (function(exports) {
 		const join = here.s + dir * SPACING;
 		const next = left <= SPACING ? stop : route.at(join, dir * route.lane(join));
 		return {
-			bearing: wrap(Math.atan2(next.x - car.x, car.z - next.z) - car.heading),
+			bearing: wrap$1(Math.atan2(next.x - car.x, car.z - next.z) - car.heading),
 			dir,
 			left,
 			here,
@@ -66196,7 +66396,7 @@ var FogCityDriveCore = (function(exports) {
 			if (ahead < 5) continue;
 			const s = stop.s - dir * i * SPACING;
 			const before = route.at(s - dir * SPACING / 2);
-			const turn = wrap(route.at(s + dir * SPACING / 2).heading - before.heading);
+			const turn = wrap$1(route.at(s + dir * SPACING / 2).heading - before.heading);
 			const corner = Math.abs(turn) > Math.PI / 6;
 			const far = corner ? 1 - smooth$1(ahead, 80, 108) : .85 * (1 - smooth$1(ahead, 12, 68));
 			const scale = smooth$1(ahead, 5, 12) * far;
@@ -67240,7 +67440,7 @@ var FogCityDriveCore = (function(exports) {
 	};
 	//#endregion
 	//#region waterfront/sticky/store.mjs
-	var STORE_KEY = "fog-city-sticky.v1";
+	var STORE_KEY$1 = "fog-city-sticky.v1";
 	var key = OPENING_RECORD.id;
 	var fresh = () => ({
 		bestShift: 0,
@@ -67270,7 +67470,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		const save = () => {
 			try {
-				storage?.setItem(STORE_KEY, JSON.stringify(data));
+				storage?.setItem(STORE_KEY$1, JSON.stringify(data));
 			} catch {}
 		};
 		return {
@@ -67972,6 +68172,1980 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** (lively-fares/index.js dollars: cents as "$12.50") */
 	var dollars = (cents) => "$" + (cents / 100).toFixed(2);
+	//#endregion
+	//#region waterfront/playground/challenges.mjs
+	var KINDS = Object.freeze({
+		jump: Object.freeze({
+			label: "Stunt jump",
+			colour: "#ff8a3d",
+			glyph: "J"
+		}),
+		trial: Object.freeze({
+			label: "Time trial",
+			colour: "#62b8ff",
+			glyph: "T"
+		}),
+		delivery: Object.freeze({
+			label: "Delivery",
+			colour: "#7ee8c3",
+			glyph: "D"
+		}),
+		drift: Object.freeze({
+			label: "Drift zone",
+			colour: "#ff5fb4",
+			glyph: "Z"
+		}),
+		trap: Object.freeze({
+			label: "Speed trap",
+			colour: "#f7c774",
+			glyph: "S"
+		}),
+		photo: Object.freeze({
+			label: "Photo hunt",
+			colour: "#b99bff",
+			glyph: "P"
+		})
+	});
+	/** The ten districts (plus Nob Hill) and the main sight of each: the plan's "within 300 m" is measured from it. */
+	var DISTRICTS = Object.freeze([
+		{
+			id: "embarcadero",
+			name: "The Embarcadero",
+			sight: "Ferry Building",
+			lat: 37.7954,
+			lon: -122.3937
+		},
+		{
+			id: "wharf",
+			name: "Fisherman's Wharf",
+			sight: "Pier 39",
+			lat: 37.8087,
+			lon: -122.4098
+		},
+		{
+			id: "telegraph",
+			name: "Telegraph Hill",
+			sight: "Coit Tower",
+			lat: 37.8024,
+			lon: -122.4058
+		},
+		{
+			id: "russian",
+			name: "Russian Hill",
+			sight: "Lombard Street",
+			lat: 37.8021,
+			lon: -122.4187
+		},
+		{
+			id: "marina",
+			name: "The Marina",
+			sight: "Palace of Fine Arts",
+			lat: 37.8029,
+			lon: -122.4484
+		},
+		{
+			id: "presidio",
+			name: "The Presidio",
+			sight: "Crissy Field",
+			lat: 37.804,
+			lon: -122.456
+		},
+		{
+			id: "ggp",
+			name: "Golden Gate Park",
+			sight: "Conservatory of Flowers",
+			lat: 37.7726,
+			lon: -122.4603
+		},
+		{
+			id: "soma",
+			name: "SoMa",
+			sight: "Oracle Park",
+			lat: 37.7786,
+			lon: -122.3893
+		},
+		{
+			id: "civic",
+			name: "Civic Center",
+			sight: "City Hall",
+			lat: 37.7793,
+			lon: -122.4192
+		},
+		{
+			id: "alamo",
+			name: "Alamo Square",
+			sight: "The Painted Ladies",
+			lat: 37.7763,
+			lon: -122.4329
+		},
+		{
+			id: "nob",
+			name: "Nob Hill",
+			sight: "Grace Cathedral",
+			lat: 37.7919,
+			lon: -122.4135
+		}
+	].map((d) => Object.freeze({
+		...d,
+		...toLocal$2(d.lat, d.lon)
+	})));
+	var SIGHT = Object.freeze({
+		ferry: {
+			name: "Ferry Building clock tower",
+			lat: 37.7955,
+			lon: -122.3935,
+			range: 450
+		},
+		bayBridge: {
+			name: "Bay Bridge",
+			lat: 37.7983,
+			lon: -122.3778,
+			range: 2600
+		},
+		transamerica: {
+			name: "Transamerica Pyramid",
+			lat: 37.7952,
+			lon: -122.4028,
+			range: 1400
+		},
+		salesforce: {
+			name: "Salesforce Tower",
+			lat: 37.7898,
+			lon: -122.3969,
+			range: 3500
+		},
+		pier39: {
+			name: "Pier 39 gate",
+			lat: 37.8087,
+			lon: -122.4098,
+			range: 220
+		},
+		alcatraz: {
+			name: "Alcatraz",
+			lat: 37.8267,
+			lon: -122.423,
+			range: 3200
+		},
+		wharfSign: {
+			name: "Fisherman's Wharf crab sign",
+			lat: 37.808,
+			lon: -122.4177,
+			range: 160
+		},
+		coit: {
+			name: "Coit Tower",
+			lat: 37.8024,
+			lon: -122.4058,
+			range: 1800
+		},
+		lombard: {
+			name: "Lombard Street bends",
+			lat: 37.8021,
+			lon: -122.4187,
+			range: 160
+		},
+		palace: {
+			name: "Palace of Fine Arts rotunda",
+			lat: 37.8029,
+			lon: -122.4484,
+			range: 700
+		},
+		goldenGate: {
+			name: "Golden Gate Bridge",
+			lat: 37.814,
+			lon: -122.4779,
+			range: 4500
+		},
+		conservatory: {
+			name: "Conservatory of Flowers",
+			lat: 37.7726,
+			lon: -122.4603,
+			range: 300
+		},
+		deYoung: {
+			name: "de Young tower",
+			lat: 37.7715,
+			lon: -122.4687,
+			range: 900
+		},
+		spreckels: {
+			name: "Spreckels Temple of Music",
+			lat: 37.7698,
+			lon: -122.4686,
+			range: 250
+		},
+		oracle: {
+			name: "Oracle Park",
+			lat: 37.7786,
+			lon: -122.3893,
+			range: 600
+		},
+		cityHall: {
+			name: "City Hall dome",
+			lat: 37.7793,
+			lon: -122.4192,
+			range: 900
+		},
+		sutro: {
+			name: "Sutro Tower",
+			lat: 37.7552,
+			lon: -122.4529,
+			range: 6e3
+		},
+		ladies: {
+			name: "The Painted Ladies",
+			lat: 37.7763,
+			lon: -122.4329,
+			range: 260
+		},
+		grace: {
+			name: "Grace Cathedral",
+			lat: 37.7919,
+			lon: -122.4135,
+			range: 350
+		},
+		dragonGate: {
+			name: "Dragon Gate",
+			lat: 37.7907,
+			lon: -122.4056,
+			range: 200
+		}
+	});
+	Object.freeze(Object.values(SIGHT).map((s) => Object.freeze({
+		name: s.name.replace(/ (clock tower|gate|crab sign|bends|rotunda|tower|dome)$/, ""),
+		...toLocal$2(s.lat, s.lon)
+	})));
+	/**
+	* Every challenge. Points: `at` {lat, lon} or {x, z} (local metres). Jumps: `crest` and `heading` (compass
+	* bearing of travel), `runUp` m before the crest (the start marker), `par` the jump distance in m the
+	* game's car reached from that run-up in the test (gold). Trials: road `stops` (race/courses.mjs format).
+	*/
+	var CHALLENGES = Object.freeze([
+		{
+			id: "tt-ferry-pier39",
+			kind: "trial",
+			district: "embarcadero",
+			name: "Ferry Building to Pier 39",
+			line: "Up The Embarcadero, piers on your right. Beat the clock to Pier 39.",
+			stops: [["n54151000", "Ferry Building"], ["n25475000", "Pier 39"]]
+		},
+		{
+			id: "trap-embarcadero",
+			kind: "trap",
+			district: "embarcadero",
+			name: "Embarcadero speed trap",
+			line: "Through the camera at Pier 7 as fast as the taxi goes.",
+			gate: {
+				lat: 37.7992,
+				lon: -122.3978
+			},
+			heading: 5.653,
+			runUp: 330
+		},
+		{
+			id: "photo-embarcadero",
+			kind: "photo",
+			district: "embarcadero",
+			name: "Waterfront postcards",
+			line: "Frame the clock tower, the Bay Bridge and the Transamerica Pyramid.",
+			at: {
+				lat: 37.79504,
+				lon: -122.39436
+			},
+			targets: [
+				"ferry",
+				"bayBridge",
+				"transamerica"
+			]
+		},
+		{
+			id: "deliver-ferry",
+			kind: "delivery",
+			district: "embarcadero",
+			name: "Farmers market run",
+			line: "Five crates from the Ferry Building market. Stop at each door.",
+			at: {
+				lat: 37.79413,
+				lon: -122.39528
+			}
+		},
+		{
+			id: "tt-pier39-ghirardelli",
+			kind: "trial",
+			district: "wharf",
+			name: "Pier 39 to Ghirardelli",
+			line: "Beach St, Mason St, North Point St: to the chocolate sign.",
+			stops: [["n25477000", "Pier 39"], ["n26704000", "Ghirardelli Square"]]
+		},
+		{
+			id: "drift-beach",
+			kind: "drift",
+			district: "wharf",
+			name: "Beach Street drift",
+			line: "Slide the corners round Pier 39. Points only inside the ring.",
+			at: {
+				lat: 37.80687,
+				lon: -122.41123
+			},
+			radius: 75
+		},
+		{
+			id: "photo-wharf",
+			kind: "photo",
+			district: "wharf",
+			name: "Wharf postcards",
+			line: "The Pier 39 gate, the crab sign and Alcatraz out in the bay.",
+			at: {
+				lat: 37.80808,
+				lon: -122.40922
+			},
+			targets: [
+				"pier39",
+				"wharfSign",
+				"alcatraz"
+			]
+		},
+		{
+			id: "deliver-wharf",
+			kind: "delivery",
+			district: "wharf",
+			name: "Sourdough run",
+			line: "Five bread bowls, still warm. Stop at each door.",
+			at: {
+				lat: 37.80685,
+				lon: -122.41385
+			}
+		},
+		{
+			id: "tt-coit-ferry",
+			kind: "trial",
+			district: "telegraph",
+			name: "Coit Tower to the Ferry Building",
+			line: "Down the hill, across Broadway, along the water.",
+			stops: [
+				["n25339000", "Coit Tower"],
+				["n24842000", "Washington Square"],
+				["n54151000", "Ferry Building"]
+			]
+		},
+		{
+			id: "jump-green",
+			kind: "jump",
+			district: "telegraph",
+			name: "Green Street jump",
+			street: "Green St",
+			line: "East on Green St, flat out over the crest. Land it straight.",
+			crest: {
+				x: -979.7,
+				z: -502.8
+			},
+			heading: 1.411,
+			runUp: 120,
+			par: 14
+		},
+		{
+			id: "jump-vallejo",
+			kind: "jump",
+			district: "telegraph",
+			name: "Vallejo Street jump",
+			street: "Vallejo St",
+			line: "West on Vallejo St, the hill throws you at the top.",
+			crest: {
+				x: -968.8,
+				z: -398.4
+			},
+			heading: -1.73,
+			runUp: 170,
+			par: 8
+		},
+		{
+			id: "photo-telegraph",
+			kind: "photo",
+			district: "telegraph",
+			name: "Telegraph Hill postcards",
+			line: "Coit Tower, the Bay Bridge and the Pyramid from the hill.",
+			at: {
+				lat: 37.8008,
+				lon: -122.4066
+			},
+			targets: [
+				"coit",
+				"bayBridge",
+				"transamerica"
+			]
+		},
+		{
+			id: "jump-greenwich",
+			kind: "jump",
+			district: "russian",
+			name: "Greenwich Street jump",
+			street: "Greenwich St",
+			line: "West on Greenwich St. The street drops away at the crest.",
+			crest: {
+				x: -2169.9,
+				z: -632.6
+			},
+			heading: -1.728,
+			runUp: 120,
+			par: 10
+		},
+		{
+			id: "jump-chestnut",
+			kind: "jump",
+			district: "russian",
+			name: "Chestnut Street jump",
+			street: "Chestnut St",
+			line: "East up Chestnut St. The biggest air on Russian Hill.",
+			crest: {
+				x: -2470.6,
+				z: -793.8
+			},
+			heading: 1.371,
+			runUp: 170,
+			par: 24
+		},
+		{
+			id: "jump-jones",
+			kind: "jump",
+			district: "russian",
+			name: "Jones Street jump",
+			street: "Jones St",
+			line: "South on Jones St, a long run up and a clean landing.",
+			crest: {
+				x: -1944.8,
+				z: -468.3
+			},
+			heading: 2.988,
+			runUp: 230,
+			par: 13
+		},
+		{
+			id: "drift-lombard",
+			kind: "drift",
+			district: "russian",
+			name: "Lombard Street bends",
+			line: "Eight bends, slow and sideways. Points only inside the ring.",
+			at: {
+				lat: 37.80213,
+				lon: -122.41876
+			},
+			radius: 80,
+			minSpeed: 4
+		},
+		{
+			id: "tt-lombard-fortmason",
+			kind: "trial",
+			district: "russian",
+			name: "Lombard Street to Fort Mason",
+			line: "Down Hyde St, west on Bay St, to the old piers.",
+			stops: [["n25565000", "Lombard St"], ["n26759000", "Fort Mason"]]
+		},
+		{
+			id: "photo-russian",
+			kind: "photo",
+			district: "russian",
+			name: "Russian Hill postcards",
+			line: "The Lombard bends, Coit Tower and Alcatraz.",
+			at: {
+				lat: 37.8016,
+				lon: -122.4195
+			},
+			targets: [
+				"lombard",
+				"coit",
+				"alcatraz"
+			]
+		},
+		{
+			id: "tt-palace-marina",
+			kind: "trial",
+			district: "marina",
+			name: "Palace to Marina Green",
+			line: "Baker St, North Point St, Scott St, Marina Blvd.",
+			stops: [["n27010000", "Palace of Fine Arts"], ["n26799000", "Marina Green"]]
+		},
+		{
+			id: "drift-palace",
+			kind: "drift",
+			district: "marina",
+			name: "Palace lagoon drift",
+			line: "Round the lagoon roads, sideways. Points only inside the ring.",
+			at: {
+				lat: 37.80173,
+				lon: -122.44705
+			},
+			radius: 90
+		},
+		{
+			id: "photo-marina",
+			kind: "photo",
+			district: "marina",
+			name: "Marina postcards",
+			line: "The rotunda, the Golden Gate Bridge and Alcatraz.",
+			at: {
+				lat: 37.8038,
+				lon: -122.447
+			},
+			targets: [
+				"palace",
+				"goldenGate",
+				"alcatraz"
+			]
+		},
+		{
+			id: "jump-stunt-lot",
+			kind: "jump",
+			district: "presidio",
+			name: "Old Mason ramp truck",
+			truck: "stunt-lot",
+			line: "Up the flatbed ramp and over the parking aisle.",
+			par: 26
+		},
+		{
+			id: "jump-stunt-beach",
+			kind: "jump",
+			district: "presidio",
+			name: "East Beach ramp truck",
+			truck: "stunt-beach",
+			line: "The second ramp truck, facing back toward the city.",
+			par: 26
+		},
+		{
+			id: "tt-crissy-palace",
+			kind: "trial",
+			district: "presidio",
+			name: "Crissy Field to the Palace",
+			line: "Halleck St, Lincoln Blvd, Marina Blvd: to the rotunda.",
+			stops: [["n51233000", "Crissy Field"], ["n27010000", "Palace of Fine Arts"]]
+		},
+		{
+			id: "photo-presidio",
+			kind: "photo",
+			district: "presidio",
+			name: "Crissy Field postcards",
+			line: "The Golden Gate Bridge, the rotunda and Alcatraz.",
+			at: {
+				lat: 37.80386,
+				lon: -122.45705
+			},
+			targets: [
+				"goldenGate",
+				"palace",
+				"alcatraz"
+			]
+		},
+		{
+			id: "tt-conservatory-deyoung",
+			kind: "trial",
+			district: "ggp",
+			name: "Conservatory to the Music Concourse",
+			line: "Through the park to the bandshell and the de Young.",
+			stops: [["n27188000", "Conservatory of Flowers"], ["n35020000", "Music Concourse"]]
+		},
+		{
+			id: "drift-conservatory",
+			kind: "drift",
+			district: "ggp",
+			name: "Conservatory Drive drift",
+			line: "The loop round the glasshouse. Points only inside the ring.",
+			at: {
+				lat: 37.7724,
+				lon: -122.45926
+			},
+			radius: 95
+		},
+		{
+			id: "photo-ggp",
+			kind: "photo",
+			district: "ggp",
+			name: "Park postcards",
+			line: "The Conservatory, the de Young tower and the Temple of Music.",
+			at: {
+				lat: 37.7714,
+				lon: -122.4597
+			},
+			targets: [
+				"conservatory",
+				"deYoung",
+				"spreckels"
+			]
+		},
+		{
+			id: "tt-oracle-ferry",
+			kind: "trial",
+			district: "soma",
+			name: "Oracle Park to the Ferry Building",
+			line: "King St and The Embarcadero, under the Bay Bridge.",
+			stops: [["n23796000", "Oracle Park"], ["n54151000", "Ferry Building"]]
+		},
+		{
+			id: "trap-king",
+			kind: "trap",
+			district: "soma",
+			name: "King Street speed trap",
+			line: "Past the ballpark as fast as the taxi goes.",
+			gate: {
+				lat: 37.77835,
+				lon: -122.39124
+			},
+			heading: 3.94,
+			runUp: 280
+		},
+		{
+			id: "photo-soma",
+			kind: "photo",
+			district: "soma",
+			name: "Ballpark postcards",
+			line: "Oracle Park, the Bay Bridge and the Salesforce Tower.",
+			at: {
+				lat: 37.77883,
+				lon: -122.39061
+			},
+			targets: [
+				"oracle",
+				"bayBridge",
+				"salesforce"
+			]
+		},
+		{
+			id: "deliver-soma",
+			kind: "delivery",
+			district: "soma",
+			name: "Garlic fries run",
+			line: "Five orders from the ballpark. Stop at each door.",
+			at: {
+				lat: 37.77967,
+				lon: -122.39171
+			}
+		},
+		{
+			id: "tt-cityhall-alamo",
+			kind: "trial",
+			district: "civic",
+			name: "City Hall to Alamo Square",
+			line: "McAllister St, Fulton St, up to the Painted Ladies.",
+			stops: [["n24462000", "City Hall"], ["n26043000", "Alamo Square"]]
+		},
+		{
+			id: "drift-civic",
+			kind: "drift",
+			district: "civic",
+			name: "Civic Center drift",
+			line: "Round the plaza, wide and sideways. Points only inside the ring.",
+			at: {
+				lat: 37.77857,
+				lon: -122.41757
+			},
+			radius: 90
+		},
+		{
+			id: "photo-civic",
+			kind: "photo",
+			district: "civic",
+			name: "Civic Center postcards",
+			line: "The City Hall dome, the Salesforce Tower and Sutro Tower.",
+			at: {
+				lat: 37.78033,
+				lon: -122.41807
+			},
+			targets: [
+				"cityHall",
+				"salesforce",
+				"sutro"
+			]
+		},
+		{
+			id: "deliver-civic",
+			kind: "delivery",
+			district: "civic",
+			name: "Hayes Valley lunch run",
+			line: "Five lunches to the offices. Stop at each door.",
+			at: {
+				lat: 37.77808,
+				lon: -122.42106
+			}
+		},
+		{
+			id: "jump-steiner",
+			kind: "jump",
+			district: "alamo",
+			name: "Steiner Street jump",
+			street: "Steiner St",
+			line: "North on Steiner St past the Painted Ladies, over the top.",
+			crest: {
+				x: -3429.5,
+				z: 2318.4
+			},
+			heading: -.108,
+			runUp: 110,
+			par: 6
+		},
+		{
+			id: "jump-pierce",
+			kind: "jump",
+			district: "alamo",
+			name: "Pierce Street jump",
+			street: "Pierce St",
+			line: "North on Pierce St, the west side of the square.",
+			crest: {
+				x: -3586.2,
+				z: 2265.4
+			},
+			heading: -.158,
+			runUp: 170,
+			par: 9,
+			takeoff: -60
+		},
+		{
+			id: "photo-alamo",
+			kind: "photo",
+			district: "alamo",
+			name: "Alamo Square postcards",
+			line: "The Painted Ladies, the City Hall dome and Sutro Tower.",
+			at: {
+				lat: 37.77549,
+				lon: -122.43394
+			},
+			targets: [
+				"ladies",
+				"cityHall",
+				"sutro"
+			]
+		},
+		{
+			id: "drift-alamo",
+			kind: "drift",
+			district: "alamo",
+			name: "Hayes Street drift",
+			line: "The corners at the foot of the square. Points only inside the ring.",
+			at: {
+				lat: 37.77573,
+				lon: -122.43199
+			},
+			radius: 70
+		},
+		{
+			id: "jump-taylor",
+			kind: "jump",
+			district: "nob",
+			name: "Taylor Street jump",
+			street: "Taylor St",
+			line: "North up Taylor St. Fly the crossing at California St.",
+			crest: {
+				x: -1650.6,
+				z: 441
+			},
+			heading: -.161,
+			runUp: 230,
+			par: 11
+		},
+		{
+			id: "tt-grace-dragongate",
+			kind: "trial",
+			district: "nob",
+			name: "Grace Cathedral to Dragon Gate",
+			line: "Down California St and Bush St to Chinatown.",
+			stops: [["n25088000", "Grace Cathedral"], ["n24741000", "Dragon Gate"]]
+		},
+		{
+			id: "photo-nob",
+			kind: "photo",
+			district: "nob",
+			name: "Nob Hill postcards",
+			line: "Grace Cathedral, Dragon Gate and the Pyramid.",
+			at: {
+				lat: 37.7926,
+				lon: -122.4133
+			},
+			targets: [
+				"grace",
+				"dragonGate",
+				"transamerica"
+			]
+		}
+	].map((c) => Object.freeze(c)));
+	/** Run rules per kind (seconds, radii in m, speeds in m/s). */
+	var RULES = Object.freeze({
+		markerReach: 10,
+		markerSpeed: 9,
+		rearm: 25,
+		countdown: 3,
+		jump: Object.freeze({
+			seconds: 30,
+			lane: 14,
+			before: 15,
+			after: 90
+		}),
+		trial: Object.freeze({ cruise: 16 }),
+		delivery: Object.freeze({
+			seconds: 150,
+			drops: 5,
+			reach: 10,
+			stop: 3,
+			ring: Object.freeze([110, 520]),
+			apart: 110
+		}),
+		drift: Object.freeze({
+			seconds: 30,
+			minSlipDeg: 10,
+			minSpeed: 7
+		}),
+		trap: Object.freeze({
+			seconds: 40,
+			gate: 12
+		}),
+		photo: Object.freeze({
+			seconds: 240,
+			cone: 24,
+			stop: 4
+		})
+	});
+	var local = (p) => p.lat !== void 0 ? toLocal$2(p.lat, p.lon) : {
+		x: p.x,
+		z: p.z
+	};
+	var forward = (heading) => ({
+		fx: Math.sin(heading),
+		fz: -Math.cos(heading)
+	});
+	/**
+	* A challenge with its points in local metres: `start` {x, z, heading?} (the marker), and per kind:
+	* jump: crest, heading, start pose; trap: gate; drift: center, radius; photo: targets [{id, name, x, z, range}];
+	* delivery: start only (drops come from drops.mjs). `trucks` (optional): the stunt course's trucks by id.
+	*/
+	function resolveChallenge(c, { trucks = null } = {}) {
+		if (c.kind === "jump") {
+			let crest, heading, runUp = c.runUp;
+			if (c.truck) {
+				const t = trucks?.find((k) => k.id === c.truck);
+				if (!t) return null;
+				crest = {
+					x: t.x + 9.1 * t.fx,
+					z: t.z + 9.1 * t.fz
+				};
+				heading = t.heading;
+				runUp = 37;
+			} else {
+				crest = local(c.crest);
+				heading = c.heading;
+			}
+			const { fx, fz } = forward(heading);
+			return {
+				...c,
+				crest,
+				heading,
+				runUp,
+				start: {
+					x: crest.x - fx * runUp,
+					z: crest.z - fz * runUp,
+					heading
+				}
+			};
+		}
+		if (c.kind === "trap") {
+			const gate = local(c.gate), { fx, fz } = forward(c.heading);
+			return {
+				...c,
+				gate,
+				start: {
+					x: gate.x - fx * c.runUp,
+					z: gate.z - fz * c.runUp,
+					heading: c.heading
+				}
+			};
+		}
+		if (c.kind === "drift") {
+			const center = local(c.at);
+			return {
+				...c,
+				center,
+				start: { ...center }
+			};
+		}
+		if (c.kind === "photo") return {
+			...c,
+			start: local(c.at),
+			targets: c.targets.map((id) => ({
+				id,
+				...SIGHT[id],
+				...local(SIGHT[id])
+			}))
+		};
+		if (c.kind === "delivery") return {
+			...c,
+			start: local(c.at)
+		};
+		return { ...c };
+	}
+	var districtOf = (id) => DISTRICTS.find((d) => d.id === id);
+	//#endregion
+	//#region waterfront/playground/score.mjs
+	var MEDALS = Object.freeze([
+		"bronze",
+		"silver",
+		"gold"
+	]);
+	var MPH = 2.23694;
+	/** The landing of a jump from the car at touchdown: { landingSpeed (m/s down), roll, pitch, yawOff (rad between heading and travel) }. */
+	function landing({ landingSpeed = 0, roll = 0, pitch = 0, yawOff = 0 } = {}) {
+		const tilt = Math.max(Math.abs(roll), Math.abs(pitch));
+		if (tilt > .9) return {
+			factor: .3,
+			label: "Rolled it"
+		};
+		if (landingSpeed < 3.2 && tilt < .35 && Math.abs(yawOff) < .3) return {
+			factor: 1,
+			label: "Clean landing"
+		};
+		if (landingSpeed < 6.5 && tilt < .6) return {
+			factor: .75,
+			label: "Hard landing"
+		};
+		return {
+			factor: .5,
+			label: "Rough landing"
+		};
+	}
+	/** Jump points: 10 a metre of distance plus 40 a second of air, times the landing. */
+	var jumpPoints = (dist, air, factor = 1) => Math.round((Math.max(0, dist) * 10 + Math.max(0, air) * 40) * factor);
+	function jumpScore({ dist, air, land }, par) {
+		const l = landing(land);
+		const score = jumpPoints(dist, air, l.factor);
+		const ref = jumpPoints(par, par / 20);
+		return {
+			score,
+			medal: medalFor(score, [
+				ref * .4,
+				ref * .7,
+				ref * .95
+			]),
+			detail: `${dist.toFixed(1)} m, ${air.toFixed(2)} s air · ${l.label}`
+		};
+	}
+	/** Trial points from the time: 1,000 at par, more when faster. Par = the route length at RULES.trial.cruise. */
+	var trialPar = (length) => Math.round(length / RULES.trial.cruise);
+	function trialScore(seconds, par) {
+		return {
+			score: Math.round(1e3 * par / Math.max(1, seconds)),
+			medal: medalFor(seconds, [
+				par * 1.35,
+				par * 1.15,
+				par
+			], true),
+			detail: clock(seconds) + " · par " + clock(par)
+		};
+	}
+	/** Drift points for one sample: slip over the threshold, times the speed, inside the zone only. */
+	function driftRate(slipDeg, speed, minSlip = RULES.drift.minSlipDeg, minSpeed = RULES.drift.minSpeed) {
+		if (speed < minSpeed || slipDeg < minSlip) return 0;
+		return Math.min(1.5, (slipDeg - minSlip) / 20) * Math.min(speed, 25) * 10;
+	}
+	function driftScore(points) {
+		const score = Math.round(points);
+		return {
+			score,
+			medal: medalFor(score, [
+				400,
+				900,
+				1500
+			]),
+			detail: score + " drift points"
+		};
+	}
+	function trapScore(speed) {
+		const mph = speed * MPH;
+		return {
+			score: Math.round(mph * 10),
+			medal: medalFor(mph, [
+				45,
+				60,
+				72
+			]),
+			detail: Math.round(mph) + " mph through the gate"
+		};
+	}
+	function photoScore(found, total, secondsLeft) {
+		const score = found * 300 + (found === total ? Math.round(Math.max(0, secondsLeft) * 5) : 0);
+		return {
+			score,
+			medal: medalFor(score, [
+				300,
+				900,
+				1250
+			]),
+			detail: `${found} of ${total} sights`
+		};
+	}
+	function deliveryScore(drops, total, secondsLeft, clean) {
+		const score = drops * 200 + (drops === total ? Math.round(Math.max(0, secondsLeft) * 5) + (clean ? 100 : 0) : 0);
+		return {
+			score,
+			medal: medalFor(score, [
+				600,
+				1e3,
+				1250
+			]),
+			detail: `${drops} of ${total} drops${clean && drops === total ? " · no scrapes" : ""}`
+		};
+	}
+	/** The medal a value earns: thresholds [bronze, silver, gold]; `lower`: a smaller value is better (time). */
+	function medalFor(value, [b, s, g], lower = false) {
+		const ok = (t) => lower ? value <= t : value >= t;
+		return ok(g) ? "gold" : ok(s) ? "silver" : ok(b) ? "bronze" : null;
+	}
+	function clock(seconds) {
+		const s = Math.max(0, seconds), m = Math.floor(s / 60);
+		return `${m}:${(s - m * 60).toFixed(1).padStart(4, "0")}`;
+	}
+	//#endregion
+	//#region waterfront/playground/runs.mjs
+	var DEG = 180 / Math.PI;
+	var wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var slipDeg = (car) => Math.abs(Math.atan2(car.lateral ?? 0, Math.max(.5, Math.abs(car.speed)))) * DEG;
+	/** A point relative to a line through `o` facing `heading`: along (forward +) and across (right +). */
+	function frame(o, heading, p) {
+		const { fx, fz } = forward(heading), dx = p.x - o.x, dz = p.z - o.z;
+		return {
+			along: dx * fx + dz * fz,
+			across: -dx * fz + dz * fx
+		};
+	}
+	function guard(state, sample) {
+		const bumps = sample.car?.personBumps ?? 0;
+		if (state.bumps === void 0 || bumps < state.bumps) state.bumps = bumps;
+		if (bumps > state.bumps) return {
+			status: "failed",
+			reason: "People first: you touched someone. No score.",
+			hud: state.hud,
+			events: []
+		};
+		return null;
+	}
+	/** The run for a resolved challenge. `extra`: { course } for a trial, { drops } for a delivery. */
+	function createRun(ch, extra = {}) {
+		const kind = ch.kind;
+		const st = { hud: {
+			clock: 0,
+			lines: [],
+			target: null,
+			progress: 0
+		} };
+		if (kind === "jump") Object.assign(st, {
+			phase: "approach",
+			lastGround: null,
+			takeoff: null,
+			maxAir: 0
+		});
+		if (kind === "trial") Object.assign(st, { progress: createProgress(extra.course.start) });
+		if (kind === "delivery") Object.assign(st, {
+			drops: extra.drops,
+			next: 0,
+			hits: null,
+			scrapes: 0
+		});
+		if (kind === "drift") Object.assign(st, {
+			points: 0,
+			inside: 0
+		});
+		if (kind === "trap") Object.assign(st, { prevAlong: null });
+		if (kind === "photo") Object.assign(st, { found: [] });
+		function step(s) {
+			const fail = guard(st, s);
+			if (fail) return fail;
+			const events = [], car = s.car;
+			const hud = (h) => st.hud = h;
+			if (kind === "jump") {
+				const R = RULES.jump, left = R.seconds - s.t;
+				const f = frame(ch.crest, ch.heading, car), lo = (ch.takeoff ?? 0) - 25;
+				const inWindow = f.along >= lo && f.along <= 45 && Math.abs(f.across) <= R.lane;
+				const airborne = !car.grounded || car.airTicks > 0;
+				if (st.phase === "approach") {
+					if (airborne && inWindow && st.lastGround) {
+						st.phase = "air";
+						st.takeoff = { ...st.lastGround };
+						st.maxAir = car.airTicks || 1;
+						events.push({
+							type: "takeoff",
+							speed: car.speed
+						});
+					} else if (!airborne) st.lastGround = {
+						x: car.x,
+						z: car.z,
+						speed: car.speed
+					};
+					if (st.phase === "approach" && f.along > 45 && Math.abs(f.across) <= 40) return {
+						status: "failed",
+						reason: "No air. Hit the crest faster.",
+						hud: st.hud,
+						events
+					};
+				} else if (st.phase === "air") {
+					st.maxAir = Math.max(st.maxAir, car.airTicks);
+					if (!airborne) {
+						const air = (st.maxAir + 1) / 60, dist = Math.hypot(car.x - st.takeoff.x, car.z - st.takeoff.z);
+						if (air < 8 / 60) {
+							st.phase = "approach";
+							st.lastGround = {
+								x: car.x,
+								z: car.z,
+								speed: car.speed
+							};
+						} else {
+							const travel = Math.atan2(car.x - st.takeoff.x, -(car.z - st.takeoff.z));
+							return {
+								status: "done",
+								result: {
+									...jumpScore({
+										dist,
+										air,
+										land: {
+											landingSpeed: car.landingSpeed,
+											roll: car.roll,
+											pitch: car.pitch,
+											yawOff: wrap(car.heading - travel)
+										}
+									}, ch.par),
+									dist,
+									air,
+									speed: st.takeoff.speed
+								},
+								hud: st.hud,
+								events
+							};
+						}
+					}
+				}
+				if (left <= 0) return {
+					status: "failed",
+					reason: "Out of time.",
+					hud: st.hud,
+					events
+				};
+				hud({
+					clock: left,
+					progress: Math.max(0, Math.min(1, (f.along + ch.runUp) / ch.runUp)),
+					lines: [st.phase === "air" ? "In the air!" : `${Math.round(car.speed * MPH)} mph · crest in ${Math.max(0, Math.round(-f.along))} m`],
+					target: st.phase === "approach" ? {
+						x: ch.crest.x,
+						z: ch.crest.z,
+						label: "Crest"
+					} : null
+				});
+			}
+			if (kind === "trial") {
+				const c = extra.course, par = ch.par;
+				const near = c.route.nearest(car.x, car.z);
+				st.progress = advanceProgress(st.progress, near, c.gates);
+				if (crossed(st.progress, c.finish, c.gates)) return {
+					status: "done",
+					result: {
+						...trialScore(s.t, par),
+						seconds: s.t
+					},
+					hud: st.hud,
+					events
+				};
+				if (s.t > par * 3) return {
+					status: "failed",
+					reason: "Out of time.",
+					hud: st.hud,
+					events
+				};
+				const ahead = c.route.at(Math.min(c.finish, st.progress.best + 45));
+				const left = c.finish - st.progress.best;
+				hud({
+					clock: s.t,
+					progress: 1 - left / c.length,
+					target: {
+						x: ahead.x,
+						z: ahead.z,
+						label: Math.round(left) + " m to go"
+					},
+					lines: [wrongWay(st.progress) ? "Wrong way!" : near.dist > 25 ? "Back to the route" : `${Math.round(left)} m to go · par ${clock(par)}`]
+				});
+			}
+			if (kind === "delivery") {
+				const R = RULES.delivery, left = R.seconds - s.t, drop = st.drops[st.next];
+				if (st.hits === null || car.hits < st.hits) st.hits = car.hits ?? 0;
+				if ((car.hits ?? 0) > st.hits) {
+					st.scrapes++;
+					st.hits = car.hits;
+				}
+				const p = s.onFoot ?? car;
+				if (drop && Math.hypot(p.x - drop.x, p.z - drop.z) <= R.reach && Math.abs(s.onFoot ? 0 : car.speed) <= R.stop) {
+					events.push({
+						type: "drop",
+						n: st.next + 1,
+						street: drop.street
+					});
+					st.next++;
+				}
+				const total = st.drops.length;
+				if (st.next >= total || left <= 0) {
+					const r = deliveryScore(st.next, total, left, st.scrapes === 0);
+					return st.next ? {
+						status: "done",
+						result: r,
+						hud: st.hud,
+						events
+					} : {
+						status: "failed",
+						reason: "Out of time.",
+						hud: st.hud,
+						events
+					};
+				}
+				const d = st.drops[st.next];
+				hud({
+					clock: left,
+					progress: st.next / total,
+					target: {
+						x: d.x,
+						z: d.z,
+						label: "Drop " + (st.next + 1)
+					},
+					lines: [`Drop ${st.next + 1} of ${total} · ${d.street}`, "Stop at the door"]
+				});
+			}
+			if (kind === "drift") {
+				const R = RULES.drift, left = R.seconds - s.t;
+				const inside = Math.hypot(car.x - ch.center.x, car.z - ch.center.z) <= ch.radius;
+				const slip = slipDeg(car);
+				const rate = inside && car.grounded ? driftRate(slip, Math.abs(car.speed), R.minSlipDeg, ch.minSpeed ?? R.minSpeed) : 0;
+				st.points += rate * s.dt;
+				if (rate > 0) st.inside += s.dt;
+				if (left <= 0) return {
+					status: "done",
+					result: driftScore(st.points),
+					hud: st.hud,
+					events
+				};
+				hud({
+					clock: left,
+					progress: s.t / R.seconds,
+					target: inside ? null : {
+						x: ch.center.x,
+						z: ch.center.z,
+						label: "Back in the ring"
+					},
+					lines: [`${Math.round(st.points)} pts${rate > 0 ? ` · ${Math.round(slip)}° slide` : ""}`, inside ? "Slide it!" : "Outside the ring: no points"]
+				});
+			}
+			if (kind === "trap") {
+				const R = RULES.trap, left = R.seconds - s.t, f = frame(ch.gate, ch.heading, car);
+				if (st.prevAlong !== null && st.prevAlong < 0 && f.along >= 0 && Math.abs(f.across) <= R.gate) return {
+					status: "done",
+					result: {
+						...trapScore(Math.abs(car.speed)),
+						speed: car.speed
+					},
+					hud: st.hud,
+					events
+				};
+				st.prevAlong = f.along;
+				if (left <= 0) return {
+					status: "failed",
+					reason: "Out of time.",
+					hud: st.hud,
+					events
+				};
+				hud({
+					clock: left,
+					progress: Math.max(0, Math.min(1, 1 + f.along / ch.runUp)),
+					target: {
+						x: ch.gate.x,
+						z: ch.gate.z,
+						label: "Camera"
+					},
+					lines: [`${Math.round(Math.abs(car.speed) * MPH)} mph · camera in ${Math.max(0, Math.round(-f.along))} m`]
+				});
+			}
+			if (kind === "photo") {
+				const R = RULES.photo, left = R.seconds - s.t, total = ch.targets.length;
+				if (s.snap) {
+					const shot = judgePhoto(ch.targets.filter((t) => !st.found.includes(t.id)), s, R);
+					if (shot.target) {
+						st.found.push(shot.target.id);
+						events.push({
+							type: "photo",
+							target: shot.target
+						});
+					} else events.push({
+						type: "miss",
+						hint: shot.hint
+					});
+				}
+				if (st.found.length >= total || left <= 0) {
+					const r = photoScore(st.found.length, total, left);
+					return st.found.length ? {
+						status: "done",
+						result: r,
+						hud: st.hud,
+						events
+					} : {
+						status: "failed",
+						reason: "Out of time.",
+						hud: st.hud,
+						events
+					};
+				}
+				const todo = ch.targets.filter((t) => !st.found.includes(t.id));
+				const near = todo.reduce((a, b) => Math.hypot(b.x - s.view.x, b.z - s.view.z) < Math.hypot(a.x - s.view.x, a.z - s.view.z) ? b : a);
+				hud({
+					clock: left,
+					progress: st.found.length / total,
+					target: {
+						x: near.x,
+						z: near.z,
+						label: near.name
+					},
+					lines: todo.map((t) => "◻ " + t.name).concat(ch.targets.filter((t) => st.found.includes(t.id)).map((t) => "✓ " + t.name))
+				});
+			}
+			return {
+				status: "running",
+				hud: st.hud,
+				events
+			};
+		}
+		return {
+			step,
+			state: st
+		};
+	}
+	/**
+	* A photo counts when the camera stands within the sight's range, faces it within RULES.photo.cone
+	* degrees, and the car is stopped (or the player is on foot). Returns { target } or { hint }.
+	*/
+	function judgePhoto(targets, s, R = RULES.photo) {
+		if (!s.onFoot && Math.abs(s.car?.speed ?? 0) > R.stop) return {
+			target: null,
+			hint: "Stop to frame the photo"
+		};
+		let best = null, hint = "No sight in the frame";
+		const look = Math.atan2(s.view.fx, -s.view.fz);
+		for (const t of targets) {
+			const d = Math.hypot(t.x - s.view.x, t.z - s.view.z);
+			const off = Math.abs(wrap(Math.atan2(t.x - s.view.x, -(t.z - s.view.z)) - look)) * DEG;
+			if (off <= R.cone && d > t.range) hint = `${t.name}: get closer`;
+			if (off <= R.cone && d <= t.range && (!best || off < best.off)) best = {
+				t,
+				off
+			};
+		}
+		return best ? { target: best.t } : {
+			target: null,
+			hint
+		};
+	}
+	//#endregion
+	//#region waterfront/playground/bests.mjs
+	var STORE_KEY = "fog-city-playground.v1";
+	var rank = (m) => m ? MEDALS.indexOf(m) + 1 : 0;
+	function createBests(storage = null) {
+		let data = {
+			bests: {},
+			runs: 0
+		};
+		try {
+			const raw = storage?.getItem(STORE_KEY);
+			if (raw) data = {
+				bests: {},
+				runs: 0,
+				...JSON.parse(raw)
+			};
+		} catch {}
+		const save = () => {
+			try {
+				storage?.setItem(STORE_KEY, JSON.stringify(data));
+			} catch {}
+		};
+		return {
+			get: (id) => data.bests[id] ?? null,
+			all: () => ({ ...data.bests }),
+			runs: () => data.runs,
+			/** Count a finished run. Returns { best (the record now), isNew, previous, medalUp }. */
+			record(id, { score, medal = null, detail = "" }, at = Date.now()) {
+				const previous = data.bests[id] ?? null;
+				data.runs++;
+				const isNew = !previous || score > previous.score;
+				const keptMedal = rank(medal) > rank(previous?.medal) ? medal : previous?.medal ?? null;
+				const best = isNew ? {
+					score,
+					medal: keptMedal,
+					detail,
+					at,
+					tries: (previous?.tries ?? 0) + 1
+				} : {
+					...previous,
+					medal: keptMedal,
+					tries: (previous.tries ?? 0) + 1
+				};
+				data.bests[id] = best;
+				save();
+				return {
+					best,
+					isNew,
+					previous,
+					medalUp: rank(medal) > rank(previous?.medal)
+				};
+			},
+			/** Medal counts: { bronze, silver, gold, done }. */
+			tally() {
+				const t = {
+					bronze: 0,
+					silver: 0,
+					gold: 0,
+					done: 0
+				};
+				for (const b of Object.values(data.bests)) {
+					t.done++;
+					if (b.medal) t[b.medal]++;
+				}
+				return t;
+			}
+		};
+	}
+	//#endregion
+	//#region visionos/core/playground.mjs
+	/** Where the playground is (the frame's `playground`): markers out, a card, the count, a run, its result. */
+	var PLAYGROUND_PHASES = Object.freeze({
+		free: 0,
+		intro: 1,
+		count: 2,
+		run: 3,
+		result: 4
+	});
+	/**
+	* index.js's own numbers (a drift guard holds each to its line):
+	* - frameMax: the longest frame it steps (`Math.min(0.2, ...)`)
+	* - toast: s a toast stays (`toast(text, seconds = 2.2)`); takeoff: the take-off's (`, 1.2)`)
+	* - go: s "GO!" stays into the run (`countLeft <= -0.5`)
+	* - leave: m past the marker's reach at which an intro card goes (`RULES.markerReach + 12`)
+	* - urgent: s left on a clock (not a trial's) from which it shows urgent (`h.clock < 10`)
+	* - stores: the key the bests are kept under (bests.mjs STORE_KEY)
+	*/
+	var PLAYGROUND = Object.freeze({
+		frameMax: .2,
+		toast: 2.2,
+		takeoff: 1.2,
+		go: .5,
+		leave: 12,
+		urgent: 10,
+		store: STORE_KEY
+	});
+	/** The words of index.js's cards, run box and toasts (a drift guard holds them). */
+	var PLAYGROUND_WORDS = Object.freeze({
+		start: "Start",
+		later: "Not now",
+		retry: "Retry",
+		driveOn: "Drive on",
+		stop: "Stop",
+		untried: "Not tried yet",
+		best: "Best ",
+		noMedal: "No medal this time",
+		newBest: "NEW BEST",
+		lastBest: "Last best ",
+		first: "Your first run here",
+		yourBest: "Your best ",
+		noScore: "No score",
+		between: " · ",
+		stopped: "You stopped the run.",
+		modeEnded: "The run was stopped.",
+		raceEnded: "A race started: the run was stopped.",
+		got: "Got it: ",
+		go: "GO!"
+	});
+	/**
+	* The marker's look (view.js): a light column COLUMN_H tall (radius 1.5, its core 0.45), a ring on
+	* the road (4.2 to 5.4 m, 0.12 up), the badge 5 m up; their opacities; the gold target column and
+	* its ring (0.15 up); the drift zone's ring (1.2 m wide, 0.3 up); how far a marker shows (2600 m).
+	* The badge keeps a size `max(5, min(60, d * .045))` high (badge min, max, perM), 3.2 wide to 1,
+	* `5 + min(40, d * .02)` up (risePerM, riseMax); the column `max(1, min(6, d / 160 + air / 200))`
+	* wide (width: `perM` and `perAir` divide); the ring's opacity pulses `.55 + .3 sin(clock * 3 +
+	* id.length)` (ring.pulse); the target column `max(1, min(5, d / 150))` wide, its ring
+	* `.6 + .35 sin(clock * 6)`. `d` is the eye's distance to the marker on the ground, `air` its height
+	* over it. A drift guard holds each to view.js; the kit's PlaygroundMarks draws with them.
+	*/
+	var PLAYGROUND_VIEW = Object.freeze({
+		columnH: 70,
+		column: Object.freeze({
+			radius: 1.5,
+			segments: 20,
+			opacity: .22
+		}),
+		core: Object.freeze({
+			radius: .45,
+			segments: 10,
+			opacity: .55
+		}),
+		ring: Object.freeze({
+			inner: 4.2,
+			outer: 5.4,
+			segments: 48,
+			lift: .12,
+			opacity: .8,
+			pulse: Object.freeze({
+				base: .55,
+				swing: .3,
+				rate: 3
+			})
+		}),
+		badge: Object.freeze({
+			up: 5,
+			centre: Object.freeze([.16, 0]),
+			aspect: 3.2,
+			min: 5,
+			max: 60,
+			perM: .045,
+			risePerM: .02,
+			riseMax: 40
+		}),
+		width: Object.freeze({
+			min: 1,
+			max: 6,
+			perM: 160,
+			perAir: 200
+		}),
+		target: Object.freeze({
+			colour: "#ffd36b",
+			core: "#fff1c2",
+			opacity: .3,
+			coreOpacity: .7,
+			ringOpacity: .9,
+			lift: .15,
+			width: Object.freeze({
+				min: 1,
+				max: 5,
+				perM: 150
+			}),
+			pulse: Object.freeze({
+				base: .6,
+				swing: .35,
+				rate: 6
+			})
+		}),
+		zone: Object.freeze({
+			width: 1.2,
+			segments: 96,
+			lift: .3,
+			opacity: .75
+		}),
+		showM: 2600
+	});
+	/**
+	* Of the game's challenges, those the drive can carry (each resolved as index.js resolves it, a
+	* trial with its course on the slice's streets): a marker within the free drive's reach (the
+	* course's onRoute, past which the cab is put back, plus the marker's reach) between the drive's
+	* first metre and its end, a trap's gate within reach of the cab, a photo hunt whose sights are
+	* each within their range of the cab somewhere on the drive, and a trial whose course keeps
+	* within `limit` m of the route, where the slice still holds the city (drive-core.mjs's own limit).
+	* The deliveries are not carried. `route` the drive's route, `def` the slice's drive.
+	*/
+	function heldChallenges(roads, route, def, limit) {
+		const reach = COURSE.onRoute + RULES.markerReach;
+		const spine = [];
+		for (let s = def.from; s <= def.to; s += 10) spine.push(route.at(s));
+		const inside = (p, within) => {
+			const n = route.nearest(p.x, p.z);
+			return n.dist <= within && n.s >= def.from && n.s <= def.to - 20;
+		};
+		const list = [];
+		for (const c of CHALLENGES) {
+			if (c.kind === "delivery") continue;
+			let r = null;
+			try {
+				r = resolveChallenge(c, { trucks: null });
+				if (!r) continue;
+				if (c.kind === "trial") {
+					const course = buildCourse(roads, {
+						id: c.id,
+						name: c.name,
+						stops: c.stops,
+						start: 15,
+						runOut: 20
+					});
+					r = {
+						...r,
+						course,
+						par: trialPar(course.length),
+						start: {
+							x: course.startPose.x,
+							z: course.startPose.z,
+							heading: course.startPose.heading
+						}
+					};
+				}
+			} catch {
+				continue;
+			}
+			if (!inside(r.start, reach)) continue;
+			if (r.kind === "trap" && !inside(r.gate, COURSE.onRoute + RULES.trap.gate)) continue;
+			if (r.kind === "photo" && !r.targets.every((t) => spine.some((p) => Math.hypot(t.x - p.x, t.z - p.z) <= t.range + COURSE.onRoute))) continue;
+			if (r.kind === "trial") {
+				let held = true;
+				for (let s = 0; s <= r.course.route.length && held; s += 10) held = inside(r.course.route.at(s), limit);
+				if (!held || !inside(r.course.route.at(r.course.route.length), limit)) continue;
+			}
+			list.push(r);
+		}
+		return list;
+	}
+	/** A thing to do's goal on its card (index.js showIntro `goal`; the photo key's hint is the keyboard's: `keys` false leaves it out). */
+	function goalOf(c, keys = true) {
+		return c.kind === "jump" ? `Gold: ${c.par} m, clean` : c.kind === "trial" ? `Par ${clock(c.par)} · ${(c.course.length / 1e3).toFixed(1)} km` : c.kind === "delivery" ? `${RULES.delivery.drops} drops · ${RULES.delivery.seconds} s` : c.kind === "drift" ? `${RULES.drift.seconds} s in the ring` : c.kind === "trap" ? "Gold: 72 mph" : `${c.targets.length} sights · ${RULES.photo.seconds / 60} min` + (keys ? " · photo key K" : "");
+	}
+	/**
+	* `list` heldChallenges's. `host`: { storage (what the device keeps: getItem, setItem), place(pose)
+	* (index.js act.place: the cab put there, standing; true when it went), ground(x, z) (the markers'
+	* ground), wall() (the time a best is stamped with, ms since 1970: the app's clock) }. Each tick after the core's: frame(look, view, ms), `look` what main.js's `get()` gives it
+	* ({ mode, car, fare, menuOpen, cameraMode, autopilot, raceBusy }), `view` the camera ({ x, z, fx,
+	* fz }) and `ms` the page clock.
+	*/
+	function createPlayground(list, host) {
+		let bests = createBests(host.storage);
+		const byId = new Map(list.map((c) => [c.id, c]));
+		let phase = "free", current = null, run = null, runT = 0, countLeft = 0, dismissed = null, lastResult = null, snapAsked = null;
+		let ms = 0, lastMs = 0, toastText = null, toastUntil = 0, card = null, hud = null, count = null, zone = null, shown = {
+			hidden: false,
+			active: null,
+			quiet: false,
+			target: null
+		};
+		let version = 0, events = [];
+		const toast = (text, seconds = PLAYGROUND.toast) => {
+			toastText = text;
+			toastUntil = ms + seconds * 1e3;
+		};
+		const eligible = (g) => Boolean(g.car) && !g.menuOpen && g.mode === "driver" && !g.raceBusy && !g.fare;
+		function showIntro(c) {
+			phase = "intro";
+			current = c;
+			const best = bests.get(c.id), d = districtOf(c.district);
+			card = {
+				kind: c.kind,
+				kick: KINDS[c.kind].label,
+				title: c.name,
+				line: c.line,
+				district: d?.name ?? "",
+				goal: goalOf(c, false),
+				best: best ? PLAYGROUND_WORDS.best + best.score : PLAYGROUND_WORDS.untried,
+				medal: best ? best.medal ?? null : null,
+				tried: Boolean(best),
+				buttons: [PLAYGROUND_WORDS.start, PLAYGROUND_WORDS.later]
+			};
+		}
+		function begin(id) {
+			const c = byId.get(id);
+			if (!c) return false;
+			card = null;
+			current = c;
+			const extra = {};
+			if (c.kind === "trial") extra.course = c.course;
+			run = createRun(c, extra);
+			if (c.start.heading !== void 0 && (c.kind === "jump" || c.kind === "trial" || c.kind === "trap")) host.place({
+				x: c.start.x,
+				z: c.start.z,
+				heading: c.start.heading
+			});
+			zone = c.kind === "drift" ? {
+				x: c.center.x,
+				z: c.center.z,
+				radius: c.radius ?? 0,
+				colour: KINDS.drift.colour
+			} : null;
+			phase = "count";
+			countLeft = RULES.countdown;
+			runT = 0;
+			lastResult = null;
+			events.push({
+				type: "start",
+				id: c.id,
+				kind: c.kind
+			});
+			return true;
+		}
+		function end(out) {
+			zone = null;
+			hud = null;
+			count = null;
+			const c = current;
+			phase = "result";
+			const k = KINDS[c.kind];
+			card = {
+				kind: c.kind,
+				kick: k.label + PLAYGROUND_WORDS.between + c.name,
+				buttons: [PLAYGROUND_WORDS.retry, PLAYGROUND_WORDS.driveOn]
+			};
+			if (out.status === "done") {
+				const rec = bests.record(c.id, out.result, host.wall?.() ?? 0);
+				lastResult = {
+					id: c.id,
+					...out.result,
+					isNew: rec.isNew,
+					best: rec.best.score
+				};
+				Object.assign(card, {
+					score: out.result.score.toLocaleString("en-US"),
+					medal: out.result.medal ?? null,
+					noMedal: out.result.medal ? null : PLAYGROUND_WORDS.noMedal,
+					newBest: Boolean(rec.isNew && rec.previous),
+					detail: out.result.detail,
+					best: rec.isNew ? rec.previous ? `${PLAYGROUND_WORDS.lastBest}${rec.previous.score}` : PLAYGROUND_WORDS.first : `${PLAYGROUND_WORDS.yourBest}${rec.best.score}`
+				});
+				events.push({
+					type: "result",
+					id: c.id,
+					kind: c.kind,
+					score: out.result.score,
+					medal: out.result.medal,
+					isNew: rec.isNew
+				});
+			} else {
+				lastResult = {
+					id: c.id,
+					failed: out.reason
+				};
+				Object.assign(card, {
+					title: PLAYGROUND_WORDS.noScore,
+					detail: out.reason
+				});
+				events.push({
+					type: "fail",
+					id: c.id,
+					kind: c.kind,
+					reason: out.reason
+				});
+			}
+			run = null;
+		}
+		function finishResult() {
+			card = null;
+			phase = "free";
+			dismissed = current?.id ?? null;
+			current = null;
+		}
+		function quit(reason = PLAYGROUND_WORDS.stopped) {
+			if (phase === "run" || phase === "count") end({
+				status: "failed",
+				reason
+			});
+		}
+		function key(k) {
+			const before = version;
+			if (k === "y") {
+				if (phase === "intro" && current) begin(current.id);
+				else if (phase === "result" && current) begin(current.id);
+			} else if (k === "x") {
+				if (phase === "intro") {
+					dismissed = current.id;
+					phase = "free";
+					current = null;
+					card = null;
+				} else if (phase === "result") finishResult();
+				else if (phase === "run" || phase === "count") quit(PLAYGROUND_WORDS.stopped);
+			} else if (k === "k" && phase === "run" && current?.kind === "photo") snapAsked = "key";
+			version = before + 1;
+		}
+		const sample = (g, dt, view) => {
+			const flat = Math.hypot(view.fx, view.fz) || 1;
+			return {
+				t: runT,
+				dt,
+				car: g.car,
+				onFoot: null,
+				view: {
+					x: view.x,
+					z: view.z,
+					fx: view.fx / flat,
+					fz: view.fz / flat
+				}
+			};
+		};
+		function runBox(h) {
+			const c = current;
+			hud = {
+				kind: c.kind,
+				label: KINDS[c.kind].label,
+				name: c.name,
+				clock: clock(h.clock),
+				urgent: c.kind !== "trial" && h.clock < PLAYGROUND.urgent,
+				lines: [...h.lines],
+				progress: Math.round(100 * Math.max(0, Math.min(1, h.progress))),
+				stop: PLAYGROUND_WORDS.stop,
+				target: h.target ? { ...h.target } : null
+			};
+		}
+		function onEvents(out) {
+			for (const e of out) if (e.type === "photo") {
+				toast(PLAYGROUND_WORDS.got + e.target.name);
+				events.push({
+					type: "photo",
+					id: current.id,
+					kind: "photo",
+					sight: e.target.id
+				});
+			} else if (e.type === "miss") toast(e.hint);
+			else if (e.type === "drop") toast(`Drop ${e.n} delivered · ${e.street}`);
+			else if (e.type === "takeoff") toast(`Airborne at ${Math.round(e.speed * MPH)} mph!`, PLAYGROUND.takeoff);
+		}
+		/**
+		* One frame of index.js's tick, after the core's tick, at the page clock `at` (ms): its time
+		* since the last frame as the page takes it (`Math.min(0.2, Math.max(0, (ms - lastFrame) / 1000))`).
+		*/
+		function frame(g, view, at) {
+			ms = at;
+			const dt = Math.min(PLAYGROUND.frameMax, Math.max(0, (at - lastMs) / 1e3));
+			lastMs = at;
+			if (toastText !== null && ms > toastUntil) toastText = null;
+			const me = g.car;
+			if ((phase === "count" || phase === "run") && (g.mode !== "driver" || g.raceBusy)) quit(g.mode !== "driver" ? PLAYGROUND_WORDS.modeEnded : PLAYGROUND_WORDS.raceEnded);
+			const hideMarkers = g.mode === "intro" || g.raceBusy || Boolean(g.autopilot) || g.mode !== "flight" && g.cameraMode === "cabin";
+			if (phase === "free" && me && eligible(g)) {
+				const speed = Math.abs(g.car.speed);
+				let best = null, bd = Infinity;
+				for (const c of list) {
+					const d = Math.hypot(c.start.x - me.x, c.start.z - me.z);
+					if (d < bd) {
+						bd = d;
+						best = c;
+					}
+				}
+				if (dismissed && byId.has(dismissed) && Math.hypot(byId.get(dismissed).start.x - me.x, byId.get(dismissed).start.z - me.z) > RULES.rearm) dismissed = null;
+				if (best && bd <= RULES.markerReach && speed <= RULES.markerSpeed && best.id !== dismissed) showIntro(best);
+			} else if (phase === "intro") {
+				if (!me || !eligible(g) || Math.hypot(current.start.x - me.x, current.start.z - me.z) > RULES.markerReach + PLAYGROUND.leave) {
+					dismissed = null;
+					phase = "free";
+					current = null;
+					card = null;
+				}
+			} else if (phase === "count") {
+				countLeft -= dt;
+				count = countLeft > 0 ? String(Math.ceil(countLeft)) : PLAYGROUND_WORDS.go;
+				if (countLeft <= -PLAYGROUND.go) count = null;
+				if (countLeft <= 0 && phase === "count") {
+					phase = "run";
+					runT = 0;
+				}
+			} else if (phase === "run") {
+				if (countLeft > -PLAYGROUND.go) {
+					countLeft -= dt;
+					if (countLeft <= -PLAYGROUND.go) count = null;
+				}
+				runT += dt;
+				const s = sample(g, dt, view);
+				if (snapAsked) {
+					s.snap = true;
+					snapAsked = null;
+				}
+				const out = run.step(s);
+				onEvents(out.events);
+				if (out.status === "running") runBox(out.hud);
+				else end(out);
+			}
+			if (phase !== "run") hud = null;
+			if (phase !== "count" && phase !== "run") count = null;
+			shown = {
+				hidden: hideMarkers,
+				active: phase === "run" || phase === "count" ? current?.id ?? null : null,
+				target: phase === "run" ? run?.state.hud.target ?? null : null,
+				quiet: phase !== "run" && phase !== "count" && (g.fare?.phase === "pickup" || g.fare?.phase === "drop")
+			};
+			version++;
+		}
+		/** What the app shows now: the card, the count, the run box, the toast and the markers' state. */
+		function text(me) {
+			const target = hud?.target ?? null;
+			return {
+				phase: PLAYGROUND_PHASES[phase],
+				id: current?.id ?? null,
+				card,
+				count,
+				toast: toastText,
+				run: hud ? {
+					...hud,
+					target: target ? {
+						...target,
+						words: `${target.label} · ${Math.round(Math.hypot(target.x - me.x, target.z - me.z))} m`,
+						bearing: Math.atan2(target.x - me.x, -(target.z - me.z))
+					} : null
+				} : null,
+				view: {
+					...shown,
+					target: shown.target ? {
+						...shown.target,
+						y: host.ground(shown.target.x, shown.target.z)
+					} : null,
+					zone
+				}
+			};
+		}
+		return {
+			frame,
+			key,
+			text,
+			quit,
+			phase: () => PLAYGROUND_PHASES[phase],
+			version: () => version,
+			takeEvents: () => {
+				const out = events;
+				events = [];
+				return out;
+			},
+			/** The trial now counting, running or showing its result (its course's route), else null. */
+			course: () => current?.kind === "trial" && phase !== "free" && phase !== "intro" ? current.course.route : null,
+			/** The bests read again from `storage`, when the device's record came in. */
+			restore(storage) {
+				bests = createBests(storage);
+			},
+			/** A new drive: no card, no run; the bests stay. */
+			reset() {
+				phase = "free";
+				current = null;
+				run = null;
+				runT = 0;
+				countLeft = 0;
+				dismissed = null;
+				lastResult = null;
+				snapAsked = null;
+				lastMs = 0;
+				toastText = null;
+				card = null;
+				hud = null;
+				count = null;
+				zone = null;
+				shown = {
+					hidden: false,
+					active: null,
+					quiet: false,
+					target: null
+				};
+			},
+			/** The markers: each thing to do's place, kind and words, on the ground. */
+			markers: () => list.map((c) => ({
+				id: c.id,
+				kind: c.kind,
+				name: c.name,
+				label: KINDS[c.kind].label,
+				colour: KINDS[c.kind].colour,
+				glyph: KINDS[c.kind].glyph,
+				x: c.start.x,
+				y: host.ground(c.start.x, c.start.z),
+				z: c.start.z
+			})),
+			/** index.js's state() as the tests read it. */
+			state: () => ({
+				phase,
+				id: current?.id ?? null,
+				t: runT,
+				hud: run?.state.hud ?? null,
+				last: lastResult,
+				bests: bests.all(),
+				dismissed
+			})
+		};
+	}
 	//#endregion
 	//#region waterfront/tire-feedback.mjs
 	var clamp01$1 = (value) => Math.max(0, Math.min(1, value));
@@ -70766,7 +72940,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 42;
+	var CORE_VERSION = 43;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -71156,7 +73330,9 @@ var FogCityDriveCore = (function(exports) {
 		"resetHint",
 		"resetCountdown",
 		"resetTip",
-		"run"
+		"run",
+		"playground",
+		"playgroundVersion"
 	]);
 	/** The reset prompt's reasons (reset-hint.mjs stepResetHint), as the frame's `resetHint`. */
 	var RESET_REASONS = Object.freeze({
@@ -72724,6 +74900,17 @@ var FogCityDriveCore = (function(exports) {
 			tip: false,
 			racing: false
 		};
+		const playground = harness || options.playground === false ? null : createPlayground(heldChallenges(roads, route, def, def.buffer * .7), {
+			storage: hintStore,
+			ground,
+			wall: () => playgroundWall,
+			place: (p) => {
+				waterCrash?.reset();
+				playgroundPut(p);
+				return true;
+			}
+		});
+		let playgroundEye = null, playgroundSeen = null, playgroundWall = 0;
 		/**
 		* The side streets' kerbs the stream has up now, for the app to draw as the game's curb view does
 		* (a chunk with strips is drawn while it is live): a 'curbView' event names the chunks put up
@@ -72759,6 +74946,7 @@ var FogCityDriveCore = (function(exports) {
 			shift = null;
 			fareNow = null;
 			run = null;
+			playground?.reset();
 			navigation = route;
 			if (guide) guide.rules = courseRules;
 			tick = 0;
@@ -73101,6 +75289,64 @@ var FogCityDriveCore = (function(exports) {
 			});
 		}
 		/**
+		* main.js recoverCab for the playground's start (a jump, a trial or a trap starts from its own
+		* line, the car standing there): the controls and the help start over, and the free drive counts
+		* on from where the car now is.
+		*/
+		function playgroundPut(pose) {
+			place(pose, 0);
+			keySteer = 0;
+			keyPedal = 0;
+			help = createHelp();
+			speedHistory = [];
+			const near = route.nearest(car.x, car.z);
+			progress = {
+				...rejoinProgress(progress, near),
+				best: near.s
+			};
+			events.push({
+				type: "recover",
+				x: car.x,
+				z: car.z,
+				heading: car.heading,
+				s: near.s,
+				playground: true
+			});
+		}
+		/**
+		* The playground's frame after the tick (playground/index.js runs its own after main.js's): what
+		* main.js's `get()` hands it, the camera the headset's eye (the bonnet's when the app gave none).
+		*/
+		function stepPlayground(guided) {
+			if (!playground) return;
+			const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
+			const view = playgroundEye ?? {
+				x: car.x + fx * .53,
+				z: car.z + fz * .53,
+				fx,
+				fz
+			};
+			playgroundSeen = {
+				look: {
+					mode: guided ? "tour" : "driver",
+					car,
+					fare: shift?.fare ?? null,
+					menuOpen: false,
+					cameraMode: "bonnet",
+					autopilot: null,
+					raceBusy: Boolean(race?.keyMap())
+				},
+				view,
+				ms: runMs(tick, DT)
+			};
+			playground.frame(playgroundSeen.look, view, playgroundSeen.ms);
+			for (const e of playground.takeEvents()) events.push({
+				...e,
+				type: "playground",
+				what: e.type
+			});
+		}
+		/**
 		* One sim tick (DT) with the game's manual controls: throttle -1..1 (below 0 brakes, then
 		* reverses), steer -1..1, handbrake 0..1, kickdown. While the race tune drives the car (the grid
 		* to the banner) the controls are the race key map's (race/input.mjs): throttle, steer, brake 0..1
@@ -73236,6 +75482,7 @@ var FogCityDriveCore = (function(exports) {
 				});
 				tick++;
 				stepRun();
+				stepPlayground(guided);
 				return frame();
 			}
 			const handbrake = clamp(finite(raw.handbrake), 0, 1);
@@ -73412,9 +75659,11 @@ var FogCityDriveCore = (function(exports) {
 			} else {
 				near = route.nearest(car.x, car.z);
 				progress = advanceProgress(progress, near, []);
+				const trial = playground?.course();
+				const dist = trial ? Math.min(near.dist, trial.nearest(car.x, car.z).dist) : near.dist;
 				help = stepHelp(help, {
 					speed: up ? Infinity : 0,
-					dist: near.dist,
+					dist,
 					upright: up
 				}, DT);
 			}
@@ -73428,6 +75677,7 @@ var FogCityDriveCore = (function(exports) {
 				raceFx.update(DT, input, view);
 			}
 			stepRun();
+			stepPlayground(guided);
 			parkedView();
 			kerbWholeView();
 			return frame();
@@ -73973,7 +76223,9 @@ var FogCityDriveCore = (function(exports) {
 				resetHint: RESET_REASONS[resetShown.reason] ?? 0,
 				resetCountdown: resetShown.countdown ?? -1,
 				resetTip: resetShown.tip ? 1 : 0,
-				run: run ? run.state() : FARE_RUN_STATES.none
+				run: run ? run.state() : FARE_RUN_STATES.none,
+				playground: playground ? playground.phase() : PLAYGROUND_PHASES.free,
+				playgroundVersion: playground ? playground.version() : 0
 			};
 		}
 		/** The water crash's part of the frame (water-crash.mjs info: its phase, whether the cab is hidden, its seconds). */
@@ -74002,7 +76254,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 42,
+				coreVersion: 43,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -74171,6 +76423,7 @@ var FogCityDriveCore = (function(exports) {
 					...resetHint,
 					saved: readResetHint(hintStore)
 				};
+				playground?.restore(hintStore);
 			},
 			/**
 			* The reset prompt showing now in the game's words (reset-hint.mjs resetHintText: { title, detail,
@@ -74315,6 +76568,35 @@ var FogCityDriveCore = (function(exports) {
 			* multiplier, moves, move, mood; else null), caption, tip, rating, next (the lively layer's
 			* pieces while each shows, else null), flourish }.
 			*/
+			/**
+			* The playground's things to do (core/playground.mjs): each one's marker (id, kind, name, label,
+			* colour, glyph, x, y, z) and the markers' look (PLAYGROUND_VIEW); null when the drive has none.
+			*/
+			playgroundInfo: () => playground ? {
+				markers: playground.markers(),
+				view: PLAYGROUND_VIEW
+			} : null,
+			/** What the playground shows now (playground.mjs text: its card, count, run box, toast and the markers' state); null without one. */
+			playgroundText: () => playground ? playground.text(car) : null,
+			/** A key of the playground's (index.js: 'y' start or retry, 'x' not now, drive on or stop, 'k' a hunt's photo). */
+			playgroundKey: (k) => {
+				playground?.key(String(k));
+			},
+			/** Where the eye is and looks, in the game's frame (x, z and the look's x and z; a look of 0, 0: the bonnet's again). */
+			playgroundLook: (x, z, fx, fz) => {
+				playgroundEye = Number.isFinite(x + z + fx + fz) && Math.hypot(fx, fz) > 1e-6 ? {
+					x,
+					z,
+					fx,
+					fz
+				} : null;
+			},
+			/** The app's clock now (ms since 1970): a best the playground keeps is stamped with it. */
+			playgroundClock: (ms) => {
+				if (Number.isFinite(ms)) playgroundWall = ms;
+			},
+			playgroundState: () => playground?.state() ?? null,
+			playgroundSeen: () => playgroundSeen,
 			fareRunText: () => run ? {
 				panel: run.text(),
 				...run.shown()
@@ -74815,7 +77097,29 @@ var FogCityDriveCore = (function(exports) {
 			/** The fare run's end card as JSON text ({ line, title, best, fares, cents, count, seconds, isBest }), or "null" while it is not over. */
 			fareRunResult: () => JSON.stringify(core.fareRunResult()),
 			/** The app ends a shift's drive: a fare run still on ends there (its record kept). Its card as fareRunResult's, or "null" with none begun. */
-			endFareRun: () => JSON.stringify(core.endFareRun())
+			endFareRun: () => JSON.stringify(core.endFareRun()),
+			/**
+			* The game's playground on this drive (drive-core.mjs playgroundInfo), as JSON text: { markers:
+			* [{ id, kind, name, label, colour, glyph, x, y, z }], view: PLAYGROUND_VIEW }, or "null".
+			*/
+			playgroundInfo: () => JSON.stringify(core.playgroundInfo()),
+			/**
+			* What the playground shows after the last tick, as JSON text (core/playground.mjs text: { phase,
+			* id, card, count, toast, run, view }), or "null". Read it when the frame's playgroundVersion moves.
+			*/
+			playgroundText: () => JSON.stringify(core.playgroundText()),
+			/** A key of the playground's: 'y' start or retry, 'x' not now, drive on or stop, 'k' a hunt's photo. */
+			playgroundKey: (k) => {
+				core.playgroundKey(String(k));
+			},
+			/** The eye's place and look in the game's frame (x, z, and the look's x and z; 0, 0 for the bonnet's). */
+			playgroundLook: (x, z, fx, fz) => {
+				core.playgroundLook(Number(x), Number(z), Number(fx), Number(fz));
+			},
+			/** The app's clock (ms since 1970), which a kept best is stamped with. */
+			playgroundClock: (ms) => {
+				core.playgroundClock(Number(ms));
+			}
 		};
 	}
 	//#endregion
@@ -74891,6 +77195,9 @@ var FogCityDriveCore = (function(exports) {
 	exports.PEOPLE_CLIPS = PEOPLE_CLIPS;
 	exports.PEOPLE_ROW = PEOPLE_ROW;
 	exports.PEOPLE_VIEW = PEOPLE_VIEW;
+	exports.PLAYGROUND_PHASES = PLAYGROUND_PHASES;
+	exports.PLAYGROUND_VIEW = PLAYGROUND_VIEW;
+	exports.PLAYGROUND_WORDS = PLAYGROUND_WORDS;
 	exports.POSE_FIELDS = POSE_FIELDS;
 	exports.RACE_PHASES = RACE_PHASES;
 	exports.RIDER_STATES = RIDER_STATES;

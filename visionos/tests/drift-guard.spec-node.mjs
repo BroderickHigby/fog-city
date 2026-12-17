@@ -1427,7 +1427,7 @@ test('the taxi shift still books, drives, settles and words a fare as main.js, i
   has(main, 'let lastReceipt=null, nextDispatchTick = 0, nearbyHail = null, pullOverArmed = false, curbDwell = 0, farePadHeld = false;');
   has(session, 'let fare = null, lastReceipt = null, nextDispatchTick = (options.tick ?? 0) + FARES.firstDispatch, nearbyHail = null, pullOverArmed = false, curbDwell = 0;');
   assert.equal(FARES.firstDispatch, 18);
-  has(core, 'shift = null;\n    fareNow = null;\n    run = null;\n    navigation = route;');
+  has(core, 'shift = null;\n    fareNow = null;\n    run = null;\n    playground?.reset();\n    navigation = route;');
 
   // -- who may be asked, and the booking
   has(main, 'const canLoad = target => clearFareStop(world, curbs, parked, target);');
@@ -3931,4 +3931,108 @@ test("the facade looks still sort buildings as the game's building shader tells 
     "  const windowAtlas = loadWindowAtlas(shared, bytes, { anisotropy: 8, tier: low ? 'low' : 'high' });",
   ]) assert.ok(city.includes(line), `waterfront/city.js no longer has: ${line}`);
   assert.ok(read('waterfront/city/surface.js').includes("  clear: Object.freeze({ wet: 0.06, night: 0.04 }),"));
+});
+
+test('the playground is still attached, stepped, begun, ended, keyed, worded and drawn as main.js, playground/index.js and view.js have it', async () => {
+  const { PLAYGROUND, PLAYGROUND_WORDS, PLAYGROUND_VIEW } = await import('../core/playground.mjs');
+  const main = read('waterfront/main.js'), index = read('waterfront/playground/index.js'), view = read('waterfront/playground/view.js');
+  const core = read('visionos/core/drive-core.mjs'), ours = read('visionos/core/playground.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- main.js: what the page is handed each frame (the core's `look`), and act.place; the bonnet's camera (the core's view without the app's eye)
+  inOrder(main, ['attachPlayground({', 'mode, car, walking: walking.player, riding: riding ? (riding.tram ? \'tram\' : \'car\') : null,',
+    "fare, menuOpen: !$('options').hidden, cameraMode, eyeLevel, autopilot, autopilotEnded,",
+    'place: p => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); },'], 'main.js (attachPlayground)');
+  inOrder(main, ['const sx = Math.sin(car.heading),', 'cz = -Math.cos(car.heading);', 'camera.position.set(car.x + sx * 0.53, eye, car.z + cz * 0.53);',
+    'bonnetAim.set(sx,Math.tan(pitch)-.38/24.47,cz).normalize().applyAxisAngle(camera.up,-look.yaw);'], 'main.js (the bonnet camera)');
+  inOrder(core, ['const view = playgroundEye ?? { x: car.x + fx * 0.53, z: car.z + fz * 0.53, fx, fz };',
+    "playgroundSeen = { look: { mode: guided ? 'tour' : 'driver', car, fare: shift?.fare ?? null, menuOpen: false, cameraMode: 'bonnet', autopilot: null,",
+    'raceBusy: Boolean(race?.keyMap()) }, view, ms: runMs(tick, DT) };'], 'drive-core.mjs (the page\'s look)');
+  // -- index.js: the list, the frame's tick, begin, end, keys, the sample and the run box
+  inOrder(index, ['let r = resolveChallenge(c, { trucks });', "if (c.kind === 'trial') {",
+    'const course = buildCourse(roads, { id: c.id, name: c.name, stops: c.stops, start: 15, runOut: 20 });',
+    'r = { ...r, course, par: trialPar(course.length), start: { x: course.startPose.x, z: course.startPose.z, heading: course.startPose.heading } };'], 'index.js (the list)');
+  inOrder(index, ['const raceBusy = () => Boolean(race?.locked?.());', 'function eligible(g) {', 'if (!g.car || g.menuOpen) return false;',
+    "if (g.mode !== 'driver') return false;", 'if (raceBusy()) return false;', 'return !g.fare;'], 'index.js (eligible)');
+  inOrder(index, ['function showIntro(c) {', 'const k = KINDS[c.kind], best = bests.get(c.id), d = districtOf(c.district);',
+    "const goal = c.kind === 'jump' ? `Gold: ${c.par} m, clean` : c.kind === 'trial' ? `Par ${clock(c.par)} · ${(c.course.length / 1000).toFixed(1)} km`",
+    ": c.kind === 'delivery' ? `${RULES.delivery.drops} drops · ${RULES.delivery.seconds} s` : c.kind === 'drift' ? `${RULES.drift.seconds} s in the ring`",
+    ": c.kind === 'trap' ? 'Gold: 72 mph' : `${c.targets.length} sights · ${RULES.photo.seconds / 60} min · photo key K`;",
+    "meta.append(el('span', { textContent: d?.name ?? '' }), el('span', { textContent: goal }));",
+    "if (best) bestLine.append('Best ', dot(best.medal), el('b', { textContent: String(best.score) }));", "else bestLine.textContent = 'Not tried yet';",
+    "start.append('Start', el('kbd', { textContent: 'Y' }));", "later.append('Not now', el('kbd', { textContent: 'X' }));"], 'index.js (showIntro)');
+  inOrder(index, ['function begin(id) {', 'run = createRun(c, extra);',
+    "if (c.start.heading !== undefined && (c.kind === 'jump' || c.kind === 'trial' || c.kind === 'trap')) act.place({ x: c.start.x, z: c.start.z, heading: c.start.heading });",
+    "view.setZone(c.kind === 'drift' ? c.center : null, c.radius ?? 0, KINDS.drift.colour);",
+    "phase = 'count'; countLeft = RULES.countdown; runT = 0; lastResult = null;"], 'index.js (begin)');
+  inOrder(index, ['function end(out) {', "card.append(el('div', { className: 'kick', textContent: k.label + ' · ' + c.name }));",
+    "retry.append('Retry', el('kbd', { textContent: 'Y' }));", "close.append('Drive on', el('kbd', { textContent: 'X' }));",
+    "if (out.status === 'done') {", 'const rec = bests.record(c.id, out.result);', 'lastResult = { id: c.id, ...out.result, isNew: rec.isNew, best: rec.best.score };',
+    "card.append(el('div', { className: 'score', textContent: out.result.score.toLocaleString('en-US') }));",
+    "} else card.append(el('div', { className: 'detail', textContent: 'No medal this time' }));",
+    "if (rec.isNew && rec.previous) card.append(el('div', { className: 'newbest', textContent: 'NEW BEST' }));",
+    "el('div', { className: 'best', textContent: rec.isNew ? (rec.previous ? `Last best ${rec.previous.score}` : 'Your first run here') : `Your best ${rec.best.score}` }));",
+    'lastResult = { id: c.id, failed: out.reason };', "card.append(el('h2', { textContent: 'No score' }), el('div', { className: 'detail', textContent: out.reason }));",
+    'run = null;', "function finishResult() { clearCard(); phase = 'free'; dismissed = current?.id ?? null; current = null; }",
+    "function quit(reason = 'Stopped.') { if (phase === 'run' || phase === 'count') end({ status: 'failed', reason }); }"], 'index.js (end)');
+  inOrder(index, ["if (key === 'y') { if (phase === 'intro' && current) begin(current.id); else if (phase === 'result' && current) begin(current.id); return; }",
+    "if (key === 'x') {", "else if (phase === 'intro') { dismissed = current.id; phase = 'free'; current = null; clearCard(); }",
+    "else if (phase === 'result') finishResult();", "else if (phase === 'run' || phase === 'count') quit('You stopped the run.');",
+    "if (key === 'k' && phase === 'run' && current?.kind === 'photo') snapAsked = 'key';"], 'index.js (keys)');
+  inOrder(index, ['function sample(g, dt) {', 'const pose = { x: camera.position.x, z: camera.position.z, fx: viewDir.x, fz: viewDir.z };',
+    'const flat = Math.hypot(pose.fx, pose.fz) || 1;', 'return { t: runT, dt, car: g.car, onFoot: g.walking ? { x: g.walking.x, z: g.walking.z } : null, view: pose };',
+    "const urgent = c.kind !== 'trial' && h.clock < 10;",
+    "el('div', { className: 'clock' + (urgent ? ' urgent' : ''), textContent: clock(h.clock) }),",
+    "el('div', { className: 'lines', textContent: h.lines.join('\\n') }), el('div', { className: 'bar' }, el('i', { style: `width:${Math.round(100 * Math.max(0, Math.min(1, h.progress)))}%` })));",
+    "q.append('Stop', el('kbd', { textContent: 'X' }));",
+    'const bearing = Math.atan2(h.target.x - me.x, -(h.target.z - me.z)), look = Math.atan2(viewDir.x, -viewDir.z);',
+    "arrow.querySelector('span').textContent = `${h.target.label} · ${Math.round(Math.hypot(h.target.x - me.x, h.target.z - me.z))} m`;"], 'index.js (sample, run box, arrow)');
+  inOrder(index, ["toast('Got it: ' + e.target.name);", "} else if (e.type === 'miss') toast(e.hint);", "else if (e.type === 'drop') toast(`Drop ${e.n} delivered · ${e.street}`);",
+    "else if (e.type === 'takeoff') toast(`Airborne at ${Math.round(e.speed * MPH)} mph!`, 1.2);",
+    'const dt = Math.min(0.2, Math.max(0, (ms - lastFrame) / 1000));',
+    "if (live && (g.mode !== 'driver' || raceBusy())) quit(g.mode !== 'driver' ? 'The run was stopped.' : 'A race started: the run was stopped.');",
+    "const hideMarkers = g.mode === 'intro' || raceBusy() || Boolean(g.autopilot) ||", "(g.mode !== 'flight' && (g.walking ? g.eyeLevel : g.cameraMode === 'cabin'));",
+    "if (phase === 'free' && me && eligible(g)) {", 'const speed = g.walking ? 0 : Math.abs(g.car.speed);',
+    'if (dismissed && byId.has(dismissed) && Math.hypot(byId.get(dismissed).start.x - me.x, byId.get(dismissed).start.z - me.z) > RULES.rearm) dismissed = null;',
+    'if (best && bd <= RULES.markerReach && speed <= RULES.markerSpeed && best.id !== dismissed) showIntro(best);',
+    "} else if (phase === 'intro') {", "if (!me || !eligible(g) || Math.hypot(current.start.x - me.x, current.start.z - me.z) > RULES.markerReach + 12) { dismissed = null; phase = 'free'; current = null; clearCard(); }",
+    "} else if (phase === 'count') {", 'countLeft -= dt;', "count.textContent = countLeft > 0 ? String(Math.ceil(countLeft)) : 'GO!';", 'if (countLeft <= -0.5) count.hidden = true;',
+    "if (countLeft <= 0 && phase === 'count') { phase = 'run'; runT = 0; }", "} else if (phase === 'run') {",
+    'if (countLeft > -0.5) { countLeft -= dt; if (countLeft <= -0.5) count.hidden = true; }', 'runT += dt;',
+    "if (snapAsked) { s.snap = true; if (snapAsked !== 'key' && snapAsked.x !== undefined) s.view = snapAsked; snapAsked = null; }",
+    'const out = run.step(s);', 'onEvents(out.events, g);', "if (out.status === 'running') hud(out.hud, g);", 'else end(out);',
+    "view.update(dt, camera.position, { active: phase === 'run' || phase === 'count' ? current?.id : null, hidden: hideMarkers, targetAt: phase === 'run' ? run?.state.hud.target : null,",
+    "quiet: phase !== 'run' && phase !== 'count' && (g.fare?.phase === 'pickup' || g.fare?.phase === 'drop') });"], 'index.js (tick)');
+  inOrder(index, ['function toast(text, seconds = 2.2) {'], 'index.js (toast)');
+  // -- view.js: the marker's look (PLAYGROUND_VIEW)
+  inOrder(view, ['const COLUMN_H = 70;', 'const columnGeo = new T.CylinderGeometry(1.5, 1.5, COLUMN_H, 20, 1, true);', 'const coreGeo = new T.CylinderGeometry(0.45, 0.45, COLUMN_H, 10, 1, true);',
+    'const ringGeo = new T.RingGeometry(4.2, 5.4, 48);', 'const column = new T.Mesh(columnGeo, columnMaterial(k.colour, 0.22));', 'const core = new T.Mesh(coreGeo, columnMaterial(k.colour, 0.55));',
+    'const ring = new T.Mesh(ringGeo, columnMaterial(k.colour, 0.8));', 'ring.position.y = 0.12;', 'badge.center.set(0.16, 0);', 'badge.position.y = 5;',
+    "target.add(new T.Mesh(columnGeo, columnMaterial('#ffd36b', 0.3)), new T.Mesh(coreGeo, columnMaterial('#fff1c2', 0.7)));",
+    "const targetRing = new T.Mesh(ringGeo, columnMaterial('#ffd36b', 0.9));", 'targetRing.position.y = 0.15;',
+    'const geo = new T.RingGeometry(radius - 1.2, radius, 96);', 'zone = new T.Mesh(geo, columnMaterial(colour, 0.75));', 'zone.position.set(center.x, ground(center.x, center.z) + 0.3, center.z);',
+    'm.g.visible = !hidden && !active && d < 2600;', 'const s = Math.max(5, Math.min(60, d * 0.045));', 'm.badge.scale.set(s * 3.2, s, 1);', 'm.badge.position.y = 5 + Math.min(40, d * 0.02);',
+    'const w = Math.max(1, Math.min(6, d / 160 + air / 200));', 'm.column.visible = m.core.visible = !quiet;', 'm.ring.material.opacity = 0.55 + 0.3 * Math.sin(clock * 3 + id.length);',
+    'const d = Math.hypot(targetAt.x - eye.x, targetAt.z - eye.z), w = Math.max(1, Math.min(5, d / 150));', 'targetRing.material.opacity = 0.6 + 0.35 * Math.sin(clock * 6);'], 'view.js');
+  assert.deepEqual(missed, []);
+  // the numbers and words the core keeps, against those lines
+  assert.deepEqual([PLAYGROUND.frameMax, PLAYGROUND.toast, PLAYGROUND.takeoff, PLAYGROUND.go, PLAYGROUND.leave, PLAYGROUND.urgent], [0.2, 2.2, 1.2, 0.5, 12, 10]);
+  assert.deepEqual([PLAYGROUND_WORDS.start, PLAYGROUND_WORDS.later, PLAYGROUND_WORDS.retry, PLAYGROUND_WORDS.driveOn, PLAYGROUND_WORDS.stop], ['Start', 'Not now', 'Retry', 'Drive on', 'Stop']);
+  const V = PLAYGROUND_VIEW;
+  assert.deepEqual([V.columnH, V.column.radius, V.column.segments, V.column.opacity, V.core.radius, V.core.segments, V.core.opacity, V.ring.inner, V.ring.outer, V.ring.segments, V.ring.lift, V.ring.opacity, V.showM],
+    [70, 1.5, 20, 0.22, 0.45, 10, 0.55, 4.2, 5.4, 48, 0.12, 0.8, 2600]);
+  assert.deepEqual([V.badge.centre, V.badge.up, V.badge.min, V.badge.max, V.badge.perM, V.badge.aspect, V.badge.risePerM, V.badge.riseMax], [[0.16, 0], 5, 5, 60, 0.045, 3.2, 0.02, 40]);
+  assert.deepEqual([V.width.min, V.width.max, V.width.perM, V.width.perAir, V.ring.pulse.base, V.ring.pulse.swing, V.ring.pulse.rate], [1, 6, 160, 200, 0.55, 0.3, 3]);
+  assert.deepEqual([V.target.colour, V.target.core, V.target.opacity, V.target.coreOpacity, V.target.ringOpacity, V.target.lift, V.target.width.min, V.target.width.max, V.target.width.perM, V.target.pulse.base, V.target.pulse.swing, V.target.pulse.rate],
+    ['#ffd36b', '#fff1c2', 0.3, 0.7, 0.9, 0.15, 1, 5, 150, 0.6, 0.35, 6]);
+  assert.deepEqual([V.zone.width, V.zone.segments, V.zone.lift, V.zone.opacity], [1.2, 96, 0.3, 0.75]);
+  assert.ok(ours.includes("const rec = bests.record(c.id, out.result, host.wall?.() ?? 0);"));
 });

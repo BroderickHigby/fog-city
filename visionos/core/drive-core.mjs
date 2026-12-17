@@ -89,13 +89,14 @@ import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { restoreFans, createFanStand, FAN_CARD, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from './fans.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 import { createFareRun, runMs, FARE_RUN_STATES } from './fare-run.mjs';
+import { createPlayground, heldChallenges, PLAYGROUND_PHASES, PLAYGROUND_VIEW } from './playground.mjs';
 import { tireFeedback } from '../../waterfront/tire-feedback.mjs';
 import { impactFeedback } from '../../waterfront/gamepad-feedback.mjs';
 import { createSliceTrails, MARK_HEAD, MARK_ROW, MARK_WIDTH, MARK_IMPRINT } from './tyre-marks.mjs';
 import { createSliceRaceFx, FX_HEAD, SMOKE_ROW, SKID_ROW, SPARK_ROW, FLAME_ROW } from './race-fx.mjs';
 import { createBayFm } from './bay-fm.mjs';
 
-export const CORE_VERSION = 42;
+export const CORE_VERSION = 43;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -413,6 +414,10 @@ export const FRAME_FIELDS = Object.freeze([
   // minutes, with its tips and combo): 0 none begun, 1 on, 2 over (its card's words: fareRunResult());
   // fareRunText() words its panel and what the lively layer shows.
   'run',
+  // The game's playground (core/playground.mjs, playground/index.js): where it is (PLAYGROUND_PHASES:
+  // 0 markers out, 1 a thing to do's card, 2 its 3, 2, 1, 3 its run, 4 its result), and a number
+  // bumped each tick, so playgroundText() is read only when it moves.
+  'playground', 'playgroundVersion',
 ]);
 /** The reset prompt's reasons (reset-hint.mjs stepResetHint), as the frame's `resetHint`. */
 export const RESET_REASONS = Object.freeze({ flip: 1, crash: 2, stuck: 3, off: 4 });
@@ -1632,6 +1637,16 @@ export function createDriveCore(source, options = {}) {
   const deviceKept = {};
   const hintStore = { getItem: (k) => deviceKept[k] ?? null, setItem: (k, text) => { deviceKept[k] = text; events.push({ type: 'store', key: k, text }); } };
   let resetHint = createResetHint(readResetHint(hintStore)), resetShown = { reason: null, countdown: null, tip: false, racing: false };
+  // The game's playground (core/playground.mjs: playground/index.js's things to do), those of its
+  // challenges the drive can carry, their bests kept with what the device keeps. `look`: where the
+  // app's eye is and looks (the game's camera, flattened), else the bonnet's.
+  const playground = harness || options.playground === false ? null : createPlayground(heldChallenges(roads, route, def, def.buffer * 0.7), {
+    storage: hintStore, ground, wall: () => playgroundWall,
+    // (main.js act.place: `waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) });`)
+    place: (p) => { waterCrash?.reset(); playgroundPut(p); return true; },
+  });
+  // (and, for the tests, what its last frame was handed: main.js's `get()`, the camera and the page clock)
+  let playgroundEye = null, playgroundSeen = null, playgroundWall = 0;
 
   /**
    * The side streets' kerbs the stream has up now, for the app to draw as the game's curb view does
@@ -1668,6 +1683,7 @@ export function createDriveCore(source, options = {}) {
     shift = null;
     fareNow = null;
     run = null;
+    playground?.reset();
     navigation = route;
     if (guide) guide.rules = courseRules;
     tick = 0;
@@ -1951,6 +1967,36 @@ export function createDriveCore(source, options = {}) {
   }
 
   /**
+   * main.js recoverCab for the playground's start (a jump, a trial or a trap starts from its own
+   * line, the car standing there): the controls and the help start over, and the free drive counts
+   * on from where the car now is.
+   */
+  function playgroundPut(pose) {
+    place(pose, 0);
+    keySteer = 0;
+    keyPedal = 0;
+    help = createHelp();
+    speedHistory = [];
+    const near = route.nearest(car.x, car.z);
+    progress = { ...rejoinProgress(progress, near), best: near.s };
+    events.push({ type: 'recover', x: car.x, z: car.z, heading: car.heading, s: near.s, playground: true });
+  }
+
+  /**
+   * The playground's frame after the tick (playground/index.js runs its own after main.js's): what
+   * main.js's `get()` hands it, the camera the headset's eye (the bonnet's when the app gave none).
+   */
+  function stepPlayground(guided) {
+    if (!playground) return;
+    const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
+    const view = playgroundEye ?? { x: car.x + fx * 0.53, z: car.z + fz * 0.53, fx, fz };
+    playgroundSeen = { look: { mode: guided ? 'tour' : 'driver', car, fare: shift?.fare ?? null, menuOpen: false, cameraMode: 'bonnet', autopilot: null,
+      raceBusy: Boolean(race?.keyMap()) }, view, ms: runMs(tick, DT) };
+    playground.frame(playgroundSeen.look, view, playgroundSeen.ms);
+    for (const e of playground.takeEvents()) events.push({ ...e, type: 'playground', what: e.type });
+  }
+
+  /**
    * One sim tick (DT) with the game's manual controls: throttle -1..1 (below 0 brakes, then
    * reverses), steer -1..1, handbrake 0..1, kickdown. While the race tune drives the car (the grid
    * to the banner) the controls are the race key map's (race/input.mjs): throttle, steer, brake 0..1
@@ -2051,6 +2097,7 @@ export function createDriveCore(source, options = {}) {
       events.push({ type: 'recover', x: car.x, z: car.z, heading: car.heading, s: raw.putAt.s, stalled: true });
       tick++;
       stepRun();
+      stepPlayground(guided);
       return frame();
     }
     const handbrake = clamp(finite(raw.handbrake), 0, 1);
@@ -2220,7 +2267,11 @@ export function createDriveCore(source, options = {}) {
     } else {
       near = route.nearest(car.x, car.z);
       progress = advanceProgress(progress, near, []);
-      help = stepHelp(help, { speed: up ? Infinity : 0, dist: near.dist, upright: up }, DT);
+      // (a playground trial counting, running or showing its result keeps the cab on its own course,
+      // as the race keeps it on the race's: within the course's reach of either it is not off)
+      const trial = playground?.course();
+      const dist = trial ? Math.min(near.dist, trial.nearest(car.x, car.z).dist) : near.dist;
+      help = stepHelp(help, { speed: up ? Infinity : 0, dist, upright: up }, DT);
     }
     const putBack = help.auto && (race ? race.racing() : help.offer === 'off' || !up);
     // (the slice holds the city only `buffer` m either side of the route: never let the car reach its edge)
@@ -2234,6 +2285,7 @@ export function createDriveCore(source, options = {}) {
       raceFx.update(DT, input, view);
     }
     stepRun();
+    stepPlayground(guided);
     parkedView();
     kerbWholeView();
     return frame();
@@ -2622,6 +2674,7 @@ export function createDriveCore(source, options = {}) {
       marks: trails ? trails.version() : 0,
       resetHint: RESET_REASONS[resetShown.reason] ?? 0, resetCountdown: resetShown.countdown ?? -1, resetTip: resetShown.tip ? 1 : 0,
       run: run ? run.state() : FARE_RUN_STATES.none,
+      playground: playground ? playground.phase() : PLAYGROUND_PHASES.free, playgroundVersion: playground ? playground.version() : 0,
     };
   }
 
@@ -2727,6 +2780,7 @@ export function createDriveCore(source, options = {}) {
     keep(kept = {}) {
       for (const [key, text] of Object.entries(kept ?? {})) if (typeof text === 'string') deviceKept[key] = text;
       resetHint = { ...resetHint, saved: readResetHint(hintStore) };
+      playground?.restore(hintStore);
     },
     /**
      * The reset prompt showing now in the game's words (reset-hint.mjs resetHintText: { title, detail,
@@ -2814,6 +2868,21 @@ export function createDriveCore(source, options = {}) {
      * multiplier, moves, move, mood; else null), caption, tip, rating, next (the lively layer's
      * pieces while each shows, else null), flourish }.
      */
+    /**
+     * The playground's things to do (core/playground.mjs): each one's marker (id, kind, name, label,
+     * colour, glyph, x, y, z) and the markers' look (PLAYGROUND_VIEW); null when the drive has none.
+     */
+    playgroundInfo: () => (playground ? { markers: playground.markers(), view: PLAYGROUND_VIEW } : null),
+    /** What the playground shows now (playground.mjs text: its card, count, run box, toast and the markers' state); null without one. */
+    playgroundText: () => (playground ? playground.text(car) : null),
+    /** A key of the playground's (index.js: 'y' start or retry, 'x' not now, drive on or stop, 'k' a hunt's photo). */
+    playgroundKey: (k) => { playground?.key(String(k)); },
+    /** Where the eye is and looks, in the game's frame (x, z and the look's x and z; a look of 0, 0: the bonnet's again). */
+    playgroundLook: (x, z, fx, fz) => { playgroundEye = Number.isFinite(x + z + fx + fz) && Math.hypot(fx, fz) > 1e-6 ? { x, z, fx, fz } : null; },
+    /** The app's clock now (ms since 1970): a best the playground keeps is stamped with it. */
+    playgroundClock: (ms) => { if (Number.isFinite(ms)) playgroundWall = ms; },
+    playgroundState: () => playground?.state() ?? null,
+    playgroundSeen: () => playgroundSeen,
     fareRunText: () => (run ? { panel: run.text(), ...run.shown() } : null),
     /** The fare run's end card once it is over (fare-run.mjs result), or null. */
     fareRunResult: () => run?.result() ?? null,

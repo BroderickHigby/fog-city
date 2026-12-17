@@ -552,6 +552,38 @@ public final class DriveCore {
         return FareMark.parse(numbers("fareMarks"))
     }
 
+    /// The game's playground on this drive (core/playground.mjs): its things to do's markers and how
+    /// view.js draws them; nil from a core without one (the unattended drive's harness).
+    public func playgroundInfo() -> PlaygroundInfo? {
+        decoded(PlaygroundInfo.self, "playgroundInfo")
+    }
+
+    /// What the playground shows after the last tick: its card, the count, the run box, a passing
+    /// line and how the markers show; nil from a core without one. Read it when the frame's
+    /// playgroundVersion moves.
+    public func playgroundText() -> PlaygroundText? {
+        decoded(PlaygroundText.self, "playgroundText")
+    }
+
+    /// A key of the playground's (index.js: Y starts or retries, X puts a card away, drives on or
+    /// stops a run, K takes a hunt's photo); its card's buttons press the same.
+    public func playgroundKey(_ key: PlaygroundKey) {
+        call("playgroundKey", [key.rawValue]) { _ in }
+    }
+
+    /// The eye the playground looks from (world metres, and where it looks on the ground); nil the
+    /// game's bonnet camera over the cab's nose, as the core has it with no eye given. A photo hunt
+    /// frames its sights from it.
+    public func playgroundLook(_ eye: (x: Double, z: Double, fx: Double, fz: Double)?) {
+        let e = eye ?? (x: 0, z: 0, fx: 0, fz: 0)
+        call("playgroundLook", [e.x, e.z, e.fx, e.fz]) { _ in }
+    }
+
+    /// The device's clock now (ms since 1970): a best the playground keeps is stamped with it.
+    public func playgroundClock(_ ms: Double) {
+        call("playgroundClock", [ms.isFinite ? ms : 0]) { _ in }
+    }
+
     /// Put the car back on the course, rolling (the race's R).
     public func recover() {
         frame = DriveFrame(values: numbers("recover"))

@@ -52,6 +52,10 @@ public enum FrameField: Int, CaseIterable {
     // the game's fare run in a taxi shift (visionos/core/fare-run.mjs: waterfront/sticky's five fares
     // or five minutes): FareRunState (0 none begun, 1 on, 2 over: its card is up)
     case run
+    // the game's playground (visionos/core/playground.mjs, playground/index.js): where it is
+    // (PlaygroundPhase), and a count that moves on each tick and key, so DriveCore.playgroundText()
+    // is read only when it moves
+    case playground, playgroundVersion
 
     public static var names: [String] { allCases.map { "\($0)" } }
 }
@@ -151,6 +155,8 @@ public struct DriveFrame: Equatable {
     }
     /// The game's fare run round the shift: none begun, on (its panel shows), or over (its card is up).
     public var fareRun: FareRunState { FareRunState(rawValue: Int(self[.run].rounded())) ?? FareRunState.none }
+    /// The game's playground: markers out, a card up, the 3, 2, 1, a run, its result.
+    public var playground: PlaygroundPhase { PlaygroundPhase(rawValue: Int(self[.playground].rounded())) ?? .free }
     /// The wallet: cents earned (below 0 in the hole) and rides paid, over every shift the device kept.
     public var shiftCents: Int { Int(self[.shiftCents].rounded()) }
     public var shiftRides: Int { Int(self[.shiftRides].rounded()) }

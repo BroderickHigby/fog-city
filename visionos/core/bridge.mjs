@@ -320,5 +320,21 @@ export function createBridge(sliceText, options = {}) {
     fareRunResult: () => JSON.stringify(core.fareRunResult()),
     /** The app ends a shift's drive: a fare run still on ends there (its record kept). Its card as fareRunResult's, or "null" with none begun. */
     endFareRun: () => JSON.stringify(core.endFareRun()),
+    /**
+     * The game's playground on this drive (drive-core.mjs playgroundInfo), as JSON text: { markers:
+     * [{ id, kind, name, label, colour, glyph, x, y, z }], view: PLAYGROUND_VIEW }, or "null".
+     */
+    playgroundInfo: () => JSON.stringify(core.playgroundInfo()),
+    /**
+     * What the playground shows after the last tick, as JSON text (core/playground.mjs text: { phase,
+     * id, card, count, toast, run, view }), or "null". Read it when the frame's playgroundVersion moves.
+     */
+    playgroundText: () => JSON.stringify(core.playgroundText()),
+    /** A key of the playground's: 'y' start or retry, 'x' not now, drive on or stop, 'k' a hunt's photo. */
+    playgroundKey: (k) => { core.playgroundKey(String(k)); },
+    /** The eye's place and look in the game's frame (x, z, and the look's x and z; 0, 0 for the bonnet's). */
+    playgroundLook: (x, z, fx, fz) => { core.playgroundLook(Number(x), Number(z), Number(fx), Number(fz)); },
+    /** The app's clock (ms since 1970), which a kept best is stamped with. */
+    playgroundClock: (ms) => { core.playgroundClock(Number(ms)); },
   };
 }

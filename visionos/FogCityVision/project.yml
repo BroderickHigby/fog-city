@@ -18,6 +18,9 @@
 # the ground's paving and the sidewalks' concrete as the game's shaders make them (`node
 # visionos/tools/capture-surface-scans.mjs`; committed; they go into city.fcm and side-curbs.fcm,
 # not into the app by themselves).
+# Resources/Playground holds the playground markers' name badges as the game's playground/view.js
+# paints them (`node visionos/tools/capture-playground-badges.mjs`; committed; they go into
+# playground.fcm, not into the app by themselves).
 name: FogCityVision
 options:
   minimumXcodeGenVersion: 2.42.0

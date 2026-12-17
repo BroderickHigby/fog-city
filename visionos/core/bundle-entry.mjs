@@ -5,6 +5,7 @@ export { BOARDING_ROW, BOARDING_JOINT, BOARDING_MODES, BOARDING_WALKER } from '.
 export { RACE_PHASES } from './race-session.mjs';
 export { FARE_PHASES, RIDER_STATES, FARE_MARK, MARK_STOP, MARK_CHEVRON } from './fare-session.mjs';
 export { FARE_RUN_STATES, FARE_RUN, FARE_RUN_WORDS } from './fare-run.mjs';
+export { PLAYGROUND_PHASES, PLAYGROUND_VIEW, PLAYGROUND_WORDS } from './playground.mjs';
 export { FX_HEAD, SMOKE_ROW, SKID_ROW, SPARK_ROW, FLAME_ROW } from './race-fx.mjs';
 export { SLICE_FORMAT, SLICE_FORMAT_VERSION } from './slice-world.mjs';
 export { chunkCode, chunkKeyOf } from './side-curbs.mjs';

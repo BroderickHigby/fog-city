@@ -49,7 +49,7 @@ import { clipStripes } from '../../waterfront/embarcadero/markings.js';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
 import { bakeRoadWear, ROAD_WEAR_SOURCE, WEAR_LIFT, WEAR_LOOK, WEAR_SHAPES, WEAR_TEXEL, WEAR_MESH, WEAR_MATERIAL } from './road-wear.mjs';
 import { addStreetRepairs } from '../../waterfront/street-repairs/index.js';
-import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Matrix4, MeshPhysicalMaterial, PlaneGeometry, Texture } from 'three';
+import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Matrix4, MeshPhysicalMaterial, PlaneGeometry, Texture } from 'three';
 import { drapePavement } from '../../src/render/pavement-drape.ts';
 import { bottleGeometry, BOTTLE } from '../../waterfront/race/pickups-view.js';
 import { readRaceArt, daxTagSource } from './capture-race-art.mjs';
@@ -66,6 +66,8 @@ import { EV_BASES, FLEET_TIER_FILES } from '../../waterfront/fleet-tiers.mjs';
 import { bakeFigures, FIGURES_FILE, FIGURE_MATERIAL } from './game-figures.mjs';
 import { CAB_MODEL, cabDoorNode } from './cab-model.mjs';
 import { gameMarkers, FARE_PIECES, FARE_KINDS } from './game-markers.mjs';
+import { gamePlaygroundView } from './game-playground-view.mjs';
+import { readBadges } from './capture-playground-badges.mjs';
 import { FARE_MARK } from '../core/fare-session.mjs';
 import { gameRaceFx, RACE_FX_SOURCE, SMOKE_VIEW, TYRE_SMOKE, SKID, FX } from './game-race-fx.mjs';
 import { gameRaceCells, GLOW_KINDS, RACE_CELLS_SOURCE } from './game-race-cells.mjs';
@@ -1364,6 +1366,72 @@ export function exportFareMarks() {
 }
 
 /**
+ * The playground's markers as the game draws them (waterfront/playground/view.js, made as
+ * playground/index.js makes it: game-playground-view.mjs, a marker for each thing to do the drive
+ * carries): each kind's light column, its core and its ring on the road, in the kind's colour; the
+ * gold target column, its core and its ring for a run; and each marker's badge, the picture the
+ * game paints (capture-playground-badges.mjs) on a quad the sprite's size at scale 1 (1 by 1 m),
+ * its foot at the sprite's centre (0.16 across, the bottom), facing +z as three's sprite faces the
+ * camera: the app turns it to the eye (BillboardComponent) and scales it as view.js does. Each
+ * piece is its shape as view.js builds and places it in its marker (the column standing on its foot,
+ * the ring laid flat and lifted); where each marker is comes from the drive core (playgroundInfo),
+ * and how big and how strong each piece shows from the eye (the kit's PlaygroundMarks, view.js's
+ * update with the core's PLAYGROUND_VIEW). The game's paint is unlit, see-through and glows
+ * additively: here its alpha is whole and the app sets each piece's opacity (RealityKit blends it).
+ * The drift zone's ring is not carried: no drift zone is on the drive.
+ */
+export function exportPlayground(core, badges) {
+  const info = core.playgroundInfo();
+  if (!info?.markers.length) return null;
+  const look = badges.record.sprite;
+  if (!(look && look.transparent && !look.depthWrite && look.depthTest && look.sizeAttenuation && look.centre[0] === info.view.badge.centre[0] && look.centre[1] === info.view.badge.centre[1] && look.up === info.view.badge.up))
+    throw new Error('the playground badges: the game stands or draws them another way now (update exportPlayground and the app)');
+  const game = gamePlaygroundView(info.markers, core.ground);
+  const kinds = [...new Set(info.markers.map((m) => m.kind))];
+  /** A mesh's own shape as it stands in its marker (its turn and lift baked in). */
+  const shaped = (mesh) => { mesh.updateMatrix(); return mesh.geometry.clone().applyMatrix4(mesh.matrix); };
+  const materials = [], images = [], nodes = [];
+  const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const paint = (name, colour) => materials.push(plainMaterial(name, linear(colour), { unlit: true, alpha: 'blend', doubleSided: true })) - 1;
+  const opacity = {};
+  for (const kind of kinds) {
+    const marker = info.markers.find((m) => m.kind === kind), p = game.pieces.get(marker.id);
+    const hex = '#' + p.column.material.color.getHexString();
+    if (hex !== marker.colour || p.column.material.blending !== AdditiveBlending || p.column.material.depthWrite) throw new Error(`the playground's ${kind} column: not the kind's colour glowing additively now (update exportPlayground)`);
+    const m = paint(`playground-${kind}`, marker.colour);
+    for (const [piece, mesh] of [['column', p.column], ['core', p.core], ['ring', p.ring]]) {
+      nodes.push({ name: `${piece}-${kind}`, parent: -1, matrix: flat, extras: null, parts: [geometryPart(shaped(mesh), m)] });
+      opacity[piece] = mesh.material.opacity;
+    }
+  }
+  const t = game.target;
+  const gold = paint('playground-target', '#' + t.column.material.color.getHexString()), white = paint('playground-target-core', '#' + t.core.material.color.getHexString());
+  nodes.push({ name: 'target-column', parent: -1, matrix: flat, extras: null, parts: [geometryPart(shaped(t.column), gold)] },
+    { name: 'target-core', parent: -1, matrix: flat, extras: null, parts: [geometryPart(shaped(t.core), white)] },
+    { name: 'target-ring', parent: -1, matrix: flat, extras: null, parts: [geometryPart(shaped(t.ring), gold)] });
+  const target = { column: t.column.material.opacity, core: t.core.material.opacity, ring: t.ring.material.opacity };
+  // (the badges: the game's sprite is unlit, SpriteMaterial, the picture as it is, its alpha cutting it out)
+  const [cx, cy] = look.centre;
+  const quad = new PlaneGeometry(1, 1).translate(0.5 - cx, 0.5 - cy, 0);
+  for (const m of info.markers) {
+    const drawn = badges.record.badges[m.id], bytes = drawn && badges.files.get(drawn.file);
+    if (!bytes || drawn.kind !== m.kind || drawn.name !== m.name) throw new Error(`no playground badge for ${m.id}: run node visionos/tools/capture-playground-badges.mjs`);
+    const i = images.push({ name: `badge-${m.id}`, bytes, mime: 'image/png' }) - 1;
+    const b = materials.push(plainMaterial(`badge-${m.id}`, [1, 1, 1], { baseTex: i, unlit: true, alpha: 'blend', doubleSided: true, wrap: 'clamp' })) - 1;
+    nodes.push({ name: `badge-${m.id}`, parent: -1, matrix: flat, extras: null, parts: [geometryPart(quad, b)] });
+  }
+  const triangles = (node) => node.parts.reduce((n, q) => n + q.indices.length / 3, 0);
+  return {
+    file: writeFCMesh({ materials, images, nodes, meta: { kind: 'playground' } }),
+    view: {
+      file: 'playground.fcm', source: 'waterfront/playground/view.js', kinds, pieces: ['column', 'core', 'ring'], opacity, target,
+      badges: Object.fromEntries(info.markers.map((m) => [m.id, `badge-${m.id}`])),
+      triangles: Object.fromEntries(nodes.filter((n) => !n.name.startsWith('badge-')).map((n) => [n.name, triangles(n)])),
+    },
+  };
+}
+
+/**
  * The splash where the cab goes into the bay (waterfront/water-crash-view.js, made as main.js makes
  * it: game-splash.mjs): its two shapes, the cloud's sphere (three's IcosahedronGeometry(1, 2), the
  * one shape of the core, the stem and the ten lobes) and the ring of spray (its TorusGeometry, the
@@ -2576,6 +2644,11 @@ export async function exportScene(id = 'embarcadero') {
   // A taxi shift's stop and chevrons (markers.js): where each is is the drive's (fareMarks)
   const fareMarks = exportFareMarks();
   files.set(fareMarks.view.file, fareMarks.file);
+  // The playground's markers (playground/view.js): where each is is the drive core's (playgroundInfo), how each shows the kit's (PlaygroundMarks)
+  const badges = readBadges();
+  if (!badges) throw new Error('no playground badges: run node visionos/tools/capture-playground-badges.mjs');
+  const playground = exportPlayground(createDriveCore(slice), badges);
+  if (playground) files.set(playground.view.file, playground.file);
   // The splash where the cab goes into the bay (water-crash-view.js): when and where is the drive's ('water' events, the frame's waterAge)
   const waterSplash = exportWaterSplash();
   files.set(waterSplash.view.file, waterSplash.file);
@@ -2639,6 +2712,7 @@ export async function exportScene(id = 'embarcadero') {
     ...(publicArt ? { publicArt: publicArt.view } : {}),
     cones,
     fare: fareMarks.view,
+    ...(playground ? { playground: playground.view } : {}),
     streetcars: streetcar.view,
     rider: seatedRider.view,
     ...(nearBodies ? { nearBodies: nearBodies.view } : {}),

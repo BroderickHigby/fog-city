@@ -9,14 +9,14 @@
 import { attachSticky } from '../../waterfront/sticky/index.js';
 import { attachLivelyFares } from '../../waterfront/lively-fares/index.js';
 
-class Text {
+export class Text {
   constructor(text) { this.data = String(text); this.parentNode = null; }
   get textContent() { return this.data; }
   set textContent(v) { this.data = String(v); }
   remove() { this.parentNode?._take(this); }
 }
 
-class Element {
+export class Element {
   constructor(tag, page) {
     this.tagName = tag.toUpperCase(); this.page = page; this.parentNode = null; this.childNodes = [];
     this.id = ''; this.className = ''; this.hidden = false; this.dataset = {}; this.attributes = {};

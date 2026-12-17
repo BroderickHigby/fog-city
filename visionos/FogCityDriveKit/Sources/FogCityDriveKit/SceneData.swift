@@ -742,6 +742,29 @@ public struct SceneManifest: Decodable {
         public var triangles: [String: Int]
     }
     public var fare: Fare?
+    /// The playground's markers (export-scene.mjs exportPlayground: waterfront/playground/view.js's
+    /// own pieces): for each kind of thing to do on the drive, its light column, core and ring
+    /// (`column-<kind>`, `core-<kind>`, `ring-<kind>`; standing on the marker's foot, the ring laid
+    /// flat and lifted), the run's gold target (`target-column`, `-core`, `-ring`) and each marker's
+    /// badge, the picture the game paints on a 1 by 1 m quad standing on its foot (`badges`: marker id
+    /// -> node). Unlit and see-through with whole alpha: `opacity` and `target` give each piece's, as
+    /// the game paints it (a ring's pulses: PlaygroundMarks).
+    public struct Playground: Decodable {
+        public struct Opacity: Decodable {
+            public var column: Double
+            public var core: Double
+            public var ring: Double
+        }
+        public var file: String
+        public var source: String
+        public var kinds: [String]
+        public var pieces: [String]
+        public var opacity: Opacity
+        public var target: Opacity
+        public var badges: [String: String]
+        public var triangles: [String: Int]
+    }
+    public var playground: Playground?
     /// The F line's streetcar (export-scene.mjs exportStreetcar): the web game's own procedural PCC car
     /// (waterfront/streetcar/model.js buildCarParts, its colours on one palette picture), in the car's
     /// frame (forward -z, the origin on the rail top under its middle): nodes `body`, `cabin` (its
