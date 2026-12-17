@@ -3943,9 +3943,10 @@ test("the road paint is still worn by road-paint.js's film as markings.js and ci
   const builder = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/FCMeshRealityKit.swift');
   for (const line of [
     'if let opacity = try texture(m.opacityTex, .raw, opacity: true, mips: m.opacityMips ?? []) {',
-    'if !mips.isEmpty, levels.count == mips.count + 1, let mipped = FCMeshBuilder.mippedOpacity(levels) {',
-    'sampler.maxAnisotropy = mips.isEmpty ? options.anisotropy : 1',
-    'descriptor.mipmapLevelCount = levels.count',
+    'if !mips.isEmpty, levels.count == mips.count + 1,',
+    'let mipped = opacity ? FCMeshBuilder.mippedOpacity(levels) : FCMeshBuilder.mippedColour(levels) {',
+    'sampler.maxAnisotropy = opacity && !mips.isEmpty ? 1 : options.anisotropy',
+    'descriptor.mipmapLevelCount = staging.count',
   ]) assert.ok(builder.includes(line), `FCMeshRealityKit.swift: ${line}`);
 });
 
@@ -4228,4 +4229,28 @@ test("the game's far double yellow is still city-air's ROAD_AIR on the tile road
     'const m = t.roads?.ribbons ?? (t.roads?.uv ? t.roads : null); if (!m) continue;',
     "const air = byChunk('air', [strip], (x, z) => drawnTiles.has(`${Math.floor(x / 500)},${Math.floor(z / 500)}`));",
   ]) assert.ok(exporter.includes(line), `export-scene.mjs: ${line}`);
+});
+
+test("the game's far asphalt is still darkened by city-air's ROAD_AIR on the uv roads, as road-air.mjs bakes it into the road picture's levels", async () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const shaders = read('waterfront/city-air/shaders.js'), exporter = read('visionos/tools/export-scene.mjs');
+  const builder = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/FCMeshRealityKit.swift');
+  const { AIR_DARK: D, ROAD_ANISOTROPY } = await import('../tools/road-air.mjs');
+  const f = (v) => v.toFixed(2).replace(/^(-?)0\./, '$10.');
+  for (const line of [
+    'float px = max( length( dFdx( vFcWorld.xz ) ), length( dFdy( vFcWorld.xz ) ) );',
+    `float airK = smoothstep( ${f(D.px[0])}, ${f(D.px[1])}, px );`,
+    'float lum = max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) );',
+    `float asphalt = 1.0 - smoothstep( ${f(D.lum[0]).replace(/0$/, '')}, ${f(D.lum[1])}, lum );`,
+    `diffuseColor.rgb *= 1.0 - ${f(D.strength)} * airK * asphalt;`,
+    "for (const m of [shared?.roadUv]) if (wrap(m, 'wf:air-road:v1', patchRoadAir)) done.push(m.name);",
+  ]) assert.ok(shaders.includes(line), `city-air/shaders.js: ${line}`);
+  // (the uv ribbons alone take the darker levels; the anisotropy they were made for is the one the app reads roads with)
+  for (const line of [
+    "const air = name === 'roads' && Boolean(m.ribbons || m.uv), byMat = new Map();",
+    "const mat = air && asphaltWeight(roadK.centres[j]) >= 0.999 ? matRoadAir(j) : matRoad(j);",
+  ]) assert.ok(exporter.includes(line), `export-scene.mjs: ${line}`);
+  assert.ok(builder.includes(`public var anisotropy = ${ROAD_ANISOTROPY}`), 'FCMeshRealityKit.swift: the roads\' anisotropy');
+  assert.ok(builder.includes('sampler.maxAnisotropy = opacity && !mips.isEmpty ? 1 : options.anisotropy'), 'FCMeshRealityKit.swift: a colour picture\'s own levels read with it');
+  assert.ok(builder.includes('pbr.baseColor = .init(tint: tint, texture: try texture(m.baseTex, .color, mips: m.baseMips ?? []))'), 'FCMeshRealityKit.swift: the colour picture\'s own levels');
 });

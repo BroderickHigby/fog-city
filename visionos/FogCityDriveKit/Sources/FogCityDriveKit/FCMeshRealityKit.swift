@@ -24,9 +24,10 @@ public final class FCMeshBuilder {
         public var anisotropy = 8
         /// Faces the cockpit sees from inside: draw both sides of every part.
         public var doubleSidedEverything = false
-        /// An opacity picture's own mip levels where the file gives them (`opacityMips`: the worn
-        /// paint's chips evened out to its cover farther off, as the game's shader does); off, RealityKit
-        /// averages its own levels from the picture.
+        /// A picture's own mip levels where the file gives them: an opacity picture's (`opacityMips`:
+        /// the worn paint's chips evened out to its cover farther off, the far double yellow's fade-in,
+        /// as the game's shaders do) and a colour picture's (`baseMips`: the far asphalt's darkening);
+        /// off, RealityKit averages its own levels from the picture.
         public var fileMips = true
         public init() {}
     }
@@ -177,8 +178,9 @@ public final class FCMeshBuilder {
                     resource = same
                 } else {
                     guard var image = FCMeshBuilder.decode(data) else { return nil }
-                    let levels = opacity && !mips.isEmpty ? [image] + mips.compactMap { FCMeshBuilder.decode(file.imageData($0)) } : []
-                    if !mips.isEmpty, levels.count == mips.count + 1, let mipped = FCMeshBuilder.mippedOpacity(levels) {
+                    let levels = !mips.isEmpty ? [image] + mips.compactMap { FCMeshBuilder.decode(file.imageData($0)) } : []
+                    if !mips.isEmpty, levels.count == mips.count + 1,
+                       let mipped = opacity ? FCMeshBuilder.mippedOpacity(levels) : FCMeshBuilder.mippedColour(levels) {
                         resource = mipped
                     } else {
                         if opacity, let every = FCMeshBuilder.opacity(image) { image = every }
@@ -204,9 +206,10 @@ public final class FCMeshBuilder {
                 sampler.minFilter = .linear
                 sampler.magFilter = .linear
                 sampler.mipFilter = .linear
-                // (the file's own levels are chosen by the larger of a pixel's two spans, as the game's
-                // `length( fwidth( uv ) )` measures the span its fade goes by; no anisotropy)
-                sampler.maxAnisotropy = mips.isEmpty ? options.anisotropy : 1
+                // (an opacity picture's own levels are chosen by the larger of a pixel's two spans, as the
+                // game's `length( fwidth( uv ) )` measures the span its fade goes by: no anisotropy; a colour
+                // picture's own levels were made for the road's anisotropy, road-air.mjs ROAD_ANISOTROPY)
+                sampler.maxAnisotropy = opacity && !mips.isEmpty ? 1 : options.anisotropy
             }
             t.sampler = MaterialParameters.Texture.Sampler(sampler)
             return t
@@ -220,7 +223,7 @@ public final class FCMeshBuilder {
             if m.alpha == "blend" { plain.blending = .transparent(opacity: .init(floatLiteral: alpha)) }
             return plain
         }
-        pbr.baseColor = .init(tint: tint, texture: try texture(m.baseTex, .color))
+        pbr.baseColor = .init(tint: tint, texture: try texture(m.baseTex, .color, mips: m.baseMips ?? []))
         if let rough = try texture(m.roughnessTex, .raw) {
             pbr.roughness = .init(scale: m.roughness ?? 1, texture: rough)
         } else if let rough = try texture(m.mrTex, .raw, channel: 1) {
@@ -318,7 +321,7 @@ public final class FCMeshBuilder {
     /// picture made into a texture gets levels RealityKit averages itself. Nil (and the caller makes
     /// the plain texture) where the sizes do not halve, or Metal or RealityKit will not make it.
     static func mippedOpacity(_ levels: [CGImage]) -> TextureResource? {
-        guard let first = levels.first, let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
+        guard let first = levels.first, let device = MTLCreateSystemDefaultDevice() else { return nil }
         var staging: [(buffer: MTLBuffer, width: Int, height: Int)] = []
         for (i, image) in levels.enumerated() {
             let w = image.width, h = image.height
@@ -326,21 +329,63 @@ public final class FCMeshBuilder {
                   let buffer = rgba.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) }) else { return nil }
             staging.append((buffer, w, h))
         }
+        return mipped(staging, format: .rgba8Unorm, bytesPerTexel: 4, device: device)
+    }
+
+    /// A colour texture whose mip levels are the given pictures (sRGB bytes, level 0 first, each half
+    /// the one before): the far asphalt's darker levels (road-air.mjs). Held as linear light in 16
+    /// bits a channel, so the GPU filters it as it would an sRGB picture and no sRGB texture is
+    /// written. Nil (and the caller makes the plain texture) where the sizes do not halve, or Metal or
+    /// RealityKit will not make it.
+    static func mippedColour(_ levels: [CGImage]) -> TextureResource? {
+        guard let first = levels.first, let device = MTLCreateSystemDefaultDevice() else { return nil }
+        let linear: [UInt16] = (0..<256).map { v in
+            let c = Double(v) / 255
+            return UInt16(((c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)) * 65535).rounded())
+        }
+        var staging: [(buffer: MTLBuffer, width: Int, height: Int)] = []
+        for (i, image) in levels.enumerated() {
+            let w = image.width, h = image.height
+            guard w == max(1, first.width >> i), h == max(1, first.height >> i), let rgba = rgbaBytes(image) else { return nil }
+            var wide = [UInt16](repeating: 65535, count: w * h * 4)
+            for t in 0..<(w * h) { for c in 0..<3 { wide[t * 4 + c] = linear[Int(rgba[t * 4 + c])] } }
+            guard let buffer = wide.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) }) else { return nil }
+            staging.append((buffer, w, h))
+        }
+        return mipped(staging, format: .rgba16Unorm, bytesPerTexel: 8, device: device)
+    }
+
+    /// A picture's RGBA bytes as stored (no colour conversion), rows from the top.
+    static func rgbaBytes(_ image: CGImage) -> [UInt8]? {
+        let w = image.width, h = image.height
+        var rgba = [UInt8](repeating: 0, count: w * h * 4)
+        let drawn: Bool = rgba.withUnsafeMutableBytes { buffer in
+            guard let ctx = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        return drawn ? rgba : nil
+    }
+
+    /// A LowLevelTexture with one level a staged buffer, filled by one blit.
+    private static func mipped(_ staging: [(buffer: MTLBuffer, width: Int, height: Int)], format: MTLPixelFormat, bytesPerTexel: Int, device: MTLDevice) -> TextureResource? {
+        guard let first = staging.first, let queue = device.makeCommandQueue() else { return nil }
         var descriptor = LowLevelTexture.Descriptor()
         descriptor.textureType = .type2D
         descriptor.arrayLength = 1
         descriptor.width = first.width
         descriptor.height = first.height
         descriptor.depth = 1
-        descriptor.mipmapLevelCount = levels.count
-        descriptor.pixelFormat = .rgba8Unorm
+        descriptor.mipmapLevelCount = staging.count
+        descriptor.pixelFormat = format
         descriptor.textureUsage = [.shaderRead]
         guard let texture = try? LowLevelTexture(descriptor: descriptor), let resource = try? TextureResource(from: texture),
               let commands = queue.makeCommandBuffer() else { return nil }
         let target = texture.replace(using: commands)
         guard let blit = commands.makeBlitCommandEncoder() else { return nil }
         for (level, s) in staging.enumerated() {
-            blit.copy(from: s.buffer, sourceOffset: 0, sourceBytesPerRow: s.width * 4, sourceBytesPerImage: s.width * s.height * 4,
+            blit.copy(from: s.buffer, sourceOffset: 0, sourceBytesPerRow: s.width * bytesPerTexel, sourceBytesPerImage: s.width * s.height * bytesPerTexel,
                       sourceSize: MTLSize(width: s.width, height: s.height, depth: 1),
                       to: target, destinationSlice: 0, destinationLevel: level, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
         }

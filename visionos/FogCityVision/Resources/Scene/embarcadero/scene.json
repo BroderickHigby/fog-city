@@ -5,11 +5,11 @@
   "id": "embarcadero",
   "version": "d829c7b467efd0a9"
  },
- "sceneVersion": "d2e7acf995226a8b",
+ "sceneVersion": "80ef3825a2218169",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
-  "materials": 83,
+  "materials": 86,
   "chunks": 80,
   "chunkM": 1000,
   "drawM": 2500,
@@ -24,12 +24,15 @@
     "orm": "849c458bd4359ca50279db362c801f55daf53706136f593299ac16ad937ac8f1"
    },
    "roads": [
+    "road-1-air",
+    "road-0-air",
+    "road-4-air",
+    "road-3-air",
+    "road-6-air",
+    "road-2",
     "road-1",
-    "road-0",
-    "road-4",
     "road-3",
-    "road-6",
-    "road-2"
+    "road-0"
    ]
   },
   "paving": {
@@ -313,7 +316,14 @@
     "ppm": 32
    },
    "lift": 0.02,
-   "triangles": 234106,
+   "triangles": 140240,
+   "unjoined": {
+    "uneven": 49595,
+    "concave": 75998,
+    "turned": 19,
+    "long": 13
+   },
+   "pieces": 117609,
    "pictures": [
     "c8f0749a1b61c52ab395c8efe869c1c4832a94bf24701b0d6cd7c25b2a837426",
     "0927267514b4cecb1e2f0d2d94330659490d1ff00058a6d43642d57db9b25ca8",
@@ -365,7 +375,93 @@
      1,
      0.85
     ]
-   ]
+   ],
+   "dark": {
+    "look": {
+     "px": [
+      0.05,
+      0.45
+     ],
+     "strength": 0.24,
+     "lum": [
+      0.2,
+      0.45
+     ]
+    },
+    "anisotropy": 8,
+    "texelM": 0.0029297,
+    "levels": [
+     [
+      512,
+      512,
+      0
+     ],
+     [
+      256,
+      256,
+      0.008
+     ],
+     [
+      128,
+      128,
+      0.0656
+     ],
+     [
+      64,
+      64,
+      0.2179
+     ],
+     [
+      32,
+      32,
+      0.24
+     ],
+     [
+      16,
+      16,
+      0.24
+     ],
+     [
+      8,
+      8,
+      0.24
+     ],
+     [
+      4,
+      4,
+      0.24
+     ],
+     [
+      2,
+      2,
+      0.24
+     ],
+     [
+      1,
+      1,
+      0.24
+     ]
+    ],
+    "pictures": [
+     "f23eb7d4f4f648f808d340a41ed7ca76077892d71c75ebe1dab3b30f3b9fc0cc",
+     "8eed17bc72395456a80e71302914196ff92e1805fc0064083c393eae975ebab7",
+     "5a4b6141376888a675bd49a73cdfef4e58facc57dfc83f3ad3c143fb689a4fee",
+     "b07e78d25f83dbd49f39a8ae58c4cbe32227d9e21fb1dd3f802181b242698558",
+     "f498b910af3007684541a40519b6548da76e9d45530b950b53762d9242dfc077",
+     "82911eb523bd4d88a4c6b50a1506b77930ac58596c4d982f597825f11a67ced6",
+     "a7fa5ea1d71a61404dd8ab6cb1af1e9345c333fcc97598ff9b1b7edf9527d00a",
+     "bb9f36000f5e22f2888094815ae36f2da85ba2f2b7312c4701f68173ff6a8fd9",
+     "565c2f15a4e421efb5bd20b44d89fa86f34dd451b199b1c309600683c7d98238",
+     "27a763db23aed00055e335634f104b721d9ab3120863d1aa0a57432ff9630626"
+    ],
+    "materials": [
+     "road-1-air",
+     "road-0-air",
+     "road-4-air",
+     "road-3-air",
+     "road-6-air"
+    ]
+   }
   },
   "facades": {
    "source": "src/render/materials.ts createSharedMaterials().building (waterfront/city/surface.js createCityMaterials), with facade-textures.ts loadFacadeTextures and window-atlas.ts loadWindowAtlas, as waterfront/city.js draws the city",
@@ -23232,7 +23328,7 @@
   }
  },
  "files": {
-  "city.fcm": "b53d1be55763d95e7d0dcd334467edd505c9e5096bd494ac005a94831fa619a3",
+  "city.fcm": "212719aa65543968406bcb7d0e93d8e5f61f4ac617d53ceb67f927a6b7244f3b",
   "side-curbs.fcm": "39e9b66f8e92e074c026afd2ce28eb7c22b0fe3d976f7209e4404a69199cb6ea",
   "landmark-palace-of-fine-arts.fcm": "a3f349c006dfb0fa60942e9e74c7f31d582edb71c1fd8203d6ed2ec643c29fc9",
   "landmark-ferry-building.fcm": "2c021e2b7e3bfda3b31aeff4a8191fac483d8f4f7bf20c155f4975b20fe35257",

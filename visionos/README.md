@@ -1860,15 +1860,19 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     RGB colour and grey opacity pictures in the `bike` layer beside the repairs' worn lines, as
     scene.json records. The drift guard pins the shader's lines, `paintGeometry`'s corners, the
     meshes' names and wear and the capture leaving them out.
-  - the far double yellow (`road-air.spec-node.mjs`, 4 tests): the bands' picture has every level
+  - the far double yellow and the far asphalt (`road-air.spec-node.mjs`, 7 tests): the bands' picture has every level
     down to one texel, nothing at levels 0 and 1, .85 from level 3, the fade alone all over each
     level; the lines' cover is the game's filtered cover; on a flat ribbon the two bands lie wholly
     inside the game's lines from 9 m along, in its plane 2 cm up, in its winding, with uvs at the
     picture's texel rate across and along, and none on ribbons under 8.5 or from 15.5 m wide; the
     city file has them see-through in the `air` layer with the pictures scene.json
-    records. The drift guard pins `ROAD_AIR`'s numbers to `AIR_YELLOW`'s, its install on the uv
-    roads, the waterfront cutting the shader's own paint, and the exporter carrying the uvs
-    through the drape.
+    records; pieces that meet on a flat run are joined into one quad a line, and on a 5 cm crest
+    every joined corner stays within 3 mm of the road plus the lift; the road picture's darker levels
+    are each the plain level averaged in linear light times the game's darkening at the footprint it
+    is read at, and the city's uv ribbons (only those, only in the tiles' chunks) wear the scan with
+    them. The drift guard pins `ROAD_AIR`'s numbers to `AIR_YELLOW`'s and `AIR_DARK`'s, its install
+    on the uv roads, the waterfront cutting the shader's own paint, the exporter carrying the uvs
+    through the drape and laying `road-N-air` on them, and the Swift anisotropy and sampler lines.
   - the game's own models on their sites (`facades.spec-node.mjs`, and `scenery.spec-node.mjs`):
     the scenery record names the buildings the game hid (Hillstone's among them); the city leaves
     out those within the capture's reach (no wall or roof inside Hillstone's site) and the pack
@@ -2901,6 +2905,13 @@ The cloud cannot measure or judge these:
     it pops on at a line instead of fading in, shimmers or breaks into dashes far off (each line is
     a band 11 cm wide, smoothed there only by the headset's multisampling), or shows through a
     junction's patch or over the white lane lines (it lies 2 cm over the road, under both).
+42. **The far asphalt's darkening** (the road picture's own darker mip levels, `road-N-air`) has
+    never been seen on a device. The Embarcadero's carriageway should darken gently with distance,
+    about a quarter darker 30 m and more ahead than under the cab, with no step or ring where it
+    changes and no seam where a ribbon meets a junction's patch (which keeps the plain picture, as
+    in the game). Say whether the far road reads too dark or too light against the game, or bands
+    with distance (the levels assume the GPU reads a road at 8 samples along a pixel's long side),
+    and whether the near road's colour matches `-paintFarFade NO` (level 0 is the same picture).
 
 ## Street scenery from the running game
 
@@ -3289,14 +3300,34 @@ footprint on the road: none close up, the lines' share of their pixel far off, i
 `road-air.mjs` cuts each of the two lines as a band of its own down each such ribbon from its
 triangles in their uvs (the drawn ribbon's, draped where the drape cut it: the export now carries
 the uvs through `drapePavement`), 2 cm over it (under the junctions' patches and the lane paint, as
-the game's lies in the road under them), in the city's `air` layer: 234,000 triangles on the slice.
+the game's lies in the road under them), in the city's `air` layer. Each road triangle cuts its own
+piece of a band; pieces of a line that meet edge to edge are then joined (`mergeBands`) where the
+whole stays convex once corners within 1 cm of their neighbours' line are dropped, the road under it
+is flat to 3 mm and it spans at most 60 m, and only then lifted, so joined corners stay shared: a
+straight, even run takes one quad a line. 140,000 triangles on the slice (234,000 unjoined); scene.json
+records how many joins each test refused.
 The lines' edges are geometry, so far off a pixel's share of a line is its multisampled coverage, as
 the game's filtered cover. The bands' see-through picture, 4 by 128 texels at 32 a metre, holds only
 the fade: each mip level L the game's fade at a footprint of 2^L / 32 m all over (nothing at levels
 0 and 1, .85 from level 3, 25 cm), so the GPU's own choice of level from the pixel's footprint gives
 the game's fade-in (as the paint's far fade, one `LowLevelTexture`; with `-paintFarFade NO` the
 bands show nothing). A first try with one strip half a metre wide whose picture held the lines read
-as a soft smear far off: its coarse levels averaged the lines and the gap into one. Not carried: the same shader's 24 % darkening of far asphalt.
+as a soft smear far off: its coarse levels averaged the lines and the gap into one.
+
+The same shader darkens the far road: `diffuse *= 1 - .24 smoothstep(.05, .45, px) (1 -
+smoothstep(.2, .45, lum))`, where lum is the colour's brightest channel, so asphalt (every scanned
+road colour is) up to 24 % darker from about 5 cm a pixel to 45 cm, and pale paint not at all. The
+app bakes it into the asphalt scan's own mip levels (`road-air.mjs` `darkPictures`): each level the
+one before averaged 2 by 2 in linear light, times 1 - .24 `smoothstep(.05, .45, px)` at the
+footprint the level stands for. A road is read with 8 samples along a pixel's long side
+(`FCMeshBuilder.Options.anisotropy`), so the GPU picks level L where that long side is about
+texel 2^L 8 (the scan is 3 m over 1,024 texels): level 1 not darkened, 2 by .8 %, 3 by 6.6 %, 4 by
+22 %, 5 on by 24 %. Only the tiles' own road ribbons with kerb-to-kerb uvs wear them (materials
+`road-N-air`, the game installs the shader on those alone); the junctions' patches, the freeways
+and the roads without uvs keep the plain picture, as in the game. Swift makes the picture with
+those levels as one `LowLevelTexture` (`FCMeshBuilder.mippedColour`, 16 bits a channel holding
+linear light, so no sRGB picture and no half floats, which the Intel Macs' Metal lacks); with
+`-paintFarFade NO` the road takes the plain picture with mips the GPU makes. No extra geometry.
 
 The buildings wear the game's own facades. The web game draws every wall with its shared building
 material (`src/render/materials.ts`, made by `waterfront/city/surface.js` `createCityMaterials`),

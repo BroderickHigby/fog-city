@@ -73,7 +73,8 @@ test('the city lays the scan on the road colours the game lays it on, in the gam
   const city = readFCMesh(bytes);
   const { record, files } = readSurfaceScans();
   const sizeM = record.scans.asphalt.sizeM;
-  const roads = city.header.materials.map((m, i) => ({ m, i })).filter(({ m }) => /^road-\d+$/.test(m.name));
+  // (with the ribbons' far-darkened ones, road-air.mjs)
+  const roads = city.header.materials.map((m, i) => ({ m, i })).filter(({ m }) => /^road-\d+(-air)?$/.test(m.name));
   assert.ok(roads.length >= 5);
   const scanned = new Set();
   for (const { m, i } of roads) {

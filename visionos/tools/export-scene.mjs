@@ -53,7 +53,7 @@ import { clipStripes } from '../../waterfront/embarcadero/markings.js';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
 import { bakeRoadWear, ROAD_WEAR_SOURCE, WEAR_LIFT, WEAR_LOOK, WEAR_SHAPES, WEAR_TEXEL, WEAR_MESH, WEAR_MATERIAL } from './road-wear.mjs';
 import { addStreetRepairs } from '../../waterfront/street-repairs/index.js';
-import { yellowPictures, yellowStrip, AIR_YELLOW, YELLOW_TEX, YELLOW_LIFT, ROAD_AIR_SOURCE } from './road-air.mjs';
+import { yellowPictures, yellowStrip, AIR_YELLOW, YELLOW_TEX, YELLOW_LIFT, ROAD_AIR_SOURCE, AIR_DARK, ROAD_ANISOTROPY, darkPictures, asphaltShare, readPNG } from './road-air.mjs';
 import { bakeGreenLane, GREEN_LANE_SOURCE, GREEN_LOOK, GREEN_MESH, GREEN_MATERIAL, REPAIR_LINES, REPAIR_PAINT } from './green-lane.mjs';
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Matrix4, MeshPhysicalMaterial, PlaneGeometry, Texture } from 'three';
 import { drapePavement } from '../../src/render/pavement-drape.ts';
@@ -824,6 +824,19 @@ async function exportCity(slice) {
   if (!scans?.record.scans.asphalt) throw new Error('no surface scans: run node visionos/tools/capture-surface-scans.mjs');
   const asphalt = scans.record.scans.asphalt, asphaltM = asphalt.sizeM;
   const asphaltTex = Object.fromEntries(['colour', 'normal', 'orm'].map((ch) => [ch, image(`asphalt-scan-${ch}`, scans.files.get(`asphalt/${ch}`))]));
+  // The far asphalt's darkening (waterfront/city-air/shaders.js ROAD_AIR) in the colour picture's own
+  // levels; the scan's factor over its mean is up to the picture's brightest texel times the colour scale.
+  const asphaltDark = (() => {
+    const picture = readPNG(scans.files.get('asphalt/colour'));
+    if (picture.channels !== 3 || picture.width !== picture.height) throw new Error('the asphalt colour picture is not a square RGB picture');
+    const levels = darkPictures(picture.px, picture.width, picture.height, asphaltM / picture.width);
+    const brightest = picture.px.reduce((a, v) => Math.max(a, v), 0);
+    return {
+      levels, texelM: asphaltM / picture.width, brightest: ((brightest / 255 + 0.055) / 1.055) ** 2.4 * asphalt.colourScale,
+      mips: levels.map((l) => image(`asphalt-scan-colour-air-${l.level}`, encodePNG(l.width, l.height, 3, l.rgb))),
+      pictures: levels.map((l) => sha256(encodePNG(l.width, l.height, 3, l.rgb))),
+    };
+  })();
   // The game's concrete scan and paving on the pale ground (capture-surface-scans.mjs): the window
   // of its running bond, at the share of paving nearest the ground colour's own.
   const concrete = scans.record.scans.concrete;
@@ -865,7 +878,9 @@ async function exportCity(slice) {
     if (Math.max(...tint) > 1) throw new Error(`ground colour ${j} is too light to carry the paving's factor in its tint`);
     return { base: base(tint), roughness: 1, metallic: 1, baseTex: pavingTex[`${level.id}-colour`], normalTex: pavingTex.normal, mrTex: pavingTex.orm, occlusionTex: pavingTex.orm, scan: 'concrete', paving: level.id };
   });
-  const matRoad = (j) => material(`road-${j}`, () => {
+  // (a road colour as the game lays it; with `air`, as on the ribbons the game's city-air shader
+  // darkens far off: the scan's colour picture with its own darker mip levels, road-air.mjs)
+  const roadMaterial = (j, air) => {
     const c = roadK.centres[j], w = asphaltWeight(c);
     // (the pictures are the scan as the shader lays it in full; a colour it would lay in part has none)
     if (w > 0.001 && w < 0.999) throw new Error(`road colour ${j} (${c.map((v) => v.toFixed(3))}) takes ${w.toFixed(3)} of the asphalt scan in the game: the pictures are made for all of it or none`);
@@ -873,8 +888,17 @@ async function exportCity(slice) {
     const tint = c.map((v) => v * asphalt.colourScale);
     if (Math.max(...tint) > 1) throw new Error(`road colour ${j} is too light to carry the asphalt scan's factor in its tint`);
     // (roughness and metal: the scan's, as the shader holds them; the occlusion is its red, on the sky's light)
-    return { base: base(tint), roughness: 1, metallic: 1, baseTex: asphaltTex.colour, normalTex: asphaltTex.normal, mrTex: asphaltTex.orm, occlusionTex: asphaltTex.orm, scan: 'asphalt' };
-  });
+    const made = { base: base(tint), roughness: 1, metallic: 1, baseTex: asphaltTex.colour, normalTex: asphaltTex.normal, mrTex: asphaltTex.orm, occlusionTex: asphaltTex.orm, scan: 'asphalt' };
+    if (air) {
+      // (every scanned road colour is all asphalt to the shader: its brightest texel is under the share's start)
+      const share = asphaltShare(c.map((v) => v * asphaltDark.brightest));
+      if (share < 0.999) throw new Error(`road colour ${j} is only ${share.toFixed(3)} asphalt to the game's far darkening: the darker levels are made for all of it`);
+      Object.assign(made, { baseMips: asphaltDark.mips, air: 'dark' });
+    }
+    return made;
+  };
+  const matRoad = (j) => material(`road-${j}`, () => roadMaterial(j, false));
+  const matRoadAir = (j) => material(`road-${j}-air`, () => roadMaterial(j, true));
   const matRoof = (j) => material(`roof-${j}`, () => ({ base: base(buildingK.centres[j].map((v) => v * 0.9)), roughness: 0.9, metallic: 0, baseTex: wallPlain }));
   const matWall = (j, g) => material(`wall-${j}-${GLAZING[g].id}`, () => windowTex[g]
     ? { base: base(buildingK.centres[j]), roughness: 1, metallic: 0, baseTex: windowTex[g].albedo, roughnessTex: windowTex[g].rough }
@@ -939,9 +963,12 @@ async function exportCity(slice) {
     for (const name of ['roads', 'freeways']) {
       const m = t[name]; if (!m) continue;
       m.nrm = smoothNormals(m.pos, m.indices);
-      const byMat = new Map();
+      // (a tile's road ribbons with kerb-to-kerb uvs are the game's `roadUv`, which its city-air shader
+      // darkens far off: road-air.mjs; the freeways' and roads' without uvs keep their colour)
+      const air = name === 'roads' && Boolean(m.ribbons || m.uv), byMat = new Map();
       for (let f = 0; f < m.indices.length / 3; f++) {
-        const mat = matRoad(roadK.of(key(m.col, m.indices[f * 3]).split(',').map(Number)));
+        const j = roadK.of(key(m.col, m.indices[f * 3]).split(',').map(Number));
+        const mat = air && asphaltWeight(roadK.centres[j]) >= 0.999 ? matRoadAir(j) : matRoad(j);
         (byMat.get(mat) ?? byMat.set(mat, []).get(mat)).push(f);
       }
       for (const [mat, tris] of byMat) add(mat, gather(m, tris, { uv: (v) => [m.pos[v * 3] / asphaltM, -m.pos[v * 3 + 2] / asphaltM] }));
@@ -1137,7 +1164,8 @@ async function exportCity(slice) {
     for (const t of data) {
       // (the drawn ribbon with its uvs: draped where the drape cut it, else as the tile has it)
       const m = t.roads?.ribbons ?? (t.roads?.uv ? t.roads : null); if (!m) continue;
-      const s = yellowStrip(m.pos, m.uv, m.indices), off = strip.positions.length / 3;
+      const s = yellowStrip(m.pos, m.uv, m.indices, { why: roadAir.unjoined ??= {} }), off = strip.positions.length / 3;
+      roadAir.pieces = (roadAir.pieces ?? 0) + s.pieces;
       strip.positions.push(...s.positions.map((v) => round(v, 4)));
       strip.normals.push(...s.normals.map((v) => round(v, 5)));
       strip.uvs.push(...s.uvs.map((v) => round(v, 6)));
@@ -1244,7 +1272,15 @@ async function exportCity(slice) {
       areaByLevel: Object.fromEntries(Object.entries(paintUse).map(([kind, list]) => [kind, list.map((a) => round(a, 1))])) },
     facades: { source: facades.record.source, record: sha256(readFileSync(FACADES_FILE)), looks: facades.record.styles.length, ppm: facades.record.ppm,
       materials: materials.filter((m) => m.facade).length, pictures: facadeImages.size, ...facadeStats },
-    roadAir: { source: ROAD_AIR_SOURCE, look: AIR_YELLOW, picture: YELLOW_TEX, lift: YELLOW_LIFT, ...roadAir },
+    roadAir: {
+      source: ROAD_AIR_SOURCE, look: AIR_YELLOW, picture: YELLOW_TEX, lift: YELLOW_LIFT, ...roadAir,
+      // (the far asphalt's darkening: the scanned road colours of the ribbons with uvs, in the colour picture's own levels)
+      dark: {
+        look: AIR_DARK, anisotropy: ROAD_ANISOTROPY, texelM: round(asphaltDark.texelM, 7),
+        levels: asphaltDark.levels.map((l) => [l.width, l.height, round(l.dark, 4)]), pictures: asphaltDark.pictures,
+        materials: materials.filter((m) => m.air === 'dark').map((m) => m.name),
+      },
+    },
     gameModels: { source: 'src/render/tile-streamer.ts hideBuildings, read by capture-scenery.mjs', reachM: gameModels.reachM,
       left: gameModels.left, beyondReach: gameModels.beyond },
   };

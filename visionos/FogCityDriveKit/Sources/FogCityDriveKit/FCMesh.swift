@@ -8,6 +8,10 @@ public struct FCMeshFile {
         public var name: String
         public var base: [Float]
         public var baseTex: Int?
+        /// The colour picture's own mip levels from 1 on, each half the one before (the far asphalt's
+        /// darkening, city-air's ROAD_AIR, carried in the road's picture: road-air.mjs): used in place
+        /// of the levels RealityKit would average itself.
+        public var baseMips: [Int]?
         public var metallic: Float?
         public var roughness: Float?
         /// glTF packed metal-rough: roughness in green, metal in blue.

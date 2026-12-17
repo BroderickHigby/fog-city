@@ -6,6 +6,7 @@
 //   node visionos/tools/preview-scene.mjs [out.png] [--s=<route metre>] [--look=<deg right of ahead>] [--down=<deg further down>] [--side=<m right>] [--chase]
 //     [--eye=x,y,z --to=x,y,z [--fov=deg]]   (a camera anywhere in the world, looking at a point; vertical fov, 90 by default)
 //     [--no-far-fade]            (the worn paint's opacity with mips of its own making, not the file's)
+//     [--no-road-air]            (the road's colour with mips of its own making: no far asphalt darkening)
 //   node visionos/tools/preview-scene.mjs [out.png] --race [--rivals=<0..7>] [--t=<seconds into the race>] [--look=..] [--chase]
 //     [--watch=<rival id>]   (a camera standing beside that rival's car, to see its driver)
 //     [--behind]             (with --watch: the camera behind that car instead, to see its lamps)
@@ -96,6 +97,15 @@ async function loadFCM(name) {
     t.generateMipmaps = false; t.minFilter = T.LinearMipmapLinearFilter; t.anisotropy = 1; t.needsUpdate = true;
     return t;
   };
+  // (a colour picture with mip levels of its own, the far asphalt's darkening: those levels as three's
+  // mipmaps, read with the road's anisotropy as the app reads them)
+  const colourTex = (m) => {
+    const t = tex(m.baseTex, true, m.filter === 'nearest');
+    if (!t || !m.baseMips?.length || ${args.includes('--no-road-air')}) return t;
+    t.mipmaps = [textures[m.baseTex].image, ...m.baseMips.map((i) => textures[i].image)];
+    t.generateMipmaps = false; t.minFilter = T.LinearMipmapLinearFilter; t.anisotropy = 8; t.needsUpdate = true;
+    return t;
+  };
   // (an unlit material is three's MeshBasicMaterial, as the game's own waypoints and banner are)
   const mats = head.materials.map((m) => Object.assign(m.unlit ? new T.MeshBasicMaterial({
     color: new T.Color().setRGB(m.base[0], m.base[1], m.base[2], T.LinearSRGBColorSpace), opacity: m.base[3] ?? 1, map: tex(m.baseTex, true),
@@ -103,7 +113,7 @@ async function loadFCM(name) {
   }) : new T.MeshStandardMaterial({
     color: new T.Color().setRGB(m.base[0], m.base[1], m.base[2], T.LinearSRGBColorSpace), opacity: m.base[3] ?? 1,
     transparent: m.alpha === 'blend', alphaTest: m.alpha === 'mask' ? m.cutoff : 0,
-    map: tex(m.baseTex, true, m.filter === 'nearest'), roughness: m.roughness, metalness: m.metallic,
+    map: colourTex(m), roughness: m.roughness, metalness: m.metallic,
     roughnessMap: tex(m.roughnessTex ?? m.mrTex, false), metalnessMap: tex(m.mrTex, false), normalMap: tex(m.normalTex, false), aoMap: tex(m.occlusionTex, false), alphaMap: alphaTex(m),
     emissive: new T.Color().setRGB(...(m.emissive ?? [0, 0, 0]), T.LinearSRGBColorSpace), emissiveMap: tex(m.emissiveTex, true, m.filter === 'nearest'),
     side: m.doubleSided ? T.DoubleSide : T.FrontSide,
