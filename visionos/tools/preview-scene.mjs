@@ -198,6 +198,32 @@ if (tram !== null && tramGroups[Number(tram)]) {
   car.localToWorld(at); car.localToWorld(to); camera.fov = 60; camera.updateProjectionMatrix();
   camera.position.copy(at); camera.lookAt(to);
 }
+// the bottles' far cue as the app draws it (RaceBottles): the beam turned to the eye and faded by its
+// foot's distance, its core laid over the sky, the ring on the road pulsing; the light a see-through colour
+if (cells.length && scene.race?.cell?.glow) {
+  const g = scene.race.cell.glow, parts = Object.fromEntries((await loadFCM(g.file)).map((o) => [o.name, o.children[0]]));
+  for (const o of Object.values(parts)) o.parent.removeFromParent();
+  const alpha = new Uint8Array(await (await fetch(dir + g.picture.file)).arrayBuffer()), W = g.picture.width, H = g.picture.height;
+  // (the picture is top row first; a data texture's first row is v = 0)
+  const picture = (gain) => { const d = new Uint8Array(W * H * 4); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) d.fill(Math.min(255, Math.round(alpha[y * W + x] * gain)), ((H - 1 - y) * W + x) * 4, ((H - 1 - y) * W + x) * 4 + 4); const t = new T.DataTexture(d, W, H); t.needsUpdate = true; return t; };
+  const plain = picture(1), smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const look = (rgb, map, opacity) => new T.MeshBasicMaterial({ color: new T.Color().setRGB(...rgb, T.LinearSRGBColorSpace), alphaMap: map, opacity, transparent: true, depthWrite: false, side: T.DoubleSide, toneMapped: false, fog: false });
+  const seconds = ${opt('t', 0)};
+  for (const c of cells) {
+    const r = g.rings.find((it) => it.id === c.id); if (!r) continue;
+    const light = g.colour[c.kind], top = Math.max(...light), see = light.map((v) => v / top), added = picture(top);
+    const core = light.map((v) => Math.min(1, Math.max(0, v * g.coreShade + g.coreLift)));
+    const foot = new T.Vector3(...r.position), fade = smooth(g.near, g.far, foot.distanceTo(eye));
+    if (fade > 0.002) {
+      const beam = new T.Group(); beam.position.copy(foot); beam.scale.setScalar(r.scale); beam.rotation.y = Math.atan2(eye.x - foot.x, eye.z - foot.z);
+      beam.add(new T.Mesh(parts.beam.geometry, look(see, added, fade)));
+      const inner = new T.Mesh(parts.core.geometry, look(core, plain, g.coreAlpha * fade)); inner.position.z = 0.02; beam.add(inner);
+      world.add(beam);
+    }
+    const ring = new T.Mesh(parts.ring.geometry, look(see, added, (g.pulseBase + g.pulseSwing * Math.sin(seconds * g.pulse + foot.x * g.pulseX + foot.z * g.pulseZ)) * g.ringGain));
+    ring.position.copy(foot); ring.quaternion.set(...r.turn); ring.scale.setScalar(r.scale); world.add(ring);
+  }
+}
 renderer.render(world, camera);
 window.__done = true;
 </script></body></html>`;
