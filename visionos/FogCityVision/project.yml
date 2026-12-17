@@ -23,6 +23,9 @@
 # playground.fcm, not into the app by themselves).
 # Resources/RoadPaint holds the road paint's worn film as the game's road-paint.js wears it (`node
 # visionos/tools/capture-road-paint.mjs`; committed; it goes into city.fcm, not into the app by itself).
+# Resources/Landforms holds the land round the bay in the game's own land shader's colours, drawn at
+# four eyes along the course (`node visionos/tools/capture-landforms.mjs`; committed; it goes into
+# far-land.fcm, not into the app by itself).
 name: FogCityVision
 options:
   minimumXcodeGenVersion: 2.42.0

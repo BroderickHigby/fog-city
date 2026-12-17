@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "d829c7b467efd0a9"
  },
- "sceneVersion": "80ef3825a2218169",
+ "sceneVersion": "ec15e8667a623bd9",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -839,6 +839,162 @@
     "brick-normal": "6810adf661d4ec46134d9e849194a856aa3d6ca1319c80e84ed98fb0feefefdb"
    }
   }
+ },
+ "farLand": {
+  "file": "far-land.fcm",
+  "source": "waterfront/art/landforms.js buildLandGeometry, in the pictures of visionos/tools/capture-landforms.mjs (Resources/Landforms)",
+  "stations": [
+   [
+    105.8,
+    3,
+    192.2
+   ],
+   [
+    -1494.4,
+    3,
+    -1375.7
+   ],
+   [
+    -3390.1,
+    3,
+    -1077.2
+   ],
+   [
+    -5635.5,
+    3,
+    -919.2
+   ]
+  ],
+  "fit": {
+   "water": 0.985,
+   "land": 0.955,
+   "knee": 0.63,
+   "earthRadius": 7320000,
+   "skyShare": 0.99
+  },
+  "weather": "clear",
+  "masses": [
+   {
+    "id": "alcatraz",
+    "node": "land-alcatraz",
+    "kind": "palette",
+    "materials": [
+     "land-alcatraz-0",
+     "land-alcatraz-1",
+     "land-alcatraz-2",
+     "land-alcatraz-3"
+    ],
+    "vertices": 158622,
+    "triangles": 52874,
+    "nearM": 2129,
+    "farM": 4789
+   },
+   {
+    "id": "angel",
+    "node": "land-angel",
+    "kind": "top",
+    "materials": [
+     "land-angel-0",
+     "land-angel-1",
+     "land-angel-2",
+     "land-angel-3"
+    ],
+    "vertices": 4839,
+    "triangles": 9278,
+    "nearM": 4821,
+    "farM": 9466
+   },
+   {
+    "id": "yerba-buena",
+    "node": "land-yerba-buena",
+    "kind": "top",
+    "materials": [
+     "land-yerba-buena-0",
+     "land-yerba-buena-1",
+     "land-yerba-buena-2",
+     "land-yerba-buena-3"
+    ],
+    "vertices": 4471,
+    "triangles": 8452,
+    "nearM": 2230,
+    "farM": 8962
+   },
+   {
+    "id": "marin",
+    "node": "land-marin",
+    "kind": "top",
+    "materials": [
+     "land-marin-0",
+     "land-marin-1",
+     "land-marin-2",
+     "land-marin-3"
+    ],
+    "vertices": 59197,
+    "triangles": 115496,
+    "nearM": 2998,
+    "farM": 27746
+   },
+   {
+    "id": "east-bay",
+    "node": "land-east-bay",
+    "kind": "top",
+    "materials": [
+     "land-east-bay-0",
+     "land-east-bay-1",
+     "land-east-bay-2",
+     "land-east-bay-3"
+    ],
+    "vertices": 17445,
+    "triangles": 34232,
+    "nearM": 5231,
+    "farM": 46822
+   },
+   {
+    "id": "diablo",
+    "node": "land-diablo",
+    "kind": "top",
+    "materials": [
+     "land-diablo-0",
+     "land-diablo-1",
+     "land-diablo-2",
+     "land-diablo-3"
+    ],
+    "vertices": 3222,
+    "triangles": 6214,
+    "nearM": 34449,
+    "farM": 61735
+   },
+   {
+    "id": "mission",
+    "node": "land-mission",
+    "kind": "top",
+    "materials": [
+     "land-mission-0",
+     "land-mission-1",
+     "land-mission-2",
+     "land-mission-3"
+    ],
+    "vertices": 1138,
+    "triangles": 2134,
+    "nearM": 44525,
+    "farM": 68865
+   },
+   {
+    "id": "san-bruno",
+    "node": "land-san-bruno",
+    "kind": "top",
+    "materials": [
+     "land-san-bruno-0",
+     "land-san-bruno-1",
+     "land-san-bruno-2",
+     "land-san-bruno-3"
+    ],
+    "vertices": 2771,
+    "triangles": 5324,
+    "nearM": 9409,
+    "farM": 16454
+   }
+  ]
  },
  "landmarks": [
   {
@@ -23330,6 +23486,7 @@
  "files": {
   "city.fcm": "212719aa65543968406bcb7d0e93d8e5f61f4ac617d53ceb67f927a6b7244f3b",
   "side-curbs.fcm": "39e9b66f8e92e074c026afd2ce28eb7c22b0fe3d976f7209e4404a69199cb6ea",
+  "far-land.fcm": "3b0442944677b704742091a9efc72471a14e6b384063a765cd6069b81ef15066",
   "landmark-palace-of-fine-arts.fcm": "a3f349c006dfb0fa60942e9e74c7f31d582edb71c1fd8203d6ed2ec643c29fc9",
   "landmark-ferry-building.fcm": "2c021e2b7e3bfda3b31aeff4a8191fac483d8f4f7bf20c155f4975b20fe35257",
   "landmark-r-evolution.fcm": "bd341e0fb64c805a1755162b3b1351c3d7d63c4f31d995fa2be72b8a5659d2b9",

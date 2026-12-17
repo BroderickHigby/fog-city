@@ -4254,3 +4254,53 @@ test("the game's far asphalt is still darkened by city-air's ROAD_AIR on the uv 
   assert.ok(builder.includes('sampler.maxAnisotropy = opacity && !mips.isEmpty ? 1 : options.anisotropy'), 'FCMeshRealityKit.swift: a colour picture\'s own levels read with it');
   assert.ok(builder.includes('pbr.baseColor = .init(tint: tint, texture: try texture(m.baseTex, .color, mips: m.baseMips ?? []))'), 'FCMeshRealityKit.swift: the colour picture\'s own levels');
 });
+
+test("the game's land round the bay is still placed by landforms.js's vertex shader with atmosphere.js's fit, as far-land.mjs and the app's FarLandFit place it, on the game's round water", async () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const land = read('waterfront/art/landforms.js'), atmosphere = read('waterfront/atmosphere.js'), water = read('waterfront/art/water.js');
+  const look = read('waterfront/look/index.js'), main = read('waterfront/main.js');
+  const swift = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/FarLand.swift');
+  const assembly = read('visionos/FogCityVision/Sources/SceneAssembly.swift'), view = read('visionos/FogCityVision/Sources/FarLandView.swift');
+  const { LAND_FIT } = await import('../tools/far-land.mjs');
+  const { SHADER_EDITS } = await import('../tools/capture-landforms.mjs');
+  // the vertex shader's placing, line for line (far-land.mjs placeLand and FarLand.swift place mirror it)
+  for (const line of [
+    'vec3 rel = position - cameraPosition;',
+    'float dh = length(rel.xz);',
+    'rel.y -= dh * dh / (2.0 * uLandFit.z);',
+    'float a = uLandFit.y - uLandFit.x;',
+    'float dc = dh > uLandFit.x ? uLandFit.x + a * (1.0 - exp(-(dh - uLandFit.x) / a)) : dh;',
+    'gl_Position = projectionMatrix * viewMatrix * vec4(cameraPosition + rel * (dc / max(dh, 1e-3)), 1.0);',
+    'uLandFit: { value: new T.Vector4(8500, 13300, EARTH_EFFECTIVE_RADIUS, 0) },',
+  ]) assert.ok(land.includes(line), `landforms.js: ${line}`);
+  for (const [from] of Object.values(SHADER_EDITS)) assert.ok(land.includes(from), `capture-landforms.mjs edits: ${from}`);
+  // atmosphere.js update: the water's disc and the land's reach as shares of the camera's far plane
+  for (const line of [
+    `const radius = Math.min(far * ${LAND_FIT.water}, 30000);`,
+    'water.mesh.scale.set(radius, 1, radius);',
+    `const maxR = far * ${LAND_FIT.land};`,
+    `land.uniforms.uLandFit.value.x = maxR * ${LAND_FIT.knee};`,
+    'land.uniforms.uLandFit.value.y = maxR;',
+  ]) assert.ok(atmosphere.includes(line), `atmosphere.js: ${line}`);
+  // the water a disc of 128 sides (the app's bay with the land: SceneAssembly.disc)
+  assert.ok(water.includes('const geometry = new T.CircleGeometry(1, 128, 0, Math.PI * 2);'), 'art/water.js: the round water');
+  assert.ok(assembly.includes('static func disc(radius: Float, sides: Int = 128) throws -> MeshResource {'), 'SceneAssembly.swift: 128 sides');
+  // the look's day over the presets before the atmosphere is made, and the weather's haze on the fog (capture-landforms pageSetup)
+  assert.ok(look.includes('const day = applyDay(PRESETS, s.day, { time: timeFromParams(query), dayOfYear });'), 'look/index.js: applyDay');
+  assert.ok(look.includes('fog.density = fogWritten = fogBase * w.haze;'), 'look/index.js: the haze');
+  assert.ok(main.indexOf('const sceneLook = createLook(') >= 0 && main.indexOf('const sceneLook = createLook(') < main.indexOf('createAtmosphere ?? createLowSky)(scene'), 'main.js: the look made before the atmosphere');
+  // the Swift mirror of the placing and of the fit
+  for (const line of [
+    'var rel = p - eye',
+    'let dh = (rel.x * rel.x + rel.z * rel.z).squareRoot()',
+    'rel.y -= dh * dh / (2 * earthRadius)',
+    'let a = maxR - knee',
+    'let dc = dh > knee ? knee + a * (1 - Foundation.exp(-(dh - knee) / a)) : dh',
+    'return eye + rel * (dc / Swift.max(dh, 1e-3))',
+    'let far = skyRadius * Float(fit.skyShare) / Float(fit.water)',
+    'let maxR = far * Float(fit.land)',
+    'waterRadius = far * Float(fit.water)',
+    'knee = maxR * Float(fit.knee)',
+  ]) assert.ok(swift.includes(line), `FarLand.swift: ${line}`);
+  assert.ok(view.includes('let q = fit.place(points[i], eye: eye)'), 'FarLandView.swift places every vertex with FarLandFit');
+});

@@ -142,6 +142,11 @@ final class AppModel {
     /// the far asphalt's darkening: road-air.mjs); -paintFarFade NO lets RealityKit average the
     /// levels itself, the chips' blotches seen to the horizon, no far yellow, the far road unshaded.
     let paintFarFade = UserDefaults.standard.object(forKey: "paintFarFade") == nil || UserDefaults.standard.bool(forKey: "paintFarFade")
+    /// The land round the bay is drawn past the city as the game draws it (waterfront/art/landforms.js:
+    /// Marin, the islands, the East Bay hills, Mount Diablo, San Bruno Mountain; its colour baked from
+    /// the game's own shader, far-land.mjs) and the bay is a disc out to it; -farLand NO leaves the bay
+    /// a square open to the sky, as before.
+    let farLand = UserDefaults.standard.object(forKey: "farLand") == nil || UserDefaults.standard.bool(forKey: "farLand")
     /// A race shows its own effects as the game's does (waterfront/race/fx.js: the smoke of a drift,
     /// the rubber it lays, the sparks of a crash, the boost's flames); -raceFx NO draws none.
     let raceFx = UserDefaults.standard.object(forKey: "raceFx") == nil || UserDefaults.standard.bool(forKey: "raceFx")

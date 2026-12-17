@@ -27,6 +27,8 @@ final class DriveSession {
     private let chassis = Entity()
     private let body = Entity()
     private var bay: Entity?
+    /// The land round the bay past the city (FarLandView), placed for the eye each frame.
+    private var farLand: FarLandView?
     private var steeringWheel: (entity: Entity, rest: Transform, radPerSteer: Float)?
     /// The cab's door the rider's boarding swings (the game's crossover: the rear right one), and how.
     private var cabDoor: (entity: Entity, rest: Transform, door: SceneManifest.Cab.Door)?
@@ -313,7 +315,28 @@ final class DriveSession {
             let built = try SceneAssembly.props(manifest.props.filter { !drawnProps.contains($0.id) })
             props = built.byID
             world.addChild(built.root)
-            let bay = SceneAssembly.water(colour: manifest.atmosphere.water.deep)
+            // The land round the bay past the city, as the game draws it (optional: a scene exported
+            // before it has none; -farLand NO leaves the bay open to the sky)
+            if model.farLand, let entry = manifest.farLand {
+                do {
+                    let start = entry.stations.first.map { SIMD3<Float>(Float($0[0]), Float($0[1]), Float($0[2])) } ?? .zero
+                    let land = try FarLandView(file: FCMeshFile(contentsOf: dir.appendingPathComponent(entry.file)), entry: entry,
+                                               skyRadius: model.skyRadius ?? 9_000, builder: builder, eye: start)
+                    world.addChild(land.root)
+                    farLand = land
+                    say("far land: \(land.summary)")
+                } catch {
+                    say("no far land: \(error)")
+                }
+                await Task.yield()
+            }
+            // (with the land, the bay is the game's disc out to the land's water line)
+            let bay: ModelEntity
+            if let land = farLand {
+                bay = SceneAssembly.water(colour: manifest.atmosphere.water.deep, radius: land.fit.waterRadius, round: true)
+            } else {
+                bay = SceneAssembly.water(colour: manifest.atmosphere.water.deep)
+            }
             bay.position.y = -0.05
             world.addChild(bay)
             self.bay = bay
@@ -1047,6 +1070,7 @@ final class DriveSession {
         // the sky turns with the world but never comes closer
         skyAnchor.transform = Transform(matrix: out.rig.world * translationMatrix(SIMD3(Float(e.x), Float(e.y), Float(e.z))))
         bay?.position = SIMD3(Float(e.x), -0.05, Float(e.z))
+        farLand?.update(eye: e)
         poseCab(out.pose, dt: running ? dt : 0)
         cullClock += dt
         if cullClock > 0.25 {

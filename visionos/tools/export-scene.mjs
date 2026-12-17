@@ -76,6 +76,7 @@ import { gameMarkers, FARE_PIECES, FARE_KINDS } from './game-markers.mjs';
 import { gamePlaygroundView } from './game-playground-view.mjs';
 import { readBadges } from './capture-playground-badges.mjs';
 import { FARE_MARK } from '../core/fare-session.mjs';
+import { farLandPack } from './far-land.mjs';
 import { gameRaceFx, RACE_FX_SOURCE, SMOKE_VIEW, TYRE_SMOKE, SKID, FX } from './game-race-fx.mjs';
 import { gameRaceCells, GLOW_KINDS, RACE_CELLS_SOURCE } from './game-race-cells.mjs';
 import { seatedRiders, seatedDriverEyes, seatedDriver, cabinRiders, RIDER_FILES, riderFileFor, HAIR_ALPHA_CUT } from './game-occupants.mjs';
@@ -2584,6 +2585,9 @@ export async function exportScene(id = 'embarcadero') {
   files.set('city.fcm', city.file);
   const sideCurbs = await exportSideCurbs(slice);
   files.set(sideCurbs.view.file, sideCurbs.file);
+  // The land round the bay (far-land.mjs), drawn past the city as the game draws it
+  const farLand = await farLandPack(slice);
+  if (farLand) files.set(farLand.view.file, farLand.bytes);
   const landmarks = [];
   for (const l of slice.landmarks) {
     const model = await readModel(`public/${l.model}`);
@@ -3003,6 +3007,7 @@ export async function exportScene(id = 'embarcadero') {
     exporter: 'visionos/tools/export-scene.mjs',
     city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks, roadWear: city.roadWear, bikeLane: city.bikeLane, roadPaint: city.roadPaint, roadAir: city.roadAir, facades: city.facades, gameModels: city.gameModels },
     sideCurbs: sideCurbs.view,
+    ...(farLand ? { farLand: farLand.view } : {}),
     landmarks,
     cab: {
       file: 'cab.fcm', source: CAB_MODEL,

@@ -7,6 +7,7 @@
 //     [--eye=x,y,z --to=x,y,z [--fov=deg]]   (a camera anywhere in the world, looking at a point; vertical fov, 90 by default)
 //     [--no-far-fade]            (the worn paint's opacity with mips of its own making, not the file's)
 //     [--no-road-air]            (the road's colour with mips of its own making: no far asphalt darkening)
+//     [--no-far-land]            (no land round the bay and no water past the city)
 //   node visionos/tools/preview-scene.mjs [out.png] --race [--rivals=<0..7>] [--t=<seconds into the race>] [--look=..] [--chase]
 //     [--watch=<rival id>]   (a camera standing beside that rival's car, to see its driver)
 //     [--behind]             (with --watch: the camera behind that car instead, to see its lamps)
@@ -131,6 +132,7 @@ async function loadFCM(name) {
     return g;
   });
   head.nodes.forEach((n, i) => (n.parent >= 0 ? objects[n.parent] : world).add(objects[i]));
+  objects.materials = mats;
   return objects;
 }
 await loadFCM(scene.city.file);
@@ -251,6 +253,51 @@ if (cells.length && scene.race?.cell?.glow) {
     const ring = new T.Mesh(parts.ring.geometry, look(see, added, (g.pulseBase + g.pulseSwing * Math.sin(seconds * g.pulse + foot.x * g.pulseX + foot.z * g.pulseZ)) * g.ringGain));
     ring.position.copy(foot); ring.quaternion.set(...r.turn); ring.scale.setScalar(r.scale); world.add(ring);
   }
+}
+// The land round the bay (far-land.fcm) as the app draws it (FarLandView): each vertex placed for the
+// eye as the game's landforms vertex shader places it, the pictures of the two eyes along the course
+// either side of this one blended, and the bay's water out to its reach round the eye (--no-far-land: neither)
+if (scene.farLand && !${args.includes('--no-far-land')} && (await fetch(dir + scene.farLand.file, { method: 'HEAD' })).ok) {
+  const v = scene.farLand, f = v.fit, sky = 9000;
+  const far = sky * f.skyShare / f.water, maxR = far * f.land, knee = maxR * f.knee, a = maxR - knee;
+  const e = camera.position;
+  const roots = await loadFCM(v.file);
+  // (the leg between two neighbouring eyes nearest the camera, and how far along it the camera stands)
+  let leg = { from: 0, to: 0, t: 0 }, best = Infinity;
+  for (let i = 0; i + 1 < v.stations.length; i++) {
+    const [ax, , az] = v.stations[i], [bx, , bz] = v.stations[i + 1], dx = bx - ax, dz = bz - az;
+    const t = Math.min(1, Math.max(0, ((e.x - ax) * dx + (e.z - az) * dz) / (dx * dx + dz * dz)));
+    const d = Math.hypot(e.x - ax - dx * t, e.z - az - dz * t);
+    if (d < best) { best = d; leg = { from: i, to: i + 1, t }; }
+  }
+  for (const m of v.masses) {
+    const node = roots.find((o) => o.name === m.node), mesh = node.children[0];
+    const pos = mesh.geometry.getAttribute('position'), placed = new Float32Array(pos.array);
+    for (let i = 0; i < placed.length; i += 3) {
+      const rx = placed[i] - e.x, rz = placed[i + 2] - e.z, dh = Math.hypot(rx, rz);
+      const ry = placed[i + 1] - e.y - dh * dh / (2 * f.earthRadius);
+      const dc = dh > knee ? knee + a * (1 - Math.exp(-(dh - knee) / a)) : dh, k = dc / Math.max(dh, 1e-3);
+      placed[i] = e.x + rx * k; placed[i + 1] = e.y + ry * k; placed[i + 2] = e.z + rz * k;
+    }
+    mesh.geometry.setAttribute('position', new T.BufferAttribute(placed, 3));
+    mesh.geometry.computeBoundingSphere();
+    const byName = (name) => roots.materials.find((x) => x.name === name);
+    mesh.material = byName(m.materials[leg.from]);
+    if (leg.t > 0.004) {
+      const over = new T.Mesh(mesh.geometry, byName(m.materials[leg.to]).clone());
+      over.material.transparent = true; over.material.opacity = leg.t; over.material.depthWrite = false;
+      // (nearer the eye by a hair, along each view ray: it never fights the base for the depth)
+      over.matrixAutoUpdate = false;
+      over.matrix.makeTranslation(e.x, e.y, e.z).multiply(new T.Matrix4().makeScale(0.9995, 0.9995, 0.9995)).multiply(new T.Matrix4().makeTranslation(-e.x, -e.y, -e.z));
+      world.add(over);
+    }
+  }
+  const water = new T.Mesh(new T.PlaneGeometry(2 * far * f.water, 2 * far * f.water).rotateX(-Math.PI / 2),
+    new T.MeshStandardMaterial({ color: new T.Color(scene.atmosphere.water.deep), roughness: 0.08, metalness: 0 }));
+  water.position.set(e.x, -0.05, e.z);
+  world.add(water);
+  camera.far = 20000; camera.updateProjectionMatrix();
+  console.log('far land: eyes ' + leg.from + ' to ' + leg.to + ' at ' + leg.t.toFixed(2) + ', placed within ' + maxR.toFixed(0) + ' m, water to ' + (far * f.water).toFixed(0) + ' m');
 }
 renderer.render(world, camera);
 // (--probe=px,py;px,py: what each pixel shows, its material and the world point, in the log)

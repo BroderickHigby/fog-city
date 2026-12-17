@@ -33,7 +33,8 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   facades, rendered from its building material by `tools/capture-facades.mjs`), the landmark models at the game's placements, the game's taxi
   (the four-seat crossover, `cab-cross-open.glb`) with its rig (steering wheel, wheels, the
   rider's rear door, the driver's eyes where the game's seated driver has them), the clear-weather sun, water
-  and sky (`ios/FogCity/Assets/MarinaSky.png`, read by reference), Bay FM's playlist and its
+  and sky (`ios/FogCity/Assets/MarinaSky.png`, read by reference), the land round the bay (the game's
+  landform masses in pictures of its own land material, `tools/capture-landforms.mjs`), Bay FM's playlist and its
   host's lines (each recording put through the game's radio tone, below), and the props grounded
   with the game's `meshGroundHeight`. Output goes to
   `FogCityVision/Resources/Scene/embarcadero/` (about 160 MB, not committed; `scene.json` with
@@ -1284,6 +1285,7 @@ node visionos/tools/capture-game-cabs.mjs     # re-capture Moss's hard-top taxi 
 node visionos/tools/capture-door-sounds.mjs   # re-render the taxi door's unlatch and shut after the game's street-audio.js or its door clip changes (headless Chromium, 2 s)
 node visionos/tools/capture-footsteps.mjs     # re-render the walkers' 24 footstep sounds after the game's street-audio.js, footsteps.mjs or its step clips change (headless Chromium, a few seconds)
 node visionos/tools/capture-surface-scans.mjs # re-make the road's asphalt, the ground's paving and the sidewalks' pictures after the game's scans, surface-textures.ts or harbor-grade/concrete.js change, or the ground lines of materials.ts the drift guard pins (headless Chromium, about 100 s)
+node visionos/tools/capture-landforms.mjs     # re-draw the land round the bay's pictures after the game's landforms.js, atmosphere.js, look or presets change (headless Chromium, about 50 s)
 node visionos/tools/export-scene.mjs          # export the scene the app draws, the people's figures with it (about 20 s)
 node visionos/tools/capture-drawn-road.mjs    # re-record the web game's drawn road heights after its ground or road drawing changes (headless Chromium, about 5 min)
 pnpm test:visionos                            # Node checks (about 2 min)
@@ -1911,6 +1913,22 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     own column widths and up storeys of 2.6 to 8 m. The drift guard pins the shader lines the looks
     are told apart by (kit layer, glass stock, old windows, dark trim, arches, glazing classes, pier
     grouping), the capture's two edits, city.js's order of kit and atlas, and the clear look.
+  - the land round the bay (`far-land.spec-node.mjs`): the pictures are what the game's land
+    material makes now (`capture-landforms.mjs --check` in the Node CI job: the game's landform,
+    atmosphere, look and preset sources, the course's eyes), of all eight of the game's masses in its
+    order, at four eyes evenly along the course from the start to the finish, in the look's own
+    16:30 day (`look/day.js` `applyDay` worked out again in Node: sun, the land's clearer air, the
+    fog with the weather's haze); each mass is the game's own geometry (hash, vertices, triangles),
+    its picture from above holds every vertex, Alcatraz's palette has a texel for every triangle;
+    `far-land.mjs` `placeLand` is the game's vertex shader (the game's own `compressDistance` along
+    the same ray, the curve first, 200 points), and inside a 9 km dome the land stands on the water
+    and the water inside the dome; `far-land.fcm` holds every mass in true metres with its pictures
+    at every eye (the captured bytes), the top masses' vertices and triangles the game's own with
+    uvs from above, Alcatraz's triangles each on its own texel's centre, and the scene's near and far
+    distances. The drift guard pins the vertex shader's lines, `atmosphere.js`'s fit of the water
+    and land to the far plane, the round water's 128 sides, `look/index.js`'s day and haze, the look
+    made before the atmosphere, and the Swift mirror (`FarLand.swift`); Swift `FarLandTests` holds
+    the fit, the placing, the refresh distances, the blend's legs and the file.
     The drift guard pins the shaders' lines, the scan's decode, city.js and street-detail.ts laying
     it, roadside.js's material, finishes and strip metres, the brick's picture and lines, and
     forecourt.mjs's lowered feet.
@@ -2912,6 +2930,19 @@ The cloud cannot measure or judge these:
     in the game). Say whether the far road reads too dark or too light against the game, or bands
     with distance (the levels assume the GPU reads a road at 8 samples along a pixel's long side),
     and whether the near road's colour matches `-paintFarFade NO` (level 0 is the same picture).
+43. **The land round the bay** (`FarLandView`, the app's first mesh placed again on the CPU as the
+    eye moves) has never been seen on a device. From the start, Yerba Buena (the Bay Bridge's
+    island) should stand to the east past the piers, the East Bay hills behind it, Alcatraz and Angel
+    Island ahead to the north once the piers open up, and the Marin headlands across the Golden Gate
+    from the Marina, all on the bay's water and under the sky's horizon. Say whether the land
+    shows upside down or mirrored in its colours (its pictures' uvs go to a `LowLevelMesh` as the
+    tyre marks' do, read as running up the picture: unproven), whether it jitters or swims as the
+    cab moves (it is placed again every 1.5 m or so for the far hills: say if the frame time rises
+    when it is), whether a seam or a doubled ridge shows where the second eye's picture lies over
+    the first (0.05 % nearer the eye), whether any land is cut off by the view's far limit (it
+    stands within 8.64 km, inside the 9 km dome) and whether the land's colours read like the
+    game's against the app's own sky, which is still the raw preset's (the land carries the look's
+    16:30 light). Compare with `-farLand NO`.
 
 ## Street scenery from the running game
 
@@ -3369,6 +3400,45 @@ corner within the capture's reach of a station (37), where the pack holds the ga
 Farther ones keep the city's plain building (`scene.json` `city.gameModels.beyondReach`), where the
 game draws its model. Before this, the app drew the plain block over the captured model, so at
 1800 Montgomery a white clapboard box stood where the game shows Hillstone's glazed dining room.
+
+The land round the bay stands past the city as the game draws it. The web game's atmosphere
+(`waterfront/atmosphere.js`, on its full-quality path) draws eight landform masses
+(`waterfront/art/landforms.js`: the Marin headlands from their elevation grid, Angel Island,
+Alcatraz with its buildings, Yerba Buena, the East Bay hills, Mount Diablo, the hills south of the
+Mission and San Bruno Mountain) in a shader of their own that colours them by height, slope, the
+Marin cover's scrub and rock scans, the far air and the fog, all seen from the camera. Its vertex
+shader lowers each vertex by the Earth's curve (with refraction) and, past a knee, pulls it toward
+the eye along its own view ray so that all the land stands inside the far plane (`uLandFit`, set
+each frame from the camera's far: the water's disc reaches 0.985 of it, the land 0.955, the knee
+0.63 of that). `capture-landforms.mjs` runs the game's own atmosphere, look (`look/day.js`
+`applyDay`: the clear day at 16:30, its sun, the land's clearer air; the weather's haze on the fog)
+and land material in Chromium, at four eyes evenly along the course, 3 m up, and reads back what
+the material makes: for each mass a picture from above (the shader's colour at each point of the
+land as the eye sees it from there, the view's direction taken from that eye: 6 to 80 m a texel by
+the mass's size and distance, JPEG) and, for Alcatraz, whose buildings stand on steep faces a
+picture from above cannot hold, a colour for each of its 52,874 triangles (a palette PNG). Each
+picture carries the shader's light, air and fog for that eye; the game also fades the land into the
+fog's colour round the compass, which the picture holds as it was toward the mass. 32 pictures,
+3.1 MB, committed under `Resources/Landforms`. `far-land.mjs` packs the game's geometry with them
+(`far-land.fcm`, 14 MB, one node a mass, one unlit picture a mass and eye). The app's
+`FarLandView` places every vertex for the eye as the game's vertex shader does (`FarLandFit`, the
+game's fit worked from the app's far plane, which is where its sky's dome stands: the water
+reaches 0.99 of the dome's radius), on the CPU into one `LowLevelMesh` a mass, again whenever the
+eye has moved far enough for the old placing to be off by a third of a pixel (Alcatraz, all
+within the knee, every 500 m; the far hills every 1.5 to 2 m; at most 100,000 vertices a frame),
+and blends the pictures of the two eyes either side of the cab by how far along it is between
+them: the first eye's on the mass, the second's over it, see-through by that share, 0.05 % nearer
+the eye. With the land, the bay is the game's round water (128 sides) out to the land's water
+line, 8.9 km round the eye; `-farLand NO` leaves the bay the old square open to the sky. Desk
+previews from the Embarcadero and from the Marina (`preview-scene.mjs`, which places and blends the
+land as the app does; `--no-far-land`) matched the game's own picture at full quality
+(`&quality=high`: on SwiftShader the game picks its low path, which draws no land) to within 7
+levels of 255 a channel on Marin, Alcatraz and Angel Island. Not carried: the game's surveyed Yerba Buena
+(`surveyedIsland`, off by default), the Marin cover's and the scans' detail finer than a texel,
+the colour changing with the eye between the four eyes (it blends), the Golden Gate Bridge and
+Sutro Tower (landmark models of the city's, not land: not in the slice yet), and the far city's
+cells. The app's own sky, sun and water colour are still the raw preset's (Codex's bake), not the
+look's 16:30 day the land is drawn in.
 
 Junctions are drawn as the web game's street-detail layer draws them: the asphalt patch over
 each junction box, crosswalks and stop bars, built by `src/render/street-markings.ts` from the

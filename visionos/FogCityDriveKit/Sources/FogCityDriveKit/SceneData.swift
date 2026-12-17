@@ -907,6 +907,44 @@ public struct SceneManifest: Decodable {
     }
     /// Nil in a scene exported before the side streets' kerbs.
     public var sideCurbs: SideCurbs?
+    /// The land round the bay (export-scene.mjs far-land.mjs): the web game's landform masses
+    /// (waterfront/art/landforms.js buildLandGeometry), a node of `file` each, in true metres, wearing
+    /// pictures of the game's own land material drawn for each eye of `stations` along the course
+    /// (capture-landforms.mjs: one material a mass and eye, `materials` in eye order). FarLandView
+    /// places their vertices for the eye as the game's vertex shader places them, with `fit`
+    /// (FarLandFit), and blends the pictures of the two eyes either side of the cab.
+    public struct FarLand: Decodable {
+        public struct Fit: Decodable {
+            /// The water's disc's and the land's shares of the far plane, the knee's share of the land's.
+            public var water: Double
+            public var land: Double
+            public var knee: Double
+            public var earthRadius: Double
+            /// The share of the sky's dome the water reaches (the app's).
+            public var skyShare: Double
+        }
+        public struct Mass: Decodable {
+            public var id: String
+            public var node: String
+            /// "top" (a picture from above) or "palette" (a colour a triangle).
+            public var kind: String
+            public var materials: [String]
+            public var vertices: Int
+            public var triangles: Int
+            /// Nearest and farthest the mass comes to the eyes along the course, metres across the ground.
+            public var nearM: Double
+            public var farM: Double
+        }
+        public var file: String
+        public var source: String
+        /// The eyes the pictures were drawn for, [x, y, z] each, first to last along the course.
+        public var stations: [[Double]]
+        public var fit: Fit
+        public var weather: String
+        public var masses: [Mass]
+    }
+    /// Nil in a scene exported before the land round the bay.
+    public var farLand: FarLand?
     /// The splash where the cab goes into the bay (export-scene.mjs exportWaterSplash): the web
     /// game's two shapes for it (waterfront/water-crash-view.js), the cloud's sphere and the ring of
     /// spray lying flat, each a node of `file` at its own size; WaterSplash places, sizes, colours

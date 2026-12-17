@@ -54,16 +54,37 @@ enum SceneAssembly {
         return sky
     }
 
-    /// The bay beyond the city tiles: a wide disc at the water line (y = 0), in the preset's deep-water colour.
-    static func water(colour hex: String, radius: Float = 7_000) -> ModelEntity {
+    /// The bay beyond the city tiles at the water line (y = 0), in the preset's deep-water colour: a
+    /// square `radius` each way, or with `round` a disc of that radius, as the game's water is
+    /// (waterfront/art/water.js: a circle of 128 sides that atmosphere.js update sizes to 0.985 of the
+    /// far plane round the eye), which the land round the bay stands on.
+    static func water(colour hex: String, radius: Float = 7_000, round: Bool = false) -> ModelEntity {
         let c = linearRGB(hex: hex)
         var material = PhysicallyBasedMaterial()
         material.baseColor = .init(tint: UIColor(red: CGFloat(srgbEncoded(c.x)), green: CGFloat(srgbEncoded(c.y)), blue: CGFloat(srgbEncoded(c.z)), alpha: 1))
         material.roughness = .init(floatLiteral: 0.08)
         material.metallic = .init(floatLiteral: 0)
-        let disc = ModelEntity(mesh: .generatePlane(width: radius * 2, depth: radius * 2), materials: [material])
-        disc.name = "bay"
-        return disc
+        let shape = round ? (try? disc(radius: radius)) : nil
+        let bay = ModelEntity(mesh: shape ?? MeshResource.generatePlane(width: radius * 2, depth: radius * 2), materials: [material])
+        bay.name = "bay"
+        return bay
+    }
+
+    /// A flat disc facing up, `sides` round (three's CircleGeometry laid flat).
+    static func disc(radius: Float, sides: Int = 128) throws -> MeshResource {
+        var positions: [SIMD3<Float>] = [.zero], normals: [SIMD3<Float>] = [SIMD3(0, 1, 0)], indices: [UInt32] = []
+        for i in 0...sides {
+            let a = Float(i) / Float(sides) * 2 * .pi
+            positions.append(SIMD3(cos(a) * radius, 0, sin(a) * radius))
+            normals.append(SIMD3(0, 1, 0))
+        }
+        // (wound to face up: counterclockwise seen from above)
+        for i in 0..<UInt32(sides) { indices += [0, i + 2, i + 1] }
+        var d = MeshDescriptor(name: "bay")
+        d.positions = MeshBuffers.Positions(positions)
+        d.normals = MeshBuffers.Normals(normals)
+        d.primitives = .triangles(indices)
+        return try MeshResource.generate(from: [d])
     }
 
     /// The afternoon sun of the clear preset, casting shadows close to the player.

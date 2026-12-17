@@ -1,0 +1,499 @@
+{
+ "format": "fog-city-vision-landforms",
+ "formatVersion": 1,
+ "inputs": {
+  "waterfront/art/landforms.js": "c9c3dd2811ccb1a855ff2b456d2fa6e09bf9587b824f55fe74fa86d03fc527bd",
+  "waterfront/art/alcatraz.js": "cf46df1ff66da53d610df2ab89e7d7f4441b100d1bff39867b9ec6bc4728af9f",
+  "waterfront/art/marin-elevation.mjs": "659b170d5f109cc366726fee89ca31e8161e8067c4b975140805f2240f3ad2ac",
+  "waterfront/art/noise.js": "6a1be31414328d7e55e6e8687209b834ef67d6f386b19a1cbd9bbc279aca3e98",
+  "waterfront/art/sky.js": "d76a9c0d5beb23dc75546684b31b212fa2c0fd55e511c872b5d8babf21130090",
+  "waterfront/art/starlight.js": "cc8d99155e8784aca16be06d700d3abaa8b78f1b802ac4f91bb6981f106774ff",
+  "waterfront/art/tonemap.js": "a02c74d3ddc709f2cbdc2e0396a34a9899bb4d79a21fad8b190a83e7e5476dfb",
+  "waterfront/art/presets.js": "e24a3597e34292ae1efe8fe161a8e04e08b6f5633e719fd95b076a6aaea981f0",
+  "waterfront/art/air.js": "3e13144c3061108a0dd0676efab8b7b6f35b5a3c5145dd7f324b5701dcf8cb50",
+  "waterfront/art/marin-cover.webp": "31ffcf9a4487af37d581f66fb3efe67972d374e14624e6a7e03c8ca74b3aa206",
+  "waterfront/art/land-scrub.webp": "a78b05b3b9680019689a36528dac745f42a8c7bb5c40140b35cc547562f31544",
+  "waterfront/art/land-rock.webp": "4597ecd22670183a84e83b9b670c9feb7e83f9897728597fe8061b3a9c0a3078",
+  "waterfront/atmosphere.js": "a1b4aaa235c1be622724867c989b172d47ba59139bc36634668250fd113b057e",
+  "waterfront/look/air.js": "37b487ff15aa8cd6656f53300e6ca0410254898319c479a3e3294f1a5d7dfede",
+  "waterfront/look/settings.js": "02d2680f9a384e964535afecc59f82090647d090c1b78fd86caf2952c7cd1c1d",
+  "waterfront/look/day.js": "040e3c3a2c4483198932c534aabc642be851ad30e24860101c861482379a435c",
+  "waterfront/look/sun.js": "be25061d9a6ac6d82e11544c23dc2cc54b8d4461207717200551d5ac2fc403f3",
+  "src/geo/project.ts": "a8918e0d2b6763bc5b19484b94127d9b0b1c58e5204128d1ead476a445f0cc39",
+  "visionos/tools/landforms-entry.mjs": "6738d9a39a742c435af828383f4d516da4e02805fb1b597a81c22a1e3a44d7b4",
+  "visionos/tools/capture-landforms.mjs": "ec37bac060c77f150a9bf40861a4cd730009bac2d9c6e0c11ccf8772f6cdef6f",
+  "eyes": "105.8,3,192.2 -1494.4,3,-1375.7 -3390.1,3,-1077.2 -5635.5,3,-919.2",
+  "weather": "clear"
+ },
+ "source": "waterfront/art/landforms.js createLandforms (atmosphere.js createAtmosphere), with look/air.js installAir, as waterfront/main.js draws the far land",
+ "weather": "clear",
+ "lookLevel": "high",
+ "day": {
+  "azimuth": 264.62,
+  "elevation": 43.66,
+  "time": "16:30",
+  "day": 150
+ },
+ "eyes": [
+  [
+   105.8,
+   3,
+   192.2
+  ],
+  [
+   -1494.4,
+   3,
+   -1375.7
+  ],
+  [
+   -3390.1,
+   3,
+   -1077.2
+  ],
+  [
+   -5635.5,
+   3,
+   -919.2
+  ]
+ ],
+ "fogDensity": 0.000072,
+ "landAir": [
+  90000,
+  110,
+  0.3,
+  0.2
+ ],
+ "town": [
+  1,
+  0.3,
+  0,
+  0
+ ],
+ "supersample": 2,
+ "paletteBlock": 6,
+ "shaderEdits": {
+  "eye": [
+   "vec3 rel = position - cameraPosition;",
+   "vec3 rel = position - uBakeEye;"
+  ],
+  "top": [
+   "gl_Position = projectionMatrix * viewMatrix * vec4(cameraPosition + rel * (dc / max(dh, 1e-3)), 1.0);",
+   "gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);"
+  ],
+  "palette": [
+   "gl_Position = projectionMatrix * viewMatrix * vec4(cameraPosition + rel * (dc / max(dh, 1e-3)), 1.0);",
+   "gl_Position = vec4(aBakeClip, 0.0, 1.0);"
+  ]
+ },
+ "masses": [
+  {
+   "id": "alcatraz",
+   "triangles": 52874,
+   "vertices": 60251,
+   "geometry": "185298c481886b3a71b40892236be2d8336a1bfa2bd3718ea89e7e51a94cef31",
+   "stations": [
+    {
+     "file": "alcatraz-palette-0.png",
+     "sha256": "d72cb28dbb66141a12a749f79f3e852f03c94f8c626332463d73eb8ac8b0213e",
+     "fog": [
+      0.604657,
+      0.682135,
+      0.740918
+     ]
+    },
+    {
+     "file": "alcatraz-palette-1.png",
+     "sha256": "efb74f069bb412876bfb95254888a079aa3e9d93deb2db1db67e2e1d5f31d99e",
+     "fog": [
+      0.58427,
+      0.668265,
+      0.735227
+     ]
+    },
+    {
+     "file": "alcatraz-palette-2.png",
+     "sha256": "01f78a1d6f4805b8e9ffab1f4528395cf0665a538d1dd0f0c6cc7a67d33b49ed",
+     "fog": [
+      0.50181,
+      0.613021,
+      0.719845
+     ]
+    },
+    {
+     "file": "alcatraz-palette-3.png",
+     "sha256": "669fb672a61e859a9737360bbfbeeea8c853651cde668bf4308410a413fedff2",
+     "fog": [
+      0.476235,
+      0.596135,
+      0.71665
+     ]
+    }
+   ],
+   "kind": "palette",
+   "width": 230,
+   "height": 230,
+   "pixelsPerTriangle": 15
+  },
+  {
+   "id": "angel",
+   "triangles": 9278,
+   "vertices": 4839,
+   "geometry": "159c0ccacc3cfcaa5bfc9a12972e27e3d139644d23d0f2faba99d5d352130768",
+   "stations": [
+    {
+     "file": "angel-top-0.jpg",
+     "sha256": "8ae1aa69f9db237ab67d527a79c89b1de7c09e03afbc62d31477a7d5e2f00cca",
+     "fog": [
+      0.576297,
+      0.662813,
+      0.732875
+     ]
+    },
+    {
+     "file": "angel-top-1.jpg",
+     "sha256": "1083f83c85caaee30ff44dc3d1b4136a7becfd7980bca16365f3681f2f866886",
+     "fog": [
+      0.559524,
+      0.651462,
+      0.728784
+     ]
+    },
+    {
+     "file": "angel-top-2.jpg",
+     "sha256": "2f9c3c08dcc9e403ea6ecdb18f78fd563900d6ed156154926c557c3362b803f8",
+     "fog": [
+      0.527408,
+      0.630032,
+      0.723513
+     ]
+    },
+    {
+     "file": "angel-top-3.jpg",
+     "sha256": "be75dc86cd0d9de71ae7aca38da2de9b5477f0990a400c8f2a005c3e374e620a",
+     "fog": [
+      0.500447,
+      0.612117,
+      0.719663
+     ]
+    }
+   ],
+   "kind": "top",
+   "width": 414,
+   "height": 318,
+   "texelM": 8,
+   "x0": -4920,
+   "z0": -8688,
+   "landShare": 0.5696
+  },
+  {
+   "id": "yerba-buena",
+   "triangles": 8452,
+   "vertices": 4471,
+   "geometry": "6c91c1d29cbcd2041cc82f1c435dfd719c06af717ff0e0a5aa9f4b15085b2051",
+   "stations": [
+    {
+     "file": "yerba-buena-top-0.jpg",
+     "sha256": "36a05ae7d6b32153d1e538dc414fb9e5fb0f860514fc890cd172ee6b22901aec",
+     "fog": [
+      0.481543,
+      0.599625,
+      0.717279
+     ]
+    },
+    {
+     "file": "yerba-buena-top-1.jpg",
+     "sha256": "32d5280db6a8014251d4998f8690cddce44bf1cff92b344589599f6beb8d920a",
+     "fog": [
+      0.469624,
+      0.591813,
+      0.715894
+     ]
+    },
+    {
+     "file": "yerba-buena-top-2.jpg",
+     "sha256": "45450d531cf3445778ffbf8e010a541be595c485c62136613f326b506d0a1ee9",
+     "fog": [
+      0.469422,
+      0.591681,
+      0.715872
+     ]
+    },
+    {
+     "file": "yerba-buena-top-3.jpg",
+     "sha256": "7149e16adf2fb0d123574cab76151c420d008f19588c5037ab3dca30080def78",
+     "fog": [
+      0.469241,
+      0.591563,
+      0.715852
+     ]
+    }
+   ],
+   "kind": "top",
+   "width": 299,
+   "height": 466,
+   "texelM": 6,
+   "x0": 1488,
+   "z0": -3846,
+   "landShare": 0.4109
+  },
+  {
+   "id": "marin",
+   "triangles": 115496,
+   "vertices": 59197,
+   "geometry": "5e39b70c7d1c5c83bb200850872ff9b7916ac11271ee5e1bed270dd70d5748c7",
+   "stations": [
+    {
+     "file": "marin-top-0.jpg",
+     "sha256": "08fb86abcaf1178689e798da558cc0037e1710f3d479a3bd2cc377a7a1fa986d",
+     "fog": [
+      0.639552,
+      0.706067,
+      0.752689
+     ]
+    },
+    {
+     "file": "marin-top-1.jpg",
+     "sha256": "6a53ee5750ee33e1e3c8512638123e2c059f06b40c3a1ff385bd325f09a8a4ff",
+     "fog": [
+      0.641715,
+      0.707561,
+      0.75355
+     ]
+    },
+    {
+     "file": "marin-top-2.jpg",
+     "sha256": "af8722d085e4ea5b9a0540ec1f5c5456428f9923b38df62f6fa143bf27179d10",
+     "fog": [
+      0.627969,
+      0.698144,
+      0.748751
+     ]
+    },
+    {
+     "file": "marin-top-3.jpg",
+     "sha256": "238e36697c191e07fff8a8d67a60c984d4fb57d6d21508ba129a3136bc5c4cfb",
+     "fog": [
+      0.608925,
+      0.68506,
+      0.742346
+     ]
+    }
+   ],
+   "kind": "top",
+   "width": 2005,
+   "height": 1983,
+   "texelM": 8,
+   "x0": -20816,
+   "z0": -18040,
+   "landShare": 0.6152
+  },
+  {
+   "id": "east-bay",
+   "triangles": 34232,
+   "vertices": 17445,
+   "geometry": "4d78e3d04b4426008a855d83fdfad138e8998670e74f272751c946b039794057",
+   "stations": [
+    {
+     "file": "east-bay-top-0.jpg",
+     "sha256": "2aa9f689828cdef8d1801ab493cb547781b7a70ded6c005d45fb6f955ff90d9e",
+     "fog": [
+      0.469122,
+      0.591486,
+      0.715839
+     ]
+    },
+    {
+     "file": "east-bay-top-1.jpg",
+     "sha256": "af2c844037120e1c021a30d36028dc6395c80f70a109af0dcb2cca50d653081d",
+     "fog": [
+      0.469401,
+      0.591667,
+      0.71587
+     ]
+    },
+    {
+     "file": "east-bay-top-2.jpg",
+     "sha256": "d4c96d9e884822db1b8176c7f6b74e946f98def6babe6d83890bbe72d56a0357",
+     "fog": [
+      0.46932,
+      0.591615,
+      0.715861
+     ]
+    },
+    {
+     "file": "east-bay-top-3.jpg",
+     "sha256": "59b23536b3633f03ef03573970a8f1cb08a2c08d7699d02c6c99678f816b0669",
+     "fog": [
+      0.469284,
+      0.591591,
+      0.715857
+     ]
+    }
+   ],
+   "kind": "top",
+   "width": 1210,
+   "height": 1364,
+   "texelM": 32,
+   "x0": -2528,
+   "z0": -22464,
+   "landShare": 0.6839
+  },
+  {
+   "id": "diablo",
+   "triangles": 6214,
+   "vertices": 3222,
+   "geometry": "c7544475e4f4611b26d1b7a4298502fcfea094a539abf5310ee5ef7fd3ff765d",
+   "stations": [
+    {
+     "file": "diablo-top-0.jpg",
+     "sha256": "5a6463fc0025212f77c923a782ad99c6d5984565e8878e93af26bd5a7fee2782",
+     "fog": [
+      0.469354,
+      0.591637,
+      0.715864
+     ]
+    },
+    {
+     "file": "diablo-top-1.jpg",
+     "sha256": "87f4b6f597d25b78fb266ce5a42bbc3d4dbc8c3de019b045a2994b897162f1fc",
+     "fog": [
+      0.469205,
+      0.59154,
+      0.715848
+     ]
+    },
+    {
+     "file": "diablo-top-2.jpg",
+     "sha256": "925bdf89ab9d1c8d6d2caf7601020910db32d9a77c18e3e51d0a22826ebf95b7",
+     "fog": [
+      0.469203,
+      0.591539,
+      0.715848
+     ]
+    },
+    {
+     "file": "diablo-top-3.jpg",
+     "sha256": "0c7fb0766a7fedb05f41ea78432d2da3d127d49fe7bd5b5db01f67250e873d42",
+     "fog": [
+      0.46919,
+      0.59153,
+      0.715846
+     ]
+    }
+   ],
+   "kind": "top",
+   "width": 305,
+   "height": 419,
+   "texelM": 60,
+   "x0": 34140,
+   "z0": -21960,
+   "landShare": 0.9788
+  },
+  {
+   "id": "mission",
+   "triangles": 2134,
+   "vertices": 1138,
+   "geometry": "0d97704df4f15dfa47708abc184f26db5f1178ec70af9129c18c198dbca4e7e2",
+   "stations": [
+    {
+     "file": "mission-top-0.jpg",
+     "sha256": "036cd0cdd16e66e5c96020d526234e13e766e6297daf7811d5fc53d4e9f47bbf",
+     "fog": [
+      0.478932,
+      0.597907,
+      0.716967
+     ]
+    },
+    {
+     "file": "mission-top-1.jpg",
+     "sha256": "0411a369be7aa681c188ea827e8b67ea8a08b8af2e4749c6ece66a65db3298a0",
+     "fog": [
+      0.479164,
+      0.59806,
+      0.716995
+     ]
+    },
+    {
+     "file": "mission-top-2.jpg",
+     "sha256": "3c3677d342ec64bb08fcf4d6ab55b324e314a5512f70c02cfed80cbfcc90a917",
+     "fog": [
+      0.478422,
+      0.597572,
+      0.716907
+     ]
+    },
+    {
+     "file": "mission-top-3.jpg",
+     "sha256": "62b1000324f1b39cf33296928de85b2aa54b851cd6e4bc0aff58d0e8fb39bb7f",
+     "fog": [
+      0.477715,
+      0.597107,
+      0.716823
+     ]
+    }
+   ],
+   "kind": "top",
+   "width": 157,
+   "height": 212,
+   "texelM": 80,
+   "x0": 38560,
+   "z0": 22080,
+   "landShare": 0.881
+  },
+  {
+   "id": "san-bruno",
+   "triangles": 5324,
+   "vertices": 2771,
+   "geometry": "3f395048e4da2cb4c2ac18a9ed1394979c0ef5b64efd46493494cf6b884b59b3",
+   "stations": [
+    {
+     "file": "san-bruno-top-0.jpg",
+     "sha256": "bc03be7a13a0880a9e44e6bf0468753d9df8e8083e637cd3a80dd7c29a8e9094",
+     "fog": [
+      0.580286,
+      0.665374,
+      0.732723
+     ]
+    },
+    {
+     "file": "san-bruno-top-1.jpg",
+     "sha256": "8b99ab2ec8a68da6e6df1929f9babb1f70cf2ff766f938a39dd1a8efadf2cb32",
+     "fog": [
+      0.562929,
+      0.653739,
+      0.729386
+     ]
+    },
+    {
+     "file": "san-bruno-top-2.jpg",
+     "sha256": "f97006e6412d18eaf8d0d601b834d39dd392ae6d7295def94a8bb55c73d84ab3",
+     "fog": [
+      0.547063,
+      0.643137,
+      0.726652
+     ]
+    },
+    {
+     "file": "san-bruno-top-3.jpg",
+     "sha256": "f956b384dc3762207ae328f384d1a320bfddb918d610ef631abdd17845690618",
+     "fog": [
+      0.529328,
+      0.63131,
+      0.723807
+     ]
+    }
+   ],
+   "kind": "top",
+   "width": 455,
+   "height": 292,
+   "texelM": 16,
+   "x0": -6832,
+   "z0": 9600,
+   "landShare": 0.9592
+  }
+ ],
+ "capturedWith": {
+  "browser": "chromium 158.0.8127.88",
+  "platform": "linux"
+ }
+}
