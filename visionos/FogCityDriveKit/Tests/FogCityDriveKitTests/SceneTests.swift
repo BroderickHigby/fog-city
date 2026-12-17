@@ -354,9 +354,9 @@ final class SceneTests: XCTestCase {
         let colour = file.imageData(colourIndex), opacity = file.imageData(opacityIndex)
         XCTAssertEqual(colour[colour.startIndex + 25], 2)
         XCTAssertEqual(opacity[opacity.startIndex + 25], 0)
-        // (and the road paint's six, the green bike lane and the far double yellow, below) every other material that blends keeps one opacity for all of it
+        // (and the road paint's six, the green bike lane, the far double yellow and the ground's grass, below) every other material that blends keeps one opacity for all of it
         XCTAssertEqual(file.header.materials.filter { $0.opacityTex != nil }.map(\.name).sorted(),
-                       ["bike-lane-green", "lane-gold", "lane-green", "lane-white", "repair-paint-red", "repair-paint-white", "road-air-yellow",
+                       ["bike-lane-green", "ground-cover", "lane-gold", "lane-green", "lane-white", "repair-paint-red", "repair-paint-white", "road-air-yellow",
                         "road-paint", "road-wear-drain", "road-wear-manhole", "road-wear-plain"])
     }
 

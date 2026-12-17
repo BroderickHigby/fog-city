@@ -5,11 +5,11 @@
   "id": "embarcadero",
   "version": "b7a73ef8b131a14b"
  },
- "sceneVersion": "77a794d087302f46",
+ "sceneVersion": "a1a9201cb4e1f490",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
-  "materials": 86,
+  "materials": 87,
   "chunks": 80,
   "chunkM": 1000,
   "drawM": 2500,
@@ -154,6 +154,25 @@
    "lineTriangles": {
     "white": 8083,
     "red": 242
+   }
+  },
+  "groundCover": {
+   "source": "the running web game's ground material (src/render/materials.ts fc:ground with waterfront/city/ground-cover.js and every waterfront edit), drawn by visionos/tools/capture-ground-cover.mjs",
+   "layout": "afbb5a3d3839163551fefec081501d1303cd8620e9727cb73726bd3fd333b2b0",
+   "liftM": 0.01,
+   "atlas": [
+    2048,
+    2916
+   ],
+   "amountScale": 2,
+   "places": 13384,
+   "cells": 26040,
+   "greenVertices": 16374,
+   "triangles": 47736,
+   "tiles": 53,
+   "pictures": {
+    "colour": "2268d3d2a42fe8df5aaa085c6a7dab888e0351915d56ac3ed84a3f8f35509f09",
+    "amount": "1315536a871b4fbec000beb7c6b1332689460e98ef7f66aa202490c47147af18"
    }
   },
   "roadPaint": {
@@ -25333,7 +25352,7 @@
   }
  },
  "files": {
-  "city.fcm": "dc087fd2f225b1e521c09306eec3d430354ec91769334a9f8ebda6392994fee3",
+  "city.fcm": "433f008fdab6527b18b6fd3f566ee1a0d857f62eb8bd24dd2118dcff25e55e47",
   "side-curbs.fcm": "39e9b66f8e92e074c026afd2ce28eb7c22b0fe3d976f7209e4404a69199cb6ea",
   "far-city.fcm": "227089d0cd69ed9aa23c6b231be9d3ad25f20e24e328bfcf80bab937999e36d9",
   "far-land.fcm": "3b0442944677b704742091a9efc72471a14e6b384063a765cd6069b81ef15066",

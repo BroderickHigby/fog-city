@@ -1,0 +1,91 @@
+{
+ "format": "fog-city-vision-ground-cover",
+ "formatVersion": 1,
+ "source": "the running web game's ground material (src/render/materials.ts fc:ground with waterfront/city/ground-cover.js and every waterfront edit), drawn by visionos/tools/capture-ground-cover.mjs",
+ "weather": "clear",
+ "lookLevel": "high",
+ "three": "186",
+ "material": "fc:ground:v2|wf:pier-half-paving|fort-point-naip-1|rincon-path-false|pier27-survey-paving|fishermans-wharf|torpedo-wharf-water|wf:ground-cover:v1|point-lobos:v1|fc:surface:concrete:v2",
+ "supersample": 2,
+ "cover": {
+  "cellM": 10,
+  "blockM": 50,
+  "border": 2,
+  "atlasWidth": 2048,
+  "liftM": 0.01,
+  "near": [
+   [
+    40,
+    0.25
+   ],
+   [
+    150,
+    0.5
+   ],
+   [
+    400,
+    1
+   ]
+  ],
+  "far": [
+   [
+    null,
+    2.5
+   ]
+  ]
+ },
+ "layout": {
+  "hash": "afbb5a3d3839163551fefec081501d1303cd8620e9727cb73726bd3fd333b2b0",
+  "atlas": {
+   "width": 2048,
+   "height": 2916
+  },
+  "places": 13384,
+  "green": 16374,
+  "vertices": 111200,
+  "parked": 2809,
+  "cells": 26040
+ },
+ "pictures": {
+  "colour": {
+   "file": "ground-cover-colour.jpg",
+   "sha256": "2268d3d2a42fe8df5aaa085c6a7dab888e0351915d56ac3ed84a3f8f35509f09",
+   "width": 2048,
+   "height": 2916,
+   "quality": 0.92
+  },
+  "amount": {
+   "file": "ground-cover-amount.png",
+   "sha256": "1315536a871b4fbec000beb7c6b1332689460e98ef7f66aa202490c47147af18",
+   "width": 1024,
+   "height": 1458,
+   "scale": 2
+  }
+ },
+ "bareTexels": 45853,
+ "coveredShare": 0.692,
+ "errors": [],
+ "inputs": {
+  "waterfront/city/ground-cover.js": "7565d7293407a125ac428134f8b91f776a4c7cd631bf72895940bf14fd5a13ea",
+  "waterfront/city/point-lobos.mjs": "a36420fd29207f01e02e5c7089548cf871221bc0e24e093889f09e4bf7f8333e",
+  "waterfront/golden-gate-set/ground.js": "35b7e42b20b50f7a268e4799e56c264fa6b18e785ae275ce84264c3aefebe001",
+  "waterfront/city/surface.js": "280348767ec96ede18dc9e89afb37ea03acb58ee47b134c88b6f94f6a5580166",
+  "waterfront/landscape/fort-point-cover.js": "d3f4250f635eb12f46711ab6f41dd85ebad261053cdec8424e32c035edd93a22",
+  "waterfront/marine-drive/wharf-water.js": "0f2abe34b2dbeda9899d39853fcbd0179e641d0e0c45d87939119962e36cdb9f",
+  "waterfront/fishermans-wharf/shore.js": "b059ef9940d58b650298c4b2b122d511f17ad6cdeb9b820900f979fe72bdda9a",
+  "waterfront/city/rincon-paving.js": "79b8909d78edd65ab5b0a362877cd7d533196ccdf0f01ce58ab115816498c09d",
+  "waterfront/embarcadero/plaza-paving.js": "d61651b79902b0b7aeb0b83750b8e0d5f55fb421c83e638df4f4b98f1d545260",
+  "waterfront/city/pier-half-paving.js": "a33651739696b8ddd90796e970790b27f678f9a46b0d73f2a327b4bbcb97caff",
+  "waterfront/art/land-scrub.webp": "a78b05b3b9680019689a36528dac745f42a8c7bb5c40140b35cc547562f31544",
+  "waterfront/landscape/turf-detail.webp": "eea2602ccc283cb17f77c07c7d5ac71ee1bb7dd7e36968205fb5833f4304b354",
+  "src/render/materials.ts": "383b0748c3843ed83737a467eb3d0af4b60e826fab02c43c0a556660c15c315d",
+  "src/render/surface-textures.ts": "b5f6a2449df41d7ced105fec28b682ce371d80f754b29cb19ec52e37afb3f460",
+  "public/textures/surfaces/concrete_albedo.webp": "b01c18f46f60031d391e18a63a27f70ff8ef85c181379b919942dcc1e288e51e",
+  "public/textures/surfaces/concrete_normal.webp": "a12cfdd76efbfcb262c809cac3af508bce5872ef6a8d19e43adcc2cc22563a59",
+  "public/textures/surfaces/concrete_orm.webp": "8138efb32fd8f46032a850e687eeb91fd853c5021a5d8190a58c777123a163ea",
+  "visionos/tools/ground-cover.mjs": "0398c8d0eb7a4b6364c9c8e172403e18a4cf9d301e7d64af84c705cbc04d31bc",
+  "visionos/tools/capture-ground-cover.mjs": "0ccdd6630364bd0945e45be715924cd78201f6832c5e1f77206d347ec71d128d",
+  "layout": "afbb5a3d3839163551fefec081501d1303cd8620e9727cb73726bd3fd333b2b0",
+  "weather": "clear"
+ }
+}

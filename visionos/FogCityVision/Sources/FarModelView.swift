@@ -40,7 +40,7 @@ final class FarModelView {
 
     /// The landmark's file and placing (scene.json `landmarks`), how far it comes from the course at
     /// most (`reachM.far`), and the land's fit.
-    init(file: FCMeshFile, matrix place: simd_float4x4, name: String, fit: FarLandFit, farthest: Float, builder: FCMeshBuilder, eye: SIMD3<Float>) throws {
+    init(file: FCMeshFile, matrix landmark: simd_float4x4, name: String, fit: FarLandFit, farthest: Float, builder: FCMeshBuilder, eye: SIMD3<Float>) throws {
         self.fit = fit
         refreshM = fit.refreshDistance(farthest: farthest, curved: false)
         root.name = name
@@ -50,7 +50,7 @@ final class FarModelView {
         func transform(_ i: Int) -> simd_float4x4 {
             if let m = world[i] { return m }
             let node = file.header.nodes[i]
-            let m = (node.parent >= 0 && node.parent < world.count ? transform(node.parent) : place) * node.transform
+            let m = (node.parent >= 0 && node.parent < world.count ? transform(node.parent) : landmark) * node.transform
             world[i] = m
             return m
         }

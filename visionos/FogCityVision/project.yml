@@ -30,6 +30,9 @@
 # Resources/FarCity holds the game's far city cells round the course in its own far-city shader's
 # colours, drawn at four eyes along the course (`node visionos/tools/capture-far-city.mjs`, about 17
 # minutes; committed; it goes into far-city.fcm, not into the app by itself).
+# Resources/GroundCover holds the ground's grass and scrub as the game's ground material draws them
+# on the course's tiles (`node visionos/tools/capture-ground-cover.mjs`, about 3 minutes; committed;
+# it goes into city.fcm, not into the app by itself).
 name: FogCityVision
 options:
   minimumXcodeGenVersion: 2.42.0

@@ -1288,6 +1288,7 @@ node visionos/tools/capture-surface-scans.mjs # re-make the road's asphalt, the 
 node visionos/tools/capture-sky.mjs           # re-draw the sky in the look's day after the game's sky.js, atmosphere.js, look or presets change (headless Chromium, a few seconds)
 node visionos/tools/capture-landforms.mjs     # re-draw the land round the bay's pictures after the game's landforms.js, atmosphere.js, look or presets change (headless Chromium, about 50 s)
 node visionos/tools/capture-far-city.mjs      # re-draw the far city's pictures after the game's far layer, far cells, far-city shader, look or presets change (headless Chromium, about 17 minutes)
+node visionos/tools/capture-ground-cover.mjs  # re-draw the ground's grass and scrub after the game's ground-cover.js, ground material, its edits, scans, tiles, roads or buildings change (headless Chromium, about 3 minutes)
 node visionos/tools/export-scene.mjs          # export the scene the app draws, the people's figures with it (about 20 s)
 node visionos/tools/capture-drawn-road.mjs    # re-record the web game's drawn road heights after its ground or road drawing changes (headless Chromium, about 5 min)
 pnpm test:visionos                            # Node checks (about 2 min)
@@ -1949,6 +1950,17 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     the Swift mirrors (`FarCellSelection`, the uncurved placing, the squares the far city is told
     of, `FarModelView`); Swift `FarCityTests` holds the scene's cells and budget, the picking, the
     uncurved placing, the pull-in rule for landmarks and the file.
+  - the ground cover (`ground-cover.spec-node.mjs`): the pictures are the game's ground material
+    over the layout as it stands (`capture-ground-cover.mjs --check` in the Node CI job: the cover,
+    the ground material and its waterfront edits, the scans, and the layout's hash, which holds the
+    tiles, the game's water drop and tint and the places), with no page errors and each of the
+    capture's edits found once in the game's text; no park of the game's park tint reaches the
+    course's tiles; every place lies in the atlas without overlap, at its texel, and every triangle
+    with a green corner has a place holding its corners; the amount is full on the green triangles
+    and nil beside the paved corners; `city.fcm` lays the cover in the chunks, blended by the amount,
+    with the captured pictures. The drift guard pins `city.js`'s cover and tint, the roads and
+    buildings `main.js` hands the city, the streamer's drop before the tint, and the shader lines the
+    capture reads out of `fcGroundCover`.
     The drift guard pins the shaders' lines, the scan's decode, city.js and street-detail.ts laying
     it, roadside.js's material, finishes and strip metres, the brick's picture and lines, and
     forecourt.mjs's lowered feet.
@@ -2985,6 +2997,16 @@ The cloud cannot measure or judge these:
     squares at 2.5 km), whether the bridge or the tower jitters or shows lit wrong (the app's first
     lit `LowLevelMesh`: normals and tangents as the model has them), and whether the hills cut into
     the bridge's north end or Twin Peaks into the tower's foot. Compare with `-farCity NO`.
+46. **The ground's grass and scrub** (the `ground-cover` material over the paving) have never been
+    seen on a device. Along the course the unpaved ground beside the roads, the slopes of Telegraph
+    Hill and Fort Mason and the yards between buildings should read green and olive, as in the web
+    game, where the app drew grey paving before. The cover lies 1 cm over the ground (under the lawn beds
+    of the scenery, 2 cm up, as in the game) and blends by
+    its amount: say whether it flickers against the paving under it from far off (depth), whether
+    the edge of a patch shows a seam or a hard line where the game fades, whether far patches show
+    specks at the edges of their 10 m and 50 m places (the atlas's own mip levels reading a
+    neighbour), and whether near the cab the grass looks too soft (0.25 m texels within 40 m of the
+    course; the game adds the blade scan close up).
 
 ## Street scenery from the running game
 
@@ -3524,6 +3546,32 @@ the ballpark) is drawn by `FarModelView`: its own lit materials on one `LowLevel
 placed for the eye as the far city's are. Drawn where it stands, it would stand behind what is
 behind it: from the Ferry Building the bridge's north end stands 8.7 km off, farther than the land
 is ever drawn (8.64 km), so the Marin headlands behind it would cover it.
+
+The ground grows grass and scrub where the game grows it. The game turns every vertex of a near
+tile's ground that is not road, sidewalk, plaza or under a building cover green as the tile loads
+(`waterfront/city/ground-cover.js` `tintNear`, after the streamer's water drop and `parks.ts`
+`tintParks`, whose Presidio reaches the Marina's west end), and its shared
+ground material draws grass and scrub over that green in `fcGroundCover` (its scrub scan, slow noise
+patches, dry ground on sunny slopes, darker brush on north ones) as much as the colour says (its
+`cover`), and shades all ground by slope. Until Dec 17 the app laid the paving on every bit of ground:
+on the course's tiles 16,374 ground vertices the game turns green (2,809 of them the Presidio's) drew
+grey. `ground-cover.mjs` runs the game's own drop and tints on the course's tiles, with the roads and
+buildings the game hands its city, and lays out one picture: every 10 m cell holding a triangle with
+a green corner gets a place, at 0.25 m a texel within 40 m of the course, 0.5 m within 150 m, 1 m
+within 400 m, and farther cells share a 50 m block at 2.5 m (13,384 places, 2048 x 2916).
+`capture-ground-cover.mjs` runs the game's page in Chromium, takes its `fc:ground` material with every
+edit on it and draws the course's tiles with it from straight above, place by place with a 2 texel
+border of the ground round it; its only changes to the shader read out what `fcGroundCover` makes
+(the grass with its shade, made also where the cover is nil, and the cover's amount) and write it
+before the light. The scene keeps the paving and lays the triangles with a green corner 1 cm over it
+in the `ground-cover` material: the grass picture (JPEG) blended by the amount (a grey picture at half
+the size). The game's lawn beds (`src/render/grass.ts`, DataSF's lawns draped 2 cm up and pulled
+forward) come in the scenery capture and lie over the cover, as in the game; at 2 cm the cover had
+fought them for the same depth. Checked at the desk against the game by the Ferry Building: the lawn's
+outline matches and sunlit grass is within 8 of 255 of the game's; `ground-cover.spec` holds every
+place within 20 of 255 of the cover the ground's colours give, but for the 0.8 % the game's own
+pictures of the wharf, Pier 39 and the plazas paint over. Not carried: the blade scan the game adds
+within a few metres of the cab, and its slope shade on the paving.
 
 The sky, the sun and the bay's colour are the game's in the look's own time of day. The web game
 lays its look's time of day over the weather presets before it makes the atmosphere (look/index.js,

@@ -66,6 +66,8 @@ import { readCabinContact } from './capture-cabin-contact.mjs';
 import { readBayFmHost } from './capture-bay-fm-host.mjs';
 import { readSurfaceScans, asphaltWeight, groundShares, warmPaving, SURFACE_SOURCE, SIDEWALK_SOURCE } from './capture-surface-scans.mjs';
 import { readRoadPaint, PAINT, PAINT_WEAR, PAINT_FAR, paintWorn, levelOf, levelUv, ROAD_PAINT_SOURCE } from './capture-road-paint.mjs';
+import { coverLayout, coverUv, COVER } from './ground-cover.mjs';
+import { readGroundCover, AMOUNT_SCALE } from './capture-ground-cover.mjs';
 import { readDoorSounds, DOOR_EVENTS, doorClip } from './capture-door-sounds.mjs';
 import { readFootsteps, STEP_VARIANTS, STEP_PITCHES, stepClip, CUTOFF as STEP_CUTOFF } from './capture-footsteps.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
@@ -550,6 +552,36 @@ export function gameLanePaint(core, slice) {
 }
 
 /** Collect a part's triangles into compact vertex arrays (positions, normals, planar or given uvs). */
+/**
+ * The ground cover over a tile's ground (ground-cover.mjs): every triangle with a corner the game's
+ * tintNear turned green, lifted COVER.liftM over the ground, its uvs in the atlas place of the 10 m cell
+ * its middle is in (a corner shared by triangles in two places is two vertices).
+ */
+export function coverPart(ground, tile, plan) {
+  if (tile.green.length !== ground.pos.length / 3) throw new Error(`${tile.name}: the cover's layout has ${tile.green.length} vertices, the ground ${ground.pos.length / 3}`);
+  const P = [], N = [], U = [], I = [], at = new Map();
+  for (let f = 0; f < ground.indices.length; f += 3) {
+    const c = [ground.indices[f], ground.indices[f + 1], ground.indices[f + 2]];
+    if (!c.some((v) => tile.green[v])) continue;
+    const x = (ground.pos[c[0] * 3] + ground.pos[c[1] * 3] + ground.pos[c[2] * 3]) / 3, z = (ground.pos[c[0] * 3 + 2] + ground.pos[c[1] * 3 + 2] + ground.pos[c[2] * 3 + 2]) / 3;
+    const place = plan.placeOf(x, z);
+    if (!place) throw new Error(`${tile.name}: a covered triangle at ${x.toFixed(1)}, ${z.toFixed(1)} has no place in the cover's atlas`);
+    for (const v of c) {
+      const key = `${v}:${place.key}`;
+      let j = at.get(key);
+      if (j === undefined) {
+        j = P.length / 3; at.set(key, j);
+        const vx = ground.pos[v * 3], vz = ground.pos[v * 3 + 2];
+        P.push(round(vx, 4), round(ground.pos[v * 3 + 1] + COVER.liftM, 4), round(vz, 4));
+        N.push(round(ground.nrm[v * 3], 5), round(ground.nrm[v * 3 + 1], 5), round(ground.nrm[v * 3 + 2], 5));
+        U.push(...coverUv(place, plan.atlas, vx, vz).map((u) => round(u, 7)));
+      }
+      I.push(j);
+    }
+  }
+  return { positions: P, normals: N, uvs: U, indices: I };
+}
+
 function gather(src, tris, { uv = null } = {}) {
   const map = new Map(), P = [], N = [], U = [], I = [];
   for (const t of tris) for (let k = 0; k < 3; k++) {
@@ -879,6 +911,20 @@ async function exportCity(slice) {
     return matIndex.get(id);
   }
   const base = (c) => [round(c[0], 5), round(c[1], 5), round(c[2], 5), 1];
+  // The game's grass and scrub on the ground (city/ground-cover.js), over the paving as much as the
+  // game's cover is: capture-ground-cover.mjs's pictures of its own ground material, in ground-cover.mjs's places.
+  const coverPlan = await coverLayout(slice);
+  const coverShot = readGroundCover();
+  if (!coverShot) throw new Error('no ground cover pictures: run node visionos/tools/capture-ground-cover.mjs');
+  if (coverShot.record.layout.hash !== coverPlan.hash) throw new Error('the ground cover pictures are of another layout: run node visionos/tools/capture-ground-cover.mjs');
+  const coverTiles = new Map(coverPlan.tiles.map((t) => [t.name, t]));
+  const coverStats = { triangles: 0, tiles: 0 };
+  const matCover = () => material('ground-cover', () => {
+    images.push({ name: 'ground-cover-colour', bytes: coverShot.files.get('colour'), mime: 'image/jpeg' });
+    const baseTex = images.length - 1, opacityTex = image('ground-cover-amount', coverShot.files.get('amount'));
+    // (the game's ground roughness where the scan does not reach: materials.ts fcSurfaceRoughness, mix( 0.87, 0.98, noise ))
+    return { base: [1, 1, 1, 1], roughness: 0.925, metallic: 0, baseTex, opacityTex, alpha: 'blend', wrap: 'clamp', cover: true };
+  });
   const matGround = (j) => material(`ground-${j}`, () => {
     const c = groundK.centres[j];
     if (isWater(c)) return { base: base(c), roughness: 0.12, metallic: 0, baseTex: null, water: true };
@@ -974,6 +1020,11 @@ async function exportCity(slice) {
         (byMat.get(mat) ?? byMat.set(mat, []).get(mat)).push(f);
       }
       for (const [mat, tris] of byMat) add(mat, gather(t.ground, tris, { uv: (v) => [t.ground.pos[v * 3] / pavingM[0], -t.ground.pos[v * 3 + 2] / pavingM[1]] }));
+    }
+    const cover = t.ground && coverTiles.get(t.name);
+    if (cover) {
+      const part = coverPart(t.ground, cover, coverPlan);
+      if (part.indices.length) { add(matCover(), part); coverStats.triangles += part.indices.length / 3; coverStats.tiles++; }
     }
     for (const name of ['roads', 'freeways']) {
       const m = t[name]; if (!m) continue;
@@ -1281,6 +1332,9 @@ async function exportCity(slice) {
       pictures: Object.fromEntries(Object.entries(look.record.files).map(([id, f]) => [id, f.sha256])), finishes: sidewalks.finishes, forecourtStrips: core.forecourt?.strips.length ?? 0 },
     bikeLane: { source: GREEN_LANE_SOURCE, look: GREEN_LOOK, stripes: green.stripes, atlas: [green.width, green.height],
       pictures: Object.fromEntries(Object.entries(greenPictures).map(([id, bytes]) => [id, sha256(bytes)])), lineTriangles: bikeLines },
+    groundCover: { source: coverShot.record.source, layout: coverPlan.hash, liftM: COVER.liftM, atlas: [coverPlan.atlas.width, coverPlan.atlas.height], amountScale: AMOUNT_SCALE,
+      places: coverPlan.slots.length, cells: coverPlan.stats.cells, greenVertices: coverPlan.stats.green, ...coverStats,
+      pictures: Object.fromEntries(Object.entries(coverShot.record.pictures).map(([kind, f]) => [kind, f.sha256])) },
     roadWear: { source: ROAD_WEAR_SOURCE, lift: WEAR_LIFT, decals: wear.counts, texelM: Object.fromEntries(WEAR_SHAPES.map((k, i) => [k, WEAR_TEXEL[i]])), atlas: [wear.width, wear.height],
       pictures: Object.fromEntries(Object.entries(wearPictures).map(([id, bytes]) => [id, sha256(bytes)])) },
     roadPaint: { source: ROAD_PAINT_SOURCE, levels: PAINT.levels, wear: PAINT_WEAR, far: PAINT_FAR,
@@ -3060,7 +3114,7 @@ export async function exportScene(id = 'embarcadero') {
     slice: { id: slice.sliceId, version: slice.sliceVersion },
     sceneVersion: sha256(JSON.stringify(hashes)).slice(0, 16),
     exporter: 'visionos/tools/export-scene.mjs',
-    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, seaGround: city.seaGround, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks, roadWear: city.roadWear, bikeLane: city.bikeLane, roadPaint: city.roadPaint, roadAir: city.roadAir, facades: city.facades, gameModels: city.gameModels },
+    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, seaGround: city.seaGround, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks, roadWear: city.roadWear, bikeLane: city.bikeLane, groundCover: city.groundCover, roadPaint: city.roadPaint, roadAir: city.roadAir, facades: city.facades, gameModels: city.gameModels },
     sideCurbs: sideCurbs.view,
     ...(farLand ? { farLand: farLand.view } : {}),
     ...(farCity ? { farCity: farCity.view } : {}),

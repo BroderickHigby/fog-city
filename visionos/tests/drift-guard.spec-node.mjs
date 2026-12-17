@@ -4372,3 +4372,29 @@ test("the game's far city is still the far layer city.js starts with its trims a
   assert.ok(models.includes('let q = fit.place(points[i], eye: eye, curved: false)'), 'FarModelView.swift: landmarks placed as the far city is');
   assert.ok(session.includes('fit.placesModel(reaching: Float(far))'), 'DriveSession.swift: which landmarks are placed');
 });
+
+test("the game still grows its ground cover as ground-cover.mjs runs it, and draws it with the fcGroundCover capture-ground-cover.mjs reads out", async () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const city = read('waterfront/city.js'), main = read('waterfront/main.js'), streamer = read('src/render/tile-streamer.ts');
+  const cover = read('waterfront/city/ground-cover.js'), layout = read('visionos/tools/ground-cover.mjs'), exporter = read('visionos/tools/export-scene.mjs');
+  const { COVER_EDITS } = await import('../tools/capture-ground-cover.mjs');
+  // city.js: the near ground material's cover, the cover made from the roads and buildings main.js hands
+  // it, and the tint on each tile's ground (the parks' green, then the cover's)
+  for (const line of [
+    'installNearCover(shared.ground);',
+    'const cover = createGroundCover({ roads: options.roads, cells: options.buildingCells });',
+    'tintGround: (geo, m) => { if (parks.length) tintParks(geo, m, parks); cover.tintNear(geo, m); },',
+  ]) assert.ok(city.includes(line), `city.js: ${line}`);
+  assert.ok(/const \[fullSky, \{ world, gates, roads,[^\n]*\] =\n\s*await Promise\.all\(\[\n[^\n]*\n\s*loadWorld\(fetch, openingPack, extras\?\.tables\)/.test(main), 'main.js: roads from loadWorld');
+  assert.ok(main.includes('streetJson, roads, clearTreeSite, buildingCells: world.cells, intersections,'), 'main.js: the city\'s roads and building cells');
+  // the streamer drops a tile ground's triangles on the water, then tints it (ground-cover.mjs in that order)
+  assert.ok(/dropWaterTriangles\(geo, mesh\.matrixWorld\);\n\s*this\.opts\.tintGround\?\.\(geo, mesh\.matrixWorld\);/.test(streamer), 'tile-streamer.ts: drop, then tint');
+  assert.ok(/dropped \+= dropWaterTriangles\(geo, new Matrix4\(\)\);\n[^\n]*\n\s*if \(parks\.length\) parked \+= tintParks\(geo, new Matrix4\(\), parks\);\n\s*cover\.tintNear\(geo, new Matrix4\(\)\);/.test(layout), 'ground-cover.mjs: drop, then tint');
+  // (the parks from the districts layer the manifest names, as city.js reads them)
+  assert.ok(city.includes("const districtFile = TILE_DIR + (manifest.layers?.districts ?? 'districts.json');") && city.includes('const parks = parkShapes(districts);'), 'city.js: the park districts');
+  assert.ok(layout.includes("const parks = parkShapes(JSON.parse(read(manifest.layers?.districts ?? 'districts.json')));"), 'ground-cover.mjs: the park districts');
+  assert.ok(layout.includes('const cover = createGroundCover({ roads: loaded.roads, cells: loaded.world.cells });'), 'ground-cover.mjs: the game\'s roads and cells');
+  // the capture's edits read out of the game's own shader text, each once
+  for (const [name, [from]] of Object.entries(COVER_EDITS)) assert.equal(cover.split(from).length - 1, 1, `ground-cover.js: ${name}: ${from}`);
+  assert.ok(exporter.includes('const part = coverPart(t.ground, cover, coverPlan);'), 'export-scene.mjs: the cover over each tile\'s ground');
+});
