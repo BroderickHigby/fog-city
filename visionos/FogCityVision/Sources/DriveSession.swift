@@ -87,6 +87,8 @@ final class DriveSession {
     private var fareMarks: FareMarks?
     /// The tyres' marks on the road (the game's tire-trails.js, run by the drive core).
     private var tyreMarks: TyreMarksView?
+    /// A race's own smoke, rubber, sparks and boost flames (the game's race/fx.js, run by the drive core), made at the first race.
+    private var raceFx: RaceFxView?
     /// The fare's rider seated beside the driver while aboard (the game's occupants).
     private var cabRider: CabRider?
     /// The bodies the game seats, each loaded once: the fare's rider in the cab and the F line's riders in its cars.
@@ -742,8 +744,18 @@ final class DriveSession {
         arrowsShown = nil
         ghostCar?.hide()
         raceFans?.hide()
+        raceFx?.reset()
         guard let runner, let race = runner.race, let dir = sceneDir else { return }
         racing = race.rivals.map(\.id)
+        if raceFx == nil, model.raceFx, let view = manifest?.raceFx, let atmosphere = manifest?.atmosphere {
+            do {
+                let fx = try RaceFxView(look: view, dir: dir, atmosphere: atmosphere) { [weak self] entity in self?.lightFromSky(entity) }
+                world.addChild(fx.root)
+                raceFx = fx
+            } catch {
+                say("could not make the race's smoke and flames (\(view.file)): \(error)")
+            }
+        }
         if ghostCar == nil, let view = manifest?.race?.ghost {
             ghostCar = GhostCar(view: view, dir: dir, world: world) { [weak self] entity in self?.lightFromSky(entity) }
         }
@@ -1051,6 +1063,7 @@ final class DriveSession {
         people?.update(out.people, dt: running ? dt : 0)
         nearPeople?.update(out.near)
         tyreMarks?.update(out.marks)
+        raceFx?.update(out.raceFx, eye: e, car: (out.frame[.x], out.frame[.z], out.frame[.heading]))
         animals?.update(out.animals, viewer: e)
         boats?.update(out.boats)
         airTaxis?.update(out.airTaxis)

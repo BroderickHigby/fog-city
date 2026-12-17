@@ -842,6 +842,84 @@ public struct SceneManifest: Decodable {
     }
     /// Nil in a scene exported before the water crash.
     public var waterSplash: WaterSplashShapes?
+    /// The race's own effects (export-scene.mjs exportRaceFx, from waterfront/race/fx.js and its
+    /// views): the flames' cones and their light on the road (nodes of `file`, each part where the
+    /// game's flame group puts it), the smoke's billows and the rubber's band as the game paints them
+    /// (one byte of alpha a texel, top row first, files of their own), and the numbers its views draw
+    /// with. RaceSmoke, RaceRubber, RaceSparks and RaceFlames draw with them.
+    public struct RaceFxShapes: Decodable {
+        public var file: String
+        public var source: String
+        public struct Flames: Decodable {
+            /// The flames' colours (sRGB hex): the player's, Dax's.
+            public var player: String
+            public var dax: String
+            /// The group's parts in its order: two cones (outer, then white-hot inner) and a halo a
+            /// side, then the light on the road; `node` the cone's or the light's node, `core` a cone's
+            /// heat (0 outer, 1 inner), `opacity` a halo's or the light's.
+            public struct Part: Decodable {
+                public var node: String?
+                public var kind: String
+                public var core: Double?
+                public var position: [Double]
+                public var scale: [Double]
+                public var opacity: Double?
+            }
+            public var parts: [Part]
+        }
+        public var flames: Flames
+        public struct Picture: Decodable {
+            public var file: String
+            public var width: Int
+            public var height: Int
+            public var cells: Int?
+        }
+        public struct Smoke: Decodable {
+            public var shapes: Picture
+            /// The smoke's and the spray's colours (sRGB hex), and the share of the sky's light it scatters.
+            public var smoke: String
+            public var spray: String
+            public var scatter: Double
+            public struct Near: Decodable { public var own: [Double]; public var other: [Double] }
+            public var near: Near
+            public struct Zone: Decodable { public var from: Double; public var to: Double; public var side: Double; public var keep: Double }
+            public var zone: Zone
+            public var along: Double
+            public struct Veil: Decodable { public var from: Double; public var to: Double; public var keep: Double }
+            public var veil: Veil
+            public struct Far: Decodable { public var from: Double; public var to: Double; public var most: Double }
+            public var far: Far
+            public struct Shade: Decodable { public var core: Double; public var toward: Double; public var side: Double; public var top: Double; public var bottom: Double }
+            public var shade: Shade
+            public struct DimLift: Decodable { public var elevation: [Double]; public var sunAtLeast: Double; public var alpha: Double; public var glow: Double }
+            public var dimLift: DimLift
+            public struct Caps: Decodable { public var player: Int; public var dax: Int; public var other: Int }
+            public var caps: Caps
+        }
+        public var smoke: Smoke
+        public struct Skid: Decodable {
+            public var mark: Picture
+            public var count: Int
+            public var hold: Double
+            public var life: Double
+            public var lift: Double
+            public var pull: Double
+            public var colour: String
+            public var opacity: Double
+        }
+        public var skid: Skid
+        public struct Sparks: Decodable {
+            public var count: Int
+            public var life: Double
+            public var perHit: Int
+            public var speed: Double
+            public var colour: String
+        }
+        public var sparks: Sparks
+        public var smokeFar: Double
+    }
+    /// Nil in a scene exported before the race's effects.
+    public var raceFx: RaceFxShapes?
     public var parked: Parked?
     public var kerb: Kerb?
     public var traffic: Traffic?

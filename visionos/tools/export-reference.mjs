@@ -18,6 +18,9 @@ import { DRIVE } from '../tests/representative-drive.mjs';
 import { createBridge, MODES, KEYS } from '../core/bridge.mjs';
 import { createDriveCore } from '../core/drive-core.mjs';
 import { MARK_HEAD } from '../core/tyre-marks.mjs';
+import { FX_HEAD, SMOKE_ROW, SKID_ROW, SPARK_ROW, FLAME_ROW } from '../core/race-fx.mjs';
+import { GO_TICK, TIMING } from '../../waterfront/race/state.mjs';
+import { SKID } from '../../waterfront/drift-visuals/skid-marks.mjs';
 import { FRAME_FIELDS, POSE_FIELDS, TRAFFIC_HEAD, WAITS, PEOPLE_ROW, PEOPLE_VIEW, PEOPLE_CLIPS, ANIMAL_ROW, DOG_VIEW, BOAT_ROW, BOATS_EYE_M, DOCKED_LANE, AIR_TAXI_ROW, ART_LEVELS } from '../core/drive-core.mjs';
 import { dogWeights } from '../core/animals.mjs';
 import { gameAnimals } from './game-animals.mjs';
@@ -895,10 +898,134 @@ export function exportTyreMarksReference() {
   return { source: info.source, info, script, ticks: tick, readings, first, rumbles };
 }
 
+export const RACE_FX_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-race-fx.json', import.meta.url);
+/** m over the car's place: where the reference's view stands (the app hands the smoke the head's own place). */
+export const RACE_FX_EYE = 1.2;
+const FX_BEFORE_GO = GO_TICK - TIMING.countIn;
+/**
+ * The race for the race's effects: the count with the gas pressed just before Go, a hand-brake
+ * drift, the game's test driver, a crash into the wall and the way back, then the driver to the line.
+ */
+export const RACE_FX_SCRIPT = Object.freeze([
+  [(FX_BEFORE_GO - 8) / 60, 'stepPad', { stickX: 0.3 }],
+  [8 / 60, 'stepPad', { rt: 1 }],
+  [5, 'stepPad', { rt: 1 }],
+  [0.5, 'stepPad', { rt: 1, lb: true }],
+  [1.4, 'stepPad', { rt: 1, stickX: -0.85, rb: 1 }],
+  [14, 'stepRaceDriver', { boost: true }],
+  [3, 'stepPad', { rt: 1, stickX: 0.9 }],
+  [4, 'stepPad', { rt: 0.4, stickX: 0.5, lt: 0.2 }],
+  [3, 'stepDigital', { gas: true, left: true, kickdown: true }],
+  [2, 'stepDigital', { reverse: true }],
+  [200, 'stepRaceDriver', { boost: true }],
+]);
+/** A RACE_FX_SCRIPT phase as a bridge tick: [mode, a, b, c, d, e, f] (the pad's left shoulder, NOS in a race, as f; the race's test driver). */
+export function raceFxCall(method, input) {
+  if (method === 'stepRaceDriver') return [MODES.driver, input.boost ? 1 : 0];
+  if (method === 'stepPad') return [...bridgeCall(method, input), input.lb ? 1 : 0];
+  return bridgeCall(method, input);
+}
+/**
+ * The reference's race (the game's first three rivals, this grid draw): a reading every tick of its
+ * first `ticks` (the drift, the crash, the way back); the views drawn at the first tick of each thing
+ * to see (to `limitTicks`), the first `viewQuads` of each smoke draw whole.
+ */
+export const REFERENCE_RACE_FX = Object.freeze({ rivals: 3, seed: 5, ticks: 2700, limitTicks: 60 * 150, viewQuads: 24 });
+
+/** raceFxPacked() read out: { cleared, now, puffs [{ SMOKE_ROW }], marks [{ SKID_ROW }], sparks [{ SPARK_ROW }], flames { player, dax } (FLAME_ROW or null) }. */
+export function unpackRaceFx(packed) {
+  const p = packed, H = FX_HEAD.length;
+  const rows = (at, n, names) => Array.from({ length: n }, (_, i) => Object.fromEntries(names.map((k, j) => [k, p[at + i * names.length + j]])));
+  let at = H;
+  const puffs = rows(at, p[0], SMOKE_ROW); at += p[0] * SMOKE_ROW.length;
+  const marks = rows(at, p[1], SKID_ROW); at += p[1] * SKID_ROW.length;
+  const sparks = rows(at, p[2], SPARK_ROW); at += p[2] * SPARK_ROW.length;
+  const [player, dax] = rows(at, 2, FLAME_ROW).map((f) => (f.on ? f : null));
+  if (at + 2 * FLAME_ROW.length !== p.length) throw new Error(`a race effects reading of ${p.length} numbers`);
+  return { cleared: p[3] === 1, now: p[4], puffs, marks, sparks, flames: { player, dax } };
+}
+
+/** The drawn quads of one of the game's smoke meshes, the first `n` of them whole (positions, normals, uvs, colours). */
+function smokeDrawn(mesh, n) {
+  const quads = mesh.geometry.drawRange.count / 6, a = mesh.geometry.attributes, k = Math.min(n, quads);
+  const out = (attr, w) => Array.from(attr.array.slice(0, k * 4 * w));
+  return { quads, position: out(a.position, 3), normal: out(a.normal, 3), uv: out(a.uv, 2), color: out(a.color, 4) };
+}
+
+/**
+ * The race's effects through the bridge as the app reads them, once a tick, for the kit's
+ * JavaScriptCore replay and its drawing (RaceFxTests): each reading's head and the sum of its
+ * numbers; and at a few ticks the reading whole with what the game's own views drew from it (an
+ * untouched createRaceFx handed the same input, its view at the car's place RACE_FX_EYE m up): the
+ * smoke's quads (the player's own and the rest), the marks' matrices, each spark's matrix and colour
+ * and the flames' parts.
+ */
+export async function exportRaceFxReference() {
+  const R = REFERENCE_RACE_FX;
+  const T = await import('three');
+  const { createRaceFx } = await import('../../waterfront/race/fx.js');
+  const added = [], scene = { add: (...o) => added.push(...o), isScene: false };
+  const camera = new T.PerspectiveCamera(60, 1.6, 0.1, 5000);
+  let game = null, eye = null;
+  const raceFxTap = (dt, s, view) => {
+    eye = [view.position.x, (s.car?.y ?? 0) + RACE_FX_EYE, view.position.z];
+    camera.position.set(...eye);
+    camera.updateMatrixWorld();
+    game.update(dt, { racing: true, ...s });
+  };
+  const bridge = createBridge(readFileSync(SLICE_FILE('embarcadero'), 'utf8'), { raceFxTap });
+  const info = JSON.parse(bridge.startRace(R.rivals, R.seed));
+  game = createRaceFx(scene, camera, bridge.core.ground, { surface: (x, z) => bridge.core.surface.kind(x, z) });
+  const fxInfo = JSON.parse(bridge.raceFxInfo());
+  const sparkMesh = added.find((o) => o.name === 'race:sparks');
+  const readings = [], views = [], script = [];
+  let laid = 0;
+  // (the views: the first tick with the player's own smoke drawn, the field's, a spray of sparks, the player's flames, Dax's, a few marks laid)
+  const want = { own: null, rest: null, sparks: null, flame: null, daxFlame: null, marks: null };
+  let tick = 0;
+  outer: for (const [seconds, method, input] of RACE_FX_SCRIPT) {
+    const call = raceFxCall(method, input), ticks = Math.round(seconds * 60);
+    script.push({ ticks, call });
+    for (let i = 0; i < ticks; i++) {
+      if (tick >= R.limitTicks || Object.values(want).every((v) => v !== null)) break outer;
+      bridge.tick(...call);
+      const p = Array.from(bridge.raceFx()), fx = unpackRaceFx(p);
+      if (tick < R.ticks) {
+        let sum = 0;
+        for (let k = FX_HEAD.length; k < p.length; k++) sum += p[k];
+        readings.push([tick, ...p.slice(0, FX_HEAD.length), sum]);
+      }
+      const own = game.ownSmoke.geometry.drawRange.count / 6, rest = game.smoke.geometry.drawRange.count / 6;
+      const now = { own: own > 30, rest: rest > 30, sparks: fx.sparks.length > 10, flame: Boolean(fx.flames.player), daxFlame: Boolean(fx.flames.dax), marks: fx.marks.length >= 4 };
+      const fresh = Object.keys(want).filter((k) => now[k] && want[k] === null);
+      if (fresh.length) {
+        for (const k of fresh) want[k] = tick;
+        const car = bridge.core.car;
+        const sparks = fx.sparks.map((_, n) => { const m = new T.Matrix4(), c = new T.Color(); sparkMesh.getMatrixAt(n, m); sparkMesh.getColorAt(n, c); return { matrix: Array.from(m.elements), colour: [c.r, c.g, c.b] }; });
+        const marks = fx.marks.map((_, n) => {
+          const at = (laid + n) % SKID.count, m = new T.Matrix4(), c = new T.Color();
+          game.marks.getMatrixAt(at, m);
+          game.marks.getColorAt(at, c);
+          return { at, matrix: Array.from(m.elements), born: c.r, strength: c.g };
+        });
+        const flames = Object.fromEntries(['player', 'dax'].map((name) => {
+          const g = game.flames[name];
+          return [name, g.visible ? { position: g.position.toArray(), rotationY: g.rotation.y, parts: g.children.map((c) => ({ kind: c.userData.spill ? 'spill' : c.isSprite ? 'halo' : 'cone', position: c.position.toArray(), scale: c.scale.toArray(), ...(c.userData.spill ? { opacity: c.material.opacity } : {}) })) } : null];
+        }));
+        views.push({ tick, shows: fresh, packed: p, eye, car: { x: car.x, y: car.y, z: car.z, heading: car.heading }, own: smokeDrawn(game.ownSmoke, R.viewQuads), rest: smokeDrawn(game.smoke, R.viewQuads), marks, laid, sparks, flames });
+      }
+      laid += fx.marks.length;
+      tick++;
+    }
+  }
+  if (Object.values(want).some((v) => v === null)) throw new Error(`the reference race's effects never showed ${JSON.stringify(want)}`);
+  return { source: fxInfo.source, info: fxInfo, race: R, eye: RACE_FX_EYE, script, ticks: tick, start: info, readings, views };
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

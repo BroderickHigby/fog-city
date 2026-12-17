@@ -831,6 +831,43 @@ Only rendering, head tracking, comfort and native input live in Swift.
   `vision-1`, `vision-2`, ..., so a new device's first three fares are all "Founder on a call",
   by the game's own rule. At the guided 30 mph pace, with its stops for lights and people, the
   fare clocks often run late, as they would for any driver that slow.
+- **The race's own effects.** In the web game a race shows its own smoke, rubber, sparks and
+  flames (`waterfront/race/fx.js`, stepped once a frame by `race/index.js`): a drifting car (the
+  player's, Dax's and, while Dax races, the others') trails billows of tyre smoke from its rear
+  tyres (`race/tyre-smoke.mjs`: puffs that swell, thin and drift for a few seconds, 760 of the
+  player's and 620 of the rest at most); the player's drift lays dark rubber on the road
+  (`drift-visuals/skid-marks.mjs`: a ring of 6,144 bands, whole for 6 s and gone by 60 s, laid
+  only on pavement as main.js's `surface.kind` says); a hit on a wall or a car above 1.2 m/s
+  throws 26 sparks off the side that met it, each a streak along its flight that falls and fades
+  in about 0.4 s; and while a NOS burst fires, two flames burn at each car's rear bumper (the
+  player's blue, Dax's pink), stretched and flickering more in the burst's first push, with a
+  halo at each nozzle and a pool of their light on the road. The core runs the game's
+  `tyre-smoke.mjs` and `skid-marks.mjs` as they are, and mirrors the glue `fx.js` keeps round
+  them (`core/race-fx.mjs`: the smoke's emitters, the marks' surface rule, the sparks' throw and
+  fall with fx.js's own seeded random, the flames' flicker; `race-session.mjs` makes the hit as
+  race/index.js does from the car's contact) once a tick after the race's, on the race's own
+  clock. The bridge's `raceFx` gives one reading a tick: the puffs (each with its look now), the
+  marks laid since the last reading, the live sparks and the two cars' flames; reading takes the
+  marks, and the first reading of a race says the ring was emptied. The pictures and shapes are
+  the game's own: the scene exporter makes `createRaceFx` on a stand-in page (`tools/game-race-fx.mjs`)
+  and writes `race-fx.fcm` (the two cones and the light on the road), the billows' 2 x 2 atlas
+  (`race-smoke-shapes.alpha`, 256 x 256) and the rubber's band (`race-skid-mark.alpha`, 64 x 8).
+  The kit writes what the game's views write (`RaceFx.swift`: `RaceSmoke` is tyre-smoke-view.js's
+  quads, each upright and facing the eye, wider side on to its trail, turned by its own curl,
+  thinned near the eye, far off and round the player's car, with the view's rounded normals and
+  V8's own `Math.hypot`; `RaceRubber` is skid-marks-view.js's bands; `RaceSparks` and
+  `RaceFlames` are fx.js's streaks and flame groups). The app (`RaceFxView`) draws the smoke as
+  one mesh lit by the sky, back to front, the rubber as a ring written once a band and faded
+  every half second, the sparks as streaks and the flames from the game's cones, halos and light.
+  RealityKit takes no alpha a vertex, so each quad's alpha picks one of 16 steps of a picture of
+  the billows (the rubber: 256 steps of its band); the game's added light (sparks, flames, halos,
+  the light on the road) is drawn as see-through colour; the flame's shader, its knots running
+  back along it, is baked into 16 steps of its run. Not carried: the camera's cues (shake, the
+  drift's slide and wider view, the boost's kick), the speed lines, the body's lean, the wet
+  road's spray (the drive is dry), the bottle's flash and sparks (fx.js's pickup is only called
+  from a trailer's hook), the smoke's street-lamp light at night and the low sun through it, and
+  the bands' pull toward the camera (they lie where they were laid, 0.18 m over the road).
+  `-raceFx NO` draws none.
 - **The bay's boats.** The web game sails 23 boats on its lanes across the bay
   (`waterfront/bay-water/lanes.mjs`: 2 ferries, 2 container ships, 15 sloops and 4 launches,
   each on its own loop or out and back) and draws every one at any distance, bobbing, pitching
@@ -1638,6 +1675,20 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     and check the loop's panel and the trip meter hidden. The drift guard pins main.js's two
     `get()`s, sticky/index.js's tick, `fareFrame`, `askRider`, `endShift` and panel, the lively
     layer's frame, read and cues, every number `FARE_RUN` names, and the Swift.
+  - the race's own effects (`race-fx.spec-node.mjs`, 3 tests): an untouched `createRaceFx` of
+    the game, handed on each tick what the core hands its own (through a tap), over a race of
+    9,164 ticks (the count with the gas pressed, a hand-brake drift on NOS, the game's driver, a
+    crash into the wall and the way back, then the driver to the line): the puffs and their looks,
+    both smoke meshes as the game's view writes them, the marks laid (1,008, through a second
+    view of the game's fed the core's readings), the sparks' streaks and colours (up to 120 at once) and
+    the flames' parts (the player's on 1,593 ticks, Dax's on 767) are the core's to the bit; the
+    bundle gives the module's readings; a free drive has none. The kit's `RaceFxTests` replay the
+    race's first 2,700 ticks in JavaScriptCore against Node's readings (`reference-race-fx.json`),
+    and hold what the kit writes from a reading to what the game's own views drew from it at six
+    ticks: 96 smoke quads whole (corners, normals, uvs, colour and alpha), the marks' matrices, 26
+    sparks' streaks and the flames' parts; and the pictures, the ring, and the loop handing a
+    reading a tick. The drift guard pins fx.js's lines the core mirrors, race/index.js's calls and
+    main.js's surface rule.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -2000,6 +2051,13 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   stretch takes 9.1 to 9.2 ms with the animals and 8.6 to 9.0 ms without them. The artifact upload at the
   end failed on GitHub's side (ENOTFOUND). macos-15-intel and the Apple silicon jobs were
   cancelled without a runner.
+- Commit 9ff803d (the fare run round a shift), 02:52 to 03:20 UTC on Dec 17: the Node job
+  passed. Both Intel Macs compiled it first time and ran the kit's 212 tests (4 skipped) with no
+  failure, `FareTests` with the run's cues, words and pays among them; the type-check passed on
+  both SDKs (visionOS 26.5 and 26.2). Under JavaScriptCore a shift's tick took 3.78 / 3.80 ms
+  median and a race's with three rivals 2.28 / 2.12 ms (the JIT on); the unattended race came
+  first of four in 1:54.7. macos-15 (Apple silicon) was handed over for the third time: the kit's
+  tests passed, the app built and its tests passed on the simulator.
 - Commits 3ab4291 and e5f8fff (the game's reset prompt; the ghost's columns read by name),
   01:43 to 02:33 UTC on Dec 17: the Node job passed. Both Intel Macs compiled them first time
   and ran the kit's 212 tests (4 skipped) with no failure, `ResetPromptTests` among them; the
@@ -2451,6 +2509,14 @@ The cloud cannot measure or judge these:
     or five minutes the cab should stop and the pause card show "Shift total $…" with "New best!".
     Say whether the pieces over the bonnet sit well two metres out and read in both eyes, and
     whether VoiceOver says each line once.
+33. **The race's own effects** have never been seen on the headset. In a race, hold the hand
+    brake through a bend on the gas: grey billows should roll off the rear tyres behind the cab
+    and dark rubber stay on the road (still there a lap on, faded); drive into a wall: a spray of
+    yellow-white sparks off that side; press NOS: blue flames at the rear bumper (behind you: turn
+    round to see them) and, when Dax fires his, pink ones at his. Say whether the smoke looks soft
+    or shows its steps of alpha, whether it covers the view too much from the cockpit, how the
+    flames read as see-through colour rather than added light, and what a drift with a full field
+    costs in frame time.
 
 ## Street scenery from the running game
 

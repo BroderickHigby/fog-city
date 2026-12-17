@@ -249,6 +249,23 @@ public final class DriveCore {
         numbers("tyreMarks")
     }
 
+    /// The race's own effects as the web game makes them (waterfront/race/fx.js, run by the core:
+    /// visionos/core/race-fx.mjs): whether they run (only in a race) and the packed layout.
+    public func raceFxInfo() -> RaceFx.Info? {
+        decoded(RaceFx.Info.self, "raceFxInfo")
+    }
+
+    /// The race's smoke, the rubber laid since the last reading, the sparks and the flames now (one
+    /// reading a tick while a race runs; reading takes the marks). Nil for numbers that are not one.
+    public func raceFx() -> RaceFx? {
+        RaceFx(packed: raceFxPacked())
+    }
+
+    /// The same reading as numbers (race-fx.mjs packed; RaceFx(packed:) reads it).
+    public func raceFxPacked() -> [Double] {
+        numbers("raceFx")
+    }
+
     /// Hands the core what the device remembers between drives (the web game's localStorage): the
     /// reset prompt reads its record from it, and a "store" event carries each change.
     public func keep(_ kept: [String: String]) {

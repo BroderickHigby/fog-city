@@ -198,6 +198,9 @@ public final class DriveLoop {
         /// The tyres' marks the game's view changed in these ticks, readings in order for TyreMarks.apply
         /// (none from a core that lays none).
         public var marks: [[Double]] = []
+        /// The race's own effects (race/fx.js), a reading a tick of a race, in order: the rubber of
+        /// each is laid; the smoke, sparks and flames are the last one's.
+        public var raceFx: [RaceFx] = []
     }
 
     /// How `advance` is paced: by a display's frames (the fixed-step clock runs none, one or more
@@ -278,6 +281,8 @@ public final class DriveLoop {
         /// The tyres' marks the game's view changed since the last frame, readings in order for
         /// TyreMarks.apply (none from a core that lays none).
         public var marks: [[Double]] = []
+        /// The race's own effects since the last frame, a reading a tick (Step.raceFx).
+        public var raceFx: [RaceFx] = []
     }
 
     /// Events the dashboard shows at once, not at its next tenth of a second.
@@ -606,6 +611,7 @@ public final class DriveLoop {
         var all = commands
         var fareAsked = false
         var marks: [[Double]] = []
+        var raceFx: [RaceFx] = []
         if autodrive, phase == .finished, let at = finishedAt, time - at > 1 { all.append(.restart) }
         for command in all {
             switch command {
@@ -695,6 +701,8 @@ public final class DriveLoop {
                     boatsBefore = boatsNow; boatsNow = core.boatPoses()
                     airTaxisBefore = airTaxisNow; airTaxisNow = core.airTaxiPoses()
                     readMarks(frame, into: &marks)
+                    // (race/index.js frame: fx.update after each tick's frame, while a race runs)
+                    if core.race != nil, let fx = core.raceFx() { raceFx.append(fx) }
                 }
                 // (a count begun again says so before its first tick)
                 if steps == 0, core.race != nil { events += core.takeEvents() }
@@ -836,7 +844,7 @@ public final class DriveLoop {
         return Step(pose: pose, frame: frame, ticks: ticks, events: events, phase: phase, phaseChanged: phase != before, restarted: restarted,
                     guide: cue, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
                     fareMark: fareMark, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
-                    fans: fans, fansRead: fansRead, near: near, boarding: boarding, marks: marks)
+                    fans: fans, fansRead: fansRead, near: near, boarding: boarding, marks: marks, raceFx: raceFx)
     }
 
     /// The marks the game's view changed, when the frame says they did (tyre-marks.mjs: its version).

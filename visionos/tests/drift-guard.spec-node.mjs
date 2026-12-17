@@ -3555,3 +3555,81 @@ test('the fare run is still stepped, paid, asked for, worded and shown as sticky
     'LivelyFare(run: run)', 'if let card = shift.run {'], 'Panels.swift');
   assert.deepEqual(missed, [], 'lines of the game that have moved');
 });
+
+test('the race\'s smoke, rubber, sparks and flames are still made as race/fx.js and race/index.js make them', () => {
+  const fx = read('waterfront/race/fx.js'), race = read('waterfront/race/index.js');
+  const mirror = read('visionos/core/race-fx.mjs'), session = read('visionos/core/race-session.mjs'), core = read('visionos/core/drive-core.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- fx.js: what it keeps, and its update's smoke, marks, sparks and flames (copied line for line into core/race-fx.mjs)
+  const made = ['const K = FX.sparks;', 'createSmoke(11)', 'createSkids()',
+    'let seconds = 0, rng = 11, lastContact = 0;', 'const rand = () => { rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0; return rng / 4294967296; };'];
+  const sparks = ['function sparksFrom(car, hit) {', 'const fx = Math.sin(car.heading), fz = -Math.cos(car.heading), rx = -fz, rz = fx;',
+    'const side = hit.side || 1, v = Math.hypot(car.speed ?? 0, car.lateral ?? 0);', 'const n = Math.min(K.perHit, Math.round(8 + hit.speed * 2.5));',
+    'for (let i = 0; i < n; i++) {', 'const along = (rand() - .3) * 2.2;', 'const x = car.x + fx * along + rx * side * .95, z = car.z + fz * along + rz * side * .95;',
+    'const s = K.speed * (.4 + rand()), back = -(.3 + rand() * .5);', 'if (sparkList.length >= K.count) sparkList.shift();',
+    'sparkList.push({ x, y: (car.y ?? 0) + .25 + rand() * .3, z, vx: fx * (v * .5 + back * s) + rx * side * s * .5, vz: fz * (v * .5 + back * s) + rz * side * s * .5, vy: 1 + rand() * 3, age: 0, life: K.life * (.6 + rand() * .8) });'];
+  const marks = ['layMarks(skids, key, car, { drifting: Boolean(drifting) && car.x !== undefined, level, wet, now: seconds, ground, surface })'];
+  const flicker = ['const flicker = .8 + .35 * Math.sin(seconds * 47 + pose.x) * Math.sin(seconds * 31) + .15 * Math.sin(seconds * 91);'];
+  const tyres = ['function tyres(key, pose, drifting, loose, wet, dt, level = 0, burn = 0) {', 'if (!drifting && !loose && !(burn > 0) && wet < .2) { stopTyres(smokeSim, key); return; }',
+    'emitTyres(smokeSim, key, pose, { smoking: drifting || loose || burn > 0, loose, wet, ground, puddleAt, dt, level, burn });',
+    'const burnOf = (s, pose) => (s.burn > 0 && pose && Math.hypot(pose.speed ?? 0, pose.lateral ?? 0) < (s.burnTop ?? 14) ? s.burn : 0);'];
+  const update = ['seconds += dt;', 'const car = s.car;', 'const wet = s.wet ?? 0;',
+    "const playerDrift = car && s.drift?.phase === 'drift' && Math.hypot(car.speed ?? 0, car.lateral ?? 0) > 8;",
+    'if (car) {', 'const lvl = s.drift?.level ?? 0;', "tyres('player', car, playerDrift, false, wet, dt, lvl, burnOf(s, car));", "marksFrom('player', car, playerDrift || burnOf(s, car) > .3, dt, lvl, wet);",
+    'if (s.hit && s.hit.speed > 1.2 && seconds - lastContact > .05) { sparksFrom(car, s.hit); lastContact = seconds; }',
+    "const dax = s.dax, daxDrift = dax && s.daxDrift?.phase === 'drift' && Math.hypot(dax.speed ?? 0, dax.lateral ?? 0) > 8;",
+    "tyres('dax', dax, daxDrift, Boolean(s.daxLoose), wet, dt, s.daxDrift?.level ?? 0, burnOf(s, dax));", "marksFrom('dax', dax, daxDrift || s.daxLoose || burnOf(s, dax) > .3, dt, s.daxDrift?.level ?? 0, wet);",
+    "} else marksFrom('dax', {}, false, dt);", 'for (const o of s.others ?? []) {', "const p0 = o.pose, ov = Math.hypot(p0.speed ?? 0, p0.lateral ?? 0), od = o.drift?.phase === 'drift' && ov > 8;",
+    'const far = camera ? Math.hypot(p0.x - camera.position.x, p0.z - camera.position.z) > FX.smokeFar : false;',
+    'if (far) stopTyres(smokeSim, o.key); else tyres(o.key, p0, od, Boolean(o.loose), wet, dt, o.drift?.level ?? 0, burnOf(s, p0));',
+    'marksFrom(o.key, p0, od || o.loose || burnOf(s, p0) > .3, dt, o.drift?.level ?? 0, wet);', 'stepSmoke(smokeSim, dt);',
+    'for (let i = sparkList.length - 1; i >= 0; i--) { const k = sparkList[i]; k.age += dt; if (k.age >= k.life) sparkList.splice(i, 1); }',
+    'k.x += k.vx * dt; k.y += k.vy * dt; k.z += k.vz * dt; k.vy -= 9.8 * dt;'];
+  for (const [text, what] of [[fx, 'race/fx.js'], [mirror, 'core/race-fx.mjs']]) {
+    inOrder(text, made, `${what} (what it keeps)`);
+    inOrder(text, sparks, `${what} (sparks)`);
+    inOrder(text, marks, `${what} (marks)`);
+    inOrder(text, flicker, `${what} (the flames' flicker)`);
+    inOrder(text, tyres, `${what} (tyres)`);
+    inOrder(text, update, `${what} (update)`);
+  }
+  // (the game's flames: shown while the burst fires, placed and turned with the car, each part by the flicker; the streak a spark draws)
+  inOrder(fx, ["const flames = { player: flameGroup('#5ad1ff'), dax: flameGroup('#ff5fb4') };", 'g.visible = Boolean(on && pose);', 'g.position.set(pose.x, pose.y, pose.z);', 'g.rotation.set(0, -pose.heading, 0);',
+    'if (c.userData.spill) c.material.opacity = (on > 1 ? .46 : .32) * (.8 + .25 * flicker);', 'else if (!c.isSprite) c.scale.set(1, 1, (on > 1 ? 1.4 : 1) * (.9 + .15 * flicker));',
+    'else c.scale.setScalar((on > 1 ? 1.25 : .9) * (.85 + .3 * flicker));', "placeFlame(flames.player, car, s.boost);", "placeFlame(flames.dax, s.dax, s.daxBoost);"], 'race/fx.js (the flames)');
+  inOrder(fx, ['const sp = Math.hypot(k.vx, k.vy, k.vz), len = Math.min(.6, sp * .03), life = 1 - k.age / k.life;', 'q.setFromUnitVectors(up, dir.set(k.vx, k.vy, k.vz).normalize());',
+    'sc.set(.04 * life + .012, len, 1);', 'sparks.setColorAt(n, colour.setRGB(1, .55 + .4 * life, .2 + .5 * life));'], 'race/fx.js (a spark drawn)');
+  // (fx.js has no reset and no other writer of the rng: the bottle's flash, pickup(), is only called from a trailer's test hook)
+  assert.equal([...race.matchAll(/\bfx\.pickup\(/g)].length, 1, 'race/index.js calls fx.pickup elsewhere');
+  inOrder(race, ['if (nosFlash', 'fx.pickup('], 'race/index.js (the bottle flash, a test hook)');
+  // -- race/index.js: the hit taken at the tick's start, handed to the frame's fx.update within two ticks, and what that update is handed
+  inOrder(race, ["if (!walker && car.sinceContact === 0 && (car.impactSpeed ?? 0) > 1) lastHit = { tick: state.tick, speed: car.impactSpeed, side: Math.sign(prevLateral) || Math.sign(car.yawRate ?? 0) || 1 };",
+    'prevLateral = car.lateral ?? 0;'], 'race/index.js (tick)');
+  inOrder(race, ['const fieldPoses = (staged ? staged.others : dax ? others : []).map((it) => ({ key: it.key, entry: it.entry, pose: daxPoseAt(it.d, alpha),', 'drift: it.d.rc.drift, loose: Boolean(it.d.loose) }));',
+    'const b = car3.boost;', 'const hit = lastHit && state.tick - lastHit.tick <= 2 ? lastHit : null;', 'if (hit) lastHit = null;',
+    'fx.update(dt, { racing: tuneOn, car: rendered ?? viewer, drift: car3.drift, boost: firing(b) ? (b.fresh && b.t < BOOST.punchSeconds ? 2 : 1) : 0,',
+    'dax: pose && (view || inTaxi) ? pose : null, daxBoost: !pinned && dax && firing(dax.rc.boost) ? 1 : 0, daxDrift: pinned ? null : dax?.rc.drift ?? null, daxLoose: !pinned && Boolean(dax?.loose),',
+    'others: fieldPoses.map((o) => ({ key: o.key, pose: o.pose, drift: o.drift, loose: o.loose })),', 'wet, hit: tuneOn && rendered ? hit : null });'], 'race/index.js (frame)');
+  inOrder(race, ['const fx = createRaceFx(scene, camera, ground, { surface: body?.surface ?? null, roads, puddleAt });'], 'race/index.js (made)');
+  inOrder(read('waterfront/main.js'), ['surface: (x, z) => surface.kind(x, z),'], 'main.js (the race body\'s surface)');
+  // -- the mirror's input, the session's hit and the core's tick
+  inOrder(mirror, ["const it = rivals.find((r) => r.key === 'race:dax') ?? null, dax = it ? it.d : null;", 'const others = dax ? rivals.filter((r) => r !== it) : [];',
+    'car, drift: raceCar.drift, boost: firing(b) ? (b.fresh && b.t < BOOST.punchSeconds ? 2 : 1) : 0,',
+    'dax: dax ? daxPoseAt(dax, 1) : null, daxBoost: dax && firing(dax.rc.boost) ? 1 : 0, daxDrift: dax?.rc.drift ?? null, daxLoose: Boolean(dax?.loose),',
+    'others: others.map((r) => ({ key: r.key, pose: daxPoseAt(r.d, 1), drift: r.d.rc.drift, loose: Boolean(r.d.loose) })),'], 'core/race-fx.mjs (the input)');
+  inOrder(session, ["if (car.sinceContact === 0 && (car.impactSpeed ?? 0) > 1) lastHit = { tick: state.tick, speed: car.impactSpeed, side: Math.sign(prevLateral) || Math.sign(car.yawRate ?? 0) || 1 };",
+    'prevLateral = car.lateral ?? 0;', 'const hit = lastHit && state.tick - lastHit.tick <= 2 ? lastHit : null;', 'if (hit) lastHit = null;', 'return raceFxInput(car, rc, rivals, tuneOn && car ? hit : null);'], 'race-session.mjs');
+  inOrder(core, ["raceFx = harness || options.raceFx === false ? null : createSliceRaceFx({ ground, surface: (x, z) => surface.kind(x, z) });",
+    'if (putBack || crashReset(suspension) || near.dist > def.buffer * 0.7 || near.s > def.to - 20) recover(true);', 'if (race && raceFx) {',
+    'const input = race.fxInput(car), view = { position: { x: car.x, z: car.z } };', 'raceFx.update(DT, input, view);'], 'drive-core.mjs');
+  assert.deepEqual(missed, [], 'lines of the game that have moved');
+});

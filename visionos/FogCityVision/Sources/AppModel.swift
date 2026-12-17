@@ -126,6 +126,9 @@ final class AppModel {
     /// The tyres lay their marks on the road as the game's do (waterfront/tire-trails.js: a sliding
     /// tyre's rubber, fading over 32 s); -tyreMarks NO leaves the road clean.
     let tyreMarks = UserDefaults.standard.object(forKey: "tyreMarks") == nil || UserDefaults.standard.bool(forKey: "tyreMarks")
+    /// A race shows its own effects as the game's does (waterfront/race/fx.js: the smoke of a drift,
+    /// the rubber it lays, the sparks of a crash, the boost's flames); -raceFx NO draws none.
+    let raceFx = UserDefaults.standard.object(forKey: "raceFx") == nil || UserDefaults.standard.bool(forKey: "raceFx")
     /// A controller pulses on a knock, a kerb strike or a hard landing as the game's does
     /// (waterfront/gamepad-feedback.mjs); -rumble NO keeps it still.
     let rumble = UserDefaults.standard.object(forKey: "rumble") == nil || UserDefaults.standard.bool(forKey: "rumble")

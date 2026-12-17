@@ -5739,6 +5739,7 @@ var FogCityDriveCore = (function(exports) {
 			return self;
 		}
 	};
+	var Vector2$1 = class extends Inert {};
 	var Color$1 = class extends Inert {};
 	var MathUtils$1 = Object.freeze({ smoothstep(x, min, max) {
 		if (x <= min) return 0;
@@ -10539,9 +10540,9 @@ var FogCityDriveCore = (function(exports) {
 		halfLength,
 		halfWidth
 	]);
-	var ramp$1 = [[-2514.88, -1593.38], [-2506.5, -1584.88]];
+	var ramp$3 = [[-2514.88, -1593.38], [-2506.5, -1584.88]];
 	function hydeRampHeight(x, z) {
-		const [[ax, az], [bx, bz]] = ramp$1;
+		const [[ax, az], [bx, bz]] = ramp$3;
 		if (x < ax - 1.4 || x > bx + 1.4 || z < az - 1.4 || z > bz + 1.4) return null;
 		const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz);
 		const at = ((x - ax) * dx + (z - az) * dz) / (l * l), side = ((x - ax) * dz - (z - az) * dx) / l;
@@ -20388,12 +20389,12 @@ var FogCityDriveCore = (function(exports) {
 		if (other.speed > .3 && v.path && Number.isFinite(v.s) && !oncoming && !givesWay(other, car)) {
 			const top = Math.max(other.speed, v.cruise ?? 0), cabTop = Math.max(car.speed, 8);
 			for (let t = CROSSING_STEP_S; t <= 4 + 1e-9; t += CROSSING_STEP_S) {
-				const ahead = v.s + travelled(other.speed, top, 3, t);
+				const ahead = v.s + travelled$1(other.speed, top, 3, t);
 				if (ahead > v.path.length) break;
 				const { near, far } = onStrip(v.path.at(ahead, v.path.lane(ahead)));
 				if (near === Infinity || far + 2.36 < 0 || near - 2.36 > reach) continue;
 				if (near - 2.36 < 0) continue;
-				if (travelled(Math.max(0, car.speed), cabTop, 2.5, Math.max(0, t - 1)) > far + 2.36 + 1) continue;
+				if (travelled$1(Math.max(0, car.speed), cabTop, 2.5, Math.max(0, t - 1)) > far + 2.36 + 1) continue;
 				const room = near - 2.36 - 2.4;
 				limit = Math.min(limit, Math.max(stoppingSpeed(room), room / (t + .5)));
 			}
@@ -20401,7 +20402,7 @@ var FogCityDriveCore = (function(exports) {
 		return limit;
 	}
 	var CROSSING_STEP_S = .25;
-	function travelled(speed, top, gain, t) {
+	function travelled$1(speed, top, gain, t) {
 		if (speed >= top) return speed * t;
 		const rise = (top - speed) / gain;
 		return t <= rise ? speed * t + gain * t * t / 2 : speed * rise + gain * rise * rise / 2 + top * (t - rise);
@@ -31539,13 +31540,13 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return inside;
 	}
-	var ramp = [
+	var ramp$2 = [
 		[-1470.42, -1427.55],
 		[-1461.47, -1426.04],
 		[-1461.1, -1428.9],
 		[-1470.1, -1430.06]
 	];
-	var [landing, lowEnd] = ramp;
+	var [landing, lowEnd] = ramp$2;
 	var dx = lowEnd[0] - landing[0];
 	var dz = lowEnd[1] - landing[1];
 	var rampLift = (x, z) => lerp$1(.864, .18, clamp$9(((x - landing[0]) * dx + (z - landing[1]) * dz) / (dx * dx + dz * dz), 0, 1));
@@ -31553,7 +31554,7 @@ var FogCityDriveCore = (function(exports) {
 		...stop,
 		lift: () => stop.height
 	})), {
-		ring: ramp,
+		ring: ramp$2,
 		lift: rampLift
 	}];
 	/** site.js platformHeight, over the drawn ground the game hands Pier 39 (main.js `ground`, roadGround). */
@@ -33418,7 +33419,7 @@ var FogCityDriveCore = (function(exports) {
 		const u = (t - s[lo]) / Math.max(1e-6, s[hi] - s[lo]);
 		return [pts[lo][0] + (pts[hi][0] - pts[lo][0]) * u, pts[lo][1] + (pts[hi][1] - pts[lo][1]) * u];
 	}
-	var smooth$4 = (x) => x * x * (3 - 2 * x);
+	var smooth$6 = (x) => x * x * (3 - 2 * x);
 	var wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	/** Seconds for one full cycle of a lane. */
 	function laneCycle(lane, track = lane.mode === "pingpong" ? laneTrack(lane) : null) {
@@ -33460,7 +33461,7 @@ var FogCityDriveCore = (function(exports) {
 				heading = dirAt(d);
 			} else if (c < run + T) {
 				[x, z] = along(track, L);
-				const k = smooth$4((c - run) / T);
+				const k = smooth$6((c - run) / T);
 				heading = dirAt(L) + Math.PI * k;
 				speed = lane.speed * .15;
 			} else if (c < 2 * run + T) {
@@ -33469,7 +33470,7 @@ var FogCityDriveCore = (function(exports) {
 				heading = dirAt(d) + Math.PI;
 			} else {
 				[x, z] = along(track, 0);
-				const k = smooth$4((c - 2 * run - T) / T);
+				const k = smooth$6((c - 2 * run - T) / T);
 				heading = dirAt(0) + Math.PI * (1 + k);
 				speed = lane.speed * .15;
 			}
@@ -57625,7 +57626,7 @@ var FogCityDriveCore = (function(exports) {
 			.78
 		])
 	});
-	var smooth$3 = (x) => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
+	var smooth$5 = (x) => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
 	/**
 	* The ground frame under the cab: its origin on the cab's centre at the ground's height, turned
 	* with the cab's heading but kept upright (the walker's frame: passenger-door.mjs
@@ -57854,7 +57855,7 @@ var FogCityDriveCore = (function(exports) {
 				let ok = false;
 				if (atA && gripOf(atA, fraction, h)) {
 					ok = true;
-					if (atB && atB !== atA) gripOf(atB, fraction, h, smooth$3(seg.s));
+					if (atB && atB !== atA) gripOf(atB, fraction, h, smooth$5(seg.s));
 				} else if (atB) ok = gripOf(atB, fraction, h);
 				if (!ok) h.w = 0;
 			}
@@ -57928,7 +57929,7 @@ var FogCityDriveCore = (function(exports) {
 				}
 				const time = Math.max(0, t);
 				const f = targets(mode, time);
-				const fromW = from ? 1 - smooth$3(time / BLEND_IN_S) : 0;
+				const fromW = from ? 1 - smooth$5(time / BLEND_IN_S) : 0;
 				solveFrame(rig, f, from && fromW > 0 ? {
 					pose: from.pose,
 					w: fromW
@@ -59669,7 +59670,7 @@ var FogCityDriveCore = (function(exports) {
 		return n;
 	}
 	/** The current slip angle of a car toward `side` (rad, positive: the nose inside the turn). */
-	function slipOf(car, side) {
+	function slipOf$1(car, side) {
 		return Math.atan2(-(side || 1) * (car.lateral ?? 0), Math.max(1e-6, car.speed));
 	}
 	Object.freeze({
@@ -59800,7 +59801,7 @@ var FogCityDriveCore = (function(exports) {
 			}
 		}
 		if (s.phase === "exit") {
-			const slip = Math.abs(slipOf(c.car ?? {
+			const slip = Math.abs(slipOf$1(c.car ?? {
 				speed: 1,
 				lateral: 0
 			}, s.side));
@@ -63170,7 +63171,7 @@ var FogCityDriveCore = (function(exports) {
 	//#region waterfront/park-life/rig.mjs
 	var TAU = Math.PI * 2;
 	var clamp$2 = (v, a, b) => v < a ? a : v > b ? b : v;
-	var smooth$2 = (t) => {
+	var smooth$4 = (t) => {
 		t = clamp$2(t, 0, 1);
 		return t * t * (3 - 2 * t);
 	};
@@ -63377,7 +63378,7 @@ var FogCityDriveCore = (function(exports) {
 		return h | 0;
 	}
 	/** A number in [0, 1) from the hash of the values. */
-	var rand = (...values) => hash32(...values) / 4294967296;
+	var rand$1 = (...values) => hash32(...values) / 4294967296;
 	//#endregion
 	//#region waterfront/park-life/moves.mjs
 	var side = (s, x, y, z) => ({ c: [
@@ -63621,9 +63622,9 @@ var FogCityDriveCore = (function(exports) {
 	function fanPose(f, d, time, car) {
 		const dx = car.x - f.x, dz = car.z - f.z;
 		const turn = Math.atan2(dx, -dz) - f.heading;
-		const energy = smooth$2((51 - Math.hypot(dx, dz)) / 37);
+		const energy = smooth$4((51 - Math.hypot(dx, dz)) / 37);
 		const look = clamp$2(Math.atan2(Math.sin(turn), Math.cos(turn)), -1.12, 1.12) * energy;
-		const t = time * (.81 + .37 * rand(f.seed, 8)) + 17 * rand(f.seed, 9);
+		const t = time * (.81 + .37 * rand$1(f.seed, 8)) + 17 * rand$1(f.seed, 9);
 		const beat = Math.sin(t * 8), sway = Math.sin(t * 2.3);
 		const base = stand(d, {
 			hipY: d.hipY * (.98 - .014 * beat * energy),
@@ -64045,6 +64046,1097 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
+	//#region waterfront/race/tyre-smoke.mjs
+	var TYRE_SMOKE = Object.freeze({
+		smoke: Object.freeze({
+			rate: 54,
+			front: .15,
+			hardSlip: .55,
+			behind: .4,
+			life: Object.freeze([3, 5]),
+			s0: Object.freeze([.55, .8]),
+			s1: Object.freeze([2.6, 4]),
+			tau: Object.freeze([.22, .45]),
+			a0: .66,
+			thin: 2,
+			dense: 1.4,
+			holes: Object.freeze([.2, 1]),
+			holeEvery: 3.5,
+			holeOwn: Object.freeze([.7, 1]),
+			fadeIn: .04,
+			fadeOut: .6,
+			youngFrom: .45,
+			young: .2,
+			spacing: .3,
+			up: Object.freeze([.6, 1.3]),
+			curl: Object.freeze([.25, .6]),
+			back: Object.freeze([1.2, 3]),
+			carry: .1,
+			spread: .9,
+			drag: 2.3,
+			rise: .5,
+			riseMost: .6,
+			risers: .3,
+			riserUp: Object.freeze([.42, .7]),
+			riserGrow: 1.12,
+			lowUp: Object.freeze([.06, .35]),
+			lift: Object.freeze([.35, 1.4]),
+			wander: .3,
+			wanderHz: Object.freeze([.35, .9]),
+			wind: Object.freeze([.3, .12]),
+			aspect: Object.freeze([.75, 1.25]),
+			slip: Object.freeze([.07, .42]),
+			speed: Object.freeze([5, 14]),
+			wetCut: .8,
+			gust: Object.freeze({
+				amount: .55,
+				turn: .4,
+				periods: Object.freeze([6.7, 10.3]),
+				scale: 70
+			}),
+			hard: Object.freeze({
+				slip: Object.freeze([.45, .7]),
+				rate: .15,
+				size: .06,
+				level: .05
+			})
+		}),
+		spray: Object.freeze({
+			rate: 26,
+			wet: .25,
+			speed: 11,
+			life: Object.freeze([.5, 1.05]),
+			s0: Object.freeze([.28, .4]),
+			s1: Object.freeze([1.3, 2.1]),
+			tau: Object.freeze([.18, .3]),
+			a0: .3,
+			thin: .5,
+			fadeIn: .04,
+			fadeOut: .55,
+			throwBack: .2,
+			up: Object.freeze([1, 2]),
+			out: Object.freeze([.4, 1.2]),
+			outDrift: Object.freeze([1.8, 3.2]),
+			gravity: 5.5,
+			drag: 1.7,
+			aspect: Object.freeze([1.6, 2.3])
+		}),
+		/** At most this many particles alive: the player's, Dax's, each of the others. */
+		caps: Object.freeze({
+			player: 760,
+			dax: 300,
+			other: 40
+		}),
+		shapes: 4
+	});
+	var WHEELS = Object.freeze({
+		rear: 1.33,
+		front: 1.3,
+		track: .78
+	});
+	var ramp$1 = (a, b, x) => Math.min(1, Math.max(0, (x - a) / (b - a)));
+	var smooth$3 = (a, b, x) => {
+		const t = ramp$1(a, b, x);
+		return t * t * (3 - 2 * t);
+	};
+	var between = ([a, b], r) => a + (b - a) * r;
+	function createSmoke(seed = 11) {
+		return {
+			list: [],
+			rng: seed >>> 0 || 11,
+			debt: /* @__PURE__ */ new Map(),
+			last: /* @__PURE__ */ new Map(),
+			t: 0
+		};
+	}
+	var rand = (sim) => {
+		sim.rng = Math.imul(sim.rng, 1664525) + 1013904223 >>> 0;
+		return sim.rng / 4294967296;
+	};
+	/**
+	* The wind on the smoke at time t (s) and (x, z): the mean wind (TYRE_SMOKE.smoke.wind, from the west) in slow
+	* gusts, its strength swinging by +-gust.amount and its way by +-gust.turn rad, differing from street to street.
+	*/
+	function windAt(t, x = 0, z = 0) {
+		const S = TYRE_SMOKE.smoke, G = S.gust, [P1, P2] = G.periods;
+		const ph = x / G.scale + z / (G.scale * 1.3);
+		const gust = 1 + G.amount * Math.sin(2 * Math.PI * t / P1 + ph) * (.6 + .4 * Math.sin(2 * Math.PI * t / P2 + 1.3 + ph * .7));
+		const turn = G.turn * Math.sin(2 * Math.PI * t / (P1 * 1.9) + 2.1 + ph * .5);
+		const c = Math.cos(turn), s = Math.sin(turn);
+		return [(S.wind[0] * c - S.wind[1] * s) * gust, (S.wind[0] * s + S.wind[1] * c) * gust];
+	}
+	/** How hard a slide is (0..1) for the smoke: its slip angle past a held drift's, and the drift level (0..3). */
+	function smokeHardness(car, level = 0) {
+		const H = TYRE_SMOKE.smoke.hard;
+		const slip = Math.atan2(Math.abs(car.lateral ?? 0), Math.max(1, Math.abs(car.speed ?? 0)));
+		return Math.min(1, ramp$1(H.slip[0], H.slip[1], slip) + H.level * Math.max(0, Math.min(3, level)));
+	}
+	/** How dense a car's tyre smoke is (0..1): its slip angle and its wheel speed. */
+	function smokeDensity(car, { loose = false } = {}) {
+		const S = TYRE_SMOKE.smoke, v = Math.hypot(car.speed ?? 0, car.lateral ?? 0);
+		const slip = Math.atan2(Math.abs(car.lateral ?? 0), Math.max(1, Math.abs(car.speed ?? 0)));
+		return (loose ? Math.max(.6, ramp$1(S.slip[0], S.slip[1], slip)) : ramp$1(S.slip[0], S.slip[1], slip)) * ramp$1(S.speed[0], S.speed[1], v);
+	}
+	function count(sim, key, rate, dt) {
+		const d = (sim.debt.get(key) ?? 0) + rate * dt, n = Math.floor(d);
+		sim.debt.set(key, d - n);
+		return n;
+	}
+	function alive(sim, owner) {
+		let n = 0;
+		for (const p of sim.list) if (p.owner === owner) n++;
+		return n;
+	}
+	function capOf(owner) {
+		const C = TYRE_SMOKE.caps;
+		return owner === "player" ? C.player : owner === "dax" ? C.dax : C.other;
+	}
+	function push(sim, p) {
+		if (alive(sim, p.owner) >= capOf(p.owner)) {
+			const i = sim.list.findIndex((q) => q.owner === p.owner);
+			if (i >= 0) sim.list.splice(i, 1);
+		}
+		sim.list.push(p);
+	}
+	/**
+	* One drawn frame of a car's tyres: smoke while it drifts or spins (`smoking`), spray on a wet road.
+	* car: { x, y, z, heading, speed, lateral }; opts: { smoking, loose, wet (0..1), ground(x, z), puddleAt(x, z, y), dt, level, burn }.
+	* New particles are laid along the way each tyre came since the last frame, so a stream has no gaps.
+	*/
+	function emitTyres(sim, key, car, { smoking = false, loose = false, wet = 0, ground = null, puddleAt = null, dt = 1 / 60, level = 0, burn = 0 } = {}) {
+		if (car.grounded === false) {
+			stopTyres(sim, key);
+			return;
+		}
+		const S = TYRE_SMOKE.smoke, W = TYRE_SMOKE.spray;
+		const fx = Math.sin(car.heading), fz = -Math.cos(car.heading), rx = -fz, rz = fx;
+		const vx = fx * (car.speed ?? 0) + rx * (car.lateral ?? 0), vz = fz * (car.speed ?? 0) + rz * (car.lateral ?? 0), v = Math.hypot(vx, vz);
+		const dirx = v > .5 ? -vx / v : -fx, dirz = v > .5 ? -vz / v : -fz;
+		const dens = smoking ? Math.max(smokeDensity(car, { loose }), Math.min(1, burn)) * (1 - S.wetCut * Math.min(1, wet)) : 0;
+		const slip = Math.atan2(Math.abs(car.lateral ?? 0), Math.max(1, Math.abs(car.speed ?? 0)));
+		const hard = smoking ? smokeHardness(car, level) : 0, H = S.hard;
+		const tyres = [[
+			-WHEELS.rear,
+			-WHEELS.track,
+			1
+		], [
+			-WHEELS.rear,
+			WHEELS.track,
+			1
+		]];
+		if (smoking && slip > S.hardSlip) tyres.push([
+			WHEELS.front,
+			-WHEELS.track,
+			S.front
+		], [
+			WHEELS.front,
+			WHEELS.track,
+			S.front
+		]);
+		const last = sim.last.get(key);
+		sim.last.set(key, {
+			x: car.x,
+			z: car.z
+		});
+		const floorAt = (x, z) => ground ? ground(x, z) : car.y ?? 0;
+		tyres.forEach(([along, side, share], k) => {
+			const cx = car.x + fx * along - fz * side, cz = car.z + fz * along + fx * side;
+			const perSecond = (wet > .2 ? S.rate : Math.max(S.rate, v / S.spacing)) * dens;
+			const n = dens > 0 ? count(sim, key + ":s" + k, perSecond * share * (1 + H.rate * hard), dt) : 0;
+			for (let i = 0; i < n; i++) {
+				const back = last ? (i + rand(sim)) / Math.max(1, n) : 0;
+				const ox = last ? (last.x - car.x) * back : 0, oz = last ? (last.z - car.z) * back : 0;
+				const x = cx + ox + dirx * S.behind + (rand(sim) - .5) * .15, z = cz + oz + dirz * S.behind + (rand(sim) - .5) * .15;
+				const throwBack = between(S.back, rand(sim)) * (.5 + .5 * dens), sideways = (rand(sim) - .5) * 2 * S.spread;
+				push(sim, {
+					kind: "smoke",
+					owner: key,
+					x,
+					z,
+					floor: floorAt(x, z),
+					y: 0,
+					vx: vx * S.carry - fx * throwBack + rx * sideways,
+					vz: vz * S.carry - fz * throwBack + rz * sideways,
+					vy: between(S.up, rand(sim)) * (.5 + .5 * dens),
+					rot: rand(sim) * Math.PI * 2,
+					spin: between(S.curl, rand(sim)) * (rand(sim) < .5 ? -1 : 1),
+					...puffMotion(sim, S),
+					age: back * dt,
+					life: between(S.life, rand(sim)) * (.75 + .25 * dens),
+					s0: between(S.s0, rand(sim)),
+					s1: between(S.s1, rand(sim)) * (.7 + .3 * Math.sqrt(dens)) * (1 + H.size * hard),
+					tau: between(S.tau, rand(sim)),
+					a0: S.a0 * Math.pow(dens, .4),
+					hole: holeAt(sim, key + ":" + k, travelled(sim, key + ":" + k, cx, cz)) * between(S.holeOwn, rand(sim)),
+					shape: Math.floor(rand(sim) * TYRE_SMOKE.shapes),
+					flip: rand(sim) < .5,
+					aspect: between(S.aspect, rand(sim)),
+					dirx,
+					dirz
+				});
+			}
+			if (wet < W.wet || v < W.speed || share < 1 && !smoking) return;
+			const pool = puddleAt ? puddleAt(cx, cz, car.y) : 1;
+			if (pool <= 0) return;
+			const m = count(sim, key + ":w" + k, W.rate * pool * Math.min(1.4, (v - W.speed) / 14 + .35) * Math.min(1, wet / .6) * (smoking ? 1.6 : 1) * share, dt);
+			for (let i = 0; i < m; i++) {
+				const back = last ? (i + rand(sim)) / Math.max(1, m) : 0;
+				const x = cx + (last ? (last.x - car.x) * back : 0) + dirx * .25, z = cz + (last ? (last.z - car.z) * back : 0) + dirz * .25;
+				const out = between(smoking ? W.outDrift : W.out, rand(sim)) * Math.sign(side);
+				push(sim, {
+					kind: "spray",
+					owner: key,
+					x,
+					z,
+					floor: floorAt(x, z),
+					y: .05,
+					vx: vx * W.throwBack + rx * out,
+					vz: vz * W.throwBack + rz * out,
+					vy: between(W.up, rand(sim)),
+					age: back * dt,
+					life: between(W.life, rand(sim)),
+					s0: between(W.s0, rand(sim)),
+					s1: between(W.s1, rand(sim)),
+					tau: between(W.tau, rand(sim)),
+					a0: W.a0 * Math.min(1, wet / .6),
+					shape: Math.floor(rand(sim) * TYRE_SMOKE.shapes),
+					flip: rand(sim) < .5,
+					aspect: between(W.aspect, rand(sim)),
+					dirx,
+					dirz
+				});
+			}
+		});
+	}
+	/** The metres a tyre has travelled while smoking (for the holes' noise). */
+	function travelled(sim, key, x, z) {
+		sim.path ??= /* @__PURE__ */ new Map();
+		const q = sim.path.get(key);
+		const d = q ? q.d + Math.min(2, Math.hypot(x - q.x, z - q.z)) : 0;
+		sim.path.set(key, {
+			x,
+			z,
+			d
+		});
+		return d;
+	}
+	/** The holes' slow noise along a tyre's path (0..1 mapped onto TYRE_SMOKE.smoke.holes), seeded by the sim and the tyre. */
+	function holeAt(sim, key, d) {
+		const S = TYRE_SMOKE.smoke, u = d / S.holeEvery, i = Math.floor(u), f = u - i;
+		let h0 = sim.holeSeed ?? (sim.holeSeed = sim.rng);
+		for (let c = 0; c < key.length; c++) h0 = Math.imul(h0 ^ key.charCodeAt(c), 2654435761) >>> 0;
+		const v = (n) => {
+			let h = Math.imul((h0 ^ Math.imul(n, 374761393)) >>> 0, 668265263) >>> 0;
+			h = (h ^ h >>> 13) >>> 0;
+			return (Math.imul(h, 1274126177) >>> 0) / 4294967296;
+		};
+		const t = f * f * (3 - 2 * f);
+		return between(S.holes, v(i) * (1 - t) + v(i + 1) * t);
+	}
+	/** A smoke puff's own rise and turbulence (smoke-2): a riser or a low puff, its lift-off time and its wander. */
+	function puffMotion(sim, S) {
+		const riser = rand(sim) < S.risers;
+		return {
+			riser,
+			up: between(riser ? S.riserUp : S.lowUp, rand(sim)),
+			lift: between(S.lift, rand(sim)),
+			grow: riser ? S.riserGrow : 1,
+			wf: between(S.wanderHz, rand(sim)) * 2 * Math.PI,
+			wp: rand(sim) * 2 * Math.PI,
+			wq: rand(sim) * 2 * Math.PI
+		};
+	}
+	/** A car that stops smoking: its streams start afresh next time (no particles laid across the gap). */
+	function stopTyres(sim, key) {
+		sim.last.delete(key);
+	}
+	/** Age and move every particle by dt; the dead go. */
+	function stepSmoke(sim, dt) {
+		const S = TYRE_SMOKE.smoke, W = TYRE_SMOKE.spray;
+		sim.t = (sim.t ?? 0) + dt;
+		for (let i = sim.list.length - 1; i >= 0; i--) {
+			const p = sim.list[i];
+			p.age += dt;
+			if (p.age >= p.life) {
+				sim.list.splice(i, 1);
+				continue;
+			}
+			const spray = p.kind === "spray", drag = Math.exp(-(spray ? W.drag : S.drag) * dt);
+			if (spray) {
+				p.vx *= drag;
+				p.vz *= drag;
+			} else {
+				const [wx, wz] = windAt(sim.t, p.x, p.z);
+				p.vx = p.vx * drag + wx * (1 - drag);
+				p.vz = p.vz * drag + wz * (1 - drag);
+			}
+			p.x += p.vx * dt;
+			p.z += p.vz * dt;
+			if (spray) {
+				p.vy -= W.gravity * dt;
+				p.y = Math.max(0, p.y + p.vy * dt);
+			} else {
+				const most = p.up ?? S.riseMost, from = p.lift ?? .3;
+				p.vy = p.vy > most ? most + (p.vy - most) * drag : Math.min(most, p.vy + S.rise * dt * smooth$3(from, from + .7, p.age));
+				p.y += p.vy * dt;
+				if (p.wf) {
+					const w = S.wander * smooth$3(.2, 1.2, p.age);
+					p.x += w * Math.cos(p.wf * p.age + p.wp) * dt;
+					p.z += w * Math.sin(p.wf * .8 * p.age + p.wq) * dt;
+					p.y = Math.max(0, p.y + .8 * w * Math.sin(p.wf * 1.3 * p.age + p.wq + p.wp) * dt);
+				}
+				if (p.spin) {
+					p.rot = (p.rot ?? 0) + p.spin * dt;
+					p.spin *= Math.exp(-.25 * dt);
+				}
+			}
+		}
+	}
+	/**
+	* A particle's look now: size (m, its height on screen), width (m), alpha (0..1) and mid (the height of
+	* its middle above the road: low and on the road while young).
+	*/
+	function look(p) {
+		const K = p.kind === "spray" ? TYRE_SMOKE.spray : TYRE_SMOKE.smoke;
+		const s1 = p.s1 * (p.grow ?? 1);
+		const size = p.s0 + (s1 - p.s0) * (1 - Math.exp(-p.age / p.tau));
+		const k = p.age / p.life;
+		const fade = smooth$3(0, K.fadeIn, p.age) * (1 - smooth$3(1 - K.fadeOut, 1, k));
+		const young = K.young ? K.youngFrom + (1 - K.youngFrom) * smooth$3(0, K.young, p.age) : 1;
+		const ref = K.dense ? Math.max(p.s0, Math.min(K.dense, size)) : p.s0;
+		const alpha = p.a0 * Math.pow(ref / size, K.thin) * (p.hole === void 0 ? 1 : 1 - (1 - p.hole) * smooth$3(.3, .8, p.age)) * fade * young;
+		return {
+			size,
+			width: size * p.aspect,
+			alpha,
+			mid: p.y + size * .36
+		};
+	}
+	//#endregion
+	//#region waterfront/drift-visuals/skid-marks.mjs
+	var SKID = Object.freeze({
+		/** The ring of marks in the street at once (one instanced draw); the oldest goes first. */
+		count: 6144,
+		/** s: a mark keeps its full strength for `hold`, then fades out by `life` (smoothstep). */
+		hold: 6,
+		life: 60,
+		/** m: a mark is laid when its wheel has come at least `min` (at most `max`: a jump or a reset breaks the line). */
+		min: .6,
+		max: 2.4,
+		overlap: .03,
+		/** m over ground(x, z): the drawn asphalt stands about 0.15 m over it and junctions about 0.22 (src/render/tile-geometry.ts
+		* ROAD_LIFT); the view also pulls each mark `pull` m toward the camera, so it wins over junctions and paint. */
+		lift: .18,
+		pull: .3,
+		/** m: a band's width by the slip angle (a rolling tyre, then wider as it slides across its own width). */
+		width: Object.freeze([.22, .34]),
+		strength: Object.freeze({
+			least: .38,
+			slip: Object.freeze([.18, .62]),
+			speed: Object.freeze([6, 18]),
+			level: .06,
+			front: .38,
+			frontSlip: .42,
+			wet: .6
+		}),
+		/** Surfaces that take a mark (driving-surface.mjs kinds). */
+		surfaces: Object.freeze(["pavement"])
+	});
+	var FRONT = 1.3;
+	var TRACK = .78;
+	var ramp = (a, b, x) => Math.min(1, Math.max(0, (x - a) / (b - a)));
+	var smooth$2 = (a, b, x) => {
+		const t = ramp(a, b, x);
+		return t * t * (3 - 2 * t);
+	};
+	/** The slip angle (rad) of a car pose { speed, lateral }. */
+	var slipOf = (car) => Math.atan2(Math.abs(car.lateral ?? 0), Math.max(1, Math.abs(car.speed ?? 0)));
+	/** How dark a wheel's mark is (0..1): slip, speed, drift level, front or rear, the road's water film. */
+	function markStrength({ slip = 0, speed = 0, level = 0, front = false, wet = 0 } = {}) {
+		const K = SKID.strength;
+		if (front && slip < K.frontSlip) return 0;
+		const s = (K.least + (1 - K.least) * smooth$2(K.slip[0], K.slip[1], slip)) * (.45 + .55 * ramp(K.speed[0], K.speed[1], speed));
+		const v = Math.min(1, s + K.level * Math.max(0, Math.min(3, level))) * (front ? K.front : 1) * (1 - K.wet * Math.min(1, Math.max(0, wet)));
+		return Math.max(0, Math.min(1, v));
+	}
+	/** A band's width (m) at a slip angle. */
+	function markWidth(slip) {
+		return SKID.width[0] + (SKID.width[1] - SKID.width[0]) * smooth$2(.05, .6, slip);
+	}
+	/** A fixed pseudo-random 0..1 for the n-th mark (no Math.random: the same drive lays the same marks). */
+	var jitter = (n) => {
+		const v = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
+		return v - Math.floor(v);
+	};
+	function createSkids() {
+		return {
+			last: /* @__PURE__ */ new Map(),
+			laid: 0,
+			refused: 0
+		};
+	}
+	/** A car stops marking: its lines start afresh next time (no mark across the gap). */
+	function liftSkids(sk, key) {
+		for (const id of [...sk.last.keys()]) if (id.startsWith(key + ":")) sk.last.delete(id);
+	}
+	/**
+	* One drawn frame of a car's wheels. car: { x, y, z, heading, speed, lateral }; opts: { drifting, level, wet,
+	* now (s), ground(x, z) (road height), surface(x, z) (a driving-surface kind, or null: everything is road) }.
+	* Returns the new marks (0 to 4).
+	*/
+	function layMarks(sk, key, car, { drifting = false, level = 0, wet = 0, now = 0, ground = null, surface = null } = {}) {
+		if (!drifting) {
+			liftSkids(sk, key);
+			return [];
+		}
+		const out = [], slip = slipOf(car), speed = Math.hypot(car.speed ?? 0, car.lateral ?? 0);
+		const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
+		const wheels = [
+			[
+				-1.33,
+				-.78,
+				false
+			],
+			[
+				-1.33,
+				TRACK,
+				false
+			],
+			[
+				FRONT,
+				-.78,
+				true
+			],
+			[
+				FRONT,
+				TRACK,
+				true
+			]
+		];
+		for (let k = 0; k < 4; k++) {
+			const [along, side, front] = wheels[k], id = key + ":" + k;
+			const strength = markStrength({
+				slip,
+				speed,
+				level,
+				front,
+				wet
+			});
+			const x = car.x + fx * along - fz * side, z = car.z + fz * along + fx * side;
+			const onRoad = !surface || SKID.surfaces.includes(surface(x, z) ?? "pavement");
+			if (strength <= 0 || !onRoad) {
+				if (!onRoad) sk.refused++;
+				sk.last.delete(id);
+				continue;
+			}
+			const y = (ground ? ground(x, z) : car.y ?? 0) + SKID.lift;
+			const last = sk.last.get(id);
+			if (!last) {
+				sk.last.set(id, {
+					x,
+					y,
+					z,
+					strength
+				});
+				continue;
+			}
+			const dx = x - last.x, dy = y - last.y, dz = z - last.z, flat = Math.hypot(dx, dz);
+			if (flat < SKID.min) continue;
+			if (flat <= SKID.max) {
+				const len = Math.hypot(dx, dy, dz);
+				out.push({
+					x: (x + last.x) / 2,
+					y: (y + last.y) / 2,
+					z: (z + last.z) / 2,
+					ax: dx / len,
+					ay: dy / len,
+					az: dz / len,
+					len: len + SKID.overlap,
+					width: markWidth(slip),
+					strength: Math.min(1, (strength + last.strength) / 2 * (.88 + .24 * jitter(sk.laid))),
+					born: now
+				});
+				sk.laid++;
+			}
+			sk.last.set(id, {
+				x,
+				y,
+				z,
+				strength
+			});
+		}
+		return out;
+	}
+	Object.freeze([
+		{
+			id: "coit-tower",
+			root: "coit_tower",
+			meshes: [
+				"twenty_four_flutes",
+				"belvedere_and_open_lantern",
+				"park_gallery"
+			],
+			color: "#ffb36b",
+			strength: .95,
+			foot: 1,
+			crown: .55
+		},
+		{
+			id: "ferry-tower",
+			root: "ferry_building",
+			meshes: ["tower"],
+			color: "#ffe2b0",
+			strength: .52,
+			foot: .9,
+			crown: .8,
+			bands: [
+				0,
+				3.2,
+				14.6,
+				24.3,
+				28.95,
+				37.5,
+				44.1
+			],
+			bandLow: .42,
+			bandLength: 4.5,
+			dusk: .5,
+			duskFar: .09,
+			duskColor: "#ffd09a"
+		},
+		{
+			id: "ferry-front",
+			root: "ferry_building",
+			meshes: ["building"],
+			color: "#ffd59a",
+			strength: .28,
+			foot: 1,
+			crown: .35,
+			dusk: .5
+		},
+		{
+			id: "palace-rotunda",
+			root: "palace_of_fine_arts",
+			meshes: ["rotunda"],
+			color: "#ffa756",
+			strength: .95,
+			foot: 1,
+			crown: .45
+		},
+		{
+			id: "palace-colonnades",
+			root: "palace_of_fine_arts",
+			meshes: ["colonnades"],
+			color: "#ffa756",
+			strength: .7,
+			foot: 1,
+			crown: .4
+		},
+		{
+			id: "golden-gate-towers",
+			root: "golden_gate_bridge",
+			meshes: ["towers"],
+			color: "#ff8840",
+			strength: .45,
+			foot: .85,
+			crown: .4,
+			dusk: .2
+		},
+		{
+			id: "golden-gate-far",
+			root: "golden_gate_bridge",
+			meshes: ["far_bridge"],
+			color: "#ff8840",
+			strength: .3,
+			foot: .85,
+			crown: .4,
+			dusk: .2
+		},
+		{
+			id: "bay-lights",
+			root: "bay_bridge_west",
+			meshes: ["cables"],
+			color: "#f2f6ff",
+			strength: 1.6,
+			foot: 1,
+			crown: 1,
+			sparkle: 1,
+			points: 6e3
+		},
+		{
+			id: "bay-bridge-towers",
+			root: "bay_bridge_west",
+			meshes: ["towers"],
+			color: "#e8eeff",
+			strength: .035,
+			foot: .6,
+			crown: 1
+		}
+	]);
+	Object.freeze([
+		"arterial",
+		"collector",
+		"residential",
+		"other"
+	]);
+	Object.freeze([.06, .24]);
+	Object.freeze({
+		fcLateOn: { value: 0 },
+		fcLateDepth: { value: null },
+		fcLateClip: { value: new Vector2$1(.1, 1e3) },
+		fcLateRes: { value: new Vector2$1(1, 1) },
+		fcLateSoft: { value: 1.4 }
+	});
+	Object.freeze({
+		near: Object.freeze({
+			own: Object.freeze([.5, 1.8]),
+			other: Object.freeze([.6, 2.4])
+		}),
+		zone: Object.freeze({
+			from: -1.6,
+			to: 2.6,
+			side: .8,
+			keep: .7
+		}),
+		along: .1,
+		smoke: "#d3d8dd",
+		spray: "#dde5ea",
+		lamp: "#ffd2a0",
+		lampMost: .09,
+		scatter: .12,
+		/** Low sun (dusk, blue hour): smoke against a dim road reads too thin from the chase camera (race-story's smoke
+		* film: 58 of 78 dusk drift frames under 3% of the screen). Under a dim light the player's own smoke gets up to
+		* `alpha` times its alpha and a neutral glow of `glow` (the sky scattered through it); `elevation`: the sun's height (rad) over which the lift goes from full to none. */
+		dimLift: Object.freeze({
+			elevation: Object.freeze([.09, .3]),
+			sunAtLeast: 1,
+			alpha: 1.9,
+			glow: .07
+		}),
+		/** Street lamps on the smoke: colour (the pools' own), strength at the lamp's foot, reach (m), the cell of the lamp grid. */
+		lamps: Object.freeze({
+			colour: "#ffcf8a",
+			strength: 1.6,
+			reach: 9,
+			cut: 16,
+			cell: 24,
+			from: .05
+		}),
+		/** Forward scatter toward the sun: strength over the sun's light, the phase's sharpness. */
+		backlit: Object.freeze({
+			strength: .3,
+			power: 6
+		}),
+		/** m from the camera: smoke thins by up to `most` between these. */
+		far: Object.freeze({
+			from: 70,
+			to: 170,
+			most: .55
+		}),
+		/** The player's own smoke between the chase camera and his car (a corner drift swings the camera through his
+		* trail): keeps `keep` of its alpha at `from` m from the camera, all of it from `to` m (drift-visuals film:
+		* 26 % of the screen in a Hyde St corner drift without it). */
+		veil: Object.freeze({
+			from: 2,
+			to: 10,
+			keep: .25
+		}),
+		/** Light on a billow (smoke-2, trailer verdict 1: "the same colour in morning and 16:15 light, in sun and in shadow"):
+		* it takes the building shadows (the sun's shadow map); its thick core keeps `1 - core` of the sun (light scattered
+		* away inside it), its thin edges all of it; its normals round it like a ball: `toward` the camera, `side` out to its
+		* edge, `top` up on its upper half and `bottom` down on its lower half, so the sun side is lit and the far side is in its own shade. */
+		shade: Object.freeze({
+			core: .45,
+			toward: .35,
+			side: .8,
+			top: .85,
+			bottom: -.15
+		})
+	});
+	Object.freeze({
+		count: 84,
+		inner: .46,
+		innerBoost: .3,
+		outer: 1.08,
+		speed: [.9, 2.2],
+		length: [.07, .2],
+		width: [.0012, .004],
+		white: [
+			255,
+			255,
+			255
+		],
+		blue: [
+			150,
+			225,
+			255
+		]
+	});
+	Object.freeze({
+		from: .7,
+		full: 2.4,
+		fov: 4.5,
+		swing: .075,
+		inS: .45,
+		outS: .8
+	});
+	//#endregion
+	//#region waterfront/race/fx.js
+	var FX = Object.freeze({
+		/** The field's other cars: no smoke from a car past `smokeFar` m from the camera (each keeps at most TYRE_SMOKE.caps.other particles). */
+		smokeFar: 160,
+		sparks: Object.freeze({
+			count: 120,
+			life: .42,
+			perHit: 26,
+			speed: 9
+		}),
+		lean: Object.freeze({
+			base: .044,
+			perLevel: .015,
+			rate: 5
+		}),
+		lines: Object.freeze({
+			from: 35,
+			to: 54,
+			most: .45,
+			boost: .85
+		}),
+		grab: Object.freeze({
+			count: 6,
+			life: .3,
+			from: 2.6,
+			to: 7,
+			screen: .22,
+			screenMost: .9,
+			step: .05
+		}),
+		/** The pickup's sparks (per bottle; a pool of `pool`), its vapour puff, and the camera push-in (degrees of FOV over chase.js's 7-degree kick). */
+		burst: Object.freeze({
+			sparks: 24,
+			pool: 72,
+			life: .4,
+			size: .11,
+			carry: .7,
+			trail: .03,
+			trails: 4,
+			bright: 1.1,
+			out: Object.freeze([2.5, 6]),
+			puffs: 3,
+			puffLife: .5,
+			push: 2.5,
+			pushSeconds: .25
+		}),
+		slide: .35
+	});
+	//#endregion
+	//#region visionos/core/race-fx.mjs
+	/** A puff in raceFxPacked(): the player's own (1) or another car's, smoke (0) or spray (1), where it is (x, its middle's height y, z), its look now (size: m tall, width m, alpha), its turn, its shape in the atlas (0..3), mirrored or not, and the way its trail runs (dirx, dirz). */
+	var SMOKE_ROW = Object.freeze([
+		"own",
+		"kind",
+		"x",
+		"y",
+		"z",
+		"size",
+		"width",
+		"alpha",
+		"rot",
+		"shape",
+		"flip",
+		"dirx",
+		"dirz"
+	]);
+	/** raceFxPacked()'s head: how many puffs, new marks and sparks follow; whether the marks' ring was emptied before these marks (a new race); the effects' clock now (s), which a mark's `born` is on. */
+	var FX_HEAD = Object.freeze([
+		"puffs",
+		"marks",
+		"sparks",
+		"cleared",
+		"now"
+	]);
+	/** A mark laid since the last read (skid-marks.mjs layMarks): its middle, the unit vector along it, its length and width (m), how dark (0..1), when it was laid (the effects' clock). */
+	var SKID_ROW = Object.freeze([
+		"x",
+		"y",
+		"z",
+		"ax",
+		"ay",
+		"az",
+		"len",
+		"width",
+		"strength",
+		"born"
+	]);
+	/** A live spark: where it is, its velocity (m/s), its age and life (s). */
+	var SPARK_ROW = Object.freeze([
+		"x",
+		"y",
+		"z",
+		"vx",
+		"vy",
+		"vz",
+		"age",
+		"life"
+	]);
+	/** A flame pair (the player's, then Dax's): shown (0, 1 while a burst fires, 2 in its first punch), the car's place and heading, and the flicker now. */
+	var FLAME_ROW = Object.freeze([
+		"on",
+		"x",
+		"y",
+		"z",
+		"heading",
+		"flicker"
+	]);
+	/**
+	* `ground(x, z)`: the road's height (main.js `ground`, which the race hands fx.js); `surface(x, z)`:
+	* the driving surface's kind (main.js `surface.kind`: marks only on 'pavement').
+	*/
+	function createSliceRaceFx({ ground = null, surface = null } = {}) {
+		const K = FX.sparks;
+		let smokeSim = createSmoke(11), skids = createSkids();
+		let sparkList = [];
+		let seconds = 0, rng = 11, lastContact = 0;
+		const rand = () => {
+			rng = Math.imul(rng, 1664525) + 1013904223 >>> 0;
+			return rng / 4294967296;
+		};
+		let laid = [], cleared = true;
+		const flames = {
+			player: null,
+			dax: null
+		};
+		const puddleAt = null;
+		/** Rubber from a drifting car's wheels (none on grass; darker on a hard slide). */
+		function marksFrom(key, car, drifting, dt, level = 0, wet = 0) {
+			for (const k of layMarks(skids, key, car, {
+				drifting: Boolean(drifting) && car.x !== void 0,
+				level,
+				wet,
+				now: seconds,
+				ground,
+				surface
+			})) laid.push(k);
+		}
+		/** Sparks off the side that met the wall. */
+		function sparksFrom(car, hit) {
+			const fx = Math.sin(car.heading), fz = -Math.cos(car.heading), rx = -fz, rz = fx;
+			const side = hit.side || 1, v = Math.hypot(car.speed ?? 0, car.lateral ?? 0);
+			const n = Math.min(K.perHit, Math.round(8 + hit.speed * 2.5));
+			for (let i = 0; i < n; i++) {
+				const along = (rand() - .3) * 2.2;
+				const x = car.x + fx * along + rx * side * .95, z = car.z + fz * along + rz * side * .95;
+				const s = K.speed * (.4 + rand()), back = -(.3 + rand() * .5);
+				if (sparkList.length >= K.count) sparkList.shift();
+				sparkList.push({
+					x,
+					y: (car.y ?? 0) + .25 + rand() * .3,
+					z,
+					vx: fx * (v * .5 + back * s) + rx * side * s * .5,
+					vz: fz * (v * .5 + back * s) + rz * side * s * .5,
+					vy: 1 + rand() * 3,
+					age: 0,
+					life: K.life * (.6 + rand() * .8)
+				});
+			}
+		}
+		/** fx.js placeFlame: shown while the burst fires, at the car, its flicker by the effects' clock. */
+		function placeFlame(name, pose, on) {
+			if (!(on && pose)) {
+				flames[name] = null;
+				return;
+			}
+			const flicker = .8 + .35 * Math.sin(seconds * 47 + pose.x) * Math.sin(seconds * 31) + .15 * Math.sin(seconds * 91);
+			flames[name] = {
+				on,
+				x: pose.x,
+				y: pose.y,
+				z: pose.z,
+				heading: pose.heading,
+				flicker
+			};
+		}
+		/** A car's tyres this frame: smoke while it drifts (or spins), spray on a wet road. */
+		function tyres(key, pose, drifting, loose, wet, dt, level = 0, burn = 0) {
+			if (!drifting && !loose && !(burn > 0) && wet < .2) {
+				stopTyres(smokeSim, key);
+				return;
+			}
+			emitTyres(smokeSim, key, pose, {
+				smoking: drifting || loose || burn > 0,
+				loose,
+				wet,
+				ground,
+				puddleAt,
+				dt,
+				level,
+				burn
+			});
+		}
+		const burnOf = (s, pose) => s.burn > 0 && pose && Math.hypot(pose.speed ?? 0, pose.lateral ?? 0) < (s.burnTop ?? 14) ? s.burn : 0;
+		/**
+		* fx.js update, its smoke, marks, sparks and flames, once a tick. s: { car (the player's car),
+		* drift (its race car's drift), boost (0, 1, 2), dax (his pose or null), daxBoost, daxDrift,
+		* daxLoose, others [{ key, pose, drift, loose }], wet, hit ({ speed, side } or null) }; `camera`:
+		* where the view stands ({ position: { x, z } }), for the field's smoke past FX.smokeFar m.
+		*/
+		function update(dt, s, camera = null) {
+			seconds += dt;
+			const car = s.car;
+			const wet = s.wet ?? 0;
+			const playerDrift = car && s.drift?.phase === "drift" && Math.hypot(car.speed ?? 0, car.lateral ?? 0) > 8;
+			if (car) {
+				const lvl = s.drift?.level ?? 0;
+				tyres("player", car, playerDrift, false, wet, dt, lvl, burnOf(s, car));
+				marksFrom("player", car, playerDrift || burnOf(s, car) > .3, dt, lvl, wet);
+				if (s.hit && s.hit.speed > 1.2 && seconds - lastContact > .05) {
+					sparksFrom(car, s.hit);
+					lastContact = seconds;
+				}
+			}
+			const dax = s.dax, daxDrift = dax && s.daxDrift?.phase === "drift" && Math.hypot(dax.speed ?? 0, dax.lateral ?? 0) > 8;
+			if (dax) {
+				tyres("dax", dax, daxDrift, Boolean(s.daxLoose), wet, dt, s.daxDrift?.level ?? 0, burnOf(s, dax));
+				marksFrom("dax", dax, daxDrift || s.daxLoose || burnOf(s, dax) > .3, dt, s.daxDrift?.level ?? 0, wet);
+			} else marksFrom("dax", {}, false, dt);
+			for (const o of s.others ?? []) {
+				const p0 = o.pose, ov = Math.hypot(p0.speed ?? 0, p0.lateral ?? 0), od = o.drift?.phase === "drift" && ov > 8;
+				if (camera ? Math.hypot(p0.x - camera.position.x, p0.z - camera.position.z) > FX.smokeFar : false) stopTyres(smokeSim, o.key);
+				else tyres(o.key, p0, od, Boolean(o.loose), wet, dt, o.drift?.level ?? 0, burnOf(s, p0));
+				marksFrom(o.key, p0, od || o.loose || burnOf(s, p0) > .3, dt, o.drift?.level ?? 0, wet);
+			}
+			stepSmoke(smokeSim, dt);
+			for (let i = sparkList.length - 1; i >= 0; i--) {
+				const k = sparkList[i];
+				k.age += dt;
+				if (k.age >= k.life) sparkList.splice(i, 1);
+			}
+			for (const k of sparkList) {
+				k.x += k.vx * dt;
+				k.y += k.vy * dt;
+				k.z += k.vz * dt;
+				k.vy -= 9.8 * dt;
+			}
+			placeFlame("player", car, s.boost);
+			placeFlame("dax", s.dax, s.daxBoost);
+		}
+		/** A new race (main.js's restart makes the race's effects anew with the page): nothing smokes, no rubber, no sparks. */
+		function reset() {
+			smokeSim = createSmoke(11);
+			skids = createSkids();
+			sparkList = [];
+			seconds = 0;
+			rng = 11;
+			lastContact = 0;
+			laid = [];
+			cleared = true;
+			flames.player = flames.dax = null;
+		}
+		return {
+			update,
+			reset,
+			/**
+			* All of it in one array (read once a tick while a race runs): FX_HEAD, then the puffs now
+			* (SMOKE_ROW each, in the smoke's own order), the marks laid since the last read (SKID_ROW each;
+			* reading takes them), the live sparks (SPARK_ROW each) and the player's flames, then Dax's
+			* (FLAME_ROW each, all 0 while hidden).
+			*/
+			packed() {
+				const list = smokeSim.list, H = FX_HEAD.length, S = SMOKE_ROW.length, M = SKID_ROW.length, P = SPARK_ROW.length, F = FLAME_ROW.length;
+				const out = new Float64Array(H + list.length * S + laid.length * M + sparkList.length * P + 2 * F);
+				out[0] = list.length;
+				out[1] = laid.length;
+				out[2] = sparkList.length;
+				out[3] = cleared ? 1 : 0;
+				out[4] = seconds;
+				let o = H;
+				for (const p of list) {
+					const L = look(p);
+					out[o] = p.owner === "player" ? 1 : 0;
+					out[o + 1] = p.kind === "spray" ? 1 : 0;
+					out[o + 2] = p.x;
+					out[o + 3] = p.floor + L.mid;
+					out[o + 4] = p.z;
+					out[o + 5] = L.size;
+					out[o + 6] = L.width;
+					out[o + 7] = L.alpha;
+					out[o + 8] = p.rot ?? 0;
+					out[o + 9] = p.shape;
+					out[o + 10] = p.flip ? 1 : 0;
+					out[o + 11] = p.dirx;
+					out[o + 12] = p.dirz;
+					o += S;
+				}
+				for (const k of laid) {
+					for (let j = 0; j < M; j++) out[o + j] = k[SKID_ROW[j]];
+					o += M;
+				}
+				for (const k of sparkList) {
+					for (let j = 0; j < P; j++) out[o + j] = k[SPARK_ROW[j]];
+					o += P;
+				}
+				for (const f of [flames.player, flames.dax]) {
+					if (f) for (let j = 0; j < F; j++) out[o + j] = f[FLAME_ROW[j]];
+					o += F;
+				}
+				laid = [];
+				cleared = false;
+				return out;
+			},
+			/** How much there is (for the tests and the log). */
+			info: () => ({
+				seconds,
+				puffs: smokeSim.list.length,
+				own: smokeSim.list.filter((p) => p.owner === "player").length,
+				marks: skids.laid,
+				refused: skids.refused,
+				sparks: sparkList.length,
+				flame: Boolean(flames.player),
+				daxFlame: Boolean(flames.dax)
+			}),
+			/** The tests' view of the state the game's own code keeps: the smoke's particles, the skids, the sparks. */
+			get sim() {
+				return smokeSim;
+			},
+			get skids() {
+				return skids;
+			},
+			get sparks() {
+				return sparkList;
+			},
+			get seconds() {
+				return seconds;
+			}
+		};
+	}
+	/**
+	* What race/index.js's frame hands fx.update, from a race (core/race-session.mjs): the player's car
+	* and its race car's drift and burst, Dax (the field's first, drawn apart from the rest) and the
+	* others, each at its tick's pose (alpha 1), and a hit the last tick met.
+	*/
+	function raceFxInput(car, raceCar, rivals, hit) {
+		const b = raceCar.boost;
+		const it = rivals.find((r) => r.key === "race:dax") ?? null, dax = it ? it.d : null;
+		const others = dax ? rivals.filter((r) => r !== it) : [];
+		return {
+			car,
+			drift: raceCar.drift,
+			boost: firing(b) ? b.fresh && b.t < BOOST.punchSeconds ? 2 : 1 : 0,
+			dax: dax ? daxPoseAt(dax, 1) : null,
+			daxBoost: dax && firing(dax.rc.boost) ? 1 : 0,
+			daxDrift: dax?.rc.drift ?? null,
+			daxLoose: Boolean(dax?.loose),
+			others: others.map((r) => ({
+				key: r.key,
+				pose: daxPoseAt(r.d, 1),
+				drift: r.d.rc.drift,
+				loose: Boolean(r.d.loose)
+			})),
+			wet: 0,
+			hit
+		};
+	}
+	//#endregion
 	//#region visionos/core/race-session.mjs
 	/** The phases the street's traffic gives way to the race's cars in (race/index.js ACTIVE). */
 	var RACE_ACTIVE = [
@@ -64165,6 +65257,7 @@ var FogCityDriveCore = (function(exports) {
 		});
 		let you = createProgress(grid.s);
 		let rc = createRaceCar(0), tuneOn = false;
+		let lastHit = null, prevLateral = 0;
 		let launch = createLaunch(), launched = null;
 		let pickups = createPickups(cells);
 		let keyState = createRaceKeysState();
@@ -64457,6 +65550,12 @@ var FogCityDriveCore = (function(exports) {
 		function before(car, throttle = 0, auto = false) {
 			const input = {};
 			slip = false;
+			if (car.sinceContact === 0 && (car.impactSpeed ?? 0) > 1) lastHit = {
+				tick: state.tick,
+				speed: car.impactSpeed,
+				side: Math.sign(prevLateral) || Math.sign(car.yawRate ?? 0) || 1
+			};
+			prevLateral = car.lateral ?? 0;
 			if (state.phase === "racing") {
 				const near = route.nearest(car.x, car.z, you.s);
 				you = advanceProgress(you, near, gates);
@@ -64897,6 +65996,15 @@ var FogCityDriveCore = (function(exports) {
 			text,
 			takeEvents,
 			pauseFrame,
+			/**
+			* What race/index.js's frame hands its effects (fx.update) after this tick, for the player's
+			* car `car` (core/race-fx.mjs raceFxInput): a hit is handed once, within two ticks of it.
+			*/
+			fxInput(car) {
+				const hit = lastHit && state.tick - lastHit.tick <= 2 ? lastHit : null;
+				if (hit) lastHit = null;
+				return raceFxInput(car, rc, rivals, tuneOn && car ? hit : null);
+			},
 			/** What the device should keep between races ({ [key]: text }): the NOS hint's record (race/nos-hint.mjs NOS_HINT.key). */
 			kept: () => ({ ...kept }),
 			hint: () => ({
@@ -67719,7 +68827,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 41;
+	var CORE_VERSION = 42;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -69638,6 +70746,12 @@ var FogCityDriveCore = (function(exports) {
 		let shift = null, fareNow = null;
 		/** The game's fare run round the shift (fare-run.mjs), or null. */
 		let run = null;
+		/**
+		* The race's own effects (core/race-fx.mjs: race/fx.js's smoke, rubber, sparks and flames), made
+		* with each race and stepped after its ticks; null in a free drive, the headless harness or with
+		* `raceFx: false`.
+		*/
+		let raceFx = null;
 		let lastInput = {
 			throttle: 0,
 			steer: 0,
@@ -69701,6 +70815,7 @@ var FogCityDriveCore = (function(exports) {
 		function reset(view = true, racing = false) {
 			race?.restoreCourse();
 			race = null;
+			raceFx = null;
 			shift = null;
 			fareNow = null;
 			run = null;
@@ -69900,6 +71015,10 @@ var FogCityDriveCore = (function(exports) {
 				street: harness ? null : around,
 				traffic
 			}, raceOptions);
+			raceFx = harness || options.raceFx === false ? null : createSliceRaceFx({
+				ground,
+				surface: (x, z) => surface.kind(x, z)
+			});
 			railHeld = rails ? railHoldFor(race.course) : null;
 			if (race.course.opening) {
 				const zones = courseKeepOut(race.course);
@@ -70360,6 +71479,14 @@ var FogCityDriveCore = (function(exports) {
 				}, DT);
 			}
 			if (help.auto && (race ? race.racing() : help.offer === "off" || !up) || crashReset(suspension) || near.dist > def.buffer * .7 || near.s > def.to - 20) recover(true);
+			if (race && raceFx) {
+				const input = race.fxInput(car), view = { position: {
+					x: car.x,
+					z: car.z
+				} };
+				options.raceFxTap?.(DT, input, view);
+				raceFx.update(DT, input, view);
+			}
 			stepRun();
 			parkedView();
 			kerbWholeView();
@@ -70935,7 +72062,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 41,
+				coreVersion: 42,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -71043,6 +72170,25 @@ var FogCityDriveCore = (function(exports) {
 			tyreMarksPacked: () => trails ? trails.packed() : new Float64Array(MARK_HEAD.length),
 			/** For the tests: the game's view itself (its geometry's attributes, draw range, shown, info()). */
 			tyreMarksView: () => trails?.view() ?? null,
+			/**
+			* The race's own effects (core/race-fx.mjs): the packed layout (FX_HEAD, then SMOKE_ROW a puff,
+			* SKID_ROW a mark laid since the last read, SPARK_ROW a spark, FLAME_ROW the player's flames and
+			* Dax's); `on` false with no race or with `raceFx: false`.
+			*/
+			raceFxInfo: () => ({
+				on: Boolean(raceFx),
+				head: FX_HEAD,
+				smokeRow: SMOKE_ROW,
+				skidRow: SKID_ROW,
+				sparkRow: SPARK_ROW,
+				flameRow: FLAME_ROW,
+				...raceFx ? raceFx.info() : {},
+				source: "waterfront/race/fx.js"
+			}),
+			/** The race's effects now (race-fx.mjs packed; reading takes the marks laid since the last read). An empty head with no race. */
+			raceFxPacked: () => raceFx ? raceFx.packed() : new Float64Array(FX_HEAD.length + 2 * FLAME_ROW.length),
+			/** For the tests: the effects' own state (race-fx.mjs: the smoke sim, the skids, the sparks). */
+			raceFx: () => raceFx,
 			/**
 			* What the device remembers between drives ({ [key]: text }, as the game's localStorage): the
 			* reset prompt's record (how many prompts have carried the tip) is read from it; a 'store'
@@ -71370,6 +72516,10 @@ var FogCityDriveCore = (function(exports) {
 			tyreMarksInfo: () => JSON.stringify(core.tyreMarksInfo()),
 			/** The marks changed since the last call, read when the frame's `marks` moves (tyre-marks.mjs packed). */
 			tyreMarks: () => core.tyreMarksPacked(),
+			/** The race's own effects: their layout as JSON text (drive-core.mjs raceFxInfo). */
+			raceFxInfo: () => JSON.stringify(core.raceFxInfo()),
+			/** The race's smoke, the rubber laid since the last call, the sparks and the flames now, once a tick (race-fx.mjs packed). */
+			raceFx: () => core.raceFxPacked(),
 			/** What the device remembers ({ [key]: text } as JSON text): the reset prompt's record is read from it. */
 			keep: (text) => {
 				core.keep(JSON.parse(text || "{}"));
@@ -71706,7 +72856,9 @@ var FogCityDriveCore = (function(exports) {
 	exports.FARE_RUN = FARE_RUN;
 	exports.FARE_RUN_STATES = FARE_RUN_STATES;
 	exports.FARE_RUN_WORDS = FARE_RUN_WORDS;
+	exports.FLAME_ROW = FLAME_ROW;
 	exports.FRAME_FIELDS = FRAME_FIELDS;
+	exports.FX_HEAD = FX_HEAD;
 	exports.HUM_CHORD = HUM_CHORD;
 	exports.KEYS = KEYS;
 	exports.MANUAL = MANUAL;
@@ -71724,8 +72876,11 @@ var FogCityDriveCore = (function(exports) {
 	exports.RIDER_STATES = RIDER_STATES;
 	exports.RIVAL_LAMPS = RIVAL_LAMPS;
 	exports.RIVAL_LAMP_FIELDS = RIVAL_LAMP_FIELDS;
+	exports.SKID_ROW = SKID_ROW;
 	exports.SLICE_FORMAT = SLICE_FORMAT;
 	exports.SLICE_FORMAT_VERSION = SLICE_FORMAT_VERSION;
+	exports.SMOKE_ROW = SMOKE_ROW;
+	exports.SPARK_ROW = SPARK_ROW;
 	exports.STREETCARS = STREETCARS;
 	exports.STREETCAR_FIELDS = STREETCAR_FIELDS;
 	exports.STREETCAR_LEGS = STREETCAR_LEGS;

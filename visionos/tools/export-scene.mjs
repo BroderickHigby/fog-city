@@ -54,6 +54,7 @@ import { bakeFigures, FIGURES_FILE, FIGURE_MATERIAL } from './game-figures.mjs';
 import { CAB_MODEL, cabDoorNode } from './cab-model.mjs';
 import { gameMarkers, FARE_PIECES, FARE_KINDS } from './game-markers.mjs';
 import { FARE_MARK } from '../core/fare-session.mjs';
+import { gameRaceFx, RACE_FX_SOURCE, SMOKE_VIEW, TYRE_SMOKE, SKID, FX } from './game-race-fx.mjs';
 import { seatedRiders, seatedDriverEyes, seatedDriver, cabinRiders, RIDER_FILES, riderFileFor, HAIR_ALPHA_CUT } from './game-occupants.mjs';
 import { buildCarParts, DOORS as STREETCAR_DOORS, HW as STREETCAR_HW } from '../../waterfront/streetcar/model.js';
 import { buildCabin } from '../../waterfront/streetcar/cabin/furnish.js';
@@ -1084,6 +1085,60 @@ export function exportWaterSplash() {
   return {
     file: writeFCMesh({ materials, images: [], nodes, meta: { kind: 'water-splash' } }),
     view: { file: 'water-splash.fcm', source: SPLASH_SOURCE, sphere: 'sphere', ring: 'ring', triangles: Object.fromEntries(nodes.map((n) => [n.name, triangles(n)])) },
+  };
+}
+
+/**
+ * The race's own effects (race/fx.js, made by game-race-fx.mjs as race/index.js makes them): the
+ * flames' outer and inner cone and their light on the road as flameGroup builds them (each cone's
+ * base at the rear bumper, trailing +z of the car; the light flat on the road), each part where the
+ * group puts it; the smoke's four billows (tyre-smoke-view.js shapesTexture) and the rubber's band
+ * (skid-marks-view.js markTexture) as the game paints them, one byte of alpha a texel, top row first;
+ * and the numbers the game's views draw with. When and where is the drive's (raceFx readings).
+ */
+export function exportRaceFx() {
+  const g = gameRaceFx();
+  const [outer, inner] = g.cones;
+  if (outer.geometry.parameters.radius !== .2 || inner.geometry.parameters.radius !== .1 || outer.material.uniforms.uCore.value !== 0 || inner.material.uniforms.uCore.value !== 1)
+    throw new Error('the game\'s flame: not an outer cone then a white-hot inner one');
+  const materials = [plainMaterial('race-flame', [1, 1, 1], { unlit: true, alpha: 'blend', doubleSided: true })];
+  const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  g.spill.updateMatrix();
+  const light = g.spill.geometry.clone().applyMatrix4(new Matrix4().makeRotationFromEuler(g.spill.rotation));
+  const nodes = [
+    { name: 'flame-outer', parent: -1, matrix: flat, extras: null, parts: [geometryPart(outer.geometry, 0)] },
+    { name: 'flame-inner', parent: -1, matrix: flat, extras: null, parts: [geometryPart(inner.geometry, 0)] },
+    { name: 'flame-light', parent: -1, matrix: flat, extras: null, parts: [geometryPart(light, 0)] },
+  ];
+  const hex = (c) => '#' + c.getHexString();
+  const part = (c) => ({
+    node: c.isSprite ? null : c.userData.spill ? 'flame-light' : c.geometry.parameters.radius === outer.geometry.parameters.radius ? 'flame-outer' : 'flame-inner',
+    kind: c.isSprite ? 'halo' : c.userData.spill ? 'light' : 'cone', core: c.isMesh && !c.userData.spill ? c.material.uniforms.uCore.value : null,
+    position: c.position.toArray().map((v) => round(v, 6)), scale: c.scale.toArray().map((v) => round(v, 6)),
+    ...(c.isSprite || c.userData.spill ? { opacity: c.material.opacity } : {}),
+  });
+  const files = new Map([['race-fx.fcm', writeFCMesh({ materials, images: [], nodes, meta: { kind: 'race-fx' } })],
+    ['race-smoke-shapes.alpha', Buffer.from(g.shapes.alpha)], ['race-skid-mark.alpha', Buffer.from(g.mark.alpha)]]);
+  const V = SMOKE_VIEW;
+  return {
+    files,
+    view: {
+      file: 'race-fx.fcm', source: RACE_FX_SOURCE,
+      flames: {
+        player: hex(g.fx.flames.player.children[0].material.uniforms.uColor.value),
+        dax: hex(g.fx.flames.dax.children[0].material.uniforms.uColor.value),
+        parts: g.flame.children.map(part),
+      },
+      smoke: {
+        shapes: { file: 'race-smoke-shapes.alpha', width: g.shapes.width, height: g.shapes.height, cells: 2 },
+        smoke: V.smoke, spray: V.spray, scatter: V.scatter, near: V.near, zone: V.zone, along: V.along, veil: V.veil, far: V.far, shade: V.shade, dimLift: V.dimLift,
+        caps: TYRE_SMOKE.caps,
+      },
+      skid: { mark: { file: 'race-skid-mark.alpha', width: g.mark.width, height: g.mark.height }, count: SKID.count, hold: SKID.hold, life: SKID.life, lift: SKID.lift, pull: SKID.pull,
+        colour: hex(g.fx.marks.material.color), opacity: g.fx.marks.material.opacity },
+      sparks: { ...FX.sparks, colour: hex(g.fx.sparks.material.color) },
+      smokeFar: FX.smokeFar,
+    },
   };
 }
 
@@ -2211,6 +2266,9 @@ export async function exportScene(id = 'embarcadero') {
   // The splash where the cab goes into the bay (water-crash-view.js): when and where is the drive's ('water' events, the frame's waterAge)
   const waterSplash = exportWaterSplash();
   files.set(waterSplash.view.file, waterSplash.file);
+  // The race's smoke, rubber, sparks and flames (race/fx.js): what and where is the drive's (raceFx readings)
+  const raceFx = exportRaceFx();
+  for (const [name, bytes] of raceFx.files) files.set(name, bytes);
   // The F line's two streetcars in the median (waterfront/streetcar)
   const streetcar = exportStreetcar();
   files.set(streetcar.view.file, streetcar.file);
@@ -2273,6 +2331,7 @@ export async function exportScene(id = 'embarcadero') {
     ...(nearBodies ? { nearBodies: nearBodies.view } : {}),
     ...(boarding ? { boarding: boarding.view } : {}),
     waterSplash: waterSplash.view,
+    raceFx: raceFx.view,
     race: raceView,
     files: hashes,
   };

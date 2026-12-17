@@ -41,6 +41,10 @@ export function createBridge(sliceText, options = {}) {
     tyreMarksInfo: () => JSON.stringify(core.tyreMarksInfo()),
     /** The marks changed since the last call, read when the frame's `marks` moves (tyre-marks.mjs packed). */
     tyreMarks: () => core.tyreMarksPacked(),
+    /** The race's own effects: their layout as JSON text (drive-core.mjs raceFxInfo). */
+    raceFxInfo: () => JSON.stringify(core.raceFxInfo()),
+    /** The race's smoke, the rubber laid since the last call, the sparks and the flames now, once a tick (race-fx.mjs packed). */
+    raceFx: () => core.raceFxPacked(),
     /** What the device remembers ({ [key]: text } as JSON text): the reset prompt's record is read from it. */
     keep: (text) => { core.keep(JSON.parse(text || '{}')); },
     /** The reset prompt showing now, in the game's words for a keyboard, the panel and a controller (JSON text; null: none). */

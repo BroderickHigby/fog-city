@@ -92,8 +92,9 @@ import { createFareRun, runMs, FARE_RUN_STATES } from './fare-run.mjs';
 import { tireFeedback } from '../../waterfront/tire-feedback.mjs';
 import { impactFeedback } from '../../waterfront/gamepad-feedback.mjs';
 import { createSliceTrails, MARK_HEAD, MARK_ROW, MARK_WIDTH, MARK_IMPRINT } from './tyre-marks.mjs';
+import { createSliceRaceFx, FX_HEAD, SMOKE_ROW, SKID_ROW, SPARK_ROW, FLAME_ROW } from './race-fx.mjs';
 
-export const CORE_VERSION = 41;
+export const CORE_VERSION = 42;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -1600,6 +1601,12 @@ export function createDriveCore(source, options = {}) {
   let shift = null, fareNow = null;
   /** The game's fare run round the shift (fare-run.mjs), or null. */
   let run = null;
+  /**
+   * The race's own effects (core/race-fx.mjs: race/fx.js's smoke, rubber, sparks and flames), made
+   * with each race and stepped after its ticks; null in a free drive, the headless harness or with
+   * `raceFx: false`.
+   */
+  let raceFx = null;
   let lastInput = { throttle: 0, steer: 0, brake: 0, actions: 0 };
   let engine = null, hum = driveMix(0, 0);
   let speedHistory = [];
@@ -1653,6 +1660,7 @@ export function createDriveCore(source, options = {}) {
     // (a race left before its end gives the street its cars back, as race/index.js does at its end)
     race?.restoreCourse();
     race = null;
+    raceFx = null;
     // (and a shift left before its end: the cab is on the course's own streets again)
     shift = null;
     fareNow = null;
@@ -1824,6 +1832,9 @@ export function createDriveCore(source, options = {}) {
       street: harness ? null : around,
       traffic,
     }, raceOptions);
+    // (race/index.js: `createRaceFx(scene, camera, ground, { surface: body.surface, ... })`, main.js's
+    // body.surface `(x, z) => surface.kind(x, z)`: rubber is laid on the pavement only)
+    raceFx = harness || options.raceFx === false ? null : createSliceRaceFx({ ground, surface: (x, z) => surface.kind(x, z) });
     // (race/index.js: the opening race keeps kerb-parked cars off its street, main.js kerbCars: both kinds)
     // (race/index.js at the grid: the streetcars that would enter the course wait short of it, rail-hold.mjs)
     railHeld = rails ? railHoldFor(race.course) : null;
@@ -2211,6 +2222,14 @@ export function createDriveCore(source, options = {}) {
     const putBack = help.auto && (race ? race.racing() : help.offer === 'off' || !up);
     // (the slice holds the city only `buffer` m either side of the route: never let the car reach its edge)
     if (putBack || crashReset(suspension) || near.dist > def.buffer * 0.7 || near.s > def.to - 20) recover(true);
+    // (main.js frame after the tick: `race.frame(...)`, whose fx.update makes the race's smoke, rubber,
+    // sparks and flames round the drawn car; here once a tick, at the tick's own pose, the view at the car)
+    if (race && raceFx) {
+      const input = race.fxInput(car), view = { position: { x: car.x, z: car.z } };
+      // (for the tests: the same input handed to an untouched copy of the game's effects)
+      options.raceFxTap?.(DT, input, view);
+      raceFx.update(DT, input, view);
+    }
     stepRun();
     parkedView();
     kerbWholeView();
@@ -2671,6 +2690,17 @@ export function createDriveCore(source, options = {}) {
     tyreMarksPacked: () => (trails ? trails.packed() : new Float64Array(MARK_HEAD.length)),
     /** For the tests: the game's view itself (its geometry's attributes, draw range, shown, info()). */
     tyreMarksView: () => trails?.view() ?? null,
+    /**
+     * The race's own effects (core/race-fx.mjs): the packed layout (FX_HEAD, then SMOKE_ROW a puff,
+     * SKID_ROW a mark laid since the last read, SPARK_ROW a spark, FLAME_ROW the player's flames and
+     * Dax's); `on` false with no race or with `raceFx: false`.
+     */
+    raceFxInfo: () => ({ on: Boolean(raceFx), head: FX_HEAD, smokeRow: SMOKE_ROW, skidRow: SKID_ROW, sparkRow: SPARK_ROW, flameRow: FLAME_ROW, ...(raceFx ? raceFx.info() : {}),
+      source: 'waterfront/race/fx.js' }),
+    /** The race's effects now (race-fx.mjs packed; reading takes the marks laid since the last read). An empty head with no race. */
+    raceFxPacked: () => (raceFx ? raceFx.packed() : new Float64Array(FX_HEAD.length + 2 * FLAME_ROW.length)),
+    /** For the tests: the effects' own state (race-fx.mjs: the smoke sim, the skids, the sparks). */
+    raceFx: () => raceFx,
     /**
      * What the device remembers between drives ({ [key]: text }, as the game's localStorage): the
      * reset prompt's record (how many prompts have carried the tip) is read from it; a 'store'

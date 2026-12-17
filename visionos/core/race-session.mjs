@@ -39,6 +39,7 @@ import { createGhostRace } from '../../waterfront/ghost/race.mjs';
 import { createGhostShelf, GHOST_CHOICES } from '../../waterfront/ghost/run.mjs';
 import { fleetDrawLift } from '../../waterfront/vehicle-ground.mjs';
 import { FAN_CHEER } from './fans.mjs';
+import { raceFxInput } from './race-fx.mjs';
 
 /** The phases the street's traffic gives way to the race's cars in (race/index.js ACTIVE). */
 const RACE_ACTIVE = ['grid', 'countdown', 'racing', 'banner', 'result'];
@@ -121,6 +122,8 @@ export function createRaceSession(env, options = {}) {
   let rivals = createField(course, { seed, order, ground, tireHeight, entries });
   let you = createProgress(grid.s);
   let rc = createRaceCar(0), tuneOn = false;
+  // (race/index.js: the player's car's last hit, for the sparks, and its lateral speed the tick before)
+  let lastHit = null, prevLateral = 0;
   let launch = createLaunch(), launched = null;
   let pickups = createPickups(cells);
   let keyState = createRaceKeysState();
@@ -304,6 +307,9 @@ export function createRaceSession(env, options = {}) {
   function before(car, throttle = 0, auto = false) {
     const input = {};
     slip = false;
+    // (race/index.js tick, first: the player's car met a wall or a car on the last step: sparks off the side that went into it)
+    if (car.sinceContact === 0 && (car.impactSpeed ?? 0) > 1) lastHit = { tick: state.tick, speed: car.impactSpeed, side: Math.sign(prevLateral) || Math.sign(car.yawRate ?? 0) || 1 };
+    prevLateral = car.lateral ?? 0;
     if (state.phase === 'racing') {
       const near = route.nearest(car.x, car.z, you.s);
       you = advanceProgress(you, near, gates);
@@ -564,6 +570,15 @@ export function createRaceSession(env, options = {}) {
   return {
     course, cells, grid, entries,
     before, tune, filter, obstacles, impacts, respawn, keys, testDriver, assist, frame, text, takeEvents, pauseFrame,
+    /**
+     * What race/index.js's frame hands its effects (fx.update) after this tick, for the player's
+     * car `car` (core/race-fx.mjs raceFxInput): a hit is handed once, within two ticks of it.
+     */
+    fxInput(car) {
+      const hit = lastHit && state.tick - lastHit.tick <= 2 ? lastHit : null;
+      if (hit) lastHit = null;
+      return raceFxInput(car, rc, rivals, tuneOn && car ? hit : null);
+    },
     /** What the device should keep between races ({ [key]: text }): the NOS hint's record (race/nos-hint.mjs NOS_HINT.key). */
     kept: () => ({ ...kept }),
     hint: () => ({ shown: hintShown, first: firstCell, saved: { ...hint.saved }, key: NOS_HINT.key }),

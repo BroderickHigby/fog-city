@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "d829c7b467efd0a9"
  },
- "sceneVersion": "19c716f4f653ee96",
+ "sceneVersion": "c9e65a2c65c1c69d",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -20859,6 +20859,205 @@
    "ring": 1024
   }
  },
+ "raceFx": {
+  "file": "race-fx.fcm",
+  "source": "waterfront/race/fx.js",
+  "flames": {
+   "player": "#5ad1ff",
+   "dax": "#ff5fb4",
+   "parts": [
+    {
+     "node": "flame-outer",
+     "kind": "cone",
+     "core": 0,
+     "position": [
+      -0.42,
+      0.42,
+      2.3
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "node": "flame-inner",
+     "kind": "cone",
+     "core": 1,
+     "position": [
+      -0.42,
+      0.42,
+      2.3
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "node": null,
+     "kind": "halo",
+     "core": null,
+     "position": [
+      -0.42,
+      0.42,
+      2.45
+     ],
+     "scale": [
+      0.9,
+      0.9,
+      0.9
+     ],
+     "opacity": 0.7
+    },
+    {
+     "node": "flame-outer",
+     "kind": "cone",
+     "core": 0,
+     "position": [
+      0.42,
+      0.42,
+      2.3
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "node": "flame-inner",
+     "kind": "cone",
+     "core": 1,
+     "position": [
+      0.42,
+      0.42,
+      2.3
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "node": null,
+     "kind": "halo",
+     "core": null,
+     "position": [
+      0.42,
+      0.42,
+      2.45
+     ],
+     "scale": [
+      0.9,
+      0.9,
+      0.9
+     ],
+     "opacity": 0.7
+    },
+    {
+     "node": "flame-light",
+     "kind": "light",
+     "core": null,
+     "position": [
+      0,
+      0.06,
+      3.6
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "opacity": 0.34
+    }
+   ]
+  },
+  "smoke": {
+   "shapes": {
+    "file": "race-smoke-shapes.alpha",
+    "width": 256,
+    "height": 256,
+    "cells": 2
+   },
+   "smoke": "#d3d8dd",
+   "spray": "#dde5ea",
+   "scatter": 0.12,
+   "near": {
+    "own": [
+     0.5,
+     1.8
+    ],
+    "other": [
+     0.6,
+     2.4
+    ]
+   },
+   "zone": {
+    "from": -1.6,
+    "to": 2.6,
+    "side": 0.8,
+    "keep": 0.7
+   },
+   "along": 0.1,
+   "veil": {
+    "from": 2,
+    "to": 10,
+    "keep": 0.25
+   },
+   "far": {
+    "from": 70,
+    "to": 170,
+    "most": 0.55
+   },
+   "shade": {
+    "core": 0.45,
+    "toward": 0.35,
+    "side": 0.8,
+    "top": 0.85,
+    "bottom": -0.15
+   },
+   "dimLift": {
+    "elevation": [
+     0.09,
+     0.3
+    ],
+    "sunAtLeast": 1,
+    "alpha": 1.9,
+    "glow": 0.07
+   },
+   "caps": {
+    "player": 760,
+    "dax": 300,
+    "other": 40
+   }
+  },
+  "skid": {
+   "mark": {
+    "file": "race-skid-mark.alpha",
+    "width": 64,
+    "height": 8
+   },
+   "count": 6144,
+   "hold": 6,
+   "life": 60,
+   "lift": 0.18,
+   "pull": 0.3,
+   "colour": "#0a0a0b",
+   "opacity": 0.72
+  },
+  "sparks": {
+   "count": 120,
+   "life": 0.42,
+   "perHit": 26,
+   "speed": 9,
+   "colour": "#ffd38a"
+  },
+  "smokeFar": 160
+ },
  "race": {
   "rivals": [
    {
@@ -21766,6 +21965,9 @@
   "traffic-cone.fcm": "b39310176e55b24babbbaf522d01f65e88ecb523aa33fe05032d1427543aa621",
   "fare-marks.fcm": "fa5b7a89ee8ef7568f8d82640140c5a1e4af6bcfdb8a586ca817b2f594733825",
   "water-splash.fcm": "81bf27943ae651ed2df58cd0e58a747ea4fcefdad1aa1d0506f674e25e29b18d",
+  "race-fx.fcm": "1c00ec75ce5e33ecd90caaec428c2df1b07ac981569acf8ab70b58f01d39cd74",
+  "race-smoke-shapes.alpha": "ab998290200d5814548416c160f7bb353a148a01ed7b1a0268dab1d3ed200628",
+  "race-skid-mark.alpha": "5cda382f24213d7051ed5d9a0a53ccbcdd7ea597b4bc616c8bd5eb1b9132a7b6",
   "streetcar.fcm": "81ac6e256db5c1c38ca88a9c492cd2102a0586753907dd7463a3a9b0eb44a168",
   "rider-Female_Adult_01.fcm": "e2901182c6d545992d990c89f54965c32fb0426cd032349a8f9efcad8f443063",
   "rider-Female_Adult_01.skin": "182c2483e93b82f271c8d9f7c7363b5e7843ad7261fd23499664a98c85b192a6",
