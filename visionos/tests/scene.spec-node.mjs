@@ -194,8 +194,8 @@ function drawnTop(x, z, { paint = true } = {}) {
     const mats = city.header.materials;
     for (const node of city.header.nodes) for (const p of node.parts) {
       const name = mats[p.material].name;
-      // (the road wear lies a few tenths of a millimetre over the road: a layer, as the paint is, and not the road)
-      if (!/^(ground|road)/.test(name) || name.startsWith('road-wear-')) continue;
+      // (the road wear lies a few tenths of a millimetre over the road, the far double yellow 2 cm: layers, as the paint is, and not the road)
+      if (!/^(ground|road)/.test(name) || name.startsWith('road-wear-') || name.startsWith('road-air-')) continue;
       const { positions: P, indices } = city.part(p);
       for (let i = 0; i < indices.length; i += 3) {
         const t = [indices[i] * 3, indices[i + 1] * 3, indices[i + 2] * 3].flatMap((a) => [P[a], P[a + 1], P[a + 2]]);

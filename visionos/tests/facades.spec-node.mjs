@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { SCENE_DIR } from '../tools/export-scene.mjs';
+import { SCENERY_DIR } from '../tools/capture-scenery.mjs';
 import { readFCMesh } from '../tools/fcmesh.mjs';
 import { characterizeSlice, facadeStyles, facadeKey, kitLayerFor, glassStock, FACADE_LAYERS } from '../tools/facade-styles.mjs';
 import { readFacades, facadesStale, FACADES_FILE, FACADE_PPM, EYE } from '../tools/capture-facades.mjs';
@@ -168,4 +169,46 @@ test("the city's walls wear the looks at each building's own window cells, tinte
   }
   assert.equal(triangles, rec.triangles);
   assert.ok(checked > 2000, `${checked} triangles checked`);
+});
+
+// The DataSF buildings the game hides because it draws a model of its own on the site (src/render/
+// tile-streamer.ts hideBuildings: Hillstone at 1800 Montgomery, the Rincon restaurants, the Marina's
+// houses by the finish, ...), as the scenery capture read them from the running game: the city
+// leaves out each one within the capture's reach of a station, where the pack holds the game's model.
+test("the city leaves out the buildings the game draws its own models on, where the scenery pack draws those models", async (t) => {
+  const sceneFile = new URL('scene.json', SCENE_DIR('embarcadero'));
+  const scenery = JSON.parse(readFileSync(new URL('scenery.json', SCENERY_DIR('embarcadero')), 'utf8'));
+  const scene = JSON.parse(readFileSync(sceneFile, 'utf8')), rec = scene.city.gameModels;
+  const hidden = new Set(scenery.hiddenBuildings), replaced = new Set(slice.landmarks.flatMap((l) => l.replaces ?? []));
+  const HILLSTONE = '201006.0004314';
+  assert.ok(hidden.has(HILLSTONE), 'the game hides the DataSF building at 1800 Montgomery (waterfront/city.js hillstoneParcel)');
+  assert.equal(rec.reachM, scenery.capture.reachM);
+  const ids = rec.left.map((b) => b.id);
+  assert.deepEqual(ids, [...new Set(ids)].sort());
+  for (const id of ids) assert.ok(hidden.has(id) && !replaced.has(id), `${id}: hidden by the game, and no landmark of the slice's own replaces it`);
+  assert.ok(ids.includes(HILLSTONE));
+  assert.ok(ids.length > 20 && ids.length < 80, `${ids.length} within reach`);
+  assert.ok(rec.beyondReach > 100, `${rec.beyondReach} farther off stay the city's stand-ins`);
+  const cityFile = new URL('city.fcm', SCENE_DIR('embarcadero'));
+  if (!existsSync(cityFile)) return t.skip('no exported scene: run node visionos/tools/export-scene.mjs');
+  const bytes = readFileSync(cityFile);
+  if (scene.files?.['city.fcm'] && scene.files['city.fcm'] !== sha(bytes)) return t.skip('city.fcm on disk is not the one scene.json records');
+  // (no wall or roof of the city stands wholly inside Hillstone's site, half a metre in from its edges)
+  const city = readFCMesh(bytes), [x0, z0, x1, z1] = rec.left.find((b) => b.id === HILLSTONE).box;
+  const inside = (x, z) => x > x0 + 0.5 && x < x1 - 0.5 && z > z0 + 0.5 && z < z1 - 0.5;
+  let walls = 0;
+  for (const node of city.header.nodes) for (const p of node.parts) {
+    if (!/^(facade-|roof-)/.test(city.header.materials[p.material].name)) continue;
+    const { positions: P, indices: I } = city.part(p);
+    for (let i = 0; i < I.length; i += 3) if ([0, 1, 2].every((k) => inside(P[I[i + k] * 3], P[I[i + k] * 3 + 2]))) walls++;
+  }
+  assert.equal(walls, 0, "Hillstone's site holds the game's own restaurant, not a city wall");
+  const packFile = new URL('scenery.fcm', SCENERY_DIR('embarcadero'));
+  if (!existsSync(packFile)) return t.skip('scenery.fcm not captured here');
+  const pack = readFCMesh(readFileSync(packFile)), over = new Map(rec.left.map((b) => [b.id, 0]));
+  for (const node of pack.header.nodes) for (const p of node.parts) {
+    const { positions: P } = pack.part(p);
+    for (let v = 0; v < P.length; v += 3) for (const b of rec.left) if (P[v] >= b.box[0] && P[v] <= b.box[2] && P[v + 2] >= b.box[1] && P[v + 2] <= b.box[3]) over.set(b.id, over.get(b.id) + 1);
+  }
+  for (const [id, n] of over) assert.ok(n > 0, `${id}: the pack draws the game's own model on its site`);
 });

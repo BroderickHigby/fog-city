@@ -4,7 +4,7 @@
 // are right before they reach RealityKit.
 //
 //   node visionos/tools/preview-scene.mjs [out.png] [--s=<route metre>] [--look=<deg right of ahead>] [--down=<deg further down>] [--side=<m right>] [--chase]
-//     [--eye=x,y,z --to=x,y,z]   (a camera anywhere in the world, looking at a point)
+//     [--eye=x,y,z --to=x,y,z [--fov=deg]]   (a camera anywhere in the world, looking at a point; vertical fov, 90 by default)
 //     [--no-far-fade]            (the worn paint's opacity with mips of its own making, not the file's)
 //   node visionos/tools/preview-scene.mjs [out.png] --race [--rivals=<0..7>] [--t=<seconds into the race>] [--look=..] [--chase]
 //     [--watch=<rival id>]   (a camera standing beside that rival's car, to see its driver)
@@ -203,7 +203,7 @@ const h = pose.heading + look;
 camera.lookAt(eye.x + Math.sin(h) * 10, eye.y - (chase ? 1.2 : 0.4) - 10 * Math.tan(${opt('down', 0)} * Math.PI / 180), eye.z - Math.cos(h) * 10);
 // (--eye=x,y,z --to=x,y,z: a camera standing anywhere in the world, looking at a point)
 const at = ${JSON.stringify(args.find((a) => a.startsWith('--eye='))?.slice(6) ?? '')}, to = ${JSON.stringify(args.find((a) => a.startsWith('--to='))?.slice(5) ?? '')};
-if (at && to) { camera.position.set(...at.split(',').map(Number)); camera.lookAt(...to.split(',').map(Number)); }
+if (at && to) { camera.position.set(...at.split(',').map(Number)); camera.lookAt(...to.split(',').map(Number)); camera.fov = ${opt('fov', 90)}; camera.updateProjectionMatrix(); }
 if (watch && rivalChassis[watch]) {
   // beside the watched car's left front, looking in at the driver's seat
   const ch = rivalChassis[watch], at = ${args.includes('--behind')} ? new T.Vector3(1.6, 1.5, 6.5) : new T.Vector3(-3.2, 1.7, -1.6), to = ${args.includes('--behind')} ? new T.Vector3(0, 0.7, 1.5) : new T.Vector3(-0.35, 1.0, 0.1);

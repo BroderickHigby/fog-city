@@ -1860,6 +1860,20 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     RGB colour and grey opacity pictures in the `bike` layer beside the repairs' worn lines, as
     scene.json records. The drift guard pins the shader's lines, `paintGeometry`'s corners, the
     meshes' names and wear and the capture leaving them out.
+  - the far double yellow (`road-air.spec-node.mjs`, 4 tests): the bands' picture has every level
+    down to one texel, nothing at levels 0 and 1, .85 from level 3, the fade alone all over each
+    level; the lines' cover is the game's filtered cover; on a flat ribbon the two bands lie wholly
+    inside the game's lines from 9 m along, in its plane 2 cm up, in its winding, with uvs at the
+    picture's texel rate across and along, and none on ribbons under 8.5 or from 15.5 m wide; the
+    city file has them see-through in the `air` layer with the pictures scene.json
+    records. The drift guard pins `ROAD_AIR`'s numbers to `AIR_YELLOW`'s, its install on the uv
+    roads, the waterfront cutting the shader's own paint, and the exporter carrying the uvs
+    through the drape.
+  - the game's own models on their sites (`facades.spec-node.mjs`, and `scenery.spec-node.mjs`):
+    the scenery record names the buildings the game hid (Hillstone's among them); the city leaves
+    out those within the capture's reach (no wall or roof inside Hillstone's site) and the pack
+    draws something of the game's on each one's site. The drift guard pins the streamer's
+    collapsing of a hidden range, city.js's list and the capture's reading of it.
   - the playground (`playground.spec-node.mjs`, 10 tests): the game's own page module
     (`playground/index.js` `attachPlayground`, untouched, on a stand-in page over the game's whole
     city, fed the core's car each tick and the camera where the core's playground looks) beside the
@@ -2874,6 +2888,19 @@ The cloud cannot measure or judge these:
     the cab, whether the lane looks too worn far ahead (the picture holds the look 8 m out; the
     game cleans it up further off), and whether the green or its white lines flicker against the
     road (they lie a few millimetres over it, as in the game, with no polygon offset).
+40. **The game's own models on their sites** (the city leaves out the plain buildings the game
+    hides). At 1800 Montgomery, about 1.75 km from the start on the left, Hillstone's glazed dining
+    room, brick chimney and courts should show, not a white clapboard box; likewise the sites near
+    the start (Mission St to Howard St) and the Marina's houses by the finish. Say whether any site
+    shows a hole (sky or ground where a building should stand) or the game's model with a plain
+    wall through it.
+41. **The far double yellow** (`road-air.mjs`, see-through yellow down the middle of most roads)
+    has never been seen on a device. From the seat, a thin double yellow should show down the
+    middle of the Embarcadero's carriageways and the side streets from about ten metres ahead,
+    faint where it starts and steady beyond, with nothing right in front of the cab. Say whether
+    it pops on at a line instead of fading in, shimmers or breaks into dashes far off (each line is
+    a band 11 cm wide, smoothed there only by the headset's multisampling), or shows through a
+    junction's patch or over the white lane lines (it lies 2 cm over the road, under both).
 
 ## Street scenery from the running game
 
@@ -3252,6 +3279,25 @@ export cuts it into metre squares over the same film (8,300 triangles become 30,
 capture leaves both meshes out: it had kept them flat, the green whole and unworn. The city file
 grows by about 9 MB.
 
+The game paints a double yellow down the middle of every road ribbon 8.5 to 15.5 m wide, the
+Embarcadero's own carriageways among them, from about ten metres off (`waterfront/city-air/
+shaders.js` `ROAD_AIR`, in the tile roads' own shader; the waterfront cuts that shader's grey
+centre dashes and pale kerb strips, `city/surface.js`, so those are not drawn). Per pixel, two lines
+.04 to .15 m either side of the ribbon's middle (u .5 of its kerb-to-kerb uvs), from 9 m along,
+filtered over the pixel's own width, times .85 `smoothstep(.1, .22, px)` with px the pixel's
+footprint on the road: none close up, the lines' share of their pixel far off, in (.62, .42, .07).
+`road-air.mjs` cuts each of the two lines as a band of its own down each such ribbon from its
+triangles in their uvs (the drawn ribbon's, draped where the drape cut it: the export now carries
+the uvs through `drapePavement`), 2 cm over it (under the junctions' patches and the lane paint, as
+the game's lies in the road under them), in the city's `air` layer: 234,000 triangles on the slice.
+The lines' edges are geometry, so far off a pixel's share of a line is its multisampled coverage, as
+the game's filtered cover. The bands' see-through picture, 4 by 128 texels at 32 a metre, holds only
+the fade: each mip level L the game's fade at a footprint of 2^L / 32 m all over (nothing at levels
+0 and 1, .85 from level 3, 25 cm), so the GPU's own choice of level from the pixel's footprint gives
+the game's fade-in (as the paint's far fade, one `LowLevelTexture`; with `-paintFarFade NO` the
+bands show nothing). A first try with one strip half a metre wide whose picture held the lines read
+as a soft smear far off: its coarse levels averaged the lines and the gap into one. Not carried: the same shader's 24 % darkening of far asphalt.
+
 The buildings wear the game's own facades. The web game draws every wall with its shared building
 material (`src/render/materials.ts`, made by `waterfront/city/surface.js` `createCityMaterials`),
 wrapped by the facade kit (`facade-textures.ts`: scanned limestone, terracotta, brick, stucco, lap
@@ -3280,6 +3326,18 @@ brightest finish so every tint is at or under one). Not carried: each building's
 stock (but the towers'), seed-dependent rooms and lit windows (a look shows its representative's);
 the cornice at a roof's edge and the plinth at a wall's foot; the reflection following the eye;
 the roofs' joints and patches (roofs keep the tile colours).
+
+Where the game draws a model of its own on a site, the city leaves the site's plain building out,
+as the game does. The game hides those DataSF buildings in its tiles (`tile-streamer.ts`
+`hideBuildings`, by `city.js`'s list of sites: Hillstone at 1800 Montgomery, the Rincon
+restaurants, the Audiffred, the old Mira site, the exhibition halls, and by the Marina's and
+others' modules as they load), and it hides one by pointing every index of its range in the tile's
+mesh at one vertex. The scenery capture reads those collapsed ranges at every station (`scenery.json`
+`hiddenBuildings`, 225 along the course's tiles); the city export leaves out each one with any
+corner within the capture's reach of a station (37), where the pack holds the game's own model.
+Farther ones keep the city's plain building (`scene.json` `city.gameModels.beyondReach`), where the
+game draws its model. Before this, the app drew the plain block over the captured model, so at
+1800 Montgomery a white clapboard box stood where the game shows Hillstone's glazed dining room.
 
 Junctions are drawn as the web game's street-detail layer draws them: the asphalt patch over
 each junction box, crosswalks and stop bars, built by `src/render/street-markings.ts` from the

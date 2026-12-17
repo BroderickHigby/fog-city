@@ -52,12 +52,13 @@ export const SCENERY_FORMAT = 'fog-city-vision-scenery';
  * the liftable things' triangles alone.
  * 4: the game's street life: its kerb cars (`kerbCars`), held in nodes of their own under their
  * chunk's, and the facade pieces of its ordinary buildings.
+ * 5: the DataSF buildings the game hides for models of its own (`hiddenBuildings`).
  */
-export const SCENERY_FORMAT_VERSION = 4;
+export const SCENERY_FORMAT_VERSION = 5;
 /** What the capture reads: the game's code and assets, and this tool. */
 const INPUTS = ['waterfront', 'src/render', 'src/io', 'src/geo', 'public/models', 'public/tiles/sf', 'public/textures', 'visionos/tools/capture-scenery.mjs', 'visionos/tools/fcmesh.mjs'];
 const STATION_M = 100;
-const REACH_M = 75;
+export const REACH_M = 75;
 const CHUNK_M = 150;
 const MAX_TEXTURE = 1024;
 /** The app draws a chunk while its square is within this of the cab (FogCityDriveKit SceneryCulling). */
@@ -416,6 +417,29 @@ function pageProps({ props }) {
   }
   detail.resetFallen();
   return out;
+}
+
+/**
+ * Runs in the game's page: the DataSF buildings the game hides in the tiles it has in, where it
+ * draws a model of its own (src/render/tile-streamer.ts hideBuildings: city.js's landmark sources,
+ * Hillstone, the Rincon restaurants, the Marina's houses, ...). The streamer hides a building by
+ * pointing every index of its range in the tile's mesh (userData.fcBuildings: [id, first, count])
+ * at the range's first vertex (applyHidden), so a range whose indices are all one is hidden.
+ */
+function pageHiddenBuildings() {
+  const scene = window.__cap.scenes.reduce((a, s) => (s.children.length > (a ? a.children.length : -1) ? s : a), null);
+  const hidden = new Set();
+  scene.traverse((o) => {
+    const g = o.geometry, ranges = g?.userData?.fcBuildings;
+    if (!ranges || !g.index) return;
+    const arr = g.index.array;
+    for (const [id, first, count] of ranges) {
+      let one = count > 0;
+      for (let i = first + 1; one && i < first + count && i < arr.length; i++) one = arr[i] === arr[first];
+      if (one) hidden.add(id);
+    }
+  });
+  return [...hidden].sort();
 }
 
 /**
@@ -1197,7 +1221,7 @@ async function startVite(port) {
 }
 
 /** Stations along the drive: every STATION_M from a little before the grid to the end of the course. */
-function stations(slice, limit = Infinity) {
+export function stations(slice, limit = Infinity) {
   const core = createDriveCore(JSON.stringify(slice));
   const out = [];
   for (let s = Math.max(0, slice.drive.start - 60); s <= slice.drive.to && out.length < limit; s += STATION_M) {
@@ -1210,7 +1234,7 @@ function stations(slice, limit = Infinity) {
 /** What a kept capture was taken from: the game's files, the route, and the page's side of this tool. */
 function rawKey(slice, count) {
   const { 'visionos/tools/capture-scenery.mjs': tool, 'visionos/tools/fcmesh.mjs': mesh, ...game } = inputTrees();
-  const page = createHash('sha256').update([pageCapture, pageDetailLayer, pageProps, pageStreetLife, captureRaw, farModels, JSON.stringify(FAR_MODELS)].map(String).join('\n')).digest('hex').slice(0, 16);
+  const page = createHash('sha256').update([pageCapture, pageDetailLayer, pageProps, pageStreetLife, pageHiddenBuildings, captureRaw, farModels, JSON.stringify(FAR_MODELS)].map(String).join('\n')).digest('hex').slice(0, 16);
   return JSON.stringify({ game, corridor: corridorKey(slice), page, stations: count, reach: REACH_M, station: STATION_M });
 }
 
@@ -1297,6 +1321,7 @@ export async function captureRaw(id = 'embarcadero', { limit = Infinity, port = 
       // the game's street life there: its kerb cars and the facade pieces of its ordinary buildings
       c.streetLife = await page.evaluate(pageStreetLife, { station: st, reach: REACH_M });
       if (!c.streetLife) throw new Error('the game did not hand out its street life (waterfront/street-life/index.js attach, on a ?perf page)');
+      c.hiddenBuildings = await page.evaluate(pageHiddenBuildings);
       captures.push(c);
       if (keep) writeFileSync(new URL(`station-${i}.json`, keep), JSON.stringify(c));
       const life = c.streetLife;
@@ -1323,11 +1348,13 @@ export async function captureScenery(id = 'embarcadero', options = {}) {
     racing.startRace({ rivals: 0 });
     onCourse = (point) => racing.keptOut(point);
   }
-  return { slice, baked: bake(captures, { corridor: corridorOf(core, slice), props, onCourse }), seconds };
+  // (every building the game had hidden at any station: the captures are of its models there)
+  const hiddenBuildings = [...new Set(captures.flatMap((c) => c.hiddenBuildings ?? []))].sort();
+  return { slice, baked: bake(captures, { corridor: corridorOf(core, slice), props, onCourse }), hiddenBuildings, seconds };
 }
 
 export async function writeScenery(id = 'embarcadero', options = {}) {
-  const { slice, baked, seconds } = await captureScenery(id, options);
+  const { slice, baked, hiddenBuildings, seconds } = await captureScenery(id, options);
   const file = writeFCMesh({ materials: baked.materials, images: baked.images, nodes: baked.nodes, meta: { kind: 'scenery', id } });
   const dir = SCENERY_DIR(id);
   mkdirSync(dir, { recursive: true });
@@ -1361,6 +1388,10 @@ export async function writeScenery(id = 'embarcadero', options = {}) {
     // The rest of the game's street life in the pack: the facade pieces of its ordinary buildings
     // (`unplanned`: stations where the game had not planned every street within reach).
     streetLife: baked.stats.streetLife,
+    // The DataSF buildings the game hid in the tiles it had in at any station, because it draws a
+    // model of its own there (the pack holds those models where they were within reach). The city
+    // export leaves out each one that comes within reach of a station (export-scene.mjs exportCity).
+    hiddenBuildings,
   };
   writeFileSync(new URL('scenery.json', dir), JSON.stringify(manifest, null, 1) + '\n');
   return { manifest, detail: baked.stats.detail, props: baked.stats.props, bytes: file.length, seconds, sha256: createHash('sha256').update(file).digest('hex') };

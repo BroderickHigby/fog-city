@@ -4182,3 +4182,50 @@ test("the rest of the game's lane paint is still worn as the route's stripes, by
   ]) assert.ok(exporter.includes(line), `export-scene.mjs: ${line}`);
   assert.ok(capture.includes("if (/^fc:(bike-lane-green-worn|lane-paint)$/.test(o.material?.name ?? '')) return false;"), 'the scenery capture leaves every worn paint out');
 });
+
+test("the game still hides a DataSF building by collapsing its range in the tile's mesh, as the scenery capture reads it, and still hides Hillstone's", () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const streamer = read('src/render/tile-streamer.ts'), city = read('waterfront/city.js'), capture = read('visionos/tools/capture-scenery.mjs');
+  const exporter = read('visionos/tools/export-scene.mjs');
+  // (capture-scenery.mjs pageHiddenBuildings: a range of userData.fcBuildings whose indices are all one)
+  for (const line of [
+    'const ranges = g.userData.fcBuildings as Array<[string, number, number]> | undefined;',
+    'if (!this.hiddenBuildings.has(id) || rec.hidden.has(id)) continue;',
+    'const v = arr[first] ?? 0;',
+    'for (let i = first; i < first + count && i < arr.length; i++) arr[i] = v;',
+  ]) assert.ok(streamer.includes(line), `tile-streamer.ts applyHidden: ${line}`);
+  assert.ok(city.includes('const landmarkSources = [...(options.replacedBuildings ?? []), ...exhibitionBuildings, ...RINCON_RESTAURANTS,...oldMiraSite, unionIronWorksParcel, audiffredParcel, hillstoneParcel, ...hillstoneCanopies];'), 'city.js: the sites it draws its own models on');
+  assert.ok(city.includes('hide([...landmarkSources.map(record => record.id),powerhouseId]);'), 'city.js: hides them');
+  for (const line of [
+    'const g = o.geometry, ranges = g?.userData?.fcBuildings;',
+    'for (let i = first + 1; one && i < first + count && i < arr.length; i++) one = arr[i] === arr[first];',
+    'c.hiddenBuildings = await page.evaluate(pageHiddenBuildings);',
+  ]) assert.ok(capture.includes(line), `capture-scenery.mjs: ${line}`);
+  assert.ok(exporter.includes('if (replaced.has(id) || gameModels.ids.has(id)) hidden.add(i / 3); }'), 'export-scene.mjs: the city leaves them out');
+});
+
+test("the game's far double yellow is still city-air's ROAD_AIR on the tile roads' shader, with road-air.mjs's numbers", async () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const shaders = read('waterfront/city-air/shaders.js'), surface = read('waterfront/city/surface.js'), exporter = read('visionos/tools/export-scene.mjs');
+  const { AIR_YELLOW: Y } = await import('../tools/road-air.mjs');
+  const f = (v) => v.toFixed(2).replace(/^(-?)0\./, '$10.');
+  for (const line of [
+    `float widthM = abs( det ) > 1e-9 ? clamp( length( ( dpx * duy.y - dpy * dux.y ) / det ), ${Y.clampM[0].toFixed(1)}, ${Y.clampM[1].toFixed(1)} ) : 12.0;`,
+    'float acrossM = ( ruv.x - 0.5 ) * widthM;',
+    `float fm = max( fwidth( acrossM ), ${f(Y.filterM)} );`,
+    `float lane = step( ${Y.width[0]}, widthM ) * ( 1.0 - step( ${Y.width[1]}, widthM ) ) * step( ${Y.alongFrom.toFixed(1)}, ruv.y );`,
+    `yellow += clamp( ( min( ${f(Y.lines[0][1])}, acrossM + 0.5 * fm ) - max( ${f(Y.lines[0][0])}, acrossM - 0.5 * fm ) ) / fm, 0.0, 1.0 );`,
+    `yellow += clamp( ( min( ${f(Y.lines[1][1])}, acrossM + 0.5 * fm ) - max( ${f(Y.lines[1][0])}, acrossM - 0.5 * fm ) ) / fm, 0.0, 1.0 );`,
+    `yellow *= lane * smoothstep( ${f(Y.px[0]).replace(/0$/, '')}, ${f(Y.px[1])}, px ) * ${f(Y.strength)};`,
+    `diffuseColor.rgb = mix( diffuseColor.rgb, vec3( ${Y.colour.map(f).join(', ')} ), clamp( yellow, 0.0, 1.0 ) );`,
+    'float px = max( length( dFdx( vFcWorld.xz ) ), length( dFdy( vFcWorld.xz ) ) );',
+    "for (const m of [shared?.roadUv]) if (wrap(m, 'wf:air-road:v1', patchRoadAir)) done.push(m.name);",
+  ]) assert.ok(shaders.includes(line), `city-air/shaders.js: ${line}`);
+  // (the waterfront keeps the uv roads' width measure but cuts their own dashes: nothing else of the paint)
+  assert.ok(surface.includes("export const ROAD_PAINT = Object.freeze(['line * dash * ( 1.0 - far )', 'kerb * 0.85']);"), 'city/surface.js: the road shader\'s own paint stays cut');
+  for (const line of [
+    "if (m.uv) geo.setAttribute('uv', new BufferAttribute(Float32Array.from(m.uv), 2));",
+    'const m = t.roads?.ribbons ?? (t.roads?.uv ? t.roads : null); if (!m) continue;',
+    "const air = byChunk('air', [strip], (x, z) => drawnTiles.has(`${Math.floor(x / 500)},${Math.floor(z / 500)}`));",
+  ]) assert.ok(exporter.includes(line), `export-scene.mjs: ${line}`);
+});

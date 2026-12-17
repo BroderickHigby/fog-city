@@ -444,6 +444,46 @@ final class SceneTests: XCTestCase {
         XCTAssertGreaterThan(parts, 10)
     }
 
+    /// The game's far double yellow (road-air.mjs, city-air/shaders.js ROAD_AIR): the two lines as
+    /// see-through yellow bands over a grey opacity picture 4 by 128 whose own mip levels, down to
+    /// one texel, hold their fade-in with distance, in the city's `air` layer.
+    func testTheFarDoubleYellowFadesInByItsOwnMipLevels() throws {
+        let city = try manifest().city
+        let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(city.file))
+        let index = try XCTUnwrap(file.header.materials.firstIndex { $0.name == "road-air-yellow" })
+        let m = file.header.materials[index]
+        XCTAssertEqual(m.alpha, "blend")
+        XCTAssertEqual(m.base.count, 4)
+        for (k, v) in [0.62, 0.42, 0.07, 1].enumerated() { XCTAssertEqual(Double(m.base[k]), v, accuracy: 1e-6) }
+        XCTAssertNil(m.baseTex)
+        func number(_ data: Data, _ at: Int) -> Int {
+            var n = 0
+            for k in 0..<4 { n = n << 8 | Int(data[data.startIndex + at + k]) }
+            return n
+        }
+        let top = file.imageData(try XCTUnwrap(m.opacityTex))
+        XCTAssertEqual(number(top, 16), 4)
+        XCTAssertEqual(number(top, 20), 128)
+        XCTAssertEqual(top[top.startIndex + 25], 0, "grey")
+        let mips = try XCTUnwrap(m.opacityMips)
+        XCTAssertEqual(mips.count, 7)
+        for (i, mip) in mips.enumerated() {
+            let data = file.imageData(mip)
+            XCTAssertEqual(number(data, 16), max(1, 4 >> (i + 1)), "level \(i + 1)")
+            XCTAssertEqual(number(data, 20), 128 >> (i + 1), "level \(i + 1)")
+        }
+        var parts = 0
+        for node in file.header.nodes {
+            for part in node.parts where part.material == index {
+                parts += 1
+                XCTAssertTrue(node.name.hasPrefix("air_"), node.name)
+                XCTAssertNotNil(part.uvs, node.name)
+            }
+        }
+        XCTAssertGreaterThan(parts, 3)
+        XCTAssertEqual(city.chunk("air_0_0")?.detail, true, "a road layer, drawn within detailM")
+    }
+
     /// The city's walls wear the game's facades (capture-facades.mjs): each look's colour, glow,
     /// roughness-metal and normal pictures, the glow at its peak, the tint at or under one.
     func testTheWallsWearTheGamesFacadePictures() throws {

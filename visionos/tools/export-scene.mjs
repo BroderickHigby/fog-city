@@ -48,11 +48,12 @@ import { addRoadMarkings, createNeighborhoodMarkings } from '../../waterfront/ma
 import { addStreetFixes } from '../../waterfront/street-fixes/index.js';
 import { createMarinaBoulevard } from '../../waterfront/marina-boulevard/index.js';
 import { makeSideCurbs } from '../core/side-curbs.mjs';
-import { corridorOf } from './capture-scenery.mjs';
+import { corridorOf, stations as sceneryStations, SCENERY_DIR } from './capture-scenery.mjs';
 import { clipStripes } from '../../waterfront/embarcadero/markings.js';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
 import { bakeRoadWear, ROAD_WEAR_SOURCE, WEAR_LIFT, WEAR_LOOK, WEAR_SHAPES, WEAR_TEXEL, WEAR_MESH, WEAR_MATERIAL } from './road-wear.mjs';
 import { addStreetRepairs } from '../../waterfront/street-repairs/index.js';
+import { yellowPictures, yellowStrip, AIR_YELLOW, YELLOW_TEX, YELLOW_LIFT, ROAD_AIR_SOURCE } from './road-air.mjs';
 import { bakeGreenLane, GREEN_LANE_SOURCE, GREEN_LOOK, GREEN_MESH, GREEN_MATERIAL, REPAIR_LINES, REPAIR_PAINT } from './green-lane.mjs';
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Matrix4, MeshPhysicalMaterial, PlaneGeometry, Texture } from 'three';
 import { drapePavement } from '../../src/render/pavement-drape.ts';
@@ -352,7 +353,7 @@ export const CITY_CHUNK_M = 1000;
 /** City blocks are drawn while their square is within this of the cab; the road layers within `CITY_DETAIL_M`. */
 export const CITY_DRAW_M = 2500;
 export const CITY_DETAIL_M = 600;
-export const CITY_LAYERS = Object.freeze(['junctions', 'curbs', 'lanes', 'wear', 'bike']);
+export const CITY_LAYERS = Object.freeze(['junctions', 'curbs', 'lanes', 'wear', 'bike', 'air']);
 function byChunk(layer, parts, keep = () => true) {
   const chunks = new Map();
   for (const part of parts) {
@@ -717,13 +718,18 @@ function drapeRibbons(m, fields, stats, near) {
   const P0 = Float32Array.from(m.pos);
   geo.setAttribute('position', new BufferAttribute(P0, 3));
   geo.setAttribute('color', new BufferAttribute(Float32Array.from(m.col), stride));
+  // (the kerb-to-kerb uvs ride along, for what is laid over the ribbons from them: road-air.mjs)
+  if (m.uv) geo.setAttribute('uv', new BufferAttribute(Float32Array.from(m.uv), 2));
   geo.setIndex(m.indices);
   // one group a triangle: the drape keeps groups, so each triangle's pieces can be found again
   for (let f = 0; f < tris; f++) geo.addGroup(f * 3, 3, f);
   const draped = drapePavement(geo, NO_MOVE, fields);
   stats.ribbonTriangles += tris;
   if (!draped) { stats.drawnTriangles += tris; return m; }
-  const P = draped.getAttribute('position').array, C = draped.getAttribute('color').array;
+  const P = draped.getAttribute('position').array, C = draped.getAttribute('color').array, U = m.uv ? draped.getAttribute('uv').array : null;
+  // every drawn corner with its uv, unwelded (a ribbon's ends meet the next one's start at other uvs)
+  const soup = U ? { pos: [], uv: [], indices: [] } : null;
+  const soupCorner = (x, y, z, u, v) => { soup.indices.push(soup.pos.length / 3); soup.pos.push(x, y, z); soup.uv.push(u, v); };
   const boxed = fields.map((g) => ({ g, x1: g.x0 + (g.nx - 1) * g.cellSizeM, z1: g.z0 + (g.nz - 1) * g.cellSizeM }));
   const groundAt = (x, z) => {
     const f = boxed.find(({ g, x1, z1 }) => x >= g.x0 && z >= g.z0 && x <= x1 && z <= z1);
@@ -756,13 +762,15 @@ function drapeRibbons(m, fields, stats, near) {
     if (!cut) {
       stats.mostLeftFlat = Math.max(stats.mostLeftFlat, moved);
       ids.forEach((v, k) => corner(...[a, b, c][k], colour(m.col, v)));
+      if (soup) ids.forEach((v, k) => soupCorner(...[a, b, c][k], m.uv[v * 2], m.uv[v * 2 + 1]));
       continue;
     }
     stats.cut += 1;
     for (let v = g.start; v < g.start + g.count; v++) corner(P[v * 3], P[v * 3 + 1], P[v * 3 + 2], colour(C, v));
+    if (soup) for (let v = g.start; v < g.start + g.count; v++) soupCorner(P[v * 3], P[v * 3 + 1], P[v * 3 + 2], U[v * 2], U[v * 2 + 1]);
   }
   stats.drawnTriangles += indices.length / 3;
-  return { ...m, pos: Float64Array.from(pos), col: Float64Array.from(col), nrm: null, uv: null, indices };
+  return { ...m, pos: Float64Array.from(pos), col: Float64Array.from(col), nrm: null, uv: null, indices, ribbons: soup };
 }
 
 async function exportCity(slice) {
@@ -770,6 +778,7 @@ async function exportCity(slice) {
   const replaced = new Set(slice.landmarks.flatMap((l) => l.replaces ?? []));
   const data = [];
   for (const name of tiles) data.push({ name, ...(await readTile(name)) });
+  const gameModels = gameModelSites(slice, data, replaced);
   const { deltaAt, over } = await drivenGround(tiles);
   const core = createDriveCore(slice);
   // metres from the drive's route line, to the nearest of its points 5 m apart (a 100 m grid of them)
@@ -940,7 +949,7 @@ async function exportCity(slice) {
     if (t.buildings) {
       const b = t.buildings;
       const hidden = new Set(), owner = new Array(b.indices.length / 3).fill(null);
-      for (const [id, first, count] of b.extras?.buildings ?? []) for (let i = first; i < first + count; i += 3) { owner[i / 3] = id; if (replaced.has(id)) hidden.add(i / 3); }
+      for (const [id, first, count] of b.extras?.buildings ?? []) for (let i = first; i < first + count; i += 3) { owner[i / 3] = id; if (replaced.has(id) || gameModels.ids.has(id)) hidden.add(i / 3); }
       // (the game's character of each building: the same tile through the game's loader, vertex for vertex)
       const game = characterized.get(t.name)?.find((m) => m.node === 'buildings');
       if (!game || game.vertices !== b.pos.length / 3) throw new Error(`${t.name}: the game's loader reads another building mesh (${game?.vertices} vertices, here ${b.pos.length / 3})`);
@@ -1112,6 +1121,38 @@ async function exportCity(slice) {
     }).filter((p) => p.indices.length);
     nodes.push(...byChunk('lanes', list));
   }
+  // The double yellow the game paints down the middle of its ribbons 8.5 to 15.5 m wide from about
+  // ten metres off (waterfront/city-air/shaders.js ROAD_AIR, in the tile roads' own shader): the two
+  // lines as see-through bands down each such ribbon's middle, cut from its triangles in their
+  // kerb-to-kerb uvs, whose picture's own mip levels hold the fade-in (road-air.mjs). Under
+  // the junctions' patches and the lane paint, as the game's is in the road under them.
+  const roadAir = { triangles: 0 };
+  {
+    const levels = yellowPictures();
+    const pictures = levels.map((l) => encodePNG(l.width, l.height, 1, l.grey));
+    const opacityTex = image('road-air-yellow-0', pictures[0]);
+    const opacityMips = pictures.slice(1).map((bytes, i) => image(`road-air-yellow-${i + 1}`, bytes));
+    const mat = material('road-air-yellow', () => ({ base: [...AIR_YELLOW.colour, 1], roughness: 0.9, metallic: 0, opacityTex, opacityMips, alpha: 'blend', air: 'yellow' }));
+    const strip = { material: mat, positions: [], normals: [], uvs: [], indices: [] };
+    for (const t of data) {
+      // (the drawn ribbon with its uvs: draped where the drape cut it, else as the tile has it)
+      const m = t.roads?.ribbons ?? (t.roads?.uv ? t.roads : null); if (!m) continue;
+      const s = yellowStrip(m.pos, m.uv, m.indices), off = strip.positions.length / 3;
+      strip.positions.push(...s.positions.map((v) => round(v, 4)));
+      strip.normals.push(...s.normals.map((v) => round(v, 5)));
+      strip.uvs.push(...s.uvs.map((v) => round(v, 6)));
+      strip.indices.push(...s.indices.map((i) => i + off));
+      roadAir.triangles += s.triangles;
+    }
+    if (!roadAir.triangles) throw new Error('no road ribbon of the slice takes the double yellow: the tiles have no kerb-to-kerb uvs now?');
+    roadAir.pictures = pictures.map((bytes) => sha256(bytes));
+    roadAir.levels = levels.map((l) => [l.width, l.height, round(l.fade, 4)]);
+    // (a ribbon may lean a little over the last drawn tile: its bands stop at the drawn tiles' squares)
+    const drawnTiles = new Set(data.map((t) => tileXY(t.name).join(',')));
+    const air = byChunk('air', [strip], (x, z) => drawnTiles.has(`${Math.floor(x / 500)},${Math.floor(z / 500)}`));
+    roadAir.triangles = air.reduce((n, node) => n + node.parts.reduce((m, q) => m + q.indices.length / 3, 0), 0);
+    nodes.push(...air);
+  }
   // The game's road wear (waterfront/street-repairs: oil lines down the lanes, patches, manholes,
   // drain grates, faded old crosswalk bars): the game's own mesh, as main.js makes it with
   // addStreetRepairs, its shader baked per decal into one atlas of colour and opacity (road-wear.mjs).
@@ -1203,7 +1244,45 @@ async function exportCity(slice) {
       areaByLevel: Object.fromEntries(Object.entries(paintUse).map(([kind, list]) => [kind, list.map((a) => round(a, 1))])) },
     facades: { source: facades.record.source, record: sha256(readFileSync(FACADES_FILE)), looks: facades.record.styles.length, ppm: facades.record.ppm,
       materials: materials.filter((m) => m.facade).length, pictures: facadeImages.size, ...facadeStats },
+    roadAir: { source: ROAD_AIR_SOURCE, look: AIR_YELLOW, picture: YELLOW_TEX, lift: YELLOW_LIFT, ...roadAir },
+    gameModels: { source: 'src/render/tile-streamer.ts hideBuildings, read by capture-scenery.mjs', reachM: gameModels.reachM,
+      left: gameModels.left, beyondReach: gameModels.beyond },
   };
+}
+
+/**
+ * The DataSF buildings of the slice's tiles that the game hides because it draws a model of its own
+ * there (Hillstone at 1800 Montgomery, the Rincon restaurants, the Marina's houses by the finish, ...:
+ * src/render/tile-streamer.ts hideBuildings), as the scenery capture read them from the running game
+ * (scenery.json hiddenBuildings). The capture holds the game's models within its reach of a station,
+ * so a building is left out where some of it comes within that reach; farther ones stay as the
+ * city's stand-in (`beyond`: the game draws its own model there, the app the plain building).
+ */
+function gameModelSites(slice, tiles, replaced) {
+  const record = JSON.parse(readFileSync(new URL('scenery.json', SCENERY_DIR(slice.sliceId)), 'utf8'));
+  const hiddenByGame = new Set(record.hiddenBuildings ?? []);
+  const reachM = record.capture.reachM;
+  const { list } = sceneryStations(slice);
+  const ids = new Set(), beyond = new Set(), boxes = new Map();
+  for (const t of tiles) {
+    const b = t.buildings; if (!b) continue;
+    for (const [id, first, count] of b.extras?.buildings ?? []) {
+      if (!hiddenByGame.has(id) || replaced.has(id)) continue;
+      let near = false;
+      const box = boxes.get(id) ?? [Infinity, Infinity, -Infinity, -Infinity];
+      for (let i = first; i < first + count; i++) {
+        const v = b.indices[i], x = b.pos[v * 3], z = b.pos[v * 3 + 2];
+        near ||= list.some((st) => Math.hypot(st.x - x, st.z - z) <= reachM);
+        box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], z); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], z);
+      }
+      boxes.set(id, box);
+      (near ? ids : beyond).add(id);
+    }
+  }
+  for (const id of ids) beyond.delete(id);
+  // (where each one left out stood, x and z from and to: the pack draws the game's model there)
+  const left = [...ids].sort().map((id) => ({ id, box: boxes.get(id).map((q) => round(q, 1)) }));
+  return { ids, left, beyond: beyond.size, reachM };
 }
 
 // ---------- glTF models (landmarks, cab) ----------
@@ -2886,7 +2965,7 @@ export async function exportScene(id = 'embarcadero') {
     slice: { id: slice.sliceId, version: slice.sliceVersion },
     sceneVersion: sha256(JSON.stringify(hashes)).slice(0, 16),
     exporter: 'visionos/tools/export-scene.mjs',
-    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks, roadWear: city.roadWear, bikeLane: city.bikeLane, roadPaint: city.roadPaint, facades: city.facades },
+    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks, roadWear: city.roadWear, bikeLane: city.bikeLane, roadPaint: city.roadPaint, roadAir: city.roadAir, facades: city.facades, gameModels: city.gameModels },
     sideCurbs: sideCurbs.view,
     landmarks,
     cab: {

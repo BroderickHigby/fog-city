@@ -28,6 +28,17 @@ test('the committed scenery record is a whole-route capture from the current gam
   assert.match(out, /scenery up to date/);
 });
 
+test('the committed record names the DataSF buildings the game hid for models of its own', () => {
+  // (src/render/tile-streamer.ts hideBuildings, read in the page as collapsed ranges: export-scene.mjs
+  // leaves out of the city each one within the capture's reach, facades.spec-node.mjs)
+  const ids = manifest.hiddenBuildings;
+  assert.deepEqual(ids, [...new Set(ids)].sort());
+  assert.ok(ids.length > 150, `${ids.length} along the course's tiles`);
+  // (a building split in the tile keeps its parts apart: `-tower`, `:span:garage`)
+  for (const id of ids) assert.match(id, /^201006\.\d{7}(-tower|:span:[a-z]+)?$/);
+  assert.ok(ids.includes('201006.0004314'), 'Hillstone at 1800 Montgomery (waterfront/businesses/hillstone/site.json)');
+});
+
 test('the committed record names the slice\'s props and the street\'s furnishings the pack draws as the game does', () => {
   // (the app leaves its stand-in out for each of these, so each must be a prop of the slice)
   const ids = new Set(slice.props.map((p) => p.id));
