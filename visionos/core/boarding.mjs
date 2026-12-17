@@ -19,9 +19,14 @@
 //
 // The cab's sprung body is placed as vehicle.js places it (vehicle-ground.mjs placeVehicle, with
 // renderPacked's lift), from the car and springs as the tick leaves them: the game places it from
-// its drawn body, which at the kerb, the cab held still, is where the springs are. Not carried: the
-// walker's last pose blending into the boarding over its first 0.3 s and the boarding's last pose
-// into the walker over 0.35 s (boarding/handoff.mjs: the walker's bones are posed by the app).
+// its drawn body, which at the kerb, the cab held still, is where the springs are.
+//
+// Getting in starts from the walker's last drawn pose and blends out of it over BLEND_IN_S
+// (boarding/handoff.mjs: promenade/view.js records the fare's walker each frame it draws them,
+// and the boarding takes the last one, by the game's own code). The walker's bones are posed by
+// the app (the near bodies), so the app hands that pose over (walker) on each tick the rider comes
+// to the cab. Not carried: the other way, the walker blending out of the boarding's last pose over
+// 0.35 s as they step off (on the reference shift the two are about a centimetre apart).
 import * as T from 'three';
 import { createBoarding } from '../../waterfront/boarding/index.js';
 import { placeVehicle } from '../../waterfront/vehicle-ground.mjs';
@@ -40,6 +45,14 @@ export const BOARDING_JOINT = 10;
 export const BOARDING_MODES = Object.freeze(['board', 'alight', 'vault', 'vault-out']);
 /** vehicle.js's draw lift over the tyres' plane, less the crossing's drop (drive-core renderPacked). */
 const drawLift = (c) => 0.205 - 0.172 * crossingBlend(c.x, c.z);
+
+/**
+ * The walker's pose as the app hands it over (walker): where its root stands in the world (16
+ * numbers, column-major: PlayerBodies' root, at the walker's feet and turned by -yaw, the body
+ * lifted within it), then each joint of its body's skin (the record's `joints` for that body) in its
+ * parent's frame as the mixer left it: position x, y, z, turn x, y, z, w, scale x, y, z.
+ */
+export const BOARDING_WALKER = Object.freeze({ root: 16, joint: 10 });
 
 /** A node of the record: [kind (0 node, 1 bone, 2 skin), name, parent, position x, y, z, turn x, y, z, w, scale x, y, z]. */
 export const BOARDING_NODE = Object.freeze(['kind', 'name', 'parent', 'px', 'py', 'pz', 'qx', 'qy', 'qz', 'qw', 'sx', 'sy', 'sz']);
@@ -145,6 +158,32 @@ export function createSliceBoarding(record, { fileFor }) {
   const door = { name: data.door.node, rotation: { y: 0 }, userData: { openAngle: data.door.openAngle } };
   const boarding = createBoarding({ occupants, door });
   let shown = null;
+  // (boarding/handoff.mjs createPassengerHandoff as the boarding reads it: lastWalker(id) the walker's
+  // last drawn pose, kept as walker() keeps it, in float32 lists; seedWalker, for the walker
+  // stepping off, not carried. promenade/view.js always passes the game's own.)
+  let last = null, handed = -1;
+  const handoff = {
+    lastWalker: (id) => (last && last.id === id ? last : null),
+    seedWalker() {},
+  };
+
+  /**
+   * The walker `id` as the app drew it last (BOARDING_WALKER, its body `body` in RIDER_FILES'
+   * order): the pose getting in starts from. False for numbers that are not one.
+   */
+  function walker(id, body, values) {
+    const names = Number.isInteger(body) ? data.bodies[body]?.joints : null;
+    if (!Number.isFinite(id) || !names || values?.length !== BOARDING_WALKER.root + names.length * BOARDING_WALKER.joint) return false;
+    for (let i = 0; i < values.length; i++) if (!Number.isFinite(values[i])) return false;
+    const n = names.length, pose = { names: names.slice(), pos: new Float32Array(n * 3), quat: new Float32Array(n * 4), scale: new Float32Array(n * 3) };
+    for (let j = 0; j < n; j++) {
+      const a = BOARDING_WALKER.root + j * BOARDING_WALKER.joint;
+      for (let k = 0; k < 3; k++) { pose.pos[j * 3 + k] = values[a + k]; pose.scale[j * 3 + k] = values[a + 7 + k]; }
+      for (let k = 0; k < 4; k++) pose.quat[j * 4 + k] = values[a + 3 + k];
+    }
+    last = { id, matrixWorld: new T.Matrix4().fromArray(values, 0), pose };
+    return true;
+  }
   const _m = new T.Matrix4(), _p = new T.Vector3(), _q = new T.Quaternion(), _s = new T.Vector3();
 
   function step(passenger, car, suspension, doorFraction = 0) {
@@ -153,8 +192,15 @@ export function createSliceBoarding(record, { fileFor }) {
     // (main.js: `mode: rider?.state==='boarding' ? rider.entryMode : rider?.state==='exiting' ? rider.exitMode : null`)
     const mode = passenger?.state === 'boarding' ? passenger.entryMode : passenger?.state === 'exiting' ? passenger.exitMode : null;
     if (mode && car) placeVehicle(chassis, sprung, car, suspension, null, drawLift(car));
-    boarding.update(0, { id: passenger?.id, mode, t: passenger?.t ?? 0, groundY: passenger?.y, handoff: null });
+    const was = claimed !== null;
+    boarding.update(0, { id: passenger?.id, mode, t: passenger?.t ?? 0, groundY: passenger?.y, handoff });
     shown = mode && claimed ? { body: files.indexOf(claimed.file), mode: BOARDING_MODES.indexOf(mode) + 1, t: Math.max(0, passenger.t ?? 0) } : null;
+    // (a boarding begun took the walker's pose, if it had one: it is not taken again)
+    if (shown && !was) {
+      handed = (mode === 'board' || mode === 'vault') && handoff.lastWalker(passenger.id) ? passenger.id : -1;
+      last = null;
+    }
+    if (!shown) handed = -1;
   }
 
   /** The boarding's pose after the last step (BOARDING_ROW), or none. */
@@ -176,7 +222,11 @@ export function createSliceBoarding(record, { fileFor }) {
   }
 
   return {
-    step, packed,
+    step, packed, walker,
+    /** The passenger whose walker pose the boarding in progress started from, or -1. */
+    handed: () => handed,
+    /** Forget the walker's pose (a new drive). */
+    forget() { last = null; handed = -1; },
     /** The game's account of the boarding (boarding/index.js info()). */
     info: () => boarding.info(),
     /** For tests: the body being posed ({root, joints, file}) or null. */

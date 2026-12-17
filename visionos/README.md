@@ -704,8 +704,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
   carried: the game's dyed clothes (one of seven dyes a person, `wardrobe.mjs`, by a shader:
   everyone in a body wears its own colours), portraits, market bags, joggers (the game's runner
   bodies; a jogger stays a figure, as the game draws one while those load), the blend of a
-  fare's rider's walk into their getting in, and of their getting out into the walk (below), a
-  floor under each shoe (the game reads the ground under each shoe's cell; here one floor a
+  fare's rider's getting out into their walk (below), a floor under each shoe (the game reads the ground under each shoe's cell; here one floor a
   body). Each body's pictures are loaded a second time
   for the bodies the cab's rider wears too.
 - **The fare getting into and out of the cab.** In the game a rider at the kerb does not vanish
@@ -734,12 +733,19 @@ Only rendering, head tracking, comfort and native input live in Swift.
   game's boarding on the game's body, tick for tick; the rider's skin posed by those joints lies
   where three.js draws the game's body to 2e-8 m. It costs about 1.7 ms a tick in Node
   `--jitless` while someone gets in or out (none otherwise); the bundle grows from 2.0 to 2.16
-  MB. `-boarding NO` leaves the rider unseen between the kerb and the seat, as before. Not
-  carried: the 0.3 s blend from the walker's last pose into the boarding and the 0.35 s blend
-  back into the walker at the kerb (`boarding/handoff.mjs`: the walker's bones are posed by
-  the app, not the core), and the body's place follows the tick's cab and springs rather than
-  the drawn body's filtered springs (the cab stands still at the kerb, so they agree to within
-  the filter's settling).
+  MB. `-boarding NO` leaves the rider unseen between the kerb and the seat, as before. Getting
+  in starts from the walker as last drawn, as in the game (`boarding/handoff.mjs`: the promenade
+  keeps the fare's walker each frame it draws them, and the boarding blends out of that pose over
+  its first 0.3 s, `BLEND_IN_S` of the boarding's own time, four ticks on the reference shift):
+  the walker's bones are posed by the app (the near bodies), so on each tick the rider comes to
+  the cab the loop hands that near body over to the core (`NearPoser.walker`: where its root
+  stands and each bone, as the game's handoff keeps them, `boardingWalker`), and the game's own
+  boarding takes the last one. Without it the body would jump from the walker's stride to the
+  boarding's first pose: 20 cm at the feet and 17 cm at the hand on the reference shift. Not
+  carried: the other way, the walker blending out of the boarding's last pose over 0.35 s at
+  the kerb (the two are about a centimetre apart there), and the body's place follows the tick's
+  cab and springs rather than the drawn body's filtered springs (the cab stands still at the
+  kerb, so they agree to within the filter's settling).
 - **The bay's boats.** The web game sails 23 boats on its lanes across the bay
   (`waterfront/bay-water/lanes.mjs`: 2 ferries, 2 container ships, 15 sloops and 4 launches,
   each on its own loop or out and back) and draws every one at any distance, bobbing, pitching
@@ -1489,20 +1495,28 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     the bundle in JavaScriptCore against Node's rows, the mix between two ticks and the loop. The
     drift guard pins the view's lines, `CrowdHumans`, `PlayerBodies`, `HumanFeet`, `glances.mjs`,
     three.js's mixer lines and the Swift that follows them.
-  - the fare getting in and out (`boarding.spec-node.mjs`, 5 tests): the scene's record is what
+  - the fare getting in and out (`boarding.spec-node.mjs`, 6 tests): the scene's record is what
     the exporter makes from the game's bodies now, each body's joints the rider's skin's and its
     door the one the scene's cab swings; for all 13 bodies and all four ways in and out every
     bone of the stand-ins is the game's own body's to the last bit (4,979 frames); on a taxi
     shift the core poses its rider as the game's boarding poses the game's body on every tick
     (a rider in and another out), and the rider's skin posed by those joints lies where three.js
-    draws the game's body (2e-8 m over 1,072 vertices); the bundle gives the module's numbers;
-    without the record nothing is posed, and a new drive lets the body go. The kit's
+    draws the game's body (2e-8 m over 1,072 vertices); getting in starts from the walker the
+    app hands over as the game's own handoff has it from the game's own walker bodies (the near
+    bodies' real ones, recorded as promenade/view.js records them: every bone within 4e-16 of
+    the game's boarding, which moves up to 3.6 cm off its keyed pose in those ticks); the bundle
+    gives the module's numbers; without the record nothing is posed, and a new drive lets the
+    body go and forgets the walker. The kit's
     `BoardingTests` check the scene's record against the skins and the cab's door, the bundle
     in JavaScriptCore against Node's reference shift (`reference-boarding.json`: every tick
-    posed, every joint of every twelfth), the skin posed by those joints against where the game
-    draws its body, a pose read and mixed between two ticks, and the loop. The drift guard pins
-    main.js's step and frame lines, `vehicle.js`, `boarding/index.js`'s update, the occupants'
-    `riderFileFor` and `claimRider`, the passenger door and the Swift that follows them.
+    posed, every joint of every twelfth and of the first six, the walker handed over as Node
+    handed it), the walker `NearPoser.walker` hands over against Node's, the skin posed by those
+    joints against where the game draws its body, a pose read and mixed between two ticks, and
+    the loop, with and without the near bodies to hand over. The drift guard pins main.js's step
+    and frame lines, `vehicle.js`, `boarding/index.js`'s update, the handoff's walker as it
+    keeps it, view.js keeping the passenger's walker (drawn with no glance), the walker's root in
+    `player-body.ts`, the occupants' `riderFileFor` and `claimRider`, the passenger door and the
+    Swift that follows them.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -1864,6 +1878,19 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   stretch takes 9.1 to 9.2 ms with the animals and 8.6 to 9.0 ms without them. The artifact upload at the
   end failed on GitHub's side (ENOTFOUND). macos-15-intel and the Apple silicon jobs were
   cancelled without a runner.
+- Commits 2830144 and 10ecba4 (the scene written before the reference check; the fare getting
+  in and out), 23:46 UTC on Dec 16 to 00:14 UTC on Dec 17: the Node job passed. Both Intel Macs
+  compiled it first time and ran the kit's 200 tests (4 skipped) with one failure, a test's own
+  list of numbers one short (`testAPoseReadsAsTheCoreWroteItAndMixesOnItsWayBetweenTwoTicks`,
+  now fixed); the `NearBodiesTests` fixes passed. The JavaScriptCore replay of the boarding
+  posed the rider on the same 176 ticks as Node, every joint within 5e-13; the rider's skin
+  posed by those joints lay within 2.1e-8 m of where three.js draws the game's body; the loop
+  read the first boarding at tick 689. In a release build posing the 14 near bodies took 0.38
+  ms (macos-26-intel) and 0.42 ms (macos-15-intel) median a tick, against 16.7 and 20.3 ms in
+  the debug build the kit tests run, and reading a boarding pose 0.01 ms. With the JIT off on
+  macos-26-intel a tick among traffic and people at the start took 14.3 ms median, a shift's
+  tick 12.4 ms. The type-check (`CabRider.swift` through the door) passed on both. The Apple
+  silicon jobs were cancelled without a runner.
 - Commit 273efaf (the nearest people as the game's bodies), 23:02 to 23:26 UTC on Dec 16: both
   Intel Macs compiled it first time and ran the kit's 195 tests (4 skipped); four asserts of
   `NearBodiesTests` failed, all of them the tests' own: the top joint given to RealityKit held to
@@ -2235,8 +2262,9 @@ The cloud cannot measure or judge these:
     skinned body moved through `jointTransforms` (80 joints) each frame while a rider gets in
     or out. On a taxi shift, at a pickup look out of the right-hand side: the rider should walk
     to the rear door, pull it open with their hand on the handle, duck in and sit, with no jump
-    from the walker to the body or from the body to the seat (the game blends those 0.3 s and
-    0.35 s; here they cut). At the drop the rider vaults out over the side. Say whether the feet
+    from the walker to the body (blended out of the walker's last pose, as the game does) or
+    from the body to the seat. Stepping off at the drop the game blends the walker out of the
+    boarding's last pose over 0.35 s; here it cuts, about a centimetre on the reference shift. At the drop the rider vaults out over the side. Say whether the feet
     stay on the pavement and the head clears the roof, and what a frame costs while it happens;
     `-boarding NO` to compare.
 
@@ -2444,8 +2472,9 @@ lighting, and the city beyond about 1.1 km of the route (only the landmarks stan
 Taxi shifts, as far as they go: the stop's column of light is blended where the game adds its
 glow; the seated rider looks about as the game's does but is otherwise still, as the game's is;
 the rider is seen getting in through the door and vaulting out over the side as the game's
-boarding poses them, but steps from the walk into it and back without the game's short blends
-(`boarding/handoff.mjs`); no one waves while hailing; the game's seated driver is not drawn (the headset's wearer is the driver); a
+boarding poses them, getting in blended out of their walk as in the game, but steps off into the
+walk without the game's 0.35 s blend (`boarding/handoff.mjs` seedWalker); a rider hailing within
+the near bodies' reach waves as the game's do, one farther off is a figure; the game's seated driver is not drawn (the headset's wearer is the driver); a
 dispatched rider on empty pavements (`-people NO`) is never drawn, as the game's are not
 without its crowd. Only rides over the course's streets
 are booked: the game's ride on to Golden Gate Park after its opening race (`marina-fare.mjs`,

@@ -3275,6 +3275,8 @@ test('the fare\'s rider still gets in and out as main.js, vehicle.js, boarding/i
   const main = read('waterfront/main.js'), vehicle = read('waterfront/vehicle.js'), boarding = read('waterfront/boarding/index.js');
   const occupants = read('waterfront/occupants/index.js'), door = read('waterfront/passenger-door.mjs'), crowd = read('waterfront/promenade/crowd.mjs');
   const mirror = read('visionos/core/boarding.mjs'), core = read('visionos/core/drive-core.mjs');
+  const handoff = read('waterfront/boarding/handoff.mjs'), view = read('waterfront/promenade/view.js'), humans = read('src/render/crowd-humans.ts');
+  const bodies = read('src/render/player-body.ts');
   const squash = (text) => text.replace(/\s+/g, ' ').trim();
   const missed = [];
   const inOrder = (text, lines, what) => {
@@ -3294,25 +3296,40 @@ test('the fare\'s rider still gets in and out as main.js, vehicle.js, boarding/i
   inOrder(vehicle, ['body.add(occupants.group);', "const door = model.getObjectByName(cabin.frontRight ? 'door_FR' : 'door_RR');", 'const boarding = createBoarding({ occupants, door });',
     'const crossingDrop=.172*crossingBlend(c.x,c.z);', 'const pose = placeVehicle(chassis, body, c, susp, landingPlane ? null : vehicleSurface, .205 - crossingDrop);',
     'if (door) door.rotation.y = door.userData.openAngle * doorFraction;'], 'vehicle.js');
-  // -- the boarding: what it reads of the occupants and the door, and the walker's blends the core leaves out
+  // -- the boarding: what it reads of the occupants and the door, and where it takes the walker's last pose
   inOrder(boarding, ['if (door && Number.isFinite(door.rotation.y)) return door.rotation.y / DOOR.openAngle;', 'return doorFor(mode, t) ?? 0;'], 'boarding/index.js (the door)');
   inOrder(boarding, ['update(dt, { id = null, mode = null, t = 0, groundY, handoff = null } = {}) {', 'if (!mode || id == null) { release(); return; }',
     'if (claimed && (claimedId !== id || claimedMode !== mode)) release();', 'const parent = occupants.group;', 'groundFrame(parent, groundY, G);',
     'const body = occupants.claimRider(id);', 'if (!body) return;', 'rig = createRiderRig(body.root, body.poses);', 'const last = handoff?.lastWalker(id);',
     '} else if (handoff) {', 'const time = Math.max(0, t);', 'const fromW = from ? 1 - smooth(time / BLEND_IN_S) : 0;'], 'boarding/index.js (update)');
+  // -- the walker handed over (core/boarding.mjs walker and its handoff; NearPoser.walker): what the
+  // game's handoff keeps of the walker it draws, the passenger's walker drawn with no glance
+  inOrder(handoff, ['if (!last || last.pose.names.length !== n) last = { id, matrixWorld: new T.Matrix4(), pose: { names: [], pos: new Float32Array(n * 3), quat: new Float32Array(n * 4), scale: new Float32Array(n * 3) } };',
+    'last.matrixWorld.copy(root.matrixWorld);', 'bones.forEach((b, i) => { last.pose.names[i] = b.name; b.position.toArray(last.pose.pos, i * 3); b.quaternion.toArray(last.pose.quat, i * 4); b.scale.toArray(last.pose.scale, i * 3); });',
+    'lastWalker(id) { return last && last.id === id ? last : null; },'], 'boarding/handoff.mjs');
+  inOrder(view, ['const passengerHandoff=createPassengerHandoff();group.userData.passengerHandoff=passengerHandoff;', 'if(!w.jog&&w!==pas){', 'glances.apply(root,glanceYaw(w,-root.rotation.y,car,time-hornAt,y,player),dt,wasNear);',
+    'if(w===pas)passengerHandoff.walker(w.id,humans.rootOf(rigId),dt);'], 'promenade/view.js (the passenger\'s walker kept)');
+  inOrder(humans, ['rootOf(id: number): THREE.Object3D | null {', 'return this.kinds[this.characterIndex(id)]?.rootOf(String(id)) ?? null;'], 'crowd-humans.ts (the walker\'s root)');
+  inOrder(bodies, ['const content = cloneSkinned(this.gltf.scene);', 'root.add(content);', 'body.root.position.set(x, y, z);', 'body.root.rotation.set(0, -body.yaw, 0);'], 'player-body.ts (the root where the walker stands, its content within)');
   inOrder(occupants, ['export function riderFileFor(id){return RIDER_FILES[characterFor(id,RIDER_FILES.length)];}', 'return {root:claimed.root,mesh:claimed.mesh,poses:claimed.poses,file:claimed.file};'], 'occupants/index.js');
   inOrder(door, ['fraction = doorFor(mode, time) ?? 0;'], 'passenger-door.mjs');
   // (the walker is hidden while the boarding has the body)
   inOrder(crowd, ["p.state='boarding';p.boardT=0;p.visible=false;"], 'promenade/crowd.mjs');
   // -- the mirror
   inOrder(mirror, ['door.rotation.y = door.userData.openAngle * doorFraction;', "const mode = passenger?.state === 'boarding' ? passenger.entryMode : passenger?.state === 'exiting' ? passenger.exitMode : null;",
-    'if (mode && car) placeVehicle(chassis, sprung, car, suspension, null, drawLift(car));', 'boarding.update(0, { id: passenger?.id, mode, t: passenger?.t ?? 0, groundY: passenger?.y, handoff: null });'], 'core/boarding.mjs');
+    'if (mode && car) placeVehicle(chassis, sprung, car, suspension, null, drawLift(car));', 'boarding.update(0, { id: passenger?.id, mode, t: passenger?.t ?? 0, groundY: passenger?.y, handoff });'], 'core/boarding.mjs');
+  inOrder(mirror, ['lastWalker: (id) => (last && last.id === id ? last : null),', 'pos: new Float32Array(n * 3), quat: new Float32Array(n * 4), scale: new Float32Array(n * 3)',
+    'last = { id, matrixWorld: new T.Matrix4().fromArray(values, 0), pose };'], 'core/boarding.mjs (the walker kept as the handoff keeps it)');
   inOrder(mirror, ['const drawLift = (c) => 0.205 - 0.172 * crossingBlend(c.x, c.z);'], 'core/boarding.mjs (the lift)');
   inOrder(core, ['fileFor: (id) => RIDER_FILES[characterFor(id, RIDER_FILES.length)],', 'if (crowd && nearBodies) stepNear();',
     'if (boarding) boarding.step(shift && crowd ? shift.rider() : null, car, suspension, shift ? shift.door : 0);'], 'drive-core.mjs');
+  inOrder(core, ["return rider?.state === 'approaching' ? rider.id : -1;"], 'drive-core.mjs (the walker asked for)');
   // -- the app: read each tick, the top joint from the cab body's frame into the entity's
   const loop = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveLoop.swift'), rider = read('visionos/FogCityVision/Sources/CabRider.swift');
-  inOrder(loop, ['if posesBoarding { boardingBefore = boardingNow; boardingNow = core.boardingPose() }', 'boarding = BoardingPose.between(boardingBefore, boardingNow, alpha)'], 'DriveLoop.swift');
+  inOrder(loop, ['if posesBoarding { boardingBefore = boardingNow; boardingNow = core.boardingPose() }', 'if posesBoarding, frame.riderState == .approaching { handWalker() }',
+    'boarding = BoardingPose.between(boardingBefore, boardingNow, alpha)'], 'DriveLoop.swift');
+  const poser = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/NearBodies.swift');
+  inOrder(poser, ['public func walker(_ pose: NearPose) -> [Double]? {', 'let y = pose.position.y - body.content.t[1] - pose.lift', 'let local = body.parents[j] < 0 ? Self.decompose(unchain * joint.matrix) : joint'], 'NearBodies.swift (the walker handed over)');
   inOrder(rider, ['skin.entity.jointTransforms = skin.rests', 'if skin.tops.contains(k) { place = Transform(matrix: skin.unplace * place.matrix) }'], 'CabRider.swift');
   assert.deepEqual(missed, [], 'lines of the game that have moved');
 });

@@ -256,3 +256,19 @@ export function nearVertex(skin, pose, p, v) {
   }
   return out;
 }
+
+/**
+ * A near body handed over as the walker the boarding starts from (core/boarding.mjs
+ * BOARDING_WALKER, boarding/handoff.mjs walker(): the root's matrixWorld and each bone's position,
+ * quaternion and scale): PlayerBodies' root where the body stands (the row's x, y, z, turned by
+ * -yaw; the body's content, lifted within it, is not), then each bone in its parent's frame as the
+ * mixer left it (`pose.locals`: the passenger's head gets no glance in view.js).
+ */
+export function nearWalker(pose, row) {
+  const [, , x, y, z, yaw] = row;
+  const c = Math.cos(-yaw), s = Math.sin(-yaw);
+  const out = new Float64Array(16 + pose.locals.length);
+  out.set([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, x, y, z, 1]);
+  out.set(pose.locals, 16);
+  return out;
+}

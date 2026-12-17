@@ -500,6 +500,30 @@ public final class NearPoser {
         bodies.compactMap { posed($0)?.pose }
     }
 
+    /// A near body handed over as the walker getting into the cab starts from (core/boarding.mjs
+    /// BOARDING_WALKER; tools/near-pose.mjs nearWalker; the game's boarding/handoff.mjs walker()
+    /// keeps the root's matrixWorld and each bone's position, quaternion and scale): PlayerBodies'
+    /// root where the body stands (its frame less the content's offset and HumanFeet's lift, turned
+    /// by -yaw), 16 numbers column-major, then each bone in its parent's frame, the top one out from
+    /// under the scene's own nodes. Nil for a pose that is not of a body of the file.
+    public func walker(_ pose: NearPose) -> [Double]? {
+        guard file.header.bodies.indices.contains(pose.body) else { return nil }
+        let body = file.header.bodies[pose.body]
+        guard pose.joints.count == body.skeleton.count, body.parents.count == body.skeleton.count else { return nil }
+        let c = cos(-pose.yaw), s = sin(-pose.yaw)
+        let y = pose.position.y - body.content.t[1] - pose.lift
+        var out: [Double] = [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, pose.position.x, y, pose.position.z, 1]
+        out.reserveCapacity(16 + pose.joints.count * 10)
+        let k = body.chain
+        let unchain = simd_double4x4(columns: (SIMD4(k[0], k[1], k[2], k[3]), SIMD4(k[4], k[5], k[6], k[7]), SIMD4(k[8], k[9], k[10], k[11]), SIMD4(k[12], k[13], k[14], k[15]))).inverse
+        for (j, joint) in pose.joints.enumerated() {
+            let local = body.parents[j] < 0 ? Self.decompose(unchain * joint.matrix) : joint
+            out += [local.position.x, local.position.y, local.position.z, local.turn.x, local.turn.y, local.turn.z, local.turn.w,
+                    local.scale.x, local.scale.y, local.scale.z]
+        }
+        return out
+    }
+
     /// three.js Matrix4.decompose: position, turn and scale (a negative determinant flips the first scale).
     public static func decompose(_ m: simd_double4x4) -> BonePose {
         var sx = simd_length(SIMD3(m.columns.0.x, m.columns.0.y, m.columns.0.z))

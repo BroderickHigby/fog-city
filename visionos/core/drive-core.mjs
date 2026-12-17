@@ -88,7 +88,7 @@ import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { restoreFans, createFanStand, FAN_CARD, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from './fans.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 37;
+export const CORE_VERSION = 38;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -1204,6 +1204,22 @@ export function createDriveCore(source, options = {}) {
   function boardingPacked() {
     return boarding ? Float64Array.from(boarding.packed(), (n) => finite(n)) : new Float64Array(0);
   }
+  /**
+   * The walker whose drawn pose the boarding wants handed over (boarding/handoff.mjs: getting in
+   * starts from the walker's last drawn pose): the fare's rider while they come to the cab, else -1.
+   */
+  function boardingWalker() {
+    const rider = boarding && shift && crowd ? shift.rider() : null;
+    return rider?.state === 'approaching' ? rider.id : -1;
+  }
+  /** The walker `id` as the app drew it (core/boarding.mjs BOARDING_WALKER, its body `body`); false if not taken. */
+  function boardingWalkerPose(id, body, values) {
+    return boarding ? boarding.walker(id, body, values) : false;
+  }
+  /** The fare's rider whose walker pose the boarding in progress started from, or -1. */
+  function boardingHanded() {
+    return boarding ? boarding.handed() : -1;
+  }
   function peoplePacked() {
     const out = [];
     if (!crowd) return out;
@@ -1639,8 +1655,9 @@ export function createDriveCore(source, options = {}) {
     animals = crowd ? createAnimals(crowd) : null;
     // (and the near bodies, none drawn yet: the view's are kept across a restart, a new drive's start afresh here)
     nearBodies = crowd && nearRecord ? createNearBodies(nearRecord, options.nearGame) : null;
-    // (and no one getting in or out: the boarding lets its body go)
+    // (and no one getting in or out: the boarding lets its body go, and the walker's pose is forgotten)
     boarding?.step(null, car, suspension);
+    boarding?.forget();
     // (the people at the crosswalks start over: main.js restart, crossings.reset; made once, with the
     // people they walk among, and on the drive's signals, so only among the traffic)
     if (crosswalksOf !== people) {
@@ -2528,7 +2545,7 @@ export function createDriveCore(source, options = {}) {
     publicArt: art,
     /** The south waterfront's circles (core/south-contacts.mjs createSouthContacts), or null; the market's tents the tables stand at. */
     southContacts: south, stallTents: () => tents,
-    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
+    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /** The running race: its course, grid, rivals and cells (race-session.mjs info), or null in a free drive. */
     raceInfo: () => (race ? race.info() : null),
     /** The race HUD's lines as the game words them (race-session.mjs text), or null in a free drive. */

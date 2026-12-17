@@ -490,6 +490,15 @@ public final class DriveLoop {
         near = nearNow
     }
 
+    /// The fare's rider coming to the cab, as the near bodies drew them this tick, handed over for
+    /// getting in to start from (the game's promenade/view.js records the walker each frame it draws
+    /// them, `passengerHandoff.walker(w.id, humans.rootOf(rigId), dt)`).
+    private func handWalker() {
+        guard let poser = nearPoser, let id = core.boardingWalker(), let pose = nearNow.first(where: { $0.id == id }),
+              let values = poser.walker(pose) else { return }
+        core.boardingWalker(id: id, body: pose.body, pose: values)
+    }
+
     /// The rider getting in or out as they are now, with no tick before them to draw from.
     private func seeBoarding() {
         boardingNow = posesBoarding ? core.boardingPose() : nil
@@ -654,6 +663,8 @@ public final class DriveLoop {
                         if let poser = nearPoser { nearBefore = nearNow; nearNow = poser.pose(core.nearPoses()) }
                     }
                     if posesBoarding { boardingBefore = boardingNow; boardingNow = core.boardingPose() }
+                    // (boarding/handoff.mjs: getting in starts from the walker as last drawn)
+                    if posesBoarding, frame.riderState == .approaching { handWalker() }
                     if hasStreetcars { streetcarsBefore = streetcarsNow; streetcarsNow = core.streetcarPoses() }
                     boatsBefore = boatsNow; boatsNow = core.boatPoses()
                     airTaxisBefore = airTaxisNow; airTaxisNow = core.airTaxiPoses()

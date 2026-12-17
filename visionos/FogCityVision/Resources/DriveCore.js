@@ -56823,6 +56823,16 @@ var FogCityDriveCore = (function(exports) {
 	]);
 	/** vehicle.js's draw lift over the tyres' plane, less the crossing's drop (drive-core renderPacked). */
 	var drawLift = (c) => .205 - .172 * crossingBlend(c.x, c.z);
+	/**
+	* The walker's pose as the app hands it over (walker): where its root stands in the world (16
+	* numbers, column-major: PlayerBodies' root, at the walker's feet and turned by -yaw, the body
+	* lifted within it), then each joint of its body's skin (the record's `joints` for that body) in its
+	* parent's frame as the mixer left it: position x, y, z, turn x, y, z, w, scale x, y, z.
+	*/
+	var BOARDING_WALKER = Object.freeze({
+		root: 16,
+		joint: 10
+	});
 	Object.freeze([
 		"kind",
 		"name",
@@ -56973,23 +56983,63 @@ var FogCityDriveCore = (function(exports) {
 			door
 		});
 		let shown = null;
+		let last = null, handed = -1;
+		const handoff = {
+			lastWalker: (id) => last && last.id === id ? last : null,
+			seedWalker() {}
+		};
+		/**
+		* The walker `id` as the app drew it last (BOARDING_WALKER, its body `body` in RIDER_FILES'
+		* order): the pose getting in starts from. False for numbers that are not one.
+		*/
+		function walker(id, body, values) {
+			const names = Number.isInteger(body) ? data.bodies[body]?.joints : null;
+			if (!Number.isFinite(id) || !names || values?.length !== BOARDING_WALKER.root + names.length * BOARDING_WALKER.joint) return false;
+			for (let i = 0; i < values.length; i++) if (!Number.isFinite(values[i])) return false;
+			const n = names.length, pose = {
+				names: names.slice(),
+				pos: new Float32Array(n * 3),
+				quat: new Float32Array(n * 4),
+				scale: new Float32Array(n * 3)
+			};
+			for (let j = 0; j < n; j++) {
+				const a = BOARDING_WALKER.root + j * BOARDING_WALKER.joint;
+				for (let k = 0; k < 3; k++) {
+					pose.pos[j * 3 + k] = values[a + k];
+					pose.scale[j * 3 + k] = values[a + 7 + k];
+				}
+				for (let k = 0; k < 4; k++) pose.quat[j * 4 + k] = values[a + 3 + k];
+			}
+			last = {
+				id,
+				matrixWorld: new Matrix4().fromArray(values, 0),
+				pose
+			};
+			return true;
+		}
 		const _m = new Matrix4(), _p = new Vector3(), _q = new Quaternion(), _s = new Vector3();
 		function step(passenger, car, suspension, doorFraction = 0) {
 			door.rotation.y = door.userData.openAngle * doorFraction;
 			const mode = passenger?.state === "boarding" ? passenger.entryMode : passenger?.state === "exiting" ? passenger.exitMode : null;
 			if (mode && car) placeVehicle(chassis, sprung, car, suspension, null, drawLift(car));
+			const was = claimed !== null;
 			boarding.update(0, {
 				id: passenger?.id,
 				mode,
 				t: passenger?.t ?? 0,
 				groundY: passenger?.y,
-				handoff: null
+				handoff
 			});
 			shown = mode && claimed ? {
 				body: files.indexOf(claimed.file),
 				mode: BOARDING_MODES.indexOf(mode) + 1,
 				t: Math.max(0, passenger.t ?? 0)
 			} : null;
+			if (shown && !was) {
+				handed = (mode === "board" || mode === "vault") && handoff.lastWalker(passenger.id) ? passenger.id : -1;
+				last = null;
+			}
+			if (!shown) handed = -1;
 		}
 		/** The boarding's pose after the last step (BOARDING_ROW), or none. */
 		function packed() {
@@ -57013,6 +57063,14 @@ var FogCityDriveCore = (function(exports) {
 		return {
 			step,
 			packed,
+			walker,
+			/** The passenger whose walker pose the boarding in progress started from, or -1. */
+			handed: () => handed,
+			/** Forget the walker's pose (a new drive). */
+			forget() {
+				last = null;
+				handed = -1;
+			},
 			/** The game's account of the boarding (boarding/index.js info()). */
 			info: () => boarding.info(),
 			/** For tests: the body being posed ({root, joints, file}) or null. */
@@ -64484,7 +64542,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 37;
+	var CORE_VERSION = 38;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -65881,6 +65939,22 @@ var FogCityDriveCore = (function(exports) {
 		function boardingPacked() {
 			return boarding ? Float64Array.from(boarding.packed(), (n) => finite(n)) : /* @__PURE__ */ new Float64Array(0);
 		}
+		/**
+		* The walker whose drawn pose the boarding wants handed over (boarding/handoff.mjs: getting in
+		* starts from the walker's last drawn pose): the fare's rider while they come to the cab, else -1.
+		*/
+		function boardingWalker() {
+			const rider = boarding && shift && crowd ? shift.rider() : null;
+			return rider?.state === "approaching" ? rider.id : -1;
+		}
+		/** The walker `id` as the app drew it (core/boarding.mjs BOARDING_WALKER, its body `body`); false if not taken. */
+		function boardingWalkerPose(id, body, values) {
+			return boarding ? boarding.walker(id, body, values) : false;
+		}
+		/** The fare's rider whose walker pose the boarding in progress started from, or -1. */
+		function boardingHanded() {
+			return boarding ? boarding.handed() : -1;
+		}
 		function peoplePacked() {
 			const out = [];
 			if (!crowd) return out;
@@ -66444,6 +66518,7 @@ var FogCityDriveCore = (function(exports) {
 			animals = crowd ? createAnimals(crowd) : null;
 			nearBodies = crowd && nearRecord ? createNearBodies(nearRecord, options.nearGame) : null;
 			boarding?.step(null, car, suspension);
+			boarding?.forget();
 			if (crosswalksOf !== people) {
 				crosswalksOf = people;
 				crosswalksMade = people?.crosswalks && streets?.intersections ? people.crosswalks(streets.intersections) : null;
@@ -67540,7 +67615,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 37,
+				coreVersion: 38,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -67607,6 +67682,9 @@ var FogCityDriveCore = (function(exports) {
 			nearPacked,
 			boardingRecord,
 			boardingPacked,
+			boardingWalker,
+			boardingWalkerPose,
+			boardingHanded,
 			animalsPacked,
 			boatsPacked,
 			airTaxisPacked,
@@ -67974,6 +68052,20 @@ var FogCityDriveCore = (function(exports) {
 			*/
 			boardingPose: () => core.boardingPacked(),
 			/**
+			* The walker whose drawn pose getting in starts from (drive-core.mjs boardingWalker: the fare's
+			* rider while they come to the cab), or -1: the app hands over that near body's pose
+			* (boardingWalkerPose) after each tick it asks.
+			*/
+			boardingWalker: () => core.boardingWalker(),
+			/**
+			* The walker `id` as the app drew it, its body `body` (core/boarding.mjs BOARDING_WALKER: the
+			* root's place in the world, 16 numbers column-major, then each joint of the body's skin:
+			* position, turn x, y, z, w and scale in its parent's frame). Returns whether it was taken.
+			*/
+			boardingWalkerPose: (id, body, values) => core.boardingWalkerPose(Number(id), Number(body), values),
+			/** The fare's rider whose walker pose the boarding in progress started from, or -1. */
+			boardingHanded: () => core.boardingHanded(),
+			/**
 			* The promenade's animals after the last tick (drive-core.mjs animalsPacked, ANIMAL_ROW each):
 			* the dogs its dog walkers lead, then the pigeons of the Ferry Building's plaza, each kind all
 			* while any of it is within the view's reach of the cab: kind (0 dog, 1 pigeon), key, x, y, z,
@@ -68178,6 +68270,7 @@ var FogCityDriveCore = (function(exports) {
 	exports.BOARDING_JOINT = BOARDING_JOINT;
 	exports.BOARDING_MODES = BOARDING_MODES;
 	exports.BOARDING_ROW = BOARDING_ROW;
+	exports.BOARDING_WALKER = BOARDING_WALKER;
 	exports.CORE_VERSION = CORE_VERSION;
 	exports.DRIVE_WEATHER = DRIVE_WEATHER;
 	exports.FARE_MARK = FARE_MARK;

@@ -720,8 +720,11 @@ export async function exportNearBodiesReference() {
 const RIDER_FILES_OF = (record) => record.bodies.map((b) => b.file);
 
 export const BOARDING_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-boarding.json', import.meta.url);
-/** Every `every`-th tick the rider is posed is kept whole; every `picksEvery`-th also with the game's drawn vertices. */
-export const REFERENCE_BOARDING = Object.freeze({ every: 12, picksEvery: 36, limitTicks: 60 * 240 });
+/**
+ * Every `every`-th tick the rider is posed is kept whole, and each of the first `blendTicks` (getting
+ * in blending out of the walker); every `picksEvery`-th also with the game's drawn vertices.
+ */
+export const REFERENCE_BOARDING = Object.freeze({ every: 12, picksEvery: 36, blendTicks: 6, limitTicks: 60 * 240 });
 
 /**
  * The fare's rider getting into and out of the cab (core/boarding.mjs) on the reference shift
@@ -732,11 +735,20 @@ export const REFERENCE_BOARDING = Object.freeze({ every: 12, picksEvery: 36, lim
  * body, the cab placed where the tick left it: every `picksEvery` of those ticks, where three of the
  * body's drawn vertices are in the cab body's frame (`picks`: [part, vertex, x, y, z] of the rider's
  * skin, rider-<body>.skin, the first moved wholly by Bip01_Head, Bip01_L_Foot and Bip01_R_Hand).
+ *
+ * The rider's walker is handed over as the app hands it (boardingWalker, boardingWalkerPose: the
+ * near body posed by tools/near-pose.mjs, the spec the Swift follows, on each tick the core asks);
+ * `handoff` is the last one before getting in ({tick, id, body, row: the passenger's near row that
+ * tick, walker: the numbers handed over}), which getting in starts from: the app's replay hands it
+ * over after that tick.
  */
 export async function exportBoardingReference() {
   const { gameBoarding, gameBoardingRun } = await import('./game-boarding.mjs');
   const { readSkin } = await import('./fcskin.mjs');
-  const { BOARDING_ROW, BOARDING_JOINT, BOARDING_MODES } = await import('../core/boarding.mjs');
+  const { BOARDING_ROW, BOARDING_JOINT, BOARDING_MODES, BOARDING_WALKER } = await import('../core/boarding.mjs');
+  const { gameNearBodies, nearCore, readNearClips, NEAR_CLIPS_FILE } = await import('./game-near-bodies.mjs');
+  const { nearPoser, shoesOf, nearPose, nearWalker } = await import('./near-pose.mjs');
+  const { NEAR_ROW, NEAR_PLAY } = await import('../core/near-bodies.mjs');
   const { riderFileFor, RIDER_FILES } = await import('../../waterfront/occupants/index.js');
   const { placeVehicle } = await import('../../waterfront/vehicle-ground.mjs');
   const { crossingBlend } = await import('../../waterfront/soma-streets/crossing.mjs');
@@ -746,8 +758,16 @@ export async function exportBoardingReference() {
   bridge.populate(readFileSync(PEOPLE_FILE('embarcadero'), 'utf8'));
   bridge.startShift('');
   const bodies = bridge.boarding(JSON.stringify(record));
+  // (the near bodies, for the walker the app hands over: posed as the app poses them)
+  const sceneDir = new URL('../FogCityVision/Resources/Scene/embarcadero/', import.meta.url);
+  bridge.nearPeople(JSON.stringify(nearCore(await gameNearBodies())));
+  const poser = nearPoser(readNearClips(readFileSync(new URL(NEAR_CLIPS_FILE, sceneDir))));
+  const nearSkins = [], nearShoes = [];
   const B = REFERENCE_BOARDING, call = [MODES.assist, REFERENCE_FARES.cruise, 0, 0, 0, 0];
   const game = await gameBoardingRun();
+  // (the game's boarding is handed the same walker: boarding/handoff.mjs lastWalker, its pose in float32 lists as walker() keeps it)
+  let handoff = null, lastWalker = null;
+  const gameHandoff = { lastWalker: (id) => (lastWalker && lastWalker.id === id ? lastWalker : null), seedWalker() {} };
   const skinOf = (file) => readSkin(readFileSync(new URL(`../FogCityVision/Resources/Scene/embarcadero/rider-${file.split('/').pop().replace(/\.glb$/, '')}.skin`, import.meta.url)));
   const weight = (part, v, j) => [0, 1, 2, 3].reduce((w, k) => w + (part.joints[v * 4 + k] === j ? part.weights[v * 4 + k] : 0), 0);
   const round = (v) => +v.toFixed(12);
@@ -761,16 +781,35 @@ export async function exportBoardingReference() {
       const rider = bridge.core.shift.rider(), packed = Array.from(bridge.boardingPose());
       if (rider && rider.id !== prepared) { await game.occupants.prepare(rider.id); prepared = rider.id; }
       const mode = rider?.state === 'boarding' ? rider.entryMode : rider?.state === 'exiting' ? rider.exitMode : null;
+      // (the app: the near body drawn for the walker the core asks for, handed over after the tick)
+      const want = bridge.boardingWalker();
+      if (want >= 0) {
+        const near = Array.from(bridge.nearPoses());
+        for (let i = 0; i < near.length;) {
+          const n = near[i + NEAR_ROW.length - 1], row = near.slice(i, i + NEAR_ROW.length + n * NEAR_PLAY.length);
+          i += row.length;
+          if (row[0] !== want) continue;
+          const b = row[1];
+          nearSkins[b] ??= readSkin(readFileSync(new URL(`rider-${record.bodies[b].file.split('/').pop().replace(/\.glb$/, '')}.skin`, sceneDir)));
+          nearShoes[b] ??= shoesOf(nearSkins[b]);
+          const walker = Array.from(nearWalker(nearPose(poser, nearSkins[b], nearShoes[b], row), row), round);
+          if (walker.length !== BOARDING_WALKER.root + record.bodies[b].joints.length * BOARDING_WALKER.joint || !bridge.boardingWalkerPose(want, b, walker)) throw new Error(`tick ${tick}: the walker was not handed over`);
+          handoff = { tick, id: want, body: b, row: row.map(round), walker };
+          const names = record.bodies[b].joints, pose = { names, pos: new Float32Array(names.length * 3), quat: new Float32Array(names.length * 4), scale: new Float32Array(names.length * 3) };
+          names.forEach((_, j) => { const a = 16 + j * 10; for (let k = 0; k < 3; k++) { pose.pos[j * 3 + k] = walker[a + k]; pose.scale[j * 3 + k] = walker[a + 7 + k]; } for (let k = 0; k < 4; k++) pose.quat[j * 4 + k] = walker[a + 3 + k]; });
+          lastWalker = { id: want, matrixWorld: new Matrix4().fromArray(walker), pose };
+        }
+      }
       if (!packed.length) { if (heads.some((h) => exits.includes(h[2]))) out = true; continue; }
       heads.push([tick, ...packed.slice(0, 3).map(round)]);
-      if (posed % B.every === 0) {
+      if (posed % B.every === 0 || posed < B.blendTicks) {
         const row = { tick, pose: packed.map(round) };
         if (posed % B.picksEvery === 0) {
           // (the game's own boarding on the game's own body, as main.js runs it each frame)
           const car = bridge.core.car;
           placeVehicle(game.chassis, game.body, car, bridge.core.suspension, null, 0.205 - 0.172 * crossingBlend(car.x, car.z));
           game.swing(bridge.core.shift.door);
-          game.boarding.update(0, { id: rider.id, mode, t: rider.t ?? 0, groundY: rider.y, handoff: null });
+          game.boarding.update(0, { id: rider.id, mode, t: rider.t ?? 0, groundY: rider.y, handoff: gameHandoff });
           const file = riderFileFor(rider.id), skin = skinOf(file), root = game.occupants.claimRider(rider.id).root;
           if (RIDER_FILES.indexOf(file) !== packed[0]) throw new Error(`tick ${tick}: the boarding's body is not the game's`);
           root.updateMatrixWorld(true);
@@ -805,7 +844,8 @@ export async function exportBoardingReference() {
     game.dispose();
   }
   if (!out || !heads.some((h) => !exits.includes(h[2]))) throw new Error(`the reference shift had no rider in and out in ${tick} ticks`);
-  return { source: 'waterfront/boarding', row: BOARDING_ROW, joint: BOARDING_JOINT, modes: BOARDING_MODES, bodies, call, ticks: tick, every: B.every, heads, rows };
+  if (!handoff || handoff.tick + 1 !== heads[0][0]) throw new Error('the walker was not handed over on the tick before getting in');
+  return { source: 'waterfront/boarding', row: BOARDING_ROW, joint: BOARDING_JOINT, modes: BOARDING_MODES, bodies, call, ticks: tick, every: B.every, blendTicks: B.blendTicks, heads, rows, handoff };
 }
 
 const text = (ref) => JSON.stringify(ref) + '\n';

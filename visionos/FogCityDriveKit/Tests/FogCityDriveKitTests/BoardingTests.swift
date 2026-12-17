@@ -29,6 +29,16 @@ final class BoardingTests: XCTestCase {
         /// [tick, body, mode, t] of every tick the rider is posed.
         var heads: [[Double]]
         var rows: [Row]
+        /// The walker handed over last before getting in (after tick `tick`): the passenger's near
+        /// row that tick (NEAR_ROW, then NEAR_PLAY each) and the numbers handed over for it.
+        struct Handoff: Decodable {
+            var tick: Int
+            var id: Int
+            var body: Int
+            var row: [Double]
+            var walker: [Double]
+        }
+        var handoff: Handoff
     }
     /// What the app reads of the record: the door the hands follow, and each body's joints.
     struct Record: Decodable {
@@ -86,7 +96,7 @@ final class BoardingTests: XCTestCase {
 
     func testAPoseReadsAsTheCoreWroteItAndMixesOnItsWayBetweenTwoTicks() throws {
         // body 2 vaulting out, 1.5 s in, two joints: the first a top joint, the second under it
-        let packed: [Double] = [2, 4, 1.5, 2, 1, 2, 3, 0, 0, 0, 1, 1, 1, 1, 0, 0.5, 0, 0, sin(0.25), cos(0.25), 1, 1, 1]
+        let packed: [Double] = [2, 4, 1.5, 2, 1, 2, 3, 0, 0, 0, 1, 1, 1, 1, 0, 0.5, 0, 0, 0, sin(0.25), cos(0.25), 1, 1, 1]
         let pose = try XCTUnwrap(BoardingPose.pose(packed: packed))
         XCTAssertEqual(pose.body, 2)
         XCTAssertEqual(pose.mode, .vaultOut)
@@ -132,8 +142,9 @@ final class BoardingTests: XCTestCase {
     }
 
     /// The reference shift (the game's guide pace among the traffic and the people) from its start
-    /// to its first rider out: the bundle in JavaScriptCore poses the rider on the ticks Node did,
-    /// in the same body and motion, every joint as Node had it.
+    /// to its first rider out, the walker handed over as Node handed it: the bundle in JavaScriptCore
+    /// poses the rider on the ticks Node did, in the same body and motion, every joint as Node had
+    /// it, getting in blended out of the walker's pose.
     func testTheBundlePosesTheRiderGettingInAndOutAsNodeDoes() throws {
         let ref = try reference()
         XCTAssertEqual(ref.row, ["body", "mode", "t", "joints"])
@@ -150,9 +161,16 @@ final class BoardingTests: XCTestCase {
         for row in ref.rows { rows[row.tick] = row.pose }
         var posed = 0, compared = 0, wrongTicks: [Int] = []
         var worst = (position: 0.0, turn: 0.0, scale: 0.0, t: 0.0)
+        let firstPosed = Int(try XCTUnwrap(ref.heads.first)[0])
         for tick in 0..<ref.ticks {
             _ = core.step(input)
             _ = core.takeEvents()
+            if tick == ref.handoff.tick {
+                // (the app: the walker handed over after the tick, the rider coming to the cab)
+                XCTAssertEqual(core.boardingWalker(), ref.handoff.id, "the core asks for the fare's rider")
+                XCTAssertTrue(core.boardingWalker(id: ref.handoff.id, body: ref.handoff.body, pose: ref.handoff.walker))
+            }
+            if tick == firstPosed { XCTAssertEqual(core.boardingHanded(), ref.handoff.id, "getting in started from the walker") }
             let pose = core.boardingPose()
             guard let head = heads[tick] else {
                 if pose != nil { wrongTicks.append(tick) }
@@ -178,6 +196,33 @@ final class BoardingTests: XCTestCase {
         XCTAssertLessThan(worst.turn, 1e-6)
         XCTAssertLessThan(worst.scale, 1e-6)
         XCTAssertLessThan(worst.t, 1e-9)
+    }
+
+    /// The walker handed over (NearPoser.walker) is the near body the app draws, as the game's
+    /// handoff keeps it: where its root stands and each bone in its parent's frame, as Node's spec
+    /// (tools/near-pose.mjs nearWalker) has it for the reference's passenger.
+    func testTheWalkerHandedOverIsTheNearBodyAsTheGameKeepsIt() throws {
+        let ref = try reference()
+        let manifest = try SceneManifest.load(Paths.scene.appendingPathComponent("scene.json"))
+        let poser = try NearPoser.load(try XCTUnwrap(manifest.nearBodies), dir: Paths.scene)
+        let near = try XCTUnwrap(NearBody.bodies(packed: ref.handoff.row).first)
+        XCTAssertEqual(near.id, ref.handoff.id)
+        XCTAssertEqual(near.body, ref.handoff.body)
+        let pose = try XCTUnwrap(poser.posed(near)).pose
+        let mine = try XCTUnwrap(poser.walker(pose))
+        XCTAssertEqual(mine.count, ref.handoff.walker.count)
+        XCTAssertEqual((mine.count - 16) % BoardingPose.jointWidth, 0)
+        var worst = 0.0, turn = 0.0
+        for i in 0..<16 { worst = max(worst, abs(mine[i] - ref.handoff.walker[i])) }
+        for j in 0..<(mine.count - 16) / BoardingPose.jointWidth {
+            let a = 16 + j * BoardingPose.jointWidth
+            for k in [0, 1, 2, 7, 8, 9] { worst = max(worst, abs(mine[a + k] - ref.handoff.walker[a + k])) }
+            // (a turn either sign of its quaternion: the boarding's slerp takes the shorter way)
+            turn = max(turn, NearBodiesTests.angle(SIMD4(mine[a + 3], mine[a + 4], mine[a + 5], mine[a + 6]), Array(ref.handoff.walker[(a + 3)..<(a + 7)])))
+        }
+        print("walker handed over: \(pose.joints.count) joints, worst number \(worst), turn \(turn) rad from Node's")
+        XCTAssertLessThan(worst, 1e-8)
+        XCTAssertLessThan(turn, 1e-6)
     }
 
     /// The rider's skin posed by the boarding's joints (each in its parent's frame, the top joint in
@@ -222,6 +267,7 @@ final class BoardingTests: XCTestCase {
             costs.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
             XCTAssertEqual(step.boarding, now, "tick \(tick): the loop's is the core's")
             if now != nil {
+                if first == nil { XCTAssertNil(core.boardingHanded(), "no near bodies: no walker handed over") }
                 first = first ?? tick
                 posed += 1
                 XCTAssertEqual(step.frame.riderState, now!.mode.entering ? .boarding : .exiting)
@@ -242,5 +288,29 @@ final class BoardingTests: XCTestCase {
         let plain = DriveLoop(core: bare, slice: slice, eye: TrafficTests.eye, plan: .shift)
         XCTAssertEqual(bare.boardingBodies, 0)
         for _ in 0..<60 { XCTAssertNil(plain.advance(dt: dt, inputs: inputs, pace: .tick(away: false)).boarding) }
+    }
+
+    /// With the near bodies posed, the loop hands the fare's rider over as they come to the cab, and
+    /// getting in starts from them.
+    func testTheLoopHandsTheWalkerOverForGettingInToStartFrom() throws {
+        let manifest = try SceneManifest.load(Paths.scene.appendingPathComponent("scene.json"))
+        let nearScene = try XCTUnwrap(manifest.nearBodies)
+        let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice, traffic: true)
+        try core.populate(people: try String(contentsOf: Paths.people, encoding: .utf8))
+        core.nearPeople(record: try String(contentsOf: Paths.scene.appendingPathComponent(nearScene.core), encoding: .utf8))
+        let loop = DriveLoop(core: core, slice: try SliceData.load(Paths.slice), eye: TrafficTests.eye, plan: .shift)
+        loop.nearPoser = try NearPoser.load(nearScene, dir: Paths.scene)
+        core.boarding(record: try recordText())
+        let inputs = TrafficTests.cruising(), dt = core.info.dt
+        var asked = 0, handed: Int? = nil, step = loop.standing()
+        for _ in 0..<(60 * 90) {
+            step = loop.advance(dt: dt, inputs: inputs, pace: .tick(away: false))
+            if core.boardingWalker() != nil { asked += 1 }
+            if step.boarding != nil { handed = core.boardingHanded(); break }
+        }
+        let pose = try XCTUnwrap(step.boarding, "a rider got in within a minute and a half")
+        XCTAssertTrue(pose.mode.entering)
+        XCTAssertGreaterThan(asked, 30, "the core asked for the walker while the rider came to the cab")
+        XCTAssertNotNil(handed, "getting in started from the walker the loop handed over")
     }
 }

@@ -120,6 +120,20 @@ export function createBridge(sliceText, options = {}) {
      */
     boardingPose: () => core.boardingPacked(),
     /**
+     * The walker whose drawn pose getting in starts from (drive-core.mjs boardingWalker: the fare's
+     * rider while they come to the cab), or -1: the app hands over that near body's pose
+     * (boardingWalkerPose) after each tick it asks.
+     */
+    boardingWalker: () => core.boardingWalker(),
+    /**
+     * The walker `id` as the app drew it, its body `body` (core/boarding.mjs BOARDING_WALKER: the
+     * root's place in the world, 16 numbers column-major, then each joint of the body's skin:
+     * position, turn x, y, z, w and scale in its parent's frame). Returns whether it was taken.
+     */
+    boardingWalkerPose: (id, body, values) => core.boardingWalkerPose(Number(id), Number(body), values),
+    /** The fare's rider whose walker pose the boarding in progress started from, or -1. */
+    boardingHanded: () => core.boardingHanded(),
+    /**
      * The promenade's animals after the last tick (drive-core.mjs animalsPacked, ANIMAL_ROW each):
      * the dogs its dog walkers lead, then the pigeons of the Ferry Building's plaza, each kind all
      * while any of it is within the view's reach of the cab: kind (0 dog, 1 pigeon), key, x, y, z,

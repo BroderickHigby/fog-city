@@ -253,6 +253,32 @@ public final class DriveCore {
         boardingBodies > 0 ? BoardingPose.pose(packed: numbers("boardingPose")) : nil
     }
 
+    /// The walker whose drawn pose getting in starts from (the game's boarding/handoff.mjs: the
+    /// boarding takes the walker's last drawn pose and blends out of it): the fare's rider while
+    /// they come to the cab, whose near body the app hands over (boardingWalker(id:body:pose:))
+    /// after each tick it is asked; nil otherwise, and without the boarding's record.
+    public func boardingWalker() -> Int? {
+        guard boardingBodies > 0 else { return nil }
+        let id = number("boardingWalker")
+        return id.isFinite && id >= 0 ? Int(id.rounded()) : nil
+    }
+
+    /// Hands over the walker `id` as the app drew it, in its body `body` (NearPoser.walker: where its
+    /// root stands, then each joint of the body's skin in its parent's frame). Returns whether the
+    /// core took it.
+    @discardableResult
+    public func boardingWalker(id: Int, body: Int, pose values: [Double]) -> Bool {
+        guard boardingBodies > 0 else { return false }
+        return call("boardingWalkerPose", [id, body, values]) { $0?.toBool() ?? false }
+    }
+
+    /// The fare's rider whose walker pose the getting in under way started from; nil for none.
+    public func boardingHanded() -> Int? {
+        guard boardingBodies > 0 else { return nil }
+        let id = number("boardingHanded")
+        return id.isFinite && id >= 0 ? Int(id.rounded()) : nil
+    }
+
     /// The promenade's animals as the last tick left them (drive-core.mjs animalsPacked, the web
     /// game's view.js render): the dogs its dog walkers lead, then the pigeons of the Ferry
     /// Building's plaza, each kind all while any of it is within the view's reach of the cab; none
