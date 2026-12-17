@@ -295,8 +295,11 @@ jobs:
           xcrun simctl launch --stdout="$RUNNER_TEMP/app-sky.out" --stderr="$RUNNER_TEMP/app-sky.err" "$UDID" fun.fogcity.vision -autostart YES -autodrive YES -skyRadius 900
           wait_for "$RUNNER_TEMP/app-sky.err" "FogCityVision: loaded" 420 || true
           sleep 5; shoot sky-900
+          # (17 Dec: drive-1 and sky-900, 5 s after the load, drew no sky; drive-3 drew it whole. A later
+          # picture of the near dome says whether it comes in with time rather than with the dome's size)
+          sleep 50; shoot sky-900-late
           grep -h "FogCityVision: sky" "$RUNNER_TEMP/app.err" "$RUNNER_TEMP/app-sky.err" || true
-          for shot in drive-1 drive-3 sky-900; do
+          for shot in drive-1 drive-2 drive-3 sky-900 sky-900-late; do
             if [ -f "$RUNNER_TEMP/$shot.png" ]; then
               sips -Z 480 -s format jpeg -s formatOptions 70 "$RUNNER_TEMP/$shot.png" --out "$RUNNER_TEMP/$shot.jpg" >/dev/null
               echo "---- BEGIN $shot.jpg base64 ----"; base64 -i "$RUNNER_TEMP/$shot.jpg"; echo "---- END $shot.jpg ----"

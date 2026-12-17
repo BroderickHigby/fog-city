@@ -23,6 +23,16 @@ final class FareTests: XCTestCase {
             var tick: Int
             var text: FareText?
         }
+        /// The game's fare run as its pages show it (drive-core.mjs fareRunText).
+        struct RunWords: Decodable {
+            var tick: Int
+            var text: FareRunText?
+        }
+        /// The app's end of the drive ending the fare run still on: its card and the events with it.
+        struct End: Decodable {
+            var card: FareRunCard?
+            var events: [DriveEvent]
+        }
         /// Where the game's own markers.js put each piece of the mark (visionos/tools/game-markers.mjs
         /// drawn): matrices column-major, as three.js keeps them; a hidden piece null.
         struct Drawn: Decodable {
@@ -55,9 +65,12 @@ final class FareTests: XCTestCase {
         var frames: [[Double]]
         var events: [Event]
         var texts: [Words]
+        var runTexts: [RunWords]
         var marks: [Marks]
         var final: [Double]
         var finalText: FareText?
+        var finalRun: FareRunText?
+        var end: End
         var kept: [String: String]
         var again: Again
         /// A shift on empty pavements: its pickups' marks with the game's stand-in rider.
@@ -68,6 +81,8 @@ final class FareTests: XCTestCase {
     static let guided = DriveInput.assist(cruise: 23.8, gas: 0, brake: 0, lane: 0)
     static let walletKey = "fog-city-waterfront.wallet.v2"
     static let tripsKey = "fog-city-vision.trips"
+    /// waterfront/sticky/store.mjs's key: the best fare run and the runs kept.
+    static let runKey = "fog-city-sticky.v1"
 
     func reference() throws -> Reference {
         try JSONDecoder().decode(Reference.self, from: Data(contentsOf: Paths.fixtures.appendingPathComponent("reference-fares.json")))
@@ -110,6 +125,11 @@ final class FareTests: XCTestCase {
             && a.amount == b.amount && a.quote == b.quote && a.quoteCents == b.quoteCents && a.damageCents == b.damageCents && a.shiftCents == b.shiftCents
             && near(a.allowance, b.allowance) && near(a.metres, b.metres) && near(a.left, b.left) && near(a.overdue, b.overdue) && near(a.seconds, b.seconds)
             && near(a.speed, b.speed) && near(a.x, b.x) && near(a.z, b.z) && near(a.s, b.s) && stop(a.pickup, b.pickup) && stop(a.drop, b.drop)
+            // (the fare run's cues: whole cents, the game's words)
+            && a.cue == b.cue && a.found == b.found && a.move == b.move && a.fare == b.fare && a.multiplier == b.multiplier && a.extra == b.extra
+            && a.total == b.total && a.late == b.late && a.mood == b.mood && a.line == b.line && a.who == b.who && a.cents == b.cents
+            && a.stars == b.stars && a.word == b.word && a.id == b.id && a.title == b.title && a.best == b.best && a.fares == b.fares
+            && a.count == b.count && a.isBest == b.isBest
     }
 
     /// The numbers the kit reads a shift by are the bundle's: the frame's fare phase and rider, the
@@ -125,11 +145,17 @@ final class FareTests: XCTestCase {
         for state in RiderState.allCases { XCTAssertEqual(riders[state.name]?.intValue, state.rawValue, state.name) }
         XCTAssertEqual(api.objectForKeyedSubscript("MARK_STOP")?.toArray() as? [String], FareMark.stopFields)
         XCTAssertEqual(api.objectForKeyedSubscript("MARK_CHEVRON")?.toArray() as? [String], FareMark.chevronFields)
+        let runStates = try XCTUnwrap(api.objectForKeyedSubscript("FARE_RUN_STATES")?.toDictionary() as? [String: NSNumber])
+        XCTAssertEqual(runStates.count, FareRunState.allCases.count)
+        for state in FareRunState.allCases { XCTAssertEqual(runStates["\(state)"]?.intValue, state.rawValue, "\(state)") }
 
         // outside a shift: nothing of one
         XCTAssertNil(core.shift)
         XCTAssertNil(core.fareText())
         XCTAssertNil(core.fareMarks())
+        XCTAssertNil(core.fareRunText())
+        XCTAssertNil(core.endFareRun())
+        XCTAssertEqual(core.frame.fareRun, FareRunState.none)
         XCTAssertFalse(core.requestFare(assisted: true))
         XCTAssertFalse(core.cancelFare())
         XCTAssertEqual(core.frame.farePhase, FarePhase.none)
@@ -137,6 +163,10 @@ final class FareTests: XCTestCase {
 
         let info = try core.startShift()
         XCTAssertEqual(core.shift, info)
+        // (the fare run begins with the first fare offered: nothing of it yet)
+        XCTAssertEqual(core.frame.fareRun, FareRunState.none)
+        XCTAssertEqual(core.fareRunText()?.isEmpty, true)
+        XCTAssertNil(core.fareRunResult())
         XCTAssertEqual(info.phases, phases.mapValues(\.intValue))
         XCTAssertEqual(info.riders, riders.mapValues(\.intValue))
         XCTAssertEqual(info.wallet, ShiftInfo.Wallet(cents: 0, rides: 0), "a new device's wallet")
@@ -181,11 +211,11 @@ final class FareTests: XCTestCase {
 
         var sample = 0, firstDivergence: Int?, worstEarly = 0.0, worstPosition = 0.0
         var events: [Reference.Event] = [], kept: [String: String] = [:]
-        var words = 0, wordsSame = 0, marked = 0
+        var words = 0, wordsSame = 0, marked = 0, runWords = 0
         var phases = Set<FarePhase>(), riders = Set<RiderState>()
         for tick in 0..<ref.ticks {
             let frame = core.step(input)
-            for event in core.takeEvents() where ["fare", "door", "store", "hit", "recover"].contains(event.type) {
+            for event in core.takeEvents() where ["fare", "door", "store", "hit", "recover", "run"].contains(event.type) {
                 events.append(Reference.Event(tick: tick, event: event))
                 if event.type == "store", let key = event.key, let text = event.text { kept[key] = text }
             }
@@ -208,6 +238,11 @@ final class FareTests: XCTestCase {
                     XCTAssertNotNil(got, "tick \(tick)")
                     words += 1
                     if got == want.text { wordsSame += 1 } else { XCTFail("tick \(tick): the shift's words \(String(describing: got)), Node's \(String(describing: want.text))") }
+                }
+                // (and the game's fare run as its pages show it)
+                if let want = ref.runTexts.first(where: { $0.tick == tick }) {
+                    XCTAssertEqual(core.fareRunText(), want.text, "tick \(tick): the fare run's words")
+                    runWords += 1
                 }
                 let want = ref.marks.first(where: { $0.tick == tick }).flatMap { FareMark.parse($0.marks) }
                 XCTAssertTrue(Self.alike(core.fareMarks(), want), "tick \(tick): the stop's mark")
@@ -236,19 +271,56 @@ final class FareTests: XCTestCase {
                 XCTAssertTrue(Self.same(got.event, want.event), "tick \(want.tick): \(got.event), Node's \(want.event)")
             }
             XCTAssertEqual(words, ref.texts.count)
+            XCTAssertEqual(runWords, ref.runTexts.count)
             XCTAssertEqual(marked, ref.marks.count)
             XCTAssertTrue(TrafficTests.same(core.frame.values, ref.final), "the shift ends where Node's does")
             XCTAssertEqual(core.fareText(), ref.finalText)
-            XCTAssertEqual(kept, ref.kept)
+            XCTAssertEqual(core.fareRunText(), ref.finalRun)
         } else {
             XCTAssertLessThan(worstPosition, 25, "a last-bit divergence stays a nudge, not a different drive")
         }
+        // the game's fare run began with the first fare offered and is on: its panel shows, the trip
+        // meter does not (the game hides it), and each fare paid paid its tips into the wallet
+        XCTAssertEqual(core.frame.fareRun, FareRunState.on)
+        XCTAssertNotNil(core.fareRunText()?.panel)
+        XCTAssertNil(core.fareText()?.meter)
+        XCTAssertNil(core.fareRunResult(), "no card while the run is on")
+        let runs = events.filter { $0.event.type == "run" }
+        XCTAssertEqual(runs.first?.event.cue, "begin")
+        XCTAssertEqual(runs.first?.tick, fares.first?.tick, "the run begins with the first fare offered")
+        let pays = runs.filter { $0.event.cue == "pay" }
         // two rides paid, each in full, and the device told to keep the wallet under the game's own key
         let paid = fares.filter { $0.event.phase == "paid" }
         XCTAssertEqual(paid.count, 2)
+        XCTAssertEqual(pays.map(\.event.trip), paid.map(\.event.trip), "the run pays each fare the meter paid")
         for ride in paid { XCTAssertEqual(ride.event.amount, ride.event.quote, "\(ride.event.trip ?? "") paid in full") }
-        let total = paid.compactMap(\.event.amount).reduce(0, +)
+        for (pay, ride) in zip(pays, paid) {
+            XCTAssertEqual(pay.event.fare, ride.event.amount, "the run's pay starts from the meter's fare")
+            XCTAssertEqual((pay.event.fare ?? 0) + (pay.event.extra ?? 0), pay.event.total ?? -1)
+        }
+        let total = paid.compactMap(\.event.amount).reduce(0, +) + pays.compactMap(\.event.extra).reduce(0, +)
+        XCTAssertGreaterThan(pays.compactMap(\.event.extra).reduce(0, +), 0, "the guided pace earns some tip")
         XCTAssertEqual(core.frame.shiftCents, Int(total))
+
+        // the drive's end ends the run: its card, as Node's, and its record for the device to keep
+        let card = try XCTUnwrap(core.endFareRun(), "the run's card")
+        let ended = core.takeEvents()
+        for event in ended where event.type == "store" { if let key = event.key, let text = event.text { kept[key] = text } }
+        XCTAssertEqual(card.count, 2)
+        XCTAssertEqual(card.cents, pays.compactMap(\.event.total).map { Int($0) }.reduce(0, +))
+        XCTAssertTrue(card.isBest)
+        XCTAssertEqual(card.best, "New best!")
+        XCTAssertTrue(card.title.hasPrefix("Shift total $"), card.title)
+        XCTAssertTrue(ended.contains { $0.type == "run" && $0.cue == "card" && $0.title == card.title })
+        XCTAssertNotNil(kept[Self.runKey], "the run's record, under the game's own key")
+        XCTAssertEqual(core.fareRunResult(), card)
+        XCTAssertEqual(core.frame.fareRun, FareRunState.on, "the frame is the last tick's")
+        if firstDivergence == nil {
+            XCTAssertEqual(card, ref.end.card)
+            XCTAssertEqual(ended.count, ref.end.events.count)
+            for (got, want) in zip(ended, ref.end.events) { XCTAssertTrue(Self.same(got, want), "the end: \(got), Node's \(want)") }
+            XCTAssertEqual(kept, ref.kept)
+        }
         XCTAssertEqual(core.frame.shiftRides, 2)
         XCTAssertEqual(kept[Self.tripsKey], "2")
         XCTAssertNotNil(kept[Self.walletKey])
@@ -298,10 +370,21 @@ final class FareTests: XCTestCase {
         // (the dashboard at once: the way to the rider, the trip meter's quote, the button to give it
         // up; and VoiceOver hears the fare's line)
         let fare = try XCTUnwrap(step.hud?.fare, "the dashboard has the fare")
-        XCTAssertEqual(fare.meter?.label, "Fare offered")
-        XCTAssertEqual(fare.meter?.price, FareHUD.dollars(Int(ride.quoteCents ?? 0)))
+        // (the fare offered began the game's fare run: its panel stands where the trip meter was)
+        XCTAssertEqual(step.frame.fareRun, FareRunState.on)
+        XCTAssertNil(fare.meter, "the game hides its trip meter while the fare run is on")
+        let panel = try XCTUnwrap(step.hud?.fareRun?.panel, "the fare run's panel")
+        XCTAssertEqual(panel.fare, "Fare 1 of 5 · shift 5:00")
+        XCTAssertEqual(panel.clock, "Pick-up")
+        XCTAssertTrue(panel.word)
+        XCTAssertEqual(panel.total, "$0")
+        XCTAssertEqual(panel.combo, "×1")
+        XCTAssertEqual(panel.moves, "Drifts · near misses · jumps · clean stops")
+        XCTAssertNil(panel.mood, "no passenger aboard yet")
+        XCTAssertTrue(step.events.contains { $0.type == "run" && $0.cue == "begin" })
         XCTAssertEqual(fare.button, "Cancel fare")
         XCTAssertTrue(fare.buttonActs)
+        XCTAssertTrue(fare.cancels)
         XCTAssertNotNil(fare.direction)
         XCTAssertEqual(fare.note, "Pick up the waiting rider")
         XCTAssertTrue(step.spoken.contains("Pick up the waiting rider"), "\(step.spoken)")
@@ -319,6 +402,10 @@ final class FareTests: XCTestCase {
         XCTAssertNotNil(step.hud?.fare)
         XCTAssertNil(step.hud?.fare?.meter, "no trip meter without a ride")
         XCTAssertNil(step.fareMark, "no stop to mark")
+        // (the page writes its panel again only when its key changes, and the key leaves the stop out:
+        // "Pick-up" stands until the shift's clock next turns a second, as in the game)
+        XCTAssertNotNil(step.hud?.fareRun?.panel, "the run goes on, with no fare in hand")
+        XCTAssertEqual(step.frame.fareRun, FareRunState.on)
 
         // the E key and the controller's X ask (the assisted driver's own ask comes a second later)
         inputs.assist.moving = false
@@ -330,6 +417,8 @@ final class FareTests: XCTestCase {
         step = loop.advance(dt: dt, inputs: inputs, commands: [.start(.cruise)], pace: .tick(away: false))
         XCTAssertNil(core.shift)
         XCTAssertNil(step.hud?.fare)
+        XCTAssertNil(step.hud?.fareRun)
+        XCTAssertEqual(step.frame.fareRun, FareRunState.none)
         XCTAssertEqual(step.frame.farePhase, FarePhase.none)
         // and the next shift keeps counting the trips from what the loop kept
         step = loop.advance(dt: dt, inputs: inputs, commands: [.start(.shift)], pace: .tick(away: false))

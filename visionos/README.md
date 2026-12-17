@@ -797,6 +797,40 @@ Only rendering, head tracking, comfort and native input live in Swift.
   has no such help, the slice's own put-back of a car 3 s off its route (the slice holds the city
   only near the route) now shows the prompt with the race's words for it ("Off the course · auto
   reset in 2.0 s") in place of the line the app made up for it.
+- **The fare run round a shift.** In the web game the first fare offered starts a run of five
+  fares or five minutes (`waterfront/sticky`, its S1): each passenger has a mood and a line (in a
+  hurry, a tourist, a founder on a call, a local, a foodie), a fare clock starts when they are
+  aboard, and the pay adds a tip for speed, a tip for style (the drifts, near misses, jumps and
+  clean stops of `combo.mjs`) and a smooth-ride bonus, all scaled by the combo (×2 from two moves,
+  ×3 from five, ×4 from nine; a crash, a startled walker or a late fare ends it). The extra goes
+  into the wallet under its own id, and at the end a card says "2 fares · 4:00", "Shift total
+  $153" and "New best!" or the best the device keeps (`store.mjs`, key `fog-city-sticky.v1`). The
+  lively layer (`waterfront/lively-fares`) puts on the pick-up and drop-off: the rider's line as a
+  film caption, the meter's flourish, the tip popping in gold ("+$38.61", "Tip · fare $57.14"),
+  the rating ("★★★★★ Fast!"), the parting line and a "Next fare" tag. Here the core runs the game's
+  own `fare-run.mjs`, `combo.mjs`, `store.mjs` and `show.mjs` as they are, and mirrors the glue
+  the two page modules keep inline round them (`core/fare-run.mjs`: the frame's combo moves and
+  near misses among the traffic, `fareFrame`, `askRider` with its 1.4 s and 6 s asks, `endShift`,
+  the panel's words, and the lively layer's frame, read and cues) once a tick after the core's,
+  on the tick's own clock. The frame's `run` says whether a run is on or over;
+  `fareRunText()` gives the panel and whatever the lively layer shows; `run` events carry each
+  cue, move and pay. As in the game the trip meter is hidden while the run is on (its panel has
+  the fare clock). The app shows the panel on the dashboard where the trip meter was, in the
+  game's colours, and the caption, tip, rating and next tag over the bonnet; VoiceOver hears the
+  line, the tip and the rating as each first shows. The app's own end of a shift: once the run's
+  card is up the assisted driver asks for no more rides, the cab is brought to a stop when no ride
+  is left in hand, and the drive ends on the card (the end card shows the run's words, then the
+  shift's rides and the wallet). A ride already booked when the card comes up is still driven and
+  paid by the meter, with no tip, as in the game (the run is no longer on); a drive that reaches the course's end first ends the run there,
+  as the game's own end would, and keeps its record. Not carried: the sticky's map pin and arrow
+  (the dashboard has the way to the stop, as main.js's), its passenger toast and pay box (the
+  lively layer hides both in the game too), the notes flying off the tip, the pop and bob of each
+  piece, the ride along's stall put-back (`ride-stall.mjs`; the app's assisted cab does not
+  stall) and the card's Again, Race and Drive free buttons (the pause card's New shift and End
+  drive stand in). The game picks a passenger's mood from the trip's id: the app's ids are
+  `vision-1`, `vision-2`, ..., so a new device's first three fares are all "Founder on a call",
+  by the game's own rule. At the guided 30 mph pace, with its stops for lights and people, the
+  fare clocks often run late, as they would for any driver that slow.
 - **The bay's boats.** The web game sails 23 boats on its lanes across the bay
   (`waterfront/bay-water/lanes.mjs`: 2 ferries, 2 container ships, 15 sloops and 4 launches,
   each on its own loop or out and back) and draws every one at any distance, bobbing, pitching
@@ -1591,6 +1625,19 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     JavaScriptCore (the prompt from the tick Node shows it, its words, the put-back, the record),
     the words picked for each control, and the loop's dashboard. The drift guard pins main.js's
     call, the view's update and draw, race/index.js's help and put-back, and the Swift.
+  - the fare run round a shift (`fare-run.spec-node.mjs`, 2 tests): the game's two page modules,
+    `attachSticky` and `attachLivelyFares`, untouched on a stand-in page with a stand-in clock,
+    are handed on each tick what main.js hands them (`fareRunLook`) over a guided shift of 27,207
+    ticks to the run's card, with a fare asked for by hand and one given up: the run's state,
+    pays, panel words, caption, tip, rating, next tag, cues and the record kept are the core's on
+    every tick; each fare's extra goes into the wallet as the page's `meter.adjust`; the next
+    passenger is asked for 1.4 s after a pay and again every 6 s, as the page's timers ask; and a
+    drive ended early ends the run with its card and its best kept, which the next shift reads
+    ("Best $…"). The kit's `FareTests` replay the reference shift in JavaScriptCore with the run's
+    cues, words and pays (`reference-fares.json` carries them and the card the drive's end gives),
+    and check the loop's panel and the trip meter hidden. The drift guard pins main.js's two
+    `get()`s, sticky/index.js's tick, `fareFrame`, `askRider`, `endShift` and panel, the lively
+    layer's frame, read and cues, every number `FARE_RUN` names, and the Swift.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -1860,7 +1907,8 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   panel and the street, lit, but a black sky: the next run's log says whether the sky's
   image and its light were made (`sky:` line); the dome is 9 km out, and the next run also
   launches with `-skyRadius 900` and takes a picture (`sky-900`) to tell whether the far
-  dome is cut off. The first picture now waits for the scene to load instead of 30 s.
+  dome is cut off. The first picture now waits for the scene to load instead of 30 s. (The
+  Dec 17 run below drew the sky later in the drive: it comes in some time after the load.)
 - Commits 70d45bc to d363530, 07:24 to 09:10 UTC on Dec 16 (the door's and the horn's sounds,
   footsteps, the race's prize into the wallet, the cab's muffled contact sounds, the close-up
   car models): both hosted Intel Macs compiled each first time and passed the kit's 123 to
@@ -1952,6 +2000,22 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   stretch takes 9.1 to 9.2 ms with the animals and 8.6 to 9.0 ms without them. The artifact upload at the
   end failed on GitHub's side (ENOTFOUND). macos-15-intel and the Apple silicon jobs were
   cancelled without a runner.
+- Commits 3ab4291 and e5f8fff (the game's reset prompt; the ghost's columns read by name),
+  01:43 to 02:33 UTC on Dec 17: the Node job passed. Both Intel Macs compiled them first time
+  and ran the kit's 212 tests (4 skipped) with no failure, `ResetPromptTests` among them; the
+  type-check passed on both SDKs (visionOS 26.5 and 26.2). macos-15-intel, with the JIT off: a
+  tick among traffic and people at the start 24.2 ms median, a shift's tick 18.0 ms (3-rival race
+  16.3 ms, a slow VM); its release build posed the 14 near bodies in 0.29 ms. macos-26-intel: 21.4
+  and 20.0 ms (race 14.4 ms), near bodies 0.43 ms. For the second time an Apple silicon Mac was
+  handed over (macos-15): the kit's tests passed there, the app built for the simulator, its tests
+  passed, and the unattended drive ran the opening race to the finish line in 120 s and began it
+  again. Its pictures settle part of the black sky: the sky's image and its light were made in both
+  launches (`sky: a dome of 2048 x 1024 pixels, 9000 m round, its light made`), and the third picture
+  (well into the second lap) shows the dome whole, blue with its clouds and the right way up, 9 km
+  out. But the first picture, 5 s after the load, drew no sky above the city, and neither did the
+  `-skyRadius 900` launch's picture 5 s after its load (only the bay, lit by the sky's light). So the
+  far limit does not cut the dome off; it comes in some time after the load. The next run takes the
+  second picture too and one of the near dome 50 s later, to tell time from size.
 - Commit a913511 (the tyres' marks and a controller's rumble), 01:03 to 01:35 UTC on Dec 17:
   the Node job passed. Both Intel Macs compiled it first time; macos-15-intel ran the kit's 208
   tests (4 skipped) with one failure, in a test that still took the ghost's columns to be the frame's
@@ -2114,7 +2178,7 @@ The cloud cannot measure or judge these:
    time; held frames, waits and drops should be rare. Compare with `-simThread NO` (the game inside
    the frame), and say whether the drawing margin (up to 33 ms) can be felt in the steering.
 3. **Stereo look**: scale of the cab and city, sky and image-based light (the simulator showed
-   a black sky on Dec 16: say whether the headset draws the sky dome, 9 km out), shadows, window
+   a black sky on Dec 16, and on Dec 17 only for a while after the load: say whether the headset draws the sky dome, 9 km out, from the start), shadows, window
    textures at distance, aliasing on facades, the water; the captured street scenery (far-level
    street trees from the seat, palm fronds' alpha edges, chunks appearing at 450 m), and its
    draw count against the frame time (the scenery's tiers and `drawM` are set in
@@ -2379,6 +2443,14 @@ The cloud cannot measure or judge these:
     and the car should be put back rolling when it reaches 0. Driving by look and pinch the card
     should be a yellow Reset button that puts the car back when pinched. Say whether the card
     reads well on the dashboard and whether D-pad up resets.
+32. **The fare run round a shift** has never been seen on the headset. Start a taxi shift: with
+    the first fare the dashboard's trip meter should give way to the run's dark panel ("Fare 1 of
+    5 · shift 5:00", "Pick-up", "×1"); when the rider is aboard their mood and line should show
+    in it and as a caption over the bonnet, and at the drop a gold "+$…" tip should pop over the
+    bonnet, then a tilted "★★★★★" rating with the parting line, then "Next fare". After five fares
+    or five minutes the cab should stop and the pause card show "Shift total $…" with "New best!".
+    Say whether the pieces over the bonnet sit well two metres out and read in both eyes, and
+    whether VoiceOver says each line once.
 
 ## Street scenery from the running game
 

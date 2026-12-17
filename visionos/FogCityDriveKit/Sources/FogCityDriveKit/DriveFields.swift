@@ -49,6 +49,9 @@ public enum FrameField: Int, CaseIterable {
     // the reset prompt (waterfront/reset-hint, as main.js steps it): why it shows (ResetHint.Reason,
     // 0: none), the seconds before the car is put back by itself (-1: none), whether it carries the tip
     case resetHint, resetCountdown, resetTip
+    // the game's fare run in a taxi shift (visionos/core/fare-run.mjs: waterfront/sticky's five fares
+    // or five minutes): FareRunState (0 none begun, 1 on, 2 over: its card is up)
+    case run
 
     public static var names: [String] { allCases.map { "\($0)" } }
 }
@@ -146,6 +149,8 @@ public struct DriveFrame: Equatable {
         guard self[.grindClip] >= 1 else { return nil }
         return SIMD3(self[.grindRight], height, -self[.grindAhead])
     }
+    /// The game's fare run round the shift: none begun, on (its panel shows), or over (its card is up).
+    public var fareRun: FareRunState { FareRunState(rawValue: Int(self[.run].rounded())) ?? FareRunState.none }
     /// The wallet: cents earned (below 0 in the hole) and rides paid, over every shift the device kept.
     public var shiftCents: Int { Int(self[.shiftCents].rounded()) }
     public var shiftRides: Int { Int(self[.shiftRides].rounded()) }
@@ -415,6 +420,32 @@ public struct DriveEvent: Decodable, Equatable {
     public var duration: Double?
     public var strongMagnitude: Double?
     public var weakMagnitude: Double?
+    /// A "run" event (the game's fare run round a shift, visionos/core/fare-run.mjs, and its lively
+    /// show): its `cue`. begin (a fare offered started the run), ask (the next passenger asked for:
+    /// `found` whether one was booked), move (a combo move, `move`: drift, near, jump, crash, scare or
+    /// stop), pay (sticky/fare-run.mjs payFor for `trip`: the meter's `fare`, the `multiplier`, the
+    /// `extra` the tips and the combo add to the wallet, the `total`, whether it was `late`, the
+    /// passenger's `mood` and parting `line`), and card (the run over: its `line`, `title`, `best`
+    /// and `fares` words, the `cents` and `count` of fares it took, its `seconds`, `isBest`). The
+    /// show's cues: hail, run, hop-in, caption (`who`, `text`, `seconds`), flourish, hop-out, tip
+    /// (`cents` of tip, the pay's `total`), sound (`id` "cash": the game plays nothing for it),
+    /// rating (`stars`, `word`, `text`), parting (`who`, `text`), next and end.
+    public var cue: String?
+    public var found: Bool?
+    public var move: String?
+    public var fare: Double?
+    public var multiplier: Int?
+    public var extra: Double?
+    public var total: Double?
+    public var late: Bool?
+    public var mood: String?
+    public var line: String?
+    public var best: String?
+    public var fares: String?
+    public var count: Int?
+    public var isBest: Bool?
+    public var stars: Int?
+    public var word: String?
 
     public init(type: String) { self.type = type }
 
@@ -429,6 +460,7 @@ public struct DriveEvent: Decodable, Equatable {
         case clip, rate, cutoff, person
         case water
         case duration, strongMagnitude, weakMagnitude
+        case cue, found, move, fare, multiplier, extra, total, late, mood, line, best, fares, count, isBest, stars, word
     }
 
     /// Lenient: a field of another type than expected reads as absent, so one odd event never loses a tick's events.
@@ -464,6 +496,10 @@ public struct DriveEvent: Decodable, Equatable {
         clip = string(.clip); rate = number(.rate); cutoff = number(.cutoff); person = whole(.person)
         water = flag(.water)
         duration = number(.duration); strongMagnitude = number(.strongMagnitude); weakMagnitude = number(.weakMagnitude)
+        cue = string(.cue); found = flag(.found); move = string(.move); fare = number(.fare); multiplier = whole(.multiplier)
+        extra = number(.extra); total = number(.total); late = flag(.late); mood = string(.mood); line = string(.line)
+        best = string(.best); fares = string(.fares); count = whole(.count); isBest = flag(.isBest)
+        stars = whole(.stars); word = string(.word)
     }
 }
 

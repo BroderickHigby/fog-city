@@ -84,9 +84,9 @@ struct ControlPanel: View {
             if let fare = model.hud.fare, let title = fare.button {
                 // the web game's fare button: Find a fare, Pick up rider, Cancel fare; Passenger exiting does nothing
                 Button { model.send(.fare) } label: {
-                    Label(title, systemImage: fare.meter == nil ? "hand.raised.fill" : "xmark.circle").font(.title2).frame(width: 300, height: 60)
+                    Label(title, systemImage: fare.cancels ? "xmark.circle" : "hand.raised.fill").font(.title2).frame(width: 300, height: 60)
                 }
-                .tint(fare.meter == nil ? .green : .orange)
+                .tint(fare.cancels ? .orange : .green)
                 .disabled(!fare.buttonActs)
             }
             HStack(spacing: 14) {
@@ -169,7 +169,7 @@ struct HUDView: View {
             if let race = model.hud.race {
                 RaceStatus(race: race, ghostLook: model.ghostLine)
             } else if let fare = model.hud.fare {
-                FareStatus(fare: fare)
+                FareStatus(fare: fare, run: model.hud.fareRun?.panel)
             } else if let guide = model.hud.guide {
                 Text(guide).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(3)
             }
@@ -248,8 +248,11 @@ struct RaceStatus: View {
 
 /// A taxi shift on the dashboard, in the web game's words: the way to the fare's stop, the fare's
 /// line, the trip meter (the price now, the time left, what was taken off) and the shift's total.
+/// While the game's fare run is on, its panel stands where the trip meter was (the game hides the
+/// trip meter then: `body.sticky-shift #trip-meter{display:none}`).
 struct FareStatus: View {
     let fare: FareHUD
+    var run: FareRunText.Panel? = nil
 
     var body: some View {
         VStack(spacing: 6) {
@@ -268,6 +271,9 @@ struct FareStatus: View {
                 Text(prompt).font(.title3.bold()).foregroundStyle(.cyan)
             }
             HStack(alignment: .firstTextBaseline, spacing: 14) {
+                if let run {
+                    FareRunPanel(panel: run)
+                }
                 if let meter = fare.meter {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(meter.label).font(.callout).foregroundStyle(.secondary)
@@ -286,6 +292,90 @@ struct FareStatus: View {
                     Text(fare.shift.rides).font(.callout).foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
+            }
+        }
+    }
+}
+
+/// The game's fare run panel (sticky/index.js hud, its #sticky-fare): the fare of five and the
+/// shift's clock with the run's money, the fare clock (red under 12 s) or its word with the combo
+/// beside it, the move just made or what the tips are for, and the passenger's mood and line.
+struct FareRunPanel: View {
+    let panel: FareRunText.Panel
+    // (the game's colours: the panel rgba(15, 26, 29, .88), #a9b6b3 its small type, #ff7a62 urgent,
+    // #f7c774 the combo, #8b9a9a at ×1, #96f3d1 the moves, #e9dcc0 the mood)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(panel.fare).monospacedDigit()
+                Spacer(minLength: 8)
+                Text(panel.total).monospacedDigit()
+            }
+            .font(.caption.weight(.semibold)).textCase(.uppercase).foregroundStyle(Color(hex: "#a9b6b3"))
+            HStack(alignment: .firstTextBaseline) {
+                Text(panel.clock)
+                    .font(panel.word ? Font.title2.bold() : Font.system(size: 40, weight: .bold, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundStyle(panel.urgent ? Color(hex: "#ff7a62") : Color.primary)
+                Spacer(minLength: 8)
+                Text(panel.combo).font(.system(size: 30, weight: .heavy)).foregroundStyle(Color(hex: panel.multiplier > 1 ? "#f7c774" : "#8b9a9a"))
+            }
+            Text(panel.moves).font(.callout).foregroundStyle(Color(hex: "#96f3d1")).lineLimit(1).minimumScaleFactor(0.7)
+            if let mood = panel.mood {
+                Text(mood).font(.callout).italic().foregroundStyle(Color(hex: "#e9dcc0")).lineLimit(2)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .frame(width: 300)
+        .background(Color(red: 15 / 255, green: 26 / 255, blue: 29 / 255).opacity(0.88), in: RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The game's lively fares over the bonnet (lively-fares/index.js): the passenger's line as a film
+/// caption, the tip popping in gold ("+$12.40", "Tip · fare $40.12"), the rating in its dark pill
+/// ("★★★★★ Fast!") and the next fare's tag. Nothing moves: the game's own motion is a pop and a
+/// bob, and the notes flying off the tip are not drawn.
+struct LivelyFare: View {
+    let run: FareRunText
+    // (the game's colours: #ffd769 the tip and the stars, #6b4a00 the tip's shadow, #fff3cf its
+    // small type, the rating's pill rgba(8, 12, 14, .8) edged #f7c774, the next tag #f7c774 on #16272b)
+    var body: some View {
+        VStack(spacing: 10) {
+            if let tip = run.tip {
+                VStack(spacing: 2) {
+                    Text(tip.text).font(.system(size: 54, weight: .black)).foregroundStyle(Color(hex: "#ffd769"))
+                        .shadow(color: Color(hex: "#6b4a00"), radius: 0, x: 0, y: 4)
+                    Text(tip.small).font(.callout.weight(.heavy)).textCase(.uppercase).tracking(3).foregroundStyle(Color(hex: "#fff3cf"))
+                }
+                .accessibilityElement(children: .combine)
+            }
+            if let rating = run.rating {
+                HStack(spacing: 10) {
+                    Text(rating.stars).foregroundStyle(Color(hex: "#ffd769"))
+                    Text(rating.word).foregroundStyle(.white)
+                }
+                .font(.system(size: 30, weight: .black))
+                .padding(.horizontal, 18).padding(.vertical, 8)
+                .background(Color(red: 8 / 255, green: 12 / 255, blue: 14 / 255).opacity(0.8), in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: "#f7c774"), lineWidth: 2))
+                .rotationEffect(.degrees(-3))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(DriveLoop.speech(FareRunText.speech(rating: rating)))
+            }
+            if let caption = run.caption {
+                (Text(caption.who + "  ").bold().foregroundStyle(Color(hex: "#f7c774")) + Text(caption.text))
+                    .font(.title3)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                    .padding(.horizontal, 18).padding(.vertical, 8)
+                    .background(Color(red: 15 / 255, green: 26 / 255, blue: 29 / 255).opacity(0.82), in: RoundedRectangle(cornerRadius: 12))
+            }
+            if let next = run.next {
+                Text(next.text).font(.headline.weight(.black)).textCase(.uppercase).tracking(2)
+                    .foregroundStyle(Color(hex: "#16272b"))
+                    .padding(.horizontal, 16).padding(.vertical, 7)
+                    .background(Capsule().fill(Color(hex: "#f7c774")))
             }
         }
     }
@@ -334,9 +424,12 @@ struct RaceOverlay: View {
                     .font(.system(size: 54, weight: .bold, design: .rounded))
                     .padding(.horizontal, 30).padding(.vertical, 16)
                     .glassBackgroundEffect()
+            } else if race == nil, let run = model.hud.fareRun {
+                // a shift's fare: the passenger's line, the tip, the rating, the next fare's tag
+                LivelyFare(run: run)
             }
         }
-        .frame(width: 720, height: 220)
+        .frame(width: 720, height: 300)
     }
 }
 
@@ -357,8 +450,19 @@ struct PauseMenu: View {
                     Standings(rows: rows)
                 }
             } else if model.phase == .finished, let shift = model.shiftSummary {
-                // the shift's end: what it took, and the wallet as the game's shift meter words it
-                Text(model.drive.finishName).font(.extraLargeTitle2)
+                // the shift's end: the game's fare run's card (sticky/index.js endShift: "2 fares ·
+                // 6:40", "Shift total $153" with "New best!" or the best kept, each fare's pay), then what
+                // the shift took and the wallet as the game's shift meter words it
+                if let card = shift.run {
+                    Text(card.line).font(.callout.weight(.semibold)).textCase(.uppercase).tracking(2).foregroundStyle(Color(hex: "#f7c774"))
+                    HStack(alignment: .firstTextBaseline, spacing: 14) {
+                        Text(card.title).font(.extraLargeTitle2)
+                        Text(card.best).font(.title3.weight(.semibold)).foregroundStyle(Color(hex: "#96f3d1"))
+                    }
+                    if !card.fares.isEmpty { Text(card.fares).font(.title3).foregroundStyle(.secondary) }
+                } else {
+                    Text(model.drive.finishName).font(.extraLargeTitle2)
+                }
                 Text(shift.line).font(.title2)
                 Text("\(shift.label): \(shift.total)").font(.title3).foregroundStyle(.secondary)
             } else {

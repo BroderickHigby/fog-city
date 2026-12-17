@@ -441,12 +441,14 @@ public final class DriveCore {
     /// assisted driver asks for its own rides and drives them; driving by hand, requestFare() asks.
     /// `kept`: what the device remembers between shifts (the web game's localStorage: the wallet
     /// under its own key, and how many trips the app has booked); a "store" event carries each
-    /// change. Needs the street's traffic (init's `traffic`): throws without it.
+    /// change. `wall`: the time as the shift starts (ms since 1970; the device's clock in the app),
+    /// which the game's fare run stamps its record of a finished run with, plus the run's own time.
+    /// Needs the street's traffic (init's `traffic`): throws without it.
     @discardableResult
-    public func startShift(kept: [String: String] = [:]) throws -> ShiftInfo {
+    public func startShift(kept: [String: String] = [:], wall: Double = 0) throws -> ShiftInfo {
         lastScriptError = nil
         let saved = (try? JSONEncoder().encode(kept)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-        let text = call("startShift", [saved]) { $0?.toString() } ?? ""
+        let text = call("startShift", [saved, wall.isFinite ? wall : 0]) { $0?.toString() } ?? ""
         if let error = lastScriptError { throw DriveCoreError.script(error) }
         guard let info = try? JSONDecoder().decode(ShiftInfo.self, from: Data(text.utf8)) else { throw DriveCoreError.missing("the taxi shift") }
         shift = info
@@ -459,6 +461,28 @@ public final class DriveCore {
     public func fareText() -> FareText? {
         guard shift != nil else { return nil }
         return decoded(FareText.self, "fareText")
+    }
+
+    /// The game's fare run round the shift as its pages show it after the last tick: its fare panel
+    /// while the run is on, and the lively layer's caption, tip, rating and next fare's tag while
+    /// each shows; nil outside a shift.
+    public func fareRunText() -> FareRunText? {
+        guard shift != nil else { return nil }
+        return decoded(FareRunText.self, "fareRunText")
+    }
+
+    /// The fare run's end card once it is over (the frame's `run` is FareRunState.over); nil before.
+    public func fareRunResult() -> FareRunCard? {
+        guard shift != nil else { return nil }
+        return decoded(FareRunCard.self, "fareRunResult")
+    }
+
+    /// The drive of a shift ends (the cab pulled up at the drive's end): a fare run still on ends as
+    /// its own end would, its record kept (a "store" event). Its card, or nil when no run began.
+    @discardableResult
+    public func endFareRun() -> FareRunCard? {
+        guard shift != nil else { return nil }
+        return decoded(FareRunCard.self, "endFareRun")
     }
 
     /// The player asks for a ride (the web game's E, or its Find a fare button): the person hailing

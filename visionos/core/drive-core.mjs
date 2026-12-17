@@ -88,11 +88,12 @@ import { railHoldFor } from '../../waterfront/race/rail-hold.mjs';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { restoreFans, createFanStand, FAN_CARD, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from './fans.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
+import { createFareRun, runMs, FARE_RUN_STATES } from './fare-run.mjs';
 import { tireFeedback } from '../../waterfront/tire-feedback.mjs';
 import { impactFeedback } from '../../waterfront/gamepad-feedback.mjs';
 import { createSliceTrails, MARK_HEAD, MARK_ROW, MARK_WIDTH, MARK_IMPRINT } from './tyre-marks.mjs';
 
-export const CORE_VERSION = 40;
+export const CORE_VERSION = 41;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -406,6 +407,10 @@ export const FRAME_FIELDS = Object.freeze([
   // none), the seconds before the car is put back by itself (-1: none) and whether it carries the
   // one-line tip; resetHintWords() words it.
   'resetHint', 'resetCountdown', 'resetTip',
+  // The game's fare run in a taxi shift (core/fare-run.mjs: sticky/fare-run.mjs's five fares or five
+  // minutes, with its tips and combo): 0 none begun, 1 on, 2 over (its card's words: fareRunResult());
+  // fareRunText() words its panel and what the lively layer shows.
+  'run',
 ]);
 /** The reset prompt's reasons (reset-hint.mjs stepResetHint), as the frame's `resetHint`. */
 export const RESET_REASONS = Object.freeze({ flip: 1, crash: 2, stuck: 3, off: 4 });
@@ -1593,6 +1598,8 @@ export function createDriveCore(source, options = {}) {
   let race = null;
   /** The taxi shift round the car (fare-session.mjs), or null; `fareNow`: what its tick found before the controls were read. */
   let shift = null, fareNow = null;
+  /** The game's fare run round the shift (fare-run.mjs), or null. */
+  let run = null;
   let lastInput = { throttle: 0, steer: 0, brake: 0, actions: 0 };
   let engine = null, hum = driveMix(0, 0);
   let speedHistory = [];
@@ -1649,6 +1656,7 @@ export function createDriveCore(source, options = {}) {
     // (and a shift left before its end: the cab is on the course's own streets again)
     shift = null;
     fareNow = null;
+    run = null;
     navigation = route;
     if (guide) guide.rules = courseRules;
     tick = 0;
@@ -1853,6 +1861,9 @@ export function createDriveCore(source, options = {}) {
       parked: fleet, standing: standingKerbCars,
       crowd: () => crowd, navigation: () => navigation, rules: () => guide.rules, changeLeg,
     }, { kept: shiftOptions.kept, tick });
+    // (main.js attachSticky and attachLivelyFares: the fare run and its show, on the shift's own
+    // record and wallet; `wall`: the app's clock as the shift starts, for the record's stamp)
+    run = createFareRun({ storage: shift.storage, request: () => shift.request(car, true), adjust: shift.adjust }, { ms: runMs(tick, DT), wall: finite(shiftOptions.wall) });
     parkedView(true);
     kerbView();
     kerbWholeView(true);
@@ -1866,10 +1877,25 @@ export function createDriveCore(source, options = {}) {
    * new ride changes them; the last ride paid and the next asked for; what the cab makes for and
    * what it stands for; the rider and the door.
    */
+  /** What main.js's `get()` hands the sticky loop and the lively layer, read afresh for each (fare-run.mjs frame). */
+  const runLook = () => ({ mode: fareNow?.guided ? 'tour' : 'driver', car, fare: shift.fare, target: shift.target(), receipt: shift.receipt,
+    rider: shift.rider()?.state ?? null, vehicles: traffic?.vehicles ?? null, hail: shift.hail, waiting: guide?.waitingFor ?? null });
+  /** The pages' frame after the tick (sticky/index.js and lively-fares/index.js run after main.js's). */
+  function stepRun() {
+    if (!run) return;
+    run.frame(runLook, tick, DT);
+    for (const e of run.takeEvents()) events.push(e);
+  }
+
   function shiftBefore(guided) {
     shift.pullOver(car, guided, guide.waitingFor);
     const rule = drivingRule(guide.rules, guide.state, guide.controls, navigation.nearest(car.x, car.z).s, car.speed, tick + 1);
-    const found = shift.dispatchTick(car, tick + 1, guided);
+    // (the app's own: once the fare run's card is up the guided cab asks for no more rides; with its
+    // last rider out it takes up the course as a cab that asked and found none. The app's loop
+    // pulls it up there: its drive ends on the card)
+    const ask = guided && run?.state() !== FARE_RUN_STATES.over;
+    let found = shift.dispatchTick(car, tick + 1, ask);
+    if (guided && !ask && !shift.target() && !shift.lettingRiderOut()) found = false;
     // (the app's own: a guided cab that asked and found no ride takes up the course again, as the
     // sightseeing drive follows it, and pulls up past its line when no ride comes)
     if (!found && navigation !== route && route.nearest(car.x, car.z).dist < FARES.onRouteM) changeLeg(route);
@@ -2010,6 +2036,7 @@ export function createDriveCore(source, options = {}) {
       speedHistory = [];
       events.push({ type: 'recover', x: car.x, z: car.z, heading: car.heading, s: raw.putAt.s, stalled: true });
       tick++;
+      stepRun();
       return frame();
     }
     const handbrake = clamp(finite(raw.handbrake), 0, 1);
@@ -2184,6 +2211,7 @@ export function createDriveCore(source, options = {}) {
     const putBack = help.auto && (race ? race.racing() : help.offer === 'off' || !up);
     // (the slice holds the city only `buffer` m either side of the route: never let the car reach its edge)
     if (putBack || crashReset(suspension) || near.dist > def.buffer * 0.7 || near.s > def.to - 20) recover(true);
+    stepRun();
     parkedView();
     kerbWholeView();
     return frame();
@@ -2571,6 +2599,7 @@ export function createDriveCore(source, options = {}) {
       ...waterFrame(),
       marks: trails ? trails.version() : 0,
       resetHint: RESET_REASONS[resetShown.reason] ?? 0, resetCountdown: resetShown.countdown ?? -1, resetTip: resetShown.tip ? 1 : 0,
+      run: run ? run.state() : FARE_RUN_STATES.none,
     };
   }
 
@@ -2724,7 +2753,34 @@ export function createDriveCore(source, options = {}) {
     /** The shift as the app starts it: { phases, riders, wallet: { cents, rides }, streets }, or null outside one. */
     shiftInfo: () => (shift ? shift.info() : null),
     /** The shift's dashboard lines as the game words them (fare-session.mjs text), or null outside one. */
-    fareText: () => (shift ? shift.text(car, { tour: Boolean(fareNow?.guided) }) : null),
+    fareText: () => {
+      if (!shift) return null;
+      const text = shift.text(car, { tour: Boolean(fareNow?.guided) });
+      // (sticky/index.js: `body.sticky-shift #trip-meter{display:none!important}`, the trip meter hidden
+      // while the fare run is on: its panel has the fare clock)
+      return run?.state() === FARE_RUN_STATES.on ? { ...text, meter: null } : text;
+    },
+    /**
+     * The game's fare run (fare-run.mjs) as the pages show it, or null outside a shift: { panel (the
+     * sticky's fare panel while its shift is on: fare, total, clock, word, urgent, combo,
+     * multiplier, moves, move, mood; else null), caption, tip, rating, next (the lively layer's
+     * pieces while each shows, else null), flourish }.
+     */
+    fareRunText: () => (run ? { panel: run.text(), ...run.shown() } : null),
+    /** The fare run's end card once it is over (fare-run.mjs result), or null. */
+    fareRunResult: () => run?.result() ?? null,
+    /** The app ends the drive: a fare run still on ends as its own end would (its record kept); its card, or null with none begun. */
+    endFareRun: () => {
+      if (!run) return null;
+      const card = run.end();
+      // (its card's cue now, with the record's "store" event the shift's own events carry)
+      for (const e of run.takeEvents()) events.push(e);
+      return card;
+    },
+    /** The fare run as the sticky loop's info() and the lively layer's give it (for the tests). */
+    fareRunInfo: () => (run ? { shift: run.info(), show: run.show(), asked: run.asked() } : null),
+    /** What the fare run is handed each frame (main.js's `get()` for the two pages), or null outside a shift: for the tests' stand-in page. */
+    fareRunLook: () => (run ? runLook() : null),
     /** The player asks for a ride (main.js requestRider; `manual` false while the assisted driver has the wheel). True when one was booked. */
     requestFare: (manual = true) => Boolean(shift?.request(car, manual)),
     /**

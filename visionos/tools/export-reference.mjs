@@ -380,15 +380,17 @@ export async function exportFiguresReference() {
  * paid. No scenery: CI's Mac jobs capture their own, which can differ from this one by a car.
  */
 export const REFERENCE_FARES = Object.freeze({ cruise: 23.8, paid: 2, limitTicks: 60 * 360, every: 30, textEvery: 120, drawnEvery: 480, bare: { every: 40, samples: 12, limitTicks: 60 * 90 } });
-/** The events a shift's replay is held to: the fares, the cab's door, what the device keeps, a blow and a put-back. */
-export const FARE_EVENT_TYPES = Object.freeze(['fare', 'door', 'store', 'hit', 'recover']);
+/** The events a shift's replay is held to: the fares, the cab's door, what the device keeps, a blow, a put-back and the fare run's cues. */
+export const FARE_EVENT_TYPES = Object.freeze(['fare', 'door', 'store', 'hit', 'recover', 'run']);
 
 /**
  * The reference shift through the bridge as the app drives it: the shift's numbers at the start
  * (startShift), the frames every REFERENCE_FARES.every ticks, the fare events, the dashboard's
  * words and the stop's mark every `textEvery` ticks (every `drawnEvery` with where the game's own
  * markers.js puts each piece of it: game-markers.mjs drawn), what the device was told to keep, and
- * the next shift started from it (its wallet and first frame). And `bare`: a shift on empty
+ * the next shift started from it (its wallet and first frame). The game's fare run beside it: its
+ * words (fareRunText) at each sample of the dashboard's, and at the end its card as the app's end of
+ * the drive ends it (endFareRun) with the events that come with it. And `bare`: a shift on empty
  * pavements, whose pickups markers.js marks with its stand-in rider.
  */
 export function exportFaresReference() {
@@ -397,7 +399,7 @@ export function exportFaresReference() {
   const info = JSON.parse(bridge.startShift(''));
   const T = REFERENCE_FARES, call = [MODES.assist, T.cruise, 0, 0, 0, 0];
   const start = bridge.frame();
-  const frames = [], events = [], texts = [], marks = [], kept = {};
+  const frames = [], events = [], texts = [], runTexts = [], marks = [], kept = {};
   // (the game's own markers.js beside it, shown the same fare: where it puts each piece of the
   // mark, for the Swift poses; with the crowd, main.js gives it no stand-in rider)
   const game = gameMarkers(bridge.core.ground, false);
@@ -414,12 +416,16 @@ export function exportFaresReference() {
     if (tick % T.every === 0) frames.push(f);
     if (tick % T.textEvery === 0) {
       texts.push({ tick, text: JSON.parse(bridge.fareText()) });
+      runTexts.push({ tick, text: JSON.parse(bridge.fareRunText()) });
       const m = bridge.fareMarks();
       if (m.length) marks.push({ tick, marks: m, ...(tick % T.drawnEvery === 0 ? { drawn: drawn(bridge, game, f) } : {}) });
     }
   }
   if (paid < T.paid) throw new Error(`the reference shift paid ${paid} rides in ${tick} ticks`);
-  const final = bridge.frame(), finalText = JSON.parse(bridge.fareText());
+  const final = bridge.frame(), finalText = JSON.parse(bridge.fareText()), finalRun = JSON.parse(bridge.fareRunText());
+  // (the app's end of the drive ends the fare run still on: its card, and the record kept)
+  const card = JSON.parse(bridge.endFareRun()), ended = JSON.parse(bridge.events());
+  for (const e of ended) if (e.type === 'store') kept[e.key] = e.text;
   const again = JSON.parse(bridge.startShift(JSON.stringify(kept)));
   // On empty pavements markers.js shows its stand-in rider at the pickup (main.js: no crowd).
   const bare = createBridge(readFileSync(SLICE_FILE('embarcadero'), 'utf8'), { traffic: true });
@@ -433,7 +439,8 @@ export function exportFaresReference() {
     if (m.length && m[MARK_STOP.indexOf('rider')] === 1) bareMarks.push({ tick: t, marks: m, drawn: drawn(bare, bareGame, f) });
   }
   if (bareMarks.length < T.bare.samples) throw new Error(`the stand-in rider was marked on ${bareMarks.length} samples`);
-  return { fields: FRAME_FIELDS, every: T.every, textEvery: T.textEvery, ticks: tick, call, people: count, info, start, frames, events, texts, marks, final, finalText, kept,
+  return { fields: FRAME_FIELDS, every: T.every, textEvery: T.textEvery, ticks: tick, call, people: count, info, start, frames, events, texts, runTexts, marks, final, finalText, finalRun,
+    end: { card, events: ended }, kept,
     again: { wallet: again.wallet, frame: bridge.frame() }, bare: bareMarks };
 }
 

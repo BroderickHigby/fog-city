@@ -1402,7 +1402,7 @@ test('the taxi shift still books, drives, settles and words a fare as main.js, i
   has(main, 'let lastReceipt=null, nextDispatchTick = 0, nearbyHail = null, pullOverArmed = false, curbDwell = 0, farePadHeld = false;');
   has(session, 'let fare = null, lastReceipt = null, nextDispatchTick = (options.tick ?? 0) + FARES.firstDispatch, nearbyHail = null, pullOverArmed = false, curbDwell = 0;');
   assert.equal(FARES.firstDispatch, 18);
-  has(core, 'shift = null;\n    fareNow = null;\n    navigation = route;');
+  has(core, 'shift = null;\n    fareNow = null;\n    run = null;\n    navigation = route;');
 
   // -- who may be asked, and the booking
   has(main, 'const canLoad = target => clearFareStop(world, curbs, parked, target);');
@@ -1537,7 +1537,7 @@ test('the taxi shift still books, drives, settles and words a fare as main.js, i
     'function shiftBefore(guided) {',
     'shift.pullOver(car, guided, guide.waitingFor);',
     'const rule = drivingRule(guide.rules, guide.state, guide.controls, navigation.nearest(car.x, car.z).s, car.speed, tick + 1);',
-    'const found = shift.dispatchTick(car, tick + 1, guided);',
+    'let found = shift.dispatchTick(car, tick + 1, ask);',
     'const goal = shift.target() ?? (navigation === route ? finishStop : null);',
     'const stopping = rule && (!goal || rule.s < goal.s) ? rule : null;',
     'guide.waitingFor = stopping && Math.abs(stopping.s - pos.s) < 4 && Math.abs(car.speed) < 1 ? stopping.kind : null;',
@@ -1749,7 +1749,7 @@ test('the taxi shift still books, drives, settles and words a fare as main.js, i
   // unpaid, or its rider is at the cab; fares.spec-node.mjs holds the same rule to a whole shift)
   const loop = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveLoop.swift');
   has(loop, 'if event.phase == "arrived" { awaitingPay = true } else if event.phase == "paid" || event.phase == "cancelled" || event.phase == "booked" { awaitingPay = false }');
-  has(loop, 'if frame.finished && abs(frame.speed) < 0.5 && !shiftBusy(frame) {');
+  has(loop, 'if (frame.finished || runOver(frame)) && abs(frame.speed) < 0.5 && !shiftBusy(frame) {');
   has(loop, 'if frame.fareInHand || awaitingPay { return true }');
   has(loop, 'case .approaching, .boarding, .boarded, .exiting, .alighting: return true');
   const tests = read('visionos/tests/fares.spec-node.mjs');
@@ -3432,5 +3432,126 @@ test('the reset prompt is still asked, worded, kept and answered as main.js, res
   inOrder(fields, ['tip = words.tip ? w.tip : nil', 'button = device == .touch'], 'DriveFields.swift');
   inOrder(input, ['|| (now.up && !lastButtons.up) { out.append(.recover) }'], 'GameInput.swift');
   inOrder(panels, ['if prompt.button {', 'Text(prompt.title)', 'Text(prompt.detail)', 'if let tip = prompt.tip {'], 'Panels.swift');
+  assert.deepEqual(missed, [], 'lines of the game that have moved');
+});
+
+// ---------- the fare run round a shift ----------
+// visionos/core/fare-run.mjs runs the game's sticky/fare-run.mjs, combo.mjs, store.mjs and
+// lively-fares/show.mjs as they are; the glue round them is the two page modules' own
+// (sticky/index.js and lively-fares/index.js), mirrored there. fare-run.spec-node.mjs holds the
+// mirror to both pages, untouched, over a shift; this fails first when a line it copies moves.
+test('the fare run is still stepped, paid, asked for, worded and shown as sticky/index.js and lively-fares/index.js have it', async () => {
+  const { FARE_RUN, FARE_RUN_WORDS } = await import('../core/fare-run.mjs');
+  const main = read('waterfront/main.js'), sticky = read('waterfront/sticky/index.js'), lively = read('waterfront/lively-fares/index.js');
+  const core = read('visionos/core/drive-core.mjs'), run = read('visionos/core/fare-run.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- main.js: what the two pages are handed each frame (fare-run.mjs's `look`)
+  inOrder(main, ["const sticky = attachSticky({ $, race, meter, roads, params, touch, touchScreen, get: () => ({ mode, car, fare, target: fareTarget(fare), receipt: lastReceipt, walking: walking.player,",
+    'hail: nearbyHail, waiting: waitingFor, rider: promenade?.passenger()?.state,', "vehicles: traffic.vehicles, menuOpen: !$('options').hidden }),",
+    'attachLivelyFares({ params, get: () => ({ mode, fare, rider: promenade?.passenger()?.state, target: fareTarget(fare) }) });'], 'main.js');
+  // -- sticky/index.js: its frame, the combo's moves, the fare run's frame and the panel
+  inOrder(sticky, ['body.sticky-shift #trip-meter{display:none!important}'], 'sticky/index.js (the trip meter hidden while a run is on)');
+  inOrder(sticky, ['let shift = createShift(), style = createStyle();', 'function beginShift(ask) {', 'shift = startShift(store.read().bestShift);', 'style = createStyle();',
+    'function askRider() {', "if (g.mode === 'driver' && !g.walking && !g.target) act.requestRider();", 'seen.askAt = performance.now();'], 'sticky/index.js (begin, ask)');
+  inOrder(sticky, ['function endShift() {', 'const { best, isBest } = store.shift(shift.cents, shift.fares.length);',
+    "el('small', { textContent: shift.fares.length + ' fares · ' + clockText(shift.t) }),",
+    "el('h2', {}, 'Shift total ' + shiftDollars(shift.cents), el('span', { className: 'best', textContent: isBest ? 'New best!' : 'Best ' + shiftDollars(best) })),",
+    "el('div', { className: 'fares', textContent: shift.fares.map((f) => shiftDollars(f.total) + (f.multiplier > 1 ? ' ×' + f.multiplier : '')).join('  ·  ') }),",
+    'shift = { ...shift, on: false, shown: true };'], 'sticky/index.js (endShift)');
+  inOrder(sticky, ['function fareFrame(g, dt, paused) {', 'const fare = g.fare, phase = fare?.phase ?? null, trip = fare?.tripId ?? null;',
+    "if (!shift.on && !card && trip && (phase === 'pickup' || phase === 'drop')) beginShift(false);",
+    "if (shift.on && phase === 'drop' && shift.current?.tripId !== trip) {", 'const metres = fare.drop && fare.pickup ? Math.abs(fare.drop.s - fare.pickup.s) : 800;',
+    'shift = boarded(shift, { tripId: trip, metres, sequence: shift.fares.length });', "if (style.sinceHit > 6) events.push({ type: 'stop' });",
+    'if (g.receipt && g.receipt !== seen.receipt) {', 'seen.receipt = g.receipt;', 'if (shift.on && shift.current && trip === shift.current.tripId) {',
+    'if (g.receipt.depleted) shift = dropFare(shift, trip);', "if (style.sinceHit > 6) shift = styleEvents(shift, [{ type: 'stop' }]);",
+    'const r = settleFare(shift, trip, g.receipt.amount);', 'shift = r.shift;', "if (r.pay.extra) Promise.resolve(meter.adjust('sticky:' + trip, r.pay.extra)).catch(() => {});",
+    'if (!shift.done) setTimeout(askRider, 1400);',
+    "if (shift.on && shift.current && (!trip || trip !== shift.current.tripId || phase === 'expired')) shift = dropFare(shift, shift.current.tripId);",
+    'seen.trip = trip; seen.phase = phase;', 'if (events.length) shift = styleEvents(shift, events);', 'if (!paused) shift = tickShift(shift, dt);',
+    'if (shift.on && !shift.done && !g.target && !trip && performance.now() - seen.askAt > 6000) askRider();', 'if (shift.on && shift.done) endShift();'], 'sticky/index.js (fareFrame)');
+  inOrder(sticky, ['const dt = Math.min(.1, Math.max(0, (now - last) / 1000));', 'function tick(now, dt) {',
+    "const paused = g.mode === 'intro' || g.menuOpen || document.hidden;", 'if (shift.on && g.vehicles) for (const v of g.vehicles) {',
+    'if (!v.active || v.taken || Math.abs(c.x - g.car.x) > 30 || Math.abs(c.z - g.car.z) > 30) continue;',
+    'bodies.push({ key: v.id, x: c.x, z: c.z, heading: c.heading, vx: Math.sin(c.heading) * c.speed, vz: -Math.cos(c.heading) * c.speed, hl: v.model?.dimensions?.halfLength ?? 2.3, hw: v.model?.dimensions?.halfWidth ?? .95 });',
+    'const st = stepStyle(style, g.car, paused ? 0 : dt, bodies);', 'style = st.style;', "if (shift.on && info.phase === 'idle' && st.events.length && !g.walking) {",
+    'shift = styleEvents(shift, st.events);', 'const e = st.events.at(-1);',
+    "moveNote = { text: LABELS[e.type] + (e.type === 'crash' || e.type === 'scare' ? ' · combo lost' : ' · ×' + multiplier(shift.chain)), until: now + 1800 };",
+    "if (info.phase === 'idle' && !g.fare?.parkRide) { fareFrame(g, dt, paused); stallFrame(g, dt, paused); }", 'hud(g, now);'], 'sticky/index.js (tick)');
+  inOrder(sticky, ['function hud(g, now) {', 'const on = shift.on && !card;', 'if (!on) return;',
+    'const m = multiplier(shift.chain), mood = cur && MOODS.find((x) => x.id === cur.mood);',
+    'const fareNo = Math.min(SHIFT.fares, shift.fares.length + 1), left = Math.max(0, SHIFT.seconds - shift.t);',
+    "const key = [fareNo, Math.ceil(left), cur ? Math.ceil(cur.left) : '-', m, shift.cents, mood?.id, moveNote && now < moveNote.until ? moveNote.text : ''].join('|');",
+    'if (farePanel.dataset.key === key) return;',
+    "el('small', { textContent: 'Fare ' + fareNo + ' of ' + SHIFT.fares + ' · shift ' + (left > 0 ? clockText(left) : 'last fare') }), el('small', { textContent: shiftDollars(shift.cents) })),",
+    "el('span', { className: 'clock' + (cur && cur.left < 12 ? ' urgent' : '') + (cur ? '' : ' word'), textContent: cur ? clockText(cur.left) : (g.target ? 'Pick-up' : 'Find a fare') }),",
+    "el('span', { className: 'combo x' + m, textContent: '×' + m })),",
+    "el('div', { className: 'moves', textContent: moveNote && now < moveNote.until ? moveNote.text : cur ? 'Tip for speed and style' : 'Drifts · near misses · jumps · clean stops' }),",
+    "...(mood ? [el('div', { className: 'mood', textContent: mood.name + ': “' + mood.line + '”' })] : []));"], 'sticky/index.js (hud)');
+  // -- lively-fares/index.js: its frame, its read of the sticky loop, what each cue puts up and for how long
+  inOrder(lively, ['.lively-glow{animation:lively-glow 1.2s ease-out 1}'], 'lively-fares/index.js (the flourish)');
+  inOrder(lively, ["const nextTag = el('div', { id: 'lively-next', textContent: 'Next fare' });", 'function say(who, text, seconds) {',
+    "caption.replaceChildren(el('b', { textContent: who }), el('span', { textContent: '“' + text + '”' }));",
+    "case 'caption': say(c.who, c.text, c.seconds); break;",
+    "tip.replaceChildren('+' + dollars(c.cents || c.total), el('small', { textContent: c.cents ? 'Tip · fare ' + dollars(c.total) : 'Fare paid' }));",
+    'flash(tip, 1.9); bills(c.cents > 0 ? 7 : 3);', "case 'rating': rating.replaceChildren(el('i', { textContent: c.text.slice(0, 5) }), ' ' + c.word); flash(rating, 2.6); break;",
+    "case 'parting': say(mood?.name ?? 'Passenger', c.text, 3.2); break;", "case 'next': {", 'flash(nextTag, 2.6);',
+    'function readSticky(force) {', 'if (!force && now - stickyAt < 250) return;', 'if (show.trip) {',
+    'const m = MOODS.find((x) => x.id === cur?.mood && cur?.tripId === show.trip) ?? (mood?.trip === show.trip ? mood : moodFor(show.trip));',
+    'mood = { ...m, trip: show.trip };', 'pay = p ? { ...p, poorLine: MOODS.find((x) => x.id === p.mood)?.poor } : null;',
+    'const dt = Math.min(.1, Math.max(0, (now - last) / 1000));', "if (g.mode !== 'intro') {", 'if (tripId && tripId !== show.trip) { mood = null; pay = null; }',
+    "readSticky(show.stage === 'ride' || show.stage === 'hop-out' || show.stage === 'paid' || show.stage === 'hop-in');",
+    'const r = stepShow(show, { tripId, phase: g.fare?.phase ?? null, rider: g.rider ?? null, mood: show.trip && mood ? mood : (tripId ? moodFor(tripId) : null),',
+    'pay: pay && pay.tripId === show.trip ? pay : null, target: Boolean(g.target) }, dt);', 'show = r.show;', 'if (show.trip && !mood) readSticky(true);',
+    'for (const c of r.cues) cue(c);'], 'lively-fares/index.js');
+  const dollars = 'const dollars = (cents) => \'$\' + (cents / 100).toFixed(2);';
+  inOrder(lively, [dollars], 'lively-fares/index.js (dollars)');
+  inOrder(run, [dollars], 'fare-run.mjs (dollars)');
+  // -- the numbers fare-run.mjs names, each as the line it copies has it
+  const number = (text, re) => Number(text.match(re)?.[1]);
+  assert.equal(FARE_RUN.askAfter, number(sticky, /setTimeout\(askRider, (\d+)\)/));
+  assert.equal(FARE_RUN.askEvery, number(sticky, /seen\.askAt > (\d+)\) askRider\(\)/));
+  assert.equal(FARE_RUN.cleanStop, number(sticky, /style\.sinceHit > (\d+)\) events\.push/));
+  assert.equal(FARE_RUN.moveNote, number(sticky, /until: now \+ (\d+) \};/));
+  assert.equal(FARE_RUN.near, number(sticky, /Math\.abs\(c\.x - g\.car\.x\) > (\d+)/));
+  assert.equal(FARE_RUN.car.hl, number(sticky, /halfLength \?\? ([\d.]+)/));
+  assert.equal(FARE_RUN.car.hw, number(sticky, /halfWidth \?\? ([\d.]+)/));
+  assert.equal(FARE_RUN.urgent, number(sticky, /cur\.left < (\d+) \? ' urgent'/));
+  assert.equal(FARE_RUN.readEvery, number(lively, /now - stickyAt < (\d+)\) return/));
+  assert.equal(FARE_RUN.frameMax, number(sticky, /Math\.min\(([\d.]+), Math\.max\(0, \(now - last\) \/ 1000\)\)/));
+  assert.equal(FARE_RUN.frameMax, number(lively, /Math\.min\(([\d.]+), Math\.max\(0, \(now - last\) \/ 1000\)\)/));
+  assert.equal(FARE_RUN.tip, number(lively, /flash\(tip, ([\d.]+)\)/));
+  assert.equal(FARE_RUN.rating, number(lively, /flash\(rating, ([\d.]+)\)/));
+  assert.equal(FARE_RUN.parting, number(lively, /'Passenger', c\.text, ([\d.]+)\)/));
+  assert.equal(FARE_RUN.next, number(lively, /flash\(nextTag, ([\d.]+)\)/));
+  assert.equal(FARE_RUN.bills.tip, number(lively, /bills\(c\.cents > 0 \? (\d+) :/));
+  assert.equal(FARE_RUN.bills.plain, number(lively, /bills\(c\.cents > 0 \? \d+ : (\d+)\)/));
+  assert.equal(FARE_RUN.flourish, number(lively, /animation:lively-glow ([\d.]+)s/));
+  assert.equal(FARE_RUN.unpaid, lively.match(/say\(mood\?\.name \?\? '(\w+)', c\.text/)?.[1]);
+  // -- the words fare-run.mjs names, as the pinned lines above write them
+  const W = FARE_RUN_WORDS;
+  assert.equal(W.fareOf(2, 5) + W.shift, 'Fare 2 of 5 · shift ');
+  assert.deepEqual([W.lastFare, W.pickUp, W.find, W.tipFor, W.moves, W.lost, W.times], ['last fare', 'Pick-up', 'Find a fare', 'Tip for speed and style', 'Drifts · near misses · jumps · clean stops', ' · combo lost', ' · ×']);
+  assert.deepEqual([W.fares, W.total, W.newBest, W.best, W.between, W.tip, W.paid, W.next], [' fares · ', 'Shift total ', 'New best!', 'Best ', '  ·  ', 'Tip · fare ', 'Fare paid', 'Next fare']);
+  // -- the core: the run stepped after the tick, the guided cab asking for nothing once the card is up, the trip meter hidden
+  inOrder(core, ['const ask = guided && run?.state() !== FARE_RUN_STATES.over;', 'let found = shift.dispatchTick(car, tick + 1, ask);',
+    'if (guided && !ask && !shift.target() && !shift.lettingRiderOut()) found = false;'], 'drive-core.mjs (the dispatch)');
+  inOrder(core, ['return run?.state() === FARE_RUN_STATES.on ? { ...text, meter: null } : text;'], 'drive-core.mjs (the trip meter)');
+  // -- the app: the drive ends at the run's card, its words on the dashboard and over the bonnet, its card at the end
+  const loop = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveLoop.swift'), panels = read('visionos/FogCityVision/Sources/Panels.swift');
+  inOrder(loop, ['if runOver(frame), !shiftBusy(frame) { return .assist(cruise: 0, gas: 0, brake: 1, lane: 0) }'], 'DriveLoop.swift (the brake)');
+  inOrder(loop, ['if (frame.finished || runOver(frame)) && abs(frame.speed) < 0.5 && !shiftBusy(frame) {', 'let card = core.endFareRun()', 'events += core.takeEvents()',
+    'shiftSummary = summary(frame, run: card)'], 'DriveLoop.swift (the end)');
+  inOrder(loop, ['if core.shift != nil, let run = core.fareRunText(), !run.isEmpty { hud.fareRun = run }'], 'DriveLoop.swift (the words)');
+  inOrder(panels, ['FareStatus(fare: fare, run: model.hud.fareRun?.panel)', 'if let run {', 'FareRunPanel(panel: run)', 'struct FareRunPanel: View {', 'struct LivelyFare: View {',
+    'LivelyFare(run: run)', 'if let card = shift.run {'], 'Panels.swift');
   assert.deepEqual(missed, [], 'lines of the game that have moved');
 });

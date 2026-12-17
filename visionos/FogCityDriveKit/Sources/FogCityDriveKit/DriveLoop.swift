@@ -106,6 +106,9 @@ public struct DriveHUD: Equatable {
     public var race: RaceHUD?
     /// A taxi shift's fare, trip meter, shift meter and fare button; nil outside a shift.
     public var fare: FareHUD?
+    /// The game's fare run round a shift: its fare panel while the run is on, and the passenger's
+    /// line, the tip, the rating and the next fare's tag while each shows; nil with none of them.
+    public var fareRun: FareRunText?
     public init() {}
 }
 
@@ -406,6 +409,11 @@ public final class DriveLoop {
     private var shiftFrom = (cents: 0, rides: 0)
     private var awaitingPay = false
     private var saidFare: String?
+    /// The fare run's pieces VoiceOver has heard (each is said when it first shows).
+    private var saidRun: (caption: FareRunText.Caption?, tip: FareRunText.Tip?, rating: FareRunText.Rating?) = (nil, nil, nil)
+    /// The time now, ms since 1970, as a shift starts: the game's fare run stamps its record with it
+    /// (the device's clock; a test may set its own).
+    public var wallClock: () -> Double = { Date().timeIntervalSince1970 * 1000 }
     /// The fare's mark after the last tick.
     private var fareMark: FareMark?
 
@@ -472,9 +480,10 @@ public final class DriveLoop {
         shiftSummary = nil
         awaitingPay = false
         saidFare = nil
+        saidRun = (nil, nil, nil)
         if plan == .shift {
             do {
-                try core.startShift(kept: kept)
+                try core.startShift(kept: kept, wall: wallClock())
                 shiftFrom = (core.frame.shiftCents, core.frame.shiftRides)
                 return
             } catch {
@@ -715,10 +724,17 @@ public final class DriveLoop {
                 for event in events where event.type == "fare" {
                     if event.phase == "arrived" { awaitingPay = true } else if event.phase == "paid" || event.phase == "cancelled" || event.phase == "booked" { awaitingPay = false }
                 }
-                if frame.finished && abs(frame.speed) < 0.5 && !shiftBusy(frame) {
+                // (a shift's drive ends at the course's end, or once the game's fare run is over: its
+                // card up, the cab brought to a stop when no ride is left in hand)
+                if (frame.finished || runOver(frame)) && abs(frame.speed) < 0.5 && !shiftBusy(frame) {
                     phase = .finished
                     finishedAt = time
-                    if core.shift != nil { shiftSummary = summary(frame) }
+                    if core.shift != nil {
+                        // (a fare run still on ends with the drive, as its own end would: its card, its record kept)
+                        let card = core.endFareRun()
+                        events += core.takeEvents()
+                        shiftSummary = summary(frame, run: card)
+                    }
                 }
             }
         }
@@ -761,7 +777,7 @@ public final class DriveLoop {
         }
         var hud: DriveHUD?
         hudClock += dt
-        if hudClock > 0.1 || cue != nil || restarted || fareAsked || phase != before || hold != heldBefore || events.contains(where: { DriveLoop.prompt.contains($0.type) || $0.type == "fare" }) {
+        if hudClock > 0.1 || cue != nil || restarted || fareAsked || phase != before || hold != heldBefore || events.contains(where: { DriveLoop.prompt.contains($0.type) || $0.type == "fare" || $0.type == "run" }) {
             hudClock = 0
             let fresh = makeHUD(frame)
             hud = fresh
@@ -804,7 +820,14 @@ public final class DriveLoop {
             // them on, the cab to hold for them, the fare paid)
             if let note = fresh.fare?.note, note != saidFare { spoken.append(DriveLoop.speech(note)) }
             if fresh.fare != nil { saidFare = fresh.fare?.note }
+            // (the fare run's show: the passenger's line, the tip and the rating, each when it first shows)
+            let run = fresh.fareRun
+            if let caption = run?.caption, caption != saidRun.caption { spoken.append(DriveLoop.speech(FareRunText.speech(caption: caption))) }
+            if let tip = run?.tip, tip != saidRun.tip { spoken.append(DriveLoop.speech(FareRunText.speech(tip: tip))) }
+            if let rating = run?.rating, rating != saidRun.rating { spoken.append(DriveLoop.speech(FareRunText.speech(rating: rating))) }
+            saidRun = (run?.caption, run?.tip, run?.rating)
             if phase == .finished, before != .finished, let summary = shiftSummary {
+                if let card = summary.run { spoken.append(DriveLoop.speech("\(card.title) · \(card.best) · \(card.line)")) }
                 spoken.append(DriveLoop.speech("\(summary.line) · \(summary.label) \(summary.total)"))
             }
         }
@@ -834,20 +857,28 @@ public final class DriveLoop {
         }
     }
 
-    /// The shift as it ended: the wallet's words (fare-session.mjs text) and what this shift added.
-    private func summary(_ frame: DriveFrame) -> FareHUD.Summary {
+    /// The game's fare run round a shift is over: its card is up.
+    private func runOver(_ frame: DriveFrame) -> Bool {
+        core.shift != nil && frame.fareRun == .over
+    }
+
+    /// The shift as it ended: the wallet's words (fare-session.mjs text), what this shift added, and
+    /// the fare run's card.
+    private func summary(_ frame: DriveFrame, run: FareRunCard?) -> FareHUD.Summary {
         let wallet = core.fareText()?.shift
         return FareHUD.Summary(label: wallet?.label ?? "", total: wallet?.total ?? FareHUD.dollars(frame.shiftCents),
-                               rides: frame.shiftRides - shiftFrom.rides, cents: frame.shiftCents - shiftFrom.cents)
+                               rides: frame.shiftRides - shiftFrom.rides, cents: frame.shiftCents - shiftFrom.cents, run: run)
     }
 
     /// This tick's controls. In a race: the game's race test driver when unattended, and after the
     /// line the game's driver brings the car to a stop whatever the controls (the slice ends just past it).
+    /// In a shift whose fare run is over, the cab is brought to a stop once no ride is left in hand.
     private func input(_ inputs: Inputs, after frame: DriveFrame) -> DriveInput {
         if core.race != nil {
             if frame.finished { return .assist(cruise: 0, gas: 0, brake: 1, lane: 0) }
             if autodrive { return .driver(boost: true) }
         }
+        if runOver(frame), !shiftBusy(frame) { return .assist(cruise: 0, gas: 0, brake: 1, lane: 0) }
         return controls.input(mode: inputs.mode, pad: inputs.pad, touch: inputs.touch, assist: inputs.assist, keys: inputs.keys, racing: raceKeys(frame))
     }
 
@@ -902,6 +933,7 @@ public final class DriveLoop {
             hud.race = race
         }
         if core.shift != nil, let text = core.fareText() { hud.fare = FareHUD(text) }
+        if core.shift != nil, let run = core.fareRunText(), !run.isEmpty { hud.fareRun = run }
         return hud
     }
 }

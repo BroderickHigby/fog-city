@@ -24,6 +24,7 @@ import { createDriveCore, FRAME_FIELDS, PEOPLE_ROW, PEOPLE_VIEW, FARE_RIDER_IDS 
 import { createBridge, MODES } from '../core/bridge.mjs';
 import { FARES, FARE_PHASES, RIDER_STATES, FARE_MARK, MARK_STOP, MARK_CHEVRON, FARE_WORDS, TRIPS_KEY, courseStreets } from '../core/fare-session.mjs';
 import { MathUtils } from '../core/no-three.mjs';
+import { FARE_RUN_STATES } from '../core/fare-run.mjs';
 import { BUNDLE_FILE } from '../tools/build-core.mjs';
 import { PEOPLE_FILE } from '../tools/export-people.mjs';
 import { SCENERY_DIR } from '../tools/capture-scenery.mjs';
@@ -239,7 +240,7 @@ function guidedShift() {
     const route = core.route;
     // (with the crowd: main.js gives the markers no stand-in rider)
     const game = gameMarkers(core, false);
-    const events = [], stored = {}, problems = [], seen = { doorOpen: 0, doorMost: 0, loopEnds: -1, awaitingPay: false, lastPaid: -1, kerbChecked: 0, states: new Set(), phases: new Set(), riderRows: 0, riderHidden: 0, seated: 0, marks: 0, chevrons: 0, mostChevrons: 0, markersCompared: 0, words: new Set(), signalTicks: 0 };
+    const events = [], stored = {}, problems = [], seen = { doorOpen: 0, doorMost: 0, loopEnds: -1, runOver: -1, awaitingPay: false, lastPaid: -1, kerbChecked: 0, states: new Set(), phases: new Set(), riderRows: 0, riderHidden: 0, seated: 0, marks: 0, chevrons: 0, mostChevrons: 0, markersCompared: 0, words: new Set(), signalTicks: 0 };
     const W = PEOPLE_ROW.length;
     const LIMIT = 60 * 900;
     let ticks = LIMIT, was = core.frame();
@@ -249,7 +250,7 @@ function guidedShift() {
       const f = core.stepAssist({ cruise: GAME_PACE });
       for (const e of core.takeEvents()) {
         if (e.type === 'store') stored[e.key] = e.text;
-        else if (['fare', 'door', 'hit', 'recover'].includes(e.type)) events.push({ tick: f.tick, s: f.routeS, speed: f.speed, ...e });
+        else if (['fare', 'door', 'hit', 'recover', 'run'].includes(e.type)) events.push({ tick: f.tick, s: f.routeS, speed: f.speed, ...e });
         // (a booked stop is clear of the kerb's parked cars, by the game's own test on the streets it was booked on: fare-kerb.mjs)
         // (DriveLoop.swift's own account of a ride set down and not yet paid)
         if (e.type === 'fare') {
@@ -269,11 +270,13 @@ function guidedShift() {
         seen.doorMost = Math.max(seen.doorMost, f.door);
         if (riderName[f.rider] !== 'boarding') note(`tick ${f.tick}: the door is open ${f.door.toFixed(2)} while the rider is ${riderName[f.rider]}`);
       }
-      // -- where the headset's loop ends the drive (DriveLoop.swift shiftBusy): stood past the line,
-      // with no ride in hand, none set down unpaid, and no rider at the cab
+      // -- where the headset's loop ends the drive (DriveLoop.swift shiftBusy): stood past the line, or
+      // once the fare run's card is up (the loop then brakes), with no ride in hand, none set down
+      // unpaid, and no rider at the cab
       const busy = f.farePhase === FARE_PHASES.pickup || f.farePhase === FARE_PHASES.drop || seen.awaitingPay
         || ['approaching', 'boarding', 'boarded', 'exiting', 'alighting'].includes(riderName[f.rider]);
-      if (seen.loopEnds < 0 && f.finished && Math.abs(f.speed) < 0.5 && !busy) seen.loopEnds = f.tick;
+      if (seen.loopEnds < 0 && (f.finished || f.run === FARE_RUN_STATES.over) && Math.abs(f.speed) < 0.5 && !busy) seen.loopEnds = f.tick;
+      if (seen.runOver < 0 && f.run === FARE_RUN_STATES.over) seen.runOver = f.tick;
       if (f.rider !== was.rider) turns.push([f.tick, riderName[was.rider], riderName[f.rider]]);
       if (f.waiting === 1) seen.signalTicks++;
       const p = core.crowd.passenger, rider = riderName[f.rider];
@@ -382,6 +385,12 @@ test('a shift with the assisted driver at the game\'s pace: riders picked up and
   // -- paid in full: nothing struck, no one late (the game's own price)
   assert.equal(events.filter((e) => e.type === 'hit').length, 0, 'the cab struck nothing');
   assert.equal(events.filter((e) => e.type === 'recover').length, 0, 'and was never put back');
+  // (and the game's fare run pays its tips on each fare into the wallet under its own id, after the meter's pay;
+  // a ride that ends after the run's card is the meter's alone, as sticky/index.js has it: `shift.on` is false)
+  const pays = events.filter((e) => e.type === 'run' && e.cue === 'pay');
+  const inRun = paid.filter((e) => seen.runOver < 0 || e.tick < seen.runOver);
+  assert.ok(inRun.length >= 2, `${inRun.length} rides paid before the card`);
+  assert.deepEqual(pays.map((e) => e.trip), inRun.map((e) => e.trip), 'the fare run pays each fare the meter paid while it is on');
   let cents = 0;
   paid.forEach((e, i) => {
     const b = booked[i];
@@ -392,6 +401,11 @@ test('a shift with the assisted driver at the game\'s pace: riders picked up and
     cents += e.amount;
     assert.equal(e.shiftCents, cents);
     assert.equal(e.rides, i + 1);
+    if (i >= pays.length) return;
+    assert.equal(pays[i].tick, e.tick, 'the run pays on the tick the meter does');
+    assert.equal(pays[i].fare, e.amount);
+    assert.equal(pays[i].fare + pays[i].extra, pays[i].total);
+    cents += pays[i].extra;
   });
   assert.equal(last.shiftCents, cents);
   assert.equal(last.shiftRides, paid.length);
@@ -402,7 +416,7 @@ test('a shift with the assisted driver at the game\'s pace: riders picked up and
   const wallet = JSON.parse(stored[WALLET_KEY]);
   assert.equal(wallet.cents, cents);
   assert.equal(wallet.rides, paid.length);
-  assert.deepEqual(wallet.recent, Object.fromEntries(paid.map((e) => [e.trip, e.amount])));
+  assert.deepEqual(wallet.recent, Object.fromEntries([...paid.map((e) => [e.trip, e.amount]), ...pays.filter((e) => e.extra).map((e) => ['sticky:' + e.trip, e.extra])]));
   // -- the game's taxi: each rider in by its rear right door, which unlatches, swings open and
   // shuts behind them (passenger-door.mjs), and out over the side with the door shut
   const aboard = events.filter((e) => e.type === 'fare' && e.phase === 'aboard').length;
@@ -423,9 +437,12 @@ test('a shift with the assisted driver at the game\'s pace: riders picked up and
     assert.ok(seen.words.has(words), `"${words}" was shown (${[...seen.words].join(' | ')})`);
   // -- the end: stood past the line at the course's own stop, as the sightseeing drive ends
   assert.ok(last.finished === 1 && Math.abs(last.routeS - core.finishStop.s) < 3, `stood at course metre ${last.routeS.toFixed(1)}`);
-  // (and the headset's loop ends it there, after the last ride is paid: never with a ride in hand)
+  // (and the headset's loop ends it after the last ride is paid, never with a ride in hand: at the
+  // fare run's card, which comes before the course's end at the game's pace, and asks for no more rides)
   assert.ok(seen.loopEnds > seen.lastPaid && seen.lastPaid > 0, `the loop ends the drive at tick ${seen.loopEnds}, the last ride paid at ${seen.lastPaid}`);
+  assert.ok(seen.runOver > 0 && seen.loopEnds >= seen.runOver, `the run's card at tick ${seen.runOver}, the loop's end at ${seen.loopEnds}`);
   assert.ok(seen.loopEnds <= last.tick, 'by the time the cab has pulled up');
+  assert.ok(booked.every((b) => b.tick < seen.runOver), 'no ride booked once the card is up');
   assert.equal(core.navigation, core.route, 'back on the course');
   const stats = core.shift.stats();
   assert.equal(stats.booked, booked.length);
@@ -531,11 +548,14 @@ test('by hand: the player asks for a ride, drives it and is paid the game\'s pri
   core.takeEvents();
   assert.equal(core.requestFare(), true);
   assert.equal(core.requestFare(), false, 'one ride at a time');
-  const events = [];
+  const events = [], pays = [];
   let aboardAt = -1, standing = 0;
   for (let tick = 0; tick < 60 * 150; tick++) {
     f = byHand(core);
-    for (const e of core.takeEvents()) if (e.type === 'fare') events.push({ ...e, tick: f.tick });
+    for (const e of core.takeEvents()) {
+      if (e.type === 'fare') events.push({ ...e, tick: f.tick });
+      if (e.type === 'run' && e.cue === 'pay') pays.push({ ...e, tick: f.tick });
+    }
     if (f.rider === RIDER_STATES.boarding && Math.abs(f.speed) < 0.05) standing++;
     if (aboardAt < 0 && f.farePhase === FARE_PHASES.drop) aboardAt = f.tick;
     if (events.some((e) => e.phase === 'paid')) break;
@@ -549,7 +569,12 @@ test('by hand: the player asks for a ride, drives it and is paid the game\'s pri
   assert.equal(booked.allowance, Math.ceil(7 + booked.metres / 15.2));
   assert.equal(paid.amount, priceOf(paid));
   assert.ok(paid.amount > 0 && paid.amount <= paid.quote);
-  assert.equal(core.frame().shiftCents, paid.amount);
+  // (the fare run pays its tips on top, in the same tick: sticky/index.js endFare into meter.adjust)
+  assert.equal(pays.length, 1);
+  assert.equal(pays[0].tick, paid.tick);
+  assert.equal(pays[0].fare, paid.amount);
+  assert.equal(pays[0].fare + pays[0].extra, pays[0].total);
+  assert.equal(core.frame().shiftCents, paid.amount + pays[0].extra);
   text = core.fareText();
   assert.equal(text.note, paid.depleted ? FARE_WORDS.bailed : FARE_WORDS.paid(paid.amount, paid.quote));
   assert.equal(text.shift.rides, '1 ride');
@@ -612,12 +637,17 @@ test('by hand: pulling over beside someone hailing books their ride, as the game
 
 test('a slow cruise is late at the game\'s price, and a second shift takes up the wallet the device kept', () => {
   const core = shiftCore({ furnish: false });
-  let paid = null, late = false;
+  let paid = null, pay = null, late = false;
   for (let tick = 0; tick < 60 * 150 && !paid; tick++) {
     const f = core.stepAssist({ cruise: 8.94 });
-    for (const e of core.takeEvents()) if (e.type === 'fare' && e.phase === 'paid') paid = e;
+    for (const e of core.takeEvents()) {
+      if (e.type === 'fare' && e.phase === 'paid') paid = e;
+      if (e.type === 'run' && e.cue === 'pay') pay = e;
+    }
     if (f.farePhase === FARE_PHASES.drop && tick % 30 === 0) {
-      const meter = core.fareText().meter;
+      // (the page hides the trip meter while the fare run is on: the meter's own words, read beneath it)
+      assert.equal(core.fareText().meter, null);
+      const meter = core.shift.text(core.car, { tour: true }).meter;
       if (meter.time === FARE_WORDS.late) { late = true; assert.ok(meter.loss.startsWith(FARE_WORDS.late + ' · −$'), meter.loss); assert.equal(meter.urgent, true); }
     }
   }
@@ -625,11 +655,14 @@ test('a slow cruise is late at the game\'s price, and a second shift takes up th
   assert.ok(paid.overdue > 1 && paid.damageCents === 0, `${paid.overdue.toFixed(1)} s late`);
   assert.equal(paid.amount, paid.quote - Math.floor(paid.overdue * 50 + 1e-7), 'fifty cents a second late');
   assert.ok(late, 'the meter said so');
+  // (the fare run's tips on a late ride: no speed tip, and its combo pays only what the moves earned)
+  assert.ok(pay && pay.fare === paid.amount && pay.late === true, 'the run paid the late ride');
+  assert.equal(pay.fare + pay.extra, pay.total);
   // -- the next shift on this device: the same wallet, and trips numbered on
   const kept = core.shift.kept();
   const next = shiftCore({ furnish: false, kept });
-  assert.deepEqual(next.shiftInfo().wallet, { cents: paid.amount, rides: 1 });
-  assert.equal(next.frame().shiftCents, paid.amount);
+  assert.deepEqual(next.shiftInfo().wallet, { cents: paid.amount + pay.extra, rides: 1 });
+  assert.equal(next.frame().shiftCents, paid.amount + pay.extra);
   let booked = null;
   for (let tick = 0; tick < 300 && !booked; tick++) {
     next.stepAssist({ cruise: GAME_PACE });
@@ -696,26 +729,33 @@ test('the bundle runs the shift through the bridge in a bare JavaScript context 
   assert.deepEqual(JSON.parse(info).phases, FARE_PHASES);
   assert.deepEqual(JSON.parse(info).riders, RIDER_STATES);
   const call = [MODES.assist, GAME_PACE, 0, 0, 0, 0];
-  let paid = null, kept = {}, ticks = 0;
+  let paid = null, pay = null, kept = {}, ticks = 0;
   for (; ticks < 60 * 80 && !paid; ticks++) {
     const a = module.tick(...call), b = bundled.tick(...call);
     assert.deepEqual([...b], a, `frame at tick ${ticks}`);
     const ea = module.events();
     assert.equal(bundled.events(), ea, `events at tick ${ticks}`);
-    for (const e of JSON.parse(ea)) { if (e.type === 'store') kept[e.key] = e.text; if (e.type === 'fare' && e.phase === 'paid') paid = e; }
+    for (const e of JSON.parse(ea)) {
+      if (e.type === 'store') kept[e.key] = e.text;
+      if (e.type === 'fare' && e.phase === 'paid') paid = e;
+      if (e.type === 'run' && e.cue === 'pay') pay = e;
+    }
     if (ticks % 15 === 0) {
       assert.equal(bundled.fareText(), module.fareText(), `words at tick ${ticks}`);
+      assert.equal(bundled.fareRunText(), module.fareRunText(), `the fare run's words at tick ${ticks}`);
       assert.deepEqual([...bundled.fareMarks()], module.fareMarks(), `marks at tick ${ticks}`);
       assert.deepEqual([...bundled.peoplePoses()], module.peoplePoses(), `people at tick ${ticks}`);
     }
   }
   assert.ok(paid && paid.amount === paid.quote, 'the first ride paid in the bundle (its wallet is booked at once: no Web Locks in JavaScriptCore)');
-  assert.equal(JSON.parse(kept[WALLET_KEY]).cents, paid.amount);
+  // (and the fare run's tips with it, booked by meter.adjust in the same tick)
+  assert.ok(pay && pay.fare === paid.amount, 'the fare run paid the ride');
+  assert.equal(JSON.parse(kept[WALLET_KEY]).cents, paid.amount + pay.extra);
   // (asking and giving up through the bridge; the next shift takes up what was kept)
   assert.equal(bundled.requestFare(0), 0, 'a ride is paid, the next not yet asked for by hand while the rider gets out');
   context.kept = JSON.stringify(kept);
   const again = JSON.parse(vm.runInContext('bridge.startShift(kept)', context));
-  assert.deepEqual(again.wallet, { cents: paid.amount, rides: 1 });
+  assert.deepEqual(again.wallet, { cents: paid.amount + pay.extra, rides: 1 });
   assert.equal(JSON.parse(vm.runInContext('bridge.startShift("{not json")', context)).wallet.cents, 0);
   assert.equal(vm.runInContext('bridge.fareText()', context) !== 'null', true);
   vm.runInContext('bridge.reset()', context);

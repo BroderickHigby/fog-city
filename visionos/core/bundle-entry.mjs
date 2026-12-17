@@ -4,6 +4,7 @@ export { createBridge, MODES, KEYS } from './bridge.mjs';
 export { BOARDING_ROW, BOARDING_JOINT, BOARDING_MODES, BOARDING_WALKER } from './boarding.mjs';
 export { RACE_PHASES } from './race-session.mjs';
 export { FARE_PHASES, RIDER_STATES, FARE_MARK, MARK_STOP, MARK_CHEVRON } from './fare-session.mjs';
+export { FARE_RUN_STATES, FARE_RUN, FARE_RUN_WORDS } from './fare-run.mjs';
 export { SLICE_FORMAT, SLICE_FORMAT_VERSION } from './slice-world.mjs';
 export { chunkCode, chunkKeyOf } from './side-curbs.mjs';
 import { btoa, atob } from './base64.mjs';
@@ -14,3 +15,6 @@ if (typeof globalThis.performance?.now !== 'function') globalThis.performance = 
 // (waterfront/ghost/codec.mjs packs a ghost run with the web's btoa and atob, which JavaScriptCore lacks)
 if (typeof globalThis.btoa !== 'function') globalThis.btoa = btoa;
 if (typeof globalThis.atob !== 'function') globalThis.atob = atob;
+// (waterfront/sticky/store.mjs reads its record out with structuredClone, which JavaScriptCore lacks
+// outside a page: the record is plain JSON, so a JSON copy is the same)
+if (typeof globalThis.structuredClone !== 'function') globalThis.structuredClone = (value) => (value === undefined ? value : JSON.parse(JSON.stringify(value)));

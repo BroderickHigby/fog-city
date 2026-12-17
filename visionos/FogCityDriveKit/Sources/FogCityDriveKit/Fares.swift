@@ -109,6 +109,8 @@ public struct FareText: Decodable, Equatable {
     public var buttonActs: Bool { button != nil && button != FareText.exiting }
     /// The game's words while the rider gets out (instruments.js), when the button does nothing.
     public static let exiting = "Passenger exiting"
+    /// The game's words for the button that gives the ride in hand up (instruments.js).
+    public static let cancel = "Cancel fare"
     /// The game's line while its Ride Along driver has no ride (instruments.js). Steering takes the
     /// wheel back from it in the web game; the app's assisted driver keeps the wheel whatever the
     /// player does, so the app's dashboard leaves the line out (FareHUD).
@@ -249,6 +251,8 @@ public struct FareHUD: Equatable {
     public var button: String?
     public var buttonActs = false
     public var prompt: String?
+    /// The button gives the ride in hand up (the others ask for one).
+    public var cancels: Bool { button == FareText.cancel }
 
     public init(_ text: FareText) {
         arrow = text.arrow; direction = text.direction; street = text.street
@@ -264,9 +268,12 @@ public struct FareHUD: Equatable {
         /// This shift's rides paid and their cents.
         public var rides: Int
         public var cents: Int
+        /// The game's fare run's end card (its five fares or five minutes, or as far as it went when
+        /// the drive ended first); nil when no fare was offered.
+        public var run: FareRunCard?
 
-        public init(label: String, total: String, rides: Int, cents: Int) {
-            self.label = label; self.total = total; self.rides = rides; self.cents = cents
+        public init(label: String, total: String, rides: Int, cents: Int, run: FareRunCard? = nil) {
+            self.label = label; self.total = total; self.rides = rides; self.cents = cents; self.run = run
         }
 
         /// "4 rides this shift, $104.62" (cents in dollars as the game writes them).

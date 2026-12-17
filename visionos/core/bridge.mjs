@@ -253,13 +253,15 @@ export function createBridge(sliceText, options = {}) {
      * A taxi shift from the start of the drive (drive-core.mjs startShift): the game's fares over
      * the course's streets, with whoever drives. `kept`: what the device remembers between shifts,
      * as JSON text ({ [key]: text }: the wallet and how many trips it has booked; the shift's
-     * 'store' events say what to keep). The drive must have its traffic. Returns the shift as JSON
-     * text (fare-session.mjs info: the phases' and the rider's numbers, the stop's mark, the wallet).
+     * 'store' events say what to keep). `wall`: the app's clock as the shift starts (ms since
+     * 1970), the stamp the game's fare run puts on its record of a finished shift. The drive must
+     * have its traffic. Returns the shift as JSON text (fare-session.mjs info: the phases' and the
+     * rider's numbers, the stop's mark, the wallet).
      */
-    startShift: (kept = '') => {
+    startShift: (kept = '', wall = 0) => {
       let saved = {};
       try { saved = JSON.parse(kept || '{}') ?? {}; } catch { /* (an unreadable record is no record) */ }
-      core.startShift({ kept: saved });
+      core.startShift({ kept: saved, wall });
       return JSON.stringify(core.shiftInfo());
     },
     /**
@@ -283,5 +285,14 @@ export function createBridge(sliceText, options = {}) {
      * then a MARK_CHEVRON row for each chevron); empty with no stop to make for.
      */
     fareMarks: () => core.fareMarks(),
+    /**
+     * The game's fare run as its pages show it, as JSON text (drive-core.mjs fareRunText: { panel,
+     * caption, tip, rating, next, flourish }), or "null" outside a shift.
+     */
+    fareRunText: () => JSON.stringify(core.fareRunText()),
+    /** The fare run's end card as JSON text ({ line, title, best, fares, cents, count, seconds, isBest }), or "null" while it is not over. */
+    fareRunResult: () => JSON.stringify(core.fareRunResult()),
+    /** The app ends a shift's drive: a fare run still on ends there (its record kept). Its card as fareRunResult's, or "null" with none begun. */
+    endFareRun: () => JSON.stringify(core.endFareRun()),
   };
 }

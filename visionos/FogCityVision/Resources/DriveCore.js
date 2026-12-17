@@ -3733,7 +3733,7 @@ var FogCityDriveCore = (function(exports) {
 	var WIDTH$1 = CURB_WIDTH;
 	var CELL = 16;
 	var curbCellKey = (x, z) => Math.floor(x / CELL) + "," + Math.floor(z / CELL);
-	var key$4 = curbCellKey;
+	var key$5 = curbCellKey;
 	function insertCurbCell(grid, box, item) {
 		for (let x = Math.floor(box[0] / CELL); x <= Math.floor(box[2] / CELL); x++) for (let z = Math.floor(box[1] / CELL); z <= Math.floor(box[3] / CELL); z++) {
 			const k = x + "," + z, bin = grid.get(k);
@@ -3924,7 +3924,7 @@ var FogCityDriveCore = (function(exports) {
 		return grid;
 	}
 	function otherPavement(grid, id, x, z) {
-		return (grid.get(key$4(x, z)) ?? []).some((r) => {
+		return (grid.get(key$5(x, z)) ?? []).some((r) => {
 			if (r.id === id) return false;
 			const t = Math.max(0, Math.min(1, ((x - r.ax) * r.dx + (z - r.az) * r.dz) / r.l2));
 			return (x - r.ax - r.dx * t) ** 2 + (z - r.az - r.dz * t) ** 2 < (r.hw + .3) ** 2;
@@ -3961,7 +3961,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return {
 			segments,
-			contact: (x, z) => binHeight(grid.get(key$4(x, z)), x, z)
+			contact: (x, z) => binHeight(grid.get(key$5(x, z)), x, z)
 		};
 	}
 	Object.freeze({
@@ -7865,7 +7865,7 @@ var FogCityDriveCore = (function(exports) {
 			8
 		]
 	];
-	var STEPS$1 = {
+	var STEPS$2 = {
 		count: 5,
 		run: .79,
 		rise: .21
@@ -7941,21 +7941,21 @@ var FogCityDriveCore = (function(exports) {
 	var rampRise = (x) => Math.max(0, Math.min(1, (x - LOWER_WALK.rampWest) / (LOWER_WALK.rampEast - LOWER_WALK.rampWest)));
 	/** The height of the stair band at offset d (0 > d >= -STEPS.count*STEPS.run) from the promenade edge. */
 	function stairY(x, section, d) {
-		const steps = section.y - Math.ceil(-d / STEPS$1.run) * STEPS$1.rise;
+		const steps = section.y - Math.ceil(-d / STEPS$2.run) * STEPS$2.rise;
 		if (x < LOWER_WALK.rampWest) return steps;
 		const u = rampRise(x);
-		const foot = section.y - STEPS$1.count * STEPS$1.rise;
+		const foot = section.y - STEPS$2.count * STEPS$2.rise;
 		return foot + (section.y - foot) * u;
 	}
 	/** The lower promenade's height: the foot of the steps. */
-	var lowerWalkY = (section) => section.y - STEPS$1.count * STEPS$1.rise;
+	var lowerWalkY = (section) => section.y - STEPS$2.count * STEPS$2.rise;
 	function shoreAt(x) {
 		return x >= firstX && x <= lastX ? shoreSection(x) : null;
 	}
 	function beachY(section, offset) {
-		const stairWidth = STEPS$1.count * STEPS$1.run, lower = section.lower ?? 0;
+		const stairWidth = STEPS$2.count * STEPS$2.run, lower = section.lower ?? 0;
 		const t = Math.max(0, Math.min(1, (-offset - stairWidth - lower) / (section.sand - lower)));
-		return lerp$2(section.y - STEPS$1.count * STEPS$1.rise - (lower > 0 ? LOWER_WALK.kerb : .06), -.14, t ** .76);
+		return lerp$2(section.y - STEPS$2.count * STEPS$2.rise - (lower > 0 ? LOWER_WALK.kerb : .06), -.14, t ** .76);
 	}
 	function shoreSurface(x, z) {
 		const apron = municipalSurface(x, z);
@@ -7964,7 +7964,7 @@ var FogCityDriveCore = (function(exports) {
 		if (seating) return seating;
 		const s = shoreAt(x);
 		if (!s) return clubSandSurface(x, z);
-		const d = z - s.z, stair = STEPS$1.run * STEPS$1.count;
+		const d = z - s.z, stair = STEPS$2.run * STEPS$2.count;
 		if (d >= 0 && d <= s.walk) return {
 			y: s.y,
 			kind: "pavement"
@@ -10070,7 +10070,7 @@ var FogCityDriveCore = (function(exports) {
 			height: -.17
 		}
 	};
-	var key$3 = (x, z) => Math.floor(x / 100) + "," + Math.floor(z / 100);
+	var key$4 = (x, z) => Math.floor(x / 100) + "," + Math.floor(z / 100);
 	function createDrivingSurface(roads, lawns) {
 		const cells = /* @__PURE__ */ new Map(), distanceToRoad = roadDistance(roads, 6);
 		function add(kind, bbox, rings) {
@@ -10108,7 +10108,7 @@ var FogCityDriveCore = (function(exports) {
 			const authoredShore = shoreSurface(x, z);
 			if (authoredShore && distanceToRoad(x, z) >= .35) return authoredShore.kind;
 			if (x > -3231 && x < -3185 && z > -1220 && z < -1190 && onLowerMeadowPath(x, z)) return "pavement";
-			for (const patch of cells.get(key$3(x, z)) ?? []) {
+			for (const patch of cells.get(key$4(x, z)) ?? []) {
 				const [x0, z0, x1, z1] = patch.bbox;
 				if (x < x0 || z < z0 || x > x1 || z > z1) continue;
 				if (!pointInPolygon(x, z, patch.rings[0]) || patch.rings.some((r, i) => i > 0 && pointInPolygon(x, z, r))) continue;
@@ -10206,7 +10206,7 @@ var FogCityDriveCore = (function(exports) {
 		rides: 0,
 		recent: {}
 	});
-	var dollars = (cents) => "$" + (cents / 100).toFixed(2);
+	var dollars$1 = (cents) => "$" + (cents / 100).toFixed(2);
 	var grouped = (whole) => String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 	/** The balance for the meter: "$1,234.50" at zero or more, "$1,000 down" below zero. */
 	function signedDollars(cents) {
@@ -10936,11 +10936,11 @@ var FogCityDriveCore = (function(exports) {
 	var bins = /* @__PURE__ */ new Map();
 	var stride = 64;
 	var cell = (x) => Math.floor(x / 50);
-	var key$2 = (i, j) => i + j * stride;
+	var key$3 = (i, j) => i + j * stride;
 	for (const deck of indexed) {
 		const [left, top, right, bottom] = deck.bounds;
 		for (let i = cell(left); i <= cell(right); i++) for (let j = cell(top); j <= cell(bottom); j++) {
-			const k = key$2(i, j);
+			const k = key$3(i, j);
 			if (!bins.has(k)) bins.set(k, []);
 			bins.get(k).push(deck);
 		}
@@ -10949,7 +10949,7 @@ var FogCityDriveCore = (function(exports) {
 		if (x < west || x > east || z < north$8 || z > south$8) return null;
 		const boarding = boardingHeight(x, z) ?? hydeRampHeight(x, z) ?? seawalkHeight(x, z);
 		if (boarding !== null) return boarding;
-		const nearby = bins.get(key$2(cell(x), cell(z)));
+		const nearby = bins.get(key$3(cell(x), cell(z)));
 		if (!nearby) return null;
 		let surface = null;
 		for (const deck of nearby) {
@@ -14006,7 +14006,7 @@ var FogCityDriveCore = (function(exports) {
 		steer: 0,
 		actions: 0
 	};
-	function hash$7(text) {
+	function hash$8(text) {
 		let value = 2166136261;
 		for (const c of text) value = Math.imul(value ^ c.charCodeAt(0), 16777619);
 		return value >>> 0;
@@ -14048,9 +14048,9 @@ var FogCityDriveCore = (function(exports) {
 					"government-permit",
 					"limited-no-parking"
 				].includes(k))) continue;
-				const seed = hash$7(edge.id + side);
+				const seed = hash$8(edge.id + side);
 				for (let s = 23 + seed % 19, slot = 0; s < path.len - 21; s += 21 + seed % 11, slot++) {
-					const id = "parked:" + edge.id + ":" + side + ":" + slot, h = hash$7(id);
+					const id = "parked:" + edge.id + ":" + side + ":" + slot, h = hash$8(id);
 					if (h % 5 < 2) continue;
 					const model = parkedModel(h, streetVehicles, sportsVehicles), p = pathPoint(path, s);
 					const offset = (edge.widthM / 2 - model.totalWidthM / 2 - .22) * direction;
@@ -14288,7 +14288,7 @@ var FogCityDriveCore = (function(exports) {
 		see: 95,
 		inside: 13
 	});
-	var hash$6 = (s) => {
+	var hash$7 = (s) => {
 		let h = 2166136261;
 		for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
 		return h >>> 0;
@@ -14303,7 +14303,7 @@ var FogCityDriveCore = (function(exports) {
 		if (course.clear) return true;
 		if (near.s >= course.start - R.gridBack && near.s <= course.start + R.clearAfter) return true;
 		if (course.north && near.s >= R.pinch[0] && near.s <= R.pinch[1]) return true;
-		return hash$6(v.id) % R.thin !== 0;
+		return hash$7(v.id) % R.thin !== 0;
 	}
 	/**
 	* The street's cars a rival at `point` sees beyond the street's own 12 m reach: contact circles (each
@@ -16010,7 +16010,7 @@ var FogCityDriveCore = (function(exports) {
 	};
 	/** Recorded sets that are electric (they follow the motor, not an engine). None yet: no free recording was good enough. */
 	var ELECTRIC_SETS = /* @__PURE__ */ new Set();
-	var STORE_KEY = "fogcity.engine";
+	var STORE_KEY$1 = "fogcity.engine";
 	/**
 	* The engine sound asked for: `?engine=<name>` in the address (kept for the session), else the
 	* one kept earlier this session, else null (each car's default). `?engine=default` forgets it.
@@ -16019,14 +16019,14 @@ var FogCityDriveCore = (function(exports) {
 		const asked = new URLSearchParams(search).get("engine");
 		try {
 			if (asked === "default") {
-				store?.removeItem(STORE_KEY);
+				store?.removeItem(STORE_KEY$1);
 				return null;
 			}
 			if (asked) {
-				store?.setItem(STORE_KEY, asked);
+				store?.setItem(STORE_KEY$1, asked);
 				return asked;
 			}
-			return store?.getItem(STORE_KEY) ?? null;
+			return store?.getItem(STORE_KEY$1) ?? null;
 		} catch {
 			return asked && asked !== "default" ? asked : null;
 		}
@@ -19533,13 +19533,13 @@ var FogCityDriveCore = (function(exports) {
 	var WALK_SIDE_M = .63;
 	var WALK_SAMPLE_S = 1 / 40;
 	var SLIP_COS = Math.cos(SLIP_RAD);
-	function hash$5(n) {
+	function hash$6(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
 		return (h ^ h >>> 16) >>> 0;
 	}
-	var unit$2 = (n) => hash$5(n) / 4294967296;
+	var unit$2 = (n) => hash$6(n) / 4294967296;
 	/** A person's own timing: reaction time and look-ahead window (seconds), and how many ticks a conflict must last. */
 	function personalTiming(id) {
 		const n = (id | 0) ^ 795549075;
@@ -20491,7 +20491,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return dead;
 	}
-	var hash$4 = (n) => {
+	var hash$5 = (n) => {
 		let h = Math.imul(n ^ 2654435769, 2246822507);
 		h ^= h >>> 13;
 		h = Math.imul(h, 3266489909);
@@ -20728,7 +20728,7 @@ var FogCityDriveCore = (function(exports) {
 				}
 			}
 			if (!candidates.length) return null;
-			const { exit, from } = candidates[hash$4(tick * 64 + v.index) % candidates.length];
+			const { exit, from } = candidates[hash$5(tick * 64 + v.index) % candidates.length];
 			const { route: path } = streetsAhead(exit.edge, exit.points, from, exit.to, player);
 			const s = 24, p = path.at(s, path.lane(s));
 			return hiddenFrom(player, p.x, p.z) && free(v, p.x, p.z) ? {
@@ -21709,7 +21709,7 @@ var FogCityDriveCore = (function(exports) {
 		return ((t ^ t >>> 14) >>> 0) / 4294967296;
 	}
 	var range = (w, a, b) => a + (b - a) * next$2(w);
-	function hash$3(n) {
+	function hash$4(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
@@ -22493,7 +22493,7 @@ var FogCityDriveCore = (function(exports) {
 			p = state.passenger = {
 				tripId: fare.tripId,
 				track: -1,
-				id: resident?.id ?? 1e6 + hash$3(Math.round(fare.pickup.s * 10)) % 997,
+				id: resident?.id ?? 1e6 + hash$4(Math.round(fare.pickup.s * 10)) % 997,
 				state: "waiting",
 				spot,
 				x: resident?.x ?? pt.x,
@@ -22507,7 +22507,7 @@ var FogCityDriveCore = (function(exports) {
 				timer: 0,
 				dir: 1,
 				mode: "stand",
-				rng: hash$3(key.length * 31 + Math.round(fare.pickup.s)),
+				rng: hash$4(key.length * 31 + Math.round(fare.pickup.s)),
 				tx: 0,
 				tz: -1,
 				boardedAt: null,
@@ -23175,7 +23175,7 @@ var FogCityDriveCore = (function(exports) {
 		"residential"
 	]);
 	var russianHillSteps = /* @__PURE__ */ new Set(["c8591000", "c6459000"]);
-	var key$1 = (x, z) => Math.floor(x / 200) + "," + Math.floor(z / 200);
+	var key$2 = (x, z) => Math.floor(x / 200) + "," + Math.floor(z / 200);
 	var angle$1 = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 	function lottery(id, sequence) {
 		let n = Math.imul(sequence + 1, 2654435761);
@@ -23244,7 +23244,7 @@ var FogCityDriveCore = (function(exports) {
 			const slots = /* @__PURE__ */ new Set();
 			for (let m = 0; m < path.len + 70; m += 70) {
 				const p = pathPoint(path, Math.min(path.len, m));
-				slots.add(key$1(p.x, p.z));
+				slots.add(key$2(p.x, p.z));
 			}
 			for (const slot of slots) {
 				if (!cells.has(slot)) cells.set(slot, []);
@@ -23262,7 +23262,7 @@ var FogCityDriveCore = (function(exports) {
 				-200,
 				0,
 				200
-			]) for (const street of cells.get(key$1(car.x + dx, car.z + dz)) ?? []) candidates.add(street);
+			]) for (const street of cells.get(key$2(car.x + dx, car.z + dz)) ?? []) candidates.add(street);
 			for (const street of candidates) {
 				const p = projectOnPath(street.path, car.x, car.z);
 				if (p.dist > 46) continue;
@@ -23448,7 +23448,7 @@ var FogCityDriveCore = (function(exports) {
 				-200,
 				0,
 				200
-			]) for (const street of cells.get(key$1(target.x + dx, target.z + dz)) ?? []) {
+			]) for (const street of cells.get(key$2(target.x + dx, target.z + dz)) ?? []) {
 				const p = projectOnPath(street.path, target.x, target.z);
 				if (p.dist > 60) continue;
 				for (const dir of [street.forward, street.reverse]) if (dir) goals.set(dir, {
@@ -29661,13 +29661,13 @@ var FogCityDriveCore = (function(exports) {
 		a %= 2 * Math.PI;
 		return a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a;
 	};
-	function hash$2(n) {
+	function hash$3(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
 		return (h ^ h >>> 16) >>> 0;
 	}
-	var unit$1 = (n, salt) => hash$2(n * 2654435761 ^ salt) / 4294967296;
+	var unit$1 = (n, salt) => hash$3(n * 2654435761 ^ salt) / 4294967296;
 	/**
 	* The fixed part: the platforms in world terms and the height functions.
 	* options.ground(x,z)  collider ground (meshGroundHeight), required
@@ -29713,7 +29713,7 @@ var FogCityDriveCore = (function(exports) {
 		const serial = state.serial++;
 		return {
 			id: ID_BASE + serial % ID_SPAN,
-			seed: hash$2(serial * 7919 + 13),
+			seed: hash$3(serial * 7919 + 13),
 			plat: null,
 			a: 0,
 			d: 0,
@@ -30235,7 +30235,7 @@ var FogCityDriveCore = (function(exports) {
 		for (const c of cars) {
 			if (c.mode !== "run" || c.door > 0) continue;
 			const dest = c.leg === "nb" ? "north" : "south", on = live.filter((r) => (r.state === "aboard" || r.state === "to-alight") && r.car === c.id);
-			const want = 2 + hash$2(c.trip * 7 + (c.id === "pcc-1" ? 1 : 2)) % 3;
+			const want = 2 + hash$3(c.trip * 7 + (c.id === "pcc-1" ? 1 : 2)) % 3;
 			if (on.length < want && live.filter((r) => r.state !== "gone").length < 44) live.push(rider(s, {
 				state: "aboard",
 				car: c.id,
@@ -32879,13 +32879,13 @@ var FogCityDriveCore = (function(exports) {
 		"weight",
 		"coat"
 	]);
-	function hash$1(n) {
+	function hash$2(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
 		return (h ^ h >>> 16) >>> 0;
 	}
-	var unit = (n, salt) => hash$1(n ^ salt) / 4294967296;
+	var unit = (n, salt) => hash$2(n ^ salt) / 4294967296;
 	/**
 	* The dogs of the crowd's dog walkers (view.js: `const dogWalkers=state.people.filter(w=>w.dog);`,
 	* each with its stride `{phase:(w.id*.37)%1,x:NaN,z:NaN,weight:0}`). `people`: the crowd's people.
@@ -34582,7 +34582,7 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region visionos/core/south-contacts.mjs
 	/** index.js's cell key, word for word: `const key = (cx, cz) => cx * 73856093 ^ cz * 19349663;` */
-	var key = (cx, cz) => cx * 73856093 ^ cz * 19349663;
+	var key$1 = (cx, cz) => cx * 73856093 ^ cz * 19349663;
 	/** The market's tables (promenade/ferry-stalls.js ferryStallContacts and its `tableZ`). */
 	var STALLS = Object.freeze({
 		/** A tent is asked for when the point is within this of it on each axis. */
@@ -34632,7 +34632,7 @@ var FogCityDriveCore = (function(exports) {
 			reset() {}
 		});
 		for (const [x, z, r, lamp] of record.circles) {
-			const k = key(Math.floor(x / cell), Math.floor(z / cell));
+			const k = key$1(Math.floor(x / cell), Math.floor(z / cell));
 			if (!bins.has(k)) bins.set(k, []);
 			const shape = {
 				x,
@@ -34653,7 +34653,7 @@ var FogCityDriveCore = (function(exports) {
 			if (!Number.isFinite(x) || !Number.isFinite(z)) return [];
 			const cx = Math.floor(x / cell), cz = Math.floor(z / cell), out = [];
 			for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-				const list = bins.get(key(cx + dx, cz + dz));
+				const list = bins.get(key$1(cx + dx, cz + dz));
 				if (list) for (const shape of list) {
 					const hit = shape.kind === "lamp" ? each(shape) : shape;
 					if (hit) out.push(hit);
@@ -58387,7 +58387,7 @@ var FogCityDriveCore = (function(exports) {
 	};
 	Object.freeze([0, 1]);
 	var fract = (v) => v - Math.floor(v);
-	function hash(n) {
+	function hash$1(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
@@ -58401,7 +58401,7 @@ var FogCityDriveCore = (function(exports) {
 	function chooseSeat(id, taken, door = null) {
 		const from = door == null ? null : doorOf(door);
 		let best = null, bestCost = Infinity;
-		const u = hash(id * 2654435761) / 4294967296;
+		const u = hash$1(id * 2654435761) / 4294967296;
 		for (const s of SEATS) {
 			if (taken.has(s.i)) continue;
 			const mate = SEATS.find((o) => o !== s && o.z === s.z && Math.sign(o.x) === Math.sign(s.x));
@@ -65172,7 +65172,7 @@ var FogCityDriveCore = (function(exports) {
 		pullOver: "Pull over to let your passenger out",
 		dropOn: (street) => "Drop off on " + street,
 		bailed: "Passenger bailed · $0.00",
-		paid: (amount, quote) => "Fare paid · " + dollars(amount) + " of " + dollars(quote),
+		paid: (amount, quote) => "Fare paid · " + dollars$1(amount) + " of " + dollars$1(quote),
 		ranOut: "Fare ran out · passenger getting out",
 		gettingOut: "Passenger getting out",
 		complete: "Fare complete",
@@ -65181,7 +65181,7 @@ var FogCityDriveCore = (function(exports) {
 		remaining: "Fare remaining",
 		offered: "Fare offered",
 		late: "Late",
-		loss: (why, cents) => why + " · −" + dollars(cents) + " total",
+		loss: (why, cents) => why + " · −" + dollars$1(cents) + " total",
 		hole: "In the hole",
 		total: "Shift total",
 		rides: (n) => n + (n === 1 ? " ride" : " rides"),
@@ -65675,7 +65675,7 @@ var FogCityDriveCore = (function(exports) {
 				const left = Math.ceil(onboard ? fare.left : fare.allowance), deduction = fare.quoteCents - priceFare(fare);
 				trip = {
 					label: onboard ? FARE_WORDS.remaining : FARE_WORDS.offered,
-					price: dollars(priceFare(fare)),
+					price: dollars$1(priceFare(fare)),
 					time: left ? Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") : FARE_WORDS.late,
 					loss: deduction > 0 ? FARE_WORDS.loss(fare.overdue > 0 ? FARE_WORDS.late : fare.lastFault, deduction) : null,
 					urgent: left <= FARE_WORDS.urgentS
@@ -65736,6 +65736,12 @@ var FogCityDriveCore = (function(exports) {
 				return nearbyHail;
 			},
 			wallet: () => meter.read(),
+			/** The wallet's signed change under its own id (taximeter.mjs adjust: the fare run's tips, main.js `meter.adjust`). */
+			adjust: (id, cents) => {
+				meter.adjust(id, cents);
+			},
+			/** What the device keeps for the shift ('store' events as each is written): the fare run's record beside the wallet. */
+			storage,
 			kept: () => ({ ...kept }),
 			stats: () => ({ ...stats }),
 			dispatch,
@@ -65751,6 +65757,1111 @@ var FogCityDriveCore = (function(exports) {
 			})
 		};
 	}
+	//#endregion
+	//#region waterfront/sticky/combo.mjs
+	var STYLE = Object.freeze({
+		driftSlip: 2.6,
+		driftSpeed: 7,
+		driftHold: .6,
+		driftEnd: 1.2,
+		air: .35,
+		clearance: 1,
+		nearSpeed: 9,
+		nearRel: 5,
+		every: 4,
+		quiet: 1,
+		crash: 2.5
+	});
+	/** The multiplier for a chain of style moves: x2 from 2, x3 from 5, x4 from 9. */
+	var STEPS = Object.freeze([
+		[9, 4],
+		[5, 3],
+		[2, 2]
+	]);
+	var multiplier = (chain) => STEPS.find(([n]) => chain >= n)?.[1] ?? 1;
+	var LABELS = Object.freeze({
+		drift: "Drift",
+		near: "Near miss",
+		jump: "Jump",
+		stop: "Clean stop",
+		crash: "Crash",
+		scare: "Startled a walker",
+		late: "Late"
+	});
+	function createStyle() {
+		return {
+			slip: 0,
+			drifting: false,
+			air: 0,
+			hits: null,
+			people: null,
+			sinceHit: 99,
+			near: /* @__PURE__ */ new Map(),
+			t: 0
+		};
+	}
+	/**
+	* One frame. car: { x, z, heading, speed, lateral, grounded, hits, personBumps, impactSpeed };
+	* bodies: [{ key, x, z, heading, vx, vz, hl, hw }] (traffic near the car). Returns { style, events }:
+	* events are { type: 'drift' | 'near' | 'jump' | 'crash' | 'scare', key? }.
+	*/
+	function stepStyle(style, car, dt, bodies = []) {
+		const s = {
+			...style,
+			t: style.t + dt,
+			sinceHit: style.sinceHit + dt
+		};
+		const events = [];
+		const v = Math.hypot(car.speed ?? 0, car.lateral ?? 0);
+		if (s.hits === null) {
+			s.hits = car.hits ?? 0;
+			s.people = car.personBumps ?? 0;
+		}
+		if ((car.personBumps ?? 0) > s.people) {
+			events.push({ type: "scare" });
+			s.sinceHit = 0;
+		} else if ((car.hits ?? 0) > s.hits && (car.impactSpeed ?? 0) >= STYLE.crash) {
+			events.push({ type: "crash" });
+			s.sinceHit = 0;
+		} else if ((car.hits ?? 0) > s.hits) s.sinceHit = 0;
+		s.hits = car.hits ?? 0;
+		s.people = car.personBumps ?? 0;
+		if (s.sinceHit === 0) {
+			s.slip = 0;
+			s.drifting = false;
+		}
+		const slip = Math.abs(car.lateral ?? 0);
+		if (slip >= STYLE.driftSlip && Math.abs(car.speed ?? 0) >= STYLE.driftSpeed) {
+			s.slip += dt;
+			if (s.slip >= STYLE.driftHold) s.drifting = true;
+		} else if (slip < STYLE.driftEnd) {
+			if (s.drifting) events.push({
+				type: "drift",
+				seconds: +s.slip.toFixed(2)
+			});
+			s.slip = 0;
+			s.drifting = false;
+		}
+		if (car.grounded === false) s.air += dt;
+		else {
+			if (s.air >= STYLE.air && s.sinceHit > STYLE.quiet) events.push({
+				type: "jump",
+				seconds: +s.air.toFixed(2)
+			});
+			s.air = 0;
+		}
+		if (v >= STYLE.nearSpeed && s.sinceHit > STYLE.quiet && bodies.length) {
+			const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
+			const vx = fx * car.speed + Math.cos(car.heading) * (car.lateral ?? 0), vz = fz * car.speed + Math.sin(car.heading) * (car.lateral ?? 0);
+			for (const b of bodies) {
+				if ((s.near.get(b.key) ?? -Infinity) > s.t - STYLE.every) continue;
+				if (Math.hypot(vx - (b.vx ?? 0), vz - (b.vz ?? 0)) < STYLE.nearRel) continue;
+				const gap = boxGap(car.x, car.z, car.heading, 2.36, .95, b.x, b.z, b.heading ?? 0, b.hl ?? 2.3, b.hw ?? .95);
+				if (gap <= 0 || gap > STYLE.clearance) continue;
+				if ((b.x - car.x) * fx + (b.z - car.z) * fz > 2.36) continue;
+				if (s.near === style.near) s.near = new Map(style.near);
+				s.near.set(b.key, s.t);
+				events.push({
+					type: "near",
+					key: b.key
+				});
+			}
+		}
+		return {
+			style: s,
+			events
+		};
+	}
+	/** The chain after events: style moves add one, a crash or a scare (or a late fare) ends it. */
+	function chainAfter(chain, events) {
+		let c = chain;
+		for (const e of events) c = e.type === "crash" || e.type === "scare" || e.type === "late" ? 0 : c + 1;
+		return c;
+	}
+	//#endregion
+	//#region waterfront/sticky/fare-run.mjs
+	var SHIFT = Object.freeze({
+		fares: 5,
+		seconds: 300,
+		nextWithin: 150,
+		giveUp: 60
+	});
+	var CLOCK = Object.freeze({
+		min: 60,
+		max: 90,
+		base: 20,
+		metresPerSecond: 12
+	});
+	var TIP = Object.freeze({
+		speed: .5,
+		perMove: 150,
+		moveCap: 1200,
+		calm: 400
+	});
+	/**
+	* The passengers' moods: clock (a share of the fare clock), speed (a share of the speed tip), style
+	* (a share of the tip per style move), calm (a share of the calm bonus: no crash and no jump),
+	* the line at the pick-up and a line at the drop for a good and a poor ride.
+	*/
+	var MOODS = Object.freeze([
+		Object.freeze({
+			id: "hurry",
+			name: "In a hurry",
+			clock: .85,
+			speed: 1.6,
+			style: 1,
+			calm: 0,
+			line: "I pitch in ten minutes. Drive like the term sheet is real.",
+			good: "Made it! I owe you equity.",
+			poor: "I'll tell them traffic was a feature."
+		}),
+		Object.freeze({
+			id: "tourist",
+			name: "Tourist",
+			clock: 1.2,
+			speed: .3,
+			style: .5,
+			calm: 1.5,
+			line: "First time in San Francisco! The scenic way, please. Slowly.",
+			good: "I saw everything! Five stars.",
+			poor: "Was the bumper part of the tour?"
+		}),
+		Object.freeze({
+			id: "founder",
+			name: "Founder on a call",
+			clock: 1,
+			speed: 1,
+			style: .2,
+			calm: 1.2,
+			line: "Yes, we're post-revenue. Sorry, driver, smooth corners please. Investors.",
+			good: "Round closed. Smooth ride, smooth raise.",
+			poor: "That bump just cost me a board seat."
+		}),
+		Object.freeze({
+			id: "local",
+			name: "Local",
+			clock: 1,
+			speed: 1,
+			style: 1.4,
+			calm: 0,
+			line: "You drive like a real cabbie? Show me.",
+			good: "Now that's a San Francisco ride.",
+			poor: "My grandma takes corners better. She walks."
+		}),
+		Object.freeze({
+			id: "foodie",
+			name: "Foodie",
+			clock: .95,
+			speed: 1.2,
+			style: .8,
+			calm: .5,
+			line: "The dumplings close in an hour. Quick, but don't spill my oat latte.",
+			good: "Dumplings secured. You're a hero.",
+			poor: "The latte is on the ceiling now."
+		})
+	]);
+	/** A small string hash (FNV-1a): the same trip always gets the same mood. */
+	function hash(text) {
+		let h = 2166136261;
+		for (let i = 0; i < text.length; i++) {
+			h ^= text.charCodeAt(i);
+			h = Math.imul(h, 16777619);
+		}
+		return h >>> 0;
+	}
+	var moodFor = (tripId, sequence = 0) => MOODS[(hash(String(tripId)) + sequence) % MOODS.length];
+	/** The fare clock (s) for a drop `metres` away by the street route: 60 to 90 s, a share for the mood. */
+	function fareClock(metres, mood = MOODS[3]) {
+		const plain = CLOCK.base + Math.max(0, metres) / CLOCK.metresPerSecond;
+		return Math.round(Math.min(CLOCK.max, Math.max(CLOCK.min, plain * mood.clock)));
+	}
+	function createShift() {
+		return {
+			on: false,
+			t: 0,
+			fares: [],
+			cents: 0,
+			chain: 0,
+			best: 0,
+			current: null,
+			done: false,
+			lastPay: null
+		};
+	}
+	/** A shift starts (the first fare, Take fares, Again). */
+	var startShift = (best = 0) => ({
+		...createShift(),
+		on: true,
+		best
+	});
+	/** The shift clock and the fare clock run while the shift is on (the frame's dt, s). */
+	function tickShift(shift, dt) {
+		if (!shift.on || shift.done) return shift;
+		let current = shift.current && {
+			...shift.current,
+			left: shift.current.left - dt
+		};
+		const gaveUp = Boolean(current && current.left < -SHIFT.giveUp);
+		if (gaveUp) current = null;
+		const s = {
+			...shift,
+			t: shift.t + dt,
+			current,
+			chain: gaveUp ? 0 : shift.chain,
+			gaveUp: (shift.gaveUp ?? 0) + (gaveUp ? 1 : 0)
+		};
+		return {
+			...s,
+			done: shiftOver(s)
+		};
+	}
+	/** Over: 5 fares paid, or 5 minutes gone with no passenger aboard (the last fare is always finished). */
+	var shiftOver = (s) => s.fares.length >= SHIFT.fares || s.t >= SHIFT.seconds && !s.current;
+	/** The passenger is aboard: the fare clock starts. trip: { tripId, metres (the drop by the street route), sequence }. */
+	function boarded(shift, trip) {
+		if (!shift.on || shift.done || shift.current?.tripId === trip.tripId) return shift;
+		const mood = moodFor(trip.tripId, trip.sequence ?? 0), clock = fareClock(trip.metres, mood);
+		return {
+			...shift,
+			current: {
+				tripId: trip.tripId,
+				mood: mood.id,
+				clock,
+				left: clock,
+				moves: 0,
+				crashes: 0,
+				jumps: 0
+			}
+		};
+	}
+	/** Style events (combo.mjs) and 'stop' (a clean stop): the chain, and this fare's own counts. */
+	function styleEvents(shift, events) {
+		if (!shift.on || shift.done || !events.length) return shift;
+		const chain = chainAfter(shift.chain, events);
+		let current = shift.current;
+		if (current) {
+			current = { ...current };
+			for (const e of events) if (e.type === "crash" || e.type === "scare") current.crashes++;
+			else {
+				current.moves++;
+				if (e.type === "jump") current.jumps++;
+			}
+		}
+		return {
+			...shift,
+			chain,
+			current
+		};
+	}
+	/**
+	* The pay for one fare (cents): { fare, speedTip, styleTip, calm, multiplier, extra (what the
+	* combo and the tips add to the meter's own fare), total, late, mood }.
+	*/
+	function payFor(current, fareCents, chain) {
+		const mood = MOODS.find((m) => m.id === current.mood) ?? MOODS[3];
+		const late = current.left <= 0;
+		const share = late ? 0 : Math.min(1, current.left / current.clock);
+		const speedTip = Math.round(fareCents * TIP.speed * share * mood.speed);
+		const styleTip = Math.round(Math.min(TIP.moveCap, current.moves * TIP.perMove) * mood.style);
+		const calm = !late && current.crashes === 0 && current.jumps === 0 ? Math.round(TIP.calm * mood.calm) : 0;
+		const m = late ? 1 : multiplier(chain);
+		const total = Math.round((fareCents + speedTip + styleTip + calm) * m);
+		return {
+			fare: fareCents,
+			speedTip,
+			styleTip,
+			calm,
+			multiplier: m,
+			extra: total - fareCents,
+			total,
+			late,
+			mood: mood.id,
+			line: late || current.crashes > 0 ? mood.poor : mood.good
+		};
+	}
+	/** The fare is paid (the meter settled `fareCents`): the tips and the combo, the shift total. */
+	function settleFare(shift, tripId, fareCents) {
+		if (!shift.on || shift.done || !shift.current || shift.current.tripId !== tripId) return {
+			shift,
+			pay: null
+		};
+		const pay = payFor(shift.current, fareCents, shift.chain);
+		const chain = pay.late ? 0 : shift.chain;
+		const s = {
+			...shift,
+			chain,
+			current: null,
+			cents: shift.cents + pay.total,
+			fares: [...shift.fares, {
+				tripId,
+				...pay
+			}],
+			lastPay: pay
+		};
+		return {
+			shift: {
+				...s,
+				done: shiftOver(s)
+			},
+			pay
+		};
+	}
+	/** The fare ended with no pay (cancelled, expired, the passenger bailed): the chain ends. */
+	function dropFare(shift, tripId) {
+		if (!shift.current || shift.current.tripId !== tripId) return shift;
+		const s = {
+			...shift,
+			current: null,
+			chain: 0
+		};
+		return {
+			...s,
+			done: shift.on && shiftOver(s)
+		};
+	}
+	/** "Shift total $412": whole dollars, grouped. */
+	function shiftDollars(cents) {
+		return "$" + String(Math.round(cents / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+	}
+	/** "0:54" */
+	var clockText = (seconds) => {
+		const s = Math.max(0, Math.ceil(seconds));
+		return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+	};
+	//#endregion
+	//#region waterfront/sticky/store.mjs
+	var STORE_KEY = "fog-city-sticky.v1";
+	var key = OPENING_RECORD.id;
+	var fresh = () => ({
+		bestShift: 0,
+		shifts: [],
+		[key]: {
+			runs: 0,
+			best: null,
+			bestPlace: null
+		},
+		name: null,
+		rides: 0
+	});
+	function createStore(storage = null) {
+		let data = fresh();
+		try {
+			const saved = JSON.parse(storage?.getItem("fog-city-sticky.v1") ?? "null");
+			if (saved && typeof saved === "object") data = {
+				...data,
+				...saved,
+				[key]: {
+					...data[key],
+					...saved[key]
+				}
+			};
+		} catch {
+			data = fresh();
+		}
+		const save = () => {
+			try {
+				storage?.setItem(STORE_KEY, JSON.stringify(data));
+			} catch {}
+		};
+		return {
+			read() {
+				const { [key]: opening, ...rest } = data;
+				return structuredClone({
+					...rest,
+					opening
+				});
+			},
+			/** A finished shift: kept (the last 20) and the best updated. Returns { best, isBest }. */
+			shift(cents, fares) {
+				const isBest = cents > data.bestShift;
+				data.shifts = [...data.shifts, {
+					cents,
+					fares,
+					at: Date.now()
+				}].slice(-20);
+				if (isBest) data.bestShift = cents;
+				save();
+				return {
+					best: data.bestShift,
+					isBest
+				};
+			},
+			/** An opening race finished: its time (s) and place. */
+			opening(seconds, place) {
+				const o = data[key];
+				data[key] = {
+					runs: o.runs + 1,
+					best: o.best === null || seconds < o.best ? seconds : o.best,
+					bestPlace: o.bestPlace === null || place < o.bestPlace ? place : o.bestPlace
+				};
+				save();
+				return data[key];
+			},
+			setName(name) {
+				data.name = name;
+				save();
+			},
+			ride() {
+				data.rides++;
+				save();
+			}
+		};
+	}
+	//#endregion
+	//#region waterfront/lively-fares/show.mjs
+	var SHOW = Object.freeze({
+		caption: 4.2,
+		flourishAfter: .7,
+		flourish: 1.4,
+		tip: 1.8,
+		ratingAfter: .75,
+		rating: 2.6,
+		parting: 3.2,
+		nextAfter: 1.2,
+		next: 2.4,
+		giveUp: 12
+	});
+	/** A fresh show. */
+	var createShow = () => ({
+		stage: "idle",
+		trip: null,
+		t: 0,
+		pending: [],
+		paid: null,
+		count: 0
+	});
+	var STARS = (n) => "★".repeat(n) + "☆".repeat(5 - n);
+	/**
+	* The passenger's rating of a ride from its pay (sticky/fare-run.mjs payFor): { stars, word, text }.
+	* Late: 2 stars. A poor ride (a crash or a jump on a calm rider's trip): 3. Otherwise 4, and 5 for a
+	* fast one (more than a third of the speed tip), a combo (×2 or more) or a smooth bonus. The word
+	* names the best of it.
+	*/
+	function rateRide(pay) {
+		if (!pay) return {
+			stars: 4,
+			word: "Thanks!",
+			text: STARS(4) + " Thanks!"
+		};
+		if (pay.late) return {
+			stars: 2,
+			word: "Late…",
+			text: STARS(2) + " Late…"
+		};
+		const poor = pay.line && pay.poorLine && pay.line === pay.poorLine;
+		const fastShare = pay.fare > 0 ? pay.speedTip / Math.max(1, pay.fare * .5) : 0;
+		let word = "Thanks!", stars = 4;
+		if (poor) {
+			stars = 3;
+			word = "Bumpy!";
+		} else if (fastShare >= .33) {
+			stars = 5;
+			word = "Fast!";
+		} else if ((pay.multiplier ?? 1) > 1) {
+			stars = 5;
+			word = "Stylish!";
+		} else if (pay.calm > 0) {
+			stars = 5;
+			word = "Smooth!";
+		}
+		return {
+			stars,
+			word,
+			text: STARS(stars) + " " + word
+		};
+	}
+	/** The tip of a pay (cents): everything over the meter's own fare. */
+	var tipCents = (pay) => Math.max(0, (pay?.total ?? 0) - (pay?.fare ?? 0));
+	/**
+	* One frame. obs: { tripId, phase ('pickup' | 'drop' | 'complete' | 'expired' | null), rider (the
+	* passenger's state or null), mood ({ name, line } or null), pay (this trip's pay or null), target
+	* (true while the game marks a pick-up or drop-off) }. Returns { show, cues }; each cue is
+	* { type, ... } once: 'hail', 'run', 'hop-in', 'caption' { who, text, seconds }, 'flourish',
+	* 'hop-out', 'tip' { cents, total }, 'sound' { id }, 'rating' { stars, word, text },
+	* 'parting' { text }, 'next', 'end'.
+	*/
+	function stepShow(show, obs, dt) {
+		const cues = [];
+		let s = {
+			...show,
+			t: show.t + dt,
+			pending: show.pending.filter((p) => p.at > show.t + dt || (cues.push(p.cue), false))
+		};
+		const go = (stage) => {
+			s = {
+				...s,
+				stage,
+				t: 0,
+				pending: s.pending.map((p) => ({
+					...p,
+					at: p.at - s.t
+				}))
+			};
+		};
+		const later = (after, cue) => {
+			s.pending = [...s.pending, {
+				at: s.t + after,
+				cue
+			}];
+		};
+		const { tripId = null, phase = null, rider = null, mood = null, pay = null, target = false } = obs ?? {};
+		if (tripId && tripId !== s.trip && (phase === "pickup" || phase === "drop")) {
+			if (show.stage === "paid") cues.push({ type: "next" });
+			s = {
+				...createShow(),
+				trip: tripId,
+				count: show.count + 1
+			};
+		}
+		switch (s.stage) {
+			case "idle":
+				if (tripId && phase === "pickup") {
+					go("hail");
+					cues.push({ type: "hail" });
+				} else if (tripId && phase === "drop") go("ride");
+				break;
+			case "hail":
+				if (rider === "approaching") {
+					go("run");
+					cues.push({ type: "run" });
+				} else if (rider === "boarding") {
+					go("hop-in");
+					cues.push({ type: "hop-in" });
+				} else if (phase === "drop") go("ride");
+				else if (!tripId || phase === "expired") {
+					go("idle");
+					cues.push({ type: "end" });
+				}
+				break;
+			case "run":
+				if (rider === "boarding") {
+					go("hop-in");
+					cues.push({ type: "hop-in" });
+				} else if (rider === "waiting" || rider === "hailing") go("hail");
+				else if (phase === "drop") go("ride");
+				else if (!tripId || phase === "expired") {
+					go("idle");
+					cues.push({ type: "end" });
+				}
+				break;
+			case "hop-in":
+				if (rider === "boarded" || phase === "drop") {
+					go("ride");
+					if (mood?.line) cues.push({
+						type: "caption",
+						who: mood.name ?? "Passenger",
+						text: mood.line,
+						seconds: SHOW.caption
+					});
+					later(SHOW.flourishAfter, { type: "flourish" });
+				} else if (rider === "waiting" || rider === "hailing") go("hail");
+				else if (!tripId || phase === "expired") {
+					go("idle");
+					cues.push({ type: "end" });
+				}
+				break;
+			case "ride":
+				if (rider === "exiting" || rider === "alighting") {
+					go("hop-out");
+					cues.push({ type: "hop-out" });
+				}
+				if (pay && !s.paid) s = paid(s, pay, cues, later);
+				else if (phase === "expired") {
+					go("idle");
+					cues.push({ type: "end" });
+				} else if (!tripId && s.stage === "ride") go("hop-out");
+				break;
+			case "hop-out":
+				if (pay && !s.paid) s = paid(s, pay, cues, later);
+				else if (!s.paid && s.t > SHOW.giveUp) {
+					go("idle");
+					cues.push({ type: "end" });
+				}
+				break;
+			case "paid": if (target && s.t >= SHOW.ratingAfter + SHOW.nextAfter) {
+				go("idle");
+				s.trip = null;
+				cues.push({ type: "next" });
+			} else if (s.t > SHOW.giveUp) {
+				go("idle");
+				s.trip = null;
+				cues.push({ type: "end" });
+			}
+		}
+		return {
+			show: s,
+			cues
+		};
+	}
+	function paid(s, pay, cues, later) {
+		const tip = tipCents(pay), rating = rateRide(pay);
+		cues.push({
+			type: "tip",
+			cents: tip,
+			total: pay.total ?? 0
+		});
+		cues.push({
+			type: "sound",
+			id: "cash"
+		});
+		later(SHOW.ratingAfter, {
+			type: "rating",
+			...rating
+		});
+		if (pay.line) later(SHOW.ratingAfter, {
+			type: "parting",
+			text: pay.line
+		});
+		return {
+			...s,
+			stage: "paid",
+			t: 0,
+			paid: {
+				tip,
+				rating
+			},
+			pending: s.pending.map((p) => ({
+				...p,
+				at: p.at - s.t
+			}))
+		};
+	}
+	//#endregion
+	//#region visionos/core/fare-run.mjs
+	/**
+	* The page modules' own numbers (a drift guard holds each to its line):
+	* - askAfter: ms after a fare is paid before the next passenger is asked for (`setTimeout(askRider, 1400)`)
+	* - askEvery: ms with no passenger and nothing asked before asking again (`performance.now() - seen.askAt > 6000`)
+	* - cleanStop: s since the last knock for a stop at the kerb to count as a clean stop (`style.sinceHit > 6`)
+	* - moveNote: ms the panel names a move (`until: now + 1800`)
+	* - near: m round the taxi the traffic is looked at for a near miss (`Math.abs(c.x - g.car.x) > 30`)
+	* - car: a traffic car's half length and width when its model gives none (`?? 2.3`, `?? .95`)
+	* - urgent: s left on the fare clock from which the clock shows urgent (`cur.left < 12`)
+	* - readEvery: ms between the lively layer's reads of the sticky loop (`now - stickyAt < 250`)
+	* - frameMax: the longest frame either page steps (`Math.min(.1, ...)`)
+	* - tip, rating, parting, next: s each lively piece stays (`flash(tip, 1.9)`, `flash(rating, 2.6)`,
+	*   `say(..., 3.2)`, `flash(nextTag, 2.6)`); bills: the notes flying off a tip and off a plain fare
+	* - flourish: s the meter's flag-down glow lasts (its CSS: `animation:lively-glow 1.2s`)
+	* - unpaid: the passenger's name when the lively layer has no mood (`mood?.name ?? 'Passenger'`)
+	*/
+	var FARE_RUN = Object.freeze({
+		askAfter: 1400,
+		askEvery: 6e3,
+		cleanStop: 6,
+		moveNote: 1800,
+		near: 30,
+		car: Object.freeze({
+			hl: 2.3,
+			hw: .95
+		}),
+		urgent: 12,
+		readEvery: 250,
+		frameMax: .1,
+		tip: 1.9,
+		rating: 2.6,
+		parting: 3.2,
+		next: 2.6,
+		bills: Object.freeze({
+			tip: 7,
+			plain: 3
+		}),
+		unpaid: "Passenger",
+		flourish: 1.2
+	});
+	/** The fare panel's words (sticky/index.js hud) and the card's (endShift): a drift guard holds them. */
+	var FARE_RUN_WORDS = Object.freeze({
+		fareOf: (n, of) => "Fare " + n + " of " + of,
+		shift: " · shift ",
+		lastFare: "last fare",
+		pickUp: "Pick-up",
+		find: "Find a fare",
+		tipFor: "Tip for speed and style",
+		moves: "Drifts · near misses · jumps · clean stops",
+		lost: " · combo lost",
+		times: " · ×",
+		fares: " fares · ",
+		total: "Shift total ",
+		newBest: "New best!",
+		best: "Best ",
+		between: "  ·  ",
+		tip: "Tip · fare ",
+		paid: "Fare paid",
+		next: "Next fare"
+	});
+	/** Where a fare run is (the frame's `run`): none begun, on (its panel shows), over (its card is up). */
+	var FARE_RUN_STATES = Object.freeze({
+		none: 0,
+		on: 1,
+		over: 2
+	});
+	/** The page clock (ms) at a tick: the pages' performance.now() and frame time. */
+	var runMs = (tick, dt) => tick * dt * 1e3;
+	/**
+	* `host`: { storage (the shift's: what the device keeps), request() (main.js requestRider: the
+	* person hailing near, or one standing near, or the dispatch's), adjust(id, cents) (main.js
+	* `meter.adjust`, the wallet's) }. `options`: { ms (the page clock as the shift starts), wall (the
+	* time, ms since 1970, the store stamps a finished shift with: the app's clock as the shift
+	* started, plus the shift's own time) }.
+	*/
+	function createFareRun(host, options = {}) {
+		const store = createStore(host.storage);
+		const start = options.ms ?? 0, wall = options.wall ?? 0;
+		let events = [];
+		let shift = createShift(), style = createStyle();
+		const seen = {
+			trip: null,
+			phase: null,
+			receipt: null,
+			askAt: 0
+		};
+		let card = null, moveNote = null, ms = start, last = start, asks = [], asked = 0, panel = null, panelKey = null, panelOn = false;
+		let show = createShow(), mood = null, pay = null, livelyLast = start, stickyAt = 0, log = [], sounds = 0;
+		const shown = {};
+		/** (sticky/index.js beginShift(false): a fare offered starts the shift; nothing is asked for) */
+		function beginShift() {
+			card = null;
+			shift = startShift(store.read().bestShift);
+			style = createStyle();
+			events.push({
+				type: "run",
+				cue: "begin"
+			});
+		}
+		/** (sticky/index.js askRider: `if (g.mode === 'driver' && !g.walking && !g.target) act.requestRider();`) */
+		function askRider(look) {
+			const g = look();
+			if (g.mode === "driver" && !g.target) {
+				asked++;
+				events.push({
+					type: "run",
+					cue: "ask",
+					found: Boolean(host.request())
+				});
+			}
+			seen.askAt = ms;
+		}
+		/** (sticky/index.js endShift: the record kept, the card) */
+		function endShift() {
+			const clock = Date.now;
+			Date.now = () => wall + (ms - start);
+			let kept;
+			try {
+				kept = store.shift(shift.cents, shift.fares.length);
+			} finally {
+				Date.now = clock;
+			}
+			const { best, isBest } = kept;
+			const W = FARE_RUN_WORDS;
+			card = {
+				line: shift.fares.length + W.fares + clockText(shift.t),
+				title: W.total + shiftDollars(shift.cents),
+				best: isBest ? W.newBest : W.best + shiftDollars(best),
+				fares: shift.fares.map((f) => shiftDollars(f.total) + (f.multiplier > 1 ? " ×" + f.multiplier : "")).join(W.between),
+				cents: shift.cents,
+				count: shift.fares.length,
+				seconds: shift.t,
+				isBest
+			};
+			events.push({
+				type: "run",
+				cue: "card",
+				...card
+			});
+			shift = {
+				...shift,
+				on: false,
+				shown: true
+			};
+		}
+		/** (sticky/index.js fareFrame: the shift begun, the clock started, the pay with its tips, the next passenger asked for) */
+		function fareFrame(g, look, dt, paused) {
+			const fare = g.fare, phase = fare?.phase ?? null, trip = fare?.tripId ?? null;
+			if (!shift.on && !card && trip && (phase === "pickup" || phase === "drop")) beginShift();
+			const moves = [];
+			if (shift.on && phase === "drop" && shift.current?.tripId !== trip) {
+				const metres = fare.drop && fare.pickup ? Math.abs(fare.drop.s - fare.pickup.s) : 800;
+				shift = boarded(shift, {
+					tripId: trip,
+					metres,
+					sequence: shift.fares.length
+				});
+				if (style.sinceHit > FARE_RUN.cleanStop) moves.push({ type: "stop" });
+			}
+			if (g.receipt && g.receipt !== seen.receipt) {
+				seen.receipt = g.receipt;
+				if (shift.on && shift.current && trip === shift.current.tripId) {
+					if (g.receipt.depleted) shift = dropFare(shift, trip);
+					else {
+						if (style.sinceHit > FARE_RUN.cleanStop) shift = styleEvents(shift, [{ type: "stop" }]);
+						const r = settleFare(shift, trip, g.receipt.amount);
+						shift = r.shift;
+						if (r.pay) {
+							if (r.pay.extra) host.adjust("sticky:" + trip, r.pay.extra);
+							events.push({
+								type: "run",
+								cue: "pay",
+								trip,
+								...r.pay
+							});
+						}
+						if (!shift.done) asks.push(ms + FARE_RUN.askAfter);
+					}
+				}
+			}
+			if (shift.on && shift.current && (!trip || trip !== shift.current.tripId || phase === "expired")) shift = dropFare(shift, shift.current.tripId);
+			seen.trip = trip;
+			seen.phase = phase;
+			if (moves.length) shift = styleEvents(shift, moves);
+			if (!paused) shift = tickShift(shift, dt);
+			if (shift.on && !shift.done && !g.target && !trip && ms - seen.askAt > FARE_RUN.askEvery) askRider(look);
+			if (shift.on && shift.done) endShift();
+		}
+		/** (sticky/index.js tick, its S1: the combo's moves, then fareFrame; no race runs beside a shift) */
+		function sticky(look, dt) {
+			const g = look(), paused = false;
+			const bodies = [];
+			if (shift.on && g.vehicles) for (const v of g.vehicles) {
+				const c = v.state;
+				if (!v.active || v.taken || Math.abs(c.x - g.car.x) > FARE_RUN.near || Math.abs(c.z - g.car.z) > FARE_RUN.near) continue;
+				bodies.push({
+					key: v.id,
+					x: c.x,
+					z: c.z,
+					heading: c.heading,
+					vx: Math.sin(c.heading) * c.speed,
+					vz: -Math.cos(c.heading) * c.speed,
+					hl: v.model?.dimensions?.halfLength ?? FARE_RUN.car.hl,
+					hw: v.model?.dimensions?.halfWidth ?? FARE_RUN.car.hw
+				});
+			}
+			const st = stepStyle(style, g.car, dt, bodies);
+			style = st.style;
+			if (shift.on && st.events.length) {
+				shift = styleEvents(shift, st.events);
+				const e = st.events.at(-1);
+				moveNote = {
+					text: LABELS[e.type] + (e.type === "crash" || e.type === "scare" ? FARE_RUN_WORDS.lost : FARE_RUN_WORDS.times + multiplier(shift.chain)),
+					until: ms + FARE_RUN.moveNote
+				};
+				for (const m of st.events) events.push({
+					type: "run",
+					cue: "move",
+					move: m.type
+				});
+			}
+			fareFrame(g, look, dt, paused);
+			hud(g);
+		}
+		/**
+		* (sticky/index.js hud: the fare panel while a shift is on, worded with the frame's own `g` and
+		* written again only when its key changes: a stop marked or not is not in the key)
+		*/
+		function hud(g) {
+			const on = shift.on && !card;
+			panelOn = on;
+			if (!on) return;
+			const W = FARE_RUN_WORDS, cur = shift.current;
+			const m = multiplier(shift.chain), mood = cur && MOODS.find((x) => x.id === cur.mood);
+			const fareNo = Math.min(SHIFT.fares, shift.fares.length + 1), left = Math.max(0, SHIFT.seconds - shift.t);
+			const note = moveNote && ms < moveNote.until ? moveNote.text : null;
+			const key = [
+				fareNo,
+				Math.ceil(left),
+				cur ? Math.ceil(cur.left) : "-",
+				m,
+				shift.cents,
+				mood?.id,
+				note ?? ""
+			].join("|");
+			if (panelKey === key) return;
+			panelKey = key;
+			panel = {
+				fare: W.fareOf(fareNo, SHIFT.fares) + W.shift + (left > 0 ? clockText(left) : W.lastFare),
+				total: shiftDollars(shift.cents),
+				clock: cur ? clockText(cur.left) : g.target ? W.pickUp : W.find,
+				word: !cur,
+				urgent: Boolean(cur && cur.left < FARE_RUN.urgent),
+				combo: "×" + m,
+				multiplier: m,
+				moves: note ?? (cur ? W.tipFor : W.moves),
+				move: Boolean(note),
+				mood: mood ? mood.name + ": “" + mood.line + "”" : null
+			};
+		}
+		/** (lively-fares/index.js readSticky: the passenger's mood and pay as the sticky loop has them) */
+		function readSticky(force) {
+			if (!force && ms - stickyAt < FARE_RUN.readEvery) return;
+			stickyAt = ms;
+			const cur = shift.current;
+			if (show.trip) {
+				mood = {
+					...MOODS.find((x) => x.id === cur?.mood && cur?.tripId === show.trip) ?? (mood?.trip === show.trip ? mood : moodFor(show.trip)),
+					trip: show.trip
+				};
+				const p = shift.fares.find((x) => x.tripId === show.trip);
+				pay = p ? {
+					...p,
+					poorLine: MOODS.find((x) => x.id === p.mood)?.poor
+				} : null;
+			}
+		}
+		/** (lively-fares/index.js cue: what each cue puts up, and for how long) */
+		function cue(c) {
+			log.push({
+				type: c.type,
+				at: Math.round(ms)
+			});
+			if (log.length > 40) log.shift();
+			const W = FARE_RUN_WORDS;
+			switch (c.type) {
+				case "caption":
+					shown.caption = {
+						who: c.who,
+						text: "“" + c.text + "”",
+						until: ms + c.seconds * 1e3
+					};
+					break;
+				case "flourish":
+					shown.flourish = { until: ms + FARE_RUN.flourish * 1e3 };
+					break;
+				case "tip":
+					shown.tip = {
+						text: "+" + dollars(c.cents || c.total),
+						small: c.cents ? W.tip + dollars(c.total) : W.paid,
+						bills: c.cents > 0 ? FARE_RUN.bills.tip : FARE_RUN.bills.plain,
+						until: ms + FARE_RUN.tip * 1e3
+					};
+					break;
+				case "sound":
+					sounds++;
+					break;
+				case "rating":
+					shown.rating = {
+						stars: c.text.slice(0, 5),
+						word: c.word,
+						until: ms + FARE_RUN.rating * 1e3
+					};
+					break;
+				case "parting":
+					shown.caption = {
+						who: mood?.name ?? FARE_RUN.unpaid,
+						text: "“" + c.text + "”",
+						until: ms + FARE_RUN.parting * 1e3
+					};
+					break;
+				case "next": shown.next = {
+					text: W.next,
+					until: ms + FARE_RUN.next * 1e3
+				};
+			}
+			const { type, ...rest } = c;
+			events.push({
+				type: "run",
+				cue: type,
+				...rest,
+				...type === "parting" ? { who: shown.caption.who } : {}
+			});
+		}
+		/** (lively-fares/index.js frame) */
+		function lively(look) {
+			const dt = Math.min(FARE_RUN.frameMax, Math.max(0, (ms - livelyLast) / 1e3));
+			livelyLast = ms;
+			const g = look();
+			const tripId = g.fare?.tripId ?? null;
+			if (tripId && tripId !== show.trip) {
+				mood = null;
+				pay = null;
+			}
+			readSticky(show.stage === "ride" || show.stage === "hop-out" || show.stage === "paid" || show.stage === "hop-in");
+			const r = stepShow(show, {
+				tripId,
+				phase: g.fare?.phase ?? null,
+				rider: g.rider ?? null,
+				mood: show.trip && mood ? mood : tripId ? moodFor(tripId) : null,
+				pay: pay && pay.tripId === show.trip ? pay : null,
+				target: Boolean(g.target)
+			}, dt);
+			show = r.show;
+			if (show.trip && !mood) readSticky(true);
+			for (const c of r.cues) cue(c);
+		}
+		/**
+		* One frame of both pages, after the core's tick (`tick` its count, `dt` its length): the
+		* sticky loop's (the passenger asked for when due, the combo, the fare run) and then the lively
+		* layer's. `look()`: what main.js's `get()` hands them, read afresh for each: { mode ('driver',
+		* or 'tour' while the assisted driver has the wheel), car, fare, target, receipt, rider (the
+		* passenger's state), vehicles (the traffic's) }.
+		*/
+		function frame(look, tick, tickDt) {
+			ms = runMs(tick, tickDt);
+			while (asks.length && asks[0] <= ms) {
+				asks.shift();
+				askRider(look);
+			}
+			const dt = Math.min(FARE_RUN.frameMax, Math.max(0, (ms - last) / 1e3));
+			last = ms;
+			sticky(look, dt);
+			lively(look);
+		}
+		/** The fare panel as the sticky's hud last wrote it (null while hidden): its words, and the lively layer's pieces showing now. */
+		function text() {
+			return panelOn && panel ? { ...panel } : null;
+		}
+		function lively_shown() {
+			const up = (k) => shown[k] && ms < shown[k].until ? (({ until, ...rest }) => rest)(shown[k]) : null;
+			return {
+				caption: up("caption"),
+				tip: up("tip"),
+				rating: up("rating"),
+				next: up("next"),
+				flourish: Boolean(up("flourish"))
+			};
+		}
+		return {
+			frame,
+			text,
+			/** What the lively layer shows now, the shift on or not: { caption, tip, rating, next, flourish }. */
+			shown: lively_shown,
+			/** The shift as the sticky loop's info() gives it. */
+			info: () => ({
+				on: shift.on,
+				done: shift.done,
+				t: +shift.t.toFixed(1),
+				fares: shift.fares.length,
+				cents: shift.cents,
+				chain: shift.chain,
+				multiplier: multiplier(shift.chain),
+				current: shift.current && { ...shift.current },
+				pays: shift.fares
+			}),
+			/** The lively layer's info(). */
+			show: () => ({
+				stage: show.stage,
+				trip: show.trip,
+				count: show.count,
+				cues: log.slice(),
+				sounds,
+				paid: show.paid
+			}),
+			/** The end card's words once the shift is over: { line, title, best, fares, cents, count, seconds, isBest }, or null. */
+			result: () => card,
+			/** The app ends the drive (the cab pulled up at the drive's end): a shift still on ends here, as its own end would. */
+			end() {
+				if (shift.on) endShift();
+				return card;
+			},
+			/** FARE_RUN_STATES: on while a shift is on and its card not up; over once its card is up. */
+			state: () => card ? FARE_RUN_STATES.over : shift.on ? FARE_RUN_STATES.on : FARE_RUN_STATES.none,
+			asked: () => asked,
+			takeEvents() {
+				const out = events;
+				events = [];
+				return out;
+			}
+		};
+	}
+	/** (lively-fares/index.js dollars: cents as "$12.50") */
+	var dollars = (cents) => "$" + (cents / 100).toFixed(2);
 	//#endregion
 	//#region waterfront/tire-feedback.mjs
 	var clamp01$1 = (value) => Math.max(0, Math.min(1, value));
@@ -66608,7 +67719,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 40;
+	var CORE_VERSION = 41;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -66997,7 +68108,8 @@ var FogCityDriveCore = (function(exports) {
 		"marks",
 		"resetHint",
 		"resetCountdown",
-		"resetTip"
+		"resetTip",
+		"run"
 	]);
 	/** The reset prompt's reasons (reset-hint.mjs stepResetHint), as the frame's `resetHint`. */
 	var RESET_REASONS = Object.freeze({
@@ -68524,6 +69636,8 @@ var FogCityDriveCore = (function(exports) {
 		let race = null;
 		/** The taxi shift round the car (fare-session.mjs), or null; `fareNow`: what its tick found before the controls were read. */
 		let shift = null, fareNow = null;
+		/** The game's fare run round the shift (fare-run.mjs), or null. */
+		let run = null;
 		let lastInput = {
 			throttle: 0,
 			steer: 0,
@@ -68589,6 +69703,7 @@ var FogCityDriveCore = (function(exports) {
 			race = null;
 			shift = null;
 			fareNow = null;
+			run = null;
 			navigation = route;
 			if (guide) guide.rules = courseRules;
 			tick = 0;
@@ -68828,6 +69943,14 @@ var FogCityDriveCore = (function(exports) {
 				kept: shiftOptions.kept,
 				tick
 			});
+			run = createFareRun({
+				storage: shift.storage,
+				request: () => shift.request(car, true),
+				adjust: shift.adjust
+			}, {
+				ms: runMs(tick, DT),
+				wall: finite(shiftOptions.wall)
+			});
 			parkedView(true);
 			kerbView();
 			kerbWholeView(true);
@@ -68840,10 +69963,31 @@ var FogCityDriveCore = (function(exports) {
 		* new ride changes them; the last ride paid and the next asked for; what the cab makes for and
 		* what it stands for; the rider and the door.
 		*/
+		/** What main.js's `get()` hands the sticky loop and the lively layer, read afresh for each (fare-run.mjs frame). */
+		const runLook = () => ({
+			mode: fareNow?.guided ? "tour" : "driver",
+			car,
+			fare: shift.fare,
+			target: shift.target(),
+			receipt: shift.receipt,
+			rider: shift.rider()?.state ?? null,
+			vehicles: traffic?.vehicles ?? null,
+			hail: shift.hail,
+			waiting: guide?.waitingFor ?? null
+		});
+		/** The pages' frame after the tick (sticky/index.js and lively-fares/index.js run after main.js's). */
+		function stepRun() {
+			if (!run) return;
+			run.frame(runLook, tick, DT);
+			for (const e of run.takeEvents()) events.push(e);
+		}
 		function shiftBefore(guided) {
 			shift.pullOver(car, guided, guide.waitingFor);
 			const rule = drivingRule(guide.rules, guide.state, guide.controls, navigation.nearest(car.x, car.z).s, car.speed, tick + 1);
-			if (!shift.dispatchTick(car, tick + 1, guided) && navigation !== route && route.nearest(car.x, car.z).dist < FARES.onRouteM) changeLeg(route);
+			const ask = guided && run?.state() !== FARE_RUN_STATES.over;
+			let found = shift.dispatchTick(car, tick + 1, ask);
+			if (guided && !ask && !shift.target() && !shift.lettingRiderOut()) found = false;
+			if (!found && navigation !== route && route.nearest(car.x, car.z).dist < FARES.onRouteM) changeLeg(route);
 			const pos = navigation.nearest(car.x, car.z);
 			const goal = shift.target() ?? (navigation === route ? finishStop : null);
 			const stopping = rule && (!goal || rule.s < goal.s) ? rule : null;
@@ -69032,6 +70176,7 @@ var FogCityDriveCore = (function(exports) {
 					stalled: true
 				});
 				tick++;
+				stepRun();
 				return frame();
 			}
 			const handbrake = clamp(finite(raw.handbrake), 0, 1);
@@ -69215,6 +70360,7 @@ var FogCityDriveCore = (function(exports) {
 				}, DT);
 			}
 			if (help.auto && (race ? race.racing() : help.offer === "off" || !up) || crashReset(suspension) || near.dist > def.buffer * .7 || near.s > def.to - 20) recover(true);
+			stepRun();
 			parkedView();
 			kerbWholeView();
 			return frame();
@@ -69759,7 +70905,8 @@ var FogCityDriveCore = (function(exports) {
 				marks: trails ? trails.version() : 0,
 				resetHint: RESET_REASONS[resetShown.reason] ?? 0,
 				resetCountdown: resetShown.countdown ?? -1,
-				resetTip: resetShown.tip ? 1 : 0
+				resetTip: resetShown.tip ? 1 : 0,
+				run: run ? run.state() : FARE_RUN_STATES.none
 			};
 		}
 		/** The water crash's part of the frame (water-crash.mjs info: its phase, whether the cab is hidden, its seconds). */
@@ -69788,7 +70935,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 40,
+				coreVersion: 41,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -70037,7 +71184,41 @@ var FogCityDriveCore = (function(exports) {
 			/** The shift as the app starts it: { phases, riders, wallet: { cents, rides }, streets }, or null outside one. */
 			shiftInfo: () => shift ? shift.info() : null,
 			/** The shift's dashboard lines as the game words them (fare-session.mjs text), or null outside one. */
-			fareText: () => shift ? shift.text(car, { tour: Boolean(fareNow?.guided) }) : null,
+			fareText: () => {
+				if (!shift) return null;
+				const text = shift.text(car, { tour: Boolean(fareNow?.guided) });
+				return run?.state() === FARE_RUN_STATES.on ? {
+					...text,
+					meter: null
+				} : text;
+			},
+			/**
+			* The game's fare run (fare-run.mjs) as the pages show it, or null outside a shift: { panel (the
+			* sticky's fare panel while its shift is on: fare, total, clock, word, urgent, combo,
+			* multiplier, moves, move, mood; else null), caption, tip, rating, next (the lively layer's
+			* pieces while each shows, else null), flourish }.
+			*/
+			fareRunText: () => run ? {
+				panel: run.text(),
+				...run.shown()
+			} : null,
+			/** The fare run's end card once it is over (fare-run.mjs result), or null. */
+			fareRunResult: () => run?.result() ?? null,
+			/** The app ends the drive: a fare run still on ends as its own end would (its record kept); its card, or null with none begun. */
+			endFareRun: () => {
+				if (!run) return null;
+				const card = run.end();
+				for (const e of run.takeEvents()) events.push(e);
+				return card;
+			},
+			/** The fare run as the sticky loop's info() and the lively layer's give it (for the tests). */
+			fareRunInfo: () => run ? {
+				shift: run.info(),
+				show: run.show(),
+				asked: run.asked()
+			} : null,
+			/** What the fare run is handed each frame (main.js's `get()` for the two pages), or null outside a shift: for the tests' stand-in page. */
+			fareRunLook: () => run ? runLook() : null,
 			/** The player asks for a ride (main.js requestRider; `manual` false while the assisted driver has the wheel). True when one was booked. */
 			requestFare: (manual = true) => Boolean(shift?.request(car, manual)),
 			/**
@@ -70419,15 +71600,20 @@ var FogCityDriveCore = (function(exports) {
 			* A taxi shift from the start of the drive (drive-core.mjs startShift): the game's fares over
 			* the course's streets, with whoever drives. `kept`: what the device remembers between shifts,
 			* as JSON text ({ [key]: text }: the wallet and how many trips it has booked; the shift's
-			* 'store' events say what to keep). The drive must have its traffic. Returns the shift as JSON
-			* text (fare-session.mjs info: the phases' and the rider's numbers, the stop's mark, the wallet).
+			* 'store' events say what to keep). `wall`: the app's clock as the shift starts (ms since
+			* 1970), the stamp the game's fare run puts on its record of a finished shift. The drive must
+			* have its traffic. Returns the shift as JSON text (fare-session.mjs info: the phases' and the
+			* rider's numbers, the stop's mark, the wallet).
 			*/
-			startShift: (kept = "") => {
+			startShift: (kept = "", wall = 0) => {
 				let saved = {};
 				try {
 					saved = JSON.parse(kept || "{}") ?? {};
 				} catch {}
-				core.startShift({ kept: saved });
+				core.startShift({
+					kept: saved,
+					wall
+				});
 				return JSON.stringify(core.shiftInfo());
 			},
 			/**
@@ -70450,7 +71636,16 @@ var FogCityDriveCore = (function(exports) {
 			* The fare's stop and the chevrons to it after the last tick (fare-session.mjs marks: MARK_STOP,
 			* then a MARK_CHEVRON row for each chevron); empty with no stop to make for.
 			*/
-			fareMarks: () => core.fareMarks()
+			fareMarks: () => core.fareMarks(),
+			/**
+			* The game's fare run as its pages show it, as JSON text (drive-core.mjs fareRunText: { panel,
+			* caption, tip, rating, next, flourish }), or "null" outside a shift.
+			*/
+			fareRunText: () => JSON.stringify(core.fareRunText()),
+			/** The fare run's end card as JSON text ({ line, title, best, fares, cents, count, seconds, isBest }), or "null" while it is not over. */
+			fareRunResult: () => JSON.stringify(core.fareRunResult()),
+			/** The app ends a shift's drive: a fare run still on ends there (its record kept). Its card as fareRunResult's, or "null" with none begun. */
+			endFareRun: () => JSON.stringify(core.endFareRun())
 		};
 	}
 	//#endregion
@@ -70498,6 +71693,7 @@ var FogCityDriveCore = (function(exports) {
 	if (typeof globalThis.performance?.now !== "function") globalThis.performance = { now: () => Date.now() };
 	if (typeof globalThis.btoa !== "function") globalThis.btoa = btoa$1;
 	if (typeof globalThis.atob !== "function") globalThis.atob = atob$1;
+	if (typeof globalThis.structuredClone !== "function") globalThis.structuredClone = (value) => value === void 0 ? value : JSON.parse(JSON.stringify(value));
 	//#endregion
 	exports.BOARDING_JOINT = BOARDING_JOINT;
 	exports.BOARDING_MODES = BOARDING_MODES;
@@ -70507,6 +71703,9 @@ var FogCityDriveCore = (function(exports) {
 	exports.DRIVE_WEATHER = DRIVE_WEATHER;
 	exports.FARE_MARK = FARE_MARK;
 	exports.FARE_PHASES = FARE_PHASES;
+	exports.FARE_RUN = FARE_RUN;
+	exports.FARE_RUN_STATES = FARE_RUN_STATES;
+	exports.FARE_RUN_WORDS = FARE_RUN_WORDS;
 	exports.FRAME_FIELDS = FRAME_FIELDS;
 	exports.HUM_CHORD = HUM_CHORD;
 	exports.KEYS = KEYS;

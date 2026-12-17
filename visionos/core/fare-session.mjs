@@ -448,6 +448,10 @@ export function createFareSession(host, options = {}) {
     get receipt() { return lastReceipt; },
     get hail() { return nearbyHail; },
     wallet: () => meter.read(),
+    /** The wallet's signed change under its own id (taximeter.mjs adjust: the fare run's tips, main.js `meter.adjust`). */
+    adjust: (id, cents) => { meter.adjust(id, cents); },
+    /** What the device keeps for the shift ('store' events as each is written): the fare run's record beside the wallet. */
+    storage,
     kept: () => ({ ...kept }),
     stats: () => ({ ...stats }),
     dispatch,
