@@ -1252,7 +1252,7 @@ node visionos/tools/capture-bay-fm-host.mjs # re-render Bay FM's host lines thro
 node visionos/tools/capture-game-cabs.mjs     # re-capture Moss's hard-top taxi and Dax's Riptide Spider after the game's cab models, vehicle.js's cab lines or SPORTS_RIDES, taxi-lighting or cab-glass.js change (headless Chromium, 20 s)
 node visionos/tools/capture-door-sounds.mjs   # re-render the taxi door's unlatch and shut after the game's street-audio.js or its door clip changes (headless Chromium, 2 s)
 node visionos/tools/capture-footsteps.mjs     # re-render the walkers' 24 footstep sounds after the game's street-audio.js, footsteps.mjs or its step clips change (headless Chromium, a few seconds)
-node visionos/tools/capture-surface-scans.mjs # re-make the road's asphalt pictures after the game's scans or surface-textures.ts change (headless Chromium, 3 s)
+node visionos/tools/capture-surface-scans.mjs # re-make the road's asphalt and the ground's paving pictures after the game's scans or surface-textures.ts change, or the ground lines of materials.ts the drift guard pins (headless Chromium, 25 s)
 node visionos/tools/export-scene.mjs          # export the scene the app draws, the people's figures with it (about 20 s)
 node visionos/tools/capture-drawn-road.mjs    # re-record the web game's drawn road heights after its ground or road drawing changes (headless Chromium, about 5 min)
 pnpm test:visionos                            # Node checks (about 2 min)
@@ -1773,15 +1773,19 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     taken and back, one taken again as it pops, one back while nothing is shown, 679 poses) and
     hold the beam's fade, the ring's pulse and the core's colour to the shader's numbers; the drift
     guard pins the view's update, the shader's lines and race/index.js's `collected` and `ACTIVE`.
-  - the road's surface (`surface-scans.spec-node.mjs`, 3 tests): the committed asphalt pictures are
+  - the road's and the ground's surface (`surface-scans.spec-node.mjs`, 5 tests): the committed asphalt pictures are
     what the game's scans and `surface-textures.ts` make now (`capture-surface-scans.mjs --check`
     holds them to the scans' and the shader's hashes); four texels through the tool hold the
     shader's numbers (the albedo over its mean held to 0.25..2 and mixed at 0.85, the slope at the
     scan's strength over a height held at 0.2, the game's +z turned to the app's -v, occlusion at
     0.4, roughness held to 0.54..0.98, metal to 0.05); and the exported city lays those pictures on
     exactly the road colours the game lays the whole scan on, the road's colour (doubled) as the
-    tint, at the game's 3 m in world metres, with tangents along +x on level road. The drift guard
-    pins the shader's lines, the scan's decode and city.js and street-detail.ts laying it.
+    tint, at the game's 3 m in world metres, with tangents along +x on level road. The paving's
+    pictures from a plain scan show the running bond's joints where the game's are (between rows,
+    across an even row's slabs, half a slab on in an odd row and none there in an even one), a
+    tone for each slab, the slab across the window's edge one slab, and the joints' grooves in the
+    normal; every ground colour but the water's is paved, at the window's metres. The drift guard
+    pins the shaders' lines, the scan's decode and city.js and street-detail.ts laying it.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -2685,14 +2689,17 @@ The cloud cannot measure or judge these:
     or shows its steps of alpha, whether it covers the view too much from the cockpit, how the
     flames read as see-through colour rather than added light, and what a drift with a full field
     costs in frame time.
-34. **The road's asphalt** has never been seen on a device: the game's scan is now the road's
-    picture, bumps, roughness and shade (`capture-surface-scans.mjs`). Look down at the road
-    beside the cab in sun: it should read as coarse grey asphalt with lighter stones, not a flat
-    grey or a shimmer, and the same from the driver's seat to about 50 m ahead. The bumps assume
+34. **The road's asphalt and the ground's paving** have never been seen on a device: the game's
+    scans are now the road's and the pale ground's picture, bumps, roughness and shade
+    (`capture-surface-scans.mjs`). Look down at the road beside the cab in sun: it should read as
+    coarse grey asphalt with lighter stones, not a flat grey or a shimmer, and the same from the
+    driver's seat to about 50 m ahead; across the kerb, the promenade should read as concrete
+    slabs with fine joints, and say whether its 6 by 8 m repeat shows on a wide plaza. The bumps assume
     RealityKit reads a normal picture's green along the uvs' v (the bitangent the normal and the
     tangent make); if the stones look lit from the side away from the sun, the green is the other
-    way up: say so (the fix is one sign in `scanPictures`). Compare `-cityDrawM` costs before and
-    after if the frame time moved (three 1K pictures more, and tangents on the roads).
+    way up: say so (the fix is one sign in `scanPictures` and `pavingPictures`). Compare
+    `-cityDrawM` costs before and after if the frame time moved (three 1K pictures for the road,
+    four 768 by 1024 for the ground, and tangents on both).
 
 ## Street scenery from the running game
 
@@ -2912,10 +2919,10 @@ are booked: the game's ride on to Golden Gate Park after its opening race (`mari
 8.6 km, 7.8 km of it off the slice) needs about twice the city the app carries.
 
 Shader effects of the web game (palm leaf translucency, wet roads, window lights) are not
-carried into the scenery's materials. Of the ground's surfaces only the road's asphalt scan is
-carried: the concrete scan and paving joints the game lays on its pale ground, and the kerb
-strips' poured slabs (`harbor-grade/concrete.js`: saw-cut joints, per-slab tints, Market St's
-brick), are the ground's colours over a plain grain here. The desk preview's sky is rotated (preview only).
+carried into the scenery's materials. Of the ground's surfaces the road's asphalt and the pale
+ground's paving are carried (above); the kerb strips' poured slabs (`harbor-grade/concrete.js`:
+saw-cut joints, per-slab tints, Market St's brick) are the kerb stone's colours over a plain
+grain here. The desk preview's sky is rotated (preview only).
 
 Away from the course the game corrects a few drawn tiles further as they load, and the export
 does not: the ground round the Coit Tower loop keeps its 10 m triangles where the game redraws
@@ -2934,6 +2941,17 @@ on the six road colours the game lays the whole scan on (the seventh, a light br
 the game either), the road's own colour as the tint. Not carried: the road shader's own grain, its
 fine aggregate and hairline cracks (world-space noise with no repeat), its flat shading, and the
 scan's lighter hand on the 191 road corners below 0.45 m, by the water.
+
+The pale ground (the promenade, plazas, pier aprons, the olive verges) is the game's paving: its
+ground shader lays 1.5 by 2.0 m slabs in running bond with joints, a tone for each slab and a fine
+grain (`src/render/materials.ts`), and the concrete scan goes on top, each slab reading its own
+patch of it, turned half the time, from the game's own hash of the slab (`surface-textures.ts`).
+That has no repeat in the game; here `capture-surface-scans.mjs` bakes it over a window of 4 by 4
+slabs (6 by 8 m, 7.8 mm a pixel, the scan and the joints averaged over each pixel) that repeats,
+for the two shares of paving the ground colours take (the pavements about 0.94, the verges 0.7;
+each colour takes the nearer, and its own warm cast is the tint's), with the joints' relief and the
+scan's slope in one normal picture. Not carried: the ground's broad grain (6 m noise), the paving's
+fade with distance (the pictures' mips average it instead), the scan's lighter hand on slopes.
 
 Junctions are drawn as the web game's street-detail layer draws them: the asphalt patch over
 each junction box, crosswalks and stop bars, built by `src/render/street-markings.ts` from the

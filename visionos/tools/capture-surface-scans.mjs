@@ -1,4 +1,4 @@
-// The web game's scanned road surface, as its shader lays it on the road. The game's city tiles
+// The web game's scanned road and pavement surfaces, as its shaders lay them. The game's city tiles
 // (waterfront/city.js loadSurfaceTextures, src/render/surface-textures.ts) put a 1K asphalt scan
 // (albedo, normal and occlusion-roughness-metal pictures, public/textures/surfaces/) on every road,
 // freeway and junction patch, in world metres (`vFcWorld.xz / fcSurfaceRepeatM`, 3 m a repeat), on
@@ -16,6 +16,12 @@
 //           does; the game's frame is (world +x, world +z, up) for (red, green, blue), the app's road
 //           uvs are (x, -z) / 3 m so the tangent frame is (+x, -z, up): green is turned over
 //   orm:    occlusion `mix(1, r, .4)`, roughness `clamp(g, .54, .98)`, metal `min(b, .05)`, raw
+//
+// The pale ground (pavements, plazas, the promenade) takes the 1K concrete scan the same way (1.8 m
+// a repeat), each 1.5 by 2.0 m slab of the ground shader's running bond reading its own patch of it,
+// with the slabs' joints, tones and a fine grain (src/render/materials.ts): `pavingPictures` bakes
+// that over a window of 4 by 4 slabs that repeats (PAVING), for the two shares of paving the slice's
+// ground colours take (GROUND_LEVELS).
 //
 // Each picture's rows run as the game uploads the scan (`createImageBitmap(..., { imageOrientation:
 // "flipY" })` with `flipY = false`: row 0 is v = 0, z = 0 metres), which is how the app's uvs, with
@@ -38,8 +44,26 @@ export const SCANS_FORMAT = 'fog-city-vision-surface-scans';
 export const SCANS_FORMAT_VERSION = 1;
 export const SURFACE_SOURCE = 'src/render/surface-textures.ts';
 const TOOL = 'visionos/tools/capture-surface-scans.mjs';
-/** The scans the app lays as the game does: the road's asphalt. */
-export const SCANS_CARRIED = Object.freeze(['asphalt']);
+/** The scans the app lays as the game does: the road's asphalt and the pale ground's concrete. */
+export const SCANS_CARRIED = Object.freeze(['asphalt', 'concrete']);
+/**
+ * The ground's paving, baked over a window of the game's running bond that repeats: 4 slabs of
+ * 1.5 m across by 4 rows of 2.0 m (materials.ts `fcP / vec2( 1.5, 2.0 )`, every other row half a
+ * slab on), 6 m by 8 m, at 7.8 mm a pixel. Each slab reads its own patch of the scan, turned half
+ * the time, as the game's does, from the game's own hash of its id; the slab at the window's edge
+ * runs on across it. The game's slabs do not repeat; these repeat every 6 by 8 m.
+ */
+export const PAVING = Object.freeze({ slabM: [1.5, 2.0], slabs: [4, 4], width: 768, height: 1024, samples: 3 });
+/**
+ * The two shares of paving the slice's pale ground colours take (materials.ts `fcPaved`, from the
+ * colour's spread; all take the whole scan, its weight from the chroma after the warm cast): its
+ * pavements (0.91 to 0.96) and its olive verges (0.69 to 0.72). export-scene.mjs lays the nearer
+ * on each ground colour and stops if one is more than 0.05 off.
+ */
+export const GROUND_LEVELS = Object.freeze([
+  Object.freeze({ id: 'paved', paved: 0.94, weight: 1 }),
+  Object.freeze({ id: 'verge', paved: 0.7, weight: 1 }),
+]);
 /** The colour picture holds the shader's factor over this (it reaches 1.85); the tint takes it back. */
 export const COLOUR_SCALE = 2;
 /** The game's scan files (surface-textures.ts: `${SURFACE_TEXTURE_ROOT}${kind}_${channel}.webp`). */
@@ -60,6 +84,21 @@ export function surfaceScanSpecs() {
 }
 
 const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/** The warm cast the game gives neutral pavement (materials.ts: `mix( vec3( 1.0 ), vec3( 1.045, 1.005, 0.94 ), fcPaved )`). */
+export const warmPaving = (paved) => [1 + 0.045 * paved, 1 + 0.005 * paved, 1 - 0.06 * paved];
+/**
+ * How much of the game's paving and of its concrete scan a ground of this linear colour takes
+ * (materials.ts patchGrainShader's ground: `fcPaved = 1 - smoothstep( 0.035, 0.12, fcRange )`;
+ * surface-textures.ts colour("concrete"), on the colour after the warm cast: `( 1 - smoothstep(
+ * 0.27, 0.46, chroma ) ) * smoothstep( 0.10, 0.22, max )`, on level ground above the water line).
+ */
+export function groundShares(rgb) {
+  const max0 = Math.max(...rgb), min0 = Math.min(...rgb);
+  const paved = 1 - smoothstep(0.035, 0.12, max0 - min0);
+  const warm = warmPaving(paved), c = rgb.map((v, k) => v * warm[k]);
+  const max = Math.max(...c), min = Math.min(...c), chroma = (max - min) / Math.max(max, 0.001);
+  return { paved, weight: (1 - smoothstep(0.27, 0.46, chroma)) * smoothstep(0.1, 0.22, max) };
+}
 /**
  * How much of the asphalt scan the game lays on a road of this linear colour, on a level road above
  * the water line (surface-textures.ts colour("asphalt"): `smoothstep(.65, .95, up) * smoothstep(-.2,
@@ -121,6 +160,116 @@ export function scanPictures({ albedo, normal, orm, width, height }, spec) {
     colour, normal: nrm, orm: rm,
     stats: { meanFactor: Number((factorSum / (n * 3)).toFixed(4)), maxFactor: Number(factorMax.toFixed(4)), clampedLow, clampedHigh },
   };
+}
+
+// GLSL's float arithmetic, as the game's hashes run on the GPU (each step rounded to a float).
+const f = Math.fround;
+const fract = (x) => f(x - Math.floor(x));
+/** materials.ts GRAIN_PARS fcRand. */
+function fcRand(px, py) {
+  let x = fract(f(px * f(123.34))), y = fract(f(py * f(456.21)));
+  const d = f(f(x * f(x + f(45.32))) + f(y * f(y + f(45.32))));
+  x = f(x + d); y = f(y + d);
+  return fract(f(x * y));
+}
+/** materials.ts GRAIN_PARS fcN, on a lattice that wraps every `wrap` cells (the window's own repeat). */
+function fcN(x, y, wrapX, wrapY) {
+  const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+  const r = (i, j) => fcRand(((ix + i) % wrapX + wrapX) % wrapX, ((iy + j) % wrapY + wrapY) % wrapY);
+  const a = r(0, 0), b = r(1, 0), c = r(0, 1), d = r(1, 1);
+  return a + (b - a) * ux + (c - a) * uy * (1 - ux) + (d - b) * uy * ux;
+}
+/** surface-textures.ts colour("concrete"): a slab's patch offset `fract( sin( vec2( dot( id, ... ) ) ) * 43758.5453 )`. */
+function slabOffset(idx, idy) {
+  const a = f(f(idx * f(127.1)) + f(idy * f(311.7))), b = f(f(idx * f(269.5)) + f(idy * f(183.3)));
+  return [fract(f(f(Math.sin(a)) * f(43758.5453))), fract(f(f(Math.sin(b)) * f(43758.5453)))];
+}
+/**
+ * A scan picture's texel, bilinear and wrapped, at (u, v) with rows as the game uploads them (row 0
+ * at v = 0); `value(byte, channel)` reads a texel as the GPU does before it filters (an sRGB
+ * picture's as linear light).
+ */
+function sampler(rgba, width, height, value = (b) => b / 255) {
+  const values = new Float32Array(width * height * 3);
+  for (let i = 0; i < width * height; i++) for (let k = 0; k < 3; k++) values[i * 3 + k] = value(rgba[i * 4 + k], k);
+  return (u, v, k) => {
+    const x = u * width - 0.5, y = v * height - 0.5, x0 = Math.floor(x), y0 = Math.floor(y), tx = x - x0, ty = y - y0;
+    const at = (i, j) => values[((((y0 + j) % height) + height) % height * width + (((x0 + i) % width) + width) % width) * 3 + k];
+    return (at(0, 0) * (1 - tx) + at(1, 0) * tx) * (1 - ty) + (at(0, 1) * (1 - tx) + at(1, 1) * tx) * ty;
+  };
+}
+
+/**
+ * The ground's paving over the PAVING window, as the game's ground shader and the concrete scan
+ * lay it on a ground taking `paved` of the paving and `weight` of the scan: { colour (RGB, sRGB),
+ * normal (RGB), orm (RGB), stats }. Column q is x = (q + .5) * 6 m / width, row p is z = (p + .5)
+ * * 8 m / height, so the app's uvs (x / 6, -z / 8) read a PNG's rows from the top as the asphalt's do.
+ * Per pixel, PAVING.samples squared samples are averaged (the game filters the scan and the joints by
+ * the pixel's footprint; the picture's mips take over from there).
+ *
+ *   colour: `diffuse *= 1 + paved * ( slabTone - joint * .12 ) + fcFine * .065` (materials.ts, the
+ *           joints and tone at full sight, fcFine on a lattice wrapping with the window) times the
+ *           concrete scan's factor (as the asphalt's), over COLOUR_SCALE; the warm cast and the
+ *           ground's colour are the tint
+ *   normal: the scan's normal (turned with its slab), then `fcReliefNormal` of `paved * ( fcFine *
+ *           .0007 - joint * .003 )` m of relief, in the app's frame (+x, -z, up)
+ *   orm:    the scan's, as the asphalt's
+ */
+export function pavingPictures({ albedo, normal, orm, width: W, height: H }, spec, { paved, weight }, window = PAVING) {
+  const { slabM: [SX, SZ], slabs: [NX, NZ], width, height, samples: S } = window;
+  const spanX = SX * NX, spanZ = SZ * NZ, px = spanX / width, pz = spanZ / height;
+  const fineX = Math.round(spanX * 48), fineZ = Math.round(spanZ * 48);
+  if (Math.abs(fineX - spanX * 48) > 1e-9 || Math.abs(fineZ - spanZ * 48) > 1e-9 || NZ % 2) throw new Error('the paving window must hold whole fine cells and an even count of rows');
+  const albedoAt = sampler(albedo, W, H, (b) => toLinear(b / 255)), normalAt = sampler(normal, W, H), ormAt = sampler(orm, W, H);
+  const out = { colour: new Uint8Array(width * height * 3), normal: new Uint8Array(width * height * 3), orm: new Uint8Array(width * height * 3) };
+  // (the relief's height at a point, for its slope: joints and fine grain)
+  const jointAt = (x, z) => {
+    const sy = z / SZ, sx = x / SX + ((Math.floor(sy) % 2) + 2) % 2 * 0.5;
+    const ex = Math.min(sx - Math.floor(sx), 1 - (sx - Math.floor(sx))), ey = Math.min(sy - Math.floor(sy), 1 - (sy - Math.floor(sy)));
+    // (`1 - smoothstep( 0.002, 0.004 + sa.x, se.x ) * smoothstep( 0.002, 0.004 + sa.y, se.y )`, sa: the sample's own footprint, which the averaging gives)
+    return 1 - smoothstep(0.002, 0.004, ex) * smoothstep(0.002, 0.004, ey);
+  };
+  const fineAt = (x, z) => fcN(x * 48, z * 48, fineX, fineZ) - 0.5;
+  const reliefAt = (x, z) => paved * (fineAt(x, z) * 0.0007 - jointAt(x, z) * 0.003);
+  let factorMax = 0, factorSum = 0;
+  for (let p = 0; p < height; p++) for (let q = 0; q < width; q++) {
+    const c = [0, 0, 0], n = [0, 0, 0], r = [0, 0, 0];
+    for (let a = 0; a < S; a++) for (let b = 0; b < S; b++) {
+      const x = (q + (b + 0.5) / S) * px, z = (p + (a + 0.5) / S) * pz;
+      // the slab and its patch (surface-textures.ts: `fcSlab = vFcWorld.xz / vec2( 1.5, 2.0 ); fcSlab.x += mod( floor(
+      // fcSlab.y ), 2.0 ) * 0.5;`), the one at the window's right edge running on into its left
+      const sy = z / SZ, row = Math.floor(sy);
+      let sx = x / SX + (row % 2) * 0.5, wx = x;
+      if (sx < 1 && row % 2) { sx += NX; wx += spanX; }
+      const id = [Math.floor(sx), row], off = slabOffset(id[0], id[1]);
+      const flip = off[0] > 0.5 ? -1 : 1;
+      const u = (wx / spec.sizeM) * flip + off[0] * 7, v = (z / spec.sizeM) * flip + off[1] * 7;
+      // the scan's factor (`clamp( albedo / mean, .25, 2 )` mixed at `.85 * weight`)
+      const scan = [0, 1, 2].map((k) => 1 + (Math.min(2, Math.max(0.25, albedoAt(u, v, k) / spec.mean[k])) - 1) * weight * 0.85);
+      // the paving (materials.ts): the slab's tone, its joints, the fine grain
+      const tone = (fcRand(id[0], id[1]) - 0.5) * 0.07;
+      const joint = jointAt(x, z), fine = fineAt(x, z);
+      const paving = 1 + paved * (tone - joint * 0.12) + fine * 0.065;
+      for (let k = 0; k < 3; k++) { c[k] += scan[k] * paving; factorSum += scan[k] * paving; factorMax = Math.max(factorMax, scan[k] * paving); }
+      // the scan's normal, turned with its patch, in the game's frame (x, z across, y up)
+      const nx = (normalAt(u, v, 0) * 2 - 1) * spec.strength * weight * flip, nz = (normalAt(u, v, 1) * 2 - 1) * spec.strength * weight * flip;
+      const ny = Math.max(normalAt(u, v, 2) * 2 - 1, 0.2), l = Math.hypot(nx, ny, nz);
+      // the relief's slope (fcReliefNormal: the normal less the height's gradient across the surface)
+      const e = Math.min(px, pz) / S;
+      const gx = (reliefAt(x + e, z) - reliefAt(x - e, z)) / (2 * e), gz = (reliefAt(x, z + e) - reliefAt(x, z - e)) / (2 * e);
+      const m = [nx / l - gx, ny / l, nz / l - gz], lm = Math.hypot(...m);
+      for (let k = 0; k < 3; k++) n[k] += m[k] / lm;
+      r[0] += 1 + (ormAt(u, v, 0) - 1) * weight * 0.4; r[1] += Math.min(0.98, Math.max(0.54, ormAt(u, v, 1))); r[2] += Math.min(ormAt(u, v, 2), 0.05);
+    }
+    const i = (p * width + q) * 3, ss = S * S;
+    for (let k = 0; k < 3; k++) out.colour[i + k] = byte(toSrgb(c[k] / ss / COLOUR_SCALE));
+    const ln = Math.hypot(n[0], n[1], n[2]);
+    // (the app's frame: red along +x, green along -z, blue up)
+    out.normal[i] = byte((n[0] / ln + 1) / 2); out.normal[i + 1] = byte((-n[2] / ln + 1) / 2); out.normal[i + 2] = byte((n[1] / ln + 1) / 2);
+    for (let k = 0; k < 3; k++) out.orm[i + k] = byte(r[k] / ss);
+  }
+  return { ...out, stats: { meanFactor: Number((factorSum / (width * height * S * S * 3)).toFixed(4)), maxFactor: Number(factorMax.toFixed(4)) } };
 }
 
 /** A PNG (8-bit RGB) with each row filtered as it compresses best (Paeth, Sub, Up or none), zlib at level 9. */
@@ -186,15 +335,29 @@ export async function captureSurfaceScans({ log = console.log } = {}) {
         decoded[ch] = Buffer.from(got.rgba, 'base64');
         decoded.width = got.width; decoded.height = got.height;
       }
-      const made = scanPictures(decoded, specs[kind]);
-      scans[kind] = { ...specs[kind], weight: 1, colourScale: COLOUR_SCALE, width: decoded.width, height: decoded.height, stats: made.stats, files: {} };
-      for (const ch of ['colour', 'normal', 'orm']) {
-        const png = encodeFilteredPNG(decoded.width, decoded.height, made[ch]);
+      const keep = (ch, width, height, rgb) => {
+        const png = encodeFilteredPNG(width, height, rgb);
         const name = `${kind}-${ch}.png`;
         files.set(name, png);
         scans[kind].files[ch] = { file: name, sha256: sha(png), bytes: png.length };
+      };
+      if (kind === 'asphalt') {
+        // the road: the scan as the shader reads it, 3 m a repeat
+        const made = scanPictures(decoded, specs[kind]);
+        scans[kind] = { ...specs[kind], weight: 1, colourScale: COLOUR_SCALE, width: decoded.width, height: decoded.height, stats: made.stats, files: {} };
+        for (const ch of ['colour', 'normal', 'orm']) keep(ch, decoded.width, decoded.height, made[ch]);
+      } else {
+        // the pale ground: the paving window at each share of paving (the normal and the scan's
+        // roughness from the pavements' share, which most of the ground takes)
+        scans[kind] = { ...specs[kind], colourScale: COLOUR_SCALE, window: PAVING, levels: GROUND_LEVELS, width: PAVING.width, height: PAVING.height, stats: {}, files: {} };
+        for (const [i, level] of GROUND_LEVELS.entries()) {
+          const made = pavingPictures(decoded, specs[kind], level);
+          scans[kind].stats[level.id] = made.stats;
+          keep(`${level.id}-colour`, PAVING.width, PAVING.height, made.colour);
+          if (i === 0) { keep('normal', PAVING.width, PAVING.height, made.normal); keep('orm', PAVING.width, PAVING.height, made.orm); }
+        }
       }
-      log(`${kind}: factor mean ${made.stats.meanFactor}, max ${made.stats.maxFactor}; pictures ${Object.values(scans[kind].files).map((f) => `${f.file} ${(f.bytes / 1e6).toFixed(2)} MB`).join(', ')}`);
+      log(`${kind}: ${JSON.stringify(scans[kind].stats)}; pictures ${Object.values(scans[kind].files).map((f) => `${f.file} ${(f.bytes / 1e6).toFixed(2)} MB`).join(', ')}`);
     }
     const record = {
       format: SCANS_FORMAT, formatVersion: SCANS_FORMAT_VERSION,

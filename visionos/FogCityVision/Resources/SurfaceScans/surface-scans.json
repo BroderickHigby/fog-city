@@ -6,7 +6,10 @@
     "public/textures/surfaces/asphalt_albedo.webp": "47dd1a07480ab74354cf7ff940920889fe97fc2701384230d5b36c7496e7acd3",
     "public/textures/surfaces/asphalt_normal.webp": "9a748439dce9aecdbfd7dca2081074122d7fec3ae76d4d330cd3ad8460f584b2",
     "public/textures/surfaces/asphalt_orm.webp": "29e4feb190e3868003cb6b555376e64b11ad3be170f3afd71b2c252169b676d7",
-    "visionos/tools/capture-surface-scans.mjs": "28471034eb8da967f9f40f51f21c4389a2ea60742fd47c80cfd3f3e9b34d2620"
+    "public/textures/surfaces/concrete_albedo.webp": "b01c18f46f60031d391e18a63a27f70ff8ef85c181379b919942dcc1e288e51e",
+    "public/textures/surfaces/concrete_normal.webp": "a12cfdd76efbfcb262c809cac3af508bce5872ef6a8d19e43adcc2cc22563a59",
+    "public/textures/surfaces/concrete_orm.webp": "8138efb32fd8f46032a850e687eeb91fd853c5021a5d8190a58c777123a163ea",
+    "visionos/tools/capture-surface-scans.mjs": "73667f42bf05ed872a2a2d8763683a803109ede81d3b7b68c0f519d3d25ecdb8"
   },
   "source": "src/render/surface-textures.ts loadSurfaceTextures, as waterfront/city.js lays the scans on the city's roads",
   "scans": {
@@ -43,6 +46,75 @@
           "file": "asphalt-orm.png",
           "sha256": "849c458bd4359ca50279db362c801f55daf53706136f593299ac16ad937ac8f1",
           "bytes": 1995994
+        }
+      }
+    },
+    "concrete": {
+      "sizeM": 1.8,
+      "mean": [
+        0.21601,
+        0.17802,
+        0.13617
+      ],
+      "strength": 0.65,
+      "colourScale": 2,
+      "window": {
+        "slabM": [
+          1.5,
+          2
+        ],
+        "slabs": [
+          4,
+          4
+        ],
+        "width": 768,
+        "height": 1024,
+        "samples": 3
+      },
+      "levels": [
+        {
+          "id": "paved",
+          "paved": 0.94,
+          "weight": 1
+        },
+        {
+          "id": "verge",
+          "paved": 0.7,
+          "weight": 1
+        }
+      ],
+      "width": 768,
+      "height": 1024,
+      "stats": {
+        "paved": {
+          "meanFactor": 0.9921,
+          "maxFactor": 1.9658
+        },
+        "verge": {
+          "meanFactor": 0.994,
+          "maxFactor": 1.951
+        }
+      },
+      "files": {
+        "paved-colour": {
+          "file": "concrete-paved-colour.png",
+          "sha256": "6480bc63f833e80faac6f350032e03b41d76d1f6ef9094d638f7b9534212e9e0",
+          "bytes": 1187757
+        },
+        "normal": {
+          "file": "concrete-normal.png",
+          "sha256": "c8c1b7101c1dc100cf177fce71305dd1ba20ff41dfd153379319b64c08207bd9",
+          "bytes": 1235735
+        },
+        "orm": {
+          "file": "concrete-orm.png",
+          "sha256": "4cb99ac0bec6039993d7da431952a0a7b84e5086527728c72ed42028999417af",
+          "bytes": 1058134
+        },
+        "verge-colour": {
+          "file": "concrete-verge-colour.png",
+          "sha256": "cbcb49c7ed1cce56446ca62933f1f9f5081f9dbd191c8581c15940f46ca11fac",
+          "bytes": 1187594
         }
       }
     }

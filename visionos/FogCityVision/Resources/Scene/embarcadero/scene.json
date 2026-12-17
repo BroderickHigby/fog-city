@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "d829c7b467efd0a9"
  },
- "sceneVersion": "d6ebb4cd495384cb",
+ "sceneVersion": "e1424e8009d66b21",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -31,6 +31,30 @@
     "road-6",
     "road-2"
    ]
+  },
+  "paving": {
+   "source": "src/render/materials.ts",
+   "scanM": 1.8,
+   "windowM": [
+    6,
+    8
+   ],
+   "colourScale": 2,
+   "pictures": {
+    "paved-colour": "6480bc63f833e80faac6f350032e03b41d76d1f6ef9094d638f7b9534212e9e0",
+    "normal": "c8c1b7101c1dc100cf177fce71305dd1ba20ff41dfd153379319b64c08207bd9",
+    "orm": "4cb99ac0bec6039993d7da431952a0a7b84e5086527728c72ed42028999417af",
+    "verge-colour": "cbcb49c7ed1cce56446ca62933f1f9f5081f9dbd191c8581c15940f46ca11fac"
+   },
+   "grounds": {
+    "ground-2": "paved",
+    "ground-4": "paved",
+    "ground-6": "paved",
+    "ground-3": "paved",
+    "ground-5": "verge",
+    "ground-7": "verge",
+    "ground-0": "verge"
+   }
   }
  },
  "sideCurbs": {
@@ -22491,7 +22515,7 @@
   }
  },
  "files": {
-  "city.fcm": "975cd7027a3258e19d4596b1786cdf3c9c73a7e7033878607493fe4dcd7f108c",
+  "city.fcm": "a1d1d24cd39ccdd5e2df2b41b96618edc667675ab06927f164edeaabbd13267a",
   "side-curbs.fcm": "3c8f7c6d4451182a27001ae80017be81404855023bf8b9550d94ccb7eb7892d3",
   "landmark-palace-of-fine-arts.fcm": "a3f349c006dfb0fa60942e9e74c7f31d582edb71c1fd8203d6ed2ec643c29fc9",
   "landmark-ferry-building.fcm": "2c021e2b7e3bfda3b31aeff4a8191fac483d8f4f7bf20c155f4975b20fe35257",

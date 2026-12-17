@@ -3719,3 +3719,40 @@ test("the road's asphalt scan is still laid, weighed and read as surface-texture
   assert.ok(exporter.includes('uv: (v) => [m.pos[v * 3] / asphaltM, -m.pos[v * 3 + 2] / asphaltM]'), 'road ribbon uvs');
   assert.ok(exporter.includes('uv: (v) => [patch.pos[v * 3] / asphaltM, -patch.pos[v * 3 + 2] / asphaltM]'), 'junction patch uvs');
 });
+
+test("the pale ground's concrete scan and paving are still laid as materials.ts and surface-textures.ts have them", () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const surface = read('src/render/surface-textures.ts'), materials = read('src/render/materials.ts');
+  // (capture-surface-scans.mjs pavingPictures and groundShares)
+  for (const line of [
+    'vec2 fcSlab = vFcWorld.xz / vec2( 1.5, 2.0 );',
+    'fcSlab.x += mod( floor( fcSlab.y ), 2.0 ) * 0.5;',
+    'vec2 fcSlabOff = fract( sin( vec2( dot( fcSlabId, vec2( 127.1, 311.7 ) ), dot( fcSlabId, vec2( 269.5, 183.3 ) ) ) ) * 43758.5453 );',
+    'fcSurfaceFlip = fcSlabOff.x > 0.5 ? -1.0 : 1.0;',
+    'fcSurfaceUv = fcSurfaceUv * fcSurfaceFlip + fcSlabOff * 7.0;',
+    '* ( 1.0 - smoothstep( 0.27, 0.46, fcSurfaceChroma ) )',
+    '* smoothstep( 0.10, 0.22, fcSurfaceMax );`}',
+  ]) assert.ok(surface.includes(line), `surface-textures.ts: ${line}`);
+  for (const line of [
+    'float fcPaved = 1.0 - smoothstep( 0.035, 0.12, fcRange );',
+    'diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 1.045, 1.005, 0.94 ), fcPaved );',
+    'vec2 slab = fcP / vec2( 1.5, 2.0 );',
+    'slab.x += mod( floor( slab.y ), 2.0 ) * 0.5;',
+    'float joint = 1.0 - smoothstep( 0.002, 0.004 + sa.x, se.x ) * smoothstep( 0.002, 0.004 + sa.y, se.y );',
+    'float slabTone = ( fcRand( floor( slab ) ) - 0.5 ) * 0.07;',
+    'float fcSlabJoints = 1.0;',
+    'diffuseColor.rgb *= 1.0 + fcPaved * slabVisible * fcSlabJoints * ( slabTone - joint * 0.12 ) + fcFine * 0.065 * fcFineVisible;',
+    'fcRelief += fcPaved * slabVisible * ( fcFine * 0.0007 - fcSlabJoints * joint * 0.003 );',
+    'float fcFine = fcN( fcP * 48.0 ) - 0.5;',
+    'ground.onBeforeCompile = patchGrainShader(0.12, 0.16);',
+    'p = fract( p * vec2( 123.34, 456.21 ) );',
+    'p += dot( p, p + 45.32 );',
+    'return fract( p.x * p.y );',
+    'return normalize( abs( determinant ) * n - gradient );',
+  ]) assert.ok(materials.includes(line), `materials.ts: ${line}`);
+  // (the scan's normal goes in before the relief: the surface's install replaces the first `normal_fragment_maps`, ahead of the grain's relief line)
+  assert.ok(materials.includes('.replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\\n  normal = fcReliefNormal( -vViewPosition, normal, fcRelief );")'));
+  assert.ok(surface.includes('.replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>\\n${NORMAL}`)'));
+  const exporter = read('visionos/tools/export-scene.mjs');
+  assert.ok(exporter.includes('uv: (v) => [t.ground.pos[v * 3] / pavingM[0], -t.ground.pos[v * 3 + 2] / pavingM[1]]'), 'ground uvs over the paving window');
+});

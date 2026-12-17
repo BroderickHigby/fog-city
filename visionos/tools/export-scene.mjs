@@ -46,7 +46,7 @@ import { readGameCab, gameCabPath } from './capture-game-cabs.mjs';
 import { readContactSynth } from './capture-contact-synth.mjs';
 import { readCabinContact } from './capture-cabin-contact.mjs';
 import { readBayFmHost } from './capture-bay-fm-host.mjs';
-import { readSurfaceScans, asphaltWeight, SURFACE_SOURCE } from './capture-surface-scans.mjs';
+import { readSurfaceScans, asphaltWeight, groundShares, warmPaving, SURFACE_SOURCE } from './capture-surface-scans.mjs';
 import { readDoorSounds, DOOR_EVENTS, doorClip } from './capture-door-sounds.mjs';
 import { readFootsteps, STEP_VARIANTS, STEP_PITCHES, stepClip, CUTOFF as STEP_CUTOFF } from './capture-footsteps.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
@@ -578,6 +578,12 @@ async function exportCity(slice) {
   if (!scans?.record.scans.asphalt) throw new Error('no surface scans: run node visionos/tools/capture-surface-scans.mjs');
   const asphalt = scans.record.scans.asphalt, asphaltM = asphalt.sizeM;
   const asphaltTex = Object.fromEntries(['colour', 'normal', 'orm'].map((ch) => [ch, image(`asphalt-scan-${ch}`, scans.files.get(`asphalt/${ch}`))]));
+  // The game's concrete scan and paving on the pale ground (capture-surface-scans.mjs): the window
+  // of its running bond, at the share of paving nearest the ground colour's own.
+  const concrete = scans.record.scans.concrete;
+  if (!concrete) throw new Error('no concrete scan: run node visionos/tools/capture-surface-scans.mjs');
+  const pavingM = [concrete.window.slabM[0] * concrete.window.slabs[0], concrete.window.slabM[1] * concrete.window.slabs[1]];
+  const pavingTex = Object.fromEntries(Object.keys(concrete.files).map((ch) => [ch, image(`concrete-scan-${ch}`, scans.files.get(`concrete/${ch}`))]));
   const wallPlain = image('wall-plain', greyTexture(128, 4, 7, 214, 250));
   const windowSets = GLAZING.map((c) => (c.g > 0 ? windowTextures(c.g) : null));
   const windowTex = windowSets.map((w, i) => (w ? { albedo: image(`windows-${GLAZING[i].id}`, w.albedo), rough: image(`windows-${GLAZING[i].id}-roughness`, w.roughness) } : null));
@@ -589,8 +595,17 @@ async function exportCity(slice) {
   const base = (c) => [round(c[0], 5), round(c[1], 5), round(c[2], 5), 1];
   const matGround = (j) => material(`ground-${j}`, () => {
     const c = groundK.centres[j];
-    return isWater(c) ? { base: base(c), roughness: 0.12, metallic: 0, baseTex: null, water: true }
-      : { base: base(c), roughness: 0.95, metallic: 0, baseTex: groundTex, uvScale: 1 };
+    if (isWater(c)) return { base: base(c), roughness: 0.12, metallic: 0, baseTex: null, water: true };
+    // (materials.ts and surface-textures.ts: how much paving and scan the game gives this colour)
+    const shares = groundShares(c);
+    if (shares.weight < 0.001) return { base: base(c), roughness: 0.95, metallic: 0, baseTex: groundTex };
+    const level = concrete.levels.reduce((a, b) => (Math.abs(b.paved - shares.paved) < Math.abs(a.paved - shares.paved) ? b : a));
+    if (Math.abs(level.paved - shares.paved) > 0.05 || Math.abs(level.weight - shares.weight) > 0.02)
+      throw new Error(`ground colour ${j} (${c.map((v) => v.toFixed(3))}) takes ${shares.paved.toFixed(3)} of the paving and ${shares.weight.toFixed(3)} of the scan in the game: no picture is made near that (capture-surface-scans.mjs GROUND_LEVELS)`);
+    // (the warm cast at the colour's own share, then the picture's half taken back)
+    const warm = warmPaving(shares.paved), tint = c.map((v, k) => v * warm[k] * concrete.colourScale);
+    if (Math.max(...tint) > 1) throw new Error(`ground colour ${j} is too light to carry the paving's factor in its tint`);
+    return { base: base(tint), roughness: 1, metallic: 1, baseTex: pavingTex[`${level.id}-colour`], normalTex: pavingTex.normal, mrTex: pavingTex.orm, occlusionTex: pavingTex.orm, scan: 'concrete', paving: level.id };
   });
   const matRoad = (j) => material(`road-${j}`, () => {
     const c = roadK.centres[j], w = asphaltWeight(c);
@@ -629,7 +644,7 @@ async function exportCity(slice) {
         const mat = matGround(groundK.of(key(t.ground.col, t.ground.indices[f * 3]).split(',').map(Number)));
         (byMat.get(mat) ?? byMat.set(mat, []).get(mat)).push(f);
       }
-      for (const [mat, tris] of byMat) add(mat, gather(t.ground, tris, { uv: (v) => [t.ground.pos[v * 3] / 6, -t.ground.pos[v * 3 + 2] / 6] }));
+      for (const [mat, tris] of byMat) add(mat, gather(t.ground, tris, { uv: (v) => [t.ground.pos[v * 3] / pavingM[0], -t.ground.pos[v * 3 + 2] / pavingM[1]] }));
     }
     for (const name of ['roads', 'freeways']) {
       const m = t[name]; if (!m) continue;
@@ -749,9 +764,11 @@ async function exportCity(slice) {
     if (materials[p.material].normalTex != null && p.uvs?.length) p.tangents = Array.from(computeTangents(p.positions, p.normals, p.uvs, p.indices), (v) => round(v, 5));
   }
   const scanned = materials.filter((m) => m.scan === 'asphalt').map((m) => m.name);
+  const paved = Object.fromEntries(materials.filter((m) => m.scan === 'concrete').map((m) => [m.name, m.paving]));
   return {
     file: writeFCMesh({ materials, images, nodes, meta: { kind: 'city', slice: slice.sliceId, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M } }), materials: materials.length, chunks: nodes.length, conformed,
     asphalt: { source: SURFACE_SOURCE, sizeM: asphaltM, colourScale: asphalt.colourScale, pictures: Object.fromEntries(Object.entries(asphalt.files).map(([ch, f]) => [ch, f.sha256])), roads: scanned },
+    paving: { source: 'src/render/materials.ts', scanM: concrete.sizeM, windowM: pavingM, colourScale: concrete.colourScale, pictures: Object.fromEntries(Object.entries(concrete.files).map(([ch, f]) => [ch, f.sha256])), grounds: paved },
   };
 }
 
@@ -2359,7 +2376,7 @@ export async function exportScene(id = 'embarcadero') {
     slice: { id: slice.sliceId, version: slice.sliceVersion },
     sceneVersion: sha256(JSON.stringify(hashes)).slice(0, 16),
     exporter: 'visionos/tools/export-scene.mjs',
-    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, asphalt: city.asphalt },
+    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, asphalt: city.asphalt, paving: city.paving },
     sideCurbs: sideCurbs.view,
     landmarks,
     cab: {

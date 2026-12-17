@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { surfaceScansStale, readSurfaceScans, scanPictures, surfaceScanSpecs, asphaltWeight, COLOUR_SCALE } from '../tools/capture-surface-scans.mjs';
+import { surfaceScansStale, readSurfaceScans, scanPictures, pavingPictures, groundShares, surfaceScanSpecs, asphaltWeight, COLOUR_SCALE } from '../tools/capture-surface-scans.mjs';
 import { SCENE_DIR } from '../tools/export-scene.mjs';
 import { readFCMesh } from '../tools/fcmesh.mjs';
 
@@ -112,4 +112,90 @@ test('the city lays the scan on the road colours the game lays it on, in the gam
   }
   assert.ok(vertices > 10000 && level > vertices * 0.5, `${vertices} vertices, ${level} level`);
   assert.ok(off <= level * 1e-4, `${off} of ${level} level vertices lean off +x`);
+});
+
+test("the paving holds the game's running bond: joints between its slabs, each slab its own tone and patch, seamless where it repeats", () => {
+  const { record } = readSurfaceScans();
+  const concrete = record.scans.concrete;
+  assert.deepEqual([concrete.window.slabM, concrete.window.slabs], [[1.5, 2.0], [4, 4]]);
+  assert.equal(concrete.sizeM, 1.8);
+  for (const level of Object.values(concrete.stats)) assert.ok(level.maxFactor < COLOUR_SCALE, 'the paving factor fits the picture');
+  // the ground colours' shares: the slice's pavements and verges are near the two levels
+  const paved = groundShares([0.244, 0.2294, 0.1985]), verge = groundShares([0.2898, 0.2977, 0.231]);
+  assert.ok(Math.abs(paved.paved - 0.958) < 0.002 && paved.weight === 1, JSON.stringify(paved));
+  assert.ok(Math.abs(verge.paved - 0.686) < 0.002 && verge.weight === 1, JSON.stringify(verge));
+  assert.deepEqual(groundShares([0.1137, 0.1961, 0.2431]).weight, 0, 'the water takes none');
+  // a plain scan (the mean everywhere, level, even) through a small window: what is left is the paving itself
+  const n = 16, plain = (rgb) => { const a = new Uint8Array(n * n * 4); for (let i = 0; i < n * n; i++) a.set([...rgb, 255], i * 4); return a; };
+  const spec = { sizeM: 1.8, mean: [0.21601, 0.17802, 0.13617], strength: 0.65 };
+  const mean = spec.mean.map((m) => Math.round(255 * (1.055 * m ** (1 / 2.4) - 0.055)));
+  const window = { slabM: [1.5, 2.0], slabs: [4, 4], width: 384, height: 512, samples: 2 };
+  const got = pavingPictures({ albedo: plain(mean), normal: plain([128, 128, 255]), orm: plain([255, 128, 0]), width: n, height: n }, spec, { paved: 1, weight: 1 }, window);
+  const fromByte = (b) => { const c = b / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  const at = (x, z, k = 1) => fromByte(got.colour[(Math.floor(z / 8 * 512) * 384 + Math.floor(x / 6 * 384)) * 3 + k]) * COLOUR_SCALE;
+  const nAt = (x, z) => got.normal.slice((Math.floor(z / 8 * 512) * 384 + Math.floor(x / 6 * 384)) * 3, (Math.floor(z / 8 * 512) * 384 + Math.floor(x / 6 * 384)) * 3 + 3);
+  // (along a line, so the fine grain evens out: a joint's pixel holds about half of the joint, 12 % darker)
+  const line = (f) => { let t = 0; for (let i = 0; i < 40; i++) t += f(i / 40); return t / 40; };
+  // the joint between two rows (z = 2 m) is darker than the slabs either side of it
+  const rowJoint = line((t) => at(0.1 + t * 1.3, 2.0)), rowSides = line((t) => (at(0.1 + t * 1.3, 1.95) + at(0.1 + t * 1.3, 2.05)) / 2);
+  assert.ok(rowJoint < rowSides - 0.03, `row joint ${rowJoint.toFixed(3)} vs ${rowSides.toFixed(3)}`);
+  // across an even row's slabs at x = 1.5 m
+  const evenJoint = line((t) => at(1.5, 0.2 + t * 1.6)), evenSides = line((t) => (at(1.45, 0.2 + t * 1.6) + at(1.55, 0.2 + t * 1.6)) / 2);
+  assert.ok(evenJoint < evenSides - 0.03, `even row joint ${evenJoint.toFixed(3)} vs ${evenSides.toFixed(3)}`);
+  // an odd row is laid half a slab on: its joint is at x = 0.75 m, and x = 1.5 m is inside a slab
+  const oddJoint = line((t) => at(0.75, 2.2 + t * 1.6)), oddSides = line((t) => (at(0.7, 2.2 + t * 1.6) + at(0.8, 2.2 + t * 1.6)) / 2);
+  assert.ok(oddJoint < oddSides - 0.03, `odd row joint ${oddJoint.toFixed(3)} vs ${oddSides.toFixed(3)}`);
+  const oddInside = line((t) => at(1.5, 2.2 + t * 1.6)), oddInsideSides = line((t) => (at(1.45, 2.2 + t * 1.6) + at(1.55, 2.2 + t * 1.6)) / 2);
+  assert.ok(Math.abs(oddInside - oddInsideSides) < 0.015, `no joint at 1.5 m on an odd row: ${oddInside.toFixed(3)} vs ${oddInsideSides.toFixed(3)}`);
+  // inside a slab, its own tone (the game's hash of its id) and a fine grain of a few per cent
+  const inside = (x, z) => { let t = 0; for (let i = 0; i < 9; i++) for (let j = 0; j < 9; j++) t += at(x - 0.3 + i * 0.075, z - 0.3 + j * 0.075); return t / 81; };
+  const tones = [[0.75, 1], [2.25, 1], [3.75, 1], [5.25, 1]].map(([x, z]) => inside(x, z));
+  assert.ok(Math.max(...tones) - Math.min(...tones) > 0.01, `slabs differ in tone: ${tones.map((t) => t.toFixed(3))}`);
+  assert.ok(tones.every((t) => t > 0.93 && t < 1.06), 'each within the tone of a slab');
+  // the slab across the window's edge on an odd row is one slab: the same tone on both sides
+  assert.ok(Math.abs(inside(0.35, 3) - inside(5.65, 3)) < 0.012, `the edge slab: ${inside(0.35, 3)} and ${inside(5.65, 3)}`);
+  // a joint's groove leans the normal (its sides face away from it); the middle of a slab is level
+  const z0 = nAt(0.4, 1.99), z1 = nAt(0.4, 2.01), mid = nAt(0.75, 1);
+  assert.ok(Math.abs(mid[0] - 128) <= 6 && Math.abs(mid[1] - 128) <= 6 && mid[2] > 245, `level mid-slab ${[...mid]}`);
+  assert.ok(Math.abs(z0[1] - z1[1]) > 20, `the row joint's two sides lean apart: ${[...z0]} / ${[...z1]}`);
+  // the occlusion, roughness and metal are the scan's (an even 255, 128, 0: 1, held to .54, 0)
+  assert.deepEqual([...got.orm.slice(0, 3)], [255, Math.round(0.54 * 255), 0]);
+});
+
+test("the city lays the paving on every pale ground colour the game paves, at the window's metres, the water left plain", (t) => {
+  if (!existsSync(cityFile) || !existsSync(sceneFile)) return t.skip('no exported scene: run node visionos/tools/export-scene.mjs');
+  const scene = JSON.parse(readFileSync(sceneFile, 'utf8'));
+  const bytes = readFileSync(cityFile);
+  if (scene.files?.['city.fcm'] && scene.files['city.fcm'] !== sha(bytes)) return t.skip('city.fcm on disk is not the one scene.json records');
+  const city = readFCMesh(bytes);
+  const { record, files } = readSurfaceScans();
+  const [spanX, spanZ] = scene.city.paving.windowM;
+  assert.deepEqual([spanX, spanZ], [6, 8]);
+  const grounds = city.header.materials.map((m, i) => ({ m, i })).filter(({ m }) => /^ground-\d+$/.test(m.name));
+  const scanned = new Set();
+  for (const { m, i } of grounds) {
+    if (m.water) { assert.equal(m.scan, undefined, `${m.name}: the water is not paved`); continue; }
+    assert.equal(m.scan, 'concrete', `${m.name}: a pale ground the game paves`);
+    assert.ok(record.scans.concrete.levels.some((l) => l.id === m.paving), m.paving);
+    assert.equal(sha(city.image(m.baseTex)), sha(files.get(`concrete/${m.paving}-colour`)), `${m.name} colour picture`);
+    assert.equal(sha(city.image(m.normalTex)), sha(files.get('concrete/normal')));
+    assert.equal(sha(city.image(m.mrTex)), sha(files.get('concrete/orm')));
+    assert.equal(m.occlusionTex, m.mrTex);
+    assert.ok(Math.max(...m.base.slice(0, 3)) <= 1);
+    scanned.add(i);
+  }
+  assert.ok(scanned.size >= 5, 'most ground colours are paved');
+  assert.deepEqual(Object.keys(scene.city.paving.grounds).sort(), [...scanned].map((i) => city.header.materials[i].name).sort());
+  let vertices = 0;
+  for (const node of city.header.nodes) for (const p of node.parts) {
+    if (!scanned.has(p.material)) continue;
+    const { positions: P, uvs: U, tangents: T } = city.part(p);
+    assert.ok(U && T, `${node.name}: uvs and tangents`);
+    for (let v = 0; v < P.length / 3; v += 7) {
+      vertices++;
+      assert.ok(Math.abs(U[v * 2] - P[v * 3] / spanX) < 1e-4 * Math.max(1, Math.abs(P[v * 3] / spanX)), `${node.name}: u is x over ${spanX} m`);
+      assert.ok(Math.abs(U[v * 2 + 1] + P[v * 3 + 2] / spanZ) < 1e-4 * Math.max(1, Math.abs(P[v * 3 + 2] / spanZ)), `${node.name}: v is -z over ${spanZ} m`);
+    }
+  }
+  assert.ok(vertices > 1000);
 });
