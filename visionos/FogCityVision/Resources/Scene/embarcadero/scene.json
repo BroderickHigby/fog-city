@@ -5,12 +5,12 @@
   "id": "embarcadero",
   "version": "d829c7b467efd0a9"
  },
- "sceneVersion": "ceaaa103cdf3a65f",
+ "sceneVersion": "152792bea62ebc07",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
-  "materials": 78,
-  "chunks": 57,
+  "materials": 81,
+  "chunks": 62,
   "chunkM": 1000,
   "drawM": 2500,
   "detailM": 600,
@@ -125,6 +125,29 @@
     "opacity": "a4031aabf7d3e0d8d68632b41928a9aba27fb3c0b79b7e299fffb9005cb8e7db"
    }
   },
+  "bikeLane": {
+   "source": "waterfront/street-repairs (paint.mjs northboundBikeLane, donCheePocket; index.js greenMesh, paintGeometry; wear.mjs greenLaneMaterial)",
+   "look": {
+    "texelM": 0.03,
+    "footprint": 0.04,
+    "roughness": 0.78,
+    "atlasWidth": 2048,
+    "gutter": 2
+   },
+   "stripes": 794,
+   "atlas": [
+    2048,
+    2040
+   ],
+   "pictures": {
+    "colour": "c111e1716e4d74eb914c37cc2c47187f2576a9f6be18192b2fb5e56d6f3bfff1",
+    "opacity": "bfd40b2fff209e0291f4dffcaaa78b264e5bf4073bca50d1938e7c409a492e3f"
+   },
+   "lineTriangles": {
+    "white": 8083,
+    "red": 242
+   }
+  },
   "roadPaint": {
    "source": "waterfront/city-surfaces/road-paint.js",
    "levels": 16,
@@ -140,6 +163,12 @@
      "spread": 0.24,
      "opacity": 1,
      "cellM": 1
+    },
+    "repairs": {
+     "wear": 0.18,
+     "spread": 0.22,
+     "opacity": 0.94,
+     "cellM": 1
     }
    },
    "pictures": {
@@ -151,7 +180,9 @@
    "materials": [
     "road-paint",
     "lane-white",
-    "lane-gold"
+    "lane-gold",
+    "repair-paint-white",
+    "repair-paint-red"
    ],
    "areaByLevel": {
     "stripes": [
@@ -189,6 +220,24 @@
      84.8,
      18.3,
      0.6
+    ],
+    "repairs": [
+     11.8,
+     27.3,
+     63.4,
+     118.6,
+     136.7,
+     141.7,
+     149.6,
+     122.3,
+     76.6,
+     32.2,
+     14.8,
+     1.8,
+     0,
+     0,
+     0,
+     0
     ]
    }
   },
@@ -22717,7 +22766,7 @@
   }
  },
  "files": {
-  "city.fcm": "c0d885732eec086d04a80fb53c2e5101606028bffbaee0a30f01733c7611ee8e",
+  "city.fcm": "ea5965ef9ef41c88985bca337a7a967dbc4f531d3a358f30cc6835529d609f3e",
   "side-curbs.fcm": "39e9b66f8e92e074c026afd2ce28eb7c22b0fe3d976f7209e4404a69199cb6ea",
   "landmark-palace-of-fine-arts.fcm": "a3f349c006dfb0fa60942e9e74c7f31d582edb71c1fd8203d6ed2ec643c29fc9",
   "landmark-ferry-building.fcm": "2c021e2b7e3bfda3b31aeff4a8191fac483d8f4f7bf20c155f4975b20fe35257",

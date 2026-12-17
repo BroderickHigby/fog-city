@@ -86,7 +86,8 @@ export function wearTexel(d, u, v, aa) {
   return { k, a, metal };
 }
 
-const encode = (c) => { const x = Math.min(1, Math.max(0, c)); return Math.round((x <= 0.0031308 ? x * 12.92 : 1.055 * x ** (1 / 2.4) - 0.055) * 255); };
+/** A linear colour channel as an sRGB byte. */
+export const srgbByte = (c) => { const x = Math.min(1, Math.max(0, c)); return Math.round((x <= 0.0031308 ? x * 12.92 : 1.055 * x ** (1 / 2.4) - 0.055) * 255); };
 
 /**
  * The decals of the game's wear mesh (index.js decalMesh's geometry: four corners a decal, uv in the
@@ -117,6 +118,23 @@ export function wearDecals(geometry) {
 }
 
 /**
+ * Places patches (`{ i, w, h }` in texels) on shelves of an atlas `W` texels wide, tallest first, each
+ * with `G` empty texels round it: sets each one's `x`, `y` (its first texel) and returns the atlas's
+ * height (a whole number of 4 texels).
+ */
+export function shelfPack(rects, W, G) {
+  const order = [...rects].sort((a, b) => b.h - a.h || a.i - b.i);
+  let x = 0, y = 0, shelf = 0;
+  for (const r of order) {
+    const w = r.w + 2 * G, h = r.h + 2 * G;
+    if (w > W) throw new Error(`a patch ${w} texels wide does not fit the atlas`);
+    if (x + w > W) { y += shelf; x = 0; shelf = 0; }
+    r.x = x + G; r.y = y + G; x += w; shelf = Math.max(shelf, h);
+  }
+  return Math.ceil((y + shelf) / 4) * 4;
+}
+
+/**
  * The game's wear mesh baked: `geometry` its geometry, `keep(x, z)` whether a decal (by its centre) is
  * drawn. Returns the atlas (`width`, `height`, `colour` RGB bytes, `opacity` grey bytes, rows top
  * first), the quads by material kind (`plain`, `manhole`, `drain`: the shader's metal by shape) with
@@ -130,16 +148,7 @@ export function bakeRoadWear(geometry, keep = () => true) {
     const s = WEAR_TEXEL[d.shape];
     return { i, w: Math.max(2, Math.ceil((2 * d.half[0]) / s)), h: Math.max(2, Math.ceil((2 * d.half[1]) / s)) };
   });
-  // Shelves, tallest patches first.
-  const order = [...rects].sort((a, b) => b.h - a.h || a.i - b.i);
-  let x = 0, y = 0, shelf = 0;
-  for (const r of order) {
-    const w = r.w + 2 * G, h = r.h + 2 * G;
-    if (w > W) throw new Error(`road wear: a patch ${w} texels wide does not fit the atlas`);
-    if (x + w > W) { y += shelf; x = 0; shelf = 0; }
-    r.x = x + G; r.y = y + G; x += w; shelf = Math.max(shelf, h);
-  }
-  const H = Math.ceil((y + shelf) / 4) * 4;
+  const H = shelfPack(rects, W, G);
   const colour = new Uint8Array(W * H * 3), opacity = new Uint8Array(W * H);
   const parts = { plain: [], manhole: [], drain: [] };
   const counts = Object.fromEntries(WEAR_SHAPES.map((s) => [s, 0]));
@@ -149,7 +158,7 @@ export function bakeRoadWear(geometry, keep = () => true) {
     for (let j = 0; j < r.h; j++) for (let i = 0; i < r.w; i++) {
       const t = wearTexel(d, -hx + (i + 0.5) * du, -hy + (j + 0.5) * dv, s);
       const p = (r.y + j) * W + r.x + i;
-      colour[p * 3] = encode(cr * t.k); colour[p * 3 + 1] = encode(cg * t.k); colour[p * 3 + 2] = encode(cb * t.k);
+      colour[p * 3] = srgbByte(cr * t.k); colour[p * 3 + 1] = srgbByte(cg * t.k); colour[p * 3 + 2] = srgbByte(cb * t.k);
       opacity[p] = Math.round(Math.min(1, Math.max(0, d.alpha * t.a)) * 255);
     }
     // (the gutter takes the edge's colour, so the filtering at an edge keeps it; its opacity stays none)

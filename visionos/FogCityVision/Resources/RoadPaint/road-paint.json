@@ -6,7 +6,7 @@
     "public/textures/surfaces/road-paint_albedo.webp": "190b8f47549c80798876c51e397b0a95c5ec3eb29c1df4f91247ddb0fef0bbc9",
     "public/textures/surfaces/road-paint_normal.webp": "cbfedd23a26f34817b87a9a760124ea07bdebe926acc77257b3a941474ace880",
     "public/textures/surfaces/road-paint_orm.webp": "e6940bc5979684a964a868d0d8e3d690a95100d85ee3bd8fd955b4c699eb6ced",
-    "visionos/tools/capture-road-paint.mjs": "f205af9d483f32fb072862768bee0f799d616330ccf121f94a75ab9db72b7f3e"
+    "visionos/tools/capture-road-paint.mjs": "8e7657b389e8a5379e54e52e4d65f51ee2edfacc3d9340a64a5ab291e4b9c9b1"
   },
   "source": "waterfront/city-surfaces/road-paint.js wearPaint, as waterfront/markings.js paints the route's stripes and waterfront/city.js wears the junctions' bars",
   "paint": {
@@ -31,6 +31,12 @@
       "wear": 0.26,
       "spread": 0.24,
       "opacity": 1,
+      "cellM": 1
+    },
+    "repairs": {
+      "wear": 0.18,
+      "spread": 0.22,
+      "opacity": 0.94,
       "cellM": 1
     }
   },

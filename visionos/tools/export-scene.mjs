@@ -49,6 +49,7 @@ import { clipStripes } from '../../waterfront/embarcadero/markings.js';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
 import { bakeRoadWear, ROAD_WEAR_SOURCE, WEAR_LIFT, WEAR_LOOK, WEAR_SHAPES, WEAR_TEXEL, WEAR_MESH, WEAR_MATERIAL } from './road-wear.mjs';
 import { addStreetRepairs } from '../../waterfront/street-repairs/index.js';
+import { bakeGreenLane, GREEN_LANE_SOURCE, GREEN_LOOK, GREEN_MESH, GREEN_MATERIAL, REPAIR_LINES, REPAIR_PAINT } from './green-lane.mjs';
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Matrix4, MeshPhysicalMaterial, PlaneGeometry, Texture } from 'three';
 import { drapePavement } from '../../src/render/pavement-drape.ts';
 import { bottleGeometry, BOTTLE } from '../../waterfront/race/pickups-view.js';
@@ -347,7 +348,7 @@ export const CITY_CHUNK_M = 1000;
 /** City blocks are drawn while their square is within this of the cab; the road layers within `CITY_DETAIL_M`. */
 export const CITY_DRAW_M = 2500;
 export const CITY_DETAIL_M = 600;
-export const CITY_LAYERS = Object.freeze(['junctions', 'curbs', 'lanes', 'wear']);
+export const CITY_LAYERS = Object.freeze(['junctions', 'curbs', 'lanes', 'wear', 'bike']);
 function byChunk(layer, parts, keep = () => true) {
   const chunks = new Map();
   for (const part of parts) {
@@ -794,7 +795,7 @@ async function exportCity(slice) {
   const roadPaint = readRoadPaint();
   if (!roadPaint) throw new Error('no road paint pictures: run node visionos/tools/capture-road-paint.mjs');
   const paintTex = Object.fromEntries(['colour', 'opacity', 'normal', 'orm'].map((ch) => [ch, image(`road-paint-${ch}`, roadPaint.files.get(ch))]));
-  const paintUse = { stripes: new Array(PAINT.levels).fill(0), junctions: new Array(PAINT.levels).fill(0) };
+  const paintUse = Object.fromEntries(Object.keys(PAINT_WEAR).map((kind) => [kind, new Array(PAINT.levels).fill(0)]));
   const paintMaterial = (id, rgb, kind) => material(id, () => ({ base: [...base(rgb).slice(0, 3), PAINT_WEAR[kind].opacity], roughness: 1, metallic: 0,
     baseTex: paintTex.colour, opacityTex: paintTex.opacity, normalTex: paintTex.normal, mrTex: paintTex.orm, occlusionTex: paintTex.orm, alpha: 'blend', paint: kind }));
   const wallPlain = image('wall-plain', greyTexture(128, 4, 7, 214, 250));
@@ -1079,6 +1080,53 @@ async function exportCity(slice) {
     }
     nodes.push(...byChunk('wear', list));
   }
+  // The street repairs' green bike lanes along the Embarcadero (wear.mjs greenLaneMaterial: paler
+  // wheel lines with the asphalt through in spots, a darker kerb side, chipped edges): the game's own
+  // mesh, its shader baked per stripe into one atlas of colour and opacity (green-lane.mjs). And their
+  // white lines, buffer hatching, stencils, Don Chee arrows, Pier 35 crosswalk and stop line and red
+  // kerbs: the game's one mesh, worn by the paint film as index.js paintMesh wears it (PAINT_WEAR.repairs).
+  // The scenery capture leaves both out: it would keep their colours, not their wear.
+  const greenMesh = repairs.group.children.find((m) => GREEN_MESH.test(m.name) && m.material?.name === GREEN_MATERIAL);
+  const repairLines = repairs.group.children.find((m) => REPAIR_LINES.test(m.name) && m.material?.name === REPAIR_PAINT);
+  if (!greenMesh || !repairLines) throw new Error("the game's street repairs made no green lanes or no lines");
+  const green = bakeGreenLane(greenMesh.geometry, (x, z) => inSlice.has(`${Math.floor(x / 500)},${Math.floor(z / 500)}`));
+  const greenPictures = { colour: encodePNG(green.width, green.height, 3, green.colour), opacity: encodePNG(green.width, green.height, 1, green.opacity) };
+  const bikeLines = { white: 0, red: 0 };
+  {
+    const baseTex = image('bike-lane-green-colour', greenPictures.colour), opacityTex = image('bike-lane-green-opacity', greenPictures.opacity);
+    const mat = material('bike-lane-green', () => ({ base: [1, 1, 1, 1], roughness: GREEN_LOOK.roughness, metallic: 0, baseTex, opacityTex, alpha: 'blend', wrap: 'clamp', green: true }));
+    const p = { material: mat, positions: [], normals: [], uvs: [], indices: [] };
+    for (const q of green.quads) {
+      const off = p.positions.length / 3;
+      p.positions.push(...q.positions.map((v) => round(v, 4)));
+      p.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+      p.uvs.push(...q.uvs.map((v) => round(v, 6)));
+      p.indices.push(...q.indices.map((i) => i + off));
+    }
+    // (paintMesh's colours: index.js COLORS white '#eceada' and red '#b0302a' for the kerbs, linear here)
+    const g = repairLines.geometry, pos = g.getAttribute('position'), col = g.getAttribute('color'), index = g.getIndex();
+    const tris = new Map();
+    for (let i = 0; i < index.count; i += 3) {
+      const v = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+      if (!v.every((k) => inSlice.has(`${Math.floor(pos.getX(k) / 500)},${Math.floor(pos.getZ(k) / 500)}`))) continue;
+      const rgb = [col.getX(v[0]), col.getY(v[0]), col.getZ(v[0])];
+      const key = rgb.map((c) => c.toFixed(5)).join(',');
+      if (!tris.has(key)) tris.set(key, { rgb, positions: [], indices: [] });
+      const t = tris.get(key), off = t.positions.length / 3;
+      for (const k of v) t.positions.push(pos.getX(k), pos.getY(k), pos.getZ(k));
+      t.indices.push(off, off + 1, off + 2);
+    }
+    const list = [p];
+    for (const { rgb, positions, indices } of tris.values()) {
+      const kind = rgb[0] > rgb[1] * 4 ? 'red' : 'white';
+      if (kind === 'white' && Math.min(...rgb) < 0.5) throw new Error(`the street repairs paint in a colour of their own now: ${rgb}`);
+      bikeLines[kind] += indices.length / 3;
+      const worn = wornPaintPart(positions, indices, PAINT_WEAR.repairs);
+      worn.used.forEach((a, k) => { paintUse.repairs[k] += a; });
+      if (worn.part.indices.length) list.push({ material: paintMaterial(`repair-paint-${kind}`, rgb, 'repairs'), ...worn.part });
+    }
+    nodes.push(...byChunk('bike', list));
+  }
   // (a part with a normal picture carries tangents: along +x where its uvs are (x, -z) / 3 m)
   for (const node of nodes) for (const p of node.parts) {
     if (materials[p.material].normalTex != null && p.uvs?.length) p.tangents = Array.from(computeTangents(p.positions, p.normals, p.uvs, p.indices), (v) => round(v, 5));
@@ -1093,6 +1141,8 @@ async function exportCity(slice) {
     sidewalks: { source: SIDEWALK_SOURCE, deckSrgb: CONCRETE_SRGB.deck, colourScale: look.record.colourScale,
       windowsM: Object.fromEntries(Object.entries(look.record.windows).map(([id, w]) => [id, [round(w.slabM[0] * w.slabs, 4), w.across]])),
       pictures: Object.fromEntries(Object.entries(look.record.files).map(([id, f]) => [id, f.sha256])), finishes: sidewalks.finishes, forecourtStrips: core.forecourt?.strips.length ?? 0 },
+    bikeLane: { source: GREEN_LANE_SOURCE, look: GREEN_LOOK, stripes: green.stripes, atlas: [green.width, green.height],
+      pictures: Object.fromEntries(Object.entries(greenPictures).map(([id, bytes]) => [id, sha256(bytes)])), lineTriangles: bikeLines },
     roadWear: { source: ROAD_WEAR_SOURCE, lift: WEAR_LIFT, decals: wear.counts, texelM: Object.fromEntries(WEAR_SHAPES.map((k, i) => [k, WEAR_TEXEL[i]])), atlas: [wear.width, wear.height],
       pictures: Object.fromEntries(Object.entries(wearPictures).map(([id, bytes]) => [id, sha256(bytes)])) },
     roadPaint: { source: ROAD_PAINT_SOURCE, levels: PAINT.levels, wear: PAINT_WEAR,
@@ -2784,7 +2834,7 @@ export async function exportScene(id = 'embarcadero') {
     slice: { id: slice.sliceId, version: slice.sliceVersion },
     sceneVersion: sha256(JSON.stringify(hashes)).slice(0, 16),
     exporter: 'visionos/tools/export-scene.mjs',
-    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks, roadWear: city.roadWear, roadPaint: city.roadPaint, facades: city.facades },
+    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks, roadWear: city.roadWear, bikeLane: city.bikeLane, roadPaint: city.roadPaint, facades: city.facades },
     sideCurbs: sideCurbs.view,
     landmarks,
     cab: {

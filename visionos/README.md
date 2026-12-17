@@ -1842,9 +1842,19 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     above its threshold; the noise holds the stripes' wear to .02 to .42 and the bars' to .02 to
     .50, and each wear takes its nearest level; in the city file every piece of stripe or bar lies
     in one square of its grid and reads the tile of its square's level at its own place in the
-    metre, the three paints see-through over the four pictures as scene.json records, and the bars
-    cover what the game's own `buildMarkingMeshes` covers. The drift guard pins `wearPaint`'s
-    lines, markings.js's and city.js's wear and the tool's GLSL as JavaScript.
+    metre, the five paints see-through over the four pictures as scene.json records, the bars
+    cover what the game's own `buildMarkingMeshes` covers and the street repairs' lines what their
+    own mesh covers in the slice. The drift guard pins `wearPaint`'s lines, markings.js's, city.js's
+    and the street repairs' wear and the tool's GLSL as JavaScript.
+  - the green bike lanes (`green-lane.spec-node.mjs`, 4 tests): the city's green is every green
+    stripe `paint.mjs` lays (794), at the corners of the game's own mesh, in `LANE_GREEN`, facing
+    up; each stripe's patch holds `greenTexel` at its texels in its own world place and its gutter
+    is clear, no two patches overlap; across the stripes the lane reads as the game's (the middle
+    whole and green, the asphalt through in spots along both wheel lines and the film paler there,
+    the kerb side darker, the sides chipped); the city file has the green see-through over its own
+    RGB colour and grey opacity pictures in the `bike` layer beside the repairs' worn lines, as
+    scene.json records. The drift guard pins the shader's lines, `paintGeometry`'s corners, the
+    meshes' names and wear and the capture leaving them out.
   - the playground (`playground.spec-node.mjs`, 10 tests): the game's own page module
     (`playground/index.js` `attachPlayground`, untouched, on a stand-in page over the game's whole
     city, fed the core's car each tick and the camera where the core's playground looks) beside the
@@ -2846,15 +2856,23 @@ The cloud cannot measure or judge these:
     before, with no polygon offset), whether the half-metre and metre squares the wear changes by
     show as lines across a bar or a stripe (they should not: only a few chips change at each), and
     whether the paint's edges look too straight beside the game's (the ragged bite is not carried).
+39. **The green bike lanes** (`green-lane.mjs`, see-through green beside the first 2 km) have
+    never been seen on a device. From the start the lane on the right should read as worn SFMTA
+    green: paler along two wheel lines with grey asphalt through in spots, darker by the kerb,
+    chipped at the sides, and no two stretches alike. Say whether 3 cm texels look soft right beside
+    the cab, whether the lane looks too worn far ahead (the picture holds the look 8 m out; the
+    game cleans it up further off), and whether the green or its white lines flicker against the
+    road (they lie a few millimetres over it, as in the game, with no polygon offset).
 
 ## Street scenery from the running game
 
 Much of what makes the Embarcadero look like itself is placed by the web game's own scene code
 rather than by shared data: the palms and street trees, signal poles and heads, signs, lamps,
 benches, bins, hydrants and bollards, the facades and pier sheds along the front, roof detail,
-the F-line's track and overhead, the bike lane paint. (The public art, which it once held too,
-is drawn from its own export since Dec 16, and the road wear, whose shader cuts each decal's
-shape, from the scene exporter's bake since Dec 17.) `tools/capture-scenery.mjs`
+the F-line's track and overhead, the Marina's bike lane paint. (The public art, which it once held
+too, is drawn from its own export since Dec 16, and the road wear, whose shader cuts each decal's
+shape, the Embarcadero's green bike lanes and the street repairs' worn lines, from the scene
+exporter's bakes since Dec 17.) `tools/capture-scenery.mjs`
 takes them from the game itself rather than porting each module: it serves the game with Vite,
 boots it in headless Chromium at the Ferry Building, puts the taxi down every 100 m along the
 slice's route, and at each stop reads the static meshes the game draws within 75 m of the road
@@ -3177,6 +3195,25 @@ edges are straight; the far fade to the mean cover, which the pictures' mips sta
 crosswalks' shade apart (the bars take their mean colour, as before); and, as with the road wear,
 the GPU's own `sin` in the noise's hash. A desk preview beside the game's own picture of the
 crosswalk at the Ferry Building showed the same chipped, streaked bars.
+
+The Embarcadero's green bike lanes are the game's own (`waterfront/street-repairs`): the 794
+green stripes `paint.mjs` lays for the northbound lane and the Don Chee pocket, 3,160 m² beside
+the first 2 km of the course, as the very quads main.js's `addStreetRepairs` makes (index.js
+`greenMesh` over `paintGeometry`: uv in the stripe's own metres, across from its centre line, +
+toward the kerb, and along). `wear.mjs` `greenLaneMaterial` wears them in its shader from noise in
+world metres: paler along two wheel lines with the asphalt showing through in spots, darker toward
+the kerb and its drains, a mottled film and chipped edges. `green-lane.mjs` runs that shader texel
+by texel (3 cm) over each stripe's own patch of one 2048 by 2040 atlas, colour and opacity, as
+`road-wear.mjs` does for the wear, and the city's `bike` layer lays it see-through (roughness
+.78). The shader also looks at how far off the paint is (close up the chips and bare spots in
+full, far off a clean edge and fewer bare spots); a picture has one look, here the one the cab
+sees about 8 m ahead (`length(fwidth(w))` = 4 cm), the mips averaging it further off. The street
+repairs' other paint (the lane's white lines, buffer hatching and stencils, the Don Chee arrows,
+the Pier 35 crosswalk and stop line, the red kerbs; 899 m², index.js `paintMesh`) goes through
+`wearPaint` like the route's stripes (wear .18 give or take .22, see-through at .94), so the
+export cuts it into metre squares over the same film (8,300 triangles become 49,000). The scenery
+capture leaves both meshes out: it had kept them flat, the green whole and unworn. The city file
+grows by about 9 MB.
 
 The buildings wear the game's own facades. The web game draws every wall with its shared building
 material (`src/render/materials.ts`, made by `waterfront/city/surface.js` `createCityMaterials`),

@@ -354,9 +354,47 @@ final class SceneTests: XCTestCase {
         let colour = file.imageData(colourIndex), opacity = file.imageData(opacityIndex)
         XCTAssertEqual(colour[colour.startIndex + 25], 2)
         XCTAssertEqual(opacity[opacity.startIndex + 25], 0)
-        // (and the road paint's three, below) every other material that blends keeps one opacity for all of it
+        // (and the road paint's five and the green bike lane, below) every other material that blends keeps one opacity for all of it
         XCTAssertEqual(file.header.materials.filter { $0.opacityTex != nil }.map(\.name).sorted(),
-                       ["lane-gold", "lane-white", "road-paint", "road-wear-drain", "road-wear-manhole", "road-wear-plain"])
+                       ["bike-lane-green", "lane-gold", "lane-white", "repair-paint-red", "repair-paint-white", "road-paint",
+                        "road-wear-drain", "road-wear-manhole", "road-wear-plain"])
+    }
+
+    /// The street repairs' green bike lanes along the Embarcadero (export-scene.mjs, green-lane.mjs):
+    /// one look that blends over its own colour picture and opacity picture (grey), in the `bike`
+    /// layer with the repairs' white lines and red kerbs, which wear the road paint's film.
+    func testTheGreenBikeLanesBlendOverTheirOwnPictures() throws {
+        let city = try manifest().city
+        let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(city.file))
+        let materials = file.header.materials
+        let green = try XCTUnwrap(materials.firstIndex { $0.name == "bike-lane-green" })
+        let m = materials[green]
+        XCTAssertEqual(m.alpha, "blend")
+        XCTAssertEqual(m.wrap, "clamp")
+        XCTAssertEqual(m.base, [1, 1, 1, 1])
+        XCTAssertEqual(m.roughness ?? -1, 0.78, accuracy: 1e-6)
+        let colour = file.imageData(try XCTUnwrap(m.baseTex)), opacity = file.imageData(try XCTUnwrap(m.opacityTex))
+        XCTAssertEqual(colour[colour.startIndex + 25], 2, "the colour RGB with no alpha")
+        XCTAssertEqual(opacity[opacity.startIndex + 25], 0, "the opacity grey")
+        let film = try XCTUnwrap(materials.first { $0.name == "road-paint" })
+        let lines = materials.enumerated().filter { $0.element.name.hasPrefix("repair-paint-") }
+        XCTAssertEqual(lines.map(\.element.name), ["repair-paint-white", "repair-paint-red"])
+        for (_, l) in lines {
+            XCTAssertEqual(l.alpha, "blend")
+            XCTAssertEqual(l.base.last ?? 0, 0.94, accuracy: 1e-6, l.name)
+            XCTAssertEqual(l.opacityTex, film.opacityTex)
+            XCTAssertEqual(l.baseTex, film.baseTex)
+        }
+        let mine = Set([green] + lines.map(\.offset))
+        var triangles = 0
+        for node in file.header.nodes {
+            for part in node.parts where mine.contains(part.material) {
+                XCTAssertTrue(node.name.hasPrefix("bike_"), node.name)
+                XCTAssertNotNil(part.uvs, node.name)
+                if part.material == green { triangles += part.indexCount / 3 } else { XCTAssertNotNil(part.tangents, node.name) }
+            }
+        }
+        XCTAssertEqual(triangles, 2 * 794, "a quad a stripe, as the game's green mesh")
     }
 
     /// The game's worn road paint (capture-road-paint.mjs, export-scene.mjs wornPaintPart): the lane

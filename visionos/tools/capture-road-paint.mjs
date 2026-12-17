@@ -62,13 +62,16 @@ const CHANNELS = ['albedo', 'normal', 'orm'];
  */
 export const PAINT = Object.freeze({ filmM: 1, aa: 0.03, normalK: 0.55, levels: 16, from: 0.02, step: 0.032, grid: 4, tilePx: 256, filmPx: 1024 });
 /**
- * The two wears the game sets: markings.js paintMaterial (opacity .92, centred stripes) and
- * wornJunctionPaint (the bars, opacity 1); cellM: the grid export-scene.mjs cuts each into pieces of
- * one level by (the bars' many small triangles at a metre, the thin stripes at half of one).
+ * The three wears the game sets: markings.js paintMaterial (opacity .92, centred stripes),
+ * wornJunctionPaint (the bars, opacity 1) and street-repairs/index.js paintMesh (the Embarcadero's
+ * bike lines and red kerbs, opacity .94, centred); cellM: the grid export-scene.mjs cuts each into
+ * pieces of one level by (the bars' many small triangles and the bike lanes' many short hatch stripes
+ * at a metre, the film's own tile; the route's long thin stripes at half of one).
  */
 export const PAINT_WEAR = Object.freeze({
   stripes: Object.freeze({ wear: 0.2, spread: 0.22, opacity: 0.92, cellM: 0.5 }),
   junctions: Object.freeze({ wear: 0.26, spread: 0.24, opacity: 1, cellM: 1 }),
+  repairs: Object.freeze({ wear: 0.18, spread: 0.22, opacity: 0.94, cellM: 1 }),
 });
 
 // GLSL's float arithmetic, as the shader's hash runs on the GPU (each step rounded to a float).

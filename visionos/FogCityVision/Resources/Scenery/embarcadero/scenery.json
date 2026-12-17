@@ -13,7 +13,7 @@
   "public/models": "0b9ac21291c43d875db7a6b6b40812d2b4f8342e",
   "public/tiles/sf": "3f7bba026fbb924233786b939f65b8e2017f64de",
   "public/textures": "ed27e1cc7de7b95896af4b5b4c478a6aa57856fd",
-  "visionos/tools/capture-scenery.mjs": "fb0d3617f1832f5995ab6f391480fc8b1728aa89",
+  "visionos/tools/capture-scenery.mjs": "8431a934df5659fb72e09b84fa53b959ddc4dfa3",
   "visionos/tools/fcmesh.mjs": "84f32015ff86fd1c5637d15a6f81e430c8ee195b"
  },
  "capture": {
@@ -27,10 +27,10 @@
  "file": "scenery.fcm",
  "drawM": 450,
  "chunks": 75,
- "materials": 739,
+ "materials": 736,
  "images": 244,
- "triangles": 4120263,
- "instances": 7777,
+ "triangles": 4109294,
+ "instances": 7772,
  "kinds": {
   "waterfront-city/building-character-details": [
    51,
@@ -156,10 +156,6 @@
    30,
    8940
   ],
-  "Street repairs (Embarcadero bike lane, Pier 35 crosswalk, flush rails, Pier 5 hedge, road wear)/Embarcadero bike lines, buffer hatch and stencils, Don Chee arrows, Pier 35 crosswalk and stop line, red kerbs": [
-   1,
-   8325
-  ],
   "Ferry Building granite bollards": [
    16,
    8320
@@ -240,10 +236,6 @@
    1,
    3174
   ],
-  "promenade/market canvas totes": [
-   8,
-   2816
-  ],
   "street-row-2-ferry-platform/row2-platform": [
    1,
    2718
@@ -284,6 +276,10 @@
    1,
    1834
   ],
+  "promenade/market canvas totes": [
+   5,
+   1760
+  ],
   "waterfront-city/1300 Battery restaurant": [
    6,
    1709
@@ -295,10 +291,6 @@
   "waterfront-city/tile:t-8_-3": [
    1,
    1591
-  ],
-  "Street repairs (Embarcadero bike lane, Pier 35 crosswalk, flush rails, Pier 5 hedge, road wear)/Embarcadero and Don Chee green bike lanes": [
-   1,
-   1588
   ],
   "Pier 35 timber transit shed/Freight doors, passenger galleries and monitored roof": [
    1,

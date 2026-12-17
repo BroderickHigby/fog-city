@@ -4081,3 +4081,60 @@ test('the playground is still attached, stepped, begun, ended, keyed, worded and
   assert.deepEqual([V.zone.width, V.zone.segments, V.zone.lift, V.zone.opacity], [1.2, 96, 0.3, 0.75]);
   assert.ok(ours.includes("const rec = bests.record(c.id, out.result, host.wall?.() ?? 0);"));
 });
+
+test("the green bike lanes are still wear.mjs greenLaneMaterial over index.js greenMesh, as green-lane.mjs bakes it, and the street repairs' lines still paintMesh's worn paint", () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const wear = read('waterfront/street-repairs/wear.mjs'), index = read('waterfront/street-repairs/index.js');
+  const bake = read('visionos/tools/green-lane.mjs'), capture = read('visionos/tools/capture-scenery.mjs');
+  const tool = read('visionos/tools/capture-road-paint.mjs'), exporter = read('visionos/tools/export-scene.mjs');
+  // (green-lane.mjs greenTexel runs the shader line by line)
+  const shader = wear.slice(wear.indexOf('export function greenLaneMaterial'), wear.indexOf('export function settsMaterial'));
+  for (const line of [
+    "const m = new T.MeshStandardMaterial({ name: 'fc:bike-lane-green-worn', vertexColors: true, side: T.DoubleSide, transparent: true,",
+    'roughness: 0.78, metalness: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });',
+    'vec2 w = vSrWorld.xz;',
+    'float x = vSrUv.x, hw = max(vSrHalf.x, .05);',
+    'float far = smoothstep(.01, .08, length(fwidth(w)));',
+    'float q = (abs(x) - .42 * hw) / (.16 * hw); float wheel = exp(-q * q);',
+    'float grain = srNoise(w * 6.1) * .6 + srNoise(w * 1.3 + 3.) * .4;',
+    'float scuff = wheel * (.55 + .45 * srNoise(w * .7 + 11.));',
+    'vec3 asphalt = vec3(.075, .075, .08);',
+    'diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.3, 1.12, 1.22) + .04, scuff * .85);',
+    'float bare = smoothstep(.32, .62, scuff * grain + .18 * srNoise(w * 13.));',
+    'diffuseColor.rgb = mix(diffuseColor.rgb, asphalt, bare * .85 * (1. - far * .6));',
+    'float kerb = smoothstep(.35 * hw, hw, x);',
+    'float drain = smoothstep(.6, .9, srNoise(vec2(w.x + w.y, 0.) * .045));',
+    'diffuseColor.rgb *= 1. - kerb * (.22 + .35 * drain) * (.6 + .4 * srNoise(w * 2.2));',
+    'diffuseColor.rgb *= .9 + .18 * srNoise(w * .31 + 5.) + .06 * (grain - .5);',
+    'float edge = hw - abs(x);',
+    'float chip = srNoise(w * 9.) * .07 + srNoise(w * 2.7) * .05;',
+    'float aa = max(fwidth(edge), 1e-4);',
+    'float keep = smoothstep(chip - aa, chip + aa, edge);',
+    'keep = mix(keep, smoothstep(0., .02, edge), far);',
+    'diffuseColor.a *= keep * mix(.95, .9, bare);',
+  ]) assert.ok(shader.includes(line), `wear.mjs greenLaneMaterial: ${line}`);
+  // (five changes to the colour and its alpha, and no sixth: a new term would be a new look)
+  assert.equal((shader.match(/diffuseColor\.(rgb|a) \*?=/g) ?? []).length, 5);
+  for (const line of [
+    "white: new T.Color('#eceada'), green: new T.Color(LANE_GREEN), red: new T.Color('#b0302a'),",
+    'for (const [t, side] of [[0, -1], [0, 1], [1, 1], [1, -1]]) {',
+    'xyz.push(x, ground(x, z) + lift, z); rgb.push(c.r, c.g, c.b); uv.push(w * side, len * t - mid); half.push(w, mid);',
+    'group.add(greenMesh(paintGeometry(green, [], road)));',
+    "mesh.name = 'Embarcadero and Don Chee green bike lanes'; mesh.receiveShadow = true; mesh.renderOrder = 1;",
+    "const material = wearPaint(new T.MeshStandardMaterial({ name: 'fc:lane-paint', vertexColors: true, side: T.DoubleSide, transparent: true, opacity: 0.94,",
+    'roughness: 0.72, metalness: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), { centred: true, wear: 0.18, spread: 0.22 });',
+    "const lines = paintMesh(lineGeo, 'Embarcadero bike lines, buffer hatch and stencils, Don Chee arrows, Pier 35 crosswalk and stop line, red kerbs');",
+  ]) assert.ok(index.includes(line), `index.js: ${line}`);
+  assert.ok(wear.includes("export const LANE_GREEN = '#62a453';"));
+  for (const line of [
+    'const k = (Math.abs(x) - 0.42 * hw) / (0.16 * hw), wheel = Math.exp(-k * k);',
+    'rgb = rgb.map((c, i) => mix(c, asphalt[i], bare * 0.85 * (1 - far * 0.6)));',
+    'const drain = smoothstep(0.6, 0.9, srNoise((wx + wz) * 0.045, 0));',
+    'const keep = mix(smoothstep(chip - aa, chip + aa, edge), smoothstep(0, 0.02, edge), far);',
+    "export const GREEN_MATERIAL = 'fc:bike-lane-green-worn';",
+  ]) assert.ok(bake.includes(line), `green-lane.mjs: ${line}`);
+  assert.ok(tool.includes('repairs: Object.freeze({ wear: 0.18, spread: 0.22, opacity: 0.94, cellM: 1 }),'), "capture-road-paint.mjs: paintMesh's wear");
+  assert.ok(exporter.includes("list.push({ material: paintMaterial(`repair-paint-${kind}`, rgb, 'repairs'), ...worn.part });"), 'the exporter wears the lines as PAINT_WEAR.repairs');
+  assert.ok(capture.includes("if (/^Street repairs/.test(top) && /^fc:(bike-lane-green-worn|lane-paint)$/.test(o.material?.name ?? '')) return false;"), 'the scenery capture leaves the green and the lines out');
+  assert.ok(index.includes("group.name = 'Street repairs (Embarcadero bike lane, Pier 35 crosswalk, flush rails, Pier 5 hedge, road wear)';"), 'the group the capture knows them by');
+});
