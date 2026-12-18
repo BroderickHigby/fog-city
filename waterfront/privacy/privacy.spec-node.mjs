@@ -19,7 +19,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', '..');
 const read = (file) => fs.readFileSync(path.join(here, '..', file), 'utf8');
 const pages = { privacy: read('privacy/index.html'), support: read('support/index.html') };
-const CONTACT = 'mailto:support@fogcity.fun';
+const CONTACT = 'mailto:broderick@daringly.io';
 /** A page's words without the markup, so a sentence matches whatever tags sit inside it. */
 const words = (html) => html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
 

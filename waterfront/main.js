@@ -101,23 +101,18 @@ import { attachQaRide } from './qa-ride/index.js';
 import { attachSticky, openingGrid } from './sticky/index.js';
 import { openingWanted } from './sticky/opening-course.mjs';
 import { attachLivelyFares } from './lively-fares/index.js';
-import { attachTrailer } from './trailer/index.js';
 import { attachDaily } from './daily/index.js';
 import { toLocal, toLatLon } from '../src/geo/project.ts';
-import { createMarinaRestaurants } from './marina-restaurants/index.js';
-import { createMarinaHouses } from './marina-houses/index.js';
-import { createAlamoSquare, steinerParkedCars } from './alamo-square/index.js';
-import { createLombard, lombardQueueCars } from './lombard/index.js';
+import { steinerParkedCars } from './alamo-square/steiner-parked.mjs';
+import { lombardQueueCars } from './lombard/queue.mjs';
 import { attachCablecarJump } from './cablecar-jump/index.js';
 import { worldHold } from './trailer/hold-world.js';
-import { createPradoFrontages } from './prado-frontages/index.js';
-import { createMarinaLandmarks, REPLACED_BUILDINGS as marinaReplacements } from './marina-landmarks/index.js';
+import { REPLACED_BUILDINGS as marinaReplacements } from './marina-landmarks/replaced.mjs';
 import { beachWalkingGround, beachCarBarrier, beachRescuePose } from './aquatic-park/beach-access.mjs';
 import { shoreSurface, shoreContact } from './aquatic-park/site.mjs';
 import { aquaticParkStart } from './aquatic-park/spawns.mjs';
 import { createPresidioSite, curbRoads, REPLACED_BUILDINGS as presidioReplacements } from './presidio-frontages/site.mjs';
 import { createPresidioFrontagesView } from './presidio-frontages/view.js';
-import { createHarbor } from './harbor/index.js';
 import { wharfHeight } from './fishermans-wharf/sites.mjs';
 import { addBerths } from './pier39/berths.js';
 import { createPier39 } from './pier39/site.js';
@@ -151,7 +146,6 @@ import { createSouthWaterfront } from './south-waterfront/index.js';
 import { landingParkedCars } from './south-waterfront/landing-parking.mjs';
 import { crossingStart, roadGround } from './crossings/streets.mjs';
 import { createStreetCrossings } from './crossings/view.js';
-import { createBallpark } from './ballpark/index.js';
 import { trimBallparkQuay } from './ballpark/quay.mjs';
 import { createChinaBasin } from './sights/china-basin.js';
 import { createFerries } from './ferries/index.js';
@@ -170,7 +164,14 @@ import { artStreetStart } from './public-art/loop-views.mjs';
 import { createPublicArt } from './public-art/index.js';
 import { fortMasonStart } from './landscape/fort-mason/spawns.mjs';
 import { createGoldenGatePark } from './golden-gate-park/index.js';
-import { parkLife } from './park-life/index.js';
+// (load-time T2: park life and the Panhandle load their code at the first frame, not with the start's script.
+// Its groups are asleep while the camera is far from every park; it starts on the frame after its code arrives.)
+let parkLifeCode = null, parkLifeLoad = null;
+function parkLife(...args) {
+  if (parkLifeCode) return parkLifeCode.parkLife(...args);
+  parkLifeLoad ??= import('./park-life/index.js').then((m) => { parkLifeCode = m; }, (error) => console.warn('Park life unavailable', error));
+  return null;
+}
 import {pierFloor,pierCut} from './harbor-grade/scott-pier.mjs';
 import { createCoastalGround } from './landscape/ground.js';
 import {
@@ -190,6 +191,9 @@ import { installAirPerf, airWetPavement } from './air-perf/governor.js'; // (Air
 import { phase as airPhase, canDriveFromGrid, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
 import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import { createStartQueue, warmPrograms, deferStartAllowed, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
+import { onlineStartMs } from './menu-starts/online.js';
+import { pageQuality } from './load-time/quality.js';
+import { browserFrame, frameRatio } from './air-perf/browser-frame.js';
 import { lookLevelFromParams } from './look/settings.js';
 import { PRESETS, WEATHER_CHOICES, startingWeatherFor } from './art/presets.js';
 
@@ -251,7 +255,9 @@ try { runStore = sessionStorage; } catch { runStore = null; }
 const lastRun = restartReport(takeLastRun(runStore));
 if (lastRun) track('unexpected_restart', lastRun);
 const runRecord = createRunRecord(runStore);
-runRecord.begin({ mode: 'loading', weather: startingWeather, quality: params.get('quality') ?? 'auto' }); // (from the first moment: a loss of graphics or a restart while the city loads is on the record too)
+// The renderer's tier is fixed for this page, even when the menu shows Auto.
+const runQuality = pageQuality.cinema ? 'cinema' : pageQuality.level;
+runRecord.begin({ mode: 'loading', weather: startingWeather, quality: runQuality }); // (from the first moment: a loss of graphics or a restart while the city loads is on the record too)
 addEventListener('pagehide', () => runRecord.end());
 const recovery = $('game-recovery');
 let needsReload = false;
@@ -311,6 +317,7 @@ addEventListener('unhandledrejection', (event) => {
 fillControlGuide($('intro-keys'), Boolean(activeTune(tuneParam(params), false, params.get('cab'))));
 async function start() {
   const low = params.get('quality') === 'low';
+  const budget = browserFrame(onlineStartMs, pageQuality, navigator);
   // (a stencil buffer: the race's tyre smoke is kept off the player's own car with it, race/tyre-smoke-view.js)
   // (no WebGL 2 at all, e.g. graphics acceleration turned off: say so plainly, before anything loads)
   // (graphics-check/: the usual settings first, then easier ones a reluctant GPU accepts; none at all -> the help screen)
@@ -348,7 +355,10 @@ async function start() {
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     // CSS fits the canvas to the screen. A stale inline pixel width can zoom out the HUD on rotation.
-    renderer.setSize(width, height, false);
+    if (budget) {
+      const ratio = frameRatio(budget, width, height, devicePixelRatio, airPerf.steps.includes('pixel-ratio'));
+      renderer.setDrawingBufferSize(width, height, ratio);
+    } else renderer.setSize(width, height, false);
   }
   resizeView();
   new ResizeObserver(resizeView).observe(viewport);
@@ -492,6 +502,19 @@ async function start() {
     car = makeCar(bx, bz, car.heading, ground(bx, bz));
   }
   const startQueue = createStartQueue({ at: car, enabled: deferStartAllowed(params) }); // (air-perf/start-queue.js)
+  // (load-time T2: the far districts' code is not in the start's script; a district built at the start loads it now)
+  const lateCode = startQueue.code({
+    'marina-restaurants': [LATE_SITES.chestnut, () => import('./marina-restaurants/index.js')],
+    'marina-houses': [LATE_SITES.marina, () => import('./marina-houses/index.js')],
+    'prado-frontages': [LATE_SITES.marina, () => import('./prado-frontages/index.js')],
+    'alamo-square': [LATE_SITES.alamo, () => import('./alamo-square/index.js')],
+    lombard: [LATE_SITES.lombard, () => import('./lombard/index.js')],
+    ballpark: [LATE_SITES.ballpark, () => import('./ballpark/index.js')],
+    harbor: [LATE_SITES.harbor, () => import('./harbor/index.js')],
+    'marina-landmarks': [LATE_SITES.fortMason, () => import('./marina-landmarks/index.js')],
+  });
+  // (awaited below, before the first district: a failed load is the start's failure there, not also an unhandled rejection here)
+  lateCode.catch(() => {});
   const { routeCurbs, northSegments } = waterfrontCurbs(northRoute, roads, world, route);
   const markings = await streetJson('street-markings.json');
   const presidio = createPresidioSite({ world, roads, routeCurbs });
@@ -663,7 +686,9 @@ async function start() {
       vaultExit: cab.vaultExit,
       riderReady: cab.boarding.ready,
       initialFocus: startupFocus,
-      density: low ? 0.62 : 1,
+      // Quality limits detailed bodies in the view. The same people can
+      // hail the cab and affect traffic at every rendering resolution.
+      density: 1,
       areas: south ? southWalks(route) : undefined,
       low,
     }).catch((error) => {
@@ -676,11 +701,12 @@ async function start() {
   // (far from the start: built after the first frame, air-perf/start-queue.js; `null` until then)
   let marinaRestaurants = null, marinaHouses = null, pradoFrontages = null, alamoSquare = null, lombard = null;
   const hideLate = (r) => { const ids = new Set(r.replacedIds ?? []); city.hideBuildings(ids, buildingRecords(world.tiles, ids)); };
-  startQueue.later('marina-restaurants', LATE_SITES.chestnut, () => createMarinaRestaurants(scene, world, { quality }), r => { marinaRestaurants = r; }, r => { hideLate(r); r.setWeather(weather); });
-  startQueue.later('marina-houses', LATE_SITES.marina, () => createMarinaHouses(scene, world, { quality }), r => { marinaHouses = r; r.update(startupFocus); }, r => { hideLate(r); r.setWeather(weather); });
-  startQueue.later('prado-frontages', LATE_SITES.marina, () => createPradoFrontages(scene, world, { quality }), r => { pradoFrontages = r; }, r => { hideLate(r); r.setWeather(weather); });
-  startQueue.later('alamo-square', LATE_SITES.alamo, () => createAlamoSquare(scene, world, { quality, ground, terrain: terrainGround, clearTreeSite }), r => { alamoSquare = r; }, hideLate);
-  startQueue.later('lombard', LATE_SITES.lombard, () => createLombard(scene, world, { quality, ground }), r => { lombard = r; }, hideLate); // Lombard Street's crooked block (waterfront/lombard)
+  await lateCode;
+  startQueue.later('marina-restaurants', LATE_SITES.chestnut, (m) => m.createMarinaRestaurants(scene, world, { quality }), r => { marinaRestaurants = r; }, r => { hideLate(r); r.setWeather(weather); });
+  startQueue.later('marina-houses', LATE_SITES.marina, (m) => m.createMarinaHouses(scene, world, { quality }), r => { marinaHouses = r; r.update(startupFocus); }, r => { hideLate(r); r.setWeather(weather); });
+  startQueue.later('prado-frontages', LATE_SITES.marina, (m) => m.createPradoFrontages(scene, world, { quality }), r => { pradoFrontages = r; }, r => { hideLate(r); r.setWeather(weather); });
+  startQueue.later('alamo-square', LATE_SITES.alamo, (m) => m.createAlamoSquare(scene, world, { quality, ground, terrain: terrainGround, clearTreeSite }), r => { alamoSquare = r; }, hideLate);
+  startQueue.later('lombard', LATE_SITES.lombard, (m) => m.createLombard(scene, world, { quality, ground }), r => { lombard = r; }, hideLate); // Lombard Street's crooked block (waterfront/lombard)
   const replacedIds = new Set([...marinaReplacements, ...presidioReplacements, ...(marinaHouses?.replacedIds ?? []), ...(marinaRestaurants?.replacedIds ?? []), ...(pradoFrontages?.replacedIds ?? []), ...(alamoSquare?.replacedIds ?? []), ...(lombard?.replacedIds ?? [])]);
   const replacedBuildings = buildingRecords(world.tiles, replacedIds);
   const museumParc=addMuseumParc(scene,world,startupFocus);
@@ -709,7 +735,7 @@ async function start() {
   });
   const [city, [trafficView, showParked, promenade]] = await Promise.all([cityLoad, transportViews]);
   markLoad('city');
-  const crossings = promenade && createCrosswalks({ world, route, curbs, markings, intersections, roadside: street, low });
+  const crossings = promenade && createCrosswalks({ world, route, curbs, markings, intersections, roadside: street });
   const neighborhoodWalkers = promenade && createNeighborhoodWalkers(curbs.stream, world, {
     apronHeight: forecourt.height,
     fixtures: () => [...(bikeShare?.footprints() ?? []), ...(patio?.footprints() ?? [])],
@@ -718,13 +744,13 @@ async function start() {
   createStreetCrossings(scene, ground, !low);
   attachNightLights(scene, { roads, ground, roadLight: city.roadLight });
   let ballpark = null;
-  startQueue.later('ballpark', LATE_SITES.ballpark, () => createBallpark(scene, { ground, quality, shadows: !low }), r => { ballpark = r; });
+  startQueue.later('ballpark', LATE_SITES.ballpark, (m) => m.createBallpark(scene, { ground, quality, shadows: !low }), r => { ballpark = r; });
   const ferries = createFerries(scene);
   const sculptureGround = (x,z) => southWaterfront.deckHeight(x,z) ?? chinaBasin.deckHeight(x,z) ?? ground(x,z);
   const rincon = createRinconArt(scene,sculptureGround);
   const publicArt = createPublicArt(scene,{world,quality:low?'low':'high',shadows:!low,loopGround:sculptureGround});
   let harbor = null, marinaLandmarks = null;
-  startQueue.later('harbor', LATE_SITES.harbor, () => createHarbor(scene, {
+  startQueue.later('harbor', LATE_SITES.harbor, (m) => m.createHarbor(scene, {
     world,
     surveyedFuelDock:true,
     ground: harborGrade.drawnGround,
@@ -733,7 +759,7 @@ async function start() {
     quality: low ? 'low' : 'high',
   }), r => {
     harbor = r;
-    startQueue.later('marina-landmarks', LATE_SITES.fortMason, () => createMarinaLandmarks(scene, {
+    startQueue.later('marina-landmarks', LATE_SITES.fortMason, (m) => m.createMarinaLandmarks(scene, {
       groceryName: 'Safeway',
       world, roads, ground, quality, waterY: sky.waterY, harborPlan: harbor.plan,
     }), m => {
@@ -3050,7 +3076,8 @@ async function start() {
   // Lively fares (waterfront/lively-fares): the rider's line, the meter's flourish, the tip, the rating, the next arrow.
   attachLivelyFares({ params, get: () => ({ mode, fare, rider: promenade?.passenger()?.state, target: fareTarget(fare) }) });
   // Trailer shots (waterfront/trailer, ?trailer=<id>): a staged shot and its camera; nothing without the parameter.
-  attachTrailer({ scene, camera, race, params, ground, parked, traffic, streetLife: city.streetLife, hydrants: street.hydrants, people: promenade, get: () => ({ mode, car, rendered: rendered?.car, seconds, simTick }),
+  // (load-time T2: the trailer code loads only for a trailer shot; attachTrailer does nothing without one)
+  if (params.has('trailer')) (await import('./trailer/index.js')).attachTrailer({ scene, camera, race, params, ground, parked, traffic, streetLife: city.streetLife, hydrants: street.hydrants, people: promenade, get: () => ({ mode, car, rendered: rendered?.car, seconds, simTick }),
     act: { chooseMode, place: (p) => { if (!recoverCab({ ...p, y: ground(p.x, p.z) })) return false; if (p.speed) { car = { ...car, speed: p.speed }; previousCar = car; } return true; } } });
   // The daily shift (waterfront/daily): the same 3 fares and race for every player today, the streak.
   cablecarJump = attachCablecarJump({ params, scene, camera, ground, cablecars, roads, traffic, parked, streetLife: city.streetLife, taxiView: () => cab, obstacles: (p) => nearbyObjects(p), get: () => ({ car: rendered?.car ?? car, lift: cab.occupants.driverLift }), place: (p) => recoverCab(p),
@@ -3059,9 +3086,9 @@ async function start() {
   attachDaily({ $, scene, race, meter, roads, ground, params, get: () => ({ mode, car, walking: walking.player, vehicles: traffic.vehicles, menuOpen: !$('options').hidden }), act: { chooseMode, place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }) } });
   if (startRide) await enterRide(startRide, true);
   applyWeather(true);
-  runRecord.note({ mode, weather, quality: document.getElementById('weather-quality')?.value ?? params.get('quality') ?? 'auto' });
-  addEventListener('pageshow', (event) => { if (event.persisted) runRecord.begin({ mode, weather }); });
-  setInterval(() => runRecord.beat({ mode, weather, racing: race.racing(), quality: document.getElementById('weather-quality')?.value ?? params.get('quality') ?? 'auto' }), CRASH_REPORT.beatMs);
+  runRecord.note({ mode, weather });
+  addEventListener('pageshow', (event) => { if (event.persisted) runRecord.begin({ mode, weather, quality: runQuality }); });
+  setInterval(() => runRecord.beat({ mode, weather, racing: race.racing() }), CRASH_REPORT.beatMs);
   if (flightStart) startFlight(flightStart);
   // The postcard album and photo mode (waterfront/album): globalThis.__album.open() opens it.
   attachAlbum({ $, renderer, scene, camera, meter, ground, menu, get: () => ({ mode, car, walker: walking.player, flight: mode === 'flight' ? flight.pose : null, weather, weatherLabel: WEATHER_CHOICES[weather]?.label }) });
