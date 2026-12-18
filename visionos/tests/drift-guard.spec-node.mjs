@@ -4844,3 +4844,11 @@ test('what the game draws see-through without depth writes is still drawn so (ex
   has(app + 'GhostCar.swift', "material.writesDepth = false // (view.js's sprite writes no depth)");
   assert.deepEqual(missed, []);
 });
+
+test("the street scenery capture still leaves out the junction boxes and their paint, which the exporter lays from street-detail.ts's own meshes", () => {
+  const detail = read('src/render/street-detail.ts');
+  for (const line of ['this.group.name = "street-detail";', 'const m = buildMarkingMeshes(cell.junctions, this.opts.ground);',
+    'patch.name = `junctions ${cell.key}`;', 'paint.name = `road paint ${cell.key}`;']) assert.ok(detail.includes(line), `street-detail.ts: ${line}`);
+  assert.ok(read('visionos/tools/capture-scenery.mjs').includes("if (sub === 'street-detail' && /^(road paint|junctions) /.test(names[2] ?? o.name)) return false;"), 'capture-scenery.mjs leaves both out');
+  assert.ok(read('visionos/tools/export-scene.mjs').includes('const marks = buildMarkingMeshes(junctions, (x, z) => meshGroundHeight(world, x, z) ?? 0);'), 'export-scene.mjs lays them');
+});

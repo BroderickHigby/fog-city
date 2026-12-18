@@ -2501,6 +2501,12 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   stretch takes 9.1 to 9.2 ms with the animals and 8.6 to 9.0 ms without them. The artifact upload at the
   end failed on GitHub's side (ENOTFOUND). macos-15-intel and the Apple silicon jobs were
   cancelled without a runner.
+- Commit 8d7f28e (your cab's finish, and see-through things drawn without depth), 15:35 to
+  16:21 UTC on Dec 18: the Node job and the scenery passed; both Intel Macs passed everything:
+  256 kit tests with 0 failures (6 skipped: the RealityKit checks of the built materials'
+  `writesDepth` are among those Intel skips), the timing without a JIT, the posing cost and the
+  type-check of the kit and the app against visionOS (`UnlitMaterial.writesDepth` and the app's
+  own looks compile). The Apple silicon jobs were cancelled without a runner.
 - Commit ce9e8dd (the fleet's vertex colours, with dbef63e's race cabs' flares, whose own run
   this push cancelled), 14:41 to 15:23 UTC on Dec 18: the Node job and the scenery passed; both
   Intel Macs passed everything: 256 kit tests with 0 failures (6 skipped), the darker paint
@@ -3340,7 +3346,11 @@ the F-line's track and overhead. (The public art, which it once held too, is dra
 export since Dec 16, and the road wear, whose shader cuts each decal's shape, the Embarcadero's
 green bike lanes, the street repairs' worn lines and every other worn lane paint of the game's
 (the side streets', the 1800 Montgomery bike lane, the Pier 39 crossing, Marina Blvd's), from the
-scene exporter's bakes since Dec 17: a capture keeps a colour, not the wear a shader cuts.) `tools/capture-scenery.mjs`
+scene exporter's bakes since Dec 17: a capture keeps a colour, not the wear a shader cuts. Nor
+does it take the junction boxes' asphalt since Dec 18: the scene exporter lays the same patches
+in the road's own scan from `street-detail.ts`'s `buildMarkingMeshes`, and the captured flat
+copy, at the very same height, fought them and showed through in streaks at every junction.)
+`tools/capture-scenery.mjs`
 takes them from the game itself rather than porting each module: it serves the game with Vite,
 boots it in headless Chromium at the Ferry Building, puts the taxi down every 100 m along the
 slice's route, and at each stop reads the static meshes the game draws within 75 m of the road

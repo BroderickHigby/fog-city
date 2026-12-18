@@ -15,7 +15,7 @@
 //
 // Left out, because the scene exporter draws them from the same sources (and tests their grounding)
 // or because they move: the tile ground, roads and building blocks, the landmarks, the far city,
-// junction paint, vehicles, people, streetcars and cable cars, boats, race and effect props, night
+// junction paint and asphalt boxes, vehicles, people, streetcars and cable cars, boats, race and effect props, night
 // lights, decals and anything drawn with a custom shader (sky, water). The public art is left out
 // too: the scene exporter draws it from the game's own pieces (public-art.fcm), and the app shows
 // each piece's near or far form as the game picks it, where a capture would hold both.
@@ -229,7 +229,9 @@ function pageCapture({ station, reach, treeReach = reach }) {
       const sub = names[1] ?? '';
       if (EXCLUDE_CITY.test(sub)) return false;
       if (/^tile:/.test(sub) && TILE_BASE.test(names[2] ?? '')) return false;
-      if (sub === 'street-detail' && /^road paint/.test(names[2] ?? o.name)) return false;
+      // (the junction boxes' asphalt too: export-scene lays the same patch, in the road's own scan,
+      // from street-detail.ts's buildMarkingMeshes; a captured copy at its height fought it, flat)
+      if (sub === 'street-detail' && /^(road paint|junctions) /.test(names[2] ?? o.name)) return false;
     }
     return true;
   };

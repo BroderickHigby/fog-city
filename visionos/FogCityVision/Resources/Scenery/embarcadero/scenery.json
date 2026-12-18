@@ -13,7 +13,7 @@
   "public/models": "0b9ac21291c43d875db7a6b6b40812d2b4f8342e",
   "public/tiles/sf": "3f7bba026fbb924233786b939f65b8e2017f64de",
   "public/textures": "ed27e1cc7de7b95896af4b5b4c478a6aa57856fd",
-  "visionos/tools/capture-scenery.mjs": "07dd8b09ccfffde1062888626e1e8640fcc7326f",
+  "visionos/tools/capture-scenery.mjs": "53e3a0a16065137d97fe0a62edd18949ff5d6f2e",
   "visionos/tools/fcmesh.mjs": "84f32015ff86fd1c5637d15a6f81e430c8ee195b"
  },
  "capture": {
@@ -28,7 +28,7 @@
  "file": "scenery.fcm",
  "drawM": 450,
  "chunks": 543,
- "materials": 1907,
+ "materials": 1910,
  "images": 303,
  "farTreeChunks": [
   "scenery:-10_-6",
@@ -314,20 +314,20 @@
   "scenery:1_4",
   "scenery:2_3"
  ],
- "triangles": 18003658,
- "instances": 59120,
+ "triangles": 17948283,
+ "instances": 59058,
  "kinds": {
   "waterfront-city/sf:foliage": [
-   30230,
-   5759352
+   30228,
+   5759000
   ],
   "waterfront-city/building-character-details": [
    116,
-   3577953
+   3576309
   ],
   "waterfront-city/street-detail": [
-   5024,
-   1482618
+   4962,
+   1428379
   ],
   "street-furniture/street-furniture-litter-bin-lod1": [
    805,
@@ -433,13 +433,13 @@
    102,
    46920
   ],
-  "Marina Boulevard/shrub kit": [
-   273,
-   43036
-  ],
   "Golden Gate Park trees/Golden Gate Park tree eucalyptus.1 level 1": [
    74,
    42846
+  ],
+  "Marina Boulevard/shrub kit": [
+   272,
+   42840
   ],
   "south-waterfront/south-waterfront-ferry": [
    6,
@@ -773,6 +773,10 @@
    6,
    1821
   ],
+  "promenade/market canvas totes": [
+   5,
+   1760
+  ],
   "street-furniture-kit/litter_bin:body:lod1": [
    1,
    1742
@@ -872,10 +876,6 @@
   "waterfront-city/tile:t-8_0": [
    1,
    719
-  ],
-  "promenade/market canvas totes": [
-   2,
-   704
   ],
   "street-furniture-kit/bench_city:body:lod1": [
    1,
@@ -1073,7 +1073,7 @@
  "props": {
   "nodes": 208,
   "liftable": 3860,
-  "triangles": 2926415,
+  "triangles": 2926015,
   "drawn": [
    "corner:n24550000:4",
    "corner:n24570000:0",
