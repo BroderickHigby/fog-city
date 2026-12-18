@@ -82,6 +82,33 @@ test('every delivery finds five doors on the streets round its start', () => {
   }
 });
 
+// (playthrough 2026-12-14: the Chestnut St and Steiner St run-ups left the street by 7.8 m and 5.4 m, through
+// the parked cars and onto the sidewalk; a player put on the marker faced the parked cars)
+// (the distance to the jump's own street where the road file maps it beside the point; a gap in the file is skipped)
+function streetOffset(name, x, z) {
+  let best = null;
+  for (const e of roads.edges) if (e.name === name) for (let i = 1; i < e.points.length; i++) {
+    const [ax, az] = e.points[i - 1], [bx, bz] = e.points[i], dx = bx - ax, dz = bz - az, t = ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1);
+    if (t < 0 || t > 1) continue;
+    const d = Math.hypot(ax + dx * t - x, az + dz * t - z);
+    if (best === null || d < best) best = d;
+  }
+  return best;
+}
+test('every hill jump\'s run-up stays in the middle of its street, from the marker to the crest', () => {
+  let checked = 0;
+  for (const c of resolved.filter((k) => k.kind === 'jump' && !k.truck)) {
+    const { fx, fz } = forward(c.heading);
+    for (let a = 0; a <= c.runUp; a += 10) {
+      const d = streetOffset(c.street, c.crest.x - fx * a, c.crest.z - fz * a);
+      if (d === null) continue;
+      checked++;
+      assert.ok(d < 2.5, `${c.id} ${a} m before the crest: ${d.toFixed(1)} m from the middle of ${c.street}`);
+    }
+  }
+  assert.ok(checked > 80, 'only ' + checked + ' points beside a mapped street');
+});
+
 // The hill jumps: the game's car from a standing start at the marker, full throttle on the street's line.
 for (const c of resolved.filter((k) => k.kind === 'jump' && !k.truck)) test(`${c.name}: from its marker the car takes off near the crest and lands on ${c.street}`, () => {
   const { fx, fz } = forward(c.heading);

@@ -20,6 +20,13 @@ export function jumpRefusal({ mode, walking = null, riding = null, raceBusy = fa
 }
 
 /**
+ * Why the map's "Start now" is refused now, or null when the run may start: the reasons of "Jump there"
+ * (a start puts the cab on the challenge's line), with no waypoint needed. (Playthrough 2026-12-13: on the
+ * start menu, L and "Start now" moved the cab and ended the run over the menu.)
+ */
+export const startRefusal = (s) => jumpRefusal({ ...s, waypoint: true });
+
+/**
  * A fare under way: a rider to pick up or on board. A paid or expired fare stays in main.js's `fare` until
  * the next one, and blocks nothing.
  */
