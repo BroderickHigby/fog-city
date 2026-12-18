@@ -51,6 +51,7 @@ import { boardingPose, parkedCarState, stepCurb, wheelSupports, restingSuspensio
 import { createCab, addReflection, SPORTS_RIDES } from './vehicle.js';
 import { setGltfRenderer } from '../src/render/gltf-loader.ts';
 import { impactFeedback } from './gamepad-feedback.mjs';
+import { trackRoute } from './route-progress.mjs';
 import { createTaximeter, priceFare, scoreRide, controlSeconds, creditTrafficStop, dollars, signedDollars } from './taximeter.mjs';
 import { createRace, carLimits, stepCarBody, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState } from './race/index.js';
 import { attachProfile } from './profile/index.js';
@@ -2144,7 +2145,7 @@ async function start() {
       if(rescue)recoverCab(rescue);
     }
     curbs.stream.update(mode==='intro' && surveyViewer ? surveyViewer : worldHold.focus(walking.player ?? car));
-    pos = navigation.nearest(car.x, car.z);
+    pos = trackRoute(navigation, car.x, car.z, pos?.s); // (route-progress.mjs: a route that comes back over a street)
     const scripted = cablecarJump?.drive(car); if (scripted) car = scripted.car; // (?trailer=cablecar-jump)
     const pad = currentPad(),
       manual = scripted?.input ?? manualInput(pad);
