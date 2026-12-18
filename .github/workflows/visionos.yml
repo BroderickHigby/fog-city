@@ -47,6 +47,7 @@ jobs:
           git diff --exit-code --stat -- visionos/FogCityVision/Resources/Scene/embarcadero/scene.json || { echo "scene.json is stale: run node visionos/tools/export-scene.mjs"; exit 1; }
           node visionos/tools/export-reference.mjs --check
           node visionos/tools/capture-race-art.mjs --check
+          node visionos/tools/capture-park-art.mjs --check
           node visionos/tools/capture-game-cabs.mjs --check
           node visionos/tools/capture-contact-synth.mjs --check
           node visionos/tools/capture-cabin-contact.mjs --check

@@ -26,6 +26,10 @@ public struct ParkLifeInfo: Decodable, Equatable {
     public var hair: [String]
     /// The numbers a part takes in the poses.
     public var part: Int
+    /// The prop kinds, in the order a prop names them (ParkPropShapes), and the numbers a prop
+    /// takes in DriveCore.parkPropPoses (nil from a core without the props).
+    public var props: [String]? = nil
+    public var prop: Int? = nil
     /// Moves whenever a group comes or goes or its parts change (DriveCore.parkLifeVersion).
     public var version: Int
     public var groups: [Group]

@@ -230,10 +230,11 @@ public final class DriveLoop {
         public var raceFx: [RaceFx] = []
         /// The park's live groups (nil without park life) and their parts as the last tick posed them
         /// (DriveCore.parkLifePoses), and the count of their readings, which moves on each time
-        /// they are read again.
+        /// they are read again; and their props as the last tick placed them (DriveCore.parkPropPoses).
         public var parkLife: ParkLifeInfo? = nil
         public var parkPoses: [Double] = []
         public var parkRead: Int = 0
+        public var parkProps: [Double] = []
     }
 
     /// How `advance` is paced: by a display's frames (the fixed-step clock runs none, one or more
@@ -317,10 +318,11 @@ public final class DriveLoop {
         public var marks: [[Double]] = []
         /// The race's own effects since the last frame, a reading a tick (Step.raceFx).
         public var raceFx: [RaceFx] = []
-        /// The park's live groups and their parts as the last tick posed them (Step.parkLife).
+        /// The park's live groups and their parts as the last tick posed them (Step.parkLife), and their props.
         public var parkLife: ParkLifeInfo? = nil
         public var parkPoses: [Double] = []
         public var parkRead: Int = 0
+        public var parkProps: [Double] = []
     }
 
     /// Events the dashboard shows at once, not at its next tenth of a second.
@@ -435,6 +437,7 @@ public final class DriveLoop {
     private var parkVersion = Int.min
     private var parkPoses: [Double] = []
     private var parkRead = 0
+    private var parkProps: [Double] = []
     private var fansRead = 0
     private var count: (label: String, go: Bool, until: Double)?
     /// The control last used, for the NOS hint's wording; nil until one is used (then by the control mode).
@@ -643,6 +646,7 @@ public final class DriveLoop {
             parkLife = version >= 0 ? core.parkLife() : nil
         }
         parkPoses = (parkLife?.groups.isEmpty ?? true) ? [] : core.parkLifePoses()
+        parkProps = (parkLife?.groups.isEmpty ?? true) ? [] : core.parkPropPoses()
         parkRead += 1
     }
 
@@ -682,7 +686,7 @@ public final class DriveLoop {
         Step(pose: pose, frame: core.frame, ticks: 0, events: [], phase: phase, phaseChanged: false, restarted: false,
              radio: nil, hud: makeHUD(core.frame), rivals: rivals, hold: hold, spoken: [], askedRecover: false, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
              fareMark: core.shift != nil ? core.fareMarks() : nil, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
-             fans: fans, fansRead: fansRead, near: near, boarding: boarding, parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead)
+             fans: fans, fansRead: fansRead, near: near, boarding: boarding, parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead, parkProps: parkProps)
     }
 
     /// The half of a frame that runs the game's code. Paced by a display, `rawDt` is the frame's
@@ -957,7 +961,7 @@ public final class DriveLoop {
                     radio: radio, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
                     fareMark: fareMark, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
                     fans: fans, fansRead: fansRead, near: near, boarding: boarding, marks: marks, raceFx: raceFx,
-                    parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead)
+                    parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead, parkProps: parkProps)
     }
 
     /// The marks the game's view changed, when the frame says they did (tyre-marks.mjs: its version).

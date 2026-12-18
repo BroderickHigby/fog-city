@@ -78,7 +78,9 @@ import { readFootsteps, STEP_VARIANTS, STEP_PITCHES, stepClip, CUTOFF as STEP_CU
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
 import { parkedFinish } from '../../waterfront/parked-detail.mjs';
 import { Figures as ParkFigures } from '../../waterfront/park-life/figures.js';
-import { PARK_SHAPES, PARK_HAIR, PARK_PART } from '../core/park-life.mjs';
+import { PARK_SHAPES, PARK_HAIR, PARK_PART, PARK_PROPS, PARK_PROP, parkPropTints } from '../core/park-life.mjs';
+import { Props as ParkProps } from '../../waterfront/park-life/props.js';
+import { readParkArt } from './capture-park-art.mjs';
 import { EV_BASES, FLEET_TIER_FILES } from '../../waterfront/fleet-tiers.mjs';
 import { bakeFigures, FIGURES_FILE, FIGURE_MATERIAL } from './game-figures.mjs';
 import { CAB_MODEL, cabDoorNode } from './cab-model.mjs';
@@ -2451,6 +2453,14 @@ export const PARK_FIGURES_SOURCE = 'waterfront/park-life/figures.js';
  * vertex colours (`colors`): a part is drawn in its colour times them, as three's instanced
  * vertex colours are; the app turns each product into a texel of a group's palette picture. The
  * hair shapes wear the game's hair finish, the rest its figure finish.
+ *
+ * And their props as the game makes them (waterfront/park-life/props.js Props, made here): each
+ * kind's shape with its vertex colours, welded, in its finish (rough .7, metal .05, both sides
+ * drawn; the headphones' glowing rings and bars drawn as they are, whatever the light); the
+ * bubbles' sphere see-through at the film's mean opacity over a sphere (its rim and colours not
+ * carried); the easel's chart board with the chart the game paints (capture-park-art.mjs); and a
+ * kite string as a thin cord of the game's line colour (three draws a line a pixel wide). Each
+ * kind's tints (parkPropTints) are the scene's, which a prop's tint picks.
  */
 export function exportParkLife() {
   const figures = new ParkFigures(1);
@@ -2488,9 +2498,91 @@ export function exportParkLife() {
     shapes[key] = { node: `park-figure:${key}`, material, vertices: positions.length / 3, triangles: indices.length / 3 };
     return { name: `park-figure:${key}`, parent: -1, matrix: flat, extras: null, parts: [{ material, positions, normals, colors, indices }] };
   });
+  const props = exportParkProps(materials, nodes);
   return {
-    file: writeFCMesh({ materials, nodes, meta: { kind: 'park-figures' } }),
-    view: { file: 'park-figures.fcm', source: PARK_FIGURES_SOURCE, shapes: PARK_SHAPES, hair: PARK_HAIR, part: PARK_PART, nodes: shapes },
+    file: writeFCMesh({ materials, images: props.images, nodes, meta: { kind: 'park-figures' } }),
+    view: { file: 'park-figures.fcm', source: PARK_FIGURES_SOURCE, shapes: PARK_SHAPES, hair: PARK_HAIR, part: PARK_PART, nodes: shapes, props: props.view },
+  };
+}
+
+/** A shape welded: a corner whose place, normal, uv and colour are the same is one. */
+function weldShape(geometry, { uvs = false, colours = true } = {}) {
+  const g = geometry.index ? geometry.toNonIndexed() : geometry;
+  const pos = g.attributes.position, nrm = g.attributes.normal, uv = g.attributes.uv, col = g.attributes.color;
+  if (!nrm || (colours && !col) || (uvs && !uv)) throw new Error('a park shape without its normals, colours or uvs');
+  const seen = new Map(), out = { positions: [], normals: [], uvs: uvs ? [] : null, colors: colours ? [] : null, indices: [] };
+  for (let i = 0; i < pos.count; i++) {
+    const values = [pos.getX(i), pos.getY(i), pos.getZ(i), nrm.getX(i), nrm.getY(i), nrm.getZ(i)].map((v) => round(v, 6));
+    const extra = [...(uvs ? [uv.getX(i), uv.getY(i)] : []), ...(colours ? [col.getX(i), col.getY(i), col.getZ(i)] : [])].map((v) => round(v, 6));
+    const k = [...values, ...extra].join(',');
+    let at = seen.get(k);
+    if (at === undefined) {
+      at = out.positions.length / 3;
+      seen.set(k, at);
+      out.positions.push(...values.slice(0, 3));
+      out.normals.push(...values.slice(3, 6));
+      if (uvs) out.uvs.push(extra[0], extra[1]);
+      if (colours) out.colors.push(...extra.slice(uvs ? 2 : 0));
+    }
+    out.indices.push(at);
+  }
+  return out;
+}
+
+/** The park's props (see exportParkLife): their materials and nodes added to the figures' file. */
+function exportParkProps(materials, nodes) {
+  const props = new ParkProps();
+  const art = readParkArt();
+  if (!art) throw new Error('no park art: run node visionos/tools/capture-park-art.mjs');
+  const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const finish = props.kinds.cup.mesh.material, glow = props.kinds.headphones.mesh.material;
+  if (!finish.isMeshStandardMaterial || !finish.vertexColors || finish.side !== DoubleSide) throw new Error('the game\'s props are finished another way now');
+  if (!glow.isMeshBasicMaterial || !glow.vertexColors) throw new Error('the game\'s headphones glow another way now');
+  // (the bubbles' film: props.js's shader sets `diffuseColor.a = a + b * fres` with `fres = pow(rim, k)`,
+  // rim = 1 - |cos| of the view on the normal; seen across a sphere, cos (the projected area) weighs
+  // each ring: the mean of fres is 2 / ((k + 1) (k + 2)))
+  const film = props.bubbles.material, filmText = film.onBeforeCompile.toString();
+  const alpha = /diffuseColor\.a = ([\d.]+) \+ ([\d.]+) \* fres;/.exec(filmText), power = /float fres = pow\(rim, ([\d.]+)\);/.exec(filmText);
+  if (!alpha || !power || !film.transparent || film.depthWrite !== false) throw new Error('the bubbles\' film is drawn another way now');
+  const k = Number(power[1]), filmOpacity = Number(alpha[1]) + Number(alpha[2]) * 2 / ((k + 1) * (k + 2));
+  const board = props.board.material, line = props.lines.material;
+  if (art.record.board.roughness !== board.roughness || art.record.board.metalness !== board.metalness) throw new Error('the chart board\'s finish changed: run node visionos/tools/capture-park-art.mjs');
+  const first = materials.length;
+  materials.push(
+    plainMaterial('park-prop', [1, 1, 1], { roughness: finish.roughness, metallic: finish.metalness, doubleSided: true }),
+    plainMaterial('park-prop-glow', [1, 1, 1], { unlit: true }),
+    plainMaterial('park-bubble', [film.color.r, film.color.g, film.color.b].map((c) => round(c, 6)), { base: [...[film.color.r, film.color.g, film.color.b].map((c) => round(c, 6)), round(filmOpacity, 4)], roughness: film.roughness, metallic: film.metalness, alpha: 'blend', depthWrite: false }),
+    plainMaterial('park-board', [1, 1, 1], { baseTex: 0, roughness: board.roughness, metallic: board.metalness, wrap: 'clamp' }),
+    plainMaterial('park-string', [line.color.r, line.color.g, line.color.b].map((c) => round(c, 6)), { base: [...[line.color.r, line.color.g, line.color.b].map((c) => round(c, 6)), line.opacity], unlit: true, alpha: 'blend' }),
+  );
+  const images = [{ name: 'park-chart', bytes: art.files.get('park-chart.png'), mime: 'image/png' }];
+  const kinds = {};
+  for (const kind of PARK_PROPS) {
+    let shape, material;
+    if (kind === 'bubble') { shape = weldShape(props.bubbles.geometry, { colours: false }); material = first + 2; }
+    else if (kind === 'board') { shape = weldShape(props.board.geometry, { uvs: true, colours: false }); material = first + 3; }
+    else if (kind === 'string') {
+      // (a cord along y from 0 to 1, a centimetre and a bit across: its place and length are the drive's)
+      shape = weldShape(new CylinderGeometry(0.006, 0.006, 1, 6, 1, true).translate(0, 0.5, 0), { colours: false });
+      material = first + 4;
+    } else {
+      const mesh = props.kinds[kind].mesh;
+      shape = weldShape(mesh.geometry);
+      material = mesh.material === glow ? first + 1 : first;
+      if (mesh.material !== glow && mesh.material !== finish) throw new Error(`the game's ${kind} is finished another way now`);
+    }
+    const name = `park-prop:${kind}`;
+    kinds[kind] = { node: name, material: material - first, vertices: shape.positions.length / 3, triangles: shape.indices.length / 3 };
+    nodes.push({ name, parent: -1, matrix: flat, extras: null, parts: [{ material, positions: shape.positions, normals: shape.normals, uvs: shape.uvs, colors: shape.colors, indices: shape.indices }] });
+  }
+  return {
+    images,
+    view: {
+      source: 'waterfront/park-life/props.js', kinds: PARK_PROPS, part: PARK_PROP,
+      // (the finishes in the file, from its `firstMaterial`: prop, glow, bubble, board, string)
+      firstMaterial: first, tints: parkPropTints(), nodes: kinds,
+      chart: { image: 'park-chart.png', sha256: art.record.images['park-chart.png'].sha256 },
+    },
   };
 }
 

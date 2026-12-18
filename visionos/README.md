@@ -779,10 +779,35 @@ Only rendering, head tracking, comfort and native input live in Swift.
   change (`parkLifeVersion`) and their parts each tick (`parkLifePoses`, 12 numbers a part).
   Without a JIT the park adds 2.2 ms a tick in Node by Marina Green and 4.6 to 5.4 ms in Golden
   Gate Park; the app moves up to about 235,000 corners a tick there. `-parkLife NO` leaves the
-  parks empty. Not carried yet: the groups' props (blankets, frisbees, balls, kites and their
-  strings, the band's instruments, bubbles, the easel's chart), the skinned near bodies (adults
-  within 26 m of the eye, which no group comes to from the road), the Panhandle's own park and
-  the dusk lamps.
+  parks empty.
+
+  Their props are the game's too (`waterfront/park-life/props.js`: blankets, baskets, plates,
+  cups, sandwiches and watermelon at the picnics, frisbees, hoops, tennis balls in the games, a
+  djembe, guitar, sax, drum kit, amp and mic stand with the band, bikes, strollers, laptops,
+  cameras on tripods, bubble wands and their bubbles, an easel with its "TAM $4T" hockey-stick
+  chart, a kite and its string, headphones at the silent disco). index.js's placing loop (the
+  hand-sized ones left out past 240 m, a prop held in a hand or worn on a head placed from the
+  member's joints, a kite string from a hand to the kite) is mirrored in the core with its lines
+  pinned; the rest is props.js's own `Props` methods (`add`, `addMatrix`, `headphones`, `line`,
+  `write` with its tints) run with stand-ins that keep each instance's matrix and colour, and
+  `headphones.js`'s own fitting. Along the course and the park ride they are the game's own
+  index.js's, kind for kind in its order (34,976 compared, worst 2.4e-4; 29 kinds; at most 62 at
+  once). The export welds the game's own shapes into `park-figures.fcm` beside the figures in
+  the game's finishes: the props' (roughness .7, metal .05, both sides), the headphones' glow
+  (unlit), the bubbles' film (its rim shader read for its colour and the opacity it has on the
+  mean across a bubble, .12, see-through and writing no depth), the chart board (the game's
+  canvas captured in Chromium, `tools/capture-park-art.mjs`, `Resources/ParkArt`) and the kite
+  strings (the game's 1-pixel lines as a cord 12 mm across, at the line's colour and .8
+  opacity); each kind's tints are read from props.js's `write`. The core hands over 14 numbers a
+  prop each tick (`parkPropPoses`: kind, tint, basis columns, place; a string's basis runs it
+  from hand to kite), and the app (`ParkPropsView.swift`) writes all of a tick's props into one
+  low-level mesh of fixed room (120,000 corners; the busiest frame along the drive takes about
+  24,000), as the kit's `ParkPropMesh` poses them, its triangles grouped by finish, over one
+  palette picture of every kind's colours in each tint. `-parkProps NO` leaves the groups
+  empty-handed. Approximations: the bubbles' rainbow rim is one even film, and the strings are
+  cords, not lines a pixel wide. Not carried yet: the skinned near bodies (adults within 26 m of
+  the eye, which no group comes to from the road; their headphones with them), the Panhandle's
+  own park and the dusk lamps.
 - **The nearest people as the game's own bodies.** The game draws the fourteen people nearest
   its camera within 64 m (70 m for one already drawn so, 80 m for the fare's rider, who comes
   first) not as the humanoid figure but as one of its skinned crowd bodies (`promenade/view.js`'s
@@ -2067,7 +2092,17 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     and pose each reference group with `ParkGroupMesh`: its corners where the game's matrices put
     them (to 2 mm five kilometres out), normals as the game's shader turns them, colours as the
     game shows them (to one step of 255); a member not drawn has no size, poses too short write
-    nothing, and the drive and its loop tell the park asleep at the start.
+    nothing, and the drive and its loop tell the park asleep at the start. The props: the first
+    test also holds the drive's props to the game's own index.js's (every kind, matrix and colour,
+    29 kinds; blankets, the drum kit, the bubbles and the chart board among them) and the bundle
+    test their poses to the module's; the scene's props are the game's 38 kinds in their five
+    finishes (the props' drawn from both sides, the bubbles' film see-through at .12, the chart in
+    the file), and the reference holds the props by Marina Green with corners where the game's
+    instance matrices put them. A second drift guard pins index.js's placing lines (each also
+    still the core's) and the props.js lines the core's stand-ins stand for. Swift
+    `ParkLifeTests` read the props' shapes and finishes, pose the reference's props with
+    `ParkPropMesh` (corners within 2 mm, colours within a step), and draw only the props the
+    buffers have room for, whole.
   - the fleet's vertex colours (`vertex-colours.spec-node.mjs`, 3 tests): three's loader turns
     vertex colours on for the fleet's fascia, alloy and paint, and the game's paint finishes keep
     them; in every car file of the scene (traffic, parked, kerb, race) the fascia and alloy are one
@@ -3439,6 +3474,14 @@ The cloud cannot measure or judge these:
     game's (their colours from the palette pictures, the limbs' insides shown as the game shows
     them), whether a group appearing as it comes within reach shows a hitch (at most two made a
     frame), and whether the grounding shadows sit under them as the game's contact shadows do.
+61. **The groups' props** (Dec 18: props.js's blankets, instruments, bikes, bubbles, chart and
+    strings): with and without `-parkProps NO` by Marina Green and in Golden Gate Park, time the
+    main thread's rewrite of the props' mesh each tick (up to about 24,000 corners); say whether
+    the props drawn from both sides light right on their backs (RealityKit lights a back face with
+    the front's normal), whether the bubbles' even film reads close enough to the game's rainbow
+    rim, whether the kite strings as 12 mm cords look right or too thick, and whether the chart
+    board shows any flicker against the easel's back (the game pulls it forward with a polygon
+    offset; RealityKit has none, so it stands on its 2 mm gap alone).
 
 ## Street scenery from the running game
 

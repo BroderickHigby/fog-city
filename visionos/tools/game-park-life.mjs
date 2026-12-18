@@ -83,6 +83,27 @@ export async function gameParkLife(ground) {
       }
       return out;
     },
+    /**
+     * Its props' instanced meshes as the last update left them (props.js Props): by kind (PARK_PROPS
+     * names: its kinds, 'bubble', 'board'), the count and the float32 instance matrices and colours;
+     * and 'string': its kite strings' ends (count, the line buffer's positions).
+     */
+    props() {
+      const top = scene.children.find((c) => c.name === 'park life');
+      const group = top?.children.find((c) => c.name === 'park-life props');
+      const out = {};
+      for (const mesh of group?.children ?? []) {
+        const visible = mesh.visible !== false;
+        if (mesh.name === 'park-life kite strings') {
+          const range = mesh.geometry.drawRange.count;
+          out.string = { count: visible && Number.isFinite(range) ? range / 2 : 0, positions: mesh.geometry.getAttribute('position').array };
+          continue;
+        }
+        const key = mesh.name === 'park-life bubbles' ? 'bubble' : mesh.name === 'park-life easel chart' ? 'board' : mesh.name.replace(/^park-life /, '');
+        out[key] = { count: visible ? mesh.count : 0, matrices: mesh.instanceMatrix.array, colours: mesh.instanceColor?.array ?? null, geometry: mesh.geometry, material: mesh.material };
+      }
+      return out;
+    },
   };
 }
 

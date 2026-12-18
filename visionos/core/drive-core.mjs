@@ -99,9 +99,9 @@ import { impactFeedback } from '../../waterfront/gamepad-feedback.mjs';
 import { createSliceTrails, MARK_HEAD, MARK_ROW, MARK_WIDTH, MARK_IMPRINT } from './tyre-marks.mjs';
 import { createSliceRaceFx, FX_HEAD, SMOKE_ROW, SKID_ROW, SPARK_ROW, FLAME_ROW } from './race-fx.mjs';
 import { createBayFm } from './bay-fm.mjs';
-import { createParkLife, PARK_PART, PARK_SHAPES, PARK_HAIR } from './park-life.mjs';
+import { createParkLife, PARK_PART, PARK_SHAPES, PARK_HAIR, PARK_PROPS, PARK_PROP } from './park-life.mjs';
 
-export const CORE_VERSION = 45;
+export const CORE_VERSION = 46;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -1150,9 +1150,11 @@ export function createDriveCore(source, options = {}) {
    * The park's live groups as the app builds them (core/park-life.mjs info: `version`, and each
    * group's id, activity, origin and its members' parts, [shape, r, g, b]), or null with none.
    */
-  const parkLifeInfo = () => (parkLife ? { shapes: PARK_SHAPES, hair: PARK_HAIR, part: PARK_PART, ...parkLife.info() } : null);
+  const parkLifeInfo = () => (parkLife ? { shapes: PARK_SHAPES, hair: PARK_HAIR, part: PARK_PART, props: PARK_PROPS, prop: PARK_PROP, ...parkLife.info() } : null);
   /** The park's groups' parts as last posed (core/park-life.mjs packed, PARK_PART each). */
   const parkLifePacked = () => parkLife?.packed() ?? [];
+  /** Their props as last placed (core/park-life.mjs propsPacked, PARK_PROP each). */
+  const parkPropsPacked = () => parkLife?.propsPacked() ?? [];
   /**
    * The bay's boats and the air taxis posed by the page's clock, which runs from the drive's making
    * through every tick, crash and new drive alike (main.js `seconds`; its frame hands it to
@@ -2904,7 +2906,7 @@ export function createDriveCore(source, options = {}) {
     publicArt: art,
     /** The south waterfront's circles (core/south-contacts.mjs createSouthContacts), or null; the market's tents the tables stand at. */
     southContacts: south, stallTents: () => tents,
-    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
+    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkPropsPacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /**
      * The tyres' marks (core/tyre-marks.mjs): the ring's size, the packed layout and the stripe's
      * edge as the game paints it (segments 0 with no marks: the headless harness, or `tyreMarks: false`).

@@ -730,6 +730,23 @@ public struct SceneManifest: Decodable {
         /// The numbers a part takes in the drive's poses.
         public var part: Int
         public var nodes: [String: Shape]
+        /// The groups' props (export-scene.mjs exportParkProps: the game's props.js Props), in the
+        /// same file: each kind's node, its finish (0 the props', 1 the glow's, 2 the bubbles',
+        /// 3 the chart board's, 4 the strings': the file's materials from `firstMaterial` on) and its tints.
+        public struct Props: Decodable {
+            public struct Chart: Decodable { public var image: String; public var sha256: String }
+            public var source: String
+            /// The kinds in the order a prop names them (ParkLifeInfo.props).
+            public var kinds: [String]
+            /// The numbers a prop takes in the drive's poses.
+            public var part: Int
+            public var firstMaterial: Int
+            /// Each kind's tints (linear), in the order a prop's tint picks them.
+            public var tints: [String: [[Double]]]
+            public var nodes: [String: Shape]
+            public var chart: Chart?
+        }
+        public var props: Props?
     }
     /// Nil in a scene exported before the park's figures.
     public var parkLife: ParkLife?

@@ -4934,3 +4934,62 @@ test('the park\'s groups are still stepped, placed and drawn as park-life/index.
   assert.ok(figures.includes("const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });"), 'figures.js: the figure finish');
   assert.ok(figures.includes("const hairMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0 });"), 'figures.js: the hair finish');
 });
+
+test('the park\'s props are still placed as park-life/index.js places them and kept as props.js keeps them (core/park-life.mjs mirrors the placing)', () => {
+  const index = readFileSync(new URL('../../waterfront/park-life/index.js', import.meta.url), 'utf8');
+  const core = readFileSync(new URL('../core/park-life.mjs', import.meta.url), 'utf8');
+  // (the lines the core copies: each still the game's, and still the core's)
+  for (const line of [
+    "const SMALL_PROPS = new Set(['cup', 'phone', 'sandwich', 'bottle', 'bowl', 'plate', 'watermelon', 'cone', 'ball', 'tennis', 'camera', 'headphones', 'headset']);",
+    'g.frameProps = fr.props;',
+    'for (const p of g.frameProps ?? []) {',
+    'if (p.attach) { attachProp(p, g, joints); continue; }',
+    'const a = jointWorld(g.members[p.from.m], joints, p.from.joint);',
+    'const bx = g.x + p.to[0] * c - p.to[2] * s, bz = g.z + p.to[0] * s + p.to[2] * c;',
+    'props.line(a, [bx, support(g, bx, bz) + p.to[1], bz]);',
+    'const wx = g.x + p.x * c - p.z * s, wz = g.z + p.x * s + p.z * c;',
+    "props.add(p.type, wx, support(g, wx, wz) + (p.y ?? 0) + (p.type === 'blanket' ? 0.015 : 0), wz, g.heading + (p.yaw ?? 0), p.pitch ?? 0, p.roll ?? 0, p.s ?? 1, p.color ?? (p.kid ?? g.seed % 7));",
+    'const { j, e } = rec, c = Math.cos(e.wh), s = Math.sin(e.wh);',
+    "if (name === 'wrR' || name === 'wrL') {",
+    "const el = j[name === 'wrR' ? 'elR' : 'elL'];",
+    'v = [v[0] + (v[0] - el[0]) * 0.3, v[1] + (v[1] - el[1]) * 0.3, v[2] + (v[2] - el[2]) * 0.3];',
+    'return [e.wx + v[0] * c - v[2] * s, e.wy + v[1], e.wz + v[0] * s + v[2] * c];',
+    'const at = jointWorld(m, joints, p.attach.joint), o = p.attach.offset ?? [0, 0, 0];',
+    "if (p.attach.joint === 'head') {",
+    'const R = j.Rh, col = (k) => [R[k] * c - R[6 + k] * s, R[3 + k], R[k] * s + R[6 + k] * c];',
+    'const height = figureHeadphones(basis, m, at, X, Y, Z);',
+    'return props.headphones(basis, height, p.color);',
+    'const r = m.d.headR / 0.1;',
+    'const dy = o[1] - (rec.near ? 0.07 : 0.02);',
+    'basis.set(X[0] * r, Y[0] * r, Z[0] * r, at[0] + Y[0] * dy, X[1] * r, Y[1] * r, Z[1] * r, at[1] + Y[1] * dy, X[2] * r, Y[2] * r, Z[2] * r, at[2] + Y[2] * dy, 0, 0, 0, 1);',
+    'tmpP.set(at[0] + o[0] * c - o[2] * s, at[1] + o[1], at[2] + o[0] * s + o[2] * c);',
+    "tmpQ.setFromEuler(tmpE.set(p.pitch ?? 0, -(e.wh + (p.yaw ?? 0)), p.roll ?? 0, 'YXZ'));",
+    "if (p.type === 'bubble') return;",
+    'props.addMatrix(p.type, tmpM, p.color ?? 0);',
+  ]) {
+    assert.ok(index.includes(line), `park-life/index.js: ${line}`);
+    assert.ok(core.includes(line), `core/park-life.mjs no longer copies: ${line}`);
+  }
+  // (the game's one branch the core leaves out: headphones on a near, skinned body; no group comes that near the road)
+  assert.ok(index.includes("if (p.type === 'headphones' && rec.near) {"), 'park-life/index.js: the near bodies\' headphones');
+  assert.ok(index.includes('export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, SMALL_PROP_M = 240;'), 'park-life/index.js: small props past 240 m');
+  // (props.js: the core runs its own methods with recording stand-ins for the meshes these lines fill)
+  const props = readFileSync(new URL('../../waterfront/park-life/props.js', import.meta.url), 'utf8');
+  for (const line of [
+    "const GLOW = new Set(['headphones']);",
+    "const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.05, side: T.DoubleSide });",
+    "const cap = type === 'cup' ? 64 : type === 'djembe' ? 24 : 48;",
+    'mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3);',
+    'this.kinds[type] = { mesh, n: 0, cap };',
+    'this.board = new T.InstancedMesh(new T.PlaneGeometry(0.86, 0.66).rotateY(Math.PI), new T.MeshStandardMaterial({ map: chart, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1 }), 8);',
+    'this.bubbles = new T.InstancedMesh(new T.IcosahedronGeometry(1, 3), film, 64);',
+    "this.lines = new T.LineSegments(this.lineGeo, new T.LineBasicMaterial({ color: 0xf6f2e8, transparent: true, opacity: 0.8 }));",
+    'this.bubbles.setMatrixAt(this.nb++, this.m);',
+    'this.board.setMatrixAt(this.nboard++, this.m.clone().multiply(b));',
+    'if (this.nline >= 16) return;',
+    "const arr = this.lineGeo.getAttribute('position').array, o = this.nline * 6;",
+    'e.mesh.setMatrixAt(e.n, matrix);',
+    "if (list) { const c = new T.Color(list[tint % list.length]); e.mesh.instanceColor.setXYZ(e.n, c.r, c.g, c.b); }",
+    'export const PROP_TYPES = Object.keys(SHAPES);',
+  ]) assert.ok(props.includes(line), `park-life/props.js: ${line}`);
+});

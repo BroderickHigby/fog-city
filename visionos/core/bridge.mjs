@@ -193,7 +193,8 @@ export function createBridge(sliceText, options = {}) {
      * The park's live groups (drive-core.mjs parkLifeInfo) and how many times they have changed:
      * read `parkLifeVersion` each frame and the JSON text of `parkLife` only when it moves. The
      * text: { shapes (the figure shapes, a part's shape indexes them), hair (those drawn with the
-     * hair finish), part (numbers a part takes in parkLifePoses), version, groups: [{ id,
+     * hair finish), part (numbers a part takes in parkLifePoses), props (the prop kinds, a prop's
+     * type indexes them), prop (numbers a prop takes in parkPropPoses), version, groups: [{ id,
      * activity, venue, origin [x, y, z], members: [[[shape, r, g, b], ...], ...] }] }, or "null".
      */
     parkLifeVersion: () => core.parkLife?.version ?? -1,
@@ -205,6 +206,12 @@ export function createBridge(sliceText, options = {}) {
      * origin; all zeros for a member not drawn.
      */
     parkLifePoses: () => core.parkLifePacked(),
+    /**
+     * The groups' props as the last tick placed them (drive-core.mjs parkPropsPacked): 14 numbers
+     * each, the kind (the text's props), the tint (its index in the scene's tints for the kind),
+     * the basis columns X, Y, Z (world axes, scaled) and the place (world); none while no group is live.
+     */
+    parkPropPoses: () => core.parkPropsPacked(),
     /**
      * The public art's levels as the last call chose them (drive-core.mjs publicArtPacked): one a
      * piece, in the scene's `publicArt.items` order (the ribbon, the two sculptures, the loop

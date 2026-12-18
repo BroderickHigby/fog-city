@@ -24,6 +24,8 @@ export const REAL_THREE = Object.freeze([
   'waterfront/park-life/figures.js',
   // (and the pass culling figures.js imports for its CulledSet: its module-level Box3 and Vector3s)
   'src/render/pass-cull.ts',
+  // (and their props: props.js's own placing, by three's Matrix4, Quaternion and Euler, and headphones.js's)
+  'visionos/core/park-life.mjs', 'waterfront/park-life/props.js', 'waterfront/park-life/headphones.js',
 ]);
 const ASSET_URL = /new URL\(\s*(['"])([^'"`]+)\1\s*,\s*import\.meta\.url\s*\)/g;
 export const REAL_THREE_NAMES = Object.freeze(['three', 'three/addons/utils/SkeletonUtils.js']);

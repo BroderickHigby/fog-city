@@ -11,6 +11,7 @@
 //     [--no-far-land]            (no land round the bay and no water past the city)
 //     [--no-far-city]            (no far city past the course's tiles)
 //     [--no-near-trees]          (the street trees as the pack's far cards only, none in the game's near and close-up models)
+//     [--no-park-life]           (no groups in the parks, nor their props)
 //   node visionos/tools/preview-scene.mjs [out.png] --race [--rivals=<0..7>] [--t=<seconds into the race>] [--look=..] [--chase]
 //     [--watch=<rival id>]   (a camera standing beside that rival's car, to see its driver)
 //     [--behind]             (with --watch: the camera behind that car instead, to see its lamps)
@@ -69,6 +70,16 @@ let nearTrees = null;
     console.log('near trees: ' + rows.length + ' picked (' + rows.filter((r) => picks.get(r[0]) === 2).length + ' close up) at ' + at[0].toFixed(1) + ', ' + at[2].toFixed(1));
   }
 }
+// the park's groups and their props where the drive has them now (the core's own park life, as the app
+// draws it: ParkGroupMesh and ParkPropMesh; --no-park-life: none)
+let park = null;
+if (!args.includes('--no-park-life')) {
+  const info = JSON.parse(bridge.parkLife());
+  if (info?.groups?.length) {
+    park = { info, poses: [...bridge.parkLifePoses()], props: [...bridge.parkPropPoses()] };
+    console.log('park life: ' + info.groups.length + ' groups, ' + park.poses.length / info.part + ' parts, ' + park.props.length / info.prop + ' props');
+  }
+}
 // the F line's streetcars where the core has them now (--tram=<0|1>: a camera beside that car's right side)
 const trams = JSON.parse(bridge.streetcars());
 const tramPacked = bridge.streetcarPoses();
@@ -81,6 +92,7 @@ const page = `<!doctype html><html><body style="margin:0;background:#000">
 <script type="module">
 import * as T from 'three';
 const nearTrees = ${JSON.stringify(nearTrees)};
+const park = ${JSON.stringify(park)};
 const streetcars = ${JSON.stringify(streetcars)}, trams = ${JSON.stringify(trams)}, tram = ${JSON.stringify(tram)};
 const pose = ${JSON.stringify(pose)}, look = ${opt('look', 0)} * Math.PI / 180, chase = ${chase}, rivals = ${JSON.stringify(rivals)}, cells = ${JSON.stringify(cells)}, arrows = ${JSON.stringify(arrows)}, watch = ${JSON.stringify(watch)};
 const dir = '/visionos/FogCityVision/Resources/Scene/embarcadero/';
@@ -388,6 +400,68 @@ function drawFar(v, roots, { curved, shown }) {
     }
   }
   return { leg, far, maxR, drawn };
+}
+// (the park's groups and their props: each part or prop a copy of its shape's corners, moved by its basis
+// and place and its normals turned as three's instanced normals are, coloured by its colour or tint times
+// the shape's vertex colours, as ParkGroupMesh and ParkPropMesh write them)
+if (park && scene.parkLife) {
+  const file = await loadFCM(scene.parkLife.file, false), { head, buf, body } = file;
+  const shapes = new Map();
+  const shape = (name) => {
+    if (shapes.has(name)) return shapes.get(name);
+    const n = head.nodes.find((x) => x.name === name), p = n.parts[0];
+    const s = { material: p.material, count: p.vertexCount, pos: new Float32Array(buf, body + p.positions, p.vertexCount * 3), nrm: new Float32Array(buf, body + p.normals, p.vertexCount * 3),
+      col: p.colors != null ? new Float32Array(buf, body + p.colors, p.vertexCount * 3) : null, uv: p.uvs != null ? new Float32Array(buf, body + p.uvs, p.vertexCount * 2) : null,
+      idx: new Uint32Array(buf, body + p.indices, p.indexCount) };
+    shapes.set(name, s);
+    return s;
+  };
+  const out = new Map();
+  const put = (s, m, c) => {
+    let o = out.get(s.material);
+    if (!o) out.set(s.material, (o = { pos: [], nrm: [], col: [], uv: [], idx: [] }));
+    const first = o.pos.length / 3, e = m, dot = (a, b, c2) => e[a] * e[a] + e[b] * e[b] + e[c2] * e[c2];
+    const xx = dot(0, 1, 2) || 1, yy = dot(3, 4, 5) || 1, zz = dot(6, 7, 8) || 1;
+    for (let k = 0; k < s.count; k++) {
+      const x = s.pos[k * 3], y = s.pos[k * 3 + 1], z = s.pos[k * 3 + 2];
+      const nx = s.nrm[k * 3] / xx, ny = s.nrm[k * 3 + 1] / yy, nz = s.nrm[k * 3 + 2] / zz;
+      o.pos.push(e[0] * x + e[3] * y + e[6] * z + e[9], e[1] * x + e[4] * y + e[7] * z + e[10], e[2] * x + e[5] * y + e[8] * z + e[11]);
+      const n = [e[0] * nx + e[3] * ny + e[6] * nz, e[1] * nx + e[4] * ny + e[7] * nz, e[2] * nx + e[5] * ny + e[8] * nz], l = Math.hypot(...n) || 1;
+      o.nrm.push(n[0] / l, n[1] / l, n[2] / l);
+      o.col.push(...(s.col ? [s.col[k * 3] * c[0], s.col[k * 3 + 1] * c[1], s.col[k * 3 + 2] * c[2]] : c));
+      o.uv.push(s.uv ? s.uv[k * 2] : 0, s.uv ? s.uv[k * 2 + 1] : 0);
+    }
+    for (const i of s.idx) o.idx.push(first + i);
+  };
+  const v = scene.parkLife, part = park.info.part;
+  let at = 0, parts = 0;
+  for (const g of park.info.groups) {
+    const [ox, oy, oz] = g.origin;
+    for (const member of g.members) for (const [k, r, gr, b] of member) {
+      const m = park.poses.slice(at, at + part); at += part;
+      if (m.every((x) => x === 0)) continue;
+      m[9] += ox; m[10] += oy; m[11] += oz;
+      put(shape(v.nodes[park.info.shapes[k]].node), m, [r, gr, b]);
+      parts++;
+    }
+  }
+  const pv = v.props, n = park.info.prop;
+  for (let i = 0; i + n <= park.props.length; i += n) {
+    const kind = pv.kinds[park.props[i]], tints = pv.tints[kind] ?? [[1, 1, 1]], tint = tints[Math.min(park.props[i + 1], tints.length - 1)];
+    put(shape(pv.nodes[kind].node), park.props.slice(i + 2, i + 14), tint);
+  }
+  for (const [material, o] of out) {
+    const geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.Float32BufferAttribute(o.pos, 3));
+    geo.setAttribute('normal', new T.Float32BufferAttribute(o.nrm, 3));
+    geo.setAttribute('color', new T.Float32BufferAttribute(o.col, 3));
+    geo.setAttribute('uv', new T.Float32BufferAttribute(o.uv, 2));
+    geo.setIndex(o.idx);
+    const look = file.materials[material].clone();
+    look.vertexColors = true;
+    world.add(new T.Mesh(geo, look));
+  }
+  console.log('park drawn: ' + parts + ' parts, ' + park.props.length / n + ' props');
 }
 // (the land round the bay, far-land.fcm, and the bay's water out to its reach round the eye; --no-far-land: neither)
 if (scene.farLand && !${args.includes('--no-far-land')} && (await fetch(dir + scene.farLand.file, { method: 'HEAD' })).ok) {

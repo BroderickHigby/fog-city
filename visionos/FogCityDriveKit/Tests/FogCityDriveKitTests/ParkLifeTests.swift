@@ -5,7 +5,8 @@ import simd
 /// The groups of people doing things together on Marina Green and in Golden Gate Park (the web
 /// game's waterfront/park-life/index.js, run by the drive core: visionos/core/park-life.mjs;
 /// visionos/tests/park-life.spec-node.mjs holds the drive's parts to the game's own, part for part,
-/// along the whole drive). Here: the scene's figure shapes, and each group as the kit builds and
+/// along the whole drive, and their props prop for prop). Here: the scene's figure and prop
+/// shapes, the props drawn where the game's own props are, and each group as the kit builds and
 /// poses it against where the game's figures draw it (Fixtures/reference-park-life.json: the
 /// game's own instance matrices and colours on the shapes as the scene welds them, its shader's
 /// normals, the colours as the game shows them), and the drive telling the park through the loop.
@@ -17,6 +18,12 @@ final class ParkLifeTests: XCTestCase {
         var poses: [Double]
         /// [group, part, corner, x, y, z, nx, ny, nz, r, g, b (8-bit sRGB)].
         var corners: [[Double]]
+        struct Props: Decodable {
+            var poses: [Double]
+            /// [prop, corner, x, y, z, nx, ny, nz, r, g, b (8-bit sRGB; -1 where the finish holds the colour)].
+            var corners: [[Double]]
+        }
+        var props: Props
     }
 
     func reference() throws -> Reference {
@@ -37,10 +44,10 @@ final class ParkLifeTests: XCTestCase {
         XCTAssertEqual(scene.shapes, ["head", "hair0", "hair1", "hair2", "torso", "hips", "skirt", "limb", "ball", "shoe", "skate", "cone"])
         XCTAssertEqual(scene.hair, ["hair0", "hair1", "hair2"])
         XCTAssertEqual(scene.part, 12)
-        // (figures.js: the figure finish roughness .82, the hair's .6, neither metal)
-        XCTAssertEqual(file.header.materials.map(\.name), ["park-figure", "park-hair"])
-        XCTAssertEqual(file.header.materials.map { $0.roughness ?? 1 }, [0.82, 0.6])
-        XCTAssertEqual(file.header.materials.map { $0.metallic ?? 0 }, [0, 0])
+        // (figures.js: the figure finish roughness .82, the hair's .6, neither metal; then the props' finishes)
+        XCTAssertEqual(file.header.materials.map(\.name), ["park-figure", "park-hair", "park-prop", "park-prop-glow", "park-bubble", "park-board", "park-string"])
+        XCTAssertEqual(file.header.materials.prefix(2).map { $0.roughness ?? 1 }, [0.82, 0.6])
+        XCTAssertEqual(file.header.materials.prefix(2).map { $0.metallic ?? 0 }, [0, 0])
         XCTAssertEqual(figures.shapes.map(\.name), scene.shapes)
         for shape in figures.shapes {
             let listed = try XCTUnwrap(scene.nodes[shape.name])
@@ -122,6 +129,125 @@ final class ParkLifeTests: XCTestCase {
         XCTAssertTrue(untouched.allSatisfy { $0.position == SIMD3(repeating: 9) })
     }
 
+    func props() throws -> (SceneManifest.ParkLife.Props, ParkPropShapes, FCMeshFile) {
+        let (scene, _, file) = try shapes()
+        let props = try XCTUnwrap(scene.props, "the scene has no park props: run node visionos/tools/export-scene.mjs")
+        return (props, try ParkPropShapes(file: file, scene: props), file)
+    }
+
+    func testTheScenesPropsAreTheGamesShapesInItsFinishes() throws {
+        let (scene, shapes, file) = try props()
+        XCTAssertEqual(scene.source, "waterfront/park-life/props.js")
+        XCTAssertEqual(scene.part, 14)
+        XCTAssertEqual(scene.kinds.count, 38)
+        XCTAssertEqual(Array(scene.kinds.suffix(3)), ["bubble", "board", "string"])
+        XCTAssertEqual(shapes.shapes.map(\.name), scene.kinds)
+        let first = scene.firstMaterial, materials = file.header.materials
+        XCTAssertEqual(first, 2)
+        // (props.js: its `mat` rough .7, metal .05, both sides; the headphones' glow drawn as it is)
+        XCTAssertEqual(materials[first].roughness ?? 0, 0.7, accuracy: 1e-6)
+        XCTAssertEqual(materials[first].metallic ?? 0, 0.05, accuracy: 1e-6)
+        XCTAssertEqual(materials[first].doubleSided, true)
+        XCTAssertEqual(materials[first + 1].unlit, true)
+        // (the bubbles' film at its mean opacity over a sphere: .03 + .62 x 2 / (3.2 x 4.2); the chart on its board)
+        XCTAssertEqual(materials[first + 2].alpha, "blend")
+        XCTAssertEqual(Double(materials[first + 2].base[3]), 0.03 + 0.62 * 2 / (3.2 * 4.2), accuracy: 1e-4)
+        XCTAssertEqual(materials[first + 2].depthWrite, false)
+        XCTAssertEqual(materials[first + 3].baseTex, 0)
+        XCTAssertEqual(file.header.images.first?.name, "park-chart")
+        XCTAssertEqual(materials[first + 4].unlit, true)
+        for shape in shapes.shapes {
+            let listed = try XCTUnwrap(scene.nodes[shape.name])
+            XCTAssertEqual(shape.finish.rawValue, listed.material, shape.name)
+            XCTAssertEqual(shape.positions.count, listed.vertices, shape.name)
+            XCTAssertEqual(shape.indices.count, listed.triangles * 3, shape.name)
+            XCTAssertTrue(shape.indices.allSatisfy { Int($0) < shape.positions.count }, shape.name)
+            switch shape.finish {
+            case .prop, .glow: XCTAssertEqual(shape.colours?.count, shape.positions.count, shape.name)
+            case .board: XCTAssertEqual(shape.uvs?.count, shape.positions.count)
+            case .bubble, .string: XCTAssertNil(shape.colours)
+            }
+        }
+        let byName = Dictionary(uniqueKeysWithValues: shapes.shapes.map { ($0.name, $0) })
+        XCTAssertEqual(byName["headphones"]?.finish, .glow)
+        XCTAssertEqual(byName["blanket"]?.tints.count, 4)
+        XCTAssertEqual(byName["bike"]?.tints.count, 6)
+        XCTAssertEqual(byName["cup"]?.tints, [SIMD3<Float>(1, 1, 1)])
+    }
+
+    func testThePropsAreDrawnWhereTheGamesAre() throws {
+        let ref = try reference()
+        let (scene, shapes, _) = try props()
+        XCTAssertEqual(ref.info.props, scene.kinds)
+        XCTAssertEqual(ref.info.prop, scene.part)
+        let palette = ParkPropPalette(shapes: shapes)
+        XCTAssertEqual(palette.palette.count, palette.side * palette.side)
+        let n = ref.props.poses.count / scene.part
+        XCTAssertGreaterThan(n, 20)
+        // (each prop's first corner: the props before it, in order)
+        var firsts: [Int] = [], at = 0
+        for i in 0..<n { firsts.append(at); at += shapes.shapes[Int(ref.props.poses[i * scene.part])].positions.count }
+        let origin = SIMD3(ref.props.poses[11], ref.props.poses[12], ref.props.poses[13])
+        var vertices = [ParkVertex](repeating: ParkVertex(position: .zero, normal: .zero), count: at)
+        var uvs = [SIMD2<Float>](repeating: .zero, count: at)
+        var indices = [UInt32](repeating: 0, count: 400_000)
+        let drawn = ref.props.poses.withUnsafeBufferPointer { poses in
+            vertices.withUnsafeMutableBufferPointer { v in uvs.withUnsafeMutableBufferPointer { u in indices.withUnsafeMutableBufferPointer { i in
+                ParkPropMesh.pose(poses, propSize: scene.part, origin: origin, shapes: shapes, palette: palette, vertices: v, uvs: u, indices: i)
+            } } }
+        }
+        XCTAssertEqual(drawn.props, n)
+        XCTAssertEqual(drawn.vertices, at)
+        let total = drawn.indices.reduce(0, +)
+        XCTAssertEqual(total, (0..<n).reduce(0) { $0 + shapes.shapes[Int(ref.props.poses[$1 * scene.part])].indices.count })
+        XCTAssertTrue(indices.prefix(total).allSatisfy { Int($0) < at })
+        if let bounds = drawn.bounds { XCTAssertLessThan(simd_length(bounds.high - bounds.low), 600, "the props of the live groups") }
+        XCTAssertGreaterThan(ref.props.corners.count, 40)
+        for corner in ref.props.corners {
+            let i = Int(corner[0]), v = Int(corner[1])
+            let vertex = vertices[firsts[i] + v]
+            let world = SIMD3<Double>(vertex.position) + origin
+            let kind = shapes.shapes[Int(ref.props.poses[i * scene.part])].name
+            for k in 0..<3 {
+                XCTAssertEqual(world[k], corner[2 + k], accuracy: 2e-3, "\(kind) \(i) corner \(v)")
+                XCTAssertEqual(Double(vertex.normal[k]), corner[5 + k], accuracy: 2e-3, "\(kind) \(i) corner \(v) normal")
+            }
+            guard corner[8] >= 0 else { continue }
+            let uv = uvs[firsts[i] + v]
+            let slot = Int(uv.x * Float(palette.side)) + Int((1 - uv.y) * Float(palette.side)) * palette.side
+            for k in 0..<3 { XCTAssertEqual(Double(palette.palette[slot][k]), corner[8 + k], accuracy: 1, "\(kind) \(i) corner \(v) colour") }
+        }
+    }
+
+    func testOnlyThePropsThatFitAreDrawn() throws {
+        let ref = try reference()
+        let (scene, shapes, _) = try props()
+        let palette = ParkPropPalette(shapes: shapes)
+        let firstKind = shapes.shapes[Int(ref.props.poses[0])]
+        // (room for the first prop alone)
+        var vertices = [ParkVertex](repeating: ParkVertex(position: .zero, normal: .zero), count: firstKind.positions.count)
+        var uvs = [SIMD2<Float>](repeating: .zero, count: firstKind.positions.count)
+        var indices = [UInt32](repeating: 0, count: firstKind.indices.count)
+        let drawn = ref.props.poses.withUnsafeBufferPointer { poses in
+            vertices.withUnsafeMutableBufferPointer { v in uvs.withUnsafeMutableBufferPointer { u in indices.withUnsafeMutableBufferPointer { i in
+                ParkPropMesh.pose(poses, propSize: scene.part, origin: .zero, shapes: shapes, palette: palette, vertices: v, uvs: u, indices: i)
+            } } }
+        }
+        XCTAssertGreaterThanOrEqual(drawn.props, 1)
+        XCTAssertLessThan(drawn.props, ref.props.poses.count / scene.part)
+        XCTAssertLessThanOrEqual(drawn.vertices, vertices.count)
+        XCTAssertLessThanOrEqual(drawn.indices.reduce(0, +), indices.count)
+        // (a kind the scene does not know is left out)
+        let unknown: [Double] = [99, 0] + [Double](repeating: 1, count: 12)
+        let none = unknown.withUnsafeBufferPointer { poses in
+            vertices.withUnsafeMutableBufferPointer { v in uvs.withUnsafeMutableBufferPointer { u in indices.withUnsafeMutableBufferPointer { i in
+                ParkPropMesh.pose(poses, propSize: scene.part, origin: .zero, shapes: shapes, palette: palette, vertices: v, uvs: u, indices: i)
+            } } }
+        }
+        XCTAssertEqual(none.props, 0)
+        XCTAssertNil(none.bounds)
+    }
+
     func testTheGamesColoursAsAPicture() {
         // (three's convertLinearToSRGB, eight bits)
         XCTAssertEqual(ParkGroupMesh.srgb8(SIMD3(0, 1, 2)), SIMD3(0, 255, 255))
@@ -137,6 +263,9 @@ final class ParkLifeTests: XCTestCase {
         XCTAssertEqual(info.part, 12)
         XCTAssertTrue(info.groups.isEmpty)
         XCTAssertTrue(core.parkLifePoses().isEmpty)
+        XCTAssertEqual(info.props?.count, 38)
+        XCTAssertEqual(info.prop, 14)
+        XCTAssertTrue(core.parkPropPoses().isEmpty)
         let loop = DriveLoop(core: core, slice: try SliceData.load(Paths.slice), eye: SIMD3(-0.37, 1.155, 0.855), plan: .cruise)
         XCTAssertEqual(loop.standing().parkLife?.groups.count, 0)
         var reads = 0
@@ -144,6 +273,7 @@ final class ParkLifeTests: XCTestCase {
             let out = loop.update(dt: 1.0 / 90, inputs: DriveLoop.Inputs())
             XCTAssertEqual(out.parkLife?.groups.count, 0)
             XCTAssertTrue(out.parkPoses.isEmpty)
+            XCTAssertTrue(out.parkProps.isEmpty)
             reads = out.parkRead
         }
         XCTAssertGreaterThan(reads, 1, "read again after the ticks")

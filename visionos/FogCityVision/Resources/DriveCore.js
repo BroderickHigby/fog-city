@@ -49589,6 +49589,353 @@ var FogCityDriveCore = (function(exports) {
 		}
 	};
 	/**
+	* A material for rendering line primitives.
+	*
+	* Materials define the appearance of renderable 3D objects.
+	*
+	* ```js
+	* const material = new THREE.LineBasicMaterial( { color: 0xffffff } );
+	* ```
+	*
+	* @augments Material
+	*/
+	var LineBasicMaterial = class extends Material {
+		/**
+		* Constructs a new line basic material.
+		*
+		* @param {Object} [parameters] - An object with one or more properties
+		* defining the material's appearance. Any property of the material
+		* (including any property from inherited materials) can be passed
+		* in here. Color values can be passed any type of value accepted
+		* by {@link Color#set}.
+		*/
+		constructor(parameters) {
+			super();
+			/**
+			* This flag can be used for type testing.
+			*
+			* @type {boolean}
+			* @readonly
+			* @default true
+			*/
+			this.isLineBasicMaterial = true;
+			this.type = "LineBasicMaterial";
+			/**
+			* Color of the material.
+			*
+			* @type {Color}
+			* @default (1,1,1)
+			*/
+			this.color = new Color(16777215);
+			/**
+			* Sets the color of the lines using data from a texture. The texture map
+			* color is modulated by the diffuse `color`.
+			*
+			* `map` represents color data, and the texture must be assigned a
+			* {@link Texture#colorSpace}. Most `map` textures set
+			* `texture.colorSpace = SRGBColorSpace`.
+			*
+			* @type {?Texture}
+			* @default null
+			*/
+			this.map = null;
+			/**
+			* Controls line thickness or lines.
+			*
+			* Can only be used with {@link SVGRenderer}. WebGL and WebGPU
+			* ignore this setting and always render line primitives with a
+			* width of one pixel.
+			*
+			* @type {number}
+			* @default 1
+			*/
+			this.linewidth = 1;
+			/**
+			* Defines appearance of line ends.
+			*
+			* Can only be used with {@link SVGRenderer}.
+			*
+			* @type {('butt'|'round'|'square')}
+			* @default 'round'
+			*/
+			this.linecap = "round";
+			/**
+			* Defines appearance of line joints.
+			*
+			* Can only be used with {@link SVGRenderer}.
+			*
+			* @type {('round'|'bevel'|'miter')}
+			* @default 'round'
+			*/
+			this.linejoin = "round";
+			/**
+			* Whether the material is affected by fog or not.
+			*
+			* @type {boolean}
+			* @default true
+			*/
+			this.fog = true;
+			this.setValues(parameters);
+		}
+		copy(source) {
+			super.copy(source);
+			this.color.copy(source.color);
+			this.map = source.map;
+			this.linewidth = source.linewidth;
+			this.linecap = source.linecap;
+			this.linejoin = source.linejoin;
+			this.fog = source.fog;
+			return this;
+		}
+	};
+	var _vStart = /*@__PURE__*/ new Vector3();
+	var _vEnd = /*@__PURE__*/ new Vector3();
+	var _inverseMatrix$1 = /*@__PURE__*/ new Matrix4();
+	var _ray$1 = /*@__PURE__*/ new Ray();
+	var _sphere$1 = /*@__PURE__*/ new Sphere();
+	var _intersectPointOnRay = /*@__PURE__*/ new Vector3();
+	var _intersectPointOnSegment = /*@__PURE__*/ new Vector3();
+	/**
+	* A continuous line. The line are rendered by connecting consecutive
+	* vertices with straight lines.
+	*
+	* ```js
+	* const material = new THREE.LineBasicMaterial( { color: 0x0000ff } );
+	*
+	* const points = [];
+	* points.push( new THREE.Vector3( - 10, 0, 0 ) );
+	* points.push( new THREE.Vector3( 0, 10, 0 ) );
+	* points.push( new THREE.Vector3( 10, 0, 0 ) );
+	*
+	* const geometry = new THREE.BufferGeometry().setFromPoints( points );
+	*
+	* const line = new THREE.Line( geometry, material );
+	* scene.add( line );
+	* ```
+	*
+	* @augments Object3D
+	*/
+	var Line = class extends Object3D {
+		/**
+		* Constructs a new line.
+		*
+		* @param {BufferGeometry} [geometry] - The line geometry.
+		* @param {Material|Array<Material>} [material] - The line material.
+		*/
+		constructor(geometry = new BufferGeometry(), material = new LineBasicMaterial()) {
+			super();
+			/**
+			* This flag can be used for type testing.
+			*
+			* @type {boolean}
+			* @readonly
+			* @default true
+			*/
+			this.isLine = true;
+			this.type = "Line";
+			/**
+			* The line geometry.
+			*
+			* @type {BufferGeometry}
+			*/
+			this.geometry = geometry;
+			/**
+			* The line material.
+			*
+			* @type {Material|Array<Material>}
+			* @default LineBasicMaterial
+			*/
+			this.material = material;
+			/**
+			* A dictionary representing the morph targets in the geometry. The key is the
+			* morph targets name, the value its attribute index. This member is `undefined`
+			* by default and only set when morph targets are detected in the geometry.
+			*
+			* @type {Object<string,number>|undefined}
+			* @default undefined
+			*/
+			this.morphTargetDictionary = void 0;
+			/**
+			* An array of weights typically in the range `[0,1]` that specify how much of the morph
+			* is applied. This member is `undefined` by default and only set when morph targets are
+			* detected in the geometry.
+			*
+			* @type {Array<number>|undefined}
+			* @default undefined
+			*/
+			this.morphTargetInfluences = void 0;
+			this.updateMorphTargets();
+		}
+		copy(source, recursive) {
+			super.copy(source, recursive);
+			this.material = Array.isArray(source.material) ? source.material.slice() : source.material;
+			this.geometry = source.geometry;
+			return this;
+		}
+		/**
+		* Computes an array of distance values which are necessary for rendering dashed lines.
+		* For each vertex in the geometry, the method calculates the cumulative length from the
+		* current point to the very beginning of the line.
+		*
+		* @return {Line} A reference to this line.
+		*/
+		computeLineDistances() {
+			const geometry = this.geometry;
+			if (geometry.index === null) {
+				const positionAttribute = geometry.attributes.position;
+				const lineDistances = [0];
+				for (let i = 1, l = positionAttribute.count; i < l; i++) {
+					_vStart.fromBufferAttribute(positionAttribute, i - 1);
+					_vEnd.fromBufferAttribute(positionAttribute, i);
+					lineDistances[i] = lineDistances[i - 1];
+					lineDistances[i] += _vStart.distanceTo(_vEnd);
+				}
+				geometry.setAttribute("lineDistance", new Float32BufferAttribute(lineDistances, 1));
+			} else warn("Line.computeLineDistances(): Computation only possible with non-indexed BufferGeometry.");
+			return this;
+		}
+		/**
+		* Returns `true` if this line intersects the given frustum.
+		*
+		* @param {Frustum|FrustumArray} frustum - The frustum to test.
+		* @return {boolean} Whether this line intersects the given frustum or not.
+		*/
+		intersectsFrustum(frustum) {
+			return frustum.intersectsObject(this);
+		}
+		/**
+		* Computes intersection points between a casted ray and this line.
+		*
+		* @param {Raycaster} raycaster - The raycaster.
+		* @param {Array<Object>} intersects - The target array that holds the intersection points.
+		*/
+		raycast(raycaster, intersects) {
+			const geometry = this.geometry;
+			const matrixWorld = this.matrixWorld;
+			const threshold = raycaster.params.Line.threshold;
+			const drawRange = geometry.drawRange;
+			if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
+			_sphere$1.copy(geometry.boundingSphere);
+			_sphere$1.applyMatrix4(matrixWorld);
+			_sphere$1.radius += threshold;
+			if (raycaster.ray.intersectsSphere(_sphere$1) === false) return;
+			_inverseMatrix$1.copy(matrixWorld).invert();
+			_ray$1.copy(raycaster.ray).applyMatrix4(_inverseMatrix$1);
+			const localThreshold = threshold / ((this.scale.x + this.scale.y + this.scale.z) / 3);
+			const localThresholdSq = localThreshold * localThreshold;
+			const step = this.isLineSegments ? 2 : 1;
+			const index = geometry.index;
+			const positionAttribute = geometry.attributes.position;
+			if (index !== null) {
+				const start = Math.max(0, drawRange.start);
+				const end = Math.min(index.count, drawRange.start + drawRange.count);
+				for (let i = start, l = end - 1; i < l; i += step) {
+					const a = index.getX(i);
+					const b = index.getX(i + 1);
+					const intersect = checkIntersection(this, raycaster, _ray$1, localThresholdSq, a, b, i);
+					if (intersect) intersects.push(intersect);
+				}
+				if (this.isLineLoop) {
+					const a = index.getX(end - 1);
+					const b = index.getX(start);
+					const intersect = checkIntersection(this, raycaster, _ray$1, localThresholdSq, a, b, end - 1);
+					if (intersect) intersects.push(intersect);
+				}
+			} else {
+				const start = Math.max(0, drawRange.start);
+				const end = Math.min(positionAttribute.count, drawRange.start + drawRange.count);
+				for (let i = start, l = end - 1; i < l; i += step) {
+					const intersect = checkIntersection(this, raycaster, _ray$1, localThresholdSq, i, i + 1, i);
+					if (intersect) intersects.push(intersect);
+				}
+				if (this.isLineLoop) {
+					const intersect = checkIntersection(this, raycaster, _ray$1, localThresholdSq, end - 1, start, end - 1);
+					if (intersect) intersects.push(intersect);
+				}
+			}
+		}
+		/**
+		* Sets the values of {@link Line#morphTargetDictionary} and {@link Line#morphTargetInfluences}
+		* to make sure existing morph targets can influence this 3D object.
+		*/
+		updateMorphTargets() {
+			const morphAttributes = this.geometry.morphAttributes;
+			const keys = Object.keys(morphAttributes);
+			if (keys.length > 0) {
+				const morphAttribute = morphAttributes[keys[0]];
+				if (morphAttribute !== void 0) {
+					this.morphTargetInfluences = [];
+					this.morphTargetDictionary = {};
+					for (let m = 0, ml = morphAttribute.length; m < ml; m++) {
+						const name = morphAttribute[m].name || String(m);
+						this.morphTargetInfluences.push(0);
+						this.morphTargetDictionary[name] = m;
+					}
+				}
+			}
+		}
+	};
+	function checkIntersection(object, raycaster, ray, thresholdSq, a, b, i) {
+		const positionAttribute = object.geometry.attributes.position;
+		_vStart.fromBufferAttribute(positionAttribute, a);
+		_vEnd.fromBufferAttribute(positionAttribute, b);
+		if (ray.distanceSqToSegment(_vStart, _vEnd, _intersectPointOnRay, _intersectPointOnSegment) > thresholdSq) return;
+		_intersectPointOnRay.applyMatrix4(object.matrixWorld);
+		const distance = raycaster.ray.origin.distanceTo(_intersectPointOnRay);
+		if (distance < raycaster.near || distance > raycaster.far) return;
+		return {
+			distance,
+			point: _intersectPointOnSegment.clone().applyMatrix4(object.matrixWorld),
+			index: i,
+			face: null,
+			faceIndex: null,
+			barycoord: null,
+			object
+		};
+	}
+	var _start = /*@__PURE__*/ new Vector3();
+	var _end = /*@__PURE__*/ new Vector3();
+	/**
+	* A series of lines drawn between pairs of vertices.
+	*
+	* @augments Line
+	*/
+	var LineSegments = class extends Line {
+		/**
+		* Constructs a new line segments.
+		*
+		* @param {BufferGeometry} [geometry] - The line geometry.
+		* @param {Material|Array<Material>} [material] - The line material.
+		*/
+		constructor(geometry, material) {
+			super(geometry, material);
+			/**
+			* This flag can be used for type testing.
+			*
+			* @type {boolean}
+			* @readonly
+			* @default true
+			*/
+			this.isLineSegments = true;
+			this.type = "LineSegments";
+		}
+		computeLineDistances() {
+			const geometry = this.geometry;
+			if (geometry.index === null) {
+				const positionAttribute = geometry.attributes.position;
+				const lineDistances = [];
+				for (let i = 0, l = positionAttribute.count; i < l; i += 2) {
+					_start.fromBufferAttribute(positionAttribute, i);
+					_end.fromBufferAttribute(positionAttribute, i + 1);
+					lineDistances[i] = i === 0 ? 0 : lineDistances[i - 1];
+					lineDistances[i + 1] = lineDistances[i] + _start.distanceTo(_end);
+				}
+				geometry.setAttribute("lineDistance", new Float32BufferAttribute(lineDistances, 1));
+			} else warn("LineSegments.computeLineDistances(): Computation only possible with non-indexed BufferGeometry.");
+			return this;
+		}
+	};
+	/**
 	* A material for rendering point primitives.
 	*
 	* Materials define the appearance of renderable 3D objects.
@@ -50558,6 +50905,145 @@ var FogCityDriveCore = (function(exports) {
 		}
 	};
 	/**
+	* Creates meshes with axial symmetry like vases. The lathe rotates around the Y axis.
+	*
+	* ```js
+	* const points = [];
+	* for ( let i = 0; i < 10; i ++ ) {
+	* 	points.push( new THREE.Vector2( Math.sin( i * 0.2 ) * 10 + 5, ( i - 5 ) * 2 ) );
+	* }
+	* const geometry = new THREE.LatheGeometry( points );
+	* const material = new THREE.MeshBasicMaterial( { color: 0xffff00 } );
+	* const lathe = new THREE.Mesh( geometry, material );
+	* scene.add( lathe );
+	* ```
+	*
+	* @augments BufferGeometry
+	* @demo scenes/geometry-browser.html#LatheGeometry
+	*/
+	var LatheGeometry = class LatheGeometry extends BufferGeometry {
+		/**
+		* Constructs a new lathe geometry.
+		*
+		* @param {Array<Vector2|Vector3>} [points] - An array of points in 2D space. The x-coordinate of each point
+		* must be greater than zero.
+		* @param {number} [segments=12] - The number of circumference segments to generate.
+		* @param {number} [phiStart=0] - The starting angle in radians.
+		* @param {number} [phiLength=Math.PI*2] - The radian (0 to 2PI) range of the lathed section 2PI is a
+		* closed lathe, less than 2PI is a portion.
+		*/
+		constructor(points = [
+			new Vector2(0, -.5),
+			new Vector2(.5, 0),
+			new Vector2(0, .5)
+		], segments = 12, phiStart = 0, phiLength = Math.PI * 2) {
+			super();
+			this.type = "LatheGeometry";
+			/**
+			* Holds the constructor parameters that have been
+			* used to generate the geometry. Any modification
+			* after instantiation does not change the geometry.
+			*
+			* @type {Object}
+			*/
+			this.parameters = {
+				points,
+				segments,
+				phiStart,
+				phiLength
+			};
+			segments = Math.floor(segments);
+			phiLength = clamp$8(phiLength, 0, Math.PI * 2);
+			const indices = [];
+			const vertices = [];
+			const uvs = [];
+			const initNormals = [];
+			const normals = [];
+			const inverseSegments = 1 / segments;
+			const vertex = new Vector3();
+			const uv = new Vector2();
+			const normal = new Vector3();
+			const curNormal = new Vector3();
+			const prevNormal = new Vector3();
+			let dx = 0;
+			let dy = 0;
+			for (let j = 0; j <= points.length - 1; j++) switch (j) {
+				case 0:
+					dx = points[j + 1].x - points[j].x;
+					dy = points[j + 1].y - points[j].y;
+					normal.x = dy * 1;
+					normal.y = -dx;
+					normal.z = dy * 0;
+					prevNormal.copy(normal);
+					normal.normalize();
+					initNormals.push(normal.x, normal.y, normal.z);
+					break;
+				case points.length - 1:
+					initNormals.push(prevNormal.x, prevNormal.y, prevNormal.z);
+					break;
+				default:
+					dx = points[j + 1].x - points[j].x;
+					dy = points[j + 1].y - points[j].y;
+					normal.x = dy * 1;
+					normal.y = -dx;
+					normal.z = dy * 0;
+					curNormal.copy(normal);
+					normal.x += prevNormal.x;
+					normal.y += prevNormal.y;
+					normal.z += prevNormal.z;
+					normal.normalize();
+					initNormals.push(normal.x, normal.y, normal.z);
+					prevNormal.copy(curNormal);
+			}
+			for (let i = 0; i <= segments; i++) {
+				const phi = phiStart + i * inverseSegments * phiLength;
+				const sin = Math.sin(phi);
+				const cos = Math.cos(phi);
+				for (let j = 0; j <= points.length - 1; j++) {
+					vertex.x = points[j].x * sin;
+					vertex.y = points[j].y;
+					vertex.z = points[j].x * cos;
+					vertices.push(vertex.x, vertex.y, vertex.z);
+					uv.x = i / segments;
+					uv.y = j / (points.length - 1);
+					uvs.push(uv.x, uv.y);
+					const x = initNormals[3 * j + 0] * sin;
+					const y = initNormals[3 * j + 1];
+					const z = initNormals[3 * j + 0] * cos;
+					normals.push(x, y, z);
+				}
+			}
+			for (let i = 0; i < segments; i++) for (let j = 0; j < points.length - 1; j++) {
+				const base = j + i * points.length;
+				const a = base;
+				const b = base + points.length;
+				const c = base + points.length + 1;
+				const d = base + 1;
+				indices.push(a, b, d);
+				indices.push(c, d, b);
+			}
+			this.setIndex(indices);
+			this.setAttribute("position", new Float32BufferAttribute(vertices, 3));
+			this.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
+			this.setAttribute("normal", new Float32BufferAttribute(normals, 3));
+		}
+		copy(source) {
+			super.copy(source);
+			this.parameters = Object.assign({}, source.parameters);
+			return this;
+		}
+		/**
+		* Factory method for creating an instance of this class from the given
+		* JSON object.
+		*
+		* @param {Object} data - A JSON object representing the serialized geometry.
+		* @return {LatheGeometry} A new instance.
+		*/
+		static fromJSON(data) {
+			return new LatheGeometry(data.points, data.segments, data.phiStart, data.phiLength);
+		}
+	};
+	/**
 	* A geometry class for representing a plane.
 	*
 	* ```js
@@ -50751,6 +51237,104 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		static fromJSON(data) {
 			return new SphereGeometry(data.radius, data.widthSegments, data.heightSegments, data.phiStart, data.phiLength, data.thetaStart, data.thetaLength);
+		}
+	};
+	/**
+	* A geometry class for representing an torus.
+	*
+	* ```js
+	* const geometry = new THREE.TorusGeometry( 10, 3, 16, 100 );
+	* const material = new THREE.MeshBasicMaterial( { color: 0xffff00 } );
+	* const torus = new THREE.Mesh( geometry, material );
+	* scene.add( torus );
+	* ```
+	*
+	* @augments BufferGeometry
+	* @demo scenes/geometry-browser.html#TorusGeometry
+	*/
+	var TorusGeometry = class TorusGeometry extends BufferGeometry {
+		/**
+		* Constructs a new torus geometry.
+		*
+		* @param {number} [radius=1] - Radius of the torus, from the center of the torus to the center of the tube.
+		* @param {number} [tube=0.4] - Radius of the tube. Must be smaller than `radius`.
+		* @param {number} [radialSegments=12] - The number of radial segments.
+		* @param {number} [tubularSegments=48] - The number of tubular segments.
+		* @param {number} [arc=Math.PI*2] - Central angle in radians.
+		* @param {number} [thetaStart=0] - Start of the tubular sweep in radians.
+		* @param {number} [thetaLength=Math.PI*2] - Length of the tubular sweep in radians.
+		*/
+		constructor(radius = 1, tube = .4, radialSegments = 12, tubularSegments = 48, arc = Math.PI * 2, thetaStart = 0, thetaLength = Math.PI * 2) {
+			super();
+			this.type = "TorusGeometry";
+			/**
+			* Holds the constructor parameters that have been
+			* used to generate the geometry. Any modification
+			* after instantiation does not change the geometry.
+			*
+			* @type {Object}
+			*/
+			this.parameters = {
+				radius,
+				tube,
+				radialSegments,
+				tubularSegments,
+				arc,
+				thetaStart,
+				thetaLength
+			};
+			radialSegments = Math.floor(radialSegments);
+			tubularSegments = Math.floor(tubularSegments);
+			const indices = [];
+			const vertices = [];
+			const normals = [];
+			const uvs = [];
+			const center = new Vector3();
+			const vertex = new Vector3();
+			const normal = new Vector3();
+			for (let j = 0; j <= radialSegments; j++) {
+				const v = thetaStart + j / radialSegments * thetaLength;
+				for (let i = 0; i <= tubularSegments; i++) {
+					const u = i / tubularSegments * arc;
+					vertex.x = (radius + tube * Math.cos(v)) * Math.cos(u);
+					vertex.y = (radius + tube * Math.cos(v)) * Math.sin(u);
+					vertex.z = tube * Math.sin(v);
+					vertices.push(vertex.x, vertex.y, vertex.z);
+					center.x = radius * Math.cos(u);
+					center.y = radius * Math.sin(u);
+					normal.subVectors(vertex, center).normalize();
+					normals.push(normal.x, normal.y, normal.z);
+					uvs.push(i / tubularSegments);
+					uvs.push(j / radialSegments);
+				}
+			}
+			for (let j = 1; j <= radialSegments; j++) for (let i = 1; i <= tubularSegments; i++) {
+				const a = (tubularSegments + 1) * j + i - 1;
+				const b = (tubularSegments + 1) * (j - 1) + i - 1;
+				const c = (tubularSegments + 1) * (j - 1) + i;
+				const d = (tubularSegments + 1) * j + i;
+				indices.push(a, b, d);
+				indices.push(b, c, d);
+			}
+			this.setIndex(indices);
+			this.setAttribute("position", new Float32BufferAttribute(vertices, 3));
+			this.setAttribute("normal", new Float32BufferAttribute(normals, 3));
+			this.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
+		}
+		copy(source) {
+			super.copy(source);
+			this.parameters = Object.assign({}, source.parameters);
+			return this;
+		}
+		/**
+		* Factory method for creating an instance of this class from the given
+		* JSON object.
+		*
+		* @param {Object} data - A JSON object representing the serialized geometry.
+		* @return {TorusGeometry} A new instance.
+		*/
+		static fromJSON(data) {
+			return new TorusGeometry(data.radius, data.tube, data.radialSegments, data.tubularSegments, data.arc, data.thetaStart, data.thetaLength);
 		}
 	};
 	/**
@@ -85803,7 +86387,7 @@ var FogCityDriveCore = (function(exports) {
 		for (const k of Object.keys(g.attributes)) if (k !== "position" && k !== "normal" && k !== "color") g.deleteAttribute(k);
 		return g;
 	};
-	var merge = (parts) => {
+	var merge$1 = (parts) => {
 		const g = mergeGeometries(parts.map(clean));
 		g.computeBoundingSphere();
 		return g;
@@ -85839,7 +86423,7 @@ var FogCityDriveCore = (function(exports) {
 			.88,
 			.86
 		]);
-		return merge([
+		return merge$1([
 			skull,
 			eye(-.34),
 			eye(.34),
@@ -85866,7 +86450,7 @@ var FogCityDriveCore = (function(exports) {
 		const g = new BufferGeometry();
 		g.setAttribute("position", new Float32BufferAttribute(keep, 3));
 		g.computeVertexNormals();
-		return merge([tint(g, [
+		return merge$1([tint(g, [
 			1,
 			1,
 			1
@@ -86033,7 +86617,7 @@ var FogCityDriveCore = (function(exports) {
 			.12,
 			.14
 		]));
-		return merge(parts);
+		return merge$1(parts);
 	}
 	var SKIN = [
 		15845285,
@@ -86748,6 +87332,665 @@ var FogCityDriveCore = (function(exports) {
 		return prints[(h >>> 16) % prints.length];
 	}
 	//#endregion
+	//#region waterfront/park-life/headphones.js
+	var BAND_HEIGHT = .14;
+	var SHELL_EDGE = .126;
+	function figureHeadphones(out, m, at, X, Y, Z) {
+		const h = m.d.headR, k = m.d.H / 1.72;
+		const x = h * (m.look.print ? 1.68 : 1.19) / SHELL_EDGE;
+		const center = (i) => at[i] + h * (.02 * 1.04 * Y[i] + .049 * Z[i]);
+		out.set(X[0] * x, Y[0] * k, Z[0] * k, center(0), X[1] * x, Y[1] * k, Z[1] * k, center(1), X[2] * x, Y[2] * k, Z[2] * k, center(2), 0, 0, 0, 1);
+		return (m.look.print ? .216 : .131) / BAND_HEIGHT;
+	}
+	//#endregion
+	//#region waterfront/park-life/props.js
+	var col = (hex) => {
+		const c = new Color(hex);
+		return [
+			c.r,
+			c.g,
+			c.b
+		];
+	};
+	function paint(g, rgb) {
+		g = g.index ? g.toNonIndexed() : g;
+		for (const k of Object.keys(g.attributes)) if (k !== "position" && k !== "normal" && k !== "uv") g.deleteAttribute(k);
+		if (!g.getAttribute("uv")) g.setAttribute("uv", new Float32BufferAttribute(new Float32Array(g.getAttribute("position").count * 2), 2));
+		const n = g.getAttribute("position").count, c = new Float32Array(n * 3);
+		const f = typeof rgb === "function" ? rgb : () => rgb;
+		const p = g.getAttribute("position");
+		for (let i = 0; i < n; i++) {
+			const v = f(p.getX(i), p.getY(i), p.getZ(i), i);
+			c[i * 3] = v[0];
+			c[i * 3 + 1] = v[1];
+			c[i * 3 + 2] = v[2];
+		}
+		g.setAttribute("color", new BufferAttribute(c, 3));
+		return g;
+	}
+	var merge = (parts) => {
+		const g = mergeGeometries(parts);
+		g.computeBoundingSphere();
+		return g;
+	};
+	var box = (w, h, d, x, y, z, c) => paint(new BoxGeometry(w, h, d).translate(x, y, z), col(c));
+	var cyl = (r0, r1, h, x, y, z, c, seg = 12) => paint(new CylinderGeometry(r0, r1, h, seg).translate(x, y, z), col(c));
+	var WHITE = [
+		1,
+		1,
+		1
+	];
+	function djembe() {
+		const pts = [
+			[.001, 0],
+			[.12, 0],
+			[.1, .06],
+			[.075, .2],
+			[.08, .3],
+			[.15, .42],
+			[.165, .52],
+			[.16, .6],
+			[.001, .6]
+		].map(([r, y]) => new Vector2(r, y));
+		const wood = col(9064230), skin = col(15127464), rope = col(10103332);
+		return merge([paint(new LatheGeometry(pts, 16), (x, y) => y > .595 ? skin : y > .36 && y < .5 && Math.floor(y * 60) % 2 ? rope : wood)]);
+	}
+	function blanket() {
+		const parts = [], nx = 8, nz = 6, w = 2.2, d = 1.7;
+		for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++) parts.push(box(w / nx, .012, d / nz, -2.2 / 2 + (i + .5) * w / nx, .008, -1.7 / 2 + (k + .5) * d / nz, (i + k) % 2 ? 13120814 : 15920612));
+		return merge(parts);
+	}
+	function basket() {
+		return merge([
+			box(.42, .2, .28, 0, .1, 0, 10121792),
+			box(.44, .03, .3, 0, .21, 0, 8017200),
+			paint(new TorusGeometry(.15, .012, 6, 16, Math.PI).translate(0, .21, 0), col(8017200)),
+			box(.3, .02, .18, .02, .225, 0, 13120814)
+		]);
+	}
+	function plate() {
+		return merge([
+			cyl(.13, .11, .015, 0, .008, 0, 16777215, 16),
+			paint(new IcosahedronGeometry(.035, 0).translate(.03, .03, .02), col(14262330)),
+			paint(new IcosahedronGeometry(.03, 0).translate(-.04, .027, -.01), col(6986298)),
+			paint(new IcosahedronGeometry(.028, 0).translate(0, .027, -.05), col(13120814))
+		]);
+	}
+	function easelFrame() {
+		const leg = (x, z, rx) => paint(new BoxGeometry(.035, 1.75, .035).rotateX(rx).translate(x, .86, z), col(6965808));
+		const back = paint(new BoxGeometry(.9, .7, .012).translate(0, 1.2, -.006).rotateX(-.1), col(13616822));
+		return merge([
+			leg(-.38, -.08, -.1),
+			leg(.38, -.08, -.1),
+			leg(0, .32, .32),
+			box(.9, .04, .08, 0, .82, -.04, 6965808),
+			back
+		]);
+	}
+	function chartTexture() {
+		if (typeof document === "undefined") return null;
+		const c = document.createElement("canvas");
+		c.width = 256;
+		c.height = 200;
+		const x = c.getContext("2d");
+		x.fillStyle = "#fbfbf7";
+		x.fillRect(0, 0, 256, 200);
+		x.strokeStyle = "#333";
+		x.lineWidth = 4;
+		x.beginPath();
+		x.moveTo(30, 20);
+		x.lineTo(30, 175);
+		x.lineTo(240, 175);
+		x.stroke();
+		x.strokeStyle = "#2f9d4a";
+		x.lineWidth = 7;
+		x.beginPath();
+		x.moveTo(34, 168);
+		for (let i = 0; i <= 40; i++) {
+			const u = i / 40;
+			x.lineTo(34 + u * 196, 168 - 6 * u - 140 * Math.pow(u, 7));
+		}
+		x.stroke();
+		x.fillStyle = "#2f9d4a";
+		x.beginPath();
+		x.moveTo(226, 14);
+		x.lineTo(242, 36);
+		x.lineTo(212, 32);
+		x.fill();
+		x.fillStyle = "#c8352e";
+		x.font = "bold 30px sans-serif";
+		x.fillText("TAM $4T", 52, 60);
+		x.fillStyle = "#555";
+		x.font = "16px sans-serif";
+		x.fillText("Q1   Q2   Q3   Q4  ...", 40, 195);
+		const t = new CanvasTexture(c);
+		t.colorSpace = SRGBColorSpace;
+		t.anisotropy = 4;
+		return t;
+	}
+	function laptop() {
+		const screen = paint(new BoxGeometry(.33, .22, .012).translate(0, .11, 0).rotateX(-.35).translate(0, .012, .11), (x, y, z) => z < .1 && y > .03 ? col(10471423) : col(12172482));
+		return merge([box(.33, .018, .23, 0, .009, 0, 12172482), screen]);
+	}
+	function headphoneShells() {
+		const parts = [];
+		for (const side of [-1, 1]) {
+			const lathe = (profile, colour) => {
+				const shape = new LatheGeometry(profile.map(([x, r]) => new Vector2(r, x)), 20).rotateZ(-side * Math.PI / 2).scale(1, 1.12, 1);
+				parts.push(paint(shape, col(colour)));
+			};
+			lathe([
+				[.056, .021],
+				[.063, .037],
+				[.079, .044],
+				[.093, .044],
+				[.101, .04]
+			], 1644828);
+			lathe([
+				[.099, .038],
+				[.101, .043],
+				[.106, .043],
+				[.108, .042]
+			], 6842738);
+			lathe([
+				[.107, .042],
+				[.117, .041],
+				[.124, .037],
+				[SHELL_EDGE, .031],
+				[SHELL_EDGE, 0]
+			], 2434348);
+			parts.push(box(.016, .037, .022, .11 * side, .045, 0, 3553088));
+		}
+		return merge(parts);
+	}
+	function headphoneBand() {
+		return paint(new TorusGeometry(1, .068, 8, 24, Math.PI).scale(.11, BAND_HEIGHT - .028, .205).translate(0, .028, 0), col(2237226));
+	}
+	function headphones() {
+		const parts = [];
+		for (const side of [-1, 1]) {
+			const x = SHELL_EDGE * side;
+			parts.push(paint(new TorusGeometry(.033, .004, 6, 24).rotateY(Math.PI / 2).scale(1, 1.12, 1).translate(x, 0, 0), WHITE));
+			for (const slot of [
+				-1,
+				0,
+				1
+			]) parts.push(box(.002, slot ? .015 : .028, .004, x * 1.01, 0, slot * .009, 16777215));
+		}
+		return merge(parts);
+	}
+	function headset() {
+		return merge([
+			box(.19, .1, .11, 0, 0, -.09, 15790320),
+			box(.17, .07, .01, 0, 0, -.148, 1381653),
+			box(.02, .03, .22, -.1, .01, 0, 3355443),
+			box(.02, .03, .22, .1, .01, 0, 3355443)
+		]);
+	}
+	function kite() {
+		const g = new BufferGeometry();
+		g.setAttribute("position", new Float32BufferAttribute([
+			0,
+			.62,
+			0,
+			-.45,
+			.1,
+			0,
+			0,
+			-.55,
+			0,
+			0,
+			.62,
+			0,
+			0,
+			-.55,
+			0,
+			.45,
+			.1,
+			0
+		], 3));
+		g.computeVertexNormals();
+		return merge([
+			paint(g, (x) => x < -.01 ? col(14826299) : col(16041008)),
+			box(.012, 1.17, .012, 0, .035, .01, 5914656),
+			box(.9, .012, .012, 0, .1, .01, 5914656)
+		]);
+	}
+	function kiteTail() {
+		const parts = [box(.015, 2.6, .004, 0, 1.3, 0, 15920612)];
+		for (let i = 0; i < 5; i++) parts.push(box(.16, .05, .004, 0, .3 + i * .5, 0, [
+			14826299,
+			3108787,
+			16041008,
+			4168555,
+			15039137
+		][i]));
+		return merge(parts);
+	}
+	function wand() {
+		return merge([
+			box(.02, .62, .02, -.05, .31, 0, 8017200),
+			box(.02, .62, .02, .05, .31, 0, 8017200),
+			paint(new TorusGeometry(.22, .008, 5, 20).rotateY(Math.PI / 2).translate(0, .84, 0), col(14540253))
+		]);
+	}
+	function basketballGeo() {
+		return merge([paint(new IcosahedronGeometry(.12, 2), (x, y, z) => Math.abs(y) < .008 || Math.abs(x) < .008 || Math.abs(Math.hypot(x, y) - .085) < .006 ? col(2759184) : col(14181406))]);
+	}
+	function stroller() {
+		const fab = WHITE, tube = 2763306;
+		const wheel = (x, y, z, r) => paint(new TorusGeometry(r, .025, 6, 16).rotateY(Math.PI / 2).translate(x, y, z), col(1710618));
+		const hub = (x, y, z) => cyl(.03, .03, .06, 0, 0, 0, 8947848).rotateZ(Math.PI / 2).translate(x, y, z);
+		return merge([
+			paint(new BoxGeometry(.42, .42, .55).translate(0, .52, .05), fab),
+			paint(new CylinderGeometry(.24, .24, .44, 12, 1, true, -Math.PI / 2, Math.PI).rotateZ(Math.PI / 2).translate(0, .78, .18), fab),
+			paint(new IcosahedronGeometry(.085, 1).translate(0, .8, -.05), col(14724226)),
+			paint(new SphereGeometry(.09, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, .83, -.05), col(3832831)),
+			paint(new BoxGeometry(.5, .03, .03).translate(0, 1.02, .62), col(tube)),
+			paint(new BoxGeometry(.025, .025, 1.25).rotateX(.62).translate(-.22, .62, .18), col(tube)),
+			paint(new BoxGeometry(.025, .025, 1.25).rotateX(.62).translate(.22, .62, .18), col(tube)),
+			paint(new BoxGeometry(.025, .025, .55).rotateX(-.5).translate(0, .32, -.3), col(tube)),
+			wheel(-.27, .25, .32, .25),
+			wheel(.27, .25, .32, .25),
+			wheel(0, .19, -.55, .19),
+			hub(-.27, .25, .32),
+			hub(.27, .25, .32)
+		]);
+	}
+	function guitar() {
+		const wood = 11825978, dark = 3810326;
+		const bodyShape = (r, x, y) => paint(new CylinderGeometry(r, r, .1, 18).rotateX(Math.PI / 2).translate(x, y, 0), col(wood));
+		const hole = paint(new CylinderGeometry(.045, .045, .004, 14).rotateX(Math.PI / 2).translate(-.06, .02, -.052), col(1182728));
+		const neck = paint(new BoxGeometry(.5, .05, .03).translate(-.4, .06, -.02).rotateZ(.32), col(dark));
+		const head = paint(new BoxGeometry(.12, .07, .03).translate(-.7, .07, -.02).rotateZ(.32), col(dark));
+		const strap = paint(new BoxGeometry(.03, .62, .012).rotateZ(-.6).translate(.05, .3, .07), col(2763306));
+		return merge([
+			bodyShape(.17, .06, -.02),
+			bodyShape(.13, -.14, .03),
+			hole,
+			neck,
+			head,
+			strap
+		]);
+	}
+	function sax() {
+		const brass = 13805130;
+		return merge([
+			paint(new CylinderGeometry(.035, .05, .55, 10).translate(0, 0, 0).rotateX(.18), col(brass)),
+			paint(new CylinderGeometry(.085, .05, .16, 12).rotateX(-1.2).translate(0, -.3, -.12), col(brass)),
+			paint(new CylinderGeometry(.014, .02, .2, 8).rotateX(-.9).translate(0, .33, -.05), col(brass))
+		]);
+	}
+	function micStand() {
+		return merge([
+			cyl(.16, .18, .02, 0, .01, 0, 1710618, 14),
+			cyl(.012, .012, 1.5, 0, .76, 0, 2236962, 6),
+			paint(new CylinderGeometry(.008, .008, .28, 6).rotateX(-1.1).translate(0, 1.56, .11), col(2236962)),
+			paint(new IcosahedronGeometry(.035, 1).scale(1, 1.4, 1).translate(0, 1.62, .22), col(5592405))
+		]);
+	}
+	function drumKit() {
+		const shell = 11542570, chrome = 13224393, head = 15921386;
+		const drum = (r, h, x, y, z, rx = 0) => [paint(new CylinderGeometry(r, r, h, 16).rotateX(rx).translate(x, y, z), col(shell)), paint(new CylinderGeometry(r * .98, r * .98, .006, 16).rotateX(rx).translate(x, y + (rx ? 0 : h / 2), z), col(head))];
+		const cymbal = (x, y, z) => [paint(new CylinderGeometry(.2, .2, .006, 16).translate(x, y, z), col(14201418)), cyl(.008, .008, y, x, y / 2, z, chrome, 5)];
+		return merge([
+			paint(new CylinderGeometry(.28, .28, .42, 18).rotateX(Math.PI / 2).translate(0, .3, -.35), col(shell)),
+			paint(new CylinderGeometry(.27, .27, .01, 18).rotateX(Math.PI / 2).translate(0, .3, -.57), col(head)),
+			...drum(.18, .14, -.28, .62, -.05),
+			...drum(.14, .18, -.12, .78, -.3),
+			...drum(.15, .18, .14, .78, -.3),
+			...drum(.2, .36, .42, .42, 0),
+			cyl(.006, .006, .62, -.28, .31, -.05, chrome, 5),
+			...cymbal(-.5, 1.15, -.25),
+			...cymbal(.45, 1.2, -.38),
+			...cymbal(-.45, .85, .05)
+		]);
+	}
+	var amp = () => merge([
+		box(.6, .5, .3, 0, .25, 0, 1842204),
+		box(.52, .34, .01, 0, .22, -.152, 3815994),
+		box(.56, .06, .01, 0, .44, -.152, 13154442)
+	]);
+	var bottle = () => merge([
+		cyl(.035, .035, .2, 0, .1, 0, 3103274, 10),
+		cyl(.012, .03, .08, 0, .24, 0, 3103274, 8),
+		cyl(.036, .036, .07, 0, .11, 0, 15722191, 10)
+	]);
+	var sandwich = () => merge([
+		box(.12, .022, .08, 0, 0, 0, 14463082),
+		box(.125, .014, .085, 0, .018, 0, 6987834),
+		box(.12, .022, .08, 0, .034, 0, 14463082)
+	]);
+	function watermelon() {
+		return merge([paint(new CylinderGeometry(.16, .16, .05, 16, 1, false, 0, Math.PI).rotateX(Math.PI / 2).translate(0, 0, 0), (x, y) => Math.hypot(x, y) > .14 ? col(3045938) : col(15221322)).translate(0, .025, 0).rotateX(-Math.PI / 2).translate(0, .025, 0)]);
+	}
+	var bowl = () => merge([cyl(.13, .08, .07, 0, .035, 0, 16052198, 14), ...[
+		[.04, .02],
+		[-.05, .01],
+		[0, -.05],
+		[-.02, .05],
+		[.06, -.04]
+	].map(([x, z], i) => paint(new IcosahedronGeometry(.03, 0).translate(x, .08, z), col(i % 2 ? 14166074 : 15773738)))]);
+	var TWO_PI = Math.PI * 2;
+	var cameraBody = (y) => [
+		box(.13, .09, .07, 0, y, 0, 1710618),
+		paint(new CylinderGeometry(.034, .036, .09, 12).rotateX(Math.PI / 2).translate(0, y, -.075), col(2500134)),
+		box(.03, .02, .02, .04, y + .055, 0, 3355443)
+	];
+	var camera = () => merge(cameraBody(0));
+	function tripod() {
+		const leg = (a) => paint(new BoxGeometry(.018, 1.45, .018).translate(0, .72, 0).rotateZ(.16).rotateY(a), col(2763306));
+		return merge([
+			leg(0),
+			leg(TWO_PI / 3),
+			leg(2 * TWO_PI / 3),
+			...cameraBody(1.47)
+		]);
+	}
+	function bike() {
+		const tyre = 1447446;
+		const wheel = (z) => [
+			paint(new TorusGeometry(.33, .022, 6, 22).rotateY(Math.PI / 2).translate(0, .34, z), col(tyre)),
+			cyl(.004, .004, .64, 0, .34, z, 11184810, 4).rotateX(0),
+			cyl(.035, .035, .05, 0, 0, 0, 8947848, 8).rotateZ(Math.PI / 2).translate(0, .34, z)
+		];
+		const tube = (a, b, r = .018) => {
+			const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], l = Math.hypot(dx, dy, dz);
+			const g = new CylinderGeometry(r, r, l, 6);
+			g.translate(0, l / 2, 0);
+			const q = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), new Vector3(dx / l, dy / l, dz / l));
+			g.applyQuaternion(q);
+			g.translate(a[0], a[1], a[2]);
+			return paint(g, WHITE);
+		};
+		const hub = [
+			0,
+			.34,
+			.52
+		], crank = [
+			0,
+			.3,
+			0
+		], seat = [
+			0,
+			.86,
+			.12
+		], head = [
+			0,
+			.84,
+			-.42
+		], front = [
+			0,
+			.34,
+			-.52
+		];
+		return merge([
+			...wheel(.52),
+			...wheel(-.52),
+			tube(hub, crank),
+			tube(crank, seat),
+			tube(seat, hub),
+			tube(crank, head, .022),
+			tube(seat, head, .016),
+			tube(head, front, .016),
+			tube(head, [
+				0,
+				1,
+				-.4
+			], .014),
+			paint(new BoxGeometry(.5, .022, .022).translate(0, 1, -.4), col(2236962)),
+			paint(new BoxGeometry(.13, .04, .26).translate(0, .9, .14), col(1907997)),
+			paint(new BoxGeometry(.06, .012, .36).translate(0, .3, 0), col(3355443)),
+			paint(new BoxGeometry(.3, .2, .22).translate(0, .8, -.58), col(8018490))
+		]);
+	}
+	var SHAPES = {
+		djembe: () => djembe(),
+		speaker: () => merge([
+			box(.36, .24, .2, 0, .12, 0, 2236962),
+			cyl(.07, .07, .01, -.09, .12, -.1, 5592405).rotateX(Math.PI / 2),
+			box(.2, .02, .02, 0, .25, 0, 1118481)
+		]),
+		blanket,
+		basket,
+		plate,
+		cup: () => merge([cyl(.04, .032, .11, 0, 0, 0, 16777215), cyl(.043, .043, .012, 0, .058, 0, 6965808)]),
+		frisbee: () => merge([paint(new CylinderGeometry(.135, .12, .025, 20), WHITE)]),
+		ball: () => merge([paint(new IcosahedronGeometry(.036, 1), WHITE)]),
+		tennis: () => merge([paint(new IcosahedronGeometry(.034, 1), col(13492794))]),
+		hoop: () => merge([paint(new TorusGeometry(.48, .013, 6, 36).rotateX(Math.PI / 2), WHITE)]),
+		headphones,
+		headphoneShells,
+		headphoneBand,
+		headset,
+		kite,
+		"kite-tail": kiteTail,
+		wand,
+		phone: () => merge([box(.072, .145, .009, 0, 0, 0, 1381653)]),
+		cone: () => merge([
+			cyl(.032, .004, .11, 0, -.02, 0, 14065752),
+			cyl(.034, .036, .03, 0, .05, 0, 16446172),
+			cyl(.026, .006, .05, 0, .09, 0, 16248024)
+		]),
+		laptop,
+		basketball: basketballGeo,
+		stroller,
+		easel: () => easelFrame(),
+		guitar,
+		sax,
+		"mic-stand": micStand,
+		"drum-kit": drumKit,
+		amp,
+		bottle,
+		sandwich,
+		watermelon,
+		bowl,
+		camera,
+		tripod,
+		bike
+	};
+	var TINTED = {
+		hoop: [
+			16732043,
+			1626551,
+			16041008,
+			8019624
+		],
+		frisbee: [
+			16041008,
+			16732043,
+			3832831
+		],
+		ball: [
+			14826299,
+			3832831,
+			16041008
+		],
+		headphones: [
+			3789055,
+			16726906,
+			7143258,
+			16758311
+		],
+		stroller: [
+			3829658,
+			13120814,
+			4938298
+		],
+		bike: [
+			3108787,
+			13120814,
+			4168555,
+			16041008,
+			15262938,
+			2042424
+		],
+		blanket: [
+			16777215,
+			13098239,
+			16770728,
+			13627600
+		]
+	};
+	var GLOW = /* @__PURE__ */ new Set(["headphones"]);
+	var Props = class {
+		constructor() {
+			this.group = new Group();
+			this.group.name = "park-life props";
+			const mat = new MeshStandardMaterial({
+				vertexColors: true,
+				roughness: .7,
+				metalness: .05,
+				side: 2
+			});
+			const glow = new MeshBasicMaterial({ vertexColors: true });
+			this.kinds = {};
+			for (const [type, build] of Object.entries(SHAPES)) {
+				const cap = type === "cup" ? 64 : type === "djembe" ? 24 : 48;
+				const mesh = new InstancedMesh(build(), GLOW.has(type) ? glow : mat, cap);
+				mesh.name = "park-life " + type;
+				mesh.frustumCulled = false;
+				mesh.count = 0;
+				mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+				mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3);
+				this.group.add(mesh);
+				this.kinds[type] = {
+					mesh,
+					n: 0,
+					cap
+				};
+			}
+			const chart = chartTexture();
+			this.board = new InstancedMesh(new PlaneGeometry(.86, .66).rotateY(Math.PI), new MeshStandardMaterial({
+				map: chart,
+				roughness: .9,
+				polygonOffset: true,
+				polygonOffsetFactor: -1
+			}), 8);
+			this.board.name = "park-life easel chart";
+			this.board.frustumCulled = false;
+			this.board.count = 0;
+			this.group.add(this.board);
+			const film = new MeshStandardMaterial({
+				color: 15660799,
+				transparent: true,
+				depthWrite: false,
+				roughness: .05,
+				metalness: 0
+			});
+			film.onBeforeCompile = (s) => {
+				s.fragmentShader = s.fragmentShader.replace("#include <opaque_fragment>", `
+        float rim = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
+        float fres = pow(rim, 2.2);
+        outgoingLight += vec3(0.35 * sin(rim * 9.0) + 0.25, 0.3 * sin(rim * 9.0 + 2.1) + 0.25, 0.35 * sin(rim * 9.0 + 4.2) + 0.3) * fres;
+        diffuseColor.a = 0.03 + 0.62 * fres;
+        #include <opaque_fragment>`);
+			};
+			film.customProgramCacheKey = () => "park-life-bubble";
+			this.bubbles = new InstancedMesh(new IcosahedronGeometry(1, 3), film, 64);
+			this.bubbles.name = "park-life bubbles";
+			this.bubbles.frustumCulled = false;
+			this.bubbles.count = 0;
+			this.bubbles.renderOrder = 2;
+			this.group.add(this.bubbles);
+			this.lineGeo = new BufferGeometry();
+			this.lineGeo.setAttribute("position", new BufferAttribute(/* @__PURE__ */ new Float32Array(96), 3).setUsage(DynamicDrawUsage));
+			this.lines = new LineSegments(this.lineGeo, new LineBasicMaterial({
+				color: 16184040,
+				transparent: true,
+				opacity: .8
+			}));
+			this.lines.frustumCulled = false;
+			this.lines.name = "park-life kite strings";
+			this.group.add(this.lines);
+			this.m = new Matrix4();
+			this.q = new Quaternion();
+			this.e = new Euler(0, 0, 0, "YXZ");
+			this.p = new Vector3();
+			this.s = new Vector3();
+			this.nb = 0;
+			this.nboard = 0;
+			this.nline = 0;
+		}
+		begin() {
+			for (const k in this.kinds) this.kinds[k].n = 0;
+			this.nb = 0;
+			this.nboard = 0;
+			this.nline = 0;
+		}
+		end() {
+			for (const k in this.kinds) {
+				const e = this.kinds[k];
+				e.mesh.count = e.n;
+				e.mesh.visible = e.n > 0;
+				if (e.n) {
+					e.mesh.instanceMatrix.needsUpdate = true;
+					e.mesh.instanceColor.needsUpdate = true;
+				}
+			}
+			this.bubbles.count = this.nb;
+			this.bubbles.visible = this.nb > 0;
+			this.bubbles.instanceMatrix.needsUpdate = true;
+			this.board.count = this.nboard;
+			this.board.visible = this.nboard > 0;
+			this.board.instanceMatrix.needsUpdate = true;
+			this.lineGeo.setDrawRange(0, this.nline * 2);
+			this.lineGeo.getAttribute("position").needsUpdate = true;
+			this.lines.visible = this.nline > 0;
+		}
+		/** Place a prop at world position with yaw (compass sense), pitch and roll; or a full matrix. */
+		add(type, x, y, z, yaw = 0, pitch = 0, roll = 0, scale = 1, tint = 0) {
+			if (type === "bubble") {
+				if (this.nb >= 64) return;
+				this.m.compose(this.p.set(x, y, z), this.q.identity(), this.s.set(scale, scale, scale));
+				this.bubbles.setMatrixAt(this.nb++, this.m);
+				return;
+			}
+			const e = this.kinds[type];
+			if (!e || e.n >= e.cap) return;
+			this.q.setFromEuler(this.e.set(pitch, -yaw, roll, "YXZ"));
+			this.m.compose(this.p.set(x, y, z), this.q, this.s.set(scale, scale, scale));
+			this.write(type, e, this.m, tint);
+			if (type === "easel" && this.nboard < 8) {
+				const b = new Matrix4().makeTranslation(0, 1.2, -.014).premultiply(new Matrix4().makeRotationX(-.1));
+				this.board.setMatrixAt(this.nboard++, this.m.clone().multiply(b));
+			}
+		}
+		headphones(matrix, height, tint) {
+			this.addMatrix("headphones", matrix, tint);
+			this.addMatrix("headphoneShells", matrix);
+			this.m.copy(matrix).scale(this.s.set(1, height, 1));
+			this.addMatrix("headphoneBand", this.m);
+		}
+		/** Place a prop by a world matrix (attached props). */
+		addMatrix(type, matrix, tint = 0) {
+			const e = this.kinds[type];
+			if (!e || e.n >= e.cap) return;
+			this.write(type, e, matrix, tint);
+		}
+		write(type, e, matrix, tint) {
+			e.mesh.setMatrixAt(e.n, matrix);
+			const list = TINTED[type];
+			if (list) {
+				const c = new Color(list[tint % list.length]);
+				e.mesh.instanceColor.setXYZ(e.n, c.r, c.g, c.b);
+			}
+			e.n++;
+		}
+		line(a, b) {
+			if (this.nline >= 16) return;
+			const arr = this.lineGeo.getAttribute("position").array, o = this.nline * 6;
+			arr[o] = a[0];
+			arr[o + 1] = a[1];
+			arr[o + 2] = a[2];
+			arr[o + 3] = b[0];
+			arr[o + 4] = b[1];
+			arr[o + 5] = b[2];
+			this.nline++;
+		}
+	};
+	var PROP_TYPES = Object.keys(SHAPES);
+	//#endregion
 	//#region visionos/core/park-life.mjs
 	/**
 	* index.js: `export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, SMALL_PROP_M = 240;` and its
@@ -86782,6 +88025,32 @@ var FogCityDriveCore = (function(exports) {
 		"hair1",
 		"hair2"
 	]);
+	/**
+	* The props the drive places: props.js's instanced kinds (its PROP_TYPES, in its order), then its
+	* bubbles, the easel's chart board and the kite strings (its `lines`); a prop's type in the poses.
+	*/
+	var PARK_PROPS = Object.freeze([
+		...PROP_TYPES,
+		"bubble",
+		"board",
+		"string"
+	]);
+	/** index.js: hand-sized props are a pixel past SMALL_PROP_M and not drawn there. */
+	var SMALL_PROPS = /* @__PURE__ */ new Set([
+		"cup",
+		"phone",
+		"sandwich",
+		"bottle",
+		"bowl",
+		"plate",
+		"watermelon",
+		"cone",
+		"ball",
+		"tennis",
+		"camera",
+		"headphones",
+		"headset"
+	]);
 	var outfitOf = (m) => CROWD_FILES[(m.seed >>> 3) % CROWD_FILES.length];
 	function parkPrint(m) {
 		if (m.kind !== "adult" || m.sport || m.vest || m.skates || m.role === "runner" || m.role === "skater") return null;
@@ -86815,6 +88084,100 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	/**
+	* The game's prop placing with its props kept: props.js's own Props methods (add, addMatrix,
+	* headphones, line, write) run on stand-ins for its instanced meshes, which keep each matrix and
+	* instance colour in the order the game writes them. The caps are the constructor's
+	* (`const cap = type === 'cup' ? 64 : type === 'djembe' ? 24 : 48;`); the bubbles', boards' and
+	* strings' (64, 8, 16) are in its add and line. A kind no tint is written for keeps the colour its
+	* instance colours start at (`new Float32Array(cap * 3).fill(1)`).
+	*/
+	function propRecorder() {
+		const props = Object.create(Props.prototype);
+		props.m = new Matrix4();
+		props.q = new Quaternion();
+		props.e = new Euler(0, 0, 0, "YXZ");
+		props.p = new Vector3();
+		props.s = new Vector3();
+		let list = [];
+		const instanced = (type) => ({
+			setMatrixAt: (i, m) => {
+				list.push({
+					type,
+					e: m.elements.slice(0, 16),
+					colour: [
+						1,
+						1,
+						1
+					]
+				});
+			},
+			instanceColor: { setXYZ: (i, r, g, b) => {
+				list[list.length - 1].colour = [
+					r,
+					g,
+					b
+				];
+			} }
+		});
+		props.kinds = Object.fromEntries(PROP_TYPES.map((type) => [type, {
+			mesh: instanced(type),
+			n: 0,
+			cap: type === "cup" ? 64 : type === "djembe" ? 24 : 48
+		}]));
+		props.bubbles = instanced("bubble");
+		props.board = instanced("board");
+		const lines = /* @__PURE__ */ new Float32Array(96);
+		props.lineGeo = { getAttribute: () => ({ array: lines }) };
+		props.nb = 0;
+		props.nboard = 0;
+		props.nline = 0;
+		return {
+			props,
+			/** The frame's props as the game wrote them, and its strings (pairs of ends, float32 as the game's line buffer). */
+			take() {
+				const out = list, strings = [];
+				for (let k = 0; k < props.nline; k++) strings.push([[
+					lines[k * 6],
+					lines[k * 6 + 1],
+					lines[k * 6 + 2]
+				], [
+					lines[k * 6 + 3],
+					lines[k * 6 + 4],
+					lines[k * 6 + 5]
+				]]);
+				list = [];
+				return {
+					list: out,
+					strings
+				};
+			}
+		};
+	}
+	/**
+	* Each prop kind's tints, in the order a prop's tint picks them (props.js write: `TINTED[type]`
+	* read at `tint % list.length`, as three's Color holds it, linear): written by the game's own
+	* write for tints 0 to 11. A kind it tints none of has the one colour its instances start at.
+	*/
+	function parkPropTints() {
+		const { props, take } = propRecorder();
+		const out = {};
+		for (const type of PARK_PROPS) {
+			const tints = [];
+			if (props.kinds[type]) for (let t = 0; t < 12; t++) {
+				props.begin();
+				props.write(type, props.kinds[type], new Matrix4(), t);
+				const [{ colour }] = take().list;
+				if (!tints.some((c) => c.every((v, i) => v === colour[i]))) tints.push(colour);
+			}
+			out[type] = tints.length ? tints : [[
+				1,
+				1,
+				1
+			]];
+		}
+		return out;
+	}
+	/**
 	* The park's groups (places.mjs placeGroups) stepped as index.js steps them. `ground(x, z)`: the
 	* drawn ground's height (main.js terrainGround); `grounded(x, z)`: whether the drive's slice has
 	* ground there (a group beyond it is never drawn: its ground is not known).
@@ -86829,11 +88192,18 @@ var FogCityDriveCore = (function(exports) {
 			live: false
 		}));
 		const recorder = partRecorder();
+		const { props, take: takeProps } = propRecorder();
+		const tints = parkPropTints();
 		const stats = {
 			live: 0,
 			people: 0,
 			creatures: 0,
-			parts: 0
+			parts: 0,
+			props: 0
+		};
+		let frameProps = {
+			list: [],
+			strings: []
 		};
 		let awake = false, version = 0, liveIds = [];
 		const layouts = /* @__PURE__ */ new Map();
@@ -86876,6 +88246,11 @@ var FogCityDriveCore = (function(exports) {
 				if (awake) {
 					awake = false;
 					setLive([]);
+					frameProps = {
+						list: [],
+						strings: []
+					};
+					stats.props = 0;
 				}
 				return;
 			}
@@ -86884,6 +88259,7 @@ var FogCityDriveCore = (function(exports) {
 			for (const g of groups) g.live = false;
 			const player = state.player ?? state.car, onFoot = !!state.onFoot, sports = !!state.ride?.sports, speed = Math.abs(state.car?.speed ?? 0);
 			let people = 0, creatures = 0, parts = 0;
+			const joints = /* @__PURE__ */ new Map();
 			for (const g of live) {
 				g.live = true;
 				if (g.stage && g.stageY == null) g.stageY = ground(BANDSHELL.x, BANDSHELL.z) + STAGE.top;
@@ -86942,6 +88318,16 @@ var FogCityDriveCore = (function(exports) {
 						creatures++;
 					} else {
 						const j = solvePose(m.d, pose);
+						joints.set(m, {
+							j,
+							e: {
+								wx,
+								wy,
+								wz,
+								wh
+							},
+							near: false
+						});
 						recorder.fig.person([
 							wx,
 							wy,
@@ -86967,12 +88353,95 @@ var FogCityDriveCore = (function(exports) {
 				}
 				layout.drawn = drawn;
 				for (const p of drawn) if (p) parts += p.length;
+				g.frameProps = fr.props;
 			}
+			let nprops = 0;
+			props.begin();
+			for (const g of live) {
+				if (!grounded(g.x, g.z)) continue;
+				const c = Math.cos(g.heading), s = Math.sin(g.heading);
+				for (const p of g.frameProps ?? []) {
+					if (g.d > PARK_LIFE.smallPropM && SMALL_PROPS.has(p.type)) continue;
+					nprops++;
+					if (p.attach) {
+						attachProp(p, g, joints);
+						continue;
+					}
+					if (p.type === "line") {
+						const a = jointWorld(g.members[p.from.m], joints, p.from.joint);
+						if (!a) continue;
+						const bx = g.x + p.to[0] * c - p.to[2] * s, bz = g.z + p.to[0] * s + p.to[2] * c;
+						props.line(a, [
+							bx,
+							support(g, bx, bz) + p.to[1],
+							bz
+						]);
+						continue;
+					}
+					const wx = g.x + p.x * c - p.z * s, wz = g.z + p.x * s + p.z * c;
+					props.add(p.type, wx, support(g, wx, wz) + (p.y ?? 0) + (p.type === "blanket" ? .015 : 0), wz, g.heading + (p.yaw ?? 0), p.pitch ?? 0, p.roll ?? 0, p.s ?? 1, p.color ?? p.kid ?? g.seed % 7);
+				}
+			}
+			frameProps = takeProps();
+			stats.props = nprops;
 			setLive(live.filter((g) => grounded(g.x, g.z)).map((g) => g.id));
 			stats.live = liveIds.length;
 			stats.people = people;
 			stats.creatures = creatures;
 			stats.parts = parts;
+		}
+		const tmpM = new Matrix4(), tmpQ = new Quaternion(), tmpE = new Euler(0, 0, 0, "YXZ"), tmpS = new Vector3(1, 1, 1), tmpP = new Vector3();
+		const basis = new Matrix4();
+		function jointWorld(m, joints, name) {
+			const rec = joints.get(m);
+			if (!rec) return null;
+			const { j, e } = rec, c = Math.cos(e.wh), s = Math.sin(e.wh);
+			let v = j[name];
+			if (name === "wrR" || name === "wrL") {
+				const el = j[name === "wrR" ? "elR" : "elL"];
+				v = [
+					v[0] + (v[0] - el[0]) * .3,
+					v[1] + (v[1] - el[1]) * .3,
+					v[2] + (v[2] - el[2]) * .3
+				];
+			}
+			return [
+				e.wx + v[0] * c - v[2] * s,
+				e.wy + v[1],
+				e.wz + v[0] * s + v[2] * c
+			];
+		}
+		function attachProp(p, g, joints) {
+			const m = g.members[p.attach.m], rec = joints.get(m);
+			if (!rec) return;
+			const { j, e } = rec, c = Math.cos(e.wh), s = Math.sin(e.wh);
+			const at = jointWorld(m, joints, p.attach.joint), o = p.attach.offset ?? [
+				0,
+				0,
+				0
+			];
+			if (p.attach.joint === "head") {
+				const R = j.Rh, col = (k) => [
+					R[k] * c - R[6 + k] * s,
+					R[3 + k],
+					R[k] * s + R[6 + k] * c
+				];
+				const X = col(0), Y = col(1), Z = col(2);
+				if (p.type === "headphones") {
+					const height = figureHeadphones(basis, m, at, X, Y, Z);
+					return props.headphones(basis, height, p.color);
+				}
+				const r = m.d.headR / .1;
+				const dy = o[1] - (rec.near ? .07 : .02);
+				basis.set(X[0] * r, Y[0] * r, Z[0] * r, at[0] + Y[0] * dy, X[1] * r, Y[1] * r, Z[1] * r, at[1] + Y[1] * dy, X[2] * r, Y[2] * r, Z[2] * r, at[2] + Y[2] * dy, 0, 0, 0, 1);
+				props.addMatrix(p.type, basis, p.color ?? 0);
+				return;
+			}
+			tmpP.set(at[0] + o[0] * c - o[2] * s, at[1] + o[1], at[2] + o[0] * s + o[2] * c);
+			tmpQ.setFromEuler(tmpE.set(p.pitch ?? 0, -(e.wh + (p.yaw ?? 0)), p.roll ?? 0, "YXZ"));
+			tmpM.compose(tmpP, tmpQ, tmpS);
+			if (p.type === "bubble") return;
+			props.addMatrix(p.type, tmpM, p.color ?? 0);
 		}
 		function setLive(ids) {
 			const sorted = [...ids].sort((a, b) => a - b);
@@ -87039,10 +88508,76 @@ var FogCityDriveCore = (function(exports) {
 			}
 			return out;
 		}
+		/**
+		* This frame's props, PARK_PROP numbers each: the type (PARK_PROPS), the tint (its index in the
+		* kind's tints, parkPropTints), the basis columns X, Y, Z (world axes, scaled) and the place
+		* (world), as the game's instance matrix holds them. A string runs from its place along Y (its
+		* length) from the hand to the kite, X and Z square to it, of unit length.
+		*/
+		function propsPacked() {
+			const { list, strings } = frameProps;
+			const out = new Float64Array((list.length + strings.length) * 14);
+			let o = 0;
+			for (const { type, e, colour } of list) {
+				const t = tints[type].findIndex((c) => c.every((v, i) => v === colour[i]));
+				out[o++] = PARK_PROPS.indexOf(type);
+				out[o++] = Math.max(0, t);
+				for (const k of [
+					0,
+					1,
+					2,
+					4,
+					5,
+					6,
+					8,
+					9,
+					10,
+					12,
+					13,
+					14
+				]) out[o++] = e[k];
+			}
+			const string = PARK_PROPS.indexOf("string");
+			for (const [a, b] of strings) {
+				const y = [
+					b[0] - a[0],
+					b[1] - a[1],
+					b[2] - a[2]
+				], length = Math.hypot(...y) || 1;
+				const u = y.map((v) => v / length);
+				let x = Math.abs(u[1]) < .99 ? [
+					u[2],
+					0,
+					-u[0]
+				] : [
+					0,
+					-u[2],
+					u[1]
+				];
+				const xl = Math.hypot(...x);
+				x = x.map((v) => v / xl);
+				const z = [
+					x[1] * u[2] - x[2] * u[1],
+					x[2] * u[0] - x[0] * u[2],
+					x[0] * u[1] - x[1] * u[0]
+				];
+				out[o++] = string;
+				out[o++] = 0;
+				out.set([
+					...x,
+					...y,
+					...z,
+					...a
+				], o);
+				o += 12;
+			}
+			return out;
+		}
 		return {
 			step,
 			info,
 			packed,
+			propsPacked,
 			stats,
 			groups,
 			get awake() {
@@ -87050,12 +88585,16 @@ var FogCityDriveCore = (function(exports) {
 			},
 			get version() {
 				return version;
+			},
+			/** The frame's props as the game wrote them (the tests hold them to the game's own meshes). */
+			get frameProps() {
+				return frameProps;
 			}
 		};
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 45;
+	var CORE_VERSION = 46;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -88343,10 +89882,14 @@ var FogCityDriveCore = (function(exports) {
 			shapes: PARK_SHAPES,
 			hair: PARK_HAIR,
 			part: 12,
+			props: PARK_PROPS,
+			prop: 14,
 			...parkLife.info()
 		} : null;
 		/** The park's groups' parts as last posed (core/park-life.mjs packed, PARK_PART each). */
 		const parkLifePacked = () => parkLife?.packed() ?? [];
+		/** Their props as last placed (core/park-life.mjs propsPacked, PARK_PROP each). */
+		const parkPropsPacked = () => parkLife?.propsPacked() ?? [];
 		/**
 		* The bay's boats and the air taxis posed by the page's clock, which runs from the drive's making
 		* through every tick, crash and new drive alike (main.js `seconds`; its frame hands it to
@@ -90540,7 +92083,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 45,
+				coreVersion: 46,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -90618,6 +92161,7 @@ var FogCityDriveCore = (function(exports) {
 			publicArtPacked,
 			parkLifeInfo,
 			parkLifePacked,
+			parkPropsPacked,
 			parkedInfo,
 			kerbInfo,
 			startRace,
@@ -91248,7 +92792,8 @@ var FogCityDriveCore = (function(exports) {
 			* The park's live groups (drive-core.mjs parkLifeInfo) and how many times they have changed:
 			* read `parkLifeVersion` each frame and the JSON text of `parkLife` only when it moves. The
 			* text: { shapes (the figure shapes, a part's shape indexes them), hair (those drawn with the
-			* hair finish), part (numbers a part takes in parkLifePoses), version, groups: [{ id,
+			* hair finish), part (numbers a part takes in parkLifePoses), props (the prop kinds, a prop's
+			* type indexes them), prop (numbers a prop takes in parkPropPoses), version, groups: [{ id,
 			* activity, venue, origin [x, y, z], members: [[[shape, r, g, b], ...], ...] }] }, or "null".
 			*/
 			parkLifeVersion: () => core.parkLife?.version ?? -1,
@@ -91260,6 +92805,12 @@ var FogCityDriveCore = (function(exports) {
 			* origin; all zeros for a member not drawn.
 			*/
 			parkLifePoses: () => core.parkLifePacked(),
+			/**
+			* The groups' props as the last tick placed them (drive-core.mjs parkPropsPacked): 14 numbers
+			* each, the kind (the text's props), the tint (its index in the scene's tints for the kind),
+			* the basis columns X, Y, Z (world axes, scaled) and the place (world); none while no group is live.
+			*/
+			parkPropPoses: () => core.parkPropsPacked(),
 			/**
 			* The public art's levels as the last call chose them (drive-core.mjs publicArtPacked): one a
 			* piece, in the scene's `publicArt.items` order (the ribbon, the two sculptures, the loop

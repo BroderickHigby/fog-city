@@ -38,7 +38,7 @@ import { DT } from '../../src/sim/contract.ts';
 import { FANS_FILE } from './export-fans.mjs';
 import { restoreFans, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from '../core/fans.mjs';
 import { Figures } from '../../waterfront/park-life/figures.js';
-import { createParkLife, PARK_SHAPES, PARK_PART, PARK_HAIR } from '../core/park-life.mjs';
+import { createParkLife, PARK_SHAPES, PARK_PART, PARK_HAIR, PARK_PROPS, PARK_PROP } from '../core/park-life.mjs';
 import { gameParkLife, coreFigureParts, PARK_LIFE_FILE } from './game-park-life.mjs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
 
@@ -1363,10 +1363,37 @@ export async function exportParkLifeReference() {
     });
   });
   const roundGroup = (g) => ({ ...g, members: g.members.map((m) => m.map(([shape, r, gg, b]) => [shape, r, gg, b])) });
+  // The props this frame, as the drive packs them, and corners of each where the game's own instanced
+  // meshes put them (its instance matrix on the kind's shape; the colour its vertex colour times the
+  // instance's, in sRGB; the board's, bubbles' and strings' colours are their finishes': -1)
+  const placed = game.props(), propsPacked = core.propsPacked(), propCorners = [], seenKind = {};
+  const propShape = (kind) => file.part(file.header.nodes.find((n) => n.name === `park-prop:${kind}`).parts[0]);
+  for (let i = 0; i < propsPacked.length / PARK_PROP; i++) {
+    const kind = PARK_PROPS[propsPacked[i * PARK_PROP]];
+    const at = seenKind[kind] = (seenKind[kind] ?? -1) + 1;
+    if (kind === 'string') continue;
+    const geo = propShape(kind), n = geo.positions.length / 3, w = placed[kind];
+    const m = w.matrices.subarray(at * 16, at * 16 + 16), c = w.colours ? w.colours.subarray(at * 3, at * 3 + 3) : [1, 1, 1];
+    const X = [m[0], m[1], m[2]], Y = [m[4], m[5], m[6]], Z = [m[8], m[9], m[10]];
+    const dot = (a) => a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
+    for (const v of [0, Math.floor(n / 3), Math.floor((2 * n) / 3), n - 1]) {
+      const p = new Vector3(geo.positions[v * 3], geo.positions[v * 3 + 1], geo.positions[v * 3 + 2]).applyMatrix4({ elements: m });
+      const a = geo.normals[v * 3] / dot(X), b = geo.normals[v * 3 + 1] / dot(Y), d = geo.normals[v * 3 + 2] / dot(Z);
+      const nrm = new Vector3(X[0] * a + Y[0] * b + Z[0] * d, X[1] * a + Y[1] * b + Z[1] * d, X[2] * a + Y[2] * b + Z[2] * d).normalize();
+      let rgb = [-1, -1, -1];
+      if (geo.colors) {
+        const seen8 = new Color(...[0, 1, 2].map((j) => Math.min(1, Math.max(0, c[j] * geo.colors[v * 3 + j])))).convertLinearToSRGB();
+        rgb = [seen8.r, seen8.g, seen8.b].map((x) => Math.round(x * 255));
+      }
+      propCorners.push([i, v, r6(p.x), r6(p.y), r6(p.z), r6(nrm.x), r6(nrm.y), r6(nrm.z), ...rgb]);
+    }
+  }
+  if (propCorners.length < 40) throw new Error(`only ${propCorners.length} prop corners at the reference's frame`);
   return {
     source: PARK_LIFE_FILE, walk: PARK_LIFE_WALK, ticks, eye: [r6(car.x), r6(car.z)],
-    info: { shapes: PARK_SHAPES, hair: PARK_HAIR, part: PARK_PART, version: info.version, groups: kept.map(roundGroup) },
+    info: { shapes: PARK_SHAPES, hair: PARK_HAIR, part: PARK_PART, props: PARK_PROPS, prop: PARK_PROP, version: info.version, groups: kept.map(roundGroup) },
     poses, corners,
+    props: { poses: Array.from(propsPacked, r6), corners: propCorners },
   };
 }
 

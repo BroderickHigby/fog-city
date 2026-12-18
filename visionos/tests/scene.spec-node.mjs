@@ -196,6 +196,9 @@ test('what the game draws see-through without depth writes is drawn so: every ca
   // (streetcar/index.js's glass, ghost/view.js, markers.js, playground view.js and guide.js, waypoints-view.js,
   // field-game.js's tags, pickups-view.js, fx.js, water-crash-view.js, air-taxis/model.js: each depthWrite false)
   const glows = ['streetcar.fcm', 'ghost-car.fcm', 'fare-marks.fcm', 'playground.fcm', 'race-arrows.fcm', 'race-tags.fcm', 'race-cell-glow.fcm', 'race-fx.fcm', 'water-splash.fcm', 'air-taxis.fcm'];
+  // (and by name where a file holds both: park-life/props.js's bubble film, depthWrite false; its kite strings,
+  // three's transparent line, keep theirs)
+  const named = { 'park-figures.fcm': ['park-bubble'] };
   let carGlass = 0;
   for (const [name, bytes] of fresh.files) {
     if (!name.endsWith('.fcm')) continue;
@@ -204,7 +207,8 @@ test('what the game draws see-through without depth writes is drawn so: every ca
       if (m.depthWrite === false) assert.equal(m.alpha, 'blend', `${name} ${m.name}: only a see-through part goes without depth`);
       if (cars.test(name) || glows.includes(name)) {
         if (m.alpha === 'blend') assert.equal(m.depthWrite, false, `${name} ${m.name}: drawn without depth, as the game draws it`);
-      } else assert.notEqual(m.depthWrite, false, `${name} ${m.name}: keeps its depth (the ground's layers lie in order of height)`);
+      } else if (named[name]?.includes(m.name)) assert.equal(m.depthWrite, false, `${name} ${m.name}: drawn without depth, as the game draws it`);
+      else assert.notEqual(m.depthWrite, false, `${name} ${m.name}: keeps its depth (the ground's layers lie in order of height)`);
       if (cars.test(name) && /glass/.test(m.name)) carGlass++;
     }
   }

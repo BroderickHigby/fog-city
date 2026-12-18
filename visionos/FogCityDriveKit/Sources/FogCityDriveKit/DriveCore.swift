@@ -393,6 +393,13 @@ public final class DriveCore {
         numbers("parkLifePoses")
     }
 
+    /// Their props as the last tick placed them (drive-core.mjs parkPropsPacked): ParkLifeInfo.prop
+    /// numbers each (the kind, the tint, the basis columns, the place in the world); none while
+    /// no group is live.
+    public func parkPropPoses() -> [Double] {
+        numbers("parkPropPoses")
+    }
+
     /// The kerb-parked cars as they stand at their kerbs, in the order the "parkedView" and "parked"
     /// events count them, with the numbers of the game's view; nil when the street has none. They
     /// are the game's own (waterfront/parked.mjs on the slice's streets and parking rules): solid,

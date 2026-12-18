@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { createDriveCore, BOATS_EYE_M } from '../core/drive-core.mjs';
-import { createParkLife, PARK_SHAPES, PARK_PART, PARK_HAIR, PARK_LIFE } from '../core/park-life.mjs';
+import { createParkLife, PARK_SHAPES, PARK_PART, PARK_HAIR, PARK_LIFE, PARK_PROPS, PARK_PROP, parkPropTints } from '../core/park-life.mjs';
 import { createBridge, MODES } from '../core/bridge.mjs';
 import { BUNDLE_FILE } from '../tools/build-core.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
@@ -43,6 +43,36 @@ function sameParts(game, core) {
   return { parts, worst };
 }
 
+/**
+ * Every prop the game places, kind by kind, is the drive's: the same count in the same order, each
+ * instance matrix within float32 of the game's and its tint the game's; each kite string's ends the
+ * game's line buffer's. Returns the props compared and the worst difference.
+ */
+function sameProps(game, core) {
+  const want = game.props(), { list, strings } = core.frameProps;
+  const byType = {};
+  for (const item of list) (byType[item.type] ??= []).push(item);
+  let props = 0, worst = 0;
+  for (const type of PARK_PROPS) {
+    if (type === 'string') continue;
+    const got = byType[type] ?? [], w = want[type];
+    assert.ok(w, `the game places ${type}`);
+    assert.equal(got.length, w.count, `the game places ${w.count} ${type}, the drive ${got.length}`);
+    got.forEach((item, i) => {
+      for (const k of [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14]) worst = Math.max(worst, Math.abs(w.matrices[i * 16 + k] - item.e[k]));
+      for (let c = 0; c < 3; c++) assert.ok(Math.abs((w.colours ? w.colours[i * 3 + c] : 1) - item.colour[c]) < 1e-6, `${type} ${i}: the game's tint`);
+      props++;
+    });
+  }
+  assert.equal(strings.length, want.string.count, 'the kite strings');
+  strings.forEach(([a, b], k) => {
+    assert.deepEqual([...a, ...b], Array.from(want.string.positions.subarray(k * 6, k * 6 + 6)), `string ${k}`);
+    props++;
+  });
+  assert.ok(worst < 1e-3, `the drive's props are the game's to ${worst}`);
+  return { props, worst };
+}
+
 test('the drive\'s park life is the game\'s own index.js, part for part, along the opening course and the whole park ride', { timeout: 900_000 }, async () => {
   const drive = createDriveCore(sliceText);
   const world = drive.world;
@@ -50,7 +80,8 @@ test('the drive\'s park life is the game\'s own index.js, part for part, along t
   const grounded = (x, z) => world.tileGround.has(cellKey(Math.floor(x / TILE_SIZE_M), Math.floor(z / TILE_SIZE_M)));
   const core = createParkLife({ ground }), game = await gameParkLife(ground);
   const step = 13 * DT;
-  let ticks = 0, compared = 0, most = { live: 0, parts: 0 }, parts = 0, worst = 0;
+  let ticks = 0, compared = 0, most = { live: 0, parts: 0, props: 0 }, parts = 0, worst = 0, props = 0, worstProp = 0;
+  const kinds = new Set();
   const venues = new Set(), activities = new Set();
   for (const way of drive.ways) {
     const line = way.route;
@@ -63,17 +94,23 @@ test('the drive\'s park life is the game\'s own index.js, part for part, along t
       if (!core.awake || ticks % 10) continue;
       // (the slice holds the ground of every group the drive comes near)
       for (const g of core.groups) if (g.live) { assert.ok(grounded(g.x, g.z), `group ${g.id} (${g.activity}) stands on ground the slice holds`); venues.add(g.venue); activities.add(g.activity); }
-      const same = sameParts(game, core);
+      const same = sameParts(game, core), placed = sameProps(game, core);
       compared++;
       parts += same.parts;
       worst = Math.max(worst, same.worst);
-      most = { live: Math.max(most.live, core.stats.live), parts: Math.max(most.parts, core.stats.parts) };
+      props += placed.props;
+      worstProp = Math.max(worstProp, placed.worst);
+      for (const item of core.frameProps.list) kinds.add(item.type);
+      if (core.frameProps.strings.length) kinds.add('string');
+      most = { live: Math.max(most.live, core.stats.live), parts: Math.max(most.parts, core.stats.parts), props: Math.max(most.props, core.frameProps.list.length + core.frameProps.strings.length) };
     }
   }
   console.log(`park life: ${compared} frames of ${ticks} compared, ${parts} parts, worst ${worst.toExponential(2)}; at most ${most.live} groups and ${most.parts} parts; venues ${[...venues].join(', ')}; ${activities.size} activities`);
+  console.log(`park props: ${props} compared, worst ${worstProp.toExponential(2)}; at most ${most.props} at once; ${kinds.size} kinds: ${[...kinds].join(', ')}`);
   assert.ok(compared > 500, 'awake for a good part of the drive');
   assert.ok(venues.has('marina') && venues.size > 2, 'Marina Green and the park\'s own venues');
   assert.ok(most.live >= 15 && most.parts > 2000, 'the park busy at its busiest');
+  assert.ok(kinds.size >= 25 && kinds.has('blanket') && kinds.has('drum-kit') && kinds.has('bubble') && kinds.has('board') && most.props > 50, 'the picnics, the music and the games have their props');
 });
 
 test('the drive core steps the park as the cab goes: asleep at the Ferry Building, the game\'s own groups by Marina Green at the finish', { timeout: 600_000 }, async () => {
@@ -142,7 +179,7 @@ test('the park\'s figures are the game\'s own shapes, and the Swift kit\'s refer
   assert.deepEqual(view.shapes, PARK_SHAPES);
   assert.deepEqual(view.hair, PARK_HAIR);
   assert.equal(view.part, PARK_PART);
-  assert.deepEqual(mesh.header.materials.map((m) => [m.name, m.roughness, m.metallic]), [['park-figure', 0.82, 0], ['park-hair', 0.6, 0]]);
+  assert.deepEqual(mesh.header.materials.slice(0, 2).map((m) => [m.name, m.roughness, m.metallic]), [['park-figure', 0.82, 0], ['park-hair', 0.6, 0]]);
   for (const k of PARK_SHAPES) {
     const node = mesh.header.nodes.find((n) => n.name === view.nodes[k].node);
     assert.ok(node && node.parts.length === 1, `${k} is one part`);
@@ -151,7 +188,33 @@ test('the park\'s figures are the game\'s own shapes, and the Swift kit\'s refer
     assert.equal(part.colors.length, part.positions.length, `${k} keeps its vertex colours`);
     assert.equal(part.positions.length / 3, view.nodes[k].vertices);
   }
+  // (the props: each kind one part in its finish, the props' and the glow's keeping their colours)
+  const props = view.props;
+  assert.deepEqual(props.kinds, PARK_PROPS);
+  assert.equal(props.part, PARK_PROP);
+  assert.equal(props.firstMaterial, 2);
+  assert.deepEqual(props.tints, parkPropTints());
+  assert.deepEqual(mesh.header.materials.slice(2).map((m) => m.name), ['park-prop', 'park-prop-glow', 'park-bubble', 'park-board', 'park-string']);
+  const finishes = mesh.header.materials;
+  assert.equal(finishes[2].doubleSided, true, 'the props are drawn from both sides, as the game draws them');
+  assert.equal(finishes[4].alpha, 'blend');
+  assert.equal(finishes[4].depthWrite, false);
+  assert.ok(Math.abs(finishes[4].base[3] - 0.1223) < 1e-3, 'the bubbles\' film as seen on the mean across a bubble');
+  for (const kind of PARK_PROPS) {
+    const node = mesh.header.nodes.find((n) => n.name === props.nodes[kind].node);
+    assert.ok(node && node.parts.length === 1, `${kind} is one part`);
+    const finish = node.parts[0].material - props.firstMaterial;
+    assert.equal(finish, props.nodes[kind].material);
+    assert.equal(finish, kind === 'headphones' ? 1 : kind === 'bubble' ? 2 : kind === 'board' ? 3 : kind === 'string' ? 4 : 0, kind);
+    const part = mesh.part(node.parts[0]);
+    if (finish <= 1) assert.equal(part.colors.length, part.positions.length, `${kind} keeps its vertex colours`);
+    if (kind === 'board') assert.equal(part.uvs.length / 2, part.positions.length / 3, 'the board keeps its picture\'s uvs');
+    assert.equal(part.positions.length / 3, props.nodes[kind].vertices);
+  }
+  const chart = mesh.header.images?.find((i) => i.name === 'park-chart');
+  assert.ok(chart, 'the chart board\'s picture is in the file');
   const fresh = await exportParkLifeReference();
   assert.equal(readFileSync(PARK_LIFE_REFERENCE_FILE, 'utf8'), JSON.stringify(fresh) + '\n', 'stale: run node visionos/tools/export-reference.mjs');
   assert.ok(fresh.corners.length > 100 && fresh.info.groups.length === 3);
+  assert.ok(fresh.props.corners.length > 100 && fresh.props.poses.length > 10 * PARK_PROP, 'the props\' reference has props to draw');
 });

@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "23da7447c7984ad4"
  },
- "sceneVersion": "333fc843dcf62977",
+ "sceneVersion": "9a8f8fa659f8cc4a",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -51310,6 +51310,653 @@
     "vertices": 27,
     "triangles": 16
    }
+  },
+  "props": {
+   "source": "waterfront/park-life/props.js",
+   "kinds": [
+    "djembe",
+    "speaker",
+    "blanket",
+    "basket",
+    "plate",
+    "cup",
+    "frisbee",
+    "ball",
+    "tennis",
+    "hoop",
+    "headphones",
+    "headphoneShells",
+    "headphoneBand",
+    "headset",
+    "kite",
+    "kite-tail",
+    "wand",
+    "phone",
+    "cone",
+    "laptop",
+    "basketball",
+    "stroller",
+    "easel",
+    "guitar",
+    "sax",
+    "mic-stand",
+    "drum-kit",
+    "amp",
+    "bottle",
+    "sandwich",
+    "watermelon",
+    "bowl",
+    "camera",
+    "tripod",
+    "bike",
+    "bubble",
+    "board",
+    "string"
+   ],
+   "part": 14,
+   "firstMaterial": 2,
+   "tints": {
+    "djembe": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "speaker": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "blanket": [
+     [
+      1,
+      1,
+      1
+     ],
+     [
+      0.5711248294565854,
+      0.7156935005005721,
+      1
+     ],
+     [
+      1,
+      0.7912979403281553,
+      0.3915724777393922
+     ],
+     [
+      0.623960391667596,
+      0.8713671191959567,
+      0.6307571363387763
+     ]
+    ],
+    "basket": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "plate": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "cup": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "frisbee": [
+     [
+      0.9046611743890203,
+      0.55201140150344,
+      0.02955683443236377
+     ],
+     [
+      1,
+      0.0781874217970207,
+      0.25818285291079235
+     ],
+     [
+      0.04231141061442144,
+      0.19806931954941637,
+      1
+     ]
+    ],
+    "ball": [
+     [
+      0.76052450467022,
+      0.04373502925049377,
+      0.04373502925049377
+     ],
+     [
+      0.04231141061442144,
+      0.19806931954941637,
+      1
+     ],
+     [
+      0.9046611743890203,
+      0.55201140150344,
+      0.02955683443236377
+     ]
+    ],
+    "tennis": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "hoop": [
+     [
+      1,
+      0.0781874217970207,
+      0.25818285291079235
+     ],
+     [
+      0.009134058699157796,
+      0.6375968739867731,
+      0.47353149613845735
+     ],
+     [
+      0.9046611743890203,
+      0.55201140150344,
+      0.02955683443236377
+     ],
+     [
+      0.19461783043107173,
+      0.11193242782769693,
+      0.3915724777393922
+     ]
+    ],
+    "headphones": [
+     [
+      0.04091519690055698,
+      0.6307571363387763,
+      1
+     ],
+     [
+      1,
+      0.04373502925049377,
+      0.19461783043107173
+     ],
+     [
+      0.1499597898006365,
+      1,
+      0.10224173307914941
+     ],
+     [
+      1,
+      0.46778379610254284,
+      0.02028856305209031
+     ]
+    ],
+    "headphoneShells": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "headphoneBand": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "headset": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "kite": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "kite-tail": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "wand": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "phone": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "cone": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "laptop": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "basketball": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "stroller": [
+     [
+      0.04231141061442144,
+      0.158960835050774,
+      0.3231432091022285
+     ],
+     [
+      0.5775804404214573,
+      0.035601314869097636,
+      0.02732089163382382
+     ],
+     [
+      0.07036009568874305,
+      0.10224173307914941,
+      0.04231141061442144
+     ]
+    ],
+    "easel": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "guitar": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "sax": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "mic-stand": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "drum-kit": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "amp": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "bottle": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "sandwich": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "watermelon": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "bowl": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "camera": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "tripod": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "bike": [
+     [
+      0.028426039499072558,
+      0.158960835050774,
+      0.450785782828426
+     ],
+     [
+      0.5775804404214573,
+      0.035601314869097636,
+      0.02732089163382382
+     ],
+     [
+      0.04970656597728775,
+      0.3277780980458375,
+      0.14702726648767014
+     ],
+     [
+      0.9046611743890203,
+      0.55201140150344,
+      0.02955683443236377
+     ],
+     [
+      0.8069522576650873,
+      0.775822218312646,
+      0.7011018919268015
+     ],
+     [
+      0.013702083043526807,
+      0.023153366173251366,
+      0.03954623527052923
+     ]
+    ],
+    "bubble": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "board": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "string": [
+     [
+      1,
+      1,
+      1
+     ]
+    ]
+   },
+   "nodes": {
+    "djembe": {
+     "node": "park-prop:djembe",
+     "material": 0,
+     "vertices": 144,
+     "triangles": 256
+    },
+    "speaker": {
+     "node": "park-prop:speaker",
+     "material": 0,
+     "vertices": 98,
+     "triangles": 72
+    },
+    "blanket": {
+     "node": "park-prop:blanket",
+     "material": 0,
+     "vertices": 1012,
+     "triangles": 576
+    },
+    "basket": {
+     "node": "park-prop:basket",
+     "material": 0,
+     "vertices": 174,
+     "triangles": 228
+    },
+    "plate": {
+     "node": "park-prop:plate",
+     "material": 0,
+     "vertices": 246,
+     "triangles": 124
+    },
+    "cup": {
+     "node": "park-prop:cup",
+     "material": 0,
+     "vertices": 100,
+     "triangles": 96
+    },
+    "frisbee": {
+     "node": "park-prop:frisbee",
+     "material": 0,
+     "vertices": 82,
+     "triangles": 80
+    },
+    "ball": {
+     "node": "park-prop:ball",
+     "material": 0,
+     "vertices": 42,
+     "triangles": 80
+    },
+    "tennis": {
+     "node": "park-prop:tennis",
+     "material": 0,
+     "vertices": 42,
+     "triangles": 80
+    },
+    "hoop": {
+     "node": "park-prop:hoop",
+     "material": 0,
+     "vertices": 216,
+     "triangles": 432
+    },
+    "headphones": {
+     "node": "park-prop:headphones",
+     "material": 1,
+     "vertices": 432,
+     "triangles": 648
+    },
+    "headphoneShells": {
+     "node": "park-prop:headphoneShells",
+     "material": 0,
+     "vertices": 570,
+     "triangles": 904
+    },
+    "headphoneBand": {
+     "node": "park-prop:headphoneBand",
+     "material": 0,
+     "vertices": 200,
+     "triangles": 384
+    },
+    "headset": {
+     "node": "park-prop:headset",
+     "material": 0,
+     "vertices": 96,
+     "triangles": 48
+    },
+    "kite": {
+     "node": "park-prop:kite",
+     "material": 0,
+     "vertices": 52,
+     "triangles": 26
+    },
+    "kite-tail": {
+     "node": "park-prop:kite-tail",
+     "material": 0,
+     "vertices": 144,
+     "triangles": 72
+    },
+    "wand": {
+     "node": "park-prop:wand",
+     "material": 0,
+     "vertices": 148,
+     "triangles": 224
+    },
+    "phone": {
+     "node": "park-prop:phone",
+     "material": 0,
+     "vertices": 24,
+     "triangles": 12
+    },
+    "cone": {
+     "node": "park-prop:cone",
+     "material": 0,
+     "vertices": 150,
+     "triangles": 144
+    },
+    "laptop": {
+     "node": "park-prop:laptop",
+     "material": 0,
+     "vertices": 48,
+     "triangles": 24
+    },
+    "basketball": {
+     "node": "park-prop:basketball",
+     "material": 0,
+     "vertices": 92,
+     "triangles": 180
+    },
+    "stroller": {
+     "node": "park-prop:stroller",
+     "material": 0,
+     "vertices": 627,
+     "triangles": 926
+    },
+    "easel": {
+     "node": "park-prop:easel",
+     "material": 0,
+     "vertices": 120,
+     "triangles": 60
+    },
+    "guitar": {
+     "node": "park-prop:guitar",
+     "material": 0,
+     "vertices": 278,
+     "triangles": 236
+    },
+    "sax": {
+     "node": "park-prop:sax",
+     "material": 0,
+     "vertices": 126,
+     "triangles": 120
+    },
+    "mic-stand": {
+     "node": "park-prop:mic-stand",
+     "material": 0,
+     "vertices": 152,
+     "triangles": 184
+    },
+    "drum-kit": {
+     "node": "park-prop:drum-kit",
+     "material": 0,
+     "vertices": 962,
+     "triangles": 928
+    },
+    "amp": {
+     "node": "park-prop:amp",
+     "material": 0,
+     "vertices": 72,
+     "triangles": 36
+    },
+    "bottle": {
+     "node": "park-prop:bottle",
+     "material": 0,
+     "vertices": 118,
+     "triangles": 112
+    },
+    "sandwich": {
+     "node": "park-prop:sandwich",
+     "material": 0,
+     "vertices": 72,
+     "triangles": 36
+    },
+    "watermelon": {
+     "node": "park-prop:watermelon",
+     "material": 0,
+     "vertices": 70,
+     "triangles": 64
+    },
+    "bowl": {
+     "node": "park-prop:bowl",
+     "material": 0,
+     "vertices": 358,
+     "triangles": 156
+    },
+    "camera": {
+     "node": "park-prop:camera",
+     "material": 0,
+     "vertices": 98,
+     "triangles": 72
+    },
+    "tripod": {
+     "node": "park-prop:tripod",
+     "material": 0,
+     "vertices": 170,
+     "triangles": 108
+    },
+    "bike": {
+     "node": "park-prop:bike",
+     "material": 0,
+     "vertices": 646,
+     "triangles": 840
+    },
+    "bubble": {
+     "node": "park-prop:bubble",
+     "material": 2,
+     "vertices": 162,
+     "triangles": 320
+    },
+    "board": {
+     "node": "park-prop:board",
+     "material": 3,
+     "vertices": 4,
+     "triangles": 2
+    },
+    "string": {
+     "node": "park-prop:string",
+     "material": 4,
+     "vertices": 12,
+     "triangles": 12
+    }
+   },
+   "chart": {
+    "image": "park-chart.png",
+    "sha256": "0090bed7619e67fed604bd58e678bf0e13021649dfcd8fad5bf787d42cb9ea1e"
+   }
   }
  },
  "boats": {
@@ -55862,7 +56509,7 @@
   "lamp-glow.alpha": "c2dcb3e85b0d74b6911d71052b5907caf50d32d76de15fbf36048d20efdd6df4",
   "figures.fcfig": "3d18c28179603edb98076e7c3d70b1032d3fba5686e85bda2115075a911a176e",
   "animals.fcm": "88047e398fcc7349a966a0d3152b229c3a8934a4c92d8f06df46da0072e1974f",
-  "park-figures.fcm": "3c6936d946c548ed6825ded1b2fbbe1149deae83ef5827246cdacbbac55a6bb8",
+  "park-figures.fcm": "b6ed2c0e3e81de40be43286819e30c79aeff1a4ae53468a303e44cb6ef3be4b8",
   "boats.fcm": "27f5911d7c154518f9bf21b7da62ca62340bd0dc919f2a1feff4f0a43e07a6be",
   "air-taxis.fcm": "7747cdcc1a07a250fac2d0495bff0bea5b33cba937ae871f0ac4f1550140ea91",
   "public-art.fcm": "65e38c3423a39086070f19638ace916884b4153732ff4270112a8b4eec53f83f",

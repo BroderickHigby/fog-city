@@ -22,6 +22,8 @@
 # Resources/Playground holds the playground markers' name badges as the game's playground/view.js
 # paints them (`node visionos/tools/capture-playground-badges.mjs`; committed; they go into
 # playground.fcm, not into the app by themselves).
+# Resources/ParkArt holds the park easel's chart as the game's props.js paints it (`node
+# visionos/tools/capture-park-art.mjs`; committed; it goes into park-figures.fcm, not into the app by itself).
 # Resources/RoadPaint holds the road paint's worn film as the game's road-paint.js wears it (`node
 # visionos/tools/capture-road-paint.mjs`; committed; it goes into city.fcm, not into the app by itself).
 # Resources/Landforms holds the land round the bay in the game's own land shader's colours, drawn at

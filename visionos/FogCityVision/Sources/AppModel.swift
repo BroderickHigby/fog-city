@@ -134,6 +134,9 @@ final class AppModel {
     /// game's park life draws them (scene.json `parkLife`); -parkLife NO leaves the parks empty, to
     /// weigh their figures against the headset's frame time.
     let parkLife = UserDefaults.standard.object(forKey: "parkLife") == nil || UserDefaults.standard.bool(forKey: "parkLife")
+    /// The groups' props (blankets, cups, frisbees, drums, bikes, the easel's chart, the bubbles) as the
+    /// game's props.js places them; -parkProps NO leaves the groups empty-handed.
+    let parkProps = UserDefaults.standard.object(forKey: "parkProps") == nil || UserDefaults.standard.bool(forKey: "parkProps")
     /// The fare's rider slowly looks about while seated, as the game's does (the body skinned, its
     /// head turned each frame); -riderLooks NO holds their first seated frame's pose.
     let riderLooks = UserDefaults.standard.object(forKey: "riderLooks") == nil || UserDefaults.standard.bool(forKey: "riderLooks")

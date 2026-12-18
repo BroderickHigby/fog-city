@@ -1,0 +1,35 @@
+{
+ "format": "fog-city-park-art",
+ "formatVersion": 1,
+ "inputs": {
+  "waterfront/park-life/props.js": "b93353562d30460104176333476a537057e792efe5db1952548314b4c75f58e7",
+  "visionos/tools/capture-park-art.mjs": "d0da521807827f4111d6b6af33ba0f0a34ef87f8a1cdd78027de0d33bbaf8042",
+  "visionos/tools/park-art-entry.mjs": "c3250be4fbd6ac2e7f6e43b1b407ddc6000a3525b54353847eb48f1b05935e2d"
+ },
+ "images": {
+  "park-chart.png": {
+   "sha256": "0090bed7619e67fed604bd58e678bf0e13021649dfcd8fad5bf787d42cb9ea1e",
+   "bytes": 10875,
+   "size": [
+    256,
+    200
+   ]
+  }
+ },
+ "board": {
+  "roughness": 0.9,
+  "metalness": 0,
+  "colour": "#ffffff",
+  "colorSpace": "srgb",
+  "srgb": true
+ },
+ "probes": {
+  "paper": 0.88578125,
+  "green": 0.03916015625,
+  "red": 0.01630859375
+ },
+ "capturedWith": {
+  "browser": "chromium 158.0.8127.88",
+  "platform": "linux"
+ }
+}
