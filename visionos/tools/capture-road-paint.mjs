@@ -17,8 +17,9 @@
 // its cell's middle. The colour, normal and occlusion-roughness pictures hold the film's own in the
 // same 4 by 4 places (the same tile sixteen times), so a piece's one uv reads them all. Not carried:
 // the ragged bite the shader takes out of a paint's edges (`paintBite`, up to 3 cm where the
-// durability is low), so edges stay straight; and the far fade to the mean cover, which the
-// pictures' mips stand in for.
+// durability is low), so edges stay straight. The far fade to the mean cover is carried in the
+// opacity's own mip levels, each the shader's threshold of the film averaged to that level's texel
+// (paintOpacityMips), so the chips stay sharp holes at every distance where the game's do.
 //
 //   colour:  the film's colour, sRGB as the game samples it, averaged in linear light
 //   opacity: one grey tile a level, the film's durability through the level's smoothstep, raw
@@ -114,7 +115,7 @@ export function levelUv(k, u, v, paint = PAINT) {
  * smoothstep(.004, .03, length(fwidth(paintUv)))`, the film a metre) the cover moves to the
  * expected `1.05 - paintWorn` (`over` = .05), the chips gone, by `to` wholly. The atlas carries it in
  * its own mip levels: level L is what the GPU reads where a pixel spans 2^L texels, so it holds
- * the tile box-averaged that far and moved to its level's far cover by `paintFar` at that span.
+ * the film thresholded at that span (paintOpacityMips) moved to its far cover by `paintFar` there.
  */
 export const PAINT_FAR = Object.freeze({ from: 0.004, to: 0.03, over: 0.05 });
 /** How far level L of the atlas has moved to the far cover: `paintFar` where a pixel spans its texel. */
@@ -124,20 +125,38 @@ export const farCover = (k, paint = PAINT) => Math.min(1, 1 + PAINT_FAR.over - l
 
 /**
  * The opacity atlas's mip levels 1 to log2(tilePx) (a tile a pixel at the last; no level mixes two
- * tiles): each tile's level-0 opacity averaged 2^L by 2^L, moved to its far cover by `farOfLevel(L)`.
- * Returns [{ level, width, height, far, grey }].
+ * tiles), each the shader's own sum where a pixel spans that level's texel: the game samples its
+ * film through the GPU's mips, so it thresholds the durability ALREADY averaged over the pixel
+ * (`smoothstep( worn - aa, worn + aa, paintTex.a )`, `aa = max( fwidth( a ), .03 )`), and only then
+ * moves the cover to its far mean (`paintFar`). So level L holds, for each tile's threshold, the
+ * film's durability (`durability`: its alpha, filmPx squared) averaged over the texel's footprint
+ * (the tile's own texels times 2^L squared), through that smoothstep (aa its steps at that level, at
+ * least .03), moved to the far cover by `farOfLevel(L)`: a chip larger than the pixel stays a sharp
+ * hole and a smaller one fills, as the game's do, where averaging the worn level-0 opacity (the bake
+ * before Dec 18) turned every chip a pixel spans to grey. Returns [{ level, width, height, far, grey }].
  */
-export function paintOpacityMips(opacity, paint = PAINT) {
-  const T = paint.tilePx, G = paint.grid, W = T * G, out = [];
-  if (opacity.length !== W * W) throw new Error(`the opacity atlas is ${opacity.length} pixels, not ${W} squared`);
+export function paintOpacityMips(durability, paint = PAINT) {
+  const T = paint.tilePx, G = paint.grid, F = paint.filmPx, S = F / T, out = [];
+  if (durability.length !== F * F) throw new Error(`the durability is ${durability.length} texels, not ${F} squared`);
   for (let L = 1; T >> L >= 1; L++) {
-    const t = T >> L, w = t * G, s = 1 << L, far = farOfLevel(L, paint), grey = new Uint8Array(w * w);
+    const t = T >> L, w = t * G, f = S << L, far = farOfLevel(L, paint), grey = new Uint8Array(w * w);
+    // (the film's durability averaged to this level's texels, and the shader's step at that size: the
+    // film tiles, so a texel's neighbour across the tile's edge is the first of the next copy)
+    const a = new Float32Array(t * t), aa = new Float32Array(t * t);
+    for (let y = 0; y < t; y++) for (let x = 0; x < t; x++) {
+      let sum = 0;
+      for (let sy = 0; sy < f; sy++) for (let sx = 0; sx < f; sx++) sum += durability[(y * f + sy) * F + x * f + sx];
+      a[y * t + x] = sum / (f * f);
+    }
+    for (let y = 0; y < t; y++) for (let x = 0; x < t; x++) {
+      const i = y * t + x;
+      aa[i] = Math.max(paint.aa, Math.abs(a[y * t + (x + 1) % t] - a[i]) + Math.abs(a[((y + 1) % t) * t + x] - a[i]));
+    }
     for (let k = 0; k < G * G; k++) {
-      const col = k % G, row = G - 1 - Math.floor(k / G), m = farCover(Math.min(k, paint.levels - 1), paint);
+      const col = k % G, row = G - 1 - Math.floor(k / G), level = Math.min(k, paint.levels - 1), m = farCover(level, paint), worn = levelWorn(level, paint);
       for (let y = 0; y < t; y++) for (let x = 0; x < t; x++) {
-        let sum = 0;
-        for (let sy = 0; sy < s; sy++) for (let sx = 0; sx < s; sx++) sum += opacity[(row * T + y * s + sy) * W + col * T + x * s + sx];
-        grey[(row * t + y) * w + col * t + x] = byte((sum / (s * s * 255)) * (1 - far) + m * far);
+        const i = y * t + x;
+        grey[(row * t + y) * w + col * t + x] = byte(smoothstep(worn - aa[i], worn + aa[i], a[i]) * (1 - far) + m * far);
       }
     }
     out.push({ level: L, width: w, height: w, far, grey });
@@ -196,7 +215,7 @@ export function paintPictures({ albedo, normal, orm, width, height }, paint = PA
     }
   }
   return {
-    colour, opacity, normal: nrm, orm: ormOut, width: W, height: W,
+    colour, opacity, normal: nrm, orm: ormOut, width: W, height: W, durability: a,
     stats: { cover: [...cover].map((v) => Number((v / (T * T)).toFixed(4))) },
   };
 }
@@ -251,7 +270,7 @@ export async function captureRoadPaint({ log = console.log } = {}) {
       pictures[ch] = { file: name, sha256: sha(png), bytes: png.length };
     }
     // (the opacity's own mip levels: the far fade, paintOpacityMips)
-    for (const mip of paintOpacityMips(made.opacity)) {
+    for (const mip of paintOpacityMips(made.durability)) {
       const png = greyPNG(mip.width, mip.height, mip.grey), name = `road-paint-opacity-${mip.level}.png`;
       files.set(name, png);
       pictures[`opacity-${mip.level}`] = { file: name, sha256: sha(png), bytes: png.length, level: mip.level, far: Number(mip.far.toFixed(4)) };

@@ -3728,9 +3728,12 @@ toward `1.05 - paintWorn`, wholly by 3 cm), so a stripe or bar a few metres ahea
 slightly see-through coat and only the paint near the eye shows its chips. A picture's own mip
 levels, averaged, would keep the film's blotches to the horizon, so `capture-road-paint.mjs` makes
 the opacity's levels itself (`paintOpacityMips`): level L, which the GPU reads where a pixel spans
-2^L texels, is each tile averaged that far and moved to its level's far cover by `paintFar` at that
-span (level 1 by .06, level 2 by .41, level 3 on wholly), down to a pixel a tile so no level mixes
-two levels of wear. The city file carries them as `opacityMips`, and the app makes the paint's
+2^L texels, is the film's durability averaged over that texel and put through the tile's
+threshold, as the shader thresholds the film its GPU has already filtered (so a chip wider than
+the pixel stays a sharp hole and a finer one fills, where averaging the worn picture, the bake
+before Dec 18, turned every chip a pixel spans grey), then moved to its level's far cover by
+`paintFar` at that span (level 1 by .06, level 2 by .41, level 3 on wholly), down to a pixel a
+tile so no level mixes two levels of wear. The city file carries them as `opacityMips`, and the app makes the paint's
 opacity one texture from them (a RealityKit `LowLevelTexture` filled by one blit; `-paintFarFade
 NO` lets RealityKit average its own), read by the larger of a pixel's two spans as the game's
 `length(fwidth(uv))` measures it. A desk preview of the 1800 Montgomery bike lane beside the

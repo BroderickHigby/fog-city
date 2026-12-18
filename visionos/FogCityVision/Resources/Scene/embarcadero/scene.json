@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "23da7447c7984ad4"
  },
- "sceneVersion": "9788fccf19f51ff9",
+ "sceneVersion": "3b0ba6a0614cd6ed",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -363,8 +363,8 @@
     "opacity": "ccf82ed1a38227ec297423943bec15147dc70d7b51979cc7aed8cf8e36bf474c",
     "normal": "6b1f796482661c933d3bc0ed21207a8bf683e4c04aad16ab797c2cb5c6b13689",
     "orm": "cb52626173c0235e8e43a73b19d1da6935ab6356e171a94ebdaf1db4d8570902",
-    "opacity-1": "12dd349371bd4f04bd581e7c0be9853d3455ab6732064ac7cb2177266a805fe1",
-    "opacity-2": "3e139519e5e3d188b6daa136373720a17993e93303dfd3b9e40f925993478034",
+    "opacity-1": "52fe2151fec8e8f5010b82dcf899154179a1bfddecbaf78d814dec98a7a38770",
+    "opacity-2": "e2e6de8640b39685cad66cefca293e75946ceab8bfced5d6333d55228fc49d15",
     "opacity-3": "2f15ce262d54c0856f2c7ba6bdb1e808dcaeb9f828636142d129a8ed87751424",
     "opacity-4": "8a875a07b8fe29bd613b9e00dfc2efd9184aab9190e9b08b22a1e04078de4af6",
     "opacity-5": "c9b0a29cefa14c4052afcfa54e9327eda175eebc38d6d5ba6a420a8db7ec625c",
@@ -55672,7 +55672,7 @@
   }
  },
  "files": {
-  "city.fcm": "da82cd3c0bbd117d5eb4bfa2bfd8cb2606e9138347da0d9a70bbc8f86e3d0997",
+  "city.fcm": "cc3f8e7a6fee2e4e94fe013122c17d3fc107d3fc9e7541d62eb62b63643b4c71",
   "road-patches.fcm": "91297a49013dad4e0ed5a44508037f6581fc0a82a7b3481b95be830c2581ce9e",
   "side-curbs.fcm": "e6cd2d348bd23a7b05b0915149251a993de17801dc3126a151ec2b5338b8f971",
   "far-city.fcm": "eed3bc3f62f954b6c9aa9ca37883fbc1b88ac756a8824f03a5304e6141de79c5",

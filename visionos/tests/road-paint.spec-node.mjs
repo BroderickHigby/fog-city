@@ -13,7 +13,7 @@ import { inflateSync } from 'node:zlib';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { SCENE_DIR } from '../tools/export-scene.mjs';
 import { readFCMesh } from '../tools/fcmesh.mjs';
-import { readRoadPaint, roadPaintStale, PAINT, PAINT_WEAR, PAINT_FAR, farOfLevel, farCover, paintWorn, paintNoise, levelOf, levelUv, levelWorn } from '../tools/capture-road-paint.mjs';
+import { readRoadPaint, roadPaintStale, PAINT, PAINT_WEAR, PAINT_FAR, farOfLevel, farCover, paintWorn, paintNoise, levelOf, levelUv, levelWorn, paintOpacityMips } from '../tools/capture-road-paint.mjs';
 import { restoreWorld } from '../core/slice-world.mjs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
 import { buildMarkingMeshes, decodeJunction } from '../../src/render/street-markings.ts';
@@ -84,10 +84,10 @@ test("the pictures are the game's paint film, kept at each level of wear as the 
   }
 });
 
-test("the opacity's own mip levels carry the game's far fade: each tile averaged, then moved to its far cover as a pixel spans more of the film", () => {
+test("the opacity's own mip levels carry the game's far fade: the film thresholded where a pixel spans it, then moved to its far cover", () => {
   const { record, files } = readRoadPaint();
   assert.deepEqual(record.far, PAINT_FAR);
-  const L0 = readPNG(files.get('opacity')), T = PAINT.tilePx, G = PAINT.grid;
+  const T = PAINT.tilePx, G = PAINT.grid;
   // (road-paint.js: paintFar = smoothstep(.004, .03, length(fwidth(paintUv))), paintKeep = mix(paintKeep, 1.05 - paintWorn, paintFar))
   const levels = Object.values(record.pictures).filter((p) => p.level).map((p) => p.level);
   assert.deepEqual(levels, [1, 2, 3, 4, 5, 6, 7, 8], 'down to a pixel a tile, no level mixing two tiles');
@@ -96,22 +96,35 @@ test("the opacity's own mip levels carry the game's far fade: each tile averaged
   assert.ok(farOfLevel(1) > 0.03 && farOfLevel(1) < 0.1 && farOfLevel(2) > 0.3 && farOfLevel(2) < 0.5 && farOfLevel(3) === 1, [1, 2, 3].map((L) => farOfLevel(L)).join(' '));
   for (let k = 0; k < PAINT.levels; k++) assert.ok(Math.abs(farCover(k) - Math.min(1, 1.05 - levelWorn(k))) < 1e-12);
   for (const L of levels) {
-    const pic = readPNG(files.get(`opacity-${L}`)), t = T >> L, s = 1 << L, far = farOfLevel(L);
+    const pic = readPNG(files.get(`opacity-${L}`)), t = T >> L, far = farOfLevel(L);
     assert.deepEqual([pic.width, pic.height, pic.channels], [t * G, t * G, 1], `level ${L}`);
     assert.equal(record.pictures[`opacity-${L}`].far, Number(far.toFixed(4)));
     for (let k = 0; k < G * G; k++) {
       const col = k % G, row = G - 1 - Math.floor(k / G), m = farCover(k);
-      let worst = 0, sum = 0;
+      // (each texel the near cover, 0 to 1, moved by far to m; whole far off: the tile one cover, the game's 1.05 - paintWorn)
+      const lo = m * far, hi = (1 - far) + m * far;
       for (let y = 0; y < t; y++) for (let x = 0; x < t; x++) {
-        let box = 0;
-        for (let sy = 0; sy < s; sy++) for (let sx = 0; sx < s; sx++) box += L0.px[(row * T + y * s + sy) * L0.width + col * T + x * s + sx];
-        const want = (box / (s * s * 255)) * (1 - far) + m * far, got = pic.px[(row * t + y) * pic.width + col * t + x] / 255;
-        worst = Math.max(worst, Math.abs(got - want)); sum += got;
+        const got = pic.px[(row * t + y) * pic.width + col * t + x] / 255;
+        assert.ok(got >= lo - 0.5 / 255 - 1e-9 && got <= hi + 0.5 / 255 + 1e-9, `level ${L} tile ${k}: ${got} outside ${lo}..${hi}`);
       }
-      assert.ok(worst <= 0.5 / 255 + 1e-9, `level ${L} tile ${k}: off by ${worst}`);
-      // (whole far off: the tile one cover, the game's 1.05 - paintWorn)
-      if (far === 1) assert.ok(Math.abs(sum / (t * t) - m) <= 0.5 / 255 + 1e-9, `level ${L} tile ${k} is its far cover`);
     }
+  }
+  // (the order the shader takes: the durability averaged over the pixel FIRST, then the threshold. A
+  // made-up film: its left half big chips (32 film texels, 8 of level 0's), its right half a
+  // checkerboard of single texels; durability 1 or 0, so the average is .5 where a pixel spans the board)
+  const F = PAINT.filmPx, film = new Float32Array(F * F);
+  for (let y = 0; y < F; y++) for (let x = 0; x < F; x++) film[y * F + x] = x < F / 2 ? ((x >> 5) + (y >> 5)) & 1 : (x + y) & 1;
+  const mips = paintOpacityMips(film);
+  assert.deepEqual(mips.map((m) => m.level), levels);
+  const one = mips[0], t1 = T >> 1, at = (k, x, y) => one.grey[((G - 1 - Math.floor(k / G)) * t1 + y) * one.width + (k % G) * t1 + x] / 255;
+  for (const k of [2, 5, 15]) {
+    const worn = levelWorn(k), m = farCover(k), far = one.far;
+    // (a big chip, wider than level 1's texel, stays a sharp hole or a whole coat inside it)
+    const chip = at(k, 2, 2), coat = at(k, 5, 2);
+    assert.ok(Math.abs(chip - m * far) <= 1 / 255 && Math.abs(coat - ((1 - far) + m * far)) <= 1 / 255, `tile ${k}: chip ${chip}, coat ${coat}`);
+    // (the board, finer than the texel: the threshold of its .5, whole paint below a worn of .47, none above .53, never the old grey .5)
+    const board = at(k, t1 - 3, 3), want = (worn < 0.47 ? 1 : worn > 0.53 ? 0 : null);
+    if (want !== null) assert.ok(Math.abs(board - (want * (1 - far) + m * far)) <= 1 / 255, `tile ${k} (worn ${worn}): the board reads ${board}`);
   }
 });
 

@@ -6,7 +6,7 @@
     "public/textures/surfaces/road-paint_albedo.webp": "190b8f47549c80798876c51e397b0a95c5ec3eb29c1df4f91247ddb0fef0bbc9",
     "public/textures/surfaces/road-paint_normal.webp": "cbfedd23a26f34817b87a9a760124ea07bdebe926acc77257b3a941474ace880",
     "public/textures/surfaces/road-paint_orm.webp": "e6940bc5979684a964a868d0d8e3d690a95100d85ee3bd8fd955b4c699eb6ced",
-    "visionos/tools/capture-road-paint.mjs": "86baddc6bb067c0ea5f1501cd4af5af7c1c0c447eef22e7031adf4613c6716e5"
+    "visionos/tools/capture-road-paint.mjs": "9a42b12d2d18a39fe3d0474d21477ade2896212219e17bb82a78b7d87638f14a"
   },
   "source": "waterfront/city-surfaces/road-paint.js wearPaint, as waterfront/markings.js paints the route's stripes and waterfront/city.js wears the junctions' bars",
   "paint": {
@@ -90,15 +90,15 @@
     },
     "opacity-1": {
       "file": "road-paint-opacity-1.png",
-      "sha256": "12dd349371bd4f04bd581e7c0be9853d3455ab6732064ac7cb2177266a805fe1",
-      "bytes": 173766,
+      "sha256": "52fe2151fec8e8f5010b82dcf899154179a1bfddecbaf78d814dec98a7a38770",
+      "bytes": 106270,
       "level": 1,
       "far": 0.0582
     },
     "opacity-2": {
       "file": "road-paint-opacity-2.png",
-      "sha256": "3e139519e5e3d188b6daa136373720a17993e93303dfd3b9e40f925993478034",
-      "bytes": 45873,
+      "sha256": "e2e6de8640b39685cad66cefca293e75946ceab8bfced5d6333d55228fc49d15",
+      "bytes": 32567,
       "level": 2,
       "far": 0.421
     },
