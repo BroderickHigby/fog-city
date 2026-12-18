@@ -60,7 +60,8 @@
   const bitmaps = { made: 0, closed: 0 };
   if (globalThis.createImageBitmap) {
     const make = globalThis.createImageBitmap;
-    globalThis.createImageBitmap = function (...a) { bitmaps.made++; return make.apply(this, a); };
+    // (counted when the decode gives a bitmap: a decode that fails makes none)
+    globalThis.createImageBitmap = function (...a) { const p = make.apply(this, a); p.then(() => { bitmaps.made++; }, () => {}); return p; };
     const close = ImageBitmap.prototype.close;
     ImageBitmap.prototype.close = function () { bitmaps.closed++; return close.call(this); };
   }
