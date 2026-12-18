@@ -162,3 +162,108 @@ public struct TrafficWheels {
     /// A front wheel's turn about the vertical for a car's steering (radians, the game's `rotation.y`).
     public static func yaw(steer: Double) -> Double { -steer }
 }
+
+/// The soft flare the web game draws round a moving car's lit lamps (waterfront/taxi-lighting/glow.js,
+/// placed by fleet.js createFleetLighting's update; export-scene.mjs lamp-glow.mjs): one round
+/// glow a lamp, `size * weather.spread` metres across, at the lamp's anchor `liftM` out along its
+/// normal and drawn up to `pullM` nearer the eye, its light the lamp's colour times `alpha` times
+/// the picture's soft profile (brightest, `picture.peak`, in the middle). The anchors are where the
+/// game's own lighting finds each family's lamps on its middle model. A stop lamp's level comes
+/// from its lens's glow, which the drive tells (TrafficCar.lamp); a headlamp's is the weather's.
+public struct LampGlow: Decodable, Equatable {
+    public struct Weather: Decodable, Equatable {
+        public var id: String
+        /// The weather's tail lamp level (0 on the clear afternoon: a stop lamp glows by its brake alone) and headlamp level.
+        public var tail: Double
+        public var head: Double
+        /// Scale every flare's light and size.
+        public var glow: Double
+        public var spread: Double
+    }
+    /// A lamp of a model: where its glow stands and which way the lamp faces, in the car's own frame.
+    public struct Anchor: Decodable, Equatable {
+        public var centre: [Double]
+        public var normal: [Double]
+        public var point: SIMD3<Double> { centre.count >= 3 ? SIMD3(centre[0], centre[1], centre[2]) : .zero }
+        public var facing: SIMD3<Double> { normal.count >= 3 ? SIMD3(normal[0], normal[1], normal[2]) : SIMD3(0, 0, 1) }
+    }
+    public struct Anchors: Decodable, Equatable {
+        public var tail: [Anchor]
+        public var head: [Anchor]
+    }
+    public struct Pair: Decodable, Equatable {
+        public var tail: Double
+        public var head: Double
+    }
+    public struct Colours: Decodable, Equatable {
+        public var tail: [Double]
+        public var head: [Double]
+    }
+    public struct Emissive: Decodable, Equatable {
+        public var tail: Double
+        public var brake: Double
+    }
+    public struct Picture: Decodable, Equatable {
+        public var file: String
+        public var width: Int
+        public var height: Int
+        /// The profile's value in its middle, which the picture's 255 stands for.
+        public var peak: Double
+    }
+    public var source: String
+    public var weather: Weather
+    /// Linear light, by lamp role.
+    public var colours: Colours
+    public var size: Pair
+    public var liftM: Double
+    public var pullM: Double
+    public var stopShare: Double
+    public var headShare: Double
+    public var minLevel: Double
+    public var facing: [Double]
+    public var fogShare: Double
+    public var fogDensity: Double
+    public var minAlpha: Double
+    /// The stop lamp lens's glow at a tail lamp's full and at a full brake (the game's FLEET_EMISSIVE).
+    public var emissive: Emissive
+    public var picture: Picture
+
+    /// A stop lamp's flare level from its lens's glow as the drive tells it (TrafficCar.lamp, the
+    /// game's stopTail of the car's tail and brake levels): fleet.js update's `.2 tail (1 - brake) +
+    /// brake`, the tail level being the weather's (it starts there and its target is the weather's).
+    public func stopLevel(lens glow: Double) -> Double {
+        let t = weather.tail, lit = t * emissive.tail, span = emissive.brake - lit
+        let brake = span > 0 ? min(max((glow - lit) / span, 0), 1) : 0
+        return stopShare * t * (1 - brake) + brake
+    }
+
+    /// A headlamp's flare level (fleet.js update: `.55` times the weather's head level, which the game's filament holds).
+    public var headLevel: Double { headShare * weather.head }
+
+    /// A flare's light at its middle over its profile's peak (glow.js's vertex shader): the level,
+    /// times how squarely the lamp faces the eye, the weather's gain and the fog's share. `normal`
+    /// and `toEye` (from the glow toward the eye) in one frame; `distance` from the eye in metres.
+    public func alpha(level: Double, normal: SIMD3<Double>, toEye: SIMD3<Double>, distance: Double) -> Double {
+        guard level >= minLevel, facing.count >= 2 else { return 0 }
+        let n = simd_length(normal), e = simd_length(toEye)
+        guard n > 0, e > 0 else { return 0 }
+        let cosine = simd_dot(normal, toEye) / (n * e)
+        let t = min(max((cosine - facing[0]) / (facing[1] - facing[0]), 0), 1)
+        let d = max(0.2, distance)
+        let fog = 1 - exp(-fogDensity * fogDensity * d * d)
+        let a = level * t * t * (3 - 2 * t) * weather.glow * (1 - fogShare * fog)
+        return a > minAlpha ? a : 0
+    }
+
+    /// How far across a lamp's flare is (metres).
+    public func diameter(tail: Bool) -> Double { (tail ? size.tail : size.head) * weather.spread }
+
+    /// The see-through colour that stands for the flare's added light (the light over its brightest
+    /// channel; the opacity is that channel times the light), and the opacity at the flare's middle for `alpha`.
+    public func seeThrough(tail: Bool) -> (colour: SIMD3<Double>, scale: Double) {
+        let c = tail ? colours.tail : colours.head
+        let rgb = c.count >= 3 ? SIMD3(c[0], c[1], c[2]) : SIMD3<Double>(1, 1, 1)
+        let top = max(rgb.x, max(rgb.y, rgb.z), 1e-6)
+        return (rgb / top, top * picture.peak)
+    }
+}

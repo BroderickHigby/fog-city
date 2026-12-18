@@ -56,6 +56,7 @@ import { addStreetRepairs } from '../../waterfront/street-repairs/index.js';
 import { yellowPictures, yellowStrip, AIR_YELLOW, YELLOW_TEX, YELLOW_LIFT, ROAD_AIR_SOURCE, AIR_DARK, ROAD_ANISOTROPY, darkPictures, asphaltShare, readPNG } from './road-air.mjs';
 import { bakeGreenLane, GREEN_LANE_SOURCE, GREEN_LOOK, GREEN_MESH, GREEN_MATERIAL, REPAIR_LINES, REPAIR_PAINT } from './green-lane.mjs';
 import { roadPatchPack } from './road-patches.mjs';
+import { familyLamps, glowPicture, lampGlowRecord, LAMP_GLOW_PICTURE } from './lamp-glow.mjs';
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Matrix4, MeshPhysicalMaterial, PlaneGeometry, Texture } from 'three';
 import { drapePavement } from '../../src/render/pavement-drape.ts';
 import { dropWaterTriangles } from '../../src/render/tile-streamer.ts';
@@ -3177,7 +3178,19 @@ export async function exportScene(id = 'embarcadero') {
         if (!m || Math.abs(m.radius - w.radius) > 0.01) throw Error(`the traffic's ${id}: the close-up model's ${w.node} is not the middle model's`);
       }
     }
-    trafficView = { cars: moving.cars.length, view: moving.view, models };
+    // The soft flare the game draws round each car's lit lamps (lamp-glow.mjs: taxi-lighting/glow.js
+    // placed by fleet.js): each family's lamp anchors as the game's own refineFamily finds them on its
+    // middle model, used for every tier as traffic-view.js does, and the flare's numbers and picture.
+    const anchors = await familyLamps(Object.keys(models));
+    for (const [id, lamps] of Object.entries(anchors)) {
+      if (lamps.tail.length < 2 || lamps.head.length < 2) throw Error(`the traffic's ${id}: the game finds ${lamps.tail.length} stop and ${lamps.head.length} head lamps on its model`);
+      models[id].lamps = { tail: lamps.tail, head: lamps.head };
+    }
+    const picture = glowPicture();
+    files.set(LAMP_GLOW_PICTURE, Buffer.from(picture.bytes));
+    // (the scene's fog as the running game has it, the weather's haze laid on: capture-sky.mjs)
+    const glow = lampGlowRecord(DRIVE_WEATHER, { fogDensity: readSky()?.record.fogDensity ?? 0, picture });
+    trafficView = { cars: moving.cars.length, view: moving.view, models, glow };
   }
   // The people on the pavements (export-people.mjs writes who they are and how each looks): the
   // game's humanoid figure for the body shapes they have, one mesh frame after another for the

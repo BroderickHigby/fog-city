@@ -204,6 +204,10 @@ final class AppModel {
     /// close-up models (about 27,000 triangles a car, four times the middle model), as the web game
     /// draws them; -nearCars NO draws the middle model there too, to compare what they cost on the headset.
     let nearCars = UserDefaults.standard.object(forKey: "nearCars") == nil || UserDefaults.standard.bool(forKey: "nearCars")
+    /// The traffic's lit lamps carry the soft round flare the web game draws round them
+    /// (taxi-lighting/glow.js: red round a braking car's stop lamps, faint round its headlamps);
+    /// -lampGlow NO leaves the lenses alone glowing, to compare its look and cost on the headset.
+    let lampGlow = UserDefaults.standard.object(forKey: "lampGlow") == nil || UserDefaults.standard.bool(forKey: "lampGlow")
     /// -cityDrawM 1500: draw the city's blocks within this many metres of the cab instead of the
     /// scene's own distance (scene.json city.drawM), to find what the headset holds at its frame rate.
     let cityDrawM: Double? = UserDefaults.standard.object(forKey: "cityDrawM") == nil ? nil : UserDefaults.standard.double(forKey: "cityDrawM")

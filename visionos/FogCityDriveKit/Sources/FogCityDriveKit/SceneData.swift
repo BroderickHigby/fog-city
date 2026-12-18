@@ -577,6 +577,9 @@ public struct SceneManifest: Decodable {
             public func drawn(at tier: Int) -> Tier { tier >= 2 ? far : tier <= 0 ? (near ?? mid) : mid }
             /// Every tier's model the scene has, the close-up one first where there is one.
             public var tiers: [Tier] { [near, mid, far].compactMap { $0 } }
+            /// Where the game's fleet lighting finds the family's lamps (LampGlow.Anchor), the same for
+            /// every tier; nil in a scene exported before the lamps' flares.
+            public var lamps: LampGlow.Anchors?
         }
         /// How many cars the drive core's traffic has on this scene's slice.
         public var cars: Int
@@ -584,6 +587,8 @@ public struct SceneManifest: Decodable {
         public var view: TrafficInfo.View
         /// By the game's car family id (TrafficInfo.Car.model).
         public var models: [String: Model]
+        /// The soft flare round a car's lit lamps (LampGlow); nil in a scene exported before it.
+        public var glow: LampGlow?
     }
     /// The figures of the people on the pavements (export-scene.mjs): the file of the game's
     /// humanoid figure's frames (FigureFile) for the body shapes the people have, and the

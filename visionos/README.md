@@ -542,10 +542,26 @@ Only rendering, head tracking, comfort and native input live in Swift.
   game does (`race/index.js` `filter` and `nearBodies`, mirrored in `race-session.mjs`): a
   parked or moving car passed with under 0.9 m to spare is a near miss (NOS +5; never a kerb
   car, every street is lined with them), and for the 1.5 s after a put-back the player's car
-  goes through other cars instead of being stood inside one. Not carried yet: the moulded
-  pattern and hot centre the game's shader draws on a lit lens and the soft flare round it
-  (`taxi-lighting/lens.js`, `glow.js`; a lens here glows evenly) and the headlights (a tenth lit
-  on a clear day in the game).
+  goes through other cars instead of being stood inside one. Round each lit lamp the game
+  draws a soft flare (`taxi-lighting/glow.js`, placed by `fleet.js createFleetLighting`), and so
+  does the app: `tools/lamp-glow.mjs` runs the game's own `refineFamily` on each family's middle
+  model in Node to find its lamps as the game does (the lens meshes' bulbs, averaged by area,
+  left and right: two stop lamps facing back and two headlamps facing ahead on every family),
+  and scene.json carries those anchors and glow.js's numbers in the drive's clear weather. Each
+  flare is a round picture of the shader's profile, 24 cm across round a stop lamp and 34 cm
+  round a headlamp (the lamp's size times the weather's spread), 3 cm out from the lamp and drawn
+  22 cm nearer the eye, turned to the eye (`BillboardComponent`); its light is fleet.js's level
+  (a stop lamp's from its brake, read back from the lens glow the core tells; a headlamp's
+  `.55` of the weather's tenth) times how squarely the lamp faces the eye and the weather's
+  gain, so a stop lamp never shows through the front of its car and the headlamps only just
+  glow in the afternoon. The game adds its light; the app draws it as see-through colour (the
+  light over its brightest channel, opaque by that channel), which matches on the dark of a
+  car's back and dims a bright wall behind a flare a little. Not carried: the game's floor of
+  2 pixels for a far flare (a stop lamp's reaches it about 110 m off in a 60-degree view 1,080
+  pixels high), the moulded pattern
+  and hot centre the game's shader draws on a lit lens (`taxi-lighting/lens.js`; a lens here
+  glows evenly) and the headlamps' own lenses (a tenth lit on a clear day in the game).
+  `-lampGlow NO` leaves the lenses alone glowing.
 - **People on the pavements.** The web game's promenade crowd (`waterfront/promenade/`): 606
   people on 17 pavements and plazas from the Ferry Building to the Marina, strolling, running
   (86 of them), walking dogs, talking, keeping the market's stalls. The game makes that crowd
@@ -1931,6 +1947,16 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     pictures scene.json records. The drift guard pins the shader's lines (built from the tool's
     numbers), surface.js installing it on the three road materials, the junction patches' material,
     the grain's lines and the exporter's two calls.
+  - the soft flare round the traffic's lit lamps (`lamp-glow.spec-node.mjs`, 5 tests): the game's
+    refineFamily finds two stop lamps behind and two headlamps in front on every family, mirrored,
+    at a lamp's height and facing out of the car, and scene.json has those anchors; the picture
+    is glow.js's profile (brightest in the middle, nothing at the rim) under the name scene.json
+    records; the stop level read back from the core's lens glow is fleet.js's on every tick of a
+    brake through the game's filament, in clear, dusk and fog weather; the light's facing, gain and
+    fog; scene.json's record is the game's numbers in the drive's weather. The drift guard pins
+    glow.js's shader lines and defaults, fleet.js's sizes, levels and placing, and traffic-view.js
+    giving the tiers' group the middle model's anchors; Swift `TrafficTests` decodes it all and
+    checks LampGlow's numbers against Node's.
   - the game's own models on their sites (`facades.spec-node.mjs`, and `scenery.spec-node.mjs`):
     the scenery record names the buildings the game hid (Hillstone's among them); the city leaves
     out those within the capture's reach (no wall or roof inside Hillstone's site) and the pack
@@ -2412,6 +2438,12 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   stretch takes 9.1 to 9.2 ms with the animals and 8.6 to 9.0 ms without them. The artifact upload at the
   end failed on GitHub's side (ENOTFOUND). macos-15-intel and the Apple silicon jobs were
   cancelled without a runner.
+- Commit 1f05d09 (the road's saw-cut patches), 12:59 to 13:22 UTC on Dec 18: the Node job and
+  the scenery passed. On both Intel Macs the scene's export ran out of Node's heap (2 GB there by
+  default; the patches' 812k triangles took it over), so the kit tests were skipped and the
+  tests that read the scene's files failed for want of them; the type-check of the kit and the
+  app against visionOS passed on both (the patches' streaming compiles). The export steps now
+  give Node 6 GB. The Apple silicon jobs were cancelled without a runner.
 - Commit b7be1a0 (each race effect alone), 06:21 to 07:53 UTC on Dec 17: the Node job and both
   Intel Macs passed (the new switches type-checked against visionOS); on Apple silicon the kit's
   tests, the app's build and its tests passed. This runner had the newer image (20261215), so
@@ -2735,7 +2767,7 @@ The cloud cannot measure or judge these:
    (`-nearCars NO` is the comparison) and how they look beside the cab at a red light: paint,
    wheels, size, and no jump as a car changes model at 25 m; whether cars seen moving between ticks look
    smooth; the stop lamps: whether a lit lens reads as a brake light in the afternoon sun (it
-   glows evenly at the game's 2.2, with no flare round it), on the car ahead as it slows and
+   glows evenly at the game's 2.2; its flare is item 56), on the car ahead as it slows and
    on the queue at a red light, whether the steps of its rise and fall show, and any hitch
    as lamps change (each change assigns a material to one small part); the same for Moss's
    and Dax's stop lamps in the race (Dax's LED banks follow his brake tick by tick, so they
@@ -3193,6 +3225,15 @@ The cloud cannot measure or judge these:
     out to 60 m), whether their edges shimmer or flicker against the road as the cab
     moves (they lie 4 mm over it), whether a 100 m square of them pops in, and what they cost the
     frame (`-roadPatches NO` to compare).
+56. **The flare round the traffic's lit lamps** (`stop-flare`, `head-flare` under each car):
+    say whether a braking car ahead shows a soft red glow round each stop lamp as on the Mac,
+    sitting on the lamp and not floating off it or cut by the bumper (each is drawn 22 cm nearer
+    the eye than its lamp), whether it stays round and turned to each eye as the head moves,
+    whether it fades smoothly as the car turns away and is never seen through the car's front,
+    whether the headlamps' faint white glow shows at all in the afternoon (about a fortieth of the
+    light at most) or reads as a speck, whether a flare's rise and fall in 1/128 steps of light
+    shows as steps, and what the flares cost (up to four quads a car in sight; `-lampGlow NO` to
+    compare).
 
 ## Street scenery from the running game
 
@@ -3447,7 +3488,7 @@ through them, where the web game knocks them about like the bins; so are the fur
 two seats at Pier 17 and three bike racks at Pier 19, 28 m and 15 m from the route's line on
 the piers' aprons: every other piece of that kit, its planters, cabinets and bus shelter among
 them, stands on Marina Boulevard past this course's finish; hydrants and bike-share docks are
-in no car's way in the web game either), the lens pattern and flare of the traffic's lamps, the
+in no car's way in the web game either), the lens pattern of the traffic's lamps and their headlamps' lenses, the
 cars of the Pier 45 court's car park, the kerb cars' lighter far form and the close-up glass and
 lamps of those drawn whole,
 the driver seated in one of the Marina's two show cars, people (a shoved parked car stops

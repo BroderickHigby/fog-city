@@ -4693,3 +4693,59 @@ test('the game\'s logo still splits into the sun and the words as the app icon\'
   const project = read('visionos/FogCityVision/project.yml');
   assert.ok(project.includes('"$SRCROOT/../tools/draw-vision-icon.sh"') && project.includes('ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon') && project.includes('- path: Assets.xcassets'), 'project.yml: the icon drawn and compiled');
 });
+
+test("the soft flare round a moving car's lit lamps is still glow.js's, placed by fleet.js as lamp-glow.mjs reads it", async () => {
+  const { LAMP_GLOW: L } = await import('../tools/lamp-glow.mjs');
+  const glow = read('waterfront/taxi-lighting/glow.js'), fleet = read('waterfront/taxi-lighting/fleet.js'), view = read('waterfront/traffic-view.js');
+  const g = (v) => (Number.isInteger(v) ? v.toFixed(1) : String(v));
+  // (glowAlpha and glowProfile run these lines; the app's LampGlow does too)
+  for (const line of [
+    'float d = max(0.2, -mv.z);',
+    `float facing = smoothstep(${g(L.facing[0])}, ${g(L.facing[1])}, dot(n, normalize(-mv.xyz)));`,
+    'float fog = 1.0 - exp(-uFogDensity * uFogDensity * d * d);',
+    `float a = lampLevel * facing * uGain * (1.0 - ${g(L.fogShare)} * fog);`,
+    'vColor = lampColor * a;',
+    `float px = clamp(lampSize * uSpread * uScale / d, ${g(L.px[0])}, uMaxSize);`,
+    `gl_PointSize = a > ${g(L.minAlpha)} ? px : 0.0;`,
+    'mv.xyz += normalize(-mv.xyz) * min(uPull, d * 0.5);',
+    'if (r2 >= 1.0) discard;',
+    `float g = (exp(-r2 * ${g(L.profile[0][1])}) * ${g(L.profile[0][0])} + exp(-r2 * ${g(L.profile[1][1])}) * ${g(L.profile[1][0])}) * (1.0 - r2);`,
+    'gl_FragColor = vec4(vColor * g, 1.0);',
+    `export function createGlow(capacity, { pull = ${L.pullM}, maxSize = ${L.px[1]} } = {}) {`,
+    'uniforms.uGain.value = glow;',
+    'uniforms.uSpread.value = spread;',
+    "uniforms.uFogDensity.value = fog?.isFogExp2 ? fog.density : fog?.isFog ? 1.6 / Math.max(1, fog.far) : 0;",
+  ]) assert.ok(glow.includes(line), `glow.js: ${line}`);
+  // (gl_PointSize is the point's width in pixels and uScale the pixels a metre spans at a metre: the flare is size * spread metres across)
+  assert.ok(glow.includes('? (buffer.y * (camera.zoom || 1)) / (2 * Math.tan(T.MathUtils.degToRad(camera.fov) / 2))'), 'glow.js: uScale');
+  assert.ok(glow.includes('vec2 p = gl_PointCoord * 2.0 - 1.0;'), 'glow.js: the profile over the point');
+  for (const line of [
+    `...lamps.tail.map((a) => ({ ...a, role: 'tail', size: ${L.size.tail} })),`,
+    `...lamps.head.map((a) => ({ ...a, role: 'head', size: ${L.size.head} })),`,
+    `const stop = ${L.stopShare} * car.level.tail * (1 - car.level.brake) + car.level.brake;`,
+    `const lvl = a.role === 'tail' ? stop : ${L.headShare} * headLevel;`,
+    `if (lvl < ${L.minLevel}) continue;`,
+    `p.copy(a.centre).addScaledVector(a.normal, ${L.liftM}).applyMatrix4(m);`,
+    "glow.push(p, n, a.role === 'tail' ? GLOW_COLORS.red : GLOW_COLORS.white, a.size, lvl);",
+    'headLevel = filament(headLevel, lampWeather.head, 1 / 30);',
+    'glow.setWeather(lampWeather);',
+    'if (!car.root.visible) continue;',
+    'level: { tail: lampWeather.tail, brake: 0 },',
+    'car.level.tail = filament(car.level.tail, target.tail, step);',
+    'const e = stopTail(car.level.tail, car.level.brake, FLEET_EMISSIVE.tail, FLEET_EMISSIVE.brake);',
+    "const lamps = { tail: anchors(root, roles, 'tail'), head: anchors(root, roles, 'head') };",
+    'root.userData.fcLamps = { tail: plain(lamps.tail), head: plain(lamps.head) };',
+  ]) assert.ok(fleet.includes(line), `fleet.js: ${line}`);
+  // (the tiers' group takes the middle model's anchors, which refineFamily found on the family's middle model)
+  for (const line of [
+    'root.userData.fcLamps = tiers[slot[1]].userData.fcLamps;',
+    'lamps: fleet.adopt(root, tail),',
+    'if (!set.mid.userData.fcLamps) refineFamily(set.mid, v.model, env());',
+  ]) assert.ok(view.includes(line), `traffic-view.js: ${line}`);
+  // (the app: each flare a billboard of the round picture, its light read back from the lens's glow)
+  const swift = read('visionos/FogCityVision/Sources/TrafficCars.swift'), kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/Traffic.swift');
+  assert.ok(swift.includes('holder.components.set(BillboardComponent())'), 'TrafficCars: each flare turned to the eye');
+  assert.ok(swift.includes('quad.position = SIMD3(0, 0, Float(g.pullM))'), 'TrafficCars: drawn pullM nearer the eye');
+  assert.ok(kit.includes('return stopShare * t * (1 - brake) + brake'), "LampGlow.stopLevel: fleet.js's stop level");
+  assert.ok(kit.includes('let a = level * t * t * (3 - 2 * t) * weather.glow * (1 - fogShare * fog)'), "LampGlow.alpha: glow.js's light");
+});

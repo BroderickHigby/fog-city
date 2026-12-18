@@ -355,6 +355,56 @@ final class TrafficTests: XCTestCase {
         XCTAssertEqual(core.trafficPoses().map(\.lamp), [0, 0, 0])
     }
 
+    /// The soft flare round a lit lamp (the web game's taxi-lighting/glow.js, placed by fleet.js):
+    /// the scene carries each family's lamps where the game's own refineFamily finds them and the
+    /// glow's numbers in the drive's weather; LampGlow lights a flare as glow.js's shader does
+    /// (numbers from lamp-glow.mjs in Node, Dec 18 2026).
+    func testTheLampsFlareAsTheGamesFleetLightingDrawsThem() throws {
+        let manifest = try SceneManifest.load(Paths.scene.appendingPathComponent("scene.json"))
+        let scene = try XCTUnwrap(manifest.traffic)
+        let g = try XCTUnwrap(scene.glow, "the scene carries the lamps' flare")
+        XCTAssertEqual(g.weather, LampGlow.Weather(id: "clear", tail: 0, head: 0.1, glow: 0.42, spread: 0.8))
+        XCTAssertEqual(g.colours, LampGlow.Colours(tail: [1, 0.09, 0.04], head: [1, 0.9, 0.76]))
+        XCTAssertEqual(g.picture, LampGlow.Picture(file: "lamp-glow.alpha", width: 64, height: 64, peak: 1.05))
+        let picture = [UInt8](try Data(contentsOf: Paths.scene.appendingPathComponent(g.picture.file)))
+        XCTAssertEqual(picture.count, 64 * 64)
+        XCTAssertEqual(picture[32 * 64 + 32], 254, "brightest in the middle")
+        XCTAssertEqual(picture[32 * 64 + 48], 27)
+        XCTAssertEqual(picture[0], 0, "nothing at the rim")
+        // (every family's two stop lamps behind, facing back, and two headlamps in front, facing ahead)
+        for (family, model) in scene.models {
+            let lamps = try XCTUnwrap(model.lamps, family)
+            XCTAssertEqual(lamps.tail.count, 2, family)
+            XCTAssertEqual(lamps.head.count, 2, family)
+            for lamp in lamps.tail { XCTAssertTrue(lamp.point.z > 1.5 && lamp.facing.z > 0.7, "\(family): \(lamp)") }
+            for lamp in lamps.head { XCTAssertTrue(lamp.point.z < -1.5 && lamp.facing.z < -0.7, "\(family): \(lamp)") }
+        }
+        let sedan = try XCTUnwrap(scene.models["sedan"]?.lamps)
+        XCTAssertEqual(sedan.tail[0], LampGlow.Anchor(centre: [-0.60008, 0.98353, 2.07432], normal: [-0.30286, 0.13682, 0.94316]))
+
+        // (the clear afternoon: a stop lamp flares by its brake alone, read back from its lens's glow)
+        XCTAssertEqual(g.stopLevel(lens: 0), 0)
+        XCTAssertEqual(g.stopLevel(lens: 1.1), 0.5, accuracy: 1e-12)
+        XCTAssertEqual(g.stopLevel(lens: 0.3), 0.13636363636363635, accuracy: 1e-12)
+        XCTAssertEqual(g.stopLevel(lens: 3), 1)
+        XCTAssertEqual(g.headLevel, 0.055, accuracy: 1e-12)
+        // (seen square on, from the side, from in front; the headlamps' faint glow; fog's share far off)
+        let back = SIMD3<Double>(0, 0, 1)
+        XCTAssertEqual(g.alpha(level: 1, normal: back, toEye: SIMD3(0, 0, 10), distance: 10), 0.41999988024963103, accuracy: 1e-12)
+        XCTAssertEqual(g.alpha(level: 1, normal: back, toEye: SIMD3(10, 0, -0.6), distance: 10), 0)
+        XCTAssertEqual(g.alpha(level: 1, normal: back, toEye: SIMD3(0, 0, -10), distance: 10), 0)
+        let off = 75 * Double.pi / 180
+        XCTAssertEqual(g.alpha(level: 0.5, normal: back, toEye: SIMD3(sin(off) * 30, 0, cos(off) * 30), distance: 30), 0.12427112664943853, accuracy: 1e-12)
+        XCTAssertEqual(g.alpha(level: g.headLevel, normal: SIMD3(0, 0, -1), toEye: SIMD3(0, 0, -20), distance: 20), 0.023099973654939314, accuracy: 1e-12)
+        XCTAssertEqual(g.alpha(level: 1, normal: back, toEye: SIMD3(0, 0, 250), distance: 250), 0.41992516812341862, accuracy: 1e-12)
+        XCTAssertEqual(g.alpha(level: 0.009, normal: back, toEye: SIMD3(0, 0, 10), distance: 10), 0, "under the game's least level")
+        // (a flare is the lamp's size times the weather's spread across; its see-through colour the lamp's)
+        XCTAssertEqual(g.diameter(tail: true), 0.24, accuracy: 1e-12)
+        XCTAssertEqual(g.diameter(tail: false), 0.336, accuracy: 1e-12)
+        XCTAssertEqual(g.seeThrough(tail: true).colour, SIMD3(1, 0.09, 0.04))
+        XCTAssertEqual(g.seeThrough(tail: true).scale, 1.05, accuracy: 1e-12)
+    }
+
     /// A lens is given a new glow a step at a time and at the two ends (a RealityKit material is a
     /// value to assign to its part; the web game sets its lens every frame): through the game's
     /// filament a lamp lights in four steps and fades in six.

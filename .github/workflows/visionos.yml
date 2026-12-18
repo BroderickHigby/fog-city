@@ -35,6 +35,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Slice, bundle, reference drive and race, and scene are fresh exports of the game
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: |
           node visionos/tools/export-slice.mjs --check
           node visionos/tools/build-core.mjs --check
@@ -140,6 +142,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Export the Embarcadero scene from the game
         run: node visionos/tools/export-scene.mjs
+        # (the export holds the whole city's meshes at once: past Node's 2 GB default on these Macs since the road patches)
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
       - name: The street scenery captured on Linux
         uses: actions/download-artifact@v7
         continue-on-error: true
@@ -253,6 +258,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Export the Embarcadero scene from the game
         run: node visionos/tools/export-scene.mjs
+        # (the export holds the whole city's meshes at once: past Node's 2 GB default on these Macs since the road patches)
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
       - name: The street scenery captured on Linux
         uses: actions/download-artifact@v7
         continue-on-error: true

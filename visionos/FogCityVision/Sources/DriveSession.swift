@@ -587,6 +587,8 @@ final class DriveSession {
                 if info.cars.count == scene.cars {
                     // (-nearCars NO: the middle model within 25 m too)
                     if !model.nearCars { for family in Array(scene.models.keys) { scene.models[family]?.near = nil } }
+                    // (-lampGlow NO: no flare round the lamps, the lenses alone glowing)
+                    if !model.lampGlow { scene.glow = nil }
                     let cars = TrafficCars(info: info, scene: scene, dir: dir) { [weak self] entity in self?.lightFromSky(entity) }
                     world.addChild(cars.root)
                     traffic = cars
@@ -1197,7 +1199,7 @@ final class DriveSession {
         }
         ghostCar?.update(out.ghost, label: out.hud?.race?.ghostLabel, eye: e)
         raceFans?.update(out.fans, read: out.fansRead)
-        traffic?.update(out.traffic, dt: running ? dt : 0)
+        traffic?.update(out.traffic, dt: running ? dt : 0, eye: e)
         people?.update(out.people, dt: running ? dt : 0)
         nearPeople?.update(out.near)
         tyreMarks?.update(out.marks)
