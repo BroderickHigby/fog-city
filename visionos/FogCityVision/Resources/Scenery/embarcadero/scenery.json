@@ -13,7 +13,7 @@
   "public/models": "0b9ac21291c43d875db7a6b6b40812d2b4f8342e",
   "public/tiles/sf": "3f7bba026fbb924233786b939f65b8e2017f64de",
   "public/textures": "ed27e1cc7de7b95896af4b5b4c478a6aa57856fd",
-  "visionos/tools/capture-scenery.mjs": "54cae7f8db0578206c333b109e023a211b2ccfe1",
+  "visionos/tools/capture-scenery.mjs": "07dd8b09ccfffde1062888626e1e8640fcc7326f",
   "visionos/tools/fcmesh.mjs": "84f32015ff86fd1c5637d15a6f81e430c8ee195b"
  },
  "capture": {
@@ -314,8 +314,8 @@
   "scenery:1_4",
   "scenery:2_3"
  ],
- "triangles": 18047470,
- "instances": 59137,
+ "triangles": 18003658,
+ "instances": 59120,
  "kinds": {
   "waterfront-city/sf:foliage": [
    30230,
@@ -432,10 +432,6 @@
   "Golden Gate Park trees/Golden Gate Park tree cypress.0 level 1 fill": [
    102,
    46920
-  ],
-  "Golden Gate Park road shoulders": [
-   17,
-   43812
   ],
   "Marina Boulevard/shrub kit": [
    273,

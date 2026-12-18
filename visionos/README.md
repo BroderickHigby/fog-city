@@ -2018,7 +2018,7 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     Meadow and Marina Green raised 1 cm over the sites under them. The drift guard pins `ground.js`'s sites, lattice, lift, uv, material and mesh names,
     `main.js`'s ground for it and its update round the viewer, and the shader lines the capture
     reads out.
-  - Golden Gate Park's ground (`park-ground.spec-node.mjs`, 5 tests): the pictures are what the
+  - Golden Gate Park's ground (`park-ground.spec-node.mjs`, 7 tests): the pictures are what the
     game's park material makes now (`capture-park-ground.mjs --check`: `index.js`, the material,
     the mask and its codec, the aerials and the overview, the turf, the slice's tiles and ways),
     each edit found once in the shader; the patches the ride crosses, each block at the texel its
@@ -2029,7 +2029,14 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     the chunks in a cut-out material at 0.18 with the captured pictures, every corner's uv its place
     in its block's texels, every triangle over some of the outline. The drift guard pins `index.js`'s
     patches, lattice and lift, the material's alpha test, near lawn and distance, the capture's
-    edits, its finding the meshes by name and the scenery's leaving them out.
+    edits, its finding the meshes by name and the scenery's leaving them out. The park's edges:
+    the shapes the pictures were drawn on are those the game's `kerbs.js` makes now (by hash), each
+    family's blocks as planned and packed, the shoulders and verges green, the kerb's face darker at
+    its foot by the shader's 0.62; `side-curbs.fcm` draws the walks and verges in their pictures with
+    every uv inside, and `city.fcm` the shoulders, none off the slice. The drift guard pins
+    `roadside.js`'s hand-off, `index.js`'s set-up and update by the eye, `main.js`'s terrain ground,
+    `kerbs.js`'s mesh names, park and Panhandle tests and the face's kind and height, the walk
+    material's roughness and the capture's edits to it.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -3152,6 +3159,10 @@ The cloud cannot measure or judge these:
     with its paths and the earth under the trees, as on the Mac, whether the outline's edge by the
     roads flickers or shows a fringe as the cab moves (a cut-out at 0.18 over a filtered picture),
     and whether the lawn's colour steps where a 50 m block of finer texels meets a coarser one.
+53. **Golden Gate Park's edges** (`park-edge-walks`, `-verges`, `-shoulders`): say whether the
+    strips by the park drives read as the Mac's lawn verges and concrete walks with a kerb band,
+    whether a seam shows between the verge or shoulder and the patch's lawn beside it (the same
+    colour drawn 4 mm apart: a shimmer would be depth), and whether a 10 m block's edge shows.
 
 ## Street scenery from the running game
 
@@ -3825,8 +3836,38 @@ triangles in the city's chunks in its own `park-<patch>` material, cut out by th
 picture) at the game's 0.18; a cut-out writes no depth where it is cut, so no triangle need be
 left out as the coastal lawns' are, only those under none of the outline (66,808 triangles over
 the six patches). The scenery capture leaves the patches out (`PARK_GROUND`). Not carried: the
-grass clumps' slope light in the shader's normal, the road shoulders' and verges' lawn (still the
-scenery's flat colour), the walks' kerb dressing, and the light falling through the groves.
+grass clumps' slope light in the shader's normal, and the light falling through the groves.
+
+The park's edges are the game's too. Inside the park the game dresses the side streets' raised
+strips (`waterfront/ggp-ground/kerbs.js` `dressParkWalks`, which `roadside.js` calls for every chunk
+its curb stream puts up): a walk over the strip's top, scored concrete where the park has a sidewalk
+on that side (OpenStreetMap, `walks.json`) and otherwise a planted verge behind a 15 cm precast kerb
+band, the kerb's face carried down under the asphalt, and a verge of lawn from the back of the walk
+down to the ground over 2 m; and it lays every park drive's shoulders, turf from just under the
+asphalt's edge down to the lawn over 1.6 m, in 256 m tiles near the eye. The walks are drawn in the
+park's walk material (`walk-material.js`), the verges and shoulders in its ground material reading
+the park overview where a patch reads its aerial. Until Dec 18 the app drew the dressed strips as
+plain poured concrete (a grey band beside the lawn by Park Presidio Bypass Dr) and the shoulders in
+the scenery's flat colour. Now `park-edges.mjs` runs the game's `kerbs.js` itself in Node, over the
+same world, strips and drives the game gives it (the curb stream's chunks the cab can have up, and
+the shoulder tiles the game builds with the eye along the ride, their triangles within the scenery's
+75 m corridor): 6,104 strip segments in 171 chunks and 40,199 shoulder triangles from 48 tiles, the
+game's own meshes. `capture-park-ground.mjs` draws each family with the game's material in its page
+(the module the page has, `parkWalkMaterials`) from straight above in 10 m blocks at the patches'
+texels and looks (shoulders 1,138 blocks, verges 2,278, walks 2,223; 5.7 M texels), the kerb's
+upright face from a flat swatch of the walk material at the face's kind, by height up the face. The
+scene cuts each family's triangles at the blocks' lines: the walks and verges go with their chunk in
+`side-curbs.fcm` (`park-edge-walks`, roughness 0.88; `park-edge-verges`, 1), in place of the strip's
+own concrete (all hidden under the walk in the game), and the shoulders into the city's tiles
+(`park-edge-shoulders`); the scenery capture leaves the game's shoulders out. Cut at the blocks'
+lines they come to 61,101 walk and 104,937 verge triangles in the side kerbs' chunks (drawn only
+while the core's stream has the chunk up) and 67,364 shoulder triangles in 9 of the city's tiles; the
+scenery lost 43,812 with the game's shoulders. The export makes the shapes again and holds them to
+the pictures' record by a hash. The pictures are drawn into a target of one sample a pixel: the
+game's canvas is multisampled, and its resolve blended a strip's edge with the clear black, which
+the first bake took as the strip's colour (dark teeth along every verge). Not carried: the gutters' grime (a
+see-through film on the road at the kerb's foot) and the joints and grit the walk shader draws within
+a few metres of the eye (finer than the 0.25 m texel).
 
 The sky, the sun and the bay's colour are the game's in the look's own time of day. The web game
 lays its look's time of day over the weather presets before it makes the atmosphere (look/index.js,

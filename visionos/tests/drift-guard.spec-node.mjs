@@ -2338,7 +2338,9 @@ test('the side streets\' kerbs are still streamed round the cab, felt by its tyr
   ], 'drive-core.mjs');
   // -- the slice and the scene: the game's stream over the whole city, checked and drawn from
   inOrder(slice, ['const game = createNeighborhoodCurbs(curbRoads(roads), world, { route, markings });'], 'export-slice.mjs');
-  inOrder(scene, ['const stream = createNeighborhoodCurbs(curbRoads(loaded.roads), loaded.world, { route: loaded.route, markings });', 'if (!chunk.segments.length) continue;'], 'export-scene.mjs');
+  const edgesTool = read('visionos/tools/park-edges.mjs');
+  inOrder(edgesTool, ['const roads = curbRoads(loaded.roads);', 'const stream = createNeighborhoodCurbs(roads, loaded.world, { route: loaded.route, markings });'], 'park-edges.mjs cityCurbs');
+  inOrder(scene, ['const curbs = await cityCurbs(), { stream, roads } = curbs;', 'if (!chunk.segments.length) continue;'], 'export-scene.mjs');
   assert.deepEqual(missed, [], 'lines of the game or of the core that have moved');
 });
 
@@ -4452,12 +4454,53 @@ test('the game still lays Golden Gate Park\'s ground as golden-gate-park/index.j
   assert.ok(shader.includes('float dist = length(vViewPosition);'), 'ground-material.js: near by the distance from the eye (the capture: from the ride)');
   // the capture's edits read out of the game's own shader text, each once; it draws the game's own meshes by name
   for (const [name, [from]] of Object.entries(PARK_EDITS)) assert.equal(shader.split(from).length - 1, 1, `ground-material.js: ${name}: ${from}`);
-  assert.ok(tool.includes("const mesh = (id) => B.scene.getObjectByName('Golden Gate Park ' + id);"), 'capture-park-ground.mjs: the game\'s meshes by name');
+  assert.ok(tool.includes("const mesh = (id) => B.scene.getObjectByName('vision park edges ' + id) ?? B.scene.getObjectByName('Golden Gate Park ' + id);"), 'capture-park-ground.mjs: the game\'s meshes by name');
   // the scenery capture leaves those meshes to it, and the exporter cuts each patch to the tiles
   for (const p of PARK_PATCHES) assert.ok(PARK_GROUND.test('Golden Gate Park ' + p.id), `capture-scenery.mjs PARK_GROUND: ${p.id}`);
-  assert.ok(!PARK_GROUND.test('Golden Gate Park road shoulders'), 'capture-scenery.mjs: the shoulders stay in the scenery');
+  assert.ok(PARK_GROUND.test('Golden Gate Park road shoulders'), 'capture-scenery.mjs: the shoulders are park-edges.mjs\'s');
+  assert.ok(!PARK_GROUND.test('Golden Gate Park trees'), 'capture-scenery.mjs: the trees stay in the scenery');
   assert.ok(scenery.includes("if (!PARK_GROUND.test(o.path.split('/')[0]))"), 'capture-scenery.mjs: the patches left out by their names');
   assert.ok(exporter.includes('parkPart(p.site, p.normals, p.rec, p.alpha, [ti * TILE_M, tj * TILE_M, (ti + 1) * TILE_M, (tj + 1) * TILE_M])'), 'export-scene.mjs: each patch over each tile');
+});
+
+test("the game still dresses Golden Gate Park's strips and lays its drives' shoulders as park-edges.mjs runs them, in the shaders capture-park-ground.mjs reads out", async () => {
+  const kerbs = read('waterfront/ggp-ground/kerbs.js'), walk = read('waterfront/ggp-ground/walk-material.js'), roadside = read('waterfront/roadside.js');
+  const park = read('waterfront/golden-gate-park/index.js'), main = read('waterfront/main.js'), shader = read('waterfront/ggp-ground/ground-material.js');
+  const tool = read('visionos/tools/capture-park-ground.mjs'), exporter = read('visionos/tools/export-scene.mjs');
+  const { WALK_EDITS, PARK_EDITS, FACE_SWATCH, EDGE_FAMILIES } = await import('../tools/capture-park-ground.mjs');
+  const { EDGE_NAMES, FACE_KIND } = await import('../tools/park-edges.mjs');
+  // roadside.js hands every chunk of strips its curb stream puts up to the dressing, with the chunk's segments
+  for (const line of [
+    'dressParkWalks(mesh, segments); // Golden Gate Park: walks, kerbs and verges over the strips (ggp-ground/kerbs.js)',
+    'return chunk.segments.length ? add(chunk.geometry(),chunk.segments) : null;',
+  ]) assert.equal(roadside.split(line).length - 1, 1, `roadside.js: ${line}`);
+  // index.js sets the park ground up with main.js's terrain ground (park-edges.mjs: meshGroundHeight over the world) and updates its shoulders by the eye
+  assert.ok(park.includes('const parkGround=setParkGround(scene,ground,()=>parkWalkMaterials(renderer));'), 'index.js: setParkGround');
+  assert.ok(park.includes('groves.update(eye);concourse.update(eye);parkGround.update(eye);'), 'index.js: the shoulders by the eye');
+  assert.ok(main.includes('const terrainGround = (x, z) => meshGroundHeight(world, x, z);') && main.includes('createGoldenGatePark(scene,terrainGround,renderer,clearTreeSite)'), 'main.js: the park on the terrain ground');
+  // kerbs.js: its meshes by the names park-edges.mjs takes, the face's kind and height, the shoulders' build by the eye
+  for (const line of [
+    'export function setParkGround(scene, ground, makeMaterials) {',
+    "ctx.api = { update: updateShoulders, info: () => ({ dressedSegments: ctx.dressed, shoulderTiles: ctx.tiles.size }) };",
+    "const park = segments.filter((g) => inGoldenGatePark(...mid(g)));",
+    "const pan = segments.filter((g) => !inGoldenGatePark(...mid(g)) && inPanhandle(...mid(g)));",
+    "add(build(W.pos, W.idx, { ggWalk: [W.attr, 4] }), walk, label + ' walks');",
+    "add(build(V.pos, V.idx, {}), lawn, label + ' verges');",
+    "add(build(G.pos, G.idx, { ggAcross: [G.across, 1] }), gutter, label + ' gutters');",
+    "const m = new T.Mesh(g, lawn); m.name = 'Golden Gate Park road shoulders';",
+    `[sa, 0, 2, 0], [sb, 0, 2, 0], [sa, 0, 2, ${FACE_SWATCH.top}], [sb, 0, 2, ${FACE_SWATCH.top}], [-a.nx, 0, -a.nz]);`,
+  ]) assert.equal(kerbs.split(line).length - 1, 1, `kerbs.js: ${line}`);
+  assert.deepEqual(Object.values(EDGE_NAMES).map((n) => n.replace('Golden Gate Park ', '')), ['walks', 'verges', 'gutters', 'road shoulders']);
+  // walk-material.js: the verges and shoulders in the park ground material (no aerial), the walk its own; the capture's edits once each
+  assert.ok(walk.includes("return { lawn: createParkGroundMaterial(renderer, { name: 'ggp-verge', polygonOffsetFactor: 0 }), walk: walkMaterial(renderer), gutter: gutterMaterial(),"), 'walk-material.js: parkWalkMaterials');
+  assert.ok(walk.includes('const mat = new T.MeshStandardMaterial({ roughness: 0.88, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });'), 'walk-material.js: the walk\'s roughness 0.88');
+  assert.ok(exporter.includes("const walkMat = parkMaterial('walks', 0.88), vergeMat = parkMaterial('verges', 1);"), 'export-scene.mjs: the walk\'s roughness 0.88, the verges\' 1');
+  for (const [name, [from]] of Object.entries(WALK_EDITS)) assert.equal(walk.split(from).length - 1, 1, `walk-material.js: ${name}: ${from}`);
+  assert.ok(WALK_EDITS.out[0].startsWith(`diffuseColor.rgb = kind > ${FACE_KIND} ?`), 'park-edges.mjs FACE_KIND is the shader\'s');
+  assert.ok(shader.includes("${map ? 'vec3 aerial = diffuseColor.rgb;' : 'vec3 aerial = low;'}"), 'ground-material.js: no map, the overview');
+  for (const [name, [from]] of Object.entries(PARK_EDITS)) assert.equal(shader.split(from).length - 1, 1, `ground-material.js: ${name}`);
+  assert.deepEqual(EDGE_FAMILIES, { shoulders: 'lawn', verges: 'lawn', walks: 'walk' });
+  assert.ok(tool.includes("const mod = await import('/waterfront/ggp-ground/walk-material.js');"), 'capture-park-ground.mjs: the game\'s own materials');
 });
 
 test('the game still draws its street trees at the far level out to 700 m, placed from cells out past that, as the scenery capture takes them', async () => {

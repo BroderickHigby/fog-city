@@ -368,7 +368,7 @@ final class SceneTests: XCTestCase {
     func testTheParksGroundIsCutOutByItsOutline() throws {
         let city = try manifest().city
         let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(city.file))
-        let park = file.header.materials.filter { $0.name.hasPrefix("park-") }
+        let park = file.header.materials.filter { $0.name.hasPrefix("park-") && !$0.name.hasPrefix("park-edge-") }
         XCTAssertEqual(park.map(\.name).sorted(), ["park-concourse", "park-park1", "park-park2", "park-park3", "park-park4", "park-valley"])
         for m in park {
             XCTAssertEqual(m.alpha, "mask", m.name)
@@ -382,6 +382,39 @@ final class SceneTests: XCTestCase {
         }
         let used = Set(file.header.nodes.flatMap { $0.parts.map(\.material) })
         for m in park { XCTAssertTrue(used.contains(try XCTUnwrap(file.header.materials.firstIndex { $0.name == m.name })), "\(m.name) is drawn") }
+    }
+
+    /// Golden Gate Park's edges as the game dresses them (park-edges.mjs runs its kerbs.js): the drives'
+    /// shoulders in the city, the strips' walks and the verges behind them in the side kerbs' chunks,
+    /// each family opaque over its own colour picture (capture-park-ground.mjs), and no strip of plain
+    /// concrete left under a dressed walk.
+    func testTheParksEdgesAreDrawnInTheirOwnPictures() throws {
+        let scene = try manifest()
+        let city = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(scene.city.file))
+        let sides = try XCTUnwrap(scene.sideCurbs, "the scene has no side kerbs: run node visionos/tools/export-scene.mjs")
+        let kerbs = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(sides.file))
+        for (file, names) in [(city, ["park-edge-shoulders"]), (kerbs, ["park-edge-walks", "park-edge-verges"])] {
+            for name in names {
+                let index = try XCTUnwrap(file.header.materials.firstIndex { $0.name == name }, name)
+                let m = file.header.materials[index]
+                XCTAssertNil(m.alpha, name)
+                XCTAssertNil(m.opacityTex, name)
+                XCTAssertEqual(m.wrap, "clamp", name)
+                XCTAssertEqual(try XCTUnwrap(m.roughness, name), name == "park-edge-walks" ? 0.88 : 1, accuracy: 1e-6, name)
+                XCTAssertEqual(Array(file.imageData(try XCTUnwrap(m.baseTex, name)).prefix(2)), [0xFF, 0xD8], name)
+                let parts = file.header.nodes.flatMap(\.parts).filter { $0.material == index }
+                XCTAssertFalse(parts.isEmpty, "\(name) is drawn")
+                for part in parts {
+                    let uvs = try XCTUnwrap(file.uvs(part), name)
+                    XCTAssertTrue(uvs.allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) }, "\(name) reads inside its picture")
+                }
+            }
+        }
+        // (a chunk with dressed strips draws the walk and the verge with them)
+        let walks = try XCTUnwrap(kerbs.header.materials.firstIndex { $0.name == "park-edge-walks" }), verges = try XCTUnwrap(kerbs.header.materials.firstIndex { $0.name == "park-edge-verges" })
+        for node in kerbs.header.nodes where node.parts.contains(where: { $0.material == walks }) {
+            XCTAssertTrue(node.parts.contains { $0.material == verges }, node.name)
+        }
     }
 
     /// The street repairs' green bike lanes along the Embarcadero (export-scene.mjs, green-lane.mjs):

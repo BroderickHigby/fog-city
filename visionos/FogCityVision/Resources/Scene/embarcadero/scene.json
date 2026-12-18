@@ -5,11 +5,11 @@
   "id": "embarcadero",
   "version": "23da7447c7984ad4"
  },
- "sceneVersion": "b489ec709f5068de",
+ "sceneVersion": "a0f8780c66a35ba2",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
-  "materials": 98,
+  "materials": 99,
   "chunks": 147,
   "chunkM": 1000,
   "drawM": 2500,
@@ -307,16 +307,28 @@
     "park-park1-alpha.png": "04f7210857438e64761c446ba11b6480e527bea3cbbac6146fe0ddca98b69dfa",
     "park-park2-colour.jpg": "8707175a5734640d213b1c8b94964c28ad360cb2de8238c894234b655e9e3238",
     "park-park2-alpha.png": "b688707ff4e2daeef4875abc6ed4e530ec5d7be750a6110e826ffeb8fe5d9e68",
-    "park-park3-colour.jpg": "4df75f25344b2bb0c536fb90599419c551c3323cc792eb4a2ccf18cfa5bcddb8",
+    "park-park3-colour.jpg": "ec77b7c23903ed04319e6c6de25702e658aea2e0ae3dd427e805cec5ae2d0a8d",
     "park-park3-alpha.png": "ab8cd82d0b6c09b100fe4e0050b990e718c26f54cb0ff72798b070c4ab9398da",
-    "park-park4-colour.jpg": "b65201ef717eb7fbb74ee1d8c7724019e1e90646387c350ca320777150065689",
+    "park-park4-colour.jpg": "18fb7aa85b11f6e7ade8d7745920bf5df08f838f4ad314afaa7b46586fbc3c6f",
     "park-park4-alpha.png": "85f1b16077bbd08b02f010a735a28fbd90769850f6787bcb4ce2bd8e6bfdfc88",
     "park-valley-colour.jpg": "e9fcf10674a0e8424955b2b4d5b0f21acab1f11ca86a1b49949137f18ffbeb81",
     "park-valley-alpha.png": "44afb49667b1c64be307ee4886b8545933aa897a2f2f07ba540d35d146dcd64e",
     "park-concourse-colour.jpg": "eabc2296c1c0652394f0d5fba4ff78f7d61a025a8a17bea06ab4aec5ec15aff6",
     "park-concourse-alpha.png": "6ba153ca66dacd27acf59e619e8a7bbd2cd1187f4110ecbfb24673805d1767e1"
    },
-   "geometry": "9ef022167c530b0021427ab8b0430a9bf141bb8025d79a0800fceb857f39cc70"
+   "geometry": "9ef022167c530b0021427ab8b0430a9bf141bb8025d79a0800fceb857f39cc70",
+   "shoulders": {
+    "source": "waterfront/ggp-ground/kerbs.js buildShoulderTile (park-edges.mjs)",
+    "gameTiles": 48,
+    "triangles": 67364,
+    "tiles": 9,
+    "piecesOffTheSlice": 0,
+    "picture": [
+     "park-edge-shoulders-colour.jpg",
+     "ba59c31cd41c71ec1a46406d4ee1668b0eefb12988d10d049bea307065751b73"
+    ],
+    "edges": "80b2d9e031d6de4fa6c266b361957e41d8003d46a92db5ceb5188d124ca9bd99"
+   }
   },
   "roadPaint": {
    "source": "waterfront/city-surfaces/road-paint.js",
@@ -1396,10 +1408,21 @@
   "chunks": 1496,
   "drawn": 1133,
   "strips": 47324,
+  "parkDressing": {
+   "source": "waterfront/ggp-ground/kerbs.js dressParkWalks (park-edges.mjs)",
+   "chunks": 171,
+   "segments": 6104,
+   "walkTriangles": 61101,
+   "vergeTriangles": 104937,
+   "pictures": {
+    "park-edge-walks-colour.jpg": "3c942e0eaeb2bc6fa9bde0b274c35000049f737b0857861ffde2878b383f0a11",
+    "park-edge-verges-colour.jpg": "635f03898037026b54933b2b6bbed23c7e2bc70eee2f70f1bc35bc0b7e2fecb0"
+   }
+  },
   "sidewalk": {
    "source": "waterfront/harbor-grade/concrete.js",
    "finishes": {
-    "0": 47271,
+    "0": 41167,
     "-1": 44,
     "-4": 9
    },
@@ -54427,8 +54450,8 @@
   }
  },
  "files": {
-  "city.fcm": "3401618cb9bab627c283c1db6bd5c403971f7057114a8871fc6a8012c76ea051",
-  "side-curbs.fcm": "014014fcfc38603092353cfb1d28afccf5dbe91f3468a569cc580c0d497b6120",
+  "city.fcm": "da82cd3c0bbd117d5eb4bfa2bfd8cb2606e9138347da0d9a70bbc8f86e3d0997",
+  "side-curbs.fcm": "04c48569fe2635122efdc1605763324c231b0a1aa4a44b16ce1134b58a1eeea5",
   "far-city.fcm": "eed3bc3f62f954b6c9aa9ca37883fbc1b88ac756a8824f03a5304e6141de79c5",
   "far-land.fcm": "3b0442944677b704742091a9efc72471a14e6b384063a765cd6069b81ef15066",
   "landmark-palace-of-fine-arts.fcm": "a3f349c006dfb0fa60942e9e74c7f31d582edb71c1fd8203d6ed2ec643c29fc9",

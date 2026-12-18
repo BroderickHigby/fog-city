@@ -601,11 +601,12 @@ function cluster(colours, k) {
 /** Big aggregate meshes (a tile's relief, a district's kerbs) are cut to the corridor triangle by triangle. */
 const AGGREGATE_M = 150;
 /**
- * Golden Gate Park's ground patches (golden-gate-park/index.js): the scene draws them from
- * capture-park-ground.mjs's pictures of the game's own park ground shader, which the pack's reading
- * of a material (its colour and photograph) cannot carry, so the bake leaves them out.
+ * Golden Gate Park's ground patches (golden-gate-park/index.js) and its drives' road shoulders
+ * (ggp-ground/kerbs.js): the scene draws them from capture-park-ground.mjs's pictures of the game's own
+ * park ground shader, which the pack's reading of a material (its colour and photograph) cannot carry,
+ * the shoulders in the shapes park-edges.mjs has the game make, so the bake leaves them out.
  */
-export const PARK_GROUND = /^Golden Gate Park (park\d|valley|concourse)$/;
+export const PARK_GROUND = /^Golden Gate Park (park\d|valley|concourse|road shoulders)$/;
 
 /** { key: [instances, triangles] }, the most triangles first. */
 const byTriangles = (map) => Object.fromEntries([...map.entries()].sort((a, b) => b[1].triangles - a[1].triangles || (a[0] < b[0] ? -1 : 1)).map(([k, c]) => [k, [c.instances, c.triangles]]));

@@ -292,8 +292,10 @@ test("the route's and the side streets' sidewalks are drawn in the pour, along e
   // (makeCurbs cuts the route's kerbs where the slice's roads cross them: the park ride's streets cut a few more, as the game's whole city does)
   assert.deepEqual(scene.city.sidewalks.finishes, { 0: 4029, '-3': 537 }, "the route's strips: the ordinary walk and Marina Blvd's");
   assert.equal(scene.city.sidewalks.forecourtStrips, 82, "the Ferry Building forecourt's strips (the game's ferry paving)");
-  // (the side streets' ordinary walk along both ways: 14,855 strips along the course alone)
-  assert.deepEqual(scene.sideCurbs.sidewalk.finishes, { 0: 47271, '-1': 44, '-4': 9 }, "the side streets': Market St's brick (the game's paver), Howard St's setts (drawn as the deck here)");
+  // (the side streets' ordinary walk along both ways: 14,855 strips along the course alone; the 6,104
+  // inside Golden Gate Park are drawn as the game dresses them, park-edges.mjs, and are not among these)
+  assert.deepEqual(scene.sideCurbs.sidewalk.finishes, { 0: 41167, '-1': 44, '-4': 9 }, "the side streets': Market St's brick (the game's paver), Howard St's setts (drawn as the deck here)");
+  assert.equal(scene.sideCurbs.strips, 41167 + 44 + 9 + scene.sideCurbs.parkDressing.segments, 'every strip in a finish or dressed by the park');
   // (Market St's brick: the game's own paver picture as its record names it, the relief at half its size)
   const brick = sidewalk.brick;
   assert.deepEqual([brick.file, brick.part, brick.sizeM, brick.tint, brick.roughness, brick.kerbBandM, brick.width, brick.normalEvery], ['waterfront/pier39/plaza-pavers.webp', -1, 3.2, [0.94, 0.72, 0.62], 0.93, 0.22, 2048, 2]);

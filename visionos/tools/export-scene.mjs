@@ -70,6 +70,7 @@ import { coverLayout, coverUv, COVER } from './ground-cover.mjs';
 import { readGroundCover, AMOUNT_SCALE } from './capture-ground-cover.mjs';
 import { readCoastalGround, SITE_LIFT } from './capture-coastal-ground.mjs';
 import { readParkGround, PARK_CUTOFF } from './capture-park-ground.mjs';
+import { parkEdges, cityCurbs, wayLine, curbChunks, dressedBy, gridPieces, faceSplit, edgePart, edgeHash } from './park-edges.mjs';
 import { readDoorSounds, DOOR_EVENTS, doorClip } from './capture-door-sounds.mjs';
 import { readFootsteps, STEP_VARIANTS, STEP_PITCHES, stepClip, CUTOFF as STEP_CUTOFF } from './capture-footsteps.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
@@ -1102,6 +1103,21 @@ async function exportCity(slice) {
     if (!site) throw new Error(`park ground: no geometry for ${rec.id}`);
     return { rec, site, alpha: readPNG(park.files.get(rec.alpha.file)), normals: smoothNormals(site.positions, site.indices), triangles: 0 };
   });
+  // the park drives' shoulders (park-edges.mjs: the game's kerbs.js tiles, within the scenery's corridor),
+  // in the ground material's colour (capture-park-ground.mjs), each piece in the tile its block lies in
+  if (!park.record.edges) throw new Error('no park edge pictures: run node visionos/tools/capture-park-ground.mjs');
+  const edges = await parkEdges(slice);
+  if (edgeHash(edges) !== park.record.edges.hash) throw new Error("the game's park edges are not the shapes their pictures were drawn on: run node visionos/tools/capture-park-ground.mjs");
+  const shoulderRec = park.record.edges.families.shoulders, shoulderTiles = new Map(), shoulderStats = { triangles: 0, tiles: 0 };
+  for (const piece of gridPieces(edges.shoulders, park.record.edges.blockM)) {
+    const k = `${Math.floor((piece.i * park.record.edges.blockM) / TILE_M)},${Math.floor((piece.j * park.record.edges.blockM) / TILE_M)}`;
+    (shoulderTiles.get(k) ?? shoulderTiles.set(k, []).get(k)).push(piece);
+  }
+  const matShoulders = () => material('park-edge-shoulders', () => {
+    images.push({ name: 'park-edge-shoulders-colour', bytes: park.files.get(shoulderRec.colour.file), mime: 'image/jpeg' });
+    // (ground-material.js: roughness 1, no outline: the shoulders draw the overview where a patch draws its aerial)
+    return { base: [1, 1, 1, 1], roughness: 1, metallic: 0, baseTex: images.length - 1, wrap: 'clamp' };
+  });
   const matPark = (rec) => material(`park-${rec.id}`, () => {
     images.push({ name: `park-${rec.id}-colour`, bytes: park.files.get(rec.colour.file), mime: 'image/jpeg' });
     const baseTex = images.length - 1, opacityTex = image(`park-${rec.id}-alpha`, park.files.get(rec.alpha.file));
@@ -1224,6 +1240,12 @@ async function exportCity(slice) {
       for (const p of parkSites) {
         const part = parkPart(p.site, p.normals, p.rec, p.alpha, [ti * TILE_M, tj * TILE_M, (ti + 1) * TILE_M, (tj + 1) * TILE_M]);
         if (part.indices.length) { add(matPark(p.rec), part); p.triangles += part.indices.length / 3; }
+      }
+      const shoulders = shoulderTiles.get(`${ti},${tj}`);
+      if (shoulders) {
+        const part = edgePart(shoulderRec, shoulders);
+        add(matShoulders(), part); shoulderStats.triangles += part.indices.length / 3; shoulderStats.tiles++;
+        shoulderTiles.delete(`${ti},${tj}`);
       }
     }
     for (const name of ['roads', 'freeways']) {
@@ -1537,7 +1559,8 @@ async function exportCity(slice) {
       pictures: Object.fromEntries(Object.entries(coverShot.record.pictures).map(([kind, f]) => [kind, f.sha256])) },
     parkGround: { source: park.record.source, cutoff: PARK_CUTOFF, nearLawn: park.record.nearLawn,
       sites: parkSites.map((p) => ({ id: p.rec.id, liftM: p.rec.lift, atlas: [p.rec.atlas.width, p.rec.atlas.height], blocks: p.rec.blocks.length, triangles: p.triangles })),
-      pictures: Object.fromEntries(park.record.sites.flatMap((r) => [[r.colour.file, r.colour.sha256], [r.alpha.file, r.alpha.sha256]])), geometry: park.record.geometry.sha256 },
+      pictures: Object.fromEntries(park.record.sites.flatMap((r) => [[r.colour.file, r.colour.sha256], [r.alpha.file, r.alpha.sha256]])), geometry: park.record.geometry.sha256,
+      shoulders: { source: 'waterfront/ggp-ground/kerbs.js buildShoulderTile (park-edges.mjs)', gameTiles: edges.tiles, ...shoulderStats, piecesOffTheSlice: [...shoulderTiles.values()].reduce((n, l) => n + l.length, 0), picture: [shoulderRec.colour.file, shoulderRec.colour.sha256], edges: park.record.edges.hash } },
     coastalGround: { source: coastal.record.source, lift: SITE_LIFT,
       sites: coastalSites.map((c) => ({ id: c.rec.id, picture: [c.rec.picture.width, c.rec.picture.height], texelM: round(c.rec.picture.texel[0], 4), raiseM: c.raise, triangles: c.triangles })),
       pictures: Object.fromEntries(coastal.record.sites.flatMap((r) => [[r.colour.file, r.colour.sha256], [r.alpha.file, r.alpha.sha256]])), geometry: coastal.record.geometry.sha256 },
@@ -2842,40 +2865,57 @@ function hornAt(cab) {
  * the whole city. The app shows a node while the core's stream has its chunk up ('curbView' events).
  */
 async function exportSideCurbs(slice) {
-  const read = (file) => readFileSync(new URL(`public/tiles/sf/${file}`, root));
-  const loaded = await loadWorld(async (url) => new Response(read(url.split('/').at(-1))));
-  const markings = await loaded.streetJson('street-markings.json');
-  const stream = createNeighborhoodCurbs(curbRoads(loaded.roads), loaded.world, { route: loaded.route, markings });
-  const reach = NEIGHBORHOOD_DEFAULTS.loadM + COURSE.onRoute;
+  const curbs = await cityCurbs(), { stream, roads } = curbs;
   // (the same roads the stream reads; main.js gives roadside.js these too)
-  const line = alongWays(createDriveCore(slice).ways, 4).map((p) => [p.x, p.z]);
-  const away = (x0, z0, x1, z1) => { let best = Infinity; for (const [x, z] of line) best = Math.min(best, Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1))); return best; };
-  const xs = line.map((p) => p[0]), zs = line.map((p) => p[1]);
+  const { reach, chunks: around } = curbChunks(wayLine(slice));
+  // Inside Golden Gate Park the game dresses its strips (park-edges.mjs: waterfront/ggp-ground/kerbs.js, which
+  // roadside.js calls for each chunk) in a walk and a verge, drawn here from capture-park-ground.mjs's
+  // pictures of its own shaders; the strip under the walk is all hidden there, and is left out
+  const edges = await parkEdges(slice, curbs), park = readParkGround();
+  if (!park?.record.edges) throw new Error('no park edge pictures: run node visionos/tools/capture-park-ground.mjs');
+  if (edgeHash(edges) !== park.record.edges.hash) throw new Error("the game's park edges are not the shapes their pictures were drawn on: run node visionos/tools/capture-park-ground.mjs");
+  const fam = park.record.edges.families, blockM = park.record.edges.blockM;
   // (the side streets' strips are all 2.35 m: the deck's window and the faces)
   const images = [], add = (name, bytes) => images.push({ name, bytes, mime: 'image/png' }) - 1;
-  const roads = curbRoads(loaded.roads);
   const look = sidewalkLook(add, new Map(roads.edges.filter((e) => e.name === 'Market St' || e.name === 'Van Ness Ave').map((e) => [e.id, e.name])), ['deck', 'brick']);
   const materials = Object.entries(look.materials).map(([id, m]) => ({ name: `sidewalk-${id}`, ...m }));
   const mats = Object.fromEntries(Object.keys(look.materials).map((id, i) => [id, i]));
-  const finishes = {};
+  // (walk-material.js: the walk a MeshStandardMaterial of roughness 0.88; the verges the ground material, roughness 1)
+  const parkMaterial = (family, roughness) => {
+    images.push({ name: `park-edge-${family}-colour`, bytes: park.files.get(fam[family].colour.file), mime: 'image/jpeg' });
+    materials.push({ name: `park-edge-${family}`, base: [1, 1, 1, 1], roughness, metallic: 0, baseTex: images.length - 1, wrap: 'clamp' });
+    return materials.length - 1;
+  };
+  const walkMat = parkMaterial('walks', 0.88), vergeMat = parkMaterial('verges', 1);
+  const finishes = {}, dressing = { chunks: 0, segments: 0, walkTriangles: 0, vergeTriangles: 0 };
   const nodes = [];
-  let strips = 0, near = 0;
-  for (let cx = Math.floor((Math.min(...xs) - reach) / SIDE_CHUNK_M); cx <= Math.floor((Math.max(...xs) + reach) / SIDE_CHUNK_M); cx++)
-    for (let cz = Math.floor((Math.min(...zs) - reach) / SIDE_CHUNK_M); cz <= Math.floor((Math.max(...zs) + reach) / SIDE_CHUNK_M); cz++) {
-      if (away(cx * SIDE_CHUNK_M, cz * SIDE_CHUNK_M, (cx + 1) * SIDE_CHUNK_M, (cz + 1) * SIDE_CHUNK_M) > reach) continue;
-      near++;
-      const chunk = stream.inspectChunk(cx, cz);
-      if (!chunk.segments.length) continue;
-      strips += chunk.segments.length;
-      for (const seg of chunk.segments) { const k = look.finishOf(seg); finishes[k] = (finishes[k] ?? 0) + 1; }
-      const parts = curbParts(chunk.segments, mats, look);
-      // (the tops' normal pictures read along the tangent their uvs give)
-      for (const p of parts) if (materials[p.material].normalTex != null) p.tangents = Array.from(computeTangents(p.positions, p.normals, p.uvs, p.indices), (v) => round(v, 5));
-      nodes.push({ name: chunk.key, parent: -1, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], extras: null, parts });
+  let strips = 0;
+  for (const [cx, cz] of around) {
+    const chunk = stream.inspectChunk(cx, cz);
+    if (!chunk.segments.length) continue;
+    strips += chunk.segments.length;
+    const plain = chunk.segments.filter((seg) => !dressedBy(seg));
+    for (const seg of plain) { const k = look.finishOf(seg); finishes[k] = (finishes[k] ?? 0) + 1; }
+    const parts = plain.length ? curbParts(plain, mats, look) : [];
+    // (the tops' normal pictures read along the tangent their uvs give)
+    for (const p of parts) if (materials[p.material].normalTex != null) p.tangents = Array.from(computeTangents(p.positions, p.normals, p.uvs, p.indices), (v) => round(v, 5));
+    const dressed = edges.chunks.get(chunk.key);
+    if (dressed) {
+      const { face, top } = faceSplit(dressed.walks);
+      const walk = edgePart(fam.walks, gridPieces(dressed.walks, blockM, top), { face: { g: dressed.walks, tris: face }, swatch: park.record.edges.faceSwatch });
+      const verge = edgePart(fam.verges, gridPieces(dressed.verges, blockM));
+      parts.push({ material: walkMat, ...walk }, { material: vergeMat, ...verge });
+      dressing.chunks++; dressing.segments += dressed.segments; dressing.walkTriangles += walk.indices.length / 3; dressing.vergeTriangles += verge.indices.length / 3;
     }
+    if (chunk.segments.length - plain.length !== (dressed?.segments ?? 0)) throw new Error(`side kerbs: chunk ${chunk.key}'s dressed strips are not the park edges'`);
+    if (!parts.length) continue;
+    nodes.push({ name: chunk.key, parent: -1, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], extras: null, parts });
+  }
+  const near = around.length;
   return {
     file: writeFCMesh({ materials, images, nodes, meta: { kind: 'side-curbs', slice: slice.sliceId } }),
     view: { file: 'side-curbs.fcm', source: 'waterfront/neighborhood-curbs.mjs', chunkM: SIDE_CHUNK_M, reachM: reach, chunks: near, drawn: nodes.length, strips,
+      parkDressing: { source: 'waterfront/ggp-ground/kerbs.js dressParkWalks (park-edges.mjs)', ...dressing, pictures: Object.fromEntries(['walks', 'verges'].map((f) => [fam[f].colour.file, fam[f].colour.sha256])) },
       sidewalk: { source: SIDEWALK_SOURCE, finishes, brick: look.record.brick.file, pictures: Object.fromEntries(['deck-colour', 'deck-normal', 'brick-colour', 'brick-normal'].map((id) => [id, look.record.files[id].sha256])) } },
   };
 }

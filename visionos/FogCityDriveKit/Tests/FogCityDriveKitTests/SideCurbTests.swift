@@ -87,10 +87,11 @@ final class SideCurbTests: XCTestCase {
         let file = try FCMeshFile(contentsOf: fileURL)
         XCTAssertEqual(file.header.nodes.count, sides.drawn)
         // (the game's poured concrete: the walk's tops and the kerb faces, the deck's two pictures;
-        // Market St's brick walk, the game's paver picture and its relief)
-        XCTAssertEqual(file.header.materials.map(\.name), ["sidewalk-deck", "sidewalk-brick", "sidewalk-face"])
-        XCTAssertEqual(file.header.images.map(\.name), ["sidewalk-deck-colour", "sidewalk-deck-normal", "sidewalk-brick-colour", "sidewalk-brick-normal"])
-        XCTAssertEqual(file.header.materials.map(\.normalTex), [1, 3, nil])
+        // Market St's brick walk, the game's paver picture and its relief; inside Golden Gate Park the
+        // game's own dressing of its strips, the walks and the verges behind them, each in its picture)
+        XCTAssertEqual(file.header.materials.map(\.name), ["sidewalk-deck", "sidewalk-brick", "sidewalk-face", "park-edge-walks", "park-edge-verges"])
+        XCTAssertEqual(file.header.images.map(\.name), ["sidewalk-deck-colour", "sidewalk-deck-normal", "sidewalk-brick-colour", "sidewalk-brick-normal", "park-edge-walks-colour", "park-edge-verges-colour"])
+        XCTAssertEqual(file.header.materials.map(\.normalTex), [1, 3, nil, nil, nil])
         XCTAssertTrue(file.header.nodes.allSatisfy { $0.parent < 0 && !$0.parts.isEmpty })
         let keys = Set(file.header.nodes.map(\.name))
         XCTAssertEqual(keys.count, sides.drawn)

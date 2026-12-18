@@ -4,6 +4,8 @@
 // by how near the ride comes, both looks (the drawn lawn and the graded aerial) mixed as the game mixes
 // them by distance, and keeps the patch's own lattice; the scene lays each patch's triangles over the
 // ground in the city's chunks with its atlas, cut out by the aerial's outline as the game's alphaTest.
+// The park's edges, the game's dressing of its strips (walks and verges) and its drives' shoulders, are
+// made by the game's own kerbs.js (park-edges.mjs) and drawn the same way in 10 m blocks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -13,8 +15,9 @@ import { readFCMesh } from '../tools/fcmesh.mjs';
 import { readPNG } from '../tools/road-air.mjs';
 import {
   readParkGround, parkStale, patchLinesMoved, parkBlocks, packAtlas, bleed, PARK_FORMAT, PARK_FORMAT_VERSION, PARK_EDITS,
-  PARK_CUTOFF, BORDER, ATLAS_W, BLOCK_TEXELS,
+  PARK_CUTOFF, BORDER, ATLAS_W, BLOCK_TEXELS, edgeBlocks, EDGE_FAMILIES, FACE_SWATCH,
 } from '../tools/capture-park-ground.mjs';
+import { parkEdges, edgeHash, gridPieces, faceSplit } from '../tools/park-edges.mjs';
 
 const root = new URL('../../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), 'utf8');
@@ -174,4 +177,78 @@ test('the scene lays each patch\'s outlined triangles in the city\'s chunks with
     total += triangles;
   }
   assert.ok(total > 20000, `${total} park ground triangles`);
+});
+
+test('the park\'s edges are the game\'s own dressing of its strips and its drives\' shoulders (park-edges.mjs runs its kerbs.js), pictured in its shaders', async () => {
+  const edges = shot.record.edges;
+  assert.ok(edges, 'run node visionos/tools/capture-park-ground.mjs');
+  const made = await parkEdges(slice);
+  // (the shapes the pictures were drawn on are the ones the game makes now)
+  assert.equal(edgeHash(made), edges.hash);
+  assert.equal(made.dressed, edges.dressed);
+  assert.ok(made.dressed > 2000 && made.chunks.size > 50 && made.tiles > 10, `${made.dressed} segments, ${made.chunks.size} chunks, ${made.tiles} tiles`);
+  const plan = edgeBlocks(slice, made);
+  // (each block's pieces' area from above, m²: a block the drawing covers nowhere holds only slivers the
+  // cut at its lines leaves, under a fifth of a texel across: 5, 48 and 39 such of 1,138, 2,278 and 2,223)
+  const lists = { shoulders: [[made.shoulders, null]], verges: [...made.chunks.values()].map((c) => [c.verges, null]), walks: [...made.chunks.values()].map((c) => [c.walks, faceSplit(c.walks).top]) };
+  const slivers = (family) => {
+    const area = new Map();
+    for (const [g, only] of lists[family]) for (const { i, j, corners: c } of gridPieces(g, edges.blockM, only)) {
+      let a = 0;
+      for (let n = 1; n + 1 < c.length; n++) a += ((c[n][0] - c[0][0]) * (c[n + 1][2] - c[0][2]) - (c[n][2] - c[0][2]) * (c[n + 1][0] - c[0][0])) / 2;
+      area.set(i + ',' + j, (area.get(i + ',' + j) ?? 0) + Math.abs(a));
+    }
+    return [...area.values()].filter((a) => a < 0.2).length;
+  };
+  for (const [family, material] of Object.entries(EDGE_FAMILIES)) {
+    const rec = edges.families[family];
+    assert.equal(rec.material, material);
+    assert.deepEqual(rec.blocks.map((b) => b.key), plan[family].map((b) => b.key), family);
+    rec.blocks.forEach((b, n) => { assert.deepEqual(b.bounds, plan[family][n].bounds); assert.equal(b.texel, plan[family][n].texel); });
+    // (packed as packAtlas packs them, the face swatch last among the walks')
+    const all = [...rec.blocks, ...(rec.face ? [rec.face] : [])], atlas = packAtlas(all);
+    assert.deepEqual([rec.atlas.width, rec.atlas.height], [ATLAS_W, atlas.height], family);
+    all.forEach((b, n) => assert.deepEqual(b.at, [atlas.places[n].x + BORDER, atlas.places[n].y + BORDER], `${family} ${b.key}`));
+    assert.deepEqual(jpegSize(shot.files.get(rec.colour.file)), [rec.atlas.width, rec.atlas.height], family);
+    // (none with more to draw than a hand's breadth is missed)
+    const thin = slivers(family);
+    assert.ok(rec.empty <= thin && rec.empty < 0.03 * rec.blocks.length, `${family}: ${rec.empty} blocks covered nowhere, ${thin} under 0.2 m² from above`);
+  }
+  // the shoulders and verges are the park's lawn (green), the walks lawn verges and concrete
+  for (const family of ['shoulders', 'verges']) {
+    const [r, g, b] = edges.families[family].mean;
+    assert.ok(g > r && g > b * 1.3, `${family}: ${edges.families[family].mean}`);
+  }
+  // the face darker at its foot, as the walk shader's mix(face * 0.62, face, smoothstep(0, 0.16, width))
+  const lin = (c) => ((c / 255 + 0.055) / 1.055) ** 2.4, { foot, top } = edges.families.walks.face;
+  const ratio = lin(foot[1]) / lin(top[1]);
+  assert.ok(ratio > 0.55 && ratio < 0.72, `the face's foot ${foot}, its top ${top}`);
+  assert.deepEqual(edges.faceSwatch, FACE_SWATCH);
+});
+
+test('the scene draws the park\'s walks and verges with the side kerbs\' chunks, in place of the strips under them, and its shoulders in the city', async () => {
+  const view = scene.sideCurbs, dressing = view.parkDressing;
+  assert.ok(dressing, 'run node visionos/tools/export-scene.mjs');
+  assert.equal(dressing.segments, shot.record.edges.dressed);
+  assert.equal(dressing.chunks, shot.record.edges.chunks);
+  assert.ok(dressing.walkTriangles > 10000 && dressing.vergeTriangles > 10000, JSON.stringify(dressing));
+  const file = readFCMesh(readFileSync(new URL(view.file, SCENE_DIR('embarcadero'))));
+  const names = file.header.materials.map((m) => m.name);
+  const walk = names.indexOf('park-edge-walks'), verge = names.indexOf('park-edge-verges');
+  assert.ok(walk >= 0 && verge >= 0, names.join());
+  let walks = 0, verges = 0;
+  for (const node of file.header.nodes) for (const p of node.parts) {
+    if (p.material !== walk && p.material !== verge) continue;
+    const part = file.part(p);
+    if (p.material === walk) walks += part.indices.length / 3; else verges += part.indices.length / 3;
+    for (const v of part.uvs) assert.ok(v >= 0 && v <= 1, `${node.name}: a uv ${v}`);
+  }
+  assert.deepEqual(file.image(file.header.materials[walk].baseTex), shot.files.get(shot.record.edges.families.walks.colour.file));
+  assert.deepEqual(file.image(file.header.materials[verge].baseTex), shot.files.get(shot.record.edges.families.verges.colour.file));
+  assert.equal(walks, dressing.walkTriangles);
+  assert.equal(verges, dressing.vergeTriangles);
+  const shoulders = scene.city.parkGround.shoulders;
+  assert.ok(shoulders.triangles > 20000, JSON.stringify(shoulders));
+  assert.equal(shoulders.piecesOffTheSlice, 0);
+  assert.equal(shoulders.edges, shot.record.edges.hash);
 });
