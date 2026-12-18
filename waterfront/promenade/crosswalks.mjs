@@ -100,7 +100,7 @@ function startPerson(id,site,path,index){
     timer:0,completed:0,waitTicks:0,evasion:null,role:'crosswalk',visible:true};
 }
 
-export function createCrosswalks({world,route,curbs,markings,intersections,roadside,low=false}){
+export function createCrosswalks({world,route,curbs,markings,intersections,roadside}){
   const raw=new Map(markings.junctions.map(j=>[j.id,j]));
   const sites=[],people=[],crossing=[];
   for(const rule of intersections.forRoute(route)){
@@ -111,7 +111,7 @@ export function createCrosswalks({world,route,curbs,markings,intersections,roads
     const j=decodeJunction(raw.get(rule.node)),l=j?.legs.find(leg=>leg.edge===rule.edge);
     if(!l?.style||!intersections.controls.get(rule.node)?.approaches.has(rule.edge))continue;
     const site={node:rule.node,edge:rule.edge,s:rule.s};
-    for(const i of low?[0,2]:[0,1,2]){
+    for(const i of [0,1,2]){
       const path=walkingPath(j,l,i,world,curbs,roadside);
       if(path)people.push(startPerson(FIRST_ID+people.length,site,path,i));
     }
