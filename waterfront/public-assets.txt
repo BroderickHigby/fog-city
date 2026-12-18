@@ -567,17 +567,14 @@ tiles/sf/f5_3.glb
 tiles/sf/f5_4.glb
 tiles/sf/f5_5.glb
 tiles/sf/fountains.json
-tiles/sf/gameplay.json
 tiles/sf/hydrants.json
 tiles/sf/manifest.json
 tiles/sf/muni.json
 tiles/sf/parking.json
 tiles/sf/roads.json
-tiles/sf/sidewalks.json
 tiles/sf/signals.json
 tiles/sf/storefront-names.json
 tiles/sf/storefronts.json
-tiles/sf/street-cleaning.json
 tiles/sf/street-detail.json
 tiles/sf/street-furniture.json
 tiles/sf/street-grass.json

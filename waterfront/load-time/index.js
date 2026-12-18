@@ -34,6 +34,7 @@ import { setWarmTarget } from './warm.js';
 import { paceDelivery } from '../air-perf/deliveries.js';
 import { openingRigFiles } from './opening-rigs.mjs';
 import { cityLoadMs } from '../menu-starts/online.js';
+import { shareFetch } from './shared-fetch.mjs';
 
 const params = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
 const PROD = Boolean(import.meta.env?.PROD);
@@ -169,6 +170,8 @@ if (ON || LEARN) {
     // Held files, and after the menu is playable any held kind, go through the queue: nearest first.
     return waitTurn(url, kind).then(go);
   };
+  // Several parts of the game ask for the same crowd body at once: one download each (shared-fetch.mjs).
+  if (ON && !params.has('noShare')) window.fetch = shareFetch(window.fetch);
   const imageLoad = T.ImageLoader.prototype.load;
   if (!params.has('noImg')) T.ImageLoader.prototype.load = function (url, onLoad, onProgress, onError) {
     const full = this.path ? this.path + url : url;
