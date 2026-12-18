@@ -3,7 +3,8 @@
 import { rgb } from './geometry.js';
 import { hipRoof, rectFrame, sash, wallRect } from './parts.js';
 
-export const HARBOR_OFFICE_ID = '201006.0153126';
+import { HARBOR_OFFICE_ID } from './replaced.mjs';
+export { HARBOR_OFFICE_ID };
 const site = rectFrame({
   nw: [-3894.68, -1309.54],
   ne: [-3884.28, -1311.21],

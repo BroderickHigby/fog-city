@@ -25,6 +25,37 @@
     <dialog id="game-recovery" aria-labelledby="recovery-message">
       <p id="recovery-message"></p>
       <button id="retry-game" type="button">Reload game</button>
+      <a id="recovery-mac" href="./mac/" hidden>Get the Mac app</a>
+    </dialog>
+    <noscript>
+      <section id="script-help">
+        <h1>Fog City</h1>
+        <p>Turn on JavaScript to play online.</p>
+        <a href="./mac/">Get the Mac app</a>
+      </section>
+    </noscript>
+    <script>
+      // This must work even when a cached page refers to a grid module that
+      // is no longer on the server. A successful grid either offers Play or
+      // consumes the template immediately for a direct start.
+      window.__fcDownloadFailed = () => {
+        const dialog = document.getElementById('game-recovery');
+        document.getElementById('recovery-message').textContent = 'The game download was interrupted. Check your connection and try again.';
+        document.getElementById('retry-game').onclick = () => location.reload();
+        document.getElementById('recovery-mac').hidden = !/^https?:$/.test(location.protocol);
+        dialog.addEventListener('cancel', event => event.preventDefault());
+        if (!dialog.open) dialog.showModal();
+      };
+      document.addEventListener('DOMContentLoaded', () => {
+        if (document.getElementById('play-assets') && !document.getElementById('early-race')) window.__fcDownloadFailed();
+      });
+    </script>
+    <dialog id="phone-play" aria-labelledby="phone-title">
+      <form method="dialog"><button aria-label="Close" autofocus>×</button></form>
+      <h2 id="phone-title">Play on iPhone</h2>
+      <img src="./menu-starts/iphone.svg" width="175" height="175" alt="Scan with your iPhone to join the Fog City beta in TestFlight" />
+      <a class="beta" href="https://testflight.apple.com/join/pCXxp6q6">Join on TestFlight</a>
+      <small>Prefer Safari? Open <strong>fogcity.fun</strong>, turn your phone sideways and tap <strong>Play Online</strong>.</small>
     </dialog>
     <div id="vignette"></div>
     <section id="intro" aria-labelledby="title">
@@ -32,6 +63,16 @@
       <h1 id="title">Fog City<span>.</span></h1>
       <p class="itinerary">City fares</p>
       <button id="start-options" type="button" aria-expanded="false" aria-controls="start-panel">Options</button>
+      <div id="platforms" hidden>
+        <a href="https://github.com/BroderickHigby/fog-city/releases/download/macos-desktop/Fog-City-macOS.dmg" id="download-mac">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+          <span>Download for Mac<small>macOS 15+ · 458 MB</small></span>
+        </a>
+        <button id="play-iphone" type="button" aria-haspopup="dialog" aria-controls="phone-play">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5.5" y="2" width="13" height="20" rx="3"/><path d="M11 18.5h2"/></svg>
+          <span>iPhone<small>TestFlight</small></span>
+        </button>
+      </div>
       <div class="grid-controls" aria-label="Driving controls">
         <div class="grid-keys" aria-hidden="true"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></div>
         <span><b>W / ↑</b> Start &amp; accelerate<br><b>A / D</b> Steer<br><b>S</b> Brake</span>
@@ -113,13 +154,15 @@
           <a href="https://casual-effects.com/data/" target="_blank" rel="noopener noreferrer">Longshore GT Roadster body: adapted from the public domain (CC0) benchmark car mesh by Mike Pan, OBJ edition by Morgan McGuire, McGuire Computer Graphics Archive</a>
         </details>
       </div>
-      <div id="navcard">
-        <canvas id="map" width="384" height="248" aria-label="Street map and route"></canvas>
-        <button id="hail" aria-keyshortcuts="E">Find a fare</button>
-        <div class="navtext">
-          <span id="turn">↑</span>
-          <div>
-            <small id="direction">CITY FARES</small><strong id="street">The Embarcadero</strong>
+      <div id="race-route">
+        <div id="navcard">
+          <canvas id="map" width="384" height="248" aria-label="Street map and route"></canvas>
+          <button id="hail" aria-keyshortcuts="E">Find a fare</button>
+          <div class="navtext">
+            <span id="turn">↑</span>
+            <div>
+              <small id="direction">CITY FARES</small><strong id="street">The Embarcadero</strong>
+            </div>
           </div>
         </div>
       </div>
@@ -140,7 +183,9 @@
         </div>
       </div>
       <div id="race-fade" aria-hidden="true"></div>
-      <div id="race-status" hidden><b id="race-place">1st</b><span id="race-gap"></span><span id="race-clock"></span></div>
+      <button id="race-status" type="button" title="Race standings" aria-controls="race-standings" aria-expanded="false" disabled hidden>
+        <b id="race-place">1st</b><span id="race-gap"></span><span id="race-clock"></span>
+      </button>
       <div id="race-count" aria-live="assertive" hidden></div>
       <div id="race-card" role="dialog" aria-label="Race Dax" hidden>
         <small id="race-card-title">RACE DAX</small><p id="race-card-text"></p><div id="race-card-lines"></div>

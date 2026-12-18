@@ -1,6 +1,7 @@
 // The small, interactive part of the menu can run while the renderer downloads.
 // main.js imports this same module, so the first gesture and audio graph survive.
 import { startPick } from './index.js';
+import { offerPlatforms, prepareOnline } from './online.js';
 import { earlyRace } from './early-race.mjs';
 import { attachMenuClean } from '../menu-clean/index.js';
 import { createVoiceBudget } from '../voice-budget.mjs';
@@ -22,9 +23,12 @@ export function gridAudio(opening, muted) {
   return audio;
 }
 
-export const earlyGrid = startPick?.opening && !params.has('enter') && !params.has('trailer')
+const opening = startPick?.opening && !params.has('enter') && !params.has('trailer');
+const online = prepareOnline($, opening && offerPlatforms(location.protocol, params, navigator.userAgent),
+  () => earlyGrid?.cancel());
+export const earlyGrid = opening
   ? earlyRace({
-      $,
+      $, online,
       play() { try { gridAudio(true); } catch { /* Playing without sound is supported. */ } },
       pause() { audio?.radio.hold(true); },
     })

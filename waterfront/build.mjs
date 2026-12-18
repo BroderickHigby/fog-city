@@ -1,6 +1,7 @@
 // The standalone preview shares the shipped SF tiles, models and textures with
 // the parent game. Build into a fresh folder, then put its index in service last.
 import { build } from 'vite';
+import { deferRenderer } from './menu-starts/defer.mjs';
 import { gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { STREET_TABLES, encodeTables, decodeTables } from './load-time/street-tables.mjs';
@@ -37,7 +38,7 @@ const galleries = [
 // The galleries cross-link each other and use a separately installed photo archive.
 const hasPhotoArchive = !release && galleries.every(([, , index]) =>
   existsSync(path.join(source, 'landmark-studies', index)));
-const entries = {grid: path.join(root, 'menu-starts/grid.js'), game: path.join(root, 'index.html'), mac: path.join(root, 'mac/index.html'), storefrontCredits: path.join(root, 'north-beach/credits.html')};
+const entries = {grid: path.join(root, 'menu-starts/grid.js'), game: path.join(root, 'index.html'), mac: path.join(root, 'mac/index.html'), privacy: path.join(root, 'privacy/index.html'), support: path.join(root, 'support/index.html'), storefrontCredits: path.join(root, 'north-beach/credits.html')};
 const links = [];
 if (hasPhotoArchive) {
   for (const [key, directory, , label] of galleries) {
@@ -99,7 +100,8 @@ await build({
         // the same origin. Share the actual request and consume its body once.
         return [{ tag: 'script', injectTo: 'head-prepend', attrs: { type: 'module', crossorigin: true, src: './' + grid.fileName } },
           { tag: 'script', injectTo: 'head', children:
-          `if (typeof DecompressionStream !== 'undefined') {
+          `window.__fcStartPacks = () => {
+            if (typeof DecompressionStream === 'undefined') return;
             const inflate = (request, size) => request.then(r => {
               if (!r.ok || !r.body) return null;
               return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
@@ -113,7 +115,7 @@ await build({
               walks: ${JSON.stringify(walks)}.map(({file, size}) =>
                 inflate(get('./assets/' + file, {priority: 'low'}), size))
             });
-          }` }];
+          };` }];
       },
     },
   }, {
@@ -122,9 +124,27 @@ await build({
   }],
   build: {
     outDir, emptyOutDir: false, reportCompressedSize: false, target: 'es2022',
-    rollupOptions: {input: entries},
+    rolldownOptions: {
+      input: entries,
+      output: release ? {
+        codeSplitting: {
+          groups: [
+            // Claim the menu and its static dependencies first. The game reuses
+            // that module, so Play and the radio keep a single instance.
+            { name: 'grid', priority: 2, test: id => id === entries.grid },
+            // Cache Three separately from city edits. Only group startup code,
+            // leaving dynamic districts, CSS and Vite's shared page helpers alone.
+            { name: 'three', priority: 1, tags: ['$initial'], test: /[/\\]node_modules[/\\]three[/\\]/ },
+            { name: 'driving', tags: ['$initial'], minShareCount: 2,
+              test: id => path.isAbsolute(id) && /\.[cm]?[jt]s$/.test(id) },
+          ],
+        },
+      } : undefined,
+    },
   },
 });
+const home = path.join(outDir, 'index.html');
+await fs.writeFile(home, deferRenderer(await fs.readFile(home, 'utf8')));
 await fs.copyFile(path.join(root, 'mac/Fog-City.webloc'), path.join(outDir, 'mac/Fog-City.webloc'));
 if (checkHost) {
   const { checkHostLimits, BINARY_LIMITS } = await import('../scripts/build-web.ts');

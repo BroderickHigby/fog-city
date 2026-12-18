@@ -119,6 +119,33 @@ export function courseProfile(route, ground, { from = GRADE.from, to = GRADE.to,
   };
 }
 
+// Keep tile and lattice order (including shared borders). Only ask the
+// full route for its nearest point near a segment. At a corner dist can
+// exceed |d|, but the test below requires dist < |d|+1.5 or dist < 4|d|/3.
+// Take the widest street and kerb so width changes and jumps stay covered.
+function gradeCorridor(route, kerb) {
+  const { xs, zs } = route.path ?? {};
+  if (!route.streets?.length || !xs || xs.length < 2 || xs.length !== zs?.length) return null;
+  let half = 0;
+  for (const street of route.streets) half = Math.max(half, street.width / 2);
+  const d = half + Math.max(kerb, GRADE.kerb) + GRADE.fill + GRADE.fade;
+  if (!Number.isFinite(d)) return null;
+  return { xs, zs, pad: Math.max(d + 1.5, 4 * d / 3) };
+}
+
+function gradeMask({ x0, z0, cellSizeM: c, nx, nz }, { xs, zs, pad }) {
+  const mask = new Uint8Array(nx * nz);
+  for (let i = 1; i < xs.length; i++) {
+    const left = Math.max(0, Math.ceil((Math.min(xs[i - 1], xs[i]) - pad - x0) / c));
+    const right = Math.min(nx - 1, Math.floor((Math.max(xs[i - 1], xs[i]) + pad - x0) / c));
+    if (left > right) continue;
+    const top = Math.max(0, Math.ceil((Math.min(zs[i - 1], zs[i]) - pad - z0) / c));
+    const bottom = Math.min(nz - 1, Math.floor((Math.max(zs[i - 1], zs[i]) + pad - z0) / c));
+    for (let iz = top; iz <= bottom; iz++) mask.fill(1, iz * nx + left, iz * nx + right + 1);
+  }
+  return mask;
+}
+
 /**
  * Grade the world's lattice under the course carriageway (in place, like gradeHarborWorld).
  * Every sample is decided on the ungraded ground first, then written, so the border samples that
@@ -139,6 +166,7 @@ export function gradeCourse(world, route, options = {}) {
     const p = route.at(s, 0);
     bx0 = Math.min(bx0, p.x - reach); bz0 = Math.min(bz0, p.z - reach); bx1 = Math.max(bx1, p.x + reach); bz1 = Math.max(bz1, p.z + reach);
   }
+  const corridor = gradeCorridor(route, kerbAll);
   const decided = new Map(), writes = [];
   const skip = options.append ? new Set(graded.keys()) : null;
   for (const tile of world.tiles) {
@@ -148,7 +176,9 @@ export function gradeCourse(world, route, options = {}) {
     if (bx1 < g.x0 || bx0 > gx1 || bz1 < g.z0 || bz0 > gz1) continue;
     const ix0 = Math.max(0, Math.floor((bx0 - g.x0) / c)), ix1 = Math.min(g.nx - 1, Math.ceil((bx1 - g.x0) / c));
     const iz0 = Math.max(0, Math.floor((bz0 - g.z0) / c)), iz1 = Math.min(g.nz - 1, Math.ceil((bz1 - g.z0) / c));
+    const mask = corridor && gradeMask(g, corridor);
     for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
+      if (mask && !mask[iz * g.nx + ix]) continue;
       const x = g.x0 + ix * c, z = g.z0 + iz * c, key = x + ',' + z;
       if (!decided.has(key)) {
         let value = null;

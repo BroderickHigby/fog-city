@@ -20,14 +20,14 @@ function groundGrid(bounds,ground,lift) {
   geo.computeVertexNormals();geo.computeBoundingSphere();return geo;
 }
 
-export function createGoldenGatePark(scene,ground,renderer) {
+export function createGoldenGatePark(scene,ground,renderer,clearTreeSite) {
   const loader=new T.TextureLoader(), anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
   const patches=Array.from({length:5},(_,i)=>({id:'park'+i,bounds:[-10320+1020*i,2300,-9300+1020*i,3500]}));
   patches.push({id:'valley',bounds:[-5970,2470,-5700,2670],detail:true});
   patches.push({id:'concourse',bounds:[-6790,2550,-6250,2990],detail:true});
   const concourse=createMusicConcourse(scene,ground,renderer);
   const parkGround=setParkGround(scene,ground,()=>parkWalkMaterials(renderer));
-  const groves=createGroves(scene,ground);
+  const groves=createGroves(scene,ground,clearTreeSite);
   let gardens;
   function request(p,key){
     const slot=key==='far'?'farTexture':'nearTexture';

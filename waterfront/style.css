@@ -664,11 +664,17 @@ body.playing #perf { top: 109px; }
    position line, the stake and result card, Dax's caption and the meter below zero. */
 #race-fade { position: fixed; inset: 0; background: #05090a; opacity: 0; pointer-events: none; z-index: 30;
   display: flex; align-items: center; justify-content: center; color: var(--gold, #d8b26a); font: 13px/1.4 Menlo, monospace; letter-spacing: .08em; }
-#race-turn {
+#race-route { display: contents; }
+#race-turn, #race-recovery {
   position: fixed; left: 50%; top: 58px; transform: translateX(-50%); z-index: 20; pointer-events: none;
-  display: flex; width: max-content; align-items: center; gap: 8px; padding: 6px 14px 6px 10px;
+  display: flex; align-items: center; gap: 8px; padding: 6px 14px 6px 10px;
   border-radius: 6px; border-bottom: 2px solid #ffb020; background: rgba(16,20,26,.88);
   color: #ffd23a; font: 700 18px/1.1 system-ui, sans-serif;
+}
+#race-turn { width: max-content; }
+#race-recovery {
+  top: 104px; border-bottom-color: #ff5b5b; background: rgba(40,12,12,.85);
+  color: #ffd0c8; font-size: 16px;
 }
 #race-turn.braking { background: #9c2617; border-color: #ffb695; color: white; }
 @media (max-width: 640px) {
@@ -677,9 +683,20 @@ body.playing #perf { top: 109px; }
 #race-status {
   position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
   display: flex; align-items: baseline; gap: 12px; padding: 6px 14px;
-  background: var(--panel); border-bottom: 2px solid #d4127a; border-radius: 4px;
-  font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none;
+  background: var(--panel); border-radius: 4px;
+  font-variant-numeric: tabular-nums; white-space: nowrap; text-align: left;
+  border: 0; border-bottom: 2px solid #d4127a;
 }
+/* The position doubles as the standings control. Keep the course and
+   event messages, but leave the two rival gaps for the expanded view. */
+#race-status:disabled { opacity: 1; cursor: default; }
+#race-status:enabled[aria-expanded="false"] #race-gap:not(.event) { display: none; }
+#race-status:enabled #race-place::after {
+  content: ''; display: inline-block; width: 6px; height: 6px;
+  border: solid currentColor; border-width: 0 2px 2px 0;
+  transform: translateY(-3px) rotate(45deg); margin: 0 2px 0 9px;
+}
+#race-status[aria-expanded="true"] #race-place::after { transform: rotate(225deg); }
 #race-place { font: 700 26px/1 'Avenir Next', sans-serif; color: var(--gold); }
 #race-gap { font-size: 14px; color: #fff4d7; }
 #race-clock { font: 600 13px/1 Menlo, monospace; color: #c3d1c2; }
@@ -736,19 +753,13 @@ body.playing #perf { top: 109px; }
    race lines, which each get their own band; nothing in the race HUD covers another part of it. */
 @media (pointer: coarse) and (max-height: 480px) and (orientation: landscape) {
   body:has(#race-status:not([hidden])) #navcard { display: none; }
-  body #race-standings { top: 14px !important; }
-  #race-status { top: 14px; left: 220px; right: 204px; transform: none; max-width: none; flex-wrap: wrap; white-space: normal; gap: 1px 8px; padding: 5px 9px; }
-  #race-place { font-size: 20px; }
-  #race-caption { top: 96px; left: 220px; transform: none; max-width: calc(100vw - 312px); padding: 6px 10px; font-size: 12px; }
+  body #race-standings { top: 14px !important; left: max(16px, var(--pad-left)) !important; line-height: 1.2 !important; }
   #race-count { top: 56%; }
   #race-count.digit, #race-count.go { font-size: 72px; }
 }
 @media (pointer: coarse) and (max-width: 460px) and (orientation: portrait) {
-  #race-status { top: 62px; left: 14px; right: 14px; max-width: none; }
-  #race-caption { top: 132px; left: 14px; transform: none; max-width: calc(100vw - 28px); padding: 6px 10px; font-size: 12px; }
   #race-count { top: 72%; }
   #race-count.digit, #race-count.go { font-size: 64px; } /* clear of the map card and the speedometer */
-  body #race-pay { bottom: 296px; } /* right side, above the race notice: clear of the speedometer and the countdown */
   body #notice { bottom: 288px; left: 50%; max-width: calc(100vw - 32px); }
   body:has(#race-status:not([hidden])) #notice { bottom: 244px; } /* under the standings in a race */
 }
@@ -766,6 +777,9 @@ body:has(#race-status:not([hidden])) #sticky-toast small { font-size: 10px; }
   body:has(#race-status:not([hidden])) #sticky-toast { left: auto; right: 18px; top: 144px; }
 }
 @media (pointer: coarse) {
+  /* A race can start before the previous tip and rating fade. The shift
+     is paused during the race, so its fare panel can wait too. */
+  body:has(#race-status:not([hidden])) :is(#lively-layer, #sticky-fare) { visibility: hidden; }
   body:has(#race-status:not([hidden])) #hud > header { display: none; }
   body:has(#race-status:not([hidden])) #sticky-toast small { display: none; }
 }
@@ -777,11 +791,10 @@ body:has(#race-status:not([hidden])) #sticky-toast small { font-size: 10px; }
     font-size: clamp(10px, 3vw, 12px); line-height: 1.06;
   }
   body:has(#race-status:not([hidden])) #sticky-toast b { font-size: clamp(12px, 3.5vw, 15px); }
-  body:has(#race-status:not([hidden])) #race-standings { top: max(calc(var(--pad-top) + 186px), 28dvh) !important; line-height: 1.25 !important; }
 }
 @media (pointer: coarse) and (max-height: 480px) and (orientation: landscape) {
   body:has(#race-status:not([hidden])) #sticky-toast {
-    left: max(var(--pad-left), 16px); top: 174px; padding: 4px 8px; font-size: 11px;
+    left: max(var(--pad-left), 16px); top: 149px; padding: 4px 8px; font-size: 11px;
   }
   body:has(#race-status:not([hidden])) #sticky-toast b { font-size: 14px; }
 }
@@ -815,6 +828,12 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
   max-width: min(24rem, 80vw); padding: 1.5rem; border: 1px solid #788985;
   border-radius: 8px; background: #17282d; color: #fff8e5;
 }
+#script-help {
+  position: absolute; inset: 0; z-index: 2; overflow: auto;
+  text-align: center; padding: max(24px, 14dvh) 20px; background: #0c1b24;
+}
+body:has(#script-help) #intro { display: none; }
+#script-help a, #recovery-mac { display: block; margin-top: 1rem; color: var(--gold); }
 #game-recovery::backdrop { background: #0e1b22b8; }
 #recovery-message { margin: 0 0 1rem; }
 #game-recovery.graphics { width: min(30rem, 92vw); max-width: none; padding: 1.6rem 1.8rem 1.4rem; border-color: #f3cf91; text-align: center; }
@@ -910,12 +929,14 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
 }
 
 @media (pointer: coarse) {
-  #hud {
+  body {
     --primary-height: clamp(90px, 15vh, 122px);
     --utility-size: clamp(44px, 11.5vw, 54px);
     --side-width: max(var(--utility-size), calc((var(--primary-height) - var(--pad-gap)) / 2));
     --pad-gap: 8px;
     --pad-height: calc(var(--primary-height) + var(--utility-size) + var(--pad-gap));
+  }
+  #hud {
     --glass: rgb(14 26 29 / .84);
     --rim: rgb(233 226 205 / .45);
   }
@@ -1017,7 +1038,7 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
   }
   #meter .speed-line { flex-direction: column; align-items: center; gap: 2px; }
   #meter #speed { font-size: 25px; } #meter small { font-size: 9px; } #meter .gear-line { display: none; }
-  #hud #trip-meter, #hud #race-status {
+  #hud #trip-meter {
     left: auto; right: var(--pad-right); top: calc(var(--pad-top) + 53px); transform: none;
     max-width: calc(100% - var(--pad-left) - var(--pad-right) - var(--map-width) - 10px);
   }
@@ -1033,7 +1054,7 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
     position: absolute; top: calc(var(--pad-top) + 53px); left: calc(var(--pad-left) + var(--map-width) + 8px);
     right: var(--pad-right); display: grid; gap: 4px; justify-items: end; pointer-events: none;
   }
-  #hud:has(:is(#trip-meter,#race-status):not([hidden])) #hud-messages { top: calc(var(--pad-top) + var(--fare-message-offset, 124px)); }
+  #hud:has(#trip-meter:not([hidden])) #hud-messages { top: calc(var(--pad-top) + var(--fare-message-offset, 124px)); }
   #hud-messages :is(#act-prompt,#act-hint,#move-prompt) { display: none; }
   #hud-messages :is(#notice,#bayfm-line) {
     position: static; transform: none; width: fit-content; max-width: min(100%, 300px); margin: 0;
@@ -1059,8 +1080,10 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
   #hud:has(#race-start:enabled:not([hidden])):has(#mp-open) #earnings { font-size: 11px; }
 }
 @media (pointer: coarse) and (max-height: 480px) and (min-width: 510px) {
-  #hud {
+  body {
     --primary-height: clamp(72px, 21vh, 88px); --pad-height: var(--primary-height); --utility-size: 44px;
+  }
+  #hud {
     --status-width: clamp(144px, 28vw, 212px);
     --fare-message-offset: 53px;
   }
@@ -1071,8 +1094,7 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
   }
   #touch button { height: 44px; }
   #touch:has(#jump:not([hidden])) { grid-template-areas: "steer back . drift boost walk"; }
-  #hud :is(#trip-meter, #race-status, #touch-interact) { max-width: var(--status-width); }
-  #hud #race-status { flex-wrap: wrap; white-space: normal; }
+  #hud :is(#trip-meter, #touch-interact) { max-width: var(--status-width); }
   #hud-messages {
     right: calc(var(--pad-right) + var(--status-width) + var(--pad-gap));
     bottom: calc(var(--pad-bottom) + var(--pad-height) + var(--pad-gap));
@@ -1082,6 +1104,272 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
   #hud-messages #bayfm-line {
     min-height: 0; overflow-y: auto; overscroll-behavior: contain;
     pointer-events: auto; touch-action: pan-y;
+  }
+}
+
+/* Stack position, dialogue and radio beside the map. A rival’s name can
+   wrap, so size the rows from their contents. Reserve the controls below. */
+@media (pointer: coarse) {
+  #hud:has(#race-status:not([hidden])) {
+    display: grid;
+    grid-template-columns: calc(var(--pad-left) + var(--map-width) + 8px) minmax(0, 1fr) var(--pad-right);
+    grid-template-rows: calc(var(--pad-top) + 53px) auto auto minmax(0, 1fr) auto calc(var(--pad-bottom) + var(--pad-height) + 48px);
+    justify-items: end;
+    & :is(#race-status, #race-caption, #hud-messages, #race-pay) {
+      position: static; transform: none; grid-column: 2; margin: 0 0 5px;
+      min-width: 0; max-width: min(100%, 390px);
+    }
+    & #race-route {
+      display: flex; flex-direction: column; gap: 4px; align-self: start; min-width: 0;
+    }
+    & :is(#race-turn, #race-recovery) {
+      position: static; transform: none; width: auto; gap: 3px; padding: 3px 4px; font-size: 12px;
+    }
+    & #race-route svg { width: 19px; height: 19px; }
+    /* Keep the roster within its column even with wide system fonts. */
+    & #race-standings { width: 186px; }
+    & #race-standings > div { gap: 3px !important; }
+    & #race-standings > div span:first-child { width: 10px !important; }
+    & #race-standings > div span:nth-child(3) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    & #race-status {
+      grid-row: 2; flex-wrap: wrap; gap: 2px 8px; align-items: center; min-height: 44px;
+      padding: 5px 8px; white-space: normal; line-height: 1.2;
+    }
+    & #race-place { font-size: 17px; }
+    & #race-clock { font-size: 11px; flex-basis: auto; }
+    & #race-gap { order: 1; flex-basis: 100%; font-size: 12px; text-wrap: balance; }
+    /* The desktop ghost hangs below its positioned parent. Here it needs
+       its own row inside the static status bar, above the radio. */
+    & #race-ghost {
+      position: static; transform: none; order: 2; max-width: 100%;
+      white-space: normal; overflow-wrap: anywhere; padding: 1px 3px; border-radius: 4px;
+    }
+    @media (max-height: 650px), (max-width: 374px) {
+      & #race-status:has(#race-ghost:not([hidden])) {
+        row-gap: 1px; line-height: 1; padding: 2px 4px;
+        & #race-gap { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        & #race-ghost { font-size: 10px; padding: 0; border: none; }
+      }
+    }
+    & #race-caption {
+      grid-row: 3; padding: 5px 8px; font-size: 12px; line-height: 1.25;
+      border-radius: 4px;
+    }
+    & #race-caption small { display: inline; margin-right: 6px; }
+    & #hud-messages {
+      grid-row: 4; align-self: stretch; display: flex; flex-direction: column;
+      align-items: flex-end; min-height: 0;
+    }
+    & :is(#notice,#caption-toggle) { flex: none; }
+    & #bayfm-line {
+      min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+      pointer-events: auto; touch-action: pan-y;
+    }
+    & #race-pay { grid-row: 5; align-self: end; font-size: 11px; }
+    @media (max-width: 509px), (max-width: 559px) and (max-height: 480px) {
+      & #race-boost {
+        display: grid; grid-template-columns: auto auto; justify-content: center; gap: 3px 5px;
+      }
+      & #race-boost .pips { grid-area: 1 / 1 / 2 / 3; justify-content: center; }
+    }
+  }
+  body #race-nos-hint { bottom: calc(var(--pad-bottom) + var(--pad-height) + 7px); font-size: 13px; padding: 4px 9px; gap: 6px; }
+  body #race-nos-hint .can { height: 21px; width: 12px; }
+}
+@media (pointer: coarse) and (orientation: portrait), (pointer: coarse) and (min-height: 481px) {
+  /* Let the taller of the route and the dialogue set the start of the
+     next row. Keep messages beside the 186px roster, with an 8px gutter. */
+  #hud:has(#race-status:not([hidden])) {
+    & #race-route { grid-area: 2 / 1 / 4; margin: 0 8px 4px var(--pad-left); }
+    & #navcard { position: static; }
+    & :is(#race-status, #race-caption) { align-self: start; }
+    & #race-standings {
+      position: static !important; grid-area: 4 / 1 / 6; align-self: start; justify-self: start;
+      margin-left: var(--pad-left); line-height: 1.2 !important;
+    }
+    & :is(#hud-messages, #race-pay) {
+      max-width: min(390px, 100vw - var(--pad-right) - var(--pad-left) - 194px);
+    }
+    &.launching:has(#race-status[aria-expanded="false"]) #hud-messages { max-width: min(100%, 390px); }
+    /* The stationary cab can offer Get out beside Horn, clear of the boost tip. */
+    &:has(#jump[hidden]) #touch-interact {
+      left: calc(var(--pad-left) + var(--side-width) + var(--pad-gap)); right: auto;
+      bottom: calc(var(--pad-bottom) + var(--primary-height) + var(--pad-gap));
+    }
+    & #race-count:is(.digit, .go) { top: 63%; font-size: 64px; }
+    &.launching:has(#race-status[aria-expanded="false"]) #race-count:is(.digit, .go) { top: max(39%, var(--pad-top) + 240px); }
+    @media (max-height: 599px) {
+      & #race-standings { font-size: 11px !important; line-height: 1 !important; padding-block: 4px !important; }
+      /* Two arrows can wrap to five lines. Keep room for a scrollable radio transcript. */
+      & #race-route:has(#race-recovery:not([hidden])) { --map-height: 30px; gap: 2px; }
+      & :is(#race-turn, #race-recovery) { padding-block: 1px; font-size: 11px; }
+      & #race-pay { font-size: 10px; padding: 2px 4px; }
+      @media (min-width: 600px) {
+        & #hud-messages { flex-direction: row; align-items: start; justify-content: end; }
+        & #bayfm-line { max-height: 100%; }
+      }
+    }
+  }
+}
+@media (pointer: coarse) and (max-height: 480px) and (orientation: landscape) {
+  /* Between the standings and the controls, keep the countdown and road in view. */
+  #hud:has(#race-status:not([hidden])) {
+    /* Keep the speed and NOS beside each other below the taxi. Use the gap
+       between Horn and Drift, wrapping only when a longer tally needs it. */
+    @media (min-width: 560px) {
+      & #meter {
+        --controls: calc(var(--primary-height) + 2 * var(--utility-size) + 3 * var(--pad-gap));
+        left: calc(var(--pad-left) + var(--controls)); right: calc(var(--pad-right) + var(--controls));
+        /* Below 640px use the extra space beside Horn as well. */
+        @media (max-width: 639px) { left: calc(var(--pad-left) + var(--controls) - var(--utility-size) - var(--pad-gap)); }
+        transform: none; margin-inline: auto; max-width: max-content; padding-block: 2px;
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 7px;
+      }
+      & #race-boost { margin-bottom: 0; }
+      & #race-boost .pips i { height: 18px; }
+      & #meter .speed-line {
+        flex-direction: row; align-items: baseline; justify-content: center; gap: 4px;
+        padding-left: 7px; border-left: 1px solid #fff4;
+        @media (min-width: 640px) { min-width: 80px; } /* reserve three digits */
+      }
+    }
+    --edge: max(184px, var(--status-width, 0px));
+    grid-template-columns: calc(194px + max(16px, var(--pad-left))) minmax(0, 1fr) 8px var(--edge) var(--pad-right);
+    grid-template-rows: var(--pad-top) auto auto minmax(0, 1fr) calc(var(--pad-bottom) + 88px);
+    & #race-status { grid-area: 2 / 4 / 4; margin-top: 53px; padding: 4px 6px; }
+    & #race-caption { grid-area: 2 / 2; align-self: start; justify-self: center; }
+    & #race-route { grid-area: 3 / 2 / 5; justify-self: center; align-items: center; }
+    & #race-count:is(.digit, .go) { top: 45%; font-size: min(64px, 12vw); }
+    & #hud-messages { grid-area: 4 / 4; margin-bottom: 0; }
+    /* The left edge is free for landmarks until the driver opens the list. */
+    &:has(#race-status[aria-expanded="false"]) #race-pay { top: calc(var(--pad-top) + 48px); }
+    /* Keep Get out next to Bay FM so its transcript can scroll below both buttons. */
+    &:has(#jump[hidden]) #touch-interact {
+      position: static; grid-area: 4 / 4; place-self: start;
+      max-width: calc(50% - 4px); padding-inline: 6px;
+    }
+    & #race-pay {
+      position: absolute; grid-area: auto; inset: 194px auto auto max(16px, var(--pad-left));
+      max-width: 186px;
+    }
+    &:has(#race-count.digit:not([hidden])):not(:has(#race-caption:not([hidden]))) #hud-messages { grid-area: 2 / 2 / 4; justify-self: center; }
+  }
+  body:has(#race-status:not([hidden])[aria-expanded="false"]) #sticky-toast { top: var(--pad-top); }
+  /* The touch hint belongs directly above Drift and Boost. Leave the cab
+     and road visible, and keep the keyboard/gamepad keycap layout intact. */
+  body #race-nos-hint:has(em) {
+    display: grid; grid-template-columns: auto auto; gap: 0 3px;
+    left: calc(100% - var(--pad-right) - var(--primary-height) - 59px);
+    bottom: calc(var(--pad-bottom) + 51px); padding: 4px; font-size: 11px;
+  }
+  body #race-nos-hint:has(em) .can { grid-row: span 2; }
+  body #race-nos-hint:has(em) span:nth-child(3) { display: none; } /* separator between the two lines */
+  /* At 480px the free-drive controls still use two rows. Give only the
+     race a single row here, so the roster stays above the steering stick. */
+  @media (min-width: 480px) and (max-width: 509px) {
+    body:has(#race-status:not([hidden])) {
+      --primary-height: 72px; --pad-height: var(--primary-height);
+      & #touch {
+        grid-template-columns: 72px 44px 1fr 44px 44px 72px;
+        grid-template-rows: 72px;
+        grid-template-areas: "steer horn . drift boost drive";
+      }
+      & #touch:has(#jump:not([hidden])) { grid-template-areas: "steer back . drift boost walk"; }
+      & #touch button { height: 44px; }
+    }
+  }
+  @media (max-width: 559px) {
+    #hud:has(#race-status:not([hidden])) {
+      grid-template-columns: 176px minmax(0, 1fr) 6px 176px var(--pad-right);
+      & #race-caption { padding-inline: 4px; font-size: 11px; }
+    }
+    #hud:has(#race-status:not([hidden])) #race-standings { left: var(--pad-left) !important; min-width: 0 !important; width: 157px; font-size: 10px !important; }
+    body:has(#race-status:not([hidden])) #sticky-toast { width: 157px; top: 143px; }
+  }
+}
+/* Fit the race line between the neighborhood and the actual menu buttons.
+   Only the rivals can shrink. Keep position and time together above them
+   in narrow desktop windows (the Mac app can be resized down to 600px). */
+@media (pointer: fine) and (min-width: 600px) {
+  #hud:has(#race-status:not([hidden])) {
+    display: grid; align-items: start; column-gap: 10px;
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr);
+    & > header { position: relative; grid-area: 1 / 1; justify-self: start; left: auto; margin-left: 26px; }
+    & #place { display: block; max-width: 20vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    & > nav { position: relative; grid-area: 1 / 3; justify-self: end; right: auto; margin-right: 22px; }
+    /* Multiplayer can expand to a room code and player count. */
+    & #mp-open { max-width: 15vw; padding-block: 2px; line-height: 1; overflow-wrap: anywhere; }
+    & #race-status {
+      position: relative; grid-area: 1 / 2; inset-inline: auto; transform: none;
+      min-width: 0; max-width: none; white-space: nowrap;
+    }
+    & #race-gap { overflow: hidden; text-overflow: ellipsis; }
+    /* Races already have rival captions. Use the same optional Bay FM
+       transcript as touch, between the map and speedometer. */
+    &:not(.launching) #hud-messages:has(#caption-toggle:not([hidden])) {
+      position: absolute; bottom: 20px; inset-inline: 220px; margin: auto; max-width: 560px;
+      display: flex; flex-direction: column-reverse; align-items: center; gap: 6px;
+      & #caption-toggle {
+        display: block; color: var(--ink); background: var(--panel);
+        border: 1px solid #d9d9c45c; border-radius: 18px; padding: 7px 14px;
+        font: 600 12px/1.3 system-ui, sans-serif;
+      }
+      & #caption-toggle::after { content: " ⌃"; color: var(--gold); }
+      & #caption-toggle[aria-expanded="true"]::after { content: " ⌄"; }
+      & #caption-toggle[aria-expanded="false"] + #bayfm-line { display: none; }
+      & :is(#bayfm-line, #notice) { position: static; transform: none; max-width: 100%; }
+      & #bayfm-line {
+        max-height: max(66px, 24vh - 68px); overflow-y: auto; pointer-events: auto;
+      }
+    }
+    @media (max-width: 999px) {
+      & > header { margin-left: 12px; }
+      & #place { font-size: 20px; }
+      & .shift-label { display: none; }
+      & > nav { margin-right: 12px; }
+      & > nav button { padding-inline: 6px; font-size: 12px; }
+      & #race-status { display: grid; grid-template-columns: auto auto; padding: 4px 6px; gap: 2px 6px; top: 8px; }
+      & #race-place { font-size: 16px; }
+      & #race-clock { font-size: 11px; justify-self: end; }
+      & #race-gap { grid-area: 2 / 1 / 3 / -1; font-size: 12px; }
+      & #race-caption { left: max(212px, 50% - 190px); top: 74px; transform: none; max-width: min(380px, 100vw - 224px); font-size: 12px; }
+    }
+    @media (max-width: 759px) {
+      & > nav button { padding-inline: 4px; font-size: 11px; }
+      & #album-photo-btn span { position: absolute; clip-path: inset(50%); }
+    }
+  }
+}
+@media (pointer: fine) and (min-width: 641px) {
+  #hud #race-pay { bottom: 154px; }
+}
+
+/* Keep the boost tip above the meter and out of the chase camera's center. */
+@media (pointer: fine) and (min-width: 600px) {
+  body #race-nos-hint {
+    bottom: 188px;
+    display: grid; grid-template-columns: auto auto 1fr; gap: 3px 6px;
+    padding: 6px 10px; font-size: 13px;
+    & .can { grid-row: span 2; }
+    & span:nth-child(2), & em { grid-column: span 2; }
+    & span:nth-child(3) { display: none; }
+    & kbd { font-size: 12px; }
+    @media (min-height: 420px) { left: auto; right: 24px; transform: none; }
+  }
+  @media (max-height: 540px) {
+    body:has(#race-status:not([hidden])) #sticky-toast {
+      padding-block: 4px;
+      /* The description is a text node after the bold landmark name. */
+      @media (max-height: 459px) {
+        font-size: 0;
+        & small { display: none; }
+        & b { font-size: 14px; }
+      }
+    }
+  }
+  @media (max-height: 419px) {
+    /* Below the Mac window minimum, the landmark and tip cannot stack. */
+    body:has(#notice[hidden]) #race-nos-hint { bottom: 134px; }
   }
 }
 
@@ -1148,7 +1436,7 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
 }
 .grid-keys kbd:first-child { grid-column: 2; color: #14262c; background: var(--gold); border-color: #ffd892; text-shadow: none; }
 .grid-keys kbd:nth-child(2) { grid-column: 1; }
-#hud.launching :is(.shift-meter,#act-hint,#bayfm-line,#caption-toggle) { display: none; }
+#hud.launching :is(.shift-meter,#hail,#act-hint,#bayfm-line,#caption-toggle) { display: none; }
 @media (pointer: coarse) {
   #intro.grid-start:not(.grid-options) .grid-controls,
   #intro.grid-start:not(.grid-options) :is(#sticky-intro-race,#early-race:not(.waiting))::after { display: none; }
@@ -1171,10 +1459,8 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
   #intro.grid-start:not(.grid-options) kbd { font-size: 14px; line-height: 27px; }
   #intro.grid-start:not(.grid-options) .touch-guide { position: fixed; max-width: 25%; left: var(--left); bottom: var(--bottom); }
 }
-body:has(#hud.launching) #race-standings { display: none !important; }
 @media (pointer: coarse) {
-  #hud.launching #race-count { top: 39%; }
-  #hud.launching #race-caption { top: 20%; }
+  #hud.launching:has(#race-status[aria-expanded="false"]) #race-count { top: 39%; }
 }
 
 
@@ -1295,7 +1581,9 @@ body:has(#hud.launching) #race-standings { display: none !important; }
       & #ride-panel { flex-direction: column; }
     }
   }
-  @media (pointer: coarse) {
+}
+@media (pointer: coarse) {
+  #ride-stack:has(~ #race-status[hidden]):has(#sticky-take:not([hidden]), #lively-caption:not(:empty)) {
     /* The message column ends at the rider, even when their words wrap. */
     display: grid; grid-template-rows: minmax(0, 1fr) auto;
     & #hud-messages {
@@ -1341,6 +1629,25 @@ body:has(#hud.launching) #race-standings { display: none !important; }
       & #sticky-arrow span, & #notice { font-size: 11px; }
     }
   }
+  /* A rider can still be saying goodbye when the countdown begins. Leave
+     messages in the race grid and put the last line above the controls. */
+  #hud:has(#race-status:not([hidden])):has(#lively-caption:not(:empty)) {
+    & #ride-panel {
+      position: absolute; inset: auto var(--pad-right) calc(var(--pad-bottom) + var(--pad-height) + 6px) var(--pad-left);
+    }
+    & #lively-caption { padding: 3px 6px; font-size: 11px; line-height: 1.2; max-width: 100%; }
+    & #lively-caption b { display: inline; margin-right: 5px; letter-spacing: .06em; }
+    @media (max-height: 480px) and (orientation: landscape) {
+      /* The centered speedometer is taller than the sticks here. */
+      & #ride-panel { bottom: calc(var(--pad-bottom) + 96px); }
+    }
+    @media (min-height: 481px) and (max-height: 720px) {
+      &:not(.launching) #race-count.digit {
+        top: auto; bottom: calc(var(--pad-bottom) + var(--pad-height) + 42px);
+        transform: translateX(-50%); font-size: clamp(28px, 100dvh - 512px, 48px);
+      }
+    }
+  }
 }
 @media (pointer: coarse) and (max-height: 480px) and (min-width: 510px) {
   #hud:has(#sticky-take:not([hidden]), #lively-caption:not(:empty)) #touch-interact {
@@ -1350,4 +1657,73 @@ body:has(#hud.launching) #race-standings { display: none !important; }
 @media (pointer: coarse) and (min-height: 481px), (pointer: coarse) and (max-width: 509px) {
   #hud:has(#touch-interact:not([hidden])) #sticky-take { align-self: flex-start; }
   #hud:has(#touch-interact:not([hidden])) #ride-panel:has(#lively-caption:not(:empty) + #sticky-take[hidden]) { padding-bottom: 54px; }
+}
+
+/* Before a web visitor chooses a platform, leave the centre of the street clear. */
+#intro.grid-start.choosing:not(.grid-options) {
+  --edge: clamp(24px, 6vw, 108px);
+  display: flex; flex-direction: column; justify-content: center; align-items: flex-start;
+  padding-right: var(--right); overflow-y: auto; justify-content: safe center;
+  background: linear-gradient(90deg, #04141ff5, #071825bb 23%, #07182522 55%, transparent 80%);
+}
+#intro.grid-start.choosing:not(.grid-options) h1 { font-size: clamp(72px, 8.4vw, 150px); margin: .15em 0 .1em; }
+#intro.grid-start.choosing:not(.grid-options) #start-options { min-height: 44px; }
+#intro.grid-start.choosing:not(.grid-options) .itinerary { margin-bottom: clamp(25px, 5vh, 54px); font-size: clamp(14px, 1.25vw, 19px); }
+#intro.grid-start.choosing:not(.grid-options) .start-panel { position: static; width: min(350px, 100%); }
+#intro.grid-start.choosing:not(.grid-options) :is(.grid-controls,.mc-hint,.touch-guide,#load-status),
+#intro:not(.choosing) #platforms { display: none; }
+#intro.grid-start.choosing:not(.grid-options) #early-race:not(.waiting)::before {
+  background: currentColor; clip-path: polygon(10% 0,100% 50%,10% 100%); transform: none; width: 17px; height: 19px;
+}
+#intro.grid-start.choosing:not(.grid-options) #early-race:not(.waiting)::after { display: none; }
+#platforms:not([hidden]) { display: grid; grid-template-columns: 1.55fr 1fr; gap: 9px; }
+#intro #platforms :is(a, button) {
+  display: flex; justify-content: center; align-items: center; gap: 10px; padding: 10px 5px;
+  min-height: 58px; background: #0c1b24e0; border-radius: 6px; border: 1px solid #faf3e650;
+  text-align: left; color: var(--ink); text-decoration: none; font: inherit; font-weight: 700; font-size: 14px;
+}
+#intro #platforms :is(a, button):hover { background: #203844; border-color: var(--gold); }
+#platforms small { display: block; font: 500 12px/1.5 'Avenir Next',sans-serif; letter-spacing: 0; color: #d5dddb; }
+#platforms svg { width: 22px; height: 22px; fill: none; stroke: var(--gold); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#phone-play { color: var(--ink); background: #0d2029; padding: 26px; text-align: center; border: 1px solid #ffffff40;
+  border-radius: 12px; width: min(340px, 90vw); max-height: 88dvh; }
+#phone-play::backdrop { background: #020e19ba; }
+#phone-play button { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; font-size: 26px; background: transparent; border: none; }
+#phone-play button:focus-visible { outline: 2px solid var(--gold); outline-offset: -5px; border-radius: 50%; }
+#phone-play h2 { font: normal 30px/1.1 Baskerville, Georgia, serif; margin: 0 0 18px; }
+#phone-play img { display: block; margin: 0 auto 16px; border-radius: 6px; }
+#phone-play .beta { display: grid; place-items: center; min-height: 48px; margin-bottom: 14px; border-radius: 7px;
+  color: #0d2029; background: var(--gold); font-size: 16px; font-weight: 700; text-decoration: none; }
+#phone-play .beta:is(:hover,:focus-visible) { background: #ffe5b2; }
+#phone-play small { font: 13px/1.3 'Avenir Next',sans-serif; color: #bbccd1; }
+#intro #early-race.waiting::before { content: ''; width: 17px; height: 17px; border-radius: 50%; border: 2px solid #ffffff4d;
+  border-top-color: var(--gold); animation: city-loading 1s linear infinite; }
+@keyframes city-loading { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #intro #early-race.waiting::before { animation: none; } }
+@media (pointer: coarse) and (max-width: 1000px) { #phone-play img { display: none; } }
+@media (max-width: 660px) and (orientation: portrait) {
+  #intro.grid-start.choosing:not(.grid-options) {
+    align-items: center; justify-content: flex-start; padding-top: max(12vh, env(safe-area-inset-top));
+    padding-bottom: var(--bottom);
+    background: linear-gradient(#051724ed, #08182691 25%, transparent 44%, #06152005 58%, #061520f5);
+  }
+  #intro.grid-start.choosing:not(.grid-options) #start-options { top: max(12px, env(safe-area-inset-top)); }
+  #intro.grid-start.choosing:not(.grid-options) .start-panel { margin-top: auto; }
+  #intro.grid-start.choosing:not(.grid-options) .itinerary { text-align: center; }
+  body:has(#intro.choosing:not(.grid-options)) #loading-view { object-position: 50% center; }
+}
+@media (max-height: 520px) {
+  #intro.grid-start.choosing:not(.grid-options) {
+    --edge: 22px; padding-block: max(12px, env(safe-area-inset-top)) max(12px,env(safe-area-inset-bottom));
+    background: linear-gradient(90deg,#03111ff5,#081825a8 42%,transparent 75%);
+  }
+  #intro.grid-start.choosing:not(.grid-options) h1 { font-size: clamp(45px, 14vh, 70px); }
+  #intro.grid-start.choosing:not(.grid-options) .itinerary { margin-bottom: 16px; font-size: 13px; }
+  #intro.grid-start.choosing:not(.grid-options) .start-panel { width: min(300px, 100%); }
+  #intro.choosing #early-race.mc-go { min-height: 48px; font-size: 18px; }
+}
+@media (max-width: 375px), (max-height: 520px) {
+  #intro #platforms :is(a,button) { font-size: 13px; gap: 5px; padding: 6px 3px; min-height: 51px; }
+  #platforms svg { width: 18px; }
+  #platforms small { font-size: 11px; }
 }

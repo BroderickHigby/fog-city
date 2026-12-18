@@ -8,6 +8,7 @@ import { deckProfile, deckStrip, deckTraffic, heightAt, dressGoldenGateDeck, DEC
 import canopy from './presidio-canopy.json' with { type: 'json' };
 import { CANOPY_OUTLINE, FORT, inPostcardView } from './make-presidio-canopy.mjs';
 import { inside } from '../golden-gate-set/make-sutro-forest.mjs';
+import { finishGoldenGateSet } from '../golden-gate-set/index.js';
 import { createPresidioCanopy, CANOPY_NAME } from './index.js';
 
 function camera(eye, target) {
@@ -55,6 +56,22 @@ test('deck: dressGoldenGateDeck adds the strip and traffic once', () => {
   const a = dressGoldenGateDeck(model), b = dressGoldenGateDeck(model);
   assert.ok(a?.dressed && a.cars > 0 && b === null);
   assert.ok(model.getObjectByName('gg-air-deck-strip') && model.getObjectByName('gg-air-deck-traffic'));
+});
+
+test('the deferred bridge deck and traffic cast and receive shadows when they arrive', async () => {
+  const model = new THREE.Group();
+  model.name = 'landmark:golden-gate-bridge';
+  model.add(fakeDeck());
+  const bridge = finishGoldenGateSet(model);
+  // The city has already traversed the original model by the time these meshes arrive.
+  assert.equal(model.getObjectByName('gg-air-deck-strip'), undefined);
+  await bridge.ready;
+  for (const name of ['gg-air-deck-strip', 'gg-air-deck-traffic']) {
+    const mesh = model.getObjectByName(name);
+    assert.ok(mesh?.isMesh, name);
+    assert.equal(mesh.castShadow, true, name + ' casts shadows');
+    assert.equal(mesh.receiveShadow, true, name + ' receives shadows');
+  }
 });
 
 test('canopy: cypress and gum on the bluff, clear of the fort and the Fort Point postcard corner', () => {

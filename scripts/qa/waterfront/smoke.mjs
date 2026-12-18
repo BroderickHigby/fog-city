@@ -9,7 +9,7 @@
 //
 // Fails when the recovery dialog opens ("could not load", "could not draw"), on an uncaught page error, on a
 // failed or 4xx/5xx request from the site itself, or when the start menu or the drive does not come in time.
-// It then presses "Take the wheel" and checks that the taxi is driven and nothing fails for a few seconds.
+// It presses "Play Online" (or "Take the wheel" on an older build) and checks that the taxi is driven and nothing fails for a few seconds.
 // SMOKE_PLAYERS=2 (the default for Playwright browsers) opens two visitors at once, each in its own browser, so
 // they meet in the online lobby: the "Take the wheel" crash of 2026-12-05 came only when a second driver joined.
 // `safari` drives real Safari through safaridriver (macOS: `sudo safaridriver --enable` once). Never run that
@@ -43,18 +43,23 @@ const reports = [];
 const save = () => fs.writeFile(path.join(out, `smoke-${browserName}.json`), JSON.stringify({ site, browser: browserName, at: new Date().toISOString(), players: reports }, null, 2));
 
 // The page's state, read the same way in every browser. A failure the game showed is on window.__waterfrontFailure.
-const STATE = `(() => {
+const STATE = String.raw`(() => {
   const dialog = document.getElementById('game-recovery');
   // (a build before 2026-12-05 has no __waterfrontStatus: then body.city-ready stands for the start menu and
   // body.playing for driving, which main.js sets as the mode leaves the intro)
   const body = document.body.classList;
   const info = (() => { try { return window.__waterfrontStatus?.() ??
     (body.contains('playing') ? { mode: 'driver' } : body.contains('city-ready') ? { mode: 'intro' } : null); } catch (e) { return { infoError: String(e) }; } })();
+  const online = Boolean(document.querySelector('#intro.choosing #early-race'));
   return { failed: Boolean(dialog?.open), message: dialog?.open ? document.getElementById('recovery-message')?.textContent : null,
     failure: window.__waterfrontFailure ?? null, mode: info?.mode ?? null,
+    online, elapsedMs: Math.round(performance.now()),
+    eagerGame: online && (Boolean(document.querySelector('#world canvas')) ||
+      performance.getEntriesByType('resource').some(r => /\/assets\/(game-[^/]+\.js|three\.|streets-|street-tables-)|\.(glb|mp3)$/.test(r.name))),
     driveReady: Boolean(document.getElementById('drive') && !document.getElementById('drive').disabled),
     revision: document.querySelector('meta[name="fogcity-revision"]')?.content ?? null };
 })()`;
+const PLAY = `document.getElementById('early-race').click()`;
 const DRIVE = `(() => { const b = document.getElementById('drive'); b.scrollIntoView({ block: 'center' }); b.click(); return true; })()`;
 
 function fail(state, what) {
@@ -69,7 +74,7 @@ async function until(report, read, done, ms, what) {
   while (Date.now() < deadline) {
     state = await within(STEP_MS, `Reading the page (${what})`, read());
     report.state = state;
-    const now = `mode ${state?.mode} driveReady ${state?.driveReady}`;
+    const now = `mode ${state?.mode} driveReady ${state?.driveReady}${state?.online ? " online menu" : ""}`;
     if (now !== last) { log(report.player, now); last = now; }
     if (state?.failed) throw fail(state, 'The game showed its failure dialog');
     assert.deepEqual(report.errors, [], 'Errors on the page');
@@ -110,7 +115,7 @@ async function playwright(report, n) {
     const response = await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 90000 });
     assert.equal(response?.status(), 200, 'The page did not load');
     log(n, 'page loaded');
-    return await play(report, () => page.evaluate(STATE), () => page.evaluate(DRIVE));
+    return await play(report, () => page.evaluate(STATE), () => page.evaluate(DRIVE), () => page.locator('#early-race').click());
   } finally {
     await within(20000, 'The screenshot', page.screenshot({ path: path.join(out, `smoke-${browserName}-${n}.png`), timeout: 15000 })).catch(() => {});
     await within(30000, 'Closing the browser', browser.close()).catch((error) => log(n, error.message));
@@ -134,7 +139,7 @@ async function safari(report) {
     await wd('POST', `/session/${session}/window/rect`, { width: 1280, height: 860 }).catch(() => {});
     await wd('POST', `/session/${session}/url`, { url: url.href });
     const run = (js) => wd('POST', `/session/${session}/execute/sync`, { script: `return ${js};`, args: [] });
-    return await play(report, () => run(STATE), () => run(DRIVE));
+    return await play(report, () => run(STATE), () => run(DRIVE), () => run(PLAY));
   } finally {
     if (session) {
       const png = await wd('GET', `/session/${session}/screenshot`).catch(() => null);
@@ -145,14 +150,16 @@ async function safari(report) {
   }
 }
 
-async function play(report, read, drive) {
-  const started = Date.now();
-  const menu = await until(report, read, (s) => s?.mode === 'intro' && s.driveReady, MENU_MS, 'The start menu');
-  report.menuSeconds = Math.round((Date.now() - started) / 1000);
+async function play(report, read, drive, online) {
+  const menu = await until(report, read, (s) => s?.online || (s?.mode === 'intro' && s.driveReady), MENU_MS, 'The start menu');
+  assert.equal(menu.eagerGame, false, 'The renderer loaded before choosing Play Online');
+  report.menuSeconds = menu.elapsedMs / 1000;
   report.revision = menu.revision;
-  log(report.player, `start menu in ${report.menuSeconds} s; taking the wheel`);
-  await within(STEP_MS, 'Pressing Take the wheel', drive());
-  await until(report, read, (s) => s?.mode === 'driver', DRIVE_MS, 'Taking the wheel');
+  log(report.player, `start menu in ${report.menuSeconds} s; ${menu.online ? 'choosing Play Online' : 'taking the wheel'}`);
+  if (menu.online) await within(STEP_MS, 'Choosing Play Online', online());
+  else await within(STEP_MS, 'Pressing Take the wheel', drive());
+  const driving = await until(report, read, (s) => s?.mode === 'driver', menu.online ? MENU_MS : DRIVE_MS, 'Taking the wheel');
+  report.driverSeconds = driving.elapsedMs / 1000;
   const watchEnd = Date.now() + WATCH_MS;
   await until(report, read, () => Date.now() >= watchEnd, WATCH_MS + 30000, 'Driving for a few seconds');
   report.ok = true;
