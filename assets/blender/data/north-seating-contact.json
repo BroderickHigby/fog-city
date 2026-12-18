@@ -1,0 +1,18 @@
+{
+  "startX": 58.05,
+  "endX": 63.97167,
+  "archHalfWidth": 2.05,
+  "pierDepth": 0.83,
+  "soffitHeight": 5.84,
+  "backDepth": 11.05,
+  "endWallThickness": 0.14,
+  "tableGroups": [
+    {"x": 59.21, "depth": -0.91, "radius": 0.42, "chairs": [58.55, 59.87]},
+    {"x": 62.42, "depth": -0.20, "radius": 0.40, "chairs": [61.77, 63.07]}
+  ],
+  "chairWidth": 0.42,
+  "chairDepth": 0.50,
+  "chairHeight": 0.83,
+  "tableHeight": 0.755,
+  "wallBench": {"left": 60.38, "right": 62.73, "frontDepth": 10.46, "rearDepth": 10.90, "seatHeight": 0.45, "backHeight": 0.86}
+}

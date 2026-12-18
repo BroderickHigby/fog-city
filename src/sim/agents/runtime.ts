@@ -156,6 +156,10 @@ const compare=(a:string,b:string)=>a<b?-1:a>b?1:0;
 /** Sorted ids of an actors record that synchronize() built (no key is added to it afterwards). */
 const sortedActorIds=new WeakMap<object,readonly string[]>();
 function keys<T>(record:Readonly<Record<string,T>>):string[]{const hit=sortedActorIds.get(record);return hit?[...hit]:Object.keys(record).sort(compare);}
+/** keys(), read only: the cached array itself when there is one (no copy). */
+function sortedKeys<T>(record:Readonly<Record<string,T>>):readonly string[]{return sortedActorIds.get(record)??Object.keys(record).sort(compare);}
+/** The argument isCivilianTraffic reads for an actor's legacy body, reused instead of a literal per actor per call. */
+const civilianProbe:{id:number;kind:AgentState["kind"]}={id:0,kind:"person"};
 function distance(a:{x:number;z:number},b:{x:number;z:number}):number{return Math.sqrt((a.x-b.x)*(a.x-b.x)+(a.z-b.z)*(a.z-b.z));}
 function bodyOf(player:SimState["players"][string]){return playerPose(player);}
 function players(state:Readonly<SimState>){return keys(state.players).map(id=>({id,mode:state.players[id]!.mode,...bodyOf(state.players[id]!)}));}
@@ -175,6 +179,22 @@ function archetype(model:RuntimeModel){return model==="trundle"?"trundle":model=
 function vehicle(model:RuntimeModel):boolean{return model==="robotaxi"||model==="van"||model==="bus";}
 function animal(model:RuntimeModel):boolean{return model==="pigeon"||model==="dog";}
 function human(model:RuntimeModel):boolean{return model==="person"||model==="associate";}
+
+/**
+ * A shallow copy of an actor: exactly the record `{...actor}` makes (the same keys in the same
+ * order). V8 copies a spread quickly only at a site that has seen at most four object shapes.
+ * Actors come in about a dozen (people, robots and vehicles each carry their own fields, and
+ * stall, detour and glanced arrive in either order), so one shared spread fell back to the
+ * generic copy, about 1.7 KB per actor against 0.6 KB: a tenth of a tick's allocation, as the
+ * planner and the observation copy every moving actor each tick (tests/sim/perf-budget.test.ts).
+ * One spread per shape family keeps each site on the fast copy.
+ */
+function cloneActor(a:Readonly<RuntimeActor>):RuntimeActor{
+  const late=("stall" in a?1:0)+("detour" in a?2:0);
+  if("posture" in a)return late===0?{...a}:late===1?{...a}:late===2?{...a}:{...a};
+  if("halfLength" in a)return late===0?{...a}:late===1?{...a}:late===2?{...a}:{...a};
+  return late===0?{...a}:late===1?{...a}:late===2?{...a}:{...a};
+}
 
 function initialize(spawn:RuntimeSpawn,tick:number,legacyId:number|null):RuntimeActor{
   if([spawn.halfLength,spawn.halfWidth,spawn.rustScale].some(value=>value!==undefined&&(!Number.isFinite(value)||value<=0))||spawn.speed!==undefined&&(!Number.isFinite(spawn.speed)||spawn.speed<0)||spawn.model==="tidy"&&spawn.firmware==="bad")throw new Error("Invalid runtime metadata");
@@ -222,31 +242,35 @@ function event(state:AgentsRuntimeState,kind:AgentRuntimeEvent["kind"],actorId:s
  */
 function synchronize(previous:AgentsRuntimeState,sim:Readonly<SimState>,options:AgentRuntimeOptions,shared=false):{state:AgentsRuntimeState;own:(id:string)=>RuntimeActor}{
   const state:AgentsRuntimeState={...previous,tick:sim.tick,actors:{},attacks:[],proposals:[],events:[]};
-  const known=new Set<string>();
-  const borrowed=new Set<string>();
   /** The actor, as an object this tick may change (a copy when it was shared). */
   const own=(id:string):RuntimeActor=>{
-    if(borrowed.has(id)){borrowed.delete(id);state.actors[id]={...state.actors[id]!};}
+    if(state.actors[id]===previous.actors[id])state.actors[id]=cloneActor(state.actors[id]!);
     return state.actors[id]!;
   };
-  const share=(id:string,actor:RuntimeActor):void=>{state.actors[id]=actor;borrowed.add(id);};
-  const bound=new Set(Object.keys(previous.missionBindings).map(key=>previous.missionBindings[key]!));
-  const embodied=new Set((sim.ext.agents?.list??[]).map(actor=>actor.runtimeId??agentActorId(actor.id)));
-  for(const agent of [...agentsOf(sim)].filter(a=>!isCivilianTraffic(a)).sort((a,b)=>a.id-b.id)){
-    const id=agentActorId(agent.id), old=previous.actors[id];known.add(id);
-    if(shared&&old&&old.x===agent.x&&old.y===agent.y&&old.z===agent.z&&old.heading===agent.heading&&old.speed===Math.abs(agent.speed))share(id,old);
-    else state.actors[id]=old?{...old,x:agent.x,y:agent.y,z:agent.z,heading:agent.heading,speed:Math.abs(agent.speed)}:initialize(legacySpawn(agent,sim.seed,options,sim.version),sim.tick,agent.id);
+  // (Built only when an actor the agents no longer carry is looked at: rarely, and never for most ticks.)
+  let boundIds:Set<string>|undefined,embodiedIds:Set<string>|undefined;
+  const bound={has:(id:string)=>(boundIds??=new Set(Object.keys(previous.missionBindings).map(key=>previous.missionBindings[key]!))).has(id)};
+  const embodied={has:(id:string)=>(embodiedIds??=new Set((sim.ext.agents?.list??[]).map(actor=>actor.runtimeId??agentActorId(actor.id)))).has(id)};
+  for(const agent of agentsOf(sim)){
+    if(isCivilianTraffic(agent))continue;
+    const id=agentActorId(agent.id), old=previous.actors[id];
+    if(shared&&old&&old.x===agent.x&&old.y===agent.y&&old.z===agent.z&&old.heading===agent.heading&&old.speed===Math.abs(agent.speed))state.actors[id]=old;
+    else if(old){
+      // (Field by field into a copy: the same record as {...old, x, y, z, heading, speed}.)
+      const actor=cloneActor(old);actor.x=agent.x;actor.y=agent.y;actor.z=agent.z;actor.heading=agent.heading;actor.speed=Math.abs(agent.speed);state.actors[id]=actor;
+    }
+    else state.actors[id]=initialize(legacySpawn(agent,sim.seed,options,sim.version),sim.tick,agent.id);
   }
   for(const spawn of [...(options.spawns??[])].sort((a,b)=>compare(a.id,b.id))){
-    if(known.has(spawn.id))throw new Error("Duplicate runtime actor ID");known.add(spawn.id);
+    if(Object.hasOwn(state.actors,spawn.id))throw new Error("Duplicate runtime actor ID");
     const old=previous.actors[spawn.id];
-    if(shared&&old)share(spawn.id,old);
-    else state.actors[spawn.id]=old?{...old}:initialize(spawn,sim.tick,null);
+    if(shared&&old)state.actors[spawn.id]=old;
+    else state.actors[spawn.id]=old?cloneActor(old):initialize(spawn,sim.tick,null);
   }
-  for(const id of keys(previous.actors)){
+  for(const id of sortedKeys(previous.actors)){
     const old=previous.actors[id]!;
-    if(old.legacyId!==null && isCivilianTraffic({id:old.legacyId,kind:old.model==="robotaxi"?"robotaxi":"person"})) continue;
-    if(known.has(id)||old.retired&&!bound.has(id)&&!embodied.has(id))continue;
+    if(old.legacyId!==null){civilianProbe.id=old.legacyId;civilianProbe.kind=old.model==="robotaxi"?"robotaxi":"person";if(isCivilianTraffic(civilianProbe))continue;}
+    if(Object.hasOwn(state.actors,id)||old.retired&&!bound.has(id)&&!embodied.has(id))continue;
     // Ordinary traffic needs its original lane-route body. Once population
     // culling removes that body, retain no motionless virtual replacement.
     // Authored/service vehicles have legacyId=null and keep their own follower.
@@ -255,13 +279,13 @@ function synchronize(previous:AgentsRuntimeState,sim:Readonly<SimState>,options:
       // A significant ambient actor can return after its physical body was
       // culled. Its stable ID survives; it now needs normal physical admission.
       const legacyId=old.legacyId!==null&&!embodied.has(id)?null:old.legacyId,fidelity=old.legacyId===null?old.fidelity:"abstract";
-      if(shared&&legacyId===old.legacyId&&fidelity===old.fidelity)share(id,old);
+      if(shared&&legacyId===old.legacyId&&fidelity===old.fidelity)state.actors[id]=old;
       else state.actors[id]={...old,...(old.legacyId!==null&&!embodied.has(id)?{legacyId:null}:{}),fidelity};
     }
   }
   for(const observed of options.observedBodies??[]){
     const actor=state.actors[observed.id];
-    if(actor&&[observed.x,observed.y,observed.z,observed.heading,observed.speed??0].every(Number.isFinite)
+    if(actor&&Number.isFinite(observed.x)&&Number.isFinite(observed.y)&&Number.isFinite(observed.z)&&Number.isFinite(observed.heading)&&Number.isFinite(observed.speed??0)
       &&(actor.id!==observed.id||actor.x!==observed.x||actor.y!==observed.y||actor.z!==observed.z||actor.heading!==observed.heading||actor.speed!==Math.abs(observed.speed??0)))Object.assign(own(observed.id),observed,{speed:Math.abs(observed.speed??0)});
   }
   const ids=Object.keys(state.actors).sort(compare);
@@ -357,6 +381,12 @@ function nearbyNodes(graph:SidewalkGraph,point:{x:number;z:number},radius:number
   const result:SidewalkGraph["nodes"][number][]=[],index=nodeIndex(graph);
   for(let x=Math.floor((point.x-radius)/NODE_CELL);x<=Math.floor((point.x+radius)/NODE_CELL);x++)for(let z=Math.floor((point.z-radius)/NODE_CELL);z<=Math.floor((point.z+radius)/NODE_CELL);z++)for(const node of index.get(`${x},${z}`)??[])if(distance(node,point)<=radius)result.push(node);
   return result.sort((a,b)=>compare(a.id,b.id));
+}
+
+/** Is the actor part-way along a street crossing of its route (not at either kerb)? */
+function midCrossing(graph:SidewalkGraph,actor:RuntimeActor):boolean{
+  const step=actor.route?.steps[actor.cursor.stepIndex],edge=step?graph.edgeById.get(step.edgeId):undefined;
+  return edge?.kind==="crosswalk"&&actor.cursor.distanceM>0&&actor.cursor.distanceM<edge.path.len;
 }
 
 function desiredMovement(actor:RuntimeActor,intent:RobotBrainIntent|undefined,others:RuntimeActor[]):{goal:{x:number;z:number}|null;speed:number}{
@@ -479,16 +509,18 @@ function walkableTo(world:World,actor:RuntimeActor,x:number,z:number,vehicles:re
   if(l<1e-9)return true;
   // Finely over the first steps (a corner can clip the very next tick's step and not a longer one),
   // then every 0.2 m.
-  const at:number[]=[];
-  for(let d=.02;d<Math.min(l,.3);d+=.02)at.push(d);
-  for(let d=.3;d<l;d+=.2)at.push(d);
-  at.push(l);
-  for(const d of at){
+  const clearAt = (d:number):boolean => {
     const px=actor.x+dx/l*d,pz=actor.z+dz/l*d;
     if(circleBlocked(world,px,pz,r))return false;
-    if(vehicles.some(v=>{const g=boxGap(px,pz,v);return g<r+.2&&g<boxGap(actor.x,actor.z,v);}))return false;
-  }
-  return true;
+    for(const v of vehicles){
+      const gap=boxGap(px,pz,v);
+      if(gap<r+.2&&gap<boxGap(actor.x,actor.z,v))return false;
+    }
+    return true;
+  };
+  for(let d=.02;d<Math.min(l,.3);d+=.02)if(!clearAt(d))return false;
+  for(let d=.3;d<l;d+=.2)if(!clearAt(d))return false;
+  return clearAt(l);
 }
 
 /** Wedged in a nook: the free spot 0.6 m away (one of 16 directions) that is nearest `toward`, or null. */
@@ -552,7 +584,12 @@ function propose(world:World,state:AgentsRuntimeState,actor:RuntimeActor,graph:S
     if(actor.legacyId===null||controls)state.proposals.push(proposalOf(actor,null,"vehicle",actor.x,actor.y,actor.z,actor.heading,0,controls));
     return;
   }
-  const wanted=desiredMovement(actor,intent,others);
+  let wanted=desiredMovement(actor,intent,others);
+  // v28 (agents.ts FLOW_VERSION): a robot whose brain says to stand (holding to wind up, or in range
+  // of whoever it is after) while it is part-way over a street crossing walks on to the kerb the
+  // crossing ends at first. Standing in the carriageway it held every robotaxi that came to it,
+  // and one stopped on its turn kept the whole junction (Marina Blvd at Fillmore St, 2026-12-04).
+  if(sim.version>=28&&wanted.speed===0&&!wanted.goal&&(intent?.movement?.kind==="hold"||intent?.movement?.kind==="pursue")&&graph&&midCrossing(graph,actor))wanted={goal:null,speed:1.8};
   const effect=activeCombat(sim)?.targets[actor.id];
   const updating=(activeCombat(sim)?.attacks??[]).some(attack=>attack.kind==="forced-update"&&attack.targetId===actor.id);
   const frozen=Boolean(effect&&effect.phase!=="active"||updating);
@@ -571,31 +608,38 @@ function propose(world:World,state:AgentsRuntimeState,actor:RuntimeActor,graph:S
     const kiosk=kiosks[0];if(kiosk){goal=distance(actor,kiosk)>2?kiosk:null;speed=goal?Math.min(speed,.9):0;}
   }
   if(actor.model==="person"||animal(actor.model)||actor.firmware==="good"){
-    const stimuli:PerceivedStimulus[]=people.flatMap(player=>{
+    const stimuli:PerceivedStimulus[]=[];
+    for(const player of people){
       // No reaction observes beyond 40 m. Reject distant players before the
       // building-footprint visibility query, which dominates citywide costs.
       const dx=actor.x-player.x,dz=actor.z-player.z;
-      if(dx*dx+dz*dz>1600)return [];
+      if(dx*dx+dz*dz>1600)continue;
       const input=inputs[player.id],seen=!segmentBlocked(world,actor.x,actor.z,player.x,player.z);
-      const observed:PerceivedStimulus[]=[];
       // A glance is at someone standing near; a driver sitting in a stopped car is not one (people walk round it).
       // A glance is brief and does not repeat for GLANCE_COOLDOWN_TICKS: people look at someone
       // standing near, then carry on, instead of freezing round them.
-      if(player.mode==="foot"&&distance(actor,player)<=4&&!(actor.glanced!==undefined&&sim.tick-actor.glanced<GLANCE_COOLDOWN_TICKS))observed.push({sourceId:player.id,kind:"nearby",x:player.x,z:player.z,seen,heard:false});
-      if(input&&(input.actions&Action.horn))observed.push({sourceId:player.id,kind:"horn",x:player.x,z:player.z,seen,heard:true});
+      if(player.mode==="foot"&&distance(actor,player)<=4&&!(actor.glanced!==undefined&&sim.tick-actor.glanced<GLANCE_COOLDOWN_TICKS))stimuli.push({sourceId:player.id,kind:"nearby",x:player.x,z:player.z,seen,heard:false});
+      if(input&&(input.actions&Action.horn))stimuli.push({sourceId:player.id,kind:"horn",x:player.x,z:player.z,seen,heard:true});
       // People and animals step back from a moving car; robots do not (a car bowls them over: impacts.ts).
-      if(player.mode==="vehicle"&&actor.firmware!=="good")observed.push({sourceId:player.id,kind:"vehicle",x:player.x,z:player.z,seen,heard:false,speedMps:Math.abs(player.speed)});
+      if(player.mode==="vehicle"&&actor.firmware!=="good")stimuli.push({sourceId:player.id,kind:"vehicle",x:player.x,z:player.z,seen,heard:false,speedMps:Math.abs(player.speed)});
       for(const emitted of activeCombat(sim)?.events??[])if(emitted.sourceId===player.id){
-        if(emitted.kind==="weapon.water")observed.push({sourceId:player.id,kind:"spray",x:player.x,z:player.z,seen,heard:true});
-        if(emitted.kind==="robot.glance"&&emitted.targetId===actor.id)observed.push({sourceId:player.id,kind:"ping",x:player.x,z:player.z,seen,heard:true});
+        if(emitted.kind==="weapon.water")stimuli.push({sourceId:player.id,kind:"spray",x:player.x,z:player.z,seen,heard:true});
+        if(emitted.kind==="robot.glance"&&emitted.targetId===actor.id)stimuli.push({sourceId:player.id,kind:"ping",x:player.x,z:player.z,seen,heard:true});
       }
-      return observed;
-    });
+    }
     const owner=actor.ownerId?others.find(other=>other.id===actor.ownerId):undefined;
     // A detached or displaced dog holds until the body owner restores its pair safely.
     if(actor.model==="dog"&&(!owner||distance(actor,owner)>4)){speed=0;goal=null;}
     else {
-    const reaction=reactToPerception({actor:{id:actor.id,kind:actor.model==="pigeon"?"pigeon":actor.model==="dog"?"dog":actor.firmware==="good"?"good-robot":"person",x:actor.x,z:actor.z,wet:(effect?.wetUntil??0)>sim.tick,...(actor.rustScale!==undefined?{rustScale:actor.rustScale}:{}),...(actor.level!==undefined?{subtlety:actor.level}:{}),...(actor.child?{child:true}:{}),...(actor.posture?{posture:actor.posture}:{}),...(actor.mobilityAid?{mobilityAid:true}:{}),...(actor.model==="dog"&&actor.ownerId&&others.find(other=>other.id===actor.ownerId)?{leash:{ownerId:actor.ownerId,ownerX:others.find(other=>other.id===actor.ownerId)!.x,ownerZ:others.find(other=>other.id===actor.ownerId)!.z,lengthM:4}}:{})},state:actor.reaction,stimuli,tick:sim.tick,dodgeOverrideActive:false,routineVelocity:{vx:dsin(actor.heading)*speed,vz:-dcos(actor.heading)*speed}});
+    const reaction=reactToPerception({
+      actor:{
+        id:actor.id, kind:actor.model==="pigeon"?"pigeon":actor.model==="dog"?"dog":actor.firmware==="good"?"good-robot":"person",
+        x:actor.x, z:actor.z, wet:(effect?.wetUntil??0)>sim.tick, child:actor.child, posture:actor.posture, mobilityAid:actor.mobilityAid,
+        leash:actor.model==="dog"&&owner?{ownerId:owner.id,ownerX:owner.x,ownerZ:owner.z,lengthM:4}:undefined,
+      },
+      state:actor.reaction, stimuli, tick:sim.tick, dodgeOverrideActive:false,
+      routineVelocity:{vx:dsin(actor.heading)*speed,vz:-dcos(actor.heading)*speed},
+    });
     if(reaction.state.mode==="glance"&&actor.reaction.mode!=="glance")actor.glanced=sim.tick;
     actor.reaction=reaction.state;
     if(reaction.movement.kind==="hold")speed=0;
@@ -607,6 +651,9 @@ function propose(world:World,state:AgentsRuntimeState,actor:RuntimeActor,graph:S
   }
   if(speed<=0||frozen||actor.posted){delete actor.stall;state.proposals.push(proposalOf(actor,actor.legacyId,actor.model==="drone"?"flying":"walker",actor.x,actor.y,actor.z,actor.heading,0));return;}
   // (The last few metres to a shelter leave the sidewalk line for the wall or the stop itself.)
+  // (One predicate and one list of the vehicles within 8 m for the whole proposal.)
+  const crossingBlocked=(edge:SidewalkGraph["edges"][number])=>Boolean(options.crossingBlocked?.(edge.id));
+  let near:DetourBox[]|undefined;
   if(graph?.nodes.length&&actor.model!=="drone"&&actor.reaction.mode!=="avoid"&&!direct){
     // A walker that has wanted to walk for WALKER_STALL_TICKS without getting anywhere picks a
     // new way (a corner it cannot get round, a crossing that never clears): it never stands frozen.
@@ -624,19 +671,19 @@ function propose(world:World,state:AgentsRuntimeState,actor:RuntimeActor,graph:S
       }
     }
     if(actor.route&&actor.route.steps.length){
-      const around=detourGoal(world,sim,graph,actor,speed,stopped,edge=>Boolean(options.crossingBlocked?.(edge.id)));
+      const around=detourGoal(world,sim,graph,actor,speed,stopped,crossingBlocked);
       if(around){goal=around;actor.pendingCursor=null;}
       else{
-        const next=advanceSidewalkRoute(graph,actor.route,actor.cursor,speed*DT,edge=>Boolean(options.crossingBlocked?.(edge.id)));
+        const next=advanceSidewalkRoute(graph,actor.route,actor.cursor,speed*DT,crossingBlocked);
         goal=next.point;actor.pendingCursor=next.cursor;
         // A sidewalk line that runs too close to a facade for this body: walk straight to the first
         // point of the route ahead with room for it (as a detour, so the route carries on from there).
         // A step the physical layer would refuse (into a facade, or nearer a vehicle it is already
         // pressed against): walk to the first clear point of the route ahead instead, or, wedged in a
         // nook, step out to the nearest free spot towards it. Either way, never stand frozen.
-        const near=vehicles.filter(v=>Math.abs(v.x-actor.x)<8&&Math.abs(v.z-actor.z)<8);
+        near??=vehicles.filter(v=>Math.abs(v.x-actor.x)<8&&Math.abs(v.z-actor.z)<8);
         if(stepRefused(world,actor,goal,speed,near)){
-          const ahead=clearAhead(world,graph,actor,near,edge=>Boolean(options.crossingBlocked?.(edge.id)))??stepOut(world,actor,near,advanceSidewalkRoute(graph,actor.route,actor.cursor,2,edge=>Boolean(options.crossingBlocked?.(edge.id))).point);
+          const ahead=clearAhead(world,graph,actor,near,crossingBlocked)??stepOut(world,actor,near,advanceSidewalkRoute(graph,actor.route,actor.cursor,2,crossingBlocked).point);
           if(ahead){goal={x:ahead.x,z:ahead.z};actor.pendingCursor=null;actor.detour={...ahead,until:sim.tick+DETOUR_TICKS};}
         }
       }
@@ -648,7 +695,7 @@ function propose(world:World,state:AgentsRuntimeState,actor:RuntimeActor,graph:S
   // straight on (route walking has its own recovery above): a step the physical layer would refuse becomes a step out to the nearest free
   // spot towards where it wants to go, instead of pressing against a vehicle for good.
   if(actor.model!=="drone"&&!direct){
-    const near=vehicles.filter(v=>Math.abs(v.x-actor.x)<8&&Math.abs(v.z-actor.z)<8);
+    near??=vehicles.filter(v=>Math.abs(v.x-actor.x)<8&&Math.abs(v.z-actor.z)<8);
     const brain=intent?.movement?.kind==="pursue"||intent?.movement?.kind==="flee";
     // Walking straight on, only a vehicle's refusal counts (a wall it stands at is where it waits).
     if((brain&&stepRefused(world,actor,goal,speed,near))||(straightOn&&!brain&&stepRefused(world,actor,goal,speed,near)&&!stepRefused(world,actor,goal,speed,[]))){const out=stepOut(world,actor,near,goal);if(out){goal={x:out.x,z:out.z};actor.pendingCursor=null;}}

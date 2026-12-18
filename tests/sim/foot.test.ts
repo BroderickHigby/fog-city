@@ -21,6 +21,7 @@ import {
   type World,
 } from "../../src/sim/index.ts";
 import { deepFreeze } from "../helpers.ts";
+import { exitSpot, makeFoot, stepFoot } from "../../src/sim/foot.ts";
 import { terrainWorld, wallWorld } from "./fixtures.ts";
 
 const F = (throttle = 0, steer = 0, brake = 0, actions = 0): InputFrame => ({ p1: { throttle, steer, brake, actions } });
@@ -266,6 +267,35 @@ describe("walls between the car and the walker", () => {
   const onFoot = (s: SimState, x: number, z: number): SimState => ({
     ...s,
     players: { p1: { ...s.players.p1!, mode: "foot", foot: { x, y: 0, z, heading: 0, speed: 0, sprint: false, vy: 0, grounded: true, dodge: null }, exitPending: false } },
+  });
+
+  it("v27 keeps footprint-based door access under a canopy; waterfront walkers can use the level below it", () => {
+    const awning = { ...box("awning", -4, -5, 4, 5), underY: 3, topY: 4 };
+    const world = buildWorld([{ tileId: "awning", buildings: [awning], ground: null }]);
+    const initial = createInitialState(world, 1, ["p1"], {x: 0, z: 0, heading: 0});
+    const driver = initial.players.p1!;
+    const state = { ...initial, version: 27, players: {p1: {...driver, car: {...driver.car, x: 0, y: 0, z: 0}}} };
+    expect(step(world, state, PRESS).players.p1!.mode).toBe("vehicle");
+    expect(step(world, onFoot(state, -2, 0), PRESS).players.p1!.mode).toBe("foot");
+    const car = state.players.p1!.car;
+    const spot = exitSpot(world, car, [], [], null, () => null);
+    expect(spot?.y).toBe(0);
+    expect(canEnterCar(world, car, spot!.x, spot!.z, spot!.y)).toBe(true);
+  });
+
+  it("v27 keeps access across a height mismatch and a rising walker's original landing tick", () => {
+    const world = buildWorld([]);
+    const initial = createInitialState(world, 1, ["p1"], {x: 0, z: 0, heading: 0});
+    const state = onFoot({...initial, version: 27}, -2, 0);
+    state.players.p1!.foot!.y = 3;
+    expect(step(world, state, PRESS).players.p1!.mode).toBe("vehicle");
+    const car = state.players.p1!.car;
+    expect(canEnterCar(world, car, -2, 0, 3)).toBe(false);
+    const rising = { ...makeFoot(0, -.1, 0, 0), grounded: false, vy: 1 };
+    const idle = {throttle: 0, brake: 0, steer: 0, actions: 0};
+    expect(stepFoot(world, rising, idle, [], []).grounded).toBe(true);
+    expect(stepFoot(world, rising, idle, [], [], () => 0).grounded).toBe(false);
+    expect(stepFoot(world, {...rising, vy: -1}, idle, [], [], () => 0).grounded).toBe(true);
   });
 
   it("F never puts the walker on the far side of a wall: it uses the next clear side", () => {

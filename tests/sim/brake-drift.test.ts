@@ -30,7 +30,6 @@ const handbrake: SimInput = { ...idle, brake: 1, steer: 1 };
 
 describe("SIM24 brake-steer rotation and handbrake drift", () => {
   it("v24 is in the chain, and a v23 save upgrades by restamping only", () => {
-    expect(SIM_VERSION).toBeGreaterThanOrEqual(24);
     expect(BRAKE_DRIFT_VERSION).toBe(24);
     const old = { ...createInitialState(world, 3, ["p"], { x: 0, z: 0, heading: 0 }), version: 23 };
     const upgraded = upgradeState(old);

@@ -160,12 +160,16 @@ export class PropDamage {
         const base = original ?? current;
         const posed = this.pose(base.elements[12]!, base.elements[14]!, base);
         if (posed) {
-          if (!original) moved.set(i, current);
+          if (!original) {
+            moved.set(i,current);
+            mesh.userData.setLampPower?.(i,false);
+          }
           mesh.setMatrixAt(i, posed);
           dirty = true;
         } else if (original) {
           mesh.setMatrixAt(i, original);
           moved.delete(i);
+          mesh.userData.setLampPower?.(i,true);
           dirty = true;
         }
       }

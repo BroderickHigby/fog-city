@@ -506,6 +506,86 @@
       "path": "Assets/Avatars/Adults/Male_Adult_12/Textures/m007_head_specular.tga",
       "bytes": 12582956,
       "sha256": "4482dd31552e5b6030389b51e5f443ed7f458433eeb3aa77b71c57e618cccd48"
+    },
+    {
+      "path": "Assets/Avatars/Adults/Female_Adult_02/Export/Female_Adult_02.fbx",
+      "bytes": 580800,
+      "sha256": "71a9d3495d06e42e33f9276795bd75fea9d4779c5ad47f65490f049ae2b7eaa9"
+    },
+    {
+      "path": "Assets/Avatars/Adults/Female_Adult_02/Textures/f002_body_color.tga",
+      "bytes": 12582956,
+      "sha256": "94577d184374270beef531394253c864483b9b9cb2c58e30ecd9364e8baa9f29"
+    },
+    {
+      "path": "Assets/Avatars/Adults/Female_Adult_02/Textures/f002_body_normal.tga",
+      "bytes": 12582956,
+      "sha256": "02946f0f65850d58da08f9ed25b5b274089dfa4b2c27f171189d134cf50f6a08"
+    },
+    {
+      "path": "Assets/Avatars/Adults/Female_Adult_02/Textures/f002_body_specular.tga",
+      "bytes": 12582956,
+      "sha256": "4bc4723109d2459e53f9d7573b72217586b5fbbaf41e7728b9d9629011e6994a"
+    },
+    {
+      "path": "Assets/Avatars/Adults/Female_Adult_02/Textures/f002_head_color.tga",
+      "bytes": 12582956,
+      "sha256": "a258f150c9a185d0335b74bd16acb8f4c18eabf469e2e2ea97066e20aa475a66"
+    },
+    {
+      "path": "Assets/Avatars/Adults/Female_Adult_02/Textures/f002_head_normal.tga",
+      "bytes": 12582956,
+      "sha256": "9ae08c26e7c51524cceaa21c6a5d299b905b2af62291f896e438feeaa838f59a"
+    },
+    {
+      "path": "Assets/Avatars/Adults/Female_Adult_02/Textures/f002_head_specular.tga",
+      "bytes": 12582956,
+      "sha256": "8030cc9f773767d22610db559be23999576f2f03f04d66b876737531480a4bfd"
+    },
+    {
+      "path": "Assets/Avatars/Adults/Female_Adult_02/Textures/f002_opacity_color.tga",
+      "bytes": 4194348,
+      "sha256": "6f6bde560371ac39cd65f8f1f26e0e7db8b8c7d6224c4139844a21593c962d45"
+    },
+    {
+      "path": "Assets/Avatars/Adults/Male_Adult_03/Export/Male_Adult_03.fbx",
+      "bytes": 513728,
+      "sha256": "7064a9f50c95975c6d64ab0c5f5504364bad4ac987750728d0b5f1788fd59dcf"
+    },
+    {
+      "path": "Assets/Avatars/Adults/Male_Adult_03/Textures/m004_body_color.tga",
+      "bytes": 12582956,
+      "sha256": "13686c52f5a8552a7263545f22d79aeef7269112f8b48fc1e7864a13de0b045b"
+    },
+    {
+      "path": "Assets/Avatars/Adults/Male_Adult_03/Textures/m004_body_normal.tga",
+      "bytes": 12582956,
+      "sha256": "27cba209d0091dc9865a08f0e5e8cf9521c673c68fddbdf9feca9a3dd2f14b05"
+    },
+    {
+      "path": "Assets/Avatars/Adults/Male_Adult_03/Textures/m004_body_specular.tga",
+      "bytes": 12582956,
+      "sha256": "8aaa39ab5c7dd4b55d456c3268996f62cbb929d1916ffdf6ae3ca0c43c9f3e05"
+    },
+    {
+      "path": "Assets/Avatars/Adults/Male_Adult_03/Textures/m004_head_color.tga",
+      "bytes": 12582956,
+      "sha256": "96130ef4c94702d8ee6004ce7d1c48f4b5fb6383ad70410f7316ff4031b031e4"
+    },
+    {
+      "path": "Assets/Avatars/Adults/Male_Adult_03/Textures/m004_head_normal.tga",
+      "bytes": 12582956,
+      "sha256": "bd2b02627b56103f33e8c74b5ac1ac6f32fd396884869dcb6d3d2bcca5173a6a"
+    },
+    {
+      "path": "Assets/Avatars/Adults/Male_Adult_03/Textures/m004_head_specular.tga",
+      "bytes": 12582956,
+      "sha256": "5ef06d4323549e77c0d2e267d44e6ef9e2b83292d387d87eeb1c21500466c391"
+    },
+    {
+      "path": "Assets/Avatars/Adults/Male_Adult_03/Textures/m004_opacity_color.tga",
+      "bytes": 8388652,
+      "sha256": "7b7255ae4042577edbf3dff253b2a32231db6fe281cd8781306d9e26fcf9d03a"
     }
   ]
 }

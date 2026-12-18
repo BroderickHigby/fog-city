@@ -1,0 +1,336 @@
+{
+ "version": 1,
+ "system": "flye (invented bike-share system styled like the San Francisco e-bike fleet: white and light-grey frame, black fork, fenders and carrier, hot pink accents; no real operator name, logo or wordmark)",
+ "axes": "glTF +Y up, front -Z, metres, origin on the ground. Stations and docks: +Z faces the street; bikes point -Z (front wheel into the dock).",
+ "atlas": {
+  "px": 2048,
+  "maps": [
+   "albedo",
+   "normal",
+   "orm (R AO, G roughness, B metal)"
+  ],
+  "note": "One shared atlas embedded in every GLB (WEBP, EXT_texture_webp). Materials bike_share and paint use it."
+ },
+ "materials": {
+  "bike_share": "atlas, opaque",
+  "paint": "atlas multiplied by baseColorFactor: set material.color to a colourway (default pink). Frame, fork, head tube and stays.",
+  "light_dock": "green dock status lamp (emissive, KHR_materials_emissive_strength 4). Code may change emissive / emissiveIntensity.",
+  "light_kiosk": "blank map face on the kiosk (weak emissive)."
+ },
+ "paintColourways": {
+  "flye_white": "#eceeed",
+  "flye_grey": "#c4c8ca",
+  "flye_pink": "#d81b7e"
+ },
+ "dockSpacingM": 0.8,
+ "plate": {
+  "depthM": 2.1,
+  "heightM": 0.025,
+  "segmentM": 0.8
+ },
+ "models": {
+  "share-bike": {
+   "lod0": {
+    "file": "share-bike.glb",
+    "triangles": 6552,
+    "bytes": 1153428
+   },
+   "lod1": {
+    "file": "share-bike_lod1.glb",
+    "triangles": 1280,
+    "bytes": 936264
+   },
+   "sizeM": [
+    0.7,
+    1.1,
+    1.83
+   ],
+   "kind": "classic",
+   "pose": "docked (upright, bars straight)",
+   "nodes": {
+    "root": "<fcModel name>",
+    "children": [
+     "frame",
+     "steer (child: wheel_F)",
+     "seat",
+     "wheel_R"
+    ]
+   }
+  },
+  "share-ebike": {
+   "lod0": {
+    "file": "share-ebike.glb",
+    "triangles": 6994,
+    "bytes": 1167928
+   },
+   "lod1": {
+    "file": "share-ebike_lod1.glb",
+    "triangles": 1340,
+    "bytes": 939224
+   },
+   "sizeM": [
+    0.7,
+    1.12,
+    1.83
+   ],
+   "kind": "ebike (battery on the down tube, bar display, front hub motor)",
+   "pose": "docked",
+   "nodes": {
+    "root": "<fcModel name>",
+    "children": [
+     "frame",
+     "steer (child: wheel_F)",
+     "seat",
+     "wheel_R"
+    ]
+   }
+  },
+  "share-bike-lean": {
+   "lod0": {
+    "file": "share-bike-lean.glb",
+    "triangles": 6552,
+    "bytes": 1153724
+   },
+   "lod1": {
+    "file": "share-bike-lean_lod1.glb",
+    "triangles": 1280,
+    "bytes": 936556
+   },
+   "pose": "kickstand-free lean: root rolled 14 deg to its left about the wheel contact line, bars turned 24 deg; place against a wall, pole or rack",
+   "nodes": {
+    "root": "<fcModel name>",
+    "children": [
+     "frame",
+     "steer (child: wheel_F)",
+     "seat",
+     "wheel_R"
+    ]
+   }
+  },
+  "share-ebike-lean": {
+   "lod0": {
+    "file": "share-ebike-lean.glb",
+    "triangles": 6994,
+    "bytes": 1168224
+   },
+   "lod1": {
+    "file": "share-ebike-lean_lod1.glb",
+    "triangles": 1340,
+    "bytes": 939516
+   },
+   "pose": "as share-bike-lean",
+   "nodes": {
+    "root": "<fcModel name>",
+    "children": [
+     "frame",
+     "steer (child: wheel_F)",
+     "seat",
+     "wheel_R"
+    ]
+   }
+  },
+  "bike-dock": {
+   "lod0": {
+    "file": "bike-dock.glb",
+    "triangles": 862,
+    "bytes": 899016
+   },
+   "lod1": {
+    "file": "bike-dock_lod1.glb",
+    "triangles": 228,
+    "bytes": 871852
+   },
+   "sizeM": [
+    0.8,
+    0.88,
+    2.1
+   ],
+   "nodes": [
+    "bike-dock",
+    "bike_dock"
+   ],
+   "note": "one dock on its plate segment; tiles along X every 0.80 m; a docked bike sits at (0, 0.025, +0.05) in dock space"
+  },
+  "bike-dock-cap": {
+   "lod0": {
+    "file": "bike-dock-cap.glb",
+    "triangles": 98,
+    "bytes": 862588
+   },
+   "lod1": {
+    "file": "bike-dock-cap_lod1.glb",
+    "triangles": 60,
+    "bytes": 861448
+   },
+   "sizeM": [
+    0.16,
+    0.025,
+    2.1
+   ],
+   "nodes": [
+    "bike-dock-cap",
+    "bike_dock_cap"
+   ],
+   "note": "ramp for the +X row end; rotate 180 deg about Y for the -X end; origin at the joint"
+  },
+  "bike-kiosk": {
+   "lod0": {
+    "file": "bike-kiosk.glb",
+    "triangles": 1856,
+    "bytes": 973852
+   },
+   "lod1": {
+    "file": "bike-kiosk_lod1.glb",
+    "triangles": 664,
+    "bytes": 910436
+   },
+   "sizeM": [
+    0.8,
+    2.43,
+    2.1
+   ],
+   "nodes": [
+    "bike-kiosk",
+    "bike_kiosk"
+   ],
+   "note": "pay face +Z (street), blank map face -Z, solar panel on top, on its own 0.80 m plate segment"
+  }
+ },
+ "bikeExtras": {
+  "hubF": [
+   0,
+   0.335,
+   -0.56
+  ],
+  "hubR": [
+   0,
+   0.335,
+   0.56
+  ],
+  "wheelRadiusM": 0.335,
+  "steerAxis": "extras.steerAxis on the bike root (glTF space); steer node origin lies on it",
+  "seat": "slide the seat node along extras.seatSlideAxis, range extras.seatRangeM (-0.04..0.14 m)",
+  "wheels": "wheel_F and wheel_R origins at the hubs; spin about local X"
+ },
+ "stations": {
+  "bike-station-08": {
+   "lod0": {
+    "file": "bike-station-08.glb",
+    "triangles": 43034,
+    "bytes": 1875288
+   },
+   "lod1": {
+    "file": "bike-station-08_lod1.glb",
+    "triangles": 9188,
+    "bytes": 1384316
+   },
+   "docks": 8,
+   "bikes": 5,
+   "ebikes": 3,
+   "lengthM": 7.52,
+   "depthM": 2.1,
+   "kioskEnd": "+X",
+   "occupiedDocks": [
+    0,
+    1,
+    2,
+    6,
+    7
+   ],
+   "crookedDock": 2,
+   "nodes": [
+    "bike-station-08",
+    "bike-station-08_base (docks + kiosk + caps, merged)",
+    "bike_NN (shared body mesh)",
+    "bike_NN_seat (shared seat mesh, heights vary)"
+   ],
+   "lod1Nodes": [
+    "bike-station-08",
+    "bike-station-08_base_lod1",
+    "bike-station-08_bikes_lod1"
+   ]
+  },
+  "bike-station-12": {
+   "lod0": {
+    "file": "bike-station-12.glb",
+    "triangles": 59144,
+    "bytes": 2031340
+   },
+   "lod1": {
+    "file": "bike-station-12_lod1.glb",
+    "triangles": 12600,
+    "bytes": 1573672
+   },
+   "docks": 12,
+   "bikes": 7,
+   "ebikes": 2,
+   "lengthM": 10.72,
+   "depthM": 2.1,
+   "kioskEnd": "+X",
+   "occupiedDocks": [
+    0,
+    1,
+    4,
+    5,
+    6,
+    8,
+    9
+   ],
+   "crookedDock": 8,
+   "nodes": [
+    "bike-station-12",
+    "bike-station-12_base (docks + kiosk + caps, merged)",
+    "bike_NN (shared body mesh)",
+    "bike_NN_seat (shared seat mesh, heights vary)"
+   ],
+   "lod1Nodes": [
+    "bike-station-12",
+    "bike-station-12_base_lod1",
+    "bike-station-12_bikes_lod1"
+   ]
+  },
+  "bike-station-19": {
+   "lod0": {
+    "file": "bike-station-19.glb",
+    "triangles": 91828,
+    "bytes": 2304584
+   },
+   "lod1": {
+    "file": "bike-station-19_lod1.glb",
+    "triangles": 19376,
+    "bytes": 1949300
+   },
+   "docks": 19,
+   "bikes": 11,
+   "ebikes": 3,
+   "lengthM": 16.32,
+   "depthM": 2.1,
+   "kioskEnd": "+X",
+   "occupiedDocks": [
+    3,
+    4,
+    5,
+    7,
+    9,
+    10,
+    11,
+    13,
+    14,
+    16,
+    17
+   ],
+   "crookedDock": 16,
+   "nodes": [
+    "bike-station-19",
+    "bike-station-19_base (docks + kiosk + caps, merged)",
+    "bike_NN (shared body mesh)",
+    "bike_NN_seat (shared seat mesh, heights vary)"
+   ],
+   "lod1Nodes": [
+    "bike-station-19",
+    "bike-station-19_base_lod1",
+    "bike-station-19_bikes_lod1"
+   ]
+  }
+ }
+}

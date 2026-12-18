@@ -54,6 +54,10 @@
               "beacon"
             ]
           },
+          "separateShortLanes": {
+            "description": "Separate opposing lanes can store one vehicle clear of the junctions at both ends.",
+            "type": "boolean"
+          },
           "ped": {
             "type": "boolean"
           }

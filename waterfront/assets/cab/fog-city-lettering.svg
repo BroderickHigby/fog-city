@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="416" viewBox="0 0 1024 416">
+  <title>Fog City Taxi door lettering</title>
+  <defs>
+    <!-- Hand-drawn slab letters with a clipped inner counter on the A. -->
+    <g id="taxi" fill-rule="evenodd">
+      <path d="M95 116H341L332 166H308L304 144H257V285L283 294V317H158V294L187 285V144H135L121 166H92Z"/>
+      <path d="M381 116H472L541 286L561 295V317H437V295L460 287L450 262H363L354 287L380 295V317H278V295L301 286ZM375 233H438L405 155Z"/>
+      <path d="M527 116H659V138L635 145L676 198L716 145L689 138V116H798V138L771 146L700 222L758 286L782 295V317H645V295L670 288L628 239L586 289L611 295V317H508V295L534 287L602 214L551 147L527 139Z"/>
+      <path d="M805 116H930V139L901 146V287L927 295V317H799V295L827 287V146L805 139Z"/>
+    </g>
+    <path id="checks" d="M0 0h21v12H0zm42 0h21v12H42zm42 0h21v12H84zM21 12h21v12H21zm42 0h21v12H63zm42 0h21v12h-21z"/>
+  </defs>
+  <g transform="translate(28 0) skewX(-10)">
+    <use href="#taxi" transform="translate(8 8)" fill="#bf522e"/>
+    <use href="#taxi" stroke="#fff0b8" stroke-width="6" stroke-linejoin="round" fill="#fff0b8"/>
+    <use href="#taxi" fill="#163a3c"/>
+  </g>
+  <!-- The upper line spells FOG CITY. All strokes are outlines in the master. -->
+  <g transform="translate(301 41)" fill="none" stroke="#163a3c" stroke-width="8" stroke-linecap="square" stroke-linejoin="round">
+    <path d="M0 39V0H32M0 19H25 M60 0H80L86 6V33L80 39H60L54 33V6Z M140 7L134 0H115L109 7V32L116 39H135L141 33V21H129 M223 7L217 0H198L191 7V32L198 39H218L224 32 M251 0V39 M276 0H310M293 0V39 M332 0L347 20L362 0M347 20V39"/>
+  </g>
+  <g fill="#163a3c"><path d="M103 56l171-5-7 11-170 1zM693 51l173 4-4 8-177-1z"/></g>
+  <g transform="translate(306 356) skewX(-10)" fill="#163a3c"><use href="#checks"/><use href="#checks" x="126"/><use href="#checks" x="252"/></g>
+</svg>

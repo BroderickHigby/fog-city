@@ -45,10 +45,17 @@ function buildingWall(building: Building): Wall {
 function civilianWall(agent: Readonly<AgentState>): Wall {
   const fx=dsin(agent.heading),fz=-dcos(agent.heading),rx=-fz,rz=fx;
   const hl=agent.halfLength??ROBOTAXI_BODY.halfLength,hw=agent.halfWidth??ROBOTAXI_BODY.halfWidth;
-  const footprint=([[-1,-1],[-1,1],[1,1],[1,-1]] as const).map(([along,side])=>[agent.x+fx*hl*along+rx*hw*side,agent.z+fz*hl*along+rz*hw*side] as const);
+  const forwardX=fx*hl,forwardZ=fz*hl,rightX=rx*hw,rightZ=rz*hw;
+  const footprint=[
+    [agent.x-forwardX-rightX,agent.z-forwardZ-rightZ],
+    [agent.x-forwardX+rightX,agent.z-forwardZ+rightZ],
+    [agent.x+forwardX+rightX,agent.z+forwardZ+rightZ],
+    [agent.x+forwardX-rightX,agent.z+forwardZ-rightZ],
+  ] as const;
+  const [a,b,c,d]=footprint;
   const rise=Math.abs(dsin(agent.pitch))*hl;
-  return {id:`civilian:${agent.id}`,minX:Math.min(...footprint.map(p=>p[0])),maxX:Math.max(...footprint.map(p=>p[0])),
-    minY:agent.y-rise,maxY:agent.y+(agent.height??ROBOTAXI_BODY.height)+rise,minZ:Math.min(...footprint.map(p=>p[1])),maxZ:Math.max(...footprint.map(p=>p[1])),footprint};
+  return {id:`civilian:${agent.id}`,minX:Math.min(a[0],b[0],c[0],d[0]),maxX:Math.max(a[0],b[0],c[0],d[0]),
+    minY:agent.y-rise,maxY:agent.y+(agent.height??ROBOTAXI_BODY.height)+rise,minZ:Math.min(a[1],b[1],c[1],d[1]),maxZ:Math.max(a[1],b[1],c[1],d[1]),footprint};
 }
 
 /**

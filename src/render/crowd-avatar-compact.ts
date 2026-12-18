@@ -5,7 +5,8 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 export interface AvatarPixels { width: number; height: number; data: Uint8Array | Uint8ClampedArray }
 export type AvatarPixelReader = (texture: THREE.Texture) => Promise<AvatarPixels>;
-export interface CompactAvatarOptions { readPixels?: AvatarPixelReader; alphaTest?: number }
+/** `maxImageSide`: the largest map side allowed (default 512, the crowd's cap; Dax's body has 1024 px colour maps). */
+export interface CompactAvatarOptions { readPixels?: AvatarPixelReader; alphaTest?: number; maxImageSide?: number }
 const GUTTER = 16;
 const MAX_IMAGE_SIDE = 512;
 interface Rect { x: number; y: number; width: number; height: number }
@@ -23,14 +24,14 @@ async function pixels(texture: THREE.Texture): Promise<AvatarPixels> {
   context.drawImage(image as CanvasImageSource, 0, 0);
   return { width: image.width, height: image.height, data: context.getImageData(0, 0, image.width, image.height).data };
 }
-function checkImage(image: AvatarPixels): void {
+function checkImage(image: AvatarPixels, maxSide: number): void {
   if (!Number.isInteger(image.width) || !Number.isInteger(image.height) || image.width < 1 || image.height < 1
-    || image.width > MAX_IMAGE_SIDE || image.height > MAX_IMAGE_SIDE || image.data.length !== image.width * image.height * 4) {
-    throw new Error("Crowd atlas image exceeds the authored 512-pixel layout or has invalid RGBA bytes");
+    || image.width > maxSide || image.height > maxSide || image.data.length !== image.width * image.height * 4) {
+    throw new Error(`Crowd atlas image exceeds the authored ${maxSide}-pixel layout or has invalid RGBA bytes`);
   }
 }
-function atlas(images: readonly AvatarPixels[], colorSpace: THREE.ColorSpace, name: string): Atlas {
-  images.forEach(checkImage);
+function atlas(images: readonly AvatarPixels[], colorSpace: THREE.ColorSpace, name: string, maxSide: number = MAX_IMAGE_SIDE): Atlas {
+  images.forEach(image => checkImage(image, maxSide));
   const width = Math.max(...images.map(image => image.width)) + GUTTER * 2;
   const height = images.reduce((sum, image) => sum + image.height + GUTTER * 2, 0);
   const data = new Uint8Array(width * height * 4), rects: Rect[] = [];
@@ -39,12 +40,17 @@ function atlas(images: readonly AvatarPixels[], colorSpace: THREE.ColorSpace, na
     const rect = { x: GUTTER, y: top + GUTTER, width: image.width, height: image.height };
     rects.push(rect);
     // Repeat, not edge clamp: a few authored hair UVs deliberately lie just outside [0,1].
-    for (let y = -GUTTER; y < image.height + GUTTER; y++) for (let x = -GUTTER; x < width - GUTTER; x++) {
-      const sx = ((x % image.width) + image.width) % image.width, sy = ((y % image.height) + image.height) % image.height;
-      const from = (sy * image.width + sx) * 4, to = ((rect.y + y) * width + rect.x + x) * 4;
-      // Copy texels without allocating a temporary typed-array view for every pixel.
-      data[to] = image.data[from]!; data[to + 1] = image.data[from + 1]!;
-      data[to + 2] = image.data[from + 2]!; data[to + 3] = image.data[from + 3]!;
+    // Copied in runs of whole source-row spans (air-perf, 2026-12-01: the per-texel loop was 18 % of the
+    // main thread in the seconds after the menu, as each walker prototype was compacted).
+    for (let y = -GUTTER; y < image.height + GUTTER; y++) {
+      const sy = ((y % image.height) + image.height) % image.height, row = sy * image.width * 4;
+      let x = -GUTTER;
+      const end = width - GUTTER;
+      while (x < end) {
+        const sx = ((x % image.width) + image.width) % image.width, run = Math.min(image.width - sx, end - x);
+        data.set(image.data.subarray(row + sx * 4, row + (sx + run) * 4), ((rect.y + y) * width + rect.x + x) * 4);
+        x += run;
+      }
     }
     top += image.height + GUTTER * 2;
   }
@@ -133,8 +139,9 @@ export async function compactCrowdAvatar(root: THREE.Object3D, options: Readonly
   const copies: THREE.BufferGeometry[] = [];
   let merged: THREE.BufferGeometry | null = null, material: THREE.MeshStandardMaterial | undefined;
   try {
-    colorAtlas = atlas(colors, THREE.SRGBColorSpace, "crowd:color-atlas");
-    normalAtlas = atlas(normals, THREE.NoColorSpace, "crowd:normal-atlas");
+    const maxSide = Math.max(MAX_IMAGE_SIDE, options.maxImageSide ?? MAX_IMAGE_SIDE);
+    colorAtlas = atlas(colors, THREE.SRGBColorSpace, "crowd:color-atlas", maxSide);
+    normalAtlas = atlas(normals, THREE.NoColorSpace, "crowd:normal-atlas", maxSide);
     const rough = new Float32Array(materials.length * 4);
     materials.forEach((m, i) => rough.set([1, m.roughness, 1, 1], i * 4));
     roughness = new THREE.DataTexture(rough, materials.length, 1, THREE.RGBAFormat, THREE.FloatType);

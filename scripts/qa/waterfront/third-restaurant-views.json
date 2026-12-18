@@ -1,0 +1,46 @@
+[
+  {
+    "id": "golden-eye-first-door",
+    "sight": "golden-eye-social",
+    "weather": "clear",
+    "pose": [
+      -426.336,
+      9.72,
+      1324.329,
+      -418.124,
+      9.14,
+      1323.423,
+      56
+    ],
+    "regions": {
+      "entrance and threshold": [
+        0.31,
+        0.33,
+        0.8,
+        0.84
+      ]
+    }
+  },
+  {
+    "id": "golden-eye-middle-door",
+    "sight": "golden-eye-social",
+    "weather": "fog",
+    "pose": [
+      -411.151,
+      9.71,
+      1340.112,
+      -404.975,
+      9.33,
+      1337.7,
+      54
+    ],
+    "regions": {
+      "door and arcade supports": [
+        0.25,
+        0.22,
+        0.91,
+        0.88
+      ]
+    }
+  }
+]

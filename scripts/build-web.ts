@@ -35,9 +35,8 @@
 //      are <src>.part<N> (a host never takes a part for a whole .gz); text parts are
 //      <src minus .txt>.part<N>.txt (world.colliders.bin.gz.b64.part0.txt, ...part1.txt), every
 //      cut at a multiple of 4 characters, so each part is valid base64 on its own;
-//    - the world's JSON the game reads is copied as is: the manifest, the road graph and the
-//      data layers in RUNTIME_LAYERS (src/io/world-load.ts); the other layers (sidewalks,
-//      hydrants, ...) stay out until a feature reads them;
+//    - runtime world JSON is copied directly in binary builds. On text hosts, large layers
+//      use the same indexed, lossless gzip/base64 transport as the tile assets;
 //    - per-tile collider JSONs are not shipped (the game reads the collider pack);
 //    - public/audio/ (effects, music, voice lines and their manifests) is copied as plain
 //      .ogg/.mp3/.json files: the page streams them through <audio> by URL;
@@ -50,8 +49,9 @@
 //    extensions; every part is a file of its own) and fails the build when one is broken, then
 //    prints a summary that names each file written in parts.
 //
-// The bundle's source map ships by default (handy on a private page); --no-sourcemap leaves it
-// out, for a public release. --public builds the world and models from another public/
+// The bundle's source map ships by default in a binary build (handy on a private page); --no-sourcemap
+// leaves it out, for a public release. A --text build leaves it out (it counts against the text
+// host's 240 MB); --sourcemap puts it back. --public builds the world and models from another public/
 // directory (a pipeline branch's world, before it merges).
 //
 // Republishing a text build to a page that already holds an earlier one: the host keeps any
@@ -71,6 +71,7 @@ import { gzipSync } from "node:zlib";
 import { ASSET_INDEX, shuffleBytes, type AssetEncoding, type AssetFilter, type AssetIndex, type AssetIndexEntry, type AssetPart } from "../src/io/assets.ts";
 import { RUNTIME_LAYERS } from "../src/io/world-load.ts";
 import { STREET_DETAIL_INDEX } from "../src/render/street-markings.ts";
+import { compressGlb } from "./assets/compress-glb.mjs";
 
 export const ROOT = join(import.meta.dirname, "..");
 /** What a host takes: files, total and per-file bytes, and the extensions it serves (null: any). */
@@ -104,6 +105,13 @@ export const PACK_MAX_BYTES = 14_000_000;
 /** Tiles per pack side: a 3 x 3 block of 500 m tiles. */
 export const PACK_BLOCK_TILES = 3;
 export const ENCODED_SUFFIX = ".gz.b64.txt";
+/**
+ * Model folders only the waterfront app reads (waterfront/, built by scripts/build-waterfront.mjs):
+ * this build's game (src/) never asks for them, so they stay out of the hosted build.
+ */
+export const WATERFRONT_ONLY_MODELS: readonly string[] = ["waterfront-fleet", "bike-share", "patio", "street", "street-furniture", "storefront-interiors", "props"];
+/** Models of this many bytes or more are compressed for the build; smaller ones ship byte for byte. */
+export const MODEL_COMPRESS_FROM = 1_000_000;
 /** Where a binary build writes its content-named .gz files (the host may cache them for good). */
 export const BINARY_DIR = "bin";
 
@@ -283,7 +291,7 @@ export interface BuildOptions {
   worlds: string[];
   level: number;
   skipVite: boolean;
-  /** Ship the bundle's source map (default true). */
+  /** Ship the bundle's source map (default: true for a binary build, false for a --text build). */
   sourcemap?: boolean;
   /** Where public/ is (tests point it elsewhere). */
   publicDir?: string;
@@ -426,7 +434,9 @@ export async function buildWeb(opts: BuildOptions): Promise<BuildReport> {
   rmSync(out, { recursive: true, force: true });
   if (!opts.skipVite) {
     const { build } = await import("vite");
-    await build({ root: ROOT, logLevel: "warn", build: { outDir: out, emptyOutDir: true, sourcemap: opts.sourcemap ?? true } });
+    // The text host counts every byte against its 240 MB: a --text build leaves the source map out
+    // unless asked (sourcemap: true); a binary build ships it.
+    await build({ root: ROOT, logLevel: "warn", build: { outDir: out, emptyOutDir: true, sourcemap: opts.sourcemap ?? opts.encoding !== "gzip-base64" } });
   } else {
     mkdirSync(out, { recursive: true });
   }
@@ -493,8 +503,14 @@ export async function buildWeb(opts: BuildOptions): Promise<BuildReport> {
     for (const f of jsonFiles) {
       if (!present.has(f)) throw new Error(`world ${world}: ${f} is named by the manifest but missing`);
       const bytes = readFileSync(join(dir, f));
-      write(join(out, prefix + f), bytes);
-      jsonBytes += bytes.byteLength;
+      // The text host has a stricter total-size cap. Large city layers use the same
+      // lossless transport as tile assets while manifests and small JSON stay directly readable.
+      if (!binary && bytes.byteLength >= 1_000_000) {
+        single(prefix + f, bytes);
+      } else {
+        write(join(out, prefix + f), bytes);
+        jsonBytes += bytes.byteLength;
+      }
     }
     // Shuffled in a binary build: 9.18 MB gzip as it is, 7.79 MB shuffled (2026-10-27 SF world).
     single(prefix + manifest.worldColliders, new Uint8Array(readFileSync(join(dir, manifest.worldColliders))), true);
@@ -529,12 +545,18 @@ export async function buildWeb(opts: BuildOptions): Promise<BuildReport> {
     }
   }
 
-  // Models: each its own file (a handful, loaded at boot).
+  // Models: each its own file. A large one (MODEL_COMPRESS_FROM bytes or more: the landmarks, the
+  // crowd, the player) is compressed first (scripts/assets/compress-glb.mjs: lossless meshopt
+  // geometry, WebP textures; public/ is not changed); a small one ships as it is.
   const modelsDir = join(pub, "models");
   for (const f of walk(modelsDir).filter((p) => p.toLowerCase().endsWith(".glb"))) {
+    const rel = relative(modelsDir, f).split("\\").join("/");
     // The retired founder likeness is retained only as source history, never shipped.
-    if (relative(modelsDir, f).split("\\").join("/") === "player.glb") continue;
-    single(relative(pub, f).split("\\").join("/"), new Uint8Array(readFileSync(f)));
+    if (rel === "player.glb") continue;
+    if (WATERFRONT_ONLY_MODELS.includes(rel.split("/")[0]!)) continue;
+    const logical = relative(pub, f).split("\\").join("/");
+    const raw = new Uint8Array(readFileSync(f));
+    single(logical, raw.byteLength >= MODEL_COMPRESS_FROM ? (await compressGlb(raw, `public/${logical}`)).bytes : raw);
   }
 
   // Retargeted motions share the byte-provider path in loose and packed builds.
@@ -624,7 +646,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     worlds: (arg("--worlds") ?? "sf").split(",").filter(Boolean),
     level: Number(arg("--level") ?? 9),
     skipVite: process.argv.includes("--skip-vite"),
-    sourcemap: !process.argv.includes("--no-sourcemap"),
+    ...(process.argv.includes("--no-sourcemap") ? { sourcemap: false } : process.argv.includes("--sourcemap") ? { sourcemap: true } : {}),
     forceClean: process.argv.includes("--force-clean"),
     encoding: process.argv.includes("--text") ? "gzip-base64" : "gzip",
     ...(arg("--public") ? { publicDir: resolve(ROOT, arg("--public")!) } : {}),

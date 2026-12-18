@@ -48,8 +48,8 @@ city costs real memory in every process that holds it. The configs keep a plain
   add 0.4. The whole suite peaks at 2.9 GB with three workers (47 s) and 2.5 GB with two
   (59 s); 3.9 GB if the three biggest files ever ran together. Vitest's own default (cores - 1)
   would load 15 cities at once on a 16-core machine.
-- `playwright.config.ts` runs one worker locally (CI keeps Playwright's default, one job per
-  runner). With one worker the e2e suite peaks at 3.0 GB (runner, Vite server and one
+- `playwright.config.ts` runs one worker locally (CI passes `--workers=1` to each of its
+  shards). With one worker the e2e suite peaks at 3.0 GB (runner, Vite server and one
   SwiftShader Chromium on the city) and takes about 9 minutes.
 - A Node script that builds the whole city's sim world (`buildWorld` over the collider pack
   and the road graph, as `agent-budget` does) peaks at about 1.6 GB; the pipeline and
@@ -213,6 +213,16 @@ sets its own (`it(name, fn, 60_000)`).
 
 | Spec | Proves | Prerequisites (skips without) |
 |---|---|---|
+| `waterfront-floor.spec.ts` | Renders an unobstructed plane through Waterfront’s half-resolution ambient occlusion pass. To catch horizontal shadow bands, the darkest of 100 sampled rows must average above 245 out of 255 in the occlusion mask. | Chromium |
+| `waterfront-touch-layout.spec.ts` | Checks the shipped Waterfront HUD at phone sizes in both orientations, including simulated display cutouts. Verifies that menus, steering, pedals and vehicle actions are reachable, and checks touch target sizes, spacing and map clearance. | Chromium |
+| `waterfront-touch-fare.spec.ts` | Leaves and re-enters the taxi in the Marina. Checks that the first fare button appears after the driver door closes and that a single tap starts the fare. | Chromium |
+| `waterfront-junctions.spec.ts` | Places the Waterfront cab beside five junctions across the city and runs the game for about a minute at each. Fails if a kerb or parked car sits within 6 m of a junction node or more than 2 m inside another road's carriageway, or if a traffic car stands on a junction for 10 s without a signal, stop sign, person or the player holding it. | Chromium |
+| `waterfront-fare.spec.ts` | Plays one whole taxi fare in the shipped Waterfront game: books it from the menu, puts the cab at the booked pickup (`window.__waterfront.placeCar`), waits for the rider to board, puts it at the drop-off. Checks the quote against the booked route, and that the fare is paid into the wallet under the booking's id as one ride, once. | Chromium |
+| `waterfront-race.spec.ts` | Plays two whole races in the shipped Waterfront game. The race's test driver wins Ferry Building to Marina Boulevard from the grid to the line: the $1,000 stake and the purse for the place are paid, one line each. Then the taxi is left on the grid of the Fisherman's Wharf sprint: last place, the stake is taken once, no purse. Checks the banner, the result card and the wallet after each. | Chromium |
+| `waterfront-ride-along.spec.ts` | Ride Along's own driver takes its first fare from the Marina start in the shipped Waterfront game, the sim run by `window.__waterfront.advance`. Checks that it meets no parked car (the stops are booked clear of the kerb cars, `waterfront/fare-kerb.mjs`) and nobody on foot, that no kerb car standing within 120 m of the cab is taken away or hidden during the ride, and that a ride with nothing hit is inside its deadline and pays the quote into the wallet. A run in which the cab meets moving traffic is noted on the test and not held to the quote. | Chromium |
+| `waterfront-first-race.spec.ts` | Opens Waterfront as a first visit, checks that it starts in clear daylight with the taxi on the opening race's grid and no kerb car beside it, clicks Race on the start menu and drives the opening race (Ferry Building to Marina Boulevard) with real W, A, S and D key presses, stepping the sim on the test's own clock. Fails if the taxi jumps between the menu and the grid, if a rival is not drawn as its full model on the grid, if the turn boards or gates draw anything but their two floating meshes, if a parked car, kerb car or street traffic stands within 6.5 m of the course's centre line ahead at any look, if the taxi is stopped or needs a reset, if it is not still daylight at the finish, or if the keyboard driver exceeds the course time limit. | Chromium |
+| `waterfront-autopilot.spec.ts` | Sets a waypoint ahead of the cab and selects “Drive me there” on the Waterfront map. Checks that the cab starts driving and that pressing the accelerator returns control to the player. On a second trip, the cab stops at the destination, returns control and clears the waypoint. | Chromium |
+| `waterfront-map-jump.spec.ts` | Opens Waterfront at the Ferry Building, takes the wheel, and checks the L map's Jump there: with no waypoint the cab stays put; with a waypoint set at Bay St and The Embarcadero, about 2 km away, the cab lands within 40 m of it, still at the wheel, and the reached waypoint is cleared. Then it opens the map and double-clicks Jackson St at Front St with the real mouse: the cab lands within 60 m of it and the map closes. Then single clicks: one sets a waypoint, one on the waypoint clears it, and a right-click clears it too. Last, the cab is driven off the seawall into the bay and, during the crash's splash, jumped to a stunt jump's waypoint: 1.5 s of game time later (past the crash's 1.05 s respawn) it still stands on that jump's own start line. | Chromium |
 | `camera.spec.ts` | With the real mouse on the dev world, game paused: click-hold-drag 150 px right on the view swings the chase camera round the car (the compass bearing turns 35–70 degrees clockwise), and `hash()` is unchanged: the camera never reaches the sim. | — |
 | `graphics-recovery.spec.ts` | On the dev world in a 600 × 400 viewport, pauses the sim and feeds sustained render-overload timings with a simulation catch-up hint through the renderer exposed by `?debug=1`. The automatic governor takes both pixel-reduction steps, the actual drawing buffer shrinks while respecting the minimum pixel ratio, and the paused simulation hash stays unchanged. Requires no browser errors; does not measure or assert frame rate. | — |
 | `dev-world.spec.ts` | With its road graph answering 404, the game refuses to start (HUD "Failed to start: road graph ...", no debug handle) instead of running a roadless world. The dev world boots with no console error, uncaught exception, HTTP error or failed request, and draws a frame that is not blank. Real keys reach the sim (W moves the car north, D turns it clockwise). Stepping `stepN(1)` 600 times at full throttle ends against the wall: the car centre is never inside it or past its face, and `hits` counts the impact. **KeyC never changes the sim**: with the car moving and turning, C is pressed (and once held) while paused, the paused sim must not move, then the game's own loop runs ~36 ticks consuming input and Node replays the snapshot with neutral input for as many ticks: the states must be identical. KeyC also cycles `renderInfo().cameraMode` and comes back, with the same check after every press. | `render-debug` (camera-mode test only) |
@@ -361,12 +371,15 @@ On every pull request and every push to main, on Ubuntu with Node 22 and pnpm (v
 `package.json`), with the pnpm store and Playwright browsers cached: check out (tiles are in
 plain git), `pnpm install --frozen-lockfile`, typecheck, unit tests, `pnpm build` (the static
 web build; it fails if the build breaks the host's limits), Playwright browsers with system
-dependencies, `pnpm e2e` (with `E2E_REQUIRE` from the repository variable), then `pnpm shots`
+dependencies. A second job runs `pnpm e2e` (with `E2E_REQUIRE` from the repository variable)
+split by spec file over six runners at once, one browser per runner (`--shard=N/6 --workers=1`,
+`fail-fast: false`): as one job the browser suite outgrew a 90-minute limit on 2026-12-04, and two
+workers on one runner starved each other's real-time waits. The first shard then runs `pnpm shots`
 (informational: it never fails CI. Playwright's 9-minute `--global-timeout` stops it before
 the step's 12-minute backstop, because a step that reaches its own `timeout-minutes` fails
 the job even under `continue-on-error`). Each check runs whenever install succeeded, so one
 failure does not hide another. `test-results/` (Playwright artefacts and HTML report,
-`perf.json`, `shots/`) is uploaded as an artifact for 14 days. With `CI` set, `test.only` fails the run. The workflow has passed `actionlint` and
+`perf.json`, `shots/`) is uploaded as one artifact per shard for 14 days. With `CI` set, `test.only` fails the run. The workflow has passed `actionlint` and
 its commands have run locally with `CI=true`; its first run on GitHub's runners happens on
 the first push.
 
@@ -467,3 +480,14 @@ merged yet builds, fits the host and boots
 | `test-results/playwright-shots/` | `pnpm shots` | artefacts of failed shots |
 | `test-results/web-build/` | `web-build.spec.ts` | the static builds it serves from `/fog/city/` (`site/`, and `split-site/` with the collider pack in parts), and `hosted-chase.png` |
 | `dist/` | `pnpm build` | the static web build (gitignored) |
+
+## Merging: the tests-passed status
+
+Main's branch protection requires one status, `tests-passed`. Two things post it, and either
+one unblocks a merge:
+
+- GitHub: the `CI gate` job in `.github/workflows/ci.yml`, after every CI job passes.
+- Broderick's Mac, when it is on (his rule, 2026-12-04): `.github/scripts/mac-checks.sh <PR number>`
+  runs the same suites on a clean worktree of the PR's head commit and records a pass; then
+  `.github/scripts/mac-checks.sh --post <PR number>` posts the status, and only if the PR's
+  current head is the commit that passed. Never post `tests-passed` by hand or after a partial run.

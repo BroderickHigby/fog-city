@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "description": "Dressed shop rooms that sit behind a storefront bay's glass. One bay 4.08 m wide, 3.16 m high, 3.2 m deep. Pivot on the glass line at floor level, bay centre, +Z toward the street, metres.",
+  "precedence": [
+    "1. An individual storefront photo, where one exists for the shop id, takes precedence: use the interior type a person read from that photo (photoOverrides below, or a per-shop table the game adds later).",
+    "2. Otherwise use the category from the business records (public/tiles/sf/storefronts.json, field category) through byCategory.",
+    "3. Otherwise use default."
+  ],
+  "variantRule": "variant = ['a','b'][hash(shop.id) % 2]; b is the mirrored layout with other colours, so neighbours do not repeat.",
+  "lodRule": "<type>-<variant>.glb near; <type>-<variant>_lod1.glb beyond about 30 m; nothing (keep the kit room card) beyond about 120 m.",
+  "files": {
+    "bar": ["bar-a.glb", "bar-b.glb"],
+    "salon": ["salon-a.glb", "salon-b.glb"],
+    "hardware": ["hardware-a.glb", "hardware-b.glb"],
+    "cafe": ["cafe-a.glb", "cafe-b.glb"],
+    "restaurant": ["restaurant-a.glb", "restaurant-b.glb"],
+    "clothing": ["clothing-a.glb", "clothing-b.glb"],
+    "grocery": ["grocery-a.glb", "grocery-b.glb"],
+    "laundry": ["laundry-a.glb", "laundry-b.glb"]
+  },
+  "byCategory": {
+    "cafe": {"interior": "cafe"},
+    "restaurant": {"interior": "restaurant"},
+    "fast-food": {"interior": "cafe", "note": "counter, menu board and small tables read as quick service"},
+    "bar": {"interior": "bar"},
+    "barber": {"interior": "salon"},
+    "salon": {"interior": "salon"},
+    "nails": {"interior": "salon", "note": "approximate: styling chairs, not nail tables"},
+    "personal-care": {"interior": "salon"},
+    "retail": {"interior": "clothing", "note": "rails and a folded-stock wall read as a general shop"},
+    "general": {"interior": "grocery", "note": "shelf gondolas and a till"},
+    "clothing": {"interior": "clothing"},
+    "florist": {"interior": "grocery", "note": "approximate: front crates read as stock at the window; no flower buckets yet"},
+    "pharmacy": {"interior": "grocery", "note": "shelf gondolas, cooler wall and a till"},
+    "hardware": {"interior": "hardware"},
+    "grocery": {"interior": "grocery"},
+    "specialty-food": {"interior": "grocery"},
+    "convenience": {"interior": "grocery"},
+    "supermarket": {"interior": "grocery"},
+    "liquor": {"interior": "grocery", "alt": "bar", "note": "cooler wall and gondolas; the bar's lit bottle wall is the alternative"},
+    "laundry": {"interior": "laundry"},
+    "auto": {"interior": "hardware", "note": "parts shelving, pegboard and workbench"},
+    "furniture": {"interior": null, "note": "no fitting room yet: keep the storefront kit room card"},
+    "electronics": {"interior": "grocery", "note": "approximate: shelf gondolas"},
+    "fuel": {"interior": "grocery", "note": "station shop: gondolas, cooler wall, till"},
+    "hobby": {"interior": "hardware", "note": "approximate: pegboard wall and shelving"}
+  },
+  "default": "clothing",
+  "photoOverrides": {}
+}

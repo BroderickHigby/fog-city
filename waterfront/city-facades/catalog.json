@@ -1,0 +1,590 @@
+[
+  {
+    "sillFraction": 0.0024,
+    "pieces": [],
+    "key": "strand-theater",
+    "id": "201006.0004260",
+    "tile": "t-4_3",
+    "left": [
+      -1703.44,
+      1736.17
+    ],
+    "right": [
+      -1714.16,
+      1746.83
+    ],
+    "roof": 30.82,
+    "bottom": [
+      14.095,
+      14.263
+    ],
+    "relief": [
+      [
+        0,
+        0.24
+      ],
+      [
+        0.24,
+        0.24
+      ],
+      [
+        0.256,
+        0.78
+      ],
+      [
+        0.286,
+        0.78
+      ],
+      [
+        0.3,
+        0.22
+      ],
+      [
+        0.55,
+        0.22
+      ],
+      [
+        0.565,
+        0.38
+      ],
+      [
+        0.582,
+        0.23
+      ],
+      [
+        0.925,
+        0.23
+      ],
+      [
+        0.955,
+        0.44
+      ],
+      [
+        1,
+        0.48
+      ]
+    ],
+    "edge": "#a3342a",
+    "sight": {
+      "name": "A.C.T. Strand Theater",
+      "place": "1127 Market St \u00b7 Mid-Market",
+      "start": "strand-theater",
+      "streetEdge": "c8751101",
+      "station": 189.06,
+      "streamFromEye": true,
+      "sourcePhoto": 60606694,
+      "eye": [
+        -1720.196,
+        15.923,
+        1730.077
+      ],
+      "target": [
+        -1708.8,
+        22.5,
+        1741.5
+      ],
+      "fov": 68.5
+    },
+    "author": "Beyond My Ken",
+    "source": "https://commons.wikimedia.org/wiki/File:2017_ACT_The_Strand_1127_Market_Street.jpg",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "coveredShopIds": []
+  },
+  {
+    "sillFraction": 0.0569,
+    "pieces": [
+      {
+        "lo": 0.11,
+        "hi": 0.8188,
+        "reach": 1.991,
+        "height": 0.4048
+      }
+    ],
+    "key": "chinese-six-companies",
+    "id": "201006.0009407",
+    "tile": "t-3_0",
+    "left": [
+      -1257.31,
+      196.72
+    ],
+    "right": [
+      -1259.12,
+      185.57
+    ],
+    "roof": 61.74,
+    "bottom": [
+      41.941,
+      41.119
+    ],
+    "relief": [
+      [
+        0,
+        0.25
+      ],
+      [
+        0.19,
+        0.25
+      ],
+      [
+        0.215,
+        0.72
+      ],
+      [
+        0.24,
+        0.72
+      ],
+      [
+        0.32,
+        0.2
+      ],
+      [
+        0.55,
+        0.2
+      ],
+      [
+        0.57,
+        0.42
+      ],
+      [
+        0.61,
+        0.25
+      ],
+      [
+        0.78,
+        0.25
+      ],
+      [
+        0.805,
+        0.85
+      ],
+      [
+        0.83,
+        0.85
+      ],
+      [
+        1,
+        0.25
+      ]
+    ],
+    "edge": "#465441",
+    "sight": {
+      "name": "Chinese Six Companies",
+      "place": "843 Stockton St \u00b7 Chinatown",
+      "start": "chinese-six-companies",
+      "streetEdge": "c12204000",
+      "station": 69.29,
+      "streamFromEye": true,
+      "sourcePhoto": 63067474,
+      "eye": [
+        -1241.858,
+        42.115,
+        188.553
+      ],
+      "target": [
+        -1258.215,
+        51.635,
+        191.145
+      ],
+      "fov": 75
+    },
+    "author": "mliu92 from San Mateo",
+    "source": "https://commons.wikimedia.org/wiki/File:Chinatown_Six_Companies,_843_Stockton_Street,_San_Francisco_(December_2016)_(31697805676).jpg",
+    "license": "CC BY-SA 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+    "coveredShopIds": []
+  },
+  {
+    "sillFraction": 0.075,
+    "pieces": [],
+    "key": "mangrum-otter",
+    "id": "201006.0001248",
+    "tile": "t-4_4",
+    "left": [
+      -1751.63,
+      2058.35
+    ],
+    "right": [
+      -1769.65,
+      2076.38
+    ],
+    "roof": 28.87,
+    "bottom": [
+      14.265,
+      14.675
+    ],
+    "relief": [
+      [
+        0,
+        0.23
+      ],
+      [
+        0.38,
+        0.23
+      ],
+      [
+        0.395,
+        0.4
+      ],
+      [
+        0.445,
+        0.41
+      ],
+      [
+        0.465,
+        0.24
+      ],
+      [
+        0.91,
+        0.24
+      ],
+      [
+        0.94,
+        0.39
+      ],
+      [
+        1,
+        0.34
+      ]
+    ],
+    "edge": "#957449",
+    "sight": {
+      "name": "Mangrum & Otter Building",
+      "place": "1235 Mission St \u00b7 SoMa",
+      "start": "mangrum-otter",
+      "streetEdge": "c9103000",
+      "station": 78.93,
+      "streamFromEye": true,
+      "sourcePhoto": 60665342,
+      "eye": [
+        -1772.864,
+        16.406,
+        2055.085
+      ],
+      "target": [
+        -1760.64,
+        21.67,
+        2067.365
+      ],
+      "fov": 72.7
+    },
+    "author": "Beyond My Ken",
+    "source": "https://commons.wikimedia.org/wiki/File:Mangrum_and_Otter_Building_1235_Mission_Street.jpg",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "coveredShopIds": []
+  },
+  {
+    "sillFraction": 0.01996,
+    "pieces": [],
+    "key": "tosca-cafe",
+    "id": "201006.0003640",
+    "tile": "t-3_-1",
+    "left": [
+      -1086.39,
+      -230.33
+    ],
+    "right": [
+      -1062.77,
+      -209.49
+    ],
+    "roof": 28.17,
+    "bottom": [
+      18.396,
+      15.896
+    ],
+    "relief": [
+      [
+        0,
+        0.22
+      ],
+      [
+        0.45,
+        0.22
+      ],
+      [
+        0.47,
+        0.45
+      ],
+      [
+        0.51,
+        0.45
+      ],
+      [
+        0.54,
+        0.23
+      ],
+      [
+        0.94,
+        0.23
+      ],
+      [
+        0.97,
+        0.44
+      ],
+      [
+        1,
+        0.42
+      ]
+    ],
+    "edge": "#9e9784",
+    "sight": {
+      "name": "Tosca Cafe",
+      "place": "242 Columbus Ave \u00b7 North Beach",
+      "start": "tosca-cafe",
+      "streetEdge": "c4290000",
+      "station": 56.14,
+      "streamFromEye": true,
+      "sourcePhoto": 60457604,
+      "eye": [
+        -1085.453,
+        18.599,
+        -207.451
+      ],
+      "target": [
+        -1074.58,
+        22.658,
+        -219.91
+      ],
+      "fov": 75
+    },
+    "author": "Beyond My Ken",
+    "source": "https://commons.wikimedia.org/wiki/File:Tosca_Cafe_242_Columbus_Avenue.jpg",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "coveredShopIds": []
+  },
+  {
+    "sillFraction": 0.16929,
+    "pieces": [],
+    "key": "mission-bowling-club",
+    "id": "201006.0003480",
+    "tile": "t-5_7",
+    "left": [
+      -2031.93,
+      3530.81
+    ],
+    "right": [
+      -2015.77,
+      3529.32
+    ],
+    "roof": 18.37,
+    "bottom": [
+      7.294,
+      6.999
+    ],
+    "relief": [
+      [
+        0,
+        0.19
+      ],
+      [
+        0.56,
+        0.19
+      ],
+      [
+        0.61,
+        0.37
+      ],
+      [
+        0.66,
+        0.35
+      ],
+      [
+        0.7,
+        0.21
+      ],
+      [
+        1,
+        0.21
+      ]
+    ],
+    "edge": "#817b6e",
+    "sight": {
+      "name": "Mission Bowling Club",
+      "place": "3176 17Th St \u00b7 Mission",
+      "start": "mission-bowling-club",
+      "streetEdge": "c794000",
+      "station": 39.15,
+      "streamFromEye": true,
+      "sourcePhoto": 60670171,
+      "eye": [
+        -2022.833,
+        8.871,
+        3544.081
+      ],
+      "target": [
+        -2023.85,
+        12.758,
+        3530.065
+      ],
+      "fov": 60.0
+    },
+    "author": "Beyond My Ken",
+    "source": "https://commons.wikimedia.org/wiki/File:Mission_Bowling_Club_3176_17th_Street.jpg",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "coveredShopIds": [
+      "sf-07d41240533d"
+    ]
+  },
+  {
+    "sillFraction": 0.15426,
+    "pieces": [],
+    "key": "klockars-blacksmith",
+    "id": "201006.0152480",
+    "tile": "t-1_1",
+    "left": [
+      -21.48,
+      900.78
+    ],
+    "right": [
+      -26.25,
+      905.45
+    ],
+    "roof": 20.69,
+    "bottom": [
+      11.741,
+      12.136
+    ],
+    "relief": [
+      [
+        0,
+        0.21
+      ],
+      [
+        0.35,
+        0.21
+      ],
+      [
+        0.37,
+        0.32
+      ],
+      [
+        0.41,
+        0.32
+      ],
+      [
+        0.43,
+        0.21
+      ],
+      [
+        0.94,
+        0.21
+      ],
+      [
+        1,
+        0.36
+      ]
+    ],
+    "edge": "#a89b81",
+    "sight": {
+      "name": "Edwin Klockars\u2019 Blacksmith Shop",
+      "place": "443 Folsom St \u00b7 SoMa",
+      "start": "klockars-blacksmith",
+      "streetEdge": "c5656000",
+      "station": 36.95,
+      "streamFromEye": true,
+      "sourcePhoto": 119400253,
+      "eye": [
+        -33.125,
+        13.646,
+        893.811
+      ],
+      "target": [
+        -23.865,
+        16.314,
+        903.115
+      ],
+      "fov": 47.5
+    },
+    "author": "BriefEdits",
+    "source": "https://commons.wikimedia.org/wiki/File:Edwin_Klockars%27_Blacksmith_Shop,_443_Folsom_Street,_San_Francisco_(June_2022).jpg",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "coveredShopIds": []
+  },
+  {
+    "sillFraction": 0.12622,
+    "pieces": [],
+    "key": "haight-ashbury-doolan",
+    "id": "201006.0034071",
+    "tile": "t-10_5",
+    "left": [
+      -4717.62,
+      2822.83
+    ],
+    "right": [
+      -4701.36,
+      2820.22
+    ],
+    "roof": 97.28,
+    "bottom": [
+      82.314,
+      82.141
+    ],
+    "relief": [
+      [
+        0,
+        0.23
+      ],
+      [
+        0.27,
+        0.23
+      ],
+      [
+        0.3,
+        0.43
+      ],
+      [
+        0.33,
+        0.39
+      ],
+      [
+        0.34,
+        0.21
+      ],
+      [
+        0.92,
+        0.21
+      ],
+      [
+        0.95,
+        0.44
+      ],
+      [
+        1,
+        0.4
+      ]
+    ],
+    "edge": "#b7ab95",
+    "sight": {
+      "name": "Doolan Building",
+      "place": "1500 Haight St \u00b7 Haight-Ashbury",
+      "start": "haight-ashbury-doolan",
+      "streetEdge": "c6619000",
+      "station": 19.36,
+      "streamFromEye": true,
+      "sourcePhoto": 19611899,
+      "eye": [
+        -4707.006,
+        84.173,
+        2836.984
+      ],
+      "target": [
+        -4709.49,
+        89.754,
+        2821.525
+      ],
+      "fov": 64.8
+    },
+    "author": "Sanfranman59",
+    "source": "https://commons.wikimedia.org/wiki/File:Richard_P._Doolan_Residence_and_Storefronts,_557_Ashbury_St._%26_1500_Haight_St.,_San_Francisco,_CA_3-4-2012_4-05-24_PM.JPG",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "coveredShopIds": [
+      "sf-287e70d0f390",
+      "sf-874adc206ffd"
+    ]
+  }
+]

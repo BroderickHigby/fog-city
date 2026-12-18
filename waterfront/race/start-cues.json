@@ -1,0 +1,10 @@
+{
+  "intervalMs": 1000,
+  "goDelayMs": 600,
+  "countdown": [
+    { "cue": 3, "label": "3", "pitchHz": 392 },
+    { "cue": 2, "label": "2", "pitchHz": 466.16 },
+    { "cue": 1, "label": "1", "pitchHz": 587.33 }
+  ],
+  "go": { "cue": "go", "label": "Go", "pitchHz": 784 }
+}

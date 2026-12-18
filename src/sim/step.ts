@@ -174,6 +174,7 @@ export function createInitialState(world: World, seed: number, playerIds: readon
  *  - v25 -> v26: no ambient Trundles (agents.ts TRUNDLE_FREE_VERSION); no field rewrite: the first v26 step removes them.
  *  - v26 -> v27: measured side activities and collapsed robot projectile silhouettes.
  *    Optional activity state starts only when a run is booked; preserve every saved field.
+ *  - v27 -> v28: traffic jam breakers (agents.ts FLOW_VERSION); no field rewrite.
  */
 export function upgradeState(s: Readonly<SimState>): SimState {
   if (s.version === SIM_VERSION) return s as SimState;
@@ -200,6 +201,7 @@ export function upgradeState(s: Readonly<SimState>): SimState {
   if (s.version === 24) return upgradeState({ ...s, version: 25 });
   if (s.version === 25) return upgradeState({ ...s, version: 26 });
   if (s.version === 26) return upgradeState({ ...s, version: 27 });
+  if (s.version === 27) return upgradeState({ ...s, version: 28 });
   throw new Error(`cannot upgrade sim state version ${s.version}`);
 }
 
@@ -320,7 +322,17 @@ function obstaclesOf(world: World, prev: Readonly<SimState>): Obstacles {
   const agentRound: Array<Circle & { road: boolean }> = [];
   // (A robotaxi is a body a car shoves: impacts.ts.)
   const taxiBoxes: Array<{ box: Box; y: number; height: number }> = [];
+  const ids = sortedIds(prev.players);
+  const centers = ids.map(id => {
+    const player = prev.players[id]!;
+    return player.mode === "foot" && player.foot ? player.foot : player.car;
+  });
   for (const a of agents) {
+    // No obstacle query below reaches further than NEAR_AGENT_M. Include the
+    // full length of a road vehicle for its front and rear circle centres.
+    const spec = AGENT_SPEC[a.kind];
+    const reach = NEAR_AGENT_M + (spec.road ? Math.max(spec.halfLength, a.halfLength ?? ROBOTAXI_BODY.halfLength) : 0);
+    if (!centers.some(p => Math.abs(p.x-a.x) <= reach && Math.abs(p.z-a.z) <= reach)) continue;
     // People and animals: under the dodge's override (dodge.ts), never a car's obstacle.
     const cls = agentDodgeClass(a);
     const person = cls !== null && cls !== "errandRobot" && cls !== "sidewalkBot";
@@ -329,7 +341,6 @@ function obstaclesOf(world: World, prev: Readonly<SimState>): Obstacles {
     for (const c of agentCircles(a)) agentRound.push(body ? { x: c.x, z: c.z, r: c.r, person, road, body } : { x: c.x, z: c.z, r: c.r, person, road });
     if (road) taxiBoxes.push({ box: { x: a.x, z: a.z, heading: a.heading, hl: (a.halfLength ?? ROBOTAXI_BODY.halfLength) + WALKER_SKIN_M, hw: (a.halfWidth ?? ROBOTAXI_BODY.halfWidth) + WALKER_SKIN_M }, y: a.y, height: a.height ?? ROBOTAXI_BODY.height });
   }
-  const ids = sortedIds(prev.players);
   const carBoxes = new Map<PlayerId, Box>();
   const forCar = new Map<PlayerId, Circle[]>();
   const forWalker = new Map<PlayerId, Circle[]>();

@@ -1,0 +1,32 @@
+{
+  "asset": "Sandstone Blocks 08",
+  "creator": "Rob Tuytel",
+  "source": "https://polyhaven.com/a/sandstone_blocks_08",
+  "license": "CC0-1.0",
+  "licenseUrl": "https://polyhaven.com/license",
+  "downloadBase": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/sandstone_blocks_08/",
+  "encoder": "Pillow 13.0.0, libwebp 1.6.0, RGB8 lossless, method 6",
+  "maps": {
+    "diff": {
+      "upstreamFile": "sandstone_blocks_08_diff_1k.jpg",
+      "upstreamSha256": "0cac65461ba33003b8a27b03c2b87f3393a824a9a98036c4c8de6182a1449369",
+      "webp": "sandstone_blocks_08_diff_1k.webp",
+      "rgbSha256": "c0612de7cbf34ba602f72ad26f54158fae1e06acff65436d207c6676e6cb0c2f",
+      "webpSha256": "0c79558b0e8761b80e8d9f5807e1a88e39e61a70768d3683e4dec1ae27f1be5d"
+    },
+    "nor_gl": {
+      "upstreamFile": "sandstone_blocks_08_nor_gl_1k.jpg",
+      "upstreamSha256": "1203d5300dfc717db67220531fcdad75214d48b98d21114a155b3f01d54ab012",
+      "webp": "sandstone_blocks_08_nor_gl_1k.webp",
+      "rgbSha256": "41bec30cfd5fa81934d27d6b0077319fa5aa895829deaf166569a9ba04306e24",
+      "webpSha256": "6b0170fcc6f0bcb9fa78330a7354c66856693b9fd10d59655dcae72cb7d3c8bf"
+    },
+    "arm": {
+      "upstreamFile": "sandstone_blocks_08_arm_1k.jpg",
+      "upstreamSha256": "4a211353047f52b9f0cf545e669fa8c29ac0d4ca87dd1f74e3a17f13d9a5b50d",
+      "webp": "sandstone_blocks_08_arm_1k.webp",
+      "rgbSha256": "3fb8f0cf3abb970a104bc97a3564be1b317f83cea9f163c2991ae10a29850831",
+      "webpSha256": "4af37fd8a3a3c8e565dab4b7ae5faca381b5249374848c0a8714bc21e86f8f43"
+    }
+  }
+}

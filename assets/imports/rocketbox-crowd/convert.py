@@ -95,7 +95,9 @@ for label in ['idle','walk','run']:
    basis=bone.bone.convert_local_to_pose(matrix,bone.bone.matrix_local,**kwargs)
    bone.rotation_mode='QUATERNION';bone.location,bone.rotation_quaternion,bone.scale=basis.decompose()
    bone.keyframe_insert('location',frame=index+1);bone.keyframe_insert('rotation_quaternion',frame=index+1);bone.keyframe_insert('scale',frame=index+1)
- for curve in action.fcurves:
+ # Blender 5 stores curves per action slot. Older Blender exposes the flat collection.
+ curves=action.fcurves if hasattr(action,'fcurves') else action.layers[0].strips[0].channelbag(rig.animation_data.action_slot).fcurves
+ for curve in curves:
   for key in curve.keyframe_points:key.interpolation='LINEAR'
  duration=(end-start)/30
  speed=(last_origin-origin).length/duration if duration else 0

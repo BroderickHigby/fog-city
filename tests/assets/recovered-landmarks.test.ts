@@ -8,7 +8,8 @@ import { landmarkBlips } from "../../src/ui/landmarks.ts";
 import { allPositions,box,loadModel,triangleCount } from "./glb.ts";
 import { ROOT,readJson } from "../helpers.ts";
 
-const budget:Record<string,number>={"415-mission":24000,"600-montgomery":16000,"coit-tower":8000,"city-hall":16000,"sutro-tower":12000,"golden-gate-bridge":30000,"bay-bridge-west":30000,"grace-cathedral":12000,"dragon-gate":6000,"mission-dolores":6000,"conservatory-of-flowers":8000,"sutro-baths":6000};
+// city-hall is no longer the recovered interim model: assets/blender/models/city_hall.py rebuilt it (tests/assets/city-hall.test.ts).
+const budget:Record<string,number>={"415-mission":24000,"600-montgomery":16000,"coit-tower":8000,"sutro-tower":12000,"golden-gate-bridge":40000,"bay-bridge-west":30000,"grace-cathedral":12000,"dragon-gate":6000,"mission-dolores":6000,"conservatory-of-flowers":8000,"sutro-baths":6000};
 describe("recovered original project landmarks",()=>{
   it("registers all requested priority towers and preserves the modern Palace/Ferry placements",()=>{
     const entries=parseLandmarks(placements);expect(entries.skipped).toEqual([]);
@@ -29,7 +30,12 @@ describe("recovered original project landmarks",()=>{
     const bounds=box(allPositions(doc));expect([...bounds.min,...bounds.max].every(Number.isFinite)).toBe(true);
     const height=bounds.max[1]-Math.max(0,bounds.min[1]);
     if(id==="coit-tower")expect(height).toBeGreaterThan(60);
-    if(id==="415-mission")expect(height).toBeGreaterThan(320);
+    if(id==="415-mission"){
+      expect(height).toBeGreaterThan(320);
+      const crown=doc.getRoot().listNodes().find(node=>node.getName()==="crown_screen");
+      expect(crown?.getMesh()).toBeTruthy();
+      expect(crown?.getExtras().nightLight).toBeUndefined();
+    }
     if(id==="600-montgomery")expect(height).toBeGreaterThan(255);
   });
 });

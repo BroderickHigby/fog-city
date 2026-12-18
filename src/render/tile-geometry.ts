@@ -14,6 +14,8 @@
 //    can hide the generated building it replaces (glTF primitive extras "fcBuildings"; the
 //    pipeline puts the same list in node extras "buildings").
 
+import { isPier39BridgePart } from "../io/pier39-footbridge.ts";
+import { drawPier39Bridge } from "./pier39-footbridge.ts";
 import { ShapeUtils, Vector2 } from "three";
 import type { BuildingCollider, Heightfield } from "../sim/world.ts";
 import { hashString, mix32, unit } from "./hash.ts";
@@ -387,6 +389,16 @@ export function addBuilding(
 ): boolean {
   const pts = cleanFootprint(b.footprint);
   if (!pts || !(b.topY > b.baseY)) return false;
+  if (isPier39BridgePart(b.id)) {
+    mb.beginRange(b.id);
+    drawPier39Bridge(b, (vertices, normal, rgb) => {
+      const color: RGB = [rgb[0]/255, rgb[1]/255, rgb[2]/255];
+      const indices = vertices.map(([x,y,z]) => mb.v(x,y,z,...normal,color,x,z,[0,0,0,255]));
+      for (let i = 2; i < indices.length; i++) mb.triFacing(indices[0]!, indices[i - 1]!, indices[i]!, ...normal);
+    });
+    mb.endRange();
+    return true;
+  }
   const look = buildingLook(b);
   const sink = opts.sink ?? 1.0;
   const detail = opts.detail ?? true;
@@ -395,14 +407,22 @@ export function addBuilding(
   const uStart = Math.floor(look.seed * 61) * spec.colW;
   const H = b.topY - b.baseY;
   mb.beginRange(b.id);
-  if (detail && look.setback && pts.length === 4 && H > 70) {
+  if (b.underY !== undefined) {
+    // A deck over a street or path: walls from its underside, and an underside face, as collided.
+    if (!(b.topY > b.underY)) { mb.endRange(); return false; }
+    prism(mb, pts, b.underY, b.topY, b.baseY, look.wall, look.roof, look.facade, uStart);
+    const tris = ShapeUtils.triangulateShape(pts.map(([x, z]) => new Vector2(x, z)), []);
+    const base = mb.vertexCount, shade = scaleRgb(look.roof, 0.75);
+    for (const [x, z] of pts) mb.v(x, b.underY, z, 0, -1, 0, shade, x, z, facadeBytes(look.facade, true));
+    for (const t of tris) if (t.length === 3) mb.triFacing(base + t[0]!, base + t[1]!, base + t[2]!, 0, -1, 0);
+  } else if (detail && look.setback && pts.length === 4 && H > 70) {
     const yMid = b.baseY + Math.round((H * 0.66) / spec.floorH) * spec.floorH;
     prism(mb, pts, b.baseY - sink, yMid, b.baseY, look.wall, look.roof, look.facade, uStart);
     prism(mb, scalePolygon(pts, 0.8), yMid, b.topY, b.baseY, look.wall, look.roof, look.facade, uStart + 31 * spec.colW);
   } else {
     prism(mb, pts, b.baseY - sink, b.topY, b.baseY, look.wall, look.roof, look.facade, uStart);
   }
-  if (detail && look.penthouse && pts.length === 4 && H > 18) {
+  if (detail && b.underY === undefined && look.penthouse && pts.length === 4 && H > 18) {
     const ph = 3.2 + look.seed * 2.5;
     prism(mb, scalePolygon(pts, 0.34), b.topY, b.topY + ph, b.topY, scaleRgb(look.roof, 1.35), look.roof, { storeyM: 3, glazing: 0, year: null }, 0);
   }

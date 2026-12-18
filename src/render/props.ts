@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { PointsNodeMaterial } from "three/webgpu";
 import { attribute } from "three/tsl";
 import type { SharedMaterials } from "./materials.ts";
+import { roadLampGeometry } from './lamp-fixtures.ts';
 import type { Spot } from "./roads.ts";
 import { MeshBuilder, addTree, type MeshData } from "./tile-geometry.ts";
 import type { GroundFn } from "./types.ts";
@@ -30,6 +31,8 @@ export function geometryFromMeshData(d: MeshData): THREE.BufferGeometry {
 interface Protos {
   pole: THREE.BufferGeometry;
   head: THREE.BufferGeometry;
+  lensHeight: number;
+  reach: number;
   pool: THREE.BufferGeometry;
   trees: THREE.BufferGeometry[];
   glowTex: THREE.Texture | null;
@@ -57,13 +60,7 @@ function radialTexture(inner: string, outer: string): THREE.Texture | null {
 
 function getProtos(): Protos {
   if (protos) return protos;
-  // Pole: a slim column with an arm reaching towards the road (local -z).
-  const poleParts = [
-    new THREE.CylinderGeometry(0.07, 0.11, 7.2, 6).translate(0, 3.6, 0),
-    new THREE.BoxGeometry(0.09, 0.09, 1.9).translate(0, 7.05, -0.9),
-  ].map((g) => g.toNonIndexed());
-  const pole = mergeNonIndexed(poleParts);
-  const head = new THREE.BoxGeometry(0.34, 0.14, 0.62).translate(0, 6.95, -1.75);
+  const { foot: pole, lens: head, lensHeight, reach } = roadLampGeometry();
   const pool = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const trees = [0, 1].map((variant) => {
     const mb = new MeshBuilder();
@@ -73,31 +70,14 @@ function getProtos(): Protos {
   protos = {
     pole,
     head,
+    lensHeight,
+    reach,
     pool,
     trees,
     glowTex: radialTexture("rgba(255,236,200,1)", "rgba(255,170,90,0.35)"),
     poolTex: radialTexture("rgba(255,205,150,0.38)", "rgba(255,170,100,0.12)"),
   };
   return protos;
-}
-
-function mergeNonIndexed(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  let n = 0;
-  for (const p of parts) n += p.getAttribute("position").count;
-  const pos = new Float32Array(n * 3);
-  const nor = new Float32Array(n * 3);
-  let o = 0;
-  for (const p of parts) {
-    pos.set(p.getAttribute("position").array as Float32Array, o * 3);
-    nor.set(p.getAttribute("normal").array as Float32Array, o * 3);
-    o += p.getAttribute("position").count;
-    p.dispose();
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  g.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
-  g.computeBoundingSphere();
-  return g;
 }
 
 export interface NightMaterials {
@@ -183,11 +163,10 @@ export function buildTileProps(
       _m.compose(_p.set(l.x, y, l.z), _q, _s.set(1, 1, 1));
       poles.setMatrixAt(i, _m);
       heads.setMatrixAt(i, _m);
-      // Head position in world: local (0, 6.95, -1.75) rotated by heading.
-      const hx = l.x + Math.sin(l.heading) * 1.75;
-      const hz = l.z - Math.cos(l.heading) * 1.75;
+      const hx = l.x + Math.sin(l.heading) * P.reach;
+      const hz = l.z - Math.cos(l.heading) * P.reach;
       glowPos[i * 3] = hx;
-      glowPos[i * 3 + 1] = y + 6.8;
+      glowPos[i * 3 + 1] = y + P.lensHeight;
       glowPos[i * 3 + 2] = hz;
       _m.compose(_p.set(hx, ground(hx, hz) + 0.3, hz), _q, _s.set(13, 1, 13));
       pools.setMatrixAt(i, _m);
@@ -231,6 +210,27 @@ export function buildTileProps(
     glow.matrixAutoUpdate = false;
     group.add(glow);
     owned.push(glow.geometry);
+    // Each broken pole releases its light slot and switches off its projected pool.
+    // The bulb positions feed both the visible glow and the finite-range light picker.
+    const poweredOff = new Map<number, { pool: THREE.Matrix4; bulb: THREE.Vector3 }>();
+    const bulbs = glow.geometry.getAttribute(glow instanceof THREE.Sprite ? 'fcLampPosition' : 'position');
+    poles.userData.setLampPower = (index: number, on: boolean) => {
+      const saved = poweredOff.get(index);
+      if (on && saved) {
+        pools.setMatrixAt(index,saved.pool);
+        bulbs.setXYZ(index,saved.bulb.x,saved.bulb.y,saved.bulb.z);
+        poweredOff.delete(index);
+      } else if (!on && !saved) {
+        const pool = new THREE.Matrix4();
+        pools.getMatrixAt(index,pool);
+        const bulb = new THREE.Vector3(bulbs.getX(index),bulbs.getY(index),bulbs.getZ(index));
+        poweredOff.set(index,{pool,bulb});
+        pools.setMatrixAt(index,new THREE.Matrix4().makeScale(0,0,0));
+        bulbs.setXYZ(index,1e7,-1e7,1e7);
+      } else return;
+      bulbs.needsUpdate = true;
+      pools.instanceMatrix.needsUpdate = true;
+    };
     nightOnly.push(pools, glow);
   }
 

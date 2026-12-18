@@ -1,0 +1,936 @@
+{
+ "$comment": "Promenade runners: Microsoft Rocketbox avatars (MIT) in running clothes. Sources and the wardrobe change for each are in ../README.md.",
+ "commit": "0943055db6ec570bcef9f2c8b41c9e5467c808f9",
+ "clips": {
+  "f": {
+   "idle": "all_animations_max_motextr_static/f_idle_neutral_01.max.fbx",
+   "walk": "all_animations_max_motextr_xy/f_walk_neutral.max.fbx",
+   "run": "all_animations_max_motextr_xy/f_run_neutral.max.fbx"
+  },
+  "m": {
+   "idle": "all_animations_max_motextr_static/m_idle_neutral_01.max.fbx",
+   "walk": "all_animations_max_motextr_xy/m_walk_neutral.max.fbx",
+   "run": "all_animations_max_motextr_xy/m_run_neutral.max.fbx"
+  }
+ },
+ "characters": [
+  {
+   "id": "singlet-blue",
+   "source": "Sports_Male_04",
+   "group": "Professions",
+   "gender": "m",
+   "look": "Blue singlet, white running shorts, white running shoes (as authored).",
+   "wardrobe": {}
+  },
+  {
+   "id": "tee-orange",
+   "source": "Sports_Male_03",
+   "group": "Professions",
+   "gender": "m",
+   "look": "Orange technical tee, black shorts, white compression socks, charcoal running shoes.",
+   "wardrobe": {
+    "paint": [
+     {
+      "name": "tee body",
+      "where": {
+       "cats": [
+        "torso",
+        "pelvis",
+        "clavicle"
+       ],
+       "above": [
+        "hip",
+        0.075
+       ],
+       "neckline": [
+        0.025,
+        0.07
+       ]
+      },
+      "color": "#e0703a",
+      "blur": 36,
+      "flattenNormal": 0.75,
+      "shadeAmount": 0.22,
+      "shadeMin": 0.75,
+      "shadeMax": 1.15
+     },
+     {
+      "name": "tee sleeves",
+      "where": {
+       "cats": [
+        "upperarm",
+        "neck",
+        "clavicle"
+       ],
+       "above": [
+        "hip",
+        0.075
+       ]
+      },
+      "fabricOnly": true,
+      "color": "#e0703a",
+      "blur": 36,
+      "flattenNormal": 0.75,
+      "shadeAmount": 0.22,
+      "shadeMin": 0.75,
+      "shadeMax": 1.15
+     },
+     {
+      "name": "shorts",
+      "where": {
+       "cats": [
+        "pelvis",
+        "thigh",
+        "torso"
+       ],
+       "below": [
+        "hip",
+        0.075
+       ],
+       "legT": [
+        -0.6,
+        1.1
+       ]
+      },
+      "fabricOnly": true,
+      "color": "#22252b",
+      "blur": 36,
+      "stripe": {
+       "color": "#e0703a",
+       "where": {
+        "cats": [
+         "thigh"
+        ],
+        "legT": [
+         0.55,
+         0.62
+        ],
+        "outer": 0.95
+       }
+      },
+      "shadeAmount": 0.22,
+      "shadeMin": 0.75,
+      "shadeMax": 1.15
+     },
+     {
+      "name": "socks",
+      "where": {
+       "cats": [
+        "calf"
+       ],
+       "legT": [
+        1.05,
+        1.94
+       ]
+      },
+      "fabricOnly": true,
+      "color": "#eceef0",
+      "blur": 36,
+      "flattenNormal": 0.4,
+      "shadeAmount": 0.22,
+      "shadeMin": 0.75,
+      "shadeMax": 1.15
+     },
+     {
+      "name": "shoes",
+      "where": {
+       "cats": [
+        "foot",
+        "toe",
+        "calf"
+       ],
+       "legT": [
+        1.94,
+        9
+       ]
+      },
+      "fabricOnly": true,
+      "color": "#3a3f48",
+      "blur": 12,
+      "shadeAmount": 0.4
+     },
+     {
+      "name": "soles",
+      "where": {
+       "cats": [
+        "foot",
+        "toe"
+       ],
+       "zMax": 0.04
+      },
+      "fabricOnly": true,
+      "color": "#f1f1ee",
+      "blur": 3
+     }
+    ],
+    "flattenStuds": {
+     "plate": 0.016
+    }
+   }
+  },
+  {
+   "id": "tee-red",
+   "source": "Sports_Male_02",
+   "group": "Professions",
+   "gender": "m",
+   "look": "Cardinal-red technical tee, navy shorts, black compression socks, light grey running shoes.",
+   "wardrobe": {
+    "paint": [
+     {
+      "name": "tee body",
+      "where": {
+       "cats": [
+        "torso",
+        "pelvis",
+        "clavicle"
+       ],
+       "above": [
+        "hip",
+        0.075
+       ],
+       "neckline": [
+        0.025,
+        0.07
+       ]
+      },
+      "color": "#b3353c",
+      "blur": 36,
+      "flattenNormal": 0.75,
+      "shadeAmount": 0.22,
+      "shadeMin": 0.75,
+      "shadeMax": 1.15
+     },
+     {
+      "name": "tee sleeves",
+      "where": {
+       "cats": [
+        "upperarm",
+        "neck",
+        "clavicle"
+       ],
+       "above": [
+        "hip",
+        0.075
+       ]
+      },
+      "fabricOnly": true,
+      "color": "#b3353c",
+      "blur": 36,
+      "flattenNormal": 0.75,
+      "shadeAmount": 0.22,
+      "shadeMin": 0.75,
+      "shadeMax": 1.15
+     },
+     {
+      "name": "shorts",
+      "where": {
+       "cats": [
+        "pelvis",
+        "thigh",
+        "torso"
+       ],
+       "below": [
+        "hip",
+        0.075
+       ],
+       "legT": [
+        -0.6,
+        1.1
+       ]
+      },
+      "fabricOnly": true,
+      "color": "#1f2a3c",
+      "blur": 36,
+      "shadeAmount": 0.22,
+      "shadeMin": 0.75,
+      "shadeMax": 1.15
+     },
+     {
+      "name": "socks",
+      "where": {
+       "cats": [
+        "calf"
+       ],
+       "legT": [
+        1.05,
+        1.94
+       ]
+      },
+      "fabricOnly": true,
+      "color": "#1d1e21",
+      "blur": 36,
+      "flattenNormal": 0.4,
+      "shadeAmount": 0.22,
+      "shadeMin": 0.75,
+      "shadeMax": 1.15
+     },
+     {
+      "name": "shoes",
+      "where": {
+       "cats": [
+        "foot",
+        "toe",
+        "calf"
+       ],
+       "legT": [
+        1.94,
+        9
+       ]
+      },
+      "fabricOnly": true,
+      "color": "#c9ced4",
+      "blur": 12,
+      "shadeAmount": 0.4
+     },
+     {
+      "name": "soles",
+      "where": {
+       "cats": [
+        "foot",
+        "toe"
+       ],
+       "zMax": 0.04
+      },
+      "fabricOnly": true,
+      "color": "#f4f4f2",
+      "blur": 3
+     }
+    ],
+    "flattenStuds": {
+     "plate": 0.016
+    }
+   }
+  },
+  {
+   "id": "tank-tights",
+   "source": "Sports_Female_02",
+   "group": "Professions",
+   "gender": "f",
+   "look": "Grey running tank, black full-length tights, white trainers, sports watch.",
+   "wardrobe": {
+    "slimLegs": {
+     "legT": [
+      0.12,
+      1.97
+     ],
+     "allowance": 0.004,
+     "ankleMin": 0.047
+    },
+    "paint": [
+     {
+      "name": "tights",
+      "where": {
+       "cats": [
+        "pelvis",
+        "thigh",
+        "calf",
+        "torso"
+       ],
+       "below": [
+        "hip",
+        0.06
+       ],
+       "legT": [
+        -0.6,
+        1.97
+       ]
+      },
+      "color": "#1b1c21",
+      "blur": 10,
+      "shadeAmount": 0.35,
+      "flattenNormal": 0.85
+     }
+    ]
+   }
+  },
+  {
+   "id": "tee-tights",
+   "source": "Male_Adult_09",
+   "group": "Adults",
+   "gender": "m",
+   "look": "Slate-blue technical tee, black running tights, grey and white running shoes.",
+   "wardrobe": {
+    "slimLegs": {
+     "legT": [
+      0.12,
+      1.97
+     ],
+     "allowance": 0.005,
+     "ankleMin": 0.05
+    },
+    "paint": [
+     {
+      "name": "tee",
+      "where": {
+       "cats": [
+        "torso",
+        "clavicle",
+        "neck",
+        "upperarm",
+        "pelvis"
+       ],
+       "above": [
+        "hip",
+        0.06
+       ]
+      },
+      "fabricOnly": true,
+      "color": "#3f5f86",
+      "blur": 30,
+      "shadeAmount": 0.3,
+      "shadeMin": 0.7,
+      "shadeMax": 1.2,
+      "flattenNormal": 0.6
+     },
+     {
+      "name": "tights",
+      "where": {
+       "cats": [
+        "pelvis",
+        "thigh",
+        "calf",
+        "torso",
+        "foot"
+       ],
+       "below": [
+        "hip",
+        0.06
+       ],
+       "legT": [
+        -0.6,
+        1.99
+       ]
+      },
+      "color": "#1c1d22",
+      "blur": 10,
+      "shadeAmount": 0.35,
+      "flattenNormal": 0.85
+     },
+     {
+      "name": "shoes",
+      "where": {
+       "cats": [
+        "foot",
+        "toe",
+        "calf"
+       ],
+       "legT": [
+        1.96,
+        9
+       ]
+      },
+      "color": "#8a939e",
+      "blur": 8,
+      "shadeAmount": 0.45,
+      "flattenNormal": 0.6
+     },
+     {
+      "name": "soles",
+      "where": {
+       "cats": [
+        "foot",
+        "toe"
+       ],
+       "zMax": 0.03
+      },
+      "color": "#f2f2ef",
+      "blur": 3,
+      "shadeAmount": 0.4
+     }
+    ]
+   }
+  },
+  {
+   "id": "tank-berry",
+   "source": "Female_Adult_03",
+   "group": "Adults",
+   "gender": "f",
+   "look": "Berry running tank, black tights, white and berry running shoes.",
+   "wardrobe": {
+    "slimLegs": {
+     "legT": [
+      0.12,
+      1.97
+     ],
+     "allowance": 0.004,
+     "ankleMin": 0.045
+    },
+    "slimHem": {
+     "scale": 0.86
+    },
+    "paint": [
+     {
+      "name": "tank",
+      "where": {
+       "cats": [
+        "torso",
+        "clavicle",
+        "neck",
+        "pelvis",
+        "upperarm"
+       ],
+       "above": [
+        "hip",
+        0.02
+       ]
+      },
+      "fabricOnly": true,
+      "color": "#a23b6c",
+      "blur": 24,
+      "shadeAmount": 0.3,
+      "shadeMin": 0.7,
+      "shadeMax": 1.2,
+      "flattenNormal": 0.7
+     },
+     {
+      "name": "tights",
+      "where": {
+       "cats": [
+        "pelvis",
+        "thigh",
+        "calf",
+        "torso",
+        "foot"
+       ],
+       "below": [
+        "hip",
+        0.02
+       ],
+       "legT": [
+        -0.6,
+        1.95
+       ]
+      },
+      "color": "#1b1c21",
+      "blur": 10,
+      "shadeAmount": 0.35,
+      "flattenNormal": 0.85
+     },
+     {
+      "name": "shoes",
+      "where": {
+       "cats": [
+        "foot",
+        "toe"
+       ],
+       "legT": [
+        1.92,
+        9
+       ]
+      },
+      "color": "#eeeeec",
+      "blur": 6,
+      "shadeAmount": 0.45,
+      "flattenNormal": 0.6
+     },
+     {
+      "name": "shoe trim",
+      "where": {
+       "cats": [
+        "foot",
+        "toe"
+       ],
+       "legT": [
+        1.92,
+        9
+       ],
+       "zMin": 0.025,
+       "outer": 0.7,
+       "zMax": 0.055
+      },
+      "color": "#a23b6c",
+      "blur": 4,
+      "shadeAmount": 0.4
+     },
+     {
+      "name": "soles",
+      "where": {
+       "cats": [
+        "foot",
+        "toe"
+       ],
+       "zMax": 0.022
+      },
+      "color": "#f7f7f5",
+      "blur": 3,
+      "shadeAmount": 0.3
+     }
+    ]
+   }
+  },
+  {
+   "id": "jacket-tights",
+   "source": "Male_Adult_17",
+   "group": "Adults",
+   "gender": "m",
+   "look": "Light running jacket (its own blue and white), black running tights, white running shoes.",
+   "wardrobe": {
+    "slimLegs": {
+     "legT": [
+      0.12,
+      1.97
+     ],
+     "allowance": 0.005,
+     "ankleMin": 0.05
+    },
+    "paint": [
+     {
+      "name": "tights",
+      "where": {
+       "cats": [
+        "pelvis",
+        "thigh",
+        "calf",
+        "torso",
+        "foot"
+       ],
+       "below": [
+        "hip",
+        0.0
+       ],
+       "legT": [
+        -0.6,
+        1.97
+       ]
+      },
+      "color": "#1c1d22",
+      "blur": 10,
+      "shadeAmount": 0.35,
+      "flattenNormal": 0.85
+     }
+    ]
+   }
+  },
+  {
+   "id": "tee-teal",
+   "source": "Female_Adult_17",
+   "group": "Adults",
+   "gender": "f",
+   "look": "Teal fitted running tee, charcoal tights with a teal seam stripe, light grey and coral running shoes.",
+   "wardrobe": {
+    "slimLegs": {
+     "legT": [
+      0.12,
+      1.97
+     ],
+     "allowance": 0.004,
+     "ankleMin": 0.045
+    },
+    "paint": [
+     {
+      "name": "tee",
+      "where": {
+       "cats": [
+        "torso",
+        "clavicle",
+        "neck",
+        "pelvis",
+        "upperarm"
+       ],
+       "above": [
+        "hip",
+        0.03
+       ]
+      },
+      "fabricOnly": true,
+      "color": "#2c8c83",
+      "blur": 24,
+      "shadeAmount": 0.3,
+      "shadeMin": 0.7,
+      "shadeMax": 1.2,
+      "flattenNormal": 0.6
+     },
+     {
+      "name": "tights",
+      "where": {
+       "cats": [
+        "pelvis",
+        "thigh",
+        "calf",
+        "torso",
+        "foot"
+       ],
+       "below": [
+        "hip",
+        0.03
+       ],
+       "legT": [
+        -0.6,
+        1.95
+       ]
+      },
+      "color": "#26272d",
+      "blur": 10,
+      "shadeAmount": 0.35,
+      "flattenNormal": 0.85,
+      "stripe": {
+       "color": "#2c8c83",
+       "where": {
+        "cats": [
+         "thigh",
+         "calf"
+        ],
+        "legT": [
+         0.0,
+         1.9
+        ],
+        "outer": 0.95
+       }
+      }
+     },
+     {
+      "name": "shoes",
+      "where": {
+       "cats": [
+        "foot",
+        "toe"
+       ],
+       "legT": [
+        1.92,
+        9
+       ]
+      },
+      "color": "#d6dade",
+      "blur": 6,
+      "shadeAmount": 0.45,
+      "flattenNormal": 0.6
+     },
+     {
+      "name": "shoe trim",
+      "where": {
+       "cats": [
+        "foot",
+        "toe"
+       ],
+       "legT": [
+        1.92,
+        9
+       ],
+       "zMin": 0.025,
+       "zMax": 0.055,
+       "outer": 0.7
+      },
+      "color": "#e0705f",
+      "blur": 4,
+      "shadeAmount": 0.4
+     },
+     {
+      "name": "soles",
+      "where": {
+       "cats": [
+        "foot",
+        "toe"
+       ],
+       "zMax": 0.022
+      },
+      "color": "#f7f7f5",
+      "blur": 3,
+      "shadeAmount": 0.3
+     }
+    ]
+   }
+  },
+  {
+   "id": "shirtless-shorts",
+   "source": "Sports_Male_01",
+   "group": "Professions",
+   "gender": "m",
+   "look": "Bare torso, slate running shorts and charcoal trainers.",
+   "wardrobe": {
+    "shoes": {
+     "inflate": 0.008,
+     "sole": 0.017,
+     "heelDrop": 0.009,
+     "smooth": 10,
+     "collarT": 1.96,
+     "envelope": 0.95
+    },
+    "paint": [
+     {
+      "name": "shorts",
+      "where": {
+       "cats": [
+        "pelvis",
+        "thigh",
+        "torso"
+       ],
+       "below": [
+        "hip",
+        0.05
+       ],
+       "legT": [
+        -0.6,
+        0.55
+       ]
+      },
+      "color": "#26272c",
+      "blur": 6,
+      "shadeAmount": 0.55
+     },
+     {
+      "name": "shoes",
+      "where": {
+       "cats": [
+        "foot",
+        "toe",
+        "calf"
+       ],
+       "legT": [
+        1.97,
+        9
+       ]
+      },
+      "color": "#4d5866",
+      "blur": 14,
+      "shadeAmount": 0.12,
+      "flattenNormal": 1.0
+     },
+     {
+      "name": "soles",
+      "where": {
+       "cats": [
+        "foot",
+        "toe"
+       ],
+       "zMax": 0.03
+      },
+      "color": "#f3f3f1",
+      "blur": 14,
+      "shadeAmount": 0.12,
+      "flattenNormal": 1.0
+     }
+    ]
+   }
+  },
+  {
+   "id": "tank-shorts",
+   "source": "Sports_Female_01",
+   "group": "Professions",
+   "gender": "f",
+   "look": "Teal running tank, charcoal mid-thigh shorts and coral trainers.",
+   "wardrobe": {
+    "shoes": {
+     "inflate": 0.007,
+     "sole": 0.016,
+     "heelDrop": 0.008,
+     "smooth": 10,
+     "collarT": 1.96,
+     "envelope": 0.95
+    },
+    "paint": [
+     {
+      "name": "halter straps",
+      "where": {
+       "cats": [
+        "neck",
+        "head",
+        "clavicle",
+        "torso"
+       ],
+       "above": [
+        "chest",
+        0.06
+       ]
+      },
+      "fabricOnly": true,
+      "erase": true
+     },
+     {
+      "name": "tank",
+      "where": {
+       "cats": [
+        "torso",
+        "clavicle",
+        "pelvis",
+        "neck"
+       ],
+       "above": [
+        "hip",
+        0.03
+       ],
+       "neckline": [
+        0.07,
+        0.075
+       ],
+       "armholes": [
+        0.09,
+        0.0
+       ]
+      },
+      "color": "#218079",
+      "blur": 8,
+      "shadeAmount": 0.6
+     },
+     {
+      "name": "running shorts",
+      "where": {
+       "cats": [
+        "pelvis",
+        "thigh",
+        "calf",
+        "torso"
+       ],
+       "below": [
+        "hip",
+        0.03
+       ],
+       "legT": [
+        -0.6,
+        0.48
+       ]
+      },
+      "color": "#29363d",
+      "blur": 6,
+      "shadeAmount": 0.55,
+      "stripe": {
+       "color": "#2c8c83",
+       "where": {
+        "cats": [
+         "thigh",
+         "calf"
+        ],
+        "legT": [
+         0.0,
+         0.48
+        ],
+        "outer": 0.95
+       }
+      }
+     },
+     {
+      "name": "shoes",
+      "where": {
+       "cats": [
+        "foot",
+        "toe",
+        "calf"
+       ],
+       "legT": [
+        1.97,
+        9
+       ]
+      },
+      "color": "#e0705f",
+      "blur": 14,
+      "shadeAmount": 0.12,
+      "flattenNormal": 1.0
+     },
+     {
+      "name": "soles",
+      "where": {
+       "cats": [
+        "foot",
+        "toe"
+       ],
+       "zMax": 0.03
+      },
+      "color": "#f6f6f4",
+      "blur": 14,
+      "shadeAmount": 0.12,
+      "flattenNormal": 1.0
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>San Francisco photo coverage · Fog City</title>
+<style>
+:root{font-family:Inter,system-ui,sans-serif;color:#233231;background:#f5f3ed}*{box-sizing:border-box}
+body{margin:0}main{max-width:1280px;margin:auto;padding:22px clamp(16px,4vw,54px) 42px}
+header,nav,.selector{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+header{border-bottom:1px solid #c5c9bd;padding-bottom:18px}h1,h2{font-family:Georgia,serif;font-weight:500;margin:0}
+h1{font-size:clamp(29px,4vw,51px)}h2{font-size:21px}a{color:#135c59;text-underline-offset:2px}
+section.overview{display:grid;grid-template-columns:minmax(280px,1fr) minmax(240px,.75fr);gap:28px;margin:20px 0 26px;align-items:center}
+#map{display:block;width:100%;height:340px;background:#e1e9e5;border:1px solid #c2cfc6;border-radius:5px;cursor:pointer}
+#summary,#scope,#selected-count{margin:8px 0;color:#415750;line-height:1.5}
+select,button{font:inherit;background:white;color:#25413b;padding:8px 10px;border:1px solid #a6b4ab;border-radius:4px}
+#scenes{display:flex;flex-wrap:wrap;gap:8px 14px;margin:12px 0}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(195px,100%),1fr));gap:18px;margin:14px 0}
+figure{margin:0}figure img{width:100%;height:140px;object-fit:cover;border-radius:4px}figcaption{font-size:13px;line-height:1.45;overflow-wrap:anywhere}figcaption span{display:block;color:#52645c}
+#camera-studies{padding:16px 0;margin-bottom:12px;border-block:1px solid #c5c9bd}
+#camera-studies select{max-width:100%}#camera-status,#fit,#camera-credit{font-size:14px;line-height:1.5}
+#camera-status:empty{display:none}#frames label{margin-right:12px}.photo-stage{position:relative;width:fit-content;max-width:100%;margin-top:12px}
+#camera-photo{display:block;max-width:100%;max-height:440px;width:auto;height:auto}#reprojection{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+footer{border-top:1px solid #c5c9bd;margin-top:24px;padding-top:12px;font-size:13px;color:#52645c}
+@media(max-width:680px){section.overview{grid-template-columns:1fr;gap:12px}#map{height:300px}}
+</style>
+</head>
+<body><main>
+<header><h1>San Francisco photo coverage</h1><nav><a href="../photos/">Photo library</a><a href="../street-view/">Street View index</a><a href="../major/">Sight evaluations</a><a href="../">Landmark studies</a><a href="../../">Back to Fog City</a></nav></header>
+<section class="overview"><canvas id="map" aria-label="San Francisco neighborhood map with downloaded camera locations. Choose a neighborhood using the adjacent selector."></canvas>
+<div><div class="selector"><label for="district">Neighborhood</label><select id="district"><option value="">All San Francisco</option></select></div>
+<p id="summary" role="status">Loading the photo survey…</p><p id="scope"></p><p>Dots show downloaded camera locations. Select a neighborhood to see its photographs.</p><div id="scenes"></div></div></section>
+<section id="camera-studies" hidden><label for="capture">COLMAP camera studies</label> <select id="capture"></select>
+<p id="camera-status" role="status"></p><div id="frames" hidden>
+<label>Photograph <select id="frame"></select></label><label><input id="marks" type="checkbox" checked> Show matched points</label>
+<div class="photo-stage"><img id="camera-photo" alt=""><canvas id="reprojection" aria-hidden="true"></canvas></div>
+<p id="fit"></p><p>Amber dots mark features in the photo. Cyan centers show where the 3D reconstruction projects those features.</p><p id="camera-credit"></p></div></section>
+<section><h2 id="title">City photographs</h2><p id="selected-count"></p><div id="grid"></div><button id="more" hidden>Show more photographs</button></section>
+<footer>Boundaries from <a href="https://data.sf.gov/d/j2bu-swwd">DataSF Analysis Neighborhoods</a>. Each photograph links to its source and license on Wikimedia Commons.</footer>
+</main><script type="module" src="./main.js"></script></body></html>

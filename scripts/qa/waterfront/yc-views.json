@@ -1,0 +1,134 @@
+[
+  {
+    "id": "20th-street",
+    "sight": "y-combinator",
+    "pose": [
+      675.2,
+      6.88,
+      3879.05,
+      674.145,
+      10.23,
+      3859.25,
+      74
+    ],
+    "weather": "clear",
+    "regions": {
+      "elevation": [
+        0.12,
+        0.18,
+        0.87,
+        0.74
+      ]
+    }
+  },
+  {
+    "id": "doorway",
+    "sight": "y-combinator",
+    "pose": [
+      674.8,
+      6.2,
+      3867.6,
+      674.145,
+      7.2,
+      3857.5,
+      54
+    ],
+    "weather": "clear",
+    "regions": {
+      "portico": [
+        0.24,
+        0.16,
+        0.74,
+        0.91
+      ]
+    }
+  },
+  {
+    "id": "east-approach",
+    "sight": "y-combinator",
+    "pose": [
+      691.1,
+      6.3,
+      3873,
+      671.4,
+      10.8,
+      3857.4,
+      65
+    ],
+    "weather": "clear",
+    "regions": {
+      "shell": [
+        0.1,
+        0.15,
+        0.89,
+        0.81
+      ]
+    }
+  },
+  {
+    "id": "doorway-dusk",
+    "sight": "y-combinator",
+    "pose": [
+      677.3,
+      6.5,
+      3867.5,
+      674.145,
+      7.1,
+      3857.5,
+      51
+    ],
+    "weather": "dusk",
+    "regions": {
+      "portico": [
+        0.21,
+        0.17,
+        0.81,
+        0.93
+      ]
+    }
+  },
+  {
+    "id": "west-approach",
+    "sight": "y-combinator",
+    "pose": [
+      635,
+      7.1,
+      3875,
+      650.4,
+      12.4,
+      3855.6,
+      63
+    ],
+    "weather": "clear",
+    "regions": {
+      "west": [
+        0.26,
+        0.24,
+        0.64,
+        0.72
+      ]
+    }
+  },
+  {
+    "id": "basement-windows",
+    "sight": "y-combinator",
+    "pose": [
+      661.2,
+      5.8,
+      3870,
+      660.7,
+      6.1,
+      3860.2,
+      48
+    ],
+    "weather": "clear",
+    "regions": {
+      "glass": [
+        0.26,
+        0.4,
+        0.79,
+        0.76
+      ]
+    }
+  }
+]

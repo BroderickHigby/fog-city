@@ -1,0 +1,289 @@
+[
+  {
+    "id": "bayview-hunters-point",
+    "name": "Bayview Hunters Point",
+    "edge": "c7222000",
+    "street": "Ingalls St",
+    "station": 33
+  },
+  {
+    "id": "bernal-heights",
+    "name": "Bernal Heights",
+    "edge": "c5308000",
+    "street": "Eugenia Ave",
+    "station": 25
+  },
+  {
+    "id": "castro-upper-market",
+    "name": "Castro/Upper Market",
+    "edge": "c812000",
+    "street": "17th St",
+    "station": 36
+  },
+  {
+    "id": "chinatown",
+    "name": "Chinatown",
+    "edge": "c7761000",
+    "street": "Kearny St",
+    "station": 35
+  },
+  {
+    "id": "excelsior",
+    "name": "Excelsior",
+    "edge": "c11191000",
+    "street": "Russia Ave",
+    "station": 37
+  },
+  {
+    "id": "financial-district-south-beach",
+    "name": "Financial District/South Beach",
+    "edge": "c8739101",
+    "street": "Market St",
+    "station": 50
+  },
+  {
+    "id": "glen-park",
+    "name": "Glen Park",
+    "edge": "c4780201",
+    "street": "Diamond Heights Blvd",
+    "station": 79
+  },
+  {
+    "id": "golden-gate-park",
+    "name": "Golden Gate Park",
+    "edge": "c12240000",
+    "street": "Stow Lake Dr",
+    "station": 391
+  },
+  {
+    "id": "haight-ashbury",
+    "name": "Haight Ashbury",
+    "edge": "c3368000",
+    "street": "Buena Vista Ave West",
+    "station": 30
+  },
+  {
+    "id": "hayes-valley",
+    "name": "Hayes Valley",
+    "edge": "c5446000",
+    "street": "Fell St",
+    "station": 66
+  },
+  {
+    "id": "inner-richmond",
+    "name": "Inner Richmond",
+    "edge": "c6063201",
+    "street": "Geary Blvd",
+    "station": 45
+  },
+  {
+    "id": "inner-sunset",
+    "name": "Inner Sunset",
+    "edge": "c13401000",
+    "street": "Warren Dr",
+    "station": 128
+  },
+  {
+    "id": "japantown",
+    "name": "Japantown",
+    "edge": "c6041203",
+    "street": "Geary Blvd",
+    "station": 38
+  },
+  {
+    "id": "lakeshore",
+    "name": "Lakeshore",
+    "edge": "c8049201",
+    "street": "Lake Merced Blvd",
+    "station": 272
+  },
+  {
+    "id": "lincoln-park",
+    "name": "Lincoln Park",
+    "edge": "c19089000",
+    "street": "El Camino Del Mar",
+    "station": 317
+  },
+  {
+    "id": "lone-mountain-usf",
+    "name": "Lone Mountain/USF",
+    "edge": "c12744000",
+    "street": "Turk Blvd",
+    "station": 36
+  },
+  {
+    "id": "marina",
+    "name": "Marina",
+    "edge": "c5569101",
+    "street": "Fillmore St",
+    "station": 51
+  },
+  {
+    "id": "mclaren-park",
+    "name": "McLaren Park",
+    "edge": "c8673201",
+    "street": "Mansell St",
+    "station": 178
+  },
+  {
+    "id": "mission",
+    "name": "Mission",
+    "edge": "c5693000",
+    "street": "Folsom St",
+    "station": 80
+  },
+  {
+    "id": "mission-bay",
+    "name": "Mission Bay",
+    "edge": "c19992000",
+    "street": "Channel St",
+    "station": 113
+  },
+  {
+    "id": "nob-hill",
+    "name": "Nob Hill",
+    "edge": "c4102000",
+    "street": "Clay St",
+    "station": 66
+  },
+  {
+    "id": "noe-valley",
+    "name": "Noe Valley",
+    "edge": "c3803000",
+    "street": "Castro St",
+    "station": 40
+  },
+  {
+    "id": "north-beach",
+    "name": "North Beach",
+    "edge": "c2774000",
+    "street": "Bay St",
+    "station": 66
+  },
+  {
+    "id": "oceanview-merced-ingleside",
+    "name": "Oceanview/Merced/Ingleside",
+    "edge": "c5423000",
+    "street": "Faxon Ave",
+    "station": 43
+  },
+  {
+    "id": "outer-mission",
+    "name": "Outer Mission",
+    "edge": "c6130101",
+    "street": "Geneva Ave",
+    "station": 32
+  },
+  {
+    "id": "outer-richmond",
+    "name": "Outer Richmond",
+    "edge": "c6090101",
+    "street": "Geary Blvd",
+    "station": 44
+  },
+  {
+    "id": "pacific-heights",
+    "name": "Pacific Heights",
+    "edge": "c5555000",
+    "street": "Fillmore St",
+    "station": 45
+  },
+  {
+    "id": "portola",
+    "name": "Portola",
+    "edge": "c3411000",
+    "street": "Burrows St",
+    "station": 41
+  },
+  {
+    "id": "potrero-hill",
+    "name": "Potrero Hill",
+    "edge": "c10335000",
+    "street": "Pennsylvania Ave",
+    "station": 128
+  },
+  {
+    "id": "presidio",
+    "name": "Presidio",
+    "edge": "c19455000",
+    "street": "Lincoln Blvd",
+    "station": 154
+  },
+  {
+    "id": "presidio-heights",
+    "name": "Presidio Heights",
+    "edge": "c3568000",
+    "street": "California St",
+    "station": 66
+  },
+  {
+    "id": "russian-hill",
+    "name": "Russian Hill",
+    "edge": "c7145000",
+    "street": "Hyde St",
+    "station": 47
+  },
+  {
+    "id": "seacliff",
+    "name": "Seacliff",
+    "edge": "c5120000",
+    "street": "El Camino Del Mar",
+    "station": 45
+  },
+  {
+    "id": "south-of-market",
+    "name": "South of Market",
+    "edge": "c5668000",
+    "street": "Folsom St",
+    "station": 16
+  },
+  {
+    "id": "sunset-parkside",
+    "name": "Sunset/Parkside",
+    "edge": "c12283101",
+    "street": "Sunset Blvd",
+    "station": 95
+  },
+  {
+    "id": "tenderloin",
+    "name": "Tenderloin",
+    "edge": "c6261000",
+    "street": "Golden Gate Ave",
+    "station": 33
+  },
+  {
+    "id": "treasure-island",
+    "name": "Treasure Island",
+    "edge": "c14027000",
+    "street": "3rd Ti St",
+    "station": 71
+  },
+  {
+    "id": "twin-peaks",
+    "name": "Twin Peaks",
+    "edge": "c6211000",
+    "street": "Gladeview Way",
+    "station": 78
+  },
+  {
+    "id": "visitacion-valley",
+    "name": "Visitacion Valley",
+    "edge": "c5168000",
+    "street": "Elliot St",
+    "station": 35
+  },
+  {
+    "id": "west-of-twin-peaks",
+    "name": "West of Twin Peaks",
+    "edge": "c3377000",
+    "street": "Burlwood Dr",
+    "station": 111
+  },
+  {
+    "id": "western-addition",
+    "name": "Western Addition",
+    "edge": "c5545000",
+    "street": "Fillmore St",
+    "station": 48
+  }
+]

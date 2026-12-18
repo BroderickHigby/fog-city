@@ -7,7 +7,7 @@
 // The sim decides where water goes; this only follows it. The prop is a plain toy (assets/blender
 // README: no firearm shapes or words), carried like a garden sprayer.
 import * as THREE from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { createGltfLoader } from "./gltf-loader.ts";
 
 export const BLASTER_FILE = "models/water-blaster.glb";
 /** The wand stays out this long after the player's last water has landed (seconds). */
@@ -80,7 +80,7 @@ export class HeldBlasters {
 
   static async load(bytes: (path: string) => Promise<Uint8Array>): Promise<HeldBlasters> {
     const buffer = await bytes(BLASTER_FILE);
-    const gltf = await new GLTFLoader().parseAsync(buffer.slice().buffer as ArrayBuffer, "");
+    const gltf = await createGltfLoader().parseAsync(buffer.slice().buffer as ArrayBuffer, "");
     if (!gltf.scene.getObjectByName("tank") || !gltf.scene.getObjectByName("wand")?.getObjectByName("nozzle")) {
       throw new Error(`${BLASTER_FILE} has no tank, wand or nozzle`);
     }

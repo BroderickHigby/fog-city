@@ -70,6 +70,18 @@ describe("blade meshes", () => {
     { id: "b", x: 10, z: 0, blades: [{ name: "CHESTNUT ST", heading: Math.PI / 2 }], oneWay: [] },
   ];
 
+  it("hangs a narrower Chinese plate below the English name without the post obscuring either face", () => {
+    const corner = { id: "clay", x: 0, z: 0, blades: [{ name: "CLAY ST", chineseName: "企李街", heading: Math.PI / 2 }], oneWay: [] };
+    const result = bladeGeometry([corner], () => 0);
+    expect(result.blades).toBe(1);
+    expect(result.names).toHaveLength(2);
+    const pos = result.geometry.getAttribute("position");
+    expect(pos.count).toBe(16);
+    expect(pos.getY(10)).toBeLessThan(pos.getY(0));
+    expect(pos.getX(8)).toBeGreaterThan(0.035);
+    expect(pos.getX(9) - pos.getX(8)).toBeLessThan(pos.getX(1) - pos.getX(0));
+  });
+
   it("gives each distinct name one atlas row, and each blade two faces", () => {
     expect(bladeNames(corners)).toEqual(["CHESTNUT ST", "SCOTT ST"]);
     const b = bladeGeometry(corners, () => 5);

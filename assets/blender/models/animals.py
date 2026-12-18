@@ -76,7 +76,7 @@ def pigeon() -> None:
     fc.export_glb("pigeon.glb", BUDGETS["pigeon.glb"], morph=True)
 
 
-def dog() -> None:
+def dog(walk_dir=None) -> None:
     fc.reset()
     coat = fc.material("dog_coat", "#b5844f", 0.8)
     pale = fc.material("dog_coat_pale", "#ead9bf", 0.8)
@@ -97,11 +97,20 @@ def dog() -> None:
     mb.sphere((0, 0.36, H + 0.2), 1.0, 8, 6, coat, scale=(0.085, 0.1, 0.085))
     mb.capsule((0, 0.42, H + 0.17), (0, 0.5, H + 0.15), 0.045, 0.035, pale, seg=8, rings=2)
     mb.sphere((0, 0.535, H + 0.155), 0.022, 6, 4, nose)
-    for sx in (1, -1):
-        mb.poly_n([(sx * 0.05, 0.34, H + 0.27), (sx * 0.09, 0.36, H + 0.24), (sx * 0.1, 0.33, H + 0.12)], coat, (sx, 0, 0.3))
-        mb.poly_n([(sx * 0.05, 0.34, H + 0.27), (sx * 0.09, 0.36, H + 0.24), (sx * 0.1, 0.33, H + 0.12)], coat, (-sx, 0, -0.3))
-        mb.box(sx * 0.045 - 0.008, 0.425, H + 0.215, sx * 0.045 + 0.008, 0.435, H + 0.23, nose)
-    mb.capsule((0, -0.27, H + 0.0), (0, -0.42, H + 0.14), 0.03, 0.018, coat, seg=6, rings=2)
+    if walk_dir:
+        for sx in (1, -1):
+            mb.sphere((sx*.075, .325, H+.175), 1, 8, 5, coat, scale=(.037,.064,.085))
+            mb.sphere((sx*.054, .426, H+.217), .016, 8, 5, nose)
+        tail_start = len(mb.verts)
+        mb.capsule((0,-.236,H-.025), (0,-.38,H+.055), .044,.032,coat,seg=8,rings=2)
+        mb.capsule((0,-.38,H+.055), (.012,-.48,H+.107), .033,.014,pale,seg=8,rings=2)
+        tail_end = len(mb.verts)
+    else:
+        for sx in (1, -1):
+            mb.poly_n([(sx * 0.05, 0.34, H + 0.27), (sx * 0.09, 0.36, H + 0.24), (sx * 0.1, 0.33, H + 0.12)], coat, (sx, 0, 0.3))
+            mb.poly_n([(sx * 0.05, 0.34, H + 0.27), (sx * 0.09, 0.36, H + 0.24), (sx * 0.1, 0.33, H + 0.12)], coat, (-sx, 0, -0.3))
+            mb.box(sx * 0.045 - 0.008, 0.425, H + 0.215, sx * 0.045 + 0.008, 0.435, H + 0.23, nose)
+        mb.capsule((0, -0.27, H + 0.0), (0, -0.42, H + 0.14), 0.03, 0.018, coat, seg=6, rings=2)
     mb.push(Matrix.Translation((0, 0.3, H + 0.08)) @ Vector((0, 0.35, 1.0)).normalized().to_track_quat("Z", "Y").to_matrix().to_4x4())
     mb.lathe([(0.07, -0.015), (0.072, 0.0), (0.07, 0.015)], 10, collar, smooth=True)
     mb.pop()
@@ -112,7 +121,15 @@ def dog() -> None:
             top = (sx * 0.07, y, H - 0.08)
             paw = (sx * 0.07, y + 0.02 * sy, 0.03)
             i0 = len(mb.verts)
-            mb.capsule(top, paw, 0.035, 0.027, coat if sy < 0 else pale, seg=6, rings=2)
+            if walk_dir:
+                knee = (sx*.08, y + (-.045 if sy > 0 else .064), .23)
+                hock = (sx*.078, paw[1] - (.014 if sy > 0 else .055), .09)
+                mb.capsule(top,knee,.054,.031,coat,seg=8,rings=2)
+                mb.capsule(knee,hock,.031,.021,coat if sy < 0 else pale,seg=7,rings=2)
+                mb.capsule(hock,paw,.021,.023,pale,seg=7,rings=2)
+                mb.sphere((paw[0],paw[1]+.014,.026),1,8,4,pale,scale=(.036,.057,.026))
+            else:
+                mb.capsule(top, paw, 0.035, 0.027, coat if sy < 0 else pale, seg=6, rings=2)
             legs.append((i0, len(mb.verts), np.array(top), sx * sy))
     body = mb.build("body", parent=root)
 
@@ -133,13 +150,37 @@ def dog() -> None:
         P[: legs[0][0], 2] += 0.012
         return P
 
-    # frame 0 has the legs swung one way (baked into the base); the key swings them the other
-    me = body.data
-    co = np.zeros(len(me.vertices) * 3)
-    me.vertices.foreach_get("co", co)
-    me.vertices.foreach_set("co", swing(co.reshape(-1, 3), -12.0).reshape(-1))
-    me.update()
-    fc.add_deform_keys([("stride", stride)], objects=[body])
+    if walk_dir:
+        def walking_pose(points, phase):
+            pose = points.copy()
+            # A four-beat walk. Each planted paw moves back a full stance length
+            # as the body advances. The returning paw clears the ground.
+            for n,(i0,i1,pivot,_) in enumerate(legs):
+                t = (phase + (0,.5,.75,.25)[n]) % 1
+                duty = .62
+                if t < duty:
+                    travel = .62 * (.5*duty-t)
+                    lift = 0
+                else:
+                    swing_t = (t-duty)/(1-duty)
+                    travel = .62*duty*(swing_t*swing_t*(3-2*swing_t)-.5)
+                    lift = .072*math.sin(math.pi*swing_t)**2
+                influence = np.clip((pivot[2]-points[i0:i1,2])/(pivot[2]-.055), 0, 1)
+                pose[i0:i1,1] += travel*influence
+                pose[i0:i1,2] += lift*influence
+            sway = np.clip((-.24-points[tail_start:tail_end,1])/.24,0,1)
+            pose[tail_start:tail_end,0] += .065*sway*math.sin(2*math.pi*phase)
+            return pose
+        fc.add_deform_keys([(f'walk_{i}', lambda points,i=i: walking_pose(points,i/8))
+                            for i in range(8)], objects=[body])
+    else:
+        # frame 0 has the legs swung one way (baked into the base); the key swings them the other
+        me = body.data
+        co = np.zeros(len(me.vertices) * 3)
+        me.vertices.foreach_get("co", co)
+        me.vertices.foreach_set("co", swing(co.reshape(-1, 3), -12.0).reshape(-1))
+        me.update()
+        fc.add_deform_keys([("stride", stride)], objects=[body])
 
     # the leash: collar to a hand loop up and behind on the dog's left, where a walker's hand is
     collar_pt = Vector((0.0, 0.3, H + 0.1))
@@ -155,8 +196,10 @@ def dog() -> None:
     leash = lb.build("leash", parent=root)
     leash["collar"] = [round(collar_pt.x, 3), round(collar_pt.z, 3), round(-collar_pt.y, 3)]
     leash["handle"] = [round(handle.x, 3), round(handle.z, 3), round(-handle.y, 3)]
-    fc.export_glb("dog.glb", BUDGETS["dog.glb"], morph=True)
+    fc.export_glb("walking-dog.glb" if walk_dir else "dog.glb", 2400 if walk_dir else BUDGETS["dog.glb"], out_dir=walk_dir, morph=True)
 
 
-pigeon()
-dog()
+walk_dir = os.environ.get("FC_WALKING_DOG_DIR")
+if not walk_dir:
+    pigeon()
+dog(walk_dir)

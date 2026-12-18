@@ -24,7 +24,7 @@ interface Index {
 describe("sf street-detail files", () => {
   const index = doc(STREET_DETAIL_INDEX) as unknown as Index;
   // storefronts.json is the storefront producer's file, listed here only for the renderer.
-  const own = Object.entries(index.layers).filter(([name]) => name !== "storefronts");
+  const own = Object.entries(index.layers).filter(([name]) => name !== "storefronts" && name !== "storefrontNames");
 
   it("writes the index as the producer does", () => {
     expect(text(STREET_DETAIL_INDEX)).toBe(jsonPretty(index));

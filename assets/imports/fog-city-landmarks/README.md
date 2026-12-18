@@ -15,7 +15,9 @@ Tower (historical filename `415-mission.glb`) and Transamerica Pyramid
 Grace Cathedral, Mission Dolores, Conservatory of Flowers, Dragon Gate, Sutro Baths
 and bridge silhouettes extend the named coverage. The old generic building IDs
 are hidden in both near and far rendering only after a model loads. Existing
-world collisions remain authoritative. Bridge visuals do not clear the inherited
+world collisions remain authoritative. The Salesforce runtime GLB keeps its crown
+screen visible in daylight. Only the node visibility metadata was revised from
+the historical export, so emission continues to follow the time of day. Bridge visuals do not clear the inherited
 span/support, route or crest-launch holds.
 
 `source/` retains the exact historical procedural generators, helper and DataSF

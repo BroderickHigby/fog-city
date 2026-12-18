@@ -1,0 +1,118 @@
+// The per-car step (race plan 2.3 and 2.4, extracted from waterfront/main.js at the start of M2),
+// so the player's car and, from M4, Dax step through the same pipeline: the tyre limits from the
+// suspension's wheel loads, the sim's car step (src/sim/car.ts through journey.mjs advanceCab),
+// the soft-ground drag and the suspension. Pure: no three.js, no DOM.
+import { advanceCab } from '../journey.mjs';
+import { rollingResistance, tireContactLimits } from '../landscape/driving-surface.mjs';
+import { stepCurb, hitTumble, startTumble } from '../suspension.mjs';
+import { collisionDv } from '../contact-effects/jolt.mjs';
+import { unstick } from '../kerb-physics.mjs';
+
+import { CAR } from '../../src/sim/car.ts';
+
+const IDLE = Object.freeze({ throttle: 0, steer: 0, brake: 0, actions: 0 });
+/** A contact's body is heavy (a car, a post) when it changes the car's velocity by this share of the closing speed. */
+const HEAVY = .3;
+
+/**
+ * The tyre contact the sim drives with this tick.
+ *  manual     the player drives the car by hand (driver mode, not in a door sequence)
+ *  handbrake  the hand brake is held (Space, gamepad RB over half, the touch Drift button)
+ *  kickdown   Shift's kickdown is asked for (driver mode)
+ *  ride       the sports car or street family car being driven (main.js riding.view), or null
+ *  tune       a race tune (waterfront/race/tune.mjs) or null for today's handling
+ */
+export function carLimits(car, suspension, wheels, wetness, { manual = false, handbrake = false, kickdown = false, ride = null, tune = null } = {}) {
+  // A race car grips and brakes as the dry race tune in every weather (drive notes 2026-11-29,
+  // item 4): the wet film keeps its spray, its sound and its tyre marks (tire-feedback.mjs reads the
+  // weather's own wetness), not 12% of the tyres. Grass, sand and the wheel loads still count.
+  // In free driving, transferring load costs grip. Keep the linear response
+  // used to calibrate race times and Ride Along's automated steering.
+  const loadSensitivity = manual && !tune ? .12 : 0;
+  const limits = tireContactLimits(car, suspension, wheels, tune ? 0 : wetness, loadSensitivity);
+  limits.serviceBrake = !(manual && handbrake);
+  limits.quickReverse = manual;
+  limits.arcadeCab = limits.quickReverse;
+  if (kickdown) limits.kickdown = true;
+  if (suspension.tumble && tune) tune = { ...tune, drift: null, thrust: 0, kick: 0 }; // (a car on its roof drifts and boosts nothing)
+  if (tune) {
+    // A race car: the tune's own limits, power and steering. No kickdown: boost comes from the
+    // meter (tune.thrust). M3: the drift button holds a drift (tune.drift), so it is never the
+    // hand brake: the brake pedal is always the service brake.
+    limits.race = tune;
+    limits.kickdown = false;
+    limits.serviceBrake = true;
+    return limits;
+  }
+  if (ride) {
+    // A sports car runs the taxi's handling with the kickdown tune always on and its tyres'
+    // capacity scaled by extras.drive.grip (the sim still caps the sum at REFERENCE_DRIVE.grip).
+    // A street family car: its grip and pull come from its mass (waterfront/any-car familyDrive).
+    if (!ride.family) limits.kickdown = true;
+    limits.capacity = limits.capacity.map(n => n * (ride.drive?.grip ?? 1));
+  }
+  return limits;
+}
+
+// Blend out the cab's extra steering lock between 54 and 86 km/h.
+// At speed, keep 68% of the response near centre and 36% at full lock
+// for about 0.7 g on dry pavement. Leave assisted driving and slides alone.
+function roadInput(car, input, limits) {
+  if (!limits?.arcadeCab || limits.race || !limits.serviceBrake || car.speed <= 15 || !input.steer) return input;
+  const t = Math.min(1, (car.speed - 15) / 9);
+  const blend = t * t * (3 - 2 * t);
+  const steer = input.steer * (1 - .32 * blend * (1 + Math.abs(input.steer)));
+  return { ...input, steer };
+}
+
+/**
+ * The car and its springs one tick on: the sim's car step with these limits, then soft-ground
+ * drag and the suspension. Returns { car, suspension, advanced } (`advanced`: the sim's car
+ * before drag and springs, for fares and collision feedback).
+ * The crash (suspension.mjs TUMBLE): a big hit this tick starts a tumble; while the car tumbles
+ * the controls do nothing (the tyres hold nothing either: the suspension gives them no load).
+ */
+export function stepCarBody({ world, car, input, obstacles = [], contacts = [], suspension, dimensions, limits, roadFeel, tireHeight, dt, player = false }) {
+  // (`player`: the car the player drives. In a race too it takes a car hit as its own change of speed and rights
+  // itself where it lies, as outside a race (owner, 2026-12-04: "we shouldn't be so quick to press reset if you hit
+  // a car"); the rivals keep the closing speed and the put-back on the course line.)
+  const raceRules = Boolean(limits?.race) && !player;
+  const before = car;
+  const controls = suspension.tumble ? IDLE : roadInput(car, input, limits);
+  const advanced = advanceCab(world, car, controls, obstacles, contacts, Math.min(1, suspension.traction), dimensions, limits);
+  const stepped = stepCurb(rollingResistance(advanced, roadFeel, dt), suspension, tireHeight, dt, before);
+  // (never stuck on a kerb: kerb-physics.mjs unstick)
+  const next = unstick(stepped.car, stepped.suspension, input, dt);
+  let springs = crashed(next.suspension, before, advanced, contacts, raceRules);
+  // (a race car on its side or roof is put back on the course, not righted where it lies: suspension.mjs TUMBLE)
+  if (raceRules && springs.tumble && !springs.tumble.putBack) springs = { ...springs, tumble: { ...springs.tumble, putBack: true } };
+  return { car: next.car, suspension: springs, advanced };
+}
+
+/** The closing speed of this tick's hardest hit (m/s): a wall or a body the sim counted, or a car contact. */
+export function hitClosing(before, advanced, contacts = [], race = false) {
+  // (the sim's own count is a wall or a building when no body was met this tick; a person is never a
+  // hit: people are dodged, and a bump is gentle)
+  let closing = !contacts.length && advanced.sinceContact === 0 && advanced.hits > before.hits ? advanced.impactSpeed ?? 0 : 0;
+  // (a body counts only when it was heavy enough to stop the car: a bin or a cone knocked flying is
+  // never a big hit. A car that moves shares the blow: the hit counts as the change in this car's own
+  // speed, not the closing speed, so a sedan struck at 25 m/s is a 16 m/s hit and a parked van, heavier,
+  // a little more. A wall takes nothing and gives back a little, so it counts in full, as before.
+  // A race keeps the closing speed: its flips stay as they were, for the leaderboard.)
+  for (const k of contacts) {
+    const dv = Math.hypot((k.j ?? 0) * (k.nx ?? 0) + (k.jt ?? 0) * (k.tx ?? 0), (k.j ?? 0) * (k.nz ?? 0) + (k.jt ?? 0) * (k.tz ?? 0)) / CAR.mass;
+    if (!k.person && dv >= HEAVY * (k.speed ?? 0)) closing = Math.max(closing, race ? k.speed ?? 0 : Math.min(k.speed ?? 0, dv));
+  }
+  return closing;
+}
+
+/** A big hit starts a tumble (a small one stays as it was). Returns the suspension. */
+export function crashed(suspension, before, advanced, contacts = [], race = false) {
+  if (suspension.tumble || advanced.sinceContact !== 0 || advanced.grounded === false) return suspension;
+  const closing = hitClosing(before, advanced, contacts, race);
+  if (closing < 1) return suspension;
+  const [dx, dz] = collisionDv(before, advanced, contacts);
+  const s = Math.sin(advanced.heading), k = Math.cos(advanced.heading);
+  const tumble = hitTumble(closing, dx * s - dz * k, dx * k + dz * s);
+  return tumble ? startTumble(suspension, { ...tumble, angle: tumble.axis === 'roll' ? suspension.roll : suspension.pitch }) : suspension;
+}

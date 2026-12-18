@@ -1,0 +1,9 @@
+{
+  "note": "Music Concourse frame. u runs along the axis toward the north-east (from the bandshell to the far fountain), v across toward the south-east (the Academy). Read from the park's NAIP crop (park3.webp) and the museum footprints.",
+  "AXIS_DEG": 47.8,
+  "CENTRE": [-6499.0, 2757.1],
+  "BOWL": { "half_width": 52, "u0": -122, "u1": 126, "bench_u": [-121, -60], "bench_v": 36 },
+  "CROSS_U": [-24, 24, -77, 77],
+  "FOUNTAINS": [[-48.7, "small", 11, 5.4], [47.4, "small", 11, 5.4], [100.5, "large", 15, 8.2]],
+  "TREE_STEP": 6.4
+}

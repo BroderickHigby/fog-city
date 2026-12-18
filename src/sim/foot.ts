@@ -25,7 +25,7 @@ import { approach, clamp, dcos, dsin, wrapAngle } from "./dmath.ts";
 import { circleInBoxes, pushOutOfBoxes, resolveCircleAll, type Band, type Box, type Circle } from "./collide.ts";
 import { CAR } from "./car.ts";
 import { segmentCrossesWall } from "./boundary.ts";
-import { ROOF_STEP_M, circleBlocked, circleBlockedBand, segmentBlocked, surfaceHeight, type World } from "./world.ts";
+import { ROOF_STEP_M, circleBlocked, meshGroundHeight, circleBlockedBand, segmentBlocked, surfaceHeight, type World } from "./world.ts";
 
 export const FOOT = {
   /**
@@ -56,6 +56,7 @@ export const FOOT = {
   /** Top of the head above the feet, metres: passes under a structure whose underside is higher. */
   height: 1.8,
   gravity: 9.81,
+  jumpSpeed: 3.45,
   /** Steepest ground the walker walks up or down in control, rise per metre. */
   maxGrade: 1,
   /** How far ahead the walker looks for a bank too steep to climb, metres. */
@@ -75,16 +76,30 @@ export function makeFoot(x: number, y: number, z: number, heading: number): Foot
   return { x, y, z, heading: wrapAngle(heading), speed: 0, sprint: false, vy: 0, grounded: true, dodge: null };
 }
 
+/** A grounded pedestrian may jump once and carries the current stride through the arc. */
+export function jumpFoot(f: FootState): FootState {
+  return f.grounded ? { ...f, grounded: false, vy: FOOT.jumpSpeed, dodge: null } : f;
+}
+
 /** The walker's band for building checks: feet plus the step onto a roof, to the top of the head. */
 function bandAt(y: number): Band {
   return { bottom: y + ROOF_STEP_M, top: y + FOOT.height };
 }
 
+/** Optional authored support such as a sloping gangway or floating boarding platform. */
+export type FootSupport = (x: number, z: number, referenceY: number) => number | null;
+
+function footHeight(world: World, x: number, z: number, feet: number, support?: FootSupport): number {
+  const terrain = surfaceHeight(world, x, z, feet);
+  const deck = support?.(x, z, feet);
+  return deck != null && deck <= feet + ROOF_STEP_M ? Math.max(terrain, deck) : terrain;
+}
+
 /** Is the ground within FOOT.gradeReach of (x, z) along (dx, dz) (a unit vector) too steep to walk up from feet height y? */
-function tooSteep(world: World, x: number, z: number, y: number, dx: number, dz: number): boolean {
+function tooSteep(world: World, x: number, z: number, y: number, dx: number, dz: number, support?: FootSupport): boolean {
   const r = FOOT.gradeReach;
   // (A hair of tolerance: exactly 1:1 is climbable whatever the rounding.)
-  return surfaceHeight(world, x + dx * r, z + dz * r, y) - y > FOOT.maxGrade * r + 1e-9;
+  return footHeight(world, x + dx * r, z + dz * r, y, support) - y > FOOT.maxGrade * r + 1e-9;
 }
 
 /**
@@ -146,6 +161,7 @@ export function stepFoot(
   input: Readonly<SimInput>,
   boxes: ReadonlyArray<Readonly<Box>>,
   circles: readonly Circle[],
+  support?: FootSupport,
 ): FootState {
   const band = bandAt(f.y);
   if (!f.grounded) {
@@ -163,10 +179,11 @@ export function stepFoot(
     );
     const vyB = f.vy - FOOT.gravity * DT;
     const yB = f.y + vyB * DT;
-    const s1 = surfaceHeight(world, res.x, res.z, f.y);
+    const s1 = footHeight(world, res.x, res.z, f.y, support);
     // What it achieved along the heading, never more than it had: a push is not a stride.
     const speed = clamp(((res.x - f.x) * fx + (res.z - f.z) * fz) / DT, f.speed < 0 ? f.speed : 0, f.speed > 0 ? f.speed : 0);
-    if (yB <= s1) return { x: res.x, y: s1, z: res.z, heading: f.heading, speed, sprint: f.sprint, vy: 0, grounded: true, dodge: null };
+    // Authored decks let a jumping walker rise through support before descending onto it.
+    if (yB <= s1 && (!support || vyB <= 0)) return { x: res.x, y: s1, z: res.z, heading: f.heading, speed, sprint: f.sprint, vy: 0, grounded: true, dodge: null };
     return { x: res.x, y: yB, z: res.z, heading: f.heading, speed, sprint: f.sprint, vy: vyB, grounded: false, dodge: null };
   }
 
@@ -177,8 +194,8 @@ export function stepFoot(
 
   let target = input.throttle > 0 ? input.throttle * (sprint ? FOOT.sprint : FOOT.walk) : input.throttle * FOOT.back;
   if (target !== 0) {
-    const ahead = surfaceHeight(world, f.x + fx * 0.5, f.z + fz * 0.5, f.y);
-    const behind = surfaceHeight(world, f.x - fx * 0.5, f.z - fz * 0.5, f.y);
+    const ahead = footHeight(world, f.x + fx * 0.5, f.z + fz * 0.5, f.y, support);
+    const behind = footHeight(world, f.x - fx * 0.5, f.z - fz * 0.5, f.y, support);
     const rise = ((ahead - behind) / 1.0) * (target > 0 ? 1 : -1);
     if (rise > 0) target /= 1 + FOOT.uphill * rise;
   }
@@ -189,11 +206,11 @@ export function stepFoot(
   let dx = fx * speed0 * DT;
   let dz = fz * speed0 * DT;
   const len = Math.sqrt(dx * dx + dz * dz);
-  if (len > 0 && tooSteep(world, f.x, f.z, f.y, dx / len, dz / len)) {
+  if (len > 0 && tooSteep(world, f.x, f.z, f.y, dx / len, dz / len, support)) {
     // Drop the uphill part of the step (the surface gradient's direction).
     const e = 0.5;
-    const gx = surfaceHeight(world, f.x + e, f.z, f.y) - surfaceHeight(world, f.x - e, f.z, f.y);
-    const gz = surfaceHeight(world, f.x, f.z + e, f.y) - surfaceHeight(world, f.x, f.z - e, f.y);
+    const gx = footHeight(world, f.x + e, f.z, f.y, support) - footHeight(world, f.x - e, f.z, f.y, support);
+    const gz = footHeight(world, f.x, f.z + e, f.y, support) - footHeight(world, f.x, f.z - e, f.y, support);
     const g = Math.sqrt(gx * gx + gz * gz);
     const up = g > 0 ? (dx * gx + dz * gz) / g : 0;
     if (up > 0) {
@@ -201,7 +218,7 @@ export function stepFoot(
       dz -= (up * gz) / g;
     }
     const l2 = Math.sqrt(dx * dx + dz * dz);
-    if (l2 <= 1e-9 || tooSteep(world, f.x, f.z, f.y, dx / l2, dz / l2)) {
+    if (l2 <= 1e-9 || tooSteep(world, f.x, f.z, f.y, dx / l2, dz / l2, support)) {
       dx = 0;
       dz = 0;
     }
@@ -214,9 +231,9 @@ export function stepFoot(
   const mx = res.x - f.x;
   const mz = res.z - f.z;
   const moved = Math.sqrt(mx * mx + mz * mz);
-  const s1 = surfaceHeight(world, res.x, res.z, f.y);
+  const s1 = footHeight(world, res.x, res.z, f.y, support);
   if (s1 < f.y - (FOOT.maxGrade * moved + FOOT.dropTolerance)) {
-    // Walked off a drop: start falling from here (never upward: there is no jump).
+    // Walked off a drop: start falling from here.
     const vy0 = f.vy < 0 ? f.vy : 0;
     const vyB = vy0 - FOOT.gravity * DT;
     const yB = f.y + vyB * DT;
@@ -255,13 +272,20 @@ export function closestOnCar(c: Readonly<Pick<CarState, "x" | "z" | "heading">>,
 /**
  * Can a walker at (x, z) get into the car? Within FOOT.enterRange of its body, with a clear
  * line (no building in between) to the nearest point of the body or to its centre: nobody
- * gets in through a wall.
+ * gets in through a wall. Supplying feetY selects height-aware boarding for waterfront decks.
  */
-export function canEnterCar(world: World, c: Readonly<Pick<CarState, "x" | "z" | "heading">>, x: number, z: number): boolean {
+export function canEnterCar(world: World, c: Readonly<Pick<CarState, "x" | "z" | "heading"> & Partial<Pick<CarState, "y">>>, x: number, z: number, feetY?: number): boolean {
   if (distanceToCar(c, x, z) > FOOT.enterRange) return false;
   const p = closestOnCar(c, x, z);
   if (segmentCrossesWall(world.walls, x, z, c.x, c.z)) return false;
-  return !segmentBlocked(world, x, z, p.x, p.z) || !segmentBlocked(world, x, z, c.x, c.z);
+  // The shared simulation uses footprint-only entry for replay compatibility.
+  // A waterfront walker supplies its elevation to distinguish stacked levels.
+  const band = feetY === undefined ? undefined : bandAt(feetY);
+  if (feetY !== undefined) {
+    const carY = c.y ?? meshGroundHeight(world, c.x, c.z);
+    if (Math.abs(carY - feetY) > FOOT.height * .65) return false;
+  }
+  return !segmentBlocked(world, x, z, p.x, p.z, band) || !segmentBlocked(world, x, z, c.x, c.z, band);
 }
 
 /**
@@ -279,6 +303,7 @@ export function exitSpot(
   boxes: ReadonlyArray<Readonly<Box>>,
   circles: readonly Circle[],
   avoid: ((x: number, z: number) => boolean) | null = null,
+  support?: FootSupport,
 ): FootState | null {
   const fx = dsin(c.heading);
   const fz = -dcos(c.heading);
@@ -293,13 +318,17 @@ export function exitSpot(
     [c.x + fx * end, c.z + fz * end],
   ];
   for (const [x, z] of spots) {
-    if (circleBlocked(world, x, z, FOOT.radius)) continue;
-    if (segmentBlocked(world, c.x, c.z, x, z)) continue;
+    const height = footHeight(world, x, z, c.y, support);
+    if (support && Math.abs(c.y - height) > FOOT.height * .65) continue;
+    // Shared replay worlds use the full building footprint. The waterfront supplies its walkable decks.
+    const band = support ? bandAt(height) : undefined;
+    if (band ? circleBlockedBand(world, x, z, FOOT.radius, band.bottom, band.top) : circleBlocked(world, x, z, FOOT.radius)) continue;
+    if (segmentBlocked(world, c.x, c.z, x, z, band)) continue;
     if (segmentCrossesWall(world.walls, c.x, c.z, x, z)) continue;
-    const res = resolveCircleAll(world, x, z, FOOT.radius, boxes, circles);
+    const res = resolveCircleAll(world, x, z, FOOT.radius, boxes, circles, x, z, band);
     if (res.hit) continue;
     if (avoid && avoid(x, z)) continue;
-    return makeFoot(x, surfaceHeight(world, x, z, c.y), z, c.heading);
+    return makeFoot(x, height, z, c.heading);
   }
   return null;
 }

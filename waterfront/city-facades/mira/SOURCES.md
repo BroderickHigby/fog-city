@@ -1,0 +1,10 @@
+# MIRA and Saint Frank Coffee
+
+The Folsom Street entrance is at 120 Folsom, between Spear and Main. The parcel in the older city game contains two low buildings. This model replaces their hulls and driving collision with the tower and adjoining podium. Its exterior, café furnishings and lettering are original geometry and graphics.
+
+| Feature | Evidence and interpretation |
+| --- | --- |
+| Tenant and door | The [operator](https://www.saintfrankcoffee.com/pages/our-locations) identifies the branch. The [café architect’s photographs by Mariko Reed](https://www.dbarchitect.com/projects/saint-frank-mira) show the double door, transom lettering, dark window frames, wide white piers, chairs and round service counter. The [mapped point](https://www.openstreetmap.org/node/13584065063) and street registry locate the tenant. The precise door station and width are estimates. |
+| Mass and cladding | [Studio Gang’s project](https://studiogang.com/projects/mira/) gives the tower height as 400 ft. Its street and oblique photographs show folded white projecting bays, strips of glass and recessed balconies. The [architect’s project description](https://www.archdaily.com/944836/mira-tower-studio-gang) describes the curtain wall’s eleven-story repeat. This model approximates bay folds and the podium roof height. |
+| Parcel and floors | © OpenStreetMap contributors, [tower](https://www.openstreetmap.org/way/693630796), [ten-story wing](https://www.openstreetmap.org/way/693630795) and [attribution](https://www.openstreetmap.org/copyright). The [city finance report](https://www.sf.gov/sites/default/files/2022-12/CASanFrancisco07a-FIN.pdf) identifies the 39-story tower and adjoining residential podium. |
+| Planting | Five visible crowns in the city’s 2025 8 cm orthophoto match candidate pits in the [Public Works inventory](https://data.sfgov.org/resource/tkzw-k3nq.json?cnn=05651000). The register calls them potential planting sites. Actual foliage was checked in the aerial and in the architect’s photos. Heights and species are visual approximations. |

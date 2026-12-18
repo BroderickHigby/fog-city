@@ -1,0 +1,119 @@
+import { garageEntry } from './progress/entry.js';
+import { startAnalytics } from './analytics.mjs';
+import { DEFAULT_START, WATERFRONT_STARTS, pickStart } from './menu-starts/pick.mjs';
+// The neighborhood selector uses the same mapped starting streets as dispatch.
+export function bindStartMenu({ cityStarts, params, sights }) {
+  const area = document.querySelector('#intro-location');
+  const status = document.querySelector('#load-status');
+  const group = (name, entries) => {
+    const list = document.createElement('optgroup');
+    list.label = name;
+    for (const [value, label] of entries) list.append(new Option(label, value));
+    area.append(list);
+  };
+  group('Waterfront', Object.entries(WATERFRONT_STARTS));
+  group('Neighborhoods', Object.entries(cityStarts)
+    .map(([id, [name]]) => [id, name])
+    .sort((a,b) => a[1].localeCompare(b[1])));
+  const sight = params.get('sight');
+  const view = params.get('view');
+  if (sight || params.has('photo') || (view && !Array.from(area.options).some(o => o.value === view))) {
+    area.add(new Option(sights[sight]?.name ?? view?.replaceAll('-', ' ') ?? 'Photo location', 'current'));
+    area.value = 'current';
+  } else area.value = view ?? (pickStart(params)?.opening ? 'ferry' : DEFAULT_START);
+  const initialArea = area.value;
+  // Changing the select with a keyboard or touch never navigates by itself.
+  // If the player chooses a different district, carry the requested play mode to its first frame.
+  function enter(mode, start) {
+    if (area.value === initialArea) {
+      start(mode);
+      return;
+    }
+    const url = new URL(location.href);
+    for (const key of ['sight', 'reviewCamera', 'buildingId', 'photo', 'view', 'fly', 'district', 'lat', 'lon']) url.searchParams.delete(key);
+    if (area.value && area.value !== 'current') url.searchParams.set('view', area.value);
+    url.searchParams.set('enter', mode);
+    location.assign(url);
+  }
+  garageEntry();
+  return {
+    ready: false,
+    enter,
+    status(message) { status.textContent = message; },
+    firstFrame(start) {
+      this.ready = true;
+      document.querySelector('#loading-view').hidden = true;
+      document.body.classList.add('city-ready');
+      status.hidden = true;
+      for (const id of ['drive','tour','fly-start']) document.getElementById(id).disabled = false;
+      // Make the race focusable in the same frame that removes the early button.
+      document.getElementById('sticky-intro-race')?.removeAttribute('disabled');
+      startAnalytics();
+      const mode = params.get('enter');
+      if (['driver', 'tour', 'flight'].includes(mode)) {
+        const url = new URL(location.href);
+        url.searchParams.delete('enter');
+        history.replaceState(history.state, '', url);
+        start(mode);
+      }
+    },
+  };
+}
+
+// Keep the entry guide and pause menu on the same bindings. Each row names one action.
+export function fillControlGuide(container, raceTune) {
+  if (container.dataset.tune === String(raceTune)) return;
+  container.dataset.tune = String(raceTune);
+  const sections = {
+    Driving: [
+      ['Accelerate','W / ↑'], ['Steer left','A / ←'], ['Steer right','D / →'],
+      ['Brake, then reverse',raceTune ? 'S / ↓' : 'Hold S / ↓'], ['Boost','Shift'],
+      ['Drift','Space + steer'], ['Sound horn','H'], ['Return to route','R'],
+    ],
+    'Fares & races': [
+      ['Find a fare','E'], ['Start a race','T'], ['Challenge Dax','H twice'],
+    ],
+    'On foot': [
+      ['Exit a parked taxi','F / tap S'], ['Walk','W A S D / arrows'], ['Run','Shift'],
+      ['Jump or vault','Space / J'], ['Grab or release','G'], ['Return to taxi or take rival car','F'],
+      ['Drive a nearby car','E'],
+    ],
+    'Camera & sound': [
+      ['Look around','Drag'], ['Look back','Hold Q'], ['Change camera','C'],
+      ['Bay FM','B'], ['Weather','V'], ['Sound','M'], ['Menu','Esc'],
+    ],
+    Controller: [
+      ['Steer','Left stick'], ['Gas','RT'], ['Brake, then reverse','LT'], [raceTune ? 'Drift' : 'Brake','RB'],
+      ['Boost',raceTune ? 'LB / R3' : 'R3'], ['Sound horn','A'], ['Get out','B'], ['Find a fare','X'],
+      ['Return to route','D-pad ↑'], ['Start a race','View'],
+    ],
+    'Controller menu': [
+      ['Open menu','Start'], ['Move focus','D-pad'], ['Choose','A'], ['Close','B'],
+    ],
+  };
+  const guide = document.createDocumentFragment();
+  const modifiers = new Set(['/', '+', 'Hold', 'tap', 'twice', 'steer', 'arrows']);
+  for (const [title, bindings] of Object.entries(sections)) {
+    const section = document.createElement('section');
+    const heading = document.createElement('h3');
+    heading.textContent = title;
+    const list = document.createElement('dl');
+    list.className = 'binding-list';
+    for (const [action, binding] of bindings) {
+      const row = document.createElement('div');
+      const label = document.createElement('dt');
+      label.textContent = action;
+      const keys = document.createElement('dd');
+      for (const token of binding.split(' ')) {
+        const cap = document.createElement(modifiers.has(token) ? 'span' : 'kbd');
+        cap.textContent = token;
+        keys.append(cap, ' ');
+      }
+      row.append(label, keys);
+      list.append(row);
+    }
+    section.append(heading, list);
+    guide.append(section);
+  }
+  container.replaceChildren(guide);
+}

@@ -1,0 +1,249 @@
+[
+  {
+    "id": "y-combinator",
+    "name": "Y Combinator",
+    "area": "Pier 70",
+    "address": "560 20th St",
+    "source": "https://www.ycombinator.com/software",
+    "building": "201006.0002646",
+    "shop": null,
+    "center": [
+      674.145,
+      6.86,
+      3859.25
+    ],
+    "normal": [
+      0.07,
+      1.0
+    ],
+    "width": 6,
+    "colors": [
+      "#e95717",
+      "#fff9ec"
+    ],
+    "streetEdge": "c1024000",
+    "station": 37.2,
+    "eye": [
+      675.2,
+      6.88,
+      3879.05
+    ],
+    "landmark": "union-iron-works",
+    "target": [
+      674.145,
+      10.23,
+      3859.25
+    ],
+    "fov": 74
+  },
+  {
+    "id": "rh-san-francisco",
+    "name": "RH San Francisco",
+    "area": "Pier 70",
+    "address": "590 20th St",
+    "source": "https://rh.com/us/en/store-locations/161.jsp",
+    "building": "201006.0001084",
+    "shop": "sf-856ddf0103f0",
+    "center": [
+      555.27,
+      11.42,
+      3862.28
+    ],
+    "normal": [
+      -0.66,
+      0.75
+    ],
+    "width": 6,
+    "colors": [
+      "#423c36",
+      "#eee5cf"
+    ],
+    "streetEdge": "c1025000",
+    "station": 68.23,
+    "eye": [
+      547.75,
+      11.96,
+      3871.65
+    ]
+  },
+  {
+    "id": "corgi-cafe",
+    "name": "Corgi Cafe",
+    "area": "Financial District",
+    "address": "9 Claude Ln",
+    "source": "https://www.corgicafe.com/",
+    "building": "201006.0001782",
+    "shop": "sf-c8e1d689876a",
+    "center": [
+      -933.7,
+      20.04,
+      604.37
+    ],
+    "normal": [
+      0.99,
+      -0.16
+    ],
+    "width": 3.2,
+    "colors": [
+      "#ee6a21",
+      "#251f19"
+    ],
+    "streetEdge": "c12320000",
+    "station": 3.3,
+    "eye": [
+      -929.36,
+      18.91,
+      603.06
+    ]
+  },
+  {
+    "id": "capital-one-cafe",
+    "name": "Capital One Café",
+    "area": "Union Square",
+    "address": "101 Post St",
+    "source": "https://www.capitalone.com/local/sanfrancisco-unionsquare/",
+    "building": "201006.0008734",
+    "shop": null,
+    "center": [
+      -898.45,
+      19.16,
+      745.11
+    ],
+    "normal": [
+      -0.16,
+      -0.99
+    ],
+    "width": 6,
+    "colors": [
+      "#123955",
+      "#ffffff"
+    ],
+    "streetEdge": "c10625000",
+    "station": 38.17,
+    "eye": [
+      -900.97,
+      18.12,
+      733.37
+    ]
+  },
+  {
+    "id": "heath-ceramics",
+    "name": "Heath Ceramics",
+    "area": "Mission",
+    "address": "2900 18th St",
+    "source": "https://www.heathceramics.com/pages/locations",
+    "building": "201006.0000474",
+    "shop": null,
+    "center": [
+      -1574.54,
+      12.87,
+      3744.4
+    ],
+    "normal": [
+      0.07,
+      1.0
+    ],
+    "width": 6,
+    "colors": [
+      "#59675e",
+      "#f7f4e0"
+    ],
+    "streetEdge": "c870000",
+    "station": 42.25,
+    "eye": [
+      -1573.06,
+      11.88,
+      3756.33
+    ]
+  },
+  {
+    "id": "dandelion-chocolate",
+    "name": "Dandelion Chocolate",
+    "area": "Mission",
+    "address": "740 Valencia St",
+    "source": "https://www.dandelionchocolate.com/pages/visit-us",
+    "building": "201006.0004518",
+    "shop": "sf-9bdc9cc84153",
+    "center": [
+      -2462.1,
+      17.4,
+      3835.31
+    ],
+    "normal": [
+      1.0,
+      -0.08
+    ],
+    "width": 6,
+    "colors": [
+      "#492f28",
+      "#fff0c2"
+    ],
+    "streetEdge": "c13064000",
+    "station": 80.67,
+    "eye": [
+      -2451.8,
+      16.53,
+      3826.4
+    ]
+  },
+  {
+    "id": "bi-rite-market",
+    "name": "Bi-Rite Market",
+    "area": "Mission",
+    "address": "3639 18th St",
+    "source": "https://biritemarket.com/locations/",
+    "building": "201006.0017417",
+    "shop": "sf-8fd52049e101",
+    "center": [
+      -2730.73,
+      18.24,
+      3781.36
+    ],
+    "normal": [
+      -0.06,
+      -1.0
+    ],
+    "width": 6,
+    "colors": [
+      "#293d31",
+      "#fef3d5"
+    ],
+    "streetEdge": "c885000",
+    "station": 79.59,
+    "eye": [
+      -2732.09,
+      17.31,
+      3769.42
+    ]
+  },
+  {
+    "id": "green-apple-books",
+    "name": "Green Apple Books",
+    "area": "Inner Richmond",
+    "address": "506 Clement St",
+    "source": "https://greenapplebooks.com/locations-directions-hours",
+    "building": "201006.0017125",
+    "shop": "sf-6fe3de978e70",
+    "center": [
+      -6253.03,
+      61.64,
+      1382.47
+    ],
+    "normal": [
+      0.06,
+      1.0
+    ],
+    "width": 6,
+    "colors": [
+      "#41734b",
+      "#f7f0d4"
+    ],
+    "streetEdge": "c4155000",
+    "station": 23.17,
+    "eye": [
+      -6251.75,
+      60.52,
+      1394.41
+    ]
+  }
+]

@@ -1,0 +1,5 @@
+[
+  {"id":"shop-front","sight":"pier39-entrance","weather":"clear","pose":[-1473.3,5.65,-1449.9,-1466.8,6.4,-1458.9,67],"regions":{"entrance and upper signs":[0.25,0.34,0.76,0.68]}},
+  {"id":"shop-return","sight":"pier39-entrance","weather":"clear","pose":[-1458.2,5.78,-1445.15,-1467.8,6.05,-1458.2,58],"regions":{"return view of both doorways":[0.22,0.35,0.77,0.71]}},
+  {"id":"shop-night","sight":"pier39-entrance","weather":"night","pose":[-1473.3,5.65,-1449.9,-1466.8,6.4,-1458.9,67],"regions":{"glazed shopfront after dark":[0.25,0.34,0.76,0.68]}}
+]

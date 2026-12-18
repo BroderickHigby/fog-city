@@ -705,7 +705,7 @@
 {"node":"n25308000","x":-2326.04,"z":-65.99,"y":51.1,"kind":"signal","ped":true},
 {"node":"n25315000","x":-2472.13,"z":-49.44,"y":46.16,"kind":"signal","ped":true},
 {"node":"n25316000","x":-2455.8,"z":52.46,"y":52.35,"kind":"signal","ped":true},
-{"node":"n25321000","x":-1142.16,"z":-262.45,"y":21.72,"kind":"signal","ped":true},
+{"node":"n25321000","x":-1142.16,"z":-262.45,"y":21.72,"kind":"signal","ped":true,"separateShortLanes":true},
 {"node":"n25332000","x":-1247.99,"z":-354.83,"y":28.01,"kind":"signal","ped":true},
 {"node":"n25335000","x":-1330.66,"z":-340.89,"y":29.7,"kind":"signal","ped":true},
 {"node":"n25352000","x":-1348.83,"z":-442.84,"y":28.56,"kind":"signal","ped":true},

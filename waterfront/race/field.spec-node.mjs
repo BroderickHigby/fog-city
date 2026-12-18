@@ -1,0 +1,136 @@
+// LC_ALL=C node --test waterfront/race/field.spec-node.mjs
+// The field (drive notes 2026-11-29, "7 or 8 cars that race"): seven rivals with names, cars, colours
+// and styles of their own; the 2 by 4 grid on every course; the standings; the purse; and the balance
+// over 10 seeded races against the race test driver.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { loadRaceCity, runTable, balance } from './field-table.mjs';
+import { runFieldRace } from './field-race.mjs';
+import { seedOf } from './rival-driver.mjs';
+import { FIELD, GRID, gridSlots, gridOrder, createField, standings, PURSE, purseFor } from './field.mjs';
+import { circleBlocked } from '../../src/sim/world.ts';
+import { carCircles } from '../../src/sim/car.ts';
+import { streetVehicles, sportsVehicles } from '../street-vehicles.mjs';
+
+const city = await loadRaceCity();
+
+test('seven rivals, each with a name, a car the game has, a colour and a style of his or her own', () => {
+  assert.equal(FIELD.length, 7);
+  assert.equal(FIELD[0].id, 'dax');
+  const models = new Set([...streetVehicles.map((m) => m.id), ...sportsVehicles.map((m) => m.id), 'taxi-sedan']);
+  for (const f of FIELD) {
+    assert.ok(f.name && f.style && f.tune, f.id);
+    assert.ok(models.has(f.model), f.id + ': ' + f.model);
+    assert.match(f.paint, /^#[0-9a-f]{6}$/);
+  }
+  assert.equal(new Set(FIELD.map((f) => f.paint)).size, 7, 'seven colours');
+  assert.equal(new Set(FIELD.map((f) => f.style)).size, 7, 'seven styles');
+  // (the styles are in the drive: a late braker plans harder braking, a drifter drifts sooner, a hoarder keeps his meter)
+  const by = Object.fromEntries(FIELD.map((f) => [f.id, f.drive]));
+  assert.ok(by.moss.brake > 7.5 && by.juno.driftSpeed < 11 && by.lark.hoard > 0 && by.tobias.defendMove > 1.4 && by.wes.mistakes[1] < 25 && by.priya.mistakes[0] > 25);
+});
+
+test('the grid on every course: 8 slots, 2 by 4 behind the line, no two cars overlap, none in a wall or off the road', () => {
+  for (const c of city.courses) {
+    const slots = gridSlots(c);
+    assert.equal(slots.length, 8, c.id);
+    for (const sl of slots) {
+      assert.ok(sl.s < c.start, c.id + ' behind the line');
+      const half = c.route.street(sl.s).width / 2;
+      assert.ok(Math.abs(sl.offset) + .95 <= half + 1e-6, `${c.id}: slot ${sl.i} off the carriageway (${sl.offset.toFixed(2)} of ${half})`);
+      for (const k of carCircles({ x: sl.x, z: sl.z, heading: sl.heading })) assert.equal(circleBlocked(city.world, k.x, k.z, k.r), false, `${c.id}: slot ${sl.i} in a wall`);
+    }
+    for (let i = 0; i < slots.length; i++) for (let j = i + 1; j < slots.length; j++) {
+      const a = carCircles(slots[i]), b = carCircles(slots[j]);
+      assert.ok(a.every((p) => b.every((q) => Math.hypot(p.x - q.x, p.z - q.z) >= p.r + q.r + .3)), `${c.id}: slots ${i} and ${j} overlap`);
+    }
+    assert.equal(new Set(slots.map((s) => s.row)).size, GRID.rows);
+  }
+  // the player's slot is in the middle rows, drawn from the seed; the rivals fill the rest
+  const seen = new Set();
+  for (let seed = 1; seed < 60; seed++) {
+    const o = gridOrder(seed);
+    assert.ok(o.player >= 2 && o.player <= 5);
+    assert.equal(new Set([o.player, ...o.rivals]).size, 8);
+    seen.add(o.player);
+  }
+  assert.equal(seen.size, 4, 'every middle slot comes up');
+  const field = createField(city.courses[0], { seed: 7 });
+  assert.equal(field.length, 7);
+  assert.equal(new Set(field.map((f) => f.key)).size, 7);
+});
+
+test('the standings: cars in at the line first by their time, the rest by their counted metre; the purse by position', () => {
+  const keys = standings([{ key: 'a', best: 900, at: null }, { key: 'b', best: 1200, at: 80.5 }, { key: 'c', best: 1250, at: 79.2 }, { key: 'd', best: 1100, at: null }]);
+  assert.deepEqual(keys, ['c', 'b', 'd', 'a']);
+  assert.deepEqual(PURSE, [50000, 25000, 10000, 5000, 0, 0, 0, 0]);
+  assert.equal(purseFor(1), 50000); assert.equal(purseFor(4), 5000); assert.equal(purseFor(8), 0); assert.equal(purseFor(9), 0);
+});
+
+test('the opening field protects the F line while the standard north race keeps its passing rules', () => {
+  for (const id of ['opening', 'north']) {
+    const field = createField(city.courses.find((c) => c.id === id));
+    for (const { d } of field) assert.equal(d.avoidRailMedian, id === 'opening', id);
+  }
+});
+
+test('10 seeded races against the race test driver: he averages 2nd to 6th, wins 1 to 4, and at least five rivals beat him', async () => {
+  const rows = await runTable({ count: 10, from: 1, course: 'north', workers: 5 });
+  const b = balance(rows);
+  const table = rows.map((r) => `${r.race} slot ${r.playerSlot}: ${r.order.map((o) => o.name.split(' ')[0] + (o.behind ? '+' + o.behind.toFixed(1) : '')).join(', ')}`).join('\n');
+  assert.ok(b.mean >= 2 && b.mean <= 6, 'mean ' + b.mean + '\n' + table);
+  assert.ok(b.wins >= 1 && b.wins <= 4, 'wins ' + b.wins + '\n' + table);
+  assert.ok(Object.keys(b.beat).length >= 5, table);
+  // every car reaches the line in every race
+  assert.ok(rows.every((r) => r.order.every((o) => o.at !== null)), table);
+  // Each driver must at least threaten the NOS taxi, including the slower finishers.
+  for (const f of FIELD) {
+    const close = rows.some((r) => r.order.find((o) => o.key === 'race:' + f.id).at <= r.order[r.player - 1].at + 4);
+    assert.ok(close, f.name + ' never came within four seconds\n' + table);
+  }
+});
+
+test('all seven rivals beat the same race driver if he drifts but leaves his NOS unused', () => {
+  const course = city.courses.find((c) => c.id === 'north');
+  const row = runFieldRace({ world: city.world, ground: city.ground, course, cells: city.cellsOf.get(course.id), seed: seedOf('field:1'), boost: false });
+  assert.equal(row.player, FIELD.length + 1, JSON.stringify(row.order));
+  assert.ok(row.order.every((o) => o.at !== null), JSON.stringify(row.order));
+});
+
+test('every rival is seen at the wheel: a tiered car with a cabin seats its driver, one without has dark glass', async () => {
+  const { TIERED, FIELD_CABINS, DARK_GLASS } = await import('./field-game.js');
+  for (const e of FIELD) {
+    // (Dax's spider and the taxi are drawn by their ride views, which seat their own drivers)
+    if (e.id === 'dax' || !TIERED.has(e.model)) continue;
+    const cabin = FIELD_CABINS[e.model];
+    assert.ok(cabin && cabin.driverOffset.length === 3, e.name + ' in a ' + e.model + ' has a seat');
+    // (the seat stays inside the car: within 0.3 m of the taxi's own seat height, and the cockpit's depth)
+    assert.ok(Math.abs(cabin.driverOffset[1]) <= .3 && Math.abs(cabin.driverOffset[2]) <= .8);
+  }
+  assert.ok(DARK_GLASS.opacity > .85, 'an empty cabin does not show through its glass');
+  assert.equal(FIELD_CABINS['cargo-van'], undefined, 'the van, with no seat for the body, gets the dark glass');
+});
+
+// First-race polish (owner, 2026-12-03: "get the other cars to render properly"): a rival a few lengths ahead
+// was the mid model from 12 m and the far one, a plain shape with no shadow, from 40 m.
+test('rivals are drawn as the full model on the grid and for the cars the player races against', async () => {
+  const { FIELD_VIEW, fieldTier } = await import('./field-game.js');
+  const { loadRaceCity } = await import('./field-table.mjs');
+  const city = await loadRaceCity();
+  assert.equal(fieldTier(0), 'near'); assert.equal(fieldTier(FIELD_VIEW.nearTier - .01), 'near');
+  assert.equal(fieldTier(FIELD_VIEW.nearTier), 'mid'); assert.equal(fieldTier(FIELD_VIEW.midTier - .01), 'mid');
+  assert.equal(fieldTier(FIELD_VIEW.midTier), 'far'); assert.equal(fieldTier(1e6), 'far');
+  // six car lengths (a car is about 4.6 m) is still the full model; the far one starts past 100 m
+  assert.ok(FIELD_VIEW.nearTier >= 6 * 4.6, 'full model to ' + FIELD_VIEW.nearTier + ' m');
+  assert.ok(FIELD_VIEW.midTier >= 100, 'mid model to ' + FIELD_VIEW.midTier + ' m');
+  assert.ok(FIELD_VIEW.nearTier < FIELD_VIEW.midTier && FIELD_VIEW.midTier < FIELD_VIEW.hide);
+  // on every course's grid, from the chase camera 8 m behind and 3 m over the player's place, all eight cars are the full model
+  for (const course of city.courses) {
+    const slots = gridSlots(course), me = slots[3];
+    const cam = { x: me.x - Math.sin(me.heading) * 8, z: me.z + Math.cos(me.heading) * 8, y: 3 };
+    for (const [i, g] of slots.entries()) {
+      const d = Math.hypot(g.x - cam.x, g.z - cam.z, cam.y);
+      assert.equal(fieldTier(d), 'near', `${course.id}: grid place ${i} at ${d.toFixed(1)} m`);
+    }
+  }
+});

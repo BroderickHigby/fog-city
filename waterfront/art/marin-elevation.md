@@ -1,0 +1,7 @@
+# Marin Headlands elevation
+
+The distant terrain uses one north-up raster from the USGS 3D Elevation Program. Its roughly 51 m samples cover the Marin Headlands, Mount Tamalpais and the Tiburon Peninsula. Local x/z positions come from the city's WGS84 projection. Curvature, weather and viewing distance are applied by the existing atmospheric terrain shader.
+
+The [3DEP export](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage?bbox=-122.6300%2C37.8030%2C-122.4480%2C37.9580&bboxSR=4326&imageSR=4326&size=313%2C337&adjustAspectRatio=false&format=tiff&pixelType=F32&noData=-9999&interpolation=RSP_BilinearInterpolation&f=image) was retrieved November 26, 2026. The SHA-256 of the public-domain source TIFF is `c2aa18f9be87bf848c9219c525f4ae868777e2ec1b3af388bdb64d3221972b23`.
+
+The raster samples lie half a cell inside the stated bounds. South of a line drawn through open water between the two shores, the raster is masked to −4 m, which lets the detailed San Francisco tiles represent the south shore. The clip latitude is 37.811° west of −122.51°, rises linearly to 37.820° at −122.48°, then stays at 37.820° to the eastern edge. Source values below 2.5 m are treated as water. The remaining elevations are reduced by 1.5 m to align the coastline with the game's water plane and quantized to metres. The packed payload stores signed differences from the previous sample, resetting the previous value to zero each row. The signed deltas use zigzag encoding, unsigned varints, then Base64.

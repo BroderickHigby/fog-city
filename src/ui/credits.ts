@@ -42,13 +42,26 @@ export const CREDITS: readonly CreditGroup[] = [
     entries: [{ what: "Blaster, splash, rust, melt, horns and jingle", who: "Fog City (synthesised, assets/audio/generate.py)", licence: "Original work" }],
   },
   {
+    // Recorded engine loops (public/audio/engine/, assets/imports/engine-samples/): CC0 needs no
+    // credit; it is given anyway. No make or model is named in the game.
+    title: "Engine recordings",
+    entries: [
+      { what: "Inline-four engine on a dynamometer (the taxi's engine)", who: "Chippy569 (Freesound)", licence: "CC0 1.0", url: "https://freesound.org/people/Chippy569/packs/9658/" },
+      { what: "Flat-plane V8 engine, standing (the sports cars' engine)", who: "PritzProductions (Freesound)", licence: "CC0 1.0", url: "https://freesound.org/people/PritzProductions/sounds/241083/" },
+    ],
+  },
+  {
     title: "Models, icons and textures",
     entries: [
       { what: "Player character (Male_Adult_01)", who: "Microsoft Rocketbox avatar library, © 2020 Microsoft", licence: "MIT", url: "https://github.com/microsoft/Microsoft-Rocketbox" },
       { what: "Control icons", who: "Lucide Icons and Contributors", licence: "ISC", url: "https://lucide.dev" },
       { what: "Loading screen art and the Fog City 5.5 mark", who: "Fog City (art generated with Figma AI, gpt-image-2.5)", licence: "Original work" },
       { what: "Asphalt scan (asphalt_02)", who: "Rob Tuytel, Poly Haven", licence: "CC0 1.0", url: "https://polyhaven.com/a/asphalt_02" },
-      { what: "Concrete pavement scan", who: "Charlotte Baglioni, Poly Haven", licence: "CC0 1.0", url: "https://polyhaven.com/a/concrete_pavement" },
+      { what: "Sidewalk concrete scan (Concrete048)", who: "ambientCG", licence: "CC0 1.0", url: "https://ambientcg.com/a/Concrete048" },
+      { what: "Herringbone brick paver scan (herringbone_brick_03)", who: "Charlotte Baglioni, Poly Haven", licence: "CC0 1.0", url: "https://polyhaven.com/a/herringbone_brick_03" },
+      { what: "Granite sett scan (cobblestone_floor_08)", who: "Rob Tuytel, Poly Haven", licence: "CC0 1.0", url: "https://polyhaven.com/a/cobblestone_floor_08" },
+      { what: "Lawn scan (Grass004)", who: "ambientCG", licence: "CC0 1.0", url: "https://ambientcg.com/a/Grass004" },
+      { what: "Beach sand scan (Ground054)", who: "ambientCG", licence: "CC0 1.0", url: "https://ambientcg.com/a/Ground054" },
       { what: "Rendering reference (Slop New York)", who: "Mr.doob", licence: "MIT", url: "https://github.com/mrdoob/slop-newyork" },
     ],
   },

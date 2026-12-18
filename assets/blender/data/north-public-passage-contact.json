@@ -1,0 +1,37 @@
+{
+  "street": {
+    "startX": 65.987,
+    "endX": 74.651,
+    "clearLeftX": 67.319,
+    "clearRightX": 73.319,
+    "pierDepth": 0.88,
+    "lintelHeight": 5.35,
+    "soffitHeight": 5.84
+  },
+  "foyer": {
+    "depth": 7.88,
+    "southWallFromDepth": 3.45,
+    "boundaryThickness": 0.10
+  },
+  "throat": {
+    "leftX": 68.795,
+    "rightX": 71.843,
+    "entryDepth": 7.88,
+    "endDepth": 16.60,
+    "ceilingHeight": 4.12
+  },
+  "nave": {
+    "leftX": 68.795,
+    "rightX": 77.15,
+    "frontDepth": 16.60,
+    "backDepth": 19.60,
+    "ceilingHeight": 5.84
+  },
+  "gotts": {
+    "archRadius": 1.5,
+    "springHeight": 3.68,
+    "pierDepth": 0.82,
+    "glassDepth": 0.82
+  },
+  "floorFinish": 0.024
+}

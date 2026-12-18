@@ -38,6 +38,8 @@ export interface Heightfield {
   heights: number[];
   /** Water mask per sample (1 = open water, height 0), when the source has one. Only the wall build reads it (boundary.ts). */
   water?: number[];
+  /** Resolve surveyed shoreline detail lost between lattice samples. Null keeps the native field. */
+  surveyedWater?: (x: number, z: number) => boolean | null;
 }
 
 export interface TileCollider {
@@ -47,6 +49,8 @@ export interface TileCollider {
 }
 
 export interface World {
+  /** Optional authored walkable ground replacing an excavated heightfield beneath a visible site. */
+  walkableGround?: (x: number, z: number) => number | undefined;
   /** Shared deterministic approach phases for authored signalized intersections. */
   signals?: TrafficSignalControls;
   /** Immutable legal-parking rules; absence never grants parking permission. */
@@ -203,6 +207,8 @@ export function groundWater(world: World, x: number, z: number): boolean {
       }
     }
   }
+  const surveyed = g?.surveyedWater?.(x, z);
+  if (surveyed != null) return surveyed;
   if (!g || !g.water) return false;
   const i = Math.min(g.nx - 1, Math.max(0, Math.floor((x - g.x0) / g.cellSizeM + 0.5)));
   const k = Math.min(g.nz - 1, Math.max(0, Math.floor((z - g.z0) / g.cellSizeM + 0.5)));
@@ -332,7 +338,7 @@ function fieldAt(world: World, x: number, z: number): Heightfield | null {
  */
 export function groundHeight(world: World, x: number, z: number): number {
   const g = fieldAt(world, x, z);
-  return g ? bilinearOnField(g, x, z) : 0;
+  return g && g.surveyedWater?.(x, z) !== true ? bilinearOnField(g, x, z) : 0;
 }
 
 /**
@@ -343,7 +349,7 @@ export function groundHeight(world: World, x: number, z: number): number {
  */
 export function meshGroundHeight(world: World, x: number, z: number): number {
   const g = fieldAt(world, x, z);
-  return g ? heightOnField(g, x, z) : 0;
+  return g && g.surveyedWater?.(x, z) !== true ? heightOnField(g, x, z) : 0;
 }
 
 /**
@@ -396,7 +402,7 @@ export function meshGroundRange(world: World, minX: number, minZ: number, maxX: 
  * stands on it, and walks or drives off its edge rather than sinking into the building.
  */
 export function surfaceHeight(world: World, x: number, z: number, feet: number): number {
-  let h = meshGroundHeight(world, x, z);
+  let h = world.walkableGround?.(x,z) ?? meshGroundHeight(world, x, z);
   const lim = feet + ROOF_STEP_M;
   if (lim <= h) return h;
   const key = cellKey(Math.floor(x / CELL), Math.floor(z / CELL));
@@ -627,7 +633,7 @@ function segmentsMeet(ax: number, az: number, bx: number, bz: number, cx: number
  * Height is ignored, as in circleBlocked (for line of sight between bodies on the ground),
  * except that a structure whose underside clears both ends' ground by UNDER_CLEARANCE_M is seen under.
  */
-export function segmentBlocked(world: World, ax: number, az: number, bx: number, bz: number): boolean {
+export function segmentBlocked(world: World, ax: number, az: number, bx: number, bz: number, band?: {bottom: number; top: number}): boolean {
   const minX = ax < bx ? ax : bx;
   const maxX = ax > bx ? ax : bx;
   const minZ = az < bz ? az : bz;
@@ -642,8 +648,8 @@ export function segmentBlocked(world: World, ax: number, az: number, bx: number,
         const k = i * 4;
         if (maxX < bb[k]! || minX > bb[k + 2]! || maxZ < bb[k + 1]! || minZ > bb[k + 3]!) continue;
         const b = list[i]!;
-        if (b.topY <= b.baseY) continue;
-        if (b.underY !== undefined && b.underY - Math.max(meshGroundHeight(world, ax, az), meshGroundHeight(world, bx, bz)) >= UNDER_CLEARANCE_M) continue;
+        if (b.topY <= b.baseY || (band && !blocksBand(b, band.bottom, band.top))) continue;
+        if (!band && b.underY !== undefined && b.underY - Math.max(meshGroundHeight(world, ax, az), meshGroundHeight(world, bx, bz)) >= UNDER_CLEARANCE_M) continue;
         if (pointInPolygon(ax, az, b.footprint) || pointInPolygon(bx, bz, b.footprint)) return true;
         const poly = b.footprint;
         for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {

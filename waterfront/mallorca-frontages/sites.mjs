@@ -1,0 +1,25 @@
+// Street-facing angles are measured clockwise from the city's local +X axis.
+// Parcel references and the streets each angle faces are in REFERENCES.md.
+export const sites = [
+  {id:'201006.0006926', parcel:'0467A046', address:'180 Mallorca Way', type:'oriel', wall:'#e8ddcc', trim:'#e2d5c5', rail:'#bb958c', angle:-136, side:-50, bays:4, floors:3, tiled:true, escapes:true},
+  {id:'201006.0006058', parcel:'0466A001', address:'165 Mallorca Way', type:'deco', wall:'#d6bf9f', trim:'#bb9f86', inset:'#eee0bb', angle:41, side:-42, bays:3, floors:3},
+  {id:'201006.0008750', parcel:'0463A003', address:'201 Mallorca Way', type:'oriel', wall:'#e5d7b8', trim:'#e8dccb', rail:'#acaaa0', base:'#935d47', angle:34, side:138, bays:4, floors:3, escapes:true},
+  {id:'201006.0007624', parcel:'0462A019', address:'90 Alhambra Street', type:'modern', wall:'#beae9a', trim:'#cfbcaa', base:'#896b5b', angle:130, side:-146, floors:3},
+  {id:'201006.0014708', parcel:'0467A045', address:'160 Mallorca Way', type:'oriel', wall:'#c7bec0', trim:'#ded7cc', angle:-123, bays:2, floors:3, escapes:true},
+  {id:'201006.0022423', parcel:'0467A044', address:'154 Mallorca Way', type:'oriel', wall:'#aebac2', trim:'#dddbd3', angle:-112, bays:2, floors:3, escapes:true},
+  {id:'201006.0053802', parcel:'0466A002', address:'145 Mallorca Way', type:'balcony', wall:'#ebdfc9', trim:'#dfceac', angle:80, floors:2, tiled:true},
+  {id:'201006.0070511', parcel:'0462A020', address:'206–208 Mallorca Way', type:'stepped', wall:'#decfb4', trim:'#efe6cf', angle:-146, floors:2},
+  {id:'201006.0056581', parcel:'0462A022', address:'214 Mallorca Way', type:'stepped', wall:'#e3d5ba', trim:'#c9bfa8', angle:-146, floors:2},
+  {id:'201006.0080753', parcel:'0466A047', address:'115 Alhambra Street', type:'shutters', wall:'#eadbc0', trim:'#ddc9a8', angle:-42, floors:2, tiled:true},
+  {id:'201006.0060958', parcel:'0463A004', address:'112 Alhambra Street', type:'arcade', wall:'#e4cfab', trim:'#e8ddc8', angle:138, floors:2, tiled:true},
+  {id:'201006.0023590', parcel:'0467A048', address:'27 Alhambra Street', type:'paired', wall:'#d5bca1', trim:'#e5d1ad', angle:-50, floors:2, tiled:true},
+  {id:'201006.0006216', parcel:'0462A018', address:'2 Alhambra Street', type:'oriel', wall:'#d8cfbd', trim:'#e9dac7', angle:130, bays:2, floors:3},
+  {id:'201006.0042125', parcel:'0466A046', address:'119–121 Alhambra Street', type:'arcade', wall:'#d8b890', trim:'#f1d3a9', angle:-42, floors:2, tiled:true},
+  {id:'201006.0106895', parcel:'0463A005', address:'116 Alhambra Street', type:'gable', wall:'#dfcfb3', trim:'#e6d8c3', angle:138, floors:1, tiled:true},
+  {id:'201006.0062742', parcel:'0467A049', address:'15 Alhambra Street', type:'paired', wall:'#e0cfae', trim:'#d5bd9c', angle:-50, floors:2, tiled:true},
+  {id:'201006.0085239', parcel:'0463A006', address:'120 Alhambra Street', type:'gable', wall:'#e9ddc8', trim:'#ddcfb5', angle:138, floors:1, tiled:true},
+  {id:'201006.0035782', parcel:'0467A043', address:'148–150 Mallorca Way', type:'gabled-balconies', wall:'#e9ddc9', trim:'#d8ccbb', angle:-104, floors:2, tiled:true, curbTree:true},
+  {id:'201006.0054532', parcel:'0467A041', address:'136 Mallorca Way', type:'four-arches', wall:'#e7dabf', trim:'#dfd0b8', angle:-99, floors:2, tiled:true},
+  {id:'201006.0061414', parcel:'0466A003', address:'137–139 Mallorca Way', type:'oriel', wall:'#e2cdb4', trim:'#e2d6c3', angle:80, bays:1, floors:2, tiled:true},
+  {id:'201006.0067786', parcel:'0466A004', address:'131–133 Mallorca Way', type:'oriel', wall:'#e5ddc9', trim:'#eaddc6', angle:80, bays:1, floors:2, tiled:true},
+];

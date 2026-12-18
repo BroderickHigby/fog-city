@@ -15,6 +15,7 @@
     "signs": "street-signs.json",
     "trees": "street-trees.json",
     "storefronts": "storefronts.json",
+    "storefrontNames": "storefront-names.json",
     "grass": "street-grass.json"
   },
   "counts": {

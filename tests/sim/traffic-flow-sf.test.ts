@@ -10,12 +10,27 @@
 //    SHORT_LINK_M, rearHold).
 // Each leg puts the player on the pavement by the street (the game composition, never in the
 // road) and watches every robotaxi within 80 m of that point: none stands still for 45 s (90 s
-// in the queue on a side street into the five-way all-way stop at Marina Blvd and Fillmore), they
+// in the queue on a side street into the five-way junction at Marina Blvd and Fillmore), they
 // drive along the street in every 30 s window, nothing touches anyone, and no robot on foot ever
 // sets out after a vehicle.
+// Since v20 that junction and Retiro Way are signalled (public/tiles/sf/signals.json): a red
+// there lasts 37 s, so a robotaxi lawfully stopped at one, or queued behind it, stands 45 to 57 s
+// with nothing wrong (measured 2026-12-04, seed 606: robotaxi 2203 at the Marina Blvd line, red
+// from t = 73 s to 110 s, across at 130 s; the Fillmore St queue at Retiro Way, 52 s, held short of
+// the 15.7 m link while the Marina Blvd signal at its far end is red). Time held by a signal is
+// therefore not standing in a jam: the count pauses while the sim itself holds the robotaxi for a
+// signal (agents.ts heldBySignal) or it stands in the queue behind one that is, and carries on at
+// green, so a junction that stays blocked still runs it past the limit. The report gives both figures.
+// A third root cause, found with this leg run to 480 s (2026-12-04): a bad Footman in range of
+// the player stood in the middle of the Fillmore crossing to attack; a robotaxi stopped for it on
+// its turn kept the junction, and from t = 255 s every approach queued for good (longest
+// standstill 216 s and growing). Fixed at v28 (src/sim/agents/runtime.ts midCrossing: a robot
+// told to stand part-way over a crossing walks on to the kerb first), pinned by
+// tests/sim/agents/crossing-hold.test.ts; with it the 480 s run drives 179 m or more in every
+// 30 s window.
 import { describe, expect, it } from "vitest";
 import type { CombatWave } from "../../src/sim/combat-contract.ts";
-import { agentsOf, createGameSystems, createInitialState, dodgeExtOf, makeFoot, step, type SimState, type World } from "../../src/sim/index.ts";
+import { agentsOf, createGameSystems, createInitialState, dodgeExtOf, heldBySignal, makeFoot, step, type SimState, type World } from "../../src/sim/index.ts";
 import { agentsRuntimeOf } from "../../src/sim/agents/runtime.ts";
 import { toLocal } from "../../src/geo/project.ts";
 import { loadWorld, worldExists } from "../helpers.ts";
@@ -45,6 +60,28 @@ function onStreet(world: World, street: string, near: { x: number; z: number }):
   return best;
 }
 
+/**
+ * The robotaxis the sim holds for a signal (agents.ts heldBySignal), and those standing in the
+ * queue behind one (same lane, within 12 m of the one ahead), by id.
+ */
+function signalQueue(world: World, s: SimState): Set<number> {
+  const lanes = new Map<string, ReturnType<typeof agentsOf>[number][]>();
+  for (const a of agentsOf(s)) {
+    if (a.kind !== "robotaxi" || a.conn !== null) continue;
+    const key = `${a.edge}|${a.dir}|${a.lane}`;
+    lanes.set(key, [...(lanes.get(key) ?? []), a]);
+  }
+  const held = new Set<number>();
+  for (const lane of lanes.values()) {
+    lane.sort((p, q) => q.s - p.s);
+    for (let i = 0; i < lane.length; i++) {
+      const a = lane[i]!, ahead = lane[i - 1];
+      if (heldBySignal(world, s, a) || (ahead && held.has(ahead.id) && ahead.s - a.s < 12 && Math.abs(ahead.speed) < 0.05)) held.add(a.id);
+    }
+  }
+  return held;
+}
+
 function soak(world: World, leg: Leg): void {
   const systems = createGameSystems({ wave: leg.wave, protectedArea: () => false });
   const at = onStreet(world, leg.street, leg.at);
@@ -53,15 +90,22 @@ function soak(world: World, leg: Leg): void {
   let s: SimState = createInitialState(world, leg.seed, ["p1"], { x: at.x + 400, z: at.z + 400, heading: 0 });
   s = { ...s, players: { p1: { ...s.players.p1!, mode: "foot", foot: makeFoot(pavement.x, s.players.p1!.car.y, pavement.z, 0) } } };
   const still = new Map<number, number>();
+  const stopped = new Map<number, number>();
   const driven: number[] = [];
-  let worst = 0, who = "", metres = 0;
+  let worst = 0, who = "", metres = 0, longest = 0;
   for (let t = 0; t < leg.secs * 60; t++) {
     s = step(world, s, {}, [], systems);
+    const held = signalQueue(world, s);
     for (const a of agentsOf(s)) {
-      if (a.kind !== "robotaxi" || Math.hypot(a.x - at.x, a.z - at.z) > 80) { still.delete(a.id); continue; }
+      if (a.kind !== "robotaxi" || Math.hypot(a.x - at.x, a.z - at.z) > 80) { still.delete(a.id); stopped.delete(a.id); continue; }
       if (streetEdges.has(a.edge)) metres += Math.abs(a.speed) / 60;
       // Road velocity is signed in SIM27; reversing is physical movement.
-      const n = Math.abs(a.speed) < 0.05 ? (still.get(a.id) ?? 0) + 1 : 0;
+      const moving = Math.abs(a.speed) >= 0.05;
+      // Ticks standing still since it last moved: all of them, and those with its signal green (or none).
+      const all = moving ? 0 : (stopped.get(a.id) ?? 0) + 1;
+      stopped.set(a.id, all);
+      longest = Math.max(longest, all);
+      const n = moving ? 0 : (still.get(a.id) ?? 0) + (held.has(a.id) ? 0 : 1);
       still.set(a.id, n);
       if (n > worst) { worst = n; who = `${a.id} at ${a.x.toFixed(1)},${a.z.toFixed(1)} on ${a.edge}`; }
     }
@@ -78,7 +122,7 @@ function soak(world: World, leg: Leg): void {
       }
     }
   }
-  const report = `${leg.street} at ${at.x.toFixed(0)},${at.z.toFixed(0)}: longest standstill ${(worst / 60).toFixed(0)} s (${who}); metres driven per 30 s ${driven.join(", ")}`;
+  const report = `${leg.street} at ${at.x.toFixed(0)},${at.z.toFixed(0)}: longest standstill ${(worst / 60).toFixed(0)} s off a red light (${who}), ${(longest / 60).toFixed(0)} s with red lights; metres driven per 30 s ${driven.join(", ")}`;
   console.info(report);
   expect(worst, report).toBeLessThan(leg.limitS * 60);
   for (const m of driven) expect(m, report).toBeGreaterThan(0);

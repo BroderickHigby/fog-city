@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "fog-city/storefront-names",
+  "title": "Sourced tenant names keyed by storefront anchor ID",
+  "type": "object",
+  "required": ["attribution", "license", "names"],
+  "additionalProperties": false,
+  "properties": {
+    "attribution": { "type": "string", "minLength": 1 },
+    "license": { "type": "string", "minLength": 1 },
+    "names": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z0-9-]+$" },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["name"],
+        "anyOf": [{ "required": ["osm"] }, { "required": ["source"] }],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "osm": { "type": "string", "pattern": "^(node|way|relation)/[0-9]+$" },
+          "source": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

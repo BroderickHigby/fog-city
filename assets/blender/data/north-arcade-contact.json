@@ -1,0 +1,26 @@
+{
+  "rearDepth": 6.12,
+  "nave": {
+    "startBay": 0.25,
+    "endBay": 0.91,
+    "jambWidth": 0.16,
+    "headHeight": 3.84,
+    "glassDepth": 8.96,
+    "kickDepth": 8.88,
+    "kickThickness": 0.13,
+    "pullDepth": 8.78,
+    "pullThickness": 0.065,
+    "pullOffset": 0.18
+  },
+  "shop": {
+    "startBay": 2.22,
+    "endBay": 2.81,
+    "headHeight": 3.38,
+    "glassSetback": 0.38,
+    "frameSetback": 0.31,
+    "frameThickness": 0.10,
+    "frameWidth": 0.072,
+    "frameInset": 0.09,
+    "centerFraction": 0.4
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "description": "Street furniture models read by waterfront/street-furniture-layer.js. Each kind maps to a GLB path relative to this folder (+Y up, front at -Z, base at y = 0, metres). A kind with no entry draws a placeholder box. Kinds: hydrant, litter-bin, bench, news-rack, bike-rack. \"lod1\" gives the far model of a kind and \"lodM\" the switch distance in metres. Litter bin, bench, news rack and bike rack are the street furniture kit's models. List only files that exist, so no request returns 404.",
+  "models": {
+    "hydrant": "../hydrant.glb",
+    "litter-bin": "litter-bin.glb",
+    "bench": "bench-city.glb",
+    "news-rack": "news-rack.glb",
+    "bike-rack": "bike-rack-u.glb"
+  },
+  "lod1": {
+    "litter-bin": "litter-bin_lod1.glb",
+    "bench": "bench-city_lod1.glb",
+    "news-rack": "news-rack_lod1.glb",
+    "bike-rack": "bike-rack-u_lod1.glb"
+  },
+  "lodM": 32
+}

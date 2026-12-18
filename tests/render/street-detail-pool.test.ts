@@ -5,7 +5,8 @@
 import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
 import { createSharedMaterials } from "../../src/render/materials.ts";
-import { StreetDetailLayer } from "../../src/render/street-detail.ts";
+import { FRAME_WORK_MAX_MS, frameWorkBudgetMs } from "../../src/render/frame-budget.ts";
+import { STREET_DETAIL_BUDGET_MS, StreetDetailLayer } from "../../src/render/street-detail.ts";
 import { BladeAtlas, MAX_PAGES, PAGE_ROWS, SignCell } from "../../src/render/street-signs.ts";
 
 /** Six cells in a row along x (200 m cells), each with signals, stop signs, signs, shops and a palm. */
@@ -38,6 +39,77 @@ function instanced(root: THREE.Object3D): Set<THREE.InstancedMesh> {
 }
 
 describe("street detail shared draws", () => {
+  it("suppresses only the modeled Ferry Building arcades and south-facing passage", async () => {
+    const record = { heading: 4.0792, category: "cafe", buildingId: "201006.0000058" };
+    const modeled = [
+      { ...record, id: "sf-02b32d07912d", x: -1.71, z: 14.21, heading: 4.102 },
+      { ...record, id: "sf-057030e91f3b", x: 1.93, z: 19.41, heading: 4.102 },
+      { ...record, id: "sf-0e02fc281fcb", x: -6.51, z: 8, heading: 4.1312 },
+      { ...record, id: "sf-22f98cb1e37f", x: 5.57, z: 24.61, heading: 4.102 },
+      { ...record, id: "sf-2f7009a292e0", x: -12.63, z: .32, heading: 4.0766 },
+      { ...record, id: "sf-41961977fe12", x: 9.21, z: 29.81, heading: 4.102 },
+      { ...record, id: "sf-368a0fa62050", x: 15.02, z: 29.85, heading: 2.5058 },
+      { ...record, id: "along-the-return", x: 12.28, z: 31.59, heading: 2.51 },
+      { ...record, id: "sf-7e97e3fb6623", x: 25.9, z: 37.69 },
+      { ...record, id: "sf-85d8662cde6c", x: 29, z: 41.9 },
+      { ...record, id: "new-tenant-on-arcade", x: 31.5, z: 45 },
+      // The remaining seven southern registrations project into the new glass bays.
+      { ...record, id: "sf-bd487ba97a0f", x: 38.28, z: 54.55 },
+      { ...record, id: "sf-c6d34b657cc1", x: 41.37, z: 58.76 },
+      { ...record, id: "sf-d1f4cfa35000", x: 44.47, z: 62.98 },
+      { ...record, id: "sf-d823dcb5e6ef", x: 47.56, z: 67.19 },
+      { ...record, id: "sf-dc7df8527917", x: 50.66, z: 71.41 },
+      { ...record, id: "sf-e493f6288a75", x: 53.75, z: 75.62 },
+      { ...record, id: "sf-f99ee919aedc", x: 56.84, z: 79.84, category: "restaurant" },
+      { ...record, id: "north-passage", x: -9.97, z: -11.33 },
+      { ...record, id: "north-passage-second-tenant", x: -13.05, z: -15.54 },
+      { ...record, id: "north-arched-entry", x: -16.14, z: -19.76 },
+      { ...record, id: "sf-9230e0c6bfd9", x: -19.23, z: -23.97 },
+      { ...record, id: "sf-a3aa712630ba", x: -22.31, z: -28.18 },
+      { ...record, id: "sf-b3acafd9204d", x: -25.4, z: -32.4 },
+      { ...record, id: "sf-c02fd32987bf", x: -28.49, z: -36.61 },
+      { ...record, id: "sf-cf31051e27c6", x: -31.58, z: -40.82 },
+      { ...record, id: "sf-d35849eb12dd", x: -34.66, z: -45.04 },
+      { ...record, id: "sf-db4518e6d1a7", x: -37.75, z: -49.25 },
+      { ...record, id: "sf-e0736508b85a", x: -40.84, z: -53.46 },
+      { ...record, id: "sf-e7fbb95ac199", x: -43.93, z: -57.68 },
+      { ...record, id: "sf-fe1271e53859", x: -47.01, z: -61.89 },
+      { ...record, id: "neighboring-registration-on-pair", x: -34.66, z: -45.04 },
+    ];
+    const neighbors = [
+      { ...record, id: "beyond-north-corner", x: -55.49, z: -73.75 },
+      { ...record, id: "across-the-promenade", x: -40.1, z: -45.4 },
+      { ...record, id: "different-elevation-heading", x: -12.63, z: .32, heading: 2.51 },
+      { ...record, id: "unrelated-building-at-pavilion", buildingId: "other", x: -1.71, z: 14.21 },
+      { ...record, id: "beyond-the-west-corner", x: 10.07, z: 33.11, heading: 2.51 },
+      { ...record, id: "behind-the-return", x: 16.01, z: 31.12, heading: 2.51 },
+      { ...record, id: "sf-e0736508b85a", x: -40.84, z: -53.46, heading: 2.51 },
+      { ...record, id: "sf-e0736508b85a", x: -40.84, z: -53.46, buildingId: "other" },
+      { ...record, id: "sf-d35849eb12dd", x: -34.66, z: -45.04, heading: 2.51 },
+      { ...record, id: "sf-db4518e6d1a7", x: -37.75, z: -49.25, buildingId: "other" },
+      { ...record, id: "seventh-bay-other-wall", x: -31.58, z: -40.82, heading: 2.51 },
+      { ...record, id: "seventh-bay-other-building", x: -31.58, z: -40.82, buildingId: "other" },
+      { ...record, id: "beyond-south-corner", x: 62.79, z: 87.48 },
+      { ...record, id: "south-bay-other-wall", x: 38.28, z: 54.55, heading: 2.51 },
+      { ...record, id: "south-bay-other-building", x: 56.84, z: 79.84, buildingId: "other" },
+      { ...record, id: "pavilion-return", x: 15.02, z: 29.85 },
+      { ...record, id: "different-building", buildingId: "other", x: -22.31, z: -28.18 },
+      { ...record, id: "north-pavilion-return", x: -12, z: -6.95 },
+    ];
+    for (const [shops, expected] of [[modeled, 0], [neighbors, neighbors.length]] as const) {
+      const files: Record<string, unknown> = {
+        "w/street-detail.json": { layers: { storefronts: "shops.json" } },
+        "w/shops.json": { storefronts: shops },
+      };
+      const detail = new StreetDetailLayer({ base: "w/", json: async <T>(key: string) => files[key] as T,
+        ground: () => 2, materials: createSharedMaterials() });
+      await detail.load();
+      settle(detail, 28);
+      expect(detail.info().storefronts).toBe(expected);
+      detail.dispose();
+    }
+  });
+
   it("keeps one InstancedMesh per kind while cells stream in and out", async () => {
     const l = layer();
     await l.load();
@@ -174,5 +246,19 @@ describe("street-name atlas", () => {
     atlas.release(a);
     expect(atlas.acquire("B ST")).toMatchObject({ page: slots[2]!.page, row: slots[2]!.row });
     expect(atlas.material(0)).toBe(atlas.material(0));
+  });
+});
+
+describe("street detail frame budget", () => {
+  it("is the fixed budget at playable frame rates and a tenth of a slow frame, capped", () => {
+    const budget = (s: number): number => frameWorkBudgetMs(s, STREET_DETAIL_BUDGET_MS);
+    expect(budget(1 / 60)).toBe(STREET_DETAIL_BUDGET_MS);
+    expect(budget(1 / 25)).toBe(STREET_DETAIL_BUDGET_MS);
+    expect(budget(0.5)).toBe(50);
+    expect(budget(1)).toBe(FRAME_WORK_MAX_MS);
+    // A tab left hidden for a minute, or the first frame (0), never asks for more than the cap or less than the base.
+    expect(budget(60)).toBe(FRAME_WORK_MAX_MS);
+    expect(budget(0)).toBe(STREET_DETAIL_BUDGET_MS);
+    expect(budget(Number.NaN)).toBe(STREET_DETAIL_BUDGET_MS);
   });
 });

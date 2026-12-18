@@ -1,0 +1,141 @@
+// Collision shapes use the same body dimensions as the renderer.
+// Curb weights are representative of the five vehicle classes.
+import { EV_BASES } from './fleet-tiers.mjs';
+import { bodyAfter, spinKick, CAR } from '../src/sim/car.ts';
+import specs from '../src/render/vehicle-models.json' with { type: 'json' };
+import sportsFamilies from './sports-families.json' with { type: 'json' };
+
+const curbMassKg = {
+  'compact-hatch': 1130,
+  sedan: 1480,
+  'utility-suv': 2050,
+  'short-pickup': 1940,
+  'cargo-van': 2270,
+};
+const equippedModels = [
+  {id:'surf-wagon', base:'utility-suv', heightM:2.033, mass:2075},
+  {id:'service-van', base:'cargo-van', heightM:2.349, mass:2310},
+].map(({id,base,heightM,mass})=>{
+  const body=specs.find(model=>model.id===base);
+  return {...body,id,heightM,mass,url:'models/waterfront-fleet/'+id+'.glb'};
+});
+const withBody = (model) => ({
+  ...model,
+  mass: model.mass ?? curbMassKg[model.id],
+  dimensions: {
+    halfLength: model.lengthM / 2,
+    halfWidth: model.bodyWidthM / 2,
+    bodyHeight: model.heightM,
+  },
+});
+export const streetVehicles = [...specs,...equippedModels].map(withBody);
+
+// Keep the original seven-slot cycle. Swap the body only after picking a
+// parking space or traffic route, preserving its handling and collision shape.
+export const electricVehicles = [...EV_BASES].map(([id, base]) => ({
+  ...streetVehicles.find(model => model.id === base), id, url: 'models/waterfront-fleet/' + id + '.glb',
+}));
+// A remote driver can be in any family, including variants outside the traffic cycle.
+export function streetModel(id) {
+  return streetVehicles.find(model => model.id === id) ?? electricVehicles.find(model => model.id === id);
+}
+const electricByBase = new Map(electricVehicles.map(model => [EV_BASES.get(model.id), model]));
+export function streetVariant(model, cycle) {
+  return cycle % 3 === 0 ? electricByBase.get(model.id) ?? model : model;
+}
+
+// Two open two-seat sports cars (waterfront/sports-cars.mjs). They are kept out of
+// streetVehicles, so the `% length` picks of traffic and the other parked sets stay as
+// they are: only createParked chooses them, rarely, and the player can drive them.
+export const sportsVehicles = sportsFamilies.map((model) => withBody({ ...model, sports: true }));
+
+// A cab's lower bumper can pass above a parked or moving roof after a ramp launch.
+export function overlapsVehicleHeight(vehicle, cab) {
+  const roof = vehicle.state.y + vehicle.model.dimensions.bodyHeight;
+  return !(cab.y > roof + .08 || vehicle.state.y > cab.y + CAR.bodyHeight + .08);
+}
+
+export function vehicleCircles(vehicle) {
+  const { x, z, heading } = vehicle.state;
+  const { halfLength, halfWidth: r } = vehicle.model.dimensions;
+  const along = halfLength - r,
+    s = Math.sin(heading),
+    c = Math.cos(heading);
+  return [-along, 0, along].map((a) => ({ x: x + a * s, z: z - a * c, r, person: false }));
+}
+
+export function vehicleBody(vehicle) {
+  const c = vehicle.state,
+    s = Math.sin(c.heading),
+    co = Math.cos(c.heading),
+    d = vehicle.model.dimensions;
+  return {
+    key: vehicle.id,
+    mass: vehicle.model.mass,
+    x: c.x,
+    z: c.z,
+    vx: s * c.speed + co * c.lateral,
+    vz: -co * c.speed + s * c.lateral,
+    box: { heading: c.heading, hl: d.halfLength, hw: d.halfWidth },
+    // (for a walker standing on it or holding on: waterfront/foot-moves)
+    y: c.y ?? 0,
+    kind: vehicle.model.sports ? 'sports' : vehicle.model.id,
+    height: d.bodyHeight,
+  };
+}
+
+export function receiveVehicleImpulse(vehicle, hit) {
+  const c = vehicle.state,
+    body = vehicle.body,
+    after = bodyAfter(body, hit),
+    s = Math.sin(c.heading),
+    co = Math.cos(c.heading);
+  const jx = (after.vx - body.vx) * body.mass,
+    jz = (after.vz - body.vz) * body.mass;
+  const inertia = (vehicle.model.lengthM ** 2 + vehicle.model.bodyWidthM ** 2) / 12;
+  return {
+    ...c,
+    speed: s * after.vx - co * after.vz,
+    lateral: co * after.vx + s * after.vz,
+    yawRate: c.yawRate + spinKick(body.mass, inertia, hit.x - c.x, hit.z - c.z, jx, jz),
+  };
+}
+
+// A struck car's body rocks on its springs (owner, 2026-12-03: "the car should move too"): the change
+// in its velocity from a hit, across and along the car, kicks a roll and a pitch that ring down on a
+// damped spring (ROCK.hz, ROCK.damping). As the taxi's own crash (suspension.mjs hitTumble), the top
+// goes the way of the push: hit on its left, pushed right, it leans right; shunted forward, the nose
+// lifts. About 6 degrees of lean for a 10 m/s shove across, 3 of pitch along; up to ROCK.most rad. Drawn on top of the ground's pitch and roll (traffic-view.js, parked-view.js).
+export const ROCK = Object.freeze({ roll: 0.016, pitch: 0.009, hz: 1.6, damping: 0.3, most: 0.2, rest: 0.002 }); // roll, pitch: rad of kick per m/s
+
+// A shoved car never runs into anyone (CLAUDE.md: vehicles never hurt people). The people near it are
+// circles grown by KEEP_CLEAR m that it stops against without a blow (src/sim/car.ts: a circle marked
+// `person` stops a car and gives nothing back), so it halts short of them.
+export const KEEP_CLEAR = 0.6;
+/** The people (circles with `person`) as stops a shoved car halts short of. */
+export const keepClearOf = (people = []) => people.filter((o) => o.person).map((o) => ({ x: o.x, z: o.z, r: (o.r ?? 0.3) + KEEP_CLEAR, person: true }));
+
+/** The rock a hit gives a struck car: `before` and `after` are its states either side of the impulse. */
+export function kickRock(rock, before, after) {
+  const s = Math.sin(before.heading), co = Math.cos(before.heading);
+  const vx = (c) => s * c.speed + co * (c.lateral ?? 0), vz = (c) => -co * c.speed + s * (c.lateral ?? 0);
+  const dx = vx(after) - vx(before), dz = vz(after) - vz(before);
+  const forward = dx * s - dz * co, right = dx * co + dz * s;
+  const r = rock ?? { roll: 0, pitch: 0, rollRate: 0, pitchRate: 0 };
+  const w = 2 * Math.PI * ROCK.hz;
+  return { ...r, rollRate: r.rollRate - w * ROCK.roll * right, pitchRate: r.pitchRate + w * ROCK.pitch * forward };
+}
+
+/** One tick of a struck car's rock; null once it has rung down. */
+export function stepRock(rock, dt) {
+  if (!rock) return null;
+  const w = 2 * Math.PI * ROCK.hz, z = ROCK.damping;
+  const axis = (a, v) => {
+    v += (-w * w * a - 2 * z * w * v) * dt;
+    a = Math.max(-ROCK.most, Math.min(ROCK.most, a + v * dt));
+    return [a, v];
+  };
+  const [roll, rollRate] = axis(rock.roll, rock.rollRate), [pitch, pitchRate] = axis(rock.pitch, rock.pitchRate);
+  if (Math.abs(roll) + Math.abs(pitch) < ROCK.rest && Math.abs(rollRate) + Math.abs(pitchRate) < ROCK.rest * w) return null;
+  return { roll, pitch, rollRate, pitchRate };
+}

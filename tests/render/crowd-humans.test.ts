@@ -76,6 +76,18 @@ describe("crowd characters", () => {
 });
 
 describe("CrowdHumans", () => {
+  it("streams only the assigned character on approach and shares the pending request", () => {
+    const pending=vi.fn((_file:string):Promise<Uint8Array>=>new Promise(()=>{}));
+    const crowd=new CrowdHumans(pending,false,["first.glb","second.glb"],{stream:true,characterIndex:id=>id % 2});
+    expect(pending).not.toHaveBeenCalled();
+    crowd.preload(3);
+    crowd.preload(5);
+    expect(crowd.add(3,0,0,0,0,0,0)).toBe(false);
+    expect(pending.mock.calls.filter(([path])=>path.endsWith(".glb"))).toEqual([["second.glb"]]);
+    crowd.dispose();
+    crowd.preload(2);
+    expect(pending.mock.calls.filter(([path])=>path.endsWith(".glb"))).toHaveLength(1);
+  });
   it("draws the nearest people as skinned bodies, at most CROWD_NEAR_MAX, and forgets unseen ones", async () => {
     const crowd = new CrowdHumans(bytes, false);
     await vi.waitFor(() => expect(crowd.loaded).toBe(CROWD_FILES.length), { timeout: 20_000 });

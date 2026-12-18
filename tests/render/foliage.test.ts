@@ -44,6 +44,45 @@ describe("SF foliage", () => {
     expect(() => foliageMipmaps(new Uint8Array(4), 3)).toThrow();
   });
 
+  it("fills the broadleaf crown above the trunk with visible leaves in both distance tiers", () => {
+    const layer = new FoliageLayer();
+    try {
+      for (const far of [false, true]) {
+        const tier = layer.group.getObjectByName(`sf:foliage:0:${Number(far)}:leaves`) as THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+        const mesh = new THREE.Mesh(tier.geometry, tier.material);
+        const texture = tier.material.map as THREE.DataTexture;
+        const mip = texture.mipmaps[far ? 3 : 0] as THREE.CompressedTextureMipmap;
+        const data = mip.data as Uint8Array;
+        const cutoff = tier.material.alphaTest * 255;
+        const opaque = (uv: THREE.Vector2): boolean => {
+          const u = THREE.MathUtils.clamp(uv.x * mip.width - .5, 0, mip.width - 1);
+          const v = THREE.MathUtils.clamp(uv.y * mip.height - .5, 0, mip.height - 1);
+          const x = Math.floor(u), y = Math.floor(v);
+          const column = (row: number): number => THREE.MathUtils.lerp(
+            data[4 * (row * mip.width + x) + 3]!,
+            data[4 * (row * mip.width + Math.min(x + 1, mip.width - 1)) + 3]!, u - x,
+          );
+          return THREE.MathUtils.lerp(column(y), column(Math.min(y + 1, mip.height - 1)), v - y) >= cutoff;
+        };
+
+        // Orthographic rays sample the inner 2.4 m diameter. Count a leaf only if
+        // its interpolated texel survives the material's alpha test, even at the far mip.
+        const ray = new THREE.Raycaster();
+        ray.ray.direction.set(0, -1, 0);
+        let foliage = 0, samples = 0;
+        for (let ix = -12; ix <= 12; ix++) for (let iz = -12; iz <= 12; iz++) {
+          if (ix * ix + iz * iz > 12 * 12) continue;
+          samples++;
+          ray.ray.origin.set(ix / 10, 12, iz / 10);
+          if (ray.intersectObject(mesh, false).some(hit => hit.uv && opaque(hit.uv))) foliage++;
+        }
+        expect(foliage / samples, far ? "distant crown" : "nearby crown").toBeGreaterThan(.90);
+      }
+    } finally {
+      layer.dispose();
+    }
+  });
+
   it("replaces only named street tree instances and preserves world positions", () => {
     const source = tile(); const layer = new FoliageLayer();
     layer.addTile(source.group); layer.update(100, -50);

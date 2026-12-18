@@ -40,6 +40,7 @@ import {
 import { navigationFromPipeline, type PipelineSidewalks } from "../../src/sim/agents/pipeline-navigation.ts";
 import type { TransitLayer } from "../../src/sim/agents/transit-runtime.ts";
 import type { ParkingLayer, StreetCleaningLayer } from "../../src/sim/parking-data.ts";
+import { buildTrafficSignals, type TrafficSignalFile } from "../../src/sim/traffic-signals.ts";
 
 /**
  * buildWorld(tiles, roads, boundary): the road graph runs ambient traffic, the boundary walls
@@ -53,6 +54,8 @@ export interface ScenarioWorldLayers {
   streetProps?:readonly PropPlacement[]|null;
   parking?:ParkingLayer|null;
   streetCleaning?:StreetCleaningLayer|null;
+  /** The traffic-signals layer (manifest.layers.signals): ambient traffic obeys it. */
+  signals?:TrafficSignalFile|null;
 }
 export function makeWorld(tiles: readonly TileCollider[], roads: unknown, boundary: unknown = null,layers:ScenarioWorldLayers={}): World {
   const world=buildWorld(tiles, (roads ?? null) as RoadsFile | null, (boundary ?? null) as BoundaryFile | null,layers.gameplay??undefined);
@@ -60,6 +63,7 @@ export function makeWorld(tiles: readonly TileCollider[], roads: unknown, bounda
   if(layers.transit)world.transit=layers.transit;
   if(layers.parking)world.parking=layers.parking;
   if(layers.streetCleaning)world.streetCleaning=layers.streetCleaning;
+  if(layers.signals&&world.roads)world.signals=buildTrafficSignals(world.roads,layers.signals);
   if(layers.streetProps)(world as World&{props?:readonly PropPlacement[]}).props=layers.streetProps;
   return world;
 }

@@ -4,7 +4,7 @@
 //    (Vite serves public/ at the root), e.g. "tiles/sf/t3_-9.glb", "models/robotaxi.glb".
 //  - packed (pnpm build, the hosted page): tile and far-cell glbs are concatenated into packs,
 //    every binary is gzip-compressed, and assets.index.json maps each logical path to its pack
-//    (or file), offset and length; JSON is served as is. A pack is fetched whole the first time
+//    (or file), offset and length; large JSON layers in text builds use the same index. A pack is fetched whole the first time
 //    any file in it is needed, decoded once, cached, and sliced by offset (no Range requests).
 //    An encoded file too big for one host file is written as parts the index lists in order
 //    (`parts`): they are fetched concurrently, each checked against its listed size, joined in
@@ -57,7 +57,7 @@ export interface AssetIndex {
   defaultWorld: string;
   /** Worlds this build carries. */
   worlds: string[];
-  /** Logical path ("tiles/sf/t3_-9.glb") -> where its bytes are. JSON files are not listed: they are served as is. */
+  /** Logical path ("tiles/sf/t3_-9.glb") -> where its bytes are. Unlisted JSON files are served directly. */
   files: Record<string, AssetIndexEntry>;
   /**
    * An entry's src -> its part files, in the order they join; only for the srcs too big for
@@ -314,7 +314,7 @@ export function packedAssets(index: AssetIndex, base = ""): Assets {
       throw err;
     }
   };
-  return {
+  const assets: Assets = {
     mode: "packed",
     defaultWorld: index.defaultWorld,
     worlds: index.worlds,
@@ -335,10 +335,12 @@ export function packedAssets(index: AssetIndex, base = ""): Assets {
     },
     async json<T>(path: string) {
       const url = base + path;
+      if (index.files[path]) return parseJsonText<T>(url, new TextDecoder().decode(await assets.bytes(path)));
       return parseJson<T>(url, await fetchOk(url));
     },
     has: (path) => index.files[path] !== undefined,
   };
+  return assets;
 }
 
 /**
@@ -393,7 +395,9 @@ export function bootAssets(inner: Assets, later: (path: string) => boolean, base
       const url = base + path;
       let text = texts.get(path);
       if (!text) {
-        text = fetchOk(url).then((r) => r.text());
+        text = inner.mode === "packed" && inner.has(path)
+          ? inner.bytes(path).then((bytes) => new TextDecoder().decode(bytes))
+          : fetchOk(url).then((r) => r.text());
         // A failed fetch is not kept: the next reader tries again.
         text.catch(() => texts.delete(path));
         texts.set(path, text);

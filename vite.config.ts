@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { defineConfig, type Plugin } from "vite";
+import { qaNotesPlugin } from "./waterfront/qa-ride/notes-server.ts";
 
 // virtual:fogcity-assets — what other tracks have produced so far, read at dev/build time:
 //   models:    paths of public/models/**/*.glb, relative to public/ ("models/x.glb")
@@ -61,7 +62,8 @@ function fogcityAssets(): Plugin {
 // the models into dist/ in the packed layout the page host accepts (src/io/assets.ts).
 export default defineConfig({
   base: "./",
-  plugins: [fogcityAssets()],
+  // qaNotesPlugin: the QA ride saves its notes through it (dev server only; waterfront/qa-ride/).
+  plugins: [fogcityAssets(), qaNotesPlugin()],
   // Online play: the relay's WebSocket URL, fixed at build time (RELAY_URL=wss://host/relay
   // pnpm build). Unset, the game has no online lobby and plays single-player (server/README.md).
   define: { __FOGCITY_RELAY_URL__: JSON.stringify(process.env.RELAY_URL ?? "") },

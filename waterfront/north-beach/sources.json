@@ -1,0 +1,29 @@
+[
+  {
+    "title": "Beat City Lights San Francisco 2014 (15592587842).jpg",
+    "author": "Mobilus In Mobili",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Beat_City_Lights_San_Francisco_2014_(15592587842).jpg",
+    "asset": "city-lights.webp",
+    "changes": "Perspective rectification and compositing of the shop windows."
+  },
+  {
+    "title": "City Lights Booksellers.jpg",
+    "author": "Coolcaesar",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:City_Lights_Booksellers.jpg",
+    "asset": "city-lights.webp",
+    "changes": "Perspective rectification and compositing of the shop windows."
+  },
+  {
+    "title": "Vesuvio Cafe, San Francisco 2023-07-20.jpg",
+    "author": "The wub",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Vesuvio_Cafe,_San_Francisco_2023-07-20.jpg",
+    "asset": "vesuvio.webp",
+    "changes": "Perspective rectification and replacement of parts of the facade hidden by parked cars and a sidewalk enclosure."
+  }
+]

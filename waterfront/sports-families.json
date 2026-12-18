@@ -1,0 +1,50 @@
+[
+ {
+  "id": "riptide-spider",
+  "name": "Riptide Spider",
+  "url": "models/waterfront-fleet/riptide-spider.glb",
+  "lengthM": 4.527,
+  "bodyWidthM": 1.948,
+  "totalWidthM": 2.07,
+  "heightM": 1.235,
+  "wheelbaseM": 2.66,
+  "wheelRadiusM": 0.335,
+  "wheelWidthM": 0.245,
+  "trackM": 1.62,
+  "trackRearM": 1.6,
+  "mass": 1480,
+  "openTop": true,
+  "tints": [
+   "#8fd400",
+   "#ff5a1f",
+   "#ffd400",
+   "#d4127a",
+   "#f2f2ee",
+   "#00b8d9"
+  ]
+ },
+ {
+  "id": "longshore-roadster",
+  "name": "Longshore GT Roadster",
+  "url": "models/waterfront-fleet/longshore-roadster.glb",
+  "lengthM": 4.444,
+  "bodyWidthM": 1.915,
+  "totalWidthM": 2.04,
+  "heightM": 1.295,
+  "wheelbaseM": 2.6,
+  "wheelRadiusM": 0.34,
+  "wheelWidthM": 0.245,
+  "trackM": 1.59,
+  "trackRearM": 1.6,
+  "mass": 1620,
+  "openTop": true,
+  "tints": [
+   "#1250c8",
+   "#c8141e",
+   "#0f4a2c",
+   "#b9bec4",
+   "#d9621a",
+   "#4a0e1c"
+  ]
+ }
+]

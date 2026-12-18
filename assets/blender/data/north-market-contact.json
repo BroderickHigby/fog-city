@@ -1,0 +1,17 @@
+{
+  "firstBay": 3,
+  "bayCount": 3,
+  "archHalfWidth": 2.05,
+  "pierDepth": 0.83,
+  "soffitHeight": 5.84,
+  "counterDepth": 2.08,
+  "counterTop": 1.50,
+  "counterBack": 4.86,
+  "kioskTop": 3.72,
+  "rearDoorDepth": 3.95,
+  "glassFrameProjection": 0.08,
+  "outerTable": {"x": 55.86, "depth": -0.78, "radius": 0.42},
+  "outerChairs": [{"x": 55.12, "depth": -0.78}, {"x": 56.60, "depth": -0.78}],
+  "chairWidth": 0.42,
+  "chairDepth": 0.50
+}

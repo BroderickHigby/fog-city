@@ -1,0 +1,99 @@
+{
+  "frame": "Ferry model metre stations increase north. Depth increases from the west street wall toward the building. Outdoor depths are negative.",
+  "rails": {
+    "south": 75.35,
+    "north": 100.27,
+    "streetDepth": -4.95,
+    "endDepth": -2.4,
+    "height": 1.02,
+    "postHalf": 0.095,
+    "barHalf": 0.033,
+    "streetSections": 10,
+    "barCenters": [
+      0.24,
+      0.6,
+      0.955
+    ],
+    "endSections": 1,
+    "litPostEvery": 3,
+    "plainPostHalf": 0.039,
+    "capHeight": 1.154,
+    "capHalfFactor": 0.875
+  },
+  "planters": {
+    "centers": [
+      [
+        78.96,
+        -1.9
+      ],
+      [
+        83.29,
+        -1.9
+      ],
+      [
+        87.63,
+        -1.9
+      ],
+      [
+        91.96,
+        -1.9
+      ],
+      [
+        96.28,
+        -1.9
+      ],
+      [
+        79.66,
+        -4.18
+      ],
+      [
+        91.78,
+        -4.18
+      ]
+    ],
+    "radius": 0.39,
+    "height": 0.64
+  },
+  "tables": {
+    "centers": [
+      [
+        77.88,
+        -2.65
+      ],
+      [
+        81.35,
+        -2.77
+      ],
+      [
+        85.38,
+        -2.62
+      ],
+      [
+        89.6,
+        -2.77
+      ],
+      [
+        94.12,
+        -2.62
+      ],
+      [
+        98.12,
+        -2.74
+      ]
+    ],
+    "width": 0.75,
+    "depth": 1.61,
+    "height": 0.755,
+    "topThickness": 0.055
+  },
+  "chairs": {
+    "sideOffset": 0.64,
+    "depthOffset": 0.46,
+    "width": 0.45,
+    "depth": 0.46,
+    "height": 0.82,
+    "seatHeight": 0.455,
+    "backLower": 0.59,
+    "footHalf": 0.018
+  }
+}

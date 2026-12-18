@@ -62,8 +62,16 @@ describe("GfxGovernor", () => {
     const all = run(g, 200, 1 / 10);
     expect(all).toEqual(["pixels", "pixels", "shadows", "post"]);
     expect(g.taken).toEqual(all);
-    // Each step waits out the grace and a full hold of slow frames.
-    expect(GOVERNOR_HOLD_S).toBeGreaterThan(1);
+    // Each step waits out the grace and a full hold of slow frames: never two steps in a burst.
+    const paced = new GfxGovernor(true, TIER_SETTINGS.standard), at: number[] = [];
+    for (let i = 1; i <= 2000; i++) if (paced.frame(1 / 10, false)) at.push(i / 10);
+    expect(at).toHaveLength(4);
+    const wait = GOVERNOR_GRACE_S + GOVERNOR_HOLD_S;
+    at.forEach((t, i) => {
+      const since = t - (at[i - 1] ?? 0);
+      expect(since).toBeGreaterThanOrEqual(wait - 1e-6);
+      expect(since).toBeLessThan(wait + 0.5);
+    });
   });
 
   it("ignores loading, hidden frames and an isolated long stall", () => {

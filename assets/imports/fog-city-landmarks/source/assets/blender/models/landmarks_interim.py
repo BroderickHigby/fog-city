@@ -23,6 +23,7 @@ No text anywhere: the Dragon Gate's plaque is blank, no signs, no names.
 Night: floodlit surfaces use the light_tower_outline level, beacons light_status.
 """
 
+import json
 import math
 import os
 import sys
@@ -257,47 +258,209 @@ def montgomery() -> None:
 COIT_TOP = 64.0
 
 
-def coit() -> None:
-    s = LK.site("coit-tower")
+def coit_concrete():
+    """Bake restrained formwork, exposed aggregate and rain streaks in shaft coordinates."""
+    import struct
+    import tempfile
+    import zlib
+
+    import bpy
+    import numpy as np
+
+    width, height = 320, 640
+    rng = np.random.default_rng(1933)
+    u, v = np.meshgrid(np.arange(width)/width, np.arange(height)/height)
+    def grain(nx, ny):
+        samples = rng.normal(size=(ny, nx))
+        x, y = u * nx, v * ny
+        ix, iy = x.astype(int), y.astype(int)
+        fx, fy = x - ix, y - iy
+        fx, fy = fx*fx*(3-2*fx), fy*fy*(3-2*fy)
+        low = samples[iy,ix]*(1-fx) + samples[iy,(ix+1)%nx]*fx
+        high = samples[(iy+1)%ny,ix]*(1-fx) + samples[(iy+1)%ny,(ix+1)%nx]*fx
+        return low*(1-fy) + high*fy
+    tone = grain(15, 19)*2.7 + grain(81, 17)*1.9 + grain(53, 73)*1.8
+    tone += rng.normal(0, 1.6, size=(height,width))
+    metres = (1-v)*64
+    shutter = np.abs((metres/2.62 + .012*grain(9,20) + .5) % 1 - .5)
+    tone -= 3.8 * np.exp(-shutter*shutter/.00030)
+    tone -= np.maximum(0,grain(75,6))*4.0*np.exp(-np.abs(metres-52.3)/5.2)
+    pixels = np.uint8(np.clip(np.array([207,203,193]) + tone[:,:,None],0,255))
+    def chunk(name, data):
+        return struct.pack('>I',len(data)) + name + data + struct.pack('>I',zlib.crc32(name+data))
+    def write_png(path, rgb):
+        payload = b''.join(bytes([0])+row.tobytes() for row in rgb)
+        header = struct.pack('>2I5B',width,height,8,2,0,0,0)
+        with open(path,'wb') as f:
+            f.write(bytes.fromhex('89504e470d0a1a0a') + chunk(b'IHDR',header)
+                    + chunk(b'IDAT',zlib.compress(payload,7)) + chunk(b'IEND',b''))
+
+    with tempfile.TemporaryDirectory() as folder:
+        name = os.path.join(folder, 'coit-cast-cement.png')
+        write_png(name,pixels)
+        mat = fc.material("light_tower_flood", rough=.91,image=name,emission="#ffffff",strength=1.0)
+        bpy.data.images.load(name,check_existing=True).pack()
+        # Fixed ground luminaires wash the shaft. Shadowed sides and reveals stay dark.
+        beams = np.zeros_like(u)
+        for azimuth, strength in [(.13,.80),(.42,.58),(.77,.93)]:
+            offset = np.abs((u-azimuth+.5) % 1 - .5)
+            width_at_height = .035 + .08*np.clip(metres/58,0,1)
+            beams += strength*np.exp(-1.8*(offset/width_at_height)**2)
+        rise = np.clip((metres-4.0)/8,0,1)
+        fall = 1-.47*np.clip((metres-12)/52,0,1)
+        intensity = np.sqrt(np.clip(beams*rise*fall,0,1))[:,:,None]
+        night = np.uint8(np.clip((np.array([8,8,9]) + intensity*np.array([161,151,129])) * (1+tone[:,:,None]/230),0,255))
+        filename = os.path.join(folder,'coit-uplights.png')
+        write_png(filename,night)
+        nodes=mat.node_tree.nodes
+        lamp=nodes.new("ShaderNodeTexImage")
+        lamp.image=bpy.data.images.load(filename)
+        lamp.image.pack()
+        mat.node_tree.links.new(lamp.outputs["Color"],nodes["Principled BSDF"].inputs["Emission Color"])
+    return mat
+
+
+def coit_uv(obj):
+    mesh = obj.data
+    uv = mesh.uv_layers.active or mesh.uv_layers.new(name='Surface')
+    for poly in mesh.polygons:
+        positions = [mesh.vertices[mesh.loops[i].vertex_index].co for i in poly.loop_indices]
+        angles = [(math.atan2(p.y,p.x)/math.tau) % 1 for p in positions]
+        for i, a, p in zip(poly.loop_indices, angles, positions):
+            if max(angles)-min(angles) > .5 and a < .5:
+                a += 1
+            uv.data[i].uv = (a, p.z/64)
+    return obj
+
+
+
+def coit(filename="coit-tower.glb") -> None:
+    """Telegraph Hill. Dimensions and opening counts from the SF landmark designation."""
+    site = LK.site("coit-tower")
     fc.reset()
-    concrete = fc.material("light_tower_outline", "#d9d0bf", 0.75, emission="#4c4436", strength=1.0)  # floodlit at night
-    base_mat = fc.material("concrete_base", "#cfc6b4", 0.8)
-    roof = fc.material("roof_flat", "#8d877c", 0.85)
-    dark = fc.material("arcade_shadow", "#2f2c28", 0.9)
-    r = root("coit_tower", "coit-tower", topM=COIT_TOP)
-    base = LK.record(s, "201006.0006230")
-    mb = fc.MeshBuilder()
-    banded_walls(mb, base, [(base["topY"] - 0.8, base_mat), (base["topY"], concrete)], top_mat=roof)
-    mb.build("base", parent=r, sharp_angle=30)
+    cement = coit_concrete()
+    reveal = fc.material("coit_sheltered_concrete", "#b4ad9f", 0.94)
+    base_mat = fc.material("coit_base", "#c9c2b3", 0.92)
+    tile = fc.material("coit_gallery_floor", "#827363", 0.96)
+    glazing = fc.material("coit_steel_windows", "#47545a", 0.41, 0.13)
+    frame = fc.material("coit_window_frame", "#847e71", 0.75)
+    root_obj = root("coit_tower", "coit-tower", topM=COIT_TOP)
+    base = LK.record(site, "201006.0006230")
+    with open(os.path.join(fc.BLENDER_DIR, "data", "coit-stair.json"), encoding="utf8") as file:
+        stair = json.load(file)
+    base = {**base, "footprint": stair["galleryFootprint"]}
+    body = fc.MeshBuilder()
+    banded_walls(body, base, [(base["topY"] - 0.45, base_mat), (base["topY"], cement)], top_mat=tile)
+    # Group steel sash between concrete piers on the faceted gallery walls.
+    boundary = LK.ring_bl(base)
+    for i, (x, y) in enumerate(boundary):
+        bx, by = boundary[(i + 1) % len(boundary)]
+        length = math.hypot(bx - x, by - y)
+        if length < 2.4 or min(y, by) > stair["galleryFront"] - 0.15:
+            continue
+        angle = math.atan2(by - y, bx - x)
+        ux, uy = math.cos(angle), math.sin(angle)
+        n = max(1, round(length / 3.0))
+        width = (length - 0.6) / n
+        for j in range(n):
+            offset = 0.3 + (j + 0.5) * width
+            cx, cy = x + ux * offset + uy * 0.06, y + uy * offset - ux * 0.06
+            for mat, z0, z1, w, depth in [(frame, 0.48, 4.96, width - 0.26, 0.13),
+                                           (glazing, 0.66, 4.79, width - 0.45, 0.17),
+                                           (frame, 3.68, 3.78, width - 0.44, 0.21),
+                                           (frame, 0.64, 4.81, 0.08, 0.21)]:
+                LK.box_on(body, cx, cy, z0, z1, w, depth, angle, mat)
+    # The north projection in the LiDAR footprint is the open plaza staircase.
+    mid, half = stair["center"], stair["width"] / 2
+    front = stair["galleryFront"]
+    for i in range(stair["count"]):
+        far = stair["outerEnd"] - i * stair["run"]
+        near = far - stair["run"] if i + 1 < stair["count"] else front
+        level = stair["firstTop"] + i * stair["rise"]
+        body.box(mid-half, near, -4.6, mid+half, far, level, base_mat, skip=("-z","-y"))
+    for side in (-1, 1):
+        xx = mid + side * (half - 0.22)
+        for i in (1, 8, 16, 23):
+            y = stair["outerEnd"] - (i + .5) * stair["run"]
+            h = stair["firstTop"] + i * stair["rise"]
+            LK.box_on(body, xx, y, h, h+.89, .065, .065, 0, frame)
+        LK.strut(body,(xx,stair["outerEnd"]-.82,stair["firstTop"] + stair["rise"]+.88),
+                 (xx,stair["outerEnd"]-23.5*stair["run"],level+.88),.07,frame)
+        # The north portico is flanked by two fluted concrete columns.
+        px = mid + side * 2.18
+        pts = [(px + (.36 if n%2 else .30)*math.cos(math.tau*n/32),
+                front+.63 + (.36 if n%2 else .30)*math.sin(math.tau*n/32)) for n in range(32)]
+        body.loft([[(x,y,level+.12) for x,y in pts], [(x,y,4.62) for x,y in pts]], cement)
+        LK.box_on(body,px,front+.63,level,level+.14,.83,.83,0,base_mat)
+    # The doors sit back in the shadow of the portico and its lintel.
+    LK.box_on(body,mid,front+.13,level,4.72,3.90,.28,0,reveal)
+    LK.box_on(body,mid,front+.29,level+.03,3.73,2.78,.10,0,glazing)
+    LK.box_on(body,mid,front+.36,level+.03,3.73,.07,.055,0,frame)
+    LK.box_on(body,mid,front+.38,2.82,2.92,2.82,.065,0,frame)
+    LK.box_on(body,mid,front+.55,4.58,5.02,5.55,1.42,0,cement)
+    coit_uv(body.build("park_gallery", parent=root_obj, sharp_angle=32))
+    shaft = fc.MeshBuilder()
 
-    col = fc.MeshBuilder()
-    foot = LK.record(s, "201006.0006230-tower")["footY"] - 0.4
-    # fluted shaft: 16 flutes, 11.2 m across at the foot, 10.0 m under the arcade
-    flutes = 16
-    z_arc0, z_arc1 = 54.5, 60.0
+    def point(radius, angle, height):
+        return (radius * math.cos(angle), radius * math.sin(angle), height)
 
-    def ring(rad: float, z: float):
-        pts = []
-        for k in range(flutes * 2):
-            a = math.pi * k / flutes
-            rr = rad if k % 2 == 0 else rad - 0.38
-            pts.append((rr * math.cos(a), rr * math.sin(a), z))
-        return pts
+    def fluted(radius, height, depth):
+        result = []
+        for j in range(144):
+            angle = math.tau * j / 144
+            radius_at_angle = radius - depth * (0.5 + 0.5 * math.cos(24 * angle)) ** 0.78
+            result.append(point(radius_at_angle, angle, height))
+        return result
 
-    secs = [ring(5.6, foot), ring(5.45, 20.0), ring(5.25, 40.0), ring(5.0, z_arc0)]
-    col.loft(secs, concrete, closed=True, smooth=False)
-    # the arcade: 12 arched openings round the observation gallery
-    col.cylinder(4.2, z_arc0, z_arc1, 12, dark, smooth=False, caps=False)
-    n = 12
-    for k in range(n):
-        a = 2 * math.pi * (k + 0.5) / n
-        LK.box_on(col, 5.0 * math.cos(a), 5.0 * math.sin(a), z_arc0, z_arc1, 1.0, 1.2, a, concrete)
-    # arch heads: a ring over the openings, then the cornice and the stepped crown
-    col.lathe([(5.15, z_arc1 - 1.0), (5.15, z_arc1 + 0.6), (5.55, z_arc1 + 0.9), (5.55, z_arc1 + 1.5), (5.0, z_arc1 + 1.7),
-               (4.8, 62.4), (4.3, 62.6), (4.3, 63.3), (3.6, 63.5), (3.2, COIT_TOP - 0.05), (0.0, COIT_TOP)], 24, concrete, smooth=False)
-    col.lathe([(5.0, z_arc0 - 0.6), (5.45, z_arc0 - 0.4), (5.45, z_arc0 + 0.2), (5.0, z_arc0 + 0.3)], 24, concrete, smooth=False)
-    col.build("column", parent=r, sharp_angle=35)
-    fc.export_glb("coit-tower.glb", BUDGETS["coit-tower.glb"])
+    shaft.loft([fluted(5.62, base["topY"] - 0.12, 0.20), fluted(5.55, 41, 0.20),
+                fluted(5.42, 51.7, 0.17), fluted(5.40, 52.35, 0.02)], cement)
+    coit_uv(shaft.build("twenty_four_flutes", parent=root_obj, sharp_angle=40))
+    gallery = fc.MeshBuilder()
+
+    def annulus(radius, inner, z0, z1, mat):
+        gallery.lathe([(inner,z0), (radius,z0), (radius,z1), (inner,z1), (inner,z0)], 64, mat)
+
+    def arches(radius, inner, z0, z1, spring, rise, width, count):
+        # A repeated angular station at each jamb gives the opening a vertical reveal.
+        rim = [(-1, z0), (-width, z0)]
+        steps = 4 if count == 24 else 10
+        rim += [(width * math.sin(-math.pi / 2 + math.pi * j / steps),
+                 spring + rise * math.sin(math.pi * j / steps)) for j in range(steps + 1)]
+        rim += [(width, z0), (1, z0)]
+        for bay in range(count):
+            for (t, h), (u, k) in zip(rim, rim[1:]):
+                a, b = (bay + t / 2) * math.tau / count, (bay + u / 2) * math.tau / count
+                if b > a:
+                    gallery.poly([point(radius,a,h), point(radius,b,k), point(radius,b,z1), point(radius,a,z1)], cement)
+                    gallery.poly([point(inner,b,k), point(inner,a,h), point(inner,a,z1), point(inner,b,z1)], reveal)
+                if max(h,k) > z0:
+                    gallery.poly([point(inner,a,h), point(inner,b,k), point(radius,b,k), point(radius,a,h)], reveal)
+
+    annulus(5.40, 3.12, 52.32, 52.70, cement)
+    arches(5.40, 4.92, 52.68, 59.10, 57.27, 1.19, 0.71, 8)
+    gallery.cylinder(3.03, 52.50, 59.06, 64, reveal, caps=True)
+    for bay in range(8):
+        angle = bay * math.tau / 8
+        # Round pivot window on the recessed stair core.
+        normal = (math.cos(angle), math.sin(angle), 0)
+        tangent = (-normal[1], normal[0])
+        circle = [(3.05 * normal[0] + 0.47 * math.cos(t) * tangent[0],
+                   3.05 * normal[1] + 0.47 * math.cos(t) * tangent[1],
+                   56.0 + 0.47 * math.sin(t)) for t in [math.tau*j/20 for j in range(20)]]
+        gallery.poly_n(circle, glazing, normal)
+        for j in range(6):
+            theta = angle + (j - 2.5) * 0.076
+            x, y, _ = point(5.23, theta, 0)
+            LK.box_on(gallery, x, y, 52.70, 53.47, 0.13, 0.13, theta, cement)
+    annulus(5.40, 5.08, 53.45, 53.64, cement)
+    # Three inset clerestory lights per bay; the upper lantern is open to the sky.
+    arches(5.32, 4.96, 59.08, 60.55, 59.92, 0.16, 0.52, 24)
+    annulus(5.34, 3.04, 60.50, 60.74, cement)
+    arches(4.82, 4.44, 60.73, 63.79, 62.12, 0.91, 0.62, 8)
+    annulus(4.84, 4.44, 63.76, COIT_TOP, cement)
+    coit_uv(gallery.build("belvedere_and_open_lantern", parent=root_obj, sharp_angle=30))
+    fc.export_glb(filename, BUDGETS["coit-tower.glb"])
+
 
 
 # ============================================================================ City Hall

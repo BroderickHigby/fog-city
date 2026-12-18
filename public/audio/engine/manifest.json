@@ -1,0 +1,977 @@
+{
+ "schema": 1,
+ "note": "Recorded engine loop sets, built by assets/imports/engine-samples/prepare.mjs. Each loop holds one engine speed (rpm) at one load; loopStartS..loopEndS is one seamless turn.",
+ "sets": {
+  "four": {
+   "id": "four",
+   "label": "Inline four, 2.3 litre, sixteen valves (dynamometer)",
+   "cylinders": 4,
+   "idleRpm": 900,
+   "redlineRpm": 7000,
+   "maxRpm": 7448,
+   "loops": [
+    {
+     "name": "off-1038",
+     "load": "off",
+     "rpm": 1037.8,
+     "measuredRpm": 1038,
+     "spreadCents": 5.1,
+     "files": {
+      "ogg": "audio/engine/four/off-1038.ogg",
+      "mp3": "audio/engine/four/off-1038.mp3"
+     },
+     "loopStartS": 0.06,
+     "loopEndS": 3.181917,
+     "lengthS": 3.1219,
+     "cycles": 27,
+     "loudnessDb": -27.65,
+     "peakDb": -15.19,
+     "clicks": 0,
+     "seamStepRatio": 0.438,
+     "seamHfDb": -2.51,
+     "seamCorrelation": 0.531,
+     "fadeS": 0.8092,
+     "sourceSpanCents": 138.6,
+     "bytes": {
+      "ogg": 22162,
+      "mp3": 33140
+     },
+     "sha256": {
+      "ogg": "a292683cfac77d23bfec51dc2b96a4052a5aaec9b7698f2222f38b66cd9a6019",
+      "mp3": "df878acc9238418d12852c3ef1215e52d01e8c065702baffa532e14dc3a8284a"
+     },
+     "source": {
+      "sounds": [
+       "162515",
+       "162516"
+      ],
+      "fromS": 0.4,
+      "toS": 8,
+      "mic": "blend"
+     }
+    },
+    {
+     "name": "off-1291",
+     "load": "off",
+     "rpm": 1291,
+     "measuredRpm": 1291,
+     "spreadCents": 1.7,
+     "files": {
+      "ogg": "audio/engine/four/off-1291.ogg",
+      "mp3": "audio/engine/four/off-1291.mp3"
+     },
+     "loopStartS": 0.06,
+     "loopEndS": 1.361354,
+     "lengthS": 1.3014,
+     "cycles": 14,
+     "loudnessDb": -27.12,
+     "peakDb": -15.87,
+     "clicks": 0,
+     "seamStepRatio": 0.036,
+     "seamHfDb": -2.79,
+     "seamCorrelation": 0.912,
+     "fadeS": 0.2789,
+     "sourceSpanCents": 17.2,
+     "bytes": {
+      "ogg": 9894,
+      "mp3": 14900
+     },
+     "sha256": {
+      "ogg": "876f1fe575e874c79fabb102eba22beaa39619bd7f7d2ba97323310383f00de2",
+      "mp3": "89696935163f07cd31cf1d57aa5d27484bc907e11fc815e904dd9dd1f2ef26f7"
+     },
+     "source": {
+      "sounds": [
+       "162506",
+       "162507"
+      ],
+      "fromS": 0.15,
+      "toS": 1.8,
+      "mic": "blend"
+     },
+     "derived": "from on-1291: tone matched to the real closed-throttle loops"
+    },
+    {
+     "name": "off-1744",
+     "load": "off",
+     "rpm": 1743.7,
+     "measuredRpm": 1744,
+     "spreadCents": 2.1,
+     "files": {
+      "ogg": "audio/engine/four/off-1744.ogg",
+      "mp3": "audio/engine/four/off-1744.mp3"
+     },
+     "loopStartS": 0.06,
+     "loopEndS": 0.335271,
+     "lengthS": 0.2753,
+     "cycles": 4,
+     "loudnessDb": -26.39,
+     "peakDb": -14.82,
+     "clicks": 0,
+     "seamStepRatio": 0.414,
+     "seamHfDb": -1.81,
+     "seamCorrelation": 0.912,
+     "fadeS": 0.1373,
+     "sourceSpanCents": 284,
+     "bytes": {
+      "ogg": 3200,
+      "mp3": 4580
+     },
+     "sha256": {
+      "ogg": "dac8927d9e982801dba92147476f9833d503db4b3aaeb24012e750e44f809316",
+      "mp3": "09d9c7c9064ec531ef6b81920867e08e02fb8383c455494ca8065af193620a1c"
+     },
+     "source": {
+      "sounds": [
+       "162504"
+      ],
+      "fromS": 6.62,
+      "toS": 7.12,
+      "mic": "d6"
+     },
+     "derived": "from on-1744: tone matched to the real closed-throttle loops"
+    },
+    {
+     "name": "off-2429",
+     "load": "off",
+     "rpm": 2428.8,
+     "measuredRpm": 2431,
+     "spreadCents": 2.4,
+     "files": {
+      "ogg": "audio/engine/four/off-2429.ogg",
+      "mp3": "audio/engine/four/off-2429.mp3"
+     },
+     "loopStartS": 0.06,
+     "loopEndS": 2.431542,
+     "lengthS": 2.3715,
+     "cycles": 48,
+     "loudnessDb": -25.58,
+     "peakDb": -14.14,
+     "clicks": 0,
+     "seamStepRatio": 0.243,
+     "seamHfDb": -0.85,
+     "seamCorrelation": 0.547,
+     "fadeS": 0.593,
+     "sourceSpanCents": 11.5,
+     "bytes": {
+      "ogg": 16974,
+      "mp3": 25460
+     },
+     "sha256": {
+      "ogg": "4351841772b57ab3a86d388f7cf40546b07a65f7ae72953a29d0722b46bf8754",
+      "mp3": "f05b8e79fe97dcba536c2c1d4f6531ebab422bbcc6a255662aba0e1000dffd76"
+     },
+     "source": {
+      "sounds": [
+       "162518",
+       "162519"
+      ],
+      "fromS": 0.3,
+      "toS": 3.8,
+      "mic": "blend"
+     }
+    },
+    {
+     "name": "off-3390",
+     "load": "off",
+     "rpm": 3389.7,
+     "measuredRpm": 3395,
+     "spreadCents": 3.5,
+     "files": {
+      "ogg": "audio/engine/four/off-3390.ogg",
+      "mp3": "audio/engine/four/off-3390.mp3"
+     },
+     "loopStartS": 0.06,
+     "loopEndS": 0.449417,
+     "lengthS": 0.3894,
+     "cycles": 11,
+     "loudnessDb": -24.77,
+     "peakDb": -14.27,
+     "clicks": 0,
+     "seamStepRatio": 0.73,
+     "seamHfDb": -1.84,
+     "seamCorrelation": 0.948,
+     "fadeS": 0.1062,
+     "sourceSpanCents": 196.7,
+     "bytes": {
+      "ogg": 3929,
+      "mp3": 5780
+     },
+     "sha256": {
+      "ogg": "9e2c7103ed115d38103d3bc429392cee12aac3237849ff69446da7221ef798da",
+      "mp3": "626a6af81afbc06ec086a1276d9cd4cfa1e14a3482816ad56cc78668c16b2a1f"
+     },
+     "source": {
+      "sounds": [
+       "162504"
+      ],
+      "fromS": 3.95,
+      "toS": 4.5,
+      "mic": "d6"
+     },
+     "derived": "from on-3390: tone matched to the real closed-throttle loops"
+    },
+    {
+     "name": "off-4556",
+     "load": "off",
+     "rpm": 4555.7,
+     "measuredRpm": 4564,
+     "spreadCents": 10.1,
+     "files": {
+      "ogg": "audio/engine/four/off-4556.ogg",
+      "mp3": "audio/engine/four/off-4556.mp3"
+     },
+     "loopStartS": 0.06,
+     "loopEndS": 0.428771,
+     "lengthS": 0.3688,
+     "cycles": 14,
+     "loudnessDb": -24.05,
+     "peakDb": -13.48,
+     "clicks": 0,
+     "seamStepRatio": 0.384,
+     "seamHfDb": -2.92,
+     "seamCorrelation": 0.316,
+     "fadeS": 0.1054,
+     "sourceSpanCents": 310.1,
+     "bytes": {
+      "ogg": 3935,
+      "mp3": 5540
+     },
+     "sha256": {
+      "ogg": "388ab9cf32277a42bdb7898826f2c0755c9d23bd72ad6748835372f55ad7f6c5",
+      "mp3": "3d18708d556b4c3dc12ff800ab90f161fa632284fd67b354a44c9929854ffa2d"
+     },
+     "source": {
+      "sounds": [
+       "162502"
+      ],
+      "fromS": 1.22,
+      "toS": 1.75,
+      "mic": "4062"
+     },
+     "derived": "from on-4556: tone matched to the real closed-throttle loops"
+    },
+    {
+     "name": "off-6296",
+     "load": "off",
+     "rpm": 6295.9,
+     "measuredRpm": 6299,
+     "spreadCents": 1,
+     "files": {
+      "ogg": "audio/engine/four/off-6296.ogg",
+      "mp3": "audio/engine/four/off-6296.mp3"
+     },
+     "loopStartS": 0.06,
+     "loopEndS": 1.394208,
+     "lengthS": 1.3342,
+     "cycles": 70,
+     "loudnessDb": -23.26,
+     "peakDb": -12.99,
+     "clicks": 0,
+     "seamStepRatio": 0.498,
+     "seamHfDb": -1.7,
+     "seamCorrelation": 0.424,
+     "fadeS": 0.3241,
+     "sourceSpanCents": 4.6,
+     "bytes": {
+      "ogg": 10933,
+      "mp3": 15140
+     },
+     "sha256": {
+      "ogg": "b0f47f9c05d786544fdf2e0e18efa60c551900419b56fe96af7ff8eb2d15692d",
+      "mp3": "1b18bb9ab702ddd6fe7a6759560829885519f18e7c502f7d016142534d8551e4"
+     },
+     "source": {
+      "sounds": [
+       "162521",
+       "162522"
+      ],
+      "fromS": 0.15,
+      "toS": 1.85,
+      "mic": "blend"
+     }
+    },
+    {
+     "name": "on-1291",
+     "load": "on",
+     "rpm": 1291,
+     "measuredRpm": 1291,
+     "spreadCents": 1.7,
+     "files": {
+      "ogg": "audio/engine/four/on-1291.ogg",
+      "mp3": "audio/engine/four/on-1291.mp3"
+     },
+     "loopStartS": 0.06,
+     "loopEndS": 1.361354,
+     "lengthS": 1.3014,
+     "cycles": 14,
+     "loudnessDb": -19.94,
+     "peakDb": -8.43,
+     "clicks": 0,
+     "seamStepRatio": 0.045,
+     "seamHfDb": -2.88,
+     "seamCorrelation": 0.912,
+     "fadeS": 0.2789,
+     "sourceSpanCents": 17.2,
+     "bytes": {
+      "ogg": 10206,
+      "mp3": 14900
+     },
+     "sha256": {
+      "ogg": "c30040fa434c42dfad8b9b15720aa7e10f472262bac61142d801a2dde13e33a1",
+      "mp3": "caca8507ce04a3ad7dfbd06821e8bd27f34948f4ac2fd5c78a88a1e218736bbd"
+     },
+     "source": {
+      "sounds": [
+       "162506",
+       "162507"
+      ],
+      "fromS": 0.15,
+      "toS": 1.8,
+      "mic": "blend"
+     }
+    },
+    {
+     "name": "on-1744",
+     "load": "on",
+     "rpm": 1743.7,
+     "measuredRpm": 1744,
+     "spreadCents": 2.1,
+     "files": {
+      "ogg": "audio/engine/four/on-1744.ogg",
+      "mp3": "audio/engine/four/on-1744.mp3"
+     },
+     "loopStartS": 0.06,
+     "loopEndS": 0.335271,
+     "lengthS": 0.2753,
+     "cycles": 4,
+     "loudnessDb": -19.07,
+     "peakDb": -8,
+     "clicks": 0,
+     "seamStepRatio": 0.428,
+     "seamHfDb": -1.95,
+     "seamCorrelation": 0.912,
+     "fadeS": 0.1373,
+     "sourceSpanCents": 284,
+     "bytes": {
+      "ogg": 3346,
+      "mp3": 4580
+     },
+     "sha256": {
+      "ogg": "4a15f60105afd107b3222997ae159ad90846a163deb28df7129a3e15f80833fe",
+      "mp3": "ed81aed904278b0986b3cf867156a48f9e4b66f7d25a17984756a666fbf0594d"
+     },
+     "source": {
+      "sounds": [
+       "162504"
+      ],
+      "fromS": 6.62,
+      "toS": 7.12,
+      "mic": "d6"
+     }
+    },
+    {
+     "name": "on-2129",
+     "load": "on",
+     "rpm": 2128.7,
+     "measuredRpm": 2130,
+     "spreadCents": 2.6,
+     "files": {
+      "ogg": "audio/engine/four/on-2129.ogg",
+      "mp3": "audio/engine/four/on-2129.mp3"
+     },
+     "loopStartS": 0.06,
+     "loopEndS": 0.398229,
+     "lengthS": 0.3382,
+     "cycles": 6,
+     "loudnessDb": -18.48,
+     "peakDb": -8.61,
+     "clicks": 0,
+     "seamStepRatio": 0.498,
+     "seamHfDb": 0.27,
+     "seamCorrelation": 0.885,
+     "fadeS": 0.1127,
+     "sourceSpanCents": 233.1,
+     "bytes": {
+      "ogg": 3800,
+      "mp3": 5300
+     },
+     "sha256": {
+      "ogg": "2664d286a78cef16ef59c42ab9cd62dd75a897eef54a220f231a9b1e51f80866",
+      "mp3": "fc1df96a93268c92d735de9e9cfa71ea5b3f30901eaa24b0400a3a66fc1aef8f"
+     },
+     "source": {
+      "sounds": [
+       "162504"
+      ],
+      "fromS": 5.95,
+      "toS": 6.45,
+      "mic": "d6"
+     }
+    },
+    {
+     "name": "on-2556",
+     "load": "on",
+     "rpm": 2555.9,
+     "measuredRpm": 2558,
+     "spreadCents": 1.6,
+     "files": {
+      "ogg": "audio/engine/four/on-2556.ogg",
+      "mp3": "audio/engine/four/on-2556.mp3"
+     },
+     "loopStartS": 0.06,
+     "loopEndS": 2.454458,
+     "lengthS": 2.3945,
+     "cycles": 51,
+     "loudnessDb": -17.95,
+     "peakDb": -7.46,
+     "clicks": 0,
+     "seamStepRatio": 0.835,
+     "seamHfDb": -0.34,
+     "seamCorrelation": 0.851,
+     "fadeS": 0.6106,
+     "sourceSpanCents": 4.4,
+     "bytes": {
+      "ogg": 17959,
+      "mp3": 25700
+     },
+     "sha256": {
+      "ogg": "fc0078fdf000536f1c7990c1085b0ed900eec359eb40db6cbfaf3ea94b11c3f7",
+      "mp3": "b87377358eaf7138ccf4ce020c485c76a611735319f784e3c9a783c7cdaa63a6"
+     },
+     "source": {
+      "sounds": [
+       "162509",
+       "162510"
+      ],
+      "fromS": 0.3,
+      "toS": 4.6,
+      "mic": "blend"
+     }
+    },
+    {
+     "name": "on-3390",
+     "load": "on",
+     "rpm": 3389.7,
+     "measuredRpm": 3394,
+     "spreadCents": 3.8,
+     "files": {
+      "ogg": "audio/engine/four/on-3390.ogg",
+      "mp3": "audio/engine/four/on-3390.mp3"
+     },
+     "loopStartS": 0.06,
+     "loopEndS": 0.449417,
+     "lengthS": 0.3894,
+     "cycles": 11,
+     "loudnessDb": -17.12,
+     "peakDb": -6.78,
+     "clicks": 0,
+     "seamStepRatio": 0.748,
+     "seamHfDb": -1.8,
+     "seamCorrelation": 0.948,
+     "fadeS": 0.1062,
+     "sourceSpanCents": 196.7,
+     "bytes": {
+      "ogg": 4158,
+      "mp3": 5780
+     },
+     "sha256": {
+      "ogg": "fba0112d68ffed3706d34303724ab78af954ea764ecef3de6a94482b56e303d3",
+      "mp3": "6f2cf60bbc873f4e1c82a7c26c2562d9bc3fddbe73b8eb78c8751ed31f0b3e01"
+     },
+     "source": {
+      "sounds": [
+       "162504"
+      ],
+      "fromS": 3.95,
+      "toS": 4.5,
+      "mic": "d6"
+     }
+    },
+    {
+     "name": "on-4556",
+     "load": "on",
+     "rpm": 4555.7,
+     "measuredRpm": 4563,
+     "spreadCents": 10.2,
+     "files": {
+      "ogg": "audio/engine/four/on-4556.ogg",
+      "mp3": "audio/engine/four/on-4556.mp3"
+     },
+     "loopStartS": 0.06,
+     "loopEndS": 0.428771,
+     "lengthS": 0.3688,
+     "cycles": 14,
+     "loudnessDb": -16.26,
+     "peakDb": -5.4,
+     "clicks": 0,
+     "seamStepRatio": 0.375,
+     "seamHfDb": -2.65,
+     "seamCorrelation": 0.316,
+     "fadeS": 0.1054,
+     "sourceSpanCents": 310.1,
+     "bytes": {
+      "ogg": 4160,
+      "mp3": 5540
+     },
+     "sha256": {
+      "ogg": "e99771efff7eec8aa3fdf8c56e4a224157c351812b3cec8fef14de08bce667c6",
+      "mp3": "5550520cda978e08247c968f906c945706ad8fa84f5afa5a470ee1d94f2db1ef"
+     },
+     "source": {
+      "sounds": [
+       "162502"
+      ],
+      "fromS": 1.22,
+      "toS": 1.75,
+      "mic": "4062"
+     }
+    },
+    {
+     "name": "on-6207",
+     "load": "on",
+     "rpm": 6206.7,
+     "measuredRpm": 6211,
+     "spreadCents": 1.4,
+     "files": {
+      "ogg": "audio/engine/four/on-6207.ogg",
+      "mp3": "audio/engine/four/on-6207.mp3"
+     },
+     "loopStartS": 0.06,
+     "loopEndS": 1.142708,
+     "lengthS": 1.0827,
+     "cycles": 56,
+     "loudnessDb": -15.35,
+     "peakDb": -5.02,
+     "clicks": 0,
+     "seamStepRatio": 0.448,
+     "seamHfDb": -1.34,
+     "seamCorrelation": 0.468,
+     "fadeS": 0.2706,
+     "sourceSpanCents": 15.7,
+     "bytes": {
+      "ogg": 9554,
+      "mp3": 12740
+     },
+     "sha256": {
+      "ogg": "373f277a3366fe3db25fdd5b9413ab13b1cbb641acd9d2f8e9058f8dda424a90",
+      "mp3": "fab448e13f55c187582b1fbf30d089e2919518b2a9949f443ab76022d5c40711"
+     },
+     "source": {
+      "sounds": [
+       "162512",
+       "162513"
+      ],
+      "fromS": 0.15,
+      "toS": 1.55,
+      "mic": "blend"
+     }
+    }
+   ],
+   "credit": [
+    {
+     "author": "Chippy569",
+     "licence": "CC0-1.0",
+     "pages": [
+      "https://freesound.org/people/Chippy569/sounds/162515/",
+      "https://freesound.org/people/Chippy569/sounds/162516/",
+      "https://freesound.org/people/Chippy569/sounds/162518/",
+      "https://freesound.org/people/Chippy569/sounds/162519/",
+      "https://freesound.org/people/Chippy569/sounds/162521/",
+      "https://freesound.org/people/Chippy569/sounds/162522/",
+      "https://freesound.org/people/Chippy569/sounds/162506/",
+      "https://freesound.org/people/Chippy569/sounds/162507/",
+      "https://freesound.org/people/Chippy569/sounds/162509/",
+      "https://freesound.org/people/Chippy569/sounds/162510/",
+      "https://freesound.org/people/Chippy569/sounds/162512/",
+      "https://freesound.org/people/Chippy569/sounds/162513/",
+      "https://freesound.org/people/Chippy569/sounds/162504/",
+      "https://freesound.org/people/Chippy569/sounds/162502/"
+     ]
+    }
+   ],
+   "bytes": {
+    "ogg": 124210,
+    "mp3": 179080
+   }
+  },
+  "v8": {
+   "id": "v8",
+   "label": "Flat-plane V8, 3.6 litre (standing, free revs)",
+   "cylinders": 8,
+   "idleRpm": 1000,
+   "redlineRpm": 8500,
+   "maxRpm": 5084,
+   "loops": [
+    {
+     "name": "off-1081",
+     "load": "off",
+     "rpm": 1081.2,
+     "measuredRpm": 1082,
+     "spreadCents": 4.6,
+     "files": {
+      "ogg": "audio/engine/v8/off-1081.ogg",
+      "mp3": "audio/engine/v8/off-1081.mp3"
+     },
+     "loopStartS": 0.06,
+     "loopEndS": 3.056583,
+     "lengthS": 2.9966,
+     "cycles": 27,
+     "loudnessDb": -27.82,
+     "peakDb": -14.03,
+     "clicks": 0,
+     "seamStepRatio": 0.163,
+     "seamHfDb": 2.96,
+     "seamCorrelation": 0.917,
+     "fadeS": 0.7768,
+     "sourceSpanCents": 129,
+     "bytes": {
+      "ogg": 19518,
+      "mp3": 31700
+     },
+     "sha256": {
+      "ogg": "3fd2f538b37c13855a331b83ea63bbad71a7c4f6d1e7fe8c33c0433457a9442a",
+      "mp3": "dc66e932738af10dc622bfb220f33ab680f3a550a2c3da6fd955aad5d14b4866"
+     },
+     "source": {
+      "sounds": [
+       "241083"
+      ],
+      "fromS": 20.4,
+      "toS": 26,
+      "mic": "as recorded"
+     }
+    },
+    {
+     "name": "off-1641",
+     "load": "off",
+     "rpm": 1641.1,
+     "measuredRpm": 1642,
+     "spreadCents": 1.1,
+     "files": {
+      "ogg": "audio/engine/v8/off-1641.ogg",
+      "mp3": "audio/engine/v8/off-1641.mp3"
+     },
+     "loopStartS": 0.06,
+     "loopEndS": 1.156833,
+     "lengthS": 1.0968,
+     "cycles": 15,
+     "loudnessDb": -26.84,
+     "peakDb": -16.35,
+     "clicks": 0,
+     "seamStepRatio": 0.068,
+     "seamHfDb": -1.02,
+     "seamCorrelation": 0.712,
+     "fadeS": 0.2925,
+     "sourceSpanCents": 65.3,
+     "bytes": {
+      "ogg": 8308,
+      "mp3": 12740
+     },
+     "sha256": {
+      "ogg": "37c8ce34551fab0c2fbb83fe1184bbee21f1f96dfd029c16116b1ce89bcb6003",
+      "mp3": "67336b3f3094baacc855e50c29a1e9ccd721c5f3504f604dc879b6115625995c"
+     },
+     "source": {
+      "sounds": [
+       "241083"
+      ],
+      "fromS": 12.45,
+      "toS": 13.95,
+      "mic": "as recorded"
+     },
+     "derived": "from on-1641: tone matched to the real closed-throttle loops"
+    },
+    {
+     "name": "off-2386",
+     "load": "off",
+     "rpm": 2385.6,
+     "measuredRpm": 2385,
+     "spreadCents": 1.5,
+     "files": {
+      "ogg": "audio/engine/v8/off-2386.ogg",
+      "mp3": "audio/engine/v8/off-2386.mp3"
+     },
+     "loopStartS": 0.06,
+     "loopEndS": 0.613312,
+     "lengthS": 0.5533,
+     "cycles": 11,
+     "loudnessDb": -25.97,
+     "peakDb": -18.01,
+     "clicks": 0,
+     "seamStepRatio": 0.382,
+     "seamHfDb": 0.12,
+     "seamCorrelation": 0.443,
+     "fadeS": 0.1509,
+     "sourceSpanCents": 108,
+     "bytes": {
+      "ogg": 4901,
+      "mp3": 7460
+     },
+     "sha256": {
+      "ogg": "fd295e00532ffa8452526e80788485546ec5b4c5375ad1e12c3367fce190c362",
+      "mp3": "ab1f313adcdf6d59149e5a53a3a8a4828b6f4685e25f09b98e7604ea45c7a9f3"
+     },
+     "source": {
+      "sounds": [
+       "241083"
+      ],
+      "fromS": 14.95,
+      "toS": 15.7,
+      "mic": "as recorded"
+     },
+     "derived": "from on-2386: tone matched to the real closed-throttle loops"
+    },
+    {
+     "name": "off-2778",
+     "load": "off",
+     "rpm": 2778.1,
+     "measuredRpm": 2768,
+     "spreadCents": 1.3,
+     "files": {
+      "ogg": "audio/engine/v8/off-2778.ogg",
+      "mp3": "audio/engine/v8/off-2778.mp3"
+     },
+     "loopStartS": 0.06,
+     "loopEndS": 0.621542,
+     "lengthS": 0.5615,
+     "cycles": 13,
+     "loudnessDb": -25.61,
+     "peakDb": -14.45,
+     "clicks": 0,
+     "seamStepRatio": 0.024,
+     "seamHfDb": -0.89,
+     "seamCorrelation": 0.442,
+     "fadeS": 0.13,
+     "sourceSpanCents": 90,
+     "bytes": {
+      "ogg": 5273,
+      "mp3": 7460
+     },
+     "sha256": {
+      "ogg": "335d6dfcce2d9ce62f87d005d5326cb4c6fca0641280b057af8d841db4e08cba",
+      "mp3": "68cb553b4bcf18011f4f013fbf85fbbab208abf641e687fbb51d7d89481ce936"
+     },
+     "source": {
+      "sounds": [
+       "241083"
+      ],
+      "fromS": 7.45,
+      "toS": 8.2,
+      "mic": "as recorded"
+     },
+     "derived": "from on-2778: tone matched to the real closed-throttle loops"
+    },
+    {
+     "name": "off-4236",
+     "load": "off",
+     "rpm": 4236.3,
+     "measuredRpm": 4240,
+     "spreadCents": 12.1,
+     "files": {
+      "ogg": "audio/engine/v8/off-4236.ogg",
+      "mp3": "audio/engine/v8/off-4236.mp3"
+     },
+     "loopStartS": 0.06,
+     "loopEndS": 0.229958,
+     "lengthS": 0.17,
+     "cycles": 6,
+     "loudnessDb": -24.63,
+     "peakDb": -12.86,
+     "clicks": 0,
+     "seamStepRatio": 0.056,
+     "seamHfDb": -0.75,
+     "seamCorrelation": 0.448,
+     "fadeS": 0.0569,
+     "sourceSpanCents": 160.9,
+     "bytes": {
+      "ogg": 2372,
+      "mp3": 3620
+     },
+     "sha256": {
+      "ogg": "98b5e9088c8de25e5b4cbcf832883877f6e228cfd2f4549dd563e4e296b72f89",
+      "mp3": "3ce35ea1c9f29dcd998fb24afed0c12537ecb54ca9336f06845bd33a400ca77f"
+     },
+     "source": {
+      "sounds": [
+       "241083"
+      ],
+      "fromS": 8.52,
+      "toS": 8.78,
+      "mic": "as recorded"
+     },
+     "derived": "from on-4236: tone matched to the real closed-throttle loops"
+    },
+    {
+     "name": "on-1641",
+     "load": "on",
+     "rpm": 1641.1,
+     "measuredRpm": 1643,
+     "spreadCents": 1.1,
+     "files": {
+      "ogg": "audio/engine/v8/on-1641.ogg",
+      "mp3": "audio/engine/v8/on-1641.mp3"
+     },
+     "loopStartS": 0.06,
+     "loopEndS": 1.156833,
+     "lengthS": 1.0968,
+     "cycles": 15,
+     "loudnessDb": -19.61,
+     "peakDb": -6.64,
+     "clicks": 0,
+     "seamStepRatio": 0.256,
+     "seamHfDb": -1.27,
+     "seamCorrelation": 0.712,
+     "fadeS": 0.2925,
+     "sourceSpanCents": 65.3,
+     "bytes": {
+      "ogg": 9214,
+      "mp3": 12740
+     },
+     "sha256": {
+      "ogg": "ab26376d7a72425d7fddd19a03bd85bd463a8e8b21db72adbf9c080be9ae5217",
+      "mp3": "84560bfb9ca64c634b9a30e2adec7ac028a6da5380a57007c622810edf8cfd07"
+     },
+     "source": {
+      "sounds": [
+       "241083"
+      ],
+      "fromS": 12.45,
+      "toS": 13.95,
+      "mic": "as recorded"
+     }
+    },
+    {
+     "name": "on-2386",
+     "load": "on",
+     "rpm": 2385.6,
+     "measuredRpm": 2387,
+     "spreadCents": 0.5,
+     "files": {
+      "ogg": "audio/engine/v8/on-2386.ogg",
+      "mp3": "audio/engine/v8/on-2386.mp3"
+     },
+     "loopStartS": 0.06,
+     "loopEndS": 0.613312,
+     "lengthS": 0.5533,
+     "cycles": 11,
+     "loudnessDb": -18.56,
+     "peakDb": -8.99,
+     "clicks": 0,
+     "seamStepRatio": 0.22,
+     "seamHfDb": 0.12,
+     "seamCorrelation": 0.443,
+     "fadeS": 0.1509,
+     "sourceSpanCents": 108,
+     "bytes": {
+      "ogg": 5507,
+      "mp3": 7460
+     },
+     "sha256": {
+      "ogg": "a788e34b053f78ef1f2179d4cb2ad854c57f6ae916c7d68fc0856c3844c7db3e",
+      "mp3": "22ac5fca45a1d03d9c1f49d168d33fc210e25da96e8b89cfc4d7bf75d37e5e24"
+     },
+     "source": {
+      "sounds": [
+       "241083"
+      ],
+      "fromS": 14.95,
+      "toS": 15.7,
+      "mic": "as recorded"
+     }
+    },
+    {
+     "name": "on-2778",
+     "load": "on",
+     "rpm": 2778.1,
+     "measuredRpm": 2767,
+     "spreadCents": 1.2,
+     "files": {
+      "ogg": "audio/engine/v8/on-2778.ogg",
+      "mp3": "audio/engine/v8/on-2778.mp3"
+     },
+     "loopStartS": 0.06,
+     "loopEndS": 0.621542,
+     "lengthS": 0.5615,
+     "cycles": 13,
+     "loudnessDb": -18.14,
+     "peakDb": -7.23,
+     "clicks": 0,
+     "seamStepRatio": 0.125,
+     "seamHfDb": -0.82,
+     "seamCorrelation": 0.442,
+     "fadeS": 0.13,
+     "sourceSpanCents": 90,
+     "bytes": {
+      "ogg": 5825,
+      "mp3": 7460
+     },
+     "sha256": {
+      "ogg": "c2216a562752000b0000245907f3f75de044d93f7fb845c64cdd3c1cbf5efdf5",
+      "mp3": "44dcaced815dededfff0cdc81d718a2d112fd86e6cd51bb760d7aca8105a69a1"
+     },
+     "source": {
+      "sounds": [
+       "241083"
+      ],
+      "fromS": 7.45,
+      "toS": 8.2,
+      "mic": "as recorded"
+     }
+    },
+    {
+     "name": "on-4236",
+     "load": "on",
+     "rpm": 4236.3,
+     "measuredRpm": 4240,
+     "spreadCents": 11.5,
+     "files": {
+      "ogg": "audio/engine/v8/on-4236.ogg",
+      "mp3": "audio/engine/v8/on-4236.mp3"
+     },
+     "loopStartS": 0.06,
+     "loopEndS": 0.229958,
+     "lengthS": 0.17,
+     "cycles": 6,
+     "loudnessDb": -16.95,
+     "peakDb": -6,
+     "clicks": 0,
+     "seamStepRatio": 0.143,
+     "seamHfDb": -0.82,
+     "seamCorrelation": 0.448,
+     "fadeS": 0.0569,
+     "sourceSpanCents": 160.9,
+     "bytes": {
+      "ogg": 2664,
+      "mp3": 3620
+     },
+     "sha256": {
+      "ogg": "e1bab6fbe84c51a0a80702ae0e99185af7b37de5d53deb728ecacbbeab22f0e7",
+      "mp3": "a164dd856718a5e47eb8c265664d0b974db938f0795602c9c05915ef3a773cc6"
+     },
+     "source": {
+      "sounds": [
+       "241083"
+      ],
+      "fromS": 8.52,
+      "toS": 8.78,
+      "mic": "as recorded"
+     }
+    }
+   ],
+   "credit": [
+    {
+     "author": "PritzProductions",
+     "licence": "CC0-1.0",
+     "pages": [
+      "https://freesound.org/people/PritzProductions/sounds/241083/"
+     ]
+    }
+   ],
+   "bytes": {
+    "ogg": 63582,
+    "mp3": 94260
+   }
+  }
+ }
+}

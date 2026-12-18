@@ -41,6 +41,8 @@ import { buildTileMeshes, type TileMeshes } from "./tile-build.ts";
 import type { RoadContext } from "./tile-geometry.ts";
 import { DEFAULT_HYSTERESIS_M, DEFAULT_RADIUS_M, distanceToBounds, selectTiles, tileBounds, type TileBounds } from "./tile-select.ts";
 import type { GroundFn, Manifest, ManifestTile, RoadEdge, RoadGraph } from "./types.ts";
+import { cutStreetSpans } from "./street-spans.ts";
+import type { LandmarkWorldReplacement } from "../io/landmark-world.ts";
 
 export interface StreamerOptions {
   parent: THREE.Object3D;
@@ -60,6 +62,13 @@ export interface StreamerOptions {
   glbRetryMs?: number;
   /** Test seam: replaces the tile loader (createTileLoader().loadAsync). */
   loadGltf?: (url: string) => Promise<GLTF>;
+  /**
+   * Adjust registered building faces before the baked or fallback geometry generates its near relief.
+   * It may return its work as steps (a generator): a tile glb being built a step at a time runs them inside
+   * its own frame budget, and every other caller runs them at once.
+   */
+  prepareBuildingGeometry?: (id: string, geometry: THREE.BufferGeometry, matrix: THREE.Matrix4, group: THREE.Group,
+    detailSources: Map<string, TileCollider["buildings"][number]>) => void | Iterable<void>;
   /** Called with each tile's group when it becomes visible (e.g. to set shadow flags). */
   onReady?: (group: THREE.Group) => void;
   /** Retire renderer-owned static/proxy work before tile resources are disposed. */
@@ -74,6 +83,8 @@ export interface StreamerOptions {
    * hosted build ships no per-tile colliders), and the tile is built from `colliders`.
    */
   fallbackCollider?: (id: string) => Promise<TileCollider | null>;
+  /** Footprint records the world cut into podium and street decks (src/io/street-spans.ts); their baked ranges are redrawn as those pieces. */
+  streetSpans?: readonly LandmarkWorldReplacement[];
 }
 
 type TileState = "loading" | "building" | "ready" | "failed";
@@ -84,6 +95,9 @@ interface TileRecord {
   state: TileState;
   group: THREE.Group;
   gen: Generator<void, TileMeshes, void> | null;
+  /** The glb's meshes being prepared a step at a time (gltfSteps), and the glb's root until it joins the group. */
+  glb: Generator<void, void, void> | null;
+  glbRoot: THREE.Object3D | null;
   props: TileProps | null;
   geometries: THREE.BufferGeometry[];
   ownedMaterials: THREE.Material[];
@@ -196,6 +210,20 @@ export class TileStreamer {
     return true;
   }
 
+  /** True when every tile within `radius` of (x, z) is built (or failed); tiles further out may still be arriving. */
+  settledWithin(x: number, z: number, radius: number): boolean {
+    if (this.dirty || !Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(this.lastX)) return false;
+    const r = Math.min(radius, this.radius);
+    for (const bounds of this.bounds) {
+      if (distanceToBounds(bounds, x, z) > r) continue;
+      // Only tiles the streamer selected around its own centre can arrive; the rest never block.
+      if (distanceToBounds(bounds, this.lastX, this.lastZ) > this.radius) continue;
+      const state = this.records.get(bounds.id)?.state;
+      if (state !== "ready" && state !== "failed") return false;
+    }
+    return true;
+  }
+
   /** Street/terrain coverage for the first view, without waiting for distant scenery. */
   startupSurfaceReady(x: number, z: number): boolean {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
@@ -205,6 +233,11 @@ export class TileStreamer {
     }
     // A debug camera over open water has no nearby land tile to wait for.
     return true;
+  }
+
+  /** The surveyed shell stays visible when a fitted exterior supplies its own trim. */
+  hideFacadeDetails(ids: Iterable<string>): void {
+    this.characters.hide(ids);
   }
 
   /** Buildings replaced by landmarks: hidden in present tiles now and in tiles loaded later. */
@@ -273,6 +306,8 @@ export class TileStreamer {
         state: "loading",
         group: new THREE.Group(),
         gen: null,
+        glb: null,
+        glbRoot: null,
         props: null,
         characters:[],
         geometries: [],
@@ -341,23 +376,44 @@ export class TileStreamer {
     );
   }
 
+  /**
+   * A tile's glb has arrived. Its meshes are prepared in steps (drape, water cut, tint, street spans,
+   * building detail), one mesh part at a time, inside update()'s time budget: a whole tile in one go was
+   * 100 to 300 ms of the main thread at CPU x3 between two frames of a drive (the waterfront's air-perf 4,
+   * 2026-12-02). Where no frame budget is set up (the src/ game, tests: no globalThis.__fcAirPhase) the
+   * steps run at once, as before.
+   */
   private onGltf(rec: TileRecord, gltf: GLTF): void {
-    const root = gltf.scene;
     if (rec.dropped) {
-      disposeObject(root);
+      disposeObject(gltf.scene);
       return;
     }
     rec.glbLoaded = true;
+    const steps = this.gltfSteps(rec, gltf);
+    if ((globalThis as { __fcAirPhase?: unknown }).__fcAirPhase === undefined) {
+      while (!steps.next().done) { /* at once */ }
+      return;
+    }
+    rec.state = "building";
+    rec.glb = steps;
+    rec.glbRoot = gltf.scene;
+  }
+
+  private *gltfSteps(rec: TileRecord, gltf: GLTF): Generator<void, void, void> {
+    const root = gltf.scene;
     root.updateMatrixWorld(true);
     const layers = { buildings: false, ground: false, roads: false };
-    root.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh) return;
+    const spanMeshes: THREE.Mesh[] = [];
+    const meshes: THREE.Mesh[] = [];
+    root.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
+    for (const mesh of meshes) {
+      if (rec.dropped) { disposeObject(root); return; }
       let geo = mesh.geometry;
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       if (mats.length && mats.every(m => { const layer = tileLayer(m.name, mesh.name); return layer === "road" || layer === "freeway"; })) {
         const draped = drapePavement(geo, mesh.matrixWorld, this.pavementFields(rec, geo, mesh.matrixWorld));
         if (draped) { geo.dispose(); mesh.geometry = geo = draped; }
+        yield;
       }
       rec.geometries.push(geo);
       const next = mats.map((m) => {
@@ -377,19 +433,42 @@ export class TileStreamer {
         return materialFor(this.opts.materials, layer, { hasNormals: !!geo.getAttribute("normal"), hasUv: !!geo.getAttribute("uv") });
       });
       mesh.material = Array.isArray(mesh.material) ? next : next[0]!;
+      yield;
       // Building ranges: primitive extras (this repo) or node extras (pipeline).
       const nodeRanges = (mesh.userData as { buildings?: unknown }).buildings;
       if (!geo.userData.fcBuildings && Array.isArray(nodeRanges)) geo.userData.fcBuildings = nodeRanges;
       if (Array.isArray(geo.userData.fcBuildings)) {
         rec.hideable.push(geo);
         if(mats.some(m=>tileLayer(m.name,mesh.name)==="building")){
+          // Before characterising: a cut record's baked range leaves this geometry's ranges.
+          const spans=this.opts.streetSpans?.length?cutStreetSpans(geo,mesh.matrixWorld,this.opts.streetSpans):null;
+          if(spans){const extra=new THREE.Mesh(spans,mesh.material);extra.name="buildings:street-spans";spanMeshes.push(extra);}
           const colliders=new Map((this.opts.colliders.get(rec.id)?.buildings??[]).map(b=>[b.id,b]));
+          yield;
+          const prepare=this.opts.prepareBuildingGeometry?.(rec.id,geo,mesh.matrixWorld,rec.group,colliders);
+          if(prepare)yield* prepare;
+          yield;
           rec.characters.push(...characterizeBuildings(geo,mesh.matrixWorld,colliders));
+          yield;
         }
       }
-    });
+    }
+    if (rec.dropped) { disposeObject(root); return; }
+    for (const extra of spanMeshes) {
+      // World-space pieces: undo the glb root's transform (identity for pipeline tiles).
+      extra.matrix.copy(root.matrixWorld).invert();
+      extra.matrixAutoUpdate = false;
+      root.add(extra);
+      extra.updateMatrixWorld(true);
+      rec.geometries.push(extra.geometry);
+      rec.hideable.push(extra.geometry);
+      const colliders=new Map((this.opts.colliders.get(rec.id)?.buildings??[]).map(b=>[b.id,b]));
+      rec.characters.push(...characterizeBuildings(extra.geometry,extra.matrixWorld,colliders));
+    }
     root.traverse((o) => (o.matrixAutoUpdate = false));
     rec.group.add(root);
+    yield;
+    if (rec.dropped) return; // (the unload disposed the group, the root in it)
     // Build whatever the glb did not provide.
     this.startBuild(rec, { buildings: !layers.buildings, ground: !layers.ground, roads: !layers.roads });
   }
@@ -447,6 +526,18 @@ export class TileStreamer {
   private pump(budgetMs: number): void {
     const t0 = performance.now();
     for (const rec of this.records.values()) {
+      if (rec.state === "building" && rec.glb) {
+        // (the glb's own meshes, a step at a time: gltfSteps; its last step starts the build of the rest)
+        const steps = rec.glb;
+        let done = false;
+        for (;;) {
+          done = steps.next().done === true;
+          if (done || performance.now() - t0 > budgetMs) break;
+        }
+        if (!done) return;
+        if (rec.glb === steps) { rec.glb = null; rec.glbRoot = null; }
+        if (performance.now() - t0 > budgetMs) return;
+      }
       if (rec.state !== "building" || !rec.gen) continue;
       for (;;) {
         const r = rec.gen.next();
@@ -474,6 +565,8 @@ export class TileStreamer {
         }
         if(name==="buildings"){
           const colliders=new Map((rec.collider??this.opts.colliders.get(rec.id))?.buildings.map(b=>[b.id,b])??[]);
+          const prepare=this.opts.prepareBuildingGeometry?.(rec.id,g,IDENTITY,rec.group,colliders);
+          if(prepare)for(const _ of prepare){ /* at once */ }
           rec.characters.push(...characterizeBuildings(g,IDENTITY,colliders));
         }
         rec.geometries.push(g);
@@ -535,6 +628,8 @@ export class TileStreamer {
     if (rec.state === "ready") this.opts.onTileVisible?.(id, false);
     rec.dropped = true;
     rec.gen = null;
+    if (rec.glb) { rec.glb = null; if (rec.glbRoot && !rec.glbRoot.parent) disposeObject(rec.glbRoot); }
+    rec.glbRoot = null;
     if (rec.retryTimer !== null) clearTimeout(rec.retryTimer);
     rec.retryTimer = null;
     const retirement=this.opts.onUnload?.(rec.group);

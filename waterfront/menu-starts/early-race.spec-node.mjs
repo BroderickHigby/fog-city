@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { earlyRace } from './early-race.mjs';
+
+function setup(t) {
+  class Control extends EventTarget {
+    classList = { contains: name => name === 'grid-start', toggle() {} };
+    append() {}
+    prepend() {}
+    remove() {}
+    querySelector() { return this; }
+    setAttribute() {}
+    focus() { document.activeElement = this; }
+  }
+  let button;
+  globalThis.window = new EventTarget();
+  globalThis.document = Object.assign(new EventTarget(), {
+    body: {}, createElement(name) {
+      if (name === 'button') return button = new Control();
+      return new Control();
+    },
+  });
+  document.activeElement = document.body;
+  t.after(() => { delete globalThis.window; delete globalThis.document; });
+  const options = new Control(), events = [];
+  const grid = earlyRace({ $: id => id === 'start-options' ? options : new Control(),
+    play: () => events.push('play'), pause: () => events.push('pause') });
+  const key = (key, type = 'keydown', extra = {}) => {
+    const e = Object.assign(new Event(type, { cancelable: true }), { key, ...extra });
+    Object.defineProperty(e, 'target', { value: document.activeElement });
+    window.dispatchEvent(e);
+  };
+  const finish = () => grid.finish((tap, held) => { events.push([tap, ...held]); return true; });
+  return { events, key, button, options, finish };
+}
+
+test('one held key starts music immediately and passes gas only once on the first frame', t => {
+  const { key, events, finish } = setup(t);
+  key('W');
+  key('w', 'keydown', { repeat: true });
+  assert.deepEqual(events, ['play']);
+  finish(); key('W'); finish();
+  assert.deepEqual(events, ['play', [false, 'w']]);
+});
+
+test('no stuck gas if the player released the key while the road loaded', t => {
+  const { key, events, finish } = setup(t);
+  key('ArrowUp'); key('ArrowUp', 'keyup'); finish();
+  assert.deepEqual(events, ['play', [false]]);
+});
+
+test('Options, Escape and backgrounding cancel a pending start and pause music', t => {
+  const { key, events, finish, options } = setup(t);
+  key('W', 'keydown', { metaKey: true });
+  key('Enter'); key('Escape');
+  key(' '); options.dispatchEvent(new Event('click'));
+  key('W'); document.hidden = true; document.dispatchEvent(new Event('visibilitychange'));
+  document.hidden = false; finish();
+  assert.deepEqual(events, ['play', 'pause', 'play', 'pause', 'play', 'pause']);
+});
+
+test('a completed touch carries through as a tap for the race controls', t => {
+  const { button, events, finish } = setup(t);
+  button.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType: 'touch' }));
+  assert.deepEqual(events, []);
+  button.dispatchEvent(Object.assign(new Event('click'), { detail: 1 }));
+  finish();
+  assert.deepEqual(events, ['play', [true]]);
+});

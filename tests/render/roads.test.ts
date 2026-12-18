@@ -58,7 +58,14 @@ for (const world of ["dev", "dev-city"]) {
       let closest = Infinity;
       for (const l of lamps) for (const n of junctions) closest = Math.min(closest, Math.hypot(l.x - n.x, l.z - n.z));
       expect(closest).toBeGreaterThan(3);
-      expect(streetTreeSpots(g.edges, clr)).toEqual(streetTreeSpots(g.edges, clr));
+      const trees = streetTreeSpots(g.edges, clr);
+      expect(trees.length).toBeGreaterThan(lamps.length); // both sidewalks, closer together than the lamps
+      expect(streetTreeSpots(g.edges, clr)).toEqual(trees);
+      // Trees keep further from a junction than the lamps do, so none stands in a crossing or its sight lines.
+      let closestTree = Infinity;
+      for (const t of trees) for (const n of junctions) closestTree = Math.min(closestTree, Math.hypot(t.x - n.x, t.z - n.z));
+      expect(closestTree).toBeGreaterThan(6);
+      for (const t of trees) expect(Number.isFinite(t.x) && Number.isFinite(t.z) && t.v >= 0 && t.v <= 1).toBe(true);
     });
   });
 }

@@ -130,7 +130,7 @@
     },
     {
       "id": "sutro-tower",
-      "model": "models/sutro-tower.glb",
+      "model": "models/sutro-tower-v2.glb",
       "lat": 37.7552405,
       "lon": -122.452856,
       "headingDeg": 0,
@@ -143,7 +143,7 @@
         "201006.0167582",
         "201006.0168289"
       ],
-      "source": "Interim proxy: three-legged lattice, published dimensions (297.8 m). Centre and leg bearings from the LiDAR crossarm footprints; replaces the probe's six records and draws each where the sim has it. Site: assets/imports/fog-city-landmarks/source/assets/blender/data/landmark-sites.json; see assets/imports/fog-city-landmarks/README.md.",
+      "source": "Three-legged hourglass tower to published dimensions (297.8 m) and photographs: banded legs, two box crossbars, the white lattice ring, the crossarm and three masts (assets/blender/models/sutro_tower.py). Centre and leg bearings from the LiDAR crossarm footprints; replaces the probe's six records and draws each where the sim has it. Site: assets/imports/fog-city-landmarks/source/assets/blender/data/landmark-sites.json; see assets/imports/fog-city-landmarks/README.md.",
       "viewpoint": {
         "lat": 37.755040810876125,
         "lon": -122.45423821379217,
@@ -153,12 +153,12 @@
     },
     {
       "id": "golden-gate-bridge",
-      "model": "models/golden-gate-bridge.glb",
+      "model": "models/golden-gate-span.glb",
       "lat": 37.8139613,
       "lon": -122.4778914,
       "headingDeg": 354.4,
       "scale": 1,
-      "source": "Interim far-visible silhouette: towers, deck, main cables. Axis from the Hwy 101 road end through the published centre; origin = south tower at sea level. Site: assets/imports/fog-city-landmarks/source/assets/blender/data/landmark-sites.json; see assets/imports/fog-city-landmarks/README.md.",
+      "source": "Bridge District span and tower dimensions, open stiffening truss, Fort Point Arch and Art Deco tower details. Original south tower placement checked against the Caltrans road centerline.",
       "viewpoint": {
         "lat": 37.81066524725909,
         "lon": -122.47668513561506,
@@ -210,7 +210,7 @@
       "replacesBuildingIds": [
         "201006.0000548"
       ],
-      "source": "Interim shape: the 326 m tower on its record, a rounded-square glass shaft between pale fins, tapering, an open crown of fins over a core lit with plain light (no logo, no lettering). Site: assets/imports/fog-city-landmarks/source/assets/blender/data/landmark-sites.json; see assets/imports/fog-city-landmarks/README.md.",
+      "source": "Original geometry in assets/blender/models/mission_tower.py. 326 m tapered curtain wall, open metal crown and roof proportions from the architect’s section (https://www.chrisherringarchitect.com/hq-salesforce). Surveyed base and heading from the recovered landmark site.",
       "viewpoint": {
         "lat": 37.790112162619835,
         "lon": -122.3978634604596,
@@ -248,7 +248,7 @@
         "201006.0000041",
         "201006.0000041-tower"
       ],
-      "source": "Interim shape: the block (record footprint) with pilasters, colonnaded drum, dome and lantern (93 m). Site: assets/imports/fog-city-landmarks/source/assets/blender/data/landmark-sites.json; see assets/imports/fog-city-landmarks/README.md.",
+      "source": "Bakewell and Brown, 1915: rusticated base, Doric colonnades and pediments, light courts, drum, gilded dome and lantern (93.7 m), entrance steps, lamp standards and the Civic Center Plaza groves, built to photographs on the record footprint by assets/blender/models/city_hall.py (far tier city-hall_far.glb). Site: assets/imports/fog-city-landmarks/source/assets/blender/data/landmark-sites.json.",
       "viewpoint": {
         "lat": 37.77837696430475,
         "lon": -122.41966854857705,
@@ -342,6 +342,71 @@
         "source": "Nearest dry, supported, unobstructed authored SF sidewalk node at viewing distance; original geometry and road graph unchanged.",
         "nodeId": "n27192000.1"
       }
+    },
+    {
+      "id": "de-young",
+      "model": "models/de-young.glb",
+      "lat": 37.77148495,
+      "lon": -122.468703798,
+      "headingDeg": 138.44,
+      "scale": 1,
+      "replacesBuildingIds": [
+        "201006.0000063",
+        "201006.0000063-tower"
+      ],
+      "source": "de Young Museum (Herzog & de Meuron, 2005): perforated and dimpled copper body on the city record, slot and inner courts with tree ferns and eucalyptus, the cafe canopy, the twisting Hamon Tower with its glazed observation floor, the entrance court and the Pool of Enchantment. Generator: assets/blender/models/de_young.py."
+    },
+    {
+      "id": "california-academy-of-sciences",
+      "model": "models/academy-of-sciences.glb",
+      "lat": 37.769826911,
+      "lon": -122.466101834,
+      "headingDeg": 318.086,
+      "scale": 1,
+      "replacesBuildingIds": [
+        "201006.0000017",
+        "201006.0000017-tower"
+      ],
+      "source": "California Academy of Sciences (Renzo Piano, 2008): glass walls under the photovoltaic canopy, the living roof with seven mounds and porthole skylights, the glass-roofed piazza, the limestone African Hall wing, the stair to the Music Concourse. Generator: assets/blender/models/academy_of_sciences.py."
+    },
+    {
+      "id": "spreckels-temple-of-music",
+      "model": "models/spreckels-temple-of-music.glb",
+      "lat": 37.76984662,
+      "lon": -122.468610611,
+      "headingDeg": 48.16,
+      "scale": 1,
+      "replacesBuildingIds": [
+        "201006.0006337",
+        "201006.0006337-tower"
+      ],
+      "source": "Spreckels Temple of Music (1900): sandstone proscenium arch with a coffered half dome, Corinthian colonnades with balustrades, the stage. Generator: assets/blender/models/temple_of_music.py."
+    },
+    {
+      "id": "pier39-garage",
+      "model": "models/pier39-garage.glb",
+      "lat": 37.808113455,
+      "lon": -122.411650453,
+      "headingDeg": 351.035,
+      "scale": 1,
+      "replacesBuildingIds": [
+        "201006.0000037:span:garage"
+      ],
+      "source": "Pier 39 parking garage (2550 Powell Street): open cast concrete decks behind square columns and cap blocks, timber guard bands with steel cables, chain-link and hedges at the street, the planted wall on Beach Street, ribbed stair towers, the whale mural tower on the Stockton plaza, the pedestrian bridge landing, the Beach Street entrance and the plaza exit, the roof deck with light poles and the ramp. Generator: assets/blender/models/pier39_garage.py; parked cars and the far tier: waterfront/pier39-garage/."
+    },
+    {
+      "id": "oracle-park",
+      "model": "models/oracle-park.glb",
+      "lat": 37.778374532,
+      "lon": -122.389911217,
+      "headingDeg": 0,
+      "scale": 1,
+      "replacesBuildingIds": [
+        "201006.0000003",
+        "201006.0000003-tower",
+        "201006.0168987"
+      ],
+      "source": "Oracle Park, home of the San Francisco Giants (24 Willie Mays Plaza). The stadium is built in code by waterfront/ballpark/ (field, bowl, brick halls, clock towers, cove arcade, scoreboard, bottle and glove), which also replaces these three records. This model adds what the photographs show on it: the statue of Willie Mays, the ORACLE PARK roof sign and tower letters, the team band on the gate, the King Street banners, the Coca-Cola script on the bottle, the scoreboard clock, letters and flags, kayaks in McCovey Cove and the lights on the plaza palms. Origin = home plate, model axes = world axes; the root extras give the field level. Generator: assets/blender/models/oracle_park.py (far tier oracle-park_far.glb); layer: waterfront/oracle-park/."
     }
   ]
 }

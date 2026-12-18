@@ -175,7 +175,14 @@ export function mountMultiplayer(options: MultiplayerOptions): MultiplayerHook {
 
   function render(): void {
     const phase = info?.phase ?? "none", status = info?.status ?? "offline";
-    const stamp = JSON.stringify([phase, status, info?.message, info?.code, info?.members, info?.bots, info?.mode, board, mine, info?.results?.matchId, settlements.length, entering, codeDraft === "" ? 0 : 1, rooms]);
+    const busy = status === "connecting" || status === "reconnecting" || entering;
+    // Polling may finish between pointer down and up. Keep the invite form
+    // mounted and refresh only the section whose displayed data changed.
+    if (phase === "none") {
+      renderRooms(busy);
+      renderBoard();
+    }
+    const stamp = JSON.stringify([phase, status, info?.message, info?.code, info?.members, info?.bots, info?.mode, info?.results?.matchId, settlements.length, entering]);
     if (stamp === lastStamp) return;
     lastStamp = stamp;
     const focusedCode = doc.activeElement instanceof HTMLInputElement && panel.contains(doc.activeElement);
@@ -200,11 +207,10 @@ export function mountMultiplayer(options: MultiplayerOptions): MultiplayerHook {
       const join = node("button", undefined, "Join"); join.type = "submit";
       form.append(label, join);
       form.addEventListener("submit", (e) => { e.preventDefault(); const code = input.value.trim().toUpperCase(); if (ROOM_CODE.test(code)) client.join(code); else { out.textContent = "Room codes are 8 letters and digits."; } });
-      const busy = status === "connecting" || status === "reconnecting" || entering;
       create.disabled = join.disabled = input.disabled = quick.disabled = busy;
       parts.push(node("div", "fc-mp-row"));
       parts.at(-1)!.append(quick, create);
-      parts.push(form, roomList(busy), leaderboardBox());
+      parts.push(form, roomBox, boardBox);
       if (focusedCode) win.setTimeout(() => input.focus(), 0);
     } else if (phase === "lobby" && info) {
       const me = info.members.find((m) => m.id === info!.playerId), host = me?.host ?? false, allReady = info.members.every((m) => m.spectator || m.ready && m.connected);
@@ -261,11 +267,15 @@ export function mountMultiplayer(options: MultiplayerOptions): MultiplayerHook {
   }
 
   let rooms: RoomList | null = null, roomsAt = 0, roomsLoading = false;
+  const roomBox = node("div");
+  let roomStamp = "";
   /** The public rooms, refreshed every 5 s while the lobby browser is open. */
-  function roomList(busy: boolean): HTMLElement {
-    const box = node("div");
-    if (!rooms) { box.append(node("p", undefined, roomsLoading ? "Looking for public rooms…" : "Public rooms: none listed.")); return box; }
-    box.append(node("p", undefined, `${rooms.online} online · ${rooms.rooms.length} public room${rooms.rooms.length === 1 ? "" : "s"}`));
+  function renderRooms(busy: boolean): void {
+    const stamp = JSON.stringify([rooms, busy, !rooms && roomsLoading]);
+    if (roomStamp === stamp) return;
+    roomStamp = stamp;
+    if (!rooms) { roomBox.replaceChildren(node("p", undefined, roomsLoading ? "Looking for public rooms…" : "Public rooms: none listed.")); return; }
+    roomBox.replaceChildren(node("p", undefined, `${rooms.online} online · ${rooms.rooms.length} public room${rooms.rooms.length === 1 ? "" : "s"}`));
     const list = node("ul"); list.setAttribute("aria-label", "Public rooms");
     for (const r of rooms.rooms) {
       const li = node("li"), joinable = r.players + (r.phase === "match" ? r.bots : 0) < r.max;
@@ -274,44 +284,46 @@ export function mountMultiplayer(options: MultiplayerOptions): MultiplayerHook {
       li.append(node("span", undefined, `${MODE_NAMES[r.mode] ?? r.mode} · ${r.code} · ${r.players}/${r.max} players${r.bots ? ` + ${r.bots} bots` : ""} · ${r.phase === "lobby" ? "in lobby" : "playing"}`), go, watch);
       list.append(li);
     }
-    if (rooms.rooms.length) box.append(list);
-    return box;
+    if (rooms.rooms.length) roomBox.append(list);
   }
   // Leaderboards (relay store): best single-match score per mode, this week or all time, and
   // this device's own totals. Names only: no other identifier ever reaches the page.
   let board: { mode: NetModeId; period: "week" | "all"; rows: LeaderboardRow[] | null; loading: boolean } = { mode: "botSweep", period: "week", rows: null, loading: false };
   let mine: MyStats | null = null, boardAt = 0;
+  const boardBox = node("section"); boardBox.setAttribute("aria-label", "Leaderboard");
+  let boardStamp = "";
   function loadBoard(): void {
     board = { ...board, loading: true }; boardAt = win.performance.now();
     const want = { mode: board.mode, period: board.period };
     void Promise.all([fetchLeaderboard(relayUrl, want.mode, want.period), fetchMyStats(relayUrl, identity.token)]).then(([rows, stats]) => {
       if (board.mode !== want.mode || board.period !== want.period) return;
-      board = { ...board, rows, loading: false }; mine = stats; lastStamp = ""; render();
+      board = { ...board, rows, loading: false }; mine = stats; render();
     });
   }
-  function leaderboardBox(): HTMLElement {
-    const box = node("section"); box.setAttribute("aria-label", "Leaderboard");
+  function renderBoard(): void {
+    const stamp = JSON.stringify([board.mode, board.period, board.rows, !board.rows && board.loading, mine]);
+    if (boardStamp === stamp) return;
+    boardStamp = stamp;
     const tabs = node("div", "fc-mp-row");
     for (const mode of MODES) { const b = button(MODE_NAMES[mode], () => { board = { ...board, mode, rows: null }; loadBoard(); render(); }); b.setAttribute("aria-pressed", String(board.mode === mode)); tabs.append(b); }
     for (const period of ["week", "all"] as const) { const b = button(period === "week" ? "This week" : "All time", () => { board = { ...board, period, rows: null }; loadBoard(); render(); }); b.setAttribute("aria-pressed", String(board.period === period)); tabs.append(b); }
-    box.append(node("h2", undefined, "Leaderboard"), tabs);
-    if (board.rows === null) box.append(node("p", undefined, board.loading ? "Loading…" : "No leaderboard on this server."));
-    else if (!board.rows.length) box.append(node("p", undefined, "No matches yet. Be the first."));
+    boardBox.replaceChildren(node("h2", undefined, "Leaderboard"), tabs);
+    if (board.rows === null) boardBox.append(node("p", undefined, board.loading ? "Loading…" : "No leaderboard on this server."));
+    else if (!board.rows.length) boardBox.append(node("p", undefined, "No matches yet. Be the first."));
     else {
       const list = node("ol"); list.setAttribute("aria-label", "Top players");
       for (const r of board.rows) { const li = node("li"); li.append(swatch(r.look), node("span", undefined, `${r.rank}. ${r.name}`), node("span", undefined, `${r.best} pts · ${r.wins}/${r.matches} won`)); list.append(li); }
-      box.append(list);
+      boardBox.append(list);
     }
     const own = mine?.modes[board.mode];
-    box.append(node("p", undefined, own ? `You: best ${own.best} pts · ${own.wins} wins in ${own.matches} ${MODE_NAMES[board.mode]} matches` : "You: no matches yet."));
-    return box;
+    boardBox.append(node("p", undefined, own ? `You: best ${own.best} pts · ${own.wins} wins in ${own.matches} ${MODE_NAMES[board.mode]} matches` : "You: no matches yet."));
   }
 
   function refreshRooms(): void {
     const now = win.performance.now();
     if (roomsLoading || panel.hidden || (info?.phase ?? "none") !== "none" || now - roomsAt < 5000) return;
     roomsLoading = true; roomsAt = now;
-    void listRooms(relayUrl, worldName).then((list) => { rooms = list; roomsLoading = false; lastStamp = ""; render(); });
+    void listRooms(relayUrl, worldName).then((list) => { rooms = list; roomsLoading = false; render(); });
     if (now - boardAt > 30_000) loadBoard();
   }
   const roomTimer = win.setInterval(refreshRooms, 1000);

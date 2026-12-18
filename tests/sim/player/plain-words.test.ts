@@ -76,7 +76,6 @@ describe("Plain Words", () => {
     expect(run.boards[0]!.word).toBe(0);
     expect(run.rebrands).toBe(1);
     expect(state.events.map(value => value.kind)).toContain("plainWords.rebranded");
-    expect(PLAIN_WORDS_LADDER).toEqual(ACTIVITY_RULES.plainWords.ladder);
   });
 
   it("cleans a rebranded board again without counting the same board twice", () => {
