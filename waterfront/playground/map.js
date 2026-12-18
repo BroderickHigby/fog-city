@@ -19,35 +19,8 @@ const MEDAL = { gold: '#f7c774', silver: '#cfd8dc', bronze: '#c98a4b' };
 const coast = [...coastSites, ...fortMason];
 const MAIN = new Set(['arterial', 'collector']), FREE = new Set(['freeway', 'ramp']), WALK = new Set(['stairs', 'path']);
 
-/** The icon of each kind, drawn in a box from -1 to 1 (the pin, the legend and the list all use it). */
+/** Icons drawn in a box from -1 to 1. Each kind brings its own (kinds/<kind>.mjs `icon`): the pin, the legend and the list all use it. */
 export const ICONS = {
-  jump(g) { // a ramp and the arc off it
-    g.beginPath(); g.moveTo(-0.62, 0.5); g.lineTo(0.3, 0.5); g.lineTo(0.3, -0.05); g.closePath(); g.fill();
-    g.beginPath(); g.moveTo(-0.1, -0.3); g.quadraticCurveTo(0.3, -0.75, 0.62, -0.3); g.stroke();
-    g.beginPath(); g.moveTo(0.66, -0.62); g.lineTo(0.64, -0.24); g.lineTo(0.3, -0.38); g.closePath(); g.fill();
-  },
-  trial(g) { // a stopwatch
-    g.beginPath(); g.arc(0, 0.12, 0.46, 0, Math.PI * 2); g.stroke();
-    g.fillRect(-0.12, -0.66, 0.24, 0.2);
-    g.beginPath(); g.moveTo(0, 0.12); g.lineTo(0.2, -0.14); g.stroke();
-  },
-  delivery(g) { // a parcel
-    g.beginPath(); g.rect(-0.5, -0.42, 1, 0.88); g.stroke();
-    g.beginPath(); g.moveTo(-0.5, -0.1); g.lineTo(0.5, -0.1); g.moveTo(0, -0.42); g.lineTo(0, -0.1); g.stroke();
-  },
-  drift(g) { // two tyre marks round a bend
-    for (const r of [0.34, 0.66]) { g.beginPath(); g.arc(-0.42, 0.46, r + 0.26, -Math.PI / 2, 0); g.stroke(); }
-  },
-  trap(g) { // a speed dial
-    g.beginPath(); g.arc(0, 0.2, 0.56, Math.PI, 0); g.stroke();
-    g.beginPath(); g.moveTo(0, 0.2); g.lineTo(0.3, -0.2); g.stroke();
-    g.beginPath(); g.arc(0, 0.2, 0.1, 0, Math.PI * 2); g.fill();
-  },
-  photo(g) { // a camera
-    g.beginPath(); g.roundRect(-0.6, -0.3, 1.2, 0.8, 0.12); g.stroke();
-    g.fillRect(-0.22, -0.5, 0.44, 0.2);
-    g.beginPath(); g.arc(0, 0.1, 0.2, 0, Math.PI * 2); g.stroke();
-  },
   landmark(g) { // a four-point star
     g.beginPath();
     for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 - Math.PI / 2, r = i % 2 ? 0.26 : 0.7; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
@@ -71,12 +44,12 @@ function pin(g, x, y, r, colour, icon, { ring = null, dim = false, lift = false 
   g.restore();
 }
 
-/** A small canvas with a kind's pin on it, for the legend and the list. */
-export function pinCanvas(kind, colour, px = 22) {
+/** A small canvas with a kind's pin on it, for the legend and the list. `kind`: { colour, icon }. */
+export function pinCanvas(kind, px = 22) {
   const c = document.createElement('canvas'), dpr = Math.min(2, globalThis.devicePixelRatio || 1);
   c.width = c.height = px * dpr; c.style.width = c.style.height = px + 'px'; c.className = 'pin';
   const g = c.getContext('2d'); g.scale(dpr, dpr);
-  pin(g, px / 2, px / 2, px / 2 - 1.5, colour, ICONS[kind]);
+  pin(g, px / 2, px / 2, px / 2 - 1.5, kind.colour, kind.icon);
   return c;
 }
 
@@ -115,6 +88,10 @@ export const MAP_CSS = `
 #pg-map .item .s{margin-left:auto;color:#9fb0bd;font-variant-numeric:tabular-nums;white-space:nowrap}
 #pg-map .hints{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 20px;padding:8px 18px;background:#10161c;border-top:1px solid #26303a;color:#9fb0bd;font-size:12.5px}
 #pg-map .hints b{color:#eef2f5;font-weight:700;margin-right:5px}
+#pg-map .legend button.layer{grid-column:1/-1}#pg-map .legend button.layer>i{width:22px;height:22px;flex:none}
+#pg-map .tip.wrap{white-space:normal;width:max-content;max-width:min(280px,70vw)}
+@media (pointer:coarse){#pg-map .legend button{min-height:44px}}
+#pg-layer:has(#pg-map){z-index:32}
 @media (max-width:760px){#pg-map{grid-template:auto 52% 1fr/1fr}#pg-map .side{border-left:0;border-top:1px solid #26303a}#pg-map .hints{display:none}#pg-map .bar .tally{display:none}#pg-map .bar h2{flex:1}}
 `;
 
@@ -138,6 +115,30 @@ export function createCityMap(opts) {
   let base = null, baseView = null, baseDirty = true, lastPaintMs = 0, paintAt = 0;
   const filter = new Set(Object.keys(kinds));
   let hover = null, selected = null, clock = 0;
+
+  // ------------------------------------------------------------ layers from outside the Playground (addLayer)
+  // The loops' map layer (waterfront/loops-map) draws its own things here. A layer, every part optional but id and label:
+  //   { id, label, title, on (shown at first; default true), swatch() (the legend's picture, a node), count() (the
+  //     legend's number), version() (the ground picture is painted again when it changes),
+  //     base(c, { k, box }) (drawn into the ground picture after the streets, in metres),
+  //     top(ink, lv) (drawn each map frame over the pins, in pixels), district(id, k) (a line under a district's
+  //     name: { text, colour } or null), hit(px, py, lv) (what lies under the pointer: { px, py, kick, name, pick? }),
+  //     side(api) (its own part of the side list, a node: api = { fit(box), look(x, z, k), pick(target), player() }) }
+  // Its id is a key of `filter` like a kind's: its legend button shows and hides it. Nothing of it runs while the map is shut.
+  const layers = [], painted = new Map();
+  const lv = { x: 0, z: 0, k: 0.1, W: 0, H: 0, now: 0, hover: null, toScreen: (x, z) => toScreen(x, z), toWorld: (px, py) => toWorld(px, py) };
+  const layerCall = (l, fn, ...args) => { try { return l[fn]?.(...args) ?? null; } catch (error) { console.warn('map layer ' + l.id, error); return null; } };
+  const districtLine = (id, k) => { for (const l of layers) if (l.district && filter.has(l.id)) { const s = layerCall(l, 'district', id, k); if (s) return s; } return null; };
+  function layerHit(x, y) {
+    for (let i = layers.length - 1; i >= 0; i--) {
+      const l = layers[i];
+      if (!l.hit || !filter.has(l.id)) continue;
+      const h = layerCall(l, 'hit', x, y, lv);
+      if (h) return { ...h, layer: l.id };
+    }
+    return null;
+  }
+  let focusAt = null; // (where the map opens next: focus())
 
   // ------------------------------------------------------------ the street lists, once
   const classes = { street: [], main: [], freeway: [] };
@@ -163,7 +164,7 @@ export function createCityMap(opts) {
       for (let i = 0; i < outer.length; i++) { const p = outer[i], q = outer[(i + 1) % outer.length], w = p[0] * q[1] - q[0] * p[1]; a += w; cx += (p[0] + q[0]) * w; cz += (p[1] + q[1]) * w; }
       if (Math.abs(a) > (best?.a ?? 0)) best = { a: Math.abs(a), x: cx / (3 * a), z: cz / (3 * a) };
     }
-    if (best) places.push({ name: String(d.name).split('/')[0].toUpperCase(), x: best.x, z: best.z, area: best.a / 2 });
+    if (best) places.push({ id: d.id, name: String(d.name).split('/')[0].toUpperCase(), x: best.x, z: best.z, area: best.a / 2 });
   }
   places.sort((p, q) => q.area - p.area);
 
@@ -252,6 +253,11 @@ export function createCityMap(opts) {
       c.strokeStyle = MAP_INK[cls]; c.lineWidth = widths[cls] / k; c.stroke(paths[cls]);
       c.globalAlpha = 1;
     }
+    // (the layers from outside, over the streets and under their names: the loops' streets driven, relic circles)
+    for (const l of layers) {
+      painted.set(l, layerCall(l, 'version'));
+      if (l.base && filter.has(l.id)) { c.save(); layerCall(l, 'base', c, { k, box }); c.restore(); }
+    }
     // street names: the main streets from a middle zoom, every street up close
     if (k >= 0.22) {
       c.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -291,6 +297,8 @@ export function createCityMap(opts) {
   function paint(now) {
     const ink = g;
     ink.setTransform(1, 0, 0, 1, 0, 0);
+    // (a layer from outside that changed, a new driven block, paints the ground picture again)
+    for (const l of layers) if (l.version && filter.has(l.id) && layerCall(l, 'version') !== painted.get(l)) baseDirty = true;
     // (a slow ground picture waits for the hand to stop; meanwhile the last one is shown moved and scaled)
     if (baseDirty && (!baseView || lastPaintMs < 28 || now >= paintAt)) paintBase();
     ink.fillStyle = MAP_INK.water; ink.fillRect(0, 0, canvas.width, canvas.height);
@@ -302,6 +310,7 @@ export function createCityMap(opts) {
     ink.setTransform(dpr, 0, 0, dpr, 0, 0);
     ink.lineJoin = ink.lineCap = 'round';
     const k = view.k, placed = [];
+    lv.x = view.x; lv.z = view.z; lv.k = k; lv.W = W; lv.H = H; lv.now = now;
     const clear = (x, y, w, h) => !placed.some(([qx, qy, qw, qh]) => Math.abs(qx - x) < (qw + w) / 2 && Math.abs(qy - y) < (qh + h) / 2);
 
     // the way to the waypoint
@@ -331,11 +340,22 @@ export function createCityMap(opts) {
         const [px, py] = toScreen(p.x, p.z);
         if (px < -40 || py < -10 || px > W + 40 || py > H + 10) continue;
         const w = ink.measureText(p.name).width + 14;
-        if (Math.sqrt(p.area) * k < w * 0.45 || !clear(px, py, w, size + 8)) continue;
-        placed.push([px, py, w, size + 8]);
+        // (a line under the name from a layer: the loops' share of the district driven)
+        const sub = districtLine(p.id, k);
+        let sw = 0;
+        if (sub) { ink.save(); try { ink.letterSpacing = '0px'; } catch { /* as below */ } ink.font = '700 10.5px system-ui,sans-serif'; sw = ink.measureText(sub.text).width + 10; ink.restore(); }
+        const bw = Math.max(w, sw), bh = size + 8 + (sub ? 14 : 0), by = py + (sub ? 7 : 0);
+        if (Math.sqrt(p.area) * k < w * 0.45 || !clear(px, by, bw, bh)) continue;
+        placed.push([px, by, bw, bh]);
         ink.globalAlpha = dAlpha * 0.92;
         ink.lineWidth = 3.5; ink.strokeStyle = 'rgba(18,23,28,.8)'; ink.strokeText(p.name, px, py);
         ink.fillStyle = MAP_INK.district; ink.fillText(p.name, px, py);
+        if (sub) {
+          ink.save(); try { ink.letterSpacing = '0px'; } catch { /* as below */ }
+          ink.font = '700 10.5px system-ui,sans-serif'; ink.lineWidth = 3; ink.strokeStyle = 'rgba(18,23,28,.85)'; ink.strokeText(sub.text, px, py + size / 2 + 9);
+          ink.fillStyle = sub.colour ?? MAP_INK.label; ink.fillText(sub.text, px, py + size / 2 + 9);
+          ink.restore();
+        }
       }
       ink.globalAlpha = 1;
       try { ink.letterSpacing = '0px'; } catch { /* as above */ }
@@ -365,7 +385,7 @@ export function createCityMap(opts) {
       const [px, py] = toScreen(c.start.x, c.start.z);
       if (px < -20 || py < -20 || px > W + 20 || py > H + 20) continue;
       const on = filter.has(c.kind), best = bests.get(c.id), hot = hover === c || selected === c.id;
-      pin(ink, px, py, hot ? r + 2.5 : r, kinds[c.kind].colour, ICONS[c.kind], { ring: best?.medal ? MEDAL[best.medal] : hot ? '#fff' : null, dim: !on, lift: hot });
+      pin(ink, px, py, hot ? r + 2.5 : r, kinds[c.kind].colour, kinds[c.kind].icon, { ring: best?.medal ? MEDAL[best.medal] : hot ? '#fff' : null, dim: !on, lift: hot });
       if (on) hits.push({ c, px, py, r: r + 5 });
     }
     // (names beside the pins once there is room)
@@ -379,6 +399,8 @@ export function createCityMap(opts) {
         ink.fillStyle = '#fff'; ink.fillText(c.name, px + r + 6, py);
       }
     }
+    // (the layers from outside, over the pins: the loops' relic marks and gig tags)
+    for (const l of layers) if (l.top && filter.has(l.id)) { ink.save(); layerCall(l, 'top', ink, lv); ink.restore(); }
 
     // the waypoint: a ring that breathes, and a flag
     if (wp) {
@@ -454,7 +476,7 @@ export function createCityMap(opts) {
       W = Math.round(r.width); H = Math.round(r.height); dpr = d;
       canvas.width = W * dpr; canvas.height = H * dpr;
       minK = Math.min(W / (bounds.x1 - bounds.x0 + 1400), H / (bounds.z1 - bounds.z0 + 1400));
-      if (first) fitThings(); else { clampView(); baseDirty = true; }
+      if (first) { if (!takeFocus()) fitThings(); } else { clampView(); baseDirty = true; }
     }
     try { paint(now); } catch (error) { console.error('playground map', error); }
   }
@@ -514,9 +536,17 @@ export function createCityMap(opts) {
     side = el('div', { className: 'side' });
     selBox = el('div', { className: 'sel', hidden: true });
     const legend = el('div', { className: 'legend' });
+    // (the layers from outside first, one full row each: the loops' streets driven, relics, gigs)
+    for (const l of layers) {
+      const b = el('button', { className: 'layer', title: l.title ?? 'Show or hide ' + String(l.label).toLowerCase() }); b.dataset.kind = l.id;
+      const n = layerCall(l, 'count');
+      b.append(layerCall(l, 'swatch') ?? el('i'), l.label, el('b', { textContent: n === null ? '' : String(n) }));
+      b.onclick = () => { if (filter.has(l.id)) filter.delete(l.id); else filter.add(l.id); lv.hover = null; baseDirty = true; refreshSide(); };
+      legend.append(b);
+    }
     for (const [kind, kd] of Object.entries(kinds)) {
-      const b = el('button', { title: 'Show or hide ' + kd.label.toLowerCase() + 's' }); b.dataset.kind = kind;
-      b.append(pinCanvas(kind, kd.colour), kd.label, el('b', { textContent: String(list.filter((c) => c.kind === kind).length) }));
+      const b = el('button', { title: 'Show or hide ' + (kd.plural ?? kd.label.toLowerCase() + 's') }); b.dataset.kind = kind;
+      b.append(pinCanvas(kd), kd.label, el('b', { textContent: String(list.filter((c) => c.kind === kind).length) }));
       b.onclick = () => { if (filter.has(kind)) filter.delete(kind); else filter.add(kind); refreshSide(); };
       legend.append(b);
     }
@@ -527,6 +557,7 @@ export function createCityMap(opts) {
     key((c) => { c.scale(15, 15); c.fillStyle = '#ffe9a8'; ICONS.landmark(c); }, 'Landmark');
     key((c) => { c.beginPath(); c.arc(0, 0, 12, 0, Math.PI * 2); c.fillStyle = '#39414a'; c.fill(); c.lineWidth = 5; c.strokeStyle = MEDAL.gold; c.stroke(); }, 'Medal won');
     side.append(el('h3', { textContent: 'Legend' }), legend, selBox);
+    for (const l of layers) { const part = layerCall(l, 'side', sideApi); if (part) side.append(part); }
     for (const d of opts.districts) {
       const items = list.filter((c) => c.district === d.id);
       if (!items.length) continue;
@@ -537,7 +568,7 @@ export function createCityMap(opts) {
         const score = el('span', { className: 's' });
         if (b?.medal) score.append(el('span', { className: 'pg-dot', style: 'background:' + MEDAL[b.medal] }));
         score.append(b ? String(b.score) : '–');
-        row.append(pinCanvas(c.kind, kinds[c.kind].colour, 20), el('span', { textContent: c.name }), score);
+        row.append(pinCanvas(kinds[c.kind], 20), el('span', { textContent: c.name }), score);
         row.onclick = () => { choose(c, true); };
         side.append(row);
       }
@@ -556,6 +587,22 @@ export function createCityMap(opts) {
     if (focus) { view.x = c.start.x; view.z = c.start.z; view.k = Math.max(view.k, 0.5); clampView(); baseDirty = true; }
     refreshSide();
   }
+  // (what a layer's part of the side list may do: show a place, set the waypoint)
+  const sideApi = Object.freeze({
+    fit: (b) => fit(b[0], b[1], b[2], b[3]),
+    look: (x, z, k) => api.look(x, z, k),
+    pick: (target) => { selected = target?.id ?? null; opts.pick(target); refreshSide(); },
+    player: () => opts.player(),
+  });
+  /** Show the place focus() asked for, once: { x, z, k? } or { box }. False when none was asked. */
+  function takeFocus() {
+    const at = focusAt;
+    focusAt = null;
+    if (Array.isArray(at?.box)) { fit(at.box[0], at.box[1], at.box[2], at.box[3]); return true; }
+    if (!Number.isFinite(at?.x) || !Number.isFinite(at?.z)) return false;
+    view.x = at.x; view.z = at.z; view.k = Number.isFinite(at.k) ? at.k : Math.max(view.k, 0.45); clampView(); baseDirty = true;
+    return true;
+  }
 
   // ------------------------------------------------------------ the hand: drag, pinch, wheel, click
   function wire() {
@@ -564,7 +611,7 @@ export function createCityMap(opts) {
     // second click of a double-click lands on the waypoint the first one set, and the dblclick then jumps there)
     let moved = 0, pinch = null, clearAsked = false;
     const local = (ev) => { const r = canvas.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
-    const hitAt = (x, y) => { let best = null, bd = Infinity; for (const h of hits) { const d = Math.hypot(h.px - x, h.py - y); if (d < h.r && d < bd) { bd = d; best = h; } } return best; };
+    const hitAt = (x, y) => { let best = null, bd = Infinity; for (const h of hits) { const d = Math.hypot(h.px - x, h.py - y); if (d < h.r && d < bd) { bd = d; best = h; } } return best ?? layerHit(x, y); };
     canvas.addEventListener('pointerdown', (ev) => {
       if (ev.button === 2) return;
       canvas.setPointerCapture(ev.pointerId);
@@ -577,11 +624,14 @@ export function createCityMap(opts) {
       if (!was) {
         const h = hitAt(p[0], p[1]);
         hover = h?.c ?? null;
-        canvas.classList.toggle('over', Boolean(h));
+        lv.hover = h && !h.c ? h : null;
+        canvas.classList.toggle('over', Boolean(h?.c || h?.pick));
         tip.hidden = !h;
         if (h) {
-          const best = bests.get(h.c.id);
-          tip.replaceChildren(el('small', { textContent: kinds[h.c.kind].label + (best ? ' · best ' + best.score : '') }), h.c.name);
+          const best = h.c && bests.get(h.c.id);
+          if (h.c) tip.replaceChildren(el('small', { textContent: kinds[h.c.kind].label + (best ? ' · best ' + best.score : '') }), h.c.name);
+          else tip.replaceChildren(el('small', { textContent: h.kick ?? '' }), h.name ?? '');
+          tip.classList.toggle('wrap', !h.c && String(h.name ?? '').length > 40);
           tip.style.left = h.px + 'px'; tip.style.top = h.py + 'px';
         }
         return;
@@ -608,7 +658,8 @@ export function createCityMap(opts) {
       canvas.classList.remove('drag');
       if (!was || ev.type === 'pointercancel' || moved > 6 || pointers.size) return;
       const [x, y] = local(ev), h = hitAt(x, y);
-      if (h) { choose(h.c, false); return; }
+      if (h?.c) { choose(h.c, false); return; }
+      if (h?.pick) { selected = h.pick.id ?? null; opts.pick(h.pick); refreshSide(); return; }
       const wp = opts.waypoint();
       if (wp) { const [wx, wy] = toScreen(wp.x, wp.z); if (Math.hypot(wx - x, wy - y) < 14) { clearAsked = true; return; } }
       selected = null;
@@ -617,7 +668,7 @@ export function createCityMap(opts) {
     };
     canvas.addEventListener('pointerup', up);
     canvas.addEventListener('pointercancel', up);
-    canvas.addEventListener('pointerleave', () => { hover = null; tip.hidden = true; canvas.classList.remove('over'); });
+    canvas.addEventListener('pointerleave', () => { hover = null; lv.hover = null; tip.hidden = true; canvas.classList.remove('over'); });
     canvas.addEventListener('wheel', (ev) => {
       ev.preventDefault();
       const [x, y] = local(ev);
@@ -649,10 +700,21 @@ export function createCityMap(opts) {
     /** The waypoint changed (set, cleared, rerouted): the side card follows. */
     refresh() { selected = opts.waypoint()?.id ?? null; refreshSide(); },
     zoom(factor) { if (panel) zoomAt(W / 2, H / 2, factor); },
+    /** A layer from outside the Playground (see `layers` above), from the next open on. Returns a function that takes it off. */
+    addLayer(layer) {
+      if (!layer?.id || !layer.label || kinds[layer.id] || layers.some((l) => l.id === layer.id)) return () => false;
+      layers.push(layer);
+      if (layer.on === false) filter.delete(layer.id); else filter.add(layer.id);
+      baseDirty = true;
+      return () => { const i = layers.indexOf(layer); if (i < 0) return false; layers.splice(i, 1); painted.delete(layer); filter.delete(layer.id); baseDirty = true; return true; };
+    },
+    /** Show a place: now when the map is open, else when it opens next. { x, z, k? } (k pixels a metre) or { box: [x0, z0, x1, z1] }. */
+    focus(at) { focusAt = at ?? null; if (panel && W) takeFocus(); },
     // (tests and pictures)
     project(x, z) { if (!canvas) return null; const r = canvas.getBoundingClientRect(), [px, py] = toScreen(x, z); return { x: r.left + px, y: r.top + py }; },
     look(x, z, k) { view.x = x; view.z = z; if (k) view.k = k; clampView(); baseDirty = true; },
-    info: () => ({ open: Boolean(panel), view: { ...view }, size: [W, H], paintMs: +lastPaintMs.toFixed(1), pins: hits.length, hidden: Object.keys(kinds).filter((k2) => !filter.has(k2)), clock }),
+    info: () => ({ open: Boolean(panel), view: { ...view }, size: [W, H], paintMs: +lastPaintMs.toFixed(1), pins: hits.length, hidden: Object.keys(kinds).filter((k2) => !filter.has(k2)), clock,
+      layers: layers.map((l) => ({ id: l.id, on: filter.has(l.id) })) }),
   };
   return api;
 }

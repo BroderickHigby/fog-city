@@ -4,8 +4,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { canBuy, createShop, shopClosed, nextPurchase, bookingId, WALLET_KEY } from './shop.mjs';
+import { actionFor } from './shop-view.js';
 import { createProgressStore, KEY } from './store.mjs';
-import { itemOf, forSale, PAINTS } from './catalog.mjs';
+import { itemOf, forSale, PAINTS, EARNED } from './catalog.mjs';
 import { createTaximeter } from '../taximeter.mjs';
 import { memoryStorage } from './test-helpers.mjs';
 
@@ -44,6 +45,26 @@ test('a new player with $0 sees the next purchase and its price', () => {
   assert.equal(next.id, 'foghorn');
   assert.equal(next.price, 10000);
   assert.equal(nextPurchase(PAINTS, owned).id, 'harbor-blue');
+});
+
+test('an earned item is never sold: not for sale with any balance, never the next purchase, no booking', async () => {
+  for (const it of EARNED) assert.equal(canBuy(it, 1e9, owned).reason, 'not-for-sale', it.id);
+  const rich = { paint: PAINTS.filter((p) => p.price > 0 || p.stock).map((p) => p.id), horn: ['stock'], upgrade: [], car: ['taxi'] };
+  assert.equal(nextPurchase(PAINTS, rich), null, 'every shop paint owned: no earned paint is offered next');
+  const w = world(1e7);
+  const r = await w.shop.buy(EARNED[0].kind, EARNED[0].id);
+  assert.equal(r.ok, false); assert.equal(r.reason, 'not-for-sale');
+  assert.equal(w.meter.read().cents, 1e7);
+  assert.ok(!w.store.owns(EARNED[0].kind, EARNED[0].id));
+});
+
+test('the garage\'s button for an earned item: what earns it until it is granted, then Use and In use', () => {
+  const pearl = itemOf('paint', 'marine-layer-pearl'), data = { owned, settings: { closedInDebt: 'all' } };
+  assert.deepEqual(actionFor(pearl, data, 1e9, 'taxi-yellow'), { label: 'Rank 6', enabled: false, kind: 'locked', reason: 'Not for sale: reach rank 6 in your career to earn it.' });
+  assert.equal(actionFor(itemOf('horn', 'dial-up'), data, -500, 'stock').label, 'Dot-com relic set', 'in debt too: never "pay off the debt" for an earned item');
+  const got = { ...data, owned: { ...owned, paint: [...owned.paint, pearl.id] } };
+  assert.equal(actionFor(pearl, got, 0, 'taxi-yellow').label, 'Use');
+  assert.equal(actionFor(pearl, got, 0, pearl.id).kind, 'using');
 });
 
 test('a purchase: one booking, then the grant; never under $0', async () => {

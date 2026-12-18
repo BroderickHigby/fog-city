@@ -2,7 +2,7 @@
 // the action button of an item (Buy, Use, In use, the reason it cannot be bought) and the line that
 // says what the next purchase costs. Loaded with the garage, never at boot.
 import { canBuy, shopClosed, nextPurchase, REASONS } from './shop.mjs';
-import { priceText, forSale } from './catalog.mjs';
+import { priceText, forSale, earnText, earnHow } from './catalog.mjs';
 import { signedDollars } from '../taximeter.mjs';
 
 /** The closed shop (in debt): the balance, why, and what pays the debt. */
@@ -30,7 +30,7 @@ export { shopClosed };
 
 /**
  * The action for item `it`: { label, enabled, kind ('buy' | 'use' | 'using' | 'locked'), reason }.
- * `chosenId`: the id in use for a paint, horn or car.
+ * `chosenId`: the id in use for a paint, horn or car. An earned item not owned yet says what earns it.
  */
 export function actionFor(it, data, balance, chosenId) {
   const owned = data.owned[it.kind]?.includes(it.id);
@@ -38,6 +38,7 @@ export function actionFor(it, data, balance, chosenId) {
     if (it.kind === 'upgrade') return { label: 'Fitted', enabled: false, kind: 'using' };
     return chosenId === it.id ? { label: 'In use', enabled: false, kind: 'using' } : { label: 'Use', enabled: true, kind: 'use' };
   }
+  if (it.earn) return { label: earnText(it.earn), enabled: false, kind: 'locked', reason: 'Not for sale: ' + earnHow(it.earn) + ' to earn it.' };
   const why = canBuy(it, balance, data.owned, data.settings);
   if (why.ok) return { label: 'Buy · ' + priceText(it.price), enabled: true, kind: 'buy' };
   if (why.reason === 'money') return { label: priceText(it.price) + ' · ' + priceText(why.short) + ' to go', enabled: false, kind: 'locked', reason: REASONS.money };

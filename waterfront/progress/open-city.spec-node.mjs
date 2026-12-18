@@ -21,6 +21,17 @@ test('no item has a field that locks a place', () => {
   }
 });
 
+test('an earn rule rewards driving and opens nothing: no place in it, no lock', () => {
+  for (const k of KINDS) for (const it of CATALOG[k]) {
+    if (!it.earn) continue;
+    assert.ok(['rank', 'relic-set', 'relic-all', 'city'].includes(it.earn.by), it.id);
+    for (const [key, value] of Object.entries(it.earn)) {
+      assert.ok(!PLACE.test(key) && !/lock|gate|require|unlocks/i.test(key), it.id + '.earn.' + key);
+      if (key === 'by') assert.ok(!PLACE.test(value), it.id + '.earn.by');
+    }
+  }
+});
+
 test('the store has no field for a place, and drops one that a save brings', () => {
   const d = defaultProgress();
   const keys = JSON.stringify(Object.keys(d)) + JSON.stringify(Object.keys(d.owned));

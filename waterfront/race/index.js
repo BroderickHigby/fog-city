@@ -56,6 +56,7 @@ import { CONTACT_LINES } from './contact-lines.mjs';
 import { leavesForRace, yieldToRacers, trafficAhead, courseKeepOut } from './race-traffic.mjs';
 import { startTumble, TUMBLE } from '../suspension.mjs';
 import { track } from '../analytics.mjs';
+import { emitGameEvent } from '../game-events.mjs';
 
 // The race's own modules main.js reaches through this one import.
 export { carLimits, stepCarBody } from './car-step.mjs';
@@ -403,6 +404,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           if (!settled.stake) forfeit.end(lock);
           else Promise.resolve(meter.adjust(settled.stake.id, settled.stake.cents)).finally(() => forfeit.end(lock));
           track('race_finish', { course: course.id, rematch: Boolean(rematch), won, how: e.how, position, field: finalOrder.length, seconds: e.seconds });
+          emitGameEvent('race', { course: course.id, rematch: rematch?.rival ?? null, won, how: e.how, position, field: finalOrder.length, seconds: e.seconds, opening: Boolean(state.openingRun) });
           try { progress()?.raceFinished?.({ id: session + ':' + e.raceId, order: finalOrder, position, how: e.how, course: course.id, rematch: rematch?.rival ?? null }); }
           catch (error) { console.warn('Race progress', error); }
           const award = settled.reward ?? settled.purse;

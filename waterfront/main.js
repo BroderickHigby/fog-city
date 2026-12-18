@@ -233,6 +233,7 @@ import { createBikeShareLayer } from './bike-share-layer.js';
 import { createPatioLayer } from './patio-layer.js';
 import { menuItems, stepMenuFocus } from './menu-nav.mjs';
 import { track, startAnalytics } from './analytics.mjs';
+import { emitGameEvent } from './game-events.mjs';
 import { failureReport, MAX_ERROR_REPORTS, startFailureMessage, NO_WEBGL } from './failure-report.mjs';
 import { findContext } from './graphics-check/check.mjs';
 import { showGraphicsHelp } from './graphics-check/screen.js';
@@ -2198,6 +2199,7 @@ async function start() {
       nextDispatchTick=simTick+120;
       lastReceipt={amount:priceFare(fare),quote:fare.quoteCents,metres:Math.round(fare.metres),depleted:!!fare.depleted};
       track('fare_complete',{mode:mode==='tour'?'ride_along':'drive',cents:lastReceipt.amount,metres:lastReceipt.metres});
+      emitGameEvent('fare',{mode:mode==='tour'?'ride_along':'drive',cents:lastReceipt.amount,quote:lastReceipt.quote,metres:lastReceipt.metres,tripId:fare.tripId});
       meter.settle(fare).then(()=>{lastHud=-1;});
     }
     if (mode === 'tour' && !autopilot && !fareTarget(fare) && !lettingRiderOut() && simTick>=nextDispatchTick) {
@@ -3108,6 +3110,15 @@ async function start() {
       },
     },
   });
+  // The loops (waterfront/loops): the cabbie rank, gigs, free-roam flow, streets driven, relics. A separate chunk, loaded
+  // when the browser is idle after the start: nothing of it is on the way to the first frame.
+  const loopsCtx = { $, scene, camera, renderer, roads, world, ground, race, meter, params, storage: store, menu, touchScreen, geography: { world, roads, districts, boundary }, audio: () => streetAudio,
+    get: () => ({ mode, car, walking: walking.player, riding: riding ? (riding.tram ? 'tram' : 'car') : null, vehicle: riding?.record?.model?.id ?? 'taxi', fare,
+      menuOpen: !$('options').hidden, cameraMode, autopilot: Boolean(autopilot), vehicles: traffic.vehicles, weather, simTick }),
+    act: { place: p => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); },
+      travel(x, z) { const pose = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!pose) return false; waterCrash.reset(); return recoverCab(pose); } } };
+  const loadLoops = () => import('./loops/index.js').then(m => m.attachLoops(loopsCtx)).catch(error => console.warn('[loops]', error));
+  if (globalThis.requestIdleCallback) requestIdleCallback(loadLoops, { timeout: 5000 }); else setTimeout(loadLoops, 1500);
   await firstPeople(promenade?.openingPeople, streetFirst ? 0 : undefined);
   markLoad('built');
   startDone = true;

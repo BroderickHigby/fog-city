@@ -6,7 +6,7 @@
 // loads one car model at a time.
 import * as T from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { PAINTS, HORNS, UPGRADES, CARS, TAXI, itemOf, priceText } from './catalog.mjs';
+import { PAINTS, HORNS, UPGRADES, CARS, TAXI, itemOf, priceText, earnText } from './catalog.mjs';
 import { applyPaint } from './apply-loadout.js';
 import { fitHeadlight } from '../taxi-lighting/lens.js';
 import { hornPicture, hornSamples } from './horns.mjs';
@@ -70,6 +70,8 @@ const CSS = `
 .pg-tile small { font-size: 12px; color: #9fb0bb; }
 .pg-tile small.own { color: #8ee6a8; }
 .pg-tile small.use { color: #f2b51d; font-weight: 700; }
+.pg-tile small.earn { color: #f7c774; }
+.pg-earned { grid-column: 1 / -1; margin: 10px 0 0; color: #f7c774; font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
 .pg-detail { border-top: 1px solid #ffffff14; padding: 12px 14px 14px; display: grid; gap: 8px; background: #0b0e12; }
 .pg-detail h3 { margin: 0; font-size: 18px; }
 .pg-detail p { margin: 0; color: #b9c6cf; font-size: 14px; }
@@ -331,7 +333,7 @@ export function createGarage(ctx0) {
     } else if (it.kind === 'horn') { pic = el('canvas', { className: 'wave' }); drawWave(pic, it.id, act.kind === 'using' ? '#f2b51d' : '#46c8ff'); }
     else pic = el('div', { className: 'icon', textContent: UPGRADE_ICON[it.id] ?? '◆' });
     const status = act.kind === 'using' ? el('small', { className: 'use', textContent: act.label }) : act.kind === 'use' ? el('small', { className: 'own', textContent: 'Owned' })
-      : el('small', { textContent: it.price ? priceText(it.price) : 'Owned' });
+      : it.earn ? el('small', { className: 'earn', textContent: '★ ' + earnText(it.earn) }) : el('small', { textContent: it.price ? priceText(it.price) : 'Owned' });
     b.append(pic, el('b', { textContent: it.name }), status);
     b.addEventListener('click', () => select(it));
     b.addEventListener('dblclick', () => act.enabled && doAction(it));
@@ -342,6 +344,26 @@ export function createGarage(ctx0) {
     if (it.kind === 'paint') { preview = it.id; state.previews++; if (viewCar !== 'taxi') viewCar = 'taxi'; }
     render();
     list.querySelector(`[data-item="${it.id}"]`)?.focus({ preventScroll: true });
+  }
+  /** The tiles of a tab: the shop's items, then the earned ones (never sold) under a heading of their own. */
+  function tilesOf(kind) {
+    const out = [];
+    let heading = false;
+    for (const it of itemsOf(kind)) {
+      if (it.earn && !heading) { heading = true; out.push(el('p', { className: 'pg-earned', textContent: 'Earned on the road · never sold' })); }
+      out.push(tileFor(it));
+    }
+    return out;
+  }
+  /** open('paint') opens on a tab; open('paint:<id>') also picks that item (a paint shows on the car) and brings it into view. */
+  function openAt(t = 'paint') {
+    const [want, id] = String(t || 'paint').split(':');
+    const name = TABS.some(([x]) => x === want) ? want : 'paint';
+    open(name);
+    const it = id ? itemOf(name, id) : null;
+    if (!it) return;
+    select(it);
+    list.querySelector(`[data-item="${it.id}"]`)?.scrollIntoView?.({ block: 'nearest' });
   }
   async function doAction(it) {
     const d = data(), act = actionFor(it, d, balance(), chosenOf(it.kind));
@@ -403,6 +425,7 @@ export function createGarage(ctx0) {
     if (it.kind === 'horn') { const w = el('canvas', { className: 'wave' }); drawWave(w, it.id); parts.push(w); }
     if (it.kind === 'upgrade') parts.push(el('p', { className: 'pg-stat', textContent: UPGRADE_STAT[it.id] }), el('p', { textContent: 'Races only, in the taxi. A board run uses the stock car.' }));
     if (act.reason && act.kind === 'locked') parts.push(el('p', { textContent: act.reason }));
+    else if (it.earn) parts.push(el('p', { className: 'pg-stat', textContent: 'Earned: ' + earnText(it.earn) }));
     detail.replaceChildren(...parts, row);
   }
 
@@ -436,7 +459,7 @@ export function createGarage(ctx0) {
     list.classList.toggle('rivals', tab === 'rivals');
     if (tab === 'rivals') renderRivals(list, d.rivals, ctx);
     else if (closed) renderClosed(list, bal, { ...ctx, close });
-    else list.replaceChildren(...itemsOf(tab).map(tileFor));
+    else list.replaceChildren(...tilesOf(tab));
     if (closed) detail.replaceChildren(el('p', { textContent: 'Owned items stay yours, and you can still choose them below once the debt is paid.' }));
     else renderDetail();
     // (a won car beside the taxi in the street: the any-car takeover then drives it)
@@ -550,7 +573,7 @@ export function createGarage(ctx0) {
   }
   back.addEventListener('click', close);
   return {
-    open, close,
+    open: openAt, close,
     isOpen: () => !root.hidden,
     setContext(next) { ctx = next; },
     info: () => ({ open: !root.hidden, tab, selected, preview, viewCar, loaded: Boolean(loadedModel), shown: shownKey, items: menuItems(root).length,

@@ -1,0 +1,203 @@
+// The loops: what gives every minute of play a reason. One call from main.js, attachLoops(ctx), made
+// after the game is playable (a separate chunk: nothing here is on the way to the first frame).
+//
+//   career/          the cabbie rank: XP for everything the game already has, a rank chip, the Career panel
+//   gigs/            three open goals at a time, each pays cash; a new one takes the place of a finished one
+//   flow/            free roam scores: near misses, drifts and air chain into a multiplier that banks as tips
+//   streets-driven/  every street driven for the first time counts toward its district and the city
+//   relics/          fifty hidden things to find
+//   loops-map/       the loops on the city map (L)
+//   loop-sounds/     the loops' sounds and gamepad rumble
+//   hud-notes/       the one queue all of them speak through
+//
+// Each module: attachX(ctx) returns { frame?(f), info?(), summary?(), sections? } or null.
+//   ctx   = what main.js hands this file (below), plus:
+//             notes.note({...})     a short card on the HUD (hud-notes/)
+//             emit(type, detail), on(fn, types?)   the game's events (game-events.mjs)
+//             state()               the state of the last frame (below)
+//             hud.slot(name, node, { order })      a place on the driving HUD: 'left', 'right' or 'chips' (hud.js)
+//             panel.open(sectionId?), panel.close(), panel.isOpen()   the Career panel (career/ owns it)
+//             storage               localStorage, or null in a private window: keep working without it
+//   f     = { dt (s, drawn-frame time, at most 0.1), ticks (sim ticks since the last frame, 60 a second: use these
+//             for game timers, so a paused or stepped sim does not run them), t (s since the loops began),
+//             g (the game this frame: ctx.get()), state (below) }
+//   state = { free      at the wheel in free roam: no race, no Playground run, no fare, no shift, no menu, no autopilot
+//             roam      as free, and also on the way to a rider (no rider on board yet): the car is the player's to throw around
+//             driving   at the wheel of a car (free roam, a fare or a run), not on foot, not flying
+//             racing    a race owns the car (grid, countdown, running)
+//             run       the Playground run in progress: { id, kind } or null
+//             fare      'pickup' (on the way to a rider) or 'drop' (a rider on board), else null
+//             shift     a fare shift or the daily shift is on (their own combo scores the driving)
+//             map       the city map (L) is open: it covers the HUD
+//             onFoot, menu, intro, hold (true: nothing new on the HUD now: also while the map is open) }
+//   info()     for tests and pictures; summary() rows for the Career panel: [{ id, label, value, of?, detail? }]
+//   sections   the module's own pages in the Career panel: [{ id, title, order?, badge?(), render(host) }].
+//              render(host) fills the empty host element each time the page is shown and may return a function
+//              that is called when the page is left (stop timers there). badge() is a short text beside the
+//              title ("2 of 3"), or null. Build with the blocks in ui.js so the pages look alike.
+// One frame callback runs every module in order and times it (info().perf, ms). A module that keeps
+// throwing is switched off for the session; the game goes on.
+//
+// main.js ctx: { $, scene, camera, renderer, roads, world, ground(x, z), race, meter, params, storage, menu(open) (the pause menu:
+//   open it under a full-screen panel and the game is paused), touchScreen (a MediaQueryList: .matches on a touch device),
+//   geography: { world, roads, districts, boundary }, audio() (street audio or null),
+//   get(): { mode, car, walking, riding, vehicle, fare, menuOpen, cameraMode, autopilot, vehicles, weather, simTick },
+//   act: { place(pose), travel(x, z) } }
+// Off with ?loops=off; never on in a trailer shot (?trailer=...).
+import { emitGameEvent, onGameEvent, recentGameEvents } from '../game-events.mjs';
+import { attachNotes, note, notes } from '../hud-notes/index.js';
+import { loopState, readPlayground } from './state.mjs';
+import { createHud } from './hud.js';
+import { addStyle, PANEL_BLOCKS_CSS } from './ui.js';
+import { attachCareer } from '../career/index.js';
+import { attachGigs } from '../gigs/index.js';
+import { attachFlow } from '../flow/index.js';
+import { attachStreets } from '../streets-driven/index.js';
+import { attachRelics } from '../relics/index.js';
+import { attachLoopsMap } from '../loops-map/index.js';
+import { attachLoopSounds } from '../loop-sounds/index.js';
+import { attachFareRequests } from '../fare-requests/index.js';
+import { attachHappenings } from '../happenings/index.js';
+import { attachFeats } from '../feats/index.js';
+
+const MODULES = Object.freeze([
+  ['career', attachCareer], ['gigs', attachGigs], ['flow', attachFlow], ['streets', attachStreets], ['relics', attachRelics],
+  // (after the five: they read the others' accessors and events)
+  ['map', attachLoopsMap],
+  ['sounds', attachLoopSounds],
+  // (wave 3: a rider's request, the city's happenings, feats)
+  ['requests', attachFareRequests], ['happenings', attachHappenings], ['feats', attachFeats],
+]);
+/** A module is switched off after this many frames that threw. */
+const MAX_FAULTS = 3;
+const RUN_PHASES = new Set(['count', 'run']);
+/** The Playground's phases with a card on screen (a challenge's start card, its result card). */
+const CARD_PHASES = new Set(['intro', 'result']);
+
+export function attachLoops(main) {
+  const params = main.params ?? new URLSearchParams(globalThis.location?.search ?? '');
+  if (params.get('loops') === 'off' || params.has('trailer')) return null;
+  const { race, get } = main;
+  const playground = () => globalThis.__fogPlayground ?? null;
+  let kinds = null; // (challenge id to kind, read once from the Playground's list)
+  // The Playground's phase, challenge and map this frame (state.mjs readPlayground: one object, filled again each frame).
+  const pg = { phase: null, id: null, map: false };
+  let run = null;
+  const runNow = () => {
+    if (!RUN_PHASES.has(pg.phase) || !pg.id) return (run = null);
+    if (run?.id === pg.id) return run;
+    try {
+      if (!kinds?.has(pg.id)) kinds = new Map(playground().list().map((c) => [c.id, c.kind]));
+      return (run = { id: pg.id, kind: kinds.get(pg.id) ?? null });
+    } catch { return (run = null); }
+  };
+  // (a fare shift or the daily shift is on: their own combo scores the driving)
+  const shiftOn = () => { const c = document.body.classList; return c.contains('sticky-shift') || c.contains('daily-on'); };
+  const look = (g) => {
+    readPlayground(playground(), pg);
+    return loopState(g, { racing: Boolean(race?.locked?.()), run: runNow(), shift: shiftOn(), card: CARD_PHASES.has(pg.phase), map: pg.map });
+  };
+  let state = look(get());
+  const hud = createHud({ $: main.$, perf: params.has('perf') });
+  addStyle('loops-panel-blocks', PANEL_BLOCKS_CSS);
+  const mods = [];
+  // (the Career panel belongs to career/: the others open it through here, so none of them imports another)
+  const careerPanel = () => mods.find((x) => x.id === 'career' && !x.off)?.m.panel ?? null;
+  const panel = Object.freeze({
+    open: (sectionId = null) => Boolean(careerPanel()?.open?.(sectionId)),
+    close: () => { careerPanel()?.close?.(); },
+    isOpen: () => Boolean(careerPanel()?.isOpen?.()),
+  });
+  const ctx = { ...main, params, storage: main.storage ?? null, notes: { note }, emit: emitGameEvent, on: onGameEvent, state: () => state, hud: { slot: hud.slot }, panel };
+
+  attachNotes({
+    // (and while Dax's or Bay FM's caption covers the column the notes are in)
+    busy: () => state.hold || document.body.classList.contains('album-photo') || hud.coveredByCaption(),
+    place: (layer) => { layer.dataset.hold = 'keep'; hud.slot('left', layer, { order: 100 }); },
+  });
+
+  // The Playground tells its results through its own hook; here they join the game's events.
+  try {
+    playground()?.on?.((e) => {
+      if (e.type === 'result') emitGameEvent('challenge', { id: e.id, kind: e.kind, district: e.district ?? null, score: e.score, medal: e.medal ?? null, previousMedal: e.previousMedal ?? null, medalUp: Boolean(e.medalUp), isNew: Boolean(e.isNew) });
+    });
+  } catch (error) { console.warn('[loops] playground bridge', error); }
+
+  for (const [id, attach] of MODULES) {
+    try {
+      const m = attach(ctx);
+      if (m) mods.push({ id, m, faults: 0, ms: 0, max: 0, off: false });
+    } catch (error) { console.warn('[loops] ' + id + ' did not start', error); }
+  }
+
+  let last = performance.now(), lastTick = get().simTick ?? 0, t = 0;
+  function frame(ms) {
+    const dt = Math.min(0.1, Math.max(0, (ms - last) / 1000));
+    last = ms; t += dt;
+    let g;
+    try { g = get(); } catch (error) { console.warn('[loops] get', error); requestAnimationFrame(frame); return; }
+    const tick = g.simTick ?? lastTick;
+    const ticks = Math.max(0, Math.min(600, tick - lastTick));
+    lastTick = tick;
+    state = look(g);
+    hud.update(state);
+    const f = { dt, ticks, t, g, state };
+    for (const mod of mods) {
+      if (mod.off || !mod.m.frame) continue;
+      const t0 = performance.now();
+      try { mod.m.frame(f); }
+      catch (error) {
+        console.warn('[loops] ' + mod.id, error);
+        if (++mod.faults >= MAX_FAULTS) { mod.off = true; console.warn('[loops] ' + mod.id + ' is off for this session'); }
+      }
+      const cost = performance.now() - t0;
+      mod.ms += (cost - mod.ms) * 0.05;
+      if (cost > mod.max) mod.max = cost;
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  const api = Object.freeze({
+    state: () => ({ ...state }),
+    modules: () => mods.map((x) => x.id),
+    module: (id) => mods.find((x) => x.id === id)?.m ?? null,
+    /** Every module's summary rows, for the Career panel: [{ module, id, label, value, of?, detail? }]. */
+    summary() {
+      const rows = [];
+      for (const { id, m, off } of mods) {
+        if (off || !m.summary) continue;
+        try { for (const r of m.summary() ?? []) rows.push({ module: id, ...r }); } catch (error) { console.warn('[loops] summary ' + id, error); }
+      }
+      return rows;
+    },
+    /** Every module's pages for the Career panel, in order: [{ module, id, title, order, badge?, render }]. */
+    sections() {
+      const out = [];
+      for (const { id, m, off } of mods) {
+        if (off || !m.sections) continue;
+        try { for (const sec of (typeof m.sections === 'function' ? m.sections() : m.sections) ?? []) if (sec?.id && sec.render) out.push({ module: id, order: 50, ...sec }); }
+        catch (error) { console.warn('[loops] sections ' + id, error); }
+      }
+      return out.sort((a, b) => a.order - b.order);
+    },
+    panel,
+    /** The HUD notes: note({...}), info(), dismiss(), clear() (for tests and pictures; modules use ctx.notes.note). */
+    notes,
+    info() {
+      const out = { state: { ...state }, hud: hud.info(), perf: {}, events: recentGameEvents(12).map((e) => e.type) };
+      let total = 0;
+      for (const { id, m, ms, max, off, faults } of mods) {
+        out.perf[id] = { ms: +ms.toFixed(3), max: +max.toFixed(2), off, faults };
+        total += ms;
+        try { out[id] = m.info?.() ?? null; } catch (error) { out[id] = { error: String(error) }; }
+      }
+      out.perf.total = +total.toFixed(3);
+      return out;
+    },
+    /** Start the per-module worst frame again (after the load has settled, before a measurement). */
+    resetPerf() { for (const mod of mods) mod.max = 0; },
+  });
+  globalThis.__fogLoops = api;
+  return api;
+}
