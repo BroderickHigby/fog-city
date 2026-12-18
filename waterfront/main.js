@@ -2896,6 +2896,8 @@ async function start() {
     intervals = [];
     lastStat = previous;
   });
+  // (?perf only) the scene and renderer for the frame test's scene counts (scripts/qa/waterfront/frame-test.mjs)
+  if (perf) window.__fcFrameTest = { scene, renderer };
   // (the live smoke test, scripts/qa/waterfront/smoke.mjs, reads this on the plain address, where ?perf hooks are off)
   window.__waterfrontStatus = () => ({ mode, menuOpen: !$('options').hidden });
   if (perf)

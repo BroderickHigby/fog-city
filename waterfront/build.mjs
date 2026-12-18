@@ -124,6 +124,8 @@ await build({
   }],
   build: {
     outDir, emptyOutDir: false, reportCompressedSize: false, target: 'es2022',
+    // (FC_PROFILE_BUILD=1: readable function names for frame-time profiles, scripts/qa/waterfront/frame-test.mjs)
+    ...(process.env.FC_PROFILE_BUILD ? { minify: false } : {}),
     rolldownOptions: {
       input: entries,
       output: release ? {
