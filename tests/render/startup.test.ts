@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { prepareStartingStreets } from "../../src/render/startup.ts";
+import { STARTUP_FRAME_COUNTED_MS, prepareStartingStreets } from "../../src/render/startup.ts";
 
 describe("starting street presentation", () => {
   it("does not finish while the starting surface is missing, then renders it before release", async () => {
@@ -30,6 +30,24 @@ describe("starting street presentation", () => {
       now: () => now, nextFrame: async () => { now += 10; }, timeoutMs: 30,
     })).rejects.toThrow("Starting streets did not finish loading");
     expect(now).toBe(30);
+  });
+
+  it("does not count slow frames whole: a boot whose frames take longer than the deadline still finishes", async () => {
+    // Software WebGL beside another page: the first frames compile shaders for a minute each.
+    let now = 0, renders = 0;
+    await prepareStartingStreets({render: () => { renders++; now += 60_000; }, ready: () => renders >= 4,
+      now: () => now, nextFrame: async () => { now += 16; }, timeoutMs: 45_000});
+    expect(renders).toBe(5);
+    expect(now).toBeGreaterThan(45_000);
+  });
+
+  it("still fails on a slow renderer when the streets never arrive, after a bounded number of frames", async () => {
+    let now = 0, renders = 0;
+    await expect(prepareStartingStreets({render: () => { renders++; now += 5_000; }, ready: () => false,
+      now: () => now, nextFrame: async () => { now += 16; }, timeoutMs: 45_000,
+    })).rejects.toThrow("Starting streets did not finish loading");
+    expect(renders).toBeLessThanOrEqual(45_000 / STARTUP_FRAME_COUNTED_MS);
+    expect(renders).toBeGreaterThan(40);
   });
 
   it("propagates renderer failures", async () => {

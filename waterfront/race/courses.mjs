@@ -8,9 +8,12 @@
 import { buildItinerary, makeRoute } from '../route.mjs';
 import { COURSE, finishMetre } from './course.mjs';
 import { PICKUPS } from './pickups.mjs';
+import { HILLS_GRADE, HILLS_JUMPS } from './hills.mjs';
+import { OPENING_COURSE } from '../sticky/opening-course.mjs'; // (S0, the opening race: waterfront/sticky)
 
 export const COURSES = Object.freeze([
   Object.freeze({ id: 'north', name: 'Ferry Building to the Marina', short: 'Embarcadero · Beach · Bay · Marina', laps: 1, north: true }),
+  OPENING_COURSE,
   Object.freeze({
     id: 'wharf', name: 'Fisherman\'s Wharf sprint', short: 'Pier 39 · Jefferson · Aquatic Park · Bay', laps: 1, start: 50, runOut: 150,
     // (the field's pace on it, against the player's car: the balance table, 10 seeded races, sets it)
@@ -41,6 +44,30 @@ export const COURSES = Object.freeze([
       ['n26055000', 'Fulton St'], ['n26042000', 'Steiner St'], ['n26040000', 'Steiner St'], ['n26041000', 'Painted Ladies'], ['n26038000', 'Fell St'], ['n26039000', 'Fell St'],
       ['n26030000', 'Fell St'], ['n26050000', 'Fell St'], ['n26058000', 'The Panhandle'], ['n26350000', 'The Panhandle'], ['n26354000', 'The Panhandle'], ['n26349000', 'The Panhandle'],
       ['n26347000', 'Masonic Ave'], ['n26345000', 'Oak St'], ['n26326000', 'Oak St']]),
+  }),
+  Object.freeze({
+    id: 'hills', name: 'Russian Hill', short: 'Bay · Polk · Filbert over Hyde · Taylor', laps: 1, closed: true, start: 40, runOut: 180, grade: HILLS_GRADE, jumps: HILLS_JUMPS,
+    // (the line on Bay St west of Taylor St, 700 m of flat wide street to the first turn; across Hyde St
+    // (the cable car line), south up Polk St, east up Filbert St, over the crest at Hyde St (the cable car
+    // line again) and down the steepest block in the city to Leavenworth St, on down to Taylor St, and down
+    // Taylor St to Bay St. race/hills.mjs: the crests the course keeps as jumps)
+    stops: Object.freeze([['n25524000', 'Bay St at Taylor St'], ['n25535000', 'Bay St'], ['n25536000', 'Bay St'], ['n25577000', 'Bay St at Hyde St'], ['n25583000', 'Bay St'], ['n26701000', 'Polk St'],
+      ['n26702000', 'Polk St'], ['n26690000', 'Polk St'], ['n26691000', 'Polk St'], ['n26688000', 'Polk St'], ['n25564000', 'Filbert St'], ['n25561000', 'Filbert St'],
+      ['n25553000', 'Filbert St at Hyde St'], ['n25517000', 'Filbert St'], ['n25493000', 'Filbert St'], ['n25494000', 'Taylor St'], ['n25498000', 'Taylor St'],
+      ['n25520000', 'Taylor St'], ['n25468000', 'Taylor St'], ['n25523000', 'Taylor St'], ['n25524000', 'Bay St at Taylor St']]),
+  }),
+  Object.freeze({
+    id: 'ocean', name: 'Ocean Beach circuit', short: 'Irving · Great Highway · Kirkham · 41st', laps: 1, closed: true, start: 48, runOut: 180,
+    // Turn south off Irving. The divided end of Lincoln Way would require a U-turn at race speed.
+    bounds: Object.freeze([-10600, -8700, 3200, 4300]),
+    stops: Object.freeze([['n27798000', 'Irving St'], ['n27962000', 'Great Hwy'], ['n27945000', 'Kirkham St'],
+      ['n27795000', '41st Ave'], ['n27798000', 'Irving St']]),
+  }),
+  Object.freeze({
+    id: 'south-beach', name: 'South Beach sprint', short: 'Embarcadero · Ballpark · 3rd · Folsom', laps: 1, start: 50, runOut: 150,
+    bounds: Object.freeze([-800, 1000, 0, 2400]),
+    stops: Object.freeze([['n23597000', 'The Embarcadero at Brannan St'], ['n23592000', 'King St'], ['n23799000', 'Ballpark'],
+      ['n24583000', '3rd St at Folsom St'], ['n24545000', 'Folsom St']]),
   }),
 ]);
 
@@ -110,7 +137,7 @@ export function buildCourse(roads, def, { north = null } = {}) {
     const finish = finishMetre(route);
     return { ...def, route, start, finish, gates: COURSE.gates, length: finish - start, lapLength: finish - start, closed: false, startPose: route.at(start) };
   }
-  const it = buildItinerary(roads, def.stops, COURSE_RULES.bounds);
+  const it = buildItinerary(roads, def.stops, def.bounds ?? COURSE_RULES.bounds);
   let route;
   if (def.closed) route = unrolled(it, def.laps, def.runOut ?? 80);
   else route = windowedRoute(makeRoute(it));

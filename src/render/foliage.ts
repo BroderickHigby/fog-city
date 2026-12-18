@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { fcUniforms, injectUniforms } from "./materials.ts";
 import { CulledSet, type PassCulled, type PassViews } from "./pass-cull.ts";
+import { bendLeafNormals, leafLook } from "./leaf-look.ts";
 
 export const FOLIAGE_NEAR_LIMIT = 192;
 export const FOLIAGE_FAR_LIMIT = 4096;
@@ -409,8 +410,9 @@ export class FoliageLayer {
   private readonly lastLevel = new WeakMap<Placement, number>();
   private readonly leafTexture = createLeafTexture();
   private readonly barkMaterial = windMaterial(new THREE.MeshStandardMaterial({ name: "sf-tree-bark", vertexColors: true, roughness: 0.94, metalness: 0 }));
-  private readonly leafMaterial = windMaterial(new THREE.MeshStandardMaterial({ name: "sf-tree-leaves", vertexColors: true, map: this.leafTexture,
-    alphaTest: ALPHA_CUTOFF, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.93, metalness: 0 }));
+  // tree-leaves (2026-11-30): the shared leaf look (leaf-look.ts): light through the leaf, little sky sheen, crown-volume normals
+  private readonly leafMaterial = leafLook(windMaterial(new THREE.MeshStandardMaterial({ name: "sf-tree-leaves", vertexColors: true, map: this.leafTexture,
+    alphaTest: ALPHA_CUTOFF, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.93, metalness: 0 })));
   private readonly depthMaterial = leafDepthMaterial(new THREE.MeshDepthMaterial({ map: this.leafTexture, alphaTest: ALPHA_CUTOFF, side: THREE.DoubleSide, depthPacking: THREE.RGBADepthPacking }));
   private readonly surveyMaterials: Array<{leaves: THREE.MeshStandardMaterial; depth: THREE.MeshDepthMaterial}> = [];
   private dirty = true;
@@ -440,7 +442,7 @@ export class FoliageLayer {
       const map = species === 5 ? magnolia?.map : species === 2 ? planeLeafMap : undefined;
       let leavesMaterial = this.leafMaterial, depthMaterial = this.depthMaterial;
       if (map) {
-        leavesMaterial = windMaterial(this.leafMaterial.clone());
+        leavesMaterial = leafLook(windMaterial(this.leafMaterial.clone()));
         depthMaterial = leafDepthMaterial(this.depthMaterial.clone());
         leavesMaterial.map = depthMaterial.map = map;
         this.surveyMaterials.push({leaves: leavesMaterial, depth: depthMaterial});
@@ -452,7 +454,7 @@ export class FoliageLayer {
           : createFoliagePrototype(species === 1 ? 1 : 0, far === 1, species === 3 || species === 4 ? species : undefined);
         const capacity = species === 5 ? 12 : species === 2 ? 32 : far ? (species >= 3 ? 768 : FOLIAGE_FAR_LIMIT) : FOLIAGE_NEAR_LIMIT;
         const bark = new THREE.InstancedMesh(prototype.bark, this.barkMaterial, capacity);
-        const leaves = new THREE.InstancedMesh(prototype.leaves, leavesMaterial, capacity);
+        const leaves = new THREE.InstancedMesh(bendLeafNormals(prototype.leaves, { amount: far ? 0.5 : 0.65, occlusion: far ? 0.2 : 0.35 }), leavesMaterial, capacity);
         bark.name = `sf:foliage:${species}:${far}:bark`; leaves.name = `sf:foliage:${species}:${far}:leaves`;
         leaves.customDepthMaterial = depthMaterial;
         const cast = shadows === true || (shadows === "near" && far === 0);
@@ -474,9 +476,9 @@ export class FoliageLayer {
     for (const variant of this.tiers[species] ?? []) for (const tier of variant) for (const mesh of [tier.bark, tier.leaves]) {
       mesh.removeFromParent(); mesh.geometry.dispose(); mesh.dispose();
     }
-    const leaves = windMaterial(new THREE.MeshStandardMaterial({ name: "sf-tree-leaves", vertexColors: true, map: set.leafMap ?? this.leafTexture,
+    const leaves = leafLook(windMaterial(new THREE.MeshStandardMaterial({ name: "sf-tree-leaves", vertexColors: true, map: set.leafMap ?? this.leafTexture,
       normalMap: set.leafNormalMap ?? null, alphaTest: ALPHA_CUTOFF, alphaToCoverage: true, side: set.frontAndBackFaces ? THREE.FrontSide : THREE.DoubleSide,
-      roughness: 1, metalness: 0, envMapIntensity: 0.3 }));
+      roughness: 1, metalness: 0, envMapIntensity: 0.3 })), { light: false });
     const depth = windMaterial(new THREE.MeshDepthMaterial({ map: set.leafMap ?? this.leafTexture, alphaTest: ALPHA_CUTOFF, side: THREE.DoubleSide, depthPacking: THREE.RGBADepthPacking }));
     leaves.defines = { FC_LEAF_LIGHT: "" };
     if (set.leafMap) leaves.defines.FC_KEEP_COVERAGE = "", depth.defines = { FC_KEEP_COVERAGE: "" };
@@ -499,7 +501,7 @@ export class FoliageLayer {
       return levels.map((prototype, level) => {
         const capacity = level === 1 ? farCapacity : level === 2 ? FOLIAGE_HERO_LIMIT : species === 5 ? 12 : species === 2 ? 32 : FOLIAGE_NEAR_LIMIT;
         const barkMesh = new THREE.InstancedMesh(prototype.bark, variantBark, capacity);
-        const leafMesh = new THREE.InstancedMesh(prototype.leaves, leaves, capacity);
+        const leafMesh = new THREE.InstancedMesh(bendLeafNormals(prototype.leaves, { amount: level === 1 ? 0.45 : 0.6, occlusion: level === 1 ? 0.2 : 0.35 }), leaves, capacity);
         const id = v ? `${species}.${v}` : `${species}`;
         barkMesh.name = `sf:foliage:${id}:${level}:bark`; leafMesh.name = `sf:foliage:${id}:${level}:leaves`;
         leafMesh.customDepthMaterial = depth;

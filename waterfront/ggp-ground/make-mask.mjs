@@ -23,6 +23,21 @@ const primary = plantPark(read('../golden-gate-park/trees.json'), treeClear(driv
 // The Conservatory's terrace stair (golden-gate-park/valley.js: 12.6 m treads between cheek walls,
 // traced on the valley crop) is paving, so the lawn does not grow over its lowest treads.
 paths.push({ id: 0, kind: 'steps', soft: false, width: 14.2, points: [[-5856.75, 2578.0], [-5855.5, 2588.5]], extended: 0 });
+// Below the stair the axis is a lawn panel with the long summer bed down its middle (valley.js
+// "median") between two walks (park-polish, 2026-11-30, from the photographs; OpenStreetMap has one
+// footway along the west side of the bed). The axis is the mapped bed's centre line, from the stair foot;
+// the walks are 2.8 m wide, their centres 5 m either side, from the cross walk
+// at the stair foot to the cross walk at the south end of the bed.
+export const CONSERVATORY_AXIS = Object.freeze({ foot: [-5853.8, 2588.5], dir: [0.1047, 0.9945], walk: 2.8, offset: 5.0, from: 3.5, to: 51 });
+{
+  const old = paths.find((p) => p.id === 25176492);
+  if (old) old.points = old.points.filter(([, z]) => z > 2637.5);
+  const { foot: [fx, fz], dir: [dx, dz], walk, offset, from, to } = CONSERVATORY_AXIS;
+  for (const side of [-1, 1]) {
+    const at = (s) => [fx + dx * s + dz * offset * side, fz + dz * s - dx * offset * side];
+    paths.push({ id: 0, kind: 'footway', soft: false, width: walk, points: resample([at(from), at(to)], 2), extended: 0 });
+  }
+}
 // The park's sidewalks: where one runs along a drive (its centre within 5.2 m of the middle of the
 // game's strip) the strip is that sidewalk; elsewhere (set back, or leaving the drive) it is a path.
 const STRIP_MID = 2.35 / 2;
@@ -77,7 +92,11 @@ function rasterPolygon(rings, set) {
   }
 }
 const keep = new Uint8Array(MASK_W * MASK_H), shade = new Float32Array(MASK_W * MASK_H);
+// The long bed on the Conservatory axis is drawn as lawn: valley.js plants the bed itself (its "median"), so
+// the panel between the two axis walks reads as mown grass with the bed down the middle, not as aerial.
+const axisBed = (a) => a.what === 'landuse:flowerbed' && a.rings.some((r) => insidePolygon(-5852, 2615, r));
 for (const a of data.areas) {
+  if (a.kind === 'keep' && axisBed(a)) continue;
   if (a.kind === 'keep') rasterPolygon(a.rings, (i) => { keep[i] = 1; });
   else if (a.kind === 'wood') rasterPolygon(a.rings, (i) => { shade[i] = Math.max(shade[i], 0.5); });
 }

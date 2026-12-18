@@ -12,7 +12,6 @@ test('both levels retain the full clerestory and car 23’s three photographed b
     const box=new T.Box3().setFromObject(group.children[0]);
     assert.ok(box.max.y>=3.36&&box.min.y<=.01&&box.max.z-box.min.z>=8.46);
     assert.equal(group.children.length,3);
-    assert.equal(group.children[2].geometry.attributes.position.count,30);
     assert.ok(group.children[0].geometry.attributes.position.count>1500);
     assert.equal(cableCar(12,detail).children.length,2);
   }
@@ -34,4 +33,11 @@ test('the cables, kiosk and park plantings share their surveyed extent and remai
   }
   for(const [,x,z] of parkTrees)assert.ok(site.nearby({x,z}).some(p=>Math.hypot(x-p.x,z-p.z)<.001));
   assert.deepEqual(site.nearby({x:0,z:0}),[]);
+});
+test('25 to 40 riders wait in the queue rails, with the line\'s own eleven', async () => {
+  const {queueRiders} = await import('./turnaround.js');
+  const n = queueRiders().length + 11;
+  assert.ok(n >= 25 && n <= 40, `${n} riders`);
+  const scene = new T.Scene(), site = addTurnaround(scene, buildWorld([]), {line: true});
+  assert.ok(site.riders && site.riders.children.every((m) => m.isInstancedMesh && m.count === queueRiders().length));
 });

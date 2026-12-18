@@ -5,6 +5,7 @@ import * as THREE from "three";
 const CLEARANCE_M = 0.004;
 const MAX_CORRECTION_M = 0.25;
 const TOE_YAW_RAD = 8 * Math.PI / 180;
+const FLOOR_CELL_M = 0.025;
 export type HumanSupportHeight = (x: number, referenceY: number, z: number) => number | undefined;
 interface ShoeMesh { mesh: THREE.SkinnedMesh; vertices: number[] }
 interface Shoe { bone: THREE.Object3D; toe: THREE.Object3D; meshes: ShoeMesh[] }
@@ -57,11 +58,24 @@ export class HumanFeet {
     }
   }
 
+  // One support query per 2.5 cm cell under the shoe, not one per shoe vertex (several hundred): the floor
+  // under a vertex is read from its cell's query (air-perf 4: up to 5 % of a crowded frame at CPU x3).
+  private readonly floors = new Map<number, number | undefined>();
+
   private low(shoe: Shoe, support?: HumanSupportHeight): number {
     let height = Infinity;
+    const floors = this.floors;
+    floors.clear();
+    const referenceY = this.root.matrixWorld.elements[13]!;
     for (const { mesh, vertices } of shoe.meshes) for (const index of vertices) {
       mesh.getVertexPosition(index, this.point).applyMatrix4(mesh.matrixWorld);
-      const floor = support?.(this.point.x, this.root.matrixWorld.elements[13]!, this.point.z);
+      let floor: number | undefined;
+      if (support) {
+        const cx = Math.round(this.point.x / FLOOR_CELL_M), cz = Math.round(this.point.z / FLOOR_CELL_M);
+        const key = cx * 1_000_003 + cz;
+        if (floors.has(key)) floor = floors.get(key);
+        else { floor = support(cx * FLOOR_CELL_M, referenceY, cz * FLOOR_CELL_M); floors.set(key, floor); }
+      }
       if (floor !== undefined && Number.isFinite(floor)) height = Math.min(height, this.point.y - floor);
       else {
         this.point.applyMatrix4(this.inverse);

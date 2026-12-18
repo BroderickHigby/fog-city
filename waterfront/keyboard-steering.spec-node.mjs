@@ -16,3 +16,17 @@ test('countersteering crosses the centre once and gives the same result at diffe
   assert(value < -.5 && value > -.75);
   assert(Math.abs(value - keyboardSteering(.65, -1, 12, .2)) < 1e-10);
 });
+
+test('high-speed taps are gentler without delaying full lock or countersteering', () => {
+  const speed = 28;
+  const dt = 1 / 60;
+  const rate = 6.3 - 1.45;
+  assert(keyboardSteering(0, 1, speed, dt) < .75 * rate * dt);
+  assert.equal(keyboardSteering(0, 1, speed, 1 / rate), 1);
+  assert.equal(keyboardSteering(.9, -1, speed, .1), .9 - 8 * .1);
+  for (const hz of [30, 60, 120]) {
+    let v = .5;
+    for (let i = 0; i < hz / 5; i++) v = keyboardSteering(v, -1, speed, 1 / hz);
+    assert(Math.abs(v - keyboardSteering(.5, -1, speed, .2)) < 1e-10);
+  }
+});

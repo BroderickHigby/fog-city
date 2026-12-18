@@ -11,6 +11,11 @@
 //   +4.5 m/s, paid out at 9 m/s^2, and power x1.25 for 0.4, 0.8, 1.2 s.
 // End with no kick: the brake held 0.3 s, speed under 10 m/s, or a wall hit over 20 degrees.
 // Exit: the slip goes back under 5 degrees (the sim decays it); then grip takes over.
+// The push (the race tunes from the physics pass, 2026-11-30, `reward: 'push'`): in place of the kick
+//   and the power bonus, a push of +4 m/s (0.6 s of drift) to +6.5 m/s (2.0 s or more), paid over 1.5
+//   to 2.5 s (about 2.6 m/s^2). On full gas the car keeps +3 to +5 m/s of it (the power falls with
+//   speed and the drag rises: feel.mjs driftReward); a kart racer pays +4.5 to +6.5 m/s for 3 to 4 s
+//   after its skid (SuperTuxKart).
 // Linked: a drift that starts within 0.6 s of a kick goes on counting the time of the one before
 //   (a linked pair of corners reaches level 3); its kick pays only what the first did not.
 
@@ -32,10 +37,19 @@ export const DRIFT = Object.freeze({
   powerScale: 1.25,
   kickRate: 9, // m/s^2
   meterPerS: 10, // boost units per second of drift
+  push: Object.freeze({ least: 4, most: 6.5, from: .6, full: 2.0, seconds: 1.5, secondsMost: 2.5 }),
 });
 
+/** The push a drift of `seconds` pays (physics pass): { gain (m/s), seconds (paid over) }; none under level 1. */
+export function driftPush(seconds) {
+  const P = DRIFT.push;
+  if (seconds < P.from - 1e-9) return { gain: 0, seconds: 0 };
+  const k = Math.max(0, Math.min(1, (seconds - P.from) / (P.full - P.from)));
+  return { gain: P.least + (P.most - P.least) * k, seconds: P.seconds + (P.secondsMost - P.seconds) * k };
+}
+
 export function createDrift() {
-  return { phase: 'off', side: 0, age: 0, time: 0, level: 0, brake: 0, exitAge: 0, kickLeft: 0, powerLeft: 0, paid: 0, sinceKick: Infinity, total: 0, best: 0, count: 0 };
+  return { phase: 'off', side: 0, age: 0, time: 0, level: 0, brake: 0, exitAge: 0, kickLeft: 0, kickRate: 0, powerLeft: 0, paid: 0, sinceKick: Infinity, total: 0, best: 0, count: 0 };
 }
 
 /** The level reached after `seconds` of drift (0 to 3). */
@@ -50,17 +64,27 @@ export function slipOf(car, side) {
   return Math.atan2(-(side || 1) * (car.lateral ?? 0), Math.max(1e-6, car.speed));
 }
 
-/** Slip target and path share for a steer value, seen from the drift's side (+1 in, -1 out). */
-export function driftHold(steerIn) {
+/**
+ * The trailer's stunt tune (smoke-2, trailer verdict 1: "1.5 s is too short for a hero drift ... a slide held for 3 s or more on
+ * a wide arc"). Only a trailer drift preset sets it (race/index.js test hook `stunt`, trailer/index.js); the game's own
+ * drift never has it. Steered out, the path takes only `lineOut` of the lateral limit (0.7 in the game), so a held slide
+ * runs a wide arc (or straight) and lasts; the slip is held between 25 and 36 degrees. Nothing else changes.
+ */
+export const STUNT = Object.freeze({ lineOut: 0, lineIn: 1.1, line: .3, slip: 30 * DEG, slipIn: 36 * DEG, slipOut: 25 * DEG });
+
+/** Slip target and path share for a steer value, seen from the drift's side (+1 in, -1 out); `stunt`: the trailer's stunt tune. */
+export function driftHold(steerIn, stunt = null) {
   const k = Math.max(-1, Math.min(1, steerIn));
-  const slip = k >= 0 ? DRIFT.slip + (DRIFT.slipIn - DRIFT.slip) * k : DRIFT.slip + (DRIFT.slip - DRIFT.slipOut) * k;
-  const line = k >= 0 ? 1 + (DRIFT.lineIn - 1) * k : 1 + (1 - DRIFT.lineOut) * k;
+  const D = stunt ? { ...DRIFT, ...stunt } : DRIFT, mid = stunt?.line ?? 1;
+  const slip = k >= 0 ? D.slip + (D.slipIn - D.slip) * k : D.slip + (D.slip - D.slipOut) * k;
+  const line = k >= 0 ? mid + (D.lineIn - mid) * k : mid + (mid - D.lineOut) * k;
   return { slip, line };
 }
 
 /**
  * One tick. `c`: { held (the drift button), steer (-1..1), throttle, brake, speed (forward m/s),
- * car (for the slip), wallSin (sine of this tick's hardest wall hit, or 0) }.
+ * car (for the slip), wallSin (sine of this tick's hardest wall hit, or 0), reward ('kick', the default,
+ * or 'push'), stunt (the trailer's stunt tune, STUNT, or none) }.
  * Returns { drift, cmd (the RaceDrift for the sim, or null), kick (m/s^2 this tick),
  * powerScale, gain (boost units this tick), events }.
  */
@@ -83,9 +107,18 @@ export function stepDrift(d, c, dt) {
     const end = !held ? 'release' : s.brake >= DRIFT.brakeEnd - 1e-9 ? 'brake' : speed < DRIFT.endSpeed ? 'slow' : wall ? 'wall' : null;
     if (end) {
       const kicked = end === 'release' && s.level > 0;
-      if (kicked) {
+      if (kicked && c.reward === 'push') {
+        // (a linked drift's push pays only what the one before did not; the rate stays 2 m/s^2)
+        const p = driftPush(s.time);
+        s.kickLeft += Math.max(0, p.gain - s.paid);
+        s.kickRate = p.gain / p.seconds;
+        s.paid = Math.max(s.paid, p.gain);
+        s.sinceKick = 0;
+        events.push({ type: 'kick', level: s.level, kick: p.gain, seconds: s.time, push: p.seconds });
+      } else if (kicked) {
         const lv = DRIFT.levels[s.level - 1];
         s.kickLeft += Math.max(0, lv.kick - s.paid);
+        s.kickRate = DRIFT.kickRate;
         s.powerLeft = Math.max(s.powerLeft, lv.power);
         s.paid = lv.kick;
         s.sinceKick = 0;
@@ -101,7 +134,7 @@ export function stepDrift(d, c, dt) {
       gain = DRIFT.meterPerS * dt;
       const level = driftLevel(s.time);
       if (level > s.level) { s.level = level; events.push({ type: 'level', level }); }
-      const { slip, line } = driftHold(steer * s.side);
+      const { slip, line } = driftHold(steer * s.side, c.stunt ?? null);
       cmd = { side: s.side, slip, line, age: s.age - dt, exit: false };
     }
   }
@@ -118,7 +151,7 @@ export function stepDrift(d, c, dt) {
   if (s.phase === 'off' && s.sinceKick > DRIFT.linkWindow && s.level) s = { ...s, time: 0, level: 0, paid: 0 };
   // The kick pays out at 9 m/s^2; the power bonus runs from the kick.
   let kick = 0;
-  if (s.kickLeft > 1e-9) { kick = Math.min(DRIFT.kickRate, s.kickLeft / dt); s.kickLeft = Math.max(0, s.kickLeft - kick * dt); }
+  if (s.kickLeft > 1e-9) { kick = Math.min(s.kickRate || DRIFT.kickRate, s.kickLeft / dt); s.kickLeft = Math.max(0, s.kickLeft - kick * dt); }
   let powerScale = 1;
   if (s.powerLeft > 1e-9) { powerScale = DRIFT.powerScale; s.powerLeft = Math.max(0, s.powerLeft - dt); }
   return { drift: s, cmd, kick, powerScale, gain, events };

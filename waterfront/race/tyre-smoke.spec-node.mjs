@@ -5,6 +5,8 @@
 // fronts only in a hard slide; spray on a wet road.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Scene } from 'three';
+import { createSmokeView } from './tyre-smoke-view.js';
 import { TYRE_SMOKE, WHEELS, createSmoke, emitTyres, stepSmoke, look, smokeDensity } from './tyre-smoke.mjs';
 
 const DT = 1 / 30;
@@ -32,9 +34,9 @@ test('two thin streams start just behind the rear tyres, and nothing starts ahea
     assert.ok(along < -WHEELS.rear + .1, 'behind the rear axle: ' + along.toFixed(2));
     assert.ok(Math.abs(Math.abs(side) - WHEELS.track) < .5, 'at a rear tyre: ' + side.toFixed(2));
     assert.equal(p.kind, 'smoke');
-    // (thin at birth: well under half a metre, and low on the road)
+    // (small at birth: under 0.85 m (smoke-2: 0.55 to 0.8, so the two rear streams join in about 0.3 s), and low on the road)
     const birth = look({ ...p, age: 0 });
-    assert.ok(birth.size < .5 && birth.mid < .25, 'size ' + birth.size.toFixed(2));
+    assert.ok(birth.size < .85 && birth.mid < .35, 'size ' + birth.size.toFixed(2));
   }
 });
 
@@ -99,4 +101,32 @@ test('unpooled asphalt and airborne wheels throw no race spray; drifting still p
   assert(spray.length > 0 && spray.every(p => p.kind === 'spray' && p.x > 0));
   const smoke = effects({ ...pose, lateral: 8 }, () => 0, true);
   assert(smoke.length > 0 && smoke.every(p => p.kind === 'smoke'));
+});
+
+test('the clear-day grid needs no lamp plan, even with smoke, and dusk prepares it once', () => {
+  let lit = 0, reads = 0;
+  const roads = {
+    nodes: [{ id:'a', y:0 }, { id:'b', y:0 }],
+    get edges() {
+      reads++;
+      return [{id:'street', kind:'arterial', widthM:10, a:'a', b:'b', points:[[0,0],[0,-60]]}];
+    },
+  };
+  const view = createSmokeView(new Scene(), null, { roads, night: () => lit });
+  const { sim, car } = drift();
+  view.update(sim, car);
+  assert.equal(reads, 0);
+  assert.equal(view.info().lamps, 0);
+  assert.equal(view.info().lampShare, 0);
+  lit = 1;
+  view.update(sim, car);
+  const first = reads;
+  assert.ok(first > 0 && view.info().lamps > 0);
+  assert.ok(view.own.geometry.attributes.fcGlow.array.some(v => v > 0));
+  lit = 0;
+  view.update(sim, car);
+  assert.equal(view.info().lampShare, 0);
+  lit = 1;
+  view.update(sim, car);
+  assert.equal(reads, first);
 });

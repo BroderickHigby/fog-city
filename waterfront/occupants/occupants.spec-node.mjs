@@ -129,7 +129,20 @@ test('the pose uses the seat and steering contract cab.glb exports',()=>{
 
 test('the rider list is the promenade near tier, and the driver is never one of them',()=>{
   const crowd=JSON.parse(fs.readFileSync(new URL('../../assets/imports/rocketbox-crowd/crowd.json',import.meta.url),'utf8')).characters.map(c=>'models/crowd/'+c.name+'.glb');
-  assert.deepEqual([...RIDER_FILES].sort(),crowd.filter(file=>file!==DRIVER_FILE).sort());
+  // The high-resolution driver and his original crowd mesh represent one person.
+  const original = 'models/crowd/Male_Adult_10.glb';
+  assert.deepEqual([...RIDER_FILES].sort(),crowd.filter(file=>file!==original).sort());
+  assert.equal(DRIVER_FILE, 'models/crowd/driver.glb');
+  const model = file => {
+    const data = fs.readFileSync(new URL('../../public/' + file, import.meta.url));
+    const end = 20 + data.readUInt32LE(12);
+    const doc = JSON.parse(data.subarray(20, end));
+    return doc.bufferViews.map(({byteOffset = 0, byteLength}) =>
+      data.subarray(end + 8 + byteOffset, end + 8 + byteOffset + byteLength));
+  };
+  const base = model(original), driver = model(DRIVER_FILE);
+  assert.equal(base.length, driver.length);
+  assert.equal(base.filter((bytes, i) => !bytes.equals(driver[i])).length, 2, 'only head and body colours change');
   assert(!RIDER_FILES.includes(DRIVER_FILE),'the driver is not a promenade character');
   for(const id of [1000000,1000672,1000996,5])assert(RIDER_FILES.includes(riderFileFor(id)));
   assert.ok(crowd.length>=12);

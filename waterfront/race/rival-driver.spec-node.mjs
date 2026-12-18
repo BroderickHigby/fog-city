@@ -8,11 +8,12 @@ import test from 'node:test';
 import fs from 'node:fs';
 import { prepareWorld } from '../world.mjs';
 import { COURSE, finishMetre, gridPoses } from './course.mjs';
-import { createDax, stepDax, receiveHit, daxCircles, DAX_DRIVE, SPIN_TUNE, seedOf } from './rival-driver.mjs';
+import { createDax, stepDax, receiveHit, daxCircles, DAX_DRIVE, SPIN_TUNE, seedOf, movedSpeed } from './rival-driver.mjs';
+import { carView } from './field.mjs';
 import { carLimits, stepCarBody } from './car-step.mjs';
 import { RACE_TUNES } from './tune.mjs';
 import { roadGround } from '../crossings/streets.mjs';
-import { makeCar, carCircles, RACE_CONTACT } from '../../src/sim/car.ts';
+import { makeCar, carCircles, RACE_CONTACT, CAR } from '../../src/sim/car.ts';
 import { restingSuspension, wheelSupports } from '../suspension.mjs';
 
 const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url));
@@ -158,6 +159,25 @@ function standing(s, d, turn = 0) {
 }
 const speedOf = (d) => Math.hypot(d.car.speed, d.car.lateral ?? 0);
 
+test('a rival earns one draft even while defending against a nearer car behind', () => {
+  const s = 1200, d = rolling(s, 30), lane = targetOffset(s);
+  const other = (gap) => ({ ...standing(s + gap, lane).player, speed: 30 });
+  const run = (...cars) => stepDax(d, { ...base, player: undefined, cars }).dax.rc.boost;
+  assert.equal(run(other(-6)).units, 0);
+  const one = run(other(16));
+  assert.ok(one.units > 0);
+  assert.equal(run(other(-6), other(16), other(23)).units, one.units);
+});
+
+test('a blocked rival at the Ferry Building keeps the passing line clear of the F line median', () => {
+  const s = 95, d = createDax(route, { s, offset: -5, seed: 3, ground, avoidRailMedian: true });
+  d.car.speed = d.prev.speed = 22;
+  const { player, circles } = standing(s + 13, -4);
+  const { dax } = stepDax(d, { ...base, player, obstacles: circles });
+  const leftEdge = -route.street(s).width / 2 + DAX_DRIVE.edge;
+  assert.ok(dax.lane >= leftEdge, 'passing line ' + dax.lane + ' m, limit ' + leftEdge + ' m');
+});
+
 test('the player\'s car stopped in his lane: he goes round it at speed and never waits behind it', () => {
   const s0 = 1200, { player, circles } = standing(s0, targetOffset(s0));
   let d = rolling(s0 - 120, 30), slowest = Infinity, contact = 0, passedAt = null;
@@ -238,7 +258,52 @@ test('the player close behind and to one side on a straight: he covers that side
   assert.ok(trace.filter((t) => t.rel > -(2 * 2.2 - .3)).every((t, i, a) => i === 0 || (t.d - a[i - 1].d) * toward < .2), 'no move into a car beside him');
 });
 
-test('the watchdog: driving but getting nowhere (a circle after a spin), he is put back on the course: after 10 s on the carriageway', () => {
+/** A car wedged in a corner (PR 194, the first race's first corner): it stands at metre s in his lane and
+ * reads `stale` m/s forward, in its body (what his car meets) and in the view the drivers get. */
+function wedged(s, stale) {
+  const lane = targetOffset(s), p = route.at(s, lane), car = { ...makeCar(p.x, p.z, p.heading, ground(p.x, p.z)), speed: stale };
+  const fx = Math.sin(p.heading), fz = -Math.cos(p.heading);
+  const body = { key: 'race:juno', mass: CAR.mass, x: p.x, z: p.z, y: car.y, vx: fx * stale, vz: fz * stale, box: { heading: p.heading, hl: CAR.halfLength, hw: CAR.halfWidth }, kind: 'sports', height: 1.25 };
+  return { lane, car, circles: carCircles(car).map((c) => ({ ...c, body, dax: true })), view: { key: 'race:juno', s, d: lane, speed: stale, lateral: 0, heading: p.heading, x: p.x, z: p.z } };
+}
+
+test('wedged nose to tail with a car that reads 10 m/s but stands still (PR 194): he knows he is stuck from where he is, and backs out within a second', () => {
+  // (a car only stops closing on a body: pressed on one that reads 10 m/s, his own speed reads about 9 m/s
+  // while neither moves. The stuck rule read that speed, so he sat there until the watchdog put him back, 8 s.)
+  const s0 = 1200, w = wedged(s0, 10);
+  let d = createDax(route, { s: s0 - 4.6, offset: w.lane, seed: 3, ground });
+  d = { ...d, car: { ...d.car, speed: 6 }, prev: { ...d.car }, nextMistake: Infinity };
+  let backedAt = null, reset = null, still = 0, longest = 0, readFast = 0;
+  for (let i = 0; i < 60 * 4; i++) {
+    const r = stepDax(d, { ...base, cars: [w.view], obstacles: w.circles });
+    d = r.dax;
+    if (backedAt === null && r.events.some((e) => e.type === 'reverse')) backedAt = i / 60;
+    reset ??= r.events.find((e) => e.type === 'reset') ?? null;
+    const reads = speedOf(d), moved = Math.hypot(d.car.x - d.prev.x, d.car.z - d.prev.z) * 60;
+    if (reads > 1 && moved < .3) { still += dt; readFast++; longest = Math.max(longest, still); } else still = 0;
+  }
+  assert.ok(readFast > 0, 'the wedge happens: his speed reads high while he stands');
+  assert.ok(backedAt !== null && backedAt < 1, 'backed out at ' + backedAt + ' s');
+  assert.ok(longest < 1.5, 'stood reading speed ' + longest.toFixed(2) + ' s at a time');
+  assert.equal(reset, null, 'no put-back');
+});
+
+test('a wedged rival is seen standing, not driving on: movedSpeed and carView read where it went, not its speed', () => {
+  const w = wedged(1200, 10);
+  const d = { car: w.car, prev: { ...w.car } };
+  assert.equal(movedSpeed(d, dt), 0);
+  const near = route.nearest(w.car.x, w.car.z);
+  assert.equal(carView('race:juno', w.car, near, movedSpeed(d, dt)).speed, 0);
+  // (a car that moves reads its speed: 10 m/s is 1/6 m a tick)
+  const fx = Math.sin(w.car.heading), fz = -Math.cos(w.car.heading);
+  const on = { car: w.car, prev: { ...w.car, x: w.car.x - fx * 10 * dt, z: w.car.z - fz * 10 * dt } };
+  assert.ok(Math.abs(movedSpeed(on, dt) - 10) < 1e-6);
+  assert.ok(Math.abs(carView('race:juno', w.car, near, movedSpeed(on, dt)).speed - 10) < 1e-6);
+  // (no last tick yet, as on the grid: his speed)
+  assert.equal(movedSpeed({ car: w.car, prev: w.car }, dt), 10);
+});
+
+test('the watchdog: driving but getting nowhere (a circle after a spin), he is put back on the course: after watch.onRoad s on the carriageway', () => {
   // (he drives, but his counted metre is 600 m ahead of him, as after a circle in a side street: no progress
   // counts; 300 m he would make up by himself inside the 10 s the carriageway gives him)
   let d = rolling(1100, 12);
@@ -253,9 +318,25 @@ test('the watchdog: driving but getting nowhere (a circle after a spin), he is p
   // (on the carriageway a car tangled with others gets longer than one lost off the road: watch.onRoad s)
   assert.ok(t > DAX_DRIVE.watch.onRoad - .1 && t < DAX_DRIVE.watch.onRoad + 1, 'after ' + t.toFixed(1) + ' s');
   const near = route.nearest(d.car.x, d.car.z);
-  assert.ok(Math.abs(near.s - (1700 - 8)) < 2 && near.dist < 9, 'back on the course at his counted metre');
+  assert.ok(Math.abs(near.s - (1700 + DAX_DRIVE.watch.past)) < 2 && near.dist < 9, 'back on the course just past his counted metre, clear of what held him');
   assert.ok(Math.abs(wrap(route.at(near.s).heading - d.car.heading)) < .2, 'facing the course');
   // held for a person, or stopped behind a car across his lane, the watchdog waits (those tests: no reset)
+});
+
+test('the watchdog beside the player (owner, 2026-12-03: the rivals stayed stuck and the race was won by default): he waits watch.holds looks, then is put back in sight', () => {
+  let d = rolling(1100, 12);
+  d = { ...d, progress: { ...d.progress, best: 1700 } };
+  let reset = null, t = 0;
+  const W = DAX_DRIVE.watch;
+  for (; t < 40 && !reset; t += dt) {
+    // (the player beside him the whole time: within watch.view m)
+    const r = stepDax(d, { ...base, viewer: { x: d.car.x + 12, z: d.car.z } });
+    d = r.dax;
+    reset = r.events.find((e) => e.type === 'reset') ?? null;
+  }
+  assert.ok(reset && reset.why === 'no progress', 'put back although the player sees it');
+  assert.ok(t > W.seconds * (W.holds + 1) - .2 && t < W.onRoad * (W.holds + 1) + 1.5, 'after ' + t.toFixed(1) + ' s: one look held, the next puts him back');
+  assert.ok(W.view <= 60, 'only a rival close to the player waits at all');
 });
 
 test('the spin tune lets the tyres go and leaves the yaw to the driver model; no race tune is changed', () => {
@@ -263,4 +344,31 @@ test('the spin tune lets the tyres go and leaves the yaw to the driver model; no
   assert.equal(SPIN_TUNE.yawAccel, 0);
   assert.ok(SPIN_TUNE.lateral < RACE_TUNES.riptide.lateral);
   assert.equal(RACE_TUNES.riptide.lateral, 19);
+});
+
+test('a big T-bone flips him by the player\'s rule, and after 2 s at rest on his side or roof he is put back on the course (physics pass)', () => {
+  let d = rolling(900, 8);
+  const fx = Math.sin(d.car.heading), fz = -Math.cos(d.car.heading), rx = -fz, rz = fx;
+  // the player's car 9 m to his right, nose at his door, 26 m/s
+  let car = { ...makeCar(d.car.x + rx * 9 + fx * 1, d.car.z + rz * 9 + fz * 1, Math.atan2(-rx, rz), ground(d.car.x, d.car.z)), speed: 26 };
+  let susp = restingSuspension(wheelSupports(car, () => 0));
+  const wheels = ['pavement', 'pavement', 'pavement', 'pavement'], road = { grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels };
+  let flipped = false, reset = null, hitAt = -1, closing = 0;
+  for (let i = 0; i < 60 * 12 && !reset; i++) {
+    const r = stepDax(d, base);
+    d = r.dax;
+    flipped ||= Boolean(d.susp.tumble);
+    reset = r.events.find((e) => e.type === 'reset') ?? null;
+    if (hitAt >= 0) continue;
+    const contacts = [];
+    ({ car, suspension: susp } = stepCarBody({ world, car, input: { throttle: 1, steer: 0, brake: 0, actions: 0 }, obstacles: daxCircles(d, 'race:dax'), contacts, suspension: susp,
+      limits: carLimits(car, susp, wheels, 0, { manual: true, tune: RACE_TUNES.taxi }), roadFeel: road, tireHeight: () => 0, dt }));
+    for (const k of contacts) if (k.key === 'race:dax') { d = receiveHit(d, k).dax; hitAt = i; closing = Math.max(closing, k.speed); car = { ...car, x: car.x - rx * 30, z: car.z - rz * 30, speed: 0 }; }
+  }
+  assert.ok(hitAt >= 0 && closing >= 13, 'a hit closing at ' + closing.toFixed(1));
+  assert.ok(flipped, 'the hit tumbles him');
+  assert.ok(reset, 'put back after the flip');
+  assert.equal(reset.why, 'flip');
+  assert.ok(!d.susp.tumble && d.resets === 1, 'back on his wheels, on the course');
+  assert.ok(Math.hypot(d.car.speed, d.car.lateral) >= 7, 'rolling');
 });

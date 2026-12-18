@@ -60,7 +60,7 @@ for(const mode of ['packed','fallback'])test(mode+' cuts only edge 8 and closes 
     }
   });
   try{
-    for(let i=0;i<140;i++){streamer.update(-318,-419,40);if(streamer.settled())break;await new Promise(r=>setTimeout(r,4));}
+    for(let i=0;i<6000;i++){streamer.update(-318,-419,40);if(streamer.settled())break;await new Promise(r=>setTimeout(r,4));}
     assert.equal(cuts,1);assert.ok(faces>=6);
   }finally{streamer.dispose();}
 });

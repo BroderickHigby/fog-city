@@ -68,6 +68,7 @@ async function modelParts(url) {
 export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, roads, streetJson, assetRoot = '', shadows = true, obstacles = null, knocks = null } = {}) {
   const group = new T.Group();
   group.name = 'street-furniture';
+  group.userData.keepOut = (zones) => layer.keepOut(zones);   // (for the trailer, which has the scene, not the layer)
   scene.add(group);
   // Every part is culled per instance and per pass at each screen render (src/render/pass-cull.ts).
   const passCull = scene?.isScene ? passCullFor(scene) : null;
@@ -84,6 +85,9 @@ export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, 
   let lodM = 32;
   const matrix = new T.Matrix4(), rotation = new T.Quaternion(), up = new T.Vector3(0, 1, 0), one = new T.Vector3(1, 1, 1), at = new T.Vector3();
   let items = [], planKey = '', planMs = 0, frame = 0, dirty = true, doors = null, disposed = false;
+  // (keepOut [{ x, z, r }]: no item drawn or met inside them; a trailer shot's drive line, waterfront/trailer; drift-takes-1)
+  let keptOut = [];
+  const kept = (item) => !keptOut.some((k) => (item.x - k.x) ** 2 + (item.z - k.z) ** 2 < k.r * k.r);
   const last = new T.Vector3(Infinity, 0, Infinity);
   const sources = Object.fromEntries(kinds.map((k) => [k, 'placeholder']));
 
@@ -106,7 +110,7 @@ export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, 
     near(point, reach) {
       const out = [];
       for (const item of items) {
-        if (!KNOCKED_HERE.has(item.kind) || Math.abs(item.x - point.x) > reach + 1 || Math.abs(item.z - point.z) > reach + 1) continue;
+        if (!KNOCKED_HERE.has(item.kind) || Math.abs(item.x - point.x) > reach + 1 || Math.abs(item.z - point.z) > reach + 1 || !kept(item)) continue;
         const [w, , d] = FURNITURE_KINDS[item.kind].size;
         out.push({ key: 'layer:' + item.key, kind: item.kind, x: item.x, z: item.z, y: item.y, yaw: item.yaw, r: Math.max(w, d) / 2, mass: knockMass(item.kind) });
       }
@@ -170,7 +174,7 @@ export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, 
     const visible = new Map(kinds.map((k) => [k, []]));
     for (const item of items) {
       const r = FURNITURE_KINDS[item.kind].drawM;
-      if ((item.x - position.x) ** 2 + (item.z - position.z) ** 2 < r * r) visible.get(item.kind).push(item);
+      if ((item.x - position.x) ** 2 + (item.z - position.z) ** 2 < r * r && kept(item)) visible.get(item.kind).push(item);
     }
     for (const kind of kinds) {
       const all = visible.get(kind), split = far.get(kind).length > 0;
@@ -200,7 +204,7 @@ export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, 
     dirty = false;
   }
 
-  return {
+  const layer = {
     group,
     update(position) {
       if (disposed) return;
@@ -214,10 +218,12 @@ export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, 
       return { planned, drawn, sources: { ...sources }, parts: Object.fromEntries(kinds.map((k) => [k, meshes.get(k).length])), planMs: Math.round(planMs * 10) / 10 };
     },
     items: () => items,
+    keepOut(zones = []) { keptOut = zones.map(({ x, z, r }) => ({ x, z, r })); dirty = true; return keptOut.length; },
     dispose() {
       disposed = true;
       for (const store of [meshes, far]) for (const list of store.values()) for (const mesh of list) mesh.dispose();
       scene.remove(group);
     },
   };
+  return layer;
 }

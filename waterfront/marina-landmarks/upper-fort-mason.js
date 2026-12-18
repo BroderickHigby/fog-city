@@ -3,7 +3,8 @@
 import { rgb } from './geometry.js';
 import { gableRoof, hipRoof, rectFrame, sash, wallRect } from './parts.js';
 
-export const UPPER_MASON_IDS = ['201006.0001581','201006.0013199','201006.0002172','201006.0002172-tower'];
+import { UPPER_MASON_IDS } from './replaced.mjs';
+export { UPPER_MASON_IDS };
 const white = rgb(0xede8da), cream = rgb(0xe6dfc6), foot = rgb(0xaca69a), wood = rgb(0xf1ebdf);
 const trim = rgb(0xdfdbcf), slate = rgb(0x465949), tile = rgb(0x97513e), door = rgb(0x5b4940);
 const turf = rgb(0x687447), walk = rgb(0xc7c1b1);

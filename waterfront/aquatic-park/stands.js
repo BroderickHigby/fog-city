@@ -1,7 +1,7 @@
 import {rgb} from '../marina-landmarks/geometry.js';
 import {courtFloor,coveredSkylights,seatingBanks,serviceDrive,standGardens,standPoint,standTop,standTreads} from './stands-site.mjs';
 
-const cream=rgb(0xe4e2d6),cap=rgb(0xd4d1c6),step=rgb(0xbbb8ae),face=rgb(0x928e84);
+const cream=rgb(0xe4e2d6),cap=rgb(0xd4d1c6),step=rgb(0xbbb8ae),face=rgb(0xa39f94);
 const under=rgb(0x77766f),steel=rgb(0x787f7b),door=rgb(0x878980),up=[0,1,0];
 const at=([x,z],y)=>[x,y,z];
 const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
@@ -64,7 +64,12 @@ export function buildStands(kit,detail,ground){
   }
   for(const {bank,ring,y} of standGardens){
     const openings=coveredSkylights.filter(s=>s.bank===bank).map(s=>s.ring);
-    kit.matte.prism(ring,Math.min(...ring.map(p=>ground(...p)))-.12,y-.035,under,{top:false});
+    // Plastered cream sides, as the parapets (it read as a bare concrete block), and a low hedge on its edge.
+    kit.matte.prism(ring,Math.min(...ring.map(p=>ground(...p)))-.12,y-.035,cream,{top:false});
+    for(let i=0;i<ring.length;i++){
+      const a=ring[i],b=ring[(i+1)%ring.length],n=Math.floor(Math.hypot(b[0]-a[0],b[1]-a[1])/1.6);
+      for(let k=0;k<n;k++){const [x,z]=mix(a,b,(k+.5)/n);detail.matte.ball(x,y+.35,z,.62,rgb(0x4f6a3a),.7,0);}
+    }
     kit.b.parkTurf.drape(ring,()=>y,0,rgb(0x738351),2.8,openings);
   }
   for(const {ring,rect,half,y} of coveredSkylights){

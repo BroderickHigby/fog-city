@@ -21,7 +21,14 @@ const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve();
 
 describe("software far-city budget", () => {
   it("opts down only recognized software devices and preserves normal GPU quality", () => {
-    for (const name of ["ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device))", "llvmpipe (LLVM 15.0)", "Microsoft Basic Render Driver"]) expect(softwareFarBudget(name)).toBeDefined();
+    for (const name of ["ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device))", "llvmpipe (LLVM 15.0)", "Microsoft Basic Render Driver"]) {
+      const budget = softwareFarBudget(name)!;
+      expect(budget, name).toBeDefined();
+      // A real bound: a finite view radius, cells kept a little past it (no load/drop flicker at the edge), a finite cell count.
+      expect(budget.radius).toBeGreaterThan(0); expect(Number.isFinite(budget.retainRadius)).toBe(true);
+      expect(budget.retainRadius).toBeGreaterThan(budget.radius);
+      expect(Number.isInteger(budget.maxCells) && budget.maxCells > 0).toBe(true);
+    }
     for (const name of ["ANGLE (NVIDIA GeForce RTX 4060)", "Apple M3", "AMD Radeon", "Intel Iris Xe", "WebKit WebGL", ""]) expect(softwareFarBudget(name)).toBeUndefined();
     expect(selectFarCells(cells, 0, 0).map(c => c.id)).toEqual(["home", "east", "west"]);
     expect(selectFarCells(cells, 1050, 0, 200).map(c => c.id)).toEqual(["east"]);
@@ -64,6 +71,29 @@ describe("software far-city budget", () => {
     resolveHome(model()); await flush();
     expect(layer.group.children.map(child => child.name)).toEqual(["far:east"]);
     expect(layer.info().loaded).toBe(1);
+    layer.dispose();
+  });
+  it("says when the cells near the viewer are in, before the whole skyline is", async () => {
+    let resolveWest!: (gltf: GLTF) => void;
+    const layer = new FarLayer({ manifest, base: "/", load: url => url === "/west.glb" ? new Promise(resolve => { resolveWest = resolve; }) : Promise.resolve(model()) });
+    expect(layer.settledWithin(0, 0, 500)).toBe(false); // (not started)
+    layer.start(); await flush();
+    expect(layer.settled()).toBe(false);
+    expect(layer.settledWithin(0, 0, 500)).toBe(true);
+    expect(layer.settledWithin(0, 0, 1000)).toBe(false);
+    resolveWest(model()); await flush();
+    expect(layer.settledWithin(0, 0, 1000)).toBe(true);
+    layer.dispose();
+  });
+
+  it("takes hulls out of cells that are already built", async () => {
+    const layer = new FarLayer({ manifest, base: "/", load: async () => model() });
+    layer.start(); await flush();
+    expect(layer.info().triangles).toBe(3);
+    let seen = 0;
+    layer.refilter((geo) => { seen++; return seen === 1 ? geo.clone().setIndex([]) : null; });
+    expect(seen).toBe(3);
+    expect(layer.info().triangles).toBe(2);
     layer.dispose();
   });
 });

@@ -4,6 +4,7 @@ import { makeCar } from '../src/sim/car.ts';
 import { buildWorld } from '../src/sim/world.ts';
 import { advanceCab, DT } from './journey.mjs';
 import { restingSuspension } from './suspension.mjs';
+import { carLimits } from './race/car-step.mjs';
 import { tireContactLimits } from './landscape/driving-surface.mjs';
 
 const world = buildWorld([]),
@@ -37,4 +38,18 @@ test('braking yaws toward the side with more purchase, mirrored for the opposite
   assert(run(braking, right, loads, 0.3, -6).yawRate < -0.02);
   assert.equal(run(braking, dry, loads).yawRate, 0);
   assert(run({ brake: 0.08 }, right, loads).yawRate === 0);
+});
+
+test('load transfer costs grip even when all four tyres remain in contact', () => {
+  const car = makeCar(0, 0, 0, 0);
+  const limits = (normalLoad, wet = 0) => carLimits(car, { normalLoad }, dry, wet, { manual: true }).capacity;
+  const balanced = limits([1, 1, 1, 1]);
+  const cornering = limits([1.8, .2, 1.8, .2]);
+  const sum = a => a.reduce((total, value) => total + value, 0);
+  assert(cornering[0] > balanced[0] && cornering[0] < 1.8 * balanced[0]);
+  assert(cornering[1] > 0 && cornering[1] < balanced[1]);
+  assert(sum(cornering) < sum(balanced));
+  assert.deepEqual(limits([.2, 1.8, .2, 1.8]), cornering.slice().reverse());
+  assert(sum(limits([1.8, .2, 1.8, .2], 1)) < sum(cornering));
+  assert.equal(sum(limits([0, 0, 0, 0])), 0);
 });

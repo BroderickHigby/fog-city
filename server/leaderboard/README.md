@@ -5,8 +5,9 @@ best times per course, a daily board (each player's best shift total per San Fra
 optional update email with double opt-in, and a delete-my-data path.
 Plain Node (no framework, no new dependency), SQLite through Node's built-in `node:sqlite`.
 
-Nothing here is deployed. The game only talks to the board when the page URL has `?board=1`,
-and it runs as before when no board answers.
+The hosted board runs on Cloudflare ([`cloudflare/README.md`](cloudflare/README.md)). A hosted game page
+uses it when the page names it; a page on this machine talks to a board only with `?board=1`.
+The game runs as before when no board answers.
 
 ## Run it locally
 
@@ -32,7 +33,7 @@ email to someone else's server.
 - **No server**: the panel says the board is offline, times are kept on this device
   (`localStorage`), and the card says "Saved on this device".
 
-The hook in `waterfront/main.js` is one import and one call behind `?board=1`. The client reads
+The hook in `waterfront/main.js` is one import and one call (`boardSetup` in `waterfront/profile/api.mjs` decides if the page uses a board). The client reads
 the race through `race.info()` (phase, course id, the player's crossing time) and does not
 change the race code.
 
@@ -54,11 +55,29 @@ the server stores only a SHA-256 of the secret).
 | `POST /runs/finish` `{ runToken, courseId, timeMs }` | yes | Submits a time: best, rank, players on the course |
 | `GET /courses/:id/top` | | Top 20 (names and times only) |
 | `GET /courses/:id/me` | yes | This player's best and rank |
+| `PUT /courses/:id/ghost` `{ timeMs, data }` | yes | The packed run of this player's best time on the course: see [Ghost runs](#ghost-runs) |
+| `GET /courses/:id/ghost?who=leader\|ahead\|me` | `me` only | A run to race: `{ ghost: { name, ms, data, me } \| null }` |
 | `GET /daily`, `POST /daily/runs`, `POST /daily/finish`, `GET /daily/:day/top`, `GET /daily/:day/me`, `GET /players/me/history` | | The daily board: see [Daily board](#daily-board) |
 | `GET /email/confirm?token=` | | Page with a Confirm button |
 | `POST /email/confirm` | | Confirms (a POST, so a mail scanner that opens links cannot opt someone in) |
 | `GET /email/unsubscribe?token=` | | One click: deletes the address |
 | `POST /email/unsubscribe?token=` | | RFC 8058 one-click (mails carry `List-Unsubscribe` and `List-Unsubscribe-Post`) |
+
+### Ghost runs
+
+The game records every race (`waterfront/ghost/`): the car's place 10 times a second from the green
+light to the line, 8 bytes a sample, sent as base64url text (a 90 s race is about 10 KB). When a
+finish is a new best on the board, the game sends that run with `PUT /courses/:id/ghost`. The board
+keeps one run per player and course and takes it only when `timeMs` is the time it holds for that
+player, so the finish checks below have passed for it. It checks the shape (`ghosts.mjs`: header,
+version, a sample count that matches the time within one sample, at most 15 minutes) and does not
+replay the drive. A faster time retires the old run until its own arrives.
+
+`GET /courses/:id/ghost` hands a run out with the driver's name and time, which the board's top list
+shows anyway: `who=leader` is the fastest time that has a run; `who=ahead` (signed in) is the next
+time faster than this player's, their own run when nobody is ahead, and the leader when they have no
+time yet; `who=me` is their own. "Delete my data" deletes the player's runs with everything else.
+Uploads are limited to 20 per player per 10 minutes.
 
 ### Race-time checks
 
@@ -78,7 +97,7 @@ would need the game's inputs and the deterministic sim, which this board does no
 |---|---|---|
 | any request | IP | 120 a minute |
 | signed-in request | player | 60 a minute |
-| new player | IP | 10 an hour |
+| new player | IP | 60 an hour |
 | email sign-up | player | 5 an hour |
 | confirm and unsubscribe links | IP | 20 an hour |
 | daily shift start | player | 60 in 10 minutes |
@@ -186,7 +205,7 @@ not only the 30 listed.
   good shift, so a made-up total can top the board.
 - **A made-up split.** The parts only have to add up and stay under their own ceilings.
 - **Many players for one person.** There are no accounts. Each new player is a new name on the
-  board, and the only brake is 10 new players an hour for each address. A refused or deleted
+  board, and the only brake is 60 new players an hour for each address. A refused or deleted
   player can come back as a new one.
 - **Practice and shared routes.** A player can drive the day's shift as often as they like and
   send only the best one, and the shift is the same for everyone, so a good route can be passed

@@ -28,6 +28,20 @@ v2 (2026-11-28, second pass):
 - The far tier (de-young_far.glb, under 3,000 triangles) is swapped in by
   waterfront/ggp-concourse/index.js past 900 m.
 
+v3 (2026-11-30, bridge-deyoung): the copper reads warm brown in sun and in shade (it was a dark metal
+that turned black wherever the sun did not reach).
+- Skin: low metalness, a red-brown base, and every wall sheet is its own quad mapped to one of the 32
+  sheets of the texture, so the sheet seams follow the geometry and no two neighbours match. Each sheet
+  has its own tone (about 12 %) in the vertex colour. The dot sizes follow a canopy picture that is cut
+  into 0.3 m cells, so the wall shows a mosaic from the lawn, dots near.
+- Tower: sheets 1.2 m wide in rows of 1.1 m, a darker shadow under each floor's window band, a pale
+  glazed observation floor that mirrors the sky, and a louvred copper screen above it (alpha mask, one
+  sided: the sky shows through).
+- Roof: grey-brown standing-seam trays running the length of the building, long ribs, nine white
+  skylights, the two court cuts.
+- The lawn palms are no longer in this file: waterfront/ggp-concourse/de-young-garden.js stands the
+  game's date palm models there.
+
 Materials are drawn here and in ggp_kit. Glazing materials are light_office_glass, so the lobby,
 the court glass, the tower slits and the observation floor glow at night. Reference photographs
 (Wikimedia Commons, listed in the asset-pass SOURCES.md) were used for comparison only.
@@ -80,8 +94,9 @@ rng = np.random.default_rng(1894)
 
 
 def copper_set(N=2048, size=9.6, seed=5):
-    """Copper sheets 1.2 x 2.4 m on an aligned grid, embossed bumps and dimples of several sizes,
-    perforations of several sizes, all sized by a soft canopy-light field. 213 px/m."""
+    """Copper sheets 1.2 x 2.4 m on an aligned grid (8 x 4 sheets a tile), embossed bumps and dimples of
+    several sizes and perforations of several sizes. The sizes follow a soft canopy-light picture cut into
+    0.3 m cells (the real skin is a photograph of tree canopy turned into dot sizes). 213 px/m."""
     u, v = K.grid_uv(N, N)
     X, Y = u * size, (1 - v) * size
     col, row = np.floor(X / 1.2), np.floor(Y / 2.4)
@@ -91,6 +106,12 @@ def copper_set(N=2048, size=9.6, seed=5):
     # the dappled-light field: soft blobs (period = tile), sheet by sheet a little different
     field = K.noise(N, seed, beta=3.0, low=1.5)
     field = K.smooth(-1.3, 1.5, field + 0.35 * K.noise(N, seed + 1, beta=2.0, low=5))
+    cell_m = 0.3
+    ci_, cj_ = np.floor(X / cell_m), np.floor(Y / cell_m)
+    ix = np.clip(((ci_ + 0.5) * cell_m / size * N).astype(int), 0, N - 1)
+    iy = np.clip(((1 - (cj_ + 0.5) * cell_m / size) * N).astype(int), 0, N - 1)
+    jit = (np.abs(np.sin(ci_ * 91.7 + cj_ * 37.3) * 43758.5453) % 1.0 - 0.5) * 0.34
+    mosaic = np.round(np.clip(field[iy, ix] + jit, 0, 1) * 5) / 5  # six steps, cell by cell
     pitch = 0.075
     gx, gy = X / pitch, Y / pitch
     rowi = np.floor(gy)
@@ -100,37 +121,93 @@ def copper_set(N=2048, size=9.6, seed=5):
     d = np.hypot(gx - cx, gy - cy) * pitch
     ci = np.floor(gx - shift)
     cell = np.abs(np.sin(ci * 12.9898 + rowi * 78.233) * 43758.5453) % 1.0
-    # bumps out where the field is bright, dimples in where it is mid, perforations in the dark
-    r_bump = np.where(field > 0.55, 0.008 + 0.022 * (field - 0.55) / 0.45 + 0.004 * cell, 0.0)
-    r_dim = np.where((field > 0.22) & (field <= 0.55), 0.007 + 0.016 * (field - 0.22) / 0.33, 0.0)
-    r_hole = np.where(field <= 0.32, np.where(cell < 0.7, 0.0035 + 0.0075 * cell, 0.0), 0.0)
+    # bumps out where the picture is bright, dimples in where it is mid, perforations in the dark
+    f = mosaic
+    r_bump = np.where(f > 0.55, 0.010 + 0.022 * (f - 0.55) / 0.45 + 0.004 * cell, 0.0)
+    r_dim = np.where((f > 0.22) & (f <= 0.55), 0.009 + 0.016 * (f - 0.22) / 0.33, 0.0)
+    r_hole = np.where(f <= 0.32, np.where(cell < 0.8, 0.007 + 0.012 * cell, 0.0), 0.0)
     bump = np.sqrt(np.clip(1 - (d / np.maximum(r_bump, 1e-6)) ** 2, 0, 1)) * (r_bump > 0)
     dim = np.sqrt(np.clip(1 - (d / np.maximum(r_dim, 1e-6)) ** 2, 0, 1)) * (r_dim > 0)
     hole = (d < r_hole) & (r_hole > 0)
-    keep = edge > 0.025  # no relief on the sheet borders
+    keep = edge > 0.035  # no relief on the sheet borders
     bump, dim, hole = bump * keep, dim * keep, hole & keep
     height = 1.0 * bump - 0.8 * dim - 1.4 * hole
-    seam = edge < 0.006
-    height = height - 1.0 * seam - 0.25 * K.smooth(0.02, 0.0, edge)
-    # colour: muted grey-violet brown, each sheet its own tone, faint streaks and first patina
-    tone = 0.94 + 0.045 * np.sin(sid * 1.93) + 0.03 * K.noise(N, seed + 2, beta=2.0, low=4, stretch=(0.3, 4.0))
-    hue = 0.5 + 0.3 * np.sin(sid * 0.77 + 1.0)
-    brown = K.lin((158, 130, 120))
-    violet = K.lin((142, 124, 130))
-    base = (brown * (1 - hue[..., None]) + violet * hue[..., None]) * tone[..., None]
-    patina = np.clip(K.smooth(1.0, 2.2, K.noise(N, seed + 3, beta=2.2, low=3, stretch=(0.3, 3.0))) * 0.5, 0, 1)
-    base = base * (1 - 0.35 * patina[..., None]) + K.lin((104, 120, 110)) * 0.35 * patina[..., None]
+    seam = edge < 0.011
+    height = height - 1.0 * seam - 0.25 * K.smooth(0.03, 0.0, edge)
+    # colour: warm red-brown copper, each sheet its own hue, dark run-off streaks and a little grey-green bloom
+    tone = 0.97 + 0.04 * np.sin(sid * 1.93) + 0.035 * K.noise(N, seed + 2, beta=2.0, low=4, stretch=(0.3, 4.0))
+    hue = 0.5 + 0.5 * np.sin(sid * 0.77 + 1.0)
+    warm = K.lin((184, 134, 102))
+    red = K.lin((170, 118, 98))
+    base = (warm * (1 - hue[..., None]) + red * hue[..., None]) * tone[..., None]
+    streak = K.smooth(0.9, 2.1, K.noise(N, seed + 3, beta=2.2, low=3, stretch=(0.22, 4.0)))
+    base = base * (1 - 0.34 * streak[..., None]) + K.lin((104, 90, 78)) * 0.34 * streak[..., None]
+    bloom = K.smooth(1.25, 2.5, K.noise(N, seed + 6, beta=2.6, low=2)) * 0.2
+    base = base * (1 - bloom[..., None]) + K.lin((104, 124, 108)) * bloom[..., None]
+    base = base * (0.80 + 0.38 * mosaic[..., None])  # the canopy picture, held as tone when the dots are too small to see
     rim = K.smooth(0.0, 0.35, bump + dim) * (1 - K.smooth(0.35, 0.9, bump + dim))
-    base = base * (1 + 0.16 * bump[..., None] - 0.12 * rim[..., None] - 0.06 * dim[..., None])
-    base = np.where(hole[..., None], K.lin((16, 13, 13)), base)
-    base = np.where(seam[..., None], base * 0.62, base)
-    rough = np.clip(0.52 + 0.05 * K.noise(N, seed + 4, beta=1.4, low=8) - 0.08 * bump + 0.12 * patina + 0.5 * hole, 0.3, 1)
-    metal = np.clip(0.86 - 0.35 * patina - 0.86 * hole - 0.3 * seam, 0, 1)
+    base = base * (1 + 0.34 * bump[..., None] - 0.2 * rim[..., None] - 0.22 * dim[..., None])
+    base = np.where(hole[..., None], K.lin((40, 27, 22)), base)
+    base = base * (1 - 0.16 * K.smooth(0.075, 0.011, edge))[..., None]  # a soft dark band keeps the joint at a distance
+    base = np.where(seam[..., None], base * 0.42, base)
+    rough = np.clip(0.6 + 0.06 * K.noise(N, seed + 4, beta=1.4, low=8) - 0.1 * bump + 0.14 * streak + 0.4 * hole, 0.3, 1)
+    metal = np.clip(0.9 - 0.4 * streak - 0.9 * hole - 0.3 * seam, 0, 1)
     mr = np.stack([np.full_like(rough, 255), rough * 255, metal * 255], -1).astype(np.uint8)
-    return K.srgb8(base), K.normal_map(K.blur(height, 0.7), 5.0), mr
+    return K.srgb8(base), K.normal_map(K.blur(height, 0.7), 7.0), mr
 
 
-def glass_set(N=512, size=6.4, lit=0.92, seed=9, interior=True):
+def roof_set(N=1024, size=19.2, seed=41):
+    """The roof from the tower: grey-brown copper trays 0.6 m wide running the length of the building
+    (image x), standing seams between them, tray ends every 3.2 m staggered, worn and rain-marked."""
+    u, v = K.grid_uv(N, N)
+    X, Y = u * size, (1 - v) * size
+    tray = np.floor(Y / 0.6)
+    ly = Y % 0.6
+    seam_d = np.minimum(ly, 0.6 - ly)
+    shift = (tray * 1.37) % 3.2
+    lx = (X + shift) % 3.2
+    joint = np.minimum(lx, 3.2 - lx) < 0.014
+    pid = tray * 13 + np.floor((X + shift) / 3.2) * 7
+    h = np.abs(np.sin(pid * 12.9898) * 43758.5453) % 1.0
+    n1 = K.noise(N, seed, beta=2.4, low=2, stretch=(4.0, 0.4))  # streaks along the trays
+    n2 = K.noise(N, seed + 1, beta=1.2, low=12)
+    tone = 0.86 + 0.2 * h + 0.07 * n1 + 0.04 * n2
+    warm = K.lin((122, 98, 86))
+    grey = K.lin((110, 96, 92))
+    mix = K.smooth(-1.4, 1.4, K.noise(N, seed + 2, beta=2.2, low=4))
+    base = (warm * (1 - mix[..., None]) + grey * mix[..., None]) * tone[..., None]
+    stand = K.smooth(0.03, 0.0, seam_d)
+    base = base * (1 - 0.45 * stand[..., None])
+    base = np.where(joint[..., None], base * 0.6, base)
+    height = stand * 1.0 - 0.4 * joint + 0.08 * n2
+    rough = np.clip(0.66 + 0.08 * n2 - 0.1 * h, 0.3, 1)
+    mr = np.stack([np.full_like(rough, 255), rough * 255, np.full_like(rough, 0.25 * 255)], -1).astype(np.uint8)
+    return K.srgb8(base), K.normal_map(K.blur(height, 0.8), 3.0), mr
+
+
+def screen_set(N=512, size=2.4, seed=17):
+    """The perforated copper screen round the top of the tower, with alpha: louvres 0.41 m tall with open
+    slots between them, round holes of several sizes in the louvres. RGBA."""
+    u, v = K.grid_uv(N, N)
+    X, Y = u * size, (1 - v) * size
+    ly = Y % 0.6
+    slot = ly > 0.41
+    pitch = 0.12
+    gx, gy = X / pitch, Y / pitch
+    rowi = np.floor(gy)
+    sh = (rowi % 2) * 0.5
+    d = np.hypot(gx - (np.floor(gx - sh) + 0.5 + sh), gy - (rowi + 0.5)) * pitch
+    cell = np.abs(np.sin(np.floor(gx - sh) * 12.9898 + rowi * 78.233) * 43758.5453) % 1.0
+    hole = (d < 0.016 + 0.026 * cell) & (ly > 0.05) & (ly < 0.36)
+    n = K.noise(N, seed, beta=2.0, low=3, stretch=(0.3, 3.0))
+    base = K.lin((178, 128, 98)) * (0.92 + 0.08 * n)[..., None]
+    base = base * np.where((ly < 0.04) | ((ly > 0.37) & ~slot), 0.6, 1.0)[..., None]
+    alpha = np.where(slot | hole, 0.0, 1.0)
+    rgba = np.concatenate([K.srgb8(base), (alpha * 255).astype(np.uint8)[..., None]], -1)
+    return rgba
+
+
+def glass_set(N=512, size=6.4, lit=0.92, seed=9, interior=True, pane=(30, 34, 37), pane_metal=0.35, paint=None):
     """Lobby glazing: dark reflective glass on 1.6 m mullions; behind it a hint of the lit lobby
     (pale floor line, ceiling with light strips); warm emissive panes for the night."""
     u, v = K.grid_uv(N, N)
@@ -138,9 +215,19 @@ def glass_set(N=512, size=6.4, lit=0.92, seed=9, interior=True):
     mx = np.minimum(X % 1.6, 1.6 - X % 1.6)
     my = Y % 6.4
     frame = (mx < 0.035) | (my < 0.05) | (np.abs(my - 4.1) < 0.04)
-    pane = np.floor(X / 1.6) + 7 * np.floor(Y / 6.4)
     refl = 0.5 + 0.5 * K.noise(N, seed, beta=3.0, low=1.5, stretch=(1.0, 0.3))
-    alb = K.lin((30, 34, 37)) * (0.8 + 0.4 * refl[..., None])
+    alb = K.lin(pane) * (0.8 + 0.4 * refl[..., None])
+    if paint == "sky":
+        # a painted reflection of the sky: blue with soft pale cloud (the scene gives a mirror nothing to reflect)
+        cloud = K.smooth(0.2, 1.5, K.noise(N, seed + 5, beta=2.6, low=1.5, stretch=(1.0, 0.45)))
+        alb = K.lin((138, 176, 222)) * (0.9 + 0.2 * refl[..., None]) * (1 - cloud[..., None]) + K.lin((232, 238, 244)) * cloud[..., None]
+    elif paint == "park":
+        # the lobby glass under the overhang: pale sky high in the pane, the lawn and the trees low in it
+        sky = K.lin((120, 142, 164)) * (0.85 + 0.3 * refl[..., None])
+        trees = K.smooth(0.3, -0.5, K.noise(N, seed + 6, beta=2.2, low=3, stretch=(1.0, 0.5)) + (my - 2.6) * 0.9)
+        lawn = K.smooth(1.2, 0.5, my)
+        alb = sky * (1 - trees[..., None]) + K.lin((44, 66, 44)) * trees[..., None]
+        alb = alb * (1 - lawn[..., None]) + K.lin((84, 124, 62)) * lawn[..., None]
     if interior:
         floor_line = K.smooth(0.5, 0.0, my) * 0.9
         ceiling = K.smooth(3.4, 3.9, my) * (1 - K.smooth(4.0, 4.1, my))
@@ -149,10 +236,11 @@ def glass_set(N=512, size=6.4, lit=0.92, seed=9, interior=True):
         alb = alb + (floor_line * 0.10 + ceiling * 0.09 + strip * 0.36 + warm_band)[..., None] * np.array([1.0, 0.95, 0.86])
     alb = np.where(frame[..., None], K.lin((44, 38, 34)), alb)
     rough = np.where(frame, 0.45, 0.06)
-    metal = np.where(frame, 0.75, 0.35)
+    metal = np.where(frame, 0.75, pane_metal)
     mr = np.stack([np.full_like(rough, 255), rough * 255, metal * 255], -1).astype(np.uint8)
-    on = (np.sin(pane * 12.9898) * 43758.5453) % 1.0 < lit
-    warm = np.array([1.0, 0.74, 0.46]) * (0.32 + 0.12 * ((np.sin(pane * 3.1) + 1) / 2))[..., None]
+    pid = np.floor(X / 1.6) + 7 * np.floor(Y / 6.4)
+    on = (np.sin(pid * 12.9898) * 43758.5453) % 1.0 < lit
+    warm = np.array([1.0, 0.74, 0.46]) * (0.32 + 0.12 * ((np.sin(pid * 3.1) + 1) / 2))[..., None]
     glow = np.where((on & ~frame)[..., None], warm * (0.55 + 0.45 * K.smooth(1.0, 3.8, my))[..., None], 0.0)
     return K.srgb8(alb), mr, K.srgb8(glow)
 
@@ -189,21 +277,24 @@ def slate_set(N=512, size=2.0, seed=33):
 
 
 ca, cn, cm = copper_set()
-T_CU = (kit.texture(ca, "copper sheets", size=1024, q=2), kit.texture(cn, "copper relief", q=6), kit.texture(cm, "copper metal roughness", size=512, q=8))
-COPPER = kit.material("de_young_copper", base=T_CU[0], normal=T_CU[1], mr=T_CU[2], rough=1.0, metal=0.72, tile=(9.6, 9.6))
-COPPER_ROOF = kit.material("de_young_copper_roof", color=(214, 206, 204), base=T_CU[0], normal=T_CU[1], mr=T_CU[2], rough=1.0, metal=0.72, tile=(9.6, 9.6))
-SOFFIT = kit.material("de_young_copper_soffit", color=(232, 224, 220), base=T_CU[0], normal=T_CU[1], mr=T_CU[2], rough=1.0, metal=0.4, tile=(9.6, 9.6))
-ga, gm, ge = glass_set()
+T_CU = (kit.texture(ca, "copper sheets", size=1024, q=3), kit.texture(cn, "copper relief", q=7), kit.texture(cm, "copper metal roughness", size=512, q=8))
+CU_METAL = 0.22  # the skin is a weathered sheet, not a mirror: it keeps its brown in shade
+COPPER = kit.material("de_young_copper", base=T_CU[0], normal=T_CU[1], mr=T_CU[2], rough=1.0, metal=CU_METAL, tile=(9.6, 9.6))
+ra_, rn_, rm_ = roof_set()
+COPPER_ROOF = kit.material("de_young_copper_roof", base=kit.texture(ra_, "roof trays", q=4), normal=kit.texture(rn_, "roof seams", size=512, q=6),
+                           mr=kit.texture(rm_, "roof metal roughness", size=128, q=8), rough=1.0, metal=1.0, tile=(19.2, 19.2))
+SOFFIT = kit.material("de_young_copper_soffit", color=(232, 224, 220), base=T_CU[0], normal=T_CU[1], mr=T_CU[2], rough=1.0, metal=CU_METAL, tile=(9.6, 9.6))
+SCREEN = kit.material("de_young_copper_screen", base=kit.texture(screen_set(), "tower screen"), rough=0.6, metal=CU_METAL, cutoff=0.5, tile=(2.4, 2.4))
+ga, gm, ge = glass_set(pane_metal=0.0, paint="park")
 GLASS = kit.material("light_office_glass", base=kit.texture(ga, "lobby glazing"), mr=kit.texture(gm, "glazing metal roughness"),
                      emissive=(1, 1, 1), emissive_tex=kit.texture(ge, "lit lobby"), rough=1.0, metal=1.0, tile=(6.4, 6.4))
-sa_, sm_, se_ = glass_set(lit=0.55, seed=4, interior=False)
-STRIP = kit.material("light_office_glass.002", color=(150, 150, 150), base=kit.texture(sa_, "tower slit glazing"),
-                     mr=kit.texture(sm_, "tower slit metal roughness"), emissive=(0.9, 0.9, 0.9), emissive_tex=kit.texture(se_, "tower slit glow"),
-                     rough=1.0, metal=1.0, tile=(6.4, 6.4))
-oa_, om_, oe_ = glass_set(lit=1.0, seed=8, interior=False)
-OBS = kit.material("light_office_glass.003", color=(170, 178, 186), base=kit.texture(oa_, "observation floor glazing"),
-                   mr=kit.texture(om_, "observation metal roughness"), emissive=(1, 1, 1), emissive_tex=kit.texture(oe_, "observation glow"),
-                   rough=1.0, metal=1.0, tile=(6.4, 6.4))
+sa_, sm_, se_ = glass_set(lit=0.55, seed=4, interior=False, pane_metal=0.0, paint="sky")
+T_SKY_GLASS = (kit.texture(sa_, "tower glazing"), kit.texture(sm_, "tower glazing metal roughness"))
+STRIP = kit.material("light_office_glass.002", color=(176, 180, 184), base=T_SKY_GLASS[0], mr=T_SKY_GLASS[1],
+                     emissive=(0.9, 0.9, 0.9), emissive_tex=kit.texture(se_, "tower slit glow"), rough=1.0, metal=1.0, tile=(6.4, 6.4))
+_, _, oe_ = glass_set(lit=1.0, seed=8, interior=False)
+OBS = kit.material("light_office_glass.003", color=(255, 255, 255), base=T_SKY_GLASS[0], mr=T_SKY_GLASS[1],
+                   emissive=(1, 1, 1), emissive_tex=kit.texture(oe_, "observation glow"), rough=1.0, metal=1.0, tile=(6.4, 6.4))
 pa, pn, pm = paving_set()
 PAVING = kit.material("de_young_paving", base=kit.texture(pa, "court pavers", q=2), normal=kit.texture(pn, "paver relief", size=256, q=4),
                       mr=kit.texture(pm, "paver roughness", size=128, q=8), rough=1.0, tile=(4.8, 4.8))
@@ -214,13 +305,60 @@ STONE = kit.material("de_young_court_stone", color=(198, 190, 176), base=T_SL[0]
 FOLIAGE = kit.material("de_young_foliage", base=kit.texture(K.foliage_atlas(), "fern and eucalyptus"), rough=0.85, double=True, cutoff=0.5)
 BARK = kit.material("de_young_bark", color=(176, 164, 146), rough=0.9)
 FERN_TRUNK = kit.material("de_young_fern_trunk", color=(74, 56, 40), rough=0.95)
-SKYLIGHT = kit.material("de_young_skylight", color=(196, 204, 206), rough=0.22, metal=0.1)
+SKYLIGHT = kit.material("de_young_skylight", color=(236, 240, 240), rough=0.45)
 WATER = kit.material("de_young_pool_water", color=(30, 46, 44), rough=0.03)
 BRONZE = kit.material("de_young_bronze", color=(86, 64, 44), rough=0.42, metal=0.9)
 PLANT = kit.material("de_young_planting", color=(96, 132, 70), base=T_SL[0], normal=T_SL[1], rough=1.0, tile=(0.9, 0.9))
 FIN = kit.material("de_young_bronze_fin", color=(60, 48, 38), rough=0.45, metal=0.7)
-PALM = kit.material("de_young_palm_trunk", color=(132, 112, 88), rough=0.95)
 FURN = kit.material("de_young_cafe_furniture", color=(70, 72, 74), rough=0.5, metal=0.6)
+
+# ------------------------------------------------------------------ sheets
+# Every copper quad no larger than a sheet is one sheet of the skin: it takes one of the texture's 32 sheets
+# (so its seams lie on its own edges and no two neighbours match) and the vertex colour gives it its own tone.
+# kit.poly is wrapped for that; PANEL keeps, vertex by vertex in batch order, the quad's centre and two hashes.
+PANEL = {}
+PANEL_MATS = {COPPER, SOFFIT, SCREEN}
+SHEET_MATS = {COPPER, SOFFIT}
+_kit_poly = kit.poly
+
+
+def _hash01(c, k):
+    return float(abs(math.sin(c[0] * 12.9898 * k + c[1] * 78.233 + c[2] * 37.719 * k + k * 3.1) * 43758.5453) % 1.0)
+
+
+def sheet_uv(w, h, c):
+    """Texture corners (P0 bottom left, P1 bottom right, P2 top right, P3 top left) of one sheet for a w x h quad."""
+    col, row = int(_hash01(c, 1.0) * 8) % 8, int(_hash01(c, 2.0) * 4) % 4
+    x0 = col * 1.2
+    x1 = x0 + (1.2 if w >= 0.8 else w)
+    if h >= 2.0:
+        y0, y1 = row * 2.4, row * 2.4 + 2.4
+    elif _hash01(c, 3.0) < 0.5:
+        y0, y1 = row * 2.4, row * 2.4 + h
+    else:
+        y0, y1 = row * 2.4 + 2.4 - h, row * 2.4 + 2.4
+    return [(x0 / 9.6, 1 - y0 / 9.6), (x1 / 9.6, 1 - y0 / 9.6), (x1 / 9.6, 1 - y1 / 9.6), (x0 / 9.6, 1 - y1 / 9.6)]
+
+
+def panel_poly(pts, mat, uv=None, **kw):
+    b = kit._batch(mat)
+    before = b.count
+    c = None
+    if mat in PANEL_MATS:
+        P = np.asarray(pts, dtype=np.float64).reshape(-1, 3)
+        c = P.mean(0)
+        if mat in SHEET_MATS and uv is None and len(P) == 4:
+            e1, e3 = P[1] - P[0], P[3] - P[0]
+            w, h = float(np.linalg.norm(e1)), float(np.linalg.norm(e3))
+            if 0.2 <= w <= 1.27 and 0.2 <= h <= 2.55 and abs(e3[1]) > 0.8 * h and abs(e1[1]) < 0.35 * w:
+                uv = sheet_uv(w, h, c)
+    _kit_poly(pts, mat, uv=uv, **kw)
+    n = b.count - before
+    if c is not None and n:
+        PANEL.setdefault(mat, []).append(np.repeat([[c[0], c[1], c[2], _hash01(c, 5.0), _hash01(c, 7.0)]], n, 0))
+
+
+kit.poly = panel_poly
 
 # ------------------------------------------------------------------ plan
 
@@ -233,7 +371,7 @@ WEDGE_POLY = WEDGE
 COURT_POLY = [M[9]] + COURT
 SPLIT = FLOOR + 5.6  # top of the ground floor: soffit of the overhang
 # three long roof bands (front, middle, back) and their heights above ROOF
-BANDS = [(FRONT, -24.0, 0.0), (-24.0, 12.0, 1.6), (12.0, BACK, 0.6)]
+BANDS = [(FRONT, -24.0, 0.0), (-24.0, 12.0, 0.7), (12.0, BACK, 0.3)]
 FOLD = 2.6  # the middle band must hold both courts and the slot whole (z -21.9 .. 10.4)  # width of the sloped fold between bands
 
 
@@ -386,6 +524,13 @@ def build_entry():
     kit.box(cheek(-1, zb), lo - 0.6, zb - 0.75, cheek(1, zb), lo - 0.3, zb - 0.45, FIN)
 
 
+def roof_box(x0, y0, z0, x1, y1, z1, mat):
+    """A box on the roof with its top facing up (kit.box winds its top downward, which left the skylights open)."""
+    ring = [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]
+    kit.walls(ring, y0, y1, mat)
+    kit.flat(ring, y1, mat)
+
+
 def build_roof():
     """Three long copper bands at slightly different heights joined by folds, the courts cut
     through the middle band, the canopy plate over the cafe terrace, standing seams, skylights."""
@@ -418,24 +563,30 @@ def build_roof():
         kit.wall((CAFE_X, za), (CAFE_X, zb_), SPLIT, ROOF + roof_at(max(za, zb_)) + 0.45 - 0.55, COPPER, cell=SHEET) if False else None
     wall_to_roof((CAFE_X, FRONT), (CAFE_X, cz1), SPLIT)
     kit.wall((CAFE_X, cz1), (SW, cz1), SPLIT, h[1] - 0.55, COPPER, cell=SHEET)
-    # standing seams along each band (the lines seen from the tower)
+    # long ribs along each band (the lines seen from the tower); the trays between them are in the texture
     for z0, z1, hh in BANDS:
-        for z in np.arange(z0 + 1.4, z1 - 0.8, 2.4):
-            for x0 in np.arange(NE + 1, SW - 1, 12.0):
-                x1 = min(x0 + 12.0, SW - 1)
+        for z in np.arange(z0 + 2.4, z1 - 1.2, 4.8):
+            for x0 in np.arange(NE + 0.6, SW - 0.6, 12.0):
+                x1 = min(x0 + 12.0, SW - 0.6)
                 m = ((x0 + x1) / 2, z)
-                if any(_inside(m, hp) for hp in (WEDGE_POLY, COURT_POLY)) or (m[0] < -40 and m[1] > 18) or abs(z - LINK[1] + 1.3) < 1.6 and m[0] < LINK[0]:
+                if any(_inside((xx, z), hp) for hp in (WEDGE_POLY, COURT_POLY) for xx in (x0, m[0], x1)) or (m[0] < -40 and m[1] > 18) or abs(z - LINK[1] + 1.3) < 1.6 and m[0] < LINK[0]:
                     continue
                 if abs(roof_at(z) - hh) > 0.01:
                     continue
                 y = ROOF + hh + 0.45
-                kit.box(x0, y, z - 0.05, x1, y + 0.12, z + 0.05, COPPER_ROOF)
-    # long frosted skylights over the galleries
-    for x0, x1, z0, z1 in [(-30, -6, -31, -28.6), (-2, 24, -30, -27.6), (8, 30, 4.0, 6.2), (30, 52, 2.0, 4.2),
-                           (14, 40, 18, 20.4), (40, 56, 24, 26.4), (-24, -4, 22, 24.2)]:
+                roof_box(x0, y, z - 0.09, x1, y + 0.2, z + 0.09, COPPER_ROOF)
+    # long white skylights over the galleries, each in a copper curb
+    for x0, x1, z0, z1 in SKYLIGHTS:
         y = ROOF + roof_at((z0 + z1) / 2) + 0.45
-        kit.box(x0, y, z0, x1, y + 0.45, z1, SKYLIGHT, sides=COPPER_ROOF)
+        roof_box(x0 - 0.25, y, z0 - 0.25, x1 + 0.25, y + 0.38, z1 + 0.25, COPPER_ROOF)
+        roof_box(x0, y + 0.38, z0, x1, y + 0.52, z1, SKYLIGHT)
+        for xx in np.arange(x0 + 2.4, x1 - 0.6, 2.4):
+            roof_box(xx - 0.04, y + 0.52, z0, xx + 0.04, y + 0.56, z1, COPPER_ROOF)
 
+
+# (x0, x1, z0, z1): pairs at the front, singles over the middle and the back, clear of the courts and the tower
+SKYLIGHTS = [(-34, -6, -33.4, -30.6), (-34, -8, -29.0, -26.6), (0, 26, -32.6, -29.8), (2, 24, -28.2, -25.8), (30, 56, -31.0, -28.2),
+             (8, 34, 3.6, 6.4), (36, 60, 1.6, 4.4), (14, 44, 17.6, 20.4), (-22, 2, 24.4, 27.2)]
 
 # ------------------------------------------------------------------ Hamon Tower
 # A rectangle in the building grid at the ground, ruled faces twisting to the parallelogram top:
@@ -449,51 +600,50 @@ TOP = [TOP_A, (TOP_A[0] + 25.0, TOP_A[1]), (TOP_D[0] + 25.0, TOP_D[1]), TOP_D]  
 BASE = [(-62.0, BACK - 0.5), (-50.0, BACK - 0.5), (-50.0, 21.0), (-62.0, 21.0)]
 T_TOP = FLOOR + 44.2
 T_OBS0, T_OBS1 = FLOOR + 37.0, FLOOR + 40.3  # the glazed observation floor
-SLITS = [FLOOR + y for y in (18.2, 22.6, 27.0, 31.4)]
-SLIT_H = 0.42
+SLITS = [FLOOR + y for y in (18.0, 22.4, 26.8, 31.2)]  # one window band a floor, 4.4 m apart
+SLIT_H = 0.95
 
 
 def section(y):
     t = np.clip((y - FLOOR) / (T_TOP - FLOOR), 0, 1)
-    t = t * t * (3 - 2 * t) * 0.35 + t * 0.65  # the twist eases in and out
+    # the twist eases in low and flares out in the upper third (park-polish: the photographs show the
+    # body slim to the slits and the top block spreading over the roof)
+    t = t * t * (3 - 2 * t) * 0.3 + t ** 1.55 * 0.7
     return [((1 - t) * b[0] + t * a[0], (1 - t) * b[1] + t * a[1]) for a, b in zip(TOP, BASE)]
 
 
 def build_tower(far=False):
-    edges = [ROOF + 0.2]
-    for s in SLITS:
-        edges += [s, s + SLIT_H]
-    edges += [T_OBS0, T_OBS1, T_TOP]
-    # fine rows between the bands so the twist reads as a smooth ruled surface
-    ys = []
-    for a, b in zip(edges, edges[1:]):
-        n = 1 if far else max(1, int(math.ceil((b - a) / 1.2)))
-        ys += [a + (b - a) * k / n for k in range(n)]
-    ys.append(T_TOP)
+    edges = [(ROOF + 0.2, None)]
+    for s_ in SLITS:
+        edges += [(s_, STRIP), (s_ + SLIT_H, None)]
+    edges += [(T_OBS0, OBS), (T_OBS1, SCREEN), (T_TOP, None)]
+    # bands bottom to top: (y0, y1, material, rows)
+    bands = []
+    for (a, m), (b, _) in zip(edges, edges[1:]):
+        mat = COPPER if m is None else m
+        rows = 1 if far or mat in (STRIP, OBS) else max(1, int(math.ceil((b - a) / (1.3 if mat == SCREEN else 1.15))))
+        bands.append((a, b, mat, rows))
     if far:
-        ys = [ROOF + 0.2, T_OBS0, T_OBS1, T_TOP]
-    cols = 1 if far else 6
-    for y0, y1 in zip(ys, ys[1:]):
-        ym = (y0 + y1) / 2
-        if any(s <= ym <= s + SLIT_H for s in SLITS):
-            mat = STRIP
-        elif T_OBS0 <= ym <= T_OBS1:
-            mat = OBS
-        else:
-            mat = COPPER
-        s0, s1 = section(y0), section(y1)
-        for i in range(4):
-            j = (i + 1) % 4
-            for c in range(cols):
-                t0, t1 = c / cols, (c + 1) / cols
-                p00 = (s0[i][0] + (s0[j][0] - s0[i][0]) * t0, y0, s0[i][1] + (s0[j][1] - s0[i][1]) * t0)
-                p10 = (s0[i][0] + (s0[j][0] - s0[i][0]) * t1, y0, s0[i][1] + (s0[j][1] - s0[i][1]) * t1)
-                p11 = (s1[i][0] + (s1[j][0] - s1[i][0]) * t1, y1, s1[i][1] + (s1[j][1] - s1[i][1]) * t1)
-                p01 = (s1[i][0] + (s1[j][0] - s1[i][0]) * t0, y1, s1[i][1] + (s1[j][1] - s1[i][1]) * t0)
-                kit.quad(p00, p10, p11, p01, mat)
+        bands = [(ROOF + 0.2, T_OBS0, COPPER, 1), (T_OBS0, T_OBS1, OBS, 1), (T_OBS1, T_TOP, COPPER, 1)]
+    top, base = section(T_TOP), section(ROOF + 0.2)
+    for i in range(4):
+        j = (i + 1) % 4
+        longest = max(math.dist(top[i], top[j]), math.dist(base[i], base[j]))
+        for y_a, y_b, mat, rows in bands:
+            cols = 1 if far else (6 if mat in (STRIP, OBS) else max(1, int(math.ceil(longest / 1.2))))
+            for r in range(rows):
+                y0, y1 = y_a + (y_b - y_a) * r / rows, y_a + (y_b - y_a) * (r + 1) / rows
+                s0, s1 = section(y0), section(y1)
+                for c in range(cols):
+                    t0, t1 = c / cols, (c + 1) / cols
+                    p00 = (s0[i][0] + (s0[j][0] - s0[i][0]) * t0, y0, s0[i][1] + (s0[j][1] - s0[i][1]) * t0)
+                    p10 = (s0[i][0] + (s0[j][0] - s0[i][0]) * t1, y0, s0[i][1] + (s0[j][1] - s0[i][1]) * t1)
+                    p11 = (s1[i][0] + (s1[j][0] - s1[i][0]) * t1, y1, s1[i][1] + (s1[j][1] - s1[i][1]) * t1)
+                    p01 = (s1[i][0] + (s1[j][0] - s1[i][0]) * t0, y1, s1[i][1] + (s1[j][1] - s1[i][1]) * t0)
+                    kit.quad(p00, p10, p11, p01, mat)
     kit.flat(section(T_TOP), T_TOP, COPPER_ROOF)
     if not far:
-        # mullions on the observation floor and a thin roof edge
+        # mullions on the observation floor
         s0, s1 = section(T_OBS0), section(T_OBS1)
         for i in range(4):
             j = (i + 1) % 4
@@ -576,14 +726,20 @@ def build_grounds():
     # the Pool of Enchantment
     px, pz = -46.0, FRONT - 21.0
     rim = [(px + 15 * math.cos(a) * (1 + 0.12 * math.sin(3 * a)), pz + 7.5 * math.sin(a) * (1 + 0.1 * math.cos(2 * a))) for a in np.linspace(0, 2 * math.pi, 40, endpoint=False)]
-    wl = max(ground(px, pz), FLOOR - 1.5) + 0.05
+    # the water stands just above the highest ground under it (it lay under the lawn, all but a crescent)
+    wl = max([ground(px, pz), FLOOR - 1.5] + [ground(x, z) for x, z in rim]) + 0.07
     kit.flat(rim, wl, WATER)
+    print(f"[ggp] de-young pool: water {wl:.2f}, ground under it {min(ground(x, z) for x, z in rim):.2f} to {max(ground(x, z) for x, z in rim):.2f}")
     inner = [(px + (x - px) * 1.08, pz + (z - pz) * 1.12) for x, z in rim]
     for i in range(len(rim)):
         j = (i + 1) % len(rim)
         a, b = rim[i], rim[j]
         g = max(ground(*inner[i]), wl - 0.2)
         kit.quad((inner[i][0], g + 0.35, inner[i][1]), (a[0], wl - 0.02, a[1]), (b[0], wl - 0.02, b[1]), (inner[j][0], g + 0.35, inner[j][1]), PLANT, face=(0, 1, 0))
+        # and a planted berm from the bank down to the lawn, where the ground falls away from the water
+        gj = max(ground(*inner[j]), wl - 0.2)
+        o0, o1 = (px + (a[0] - px) * 1.3, pz + (a[1] - pz) * 1.42), (px + (b[0] - px) * 1.3, pz + (b[1] - pz) * 1.42)
+        kit.quad((o0[0], ground(*o0) - 0.12, o0[1]), (inner[i][0], g + 0.35, inner[i][1]), (inner[j][0], gj + 0.35, inner[j][1]), (o1[0], ground(*o1) - 0.12, o1[1]), PLANT, face=(0, 1, 0))
     for k in range(9):
         a = k * 0.7
         r = 1.2 + 0.4 * rng.random()
@@ -598,19 +754,8 @@ def build_grounds():
         if abs(x - px) < 4.5 and abs(z - pz) < 2.6:
             continue
         kit.frond((x, wl, z), (math.cos(a * 3), math.sin(a * 3)), 0.9, 0.5, 0.5, FOLIAGE, 0)
-    # the row of Canary Island date palms on the Concourse lawn
-    for k, x in enumerate(np.arange(NE + 10.0, CAFE_X + 8.0, 13.5)):
-        z = FRONT - 13.5 - 1.2 * math.sin(k * 1.7)
-        g = max(ground(x, z), FLOOR - 2.5)
-        h = 10.5 + 2.5 * ((k * 7) % 5) / 4
-        lean = 0.25 * math.sin(k * 2.3)
-        top = (x + lean, g + h, z + 0.3 * math.cos(k))
-        kit.tube((x, g - 0.3, z), top, 0.46, 0.38, 10, PALM)
-        kit.ellipsoid((top[0], top[1] - 0.2, top[2]), (0.62, 0.7, 0.62), 8, 4, PALM)
-        for f in range(22):
-            az = f * 2.39996 + k
-            up = 0.6 if f < 7 else 0.0
-            kit.frond(top, (math.cos(az), math.sin(az)), 3.9 + up, 1.35, 2.6 - 1.8 * up, FOLIAGE, 0)
+    # The Canary Island date palms on the lawn are the game's own palm models, stood there by
+    # waterfront/ggp-concourse/de-young-garden.js.
 
 
 # ------------------------------------------------------------------ shading (vertex colour)
@@ -630,23 +775,89 @@ def shade(P, N, mat):
         return np.stack([k, k, k], 1)
     y = P[:, 1]
     k = np.ones(len(P))
+    tint = np.ones((len(P), 3))
+    if name == "de_young_copper_roof":
+        # the three bands read apart from the air, and the plate darkens a little toward its edges
+        band = np.select([P[:, 2] < BANDS[0][1] - FOLD / 2, P[:, 2] < BANDS[1][1] - FOLD / 2], [0.92, 1.0], 0.96)
+        k = band * np.where(N[:, 1] < 0.5, 0.82, 1.0)
+        return np.stack([k, k, k], 1)
     if name.startswith("de_young_copper"):
-        # one large soft image across the skin: the dappled light the dimples draw on the facade
-        img = 0.62 * K.value_noise3(P, FACADE_IMAGE_SCALE[0], 3) + 0.38 * K.value_noise3(P, FACADE_IMAGE_SCALE[1], 11)
-        k = 0.88 + 0.2 * K.smooth(0.25, 0.8, img)
+        rec = PANEL.get(mat)
+        C = np.concatenate(rec) if rec else None
+        if C is None or len(C) != len(P):
+            if rec:
+                print(f"[ggp] de-young: sheet record of {name} does not match ({0 if C is None else len(C)} of {len(P)} vertices); position shading used")
+            C = np.concatenate([P, np.full((len(P), 2), 0.5)], 1)
+        # one large soft image across the skin, sheet by sheet: the dappled light the dimples draw on the facade
+        img = 0.62 * K.value_noise3(C[:, :3], FACADE_IMAGE_SCALE[0], 3) + 0.38 * K.value_noise3(C[:, :3], FACADE_IMAGE_SCALE[1], 11)
+        k = 0.86 + 0.24 * K.smooth(0.25, 0.8, img)
+        k = k * (1.0 + 0.24 * (C[:, 3] - 0.5))  # each sheet its own tone, about 12 % either way
+        if name != "de_young_copper_soffit":
+            # the tower: a shadow gathers under each floor's window band
+            tower = C[:, 1] > ROOF + 1.3
+            fl = ((C[:, 1] - SLITS[0] - SLIT_H) % 4.4) / 4.4
+            k = np.where(tower, k * (1.05 - 0.2 * K.smooth(0.45, 1.0, fl)), k)
         g = np.array([ground(x, z) for x, z in zip(P[:, 0], P[:, 2])]) if len(P) < 200000 else np.full(len(P), FLOOR)
-        k = k * (0.8 + 0.2 * K.smooth(0.0, 2.8, y - np.maximum(g, FLOOR - 0.5)))
+        k = k * (0.86 + 0.14 * K.smooth(0.0, 2.8, y - np.maximum(g, FLOOR - 0.5)))
         inner = np.array([_inside((x, z), WEDGE_POLY) or _inside((x, z), COURT_POLY) for x, z in zip(P[:, 0] + N[:, 0] * 0.6, P[:, 2] + N[:, 2] * 0.6)])
-        k = k * np.where(inner & (y < ROOF), 0.78, 1.0)
-        if name == "de_young_copper_roof":
-            # the three bands read apart from the air
-            band = np.select([P[:, 2] < BANDS[0][1] - FOLD / 2, P[:, 2] < BANDS[1][1] - FOLD / 2], [0.9, 1.1], 0.97)
-            k = k * band
-    k = np.where(N[:, 1] < -0.5, k * (0.88 if name == "de_young_copper_soffit" else 0.65), k)
-    return np.stack([k, k * 0.99, k * 0.985], 1)
+        k = k * np.where(inner & (y < ROOF), 0.8, 1.0)
+        k = k / 1.24  # the brightest sheet is the texture's own colour; the rest fall below it
+        r2 = (C[:, 4] - 0.5)[:, None]
+        tint = 1.0 + r2 * np.array([0.05, 0.0, -0.06])  # and its own cast, redder or greyer
+    k = np.where(N[:, 1] < -0.5, k * (0.9 if name == "de_young_copper_soffit" else 0.65), k)
+    return np.stack([k, k * 0.99, k * 0.985], 1) * tint
 
 
 kit.shade = shade
+
+
+# ------------------------------------------------------------------ night: light washed up the copper walls
+# (park-polish, 2026-11-30) In-ground fixtures along the outer walls throw soft pools up the copper at
+# night. Drawn as thin blended planes just off the wall in light_tower_flood.004 (dark by day, scaled at
+# night by src/render/lights.ts) on a node marked nightLight, so they are hidden by day. Opaque (the landmark
+# test forbids blending): the planes wear the copper itself, so only the glow shows.
+def wash_set(W=64, H=192):
+    u, v = K.grid_uv(H, W)  # u across (0..1), v down the image
+    x = (u - 0.5) * 2
+    up = 1 - v  # 0 at the foot, 1 at the top
+    spread = 0.28 + 0.55 * up  # the beam opens as it climbs
+    across = np.exp(-(x / spread) ** 2 * 2.2)
+    rise = np.clip(1 - up, 0, 1) ** 1.4 * K.smooth(0.0, 0.06, up)
+    a = np.clip(across * rise * 1.35, 0, 1)
+    warm = np.stack([np.full_like(a, 255), np.full_like(a, 206), np.full_like(a, 150)], -1) * a[..., None]
+    return warm.astype(np.uint8)
+
+
+we = wash_set()
+WASH = kit.material("light_tower_flood.004", base=T_CU[0], normal=T_CU[1], mr=T_CU[2], rough=1.0, metal=CU_METAL,
+                    emissive=(1.0, 1.0, 1.0), emissive_tex=kit.texture(we, "wall wash glow"))
+kit.node_extras["light_tower_flood.004"] = {"nightLight": True}
+
+
+def build_washes():
+    low = K.ccw(outline(True))
+    cx = sum(p[0] for p in low) / len(low)
+    for i in range(len(low)):
+        a, b = np.array(low[i]), np.array(low[(i + 1) % len(low)])
+        L = float(np.linalg.norm(b - a))
+        if L < 8 or edge_kind(tuple(a), tuple(b)):
+            continue
+        x0, x1, dep = RECESS
+        if abs(a[1] - FRONT) < 0.01 and abs(b[1] - FRONT) < 0.01 and min(a[0], b[0]) > x0 - 1 and max(a[0], b[0]) < x1 + 1:
+            continue  # the lobby glass: lit from inside already
+        d = (b - a) / L
+        n = np.array([d[1], -d[0]])
+        mid = (a + b) / 2
+        if _inside(tuple(mid + n * 0.6), low):
+            n = -n
+        for u in np.arange(4.0, L - 3.0, 9.6):
+            c = a + d * u + n * 0.07
+            g = ground(c[0], c[1])
+            p0, p1 = c - d * 3.2, c + d * 3.2
+            y0, y1 = max(g, FLOOR) - 0.05, max(g, FLOOR) + 11.5
+            kit.poly([(p0[0], y0, p0[1]), (p1[0], y0, p1[1]), (p1[0], y1, p1[1]), (p0[0], y1, p0[1])], WASH,
+                     uv=[(0, 1), (1, 1), (1, 0), (0, 0)], face=(n[0], 0, n[1]))
+
 
 build_body()
 build_entry()
@@ -654,21 +865,26 @@ build_roof()
 build_tower()
 build_courts()
 build_grounds()
+build_washes()
 
 lat, lon = K.to_latlon(OX, OZ)
+print(f"[ggp] de-young plan: NE {NE:.2f} SW {SW:.2f} FRONT {FRONT:.2f} BACK {BACK:.2f} CAFE_X {CAFE_X:.2f} FLOOR {FLOOR:.2f} ROOF {ROOF:.2f} LINK {LINK}")
+print("[ggp] de-young courts: wedge", [(round(x, 1), round(z, 1)) for x, z in WEDGE_POLY], "court", [(round(x, 1), round(z, 1)) for x, z in COURT_POLY])
+print("[ggp] de-young tower: base", BASE, "top", [(round(x, 1), round(z, 1)) for x, z in TOP])
 kit.write("de-young.glb", "de_young", budget=60_000,
           extras={"heading": round(HEADING, 3), "lat": round(lat, 9), "lon": round(lon, 9), "record": RECORD, "far": "models/de-young_far.glb", "farFromM": 900})
 print(f"[ggp] de-young placement lat {lat:.9f} lon {lon:.9f} heading {HEADING:.2f} ground {G0:.2f} floor {FLOOR:.2f}")
 
-# ------------------------------------------------------------------ far tier (< 3,000 triangles)
+# ------------------------------------------------------------------ far tier (< 300 triangles)
 kit2 = K.Kit()
 kit = kit2
 ca2 = K.blur(ca.astype(np.float64), 2.0).astype(np.uint8)
-FAR_CU = kit2.material("de_young_copper", base=kit2.texture(ca2, "copper sheets far", size=256), rough=0.5, metal=0.62, tile=(9.6, 9.6))
-FAR_ROOF = kit2.material("de_young_copper_roof", color=(214, 206, 204), base=0, rough=0.5, metal=0.62, tile=(9.6, 9.6))
+FAR_CU = kit2.material("de_young_copper", color=(214, 214, 214), base=kit2.texture(ca2, "copper sheets far", size=256), rough=0.62, metal=CU_METAL, tile=(9.6, 9.6))
+FAR_ROOF = kit2.material("de_young_copper_roof", color=(104, 86, 76), rough=0.66, metal=0.2)
 FAR_GLASS = kit2.material("de_young_far_glass", color=(40, 44, 46), rough=0.1, metal=0.4)
+FAR_OBS = kit2.material("de_young_far_observation_glass", color=(132, 150, 168), rough=0.08, metal=1.0)
 FAR_GREEN = kit2.material("de_young_far_courts", color=(46, 56, 42), rough=0.95)
-COPPER, COPPER_ROOF, SOFFIT, STRIP, OBS = FAR_CU, FAR_ROOF, FAR_CU, FAR_GLASS, FAR_GLASS
+COPPER, COPPER_ROOF, SOFFIT, STRIP, OBS = FAR_CU, FAR_ROOF, FAR_CU, FAR_GLASS, FAR_OBS
 up = K.ccw(outline(False))
 kit2.walls(up, SKIRT, ROOF + 0.6, FAR_CU)
 x0, x1, dep = RECESS
@@ -677,6 +893,9 @@ for z0, z1, hh in BANDS:
     kit2.flat([(NE, z0), (SW, z0), (SW, z1), (NE, z1)], ROOF + hh + 0.6, FAR_ROOF)
 for poly in (WEDGE_POLY, COURT_POLY):
     kit2.flat(poly, ROOF + 1.9, FAR_GREEN)
+FAR_SKY = kit2.material("de_young_far_skylight", color=(236, 240, 240), rough=0.45)
+for x0, x1, z0, z1 in SKYLIGHTS:  # the white strips read from the air
+    kit2.flat([(x0, z0), (x1, z0), (x1, z1), (x0, z1)], ROOF + roof_at((z0 + z1) / 2) + 0.78, FAR_SKY)
 build_tower(far=True)
 
 
@@ -686,4 +905,4 @@ def shade_far(P, N, mat):
 
 
 kit2.shade = shade_far
-kit2.write("de-young_far.glb", "de_young_far", budget=3_000, extras={"near": "models/de-young.glb"})
+kit2.write("de-young_far.glb", "de_young_far", budget=300, extras={"near": "models/de-young.glb"})

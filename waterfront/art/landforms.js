@@ -16,7 +16,8 @@ import { SKY_PARS, SKY_FUNCS, fogUniforms } from './sky.js';
 import { hexToLinear } from './tonemap.js';
 const marinCoverUrl = new URL('./marin-cover.webp', import.meta.url).href;
 import { MARIN_ELEVATION } from './marin-elevation.mjs';
-import { alcatrazHeight, pushAlcatraz } from './alcatraz.js';
+import { alcatrazHeight, pushAlcatraz, ALCATRAZ_CENTRE } from './alcatraz.js';
+import { attachAlcatrazClose } from '../alcatraz-close/index.js';
 import { LAND_AIR } from './air.js';
 const landScrubUrl = new URL('./land-scrub.webp', import.meta.url).href;
 const landRockUrl = new URL('./land-rock.webp', import.meta.url).href;
@@ -370,6 +371,7 @@ const VERTEX = /* glsl */ `
 attribute vec3 aAlbedo;
 attribute float aShade;
 varying float vShade;
+varying float vKind;      // surface kind packed in aShade (alcatraz.js): 0 ground, 1 built, 2 foliage, 3 lamp
 uniform vec4 uLandFit;    // knee m, max radius m, effective Earth radius m, unused
 varying vec3 vAlbedo;
 varying vec3 vNormalW;
@@ -386,7 +388,8 @@ void main() {
   vHeight = position.y;
   vLandXZ = position.xz;
   vAlbedo = aAlbedo;
-  vShade = aShade;
+  vKind = floor(aShade * .5);
+  vShade = aShade - 2.0 * vKind;
   vNormalW = normal;
   gl_Position = projectionMatrix * viewMatrix * vec4(cameraPosition + rel * (dc / max(dh, 1e-3)), 1.0);
   #include <logdepthbuf_vertex>
@@ -410,8 +413,11 @@ uniform vec3 uSunLight;
 uniform vec3 uHemiSky;
 uniform vec3 uHemiGround;
 uniform vec4 uLandAir;    // visibility m, haze height m, low haze boost, share of scene fog
+uniform float uLandClock; // seconds, for the Alcatraz light's flash
+uniform vec2 uIsle;       // Alcatraz centre (x, z)
 varying vec3 vAlbedo;
 varying float vShade;
+varying float vKind;
 varying vec3 vNormalW;
 varying vec3 vRel;
 varying float vHeight;
@@ -471,8 +477,13 @@ void main() {
   vec3 rock = mix(texture2D(uLandRock, (vec2(vLandXZ.x, 0.0) + rise) / 71.0).rgb, texture2D(uLandRock, (vec2(vLandXZ.y, 0.0) + rise) / 71.0).rgb, faceX)
     / vec3(.644, .362, .179);
   rock = 1.0 + (rock - 1.0) * 2.4;
-  vec3 scan = clamp(mix(scrub, rock, smoothstep(.15, .36, steep)), .35, 2.1);
-  albedo *= mix(vec3(1.0), scan, .72 * uLandScan);
+  // Built walls keep their painted concrete (a trace of grain only); foliage takes the scrub
+  // scan on every face, never the cliff rock; lamps take no scan.
+  float built = step(.5, vKind) * (1.0 - step(1.5, vKind));
+  float leafy = step(1.5, vKind) * (1.0 - step(2.5, vKind));
+  float lamp = step(2.5, vKind);
+  vec3 scan = clamp(mix(scrub, rock, smoothstep(.15, .36, steep) * (1.0 - leafy)), .35, 2.1);
+  albedo *= mix(vec3(1.0), scan, .72 * uLandScan * (1.0 - built * .8) * (1.0 - lamp));
   // The 51 m survey rounds every ridge. Light the headlands as if their slopes were twice as
   // steep, so sunlit faces and shaded faces part along the ridge lines.
   vec3 nRelief = normalize(vec3(n.x * 2.1, n.y, n.z * 2.1));
@@ -488,6 +499,17 @@ void main() {
   // The first kilometre and a half of air is clear and the air beyond is thicker, so each
   // ridge stands a clear step paler than the one in front of it.
   float ap = clamp((1.0 - exp(-max(dist - 1400.0, 0.0) / (uLandAir.x * .5))) * (1.0 + uLandAir.z * low * smoothstep(1200.0, 9000.0, dist)), 0.0, 1.0);
+  // Lamps (the Alcatraz light) glow once the sun is down.
+  float dark = 1.0 - smoothstep(.12, .9, uSunLight.g);
+  // The lighthouse lantern (the only lamp above 60 m) shows one white flash every 5 seconds
+  // (Fl W 5s) over a dim glow; the dock and cellhouse lamps burn steady and warm.
+  float flash = exp(-pow(mod(uLandClock, 5.0) - .35, 2.0) * 14.0);
+  float lantern = lamp * step(60.0, vHeight);
+  col += lamp * dark * albedo * mix(9.0, 5.0 + 70.0 * flash, lantern);
+  // Security floods and the city's glow keep the island's walls from going black at night.
+  col += built * dark * albedo * vec3(.16, .13, .095);
+  // The city's glow and the island's own lights pick out the rock: it reads as a shape, not a hole.
+  col += (1.0 - built) * (1.0 - lamp) * dark * albedo * vec3(.035, .032, .03) * (1.0 - smoothstep(260.0, 420.0, length(vLandXZ - uIsle)));
   col = mix(col, air, ap);
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
@@ -525,6 +547,8 @@ export function createLandforms(shared, surveyedIsland = false) {
     ...fogUniforms(),
     uLandFit: { value: new T.Vector4(8500, 13300, EARTH_EFFECTIVE_RADIUS, 0) },
     uLandAir: { value: new T.Vector4(16000, 140, 1, 0.2) },
+    uLandClock: { value: 0 },
+    uIsle: { value: new T.Vector2(ALCATRAZ_CENTRE[0], ALCATRAZ_CENTRE[1]) },
   };
   LAND_AIR.uniforms = uniforms;
   const material = new T.ShaderMaterial({
@@ -542,5 +566,7 @@ export function createLandforms(shared, surveyedIsland = false) {
   mesh.frustumCulled = false;
   mesh.renderOrder = 1000;
   mesh.matrixAutoUpdate = false;
+  mesh.onBeforeRender = () => { uniforms.uLandClock.value = performance.now() / 1000; };
+  attachAlcatrazClose(mesh, uniforms);
   return { mesh, uniforms };
 }

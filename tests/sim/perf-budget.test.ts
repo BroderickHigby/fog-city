@@ -13,6 +13,14 @@
 //  - Allocation is close to machine-independent: the bytes the heap grew by between collections
 //    (v8.GCProfiler), summed over the measured ticks.
 //
+// The ratio is steady on one kind of machine but not the same on every kind: the sim tick moves
+// megabytes of state while calibrate() stays in the cache, so GitHub's hosted runners read from
+// 5.8 to 8.9 (they are not one machine) where the development machine that recorded the baseline
+// read 5.3. A single baseline put
+// CI right at the 1.6x limit (failures at 8.66 and 8.95 against a limit of 8.54, with no change to
+// the sim). So the baseline holds one ratio per kind of machine: `ratio` for local runs and
+// `ci.ratio` for GitHub Actions. Allocation is compared against the one figure everywhere.
+//
 // FOG_PERF_UPDATE=1 rewrites the baseline from this run (do it on purpose, alone, after a change
 // that makes the sim legitimately more or less expensive, and say why in the PR).
 import { readFileSync, writeFileSync } from "node:fs";
@@ -38,7 +46,11 @@ interface Baseline {
   bytesPerTick: number;
   recorded: string;
   note: string;
+  /** The same scenario measured on a GitHub Actions hosted runner. */
+  ci?: { ratio: number; recorded: string; note: string };
 }
+
+const ON_CI = process.env.GITHUB_ACTIONS === "true";
 
 /** A fixed, deterministic workload shaped like a sim tick. Returns a checksum so it is not elided. */
 function calibrate(): number {
@@ -111,13 +123,19 @@ describe.skipIf(!SF)("sim cost per tick on a fixed SF scenario", () => {
     const ratio = Math.min(...simMs) / Math.min(...calMs);
     const bytesPerTick = bytes / (BLOCKS * BLOCK_TICKS);
     const measured = `ratio ${ratio.toFixed(3)} (best ${Math.min(...simMs).toFixed(2)} ms/tick vs calibration ${Math.min(...calMs).toFixed(2)} ms), ${(bytesPerTick / 1024).toFixed(0)} KB/tick`;
+    // Always printed, so a CI log shows where the runner stands against its baseline.
+    process.stdout.write(`sim perf (${ON_CI ? "GitHub runner" : "local"}): ${measured}\n`);
+    const base = JSON.parse(readFileSync(BASELINE, "utf8")) as Baseline;
     if (process.env.FOG_PERF_UPDATE === "1") {
-      const next: Baseline = { scenario: `sf seed 1 wave 3, 1 player weave, ticks ${WARM + 1}-${WARM + BLOCKS * BLOCK_TICKS}`, ratio: +ratio.toFixed(3), bytesPerTick: Math.round(bytesPerTick), recorded: new Date().toISOString().slice(0, 10), note: measured };
+      const recorded = new Date().toISOString().slice(0, 10);
+      const next: Baseline = ON_CI
+        ? { ...base, ci: { ratio: +ratio.toFixed(3), recorded, note: measured } }
+        : { scenario: `sf seed 1 wave 3, 1 player weave, ticks ${WARM + 1}-${WARM + BLOCKS * BLOCK_TICKS}`, ratio: +ratio.toFixed(3), bytesPerTick: Math.round(bytesPerTick), recorded, note: measured, ...(base.ci ? { ci: base.ci } : {}) };
       writeFileSync(BASELINE, `${JSON.stringify(next, null, 2)}\n`);
       return;
     }
-    const base = JSON.parse(readFileSync(BASELINE, "utf8")) as Baseline;
-    expect(ratio, `${measured}; baseline ratio ${base.ratio}`).toBeLessThanOrEqual(base.ratio * RATIO_MARGIN);
+    const baseRatio = ON_CI && base.ci ? base.ci.ratio : base.ratio;
+    expect(ratio, `${measured}; baseline ratio ${baseRatio}`).toBeLessThanOrEqual(baseRatio * RATIO_MARGIN);
     expect(bytesPerTick, `${measured}; baseline ${(base.bytesPerTick / 1024).toFixed(0)} KB/tick`).toBeLessThanOrEqual(base.bytesPerTick * ALLOC_MARGIN);
   }, SF_RUN_MS);
 });

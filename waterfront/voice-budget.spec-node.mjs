@@ -93,7 +93,7 @@ test('street shouts share the budget', () => {
   const said = [];
   const speech = { speaking: false, pending: false, getVoices: () => [{ localService: true, lang: 'en-US' }], speak: (u) => said.push(u.text), cancel() {} };
   function Utterance(text) { this.text = text; }
-  const reactions = createStreetReactions(speech, Utterance, budget);
+  const reactions = createStreetReactions(speech, Utterance, budget, { robot: true });
   const person = { x: 2, z: 0, dodges: 0, dodge: true };
   const car = { x: 0, z: 0, speed: 8 };
   reactions.update(car, [person], 10, true, true);

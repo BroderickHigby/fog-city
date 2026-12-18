@@ -1,8 +1,8 @@
 """San Francisco Ferry Building (A. Page Brown, 1898) -> public/models/ferry-building.glb
 
 Sized and oriented from the SF building footprint (data/ferry-building-footprint.json,
-sf16_bldgid 201006.0000058; see lib/ferry_frame.py). The model origin is the clock tower's
-centre at ground level; the front (the Embarcadero / Market Street facade) faces glTF -Z.
+sf16_bldgid 201006.0000058; see lib/ferry_frame.py). The horizontal origin is the clock tower's
+centre. Model y=0 is the lowest surveyed paving; fcPlacementDatumM is the tower-site grade; the front (the Embarcadero / Market Street facade) faces glTF -Z.
 
 Nodes:
   ferry_building            root
@@ -46,7 +46,7 @@ import ferry_west_portico as west  # noqa: E402
 from ferry_finish_palette import batch_flat_finishes  # noqa: E402
 from colmap_surface import add_panel  # noqa: E402
 
-BUDGET = 100_000
+BUDGET = 125_000
 F = ferry_frame.frame()
 
 # ------------------------------------------------------------------ plan (Blender frame)
@@ -77,6 +77,7 @@ STONE = fc.material("sandstone", "#c0bcb4", 0.86)
 TRIM = fc.material("sandstone_trim", "#d5d0c6", 0.8)
 SHADE = fc.material("sandstone_shade", "#aaa69e", 0.9)
 ROOF = fc.material("roof_slate", "#6f7471", 0.72)
+ROOF_SEAM = fc.material("roof_seam", "#82877f", 0.6, 0.1)
 GLASS = fc.material("glass_dark", "#354551", 0.18, 0.35)
 SKY = fc.material("glass_skylight", "#8fa3b0", 0.12, 0.3)
 DARK = fc.material("recess_dark", "#1d1b19", 0.95)
@@ -88,11 +89,51 @@ BLIND = fc.material("rolled_cream_office_shades", "#9ea89f", .72)
 PORTICO_SHADE = fc.material("sheltered_portico_interior", "#393831", .92)
 POLE = fc.material("flagpole_white", "#ececec", 0.35, 0.2)
 DIAL = fc.material("light_clock_face", "#f1e9d6", 0.5, emission="#fff0c8", strength=1.0)
+# look-fix-4 (2026-12-02, owner: "the tower for the ferry building still looks a little bit too bright"): the tower has its
+# own stone, about 12 % darker and a touch warmer than the wings, and rougher (less sky sheen on the lit faces), so it reads
+# as warm off-white stone against the sky without clipped faces. The wings, the arcades and the rest of the city keep theirs.
+TOWER_STONE = fc.material("tower_sandstone", "#aeaaa0", 0.93)
+TOWER_TRIM = fc.material("tower_sandstone_trim", "#b8b3a8", 0.9)
+TOWER_SHADE = fc.material("tower_sandstone_shade", "#9c958a", 0.94)
+TOWER_BASE = (157, 150, 138)
 OUTLINE = fc.material("light_tower_outline", "#f4e6c4", 0.4, emission="#ffd99a", strength=1.0)
 
 
-def masonry_surface(material):
-    """Pack an original seamless ashlar texture with eight courses into the GLB."""
+def _png(pixels):
+    """An 8-bit RGB PNG (bytes) from an (h, w, 3) uint8 array."""
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    rows = b"".join(b"\x00" + scan.tobytes() for scan in pixels)
+    h, w = pixels.shape[:2]
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+
+
+def _packed_image(png, filename, name, non_color=False):
+    out_dir = os.environ.get("FOG_FERRY_EXPORT_DIR")
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out_dir) as directory:
+        path = os.path.join(directory, filename)
+        with open(path, "wb") as output:
+            output.write(png)
+        image = bpy.data.images.load(path)
+        image.name = name
+        if non_color:
+            image.colorspace_settings.name = "Non-Color"
+        image.pack()
+    return image
+
+
+def masonry_surface(material, extra=(), extra_normal=0.3, base=(172, 172, 168), tag=""):
+    """Pack an original seamless ashlar texture with eight courses into the GLB, and its relief.
+
+    ferry-bridge-look (2026-12-01): the photographs (Commons, work/ferry-bridge-look/SOURCES.md) show a pale,
+    slightly cool grey stone whose joints read as fine dark lines, each block a touch lighter or darker than its
+    neighbours, with soft weathering. The base tone is a little lower and cooler than before, the joints and the
+    block-to-block tone stronger, and a tangent-space normal map from the same joint profile gives each course a
+    shadow line in low sun. `extra` materials (the dressed trim) share both images, with a softer relief.
+    """
     size = 512
     y, x = np.mgrid[:size, :size]
     row = y // 64
@@ -100,28 +141,36 @@ def masonry_surface(material):
     block = bx // 128
     edge = np.minimum.reduce([bx % 128, 127 - bx % 128, y % 64, 63 - y % 64])
     rng = np.random.default_rng(1898)
-    variation = rng.normal(0, 2.3, (8, 4))[row, block]
-    grain = rng.normal(0, 1.4, (size, size)) + 1.4 * np.sin(x * math.tau / 64 + np.sin(y * math.tau / 128))
-    relief = -23 * np.exp(-edge ** 2 / 2.1) + 3.4 * np.exp(-(edge - 3) ** 2 / 2.4)
-    pixels = np.clip(np.array([191, 188, 180]) + (grain + variation + relief)[:, :, None], 0, 255).astype("uint8")
-    def chunk(kind, body):
-        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
-    rows = b"".join(b"\x00" + scan.tobytes() for scan in pixels)
-    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0))
-           + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
-    out_dir = os.environ.get("FOG_FERRY_EXPORT_DIR")
-    if out_dir:
-        os.makedirs(out_dir, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=out_dir) as directory:
-        filename = os.path.join(directory, "ferry-sandstone.png")
-        with open(filename, "wb") as output:
-            output.write(png)
-        image = bpy.data.images.load(filename)
-        image.name = "Ferry Building Gray - Colusa ashlar"
-        image.pack()
-    node = material.node_tree.nodes.new("ShaderNodeTexImage")
-    node.image = image
-    material.node_tree.links.new(node.outputs["Color"], material.node_tree.nodes.get("Principled BSDF").inputs["Base Color"])
+    variation = rng.normal(0, 3.4, (8, 4))[row, block]
+    grain = rng.normal(0, 1.6, (size, size)) + 1.4 * np.sin(x * math.tau / 64 + np.sin(y * math.tau / 128))
+    # soft weathering: a slow wash across the tile and darker block bottoms (dust held on each bed joint)
+    wash = 3.2 * np.sin(x * math.tau / size + 1.3) * np.cos(y * math.tau / size * 2 + .4)
+    bed = -2.6 * np.exp(-(63 - y % 64) / 9.0)
+    relief = -19 * np.exp(-edge ** 2 / 1.6) + 2.4 * np.exp(-(edge - 3) ** 2 / 2.4)
+    tone = grain + variation + relief + wash + bed
+    pixels = np.clip(np.array(base) + tone[:, :, None], 0, 255).astype("uint8")
+    image = _packed_image(_png(pixels), f"ferry-sandstone{tag}.png", f"Ferry Building Gray - Colusa ashlar{tag}")
+    # height: the joints are 6 mm deep, the block faces gently dressed; normal from its slope (tangent space,
+    # +x along U, +y along V, OpenGL convention as the glTF exporter expects)
+    height = -np.exp(-edge ** 2 / 3.0) + 0.024 * rng.normal(0, 1, (size, size)) + 0.04 * np.sin(x * math.tau / 32)
+    gy, gx = np.gradient(height)
+    k = 2.2
+    n = np.stack([-gx * k, gy * k, np.ones_like(height)], axis=-1)
+    n /= np.linalg.norm(n, axis=-1, keepdims=True)
+    normal_pixels = np.clip((n * .5 + .5) * 255 + .5, 0, 255).astype("uint8")
+    normal = _packed_image(_png(normal_pixels), f"ferry-sandstone-normal{tag}.png", f"Ferry Building Gray - ashlar relief{tag}", non_color=True)
+    for mat, strength in ((material, .55),) + tuple((m, extra_normal) for m in extra):
+        tree = mat.node_tree
+        bsdf = tree.nodes.get("Principled BSDF")
+        node = tree.nodes.new("ShaderNodeTexImage")
+        node.image = image
+        tree.links.new(node.outputs["Color"], bsdf.inputs["Base Color"])
+        sample = tree.nodes.new("ShaderNodeTexImage")
+        sample.image = normal
+        relief_node = tree.nodes.new("ShaderNodeNormalMap")
+        relief_node.inputs["Strength"].default_value = strength
+        tree.links.new(sample.outputs["Color"], relief_node.inputs["Color"])
+        tree.links.new(relief_node.outputs["Normal"], bsdf.inputs["Normal"])
 
 
 def map_masonry(object_, stop_vertex=None):
@@ -132,7 +181,7 @@ def map_masonry(object_, stop_vertex=None):
         if stop_vertex is not None and face.vertices[0] >= stop_vertex:
             continue
         material = mesh.materials[face.material_index]
-        if material not in (STONE, market.STONE, market.BASE, market.PAVING, north_arcade.PAVING, north_arcade.INNER, market.SOFFIT, north_market.FLOOR, north_market.SOFFIT, north_market.WALL, north_market.PLINTH):
+        if material not in (STONE, TRIM, market.STONE, market.BASE, market.PAVING, north_arcade.PAVING, north_arcade.INNER, market.SOFFIT, north_market.FLOOR, north_market.SOFFIT, north_market.WALL, north_market.PLINTH):
             continue
         normal = face.normal
         for k in face.loop_indices:
@@ -141,6 +190,10 @@ def map_masonry(object_, stop_vertex=None):
             tile = 2.7 if material in (market.STONE, market.BASE, north_arcade.INNER, north_market.PLINTH) else 1.8
             if material == STONE:
                 uv.data[k].uv = (a / 5.4, b / 4.3)
+            elif material == TRIM:
+                # dressed trim: the same stone at a larger scale, so mouldings and quoins keep their tone and
+                # grain but few joints (their blocks are drawn as geometry)
+                uv.data[k].uv = (a / 9.0, b / 7.2)
             elif material in (market.PAVING, north_arcade.PAVING, north_market.FLOOR):
                 uv.data[k].uv = (a / 2.65, b / 1.72)
             else:
@@ -322,6 +375,121 @@ def pilaster(mb, xc, w, z0, z1, proud, mat=TRIM, cap=True):
         mb.box(xc - w / 2 - 0.12, 0, z1 - 0.28, xc + w / 2 + 0.12, proud + 0.12, z1, mat, skip=("-y",))
 
 
+# ------------------------------------------------------- ferry-bridge-look: close detail (2026-12-01)
+# From the Commons photographs (work/ferry-bridge-look/SOURCES.md): every cornice of the tower and the wings
+# sits on a row of dentils that throws a dark comb of shadow; ball finials stand on the corners of each
+# stage; the balustrades have turned balusters; the lower shaft is banded (rusticated) and its window
+# panels are framed; the arches carry a moulded ring; the roof is laid in standing-seam metal.
+
+
+def dentils(mb, x0, x1, z_top, height=.3, proud=.26, spacing=.42, width=.19, mat=None):
+    """A row of dentil blocks hanging under a cornice, wall plane y = 0 (outward +y)."""
+    mat = mat or TRIM
+    n = max(1, int((x1 - x0) / spacing))
+    step = (x1 - x0) / n
+    for i in range(n):
+        cx = x0 + step * (i + .5)
+        mb.box(cx - width / 2, 0, z_top - height, cx + width / 2, proud, z_top, mat, skip=("-y", "+z"))
+    # the fillet the dentils hang from
+    mb.box(x0, 0, z_top - .06, x1, proud + .05, z_top, mat, skip=("-y",))
+
+
+def turned_balustrade(mb, x0, x1, z0, z1, spacing=.36, mat=None):
+    """Base, rail and round (turned) balusters, wall plane y = 0, the rail centred at y = -0.16."""
+    mat = mat or TRIM
+    y = -.16
+    mb.box(x0, y - .2, z0, x1, y + .2, z0 + .2, mat, skip=("-z",))
+    mb.box(x0, y - .24, z1 - .18, x1, y + .24, z1, mat)
+    n = max(1, int((x1 - x0) / spacing))
+    h = z1 - z0 - .38
+    for i in range(n):
+        cx = x0 + (x1 - x0) * (i + .5) / n
+        mb.push(tr(cx, y, z0 + .2))
+        mb.lathe([(.08, 0), (.12, h * .12), (.15, h * .34), (.09, h * .62), (.07, h * .82), (.1, h)], 6, mat, smooth=True)
+        mb.pop()
+
+
+def finial(mb, x, y, z, r=.34, mat=None):
+    """A ball finial on a square plinth and a short neck (the corner balls of the tower stages)."""
+    mat = mat or TRIM
+    mb.box(x - r * .9, y - r * .9, z, x + r * .9, y + r * .9, z + r * .55, mat, skip=("-z",))
+    mb.push(tr(x, y, z + r * .55))
+    mb.lathe([(r * .55, 0), (r * .38, r * .35), (r * .5, r * .55)], 8, mat, smooth=True)
+    mb.pop()
+    mb.sphere((x, y, z + r * 1.1 + r), r, 10, 6, mat)
+
+
+def archivolt(mb, xc, a, zs, band=.16, proud=.08, seg=8, mat=None):
+    """A moulded ring round an arch head (wall plane y = 0)."""
+    mat = mat or TRIM
+    for k in range(seg):
+        a0 = math.pi * k / seg
+        a1 = math.pi * (k + 1) / seg
+        p = [(xc + r * math.cos(t), y, zs + r * math.sin(t)) for (r, t, y) in
+             ((a, a0, proud), (a, a1, proud), (a + band, a1, proud), (a + band, a0, proud))]
+        mb.poly_n(p, mat, (0, 1, 0))
+        mb.poly_n([(xc + (a + band) * math.cos(a0), 0, zs + (a + band) * math.sin(a0)),
+                   (xc + (a + band) * math.cos(a1), 0, zs + (a + band) * math.sin(a1)),
+                   (xc + (a + band) * math.cos(a1), proud, zs + (a + band) * math.sin(a1)),
+                   (xc + (a + band) * math.cos(a0), proud, zs + (a + band) * math.sin(a0))], mat,
+                  (math.cos((a0 + a1) / 2), 0, math.sin((a0 + a1) / 2)))
+
+
+def tower_detail(mb):
+    """Close and mid-distance relief on the clock tower (all four faces)."""
+    H = TOWER_HALF
+    hb = H - .3
+    hu = 4.2
+    z_shaft1, zb1, zu1 = 46.0, 54.6, 61.4
+    for _, M in face_frames():
+        mb.push(M @ tr(0, H))
+        # banded (rusticated) base stage: proud courses with dark recessed joints between them
+        for k in range(4):
+            z0 = 18.06 + k * .585
+            mb.box(-H + 1.0, 0, z0, H - 1.0, .07, z0 + .5, STONE, skip=("-y",))
+        # framed window panels on the shaft: a raised architrave round the slit pair and the single window
+        for (x0, x1, z0, z1) in ((-2.25, 2.25, 23.95, 28.0), (-1.2, 1.2, 28.75, 32.25)):
+            for (a, b, c, d) in ((x0, x0 + .2, z0, z1), (x1 - .2, x1, z0, z1), (x0, x1, z0, z0 + .2), (x0, x1, z1 - .2, z1)):
+                mb.box(a, 0, c, b, .09, d, TRIM, skip=("-y",))
+        # sill course with a drip under the slits, the clock-stage band with dentils, the cornice dentils
+        mb.box(-2.5, 0, 23.75, 2.5, .2, 23.95, TRIM, skip=("-y",))
+        dentils(mb, -H - .25, H + .25, 41.8, height=.26, proud=.2, spacing=.38, width=.16)
+        dentils(mb, -H - .3, H + .3, z_shaft1, height=.34, proud=.3)
+        # moulded rings on the slit and window arches
+        for xc in (-1.3, 1.3):
+            archivolt(mb, xc, .38, 27.3, band=.12, proud=.06, seg=6)
+        archivolt(mb, 0, .5, 31.4, band=.14, proud=.07, seg=6)
+        mb.pop()
+        # belfry: dentils under its cornice, rings on the five arches, impost blocks
+        mb.push(M @ tr(0, hb))
+        dentils(mb, -hb - .2, hb + .2, zb1, height=.3, proud=.28)
+        for i in range(5):
+            xc = -hb + 1.2 + i * (2 * hb - 2.4) / 4
+            archivolt(mb, xc, .62, 52.5, band=.15, proud=.07, seg=6)
+            for side in (-1, 1):
+                mb.box(xc + side * .62 - .14, 0, 52.3, xc + side * .62 + .14, .2, 52.5, TRIM, skip=("-y",))
+        mb.pop()
+        # upper stage: dentils, keystone rings
+        mb.push(M @ tr(0, hu))
+        dentils(mb, -hu - .2, hu + .2, zu1, height=.28, proud=.24, spacing=.4)
+        for dx in (-2.3, 0.0, 2.3):
+            archivolt(mb, dx, .72, 59.6, band=.14, proud=.07, seg=6)
+        mb.pop()
+    # ball finials on the corners: the shaft balcony, the belfry terrace, the upper stage
+    zt = zb1 + .9
+    for sx in (1, -1):
+        for sy in (1, -1):
+            finial(mb, sx * (H + .12), sy * (H + .12), z_shaft1 + .95 + 1.05, r=.3)
+            finial(mb, sx * (hb + .42), sy * (hb + .42), zt + 1.25, r=.36)
+            finial(mb, sx * (hu + .35), sy * (hu + .35), zu1 + .7, r=.3)
+
+
+def facade_detail(mb, length, front):
+    """Dentils under the wing cornice; a necking band on the wing pilasters (wall plane y = 0)."""
+    if front:
+        dentils(mb, 0, length, Z_CORN, height=.32, proud=.6, spacing=.5, width=.22)
+
+
 def wing_facade(mb, length, bays, ground="arcade", market_bays=(), north_entry=False):
     """Two-storey facade of the long wings: ground arcade or windows, upper arched windows."""
     bw = length / bays
@@ -391,6 +559,7 @@ def wing_facade(mb, length, bays, ground="arcade", market_bays=(), north_entry=F
     mb.poly_n([(0, 0, Z_ENT), (length, 0, Z_ENT), (length, 0, Z_CORN), (0, 0, Z_CORN)], STONE, (0, 1, 0))
     ledge(mb, 0, length, Z_ENT, Z_CORN, 0.32, ext=0.0)
     ledge(mb, 0, length, Z_CORN, Z_PARA, 0.78, ext=0.0)
+    facade_detail(mb, length, front)
     if front:
         mb.box(0,-.36,Z_PARA,length,.14,Z_PARA_TOP-.14,STONE)
         ledge(mb,0,length,Z_PARA_TOP-.14,Z_PARA_TOP,.30,ext=0)
@@ -629,6 +798,14 @@ def build_building():
     mb.poly_n([(sx1, y_mid - 3.5, Z_RIDGE + 0.3), (sx0, y_mid - 3.5, Z_RIDGE + 0.3), (sx0, y_mid, Z_RIDGE + 1.6), (sx1, y_mid, Z_RIDGE + 1.6)], SKY, (0, -1, 1))
     for xe, sgn in ((sx0, -1), (sx1, 1)):
         mb.poly_n([(xe, y_mid - 3.5, Z_RIDGE - 0.6), (xe, y_mid + 3.5, Z_RIDGE - 0.6), (xe, y_mid + 3.5, Z_RIDGE + 0.3), (xe, y_mid, Z_RIDGE + 1.6), (xe, y_mid - 3.5, Z_RIDGE + 0.3)], STONE, (sgn, 0, 0))
+    # standing seams on the two long slopes (ferry-bridge-look): one every 1.25 m, so the roof reads as laid
+    # metal from the air and its pitch shows in low sun
+    for slope in (1, -1):
+        y0, y1 = (yf, y_mid + 3.5) if slope > 0 else (yb, y_mid - 3.5)
+        n_seams = int((sx1 - sx0) / 1.25)
+        for i in range(n_seams + 1):
+            x = sx0 + i * (sx1 - sx0) / n_seams
+            mb.cyl_between((x, y0 + slope * .02, Z_PARA + .06), (x, y1, Z_RIDGE - 0.6 + .04), .05, 4, ROOF_SEAM, smooth=False, caps=False)
     # skylight ribs
     for i in range(0, int(sx1 - sx0) // 6 + 1):
         x = sx0 + i * 6
@@ -776,7 +953,7 @@ def build_tower(lights: fc.MeshBuilder) -> bpy.types.Object:
     zt = zb1 + 0.9  # 55.5
     for _, M in face_frames():
         mb.push(M @ tr(0, hb + 0.55))
-        balustrade(mb, -hb - 0.25, hb + 0.25, zt, zt + 1.0, y=0.0, spacing=0.42)
+        turned_balustrade(mb, -hb - 0.25, hb + 0.25, zt, zt + 1.0, spacing=0.36)
         mb.pop()
     for sx in (1, -1):
         for sy in (1, -1):
@@ -830,7 +1007,17 @@ def build_tower(lights: fc.MeshBuilder) -> bpy.types.Object:
         for p0, p1 in zip(pts, pts[1:]):
             lights.cyl_between(p0, p1, 0.07, 4, OUTLINE, smooth=False, caps=False)
     lights.lathe([(oct_r + 0.25, zl1 + 0.6), (oct_r + 0.25, zl1 + 0.72)], 16, OUTLINE, smooth=False)
+    tower_detail(mb)
     return mb.build("tower")
+
+
+def tower_stone(object_):
+    """The tower's own stone (look-fix-4): swap the wing stone for the tower's after its UVs are laid out."""
+    swap = {STONE.name: TOWER_STONE, TRIM.name: TOWER_TRIM, SHADE.name: TOWER_SHADE}
+    slots = object_.data.materials
+    for i, m in enumerate(slots):
+        if m is not None and m.name in swap:
+            slots[i] = swap[m.name]
 
 
 # ---------------------------------------------------------------------------- clock hands
@@ -890,7 +1077,8 @@ def build_hands(root) -> list:
 
 
 def main() -> None:
-    masonry_surface(STONE)
+    masonry_surface(STONE, extra=(TRIM,))
+    masonry_surface(TOWER_STONE, extra=(TOWER_TRIM,), base=TOWER_BASE, tag="-tower")
     market.materials()
     north_arcade.materials()
     north_market.materials()
@@ -911,6 +1099,7 @@ def main() -> None:
     lights = fc.MeshBuilder()
     t = build_tower(lights)
     map_masonry(t)
+    tower_stone(t)
     t.parent = root
     lo = lights.build("tower_outline_lights", parent=root)
     lo["nightLight"] = True
@@ -919,6 +1108,12 @@ def main() -> None:
     add_panel(root, "tower-arcade-band", (0, TOWER_HALF + .30, 44.25), (-1,0,0), (0,0,1), 11.34, 3.32)
     add_panel(root, "clock-surround", (0, TOWER_HALF + .145, CLOCK_Z), (-1,0,0), (0,0,1), 8.60, 8.60, opening=3.82)
     build_hands(root)
+    # A standalone model stands on its lowest paving. Placement in the city uses
+    # the tower's survey datum so the graded north arcade keeps its original height.
+    bpy.context.view_layer.update()
+    datum = -fc.world_bounds()[0].z
+    root.location.z += datum
+    root["fcPlacementDatumM"] = datum
     path = fc.export_glb("ferry-building.glb", BUDGET, out_dir=os.environ.get("FOG_FERRY_EXPORT_DIR"))
     market.weather_pier_feet(path)
     batch_flat_finishes(path)

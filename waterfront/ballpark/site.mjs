@@ -1,5 +1,5 @@
 // Ground-level surroundings: the floor of the open outfield areas, Willie Mays Plaza (paving,
-// curved brick bands, the statue's granite plinth with an abstract bronze, bollards, lamps,
+// curved brick bands, the statue's granite plinth (the bronze is in the landmark model), bollards, lamps,
 // the gate marquee arch), the Portwalk on McCovey Cove (pile-supported deck, edge beam, white
 // rail, lamps), the rip-rap edge of the cove and the water-taxi float. Palms are not drawn
 // here: they are street-tree records (records.mjs BALLPARK_TREES) for the city's own palms.
@@ -13,7 +13,7 @@ export const SITE = Object.freeze({
 });
 
 const PAVING = rgb(0x9b978f), PLAZA_PAVING = rgb(0xb3ada2), BRICKBAND = rgb(0x8d4f43), GRANITE = rgb(0x9c9a95);
-const BRONZE = rgb(0x5a4630), DECK = rgb(0x9a968e), BEAM = rgb(0x6d6c68), RAIL = rgb(0xe6e6e1), POLE = rgb(0x24342f);
+const DECK = rgb(0x9a968e), BEAM = rgb(0x6d6c68), RAIL = rgb(0xe6e6e1), POLE = rgb(0x24342f);
 const STEEL = rgb(0x2b3c3f), FLOAT = rgb(0x8c8a84);
 
 /** Earclip a ring and subdivide its triangles until edges are under `max` metres. */
@@ -120,20 +120,12 @@ export function buildSite({ y0, ground, quality = 'high' }) {
       out.paving.quad(Y(q[0]), Y(q[3]), Y(q[2]), Y(q[1]), BRICKBAND, [[q[0][0] * 3, q[0][1] * 3], [q[3][0] * 3, q[3][1] * 3], [q[2][0] * 3, q[2][1] * 3], [q[1][0] * 3, q[1][1] * 3]]);
     }
   }
-  // Statue plinth: rough granite block, and an abstract bronze swing arc (no figure, no likeness).
+  // Statue plinth: the rough granite block. The bronze of Willie Mays that stands on it and its tablet are
+  // in the landmark model (public/models/oracle-park.glb, assets/blender/models/oracle_park.py).
   {
     const g = plazaY(PLINTH.x, PLINTH.z), h = Math.atan2(247 - PLINTH.x, -(1912 - PLINTH.z));
     out.solid.box(PLINTH.x, PLINTH.z, h, 2.6, 2.4, g - 0.2, g + 1.35, GRANITE);
     out.solid.box(PLINTH.x, PLINTH.z, h, 3.1, 2.9, g - 0.2, g + 0.25, GRANITE);
-    const n = 14;
-    for (let i = 0; i < n; i++) {
-      const a0 = -0.3 + (i / n) * 2.6, a1 = -0.3 + ((i + 1) / n) * 2.6;
-      const fx = Math.sin(h), fz = -Math.cos(h), rx = Math.cos(h), rz = Math.sin(h);
-      const p = (a, d) => [PLINTH.x + rx * Math.cos(a) * 1.05 + fx * d, g + 2.25 + Math.sin(a) * 1.05, PLINTH.z + rz * Math.cos(a) * 1.05 + fz * d];
-      out.solid.quad(p(a0, -0.12), p(a1, -0.12), p(a1, 0.12), p(a0, 0.12), BRONZE);
-      out.solid.quad(p(a0, 0.12), p(a1, 0.12), p(a1, -0.12), p(a0, -0.12), BRONZE);
-    }
-    out.solid.cylinder(PLINTH.x, PLINTH.z, 0.2, 0.14, g + 1.35, g + 2.3, 8, BRONZE);
   }
   // Bollards along the plaza's street edges, lamp standards in the plaza.
   {

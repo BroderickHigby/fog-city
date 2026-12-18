@@ -11,6 +11,8 @@
 //   POST   /runs/finish                auth: { runToken, courseId, timeMs } -> best and rank
 //   GET    /courses/:id/top            top 20
 //   GET    /courses/:id/me             auth: this player's best and rank
+//   PUT    /courses/:id/ghost          auth: { timeMs, data } the packed run of this player's best time (ghosts.mjs)
+//   GET    /courses/:id/ghost?who=     a run to race: leader, ahead (auth: the next time faster than mine) or me (auth)
 //   GET    /daily                      { day, dataVersion, endsAt }: the server's San Francisco day
 //   POST   /daily/runs                 auth: { day } -> { runToken, issuedAt, day } at shift start
 //   POST   /daily/finish               auth: { runToken, day, totalCents, parts } -> best, rank, players, top
@@ -25,6 +27,7 @@ import { COURSES, MAX_TIME_MS } from './courses.mjs';
 import { CONSENT_TEXTS } from './consent.mjs';
 import { DAILY_DATA_VERSION, DAILY_GRACE_MS, DAILY_MIN_SHIFT_MS, DAILY_TOP, HISTORY_DAYS, addDays, cleanParts, countStreak,
   dailyRunKey, dayEnd, dayOf, isDay, totalProblem } from './daily.mjs';
+import { GHOST_MAX_BODY, GHOST_WHO, ghostProblem } from './ghosts.mjs';
 import { friendlyName, nameKey, nameProblem } from './names.mjs';
 import { addressKey, createRateLimiter } from './rate-limit.mjs';
 import { randomId, readRun, sameText, sha256, signRun } from './tokens.mjs';
@@ -84,15 +87,15 @@ export function createApp({ store, mailer, config, now = Date.now, log = console
     if (wait !== null) fail(429, 'rate_limited', 'Too many requests. Try again soon.', { retryAfter: wait });
   }
 
-  async function readBody(req, kind = 'json') {
+  async function readBody(req, kind = 'json', max = MAX_BODY) {
     const type = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
     // (a body that says it is too large is refused before any of it is read)
-    if (Number(req.headers['content-length']) > MAX_BODY) fail(413, 'too_large', 'Request body is too large.');
+    if (Number(req.headers['content-length']) > max) fail(413, 'too_large', 'Request body is too large.');
     const chunks = [];
     let size = 0;
     for await (const chunk of req) {
       size += chunk.length;
-      if (size > MAX_BODY) fail(413, 'too_large', 'Request body is too large.');
+      if (size > max) fail(413, 'too_large', 'Request body is too large.');
       chunks.push(chunk);
     }
     const text = Buffer.concat(chunks).toString('utf8');
@@ -248,6 +251,33 @@ export function createApp({ store, mailer, config, now = Date.now, log = console
       course(parts[1]);
       const best = await store.getBest(player.id, parts[1]);
       return { courseId: parts[1], best: best && { ms: best.ms, at: best.at }, ...(best ? await store.rankOf(parts[1], best.ms) : { rank: null, of: null }) };
+    }
+
+    if (at('PUT', 'courses', '*', 'ghost')) {
+      const player = await auth(req);
+      course(parts[1]);
+      await limit('ghost', player.id);
+      const { timeMs, data } = await readBody(req, 'json', GHOST_MAX_BODY);
+      // (only the run of the time on the board: the finish checks have passed for that time)
+      const best = await store.getBest(player.id, parts[1]);
+      if (!best || best.ms !== timeMs) fail(409, 'not_best', 'That is not your best time on this course.');
+      const problem = ghostProblem(data, timeMs);
+      if (problem) fail(422, 'bad_ghost', problem);
+      await store.saveGhost({ playerId: player.id, courseId: parts[1], ms: timeMs, data, at: now() });
+      return { saved: true, courseId: parts[1], timeMs };
+    }
+    if (at('GET', 'courses', '*', 'ghost')) {
+      course(parts[1]);
+      const who = url.searchParams.get('who') ?? 'leader';
+      if (!GHOST_WHO.includes(who)) fail(422, 'bad_who', 'who is leader, ahead or me.');
+      // (a device with no player yet may still race the leader, and "ahead" of nobody is the leader)
+      const player = req.headers.authorization || who === 'me' ? await auth(req) : null;
+      const best = player && await store.getBest(player.id, parts[1]);
+      let found = null;
+      if (who === 'me') found = player && await store.getGhost(player.id, parts[1]);
+      else if (who === 'ahead' && best) found = await store.ghostAhead(parts[1], best.ms, player.id) ?? await store.getGhost(player.id, parts[1]);
+      else found = await store.leaderGhost(parts[1]);
+      return { courseId: parts[1], who, ghost: found && { name: found.name, ms: found.ms, data: found.data, me: Boolean(player && found.playerId === player.id) } };
     }
 
     if (at('GET', 'daily')) {

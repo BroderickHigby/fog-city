@@ -8,6 +8,7 @@
 // It changes no vertex and no node transform of the cab. See README.md and API.md.
 import * as T from 'three';
 import { patchLens, lensBulbs } from './lens.js';
+import { registerSpot } from '../air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import { createGlow, GLOW_COLORS } from './glow.js';
 import { styleRoofSign, addFleetNumbers } from './sign.js';
 import { CAB_EMISSIVE, cabTargets, filament, lampWeather, setLampWeather, stopTail } from './conditions.mjs';
@@ -59,7 +60,6 @@ export function createTaxiLighting({ model, body, sign, occupants }) {
   model.updateMatrixWorld(true);
   const lens = { tail: null, chmsl: null, reverse: null, reflector: null };
   const glows = [];
-  const glow = createGlow(16);
   const bulbVectors = (bulbs) => bulbs.map((b) => new T.Vector4(b.centre.x, b.centre.y, b.centre.z, b.half * 1.15));
   const meshes = [];
   model.traverse((o) => {
@@ -160,16 +160,24 @@ export function createTaxiLighting({ model, body, sign, occupants }) {
     const spill = model.getObjectByName('cab')?.userData?.lampPoints?.rearSpill ?? [0, .70, 2.38];
     rearSpill.position.fromArray(spill);
     rearSpill.target.position.set(spill[0], spill[1] - 1, spill[2] + 1.2);
-    model.add(rearSpill, rearSpill.target);
+    model.add(registerSpot(rearSpill), rearSpill.target);
+  }
+  // Share the existing lamp draw. Point each projector out of the nose so
+  // the effect vanishes in the chase camera and cannot glow through the cab.
+  const projectors = model.getObjectByName('cab')?.userData?.lampPoints?.headBulbs ?? [];
+  for (const [x, y, z] of projectors) for (const side of [-1, 1]) {
+    const bulb = { centre: new T.Vector3(side * x, y, z), normal: new T.Vector3(0, 0, -1) };
+    glows.push({ lamp: 'head', bulb, size: .32, color: [.70, .87, 1] });
   }
   // Glow anchors sit 2 cm out from each lens section, in the body group's frame.
+  const glow = createGlow(Math.max(1, glows.length));
   const modelToBody = new T.Matrix4().copy(body.matrixWorld).invert().multiply(model.matrixWorld);
   const normalToBody = new T.Matrix3().getNormalMatrix(modelToBody);
   glow.clear();
   for (const g of glows) {
     const at = g.bulb.centre.clone().addScaledVector(g.bulb.normal, 0.02).applyMatrix4(modelToBody);
     const n = g.bulb.normal.clone().applyMatrix3(normalToBody).normalize();
-    g.slot = glow.push(at, n, g.lamp === 'reverse' ? GLOW_COLORS.white : GLOW_COLORS.red, g.size, 0);
+    g.slot = glow.push(at, n, g.color ?? (g.lamp === 'reverse' ? GLOW_COLORS.white : GLOW_COLORS.red), g.size, 0);
   }
   glow.commit();
   body.add(glow.points);
@@ -215,6 +223,7 @@ export function createTaxiLighting({ model, body, sign, occupants }) {
     }
     for (const g of glows) {
       let strength = level.brake;
+      if (g.lamp === 'head') strength = lampWeather.head * .53;
       if (g.lamp === 'reverse') strength = level.reverse;
       if (g.lamp === 'tail') strength = stopTail(level.tail, level.brake, .2, 1);
       if (g.lamp === 'guide') strength = stopTail(level.tail, level.brake, .10, .19);

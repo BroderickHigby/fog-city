@@ -24,7 +24,7 @@ jobs:
   build:
     name: Build and play the public site
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
@@ -49,6 +49,17 @@ jobs:
           trap 'kill "$server"' EXIT
           curl --fail --silent --retry 5 --retry-connrefused http://127.0.0.1:4174/release.json
           node scripts/qa/waterfront/live.mjs http://127.0.0.1:4174/ "$RUNNER_TEMP/artifact-probe" "$GITHUB_SHA"
+      - name: Open the built game as a visitor does (bare address, no test parameters)
+        # (scripts/qa/waterfront/smoke.mjs: fails on the failure dialog, a page error or a missing file;
+        # the probe above opens ?perf=1&view=ferry, a start no visitor gets)
+        env:
+          SMOKE_PLAYERS: '1'
+        run: |
+          python3 -m http.server 4176 --bind 127.0.0.1 --directory "$RUNNER_TEMP/site" > "$RUNNER_TEMP/smoke-server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --fail --silent --retry 5 --retry-connrefused http://127.0.0.1:4176/release.json > /dev/null
+          node scripts/qa/waterfront/smoke.mjs http://127.0.0.1:4176/ "$RUNNER_TEMP/artifact-probe/smoke" chromium
       - if: always()
         uses: actions/upload-artifact@v6
         with:

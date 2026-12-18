@@ -10,6 +10,8 @@ export interface RoadParams {
   /** Wind rush level (grows with the square of speed). */
   windGain?: number;
   squealGain: number;
+  /** Cents on both squeal resonances (a light chirp high, a full slide lower: waterfront/drift-visuals/squeal.mjs). */
+  squealPitch?: number;
 }
 
 const SMOOTH_S = 0.08;
@@ -60,6 +62,7 @@ export class RoadLayers {
   private readonly windFilter: BiquadFilterNode;
   private readonly windGain: GainNode;
   private readonly squealGain: GainNode;
+  private readonly squealBands: BiquadFilterNode[] = [];
   private readonly sources: AudioScheduledSourceNode[];
   /** The shared pink-noise table (the engine's intake reads it too). */
   readonly table: AudioBuffer;
@@ -104,6 +107,7 @@ export class RoadLayers {
       f.frequency.value = hz;
       f.Q.value = q;
       depth.connect(f.detune);
+      this.squealBands.push(f);
       const g = ctx.createGain();
       g.gain.value = level * 3.2;
       slide.connect(f).connect(g).connect(this.squealGain);
@@ -126,6 +130,8 @@ export class RoadLayers {
     this.windGain.gain.setTargetAtTime(wind, t, SMOOTH_S);
     this.windFilter.frequency.setTargetAtTime(600 + 9000 * Math.min(0.15, wind), t, SMOOTH_S);
     this.squealGain.gain.setTargetAtTime(Math.max(0, fin(p.squealGain, 0)), t, 0.04);
+    const cents = Math.max(-1200, Math.min(1200, fin(p.squealPitch, 0)));
+    for (const f of this.squealBands) f.detune.setTargetAtTime(cents, t, 0.12);
   }
 
   stop(): void {

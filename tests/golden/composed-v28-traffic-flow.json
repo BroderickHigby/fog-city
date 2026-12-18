@@ -1,0 +1,110 @@
+{
+  "simVersion": 28,
+  "scenarios": {
+    "city": {
+      "hashes": [
+        "099e50ed",
+        "bb9fd2f6",
+        "c34453b8",
+        "45974cc2",
+        "860e86f0",
+        "5c281c5e"
+      ],
+      "coverage": {
+        "agents:final": 13,
+        "combat:projectile.ended": 38,
+        "combat:weapon.water": 41,
+        "identities:final": 2,
+        "missions:mission.stage": 3
+      }
+    },
+    "service": {
+      "hashes": [
+        "e8937234",
+        "b5a1d531",
+        "9ebc39ef",
+        "9fe858ee",
+        "6a78b033",
+        "7b0608ee",
+        "3d6a7079",
+        "a4abad9f",
+        "53cc6f07"
+      ],
+      "coverage": {
+        "agents:final": 6,
+        "identities:final": 6,
+        "services:service.delivered": 1,
+        "services:service.dispatched": 1,
+        "services:service.retired": 1
+      }
+    },
+    "mission": {
+      "hashes": [
+        "9b7e6501",
+        "d9905f60",
+        "8db568cb",
+        "def2d157",
+        "398b1cdf",
+        "0a855c05"
+      ],
+      "coverage": {
+        "agents:final": 2,
+        "combat:projectile.ended": 44,
+        "combat:weapon.water": 46,
+        "identities:final": 2,
+        "missions:mission.stage": 1
+      }
+    },
+    "city-wave3": {
+      "hashes": [
+        "e19845e8",
+        "f5c9df2a",
+        "970de5a6",
+        "9c37b683",
+        "6b291c5e",
+        "a45767b3"
+      ],
+      "coverage": {
+        "agents:final": 13,
+        "combat:projectile.ended": 38,
+        "combat:weapon.water": 41,
+        "identities:final": 2,
+        "missions:mission.stage": 3
+      }
+    },
+    "city-wave3-rain": {
+      "hashes": [
+        "45289422",
+        "989183ca",
+        "17c6ed17",
+        "509959b4",
+        "a907179f",
+        "49721679"
+      ],
+      "coverage": {
+        "agents:final": 13,
+        "combat:projectile.ended": 38,
+        "combat:weapon.water": 41,
+        "identities:final": 2,
+        "missions:mission.stage": 3,
+        "weather:rain": 900,
+        "weather:wet": 900
+      }
+    },
+    "robotaxi-drive": {
+      "hashes": [
+        "9e55f4b4",
+        "68a6040d",
+        "8a8dca78",
+        "c2828b29",
+        "a41b35f5",
+        "9feb159c"
+      ],
+      "coverage": {
+        "agents:final": 13,
+        "identities:final": 0,
+        "robotaxi:manual-ticks": 240
+      }
+    }
+  }
+}

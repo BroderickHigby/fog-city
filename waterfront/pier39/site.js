@@ -3,6 +3,8 @@ import { Builder, pointInRing, rgb } from '../marina-landmarks/geometry.js';
 import { addEntranceBuildings } from './entrance-buildings.js';
 import { addEntranceSign } from './entrance-sign.js';
 import grounds from './grounds.json' with {type:'json'};
+import trimmedBeds from './beds.json' with {type:'json'};
+import { TRIM_BEDS_TO_LANES, ISLAND_KERB } from './beds.mjs';
 import {createShopDoors,shopFloor} from './shop-entrance.mjs';
 
 const ramp = [[-1470.42,-1427.55],[-1461.47,-1426.04],[-1461.10,-1428.90],[-1470.10,-1430.06]];
@@ -48,9 +50,28 @@ function entrancePaving(group, ground) {
   group.add(mesh);
 }
 
+// The beds trimmed to the road ribbons, with a kerb on each cut (beds.mjs, street repair row 16).
+const plantedBeds=TRIM_BEDS_TO_LANES?trimmedBeds.grass:grounds.grass;
+function islandKerbs(group,ground){
+  if(!TRIM_BEDS_TO_LANES)return;
+  const kit=new Builder(),concrete=rgb('#b9b5ab'),{width,bottom,top}=ISLAND_KERB;
+  for(const [a,b] of trimmedBeds.kerbs){
+    const L=Math.hypot(b[0]-a[0],b[1]-a[1]),tx=(b[0]-a[0])/L,tz=(b[1]-a[1])/L,n=Math.ceil(L/4),heading=Math.atan2(tx,-tz);
+    // The bed lies on the right of a->b (math frame): the kerb's inner face is on the lane edge.
+    for(let i=0;i<n;i++){
+      const s=(i+.5)*L/n,x=a[0]+tx*s+tz*width/2,z=a[1]+tz*s-tx*width/2;
+      kit.box(x,ground(x,z)+bottom,z,L/n+.02,width,top-bottom,heading,concrete);
+    }
+  }
+  if(!trimmedBeds.kerbs.length)return;
+  const mesh=new T.Mesh(kit.geometry(),new T.MeshStandardMaterial({vertexColors:true,roughness:.9}));
+  mesh.name='Pier 39 West Park island kerb';mesh.receiveShadow=true;mesh.castShadow=true;group.add(mesh);
+}
+
 function lawns(group,ground,groundCover){
   const kit=new Builder();
-  for(const ring of grounds.grass)kit.drape(ring,ground,.21,[1,1,1],5);
+  for(const ring of plantedBeds)kit.drape(ring,ground,.21,[1,1,1],5);
+  islandKerbs(group,ground);
   const g=kit.geometry();
   const p=g.attributes.position,uv=[];
   const [left,top,right,bottom]=grounds.crop;
@@ -61,7 +82,7 @@ function lawns(group,ground,groundCover){
     new T.TextureLoader().load(new URL('./west-park.webp',import.meta.url).href, texture=>{
       texture.colorSpace=T.SRGBColorSpace;
       texture.anisotropy=4;mat.map=texture;mat.color.set(0xffffff);mat.needsUpdate=true;
-      grounds.grass.forEach((ring,i)=>groundCover?.addPlantedBed('west-park-'+i,ring,(x,z)=>ground(x,z)+.21,texture.image,grounds.crop,[.02,.052]));
+      plantedBeds.forEach((ring,i)=>groundCover?.addPlantedBed('west-park-'+i,ring,(x,z)=>ground(x,z)+.21,texture.image,grounds.crop,[.02,.052]));
     });
   }
   const mesh=new T.Mesh(g,mat);

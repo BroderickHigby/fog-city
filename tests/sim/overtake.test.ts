@@ -167,6 +167,46 @@ describe("robotaxis go round a stopped vehicle", () => {
     expect(passed).toBe(true);
   }, LONG_RUN_MS);
 
+  it("stalled part-way out behind it (a pass aborted when the road filled), plans again from where it stands (v28); v27 keeps it there", () => {
+    // The Embarcadero, seed 1, t = 213 s (tests/e2e/city-life.spec.ts): robotaxi 341 aborted its pass
+    // 0.43 m out when the queue beside it moved off, eased in until the parked car stopped it, and
+    // stood there with its pass for good: over the v26 rule's 0.3 m, nothing planned again.
+    const world = gridCity();
+    const east = lanePath(world.roads!.edges[world.roads!.edgeIndex.get("h11")!]!, 1, 0);
+    const run = (version: number) => {
+      let s = { ...parkedState(world, 7, { x: 150, z: 160 }), version };
+      const list = agentsOf(s).filter((a) => !(a.kind === "robotaxi" && Math.abs(a.z - 100) < 8 && a.x > 60 && a.x < 240));
+      const template = agentsOf(s).find((a) => a.kind === "robotaxi")!;
+      // 2.5 m behind the parked car, 0.45 m out to the left (towards the oncoming lane), easing back in.
+      const at = east.len / 2 - CAR.halfLength - 2.5 - ROBOTAXI_BODY.halfLength;
+      const off = -0.45;
+      const a: AgentState = { ...placeTaxi(world, template, 9001, "h11", 1, at), z: LANE_Z + off, lat: off, wait: 200,
+        pass: { off, s0: at - 1, s1: at, s2: at, s3: at + 3, commit: at, target: "p:p1" } };
+      s = { ...s, ext: { ...s.ext, agents: { nextId: 9002, list: [...list, a].sort((p, q) => p.id - q.id) } } };
+      let passed = false, jump = 0, stood = 0, last = a;
+      for (let t = 0; t < 1500 && !passed; t++) {
+        s = step(world, s, {});
+        checkBodies(s, ["p1"]);
+        const ta = agentsOf(s).find((x) => x.id === 9001);
+        if (ta) {
+          // Sideways movement while it is not moving along: a snap onto its lane.
+          if (Math.abs(ta.x - last.x) < 0.001) jump = Math.max(jump, Math.abs(ta.z - last.z));
+          if (Math.abs(ta.speed) < 0.05 && ta.pass !== undefined) stood++;
+          last = ta;
+        }
+        passed = ta === undefined || ta.x > PARKED.x + 8 && Math.abs(ta.z - LANE_Z) < 0.2;
+      }
+      return { passed, jump, stood, last };
+    };
+    const now = run(28);
+    expect(now.passed).toBe(true);
+    expect(now.jump).toBeLessThan(0.01);
+    const before = run(27);
+    expect(before.passed).toBe(false);
+    expect(before.stood).toBeGreaterThan(1400);
+    expect(before.last.pass).toMatchObject({ off: -0.45, target: "p:p1" });
+  }, LONG_RUN_MS);
+
   it("someone standing still in its lane (a player on foot): after 3 s it goes round with the walker berth to spare", () => {
     const world = gridCity();
     let s = createInitialState(world, 7, ["p1", "p2"], { x: -20, z: 150, heading: 0 });

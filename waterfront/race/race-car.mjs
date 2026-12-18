@@ -3,7 +3,7 @@
 // drift). Pure: the game (index.js) and the feel harness (feel.mjs) both step it, so they drive the
 // same car. No three.js, no DOM, no clock.
 import { createDrift, stepDrift } from './drift.mjs';
-import { createBoost, stepBoost, gainBoost, firing } from './boost.mjs';
+import { BOOST, createBoost, stepBoost, gainBoost, firing } from './boost.mjs';
 
 export function createRaceCar(units = 0) {
   return { drift: createDrift(), boost: createBoost(units), powerScale: 1 };
@@ -23,13 +23,22 @@ export function wallSinOf(car) {
  */
 export function stepRaceCar(rc, tune, controls, car, dt, extraPower = 1) {
   const d = stepDrift(rc.drift, { held: controls.drift, steer: controls.steer ?? 0, throttle: controls.throttle ?? 0,
-    brake: controls.brake ?? 0, speed: car.speed ?? 0, car, wallSin: wallSinOf(car) }, dt);
-  let boost = gainBoost(rc.boost, d.gain, 'drift');
+    brake: controls.brake ?? 0, speed: car.speed ?? 0, car, wallSin: wallSinOf(car), reward: tune?.driftReward ?? 'kick', stunt: tune?.stunt ?? null }, dt);
+  // (two optional tune fields, waterfront/progress/upgrades.mjs: the meter's size and a share on the
+  // drift's nitro; a tune without them drives exactly as before)
+  let boost = tune?.boostCap && rc.boost.cap !== tune.boostCap ? { ...rc.boost, cap: tune.boostCap } : rc.boost;
+  boost = gainBoost(boost, tune?.driftGainScale ? d.gain * tune.driftGainScale : d.gain, 'drift');
   const b = stepBoost(boost, Boolean(controls.boost), dt);
   boost = b.boost;
   const powerScale = d.powerScale * extraPower;
   const next = { drift: d.drift, boost, powerScale };
   const composed = { ...tune, thrust: b.thrust, kick: d.kick, powerScale, lateralScale: b.lateralScale, drift: d.cmd };
+  // Extra drive only while the pip burns. The sim still scales it by tyre load, honours the
+  // brakes and coasts down through normal drag when the burst ends.
+  if (b.thrust > 0 && tune?.drive != null) {
+    const share = Math.min(1, Math.max(0, car.speed) / BOOST.fullDriveSpeed);
+    composed.drive += (BOOST.punch - tune.drive) * share;
+  }
   return { raceCar: next, tune: composed, events: [...d.events.map((e) => ({ ...e, from: 'drift' })), ...b.events.map((e) => ({ ...e, from: 'boost' }))] };
 }
 

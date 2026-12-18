@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import { ContactShadows } from '../src/render/contact-shadows.ts';
 import { PlayerBodies } from '../src/render/player-body.ts';
 import { CAR, carBox } from '../src/sim/car.ts';
@@ -16,13 +17,36 @@ import { DRIVER_FILE } from './occupants/index.js';
 
 // `vehiclesAt(point)` (optional): every vehicle body near a plan point whatever its height, so a
 // walker standing on a roof or jumping over one still meets it (waterfront/foot-moves).
-export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, supportHeight, vehiclesAt = null) {
+export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, supportHeight, vehiclesAt = null, boardingPose = car => car) {
   let walker = null;
   // Beyond walking: the move (jump phases, a hold, a climb, a tumble), the vehicle stood on, the
   // vehicles near the walker this tick, and their previous poses and motions (for riding).
   let move = idleMove(), mount = null, hold = null, wantJump = false, wantGrab = false, near = [], drawnY = null, lastVault = null;
   const lastPose = new Map(), lastMotion = new Map(), tops = new Map();
-  const contact = new ContactShadows(1);
+  const contact = new ContactShadows(3);
+  // One broad body shadow plus a tight, fading contact beneath each loaded
+  // shoe. Read the final skeleton after the vehicle-to-walker pose handoff.
+  const ankle = new Vector3(), toe = new Vector3();
+  let shoes;
+  function shoeShadows(root, floor) {
+    if (!root) return;
+    shoes ??= ['L','R'].map(side => ({
+      foot: root.getObjectByName('Bip01_' + side + '_Foot'),
+      tip: root.getObjectByName('Bip01_' + side + '_Toe0'),
+    }));
+    for (const {foot, tip} of shoes) {
+      if (!foot || !tip) continue;
+      ankle.setFromMatrixPosition(foot.matrixWorld);
+      toe.setFromMatrixPosition(tip.matrixWorld);
+      const x = (ankle.x + toe.x) / 2, z = (ankle.z + toe.z) / 2;
+      const y = support(x, z, floor) ?? floor;
+      const gap = Math.min(toe.y - .03, ankle.y - .075) - y;
+      if (gap < -.08 || gap >= .13) continue;
+      const weight = 1 - Math.max(0, gap) / .13;
+      const heading = Math.atan2(toe.x - ankle.x, ankle.z - toe.z);
+      contact.add(x, y, z, heading, .24 * weight, .43 * weight);
+    }
+  }
   scene.add(contact.mesh);
   let bodies = null;
   let loading = false;
@@ -37,7 +61,9 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
   function loadBody() {
     if (bodies || loading) return;
     loading = true;
-    PlayerBodies.load(bytes, shadows, DRIVER_FILE, { compactCrowd: true }).then(result => {
+    // Only one local hero. Keep the original face and fabric normal maps and
+    // the matte cutout hair material separate at close camera distances.
+    PlayerBodies.load(bytes, shadows, DRIVER_FILE, { driverGait: true }).then(result => {
       bodies = result;
       // Preserve an airborne stride or fall. On a planted stance query the same floor
       // as the simulation at each shoe instead of assuming the body root is a flat plane.
@@ -213,16 +239,19 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
   // radius r at a world point beside `car`: the ground there is at the car's level, no building
   // or wall is in the way from the car to it, and no vehicle, prop or person overlaps it.
   // `ownCar`: the car's own body counts too. Returns the ground's height, or null when blocked.
-  function freeAt(car, x, z, r, ownCar) {
+  function freeAt(vehicle, x, z, r, ownCar) {
+    const car = boardingPose(vehicle);
     pavement.prepare(car.x, car.z);
     const terrain = surfaceHeight(world, x, z, car.y), deck = supportHeight?.(x, z, car.y);
     const height = deck != null && deck <= car.y + ROOF_STEP_M ? Math.max(terrain, deck) : terrain;
-    if (Math.abs(car.y - height) > FOOT.height * .65) return null;
+    const raised = car.y !== vehicle.y;
+    if (Math.abs(car.y - height) > (raised ? ROOF_STEP_M : FOOT.height * .65)) return null;
     const band = { bottom: height + ROOF_STEP_M, top: height + FOOT.height };
     if (circleBlockedBand(world, x, z, r, band.bottom, band.top)) return null;
     if (segmentBlocked(world, car.x, car.z, x, z, band)) return null;
     if (segmentCrossesWall(world.walls, car.x, car.z, x, z)) return null;
-    const { boxes, circles } = obstacles({ x, z }, car);
+    // Limit the door sweep to the boarding level on a pier, clear of traffic below.
+    const { boxes, circles } = obstacles(raised ? { x, y: height, z } : { x, z }, car);
     if (resolveCircleAll(world, x, z, r, ownCar ? boxes : boxes.slice(1), circles, x, z, band).hit) return null;
     return height;
   }
@@ -324,7 +353,12 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
     /** Walking begins at `foot` (a walker's state): the end of the driver's door sequence. */
     begin(foot) { walker = { ...foot }; move = idleMove(); mount = null; hold = null; drawnY = null; loadBody(); },
     get visible() { return Boolean(walker && bodies); },
-    canEnter(car) { return walker && !hold && move.phase !== 'climb' && move.phase !== 'vault' && move.phase !== 'tumble' && canEnterCar(world, car, walker.x, walker.z, walker.y); },
+    canEnter(car) {
+      if (!walker || hold || move.phase === 'climb' || move.phase === 'vault' || move.phase === 'tumble') return false;
+      const pose = boardingPose(car);
+      if (pose.y !== car.y && walker.y < pose.y - ROOF_STEP_M) return false;
+      return canEnterCar(world, pose, walker.x, walker.z, walker.y);
+    },
     /** The walker stands on a vehicle or holds on to one (traffic leaves it out of its pedestrians). */
     /** In the air, holding on, climbing or tumbling: F (get in, take, board) waits until the walker stands. */
     get busy() { return Boolean(walker) && ['crouch', 'air', 'hold', 'climb', 'vault', 'tumble'].includes(move.phase); },
@@ -340,9 +374,12 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
     },
     leave(car) {
       if (!car.grounded || Math.hypot(car.speed, car.lateral) > 0.4) return false;
-      const { boxes, circles } = obstacles(car, car);
+      const pose = boardingPose(car);
+      const { boxes, circles } = obstacles(pose, pose);
       pavement.prepare(car.x,car.z);
-      walker = exitSpot(world, car, boxes, circles, null, supportHeight);
+      // A door beside a drop must not put the player on the street under the pier.
+      const avoid = pose.y === car.y ? null : (x, z) => groundAt(x, z, pose.y) < pose.y - ROOF_STEP_M;
+      walker = exitSpot(world, pose, boxes, circles, avoid, supportHeight);
       if (walker) loadBody();
       return Boolean(walker);
     },
@@ -353,14 +390,15 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
     grab() { if (walker) wantGrab = true; },
     step(input, car, pace) {
       pavement.prepare(walker.x,walker.z);
-      near = vehiclesNear(walker.x, walker.z, car);
+      near = vehiclesNear(walker.x, walker.z, car && boardingPose(car));
       try { stepMove(input, car, pace); } finally { remember(near); }
     },
-    draw(dt) {
+    draw(dt, hideBody = false) {
       if (!bodies) return;
       bodies.begin();
       contact.begin();
-      if (walker) {
+      if (hideBody) drawnY = null; // Returning to chase must start at the current floor.
+      else if (walker) {
         const { x, z, heading, speed } = walker;
         // A step up onto a bumper or a curb is drawn over a moment (the knee lifts), never a pop.
         const y = drawnY === null || walker.y < drawnY || move.phase !== 'ground' ? walker.y : drawnY + (walker.y - drawnY) * (1 - Math.exp(-dt / 0.06));
@@ -368,8 +406,12 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
         const pose = poseFor(move, walker);
         bodies.add('taxi-driver', x, y, z, heading, speed, dt, undefined, null, null, pose);
         // Optional: a body set without rootOf (a test stub) skips the pose handoff.
-        handoff.walker(DRIVER_ID, bodies.rootOf?.('taxi-driver'), dt);
-        if(walker.grounded)contact.add(x,y,z,heading,.65,.47);
+        const root = bodies.rootOf?.('taxi-driver');
+        handoff.walker(DRIVER_ID, root, dt);
+        if (walker.grounded) {
+          contact.add(x,y,z,heading,.65,.47);
+          shoeShadows(root, walker.y);
+        }
         else if(move.phase==='air'||move.phase==='tumble'){const g=groundAt(x,z,walker.y);if(walker.y-g<2.5)contact.add(x,g,z,heading,.65*(1-(walker.y-g)/3),.47*(1-(walker.y-g)/3));}
       }
       bodies.end();

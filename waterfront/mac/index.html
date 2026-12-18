@@ -1,26 +1,34 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#172326">
-  <title>Fog City for Mac</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101e2a">
+  <title>Download Fog City for Mac</title>
+  <link rel="icon" href="./bridge.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./mac.css">
-  <script type="module" src="./download.js"></script>
 </head>
 <body>
   <main>
+    <img src="./bridge.svg" alt="" width="112" height="112">
     <h1>Fog City<span>.</span></h1>
-    <h2>Play on Mac</h2>
-    <section id="mac-release" hidden>
-      <a class="button" id="mac-download" href="https://github.com/BroderickHigby/fog-city/releases/download/macos-desktop/Fog-City-macOS.zip">Download for macOS</a>
-      <p>Requires macOS 15 or later. Unzip Fog City, move it to Applications, then open it.</p>
+    <p class="lead">Drive San Francisco offline.</p>
+    <section id="mac-release" aria-label="Mac installer">
+      <a class="button" id="mac-download" href="https://github.com/BroderickHigby/fog-city/releases/download/macos-desktop/Fog-City-macOS.dmg">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+        Download for Mac
+      </a>
+      <p class="spec">macOS 15+ · Apple silicon &amp; Intel · 458 MB</p>
+      <ol>
+        <li>Open <strong>Fog-City-macOS.dmg</strong>.</li>
+        <li>Drag <strong>Fog City</strong> into <strong>Applications</strong>.</li>
+        <li>Open <strong>Fog City</strong> from Applications.</li>
+      </ol>
     </section>
-    <p>The browser edition streams San Francisco as you drive. Play with your keyboard or controller.</p>
-    <a class="button" href="../">Open the game</a>
-    <h3>Add it to your Dock</h3>
-    <p>On macOS Sonoma 14 or later, open the game in Safari and choose <strong>File → Add to Dock</strong>. Launch Fog City from the Dock to play in its own window.</p>
-    <p><a href="./Fog-City.webloc" download="Fog City.webloc">Download a Mac shortcut</a> to open the game in your browser with a double-click.</p>
+    <nav><a href="../">Play online</a><a href="https://testflight.apple.com/join/pCXxp6q6">TestFlight beta</a><a href="../support/">Support</a><a href="../privacy/">Privacy</a></nav>
+    <details><summary>Browser shortcuts</summary>
+      <p>In Safari on macOS 14 or later, choose <strong>File → Add to Dock</strong>. Or <a href="./Fog-City.webloc" download="Fog City.webloc">save a web shortcut</a>.</p>
+    </details>
   </main>
 </body>
 </html>

@@ -333,59 +333,68 @@ def golden_gate() -> None:
     # The south anchorage housing lies shoreward of the arch at S2. The
     # crossing over the fort itself stays open between two narrow pylons.
     for y0, y1 in ((GG_ANCH_S[0] - 55, GG_ANCH_S[0] - 3), (GG_ANCH_N[0] + 3, GG_ANCH_N[1])):
-        LK.portal_block(an, s, -half - 3, y0, half + 3, y1, -6, gg_deck_z(y0, s) - 1.2, concrete)
-        # The concrete housing has deep vertical reveals below its coping.
-        # Add the outer ribs only, clear of the mapped road opening.
+        top = gg_deck_z(y0, s) - 1.2
+        LK.portal_block(an, s, -half - 3, y0, half + 3, y1, -6, top - 6.0, concrete)
+        # Art Deco housing (HAER CA-31 photographs): a battered plinth, deep vertical reveals
+        # between pilasters on every face, a stepped coping, and stepped corner piers that
+        # rise above the coping.
+        x0, x1 = -half - 3, half + 3
+        an.box(x0, y0 + 1.2, top - 6.0, x1, y1 - 1.2, top - 4.6, concrete, skip=("-z",))
+        an.box(x0 - 0.8, y0 + 0.4, top - 4.6, x1 + 0.8, y1 - 0.4, top - 3.2, concrete, skip=("-z",))
+        an.box(x0 + 1.0, y0 + 2.0, top - 3.2, x1 - 1.0, y1 - 2.0, top, concrete, skip=("-z",))
         for side in (-1, 1):
             face = side * (half + 3)
-            for station in range(5):
-                t = LK.lerp(y0 + 2, y1 - 2, station / 4)
-                an.box(
-                    face - 0.57,
-                    t - 0.77,
-                    7,
-                    face + 0.57,
-                    t + 0.77,
-                    gg_deck_z(t, s) - 2.3,
-                    concrete,
-                    skip=("-z", "-x" if side > 0 else "+x"),
-                )
+            n = 13
+            for station in range(n):
+                t = LK.lerp(y0 + 2.5, y1 - 2.5, station / (n - 1))
+                lo = max(LK.profile_ground(s, t)[0] - 1.0, 4.0)
+                if not LK.clear_of_roads(s, face - 1.0, t - 1.0, face + 1.0, t + 1.0, 1.0):
+                    lo = max(lo, LK.profile_ground(s, t)[0] + LK.HEADROOM_M)
+                an.box(face - 0.6, t - 0.85, lo, face + 0.6, t + 0.85, top - 6.2, concrete,
+                       skip=("-z", "-x" if side > 0 else "+x"))
+        for t_face, sign in ((y0, -1), (y1, 1)):
+            g = LK.profile_ground(s, t_face)[0]
+            for k in range(9):
+                x = LK.lerp(x0 + 2.0, x1 - 2.0, k / 8)
+                lo = max(g - 1.0, 4.0)
+                if not LK.clear_of_roads(s, x - 1.0, t_face - 1.0, x + 1.0, t_face + 1.0, 1.0):
+                    continue
+                an.box(x - 0.85, t_face + sign * 0.6 - 0.6, lo, x + 0.85, t_face + sign * 0.6 + 0.6, top - 6.2, concrete,
+                       skip=("-z", "+y" if sign < 0 else "-y"))
+        for cx in (x0 + 2.5, x1 - 2.5):
+            for cy in (y0 + 2.5, y1 - 2.5):
+                for w, z_a, z_b in ((5.6, top - 6.0, top + 1.8), (4.2, top + 1.8, top + 3.6), (2.6, top + 3.6, top + 5.0)):
+                    an.box(cx - w / 2, cy - w / 2, z_a, cx + w / 2, cy + w / 2, z_b, concrete, skip=("-z",))
     for t in (GG_ARCH[0], GG_ARCH[1], GG_ANCH_N[0], GG_ANCH_N[1]):
         g = LK.profile_ground(s, t)[0]
+        deck = gg_deck_z(t, s)
         for side in (-1, 1):
-            x = side * (half + 1.5)
+            # The Art Deco pylons stand outboard of the arch ribs and the cable plane, wide along
+            # the bridge, and step in three times to a crown some 12 m above the roadway.
+            x = side * (half + 6.5)
             for width, depth, z0, z1 in (
-                (5.5, 7.5, g - 3, GG_SADDLE * 0.32),
-                (4.5, 6.5, GG_SADDLE * 0.32, 78.5),
-                (3.4, 5.4, 78.5, 81.6),
-                (1.75, 4, 81.6, 83.1),
+                (8.6, 12.0, g - 3, deck - 14.0),
+                (7.6, 10.8, deck - 14.0, deck + 3.0),
+                (6.4, 9.2, deck + 3.0, deck + 7.5),
+                (5.0, 7.4, deck + 7.5, deck + 10.5),
+                (3.2, 5.2, deck + 10.5, deck + 12.5),
             ):
                 if z0 < z1:
-                    an.box(
-                        x - width / 2,
-                        t - depth / 2,
-                        z0,
-                        x + width / 2,
-                        t + depth / 2,
-                        z1,
-                        concrete,
-                        skip=("-z",),
-                    )
-            # Narrow, projecting pilasters flank a recessed panel on the
-            # outboard faces of each Art Deco pylon.
-            outside = x + side * 2.24
-            for offset in (-1.78, 1.78):
-                an.box(
-                    outside - 0.25,
-                    t + offset - 0.37,
-                    43,
-                    outside + 0.25,
-                    t + offset + 0.37,
-                    79.1,
-                    concrete,
-                    skip=("-x" if side > 0 else "+x",),
-                )
-        an.box(-half - 2, t - 3, gg_deck_z(t, s) - 4, half + 2, t + 3, gg_deck_z(t, s) - 1, concrete)
+                    an.box(x - width / 2, t - depth / 2, z0, x + width / 2, t + depth / 2, z1, concrete, skip=("-z",))
+            # Projecting pilasters flank deep recessed panels on the outboard face and on both
+            # faces along the bridge.
+            outside = x + side * 3.8
+            for offset in (-4.0, -1.35, 1.35, 4.0):
+                an.box(outside - 0.3, t + offset - 0.45, g + 2.0, outside + 0.3, t + offset + 0.45, deck + 2.6, concrete,
+                       skip=("-x" if side > 0 else "+x",))
+            for end in (-1, 1):
+                face = t + end * 5.4
+                for offset in (-2.6, 0.0, 2.6):
+                    an.box(x + offset - 0.4, face - 0.3, g + 2.0, x + offset + 0.4, face + 0.3, deck + 2.6, concrete,
+                           skip=("-y" if end > 0 else "+y",))
+            # a heavy band where the pylon meets the deck
+            an.box(x - 4.3, t - 6.0, deck - 3.0, x + 4.3, t + 6.0, deck - 1.4, concrete, skip=())
+        an.box(-half - 2, t - 3, deck - 4, half + 2, t + 3, deck - 1, concrete)
     an.build("anchorages", parent=root, sharp_angle=30)
 
     # ---- roadway standards with downward-facing light fixtures
@@ -414,8 +423,44 @@ def golden_gate() -> None:
     ob = li.build("lights", parent=root)
     ob["nightLight"] = True
 
+    # ---- far tier (waterfront/golden-gate-set swaps it in past FAR_M): the same silhouette
+    # in a few thousand triangles. The ropes and cables stay as bridge-detail.js screen lines.
+    fr = fc.MeshBuilder()
+    for y0 in (0.0, GG_MAIN):
+        for side in (-1, 1):
+            for z0, z1, w0, w1 in ((0.0, 73.0, 10.0, 9.4), (73.0, 160.0, 9.4, 8.0), (160.0, GG_TOWER_H, 8.0, 6.4)):
+                c0, c1 = side * (17.5 - 2.8 * z0 / 212), side * (17.5 - 2.8 * z1 / 212)
+                LK.strut(fr, (c0, y0, z0), (c1, y0, z1), (w0 + w1) / 2 * 0.95, orange, d=(w0 + w1) / 2 * 1.5)
+        for z in (73.0, 116.0, 160.0, 199.0, 222.0):
+            LK.strut(fr, (-15.0, y0, z), (15.0, y0, z), 3.0, orange, d=6.0)
+        fr.box(-24, y0 - 14, -6, 24, y0 + 14, 12, concrete, skip=("-z",))
+    count = 36
+    tf = [LK.lerp(GG_APPROACH_END, GG_ANCH_N[1] + 65, k / count) for k in range(count + 1)]
+    for a, b in zip(tf, tf[1:]):
+        ha, hb = gg_deck_z(a, s), gg_deck_z(b, s)
+        for side in (-1, 1):
+            LK.strut(fr, (side * (half - 0.4), a, ha - GG_TRUSS / 2), (side * (half - 0.4), b, hb - GG_TRUSS / 2), 0.8, orange, d=GG_TRUSS)
+    fr.loft([[(-half, t, gg_deck_z(t, s)), (half, t, gg_deck_z(t, s))] for t in tf], road, closed=False, smooth=False)
+    fr.loft([[(half, t, gg_deck_z(t, s) - GG_TRUSS), (-half, t, gg_deck_z(t, s) - GG_TRUSS)] for t in tf], steel_dark, closed=False, smooth=False)
+    for side in (-1, 1):
+        x = side * GG_ARCH_X
+        for (ta, za), (tb, zb) in zip(pts[::2], pts[2::2]):
+            LK.strut(fr, (x, ta, za - 1.5), (x, tb, zb - 1.5), 1.2, orange, d=4.0)
+    for t in (GG_ARCH[0], GG_ARCH[1], GG_ANCH_N[0], GG_ANCH_N[1]):
+        g = LK.profile_ground(s, t)[0]
+        for side in (-1, 1):
+            fr.box(side * (half + 6.5) - 4, t - 5.6, g - 3, side * (half + 6.5) + 4, t + 5.6, gg_deck_z(t, s) + 10.0, concrete, skip=("-z",))
+    for y0, y1 in ((GG_ANCH_S[0] - 55, GG_ANCH_S[0] - 3), (GG_ANCH_N[0] + 3, GG_ANCH_N[1])):
+        fr.box(-half - 3, y0, max(LK.profile_ground(s, (y0 + y1) / 2)[0] - 2, -6), half + 3, y1, gg_deck_z(y0, s) - 1.2, concrete, skip=("-z",))
+    for st in stations[::3]:
+        g = LK.profile_ground(s, st)[0]
+        for side in (-1, 1):
+            LK.strut(fr, (side * (half - 3.0), st, g), (side * (half - 3.0), st, gg_deck_z(st, s) - GG_TRUSS), 2.2, orange)
+    fob = fr.build("far_bridge", parent=root, sharp_angle=30)
+    root["farTierM"] = 3200.0
+
     with tempfile.TemporaryDirectory() as tmp:
-        raw = fc.export_glb("golden-gate-span.glb", 30_000, out_dir=tmp)
+        raw = fc.export_glb("golden-gate-span.glb", 40_000, out_dir=tmp)
         output = ROOT / "public/models/golden-gate-span.glb"
         subprocess.run(
             ["node", str(ROOT / "assets/blender/tools/pack-glb.mjs"), raw, str(output)], check=True

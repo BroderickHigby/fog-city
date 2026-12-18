@@ -124,7 +124,7 @@ export function solvePose(dims, pose = {}) {
   const [knR, anR] = foot(1, hipR, pose.footR, pose.kneeR);
   // Feet point along their own turn (or the pelvis), tipping down with pose.pointL/R (0..1).
   const toe = (side, an, yaw, point) => {
-    const pelvisYaw = Math.atan2(-Rp[2], -Rp[8]);
+    const pelvisYaw = pose.pTurn ?? 0;
     const a = (yaw ?? 0) + pelvisYaw + side * 0.12;
     const drop = clamp(point ?? 0, 0, 1) * 1.1, reach = d.footLen * Math.cos(drop);
     return add(an, [Math.sin(a) * reach, -d.ankleY * 0.7 - d.footLen * Math.sin(drop) * 0.9, -Math.cos(a) * reach]);

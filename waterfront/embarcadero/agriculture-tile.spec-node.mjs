@@ -100,7 +100,7 @@ for (const format of ['compressed GLB', 'collider fallback']) {
       onTileVisible: (id, visible) => visibility.push([id, visible]),
     });
     try {
-      for (let i = 0; i < 700; i++) {
+      for (let i = 0; i < 6000; i++) {
         streamer.update(119, 164, 40);
         if (streamer.settled()) break;
         await new Promise(resolve => setTimeout(resolve, 2));

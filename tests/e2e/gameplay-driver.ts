@@ -3,12 +3,14 @@
 import {
   Action, DT, carBox, circleInBoxes, clamp, datan2, dodgeExtOf, segmentBlocked, segmentCrossesWall, circleBlocked, groundHeight,
   AGENT_SPEC, ROBOTAXI_BODY, createGameSystems, createFollowerState, stepVehicleFollower, step, wrapAngle,
-  type Box, type InputFrame, type SimInput, type SimState, type SimSystem, type World,
+  type Box, type InputFrame, type SimEvent, type SimInput, type SimState, type SimSystem, type World,
 } from "../../src/sim/index.ts";
 
 export interface Point { x: number; z: number }
 export class GameplayDriver {
   readonly frames: InputFrame[] = [];
+  /** Every event given to input(), in tick order: feed them with the frames (stepFrames(frames, events)). */
+  readonly events: SimEvent[] = [];
   readonly systems: readonly SimSystem[];
   readonly world: World;
   readonly playerId: string;
@@ -26,11 +28,13 @@ export class GameplayDriver {
     const player = this.state.players[this.playerId]!;
     return player.mode === "foot" ? player.foot! : player.car;
   }
-  input(input: SimInput): void {
+  /** One tick of input; `events` (the game UI's commands, stamped with this tick) are recorded for the replay. */
+  input(input: SimInput, events: readonly SimEvent[] = []): void {
     const frame = { [this.playerId]: input };
     this.frames.push(frame);
+    this.events.push(...events);
     this.previousState = this.state;
-    this.state = step(this.world, this.state, frame, [], this.systems);
+    this.state = step(this.world, this.state, frame, events, this.systems);
     const clearance = dodgeExtOf(this.state);
     if (clearance.contacts !== 0 || clearance.failures !== 0) {
       throw new Error(`Unsafe physical step at tick ${this.state.tick}: ${JSON.stringify(clearance)}`);
@@ -89,7 +93,11 @@ export class GameplayDriver {
         hw: actor.radius ?? AGENT_SPEC[actor.kind].radius,
       })),
     ]);
-    let route = plan();
+    // Traffic moves and geometry does not: boxed in by a queue, stand still as a person would
+    // and plan again; with no route through the empty street either, fail at once.
+    const planOrWait = () => routeOrWait(plan,
+      () => walkingRoute(this.world, this.body, target, stopDistance, []), () => this.hold(60));
+    let route = planOrWait();
     let waypoint = 0;
     let replans = 0;
     let checkpoint = { x: this.body.x, z: this.body.z };
@@ -105,7 +113,7 @@ export class GameplayDriver {
       if ((i + 1) % 120 === 0) {
         if (Math.hypot(this.body.x - checkpoint.x, this.body.z - checkpoint.z) < .5) {
           if (replans >= 4) throw new Error(`Walking made no progress after four consecutive replans at ${JSON.stringify(this.body)} toward ${JSON.stringify(target)}`);
-          route = plan();
+          route = planOrWait();
           waypoint = 0;
           replans++;
         } else {
@@ -117,6 +125,23 @@ export class GameplayDriver {
       }
     }
     throw new Error(`Walking timed out at ${JSON.stringify(this.body)} toward ${JSON.stringify(target)}`);
+  }
+}
+
+/**
+ * A walking plan that waits for traffic. `plan` routes round the traffic observed now; when it
+ * finds nothing, `open` (the same search with no traffic) says whether the street itself is
+ * passable. If it is, `wait` lets the sim run and the plan is tried again, at most `tries` times.
+ * `open` throwing means committed geometry is the obstacle, which no wait clears.
+ */
+export function routeOrWait(plan: () => Point[], open: () => Point[], wait: () => void, tries = 20): Point[] {
+  for (let attempt = 0; ; attempt++) {
+    try { return plan(); }
+    catch (error) {
+      open();
+      if (attempt >= tries) throw new Error(`Traffic kept every route closed through ${tries} waits: ${(error as Error).message}`);
+      wait();
+    }
   }
 }
 

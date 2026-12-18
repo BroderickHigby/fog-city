@@ -132,7 +132,7 @@ final class MarinaController: UIViewController {
       let area = try await Entity(contentsOf: url("Marina", "usdz"))
       let cab = try await Entity(contentsOf: url("Cab", "usdz"))
       let bridge = try await Entity(contentsOf: url("GoldenGate", "usdz"))
-      if let skyImage = UIImage(contentsOfFile: try url("MarinaSky", "jpg").path)?.cgImage {
+      if let skyImage = UIImage(contentsOfFile: try url("MarinaSky", "png").path)?.cgImage {
         let sky = try await EnvironmentResource(
           equirectangular: skyImage, withName: "Marina clear sky")
         render.environment.background = .skybox(sky)
@@ -205,6 +205,19 @@ final class MarinaController: UIViewController {
     config.cornerStyle = .capsule
     restart.configuration = config
     restart.accessibilityLabel = "Restart cab"
+    #if DEBUG && !targetEnvironment(macCatalyst)
+      // XCUI reports device orientation only. Read the game window's live
+      // orientation through an existing accessible control during this test.
+      if ProcessInfo.processInfo.arguments.contains("-test-scene-orientation") {
+        restart.accessibilityValueBlock = { [weak self] in
+          switch self?.view.window?.windowScene?.effectiveGeometry.interfaceOrientation {
+          case .landscapeLeft: return "landscape-left"
+          case .landscapeRight: return "landscape-right"
+          default: return nil
+          }
+        }
+      }
+    #endif
     restart.addTarget(self, action: #selector(restartCab), for: .touchUpInside)
     let controls: [UIView] = [place, trip, speed, left, right, restart, loading]
     for v in controls {

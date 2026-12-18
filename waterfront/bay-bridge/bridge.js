@@ -2,6 +2,7 @@
 // follow the imported west span's own heading, increasing toward Yerba Buena Island.
 import * as T from 'three';
 import { buildBayApproach } from './approach-render.js';
+import { TOWER_STATIONS, ANCHORAGE_STATION, drawTower, drawTowerFar, drawAnchorage } from './towers.js';
 import { Builder } from '../south-waterfront/models.js';
 import { toLocal } from '../../src/geo/project.ts';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
@@ -10,12 +11,43 @@ const origin = toLocal(37.8032496, -122.3723977);
 const bearing = (40.38 * Math.PI) / 180;
 const sn = Math.sin(bearing),
   cs = Math.cos(bearing);
+
+/**
+ * Switches for the west span's look (bay-bridge-2). Defaults follow the photographs: the 1936 steel is a
+ * weathered mid-dark Caltrans grey, the main cables carry white necklace lamps at night, and the stiffening
+ * truss swaps to a plain band beyond farTier metres. darkPaint: false restores the earlier light steel.
+ */
+export const BAY_BRIDGE_LOOK = Object.freeze({
+  darkPaint: true,
+  necklace: true,
+  necklaceSpacing: 15.24, // 50 ft between lamps along each main cable
+  farTier: 1700,
+  // The imported GLB's flat white bars on each tower (material light_tower_outline). The photographs show none.
+  towerOutline: false,
+  // Beyond this distance from the east tower the east crossing swaps to a roadbed ribbon and a tower box.
+  eastFarTier: 2500,
+  // The four suspension towers are drawn here (towers.js: stepped legs, X bracing, portal strut, pier and
+  // fender) in place of the imported posts. false keeps the imported towers.
+  towers: true,
+  // Beyond this distance from a tower it swaps to plain legs and flat X members.
+  towerFarTier: 2200,
+  // The Bay Lights only on the suspenders (the main cables keep the necklace lamps): splitMainCables.
+  hangerLights: true,
+  // The steel's sky reflection (environment) at this share: a weathered paint, not a sheen. At grazing angles under
+  // a sunrise sky the full reflection turned the deck and cables white (ferry-bridge-look).
+  steelEnv: 0.35,
+  // The share of the trailer's low marine layer the bridge takes (tameSteelSheen).
+  lowFogShare: 0.4,
+});
+const dark = BAY_BRIDGE_LOOK.darkPaint;
+// Linear albedo. Mid grey in sun, near black in the shade under the deck, as in the Embarcadero photographs.
+export const WEST_SPAN_GREY = dark ? [0.19, 0.205, 0.217] : [0.45, 0.48, 0.5];
 const concrete = [0.45, 0.44, 0.4],
-  steel = [0.31, 0.34, 0.36],
+  steel = dark ? WEST_SPAN_GREY : [0.31, 0.34, 0.36],
   white = [0.72, 0.75, 0.74];
 const pavement = [0.095, 0.1, 0.105],
   lower = [0.18, 0.2, 0.21],
-  cable = [0.53, 0.55, 0.55];
+  cable = dark ? [0.235, 0.25, 0.262] : [0.53, 0.55, 0.55];
 export const westPoint = (station, y, side = 0) => [
   origin.x + sn * station + cs * side,
   y,
@@ -304,7 +336,10 @@ function eastCrossing(b) {
     hangingCable(b, P(-180, 57.8, outer), saddle, 11, (u, p) => P(-180 + 180 * u, 58, outer), 12, 1.3, white);
     hangingCable(b, saddle, P(385, 55.7, outer), 28, (u) => P(385 * u, 58 - 2 * u, outer), 12, 1.3, white);
   }
-  // Bay Bridge Trail shoreline and low fill at the Oakland landing, outside the shipped SF tiles.
+  oaklandShore(b);
+}
+// Bay Bridge Trail shoreline and low fill at the Oakland landing, outside the shipped SF tiles.
+function oaklandShore(b) {
   const shore = [
     [5508, -2822],
     [5610, -2850],
@@ -332,37 +367,279 @@ function eastCrossing(b) {
     b.quad([a[0], 2.2, a[1]], [c[0], 2.2, c[1]], [c[0], -0.8, c[1]], [a[0], -0.8, a[1]], concrete);
   }
 }
+/**
+ * The far tier of the east crossing: one closed roadbed ribbon on the coarse eastLine points (the two
+ * decks fanning out to the pair of box girders read as one widening band from far off), one box for the
+ * self-anchored tower, and the Oakland landing fill. About 200 triangles.
+ */
+function eastCrossingFar(b) {
+  const fs = pathFrames(eastLine);
+  let distance = 0;
+  const half = fs.map((f, i) => {
+    if (i) distance += Math.hypot(f.p[0] - fs[i - 1].p[0], f.p[2] - fs[i - 1].p[2]);
+    return 10 + 21.6 * Math.min(1, distance / 410);
+  });
+  for (let i = 1; i < fs.length; i++) {
+    const f = fs[i - 1],
+      g = fs[i],
+      ha = half[i - 1],
+      hb = half[i];
+    b.quad(at(f, -ha), at(f, ha), at(g, hb), at(g, -hb), pavement);
+    b.quad(at(g, -hb, -3.4), at(g, hb, -3.4), at(f, ha, -3.4), at(f, -ha, -3.4), concrete);
+    b.quad(at(f, -ha, -3.4), at(g, -hb, -3.4), at(g, -hb, 0.85), at(f, -ha, 0.85), white);
+    b.quad(at(g, hb, -3.4), at(f, ha, -3.4), at(f, ha, 0.85), at(g, hb, 0.85), white);
+  }
+  const heading = Math.atan2(0.832, 0.555);
+  b.box(EAST_TOWER[0], -2, EAST_TOWER[2], 10, 162, 10, heading, white);
+  oaklandShore(b);
+}
+/** The east crossing as a THREE.LOD at EAST_TOWER: full detail near, eastCrossingFar beyond eastFarTier. */
+function eastCrossingLod(model, material) {
+  const inv = model.matrix.clone().invert();
+  const centre = new T.Vector3(EAST_TOWER[0], 60, EAST_TOWER[2]).applyMatrix4(inv);
+  const lod = new T.LOD();
+  lod.name = 'Bay Bridge east crossing';
+  lod.position.copy(centre);
+  const tiers = { near: 0, far: 0 };
+  for (const [draw, distance, key] of [
+    [eastCrossing, 0, 'near'],
+    [eastCrossingFar, BAY_BRIDGE_LOOK.eastFarTier, 'far'],
+  ]) {
+    const b = new Builder();
+    draw(b);
+    tiers[key] = b.triangles;
+    const mesh = new T.Mesh(b.geometry().applyMatrix4(inv).translate(-centre.x, -centre.y, -centre.z), material);
+    mesh.name = lod.name + ' ' + key;
+    lod.addLevel(mesh, distance, distance ? 0.1 : 0);
+  }
+  model.add(lod);
+  return tiers;
+}
 
-const trussSteel = [0.45, 0.48, 0.5],
-  trussShade = [0.41, 0.44, 0.46],
-  soffit = [0.34, 0.355, 0.36];
+const trussSteel = dark ? WEST_SPAN_GREY : [0.45, 0.48, 0.5],
+  trussShade = dark ? [0.15, 0.162, 0.172] : [0.41, 0.44, 0.46],
+  soffit = dark ? [0.085, 0.092, 0.098] : [0.34, 0.355, 0.36];
 /**
  * Stiffening truss and floor system of the suspended spans, under the imported double deck (which
  * draws its underside as one flat dark slab). bottomAt(t) is the deck's own underside at station t.
  * Each 10 m panel: the lower deck soffit, a floor beam, five stringers, X lateral bracing in the
  * bottom plane, and on each side bottom and top chords, a post and a diagonal (Warren with posts).
+ * Inside the box: the lower deck's edge girders and the upper deck's floor beams, stringers and
+ * underside, so the photographs' dark double deck shows through the truss instead of open sky.
  */
-function stiffeningTruss(b, bottomAt, t0, t1) {
-  const n = Math.round((t1 - t0) / 10.2),
+function trussPanels(b, bottomAt, t0, t1) {
+  const n = Math.max(1, Math.round((t1 - t0) / 10.2)),
+    step = (t1 - t0) / n;
+  const P = (t, dy, side) => westPoint(t, bottomAt(t) + dy, side);
+  for (let i = 0; i < n; i++) {
+    const ta = t0 + i * step,
+      tb = ta + step,
+      panel = Math.round((ta - -2203) / 10.2);
+    b.quad(P(ta, -0.02, -10.4), P(ta, -0.02, 10.4), P(tb, -0.02, 10.4), P(tb, -0.02, -10.4), soffit);
+    b.beam(P(ta, -1.4, -10.6), P(ta, -1.4, 10.6), 0.62, 1.38, trussShade);
+    for (const s of [-6.8, -3.4, 0, 3.4, 6.8]) b.beam(P(ta, -0.6, s), P(tb, -0.6, s), 0.34, 0.58, trussShade);
+    b.beam(P(ta, -1.35, -10.1), P(tb, -1.35, 10.1), 0.32, 0.32, trussSteel);
+    b.beam(P(ta, -1.35, 10.1), P(tb, -1.35, -10.1), 0.32, 0.32, trussSteel);
+    // Upper deck: its underside, a floor beam at the panel point and four stringers.
+    b.quad(P(tb, 9.3, -10.3), P(tb, 9.3, 10.3), P(ta, 9.3, 10.3), P(ta, 9.3, -10.3), soffit);
+    b.beam(P(ta, 7.7, -10.6), P(ta, 7.7, 10.6), 0.62, 1.6, trussShade);
+    for (const s of [-6, -2, 2, 6]) b.beam(P(ta, 8.6, s), P(tb, 8.6, s), 0.36, 0.7, soffit);
+    for (const side of [-10.85, 10.85]) {
+      b.beam(P(ta, -1.7, side), P(tb, -1.7, side), 1.05, 1.75, trussSteel);
+      b.beam(P(ta, 9.5, side), P(tb, 9.5, side), 1.0, 1.6, trussSteel);
+      // The lower deck's edge girder, seen through the truss.
+      b.beam(P(ta, 0.0, side * 0.93), P(tb, 0.0, side * 0.93), 0.4, 1.3, trussShade);
+      const [a, c] = panel % 2 ? [P(ta, -0.2, side), P(tb, 9.6, side)] : [P(ta, 9.6, side), P(tb, -0.2, side)];
+      b.beam(a, c, 0.78, 0.95, trussSteel);
+      const post = P(ta, -1.7, side);
+      b.column(post[0], post[2], post[1], post[1] + 12.8, 0.5, 0.5, 4, trussShade, false);
+    }
+  }
+}
+/** The far tier of the same truss: a closed dark band, about 6 triangles every 38 m. */
+function trussBand(b, bottomAt, t0, t1) {
+  const n = Math.max(1, Math.round((t1 - t0) / 38)),
     step = (t1 - t0) / n;
   const P = (t, dy, side) => westPoint(t, bottomAt(t) + dy, side);
   for (let i = 0; i < n; i++) {
     const ta = t0 + i * step,
       tb = ta + step;
-    b.quad(P(ta, -0.02, -10.4), P(ta, -0.02, 10.4), P(tb, -0.02, 10.4), P(tb, -0.02, -10.4), soffit);
-    b.beam(P(ta, -1.05, -10.6), P(ta, -1.05, 10.6), 0.55, 1.03, trussShade);
-    for (const s of [-6.8, -3.4, 0, 3.4, 6.8]) b.beam(P(ta, -0.6, s), P(tb, -0.6, s), 0.34, 0.58, trussShade);
-    b.beam(P(ta, -1.35, -10.1), P(tb, -1.35, 10.1), 0.3, 0.3, trussSteel);
-    b.beam(P(ta, -1.35, 10.1), P(tb, -1.35, -10.1), 0.3, 0.3, trussSteel);
-    for (const side of [-10.85, 10.85]) {
-      b.beam(P(ta, -1.5, side), P(tb, -1.5, side), 0.95, 1.4, trussSteel);
-      b.beam(P(ta, 10.0, side), P(tb, 10.0, side), 0.85, 1.05, trussSteel);
-      const [a, c] = i % 2 ? [P(ta, -0.3, side), P(tb, 9.7, side)] : [P(ta, 9.7, side), P(tb, -0.3, side)];
-      b.beam(a, c, 0.5, 0.75, trussSteel);
-      const post = P(ta, -1.5, side);
-      b.column(post[0], post[2], post[1], post[1] + 12.4, 0.36, 0.36, 4, trussShade, false);
+    for (const side of [-11.4, 11.4]) b.quad(P(ta, -1.7, side), P(tb, -1.7, side), P(tb, 11.1, side), P(ta, 11.1, side), trussShade);
+    b.quad(P(tb, -1.7, -11.4), P(tb, -1.7, 11.4), P(ta, -1.7, 11.4), P(ta, -1.7, -11.4), soffit);
+  }
+}
+/**
+ * Truss in segments of about 380 m, each a THREE.LOD (as the landmark layer does for 415 Mission): the
+ * panels near, the band beyond BAY_BRIDGE_LOOK.farTier. Returns the triangles of each tier.
+ */
+function stiffeningTruss(model, material, bottomAt, t0, t1) {
+  const inv = model.matrix.clone().invert(),
+    segments = Math.ceil((t1 - t0) / 380);
+  const tiers = { near: 0, far: 0, segments };
+  for (let k = 0; k < segments; k++) {
+    const a = t0 + ((t1 - t0) * k) / segments,
+      c = t0 + ((t1 - t0) * (k + 1)) / segments;
+    const centre = new T.Vector3(...westPoint((a + c) / 2, bottomAt((a + c) / 2) + 5)).applyMatrix4(inv);
+    const lod = new T.LOD();
+    lod.name = 'Bay Bridge stiffening truss ' + k;
+    lod.position.copy(centre);
+    for (const [draw, distance, key] of [
+      [trussPanels, 0, 'near'],
+      [trussBand, BAY_BRIDGE_LOOK.farTier, 'far'],
+    ]) {
+      const b = new Builder();
+      draw(b, bottomAt, a, c);
+      tiers[key] += b.triangles;
+      const mesh = new T.Mesh(b.geometry().applyMatrix4(inv).translate(-centre.x, -centre.y, -centre.z), material);
+      mesh.name = lod.name + ' ' + key;
+      lod.addLevel(mesh, distance, distance ? 0.1 : 0);
+    }
+    model.add(lod);
+  }
+  return tiers;
+}
+
+/**
+ * The four suspension towers (towers.js), each a THREE.LOD at its own station: the full tower near, plain
+ * legs and flat X members beyond BAY_BRIDGE_LOOK.towerFarTier. They hang from the imported model's own
+ * root node and are named towers_<n>, so the night plan's pale tower flood (night-lights/plan.mjs,
+ * 'bay-bridge-towers': meshes named "towers" under bay_bridge_west) lights them as it lit the posts.
+ */
+const pierConcrete = [0.37, 0.36, 0.325];
+const towerColors = { steel: WEST_SPAN_GREY.map((v) => v * 1.05), concrete: pierConcrete, fender: [0.062, 0.05, 0.04] };
+function westTowers(model, material, bottomAt) {
+  const host = model.getObjectByName('bay_bridge_west') ?? model;
+  const toModel = new T.Matrix4();
+  for (let n = host; n && n !== model; n = n.parent) {
+    n.updateMatrix();
+    toModel.premultiply(n.matrix);
+  }
+  const inv = model.matrix.clone().multiply(toModel).invert();
+  const tiers = { near: 0, far: 0, count: 0 };
+  TOWER_STATIONS.forEach((station, k) => {
+    const soffit = bottomAt(station);
+    const at = (dt, y, side) => westPoint(station + dt, y, side);
+    const centre = new T.Vector3(...westPoint(station, 80)).applyMatrix4(inv);
+    const lod = new T.LOD();
+    lod.name = 'Bay Bridge tower ' + (k + 1);
+    lod.position.copy(centre);
+    for (const [draw, distance, key, id] of [
+      [drawTower, 0, 'near', 100 + k],
+      [drawTowerFar, BAY_BRIDGE_LOOK.towerFarTier, 'far', 200 + k],
+    ]) {
+      const b = new Builder();
+      draw(b, at, soffit, towerColors);
+      tiers[key] += b.triangles;
+      const mesh = new T.Mesh(b.geometry().applyMatrix4(inv).translate(-centre.x, -centre.y, -centre.z), material);
+      mesh.name = 'towers_' + id;
+      mesh.userData.towerTier = key;
+      lod.addLevel(mesh, distance, distance ? 0.1 : 0);
+    }
+    host.add(lod);
+    tiers.count++;
+  });
+  return tiers;
+}
+
+/**
+ * White necklace lamps along both main cables of both suspension bridges, evenly spaced, shown only at
+ * night (the city's NightLights shows nodes marked nightLight). Fixed-size points so the string reads from
+ * under the deck and from 800 m up alike. Positions are model-local: (side, y, -station).
+ * glbTop(side, t) is the top of the imported main cable at station t, or null where it has none.
+ */
+export function necklacePositions(glbTop, spacing = BAY_BRIDGE_LOOK.necklaceSpacing) {
+  const out = [];
+  const parabola = (t, ta, ya, tb, yb, sag) => {
+    const u = (t - ta) / (tb - ta);
+    return ya + (yb - ya) * u - 4 * sag * u * (1 - u);
+  };
+  for (const side of [-10.5, 10.5]) {
+    for (let t = W1 + spacing / 2; t < W7; t += spacing) {
+      let y;
+      if (t < -1819) y = parabola(t, W1, 50, -1819, 156, 16) + 0.75;
+      else if (t > 355) y = parabola(t, 355, 156, W7, 64, 16) + 0.75;
+      else y = glbTop(side, t);
+      if (y != null && Number.isFinite(y)) out.push(side, y + 0.35, -t);
     }
   }
+  return out;
+}
+function glbCableTop(meshes) {
+  const tops = [new Map(), new Map()];
+  for (const mesh of meshes) {
+    const p = mesh.geometry.getAttribute('position'),
+      idx = mesh.geometry.index;
+    const n = idx ? idx.count : p.count;
+    for (let k = 0; k < n; k++) {
+      const i = idx ? idx.getX(k) : k,
+        x = p.getX(i);
+      if (Math.abs(Math.abs(x) - 10.35) > 1.1) continue;
+      const t = Math.round(-p.getZ(i)),
+        m = tops[x < 0 ? 0 : 1];
+      if (!m.has(t) || m.get(t) < p.getY(i)) m.set(t, p.getY(i));
+    }
+  }
+  // The cable is long straight segments: interpolate between the vertex stations either side.
+  const sorted = tops.map((m) => [...m.entries()].sort((a, c) => a[0] - c[0]));
+  return (side, t) => {
+    const pts = sorted[side < 0 ? 0 : 1];
+    let lo = 0,
+      hi = pts.length - 1;
+    if (hi < 1 || t < pts[0][0] || t > pts[hi][0]) return null;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (pts[mid][0] <= t) lo = mid;
+      else hi = mid;
+    }
+    const [ta, ya] = pts[lo],
+      [tc, yc] = pts[hi];
+    if (tc - ta > 60) return null;
+    return ya + ((yc - ya) * (t - ta)) / Math.max(1e-6, tc - ta);
+  };
+}
+function addNecklace(model, cableMeshes) {
+  const positions = necklacePositions(glbCableTop(cableMeshes));
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+  g.computeBoundingSphere();
+  // A round lamp with a soft halo (bright 2 px core, 7 px glow), added over the night sky.
+  const n = 16,
+    data = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const r = Math.hypot(x + 0.5 - n / 2, y + 0.5 - n / 2) / (n / 2),
+        a = Math.max(0, Math.min(1, r < 0.3 ? 1 : 0.55 * (1 - r) ** 2 / 0.49));
+      data.set([255, 255, 255, Math.round(255 * a)], (y * n + x) * 4);
+    }
+  const halo = new T.DataTexture(data, n, n);
+  halo.needsUpdate = true;
+  const points = new T.Points(
+    g,
+    new T.PointsMaterial({
+      color: 0xfffaf0,
+      map: halo,
+      size: 7,
+      sizeAttenuation: false,
+      transparent: true,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+      toneMapped: false,
+    }),
+  );
+  // Scale each lamp with distance and clamp it: about 12 px within 500 m, 7 px at 900 m, and never under
+  // 2.5 px, so far lamps stay separate dots or a thin string instead of overlapping into a solid band.
+  points.material.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace(
+      'gl_PointSize = size;',
+      'gl_PointSize = clamp(size * 900.0 / max(1.0, -mvPosition.z), 0.35 * size, 1.7 * size);',
+    );
+  };
+  points.material.customProgramCacheKey = () => 'wf:bay-bridge-necklace:v2';
+  points.name = 'Bay Bridge necklace lights';
+  points.userData.nightLight = true;
+  points.visible = false;
+  model.add(points);
+  return positions.length / 3;
 }
 
 /** The deck's underside height by station, read from the GLB's own soffit triangles. */
@@ -428,38 +705,132 @@ float bbNoise( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0
   material.customProgramCacheKey = () => 'wf:bay-bridge-weathered:v1';
 }
 
+/**
+ * Scale the steel's environment (sky) reflection by BAY_BRIDGE_LOOK.steelEnv. three.js takes the scene's
+ * environmentIntensity for every standard material without its own envMap, so the share is applied in the shader,
+ * after the image-based light is added (ferry-bridge-look).
+ */
+export function tameSteelSheen(material, k = BAY_BRIDGE_LOOK.steelEnv) {
+  if (!material || material.userData.bbSteelEnv !== undefined || !(k < 1)) return material;
+  const prev = material.onBeforeCompile;
+  material.onBeforeCompile = function (shader, renderer) {
+    prev?.call(this, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\n  radiance *= ${k.toFixed(3)};`);
+    // The trailer's low marine layer (?lowFog, look/sunrise.js) is added in the fog chunk. On the bridge it is cut to
+    // lowFogShare: the deck stands in the layer's thin top, and at the full share the span read as a white ghost,
+    // brighter than the sky behind it (S02b, ferry-bridge-look). Without ?lowFog the chunk has no such term: no change.
+    const fog = T.ShaderChunk.fog_fragment, term = 'lowFogAmount( vLowFogRel, cameraPosition.y )';
+    if (fog.includes(term))
+      shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>', fog.replace(term, `( ${BAY_BRIDGE_LOOK.lowFogShare.toFixed(3)} * ${term} )`));
+  };
+  const key = material.customProgramCacheKey?.bind(material);
+  material.customProgramCacheKey = () => (key ? key() : '') + ':bb-steel-env:' + k;
+  material.userData.bbSteelEnv = k;
+  material.needsUpdate = true;
+  return material;
+}
+
+/**
+ * The Bay Lights are LEDs on the vertical suspenders only; the main cables carry the white necklace lamps
+ * (ferry-bridge-look, night photographs in work/ferry-bridge-look/SOURCES.md). The imported `cables` mesh holds both,
+ * so the night plan's LED wash lit the main cables as two solid white bars. Split it: the suspenders keep the name
+ * `cables` (the night plan's LED wash and LED points), the main cable runs move to a sibling mesh `main_cables`.
+ * A suspender triangle spans under 0.6 m along the bridge and over 1 m in height. Returns the triangle counts.
+ */
+export function splitMainCables(mesh) {
+  const geo = mesh.geometry,
+    p = geo.getAttribute('position'),
+    src = geo.index;
+  const count = src?.count ?? p.count,
+    hangers = [],
+    main = [];
+  for (let i = 0; i < count; i += 3) {
+    const v = [0, 1, 2].map((k) => (src ? src.getX(i + k) : i + k));
+    const zs = v.map((k) => p.getZ(k)),
+      ys = v.map((k) => p.getY(k));
+    const along = Math.max(...zs) - Math.min(...zs),
+      tall = Math.max(...ys) - Math.min(...ys);
+    (along < 0.6 && tall > 1 ? hangers : main).push(...v);
+  }
+  if (!main.length || !hangers.length || !mesh.parent) return { hangers: hangers.length / 3, main: main.length / 3, split: false };
+  const run = new T.Mesh(geo.clone().setIndex(main), mesh.material);
+  run.name = 'main_cables';
+  run.position.copy(mesh.position);
+  run.quaternion.copy(mesh.quaternion);
+  run.scale.copy(mesh.scale);
+  run.castShadow = mesh.castShadow;
+  run.receiveShadow = mesh.receiveShadow;
+  mesh.parent.add(run);
+  mesh.geometry = geo.clone().setIndex(hangers);
+  return { hangers: hangers.length / 3, main: main.length / 3, split: true };
+}
+
 export function correctBayBridge(model) {
   if (model.name !== 'landmark:bay-bridge-west' || model.userData.approaches) return null;
-  const soffits = [];
+  const soffits = [],
+    cables = [];
   model.traverse((n) => {
     if (!n.isMesh) return;
     const group = n.parent?.name ?? '',
       part = n.name;
-    if (part === 'anchorages' || group === 'anchorages') omitTriangles(n, (t) => t < -1500 || t > 500);
-    if (part === 'cables' || group === 'cables') omitTriangles(n, (t) => t < -1819 || t > 355);
+    if (!BAY_BRIDGE_LOOK.towerOutline && n.material?.name === 'light_tower_outline') omitTriangles(n, () => true);
+    // With the towers on, the centre anchorage is drawn here too (a portal for the decks, pilasters, the cap).
+    if (part === 'anchorages' || group === 'anchorages') omitTriangles(n, (t) => t < -1500 || t > 500 || BAY_BRIDGE_LOOK.towers);
+    // The imported posts and their piers give way to towers.js; the red status lamps on top stay.
+    if (BAY_BRIDGE_LOOK.towers && (part === 'towers' || group === 'towers') && n.material?.name !== 'light_status') {
+      omitTriangles(n, () => true);
+      n.visible = false;
+    }
+    if (part === 'cables' || group === 'cables') {
+      omitTriangles(n, (t) => t < -1819 || t > 355);
+      cables.push(n);
+    }
     if (part.startsWith('deck') || group === 'deck') {
       omitTriangles(n, (t, y) => t < -1990 && y < 36.5);
       // The flat dark soffit is replaced by the stiffening truss and floor system below.
       if (n.material?.name === 'paint_bridge_grey_dark') soffits.push(n);
     }
+    // The imported towers, cables and deck sides share one light grey; give them the same paint as the truss.
+    if (BAY_BRIDGE_LOOK.darkPaint && n.material?.name === 'paint_bridge_grey' && !n.material.userData.bayBridgeGrey) {
+      n.material.color.setRGB(WEST_SPAN_GREY[0] * 1.05, WEST_SPAN_GREY[1] * 1.05, WEST_SPAN_GREY[2] * 1.05);
+      n.material.metalness = 0.12;
+      n.material.roughness = 0.7;
+      tameSteelSheen(n.material);
+      n.material.userData.bayBridgeGrey = true;
+    }
   });
   const batch = new Builder();
   westCrossing(batch);
-  eastCrossing(batch);
-  if (soffits.length) {
-    const bottomAt = soffitProfile(soffits);
-    for (const n of soffits) omitTriangles(n, () => true);
-    stiffeningTruss(batch, bottomAt, -2203, 713);
-  }
   model.updateMatrix();
+  const bottomAt = soffits.length ? soffitProfile(soffits) : null;
+  if (BAY_BRIDGE_LOOK.towers && bottomAt)
+    drawAnchorage(batch, (dt, y, side) => westPoint(ANCHORAGE_STATION + dt, y, side), bottomAt(ANCHORAGE_STATION), pierConcrete);
   const geometry = batch.geometry().applyMatrix4(model.matrix.clone().invert());
   const material = new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.83 });
   weatherBridge(material);
+  tameSteelSheen(material);
+  let truss = { near: 0, far: 0, segments: 0 },
+    towers = { near: 0, far: 0, count: 0 };
+  if (bottomAt) {
+    for (const n of soffits) omitTriangles(n, () => true);
+    truss = stiffeningTruss(model, material, bottomAt, -2203, 713);
+    if (BAY_BRIDGE_LOOK.towers) towers = westTowers(model, material, bottomAt);
+  }
+  const east = eastCrossingLod(model, material);
+  const necklace = BAY_BRIDGE_LOOK.necklace && cables.length ? addNecklace(model, cables) : 0;
+  const cableSplit = BAY_BRIDGE_LOOK.hangerLights ? cables.map(splitMainCables) : [];
+  // every standard material of the span (paint, deck, piers): the sheen and the low marine layer share
+  model.traverse((n) => { if (n.isMesh && n.material?.isMeshStandardMaterial) tameSteelSheen(n.material); });
   const mesh = new T.Mesh(geometry, material);
-  mesh.name = 'Bay Bridge approaches, tunnel and east crossing';
+  mesh.name = 'Bay Bridge approaches and tunnel';
   model.add(mesh);
   return (model.userData.approaches = {
     triangles: batch.triangles,
+    truss,
+    towers,
+    east,
+    necklace,
+    cableSplit,
     westPortal: westPoint(WEST_PORTAL, 60),
     eastPortal: westPoint(EAST_PORTAL, 60),
     eastTower: [...EAST_TOWER],

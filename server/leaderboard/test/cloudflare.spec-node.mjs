@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import worker from '../cloudflare/worker.mjs';
 import { nameKey } from '../names.mjs';
+import { DEFAULT_RATES } from '../rate-limit.mjs';
 import { STORE_METHODS } from '../store/interface.mjs';
 import { openD1Store } from '../store/d1.mjs';
 import { fakeD1 } from './fake-d1.mjs';
@@ -120,7 +121,7 @@ test('the Worker: other pages are refused, preflight answers, and email is off',
 
 test('the Worker: new players are limited for each address across instances', async () => {
   const e = env();
-  for (let i = 0; i < 10; i++) assert.equal((await call(e, 'POST', '/players')).status, 201);
+  for (let i = 0; i < DEFAULT_RATES.create.limit; i++) assert.equal((await call(e, 'POST', '/players')).status, 201);
   const refused = await call(e, 'POST', '/players');
   assert.equal(refused.status, 429);
   assert.ok(Number(refused.headers.get('retry-after')) > 0);

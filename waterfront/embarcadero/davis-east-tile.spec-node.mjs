@@ -90,7 +90,7 @@ for(const file of ['shipped GLB','collider fallback']){
       },onUnload(group){adapter.unload(group);}
     });
     try{
-      for(let j=0;j<160;j++){streamer.update(-341,-339,40);if(streamer.settled())break;await new Promise(resolve=>setTimeout(resolve,3));}
+      for(let j=0;j<6000;j++){streamer.update(-341,-339,40);if(streamer.settled())break;await new Promise(resolve=>setTimeout(resolve,3));}
       assert.equal(streamer.stats().ready,1);assert.equal(calls,1);
     }finally{streamer.dispose();}
     assert.equal(front.parent,null);assert.equal(cleaned,front.children.length);

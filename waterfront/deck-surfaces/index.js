@@ -29,6 +29,7 @@
 //
 // Sources and licences: SOURCES.md in this folder.
 import * as T from 'three';
+import { waitForSurfaceMaps } from '../air-perf/texture-gate.js';
 import {Builder, rgb, triangulate} from '../marina-landmarks/geometry.js';
 
 /** World metres covered by one repeat of each set (square tiles). */
@@ -82,7 +83,10 @@ function deckMaps(kind) {
     texture.anisotropy = 8;
     if (i === 0) texture.colorSpace = T.SRGBColorSpace;
     textures[i] = texture;
-  }))).then(() => textures);
+  }))).then(async () => {
+    if (!await waitForSurfaceMaps(textures)) throw Error('Unavailable deck scan: ' + kind);
+    return textures;
+  });
   return (shared[kind] = ready);
 }
 

@@ -56,7 +56,8 @@ const SPECS: Spec[] = [
   { file: "civilian-car.glb", budget: 16_000, nodes: ["civilian_car", "body", ...CAR_WHEELS], lights: ["light_headlight", "light_taillight"] },
   {
     file: "ferry-building.glb",
-    budget: 100_000,
+    // (ferry-bridge-look, 2026-12-01: dentils, finials, turned balusters, framed panels and roof seams: 118k)
+    budget: 125_000,
     nodes: ["ferry_building", "building", "tower", "tower_outline_lights", ...HANDS],
     lights: ["light_tower_outline", "light_clock_face"],
   },

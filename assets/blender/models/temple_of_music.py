@@ -44,6 +44,10 @@ def ground(mx, mz):
 
 FLOOR = min(rec[RECORD]["baseY"] - G0, 0.4)
 kit = K.Kit()
+# Soft shadow baked into the vertex colour (park-polish, 2026-11-30): the coffers of the vault and the
+# wing ceilings, under the cornices and between the columns. Faces are cut to 0.6 m so it has room to fall.
+kit.subdiv = 0.6
+kit.bake_ao(rays=48, dist=3.2, strength=0.88, floor=0.0, skip=("temple_stage_back",), gamma=0.8)
 rng = np.random.default_rng(1900)
 
 # ------------------------------------------------------------------ textures
@@ -298,6 +302,6 @@ def shade(P, N, mat):
 
 kit.shade = shade
 lat, lon = K.to_latlon(OX, OZ)
-kit.write("spreckels-temple-of-music.glb", "spreckels_temple_of_music", budget=80_000,
+kit.write("spreckels-temple-of-music.glb", "spreckels_temple_of_music", budget=150_000,
           extras={"heading": round(HEADING, 3), "lat": round(lat, 9), "lon": round(lon, 9), "record": RECORD})
 print(f"[ggp] temple placement lat {lat:.9f} lon {lon:.9f} heading {HEADING:.2f} ground {G0:.2f} floor {FLOOR:.2f}")

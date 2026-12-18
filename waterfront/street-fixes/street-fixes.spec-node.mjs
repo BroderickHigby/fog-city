@@ -5,17 +5,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { prepareWorld, prepareStreetDetail } from '../world.mjs';
-import { makeCurbs, CURB_BASE_LIFT, CURB_HEIGHT } from '../curbs.mjs';
+import { curbGeometry, makeCurbs, CURB_BASE_LIFT, CURB_HEIGHT } from '../curbs.mjs';
 import { trimJunctionCurbs } from '../embarcadero/curbs.mjs';
 import { embarcaderoCorrection } from '../embarcadero/junctions.mjs';
 import { createNeighborhoodCurbs } from '../neighborhood-curbs.mjs';
 import { curbRoads } from '../presidio-frontages/site.mjs';
 import { stoneTop } from '../streetcar/riders/platforms.mjs';
 import { meshGroundHeight, surfaceHeight, ROOF_STEP_M } from '../../src/sim/world.ts';
+import { makeFoot, stepFoot } from '../../src/sim/foot.ts';
+import { createCrowd } from '../promenade/crowd.mjs';
+import { createNeighborhoodWalkers } from '../promenade/neighborhood-walks.mjs';
+import { AREAS } from '../promenade/places.mjs';
 import { Builder } from '../marina-landmarks/geometry.js';
 import { parkPaths } from '../hyde-pier/turnaround-site.mjs';
 import { walls as hillstoneWalls } from '../businesses/hillstone/site.mjs';
-import { FORECOURT, ferryLocal, forecourtStrips, forecourtApron, forecourtGeometry, apronHeight } from './forecourt.mjs';
+import { finishFerryCurb, FERRY_PAVING, FORECOURT, ferryLocal, createForecourt, apronHeight } from './forecourt.mjs';
 import { HILLSTONE_KERB, DATASF_SOUTHBOUND, correctHillstoneKerb, shiftedPoints, sidewalkFill } from './hillstone-kerb.mjs';
 import { PIER39_CROSSING, pier39Paint, onTrackBed } from './pier39-crossing.mjs';
 import { hillstoneStrips, fillGeometry, bikeLaneStripes } from './index.js';
@@ -33,8 +37,8 @@ const { world, roads, route } = prepareWorld(read('world.colliders.bin'), raw, j
 const drawn = (x, z) => meshGroundHeight(world, x, z);
 const routeCurbs = trimJunctionCurbs(makeCurbs(route, roads, world), { roads, world });
 const curbTop = stoneTop(routeCurbs.segments);
-const strips = forecourtStrips(routeCurbs.segments, drawn);
-const apronGeo = forecourtGeometry(forecourtApron(strips, drawn));
+const forecourt = createForecourt(routeCurbs, drawn, curbTop);
+const { strips, geometry: apronGeo } = forecourt;
 const apron = apronHeight(apronGeo);
 const { markings } = prepareStreetDetail({ markings: json('street-markings.json'), furniture: json('street-furniture.json'), signs: json('street-signs.json') });
 const stream = createNeighborhoodCurbs(curbRoads(roads), world, { route, markings });
@@ -63,6 +67,26 @@ const across = (seg, f, inside = 0.8, beyond = 6) => {
   const x = seg.a.x + (seg.b.x - seg.a.x) * f, z = seg.a.z + (seg.b.z - seg.a.z) * f, nx = seg.a.nx, nz = seg.a.nz, w = seg.width;
   return [[x + nx * (w - inside), z + nz * (w - inside)], [x + nx * (w + beyond), z + nz * (w + beyond)]];
 };
+
+test('forecourt: the curb reaches grade, the grain wraps the faces and the walk stays level', () => {
+  const { positions } = curbGeometry(strips);
+  const slab = new Float32Array(strips.length * 24), part = new Float32Array(strips.length * 12);
+  assert.ok(apronGeo.part.every(p => p === FERRY_PAVING));
+  let start = 0;
+  for (const { a, b, width } of strips) for (const end of [a, b]) {
+    const y = i => positions[(start + i) * 3 + 1];
+    const top = [y(1), y(2), y(3), y(4)];
+    slab[2 * start + 11] = width;
+    finishFerryCurb(positions, slab, part, start);
+    assert.deepEqual([y(1), y(2), y(3), y(4)], top);
+    assert.ok(y(0) < end.y - CURB_BASE_LIFT && y(5) < end.outerY - CURB_BASE_LIFT);
+    assert.ok(Math.abs(y(0) - y(1) - slab[2 * start + 1]) < 1e-5);
+    assert.ok(Math.abs(y(4) - y(5) - (slab[2 * start + 11] - width)) < 1e-5);
+    assert.equal(part[start + 2], FERRY_PAVING);
+    assert.equal(part[start + 3], FERRY_PAVING);
+    start += 6;
+  }
+});
 
 test('forecourt: every strip in front of the building, on both sides of the pavilion, had a ledge', () => {
   const xs = strips.map((s) => ferryLocal((s.a.x + s.b.x) / 2, (s.a.z + s.b.z) / 2)[0]);
@@ -99,6 +123,69 @@ test('forecourt: walking across the edge, no step over 3 cm between samples 10 c
     if (step > worst) { worst = step; where = { s: seg.a.s, f, out: out.map((q) => +q.y.toFixed(3)) }; }
   }
   assert.ok(worst <= 0.03, `largest step ${worst.toFixed(3)} m at ${JSON.stringify(where)}`);
+});
+
+test('forecourt: the market crowd and a walking player stand on the same paving', () => {
+  const crowd = createCrowd(route, world, routeCurbs, {
+    areas: AREAS.filter(a => a.id === 'ferry'), curbTop, apronHeight: forecourt.height,
+  });
+  const onSlope = crowd.people.filter(p => apron(p.x, p.z) > drawn(p.x, p.z) + .10);
+  assert.ok(onSlope.length > 0, 'exercise actual shoppers beside the stalls');
+  for (const p of onSlope) {
+    assert.ok(Math.abs(crowd.surface(p.x, p.z, p.base) - apron(p.x, p.z)) < .001);
+  }
+  const support = (x, z) => curbTop(x, z) ?? forecourt.height(x, z);
+  const [stone, plaza] = across(strips.find(s => s.a.s === 235.5), .5);
+  for (const [[x, z], [gx, gz]] of [[stone, plaza], [plaza, stone]]) {
+    let foot = makeFoot(x, support(x, z) ?? drawn(x, z), z, Math.atan2(gx - x, z - gz));
+    const distance = () => Math.hypot(foot.x - gx, foot.z - gz);
+    for (let i = 0; i < 500 && distance() > .05; i++) {
+      foot = stepFoot(world, foot, { throttle: 1, steer: 0, brake: 0, actions: 0 }, [], [], support);
+      assert.ok(foot.grounded);
+      assert.ok(Math.abs(crowd.surface(foot.x, foot.z) - foot.y) < .005);
+    }
+    assert.ok(distance() <= .05, 'crossed the entire apron');
+  }
+});
+
+test('forecourt: visitors leaving the hall follow the apron as they turn back toward the doors', () => {
+  const visitors = createNeighborhoodWalkers(null, world, { apronHeight: forecourt.height });
+  const car = { x: 100, z: 170, heading: 0 };
+  let climbed = 0;
+  for (let i = 0; i < 20 / DT; i++) {
+    for (const person of visitors.step({ x: 0, z: 0 }, car, null, DT)) {
+      const y = apron(person.x, person.z);
+      if (y == null) continue;
+      climbed = Math.max(climbed, y - drawn(person.x, person.z));
+      assert.ok(Math.abs(person.y - y) < .001);
+    }
+  }
+  assert.ok(climbed > .10, 'the visitor path crosses the raised paving');
+});
+
+test('forecourt: tyres follow both seams of the slope without lifting the Embarcadero lane', () => {
+  const contact = (x, z) => forecourt.tireHeight(x, z) ?? routeCurbs.contact(x, z);
+  for (const seg of strips) {
+    const { a, b } = seg;
+    const point = u => [(a.x + b.x) / 2 + a.nx * u, (a.z + b.z) / 2 + a.nz * u];
+    for (const u of [-7, -1, -.05]) assert.equal(forecourt.tireHeight(...point(u)), null);
+    let previous;
+    for (let k = 10; k <= 155; k++) {
+      const [x, z] = point(k * .05);
+      const road = drawn(x, z);
+      const paving = curbTop(x, z) ?? apron(x, z) ?? road;
+      const tyre = road + .205 + contact(x, z);
+      assert.ok(Math.abs(tyre - paving) < .005, 'tyre follows curb, apron and bare plaza');
+      if (previous != null) assert.ok(Math.abs(tyre - previous) < .03, 'no step at either seam');
+      previous = tyre;
+    }
+  }
+  const segment = strips.find(s => s.a.s === 235.5);
+  const [x, z] = across(segment, .5, -2)[0];
+  const { nx, nz } = segment.a;
+  const wheels = wheelSupports({ x, z, heading: Math.atan2(nx, -nz) }, contact);
+  assert.ok(wheels[0] < 0 && wheels[1] < 0 && wheels[2] > 0 && wheels[3] > 0,
+    'front wheels below the road plane while the rear wheels are still above');
 });
 
 test('forecourt: the apron meets the plaza, keeps off the arcades and has no ledge of its own', () => {

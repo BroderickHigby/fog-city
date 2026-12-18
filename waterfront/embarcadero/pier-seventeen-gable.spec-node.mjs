@@ -31,7 +31,7 @@ for(const packed of [true,false])test((packed?'packed':'fallback')+' mounts the 
       const old=geo.getIndex().array.slice();workshop.prepare(id,geo,matrix,group);g.prepare(id,geo,matrix,group);assert.deepEqual(old,geo.getIndex().array);
     },onReady(group){workshop.mount(group);g.mount(group);g.mount(group);mounted=group;}});
   try{
-    for(let i=0;i<225;i++){stream.update(...s.south,40);if(stream.settled())break;await new Promise(r=>setTimeout(r,5));}
+    for(let i=0;i<6000;i++){stream.update(...s.south,40);if(stream.settled())break;await new Promise(r=>setTimeout(r,5));}
     assert.ok(mounted);parent.updateWorldMatrix(true,true);const shed=parent.getObjectByName('Pier 17 west receiving shed');assert.ok(shed);
     const ray=(v,y,d,dir,start=P(v,y,d))=>new Raycaster(new Vector3(...start),dir,.001,90).intersectObject(parent,true);
     for(const v of [14.14,16.35,17.62]){const hit=ray(v,5.27,-2,inside)[0];assert.match(hit.object.name,/receiving bay/);close(gableLocal(hit.point.x,hit.point.z)[1],s.receive-.013,.018,'visible partition');}

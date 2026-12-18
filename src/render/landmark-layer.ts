@@ -82,6 +82,11 @@ export class LandmarkLayer {
     root.position.set(p.x, p.y, p.z);
     root.rotation.set(0, p.rotationY, 0);
     root.scale.setScalar(p.scale);
+    // GLTFLoader wraps the authored root in a scene. Align its surveyed grade
+    // to the placement point while leaving the standalone asset grounded at y=0.
+    const authored = root.children.find(child => child.userData.fcLandmark === p.id);
+    const datum = authored?.userData.fcPlacementDatumM;
+    if (authored && typeof datum === "number" && Number.isFinite(datum)) authored.position.y -= datum;
     root.traverse((o) => {
       const kind = clockHandKind(o.name, o.userData as Record<string, unknown>);
       if (!kind) return;

@@ -30,7 +30,6 @@ import fortMasonClearance from './fort-mason/turf.json' with { type: 'json' };
 const surfaces = [...coastal, ...upperFort, ...fortMason, campus];
 import {fieldFurniture,fieldPaint} from './washington-field.js';
 import campusPhoto from './washington-campus.webp?url';
-import { browserProfile } from '../device-profile.mjs';
 const photos = { west, marina, 'washington-campus':campusPhoto, 'upper-fort-mason':upperPhoto, 'great-meadow': meadow };
 const CELL = 10;
 
@@ -77,7 +76,7 @@ function photoPixels(image) {
 
 export function createCoastalGround(scene, ground, renderer, bikeClearance=[]) {
   const loader = new T.TextureLoader();
-  const low = typeof location !== 'undefined' && browserProfile().low;
+  const low = typeof location !== 'undefined' && new URLSearchParams(location.search).get('quality') === 'low';
   const field = createBladeField(scene, { ground, quality: low ? 'low' : 'high', wet: fcUniforms.fcWet });
   const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   let grassTexture;
