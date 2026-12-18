@@ -21,6 +21,8 @@ export const COURSES = {
   ggp: { start: 'inner-sunset', name: 'Golden Gate Park loop' },
   alamo: { start: 'hayes-valley', name: 'Alamo Square and the Panhandle' },
   hills: { start: 'filbert-crest', name: 'Russian Hill' },
+  ocean: { start: 'inner-sunset', name: 'Ocean Beach circuit' },
+  'south-beach': { start: 'south-beach', name: 'South Beach sprint' },
 };
 
 /**
@@ -98,9 +100,11 @@ export async function raceOnce(s, label, { north = false } = {}) {
     if (!v.extra.raceUi.actions) throw new StepFailed('The result card has no Rematch and Back buttons', { ui: v.extra.raceUi });
     const r = v.race.result;
     // (the meter is paid through a promise: give it a moment)
-    const paid = await s.until('the money on the meter', (w) => w.earnings.cents !== before, { sim: 4 }).catch(() => s.last);
+    // (the stake and the purse are two meter adjustments, each paid through a promise: wait until the sum is right, 4 s at most)
+    const check = (w) => purseCheck({ gained: w.earnings.cents - before, deltaCents: v.race.deltaCents ?? 0, position: r?.position, how: v.race.how, north });
+    const paid = await s.until('the money on the meter', (w) => !check(w), { sim: 4 }).catch(() => s.last);
     const gained = paid.earnings.cents - before;
-    const why = purseCheck({ gained, deltaCents: v.race.deltaCents ?? 0, position: r?.position, how: v.race.how, north });
+    const why = check(paid);
     const out = { place: r?.position, of: r?.order?.length, how: v.race.how, winner: v.race.winner, purse: r?.purse ?? null, stake: v.race.deltaCents, gained, title: card.title };
     if (why) throw new StepFailed(`The purse is wrong: ${why}`, out);
     return out;
@@ -111,8 +115,10 @@ export async function raceOnce(s, label, { north = false } = {}) {
 /** After the card: the purse must not be paid again; the race must let go (`race.locked` false). */
 async function paidOnce(s, label) {
   return s.step(`${label}: paid once, the race lets go`, async () => {
-    const before = s.last.earnings.cents;
+    // (count from the end of the race: a race that ends late books its stake then, and that is no second payment)
     const v = await s.until('the race to end', (v) => v.race.phase === 'idle', { sim: 20 });
+    const settled = await s.pass(2);
+    const before = settled.earnings.cents;
     const later = await s.pass(8);
     if (later.earnings.cents !== before) throw new StepFailed(`The meter changed by ${dollars(later.earnings.cents - before)} after the result card`, { before, after: later.earnings.cents });
     if (later.race.locked) throw new StepFailed('race.locked stays true after the race ended');
@@ -123,11 +129,14 @@ async function paidOnce(s, label) {
 /** A fare after the race: X on the pad asks for a rider; the bot drives 200 m of its route. */
 export async function fareAfter(s) {
   const booked = await s.step('Book a fare after the race', async () => {
-    await s.goal({ kind: 'brake' });
+    // (X books a person who stands on the sidewalk ahead: on a quiet street a player drives on and asks again)
+    await s.goal({ kind: 'route' });
     let asked = -100;
-    const v = await s.until('a booking', (v) => v.fare.phase === 'pickup' && v.fare.target, { sim: 45,
+    const t0 = s.last.t;
+    const v = await s.until('a booking', (v) => v.fare.phase === 'pickup' && v.fare.target, { sim: 150,
       fail: (v) => { if (v.t - asked > 8) { asked = v.t; s.tap(2, 10).catch(() => {}); } return null; } });
-    return { pickup: v.fare.booking.pickup, drop: v.fare.booking.drop, quote: v.fare.quote, route: Math.round(v.route.length) };
+    await s.goal({ kind: 'brake' });
+    return { pickup: v.fare.booking.pickup, drop: v.fare.booking.drop, quote: v.fare.quote, route: Math.round(v.route.length), askedFor: +(v.t - t0).toFixed(1) };
   });
   if (!booked.ok) return;
   await s.step('Drive the fare for 200 m', async () => {
@@ -264,6 +273,7 @@ scenarios.push({
       const counted = c.extra.raceUi.count;
       const d = await s.pass(3);
       if (held > 3) throw new StepFailed(`The race ran ${held} ticks with the menu open`);
+      if (!counted) throw new StepFailed('No 3, 2, 1 count-in after the menu closed', { ui: c.extra.raceUi });
       if (d.race.phase !== 'racing') throw new StepFailed(`After the pause the race is "${d.race.phase}"`);
       return { ticksWithMenu: held, countIn: counted, phase: d.race.phase };
     });
@@ -378,5 +388,44 @@ scenarios.push({
     if (!pick.ok) return;
     const r = await raceOnce(s, 'Race 2', { north: s.last.race.course === 'north' });
     if (r.ok) await paidOnce(s, 'After race 2');
+  },
+});
+
+scenarios.push({
+  id: 'race-pad',
+  title: 'A race with the pad only, from Fisherman\'s Wharf: View opens the course list and starts a course; B and A on the result card',
+  query: { view: 'wharf' },
+  page,
+  minutes: 30,
+  async run(s) {
+    const open = await openAndDrive(s, 'wharf');
+    if (!open.ok) return;
+    const list = await s.step('View opens the course list; the d-pad, then View again', async () => {
+      await s.goal({ kind: 'brake' });
+      await s.until('the car to stand', (v) => Math.abs(v.car.speed) < .5, { sim: 15, every: 150 });
+      await s.goal({ kind: 'idle' });
+      await s.tap(8, 40); // (View is read once a drawn frame, not once a sim step: hold it for several frames)
+      const v = await s.until('the course list', (v) => v.extra.raceUi?.list, { sim: 5, wall: 30 });
+      // (a pad player tries to move to row 2: d-pad down, button 13)
+      await s.tap(13, 40);
+      await s.pass(1.5); // (both taps let go before the next View press: the game acts on a new press)
+      await s.quiet('moved', 15);
+      await s.tap(8, 40); // (View is read once a drawn frame, not once a sim step: hold it for several frames)
+      const g = await s.until('the race to start', (v) => RACING.includes(v.race.phase), { sim: 10, wall: 60 });
+      const out = { rows: v.race.menu?.map((r) => r.id), course: g.race.course, row2: v.race.menu?.[1]?.id ?? null, gotRow2: g.race.course === v.race.menu?.[1]?.id };
+      if (!out.gotRow2) throw new StepFailed(`The d-pad did not move to row 2: the race is on "${out.course}", not "${out.row2}"`, out);
+      return out;
+    });
+    if (!list.ok) return;
+    const r = await raceOnce(s, 'Race');
+    if (!r.ok) return;
+    await s.step('B on the result card', async () => {
+      await s.tap(1, 40);
+      const v = await s.pass(1.5);
+      const out = { phase: v.race.phase, card: Boolean(v.extra.raceUi?.card), onFoot: Boolean(v.onFoot), mode: v.mode };
+      if (out.phase === 'result' || out.card) throw new StepFailed('B did not close the result card', out);
+      if (out.onFoot) throw new StepFailed('B on the result card also opened the door', out);
+      return out;
+    });
   },
 });
