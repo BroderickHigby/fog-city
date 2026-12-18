@@ -2,7 +2,6 @@
 // The drive itself (the race car pipeline on the city's colliders) is in the take's probe: work/taxi-wins/tools/probe2.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { PRESETS, trailerFrom, cameraPose, pathAhead, outOfRace, TAXI_WINS_LANE } from './presets.mjs';
 import { finishInput, createRivals, packAt, lineAt, knotValue } from './finish.mjs';
 import { padForRace } from './drift-line.mjs';
@@ -158,14 +157,3 @@ test('the cameras: a low lens past the line looking back at it, the pack camera,
   assert.ok(wb < -30 && wb > -70, wb);
 });
 
-test('the race hooks the shot uses are in race/index.js (fieldKeep, fieldPin, boostFill, nosFlash; Dax off the standings when gone)', () => {
-  const src = fs.readFileSync(new URL('../race/index.js', import.meta.url), 'utf8');
-  for (const k of ['fieldKeep', 'fieldPin: fpin', 'boostFill', 'nosFlash']) assert.ok(src.includes(k), k);
-  // (no Presidio chase after the line with Dax off the course: scout 3, the chase put the taxi back at the line)
-  assert.ok(src.includes('&& !daxOut && !daxGone && !inTaxi && !stolen) story.arm('));
-  assert.ok(src.includes("if (dax && !daxGone) out.push({ key: 'race:dax'"));
-  // (the game's own gate faces the road's way, not the node's jump)
-  assert.ok(src.includes('const pa = route.at(s - 15), pb = route.at(s + 15);'));
-  const idx = fs.readFileSync(new URL('./index.js', import.meta.url), 'utf8');
-  assert.ok(idx.includes("preset.kind === 'finish'") && idx.includes("createFinish("));
-});

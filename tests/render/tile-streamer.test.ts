@@ -208,6 +208,30 @@ describe("TileStreamer", () => {
     expect(glow.visible).toBe(true);
   });
 
+  it("says when the tiles near the viewer are built, before the further ones are", async () => {
+    const { streamer, manifest } = make("dev-city", { radius: 1500 });
+    const { x, z } = manifest.spawn;
+    expect(streamer.settledWithin(x, z, 60)).toBe(false);
+    let nearFirst = false;
+    for (let i = 0; i < 2000 && !streamer.settled(); i++) {
+      streamer.update(x, z, 1);
+      if (streamer.settledWithin(x, z, 60) && !streamer.settled()) nearFirst = true;
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    expect(nearFirst).toBe(true);
+    expect(streamer.settledWithin(x, z, 60)).toBe(true);
+    expect(streamer.settledWithin(x, z, 5000)).toBe(true);
+  });
+
+  it("does not wait for tiles outside its own selection when asked about a nearby point", async () => {
+    const { streamer, manifest } = make("dev-city", { radius: 400 });
+    const { x, z } = manifest.spawn;
+    await settle(streamer, x, z);
+    expect(streamer.settledWithin(x, z, 450)).toBe(true);
+    // A viewer 300 m off the streamer's centre: tiles beyond the 400 m selection never load, so they must not block.
+    expect(streamer.settledWithin(x + 300, z, 450)).toBe(true);
+  });
+
   it("loads dev-city glb tiles near the camera with shared materials, and leaves the rest", async () => {
     const { streamer, parent, materials, manifest } = make("dev-city", { radius: 400 });
     await settle(streamer, manifest.spawn.x, manifest.spawn.z);

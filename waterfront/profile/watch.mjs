@@ -2,6 +2,8 @@
 // { type: 'start', raceId, courseId } when a race goes to its grid or countdown, and
 // { type: 'finish', raceId, courseId, ms } when the player's car crosses the line.
 // The race code is not changed: this only reads what info() already reports.
+import { courseRecord } from '../sticky/board.mjs';
+
 const STARTED = new Set(['grid', 'countdown', 'racing']);
 const TIMED = new Set(['racing', 'banner', 'result']);
 
@@ -17,7 +19,12 @@ export function createRaceWatch() {
         events.push({ type: 'start', raceId: key, courseId: current.courseId });
       }
       const crossed = info.field?.crossed?.player;
-      if (current && !current.finished && current.raceId === key && TIMED.has(info.phase) && Number.isFinite(crossed) && crossed > 0) {
+      // The opening can hand off to a fare between polls. Its line finish survives
+      // in idle, but a cancelled grid can also retain an older race's crossing.
+      const lateOpening = info.phase === 'idle' && info.how === 'line' && key != null
+        && current && info.course?.id === current.courseId && !courseRecord(current.courseId).shared;
+      if (current && !current.finished && current.raceId === key && (TIMED.has(info.phase) || lateOpening)
+        && (info.how == null || info.how === 'line') && Number.isFinite(crossed) && crossed > 0) {
         current.finished = true;
         events.push({ type: 'finish', raceId: key, courseId: current.courseId, ms: Math.round(crossed * 1000) });
       }

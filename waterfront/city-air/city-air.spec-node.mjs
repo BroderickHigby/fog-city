@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { buildRoofs, roofPlan, cleanRing, inside } from './roof-detail.mjs';
+import { buildRoofs, buildRoofsSteps, roofPlan, cleanRing, inside } from './roof-detail.mjs';
 import { patchBuildingAir, patchRoadAir, patchFarAir, installCityAir } from './shaders.js';
 import { washingtonSquareTrees, northBeachStreetTrees, WASHINGTON_SQUARE } from './trees.mjs';
 import { createSharedMaterials } from '../../src/render/materials.ts';
@@ -96,4 +96,16 @@ test('street trees sit on the sidewalks, off junctions and off existing trees', 
     assert.ok(x > -1387 && x < -1213, 'clear of the junctions');
     assert.ok(Math.hypot(x + 1300, z + 489.9) >= 6);
   }
+});
+
+test('roofs built a few parcels a step are the roofs built at once', () => {
+  const list = Array.from({ length: 40 }, (_, i) => flat('sf-step-' + i, 8 + (i % 5), 20 + (i % 7), 9 + (i % 4) * 3, i * 9, (i % 3) * 30, { use: i % 2 ? 'office' : 'residential' }));
+  const whole = buildRoofs(list);
+  const steps = buildRoofsSteps(list, () => false, 6);
+  let pauses = 0, out;
+  for (;;) { const r = steps.next(); if (r.done) { out = r.value; break; } pauses++; }
+  assert.ok(pauses >= 6, `${pauses} pauses for 40 parcels`);
+  assert.deepEqual(out.base.pos, whole.base.pos);
+  assert.deepEqual(out.near.idx, whole.near.idx);
+  assert.deepEqual(out.ranges, whole.ranges);
 });

@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ShaderLib } from 'three';
+import { loadSurfaceTextures } from '../../src/render/surface-textures.ts';
+import { installCityAir } from '../city-air/shaders.js';
+import { installRoadPatch } from '../wet-pavement/shader.js';
+import { createCityMaterials } from './surface.js';
+
+function compile(material) {
+  const shader = { ...ShaderLib.standard, uniforms: {} };
+  material.onBeforeCompile(shader, null);
+  return shader.fragmentShader;
+}
+
+test('world repairs affect asphalt only, with wheel paths only on measured ribbons', t => {
+  const city = createCityMaterials();
+  t.after(city.dispose);
+  const { road, roadUv, freewayUv, ground } = city.shared;
+  assert.doesNotMatch(compile(ground), /fcWear|fcRibbonM/);
+  for (const material of [road, roadUv, freewayUv]) {
+    const src = compile(material);
+    assert.match(material.customProgramCacheKey(), /wf:asphalt-wear/);
+    assert.equal(src.match(/float fcWear =/g)?.length, 1);
+    assert.match(src, /fcP = vFcWorld\.xz;[\s\S]+cell = floor\( fcP /);
+    assert.match(src, /top = max\( vColor\.r[\s\S]+top < 0\.08 && range < 0\.015/);
+    const effect = src.slice(src.indexOf('float fcWear'), src.indexOf('#include <roughnessmap_fragment>'));
+    assert.match(effect, /fcPixelM[\s\S]+diffuseColor\.rgb \*=/);
+    assert.doesNotMatch(effect, /texture|normal|fcRelief|roughnessFactor|time/i);
+    if (material === road) assert.doesNotMatch(src, /vFcRoadUv|fcRibbonM|polish/);
+    else assert.match(src, /fcRibbonM = widthM;[\s\S]+vFcRoadUv\.x \* lanes[\s\S]+polish/);
+  }
+  assert.equal(city.roadPaintRemoved(), true);
+});
+
+test('the same wear survives scan upload, aerial markings, wet reflections and teardown', async t => {
+  const city = createCityMaterials();
+  t.after(city.dispose);
+  const road = city.shared.roadUv, base = compile(road);
+  const key = road.customProgramCacheKey();
+  const prior = globalThis.createImageBitmap;
+  t.after(() => { if (prior) globalThis.createImageBitmap = prior; else delete globalThis.createImageBitmap; });
+  globalThis.createImageBitmap = async () => ({ width: 1024, height: 1024 });
+  installCityAir(city.shared);
+  const scans = loadSurfaceTextures(city.shared, async () => new Uint8Array([1]));
+  assert.ok((await scans.ready).loaded.includes('asphalt'));
+  const rain = installRoadPatch(road, {});
+  const src = compile(road);
+  assert.equal(rain.failed(), null);
+  assert.ok(road.customProgramCacheKey().startsWith(key));
+  const positions = ['float fcWear', 'float yellow =', 'fcSurfaceRelative =', 'fcWpPool = fcWpM.y', 'float fcWetAmt']
+    .map(token => src.indexOf(token));
+  assert.ok(positions.every((p, i) => p > (positions[i - 1] ?? -1)), 'road wear precedes paint, scan and rain');
+  assert.equal(rain.restore(), true);
+  scans.dispose();
+  assert.ok(compile(road).includes(base.slice(base.indexOf('float fcWear'), base.indexOf('#include <roughnessmap_fragment>'))));
+});

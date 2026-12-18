@@ -48,23 +48,35 @@ test('the flip threshold: a small hit stays as it was; a big one across the car 
   }
 });
 
-test('a broadside into a wall at 25 m/s: the body rolls with its weight, slaps, slides, rests, and is put back after 2 s', () => {
-  const tr = intoWall(25, 90);
+test('a broadside into a wall at 25 m/s: the body rolls with its weight, slaps, slides, and rights itself where it lies', () => {
+  const tr = intoWall(25, 90, { tune: null });
   const start = tr.findIndex((p) => p.tumble);
   assert.ok(start >= 0, 'it tumbles');
+  // Weight: the body is never under the road; it turns past 90 degrees.
+  for (const p of tr.slice(start)) if (p.tumble) assert.ok(p.s.offset > -1e-6 || Math.abs(p.s.roll) < .3, 'the body stays on the road');
+  assert.ok(tr.slice(start).some((p) => p.tumble && Math.abs(p.tumble.angle) > Math.PI / 2), 'over onto its side');
+  const settled = tr.findIndex((p) => p.tumble?.settled);
+  const righting = tr.findIndex((p) => p.tumble?.righting);
+  const back = tr.findIndex((p, i) => i > start && !p.tumble);
+  assert.ok(settled > start && righting > settled && back > righting, 'it settles, rights itself, and is on its wheels');
+  assert.ok(tr.every((p) => !crashReset(p.s)), 'no put-back: it never leaves the spot');
+  const lay = tr[righting].car, up = tr[back].car;
+  assert.ok(Math.hypot(up.x - lay.x, up.z - lay.z) < 1, 'righted where it lay');
+  // (owner, 2026-12-03: it recovered too slowly; it was 2 s at rest and then a jump to the road)
+  assert.ok((back - settled) * DT < 1.5, 'back on its wheels ' + ((back - settled) * DT).toFixed(2) + ' s after settling');
+  assert.ok(tr.slice(righting, back).some((p) => p.tumble.hop > .1), 'it hops as it rolls back over');
+  assert.equal(tr[back].s.roll, 0);
+  // No countdown flashes up for a car that rights itself within the second.
+  assert.ok(tr.slice(settled, back).every((p) => resetIn(p.s) === null));
+});
+
+test('a race car is put back on the course instead, 2 s at rest on its side or roof', () => {
+  const tr = intoWall(25, 90);
   const end = tr.at(-1);
   assert.ok(crashReset(end.s), 'a reset is due');
-  assert.ok(end.s.tumble.flipped && end.s.tumble.settled, 'on its side or roof, at rest');
+  assert.ok(end.s.tumble.putBack && end.s.tumble.flipped && end.s.tumble.settled);
   assert.ok(end.s.tumble.still >= TUMBLE.resetAfter - 1e-9 && end.s.tumble.still < TUMBLE.resetAfter + DT + 1e-9, 'exactly 2 s at rest');
-  const restAt = tr.findIndex((p) => p.tumble?.settled && p.tumble.still > 0);
-  assert.ok(tr.slice(start, restAt).every((p) => !crashReset(p.s)), 'no reset while it still rolls or slides');
-  // Weight: the body is never under the road; it turns past 90 degrees; the slide slows and stops.
-  for (const p of tr.slice(start)) assert.ok(p.s.offset > -1e-6 || Math.abs(p.s.roll) < .3, 'the body stays on the road');
-  assert.ok(tr.slice(start).some((p) => Math.abs(p.tumble.angle) > Math.PI / 2), 'over onto its side');
-  assert.ok(Math.hypot(end.car.speed, end.car.lateral) < TUMBLE.stillSpeed);
-  // The banner counts down 2 s from rest.
-  const banner = tr.slice(restAt).map((p) => resetIn(p.s));
-  assert.ok(banner[0] > 1.9 && banner.at(-1) < .05 && banner.every((b, i) => i === 0 || b <= banner[i - 1] + 1e-9));
+  assert.ok(tr.every((p) => !p.tumble?.righting), 'never righted in place');
 });
 
 test('nobody drives a tumbling car: full gas and steer once it tumbles change nothing', () => {

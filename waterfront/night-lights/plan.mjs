@@ -33,9 +33,15 @@ export const FLOODLIT = Object.freeze([
   { id: 'palace-rotunda', root: 'palace_of_fine_arts', meshes: ['rotunda'], color: '#ffa756', strength: 0.95, foot: 1.0, crown: 0.45 },
   { id: 'palace-colonnades', root: 'palace_of_fine_arts', meshes: ['colonnades'], color: '#ffa756', strength: 0.7, foot: 1.0, crown: 0.4 },
   // Golden Gate Bridge: sodium-orange floods on the towers.
-  { id: 'golden-gate-towers', root: 'golden_gate_bridge', meshes: ['towers'], color: '#ffa25a', strength: 0.8, foot: 0.7, crown: 0.9 },
+  // (bridge-look, 2026-12-03, owner: "fix the look of the golden gate bridge to look more realistic". The wash is added
+  // on top of the tower steel's own uplight map (light_tower_flood). At 0.8 in a pale peach, nearly as strong at the
+  // saddles as at the roadway, the towers read cream-yellow from Fort Point, and at dusk and blue hour they came on at
+  // nine tenths under a sky that still lit them. The lamps stand at the roadway and the piers and aim up: now a deep
+  // sodium orange that keeps the paint's colour, strongest low and fading to the saddles, and a fifth of its night
+  // strength while the sky is light (`dusk`, as the Ferry tower).)
+  { id: 'golden-gate-towers', root: 'golden_gate_bridge', meshes: ['towers'], color: '#ff8840', strength: 0.45, foot: 0.85, crown: 0.4, dusk: 0.2 },
   // its far proxy (one mesh for the whole bridge): a softer wash so the bridge still reads from the air
-  { id: 'golden-gate-far', root: 'golden_gate_bridge', meshes: ['far_bridge'], color: '#ffa25a', strength: 0.45, foot: 0.7, crown: 0.9 },
+  { id: 'golden-gate-far', root: 'golden_gate_bridge', meshes: ['far_bridge'], color: '#ff8840', strength: 0.3, foot: 0.85, crown: 0.4, dusk: 0.2 },
   // Bay Bridge west span: The Bay Lights, white LEDs on the suspender cables, and pale tower floods.
   // (ferry-bridge-look: the night photographs show the cables as strings of light and the towers as dark steel with a
   // faint wash; at 3.2 and 0.12 the cables read as solid white bars and the towers as white posts. Now 1.6 (suspenders only: bay-bridge/bridge.js splitMainCables) and 0.035.)

@@ -6,29 +6,31 @@
 // when a first visit drops frames.
 //
 //                      High                  Medium                 Low (main.js, ?quality=low)
-//   pixel ratio        up to 1.5             1.0                    1.0
+//   pixel ratio        up to 1.5             up to 1.5              1.0
 //   anti-aliasing      MSAA                  2x (look picture)      off
 //   ambient occlusion  12 taps               8 taps                 off
-//   sun shadow map     3072 px (look)        1024 px                no shadows
+//   sun shadow map     3072 px (look)        3072 px (look)         no shadows
+//   large textures     full size             full size              half size (air-perf/texture-gate.js)
 //   sky and water      full atmosphere       full atmosphere        light sky (low-sky.js)
 //   wet road mirror    on (auto)             on (auto)              off
-//   pedestrians        all                   all                    62 %
+//   pedestrians        all                   all                    all (fewer detailed bodies)
 //   draw distance      14 km, whole skyline  same                   same
 //   tree density       all trees             same                   same
+// Play Online also caps the automatic 3D buffer in air-perf/browser-frame.js.
 // Medium is High with the first rows lowered: main.js reads only "low", so Medium runs the
-// High path and this module lowers those settings (anti-aliasing at context creation, the rest in
-// applyQuality once the renderer exists, the shadow map size when the sun appears; the look's
-// own Medium row, look/settings.js, for the picture's MSAA and ambient occlusion).
-// High and Cinematic (?quality=cinema) keep every setting they had.
+// High path and this module lowers anti-aliasing at context creation; the look's own Medium row
+// (look/settings.js) lowers the picture's MSAA and ambient occlusion. Pixel ratio, shadow map and
+// texture size are High's (2026-12-03: the lowered ones made cars and shadows visibly soft).
+// Explicit High and Cinematic (?quality=cinema) keep their full resolution.
 export const LEVELS = Object.freeze(['low', 'medium', 'high']);
 const KEY = 'fogcity.quality';
 /** The frame-rate watch's lowered level for a machine with no saved choice (air-perf/governor.js). */
 export const AUTO_KEY = 'fogcity.quality.auto';
-const LABELS = { low: 'Low', medium: 'Medium', high: 'High', cinema: 'Cinematic' };
+const LABELS = { auto: 'Auto', low: 'Low', medium: 'Medium', high: 'High', cinema: 'Cinematic' };
 // Cinematic (?quality=cinema) is the trailer finish of the shared look (waterfront/look/cinema.js): High here,
 // plus bloom, motion blur, depth of field and a film grade there. It is offered in the menu but never saved,
 // so the next plain visit is back on the saved level.
-const MENU = ['low', 'medium', 'high', 'cinema'];
+const MENU = ['auto', ...LEVELS, 'cinema'];
 
 function stored() {
   if (typeof window === 'undefined') return null;
@@ -74,6 +76,9 @@ export function gpuName(search = typeof location === 'undefined' ? '' : location
 /** How the page's level was chosen: 'flag' | 'saved' | 'auto'. */
 export function qualitySource(search = typeof location === 'undefined' ? '' : location.search) {
   const flag = new URLSearchParams(search).get('quality');
+  // A reload of our own automatic URL should keep the browser pixel budget.
+  // Opening the same URL in a new tab is an explicit choice.
+  if (LEVELS.includes(flag) && globalThis.history?.state?.fcAutoQuality === flag && !LEVELS.includes(stored())) return 'auto';
   if (LEVELS.includes(flag) || flag === 'cinema') return 'flag';
   return LEVELS.includes(stored()) ? 'saved' : 'auto';
 }
@@ -88,7 +93,8 @@ export function qualityLevel(search = typeof location === 'undefined' ? '' : loc
   if (LEVELS.includes(saved)) return saved;
   const byGpu = gpuClassLevel(gpu ?? (typeof window === 'undefined' ? '' : gpuName(search)), typeof navigator === 'undefined' ? 0 : navigator.hardwareConcurrency);
   const auto = storedAuto();
-  return LEVELS.includes(auto) && LEVELS.indexOf(auto) < LEVELS.indexOf(byGpu) ? auto : byGpu;
+  // (the watch's saved level: a lower one after slow frames, or High for a Medium machine whose frames were healthy)
+  return LEVELS.includes(auto) && (LEVELS.indexOf(auto) < LEVELS.indexOf(byGpu) || (auto === 'high' && byGpu === 'medium')) ? auto : byGpu;
 }
 
 const source = typeof window === 'undefined' ? 'flag' : qualitySource();
@@ -103,7 +109,8 @@ if (typeof window !== 'undefined') {
   const params = new URLSearchParams(location.search);
   if (!params.has('quality') && level !== 'high') {
     params.set('quality', level);
-    history.replaceState(history.state, '', `${location.pathname}?${params}${location.hash}`);
+    const state = source === 'auto' ? { ...history.state, fcAutoQuality: level } : history.state;
+    history.replaceState(state, '', `${location.pathname}?${params}${location.hash}`);
   }
   if (level === 'medium') {
     const getContext = HTMLCanvasElement.prototype.getContext;
@@ -114,53 +121,57 @@ if (typeof window !== 'undefined') {
   }
 }
 
-/** Medium's settings on the running game (called once from trackLoads). */
-export function applyQuality({ scene, renderer }) {
-  if (level !== 'medium') return;
-  renderer.setPixelRatio(1);
-  renderer.setSize(innerWidth, innerHeight);
-  addEventListener('resize', () => renderer.setPixelRatio(1));
-  // The sun is made later in the start: lower its shadow map when it appears, before its first shadow.
-  const lower = () => {
-    let found = false;
-    scene.traverse((o) => {
-      if (o.isDirectionalLight && o.castShadow) {
-        if (o.shadow.mapSize.x > 1024) {
-          o.shadow.mapSize.set(1024, 1024);
-          o.shadow.map?.dispose(); o.shadow.map = null;
-        }
-        // (air-perf 3: a sun already at 1024 px also ends the watch; before, the whole scene was walked
-        // 20 times a second for two minutes when the look had made it 1024 px itself)
-        found = true;
-      }
-    });
-    return found;
-  };
-  const timer = setInterval(() => { if (lower()) clearInterval(timer); }, 50);
-  setTimeout(() => clearInterval(timer), 120000);
+/**
+ * Medium's settings on the running game (called once from trackLoads). Nothing since 2026-12-03: Medium keeps
+ * High's pixel ratio (up to 1.5) and its 3072 px sun shadow (look/settings.js). At pixel ratio 1 and 1024 px
+ * every edge and every shadow was soft on a Retina screen, and Safari runs every Mac at Medium (it hides the
+ * chip). A slow machine still drops to pixel ratio 1 through the frame-rate watch (air-perf/governor.js).
+ */
+export function applyQuality() {}
+
+function chooseQuality(choice) {
+  try {
+    if (choice === 'auto') localStorage.removeItem(KEY);
+    else if (choice !== 'cinema') localStorage.setItem(KEY, choice);
+  } catch {} // The URL also works when storage is blocked.
+  const params = new URLSearchParams(location.search);
+  if (choice === 'auto') params.delete('quality');
+  else params.set('quality', choice);
+  const search = params.toString();
+  if (search !== location.search.slice(1)) {
+    location.search = search;
+    return;
+  }
+  // Auto may already have written the chosen level into this URL. Remove
+  // that marker before reloading, including when we couldn't save the choice.
+  if (history.state?.fcAutoQuality) {
+    const state = { ...history.state };
+    delete state.fcAutoQuality;
+    history.replaceState(state, '');
+  }
+  location.reload();
 }
 
 /** A Quality select in the start menu and the drive menu; a change saves it and reloads. */
 export function installQualityMenu() {
   if (typeof document === 'undefined') return;
   const place = () => {
-    for (const [anchorId, cls] of [['intro-weather', ''], ['weather', 'opt-field']]) {
+    // menu-clean still groups the start field by its original ID.
+    for (const [anchorId, selectId, cls] of [
+      ['intro-location', 'intro-weather-quality', ''],
+      ['weather', 'weather-quality', 'opt-field'],
+    ]) {
       const anchor = document.getElementById(anchorId)?.closest('label');
-      if (!anchor || document.getElementById(`${anchorId}-quality`)) continue;
+      if (!anchor || document.getElementById(selectId)) continue;
       const label = document.createElement('label');
       if (cls) label.className = cls;
       const select = document.createElement('select');
-      select.id = `${anchorId}-quality`;
+      select.id = selectId;
       select.setAttribute('aria-label', 'Graphics quality');
       select.title = 'Graphics quality (the page reloads)';
-      const shown = new URLSearchParams(location.search).get('quality') === 'cinema' ? 'cinema' : level;
+      const shown = source === 'auto' ? 'auto' : cinemaFlag ? 'cinema' : level;
       for (const l of MENU) select.append(new Option(LABELS[l], l, false, l === shown));
-      select.addEventListener('change', () => {
-        if (select.value !== 'cinema') try { localStorage.setItem(KEY, select.value); } catch {}
-        const p = new URLSearchParams(location.search);
-        p.set('quality', select.value);
-        location.search = p.toString();
-      });
+      select.addEventListener('change', () => chooseQuality(select.value));
       if (cls) { const span = document.createElement('span'); span.textContent = 'Quality'; label.append(span, select); }
       else label.append('Quality', select);
       anchor.after(label);

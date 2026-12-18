@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { buildingRecordMap } from '../city/building-records.mjs';
 import { northPoint } from './north-point.mjs';
 import { frontages } from './sites.mjs';
 import { buildFrontage } from './model.js';
@@ -13,7 +14,7 @@ const blocks = [
 ];
 
 export function createPradoFrontages(scene,world,{quality='high'}={}) {
-  const records=new Map(world.tiles.flatMap(t=>(t.buildings??[]).map(b=>[b.id,b])));
+  const records=buildingRecordMap(world.tiles, blocks.flatMap(block => block.sites.map(s => s.id)));
   const materials={
     matte:new T.MeshStandardMaterial({vertexColors:true,roughness:.87,envMapIntensity:.42}),
     glass:new T.MeshStandardMaterial({vertexColors:true,roughness:.27,metalness:.12,envMapIntensity:.92,emissive:'#657785',emissiveIntensity:.12}),

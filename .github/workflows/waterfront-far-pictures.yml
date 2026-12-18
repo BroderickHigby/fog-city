@@ -1,0 +1,35 @@
+name: Waterfront far pictures
+# Does the far-texture setting change the picture? A set of frozen postcard views of the built game,
+# captured in Chrome on a hosted runner (hosted Macs were out of capacity on 2026-12-04; the software renderer samples textures by the same rules) with the setting off, off again and on, and compared.
+# Read-only: it publishes nothing. The numbers are in the job log.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: waterfront-far-pictures-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pictures:
+    name: Compare far textures small and full
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:waterfront "$RUNNER_TEMP/site"
+      - run: node scripts/qa/waterfront/far-pictures.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/far-pictures"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: far-pictures
+          path: ${{ runner.temp }}/far-pictures
+          if-no-files-found: ignore

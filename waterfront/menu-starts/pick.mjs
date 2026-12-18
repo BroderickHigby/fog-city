@@ -1,0 +1,64 @@
+// Pick the street before the game loads so the loading picture, menu and first playable
+// frame agree. The default race starts at the Ferry Building. Without the opening race,
+// use Marina Green. A chosen street without a matching still uses the menu background.
+// See ./index.js for the page binding and scripts/qa/waterfront/start-stills.mjs for captures.
+
+import { openingWanted, OPENING_COURSE } from '../sticky/opening-course.mjs';
+
+/** The waterfront starts of the menu: id -> name (start-menu.js lists them from here). */
+export const WATERFRONT_STARTS = Object.freeze({
+  ferry: 'Ferry Building', wharf: 'Fisherman’s Wharf', fort: 'Fort Mason',
+  marina: 'Marina Green', crissy: 'Crissy Field', 'fort-point': 'Fort Point',
+  'south-beach': 'South Beach', ballpark: 'Oracle Park',
+});
+
+/** The named neighborhood streets (city-dispatch.mjs cityStarts has the same names: the spec checks). */
+export const NEIGHBORHOOD_STARTS = Object.freeze({
+  'chestnut-shops': 'Marina · Chestnut Street restaurants',
+  'filbert-crest': 'Russian Hill · Filbert Street',
+  'lincoln-boulevard': 'Presidio · Lincoln Boulevard',
+  mission: 'Mission · Valencia Street',
+  'hayes-valley': 'Hayes Valley · Hayes Street',
+  'north-beach': 'North Beach · Columbus Avenue',
+  'pacific-heights': 'Pacific Heights · Fillmore Street',
+  'inner-richmond': 'Inner Richmond · Clement Street',
+  castro: 'Castro · Castro Street',
+  'inner-sunset': 'Inner Sunset · Irving Street',
+});
+
+/** Where a page with no chosen start begins. */
+export const DEFAULT_START = 'marina';
+
+/**
+ * The first race's grid, The Embarcadero by the Ferry Building (sticky/opening-course.mjs): where a page with no chosen start
+ * begins while the opening race is offered (first-race polish 2026-12-03: the loading picture, the menu and the
+ * race's start line are one place). Not a `?view=` id: main.js starts on the grid itself.
+ */
+export const OPENING_START = 'race-grid';
+
+/** The starts that have a loading picture. */
+export const STILL_STARTS = Object.freeze([DEFAULT_START, OPENING_START]);
+
+/** The start's name for the menu, or null when this file does not know it. */
+export const startName = (id) => (id === OPENING_START ? OPENING_COURSE.short : WATERFRONT_STARTS[id] ?? NEIGHBORHOOD_STARTS[id] ?? null);
+
+/** URL parameters that set their own start or camera: with any of them the page picks nothing. */
+export const OWN_START = Object.freeze(['sight', 'photo', 'tune', 'reviewCamera']);
+
+/**
+ * The start for this page load: { id, chosen } or null (a sight, a photo or a race-feel URL has its own).
+ * `?view=<id>` is the player's own choice; with no view, the opening race's grid while that race is
+ * offered (opening-course.mjs openingWanted), else DEFAULT_START.
+ */
+export function pickStart(params) {
+  if (OWN_START.some((key) => params.has(key))) return null;
+  const view = params.get('view');
+  if (view) return { id: view, chosen: true };
+  return openingWanted(params) ? { id: OPENING_START, chosen: false, opening: true } : { id: DEFAULT_START, chosen: false };
+}
+
+/** The loading picture's light for a weather id: the two the pictures are made in. */
+export const startLook = (weather) => (weather === 'night' || weather === 'blue-hour' ? 'night' : 'day');
+
+/** The loading picture's file for a start, or null when it has none (the page then shows no street at all). */
+export const startStill = (id, weather) => (STILL_STARTS.includes(id) ? `${id}-${startLook(weather)}.webp` : null);

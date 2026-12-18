@@ -9,7 +9,6 @@ export default defineConfig({
   use: {
     baseURL: "http://127.0.0.1:4189",
     browserName: "chromium",
-    channel: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? undefined : "chrome",
     viewport: { width: 1280, height: 800 },
     launchOptions: {
       executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,

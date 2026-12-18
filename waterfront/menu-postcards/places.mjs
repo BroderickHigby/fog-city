@@ -24,6 +24,8 @@ export const PLACES = Object.freeze({
   'golden-gate-air-800': ['The Golden Gate from the air', 'Golden Gate Bridge'],
   'golden-gate-fort-point': ['Golden Gate Bridge', 'Fort Point'],
   'golden-gate-fort-point-dusk': ['Golden Gate Bridge at dusk', 'Fort Point'],
+  'golden-gate-full': ['Golden Gate Bridge', 'From Torpedo Wharf'],
+  'golden-gate-full-dusk': ['Golden Gate Bridge at dusk', 'From Torpedo Wharf'],
   'alcatraz-headlands': ['Alcatraz Island', 'San Francisco Bay'],
   'coit-north-beach': ['Coit Tower and the bay', 'Telegraph Hill'],
   'coit-night': ['Coit Tower at night', 'Telegraph Hill'],
@@ -46,7 +48,7 @@ export const PLACES = Object.freeze({
 
 /** The still pictures of the loading screen, in the order they are shown (14, about 20 kB each). */
 export const STILLS = Object.freeze([
-  'ferry-front', 'golden-gate-fort-point-dusk', 'palace-fine-arts', 'alamo-postcard', 'ggp-conservatory',
+  'ferry-front', 'golden-gate-full-dusk', 'palace-fine-arts', 'alamo-postcard', 'ggp-conservatory',
   'alcatraz-headlands', 'crissy-to-bridge', 'hyde-turnaround', 'golden-gate-air-800', 'marina-blvd-west-dusk',
   'bay-bridge-under', 'ggp-bandshell', 'coit-north-beach', 'ferry-front-night',
 ]);

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { buildingRecordMap } from '../city/building-records.mjs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { LOTS } from './lots.mjs';
 import { planHouse } from './plan.mjs';
@@ -24,7 +25,7 @@ const HERO_HOUSES = {
 const HERO_NEAR = 150;
 
 export function createMarinaHouses(scene, world, {quality='high',onLot=null}={}) {
-  const lookup=new Map(world.tiles.flatMap(t=>(t.buildings??[]).map(b=>[b.id,b])));
+  const lookup=buildingRecordMap(world.tiles, ['201006.0035372', ...LOTS.flatMap(([id]) => [id, id+'-tower'])]);
   const shared=lookup.get('201006.0035372');
   if(shared)for(const record of splitMarinaPair(shared))lookup.set(record.id,record);
   const root=new T.Group();root.name='Marina Boulevard houses';scene.add(root);

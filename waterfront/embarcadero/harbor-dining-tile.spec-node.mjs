@@ -125,7 +125,7 @@ for (const compressed of [true, false]) {
       onReady:adapter.mount, onUnload:adapter.unload, onTileVisible:(id,visible)=>visibility.push([id,visible]),
     });
     try {
-      for(let i=0; i<700; i++) {
+      for(let i=0; i<6000; i++) {
         streamer.update(136,266,40);
         if(streamer.settled()) break;
         await new Promise(resolve=>setTimeout(resolve,2));

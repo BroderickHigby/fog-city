@@ -161,11 +161,12 @@ function lineMesh(cabling, color, air) {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = 'attribute vec3 aOther;\nattribute vec2 aSide;\nuniform vec2 ggView;\nuniform vec2 ggLine;\nvarying float vGgCover;\n'
       + shader.vertexShader.replace('#include <project_vertex>', LINE_VERTEX);
-    shader.fragmentShader = 'varying float vGgCover;\n' + air.pars + shader.fragmentShader
+    const lit = shader.fragmentShader
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n      normal = normalize(vNormal);')
       .replace('#include <opaque_fragment>', air.mix + '\n      if (vGgCover < .15) discard;\n      gl_FragColor.a = vGgCover;');
+    shader.fragmentShader = 'varying float vGgCover;\n' + air.pars + (air.fog ? air.fog(lit) : lit);
   };
-  m.customProgramCacheKey = () => 'gg-line-v1';
+  m.customProgramCacheKey = () => 'gg-line-v2';
   const mesh = new THREE.Mesh(g, m);
   mesh.name = 'gg-detail-lines';
   mesh.frustumCulled = false;
@@ -186,7 +187,8 @@ function solid(name, parts, material, withUv) {
 
 /**
  * Add the detail to a loaded bridge model. `paint` is the model's span paint material and
- * `air` holds the shared haze uniforms and shader text from render.js.
+ * `air` holds the shared haze uniforms and shader text from render.js (and optionally `fog`, which
+ * rewrites the scene fog of a fragment shader, and `frame`, called once a frame before the lines draw).
  * Returns the counts for QA, or null when the model is not the expected one.
  */
 export function addBridgeDetail(model, paint, air) {
@@ -215,6 +217,7 @@ export function addBridgeDetail(model, paint, air) {
 
   const eye = new THREE.Vector3(), size = new THREE.Vector2();
   far.onBeforeRender = (renderer, scene, camera) => {
+    air.frame?.();
     renderer.getDrawingBufferSize(size);
     far.userData.ggLineUniforms.ggView.value.copy(size);
     host.worldToLocal(eye.setFromMatrixPosition(camera.matrixWorld));

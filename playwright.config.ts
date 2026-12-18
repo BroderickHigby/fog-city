@@ -38,8 +38,8 @@ export default defineConfig({
   // packs it in the runner. With one worker the whole suite peaks at 3.0 GB (runner, Vite
   // server and browser, 2026-10-21; 8.8 min); each extra worker adds another city browser.
   // Locally one at a time, so a plain `pnpm verify` on a 16 GB machine shared with other
-  // checkouts never runs out of memory (docs/testing.md, "Memory"). CI keeps Playwright's
-  // default (half the runner's cores): one job per runner. Override for one run: --workers=N.
+  // checkouts never runs out of memory (docs/testing.md, "Memory"). CI passes --workers=1 to each
+  // of its shards (.github/workflows/ci.yml). Override for one run: --workers=N.
   workers: CI ? undefined : 1,
   // Per-test artefacts only. What the suite writes on purpose lives beside it in test-results/
   // (perf.json, shots/) and so survives the next run's clean-up of this directory.
@@ -52,6 +52,11 @@ export default defineConfig({
     viewport: VIEWPORT,
     trace: { mode: "retain-on-failure", screenshots: false, snapshots: true },
     screenshot: "only-on-failure",
+    // A click, key press or fill that cannot act (the control never appears, or something covers
+    // it) fails after 2 minutes and names its step. With no limit it waited silently until the
+    // whole test timed out: on 2026-12-05 the 35-minute multiplayer social test ran out on a slow
+    // runner with no clue which step hung. Two minutes is about 40 SwiftShader SF frames.
+    actionTimeout: 120_000,
   },
   projects: [
     { name: "chromium", use: { browserName: "chromium", launchOptions: { args: SWIFTSHADER_ARGS } } },

@@ -151,7 +151,12 @@ test('planting: every tree is its own irregular shape, in cells of three tiers, 
   assert.ok(TIERS.near > 600 && TIERS.mid > TIERS.near && CELL_M === 250);
 });
 
-test('planting: a cell builds the tier the camera needs, swaps with distance and frees its full trees far away', () => {
+test('planting: a cell builds the tier the camera needs, swaps with distance and frees its full trees far away', (t) => {
+  // A cell builds at most 5 ms of meshes per 14 ms frame slice, read from performance.now(). Give each
+  // update its own frame on a fake clock: on the real one a slow first build (a busy CI runner) used
+  // up the slice, the next tier was not built in the following calls and the test failed at random.
+  let clock = 0;
+  t.mock.method(performance, 'now', () => (clock += 20));
   const group = createSutroForest({ gum: forest.gum.slice(0, 30), conifer: [], garden: [], scrub: [] });
   group.updateMatrixWorld(true);
   const cell = group.children[0], cam = new THREE.PerspectiveCamera();
@@ -177,11 +182,13 @@ test('ground mask: a PNG of the region at 2 m a pixel; the shader reads it befor
   assert.equal(cover.match(/fcGroundCover\( fcSutroGround\(/g).length, 2, 'near and far ground both pass through the hill ground');
 });
 
-test('finishGoldenGateSet leaves other landmarks alone and adds the planting under Sutro Tower once', () => {
+test('finishGoldenGateSet leaves other landmarks alone and adds the planting under Sutro Tower once', async () => {
   const other = new THREE.Group(); other.name = 'landmark:coit-tower';
   assert.equal(finishGoldenGateSet(other), null);
   const sutro = new THREE.Group(); sutro.name = 'landmark:sutro-tower'; sutro.position.set(-5210.21, 255.22, 4468.51);
-  finishGoldenGateSet(sutro); finishGoldenGateSet(sutro);
+  // (the planting's data loads with the landmark: load-time T2)
+  const once = finishGoldenGateSet(sutro), twice = finishGoldenGateSet(sutro);
+  await Promise.all([once.ready, twice.ready]);
   assert.equal(sutro.children.filter((c) => c.name === 'Mount Sutro forest').length, 1);
   sutro.updateMatrixWorld(true);
   const cell = sutro.getObjectByName('Mount Sutro forest').children[0], p = new THREE.Vector3().setFromMatrixPosition(cell.matrixWorld);
@@ -189,6 +196,15 @@ test('finishGoldenGateSet leaves other landmarks alone and adds the planting und
   const mesh = cell.build(2), q = new THREE.Vector3().fromBufferAttribute(mesh.geometry.attributes.position, 0).applyMatrix4(mesh.matrixWorld);
   const first = cell.items.gum[0] ?? cell.items.conifer[0] ?? cell.items.garden[0];
   assert.ok(Math.hypot(q.x - first[0], q.z - first[2]) < 3, 'world position kept');
+});
+
+test('the planting data loads through a script module: a dynamic import of a JSON file fails on the dev server', async () => {
+  // Vite's dev server answers a JSON import with a script. With `with { type: 'json' }` (which Node
+  // needs) the browser then refuses it as a JSON module, and the forest never appears with `pnpm dev`.
+  const source = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  assert.equal(/\bimport\(\s*['"`][^'"`]*\.json['"`]/.test(source), false, 'index.js imports a JSON file dynamically');
+  const data = (await import('./sutro-forest-data.mjs')).default;
+  assert.equal(data, forest, 'the same data as the JSON file');
 });
 
 test('riprap: angular stones (not balls) and a surf ribbon from the foot of the stones seaward', () => {

@@ -1,5 +1,13 @@
+import { gradeAtRest } from './vehicle-ground.mjs';
+
 // The chassis, tires and chase camera share one render time between physics ticks.
-export function drivingPose(before, after, previousSprings, springs, alpha) {
+export function drivingPose(before, after, previousSprings, springs, alpha, surface) {
+  // Seed the body filter with the actual grade, avoiding a one-frame kick
+  // when the first physics tick supplies the previously missing pitch/roll.
+  if (surface && !springs.tumble && !previousSprings.tumble) {
+    before = gradeAtRest(before, surface);
+    after = gradeAtRest(after, surface);
+  }
   const mix = (a, b) => a + (b - a) * alpha;
   const car = { ...after };
   for (const key of ['x', 'y', 'z', 'speed', 'lateral', 'steer', 'pitch', 'roll'])

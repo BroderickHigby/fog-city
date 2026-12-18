@@ -57,8 +57,9 @@ test('only blocks with a bare strip between the carriageways carry an island; ev
 
 test('nobody parks along the median of Marina Boulevard; the house and Green kerbs keep their cars', () => {
   const divided = medianEdges(roads);
-  assert.ok(divided.size >= 12);
-  for (const id of divided) assert.equal(roads.edges.find((e) => e.id === id).name, 'Marina Blvd');
+  // (every divided street of the city has a median nobody parks along; Marina Boulevard's twelve carriageways among them)
+  assert.ok(roads.edges.filter((e) => divided.has(e.id) && e.name === 'Marina Blvd').length >= 12);
+  assert.ok(roads.edges.some((e) => divided.has(e.id) && e.name === 'The Embarcadero'));
   const degree = new Map();
   for (const e of roads.edges) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
   const { cars } = planKerb([-4300, -1300, -3800, -1100], { roads, rules: new Map(), degree, ground: () => 3, buildings: [], cameras: [] });

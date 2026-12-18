@@ -79,6 +79,12 @@ export function respawnPose(route, progress) {
   if (turnAt(s) > R.turn) s = s0;
   return route.at(s, route.lane(s));
 }
+
+// A corner can move a recovery up to 75 m back, outside the nearest-point window.
+// Search from the actual lane position without losing gates or awarding progress.
+export function rejoinProgress(progress, pose) {
+  return { ...progress, s: pose.s, back: 0, dist: 0 };
+}
 /**
  * M3, the rolling respawn (race plan 2.2): the car comes back at the larger of 12 m/s and 60% of
  * its speed one second before the respawn, and has no car-to-car contact for 1.5 s.
@@ -92,13 +98,16 @@ export const respawnSpeed = (speedOneSecondBefore) => Math.max(RESPAWN.least, RE
  * stuck (under HELP.slow m/s, or tipped past HELP.tipped) for HELP.stuck seconds it offers the way back.
  * The offer is one key, R (or the Recover button): respawn() puts the car back on the course rolling.
  */
-export const HELP = Object.freeze({ slow: 1, stuck: 3, tipped: 0.7 });
-export const createHelp = () => ({ stuck: 0, off: 0, offer: null });
+// (owner, 2026-12-03: "make it so it's not like if I crash, it's the end": the offer comes sooner, and HELP.auto s
+// after it (HELP.offAuto s off the course) the race puts the car back by itself, as R would: `auto`.)
+export const HELP = Object.freeze({ slow: 1, stuck: 2, tipped: 0.7, auto: 1.5, offAuto: 3 });
+export const createHelp = () => ({ stuck: 0, off: 0, offer: null, rejoinIn: null, auto: false });
 /** One tick: { speed (m/s), dist (m from the route), upright (true unless on its side or roof) }. */
 export function stepHelp(h, { speed, dist, upright: up = true }, dt) {
   const stuck = speed < HELP.slow || !up ? h.stuck + dt : 0;
   const off = dist > COURSE.onRoute ? h.off + dt : 0;
-  return { stuck, off, offer: off > 0 ? 'off' : stuck >= HELP.stuck ? 'stuck' : null };
+  const left = off > 0 ? HELP.offAuto - off : stuck >= HELP.stuck ? HELP.stuck + HELP.auto - stuck : null;
+  return { stuck, off, offer: off > 0 ? 'off' : stuck >= HELP.stuck ? 'stuck' : null, rejoinIn: left === null ? null : Math.max(0, left), auto: left !== null && left <= 0 };
 }
 /** True unless the car's roll or pitch is past HELP.tipped (rad). */
 export const upright = (car) => Math.abs(car.roll ?? 0) < HELP.tipped && Math.abs(car.pitch ?? 0) < HELP.tipped;

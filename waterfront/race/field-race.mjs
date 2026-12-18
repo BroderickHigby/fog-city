@@ -4,9 +4,9 @@
 // from its grid slot; the seven rivals by their drivers (field.mjs). Each tick in the game's order:
 // the rivals step (each meets the others), the cells, the slipstream, then the player's car steps and
 // meets their bodies; its contacts on a rival are that rival's. Flat pavement under every wheel. Pure.
-import { createProgress, advanceProgress, crossed, respawnPose, respawnSpeed, RESPAWN, createHelp, stepHelp, upright } from './course.mjs';
+import { createProgress, advanceProgress, crossed, respawnPose, rejoinProgress, respawnSpeed, RESPAWN, createHelp, stepHelp, upright } from './course.mjs';
 import { receiveHit, daxCircles, daxGain, readyCells } from './rival-driver.mjs';
-import { createField, gridSlots, gridOrder, stepRivals, standings, carView, FIELD } from './field.mjs';
+import { createField, gridSlots, orderFor, stepRivals, standings, carView, FIELD } from './field.mjs';
 import { raceAutopilot } from './autopilot.mjs';
 import { RACE_TUNES } from './tune.mjs';
 import { createRaceCar, stepRaceCar, settleRaceCar } from './race-car.mjs';
@@ -22,14 +22,15 @@ const HZ = 60;
 
 /**
  * One race of the field on `course` (courses.mjs). ctx: { world, course, cells (layoutPickups of the
- * course), ground, seed, paceBase, seconds, after (s after the first car is in), entries }. Returns
+ * course), ground, seed, paceBase, seconds, after (s after the first car is in), entries,
+ * boost (whether the test driver spends earned NOS) }. Returns
  * { order ([{ key, name, at (s) | null, best }]), player (its position 1..8), winner, hits, ... }.
  */
-export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1, paceBase = 1, seconds = 420, after = 40, entries = FIELD, onTick = null }) {
+export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1, paceBase = 1, seconds = 420, after = 40, entries = FIELD, boost = true, onTick = null }) {
   const dt = 1 / HZ, route = course.route, finish = course.finish, gates = course.gates;
   const targetOffset = (s) => route.lane(s) - (route.street(s).oneway ? 1.8 : 2.4);
   const tireHeight = () => 0;
-  const order = gridOrder(seed, entries.length), slots = gridSlots(course);
+  const order = orderFor(course, seed, entries.length), slots = gridSlots(course);
   let rivals = createField(course, { seed, order, ground, entries });
   const ps = slots[order.player];
   let car = makeCar(ps.x, ps.z, ps.heading, ground(ps.x, ps.z));
@@ -76,12 +77,13 @@ export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1,
     }
     if (help.offer && !youIn) {
       const p = respawnPose(route, you), speed = respawnSpeed(speeds[(tick + 1) % HZ]);
+      you = rejoinProgress(you, p);
       car = { ...makeCar(p.x, p.z, p.heading, ground(p.x, p.z)), speed };
       susp = restingSuspension(wheelSupports(car, tireHeight));
       rc = settleRaceCar(rc); help = createHelp(); graceUntil = tick + RESPAWN.graceTicks; respawns++;
     }
     const pos = route.nearest(car.x, car.z, you.s);
-    const auto = youIn ? { throttle: 0, steer: 0, brake: .6, drift: false, boost: false } : raceAutopilot(route, car, pos, { lateral: 17, cruise: 60, drift: true, boost: true,
+    const auto = youIn ? { throttle: 0, steer: 0, brake: .6, drift: false, boost: false } : raceAutopilot(route, car, pos, { lateral: 17, cruise: 60, drift: true, boost,
       pips: pipsReady(rc.boost), firing: firing(rc.boost), drifting: rc.drift.phase === 'drift' });
     const stepped = stepRaceCar(rc, tune, { drift: Boolean(auto.drift), boost: Boolean(auto.boost), steer: auto.steer, throttle: auto.throttle, brake: auto.brake }, car, dt);
     rc = stepped.raceCar;

@@ -1,32 +1,19 @@
-import { AmbienceSynth } from '../src/audio/ambience-synth.ts';
-import {
-  ambienceLevels,
-  AmbientEventClock,
-  districtAt,
-  TRAFFIC_M,
-  CROWD_M,
-} from '../src/audio/ambience.ts';
+import { startChime } from './race/start-chime.mjs';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { createImpactTracker } from './contact-effects/impacts.mjs';
 import { createImpactVoices } from './contact-effects/voices.js';
 import { KERB_CLIPS } from './contact-effects/kerb-sounds.mjs';
+import { CRASH_CLIPS } from './contact-effects/crash-sounds.mjs';
 import {createStreetReactions} from './contact-effects/street-reactions.mjs';
 import {createFootsteps} from './promenade/footsteps.mjs';
 import { createGameVoices } from './voices/clips.js';
 import { robotVoiceOn } from './voices/robot.mjs';
 
-const weatherConditions = {
-  dusk: { fog: 0.15, rain: 0, hour: 18, sheltered: false },
-  fog: { fog: 0.85, rain: 0, hour: 10, sheltered: false },
-  clear: { fog: 0, rain: 0, hour: 14, sheltered: false },
-  morning: { fog: .08, rain: 0, hour: 8, sheltered: false },
-  'blue-hour': { fog: .10, rain: 0, hour: 20, sheltered: false },
-  night: { fog: .08, rain: 0, hour: 23, sheltered: false },
-};
-
 export function createStreetAudio(ctx, bus, audible = () => true, budget = undefined) {
-  const ambience = new AmbienceSynth(ctx, bus),
-    clock = new AmbientEventClock();
+  // No background bed (owner, 2026-12-04: "we don't need to have the ocean sound in the background
+  // the whole time", and "a weird other sound"): the synthesised wind, traffic rumble, crowd murmur,
+  // gulls and foghorn of src/audio/ambience-synth.ts no longer play. The street is heard through
+  // its events: footsteps, doors, horns, voices, impacts.
   const sounds = new Map();
   const footsteps=createFootsteps();
   // The recorded voices (waterfront/voices): street shouts and Dax's race lines share one player,
@@ -112,41 +99,23 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
       voice.start();
     }
   }
-  /**
-   * Another car's horn (waterfront/race: Dax's two-tone air horn): the horn sample at two
-   * pitches together for `seconds`, one step higher when `high`. It never cuts the player's horn.
-   */
-  function otherHorn(seconds, high = false, gain = 0.24) {
-    if (!audible() || ctx.state !== 'running' || !sounds.has('horn')) return false;
-    const t = ctx.currentTime, level = ctx.createGain();
-    level.gain.setValueAtTime(0, t);
-    level.gain.linearRampToValueAtTime(gain, t + 0.02);
-    level.gain.setValueAtTime(gain, t + Math.max(0.03, seconds - 0.04));
-    level.gain.linearRampToValueAtTime(0, t + seconds);
-    level.connect(bus);
-    const voices = (high ? [1.26, 1.59] : [1.12, 1.41]).map((rate) => {
-      const voice = ctx.createBufferSource();
-      voice.buffer = sounds.get('horn');
-      voice.loop = true;
-      voice.playbackRate.value = rate;
-      voice.connect(level);
-      voice.start(t);
-      voice.stop(t + seconds + 0.02);
-      return voice;
-    });
-    voices[0].onended = () => { for (const voice of voices) voice.disconnect(); level.disconnect(); };
-    return true;
+  // Each note follows a simulation event. Pausing can't trigger the next light early.
+  function raceChime(cue) {
+    if (!audible() || document.hidden || ctx.state === 'closed') return;
+    const samples = startChime(cue, ctx.sampleRate);
+    const voice = ctx.createBufferSource();
+    voice.buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
+    voice.buffer.copyToChannel(samples, 0);
+    voice.connect(bus);
+    voice.onended = () => voice.disconnect();
+    voice.start();
   }
-  let nextBackground = 0,
-    lastDistrict = null,
-    prevX = Infinity,
-    prevZ = Infinity,
-    inCar = false;
+  let inCar = false;
   // Collisions, scrapes, kerb strikes and landings, from the physics each tick.
-  // The recorded kerb clips (contact-effects/kerb-sounds.mjs): loaded once; until then the synthesised sounds play.
+  // The recorded kerb and crash clips (contact-effects/kerb-sounds.mjs, crash-sounds.mjs): loaded once; until then the synthesised sounds play.
   const kerbSamples = new Map();
-  for (const id of KERB_CLIPS)
-    fetch(CITY_ASSET_ROOT + 'audio/' + id + '.mp3')
+  for (const id of [...KERB_CLIPS, ...CRASH_CLIPS])
+    fetch(CITY_ASSET_ROOT + 'audio/' + id + '.mp3', { priority: 'low' })
       .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(Error(r.status))))
       .then((data) => ctx.decodeAudioData(data))
       .then((buffer) => kerbSamples.set(id, buffer))
@@ -171,31 +140,6 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
     inCar = cameraMode === 'bonnet';
     footsteps.update(car,viewer,people,guests,seconds,dt,cameraMode==='bonnet',play);
     reactions.update(car, people, seconds, inCar, audible() && ctx.state === 'running');
-    if (seconds < nextBackground) return;
-    nextBackground = seconds + 0.28;
-    if (Math.hypot(car.x - prevX, car.z - prevZ) > 30) {
-      lastDistrict = districtAt(car.x, car.z);
-      prevX = car.x;
-      prevZ = car.z;
-    }
-    const vehiclesNear = vehicles
-      .filter((v) => v.active)
-      .map((v) => Math.hypot(v.state.x - car.x, v.state.z - car.z))
-      .filter((d) => d < TRAFFIC_M);
-    const peopleNear = people.concat(guests).filter(p=>p&&p.visible!==false)
-      .map((p) => Math.hypot(p.x - car.x, p.z - car.z))
-      .filter((d) => d < CROWD_M);
-    const condition = weatherConditions[weather],
-      levels = ambienceLevels({
-        vehiclesNear,
-        peopleNear,
-        district: lastDistrict,
-        weather: condition,
-        inCar: cameraMode === 'bonnet',
-      });
-    ambience.set(levels);
-    for (const event of clock.update(levels, condition.fog, seconds))
-      ambience[event.kind](event.gain * 0.48, event.pan);
   }
   return {
     contact,
@@ -212,7 +156,7 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
     impacts: () => ({ ...impacts.info(), voices: voices.info() }),
     horn,
     setHorn,
-    otherHorn,
+    raceChime,
     passenger(event='shut') {
       if(event==='unlatch') play('door-close', .075, 2.45, 3600, .4);
       else play('door-close', 0.26, 0.96, 1800, 0.4);

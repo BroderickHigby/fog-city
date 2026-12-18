@@ -11,6 +11,10 @@ import * as T from 'three';
 import { cullInstances } from '../../src/render/pass-cull.ts';
 
 const REF_H = 18, REF_R = 10.5;
+// Radius of each reference model's lower wood, including leaning trunks.
+const TRUNK = { cypress: 1.22, pine: 1.07, ficus: 1.12, broad: 1.05, willow: 2.30 };
+const widthScale = t => (t.crown / 2) / REF_R;
+export const squareTrunkRadius = t => TRUNK[t.form] * widthScale(t);
 const seeded = (seed) => { let s = seed >>> 0; return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296); };
 function noise3(x, y, z) {
   const s = Math.sin(x * 1.7 + y * 3.1) * Math.cos(z * 2.3 - x * 0.9) + Math.sin(y * 4.3 + z * 1.3) * 0.5 + Math.sin(x * 5.1 - z * 4.7 + y) * 0.25;
@@ -167,7 +171,6 @@ export const NEAR_M = 65;
 /** The street trees in front of the row (6 figs on Steiner, 3 willows at the Hayes corner) stay full out to the
  * postcard eye on the lawn (86 to 135 m away): 9 trees only. */
 export const NEAR_STREET_M = 220;
-const nearFor = (kind) => (kind === 'ficus' || kind === 'willow' ? NEAR_STREET_M : NEAR_M);
 const FAR_M = 2600;
 
 /**
@@ -177,7 +180,8 @@ const FAR_M = 2600;
  * full crown size, a trunk, about 300 triangles), which holds the canopy from 800 m. update(eye) moves trees
  * between the tiers.
  */
-export function createConifers(trees, { shadows = true, textures = {}, passCull = null } = {}) {
+export function createConifers(trees, { shadows = true, textures = {}, passCull = null, nearRange = NEAR_M } = {}) {
+  const nearFor = (kind) => (kind === 'ficus' || kind === 'willow' ? NEAR_STREET_M : nearRange);
   const group = new T.Group(); group.name = 'Alamo Square trees';
   const wood = new T.MeshStandardMaterial({ name: 'alamo:conifer-wood', color: 0x7a6552, roughness: 0.95, metalness: 0, map: textures.bark ?? null });
   const figWood = new T.MeshStandardMaterial({ name: 'alamo:fig-wood', color: 0xd9d2c2, roughness: 0.88, metalness: 0, map: textures.bark ?? null });
@@ -250,7 +254,7 @@ export function createConifers(trees, { shadows = true, textures = {}, passCull 
       for (const t of set.list) {
         const d = Math.hypot(t.x - eye.x, t.y + t.height * 0.5 - eye.y, t.z - eye.z);
         if (d > FAR_M) continue;
-        const s = t.height / REF_H, wd = (t.crown / 2) / REF_R;
+        const s = t.height / REF_H, wd = widthScale(t);
         o.position.set(t.x, t.y, t.z); o.rotation.set(0, t.turn, 0); o.scale.set(wd, s, wd); o.updateMatrix();
         const near = d < nearFor(set.kind), target = near ? set.nearMeshes : set.farMeshes, at = near ? n++ : f++;
         for (const m of target) m.setMatrixAt(at, o.matrix);

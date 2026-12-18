@@ -4,6 +4,7 @@
 const KEY = 'fogcity.board.v1';
 const LOCAL_KEY = 'fogcity.board.local.v1';
 const OFF_KEY = 'fogcity.board.off.v1'; // set by "Delete my data": no new player is made until the player joins again
+const GHOST_KEY = 'fogcity.ghost.v1'; // the runs kept for ghost races (waterfront/ghost/run.mjs): "Delete my data" removes them too
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 export const DEFAULT_BOARD_URL = 'http://127.0.0.1:8788';
 
@@ -147,11 +148,15 @@ export function createBoardClient({ base = DEFAULT_BOARD_URL, storage = null, fe
     removeEmail: () => call('DELETE', '/players/me/email'),
     async deleteData() {
       const r = identity ? await call('DELETE', '/players/me') : { ok: true, data: { deleted: true } };
-      if (r.ok) { identity = null; writeJson(storage, KEY, null); writeJson(storage, LOCAL_KEY, null); writeJson(storage, OFF_KEY, true); }
+      if (r.ok) { identity = null; writeJson(storage, KEY, null); writeJson(storage, LOCAL_KEY, null); writeJson(storage, GHOST_KEY, null); writeJson(storage, OFF_KEY, true); }
       return r;
     },
     startRun: (courseId) => (identity ? call('POST', '/runs', { courseId }) : Promise.resolve({ offline: true })),
     finishRun: (runToken, courseId, timeMs) => call('POST', '/runs/finish', { runToken, courseId, timeMs }),
     top: (courseId) => call('GET', `/courses/${encodeURIComponent(courseId)}/top`, undefined, false),
+    /** Sends the packed run of the player's best time on a course (waterfront/ghost). The board takes it only for the time it holds. */
+    saveGhost: (courseId, timeMs, data) => call('PUT', `/courses/${encodeURIComponent(courseId)}/ghost`, { timeMs, data }),
+    /** A ghost to race: who = 'leader' | 'ahead' | 'me'. { ghost: { name, ms, data, me } | null }. Signed when this device has a player. */
+    ghost: (courseId, who) => call('GET', `/courses/${encodeURIComponent(courseId)}/ghost?who=${encodeURIComponent(who)}`),
   };
 }

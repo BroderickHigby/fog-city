@@ -1,6 +1,6 @@
 // The postcard album and photo mode (sticky plan S2, "see everything").
 //
-// - The album: a page for each part of the city, six postcard frames on each (the postcard cameras of
+// - The album: a page for each part of the city, up to six postcard frames on each (the postcard cameras of
 //   menu-postcards/postcards.json: the loading stills and the menu pan show the same views). An empty frame
 //   shows a grey outline of the view, its district and a hint (when, how, how far and which way), and
 //   "Guide me" puts a small compass at the top of the screen. A "My photos" page keeps the last photos.
@@ -16,14 +16,20 @@
 // Others call globalThis.__album.open() (the sticky loop's "Explore" choice) and __album.photo().
 import * as T from 'three';
 import postcards from '../menu-postcards/postcards.json' with { type: 'json' };
-import { albumPages, progress, matchShot, framable, judge, hint, REWARD, rewardId, pageRewardId, AIR } from './rules.mjs';
+import { galleryPhotos, playableViews, albumPages, progress, matchShot, framable, judge, hint, REWARD, rewardId, pageRewardId, AIR } from './rules.mjs';
 import { createAlbumStore, indexedBlobs } from './store.mjs';
 import { startCam, stepCam, forwardOf, eyeOf, RANGE, FILTERS, applyFilter, caption, fileName } from './photo.mjs';
 
-const VIEWS = postcards.views.filter(v => v.eye && v.target);
-const PAGES = albumPages(VIEWS);
-const BY_ID = new Map(VIEWS.map(v => [v.id, v]));
+// The outline pictures by file name. A URL built from a variable is invisible to the build, which then
+// leaves the pictures out of the release, so the build is shown every outline here.
+const OUTLINE_URLS = import.meta.env
+  ? import.meta.glob('./outlines/*.webp', { eager: true, query: '?url', import: 'default' })
+  : {};
+
+const ALL_VIEWS = postcards.views;
 const SAVE_W = 1600, ALBUM_W = 720;
+/** The note after a photo goes by itself after this long (ms): a plain photo, a collected postcard. */
+export const RESULT_MS = Object.freeze({ photo: 3500, postcard: 6000 });
 
 function el(tag, props = {}, ...kids) {
   const n = document.createElement(tag);
@@ -38,9 +44,21 @@ function el(tag, props = {}, ...kids) {
 const CAMERA_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3.6"/></svg>';
 
 export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, get, params = new URLSearchParams(location.search) }) {
+  const VIEWS = playableViews(ALL_VIEWS, params);
+  const PAGES = albumPages(VIEWS);
+  const BY_ID = new Map(VIEWS.map(v => [v.id, v]));
   let storage = null;
   try { storage = localStorage; } catch { storage = null; }
   const store = createAlbumStore({ storage, blobs: indexedBlobs() });
+  function payPages(pages) {
+    let cents = 0;
+    for (const p of pages) if (p.done && store.claimPage(p.id)) {
+      meter?.adjust(pageRewardId(p.id), REWARD.page);
+      cents += REWARD.page;
+    }
+    return cents;
+  }
+  payPages(progress(PAGES, store.found()).pages);
   const link = el('link', { rel: 'stylesheet', href: new URL('./album.css', import.meta.url).href });
   document.head.append(link);
 
@@ -140,6 +158,8 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
     renderer.domElement.addEventListener('pointerdown', dragStart);
     renderer.domElement.addEventListener('wheel', wheel, { passive: false });
     requestAnimationFrame(photoFrame);
+    // (the shutter has the focus: Space or Enter takes the photo however photo mode was opened)
+    ui.shutter.focus({ preventScroll: true });
     return true;
   }
   function leavePhoto() {
@@ -196,9 +216,12 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
     ui.pointer.hidden = true;
     if (!best) {
       const target = guideId && BY_ID.get(guideId);
-      ui.guide.textContent = target ? 'Postcard "' + placeOf(target) + '": ' + hint(target, photo.anchor) : 'No postcard here. Your photo goes on "My photos".';
+      // (no postcard spot here: nothing to say; any photo is kept all the same)
+      ui.guide.textContent = target ? 'Postcard "' + placeOf(target) + '": ' + hint(target, photo.anchor) : '';
+      ui.guide.hidden = !target;
       return;
     }
+    ui.guide.hidden = false;
     const v = BY_ID.get(best.id), owned = store.has(best.id);
     if (best.inFrame) { ui.guide.textContent = v.name + (owned ? ' · in your album already. Take a new one?' : ' · in frame. Take the photo!'); return; }
     ui.guide.textContent = 'Turn to frame ' + v.name + (owned ? ' (in your album)' : '');
@@ -233,15 +256,11 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
     const small = el('canvas', { width: ALBUM_W, height: Math.round((h * ALBUM_W) / w) });
     small.getContext('2d').drawImage(big, 0, 0, small.width, small.height);
     const [fileBlob, albumBlob] = await Promise.all([toBlob(big, 'image/jpeg', 0.9), toBlob(small, 'image/webp', 0.82)]);
-    const before = progress(PAGES, store.found());
     const { newly } = await store.addPhoto(albumBlob ?? fileBlob, { weather: g.weather, w, h, filter: f.id }, ids);
     const after = progress(PAGES, store.found());
     let cents = 0;
     for (const id of newly) { cents += REWARD.postcard; meter?.adjust(rewardId(id), REWARD.postcard); }
-    for (const p of after.pages) {
-      const was = before.pages.find(b => b.id === p.id);
-      if (p.done && !was.done) { cents += REWARD.page; meter?.adjust(pageRewardId(p.id), REWARD.page); }
-    }
+    cents += payPages(after.pages);
     if (newly.includes(guideId)) setGuide(null);
     last = { ids, newly, cents, file: fileName(names, date), at: date.toISOString(), found: after.found, total: after.total };
     if (photo) showResult(fileBlob, last, shot);
@@ -270,20 +289,20 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
     } else if (res.ids.length) {
       title = BY_ID.get(res.ids[0]).name; line = 'Already in your album. This photo is on "My photos".';
     } else {
-      title = 'Saved to "My photos"';
+      title = 'Photo saved';
       const miss = VIEWS.map(v => ({ v, j: judge(v, { ...shot }) })).find(x => x.j.why === 'weather' || x.j.why === 'air');
-      line = miss ? (miss.j.why === 'air' ? miss.v.name + ' is a postcard from the air: fly up to take it.' : miss.v.name + ': ' + hint(miss.v)) : 'No postcard in this one. Frame a sight from its place to collect it.';
+      line = miss ? (miss.j.why === 'air' ? miss.v.name + ' is a postcard from the air: fly up to take it.' : miss.v.name + ': ' + hint(miss.v)) : 'It is in the album under "My photos".';
     }
+    // (owner, 2026-12-03: "there's no reason to keep this button up. I'm done shooting": the note asks nothing
+    // and goes by itself; Download is the one thing only this moment offers, the album keeps the rest)
     const dl = el('button', { type: 'button', textContent: 'Download' });
     dl.onclick = () => download(blob, res.file);
-    const go = el('button', { type: 'button', className: 'go', textContent: 'Open album' });
-    go.onclick = () => { leavePhoto(); open(res.newly[0] ?? res.ids[0]); };
-    const again = el('button', { type: 'button', textContent: 'Keep shooting' });
     const card = el('div', { className: 'result', role: 'status' }, el('img', { src: url, alt: title }), el('b', { textContent: title }),
       el('p', {}, line, res.cents ? el('span', { className: 'reward', textContent: '  +$' + (res.cents / 100).toFixed(0) + ' on your shift' }) : null),
-      el('div', { className: 'row' }, dl, go, again));
-    again.onclick = () => { card.remove(); URL.revokeObjectURL(url); };
+      el('div', { className: 'row' }, dl));
     ui.root.append(card);
+    const gone = () => { card.remove(); URL.revokeObjectURL(url); }; // (also when a newer photo or leaving photo mode took the note away first)
+    setTimeout(() => { card.classList.add('going'); setTimeout(gone, 400); }, res.newly.length ? RESULT_MS.postcard : RESULT_MS.photo);
   }
   function download(blob, name) {
     const url = URL.createObjectURL(blob), a = el('a', { href: url, download: name });
@@ -337,19 +356,20 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
       b.onclick = () => { page = i; render(); };
       tabs.append(b);
     });
-    const rb = el('button', { type: 'button', role: 'tab', 'aria-selected': String(roll) }, 'My photos', el('span', { className: 'n', textContent: String(store.roll().length) }));
+    const photos = galleryPhotos(store.roll(), found, BY_ID);
+    const rb = el('button', { type: 'button', role: 'tab', 'aria-selected': String(roll) }, 'My photos', el('span', { className: 'n', textContent: String(photos.length) }));
     rb.onclick = () => { page = PAGES.length; render(); };
     tabs.append(rb);
     const cards = el('div', { className: 'cards' });
     const from = player()?.at ?? null;
     if (roll) {
-      const list = store.roll().slice().reverse();
-      if (!list.length) cards.append(el('p', { className: 'empty-roll', textContent: 'No photos yet. Press P while you play to take one.' }));
-      list.forEach((r, n) => cards.append(photoCard(r, r.postcards?.length ? BY_ID.get(r.postcards[0])?.name ?? 'Photo' : 'Photo', n)));
+      if (!photos.length) cards.append(el('p', { className: 'empty-roll', textContent: 'No photos yet. Press P while you play to take one.' }));
+      photos.forEach((r, n) => cards.append(photoCard(r, r.postcards?.length ? ALL_VIEWS.find(v => v.id === r.postcards[0])?.name ?? 'Photo' : 'Photo', n)));
     } else p.views.forEach((v, n) => cards.append(found[v.id] ? photoCard(found[v.id], v.name, n, v) : emptyCard(v, n, from)));
     const foot = el('div', { className: 'foot' });
-    if (!roll) foot.append(pp.done ? el('span', { className: 'done', textContent: 'Page complete · +$' + REWARD.page / 100 + ' bonus booked' })
-      : el('span', { textContent: 'Each postcard: +$' + REWARD.postcard / 100 + '. Fill this page for a +$' + REWARD.page / 100 + ' bonus (' + pp.found + ' of ' + pp.total + ').' }));
+    if (!roll) foot.append(pp.done ? el('span', { className: 'done',
+      textContent: store.hasPageBonus(p.id) ? 'Page complete · +$' + REWARD.page / 100 + ' bonus booked' : 'Page complete' })
+      : el('span', { textContent: 'Drive to a sight, press P and snap it: that is its postcard. +$' + REWARD.postcard / 100 + ' each, +$' + REWARD.page / 100 + ' for the page (' + pp.found + ' of ' + pp.total + ').' }));
     const reset = el('button', { type: 'button', className: 'reset', textContent: 'Start the album over' });
     reset.onclick = async () => { if (confirm('Remove every photo and start the album over? Money already booked stays.')) { await store.clear(); render(); refreshButtons(); } };
     foot.append(reset);
@@ -372,8 +392,9 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
       el('figcaption', {}, el('b', { textContent: name }), el('span', { textContent: (view ? view.place + ' · ' : '') + when + (entry.weather ? ' · ' + entry.weather : '') })));
   }
   function emptyCard(v, n, from) {
-    const img = el('img', { alt: '', loading: 'lazy', src: new URL('./outlines/' + v.id + '.webp', import.meta.url).href });
-    img.onerror = () => img.remove();
+    const src = OUTLINE_URLS['./outlines/' + v.id + '.webp'];
+    const img = src ? el('img', { alt: '', loading: 'lazy', src }) : null;
+    if (img) img.onerror = () => img.remove();
     const guide = el('button', { type: 'button', className: 'act', textContent: guideId === v.id ? 'Guiding you there' : 'Guide me', 'aria-pressed': String(guideId === v.id) });
     guide.onclick = () => { setGuide(guideId === v.id ? null : v.id); render(); };
     return el('figure', { className: 'card empty', style: '--tilt:' + tilt(n) }, el('div', { className: 'pic' }, img),
@@ -398,10 +419,10 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
   // ------------------------------------------------------------------ the guide chip
   let guideId = null, chip = null, guideTimer = 0;
   function setGuide(id) {
-    guideId = id;
+    guideId = BY_ID.has(id) ? id : null;
     clearInterval(guideTimer);
     chip?.remove(); chip = null;
-    if (!id) return;
+    if (!guideId) return;
     const v = BY_ID.get(id), stop = el('button', { type: 'button', textContent: '×', 'aria-label': 'Stop guiding' });
     stop.onclick = () => setGuide(null);
     const arrow = el('span', { className: 'arrow', textContent: '↑' }), text = el('span');
@@ -463,7 +484,9 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (k === 'tab') return;
       e.stopImmediatePropagation();
-      if (e.target instanceof HTMLButtonElement && (k === 'enter' || k === ' ')) return; // a focused photo-bar button
+      // (a focused photo-bar button takes its own Space or Enter; a button left focused outside photo mode, the HUD's
+      // Photo button that opened it, does not: owner, 2026-12-03, "I can't snap photos")
+      if (e.target instanceof HTMLButtonElement && ui?.root.contains(e.target) && (k === 'enter' || k === ' ')) return;
       e.preventDefault();
       if (PHOTO_HELD.has(k)) photo.held.add(k);
       else if (e.repeat) return;
@@ -503,7 +526,7 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
     open, close: () => closeAlbum(), photo: enterPhoto, leavePhoto, shoot,
     guide: setGuide,
     info: () => ({ open: isOpen(), photo: Boolean(photo), page: page < PAGES.length ? PAGES[page].id : 'roll', ...progress(PAGES, store.found()),
-      found: Object.keys(store.found()), last, guide: guideId, storage: store.persistent(), blobs: store.blobKind(),
+      found: Object.keys(store.found()).filter(id => BY_ID.has(id)), last, guide: guideId, storage: store.persistent(), blobs: store.blobKind(),
       cam: photo ? { eye: eyeOf(photo.cam, photo.anchor), yaw: photo.cam.yaw, pitch: photo.cam.pitch, fov: photo.cam.fov, filter: FILTERS[photo.filter].id } : null }),
   };
   if (params.has('perf')) {

@@ -2,7 +2,7 @@
 
 The desktop edition includes the full waterfront game from [fogcity.fun](https://fogcity.fun/). The streets, cars, landmarks, music and textures load from the app after download. A signed public release targets macOS 15 Sequoia or later on Apple silicon and Intel. The game uses the Mac’s WebKit renderer. First launch still takes time to decode models, compile shaders and render the city. Shared online services require a connection in the [web edition](https://fogcity.fun/).
 
-Open the public release ZIP, drag **Fog City.app** into Applications and open it. Choose **Take the wheel**. Use the game’s normal keyboard controls and sound switch. Control–Command–F toggles full screen. **Game → Reload Game** returns to the start. Game audio pauses when another application becomes active. If WebKit stops, the window shows a diagnostic and a **Try Again** button. Choose **Game → Copy Launch Diagnostics**, or **Copy Diagnostics** on the recovery screen, to copy the version, current loading state and recent launch events for support. The app keeps the previous launch locally and sends no diagnostic report.
+Open the [Mac disk image](https://github.com/BroderickHigby/fog-city/releases/download/macos-desktop/Fog-City-macOS.dmg), drag **Fog City** to **Applications** and launch it from there. Choose **Take the wheel**. Use the game’s normal keyboard controls and sound switch. Control–Command–F toggles full screen. **Game → Reload Game** returns to the start. Game audio pauses when another application becomes active. If WebKit stops, the window shows a diagnostic and a **Try Again** button. Choose **Game → Copy Launch Diagnostics**, or **Copy Diagnostics** on the recovery screen, to copy the version, current loading state and recent launch events for support. The app keeps the previous launch locally and sends no diagnostic report.
 
 ## Build the local game
 
@@ -31,3 +31,16 @@ macos/verify.sh release "$release_output/Fog-City-macOS.zip" "$release_evidence"
 ```
 
 The release command signs with hardened runtime and a trusted timestamp, submits for notarization, staples the accepted ticket and checks Gatekeeper on a fresh extraction. On success it emits **Fog-City-macOS.zip**, its SHA-256 sidecar and the notarization receipt. The separately named ad-hoc QA archive is for local verification.
+
+## Make the drag installer
+
+Use the verified, stapled release app as the input. [The disk image layout](./disk-image.py) puts the application on the left and a shortcut to Applications on the right. Build, mount and test a copy before uploading the image and checksum to the [Mac release](https://github.com/BroderickHigby/fog-city/releases/tag/macos-desktop). Keep the ZIP available for existing links. The website links directly to the disk image.
+
+```sh
+app="$release_evidence/Fog City.app"
+image="$release_output/Fog-City-macOS.dmg"
+codesign --verify --deep --strict "$app" && xcrun stapler validate "$app" && spctl --assess --type execute "$app" || exit 1
+uvx --from dmgbuild==2.0.0 dmgbuild -s macos/disk-image.py -D app="$app" 'Fog City' "$image"
+hdiutil verify "$image"
+(cd "$release_output" && shasum -a 256 Fog-City-macOS.dmg > Fog-City-macOS.dmg.sha256)
+```

@@ -7,13 +7,18 @@ import {
   overlapsVehicleHeight,
   vehicleBody,
   receiveVehicleImpulse,
+  kickRock,
+  stepRock,
+  keepClearOf,
 } from './street-vehicles.mjs';
 import { makeCar, stepCar } from '../src/sim/car.ts';
-import { SIM_VERSION } from '../src/sim/contract.ts';
+import { SIM_VERSION, DT } from '../src/sim/contract.ts';
 import { makePath, pathPoint } from '../src/sim/roads.ts';
 import { circleBlockedBand, meshGroundHeight } from '../src/sim/world.ts';
 import { propsNear } from '../src/sim/props.ts';
 import { parkedModel } from './sports-cars.mjs';
+import { keepOutLookup } from './street-life/keep-out.mjs';
+import { sharedRoadIndex, insideAnotherRoad, bothKerbsReserved } from './street-life/plan.mjs';
 
 const brake = { throttle: 0, brake: 0.78, steer: 0, actions: 0 };
 function hash(text) {
@@ -45,9 +50,12 @@ export function createParked(world, roads, route, parking) {
     z <= hiZ &&
     stations.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < 180 ** 2);
   const avenues = new Set(['Geary Blvd', 'Fulton St', 'Park Presidio Blvd', 'Clement St', 'Arguello Blvd', 'Castro St']);
-  for (const edge of roads.edges) {
+  // (no car where the kerb offset lands in another road's lanes: a junction's mouth, a slip road; street-life/plan.mjs)
+  const lanes = sharedRoadIndex(roads);
+  for (let ei = 0; ei < roads.edges.length; ei++) {
+    const edge = roads.edges[ei];
     if (
-      edge.widthM < 9.5 ||
+      edge.widthM < 9.5 || bothKerbsReserved(edge) ||
       !['arterial', 'residential', 'collector'].includes(edge.kind) ||
       (!avenues.has(edge.name) && !edge.points.some(relevant))
     )
@@ -79,6 +87,7 @@ export function createParked(world, roads, route, parking) {
         const offset = (edge.widthM / 2 - model.totalWidthM / 2 - 0.22) * direction;
         const x = p.x - p.tz * offset,
           z = p.z + p.tx * offset;
+        if (insideAnotherRoad(lanes, ei, x, z)) continue;
         const heading = Math.atan2(p.tx, -p.tz) + (edge.oneway || direction > 0 ? 0 : Math.PI);
         const y = meshGroundHeight(world, x, z),
           state = makeCar(x, z, heading, y);
@@ -94,6 +103,19 @@ export function createParked(world, roads, route, parking) {
       }
     }
   }
+  // The renderer, driving physics and door interactions all skip vehicles taken
+  // out of the parked fleet. Hold only mapped slots, never a player's ride.
+  const mapped = cars.slice(), held = new Set();
+  function keepOut(zones) {
+    for (const v of held) v.taken = false;
+    held.clear();
+    const inside = keepOutLookup(zones);
+    for (const v of mapped) {
+      if (v.taken || !inside(v.state)) continue;
+      v.taken = true;
+      held.add(v);
+    }
+  }
   function nearby(car) {
     const out = [];
     for (const v of cars) {
@@ -106,19 +128,22 @@ export function createParked(world, roads, route, parking) {
     }
     return out;
   }
-  function update(contacts) {
+  /** `people(point)`: the people near a point (circles with `person`); a shoved car stops short of them. */
+  function update(contacts, people = () => []) {
     for (const v of cars) {
       const hit = contacts.find((h) => h.key === v.id);
-      if (!v.awake && !hit) continue;
+      if (!v.awake && !hit && !v.rock) continue;
       const c = hit && v.body ? receiveVehicleImpulse(v, hit) : v.state;
-      const fixed = propsNear(world, c.x, c.z, 9).map((p) => ({
+      if (c !== v.state) v.rock = kickRock(v.rock, v.state, c);
+      v.rock = stepRock(v.rock, DT);
+      const fixed = [...keepClearOf(people(c)), ...propsNear(world, c.x, c.z, 9).map((p) => ({
         x: p.x,
         z: p.z,
         r: p.r,
         person: false,
-      }));
+      }))];
       v.state = stepCar(world, c, brake, fixed, 1, [], v.model.dimensions, SIM_VERSION, undefined, v.rideSurface);
-      v.awake = Math.abs(v.state.speed) + Math.abs(v.state.lateral) + Math.abs(v.state.yawRate) > 0.025;
+      v.awake = Math.abs(v.state.speed) + Math.abs(v.state.lateral) + Math.abs(v.state.yawRate) > 0.025 || Boolean(v.rock);
     }
   }
   function open(x, z, clearance = 4.8) {
@@ -132,12 +157,14 @@ export function createParked(world, roads, route, parking) {
   }
   return {
     cars,
+    keepOut,
     nearby,
     update,
     open,
     reset() {
       for (const v of cars) {
         v.state = v.home;
+        v.rock = null;
         v.awake = false;
         v.body = null;
       }

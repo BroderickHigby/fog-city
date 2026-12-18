@@ -1,7 +1,6 @@
 // Trailer shots: the presets, their rigs and the taxi's driver (node --test). The wreck: wreck.spec-node.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { PRESETS, PRESET_IDS, ALIASES, trailerFrom, cameraPose, followPath, padFor, driveStart, shiftPolyline, pathAhead, frameOf, roundCorners, POWELL } from './presets.mjs';
 
 const near = (a, b, e = 1e-6) => Math.abs(a - b) < e;
@@ -119,16 +118,6 @@ test('the road rig stands on the race route (route metres and offsets)', () => {
   assert.deepEqual(pose.target, [830, 3.4, -3]);
 });
 
-test('the race test hooks for the trailer: the wreck pin, Dax out of the race, the field and traffic off (race/index.js)', () => {
-  const src = fs.readFileSync(new URL('../race/index.js', import.meta.url), 'utf8');
-  assert.match(src, /daxPin: pin, daxGone: gone, field, trafficClear, quiet/);
-  assert.match(src, /const daxDriving = \(\) => Boolean\(dax\) && !daxGone && !daxPin/);
-  assert.match(src, /if \(daxPin\) \{ daxOut = true/);
-  assert.match(src, /if \(daxGone\) daxOut = true/);
-  assert.match(src, /dax && !daxGone && \(inTaxi/);
-  assert.match(src, /lane: auto\.lane\?\.\(car, pos\)/);
-});
-
 test('drift-takes-1: the S14 dolly stays on its keys and rests on the last, turns to its end framing; S11 lenses over the ground; props kept off', () => {
   const rig = PRESETS['drift-palace'].angles.lowFinal, keys = rig.keys;
   const car = { x: -4692.2, y: 4.2, z: -889.9, heading: -.16 }, ground = () => 4.2;
@@ -185,9 +174,6 @@ test('drift-takes-2: S12, S10, S17 drifts with the stunt tune and two lenses eac
     assert.deepEqual(lampsAt('countdown', 180), { reds: 3, green: false });
     assert.deepEqual(lampsAt('racing', 0), { reds: 0, green: true });
   }
-  const src = fs.readFileSync(new URL('../race/index.js', import.meta.url), 'utf8');
-  assert.match(src, /input\.gridReady = \(!arrival \|\| arrival\.done\) && !trailerGridHold/);
-  assert.match(src, /gridHold, gridStart, launchBurn \} = \{\}\)/);
 });
 
 test('takes-4: new low lenses (S02b low, S10, S17), S12 low pans toward Coit, S02b push ends lower, the truss gantry', async () => {

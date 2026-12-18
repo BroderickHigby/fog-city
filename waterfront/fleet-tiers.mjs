@@ -2,6 +2,10 @@
 // public/models/waterfront-fleet/: <id>.lod0.glb (near), <id>.glb (middle) and
 // <id>.lod2.glb (far). A missing near or far file falls back to the middle file.
 export const FLEET_TIER_FILES = ['.lod0.glb', '.glb', '.lod2.glb'];
+// One shared mid mesh per electric variant. Its donor supplies the distant
+// silhouette during startup and the inexpensive far tier once driving.
+export const EV_BASES = new Map([['bay-fastback', 'sedan'], ['bay-crossover', 'utility-suv']]);
+
 // A car is near under 25 m and far beyond 90 m. It changes tier only when it is
 // this many metres past the edge, so a car on the edge does not flicker.
 export const FLEET_TIER_EDGES_M = [25, 90];

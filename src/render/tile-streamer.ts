@@ -62,9 +62,13 @@ export interface StreamerOptions {
   glbRetryMs?: number;
   /** Test seam: replaces the tile loader (createTileLoader().loadAsync). */
   loadGltf?: (url: string) => Promise<GLTF>;
-  /** Adjust registered building faces before the baked or fallback geometry generates its near relief. */
+  /**
+   * Adjust registered building faces before the baked or fallback geometry generates its near relief.
+   * It may return its work as steps (a generator): a tile glb being built a step at a time runs them inside
+   * its own frame budget, and every other caller runs them at once.
+   */
   prepareBuildingGeometry?: (id: string, geometry: THREE.BufferGeometry, matrix: THREE.Matrix4, group: THREE.Group,
-    detailSources: Map<string, TileCollider["buildings"][number]>) => void;
+    detailSources: Map<string, TileCollider["buildings"][number]>) => void | Iterable<void>;
   /** Called with each tile's group when it becomes visible (e.g. to set shadow flags). */
   onReady?: (group: THREE.Group) => void;
   /** Retire renderer-owned static/proxy work before tile resources are disposed. */
@@ -203,6 +207,20 @@ export class TileStreamer {
   settled(): boolean {
     if (this.dirty || this.queue.length > 0 || this.inFlight > 0 || !this.characters.settled()) return false;
     for (const r of this.records.values()) if (r.state === "loading" || r.state === "building") return false;
+    return true;
+  }
+
+  /** True when every tile within `radius` of (x, z) is built (or failed); tiles further out may still be arriving. */
+  settledWithin(x: number, z: number, radius: number): boolean {
+    if (this.dirty || !Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(this.lastX)) return false;
+    const r = Math.min(radius, this.radius);
+    for (const bounds of this.bounds) {
+      if (distanceToBounds(bounds, x, z) > r) continue;
+      // Only tiles the streamer selected around its own centre can arrive; the rest never block.
+      if (distanceToBounds(bounds, this.lastX, this.lastZ) > this.radius) continue;
+      const state = this.records.get(bounds.id)?.state;
+      if (state !== "ready" && state !== "failed") return false;
+    }
     return true;
   }
 
@@ -427,7 +445,8 @@ export class TileStreamer {
           if(spans){const extra=new THREE.Mesh(spans,mesh.material);extra.name="buildings:street-spans";spanMeshes.push(extra);}
           const colliders=new Map((this.opts.colliders.get(rec.id)?.buildings??[]).map(b=>[b.id,b]));
           yield;
-          this.opts.prepareBuildingGeometry?.(rec.id,geo,mesh.matrixWorld,rec.group,colliders);
+          const prepare=this.opts.prepareBuildingGeometry?.(rec.id,geo,mesh.matrixWorld,rec.group,colliders);
+          if(prepare)yield* prepare;
           yield;
           rec.characters.push(...characterizeBuildings(geo,mesh.matrixWorld,colliders));
           yield;
@@ -546,7 +565,8 @@ export class TileStreamer {
         }
         if(name==="buildings"){
           const colliders=new Map((rec.collider??this.opts.colliders.get(rec.id))?.buildings.map(b=>[b.id,b])??[]);
-          this.opts.prepareBuildingGeometry?.(rec.id,g,IDENTITY,rec.group,colliders);
+          const prepare=this.opts.prepareBuildingGeometry?.(rec.id,g,IDENTITY,rec.group,colliders);
+          if(prepare)for(const _ of prepare){ /* at once */ }
           rec.characters.push(...characterizeBuildings(g,IDENTITY,colliders));
         }
         rec.geometries.push(g);

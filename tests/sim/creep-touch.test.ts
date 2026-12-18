@@ -29,8 +29,14 @@ function touch(version: number, speed: number, manual = false): { result: SimSta
 const actors = (s: SimState) => s.ext.agents!.list;
 
 describe("v26: a creeping touch between two vehicles nobody drives is a lean, not a hit", () => {
-  it("is 0.3 m/s, under the 0.4 m/s that knocks a plain robotaxi", () => {
+  it("the line is 0.3 m/s closing speed: just under it leans, just over it knocks and records a hit", () => {
     expect(TOUCH_CONTACT_MPS).toBe(0.3);
+    const under = touch(TRUNDLE_FREE_VERSION, TOUCH_CONTACT_MPS - 0.02).result;
+    expect(actors(under)[0]!.knock).toBeUndefined();
+    expect(impactsOf(under)?.events ?? []).toEqual([]);
+    const over = touch(TRUNDLE_FREE_VERSION, TOUCH_CONTACT_MPS + 0.02).result;
+    expect(actors(over)[0]!.mode).toBe("honk");
+    expect((impactsOf(over)?.events ?? []).length).toBe(1);
   });
 
   it("v26: creeping at 0.1 m/s, neither is knocked, no event, the creep is refused", () => {

@@ -24,11 +24,11 @@ test("four labelled choices fit the phone, persist and retain modal input/focus 
 test("a pending change cannot be submitted twice and announces completion", async ({ page }) => {
   await openSettings(page, "?apply=delayed&gfx=high");
   await page.getByRole("radio", { name: "Low", exact: true }).click();
-  await expect(page.getByRole("status")).toHaveText("Applying Low…");
+  await expect(page.getByRole("region", { name: "Graphics settings", exact: true }).getByRole("status")).toHaveText("Applying Low…");
   for (const radio of await page.getByRole("radio").all()) await expect(radio).toBeDisabled();
   await page.evaluate(() => (window as unknown as { finishGraphics(): void }).finishGraphics());
   await expect(page.getByRole("radio", { name: "Low", exact: true })).toBeChecked();
-  await expect(page.getByRole("status")).toContainText("Graphics changed.");
+  await expect(page.getByRole("region", { name: "Graphics settings", exact: true }).getByRole("status")).toContainText("Graphics changed.");
   expect(await page.evaluate(() => (window as unknown as { requests: string[] }).requests)).toEqual(["low"]);
 });
 test("a failed change keeps the old selection and offers a working retry", async ({ page }) => {
@@ -46,5 +46,5 @@ test("GPU fallback reports actual Low without changing the manual request", asyn
   await page.evaluate(() => (window as unknown as { controller: import("../../src/render/gfx-preference.ts").GfxPreferenceController }).controller.reportApplied({ tier: "low", reason: "GPU recovery", safetyFallback: true }));
   await expect(page.getByRole("radio", { name: "High", exact: true })).toBeChecked();
   await expect(page.locator(".fc-graphics-current")).toHaveText("Using Low. High is selected.");
-  await expect(page.getByRole("status")).toContainText("Graphics recovery is using Low");
+  await expect(page.getByRole("region", { name: "Graphics settings", exact: true }).getByRole("status")).toContainText("Graphics recovery is using Low");
 });

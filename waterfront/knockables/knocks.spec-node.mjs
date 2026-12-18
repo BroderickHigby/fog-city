@@ -70,3 +70,17 @@ test('only light objects are knockable; the obstacles list drops them for the ca
   const knocks = createKnocks();
   assert.deepEqual(knocks.filter([{ x: 0, z: 0, r: 1, knock: 'a' }, { x: 1, z: 0, r: 1 }]), [{ x: 1, z: 0, r: 1 }]);
 });
+
+test('a knocked object lying in the road is knocked on again by the next car through', () => {
+  const r = run('litter-bin', 20, { seconds: 6 });
+  const lay = { ...r.pose };
+  assert.ok(lay.rest);
+  // A second pass: a car driving north straight at where the bin now lies.
+  let car = { ...makeCar(lay.x, lay.z + 15, 0, 0), speed: 12 };
+  for (let i = 0; i < 4 * 60; i++) car = r.knocks.step({ ...car, z: car.z - car.speed * DT }, DT);
+  const now = r.knocks.pose(r.item.key);
+  assert.ok(now.rest, 'at rest again');
+  assert.ok(Math.hypot(now.x - lay.x, now.z - lay.z) > 2, 'it moved on from where it lay');
+  assert.ok(car.speed < 12, 'the car paid a little speed for it');
+  assert.equal(r.knocks.info().knocked, 1, 'still one object knocked');
+});

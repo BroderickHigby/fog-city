@@ -32,7 +32,7 @@ const FRAGMENT_SURFACE = /* glsl */ `
 vec4 hgConcrete(vec2 slab, float part, vec3 local, float wet, out float rough){
   float fpA = max(fwidth(slab.x), 1e-4), fpB = max(fwidth(slab.y), 1e-4);
   float foot = max(fpA, fpB);                 // metres per pixel on this surface
-  if (part < -3.5) {
+  if (part < -3.5 && part > -4.5) {
     // Mixed grey setts on the Embarcadero reservation, laid across the walk in
     // staggered courses. The narrow kerbstone is a separate piece at the lip.
     vec2 split = slab + .009 * (vec2(hgNoise(slab * 9.), hgNoise(slab * 12. + 8.)) - .5);
@@ -108,16 +108,18 @@ vec4 hgConcrete(vec2 slab, float part, vec3 local, float wet, out float rough){
   }
   // Decks, curb faces, lots and paint: saw-cut slabs.
   bool isPaint = part > 5.5;
-  float SA = part < -1.5 ? 3.65 : (isLot || isPaint ? 3.0 : 1.83), SB = part < -1.5 ? 3.05 : (isLot || isPaint ? 3.0 : 2.44), B0 = isLot || isPaint ? 0.0 : 0.5;
+  bool widePanels = part < -1.5 && part > -4.5;
+  float SA = widePanels ? 3.65 : (isLot || isPaint ? 3.0 : 1.83), SB = widePanels ? 3.05 : (isLot || isPaint ? 3.0 : 2.44), B0 = isLot || isPaint ? 0.0 : 0.5;
   float a = slab.x, b = slab.y - B0;
   float kc = floor(a / SA + 0.5);
-  float dA = 1e3, kNear = kc, expansion = 0.0;
+  float dA = 1e3, kNear = kc, cut = 0.0, expansion = 0.0;
   for (int i = -1; i <= 1; i++) {
     float k = kc + float(i);
     float jitter = (hgHash1(k) - 0.5) * 0.22, skew = (hgHash1(k + 7.7) - 0.5) * 0.035;
     float wob = (hgNoise(vec2(k * 3.1, b * 0.6)) - 0.5) * 0.025;
-    float d = abs(a - (k * SA + jitter + b * skew + wob));
-    if (d < dA) { dA = d; kNear = k; expansion = mod(k, 5.0) < 0.5 ? 1.0 : 0.0; }
+    float jointX = k * SA + jitter + b * skew + wob;
+    float d = abs(a - jointX);
+    if (d < dA) { dA = d; kNear = k; cut = jointX; expansion = mod(k, 5.0) < 0.5 ? 1.0 : 0.0; }
   }
   float jb = floor(b / SB + 0.5);
   float wobB = (hgNoise(vec2(a * 0.45, jb * 5.3)) - 0.5) * 0.03 + (hgHash1(jb + 91.0) - 0.5) * 0.08;
@@ -133,6 +135,8 @@ vec4 hgConcrete(vec2 slab, float part, vec3 local, float wet, out float rough){
   float joints = clamp(max(lineA * mix(0.42, 0.62, expansion), lineB * 0.36) + avgJ * 0.7, 0.0, 1.0);
   // Per slab tint: each pour cured a little lighter or darker, warmer or cooler.
   vec2 cell = vec2(floor(a / SA + 0.5), jb);
+  // At the Ferry Building, change pour tone at the cut itself, not halfway across a slab.
+  if (part < -4.5) cell = vec2(kNear - step(a, cut), jb - step(b, jb * SB + wobB));
   float s1 = hgHash(cell + 0.31), s2 = hgHash(cell + 4.7), s3 = hgHash(cell + 8.2);
   vec3 slabTint = vec3(1.0 + (s1 - 0.5) * 0.14) * vec3(1.0 + (s2 - 0.5) * 0.05, 1.0 + (s3 - 0.5) * 0.02, 1.0 - (s2 - 0.5) * 0.05);
   // A few slabs were replaced (paler, smoother) and a few soaked up stains (darker).
@@ -234,7 +238,15 @@ vec3 hgBase = (vHgPart > 1.5 && vHgPart < 2.5) ? uHgWall : diffuseColor.rgb;
 // Wet concrete darkens; growth and the tidal band are already dark.
 float hgWet = uHgWet * (vHgLocal.y > 0.9 ? 1.0 : 0.6);
 diffuseColor.rgb = hgBase * hgC.rgb * mix(1.0, 0.62, hgWet);
-${concrete ? `if(vHgPart > -3.5 && vHgPart < -2.5) {
+${concrete ? `if (vHgPart < -4.5) {
+  // Ferry plaza. Continuous metre coordinates follow the curved curb onto the slope.
+  vec3 scan = texture2D(uMarinaConcrete, vHgSlab / 2.85).rgb;
+  float tone = dot(scan, vec3(.21,.72,.07)) - .35;
+  float wear = texture2D(uMarinaConcrete, vHgLocal.zx / 7.1).g - .35;
+  float curb = 1. - smoothstep(.0, .18, vHgSlab.y);
+  diffuseColor.rgb *= vec3(.92,.96,.99) * clamp(.98 + tone * .98 + wear * .36 - .13 * curb, .63, 1.28);
+  hgHeight += tone * .0016;
+} else if (vHgPart > -3.5 && vHgPart < -2.5) {
   // The concrete scan is joint-free: score the walk across its width every 1.52 m (SF sidewalk
   // flags), give each flag its own patch of the scan and its own cure tone, so it neither repeats
   // nor reads as one flat pour. Gradients come from the continuous coordinate (no mip seam).

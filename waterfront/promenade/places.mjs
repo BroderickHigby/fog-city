@@ -16,10 +16,10 @@
 import {pathPoint} from '../../src/sim/roads.ts';
 import {meshGroundHeight,circleBlockedBand,groundWater} from '../../src/sim/world.ts';
 import {propsNear} from '../../src/sim/props.ts';
+import {CURB_BASE_LIFT} from '../curbs.mjs';
 
 export const STRIP_WIDTH=2.35;
-/** Collider ground to the top of the strip: curbs.mjs h() offset plus CURB_HEIGHT. */
-export const STRIP_TOP=.225;
+export {CURB_BASE_LIFT as STRIP_TOP};
 /** Rendered surfaces above the collider ground (raycast in the integrated scene, 2026-11-26). */
 export const ROAD_TOP=.15,JUNCTION_TOP=.2,PLAZA_TOP=0;
 /** Lateral band a walker's centre keeps on the strip: body radius plus a margin from each edge. */
@@ -94,11 +94,18 @@ export function frameProject(f,x,z,hint,window=6){
   return {s:bs,u:(x-p.x)*p.nx+(z-p.z)*p.nz};
 }
 
-/** Height a person stands at: the strip top where the strip is, else the given base above the ground. */
-export function makeSurface(world,curbs,curbTop){
+/** The apron behind the Ferry curb slopes back to the plaza even where the curb contact is zero. */
+export function makeSurface(world,curbs,curbTop,apronHeight,deckHeight){
   return function surface(x,z,base=PLAZA_TOP){
+    const apron=apronHeight?.(x,z);
+    if(apron!=null)return curbTop?.(x,z)??apron;
     const g=meshGroundHeight(world,x,z),c=curbs.contact(x,z);
-    return c>0?(curbTop?.(x,z)??g+STRIP_TOP+c):g+base;
+    if(c>0)return curbTop?.(x,z)??g+CURB_BASE_LIFT+c;
+    // Wheel contact only measures rises above the curb base. On the shallow
+    // edge of the Ferry deck that leaves up to 22.5 cm of paving unreported.
+    const floor=g+base;
+    const deck=deckHeight?.(x,z);
+    return deck!=null&&deck>floor&&deck<=g+CURB_BASE_LIFT?deck:floor;
   };
 }
 

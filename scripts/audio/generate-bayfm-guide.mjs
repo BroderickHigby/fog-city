@@ -15,7 +15,7 @@
 // Without --generate nothing touches the network: it prints the plan (files, characters).
 // With --generate it calls ElevenLabs text-to-speech, at build time only. Only the line text,
 // the model id and the voice settings are sent. A file that exists is never generated again.
-// At most 170 files exist after a run (MAX_FILES).
+// At most 240 files exist after a run (MAX_FILES).
 //
 // Key: FOGCITY_ELEVENLABS_API_KEY first, else ELEVENLABS_API_KEY (the same variables as
 // scripts/audio/generate-voices.ts). The key is never printed, logged or written.
@@ -32,7 +32,7 @@ const SCRIPT = join(ROOT, 'waterfront', 'bay-fm', 'guide-lines.json');
 const OUT = join(ROOT, 'waterfront', 'assets', 'radio', 'guide');
 const MANIFEST = join(ROOT, 'waterfront', 'bay-fm', 'guide-audio.json');
 const API = 'https://api.elevenlabs.io';
-const MAX_FILES = 170;
+const MAX_FILES = 240;
 const KEY_VARIABLES = ['FOGCITY_ELEVENLABS_API_KEY', 'ELEVENLABS_API_KEY'];
 
 const args = process.argv.slice(2);
@@ -112,12 +112,12 @@ try {
   if (String(sub.tier).toLowerCase() === 'free') throw new Error('The free tier grants no commercial licence (assets/audio/README.md). Nothing was generated.');
   const voiceIds = {};
   for (const host of hosts) voiceIds[host] = await resolveVoice(host, key);
-  const { modelId, stability, similarityBoost, style, useSpeakerBoost, outputFormat } = doc.settings;
+  const { modelId, stability, similarityBoost, style, useSpeakerBoost, speed, outputFormat } = doc.settings;
   let made = 0, next = 0, failure = null;
   async function record({ host, line }) {
     const response = await api(`/v1/text-to-speech/${voiceIds[host]}?output_format=${outputFormat}`, key, {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text: line.text, model_id: modelId, voice_settings: { stability, similarity_boost: similarityBoost, style, use_speaker_boost: useSpeakerBoost } }),
+      body: JSON.stringify({ text: line.text, model_id: modelId, voice_settings: { stability, similarity_boost: similarityBoost, style, use_speaker_boost: useSpeakerBoost, ...(speed ? { speed } : {}) } }),
     });
     mkdirSync(join(OUT, host), { recursive: true });
     const raw = fileFor(host, line.id) + '.raw.mp3', file = fileFor(host, line.id);

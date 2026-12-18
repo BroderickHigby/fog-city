@@ -152,6 +152,17 @@ export class TerrainCache {
     return g && inField(g, x, z) ? heightOnField(g, x, z) : 0;
   }
 
+  /**
+   * Is the ground at (x, z) open water? The nearest sample of the tile's water mask, where no authored
+   * grade has raised it into land. Kerb cars are not parked there (under a bridge deck, off a wharf).
+   */
+  water(x, z) {
+    const g = this.map.get(this.idAt(x, z))?.ground;
+    if (!g?.water || !inField(g, x, z)) return false;
+    const i = Math.round((x - g.x0) / g.cellSizeM), k = Math.round((z - g.z0) / g.cellSizeM);
+    return g.water[k * g.nx + i] === 1 && this.height(x, z) < 1;
+  }
+
   deltaAt(x, z) {
     const id = this.idAt(x, z);
     let d = this.deltas.get(id);

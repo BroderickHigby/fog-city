@@ -46,6 +46,18 @@ audio/engine/v8/on-2778.mp3
 audio/engine/v8/on-2778.ogg
 audio/engine/v8/on-4236.mp3
 audio/engine/v8/on-4236.ogg
+audio/crash-bump-1.mp3
+audio/crash-bump-1.ogg
+audio/crash-bump-2.mp3
+audio/crash-bump-2.ogg
+audio/crash-crunch-1.mp3
+audio/crash-crunch-1.ogg
+audio/crash-crunch-2.mp3
+audio/crash-crunch-2.ogg
+audio/crash-glass.mp3
+audio/crash-glass.ogg
+audio/crash-heavy.mp3
+audio/crash-heavy.ogg
 audio/horn.mp3
 audio/kerb-climb-1.mp3
 audio/kerb-climb-1.ogg
@@ -109,6 +121,8 @@ models/coit-telegraph-hill_far.glb
 models/coit-tower.glb
 models/conservatory-of-flowers.glb
 models/conservatory-valley.glb
+models/crowd/dax.glb
+models/crowd/driver.glb
 models/crowd/Female_Adult_01.glb
 models/crowd/Female_Adult_02.glb
 models/crowd/Female_Adult_03.glb
@@ -415,6 +429,8 @@ models/vehicles/short-pickup.glb
 models/vehicles/utility-suv.glb
 models/vendor-cart.glb
 models/water-blaster.glb
+models/waterfront-fleet/bay-crossover.glb
+models/waterfront-fleet/bay-fastback.glb
 models/waterfront-fleet/cargo-van-rack.glb
 models/waterfront-fleet/cargo-van-rack.lod0.glb
 models/waterfront-fleet/cargo-van-rack.lod2.glb

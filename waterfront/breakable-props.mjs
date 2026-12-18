@@ -8,7 +8,8 @@ export function createBreakableProps(routeLamps) {
     obstacle(prop, car) {
       if (fallen.has(prop.id)) return null;
       const circle = { x:prop.x, z:prop.z, r:prop.r, person:false };
-      if (prop.kind !== 'tree' && prop.kind !== 'sign' && prop.kind !== 'lamp') return circle;
+      // (a signal pole breaks too, at its own speed (src/sim/props.ts, 7 m/s): a pole at a corner's kerb must not stop a race dead)
+      if (prop.kind !== 'tree' && prop.kind !== 'sign' && prop.kind !== 'lamp' && prop.kind !== 'signal') return circle;
       const threshold = Number.isFinite(prop.breakSpeed) ? Math.max(1.5,prop.breakSpeed) : 13;
       if (Math.hypot(car.speed, car.lateral) < threshold || !(prop.kind==='lamp' ? routeLamps : view)) return circle;
       candidates.set(prop.id,{prop,threshold});

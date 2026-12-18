@@ -553,8 +553,8 @@ test('traffic: the lead car keeps its lane, then turns onto Broadway through the
   assert(atWashington.length > 5);
   assert(Math.max(...atWashington.map((q) => Math.min(...straights(w).map(([p, e]) => segDist(q, p, e))))) < 3.7, 'kept the northbound carriageway');
   const broadway = roads.edges.find((e) => e.id === 'c3142000');
-  const end = trace.at(-1);
-  assert(insideRibbon(end[0], end[1], broadway.points, broadway.widthM / 2), 'ends on Broadway');
+  // (it no longer parks at the end of Broadway: traffic carries on along the streets ahead, traffic.mjs)
+  assert(trace.filter((q) => insideRibbon(q[0], q[1], broadway.points, broadway.widthM / 2)).length > 20, 'drives along Broadway');
   // Every point of the turn is on the northbound carriageway, in the box, or on Broadway.
   for (const q of trace.filter((p) => Math.hypot(p[0] - b.node[0], p[1] - b.node[1]) < 45)) {
     const ok = pointInPolygon(q[0], q[1], outline('n24570000')) || insideRibbon(q[0], q[1], broadway.points, broadway.widthM / 2)
@@ -562,12 +562,17 @@ test('traffic: the lead car keeps its lane, then turns onto Broadway through the
     assert(ok, `lead car at ${q[0].toFixed(1)},${q[1].toFixed(1)}`);
   }
   // It holds its lane up to the box: no early swing toward the median node.
-  const approach = trace.filter((q) => along(bnb.from, bnb.inDir, q) > -40 && along(bnb.from, bnb.inDir, q) < -2);
+  // (the trace up to Broadway: the car carries on afterwards, and may cross this line again streets away)
+  const upTo = trace.slice(0, trace.findIndex((q) => insideRibbon(q[0], q[1], broadway.points, broadway.widthM / 2)));
+  const approach = upTo.filter((q) => along(bnb.from, bnb.inDir, q) > -40 && along(bnb.from, bnb.inDir, q) < -2);
   assert(approach.length > 3 && Math.max(...approach.map((q) => Math.abs(lateral(bnb.from, bnb.inDir, q)))) < 3.7);
   // Oncoming cars on the southbound carriageway: their paths stay on it (the shipped paths jogged 11 m).
-  for (const v of traffic.vehicles.filter((x) => x.path.streets.some((s) => ['c12554101', 'c12555102', 'c12553103'].includes(s.id)))) {
-    for (let s = 0; s <= v.path.length; s += 1) {
-      const p = v.path.at(s), q = [p.x, p.z];
+  // (their first streets, `origin`: a car that has carried on or joined another street has a new path by now)
+  const oncoming = traffic.vehicles.filter((x) => x.origin.path.streets.some((s) => ['c12554101', 'c12555102', 'c12553103'].includes(s.id)));
+  assert(oncoming.length > 0);
+  for (const v of oncoming) {
+    for (let s = 0; s <= v.origin.path.length; s += 1) {
+      const p = v.origin.path.at(s), q = [p.x, p.z];
       for (const [id, j] of Object.entries(fix.junctions)) {
         if (Math.hypot(q[0] - j.node[0], q[1] - j.node[1]) > 40) continue;
         const off = Math.min(...straights(j.sb).map(([a, e]) => segDist(q, a, e)));

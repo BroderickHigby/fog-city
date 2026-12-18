@@ -42,16 +42,18 @@ function onFerryMarketArcade(shop: StorefrontRecord & { buildingId?: string }): 
   // Unit direction along the surveyed Embarcadero face (143.8 degrees).
   const along = dx * 0.5906 + dz * 0.8070;
   const across = dz * 0.5906 - dx * 0.8070;
-  const southMarket = along >= 0 && along <= 29.61;
-  if (southMarket && Math.abs(across) <= 0.75) return true;
+  // The south arcade retains all twelve original bays. Its recessed glass
+  // and displays extend to the end pier, including the last seven tenants.
+  const southEnd = ferryStations.oldAxes.at(-1)! - ferryStations.oldAxes[0]!;
+  const facesStreet = Math.cos(shop.heading - 4.08) > 0.98;
+  if (along >= 0 && along <= southEnd && Math.abs(across) <= 0.75 && facesStreet) return true;
   // The reference corner lies at Ferry-local x = -22.52. Its north street wall
   // comprises the arcade, the public passage and six bays of the same dining room.
   const northStation = -22.52 - along;
-  if (Math.abs(across) <= 0.75 && Math.cos(shop.heading - 4.08) > 0.98 &&
+  if (Math.abs(across) <= 0.75 && facesStreet &&
     northStation >= ferryStations.axes[0]! - 0.05 && northStation <= ferryStations.northEndAxes.at(-1)!) return true;
   // The five west entrances project 9.1 m in front of the two street wings.
-  if (along >= -45.04 && along <= 0 && Math.abs(across - 9.1) <= .75 &&
-    Math.cos(shop.heading - 4.08) > .98) return true;
+  if (along >= -45.04 && along <= 0 && Math.abs(across - 9.1) <= .75 && facesStreet) return true;
 
   // The public passage is on the perpendicular 9.1 m side wall of the pavilion.
   // A registration on the adjoining west face can be within a metre of the corner.
@@ -217,7 +219,9 @@ export class StreetDetailLayer {
     const corner = cell.corners.find(r => r.id === prop.id);
     const curb = cell.curb.find(r => r.id === prop.id);
     const stop = cell.stopSigns.find(r => r.id === prop.id);
-    if (!tree && !corner && !curb && !stop) return false;
+    // (a signal pole falls as a stop sign does: first-race polish 2026-12-03, a pole at a corner's kerb stopped a car dead)
+    const signal = cell.signals.find(r => r.id === prop.id);
+    if (!tree && !corner && !curb && !stop && !signal) return false;
     const root = new THREE.Group();
     let dispose = () => {};
     if (tree) {
@@ -235,7 +239,7 @@ export class StreetDetailLayer {
         this.dropTrees(cell);
       }
     } else {
-      const owner = stop ? new FurnitureCell([], [{...stop, x:0, z:0}], () => 0) :
+      const owner = signal ? new FurnitureCell([{...signal, x:0, z:0}], [], () => 0) : stop ? new FurnitureCell([], [{...stop, x:0, z:0}], () => 0) :
         new SignCell(corner ? [{...corner,x:0,z:0}] : [], curb ? [{...curb,x:0,z:0}] : [], () => 0, undefined, this.atlas);
       root.add(owner.group);
       dispose = () => owner.dispose();
@@ -493,7 +497,7 @@ export class StreetDetailLayer {
       yield;
     }
     if (cell.signals.length || cell.stopSigns.length) {
-      built.furniture = new FurnitureCell(cell.signals, cell.stopSigns.filter(r => !this.knocked.has(r.id)), this.opts.ground, this.opts.signals, this.pool);
+      built.furniture = new FurnitureCell(cell.signals.filter(r => !this.knocked.has(r.id)), cell.stopSigns.filter(r => !this.knocked.has(r.id)), this.opts.ground, this.opts.signals, this.pool);
       built.furniture.group.name = `street furniture ${cell.key}`;
       show(built.furniture.group);
       yield;

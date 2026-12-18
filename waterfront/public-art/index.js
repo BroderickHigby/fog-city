@@ -72,6 +72,23 @@ export function createPublicArt(scene, { world, ground, quality = 'high', shadow
     light: own(new T.MeshStandardMaterial({ name: 'public-art-frame-light', color: '#c99f4b', metalness: 0.3, roughness: 0.45, emissive: '#ffad45', emissiveIntensity: 0 })),
   };
 
+  // Break up the band at foot level near the Ferry Building. The inlaid
+  // glass, surveyed widths and drape are unchanged. Fade fine seams at distance.
+  mats.paving.onBeforeCompile = shader => {
+    shader.vertexShader = 'varying vec2 ribbonPoint;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\nribbonPoint=position.xz;');
+    shader.fragmentShader = 'varying vec2 ribbonPoint;\n' + shader.fragmentShader.replace(
+      '#include <color_fragment>', `#include <color_fragment>
+        float station = dot(ribbonPoint, vec2(.5906,.807)) / 1.524;
+        float aa = max(.0001,fwidth(station));
+        float seam = 1.-smoothstep(.0,.006+aa,abs(fract(station+.5)-.5));
+        float panel = fract(sin(floor(station)*53.17)*152.3);
+        float grit = fract(52.982*fract(dot(floor(ribbonPoint*190.),vec2(.0671,.00584))));
+        float nearTower = 1.-smoothstep(210.,250.,length(ribbonPoint));
+        float wear = .14+.09*panel+.32*seam*(1.-smoothstep(.04,.2,aa))
+                   + .13*(grit-.5)*(1.-smoothstep(.002,.025,aa));
+        diffuseColor.rgb *= 1.-nearTower*wear;`);
+  };
   applyCoraleeFinish(mats.bronze, false);
   applyCoraleeFinish(mats.mosaic, true);
 

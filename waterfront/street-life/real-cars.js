@@ -8,8 +8,12 @@
 //   lamps  - head and tail lamps and other untextured parts (colours baked, not lit when parked);
 //   glass  - dark tinted glass that mirrors the sky (scene.environment).
 // Four draws per model shown, however many cars. The traffic fleet's cached roots are only read.
+import { fleetDrawLift } from '../vehicle-ground.mjs';
 import * as THREE from 'three';
-import { vehicleFamily, vehicleFamilyTiers } from '../family-models.js';
+import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
+import { parkingShade } from '../parked-detail.mjs';
+import { vehicleFamilyTiers } from '../family-models.js';
+import { REAL_CAR_MODELS } from './kerb-cars.mjs';
 
 export const REAL_CAR_RANGE_M = 45;
 export const REAL_CAR_MAX = 12;
@@ -20,21 +24,21 @@ export function realCarZone(x, z) {
   for (const zone of REAL_CAR_ZONES) if (x >= zone.box[0] && x <= zone.box[2] && z >= zone.box[1] && z <= zone.box[3]) return zone;
   return null;
 }
-// Which fleet file the real cars draw from: the middle tier (every game), or the near tier (full detail, about
+// Which fleet file the real cars draw from: the middle tier with near optics, or the near tier (full detail, about
 // 2 MB a model) when a trailer take asks for it (california-jump/detail.mjs). Read when the layer is made.
 export const REAL_CAR_SOURCE = { near: false };
-const nearFamily = (id) => vehicleFamilyTiers(id).then((t) => t.near);
-/** Kit body type -> fleet model id. */
-export const REAL_CAR_MODELS = Object.freeze({
-  sedan: 'sedan', hatch: 'compact-hatch', suv: 'utility-suv', pickup: 'short-pickup', van: 'cargo-van', wagon: 'surf-wagon',
-});
-const SKIP = new Set(['lamp_cover', '']);
+// Reuse the street fleet's shared tier request. No new model files or draw calls.
+// Only untextured components can be mixed: the two atlases have different UVs.
+const optical = new Set(['fleet_glass', 'light_headlight', 'light_taillight']);
+// (kit body type -> fleet model id: kerb-cars.mjs, shared with the cars the player takes)
+export { REAL_CAR_MODELS };
 
 function part() { return { pos: [], nrm: [], uv: [], col: [] }; }
 function bake(mesh, toCar, colour, out) {
   const g = mesh.geometry, p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv;
   const m = new THREE.Matrix4().multiplyMatrices(toCar, mesh.matrixWorld), nm = new THREE.Matrix3().getNormalMatrix(m);
   const v = new THREE.Vector3(), w = new THREE.Vector3();
+  const tint = g.attributes.color;
   const index = g.index, count = index ? index.count : p.count;
   for (let i = 0; i < count; i++) {
     const k = index ? index.getX(i) : i;
@@ -42,7 +46,8 @@ function bake(mesh, toCar, colour, out) {
     out.pos.push(v.x, v.y, v.z);
     if (n) { w.set(n.getX(k), n.getY(k), n.getZ(k)).applyMatrix3(nm).normalize(); out.nrm.push(w.x, w.y, w.z); } else out.nrm.push(0, 1, 0);
     out.uv.push(uv ? uv.getX(k) : 0, uv ? uv.getY(k) : 0);
-    out.col.push(colour.r, colour.g, colour.b);
+    if (tint) out.col.push(colour.r * tint.getX(k), colour.g * tint.getY(k), colour.b * tint.getZ(k));
+    else out.col.push(colour.r, colour.g, colour.b);
   }
 }
 function geometryOf(a) {
@@ -57,17 +62,30 @@ function geometryOf(a) {
 }
 
 /** Merge a fleet root into { parts: [{ key, geometry, material, shadow }], length, width, triangles }. */
-export function mergeFleetModel(root) {
+export function mergeFleetModel(root, detail = root) {
   root.updateMatrixWorld(true);
   // Car frame: the fleet's nose is -z; turn it a half turn so the nose is +z as the kit's.
   const toCar = new THREE.Matrix4().makeRotationY(Math.PI).multiply(new THREE.Matrix4().copy(root.matrixWorld).invert());
   const sets = { paint: part(), parts: part(), lamps: part(), glass: part() };
   let paintSrc = null, partsSrc = null;
   const white = new THREE.Color(1, 1, 1);
+  const upgrades = new Set();
+  if (detail !== root) {
+    detail.updateMatrixWorld(true);
+    const frame = new THREE.Matrix4().makeRotationY(Math.PI).multiply(new THREE.Matrix4().copy(detail.matrixWorld).invert());
+    detail.traverse((o) => {
+      if (!o.isMesh || !optical.has(o.material?.name) || o.material.map) return;
+      upgrades.add(o.material.name);
+      if (o.material.name === 'fleet_glass') bake(o, frame, white, sets.glass);
+      else bake(o, frame, o.material.color, sets.lamps);
+    });
+  }
   root.traverse((o) => {
     if (!o.isMesh || Array.isArray(o.material)) return;
     const mat = o.material, name = mat?.name ?? '';
-    if (SKIP.has(name)) return;
+    // The surf wagon's bars and both boards use unnamed solid colours.
+    if (!name && o.parent?.name !== 'surf-wagon_roof_equipment') return;
+    if (name === 'lamp_cover' || upgrades.has(name)) return;
     if (name === 'paint') { paintSrc ??= mat; bake(o, toCar, white, sets.paint); return; }
     if (name === 'fleet_glass' || mat.transparent) { bake(o, toCar, white, sets.glass); return; }
     if (mat.map && o.geometry.attributes.uv) { partsSrc ??= mat; bake(o, toCar, mat.color ?? white, sets.parts); return; }
@@ -79,12 +97,10 @@ export function mergeFleetModel(root) {
   for (const g of Object.values(geo)) if (g) { g.computeBoundingBox(); box.union(g.boundingBox); }
   for (const g of Object.values(geo)) if (g) { g.translate(0, -box.min.y, 0); g.computeBoundingSphere(); }
 
-  const paint = new THREE.MeshPhysicalMaterial({
-    name: 'street-life:real-paint', color: 0xffffff, roughness: 0.34, metalness: 0.45,
-    map: paintSrc?.map ?? null, normalMap: paintSrc?.normalMap ?? null,
-    clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.0,
-  });
-  if (paintSrc?.normalMap) paint.normalScale.copy(paintSrc.normalScale);
+  const paint = paintSrc ? fleetPaint(paintSrc) : new THREE.MeshStandardMaterial();
+  paint.name = 'street-life:real-paint';
+  paint.vertexColors = true;
+  paint.color.setScalar(1);
   const parts = partsSrc
     ? Object.assign(partsSrc.clone(), { name: 'street-life:real-parts', vertexColors: true })
     : new THREE.MeshStandardMaterial({ name: 'street-life:real-parts', vertexColors: true, roughness: 0.6, metalness: 0.2 });
@@ -92,8 +108,8 @@ export function mergeFleetModel(root) {
   if ('emissiveIntensity' in parts) parts.emissiveIntensity = 0;
   const lamps = new THREE.MeshStandardMaterial({ name: 'street-life:real-lamps', vertexColors: true, roughness: 0.2, metalness: 0.3 });
   const glass = new THREE.MeshPhysicalMaterial({
-    name: 'street-life:real-glass', color: 0x0a0d10, roughness: 0.03, metalness: 0.0, transparent: true, opacity: 0.88,
-    clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.6, depthWrite: false,
+    name: 'street-life:real-glass', color: 0x0a0d10, roughness: 0.105, metalness: 0.0, transparent: true, opacity: 0.48,
+    clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 0.85, depthWrite: false,
   });
   const mats = { paint, parts, lamps, glass };
   const out = [];
@@ -111,11 +127,13 @@ export function mergeFleetModel(root) {
  * (nearest first) from loaded models and returns the Set of cars it drew; a car whose model is not
  * loaded yet is left to the kit (its load starts, and onReady() fires when it lands).
  */
-export function createRealCars(parent, { load = REAL_CAR_SOURCE.near ? nearFamily : vehicleFamily, onReady = () => {}, max = Math.max(REAL_CAR_MAX, ...REAL_CAR_ZONES.map((zone) => zone.max)) } = {}) {
+export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = () => {}, max = Math.max(REAL_CAR_MAX, ...REAL_CAR_ZONES.map((zone) => zone.max)) } = {}) {
+  const fullDetail = REAL_CAR_SOURCE.near;
   const models = new Map(); // id -> { state: 'loading'|'ready'|'failed', meshes, length }
   const group = new THREE.Group();
   group.name = 'street-life:real-cars';
   parent.add(group);
+  const shade = parkingShade(group, max);
   let shown = 0, triangles = 0, disposed = false;
 
   function want(id) {
@@ -124,8 +142,8 @@ export function createRealCars(parent, { load = REAL_CAR_SOURCE.near ? nearFamil
     models.set(id, rec);
     Promise.resolve(load(id)).then((root) => {
       if (disposed) return;
-      const merged = mergeFleetModel(root);
-      rec.length = merged.length; rec.triangles = merged.triangles;
+      const merged = root.isObject3D ? mergeFleetModel(root) : mergeFleetModel(fullDetail ? root.near : root.mid, root.near);
+      rec.width = merged.width; rec.length = merged.length; rec.triangles = merged.triangles;
       rec.meshes = merged.parts.map(({ key, geometry, material, shadow }) => {
         const mesh = new THREE.InstancedMesh(geometry, material, max);
         mesh.name = `street-life:real-car:${id}:${key}`;
@@ -144,9 +162,26 @@ export function createRealCars(parent, { load = REAL_CAR_SOURCE.near ? nearFamil
   }
 
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
+  let showCount = 0;
+  // (a struck car's rock is in the taxi's frame; the nose here is +z, so it turns the other way: kerb-cars.mjs)
+  function compose(c, rec) {
+    const k = Math.min(1.1, Math.max(0.9, (2 * c.half) / rec.length));
+    e.set((c.pitch ?? 0) - (c.rock?.pitch ?? 0), c.angle, (c.roll ?? 0) - (c.rock?.roll ?? 0), 'YXZ');
+    // Fit the parking space in plan only. The pedestrian roof stays at the authored height.
+    m4.compose(v.set(c.x, c.y + fleetDrawLift(c.x, c.z), c.z), q.setFromEuler(e), s.set(k, 1, k));
+  }
   return {
     group,
+    /** Redraw a car the last show() drew where it now is (a struck kerb car); nothing for a car it did not draw. */
+    place(c) {
+      const slot = c.realSlot;
+      if (!slot || slot.show !== showCount) return;
+      compose(c, slot.rec);
+      shade.place(slot.shadow, m4, slot.rec.width, slot.rec.length);
+      for (const mesh of slot.rec.meshes) { mesh.setMatrixAt(slot.i, m4); mesh.instanceMatrix.needsUpdate = true; }
+    },
     show(cars, limit = REAL_CAR_MAX) {
+      showCount++;
       const drawn = new Set();
       const by = new Map();
       for (const c of cars) {
@@ -160,14 +195,15 @@ export function createRealCars(parent, { load = REAL_CAR_SOURCE.near ? nearFamil
         drawn.add(c);
       }
       shown = drawn.size; triangles = 0;
+      let shaded = 0;
       for (const rec of models.values()) {
         const list = by.get(rec) ?? [];
         triangles += rec.triangles * list.length;
         // Match the planned slot length (the kerb plan spaced the cars by it), within ±10 %.
         list.forEach((c, i) => {
-          const k = Math.min(1.1, Math.max(0.9, (2 * c.half) / rec.length));
-          e.set(c.pitch ?? 0, c.angle, 0, 'YXZ');
-          m4.compose(v.set(c.x, c.y + 0.01, c.z), q.setFromEuler(e), s.set(k, k, k));
+          c.realSlot = { rec, i, show: showCount, shadow: shaded };
+          compose(c, rec);
+          shade.place(shaded++, m4, rec.width, rec.length);
           for (const mesh of rec.meshes) {
             mesh.setMatrixAt(i, m4);
             if (mesh.userData.painted) mesh.setColorAt(i, col.setRGB(c.color[0], c.color[1], c.color[2]));
@@ -180,11 +216,13 @@ export function createRealCars(parent, { load = REAL_CAR_SOURCE.near ? nearFamil
           if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
         }
       }
+      shade.finish(shaded);
       return drawn;
     },
     info() { return { shown, triangles, models: [...models].map(([id, r]) => id + ':' + r.state) }; },
     dispose() {
       disposed = true;
+      shade.dispose();
       group.removeFromParent();
       for (const rec of models.values()) for (const mesh of rec.meshes) { mesh.geometry.dispose(); mesh.material.dispose(); mesh.dispose(); }
       models.clear();

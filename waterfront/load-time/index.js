@@ -32,6 +32,8 @@ import { unshuffleBytes } from '../../src/io/assets.ts';
 import { applyQuality, installQualityMenu } from './quality.js';
 import { setWarmTarget } from './warm.js';
 import { paceDelivery } from '../air-perf/deliveries.js';
+import { openingRigFiles } from './opening-rigs.mjs';
+import { cityLoadMs } from '../menu-starts/online.js';
 
 const params = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
 const PROD = Boolean(import.meta.env?.PROD);
@@ -55,6 +57,15 @@ const NEAR_FIRST_M = 1500;
  * on a slow line it yields to the start's own files.
  */
 const EARLY_M = 400;
+// Start the warm-up budget when the city is requested. Taking time to choose a
+// platform must not defer the full landmark and walkers on a fast connection.
+const WARMUP_BUDGET_MS = 5200;
+let slowOpening = false;
+export function prioritizeStreet() {
+  slowOpening = ON && !params.has('trailer') && !params.has('qa') &&
+    (navigator.connection?.saveData || cityLoadMs() > WARMUP_BUDGET_MS);
+  return slowOpening;
+}
 const EARLY = (POLICY.early ?? []).map((s) => new RegExp(s));
 /** No request moving for this long before playable: the start waits on a held file. */
 const STALL_MS = 60000;
@@ -84,12 +95,16 @@ const assetKey = (url) => assetKeyOf(url, typeof location === 'undefined' ? unde
 
 // --- the gate -----------------------------------------------------------------------------------
 const held = []; // { url, kind, place, release }
-let playable = false, inflight = 0, lastMove = 0, viewer = null;
+let playable = false, inflight = 0, inflightNear = 0, lastMove = 0, viewer = null;
 const stalled = [], log = { started: 0, held: 0, released: 0, early: 0 };
-/** A policy "early" file near the camera (only once the camera is known: trackLoads). */
+/** A foreground rig from the opening pose or a policy "early" file near the camera. */
 function early(url) {
+  // The full Ferry Building and skinned walkers share bandwidth with the last
+  // street files. On a slow cold start let their existing preview and animated
+  // bodies cover the grid, then upgrade them as soon as the grid is playable.
+  if (slowOpening) return false;
   const v = viewer?.(), key = assetKey(url);
-  return Boolean(v && key && EARLY.some((r) => r.test(key)) && distanceTo(placesFor(key), v) <= EARLY_M);
+  return openingRigFiles.has(key) || Boolean(v && key && EARLY.some((r) => r.test(key)) && distanceTo(placesFor(key), v) <= EARLY_M);
 }
 
 /** The menu is playable: held files start, and later objects warm their shaders against the lit scene. */
@@ -120,9 +135,11 @@ function waitTurn(url, kind) {
   });
 }
 
-function track(promise) {
+/** `near`: a held file let through for a place near the viewer (a start waits for those: stats().inflightNear). */
+function track(promise, near = false) {
   inflight++; lastMove = performance.now(); log.started++;
-  const done = () => { inflight--; lastMove = performance.now(); pump(); };
+  if (near) inflightNear++;
+  const done = () => { inflight--; if (near) inflightNear--; lastMove = performance.now(); pump(); };
   promise.then(done, done);
   return promise;
 }
@@ -141,9 +158,9 @@ if (ON || LEARN) {
           if (!r.ok || r.headers.get('content-type')?.includes('text/html')) return fetch0(input, init);
           const bytes = unshuffleBytes(new Uint8Array(await r.arrayBuffer()), 4);
           return new Response(bytes, { status: 200, headers: { 'content-type': 'application/octet-stream' } });
-        }).catch(() => fetch0(input, init)));
+        }).catch(() => fetch0(input, init)), turn?.near === true);
       }
-      const p = track(fetch0(input, init));
+      const p = track(fetch0(input, init), turn?.near === true);
       if (LEARN && HEAVY.test(url)) p.then((r) => { const ab = r.arrayBuffer.bind(r); r.arrayBuffer = () => ab().then((b) => (learnUrls.set(b, url), b)); });
       return p;
     };
@@ -159,7 +176,7 @@ if (ON || LEARN) {
     const go = (turn) => {
       let settle;
       const p = new Promise((r) => { settle = r; });
-      track(p);
+      track(p, turn?.near === true);
       // air-perf 2: with the texture gate on, the file comes as bytes (kept on the <img> as __fcBlob), so the
       // gate decodes it off the main thread without asking the server again (air-perf/texture-gate.js).
       if (globalThis.__fcBlobImages && typeof full === 'string' && !/^(data|blob):/.test(full)) {
@@ -312,7 +329,7 @@ if (typeof window !== 'undefined') {
     pending: () => held.length + inflight,
     held: () => held.map((h) => ({ key: assetKey(h.url), kind: h.kind })),
     stalled: () => [...stalled],
-    stats: () => ({ ...log, held: held.length, inflight, playable }),
+    stats: () => ({ ...log, held: held.length, inflight, inflightNear, playable }),
     learn: () => (tracked ? learn(tracked.scene) : null),
     // diagnosis: what the camera sees at a screen point (-1..1): object names and materials, nearest first
     pick: (nx, ny) => {

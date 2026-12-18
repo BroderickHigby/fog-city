@@ -10,8 +10,17 @@ export const STEP_MS = 3600; // a new card every 3.6 s
 const PILE = 3;              // cards kept on the pile
 
 const params = new URLSearchParams(globalThis.location?.search ?? "");
-const review = ['perf', 'postcard', 'reviewCamera', 'sight', 'photo', 'buildingId'].some(k => params.has(k));
+const review = globalThis.document?.getElementById('intro')?.classList.contains('grid-start') || ['perf', 'postcard', 'reviewCamera', 'sight', 'photo', 'buildingId'].some(k => params.has(k));
 const cards = postcards.views.filter(v => v.still);
+// The stills by file name. A URL built from a variable is invisible to the build, which then leaves the
+// pictures out of the release (they 404ed on fogcity.fun), so the build is shown every still here.
+// (import.meta.env is set only under Vite; Node, which runs this file's tests, has no import.meta.glob)
+const STILL_URLS = import.meta.env
+  ? import.meta.glob('./stills/*.webp', { eager: true, query: '?url', import: 'default' })
+  : {};
+// The Node fallback sits behind import.meta.env so the build folds it away rather than ship a path it cannot see.
+const stillUrl = (name) => STILL_URLS['./stills/' + name]
+  ?? (import.meta.env ? undefined : new URL('./stills/' + name, import.meta.url).href);
 
 /** A card's resting tilt and offset, the same on every load (no Math.random in pictures). */
 export function restingPlace(n) {
@@ -39,7 +48,7 @@ function start() {
     img.decoding = 'async';
     img.fetchPriority = 'low';
     img.alt = '';
-    img.src = new URL('./stills/' + view.still, import.meta.url).href;
+    img.src = stillUrl(view.still);
     return { view, img, ready: img.decode().then(() => true, () => false) };
   };
   next = load(0);

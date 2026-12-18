@@ -27,11 +27,13 @@ const hash = (s) => { let h = 2166136261; for (const ch of String(s)) h = Math.i
 
 /**
  * Does this traffic car leave the street for the race? `v`: the traffic car ({ id }); `near`: the
- * course route's nearest point to it ({ s, dist }); course: { start, finish, north }.
+ * course route's nearest point to it ({ s, dist }); course: { start, finish, north, clear }.
  */
 export function leavesForRace(v, near, course) {
   const R = RACE_TRAFFIC;
   if (near.dist > R.near || near.s > course.finish + 60) return false;
+  // (the opening race, a new player's first: a closed street, every car on it leaves, first-race polish 2026-12-03)
+  if (course.clear) return true;
   if (near.s >= course.start - R.gridBack && near.s <= course.start + R.clearAfter) return true;
   if (course.north && near.s >= R.pinch[0] && near.s <= R.pinch[1]) return true;
   return hash(v.id) % R.thin !== 0;
@@ -44,7 +46,8 @@ export function leavesForRace(v, near, course) {
 export function yieldToRacers(traffic, racers) {
   if (!traffic?.update || traffic.update.racers) return;
   const update = traffic.update;
-  const wrapped = (contacts, player, tick, people) => update(contacts, player, tick, people, racers());
+  // (any later argument of traffic.update goes through untouched)
+  const wrapped = (contacts, player, tick, people, _others, ...rest) => update(contacts, player, tick, people, racers(), ...rest);
   wrapped.racers = true;
   traffic.update = wrapped;
 }
@@ -63,4 +66,23 @@ export function trafficAhead(vehicles, point) {
     for (const c of vehicleCircles(v)) out.push({ ...c, body, far: true });
   }
   return out;
+}
+
+/**
+ * The opening race's street, kept clear of kerb-parked cars (street-life keepOut zones): circles along
+ * the course from `back` m before the line to `after` m past the finish, each reaching `margin` m past the
+ * street's kerb, `step` m apart. A new player's first race meets no parked car in a junction or a lane.
+ * `margin` is a parked car's half length (2.4 m) and a little more: a car on a side street's kerb stands nose
+ * to the course, and with a 1.5 m margin and 6 m steps the browser test found four of them at 450 m with a
+ * bumper in the lane. With 3 m and 4 m steps no kerb car whose body could reach the road is left
+ * (sticky/first-race.spec-node.mjs checks the real city's plan).
+ */
+export const COURSE_KEEP_OUT = Object.freeze({ back: 70, after: 120, step: 4, margin: 3, min: 7 });
+export function courseKeepOut(course, K = COURSE_KEEP_OUT) {
+  const zones = [], route = course.route, to = Math.min(route.length ?? course.finish + K.after, course.finish + K.after);
+  for (let s = Math.max(0, course.start - K.back); s <= to; s += K.step) {
+    const p = route.at(s, 0), w = route.street?.(s)?.width ?? 2 * K.min;
+    zones.push({ x: p.x, z: p.z, r: Math.max(K.min, w / 2 + K.margin) });
+  }
+  return zones;
 }

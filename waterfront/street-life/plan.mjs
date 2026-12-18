@@ -11,7 +11,12 @@
 // `angle` turns the piece's +z (out of the wall, or a car's nose) to the world: +z -> (sin a, cos a).
 import { BAY, bayHeight, CORNICE, GARAGE, STAIRS, AWNING, SHOP, TILE_ROOF, CAR_TYPES, lin } from './kit.mjs';
 import { cleanRing, inside, rand, roofPlan, ringArea } from '../city-air/roof-detail.mjs';
+import { AIR_TREE_CLASSES } from '../city-air/trees.mjs';
+import { NB_EMBARCADERO } from '../street-repairs/sites.mjs';
+import { STREET_COLORS } from '../fleet-colors.mjs';
 import { POSTCARD_CAMERAS } from './postcard-cameras.mjs';
+import { createTreeClearance } from '../street-canopy/clearance.mjs';
+import { clearStreetTree } from '../street-canopy/trunks.mjs';
 
 // ------------------------------------------------------------------ roads
 /** A 40 m grid of road segments: [ax, az, bx, bz, halfWidth, edgeIndex]. */
@@ -276,11 +281,8 @@ export function pointGrid(points, cell = 20) {
   };
 }
 
-// Paint: white, black, greys and silver as most of the city's cars, then blue, red and the rest.
-const CAR_PAINT = [
-  [0xe9e9e6, 23], [0x17191b, 19], [0x6c7073, 16], [0xa9adb0, 14], [0x26395a, 8], [0x8e1c1c, 7], [0x3c4f45, 3],
-  [0x8a7a62, 3], [0x2c6c8f, 2], [0xc9b27a, 2], [0x5a2a3a, 2], [0xd36b2a, 1],
-].map(([c, w]) => [lin(c), w]);
+// Convert once for the linear instance colours shared by the kerb and its far tier.
+const CAR_PAINT = STREET_COLORS.map(hex => lin(parseInt(hex.slice(1), 16)));
 const CAR_SHARE = [30, 14, 22, 7, 6, 21]; // sedan, hatch, suv, pickup, van, wagon
 function weighted(list, w, r) {
   const total = w.reduce((s, v) => s + v, 0);
@@ -306,23 +308,30 @@ export function nearPostcardCamera(x, z, half, ground, cameras = POSTCARD_CAMERA
 }
 
 // A one-way carriageway with a twin the other way between the same two nodes is half of a divided boulevard:
-// its left kerb is the median, where nobody parks. Listed streets only (marina-blvd-3: Marina Boulevard).
-export const MEDIAN_STREETS = new Set(['Marina Blvd']);
+// its left kerb is the median, where nobody parks. Every such street of the city (first Marina Boulevard
+// alone, marina-blvd-3; then all: on The Embarcadero the median-side cars stood between the carriageways
+// where they meet at a junction, in the middle of the road).
 const medianCache = new WeakMap();
 export function medianEdges(roads) {
   let set = medianCache.get(roads);
   if (set) return set;
   set = new Set();
   const runs = new Set();
-  for (const e of roads.edges ?? []) if (e.oneway && MEDIAN_STREETS.has(e.name)) runs.add(e.a + '>' + e.b);
-  for (const e of roads.edges ?? []) if (e.oneway && MEDIAN_STREETS.has(e.name) && runs.has(e.b + '>' + e.a)) set.add(e.id);
+  for (const e of roads.edges ?? []) if (e.oneway && e.name) runs.add(e.name + ':' + e.a + '>' + e.b);
+  for (const e of roads.edges ?? []) if (e.oneway && e.name && runs.has(e.name + ':' + e.b + '>' + e.a)) set.add(e.id);
   medianCache.set(roads, set);
   return set;
 }
 
+// Northbound, the right side carries the protected cycle lane and the
+// left faces the transit median. At the Ferry Building the opposite road
+// splits at Don Chee Way, so a reverse-edge lookup misses that median.
+const reserved = new Set(NB_EMBARCADERO);
+export const bothKerbsReserved = edge => reserved.has(edge.id);
+
 /** Which kerb sides of an edge may hold parked cars, and how full they are. */
 export function kerbSides(e, rules) {
-  if (!['residential', 'collector', 'arterial', 'other'].includes(e.kind) || !(e.widthM >= 8.5)) return [];
+  if (bothKerbsReserved(e) || !['residential', 'collector', 'arterial', 'other'].includes(e.kind) || !(e.widthM >= 8.5)) return [];
   const lanes = Math.max(1, e.lanes ?? (e.oneway ? 1 : 2));
   const spare = e.widthM - lanes * 3.15;
   const sides = spare >= 3.6 ? ['R', 'L'] : spare >= 1.9 ? ['R'] : [];
@@ -340,13 +349,149 @@ export function kerbSides(e, rules) {
  * Parked cars and street-tree infill for the part of the road graph inside a box [x0, z0, x1, z1].
  * ctx: { roads, rules (Map 'edge/side' -> Set of kinds), degree (Map node -> edges), ground,
  * hydrants, noPark, garages, trees (pointGrids), occupied(x, z), district(x, z), buildings: [{pts, box}],
- * skipTrees(x, z) }.
+ * water(x, z), skipTrees(x, z) }. `buildings` are the footprints the city draws (box: [x0, x1, z0, z1]):
+ * every one that reaches the planned box, the neighbouring tiles' too. `water` is the ground's water mask.
  */
+// A kerb car belongs to its own street's parking lane. Where its street meets or runs beside another
+// (a wide cross street's mouth, the far carriageway of a divided road, a slip road), the place the
+// kerb offset gives can lie in that other road's travel lanes: a car standing in the junction (owner,
+// 2026-12-04: "random cars sitting in the middle of the road ... in the middle of every intersection").
+// No car is planned whose middle or either end is more than KERB_INTRUDE_M inside another road's
+// carriageway: about a parking lane's width, so a car at a corner may reach the cross street's
+// parking strip and no further.
+export const KERB_INTRUDE_M = 2;
+// Parking, street fronts and kerb planning read the same corrected graph.
+const indexCache = new WeakMap();
+export function sharedRoadIndex(roads) {
+  let index = indexCache.get(roads);
+  if (!index) indexCache.set(roads, (index = roadIndex(roads)));
+  return index;
+}
+// Nor does a car stand on a junction itself: within KERB_NODE_M of a node where three or more roads meet
+// (a side street that ends beside a road's kerb line, short of its centre line, has its node there).
+export const KERB_NODE_M = 6;
+const nodeCache = new WeakMap();
+function junctionNodes(roads) {
+  let grid = nodeCache.get(roads);
+  if (grid) return grid;
+  const count = new Map(), at = new Map();
+  for (const e of roads.edges ?? []) {
+    if (!Array.isArray(e.points) || e.points.length < 2 || e.kind === 'freeway' || e.kind === 'ramp' || e.kind === 'stairs' || e.kind === 'path') continue;
+    for (const [n, p] of [[e.a, e.points[0]], [e.b, e.points.at(-1)]]) { count.set(n, (count.get(n) ?? 0) + 1); at.set(n, p); }
+  }
+  grid = pointGrid([...at].filter(([n]) => count.get(n) >= 3).map(([, p]) => [p[0], p[1]]));
+  nodeCache.set(roads, grid);
+  return grid;
+}
+// Nor in a building. The road graph's width is a table value for the street's class, not a survey: an
+// alley listed 11 m wide between houses 6 m apart, or one carriageway of a divided street listed as wide
+// as the whole street, puts the kerb offset inside the houses (2026-12-04: Quane St, Garden Walk, Taber
+// Pl, the outer kerbs of Divisadero St and Guerrero St). No car is planned whose body, KERB_WALL_M wider
+// all round, touches a building footprint; trees are held to the same footprints.
+export const KERB_WALL_M = 0.15;
+const BUILDING_CELL_M = 25;
+const buildingCache = new WeakMap();
+function buildingGrid(buildings) {
+  let grid = buildingCache.get(buildings);
+  if (grid) return grid;
+  grid = new Map();
+  const c = BUILDING_CELL_M;
+  for (const bd of buildings) {
+    for (let i = Math.floor(bd.box[0] / c); i <= Math.floor(bd.box[1] / c); i++) for (let k = Math.floor(bd.box[2] / c); k <= Math.floor(bd.box[3] / c); k++) {
+      const key = i + ',' + k;
+      let l = grid.get(key); if (!l) grid.set(key, (l = [])); l.push(bd);
+    }
+  }
+  buildingCache.set(buildings, grid);
+  return grid;
+}
+/**
+ * The footprints among `records` ({ footprint }) that reach within `margin` m of the box [x0, z0, x1, z1],
+ * as planKerb's `buildings`: a tile's kerb plan needs the neighbouring tiles' buildings along its edges.
+ */
+export function footprintsNear(box, records, margin = 8) {
+  const out = [];
+  for (const b of records ?? []) {
+    if (!Array.isArray(b?.footprint)) continue;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [x, z] of b.footprint) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    if (x1 < box[0] - margin || x0 > box[2] + margin || z1 < box[1] - margin || z0 > box[3] + margin) continue;
+    const pts = cleanRing(b.footprint);
+    if (pts) out.push({ pts, box: [x0, x1, z0, z1] });
+  }
+  return out;
+}
+/** Does test(building) hold for a building whose box reaches the square of half-side `reach` about (x, z)? */
+function someBuilding(grid, x, z, reach, test) {
+  const c = BUILDING_CELL_M, x0 = x - reach, x1 = x + reach, z0 = z - reach, z1 = z + reach;
+  for (let i = Math.floor(x0 / c); i <= Math.floor(x1 / c); i++) for (let k = Math.floor(z0 / c); k <= Math.floor(z1 / c); k++) {
+    for (const bd of grid.get(i + ',' + k) ?? []) {
+      if (x1 > bd.box[0] && x0 < bd.box[1] && z1 > bd.box[2] && z0 < bd.box[3] && test(bd)) return true;
+    }
+  }
+  return false;
+}
+/**
+ * Does the rectangle centred on (x, z), `halfL` along the unit heading (fx, fz) and `halfW` across it,
+ * overlap the ring? True when the centre is inside the ring or a side of the ring passes through the
+ * rectangle (a ring wholly inside a car-sized rectangle is no building).
+ */
+export function rectTouchesRing(pts, x, z, fx, fz, halfL, halfW) {
+  if (inside(pts, x, z)) return true;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    // The side in the rectangle's own frame (u along, v across), clipped to the rectangle.
+    const ax = pts[j][0] - x, az = pts[j][1] - z, bx = pts[i][0] - x, bz = pts[i][1] - z;
+    const au = ax * fx + az * fz, av = ax * fz - az * fx, du = bx * fx + bz * fz - au, dv = bx * fz - bz * fx - av;
+    let t0 = 0, t1 = 1, open = true;
+    for (const [d, lo, hi] of [[du, -halfL - au, halfL - au], [dv, -halfW - av, halfW - av]]) {
+      if (Math.abs(d) < 1e-9) { if (lo > 0 || hi < 0) { open = false; break; } continue; }
+      const ta = lo / d, tb = hi / d;
+      t0 = Math.max(t0, Math.min(ta, tb)); t1 = Math.min(t1, Math.max(ta, tb));
+      if (t0 > t1) { open = false; break; }
+    }
+    if (open) return true;
+  }
+  return false;
+}
+
+/** Is the point more than `limit` m inside the carriageway of a road other than edge `own` (an index into roads.edges)? */
+export function insideAnotherRoad(index, own, x, z, limit = KERB_INTRUDE_M) {
+  for (const [ax, az, bx, bz, hw, ei] of index.grid.get(Math.floor(x / index.cell) + ',' + Math.floor(z / index.cell)) ?? []) {
+    if (ei === own) continue;
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+    if (l2 < 0.01) continue;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+    if (hw - Math.hypot(ax + dx * t - x, az + dz * t - z) > limit) return true;
+  }
+  return false;
+}
+
+// Nor on the inside of a bend in its own street. A car is placed off the one piece of the street's line
+// its middle is on; where the line turns sharply (Avila St's last 17 m swing 43 degrees to meet the
+// Marina Blvd junction) the car at the turn's inside stood at the old angle across the next piece's travel
+// lane, a metre from its centre line, and Ride Along's driver met it end on. No car is planned whose middle
+// or either end is more than KERB_BEND_M nearer its street's line than the kerb row is.
+export const KERB_BEND_M = 0.5;
+/** The distance from a point to a polyline [[x, z], ...]. */
+export function lineDistance(pts, x, z) {
+  let best = Infinity;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const ax = pts[i][0], az = pts[i][1], dx = pts[i + 1][0] - ax, dz = pts[i + 1][1] - az, l2 = dx * dx + dz * dz;
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)) : 0;
+    best = Math.min(best, Math.hypot(ax + dx * t - x, az + dz * t - z));
+  }
+  return best;
+}
+
 export function planKerb(box, ctx) {
   const [bx0, bz0, bx1, bz1] = box, cars = [], trees = [];
   const inBox = (x, z) => x >= bx0 && x < bx1 && z >= bz0 && z < bz1;
   const nodes = ctx.nodes ?? new Map();
-  for (const e of ctx.roads.edges) {
+  const index = sharedRoadIndex(ctx.roads), junctions = junctionNodes(ctx.roads);
+  const clearTreeSite = ctx.clearTreeSite ?? createTreeClearance(ctx.roads, ctx.markings, ctx.ground);
+  const walls = ctx.buildings?.length ? buildingGrid(ctx.buildings) : null;
+  for (let ei = 0; ei < ctx.roads.edges.length; ei++) {
+    const e = ctx.roads.edges[ei];
     const pts = e.points;
     if (!Array.isArray(pts) || pts.length < 2) continue;
     if (!pts.some(([x, z]) => x > bx0 - 60 && x < bx1 + 60 && z > bz0 - 60 && z < bz1 + 60)) continue;
@@ -387,10 +532,22 @@ export function planKerb(box, ctx) {
         if (ctx.occupied?.(x, z)) continue;
         if (nearPostcardCamera(x, z, half, ctx.ground, ctx.cameras)) continue;
         const fx = e.oneway || dir > 0 ? p.tx : -p.tx, fz = e.oneway || dir > 0 ? p.tz : -p.tz;
+        const reach = half * 0.9;
+        if (junctions.near(x, z, KERB_NODE_M) || insideAnotherRoad(index, ei, x, z) || insideAnotherRoad(index, ei, x + fx * reach, z + fz * reach) || insideAnotherRoad(index, ei, x - fx * reach, z - fz * reach)) continue;
+        if (pts.length > 2) {
+          const least = Math.abs(off) - KERB_BEND_M;
+          if (lineDistance(pts, x, z) < least || lineDistance(pts, x + fx * half, z + fz * half) < least || lineDistance(pts, x - fx * half, z - fz * half) < least) continue;
+        }
+        const halfW = type.W / 2 * (L / type.L);
+        if (walls && someBuilding(walls, x, z, half + halfW + KERB_WALL_M, (bd) => rectTouchesRing(bd.pts, x, z, fx, fz, half + KERB_WALL_M, halfW + KERB_WALL_M))) continue;
+        // Nor on open water: the ground under a bridge deck or a wharf is the water's surface.
+        // (its middle, both ends and the four corners, so a shore along its side counts too)
+        if (ctx.water && [[0, 0], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]].some(([a, b]) =>
+          ctx.water(x + fx * half * a - fz * halfW * b, z + fz * half * a + fx * halfW * b))) continue;
         const k = half * 0.8;
         const yf = ctx.ground(x + fx * k, z + fz * k), yb = ctx.ground(x - fx * k, z - fz * k);
         if (!Number.isFinite(yf) || !Number.isFinite(yb) || Math.abs(yf - yb) > L * 0.4) continue;
-        const color = weighted(CAR_PAINT.map((c) => c[0]), CAR_PAINT.map((c) => c[1]), rand(key, 5));
+        const color = CAR_PAINT[Math.floor(rand(key, 5) * CAR_PAINT.length)];
         cars.push({ piece: 'car-' + type.id, far: 'carfar-' + type.id, patch: 'carpatch-' + type.id, type: type.id, x, y: (yf + yb) / 2 + 0.005, z, angle: Math.atan2(fx, fz),
           pitch: -Math.atan2(yf - yb, 2 * k), sx: L / type.L, sy: 1, sz: L / type.L, color, id: key, r: type.W / 2, half });
       }
@@ -415,9 +572,10 @@ export function planKerb(box, ctx) {
         const x = p.x - p.tz * off, z = p.z + p.tx * off;
         if (!inBox(x, z) || ctx.skipTrees?.(x, z)) continue;
         if (ctx.trees?.near(x, z, 6) || ctx.hydrants?.near(x, z, 2.5) || ctx.garages?.near(x, z, 1.2)) continue;
-        if (ctx.buildings?.some((bd) => x > bd.box[0] - 1.2 && x < bd.box[1] + 1.2 && z > bd.box[2] - 1.2 && z < bd.box[3] + 1.2 && (inside(bd.pts, x, z) || nearRing(bd.pts, x, z, 1.2)))) continue;
+        if (walls && someBuilding(walls, x, z, 1.2, (bd) => inside(bd.pts, x, z) || nearRing(bd.pts, x, z, 1.2))) continue;
         const h = species ? 8 + rand(id, 2) * 4 : 5.5 + rand(id, 2) * 4.5;
-        trees.push([id, x, z, species, h, species ? 4 + rand(id, 3) * 1.5 : 4 + rand(id, 3) * 2.5]);
+        const row = [id, x, z, species, h, species ? 4 + rand(id, 3) * 1.5 : 4 + rand(id, 3) * 2.5];
+        if (clearStreetTree(clearTreeSite, row, AIR_TREE_CLASSES)) trees.push(row);
       }
     }
   }

@@ -65,6 +65,9 @@ const SIGHT = Object.freeze({
   dragonGate: { name: 'Dragon Gate', lat: 37.7907, lon: -122.4056, range: 200 },
 });
 
+/** The sights as map landmarks: a short name and the place in the game's frame. */
+export const LANDMARKS = Object.freeze(Object.values(SIGHT).map((s) => Object.freeze({ name: s.name.replace(/ (clock tower|gate|crab sign|bends|rotunda|tower|dome)$/, ''), ...toLocal(s.lat, s.lon) })));
+
 /**
  * Every challenge. Points: `at` {lat, lon} or {x, z} (local metres). Jumps: `crest` and `heading` (compass
  * bearing of travel), `runUp` m before the crest (the start marker), `par` the jump distance in m the

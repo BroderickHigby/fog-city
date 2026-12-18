@@ -13,6 +13,8 @@ import { afterEach, beforeEach, describe, test } from 'node:test';
 import { CONSENT_TEXTS, CURRENT_CONSENT } from '../consent.mjs';
 import { COURSES } from '../courses.mjs';
 import { DAILY_MIN_SHIFT_MS, dayOf } from '../daily.mjs';
+import { encodeGhost } from '../../../waterfront/ghost/codec.mjs';
+import { GHOST_MAX_BODY } from '../ghosts.mjs';
 import { openSqliteStore } from '../store/sqlite.mjs';
 import { linkToken, startBoard } from './helpers.mjs';
 
@@ -63,6 +65,9 @@ const routes = (day) => [
   ['POST', '/runs/finish', true, { runToken: 'a.b', courseId: 'north', timeMs: 60_000 }],
   ['GET', '/courses/north/top', false],
   ['GET', '/courses/north/me', true],
+  ['PUT', '/courses/north/ghost', true, { timeMs: 60_000, data: 'RkcBCg' }],
+  ['GET', '/courses/north/ghost?who=leader', false],
+  ['GET', '/courses/north/ghost?who=me', true],
   ['GET', '/daily', false],
   ['POST', '/daily/runs', true, { day }],
   ['POST', '/daily/finish', true, { runToken: 'a.b', day, totalCents: 1, parts: { fares: 1, race: 0 } }],
@@ -80,10 +85,10 @@ const send = (token, [method, route, signed, body]) => b.req(method, route, {
 });
 
 describe('body size limits', () => {
-  test('every route that reads a body refuses one over 4 KB', async () => {
+  test('every route that reads a body refuses one over 4 KB (a ghost run: over its own limit)', async () => {
     const p = await b.player();
-    const big = 'x'.repeat(5000);
     for (const [method, route, signed, body] of routes(today()).filter((r) => r[3] !== undefined)) {
+      const big = 'x'.repeat((route.endsWith('/ghost') ? GHOST_MAX_BODY : 4096) + 900);
       const form = typeof body === 'string';
       const r = await b.req(method, route, { token: signed ? p.token : undefined, raw: form ? 'token=' + big : JSON.stringify({ pad: big }),
         headers: form ? FORM : { 'content-type': 'application/json' } });
@@ -140,7 +145,7 @@ describe('rate limits on every route', () => {
     b = await startBoard({ rates: { ...structuredClone(b.config.rates), player: { limit: 0, windowMs: 60_000 } } });
     const p = await b.player();
     const signed = routes(today()).filter((r) => r[2]);
-    assert.equal(signed.length, 12);
+    assert.equal(signed.length, 14);
     for (const r of signed) {
       const res = await send(p.token, r);
       assert.deepEqual([res.status, res.data.error], [429, 'rate_limited'], r[0] + ' ' + r[1]);
@@ -253,8 +258,11 @@ describe('delete my data leaves no row', () => {
       assert.equal((await b.req('PATCH', '/players/me', { token: p.token, body: { name } })).status, 200);
       await b.req('PUT', '/players/me/email', { token: p.token, body: { email, ...CONSENT } });
       await b.req('POST', '/email/confirm', { raw: 'token=' + linkToken(b.mailer.sent.at(-1).text, '/email/confirm'), headers: FORM });
-      await play(p.token);
+      const [, raced] = await play(p.token);
       await play(other.token);
+      // (and the packed run of that time, for ghost races)
+      const run = encodeGhost(Array.from({ length: Math.ceil(raced.data.timeMs / 100) + 1 }, (_, i) => ({ x: 0, z: -i, y: 0, heading: 0 })));
+      assert.equal((await b.req('PUT', '/courses/north/ghost', { token: p.token, body: { timeMs: raced.data.timeMs, data: run } })).status, 200);
       b.advance(24 * 60 * 60_000);
       await play(p.token, { totalCents: 23_456 });
       // (and run tokens still open, one of each kind)
@@ -263,10 +271,10 @@ describe('delete my data leaves no row', () => {
 
       const look = new DatabaseSync(file, { readOnly: true });
       const tables = look.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((t) => t.name);
-      assert.deepEqual(tables.toSorted(), ['bests', 'daily_bests', 'emails', 'meta', 'players', 'runs']);
+      assert.deepEqual(tables.toSorted(), ['bests', 'daily_bests', 'emails', 'ghosts', 'meta', 'players', 'runs']);
       const rows = () => Object.fromEntries(tables.map((t) => [t, look.prepare(`SELECT * FROM ${t}`).all()]));
       const holding = (all) => tables.filter((t) => JSON.stringify(all[t]).includes(p.id));
-      assert.deepEqual(holding(rows()).toSorted(), ['bests', 'daily_bests', 'emails', 'players', 'runs'], 'before: a row in every table');
+      assert.deepEqual(holding(rows()).toSorted(), ['bests', 'daily_bests', 'emails', 'ghosts', 'players', 'runs'], 'before: a row in every table');
 
       assert.deepEqual((await b.req('DELETE', '/players/me', { token: p.token })).data, { deleted: true });
       const after = rows();

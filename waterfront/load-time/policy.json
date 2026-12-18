@@ -1,14 +1,16 @@
 {
  "start": [
   "^tiles/",
+  "^(asset:|waterfront/south-waterfront/)ferry-preview\\.glb$",
   "^(waterfront/assets/cab/|asset:cab-)",
+  "^asset:grid-fleet\\.glb$",
   "\\.hdr$",
-  "^models/waterfront-fleet/(?!.*\\.lod0\\.glb$)(?!(cargo-van|cargo-van-rack|compact-hatch|longshore-roadster|riptide-spider|sedan|short-pickup|utility-suv)\\.glb$)",
+  "^models/waterfront-fleet/(?!.*\\.lod0\\.glb$)(?!(bay-crossover|bay-fastback|cargo-van|cargo-van-rack|compact-hatch|longshore-roadster|riptide-spider|sedan|short-pickup|utility-suv)\\.glb$)",
   "^models/humanoid-",
   "^models/pigeon\\.glb$",
   "walking-dog",
   "^models/street/signal-kit",
-  "^models/crowd/Male_Adult_10\\.glb$"
+  "^models/crowd/(Male_Adult_10|driver)\\.glb$"
  ],
  "early": [
   "^models/[^/]+\\.glb$"
@@ -17,6 +19,7 @@
   "tiles/sf/world.colliders.bin"
  ],
  "soon": {
+  "^asset:taxi-": 0,
   "^models/waterfront-fleet/": 250
  },
  "seen": {
@@ -213,13 +216,15 @@
   "waterfront/hyde-pier/cobblestones-normal.webp": {
    "r": 1400,
    "p": [
-    [-2400,-1250]
+    [-2400,-1250],
+    [-10578,1875]
    ]
   },
   "waterfront/hyde-pier/cobblestones.webp": {
    "r": 1400,
    "p": [
-    [-2400,-1250]
+    [-2400,-1250],
+    [-10578,1875]
    ]
   },
   "waterfront/hyde-pier/contact.webp": {

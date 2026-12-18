@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { buildingRecordMap } from '../city/building-records.mjs';
 import { Kit, rgb, triangulate } from '../marina-landmarks/geometry.js';
 import { masonryTextures } from '../ballpark/materials.js';
 import { RESTAURANT_SITES } from './sites.mjs';
@@ -324,7 +325,7 @@ function colorMaterials(textures){
     lamp:standard(0xffffff,{emissive:0xffc281,emissiveIntensity:.43})};
 }
 export function createMarinaRestaurants(scene,world,{quality='high'}={}){
-  const records=new Map(world.tiles.flatMap(t=>(t.buildings??[]).map(b=>[b.id,b])));
+  const records=buildingRecordMap(world.tiles, RESTAURANT_SITES.flatMap(s => [s.building, s.building+'-tower']));
   const root=new T.Group(),ctx={textures:masonryTextures(),signs:[]},materials=colorMaterials(ctx.textures), sites=[];
   const replacedIds=[]; root.name='Chestnut Street restaurants';scene.add(root);
   for(const spec of RESTAURANT_SITES){

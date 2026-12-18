@@ -51,8 +51,10 @@ test('a quick tag note without voice or text still names its place and files', (
 test('NOTES.md lists every note in order, one section each, with links into its folder', () => {
   const a = makeNote(input({ index: 2, createdAt: new Date(2026, 10, 29, 18, 40, 0) }));
   const b = makeNote(input({ index: 1 }));
-  const md = notesMarkdown('2026-11-29-k3v9q2', [a, b], '2026-11-30T02:30:00.000Z');
-  assert.match(md, /^# QA ride 2026-11-29-k3v9q2\n\nStarted 2026-11-2\d \d\d:\d\d:\d\d\. 2 notes\. One note is one task\./);
+  // The start is written in the machine's local time, so build it from local parts: the same instant
+  // given as a UTC string reads as the 29th in San Francisco and the 30th on a UTC CI runner.
+  const md = notesMarkdown('2026-11-29-k3v9q2', [a, b], new Date(2026, 10, 29, 18, 30, 0).toISOString());
+  assert.match(md, /^# QA ride 2026-11-29-k3v9q2\n\nStarted 2026-11-29 18:30:00\. 2 notes\. One note is one task\./);
   assert.ok(md.indexOf('## 1. Wrong height · Lombard St at Fillmore St (Marina)') < md.indexOf('## 2. Wrong height'));
   for (const f of ['n001-183512/note.json', 'n001-183512/screenshot.png', 'n001-183512/clip.webm', 'n001-183512/voice.webm', 'n002-184000/note.json']) assert.ok(md.includes(`(${f})`), f);
   assert.match(md, /- place: Lombard St, between Fillmore St and Steiner St · Marina · 37\.800123, -122\.436322 · game x -2510\.33, z -1234\.57 · heading 270° \(west\)/);

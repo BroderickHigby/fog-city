@@ -1,7 +1,7 @@
 // Each drivable car's own powertrain sound. The taxi is a quiet electric crossover (one fixed
 // reduction gear, motor and inverter whine, a pedestrian-warning hum at low speed); the Riptide
 // Spider is a high-revving flat-plane V8 with a quick six-speed; the Longshore GT Roadster is a
-// cross-plane V8 that burbles, with a slower six-speed and lift-off crackle. Any other car (a
+// cross-plane V8 that burbles, with a slower six-speed and lift-off crackle. The Bay EVs use the taxi motor. Any other car (a
 // street family car or one taken from traffic) is a plain inline-four with a four-speed automatic.
 //
 // stepPowertrain is pure (it runs in the sim step, like cab-audio.mjs's cabAudio did); its
@@ -16,8 +16,10 @@
 // shifts); with `synth` it stays the electric 'taxi'. A recorded engine plays its car's
 // synth until its loops are decoded, then crossfades.
 import { VehicleSynth, INLINE_FOUR, FLAT_PLANE_V8, CROSS_PLANE_V8 } from '../src/audio/vehicle-synth.ts';
-import { ElectricDriveSynth, MOTOR_ORDER } from '../src/audio/ev-synth.ts';
+import { MOTOR_ORDER } from '../src/audio/ev-synth.ts';
+import { SoftElectricDrive } from './drive-sound.mjs';
 import { SampleEngine } from '../src/audio/sample-engine.ts';
+import { EV_BASES } from './fleet-tiers.mjs';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { squealCents } from './drift-visuals/squeal.mjs';
 
@@ -27,8 +29,10 @@ const unit = (n) => Math.max(0, Math.min(1, n));
 /** The taxi as a petrol car: a revvy 2.3 litre inline four (the recorded engine's own speeds). */
 export const TAXI_FOUR = { ...INLINE_FOUR, id: 'taxi-four', idleRpm: 900, redlineRpm: 7000, bankRpms: [900, 1350, 2000, 2900, 4100, 5600, 7000] };
 
+const electric = { kind: 'electric', motorRpmPerMps: 280, level: 0.02, roadGain: 2.2, windGain: 1.5 };
 export const POWERTRAINS = {
-  taxi: { kind: 'electric', motorRpmPerMps: 280, level: 0.02, roadGain: 2.2, windGain: 1.5 },
+  taxi: electric,
+  electric,
   // The taxi with a petrol engine: a six-speed automatic that holds the gears to 6,600 on a hard pull.
   'taxi-four': {
     kind: 'engine', profile: TAXI_FOUR, gears: [430, 260, 185, 145, 118, 98],
@@ -55,15 +59,18 @@ export const powertrain = (model) => POWERTRAINS[model] ?? POWERTRAINS.taxi;
 
 /** Each car's engine sounds, its default first. `synth`: the synthesised sound of before. */
 export const ENGINES = {
-  // The taxi is electric (owner, 2026-11-29): no engine noise; road, tyre and wind noise carry it. `four` stays as a choice.
+  // The taxi is electric (owner, 2026-11-29): its sound is the soft hum of drive-sound.mjs (2026-12-04). `four` stays as a choice.
   taxi: ['synth', 'four'],
   'riptide-spider': ['v8-high', 'synth', 'v8-low'],
   'longshore-roadster': ['v8-low', 'synth', 'v8-high'],
   family: ['four', 'synth'],
+  electric: ['synth'],
 };
 /** Recorded sets that are electric (they follow the motor, not an engine). None yet: no free recording was good enough. */
 const ELECTRIC_SETS = new Set();
 const STORE_KEY = 'fogcity.engine';
+/** How much of the road roar plays under a recorded or synthesised engine. */
+const ROAD_SHARE = 0.5;
 
 /**
  * The engine sound asked for: `?engine=<name>` in the address (kept for the session), else the
@@ -100,6 +107,7 @@ export function powertrainFor(ride, wanted = WANTED) {
   if (!ride) { const e = engineFor('taxi', wanted); return e === 'synth' || ELECTRIC_SETS.has(e) ? 'taxi' : 'taxi-four'; }
   if (ride.tram) return 'streetcar';
   const id = ride.record?.model?.id;
+  if (EV_BASES.has(id)) return 'electric';
   return typeof id === 'string' && Object.hasOwn(POWERTRAINS, id) && id !== 'taxi-four' ? id : 'family';
 }
 
@@ -235,7 +243,7 @@ function recordedVoice(ctx, bus, engine, fallback, sets, base) {
 export function createCarSound(ctx, bus, { base = CITY_ASSET_ROOT, wanted = WANTED } = {}) {
   const voices = new Map();
   let active = null, activeKey = null, sounding = false, sets = null;
-  const synthFor = (model) => { const pt = powertrain(model); return pt.kind === 'electric' ? new ElectricDriveSynth(ctx, bus) : new VehicleSynth(ctx, bus, pt.profile); };
+  const synthFor = (model) => { const pt = powertrain(model); return pt.kind === 'electric' ? new SoftElectricDrive(ctx, bus) : new VehicleSynth(ctx, bus, pt.profile); };
   const engineOf = (model) => engineFor(carOf(model), wanted);
   const keyFor = (model) => `${model}:${engineOf(model)}`;
   const voiceFor = (model) => {
@@ -266,7 +274,9 @@ export function createCarSound(ctx, bus, { base = CITY_ASSET_ROOT, wanted = WANT
       active = voice;
       activeKey = keyFor(state.model);
       sounding = true;
-      voice.set({ ...state.params, squealGain: tire * 0.08, squealPitch: squealCents(tire) });
+      // No tyre squeal and no wind rush (owner, 2026-12-03 and 12-04): the car is its drive sound
+      // and a little road under it. `tire` is kept in the call for the day a good squeal exists.
+      voice.set({ ...state.params, squealGain: 0, squealPitch: squealCents(tire), windGain: 0, roarGain: (state.params.roarGain ?? 0) * ROAD_SHARE });
     },
     /** Test hook (main.js ?perf info): the voice last used, whether it plays, each voice's output gain now and state. */
     info() {

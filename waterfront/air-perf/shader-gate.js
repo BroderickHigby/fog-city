@@ -64,11 +64,12 @@ export function installShaderGate({ renderer, enabled = true }) {
       }
       // (air-perf 4) the first draw of a program the gate compiled: a few per frame
       if (program !== undefined && fresh.has(program)) {
-        if (firstUseMs >= (phase.settling ? SETTLE_FIRST_USE_MS * (phase.scale ?? 1) : FIRST_USE_MS)) { stats.skipped++; stats.firstUseWaits++; return; }
+        if (firstUseMs >= (phase.settling ? SETTLE_FIRST_USE_MS * (phase.scale ?? 1) : FIRST_USE_MS * (phase.stretch ?? 1))) { stats.skipped++; stats.firstUseWaits++; return; }
         fresh.delete(program);
         const t0 = performance.now();
         const out = direct.call(this, cam, sc, geometry, material, object, group);
         firstUseMs += performance.now() - t0;
+        phase.spend?.(performance.now() - t0);
         stats.firstUses++;
         return out;
       }

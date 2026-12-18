@@ -541,13 +541,17 @@ export class FarLayer {
   private readonly buildArrived = (): void => {
     // (air-perf 4) While the game waits for the city (the menu before the city is complete: the waterfront's
     // air-perf/ready.js sets the flag), several cells are built in a frame, so the wait is short.
-    const airPhase = (globalThis as { __fcAirPhase?: { settling?: boolean; scale?: number } }).__fcAirPhase;
+    // In play one cell a frame, except where frames are slow (stretch over 1: the waterfront's ready.js
+    // measures it): there a cell a frame is a small share of the frame, and more are built within that share.
+    const airPhase = (globalThis as { __fcAirPhase?: { settling?: boolean; scale?: number; stretch?: number; spend?: (ms: number) => void } }).__fcAirPhase;
     const settling = airPhase?.settling === true;
+    const budget = settling ? 30 * (airPhase?.scale ?? 1) : 3 * ((airPhase?.stretch ?? 1) - 1);
     const t0 = performance.now();
     do {
       const next = this.arrived.shift();
       if (next) next();
-    } while (settling && this.arrived.length > 0 && performance.now() - t0 < 30 * (airPhase?.scale ?? 1));
+    } while (this.arrived.length > 0 && performance.now() - t0 < budget);
+    if (!settling) airPhase?.spend?.(performance.now() - t0);
     if (this.arrived.length) requestAnimationFrame(this.buildArrived);
   };
 
@@ -696,6 +700,41 @@ export class FarLayer {
   /** True once the current region (the whole skyline on native GPUs) has loaded or failed. */
   settled(): boolean {
     return !this.started || (this.opts.budget ? this.wanted() : this.cells).every(cell => this.roots.has(cell.id) || this.failedIds.has(cell.id));
+  }
+
+  /** True once every cell within `radius` of (x, z) has loaded or failed; the rest of the skyline may still be arriving. */
+  settledWithin(x: number, z: number, radius: number): boolean {
+    if (!this.started) return false;
+    return selectFarCells(this.opts.budget ? this.wanted() : this.cells, x, z, radius).every(cell => this.roots.has(cell.id) || this.failedIds.has(cell.id));
+  }
+
+  /**
+   * Hulls to take out of cells that are already built (a landmark placed after its cell arrived): `filter`
+   * is run over each built cell's meshes, one cell per animation frame. Cells built later use the layer's
+   * own filterGeometry, which the caller keeps up to date.
+   */
+  refilter(filter: (geo: THREE.BufferGeometry, matrixWorld: THREE.Matrix4) => THREE.BufferGeometry | null): void {
+    const todo = [...this.roots.keys()];
+    const one = (): void => {
+      if (this.disposed) return;
+      const id = todo.shift();
+      const entry = id === undefined ? undefined : this.roots.get(id);
+      entry?.root.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh || mesh.name === "far-stitch" || mesh.name === "far-apron") return;
+        const filtered = filter(mesh.geometry, mesh.matrixWorld);
+        if (!filtered) return;
+        const previous = mesh.geometry;
+        const count = (g: THREE.BufferGeometry): number => (g.getIndex()?.count ?? g.getAttribute("position").count) / 3;
+        const less = count(previous) - count(filtered);
+        this.triangles -= less; entry.triangles -= less;
+        mesh.geometry = filtered;
+        previous.dispose();
+      });
+      if (todo.length === 0) return;
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(one); else one();
+    };
+    one();
   }
 
   private drop(root: THREE.Object3D): void {

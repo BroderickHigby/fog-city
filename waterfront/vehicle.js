@@ -1,3 +1,4 @@
+import { placeVehicle } from './vehicle-ground.mjs';
 import { crossingBlend } from './soma-streets/crossing.mjs';
 import { createCabInterior } from './cab-interior.js';
 import { createOccupants } from './occupants/index.js';
@@ -6,19 +7,24 @@ import { createBoarding } from './boarding/index.js';
 import { createDriverDoor } from './driver-door/index.js';
 import { createTaxiLighting } from './taxi-lighting/index.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
+import { wheelSteer, wheelRollSpeed } from './tire-feedback.mjs';
+import { placeCabShadow, SHADOW_WIDTH, SHADOW_LENGTH } from './cab-shadow.mjs';
 import { wheelTravel } from './driving-pose.mjs';
-import { patchLens } from './taxi-lighting/lens.js';
+import { finishGlass } from './cab-glass.js';
+import { fitHeadlight } from './taxi-lighting/lens.js';
 import { registerSpot } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
-import openCabUrl from './assets/cab/cab-cross-open.glb?url';
+import { loadCabModel, upgradeCabMaps } from './load-time/cab-detail.js';
+import openCabUrl from './assets/cab/cab-cross-open-web.glb?url';
 import cabUrl from './assets/cab/cab.glb?url';
 import * as T from 'three';
 import { createGltfLoader } from '../src/render/gltf-loader.ts';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
-import reflectionUrl from './assets/urban_street_01_1k.hdr?url';
+import reflectionUrl from './assets/urban_street_01_512.hdr?url';
 import contactShadowUrl from './assets/cab/cab-contact-shadow.png?url';
 
-// The reflection map (equirectangular HDR) behind the cab's paint, glass and chrome. To drop in a sharper
-// one, change the import above, for example to './assets/venice_sunset_2k.hdr?url' (Poly Haven, CC0).
+// Poly Haven (CC0) street lighting for the cab's paint, glass and chrome.
+// Average in linear HDR before PMREM filtering. Rebuild in assets/ with ImageMagick HDRI:
+// magick urban_street_01_1k.hdr -scale 512x256 -strip urban_street_01_512.hdr
 export const REFLECTION_HDR_URL = reflectionUrl;
 
 export async function addReflection(renderer, url = REFLECTION_HDR_URL) {
@@ -73,7 +79,7 @@ function contactShadow(anisotropy) {
   const alphaMap = new T.TextureLoader().load(contactShadowUrl);
   alphaMap.anisotropy = anisotropy;
   const mesh = new T.Mesh(
-    new T.PlaneGeometry(3.1, 5.9),
+    new T.PlaneGeometry(SHADOW_WIDTH, SHADOW_LENGTH),
     new T.MeshBasicMaterial({
       color: 0x000000,
       alphaMap,
@@ -86,14 +92,15 @@ function contactShadow(anisotropy) {
   mesh.rotation.x = -Math.PI / 2;
   return mesh;
 }
-export async function createCab(scene, renderer, convertible = true, rideId = null) {
+export async function createCab(scene, renderer, convertible = true, rideId = null, vehicleSurface = null, openingPack = null) {
   const ride = SPORTS_RIDES[rideId] ?? null;
   if (ride) convertible = true;
   const chassis = new T.Group(),
     body = new T.Group();
   scene.add(chassis);
   chassis.add(body);
-  const model = (await createGltfLoader(renderer).loadAsync(ride?.url ?? (convertible ? openCabUrl : cabUrl))).scene;
+  const url = ride?.url ?? (convertible ? openCabUrl : cabUrl);
+  const { scene: model, maps } = await loadCabModel(createGltfLoader(renderer), url, openingPack);
   body.add(model);
   const cabNode = model.getObjectByName('cab');
   const cabin = cabNode.userData.cabin;
@@ -127,7 +134,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   const headBulbs = ride ? ride.bulbs.map(([x, y, z]) => [x, y, z, 0.030]) : lampPoints.headBulbs ?? (convertible
     ? [[0.557, 0.716, -2.28, 0.030], [0.653, 0.739, -2.23, 0.030]]
     : [[0.545, 0.694, -2.254, 0.030], [0.695, 0.708, -2.254, 0.030]]);
-  const lampCenters = [-1, 1].flatMap(side => headBulbs.map(([x, y, z, r]) => new T.Vector4(side * x, y, z, r)));
+  const led = Boolean(lampPoints.headBulbs);
   // Sharp textures at the grazing angles the chase camera sees the sides and deck from.
   const anisotropy = renderer?.capabilities?.getMaxAnisotropy?.() ?? 1;
   model.traverse((o) => {
@@ -139,10 +146,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     if (material.name === 'glass' || material.name === 'rear_lens_cover') o.castShadow = false;
     if (material.name === 'rear_lens_cover') material.depthWrite = false;
     if (material.name === 'light_headlight') {
-      material.color.setRGB(0.46, 0.48, 0.50);
-      material.metalness = 0.48;
-      material.roughness = 0.16;
-      headlights.push({ material, optics: patchLens(material, 'head', { bulbs: lampCenters }) });
+      headlights.push({ material, optics: fitHeadlight(material, headBulbs, led) });
     }
     if (material.name === 'paint') {
       paints.push(material);
@@ -151,10 +155,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       material.clearcoat = 0.87;
       material.clearcoatRoughness = 0.12;
     }
-    if (material.name === 'glass') {
-      material.depthWrite = false;
-      material.opacity = convertible ? 0.19 : 0.43;
-    }
+    if (material.name === 'glass') finishGlass(material, convertible);
   });
   const shell = model.getObjectByName('body');
   const roof = new T.Box3().setFromObject(shell).max.y;
@@ -173,13 +174,16 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     pivot.add(wheel);
     wheel.position.set(0, 0, 0);
     const radius = ride ? wheel.userData.radius ?? 0.34 : 0.34;
-    return { wheel, pivot, radius, rest: pivot.position.clone(), front: name[0] === 'F' };
+    return { wheel, pivot, radius, rest: pivot.position.clone() };
   });
   const beams = [-1, 1].map(side => {
-    const beam = new T.SpotLight(0xffe6c4, 0, 40, 0.33, 0.65, 2);
+    // (owner, 2026-12-04: "you also should have brighter headlights". The beams reached 40 m and fell off with the
+    // square of the distance: a hot patch at the bumper and nothing at 20 m. Now 90 m, wider, aimed further down
+    // the road, and falling off slowly (decay 0.9), so the road is lit evenly to where the driver is looking.)
+    const beam = new T.SpotLight(led ? 0xf0f6ff : 0xffe6c4, 0, 90, 0.42, 0.7, 0.9);
     const [x, y, z] = ride?.beam ?? lampPoints.headBeam ?? [0.628, 0.708, -2.26];
     beam.position.set(side * x, y, z);
-    beam.target.position.set(side * 1.45, -0.1, -17);
+    beam.target.position.set(side * 1.3, 0.2, -30);
     body.add(beam, beam.target);
     return registerSpot(beam);
   });
@@ -228,6 +232,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       chassis.updateMatrixWorld(true);
     },
   };
+  if (maps) upgradeCabMaps(body, maps).catch(error => console.warn('Cab detail unavailable', error));
   return {
     occupants,
     warm,
@@ -251,7 +256,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       lighting.setWeather(id);
       targetReflectionStrength = weather === 'night' ? .16 : 1;
       if (instant) setReflectionStrength(targetReflectionStrength);
-      const beamIntensity = weather === 'night' ? 235 : id === 'clear' ? 0 : id === 'fog' ? 80 : 110;
+      const beamIntensity = weather === 'night' ? 44 : id === 'clear' ? 0 : id === 'fog' ? 18 : 24;
       for (const beam of beams) beam.intensity = beamIntensity;
       dimLights();
       for (const { material, optics } of headlights) {
@@ -277,17 +282,14 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
         setReflectionStrength(Math.abs(next-targetReflectionStrength) < .001 ? targetReflectionStrength : next);
       }
       const crossingDrop=.172*crossingBlend(c.x,c.z);
-      chassis.position.set(c.x, c.y + 0.205 - crossingDrop, c.z);
-      chassis.rotation.order = 'YXZ';
-      chassis.rotation.set(c.pitch, -c.heading, -c.roll, 'YXZ');
-      body.position.y = susp.offset;
-      body.rotation.set(susp.pitch, 0, susp.roll);
+      const pose = placeVehicle(chassis, body, c, susp, landingPlane ? null : vehicleSurface, .205 - crossingDrop);
       body.updateMatrix();
-      wheels.forEach(({ wheel, pivot, radius, rest, front }, i) => {
+      wheels.forEach(({ wheel, pivot, radius, rest }, i) => {
         const archHeight = anchor.copy(rest).applyMatrix4(body.matrix).y;
-        pivot.position.y = rest.y + wheelTravel(rest.y + susp.wheels[i], archHeight, body.matrix.elements[5]);
-        pivot.rotation.y = front ? -c.steer : 0;
-        wheel.rotation.x -= (c.speed * dt) / radius;
+        pivot.position.y = rest.y + wheelTravel(rest.y + pose.wheels[i], archHeight, body.matrix.elements[5]);
+        const angle = wheelSteer(c.steer, i);
+        pivot.rotation.y = -angle;
+        wheel.rotation.x -= (wheelRollSpeed(c, i, angle) * dt) / radius;
       });
       if (door) door.rotation.y = door.userData.openAngle * doorFraction;
       driverDoor.poseDoors(door, doorFraction);
@@ -295,15 +297,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       if (steeringWheel) steeringWheel.rotation.z = steeringWheel.userData.radPerSteer * c.steer;
       lighting.update(c, brake, dt);
       dimLights();
-      const gap = landingPlane ? Math.max(0,c.y-landingPlane.h) : 0;
-      shadow.visible = c.grounded !== false || Boolean(landingPlane);
-      shadow.material.opacity = 1 / (1 + .55 * gap);
-      shadow.scale.setScalar(1 + Math.min(4,gap) * .09);
-      shadow.position.set(c.x, (landingPlane?.h ?? c.y) + .262 - crossingDrop, c.z);
-      if (landingPlane) {
-        shadow.rotation.set(Math.atan(landingPlane.slopeF), -c.heading, Math.atan(landingPlane.slopeR), 'YXZ');
-      } else shadow.quaternion.copy(chassis.quaternion);
-      shadow.rotateX(-Math.PI / 2);
+      placeCabShadow(shadow, chassis, c, crossingDrop, landingPlane, vehicleSurface?.deckAt, vehicleSurface?.drawLift);
     },
   };
 }

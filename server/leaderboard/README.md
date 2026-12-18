@@ -55,11 +55,29 @@ the server stores only a SHA-256 of the secret).
 | `POST /runs/finish` `{ runToken, courseId, timeMs }` | yes | Submits a time: best, rank, players on the course |
 | `GET /courses/:id/top` | | Top 20 (names and times only) |
 | `GET /courses/:id/me` | yes | This player's best and rank |
+| `PUT /courses/:id/ghost` `{ timeMs, data }` | yes | The packed run of this player's best time on the course: see [Ghost runs](#ghost-runs) |
+| `GET /courses/:id/ghost?who=leader\|ahead\|me` | `me` only | A run to race: `{ ghost: { name, ms, data, me } \| null }` |
 | `GET /daily`, `POST /daily/runs`, `POST /daily/finish`, `GET /daily/:day/top`, `GET /daily/:day/me`, `GET /players/me/history` | | The daily board: see [Daily board](#daily-board) |
 | `GET /email/confirm?token=` | | Page with a Confirm button |
 | `POST /email/confirm` | | Confirms (a POST, so a mail scanner that opens links cannot opt someone in) |
 | `GET /email/unsubscribe?token=` | | One click: deletes the address |
 | `POST /email/unsubscribe?token=` | | RFC 8058 one-click (mails carry `List-Unsubscribe` and `List-Unsubscribe-Post`) |
+
+### Ghost runs
+
+The game records every race (`waterfront/ghost/`): the car's place 10 times a second from the green
+light to the line, 8 bytes a sample, sent as base64url text (a 90 s race is about 10 KB). When a
+finish is a new best on the board, the game sends that run with `PUT /courses/:id/ghost`. The board
+keeps one run per player and course and takes it only when `timeMs` is the time it holds for that
+player, so the finish checks below have passed for it. It checks the shape (`ghosts.mjs`: header,
+version, a sample count that matches the time within one sample, at most 15 minutes) and does not
+replay the drive. A faster time retires the old run until its own arrives.
+
+`GET /courses/:id/ghost` hands a run out with the driver's name and time, which the board's top list
+shows anyway: `who=leader` is the fastest time that has a run; `who=ahead` (signed in) is the next
+time faster than this player's, their own run when nobody is ahead, and the leader when they have no
+time yet; `who=me` is their own. "Delete my data" deletes the player's runs with everything else.
+Uploads are limited to 20 per player per 10 minutes.
 
 ### Race-time checks
 

@@ -2,7 +2,11 @@
 // The full table (today, race, hot) is in the work folder's feel.md; `node waterfront/race/feel.mjs today race hot --city`.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { measure, referenceRows, TUNES } from './feel.mjs';
+import { measure, raceRig, referenceRows, TUNES } from './feel.mjs';
+import { BOOST } from './boost.mjs';
+import { RACE_TUNES } from './tune.mjs';
+import { CAR, makeCar } from '../../src/sim/car.ts';
+import { TUMBLE } from '../suspension.mjs';
 
 const race = await measure('race', { withCity: true });
 const today = await measure('today', { withCity: false });
@@ -72,9 +76,41 @@ test('drift line against grip line through the Beach St to Mason St corner: 0.05
 
 test('boost: the punch at 30 m/s and from top speed, the ceiling, 0 to 100 km/h with bursts (tests 22 to 24)', () => {
   const b = race.boostRace;
-  assert.ok(b.at30 >= 3, 'punch ' + b.at30);
-  assert.ok(b.fromTop1s >= 3 && b.toCeiling <= 2.5 && b.ceiling === 48, JSON.stringify(b));
-  assert.ok(b.t100Bursts <= 3.7 && b.maxEver <= 48 + 1e-6 && b.maxEver <= 54);
+  assert.ok(b.at30 >= 12, 'punch ' + b.at30);
+  assert.ok(b.fromTop1s >= 12 && b.toCeiling > 0 && b.toCeiling <= 2.5 && b.ceiling === BOOST.ceiling.taxi, JSON.stringify(b));
+  assert.ok(b.t100Bursts <= 3.7 && b.maxEver <= b.ceiling + 1e-6 && b.maxEver <= CAR.speedCap);
+});
+
+test('one NOS pip at 102 mph passes a car 5 m ahead, then coasts down smoothly', () => {
+  const mph = .44704, speed = 102 * mph;
+  for (const [name, tune] of Object.entries(RACE_TUNES)) {
+    const r = raceRig(tune, { ...makeCar(0, 0, 0), speed }, BOOST.pip);
+    const gas = { throttle: 1, steer: 0, brake: 0 };
+    for (let i = 0; i < 60; i++) {
+      r.step({ ...gas, boost: i === 0 });
+      if (i === 17) assert.ok(r.car.speed >= 120 * mph, name + ' immediate punch');
+    }
+    const peak = r.car.speed;
+    assert.ok(peak >= 132 * mph && peak <= tune.boostCeiling, name + ' speed ' + peak / mph);
+    assert.ok(-r.car.z > speed + 5 + 4, name + ' clear of the other car');
+    assert.equal(r.rc.boost.spent, BOOST.pip);
+    r.step(gas);
+    assert.ok(r.car.speed < peak && peak - r.car.speed < .1, name + ' no snap back');
+  }
+});
+
+test('the car still steers under NOS and braking overrides the burst on grip and in a drift', () => {
+  for (const drift of [false, true]) {
+    const r = raceRig(TUNES.race, { ...makeCar(0, 0, 0), speed: 45 }, BOOST.pip);
+    for (let i = 0; i < 18; i++) r.step({ throttle: 1, steer: .7, brake: 0, boost: i === 0, drift });
+    assert.ok(r.car.x > .1 && r.car.heading > 0);
+    if (drift) assert.equal(r.rc.drift.phase, 'drift');
+    for (let i = 0; i < 12; i++) {
+      const before = Math.hypot(r.car.speed, r.car.lateral);
+      r.step({ throttle: 0, steer: .7, brake: 1, drift });
+      assert.ok(Math.hypot(r.car.speed, r.car.lateral) < before);
+    }
+  }
 });
 
 test('contact and respawn: a rear-end passes 30% or less; the respawn rolls at 18 m/s from 30 with a 1.5 s grace (tests 30, 33)', () => {
@@ -154,12 +190,12 @@ test('reference: a 17% grade takes about 1.6 m/s^2 from the stop going down and 
   assert.ok(ref.wetBlind, 'a race tune grips the same wet and dry');
 });
 
-test('physics pass: a small hit stays small; a big one rolls the car, it rests, and a reset is due 2 s later', () => {
+test('physics pass: a small hit stays small; a big one rolls the car, it rests, and a reset is due TUMBLE.resetAfter s later', () => {
   const c = race.crash;
   assert.ok(!c['20@10'].tumble && !c['20@60'].tumble, 'a glance and a nose-in at 20 m/s');
   assert.ok(!c['30@30'].tumble, 'a 30 degree wall touch at 30 m/s (closing 15 m/s) stays a small hit');
   for (const k of ['25@90', '40@90']) {
     assert.ok(c[k].tumble && c[k].rolledDeg > 90 && c[k].reset !== null, k + ' ' + JSON.stringify(c[k]));
-    assert.ok(Math.abs(c[k].reset - c[k].rest - 2) < .05, k + ': 2 s at rest');
+    assert.ok(Math.abs(c[k].reset - c[k].rest - TUMBLE.resetAfter) < .05, k + ': ' + TUMBLE.resetAfter + ' s at rest');
   }
 });

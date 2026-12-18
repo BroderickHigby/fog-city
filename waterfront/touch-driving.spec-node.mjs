@@ -3,11 +3,58 @@ import test from 'node:test';
 import fs from 'node:fs';
 import { makeCar } from '../src/sim/car.ts';
 import { stepReferenceDriving } from '../src/sim/reference-driving.ts';
-import { bindTouchDriving, thumbTravel, touchDrivingInput } from './touch-driving.mjs';
+import { bindRaceStart, bindTouchDriving, thumbTravel, touchDrivingInput } from './touch-driving.mjs';
 
 const dt = 1/60;
 const grip = { arcadeCab:true, serviceBrake:true, capacity:[2.28,2.28,2.28,2.28], halfTrack:.77, yawK2:1.6 };
 const drive = (car, input, limits = grip) => ({...car, ...stepReferenceDriving(car, {...input,actions:0}, 1, 0, 0, 25, limits)});
+
+test('only an accepted touch start engages race gas, after grid placement', () => {
+  const button = new EventTarget(), calls = [];
+  let accepted = true;
+  bindRaceStart(button, () => { calls.push('grid'); return accepted; }, () => calls.push('gas'), { matches: true });
+  const send = (type, pointerType, detail = 0) =>
+    button.dispatchEvent(Object.assign(new Event(type), { pointerType, detail }));
+
+  send('pointerdown', 'touch');
+  assert.deepEqual(calls, []);
+  send('click', 'touch', 1);
+  assert.deepEqual(calls.splice(0), ['grid', 'gas']);
+  // WebKit reports a mouse click after the touch pointer events.
+  send('pointerdown', 'touch');
+  send('pointerup', 'touch');
+  send('click', 'mouse', 1);
+  assert.deepEqual(calls.splice(0), ['grid', 'gas']);
+  // Older click events lack pointerType.
+  send('pointerdown', 'touch');
+  send('click', undefined, 1);
+  assert.deepEqual(calls.splice(0), ['grid', 'gas']);
+
+  send('pointerdown', 'touch');
+  send('pointercancel', 'touch');
+  send('click', undefined, 1);
+  send('pointerdown', 'touch');
+  send('click', ''); // keyboard shortcut calls button.click()
+  send('pointerdown', 'touch');
+  send('pointerdown', 'mouse'); // a real mouse press replaces any stale finger
+  send('click', 'mouse', 1);
+  accepted = false;
+  send('click', 'touch', 1);
+  assert.deepEqual(calls, ['grid', 'grid', 'grid', 'grid']);
+});
+
+test('a touch on a fine-pointer device starts the countdown without gas while the sticks are hidden', () => {
+  const button = new EventTarget(), touchScreen = { matches: false };
+  let starts = 0, launches = 0;
+  bindRaceStart(button, () => ++starts, () => ++launches, touchScreen);
+  const tap = () => button.dispatchEvent(Object.assign(new Event('click'), { pointerType: 'touch', detail: 1 }));
+  tap();
+  assert.deepEqual([starts, launches], [1, 0]);
+  // A convertible can switch its primary pointer after binding the button.
+  touchScreen.matches = true;
+  tap();
+  assert.deepEqual([starts, launches], [2, 1]);
+});
 
 test('touch gas cruises at city speed, eases into corners, and reserves high acceleration for Boost', () => {
   function simulate(steer, pedal) {

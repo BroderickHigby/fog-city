@@ -22,18 +22,13 @@ function drive(h, seconds, at, car = { x: 0, z: 0, speed: 0, lateral: 0, grounde
 }
 const firstShown = (log) => log.find((r) => r.show)?.t ?? null;
 
-test('a big crash shows the prompt at once; driving on hides it', () => {
-  // 20 m/s, a wall at 1 s stops the car in 0.1 s, it waits, then drives off at 2.5 s.
+test('a big crash never shows the prompt: a hit is not a reason to reset', () => {
+  // 20 m/s, a wall or a car at 1 s stops the car in 0.1 s, it waits, then drives off at 2.5 s.
+  assert.equal(RESET_HINT.crashPrompt, false);
   const { log } = drive(createResetHint(), 5, (t) => ({
     speed: t < 1 ? 20 : t < 1.1 ? 20 - (t - 1) * 200 : t < 2.5 ? 0 : Math.min(10, (t - 2.5) * 5),
     throttle: t >= 2.5 ? 1 : 0 }));
-  const on = firstShown(log);
-  assert.ok(on !== null && on >= 1 && on < 1.15, `shows at the hit (${on})`);
-  assert.equal(log.find((r) => r.show).reason, 'crash');
-  assert.ok(log.filter((r) => r.t > 1.15 && r.t < 2.5).every((r) => r.show), 'stays while the car stands');
-  const off = log.find((r) => r.t > 2.5 && !r.show)?.t;
-  assert.ok(off !== undefined && off < 4.2, `goes once it drives on (${off})`);
-  assert.equal(log.at(-1).show, false);
+  assert.equal(firstShown(log), null);
 });
 
 test('small hits never show it: a smaller drop, or a car that rolls on', () => {
@@ -45,14 +40,13 @@ test('small hits never show it: a smaller drop, or a car that rolls on', () => {
   ]) assert.equal(firstShown(drive(createResetHint(), 4, at).log), null);
 });
 
-test('a flip shows it at once, counts the auto reset down, and the reset hides it', () => {
+test('a flip the game will put back shows it with the count, and the reset hides it', () => {
   const tumble = (t) => ({ flipped: t > .6, settled: t > 1.2, still: Math.max(0, t - 1.2), t, reset: false });
   const { log } = drive(createResetHint(), 4, (t) => (t < .5 ? { speed: 25 }
     : t < 3.5 ? { speed: 0, tumble: tumble(t - .5), resetIn: t - .5 > 1.2 ? Math.max(0, 2 - (t - 1.7)) : null }
       : { speed: 0, car: { x: 500 } }));
-  assert.ok(Math.abs(firstShown(log) - .5) < DT * 1.5, 'at the first tumbling tick');
-  const rolling = log.find((r) => r.t > .6 && r.t < 1.6);
-  assert.equal(rolling.reason, 'flip'); assert.equal(rolling.countdown, null, 'no count while it rolls');
+  assert.ok(log.filter((r) => r.t < 1.6).every((r) => !r.show), 'nothing while it rolls');
+  assert.ok(Math.abs(firstShown(log) - 1.7) < .05, 'when the put-back starts to count: ' + firstShown(log));
   const counting = log.filter((r) => r.t > 1.8 && r.t < 3.4).map((r) => r.countdown);
   assert.ok(counting.every((c, i) => c !== null && (i === 0 || c <= counting[i - 1])), 'counts down');
   assert.equal(resetHintText('flip', { countdown: 1.43 }).detail, 'Flipped · auto reset in 1.4 s');
@@ -60,19 +54,20 @@ test('a flip shows it at once, counts the auto reset down, and the reset hides i
   assert.ok(after.every((r) => !r.show), 'gone once the game puts the car back (it moves in one tick)');
 });
 
-test('a full roll that lands on its wheels and drives on hides it', () => {
-  const { log } = drive(createResetHint(), 4, (t) => (t < 1 ? { speed: 15, tumble: { flipped: false, settled: false, t, still: 0 } }
+test('a roll that rights itself never shows it; a car still on its roof after 2.5 s does', () => {
+  const quick = drive(createResetHint(), 4, (t) => (t < 1.4 ? { speed: 5, tumble: { flipped: t > .3, settled: t > .6, t, still: 0 } }
     : { speed: 12, throttle: 1 }));
-  assert.equal(log.find((r) => r.t < 1).reason, 'flip');
-  assert.equal(log.at(-1).show, false);
-  assert.ok(log.find((r) => r.t > 1 && !r.show).t < 1.6);
+  assert.equal(firstShown(quick.log), null);
+  const long = drive(createResetHint(), 4, (t) => ({ speed: 0, tumble: { flipped: true, settled: true, t, still: t } }));
+  assert.ok(Math.abs(firstShown(long.log) - RESET_HINT.flipAfter) < .05);
+  assert.equal(long.last.reason, 'flip');
 });
 
-test('stuck: throttle held with no progress for 2 s shows it; moving on hides it', () => {
-  // Pinned on a kerb or a wall: throttle on, under 0.2 m/s; then a nudge frees it at 3 s.
-  const { log } = drive(createResetHint(), 5.5, (t) => ({ speed: t < 3 ? 0.1 : 6, throttle: 1 }));
+test('stuck: throttle held with no progress for 3 s shows it; moving on hides it', () => {
+  // Pinned on a kerb or a wall: throttle on, under 0.2 m/s; then a nudge frees it at 4 s.
+  const { log } = drive(createResetHint(), 6.5, (t) => ({ speed: t < 4 ? 0.1 : 6, throttle: 1 }));
   const on = firstShown(log);
-  assert.ok(on > 1.9 && on < 2.2, `shows after about 2 s (${on})`);
+  assert.ok(on > 2.9 && on < 3.2, `shows after about 3 s (${on})`);
   assert.equal(log.find((r) => r.show).reason, 'stuck');
   assert.equal(log.at(-1).show, false, 'gone once it drives on');
   // No throttle: a parked car is never stuck.
@@ -84,10 +79,10 @@ test('stuck: throttle held with no progress for 2 s shows it; moving on hides it
 });
 
 test('a stuck prompt goes after 4 s with no throttle (no nag on a parked car)', () => {
-  const { log } = drive(createResetHint(), 9, (t) => ({ speed: 0, throttle: t < 3 ? 1 : 0 }));
-  assert.ok(log.find((r) => r.t > 2.5 && r.t < 3).show);
-  const off = log.find((r) => r.t > 3 && !r.show).t;
-  assert.ok(off > 6.9 && off < 7.2, `goes 4 s after the pedal lifts (${off})`);
+  const { log } = drive(createResetHint(), 10, (t) => ({ speed: 0, throttle: t < 4 ? 1 : 0 }));
+  assert.ok(log.find((r) => r.t > 3.5 && r.t < 4).show);
+  const off = log.find((r) => r.t > 4 && !r.show).t;
+  assert.ok(off > 7.9 && off < 8.2, `goes 4 s after the pedal lifts (${off})`);
 });
 
 test('race help: off the course and stuck show the race words; the prompt goes with the help', () => {

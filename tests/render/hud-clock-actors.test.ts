@@ -55,12 +55,20 @@ describe("game clock", () => {
     expect(gameMinuteOfDay({ tick: 60 * 60 * 60 * 6 }, NIGHT_START_MINUTE)).toBeCloseTo((NIGHT_START_MINUTE + 360) % 1440, 9);
   });
 
-  it("does not depend on the night look: toggling night mode never moves the clock", () => {
-    // The clock takes no night flag at all: the same tick gives the same minute whatever the look.
-    const start = clockStartMinute(false);
-    const before = gameMinuteOfDay({ tick: 5000 }, start);
-    const after = gameMinuteOfDay({ tick: 5001 }, start);
-    expect(after - before).toBeCloseTo(1 / 3600, 9);
+  it("runs at the same speed whichever start the boot chose, and wraps at midnight instead of counting past it", () => {
+    for (const start of [clockStartMinute(false), clockStartMinute(true)]) {
+      expect(gameMinuteOfDay({ tick: 5001 }, start) - gameMinuteOfDay({ tick: 5000 }, start)).toBeCloseTo(1 / 3600, 9);
+      // A full day of ticks later it is the same minute again, still inside 0..1440.
+      const dayOfTicks = 24 * 60 * 3600;
+      const later = gameMinuteOfDay({ tick: 5000 + dayOfTicks }, start);
+      expect(later).toBeCloseTo(gameMinuteOfDay({ tick: 5000 }, start), 6);
+      expect(later).toBeGreaterThanOrEqual(0);
+      expect(later).toBeLessThan(1440);
+    }
+    // Just before and after midnight from the night start.
+    const toMidnight = (1440 - NIGHT_START_MINUTE) * 3600;
+    expect(gameMinuteOfDay({ tick: toMidnight - 3600 }, NIGHT_START_MINUTE)).toBeCloseTo(1439, 6);
+    expect(gameMinuteOfDay({ tick: toMidnight + 3600 }, NIGHT_START_MINUTE)).toBeCloseTo(1, 6);
   });
 
   it("prefers a time the sim publishes in ext", () => {
@@ -105,7 +113,6 @@ describe("player car colours", () => {
     expect(slots[0]).toBe(0);
     expect(new Set(slots).size).toBe(CAR_COLORS.length);
     expect(playerColorIndex("p13")).toBe(0);
-    expect(playerColorIndex("guest-42")).toBe(playerColorIndex("guest-42"));
     for (const id of ["alice", "bob", "p0", "p999"]) {
       expect(playerColorIndex(id)).toBeGreaterThanOrEqual(0);
       expect(playerColorIndex(id)).toBeLessThan(CAR_COLORS.length);
