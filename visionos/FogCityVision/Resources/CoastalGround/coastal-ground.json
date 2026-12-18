@@ -59,7 +59,7 @@
    "key": "coastal-ground:v5",
    "colour": {
     "file": "coastal-west-colour.jpg",
-    "sha256": "f4e7cebeae788b9c75975f2732960de85f1b670de7975a4f94ced025cd464412"
+    "sha256": "46c6f98c40ba2656979b0349462ef0a7e4f93063bdc87b20c338edd2512e9bc3"
    },
    "alpha": {
     "file": "coastal-west-alpha.png",
@@ -100,7 +100,7 @@
    "key": "coastal-ground:v5",
    "colour": {
     "file": "coastal-marina-colour.jpg",
-    "sha256": "3bf2a7d2e3761d3dd2b14069cc5dc719bde5a79420eebb61eac51c948f100c24"
+    "sha256": "486e70413671b314ef71b1b912289984b49f6b542d0851c3e90827a32cc7833d"
    },
    "alpha": {
     "file": "coastal-marina-alpha.png",
@@ -141,7 +141,7 @@
    "key": "coastal-ground:v5",
    "colour": {
     "file": "coastal-upper-fort-mason-colour.jpg",
-    "sha256": "879b5d2aaa8f84d1e783e04394bd8ee6228d82d2580950c609d281b79d220992"
+    "sha256": "695b1e021bb478769da0ed88e4d9fcb81decd238ecc2cdcd96672093770e73c3"
    },
    "alpha": {
     "file": "coastal-upper-fort-mason-alpha.png",
@@ -182,7 +182,7 @@
    "key": "coastal-ground:v5",
    "colour": {
     "file": "coastal-great-meadow-colour.jpg",
-    "sha256": "56e64b3b17e14069e61319811e5feb17f8f101f3400c9c7c8cf48cb4a5bf82c8"
+    "sha256": "bde2fa31a99c0f1f560111e6fe32e1f61c332ec489177e86e2c501b39f84ba42"
    },
    "alpha": {
     "file": "coastal-great-meadow-alpha.png",
@@ -219,7 +219,7 @@
   "waterfront/landscape/fort-mason/upper-surfaces.json": "9adbfc6b169832cb7a2744979cfeae284befc616660c4d5e337ef79cfa762d6a",
   "waterfront/landscape/fort-mason/surfaces.json": "745f4a78a6c93a63e7618f6db36d93547f5877d001f2b12f303e4d978dc29060",
   "waterfront/landscape/washington-campus.json": "a2729818af4625c4bf06f930e18e5c9895710c559e27ca337e4c86fc9fb8aca5",
-  "visionos/tools/capture-coastal-ground.mjs": "011febe3f54b55979edb84fad79c173d3a777d3147498c2ee483b4426819ddcd",
+  "visionos/tools/capture-coastal-ground.mjs": "c48011bc120cf6a997f3cc4f3a6bc95a64801660c5915733b4c8773a839dc5a9",
   "tiles": "34af5034546d35daae552833a411c85460e2500f3354ff90f404217ba6831daf",
   "weather": "clear"
  }

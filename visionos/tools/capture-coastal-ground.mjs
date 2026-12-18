@@ -256,7 +256,10 @@ function pageInstall() {
     renderer.render(scene, cam);
     // (the scans the material reads, loaded by now? if not, nothing is kept: the caller waits and asks again)
     const u = renderer.properties.get(mat).uniforms;
-    const loaded = (t) => Boolean(t?.image && (t.image.width ?? t.image.naturalWidth) > 0);
+    // (and sent to the GPU: the game's texture gate holds large pictures back until a draw asks for
+    // them, and one a shader holds in its own uniform draws as three's empty texture till then; the page
+    // runs with texGate=0, as the scenery capture does)
+    const loaded = (t) => Boolean(t?.image && (t.image.width ?? t.image.naturalWidth) > 0 && t.version > 0);
     const missing = ['map', 'blades', 'beachGrain', 'turfMap'].filter((n) => !loaded(u?.[n]?.value));
     const px = new Uint8Array(W * H * 4);
     gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
@@ -337,7 +340,7 @@ export async function captureCoastalGround({ port = 5199, log = console.log } = 
       const errors = [];
       page.on('pageerror', (e) => errors.push(String(e).slice(0, 300)));
       await page.addInitScript(pageHooks, GPU_NAME);
-      await page.goto(`http://127.0.0.1:${port}/waterfront/?perf=1&weather=${DRIVE_WEATHER}&view=ferry&quality=${LOOK_LEVEL}&reviewCamera=${REVIEW}`, { waitUntil: 'commit' });
+      await page.goto(`http://127.0.0.1:${port}/waterfront/?perf=1&weather=${DRIVE_WEATHER}&view=ferry&quality=${LOOK_LEVEL}&reviewCamera=${REVIEW}&texGate=0`, { waitUntil: 'commit' });
       await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro', null, { polling: 1000 });
       log(`the game's menu at ${at()}`);
       await page.addScriptTag({ content: `(${pageInstall})();` });

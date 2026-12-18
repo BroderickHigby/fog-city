@@ -5,11 +5,11 @@
   "id": "embarcadero",
   "version": "23da7447c7984ad4"
  },
- "sceneVersion": "0368c4b9853e3faa",
+ "sceneVersion": "b489ec709f5068de",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
-  "materials": 92,
+  "materials": 98,
   "chunks": 147,
   "chunkM": 1000,
   "drawM": 2500,
@@ -172,8 +172,8 @@
    "triangles": 248389,
    "tiles": 132,
    "pictures": {
-    "colour": "893505b0c9ba5cce63b5128a9ab18beeba2da9c0a7d5e521826477ef620b2429",
-    "amount": "2b1cc86c3a773f3a43aa131f7e01336d03e0a52dd36f03c53a1094669dd4ae93"
+    "colour": "b7b6052d8e18742d07d36d2667f2f9d508960b91d07c39b6cb73a19d149d174b",
+    "amount": "dacc37a2205382709d4399e18b6b2b58ae18ccc6913d473617cb18402adc3ece"
    }
   },
   "coastalGround": {
@@ -222,16 +222,101 @@
     }
    ],
    "pictures": {
-    "coastal-west-colour.jpg": "f4e7cebeae788b9c75975f2732960de85f1b670de7975a4f94ced025cd464412",
+    "coastal-west-colour.jpg": "46c6f98c40ba2656979b0349462ef0a7e4f93063bdc87b20c338edd2512e9bc3",
     "coastal-west-alpha.png": "25edf19cb451040c8bf6f381eb7b8ca9cc6617cca0bb9c523ed7972f26369907",
-    "coastal-marina-colour.jpg": "3bf2a7d2e3761d3dd2b14069cc5dc719bde5a79420eebb61eac51c948f100c24",
+    "coastal-marina-colour.jpg": "486e70413671b314ef71b1b912289984b49f6b542d0851c3e90827a32cc7833d",
     "coastal-marina-alpha.png": "d423587bdc7b8af57d177951d5906828d25c3f32ed226a400e51ca9db016a5b2",
-    "coastal-upper-fort-mason-colour.jpg": "879b5d2aaa8f84d1e783e04394bd8ee6228d82d2580950c609d281b79d220992",
+    "coastal-upper-fort-mason-colour.jpg": "695b1e021bb478769da0ed88e4d9fcb81decd238ecc2cdcd96672093770e73c3",
     "coastal-upper-fort-mason-alpha.png": "295efc6035a4a4dc7e3f62c87da1e27595969250ee17c1d2fd6e9bec407447e1",
-    "coastal-great-meadow-colour.jpg": "56e64b3b17e14069e61319811e5feb17f8f101f3400c9c7c8cf48cb4a5bf82c8",
+    "coastal-great-meadow-colour.jpg": "bde2fa31a99c0f1f560111e6fe32e1f61c332ec489177e86e2c501b39f84ba42",
     "coastal-great-meadow-alpha.png": "70fd009d5ef54630df5bf5e538003f7421e8178391a5bcf511801ffc4f35e6e2"
    },
    "geometry": "255b01058566d229d3630d99376e425486aeecb8d4dc68ac3f77bfcd6e059d47"
+  },
+  "parkGround": {
+   "source": "the running web game's Golden Gate Park ground (waterfront/golden-gate-park/index.js patches, ggp-ground/ground-material.js), drawn by visionos/tools/capture-park-ground.mjs",
+   "cutoff": 0.18,
+   "nearLawn": [
+    170,
+    520
+   ],
+   "sites": [
+    {
+     "id": "park1",
+     "liftM": 0.075,
+     "atlas": [
+      4096,
+      48
+     ],
+     "blocks": 256,
+     "triangles": 11788
+    },
+    {
+     "id": "park2",
+     "liftM": 0.075,
+     "atlas": [
+      4096,
+      1336
+     ],
+     "blocks": 359,
+     "triangles": 16332
+    },
+    {
+     "id": "park3",
+     "liftM": 0.075,
+     "atlas": [
+      4096,
+      848
+     ],
+     "blocks": 360,
+     "triangles": 16178
+    },
+    {
+     "id": "park4",
+     "liftM": 0.075,
+     "atlas": [
+      4096,
+      540
+     ],
+     "blocks": 361,
+     "triangles": 16684
+    },
+    {
+     "id": "valley",
+     "liftM": 0.095,
+     "atlas": [
+      4096,
+      104
+     ],
+     "blocks": 24,
+     "triangles": 1078
+    },
+    {
+     "id": "concourse",
+     "liftM": 0.095,
+     "atlas": [
+      4096,
+      158
+     ],
+     "blocks": 99,
+     "triangles": 4748
+    }
+   ],
+   "pictures": {
+    "park-park1-colour.jpg": "a44dbe1f408255ea75608656c25f8f693b05193fc3829b0016c56d1578871e03",
+    "park-park1-alpha.png": "04f7210857438e64761c446ba11b6480e527bea3cbbac6146fe0ddca98b69dfa",
+    "park-park2-colour.jpg": "8707175a5734640d213b1c8b94964c28ad360cb2de8238c894234b655e9e3238",
+    "park-park2-alpha.png": "b688707ff4e2daeef4875abc6ed4e530ec5d7be750a6110e826ffeb8fe5d9e68",
+    "park-park3-colour.jpg": "4df75f25344b2bb0c536fb90599419c551c3323cc792eb4a2ccf18cfa5bcddb8",
+    "park-park3-alpha.png": "ab8cd82d0b6c09b100fe4e0050b990e718c26f54cb0ff72798b070c4ab9398da",
+    "park-park4-colour.jpg": "b65201ef717eb7fbb74ee1d8c7724019e1e90646387c350ca320777150065689",
+    "park-park4-alpha.png": "85f1b16077bbd08b02f010a735a28fbd90769850f6787bcb4ce2bd8e6bfdfc88",
+    "park-valley-colour.jpg": "e9fcf10674a0e8424955b2b4d5b0f21acab1f11ca86a1b49949137f18ffbeb81",
+    "park-valley-alpha.png": "44afb49667b1c64be307ee4886b8545933aa897a2f2f07ba540d35d146dcd64e",
+    "park-concourse-colour.jpg": "eabc2296c1c0652394f0d5fba4ff78f7d61a025a8a17bea06ab4aec5ec15aff6",
+    "park-concourse-alpha.png": "6ba153ca66dacd27acf59e619e8a7bbd2cd1187f4110ecbfb24673805d1767e1"
+   },
+   "geometry": "9ef022167c530b0021427ab8b0430a9bf141bb8025d79a0800fceb857f39cc70"
   },
   "roadPaint": {
    "source": "waterfront/city-surfaces/road-paint.js",
@@ -54342,7 +54427,7 @@
   }
  },
  "files": {
-  "city.fcm": "db15da8d18106774b78645235cde84df3386021d55a6a3f96ba874a4d10edf85",
+  "city.fcm": "3401618cb9bab627c283c1db6bd5c403971f7057114a8871fc6a8012c76ea051",
   "side-curbs.fcm": "014014fcfc38603092353cfb1d28afccf5dbe91f3468a569cc580c0d497b6120",
   "far-city.fcm": "eed3bc3f62f954b6c9aa9ca37883fbc1b88ac756a8824f03a5304e6141de79c5",
   "far-land.fcm": "3b0442944677b704742091a9efc72471a14e6b384063a765cd6069b81ef15066",

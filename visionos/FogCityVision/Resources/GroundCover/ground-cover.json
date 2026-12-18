@@ -49,21 +49,21 @@
  "pictures": {
   "colour": {
    "file": "ground-cover-colour.jpg",
-   "sha256": "893505b0c9ba5cce63b5128a9ab18beeba2da9c0a7d5e521826477ef620b2429",
+   "sha256": "b7b6052d8e18742d07d36d2667f2f9d508960b91d07c39b6cb73a19d149d174b",
    "width": 2048,
    "height": 11804,
    "quality": 0.92
   },
   "amount": {
    "file": "ground-cover-amount.png",
-   "sha256": "2b1cc86c3a773f3a43aa131f7e01336d03e0a52dd36f03c53a1094669dd4ae93",
+   "sha256": "dacc37a2205382709d4399e18b6b2b58ae18ccc6913d473617cb18402adc3ece",
    "width": 1024,
    "height": 5902,
    "scale": 2
   }
  },
  "bareTexels": 57674,
- "coveredShare": 0.845,
+ "coveredShare": 0.846,
  "errors": [],
  "inputs": {
   "waterfront/city/ground-cover.js": "7565d7293407a125ac428134f8b91f776a4c7cd631bf72895940bf14fd5a13ea",
@@ -84,7 +84,7 @@
   "public/textures/surfaces/concrete_normal.webp": "a12cfdd76efbfcb262c809cac3af508bce5872ef6a8d19e43adcc2cc22563a59",
   "public/textures/surfaces/concrete_orm.webp": "8138efb32fd8f46032a850e687eeb91fd853c5021a5d8190a58c777123a163ea",
   "visionos/tools/ground-cover.mjs": "48a4c3a0bba3912a8a7c64a773a26eaeb9f12576bf9a8c0be55b12feafdba778",
-  "visionos/tools/capture-ground-cover.mjs": "0ccdd6630364bd0945e45be715924cd78201f6832c5e1f77206d347ec71d128d",
+  "visionos/tools/capture-ground-cover.mjs": "29c149f9561f8c7a630018a664aba77cba06053d6a30c0975b9db9e5382e3d0e",
   "layout": "5938799ab34999f44f9a1be8de44355ec550d4d8a23f975ae0bc2360aafd0380",
   "weather": "clear"
  }

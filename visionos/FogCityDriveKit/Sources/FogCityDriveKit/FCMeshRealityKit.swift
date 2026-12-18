@@ -316,7 +316,13 @@ public final class FCMeshBuilder {
                 pbr.blending = .transparent(opacity: .init(floatLiteral: alpha))
             }
         case "mask":
-            pbr.blending = .transparent(opacity: .init(floatLiteral: 1))
+            // A cut-out: below the cutoff is gone, the rest wholly drawn. Its opacity is its own raw
+            // picture where it has one (the park's ground: the game's alphaTest on its outline).
+            if let opacity = try texture(m.opacityTex, .raw, opacity: true, mips: m.opacityMips ?? []) {
+                pbr.blending = .transparent(opacity: .init(scale: 1, texture: opacity))
+            } else {
+                pbr.blending = .transparent(opacity: .init(floatLiteral: 1))
+            }
             pbr.opacityThreshold = m.cutoff ?? 0.5
         default:
             break

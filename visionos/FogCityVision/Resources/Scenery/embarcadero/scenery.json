@@ -13,7 +13,7 @@
   "public/models": "0b9ac21291c43d875db7a6b6b40812d2b4f8342e",
   "public/tiles/sf": "3f7bba026fbb924233786b939f65b8e2017f64de",
   "public/textures": "ed27e1cc7de7b95896af4b5b4c478a6aa57856fd",
-  "visionos/tools/capture-scenery.mjs": "9b81fece59c36d88e041290b76fd605fbd1334ac",
+  "visionos/tools/capture-scenery.mjs": "54cae7f8db0578206c333b109e023a211b2ccfe1",
   "visionos/tools/fcmesh.mjs": "84f32015ff86fd1c5637d15a6f81e430c8ee195b"
  },
  "capture": {
@@ -28,8 +28,8 @@
  "file": "scenery.fcm",
  "drawM": 450,
  "chunks": 543,
- "materials": 1912,
- "images": 308,
+ "materials": 1907,
+ "images": 303,
  "farTreeChunks": [
   "scenery:-10_-6",
   "scenery:-10_-7",
@@ -314,8 +314,8 @@
   "scenery:1_4",
   "scenery:2_3"
  ],
- "triangles": 18057622,
- "instances": 59142,
+ "triangles": 18047470,
+ "instances": 59137,
  "kinds": {
   "waterfront-city/sf:foliage": [
    30230,
@@ -657,10 +657,6 @@
    1,
    4871
   ],
-  "Golden Gate Park park2": [
-   1,
-   4840
-  ],
   "Marina Boulevard houses/Marina street walls -42": [
    8,
    4795
@@ -700,10 +696,6 @@
   "Marina Boulevard houses/Marina street walls -39": [
    8,
    3710
-  ],
-  "Golden Gate Park park3": [
-   1,
-   3401
   ],
   "waterfront-city/Audiffred Building · 1 Mission Street": [
    1,
@@ -772,10 +764,6 @@
   "Marina Boulevard houses/Marina house shells -38": [
    4,
    1911
-  ],
-  "Golden Gate Park park4": [
-   1,
-   1901
   ],
   "street-furniture-kit/bus_shelter:body:lod1": [
    1,
@@ -1021,10 +1009,6 @@
    1,
    10
   ],
-  "Golden Gate Park concourse": [
-   1,
-   7
-  ],
   "street-furniture-kit/bus_shelter:glass:lod1": [
    1,
    6
@@ -1036,10 +1020,6 @@
   "street-furniture-kit/bus_shelter:ad_faces:lod1": [
    1,
    4
-  ],
-  "Golden Gate Park valley": [
-   1,
-   3
   ],
   "street-furniture-kit/bus_shelter:light_strip:lod1": [
    1,

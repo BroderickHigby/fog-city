@@ -69,6 +69,7 @@ import { readRoadPaint, PAINT, PAINT_WEAR, PAINT_FAR, paintWorn, levelOf, levelU
 import { coverLayout, coverUv, COVER } from './ground-cover.mjs';
 import { readGroundCover, AMOUNT_SCALE } from './capture-ground-cover.mjs';
 import { readCoastalGround, SITE_LIFT } from './capture-coastal-ground.mjs';
+import { readParkGround, PARK_CUTOFF } from './capture-park-ground.mjs';
 import { readDoorSounds, DOOR_EVENTS, doorClip } from './capture-door-sounds.mjs';
 import { readFootsteps, STEP_VARIANTS, STEP_PITCHES, stepClip, CUTOFF as STEP_CUTOFF } from './capture-footsteps.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
@@ -693,6 +694,50 @@ export function coastalOutline(picture, alpha, over = []) {
   };
 }
 
+/**
+ * The part of a Golden Gate Park patch (capture-park-ground.mjs: the game's own lattice, 7.5 cm over its
+ * drawn ground, 9.5 cm for the detailed two) whose triangles' middles lie in one tile's square and in
+ * one of its kept blocks, with the patch's normals (made over the whole patch, as the game's
+ * computeVertexNormals) and its uvs in the block's place in the patch's atlas. A triangle under none of
+ * the outline (no texel round it at the alpha test or over) is left out: the material's test would
+ * draw none of it.
+ */
+export function parkPart(site, normals, rec, alpha, square) {
+  const { positions: P0, indices: I0 } = site, [x0, z0, x1, z1] = square;
+  const { width: W, height: H } = rec.atlas, cut = Math.ceil(PARK_CUTOFF * 255);
+  const P = [], N = [], U = [], I = [], at = new Map();
+  const blockOf = (x, z) => rec.blocks.findIndex((b) => x >= b.bounds[0] && x < b.bounds[2] && z >= b.bounds[1] && z < b.bounds[3]);
+  const texel = (b, x, z) => [b.at[0] + (x - b.bounds[0]) / b.texel, b.at[1] + (z - b.bounds[1]) / b.texel];
+  const seen = (b, corners) => {
+    const ts = corners.map(([x, z]) => texel(b, x, z));
+    const i0 = Math.max(0, Math.floor(Math.min(...ts.map((t) => t[0]))) - 1), i1 = Math.min(W - 1, Math.floor(Math.max(...ts.map((t) => t[0]))) + 1);
+    const j0 = Math.max(0, Math.floor(Math.min(...ts.map((t) => t[1]))) - 1), j1 = Math.min(H - 1, Math.floor(Math.max(...ts.map((t) => t[1]))) + 1);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (alpha.px[(j * alpha.width + i) * alpha.channels] >= cut) return true;
+    return false;
+  };
+  const vertex = (k, v) => {
+    const key = k + ':' + v;
+    let j = at.get(key);
+    if (j === undefined) {
+      const b = rec.blocks[k], x = P0[v * 3], z = P0[v * 3 + 2], [u, w] = texel(b, x, z);
+      j = P.length / 3; at.set(key, j);
+      P.push(round(x, 4), round(P0[v * 3 + 1], 4), round(z, 4));
+      N.push(round(normals[v * 3], 5), round(normals[v * 3 + 1], 5), round(normals[v * 3 + 2], 5));
+      U.push(round(u / W, 7), round(1 - w / H, 7));
+    }
+    return j;
+  };
+  for (let t = 0; t < I0.length; t += 3) {
+    const c = [I0[t], I0[t + 1], I0[t + 2]];
+    const x = (P0[c[0] * 3] + P0[c[1] * 3] + P0[c[2] * 3]) / 3, z = (P0[c[0] * 3 + 2] + P0[c[1] * 3 + 2] + P0[c[2] * 3 + 2]) / 3;
+    if (!(x >= x0 && x < x1 && z >= z0 && z < z1)) continue;
+    const k = blockOf(x, z);
+    if (k < 0 || !seen(rec.blocks[k], c.map((v) => [P0[v * 3], P0[v * 3 + 2]]))) continue;
+    for (const v of c) I.push(vertex(k, v));
+  }
+  return { positions: P, normals: N, uvs: U, indices: I };
+}
+
 function gather(src, tris, { uv = null } = {}) {
   const map = new Map(), P = [], N = [], U = [], I = [];
   for (const t of tris) for (let k = 0; k < 3; k++) {
@@ -1049,6 +1094,20 @@ async function exportCity(slice) {
     const outline = coastalOutline(rec.picture, coastalAlpha[k], over);
     return { rec, site, outline, raise: coastalRaise[k], normals: smoothNormals(site.positions, site.indices), triangles: 0 };
   });
+  // Golden Gate Park's ground, each patch in its own atlas (capture-park-ground.mjs)
+  const park = readParkGround();
+  if (!park) throw new Error('no park ground pictures: run node visionos/tools/capture-park-ground.mjs');
+  const parkSites = park.record.sites.map((rec) => {
+    const site = park.geometry.find((g) => g.id === rec.id);
+    if (!site) throw new Error(`park ground: no geometry for ${rec.id}`);
+    return { rec, site, alpha: readPNG(park.files.get(rec.alpha.file)), normals: smoothNormals(site.positions, site.indices), triangles: 0 };
+  });
+  const matPark = (rec) => material(`park-${rec.id}`, () => {
+    images.push({ name: `park-${rec.id}-colour`, bytes: park.files.get(rec.colour.file), mime: 'image/jpeg' });
+    const baseTex = images.length - 1, opacityTex = image(`park-${rec.id}-alpha`, park.files.get(rec.alpha.file));
+    // (ground-material.js: a MeshStandardMaterial, roughness 1, the aerial's outline tested at 0.18)
+    return { base: [1, 1, 1, 1], roughness: 1, metallic: 0, baseTex, opacityTex, alpha: 'mask', cutoff: PARK_CUTOFF, wrap: 'clamp' };
+  });
   const matCoastal = (rec) => material(`coastal-${rec.id}`, () => {
     images.push({ name: `coastal-${rec.id}-colour`, bytes: coastal.files.get(rec.colour.file), mime: 'image/jpeg' });
     const baseTex = images.length - 1, opacityTex = image(`coastal-${rec.id}-alpha`, coastal.files.get(rec.alpha.file));
@@ -1161,6 +1220,10 @@ async function exportCity(slice) {
       for (const c of coastalSites) {
         const part = coastalPart(c.site, c.normals, c.rec.picture, [ti * TILE_M, tj * TILE_M, (ti + 1) * TILE_M, (tj + 1) * TILE_M], c.outline, c.raise);
         if (part.indices.length) { add(matCoastal(c.rec), part); c.triangles += part.indices.length / 3; }
+      }
+      for (const p of parkSites) {
+        const part = parkPart(p.site, p.normals, p.rec, p.alpha, [ti * TILE_M, tj * TILE_M, (ti + 1) * TILE_M, (tj + 1) * TILE_M]);
+        if (part.indices.length) { add(matPark(p.rec), part); p.triangles += part.indices.length / 3; }
       }
     }
     for (const name of ['roads', 'freeways']) {
@@ -1472,6 +1535,9 @@ async function exportCity(slice) {
     groundCover: { source: coverShot.record.source, layout: coverPlan.hash, liftM: COVER.liftM, atlas: [coverPlan.atlas.width, coverPlan.atlas.height], amountScale: AMOUNT_SCALE,
       places: coverPlan.slots.length, cells: coverPlan.stats.cells, greenVertices: coverPlan.stats.green, ...coverStats,
       pictures: Object.fromEntries(Object.entries(coverShot.record.pictures).map(([kind, f]) => [kind, f.sha256])) },
+    parkGround: { source: park.record.source, cutoff: PARK_CUTOFF, nearLawn: park.record.nearLawn,
+      sites: parkSites.map((p) => ({ id: p.rec.id, liftM: p.rec.lift, atlas: [p.rec.atlas.width, p.rec.atlas.height], blocks: p.rec.blocks.length, triangles: p.triangles })),
+      pictures: Object.fromEntries(park.record.sites.flatMap((r) => [[r.colour.file, r.colour.sha256], [r.alpha.file, r.alpha.sha256]])), geometry: park.record.geometry.sha256 },
     coastalGround: { source: coastal.record.source, lift: SITE_LIFT,
       sites: coastalSites.map((c) => ({ id: c.rec.id, picture: [c.rec.picture.width, c.rec.picture.height], texelM: round(c.rec.picture.texel[0], 4), raiseM: c.raise, triangles: c.triangles })),
       pictures: Object.fromEntries(coastal.record.sites.flatMap((r) => [[r.colour.file, r.colour.sha256], [r.alpha.file, r.alpha.sha256]])), geometry: coastal.record.geometry.sha256 },
@@ -3253,7 +3319,7 @@ export async function exportScene(id = 'embarcadero') {
     slice: { id: slice.sliceId, version: slice.sliceVersion },
     sceneVersion: sha256(JSON.stringify(hashes)).slice(0, 16),
     exporter: 'visionos/tools/export-scene.mjs',
-    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, seaGround: city.seaGround, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks, roadWear: city.roadWear, bikeLane: city.bikeLane, groundCover: city.groundCover, coastalGround: city.coastalGround, roadPaint: city.roadPaint, roadAir: city.roadAir, facades: city.facades, gameModels: city.gameModels },
+    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, seaGround: city.seaGround, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks, roadWear: city.roadWear, bikeLane: city.bikeLane, groundCover: city.groundCover, coastalGround: city.coastalGround, parkGround: city.parkGround, roadPaint: city.roadPaint, roadAir: city.roadAir, facades: city.facades, gameModels: city.gameModels },
     sideCurbs: sideCurbs.view,
     ...(farLand ? { farLand: farLand.view } : {}),
     ...(farCity ? { farCity: farCity.view } : {}),

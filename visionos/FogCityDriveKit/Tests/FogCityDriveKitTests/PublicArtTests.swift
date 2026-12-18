@@ -34,13 +34,15 @@ final class PublicArtTests: XCTestCase {
     }
 
     /// From the start: the ribbon in sight, the sculptures at Pier ½ and Pier 7 at their far models,
-    /// Echoes and Corpus by the ferry plaza near, the loop's works up the Embarcadero out of sight.
-    static let atTheStart: [ArtLevel] = [.near, .far, .far, .off, .off, .off, .near, .near]
+    /// Echoes and Corpus by the ferry plaza near, the loop's works up the Embarcadero and those along
+    /// the park ride (Golden Gate Park's, from Tires to Totems to Seed of Self) out of sight.
+    static let atTheStart: [ArtLevel] = [.near, .far, .far, .off, .off, .off, .off, .off, .off, .off, .off, .off, .near, .near]
 
     func testTheLevelsReadAsTheCoreGaveThemAndAsTheGamesArtChoseThem() throws {
         let ref = try reference()
         XCTAssertEqual(ref.source, "waterfront/public-art/index.js, waterfront/public-art/loop-gallery.js")
-        XCTAssertEqual(ref.ids, ["promenade-ribbon", "coralee", "got-framed", "launch-intention", "desert-shark", "pulse-portal", "echoes", "corpus"])
+        XCTAssertEqual(ref.ids, ["promenade-ribbon", "coralee", "got-framed", "tires-to-totems", "the-jax", "smile", "kind", "naga", "seed-of-self",
+                                 "launch-intention", "desert-shark", "pulse-portal", "echoes", "corpus"])
         XCTAssertEqual(ref.levels, ["off", "far", "near"])
         XCTAssertEqual([ArtLevel.off, .far, .near].map(\.rawValue), [0, 1, 2])
         XCTAssertEqual(ref.calls.first?.call, 1)
@@ -113,8 +115,8 @@ final class PublicArtTests: XCTestCase {
         XCTAssertEqual(scene.items[1].far, ["coralee-far"])
         XCTAssertEqual(scene.items[2].near, ["frame-gold", "frame-light"])
         XCTAssertEqual(scene.items[2].far, ["frame-far", "frame-far-light"])
-        XCTAssertEqual(scene.items[3].nodes(at: .near), ["launch-intention-near"])
-        XCTAssertEqual(scene.items[3].nodes(at: .far), ["launch-intention-far"])
+        XCTAssertEqual(scene.items[3].nodes(at: .near), ["tires-to-totems-near"])
+        XCTAssertEqual(scene.items[3].nodes(at: .far), ["tires-to-totems-far"])
         XCTAssertEqual(scene.items[3].nodes(at: .off), [])
         XCTAssertEqual(scene.meshes["coralee-body"]?.triangles, 8883)
         XCTAssertEqual(scene.meshes["ribbon-paving"]?.triangles, 3456)

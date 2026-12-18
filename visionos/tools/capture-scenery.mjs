@@ -600,6 +600,12 @@ function cluster(colours, k) {
 
 /** Big aggregate meshes (a tile's relief, a district's kerbs) are cut to the corridor triangle by triangle. */
 const AGGREGATE_M = 150;
+/**
+ * Golden Gate Park's ground patches (golden-gate-park/index.js): the scene draws them from
+ * capture-park-ground.mjs's pictures of the game's own park ground shader, which the pack's reading
+ * of a material (its colour and photograph) cannot carry, so the bake leaves them out.
+ */
+export const PARK_GROUND = /^Golden Gate Park (park\d|valley|concourse)$/;
 
 /** { key: [instances, triangles] }, the most triangles first. */
 const byTriangles = (map) => Object.fromEntries([...map.entries()].sort((a, b) => b[1].triangles - a[1].triangles || (a[0] < b[0] ? -1 : 1)).map(([k, c]) => [k, [c.instances, c.triangles]]));
@@ -616,7 +622,7 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
     for (const [id, m] of Object.entries(c.materials)) materials.set(id, m);
     for (const [id, t] of Object.entries(c.textures)) textures.set(id, t);
     // (a copy of each object and instance: the bake marks them, and a capture may be baked again)
-    for (const o of c.objects) objects.push({ ...o, instances: o.instances.map((i) => ({ ...i })) });
+    for (const o of c.objects) if (!PARK_GROUND.test(o.path.split('/')[0])) objects.push({ ...o, instances: o.instances.map((i) => ({ ...i })) });
   }
   const decoded = new Map();
   const geo = (id) => {
@@ -829,7 +835,7 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
     let b = byMat.get(key); if (!b) byMat.set(key, (b = { mid, held, pos: new Grow(), nrm: new Grow(), uv: new Grow(), col: new Grow(), idx: new Grow(Uint32Array), own: new Grow(Uint32Array), hasUv: false }));
     return b;
   };
-  let triangles = 0, instances = 0, skipped = 0;
+  let triangles = 0, instances = 0, skipped = 0, uncoloured = 0;
   const counts = new Map(), detail = new Map();
   const tally = (map, key, tris) => { const c = map.get(key) ?? { instances: 0, triangles: 0 }; c.instances++; c.triangles += tris; map.set(key, c); };
   for (const o of objects) {
@@ -896,6 +902,10 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
             const k = g.paint[vi];
             cr *= 1 + (inst.c[0] - 1) * k; cg *= 1 + (inst.c[1] - 1) * k; cb *= 1 + (inst.c[2] - 1) * k;
           } else if (inst.c) { cr *= inst.c[0]; cg *= inst.c[1]; cb *= inst.c[2]; }
+          // (a vertex the colour attribute does not reach, or a colour that is not a number: no tint, as
+          // a material's own colour; one such once made a material of no colour at all, which the app's
+          // reader refuses: Dec 18, a few triangles near Presidio Heights)
+          if (!(Number.isFinite(cr) && Number.isFinite(cg) && Number.isFinite(cb))) { cr = cg = cb = 1; uncoloured++; }
           b.col.push(cr, cg, cb);
           return j;
         };
@@ -1199,7 +1209,7 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
     triangles: kerbCars.reduce((n, K) => n + K.triangles, 0),
   };
   const lifeStats = { stations: life.stations, unplanned: life.unplanned, moved: life.moved, facadePieces, facadeTriangles: counts.get(FACADE_PATH)?.triangles ?? 0 };
-  return { materials: drawnMaterials, images, nodes, farChunks, stats: { triangles, instances, skipped, objects: objects.length, props: propStats, furnishings: furnishingStats, kerbCars: kerbStats, streetLife: lifeStats, kinds: byTriangles(counts), detail: byTriangles(detail) } };
+  return { materials: drawnMaterials, images, nodes, farChunks, stats: { triangles, instances, skipped, uncoloured, objects: objects.length, props: propStats, furnishings: furnishingStats, kerbCars: kerbStats, streetLife: lifeStats, kinds: byTriangles(counts), detail: byTriangles(detail) } };
 }
 
 const round6 = (v) => Math.round(v * 1e6) / 1e6;

@@ -2018,6 +2018,18 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     Meadow and Marina Green raised 1 cm over the sites under them. The drift guard pins `ground.js`'s sites, lattice, lift, uv, material and mesh names,
     `main.js`'s ground for it and its update round the viewer, and the shader lines the capture
     reads out.
+  - Golden Gate Park's ground (`park-ground.spec-node.mjs`, 5 tests): the pictures are what the
+    game's park material makes now (`capture-park-ground.mjs --check`: `index.js`, the material,
+    the mask and its codec, the aerials and the overview, the turf, the slice's tiles and ways),
+    each edit found once in the shader; the patches the ride crosses, each block at the texel its
+    distance from the ride gives it, packed without overlap, the lawn and aerial looks apart (were
+    the mask not on the GPU they would be one); near the ride most of the picture inside the outline
+    and some of it cut out where the roads run; every vertex on the 10 m lattice and 95 % of them at
+    the patch's lift over the slice's ground within 2 cm; `city.fcm` lays each patch's triangles in
+    the chunks in a cut-out material at 0.18 with the captured pictures, every corner's uv its place
+    in its block's texels, every triangle over some of the outline. The drift guard pins `index.js`'s
+    patches, lattice and lift, the material's alpha test, near lawn and distance, the capture's
+    edits, its finding the meshes by name and the scenery's leaving them out.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -3135,6 +3147,11 @@ The cloud cannot measure or judge these:
     off the road look plainer than near ones, or one wood all of a colour (the capture draws
     them lighter than the game does out to 150 m: "Golden Gate Park's trees" below), and
     whether the frame holds with the most triangles in sight there (2.12 M).
+52. **Golden Gate Park's ground** (the `park-<patch>` cut-out materials along the park ride): say
+    whether the lawn beside Park Presidio Bypass Dr, Crossover Dr and MLK Dr reads as mown grass
+    with its paths and the earth under the trees, as on the Mac, whether the outline's edge by the
+    roads flickers or shows a fringe as the cab moves (a cut-out at 0.18 over a filtered picture),
+    and whether the lawn's colour steps where a 50 m block of finer texels meets a coarser one.
 
 ## Street scenery from the running game
 
@@ -3777,6 +3794,39 @@ paths' and the road's as in the game (the desk preview's light is darker than th
 everywhere there); before the overlap was ordered, Upper Fort Mason's forecourt picture showed over
 the meadow's lawn, and before the empty triangles went, the grass field beside the meadow drew grey. Not carried: the blades `blades.js` grows within a few metres of the cab, the
 shader's light on wet turf, and the Marina's sand at the waterline lit as the game lights it.
+Re-drawn Dec 18 with the game's texture gate off in the page (`texGate=0`, as the scenery capture
+has it; `waterfront/air-perf/texture-gate.js` holds pictures of 128 px and more back until a draw
+asks for them, and one a shader holds in a uniform of its own, as the coastal shader holds the
+blade scan and the turf share, drew as three's empty texture until then): each site came out 10 to
+26 sRGB levels lighter, the blade scan's broad grain and the turf share now in. The capture now
+waits for each such picture to be on the GPU (its texture's version past 0), as do the ground
+cover's (whose pictures had been there: unchanged) and the park's below.
+
+Golden Gate Park's own ground is drawn along the park ride's last 1.9 km (Park Presidio Bypass
+Dr, Crossover Dr, MLK Dr). The game lays the park as seven patches (`waterfront/golden-gate-park/
+index.js`: five 1,020 m bands, the Conservatory valley and the Music Concourse), each a 10 m lattice
+7.5 cm over its ground (9.5 cm for the two detailed ones) in its park ground material
+(`waterfront/ggp-ground/ground-material.js`): the patch's aerial cut out by its alpha (the park's
+outline, its roads left out) at an alpha test of 0.18, and a shader that draws a living mown lawn
+within 170 m of the eye from the park's mask (`mask.png`: paved and dirt paths, litter under the
+crowns, the hard and wet areas that keep the photograph), worn earth at the path edges and rough
+grass toward the groves, giving way by 520 m to the aerial graded greener. Until Dec 18 the
+scenery capture took these patches as a material's colour and photograph: the app drew the raw
+aerial near the road and, past the capture's reach, the city's plain ground, grey and blue. Now
+`capture-park-ground.mjs` runs the game's page in Chromium, finds each patch by its name and draws
+it with its own material from straight above in 50 m blocks, at 0.25 m a texel within 40 m of the
+drive's roads, 0.5 m within 150 m, 1 m within 450 m and 2.5 m beyond, in both looks (its only edits
+fix how near it is and read out the colour before the light), mixes the two per texel as the game
+does by distance, with the distance from the ride standing in for the eye's, and keeps each patch's
+lattice where its outline covers a block. A patch's blocks are packed into one atlas (4,096 wide;
+14.5 M texels in all, 2.4 MB), the colour under the cut-out filled from the lawn round it so
+filtering never shows what the photograph keeps under the roads. The scene lays each patch's
+triangles in the city's chunks in its own `park-<patch>` material, cut out by the outline (a grey
+picture) at the game's 0.18; a cut-out writes no depth where it is cut, so no triangle need be
+left out as the coastal lawns' are, only those under none of the outline (66,808 triangles over
+the six patches). The scenery capture leaves the patches out (`PARK_GROUND`). Not carried: the
+grass clumps' slope light in the shader's normal, the road shoulders' and verges' lawn (still the
+scenery's flat colour), the walks' kerb dressing, and the light falling through the groves.
 
 The sky, the sun and the bay's colour are the game's in the look's own time of day. The web game
 lays its look's time of day over the weather presets before it makes the atmosphere (look/index.js,

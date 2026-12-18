@@ -4435,6 +4435,31 @@ test('the game still lays its photographed coastal ground as ground.js and main.
   assert.ok(exporter.includes('c.rec.picture, [ti * TILE_M, tj * TILE_M, (ti + 1) * TILE_M, (tj + 1) * TILE_M], c.outline, c.raise);'), 'export-scene.mjs: each site over each tile, by its outline, raised over the sites under it');
 });
 
+test('the game still lays Golden Gate Park\'s ground as golden-gate-park/index.js has it, drawn with the shader capture-park-ground.mjs reads out', async () => {
+  const park = read('waterfront/golden-gate-park/index.js'), shader = read('waterfront/ggp-ground/ground-material.js');
+  const tool = read('visionos/tools/capture-park-ground.mjs'), exporter = read('visionos/tools/export-scene.mjs'), scenery = read('visionos/tools/capture-scenery.mjs');
+  const { PARK_EDITS, PATCH_LINES, PARK_PATCHES, PARK_CUTOFF, NEAR_LAWN } = await import('../tools/capture-park-ground.mjs');
+  const { PARK_GROUND } = await import('../tools/capture-scenery.mjs');
+  // index.js: the seven patches, each a 10 m lattice lifted over the ground it is handed, in the game's park material
+  for (const line of PATCH_LINES) assert.equal(park.split(line).length - 1, 1, `index.js: ${line}`);
+  assert.equal(PARK_PATCHES.length, 7);
+  assert.ok(park.includes('const [x0,z0,x1,z1]=bounds, nx=(x1-x0)/10, nz=(z1-z0)/10;'), 'index.js: the patches\' 10 m lattice');
+  assert.ok(park.includes('for (let i=0;i<p.count;i++)p.setY(i,ground(p.getX(i),p.getZ(i))+lift);'), 'index.js: lifted over the ground');
+  // ground-material.js: the cut-out on the aerial's outline, the lawn near the eye and the graded aerial far off
+  assert.ok(shader.includes(`export function createParkGroundMaterial(renderer, { map = null, alphaTest = ${PARK_CUTOFF}, polygonOffsetFactor = -1, name = 'ggp-ground' } = {}) {`), 'ground-material.js: alphaTest = PARK_CUTOFF');
+  assert.ok(shader.includes('const mat = new T.MeshStandardMaterial({ map, roughness: 1, alphaTest: map ? alphaTest : 0, polygonOffset: true, polygonOffsetFactor, polygonOffsetUnits: -1 });'), 'ground-material.js: a lit, rough, cut-out material');
+  assert.ok(shader.includes(`export const NEAR_LAWN = Object.freeze([${NEAR_LAWN.join(', ')}]);`), 'ground-material.js: NEAR_LAWN');
+  assert.ok(shader.includes('float dist = length(vViewPosition);'), 'ground-material.js: near by the distance from the eye (the capture: from the ride)');
+  // the capture's edits read out of the game's own shader text, each once; it draws the game's own meshes by name
+  for (const [name, [from]] of Object.entries(PARK_EDITS)) assert.equal(shader.split(from).length - 1, 1, `ground-material.js: ${name}: ${from}`);
+  assert.ok(tool.includes("const mesh = (id) => B.scene.getObjectByName('Golden Gate Park ' + id);"), 'capture-park-ground.mjs: the game\'s meshes by name');
+  // the scenery capture leaves those meshes to it, and the exporter cuts each patch to the tiles
+  for (const p of PARK_PATCHES) assert.ok(PARK_GROUND.test('Golden Gate Park ' + p.id), `capture-scenery.mjs PARK_GROUND: ${p.id}`);
+  assert.ok(!PARK_GROUND.test('Golden Gate Park road shoulders'), 'capture-scenery.mjs: the shoulders stay in the scenery');
+  assert.ok(scenery.includes("if (!PARK_GROUND.test(o.path.split('/')[0]))"), 'capture-scenery.mjs: the patches left out by their names');
+  assert.ok(exporter.includes('parkPart(p.site, p.normals, p.rec, p.alpha, [ti * TILE_M, tj * TILE_M, (ti + 1) * TILE_M, (tj + 1) * TILE_M])'), 'export-scene.mjs: each patch over each tile');
+});
+
 test('the game still draws its street trees at the far level out to 700 m, placed from cells out past that, as the scenery capture takes them', async () => {
   const foliage = read('src/render/foliage.ts'), detail = read('src/render/street-detail.ts'), tool = read('visionos/tools/capture-scenery.mjs');
   const { FAR_TREES_M, REACH_M } = await import('../tools/capture-scenery.mjs');

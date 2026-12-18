@@ -354,10 +354,34 @@ final class SceneTests: XCTestCase {
         let colour = file.imageData(colourIndex), opacity = file.imageData(opacityIndex)
         XCTAssertEqual(colour[colour.startIndex + 25], 2)
         XCTAssertEqual(opacity[opacity.startIndex + 25], 0)
-        // (and the road paint's six, the green bike lane, the far double yellow, the ground's grass and the four photographed coastal lawns, below) every other material that blends keeps one opacity for all of it
+        // (and the road paint's six, the green bike lane, the far double yellow, the ground's grass, the four photographed coastal lawns and
+        // Golden Gate Park's six ground patches, cut out by their outline, below) every other material that blends keeps one opacity for all of it
         XCTAssertEqual(file.header.materials.filter { $0.opacityTex != nil }.map(\.name).sorted(),
-                       ["bike-lane-green", "coastal-great-meadow", "coastal-marina", "coastal-upper-fort-mason", "coastal-west", "ground-cover", "lane-gold", "lane-green", "lane-white", "repair-paint-red", "repair-paint-white", "road-air-yellow",
+                       ["bike-lane-green", "coastal-great-meadow", "coastal-marina", "coastal-upper-fort-mason", "coastal-west", "ground-cover", "lane-gold", "lane-green", "lane-white",
+                        "park-concourse", "park-park1", "park-park2", "park-park3", "park-park4", "park-valley", "repair-paint-red", "repair-paint-white", "road-air-yellow",
                         "road-paint", "road-wear-drain", "road-wear-manhole", "road-wear-plain"])
+    }
+
+    /// Golden Gate Park's ground along the park ride (capture-park-ground.mjs, export-scene.mjs parkPart):
+    /// each of the game's six patches in its own material, its atlas (a JPEG) cut out by its outline (a
+    /// grey picture) at the game's alpha test, 0.18, and lit as the game lights it (roughness 1).
+    func testTheParksGroundIsCutOutByItsOutline() throws {
+        let city = try manifest().city
+        let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(city.file))
+        let park = file.header.materials.filter { $0.name.hasPrefix("park-") }
+        XCTAssertEqual(park.map(\.name).sorted(), ["park-concourse", "park-park1", "park-park2", "park-park3", "park-park4", "park-valley"])
+        for m in park {
+            XCTAssertEqual(m.alpha, "mask", m.name)
+            XCTAssertEqual(try XCTUnwrap(m.cutoff, m.name), 0.18, accuracy: 1e-6)
+            XCTAssertEqual(m.wrap, "clamp", m.name)
+            XCTAssertEqual(m.roughness, 1, m.name)
+            let colour = file.imageData(try XCTUnwrap(m.baseTex, m.name)), opacity = file.imageData(try XCTUnwrap(m.opacityTex, m.name))
+            // (a JPEG's start, and a grey PNG's colour type)
+            XCTAssertEqual(Array(colour.prefix(2)), [0xFF, 0xD8], m.name)
+            XCTAssertEqual(opacity[opacity.startIndex + 25], 0, m.name)
+        }
+        let used = Set(file.header.nodes.flatMap { $0.parts.map(\.material) })
+        for m in park { XCTAssertTrue(used.contains(try XCTUnwrap(file.header.materials.firstIndex { $0.name == m.name })), "\(m.name) is drawn") }
     }
 
     /// The street repairs' green bike lanes along the Embarcadero (export-scene.mjs, green-lane.mjs):

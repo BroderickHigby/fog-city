@@ -168,7 +168,10 @@ function pageInstall() {
     B.scene.traverse((o) => { if (!mat && o.isMesh && o.material?.name === 'fc:ground' && o.material.vertexColors) mat = o.material; });
     const key = mat?.customProgramCacheKey?.() ?? null;
     const u = mat && B.renderer.properties.get(mat).uniforms;
-    const ready = (name) => Boolean(u?.[name]?.value?.image && (u[name].value.image.width ?? u[name].value.image.naturalWidth) > 0);
+    // (loaded and sent to the GPU: the game's texture gate holds large pictures back until a draw asks for
+    // them, and one held in a shader's own uniform draws as three's empty texture till then; the page runs
+    // with texGate=0, as the scenery capture does)
+    const ready = (name) => Boolean(u?.[name]?.value?.image && (u[name].value.image.width ?? u[name].value.image.naturalWidth) > 0 && u[name].value.version > 0);
     return { key, ready: ['fcCoverScrub', 'fcCoverBlades', 'fcSurfaceAlbedo'].map((n) => [n, ready(n)]) };
   };
   B.prepare = (edits) => {
@@ -305,7 +308,7 @@ export async function captureGroundCover({ port = 5199, log = console.log } = {}
       const errors = [];
       page.on('pageerror', (e) => errors.push(String(e).slice(0, 300)));
       await page.addInitScript(pageHooks, GPU_NAME);
-      await page.goto(`http://127.0.0.1:${port}/waterfront/?perf=1&weather=${DRIVE_WEATHER}&view=ferry&quality=${LOOK_LEVEL}&reviewCamera=100,40,-300,0,0,-400,56`, { waitUntil: 'commit' });
+      await page.goto(`http://127.0.0.1:${port}/waterfront/?perf=1&weather=${DRIVE_WEATHER}&view=ferry&quality=${LOOK_LEVEL}&reviewCamera=100,40,-300,0,0,-400,56&texGate=0`, { waitUntil: 'commit' });
       await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro', null, { polling: 1000 });
       log(`the game's menu at ${at()}`);
       await page.addScriptTag({ content: `(${pageInstall})();` });

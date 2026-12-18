@@ -57,6 +57,7 @@ jobs:
           node visionos/tools/capture-far-city.mjs --check
           node visionos/tools/capture-ground-cover.mjs --check
           node visionos/tools/capture-coastal-ground.mjs --check
+          node visionos/tools/capture-park-ground.mjs --check
           node visionos/tools/capture-door-sounds.mjs --check
           node visionos/tools/capture-footsteps.mjs --check
           node visionos/tools/capture-streetcar-signs.mjs --check
@@ -205,7 +206,8 @@ jobs:
           xcrun actool visionos/FogCityVision/Assets.xcassets --compile "$BUILT" --platform xros \
             --minimum-deployment-target 2.0 --target-device vision --app-icon AppIcon \
             --output-partial-info-plist "$BUILT/partial.plist" --errors --warnings --notices \
-            --output-format human-readable-text 2>&1 | tee "$RUNNER_TEMP/vision-icon-actool.log"
+            --output-format human-readable-text 2>&1 | tee "$RUNNER_TEMP/vision-icon-actool.log" || true
+          # (actool exits non-zero on the error below, and the step runs with -e and pipefail: its log decides)
           if grep -q "Failed to find device type" "$RUNNER_TEMP/vision-icon-actool.log"; then
             echo "::warning::this Mac's Xcode has no visionOS device type for actool: the icon was drawn but not compiled here (the simulator build compiles it)"
             exit 0
