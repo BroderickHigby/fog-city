@@ -555,9 +555,13 @@ public struct SceneManifest: Decodable {
     /// brakes or stands (TrafficCar.lamp says how brightly).
     public struct Traffic: Decodable {
         /// A part that is paint: the node's name in the file, and the part's place in that node.
+        /// `shade`: where the part is one of the paint's darker levels, its own colour (linear),
+        /// the game's vertex colours on the paint, which the car's colour goes over (three
+        /// multiplies the two); none where the paint is white under the car's colour.
         public struct Paint: Decodable, Equatable {
             public var node: String
             public var part: Int
+            public var shade: [Double]?
         }
         public struct Tier: Decodable {
             public var file: String

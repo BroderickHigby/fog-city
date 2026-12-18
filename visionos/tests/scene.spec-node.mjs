@@ -18,6 +18,11 @@ const root = new URL('../../', import.meta.url);
 const fresh = await exportScene('embarcadero');
 const committedFile = new URL('scene.json', SCENE_DIR('embarcadero'));
 const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
+/** A fleet paint material: white under a car's own colour, or one of the paint's darker levels, a grey (the model's vertex colours, VERTEX_COLOURS). */
+const whiteOrShade = (m, label) => {
+  const [r, g, b, a] = m.base;
+  assert.ok(a === 1 && ((r === 1 && g === 1 && b === 1) || (r < 0.9 && r === g && g === b)), `${label}: white under the car's colour, or a darker level of it: ${m.base}`);
+};
 
 test('the committed scene.json is what the exporter makes from the game files now', () => {
   assert.ok(existsSync(committedFile), 'run node visionos/tools/export-scene.mjs');
@@ -668,7 +673,7 @@ test("the parked cars' models are the game's fleet at its tiers, in the parked f
       node.parts.forEach((p, i) => assert.equal(mesh.header.materials[p.material].name === 'paint', tier.paint.includes(i)));
       for (const i of tier.paint) {
         const m = mesh.header.materials[node.parts[i].material];
-        assert.deepEqual(m.base, [1, 1, 1, 1]);
+        whiteOrShade(m, tier.file);
         assert.equal(m.clearcoatRoughness, 0.08);
       }
       for (const m of mesh.header.materials.filter((it) => it.name === 'fleet_glass')) {
@@ -764,10 +769,14 @@ test("the traffic's cars are the game's fleet: each family's close-up and middle
       }
       // (the paint: every part of the fleet's `paint`, white under a car's own colour, with the game's paint finish)
       const painted = [];
-      for (const n of mesh.header.nodes) n.parts.forEach((q, part) => { if (mesh.header.materials[q.material].name === 'paint') painted.push({ node: n.name, part }); });
+      // (a darker level of the paint names its own colour, the game's vertex colours, which the car's goes over)
+      for (const n of mesh.header.nodes) n.parts.forEach((q, part) => {
+        const m = mesh.header.materials[q.material];
+        if (m.name === 'paint') painted.push({ node: n.name, part, ...(m.base[0] < 1 ? { shade: m.base.slice(0, 3) } : {}) });
+      });
       assert.deepEqual(tier.paint, painted);
       assert.ok(painted.length >= 1);
-      for (const m of mesh.header.materials.filter((it) => it.name === 'paint')) { assert.deepEqual(m.base, [1, 1, 1, 1]); assert.equal(m.clearcoatRoughness, 0.08); }
+      for (const m of mesh.header.materials.filter((it) => it.name === 'paint')) { whiteOrShade(m, tier.file); assert.equal(m.clearcoatRoughness, 0.08); }
       // (the stop lamps: every part of the fleet's `light_taillight`, a node of its own, dark in the file: the drive says when it glows)
       const lenses = [];
       for (const n of mesh.header.nodes) n.parts.forEach((q, part) => { if (mesh.header.materials[q.material].name.startsWith(TRAFFIC_LAMPS.material)) lenses.push({ node: n.name, part }); });
@@ -863,7 +872,7 @@ test("a kerb body's whole car is its family's parked file, with the size the gam
     for (const part of model.paint) {
       const m = file.header.materials[node.parts[part].material];
       assert.equal(m.name, 'paint');
-      assert.deepEqual(m.base, [1, 1, 1, 1], 'white under each car\'s own colour');
+      whiteOrShade(m, model.file);
     }
     // The file's triangles as a three.js model, each part on a material of its own name (the surf
     // wagon's bars and boards are unnamed, and the game knows them by their parent), through the

@@ -197,10 +197,14 @@ final class TrafficTests: XCTestCase {
                     XCTAssertTrue(material >= 0 && material < file.header.materials.count, "\(tier.file) \(spot.node)")
                     if material >= 0, material < file.header.materials.count {
                         XCTAssertEqual(file.header.materials[material].name, "paint", "\(tier.file) \(spot.node) part \(spot.part)")
+                        // (a darker level of the paint names its own colour, the one its material has: the game's vertex colours)
+                        let base = file.header.materials[material].base.prefix(3).map { Double($0) }
+                        for (a, b) in zip(spot.shade ?? [1, 1, 1], base) { XCTAssertEqual(a, b, accuracy: 1e-6, "\(tier.file) \(spot.node) part \(spot.part)") }
                     }
                 }
             }
         }
+        XCTAssertTrue(scene.models.values.contains { $0.mid.paint.contains { ($0.shade?.first ?? 1) < 0.1 } }, "the dark cladding painted into some bodies")
     }
 
     /// Two and a half minutes of the assisted drive among traffic, to its first red light and on

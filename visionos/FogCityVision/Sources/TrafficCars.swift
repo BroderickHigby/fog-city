@@ -222,7 +222,7 @@ final class TrafficCars {
     private func stopFlares(_ i: Int) -> Int { models[info.cars[i].model]?.lamps?.tail.count ?? 0 }
 
     /// A car's colour on its model's paint parts (traffic-view.js buildCar: the paint material in
-    /// the fleet's finish, its colour set to the car's own).
+    /// the fleet's finish, its colour set to the car's own), over a darker level's own colour.
     private func paint(_ entity: Entity, _ prototype: Prototype, file: String, colour: String) {
         for spot in prototype.paint {
             guard let node = entity.findEntity(named: spot.node) as? ModelEntity, var component = node.model,
@@ -231,7 +231,7 @@ final class TrafficCars {
             if let made = painted[key] {
                 component.materials[spot.part] = made
             } else if var material = component.materials[spot.part] as? PhysicallyBasedMaterial {
-                let c = ParkedPaint.tint(colour)
+                let c = ParkedPaint.tint(colour, over: spot.shade?.map { Float($0) } ?? [1, 1, 1])
                 material.baseColor.tint = UIColor(red: CGFloat(c.x), green: CGFloat(c.y), blue: CGFloat(c.z), alpha: 1)
                 painted[key] = material
                 component.materials[spot.part] = material

@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "23da7447c7984ad4"
  },
- "sceneVersion": "f1e6fb1d366dd775",
+ "sceneVersion": "5736b20ca46ee38d",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -49295,7 +49295,9 @@
      "triangles": 6634,
      "paint": [
       6,
-      10
+      7,
+      8,
+      12
      ]
     },
     "far": {
@@ -49303,7 +49305,9 @@
      "source": "public/models/waterfront-fleet/utility-suv.lod2.glb",
      "triangles": 874,
      "paint": [
-      0
+      0,
+      1,
+      2
      ]
     }
    },
@@ -49314,7 +49318,9 @@
      "triangles": 6636,
      "paint": [
       6,
-      10
+      7,
+      8,
+      12
      ]
     },
     "far": {
@@ -49358,7 +49364,9 @@
      "source": "public/models/waterfront-fleet/compact-hatch.lod0.glb",
      "triangles": 27110,
      "paint": [
-      6
+      6,
+      7,
+      8
      ]
     },
     "mid": {
@@ -49366,7 +49374,9 @@
      "source": "public/models/waterfront-fleet/compact-hatch.glb",
      "triangles": 6482,
      "paint": [
-      6
+      6,
+      7,
+      8
      ]
     },
     "far": {
@@ -49374,7 +49384,9 @@
      "source": "public/models/waterfront-fleet/compact-hatch.lod2.glb",
      "triangles": 896,
      "paint": [
-      0
+      0,
+      1,
+      2
      ]
     }
    },
@@ -49506,7 +49518,9 @@
      "source": "public/models/waterfront-fleet/surf-wagon.glb",
      "triangles": 6888,
      "paint": [
-      6
+      6,
+      7,
+      8
      ]
     },
     "far": {
@@ -49514,7 +49528,9 @@
      "source": "public/models/waterfront-fleet/surf-wagon.glb",
      "triangles": 6888,
      "paint": [
-      6
+      6,
+      7,
+      8
      ]
     }
    },
@@ -49524,7 +49540,9 @@
      "source": "public/models/waterfront-fleet/utility-suv.lod0.glb",
      "triangles": 29346,
      "paint": [
-      6
+      6,
+      7,
+      8
      ]
     },
     "mid": {
@@ -49532,7 +49550,9 @@
      "source": "public/models/waterfront-fleet/utility-suv.glb",
      "triangles": 6528,
      "paint": [
-      6
+      6,
+      7,
+      8
      ]
     },
     "far": {
@@ -49540,7 +49560,9 @@
      "source": "public/models/waterfront-fleet/utility-suv.lod2.glb",
      "triangles": 874,
      "paint": [
-      0
+      0,
+      1,
+      2
      ]
     }
    }
@@ -49553,7 +49575,9 @@
     "source": "public/models/waterfront-fleet/compact-hatch.glb",
     "triangles": 6482,
     "paint": [
-     6
+     6,
+     7,
+     8
     ],
     "length": 3.7772,
     "width": 1.8907,
@@ -49586,7 +49610,9 @@
     "source": "public/models/waterfront-fleet/utility-suv.glb",
     "triangles": 6528,
     "paint": [
-     6
+     6,
+     7,
+     8
     ],
     "length": 4.4771,
     "width": 2.0323,
@@ -49608,7 +49634,9 @@
     "source": "public/models/waterfront-fleet/surf-wagon.glb",
     "triangles": 6888,
     "paint": [
-     6
+     6,
+     7,
+     8
     ],
     "length": 4.4771,
     "width": 2.0323,
@@ -49639,6 +49667,24 @@
       {
        "node": "body_paint",
        "part": 0
+      },
+      {
+       "node": "body_paint",
+       "part": 1,
+       "shade": [
+        0.5112,
+        0.5112,
+        0.5112
+       ]
+      },
+      {
+       "node": "body_paint",
+       "part": 2,
+       "shade": [
+        0.0402,
+        0.0402,
+        0.0402
+       ]
       },
       {
        "node": "nose",
@@ -49682,6 +49728,24 @@
       {
        "node": "model",
        "part": 0
+      },
+      {
+       "node": "model",
+       "part": 1,
+       "shade": [
+        0.4873,
+        0.4873,
+        0.4873
+       ]
+      },
+      {
+       "node": "model",
+       "part": 2,
+       "shade": [
+        0.0293,
+        0.0293,
+        0.0293
+       ]
       }
      ],
      "tail": [],
@@ -49751,6 +49815,24 @@
       {
        "node": "body_paint",
        "part": 0
+      },
+      {
+       "node": "body_paint",
+       "part": 1,
+       "shade": [
+        0.4894,
+        0.4894,
+        0.4894
+       ]
+      },
+      {
+       "node": "body_paint",
+       "part": 2,
+       "shade": [
+        0.046,
+        0.046,
+        0.046
+       ]
       },
       {
        "node": "nose",
@@ -50010,6 +50092,24 @@
       {
        "node": "body_paint",
        "part": 0
+      },
+      {
+       "node": "body_paint",
+       "part": 1,
+       "shade": [
+        0.4712,
+        0.4712,
+        0.4712
+       ]
+      },
+      {
+       "node": "body_paint",
+       "part": 2,
+       "shade": [
+        0.0329,
+        0.0329,
+        0.0329
+       ]
       }
      ],
      "tail": [
@@ -50049,6 +50149,24 @@
       {
        "node": "body_paint",
        "part": 0
+      },
+      {
+       "node": "body_paint",
+       "part": 1,
+       "shade": [
+        0.4929,
+        0.4929,
+        0.4929
+       ]
+      },
+      {
+       "node": "body_paint",
+       "part": 2,
+       "shade": [
+        0.0347,
+        0.0347,
+        0.0347
+       ]
       }
      ],
      "tail": [
@@ -50088,6 +50206,24 @@
       {
        "node": "model",
        "part": 0
+      },
+      {
+       "node": "model",
+       "part": 1,
+       "shade": [
+        0.5074,
+        0.5074,
+        0.5074
+       ]
+      },
+      {
+       "node": "model",
+       "part": 2,
+       "shade": [
+        0.0363,
+        0.0363,
+        0.0363
+       ]
       }
      ],
      "tail": [],
@@ -50564,6 +50700,24 @@
       {
        "node": "body_paint",
        "part": 0
+      },
+      {
+       "node": "body_paint",
+       "part": 1,
+       "shade": [
+        0.4924,
+        0.4924,
+        0.4924
+       ]
+      },
+      {
+       "node": "body_paint",
+       "part": 2,
+       "shade": [
+        0.0337,
+        0.0337,
+        0.0337
+       ]
       }
      ],
      "tail": [
@@ -50603,6 +50757,24 @@
       {
        "node": "model",
        "part": 6
+      },
+      {
+       "node": "model",
+       "part": 7,
+       "shade": [
+        0.4924,
+        0.4924,
+        0.4924
+       ]
+      },
+      {
+       "node": "model",
+       "part": 8,
+       "shade": [
+        0.0337,
+        0.0337,
+        0.0337
+       ]
       }
      ],
      "tail": [
@@ -50677,6 +50849,24 @@
       {
        "node": "body_paint",
        "part": 0
+      },
+      {
+       "node": "body_paint",
+       "part": 1,
+       "shade": [
+        0.5166,
+        0.5166,
+        0.5166
+       ]
+      },
+      {
+       "node": "body_paint",
+       "part": 2,
+       "shade": [
+        0.0346,
+        0.0346,
+        0.0346
+       ]
       }
      ],
      "tail": [
@@ -50716,6 +50906,24 @@
       {
        "node": "body_paint",
        "part": 0
+      },
+      {
+       "node": "body_paint",
+       "part": 1,
+       "shade": [
+        0.4924,
+        0.4924,
+        0.4924
+       ]
+      },
+      {
+       "node": "body_paint",
+       "part": 2,
+       "shade": [
+        0.0337,
+        0.0337,
+        0.0337
+       ]
       }
      ],
      "tail": [
@@ -50755,6 +50963,24 @@
       {
        "node": "model",
        "part": 0
+      },
+      {
+       "node": "model",
+       "part": 1,
+       "shade": [
+        0.4873,
+        0.4873,
+        0.4873
+       ]
+      },
+      {
+       "node": "model",
+       "part": 2,
+       "shade": [
+        0.0293,
+        0.0293,
+        0.0293
+       ]
       }
      ],
      "tail": [],
@@ -55480,61 +55706,61 @@
   "rival-priya-far.fcm": "66b43e25d26e72fb2f534d97e81fa05c129847c0a8d7b0fc0f29152f0e092148",
   "rival-moss.fcm": "1faa4fbf22c190941e6d18d77bc481ba0b63f8fa4d976969cfb0c0f48ab7448c",
   "rival-moss-driver.fcm": "deab8971c35fbf4d193bfcc456436b10beacf472165da2cc8ec6d6c464938301",
-  "rival-juno.fcm": "44d69bd719a7e5486faac6b7b197c18d95270062e3a4631d0b25859fe9abce2a",
+  "rival-juno.fcm": "2f918df7369ef9f422aaea265f6ed5e0999887764e4c3747a9daae3aa89d89b5",
   "rival-juno-driver.fcm": "8d42b6497180f14962d122e136353858b79969820f135afc43373b1af7f18c88",
-  "rival-juno-near.fcm": "93efd513460c4aae2ad3f608dab5762c4c788793f0a5a03c0b5fae8c41d891be",
-  "rival-juno-far.fcm": "27e36bf13a4068bec06b2ca97c938933e765405e837b313d97c9fecb54267219",
-  "rival-tobias.fcm": "66f907cef5df470f91f7b23aca274d41fe650b3d25f1b53e878f7f98dde51499",
+  "rival-juno-near.fcm": "1fba5ad6a50aebd6382ea8cecc972e35ed796aff648b9ad447cedf8c2845fc35",
+  "rival-juno-far.fcm": "793d0071ae25c0889ad1ae3486ec34eeaf2c185020fb8985d4d465a1e153de2f",
+  "rival-tobias.fcm": "8fc26665333f5520cd4db5580b325037a40dfce9e70d37cd05544c4be2038336",
   "rival-tobias-driver.fcm": "8b10b5a0ed6ed473eeedfb3d3713b804bbaaee272f5ce3651a587392a5b0442e",
-  "rival-tobias-near.fcm": "3eff796ee773f09c7cb0d3bc76bb1341953893d873ed22933a7bba74a34c806d",
-  "rival-tobias-far.fcm": "0b14eb197844cdd7018afce76ff2ba4ffc0a3d5b31ce5857877381fb5cf929a9",
-  "rival-lark.fcm": "38bd891c949b6ec2af372b9e6a84db4b41e56c063ca8e6706c2033a79ac61c1e",
+  "rival-tobias-near.fcm": "679f5f1ca8af29d209910934fafc07075683eabba0dcd1160a3c834bf7108cc4",
+  "rival-tobias-far.fcm": "dc565c783008a7a261fae1cc8fcd372e8689b53a76ee68181a70d0e2762d25b3",
+  "rival-lark.fcm": "0abc17163a0a29e6f4e3ad4eb8f1ce80b8e9e58e86ab2761dec309206fe529e1",
   "rival-lark-driver.fcm": "8a1ed7e30fcba6973de8a2e8585e92dca75d62f42adc5e87c4886ecad6213265",
-  "rival-lark-near.fcm": "ed3adf7a40425be0c9ac14dd7efa5a5ca3e2c22359a3bc770fab93148aa25aa6",
+  "rival-lark-near.fcm": "f65aa33cbca7e3a2dcf2cb5f6d96b6892d0d6c1b7f81e69925d7b36af881e694",
   "rival-lark-far.fcm": "b7e276b043c2bcf8739a2b33b4cf1ecda24b1fee1c62ae03bb59d61fcc771413",
-  "rival-wes.fcm": "75e0ad80ba9674d522e517ae5faad1b6da81f49001dc7aaaac09a4a126c35d03",
+  "rival-wes.fcm": "29d3aaf5c7383ab5d00cacd1d243606128f9f949b5d219a31dc8e62988100aff",
   "rival-wes-driver.fcm": "3ddb575f43c3a8732b6b6ee38050b2d12f5f6944423b42425d9086df1ef5b859",
-  "rival-wes-near.fcm": "ae5be201257b99c38d575ad8231ec1ba817bb694cb0e2ab5fae1213327e62369",
+  "rival-wes-near.fcm": "c50ce22c62facd9ad03f2573ce8f78c89d9d2a9ee688507ac3d7d2a48d0949eb",
   "rival-wes-far.fcm": "baf1a452159486ffcfa721ecaa4861f5b288a63e4bda99c0e6150f9705486ad2",
-  "parked-bay-crossover.fcm": "167eee38723ff9aa3aefa224c1fab727044fe29cf3b307a9caf945b3cf1c48c2",
-  "parked-utility-suv-far.fcm": "c6a9bf5cc00aedd29b89afc9f1dbc4b3c49742bd86098bdfeb378b352f433892",
-  "parked-bay-fastback.fcm": "784c768e55c65ecfef5ee604256d6afd2714dfe72af11a54fec30aa7eedc50d7",
+  "parked-bay-crossover.fcm": "873ef9698a70f3e886b17161790344f58328d53f7ecbdb45c1a8e64ac40f59a8",
+  "parked-utility-suv-far.fcm": "31489a6ece1bc2661e99f0e3e0ed2015b8cc468bd3cfe407b7316164f439b8f9",
+  "parked-bay-fastback.fcm": "99080f470a2ef97f98d251ec38f8acfb192e0006aa79965bd29926205d125c3d",
   "parked-sedan-far.fcm": "fa09c800a2f2f7d1c1c3a0a2d0593da13bc52306669ddd018d8559707c065b5a",
-  "parked-cargo-van-near.fcm": "fd82469378994ea585e00c5bba2f0db4b1df106d980845fb75ab12a13c0c22c2",
-  "parked-cargo-van.fcm": "71d8ffdaa0f66631520fa005078de41491c110ddf1a0a32a588279fda6bfeeae",
+  "parked-cargo-van-near.fcm": "a47e182d20155231c2467c9a4a6c50e2ae1cb5c984bbdf7270667b64552407d3",
+  "parked-cargo-van.fcm": "134761814ea7f35f0138e06dd4f4b66d0e345b73fb06d54a92b46d63514b8fbe",
   "parked-cargo-van-far.fcm": "9a55bab4c19abddce7c4a629ac02ca20c6c599463acb489534c88cd393f34b0a",
-  "parked-compact-hatch-near.fcm": "7242a4b4b3bac284bfd1cb62eb33e7a4000a42457463ecf7e1819663a292f5a1",
-  "parked-compact-hatch.fcm": "6be8084027432cf807ab22a8753e9c89a004435bc89d708842e0e7349a58cc6b",
-  "parked-compact-hatch-far.fcm": "bef6d7796873dfc002092ddccd342050d498da0b63428376f373bc6e74634a7f",
+  "parked-compact-hatch-near.fcm": "a5f8bd16c94e037b7354f36a29cbac38d13e36b50d827a43486cd18727c6c13f",
+  "parked-compact-hatch.fcm": "46f88bdb2a80ff84da5b1eec804e24a453a1744d98dcf3613aef2f668a3989c2",
+  "parked-compact-hatch-far.fcm": "7f0b0f1539dda1ea833b02f15b9a8ee993b95ccf7d8a6d54c9c3ddd2b559dc1a",
   "parked-longshore-roadster-near.fcm": "071ce512b2d62a1e48dff358f2271406c8214151bbba15f11df2bcdf4e1c3b8d",
   "parked-longshore-roadster.fcm": "4f3be2476801f14b79c601b6db7ad29c467073994d4d68840e70a865e4b104d3",
   "parked-longshore-roadster-far.fcm": "0af3125a5f4645d3211fb098592a4abbf65a2ff21fae48d2e5b612e0bf6776a0",
   "parked-riptide-spider-near.fcm": "6ef1e9efd336ac53bb6379772dcd11080a03b839a27e7bcada07b561789e6e04",
   "parked-riptide-spider.fcm": "8a6c7c8302cd1343e42b48677111cd9bb463d938540cf7f665e5ce1856beeb05",
   "parked-riptide-spider-far.fcm": "5f68984889e5799333dab615bea6d0c54149c4d94805134e5053f9fc971ab681",
-  "parked-sedan-near.fcm": "8c3021ef271a2fa51e2a29768ba3f9d5434f5f27c8deef618d19482ded4c3d5c",
-  "parked-sedan.fcm": "072a764db7f24d68bfc212de08938a56cf88a39d1f0302f2fb33e41d27e4621b",
-  "parked-service-van.fcm": "8ef7e8d0bc3adc43f11d09f0165de52067e4d33f6c55253b41fd91d3efb57f03",
-  "parked-short-pickup-near.fcm": "bfb5e349bd43b4c7e2f6e05335ba337cc1b3365e7eeee543e14957b06e14d3da",
-  "parked-short-pickup.fcm": "7b836168750e263a17d5a0e35db53afd3320ee29bbc8e4c0ee815f75f0f2262c",
+  "parked-sedan-near.fcm": "ac8ebd5162fe940b81ce31dfd2d09c618b4c9f4ffb7f418fe0af05f68d2907dc",
+  "parked-sedan.fcm": "005755ad0564696f8129f4aea64ba2bd574ee99328a56700304b0d7beda1dd55",
+  "parked-service-van.fcm": "ea161857113b82519cfc7edb844d02b8b27b5380f80ca570b6d42e57a0c34a45",
+  "parked-short-pickup-near.fcm": "6cfa3e61d8b9e1b3caa0d8e7dd3046a3627f5b12c3641c3481d6cf09c7932cd7",
+  "parked-short-pickup.fcm": "67768104babb1587ffc2f630899fa4048016559610fb5e33d21bee5ddad93313",
   "parked-short-pickup-far.fcm": "24e377bf058f8416d35f68142f7296ec5396caaefa4bdafeb4a9057b3cf02186",
-  "parked-surf-wagon.fcm": "0610f94356b8041633b8077ef23e66440ce3a8bb3c9f73433a6a0df778246db4",
-  "parked-utility-suv-near.fcm": "cbc4cfe1498aad68e60ff6e1bc954ef963a04faad5880d1f8ad44c2f693a8dae",
-  "parked-utility-suv.fcm": "13b9f27af8060a6fc132cb90574d7b666bf53016c2d44c677122abea782ca349",
-  "traffic-bay-crossover.fcm": "4d6f39a9f14f6cca640298726bffbf864756dcb9c725921a1b92b72e9ab1cd38",
-  "traffic-bay-fastback.fcm": "49385614d30221032f4e93132ff070d599eccec5cbc0c04b2e98ec569913c664",
-  "traffic-cargo-van-near.fcm": "088a67ae7939a0ba813643b0dcdba1c6d1f4c6b34cfb17a08e3aef9a3a8db0e7",
-  "traffic-cargo-van.fcm": "95ad8673f8010a6aa4d41c204a9e7f9e1235d4af157306d4823a62943547c245",
-  "traffic-compact-hatch-near.fcm": "f4c0bd04142f150281e196547dd7fb74d5b7eca8c95280684584b16373d089b0",
-  "traffic-compact-hatch.fcm": "0400e8a496cf297e64e73a140dab534bcec85bcebf384c5d8d0e5ed351f17c42",
-  "traffic-sedan-near.fcm": "600ba92b039fe800c64fce036a6989e4b101c8fb46c09be65e687fc6627b5b55",
-  "traffic-sedan.fcm": "e95560a2b58cb90a43f3e3ce804fec1f25a1be7065ad22da17990bb29b0ce078",
-  "traffic-service-van.fcm": "1f33810b2a0e828f3c27e2e0fb3af106eed7067b28af758b6505b571ff028ade",
-  "traffic-short-pickup-near.fcm": "6640fdb3bc1a93e76032c543cb08dd514e82a8aadb73d560fa5d775dd356d14b",
-  "traffic-short-pickup.fcm": "d2b9bf7fdd6fc679ebd44dae0ec8d19861604c965ef50011160b7f1dc8ffda55",
-  "traffic-surf-wagon.fcm": "22d6e8c94e64c6a2786b45acf830a6a2ceacfc21836c5018274326cede3aba80",
-  "traffic-utility-suv-near.fcm": "5a9cca8f068dc91bb8ca20c9f8cce0b085aca0d2657086a63209a460d5f44cca",
-  "traffic-utility-suv.fcm": "fa064a3be393ca92b7784f3c6bc0b7a8a543256e0d8fc0b922e9645ad21d86d3",
+  "parked-surf-wagon.fcm": "c4a7699b3c7877311acaa3873acb29a12013b4c3306e7f60a5618ac1476d5e39",
+  "parked-utility-suv-near.fcm": "37ef855805074ea4731630ea0a4ce7bdd52a7b446fa02841090e56cfc1754696",
+  "parked-utility-suv.fcm": "888ae0c8de1fb9c835bcda265d06df1607f44a6fd3afbaaf1e6c91f5454aace7",
+  "traffic-bay-crossover.fcm": "82fc9cd7cede704053d1a2f91dfe23acaac12efa3f744ccafe0bf39c454ba905",
+  "traffic-bay-fastback.fcm": "3ddef42701e3a512e686bc6875840d7892c8701dcde41b771595bb1ff5f74c98",
+  "traffic-cargo-van-near.fcm": "a53d193254e221a61584dd93de6209ff29a41e61ffbdb6f2a2dc735f00e8b3d1",
+  "traffic-cargo-van.fcm": "06deaa62353e71c8dca350ed7456372f074c260127537857e462e5ce6730680f",
+  "traffic-compact-hatch-near.fcm": "8cfdb22c67d54b238e961979aa14fe5b553fc397c189d58768ff24bb543c7281",
+  "traffic-compact-hatch.fcm": "02fceb6c0b0ebd7fa7ba202ab53bb44eec0859eb807bffca2e8f80d748cd8624",
+  "traffic-sedan-near.fcm": "54aecad486a402a1424e8acf697b096026ad3932c6892b718763be6f4d3aaa9c",
+  "traffic-sedan.fcm": "be9d4579d3a063eecf1a0f17116ef77a9d5b018c2627eb3694dd834fd27190d8",
+  "traffic-service-van.fcm": "810697020a4f806686b7db2fe08e9c2884536d8d7a218a10d8484f811838609d",
+  "traffic-short-pickup-near.fcm": "a563859bfc34cc4ddbe9cd6d1ad2222e5b0aac3f1481b83879398aa8a9304d6c",
+  "traffic-short-pickup.fcm": "ad58346f8c440048aa5edbd906eab9c2cb5e13b1c9830c798c82c1b41bfddfa4",
+  "traffic-surf-wagon.fcm": "8f29dc65d7c707af5187ed151fbbb2c49f99bcb6886db3c6bff6ef409dcdf44d",
+  "traffic-utility-suv-near.fcm": "598c600cc1f85108eedc49e8ab7d2ab2bcb67423bab0ee8b05ef04e8ec6a8f4d",
+  "traffic-utility-suv.fcm": "3b0194744603202a9c44f4e456df0f681ddf14930e4db8e50f814385169335de",
   "lamp-glow.alpha": "c2dcb3e85b0d74b6911d71052b5907caf50d32d76de15fbf36048d20efdd6df4",
   "figures.fcfig": "3d18c28179603edb98076e7c3d70b1032d3fba5686e85bda2115075a911a176e",
   "animals.fcm": "88047e398fcc7349a966a0d3152b229c3a8934a4c92d8f06df46da0072e1974f",

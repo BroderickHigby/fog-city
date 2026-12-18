@@ -1638,12 +1638,107 @@ function gameModelSites(slice, tiles, replaced) {
 const LIGHT_MATERIAL = /^light_/; // lit by the web game at dusk and night only (the clear afternoon has them off)
 
 /**
- * `gameImages`: the game model's own pictures for a model whose pictures stand in by name
- * (`game-image:<n>`, capture-game-cabs.mjs readGameCab).
+ * The fleet's own vertex colours as the app carries them (readModel's `vertexColours`). The game's
+ * car models colour parts per corner (COLOR_0), and three multiplies that into the material's
+ * colour (GLTFLoader gives a primitive with colours a material with vertexColors; fleetPaint and
+ * parkedFinish clone it, and real-cars.js bake multiplies it into the merged kerb cars too): the
+ * black bumpers, grille and trim on the white `fascia`, the wheels' shading on the `alloy`, and
+ * the dark cladding, sills and arches painted into the body's `paint`. RealityKit draws no vertex
+ * colours, so an untextured material takes them from a small palette picture (`paletteSide`
+ * texels a side, read unfiltered at each corner's texel: every one of the fleet's untextured
+ * triangles is one colour), and the mapped `paint` is cut by each triangle's mean shade into
+ * `shadeSteps` + 1 levels, the white level the paint as it was and each darker one the same paint
+ * over its level's mean colour (`shade`), so the car's own colour still goes on it, darkened. Not
+ * carried: the game's blend across a triangle whose corners differ (one in eight of the paint's).
  */
-async function readModel(path, { keepNodes = false, gameImages = null } = {}) {
+export const VERTEX_COLOURS = Object.freeze({ paletteSide: 8, shadeSteps: 2 });
+const textured = (m) => [m.baseTex, m.mrTex, m.normalTex, m.occlusionTex, m.emissiveTex].some((t) => t != null);
+
+/** A traffic paint spot's own colour where it is a darker level of the paint (once shadeOver has made it its material's colour). */
+const paintShade = (m) => (m?.name === 'paint' && m.base.slice(0, 3).some((v) => v !== 1) ? { shade: m.base.slice(0, 3) } : {});
+
+/** A shaded material's own colour over the colour its user gives it (readModel's `vertexColours`); the `shade` is then dropped. */
+function shadeOver(materials) {
+  for (const m of materials) {
+    if (!m.shade) continue;
+    m.base = m.base.map((v, i) => (i < 3 ? round(v * m.shade[i], 5) : v));
+    delete m.shade;
+  }
+}
+
+/**
+ * `gameImages`: the game model's own pictures for a model whose pictures stand in by name
+ * (`game-image:<n>`, capture-game-cabs.mjs readGameCab). `vertexColours`: carry the model's
+ * vertex colours as VERTEX_COLOURS says; a shaded `paint` material keeps its `shade` for the
+ * caller, who sets its colour and then calls shadeOver.
+ */
+async function readModel(path, { keepNodes = false, gameImages = null, vertexColours = false } = {}) {
   const doc = await (await reader()).read(fileURLToPath(new URL(path, root)));
   const images = [], imageOf = new Map(), materials = [], matOf = new Map();
+  const variants = new Map(), side = VERTEX_COLOURS.paletteSide;
+  let palette = null, paletteImage = -1;
+  /** A copy of material `mat` for vertex colours, made once a kind. */
+  const variant = (mat, kind, make) => {
+    const key = `${mat}:${kind}`;
+    if (!variants.has(key)) { materials.push(make({ ...materials[mat] })); variants.set(key, materials.length - 1); }
+    return variants.get(key);
+  };
+  /** The corners of `part` whose triangles are `tris` (first corners), as a part of its own in `material`. */
+  const subset = (part, tris, material) => {
+    const at = new Map(), out = { material, positions: [], normals: [], uvs: part.uvs ? [] : null, indices: [] };
+    for (const t of tris) for (let j = 0; j < 3; j++) {
+      const v = part.indices[t + j];
+      if (!at.has(v)) {
+        at.set(v, out.positions.length / 3);
+        out.positions.push(...part.positions.slice(v * 3, v * 3 + 3)); out.normals.push(...part.normals.slice(v * 3, v * 3 + 3));
+        if (out.uvs) out.uvs.push(part.uvs[v * 2], part.uvs[v * 2 + 1]);
+      }
+      out.indices.push(at.get(v));
+    }
+    return out;
+  };
+  /** An untextured part's corners over the palette picture, each at its colour's texel (a triangle whose corners differ takes their mean). */
+  const overPalette = (part, col) => {
+    palette ??= palettePicture(side, `${path}'s vertex colours`);
+    if (paletteImage < 0) { images.push({ name: `${path.split('/').pop().replace(/\.glb$/, '')}-vertex-colours`, bytes: null, mime: 'image/png' }); paletteImage = images.length - 1; }
+    const material = variant(part.material, 'palette', (m) => Object.assign(m, { baseTex: paletteImage, filter: 'nearest', wrap: 'clamp', uvSet: 0 }));
+    const at = new Map(), out = { material, positions: [], normals: [], uvs: [], indices: [] };
+    const rgb = (v) => [col[v * 3], col[v * 3 + 1], col[v * 3 + 2]];
+    for (let t = 0; t < part.indices.length; t += 3) {
+      const vs = [part.indices[t], part.indices[t + 1], part.indices[t + 2]];
+      const one = vs.every((v) => rgb(v).every((c, k) => c === rgb(vs[0])[k]));
+      const mean = [0, 1, 2].map((k) => (col[vs[0] * 3 + k] + col[vs[1] * 3 + k] + col[vs[2] * 3 + k]) / 3);
+      for (const v of vs) {
+        const texel = palette.texel(...(one ? rgb(v) : mean)), key = `${v} ${texel}`;
+        if (!at.has(key)) {
+          at.set(key, out.positions.length / 3);
+          out.positions.push(...part.positions.slice(v * 3, v * 3 + 3)); out.normals.push(...part.normals.slice(v * 3, v * 3 + 3));
+          out.uvs.push(round(((texel % side) + 0.5) / side, 6), round(1 - (Math.floor(texel / side) + 0.5) / side, 6));
+        }
+        out.indices.push(at.get(key));
+      }
+    }
+    return [out];
+  };
+  /** A mapped part cut by its triangles' mean shade into levels; each darker level's material gathers its triangles' mean colour. */
+  const byShade = (part, col) => {
+    const steps = VERTEX_COLOURS.shadeSteps, levels = new Map();
+    for (let t = 0; t < part.indices.length; t += 3) {
+      const mean = [0, 1, 2].map((k) => (col[part.indices[t] * 3 + k] + col[part.indices[t + 1] * 3 + k] + col[part.indices[t + 2] * 3 + k]) / 3);
+      const level = Math.min(steps, Math.round(((mean[0] + mean[1] + mean[2]) / 3) * steps));
+      const l = levels.get(level) ?? { tris: [], sum: [0, 0, 0] };
+      l.tris.push(t); for (let k = 0; k < 3; k++) l.sum[k] += mean[k];
+      levels.set(level, l);
+    }
+    return [...levels].sort(([a], [b]) => b - a).map(([level, l]) => {
+      if (level === steps) return subset(part, l.tris, part.material);
+      const material = variant(part.material, `shade ${level}`, (m) => Object.assign(m, { shadeSum: [0, 0, 0], shadeOf: 0 }));
+      const m = materials[material];
+      for (let k = 0; k < 3; k++) m.shadeSum[k] += l.sum[k];
+      m.shadeOf += l.tris.length;
+      return subset(part, l.tris, material);
+    });
+  };
   const picture = (texture) => {
     const n = /^game-image:(\d+)$/.exec(texture.getName())?.[1];
     if (n == null) return { bytes: texture.getImage(), mime: texture.getMimeType() };
@@ -1693,7 +1788,7 @@ async function readModel(path, { keepNodes = false, gameImages = null } = {}) {
     return materials.length - 1;
   }
   function primitiveData(prim, m) {
-    if (prim.getMode() !== 4) return null; // triangles only
+    if (prim.getMode() !== 4) return []; // triangles only
     const mat = material(prim.getMaterial());
     const uvSet = mat >= 0 ? materials[mat].uvSet : 0;
     const read = (name, size) => {
@@ -1718,7 +1813,11 @@ async function readModel(path, { keepNodes = false, gameImages = null } = {}) {
     const U = uv ? Array.from({ length: uv.length }, (_, i) => round(i % 2 ? 1 - uv[i] : uv[i], 6)) : null;
     const det = m ? m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2]) : 1;
     const I = det < 0 ? indices.flatMap((_, i) => (i % 3 === 0 ? [indices[i], indices[i + 2], indices[i + 1]] : [])) : indices;
-    return { material: mat, positions: P, normals: N, uvs: U, indices: I };
+    const part = { material: mat, positions: P, normals: N, uvs: U, indices: I };
+    const col = vertexColours && mat >= 0 ? read('COLOR_0', prim.getAttribute('COLOR_0')?.getElementSize() ?? 3) : null;
+    if (!col) return [part];
+    const rgb = col.length / (pos.length / 3) === 4 ? col.filter((_, i) => i % 4 !== 3) : col;
+    return textured(materials[mat]) ? byShade(part, rgb) : overPalette(part, rgb);
   }
   const merge = (parts) => {
     const byMat = new Map();
@@ -1739,10 +1838,20 @@ async function readModel(path, { keepNodes = false, gameImages = null } = {}) {
     });
   };
   const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0];
+  // (the palette picture once every colour is in it, and each shaded material's mean colour)
+  const done = (nodes) => {
+    if (paletteImage >= 0) images[paletteImage].bytes = palette.png();
+    for (const m of materials) {
+      if (!m.shadeSum) continue;
+      m.shade = m.shadeSum.map((s) => round(s / m.shadeOf, 4));
+      delete m.shadeSum; delete m.shadeOf;
+    }
+    return { images, materials, nodes };
+  };
   if (!keepNodes) {
     const parts = [];
-    scene.traverse((node) => { const mesh = node.getMesh(); if (mesh) for (const prim of mesh.listPrimitives()) parts.push(primitiveData(prim, node.getWorldMatrix())); });
-    return { images, materials, nodes: [{ name: 'model', parts: merge(parts) }] };
+    scene.traverse((node) => { const mesh = node.getMesh(); if (mesh) for (const prim of mesh.listPrimitives()) parts.push(...primitiveData(prim, node.getWorldMatrix())); });
+    return done([{ name: 'model', parts: merge(parts) }]);
   }
   // keep the node tree (local matrices), for parts the app moves (wheels, steering wheel)
   const nodes = [], index = new Map();
@@ -1751,10 +1860,10 @@ async function readModel(path, { keepNodes = false, gameImages = null } = {}) {
     index.set(node, nodes.length);
     const parts = [];
     const mesh = node.getMesh();
-    if (mesh) for (const prim of mesh.listPrimitives()) parts.push(primitiveData(prim, null));
+    if (mesh) for (const prim of mesh.listPrimitives()) parts.push(...primitiveData(prim, null));
     nodes.push({ name: node.getName(), parent: parent ? index.get(parent) : -1, matrix: node.getMatrix().map((v) => round(v, 7)), extras: Object.keys(node.getExtras()).length ? node.getExtras() : null, parts: merge(parts) });
   });
-  return { images, materials, nodes };
+  return done(nodes);
 }
 
 /**
@@ -3012,7 +3121,7 @@ export async function exportScene(id = 'embarcadero') {
   };
   const rivalModel = async (source, file, entry) => {
     const cab = gameCab(entry);
-    const model = await readModel(source, { keepNodes: true, gameImages: cab?.images });
+    const model = await readModel(source, { keepNodes: true, gameImages: cab?.images, vertexColours: true });
     const paint = cab?.car === 'riptide-spider' ? DAX_PAINT : entry.paint;
     for (const m of model.materials) {
       if (m.name === 'paint' && cab) {
@@ -3028,6 +3137,8 @@ export async function exportScene(id = 'embarcadero') {
         Object.assign(m, { base: [round(c.r, 5), round(c.g, 5), round(c.b, 5), RIVAL_VIEW.darkGlass.opacity], baseTex: null, alpha: 'blend' });
       }
     }
+    // (the paint's darker levels: the driver's colour over the model's own vertex colours)
+    shadeOver(model.materials);
     // (the fleet numbers off the paint they were cut from, along their own normals)
     for (const node of model.nodes) {
       if (node.name !== RIVAL_VIEW.numbers.node) continue;
@@ -3080,7 +3191,7 @@ export async function exportScene(id = 'embarcadero') {
   /** A whole car of the fleet in the parked finish, written once a source: its file and the parts that take a car's paint. */
   async function wholeCar(source) {
     if (made.has(source)) return made.get(source);
-    const model = await readModel(source);
+    const model = await readModel(source, { vertexColours: true });
     for (const m of model.materials) {
       const map = m.mrTex != null ? new Texture() : null;
       const from = new MeshPhysicalMaterial({ roughness: m.roughness, metalness: m.metallic, roughnessMap: map, metalnessMap: map, clearcoat: m.clearcoat, clearcoatRoughness: m.clearcoatRoughness,
@@ -3095,6 +3206,8 @@ export async function exportScene(id = 'embarcadero') {
         alpha: finish.transparent ? 'blend' : m.alpha,
       });
     }
+    // (the paint's darker levels under the car's tint: ParkedPaint tints a paint part over its own colour)
+    shadeOver(model.materials);
     const file = PARKED_MODELS.file(source), parts = model.nodes[0].parts;
     files.set(file, writeFCMesh({ ...model, meta: { kind: 'parked', source } }));
     const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
@@ -3105,6 +3218,8 @@ export async function exportScene(id = 'embarcadero') {
       file, source, node: model.nodes[0].name, triangles: parts.reduce((t, q) => t + q.indices.length / 3, 0),
       // (the parts that take a car's tint: the node's parts whose material is the fleet's `paint`)
       paint: parts.map((q, i) => (model.materials[q.material]?.name === 'paint' ? i : -1)).filter((i) => i >= 0),
+      // (each paint part's own colour where it is a darker level, for the traffic's far tier)
+      shades: parts.map((q) => paintShade(model.materials[q.material])),
       // (the stop lamps' lenses, which the moving traffic lights: traffic-view.js buildCar's test of the material's name)
       tail: parts.map((q, i) => (model.materials[q.material]?.name?.startsWith(TRAFFIC_LAMPS.material) ? i : -1)).filter((i) => i >= 0),
     });
@@ -3114,7 +3229,7 @@ export async function exportScene(id = 'embarcadero') {
     const models = {};
     for (const id of [...new Set(fleet.cars.map((c) => c.model))].sort()) {
       const sources = PARKED_MODELS.sources(id), entry = {};
-      for (const tier of ['near', 'mid', 'far']) { if (!sources[tier]) continue; const { node, tail, box, ...whole } = await wholeCar(sources[tier]); entry[tier] = whole; }
+      for (const tier of ['near', 'mid', 'far']) { if (!sources[tier]) continue; const { node, tail, box, shades, ...whole } = await wholeCar(sources[tier]); entry[tier] = whole; }
       models[id] = entry;
     }
     parked = { cars: fleet.cars.length, view: fleet.view, models };
@@ -3129,7 +3244,7 @@ export async function exportScene(id = 'embarcadero') {
   // model, and gives its lamps one plain finish.
   const kerbView = { models: {} };
   for (const [type, id] of Object.entries(KERB_WHOLE.models).sort(([a], [b]) => (a < b ? -1 : 1))) {
-    const { node, tail, box, ...whole } = await wholeCar(PARKED_MODELS.sources(id).mid);
+    const { node, tail, box, shades, ...whole } = await wholeCar(PARKED_MODELS.sources(id).mid);
     if (!whole.paint.length || !(box.length > 0)) throw Error(`the kerb cars' ${type} (${id}) has no paint or no length`);
     kerbView.models[type] = { ...whole, ...box };
   }
@@ -3147,17 +3262,19 @@ export async function exportScene(id = 'embarcadero') {
   if (moving) {
     const models = {};
     const keptTier = async (source, file) => {
-      const model = await readModel(source, { keepNodes: true });
+      const model = await readModel(source, { keepNodes: true, vertexColours: true });
       for (const m of model.materials) {
         if (m.name !== 'paint') continue;
         const map = m.mrTex != null ? new Texture() : null;
         const finish = fleetPaint(new MeshPhysicalMaterial({ roughness: m.roughness, metalness: m.metallic, roughnessMap: map, metalnessMap: map, clearcoat: m.clearcoat, clearcoatRoughness: m.clearcoatRoughness }));
         Object.assign(m, { base: [1, 1, 1, 1], roughness: round(finish.roughness, 4), metallic: round(finish.metalness, 4), clearcoatRoughness: round(finish.clearcoatRoughness, 4) });
       }
+      shadeOver(model.materials);
       files.set(file, writeFCMesh({ ...model, meta: { kind: 'traffic', source } }));
-      const partsOf = (nodes, is) => nodes.flatMap((n) => n.parts.map((q, part) => (is(model.materials[q.material]?.name ?? '') ? { node: n.name, part } : null)).filter(Boolean));
+      const partsOf = (nodes, is) => nodes.flatMap((n) => n.parts.map((q, part) => (is(model.materials[q.material]?.name ?? '') ? { node: n.name, part, ...paintShade(model.materials[q.material]) } : null)).filter(Boolean));
       const tier = {
         file, source, triangles: model.nodes.reduce((sum, n) => sum + n.parts.reduce((t, q) => t + q.indices.length / 3, 0), 0),
+        // (a darker level of the paint names its own colour, the game's vertex colours, which the car's goes over)
         paint: partsOf(model.nodes, (name) => name === 'paint'),
         tail: partsOf(model.nodes, (name) => name.startsWith(TRAFFIC_LAMPS.material)),
         wheels: model.nodes.filter((n) => /^wheel_[FR][LR]$/.test(n.name)).map((n) => ({ node: n.name, radius: round(n.matrix[13], 4), steer: /^wheel_F/.test(n.name) })),
@@ -3172,7 +3289,7 @@ export async function exportScene(id = 'embarcadero') {
       models[id] = {
         ...(sources.near ? { near: await keptTier(sources.near, `traffic-${id}-near.fcm`) } : {}),
         mid: await keptTier(sources.mid, `traffic-${id}.fcm`),
-        far: { file: far.file, source: far.source, triangles: far.triangles, paint: far.paint.map((part) => ({ node: far.node, part })),
+        far: { file: far.file, source: far.source, triangles: far.triangles, paint: far.paint.map((part) => ({ node: far.node, part, ...far.shades[part] })),
           tail: far.tail.map((part) => ({ node: far.node, part })), wheels: [] },
       };
       // (the close-up model's wheels where the middle model's are: a tier swap moves no wheel)

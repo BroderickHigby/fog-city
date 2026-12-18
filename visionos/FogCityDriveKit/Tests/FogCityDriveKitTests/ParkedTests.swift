@@ -333,7 +333,10 @@ final class ParkedTests: XCTestCase {
                     guard part >= 0, part < node.parts.count else { continue }
                     let material = file.header.materials[node.parts[part].material]
                     XCTAssertEqual(material.name, "paint", tier.file)
-                    XCTAssertEqual(Array(material.base.prefix(3)), [1, 1, 1], "\(tier.file): the parked finish leaves the paint white for the car's colour")
+                    // (white for the car's colour, or one of the paint's darker levels: the game's grey vertex colours on it)
+                    let base = Array(material.base.prefix(3))
+                    XCTAssertTrue(base == [1, 1, 1] || (base[0] < 0.9 && base[0] == base[1] && base[1] == base[2]),
+                                  "\(tier.file): the parked finish leaves the paint white for the car's colour, or its own shade: \(base)")
                 }
             }
         }

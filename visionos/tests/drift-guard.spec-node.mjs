@@ -1222,7 +1222,7 @@ test('the nearest kerb cars are still chosen, fitted, placed and painted whole a
   // -- the exporter: a body's model is its family's file in the parked finish, with the model's own size
   for (const line of [
     'for (const [type, id] of Object.entries(KERB_WHOLE.models).sort(([a], [b]) => (a < b ? -1 : 1))) {',
-    'const { node, tail, box, ...whole } = await wholeCar(PARKED_MODELS.sources(id).mid);',
+    'const { node, tail, box, shades, ...whole } = await wholeCar(PARKED_MODELS.sources(id).mid);',
     'box: { length: round(high[2] - low[2], 4), width: round(high[0] - low[0], 4), low: round(low[1], 4) },',
   ]) assert.ok(tool.includes(line), line);
 });
@@ -4768,4 +4768,23 @@ test("the soft flare round a moving car's lit lamps is still glow.js's, placed b
   assert.ok(read('visionos/FogCityVision/Sources/DriveSession.swift').includes('let brake = car.led ? lamps.stopNow : lamps.stop'), "the rivals' flares by the brake an LED bank or a filament shows");
   assert.ok(kit.includes('return stopShare * t * (1 - brake) + brake'), "LampGlow.stopLevel: fleet.js's stop level");
   assert.ok(kit.includes('let a = level * t * t * (3 - 2 * t) * weather.glow * (1 - fogShare * fog)'), "LampGlow.alpha: glow.js's light");
+});
+
+test('the fleet\'s vertex colours are still multiplied into its cars as export-scene.mjs carries them (VERTEX_COLOURS)', () => {
+  // (three's loader turns vertex colours on for a primitive that has them; the game's finishes clone
+  // the material, so they stay on; the kerb cars drawn whole multiply them into their merged colours)
+  const loader = readFileSync(new URL(import.meta.resolve('three/examples/jsm/loaders/GLTFLoader.js')), 'utf8');
+  assert.ok(loader.includes('const useVertexColors = geometry.attributes.color !== undefined;') && loader.includes('if ( useVertexColors ) cachedMaterial.vertexColors = true;'), 'GLTFLoader: vertexColors where COLOR_0 is');
+  assert.ok(read('waterfront/taxi-lighting/fleet-materials.js').includes('  const paint = source.clone();'), 'fleetPaint: a clone of the model\'s paint');
+  const parked = read('waterfront/parked-detail.mjs');
+  assert.ok(parked.includes("if (source.name === 'paint') {\n    const paint = fleetPaint(source);\n    paint.color.setScalar(1);"), 'parkedFinish: the paint white under the car\'s colour');
+  const real = read('waterfront/street-life/real-cars.js');
+  for (const line of [
+    'if (tint) out.col.push(colour.r * tint.getX(k), colour.g * tint.getY(k), colour.b * tint.getZ(k));',
+    "if (name === 'paint') { paintSrc ??= mat; bake(o, toCar, white, sets.paint); return; }",
+    'paint.vertexColors = true;',
+  ]) assert.ok(real.includes(line), `real-cars.js: ${line}`);
+  // (the app: the traffic's car colour over a darker level's own; the parked and kerb cars' over the part's colour in the file)
+  assert.ok(read('visionos/FogCityVision/Sources/TrafficCars.swift').includes('let c = ParkedPaint.tint(colour, over: spot.shade?.map { Float($0) } ?? [1, 1, 1])'), 'TrafficCars.paint');
+  assert.ok(read('visionos/FogCityVision/Sources/ParkedCars.swift').includes('paint.append((part: part, base: known ? Array(file.header.materials[material].base.prefix(3)) : [1, 1, 1]))'), 'WholeCarModel: each paint part\'s own colour');
 });

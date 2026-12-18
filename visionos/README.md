@@ -413,7 +413,8 @@ Only rendering, head tracking, comfort and native input live in Swift.
   `vehicleFamilyTiers` does), its middle model up to 90 m and its far model beyond, switching
   3 and 6 m past those edges. The scene has each of the 11 families in the finish the game
   gives parked cars (`parkedFinish`), and the app paints each car's paint parts in its own
-  colour: at most 162,190 triangles at once at the kerbs along the assisted drive (146,706 with
+  colour, over the model's own vertex colours as the traffic's (below: the black trim, the
+  wheels' shading, the dark cladding of five families): at most 162,190 triangles at once at the kerbs along the assisted drive (146,706 with
   the middle model close up, `-nearCars NO`), and 209,323 when the whole landing lot is in
   sight at metre 520 (unmeasured on a headset). The game lays a soft shade under each car within 65 m; here the
   cars cast the sun's shadow instead. Along the Embarcadero itself the kerbs take no parking:
@@ -527,6 +528,20 @@ Only rendering, head tracking, comfort and native input live in Swift.
   middle model's are), for the five families that have one, the others keeping the middle
   model there as the game's `vehicleFamilyTiers` does; and past 90 m the far model the parked
   cars draw (under 900 triangles; the two vans without one keep the middle model).
+  The fleet's models also colour parts by their corners (glTF vertex colours, which three
+  multiplies into the material's colour), and since Dec 18 so does the app (`export-scene.mjs`
+  `VERTEX_COLOURS`, for the traffic, parked, kerb and race cars alike): the black bumpers,
+  grille and trim on the white `fascia`, the wheels' shading on the `alloy`, and on five
+  families (the compact hatch, utility SUV, surf wagon and both Bay cars) the dark cladding,
+  sills and arches painted into the body. Before that the app drew every car's fascia white,
+  its wheels one grey and that cladding in the body's colour. RealityKit draws no vertex
+  colours: the fascia and alloy, which have no pictures and one colour to a triangle, read
+  theirs from an 8 x 8 palette picture, unfiltered, each corner at its colour's texel; the
+  mapped paint is cut by each triangle's mean shade into three levels, the white one under the
+  car's colour as before and two darker ones (about 0.5 and 0.03) each over its triangles' mean
+  colour, the car's colour going on top (the scene names each darker level's colour beside its
+  paint part, `shade`). The triangles are the same; those five families' files have two more
+  parts.
   `TrafficCars` makes a car's model the first time it comes into sight at that tier. At most
   95,024 triangles of traffic are in sight at once on the assisted drive (53,536 with the
   middle model close up: `-nearCars NO`).
@@ -1956,6 +1971,17 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     pictures scene.json records. The drift guard pins the shader's lines (built from the tool's
     numbers), surface.js installing it on the three road materials, the junction patches' material,
     the grain's lines and the exporter's two calls.
+  - the fleet's vertex colours (`vertex-colours.spec-node.mjs`, 3 tests): three's loader turns
+    vertex colours on for the fleet's fascia, alloy and paint, and the game's paint finishes keep
+    them; in every car file of the scene (traffic, parked, kerb, race) the fascia and alloy are one
+    material each over the palette picture, every triangle at one texel, and each colour on as
+    many triangles as the game's model has; the paint's levels hold as many triangles as the
+    model's triangles of that shade, each darker level in its triangles' mean colour (times the
+    rival's paint on a race car), and the traffic's paint spots name the colour their material
+    has. The drift guard pins GLTFLoader's vertexColors line, fleetPaint's clone, parkedFinish's
+    white paint, real-cars.js multiplying the colours into the kerb cars it draws whole, and the
+    app's tint over a part's own colour; Swift `TrafficTests` and `ParkedTests` check the darker
+    levels' colours.
   - the soft flare round the traffic's lit lamps (`lamp-glow.spec-node.mjs`, 5 tests): the game's
     refineFamily finds two stop lamps behind and two headlamps in front on every family, mirrored,
     at a lamp's height and facing out of the car, and scene.json has those anchors; the picture
@@ -2447,6 +2473,13 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   stretch takes 9.1 to 9.2 ms with the animals and 8.6 to 9.0 ms without them. The artifact upload at the
   end failed on GitHub's side (ENOTFOUND). macos-15-intel and the Apple silicon jobs were
   cancelled without a runner.
+- Commit 7116088 (the flare round the traffic's lamps, and Node's 6 GB on the Macs), 13:45 to
+  about 14:55 UTC on Dec 18: the Node job and the scenery passed; the scene's export now gets
+  through on both Intel Macs, and both passed every kit test (the flare's LampGlow test among
+  them); on macOS 26 the timing without a JIT, the posing cost, the type-check of the kit and the
+  app against visionOS and the icon passed too. The macOS 15 Mac was cancelled in its timing step
+  by the next push (dbef63e, the race cabs' flares). The Apple silicon jobs were cancelled
+  without a runner.
 - Commit 1f05d09 (the road's saw-cut patches), 12:59 to 13:22 UTC on Dec 18: the Node job and
   the scenery passed. On both Intel Macs the scene's export ran out of Node's heap (2 GB there by
   default; the patches' 812k triangles took it over), so the kit tests were skipped and the
@@ -3245,6 +3278,13 @@ The cloud cannot measure or judge these:
     light at most) or reads as a speck, whether a flare's rise and fall in 1/128 steps of light
     shows as steps, and what the flares cost (up to four quads a car in sight; `-lampGlow NO` to
     compare).
+57. **The cars' black trim and dark cladding** (the fleet's vertex colours, Dec 18): say whether
+    the cars' bumpers, grilles and trim read black and the wheels shaded as on the Mac, with no
+    speckle or wrong colour at a triangle's edge (the palette picture is read unfiltered at each
+    corner's texel), and whether the dark cladding on the hatchbacks, SUVs, wagons and Bay cars
+    meets the body's colour cleanly: the game blends across the triangles where the two meet,
+    the app draws them at one middle shade. Also what the two extra parts on those five families
+    cost with a lot full of parked cars in sight.
 
 ## Street scenery from the running game
 
@@ -3430,6 +3470,9 @@ every frame. The rival cars have
 no head or brake lights (the game lights none on its tiered rival cars either; only
 Moss's taxi and Dax's Riptide Spider, which the game draws as cabs, have lamps there), and a rival changes model at
 32 m and 120 m with no hysteresis, as the game's race does (the fleet's own tiers hold 3 to 6 m).
+The fleet's vertex colours on the mapped paint are drawn at three levels of shade, so where the
+dark cladding meets the body the game's blend across a triangle (one in eight of the paint's
+triangles) is one middle shade here.
 The race's seated drivers keep their hands where the wheel is straight, as the game's do: only
 `main.js` poses the player's own cab's occupants with the steering (`occupants.update(dt,
 { steer })`); `field-game.js` and `race/index.js` seat a rival's driver and never pose them again
