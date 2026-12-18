@@ -166,10 +166,11 @@ try {
     const before = got.samples.map(([ms, ...rest]) => [ms - origin, ...rest]).filter(([ms]) => ms >= 0 && ms <= frame);
     // The line is judged by the model's own value (the fill follows it between frames, also while the
     // page is busy); the fill on screen is checked against the model, and must never go back.
-    let worst = 0, worstAt = 0, wentBack = 0, top = 0, stop = 0, movedAt = before[0]?.[0] ?? 0, apart = 0;
+    let worst = 0, worstAt = 0, wentBack = 0, top = 0, stop = 0, movedAt = before[0]?.[0] ?? 0, movedFrom = before[0]?.[1] ?? 0, apart = 0;
     for (const [ms, seen, shown, , then] of before) {
       if (seen < top - 0.003) wentBack++;
-      if (seen > top + 0.0005) movedAt = ms;
+      // (a stop: the fill not 0.05 points on from where it last moved; a slow, steady fill moves less than that in one frame)
+      if (seen > movedFrom + 0.0005) { movedAt = ms; movedFrom = seen; }
       stop = Math.max(stop, ms - movedAt);
       top = Math.max(top, seen);
       const model = then ?? shown;
