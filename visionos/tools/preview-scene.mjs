@@ -10,6 +10,7 @@
 //     [--no-road-air]            (the road's colour with mips of its own making: no far asphalt darkening)
 //     [--no-far-land]            (no land round the bay and no water past the city)
 //     [--no-far-city]            (no far city past the course's tiles)
+//     [--no-near-trees]          (the street trees as the pack's far cards only, none in the game's near and close-up models)
 //   node visionos/tools/preview-scene.mjs [out.png] --race [--rivals=<0..7>] [--t=<seconds into the race>] [--look=..] [--chase]
 //     [--watch=<rival id>]   (a camera standing beside that rival's car, to see its driver)
 //     [--behind]             (with --watch: the camera behind that car instead, to see its lamps)
@@ -21,6 +22,7 @@ import { extname, join, normalize } from 'node:path';
 import { createBridge, MODES } from '../core/bridge.mjs';
 import { POSE_FIELDS, FRAME_FIELDS } from '../core/drive-core.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
+import { pickNearTrees, nearTreeRule } from './near-trees.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const args = process.argv.slice(2);
@@ -51,6 +53,22 @@ if (args.includes('--race')) {
   for (let i = 0; i < 60 * 400 && frame[21] < target; i++) frame = bridge.tick(MODES.assist, 14, 0, 0, 0);
 }
 const pose = Object.fromEntries(bridge.pose(1, 1 / 60).map((v, i) => [POSE_FIELDS[i], v]));
+// the street trees the game draws in its near and close-up models from the eye (foliage.ts's pick, as
+// near-trees.mjs and the app's NearTreePicker make it: from a standing start, nothing picked before)
+let nearTrees = null;
+{
+  const file = join(root, 'visionos/FogCityVision/Resources/Scenery/embarcadero/scenery.json');
+  const record = !args.includes('--no-near-trees') && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).nearTrees : null;
+  if (record && existsSync(join(root, 'visionos/FogCityVision/Resources/Scenery/embarcadero', record.file))) {
+    const at = args.find((a) => a.startsWith('--eye='))?.slice(6).split(',').map(Number) ?? [pose.x, 0, pose.z];
+    const trees = record.trees.map((r) => ({ id: r[0], x: r[2], z: r[4], hero: !!record.variants[r[1]]?.hero }));
+    const picks = pickNearTrees(trees, at[0], at[2], new Map(), { ...nearTreeRule(), ...record.rule });
+    const rows = record.trees.filter((r) => picks.has(r[0]) && record.variants[r[1]]);
+    nearTrees = { file: record.file, looks: record.looks, variants: record.variants,
+      picked: rows.map((r) => ({ id: r[0], variant: r[1], level: picks.get(r[0]), n: r.slice(2) })) };
+    console.log('near trees: ' + rows.length + ' picked (' + rows.filter((r) => picks.get(r[0]) === 2).length + ' close up) at ' + at[0].toFixed(1) + ', ' + at[2].toFixed(1));
+  }
+}
 // the F line's streetcars where the core has them now (--tram=<0|1>: a camera beside that car's right side)
 const trams = JSON.parse(bridge.streetcars());
 const tramPacked = bridge.streetcarPoses();
@@ -62,6 +80,7 @@ const page = `<!doctype html><html><body style="margin:0;background:#000">
 <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
 <script type="module">
 import * as T from 'three';
+const nearTrees = ${JSON.stringify(nearTrees)};
 const streetcars = ${JSON.stringify(streetcars)}, trams = ${JSON.stringify(trams)}, tram = ${JSON.stringify(tram)};
 const pose = ${JSON.stringify(pose)}, look = ${opt('look', 0)} * Math.PI / 180, chase = ${chase}, rivals = ${JSON.stringify(rivals)}, cells = ${JSON.stringify(cells)}, arrows = ${JSON.stringify(arrows)}, watch = ${JSON.stringify(watch)};
 const dir = '/visionos/FogCityVision/Resources/Scene/embarcadero/';
@@ -84,7 +103,7 @@ const az = scene.atmosphere.sun.azimuth * Math.PI / 180, el = scene.atmosphere.s
 sun.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).multiplyScalar(1000);
 world.add(sun, new T.HemisphereLight(scene.atmosphere.hemi.sky, scene.atmosphere.hemi.ground, scene.atmosphere.hemi.intensity * 0.5));
 const drawM = ${opt('draw', 0)}, cullAt = ${JSON.stringify(args.find((a) => a.startsWith('--eye='))?.slice(6).split(',').map(Number) ?? null)};
-async function loadFCM(name) {
+async function loadFCM(name, add = true) {
   const buf = await (await fetch(dir + name)).arrayBuffer();
   const dv = new DataView(buf), len = dv.getUint32(4, true);
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, len))), body = 8 + len;
@@ -150,8 +169,8 @@ async function loadFCM(name) {
     }
     return g;
   });
-  head.nodes.forEach((n, i) => (n.parent >= 0 ? objects[n.parent] : world).add(objects[i]));
-  objects.materials = mats;
+  if (add) head.nodes.forEach((n, i) => (n.parent >= 0 ? objects[n.parent] : world).add(objects[i]));
+  objects.materials = mats; objects.head = head; objects.buf = buf; objects.body = body;
   return objects;
 }
 await loadFCM(scene.city.file);
@@ -160,7 +179,58 @@ if (scene.sideCurbs && (await fetch(dir + scene.sideCurbs.file, { method: 'HEAD'
 // (the asphalt's saw-cut patches along the course and the park ride, every square of them)
 if (scene.roadPatches && (await fetch(dir + scene.roadPatches.file, { method: 'HEAD' })).ok) await loadFCM(scene.roadPatches.file);
 const sceneryDir = '/visionos/FogCityVision/Resources/Scenery/embarcadero/';
-if ((await fetch(sceneryDir + 'scenery.json')).ok) await loadFCM('../../Scenery/embarcadero/scenery.fcm');
+const sceneryNodes = (await fetch(sceneryDir + 'scenery.json')).ok ? await loadFCM('../../Scenery/embarcadero/scenery.fcm') : null;
+// (the near and close-up trees as the app's NearTreesView draws them: each picked tree's level of its
+// variant where the game stands it, each triangle in the material of its look's colour nearest the
+// triangle's colour times the tree's tint, NearTreeMesh; and their far cards left out of the trees nodes
+// as TreeRows.indices leaves them, triangles of no size)
+if (nearTrees && sceneryNodes) {
+  const drawn = new Set(nearTrees.picked.map((t) => t.id));
+  let hidden = 0;
+  sceneryNodes.head.nodes.forEach((n, i) => {
+    if (!/^scenery:.*:trees$/.test(n.name) || !sceneryNodes[i].children.length) return;
+    for (const held of n.extras?.props ?? []) {
+      if (!drawn.has(held.id)) continue;
+      hidden++;
+      for (const [part, first, count] of held.ranges) {
+        const index = sceneryNodes[i].children[part].geometry.index;
+        for (let t = first; t + 2 < first + count; t += 3) { index.array[t + 1] = index.array[t]; index.array[t + 2] = index.array[t]; }
+        index.needsUpdate = true;
+      }
+    }
+  });
+  const levels = await loadFCM('../../Scenery/embarcadero/' + nearTrees.file, false);
+  const { head, buf, body } = levels, mats = levels.materials;
+  let triangles = 0;
+  for (const tree of nearTrees.picked) {
+    const level = nearTrees.variants[tree.variant][tree.level === 2 ? 'hero' : 'near'];
+    const node = head.nodes[level.node], [x, y, z, yaw, lx, ly, lz, bx, by, bz, tr, tg, tb] = tree.n;
+    node.parts.forEach((p, k) => {
+      const look = nearTrees.looks[level.looks[k]], palette = look.colours;
+      const corners = new Float32Array(buf, body + p.colors, p.vertexCount * 3), indices = new Uint32Array(buf, body + p.indices, p.indexCount);
+      const bucket = new Map();
+      for (let t = 0; t < p.indexCount; t += 3) {
+        const c = indices[t] * 3, r = corners[c] * tr, g = corners[c + 1] * tg, b = corners[c + 2] * tb;
+        let best = 0, least = Infinity;
+        palette.forEach((e, j) => { const d = (e[0] - r) ** 2 + (e[1] - g) ** 2 + (e[2] - b) ** 2; if (d < least) { least = d; best = j; } });
+        const m = look.materials[best];
+        if (!bucket.has(m)) bucket.set(m, []);
+        bucket.get(m).push(indices[t], indices[t + 1], indices[t + 2]);
+      }
+      const source = levels[level.node].children[k].geometry, geo = new T.BufferGeometry();
+      for (const a of ['position', 'normal', 'uv']) if (source.attributes[a]) geo.setAttribute(a, source.attributes[a]);
+      const order = [...bucket.keys()].sort((a, b) => a - b), all = [];
+      order.forEach((m, j) => { geo.addGroup(all.length, bucket.get(m).length, j); all.push(...bucket.get(m)); });
+      geo.setIndex(all); triangles += all.length / 3;
+      const mesh = new T.Mesh(geo, order.map((m) => mats[m]));
+      // (bark and leaves stand on one foot and turn alike; the bark has its own scale: NearTreesRecord.Tree.matrix)
+      const [sx, sy, sz] = k === 0 && node.parts.length === 2 ? [bx, by, bz] : [lx, ly, lz], c = Math.cos(yaw), s = Math.sin(yaw);
+      mesh.matrixAutoUpdate = false; mesh.matrix.fromArray([c * sx, 0, -s * sx, 0, 0, sy, 0, 0, s * sz, 0, c * sz, 0, x, y, z, 1]);
+      world.add(mesh);
+    });
+  }
+  console.log('near trees drawn: ' + nearTrees.picked.length + ' trees, ' + triangles + ' triangles; ' + hidden + ' far cards left out of the trees nodes');
+}
 const landmarkGroups = {};
 for (const l of scene.landmarks) { const [o] = await loadFCM(l.file); const g = new T.Group(); g.matrixAutoUpdate = false; g.matrix.fromArray(l.matrix); world.add(g); g.add(o); landmarkGroups[l.id] = g; }
 const cabRoots = await loadFCM(scene.cab.file);

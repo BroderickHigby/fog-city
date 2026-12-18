@@ -177,6 +177,13 @@ final class AppModel {
     /// `farTreeChunks`); -farTrees NO leaves the chunks that hold only those out, to weigh them
     /// against the headset's frame time.
     let farTrees = UserDefaults.standard.object(forKey: "farTrees") == nil || UserDefaults.standard.bool(forKey: "farTrees")
+    /// The street trees near the eye are drawn as the game's foliage layer draws them (scenery.json
+    /// `nearTrees`, near-trees.fcm): its near model within 110 m, its full model for the nearest 16
+    /// within 40 m, in place of the far cards. -nearTrees NO leaves every tree its far cards, to weigh
+    /// the near ones against the headset's frame time; -heroTrees NO draws the nearest at the near
+    /// level too (their full models are 4,000 to 17,000 triangles each).
+    let nearTrees = UserDefaults.standard.object(forKey: "nearTrees") == nil || UserDefaults.standard.bool(forKey: "nearTrees")
+    let heroTrees = UserDefaults.standard.object(forKey: "heroTrees") == nil || UserDefaults.standard.bool(forKey: "heroTrees")
     /// The asphalt's saw-cut patches near the cab, as the game's road shader darkens them in (scene.json
     /// `roadPatches`); -roadPatches NO leaves them out, to compare the road without them.
     let roadPatches = UserDefaults.standard.object(forKey: "roadPatches") == nil || UserDefaults.standard.bool(forKey: "roadPatches")

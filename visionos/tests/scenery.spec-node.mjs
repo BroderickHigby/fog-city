@@ -352,11 +352,12 @@ const packFile = new URL(manifest.file, dir);
 /**
  * The chunk square a node of the pack is in, and what of that chunk it holds, if not the chunk
  * itself: its `props` (and furnishings), its `kerb` cars, or those of them the race keeps off its
- * street (`kerb-course`; kerb-cars.spec-node.mjs has the cars).
+ * street (`kerb-course`; kerb-cars.spec-node.mjs has the cars), or the street `trees` the cab can
+ * come near, tree by tree (near-trees.spec-node.mjs has them).
  */
 const square = (name) => {
-  const m = /^scenery:(-?\d+)_(-?\d+)(?::(props|kerb|kerb-course))?$/.exec(name);
-  assert.ok(m, `${name}: a chunk, or the props or the kerb cars of one`);
+  const m = /^scenery:(-?\d+)_(-?\d+)(?::(props|kerb|kerb-course|trees))?$/.exec(name);
+  assert.ok(m, `${name}: a chunk, or the props, the kerb cars or the street trees of one`);
   return { i: Number(m[1]), j: Number(m[2]), props: m[3] === 'props', held: m[3] ?? null };
 };
 
@@ -366,7 +367,8 @@ test('the captured pack holds the street scenery along the route and nothing tha
   // the chunks, and under those with props the parts that hold them
   const chunks = h.nodes.filter((n) => n.parent === -1);
   assert.equal(chunks.length, manifest.chunks);
-  assert.equal(h.nodes.length - chunks.length, manifest.props.nodes + manifest.kerbCars.nodes);
+  assert.equal(h.nodes.length - chunks.length, manifest.props.nodes + manifest.kerbCars.nodes + manifest.nearTrees.nodes);
+  assert.equal(h.nodes.filter((n) => square(n.name).held === 'trees').length, manifest.nearTrees.nodes);
   assert.equal(h.nodes.filter((n) => square(n.name).props).length, manifest.props.nodes);
   for (const n of h.nodes) {
     const at = square(n.name);
@@ -440,7 +442,9 @@ test('the captured pack holds the street scenery along the route and nothing tha
   // course by the Marina is 2.05 M and 1,074 parts (the ride's scenery on Marina Blvd past the line
   // is in reach there), and the most is in Golden Gate Park: 2.12 M at park metre 8,000, where the
   // park's own trees had made it 3.68 M and 2,241 parts before PARK_TREE_NEAR_M and their few tints
-  // a chunk; the most parts, 1,217, are among the Marina's street trees at park metre 775.)
+  // a chunk; the most parts, 1,217, are among the Marina's street trees at park metre 775. With the
+  // street trees the cab comes near held in trees nodes of their own, Dec 18: 2.08 M at park metre
+  // 8,000 and 1,141 parts; the near trees drawn in their place are near-trees.spec-node.mjs's.)
   assert.ok(worst < 2.2e6, `at most 2.2 M scenery triangles drawn at once (worst ${worst}, at ${where} m)`);
   assert.ok(parts < 1300, `at most 1,300 scenery draw parts at once (worst ${parts})`);
 });
@@ -463,13 +467,24 @@ test('the captured pack draws the game\'s own trees, signals, signs, lamp posts 
   const held = new Map(), kinds = {};
   let triangles = 0, largest = 0, most = 0;
   for (const n of h.nodes) {
-    // (the kerb cars' nodes hold cars alone: kerb-cars.spec-node.mjs)
-    if (!n.extras?.props || !square(n.name).props) continue;
+    // (the kerb cars' nodes hold cars alone: kerb-cars.spec-node.mjs; a trees node holds the
+    // street trees the cab can come near, the slice's props among them under their ids, the rest
+    // under their places: near-trees.spec-node.mjs)
+    if (!n.extras?.props || !['props', 'trees'].includes(square(n.name).held)) continue;
     const at = square(n.name), parts = new Map();
     const part = (k) => { if (!parts.has(k)) parts.set(k, pack.part(n.parts[k])); return parts.get(k); };
     const claimed = new Set();
     let own = 0;
     for (const q of n.extras.props) {
+      if (q.id.startsWith('tree@')) {
+        assert.equal(at.held, 'trees', `${q.id}: a tree that is not a prop is held among the street trees`);
+        for (const [k, first, length] of q.ranges) for (let t = first; t < first + length; t += 3) {
+          assert.ok(!claimed.has(k * 1e8 + t), `${q.id}: a triangle of part ${k} is another's too`);
+          claimed.add(k * 1e8 + t);
+        }
+        continue;
+      }
+      if (at.held === 'trees') assert.match(q.id, /^tree:/, `${n.name} holds street trees alone`);
       const thing = lampAt.get(q.id) ?? lightAt.get(q.id);
       if (thing) assert.ok(!furnished.has(q.id), `${q.id}: held once`);
       else assert.ok(drawn.has(q.id) && !held.has(q.id), `${q.id}: drawn, and held once`);

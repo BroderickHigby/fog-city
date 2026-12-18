@@ -1193,6 +1193,13 @@ public struct SceneryManifest: Decodable {
     }
     public var furnishings: Furnishings?
 
+    /// The street trees the cab can come near (within `bandM` of the drive's ways), each held tree by
+    /// tree in its chunk's trees node, "scenery:<i>_<j>:trees" (`nodes` of them), under its prop's id
+    /// or its place's ("tree@x,z"), with the record of where it stands and what it is: the app draws
+    /// those the game's foliage layer has near and close up from near-trees.fcm, leaving their far
+    /// cards out of the node (NearTreesRecord, NearTreePicker). Absent in a pack captured before Dec 18 2026.
+    public var nearTrees: NearTreesRecord?
+
     /// The cars the game's street life parks at the kerbs within reach of the road, as the running
     /// game planned them (its own records). Each is drawn from the game's kit of pieces inside a
     /// node of its own kind under its chunk's, "scenery:<i>_<j>:kerb", or "…:kerb-course" for the

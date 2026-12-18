@@ -1,14 +1,16 @@
 // FCMesh: the mesh pack the visionOS app reads (FogCityDriveKit/FCMesh.swift builds RealityKit
 // meshes from it). One file holds materials, embedded images and nodes; each node has parts, one
-// per material, with float32 positions, normals, optional uvs and tangents, and uint32 indices.
+// per material, with float32 positions, normals, optional uvs, tangents and colours, and uint32 indices.
 //
 //   'FCM1' | u32 header length | header JSON (space-padded to 4 bytes) | body (4-byte aligned blocks)
 //
 // Header: { format, version, uvOrigin: 'bottom-left', materials: [...], images: [{ offset, length,
 // mime }], nodes: [{ name, parent, matrix (16, column-major), parts: [{ material, vertexCount,
-// indexCount, positions, normals, uvs, tangents, indices, min, max }] }] }. Offsets are bytes into
+// indexCount, positions, normals, uvs, tangents, colors, indices, min, max }] }] }. Offsets are bytes into
 // the body. Material colours are linear RGB. A material with filter: 'nearest' reads its image as a
-// colour palette (each triangle's uvs sit on one texel): unfiltered, without mips.
+// colour palette (each triangle's uvs sit on one texel): unfiltered, without mips. A part's `colors`
+// (three linear floats a vertex) are not drawn by RealityKit's materials: they are there for an app
+// that picks a material for each triangle from them (the near trees, capture-scenery.mjs).
 import { deflateSync, crc32 } from 'node:zlib';
 
 export const FCMESH_MAGIC = 'FCM1';
@@ -45,6 +47,7 @@ export function writeFCMesh({ materials, images = [], nodes, meta = {} }) {
         normals: put(Float32Array.from(p.normals)),
         uvs: p.uvs ? put(Float32Array.from(p.uvs)) : null,
         tangents: p.tangents ? put(Float32Array.from(p.tangents)) : null,
+        ...(p.colors ? { colors: put(Float32Array.from(p.colors)) } : {}),
         indices: put(Uint32Array.from(p.indices)),
         min: min.map(round6), max: max.map(round6),
       };
@@ -74,6 +77,7 @@ export function readFCMesh(buffer) {
         normals: f32(p.normals, p.vertexCount * 3),
         uvs: p.uvs == null ? null : f32(p.uvs, p.vertexCount * 2),
         tangents: p.tangents == null ? null : f32(p.tangents, p.vertexCount * 3),
+        colors: p.colors == null ? null : f32(p.colors, p.vertexCount * 3),
         indices: u32(p.indices, p.indexCount),
       };
     },

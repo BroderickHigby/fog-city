@@ -734,7 +734,7 @@ test('the neighbourhood\'s kerb cars are still captured, looked up, met, shoved,
   assert.ok(kit.includes('let turn = simd_normalize(chassisTurn * home.chassisTurn.inverse)') && kit.includes('return (turn, to + turn.act(foot - from))'));
   assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveCore.swift').includes('decoded(KerbInfo.self, "kerb")'));
   assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/SceneData.swift').includes('public static let courseKerbSuffix = ":kerb-course"'));
-  assert.ok(tool.includes("const HELD_NODES = { held: 'props', kerb: 'kerb', 'kerb-course': 'kerb-course' };"));
+  assert.ok(tool.includes("const HELD_NODES = { held: 'props', kerb: 'kerb', 'kerb-course': 'kerb-course', trees: 'trees' };"));
   const session = read('visionos/FogCityVision/Sources/DriveSession.swift');
   assert.ok(session.includes('shoveKerb(out.events)') && session.includes('hasSuffix(SceneryManifest.courseKerbSuffix)'));
 });
@@ -4578,6 +4578,43 @@ test('the game still draws its street trees at the far level out to 700 m, place
     'const lane = o.instanced && (o.path.startsWith(FOLIAGE) || o.path.startsWith(PARK_TREES)) ? treeCorridor : corridor;',
     "const FOLIAGE = 'waterfront-city/sf:foliage';",
   ]) assert.ok(tool.includes(line), `capture-scenery.mjs: ${line}`);
+});
+
+test('the game still picks its near and close-up street trees, and bends and tints them, as near-trees.mjs and the app\'s NearTreePicker do', () => {
+  const foliage = read('src/render/foliage.ts'), crowns = read('waterfront/street-canopy/tree-crowns.js');
+  const tool = read('visionos/tools/near-trees.mjs'), kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/NearTrees.swift');
+  // foliage.ts FoliageLayer.update: picked again each REPICK_M, nearest first (then x, then z), near
+  // within 110 m and close up within 40 m, each held 8 m once there, counted against the limits
+  for (const line of [
+    'const REPICK_M = 12;',
+    'if (!this.dirty && Math.hypot(cameraX - this.lastX, cameraZ - this.lastZ) < REPICK_M) return;',
+    'candidates.sort((a, b) => a.distance - b.distance || a.x - b.x || a.z - b.z);',
+    'const near = placement.distance <= FOLIAGE_NEAR_M + (last !== undefined && last !== 1 ? FOLIAGE_LEVEL_HOLD_M : 0) && this.nearCount < FOLIAGE_NEAR_LIMIT;',
+    'const hero = near && levels.length > 2 && placement.distance <= FOLIAGE_HERO_M + (last === 2 ? FOLIAGE_LEVEL_HOLD_M : 0) && this.heroCount < FOLIAGE_HERO_LIMIT;',
+    'if (near) this.nearCount++; else this.farCount++;',
+    'if (hero) this.heroCount++;',
+    // (a level's capacity is the limit itself for the species with models: it never drops a near tree)
+    'const capacity = level === 1 ? farCapacity : level === 2 ? FOLIAGE_HERO_LIMIT : species === 5 ? 12 : species === 2 ? 32 : FOLIAGE_NEAR_LIMIT;',
+    // (each level's leaves bent and darkened as near-trees.mjs NEAR_TREE_LEVELS bends them)
+    'const leafMesh = new THREE.InstancedMesh(bendLeafNormals(prototype.leaves, { amount: level === 1 ? 0.45 : 0.6, occlusion: level === 1 ? 0.2 : 0.35 }), leaves, capacity);',
+    // (bark and leaves one tint; a knocked tree drawn at its level in another pose)
+    'tier.set.setColor(1, count, placement.tint); tier.set.setColor(0, count, placement.tint);',
+    '/** Draw some trees in another pose (knocked over); repicks on the next update. */',
+  ]) assert.ok(foliage.includes(line), `foliage.ts: ${line}`);
+  // tree-crowns.js: the close-up level is the model itself, the near one its _lod1, the far one its _lod2
+  assert.ok(crowns.includes("const [hero, near, far] = await Promise.all([tree(name), tree(name + '_lod1'), tree(name + '_lod2')]);"), 'tree-crowns.js: the levels\' files');
+  for (const line of [
+    "near: { level: 0, suffix: '_lod1', amount: 0.6, occlusion: 0.35 },",
+    "hero: { level: 2, suffix: '', amount: 0.6, occlusion: 0.35 },",
+    'const isNear = distance <= rule.nearM + (was !== undefined && was !== 1 ? rule.holdM : 0) && near < rule.nearLimit;',
+    'const isHero = !!t.hero && distance <= rule.heroM + (was === 2 ? rule.holdM : 0) && hero < rule.heroLimit;',
+  ]) assert.ok(tool.includes(line), `near-trees.mjs: ${line}`);
+  // the app's picker: the same rule, in Swift
+  for (const line of [
+    'if !dirty, hypot(x - lastX, z - lastZ) < rule.repickM { return false }',
+    'guard d <= rule.nearM + (was != nil ? rule.holdM : 0), near < rule.nearLimit else { continue }',
+    'let up = hero[t] && d <= rule.heroM + (was == .hero ? rule.holdM : 0) && heroes < rule.heroLimit',
+  ]) assert.ok(kit.includes(line), `NearTrees.swift: ${line}`);
 });
 
 test("Golden Gate Park's trees are still levelled by their distance from the eye, under the names the scenery capture takes them by, and its park life still moves", async () => {

@@ -197,6 +197,10 @@ final class DriveSession {
     private var cityChunks: [Entity] { cityStream?.chunks ?? [] }
     /// The scenery's nodes made without some props' triangles (knocked out of them): made whole again on a new drive.
     private var madeWithout: Set<Int> = []
+    /// The street trees near the eye, drawn as the game's foliage layer draws them (NearTreesView),
+    /// and the scenery's trees nodes, whose far cards of those trees are left out in place (TreesNodes).
+    private var nearTrees: NearTreesView?
+    private var treesNodes: TreesNodes?
     /// A new drive makes every model it wants from where the cab stands before its first frame is drawn.
     private var streamsPrimed = false
     /// The most triangles the streams make in one drawn frame (a chunk's whole model at the least).
@@ -301,6 +305,27 @@ final class DriveSession {
                 // (every chunk's meshes are made as the cab comes near it: ChunkStream)
                 let (entity, parts) = try builder.entity(for: file, name: "scenery", deferring: Self.underChunk(file) { scenery.chunkCentre($0) != nil })
                 parts.onBuild = { [weak self] made in self?.lightOne(made) }
+                // The street trees near the eye at the game's near and close-up levels (optional: a pack
+                // captured since Dec 18 2026 has them; -nearTrees NO leaves every tree its far cards)
+                if model.nearTrees, let record = scenery.nearTrees {
+                    let url = sceneryDir.appendingPathComponent(record.file)
+                    if FileManager.default.fileExists(atPath: url.path) {
+                        do {
+                            let view = try NearTreesView(record: record, file: FCMeshFile(contentsOf: url), builder: builder, heroes: model.heroTrees)
+                            view.onBuild = { [weak self] made in self?.lightOne(made) }
+                            world.addChild(view.root)
+                            let trees = TreesNodes(file: file, materials: parts.materials)
+                            parts.custom = { [weak trees] index, entity, without in try trees?.make(index, entity: entity, without: without) }
+                            nearTrees = view
+                            treesNodes = trees
+                            say("near trees: \(view.summary); \(trees.nodes.count) nodes hold their far cards\(model.heroTrees ? "" : " (-heroTrees NO: the nearest at the near level too)")")
+                        } catch {
+                            say("no near trees: \(error)")
+                        }
+                    } else {
+                        say("no near trees: \(record.file) is not in the app")
+                    }
+                }
                 if !model.farTrees, let far = scenery.farTreeChunks {
                     let leave = Set(far)
                     for chunk in Array(entity.children) where leave.contains(chunk.name) { chunk.removeFromParent() }
@@ -311,11 +336,16 @@ final class DriveSession {
                 // (a node made while props are out of it is made without them; its kept whole mesh goes when it is dropped)
                 stream.without = { [weak self] node in
                     guard let self else { return [:] }
+                    // (a trees node is made without the trees drawn near too, and its triangles come and go in place)
+                    if self.treesNodes?.nodes.contains(node) == true { return self.treesWithout(node) }
                     let gone = self.held.gone(from: node)
                     if gone.isEmpty { self.madeWithout.remove(node) } else { self.madeWithout.insert(node) }
                     return gone
                 }
-                stream.onDrop = { [weak self] node in self?.holderRest[node] = nil }
+                stream.onDrop = { [weak self] node in
+                    self?.holderRest[node] = nil
+                    self?.treesNodes?.forget(node)
+                }
                 sceneryStream = stream
                 drawnProps = scenery.drawnProps
                 var byName: [String: Entity] = [:]
@@ -1199,6 +1229,8 @@ final class DriveSession {
         bay?.position = SIMD3(Float(e.x), -0.05, Float(e.z))
         farLand?.update(eye: e)
         for view in farModels { view.update(eye: e) }
+        // (the street trees near the eye, picked again each 12 m it goes, as the game's foliage layer picks them)
+        if let changed = nearTrees?.update(x: e.x, z: e.z), !changed.isEmpty { refreshTrees(changed) }
         // (with no culling of the city's squares, every square is drawn: no piece under one is)
         farCity?.update(eye: e, drawnSquares: cityStream == nil ? nil : drawnSquares)
         poseCab(out.pose, dt: running ? dt : 0)
@@ -1461,6 +1493,10 @@ final class DriveSession {
     /// was loaded with when nothing is). False, with a line said, when it cannot be built.
     @discardableResult
     private func redraw(_ node: Int) -> Bool {
+        if let trees = treesNodes, trees.nodes.contains(node) {
+            trees.refresh(node, without: treesWithout(node))
+            return true
+        }
         guard let file = sceneryFile, let holder = holders[node], var model = holder.components[ModelComponent.self] else { return false }
         let gone = held.gone(from: node)
         if gone.isEmpty {
@@ -1506,6 +1542,7 @@ final class DriveSession {
     /// triangles leave that mesh (built once more without them) and stand at each one's foot as a
     /// model of its own, on the mesh's materials. Empty when the mesh cannot be built.
     private func lift(_ ids: [String], from node: Int) -> [String: Entity] {
+        if let trees = treesNodes, trees.nodes.contains(node) { return liftTrees(ids, from: node) }
         guard let file = sceneryFile, let holder = holders[node], var model = holder.components[ModelComponent.self] else { return [:] }
         let source = file.header.nodes[node]
         do {
@@ -1533,6 +1570,51 @@ final class DriveSession {
         }
     }
 
+    /// The stretches of trees node `node` left out: those of the trees knocked out of it, and of the
+    /// trees drawn near now (NearTreesView), whose far cards it does not draw.
+    private func treesWithout(_ node: Int) -> [Int: [[Int]]] {
+        TreeRows.without(node, held: held, near: nearTrees?.drawn ?? [])
+    }
+
+    /// The trees nodes that hold the trees `ids`, their triangles again for what is out of them now.
+    private func refreshTrees(_ ids: Set<String>) {
+        guard let trees = treesNodes else { return }
+        var nodes: Set<Int> = []
+        for id in ids { if let node = held.places[id]?.node, trees.nodes.contains(node) { nodes.insert(node) } }
+        for node in nodes.sorted() where trees.isMade(node) { trees.refresh(node, without: treesWithout(node)) }
+    }
+
+    /// The street trees `ids` knocked over out of trees node `node`: each falls in the model the eye
+    /// sees it in now, as the game draws a knocked tree at its level (its far cards when it has no
+    /// near model), and its triangles leave the node in place.
+    private func liftTrees(_ ids: [String], from node: Int) -> [String: Entity] {
+        guard let file = sceneryFile, let holder = holders[node] else { return [:] }
+        let source = file.header.nodes[node]
+        var models: [String: Entity] = [:]
+        var changed: Set<String> = []
+        for id in ids {
+            guard let place = held.standing(id), place.node == node else { continue }
+            var prop = nearTrees?.model(of: id, foot: place.held.footPoint)
+            if prop == nil, let materials = holder.components[ModelComponent.self]?.materials {
+                do {
+                    prop = try FCMeshBuilder.entity(for: file.pieces(of: place.held, in: source), materials: materials, name: "prop:\(id)")
+                } catch {
+                    say("could not lift \(id) out of \(source.name): \(error)")
+                }
+            }
+            guard let prop else { continue }
+            prop.position = place.held.footPoint
+            held.knock(id)
+            changed.insert(id)
+            if let near = nearTrees { changed.formUnion(near.knock(id)) }
+            holder.addChild(prop)
+            lifted.append(prop)
+            models[id] = prop
+        }
+        if !changed.isEmpty { refreshTrees(changed) }
+        return models
+    }
+
     /// Every prop knocked out of the scenery stands in it again (a new drive).
     private func standScenery() {
         for e in lifted { e.removeFromParent() }
@@ -1548,6 +1630,9 @@ final class DriveSession {
         }
         holderRest.removeAll()
         held.standAll()
+        // (the street trees stand again: picked afresh at the next frame, their far cards back in their nodes but for those near)
+        nearTrees?.standAll()
+        if let trees = treesNodes { for node in trees.madeNodes { trees.refresh(node, without: treesWithout(node)) } }
         // (and those made without some props are made whole again)
         for node in madeWithout { sceneryStream?.remake(node) }
         madeWithout.removeAll()

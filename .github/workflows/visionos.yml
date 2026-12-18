@@ -109,8 +109,9 @@ jobs:
         if: ${{ steps.kept.outputs.fresh != 'yes' }}
         run: node visionos/tools/capture-scenery.mjs
       # (this run's own capture and its own record of the street: the Mac jobs draw and drive on these)
-      - name: The pack holds the street scenery along the route and nothing that moves, and its furnishings and kerb cars stand where the game puts them
-        run: node --test visionos/tests/scenery.spec-node.mjs visionos/tests/furnishings.spec-node.mjs visionos/tests/kerb-cars.spec-node.mjs
+      # (the near trees' picks against the kit's reference are the Node job's, on the committed record)
+      - name: The pack holds the street scenery along the route and nothing that moves, its furnishings and kerb cars stand where the game puts them, and its near trees are the game's
+        run: node --test --test-skip-pattern="reference is fresh" visionos/tests/scenery.spec-node.mjs visionos/tests/furnishings.spec-node.mjs visionos/tests/kerb-cars.spec-node.mjs visionos/tests/near-trees.spec-node.mjs
       - uses: actions/upload-artifact@v6
         with:
           name: scenery-embarcadero

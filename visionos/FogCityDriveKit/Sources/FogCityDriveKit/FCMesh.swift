@@ -54,6 +54,9 @@ public struct FCMeshFile {
         public var normals: Int
         public var uvs: Int?
         public var tangents: Int?
+        /// Three linear floats a vertex, where a pack gives each corner a colour that no material
+        /// draws: the app picks a material for each triangle from them (the near trees).
+        public var colors: Int?
         public var indices: Int
         public var min: [Float]
         public var max: [Float]
@@ -111,7 +114,7 @@ public struct FCMeshFile {
         body = 8 + length
         for node in header.nodes {
             for p in node.parts {
-                let end = max(p.positions + p.vertexCount * 12, p.normals + p.vertexCount * 12, (p.uvs ?? 0) + p.vertexCount * 8, (p.tangents ?? 0) + p.vertexCount * 12, p.indices + p.indexCount * 4)
+                let end = max(p.positions + p.vertexCount * 12, p.normals + p.vertexCount * 12, (p.uvs ?? 0) + p.vertexCount * 8, (p.tangents ?? 0) + p.vertexCount * 12, (p.colors ?? 0) + p.vertexCount * 12, p.indices + p.indexCount * 4)
                 guard body + end <= data.count else { throw ReadError.truncated(node.name) }
             }
         }
@@ -143,6 +146,11 @@ public struct FCMeshFile {
     }
     public func tangents(_ p: Part) -> [SIMD3<Float>]? {
         guard let o = p.tangents else { return nil }
+        let f = array(o, p.vertexCount * 3, Float.self)
+        return (0..<p.vertexCount).map { SIMD3(f[$0 * 3], f[$0 * 3 + 1], f[$0 * 3 + 2]) }
+    }
+    public func colours(_ p: Part) -> [SIMD3<Float>]? {
+        guard let o = p.colors else { return nil }
         let f = array(o, p.vertexCount * 3, Float.self)
         return (0..<p.vertexCount).map { SIMD3(f[$0 * 3], f[$0 * 3 + 1], f[$0 * 3 + 2]) }
     }

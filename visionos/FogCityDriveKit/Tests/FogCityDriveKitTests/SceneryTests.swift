@@ -27,7 +27,7 @@ final class SceneryTests: XCTestCase {
     func testTheManifestDescribesTheSlicesScenery() throws {
         let m = try manifest()
         XCTAssertEqual(m.format, "fog-city-vision-scenery")
-        XCTAssertEqual(m.formatVersion, 5, "the pack names the props, the street's furnishings and the kerb cars it draws and holds them under their chunks, and the buildings the game hides for its own models")
+        XCTAssertEqual(m.formatVersion, 6, "the pack names the props, the street's furnishings and the kerb cars it draws and holds them under their chunks, the buildings the game hides for its own models, and the street trees the cab can come near, tree by tree, with their near and close-up models")
         XCTAssertEqual(m.slice.id, "embarcadero")
         XCTAssertEqual(m.slice.id, try SliceData.load(Paths.slice).sliceId, "captured for the slice the app drives")
         XCTAssertEqual(m.slice.corridor.count, 16)
@@ -46,7 +46,7 @@ final class SceneryTests: XCTestCase {
         let m = try manifest()
         let file = try pack(m)
         XCTAssertEqual(file.header.uvOrigin, "bottom-left")
-        XCTAssertEqual(file.header.nodes.count, m.chunks + (m.props?.nodes ?? 0) + (m.kerbCars?.nodes ?? 0), "the chunks, and under some the parts that hold props and furnishings, and those that hold kerb cars")
+        XCTAssertEqual(file.header.nodes.count, m.chunks + (m.props?.nodes ?? 0) + (m.kerbCars?.nodes ?? 0) + (m.nearTrees?.nodes ?? 0), "the chunks, and under some the parts that hold props and furnishings, those that hold kerb cars and those that hold the street trees the cab comes near")
         XCTAssertEqual(file.header.materials.count, m.materials)
         XCTAssertEqual(file.header.images.count, m.images)
         XCTAssertEqual(file.triangleCount, m.triangles)
@@ -61,7 +61,7 @@ final class SceneryTests: XCTestCase {
                 XCTAssertTrue(node.parent >= 0 && node.parent < i, node.name)
                 if node.parent >= 0, node.parent < i {
                     let chunk = file.header.nodes[node.parent].name
-                    XCTAssertTrue([chunk + ":props", chunk + ":kerb", chunk + SceneryManifest.courseKerbSuffix].contains(node.name), node.name)
+                    XCTAssertTrue([chunk + ":props", chunk + ":kerb", chunk + SceneryManifest.courseKerbSuffix, chunk + ":trees"].contains(node.name), node.name)
                 }
                 XCTAssertFalse(node.held.isEmpty, node.name)
                 XCTAssertFalse(node.parts.isEmpty, node.name)
@@ -107,14 +107,21 @@ final class SceneryTests: XCTestCase {
         let file = try pack(m)
         var liftable = 0, triangles = 0, holders = 0, furnished = 0, furnishedTriangles = 0
         var seen = Set<String>(), kinds = Set<String>()
-        // (the kerb cars' nodes hold cars alone: KerbTests)
-        for node in file.header.nodes where !node.held.isEmpty && node.name.hasSuffix(":props") {
-            holders += 1
+        // (the kerb cars' nodes hold cars alone: KerbTests; a trees node holds the street trees the cab
+        // comes near, the slice's tree props among them, the others under their places: NearTreesTests)
+        for node in file.header.nodes where !node.held.isEmpty && (node.name.hasSuffix(":props") || TreeRows.isTrees(node.name)) {
+            if node.name.hasSuffix(":props") { holders += 1 }
             guard node.parent >= 0, node.parent < file.header.nodes.count, let centre = m.chunkCentre(file.header.nodes[node.parent].name) else {
                 XCTFail("\(node.name) is not under a chunk")
                 continue
             }
             for held in node.held {
+                if held.id.hasPrefix("tree@") {
+                    XCTAssertTrue(TreeRows.isTrees(node.name), "\(held.id): a tree that is no prop is held among the street trees")
+                    XCTAssertTrue(seen.insert(held.id).inserted, "\(held.id) is held once")
+                    continue
+                }
+                if TreeRows.isTrees(node.name) { XCTAssertTrue(held.id.hasPrefix("tree:"), "\(node.name) holds street trees alone") }
                 if furnishings.contains(held.id) {
                     furnished += 1
                     furnishedTriangles += held.triangles
@@ -175,7 +182,8 @@ final class SceneryTests: XCTestCase {
         let m = try manifest()
         let file = try pack(m)
         var props = SceneryProps(nodes: file.header.nodes)
-        XCTAssertEqual(props.count, (m.props?.liftable ?? 0) + (m.furnishings?.liftable ?? 0) + (m.kerbCars?.cars.count ?? 0), "the props, the street's lamp posts and light furniture, and the kerb cars")
+        let placed = m.nearTrees?.trees.filter { $0.id.hasPrefix("tree@") }.count ?? 0
+        XCTAssertEqual(props.count, (m.props?.liftable ?? 0) + (m.furnishings?.liftable ?? 0) + (m.kerbCars?.cars.count ?? 0) + placed, "the props, the street's lamp posts and light furniture, the kerb cars, and the street trees beside the ways that are no props")
         XCTAssertNil(props.standing("tree:not-one"))
         XCTAssertFalse(props.knock("tree:not-one"))
         // (every fifth of the nodes that hold two props or more)
@@ -348,6 +356,16 @@ final class SceneryTests: XCTestCase {
         XCTAssertNil(parts.entities[first]?.components[ModelComponent.self])
         XCTAssertFalse(parts.built.contains(first))
         XCTAssertEqual(try parts.build(first), made, "and made again whole")
+        // a node made by a maker of its own (the app's street trees nodes, in low-level meshes): built,
+        // lit, its triangles as the maker says; the others still FCMeshBuilder's
+        let second = try XCTUnwrap(parts.entities.keys.sorted().dropFirst().first)
+        parts.custom = { index, _, _ in index == second ? 7 : nil }
+        XCTAssertEqual(try parts.build(second), 7)
+        XCTAssertTrue(parts.built.contains(second))
+        XCTAssertNil(parts.entities[second]?.components[ModelComponent.self], "the maker sets the model: this one set none")
+        XCTAssertEqual(lit, 3)
+        parts.drop(first)
+        XCTAssertEqual(try parts.build(first), made, "a node the maker leaves is made as before")
         #endif
     }
 
@@ -365,7 +383,7 @@ final class SceneryTests: XCTestCase {
         XCTAssertEqual(builder.stats.triangles, m.triangles)
         // under each chunk, its props' node and its kerb cars' (a prop the taxi knocks comes out of the
         // mesh under its chunk as a model of its own, on that mesh's materials)
-        XCTAssertEqual(entity.children.reduce(0) { $0 + $1.children.count }, (m.props?.nodes ?? 0) + (m.kerbCars?.nodes ?? 0))
+        XCTAssertEqual(entity.children.reduce(0) { $0 + $1.children.count }, (m.props?.nodes ?? 0) + (m.kerbCars?.nodes ?? 0) + (m.nearTrees?.nodes ?? 0))
         if let found = file.header.nodes.enumerated().first(where: { !$0.element.held.isEmpty }),
            let holder = entity.findEntity(named: found.element.name), let model = holder.components[ModelComponent.self] {
             let i = found.offset, node = found.element

@@ -1386,6 +1386,7 @@ node visionos/tools/preview-scene.mjs         # desk preview PNG from the driver
 node visionos/tools/preview-scene.mjs --s=1500 --look=60 --down=30 --side=3   # standing 3 m right of the cab, looking down at the kerb
 node visionos/tools/preview-scene.mjs --eye=-110,5.2,112 --to=-119,3.6,123    # a camera anywhere: Market St's brick walk by the start
 node visionos/tools/preview-scene.mjs --race --rivals=3 --t=6   # the same with the race drawn, 6 s in
+node visionos/tools/preview-scene.mjs --eye=-5097.46,70.6,577.4 --to=-5107.3,70.2,579 --fov=70 --draw=450   # a park street's near and close-up trees (needs the pack)
 ```
 
 `--check` on any exporter fails when the committed file is out of date.
@@ -1993,6 +1994,23 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     pictures scene.json records. The drift guard pins the shader's lines (built from the tool's
     numbers), surface.js installing it on the three road materials, the junction patches' material,
     the grain's lines and the exporter's two calls.
+  - the street trees near the eye (`near-trees.spec-node.mjs`, 7 tests): the rule is foliage.ts's
+    own numbers (REPICK_M read from its source); each variant's near and close-up models are the
+    game's own foliage layer's, given its crowns as `installStreetCrowns` gives them, position,
+    normal, uv, colour and index for each (the leaves bent as `setCrowns` bends them), and
+    near-trees.fcm holds them so, each look's colours a material with its pictures; the palette
+    and a tree's place come back as they went in (three's own compose); the picks are the game's
+    own `FoliageLayer.update` run in Node on the pack's trees along the course and the park ride,
+    tree for tree, every close-up place taken somewhere, and the kit's reference
+    (`reference-near-trees.json`) is fresh; every recorded tree is held once in its chunk's trees
+    node at its foot, in a street tree's bark and leaves, and within the band; the most near at
+    once stays under 420k triangles. The drift guard pins foliage.ts's repick, sort, near and
+    close-up lines, the capacities, the leaves' bending and the one tint, `setOverride`, the
+    levels' files in tree-crowns.js and the Swift picker's lines. Swift `NearTreesTests` replay
+    the game's picks with `NearTreePicker`, place a tree's bark and leaves as the game's matrices
+    do, check the near mesh's places, normals, colours and parts and a trees node's triangles
+    turned to points in place, and read the pack's record and models; `SceneryTests` take the
+    trees nodes into the pack's count and its liftable props, and `DeferredParts.custom`.
   - the fleet's vertex colours (`vertex-colours.spec-node.mjs`, 3 tests): three's loader turns
     vertex colours on for the fleet's fascia, alloy and paint, and the game's paint finishes keep
     them; in every car file of the scene (traffic, parked, kerb, race) the fascia and alloy are one
@@ -3342,6 +3360,14 @@ The cloud cannot measure or judge these:
     Also whether any see-through thing now drawn without depth (another car's windows, a
     streetcar's panes, smoke, flames, flares) is ever drawn over by something behind it, which
     RealityKit's drawing order would show as a pane or glow vanishing in front of a farther one.
+59. **The street trees near the eye** (Dec 18: the game's near and close-up tree models in place of
+    the far cards within 110 m): time the drive along the Embarcadero, the Marina and the park
+    ride with and without `-nearTrees NO` and `-heroTrees NO` (up to 369k more triangles in 34
+    parts, the mesh made again each 12 m the eye goes: say whether that pick shows as a hitch);
+    say whether a tree changing level at 110 m or 40 m can be seen (the game's own switch, with no
+    fade), whether a far card ever shows inside a near crown or a tree goes missing as it switches,
+    and whether the crowns' few colours look patchy beside the game's smooth vertex colours.
+    Knock a street tree over and say whether it falls whole, in the crown it stood in.
 
 ## Street scenery from the running game
 
@@ -3416,6 +3442,40 @@ tints each (`MAX_COLOURS_FAR`; six elsewhere): a few parts a chunk. The pack wen
 them out (1.81 M and 803 parts then). The palms (42 in the survey) and the signal poles and signs beyond 75 m
 are not carried further: the palms come in the street layer's own cells at a far tier the
 capture does not take (`PALM_TIER_M`), and the signs would add parts for little seen.
+
+**The street trees near the eye.** The game draws a street tree within 110 m of its eye at the
+near level and the 16 nearest within 40 m at the close-up one (`src/render/foliage.ts`
+FoliageLayer.update: each held 8 m past its switch, at most 192 near, picked again each time the eye
+has gone 12 m; the levels are each variant's own models, `waterfront/street-canopy/tree-crowns.js`:
+`<name>_lod1.glb` near, 1,400 to 2,800 triangles, `<name>.glb` close up, 3,900 to 16,600, where the
+far level the capture draws is 200 to 400). Until Dec 18 every tree here was its far cards however
+near. Now the capture holds every street tree within 150 m of the drive's ways (`NEAR_TREE_BAND_M`:
+4,154, 2,715 of them the slice's props) tree by tree in its chunk's trees node
+(`scenery:<i>_<j>:trees`, 209 of them), and `near-trees.mjs` reads each variant's near and close-up
+models with the game's own `readTreeGlb` and bends their leaves with its own `bendLeafNormals` as
+`setCrowns` bends each level (read that way, the far level is the capture's far tree to the bit).
+near-trees.fcm holds those models (7 variants, 11.7 MB, gitignored like the pack) and scenery.json
+`nearTrees` records each tree (its foot, turn, the leaves' and the bark's scale, its tint) and
+the colours the trees are drawn in: RealityKit has no vertex colours, so each look (a bark's or a
+crown's) takes a few colours from the band's own trees (3 for a bark, 8 for leaves; a triangle's
+colour is its first corner's times its tree's tint, k-means weighted by how often each is drawn),
+and a triangle the nearest (sRGB error p50 .055, p90 .087, about the facades' tints). The app picks
+as the game does (`NearTreePicker`, the same rule tree for tree) each 12 m the eye goes, draws the
+picked trees as one low-level mesh made again at each pick, a part per colour (`NearTreesView`;
+`NearTreeMesh` places the bark at its own widened scale), and leaves their far cards out of the trees
+nodes in place: those nodes are low-level meshes too (`TreesNodes`, `DeferredParts.custom`), where a
+tree's triangles turn into triangles of no size and back without the node being made again. A tree
+the cab knocks over falls in the model it was drawn in, as the game draws a knocked tree at its
+level (`FoliageLayer.setOverride`). Along the ways the most at once is 114 near, 16 of them close
+up, 369k triangles (in Golden Gate Park at metre 3,420; the far cards they stand for leave the
+scenery). `-nearTrees NO` leaves every tree its far cards (and the trees nodes plain meshes);
+`-heroTrees NO` draws the nearest at the near level too. Not carried: the plane trees' near crowns
+(23 trees of species 2, which the layer draws from its own prototype, not a model file), the
+leaves' wind sway, and a tree that changes level while it lies knocked over keeps the model it
+fell in. The desk preview draws them the same way (`preview-scene.mjs`, `--no-near-trees` for the
+far cards only): on a park street at metre 3,395 of the park ride (eye -5097.46,70.6,577.4 to
+-5107.3,70.2,579.0, fov 70) its 111 trees (16 close up) stand where the game's do, in the same
+models; the game's crowns read a lighter, more even green, the leaf look of hardware item 54.
 
 **Golden Gate Park's trees.** The park ride's last kilometres run through the game's own groves
 (`waterfront/golden-gate-park/groves.js`: each tree a species model at three levels, hero within

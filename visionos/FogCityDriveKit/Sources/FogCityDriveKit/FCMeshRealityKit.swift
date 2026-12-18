@@ -26,6 +26,11 @@ public final class DeferredParts {
     public private(set) var built: Set<Int> = []
     /// Called with each entity as its model is made (the app lights it from the sky).
     public var onBuild: ((Entity) -> Void)?
+    /// A maker of its own for some nodes: given the node's place, its entity and the stretches to
+    /// leave out (as `build` is), it sets the entity's model and returns the triangles it made, or
+    /// nil to leave the node to FCMeshBuilder's mesh. (The app draws the street trees' nodes in a
+    /// low-level mesh, so a tree's far cards can leave it without the mesh being made again.)
+    public var custom: ((Int, Entity, [Int: [[Int]]]) throws -> Int?)?
 
     public init(file: FCMeshFile, materials: [RealityKit.Material], entities: [Int: Entity]) {
         self.file = file
@@ -38,6 +43,11 @@ public final class DeferredParts {
     @discardableResult
     public func build(_ index: Int, without: [Int: [[Int]]] = [:]) throws -> Int {
         guard let entity = entities[index], !built.contains(index) else { return 0 }
+        if let custom, let made = try custom(index, entity, without) {
+            built.insert(index)
+            onBuild?(entity)
+            return made
+        }
         let node = file.header.nodes[index]
         let mesh = try FCMeshBuilder.mesh(for: node, in: file, without: without)
         entity.components.set(ModelComponent(mesh: mesh, materials: node.parts.map { materials[$0.material] }))
