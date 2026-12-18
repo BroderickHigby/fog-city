@@ -99,8 +99,10 @@
     set(k.brake, brake);
     // A held key that the game has let go of (its key set cleared: the throttle it reads is 0 with the gas
     // key down for half a second): a `key-lost` finding, and the player lets go of the key and presses it again.
+    // (Not while the game holds the cab on purpose: a pickup's hold, a race's brakes, a rider getting out
+    // at the drop-off before the fare is paid.)
     if (gas && held.has(k.gas) && polls - keys.gasAt > 30 && info && info.simTick !== keys.lostTick && (info.controls?.throttle ?? 1) <= 0 && !info.onFoot
-      && !info.hold && !info.race?.brakesHeld && !['grid', 'countdown'].includes(info.race?.phase)) {
+      && !info.hold && !(info.phase === 'complete' && !info.lastReceipt) && !info.race?.brakesHeld && !['grid', 'countdown'].includes(info.race?.phase)) {
       keys.lostTick = info.simTick;
       keys.lost++;
       if (info.simTick - keys.lostFound > 600) { keys.lostFound = info.simTick; pt.finding('key-lost', { key: k.gas, lastKey: keys.lastOther, lost: keys.lost }); }

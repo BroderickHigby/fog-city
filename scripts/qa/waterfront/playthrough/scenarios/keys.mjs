@@ -8,7 +8,8 @@ const dollars = (cents) => '$' + (cents / 100).toFixed(2);
 const PAGE = new URL('../keys.page.js', import.meta.url);
 /** The key that starts the race from the start menu, by seed: each key the guide names gets a turn. */
 const START_KEYS = ['Enter', 'w', ' ', 'ArrowUp'];
-const keyOf = (seed) => START_KEYS[(seed - 1) % START_KEYS.length];
+// (seed 0 and below too: the runner takes any whole seed)
+const keyOf = (seed) => { const n = START_KEYS.length; return START_KEYS[(((seed - 1) % n) + n) % n]; };
 
 /** Play by keys from now on (W A S D, or the arrows for odd seeds past the first). */
 export async function keysOn(s, style = 'wasd') { return s.eval((st) => window.__pt.keys.start(st), style); }
@@ -116,10 +117,12 @@ function sharedShift(start, name) {
         const v = await s.boot(scenario.query);
         await keysOn(s, seed === 3 ? 'arrows' : 'wasd');
         if (v.mode === 'intro') {
-          // (the front's first choice has the focus: Enter presses it, as a player's Enter does)
+          // (the front's first choice has the focus: Enter presses it, as a player's Enter does. A button
+          // activates only on a trusted key, and the intro's key handler leaves a key on #drive to the button,
+          // so this is the browser's own keyboard, not a made-up KeyboardEvent.)
           const focus = await s.eval(() => document.activeElement?.id || null);
           if (focus !== 'drive') await s.eval(() => document.getElementById('drive')?.focus());
-          await press(s, 'Enter');
+          await s.page.keyboard.press('Enter');
         }
         const d = await s.until('the drive to start', (v) => v.mode === 'driver', { sim: 10, wall: 60 });
         return { bootSeconds: s.bootSeconds, at: { x: Math.round(d.car.x), z: Math.round(d.car.z) } };

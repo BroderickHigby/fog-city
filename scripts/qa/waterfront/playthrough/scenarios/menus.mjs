@@ -7,6 +7,7 @@ import { stopRaceByKeys, tapKey } from './bindings.mjs';
 import { rearm } from './starts.mjs';
 
 const PAGE = new URL('../keys.page.js', import.meta.url);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** The menu, the focus and the parts of the game its buttons change. */
 const look = (s) => s.eval(() => {
@@ -33,12 +34,13 @@ const INPUTS = {
     up: (s) => tapKey(s, 'ArrowUp'),
     choose: (s) => tapKey(s, 'Enter'),
   },
+  // (a tap, then a short real-time wait so the next tap is a new press: the open menu may pause a race and its clock)
   pad: {
-    open: (s) => s.tap(9, 6),
-    close: (s) => s.tap(1, 6),
-    down: (s) => s.tap(13, 6),
-    up: (s) => s.tap(12, 6),
-    choose: (s) => s.tap(0, 6),
+    open: async (s) => { await s.tap(9, 6); await sleep(500); },
+    close: async (s) => { await s.tap(1, 6); await sleep(500); },
+    down: async (s) => { await s.tap(13, 6); await sleep(500); },
+    up: async (s) => { await s.tap(12, 6); await sleep(500); },
+    choose: async (s) => { await s.tap(0, 6); await sleep(500); },
   },
 };
 
@@ -56,24 +58,33 @@ async function startDrive(s, query) {
 async function focusOn(s, input, id, { max = 40 } = {}) {
   // (down first; a player whose down press no longer moves the focus turns to up)
   let dir = 'down', last = null, same = 0;
+  const trail = [];
   for (let n = 0; n <= max; n++) {
     const v = await look(s);
     if (!v.alive) throw new StepFailed(`The page left the game while the focus moved to #${id}: it is now ${v.url}`, { v });
     if (v.focus === id) return n;
+    // (the game closed the open menu under the player: a waving rider by the standing cab was booked,
+    // main.js curbDwell > bookTrip > menu(false), 2026-12-15)
+    if (n > 0 && !v.menuOpen && trail.length && !trail[trail.length - 1].includes('(closed)')) throw new StepFailed(`The menu closed by itself while the focus moved to #${id} (the fare is now ${v.fare})`, { trail, closedBy: v.fare, v });
+    trail.push(`${dir === 'down' ? 'v' : '^'}${v.menuOpen ? '' : '(closed)'} ${v.focus}`);
     same = v.focus === last ? same + 1 : 0;
     last = v.focus;
     if (same >= 2 && dir === 'down') { dir = 'up'; same = 0; }
     await input[dir](s);
     await s.pass(.2);
   }
-  throw new StepFailed(`The focus did not come to #${id} in ${max} presses`);
+  throw new StepFailed(`The focus did not come to #${id} in ${max} presses`, { trail });
 }
 
+let openRetries = 0;
 /** Open the menu, focus `id` and choose it. Returns the look after `wait` game seconds. */
 async function choose(s, input, id, wait = 1) {
   let v = await look(s);
   if (!v.menuOpen) { await input.open(s); await s.pass(.3); v = await look(s); }
-  if (!v.menuOpen) throw new StepFailed('The menu did not open');
+  // (one more press where the first did not open it, as a player presses again: seen once by pad, 2026-12-15,
+  // not seen again in a check of 4 Start presses with a rider aboard; the run keeps the count)
+  if (!v.menuOpen) { openRetries++; await input.open(s); await s.pass(.3); v = await look(s); }
+  if (!v.menuOpen) throw new StepFailed('The menu did not open', { v, focus: v.focus, mode: v.mode });
   // (an item in a closed fold: the fold's summary first, opened as a player opens it)
   const fold = await s.eval((i) => { const e = document.getElementById(i) ?? [...document.querySelectorAll('#options a, #options button')].find((x) => `${x.tagName}:${x.textContent.trim().slice(0, 24)}` === i); const d = e?.closest('details:not([open])'); return d ? `SUMMARY:${d.querySelector('summary').textContent.trim().slice(0, 24)}` : null; }, id);
   let presses = 0;
@@ -83,6 +94,21 @@ async function choose(s, input, id, wait = 1) {
   await s.pass(wait);
   const after = await look(s);
   return { ...after, presses };
+}
+
+/**
+ * Cancel a booked fare with the menu's own fare button. A booked fare blocks a race and getting out, and the
+ * game books one by itself: a stop next to a waving rider after a run over 2.2 m/s (main.js pullOverArmed),
+ * and the Ride along driver takes riders. Returns the fare that was cancelled, or null.
+ */
+async function dropFare(s, input) {
+  // (a standing cab books a waving rider by its door after 0.85 s, and the booking closes the menu: wait for it)
+  await s.pass(1.5);
+  const v = await look(s);
+  if (!['pickup', 'drop'].includes(v.fare)) return null;
+  const a = await choose(s, input, 'fare');
+  if (['pickup', 'drop'].includes(a.fare) && a.trip === v.trip) throw new StepFailed(`The menu's fare button did not cancel the booked fare (${v.fare})`, { v, a });
+  return v.fare;
 }
 
 function pauseScenario(kind) {
@@ -176,11 +202,15 @@ function pauseScenario(kind) {
 
 
       await s.step('"Get out" and "Get back in"', async () => {
-        const a = await choose(s, input, 'walk', 2);
-        if (!a.onFoot) throw new StepFailed('"Get out" did not get out of the taxi', { a });
+        const cancelled = await dropFare(s, input);
+        const a0 = await choose(s, input, 'walk', .5);
+        // (the driver opens the door and steps out: up to a few seconds, as F, scenarios/bindings.mjs)
+        const out = await s.until('the driver on foot', (v) => v.onFoot, { sim: 15 }).catch(() => null);
+        const a = { ...await look(s), presses: a0.presses };
+        if (!out) throw new StepFailed('"Get out" did not get out of the taxi in 15 s', { a0, a });
         const b = await choose(s, input, 'walk', 0);
         await s.until('the driver back in the taxi', (v) => !v.onFoot && v.mode === 'driver', { sim: 25 });
-        return { out: a.onFoot, back: true, label: b.focus };
+        return { out: a.onFoot, back: true, label: b.focus, cancelled };
       });
 
       await s.step('"Return to route" puts the taxi on the route', async () => {
@@ -209,12 +239,14 @@ function pauseScenario(kind) {
         const b = await choose(s, input, 'mute', .3);
         const c = await choose(s, input, 'mute', .3);
         if (a.mute === b.mute || b.mute === c.mute) throw new StepFailed(`"Sound" went ${a.mute} > ${b.mute} > ${c.mute}`);
-        // (the weather list: Enter or A on it, then a turn of it as a player does with the pad, or the down arrow by keys)
+        // (a turn of the weather list: right on the d-pad, or the right arrow by keys. In the menu the up and
+        // down arrows move the focus on past a list, main.js arrowMovesMenuFocus; left and right turn it.)
         await focusOn(s, input, 'weather');
-        if (kind === 'pad') { await s.tap(15, 6); } else { await tapKey(s, 'ArrowDown'); }
+        if (kind === 'pad') { await s.tap(15, 6); } else { await tapKey(s, 'ArrowRight'); }
         await s.pass(1);
         const d = await look(s);
         if (!d.alive) throw new StepFailed('A turn of the weather list took the page off the game');
+        if (d.weather === a.weather) throw new StepFailed(`${kind === 'pad' ? 'Right on the d-pad' : 'The right arrow'} on the weather list left the weather at "${d.weather}"`, { a, d });
         return { mute: [a.mute, b.mute, c.mute], weather: [a.weather, d.weather], weatherChanged: a.weather !== d.weather };
       });
 
@@ -255,21 +287,30 @@ function pauseScenario(kind) {
       });
 
       await s.step('"Ride along" hands the wheel over, and "Take the wheel" takes it back', async () => {
+        // (a rider who got in after "Restart drive" blocks "Ride along": cancelled first)
+        const cancelled = await dropFare(s, input);
         const a = await choose(s, input, 'ride', 3);
         if (a.mode !== 'tour') throw new StepFailed(`"Ride along" left the mode at "${a.mode}"`, { a });
         const b = await choose(s, input, 'ride', 2);
         if (b.mode !== 'driver') throw new StepFailed(`"Take the wheel" left the mode at "${b.mode}"`, { b });
         await s.goal({ kind: 'brake' }); await s.until('the taxi to stand', (v) => Math.abs(v.car.speed) < .3, { sim: 20 }); await s.goal({ kind: 'idle' });
-        return { mode: [a.mode, b.mode] };
+        return { mode: [a.mode, b.mode], cancelled };
       });
 
       await s.step('"Start taxi fare" books a rider, and again cancels it', async () => {
-        const a = await choose(s, input, 'fare');
+        // (the Ride along driver may have taken a rider: that fare is cancelled first, as a player would)
+        let cancelled = await dropFare(s, input), closedBy = null;
+        let a = await choose(s, input, 'fare').catch((e) => { if (e.detail?.closedBy === undefined) throw e; closedBy = e.detail.closedBy; return null; });
+        if (!a) {
+          // (a waving rider booked by the game closed the menu: that booking cancelled, and the step again)
+          cancelled = await dropFare(s, input) ?? cancelled;
+          a = await choose(s, input, 'fare');
+        }
         const b = await choose(s, input, 'fare');
         if (a.fare !== 'pickup') throw new StepFailed(`"Start taxi fare" left the fare at "${a.fare}"`, { a });
         // (the shift books its next rider by itself after a while: a cancel is the booking gone, or a new one)
         if (b.fare === 'pickup' && b.trip === a.trip) throw new StepFailed('A second "Start taxi fare" did not cancel the booking', { b });
-        return { booked: a.fare, after: b.fare, presses: a.presses };
+        return { booked: a.fare, after: b.fare, presses: a.presses, cancelled, menuClosedByBooking: closedBy };
       });
 
       await s.step(`The menu closes with ${kind === 'keys' ? 'Esc' : 'B'} from deep in the list`, async () => {
@@ -280,7 +321,7 @@ function pauseScenario(kind) {
         const b = await look(s);
         if (b.menuOpen) throw new StepFailed(`The menu stayed open with the focus on ${a.focus}`, { a, b });
         if (!b.alive) throw new StepFailed('The page left the game');
-        return { focus: a.focus };
+        return { focus: a.focus, menuOpenRetries: openRetries };
       });
     },
   };
@@ -304,7 +345,7 @@ function startScenario(kind) {
       const wait = (ms = kind === 'pad' ? 700 : 250) => new Promise((r) => setTimeout(r, ms));
       const focusOn = async (id, max = 30) => {
         for (let n = 0; n <= max; n++) { const v = await look(s); if (v.focus === id) return n; await input.down(s); await wait(); }
-        throw new StepFailed(`The focus did not come to #${id} in ${max} presses`);
+        throw new StepFailed(`The focus did not come to #${id} in ${max} presses`, { trail });
       };
       await s.step('The arrows go through every item of the front', async () => {
         const reach = await s.eval(() => [...document.querySelectorAll('#intro button, #intro select, #intro input, #intro summary, #intro a[href]')].filter((e) => !e.disabled && !e.closest('[hidden]') && e.getClientRects().length).map((e) => e.id || e.className || e.tagName));
