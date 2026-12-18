@@ -90,7 +90,7 @@ final class NearTreesTests: XCTestCase {
         // tree a: its bark scaled by the bark's scale, its leaves by the leaves'
         close(mesh.vertices[1].position, SIMD3(100.3, 1, 50), "bark's 0.2 m times 1.5")
         close(mesh.vertices[4].position, SIMD3(102, 3, 50), "leaves' 1 m times 2")
-        XCTAssertEqual(mesh.vertices[0].normal, SIMD3(0, 0, 1))
+        close(mesh.vertices[0].normal, SIMD3(0, 0, 1), "a normal kept, to float precision")
         // tree b: a quarter turn takes +x to -z, and its normals and tangents with it
         XCTAssertEqual(mesh.vertices[8].position.x, -20, accuracy: 1e-5)
         XCTAssertEqual(mesh.vertices[8].position.z, 6.8, accuracy: 1e-5)

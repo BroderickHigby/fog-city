@@ -12,6 +12,8 @@
 //     [--no-far-city]            (no far city past the course's tiles)
 //     [--no-near-trees]          (the street trees as the pack's far cards only, none in the game's near and close-up models)
 //     [--no-park-life]           (no groups in the parks, nor their props)
+//     [--park-at-eye [--park-seconds=<s>]]  (with --eye: the park stepped from the camera's eye for that long, 60 s by
+//                                default, as the game's own review camera has it, not from the cab's)
 //   node visionos/tools/preview-scene.mjs [out.png] --race [--rivals=<0..7>] [--t=<seconds into the race>] [--look=..] [--chase]
 //     [--watch=<rival id>]   (a camera standing beside that rival's car, to see its driver)
 //     [--behind]             (with --watch: the camera behind that car instead, to see its lamps)
@@ -74,9 +76,25 @@ let nearTrees = null;
 // draws it: ParkGroupMesh and ParkPropMesh; --no-park-life: none)
 let park = null;
 if (!args.includes('--no-park-life')) {
-  const info = JSON.parse(bridge.parkLife());
+  let info = JSON.parse(bridge.parkLife()), poses = () => [...bridge.parkLifePoses()], props = () => [...bridge.parkPropPoses()];
+  const eyeAt = args.find((a) => a.startsWith('--eye='))?.slice(6).split(',').map(Number);
+  if (args.includes('--park-at-eye') && eyeAt) {
+    // (the core's own park life on the slice's drawn ground, stepped from the camera's eye with the cab where the
+    // drive left it, as the game's page steps its park from its camera: which groups wake, and the small props
+    // past 240 m, go by the eye)
+    const { createDriveCore } = await import('../core/drive-core.mjs');
+    const { createParkLife, PARK_SHAPES, PARK_HAIR, PARK_PART, PARK_PROPS, PARK_PROP } = await import('../core/park-life.mjs');
+    const { meshGroundHeight } = await import('../../src/sim/world.ts');
+    const { DT } = await import('../../src/sim/contract.ts');
+    const drive = createDriveCore(JSON.parse(sliceText));
+    const life = createParkLife({ ground: (x, z) => meshGroundHeight(drive.world, x, z) });
+    const eye = { x: eyeAt[0], y: eyeAt[1], z: eyeAt[2] };
+    for (let i = 0; i < opt('park-seconds', 60) / DT; i++) life.step(DT, eye, { x: pose.x, z: pose.z, speed: 0 });
+    info = { shapes: PARK_SHAPES, hair: PARK_HAIR, part: PARK_PART, props: PARK_PROPS, prop: PARK_PROP, ...life.info() };
+    poses = () => [...life.packed()]; props = () => [...life.propsPacked()];
+  }
   if (info?.groups?.length) {
-    park = { info, poses: [...bridge.parkLifePoses()], props: [...bridge.parkPropPoses()] };
+    park = { info, poses: poses(), props: props() };
     console.log('park life: ' + info.groups.length + ' groups, ' + park.poses.length / info.part + ' parts, ' + park.props.length / info.prop + ' props');
   }
 }
