@@ -228,6 +228,12 @@ public final class DriveLoop {
         /// The race's own effects (race/fx.js), a reading a tick of a race, in order: the rubber of
         /// each is laid; the smoke, sparks and flames are the last one's.
         public var raceFx: [RaceFx] = []
+        /// The park's live groups (nil without park life) and their parts as the last tick posed them
+        /// (DriveCore.parkLifePoses), and the count of their readings, which moves on each time
+        /// they are read again.
+        public var parkLife: ParkLifeInfo? = nil
+        public var parkPoses: [Double] = []
+        public var parkRead: Int = 0
     }
 
     /// How `advance` is paced: by a display's frames (the fixed-step clock runs none, one or more
@@ -311,6 +317,10 @@ public final class DriveLoop {
         public var marks: [[Double]] = []
         /// The race's own effects since the last frame, a reading a tick (Step.raceFx).
         public var raceFx: [RaceFx] = []
+        /// The park's live groups and their parts as the last tick posed them (Step.parkLife).
+        public var parkLife: ParkLifeInfo? = nil
+        public var parkPoses: [Double] = []
+        public var parkRead: Int = 0
     }
 
     /// Events the dashboard shows at once, not at its next tenth of a second.
@@ -420,6 +430,11 @@ public final class DriveLoop {
     /// The drive has the opening race's fans (the core was given their record): as the last tick posed them.
     private let hasFans: Bool
     private var fans: [FanInSight] = []
+    /// The park's live groups as last read (DriveCore.parkLife), the version read, their poses and the readings.
+    private var parkLife: ParkLifeInfo? = nil
+    private var parkVersion = Int.min
+    private var parkPoses: [Double] = []
+    private var parkRead = 0
     private var fansRead = 0
     private var count: (label: String, go: Bool, until: Double)?
     /// The control last used, for the NOS hint's wording; nil until one is used (then by the control mode).
@@ -608,12 +623,27 @@ public final class DriveLoop {
         streetcarRiders = hasStreetcars ? core.streetcarRiders() : []
         // (and the fans, who cheer from the race's count)
         readFans()
+        // (and the park's groups)
+        readPark()
     }
 
     /// The fans as the core posed them after the last tick.
     private func readFans() {
         fans = hasFans && (core.race != nil || parkRide) ? core.fanPoses() : []
         fansRead += 1
+    }
+
+    /// The park's groups as the last tick left them (the game's park life is drawn at the frame's
+    /// own state, once a frame after its ticks: drawn here as the last tick posed it). The groups
+    /// themselves are read again only when the core says they changed.
+    private func readPark() {
+        let version = core.parkLifeVersion()
+        if version != parkVersion {
+            parkVersion = version
+            parkLife = version >= 0 ? core.parkLife() : nil
+        }
+        parkPoses = (parkLife?.groups.isEmpty ?? true) ? [] : core.parkLifePoses()
+        parkRead += 1
     }
 
     /// The race ended at its paid line and the core booked the park ride (drive-core.mjs
@@ -652,7 +682,7 @@ public final class DriveLoop {
         Step(pose: pose, frame: core.frame, ticks: 0, events: [], phase: phase, phaseChanged: false, restarted: false,
              radio: nil, hud: makeHUD(core.frame), rivals: rivals, hold: hold, spoken: [], askedRecover: false, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
              fareMark: core.shift != nil ? core.fareMarks() : nil, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
-             fans: fans, fansRead: fansRead, near: near, boarding: boarding)
+             fans: fans, fansRead: fansRead, near: near, boarding: boarding, parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead)
     }
 
     /// The half of a frame that runs the game's code. Paced by a display, `rawDt` is the frame's
@@ -794,6 +824,8 @@ public final class DriveLoop {
                 if hasStreetcars, steps > 0 { streetcarRiders = core.streetcarRiders() }
                 // (the fans as the last tick posed them; the game's view poses them each drawn frame)
                 if steps > 0, hasFans { readFans() }
+                // (the park's groups as the last tick posed them)
+                if steps > 0 { readPark() }
                 // (a shift's ride set down is paid once its rider is out: until then the drive goes on)
                 for event in events where event.type == "fare" {
                     if event.phase == "arrived" { awaitingPay = true } else if event.phase == "paid" || event.phase == "cancelled" || event.phase == "booked" { awaitingPay = false }
@@ -924,7 +956,8 @@ public final class DriveLoop {
         return Step(pose: pose, frame: frame, ticks: ticks, events: events, phase: phase, phaseChanged: phase != before, restarted: restarted,
                     radio: radio, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
                     fareMark: fareMark, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
-                    fans: fans, fansRead: fansRead, near: near, boarding: boarding, marks: marks, raceFx: raceFx)
+                    fans: fans, fansRead: fansRead, near: near, boarding: boarding, marks: marks, raceFx: raceFx,
+                    parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead)
     }
 
     /// The marks the game's view changed, when the frame says they did (tyre-marks.mjs: its version).

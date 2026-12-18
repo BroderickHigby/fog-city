@@ -77,6 +77,8 @@ import { readDoorSounds, DOOR_EVENTS, doorClip } from './capture-door-sounds.mjs
 import { readFootsteps, STEP_VARIANTS, STEP_PITCHES, stepClip, CUTOFF as STEP_CUTOFF } from './capture-footsteps.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
 import { parkedFinish } from '../../waterfront/parked-detail.mjs';
+import { Figures as ParkFigures } from '../../waterfront/park-life/figures.js';
+import { PARK_SHAPES, PARK_HAIR, PARK_PART } from '../core/park-life.mjs';
 import { EV_BASES, FLEET_TIER_FILES } from '../../waterfront/fleet-tiers.mjs';
 import { bakeFigures, FIGURES_FILE, FIGURE_MATERIAL } from './game-figures.mjs';
 import { CAB_MODEL, cabDoorNode } from './cab-model.mjs';
@@ -2438,6 +2440,60 @@ export async function exportAnimals() {
   };
 }
 
+/** The game's park figures' file (waterfront/park-life/figures.js), for the scene's `parkLife.source`. */
+export const PARK_FIGURES_SOURCE = 'waterfront/park-life/figures.js';
+
+/**
+ * The park's figures as the game draws them (waterfront/park-life/figures.js Figures: a head, three
+ * hair styles, torso, hips, skirt, limb, ball, shoe, skate boot and cone, each one shared shape
+ * drawn for every part that wears it), made by the game's own geometry code in Node and welded
+ * back (a corner whose place, normal and colour are the same is one). Each shape keeps its
+ * vertex colours (`colors`): a part is drawn in its colour times them, as three's instanced
+ * vertex colours are; the app turns each product into a texel of a group's palette picture. The
+ * hair shapes wear the game's hair finish, the rest its figure finish.
+ */
+export function exportParkLife() {
+  const figures = new ParkFigures(1);
+  const finishes = [figures.m.head.mesh.material, figures.m.hair0.mesh.material];
+  for (const key of PARK_SHAPES) {
+    const want = PARK_HAIR.includes(key) ? finishes[1] : finishes[0];
+    if (figures.m[key]?.mesh.material !== want) throw new Error(`the game's park figures draw ${key} in another finish now`);
+  }
+  if (Object.keys(figures.m).join() !== PARK_SHAPES.join()) throw new Error(`the game's park figures are drawn from ${Object.keys(figures.m)} now`);
+  const materials = [
+    plainMaterial('park-figure', [1, 1, 1], { roughness: finishes[0].roughness, metallic: finishes[0].metalness }),
+    plainMaterial('park-hair', [1, 1, 1], { roughness: finishes[1].roughness, metallic: finishes[1].metalness }),
+  ];
+  const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const shapes = {};
+  const nodes = PARK_SHAPES.map((key) => {
+    const geometry = figures.m[key].mesh.geometry;
+    const pos = geometry.attributes.position, nrm = geometry.attributes.normal, col = geometry.attributes.color;
+    if (geometry.index || !nrm || !col) throw new Error(`the game's park ${key} is not a plain coloured shape now`);
+    const seen = new Map(), positions = [], normals = [], colors = [], indices = [];
+    for (let i = 0; i < pos.count; i++) {
+      const values = [pos.getX(i), pos.getY(i), pos.getZ(i), nrm.getX(i), nrm.getY(i), nrm.getZ(i), col.getX(i), col.getY(i), col.getZ(i)];
+      const k = values.join(',');
+      let at = seen.get(k);
+      if (at === undefined) {
+        at = positions.length / 3;
+        seen.set(k, at);
+        positions.push(...values.slice(0, 3).map((v) => round(v, 6)));
+        normals.push(...values.slice(3, 6).map((v) => round(v, 6)));
+        colors.push(...values.slice(6, 9).map((v) => round(v, 6)));
+      }
+      indices.push(at);
+    }
+    const material = PARK_HAIR.includes(key) ? 1 : 0;
+    shapes[key] = { node: `park-figure:${key}`, material, vertices: positions.length / 3, triangles: indices.length / 3 };
+    return { name: `park-figure:${key}`, parent: -1, matrix: flat, extras: null, parts: [{ material, positions, normals, colors, indices }] };
+  });
+  return {
+    file: writeFCMesh({ materials, nodes, meta: { kind: 'park-figures' } }),
+    view: { file: 'park-figures.fcm', source: PARK_FIGURES_SOURCE, shapes: PARK_SHAPES, hair: PARK_HAIR, part: PARK_PART, nodes: shapes },
+  };
+}
+
 /**
  * A palette picture of `side` by `side` texels, a texel for each colour handed to `texel` (linear
  * red, green, blue, as three's vertex colours hold them; written as the sRGB the game shows).
@@ -3383,6 +3439,10 @@ export async function exportScene(id = 'embarcadero') {
     files.set(animals.view.file, animals.file);
     animalsView = animals.view;
   }
+  // The groups of people doing things together on Marina Green and in Golden Gate Park, in the
+  // shapes the game draws them with (where each part is and its colour are the drive's: parkLifePacked)
+  const parkLife = exportParkLife();
+  files.set(parkLife.view.file, parkLife.file);
   // The Bay's boats and the catamaran at the Ferry Building's float (where each floats and its turn
   // are the drive's: boatsPacked)
   const boats = exportBoats();
@@ -3578,6 +3638,7 @@ export async function exportScene(id = 'embarcadero') {
     traffic: trafficView,
     people: peopleView,
     animals: animalsView,
+    parkLife: parkLife.view,
     boats: boats.view,
     airTaxis: airTaxis.view,
     ...(publicArt ? { publicArt: publicArt.view } : {}),

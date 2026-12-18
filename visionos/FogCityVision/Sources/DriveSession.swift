@@ -86,6 +86,8 @@ final class DriveSession {
     private var boats: BayBoats?
     /// The game's electric air taxis over the city, where the drive has them.
     private var airTaxis: AirTaxiFleet?
+    /// The groups of people doing things together in the parks (ParkLifeView), or nil with -parkLife NO.
+    private var parkLife: ParkLifeView?
     private var publicArt: PublicArtPieces?
     /// The opening race's fans along the kerbs (made at the first race), and the cast the drive was handed.
     private var raceFans: RaceFans?
@@ -687,6 +689,17 @@ final class DriveSession {
                     say("could not load the air taxis \(scene.file): \(error)")
                 }
             }
+            // The groups in the parks: the game's own figure shapes; the drive says who is where, doing what.
+            if model.parkLife, let scene = manifest.parkLife {
+                do {
+                    let made = try ParkLifeView(scene: scene, dir: dir) { [weak self] entity in self?.lightFromSky(entity) }
+                    world.addChild(made.root)
+                    parkLife = made
+                    say("the parks' groups drawn in the game's figure shapes (\(scene.shapes.count) shapes, \(scene.nodes.values.reduce(0) { $0 + $1.triangles }) triangles in all)")
+                } catch {
+                    say("could not load the park figures \(scene.file): \(error)")
+                }
+            }
             // The public art beside the course: the game's own shapes in their places; the drive says which model of each shows.
             if model.publicArt, let scene = manifest.publicArt {
                 do {
@@ -1268,6 +1281,7 @@ final class DriveSession {
         boats?.update(out.boats)
         airTaxis?.update(out.airTaxis)
         publicArt?.update(out.publicArt)
+        parkLife?.update(out.parkLife, poses: out.parkPoses, read: out.parkRead)
         fareMarks?.update(out.fareMark, style: runner.shift?.mark)
         playgroundMarkers?.update(dt: dt, eye: e, shown: (out.hud ?? model.hud).playground?.view)
         streetcars?.update(out.streetcars, viewer: e)
@@ -1318,7 +1332,7 @@ final class DriveSession {
                 model.frameRate = "\(Int((Double(times.count) / seconds).rounded())) frames a second, 95% within \(ms(0.95)) ms; game tick \(one(work.tickMedian)) ms"
             }
             let clipsPlayed = contact?.played.values.reduce(0, +) ?? 0
-            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(footsteps?.played ?? 0) footsteps, \(parked?.shown ?? 0) parked cars in view, \(kerbWhole?.shown ?? 0) kerb cars whole, \(sideCurbs?.shown ?? 0) chunks of side-street kerbs up, \(traffic?.shown ?? 0) traffic cars in sight, \(people?.shown ?? 0) people in sight (\(people?.meshes ?? 0) figure frames made so far), \(animals?.shown ?? 0) dogs and pigeons (\(animals?.meshes ?? 0) poses made), \(boats?.shown ?? 0) boats, \(airTaxis?.shown ?? 0) air taxis, \(publicArt?.shown ?? 0) pieces of public art\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
+            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(footsteps?.played ?? 0) footsteps, \(parked?.shown ?? 0) parked cars in view, \(kerbWhole?.shown ?? 0) kerb cars whole, \(sideCurbs?.shown ?? 0) chunks of side-street kerbs up, \(traffic?.shown ?? 0) traffic cars in sight, \(people?.shown ?? 0) people in sight (\(people?.meshes ?? 0) figure frames made so far), \(animals?.shown ?? 0) dogs and pigeons (\(animals?.meshes ?? 0) poses made), \(boats?.shown ?? 0) boats, \(airTaxis?.shown ?? 0) air taxis, \(publicArt?.shown ?? 0) pieces of public art, \(parkLife?.groups ?? 0) groups in the parks (\(parkLife?.parts ?? 0) parts)\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
         }
     }
 

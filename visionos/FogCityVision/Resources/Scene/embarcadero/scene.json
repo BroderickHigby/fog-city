@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "23da7447c7984ad4"
  },
- "sceneVersion": "3b0ba6a0614cd6ed",
+ "sceneVersion": "333fc843dcf62977",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -51214,6 +51214,104 @@
    "metalness": 0
   }
  },
+ "parkLife": {
+  "file": "park-figures.fcm",
+  "source": "waterfront/park-life/figures.js",
+  "shapes": [
+   "head",
+   "hair0",
+   "hair1",
+   "hair2",
+   "torso",
+   "hips",
+   "skirt",
+   "limb",
+   "ball",
+   "shoe",
+   "skate",
+   "cone"
+  ],
+  "hair": [
+   "hair0",
+   "hair1",
+   "hair2"
+  ],
+  "part": 12,
+  "nodes": {
+   "head": {
+    "node": "park-figure:head",
+    "material": 0,
+    "vertices": 464,
+    "triangles": 316
+   },
+   "hair0": {
+    "node": "park-figure:hair0",
+    "material": 1,
+    "vertices": 371,
+    "triangles": 127
+   },
+   "hair1": {
+    "node": "park-figure:hair1",
+    "material": 1,
+    "vertices": 397,
+    "triangles": 151
+   },
+   "hair2": {
+    "node": "park-figure:hair2",
+    "material": 1,
+    "vertices": 413,
+    "triangles": 207
+   },
+   "torso": {
+    "node": "park-figure:torso",
+    "material": 0,
+    "vertices": 372,
+    "triangles": 140
+   },
+   "hips": {
+    "node": "park-figure:hips",
+    "material": 0,
+    "vertices": 196,
+    "triangles": 80
+   },
+   "skirt": {
+    "node": "park-figure:skirt",
+    "material": 0,
+    "vertices": 244,
+    "triangles": 96
+   },
+   "limb": {
+    "node": "park-figure:limb",
+    "material": 0,
+    "vertices": 18,
+    "triangles": 16
+   },
+   "ball": {
+    "node": "park-figure:ball",
+    "material": 0,
+    "vertices": 42,
+    "triangles": 80
+   },
+   "shoe": {
+    "node": "park-figure:shoe",
+    "material": 0,
+    "vertices": 90,
+    "triangles": 104
+   },
+   "skate": {
+    "node": "park-figure:skate",
+    "material": 0,
+    "vertices": 234,
+    "triangles": 232
+   },
+   "cone": {
+    "node": "park-figure:cone",
+    "material": 0,
+    "vertices": 27,
+    "triangles": 16
+   }
+  }
+ },
  "boats": {
   "file": "boats.fcm",
   "source": "waterfront/bay-water/boats.js (waterfront/ferries/model.js, waterfront/harbor/models.js)",
@@ -55764,6 +55862,7 @@
   "lamp-glow.alpha": "c2dcb3e85b0d74b6911d71052b5907caf50d32d76de15fbf36048d20efdd6df4",
   "figures.fcfig": "3d18c28179603edb98076e7c3d70b1032d3fba5686e85bda2115075a911a176e",
   "animals.fcm": "88047e398fcc7349a966a0d3152b229c3a8934a4c92d8f06df46da0072e1974f",
+  "park-figures.fcm": "3c6936d946c548ed6825ded1b2fbbe1149deae83ef5827246cdacbbac55a6bb8",
   "boats.fcm": "27f5911d7c154518f9bf21b7da62ca62340bd0dc919f2a1feff4f0a43e07a6be",
   "air-taxis.fcm": "7747cdcc1a07a250fac2d0495bff0bea5b33cba937ae871f0ac4f1550140ea91",
   "public-art.fcm": "65e38c3423a39086070f19638ace916884b4153732ff4270112a8b4eec53f83f",

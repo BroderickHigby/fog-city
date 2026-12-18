@@ -22,7 +22,10 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   tracker and the plans that pick a recorded kerb or crash clip for each strike) into one plain
   script, `FogCityVision/Resources/DriveCore.js`. The app runs it in JavaScriptCore at the
   game's fixed 60 Hz through `core/bridge.mjs` (flat number arrays, no per-tick JSON).
-  `core/drive-core.mjs` is only glue: it wires those modules together the way
+  A game module's own picture addresses (`new URL('./x.webp', import.meta.url)`) stand in the
+  bundle as inert names: JavaScriptCore has no `URL`, the drive reads none of them, and vite
+  would otherwise inline each picture (Alamo Square's park ground, 1.1 MB, came in with the
+  park's groups). `core/drive-core.mjs` is only glue: it wires those modules together the way
   `waterfront/main.js` and `waterfront/vehicle.js` do and adds no rule of its own.
 - **City data.** `tools/export-slice.mjs` loads the full game world (`waterfront/world.mjs`) and
   cuts the strip along the game's own opening course (`sticky/opening-course.mjs`, from its grid
@@ -746,6 +749,40 @@ Only rendering, head tracking, comfort and native input live in Swift.
   half minute. Without a JIT the animals add 0.1 to 0.5 ms a tick in Node (each animal's ground
   is looked up again only when it moves, and the list of people is made only while a pigeon is
   within 62 m of the cab). `-animals NO` leaves them out.
+- **The groups in the parks.** The web game fills Marina Green and Golden Gate Park with 64
+  groups of people doing things together (`waterfront/park-life/`: picnics, frisbee, tai chi,
+  kites, a drum circle, a band at the bandshell and its crowd, skaters on the car-free road, dog
+  walkers, ducks at the lake), placed by `places.mjs`, each with its own activity's frame
+  (`activities.mjs`), turning, waving and cheering at a car going by (`react.mjs`), posed by its
+  rig (`rig.mjs`) and coloured by `figures.js` lookFor; the nearest 20 within 520 m of the eye are
+  live, and all of them sleep while every park is more than 900 m off. The page's own per-frame
+  step (`index.js` update: the groups' clocks, the stare, the reactions, a car never driving
+  through anyone, the ground under each) is mirrored in `core/park-life.mjs` under a drift guard;
+  everything else is the game's own modules, `figures.js` included: its person, dog and duck
+  drawing runs in the core with a `put` that keeps each part (its shape, basis, place and
+  colour) instead of filling three's instance buffers. Along the opening course and the whole
+  park ride the drive's parts are the game's own index.js's, built for Node and run beside it
+  (`tools/game-park-life.mjs`), shape for shape in its drawing order, every matrix and colour
+  within float precision: by the finish 10 groups on Marina Green (44 people, 2 dogs, 1,045
+  parts), in Golden Gate Park up to 20 groups and 2,594 parts at once. Every group the drive
+  comes near stands on ground the slice holds. The shapes are the game's own geometry code run
+  in Node and welded (`park-figures.fcm`, 12 shapes with their vertex colours, in the game's
+  figure finish, roughness .82, and its hair's, .6). The game draws each shape once for the
+  whole park, an instance a part, its shader moving the corners by the instance's matrix and
+  colouring them by its colour times the vertex colours; RealityKit on visionOS has neither, so
+  the app (`ParkLifeView.swift`) draws each live group as one low-level mesh, every part a copy
+  of its shape's corners (the kit's `ParkGroupMesh`), moved after each tick as three's shader
+  moves them (the normal over each column's squared length, then the columns; a limb's basis is
+  left-handed, so its triangles turn round with it and the inside of a limb shows where the
+  game's does), with a palette picture of the group's colours, two materials, and a grounding
+  shadow in place of the game's contact shadows. The core tells the app the groups only when they
+  change (`parkLifeVersion`) and their parts each tick (`parkLifePoses`, 12 numbers a part).
+  Without a JIT the park adds 2.2 ms a tick in Node by Marina Green and 4.6 to 5.4 ms in Golden
+  Gate Park; the app moves up to about 235,000 corners a tick there. `-parkLife NO` leaves the
+  parks empty. Not carried yet: the groups' props (blankets, frisbees, balls, kites and their
+  strings, the band's instruments, bubbles, the easel's chart), the skinned near bodies (adults
+  within 26 m of the eye, which no group comes to from the road), the Panhandle's own park and
+  the dusk lamps.
 - **The nearest people as the game's own bodies.** The game draws the fourteen people nearest
   its camera within 64 m (70 m for one already drawn so, 80 m for the fare's rider, who comes
   first) not as the humanoid figure but as one of its skinned crowd bodies (`promenade/view.js`'s
@@ -2011,6 +2048,26 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     do, check the near mesh's places, normals, colours and parts and a trees node's triangles
     turned to points in place, and read the pack's record and models; `SceneryTests` take the
     trees nodes into the pack's count and its liftable props, and `DeferredParts.custom`.
+  - the groups in the parks (`park-life.spec-node.mjs`, 4 tests): the drive's park life against
+    the game's own `index.js` built for Node (`tools/game-park-life.mjs`) along the opening
+    course and the whole park ride, every 10th tick awake (2,528 frames, 1.87 M parts): the same
+    parts of each shape in the game's drawing order, every basis, place and colour within 1e-3
+    (worst 2.9e-4, the game's float32), 21 activities on seven venues, at most 20 groups and
+    2,594 parts, every live group on ground the slice holds; the drive core asleep at the Ferry
+    Building (the bridge's version 0, no groups) and, driving the course assisted with the
+    game's index.js stepped beside it on the cab as drawn, its parts the game's from the tick it
+    wakes to the line, Marina Green's groups live there; the bundle in a bare JavaScript context
+    driving the course assisted beside the module, its version, groups (read only when they
+    change, as DriveLoop reads them) and poses the module's to the line; the scene's figure shapes the game's
+    with their vertex colours in its two finishes, and the kit's reference
+    (`reference-park-life.json`: three groups by Marina Green, their parts as the drive lists
+    them and corners where the game's figures draw them) fresh. The drift guard pins index.js's
+    update lines the core mirrors, near-bodies.js's prints, main.js's call, figures.js's two
+    finishes and three's instanced normal line. Swift `ParkLifeTests` read the shapes and build
+    and pose each reference group with `ParkGroupMesh`: its corners where the game's matrices put
+    them (to 2 mm five kilometres out), normals as the game's shader turns them, colours as the
+    game shows them (to one step of 255); a member not drawn has no size, poses too short write
+    nothing, and the drive and its loop tell the park asleep at the start.
   - the fleet's vertex colours (`vertex-colours.spec-node.mjs`, 3 tests): three's loader turns
     vertex colours on for the fleet's fascia, alloy and paint, and the game's paint finishes keep
     them; in every car file of the scene (traffic, parked, kerb, race) the fascia and alloy are one
@@ -3374,6 +3431,14 @@ The cloud cannot measure or judge these:
     fade), whether a far card ever shows inside a near crown or a tree goes missing as it switches,
     and whether the crowns' few colours look patchy beside the game's smooth vertex colours.
     Knock a street tree over and say whether it falls whole, in the crown it stood in.
+60. **The groups in the parks** (Dec 18: the game's park life on Marina Green and in Golden Gate
+    Park): time the drive past Marina Green at the finish and the park ride through Golden Gate
+    Park with and without `-parkLife NO` (up to 20 groups, about 235,000 corners moved a tick on
+    the main thread and 2.2 to 5.4 ms a tick more in the core without a JIT in Node; the game
+    thread's tick figures in the log say whether it keeps up); say whether the figures read as the
+    game's (their colours from the palette pictures, the limbs' insides shown as the game shows
+    them), whether a group appearing as it comes within reach shows a hitch (at most two made a
+    frame), and whether the grounding shadows sit under them as the game's contact shadows do.
 
 ## Street scenery from the running game
 

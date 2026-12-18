@@ -130,6 +130,10 @@ final class AppModel {
     /// The public art beside the course is drawn (waterfront/public-art: the Promenade Ribbon, Coralee,
     /// Got Framed, the art loop's works in sight); -publicArt NO leaves its models out (the cab still meets it).
     let publicArt = UserDefaults.standard.object(forKey: "publicArt") == nil || UserDefaults.standard.bool(forKey: "publicArt")
+    /// The groups of people doing things together on Marina Green and in Golden Gate Park, as the
+    /// game's park life draws them (scene.json `parkLife`); -parkLife NO leaves the parks empty, to
+    /// weigh their figures against the headset's frame time.
+    let parkLife = UserDefaults.standard.object(forKey: "parkLife") == nil || UserDefaults.standard.bool(forKey: "parkLife")
     /// The fare's rider slowly looks about while seated, as the game's does (the body skinned, its
     /// head turned each frame); -riderLooks NO holds their first seated frame's pose.
     let riderLooks = UserDefaults.standard.object(forKey: "riderLooks") == nil || UserDefaults.standard.bool(forKey: "riderLooks")

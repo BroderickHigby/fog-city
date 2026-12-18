@@ -4889,3 +4889,48 @@ test("the street scenery capture still leaves out the junction boxes and their p
   assert.ok(read('visionos/tools/capture-scenery.mjs').includes("if (sub === 'street-detail' && /^(road paint|junctions) /.test(names[2] ?? o.name)) return false;"), 'capture-scenery.mjs leaves both out');
   assert.ok(read('visionos/tools/export-scene.mjs').includes('const marks = buildMarkingMeshes(junctions, (x, z) => meshGroundHeight(world, x, z) ?? 0);'), 'export-scene.mjs lays them');
 });
+
+test('the park\'s groups are still stepped, placed and drawn as park-life/index.js does it (core/park-life.mjs mirrors its update)', () => {
+  const index = readFileSync(new URL('../../waterfront/park-life/index.js', import.meta.url), 'utf8');
+  for (const line of [
+    'export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, SMALL_PROP_M = 240;',
+    'const LIFT = 0.085;',
+    "const groups = placeGroups().map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));",
+    "    : ground(x, z) + (g.venue === 'concourse' ? CONCOURSE_LIFT : LIFT);",
+    'for (const g of groups) { g.d = Math.hypot(g.x - eye.x, g.z - eye.z, Math.max(0, eye.y - 60) * 0.8); nearest = Math.min(nearest, g.d); }',
+    'if (nearest > WAKE_M) { if (awake) root.visible = false; return; }',
+    'const live = groups.filter((g) => g.d < LIVE_M).sort((a, b) => a.d - b.d).slice(0, caps.groups);',
+    'const player = state.player ?? state.car, onFoot = !!state.onFoot, sports = !!state.ride?.sports, speed = Math.abs(state.car?.speed ?? 0);',
+    'if (g.stage && g.stageY == null) g.stageY = ground(BANDSHELL.x, BANDSHELL.z) + STAGE.top;',
+    'if (!g.members) g.members = castGroup(g).map((m) => ({ ...m, look: lookFor(m, parkPrint(m)), react: 0, wave: 0 }));',
+    'const rx = player ? player.x - g.x : 1e9, rz = player ? player.z - g.z : 1e9, pd = Math.hypot(rx, rz);',
+    "const stareWanted = !onFoot && sports && pd < 34 + g.radius && speed < 16 && spec.stare === 'stop' ? 1 : 0;",
+    'g.stare += (stareWanted - g.stare) * (1 - Math.exp(-dt * (stareWanted ? 2.5 : 1.2)));',
+    'g.t = freeze != null ? freeze + (g.t0 ?? (g.t0 = 0)) : g.t + dt * (1 - 0.92 * g.stare);',
+    'const target = player ? [rx * c + rz * s, -rx * s + rz * c] : null;',
+    'if (target && !st.creature && !g.stage) {',
+    'const r = reactTo(g, m, st, target, { onFoot, sports, speed, dt, distance: pd, stare: g.stare });',
+    'if (r.weight > 0.01) ({ pose, heading } = reactionPose(m, st, r, g.t));',
+    'let wx = g.x + x * c - z * s, wz = g.z + x * s + z * c;',
+    'if (cd < 2.8 && cd > 1e-3) { wx += (cx / cd) * (2.8 - cd); wz += (cz / cd) * (2.8 - cd); }',
+    'const gy = support(g, wx, wz), wy = gy + (st.lift ?? 0);',
+    'const wh = g.heading + heading;',
+    "if (m.kind === 'dog') figures.dog([wx, wy, wz], wh, st.creature, m.look, m.scale ?? 1);",
+    'else figures.duck([wx, wy, wz], wh, st.creature, m.look);',
+    'const j = solvePose(m.d, e.pose);',
+    'else figures.person([wx, wy, wz], wh, j, m.d, m.look);',
+  ]) assert.ok(index.includes(line), `park-life/index.js: ${line}`);
+  const near = readFileSync(new URL('../../waterfront/park-life/near-bodies.js', import.meta.url), 'utf8');
+  for (const line of [
+    'export const outfitOf = (m) => CROWD_FILES[(m.seed >>> 3) % CROWD_FILES.length];',
+    "  if (m.kind !== 'adult' || m.sport || m.vest || m.skates || m.role === 'runner' || m.role === 'skater') return null;",
+    "  return discoLook(m.seed, outfitOf(m), m.role === 'dancer');",
+  ]) assert.ok(near.includes(line), `park-life/near-bodies.js: ${line}`);
+  assert.ok(main.includes('parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather });'), 'main.js calls park life once a frame with the car');
+  const figures = readFileSync(new URL('../../waterfront/park-life/figures.js', import.meta.url), 'utf8');
+  // (three's instanced normal: the app turns the figures' normals as this shader chunk does)
+  const normal = readFileSync(new URL('../../node_modules/three/src/renderers/shaders/ShaderChunk/defaultnormal_vertex.glsl.js', import.meta.url), 'utf8');
+  assert.ok(normal.includes('transformedNormal /= vec3( dot( im[ 0 ], im[ 0 ] ), dot( im[ 1 ], im[ 1 ] ), dot( im[ 2 ], im[ 2 ] ) );'), 'three turns an instance\'s normals by its columns over their squared lengths');
+  assert.ok(figures.includes("const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });"), 'figures.js: the figure finish');
+  assert.ok(figures.includes("const hairMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0 });"), 'figures.js: the hair finish');
+});

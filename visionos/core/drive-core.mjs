@@ -16,7 +16,8 @@
 // three.js, no DOM, no clock, no Math.random.
 import { DT, SIM_VERSION } from '../../src/sim/contract.ts';
 import { CAR, sampleGround, bodyAfter } from '../../src/sim/car.ts';
-import { meshGroundHeight } from '../../src/sim/world.ts';
+import { meshGroundHeight, cellKey } from '../../src/sim/world.ts';
+import { TILE_SIZE_M } from '../../src/geo/project.ts';
 import { propsNear, PROP_SPECS } from '../../src/sim/props.ts';
 import { makeRoute } from '../../waterfront/route.mjs';
 import { makeMarinaFare } from '../../waterfront/marina-fare.mjs';
@@ -98,8 +99,9 @@ import { impactFeedback } from '../../waterfront/gamepad-feedback.mjs';
 import { createSliceTrails, MARK_HEAD, MARK_ROW, MARK_WIDTH, MARK_IMPRINT } from './tyre-marks.mjs';
 import { createSliceRaceFx, FX_HEAD, SMOKE_ROW, SKID_ROW, SPARK_ROW, FLAME_ROW } from './race-fx.mjs';
 import { createBayFm } from './bay-fm.mjs';
+import { createParkLife, PARK_PART, PARK_SHAPES, PARK_HAIR } from './park-life.mjs';
 
-export const CORE_VERSION = 44;
+export const CORE_VERSION = 45;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -962,6 +964,13 @@ export function createDriveCore(source, options = {}) {
   // The air taxis over the city (core/air-taxis.mjs), on the same clock.
   const airTaxis = harness ? null : createAirTaxis();
   let scenic = 0;
+  // The groups of people doing things together on Marina Green and in Golden Gate Park (the game's
+  // park life, core/park-life.mjs), on the drawn ground; a group on ground the slice does not hold
+  // is never drawn (its ground is not known). Asleep while the cab is far from every park.
+  const parkLife = harness ? null : createParkLife({
+    ground: terrainGround,
+    grounded: (x, z) => !world.tileGround || world.tileGround.has(cellKey(Math.floor(x / TILE_SIZE_M), Math.floor(z / TILE_SIZE_M))),
+  });
   // The dogs the crowd's dog walkers lead and its pigeons (view.js render, core/animals.mjs): made
   // with each new crowd
   let animals = null;
@@ -1137,6 +1146,13 @@ export function createDriveCore(source, options = {}) {
   const airTaxisPacked = () => airTaxis?.packed() ?? [];
   /** Each piece of the public art's level as last chosen, by art.ids (0 off, 1 its far model, 2 its near one: ART_LEVELS). */
   const publicArtPacked = () => art?.packed() ?? [];
+  /**
+   * The park's live groups as the app builds them (core/park-life.mjs info: `version`, and each
+   * group's id, activity, origin and its members' parts, [shape, r, g, b]), or null with none.
+   */
+  const parkLifeInfo = () => (parkLife ? { shapes: PARK_SHAPES, hair: PARK_HAIR, part: PARK_PART, ...parkLife.info() } : null);
+  /** The park's groups' parts as last posed (core/park-life.mjs packed, PARK_PART each). */
+  const parkLifePacked = () => parkLife?.packed() ?? [];
   /**
    * The bay's boats and the air taxis posed by the page's clock, which runs from the drive's making
    * through every tick, crash and new drive alike (main.js `seconds`; its frame hands it to
@@ -2364,6 +2380,9 @@ export function createDriveCore(source, options = {}) {
     // their walkers, their trot moved on by the ground covered and eased by the frame's time, and
     // the pigeons pecking, stepping off from those near and drifting home)
     if (crowd && animals) animals.pose(car, shyOf, DT);
+    // (main.js frame: `parkLife(scene, terrainGround, dt, camera, { player, car: rendered.car, onFoot,
+    // ride, weather })`, the cab for the camera and the car alike; the taxi is no sports car)
+    parkLife?.step(DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, { x: car.x, z: car.z, speed: car.speed });
     // (view.js render, its near tier: the people nearest its camera drawn as the game's skinned
     // bodies, their clips chosen and stepped by the frame's time)
     if (crowd && nearBodies) stepNear();
@@ -2885,7 +2904,7 @@ export function createDriveCore(source, options = {}) {
     publicArt: art,
     /** The south waterfront's circles (core/south-contacts.mjs createSouthContacts), or null; the market's tents the tables stand at. */
     southContacts: south, stallTents: () => tents,
-    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
+    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /**
      * The tyres' marks (core/tyre-marks.mjs): the ring's size, the packed layout and the stripe's
      * edge as the game paints it (segments 0 with no marks: the headless harness, or `tyreMarks: false`).
@@ -2975,6 +2994,8 @@ export function createDriveCore(source, options = {}) {
     boats,
     /** The air taxis (core/air-taxis.mjs), for tests. */
     airTaxis,
+    /** The park's groups (core/park-life.mjs createParkLife), for tests; null in the harness. */
+    parkLife,
     /** The bodies inside the cars and in their doorways after the last tick (aboard.mjs update), for tests. */
     get streetcarRiders() { return insideBodies; },
     /** The scrape the impact tracker heard on the last tick (impacts.mjs update's `scrape`, as street-audio.js hands voices.scrape), for tests; null when nothing slid. */

@@ -190,6 +190,22 @@ export function createBridge(sliceText, options = {}) {
      */
     airTaxiPoses: () => core.airTaxisPacked(),
     /**
+     * The park's live groups (drive-core.mjs parkLifeInfo) and how many times they have changed:
+     * read `parkLifeVersion` each frame and the JSON text of `parkLife` only when it moves. The
+     * text: { shapes (the figure shapes, a part's shape indexes them), hair (those drawn with the
+     * hair finish), part (numbers a part takes in parkLifePoses), version, groups: [{ id,
+     * activity, venue, origin [x, y, z], members: [[[shape, r, g, b], ...], ...] }] }, or "null".
+     */
+    parkLifeVersion: () => core.parkLife?.version ?? -1,
+    parkLife: () => JSON.stringify(core.parkLifeInfo()),
+    /**
+     * The park's groups' parts as the last tick posed them (drive-core.mjs parkLifePacked), in the
+     * text's order (group, member, part): 12 numbers each, the part's basis columns X, Y, Z (world
+     * axes, scaled; a limb's are mirrored, as the game draws it) and its place from the group's
+     * origin; all zeros for a member not drawn.
+     */
+    parkLifePoses: () => core.parkLifePacked(),
+    /**
      * The public art's levels as the last call chose them (drive-core.mjs publicArtPacked): one a
      * piece, in the scene's `publicArt.items` order (the ribbon, the two sculptures, the loop
      * gallery's works): 0 hidden, 1 its far model, 2 its near model.

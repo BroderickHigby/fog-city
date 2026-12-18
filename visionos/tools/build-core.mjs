@@ -20,7 +20,12 @@ export const REAL_THREE = Object.freeze([
   'visionos/core/boarding.mjs', 'waterfront/boarding/index.js', 'waterfront/boarding/pose.mjs',
   // (the tyres' marks: the game's own view of them and of the soil they lift, core/tyre-marks.mjs)
   'waterfront/tire-trails.js', 'waterfront/contact-effects/soil-view.js',
+  // (the park's figures: figures.js lookFor's colours, three's Color from the hex in sRGB to linear)
+  'waterfront/park-life/figures.js',
+  // (and the pass culling figures.js imports for its CulledSet: its module-level Box3 and Vector3s)
+  'src/render/pass-cull.ts',
 ]);
+const ASSET_URL = /new URL\(\s*(['"])([^'"`]+)\1\s*,\s*import\.meta\.url\s*\)/g;
 export const REAL_THREE_NAMES = Object.freeze(['three', 'three/addons/utils/SkeletonUtils.js']);
 
 export async function bundleCore() {
@@ -43,6 +48,14 @@ export async function bundleCore() {
         if (importer && REAL_THREE.some((file) => importer.replace(/\\/g, '/').endsWith(file)) && REAL_THREE_NAMES.includes(source))
           return this.resolve(source, importer, { ...options, skipSelf: true });
         return fileURLToPath(new URL('../core/no-three.mjs', import.meta.url));
+      },
+      // (a game module's own asset addresses, new URL('./x.webp', import.meta.url), are not the drive's: JavaScriptCore
+      // has no URL, and vite would inline each picture into the bundle (alamo-square/park.js's four, 1.1 MB). Each
+      // stands as an object with the asset's name for its href, so an address nothing reads is left out)
+      transform(code, id) {
+        if (!/[\\/](waterfront|src)[\\/]/.test(id) || !code.includes('import.meta.url')) return null;
+        const out = code.replace(ASSET_URL, (_, quote, name) => `({ href: ${JSON.stringify(`asset:${name}`)} })`);
+        return out === code ? null : { code: out, map: null };
       },
     }],
     build: {

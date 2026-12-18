@@ -1156,7 +1156,7 @@ var FogCityDriveCore = (function(exports) {
 	};
 	var M_PER_DEG_LAT = 110992.5853;
 	var M_PER_DEG_LON = 88075.7734;
-	function toLocal$2(lat, lon) {
+	function toLocal$3(lat, lon) {
 		return {
 			x: (lon - ORIGIN.lon) * M_PER_DEG_LON,
 			z: -(lat - ORIGIN.lat) * M_PER_DEG_LAT
@@ -5995,7 +5995,7 @@ var FogCityDriveCore = (function(exports) {
 		return best;
 	}
 	var linear = (c) => c < .04045 ? c * .0773993808 : Math.pow(c * .9478672986 + .0521327014, 2.4);
-	function rgb(hex) {
+	function rgb$1(hex) {
 		const v = parseInt(hex.slice(1), 16);
 		return [
 			linear((v >> 16 & 255) / 255),
@@ -6004,9 +6004,9 @@ var FogCityDriveCore = (function(exports) {
 		];
 	}
 	var STONE$1 = {
-		top: rgb(CURB_COLORS.top),
-		side: rgb(CURB_COLORS.side),
-		seam: rgb(CURB_COLORS.seam)
+		top: rgb$1(CURB_COLORS.top),
+		side: rgb$1(CURB_COLORS.side),
+		seam: rgb$1(CURB_COLORS.seam)
 	};
 	/** Same rendered curb surface when the caller already owns a grid of candidate segments. */
 	function stoneTopIn(segments, x, z) {
@@ -7939,6 +7939,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 	};
 	var Vector2$1 = class extends Inert {};
+	var Vector3$1 = class extends Inert {};
 	var Color$1 = class extends Inert {};
 	var MathUtils$1 = Object.freeze({ smoothstep(x, min, max) {
 		if (x <= min) return 0;
@@ -9196,12 +9197,12 @@ var FogCityDriveCore = (function(exports) {
 	//#region waterfront/embarcadero/terminal-plaza.mjs
 	var metre = .23;
 	var point$2 = ([u, v]) => [-780 + u * metre, -1020 + v * metre];
-	var ring = (points) => points.map(point$2);
+	var ring$1 = (points) => points.map(point$2);
 	var fills = [];
 	function area(kind, points) {
 		const shape = {
 			kind,
-			ring: ring(points)
+			ring: ring$1(points)
 		};
 		fills.push(shape);
 		return shape.ring;
@@ -9337,7 +9338,7 @@ var FogCityDriveCore = (function(exports) {
 		northernBeds,
 		southernBeds
 	];
-	ring([
+	ring$1([
 		[114, 53],
 		[193, 119],
 		[257, 188],
@@ -9349,11 +9350,11 @@ var FogCityDriveCore = (function(exports) {
 		[612, 660],
 		[681, 749]
 	]);
-	ring([
+	ring$1([
 		[560, 433],
 		[550, 547],
 		[566, 568]
-	]), ring([
+	]), ring$1([
 		[617, 436],
 		[606, 541],
 		[576, 563]
@@ -9674,10 +9675,10 @@ var FogCityDriveCore = (function(exports) {
 			half
 		};
 	}));
-	var mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+	var mix$1 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 	function along$1(points, t) {
 		const n = points.length - 1, i = Math.min(n - 1, Math.floor(t * n));
-		return mix(points[i], points[i + 1], t * n - i);
+		return mix$1(points[i], points[i + 1], t * n - i);
 	}
 	var dx$1 = center$1.front[1][0] - center$1.front[0][0];
 	var dz$1 = center$1.front[1][1] - center$1.front[0][1];
@@ -9689,14 +9690,14 @@ var FogCityDriveCore = (function(exports) {
 	function standPoint(bank, s, t) {
 		if (bank.roundEnd) {
 			const i = Math.max(1, rounded.findIndex((v, index) => index > 0 && t <= v));
-			const left = mix(bank.roundEnd[i - 1], bank.roundEnd[i], (t - rounded[i - 1]) / (rounded[i] - rounded[i - 1]));
-			const right = mix(bank.front.at(-1), bank.rear.at(-1), t);
-			const linear = mix(bank.front[0], bank.rear[0], t);
-			const p = mix(linear, right, s), w = Math.max(0, 1 - s / .18);
+			const left = mix$1(bank.roundEnd[i - 1], bank.roundEnd[i], (t - rounded[i - 1]) / (rounded[i] - rounded[i - 1]));
+			const right = mix$1(bank.front.at(-1), bank.rear.at(-1), t);
+			const linear = mix$1(bank.front[0], bank.rear[0], t);
+			const p = mix$1(linear, right, s), w = Math.max(0, 1 - s / .18);
 			const offset = ((left[0] - linear[0]) * tangent[0] + (left[1] - linear[1]) * tangent[1]) * w;
 			return [p[0] + offset * tangent[0], p[1] + offset * tangent[1]];
 		}
-		return mix(along$1(bank.front, s), along$1(bank.rear, s), t);
+		return mix$1(along$1(bank.front, s), along$1(bank.rear, s), t);
 	}
 	var standTop = (bank, row) => bank.floor + bank.plinth + row * bank.rise;
 	var halfAisle = .018;
@@ -10054,7 +10055,7 @@ var FogCityDriveCore = (function(exports) {
 	/** Compass bearing (radians clockwise from north) of a direction (dx, dz). */
 	var bearing = (dx, dz) => Math.atan2(dx, -dz);
 	/** A frame from an origin and a unit +s axis; +t is 90 degrees to the left of +s. */
-	function frame$2(origin, axis) {
+	function frame$4(origin, axis) {
 		const [ex, ez] = axis, len = Math.hypot(ex, ez);
 		const e = [ex / len, ez / len], n = [e[1], -e[0]];
 		return {
@@ -10259,7 +10260,7 @@ var FogCityDriveCore = (function(exports) {
 		bays: 19,
 		replaces: ["201006.0001208"]
 	});
-	frame$2([-3490.96, -1012.85], [.98679, -.16186]);
+	frame$4([-3490.96, -1012.85], [.98679, -.16186]);
 	Object.freeze({
 		id: "marina-grocery",
 		address: "15 Marina Blvd",
@@ -10429,7 +10430,7 @@ var FogCityDriveCore = (function(exports) {
 		/** Seeded share of stalls with a parked car (the photo's daytime count). */
 		occupancy: .62
 	});
-	frame$2([-3474.14, -648.27], [27.53, -4.7]);
+	frame$4([-3474.14, -648.27], [27.53, -4.7]);
 	Object.freeze({
 		id: "moscone-clubhouse",
 		replaces: ["201006.0003101"],
@@ -14052,7 +14053,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/street-life/kit.mjs
-	var lin$1 = (hex) => {
+	var lin$2 = (hex) => {
 		const c = (v) => {
 			v /= 255;
 			return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
@@ -14063,22 +14064,22 @@ var FogCityDriveCore = (function(exports) {
 			c(hex & 255)
 		];
 	};
-	lin$1(15657180);
-	lin$1(2896952);
-	lin$1(14275526);
-	lin$1(5920594);
-	lin$1(12170152);
-	lin$1(11117722);
-	lin$1(2829871);
-	lin$1(10638394);
-	lin$1(8010280);
-	lin$1(15195593);
-	lin$1(1842462);
-	lin$1(9278101);
-	lin$1(1909800);
-	lin$1(15263452);
-	lin$1(9181718);
-	lin$1(2763564);
+	lin$2(15657180);
+	lin$2(2896952);
+	lin$2(14275526);
+	lin$2(5920594);
+	lin$2(12170152);
+	lin$2(11117722);
+	lin$2(2829871);
+	lin$2(10638394);
+	lin$2(8010280);
+	lin$2(15195593);
+	lin$2(1842462);
+	lin$2(9278101);
+	lin$2(1909800);
+	lin$2(15263452);
+	lin$2(9181718);
+	lin$2(2763564);
 	Object.freeze({
 		width: 2.8,
 		depth: .75,
@@ -14217,7 +14218,7 @@ var FogCityDriveCore = (function(exports) {
 	]);
 	//#endregion
 	//#region waterfront/city-air/roof-detail.mjs
-	var lin = (hex) => {
+	var lin$1 = (hex) => {
 		const c = (v) => {
 			v /= 255;
 			return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
@@ -14237,38 +14238,38 @@ var FogCityDriveCore = (function(exports) {
 		14603973,
 		13223615,
 		12170410
-	].map(lin);
+	].map(lin$1);
 	[
 		12105390,
 		10987684,
 		12894389,
 		10132376
-	].map(lin);
-	lin(7039333);
+	].map(lin$1);
+	lin$1(7039333);
 	[
 		10133666,
 		9212822,
 		11777974,
 		8225670
-	].map(lin);
+	].map(lin$1);
 	[
 		9413549,
 		11123135,
 		14672864
-	].map(lin);
-	lin(1973274);
+	].map(lin$1);
+	lin$1(1973274);
 	[
 		9071180,
 		8019267,
 		10189656
-	].map(lin);
-	lin(1910067);
+	].map(lin$1);
+	lin$1(1910067);
 	[
 		9062968,
 		8078902,
 		10119765
-	].map(lin);
-	[7300185, 9146255].map(lin);
+	].map(lin$1);
+	[7300185, 9146255].map(lin$1);
 	new Map(Object.entries({
 		east: [
 			[19369e3, [
@@ -14338,14 +14339,14 @@ var FogCityDriveCore = (function(exports) {
 	}).flatMap(([direction, edges]) => edges.map(([id]) => ["c" + id, direction])));
 	//#endregion
 	//#region waterfront/street-canopy/trunks.mjs
-	var TRUNK$1 = Object.freeze({
+	var TRUNK$2 = Object.freeze({
 		round: .41,
 		spreading: .44,
 		upright: .33,
 		cypress: .48,
 		pine: .58
 	});
-	TRUNK$1.upright, TRUNK$1.spreading;
+	TRUNK$2.upright, TRUNK$2.spreading;
 	Object.freeze(["broadleaf", "conifer"]);
 	Object.freeze({
 		x0: -1760,
@@ -14908,7 +14909,7 @@ var FogCityDriveCore = (function(exports) {
 		15129798,
 		7307124,
 		13084538
-	].map(lin$1), [
+	].map(lin$2), [
 		15196628,
 		14275266,
 		13158077,
@@ -14916,7 +14917,7 @@ var FogCityDriveCore = (function(exports) {
 		14866109,
 		11121070,
 		14010286
-	].map(lin$1), [
+	].map(lin$2), [
 		15722195,
 		15326404,
 		15786710,
@@ -14924,20 +14925,20 @@ var FogCityDriveCore = (function(exports) {
 		14472904,
 		15920352,
 		15257788
-	].map(lin$1), [
+	].map(lin$2), [
 		14998991,
 		14209215,
 		13617596,
 		15261900
-	].map(lin$1), [
+	].map(lin$2), [
 		13223872,
 		11908013,
 		14605267
-	].map(lin$1), [
+	].map(lin$2), [
 		14209474,
 		12762025,
 		12038566
-	].map(lin$1);
+	].map(lin$2);
 	[
 		2310447,
 		6037275,
@@ -14945,14 +14946,14 @@ var FogCityDriveCore = (function(exports) {
 		2042948,
 		6965806,
 		8022586
-	].map(lin$1);
+	].map(lin$2);
 	[
 		15328732,
 		13617597,
 		8219221,
 		10132116,
 		5660778
-	].map(lin$1);
+	].map(lin$2);
 	[
 		3103292,
 		7218212,
@@ -14961,8 +14962,8 @@ var FogCityDriveCore = (function(exports) {
 		10849378,
 		10170146,
 		3828586
-	].map(lin$1);
-	STREET_COLORS.map((hex) => lin$1(parseInt(hex.slice(1), 16)));
+	].map(lin$2);
+	STREET_COLORS.map((hex) => lin$2(parseInt(hex.slice(1), 16)));
 	var reserved$1 = new Set(NB_EMBARCADERO);
 	var bothKerbsReserved = (edge) => reserved$1.has(edge.id);
 	var indexCache = /* @__PURE__ */ new WeakMap();
@@ -14990,7 +14991,7 @@ var FogCityDriveCore = (function(exports) {
 		steer: 0,
 		actions: 0
 	};
-	function hash$8(text) {
+	function hash$11(text) {
 		let value = 2166136261;
 		for (const c of text) value = Math.imul(value ^ c.charCodeAt(0), 16777619);
 		return value >>> 0;
@@ -15032,9 +15033,9 @@ var FogCityDriveCore = (function(exports) {
 					"government-permit",
 					"limited-no-parking"
 				].includes(k))) continue;
-				const seed = hash$8(edge.id + side);
+				const seed = hash$11(edge.id + side);
 				for (let s = 23 + seed % 19, slot = 0; s < path.len - 21; s += 21 + seed % 11, slot++) {
-					const id = "parked:" + edge.id + ":" + side + ":" + slot, h = hash$8(id);
+					const id = "parked:" + edge.id + ":" + side + ":" + slot, h = hash$11(id);
 					if (h % 5 < 2) continue;
 					const model = parkedModel(h, streetVehicles, sportsVehicles), p = pathPoint(path, s);
 					const offset = (edge.widthM / 2 - model.totalWidthM / 2 - .22) * direction;
@@ -15272,7 +15273,7 @@ var FogCityDriveCore = (function(exports) {
 		see: 95,
 		inside: 13
 	});
-	var hash$7 = (s) => {
+	var hash$10 = (s) => {
 		let h = 2166136261;
 		for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
 		return h >>> 0;
@@ -15287,7 +15288,7 @@ var FogCityDriveCore = (function(exports) {
 		if (course.clear) return true;
 		if (near.s >= course.start - R.gridBack && near.s <= course.start + R.clearAfter) return true;
 		if (course.north && near.s >= R.pinch[0] && near.s <= R.pinch[1]) return true;
-		return hash$7(v.id) % R.thin !== 0;
+		return hash$10(v.id) % R.thin !== 0;
 	}
 	/**
 	* The street's cars a rival at `point` sees beyond the street's own 12 m reach: contact circles (each
@@ -16863,7 +16864,7 @@ var FogCityDriveCore = (function(exports) {
 	});
 	//#endregion
 	//#region waterfront/car-sound.mjs
-	var ease$1 = (n, target, dt, time) => n + (target - n) * (1 - Math.exp(-dt / time));
+	var ease$2 = (n, target, dt, time) => n + (target - n) * (1 - Math.exp(-dt / time));
 	var unit$3 = (n) => Math.max(0, Math.min(1, n));
 	/** The taxi as a petrol car: a revvy 2.3 litre inline four (the recorded engine's own speeds). */
 	var TAXI_FOUR = {
@@ -17068,9 +17069,9 @@ var FogCityDriveCore = (function(exports) {
 		if (boost > .5) kickdown = true;
 		const last = before?.model === model ? before : void 0;
 		const lastThrottle = last?.throttle ?? 0;
-		const throttle = ease$1(lastThrottle, p, dt, p > lastThrottle ? pt.kind === "electric" ? .12 : .1 : .07);
+		const throttle = ease$2(lastThrottle, p, dt, p > lastThrottle ? pt.kind === "electric" ? .12 : .1 : .07);
 		const speedChange = (v - (last?.speed ?? v)) / Math.max(.001, dt);
-		const acceleration = ease$1(last?.acceleration ?? 0, speedChange, dt, .24);
+		const acceleration = ease$2(last?.acceleration ?? 0, speedChange, dt, .24);
 		const overrun = unit$3((v - 2) / 8) * (1 - throttle) * (.4 + .6 * unit$3(-acceleration / 2));
 		if (pt.kind === "electric") {
 			const rpm = v * pt.motorRpmPerMps;
@@ -17123,7 +17124,7 @@ var FogCityDriveCore = (function(exports) {
 		const wheel = v * (speed < 0 ? g[0] * .8 : g[gear]);
 		const target = Math.min(e.redlineRpm, Math.max(e.idleRpm + 500 * throttle, wheel + slip));
 		const lastRpm = last?.rpm ?? e.idleRpm;
-		const rpm = ease$1(lastRpm, target, dt, target > lastRpm ? pt.rise : pt.fall);
+		const rpm = ease$2(lastRpm, target, dt, target > lastRpm ? pt.rise : pt.fall);
 		const pulling = cut > 0 ? throttle * .2 : throttle;
 		const rolling = unit$3(v / 29);
 		return {
@@ -19721,7 +19722,7 @@ var FogCityDriveCore = (function(exports) {
 	];
 	Object.freeze({
 		id: "coit-viewer",
-		...toLocal$2(37.802478, -122.405743),
+		...toLocal$3(37.802478, -122.405743),
 		radius: 3
 	});
 	Object.freeze({
@@ -20517,13 +20518,13 @@ var FogCityDriveCore = (function(exports) {
 	var WALK_SIDE_M = .63;
 	var WALK_SAMPLE_S = 1 / 40;
 	var SLIP_COS = Math.cos(SLIP_RAD);
-	function hash$6(n) {
+	function hash$9(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
 		return (h ^ h >>> 16) >>> 0;
 	}
-	var unit$2 = (n) => hash$6(n) / 4294967296;
+	var unit$2 = (n) => hash$9(n) / 4294967296;
 	/** A person's own timing: reaction time and look-ahead window (seconds), and how many ticks a conflict must last. */
 	function personalTiming(id) {
 		const n = (id | 0) ^ 795549075;
@@ -21475,7 +21476,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return dead;
 	}
-	var hash$5 = (n) => {
+	var hash$8 = (n) => {
 		let h = Math.imul(n ^ 2654435769, 2246822507);
 		h ^= h >>> 13;
 		h = Math.imul(h, 3266489909);
@@ -21712,7 +21713,7 @@ var FogCityDriveCore = (function(exports) {
 				}
 			}
 			if (!candidates.length) return null;
-			const { exit, from } = candidates[hash$5(tick * 64 + v.index) % candidates.length];
+			const { exit, from } = candidates[hash$8(tick * 64 + v.index) % candidates.length];
 			const { route: path } = streetsAhead(exit.edge, exit.points, from, exit.to, player);
 			const s = 24, p = path.at(s, path.lane(s));
 			return hiddenFrom(player, p.x, p.z) && free(v, p.x, p.z) ? {
@@ -22693,7 +22694,7 @@ var FogCityDriveCore = (function(exports) {
 		return ((t ^ t >>> 14) >>> 0) / 4294967296;
 	}
 	var range = (w, a, b) => a + (b - a) * next$2(w);
-	function hash$4(n) {
+	function hash$7(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
@@ -22739,11 +22740,11 @@ var FogCityDriveCore = (function(exports) {
 			else w.heading = bearing;
 		}
 	}
-	var wrap$9 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var wrap$10 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	/** Turn on the spot toward a bearing at a person's pace (no snapping round). */
 	function turnToward$1(w, target, rate = 3.2) {
-		const d = wrap$9(target - w.heading), m = rate * DT;
-		w.heading = wrap$9(w.heading + Math.max(-m, Math.min(m, d)));
+		const d = wrap$10(target - w.heading), m = rate * DT;
+		w.heading = wrap$10(w.heading + Math.max(-m, Math.min(m, d)));
 	}
 	/** Where a person not walking looks: the stall, the view, or back the way they came when turning. */
 	function standingLook(w, track) {
@@ -22768,7 +22769,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return Infinity;
 	}
-	function grid(state, active, guests) {
+	function grid$1(state, active, guests) {
 		const cells = /* @__PURE__ */ new Map();
 		const add = (w) => {
 			const k = Math.floor(w.x / 3) + "," + Math.floor(w.z / 3);
@@ -23190,7 +23191,7 @@ var FogCityDriveCore = (function(exports) {
 				framePoint$1(track.frame, w.s, w.u, tmp);
 				const towardPath = Math.atan2(w.dir * tmp.tx, -w.dir * tmp.tz);
 				turnToward$1(w, towardPath, 2.8);
-				if (Math.abs(wrap$9(towardPath - w.heading)) < .06 && (w.leader < 0 || state.people[w.leader].mode !== "depart")) w.mode = "walk";
+				if (Math.abs(wrap$10(towardPath - w.heading)) < .06 && (w.leader < 0 || state.people[w.leader].mode !== "depart")) w.mode = "walk";
 				break;
 			}
 			case "stand": {
@@ -23477,7 +23478,7 @@ var FogCityDriveCore = (function(exports) {
 			p = state.passenger = {
 				tripId: fare.tripId,
 				track: -1,
-				id: resident?.id ?? 1e6 + hash$4(Math.round(fare.pickup.s * 10)) % 997,
+				id: resident?.id ?? 1e6 + hash$7(Math.round(fare.pickup.s * 10)) % 997,
 				state: "waiting",
 				spot,
 				x: resident?.x ?? pt.x,
@@ -23491,7 +23492,7 @@ var FogCityDriveCore = (function(exports) {
 				timer: 0,
 				dir: 1,
 				mode: "stand",
-				rng: hash$4(key.length * 31 + Math.round(fare.pickup.s)),
+				rng: hash$7(key.length * 31 + Math.round(fare.pickup.s)),
 				tx: 0,
 				tz: -1,
 				boardedAt: null,
@@ -23580,7 +23581,7 @@ var FogCityDriveCore = (function(exports) {
 					const toRail = Math.hypot(stance.x - p.x, stance.z - p.z);
 					const travel = Math.atan2(waypoint.x - p.x, p.z - waypoint.z);
 					const turn = Math.max(0, Math.min(1, (.65 - toRail) / .58));
-					facing = travel + wrap$9(entryHeading - travel) * turn;
+					facing = travel + wrap$10(entryHeading - travel) * turn;
 					pace = Math.min(pace, .32 + 1.8 * toRail);
 				}
 				const d = walkTo(waypoint.x, waypoint.z, pace, facing, state.lively ? LIVELY.accel : ACCEL$1);
@@ -23590,7 +23591,7 @@ var FogCityDriveCore = (function(exports) {
 					break;
 				}
 				if (p.approachPath.length <= 1 && d < .05 && speed < .55) {
-					if (state.convertible && Math.abs(wrap$9(entryHeading - p.heading)) > .08) break;
+					if (state.convertible && Math.abs(wrap$10(entryHeading - p.heading)) > .08) break;
 					p.x = stance.x;
 					p.z = stance.z;
 					p.v = 0;
@@ -23735,7 +23736,7 @@ var FogCityDriveCore = (function(exports) {
 		const active = [];
 		const nearby = (w, p) => Math.abs(w.x - p.x) < 230 && Math.abs(w.z - p.z) < 230;
 		for (const w of state.people) if (!w.onFare && (nearby(w, car) || player && nearby(w, player))) active.push(w);
-		const cells = grid(state, active, guests);
+		const cells = grid$1(state, active, guests);
 		const dodgers = active.filter((w) => w.dodge);
 		for (const w of active) {
 			stepPerson(state, w, v, car, cells, dodgers, player);
@@ -28466,7 +28467,7 @@ var FogCityDriveCore = (function(exports) {
 	Number.isFinite;
 	var dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 	/** Unit direction a->b and its left normal (the bay side for south-going lines). */
-	function frame$1(a, b) {
+	function frame$3(a, b) {
 		const L = dist(a, b) || 1, dx = (b[0] - a[0]) / L, dz = (b[1] - a[1]) / L;
 		return {
 			L,
@@ -28480,7 +28481,7 @@ var FogCityDriveCore = (function(exports) {
 	function ferryTransform(doc = landmarks_default) {
 		const e = (doc?.landmarks ?? []).find((l) => l.id === "ferry-building");
 		if (!e) return null;
-		const o = toLocal$2(e.lat, e.lon), th = -e.headingDeg * Math.PI / 180, c = Math.cos(th), s = Math.sin(th);
+		const o = toLocal$3(e.lat, e.lon), th = -e.headingDeg * Math.PI / 180, c = Math.cos(th), s = Math.sin(th);
 		return {
 			x: o.x,
 			z: o.z,
@@ -29931,17 +29932,17 @@ var FogCityDriveCore = (function(exports) {
 	var PASS_S = 1.9;
 	var ALIGHT_GAP = .95;
 	var clamp$13 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-	var wrap$8 = (a) => {
+	var wrap$9 = (a) => {
 		a %= 2 * Math.PI;
 		return a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a;
 	};
-	function hash$3(n) {
+	function hash$6(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
 		return (h ^ h >>> 16) >>> 0;
 	}
-	var unit$1 = (n, salt) => hash$3(n * 2654435761 ^ salt) / 4294967296;
+	var unit$1 = (n, salt) => hash$6(n * 2654435761 ^ salt) / 4294967296;
 	/**
 	* The fixed part: the platforms in world terms and the height functions.
 	* options.ground(x,z)  collider ground (meshGroundHeight), required
@@ -29987,7 +29988,7 @@ var FogCityDriveCore = (function(exports) {
 		const serial = state.serial++;
 		return {
 			id: ID_BASE + serial % ID_SPAN,
-			seed: hash$3(serial * 7919 + 13),
+			seed: hash$6(serial * 7919 + 13),
 			plat: null,
 			a: 0,
 			d: 0,
@@ -30159,14 +30160,14 @@ var FogCityDriveCore = (function(exports) {
 		return Math.acos(clamp$13(cos, -1, 1)) > SIGHT_BEHIND;
 	}
 	function turnToward(r, phi, rate) {
-		r.phi = wrap$8(r.phi + clamp$13(wrap$8(phi - r.phi), -rate * DT, rate * DT));
+		r.phi = wrap$9(r.phi + clamp$13(wrap$9(phi - r.phi), -rate * DT, rate * DT));
 	}
 	/**
 	* Walk toward (ta, td) in the frame; true on arrival. A walker gives way to anyone standing
 	* straight ahead and to walkers with priority (lower id) ahead, keeping 0.52 m between centres.
 	* On the final metre to its own spot it does not wait (it squeezes into its place).
 	*/
-	function walk(r, ta, td, others, speed = r.pref, final = false) {
+	function walk$1(r, ta, td, others, speed = r.pref, final = false) {
 		const da = ta - r.a, dd = td - r.d, dist = Math.hypot(da, dd);
 		if (dist < .03) {
 			r.a = ta;
@@ -30176,7 +30177,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		const dir = Math.atan2(dd, da);
 		turnToward(r, dir, TURN_WALK);
-		const along = Math.max(0, Math.cos(wrap$8(dir - r.phi)));
+		const along = Math.max(0, Math.cos(wrap$9(dir - r.phi)));
 		let want = Math.min(speed, Math.sqrt(2 * ACCEL * dist) + .05) * (.25 + .75 * along);
 		let block = null;
 		const ua = da / dist, ud = dd / dist;
@@ -30210,7 +30211,7 @@ var FogCityDriveCore = (function(exports) {
 	function follow(r, others, speed = r.pref) {
 		while (r.path.length) {
 			const [ta, td] = r.path[0], last = r.path.length === 1;
-			if (!walk(r, ta, td, others, speed, last)) return false;
+			if (!walk$1(r, ta, td, others, speed, last)) return false;
 			r.path = r.path.slice(1);
 			if (!last) return false;
 		}
@@ -30331,7 +30332,7 @@ var FogCityDriveCore = (function(exports) {
 				if (r.startle > 0) r.startle--;
 				switch (r.state) {
 					case "boarding":
-						walk(r, boardA, wallD(p) - p.platSign * .62, [], DOOR_SPEED, true);
+						walk$1(r, boardA, wallD(p) - p.platSign * .62, [], DOOR_SPEED, true);
 						if (insetOf(p, r.d) >= .32 + .25) {
 							r.state = "aboard";
 							r.plat = null;
@@ -30355,7 +30356,7 @@ var FogCityDriveCore = (function(exports) {
 						if (r.state === "queueing" || !r.path.length) {
 							r.state = "queueing";
 							const [qa, qd] = queueSpot$1(p, r.q, boardA);
-							if (walk(r, qa, qd, live, r.pref, true)) {
+							if (walk$1(r, qa, qd, live, r.pref, true)) {
 								turnToward(r, r.q === 0 || !coming ? lookAtTrack(p) : Math.atan2(coming.d - r.d, coming.a - r.a), TURN_STAND);
 								const ahead = here.some((o) => o !== r && (o.state === "queueing" || o.state === "to-queue") && o.q === r.q - 1);
 								if (r.q > 0 && !ahead) r.q--;
@@ -30414,7 +30415,7 @@ var FogCityDriveCore = (function(exports) {
 						break;
 					case "waiting": {
 						const [sa, sd] = p.slots[r.slot] ?? [r.a, r.d];
-						if (r.startle <= 0) walk(r, sa, sd, live, .7, true);
+						if (r.startle <= 0) walk$1(r, sa, sd, live, .7, true);
 						let face;
 						if (coming || stand) {
 							const t = coming ?? {
@@ -30509,7 +30510,7 @@ var FogCityDriveCore = (function(exports) {
 		for (const c of cars) {
 			if (c.mode !== "run" || c.door > 0) continue;
 			const dest = c.leg === "nb" ? "north" : "south", on = live.filter((r) => (r.state === "aboard" || r.state === "to-alight") && r.car === c.id);
-			const want = 2 + hash$3(c.trip * 7 + (c.id === "pcc-1" ? 1 : 2)) % 3;
+			const want = 2 + hash$6(c.trip * 7 + (c.id === "pcc-1" ? 1 : 2)) % 3;
 			if (on.length < want && live.filter((r) => r.state !== "gone").length < 44) live.push(rider(s, {
 				state: "aboard",
 				car: c.id,
@@ -30561,7 +30562,7 @@ var FogCityDriveCore = (function(exports) {
 				const p = model.plats[r.plat], w = al.frameWorld(r.a, r.d), inset = insetOf(p, r.d);
 				x = w.x;
 				z = w.z;
-				heading = wrap$8(headingOf(w.tx, w.tz) + r.phi);
+				heading = wrap$9(headingOf(w.tx, w.tz) + r.phi);
 				const lo = Math.min(p.band[0], p.edge) + .01, hi = Math.max(p.band[1], p.edge) - .01, top = model.platformY(p, r.a, clamp$13(r.d, lo, hi));
 				if (inset > -.45) {
 					const rail = al.railTop(r.a, p.track), f = clamp$13((inset + .45) / 1, 0, 1), k = f * f * (3 - 2 * f);
@@ -30965,15 +30966,15 @@ var FogCityDriveCore = (function(exports) {
 	//#region waterfront/embarcadero/pier-seventeen-site.mjs
 	var north$5 = [-478.43, -668.7];
 	var south$5 = [-467.71, -654.84];
-	var L$1 = Math.hypot(south$5[0] - north$5[0], south$5[1] - north$5[1]);
+	var L$3 = Math.hypot(south$5[0] - north$5[0], south$5[1] - north$5[1]);
 	var pier17 = {
 		tile: "t-1_-2",
 		building: "201006.0000005",
 		edge: 4,
 		north: north$5,
 		south: south$5,
-		length: L$1,
-		axis: [(south$5[0] - north$5[0]) / L$1, (south$5[1] - north$5[1]) / L$1],
+		length: L$3,
+		axis: [(south$5[0] - north$5[0]) / L$3, (south$5[1] - north$5[1]) / L$3],
 		roof: 11.44,
 		grade: 3.76,
 		darkStart: 1.54,
@@ -31006,7 +31007,7 @@ var FogCityDriveCore = (function(exports) {
 	var bound$1 = (x) => Math.max(0, Math.min(1, x));
 	[...Array.from({ length: 12 }, (_, i) => 8 + (s$4.run - 8) * (i + 1) / 12)];
 	var sideAt$1 = (d) => s$4.darkEnd + (s$4.length - s$4.darkEnd) * bound$1((d - 8) / (s$4.run - 8));
-	({ ...s$4 }), xy$3(L$1, s$4.run), Math.hypot(...vector$2) * s$4.run / (vector$2[0] * s$4.axis[1] - vector$2[1] * s$4.axis[0]), vector$2.map((q) => q / Math.hypot(...vector$2));
+	({ ...s$4 }), xy$3(L$3, s$4.run), Math.hypot(...vector$2) * s$4.run / (vector$2[0] * s$4.axis[1] - vector$2[1] * s$4.axis[0]), vector$2.map((q) => q / Math.hypot(...vector$2));
 	function pier17Ground(v, d, ground) {
 		const [x, z] = xy$3(v, d), h = ground(x, z);
 		const mix = bound$1(Math.min(v, s$4.canopyEnd - v) / .95) * bound$1((d + 4.4) / 2.8) * bound$1((s$4.run - d) / 2.4);
@@ -31182,13 +31183,13 @@ var FogCityDriveCore = (function(exports) {
 	//#region waterfront/embarcadero/pier-seventeen-gable-site.mjs
 	var N = [-495.22, -693.13];
 	var S$1 = pier17.north;
-	var L = Math.hypot(S$1[0] - N[0], S$1[1] - N[1]);
-	var ax = (S$1[0] - N[0]) / L;
-	var az = (S$1[1] - N[1]) / L;
+	var L$2 = Math.hypot(S$1[0] - N[0], S$1[1] - N[1]);
+	var ax = (S$1[0] - N[0]) / L$2;
+	var az = (S$1[1] - N[1]) / L$2;
 	var s$1 = {
 		north: N,
 		south: S$1,
-		length: L,
+		length: L$2,
 		axis: [ax, az],
 		edge: 3,
 		tile: pier17.tile,
@@ -31217,7 +31218,7 @@ var FogCityDriveCore = (function(exports) {
 	var sw = pier17Point(0, 0, 1);
 	var kS = up(sw[0] - S$1[0], sw[2] - S$1[1]);
 	function gablePoint(v, y, d) {
-		const u = v + d * (kN + (kS - kN) * v / L);
+		const u = v + d * (kN + (kS - kN) * v / L$2);
 		return [
 			N[0] + u * ax + d * az,
 			y,
@@ -31226,23 +31227,23 @@ var FogCityDriveCore = (function(exports) {
 	}
 	function gableLocal(x, z) {
 		const X = x - N[0], Z = z - N[1], d = X * az - Z * ax;
-		return [(X * ax + Z * az - d * kN) / (1 + d * (kS - kN) / L), d];
+		return [(X * ax + Z * az - d * kN) / (1 + d * (kS - kN) / L$2), d];
 	}
 	var xy$2 = (v, d) => {
 		const [x, , z] = gablePoint(v, 0, d);
 		return [x, z];
 	};
 	var bound = (v) => Math.max(0, Math.min(1, v));
-	s$1.monitor[0], s$1.ridge, s$1.monitor[1], L - 3.26;
+	s$1.monitor[0], s$1.ridge, s$1.monitor[1], L$2 - 3.26;
 	s$1.monitorStart, s$1.measuredEnd, s$1.run;
 	function gableGround(v, d, ground) {
 		const [x, z] = xy$2(v, d), h = ground(x, z);
-		const mix = bound((d + 4.24) / 2.26) * bound(v / .72) * bound((L - v) / .72);
+		const mix = bound((d + 4.24) / 2.26) * bound(v / .72) * bound((L$2 - v) / .72);
 		return h + .012 + (s$1.grade - h - .012) * mix;
 	}
 	function gableFloor(x, z, ground) {
 		const [v, d] = gableLocal(x, z);
-		if (v < 0 || v > L || d < -4.24 || d > s$1.receive) return null;
+		if (v < 0 || v > L$2 || d < -4.24 || d > s$1.receive) return null;
 		if (d > 0 && !(v >= s$1.portal[0] && v <= s$1.portal[1] || (s$1.northDoor[0] <= v && v <= s$1.northDoor[1] || s$1.southDoor[0] <= v && v <= s$1.southDoor[1]) && d <= s$1.staffDepth)) return null;
 		return gableGround(v, d, ground);
 	}
@@ -31290,14 +31291,14 @@ var FogCityDriveCore = (function(exports) {
 		plinthNose: .035
 	};
 	var northWingPoint = (u, y, out) => sitePoint(s, u, y, out);
-	var toLocal$1 = ([x, z]) => [(x - north$3[0]) * s.axis[0] + (z - north$3[1]) * s.axis[1], (x - north$3[0]) * s.axis[1] - (z - north$3[1]) * s.axis[0]];
+	var toLocal$2 = ([x, z]) => [(x - north$3[0]) * s.axis[0] + (z - north$3[1]) * s.axis[1], (x - north$3[0]) * s.axis[1] - (z - north$3[1]) * s.axis[0]];
 	var plan = [
 		south$3,
 		north$3,
 		[-448.34, -615.74],
 		[-447.77, -614.99],
 		[-426.66, -619.88]
-	].map(toLocal$1);
+	].map(toLocal$2);
 	var normals = plan.slice(1).map(([u, d], i) => {
 		const dx = u - plan[i][0], dz = d - plan[i][1], n = Math.hypot(dx, dz);
 		return [dz / n, -dx / n];
@@ -31686,7 +31687,7 @@ var FogCityDriveCore = (function(exports) {
 		return (x, z) => pier19ArchFloor(x, z, terrainGround) ?? pier19Floor(x, z, terrainGround) ?? gableFloor(x, z, terrainGround) ?? pier17Floor(x, z, terrainGround) ?? northApronFloor(x, z, terrainGround) ?? gateFloor(x, z, terrainGround) ?? pierFifteenFloor(x, z) ?? northFloor(x, z);
 	}
 	function boardingSurface(id, a, b, width) {
-		const { dx, dz, nx, nz, L } = frame$1(a, b);
+		const { dx, dz, nx, nz, L } = frame$3(a, b);
 		const half = width / 2;
 		const corner = ([x, z], side) => [x + side * nx * half, z + side * nz * half];
 		return {
@@ -33153,13 +33154,13 @@ var FogCityDriveCore = (function(exports) {
 		"weight",
 		"coat"
 	]);
-	function hash$2(n) {
+	function hash$5(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
 		return (h ^ h >>> 16) >>> 0;
 	}
-	var unit = (n, salt) => hash$2(n ^ salt) / 4294967296;
+	var unit = (n, salt) => hash$5(n ^ salt) / 4294967296;
 	/**
 	* The dogs of the crowd's dog walkers (view.js: `const dogWalkers=state.people.filter(w=>w.dog);`,
 	* each with its stride `{phase:(w.id*.37)%1,x:NaN,z:NaN,weight:0}`). `people`: the crowd's people.
@@ -49897,6 +49898,348 @@ var FogCityDriveCore = (function(exports) {
 		}
 	};
 	/**
+	* A geometry class for a rectangular cuboid with a given width, height, and depth.
+	* On creation, the cuboid is centred on the origin, with each edge parallel to one
+	* of the axes.
+	*
+	* ```js
+	* const geometry = new THREE.BoxGeometry( 1, 1, 1 );
+	* const material = new THREE.MeshBasicMaterial( { color: 0x00ff00 } );
+	* const cube = new THREE.Mesh( geometry, material );
+	* scene.add( cube );
+	* ```
+	*
+	* @augments BufferGeometry
+	* @demo scenes/geometry-browser.html#BoxGeometry
+	*/
+	var BoxGeometry = class BoxGeometry extends BufferGeometry {
+		/**
+		* Constructs a new box geometry.
+		*
+		* @param {number} [width=1] - The width. That is, the length of the edges parallel to the X axis.
+		* @param {number} [height=1] - The height. That is, the length of the edges parallel to the Y axis.
+		* @param {number} [depth=1] - The depth. That is, the length of the edges parallel to the Z axis.
+		* @param {number} [widthSegments=1] - Number of segmented rectangular faces along the width of the sides.
+		* @param {number} [heightSegments=1] - Number of segmented rectangular faces along the height of the sides.
+		* @param {number} [depthSegments=1] - Number of segmented rectangular faces along the depth of the sides.
+		*/
+		constructor(width = 1, height = 1, depth = 1, widthSegments = 1, heightSegments = 1, depthSegments = 1) {
+			super();
+			this.type = "BoxGeometry";
+			/**
+			* Holds the constructor parameters that have been
+			* used to generate the geometry. Any modification
+			* after instantiation does not change the geometry.
+			*
+			* @type {Object}
+			*/
+			this.parameters = {
+				width,
+				height,
+				depth,
+				widthSegments,
+				heightSegments,
+				depthSegments
+			};
+			const scope = this;
+			widthSegments = Math.floor(widthSegments);
+			heightSegments = Math.floor(heightSegments);
+			depthSegments = Math.floor(depthSegments);
+			const indices = [];
+			const vertices = [];
+			const normals = [];
+			const uvs = [];
+			let numberOfVertices = 0;
+			let groupStart = 0;
+			buildPlane("z", "y", "x", -1, -1, depth, height, width, depthSegments, heightSegments, 0);
+			buildPlane("z", "y", "x", 1, -1, depth, height, -width, depthSegments, heightSegments, 1);
+			buildPlane("x", "z", "y", 1, 1, width, depth, height, widthSegments, depthSegments, 2);
+			buildPlane("x", "z", "y", 1, -1, width, depth, -height, widthSegments, depthSegments, 3);
+			buildPlane("x", "y", "z", 1, -1, width, height, depth, widthSegments, heightSegments, 4);
+			buildPlane("x", "y", "z", -1, -1, width, height, -depth, widthSegments, heightSegments, 5);
+			this.setIndex(indices);
+			this.setAttribute("position", new Float32BufferAttribute(vertices, 3));
+			this.setAttribute("normal", new Float32BufferAttribute(normals, 3));
+			this.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
+			function buildPlane(u, v, w, udir, vdir, width, height, depth, gridX, gridY, materialIndex) {
+				const segmentWidth = width / gridX;
+				const segmentHeight = height / gridY;
+				const widthHalf = width / 2;
+				const heightHalf = height / 2;
+				const depthHalf = depth / 2;
+				const gridX1 = gridX + 1;
+				const gridY1 = gridY + 1;
+				let vertexCounter = 0;
+				let groupCount = 0;
+				const vector = new Vector3();
+				for (let iy = 0; iy < gridY1; iy++) {
+					const y = iy * segmentHeight - heightHalf;
+					for (let ix = 0; ix < gridX1; ix++) {
+						vector[u] = (ix * segmentWidth - widthHalf) * udir;
+						vector[v] = y * vdir;
+						vector[w] = depthHalf;
+						vertices.push(vector.x, vector.y, vector.z);
+						vector[u] = 0;
+						vector[v] = 0;
+						vector[w] = depth > 0 ? 1 : -1;
+						normals.push(vector.x, vector.y, vector.z);
+						uvs.push(ix / gridX);
+						uvs.push(1 - iy / gridY);
+						vertexCounter += 1;
+					}
+				}
+				for (let iy = 0; iy < gridY; iy++) for (let ix = 0; ix < gridX; ix++) {
+					const a = numberOfVertices + ix + gridX1 * iy;
+					const b = numberOfVertices + ix + gridX1 * (iy + 1);
+					const c = numberOfVertices + (ix + 1) + gridX1 * (iy + 1);
+					const d = numberOfVertices + (ix + 1) + gridX1 * iy;
+					indices.push(a, b, d);
+					indices.push(b, c, d);
+					groupCount += 6;
+				}
+				scope.addGroup(groupStart, groupCount, materialIndex);
+				groupStart += groupCount;
+				numberOfVertices += vertexCounter;
+			}
+		}
+		copy(source) {
+			super.copy(source);
+			this.parameters = Object.assign({}, source.parameters);
+			return this;
+		}
+		/**
+		* Factory method for creating an instance of this class from the given
+		* JSON object.
+		*
+		* @param {Object} data - A JSON object representing the serialized geometry.
+		* @return {BoxGeometry} A new instance.
+		*/
+		static fromJSON(data) {
+			return new BoxGeometry(data.width, data.height, data.depth, data.widthSegments, data.heightSegments, data.depthSegments);
+		}
+	};
+	/**
+	* A geometry class for representing a cylinder.
+	*
+	* ```js
+	* const geometry = new THREE.CylinderGeometry( 5, 5, 20, 32 );
+	* const material = new THREE.MeshBasicMaterial( { color: 0xffff00 } );
+	* const cylinder = new THREE.Mesh( geometry, material );
+	* scene.add( cylinder );
+	* ```
+	*
+	* @augments BufferGeometry
+	* @demo scenes/geometry-browser.html#CylinderGeometry
+	*/
+	var CylinderGeometry = class CylinderGeometry extends BufferGeometry {
+		/**
+		* Constructs a new cylinder geometry.
+		*
+		* @param {number} [radiusTop=1] - Radius of the cylinder at the top.
+		* @param {number} [radiusBottom=1] - Radius of the cylinder at the bottom.
+		* @param {number} [height=1] - Height of the cylinder.
+		* @param {number} [radialSegments=32] - Number of segmented faces around the circumference of the cylinder.
+		* @param {number} [heightSegments=1] - Number of rows of faces along the height of the cylinder.
+		* @param {boolean} [openEnded=false] - Whether the base of the cylinder is open or capped.
+		* @param {number} [thetaStart=0] - Start angle for first segment, in radians.
+		* @param {number} [thetaLength=Math.PI*2] - The central angle, often called theta, of the circular sector, in radians.
+		* The default value results in a complete cylinder.
+		*/
+		constructor(radiusTop = 1, radiusBottom = 1, height = 1, radialSegments = 32, heightSegments = 1, openEnded = false, thetaStart = 0, thetaLength = Math.PI * 2) {
+			super();
+			this.type = "CylinderGeometry";
+			/**
+			* Holds the constructor parameters that have been
+			* used to generate the geometry. Any modification
+			* after instantiation does not change the geometry.
+			*
+			* @type {Object}
+			*/
+			this.parameters = {
+				radiusTop,
+				radiusBottom,
+				height,
+				radialSegments,
+				heightSegments,
+				openEnded,
+				thetaStart,
+				thetaLength
+			};
+			const scope = this;
+			radialSegments = Math.floor(radialSegments);
+			heightSegments = Math.floor(heightSegments);
+			const indices = [];
+			const vertices = [];
+			const normals = [];
+			const uvs = [];
+			let index = 0;
+			const indexArray = [];
+			const halfHeight = height / 2;
+			let groupStart = 0;
+			generateTorso();
+			if (openEnded === false) {
+				if (radiusTop > 0) generateCap(true);
+				if (radiusBottom > 0) generateCap(false);
+			}
+			this.setIndex(indices);
+			this.setAttribute("position", new Float32BufferAttribute(vertices, 3));
+			this.setAttribute("normal", new Float32BufferAttribute(normals, 3));
+			this.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
+			function generateTorso() {
+				const normal = new Vector3();
+				const vertex = new Vector3();
+				let groupCount = 0;
+				const slope = (radiusBottom - radiusTop) / height;
+				for (let y = 0; y <= heightSegments; y++) {
+					const indexRow = [];
+					const v = y / heightSegments;
+					const radius = v * (radiusBottom - radiusTop) + radiusTop;
+					for (let x = 0; x <= radialSegments; x++) {
+						const u = x / radialSegments;
+						const theta = u * thetaLength + thetaStart;
+						const sinTheta = Math.sin(theta);
+						const cosTheta = Math.cos(theta);
+						vertex.x = radius * sinTheta;
+						vertex.y = -v * height + halfHeight;
+						vertex.z = radius * cosTheta;
+						vertices.push(vertex.x, vertex.y, vertex.z);
+						normal.set(sinTheta, slope, cosTheta).normalize();
+						normals.push(normal.x, normal.y, normal.z);
+						uvs.push(u, 1 - v);
+						indexRow.push(index++);
+					}
+					indexArray.push(indexRow);
+				}
+				for (let x = 0; x < radialSegments; x++) for (let y = 0; y < heightSegments; y++) {
+					const a = indexArray[y][x];
+					const b = indexArray[y + 1][x];
+					const c = indexArray[y + 1][x + 1];
+					const d = indexArray[y][x + 1];
+					if (radiusTop > 0 || y !== 0) {
+						indices.push(a, b, d);
+						groupCount += 3;
+					}
+					if (radiusBottom > 0 || y !== heightSegments - 1) {
+						indices.push(b, c, d);
+						groupCount += 3;
+					}
+				}
+				scope.addGroup(groupStart, groupCount, 0);
+				groupStart += groupCount;
+			}
+			function generateCap(top) {
+				const centerIndexStart = index;
+				const uv = new Vector2();
+				const vertex = new Vector3();
+				let groupCount = 0;
+				const radius = top === true ? radiusTop : radiusBottom;
+				const sign = top === true ? 1 : -1;
+				for (let x = 1; x <= radialSegments; x++) {
+					vertices.push(0, halfHeight * sign, 0);
+					normals.push(0, sign, 0);
+					uvs.push(.5, .5);
+					index++;
+				}
+				const centerIndexEnd = index;
+				for (let x = 0; x <= radialSegments; x++) {
+					const theta = x / radialSegments * thetaLength + thetaStart;
+					const cosTheta = Math.cos(theta);
+					const sinTheta = Math.sin(theta);
+					vertex.x = radius * sinTheta;
+					vertex.y = halfHeight * sign;
+					vertex.z = radius * cosTheta;
+					vertices.push(vertex.x, vertex.y, vertex.z);
+					normals.push(0, sign, 0);
+					uv.x = cosTheta * .5 + .5;
+					uv.y = sinTheta * .5 * sign + .5;
+					uvs.push(uv.x, uv.y);
+					index++;
+				}
+				for (let x = 0; x < radialSegments; x++) {
+					const c = centerIndexStart + x;
+					const i = centerIndexEnd + x;
+					if (top === true) indices.push(i, i + 1, c);
+					else indices.push(i + 1, i, c);
+					groupCount += 3;
+				}
+				scope.addGroup(groupStart, groupCount, top === true ? 1 : 2);
+				groupStart += groupCount;
+			}
+		}
+		copy(source) {
+			super.copy(source);
+			this.parameters = Object.assign({}, source.parameters);
+			return this;
+		}
+		/**
+		* Factory method for creating an instance of this class from the given
+		* JSON object.
+		*
+		* @param {Object} data - A JSON object representing the serialized geometry.
+		* @return {CylinderGeometry} A new instance.
+		*/
+		static fromJSON(data) {
+			return new CylinderGeometry(data.radiusTop, data.radiusBottom, data.height, data.radialSegments, data.heightSegments, data.openEnded, data.thetaStart, data.thetaLength);
+		}
+	};
+	/**
+	* A geometry class for representing a cone.
+	*
+	* ```js
+	* const geometry = new THREE.ConeGeometry( 5, 20, 32 );
+	* const material = new THREE.MeshBasicMaterial( { color: 0xffff00 } );
+	* const cone = new THREE.Mesh(geometry, material );
+	* scene.add( cone );
+	* ```
+	*
+	* @augments CylinderGeometry
+	* @demo scenes/geometry-browser.html#ConeGeometry
+	*/
+	var ConeGeometry = class ConeGeometry extends CylinderGeometry {
+		/**
+		* Constructs a new cone geometry.
+		*
+		* @param {number} [radius=1] - Radius of the cone base.
+		* @param {number} [height=1] - Height of the cone.
+		* @param {number} [radialSegments=32] - Number of segmented faces around the circumference of the cone.
+		* @param {number} [heightSegments=1] - Number of rows of faces along the height of the cone.
+		* @param {boolean} [openEnded=false] - Whether the base of the cone is open or capped.
+		* @param {number} [thetaStart=0] - Start angle for first segment, in radians.
+		* @param {number} [thetaLength=Math.PI*2] - The central angle, often called theta, of the circular sector, in radians.
+		* The default value results in a complete cone.
+		*/
+		constructor(radius = 1, height = 1, radialSegments = 32, heightSegments = 1, openEnded = false, thetaStart = 0, thetaLength = Math.PI * 2) {
+			super(0, radius, height, radialSegments, heightSegments, openEnded, thetaStart, thetaLength);
+			this.type = "ConeGeometry";
+			/**
+			* Holds the constructor parameters that have been
+			* used to generate the geometry. Any modification
+			* after instantiation does not change the geometry.
+			*
+			* @type {Object}
+			*/
+			this.parameters = {
+				radius,
+				height,
+				radialSegments,
+				heightSegments,
+				openEnded,
+				thetaStart,
+				thetaLength
+			};
+		}
+		/**
+		* Factory method for creating an instance of this class from the given
+		* JSON object.
+		*
+		* @param {Object} data - A JSON object representing the serialized geometry.
+		* @return {ConeGeometry} A new instance.
+		*/
+		static fromJSON(data) {
+			return new ConeGeometry(data.radius, data.height, data.radialSegments, data.heightSegments, data.openEnded, data.thetaStart, data.thetaLength);
+		}
+	};
+	/**
 	* A polyhedron is a solid in three dimensions with flat faces. This class
 	* will take an array of vertices, project them onto a sphere, and then
 	* divide them up to the desired level of detail.
@@ -50301,6 +50644,113 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		static fromJSON(data) {
 			return new PlaneGeometry(data.width, data.height, data.widthSegments, data.heightSegments);
+		}
+	};
+	/**
+	* A class for generating a sphere geometry.
+	*
+	* ```js
+	* const geometry = new THREE.SphereGeometry( 15, 32, 16 );
+	* const material = new THREE.MeshBasicMaterial( { color: 0xffff00 } );
+	* const sphere = new THREE.Mesh( geometry, material );
+	* scene.add( sphere );
+	* ```
+	*
+	* @augments BufferGeometry
+	* @demo scenes/geometry-browser.html#SphereGeometry
+	*/
+	var SphereGeometry = class SphereGeometry extends BufferGeometry {
+		/**
+		* Constructs a new sphere geometry.
+		*
+		* @param {number} [radius=1] - The sphere radius.
+		* @param {number} [widthSegments=32] - The number of horizontal segments. Minimum value is `3`.
+		* @param {number} [heightSegments=16] - The number of vertical segments. Minimum value is `2`.
+		* @param {number} [phiStart=0] - The horizontal starting angle in radians.
+		* @param {number} [phiLength=Math.PI*2] - The horizontal sweep angle size.
+		* @param {number} [thetaStart=0] - The vertical starting angle in radians.
+		* @param {number} [thetaLength=Math.PI] - The vertical sweep angle size.
+		*/
+		constructor(radius = 1, widthSegments = 32, heightSegments = 16, phiStart = 0, phiLength = Math.PI * 2, thetaStart = 0, thetaLength = Math.PI) {
+			super();
+			this.type = "SphereGeometry";
+			/**
+			* Holds the constructor parameters that have been
+			* used to generate the geometry. Any modification
+			* after instantiation does not change the geometry.
+			*
+			* @type {Object}
+			*/
+			this.parameters = {
+				radius,
+				widthSegments,
+				heightSegments,
+				phiStart,
+				phiLength,
+				thetaStart,
+				thetaLength
+			};
+			widthSegments = Math.max(3, Math.floor(widthSegments));
+			heightSegments = Math.max(2, Math.floor(heightSegments));
+			const thetaEnd = Math.min(thetaStart + thetaLength, Math.PI);
+			let index = 0;
+			const grid = [];
+			const vertex = new Vector3();
+			const normal = new Vector3();
+			const indices = [];
+			const vertices = [];
+			const normals = [];
+			const uvs = [];
+			for (let iy = 0; iy <= heightSegments; iy++) {
+				const verticesRow = [];
+				const v = iy / heightSegments;
+				const theta = thetaStart + v * thetaLength;
+				const y = radius * Math.cos(theta);
+				const ringRadius = Math.sqrt(radius * radius - y * y);
+				let uOffset = 0;
+				if (iy === 0 && thetaStart === 0) uOffset = .5 / widthSegments;
+				else if (iy === heightSegments && thetaEnd === Math.PI) uOffset = -.5 / widthSegments;
+				for (let ix = 0; ix <= widthSegments; ix++) {
+					const u = ix / widthSegments;
+					const phi = phiStart + u * phiLength;
+					vertex.x = -ringRadius * Math.cos(phi);
+					vertex.y = y;
+					vertex.z = ringRadius * Math.sin(phi);
+					vertices.push(vertex.x, vertex.y, vertex.z);
+					normal.copy(vertex).normalize();
+					normals.push(normal.x, normal.y, normal.z);
+					uvs.push(u + uOffset, 1 - v);
+					verticesRow.push(index++);
+				}
+				grid.push(verticesRow);
+			}
+			for (let iy = 0; iy < heightSegments; iy++) for (let ix = 0; ix < widthSegments; ix++) {
+				const a = grid[iy][ix + 1];
+				const b = grid[iy][ix];
+				const c = grid[iy + 1][ix];
+				const d = grid[iy + 1][ix + 1];
+				if (iy !== 0 || thetaStart > 0) indices.push(a, b, d);
+				if (iy !== heightSegments - 1 || thetaEnd < Math.PI) indices.push(b, c, d);
+			}
+			this.setIndex(indices);
+			this.setAttribute("position", new Float32BufferAttribute(vertices, 3));
+			this.setAttribute("normal", new Float32BufferAttribute(normals, 3));
+			this.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
+		}
+		copy(source) {
+			super.copy(source);
+			this.parameters = Object.assign({}, source.parameters);
+			return this;
+		}
+		/**
+		* Factory method for creating an instance of this class from the given
+		* JSON object.
+		*
+		* @param {Object} data - A JSON object representing the serialized geometry.
+		* @return {SphereGeometry} A new instance.
+		*/
+		static fromJSON(data) {
+			return new SphereGeometry(data.radius, data.widthSegments, data.heightSegments, data.phiStart, data.phiLength, data.thetaStart, data.thetaLength);
 		}
 	};
 	/**
@@ -54372,7 +54822,7 @@ var FogCityDriveCore = (function(exports) {
 		return mixamo ? "jog" : have("run") ? "run" : locomotion;
 	}
 	/** Smoothstep: eases in and out; its steepest slope is 1.5. */
-	function ease(u) {
+	function ease$1(u) {
 		return u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u);
 	}
 	/**
@@ -54390,7 +54840,7 @@ var FogCityDriveCore = (function(exports) {
 		const dx = dodge.sx - dodge.tx;
 		const dz = dodge.sz - dodge.tz;
 		if (Math.sqrt(dx * dx + dz * dz) * 1.5 > 6 * (dodge.dur / 60) + 1e-9) return out;
-		const k = 1 - ease((dodge.t + alpha) / dodge.dur);
+		const k = 1 - ease$1((dodge.t + alpha) / dodge.dur);
 		out.x = dx * k;
 		out.z = dz * k;
 		return out;
@@ -55178,10 +55628,10 @@ var FogCityDriveCore = (function(exports) {
 			arms
 		};
 	}
-	var _a$1 = new Vector3();
-	var _b$1 = new Vector3();
-	var _c$1 = new Vector3();
-	var _t$1 = new Vector3();
+	var _a$2 = new Vector3();
+	var _b$2 = new Vector3();
+	var _c$3 = new Vector3();
+	var _t$2 = new Vector3();
 	var _d$1 = new Vector3();
 	var _p = new Vector3();
 	var _w$1 = new Vector3();
@@ -55198,28 +55648,28 @@ var FogCityDriveCore = (function(exports) {
 		bone.updateMatrixWorld(true);
 	}
 	/** Two-bone reach: the limb's end goes to `target` (as near as it reaches), its middle joint toward `pole`. */
-	function reach$1(limb, target, pole) {
-		limb.upper.getWorldPosition(_a$1);
-		limb.lower.getWorldPosition(_b$1);
-		limb.end.getWorldPosition(_c$1);
-		const la = _a$1.distanceTo(_b$1), lb = _b$1.distanceTo(_c$1);
+	function reach$2(limb, target, pole) {
+		limb.upper.getWorldPosition(_a$2);
+		limb.lower.getWorldPosition(_b$2);
+		limb.end.getWorldPosition(_c$3);
+		const la = _a$2.distanceTo(_b$2), lb = _b$2.distanceTo(_c$3);
 		if (!(la > 1e-4 && lb > 1e-4)) return;
-		_d$1.subVectors(target, _a$1);
+		_d$1.subVectors(target, _a$2);
 		const dist = Math.min(Math.max(_d$1.length(), Math.abs(la - lb) + .001), la + lb - .001);
 		_d$1.normalize();
 		_p.copy(pole).addScaledVector(_d$1, -pole.dot(_d$1));
 		if (_p.lengthSq() < 1e-8) _p.set(0, 0, 1).addScaledVector(_d$1, -_d$1.z);
 		_p.normalize();
 		const cosA = Math.min(1, Math.max(-1, (la * la + dist * dist - lb * lb) / (2 * la * dist)));
-		_w$1.copy(_a$1).addScaledVector(_d$1, la * cosA).addScaledVector(_p, la * Math.sqrt(1 - cosA * cosA));
-		_u.subVectors(_b$1, _a$1).normalize();
-		_t$1.subVectors(_w$1, _a$1).normalize();
-		rotateWorld(limb.upper, _q$1.setFromUnitVectors(_u, _t$1));
-		limb.lower.getWorldPosition(_b$1);
-		limb.end.getWorldPosition(_c$1);
-		_u.subVectors(_c$1, _b$1).normalize();
-		_t$1.subVectors(target, _b$1).normalize();
-		rotateWorld(limb.lower, _q$1.setFromUnitVectors(_u, _t$1));
+		_w$1.copy(_a$2).addScaledVector(_d$1, la * cosA).addScaledVector(_p, la * Math.sqrt(1 - cosA * cosA));
+		_u.subVectors(_b$2, _a$2).normalize();
+		_t$2.subVectors(_w$1, _a$2).normalize();
+		rotateWorld(limb.upper, _q$1.setFromUnitVectors(_u, _t$2));
+		limb.lower.getWorldPosition(_b$2);
+		limb.end.getWorldPosition(_c$3);
+		_u.subVectors(_c$3, _b$2).normalize();
+		_t$2.subVectors(target, _b$2).normalize();
+		rotateWorld(limb.lower, _q$1.setFromUnitVectors(_u, _t$2));
 	}
 	var _ankles = [new Vector3(), new Vector3()];
 	var _soles = [new Quaternion(), new Quaternion()];
@@ -55256,10 +55706,10 @@ var FogCityDriveCore = (function(exports) {
 		if (pose.roll) {
 			const pivot = .55;
 			_q$1.setFromAxisAngle(_right, -pose.roll);
-			_a$1.set(0, pivot, 0);
-			_b$1.copy(_a$1).applyQuaternion(_q$1);
+			_a$2.set(0, pivot, 0);
+			_b$2.copy(_a$2).applyQuaternion(_q$1);
 			root.quaternion.premultiply(_q$1);
-			root.position.add(_a$1.sub(_b$1));
+			root.position.add(_a$2.sub(_b$2));
 		}
 		root.updateMatrixWorld(true);
 		rig.legs.forEach((leg, i) => {
@@ -55267,24 +55717,24 @@ var FogCityDriveCore = (function(exports) {
 			leg.end.getWorldQuaternion(_soles[i]);
 		});
 		if (pose.drop > 0) {
-			rig.pelvis.getWorldPosition(_a$1);
-			_a$1.y -= pose.drop;
-			rig.pelvis.parent.worldToLocal(_a$1);
-			rig.pelvis.position.copy(_a$1);
+			rig.pelvis.getWorldPosition(_a$2);
+			_a$2.y -= pose.drop;
+			rig.pelvis.parent.worldToLocal(_a$2);
+			rig.pelvis.position.copy(_a$2);
 			rig.pelvis.updateMatrixWorld(true);
 		}
 		if (pose.lean) rotateWorld(rig.spine, _q$1.setFromAxisAngle(_right, -pose.lean));
 		rig.legs.forEach((leg, i) => {
-			const target = _t$1.copy(_ankles[i]);
+			const target = _t$2.copy(_ankles[i]);
 			if (pose.tuck > 0) {
-				leg.upper.getWorldPosition(_c$1);
-				leg.lower.getWorldPosition(_a$1);
-				leg.end.getWorldPosition(_b$1);
-				const length = _c$1.distanceTo(_a$1) + _a$1.distanceTo(_b$1);
-				target.copy(_c$1).addScaledVector(UP$1, -(length - .06 - pose.tuck * .42)).addScaledVector(_fwd, (i === 0 ? .06 : -.04) - .05 * pose.tuck);
+				leg.upper.getWorldPosition(_c$3);
+				leg.lower.getWorldPosition(_a$2);
+				leg.end.getWorldPosition(_b$2);
+				const length = _c$3.distanceTo(_a$2) + _a$2.distanceTo(_b$2);
+				target.copy(_c$3).addScaledVector(UP$1, -(length - .06 - pose.tuck * .42)).addScaledVector(_fwd, (i === 0 ? .06 : -.04) - .05 * pose.tuck);
 			}
 			_pole$1.copy(_fwd).addScaledVector(UP$1, .1);
-			reach$1(leg, target.clone(), _pole$1);
+			reach$2(leg, target.clone(), _pole$1);
 			if (pose.roll === 0) {
 				leg.end.getWorldQuaternion(_qa$1);
 				leg.end.parent.getWorldQuaternion(_qp);
@@ -55296,9 +55746,9 @@ var FogCityDriveCore = (function(exports) {
 		if (k <= 0) return;
 		rig.arms.forEach((arm, i) => {
 			const side = i === 0 ? -1 : 1;
-			arm.upper.getWorldPosition(_a$1);
+			arm.upper.getWorldPosition(_a$2);
 			arm.end.getWorldPosition(_hand);
-			const want = _b$1.copy(_a$1);
+			const want = _b$2.copy(_a$2);
 			switch (pose.arms) {
 				case "back":
 					want.addScaledVector(_fwd, -.32).addScaledVector(UP$1, -.42).addScaledVector(_right, side * .12);
@@ -55317,7 +55767,7 @@ var FogCityDriveCore = (function(exports) {
 			}
 			_hand.lerp(want, k);
 			_pole$1.copy(_fwd).multiplyScalar(-1).addScaledVector(UP$1, -.4).addScaledVector(_right, side * .4);
-			reach$1(arm, _hand.clone(), _pole$1);
+			reach$2(arm, _hand.clone(), _pole$1);
 		});
 	}
 	/** Shortest signed turn from a to b, in (-pi, pi]. */
@@ -57313,20 +57763,20 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return out;
 	}
-	var _a = new Vector3();
-	var _b = new Vector3();
-	var _c = new Vector3();
+	var _a$1 = new Vector3();
+	var _b$1 = new Vector3();
+	var _c$2 = new Vector3();
 	var _d = new Vector3();
-	var _e = new Vector3();
+	var _e$1 = new Vector3();
 	var _q = new Quaternion();
 	var _q2 = new Quaternion();
-	var _m = new Matrix4();
+	var _m$1 = new Matrix4();
 	var pos = (o, v) => v.setFromMatrixPosition(o.matrixWorld);
 	/** Rotate `bone` (a world-space swing, its roll kept) so the line to `child` points along `dir`. */
 	function aim(bone, child, dir) {
-		pos(child, _a).sub(pos(bone, _b));
-		if (_a.lengthSq() < 1e-12 || dir.lengthSq() < 1e-12) return;
-		_q.setFromUnitVectors(_a.normalize(), _c.copy(dir).normalize());
+		pos(child, _a$1).sub(pos(bone, _b$1));
+		if (_a$1.lengthSq() < 1e-12 || dir.lengthSq() < 1e-12) return;
+		_q.setFromUnitVectors(_a$1.normalize(), _c$2.copy(dir).normalize());
 		bone.getWorldQuaternion(_q2).premultiply(_q);
 		bone.parent.getWorldQuaternion(_q).invert();
 		bone.quaternion.copy(_q.multiply(_q2));
@@ -57334,11 +57784,11 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** Set a bone's world rotation from its local X (along the bone) and local Y, given in world space. */
 	function orient(bone, x, y) {
-		_a.copy(x).normalize();
-		_b.copy(y).addScaledVector(_a, -_a.dot(y)).normalize();
-		_c.crossVectors(_a, _b);
-		_m.makeBasis(_a, _b, _c);
-		_q2.setFromRotationMatrix(_m);
+		_a$1.copy(x).normalize();
+		_b$1.copy(y).addScaledVector(_a$1, -_a$1.dot(y)).normalize();
+		_c$2.crossVectors(_a$1, _b$1);
+		_m$1.makeBasis(_a$1, _b$1, _c$2);
+		_q2.setFromRotationMatrix(_m$1);
 		bone.parent.getWorldQuaternion(_q).invert();
 		bone.quaternion.copy(_q.multiply(_q2));
 		bone.updateWorldMatrix(false, true);
@@ -57360,9 +57810,9 @@ var FogCityDriveCore = (function(exports) {
 	* Two-bone IK: `upper` (hip or shoulder), `fore` (knee or elbow), `end` (ankle or wrist) to `target`,
 	* bending toward `pole` (a world direction). Out of reach, the limb points at it nearly straight.
 	*/
-	function reach(upper, fore, end, target, pole) {
+	function reach$1(upper, fore, end, target, pole) {
 		pos(upper, _s);
-		const la = pos(fore, _d).distanceTo(_s), lb = pos(end, _e).distanceTo(_d);
+		const la = pos(fore, _d).distanceTo(_s), lb = pos(end, _e$1).distanceTo(_d);
 		_to.subVectors(target, _s);
 		const d = Math.min(Math.max(_to.length(), Math.abs(la - lb) + .001), la + lb - .001);
 		_to.normalize();
@@ -57372,7 +57822,7 @@ var FogCityDriveCore = (function(exports) {
 		const cosA = (la * la + d * d - lb * lb) / (2 * la * d), sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
 		_elbow.copy(_to).multiplyScalar(la * cosA).addScaledVector(_pv, la * sinA).add(_s);
 		aim(upper, fore, _elbow.sub(_s));
-		aim(fore, end, _e.copy(target).sub(pos(fore, _d)));
+		aim(fore, end, _e$1.copy(target).sub(pos(fore, _d)));
 	}
 	/** The palm point is this far along the hand (x) and toward the palm (y) from the wrist joint (seat-pose.mjs PALM). */
 	var PALM = Object.freeze({
@@ -57382,7 +57832,7 @@ var FogCityDriveCore = (function(exports) {
 	/** The palm point of a posed hand bone, in the root's parent frame. */
 	function palmPoint(hand, out = new Vector3()) {
 		const e = hand.matrixWorld.elements;
-		return hand.getWorldPosition(out).addScaledVector(_a.set(e[0], e[1], e[2]).normalize(), PALM.along).addScaledVector(_b.set(e[4], e[5], e[6]).normalize(), PALM.in);
+		return hand.getWorldPosition(out).addScaledVector(_a$1.set(e[0], e[1], e[2]).normalize(), PALM.along).addScaledVector(_b$1.set(e[4], e[5], e[6]).normalize(), PALM.in);
 	}
 	function curlFingers(b, s, curl) {
 		if (!curl) return;
@@ -57401,7 +57851,7 @@ var FogCityDriveCore = (function(exports) {
 		b[s + "_Finger02"].rotateZ(curl * .3);
 		b[s + "_Hand"].updateWorldMatrix(false, true);
 	}
-	var _v = new Vector3();
+	var _v$1 = new Vector3();
 	var LEADS = /* @__PURE__ */ new WeakMap();
 	function leads(o) {
 		let l = LEADS.get(o.geometry);
@@ -57432,15 +57882,15 @@ var FogCityDriveCore = (function(exports) {
 			if (!o.isSkinnedMesh) return;
 			const n = o.geometry.getAttribute("position").count, lead = leads(o), bones = o.skeleton.bones;
 			for (let i = 0; i < n; i++) {
-				o.getVertexPosition(i, _v);
-				_v.applyMatrix4(o.matrixWorld);
-				if (inv) _v.applyMatrix4(inv);
-				fn(_v, bones[lead[i]].name, i);
+				o.getVertexPosition(i, _v$1);
+				_v$1.applyMatrix4(o.matrixWorld);
+				if (inv) _v$1.applyMatrix4(inv);
+				fn(_v$1, bones[lead[i]].name, i);
 			}
 		});
 	}
 	var UP = new Vector3(0, 1, 0);
-	var hipCentre = (b, out) => pos(b.L_Thigh, out).add(pos(b.R_Thigh, _e)).multiplyScalar(.5);
+	var hipCentre = (b, out) => pos(b.L_Thigh, out).add(pos(b.R_Thigh, _e$1)).multiplyScalar(.5);
 	/**
 	* Prepare the rider `root` (a compacted Rocketbox body, its parent the cab frame) for boarding.
 	* `stand` and `seated` are snapshotPose() of its standing idle and of the occupants' seated pose
@@ -57611,7 +58061,7 @@ var FogCityDriveCore = (function(exports) {
 			}
 			rig.root.updateMatrixWorld(true);
 			hipCentre(b, _hip);
-			rig.root.position.add(_t.copy(target).sub(_hip));
+			rig.root.position.add(_t$1.copy(target).sub(_hip));
 			rig.root.updateMatrixWorld(true);
 		}
 		const k = smoothW(weight);
@@ -57621,7 +58071,7 @@ var FogCityDriveCore = (function(exports) {
 			target.copy(f.hips).addScaledVector(up, -drop * k);
 			rig.root.updateMatrixWorld(true);
 			hipCentre(b, _hip);
-			rig.root.position.add(_t.copy(target).sub(_hip));
+			rig.root.position.add(_t$1.copy(target).sub(_hip));
 			rig.root.updateMatrixWorld(true);
 		}
 		rig.assist = {
@@ -57731,7 +58181,7 @@ var FogCityDriveCore = (function(exports) {
 	var _bx = new Vector3();
 	var _by = new Vector3();
 	var _hip = new Vector3();
-	var _t = new Vector3();
+	var _t$1 = new Vector3();
 	var _r = new Vector3();
 	var _f = new Vector3();
 	var _x = new Vector3();
@@ -57796,7 +58246,7 @@ var FogCityDriveCore = (function(exports) {
 		turn(b.Head, up, -f.look);
 		root.updateMatrixWorld(true);
 		hipCentre(b, _hip);
-		root.position.add(_t.copy(f.hips).sub(_hip));
+		root.position.add(_t$1.copy(f.hips).sub(_hip));
 		root.updateMatrixWorld(true);
 		reachAssist(rig, f, up);
 		if (!f.openTop) headroomAssist(rig, f, right, fwd);
@@ -57805,21 +58255,21 @@ var FogCityDriveCore = (function(exports) {
 			if (!foot) continue;
 			_pole.copy(fwd);
 			if (f.vaultEntry) {
-				_pole.lerp(_t.set(0, 0, -1), .72);
+				_pole.lerp(_t$1.set(0, 0, -1), .72);
 				_pole.normalize();
 			}
 			_pole.addScaledVector(up, .35 + .65 * seatW).addScaledVector(right, side * .18 * (f.splay ?? 1));
-			reach(b[s + "_Thigh"], b[s + "_Calf"], b[s + "_Foot"], foot.ankle, _pole);
+			reach$1(b[s + "_Thigh"], b[s + "_Calf"], b[s + "_Foot"], foot.ankle, _pole);
 			const fy = foot.yaw + side * .12, p = rig.standParams.toePitch - (foot.toeDown ?? 0);
-			_t.set(Math.sin(fy) * Math.cos(p), Math.sin(p), -Math.cos(fy) * Math.cos(p));
-			if (f.upright) _t.applyQuaternion(_q.copy(f.upright));
-			aim(b[s + "_Foot"], b[s + "_Toe0"], _t);
+			_t$1.set(Math.sin(fy) * Math.cos(p), Math.sin(p), -Math.cos(fy) * Math.cos(p));
+			if (f.upright) _t$1.applyQuaternion(_q.copy(f.upright));
+			aim(b[s + "_Foot"], b[s + "_Toe0"], _t$1);
 		}
 		for (const [s, side] of SIDES) {
 			const h = f.hands[s];
 			const arm = ARM.map((n) => b[s + "_" + n]);
 			if (h?.knee) {
-				const knee = pos(b[s + "_Calf"], _t), hip = pos(b[s + "_Thigh"], _e);
+				const knee = pos(b[s + "_Calf"], _t$1), hip = pos(b[s + "_Thigh"], _e$1);
 				_gx.subVectors(knee, hip);
 				if (_gx.lengthSq() < 1e-8) _gx.copy(fwd);
 				_gx.normalize();
@@ -57845,7 +58295,7 @@ var FogCityDriveCore = (function(exports) {
 				else if (h.at === "seatEdge") _pole.copy(up).multiplyScalar(.25).addScaledVector(right, side * .5).addScaledVector(fwd, -.8);
 				else if (h.at === "lever" || h.at === "armrest") _pole.copy(up).multiplyScalar(-.7).addScaledVector(right, -side * .45);
 				else _pole.copy(up).multiplyScalar(-.7).addScaledVector(right, side * .75).addScaledVector(fwd, -.15);
-				reach(arm[0], arm[1], arm[2], _w, _pole);
+				reach$1(arm[0], arm[1], arm[2], _w, _pole);
 				orient(arm[2], _x, _y);
 				if (w < .35) {
 					const k = smoothW(w / .35);
@@ -58661,7 +59111,7 @@ var FogCityDriveCore = (function(exports) {
 	};
 	Object.freeze([0, 1]);
 	var fract = (v) => v - Math.floor(v);
-	function hash$1(n) {
+	function hash$4(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
@@ -58675,7 +59125,7 @@ var FogCityDriveCore = (function(exports) {
 	function chooseSeat(id, taken, door = null) {
 		const from = door == null ? null : doorOf(door);
 		let best = null, bestCost = Infinity;
-		const u = hash$1(id * 2654435761) / 4294967296;
+		const u = hash$4(id * 2654435761) / 4294967296;
 		for (const s of SEATS) {
 			if (taken.has(s.i)) continue;
 			const mate = SEATS.find((o) => o !== s && o.z === s.z && Math.sign(o.x) === Math.sign(s.x));
@@ -58701,12 +59151,12 @@ var FogCityDriveCore = (function(exports) {
 	var QUEUE_GAP = .62;
 	var PAUSE_AT_DOOR = .35;
 	var GET_UP = .35;
-	var wrap$7 = (a) => {
+	var wrap$8 = (a) => {
 		a %= 2 * Math.PI;
 		return a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a;
 	};
 	/** World (x, z) to the car frame of a pose {x, z, heading}. */
-	function toLocal(pose, x, z) {
+	function toLocal$1(pose, x, z) {
 		const dx = x - pose.x, dz = z - pose.z, c = Math.cos(pose.heading), s = Math.sin(pose.heading);
 		return {
 			x: dx * c + dz * s,
@@ -58764,8 +59214,8 @@ var FogCityDriveCore = (function(exports) {
 				r.moving = false;
 				return true;
 			}
-			const turn = wrap$7(yawToward(dx, dz) - r.yaw);
-			r.yaw = wrap$7(r.yaw + Math.max(-4.5 * dt, Math.min(TURN$1 * dt, turn)));
+			const turn = wrap$8(yawToward(dx, dz) - r.yaw);
+			r.yaw = wrap$8(r.yaw + Math.max(-4.5 * dt, Math.min(TURN$1 * dt, turn)));
 			const step = Math.min(dist, WALK * dt * (.3 + .7 * Math.max(0, Math.cos(turn))));
 			r.x += dx / dist * step;
 			r.z += dz / dist * step;
@@ -58812,7 +59262,7 @@ var FogCityDriveCore = (function(exports) {
 							ci = i;
 						}
 					});
-					const local = ci >= 0 ? toLocal(poses[ci], p.x, p.z) : null;
+					const local = ci >= 0 ? toLocal$1(poses[ci], p.x, p.z) : null;
 					if (!r) {
 						r = { id: p.id };
 						riders.set(p.id, r);
@@ -59079,7 +59529,7 @@ var FogCityDriveCore = (function(exports) {
 		forfeit: ["Leaving early? I'll take that as a thousand."],
 		cancel: ["Race off. Nobody saw that."]
 	});
-	var pick = (list, n) => list[(n % list.length + list.length) % list.length];
+	var pick$1 = (list, n) => list[(n % list.length + list.length) % list.length];
 	/** The phases from the offer to the result card in which F, E, fares and ride-along are locked. */
 	var LOCKED = Object.freeze([
 		"grid",
@@ -59126,7 +59576,7 @@ var FogCityDriveCore = (function(exports) {
 		events.push({
 			type: "caption",
 			who,
-			text: pick(list, n)
+			text: pick$1(list, n)
 		});
 	}
 	function to(s, phase) {
@@ -59139,7 +59589,7 @@ var FogCityDriveCore = (function(exports) {
 	function raceLine(s, events, list, n, force = false) {
 		if (!force && s.tick - s.lineAt < TIMING.lineGap) return s;
 		for (let k = 0; k < list.length; k++) {
-			const text = pick(list, n + k);
+			const text = pick$1(list, n + k);
 			if (s.used.includes(text)) continue;
 			events.push({
 				type: "caption",
@@ -59449,7 +59899,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/race/autopilot.mjs
-	var wrap$6 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var wrap$7 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	var clamp$7 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	var AUTOPILOT = Object.freeze({
 		grip: .78,
@@ -59466,7 +59916,7 @@ var FogCityDriveCore = (function(exports) {
 		boostSpeed: 18
 	});
 	/** The turn of the route between s+a and s+b (rad, signed). */
-	var turnBetween = (route, a, b) => wrap$6(route.at(b).heading - route.at(a).heading);
+	var turnBetween = (route, a, b) => wrap$7(route.at(b).heading - route.at(a).heading);
 	/**
 	* One tick. ctx: { lateral (the car's lateral limit, m/s^2), cruise (top speed wanted), lane
 	* (offset, or null for the route's lane), drift (use it), boost (use it), pips (boost pips
@@ -59498,7 +59948,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		const look = clamp$7(lookMin + AUTOPILOT.lookPerMps * v, lookMin, AUTOPILOT.lookMax);
 		const target = route.at(s + look, lane ?? route.lane(s + look));
-		let steer = clamp$7(wrap$6(Math.atan2(target.x - car.x, -(target.z - car.z)) - chi) * (1.6 + .09 * v) - (drifting ? 0 : (car.yawRate ?? 0) * .22), -1, 1);
+		let steer = clamp$7(wrap$7(Math.atan2(target.x - car.x, -(target.z - car.z)) - chi) * (1.6 + .09 * v) - (drifting ? 0 : (car.yawRate ?? 0) * .22), -1, 1);
 		if (wantDrift && !drifting) steer = cornerSide * Math.max(.7, Math.abs(steer));
 		const over = v - limit;
 		const throttle = over > 0 ? 0 : clamp$7(-over * .8, 0, 1);
@@ -60328,7 +60778,7 @@ var FogCityDriveCore = (function(exports) {
 		/** Not again for this long (s) after one ends. */
 		again: 4
 	});
-	var wrap$5 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var wrap$6 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	var clamp$6 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	/**
 	* Did he run on past a corner? ctx: { route, near (route.nearest of his car), car, v (his speed),
@@ -60338,14 +60788,14 @@ var FogCityDriveCore = (function(exports) {
 		const M = MISSED_TURN;
 		if (near.dist < halfRoad + M.past || v > M.most) return null;
 		const before = route.at(Math.max(0, near.s - M.span)).heading, after = route.at(near.s + M.span).heading;
-		const turn = wrap$5(after - before);
+		const turn = wrap$6(after - before);
 		if (Math.abs(turn) < M.turn) return null;
 		if (near.d * Math.sign(turn) > halfRoad) return null;
 		const p = route.at(near.s), fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
 		const ux = (car.x - p.x) / near.dist, uz = (car.z - p.z) / near.dist;
 		if (fx * ux + fz * uz < M.away || car.speed < -.5) return null;
-		if (Math.abs(wrap$5(car.heading - before)) > M.along) return null;
-		if (Math.abs(wrap$5(car.heading - after)) < M.notTurned) return null;
+		if (Math.abs(wrap$6(car.heading - before)) > M.along) return null;
+		if (Math.abs(wrap$6(car.heading - after)) < M.notTurned) return null;
 		return near.s;
 	}
 	/**
@@ -60416,7 +60866,7 @@ var FogCityDriveCore = (function(exports) {
 		};
 		const q = route.at(Math.max(0, m.s - M.aimBack), lane);
 		const rear = car.heading + Math.PI;
-		const err = wrap$5(Math.atan2(q.x - car.x, -(q.z - car.z)) - rear);
+		const err = wrap$6(Math.atan2(q.x - car.x, -(q.z - car.z)) - rear);
 		return {
 			miss: m,
 			input: {
@@ -60637,7 +61087,7 @@ var FogCityDriveCore = (function(exports) {
 			return ((t ^ t >>> 14) >>> 0) / 4294967296;
 		};
 	}
-	var wrap$4 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var wrap$5 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	var clamp$5 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	/**
 	* Dax on the grid at route metre `s`, offset `offset`, at rest. `ground(x, z)`: the road height;
@@ -60854,7 +61304,7 @@ var FogCityDriveCore = (function(exports) {
 		return Infinity;
 	}
 	/** The turn of the route from s+a to s+b (rad, + right). */
-	var turnOf = (route, s, a, b) => wrap$4(route.at(s + b).heading - route.at(s + a).heading);
+	var turnOf = (route, s, a, b) => wrap$5(route.at(s + b).heading - route.at(s + a).heading);
 	/** Has the course turned a corner (over 0.45 rad in 40 m) between route metres a and b? (a cover is once a straight) */
 	function cornerSince(route, a, b) {
 		if (!Number.isFinite(a)) return true;
@@ -60938,7 +61388,7 @@ var FogCityDriveCore = (function(exports) {
 		const margin = P && rel !== null && Math.abs(rel) < 2 * CAR.halfLength + 1 && Math.abs(turnOf(route, near.s, 0, 60)) > .4 ? W.tight : W.clear;
 		const length = Math.max(W.ahead, v * v / (2 * DAX_DRIVE.stopBrake) + W.extra);
 		const c = d.car, going = v > 3 ? Math.atan2(Math.sin(c.heading) * c.speed + Math.cos(c.heading) * (c.lateral ?? 0), -(-Math.cos(c.heading) * c.speed + Math.sin(c.heading) * (c.lateral ?? 0))) : c.heading;
-		const slope = Math.tan(clamp$5(wrap$4(going - route.at(near.s).heading) * (c.speed < -.3 ? 0 : 1), -.6, .6));
+		const slope = Math.tan(clamp$5(wrap$5(going - route.at(near.s).heading) * (c.speed < -.3 ? 0 : 1), -.6, .6));
 		const room0 = (o) => pathRoom(ctx, near, v, o, length, shape, margin, slope);
 		if (room0(want) === Infinity) {
 			d.commit = null;
@@ -61182,7 +61632,7 @@ var FogCityDriveCore = (function(exports) {
 			dax: d,
 			events
 		};
-		const off = wrap$4(route.at(near.s).heading - c.heading);
+		const off = wrap$5(route.at(near.s).heading - c.heading);
 		if (d.loose) {
 			const L = d.loose, t = L.t + dt;
 			if (t < L.seconds || v > DAX_DRIVE.gather * 2.5 && Math.abs(off) > 1 && t < L.seconds + DAX_DRIVE.spin.regrip) {
@@ -61345,7 +61795,7 @@ var FogCityDriveCore = (function(exports) {
 		if (d.rejoin !== void 0 && d.rejoin !== null) {
 			d.rejoin += dt;
 			const R = DAX_DRIVE.rejoin, look = Math.max(R.lookMin, R.lookPerMps * v + 6);
-			const q = route.at(near.s + look, d.lane), aimErr = wrap$4(Math.atan2(q.x - c.x, -(q.z - c.z)) - c.heading);
+			const q = route.at(near.s + look, d.lane), aimErr = wrap$5(Math.atan2(q.x - c.x, -(q.z - c.z)) - c.heading);
 			if (Math.abs(off) < R.aligned && Math.abs(near.d - d.lane) < R.onLine || d.rejoin > (near.dist > halfRoad ? R.mostOff : R.most)) {
 				d.rejoin = null;
 				d.turn = 0;
@@ -61365,7 +61815,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		const backUp = (bk) => {
 			const ahead = c.speed;
-			wrap$4(c.heading - route.at(near.s).heading) * bk.side;
+			wrap$5(c.heading - route.at(near.s).heading) * bk.side;
 			return {
 				throttle: ahead > -W.backSpeed ? -.45 : 0,
 				brake: ahead < -W.backSpeed - .5 ? .4 : 0,
@@ -61400,7 +61850,7 @@ var FogCityDriveCore = (function(exports) {
 			input = backUp(d.back);
 		} else if (d.reverse > 0) {
 			d.reverse = Math.max(0, d.reverse - dt);
-			const q = route.at(near.s + 10, d.lane), aim = wrap$4(Math.atan2(q.x - c.x, -(q.z - c.z)) - c.heading);
+			const q = route.at(near.s + 10, d.lane), aim = wrap$5(Math.atan2(q.x - c.x, -(q.z - c.z)) - c.heading);
 			input = {
 				throttle: c.speed > -DAX_DRIVE.path.backSpeed ? -.55 : 0,
 				steer: -Math.sign(aim || off || 1) * .8,
@@ -61731,7 +62181,7 @@ var FogCityDriveCore = (function(exports) {
 			x: a.x + (b.x - a.x) * t,
 			y: a.y + (b.y - a.y) * t,
 			z: a.z + (b.z - a.z) * t,
-			heading: a.heading + wrap$4(b.heading - a.heading) * t,
+			heading: a.heading + wrap$5(b.heading - a.heading) * t,
 			speed: a.speed + (b.speed - a.speed) * t
 		};
 	}
@@ -62963,7 +63413,7 @@ var FogCityDriveCore = (function(exports) {
 		/** A board the camera comes nearer than near[1] m shrinks away, gone at near[0] m (it never fills the view). */
 		near: Object.freeze([5, 11])
 	});
-	var wrap$3 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var wrap$4 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	/** The next turn ahead of route metre `s`: { corner, dist } or null. */
 	function nextCorner(corners, s) {
 		const c = corners.find((k) => k.s > s - 5);
@@ -63002,7 +63452,7 @@ var FogCityDriveCore = (function(exports) {
 		if (near.dist <= W.offDist) return null;
 		const p = route.at(Math.max(best, near.s) + W.backAhead);
 		return {
-			bearing: wrap$3(Math.atan2(p.x - car.x, -(p.z - car.z)) - car.heading),
+			bearing: wrap$4(Math.atan2(p.x - car.x, -(p.z - car.z)) - car.heading),
 			dist: near.dist
 		};
 	}
@@ -63052,7 +63502,7 @@ var FogCityDriveCore = (function(exports) {
 	});
 	var TURN = Math.PI * 2;
 	var clamp$3 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-	var wrap$2 = (a) => a - TURN * Math.round(a / TURN);
+	var wrap$3 = (a) => a - TURN * Math.round(a / TURN);
 	function toText(bytes) {
 		let s = "";
 		for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
@@ -63141,7 +63591,7 @@ var FogCityDriveCore = (function(exports) {
 		out.x = ghost.x[i] + dx * t;
 		out.z = ghost.z[i] + dz * t;
 		out.y = ghost.y[i] + (ghost.y[j] - ghost.y[i]) * t;
-		out.heading = ghost.heading[i] + wrap$2(ghost.heading[j] - ghost.heading[i]) * t;
+		out.heading = ghost.heading[i] + wrap$3(ghost.heading[j] - ghost.heading[i]) * t;
 		out.pitch = run > .5 && run <= GHOST.jump ? Math.atan2(ghost.y[j] - ghost.y[i], run) : 0;
 		out.done = seconds * ghost.rate >= last;
 		return out;
@@ -63441,6 +63891,7 @@ var FogCityDriveCore = (function(exports) {
 	//#region waterfront/park-life/rig.mjs
 	var TAU = Math.PI * 2;
 	var clamp$2 = (v, a, b) => v < a ? a : v > b ? b : v;
+	var mix = (a, b, t) => a + (b - a) * t;
 	var smooth$4 = (t) => {
 		t = clamp$2(t, 0, 1);
 		return t * t * (3 - 2 * t);
@@ -63656,10 +64107,367 @@ var FogCityDriveCore = (function(exports) {
 		y,
 		z
 	] });
+	var reach = (d) => d.upperArm + d.forearm;
 	function stand(d, o = {}) {
 		return {
 			hipY: d.hipY * .995,
 			...o
+		};
+	}
+	/** Arms hanging, with a gentle sway (0 still). */
+	function hang(d, s, sway = 0) {
+		return side(s, .04 * d.H, -reach(d) * .97, .03 + sway);
+	}
+	/** Walking in place in the root frame; `ph` in cycles, `stride` the foot travel (m). */
+	function walk(d, ph, o = {}) {
+		const stride = o.stride ?? .58 * d.H / 1.72, a = ph * TAU, lift = o.lift ?? .085;
+		const step = (q) => [
+			0,
+			d.ankleY + lift * Math.pow(Math.max(0, Math.cos(q)), 1.6),
+			-.5 * stride * Math.sin(q)
+		];
+		const fl = step(a), fr = step(a + Math.PI);
+		fl[0] = -d.hipHalf * .95;
+		fr[0] = d.hipHalf * .95;
+		const swing = (o.arms ?? 1) * .22 * stride / .58;
+		return {
+			hipY: d.hipY * (.985 - .012 * Math.sin(a) ** 2) - (o.crouch ?? 0),
+			pTurn: .07 * Math.sin(a),
+			cTurn: -.1 * Math.sin(a),
+			cBend: o.lean ?? .03,
+			footL: fl,
+			footR: fr,
+			handL: side(-1, .05 * d.H, -reach(d) * .95, .04 - swing * Math.sin(a)),
+			handR: side(1, .05 * d.H, -reach(d) * .95, .04 + swing * Math.sin(a))
+		};
+	}
+	/** Running in place; `ph` in cycles. */
+	function run(d, ph, o = {}) {
+		const a = ph * TAU, stride = o.stride ?? .9 * d.H / 1.72;
+		const step = (q) => {
+			const swingPhase = Math.cos(q) > 0;
+			return [
+				0,
+				d.ankleY + (swingPhase ? .26 * Math.pow(Math.cos(q), 1.2) : .02),
+				-.5 * stride * Math.sin(q)
+			];
+		};
+		const fl = step(a), fr = step(a + Math.PI);
+		fl[0] = -d.hipHalf * .9;
+		fr[0] = d.hipHalf * .9;
+		const pump = .2 * Math.sin(a);
+		const arms = o.arms ?? 1;
+		return {
+			hipY: d.hipY * (.95 + .035 * Math.abs(Math.cos(a))),
+			pTurn: .09 * Math.sin(a),
+			cTurn: -.14 * Math.sin(a),
+			cBend: o.lean ?? .16,
+			hNod: -.1,
+			footL: fl,
+			footR: fr,
+			kneeL: void 0,
+			kneeR: void 0,
+			handL: arms ? side(-1, .1, -.33, -.12 - pump) : void 0,
+			handR: arms ? side(1, .1, -.33, -.12 + pump) : void 0,
+			elbowL: { c: [
+				-.4,
+				-.3,
+				.8
+			] },
+			elbowR: { c: [
+				.4,
+				-.3,
+				.8
+			] }
+		};
+	}
+	/** Sitting on the grass. kind: 'cross' (cross-legged), 'knees' (knees up), 'legs' (legs out). */
+	function sit(d, kind = "cross", o = {}) {
+		const base = {
+			hipY: .13 * d.H / 1.72 + d.ankleY * .2 + .04,
+			cBend: o.bend ?? .08,
+			pBend: -.12,
+			pointL: .3,
+			pointR: .3
+		};
+		if (kind === "cross") return {
+			...base,
+			footL: [
+				.16,
+				.07,
+				-.34
+			],
+			footR: [
+				-.16,
+				.07,
+				-.3
+			],
+			kneeL: [
+				-1,
+				.2,
+				-.4
+			],
+			kneeR: [
+				1,
+				.2,
+				-.4
+			],
+			toeL: 1.1,
+			toeR: -1.1
+		};
+		if (kind === "knees") return {
+			...base,
+			cBend: o.bend ?? .25,
+			footL: [
+				-.16,
+				d.ankleY,
+				-.48
+			],
+			footR: [
+				.16,
+				d.ankleY,
+				-.48
+			],
+			kneeL: [
+				-.2,
+				1,
+				-.3
+			],
+			kneeR: [
+				.2,
+				1,
+				-.3
+			],
+			pointL: 0,
+			pointR: 0
+		};
+		return {
+			...base,
+			cBend: o.bend ?? -.05,
+			footL: [
+				-.12,
+				.06,
+				-.86
+			],
+			footR: [
+				.12,
+				.06,
+				-.84
+			],
+			kneeL: [
+				0,
+				1,
+				-.2
+			],
+			kneeR: [
+				0,
+				1,
+				-.2
+			],
+			pointL: .1,
+			pointR: .1
+		};
+	}
+	/** Sitting on a bench seat `seat` metres high, the seat under the pelvis, feet on the ground in front. */
+	function sitBench(d, o = {}) {
+		const seat = o.seat ?? .44, knee = d.thigh * .92;
+		return {
+			hipY: seat + .075,
+			pz: .03,
+			pBend: -.06,
+			cBend: o.bend ?? .06,
+			seated: true,
+			footL: [
+				-.14,
+				d.ankleY,
+				-knee - .04
+			],
+			footR: [
+				.14,
+				d.ankleY,
+				-knee + .02
+			],
+			kneeL: [
+				-.1,
+				.6,
+				-1
+			],
+			kneeR: [
+				.1,
+				.6,
+				-1
+			],
+			pointL: .1,
+			pointR: .1,
+			handL: [
+				-.17,
+				seat + .17,
+				-knee * .55
+			],
+			handR: [
+				.17,
+				seat + .17,
+				-knee * .55
+			]
+		};
+	}
+	/** Hands and knees, torso level, facing -z. */
+	function allFours(d, o = {}) {
+		return {
+			hipY: d.thigh + .06,
+			pBend: Math.PI / 2 - (o.tilt ?? .08),
+			cBend: .02,
+			hNod: -1,
+			footL: [
+				-d.hipHalf,
+				.09,
+				d.shin * .92
+			],
+			footR: [
+				d.hipHalf,
+				.09,
+				d.shin * .92
+			],
+			kneeL: [
+				0,
+				-1,
+				-.2
+			],
+			kneeR: [
+				0,
+				-1,
+				-.2
+			],
+			pointL: .95,
+			pointR: .95,
+			handL: [
+				-d.shoulderHalf * .95,
+				.03,
+				-d.torso * .96 - .02
+			],
+			handR: [
+				d.shoulderHalf * .95,
+				.03,
+				-d.torso * .96 - .02
+			],
+			elbowL: [
+				-.2,
+				0,
+				.4
+			],
+			elbowR: [
+				.2,
+				0,
+				.4
+			],
+			ground: true
+		};
+	}
+	/** Kneeling upright (on both knees). */
+	function kneel(d, o = {}) {
+		return {
+			hipY: d.thigh + .07,
+			cBend: o.bend ?? .05,
+			footL: [
+				-d.hipHalf,
+				.08,
+				d.shin * .95
+			],
+			footR: [
+				d.hipHalf,
+				.08,
+				d.shin * .95
+			],
+			kneeL: [
+				0,
+				-1,
+				-.1
+			],
+			kneeR: [
+				0,
+				-1,
+				-.1
+			],
+			pointL: .95,
+			pointR: .95,
+			ground: true
+		};
+	}
+	/** Lying on the back (head toward +z) or the side. */
+	function lie(d, kind = "back", o = {}) {
+		const y = .11 * d.H / 1.72;
+		if (kind === "side") return {
+			hipY: y + .05,
+			pBend: -Math.PI / 2 + .05,
+			pLean: Math.PI / 2 - .15,
+			cBend: .05,
+			hNod: .3,
+			footL: [
+				-.05,
+				.12,
+				-.9
+			],
+			footR: [
+				.05,
+				.22,
+				-.78
+			],
+			kneeL: [
+				0,
+				.3,
+				-1
+			],
+			kneeR: [
+				0,
+				.3,
+				-1
+			],
+			pointL: .6,
+			pointR: .6,
+			ground: true
+		};
+		return {
+			hipY: y,
+			pBend: -Math.PI / 2 + .04,
+			cBend: o.bend ?? .04,
+			hNod: o.nod ?? .35,
+			footL: [
+				-.14,
+				.07 + (o.kickL ?? 0),
+				-.9 + (o.kneesUp ?? 0)
+			],
+			footR: [
+				.14,
+				.07 + (o.kickR ?? 0),
+				-.9 + (o.kneesUp ?? 0)
+			],
+			kneeL: [
+				-.2,
+				1,
+				-.3
+			],
+			kneeR: [
+				.2,
+				1,
+				-.3
+			],
+			pointL: .8,
+			pointR: .8,
+			ground: true
+		};
+	}
+	/** Laughing: a chuckle through the ribcage, head back, a hand on the belly. */
+	function laugh(d, t, pose, o = {}) {
+		const k = o.k ?? 1, c = .5 + .5 * Math.sin(t * 15.7) * Math.sin(t * 3.1 + 1);
+		return {
+			...pose,
+			cBend: (pose.cBend ?? 0) + k * (.06 + .1 * c) * (o.fold ?? 1),
+			hNod: (pose.hNod ?? 0) - k * (.25 + .1 * c),
+			mouth: k * (.5 + .5 * c),
+			...o.hands === false ? {} : {
+				handL: side(-1, .12, -.32, -.24),
+				handR: side(1, .18, -.12 + .05 * c, -.3)
+			}
 		};
 	}
 	/** A wave of the right hand above the head. */
@@ -63676,6 +64484,18 @@ var FogCityDriveCore = (function(exports) {
 			hTilt: s * .1
 		};
 	}
+	var DANCES = [
+		"bounce",
+		"armsUp",
+		"robot",
+		"sprinkler",
+		"point",
+		"shuffle",
+		"airGuitar",
+		"sway",
+		"twist",
+		"raiseRoof"
+	];
 	/** One dance move at beat time `b` (beats). Returns the pose and a turn of the whole body. */
 	function dance(d, move, b, o = {}) {
 		const a = b * Math.PI, bob = Math.abs(Math.sin(a)), s1 = Math.sin(a);
@@ -63850,6 +64670,47 @@ var FogCityDriveCore = (function(exports) {
 				] }
 			};
 		}
+	}
+	/** Blend two poses (numbers and target arrays; a missing value takes the other pose's). */
+	function blendPose(a, b, t, d) {
+		if (t <= 0) return a;
+		if (t >= 1) return b;
+		const out = {};
+		const keys = /* @__PURE__ */ new Set([...Object.keys(a), ...Object.keys(b)]);
+		for (const k of keys) {
+			const va = a[k] ?? defaultOf(k, d), vb = b[k] ?? defaultOf(k, d);
+			if (typeof va === "number" && typeof vb === "number") out[k] = mix(va, vb, t);
+			else if (Array.isArray(va) && Array.isArray(vb)) out[k] = [
+				mix(va[0], vb[0], t),
+				mix(va[1], vb[1], t),
+				mix(va[2], vb[2], t)
+			];
+			else if (va?.c && vb?.c) out[k] = { c: [
+				mix(va.c[0], vb.c[0], t),
+				mix(va.c[1], vb.c[1], t),
+				mix(va.c[2], vb.c[2], t)
+			] };
+			else if (va == null || vb == null) out[k] = va ?? vb;
+			else out[k] = t < .5 ? va : vb;
+		}
+		return out;
+	}
+	function defaultOf(k, d) {
+		if (k === "hipY") return d.hipY;
+		if (k === "handL" || k === "handR") return hang(d, k === "handL" ? -1 : 1);
+		if (k === "footL") return [
+			-d.hipHalf,
+			d.ankleY,
+			0
+		];
+		if (k === "footR") return [
+			d.hipHalf,
+			d.ankleY,
+			0
+		];
+		if (k === "ground") return false;
+		if (/^(knee|elbow)[LR]$/.test(k)) return void 0;
+		return 0;
 	}
 	//#endregion
 	//#region waterfront/race/fans.mjs
@@ -64837,6 +65698,295 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return out;
 	}
+	//#endregion
+	//#region src/render/pass-cull.ts
+	/** Sphere against the planes of a frustum (`skip`: a plane index to ignore). Conservative: never a false 0. */
+	function classifySphere(planes, x, y, z, r, skip = -1) {
+		let inside = 2;
+		for (let i = 0; i < planes.length; i++) {
+			if (i === skip) continue;
+			const p = planes[i], d = p.normal.x * x + p.normal.y * y + p.normal.z * z + p.constant;
+			if (d < -r) return 0;
+			if (d < r) inside = 1;
+		}
+		return inside;
+	}
+	/** Extra metres around an instance in the colour test. */
+	var COLOR_MARGIN_M = .25;
+	/** The frustum's top plane (three's plane order: right, left, bottom, top, far, near). */
+	var TOP = 3;
+	/** Extra metres around an instance in the shadow test (filtering, bias). */
+	var SHADOW_MARGIN_M = .5;
+	/** An instance (bounding sphere) against the colour view (without its top plane while the road may reflect). */
+	function colorInside(views, x, y, z, r) {
+		if (views.all) return 2;
+		return classifySphere(views.color.planes, x, y, z, r + COLOR_MARGIN_M, views.reflection ? TOP : -1);
+	}
+	/** An instance (bounding sphere) against the shadow pass. */
+	function shadowInside(views, x, y, z, r) {
+		if (views.all) return 2;
+		if (views.shadowMode === "none") return 0;
+		if (views.shadowMode === "same" || !views.shadow) return colorInside(views, x, y, z, r);
+		return classifySphere(views.shadow.planes, x, y, z, r + SHADOW_MARGIN_M);
+	}
+	/** A sphere's diameter on screen in pixels (Infinity with the eye inside it, or with the registry off). */
+	function screenPx(views, x, y, z, r) {
+		if (views.all) return Infinity;
+		const e = views.eye, d = Math.hypot(x - e.x, y - e.y, z - e.z);
+		return d <= r ? Infinity : 2 * r / d * views.pxk;
+	}
+	/**
+	* The largest its shadow can look on screen, in pixels: the shadow of a sphere of radius r is at most
+	* r / sin(sun elevation) across, and it lies along the sphere swept away from the sun to the far side
+	* of the light box, so it is seen from no nearer than that segment.
+	*/
+	function shadowPx(views, x, y, z, r) {
+		if (views.all) return Infinity;
+		if (views.shadowMode !== "sun" || !views.shadow) return screenPx(views, x, y, z, r);
+		const sun = views.sunDir, far = views.shadow.planes[4];
+		const rs = r / Math.max(.05, sun.y);
+		_sa.set(x, y, z);
+		const len = Math.max(0, far.distanceToPoint(_sa)) + r;
+		const e = views.eye, ex = e.x - x, ey = e.y - y, ez = e.z - z;
+		const t = Math.min(len, Math.max(0, -(ex * sun.x + ey * sun.y + ez * sun.z)));
+		const d = Math.hypot(ex + sun.x * t, ey + sun.y * t, ez + sun.z * t) - rs;
+		return d <= 0 ? Infinity : 2 * rs / d * views.pxk;
+	}
+	var _sa = new Vector3();
+	/** A blended material: its instances must keep their order. */
+	var blends = (material) => (Array.isArray(material) ? material : [material]).some((m) => m.transparent);
+	/**
+	* Give `mesh` two instance counts: `shadow()` in the shadow pass, `color()` in every other pass.
+	* The mesh's other hooks are kept and run first.
+	*/
+	function splitCounts(mesh, color, shadow) {
+		const beforeRender = mesh.onBeforeRender, beforeShadow = mesh.onBeforeShadow;
+		mesh.onBeforeRender = function(...args) {
+			beforeRender.apply(this, args);
+			mesh.count = color();
+		};
+		mesh.onBeforeShadow = function(...args) {
+			beforeShadow.apply(this, args);
+			mesh.count = shadow();
+		};
+		mesh.userData.passCullSplit = true;
+	}
+	/** A material (or any of a list) that glows, blends or is see-through: it keeps the lower size thresholds. */
+	var glowsOrBlends = (material) => (Array.isArray(material) ? material : [material]).some(glows);
+	var glows = (m) => {
+		const e = m.emissive, i = m.emissiveIntensity ?? 1;
+		return m.transparent || m.blending === 2 || !!m.emissiveMap || !!(e && (e.r + e.g + e.b) * i > .01);
+	};
+	new Vector3();
+	new Vector3();
+	new Vector3();
+	new Matrix4();
+	/** Add [from, to) to an attribute's pending update range, keeping one range (a range not yet uploaded is widened). */
+	function markRange(a, from, to) {
+		if (to <= from) return;
+		const r = a.updateRanges[0];
+		if (!r) a.addUpdateRange(from, to - from);
+		else {
+			const end = Math.max(to, ...a.updateRanges.map((u) => u.start + u.count));
+			r.start = Math.min(from, ...a.updateRanges.map((u) => u.start));
+			r.count = end - r.start;
+			a.updateRanges.length = 1;
+		}
+		a.needsUpdate = true;
+	}
+	/**
+	* One list of instances shared by several InstancedMeshes (the parts of a model, or a tree's bark
+	* and leaves), culled per instance and per pass. The owner writes the source (matrices per mesh,
+	* colours per mesh that has them, one bounding sphere per instance), sets `count` and calls
+	* changed(); flush(views) then writes what each pass draws into the meshes (flush(null): all of it).
+	*/
+	var CulledSet = class {
+		meshes;
+		capacity;
+		matrices;
+		colors;
+		spheres;
+		/** Source instances. */
+		count = 0;
+		colorCount = 0;
+		shadowCount = 0;
+		/**
+		* The meshes' common world matrix when it may not be the identity (the spheres are then in the meshes'
+		* own space and moved to the world for the tests); null: they sit at the origin with no transform.
+		*/
+		transform = null;
+		/**
+		* The size rule's threshold in pixels (null: INSTANCE_PX, or INSTANCE_GLOW_PX for a glowing or blending
+		* material). 0 turns the size rule off: for parts that only read together (a figure's hands and shoes).
+		*/
+		minPx = null;
+		split = false;
+		stale = true;
+		held;
+		next;
+		heldCount = 0;
+		flags;
+		/** Owned mode (cullInstances): the owner's `count` is kept apart from what a pass draws. */
+		owned;
+		drawing = -1;
+		constructor(meshes, capacity, colored = [], owned = false) {
+			this.meshes = meshes;
+			this.capacity = capacity;
+			this.matrices = meshes.map(() => new Float32Array(capacity * 16));
+			this.colors = meshes.map((m, k) => {
+				if (!colored[k]) return null;
+				if (!m.instanceColor) m.instanceColor = new InstancedBufferAttribute(new Float32Array(m.instanceMatrix.count * 3), 3);
+				return new Float32Array(capacity * 3);
+			});
+			this.spheres = new Float32Array(capacity * 4);
+			this.held = new Int32Array(capacity);
+			this.next = new Int32Array(capacity);
+			this.flags = new Uint8Array(capacity);
+			this.owned = owned;
+			for (const mesh of meshes) {
+				mesh.boundingSphere = new Sphere(new Vector3(), 0);
+				mesh.frustumCulled = true;
+				if (!owned) {
+					splitCounts(mesh, () => this.split ? this.colorCount : mesh.count, () => this.split ? this.shadowCount : mesh.count);
+					continue;
+				}
+				let own = mesh.count;
+				Object.defineProperty(mesh, "count", {
+					configurable: true,
+					get: () => this.drawing >= 0 ? this.drawing : own,
+					set: (v) => {
+						own = v;
+						this.count = Math.min(v, this.capacity);
+						this.changed();
+					}
+				});
+				this.count = Math.min(own, capacity);
+				const before = mesh.onBeforeRender, after = mesh.onAfterRender, beforeShadow = mesh.onBeforeShadow, afterShadow = mesh.onAfterShadow;
+				mesh.onBeforeRender = function(...args) {
+					before.apply(this, args);
+					set.drawing = set.colorCount;
+				};
+				mesh.onAfterRender = function(...args) {
+					set.drawing = -1;
+					after.apply(this, args);
+				};
+				mesh.onBeforeShadow = function(...args) {
+					beforeShadow.apply(this, args);
+					set.drawing = set.shadowCount;
+				};
+				mesh.onAfterShadow = function(...args) {
+					set.drawing = -1;
+					afterShadow.apply(this, args);
+				};
+				mesh.userData.passCullSplit = true;
+			}
+			const set = this;
+		}
+		setMatrix(mesh, i, m) {
+			m.toArray(this.matrices[mesh], i * 16);
+		}
+		setColor(mesh, i, c) {
+			const a = this.colors[mesh];
+			if (a) c.toArray(a, i * 3);
+		}
+		setSphere(i, x, y, z, r) {
+			const s = this.spheres, q = i * 4;
+			s[q] = x;
+			s[q + 1] = y;
+			s[q + 2] = z;
+			s[q + 3] = r;
+		}
+		/** The source changed: rewrite everything at the next flush. */
+		changed() {
+			this.stale = true;
+		}
+		flush(views) {
+			const n0 = Math.min(this.count, this.capacity), flags = this.flags, sp = this.spheres;
+			const shadows = this.meshes.some((m) => m.castShadow);
+			let n = 0, shadowCount = 0;
+			const next = this.next;
+			const w = this.transform && !isIdentity(this.transform) ? this.transform : null;
+			const ws = w ? w.getMaxScaleOnAxis() : 1, px = this.minPx ?? (this.meshes.some((m) => glowsOrBlends(m.material)) ? .25 : .5);
+			const sphereAt = (i) => {
+				const q = i * 4;
+				if (w) _sw.set(sp[q], sp[q + 1], sp[q + 2]).applyMatrix4(w);
+				else _sw.set(sp[q], sp[q + 1], sp[q + 2]);
+				return sp[q + 3] * ws;
+			};
+			const seen = (v, r) => colorInside(v, _sw.x, _sw.y, _sw.z, r) > 0 && screenPx(v, _sw.x, _sw.y, _sw.z, r) >= px;
+			const shades = (v, r) => shadows && shadowInside(v, _sw.x, _sw.y, _sw.z, r) > 0 && shadowPx(v, _sw.x, _sw.y, _sw.z, r) >= px;
+			if (!views) {
+				for (let i = 0; i < n0; i++) next[n++] = i;
+				shadowCount = n;
+			} else if (this.meshes.some((m) => blends(m.material))) {
+				for (let i = 0; i < n0; i++) {
+					const r = sphereAt(i);
+					if (seen(views, r) || shades(views, r)) next[n++] = i;
+				}
+				shadowCount = n;
+			} else {
+				for (let i = 0; i < n0; i++) {
+					const r = sphereAt(i);
+					flags[i] = (seen(views, r) ? 1 : 0) | (shades(views, r) ? 2 : 0);
+				}
+				for (let i = 0; i < n0; i++) if (flags[i] & 2) next[n++] = i;
+				shadowCount = n;
+				for (let i = 0; i < n0; i++) if (flags[i] === 1) next[n++] = i;
+			}
+			let first = 0;
+			if (!this.stale) {
+				const same = Math.min(n, this.heldCount);
+				while (first < same && next[first] === this.held[first]) first++;
+			}
+			if (first < n) this.meshes.forEach((mesh, k) => {
+				const src = this.matrices[k], dst = mesh.instanceMatrix.array, csrc = this.colors[k], cdst = mesh.instanceColor?.array;
+				for (let p = first; p < n;) {
+					const start = next[p];
+					let len = 1;
+					while (p + len < n && next[p + len] === start + len) len++;
+					dst.set(src.subarray(start * 16, (start + len) * 16), p * 16);
+					if (csrc && cdst) cdst.set(csrc.subarray(start * 3, (start + len) * 3), p * 3);
+					p += len;
+				}
+				markRange(mesh.instanceMatrix, first * 16, n * 16);
+				if (csrc && mesh.instanceColor) markRange(mesh.instanceColor, first * 3, n * 3);
+			});
+			if (this.stale) {
+				_box.makeEmpty();
+				for (let i = 0; i < n0; i++) {
+					const q = i * 4, r = sp[q + 3];
+					_v.set(sp[q] - r, sp[q + 1] - r, sp[q + 2] - r);
+					_box.expandByPoint(_v);
+					_v.set(sp[q] + r, sp[q + 1] + r, sp[q + 2] + r);
+					_box.expandByPoint(_v);
+				}
+				for (const mesh of this.meshes) {
+					const s = mesh.boundingSphere ?? (mesh.boundingSphere = new Sphere());
+					if (_box.isEmpty()) s.set(s.center.set(0, 0, 0), 0);
+					else _box.getBoundingSphere(s);
+				}
+			}
+			if (first < n || n !== this.heldCount || this.stale) {
+				const swap = this.held;
+				this.held = next;
+				this.next = swap;
+				this.heldCount = n;
+			}
+			this.stale = false;
+			this.split = !!views;
+			this.colorCount = n;
+			this.shadowCount = shadowCount;
+			if (!this.owned) for (const mesh of this.meshes) mesh.count = n;
+		}
+	};
+	var _box = new Box3();
+	var _v = new Vector3();
+	var _sw = new Vector3();
+	var isIdentity = (m) => {
+		const e = m.elements;
+		for (let i = 0; i < 16; i++) if (e[i] !== (i % 5 === 0 ? 1 : 0)) return false;
+		return true;
+	};
 	Object.freeze([
 		{
 			id: "coit-tower",
@@ -66456,7 +67606,7 @@ var FogCityDriveCore = (function(exports) {
 	//#region waterfront/fare-arrows.mjs
 	var SPACING = 12;
 	var COUNT = 9;
-	var wrap$1 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var wrap$2 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	var smooth$1 = MathUtils$1.smoothstep;
 	function fareDirection(route, stop, car, here = route.nearest(car.x, car.z)) {
 		const dir = stop.s < here.s ? -1 : 1;
@@ -66464,7 +67614,7 @@ var FogCityDriveCore = (function(exports) {
 		const join = here.s + dir * SPACING;
 		const next = left <= SPACING ? stop : route.at(join, dir * route.lane(join));
 		return {
-			bearing: wrap$1(Math.atan2(next.x - car.x, car.z - next.z) - car.heading),
+			bearing: wrap$2(Math.atan2(next.x - car.x, car.z - next.z) - car.heading),
 			dir,
 			left,
 			here,
@@ -66490,7 +67640,7 @@ var FogCityDriveCore = (function(exports) {
 			if (ahead < 5) continue;
 			const s = stop.s - dir * i * SPACING;
 			const before = route.at(s - dir * SPACING / 2);
-			const turn = wrap$1(route.at(s + dir * SPACING / 2).heading - before.heading);
+			const turn = wrap$2(route.at(s + dir * SPACING / 2).heading - before.heading);
 			const corner = Math.abs(turn) > Math.PI / 6;
 			const far = corner ? 1 - smooth$1(ahead, 80, 108) : .85 * (1 - smooth$1(ahead, 12, 68));
 			const scale = smooth$1(ahead, 5, 12) * far;
@@ -67385,7 +68535,7 @@ var FogCityDriveCore = (function(exports) {
 		})
 	]);
 	/** A small string hash (FNV-1a): the same trip always gets the same mood. */
-	function hash(text) {
+	function hash$3(text) {
 		let h = 2166136261;
 		for (let i = 0; i < text.length; i++) {
 			h ^= text.charCodeAt(i);
@@ -67393,7 +68543,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return h >>> 0;
 	}
-	var moodFor = (tripId, sequence = 0) => MOODS[(hash(String(tripId)) + sequence) % MOODS.length];
+	var moodFor = (tripId, sequence = 0) => MOODS[(hash$3(String(tripId)) + sequence) % MOODS.length];
 	/** The fare clock (s) for a drop `metres` away by the street route: 60 to 90 s, a share for the mood. */
 	function fareClock(metres, mood = MOODS[3]) {
 		const plain = CLOCK.base + Math.max(0, metres) / CLOCK.metresPerSecond;
@@ -68401,7 +69551,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 	].map((d) => Object.freeze({
 		...d,
-		...toLocal$2(d.lat, d.lon)
+		...toLocal$3(d.lat, d.lon)
 	})));
 	var SIGHT = Object.freeze({
 		ferry: {
@@ -68527,7 +69677,7 @@ var FogCityDriveCore = (function(exports) {
 	});
 	Object.freeze(Object.values(SIGHT).map((s) => Object.freeze({
 		name: s.name.replace(/ (clock tower|gate|crab sign|bends|rotunda|tower|dome)$/, ""),
-		...toLocal$2(s.lat, s.lon)
+		...toLocal$3(s.lat, s.lon)
 	})));
 	/**
 	* Every challenge. Points: `at` {lat, lon} or {x, z} (local metres). Jumps: `crest` and `heading` (compass
@@ -69114,7 +70264,7 @@ var FogCityDriveCore = (function(exports) {
 			stop: 4
 		})
 	});
-	var local = (p) => p.lat !== void 0 ? toLocal$2(p.lat, p.lon) : {
+	var local = (p) => p.lat !== void 0 ? toLocal$3(p.lat, p.lon) : {
 		x: p.x,
 		z: p.z
 	};
@@ -69314,10 +70464,10 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/playground/runs.mjs
 	var DEG = 180 / Math.PI;
-	var wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var wrap$1 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	var slipDeg = (car) => Math.abs(Math.atan2(car.lateral ?? 0, Math.max(.5, Math.abs(car.speed)))) * DEG;
 	/** A point relative to a line through `o` facing `heading`: along (forward +) and across (right +). */
-	function frame(o, heading, p) {
+	function frame$2(o, heading, p) {
 		const { fx, fz } = forward(heading), dx = p.x - o.x, dz = p.z - o.z;
 		return {
 			along: dx * fx + dz * fz,
@@ -69370,7 +70520,7 @@ var FogCityDriveCore = (function(exports) {
 			const hud = (h) => st.hud = h;
 			if (kind === "jump") {
 				const R = RULES.jump, left = R.seconds - s.t;
-				const f = frame(ch.crest, ch.heading, car), lo = (ch.takeoff ?? 0) - 25;
+				const f = frame$2(ch.crest, ch.heading, car), lo = (ch.takeoff ?? 0) - 25;
 				const inWindow = f.along >= lo && f.along <= 45 && Math.abs(f.across) <= R.lane;
 				const airborne = !car.grounded || car.airTicks > 0;
 				if (st.phase === "approach") {
@@ -69416,7 +70566,7 @@ var FogCityDriveCore = (function(exports) {
 											landingSpeed: car.landingSpeed,
 											roll: car.roll,
 											pitch: car.pitch,
-											yawOff: wrap(car.heading - travel)
+											yawOff: wrap$1(car.heading - travel)
 										}
 									}, ch.par),
 									dist,
@@ -69546,7 +70696,7 @@ var FogCityDriveCore = (function(exports) {
 				});
 			}
 			if (kind === "trap") {
-				const R = RULES.trap, left = R.seconds - s.t, f = frame(ch.gate, ch.heading, car);
+				const R = RULES.trap, left = R.seconds - s.t, f = frame$2(ch.gate, ch.heading, car);
 				if (st.prevAlong !== null && st.prevAlong < 0 && f.along >= 0 && Math.abs(f.across) <= R.gate) return {
 					status: "done",
 					result: {
@@ -69640,7 +70790,7 @@ var FogCityDriveCore = (function(exports) {
 		const look = Math.atan2(s.view.fx, -s.view.fz);
 		for (const t of targets) {
 			const d = Math.hypot(t.x - s.view.x, t.z - s.view.z);
-			const off = Math.abs(wrap(Math.atan2(t.x - s.view.x, -(t.z - s.view.z)) - look)) * DEG;
+			const off = Math.abs(wrap$1(Math.atan2(t.x - s.view.x, -(t.z - s.view.z)) - look)) * DEG;
 			if (off <= R.cone && d > t.range) hint = `${t.name}: get closer`;
 			if (off <= R.cone && d <= t.range && (!best || off < best.off)) best = {
 				t,
@@ -69739,7 +70889,7 @@ var FogCityDriveCore = (function(exports) {
 	* - urgent: s left on a clock (not a trial's) from which it shows urgent (`h.clock < 10`)
 	* - stores: the key the bests are kept under (bests.mjs STORE_KEY)
 	*/
-	var PLAYGROUND = Object.freeze({
+	var PLAYGROUND$2 = Object.freeze({
 		frameMax: .2,
 		toast: 2.2,
 		takeoff: 1.2,
@@ -69927,7 +71077,7 @@ var FogCityDriveCore = (function(exports) {
 			target: null
 		};
 		let version = 0, events = [];
-		const toast = (text, seconds = PLAYGROUND.toast) => {
+		const toast = (text, seconds = PLAYGROUND$2.toast) => {
 			toastText = text;
 			toastUntil = ms + seconds * 1e3;
 		};
@@ -70083,7 +71233,7 @@ var FogCityDriveCore = (function(exports) {
 				label: KINDS[c.kind].label,
 				name: c.name,
 				clock: clock(h.clock),
-				urgent: c.kind !== "trial" && h.clock < PLAYGROUND.urgent,
+				urgent: c.kind !== "trial" && h.clock < PLAYGROUND$2.urgent,
 				lines: [...h.lines],
 				progress: Math.round(100 * Math.max(0, Math.min(1, h.progress))),
 				stop: PLAYGROUND_WORDS.stop,
@@ -70101,7 +71251,7 @@ var FogCityDriveCore = (function(exports) {
 				});
 			} else if (e.type === "miss") toast(e.hint);
 			else if (e.type === "drop") toast(`Drop ${e.n} delivered · ${e.street}`);
-			else if (e.type === "takeoff") toast(`Airborne at ${Math.round(e.speed * MPH)} mph!`, PLAYGROUND.takeoff);
+			else if (e.type === "takeoff") toast(`Airborne at ${Math.round(e.speed * MPH)} mph!`, PLAYGROUND$2.takeoff);
 		}
 		/**
 		* One frame of index.js's tick, after the core's tick, at the page clock `at` (ms): its time
@@ -70109,7 +71259,7 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		function frame(g, view, at) {
 			ms = at;
-			const dt = Math.min(PLAYGROUND.frameMax, Math.max(0, (at - lastMs) / 1e3));
+			const dt = Math.min(PLAYGROUND$2.frameMax, Math.max(0, (at - lastMs) / 1e3));
 			lastMs = at;
 			if (toastText !== null && ms > toastUntil) toastText = null;
 			const me = g.car;
@@ -70128,7 +71278,7 @@ var FogCityDriveCore = (function(exports) {
 				if (dismissed && byId.has(dismissed) && Math.hypot(byId.get(dismissed).start.x - me.x, byId.get(dismissed).start.z - me.z) > RULES.rearm) dismissed = null;
 				if (best && bd <= RULES.markerReach && speed <= RULES.markerSpeed && best.id !== dismissed) showIntro(best);
 			} else if (phase === "intro") {
-				if (!me || !eligible(g) || Math.hypot(current.start.x - me.x, current.start.z - me.z) > RULES.markerReach + PLAYGROUND.leave) {
+				if (!me || !eligible(g) || Math.hypot(current.start.x - me.x, current.start.z - me.z) > RULES.markerReach + PLAYGROUND$2.leave) {
 					dismissed = null;
 					phase = "free";
 					current = null;
@@ -70137,15 +71287,15 @@ var FogCityDriveCore = (function(exports) {
 			} else if (phase === "count") {
 				countLeft -= dt;
 				count = countLeft > 0 ? String(Math.ceil(countLeft)) : PLAYGROUND_WORDS.go;
-				if (countLeft <= -PLAYGROUND.go) count = null;
+				if (countLeft <= -PLAYGROUND$2.go) count = null;
 				if (countLeft <= 0 && phase === "count") {
 					phase = "run";
 					runT = 0;
 				}
 			} else if (phase === "run") {
-				if (countLeft > -PLAYGROUND.go) {
+				if (countLeft > -PLAYGROUND$2.go) {
 					countLeft -= dt;
-					if (countLeft <= -PLAYGROUND.go) count = null;
+					if (countLeft <= -PLAYGROUND$2.go) count = null;
 				}
 				runT += dt;
 				const s = sample(g, dt, view);
@@ -73052,9 +74202,12860 @@ var FogCityDriveCore = (function(exports) {
 			}
 		};
 	}
+	var venues_default = {
+		source: "OpenStreetMap contributors, ODbL 1.0 (Overpass dump 2026-11-28)",
+		frame: "local metres, origin Ferry Building, +x east, +z south",
+		areas: {
+			"concourse": [
+				[-6630.5, 2789.3],
+				[-6627.1, 2786.4],
+				[-6542.6, 2710.5],
+				[-6475.6, 2649.2],
+				[-6471.9, 2646.3],
+				[-6467.4, 2644],
+				[-6463.5, 2642.3],
+				[-6459.2, 2641],
+				[-6455, 2640.3],
+				[-6451.1, 2640.1],
+				[-6447.1, 2640.2],
+				[-6443, 2640.8],
+				[-6433.7, 2643.3],
+				[-6424.6, 2647.3],
+				[-6416.6, 2651.6],
+				[-6402.7, 2662.1],
+				[-6392, 2673],
+				[-6384, 2685.4],
+				[-6377.6, 2700.9],
+				[-6374.5, 2716.6],
+				[-6376.5, 2732.4],
+				[-6384.4, 2746.4],
+				[-6384.7, 2746.6],
+				[-6398.4, 2759.5],
+				[-6442.7, 2799.9],
+				[-6506.2, 2857.1],
+				[-6536.2, 2883.5],
+				[-6537.3, 2882.3],
+				[-6556.5, 2898.8],
+				[-6560.5, 2898.9],
+				[-6571.6, 2886.6],
+				[-6576.4, 2884.3],
+				[-6595.8, 2863.4],
+				[-6622, 2833.9],
+				[-6648, 2805.7],
+				[-6630.5, 2789.3]
+			],
+			"bunny": [
+				[-6036, 2489.5],
+				[-6044.5, 2498.5],
+				[-6036, 2509.3],
+				[-6022.3, 2514.5],
+				[-6006.2, 2511.7],
+				[-5983.6, 2524.8],
+				[-5946.3, 2543.9],
+				[-5942.8, 2535.4],
+				[-5953.8, 2528.6],
+				[-5968.4, 2518.7],
+				[-5977.9, 2519.7],
+				[-5987.3, 2512.6],
+				[-5992.1, 2498.9],
+				[-6008.1, 2492.8],
+				[-6018.5, 2494.7],
+				[-6026.5, 2490.9],
+				[-6036, 2489.5]
+			],
+			"peacock": [
+				[-5656.7, 2687.6],
+				[-5654.6, 2672.3],
+				[-5656, 2666.6],
+				[-5657.2, 2661.2],
+				[-5657.7, 2655.5],
+				[-5657.9, 2650.4],
+				[-5657.2, 2643.5],
+				[-5655.3, 2638.4],
+				[-5652.5, 2633],
+				[-5648.5, 2628.5],
+				[-5642.8, 2627.1],
+				[-5635.5, 2626.8],
+				[-5627.4, 2626.6],
+				[-5618, 2626.8],
+				[-5603.1, 2628.2],
+				[-5597.9, 2629.2],
+				[-5594.8, 2632],
+				[-5593, 2639.5],
+				[-5593.7, 2647.3],
+				[-5595.6, 2651.3],
+				[-5600, 2656.7],
+				[-5604.1, 2661],
+				[-5610.9, 2664.3],
+				[-5616.6, 2666.1],
+				[-5622, 2669],
+				[-5626.7, 2676.7],
+				[-5628.4, 2685.2],
+				[-5629.6, 2692.3],
+				[-5656.7, 2687.6]
+			],
+			"hippie": [
+				[-5687.7, 2828.7],
+				[-5683.9, 2823.4],
+				[-5677.9, 2818.8],
+				[-5666.1, 2812.1],
+				[-5649.6, 2804.3],
+				[-5642.2, 2801.6],
+				[-5623.1, 2825],
+				[-5603.8, 2839.4],
+				[-5633.5, 2862.2],
+				[-5651, 2876.8],
+				[-5664.5, 2883.2],
+				[-5680.9, 2889.2],
+				[-5692.3, 2891.3],
+				[-5701.2, 2891],
+				[-5696, 2884.7],
+				[-5691.4, 2876.3],
+				[-5689.2, 2869.7],
+				[-5687.8, 2859.9],
+				[-5687.3, 2844.7],
+				[-5688.3, 2835.2],
+				[-5687.7, 2828.7]
+			],
+			"robin": [
+				[-5731.7, 2905.3],
+				[-5730.2, 2915.9],
+				[-5724.7, 2943.2],
+				[-5719, 2963],
+				[-5704.2, 2996.3],
+				[-5690.4, 3003.3],
+				[-5679.6, 3004.5],
+				[-5666.8, 2995.9],
+				[-5649.5, 2984.4],
+				[-5632.3, 2976],
+				[-5618.3, 2953],
+				[-5599.4, 2922.4],
+				[-5587.1, 2894.6],
+				[-5582.4, 2886.4],
+				[-5581, 2861.2],
+				[-5603.8, 2839.4],
+				[-5623.1, 2825],
+				[-5642.2, 2801.6],
+				[-5649.6, 2804.3],
+				[-5666.1, 2812.1],
+				[-5677.9, 2818.8],
+				[-5683.9, 2823.4],
+				[-5687.7, 2828.7],
+				[-5688.3, 2835.2],
+				[-5687.3, 2844.7],
+				[-5687.8, 2859.9],
+				[-5689.2, 2869.7],
+				[-5691.4, 2876.3],
+				[-5696, 2884.7],
+				[-5701.2, 2891],
+				[-5705.5, 2890.8],
+				[-5724.8, 2890.2],
+				[-5730.7, 2894.7],
+				[-5731.7, 2905.3]
+			],
+			"alamo": [
+				[-3731.4, 2235.1],
+				[-3731.2, 2236.5],
+				[-3729.7, 2237.5],
+				[-3728.2, 2238.7],
+				[-3724.8, 2237.8],
+				[-3599.3, 2218],
+				[-3592.9, 2217],
+				[-3465.6, 2196.6],
+				[-3461.8, 2196],
+				[-3462.6, 2191.2],
+				[-3476.2, 2105.6],
+				[-3477.3, 2100.2],
+				[-3490.6, 2014.7],
+				[-3494.5, 2010],
+				[-3622, 2030.8],
+				[-3627.2, 2031.6],
+				[-3755.7, 2052.3],
+				[-3759.3, 2052.9],
+				[-3759.7, 2057.8],
+				[-3745.9, 2143.2],
+				[-3745.4, 2146.4],
+				[-3745, 2148.7],
+				[-3731.4, 2235.1]
+			],
+			"marina": [
+				[-4263.6, -1161.2],
+				[-4272.2, -1214.3],
+				[-4271.9, -1215.9],
+				[-4271.3, -1217.3],
+				[-4270, -1218.1],
+				[-3742.2, -1302.6],
+				[-3740.8, -1302.4],
+				[-3739.6, -1301.8],
+				[-3738.8, -1300.2],
+				[-3730.2, -1246.6],
+				[-4263.6, -1161.2]
+			],
+			"conservatory": [
+				[-5968, 2592],
+				[-5915, 2575],
+				[-5905, 2568],
+				[-5790, 2566],
+				[-5776, 2585],
+				[-5772, 2640],
+				[-5840, 2652],
+				[-5968, 2632]
+			]
+		},
+		blocks: [
+			{
+				"kind": "building",
+				"name": "California Academy of Sciences",
+				"ring": [
+					[-6465.9, 2865.4],
+					[-6468.1, 2867.4],
+					[-6466, 2869.6],
+					[-6462.9, 2873.1],
+					[-6403.7, 2939.1],
+					[-6401.7, 2937.2],
+					[-6399.7, 2939.4],
+					[-6341.6, 2887.6],
+					[-6284.8, 2836.8],
+					[-6284, 2836.1],
+					[-6285.6, 2834.4],
+					[-6286.3, 2833.6],
+					[-6283.8, 2831.4],
+					[-6348.1, 2760],
+					[-6348.4, 2759.7],
+					[-6350.7, 2761.8],
+					[-6352.7, 2759.7],
+					[-6409.9, 2810.9],
+					[-6468, 2863],
+					[-6465.9, 2865.4]
+				]
+			},
+			{
+				"kind": "building",
+				"name": "Conservatory of Flowers",
+				"ring": [
+					[-5861.6, 2556.3],
+					[-5859.5, 2556.2],
+					[-5859.4, 2557.6],
+					[-5857.8, 2557.4],
+					[-5856, 2557.3],
+					[-5856.1, 2555.7],
+					[-5853.8, 2555.5],
+					[-5854.5, 2548.5],
+					[-5852.9, 2548.3],
+					[-5850.1, 2545.1],
+					[-5850.2, 2544.6],
+					[-5833.1, 2542.9],
+					[-5832.3, 2550.7],
+					[-5830.6, 2552.1],
+					[-5828.2, 2551.9],
+					[-5828.1, 2552.9],
+					[-5825.3, 2552.6],
+					[-5825, 2552.5],
+					[-5825.1, 2551.6],
+					[-5822.8, 2551.4],
+					[-5821.4, 2549.5],
+					[-5822.6, 2536.1],
+					[-5823, 2533.3],
+					[-5822.2, 2531.8],
+					[-5824.7, 2529.8],
+					[-5825.7, 2531],
+					[-5851.2, 2533.7],
+					[-5854.4, 2531.1],
+					[-5825.6, 2528.1],
+					[-5826, 2525],
+					[-5831.5, 2525.5],
+					[-5831.5, 2524.4],
+					[-5841.3, 2525.3],
+					[-5841.9, 2520.7],
+					[-5857.5, 2522.5],
+					[-5857.5, 2521.9],
+					[-5865, 2522.7],
+					[-5864.9, 2523.7],
+					[-5886.6, 2526.1],
+					[-5886.4, 2528.7],
+					[-5892.7, 2529.3],
+					[-5892.1, 2535.2],
+					[-5866.4, 2532.5],
+					[-5868.9, 2535.7],
+					[-5897, 2539],
+					[-5895, 2557.1],
+					[-5893, 2558.7],
+					[-5890.6, 2558.6],
+					[-5890.4, 2559.6],
+					[-5887.3, 2559.3],
+					[-5887.4, 2558.2],
+					[-5885.1, 2558],
+					[-5883.5, 2555.8],
+					[-5884.4, 2548.4],
+					[-5867.7, 2547],
+					[-5864.3, 2549.7],
+					[-5862.3, 2549.4],
+					[-5861.6, 2556.3]
+				]
+			},
+			{
+				"kind": "building",
+				"name": "Spreckels Temple of Music",
+				"ring": [
+					[-6578.4, 2866.4],
+					[-6573.6, 2862.1],
+					[-6585.2, 2849.1],
+					[-6583.1, 2847.2],
+					[-6594.9, 2834],
+					[-6597, 2835.9],
+					[-6609.7, 2821.7],
+					[-6614.7, 2826.1],
+					[-6602.1, 2840.2],
+					[-6610, 2847.2],
+					[-6604.3, 2853.6],
+					[-6598.1, 2860.5],
+					[-6590.1, 2853.4],
+					[-6578.4, 2866.4]
+				]
+			},
+			{
+				"kind": "garden",
+				"name": "Japanese Tea Garden",
+				"ring": [
+					[-6650.9, 2773.5],
+					[-6707.4, 2862.7],
+					[-6747.1, 2865.9],
+					[-6763, 2865.4],
+					[-6767.7, 2862.8],
+					[-6794.4, 2826.4],
+					[-6798.7, 2813.2],
+					[-6793.1, 2782.4],
+					[-6731.1, 2733.2],
+					[-6711.4, 2718.6],
+					[-6650.9, 2773.5]
+				]
+			},
+			{
+				"kind": "pitch",
+				"sport": "bowls",
+				"ring": [
+					[-5784.7, 2941.2],
+					[-5774.2, 2977.1],
+					[-5737.9, 2966.6],
+					[-5748.5, 2930.6],
+					[-5784.7, 2941.2]
+				]
+			},
+			{
+				"kind": "building",
+				"name": "San Francisco Lawn Bowling Club",
+				"ring": [
+					[-5759.6, 2979.2],
+					[-5755, 2994.2],
+					[-5754.7, 2995.3],
+					[-5743.2, 2991.8],
+					[-5743.5, 2990.9],
+					[-5740.4, 2990],
+					[-5740.5, 2989.7],
+					[-5745, 2974.8],
+					[-5751.9, 2976.9],
+					[-5755.4, 2978],
+					[-5758.8, 2979],
+					[-5759.6, 2979.2]
+				]
+			},
+			{
+				"kind": "pitch",
+				"sport": "tennis",
+				"ring": [
+					[-3559.1, 2143.9],
+					[-3553.2, 2134.4],
+					[-3573.6, 2122],
+					[-3579.5, 2131.5],
+					[-3559.1, 2143.9]
+				]
+			},
+			{
+				"kind": "playground",
+				"name": "Alamo Square Playground",
+				"ring": [
+					[-3528.4, 2100.5],
+					[-3529.4, 2100.3],
+					[-3530.8, 2100.1],
+					[-3532.9, 2100],
+					[-3534.6, 2100.3],
+					[-3535.7, 2100.6],
+					[-3536.5, 2100.1],
+					[-3538.1, 2099.3],
+					[-3540.5, 2099.1],
+					[-3542.4, 2099.4],
+					[-3543.9, 2100.3],
+					[-3545.1, 2101.7],
+					[-3545.8, 2103.6],
+					[-3545.9, 2104.8],
+					[-3545.7, 2106.1],
+					[-3544.7, 2107.8],
+					[-3543.8, 2108.8],
+					[-3541.9, 2110.2],
+					[-3540.9, 2110.2],
+					[-3540.7, 2112.9],
+					[-3540.5, 2115],
+					[-3540.1, 2116.3],
+					[-3539.6, 2117.8],
+					[-3538.3, 2120.3],
+					[-3536.9, 2122.1],
+					[-3534.8, 2123.6],
+					[-3533, 2124.6],
+					[-3530.6, 2125.3],
+					[-3528.5, 2125.7],
+					[-3525.2, 2126],
+					[-3521.2, 2125.9],
+					[-3522, 2123.9],
+					[-3522.2, 2121.7],
+					[-3520.3, 2120.3],
+					[-3518.8, 2118.7],
+					[-3518.1, 2116.8],
+					[-3517.9, 2114.8],
+					[-3518, 2112.7],
+					[-3518.2, 2110.4],
+					[-3518.9, 2108.4],
+					[-3519.8, 2106.7],
+					[-3521.2, 2104.7],
+					[-3523.5, 2102.8],
+					[-3525.3, 2101.6],
+					[-3528.4, 2100.5]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-5751, 3022],
+					[-5733.6, 3034],
+					[-5738.1, 3040.6],
+					[-5755.6, 3028.6],
+					[-5751, 3022]
+				]
+			},
+			{
+				"kind": "building",
+				"name": "Sharon Art Studio",
+				"ring": [
+					[-5698.2, 3015.6],
+					[-5685.2, 3011.5],
+					[-5685, 3012.2],
+					[-5672.9, 3008.4],
+					[-5668.6, 3022.1],
+					[-5680.8, 3025.8],
+					[-5680.4, 3026.9],
+					[-5681.9, 3029.7],
+					[-5684.5, 3030.6],
+					[-5687.3, 3029.1],
+					[-5687.6, 3028],
+					[-5690.9, 3029],
+					[-5693, 3022.3],
+					[-5695.9, 3023.2],
+					[-5698.2, 3015.6]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3893.7, -1310.3],
+					[-3893, -1306.3],
+					[-3892.5, -1302.8],
+					[-3882, -1304.4],
+					[-3882.8, -1309.3],
+					[-3883.2, -1311.9],
+					[-3893.7, -1310.3]
+				]
+			},
+			{
+				"kind": "garden",
+				"name": "Conservatory Valley",
+				"ring": [
+					[-5903.1, 2601.9],
+					[-5904.2, 2602.8],
+					[-5905.9, 2604.5],
+					[-5907.3, 2606.3],
+					[-5908.6, 2608.4],
+					[-5909.4, 2610.3],
+					[-5910, 2612.3],
+					[-5910.3, 2614.3],
+					[-5910.4, 2616.5],
+					[-5910.1, 2618.7],
+					[-5909.3, 2620.7],
+					[-5908.4, 2622.7],
+					[-5907.1, 2624.6],
+					[-5905.6, 2626.2],
+					[-5903.8, 2627.7],
+					[-5901.9, 2628.7],
+					[-5899.8, 2629.4],
+					[-5856.1, 2624.4],
+					[-5854.8, 2636.5],
+					[-5842, 2635.1],
+					[-5843.4, 2622.9],
+					[-5800.7, 2618.1],
+					[-5798.8, 2617.1],
+					[-5797.1, 2615.8],
+					[-5795.6, 2614],
+					[-5794.4, 2612.1],
+					[-5793.4, 2610.1],
+					[-5792.8, 2607.9],
+					[-5792.4, 2605.8],
+					[-5792.5, 2603.6],
+					[-5792.9, 2601.5],
+					[-5793.7, 2599.5],
+					[-5794.5, 2597.7],
+					[-5795.7, 2595.9],
+					[-5797.3, 2594.1],
+					[-5799, 2592.5],
+					[-5801, 2591.2],
+					[-5803, 2590.2],
+					[-5803.7, 2589.9],
+					[-5900.1, 2600.3],
+					[-5901.9, 2601.2],
+					[-5903.1, 2601.9]
+				]
+			},
+			{
+				"kind": "water",
+				"ring": [
+					[-6464.6, 2722.2],
+					[-6464.2, 2722.1],
+					[-6463.8, 2722],
+					[-6463.4, 2722],
+					[-6463, 2722],
+					[-6462.6, 2722],
+					[-6462.2, 2722.1],
+					[-6461.8, 2722.3],
+					[-6461.4, 2722.4],
+					[-6461.1, 2722.6],
+					[-6460.7, 2722.9],
+					[-6460.4, 2723.2],
+					[-6460.1, 2723.5],
+					[-6459.9, 2723.8],
+					[-6459.7, 2724.2],
+					[-6459.5, 2724.5],
+					[-6459.4, 2724.9],
+					[-6459.3, 2725.3],
+					[-6459.2, 2725.8],
+					[-6459.2, 2726.1],
+					[-6459.2, 2726.5],
+					[-6459.2, 2726.9],
+					[-6459.3, 2727.3],
+					[-6459.5, 2727.7],
+					[-6459.7, 2728.1],
+					[-6459.9, 2728.5],
+					[-6460.1, 2728.8],
+					[-6460.4, 2729.1],
+					[-6460.7, 2729.3],
+					[-6461, 2729.6],
+					[-6461.4, 2729.8],
+					[-6461.8, 2730],
+					[-6462.2, 2730.2],
+					[-6462.6, 2730.3],
+					[-6463.1, 2730.3],
+					[-6463.4, 2730.3],
+					[-6463.8, 2730.3],
+					[-6464.3, 2730.2],
+					[-6464.6, 2730.1],
+					[-6465, 2730],
+					[-6465.3, 2729.8],
+					[-6465.7, 2729.6],
+					[-6466.1, 2729.3],
+					[-6466.4, 2729],
+					[-6466.7, 2728.7],
+					[-6466.9, 2728.4],
+					[-6467.1, 2728],
+					[-6467.3, 2727.6],
+					[-6467.4, 2727.3],
+					[-6467.5, 2726.9],
+					[-6467.5, 2726.6],
+					[-6467.5, 2726.2],
+					[-6467.5, 2725.8],
+					[-6467.5, 2725.5],
+					[-6467.4, 2725.1],
+					[-6467.3, 2724.7],
+					[-6467.1, 2724.3],
+					[-6466.9, 2724],
+					[-6466.7, 2723.6],
+					[-6466.4, 2723.3],
+					[-6466.1, 2723],
+					[-6465.8, 2722.7],
+					[-6465.4, 2722.5],
+					[-6465, 2722.3],
+					[-6464.6, 2722.2]
+				]
+			},
+			{
+				"kind": "water",
+				"ring": [
+					[-6509.8, 2755.7],
+					[-6509.1, 2753.9],
+					[-6507.9, 2752.1],
+					[-6506.5, 2750.6],
+					[-6504.8, 2749.4],
+					[-6502.8, 2748.5],
+					[-6500.8, 2748.1],
+					[-6498.9, 2748.1],
+					[-6496.9, 2748.5],
+					[-6495.1, 2749.2],
+					[-6493.2, 2750.3],
+					[-6491.8, 2751.8],
+					[-6490.6, 2753.4],
+					[-6489.8, 2755.2],
+					[-6489.4, 2757.3],
+					[-6489.3, 2759.4],
+					[-6489.7, 2761.3],
+					[-6490.4, 2763.1],
+					[-6491.4, 2764.8],
+					[-6492.8, 2766.3],
+					[-6494.4, 2767.4],
+					[-6496.3, 2768.3],
+					[-6498.2, 2768.7],
+					[-6500.2, 2768.8],
+					[-6502.4, 2768.5],
+					[-6504.3, 2767.8],
+					[-6506, 2766.7],
+					[-6507.5, 2765.4],
+					[-6508.7, 2763.7],
+					[-6509.6, 2761.8],
+					[-6510.1, 2759.7],
+					[-6510.1, 2757.8],
+					[-6509.8, 2755.7]
+				]
+			},
+			{
+				"kind": "water",
+				"ring": [
+					[-6540.3, 2791.4],
+					[-6540.2, 2790.1],
+					[-6539.8, 2788.8],
+					[-6538.9, 2787.8],
+					[-6537.8, 2787.1],
+					[-6536.4, 2786.8],
+					[-6535.1, 2786.9],
+					[-6533.8, 2787.5],
+					[-6532.8, 2788.5],
+					[-6532.2, 2789.7],
+					[-6532, 2791.1],
+					[-6532.3, 2792.5],
+					[-6533, 2793.6],
+					[-6534.1, 2794.5],
+					[-6535.4, 2795],
+					[-6536.7, 2795],
+					[-6538, 2794.6],
+					[-6539.1, 2793.8],
+					[-6539.9, 2792.7],
+					[-6540.3, 2791.4]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3699.8, -1151.4],
+					[-3709.7, -1149.9],
+					[-3709.9, -1151.1],
+					[-3713.9, -1150.5],
+					[-3714.9, -1157],
+					[-3710.5, -1157.6],
+					[-3701.1, -1159.1],
+					[-3700.9, -1159.1],
+					[-3700.4, -1156.3],
+					[-3699.8, -1156.4],
+					[-3699.3, -1153.2],
+					[-3700.1, -1153.1],
+					[-3699.8, -1151.4]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3775.3, -1191.9],
+					[-3777.3, -1204.1],
+					[-3777.2, -1204.8],
+					[-3777.1, -1206.3],
+					[-3776.4, -1207.2],
+					[-3775.4, -1207.6],
+					[-3774.4, -1207.5],
+					[-3773.9, -1206.4],
+					[-3769.5, -1206.6],
+					[-3768.6, -1207.8],
+					[-3765.6, -1208],
+					[-3764.4, -1206.8],
+					[-3765.2, -1192.2],
+					[-3767.8, -1192.1],
+					[-3767.8, -1192.6],
+					[-3772.5, -1192.5],
+					[-3772.5, -1191.9],
+					[-3775.3, -1191.9]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3776.5, -1127.1],
+					[-3780.4, -1151.3],
+					[-3780.8, -1153.3],
+					[-3773.1, -1154.5],
+					[-3771.3, -1143.6],
+					[-3773.2, -1143.3],
+					[-3772.3, -1137.5],
+					[-3770.4, -1137.8],
+					[-3768.8, -1128.4],
+					[-3770.4, -1128.1],
+					[-3770.3, -1127.6],
+					[-3776.4, -1126.6],
+					[-3776.5, -1127.1]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3761.4, -1129.6],
+					[-3762.7, -1138.1],
+					[-3759.9, -1138.5],
+					[-3761.1, -1145.5],
+					[-3763.9, -1145],
+					[-3765.6, -1155.7],
+					[-3765.6, -1155.9],
+					[-3761.3, -1156.5],
+					[-3761.2, -1156],
+					[-3758.7, -1156.4],
+					[-3754.5, -1130.7],
+					[-3761.4, -1129.6]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3825.1, -1142.5],
+					[-3816.2, -1143.9],
+					[-3815.9, -1142],
+					[-3809.7, -1143],
+					[-3810, -1144.9],
+					[-3801.3, -1146.3],
+					[-3801.3, -1146.3],
+					[-3801, -1144.3],
+					[-3796.5, -1145.1],
+					[-3795.9, -1141],
+					[-3800.3, -1140.3],
+					[-3800.2, -1139.3],
+					[-3823.9, -1135.5],
+					[-3825.1, -1142.5]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3825.1, -1142.5],
+					[-3826.2, -1149.7],
+					[-3802.5, -1153.5],
+					[-3802.2, -1151.9],
+					[-3798.5, -1152.5],
+					[-3797.8, -1148.3],
+					[-3801.6, -1147.7],
+					[-3801.3, -1146.3],
+					[-3810, -1144.9],
+					[-3810.3, -1146.6],
+					[-3816.5, -1145.6],
+					[-3816.2, -1143.9],
+					[-3825.1, -1142.5]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3749.8, -1153.8],
+					[-3748.8, -1154],
+					[-3749.4, -1157.7],
+					[-3743.9, -1158.6],
+					[-3743.3, -1154.8],
+					[-3741.8, -1155.1],
+					[-3740.4, -1146.3],
+					[-3738.2, -1132.7],
+					[-3746.1, -1131.5],
+					[-3746.2, -1131.7],
+					[-3747.6, -1140.4],
+					[-3746.1, -1140.6],
+					[-3747.3, -1147.9],
+					[-3748.8, -1147.6],
+					[-3749.8, -1153.8]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3784, -1126],
+					[-3787.9, -1150.2],
+					[-3786, -1150.5],
+					[-3786.5, -1154],
+					[-3782.9, -1154.6],
+					[-3782.3, -1151],
+					[-3780.4, -1151.3],
+					[-3776.5, -1127.1],
+					[-3777.7, -1127],
+					[-3777.6, -1126.4],
+					[-3782.4, -1125.6],
+					[-3782.5, -1126.2],
+					[-3784, -1126]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3768.8, -1128.4],
+					[-3770.4, -1137.8],
+					[-3768.5, -1138.1],
+					[-3769.4, -1143.9],
+					[-3771.3, -1143.6],
+					[-3773.1, -1154.5],
+					[-3765.6, -1155.7],
+					[-3763.9, -1145],
+					[-3762.7, -1138.1],
+					[-3761.4, -1129.6],
+					[-3763.2, -1129.3],
+					[-3763.7, -1128.3],
+					[-3766.5, -1127.8],
+					[-3767.2, -1128.6],
+					[-3768.8, -1128.4]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3757.5, -1153.2],
+					[-3755.7, -1153.5],
+					[-3756.3, -1157.1],
+					[-3752.3, -1157.7],
+					[-3751.7, -1154.1],
+					[-3749.9, -1154.4],
+					[-3749.8, -1153.8],
+					[-3748.8, -1147.6],
+					[-3748.5, -1145.7],
+					[-3749.5, -1145.5],
+					[-3748.8, -1140.6],
+					[-3747.7, -1140.8],
+					[-3747.6, -1140.4],
+					[-3746.2, -1131.7],
+					[-3753.8, -1130.5],
+					[-3757.5, -1153.2]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3708.3, -1177.7],
+					[-3702.1, -1172.8],
+					[-3702.9, -1171.8],
+					[-3711.1, -1161.7],
+					[-3712.6, -1159.8],
+					[-3714.3, -1161.1],
+					[-3715.8, -1159.4],
+					[-3717.8, -1161],
+					[-3719, -1159.6],
+					[-3720.4, -1160.7],
+					[-3717.8, -1163.9],
+					[-3718.8, -1164.7],
+					[-3708.3, -1177.7]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3801.6, -1182.5],
+					[-3804.9, -1202.9],
+					[-3804.9, -1203.4],
+					[-3796, -1204.8],
+					[-3795.4, -1201.2],
+					[-3794.4, -1194.6],
+					[-3797.6, -1194.1],
+					[-3797.3, -1192.7],
+					[-3794.2, -1193.2],
+					[-3793.5, -1188.9],
+					[-3797.5, -1188.3],
+					[-3797.1, -1185.5],
+					[-3793, -1186.2],
+					[-3792.2, -1181.3],
+					[-3801.2, -1179.9],
+					[-3801.6, -1182.5]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3736.5, -1169.9],
+					[-3743.7, -1175.5],
+					[-3738.4, -1182.2],
+					[-3737.7, -1181.6],
+					[-3735.5, -1184.3],
+					[-3736.3, -1184.8],
+					[-3730, -1192.7],
+					[-3728.8, -1191.8],
+					[-3727.5, -1193.4],
+					[-3721.7, -1188.6],
+					[-3730.1, -1178],
+					[-3731.3, -1178.9],
+					[-3733.8, -1175.8],
+					[-3732.6, -1174.8],
+					[-3736.5, -1169.9]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3795.4, -1201.2],
+					[-3791.5, -1201.9],
+					[-3792, -1205],
+					[-3786.8, -1205.8],
+					[-3786.7, -1205.1],
+					[-3785.1, -1195.3],
+					[-3786.1, -1195.2],
+					[-3785.4, -1191],
+					[-3788.5, -1190.5],
+					[-3788.2, -1188.5],
+					[-3791.3, -1188],
+					[-3791.9, -1187.9],
+					[-3792.5, -1191.3],
+					[-3791.8, -1191.4],
+					[-3792.4, -1194.8],
+					[-3794.4, -1194.5],
+					[-3794.4, -1194.6],
+					[-3795.4, -1201.2]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3741.3, -1201.6],
+					[-3744.6, -1194.8],
+					[-3743.8, -1194.4],
+					[-3746.3, -1189.2],
+					[-3747.2, -1189.6],
+					[-3749.5, -1184.8],
+					[-3751.8, -1185.5],
+					[-3752.1, -1184.3],
+					[-3756.2, -1185.4],
+					[-3755.9, -1186.6],
+					[-3756.6, -1186.8],
+					[-3753.6, -1197.9],
+					[-3749.9, -1196.8],
+					[-3748.5, -1199.6],
+					[-3749.4, -1201.4],
+					[-3748.3, -1203.3],
+					[-3746.3, -1204],
+					[-3741.3, -1201.6]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3826.2, -1149.7],
+					[-3826.7, -1149.6],
+					[-3827.7, -1155.8],
+					[-3819.2, -1157.2],
+					[-3819.9, -1161.4],
+					[-3824.6, -1160.7],
+					[-3824.8, -1162],
+					[-3828.7, -1161.4],
+					[-3829.6, -1167.4],
+					[-3822.1, -1168.6],
+					[-3800.9, -1172],
+					[-3800.6, -1169.9],
+					[-3797.4, -1170.4],
+					[-3796.7, -1166.2],
+					[-3799.9, -1165.7],
+					[-3799.1, -1161],
+					[-3796.1, -1161.5],
+					[-3795.4, -1157.1],
+					[-3798.4, -1156.6],
+					[-3798, -1154.2],
+					[-3802.5, -1153.5],
+					[-3826.2, -1149.7]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3721.7, -1188.6],
+					[-3715.2, -1183.3],
+					[-3723.6, -1172.9],
+					[-3730.1, -1178],
+					[-3721.7, -1188.6]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3715.2, -1183.3],
+					[-3708.3, -1177.7],
+					[-3718.8, -1164.7],
+					[-3722.5, -1160.2],
+					[-3729.4, -1165.7],
+					[-3723.6, -1172.9],
+					[-3715.2, -1183.3]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3829.6, -1167.4],
+					[-3830.5, -1167.2],
+					[-3832.5, -1179.9],
+					[-3824.1, -1181.2],
+					[-3822.1, -1168.6],
+					[-3829.6, -1167.4]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3820.7, -1185.9],
+					[-3822.9, -1199.5],
+					[-3813.7, -1201],
+					[-3811.6, -1186.4],
+					[-3820.5, -1184.8],
+					[-3820.7, -1185.9]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3701.1, -1159.1],
+					[-3710.5, -1157.6],
+					[-3711.1, -1161.7],
+					[-3702.9, -1171.8],
+					[-3702.6, -1171.6],
+					[-3701.1, -1159.1]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3731, -1134],
+					[-3733, -1147.5],
+					[-3733.3, -1149.2],
+					[-3727.3, -1150.1],
+					[-3726.9, -1146.9],
+					[-3725.2, -1147.1],
+					[-3723.4, -1135.2],
+					[-3731, -1134]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3832.1, -1184.1],
+					[-3833.2, -1191.4],
+					[-3832.9, -1191.5],
+					[-3833.9, -1197.8],
+					[-3822.9, -1199.5],
+					[-3820.7, -1185.9],
+					[-3832.1, -1184.1]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3738.6, -1200],
+					[-3730.1, -1195],
+					[-3740.3, -1180],
+					[-3743.7, -1182.5],
+					[-3744.3, -1181.7],
+					[-3748.5, -1184.7],
+					[-3747.9, -1185.5],
+					[-3738.6, -1200]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3812.1, -1192.1],
+					[-3810.2, -1192.4],
+					[-3811.8, -1201.8],
+					[-3804.9, -1202.9],
+					[-3801.6, -1182.5],
+					[-3808.8, -1181.3],
+					[-3809.5, -1185.5],
+					[-3811, -1185.3],
+					[-3812.1, -1192.1]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3738.2, -1132.7],
+					[-3740.4, -1146.3],
+					[-3738.3, -1146.6],
+					[-3739.1, -1151.5],
+					[-3735.6, -1152],
+					[-3734.8, -1147.2],
+					[-3733, -1147.5],
+					[-3731, -1134],
+					[-3738.2, -1132.7]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3753.3, -1206.8],
+					[-3755.1, -1194.5],
+					[-3757.7, -1194.9],
+					[-3758.4, -1190.2],
+					[-3764.9, -1191.2],
+					[-3763.4, -1201.3],
+					[-3761.4, -1201],
+					[-3760.4, -1207.8],
+					[-3753.3, -1206.8]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3723.4, -1135.2],
+					[-3725.2, -1147.1],
+					[-3725.3, -1147.6],
+					[-3721.4, -1148.2],
+					[-3721.2, -1147.2],
+					[-3719, -1147.6],
+					[-3718.6, -1144.5],
+					[-3715.5, -1144.9],
+					[-3705.8, -1137.8],
+					[-3723.4, -1135.2]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3786.7, -1205.1],
+					[-3781.4, -1206],
+					[-3780.7, -1201.8],
+					[-3779.8, -1201.9],
+					[-3780, -1203.7],
+					[-3777.3, -1204.1],
+					[-3775.3, -1191.9],
+					[-3775.2, -1191.4],
+					[-3784.2, -1189.9],
+					[-3785.1, -1195.3],
+					[-3786.7, -1205.1]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3715.5, -1144.9],
+					[-3716.1, -1149],
+					[-3709.7, -1149.9],
+					[-3699.8, -1151.4],
+					[-3698.8, -1144.5],
+					[-3697.8, -1144.1],
+					[-3697.5, -1141.8],
+					[-3698.1, -1140.9],
+					[-3697.9, -1139.1],
+					[-3705.8, -1137.8],
+					[-3715.5, -1144.9]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3863.6, -1154.3],
+					[-3863.2, -1151.6],
+					[-3862.5, -1151.4],
+					[-3862.1, -1149],
+					[-3862.6, -1148.3],
+					[-3862.1, -1144.7],
+					[-3861.2, -1144.2],
+					[-3860.9, -1142.2],
+					[-3861.6, -1141.5],
+					[-3861, -1137.9],
+					[-3860.3, -1137.5],
+					[-3859.9, -1135.4],
+					[-3860.4, -1134.6],
+					[-3860.4, -1134.3],
+					[-3860.7, -1134.3],
+					[-3872, -1132.5],
+					[-3878, -1131.5],
+					[-3885.5, -1130.3],
+					[-3883.3, -1133.6],
+					[-3883.4, -1134.3],
+					[-3882.2, -1136.1],
+					[-3881.2, -1136.7],
+					[-3879.2, -1139.6],
+					[-3879.2, -1140.4],
+					[-3878.2, -1142.1],
+					[-3877.4, -1142.3],
+					[-3874.8, -1146.2],
+					[-3874.8, -1147.2],
+					[-3873.7, -1149],
+					[-3872.6, -1149.3],
+					[-3868.5, -1155.4],
+					[-3868.5, -1155.9],
+					[-3868.3, -1157.1],
+					[-3867.5, -1158],
+					[-3866.1, -1158.6],
+					[-3864.7, -1158.2],
+					[-3863.6, -1157.2],
+					[-3863.2, -1155.8],
+					[-3863.6, -1154.3]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3972.7, -1119.2],
+					[-3978.9, -1123.4],
+					[-3967.7, -1139.7],
+					[-3965.1, -1143.5],
+					[-3964.3, -1143],
+					[-3962.6, -1145.5],
+					[-3957.1, -1141.7],
+					[-3960.3, -1137.2],
+					[-3962.2, -1134.4],
+					[-3963.5, -1135.3],
+					[-3967.9, -1128.8],
+					[-3966.6, -1127.9],
+					[-3972.7, -1119.2]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3998.4, -1135.6],
+					[-4010.6, -1143.9],
+					[-4004.7, -1152.5],
+					[-4003.2, -1151.4],
+					[-4001.7, -1153.6],
+					[-3998.3, -1151.4],
+					[-3999.3, -1150],
+					[-3996.1, -1147.9],
+					[-3996.7, -1147],
+					[-3992.5, -1144.1],
+					[-3998.4, -1135.6]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3894.3, -1148.9],
+					[-3899.9, -1152.8],
+					[-3898.5, -1154.8],
+					[-3900.7, -1156.4],
+					[-3898.8, -1159],
+					[-3896.6, -1157.5],
+					[-3895.8, -1158.7],
+					[-3894, -1157.5],
+					[-3892.4, -1159.7],
+					[-3890.9, -1160.2],
+					[-3888.9, -1158.8],
+					[-3888.6, -1157.1],
+					[-3894.3, -1148.9]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3906.2, -1132.2],
+					[-3913.7, -1137.3],
+					[-3913, -1138.2],
+					[-3918, -1141.6],
+					[-3918.6, -1140.7],
+					[-3925.5, -1145.3],
+					[-3925.7, -1145.5],
+					[-3924.9, -1146.6],
+					[-3927.6, -1148.4],
+					[-3925.3, -1151.8],
+					[-3922.6, -1150],
+					[-3921.7, -1151.3],
+					[-3921, -1150.8],
+					[-3902.2, -1138],
+					[-3906.2, -1132.2]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3910.8, -1125.5],
+					[-3927.7, -1137.1],
+					[-3930.1, -1138.7],
+					[-3929.1, -1140],
+					[-3931.9, -1141.9],
+					[-3929.6, -1145.3],
+					[-3926.8, -1143.4],
+					[-3925.5, -1145.3],
+					[-3918.6, -1140.7],
+					[-3918.1, -1140.3],
+					[-3918.9, -1139.2],
+					[-3914.6, -1136.2],
+					[-3913.8, -1137.3],
+					[-3913.7, -1137.3],
+					[-3906.2, -1132.2],
+					[-3910.8, -1125.5]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3986.1, -1128.4],
+					[-3995.7, -1134.9],
+					[-3987.9, -1146.2],
+					[-3978.3, -1139.7],
+					[-3986.1, -1128.4]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3910.7, -1153.1],
+					[-3909.3, -1155.2],
+					[-3905, -1156.2],
+					[-3899.9, -1152.8],
+					[-3894.3, -1148.9],
+					[-3897.6, -1144.2],
+					[-3910.7, -1153.1]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3978.9, -1123.4],
+					[-3986.1, -1128.4],
+					[-3978.3, -1139.7],
+					[-3974.9, -1144.6],
+					[-3973.5, -1143.7],
+					[-3971.5, -1146.6],
+					[-3967.1, -1143.6],
+					[-3969.1, -1140.7],
+					[-3967.7, -1139.7],
+					[-3978.9, -1123.4]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3902.2, -1138],
+					[-3921, -1150.8],
+					[-3910.7, -1153.1],
+					[-3897.6, -1144.2],
+					[-3897, -1143.8],
+					[-3898.4, -1141.8],
+					[-3899.2, -1142.3],
+					[-3900.9, -1139.8],
+					[-3900.2, -1139.3],
+					[-3901.5, -1137.5],
+					[-3902.2, -1138]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3962.4, -1161.9],
+					[-3963.6, -1161.7],
+					[-3962.5, -1154.1],
+					[-3970.3, -1153],
+					[-3972, -1165],
+					[-3968.3, -1165.5],
+					[-3969.4, -1173.1],
+					[-3964.7, -1173.8],
+					[-3963.6, -1166.2],
+					[-3963.1, -1166.3],
+					[-3962.4, -1161.9]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3972, -1165],
+					[-3970.3, -1153],
+					[-3969.6, -1148.5],
+					[-3974.4, -1147.8],
+					[-3975.1, -1152.4],
+					[-3976.3, -1152.2],
+					[-3977.1, -1157.6],
+					[-3978.1, -1157.5],
+					[-3980.2, -1171.7],
+					[-3973.1, -1172.7],
+					[-3972, -1165]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3901, -1184.4],
+					[-3900.2, -1178.6],
+					[-3901.1, -1178.5],
+					[-3900, -1170.7],
+					[-3911.1, -1169.1],
+					[-3911.6, -1172.3],
+					[-3913, -1172.1],
+					[-3913.9, -1178.3],
+					[-3908, -1179.2],
+					[-3908.6, -1183.3],
+					[-3901, -1184.4]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3985.8, -1153.6],
+					[-3985.7, -1152.8],
+					[-3994.4, -1151.6],
+					[-3994.5, -1152.3],
+					[-3994.6, -1153],
+					[-3998.3, -1152.5],
+					[-4000.1, -1164.9],
+					[-3993, -1166],
+					[-3993.7, -1170.7],
+					[-3988.4, -1171.5],
+					[-3985.8, -1153.6]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3892.1, -1185.6],
+					[-3890.1, -1185.9],
+					[-3889.5, -1187.4],
+					[-3886.2, -1187.8],
+					[-3885, -1186.6],
+					[-3883, -1186.9],
+					[-3881.1, -1173.3],
+					[-3880.4, -1168.5],
+					[-3883.1, -1168.1],
+					[-3883, -1167.1],
+					[-3889.3, -1166.2],
+					[-3892.1, -1185.6]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3946.4, -1176.7],
+					[-3945.1, -1167.8],
+					[-3943.1, -1154.1],
+					[-3950.7, -1153],
+					[-3951.4, -1157.9],
+					[-3952.6, -1157.7],
+					[-3952.9, -1159.8],
+					[-3951.7, -1160],
+					[-3952.6, -1166.2],
+					[-3953.8, -1166],
+					[-3954.6, -1171.5],
+					[-3955.2, -1175.4],
+					[-3946.4, -1176.7]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3883, -1186.9],
+					[-3883.1, -1187.6],
+					[-3872.1, -1189.2],
+					[-3870.3, -1188.1],
+					[-3869.8, -1184.3],
+					[-3870.9, -1182.8],
+					[-3873.2, -1182.5],
+					[-3872.7, -1179.1],
+					[-3874.5, -1178.9],
+					[-3874.3, -1177.2],
+					[-3875.7, -1175.4],
+					[-3877, -1175.2],
+					[-3876.8, -1173.9],
+					[-3881.1, -1173.3],
+					[-3883, -1186.9]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3888.9, -1163.2],
+					[-3897.7, -1162],
+					[-3899, -1170.7],
+					[-3896.9, -1171],
+					[-3897.5, -1175.1],
+					[-3899.6, -1174.8],
+					[-3900.2, -1178.6],
+					[-3901, -1184.4],
+					[-3899.8, -1184.5],
+					[-3899.2, -1185.9],
+					[-3895.3, -1186.4],
+					[-3894.3, -1185.3],
+					[-3892.1, -1185.6],
+					[-3889.3, -1166.2],
+					[-3888.9, -1163.2]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-4007, -1169],
+					[-4004.8, -1153.6],
+					[-4005.5, -1152.1],
+					[-4008.7, -1151.7],
+					[-4010, -1152.8],
+					[-4013.9, -1152.2],
+					[-4014, -1152.5],
+					[-4022.3, -1151.3],
+					[-4023.2, -1157.3],
+					[-4025.9, -1156.9],
+					[-4026.6, -1161.5],
+					[-4025.2, -1161.7],
+					[-4025.7, -1165.2],
+					[-4011.6, -1167.3],
+					[-4011.8, -1168.3],
+					[-4007, -1169]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3953.8, -1166],
+					[-3953.4, -1163.2],
+					[-3955, -1163],
+					[-3953.9, -1155.4],
+					[-3959.8, -1154.6],
+					[-3960.9, -1162.1],
+					[-3962.4, -1161.9],
+					[-3963.1, -1166.3],
+					[-3963.5, -1169],
+					[-3962.7, -1169.1],
+					[-3963.4, -1174.1],
+					[-3962.6, -1174.2],
+					[-3962.2, -1175.5],
+					[-3958.1, -1176],
+					[-3957.2, -1175],
+					[-3956.9, -1175],
+					[-3956.3, -1171.2],
+					[-3954.6, -1171.5],
+					[-3953.8, -1166]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3937, -1177.5],
+					[-3935.8, -1169.1],
+					[-3945.1, -1167.8],
+					[-3946.4, -1176.7],
+					[-3937.5, -1178],
+					[-3937.4, -1177.5],
+					[-3937, -1177.5]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3927.1, -1180.3],
+					[-3919.3, -1181.4],
+					[-3917.9, -1171.6],
+					[-3915.2, -1172],
+					[-3914.3, -1166],
+					[-3924.9, -1164.5],
+					[-3927.1, -1180.3]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3978.1, -1157.5],
+					[-3978.8, -1157.4],
+					[-3978, -1152.1],
+					[-3979.6, -1151.9],
+					[-3978.9, -1147.5],
+					[-3983.4, -1146.8],
+					[-3986.8, -1170.7],
+					[-3980.2, -1171.7],
+					[-3978.1, -1157.5]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-3934.7, -1161.7],
+					[-3935.8, -1169.1],
+					[-3937, -1177.5],
+					[-3936.7, -1178.5],
+					[-3934.1, -1179],
+					[-3933.4, -1178.2],
+					[-3928, -1179],
+					[-3925.7, -1163],
+					[-3934.7, -1161.7]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-4042.9, -1129.9],
+					[-4044.3, -1130.8],
+					[-4047.2, -1126.7],
+					[-4050.8, -1129.1],
+					[-4049.8, -1131.6],
+					[-4052.5, -1147],
+					[-4047.5, -1147.7],
+					[-4044, -1145.3],
+					[-4042, -1145.2],
+					[-4039.9, -1143.6],
+					[-4039.3, -1142],
+					[-4036, -1139.8],
+					[-4042.9, -1129.9]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-4067, -1144.6],
+					[-4057.4, -1145.6],
+					[-4057.2, -1144.5],
+					[-4055.1, -1144.7],
+					[-4053.2, -1127.5],
+					[-4061, -1126.7],
+					[-4061.1, -1128.1],
+					[-4062.9, -1127.9],
+					[-4063.3, -1131.2],
+					[-4065, -1131],
+					[-4065.6, -1136.5],
+					[-4066.1, -1136.5],
+					[-4067, -1144.6]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-4065.4, -1123.2],
+					[-4078.7, -1121.3],
+					[-4079.6, -1127.3],
+					[-4075.5, -1127.9],
+					[-4075.6, -1128.8],
+					[-4076.9, -1128.6],
+					[-4077.4, -1132.2],
+					[-4073.8, -1132.7],
+					[-4075.2, -1142.3],
+					[-4073.7, -1142.5],
+					[-4073.8, -1143.5],
+					[-4069.5, -1144.1],
+					[-4069.3, -1143.2],
+					[-4068.3, -1143.3],
+					[-4065.4, -1123.2]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-4163.1, -1125.2],
+					[-4165.6, -1143.1],
+					[-4160.7, -1143.8],
+					[-4160.8, -1144.9],
+					[-4156.8, -1145.5],
+					[-4154, -1126.5],
+					[-4156.9, -1126.1],
+					[-4156.8, -1125.3],
+					[-4160.4, -1124.8],
+					[-4160.5, -1125.6],
+					[-4163.1, -1125.2]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-4155.4, -1145.2],
+					[-4146.7, -1146.4],
+					[-4145.6, -1138.9],
+					[-4144, -1139.1],
+					[-4142.7, -1129.8],
+					[-4145.4, -1129.4],
+					[-4144.9, -1125.6],
+					[-4150.7, -1124.7],
+					[-4151.6, -1130.9],
+					[-4152.6, -1130.8],
+					[-4153.8, -1138.9],
+					[-4154.5, -1138.8],
+					[-4155.4, -1145.2]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-4174.9, -1124.9],
+					[-4176.6, -1136.6],
+					[-4175.2, -1136.8],
+					[-4175.9, -1141.5],
+					[-4174.6, -1141.7],
+					[-4174.8, -1142.8],
+					[-4170.7, -1143.4],
+					[-4170.5, -1142.3],
+					[-4168.8, -1142.5],
+					[-4168.1, -1137.8],
+					[-4166.8, -1138],
+					[-4164.6, -1122.7],
+					[-4173.8, -1121.4],
+					[-4174.3, -1125],
+					[-4174.9, -1124.9]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-4132.5, -1148.9],
+					[-4118.5, -1150.9],
+					[-4115.6, -1131.1],
+					[-4129.6, -1129.1],
+					[-4132.5, -1148.9]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-4117.3, -1150.9],
+					[-4097.8, -1153.7],
+					[-4097.1, -1149],
+					[-4098.1, -1148.9],
+					[-4097.4, -1143.7],
+					[-4115.9, -1141],
+					[-4117.3, -1150.9]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-4142.5, -1139],
+					[-4139.1, -1139.4],
+					[-4140.3, -1147.8],
+					[-4133.4, -1148.8],
+					[-4130, -1125.3],
+					[-4140.3, -1123.8],
+					[-4142.5, -1139]
+				]
+			},
+			{
+				"kind": "garden",
+				"name": "Dahlia Garden",
+				"ring": [
+					[-5754.7, 2551],
+					[-5753.8, 2551.5],
+					[-5753.4, 2551.8],
+					[-5753.2, 2552.2],
+					[-5753.3, 2552.6],
+					[-5753.6, 2553],
+					[-5754, 2553.3],
+					[-5754.4, 2553.7],
+					[-5755.1, 2553.9],
+					[-5763.1, 2555.8],
+					[-5767.4, 2557],
+					[-5776.9, 2560],
+					[-5778.7, 2560.5],
+					[-5780.5, 2560.8],
+					[-5781.4, 2560.8],
+					[-5782.2, 2560.8],
+					[-5783.1, 2560.6],
+					[-5784, 2560.4],
+					[-5784.7, 2560],
+					[-5785.5, 2559.5],
+					[-5786.2, 2558.7],
+					[-5786.7, 2557.8],
+					[-5787.1, 2556.7],
+					[-5787.3, 2555.6],
+					[-5787.5, 2554.4],
+					[-5787.7, 2553.3],
+					[-5787.5, 2552.1],
+					[-5787.2, 2551],
+					[-5786.7, 2550.2],
+					[-5786, 2549.5],
+					[-5785.2, 2548.8],
+					[-5784.3, 2548.2],
+					[-5783.6, 2547.9],
+					[-5782.8, 2547.7],
+					[-5782.1, 2547.4],
+					[-5781.3, 2547.3],
+					[-5780.3, 2547.1],
+					[-5779.2, 2546.9],
+					[-5778.2, 2546.7],
+					[-5777.1, 2546.6],
+					[-5774.6, 2546.5],
+					[-5772.1, 2546.6],
+					[-5769, 2547],
+					[-5766, 2547.6],
+					[-5763, 2548.3],
+					[-5759.9, 2549.1],
+					[-5757.3, 2550],
+					[-5754.7, 2551]
+				]
+			},
+			{
+				"kind": "garden",
+				"ring": [
+					[-3515.1, 2113.8],
+					[-3514.2, 2112.4],
+					[-3513.2, 2111.6],
+					[-3512.5, 2111.4],
+					[-3501.6, 2109.4],
+					[-3500.8, 2109.5],
+					[-3500.1, 2110],
+					[-3499.7, 2110.6],
+					[-3499.3, 2111.4],
+					[-3499.1, 2112.2],
+					[-3498.9, 2113.1],
+					[-3498.8, 2114.2],
+					[-3498.9, 2115.6],
+					[-3501, 2125.1],
+					[-3503.8, 2132.7],
+					[-3505.9, 2137.9],
+					[-3509.6, 2141.8],
+					[-3510.2, 2142],
+					[-3510.7, 2141.9],
+					[-3511.4, 2141.3],
+					[-3511.9, 2140.4],
+					[-3517.6, 2124.5],
+					[-3518, 2123.4],
+					[-3518, 2122.5],
+					[-3517.8, 2121.4],
+					[-3516.6, 2118.1],
+					[-3515.1, 2113.8]
+				]
+			},
+			{
+				"kind": "building",
+				"name": "Projection kiosk",
+				"ring": [
+					[-5869.4, 2566.7],
+					[-5869, 2569.5],
+					[-5864.3, 2568.9],
+					[-5864.7, 2566.1],
+					[-5869.4, 2566.7]
+				]
+			},
+			{
+				"kind": "building",
+				"name": "Projection kiosk",
+				"ring": [
+					[-5849.2, 2564.6],
+					[-5848.8, 2567.4],
+					[-5844.2, 2566.8],
+					[-5844.5, 2564],
+					[-5849.2, 2564.6]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-5917.3, 2547.4],
+					[-5917.7, 2538.2],
+					[-5908.4, 2537.8],
+					[-5908, 2547],
+					[-5917.3, 2547.4]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-5966.8, 2473.3],
+					[-5961.6, 2473],
+					[-5960, 2470],
+					[-5960.2, 2467.1],
+					[-5962.3, 2464.8],
+					[-5967, 2465],
+					[-5968.9, 2467.7],
+					[-5968.6, 2471.2],
+					[-5966.8, 2473.3]
+				]
+			},
+			{
+				"kind": "pitch",
+				"sport": "tennis",
+				"ring": [
+					[-5741, 2878.3],
+					[-5730, 2877.8],
+					[-5731.3, 2854.1],
+					[-5742.2, 2854.7],
+					[-5741, 2878.3]
+				]
+			},
+			{
+				"kind": "pitch",
+				"sport": "tennis",
+				"ring": [
+					[-5755.9, 2879.1],
+					[-5744.9, 2878.5],
+					[-5746.2, 2854.9],
+					[-5757.1, 2855.5],
+					[-5755.9, 2879.1]
+				]
+			},
+			{
+				"kind": "pitch",
+				"sport": "tennis",
+				"ring": [
+					[-5729.3, 2837.3],
+					[-5718.3, 2836.8],
+					[-5719.5, 2813.1],
+					[-5730.5, 2813.7],
+					[-5729.3, 2837.3]
+				]
+			},
+			{
+				"kind": "pitch",
+				"name": "Taube Family Championship Court",
+				"sport": "tennis",
+				"ring": [
+					[-5744.2, 2838.1],
+					[-5733.2, 2837.5],
+					[-5734.4, 2813.9],
+					[-5745.4, 2814.5],
+					[-5744.2, 2838.1]
+				]
+			},
+			{
+				"kind": "pitch",
+				"sport": "tennis",
+				"ring": [
+					[-5758.7, 2839],
+					[-5747.7, 2838.4],
+					[-5749, 2814.7],
+					[-5759.9, 2815.3],
+					[-5758.7, 2839]
+				]
+			},
+			{
+				"kind": "pitch",
+				"sport": "tennis",
+				"ring": [
+					[-5746.3, 2801.4],
+					[-5735.3, 2800.8],
+					[-5736.5, 2777.1],
+					[-5747.5, 2777.7],
+					[-5746.3, 2801.4]
+				]
+			},
+			{
+				"kind": "pitch",
+				"sport": "tennis",
+				"ring": [
+					[-5731.4, 2800.6],
+					[-5720.4, 2800],
+					[-5721.6, 2776.4],
+					[-5732.6, 2776.9],
+					[-5731.4, 2800.6]
+				]
+			},
+			{
+				"kind": "pitch",
+				"sport": "basketball",
+				"ring": [
+					[-3539.3, 2256.3],
+					[-3514.5, 2252.4],
+					[-3516.8, 2237.5],
+					[-3541.6, 2241.4],
+					[-3539.3, 2256.3]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5819.8, 2579.9],
+					[-5820.1, 2579.9],
+					[-5826.9, 2580.6],
+					[-5827.3, 2580.6],
+					[-5828.4, 2569.2],
+					[-5820.8, 2568.5],
+					[-5819.8, 2579.9]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5895.6, 2603],
+					[-5895.9, 2602.5],
+					[-5896.1, 2601.9],
+					[-5896.1, 2601.3],
+					[-5895.9, 2600.7],
+					[-5895.6, 2600.2],
+					[-5895.1, 2599.9],
+					[-5894.5, 2599.7],
+					[-5893.8, 2599.7],
+					[-5893.2, 2600],
+					[-5892.8, 2600.4],
+					[-5892.4, 2601],
+					[-5892.3, 2601.6],
+					[-5892.4, 2602.2],
+					[-5892.8, 2602.8],
+					[-5893.2, 2603.2],
+					[-5893.8, 2603.5],
+					[-5894.5, 2603.5],
+					[-5895.1, 2603.3],
+					[-5895.6, 2603]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5876.2, 2601],
+					[-5876.5, 2600.5],
+					[-5876.7, 2599.9],
+					[-5876.7, 2599.3],
+					[-5876.5, 2598.8],
+					[-5876.2, 2598.3],
+					[-5875.7, 2597.9],
+					[-5875.1, 2597.7],
+					[-5874.4, 2597.8],
+					[-5873.8, 2598],
+					[-5873.4, 2598.4],
+					[-5873, 2599],
+					[-5872.9, 2599.6],
+					[-5873, 2600.3],
+					[-5873.4, 2600.8],
+					[-5873.8, 2601.3],
+					[-5874.4, 2601.5],
+					[-5875.1, 2601.5],
+					[-5875.7, 2601.3],
+					[-5876.2, 2601]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5881.2, 2602.3],
+					[-5881.6, 2598.5],
+					[-5888.5, 2599.1],
+					[-5888.1, 2602.9],
+					[-5881.2, 2602.3]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5860.9, 2600.1],
+					[-5861.3, 2596.3],
+					[-5868.2, 2596.9],
+					[-5867.8, 2600.7],
+					[-5860.9, 2600.1]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5858, 2624.6],
+					[-5858.4, 2620.8],
+					[-5865.3, 2621.6],
+					[-5864.8, 2625.4],
+					[-5858, 2624.6]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5892.6, 2627.6],
+					[-5892.9, 2627.1],
+					[-5893.1, 2626.5],
+					[-5893.1, 2625.9],
+					[-5892.9, 2625.3],
+					[-5892.6, 2624.8],
+					[-5892.1, 2624.5],
+					[-5891.5, 2624.3],
+					[-5890.9, 2624.3],
+					[-5890.3, 2624.6],
+					[-5889.8, 2625],
+					[-5889.4, 2625.6],
+					[-5889.3, 2626.2],
+					[-5889.4, 2626.8],
+					[-5889.8, 2627.4],
+					[-5890.3, 2627.8],
+					[-5890.9, 2628],
+					[-5891.5, 2628.1],
+					[-5892.1, 2627.9],
+					[-5892.6, 2627.6]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5878.3, 2626.9],
+					[-5878.6, 2623.1],
+					[-5885.5, 2623.7],
+					[-5885.1, 2627.5],
+					[-5878.3, 2626.9]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5873.2, 2625.6],
+					[-5873.5, 2625.1],
+					[-5873.7, 2624.5],
+					[-5873.7, 2623.9],
+					[-5873.5, 2623.3],
+					[-5873.2, 2622.9],
+					[-5872.7, 2622.5],
+					[-5872.1, 2622.3],
+					[-5871.5, 2622.4],
+					[-5870.8, 2622.6],
+					[-5870.4, 2623],
+					[-5870, 2623.6],
+					[-5869.9, 2624.2],
+					[-5870, 2624.9],
+					[-5870.4, 2625.4],
+					[-5870.8, 2625.8],
+					[-5871.4, 2626.1],
+					[-5872.1, 2626.1],
+					[-5872.7, 2625.9],
+					[-5873.2, 2625.6]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5883.5, 2618],
+					[-5884, 2614],
+					[-5859.6, 2611.3],
+					[-5859.1, 2615.3],
+					[-5883.5, 2618]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5884.1, 2612.2],
+					[-5884.5, 2608.2],
+					[-5860.1, 2605.5],
+					[-5859.7, 2609.6],
+					[-5884.1, 2612.2]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5892.9, 2618.6],
+					[-5894.4, 2619.1],
+					[-5896, 2619],
+					[-5897.5, 2618.5],
+					[-5898.7, 2617.6],
+					[-5899.6, 2616.3],
+					[-5900, 2614.7],
+					[-5899.9, 2613],
+					[-5899.3, 2611.5],
+					[-5898.1, 2610.3],
+					[-5896.6, 2609.5],
+					[-5894.9, 2609.3],
+					[-5893.3, 2609.6],
+					[-5891.8, 2610.5],
+					[-5890.8, 2611.8],
+					[-5890.3, 2613.3],
+					[-5890.2, 2614.9],
+					[-5890.7, 2616.4],
+					[-5891.6, 2617.7],
+					[-5892.9, 2618.6]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5809.3, 2609.4],
+					[-5807.7, 2609.6],
+					[-5806.2, 2609.2],
+					[-5804.8, 2608.4],
+					[-5803.8, 2607.2],
+					[-5803.2, 2605.7],
+					[-5803.1, 2604.2],
+					[-5803.6, 2602.5],
+					[-5804.5, 2601.2],
+					[-5805.9, 2600.2],
+					[-5807.5, 2599.7],
+					[-5809.2, 2599.9],
+					[-5810.8, 2600.6],
+					[-5812, 2601.7],
+					[-5812.8, 2603.2],
+					[-5813, 2604.8],
+					[-5812.7, 2606.3],
+					[-5811.9, 2607.7],
+					[-5810.7, 2608.8],
+					[-5809.3, 2609.4]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5819.2, 2605],
+					[-5819.6, 2601],
+					[-5844.1, 2603.5],
+					[-5843.7, 2607.5],
+					[-5819.2, 2605]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5818.6, 2610.7],
+					[-5819.1, 2606.6],
+					[-5843.5, 2609.5],
+					[-5843, 2613.5],
+					[-5818.6, 2610.7]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5824.5, 2596],
+					[-5824.9, 2592.2],
+					[-5818, 2591.5],
+					[-5817.6, 2595.3],
+					[-5824.5, 2596]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5809.9, 2593.6],
+					[-5809.7, 2593],
+					[-5809.6, 2592.4],
+					[-5809.7, 2591.8],
+					[-5810.1, 2591.3],
+					[-5810.5, 2590.9],
+					[-5811.1, 2590.7],
+					[-5811.7, 2590.6],
+					[-5812.3, 2590.8],
+					[-5812.8, 2591.1],
+					[-5813.2, 2591.7],
+					[-5813.4, 2592.3],
+					[-5813.4, 2592.9],
+					[-5813.2, 2593.5],
+					[-5812.7, 2594],
+					[-5812.2, 2594.3],
+					[-5811.5, 2594.4],
+					[-5810.9, 2594.3],
+					[-5810.3, 2594],
+					[-5809.9, 2593.6]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5807.2, 2618.1],
+					[-5806.9, 2617.6],
+					[-5806.8, 2617],
+					[-5807, 2616.4],
+					[-5807.3, 2615.9],
+					[-5807.7, 2615.5],
+					[-5808.3, 2615.2],
+					[-5808.9, 2615.2],
+					[-5809.5, 2615.3],
+					[-5810.1, 2615.7],
+					[-5810.5, 2616.2],
+					[-5810.6, 2616.8],
+					[-5810.6, 2617.5],
+					[-5810.4, 2618.1],
+					[-5810, 2618.5],
+					[-5809.4, 2618.9],
+					[-5808.7, 2619],
+					[-5808.1, 2618.9],
+					[-5807.6, 2618.6],
+					[-5807.2, 2618.1]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5821.5, 2620.4],
+					[-5822, 2616.7],
+					[-5815.1, 2615.9],
+					[-5814.7, 2619.7],
+					[-5821.5, 2620.4]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5826.8, 2620.3],
+					[-5826.5, 2619.8],
+					[-5826.5, 2619.2],
+					[-5826.6, 2618.6],
+					[-5826.9, 2618],
+					[-5827.4, 2617.6],
+					[-5827.9, 2617.4],
+					[-5828.5, 2617.4],
+					[-5829.2, 2617.5],
+					[-5829.7, 2617.9],
+					[-5830.1, 2618.4],
+					[-5830.3, 2619],
+					[-5830.3, 2619.6],
+					[-5830, 2620.2],
+					[-5829.6, 2620.7],
+					[-5829, 2621.1],
+					[-5828.4, 2621.2],
+					[-5827.7, 2621],
+					[-5827.2, 2620.8],
+					[-5826.8, 2620.3]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5841.8, 2622.8],
+					[-5842.3, 2619],
+					[-5835.4, 2618.2],
+					[-5835, 2622],
+					[-5841.8, 2622.8]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5844.7, 2598.2],
+					[-5845.2, 2594.4],
+					[-5838.3, 2593.6],
+					[-5837.9, 2597.4],
+					[-5844.7, 2598.2]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5829.7, 2595.7],
+					[-5829.5, 2595.2],
+					[-5829.4, 2594.6],
+					[-5829.6, 2594],
+					[-5829.9, 2593.5],
+					[-5830.3, 2593.1],
+					[-5830.9, 2592.8],
+					[-5831.5, 2592.8],
+					[-5832.1, 2592.9],
+					[-5832.7, 2593.3],
+					[-5833, 2593.8],
+					[-5833.2, 2594.4],
+					[-5833.2, 2595.1],
+					[-5833, 2595.7],
+					[-5832.5, 2596.1],
+					[-5832, 2596.5],
+					[-5831.3, 2596.6],
+					[-5830.7, 2596.5],
+					[-5830.2, 2596.2],
+					[-5829.7, 2595.7]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5801.8, 2616.1],
+					[-5800.7, 2618.1],
+					[-5798.8, 2617.1],
+					[-5797.1, 2615.8],
+					[-5795.6, 2614],
+					[-5794.4, 2612.1],
+					[-5793.4, 2610.1],
+					[-5792.8, 2607.9],
+					[-5792.4, 2605.8],
+					[-5792.5, 2603.6],
+					[-5792.9, 2601.5],
+					[-5793.7, 2599.5],
+					[-5794.5, 2597.7],
+					[-5795.7, 2595.9],
+					[-5797.3, 2594.1],
+					[-5799, 2592.5],
+					[-5801, 2591.2],
+					[-5803, 2590.2],
+					[-5803.8, 2592.2],
+					[-5802.1, 2593.2],
+					[-5800.4, 2594.2],
+					[-5799, 2595.5],
+					[-5797.6, 2596.9],
+					[-5796.6, 2598.5],
+					[-5795.9, 2600.3],
+					[-5795.4, 2602.1],
+					[-5795.1, 2604.1],
+					[-5795.2, 2606],
+					[-5795.5, 2607.9],
+					[-5796.1, 2609.6],
+					[-5796.9, 2611.3],
+					[-5797.9, 2612.7],
+					[-5799.1, 2614],
+					[-5800.4, 2615.1],
+					[-5801.8, 2616.1]
+				]
+			},
+			{
+				"kind": "bed",
+				"ring": [
+					[-5855.2, 2595.6],
+					[-5850.7, 2633.9],
+					[-5846.8, 2633.5],
+					[-5851.4, 2595.2],
+					[-5855.2, 2595.6]
+				]
+			},
+			{
+				"kind": "garden",
+				"name": "George and Judy Marcus Garden of Enchantment",
+				"ring": [
+					[-6535.3, 2572.3],
+					[-6541.4, 2618.9],
+					[-6509.8, 2658.1],
+					[-6492.3, 2641.8],
+					[-6500.8, 2615.2],
+					[-6510.6, 2608.7],
+					[-6507.2, 2572.5],
+					[-6535.3, 2572.3]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-5741.8, 2934],
+					[-5739.2, 2933.3],
+					[-5740, 2930.1],
+					[-5742.6, 2930.8],
+					[-5741.8, 2934]
+				]
+			},
+			{
+				"kind": "building",
+				"ring": [
+					[-6429.3, 2927.3],
+					[-6439.4, 2916.1],
+					[-6446.9, 2922.8],
+					[-6436.8, 2934.1],
+					[-6437, 2934.3],
+					[-6435.9, 2935.5],
+					[-6432.3, 2932.4],
+					[-6433.5, 2931],
+					[-6429.3, 2927.3]
+				]
+			}
+		],
+		roads: [
+			{
+				"name": "Pierce St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-3575.37, 2333.53], [-3592.02, 2229.08]]
+			},
+			{
+				"name": "Pierce St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-3625.53, 2022.21], [-3642.14, 1918.75]]
+			},
+			{
+				"name": "Retiro Way",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-3918.25, -1072.06],
+					[-3921.42, -1092.22],
+					[-3851.81, -1194.55]
+				]
+			},
+			{
+				"name": "Scott St",
+				"half": 9,
+				"walk": 4,
+				"points": [[-3720.35, 2355.63], [-3736.96, 2252.49]]
+			},
+			{
+				"name": "Scott St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-3736.96, 2252.49], [-3753.63, 2149.06]]
+			},
+			{
+				"name": "Scott St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-3753.63, 2149.06], [-3770.28, 2045.81]]
+			},
+			{
+				"name": "Scott St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-3770.28, 2045.81], [-3786.96, 1941.66]]
+			},
+			{
+				"name": "Scott St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-4265.13, -1037.77],
+					[-4277.45, -1115.6],
+					[-4272.54, -1141.7]
+				]
+			},
+			{
+				"name": "Martin Luther King Jr Dr",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-6573.47, 2966.11],
+					[-6608.46, 2947.04],
+					[-6644.09, 2931.34],
+					[-6698.89, 2918.1]
+				]
+			},
+			{
+				"name": "Hagiwara Tea Garden Dr",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-6416.98, 2544.31],
+					[-6419.82, 2563.21],
+					[-6419.77, 2575.73],
+					[-6423.71, 2590.45],
+					[-6433.34, 2606.98],
+					[-6474.96, 2645.78]
+				]
+			},
+			{
+				"name": "Hagiwara Tea Garden Dr",
+				"half": 3.9,
+				"walk": 3,
+				"points": [[-6474.96, 2645.78], [-6657.94, 2811.17]]
+			},
+			{
+				"name": "Hagiwara Tea Garden Dr",
+				"half": 3.9,
+				"walk": 3,
+				"points": [
+					[-6657.94, 2811.17],
+					[-6670.41, 2832.69],
+					[-6682.43, 2861.47]
+				]
+			},
+			{
+				"name": "Hagiwara Tea Garden Dr",
+				"half": 3.9,
+				"walk": 3,
+				"points": [
+					[-6682.43, 2861.47],
+					[-6687.9, 2874.57],
+					[-6698.89, 2918.1]
+				]
+			},
+			{
+				"name": "Steiner St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-3430.43, 2309.46],
+					[-3431.72, 2297.51],
+					[-3446.38, 2205.86]
+				]
+			},
+			{
+				"name": "Steiner St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-3446.38, 2205.86],
+					[-3449.07, 2195.59],
+					[-3463.89, 2103.3]
+				]
+			},
+			{
+				"name": "Steiner St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-3463.89, 2103.3], [-3480.64, 1998.94]]
+			},
+			{
+				"name": "Steiner St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-3480.64, 1998.94], [-3497.25, 1895.48]]
+			},
+			{
+				"name": "Music Concourse Access Rd",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-6552.72, 2914.06], [-6682.43, 2861.47]]
+			},
+			{
+				"name": "Webster St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-3685.55, -1130.9], [-3694.47, -1186.67]]
+			},
+			{
+				"name": "Avila St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-4106.81, -1109.76],
+					[-4075.06, -1156.7],
+					[-4077.85, -1173.99]
+				]
+			},
+			{
+				"name": "Casa Way",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-3918.25, -1072.06],
+					[-4043.48, -1155.58],
+					[-4077.85, -1173.99]
+				]
+			},
+			{
+				"name": "Cervantes Blvd",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-4149.93, -1046],
+					[-4254.03, -1116.77],
+					[-4272.54, -1141.7]
+				]
+			},
+			{
+				"name": "8th Ave",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-6357.59, 2453.14], [-6352.44, 2540.78]]
+			},
+			{
+				"name": "Music Concourse Dr",
+				"half": 3.9,
+				"walk": 3,
+				"points": [
+					[-6573.47, 2966.11],
+					[-6567.14, 2956.69],
+					[-6552.72, 2914.06]
+				]
+			},
+			{
+				"name": "Music Concourse Dr",
+				"half": 3.9,
+				"walk": 3,
+				"points": [
+					[-6552.72, 2914.06],
+					[-6547.69, 2900.11],
+					[-6538.69, 2890.87],
+					[-6384.82, 2754.41],
+					[-6375.52, 2742.55],
+					[-6370.08, 2728.64],
+					[-6369.32, 2714.2],
+					[-6373.94, 2696.48],
+					[-6377.77, 2685.74]
+				]
+			},
+			{
+				"name": "Music Concourse Dr",
+				"half": 3.9,
+				"walk": 3,
+				"points": [
+					[-6377.77, 2685.74],
+					[-6409.95, 2588.11],
+					[-6410.06, 2562.86],
+					[-6416.98, 2544.31]
+				]
+			},
+			{
+				"name": "Music Concourse Dr",
+				"half": 3.9,
+				"walk": 3,
+				"points": [
+					[-6377.77, 2685.74],
+					[-6393.69, 2665.28],
+					[-6405.81, 2654.5],
+					[-6422.79, 2644.04],
+					[-6440.1, 2638.68],
+					[-6458.79, 2638.01],
+					[-6474.96, 2645.78]
+				]
+			},
+			{
+				"name": "Music Concourse Access Rd",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-6657.94, 2811.17],
+					[-6641.88, 2819.71],
+					[-6606.33, 2859.45],
+					[-6552.72, 2914.06]
+				]
+			},
+			{
+				"name": "Conservatory Dr East",
+				"half": 3.9,
+				"walk": 3,
+				"points": [
+					[-5561.01, 2720.16],
+					[-5556.74, 2660.7],
+					[-5553.11, 2649.46],
+					[-5540.47, 2637.17],
+					[-5513.46, 2613.83],
+					[-5490.28, 2592.3],
+					[-5468.85, 2569.08],
+					[-5459.24, 2555.99],
+					[-5455.18, 2544.74],
+					[-5454.16, 2531.83],
+					[-5458.38, 2515.16],
+					[-5487.23, 2471.09],
+					[-5505.67, 2452.14],
+					[-5523.08, 2441.76],
+					[-5552.51, 2431.64],
+					[-5583.51, 2428.42],
+					[-5619.51, 2433.04],
+					[-5672.98, 2444.47],
+					[-5719.95, 2458.34],
+					[-5759.27, 2470.37]
+				]
+			},
+			{
+				"name": "Conservatory Dr West",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-5759.27, 2470.37],
+					[-5771.19, 2474.02],
+					[-5815.67, 2483.97],
+					[-5864.04, 2492.72],
+					[-5897.4, 2500.29],
+					[-5914.4, 2509.24],
+					[-5927.01, 2522.39],
+					[-5936.88, 2543.65],
+					[-5948.45, 2565.37],
+					[-5961.45, 2580.68],
+					[-5972, 2589.93],
+					[-6002.59, 2606.46],
+					[-6010.58, 2614.79],
+					[-6019.73, 2633.13]
+				]
+			},
+			{
+				"name": "Conservatory Access Rd",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-5730.59, 2557.7],
+					[-5736.44, 2553.63],
+					[-5755.94, 2545.87],
+					[-5772.32, 2543.21],
+					[-5787.74, 2545.68],
+					[-5791.5, 2550.49],
+					[-5790.88, 2559.49],
+					[-5785.6, 2565.83],
+					[-5779.58, 2565.7],
+					[-5770.61, 2563.37],
+					[-5761.65, 2560.17],
+					[-5751.37, 2558.67],
+					[-5730.59, 2557.7]
+				]
+			},
+			{
+				"name": "Conservatory Access Rd",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-5680.64, 2700.43],
+					[-5680.89, 2682.63],
+					[-5684.07, 2674.11],
+					[-5690.41, 2658.78],
+					[-5694.59, 2643.83],
+					[-5696.51, 2633.99],
+					[-5698.55, 2618.99],
+					[-5700.19, 2602.27],
+					[-5704.37, 2587.32],
+					[-5710.67, 2573.71],
+					[-5717.25, 2566.97],
+					[-5730.59, 2557.7]
+				]
+			},
+			{
+				"name": "Fillmore St",
+				"half": 5.7,
+				"walk": 3,
+				"points": [
+					[-3851.81, -1194.55],
+					[-3857.31, -1178.55],
+					[-3847.07, -1115.56],
+					[-3837.61, -1106.63]
+				]
+			},
+			{
+				"name": "Fillmore St",
+				"half": 5.7,
+				"walk": 3,
+				"points": [
+					[-3837.61, -1106.63],
+					[-3831.37, -1118.04],
+					[-3842.35, -1185.61],
+					[-3851.81, -1194.55]
+				]
+			},
+			{
+				"name": "Fillmore St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-3851.81, -1194.55], [-3854.31, -1210.02]]
+			},
+			{
+				"name": "Fulton St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-3335.84, 1975.68], [-3480.64, 1998.94]]
+			},
+			{
+				"name": "Fulton St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-3480.64, 1998.94], [-3625.53, 2022.21]]
+			},
+			{
+				"name": "Fulton St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-3625.53, 2022.21], [-3770.28, 2045.81]]
+			},
+			{
+				"name": "Fulton St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-3770.28, 2045.81], [-3917.35, 2069.36]]
+			},
+			{
+				"name": "Grove St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-3319.08, 2080.04], [-3463.89, 2103.3]]
+			},
+			{
+				"name": "Grove St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-3753.63, 2149.06], [-3900.86, 2172.63]]
+			},
+			{
+				"name": "Hayes St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-3302.72, 2182.74], [-3446.38, 2205.86]]
+			},
+			{
+				"name": "Hayes St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-3446.38, 2205.86], [-3592.02, 2229.08]]
+			},
+			{
+				"name": "Hayes St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-3592.02, 2229.08], [-3736.96, 2252.49]]
+			},
+			{
+				"name": "Hayes St",
+				"half": 9,
+				"walk": 4,
+				"points": [[-3736.96, 2252.49], [-3884.03, 2276.24]]
+			},
+			{
+				"name": "John F Kennedy Dr",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-5424.56, 2727.13],
+					[-5480.49, 2731.71],
+					[-5533.06, 2724.65],
+					[-5561.01, 2720.16]
+				]
+			},
+			{
+				"name": "John F Kennedy Dr",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-5561.01, 2720.16],
+					[-5658.52, 2704.5],
+					[-5680.64, 2700.43]
+				]
+			},
+			{
+				"name": "John F Kennedy Dr",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-5680.64, 2700.43],
+					[-5748.67, 2687.92],
+					[-5765.61, 2684.44]
+				]
+			},
+			{
+				"name": "John F Kennedy Dr",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-5765.61, 2684.44],
+					[-5839.72, 2669.21],
+					[-5943.68, 2649.9],
+					[-6019.73, 2633.13]
+				]
+			},
+			{
+				"name": "John F Kennedy Dr",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-6019.73, 2633.13],
+					[-6107.02, 2605.65],
+					[-6202.67, 2572.86],
+					[-6245.51, 2559.45]
+				]
+			},
+			{
+				"name": "John F Kennedy Dr",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-6245.51, 2559.45],
+					[-6254.14, 2556.75],
+					[-6320.62, 2541.82],
+					[-6352.44, 2540.78]
+				]
+			},
+			{
+				"name": "John F Kennedy Dr",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-6352.44, 2540.78],
+					[-6360.61, 2540.52],
+					[-6416.98, 2544.31]
+				]
+			},
+			{
+				"name": "John F Kennedy Dr",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-6416.98, 2544.31],
+					[-6434.84, 2545.51],
+					[-6551.62, 2550.12]
+				]
+			},
+			{
+				"name": "Marina Blvd",
+				"half": 5.7,
+				"walk": 3,
+				"points": [
+					[-3694.47, -1186.67],
+					[-3677.86, -1164.5],
+					[-3546.42, -1059.8],
+					[-3531.66, -1059.23]
+				]
+			},
+			{
+				"name": "Marina Blvd",
+				"half": 5.7,
+				"walk": 3,
+				"points": [
+					[-3531.66, -1059.23],
+					[-3539.77, -1069.62],
+					[-3670.19, -1173.52],
+					[-3694.47, -1186.67]
+				]
+			},
+			{
+				"name": "Marina Blvd",
+				"half": 5.7,
+				"walk": 3,
+				"points": [
+					[-3854.31, -1210.02],
+					[-3834.99, -1206.05],
+					[-3768.89, -1216.68],
+					[-3748.96, -1214.68],
+					[-3733.46, -1208.45],
+					[-3710.94, -1190.85],
+					[-3694.47, -1186.67]
+				]
+			},
+			{
+				"name": "Marina Blvd",
+				"half": 5.7,
+				"walk": 3,
+				"points": [
+					[-3694.47, -1186.67],
+					[-3704.03, -1200.48],
+					[-3727.91, -1218.25],
+					[-3734.42, -1220.8]
+				]
+			},
+			{
+				"name": "Marina Blvd",
+				"half": 5.7,
+				"walk": 3,
+				"points": [
+					[-3734.42, -1220.8],
+					[-3747.11, -1225.75],
+					[-3768.84, -1228.45],
+					[-3836.34, -1217.81],
+					[-3854.31, -1210.02]
+				]
+			},
+			{
+				"name": "Marina Blvd",
+				"half": 5.7,
+				"walk": 3,
+				"points": [
+					[-4077.85, -1173.99],
+					[-4052.27, -1171.03],
+					[-3871.38, -1200.18],
+					[-3854.31, -1210.02]
+				]
+			},
+			{
+				"name": "Marina Blvd",
+				"half": 5.7,
+				"walk": 3,
+				"points": [
+					[-3854.31, -1210.02],
+					[-3873.59, -1213.99],
+					[-4054.48, -1184.84],
+					[-4077.85, -1173.99]
+				]
+			},
+			{
+				"name": "Marina Blvd",
+				"half": 5.7,
+				"walk": 3,
+				"points": [
+					[-4272.54, -1141.7],
+					[-4246.15, -1139.78],
+					[-4088.73, -1165.15],
+					[-4077.85, -1173.99]
+				]
+			},
+			{
+				"name": "Marina Blvd",
+				"half": 5.7,
+				"walk": 3,
+				"points": [
+					[-4077.85, -1173.99],
+					[-4090.94, -1178.96],
+					[-4248.36, -1153.59],
+					[-4272.54, -1141.7]
+				]
+			},
+			{
+				"name": "Marina Blvd",
+				"half": 5.7,
+				"walk": 3,
+				"points": [
+					[-4428.76, -1118.93],
+					[-4417.34, -1117.45],
+					[-4291.4, -1137.89],
+					[-4272.54, -1141.7]
+				]
+			},
+			{
+				"name": "Marina Blvd",
+				"half": 5.7,
+				"walk": 3,
+				"points": [
+					[-4272.54, -1141.7],
+					[-4292.7, -1144.1],
+					[-4418.61, -1123.67],
+					[-4428.76, -1118.93]
+				]
+			},
+			{
+				"name": "Marina Green Dr",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-3734.42, -1220.8],
+					[-3717.71, -1243.74],
+					[-3727.39, -1312.89],
+					[-4284.99, -1223.44],
+					[-4272.41, -1153],
+					[-4272.54, -1141.7]
+				]
+			},
+			{
+				"name": "Nancy Pelosi Dr",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-5765.61, 2684.44],
+					[-5779.73, 2726.97],
+					[-5789.91, 2745.98],
+					[-5799.04, 2758.7],
+					[-5817.54, 2773.19],
+					[-5830.69, 2781.3],
+					[-5848.9, 2785.99]
+				]
+			}
+		],
+		roadSource: "public/tiles/sf/roads.json (the game road graph)"
+	};
+	//#endregion
+	//#region waterfront/park-life/activities.mjs
+	var ease = smooth$4;
+	var ring = (n, r, i, a0 = 0) => {
+		const a = a0 + i / n * TAU;
+		return [
+			Math.sin(a) * r,
+			-Math.cos(a) * r,
+			a
+		];
+	};
+	/** Heading that faces from (x, z) toward (tx, tz) in the group frame. */
+	var face = (x, z, tx, tz) => Math.atan2(tx - x, -(tz - z));
+	/** A group-frame point in a member's root frame. */
+	function toMember(m, p) {
+		const dx = p[0] - m.x, dz = p[2] - m.z, c = Math.cos(m.heading), s = Math.sin(m.heading);
+		return [
+			dx * c + dz * s,
+			p[1] - (m.lift ?? 0),
+			-dx * s + dz * c
+		];
+	}
+	/** A member's root-frame point in the group frame. */
+	function fromMember(m, p) {
+		const c = Math.cos(m.heading), s = Math.sin(m.heading);
+		return [
+			m.x + p[0] * c - p[2] * s,
+			p[1] + (m.lift ?? 0),
+			m.z + p[0] * s + p[2] * c
+		];
+	}
+	var cyc = (t, period) => (t % period + period) % period;
+	var pulse = (u, a, b, fade = .5) => clamp$2(Math.min((u - a) / fade, (b - u) / fade), 0, 1);
+	var adult = (role, o = {}) => ({
+		kind: "adult",
+		role,
+		...o
+	});
+	var child = (role, o = {}) => ({
+		kind: "child",
+		role,
+		...o
+	});
+	/** A walking member moving from p0 to p1 over [t0, t1] (group frame), with a matching gait. */
+	function stroll(d, u, t0, t1, p0, p1, o = {}) {
+		const k = clamp$2((u - t0) / (t1 - t0), 0, 1), e = o.linear ? k : ease(k);
+		const x = mix(p0[0], p1[0], e), z = mix(p0[1], p1[1], e);
+		const dist = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+		const moving = k > 0 && k < 1 && dist > .05;
+		const heading = dist > .05 ? face(p0[0], p0[1], p1[0], p1[1]) : o.heading ?? 0;
+		const stride = .58 * d.H / 1.72;
+		return {
+			x,
+			z,
+			heading,
+			pose: moving ? walk(d, dist * e / (2 * stride) + (o.phase ?? 0), { stride }) : stand(d),
+			moving
+		};
+	}
+	var ACTIVITIES = {};
+	var def = (key, spec) => {
+		ACTIVITIES[key] = {
+			key,
+			...spec
+		};
+	};
+	def("drum-circle", {
+		label: "Drum circle with dancers",
+		radius: 5.2,
+		stare: "look",
+		cast: () => [
+			...Array.from({ length: 6 }, (_, i) => adult("drummer", { seat: i })),
+			adult("dancer", { style: "sway" }),
+			adult("dancer", { style: "twist" }),
+			adult("dancer", {
+				style: "armsUp",
+				dizzy: true
+			})
+		],
+		frame(g, t, ms) {
+			const out = [], props = [], beat = t * 2.1;
+			for (const m of ms) {
+				const d = m.d;
+				if (m.role === "drummer") {
+					const [x, z] = ring(6, 3.3, m.seat, .3);
+					const pattern = [
+						[0, 1],
+						[
+							0,
+							.5,
+							1,
+							1.5
+						],
+						[
+							0,
+							1,
+							1.5
+						],
+						[.5, 1.5],
+						[
+							0,
+							.75,
+							1.5
+						],
+						[
+							0,
+							.5,
+							1
+						]
+					][m.seat];
+					const bar = cyc(beat + m.seat * .13, 2);
+					const lift = (s) => {
+						const mine = pattern.filter((_, k) => k % 2 === 0 === s < 0);
+						if (!mine.length) return .05;
+						let since = 9, gap = 2;
+						mine.forEach((p, k) => {
+							const dt = cyc(bar - p, 2);
+							if (dt < since) {
+								since = dt;
+								gap = cyc(mine[(k + 1) % mine.length] - p, 2) || 2;
+							}
+						});
+						return .15 * Math.sin(clamp$2(since / gap, 0, 1) * Math.PI);
+					};
+					const pose = {
+						...sit(d, "knees", { bend: .28 }),
+						footL: [
+							-.3,
+							d.ankleY,
+							-.5
+						],
+						footR: [
+							.3,
+							d.ankleY,
+							-.5
+						],
+						kneeL: [
+							-1,
+							.6,
+							-.2
+						],
+						kneeR: [
+							1,
+							.6,
+							-.2
+						],
+						handL: [
+							-.09,
+							.5800000000000001 + lift(-1),
+							-.43
+						],
+						handR: [
+							.09,
+							.5800000000000001 + lift(1),
+							-.43
+						],
+						elbowL: [
+							-1,
+							-.3,
+							.3
+						],
+						elbowR: [
+							1,
+							-.3,
+							.3
+						],
+						hNod: .25 + .12 * Math.abs(Math.sin(beat * Math.PI)),
+						hTilt: .08 * Math.sin(beat * .5 + m.seat)
+					};
+					const heading = face(x, z, 0, 0);
+					out.push({
+						x,
+						z,
+						heading,
+						pose
+					});
+					const c = Math.cos(heading), s = Math.sin(heading);
+					props.push({
+						type: "djembe",
+						x: x + .44 * s,
+						y: 0,
+						z: z - .44 * c,
+						yaw: heading,
+						pitch: .18
+					});
+				} else {
+					const k = ms.indexOf(m) - 6, ang = k * 2.1 + t * .12;
+					const x = Math.sin(ang) * 1.15, z = -Math.cos(ang) * 1.15;
+					let pose = dance(d, m.style, beat * .5 + k * .4);
+					let heading = face(x, z, 0, 0) + Math.PI + (pose.turn ?? 0) + .6 * Math.sin(t * .21 + k);
+					if (m.dizzy) {
+						const u = cyc(t, 19);
+						if (u > 12 && u < 14.5) {
+							heading += ease((u - 12) / 2.5) * TAU * 2;
+							pose = dance(d, "armsUp", beat);
+						} else if (u >= 14.5 && u < 17.5) {
+							const w = (17.5 - u) / 3;
+							pose = laugh(d, t, {
+								...stand(d),
+								pLean: .22 * w * Math.sin(u * 5),
+								cLean: -.18 * w * Math.sin(u * 5 + .6),
+								footL: [
+									-.2,
+									d.ankleY,
+									.05
+								],
+								footR: [
+									.2,
+									d.ankleY,
+									-.05
+								]
+							});
+						}
+					}
+					out.push({
+						x,
+						z,
+						heading,
+						pose
+					});
+				}
+			}
+			return {
+				members: out,
+				props
+			};
+		}
+	});
+	def("skate-ring", {
+		label: "Roller skaters dancing in a ring",
+		radius: 8.5,
+		stare: "look",
+		onRoad: true,
+		cast: () => Array.from({ length: 7 }, (_, i) => adult("skater", {
+			skates: true,
+			slot: i
+		})),
+		frame(g, t, ms) {
+			const out = [], a = 7.2, b = 3.3, per = TAU * Math.sqrt(62.730000000000004 / 2) / 2.3;
+			for (const m of ms) {
+				const d = m.d, i = m.slot, th = (t + i * per / 7) / per * TAU, x = Math.cos(th) * a, z = Math.sin(th) * b;
+				const tx = -Math.sin(th) * a, tz = Math.cos(th) * b;
+				let heading = Math.atan2(tx, -tz);
+				const stroke = (t * .75 + i * .37) % 1, push = Math.sin(stroke * TAU), s = Math.sign(push);
+				let pose = {
+					hipY: d.hipY * .9,
+					cBend: .28,
+					pLean: -.1 * push,
+					cLean: .12 * push,
+					hNod: -.2,
+					footL: [
+						-d.hipHalf - (s < 0 ? .34 * -push : .02),
+						d.ankleY + (s > 0 ? .05 * push : 0),
+						s < 0 ? .25 * -push : -.05
+					],
+					footR: [
+						d.hipHalf + (s > 0 ? .34 * push : .02),
+						d.ankleY + (s < 0 ? .05 * -push : 0),
+						s > 0 ? .25 * push : -.05
+					],
+					toeL: -.35,
+					toeR: .35,
+					handL: side(-1, .35 + .1 * push, -.2 + .15 * push, -.1),
+					handR: side(1, .35 - .1 * push, -.2 - .15 * push, -.1)
+				};
+				const u = cyc(t + i * 3.7, 16);
+				if (u < 1.4) heading += ease(u / 1.4) * TAU;
+				else if (i % 3 === 0 && u > 6 && u < 9) {
+					heading += Math.PI;
+					const clap = Math.abs(Math.sin(t * 7));
+					pose = {
+						...pose,
+						cBend: .15,
+						handL: side(-1, -.05 + .1 * clap, .35, -.2),
+						handR: side(1, -.05 + .1 * clap, .35, -.2)
+					};
+				} else if (i % 3 === 1 && u > 9 && u < 11) {
+					const k = pulse(u, 9, 11, .5);
+					pose = blendPose(pose, {
+						hipY: d.hipY * .42,
+						cBend: .55,
+						footL: [
+							-.1,
+							d.ankleY,
+							.12
+						],
+						footR: [
+							.12,
+							d.ankleY + .18,
+							-.75
+						],
+						kneeL: [
+							-.3,
+							.4,
+							-1
+						],
+						handL: side(-1, .3, -.25, -.35),
+						handR: side(1, .3, -.25, -.35),
+						hNod: -.4
+					}, k, d);
+				} else if (i % 3 === 2 && u > 3 && u < 6) pose = {
+					...pose,
+					handL: side(-1, .25, .5, -.1),
+					handR: side(1, .25, .5, -.1),
+					hNod: -.4
+				};
+				out.push({
+					x,
+					z,
+					heading,
+					pose
+				});
+			}
+			return {
+				members: out,
+				props: [{
+					type: "speaker",
+					x: 0,
+					y: 0,
+					z: 0,
+					yaw: t * 0
+				}]
+			};
+		}
+	});
+	def("swing-class", {
+		label: "Swing dance class",
+		radius: 7,
+		stare: "stop",
+		cast: () => [
+			adult("teacher", {
+				lead: true,
+				couple: 0
+			}),
+			adult("teacher", {
+				lead: false,
+				couple: 0
+			}),
+			...[
+				1,
+				2,
+				3
+			].flatMap((c) => [adult("student", {
+				lead: true,
+				couple: c
+			}), adult("student", {
+				lead: false,
+				couple: c
+			})])
+		],
+		frame(g, t, ms) {
+			const out = new Array(ms.length), spots = [
+				[
+					0,
+					-4.2,
+					Math.PI
+				],
+				[-3.3, 1],
+				[0, 1.2],
+				[3.3, .9]
+			];
+			for (let c = 0; c < 4; c++) {
+				const lead = ms.find((m) => m.couple === c && m.lead), fol = ms.find((m) => m.couple === c && !m.lead);
+				const beat = (t - (c === 2 ? .35 : 0)) * 2.3, count = cyc(beat, 8), [cx, cz] = spots[c];
+				const bump = c === 2 && cyc(beat, 32) > 24 && cyc(beat, 32) < 31;
+				const rock = count >= 6 ? Math.sin((count - 6) / 2 * Math.PI) : 0;
+				let gap = 1.05 + .28 * rock - (bump ? .45 * pulse(cyc(beat, 32), 24, 31, 1.5) : 0);
+				const turn = count >= 2 && count < 5 ? ease((count - 2) / 3) : 0;
+				const axis = .3 * Math.sin(t * .17 + c);
+				const ax = Math.cos(axis), az = Math.sin(axis);
+				const lx = cx - ax * gap / 2, lz = cz - az * gap / 2, fx = cx + ax * gap / 2, fz = cz + az * gap / 2;
+				const step = (d, k) => {
+					const tri = count < 6 ? Math.sin(count % 2 * Math.PI) * .06 : 0;
+					return {
+						hipY: d.hipY * (.95 - .02 * Math.abs(Math.sin(beat * Math.PI))),
+						cBend: -.05 * rock + .05,
+						footL: [
+							-d.hipHalf * 1.2,
+							d.ankleY + (count % 2 < 1 ? tri : 0),
+							.05 * k
+						],
+						footR: [
+							d.hipHalf * 1.2,
+							d.ankleY + (count % 2 >= 1 ? tri : 0),
+							-.05 * k
+						]
+					};
+				};
+				const hold = [
+					(lx + fx) / 2,
+					0,
+					(lz + fz) / 2
+				];
+				const L = {
+					x: lx,
+					z: lz,
+					heading: face(lx, lz, fx, fz)
+				};
+				const F = {
+					x: fx,
+					z: fz,
+					heading: face(fx, fz, lx, lz) + turn * TAU
+				};
+				const handY = .95 + .85 * Math.sin(turn * Math.PI);
+				const lp = {
+					...step(lead.d, 1),
+					handL: toMember(L, [
+						hold[0],
+						handY,
+						hold[2]
+					]),
+					elbowL: [
+						-1,
+						-.5,
+						.3
+					],
+					handR: turn > 0 ? side(1, .15, -.35, -.15) : toMember(L, [
+						fx - az * .25,
+						1.05,
+						fz + ax * .25
+					]),
+					hNod: .1
+				};
+				const fp = {
+					...step(fol.d, -1),
+					handR: toMember(F, [
+						hold[0],
+						handY,
+						hold[2]
+					]),
+					elbowR: [
+						1,
+						-.5,
+						.3
+					],
+					handL: turn > 0 ? side(-1, .28, .2, -.1) : side(-1, .2, -.25, -.15),
+					hNod: .1
+				};
+				out[ms.indexOf(lead)] = {
+					...L,
+					pose: bump ? laugh(lead.d, t, lp, { hands: false }) : lp
+				};
+				out[ms.indexOf(fol)] = {
+					...F,
+					pose: bump ? laugh(fol.d, t, fp, { hands: false }) : fp
+				};
+				if (c === 0) for (const m of [lead, fol]) {
+					const o = out[ms.indexOf(m)];
+					const x = o.x, z = o.z;
+					o.x = spots[0][0] + (x - cx);
+					o.z = spots[0][1] + (z - cz);
+				}
+			}
+			return {
+				members: out,
+				props: [{
+					type: "speaker",
+					x: 2.2,
+					y: 0,
+					z: -4.6,
+					yaw: Math.PI
+				}]
+			};
+		}
+	});
+	def("tai-chi", {
+		label: "Tai chi in slow unison",
+		radius: 6.5,
+		stare: "stop",
+		cast: () => [adult("teacher"), ...Array.from({ length: 6 }, (_, i) => adult("student", {
+			slot: i,
+			late: i === 4,
+			watch: i === 1
+		}))],
+		frame(g, t, ms) {
+			const out = [];
+			for (const m of ms) {
+				const d = m.d, teacher = m.role === "teacher";
+				const x = teacher ? 0 : (m.slot % 3 - 1) * 2.3, z = teacher ? -3.6 : .4 + Math.floor(m.slot / 3) * 2.3;
+				const heading = teacher ? Math.PI : 0;
+				const ph = (t - (m.late ? .9 : 0)) / 9 * TAU, sw = Math.sin(ph);
+				const wrong = m.late ? -1 : 1;
+				const arm = (s, off) => side(s, .25 + .2 * Math.sin(ph * wrong + off), -.05 + .32 * Math.cos(ph * wrong + off), -.32 - .08 * Math.sin(ph + off));
+				let pose = {
+					hipY: d.hipY * (.9 - .02 * Math.cos(2 * ph)),
+					px: .12 * sw,
+					pTurn: .25 * sw,
+					cTurn: .12 * sw,
+					hTurn: .2 * sw,
+					hNod: .05,
+					footL: [
+						-.3,
+						d.ankleY,
+						.03
+					],
+					footR: [
+						.3,
+						d.ankleY,
+						-.03
+					],
+					toeL: -.3,
+					toeR: .3,
+					handL: arm(-1, 0),
+					handR: arm(1, Math.PI),
+					elbowL: { c: [
+						-1,
+						-.6,
+						.2
+					] },
+					elbowR: { c: [
+						1,
+						-.6,
+						.2
+					] }
+				};
+				if (m.watch) {
+					const k = pulse(cyc(t, 26), 18, 22, .7);
+					pose = blendPose(pose, {
+						...pose,
+						handL: side(-1, -.12, -.12, -.34),
+						elbowL: { c: [
+							-1,
+							-.5,
+							0
+						] },
+						hNod: .55,
+						hTurn: -.2
+					}, k, d);
+				}
+				out.push({
+					x,
+					z,
+					heading,
+					pose
+				});
+			}
+			return {
+				members: out,
+				props: []
+			};
+		}
+	});
+	/**
+	* One person eating at a picnic: reaches to the food, brings it to the mouth, chews; talks with a hand, laughs.
+	* Returns the pose and whether the food is in the hand. `seed` staggers the people.
+	*/
+	function picnicker(d, t, base, seed) {
+		const u = cyc(t + seed * 2.3, 9);
+		const reach = pulse(u, 1.2, 2.2, .35), toMouth = pulse(u, 2.2, 4.6, .4), chew = toMouth > .5 ? .3 + .3 * Math.abs(Math.sin(t * 9)) : 0;
+		let handR = side(1, .12, -.42, -.3);
+		if (reach > 0) handR = { c: [
+			mix(.12, .05, reach),
+			mix(-.42, -.62, reach),
+			mix(-.3, -.48, reach)
+		] };
+		if (toMouth > 0) handR = { c: [
+			mix(.12, -.12, toMouth),
+			mix(-.42, .1, toMouth),
+			mix(-.3, -.2, toMouth)
+		] };
+		const talking = u > 5.4 && u < 8.4, gesture = talking ? .5 + .5 * Math.sin(t * 4.1 + seed) : 0;
+		const handL = talking ? side(-1, .18, -.3 + .12 * gesture, -.32) : side(-1, .12, -.46, -.22);
+		return {
+			pose: {
+				...base,
+				hTurn: .3 * Math.sin(t * .4 + seed * 2),
+				hNod: toMouth > .5 ? -.05 : .08,
+				handL,
+				handR,
+				mouth: talking ? .3 * Math.abs(Math.sin(t * 7)) : chew
+			},
+			food: reach > .4 || toMouth > 0
+		};
+	}
+	var PICNIC_FOOD = [
+		{
+			type: "basket",
+			x: .35,
+			y: 0,
+			z: -.15,
+			yaw: .9
+		},
+		{
+			type: "plate",
+			x: -.2,
+			y: 0,
+			z: .2,
+			yaw: 0
+		},
+		{
+			type: "plate",
+			x: .3,
+			y: 0,
+			z: .35,
+			yaw: 1.3
+		},
+		{
+			type: "bowl",
+			x: -.05,
+			y: 0,
+			z: -.25,
+			yaw: 0
+		},
+		{
+			type: "bottle",
+			x: .12,
+			y: 0,
+			z: .05,
+			yaw: 0
+		},
+		{
+			type: "watermelon",
+			x: -.42,
+			y: 0,
+			z: -.05,
+			yaw: .6
+		},
+		{
+			type: "sandwich",
+			x: .05,
+			y: .02,
+			z: .32,
+			yaw: .4
+		}
+	];
+	def("picnic", {
+		label: "Picnic",
+		radius: 3.4,
+		stare: "look",
+		cast: () => [
+			adult("eater", {
+				sitKind: "cross",
+				spot: 0
+			}),
+			adult("eater", {
+				sitKind: "side",
+				spot: 1
+			}),
+			adult("eater", {
+				sitKind: "knees",
+				spot: 2
+			}),
+			adult("eater", {
+				sitKind: "legs",
+				spot: 3
+			})
+		],
+		frame(g, t, ms) {
+			const out = [], props = [{
+				type: "blanket",
+				x: 0,
+				y: 0,
+				z: 0,
+				yaw: .2
+			}, ...PICNIC_FOOD];
+			const spots = [
+				[-.75, -.55],
+				[.85, .5],
+				[.8, -.65],
+				[-.75, .6]
+			];
+			const toast = pulse(cyc(t, 24), 17, 20, .6);
+			ms.forEach((m, i) => {
+				const d = m.d, [x, z] = spots[m.spot], heading = face(x, z, 0, 0);
+				let pose = m.sitKind === "side" ? {
+					...lie(d, "side"),
+					handL: [
+						.05,
+						.25,
+						.25
+					]
+				} : sit(d, m.sitKind);
+				if (m.sitKind === "side") {
+					const lol = cyc(t + 4, 31) < 3 ? 1 : 0;
+					out.push({
+						x,
+						z,
+						heading: heading + Math.PI / 2,
+						pose: {
+							...pose,
+							hTurn: -.5,
+							hNod: .4 - .3 * lol,
+							mouth: .6 * lol
+						}
+					});
+					return;
+				}
+				const eat = picnicker(d, t, pose, i);
+				pose = eat.pose;
+				if (toast) pose = blendPose(pose, {
+					...pose,
+					handR: side(1, -.05, .42, -.35),
+					hNod: -.2
+				}, toast, d);
+				if (cyc(t + i * 5, 31) < 3) pose = laugh(d, t, pose);
+				out.push({
+					x,
+					z,
+					heading,
+					pose
+				});
+				props.push({
+					type: eat.food && !toast ? "sandwich" : "cup",
+					attach: {
+						m: i,
+						joint: "wrR",
+						offset: [
+							0,
+							.04,
+							0
+						]
+					}
+				});
+			});
+			return {
+				members: out,
+				props
+			};
+		}
+	});
+	/** A family picnic: two parents on the blanket, one child eating watermelon, the other running round with the dog; their bikes lie in the grass. */
+	def("picnic-family", {
+		label: "A family picnic with the dog and the bikes",
+		radius: 4,
+		stare: "look",
+		cast: () => [
+			adult("parent", {
+				sitKind: "cross",
+				spot: 0
+			}),
+			adult("parent", {
+				sitKind: "knees",
+				spot: 1
+			}),
+			child("kid", {
+				sitKind: "cross",
+				spot: 2
+			}),
+			child("runner"),
+			{
+				kind: "dog",
+				role: "dog",
+				scale: .9
+			}
+		],
+		frame(g, t, ms) {
+			const out = [], props = [
+				{
+					type: "blanket",
+					x: 0,
+					y: 0,
+					z: 0,
+					yaw: -.3,
+					color: g.seed
+				},
+				...PICNIC_FOOD.slice(0, 6),
+				{
+					type: "bike",
+					x: 2.6,
+					y: .16,
+					z: -1.6,
+					yaw: 1.2,
+					roll: Math.PI / 2,
+					color: g.seed
+				},
+				{
+					type: "bike",
+					x: 3.1,
+					y: .16,
+					z: -.6,
+					yaw: 1.5,
+					roll: Math.PI / 2,
+					color: g.seed + 2
+				},
+				{
+					type: "bike",
+					x: 2.4,
+					y: .11,
+					z: .5,
+					yaw: 1.4,
+					roll: Math.PI / 2,
+					s: .7,
+					color: g.seed + 3
+				}
+			];
+			const spots = [
+				[-.8, -.45],
+				[.85, -.5],
+				[.1, .8]
+			];
+			const u = cyc(t, 22), run$1 = u < 12;
+			ms.forEach((m, i) => {
+				const d = m.d;
+				if (m.role === "runner" || m.role === "dog") {
+					const lag = m.role === "dog" ? .55 : 0, a = (Math.min(u, 12) - lag) / 12 * TAU * 1.5, r = 2.4;
+					const x = Math.sin(a) * r, z = -Math.cos(a) * r;
+					if (m.role === "dog") {
+						if (run$1) out.push({
+							x,
+							z,
+							heading: a + Math.PI / 2,
+							creature: {
+								gait: "run",
+								phase: t * 3.4,
+								wag: 1
+							}
+						});
+						else out.push({
+							x: -1.9,
+							z: 1.5,
+							heading: 2.2,
+							creature: {
+								gait: "sit",
+								phase: t,
+								wag: 1
+							}
+						});
+						return;
+					}
+					if (run$1) out.push({
+						x,
+						z,
+						heading: a + Math.PI / 2,
+						pose: {
+							...run(d, t * 1.6),
+							mouth: .7
+						}
+					});
+					else out.push({
+						x: -1.6,
+						z: 2.1,
+						heading: .5,
+						pose: laugh(d, t, lie(d, "back", { kneesUp: .3 }), {
+							k: .8,
+							hands: false
+						})
+					});
+					return;
+				}
+				const [x, z] = spots[m.spot], heading = face(x, z, 0, 0);
+				let pose = sit(d, m.sitKind);
+				if (m.kind === "child") {
+					const bite = pulse(cyc(t, 4), 1, 2.4, .3);
+					pose = {
+						...pose,
+						handL: side(-1, -.02, -.15 + .12 * bite, -.22),
+						handR: side(1, -.02, -.15 + .12 * bite, -.22),
+						hNod: .15 - .1 * bite,
+						mouth: .4 * bite
+					};
+					props.push({
+						type: "watermelon",
+						attach: {
+							m: i,
+							joint: "wrR",
+							offset: [
+								-.07,
+								.03,
+								-.02
+							]
+						},
+						pitch: -1.3
+					});
+				} else {
+					const eat = picnicker(d, t, pose, i + 1);
+					pose = eat.pose;
+					if (i === 0 && run$1 && cyc(t, 7) < 2) pose = {
+						...pose,
+						handL: side(-1, .2, .4, -.1),
+						mouth: .6,
+						hTurn: .7
+					};
+					props.push({
+						type: eat.food ? "sandwich" : "cup",
+						attach: {
+							m: i,
+							joint: "wrR",
+							offset: [
+								0,
+								.04,
+								0
+							]
+						}
+					});
+				}
+				out.push({
+					x,
+					z,
+					heading,
+					pose
+				});
+			});
+			return {
+				members: out,
+				props
+			};
+		}
+	});
+	function discFlight(p0, p1, u, curve) {
+		const k = clamp$2(u, 0, 1), x = mix(p0[0], p1[0], k), z = mix(p0[2], p1[2], k);
+		const dx = p1[0] - p0[0], dz = p1[2] - p0[2], l = Math.hypot(dx, dz) || 1, bend = curve * Math.sin(k * Math.PI);
+		return [
+			x - dz / l * bend,
+			mix(p0[1], p1[1], k) + 1.1 * Math.sin(k * Math.PI),
+			z + dx / l * bend
+		];
+	}
+	def("frisbee", {
+		label: "Frisbee",
+		radius: 9,
+		stare: "stop",
+		cast: () => [
+			adult("player", { slot: 0 }),
+			adult("player", { slot: 1 }),
+			adult("player", { slot: 2 })
+		],
+		frame(g, t, ms) {
+			const per = 3.2, n = Math.floor(t / per), u = (t - n * per) / per;
+			const base = ms.map((m) => ring(3, 6.5, m.slot, .4));
+			const thrower = n % 3, catcher = (n + 1) % 3, wild = rand$1(g.seed, n) < .22;
+			const tgt = base[catcher], tp = [
+				tgt[0],
+				1.1,
+				tgt[1]
+			];
+			if (wild) {
+				const away = [
+					-tgt[0] * .45,
+					0,
+					-tgt[1] * .45
+				];
+				tp[0] = tgt[0] - away[0];
+				tp[2] = tgt[1] - away[2];
+				tp[1] = .05;
+			}
+			const thr = base[thrower], hp = [
+				thr[0],
+				1,
+				thr[1]
+			];
+			const flight = clamp$2((u - .2) / .62, 0, 1);
+			const disc = u < .2 ? null : discFlight(hp, tp, flight, (rand$1(g.seed, n, 2) - .5) * 3);
+			const out = [];
+			for (const m of ms) {
+				const d = m.d, [bx, bz] = base[m.slot];
+				let x = bx, z = bz, heading = face(bx, bz, 0, 0), pose = stand(d, { hNod: .05 });
+				const role = m.slot === thrower ? "throw" : m.slot === catcher ? "catch" : "watch";
+				if (role === "throw") {
+					heading = face(bx, bz, tp[0], tp[2]);
+					const w = u < .2 ? ease(u / .2) : 1 - ease((u - .2) / .25);
+					pose = {
+						...stand(d),
+						cTurn: .7 * w - .4 * (1 - w) * (u > .2 ? 1 : 0),
+						cBend: .1,
+						hipY: d.hipY * .95,
+						footL: [
+							-.2,
+							d.ankleY,
+							-.15
+						],
+						footR: [
+							.22,
+							d.ankleY,
+							.15
+						],
+						handR: u < .2 ? side(1, -.45 * w, -.15, -.15) : side(1, .55, .05, -.25 + .2 * w),
+						hTurn: -.3 * w
+					};
+				} else if (role === "catch") {
+					heading = face(bx, bz, disc ? disc[0] : thr[0], disc ? disc[2] : thr[1]);
+					if (wild && flight > 0) {
+						const chase = ease(clamp$2((u - .25) / .6, 0, 1));
+						x = mix(bx, tp[0], chase);
+						z = mix(bz, tp[2], chase);
+						pose = chase > .02 && chase < .98 ? run(d, t * 1.6) : stand(d);
+						if (u > .85) pose = {
+							...stand(d),
+							hipY: d.hipY * .6,
+							cBend: .9,
+							handR: side(1, .05, -.55, -.3),
+							hNod: .6
+						};
+						heading = face(bx, bz, tp[0], tp[2]);
+					} else {
+						const r = ease(clamp$2((flight - .6) / .4, 0, 1));
+						pose = {
+							...stand(d),
+							hipY: d.hipY * .94,
+							handR: side(1, .2, -.1 + .55 * r, -.4),
+							handL: side(-1, .15, -.3, -.2)
+						};
+					}
+				} else pose = {
+					...stand(d),
+					cTurn: .1 * Math.sin(t),
+					handL: side(-1, .12, -.5, 0),
+					hTurn: .2
+				};
+				if (wild && role === "watch" && u > .7) pose = laugh(d, t, pose);
+				out.push({
+					x,
+					z,
+					heading,
+					pose
+				});
+			}
+			let props;
+			if (disc) props = [{
+				type: "frisbee",
+				x: disc[0],
+				y: disc[1],
+				z: disc[2],
+				yaw: t * 12,
+				pitch: .1
+			}];
+			else props = [{
+				type: "frisbee",
+				attach: {
+					m: ms.findIndex((m) => m.slot === thrower),
+					joint: "wrR",
+					offset: [
+						0,
+						0,
+						0
+					]
+				}
+			}];
+			if (wild && u > .85) props = [{
+				type: "frisbee",
+				attach: {
+					m: ms.findIndex((m) => m.slot === catcher),
+					joint: "wrR",
+					offset: [
+						0,
+						-.02,
+						0
+					]
+				}
+			}];
+			return {
+				members: out,
+				props
+			};
+		}
+	});
+	def("juggler", {
+		label: "A juggler who drops everything",
+		radius: 4,
+		stare: "look",
+		cast: () => [
+			adult("juggler"),
+			child("fan", { slot: 0 }),
+			child("fan", { slot: 1 }),
+			child("fan", { slot: 2 })
+		],
+		frame(g, t, ms) {
+			const u = cyc(t, 21), d = ms[0].d, out = [], props = [];
+			const handY = d.hipY + .2, jz = -1.1;
+			let jpose, jx = 0, jzz = jz, jh = Math.PI;
+			const ballSpots = [
+				[-.7, .4],
+				[.5, .9],
+				[.9, -.3]
+			];
+			if (u < 10) {
+				const q = u / .36, beat = Math.floor(q);
+				q - beat;
+				const lh = Math.sin(q / 2 * TAU), rh = Math.sin(q / 2 * TAU + Math.PI);
+				jpose = {
+					...stand(d),
+					hNod: -.35,
+					handL: side(-1, -.02 + .06 * lh, -.33 + .05 * Math.max(0, lh), -.32),
+					handR: side(1, -.02 + .06 * rh, -.33 + .05 * Math.max(0, rh), -.32)
+				};
+				for (let b = 0; b < 3; b++) {
+					const k = beat - b;
+					(q - (Math.floor(k / 3) * 3 + b)) / 3 * 1;
+					const s = (Math.floor((beat - b) / 3) + b) % 2 ? 1 : -1;
+					const phase = cyc(q - b, 3) / 3;
+					let x, y;
+					if (phase < 2 / 3) {
+						const a = phase * 1.5;
+						x = mix(-.24 * s, .24 * s, a);
+						y = handY + 3 * a * (1 - a);
+					} else {
+						x = .24 * s;
+						y = handY - .03;
+					}
+					props.push({
+						type: "ball",
+						x: jx - x,
+						y,
+						z: -1.4200000000000002,
+						color: b
+					});
+				}
+			} else {
+				const fall = clamp$2((u - 10) / 1.4, 0, 1);
+				for (let b = 0; b < 3; b++) {
+					if (u > 13 + b * 2 + 1.2) {
+						props.push({
+							type: "ball",
+							attach: {
+								m: 0,
+								joint: b === 1 ? "wrL" : "wrR",
+								offset: [
+									0,
+									.03,
+									0
+								]
+							},
+							color: b
+						});
+						continue;
+					}
+					const [bx, bz] = ballSpots[b], h = Math.max(0, handY + .5 - 4.9 * (fall * 1.4) ** 2);
+					const bounce = fall >= 1 ? 0 : Math.abs(Math.sin(fall * 9)) * .25 * (1 - fall);
+					props.push({
+						type: "ball",
+						x: mix(0, bx, fall),
+						y: Math.max(.035, Math.min(h, h + bounce)) + .035 * (h <= 0 ? 1 : 0),
+						z: mix(-1.4000000000000001, jz + bz, fall),
+						color: b
+					});
+				}
+				if (u < 11.4) jpose = {
+					...stand(d),
+					hNod: -.5 + .8 * fall,
+					handL: side(-1, .14, -.2, -.36),
+					handR: side(1, .14, -.2, -.36),
+					mouth: .8
+				};
+				else if (u < 13) {
+					const k = pulse(u, 11.4, 13, .3);
+					jpose = {
+						...stand(d),
+						cLean: .05,
+						hTilt: .25 * k,
+						hNod: .1,
+						handL: side(-1, .35 * k + .05, -.25 + .1 * k, -.25),
+						handR: side(1, .35 * k + .05, -.25 + .1 * k, -.25),
+						elbowL: { c: [
+							-.5,
+							-1,
+							0
+						] },
+						elbowR: { c: [
+							.5,
+							-1,
+							0
+						] }
+					};
+				} else if (u < 19) {
+					const b = clamp$2(Math.floor((u - 13) / 2), 0, 2), k = cyc(u - 13, 2), [bx, bz] = ballSpots[b];
+					const w = stroll(d, k, 0, .8, b === 0 ? [0, jz] : [ballSpots[b - 1][0] * .6, jz + ballSpots[b - 1][1] * .6], [bx * .6, jz + bz * .6]);
+					jx = w.x;
+					jzz = w.z;
+					jh = w.heading;
+					jpose = k > .8 && k < 1.6 ? {
+						...stand(d),
+						hipY: d.hipY * .55,
+						cBend: .75,
+						handR: side(1, .05, -.5, -.32),
+						hNod: .5,
+						footL: [
+							-.18,
+							d.ankleY,
+							.1
+						],
+						footR: [
+							.18,
+							d.ankleY,
+							-.1
+						]
+					} : w.pose;
+				} else {
+					const k = pulse(u, 19, 21, .5);
+					const w = stroll(d, u, 19, 19.6, [ballSpots[2][0] * .6, jz + ballSpots[2][1] * .6], [0, jz]);
+					jx = w.x;
+					jzz = w.z;
+					jh = u > 19.6 ? Math.PI : w.heading;
+					jpose = u > 19.6 ? {
+						...stand(d),
+						cBend: .6 * k,
+						hNod: .3 * k,
+						handL: side(-1, .3, -.2, -.1)
+					} : w.pose;
+				}
+			}
+			out.push({
+				x: jx,
+				z: jzz,
+				heading: jh,
+				pose: jpose
+			});
+			for (let i = 1; i < ms.length; i++) {
+				const c = ms[i].d, x = (i - 2) * .85, z = 1.4;
+				let pose = sit(c, "cross");
+				if (u < 10) {
+					const clap = Math.abs(Math.sin(t * 5 + i));
+					pose = {
+						...pose,
+						handL: side(-1, -.06 + .08 * clap, -.12, -.3),
+						handR: side(1, -.06 + .08 * clap, -.12, -.3),
+						hNod: -.25
+					};
+				} else if (u < 15) pose = laugh(c, t + i, pose);
+				else pose = {
+					...pose,
+					hNod: -.15,
+					handL: side(-1, .05, -.4, -.25),
+					handR: side(1, .05, -.4, -.25)
+				};
+				out.push({
+					x,
+					z,
+					heading: face(x, z, jx, jzz),
+					pose
+				});
+			}
+			return {
+				members: out,
+				props
+			};
+		}
+	});
+	def("hula-hoops", {
+		label: "Hula hoops",
+		radius: 4.5,
+		stare: "look",
+		cast: () => [
+			adult("hooper", {
+				style: "waist",
+				slot: 0
+			}),
+			adult("hooper", {
+				style: "arm",
+				slot: 1
+			}),
+			adult("hooper", {
+				style: "drop",
+				slot: 2
+			})
+		],
+		frame(g, t, ms) {
+			const out = [], props = [];
+			for (const m of ms) {
+				const d = m.d, x = (m.slot - 1) * 2.6, z = m.slot === 1 ? -.8 : .3, heading = .4 * (m.slot - 1);
+				const a = t * (TAU * 2.1) + m.slot, waist = d.hipY + .1;
+				let pose = {
+					...stand(d),
+					px: .05 * Math.cos(a),
+					pz: .05 * Math.sin(a),
+					cLean: -.05 * Math.cos(a),
+					hipY: d.hipY * .96,
+					footL: [
+						-.17,
+						d.ankleY,
+						.06
+					],
+					footR: [
+						.17,
+						d.ankleY,
+						-.06
+					],
+					handL: side(-1, .2, .36, -.12),
+					handR: side(1, .2, .36, -.12),
+					elbowL: { c: [
+						-1,
+						-.2,
+						0
+					] },
+					elbowR: { c: [
+						1,
+						-.2,
+						0
+					] }
+				};
+				let hy = waist, off = .33, tilt = .18;
+				if (m.style === "arm") {
+					pose = {
+						...stand(d),
+						handR: side(1, .05, .62, -.05),
+						handL: side(-1, .15, -.4, -.1),
+						hTurn: .3
+					};
+					props.push({
+						type: "hoop",
+						attach: {
+							m: ms.indexOf(m),
+							joint: "wrR",
+							offset: [
+								Math.cos(a * 1.3) * .3,
+								-.12,
+								Math.sin(a * 1.3) * .3
+							]
+						},
+						pitch: 1.2,
+						roll: .3,
+						color: m.slot
+					});
+					out.push({
+						x,
+						z,
+						heading,
+						pose
+					});
+					continue;
+				}
+				if (m.style === "drop") {
+					const u = cyc(t, 9);
+					if (u > 5.5 && u < 6.5) {
+						hy = mix(waist, .06, ease(u - 5.5));
+						off = mix(.33, .05, ease(u - 5.5));
+						tilt = mix(.18, 0, ease(u - 5.5));
+						pose = {
+							...stand(d),
+							hNod: .5,
+							handL: side(-1, .25, -.15, -.25),
+							handR: side(1, .25, -.15, -.25),
+							mouth: .6
+						};
+					} else if (u >= 6.5 && u < 8.5) {
+						hy = mix(.06, waist, ease((u - 7.6) / .9));
+						off = .05;
+						tilt = 0;
+						const k = pulse(u, 6.5, 7.8, .4);
+						pose = {
+							...stand(d),
+							hipY: mix(d.hipY, d.hipY * .6, k),
+							cBend: .8 * k,
+							hNod: .4,
+							handL: side(-1, .25, -.5 * k - .2, -.3),
+							handR: side(1, .25, -.5 * k - .2, -.3)
+						};
+						if (u > 7.8) pose = {
+							...stand(d),
+							handL: side(-1, .18, .3, -.2),
+							handR: side(1, .18, .3, -.2)
+						};
+					}
+				}
+				const c = Math.cos(heading), s = Math.sin(heading);
+				const ox = -Math.cos(a) * off, oz = -Math.sin(a) * off;
+				props.push({
+					type: "hoop",
+					x: x + ox * c - oz * s,
+					y: hy,
+					z: z + ox * s + oz * c,
+					yaw: a,
+					pitch: tilt,
+					color: m.slot
+				});
+				out.push({
+					x,
+					z,
+					heading,
+					pose
+				});
+			}
+			return {
+				members: out,
+				props
+			};
+		}
+	});
+	function loopPoint(s, a, b) {
+		const per = 2 * Math.PI * Math.sqrt((a * a + b * b) / 2), th = cyc(s, per) / per * TAU;
+		const x = Math.sin(th) * a * (1 + .08 * Math.cos(2 * th)), z = -Math.cos(th) * b;
+		const dx = Math.cos(th) * a, dz = Math.sin(th) * b;
+		return [
+			x,
+			z,
+			Math.atan2(dx, -dz)
+		];
+	}
+	def("conga", {
+		label: "Conga line",
+		radius: 8.5,
+		stare: "stop",
+		cast: () => Array.from({ length: 8 }, (_, i) => adult(i ? "dancer" : "leader", { slot: i })),
+		frame(g, t, ms) {
+			const out = [], speed = .55, beat = t * 2, bar = cyc(beat, 4), kick = bar >= 3 ? Math.sin((bar - 3) * Math.PI) : 0, kickSide = Math.floor(beat / 4) % 2 ? 1 : -1;
+			const places = ms.map((m) => loopPoint(t * speed - m.slot * .78, 6.2, 3.6));
+			ms.forEach((m, i) => {
+				const d = m.d, [x, z, heading] = places[i];
+				const step = bar < 3 ? Math.sin(bar * Math.PI) : 0;
+				let pose = {
+					hipY: d.hipY * (.95 - .02 * step),
+					pLean: .1 * Math.sin(beat * Math.PI / 2),
+					cBend: .08,
+					hNod: .05 + .1 * kick,
+					footL: [
+						kickSide < 0 && kick ? -.45 * kick - .12 : -.12,
+						d.ankleY + (kickSide < 0 ? .25 * kick : 0) + (bar < 3 && Math.floor(bar) % 2 === 0 ? .05 * step : 0),
+						-.05
+					],
+					footR: [
+						kickSide > 0 && kick ? .45 * kick + .12 : .12,
+						d.ankleY + (kickSide > 0 ? .25 * kick : 0) + (bar < 3 && Math.floor(bar) % 2 === 1 ? .05 * step : 0),
+						.05
+					]
+				};
+				const me = {
+					x,
+					z,
+					heading
+				};
+				if (i === 0) pose = {
+					...pose,
+					handR: side(1, .15 + .1 * Math.sin(t * 6), .55, -.1),
+					handL: side(-1, .1, -.35, .05),
+					mouth: .6 * Math.abs(Math.sin(t * 2))
+				};
+				else {
+					const front = places[i - 1], fd = ms[i - 1].d, F = {
+						x: front[0],
+						z: front[1],
+						heading: front[2]
+					};
+					const sh = (s) => fromMember(F, [
+						s * fd.shoulderHalf * .9,
+						fd.hipY + fd.torso - fd.shoulderDrop - .03,
+						.05
+					]);
+					pose = {
+						...pose,
+						handL: toMember(me, sh(-1)),
+						handR: toMember(me, sh(1)),
+						elbowL: [
+							-1,
+							-.5,
+							0
+						],
+						elbowR: [
+							1,
+							-.5,
+							0
+						]
+					};
+				}
+				out.push({
+					x,
+					z,
+					heading,
+					pose
+				});
+			});
+			return {
+				members: out,
+				props: []
+			};
+		}
+	});
+	def("silent-disco", {
+		label: "Silent disco",
+		radius: 5.5,
+		stare: "look",
+		cast: () => Array.from({ length: 8 }, (_, i) => adult("dancer", {
+			slot: i,
+			phones: true,
+			move: DANCES[i % DANCES.length]
+		})),
+		frame(g, t, ms) {
+			const out = [], props = [];
+			const drop = pulse(cyc(t, 26), 20, 22.2, .4), dropBeat = cyc(t, 26) - 20;
+			ms.forEach((m, i) => {
+				const d = m.d, [x0, z0] = ring(7, 2.6, i % 7, .2), x = i === 7 ? 0 : x0 + .3 * Math.sin(t * .3 + i), z = i === 7 ? 0 : z0 + .3 * Math.cos(t * .27 + i);
+				const tempo = [
+					2.1,
+					1.7,
+					2.4,
+					2,
+					1.9,
+					2.6,
+					1.5,
+					2.2
+				][i];
+				let pose = dance(d, m.move, t * tempo + i);
+				let heading = face(x, z, 0, 0) + Math.PI + .8 * Math.sin(t * .23 + i * 1.7) + (pose.turn ?? 0);
+				let lift = 0;
+				if (i === 3) pose = {
+					...pose,
+					handR: side(1, -.12, -.05, -.28),
+					mouth: .5 + .5 * Math.abs(Math.sin(t * 5)),
+					hNod: -.3
+				};
+				if (drop > 0) {
+					const jump = Math.max(0, Math.sin(clamp$2(dropBeat / 1.1, 0, 2) * Math.PI)) * (dropBeat < 2.2 ? 1 : 0);
+					lift = .32 * jump;
+					pose = blendPose(pose, {
+						hipY: d.hipY * (.96 - .1 * (1 - jump)),
+						handL: side(-1, .15, .6, -.05),
+						handR: side(1, .15, .6, -.05),
+						footL: [
+							-.14,
+							d.ankleY + .05 * jump,
+							.05
+						],
+						footR: [
+							.14,
+							d.ankleY + .05 * jump,
+							.05
+						],
+						hNod: -.4,
+						mouth: 1
+					}, drop, d);
+				}
+				out.push({
+					x,
+					z,
+					heading,
+					lift,
+					pose
+				});
+				props.push({
+					type: "headphones",
+					attach: {
+						m: i,
+						joint: "head"
+					},
+					color: i % 4
+				});
+			});
+			return {
+				members: out,
+				props
+			};
+		}
+	});
+	def("pyramid", {
+		label: "Human pyramid that sinks into a laughing heap",
+		radius: 4.8,
+		stare: "look",
+		cast: () => [
+			0,
+			1,
+			2,
+			3,
+			4,
+			5
+		].map((i) => adult(i < 3 ? "base" : i < 5 ? "middle" : "top", { slot: i })),
+		frame(g, t, ms) {
+			const u = cyc(t, 26), out = [];
+			const heap = [
+				[
+					-1.1,
+					.4,
+					1.9
+				],
+				[
+					.9,
+					.6,
+					-2.3
+				],
+				[
+					.2,
+					-.3,
+					.8
+				],
+				[
+					-.4,
+					1.1,
+					2.8
+				],
+				[
+					1.3,
+					-.5,
+					-.9
+				],
+				[
+					-.2,
+					.15,
+					.3
+				]
+			];
+			const wob = u > 15 && u < 17 ? Math.sin((u - 15) * 9) * (u - 15) * .06 : 0;
+			ms.forEach((m) => {
+				const d = m.d, i = m.slot;
+				const tier = i < 3 ? 0 : i < 5 ? 1 : 2;
+				const px = tier === 0 ? (i - 1) * .82 : tier === 1 ? (i - 3.5) * .82 : 0;
+				const backY = tier === 0 ? 0 : tier === 1 ? d.thigh + .06 + .05 : 2 * (d.thigh + .06) + .12;
+				const lineup = [(i - 2.5) * .8, 2.4];
+				const climb0 = [
+					0,
+					3.2,
+					5.6,
+					8.2
+				][tier + (tier === 2 ? 0 : 0)], climb1 = climb0 + (tier === 0 ? 1.6 : 2.2);
+				let x = px, z = 0, heading = 0, lift = 0, pose;
+				const fours = {
+					...allFours(d),
+					hNod: tier === 2 ? -.6 : -.9
+				};
+				if (u < 2.6) {
+					pose = {
+						...stand(d),
+						handL: side(-1, .2, .3 * (i % 2), -.1),
+						handR: side(1, .2, .3 * ((i + 1) % 2), -.1)
+					};
+					x = lineup[0];
+					z = lineup[1];
+				} else if (u < climb0) {
+					const w = stroll(d, u, 2.6, Math.min(climb0, 3.8 + tier * .6), lineup, [px, .9 + tier * .25]);
+					x = w.x;
+					z = w.z;
+					heading = w.moving ? w.heading : 0;
+					pose = w.pose;
+				} else if (u < climb1) {
+					const k = ease((u - climb0) / (climb1 - climb0));
+					x = px;
+					z = mix(.9 + tier * .25, 0, k);
+					lift = backY * Math.sin(k * Math.PI / 2) + (tier ? .15 * Math.sin(k * Math.PI) : 0);
+					pose = blendPose(stand(d), fours, k, d);
+				} else if (u < 16.6) {
+					lift = backY;
+					pose = fours;
+					if (tier === 2 && u > 11.5 && u < 15.5) pose = {
+						...kneel(d),
+						handL: side(-1, .2, .55, -.05),
+						handR: side(1, .2, .55, -.05),
+						hNod: -.3,
+						mouth: .7
+					};
+					pose = {
+						...pose,
+						pLean: (pose.pLean ?? 0) + wob * (tier + 1),
+						px: (pose.px ?? 0) + wob * tier * 2
+					};
+					if (u > 15.6) pose = {
+						...pose,
+						mouth: .8,
+						hNod: (pose.hNod ?? 0) + .2
+					};
+				} else if (u < 22) {
+					const k = ease((u - 16.6) / 1.1), [hx, hz, hh] = heap[i];
+					x = mix(px, hx, k);
+					z = mix(0, hz, k);
+					heading = mix(0, hh, k);
+					lift = backY * (1 - k) * (1 - k);
+					pose = blendPose(fours, laugh(d, t + i, lie(d, i % 2 ? "back" : "side", {
+						kneesUp: .3 * Math.sin(t * 3 + i),
+						kickL: .08 * Math.max(0, Math.sin(t * 4 + i))
+					}), {
+						hands: i % 2 === 0,
+						fold: .6
+					}), k, d);
+				} else {
+					const k = ease((u - 22) / 1.6), [hx, hz, hh] = heap[i];
+					const w = stroll(d, u, 23.6, 26, [hx, hz], lineup);
+					x = u < 23.6 ? hx : w.x;
+					z = u < 23.6 ? hz : w.z;
+					heading = u < 23.6 ? hh : w.heading;
+					pose = u < 23.6 ? blendPose(lie(d, i % 2 ? "back" : "side"), {
+						...stand(d),
+						cBend: .4,
+						handL: side(-1, .1, -.5, -.3),
+						handR: side(1, .1, -.5, -.3)
+					}, k, d) : w.pose;
+				}
+				out.push({
+					x,
+					z,
+					heading,
+					lift,
+					pose,
+					ground: pose.ground
+				});
+			});
+			return {
+				members: out,
+				props: []
+			};
+		}
+	});
+	def("kite", {
+		label: "Kite flying",
+		radius: 5,
+		stare: "look",
+		cast: () => [child("flier"), adult("parent")],
+		frame(g, t, ms) {
+			const fig8 = [
+				Math.sin(t * .35) * 9,
+				22 + 3 * Math.sin(t * .7),
+				-26 + 2 * Math.cos(t * .35)
+			];
+			const runback = pulse(cyc(t, 17), 9, 13, 1.2);
+			const c = ms[0].d, cz = 1.2 * runback, cx = 0;
+			const kid = {
+				x: cx,
+				z: cz,
+				heading: face(cx, cz, fig8[0], fig8[2])
+			};
+			const pull = .06 * Math.sin(t * 2.3);
+			const hand = toMember(kid, [
+				fig8[0] * .02 + cx,
+				c.hipY + c.torso * .85,
+				cz - .4
+			]);
+			let kp = {
+				...stand(c),
+				cBend: -.1,
+				handL: [
+					hand[0] - .06,
+					hand[1] + pull,
+					hand[2]
+				],
+				handR: [
+					hand[0] + .06,
+					hand[1] + pull,
+					hand[2]
+				],
+				hNod: -.5
+			};
+			if (runback > .05 && runback < .95) kp = {
+				...run(c, t * 1.4, { arms: 0 }),
+				handL: kp.handL,
+				handR: kp.handR,
+				cBend: -.05
+			};
+			const p = ms[1].d, px = 1.3, pz = .6;
+			const pp = cyc(t, 12) < 4 ? {
+				...stand(p),
+				handR: side(1, .15, .45, -.4),
+				hNod: -.45
+			} : {
+				...stand(p),
+				handL: side(-1, -.05, -.2, -.3),
+				handR: side(1, -.05, -.2, -.3),
+				hNod: -.4
+			};
+			const tail = [
+				fig8[0],
+				fig8[1] - 2.5,
+				fig8[2] + .5
+			];
+			return {
+				members: [{
+					...kid,
+					pose: kp
+				}, {
+					x: px,
+					z: pz,
+					heading: face(px, pz, fig8[0], fig8[2]),
+					pose: {
+						...pp,
+						hTurn: -.2
+					}
+				}],
+				props: [
+					{
+						type: "kite",
+						x: fig8[0],
+						y: fig8[1],
+						z: fig8[2],
+						yaw: .3 * Math.sin(t * .35),
+						pitch: -.5,
+						roll: .5 * Math.cos(t * .35)
+					},
+					{
+						type: "kite-tail",
+						x: tail[0],
+						y: tail[1],
+						z: tail[2],
+						yaw: 0,
+						pitch: 0,
+						roll: .3 * Math.sin(t * 2)
+					},
+					{
+						type: "line",
+						from: {
+							m: 0,
+							joint: "wrR"
+						},
+						to: fig8
+					}
+				]
+			};
+		}
+	});
+	var BUBBLE_EVERY = 1.9;
+	var BUBBLE_LIFE = 5.2;
+	function bubbleAt(g, n, t) {
+		const age = t - n * BUBBLE_EVERY;
+		if (age < 0 || age > BUBBLE_LIFE) return null;
+		const r = .22 + .3 * rand$1(g.seed, n, 1), drift = .55 + .25 * rand$1(g.seed, n, 2), sway = rand$1(g.seed, n, 3) * TAU;
+		return {
+			n,
+			age,
+			r: r * (.4 + .6 * clamp$2(age / .7, 0, 1)),
+			x: -2.2 + age * drift + .4 * Math.sin(age * .9 + sway),
+			y: 1.5 + age * .18 + .25 * Math.sin(age * 1.3 + sway),
+			z: -.3 + 1.6 * Math.sin(sway) * (age / BUBBLE_LIFE) + .3 * Math.cos(age * .7 + sway)
+		};
+	}
+	def("bubbles", {
+		label: "Bubble maker with children chasing bubbles",
+		radius: 7.5,
+		stare: "look",
+		cast: () => [
+			adult("maker"),
+			child("chaser", { slot: 0 }),
+			child("chaser", { slot: 1 }),
+			child("chaser", { slot: 2 }),
+			child("chaser", { slot: 3 })
+		],
+		frame(g, t, ms) {
+			const out = [], props = [];
+			const d = ms[0].d, sweep = cyc(t, BUBBLE_EVERY) / BUBBLE_EVERY, sw = Math.sin(sweep * Math.PI);
+			out.push({
+				x: -2.6,
+				z: -.2,
+				heading: Math.PI / 2 - .3,
+				pose: {
+					...stand(d),
+					cTurn: -.4 + .8 * sweep,
+					handL: side(-1, .25, -.05 + .35 * sw, -.4),
+					handR: side(1, .25, -.05 + .35 * sw, -.4),
+					hNod: -.2
+				}
+			});
+			props.push({
+				type: "wand",
+				attach: {
+					m: 0,
+					joint: "wrR",
+					offset: [
+						0,
+						0,
+						0
+					]
+				},
+				pitch: -.6 + .9 * sw
+			});
+			const nNow = Math.floor(t / BUBBLE_EVERY);
+			for (let n = nNow - 3; n <= nNow; n++) {
+				const b = bubbleAt(g, n, t);
+				if (b) props.push({
+					type: "bubble",
+					x: b.x,
+					y: b.y,
+					z: b.z,
+					s: b.r
+				});
+			}
+			for (let i = 1; i < ms.length; i++) {
+				const c = ms[i].d, k = i - 1;
+				const nk = Math.floor((t / BUBBLE_EVERY - k) / 4) * 4 + k;
+				const cur = bubbleAt(g, nk, t), prevB = bubbleAt(g, nk - 4, (nk - 4) * BUBBLE_EVERY + BUBBLE_LIFE) ?? {
+					x: -.5 + k,
+					z: 2 + k * .4
+				};
+				const from = [prevB.x, prevB.z + .6];
+				let x = from[0], z = from[1], heading = .5, pose = stand(c, { handL: side(-1, .1, -.3, -.1) }), lift = 0;
+				if (cur) {
+					const target = [cur.x, cur.z + .6], k2 = ease(clamp$2(cur.age / 3.2, 0, 1));
+					x = mix(from[0], target[0], k2);
+					z = mix(from[1], target[1], k2);
+					heading = face(from[0], from[1], target[0], target[1]);
+					pose = k2 < .98 ? run(c, t * 2.2 + k) : {
+						...stand(c),
+						handL: side(-1, .15, .5, -.1),
+						handR: side(1, .15, .5, -.1),
+						hNod: -.5
+					};
+					if (cur.age > 4.7) {
+						lift = .25 * Math.sin((cur.age - BUBBLE_LIFE + .5) / .5 * Math.PI);
+						pose = {
+							...stand(c),
+							handL: side(-1, .1, .55, -.15),
+							handR: side(1, .1, .55, -.15),
+							hNod: -.6,
+							mouth: 1
+						};
+					}
+				} else pose = laugh(c, t + k, stand(c), { k: .6 });
+				out.push({
+					x,
+					z,
+					heading,
+					lift,
+					pose
+				});
+			}
+			return {
+				members: out,
+				props
+			};
+		}
+	});
+	def("dog-circles", {
+		label: "A dog that runs circles round its owner",
+		radius: 5,
+		stare: "look",
+		cast: () => [adult("owner"), {
+			kind: "dog",
+			role: "dog"
+		}],
+		frame(g, t, ms) {
+			const u = cyc(t, 30), d = ms[0].d;
+			let ang, dogR = 2.3, dog, owner;
+			const circ = (k) => k * 2.7;
+			if (u < 9) {
+				ang = circ(u);
+				Math.sin(ang * .5);
+			}
+			if (u < 9) {
+				dog = {
+					x: Math.sin(ang) * dogR,
+					z: -Math.cos(ang) * dogR,
+					heading: ang + Math.PI / 2,
+					creature: {
+						gait: "run",
+						phase: t * 3.2
+					}
+				};
+				const lag = ang - .9, w = clamp$2((u - 5) / 3, 0, 1);
+				owner = {
+					x: 0,
+					z: 0,
+					heading: lag,
+					pose: {
+						...stand(d),
+						pLean: .15 * w * Math.sin(u * 4),
+						cLean: -.12 * w * Math.sin(u * 4 + .5),
+						hTurn: .4,
+						hTilt: .2 * w,
+						handL: side(-1, .25 * w, -.4, -.05),
+						handR: side(1, .25 * w, -.4, -.05)
+					}
+				};
+			} else if (u < 14) {
+				const k = ease((u - 9) / 1.2);
+				owner = {
+					x: 0,
+					z: 0,
+					heading: circ(9) - .9,
+					pose: blendPose(stand(d), laugh(d, t, sit(d, "legs")), k, d)
+				};
+				const h = owner.heading;
+				dog = {
+					x: Math.sin(h) * 1.1,
+					z: -Math.cos(h) * 1.1,
+					heading: h + Math.PI,
+					creature: {
+						gait: "sit",
+						phase: t,
+						wag: 1
+					}
+				};
+			} else if (u < 16) {
+				const k = ease((u - 14) / 1.4);
+				owner = {
+					x: 0,
+					z: 0,
+					heading: circ(9) - .9,
+					pose: blendPose(sit(d, "legs"), stand(d), k, d)
+				};
+				const h = owner.heading;
+				dog = {
+					x: Math.sin(h) * 1.1,
+					z: -Math.cos(h) * 1.1,
+					heading: h + Math.PI,
+					creature: {
+						gait: "stand",
+						phase: t,
+						wag: 1
+					}
+				};
+			} else {
+				const h = circ(9) - .9, out = 12, v = u - 16;
+				const throwK = pulse(v, 0, 1, .3);
+				owner = {
+					x: 0,
+					z: 0,
+					heading: h,
+					pose: {
+						...stand(d),
+						handR: side(1, .15, -.2 + .8 * throwK, -.2 - .2 * throwK),
+						hNod: -.1
+					}
+				};
+				const fx = Math.sin(h) * out, fz = -Math.cos(h) * out;
+				let s;
+				if (v < 1) s = 1.1;
+				else if (v < 5) s = mix(1.1, out, ease((v - 1) / 4));
+				else if (v < 9) s = mix(out, 1.6, ease((v - 5) / 4));
+				else s = 1.6;
+				const back = v >= 5;
+				dog = {
+					x: Math.sin(h) * s,
+					z: -Math.cos(h) * s,
+					heading: back ? h + Math.PI : h,
+					creature: {
+						gait: v < 1 || v > 9 ? "stand" : "run",
+						phase: t * 3.2,
+						wag: 1
+					}
+				};
+				const ballProps = [];
+				if (v > .5 && v < 4) {
+					const k = clamp$2((v - .5) / 1.6, 0, 1);
+					ballProps.push({
+						type: "tennis",
+						x: fx * k,
+						y: Math.max(.04, 1.6 + 5 * k - 6.5 * k * k),
+						z: fz * k
+					});
+				} else if (v >= 4) ballProps.push({
+					type: "tennis",
+					x: dog.x + Math.sin(dog.heading) * .42,
+					y: .38,
+					z: dog.z - Math.cos(dog.heading) * .42
+				});
+				return {
+					members: [owner, dog],
+					props: ballProps
+				};
+			}
+			return {
+				members: [owner, dog],
+				props: []
+			};
+		}
+	});
+	var TOURIST_POSES = [
+		"jump",
+		"flex",
+		"point",
+		"heart",
+		"karate"
+	];
+	function touristPose(d, kind, k, t) {
+		const p = stand(d);
+		switch (kind) {
+			case "flex": return {
+				...p,
+				handL: side(-1, .2, .3, 0),
+				handR: side(1, .2, .3, 0),
+				elbowL: { c: [
+					-1,
+					-.5,
+					0
+				] },
+				elbowR: { c: [
+					1,
+					-.5,
+					0
+				] },
+				mouth: .4 * k,
+				hNod: -.1
+			};
+			case "point": return {
+				...p,
+				handR: side(1, .25, .48, -.32),
+				handL: side(-1, .05, -.38, .05),
+				hTurn: .4,
+				hNod: -.4,
+				pTurn: .2
+			};
+			case "heart": return {
+				...p,
+				handL: side(-1, -.12, .45, -.1),
+				handR: side(1, -.12, .45, -.1),
+				elbowL: { c: [
+					-1,
+					.3,
+					0
+				] },
+				elbowR: { c: [
+					1,
+					.3,
+					0
+				] },
+				hTilt: .2
+			};
+			case "karate": return {
+				...p,
+				cTurn: .4,
+				footR: [
+					.25,
+					.75,
+					-.35
+				],
+				kneeR: [
+					.3,
+					.2,
+					-1
+				],
+				handL: side(-1, .1, 0, -.4),
+				handR: side(1, -.25, .05, -.3),
+				hTurn: -.3
+			};
+			default: return {
+				...p,
+				handL: side(-1, .3, .52, -.05),
+				handR: side(1, .3, .52, -.05),
+				footL: [
+					-.14,
+					d.ankleY + .32,
+					.22
+				],
+				footR: [
+					.14,
+					d.ankleY + .32,
+					.22
+				],
+				mouth: .8
+			};
+		}
+	}
+	def("tourist-photo", {
+		label: "Tourists who all take the same pose for a photograph",
+		radius: 6,
+		stare: "stop",
+		cast: () => [...Array.from({ length: 5 }, (_, i) => adult("tourist", { slot: i })), adult("photographer")],
+		frame(g, t, ms) {
+			const per = 8, n = Math.floor(t / per), u = t - n * per, kind = TOURIST_POSES[n % TOURIST_POSES.length], out = [];
+			const shot = 3, phX = 0, phZ = 4.6;
+			ms.forEach((m) => {
+				const d = m.d;
+				if (m.role === "photographer") {
+					const count = u > 1.5 && u < shot ? Math.floor((u - 1.5) * 2) : -1;
+					const pose = u < 3.6 ? {
+						...stand(d),
+						hipY: d.hipY * .66,
+						cBend: .25,
+						footL: [
+							-.2,
+							d.ankleY,
+							.15
+						],
+						footR: [
+							.22,
+							d.ankleY,
+							-.2
+						],
+						handL: side(-1, -.12, .08, -.3),
+						handR: count >= 0 ? side(1, .3, .35, -.2) : side(1, -.12, .08, -.3)
+					} : {
+						...stand(d),
+						handL: side(-1, -.1, -.15, -.3),
+						handR: side(1, -.1, -.15, -.3),
+						hNod: .6
+					};
+					out.push({
+						x: phX,
+						z: phZ,
+						heading: Math.PI,
+						pose
+					});
+					return;
+				}
+				const i = m.slot, home = [(i - 2) * 1.05, 0], huddle = [phX + (i - 2) * .42, 3.8499999999999996 - .15 * (i % 2)];
+				const late = i === 3 ? .55 : 0;
+				let x = home[0], z = home[1], heading = Math.PI, pose, lift = 0;
+				if (u < 3.6) {
+					const k = ease(clamp$2((u - .6 - late) / .8, 0, 1));
+					pose = blendPose(stand(d), touristPose(d, kind, k, t), k, d);
+					if (kind === "jump") {
+						const j = clamp$2((u - 2.75 - late) / .6, 0, 1);
+						lift = .45 * Math.sin(j * Math.PI);
+						pose = blendPose(stand(d), touristPose(d, "jump", 1, t), Math.sin(j * Math.PI), d);
+					}
+				} else if (u < 6.6) {
+					const w = stroll(d, u, 3.6, 4.8, home, huddle);
+					x = w.x;
+					z = w.z;
+					heading = w.moving ? w.heading : Math.PI;
+					pose = w.moving ? w.pose : {
+						...stand(d),
+						cBend: .15,
+						hNod: .55
+					};
+					if (!w.moving && u > 5.3 && u < 6.4) pose = laugh(d, t + i, pose, { k: .7 });
+				} else {
+					const w = stroll(d, u, 6.6, 7.9, huddle, home);
+					x = w.x;
+					z = w.z;
+					heading = w.moving ? w.heading : Math.PI;
+					pose = w.pose;
+				}
+				out.push({
+					x,
+					z,
+					heading,
+					lift,
+					pose
+				});
+			});
+			return {
+				members: out,
+				props: [{
+					type: "phone",
+					attach: {
+						m: 5,
+						joint: "wrL",
+						offset: [
+							.06,
+							.04,
+							0
+						]
+					}
+				}]
+			};
+		}
+	});
+	def("standup", {
+		label: "A start-up stand-up meeting in a circle on the lawn",
+		radius: 4.5,
+		stare: "stop",
+		cast: () => Array.from({ length: 6 }, (_, i) => adult("teammate", {
+			slot: i,
+			vest: i % 2 === 0,
+			laptop: i === 2,
+			coffee: i === 4,
+			headset: i === 5
+		})),
+		frame(g, t, ms) {
+			const out = [], props = [{
+				type: "easel",
+				x: 2.7,
+				y: 0,
+				z: -1.2,
+				yaw: face(2.7, -1.2, 0, 0)
+			}];
+			const u = cyc(t, 42), speaker = Math.floor(u / 6) % 6, huddle = u > 36;
+			ms.forEach((m, i) => {
+				const d = m.d, [x, z] = ring(6, 1.55, i, .25), heading = face(x, z, 0, 0);
+				let pose = {
+					...stand(d),
+					hTurn: .35 * Math.sin(t * .3 + i),
+					hNod: .05 * Math.sin(t * 2.1 + i)
+				};
+				if (i === speaker && !huddle) {
+					const g1 = Math.sin(t * 3.1), g2 = Math.sin(t * 2.3 + 1);
+					pose = {
+						...pose,
+						handL: side(-1, .1 + .12 * g1, -.2 + .1 * g2, -.33),
+						handR: side(1, .1 + .12 * g2, -.15 + .12 * g1, -.35),
+						hTurn: .6 * Math.sin(t * .7),
+						mouth: .4 * Math.abs(Math.sin(t * 7))
+					};
+				} else if (m.laptop) pose = {
+					...pose,
+					handL: side(-1, -.05, -.28, -.28),
+					handR: side(1, -.05, -.28, -.28),
+					hNod: .5
+				};
+				else if (m.coffee) {
+					const sip = pulse(cyc(t, 9), 5, 6.5, .4);
+					pose = {
+						...pose,
+						handR: side(1, -.05, -.3 + .42 * sip, -.25 - .05 * sip),
+						hNod: -.25 * sip
+					};
+				} else if (m.headset) pose = {
+					...pose,
+					hTurn: 1.1 * Math.sin(t * .5),
+					hNod: -.3 + .3 * Math.sin(t * .37),
+					handR: side(1, .2, -.2 + .2 * Math.sin(t * 1.3), -.4),
+					handL: side(-1, .25, -.1, -.35)
+				};
+				else if (i % 2) pose = {
+					...pose,
+					hNod: .12 + .12 * Math.max(0, Math.sin(t * 3.4 + i))
+				};
+				if (huddle) {
+					const v = u - 36, hands = pulse(v, .3, 3.8, .6), up = pulse(v, 3.8, 5.7, .3);
+					const centre = toMember({
+						x,
+						z,
+						heading
+					}, [
+						0,
+						1,
+						0
+					]);
+					pose = {
+						...pose,
+						cBend: .25 * hands,
+						handR: up ? side(1, .1, .6, -.1) : [
+							centre[0] * .75,
+							centre[1] - .02 * i,
+							centre[2] * .72
+						],
+						mouth: up ? 1 : 0,
+						hNod: up ? -.4 : .4 * hands
+					};
+					if (up) pose.handL = side(-1, .15, .55, -.1);
+				}
+				out.push({
+					x,
+					z,
+					heading,
+					pose
+				});
+				if (m.laptop) props.push({
+					type: "laptop",
+					attach: {
+						m: i,
+						joint: "wrR",
+						offset: [
+							-.18,
+							.02,
+							-.05
+						]
+					}
+				});
+				if (m.coffee) props.push({
+					type: "cup",
+					attach: {
+						m: i,
+						joint: "wrR",
+						offset: [
+							0,
+							.04,
+							0
+						]
+					}
+				});
+				if (m.headset) props.push({
+					type: "headset",
+					attach: {
+						m: i,
+						joint: "head",
+						offset: [
+							0,
+							0,
+							0
+						]
+					}
+				});
+			});
+			return {
+				members: out,
+				props
+			};
+		}
+	});
+	def("duck-pitch", {
+		label: "A founder who pitches to a row of ducks",
+		radius: 5.5,
+		stare: "look",
+		cast: () => [adult("founder", { vest: true }), ...Array.from({ length: 6 }, (_, i) => ({
+			kind: "duck",
+			role: "investor",
+			slot: i,
+			drake: i % 2 === 0
+		}))],
+		frame(g, t, ms) {
+			const out = [], d = ms[0].d, per = 14, n = Math.floor(t / per), u = t - n * per, quitter = 1 + n % 6;
+			const leaving = u > 6 && u < 13;
+			let fx = 1.1 * Math.sin(t * .45), fz = -2.2, fh = Math.PI, fpose;
+			const g1 = Math.sin(t * 2.7), g2 = Math.sin(t * 1.9 + 1);
+			const phase = cyc(t, 5.5);
+			if (phase < 1.6) fpose = {
+				...stand(d),
+				handL: side(-1, .3, .12 + .05 * g1, -.32),
+				handR: side(1, .3, .12 + .05 * g2, -.32),
+				elbowL: { c: [
+					-1,
+					-.5,
+					0
+				] },
+				elbowR: { c: [
+					1,
+					-.5,
+					0
+				] },
+				mouth: .7
+			};
+			else if (phase < 3) fpose = {
+				...stand(d),
+				cTurn: .5,
+				handR: side(1, .55, .25, .05),
+				hTurn: .6,
+				mouth: .5
+			};
+			else if (phase < 3.6) fpose = {
+				...stand(d),
+				handR: side(1, .05, .55, -.1),
+				handL: side(-1, .1, -.35, -.1),
+				mouth: 1
+			};
+			else fpose = {
+				...walk(d, t * .9),
+				handL: side(-1, .1 + .1 * g1, -.15, -.35),
+				handR: side(1, .1 + .1 * g2, -.1, -.35),
+				mouth: .4 * Math.abs(Math.sin(t * 6))
+			};
+			if (leaving && u > 7.5 && u < 11) {
+				const qx = (quitter - 3.5) * .75, k = pulse(u, 7.5, 11, .8);
+				fx = mix(fx, qx * 1.3, k);
+				fz = mix(-2.2, 2, k * .6);
+				fh = face(fx, fz, qx * 1.6, 3.6);
+				fpose = {
+					...stand(d),
+					cBend: .3,
+					handL: side(-1, -.15, -.12, -.3),
+					handR: side(1, -.15, -.12, -.3),
+					hNod: .2,
+					mouth: .5
+				};
+			}
+			out.push({
+				x: fx,
+				z: fz,
+				heading: fh,
+				pose: fpose
+			});
+			for (let i = 1; i < ms.length; i++) {
+				const bx = (i - 3.5) * .75, bz = 1.1;
+				let x = bx, z = bz, heading = face(bx, bz, fx, fz), gait = "stand";
+				if (i === quitter && leaving) {
+					const k = u < 9 ? ease((u - 6) / 3) : u < 11 ? 1 : 1 - ease((u - 11) / 2);
+					x = bx * 1.6;
+					z = bz + 2.6 * k;
+					x = mix(bx, bx * 1.6, k);
+					heading = u < 11 ? Math.PI * 1 + .3 : face(x, z, bx, bz);
+					gait = k > .02 && k < .98 ? "waddle" : "stand";
+				}
+				out.push({
+					x,
+					z,
+					heading,
+					creature: {
+						gait,
+						phase: t * 2.2 + i * .7,
+						quack: cyc(t + i * 1.7, 4.3) < .4 ? 1 : 0,
+						bob: Math.sin(t * 3 + i)
+					}
+				});
+			}
+			return {
+				members: out,
+				props: [{
+					type: "easel",
+					x: 1.6,
+					y: 0,
+					z: -2.9,
+					yaw: face(1.6, -2.9, 0, 1.1)
+				}]
+			};
+		}
+	});
+	def("basketball", {
+		label: "Basketball on the Panhandle courts",
+		radius: 9,
+		stare: "look",
+		court: true,
+		cast: () => [
+			adult("baller", {
+				slot: 0,
+				sport: true
+			}),
+			adult("baller", {
+				slot: 1,
+				sport: true
+			}),
+			adult("baller", {
+				slot: 2,
+				sport: true
+			}),
+			adult("baller", {
+				slot: 3,
+				sport: true
+			})
+		],
+		frame(g, t, ms) {
+			const half = (g.length ?? 26) / 2, rim = [
+				0,
+				3.05,
+				-half + 1.45
+			], per = 9, n = Math.floor(t / per), u = t - n * per;
+			const offense = n % 2 ? [0, 1] : [2, 3], defense = n % 2 ? [2, 3] : [0, 1];
+			const handler = offense[0], make = rand$1(g.seed, n) < .55;
+			const out = new Array(4), props = [];
+			const route = (k) => [Math.sin(k * 1.3 + n) * 3.2, -half + 6.5 + Math.cos(k * .9 + n) * 1.5];
+			const shootAt = 5.5;
+			const hp = u < shootAt ? route(u) : route(shootAt);
+			for (let i = 0; i < 4; i++) {
+				const d = ms[i].d;
+				let x, z, heading, pose;
+				if (i === handler) {
+					[x, z] = hp;
+					heading = face(x, z, rim[0], rim[2]);
+					if (u < shootAt) {
+						const bounce = Math.abs(Math.sin(t * Math.PI * 2.2));
+						pose = {
+							...walk(d, t * 1.4, { crouch: .08 }),
+							handR: side(1, .15, -.38 + .1 * bounce, -.25)
+						};
+						props.push({
+							type: "basketball",
+							attach: {
+								m: i,
+								joint: "wrR",
+								offset: [
+									0,
+									-.12 - .62 * bounce,
+									0
+								]
+							}
+						});
+					} else {
+						const j = clamp$2((u - shootAt) / .8, 0, 1);
+						pose = {
+							...stand(d),
+							handL: side(-1, -.05, .25 + .35 * j, -.25),
+							handR: side(1, -.05, .25 + .4 * j, -.2),
+							hNod: -.4
+						};
+						out[i] = {
+							x,
+							z,
+							heading,
+							lift: .4 * Math.sin(j * Math.PI),
+							pose
+						};
+						continue;
+					}
+				} else if (i === offense[1]) {
+					x = 4.5 * (n % 2 ? -1 : 1);
+					z = -half + 3 + Math.sin(t * .6) * 1.5;
+					heading = face(x, z, hp[0], hp[1]);
+					pose = {
+						...stand(d),
+						handR: side(1, .2, .3, -.25),
+						hNod: -.05
+					};
+				} else {
+					const mark = i === defense[0] ? hp : [4.5 * (n % 2 ? -1 : 1), -half + 3];
+					x = mark[0] * .85;
+					z = mark[1] - 1.3 + (i === defense[0] ? 0 : .6);
+					heading = face(x, z, mark[0], mark[1] + 1);
+					const sh = Math.sin(t * 3 + i);
+					pose = {
+						...stand(d),
+						hipY: d.hipY * .86,
+						cBend: .2,
+						footL: [
+							-.32,
+							d.ankleY,
+							.05 * sh
+						],
+						footR: [
+							.32,
+							d.ankleY,
+							-.05 * sh
+						],
+						handL: side(-1, .26, -.3, -.3),
+						handR: side(1, .26, -.3 + (u > shootAt ? .85 : 0), -.3)
+					};
+				}
+				out[i] = {
+					x,
+					z,
+					heading,
+					pose
+				};
+			}
+			if (u >= shootAt) {
+				const k = clamp$2((u - shootAt - .35) / 1.1, 0, 1), hx = hp[0], hz = hp[1];
+				if (u < 5.85) props.push({
+					type: "basketball",
+					attach: {
+						m: handler,
+						joint: "wrR",
+						offset: [
+							0,
+							.12,
+							0
+						]
+					}
+				});
+				else if (k < 1) {
+					const y = mix(2.6, rim[1] + .25, k) + 2.2 * Math.sin(k * Math.PI);
+					props.push({
+						type: "basketball",
+						x: mix(hx, rim[0], k),
+						y,
+						z: mix(hz, rim[2], k)
+					});
+				} else {
+					const v = u - shootAt - 1.45, ox = make ? 0 : .6 * Math.sin(n), oz = make ? .1 : .9;
+					const y = make ? Math.max(.12, rim[1] - 4.9 * v * v - .1) : Math.max(.12, rim[1] + 2 * v - 4.9 * v * v);
+					const bounce = y <= .12 ? Math.abs(Math.sin(v * 7)) * .6 * Math.exp(-v) : 0;
+					props.push({
+						type: "basketball",
+						x: rim[0] + ox * v * 1.5,
+						y: y + bounce,
+						z: rim[2] + oz * v * 1.5
+					});
+					if (!make && v > .3) for (const i of offense) out[i].pose = laugh(ms[i].d, t, out[i].pose, {
+						k: .5,
+						hands: false
+					});
+				}
+			}
+			return {
+				members: out,
+				props
+			};
+		}
+	});
+	def("run-club", {
+		label: "Run club with strollers on the car-free park road",
+		radius: 6,
+		stare: "stop",
+		path: true,
+		onRoad: true,
+		cast: () => Array.from({ length: 6 }, (_, i) => adult("runner", {
+			slot: i,
+			stroller: i < 3,
+			sport: true
+		})),
+		frame(g, t, ms) {
+			const path = g.path ?? [[-40, 0], [40, 0]], total = pathLength(path), speed = 2.6;
+			2 * total / speed;
+			const out = [], props = [];
+			ms.forEach((m, i) => {
+				const d = m.d, row = Math.floor(i / 2), col = i % 2;
+				const s0 = cyc(t * speed - row * 2.4, 2 * total), back = s0 > total, s = back ? 2 * total - s0 : s0;
+				const [px, pz, dir] = alongPath(path, s), lateral = (col - .5) * 1.5 * (back ? -1 : 1);
+				const heading = back ? dir + Math.PI : dir;
+				const x = px + Math.cos(heading) * lateral, z = pz + Math.sin(heading) * lateral;
+				const turnaround = Math.min(s0 % total, total - s0 % total) < 1.5;
+				let pose = run(d, t * 1.45 + i * .31, { arms: m.stroller ? 0 : 1 });
+				if (m.stroller) pose = {
+					...pose,
+					cBend: .22,
+					handL: side(-1, -.02, -.3, -.42),
+					handR: side(1, -.02, -.3, -.42)
+				};
+				if (i === 5 && cyc(t, 14) < 2) pose = {
+					...pose,
+					handL: side(-1, -.1, -.15, -.3),
+					hNod: .5
+				};
+				if (turnaround) pose = walk(d, t * 1.2);
+				out.push({
+					x,
+					z,
+					heading,
+					pose
+				});
+				if (m.stroller) props.push({
+					type: "stroller",
+					x: x + Math.sin(heading) * .95,
+					y: 0,
+					z: z - Math.cos(heading) * .95,
+					yaw: heading,
+					kid: i
+				});
+			});
+			return {
+				members: out,
+				props
+			};
+		}
+	});
+	function pathLength(path) {
+		let l = 0;
+		for (let i = 1; i < path.length; i++) l += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
+		return l;
+	}
+	function alongPath(path, s) {
+		for (let i = 1; i < path.length; i++) {
+			const [ax, az] = path[i - 1], [bx, bz] = path[i], l = Math.hypot(bx - ax, bz - az);
+			if (s <= l || i === path.length - 1) {
+				const k = clamp$2(s / (l || 1), 0, 1);
+				return [
+					mix(ax, bx, k),
+					mix(az, bz, k),
+					Math.atan2(bx - ax, -(bz - az))
+				];
+			}
+			s -= l;
+		}
+		return [
+			path[0][0],
+			path[0][1],
+			0
+		];
+	}
+	def("phone-pacer", {
+		label: "A founder on a call who keeps circling back",
+		radius: 3,
+		stare: "look",
+		cast: () => [adult("caller", { vest: true })],
+		frame(g, t, ms) {
+			const d = ms[0].d, u = cyc(t, 16), r = 1.6;
+			const walking = u < 11, a = Math.min(u, 11) / 11 * TAU * 1.5;
+			const x = Math.sin(a) * r, z = -Math.cos(a) * r;
+			let pose, heading = a + Math.PI / 2;
+			if (walking) pose = {
+				...walk(d, a * r / 1.16),
+				handL: side(-1, -.1, .12, -.12),
+				elbowL: { c: [
+					-1,
+					-.6,
+					0
+				] },
+				handR: side(1, .15 + .1 * Math.sin(t * 2.4), -.25, -.32),
+				mouth: .4 * Math.abs(Math.sin(t * 6))
+			};
+			else if (u < 13) pose = {
+				...stand(d),
+				handL: side(-1, -.1, .12, -.12),
+				elbowL: { c: [
+					-1,
+					-.6,
+					0
+				] },
+				handR: side(1, -.05, -.12 + .18 * Math.abs(Math.sin(t * 6)), -.4),
+				mouth: .6
+			};
+			else pose = {
+				...stand(d),
+				handL: side(-1, .3, .5, -.05),
+				handR: side(1, .3, .5, -.05),
+				hNod: -.5,
+				cBend: -.1,
+				mouth: 1
+			};
+			return {
+				members: [{
+					x,
+					z,
+					heading,
+					pose
+				}],
+				props: []
+			};
+		}
+	});
+	var hipLevel = (d, k) => d.hipY + k * d.H / 1.72;
+	def("band", {
+		label: "A band playing on the bandshell stage",
+		radius: 6,
+		stare: "none",
+		stage: true,
+		cast: () => [
+			adult("singer", { slot: 0 }),
+			adult("sax", { slot: 1 }),
+			adult("drummer", { slot: 2 }),
+			adult("bass", { slot: 3 })
+		],
+		frame(g, t, ms) {
+			const u = cyc(t, 40), playing = u < 33, beat = t * 2, bob = Math.abs(Math.sin(beat * Math.PI));
+			const bow = pulse(u, 34, 38, .7), out = [], props = [];
+			for (const m of ms) {
+				const d = m.d;
+				if (m.role === "singer") {
+					const strum = playing ? Math.sin(beat * TAU) : 0;
+					let pose = {
+						...stand(d),
+						hipY: d.hipY * (.985 - .012 * bob * (playing ? 1 : 0)),
+						cTurn: .08 * Math.sin(beat * .5),
+						hNod: -.04 + .06 * bob * (playing ? 1 : 0),
+						handR: [
+							.03,
+							hipLevel(d, .18) + .05 * strum,
+							-.25
+						],
+						elbowR: [
+							1,
+							-.4,
+							.4
+						],
+						handL: [
+							-.4 * d.H / 1.72,
+							hipLevel(d, .36),
+							-.2
+						],
+						elbowL: [
+							-1,
+							-.6,
+							.2
+						],
+						mouth: playing ? .35 + .45 * Math.abs(Math.sin(t * 5.3) * Math.sin(t * 1.7)) : .5
+					};
+					if (!playing) pose = {
+						...pose,
+						handR: side(1, .15, .32, -.2),
+						cBend: .55 * bow,
+						hNod: .2 * bow,
+						mouth: .6 * (1 - bow)
+					};
+					out.push({
+						x: 0,
+						z: 1.2,
+						heading: Math.PI + .1 * Math.sin(t * .37),
+						pose
+					});
+					props.push({
+						type: "guitar",
+						attach: {
+							m: ms.indexOf(m),
+							joint: "P",
+							offset: [
+								0,
+								.2 * d.H / 1.72,
+								-.17
+							]
+						}
+					});
+					props.push({
+						type: "mic-stand",
+						x: 0,
+						y: 0,
+						z: 1.68,
+						yaw: Math.PI
+					});
+				} else if (m.role === "sax") {
+					const solo = pulse(u, 14, 22, 1), plays = playing && (u < 4 || u > 14 && u < 22 || u > 28);
+					const pose = {
+						...stand(d),
+						hipY: d.hipY * (.97 - .03 * bob),
+						cBend: -.14 * solo + .05,
+						pTurn: .1 * Math.sin(beat * .5),
+						hNod: plays ? -.18 * solo + .12 : .08 * bob,
+						handL: [
+							-.04,
+							hipLevel(d, .44),
+							-.2
+						],
+						handR: [
+							.06,
+							hipLevel(d, .2),
+							-.25
+						],
+						elbowL: [
+							-1,
+							-.3,
+							.2
+						],
+						elbowR: [
+							1,
+							-.4,
+							.2
+						],
+						footL: [
+							-.17,
+							d.ankleY,
+							.04
+						],
+						footR: [
+							.17,
+							d.ankleY,
+							-.06
+						],
+						mouth: plays ? .2 : .1
+					};
+					const bowed = playing ? pose : {
+						...pose,
+						cBend: .45 * bow
+					};
+					out.push({
+						x: -2.7,
+						z: .6,
+						heading: Math.PI + .35,
+						pose: bowed
+					});
+					props.push({
+						type: "sax",
+						attach: {
+							m: ms.indexOf(m),
+							joint: "P",
+							offset: [
+								.02,
+								.33 * d.H / 1.72,
+								-.21
+							]
+						},
+						pitch: .1
+					});
+				} else if (m.role === "bass") {
+					const pluck = playing ? Math.sin(beat * TAU * .5) : 0;
+					const pose = {
+						...stand(d),
+						hipY: d.hipY * (.975 - .02 * bob),
+						hTurn: -.35 + .2 * Math.sin(t * .3),
+						hNod: .15 * bob,
+						handR: [
+							.04,
+							hipLevel(d, .12) + .03 * pluck,
+							-.24
+						],
+						elbowR: [
+							1,
+							-.4,
+							.4
+						],
+						handL: [
+							-.42 * d.H / 1.72,
+							hipLevel(d, .3),
+							-.2
+						],
+						elbowL: [
+							-1,
+							-.6,
+							.2
+						],
+						footL: [
+							-.16,
+							d.ankleY,
+							0
+						],
+						footR: [
+							.16,
+							d.ankleY,
+							0
+						]
+					};
+					out.push({
+						x: 2.9,
+						z: .3,
+						heading: Math.PI - .4,
+						pose: playing ? pose : {
+							...pose,
+							cBend: .4 * bow
+						}
+					});
+					props.push({
+						type: "guitar",
+						attach: {
+							m: ms.indexOf(m),
+							joint: "P",
+							offset: [
+								0,
+								.12 * d.H / 1.72,
+								-.17
+							]
+						},
+						color: 1
+					});
+				} else {
+					const fill = playing && cyc(u, 8) > 7;
+					const hit = (ph) => playing ? .13 * Math.max(0, Math.sin((beat * (fill ? 2 : 1) + ph) * Math.PI)) : 0;
+					const pose = {
+						...sitBench(d, {
+							seat: .56,
+							bend: .12
+						}),
+						hNod: .12 + .1 * bob * (playing ? 1 : 0),
+						handL: [
+							-.22,
+							.74 + hit(0),
+							-.44
+						],
+						handR: fill ? [
+							.24,
+							.8 + hit(.5),
+							-.52
+						] : [
+							-.12,
+							.9 + hit(.5),
+							-.5
+						],
+						elbowL: [
+							-1,
+							-.2,
+							.3
+						],
+						elbowR: [
+							1,
+							-.2,
+							.3
+						]
+					};
+					if (!playing) Object.assign(pose, {
+						handL: side(-1, .2, .5 * (1 - bow), -.1),
+						handR: side(1, .2, .5 * (1 - bow), -.1)
+					});
+					out.push({
+						x: .9,
+						z: -2.3,
+						heading: Math.PI,
+						pose
+					});
+					props.push({
+						type: "drum-kit",
+						x: .9,
+						y: 0,
+						z: -1.85,
+						yaw: Math.PI
+					});
+				}
+			}
+			props.push({
+				type: "amp",
+				x: -1.6,
+				y: 0,
+				z: -1.2,
+				yaw: Math.PI + .3
+			}, {
+				type: "amp",
+				x: 2.6,
+				y: 0,
+				z: -1.4,
+				yaw: Math.PI - .3
+			});
+			return {
+				members: out,
+				props
+			};
+		}
+	});
+	/** A small crowd standing in front of the stage: swaying, clapping, dancing, filming; cheers when a song ends. */
+	def("stage-crowd", {
+		label: "A crowd in front of the bandshell",
+		radius: 4,
+		stare: "look",
+		cast: () => [
+			...Array.from({ length: 9 }, (_, i) => adult("fan", {
+				slot: i,
+				kind2: [
+					"sway",
+					"clap",
+					"nod",
+					"film",
+					"sway",
+					"dance",
+					"dance",
+					"clap",
+					"nod"
+				][i]
+			})),
+			child("fan", {
+				slot: 9,
+				kind2: "jump"
+			}),
+			child("fan", {
+				slot: 10,
+				kind2: "dance"
+			}),
+			adult("fan", {
+				slot: 11,
+				kind2: "sway"
+			})
+		],
+		frame(g, t, ms) {
+			const u = cyc(t, 40), playing = u < 33, beat = t * 2, out = [], props = [];
+			const cheer = playing ? 0 : pulse(u, 33.3, 39.7, .5);
+			const spots = [
+				[-2.6, -1.4],
+				[-1.3, -1.6],
+				[.1, -1.5],
+				[1.4, -1.7],
+				[2.7, -1.3],
+				[-1.9, 0],
+				[-.95, .1],
+				[.9, .2],
+				[2.2, .1],
+				[-.3, -2.7],
+				[.7, -2.6],
+				[0, 1.4]
+			];
+			ms.forEach((m, i) => {
+				const d = m.d, [x0, z0] = spots[m.slot], k = m.kind2, sw = Math.sin(beat * Math.PI * .5 + i);
+				let x = x0, z = z0, heading = .12 * Math.sin(i * 1.9) + .06 * sw, lift = 0;
+				let pose;
+				if (k === "dance") {
+					pose = dance(d, i % 2 ? "twist" : "sway", beat * .5 + i * .3);
+					heading += (m.slot === 5 ? .7 : m.slot === 6 ? -.7 : 0) + (pose.turn ?? 0) * .5;
+				} else if (k === "jump") {
+					const hop = Math.max(0, Math.sin(beat * Math.PI));
+					lift = playing ? .12 * hop : 0;
+					pose = {
+						...stand(d),
+						hipY: d.hipY * (.97 - .05 * (1 - hop)),
+						handL: side(-1, .12, .45, -.1),
+						handR: side(1, .12, .45, -.1),
+						mouth: .6
+					};
+				} else if (k === "film") {
+					pose = {
+						...stand(d),
+						cBend: -.03,
+						handL: side(-1, -.12, .28, -.34),
+						handR: side(1, -.12, .3, -.34),
+						hNod: -.12
+					};
+					props.push({
+						type: "phone",
+						attach: {
+							m: i,
+							joint: "wrR",
+							offset: [
+								-.05,
+								.05,
+								0
+							]
+						},
+						yaw: 0
+					});
+				} else if (k === "clap") {
+					const c = Math.abs(Math.sin(beat * Math.PI));
+					pose = {
+						...stand(d),
+						hipY: d.hipY * (.985 - .01 * c),
+						handL: side(-1, -.06 + .08 * c, -.12, -.32),
+						handR: side(1, -.06 + .08 * c, -.12, -.32),
+						hNod: .06 * c
+					};
+				} else if (k === "nod") pose = {
+					...stand(d),
+					hNod: .1 + .12 * Math.abs(Math.sin(beat * Math.PI)),
+					pLean: .03 * sw,
+					handL: side(-1, .02, -.55, -.05),
+					handR: side(1, .02, -.55, -.05)
+				};
+				else pose = dance(d, "sway", beat * .5 + i * .7);
+				if (cheer > .01 && k !== "film") {
+					const c = Math.abs(Math.sin(t * 9 + i));
+					const up = i % 3 === 0 ? {
+						handL: side(-1, .18, .55, -.08),
+						handR: side(1, .18 + .05 * c, .55, -.08),
+						mouth: .9,
+						hNod: -.25
+					} : {
+						handL: side(-1, -.08 + .09 * c, -.16, -.3),
+						handR: side(1, -.08 + .09 * c, -.16, -.3),
+						elbowL: { c: [
+							-.4,
+							-1,
+							.2
+						] },
+						elbowR: { c: [
+							.4,
+							-1,
+							.2
+						] },
+						mouth: .6,
+						hNod: -.1
+					};
+					pose = blendPose({
+						...stand(d),
+						...pose
+					}, {
+						...stand(d),
+						...up
+					}, cheer, d);
+					lift = 0;
+				}
+				if (pose.turn) {
+					pose = { ...pose };
+					delete pose.turn;
+				}
+				out.push({
+					x,
+					z,
+					heading,
+					lift,
+					pose
+				});
+			});
+			return {
+				members: out,
+				props
+			};
+		}
+	});
+	def("bench-audience", {
+		label: "An audience on the benches facing the bandshell",
+		radius: 3,
+		stare: "look",
+		benches: true,
+		cast: (g) => Array.from({ length: Math.min(5, (g.seats ?? []).length) }, (_, i) => adult("listener", {
+			slot: i,
+			phone: i === 1,
+			sleepy: i === 3
+		})),
+		frame(g, t, ms) {
+			const u = cyc(t, 40), clap = u > 33.2 && u < 39.6, laughNow = u > 15 && u < 17.5, beat = t * 2;
+			const out = [], props = [];
+			const look = g.look ?? [0, -30];
+			ms.forEach((m, i) => {
+				const free = g.seats.length > ms.length ? g.seats.filter((_, k) => k !== g.seed % g.seats.length) : g.seats, d = m.d, [x, z, heading] = free[i];
+				let pose = sitBench(d);
+				const toStage = Math.atan2(look[0] - x, -(look[1] - z)) - heading;
+				pose.hTurn = Math.atan2(Math.sin(toStage), Math.cos(toStage)) * .8;
+				if (m.phone) {
+					pose = {
+						...pose,
+						cBend: .25,
+						hNod: .6,
+						hTurn: 0,
+						handL: [
+							-.06,
+							.78,
+							-.3
+						],
+						handR: [
+							.06,
+							.78,
+							-.3
+						]
+					};
+					props.push({
+						type: "phone",
+						attach: {
+							m: i,
+							joint: "wrL",
+							offset: [
+								.06,
+								.03,
+								0
+							]
+						},
+						pitch: -1
+					});
+				} else if (m.sleepy) pose = {
+					...pose,
+					cBend: .18 + .02 * Math.sin(t * 1.3),
+					hNod: .75,
+					hTilt: .25,
+					hTurn: 0
+				};
+				else if (clap) {
+					const k = Math.abs(Math.sin(t * 9 + i));
+					pose = {
+						...pose,
+						handL: side(-1, -.06 + .07 * k, -.18, -.32),
+						handR: side(1, -.06 + .07 * k, -.18, -.32)
+					};
+				} else if (laughNow && i % 2 === 0) pose = laugh(d, t + i, pose, {
+					k: .7,
+					hands: false
+				});
+				else if (i % 2 === 1) pose = {
+					...pose,
+					hNod: .08 * Math.abs(Math.sin(beat * Math.PI)),
+					footR: [
+						.14,
+						d.ankleY + .04 * Math.max(0, Math.sin(beat * Math.PI)),
+						pose.footR[2]
+					]
+				};
+				out.push({
+					x,
+					z,
+					heading,
+					pose
+				});
+			});
+			return {
+				members: out,
+				props
+			};
+		}
+	});
+	def("icecream-queue", {
+		label: "A queue at the ice cream truck",
+		radius: 3.5,
+		stare: "look",
+		fixed: true,
+		cast: () => [
+			adult("customer", { slot: 0 }),
+			child("customer", { slot: 1 }),
+			adult("customer", { slot: 2 }),
+			adult("customer", { slot: 3 }),
+			adult("customer", {
+				slot: 4,
+				phone: true
+			})
+		],
+		frame(g, t, ms) {
+			const per = 13, n = Math.floor(t / per), u = t - n * per, N = ms.length, gap = .85, out = [], props = [];
+			const spot = (p) => [-p * gap - (p > 0 ? .25 : 0), p === 0 ? 0 : .15 * Math.sin(p * 2.1)];
+			const EAT = [-4.6, 1.6], OUT = [-.3, 1.25];
+			ms.forEach((m, i) => {
+				const d = m.d, p = ((i - n) % N + N) % N, lift = .3;
+				let x, z, heading = 0, pose = stand(d), cone = false;
+				if (p === 0) {
+					const w = stroll(d, u, .9, 2, spot(1), spot(0));
+					({x, z} = w);
+					if (w.moving) {
+						pose = w.pose;
+						heading = w.heading;
+					}
+					const reach = pulse(u, 6.5, 9.5, .6);
+					if (!w.moving) pose = {
+						...stand(d),
+						handR: side(1, .05 + .35 * reach, .15 + .3 * reach, -.45 * reach - .05),
+						hNod: -.15 - .1 * reach
+					};
+					if (u > 2.5 && u < 4.5) pose = {
+						...pose,
+						handL: side(-1, .05, .42, -.4),
+						hNod: -.25
+					};
+					cone = u > 9;
+				} else if (p === N - 1) {
+					const w0 = u < 1.2 ? stroll(d, u, 0, 1.2, spot(0), OUT, { linear: true }) : stroll(d, u, 1.2, 3.5, OUT, EAT);
+					if (u < 3.5) {
+						({x, z, heading, pose} = w0);
+						heading = w0.moving ? w0.heading : 0;
+					} else if (u < 9.5) {
+						[x, z] = EAT;
+						heading = 1.2;
+						pose = {
+							...stand(d),
+							handR: side(1, .05, .45 + .03 * Math.sin(u * 3), -.22),
+							hNod: -.05,
+							hTilt: .1
+						};
+					} else {
+						const w = stroll(d, u, 9.5, 12.8, EAT, spot(N - 1));
+						({x, z, pose} = w);
+						heading = w.moving ? w.heading : 0;
+					}
+					cone = u < 9.5;
+				} else {
+					const w = stroll(d, u, .4 + p * .25, 1.6 + p * .25, spot(p + 1), spot(p));
+					({x, z, pose} = w);
+					heading = w.moving ? w.heading : .2 * Math.sin(t * .3 + i);
+					if (!w.moving) {
+						pose = {
+							...stand(d),
+							hTurn: .4 * Math.sin(t * .21 + i * 1.3),
+							cLean: .04 * Math.sin(t * .5 + i)
+						};
+						if (m.phone) pose = {
+							...pose,
+							cBend: .12,
+							hNod: .55,
+							hTurn: 0,
+							handL: side(-1, -.12, .12, -.32),
+							handR: side(1, -.12, .14, -.32)
+						};
+						if (m.kind === "child") pose = {
+							...pose,
+							handR: side(1, 0, .3 + .05 * Math.sin(t * 4), -.3),
+							hNod: -.3
+						};
+					}
+				}
+				out.push({
+					x,
+					z,
+					heading,
+					lift,
+					pose
+				});
+				if (cone) props.push({
+					type: "cone",
+					attach: {
+						m: i,
+						joint: "wrR",
+						offset: [
+							0,
+							.06,
+							0
+						]
+					}
+				});
+				if (m.phone && p > 0 && p < N - 1) props.push({
+					type: "phone",
+					attach: {
+						m: i,
+						joint: "wrL",
+						offset: [
+							.06,
+							.03,
+							0
+						]
+					},
+					pitch: -1
+				});
+			});
+			return {
+				members: out,
+				props
+			};
+		}
+	});
+	def("lawn-sitters", {
+		label: "Friends on the lawn looking at the view, one takes a selfie",
+		radius: 3.2,
+		stare: "look",
+		cast: () => [
+			adult("friend", { slot: 0 }),
+			adult("friend", { slot: 1 }),
+			adult("friend", { slot: 2 }),
+			adult("friend", { slot: 3 })
+		],
+		frame(g, t, ms) {
+			const out = [], props = [];
+			const kinds = [
+				"cross",
+				"knees",
+				"legs",
+				"knees"
+			], spots = [
+				[-1.6, .1],
+				[-.55, -.1],
+				[.55, .05],
+				[1.6, -.05]
+			];
+			const selfie = pulse(cyc(t, 15), 7, 12, .6);
+			ms.forEach((m, i) => {
+				const d = m.d, [x, z] = spots[i];
+				let pose = sit(d, kinds[i]);
+				pose = {
+					...pose,
+					hTurn: .35 * Math.sin(t * .37 + i * 1.7),
+					handL: side(-1, .18, -.48, .1),
+					handR: side(1, .18, -.48, .1)
+				};
+				if (i === 1 && selfie) {
+					pose = blendPose(pose, {
+						...pose,
+						handR: side(1, 0, .32, -.45),
+						hTilt: -.3,
+						hTurn: -.1,
+						mouth: .6
+					}, selfie, d);
+					props.push({
+						type: "phone",
+						attach: {
+							m: i,
+							joint: "wrR",
+							offset: [
+								0,
+								.03,
+								0
+							]
+						},
+						yaw: Math.PI
+					});
+				}
+				if (i === 2 && cyc(t + 3, 11) < 3) pose = {
+					...pose,
+					handR: side(1, .2, .25, -.5),
+					hNod: -.1
+				};
+				if (i === 0 && selfie > .5) pose = {
+					...pose,
+					hTurn: .6,
+					handL: side(-1, .12, .35, -.1)
+				};
+				out.push({
+					x,
+					z,
+					heading: .12 * Math.sin(i * 2.1),
+					pose
+				});
+			});
+			return {
+				members: out,
+				props
+			};
+		}
+	});
+	def("row-photos", {
+		label: "Tourists photographing the row of houses",
+		radius: 3.5,
+		stare: "look",
+		cast: () => [
+			adult("tourist", { slot: 0 }),
+			adult("tourist", { slot: 1 }),
+			adult("tourist", { slot: 2 })
+		],
+		frame(g, t, ms) {
+			const out = [], props = [];
+			ms.forEach((m, i) => {
+				const d = m.d, x = (i - 1) * 1.5 + .4 * Math.sin(t * .2 + i), z = .3 * (i % 2);
+				const sweep = i === 1 ? .6 * Math.sin(t * .25) : .1 * Math.sin(t * .4 + i);
+				let pose = {
+					...stand(d),
+					handL: side(-1, -.12, .12, -.42),
+					handR: side(1, -.12, .14, -.42),
+					hNod: -.05,
+					cTurn: sweep * .5
+				};
+				if (i === 2 && cyc(t, 13) < 4) pose = {
+					...stand(d),
+					handR: side(1, .3, .4, -.3),
+					handL: side(-1, .05, -.35, 0)
+				};
+				out.push({
+					x,
+					z,
+					heading: sweep * .5,
+					pose
+				});
+				props.push({
+					type: "phone",
+					attach: {
+						m: i,
+						joint: "wrR",
+						offset: [
+							-.05,
+							.05,
+							0
+						]
+					},
+					yaw: 0
+				});
+			});
+			return {
+				members: out,
+				props
+			};
+		}
+	});
+	/**
+	* A family has its picture taken in front of a landmark: the group faces the building (-z); the family stands with
+	* its back to it and faces the photographer. Every 14 s: line up, "closer!", smile, the children jump, look at
+	* the picture, laugh. A second photographer works with a tripod on the building itself.
+	*/
+	def("family-photo", {
+		label: "A family photograph in front of the Conservatory, and a photographer with a tripod",
+		radius: 4.2,
+		stare: "look",
+		cast: () => [
+			adult("photographer"),
+			adult("parent", { slot: 0 }),
+			adult("parent", { slot: 1 }),
+			child("kid", { slot: 2 }),
+			child("kid", { slot: 3 }),
+			adult("tripod")
+		],
+		frame(g, t, ms) {
+			const u = cyc(t, 14), out = [], props = [];
+			const smile = pulse(u, 4, 9, .4), jump = u > 6.2 && u < 7.4 ? Math.sin((u - 6.2) / 1.2 * Math.PI) : 0, look = pulse(u, 9.5, 13, .5);
+			const row = [
+				-.95,
+				-.32,
+				.3,
+				.92
+			];
+			ms.forEach((m, i) => {
+				const d = m.d;
+				if (m.role === "photographer") {
+					const closer = pulse(u, 1, 3.5, .4);
+					let pose = {
+						...stand(d),
+						footL: [
+							-.17,
+							d.ankleY,
+							.05
+						],
+						footR: [
+							.15,
+							d.ankleY,
+							-.1
+						],
+						hNod: .05,
+						handL: [
+							-.07,
+							d.H * .89,
+							-.2
+						],
+						handR: [
+							.08,
+							d.H * .89,
+							-.21
+						],
+						elbowL: [
+							-1,
+							-.6,
+							0
+						],
+						elbowR: [
+							1,
+							-.6,
+							0
+						]
+					};
+					if (closer > 0) pose = blendPose(pose, {
+						...pose,
+						handL: side(-1, .05, -.05 + .15 * Math.sin(t * 9), -.35),
+						handR: side(1, .1, -.4, -.1),
+						hNod: -.05,
+						mouth: .6
+					}, closer, d);
+					if (look > 0) pose = blendPose(pose, {
+						...pose,
+						handL: [
+							-.06,
+							d.H * .62,
+							-.3
+						],
+						handR: [
+							.06,
+							d.H * .62,
+							-.3
+						],
+						hNod: .5
+					}, look, d);
+					out.push({
+						x: 0,
+						z: 3.4 - .6 * look,
+						heading: 0,
+						pose
+					});
+					props.push({
+						type: "camera",
+						attach: {
+							m: i,
+							joint: "wrR",
+							offset: [
+								-.07,
+								.02,
+								-.02
+							]
+						}
+					});
+				} else if (m.role === "tripod") {
+					const step = pulse(cyc(t + 5, 19), 10, 15, .8);
+					const pose = {
+						...stand(d),
+						cBend: .18 * (1 - step),
+						hNod: .25 * (1 - step) - .35 * step,
+						handL: [
+							-.08,
+							1.46 - 0 * step,
+							-.33
+						],
+						handR: [
+							.09,
+							1.44,
+							-.35
+						],
+						elbowL: [
+							-1,
+							-.5,
+							0
+						],
+						elbowR: [
+							1,
+							-.5,
+							0
+						]
+					};
+					const p2 = step > .5 ? {
+						...stand(d),
+						hNod: -.35,
+						handL: side(-1, .05, -.5, .05),
+						handR: side(1, -.1, -.15, -.2)
+					} : pose;
+					out.push({
+						x: 3.4,
+						z: 2.4 + .5 * step,
+						heading: -.25,
+						pose: p2
+					});
+					props.push({
+						type: "tripod",
+						x: 3.4 - .45 * Math.sin(-.25),
+						y: 0,
+						z: 2.4 - .45 * Math.cos(-.25),
+						yaw: -.25
+					});
+				} else {
+					const kid = m.kind === "child", x = row[m.slot] * (kid ? .9 : 1), z = kid ? -1 : -1.7;
+					let pose = {
+						...stand(d),
+						hTurn: .25 * Math.sin(t * .5 + i) * (1 - smile),
+						mouth: .35 * smile
+					};
+					if (!kid) pose = m.slot === 0 ? {
+						...pose,
+						handL: [
+							-.42,
+							d.H * .7,
+							.12
+						],
+						elbowL: [
+							-1,
+							0,
+							.5
+						],
+						handR: side(1, .02, -.5, -.05)
+					} : {
+						...pose,
+						handR: [
+							.42,
+							d.H * .7,
+							.12
+						],
+						elbowR: [
+							1,
+							0,
+							.5
+						],
+						handL: side(-1, .02, -.5, -.05)
+					};
+					else if (jump > 0) pose = {
+						...pose,
+						handL: side(-1, .2, .5, -.05),
+						handR: side(1, .2, .5, -.05),
+						mouth: .9
+					};
+					else pose = {
+						...pose,
+						handL: side(-1, .1, -.1 + .1 * smile, -.3),
+						handR: side(1, .1, .1 * smile, -.3)
+					};
+					if (look > .3) pose = laugh(d, t + i, pose, {
+						k: .6 * look,
+						hands: false
+					});
+					out.push({
+						x,
+						z,
+						heading: Math.PI,
+						lift: kid ? .35 * jump : 0,
+						pose
+					});
+				}
+			});
+			return {
+				members: out,
+				props
+			};
+		}
+	});
+	/** Riders on a park bike path: a family of three in a line one way, a commuter the other way; back and forth along the path. */
+	function riding(d, travelled, o = {}) {
+		const s = d.H / 1.72, a = travelled / 5.2 * TAU, r = .17 * s, cy = .3 * s;
+		const pedal = (ph, x) => [
+			x,
+			cy + r * Math.cos(ph) + d.ankleY * .9,
+			-r * Math.sin(ph)
+		];
+		return {
+			hipY: .96 * s,
+			pz: .12 * s,
+			pBend: .25,
+			cBend: .32,
+			hNod: -.3 + (o.look ?? 0),
+			seated: true,
+			footL: pedal(a, -.12 * s),
+			footR: pedal(a + Math.PI, .12 * s),
+			kneeL: [
+				-.15,
+				.4,
+				-1
+			],
+			kneeR: [
+				.15,
+				.4,
+				-1
+			],
+			pointL: .25,
+			pointR: .25,
+			handL: [
+				-.24 * s,
+				1 * s,
+				-.4 * s
+			],
+			handR: [
+				.24 * s,
+				1 * s,
+				-.4 * s
+			],
+			elbowL: [
+				-.6,
+				-.3,
+				.3
+			],
+			elbowR: [
+				.6,
+				-.3,
+				.3
+			]
+		};
+	}
+	def("bike-ride", {
+		label: "Bikes on the park path: a family in a line and a commuter",
+		radius: 3,
+		stare: "look",
+		path: true,
+		cast: () => [
+			adult("rider", {
+				slot: 0,
+				speed: 3.6
+			}),
+			child("rider", {
+				slot: 1,
+				speed: 3.6
+			}),
+			adult("rider", {
+				slot: 2,
+				speed: 3.6
+			}),
+			adult("rider", {
+				slot: 3,
+				speed: 5.4,
+				commuter: true
+			})
+		],
+		frame(g, t, ms) {
+			const path = g.path ?? [[-60, 0], [60, 0]], total = pathLength(path), out = [], props = [];
+			ms.forEach((m, i) => {
+				const d = m.d, sc = d.H / 1.72;
+				const s0 = cyc(t * m.speed - (m.commuter ? total : m.slot * 4.5), 2 * total), back = s0 > total, s = back ? 2 * total - s0 : s0;
+				const [px, pz, dir] = alongPath(path, clamp$2(s, .5, total - .5));
+				const heading = back ? dir + Math.PI : dir, lateral = .9;
+				const x = px + Math.cos(heading) * lateral, z = pz + Math.sin(heading) * lateral;
+				let pose = riding(d, t * m.speed, { look: m.slot === 1 ? .1 * Math.sin(t) : 0 });
+				if (m.slot === 2 && cyc(t, 17) < 2.5) pose = {
+					...pose,
+					handR: side(1, .3, .1, -.35),
+					hTurn: .4
+				};
+				out.push({
+					x,
+					z,
+					heading,
+					pose,
+					turnable: false
+				});
+				props.push({
+					type: "bike",
+					x,
+					y: 0,
+					z,
+					yaw: heading,
+					s: sc,
+					color: g.seed + i
+				});
+			});
+			return {
+				members: out,
+				props
+			};
+		}
+	});
+	Object.keys(ACTIVITIES);
+	/** Build a member list for a group: dims and looks from the group seed. */
+	function castGroup(g) {
+		return ACTIVITIES[g.activity].cast(g).map((m, i) => {
+			const seed = g.seed + i * 7919 >>> 0;
+			if (m.kind === "dog" || m.kind === "duck") return {
+				...m,
+				i,
+				seed
+			};
+			const kid = m.kind === "child";
+			const d = bodyDims({
+				height: kid ? 1.05 + .3 * rand$1(seed, 1) : 1.56 + .32 * rand$1(seed, 1),
+				build: (rand$1(seed, 2) - .45) * 1.6,
+				child: kid
+			});
+			return {
+				...m,
+				i,
+				seed,
+				d
+			};
+		});
+	}
+	var data_default = {
+		source: "OpenStreetMap contributors, ODbL 1.0 (Overpass dump 2026-11-28)",
+		frame: "local metres, origin Ferry Building, +x east, +z south",
+		outline: [
+			[-5306, 2612.4],
+			[-5215, 2597.7],
+			[-5166.5, 2597.3],
+			[-5035.2, 2576.2],
+			[-4874.5, 2551],
+			[-4870.7, 2550.4],
+			[-4745.3, 2530.1],
+			[-4730.2, 2527.6],
+			[-4453.3, 2482.8],
+			[-4311.9, 2460.1],
+			[-4170.1, 2437.4],
+			[-4156.8, 2520.3],
+			[-4822.2, 2627.1],
+			[-5006.2, 2656.9],
+			[-5153.5, 2680.3],
+			[-5165.8, 2682.2],
+			[-5168.4, 2682.6],
+			[-5169.8, 2682.8],
+			[-5173.2, 2683.4],
+			[-5177.3, 2683.6],
+			[-5183.8, 2683.2],
+			[-5189.4, 2682.3],
+			[-5191.9, 2694.7],
+			[-5290.3, 2710.6],
+			[-5299.2, 2654.3],
+			[-5306, 2612.4]
+		],
+		paths: [
+			{
+				"id": 28532878,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-4869.5, 2579.5],
+					[-4863.5, 2611],
+					[-4863.5, 2615.9],
+					[-4861.9, 2632.7]
+				]
+			},
+			{
+				"id": 28695360,
+				"kind": "cycleway",
+				"name": "",
+				"points": [
+					[-4168.3, 2439.3],
+					[-4170.5, 2439.9],
+					[-4193.1, 2443.6],
+					[-4198, 2444.7],
+					[-4202.1, 2446.3],
+					[-4205.8, 2448.9],
+					[-4211.2, 2453.5],
+					[-4215.3, 2457],
+					[-4223.5, 2461.4],
+					[-4241.2, 2468],
+					[-4265.2, 2474.1],
+					[-4300.4, 2482.6],
+					[-4306.5, 2485.3],
+					[-4317.6, 2487.9],
+					[-4329.5, 2489.1],
+					[-4340.3, 2488.1],
+					[-4348.6, 2485.6],
+					[-4358.9, 2483.7],
+					[-4367.6, 2483.5],
+					[-4388.6, 2484.4],
+					[-4396.7, 2485.1],
+					[-4403.2, 2486.5],
+					[-4410.7, 2488.9],
+					[-4417.2, 2490.3],
+					[-4425.7, 2491.4],
+					[-4447.5, 2492],
+					[-4458.3, 2493.2],
+					[-4479.8, 2502.7],
+					[-4519.7, 2502.3],
+					[-4565.2, 2507.9],
+					[-4584.2, 2509.8],
+					[-4587, 2510.2]
+				]
+			},
+			{
+				"id": 28695374,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-5255.5, 2656.2],
+					[-5252.9, 2656.3],
+					[-5250.2, 2656.7],
+					[-5247.1, 2657.5],
+					[-5244.1, 2658.6],
+					[-5240.9, 2660.1],
+					[-5238.5, 2661.6],
+					[-5229.7, 2667.5],
+					[-5226.5, 2669.6],
+					[-5223.5, 2671.3],
+					[-5220.3, 2672.9],
+					[-5216.6, 2674.4],
+					[-5212.4, 2675.6],
+					[-5203.3, 2677.9],
+					[-5188.4, 2679.8],
+					[-5181.5, 2679.5],
+					[-5173.7, 2677.6],
+					[-5168.9, 2675.8],
+					[-5153.1, 2671.2],
+					[-5120.8, 2653.2],
+					[-5098.8, 2644.6],
+					[-5089, 2642.5],
+					[-5079.2, 2641.6],
+					[-5056.6, 2645.4],
+					[-5048, 2646.5],
+					[-5044.1, 2647.4],
+					[-5040.3, 2648.2],
+					[-5036.1, 2648.7],
+					[-5032.1, 2648.8],
+					[-5028.9, 2648.6],
+					[-5025.5, 2648],
+					[-5019.7, 2647.2],
+					[-5011.7, 2645.1],
+					[-5008.3, 2643.8],
+					[-4999.1, 2640.8],
+					[-4971.9, 2637.8],
+					[-4952.2, 2637.1],
+					[-4928.8, 2636.5],
+					[-4912.9, 2632.7],
+					[-4881.2, 2621.7],
+					[-4863.5, 2615.9],
+					[-4848.3, 2612.3],
+					[-4830.3, 2612.3],
+					[-4816.2, 2610],
+					[-4799.5, 2609.2],
+					[-4795.9, 2609.5],
+					[-4791.4, 2610.7],
+					[-4786.1, 2611.3],
+					[-4781.4, 2611.3],
+					[-4776.3, 2610.1],
+					[-4769.7, 2606.2],
+					[-4763, 2601.8],
+					[-4752.2, 2599.7],
+					[-4742.2, 2598.4],
+					[-4734.9, 2595.2]
+				]
+			},
+			{
+				"id": 28695382,
+				"kind": "footway",
+				"name": "Central Avenue Footpath",
+				"points": [
+					[-4435, 2563.6],
+					[-4439.5, 2521.2],
+					[-4443.1, 2498.7],
+					[-4447.5, 2492],
+					[-4452.5, 2484.1],
+					[-4453.3, 2482.8]
+				]
+			},
+			{
+				"id": 133856318,
+				"kind": "cycleway",
+				"name": "",
+				"points": [
+					[-4869.5, 2579.5],
+					[-4872.8, 2581.5],
+					[-4876.2, 2583.3],
+					[-4879.8, 2585],
+					[-4884, 2586.6],
+					[-4888, 2588],
+					[-4892.1, 2589.2],
+					[-4896.2, 2590.1],
+					[-4900.8, 2590.8],
+					[-4906.1, 2591],
+					[-4912.4, 2590.8],
+					[-4918.9, 2590.1],
+					[-4925.4, 2589.3],
+					[-4938.6, 2587.2],
+					[-4961.9, 2583.9],
+					[-4967.7, 2583.3],
+					[-4973.2, 2582.8],
+					[-4978.7, 2582.7],
+					[-4984.5, 2582.8],
+					[-5014, 2583.5],
+					[-5017.5, 2584],
+					[-5033.5, 2586.2],
+					[-5043.5, 2586.8],
+					[-5053.1, 2589.2],
+					[-5065.7, 2595.2],
+					[-5069.3, 2596.5],
+					[-5072.9, 2597.5],
+					[-5076.1, 2598],
+					[-5080, 2598.3],
+					[-5086.7, 2598.7],
+					[-5100.1, 2599.2],
+					[-5107.5, 2599.5],
+					[-5115.4, 2600.1],
+					[-5123.9, 2601.1],
+					[-5138.7, 2602.9],
+					[-5146.5, 2603.7],
+					[-5164.4, 2605.1]
+				]
+			},
+			{
+				"id": 133856324,
+				"kind": "cycleway",
+				"name": "",
+				"points": [
+					[-4606.3, 2513.3],
+					[-4608.7, 2513.6],
+					[-4620.7, 2516.3],
+					[-4635.4, 2532.9],
+					[-4641.7, 2538],
+					[-4649.1, 2541.9],
+					[-4657.1, 2542.3],
+					[-4693, 2533.9],
+					[-4700.6, 2533.7],
+					[-4707.5, 2534.2],
+					[-4713.5, 2535.3],
+					[-4718.3, 2536.6],
+					[-4723.5, 2538],
+					[-4728.6, 2539.7]
+				]
+			},
+			{
+				"id": 215848133,
+				"kind": "cycleway",
+				"name": "",
+				"points": [
+					[-5164.4, 2605.1],
+					[-5172.4, 2606.8],
+					[-5174.1, 2607.1],
+					[-5175.8, 2607.7],
+					[-5177.3, 2608.3],
+					[-5178, 2608.7],
+					[-5181.3, 2612.6],
+					[-5189.5, 2622.1],
+					[-5191.7, 2624.6],
+					[-5194.2, 2626.9],
+					[-5197, 2628.9],
+					[-5200.1, 2630.7],
+					[-5203.1, 2632.1],
+					[-5206.2, 2633.2],
+					[-5209.5, 2633.9],
+					[-5220.3, 2635.8],
+					[-5222.3, 2636.3],
+					[-5224.5, 2637.4],
+					[-5226.5, 2639.1],
+					[-5231.1, 2643.7],
+					[-5233.7, 2646],
+					[-5236.9, 2648.1],
+					[-5240.4, 2650.2],
+					[-5244.2, 2652.3],
+					[-5247.9, 2653.9],
+					[-5251.5, 2655.1],
+					[-5255.5, 2656.2],
+					[-5261.5, 2657.4],
+					[-5267.5, 2658.7],
+					[-5276.5, 2660.8],
+					[-5283.9, 2662.5],
+					[-5287.6, 2663.1],
+					[-5291.2, 2663.7],
+					[-5298, 2664.6]
+				]
+			},
+			{
+				"id": 264922956,
+				"kind": "footway",
+				"name": "Lyon Street Footpath",
+				"points": [
+					[-4311.9, 2460.1],
+					[-4311.3, 2462],
+					[-4306.7, 2472.4],
+					[-4300.4, 2482.6],
+					[-4293.9, 2502],
+					[-4287.7, 2519.9],
+					[-4284.3, 2533.5],
+					[-4283.4, 2538.4]
+				]
+			},
+			{
+				"id": 367478549,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-5036.3, 2576.1],
+					[-5033.5, 2586.2],
+					[-5027.9, 2623.5],
+					[-5025.3, 2641.8],
+					[-5025.2, 2645],
+					[-5025.5, 2648],
+					[-5025.8, 2650.5],
+					[-5025.7, 2653.3],
+					[-5024.7, 2660]
+				]
+			},
+			{
+				"id": 367478551,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-5019.1, 2574.1],
+					[-5017.5, 2584],
+					[-5014.5, 2607.3],
+					[-5013, 2616.7],
+					[-5008.3, 2643.8],
+					[-5006.2, 2656.9]
+				]
+			},
+			{
+				"id": 367478552,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-4745.3, 2530.1],
+					[-4742.8, 2544.1],
+					[-4740.4, 2562.4],
+					[-4734, 2591.5],
+					[-4734.1, 2593.5],
+					[-4734.9, 2595.2],
+					[-4733.1, 2612.4]
+				]
+			},
+			{
+				"id": 367478554,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-4728.6, 2539.7],
+					[-4727.7, 2543.5],
+					[-4726.9, 2547.3],
+					[-4726, 2551.9],
+					[-4724.2, 2563.7],
+					[-4723.5, 2568.4],
+					[-4722.7, 2574.2],
+					[-4721.8, 2579.8],
+					[-4720.7, 2585.6],
+					[-4719.7, 2590.7],
+					[-4717.6, 2609.2]
+				]
+			},
+			{
+				"id": 367762673,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-4762.6, 2563.9],
+					[-4763.6, 2562.6],
+					[-4765.2, 2561.2],
+					[-4768.8, 2559.3],
+					[-4771.4, 2558.6],
+					[-4774.7, 2557.8],
+					[-4777.2, 2557.6],
+					[-4779.8, 2558.1],
+					[-4781.6, 2558.9],
+					[-4783.3, 2560],
+					[-4785, 2561.3],
+					[-4786.5, 2562.8],
+					[-4788.5, 2565.7],
+					[-4789.8, 2568.2],
+					[-4791, 2572.7],
+					[-4787.6, 2575.1],
+					[-4785.4, 2575.8],
+					[-4783.1, 2576.2],
+					[-4779.1, 2576.7],
+					[-4776.9, 2576.8],
+					[-4774.8, 2576.6],
+					[-4771.9, 2575.9],
+					[-4770.4, 2575.4],
+					[-4769, 2574.8],
+					[-4767.1, 2573.7],
+					[-4765.4, 2572.4],
+					[-4764.2, 2570.8],
+					[-4763.3, 2569.4],
+					[-4762.7, 2566.5],
+					[-4762.6, 2563.9]
+				]
+			},
+			{
+				"id": 367762675,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-5164.4, 2605.1],
+					[-5153.1, 2671.2],
+					[-5151.7, 2679.4]
+				]
+			},
+			{
+				"id": 383235645,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-5196.8, 2652.2],
+					[-5202.7, 2667.4],
+					[-5203.3, 2677.9]
+				]
+			},
+			{
+				"id": 444101044,
+				"kind": "cycleway",
+				"name": "",
+				"points": [[-5164.9, 2597.7], [-5164.4, 2605.1]]
+			},
+			{
+				"id": 529793462,
+				"kind": "footway",
+				"name": "",
+				"points": [[-4874.5, 2551], [-4869.5, 2579.5]]
+			},
+			{
+				"id": 529793463,
+				"kind": "cycleway",
+				"name": "",
+				"points": [
+					[-4728.6, 2539.7],
+					[-4742.8, 2544.1],
+					[-4756.4, 2546.9],
+					[-4804.8, 2549.2],
+					[-4820.3, 2551.5],
+					[-4834.9, 2555.5],
+					[-4845.4, 2561],
+					[-4849.3, 2563.4],
+					[-4852.6, 2565.7],
+					[-4855.8, 2568.3],
+					[-4858.8, 2571.2],
+					[-4861.7, 2573.9],
+					[-4865.4, 2576.8],
+					[-4869.5, 2579.5]
+				]
+			},
+			{
+				"id": 529800246,
+				"kind": "footway",
+				"name": "",
+				"points": [[-4730.2, 2527.6], [-4728.6, 2539.7]]
+			},
+			{
+				"id": 563141624,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-4649.1, 2541.9],
+					[-4650.3, 2543.3],
+					[-4653.9, 2547.4],
+					[-4659.4, 2552.6],
+					[-4662.9, 2554.5],
+					[-4666.6, 2556.1],
+					[-4670.7, 2557.5],
+					[-4675, 2558.2],
+					[-4693.6, 2560.6],
+					[-4723, 2563],
+					[-4724.2, 2563.7],
+					[-4740.4, 2562.4],
+					[-4750, 2562.1],
+					[-4762.6, 2563.9]
+				]
+			},
+			{
+				"id": 563141625,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-4573.6, 2578.7],
+					[-4533.4, 2574.6],
+					[-4508.5, 2562.5],
+					[-4489.6, 2546],
+					[-4469.4, 2531.3],
+					[-4451.4, 2522.7],
+					[-4439.5, 2521.2],
+					[-4418.5, 2524.9],
+					[-4383.6, 2525.7],
+					[-4344.5, 2530.9],
+					[-4308.2, 2533.9],
+					[-4284.3, 2533.5],
+					[-4279.7, 2533],
+					[-4272.3, 2532.4],
+					[-4257.3, 2531.4],
+					[-4238.5, 2526.4],
+					[-4221.6, 2519.4],
+					[-4200.6, 2516.7],
+					[-4182.7, 2517.4],
+					[-4166.5, 2519.8],
+					[-4155.4, 2518]
+				]
+			},
+			{
+				"id": 563141626,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-4791, 2572.7],
+					[-4794.9, 2573.2],
+					[-4799.2, 2573.7],
+					[-4802.2, 2570.7],
+					[-4805, 2563.1],
+					[-4804.8, 2549.2]
+				]
+			},
+			{
+				"id": 884004311,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-4734.1, 2593.5],
+					[-4732.1, 2592.4],
+					[-4719.7, 2590.7],
+					[-4698.2, 2591.9],
+					[-4659.7, 2591.9],
+					[-4634.3, 2589.2],
+					[-4601.2, 2584.6],
+					[-4598.5, 2584.1]
+				]
+			},
+			{
+				"id": 884004313,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-4597.9, 2587.7],
+					[-4598.5, 2584.1],
+					[-4608.7, 2513.6],
+					[-4610.7, 2509.3]
+				]
+			},
+			{
+				"id": 884004314,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-4572.9, 2583.7],
+					[-4573.6, 2578.7],
+					[-4579.3, 2542.4],
+					[-4584.2, 2509.8],
+					[-4584.8, 2504.6]
+				]
+			},
+			{
+				"id": 884004315,
+				"kind": "cycleway",
+				"name": "",
+				"points": [[-4596.2, 2511.6], [-4606.3, 2513.3]]
+			},
+			{
+				"id": 884004316,
+				"kind": "cycleway",
+				"name": "",
+				"points": [[-4587, 2510.2], [-4596.2, 2511.6]]
+			},
+			{
+				"id": 884004317,
+				"kind": "footway",
+				"name": "",
+				"points": [[-4597.9, 2587.7], [-4597.4, 2590.5]]
+			},
+			{
+				"id": 884004318,
+				"kind": "footway",
+				"name": "",
+				"points": [[-4595.7, 2587.5], [-4597.9, 2587.7]]
+			},
+			{
+				"id": 884004331,
+				"kind": "pedestrian",
+				"name": "",
+				"points": [
+					[-4724.7, 2551.8],
+					[-4723, 2563],
+					[-4722.5, 2565.8],
+					[-4700.5, 2563.9],
+					[-4677.4, 2562.4],
+					[-4661.6, 2559.4],
+					[-4654.8, 2555],
+					[-4651.7, 2551.8],
+					[-4647.4, 2543.6],
+					[-4648.2, 2542.5],
+					[-4650.3, 2543.3],
+					[-4656.1, 2543.5],
+					[-4664.1, 2542.7],
+					[-4668, 2545.4],
+					[-4670.9, 2547.5],
+					[-4697.8, 2548.8],
+					[-4716.2, 2550.2],
+					[-4724.7, 2551.8]
+				]
+			}
+		],
+		pitches: [
+			{
+				"id": 563141623,
+				"sport": "basketball",
+				"name": "",
+				"ring": [
+					[-4825.7, 2585.7],
+					[-4801.7, 2576.5],
+					[-4807.2, 2562],
+					[-4831.3, 2571.3],
+					[-4825.7, 2585.7]
+				]
+			},
+			{
+				"id": 1078109236,
+				"sport": "basketball",
+				"name": "",
+				"ring": [
+					[-4842.2, 2584.7],
+					[-4839.5, 2591.3],
+					[-4827, 2586.5],
+					[-4829.6, 2579.8],
+					[-4842.2, 2584.7]
+				]
+			},
+			{
+				"id": 1107523055,
+				"sport": "basketball",
+				"name": "",
+				"ring": [
+					[-4845, 2577],
+					[-4842.4, 2583.7],
+					[-4829.9, 2578.8],
+					[-4832.5, 2572.1],
+					[-4845, 2577]
+				]
+			}
+		],
+		playgrounds: [{
+			"id": 563141627,
+			"sport": "",
+			"name": "Panhandle Playground",
+			"ring": [
+				[-4801, 2604],
+				[-4794.4, 2607.4],
+				[-4789.6, 2609.7],
+				[-4786.7, 2610.4],
+				[-4784, 2610.6],
+				[-4780.3, 2609.9],
+				[-4777, 2608.7],
+				[-4771, 2605.6],
+				[-4767.1, 2602.6],
+				[-4763, 2598.6],
+				[-4761, 2596.1],
+				[-4760.5, 2592.3],
+				[-4760.6, 2589.5],
+				[-4762.8, 2584.1],
+				[-4765.9, 2580.8],
+				[-4769.8, 2580],
+				[-4774.1, 2581.8],
+				[-4780, 2581.4],
+				[-4786, 2585.9],
+				[-4794.5, 2589],
+				[-4800.6, 2592.1],
+				[-4804.3, 2596.1],
+				[-4804.7, 2599.7],
+				[-4803.7, 2601.8],
+				[-4801, 2604]
+			]
+		}],
+		points: [
+			{
+				"id": 417233587,
+				"kind": "toilets",
+				"name": "Panhandle Toilets",
+				"at": [-4750.8, 2568.5]
+			},
+			{
+				"id": 1155753228,
+				"kind": "memorial",
+				"name": "William McKinley Memorial",
+				"at": [-4207.6, 2486.1]
+			},
+			{
+				"id": 2724417511,
+				"kind": "drinking_water",
+				"name": "",
+				"at": [-4754.5, 2566.5]
+			},
+			{
+				"id": 6780030444,
+				"kind": "bench",
+				"name": "",
+				"at": [-4976.4, 2635.1],
+				"direction": "S"
+			},
+			{
+				"id": 6780030450,
+				"kind": "bench",
+				"name": "",
+				"at": [-4901.7, 2627.7],
+				"direction": "S"
+			},
+			{
+				"id": 6780030452,
+				"kind": "bench",
+				"name": "",
+				"at": [-4858, 2583.2],
+				"direction": "160"
+			},
+			{
+				"id": 6780030453,
+				"kind": "bench",
+				"name": "",
+				"at": [-5037.3, 2650.5],
+				"direction": "N"
+			},
+			{
+				"id": 6780030454,
+				"kind": "bench",
+				"name": "",
+				"at": [-4810.8, 2559.5],
+				"direction": "S"
+			},
+			{
+				"id": 6780030458,
+				"kind": "bench",
+				"name": "",
+				"at": [-4904.1, 2628.1],
+				"direction": "S"
+			},
+			{
+				"id": 7939248043,
+				"kind": "bench",
+				"name": "",
+				"at": [-5191.3, 2647.6],
+				"direction": "257"
+			},
+			{
+				"id": 7939248044,
+				"kind": "bench",
+				"name": "",
+				"at": [-5196.3, 2646.3],
+				"direction": "134"
+			},
+			{
+				"id": 7939248045,
+				"kind": "bench",
+				"name": "",
+				"at": [-5197, 2649.1],
+				"direction": "82"
+			},
+			{
+				"id": 7995426367,
+				"kind": "bench",
+				"name": "",
+				"at": [-4851.5, 2580.6],
+				"direction": "160"
+			},
+			{
+				"id": 7995426369,
+				"kind": "bench",
+				"name": "",
+				"at": [-4822.7, 2565],
+				"direction": "160"
+			},
+			{
+				"id": 7995426370,
+				"kind": "bench",
+				"name": "",
+				"at": [-4825.4, 2565.8],
+				"direction": "160"
+			},
+			{
+				"id": 7995426373,
+				"kind": "bench",
+				"name": "",
+				"at": [-4856, 2582.3],
+				"direction": "160"
+			},
+			{
+				"id": 7995426375,
+				"kind": "bench",
+				"name": "",
+				"at": [-5132.9, 2598.4],
+				"direction": "175"
+			},
+			{
+				"id": 7995426376,
+				"kind": "bench",
+				"name": "",
+				"at": [-4849.5, 2579.8],
+				"direction": "160"
+			},
+			{
+				"id": 7995426377,
+				"kind": "bench",
+				"name": "",
+				"at": [-4827.9, 2566.6],
+				"direction": "160"
+			},
+			{
+				"id": 7995426378,
+				"kind": "bench",
+				"name": "",
+				"at": [-4994.3, 2580.4],
+				"direction": "S"
+			},
+			{
+				"id": 7995516922,
+				"kind": "bench",
+				"name": "",
+				"at": [-4784.9, 2558.2],
+				"direction": "140"
+			},
+			{
+				"id": 7995516923,
+				"kind": "bench",
+				"name": "",
+				"at": [-4692.9, 2538.3],
+				"direction": "345"
+			},
+			{
+				"id": 7995516925,
+				"kind": "bench",
+				"name": "",
+				"at": [-4739.1, 2554.6],
+				"direction": "255"
+			},
+			{
+				"id": 7995516926,
+				"kind": "bench",
+				"name": "",
+				"at": [-4790.4, 2565.2],
+				"direction": "120"
+			},
+			{
+				"id": 7995516927,
+				"kind": "bench",
+				"name": "",
+				"at": [-4786.2, 2558.9],
+				"direction": "140"
+			},
+			{
+				"id": 7995516930,
+				"kind": "bench",
+				"name": "",
+				"at": [-4753.6, 2543.9],
+				"direction": "165"
+			},
+			{
+				"id": 7995516931,
+				"kind": "bench",
+				"name": "",
+				"at": [-4791.6, 2567],
+				"direction": "120"
+			},
+			{
+				"id": 8001757261,
+				"kind": "bench",
+				"name": "",
+				"at": [-4462.4, 2493.4],
+				"direction": "165"
+			},
+			{
+				"id": 8001803060,
+				"kind": "bench",
+				"name": "",
+				"at": [-4221.3, 2454.4],
+				"direction": "160"
+			},
+			{
+				"id": 8001803068,
+				"kind": "bench",
+				"name": "",
+				"at": [-4228, 2457.5],
+				"direction": "160"
+			},
+			{
+				"id": 8001803071,
+				"kind": "bench",
+				"name": "",
+				"at": [-4316.8, 2485.3],
+				"direction": "170"
+			},
+			{
+				"id": 9291034617,
+				"kind": "drinking_water",
+				"name": "",
+				"at": [-4771.2, 2601.3]
+			},
+			{
+				"id": 10694045240,
+				"kind": "bench",
+				"name": "",
+				"at": [-4566.7, 2572.3],
+				"direction": "S"
+			}
+		],
+		roads: [
+			{
+				"name": "Page St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-3980.95, 2609.39], [-4126.02, 2632.84]]
+			},
+			{
+				"name": "Page St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4126.02, 2632.84], [-4270.61, 2655.94]]
+			},
+			{
+				"name": "Page St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4270.61, 2655.94], [-4415.78, 2679.57]]
+			},
+			{
+				"name": "Page St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4415.78, 2679.57], [-4565.43, 2703.56]]
+			},
+			{
+				"name": "Page St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4565.43, 2703.56], [-4705.25, 2726.57]]
+			},
+			{
+				"name": "Page St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4705.25, 2726.57], [-4850.15, 2749.19]]
+			},
+			{
+				"name": "Page St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4850.15, 2749.19], [-4994.56, 2772.67]]
+			},
+			{
+				"name": "Shrader St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-5223.19, 2278.59], [-5206.41, 2381.82]]
+			},
+			{
+				"name": "Shrader St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-5206.41, 2381.82], [-5189.76, 2485.55]]
+			},
+			{
+				"name": "Shrader St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-5189.76, 2485.55], [-5173.35, 2587.33]]
+			},
+			{
+				"name": "Shrader St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-5156.11, 2693.81], [-5139.68, 2795.6]]
+			},
+			{
+				"name": "Stanyan St",
+				"half": 5.7,
+				"walk": 3,
+				"points": [
+					[-5371.09, 2302.49],
+					[-5367.52, 2314.59],
+					[-5336.08, 2508.97]
+				]
+			},
+			{
+				"name": "Stanyan St",
+				"half": 5.7,
+				"walk": 3,
+				"points": [[-5336.08, 2508.97], [-5318.3, 2616.05]]
+			},
+			{
+				"name": "Stanyan St",
+				"half": 5.7,
+				"walk": 3,
+				"points": [[-5318.3, 2616.05], [-5312.58, 2650.92]]
+			},
+			{
+				"name": "Stanyan St",
+				"half": 9,
+				"walk": 4,
+				"points": [[-5312.58, 2650.92], [-5309.17, 2671.77]]
+			},
+			{
+				"name": "Stanyan St",
+				"half": 5.7,
+				"walk": 3,
+				"points": [[-5309.17, 2671.77], [-5302.38, 2713.34]]
+			},
+			{
+				"name": "Stanyan St",
+				"half": 5.7,
+				"walk": 3,
+				"points": [[-5302.38, 2713.34], [-5286.86, 2819.42]]
+			},
+			{
+				"name": "Fell St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-5173.35, 2587.33], [-5261.85, 2635.43]]
+			},
+			{
+				"name": "Fell St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [
+					[-5261.85, 2635.43],
+					[-5299.74, 2655.17],
+					[-5309.17, 2671.77]
+				]
+			},
+			{
+				"name": "Oak St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [
+					[-5309.17, 2671.77],
+					[-5289.65, 2673.52],
+					[-5270.53, 2672.68],
+					[-5248.89, 2676.01]
+				]
+			},
+			{
+				"name": "Oak St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [
+					[-5248.89, 2676.01],
+					[-5183.63, 2690.68],
+					[-5156.11, 2693.81]
+				]
+			},
+			{
+				"name": "Mclaren Lodge Access Rd",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-5312.58, 2650.92],
+					[-5349.9, 2634.28],
+					[-5358.02, 2635.34],
+					[-5379.83, 2647.61],
+					[-5386.84, 2653.22],
+					[-5399.56, 2684.79],
+					[-5401.44, 2693.57],
+					[-5395.59, 2704.7]
+				]
+			},
+			{
+				"name": "Fell Access Rd",
+				"half": 5.7,
+				"walk": 3,
+				"points": [
+					[-5318.3, 2616.05],
+					[-5308.2, 2617.85],
+					[-5271.92, 2612.06],
+					[-5264, 2615.34],
+					[-5260.56, 2622.51],
+					[-5261.85, 2635.43]
+				]
+			},
+			{
+				"name": "Oak Access Rd",
+				"half": 5.7,
+				"walk": 3,
+				"points": [
+					[-5248.89, 2676.01],
+					[-5246.8, 2685.49],
+					[-5247.3, 2691.83],
+					[-5249.93, 2697.15],
+					[-5255.95, 2701.15],
+					[-5293.45, 2706.7],
+					[-5302.38, 2713.34]
+				]
+			},
+			{
+				"name": "Ashbury St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4771.75, 2312.27], [-4755.03, 2416]]
+			},
+			{
+				"name": "Ashbury St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4755.03, 2416], [-4738.23, 2520.59]]
+			},
+			{
+				"name": "Ashbury St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4721.96, 2621.9], [-4705.25, 2726.57]]
+			},
+			{
+				"name": "Ashbury St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4705.25, 2726.57], [-4688.61, 2829.47]]
+			},
+			{
+				"name": "Baker St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4109.41, 2736.25], [-4126.02, 2632.84]]
+			},
+			{
+				"name": "Baker St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4126.02, 2632.84], [-4142.66, 2529.2]]
+			},
+			{
+				"name": "Baker St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4142.66, 2529.2], [-4159.1, 2426.82]]
+			},
+			{
+				"name": "Baker St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4159.1, 2426.82], [-4175.71, 2323.35]]
+			},
+			{
+				"name": "Buena Vista Ave East",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-4109.41, 2736.25],
+					[-4101.04, 2749.81],
+					[-4049.07, 2770.04],
+					[-4030.42, 2785.27],
+					[-4012.23, 2827.54]
+				]
+			},
+			{
+				"name": "Central Ave",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4399.3, 2782.99], [-4415.78, 2679.57]]
+			},
+			{
+				"name": "Central Ave",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4415.78, 2679.57], [-4432.35, 2575.55]]
+			},
+			{
+				"name": "Central Ave",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4449.25, 2473.8], [-4465.85, 2369.75]]
+			},
+			{
+				"name": "Clayton St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4916.16, 2335.3], [-4899.29, 2439.08]]
+			},
+			{
+				"name": "Clayton St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4899.29, 2439.08], [-4883.2, 2544.07]]
+			},
+			{
+				"name": "Clayton St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4866.89, 2645.09], [-4850.15, 2749.19]]
+			},
+			{
+				"name": "Clayton St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4850.15, 2749.19], [-4833.49, 2852.75]]
+			},
+			{
+				"name": "Cole St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-5061.12, 2358.73], [-5044.43, 2462.3]]
+			},
+			{
+				"name": "Cole St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-5044.43, 2462.3], [-5027.96, 2567.52]]
+			},
+			{
+				"name": "Cole St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-5011.53, 2668.25], [-4994.56, 2772.67]]
+			},
+			{
+				"name": "Fell St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4014.21, 2403.31], [-4159.1, 2426.82]]
+			},
+			{
+				"name": "Fell St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4159.1, 2426.82], [-4303.81, 2450.25]]
+			},
+			{
+				"name": "Fell St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4303.81, 2450.25], [-4449.25, 2473.8]]
+			},
+			{
+				"name": "Fell St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4449.25, 2473.8], [-4597.76, 2497.84]]
+			},
+			{
+				"name": "Fell St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4597.76, 2497.84], [-4738.23, 2520.59]]
+			},
+			{
+				"name": "Fell St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4738.23, 2520.59], [-4883.2, 2544.07]]
+			},
+			{
+				"name": "Fell St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4883.2, 2544.07], [-5027.96, 2567.52]]
+			},
+			{
+				"name": "Fell St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [
+					[-5027.96, 2567.52],
+					[-5156.15, 2588.28],
+					[-5173.35, 2587.33]
+				]
+			},
+			{
+				"name": "Fell St",
+				"half": 5.7,
+				"walk": 3,
+				"points": [
+					[-5173.35, 2587.33],
+					[-5307.4, 2608.7],
+					[-5318.3, 2616.05]
+				]
+			},
+			{
+				"name": "Grove St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-5061.12, 2358.73], [-5206.41, 2381.82]]
+			},
+			{
+				"name": "Haight St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-3964.21, 2713.05], [-4109.41, 2736.25]]
+			},
+			{
+				"name": "Haight St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4109.41, 2736.25], [-4253.86, 2759.54]]
+			},
+			{
+				"name": "Haight St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4253.86, 2759.54], [-4369.59, 2778.2]]
+			},
+			{
+				"name": "Hayes St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4465.85, 2369.75], [-4614.44, 2393.51]]
+			},
+			{
+				"name": "Hayes St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4614.44, 2393.51], [-4755.03, 2416]]
+			},
+			{
+				"name": "Hayes St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4755.03, 2416], [-4899.29, 2439.08]]
+			},
+			{
+				"name": "Hayes St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4899.29, 2439.08], [-5044.43, 2462.3]]
+			},
+			{
+				"name": "Hayes St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-5044.43, 2462.3], [-5189.76, 2485.55]]
+			},
+			{
+				"name": "Hayes St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-5189.76, 2485.55], [-5336.08, 2508.97]]
+			},
+			{
+				"name": "John F Kennedy Dr",
+				"half": 7.35,
+				"walk": 4,
+				"points": [
+					[-5424.56, 2727.13],
+					[-5389.05, 2718.27],
+					[-5315.69, 2682],
+					[-5309.17, 2671.77]
+				]
+			},
+			{
+				"name": "John F Kennedy Dr",
+				"half": 7.35,
+				"walk": 4,
+				"points": [
+					[-5309.17, 2671.77],
+					[-5321.3, 2667.94],
+					[-5395.59, 2704.7]
+				]
+			},
+			{
+				"name": "Lyon St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4253.86, 2759.54], [-4270.61, 2655.94]]
+			},
+			{
+				"name": "Lyon St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4270.61, 2655.94], [-4287.35, 2552.35]]
+			},
+			{
+				"name": "Lyon St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4303.81, 2450.25], [-4320.55, 2346.51]]
+			},
+			{
+				"name": "Masonic Ave",
+				"half": 5.7,
+				"walk": 3,
+				"points": [[-4631.35, 2289.65], [-4614.44, 2393.51]]
+			},
+			{
+				"name": "Masonic Ave",
+				"half": 5.7,
+				"walk": 3,
+				"points": [[-4614.44, 2393.51], [-4597.76, 2497.84]]
+			},
+			{
+				"name": "Masonic Ave",
+				"half": 5.7,
+				"walk": 3,
+				"points": [[-4597.76, 2497.84], [-4581.41, 2599.4]]
+			},
+			{
+				"name": "Masonic Ave",
+				"half": 5.7,
+				"walk": 3,
+				"points": [[-4581.41, 2599.4], [-4565.43, 2703.56]]
+			},
+			{
+				"name": "Masonic Ave",
+				"half": 5.7,
+				"walk": 3,
+				"points": [[-4565.43, 2703.56], [-4548.67, 2806.98]]
+			},
+			{
+				"name": "Oak St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4142.66, 2529.2], [-3997.64, 2505.99]]
+			},
+			{
+				"name": "Oak St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4287.35, 2552.35], [-4142.66, 2529.2]]
+			},
+			{
+				"name": "Oak St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4432.35, 2575.55], [-4287.35, 2552.35]]
+			},
+			{
+				"name": "Oak St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4581.41, 2599.4], [-4432.35, 2575.55]]
+			},
+			{
+				"name": "Oak St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4721.96, 2621.9], [-4581.41, 2599.4]]
+			},
+			{
+				"name": "Oak St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4866.89, 2645.09], [-4721.96, 2621.9]]
+			},
+			{
+				"name": "Oak St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-5011.53, 2668.25], [-4866.89, 2645.09]]
+			},
+			{
+				"name": "Oak St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [
+					[-5156.11, 2693.81],
+					[-5123.43, 2686.16],
+					[-5011.53, 2668.25]
+				]
+			},
+			{
+				"name": "Oak St",
+				"half": 5.7,
+				"walk": 3,
+				"points": [
+					[-5302.38, 2713.34],
+					[-5291.77, 2716.88],
+					[-5156.11, 2693.81]
+				]
+			}
+		],
+		roadSource: "public/tiles/sf/roads.json (the game road graph): centre lines, half widths, sidewalk widths of src/render/roads.ts"
+	};
+	//#endregion
+	//#region waterfront/panhandle/site.mjs
+	var DATA = data_default;
+	var PATH_WIDTH = {
+		cycleway: 3.6,
+		pedestrian: 3.2,
+		footway: 2.1
+	};
+	/** Clearances, metres. */
+	var TRUNK_FROM_PATH = 2.6;
+	var TRUNK_FROM_CURB = 2.2;
+	var TRUNK_SPACING = 6.2;
+	var hash$2 = (a, b, c = 0) => {
+		let h = Math.imul((a | 0) ^ 2654435769, 2246822507) ^ Math.imul((b | 0) + 1663821211, 3266489909) ^ Math.imul((c | 0) + 668265263, 374761393);
+		h ^= h >>> 15;
+		h = Math.imul(h, 739982445);
+		h ^= h >>> 12;
+		h = Math.imul(h, 695872825);
+		h ^= h >>> 15;
+		return (h >>> 0) / 4294967296;
+	};
+	function insidePolygon(x, z, poly) {
+		let c = false;
+		for (let i = 0, k = poly.length - 1; i < poly.length; k = i++) {
+			const [xi, zi] = poly[i], [xk, zk] = poly[k];
+			if (zi > z !== zk > z && x < (xk - xi) * (z - zi) / (zk - zi) + xi) c = !c;
+		}
+		return c;
+	}
+	function segmentDistance(x, z, ax, az, bx, bz) {
+		const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+		const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)) : 0;
+		return Math.hypot(x - ax - dx * t, z - az - dz * t);
+	}
+	function polylineDistance(x, z, points) {
+		let best = Infinity;
+		for (let i = 1; i < points.length; i++) best = Math.min(best, segmentDistance(x, z, points[i - 1][0], points[i - 1][1], points[i][0], points[i][1]));
+		return best;
+	}
+	var ringDistance$1 = (x, z, ring) => insidePolygon(x, z, ring) ? 0 : polylineDistance(x, z, [...ring, ring[0]]);
+	var AXIS$1 = (() => {
+		const dx = -1014, dz = 160, l = Math.hypot(dx, dz);
+		return {
+			ox: -4159,
+			oz: 2427,
+			ux: dx / l,
+			uz: dz / l,
+			nx: -160 / l,
+			nz: dx / l
+		};
+	})();
+	/** Strip coordinates: u along the park from Baker westward, v across from the Fell centre line southward. */
+	function stripUV(x, z) {
+		const dx = x - AXIS$1.ox, dz = z - AXIS$1.oz;
+		return [dx * AXIS$1.ux + dz * AXIS$1.uz, -(dx * AXIS$1.nx + dz * AXIS$1.nz)];
+	}
+	function stripXZ(u, v) {
+		return [AXIS$1.ox + AXIS$1.ux * u - AXIS$1.nx * v, AXIS$1.oz + AXIS$1.uz * u - AXIS$1.nz * v];
+	}
+	/** Distance from (x, z) beyond the paved edge (back of sidewalk) of the nearest road; negative on pavement. */
+	function curbClearance$1(x, z) {
+		let best = Infinity;
+		for (const r of data_default.roads) best = Math.min(best, polylineDistance(x, z, r.points) - r.half - r.walk);
+		return best;
+	}
+	function pathClearance(x, z) {
+		let best = Infinity;
+		for (const p of data_default.paths) best = Math.min(best, polylineDistance(x, z, p.points) - PATH_WIDTH[p.kind] / 2);
+		return best;
+	}
+	/** True on the park's ground: inside the park outline and off every road and its sidewalks. */
+	function inPark(x, z, margin = 0) {
+		return insidePolygon(x, z, data_default.outline) && curbClearance$1(x, z) >= margin;
+	}
+	var MONUMENT = (() => {
+		const m = data_default.points.find((p) => p.kind === "memorial");
+		return {
+			x: m.at[0],
+			z: m.at[1],
+			plaza: 8.5
+		};
+	})();
+	var TOILETS = (() => {
+		const t = data_default.points.find((p) => p.kind === "toilets");
+		return {
+			x: t.at[0],
+			z: t.at[1]
+		};
+	})();
+	data_default.points.filter((p) => p.kind === "drinking_water").map((p) => ({
+		x: p.at[0],
+		z: p.at[1]
+	}));
+	/** Courts as oriented rectangles: centre, long-axis bearing, length and width. */
+	var COURTS = data_default.pitches.map((p) => {
+		const r = p.ring.slice(0, 4), a = r[0], b = r[1], c = r[2];
+		const ab = Math.hypot(b[0] - a[0], b[1] - a[1]), bc = Math.hypot(c[0] - b[0], c[1] - b[1]);
+		const [p0, p1, w] = ab >= bc ? [
+			a,
+			b,
+			bc
+		] : [
+			b,
+			c,
+			ab
+		];
+		const cx = r.reduce((s, q) => s + q[0], 0) / 4, cz = r.reduce((s, q) => s + q[1], 0) / 4;
+		const length = Math.max(ab, bc);
+		return {
+			id: p.id,
+			x: cx,
+			z: cz,
+			heading: Math.atan2(p1[0] - p0[0], -(p1[1] - p0[1])),
+			length,
+			width: w,
+			full: length > 20,
+			ring: r
+		};
+	});
+	var PLAYGROUND$1 = (() => {
+		const ring = data_default.playgrounds[0].ring;
+		return {
+			x: ring.reduce((s, q) => s + q[0], 0) / ring.length,
+			z: ring.reduce((s, q) => s + q[1], 0) / ring.length,
+			ring
+		};
+	})();
+	/** Things trees and furniture keep clear of: courts, playground, toilets, the monument plaza. */
+	function clearOfFeatures(x, z, extra = 0) {
+		if (Math.hypot(x - MONUMENT.x, z - MONUMENT.z) < MONUMENT.plaza + extra) return false;
+		if (Math.hypot(x - TOILETS.x, z - TOILETS.z) < 6 + extra) return false;
+		for (const c of COURTS) if (ringDistance$1(x, z, c.ring) < 3 + extra) return false;
+		if (ringDistance$1(x, z, PLAYGROUND$1.ring) < 3 + extra) return false;
+		return true;
+	}
+	/**
+	* Trees: a stratified jittered grid in strip coordinates, thinned by a density that is high in
+	* two bands along Fell and Oak and patchy in the middle, then kept clear of paths, curbs and
+	* features, at least TRUNK_SPACING apart. Each tree: [x, z, species index, height, crown scale, seed].
+	*/
+	function plantTrees$1() {
+		const cell = 4.2, trees = [], grid = /* @__PURE__ */ new Map();
+		const key = (x, z) => Math.floor(x / TRUNK_SPACING) + "," + Math.floor(z / TRUNK_SPACING);
+		const crowded = (x, z) => {
+			const ix = Math.floor(x / TRUNK_SPACING), iz = Math.floor(z / TRUNK_SPACING);
+			for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) for (const t of grid.get(ix + i + "," + (iz + k)) ?? []) if (Math.hypot(t[0] - x, t[1] - z) < TRUNK_SPACING * (.85 + .3 * hash$2(t[5], 7))) return true;
+			return false;
+		};
+		for (let u = -40; u < 1260; u += cell) for (let v = -10; v < 300; v += cell) {
+			const iu = Math.round(u / cell), iv = Math.round(v / cell);
+			const [x, z] = stripXZ(u + (hash$2(iu, iv, 1) - .5) * cell, v + (hash$2(iu, iv, 2) - .5) * cell);
+			if (!insidePolygon(x, z, data_default.outline)) continue;
+			if (curbClearance$1(x, z) < TRUNK_FROM_CURB) continue;
+			const [, vv] = stripUV(x, z);
+			const north = curbFromSide(x, z, "Fell St"), south = curbFromSide(x, z, "Oak St");
+			const band = Math.min(north, south) < 23 ? 1 : 0;
+			const patch = .5 + .5 * Math.sin(u * .021 + 1.3) * Math.cos(u * .047 + vv * .09) + .25 * Math.sin(u * .11);
+			const keep = band ? .92 : patch > .62 ? .55 : .04;
+			if (hash$2(iu, iv, 3) > keep) continue;
+			if (pathClearance(x, z) < TRUNK_FROM_PATH || !clearOfFeatures(x, z, 2)) continue;
+			if (crowded(x, z)) continue;
+			const r = hash$2(iu, iv, 4);
+			const sp = band ? r < .4 ? 0 : r < .6 ? 1 : r < .7 ? 2 : 3 : r < .2 ? 0 : r < .32 ? 1 : r < .4 ? 2 : 3;
+			const h = [
+				[29, 42],
+				[16, 24],
+				[19, 27],
+				[13, 21]
+			][sp];
+			const height = h[0] + (h[1] - h[0]) * hash$2(iu, iv, 5);
+			const t = [
+				Math.round(x * 10) / 10,
+				Math.round(z * 10) / 10,
+				sp,
+				Math.round(height * 10) / 10,
+				Math.round((.85 + .3 * hash$2(iu, iv, 6)) * 100) / 100,
+				iu * 7919 + iv * 104729 >>> 0
+			];
+			trees.push(t);
+			const k = key(x, z);
+			if (!grid.has(k)) grid.set(k, []);
+			grid.get(k).push(t);
+		}
+		return trees;
+	}
+	function curbFromSide(x, z, name) {
+		let best = Infinity;
+		for (const r of data_default.roads) if (r.name === name) best = Math.min(best, polylineDistance(x, z, r.points) - r.half - r.walk);
+		return best;
+	}
+	var layout_default = {
+		note: "Music Concourse frame. u runs along the axis toward the north-east (from the bandshell to the far fountain), v across toward the south-east (the Academy). Read from the park's NAIP crop (park3.webp) and the museum footprints.",
+		AXIS_DEG: 47.8,
+		CENTRE: [-6499, 2757.1],
+		BOWL: {
+			"half_width": 52,
+			"u0": -122,
+			"u1": 126,
+			"bench_u": [-121, -60],
+			"bench_v": 36
+		},
+		CROSS_U: [
+			-24,
+			24,
+			-77,
+			77
+		],
+		FOUNTAINS: [
+			[
+				-48.7,
+				"small",
+				11,
+				5.4
+			],
+			[
+				47.4,
+				"small",
+				11,
+				5.4
+			],
+			[
+				100.5,
+				"large",
+				15,
+				8.2
+			]
+		],
+		TREE_STEP: 6.4
+	};
+	//#endregion
+	//#region waterfront/ggp-concourse/layout.mjs
+	var rad = layout_default.AXIS_DEG * Math.PI / 180;
+	var AXIS = Object.freeze([Math.sin(rad), -Math.cos(rad)]);
+	var ACROSS = Object.freeze([Math.cos(rad), Math.sin(rad)]);
+	var { CENTRE, BOWL, CROSS_U, FOUNTAINS, TREE_STEP } = layout_default;
+	/** The heading (radians, the renderer's rotation.y) that turns a model's -z toward +u. */
+	var AXIS_ROTATION = -rad;
+	function toWorld(u, v) {
+		return [CENTRE[0] + u * AXIS[0] + v * ACROSS[0], CENTRE[1] + u * AXIS[1] + v * ACROSS[1]];
+	}
+	function toConcourse(x, z) {
+		const dx = x - CENTRE[0], dz = z - CENTRE[1];
+		return [dx * AXIS[0] + dz * AXIS[1], dx * ACROSS[0] + dz * ACROSS[1]];
+	}
+	function hash$1(i) {
+		let s = i * 2654435761 >>> 0;
+		s = Math.imul(s ^ s >>> 15, 2246822519) >>> 0;
+		return ((s ^ s >>> 13) >>> 0) / 4294967296;
+	}
+	/** Is (u, v) on a walk, a plaza or the central lawn circle (no tree there)? */
+	function onWalk(u, v, margin = 0) {
+		if (Math.abs(v) < 4.2 + margin) return true;
+		if (CROSS_U.some((c) => Math.abs(u - c) < 2.4 + margin)) return true;
+		if (Math.hypot(u, v) < 15 + margin) return true;
+		for (const [fu, , plaza] of FOUNTAINS) if (Math.hypot(u - fu, v) < plaza + margin) return true;
+		if (Math.abs(Math.abs(v) - (BOWL.half_width - 3)) < 2.2 + margin) return true;
+		return false;
+	}
+	/**
+	* The pollarded plane trees: a 6.4 m grid over the gravel half (south-west of the centre) and the
+	* bench rows, and single rows along the walks round the north-east lawn panels.
+	* Returns [x, z, yaw, scale, u, v].
+	*/
+	function concourseTrees() {
+		const out = [];
+		let i = 0;
+		for (let u = BOWL.u0 + 4; u < BOWL.u1 - 3; u += TREE_STEP) for (let k = 0; k < 7; k++) for (const side of [-1, 1]) {
+			const v = side * (7.4 + k * TREE_STEP);
+			if (Math.abs(v) > BOWL.half_width - 7) continue;
+			i++;
+			if (onWalk(u, v, 1.4)) continue;
+			if (u > 0) {
+				const nearAxis = k === 0, nearRim = Math.abs(v) > BOWL.half_width - 14;
+				const nearCross = CROSS_U.some((c) => Math.abs(u - c) < TREE_STEP);
+				if (!nearAxis && !nearRim && !nearCross) continue;
+			}
+			const [x, z] = toWorld(u, v);
+			out.push([
+				x,
+				z,
+				hash$1(i) * Math.PI * 2,
+				.88 + .24 * hash$1(i + 999),
+				u,
+				v
+			]);
+		}
+		return out;
+	}
+	/** Rows of park benches facing the bandshell (yaw turns the bench's -z front toward -u). [x, z, yaw] */
+	function benchRows() {
+		const out = [];
+		const [u0, u1] = BOWL.bench_u;
+		for (let u = u0 + 2; u < u1; u += 2.5) for (let v = -BOWL.bench_v + 1.4; v < BOWL.bench_v - 1.2; v += 2.75) {
+			if (Math.abs(v) < 5.6 || Math.abs(Math.abs(v) - 18) < 1.6) continue;
+			if (CROSS_U.some((c) => Math.abs(u - c) < 3.4)) continue;
+			const [x, z] = toWorld(u, v);
+			out.push([
+				x,
+				z,
+				AXIS_ROTATION + Math.PI
+			]);
+		}
+		for (let u = -54; u < BOWL.u1 - 6; u += 9) {
+			if (CROSS_U.some((c) => Math.abs(u - c) < 4) || Math.abs(u) < 17) continue;
+			if (FOUNTAINS.some(([fu, , p]) => Math.abs(u - fu) < p + 2)) continue;
+			for (const side of [-1, 1]) {
+				const [x, z] = toWorld(u, side * 5.4);
+				out.push([
+					x,
+					z,
+					AXIS_ROTATION + (side < 0 ? -Math.PI / 2 : Math.PI / 2)
+				]);
+			}
+		}
+		return out;
+	}
+	/** Lamp posts: both sides of the axis walk, the central ring and each fountain plaza. [x, z] */
+	function lamps() {
+		const out = [];
+		for (let u = BOWL.u0 + 6; u < BOWL.u1 - 4; u += 16) {
+			if (Math.hypot(u, 0) < 16 || FOUNTAINS.some(([fu, , p]) => Math.abs(u - fu) < p + 1)) continue;
+			for (const side of [-1, 1]) out.push(toWorld(u, side * 4.9));
+		}
+		for (let k = 0; k < 6; k++) {
+			const a = k * Math.PI / 3 + Math.PI / 6;
+			out.push(toWorld(15.6 * Math.cos(a), 15.6 * Math.sin(a)));
+		}
+		for (const [fu, , p] of FOUNTAINS) for (const s of [-1, 1]) out.push(toWorld(fu, s * (p - .8)));
+		return out;
+	}
+	var park_survey_default = {
+		source: "Crowns and ground classes from a USDA NAIP aerial crop (public domain, USGS NAIP image service) and the DataSF RPD lawn polygons (PDDL 1.0); see SOURCES.md.",
+		grid: {
+			"x0": -3761,
+			"z0": 2008,
+			"cell": .5,
+			"nx": 610,
+			"nz": 470,
+			"classes": [
+				"outside",
+				"turf",
+				"path",
+				"crown",
+				"bare",
+				"grove floor"
+			],
+			"png": "park-classes.png (value = class x 32)",
+			"paths": "park-paths.png (signed distance to the paving edge: 128 + 20 x metres, negative on the paving)"
+		},
+		crowns: [
+			[
+				-3562.3,
+				2064.3,
+				8.5
+			],
+			[
+				-3573.8,
+				2053.8,
+				8.5
+			],
+			[
+				-3582.8,
+				2091.3,
+				8.5
+			],
+			[
+				-3636.8,
+				2147.3,
+				8
+			],
+			[
+				-3668.3,
+				2046.3,
+				7.9
+			],
+			[
+				-3681.8,
+				2054.3,
+				7.7
+			],
+			[
+				-3541.8,
+				2069.8,
+				7.7
+			],
+			[
+				-3645.8,
+				2120.3,
+				7.6
+			],
+			[
+				-3548.3,
+				2124.3,
+				7.6
+			],
+			[
+				-3701.3,
+				2062.8,
+				7.6
+			],
+			[
+				-3554.8,
+				2114.3,
+				7.1
+			],
+			[
+				-3585.3,
+				2135.3,
+				7
+			],
+			[
+				-3512.3,
+				2028.8,
+				7
+			],
+			[
+				-3615.8,
+				2165.3,
+				7
+			],
+			[
+				-3607.3,
+				2190.3,
+				7
+			],
+			[
+				-3563.3,
+				2162.8,
+				6.9
+			],
+			[
+				-3714.3,
+				2063.8,
+				6.8
+			],
+			[
+				-3570.8,
+				2146.8,
+				6.3
+			],
+			[
+				-3540.8,
+				2136.3,
+				5.9
+			],
+			[
+				-3551.3,
+				2068.3,
+				5.7
+			],
+			[
+				-3619.3,
+				2179.8,
+				5.7
+			],
+			[
+				-3545.8,
+				2084.8,
+				5.7
+			],
+			[
+				-3529.8,
+				2174.3,
+				5.5
+			],
+			[
+				-3553.3,
+				2057.8,
+				5.3
+			],
+			[
+				-3555.8,
+				2077.8,
+				5.2
+			],
+			[
+				-3599.3,
+				2090.3,
+				5
+			],
+			[
+				-3722.8,
+				2095.8,
+				5
+			],
+			[
+				-3560.3,
+				2180.8,
+				4.9
+			],
+			[
+				-3608.3,
+				2069.3,
+				4.9
+			],
+			[
+				-3707.3,
+				2092.3,
+				4.9
+			],
+			[
+				-3593.8,
+				2112.3,
+				4.9
+			],
+			[
+				-3725.3,
+				2082.8,
+				4.7
+			],
+			[
+				-3579.8,
+				2080.8,
+				4.5
+			],
+			[
+				-3570.8,
+				2175.3,
+				4.5
+			],
+			[
+				-3524.8,
+				2137.8,
+				4.5
+			],
+			[
+				-3637.8,
+				2176.8,
+				4.5
+			],
+			[
+				-3661.8,
+				2214.8,
+				4.4
+			],
+			[
+				-3535.8,
+				2129.3,
+				4.2
+			],
+			[
+				-3738.8,
+				2054.3,
+				4
+			],
+			[
+				-3569.8,
+				2108.8,
+				4
+			],
+			[
+				-3572.3,
+				2154.8,
+				4
+			],
+			[
+				-3538.3,
+				2186.3,
+				4
+			],
+			[
+				-3641.3,
+				2135.3,
+				4
+			],
+			[
+				-3679.8,
+				2225.8,
+				4
+			],
+			[
+				-3587.8,
+				2039.8,
+				3.9
+			],
+			[
+				-3617.8,
+				2062.3,
+				3.9
+			],
+			[
+				-3625.3,
+				2174.8,
+				3.9
+			],
+			[
+				-3710.8,
+				2077.8,
+				3.8
+			],
+			[
+				-3598.3,
+				2116.8,
+				3.8
+			],
+			[
+				-3648.3,
+				2174.3,
+				3.8
+			],
+			[
+				-3537.3,
+				2179.8,
+				3.8
+			],
+			[
+				-3731.8,
+				2052.3,
+				3.6
+			],
+			[
+				-3564.8,
+				2152.3,
+				3.6
+			],
+			[
+				-3582.8,
+				2154.3,
+				3.6
+			],
+			[
+				-3635.8,
+				2182.8,
+				3.6
+			],
+			[
+				-3548.3,
+				2137.8,
+				3.5
+			],
+			[
+				-3580.3,
+				2142.8,
+				3.5
+			],
+			[
+				-3597.3,
+				2127.8,
+				3.5
+			],
+			[
+				-3517.3,
+				2151.8,
+				3.5
+			],
+			[
+				-3670.8,
+				2211.8,
+				3.5
+			],
+			[
+				-3720.3,
+				2221.3,
+				3.5
+			],
+			[
+				-3656.3,
+				2226.3,
+				3.5
+			],
+			[
+				-3607.3,
+				2057.8,
+				3.4
+			],
+			[
+				-3496.3,
+				2077.8,
+				3.4
+			],
+			[
+				-3584.3,
+				2186.8,
+				3.4
+			],
+			[
+				-3500.8,
+				2021.3,
+				3.3
+			],
+			[
+				-3547.8,
+				2053.8,
+				3.3
+			],
+			[
+				-3726.3,
+				2059.8,
+				3.3
+			],
+			[
+				-3713.8,
+				2089.8,
+				3.3
+			],
+			[
+				-3642.3,
+				2129.3,
+				3.3
+			],
+			[
+				-3561.3,
+				2131.8,
+				3.3
+			],
+			[
+				-3626.8,
+				2169.8,
+				3.3
+			],
+			[
+				-3666.3,
+				2056.3,
+				3.2
+			],
+			[
+				-3574.8,
+				2101.8,
+				3.2
+			],
+			[
+				-3612.8,
+				2182.8,
+				3.2
+			],
+			[
+				-3574.3,
+				2111.3,
+				3.1
+			],
+			[
+				-3571.3,
+				2166.3,
+				3.1
+			],
+			[
+				-3695.3,
+				2070.3,
+				3
+			],
+			[
+				-3580.3,
+				2074.8,
+				3
+			],
+			[
+				-3507.8,
+				2107.3,
+				3
+			],
+			[
+				-3607.8,
+				2114.8,
+				3
+			],
+			[
+				-3645.8,
+				2159.3,
+				3
+			],
+			[
+				-3631.3,
+				2169.8,
+				3
+			],
+			[
+				-3652.8,
+				2176.3,
+				3
+			],
+			[
+				-3686.3,
+				2199.3,
+				3
+			],
+			[
+				-3613.8,
+				2204.3,
+				3
+			],
+			[
+				-3623.3,
+				2204.8,
+				3
+			],
+			[
+				-3608.8,
+				2210.3,
+				3
+			],
+			[
+				-3676.3,
+				2215.8,
+				3
+			],
+			[
+				-3555.3,
+				2154.3,
+				2.9
+			],
+			[
+				-3577.8,
+				2180.3,
+				2.9
+			],
+			[
+				-3719.3,
+				2194.3,
+				2.9
+			],
+			[
+				-3537.8,
+				2046.3,
+				2.8
+			],
+			[
+				-3613.8,
+				2066.3,
+				2.8
+			],
+			[
+				-3713.8,
+				2072.8,
+				2.8
+			],
+			[
+				-3512.3,
+				2074.8,
+				2.8
+			],
+			[
+				-3654.3,
+				2099.8,
+				2.8
+			],
+			[
+				-3588.3,
+				2109.3,
+				2.8
+			],
+			[
+				-3565.8,
+				2131.8,
+				2.8
+			],
+			[
+				-3708.8,
+				2165.3,
+				2.8
+			],
+			[
+				-3700.8,
+				2189.8,
+				2.8
+			],
+			[
+				-3587.8,
+				2044.8,
+				2.7
+			],
+			[
+				-3583.8,
+				2049.8,
+				2.7
+			],
+			[
+				-3721.3,
+				2070.8,
+				2.7
+			],
+			[
+				-3655.3,
+				2081.8,
+				2.7
+			],
+			[
+				-3556.8,
+				2128.8,
+				2.7
+			],
+			[
+				-3553.3,
+				2133.8,
+				2.7
+			],
+			[
+				-3568.3,
+				2184.3,
+				2.7
+			],
+			[
+				-3532.8,
+				2185.8,
+				2.7
+			],
+			[
+				-3560.3,
+				2195.8,
+				2.7
+			],
+			[
+				-3573.3,
+				2210.8,
+				2.7
+			],
+			[
+				-3552.3,
+				2031.8,
+				2.6
+			],
+			[
+				-3516.3,
+				2036.8,
+				2.6
+			],
+			[
+				-3709.8,
+				2056.3,
+				2.6
+			],
+			[
+				-3668.3,
+				2059.8,
+				2.6
+			],
+			[
+				-3540.3,
+				2079.3,
+				2.6
+			],
+			[
+				-3717.8,
+				2080.3,
+				2.6
+			],
+			[
+				-3605.3,
+				2084.8,
+				2.6
+			],
+			[
+				-3496.3,
+				2085.8,
+				2.6
+			],
+			[
+				-3563.8,
+				2122.3,
+				2.6
+			],
+			[
+				-3568.8,
+				2137.3,
+				2.6
+			],
+			[
+				-3518.8,
+				2137.3,
+				2.6
+			],
+			[
+				-3518.8,
+				2161.8,
+				2.6
+			],
+			[
+				-3610.3,
+				2175.3,
+				2.6
+			],
+			[
+				-3557.3,
+				2175.3,
+				2.6
+			],
+			[
+				-3610.3,
+				2178.8,
+				2.6
+			],
+			[
+				-3529.8,
+				2181.3,
+				2.6
+			],
+			[
+				-3616.3,
+				2189.3,
+				2.6
+			],
+			[
+				-3611.8,
+				2074.8,
+				2.5
+			],
+			[
+				-3618.8,
+				2079.8,
+				2.5
+			],
+			[
+				-3717.8,
+				2091.8,
+				2.5
+			],
+			[
+				-3741.3,
+				2114.3,
+				2.5
+			],
+			[
+				-3611.8,
+				2120.3,
+				2.5
+			],
+			[
+				-3576.3,
+				2135.8,
+				2.5
+			],
+			[
+				-3520.3,
+				2141.3,
+				2.5
+			],
+			[
+				-3512.8,
+				2145.3,
+				2.5
+			],
+			[
+				-3609.8,
+				2158.8,
+				2.5
+			],
+			[
+				-3579.8,
+				2165.3,
+				2.5
+			],
+			[
+				-3475.8,
+				2199.3,
+				2.5
+			],
+			[
+				-3522.3,
+				2032.8,
+				2.4
+			],
+			[
+				-3552.3,
+				2044.3,
+				2.4
+			],
+			[
+				-3691.8,
+				2060.3,
+				2.4
+			],
+			[
+				-3581.8,
+				2060.8,
+				2.4
+			],
+			[
+				-3717.3,
+				2071.8,
+				2.4
+			],
+			[
+				-3509.3,
+				2077.3,
+				2.4
+			],
+			[
+				-3607.8,
+				2102.3,
+				2.4
+			],
+			[
+				-3596.8,
+				2102.8,
+				2.4
+			],
+			[
+				-3555.3,
+				2105.3,
+				2.4
+			],
+			[
+				-3578.3,
+				2109.8,
+				2.4
+			],
+			[
+				-3570.8,
+				2124.3,
+				2.4
+			],
+			[
+				-3532.8,
+				2133.8,
+				2.4
+			],
+			[
+				-3556.3,
+				2150.3,
+				2.4
+			],
+			[
+				-3519.8,
+				2155.8,
+				2.4
+			],
+			[
+				-3702.3,
+				2173.8,
+				2.4
+			],
+			[
+				-3600.8,
+				2181.3,
+				2.4
+			],
+			[
+				-3573.3,
+				2197.8,
+				2.4
+			],
+			[
+				-3692.8,
+				2205.3,
+				2.4
+			],
+			[
+				-3571.8,
+				2072.8,
+				2.2
+			],
+			[
+				-3621.3,
+				2075.3,
+				2.2
+			],
+			[
+				-3496.8,
+				2082.3,
+				2.2
+			],
+			[
+				-3746.3,
+				2084.3,
+				2.2
+			],
+			[
+				-3563.3,
+				2103.3,
+				2.2
+			],
+			[
+				-3605.3,
+				2118.3,
+				2.2
+			],
+			[
+				-3530.8,
+				2136.3,
+				2.2
+			],
+			[
+				-3511.3,
+				2138.8,
+				2.2
+			],
+			[
+				-3629.8,
+				2139.8,
+				2.2
+			],
+			[
+				-3646.3,
+				2169.3,
+				2.2
+			],
+			[
+				-3614.3,
+				2174.3,
+				2.2
+			],
+			[
+				-3660.3,
+				2220.3,
+				2.2
+			],
+			[
+				-3504.3,
+				2023.8,
+				2.1
+			],
+			[
+				-3523.3,
+				2028.3,
+				2.1
+			],
+			[
+				-3570.3,
+				2038.3,
+				2.1
+			],
+			[
+				-3495.8,
+				2040.8,
+				2.1
+			],
+			[
+				-3678.3,
+				2044.8,
+				2.1
+			],
+			[
+				-3498.8,
+				2053.8,
+				2.1
+			],
+			[
+				-3728.8,
+				2055.8,
+				2.1
+			],
+			[
+				-3497.8,
+				2057.8,
+				2.1
+			],
+			[
+				-3574.3,
+				2064.8,
+				2.1
+			],
+			[
+				-3574.8,
+				2070.8,
+				2.1
+			],
+			[
+				-3697.8,
+				2084.3,
+				2.1
+			],
+			[
+				-3733.3,
+				2103.3,
+				2.1
+			],
+			[
+				-3480.8,
+				2115.3,
+				2.1
+			],
+			[
+				-3602.3,
+				2126.3,
+				2.1
+			],
+			[
+				-3652.3,
+				2127.3,
+				2.1
+			],
+			[
+				-3508.8,
+				2136.8,
+				2.1
+			],
+			[
+				-3594.8,
+				2140.3,
+				2.1
+			],
+			[
+				-3578.8,
+				2168.3,
+				2.1
+			],
+			[
+				-3575.3,
+				2184.3,
+				2.1
+			],
+			[
+				-3591.8,
+				2191.3,
+				2.1
+			],
+			[
+				-3692.8,
+				2218.8,
+				2.1
+			],
+			[
+				-3489.8,
+				2029.3,
+				2
+			],
+			[
+				-3673.8,
+				2059.8,
+				2
+			],
+			[
+				-3541.8,
+				2059.8,
+				2
+			],
+			[
+				-3737.3,
+				2071.3,
+				2
+			],
+			[
+				-3563.3,
+				2075.3,
+				2
+			],
+			[
+				-3565.8,
+				2078.8,
+				2
+			],
+			[
+				-3617.8,
+				2082.8,
+				2
+			],
+			[
+				-3552.8,
+				2083.8,
+				2
+			],
+			[
+				-3557.8,
+				2090.3,
+				2
+			],
+			[
+				-3741.8,
+				2098.3,
+				2
+			],
+			[
+				-3557.3,
+				2098.3,
+				2
+			],
+			[
+				-3725.8,
+				2101.3,
+				2
+			],
+			[
+				-3655.8,
+				2117.3,
+				2
+			],
+			[
+				-3536.8,
+				2118.8,
+				2
+			],
+			[
+				-3731.3,
+				2120.8,
+				2
+			],
+			[
+				-3537.3,
+				2121.3,
+				2
+			],
+			[
+				-3537.3,
+				2123.8,
+				2
+			],
+			[
+				-3638.8,
+				2126.8,
+				2
+			],
+			[
+				-3607.8,
+				2126.8,
+				2
+			],
+			[
+				-3566.3,
+				2139.8,
+				2
+			],
+			[
+				-3517.3,
+				2142.8,
+				2
+			],
+			[
+				-3552.3,
+				2147.8,
+				2
+			],
+			[
+				-3513.3,
+				2149.3,
+				2
+			],
+			[
+				-3587.3,
+				2150.8,
+				2
+			],
+			[
+				-3651.3,
+				2151.8,
+				2
+			],
+			[
+				-3532.3,
+				2158.3,
+				2
+			],
+			[
+				-3586.3,
+				2158.8,
+				2
+			],
+			[
+				-3524.3,
+				2163.3,
+				2
+			],
+			[
+				-3582.8,
+				2164.3,
+				2
+			],
+			[
+				-3705.8,
+				2171.3,
+				2
+			],
+			[
+				-3607.3,
+				2173.8,
+				2
+			],
+			[
+				-3598.3,
+				2177.3,
+				2
+			],
+			[
+				-3644.3,
+				2178.3,
+				2
+			],
+			[
+				-3584.3,
+				2179.8,
+				2
+			],
+			[
+				-3542.3,
+				2180.8,
+				2
+			],
+			[
+				-3579.8,
+				2187.8,
+				2
+			],
+			[
+				-3577.3,
+				2187.8,
+				2
+			],
+			[
+				-3642.8,
+				2194.3,
+				2
+			],
+			[
+				-3597.3,
+				2196.3,
+				2
+			],
+			[
+				-3724.3,
+				2197.3,
+				2
+			],
+			[
+				-3478.8,
+				2200.8,
+				2
+			],
+			[
+				-3496.1,
+				2019.2,
+				2.6,
+				1
+			],
+			[
+				-3672.1,
+				2039,
+				2.7,
+				1
+			],
+			[
+				-3519.6,
+				2039.4,
+				2.6,
+				1
+			],
+			[
+				-3628.1,
+				2044.2,
+				2.6,
+				1
+			],
+			[
+				-3593.9,
+				2044.2,
+				2.7,
+				1
+			],
+			[
+				-3675.6,
+				2050.6,
+				2.6,
+				1
+			],
+			[
+				-3604.3,
+				2049.8,
+				2.6,
+				1
+			],
+			[
+				-3592.8,
+				2048.6,
+				2.6,
+				1
+			],
+			[
+				-3551.5,
+				2051.1,
+				2.6,
+				1
+			],
+			[
+				-3689.3,
+				2055.2,
+				2.6,
+				1
+			],
+			[
+				-3671.3,
+				2055.1,
+				2.7,
+				1
+			],
+			[
+				-3587.5,
+				2056,
+				2.6,
+				1
+			],
+			[
+				-3621.9,
+				2063.3,
+				2.6,
+				1
+			],
+			[
+				-3605.8,
+				2062.3,
+				2.6,
+				1
+			],
+			[
+				-3569.9,
+				2061.2,
+				4.5,
+				1
+			],
+			[
+				-3603.9,
+				2068.1,
+				2.6,
+				1
+			],
+			[
+				-3586.3,
+				2068.2,
+				2.6,
+				1
+			],
+			[
+				-3580,
+				2069.5,
+				2.6,
+				1
+			],
+			[
+				-3570.3,
+				2068,
+				2.7,
+				1
+			],
+			[
+				-3534.1,
+				2067.8,
+				2.6,
+				1
+			],
+			[
+				-3701.4,
+				2073.3,
+				2.9,
+				1
+			],
+			[
+				-3696.1,
+				2075.4,
+				2.6,
+				1
+			],
+			[
+				-3605.3,
+				2073.2,
+				2.7,
+				1
+			],
+			[
+				-3546.2,
+				2075.5,
+				3.3,
+				1
+			],
+			[
+				-3723.7,
+				2078.8,
+				3.5,
+				1
+			],
+			[
+				-3706.4,
+				2079.2,
+				2.6,
+				1
+			],
+			[
+				-3701.3,
+				2080.4,
+				2.9,
+				1
+			],
+			[
+				-3605.8,
+				2079.1,
+				2.7,
+				1
+			],
+			[
+				-3598.4,
+				2081.4,
+				2.9,
+				1
+			],
+			[
+				-3726.4,
+				2087.4,
+				3.5,
+				1
+			],
+			[
+				-3600.4,
+				2085.8,
+				2.6,
+				1
+			],
+			[
+				-3701.8,
+				2091,
+				2.6,
+				1
+			],
+			[
+				-3606.3,
+				2093.3,
+				2.6,
+				1
+			],
+			[
+				-3592.3,
+				2092.1,
+				2.6,
+				1
+			],
+			[
+				-3598.4,
+				2097.6,
+				2.6,
+				1
+			],
+			[
+				-3490.5,
+				2096.6,
+				2.6,
+				1
+			],
+			[
+				-3569.7,
+				2104.5,
+				2.9,
+				1
+			],
+			[
+				-3501.7,
+				2102.9,
+				2.6,
+				1
+			],
+			[
+				-3486.3,
+				2102.9,
+				2.6,
+				1
+			],
+			[
+				-3550.7,
+				2109.3,
+				4.6,
+				1
+			],
+			[
+				-3503.1,
+				2109.1,
+				2.6,
+				1
+			],
+			[
+				-3640.4,
+				2115.6,
+				3.5,
+				1
+			],
+			[
+				-3592.9,
+				2117,
+				2.6,
+				1
+			],
+			[
+				-3737.2,
+				2123,
+				2.7,
+				1
+			],
+			[
+				-3652.8,
+				2121.2,
+				3.8,
+				1
+			],
+			[
+				-3635.8,
+				2122.4,
+				2.6,
+				1
+			],
+			[
+				-3594.1,
+				2121.3,
+				2.6,
+				1
+			],
+			[
+				-3646.6,
+				2129.5,
+				2.9,
+				1
+			],
+			[
+				-3585.9,
+				2129,
+				3.9,
+				1
+			],
+			[
+				-3564.4,
+				2126.9,
+				2.7,
+				1
+			],
+			[
+				-3598.5,
+				2135.3,
+				2.6,
+				1
+			],
+			[
+				-3522.3,
+				2132.9,
+				2.6,
+				1
+			],
+			[
+				-3640.9,
+				2140.1,
+				4.3,
+				1
+			],
+			[
+				-3636.4,
+				2139.9,
+				2.6,
+				1
+			],
+			[
+				-3624.1,
+				2139,
+				2.6,
+				1
+			],
+			[
+				-3573.6,
+				2140.4,
+				2.9,
+				1
+			],
+			[
+				-3532,
+				2140.7,
+				2.6,
+				1
+			],
+			[
+				-3647.2,
+				2146,
+				2.6,
+				1
+			],
+			[
+				-3629.3,
+				2147.3,
+				2.6,
+				1
+			],
+			[
+				-3587.1,
+				2145.6,
+				2.7,
+				1
+			],
+			[
+				-3563.9,
+				2147.2,
+				2.6,
+				1
+			],
+			[
+				-3725,
+				2159.4,
+				2.6,
+				1
+			],
+			[
+				-3633.6,
+				2157.3,
+				2.6,
+				1
+			],
+			[
+				-3576.4,
+				2157.1,
+				2.6,
+				1
+			],
+			[
+				-3515.3,
+				2157.9,
+				2.6,
+				1
+			],
+			[
+				-3622.6,
+				2164,
+				2.6,
+				1
+			],
+			[
+				-3532,
+				2163.2,
+				2.6,
+				1
+			],
+			[
+				-3592.2,
+				2170.1,
+				2.6,
+				1
+			],
+			[
+				-3573.8,
+				2169.7,
+				2.9,
+				1
+			],
+			[
+				-3564.5,
+				2169.5,
+				3.7,
+				1
+			],
+			[
+				-3539.7,
+				2171.5,
+				2.6,
+				1
+			],
+			[
+				-3575.3,
+				2175.6,
+				3.5,
+				1
+			],
+			[
+				-3551,
+				2175.1,
+				2.7,
+				1
+			],
+			[
+				-3545.3,
+				2175.8,
+				2.6,
+				1
+			],
+			[
+				-3624.4,
+				2183.3,
+				3.2,
+				1
+			],
+			[
+				-3623.9,
+				2188.1,
+				2.6,
+				1
+			],
+			[
+				-3600,
+				2187.4,
+				2.6,
+				1
+			],
+			[
+				-3593,
+				2186.6,
+				2.6,
+				1
+			],
+			[
+				-3587.6,
+				2193.4,
+				2.9,
+				1
+			],
+			[
+				-3483.9,
+				2199.3,
+				2.6,
+				1
+			],
+			[
+				-3720,
+				2211.7,
+				2.6,
+				1
+			],
+			[
+				-3630.1,
+				2211.5,
+				2.6,
+				1
+			],
+			[
+				-3702.4,
+				2230.7,
+				2.6,
+				1
+			],
+			[
+				-3689.6,
+				2228.9,
+				2.6,
+				1
+			]
+		]
+	};
+	//#endregion
+	//#region waterfront/alamo-square/site.mjs
+	/** Centreline nodes of Steiner Street at Grove and at Hayes (roads.json). */
+	var GROVE_NODE = [-3463.9, 2103.3];
+	var HAYES_NODE = [-3446.4, 2205.9];
+	var L$1 = Math.hypot(HAYES_NODE[0] - GROVE_NODE[0], HAYES_NODE[1] - GROVE_NODE[1]);
+	/** Unit vector along Steiner, north to south. */
+	var ALONG = [(HAYES_NODE[0] - GROVE_NODE[0]) / L$1, (HAYES_NODE[1] - GROVE_NODE[1]) / L$1];
+	/** Unit vector from the row toward the street (west). ALONG x up = TOWARD, so the house frame is right-handed. */
+	var TOWARD = [-ALONG[1], ALONG[0]];
+	/** Centreline to the back of the east sidewalk: half of the 11 m carriageway and the 3 m walk (src/render/roads.ts). */
+	var SIDEWALK_BACK = 8.5;
+	/** World [x, z] of a point s metres along Steiner from the Grove node and d metres east of the centreline. */
+	function streetPoint(s, d) {
+		return [GROVE_NODE[0] + ALONG[0] * s - TOWARD[0] * d, GROVE_NODE[1] + ALONG[1] * s - TOWARD[1] * d];
+	}
+	var hex = (s) => s;
+	/**
+	* The row from north to south. s0/s1: the lot along the street; back: the rear wall, metres east of the
+	* centreline; footprint: the city's footprint the house replaces. Paint: body, trim, accent, second accent,
+	* sash, roof (sRGB). form: 'row' (the six Kavanaugh row houses) or 'corner' (722). porch: the side of the stair
+	* as seen from the street. gable: the ornament in the front gable.
+	*/
+	var HOUSES = Object.freeze([
+		{
+			address: "722 Steiner",
+			footprint: "201006.0052851",
+			s0: 8.4,
+			s1: 17.85,
+			back: 29.1,
+			form: "corner",
+			built: 1892,
+			porch: "left",
+			bay: "square",
+			gable: "hip",
+			paint: {
+				body: hex("#36424e"),
+				trim: hex("#e4e0d6"),
+				accent: hex("#7a2f2b"),
+				accent2: hex("#2a333f"),
+				sash: hex("#ece9e0"),
+				roof: hex("#6f6258"),
+				door: hex("#8a2b25")
+			}
+		},
+		{
+			address: "720 Steiner",
+			footprint: "201006.0110065",
+			s0: 17.95,
+			s1: 25,
+			back: 26.1,
+			form: "row",
+			built: 1894,
+			porch: "right",
+			bay: "angled",
+			gable: "panels",
+			balcony: false,
+			paint: {
+				body: hex("#8c8063"),
+				trim: hex("#d8ccad"),
+				accent: hex("#4f4a35"),
+				accent2: hex("#6c6247"),
+				sash: hex("#3e3325"),
+				roof: hex("#67655f"),
+				door: hex("#4e3c2a")
+			}
+		},
+		{
+			address: "718 Steiner",
+			footprint: "201006.0109792",
+			s0: 25.1,
+			s1: 32.1,
+			back: 26.05,
+			form: "row",
+			built: 1894,
+			porch: "left",
+			bay: "angled",
+			gable: "sunburst",
+			balcony: true,
+			paint: {
+				body: hex("#8a8b7b"),
+				trim: hex("#e8e3d4"),
+				accent: hex("#475244"),
+				accent2: hex("#a9a691"),
+				sash: hex("#e8e3d4"),
+				roof: hex("#58595a"),
+				door: hex("#3a4637")
+			}
+		},
+		{
+			address: "716 Steiner",
+			footprint: "201006.0112685",
+			s0: 32.2,
+			s1: 39.2,
+			back: 26.8,
+			form: "row",
+			built: 1895,
+			porch: "left",
+			bay: "angled",
+			gable: "triangles",
+			balcony: false,
+			paint: {
+				body: hex("#c0a675"),
+				trim: hex("#ece4cf"),
+				accent: hex("#8e2a25"),
+				accent2: hex("#6a4b38"),
+				sash: hex("#ece4cf"),
+				roof: hex("#74513f"),
+				door: hex("#6e2a23")
+			}
+		},
+		{
+			address: "714 Steiner",
+			footprint: "201006.0112735",
+			s0: 39.3,
+			s1: 46.3,
+			back: 27.1,
+			form: "row",
+			built: 1895,
+			porch: "left",
+			bay: "angled",
+			gable: "triangles",
+			balcony: true,
+			paint: {
+				body: hex("#c3b2a6"),
+				trim: hex("#ece0c8"),
+				accent: hex("#6e3532"),
+				accent2: hex("#9d8277"),
+				sash: hex("#ece0c8"),
+				roof: hex("#7a5040"),
+				door: hex("#5e2a27")
+			}
+		},
+		{
+			address: "712 Steiner",
+			footprint: "201006.0093068",
+			s0: 46.4,
+			s1: 53.4,
+			back: 27.9,
+			form: "row",
+			built: 1895,
+			porch: "left",
+			bay: "angled",
+			gable: "sunburst",
+			balcony: true,
+			paint: {
+				body: hex("#8aa2a8"),
+				trim: hex("#ecece6"),
+				accent: hex("#37506a"),
+				accent2: hex("#6f8593"),
+				sash: hex("#ecece6"),
+				roof: hex("#4c4f54"),
+				door: hex("#2f4259")
+			}
+		},
+		{
+			address: "710 Steiner",
+			footprint: "201006.0105612",
+			s0: 53.5,
+			s1: 60.6,
+			back: 27.9,
+			form: "row",
+			built: 1896,
+			porch: "left",
+			bay: "square",
+			gable: "lattice",
+			balcony: false,
+			tall: true,
+			paint: {
+				body: hex("#8b7c66"),
+				trim: hex("#ebe2cf"),
+				accent: hex("#b48c3f"),
+				accent2: hex("#6d5f4c"),
+				sash: hex("#ebe2cf"),
+				roof: hex("#655b53"),
+				door: hex("#5e4f3d")
+			}
+		}
+	]);
+	Object.freeze(HOUSES.map((h) => h.footprint));
+	var CORNERS = Object.freeze({
+		steinerFulton: [-3480.6, 1998.9],
+		steinerHayes: [-3446.4, 2205.9],
+		scottHayes: [-3737, 2252.5],
+		scottFulton: [-3770.3, 2045.8]
+	});
+	/** The park ring (back of sidewalk), counter-clockwise from the Steiner and Fulton corner. */
+	function parkRing(inset = SIDEWALK_BACK) {
+		const c = CORNERS, order = [
+			c.steinerFulton,
+			c.steinerHayes,
+			c.scottHayes,
+			c.scottFulton
+		];
+		const lines = order.map((a, i) => {
+			const b = order[(i + 1) % 4], dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz);
+			let nx = -dz / len, nz = dx / len;
+			const cx = (c.steinerFulton[0] + c.scottHayes[0]) / 2, cz = (c.steinerFulton[1] + c.scottHayes[1]) / 2;
+			if ((cx - a[0]) * nx + (cz - a[1]) * nz < 0) {
+				nx = -nx;
+				nz = -nz;
+			}
+			return {
+				p: [a[0] + nx * inset, a[1] + nz * inset],
+				d: [dx / len, dz / len]
+			};
+		});
+		return lines.map((l, i) => {
+			const m = lines[(i + 3) % 4];
+			const den = m.d[0] * l.d[1] - m.d[1] * l.d[0];
+			const t = ((l.p[0] - m.p[0]) * l.d[1] - (l.p[1] - m.p[1]) * l.d[0]) / den;
+			return [m.p[0] + m.d[0] * t, m.p[1] + m.d[1] * t];
+		});
+	}
+	//#endregion
+	//#region waterfront/alamo-square/park-plan.mjs
+	/** The fenced playground: a round court of rubber and sand with a curved stone wall on its south side. */
+	var PLAYGROUND = Object.freeze({
+		x: -3532.3,
+		z: 2109.6,
+		r: 14
+	});
+	/** The restroom (2019): one storey, flat roof, long side along Steiner's grid. */
+	var RESTROOM = Object.freeze({
+		x: -3541.6,
+		z: 2101.8,
+		w: 5.6,
+		d: 7.8,
+		h: 3.3
+	});
+	/** The tennis court under the grove: court 23.77 x 10.97 m in a fenced 34.7 x 17.1 m enclosure, long side along the grid. */
+	var TENNIS = Object.freeze({
+		x: -3562,
+		z: 2137,
+		length: 34.7,
+		width: 17.1
+	});
+	/** The round flower bed on the east lawn, in front of Postcard Row. */
+	var BEDS = Object.freeze([{
+		x: -3498,
+		z: 2163.5,
+		r: 3.3
+	}]);
+	/** Inverse of gridPoint: [a, b] of a world point relative to a centre. */
+	function gridLocal(cx, cz, x, z) {
+		const dx = x - cx, dz = z - cz;
+		return [dx * ALONG[0] + dz * ALONG[1], dx * TOWARD[0] + dz * TOWARD[1]];
+	}
+	/** True when (x, z) falls on a built feature (no tree, lamp or bench there). */
+	function onFeature(x, z, margin = 0) {
+		if (Math.hypot(x - PLAYGROUND.x, z - PLAYGROUND.z) < PLAYGROUND.r + margin) return true;
+		for (const [f, hl, hw] of [[
+			RESTROOM,
+			RESTROOM.d / 2,
+			RESTROOM.w / 2
+		], [
+			TENNIS,
+			TENNIS.length / 2,
+			TENNIS.width / 2
+		]]) {
+			const [a, b] = gridLocal(f.x, f.z, x, z);
+			if (Math.abs(a) < hl + margin && Math.abs(b) < hw + margin) return true;
+		}
+		return BEDS.some((b) => Math.hypot(x - b.x, z - b.z) < b.r + margin);
+	}
+	/** The postcard view: the open east lawn between the hilltop and the row (photographs, SOURCES.md). */
+	var POSTCARD = Object.freeze([
+		[-3584, 2195],
+		[-3570, 2172],
+		[-3462, 2098],
+		[-3449, 2170],
+		[-3552, 2202]
+	]);
+	function inPolygon(x, z, ring) {
+		let inside = false;
+		for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+			const [xi, zi] = ring[i], [xj, zj] = ring[j];
+			if (zi > z !== zj > z && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
+		}
+		return inside;
+	}
+	/** Survey crowns that carry a tree: not on a built feature, not on the open postcard lawn, not a speck. */
+	function keptCrowns(crowns) {
+		return crowns.filter(([x, z, r]) => !(onFeature(x, z, -1.5) || inPolygon(x, z, POSTCARD) || r < 2.2));
+	}
+	new Vector3$1();
+	new Vector3$1();
+	new Vector3$1();
+	new Vector3$1();
+	new Vector3$1();
+	var _c = new Color$1();
+	/** Linear RGB of an sRGB hex colour (three.js vertex colours are linear). */
+	function rgb(hex) {
+		_c.set(hex);
+		return [
+			_c.r,
+			_c.g,
+			_c.b
+		];
+	}
+	Object.freeze({
+		plain: 0,
+		siding: 1,
+		fishScale: 2,
+		diamond: 3,
+		boards: 4,
+		brick: 5,
+		channel: 6,
+		shingle: 7,
+		stone: 8,
+		lattice: 9,
+		relief: 10,
+		panel: 11,
+		spindle: 12,
+		asphalt: 13,
+		turf: 14,
+		gravel: 15
+	});
+	new Vector3$1(0, -1e4, 0), new Vector3$1(0, -1e4, 0), new Vector3$1(0, -1e4, 0), new Vector3$1(0, -1e4, 0);
+	new Vector2$1(...streetPoint(60.8, 0));
+	new Vector2$1(ALONG[0], ALONG[1]);
+	//#endregion
+	//#region waterfront/alamo-square/conifers.js
+	var REF_R = 10.5;
+	var TRUNK = {
+		cypress: 1.22,
+		pine: 1.07,
+		ficus: 1.12,
+		broad: 1.05,
+		willow: 2.3
+	};
+	var widthScale = (t) => t.crown / 2 / REF_R;
+	var squareTrunkRadius = (t) => TRUNK[t.form] * widthScale(t);
+	({ href: "asset:./park-ground.webp" }).href;
+	({ href: "asset:./park-classes.png" }).href;
+	({ href: "asset:./park-paths.png" }).href;
+	({ href: "asset:../landscape/turf-detail.webp" }).href;
+	park_survey_default.grid.x0, park_survey_default.grid.z0, park_survey_default.grid.x0 + park_survey_default.grid.nx * park_survey_default.grid.cell, park_survey_default.grid.z0 + park_survey_default.grid.nz * park_survey_default.grid.cell;
+	var hash = (x, z) => {
+		const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
+		return s - Math.floor(s);
+	};
+	/** The trees of the park: survey crowns (minus the built features) and the hand-placed willows and street trees. */
+	function plantTrees(clearTreeSite) {
+		const trees = [];
+		for (const [x, z, r, fill] of keptCrowns(park_survey_default.crowns)) {
+			const h = hash(x, z);
+			if (fill) {
+				const form = h < .55 ? "cypress" : "pine";
+				trees.push({
+					x,
+					z,
+					form,
+					crown: r * 3.2,
+					height: Math.min(20, Math.max(10, r * 3.4)),
+					turn: h * 6.283
+				});
+				continue;
+			}
+			let form;
+			if (r >= 4.5) form = h < .62 ? "cypress" : "pine";
+			else if (r >= 2.8) form = h < .5 ? "cypress" : h < .85 ? "pine" : "broad";
+			else form = h < .35 ? "broad" : "pine";
+			const conifer = form === "cypress" || form === "pine";
+			const height = conifer ? Math.min(24, Math.max(7, r * 2.5)) : Math.min(10, Math.max(5.5, r * 2.2));
+			trees.push({
+				x,
+				z,
+				form,
+				crown: r * (conifer ? 3.3 : 2.6),
+				height: conifer ? Math.min(25, height * 1.12) : height,
+				turn: h * 6.283
+			});
+		}
+		for (const [x, z] of [
+			[-3478, 2186],
+			[-3468, 2172],
+			[-3489, 2193],
+			[-3741, 2208],
+			[-3744, 2182]
+		]) trees.push({
+			x,
+			z,
+			form: "willow",
+			crown: 10,
+			height: 11,
+			turn: hash(z, x) * 6.283
+		});
+		for (const s of [
+			28.8,
+			35.9,
+			43,
+			50.1,
+			57.2,
+			14.4
+		]) {
+			const [x, z] = streetPoint(s, 6.6);
+			trees.push({
+				x,
+				z,
+				form: "ficus",
+				crown: 7.4,
+				height: 7.4,
+				turn: s * 1.7
+			});
+		}
+		return clearTreeSite ? trees.filter((t) => clearTreeSite(t.x, t.z, t.height, 0, squareTrunkRadius(t))) : trees;
+	}
+	rgb("#b3ada2"), rgb("#c6c0b4"), rgb("#8d8478"), rgb("#1f2224"), rgb("#22302a"), rgb("#bdb8ad"), rgb("#6d6a64"), rgb("#4c5a55"), rgb("#8a6a48"), rgb("#a3412f"), rgb("#3f6f9a"), rgb("#d9b23a"), rgb("#4b7d3a"), rgb("#ecebe6"), rgb("#f4ead2"), rgb("#1d1f1e");
+	//#endregion
+	//#region waterfront/ice-cream-truck/site.mjs
+	/** Centreline nodes of Hayes Street at Steiner and at Scott (roads.json edge c6822000). */
+	var STEINER_NODE = [-3446.4, 2205.9];
+	var SCOTT_NODE = [-3592, 2229.1];
+	var L = Math.hypot(SCOTT_NODE[0] - STEINER_NODE[0], SCOTT_NODE[1] - STEINER_NODE[1]);
+	/** Unit vector along Hayes, east to west, and the unit vector toward the park (north). */
+	var WEST = [(SCOTT_NODE[0] - STEINER_NODE[0]) / L, (SCOTT_NODE[1] - STEINER_NODE[1]) / L];
+	var NORTH = [-WEST[1], WEST[0]];
+	/** World [x, z] of a point s metres west along Hayes from the Steiner node and n metres north of the centre line. */
+	function hayesPoint(s, n) {
+		return [STEINER_NODE[0] + WEST[0] * s + NORTH[0] * n, STEINER_NODE[1] + WEST[1] * s + NORTH[1] * n];
+	}
+	var TRUCK_D = 4.4;
+	/** Facing west, down Hayes toward Scott: the curb side (+x of the model) is then the park side (north). */
+	var TRUCK_HEADING = Math.atan2(WEST[0], -WEST[1]);
+	hayesPoint(30, TRUCK_D);
+	Object.freeze([-2.2, 1.95]);
+	/** The head of the queue on the park sidewalk, a pace from the window, and the bearing it faces (the window). */
+	var QUEUE_AT = hayesPoint(28.95, 6.35);
+	var QUEUE_HEADING = TRUCK_HEADING - Math.PI / 2;
+	//#endregion
+	//#region waterfront/park-life/places.mjs
+	var toLocal = (lat, lon) => [(lon + 122.3937) * 88075.7734, -(lat - 37.7955) * 110992.5853];
+	var JFK = [
+		[-5533, 2725],
+		[-5561, 2720],
+		[-5659, 2705],
+		[-5681, 2700],
+		[-5749, 2688],
+		[-5766, 2684],
+		[-5840, 2669],
+		[-5944, 2650]
+	];
+	var panhandleAt = (u, v) => stripXZ(u, v);
+	var COURT = COURTS.find((c) => c.full);
+	/** The plan: venue, activity, hint [x, z], optional heading or a backdrop the group turns its back to. */
+	var PLAN = [
+		{
+			venue: "concourse",
+			activity: "silent-disco",
+			at: toWorld(0, 0)
+		},
+		{
+			venue: "concourse",
+			activity: "tourist-photo",
+			at: toWorld(87.5, 0),
+			backdrop: toWorld(100.5, 0)
+		},
+		{
+			venue: "concourse",
+			activity: "juggler",
+			at: toWorld(24, -27)
+		},
+		{
+			venue: "concourse",
+			activity: "bubbles",
+			at: toWorld(58, -27),
+			heading: AXIS_ROTATION * -1
+		},
+		{
+			venue: "stage",
+			activity: "band"
+		},
+		{
+			venue: "concourse",
+			activity: "stage-crowd",
+			at: toWorld(-106, 0),
+			backdrop: toWorld(-128, 0)
+		},
+		{
+			venue: "concourse",
+			activity: "bench-audience",
+			benches: [[-114, 6.65], [-114, 9.4]]
+		},
+		{
+			venue: "concourse",
+			activity: "bench-audience",
+			benches: [[-111.5, -7.1], [-111.5, -9.85]]
+		},
+		{
+			venue: "concourse",
+			activity: "bench-audience",
+			benches: [[-104, 12.15], [-104, 14.9]]
+		},
+		{
+			venue: "concourse",
+			activity: "bench-audience",
+			benches: [[-99, -12.6], [-99, -15.35]]
+		},
+		{
+			venue: "road",
+			activity: "skate-ring",
+			at: [-6150, 2591],
+			heading: .33
+		},
+		{
+			venue: "road",
+			activity: "swing-class",
+			at: [-6262, 2552],
+			heading: .24
+		},
+		{
+			venue: "road",
+			activity: "run-club",
+			path: JFK
+		},
+		{
+			venue: "conservatory",
+			activity: "picnic",
+			at: [-5880, 2578]
+		},
+		{
+			venue: "conservatory",
+			activity: "tourist-photo",
+			at: [-5826, 2578],
+			backdrop: [-5852, 2540]
+		},
+		{
+			venue: "conservatory",
+			activity: "tai-chi",
+			at: [-5942, 2612],
+			heading: .3
+		},
+		{
+			venue: "conservatory",
+			activity: "dog-circles",
+			at: [-5786, 2612]
+		},
+		{
+			venue: "conservatory",
+			activity: "family-photo",
+			at: [-5866, 2584],
+			backdrop: [-5852, 2540]
+		},
+		{
+			venue: "conservatory",
+			activity: "picnic-family",
+			at: [-5912, 2588]
+		},
+		{
+			venue: "conservatory",
+			activity: "picnic",
+			at: [-5800, 2586]
+		},
+		{
+			venue: "conservatory",
+			activity: "frisbee",
+			at: [-5870, 2632]
+		},
+		{
+			venue: "conservatory",
+			activity: "picnic-family",
+			at: [-5958, 2640]
+		},
+		{
+			venue: "peacock",
+			activity: "duck-pitch",
+			at: [-5630, 2652]
+		},
+		{
+			venue: "peacock",
+			activity: "standup",
+			at: [-5612, 2678]
+		},
+		{
+			venue: "hippie",
+			activity: "drum-circle",
+			at: [-5652, 2848]
+		},
+		{
+			venue: "hippie",
+			activity: "hula-hoops",
+			at: [-5628, 2870]
+		},
+		{
+			venue: "robin",
+			activity: "frisbee",
+			at: [-5650, 2932]
+		},
+		{
+			venue: "robin",
+			activity: "pyramid",
+			at: [-5700, 2962]
+		},
+		{
+			venue: "robin",
+			activity: "kite",
+			at: [-5622, 2985],
+			heading: .6
+		},
+		{
+			venue: "robin",
+			activity: "conga",
+			at: [-5690, 2900]
+		},
+		{
+			venue: "robin",
+			activity: "picnic-family",
+			at: [-5600, 2950]
+		},
+		{
+			venue: "hippie",
+			activity: "picnic",
+			at: [-5680, 2820]
+		},
+		{
+			venue: "panhandle",
+			activity: "basketball",
+			court: true
+		},
+		{
+			venue: "panhandle",
+			activity: "picnic",
+			at: panhandleAt(420, 52)
+		},
+		{
+			venue: "panhandle",
+			activity: "dog-circles",
+			at: panhandleAt(250, 48)
+		},
+		{
+			venue: "panhandle",
+			activity: "phone-pacer",
+			at: panhandleAt(560, 46)
+		},
+		{
+			venue: "panhandle",
+			activity: "standup",
+			at: panhandleAt(905, 52)
+		},
+		{
+			venue: "panhandle",
+			activity: "bubbles",
+			at: panhandleAt(700, 60)
+		},
+		{
+			venue: "panhandle",
+			activity: "hula-hoops",
+			at: panhandleAt(1050, 50)
+		},
+		{
+			venue: "panhandle",
+			activity: "juggler",
+			at: panhandleAt(140, 55)
+		},
+		{
+			venue: "panhandle",
+			activity: "picnic",
+			at: [-4683, 2541]
+		},
+		{
+			venue: "panhandle",
+			activity: "phone-pacer",
+			at: [-4655, 2542]
+		},
+		{
+			venue: "panhandle",
+			activity: "bike-ride",
+			path: "panhandle-cycleway"
+		},
+		{
+			venue: "alamo",
+			activity: "dog-circles",
+			at: [-3538.7, 2162.4]
+		},
+		{
+			venue: "alamo",
+			activity: "lawn-sitters",
+			at: [-3525.1, 2175.4],
+			heading: Math.PI / 2
+		},
+		{
+			venue: "alamo",
+			activity: "picnic",
+			at: [-3525.2, 2150.9]
+		},
+		{
+			venue: "alamo",
+			activity: "row-photos",
+			at: [-3510.8, 2162.4],
+			heading: Math.PI / 2
+		},
+		{
+			venue: "alamo",
+			activity: "tourist-photo",
+			at: [-3500.5, 2149.5],
+			heading: Math.PI / 2
+		},
+		{
+			venue: "alamo",
+			activity: "picnic",
+			at: [-3481.3, 2163.9]
+		},
+		{
+			venue: "alamo",
+			activity: "lawn-sitters",
+			at: [-3483.5, 2130.4],
+			heading: Math.PI / 2
+		},
+		{
+			venue: "alamo",
+			activity: "kite",
+			at: [-3600, 2080],
+			heading: -1.3
+		},
+		{
+			venue: "alamo",
+			activity: "picnic-family",
+			at: [-3628, 2098]
+		},
+		{
+			venue: "alamo",
+			activity: "picnic",
+			at: [-3664, 2122]
+		},
+		{
+			venue: "street",
+			activity: "icecream-queue",
+			fixed: true,
+			at: QUEUE_AT,
+			heading: QUEUE_HEADING
+		},
+		{
+			venue: "marina",
+			activity: "standup",
+			at: [-4100, -1215]
+		},
+		{
+			venue: "marina",
+			activity: "frisbee",
+			at: [-4020, -1231]
+		},
+		{
+			venue: "marina",
+			activity: "tai-chi",
+			at: [-3935, -1243],
+			heading: .15
+		},
+		{
+			venue: "marina",
+			activity: "pyramid",
+			at: [-3860, -1252]
+		},
+		{
+			venue: "marina",
+			activity: "hula-hoops",
+			at: [-4155, -1208]
+		},
+		{
+			venue: "marina",
+			activity: "picnic-family",
+			at: [-4060, -1222]
+		},
+		{
+			venue: "marina",
+			activity: "picnic",
+			at: [-3980, -1240]
+		},
+		{
+			venue: "marina",
+			activity: "dog-circles",
+			at: [-3900, -1262]
+		},
+		{
+			venue: "marina",
+			activity: "picnic",
+			at: [-4200, -1215]
+		},
+		{
+			venue: "marina",
+			activity: "family-photo",
+			at: [-3810, -1258],
+			backdrop: [-7380, -1698]
+		}
+	];
+	toLocal(37.7706, -122.4676);
+	function ringDistance(x, z, ring) {
+		return insidePolygon(x, z, ring) ? 0 : polylineDistance(x, z, [...ring, ring[0]]);
+	}
+	function curbClearance(x, z) {
+		let best = Infinity;
+		for (const r of venues_default.roads) best = Math.min(best, polylineDistance(x, z, r.points) - r.half - r.walk);
+		return best;
+	}
+	var trees = null;
+	var panhandleTrees = () => trees ??= plantTrees$1();
+	var concourse = null;
+	var alamo = null;
+	function concourseObstacles() {
+		if (concourse) return concourse;
+		const trees = concourseTrees().map(([x, z]) => [
+			x,
+			z,
+			.5,
+			"tree"
+		]);
+		const benches = [];
+		for (const [x, z, yaw] of benchRows()) for (const a of [
+			-.8,
+			0,
+			.8
+		]) benches.push([
+			x + a * Math.cos(yaw),
+			z - a * Math.sin(yaw),
+			.5,
+			"bench"
+		]);
+		const fountains = FOUNTAINS.map(([u, , , basin]) => {
+			const [x, z] = toWorld(u, 0);
+			return [
+				x,
+				z,
+				basin + .4,
+				"fountain"
+			];
+		});
+		const lamps$1 = lamps().map(([x, z]) => [
+			x,
+			z,
+			.3,
+			"lamp"
+		]);
+		return concourse = {
+			trees,
+			benches,
+			fountains,
+			lamps: lamps$1,
+			all: [
+				...trees,
+				...benches,
+				...fountains,
+				...lamps$1
+			]
+		};
+	}
+	function alamoObstacles() {
+		if (alamo) return alamo;
+		const trees = plantTrees().map((t) => [
+			t.x,
+			t.z,
+			Math.max(1, t.crown * .35),
+			"tree"
+		]);
+		return alamo = {
+			trees,
+			ring: parkRing(),
+			all: trees
+		};
+	}
+	/** Why a person (radius r) at (x, z) in this venue would stand inside something ('' when clear). */
+	function obstacleProblem(venue, x, z, r = .35, { benches = true } = {}) {
+		if (venue === "concourse") {
+			const o = concourseObstacles();
+			for (const [ox, oz, or, kind] of o.all) if ((benches || kind !== "bench") && Math.hypot(x - ox, z - oz) < or + r) return kind;
+		} else if (venue === "alamo") {
+			const o = alamoObstacles();
+			for (const [ox, oz, or] of o.trees) if (Math.hypot(x - ox, z - oz) < or + r) return "tree";
+			if (onFeature(x, z, r + .6)) return "playground fence, restroom, tennis court or flower bed";
+			if (polylineDistance(x, z, [...o.ring, o.ring[0]]) < r + 4.5) return "edge wall or stair";
+			if (Math.hypot(x - o.ring[0][0], z - o.ring[0][1]) < r + 19) return "the grand stair";
+		} else if (venue === "panhandle") {
+			for (const t of panhandleTrees()) if (Math.hypot(t[0] - x, t[1] - z) < r + .9) return "tree";
+		}
+		return "";
+	}
+	/** The concourse benches nearest to (u, v) targets: [x, z, yaw] each. */
+	function pickBenches(targets) {
+		const rows = benchRows();
+		return targets.map(([u, v]) => rows.reduce((best, b) => {
+			const [bu, bv] = toConcourse(b[0], b[1]);
+			const d = Math.hypot(bu - u, bv - v);
+			return d < best.d ? {
+				d,
+				b
+			} : best;
+		}, { d: Infinity }).b);
+	}
+	/** The bandshell stage (the Spreckels Temple of Music landmark): a first guess on the axis, refined by the renderer. */
+	var BANDSHELL = (() => {
+		const lat = 37.76984662, lon = -122.468610611, heading = 48.16 * Math.PI / 180;
+		const [x, z] = toLocal(lat, lon);
+		return {
+			x,
+			z,
+			heading
+		};
+	})();
+	/** Live group cap and skinned near bodies: halved in low quality mode (?quality=low). */
+	function liveCaps(low = false) {
+		return low ? {
+			groups: 10,
+			near: 5
+		} : {
+			groups: 20,
+			near: 10
+		};
+	}
+	/**
+	* The stage of the bandshell model (public/models/spreckels-temple-of-music.glb, mesh temple_stage_boards: a quad
+	* from x -7.4 to 7.4 and z -11.49 (front) to 3.14 in the model frame, 1.316 m over the model origin). The act stands
+	* 3.2 m behind the front edge, on the stage's centre line.
+	*/
+	var STAGE = Object.freeze({
+		halfWidth: 7.4,
+		front: -11.494,
+		back: 3.142,
+		top: 1.316,
+		act: -8.3
+	});
+	Object.freeze({
+		eye: [
+			-3575,
+			81.5,
+			2185
+		],
+		target: [
+			-3448,
+			76.5,
+			2136
+		],
+		fov: 31,
+		aspect: 1120 / 660
+	});
+	/** Why a circle of radius r at (x, z) is not a valid spot for a group in this venue ('' when valid). */
+	function spotProblem(venue, x, z, r, spec = {}) {
+		if (venue === "panhandle") {
+			if (!inPark(x, z, r * .8)) return "outside the Panhandle lawn";
+			if (panhandleTrees().some((t) => Math.hypot(t[0] - x, t[1] - z) < r * .85 + .6)) return "tree trunk";
+			if (pathClearance(x, z) < r * .4) return "on a path";
+			if (ringDistance(x, z, DATA.playgrounds[0].ring) < r + 1) return "playground";
+			for (const c of COURTS) if (ringDistance(x, z, c.ring) < r + 1) return "court";
+			return "";
+		}
+		if (venue === "road") {
+			if (!venues_default.roads.find((q) => q.name === "John F Kennedy Dr" && polylineDistance(x, z, q.points) < q.half)) return "not on the park road";
+		} else {
+			const area = venues_default.areas[venue];
+			if (!area || !insidePolygon(x, z, area)) return "outside the venue";
+			if (polylineDistance(x, z, [...area, area[0]]) < r * .6) return "too near the venue edge";
+			if (curbClearance(x, z) < r * .7) return "road";
+		}
+		if (venue === "concourse" || venue === "alamo") {
+			const why = obstacleProblem(venue, x, z, r * .8, { benches: !spec.benches });
+			if (why) return why;
+		}
+		for (const b of venues_default.blocks) {
+			if (venue === "concourse") break;
+			if (spec.court && b.kind === "pitch") continue;
+			if (ringDistance(x, z, b.ring) < r + (b.kind === "building" ? 2 : .8)) return b.kind + (b.name ? " " + b.name : "");
+		}
+		return "";
+	}
+	/** The park-side OSM cycleway west of Masonic. The two crossing ways belong to through traffic. */
+	var CYCLEWAY_IDS = [133856324, 529793463];
+	function namedPath(name) {
+		if (name !== "panhandle-cycleway") throw new Error("unknown path " + name);
+		const pts = [];
+		for (const id of CYCLEWAY_IDS) for (const q of DATA.paths.find((w) => w.id === id).points) if (!pts.length || Math.hypot(pts.at(-1)[0] - q[0], pts.at(-1)[1] - q[1]) > .05) pts.push(q);
+		const canTurn = ([x, z]) => inPark(x, z, ACTIVITIES["bike-ride"].radius);
+		const first = pts.findIndex(canTurn), last = pts.findLastIndex(canTurn);
+		if (first < 0 || last <= first) throw new Error("Panhandle cycleway has no park-side turnaround");
+		return pts.slice(first, last + 1);
+	}
+	/** Resolve the plan into groups: { id, venue, activity, seed, x, z, heading, radius, path?, length? }. */
+	function placeGroups(plan = PLAN) {
+		const groups = [];
+		plan.forEach((p, id) => {
+			const spec = ACTIVITIES[p.activity];
+			const seed = hash32("park-life", id, p.activity, p.venue);
+			let g;
+			if (p.benches) {
+				const list = pickBenches(p.benches);
+				const mx = list.reduce((a, b) => a + b[0], 0) / list.length, mz = list.reduce((a, b) => a + b[1], 0) / list.length;
+				const seats = [];
+				for (const [bx, bz, yaw] of list) for (const a of [
+					-.66,
+					0,
+					.66
+				]) {
+					const lz = -.02;
+					const sx = bx + a * Math.cos(yaw) + lz * Math.sin(yaw), sz = bz - a * Math.sin(yaw) + lz * Math.cos(yaw);
+					if (!obstacleProblem("concourse", sx, sz, .3, { benches: false })) seats.push([
+						sx - mx,
+						sz - mz,
+						-yaw
+					]);
+				}
+				const [sx, sz] = toWorld(-128, 0);
+				g = {
+					x: mx,
+					z: mz,
+					heading: 0,
+					seats,
+					look: [sx - mx, sz - mz],
+					benchList: list
+				};
+			} else if (p.venue === "stage") {
+				const { x, z, heading } = BANDSHELL;
+				g = {
+					x: x - STAGE.act * Math.sin(heading),
+					z: z + STAGE.act * Math.cos(heading),
+					heading: heading + Math.PI,
+					stage: true
+				};
+			} else if (p.fixed) g = {
+				x: p.at[0],
+				z: p.at[1],
+				heading: p.heading,
+				fixed: true
+			};
+			else if (p.court) g = {
+				x: COURT.x,
+				z: COURT.z,
+				heading: COURT.heading,
+				length: COURT.length,
+				width: COURT.width
+			};
+			else if (p.path) {
+				if (typeof p.path === "string") p = {
+					...p,
+					path: namedPath(p.path)
+				};
+				const mx = p.path.reduce((s, q) => s + q[0], 0) / p.path.length, mz = p.path.reduce((s, q) => s + q[1], 0) / p.path.length;
+				g = {
+					x: mx,
+					z: mz,
+					heading: 0,
+					path: p.path.map(([x, z]) => [x - mx, z - mz])
+				};
+			} else {
+				const [hx, hz] = p.at;
+				let found = null;
+				for (let k = 0; k < 600 && !found; k++) {
+					const a = k * 2.39996, rr = Math.sqrt(k) * 1.3;
+					const x = hx + Math.cos(a) * rr, z = hz + Math.sin(a) * rr;
+					if (spotProblem(p.venue, x, z, spec.radius, spec)) continue;
+					if (groups.some((o) => !o.path && Math.hypot(o.x - x, o.z - z) < o.radius + spec.radius + 1.5)) continue;
+					found = [x, z];
+				}
+				if (!found) return;
+				const heading = p.heading ?? (p.backdrop ? Math.atan2(p.backdrop[0] - found[0], -(p.backdrop[1] - found[1])) : hash32(seed, 9) % 628 / 100);
+				g = {
+					x: Math.round(found[0] * 100) / 100,
+					z: Math.round(found[1] * 100) / 100,
+					heading
+				};
+			}
+			groups.push({
+				id,
+				venue: p.venue,
+				activity: p.activity,
+				seed,
+				radius: spec.radius,
+				...g
+			});
+		});
+		return groups;
+	}
+	//#endregion
+	//#region waterfront/park-life/react.mjs
+	var wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	/**
+	* Reaction of member m (with its current activity state st, group frame) to the player at
+	* `target` (group frame [x, z]). Updates m.react / m.wave smoothing; returns { weight, kind, bearing }.
+	*/
+	function reactTo(g, m, st, target, o) {
+		const dx = target[0] - st.x, dz = target[1] - st.z, d = Math.hypot(dx, dz);
+		const bearing = Math.atan2(dx, -dz);
+		const waver = rand$1(m.seed, "waver") < .38, looker = rand$1(m.seed, "looker") < .82;
+		let want = 0, kind = "look";
+		if (o.onFoot) {
+			if (d < 13 && waver && !st.pose.ground) {
+				want = 1;
+				kind = "wave";
+			} else if (d < 22 && (looker || waver)) want = 1;
+		} else if (d < 40 && (o.speed ?? 0) > 2.5 && !st.pose.ground) {
+			const fan = rand$1(m.seed, "fan");
+			want = 1;
+			kind = fan < .32 ? "wave" : fan < .5 ? "cheer" : "look";
+		} else if (d < 30 + (o.sports ? 12 : 0) && (looker || o.sports)) want = o.sports ? 1 : .8;
+		if (o.stare > .02) {
+			want = Math.max(want, o.stare);
+			kind = "stare";
+		}
+		const k = 1 - Math.exp(-o.dt * (want > m.react ? 3 : 1.5));
+		m.react += (want - m.react) * k;
+		m.wave += ((kind === "wave" ? 1 : 0) - m.wave) * k;
+		m.cheer = (m.cheer ?? 0) + ((kind === "cheer" ? 1 : 0) - (m.cheer ?? 0)) * k;
+		return {
+			weight: m.react,
+			kind,
+			bearing,
+			wave: m.wave,
+			cheer: m.cheer,
+			distance: d,
+			car: !o.onFoot
+		};
+	}
+	/** The member's pose and heading with the reaction blended in. */
+	function reactionPose(m, st, r, t) {
+		const d = m.d, w = clamp$2(r.weight, 0, 1);
+		let pose = st.pose, heading = st.heading;
+		const rel = wrap(r.bearing - heading);
+		const ground = !!pose.ground;
+		if (r.kind === "stare" && !ground) {
+			heading = heading + rel * .85 * w;
+			const rel2 = wrap(r.bearing - heading);
+			const style = Math.floor(rand$1(m.seed, "stare") * 4);
+			const whoa = style === 0 ? {
+				handR: side(1, .25, .35, -.55),
+				hNod: -.1
+			} : style === 1 ? {
+				handL: side(-1, -.12, .42, .12),
+				handR: side(1, -.12, .42, .12),
+				elbowL: { c: [
+					-1,
+					.2,
+					0
+				] },
+				elbowR: { c: [
+					1,
+					.2,
+					0
+				] },
+				mouth: .9
+			} : style === 2 ? {
+				handL: side(-1, -.12, .1, -.32),
+				handR: side(1, -.12, .1, -.32),
+				hNod: -.05
+			} : {
+				handL: side(-1, -.18, -.25, -.2),
+				handR: side(1, -.18, -.22, -.18),
+				hNod: .12 * Math.sin(t * 3)
+			};
+			const base = {
+				hipY: d.hipY * .995,
+				footL: [
+					-d.hipHalf,
+					d.ankleY,
+					0
+				],
+				footR: [
+					d.hipHalf,
+					d.ankleY,
+					0
+				]
+			};
+			pose = blendPose(pose, {
+				...base,
+				...whoa,
+				hTurn: clamp$2(rel2, -1, 1) * .7,
+				cTurn: clamp$2(rel2, -1, 1) * .3
+			}, w, d);
+			return {
+				pose,
+				heading
+			};
+		}
+		if (r.car && !ground && !pose.seated && st.turnable !== false) heading += clamp$2(rel, -1.6, 1.6) * .55 * w;
+		const rel3 = wrap(r.bearing - heading);
+		const look = clamp$2(r.car ? rel3 : rel, -1.25, 1.25) * w;
+		pose = {
+			...pose,
+			hTurn: (pose.hTurn ?? 0) * (1 - w) + look * (ground ? .8 : .65),
+			cTurn: (pose.cTurn ?? 0) + (ground ? 0 : look * .35)
+		};
+		if (r.wave > .05 && !ground) pose = blendPose(pose, wave(d, t + m.seed % 7, pose, 1), clamp$2(r.wave, 0, 1), d);
+		if ((r.cheer ?? 0) > .05 && !ground) {
+			const c = Math.abs(Math.sin(t * 8 + m.seed % 5));
+			pose = blendPose(pose, {
+				...pose,
+				handL: side(-1, .16 + .04 * c, .55, -.08),
+				handR: side(1, .16 + .04 * c, .55, -.08),
+				elbowL: void 0,
+				elbowR: void 0,
+				mouth: .9,
+				hNod: -.2
+			}, clamp$2(r.cheer, 0, 1), d);
+		}
+		return {
+			pose,
+			heading
+		};
+	}
+	//#endregion
+	//#region waterfront/park-life/figures.js
+	var REF_H = 1.72;
+	function tint(geometry, rgb) {
+		const n = geometry.getAttribute("position").count, c = new Float32Array(n * 3);
+		for (let i = 0; i < n; i++) {
+			c[i * 3] = rgb[0];
+			c[i * 3 + 1] = rgb[1];
+			c[i * 3 + 2] = rgb[2];
+		}
+		geometry.setAttribute("color", new BufferAttribute(c, 3));
+		return geometry;
+	}
+	var clean = (g) => {
+		g = g.index ? g.toNonIndexed() : g;
+		for (const k of Object.keys(g.attributes)) if (k !== "position" && k !== "normal" && k !== "color") g.deleteAttribute(k);
+		return g;
+	};
+	var merge = (parts) => {
+		const g = mergeGeometries(parts.map(clean));
+		g.computeBoundingSphere();
+		return g;
+	};
+	function headGeometry() {
+		const skull = tint(new IcosahedronGeometry(1, 2), [
+			1,
+			1,
+			1
+		]);
+		const eye = (x) => tint(new IcosahedronGeometry(.13, 0).translate(x, .12, -.9), [
+			.06,
+			.05,
+			.05
+		]);
+		const brow = (x) => tint(new BoxGeometry(.3, .06, .08).translate(x, .32, -.9), [
+			.45,
+			.4,
+			.38
+		]);
+		const nose = tint(new IcosahedronGeometry(.17, 0).scale(.8, 1.1, 1).translate(0, -.12, -.98), [
+			.95,
+			.9,
+			.88
+		]);
+		const mouth = tint(new BoxGeometry(.34, .06, .08).translate(0, -.45, -.86), [
+			.45,
+			.18,
+			.16
+		]);
+		const ear = (x) => tint(new IcosahedronGeometry(.22, 0).scale(.5, 1, .8).translate(x, .02, .05), [
+			.92,
+			.88,
+			.86
+		]);
+		return merge([
+			skull,
+			eye(-.34),
+			eye(.34),
+			brow(-.34),
+			brow(.34),
+			nose,
+			mouth,
+			ear(-.98),
+			ear(.98)
+		]);
+	}
+	function capGeometry(extra = []) {
+		const p = new SphereGeometry(1.09, 14, 10).toNonIndexed().getAttribute("position");
+		const keep = [];
+		const line = (x, z) => {
+			const front = Math.max(0, -z);
+			return -.45 + .85 * front * front - .05 * Math.abs(x);
+		};
+		for (let i = 0; i < p.count; i += 3) {
+			let ok = true;
+			for (let k = 0; k < 3; k++) if (p.getY(i + k) < line(p.getX(i + k), p.getZ(i + k))) ok = false;
+			if (ok) for (let k = 0; k < 3; k++) keep.push(p.getX(i + k), p.getY(i + k), p.getZ(i + k));
+		}
+		const g = new BufferGeometry();
+		g.setAttribute("position", new Float32BufferAttribute(keep, 3));
+		g.computeVertexNormals();
+		return merge([tint(g, [
+			1,
+			1,
+			1
+		]), ...extra.map((e) => tint(e, [
+			1,
+			1,
+			1
+		]))]);
+	}
+	function longHair() {
+		return capGeometry([new CylinderGeometry(.95, 1.05, 2.3, 12, 1, true, Math.PI / 2 + .25, Math.PI - .5).translate(0, -1, .05)]);
+	}
+	function bunHair() {
+		return capGeometry([new IcosahedronGeometry(.42, 1).translate(0, .72, .62)]);
+	}
+	function ringsGeometry(rings, seg = 10) {
+		const pos = [];
+		for (let r = 1; r < rings.length; r++) {
+			const [y0, w0, d0, o0 = 0] = rings[r - 1], [y1, w1, d1, o1 = 0] = rings[r];
+			for (let k = 0; k < seg; k++) {
+				const a0 = k / seg * Math.PI * 2, a1 = (k + 1) / seg * Math.PI * 2;
+				const v = (y, w, d, o, a) => [
+					Math.sin(a) * w,
+					y,
+					Math.cos(a) * d + o
+				];
+				const p00 = v(y0, w0, d0, o0, a0), p01 = v(y0, w0, d0, o0, a1), p10 = v(y1, w1, d1, o1, a0), p11 = v(y1, w1, d1, o1, a1);
+				pos.push(...p00, ...p01, ...p11, ...p00, ...p11, ...p10);
+			}
+		}
+		for (const [y, w, d, o = 0] of [rings[0], rings.at(-1)]) for (let k = 0; k < seg; k++) {
+			const a0 = k / seg * Math.PI * 2, a1 = (k + 1) / seg * Math.PI * 2;
+			pos.push(0, y, o, Math.sin(a1) * w, y, Math.cos(a1) * d + o, Math.sin(a0) * w, y, Math.cos(a0) * d + o);
+		}
+		const g = new BufferGeometry();
+		g.setAttribute("position", new Float32BufferAttribute(pos, 3));
+		g.computeVertexNormals();
+		return tint(g, [
+			1,
+			1,
+			1
+		]);
+	}
+	var TORSO = [
+		[
+			-.02,
+			.15,
+			.1
+		],
+		[
+			.22,
+			.132,
+			.092
+		],
+		[
+			.5,
+			.158,
+			.108,
+			-.006
+		],
+		[
+			.74,
+			.178,
+			.104
+		],
+		[
+			.88,
+			.176,
+			.088,
+			.01
+		],
+		[
+			.97,
+			.11,
+			.07,
+			.01
+		],
+		[
+			1,
+			.06,
+			.05,
+			.01
+		]
+	];
+	var HIPS = [
+		[
+			-.13,
+			.14,
+			.1
+		],
+		[
+			-.05,
+			.165,
+			.11
+		],
+		[
+			.06,
+			.162,
+			.108
+		],
+		[
+			.16,
+			.142,
+			.096
+		]
+	];
+	var SKIRT = [
+		[
+			.16,
+			.15,
+			.105
+		],
+		[
+			.02,
+			.19,
+			.14
+		],
+		[
+			-.28,
+			.26,
+			.21
+		],
+		[
+			-.33,
+			.27,
+			.22
+		]
+	];
+	function limbGeometry() {
+		return tint(clean(new CylinderGeometry(.82, 1, 1.08, 8, 1, true).translate(0, .5, 0)), [
+			1,
+			1,
+			1
+		]);
+	}
+	function shoeGeometry(skate) {
+		const sole = new BoxGeometry(.098, .03, .27).translate(0, .015, -.035);
+		const upper = new BoxGeometry(.09, skate ? .15 : .065, .22).translate(0, (skate ? .15 : .065) / 2 + .03, -.01);
+		const toe = new IcosahedronGeometry(.05, 1).scale(.95, .7, 1).translate(0, .05, -.135);
+		const parts = [
+			tint(clean(sole), [
+				.92,
+				.92,
+				.92
+			]),
+			tint(clean(upper), [
+				1,
+				1,
+				1
+			]),
+			tint(clean(toe), [
+				1,
+				1,
+				1
+			])
+		];
+		if (skate) for (const z of [
+			-.12,
+			-.04,
+			.04,
+			.11
+		]) parts.push(tint(clean(new CylinderGeometry(.03, .03, .08, 8).rotateZ(Math.PI / 2).translate(0, -.015, z)), [
+			.16,
+			.12,
+			.14
+		]));
+		return merge(parts);
+	}
+	var SKIN = [
+		15845285,
+		14724226,
+		13011550,
+		10250819,
+		7227951,
+		4862242,
+		16109749,
+		14262394,
+		11893330
+	];
+	var HAIR = [
+		1840916,
+		3023129,
+		4862756,
+		8016691,
+		10978382,
+		14270602,
+		9211020,
+		10503466,
+		1915499,
+		8007531
+	];
+	var SHIRT = [
+		14239803,
+		3108787,
+		15909198,
+		4168555,
+		16777215,
+		2236962,
+		15039137,
+		8019624,
+		15764028,
+		6273222,
+		10207050,
+		12105904,
+		9055803,
+		2899558
+	];
+	var SPORT = [
+		1626551,
+		16732043,
+		13168700,
+		16747039,
+		3832831,
+		1118481,
+		16777215
+	];
+	var VEST = [
+		2372173,
+		2763306,
+		4938298,
+		5922662,
+		2051402
+	];
+	var PANTS = [
+		3033722,
+		3891087,
+		1975347,
+		11901550,
+		5066061,
+		2236962,
+		7035461,
+		9083560
+	];
+	var SHOES = [
+		15921906,
+		1907997,
+		6965810,
+		14240314,
+		3829721,
+		15261896
+	];
+	var COATS = [
+		13210431,
+		3811870,
+		15656662,
+		9067051,
+		1842204,
+		11565898
+	];
+	var lin = (hex) => {
+		const c = new Color(hex);
+		return [
+			c.r,
+			c.g,
+			c.b
+		];
+	};
+	var pick = (list, r) => list[Math.floor(r * list.length) % list.length];
+	var h01 = (seed, k) => {
+		let h = Math.imul((seed ^ 2654435769) + k * 1663821211, 2246822507);
+		h ^= h >>> 13;
+		h = Math.imul(h, 3266489909);
+		h ^= h >>> 16;
+		return (h >>> 0) / 4294967296;
+	};
+	/** Colours and clothes of a member, from its seed and role. */
+	function lookFor(m, print = null) {
+		const s = m.seed;
+		if (m.kind === "dog") return {
+			coat: lin(pick(COATS, h01(s, 1))),
+			dark: lin(1446416),
+			collar: lin(pick([
+				14239803,
+				3829721,
+				4168555,
+				15909198
+			], h01(s, 2)))
+		};
+		if (m.kind === "duck") return m.drake ? {
+			head: lin(1923638),
+			body: lin(12170408),
+			chest: lin(7027240),
+			tail: lin(2763306),
+			bill: lin(15119394)
+		} : {
+			head: lin(8018490),
+			body: lin(9071176),
+			chest: lin(8019008),
+			tail: lin(5915696),
+			bill: lin(13797930)
+		};
+		const sport = m.sport || m.role === "runner" || m.role === "skater";
+		const vest = m.vest;
+		const r = (k) => h01(s, k);
+		if (print) {
+			const torso = lin(print.top);
+			return {
+				print,
+				skin: lin(pick(SKIN, r(1))),
+				hair: lin(print.hair),
+				style: 0,
+				torso,
+				sleeve: torso,
+				pants: lin(print.bottom),
+				shoes: lin(2628631),
+				skirt: false,
+				shorts: false,
+				shortSleeve: false,
+				skates: false
+			};
+		}
+		const style = m.kind === "child" ? r(5) < .5 ? 0 : r(5) < .8 ? 1 : 2 : r(5) < .42 ? 0 : r(5) < .72 ? 1 : r(5) < .9 ? 2 : 3;
+		const skirt = !sport && !vest && r(8) < .16;
+		const shorts = !skirt && (sport ? r(9) < .7 : r(9) < .25);
+		const shortSleeve = sport || r(10) < .55;
+		const shirt = lin(sport ? pick(SPORT, r(11)) : pick(SHIRT, r(11)));
+		return {
+			skin: lin(pick(SKIN, r(1))),
+			hair: lin(pick(HAIR, r(2) * (m.kind === "child" ? .6 : 1))),
+			style,
+			torso: vest ? lin(pick(VEST, r(12))) : shirt,
+			sleeve: vest ? lin(pick([
+				14674162,
+				16777215,
+				10467286
+			], r(13))) : shirt,
+			pants: lin(sport ? pick([
+				1710618,
+				2829114,
+				3815994
+			], r(14)) : pick(PANTS, r(14))),
+			shoes: lin(pick(SHOES, r(15))),
+			skirt,
+			shorts,
+			shortSleeve,
+			skates: !!m.skates
+		};
+	}
+	var Figures = class {
+		constructor(capacity = 420) {
+			this.group = new Group();
+			this.group.name = "park-life figures";
+			const mat = new MeshStandardMaterial({
+				vertexColors: true,
+				roughness: .82,
+				metalness: 0
+			});
+			const hairMat = new MeshStandardMaterial({
+				vertexColors: true,
+				roughness: .6,
+				metalness: 0
+			});
+			const make = (name, geometry, count, material = mat) => {
+				const mesh = new InstancedMesh(geometry, material, count);
+				mesh.name = "park-life " + name;
+				mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+				mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(count * 3), 3);
+				mesh.instanceColor.setUsage(DynamicDrawUsage);
+				mesh.frustumCulled = false;
+				mesh.count = 0;
+				mesh.castShadow = false;
+				mesh.receiveShadow = false;
+				this.group.add(mesh);
+				return {
+					mesh,
+					n: 0,
+					cap: count
+				};
+			};
+			this.m = {
+				head: make("heads", headGeometry(), capacity),
+				hair0: make("hair short", capGeometry(), capacity, hairMat),
+				hair1: make("hair long", longHair(), capacity, hairMat),
+				hair2: make("hair bun", bunHair(), capacity, hairMat),
+				torso: make("torsos", ringsGeometry(TORSO), capacity),
+				hips: make("hips", ringsGeometry(HIPS, 10), capacity),
+				skirt: make("skirts", ringsGeometry(SKIRT, 12), capacity),
+				limb: make("limbs", limbGeometry(), capacity * 11),
+				ball: make("balls", tint(clean(new IcosahedronGeometry(1, 1)), [
+					1,
+					1,
+					1
+				]), capacity * 9),
+				shoe: make("shoes", shoeGeometry(false), capacity * 2),
+				skate: make("skates", shoeGeometry(true), 40),
+				cone: make("cones", tint(clean(new ConeGeometry(1, 1, 8).translate(0, .5, 0)), [
+					1,
+					1,
+					1
+				]), 200)
+			};
+			this.v = /* @__PURE__ */ new Float64Array(3);
+		}
+		/**
+		* View culling (src/render/pass-cull.ts): each part's instances are written to a source list, and at
+		* each screen render only those in view are drawn.
+		*/
+		usePassCull(registry) {
+			if (this.culled) return;
+			this.culled = true;
+			for (const k in this.m) {
+				const e = this.m[k];
+				e.set = new CulledSet([e.mesh], e.cap, [true]);
+				e.set.minPx = 0;
+				const g = e.mesh.geometry;
+				if (!g.boundingSphere) g.computeBoundingSphere();
+				e.bound = g.boundingSphere;
+			}
+			registry.add({ flush: (views) => {
+				for (const k in this.m) this.m[k].set.flush(views);
+			} });
+		}
+		begin() {
+			for (const k in this.m) this.m[k].n = 0;
+		}
+		end() {
+			for (const k in this.m) {
+				const e = this.m[k];
+				e.mesh.visible = e.n > 0;
+				if (e.set) {
+					e.set.count = e.n;
+					e.set.changed();
+					continue;
+				}
+				e.mesh.count = e.n;
+				if (e.n) {
+					e.mesh.instanceMatrix.needsUpdate = true;
+					e.mesh.instanceColor.needsUpdate = true;
+				}
+			}
+		}
+		put(key, X, Y, Z, P, color) {
+			const e = this.m[key];
+			if (e.n >= e.cap) return;
+			const a = e.set ? e.set.matrices[0] : e.mesh.instanceMatrix.array, o = e.n * 16;
+			a[o] = X[0];
+			a[o + 1] = X[1];
+			a[o + 2] = X[2];
+			a[o + 3] = 0;
+			a[o + 4] = Y[0];
+			a[o + 5] = Y[1];
+			a[o + 6] = Y[2];
+			a[o + 7] = 0;
+			a[o + 8] = Z[0];
+			a[o + 9] = Z[1];
+			a[o + 10] = Z[2];
+			a[o + 11] = 0;
+			a[o + 12] = P[0];
+			a[o + 13] = P[1];
+			a[o + 14] = P[2];
+			a[o + 15] = 1;
+			const c = e.set ? e.set.colors[0] : e.mesh.instanceColor.array, q = e.n * 3;
+			c[q] = color[0];
+			c[q + 1] = color[1];
+			c[q + 2] = color[2];
+			if (e.set) {
+				const b = e.bound, cx = b.center.x, cy = b.center.y, cz = b.center.z;
+				const s = Math.sqrt(Math.max(X[0] * X[0] + X[1] * X[1] + X[2] * X[2], Y[0] * Y[0] + Y[1] * Y[1] + Y[2] * Y[2], Z[0] * Z[0] + Z[1] * Z[1] + Z[2] * Z[2]));
+				e.set.setSphere(e.n, P[0] + X[0] * cx + Y[0] * cy + Z[0] * cz, P[1] + X[1] * cx + Y[1] * cy + Z[1] * cz, P[2] + X[2] * cx + Y[2] * cy + Z[2] * cz, b.radius * s);
+			}
+			e.n++;
+		}
+		/** A capsule-ish limb between world points A and B, radius r (top) in metres. */
+		limb(A, B, r, color, key = "limb") {
+			const yx = B[0] - A[0], yy = B[1] - A[1], yz = B[2] - A[2], l = Math.hypot(yx, yy, yz) || 1e-4;
+			const ux = yx / l, uy = yy / l, uz = yz / l;
+			let rx = 0, ry = 1, rz = 0;
+			if (Math.abs(uy) > .9) {
+				rx = 1;
+				ry = 0;
+			}
+			let xx = uy * rz - uz * ry, xy = uz * rx - ux * rz, xz = ux * ry - uy * rx;
+			const xl = Math.hypot(xx, xy, xz) || 1;
+			xx /= xl;
+			xy /= xl;
+			xz /= xl;
+			const zx = uy * xz - uz * xy, zy = uz * xx - ux * xz, zz = ux * xy - uy * xx;
+			this.put(key, [
+				xx * r,
+				xy * r,
+				xz * r
+			], [
+				yx,
+				yy,
+				yz
+			], [
+				zx * r,
+				zy * r,
+				zz * r
+			], A, color);
+		}
+		/** A shape in a frame: world basis columns (unit) cx, cy, cz, scaled by s = [sx, sy, sz], at P. */
+		framed(key, cx, cy, cz, s, P, color) {
+			this.put(key, [
+				cx[0] * s[0],
+				cx[1] * s[0],
+				cx[2] * s[0]
+			], [
+				cy[0] * s[1],
+				cy[1] * s[1],
+				cy[2] * s[1]
+			], [
+				cz[0] * s[2],
+				cz[1] * s[2],
+				cz[2] * s[2]
+			], P, color);
+		}
+		/** Draw a solved person. root: [x, y, z] world, heading, j: rig joints, d: dims, look. */
+		person(root, heading, j, d, look) {
+			const c = Math.cos(heading), s = Math.sin(heading), [wx, wy, wz] = root;
+			const W = (v) => [
+				wx + v[0] * c - v[2] * s,
+				wy + v[1],
+				wz + v[0] * s + v[2] * c
+			];
+			const Wd = (x, y, z) => [
+				x * c - z * s,
+				y,
+				x * s + z * c
+			];
+			const col = (R, k) => Wd(R[k], R[3 + k], R[6 + k]);
+			const k = d.H / REF_H, g = d.girth * k * (d.child ? 1.05 : 1);
+			const Rp = j.Rp, Rc = j.Rc, Rh = j.Rh;
+			const P = W(j.P);
+			this.framed("torso", col(Rc, 0), col(Rc, 1), col(Rc, 2), [
+				g,
+				d.torso,
+				g
+			], P, look.torso);
+			this.framed(look.skirt ? "skirt" : "hips", col(Rp, 0), col(Rp, 1), col(Rp, 2), [
+				g,
+				k,
+				g
+			], P, look.pants);
+			if (look.skirt) this.framed("hips", col(Rp, 0), col(Rp, 1), col(Rp, 2), [
+				g * .95,
+				k * .9,
+				g * .95
+			], P, look.pants);
+			const neck = W(j.neck), head = W(j.head);
+			this.limb(neck, head, .052 * g, look.skin);
+			const hs = [
+				d.headR * .9,
+				d.headR * 1.04,
+				d.headR * .98
+			];
+			const hx = col(Rh, 0), hy = col(Rh, 1), hz = col(Rh, 2);
+			this.framed("head", hx, hy, hz, hs, head, look.skin);
+			if (look.print) {
+				const r = d.headR * 1.48;
+				this.framed("hair0", hx, hy, hz, [
+					r,
+					r,
+					r
+				], head.map((v, i) => v + .031 * k * hy[i] + .023 * k * hz[i]), look.hair);
+			} else if (look.style < 3) this.framed("hair" + look.style, hx, hy, hz, hs, head, look.hair);
+			const sl = look.shortSleeve ? look.skin : look.sleeve;
+			for (const [sh, el, wr] of [[
+				j.shL,
+				j.elL,
+				j.wrL
+			], [
+				j.shR,
+				j.elR,
+				j.wrR
+			]]) {
+				const S = W(sh), E = W(el), Wr = W(wr);
+				this.limb(S, E, .05 * g, look.sleeve);
+				this.limb(E, Wr, .04 * g, sl);
+				this.ball(S, .058 * g, look.sleeve);
+				this.ball(E, .04 * g, sl);
+				const hx2 = Wr[0] + (Wr[0] - E[0]) * .22, hy2 = Wr[1] + (Wr[1] - E[1]) * .22, hz2 = Wr[2] + (Wr[2] - E[2]) * .22;
+				this.ball([
+					hx2,
+					hy2,
+					hz2
+				], .045 * k, look.skin, 1.25);
+			}
+			const leg2 = look.shorts || look.skirt ? look.skin : look.pants;
+			for (const [hip, kn, an, toe] of [[
+				j.hipL,
+				j.knL,
+				j.anL,
+				j.toL
+			], [
+				j.hipR,
+				j.knR,
+				j.anR,
+				j.toR
+			]]) {
+				const H = W(hip), K = W(kn), A = W(an), To = W(toe);
+				this.limb(H, K, .078 * g, look.skirt ? look.skin : look.pants);
+				this.limb(K, A, .054 * g, leg2);
+				this.ball(K, .056 * g, look.shorts && !look.skirt ? look.skin : leg2);
+				let fx = To[0] - A[0], fy = To[1] - A[1], fz = To[2] - A[2];
+				const fl = Math.hypot(fx, fy, fz) || 1;
+				fx /= fl;
+				fy /= fl;
+				fz /= fl;
+				const Z = [
+					-fx,
+					-fy,
+					-fz
+				];
+				let ux = 0, uy = 1, uz = 0;
+				const dd = ux * Z[0] + uy * Z[1] + uz * Z[2];
+				ux -= Z[0] * dd;
+				uy -= Z[1] * dd;
+				uz -= Z[2] * dd;
+				const ul = Math.hypot(ux, uy, uz) || 1;
+				const Y = [
+					ux / ul,
+					uy / ul,
+					uz / ul
+				];
+				const X = [
+					Y[1] * Z[2] - Y[2] * Z[1],
+					Y[2] * Z[0] - Y[0] * Z[2],
+					Y[0] * Z[1] - Y[1] * Z[0]
+				];
+				const base = [
+					A[0] - Y[0] * d.ankleY * .95 + fx * .06 * k,
+					A[1] - Y[1] * d.ankleY * .95 + fy * .06 * k,
+					A[2] - Y[2] * d.ankleY * .95 + fz * .06 * k
+				];
+				this.framed(look.skates ? "skate" : "shoe", X, Y, Z, [
+					k,
+					k,
+					k * (d.footLen / .258)
+				], base, look.shoes);
+			}
+		}
+		ball(P, r, color, stretch = 1) {
+			this.put("ball", [
+				r,
+				0,
+				0
+			], [
+				0,
+				r * stretch,
+				0
+			], [
+				0,
+				0,
+				r
+			], P, color);
+		}
+		ballFramed(P, X, Y, Z, s, color) {
+			this.framed("ball", X, Y, Z, s, P, color);
+		}
+		/** A dog: state { gait, phase, wag }, size about 0.6 m at the shoulder. */
+		dog(root, heading, st, look, scale = 1) {
+			const c = Math.cos(heading), s = Math.sin(heading), [wx, wy, wz] = root, q = scale;
+			const W = (x, y, z) => [
+				wx + (x * c - z * s) * q,
+				wy + y * q,
+				wz + (x * s + z * c) * q
+			];
+			const Wd = (x, y, z) => [
+				x * c - z * s,
+				y,
+				x * s + z * c
+			];
+			const ph = (st.phase ?? 0) * Math.PI * 2, gait = st.gait ?? "stand";
+			const run = gait === "run", sitting = gait === "sit";
+			const bob = run ? .04 * Math.abs(Math.sin(ph)) : 0, pitch = sitting ? .55 : run ? .06 * Math.sin(ph) : 0;
+			const bodyY = (sitting ? .38 : .44) + bob;
+			const fwd = Wd(0, Math.sin(pitch), -Math.cos(pitch)), up = Wd(0, Math.cos(pitch), Math.sin(pitch)), side = Wd(1, 0, 0);
+			this.framed("ball", side, up, fwd, [
+				.15 * q,
+				.15 * q,
+				.31 * q
+			], W(0, bodyY, .02), look.coat);
+			const chest = W(0, bodyY + .04 + (sitting ? .1 : 0), -.2 + (sitting ? .05 : 0));
+			this.ball(chest, .155 * q, look.coat);
+			const headP = W(0, bodyY + .2 + (sitting ? .16 : 0) + .02 * Math.sin(ph * 2), -.42 + (sitting ? .12 : 0));
+			this.framed("ball", side, Wd(0, 1, 0), Wd(0, 0, 1), [
+				.1 * q,
+				.105 * q,
+				.12 * q
+			], headP, look.coat);
+			const snout = [
+				headP[0] + fwd[0] * .11 * q,
+				headP[1] - .03 * q,
+				headP[2] + fwd[2] * .11 * q
+			];
+			this.ball(snout, .055 * q, look.coat, .85);
+			this.ball([
+				snout[0] + fwd[0] * .05 * q,
+				snout[1] + .012 * q,
+				snout[2] + fwd[2] * .05 * q
+			], .022 * q, look.dark);
+			for (const e of [-1, 1]) this.put("cone", [
+				side[0] * .04 * q,
+				0,
+				side[2] * .04 * q
+			], [
+				e * side[0] * .03 * q,
+				-.1 * q,
+				e * side[2] * .03 * q
+			], [
+				fwd[0] * .02 * q,
+				0,
+				fwd[2] * .02 * q
+			], [
+				headP[0] + side[0] * e * .07 * q,
+				headP[1] + .07 * q,
+				headP[2] + side[2] * e * .07 * q
+			], look.coat);
+			this.limb(W(0, bodyY + .1, -.33 + (sitting ? .06 : 0)), [
+				chest[0],
+				chest[1] + .03 * q,
+				chest[2]
+			], .02 * q, look.collar);
+			for (const [lx, lz, off] of [
+				[
+					-.08,
+					-.22,
+					0
+				],
+				[
+					.08,
+					-.22,
+					.15
+				],
+				[
+					-.08,
+					.2,
+					.5
+				],
+				[
+					.08,
+					.2,
+					.65
+				]
+			]) {
+				const a = ph + off * Math.PI * 2, swing = run ? .2 * Math.sin(a) : 0, lift = run ? .08 * Math.max(0, Math.cos(a)) : 0;
+				const top = W(lx, bodyY - .02 + (sitting && lz > 0 ? -.18 : 0), lz);
+				let paw = W(lx * 1.1, .03 + lift, lz + swing + (sitting && lz > 0 ? -.05 : 0));
+				if (sitting && lz > 0) paw = W(lx * 1.4, .03, lz - .12);
+				this.limb(top, paw, .045 * q, look.coat);
+				this.ball(paw, .04 * q, look.coat, .6);
+			}
+			const wag = Math.sin((st.phase ?? 0) * 9 + (st.wag ? 0 : 0)) * (st.wag || run ? .12 : .03);
+			this.limb(W(0, bodyY + .06, .3), W(wag, bodyY + .24, .46), .03 * q, look.coat);
+		}
+		/** A duck: state { gait, phase, quack, bob }. */
+		duck(root, heading, st, look) {
+			const c = Math.cos(heading), s = Math.sin(heading), [wx, wy, wz] = root;
+			const ph = (st.phase ?? 0) * Math.PI * 2;
+			const roll = .16 * (st.gait === "waddle" ? 1 : .25) * Math.sin(ph), pump = (st.quack ? .05 : 0) + .012 * (st.bob ?? 0);
+			const Wd = (x, y, z) => [
+				x * c - z * s,
+				y,
+				x * s + z * c
+			];
+			const W = (x, y, z) => {
+				const v = Wd(x, y, z);
+				return [
+					wx + v[0],
+					wy + v[1],
+					wz + v[2]
+				];
+			};
+			const side = Wd(Math.cos(roll), Math.sin(roll), 0), up = Wd(-Math.sin(roll), Math.cos(roll), 0), fwd = Wd(0, 0, -1), back = Wd(0, 0, 1);
+			const body = W(0, .17, .02);
+			this.framed("ball", side, up, back, [
+				.11,
+				.095,
+				.18
+			], body, look.body);
+			this.framed("ball", side, up, back, [
+				.095,
+				.085,
+				.07
+			], W(0, .18, -.12), look.chest);
+			this.put("cone", [
+				side[0] * .06,
+				side[1] * .06,
+				side[2] * .06
+			], [
+				back[0] * .12,
+				.05,
+				back[2] * .12
+			], [
+				up[0] * .03,
+				up[1] * .03,
+				up[2] * .03
+			], W(0, .2, .15), look.tail);
+			const neckTop = W(0, .33, -.13 - pump);
+			this.limb(W(0, .2, -.12), neckTop, .04, look.head);
+			this.framed("ball", side, up, back, [
+				.055,
+				.055,
+				.065
+			], neckTop, look.head);
+			this.framed("ball", side, up, back, [
+				.028,
+				.012,
+				.055
+			], [
+				neckTop[0] + fwd[0] * .07,
+				neckTop[1] - .015 + (st.quack ? .01 : 0),
+				neckTop[2] + fwd[2] * .07
+			], look.bill);
+			for (const e of [-1, 1]) {
+				const step = st.gait === "waddle" ? .05 * Math.sin(ph + (e > 0 ? Math.PI : 0)) : 0;
+				this.limb(W(e * .04, .1, 0), W(e * .045, .01, -.01 + step), .012, look.bill);
+				this.framed("ball", Wd(1, 0, 0), Wd(0, 1, 0), Wd(0, 0, 1), [
+					.03,
+					.006,
+					.04
+				], W(e * .045, .006, -.03 + step), look.bill);
+			}
+		}
+	};
+	//#endregion
+	//#region waterfront/ggp-concourse/surface.js
+	var CONCOURSE_LIFT = .12;
+	//#endregion
+	//#region waterfront/promenade/disco.mjs
+	var prints = [
+		[
+			"#d84917",
+			"#ffb835",
+			"#ffe7ac",
+			"#742036",
+			"#322539",
+			"#281916"
+		],
+		[
+			"#007e87",
+			"#52dbbf",
+			"#fff1bc",
+			"#1c2749",
+			"#292b51",
+			"#38221c"
+		],
+		[
+			"#953473",
+			"#ff755c",
+			"#ffe590",
+			"#362459",
+			"#422441",
+			"#201714"
+		],
+		[
+			"#bf7312",
+			"#ecb710",
+			"#fff6ce",
+			"#4b3b25",
+			"#312625",
+			"#52291c"
+		]
+	].map(([top, second, cream, ink, bottom, hair], i) => ({
+		top,
+		second,
+		cream,
+		ink,
+		bottom,
+		hair,
+		name: "disco_" + i
+	}));
+	var cut = new Set([
+		"Female_Adult_01",
+		"Female_Adult_03",
+		"Female_Adult_05",
+		"Male_Adult_02",
+		"Male_Adult_04",
+		"Male_Adult_06",
+		"Male_Adult_08",
+		"Male_Adult_12"
+	].map((name) => "models/crowd/" + name + ".glb"));
+	function discoLook(id, file, dancer = false) {
+		let h = Math.imul(id ^ 2337391233, 2246822507);
+		h = Math.imul(h ^ h >>> 13, 3266489909);
+		h = (h ^ h >>> 16) >>> 0;
+		if (!cut.has(file) || h % (dancer ? 2 : 6)) return null;
+		return prints[(h >>> 16) % prints.length];
+	}
+	//#endregion
+	//#region visionos/core/park-life.mjs
+	/**
+	* index.js: `export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, SMALL_PROP_M = 240;` and its
+	* `const LIFT = 0.085;` (the park ground drawn over the terrain), the car's push (`cd < 2.8`).
+	*/
+	var PARK_LIFE = Object.freeze({
+		liveM: 520,
+		wakeM: 900,
+		nearM: 26,
+		smallPropM: 240,
+		lift: .085,
+		carM: 2.8
+	});
+	/** The shapes a figure is drawn from (figures.js Figures `this.m`), in this order: a part's key. */
+	var PARK_SHAPES = Object.freeze([
+		"head",
+		"hair0",
+		"hair1",
+		"hair2",
+		"torso",
+		"hips",
+		"skirt",
+		"limb",
+		"ball",
+		"shoe",
+		"skate",
+		"cone"
+	]);
+	/** The shapes figures.js draws with its hair material (roughness 0.6, the rest 0.82). */
+	var PARK_HAIR = Object.freeze([
+		"hair0",
+		"hair1",
+		"hair2"
+	]);
+	var outfitOf = (m) => CROWD_FILES[(m.seed >>> 3) % CROWD_FILES.length];
+	function parkPrint(m) {
+		if (m.kind !== "adult" || m.sport || m.vest || m.skates || m.role === "runner" || m.role === "skater") return null;
+		return discoLook(m.seed, outfitOf(m), m.role === "dancer");
+	}
+	var SHAPE_INDEX = new Map(PARK_SHAPES.map((k, i) => [k, i]));
+	/**
+	* The game's figure drawing with its parts kept: figures.js's own person, dog and duck (and their
+	* limb, framed and ball) write through `put`, which this keeps as [shape, X, Y, Z, P, colour].
+	*/
+	function partRecorder() {
+		const fig = Object.create(Figures.prototype);
+		let parts = [];
+		fig.put = (key, X, Y, Z, P, color) => {
+			parts.push([
+				SHAPE_INDEX.get(key),
+				X,
+				Y,
+				Z,
+				P,
+				color
+			]);
+		};
+		return {
+			fig,
+			take() {
+				const out = parts;
+				parts = [];
+				return out;
+			}
+		};
+	}
+	/**
+	* The park's groups (places.mjs placeGroups) stepped as index.js steps them. `ground(x, z)`: the
+	* drawn ground's height (main.js terrainGround); `grounded(x, z)`: whether the drive's slice has
+	* ground there (a group beyond it is never drawn: its ground is not known).
+	*/
+	function createParkLife({ ground, grounded = () => true, low = false } = {}) {
+		const caps = liveCaps(low);
+		const groups = placeGroups().map((g) => ({
+			...g,
+			t: 40 + rand$1(g.seed, "clock") * 300,
+			stare: 0,
+			members: null,
+			live: false
+		}));
+		const recorder = partRecorder();
+		const stats = {
+			live: 0,
+			people: 0,
+			creatures: 0,
+			parts: 0
+		};
+		let awake = false, version = 0, liveIds = [];
+		const layouts = /* @__PURE__ */ new Map();
+		const support = (g, x, z) => g.stage ? g.stageY : ground(x, z) + (g.venue === "concourse" ? CONCOURSE_LIFT : PARK_LIFE.lift);
+		/** A member's parts as figures.js draws them standing (its layout: their shapes and colours never change). */
+		function restParts(m) {
+			if (m.kind === "dog") recorder.fig.dog([
+				0,
+				0,
+				0
+			], 0, {}, m.look, m.scale ?? 1);
+			else if (m.kind === "duck") recorder.fig.duck([
+				0,
+				0,
+				0
+			], 0, {}, m.look);
+			else recorder.fig.person([
+				0,
+				0,
+				0
+			], 0, solvePose(m.d, stand(m.d)), m.d, m.look);
+			return recorder.take();
+		}
+		/**
+		* One frame of index.js update: `eye` the camera ({ x, y, z }), `car` the player's car ({ x, z,
+		* speed }; the taxi, never a sports car: `ride` is the game's riding record, null in the taxi).
+		*/
+		function step(dt, eye, car) {
+			const state = {
+				car,
+				onFoot: false,
+				ride: null
+			};
+			let nearest = Infinity;
+			for (const g of groups) {
+				g.d = Math.hypot(g.x - eye.x, g.z - eye.z, Math.max(0, eye.y - 60) * .8);
+				nearest = Math.min(nearest, g.d);
+			}
+			if (nearest > PARK_LIFE.wakeM) {
+				if (awake) {
+					awake = false;
+					setLive([]);
+				}
+				return;
+			}
+			awake = true;
+			const live = groups.filter((g) => g.d < PARK_LIFE.liveM).sort((a, b) => a.d - b.d).slice(0, caps.groups);
+			for (const g of groups) g.live = false;
+			const player = state.player ?? state.car, onFoot = !!state.onFoot, sports = !!state.ride?.sports, speed = Math.abs(state.car?.speed ?? 0);
+			let people = 0, creatures = 0, parts = 0;
+			for (const g of live) {
+				g.live = true;
+				if (g.stage && g.stageY == null) g.stageY = ground(BANDSHELL.x, BANDSHELL.z) + STAGE.top;
+				if (!g.members) g.members = castGroup(g).map((m) => ({
+					...m,
+					look: lookFor(m, parkPrint(m)),
+					react: 0,
+					wave: 0
+				}));
+				const spec = ACTIVITIES[g.activity];
+				const rx = player ? player.x - g.x : 1e9, rz = player ? player.z - g.z : 1e9, pd = Math.hypot(rx, rz);
+				const stareWanted = !onFoot && sports && pd < 34 + g.radius && speed < 16 && spec.stare === "stop" ? 1 : 0;
+				g.stare += (stareWanted - g.stare) * (1 - Math.exp(-dt * (stareWanted ? 2.5 : 1.2)));
+				g.t = g.t + dt * (1 - .92 * g.stare);
+				const fr = spec.frame(g, g.t, g.members);
+				const c = Math.cos(g.heading), s = Math.sin(g.heading);
+				const target = player ? [rx * c + rz * s, -rx * s + rz * c] : null;
+				const drawn = new Array(g.members.length).fill(null);
+				fr.members.forEach((st, i) => {
+					const m = g.members[i];
+					if (!st) return;
+					let { x, z, heading } = st;
+					let pose = st.pose;
+					if (target && !st.creature && !g.stage) {
+						const r = reactTo(g, m, st, target, {
+							onFoot,
+							sports,
+							speed,
+							dt,
+							distance: pd,
+							stare: g.stare
+						});
+						if (r.weight > .01) ({pose, heading} = reactionPose(m, st, r, g.t));
+					}
+					let wx = g.x + x * c - z * s, wz = g.z + x * s + z * c;
+					if (state.car && !onFoot) {
+						const cx = wx - state.car.x, cz = wz - state.car.z, cd = Math.hypot(cx, cz);
+						if (cd < 2.8 && cd > .001) {
+							wx += cx / cd * (2.8 - cd);
+							wz += cz / cd * (2.8 - cd);
+						}
+					}
+					const wy = support(g, wx, wz) + (st.lift ?? 0);
+					const wh = g.heading + heading;
+					if (st.creature) {
+						if (m.kind === "dog") recorder.fig.dog([
+							wx,
+							wy,
+							wz
+						], wh, st.creature, m.look, m.scale ?? 1);
+						else recorder.fig.duck([
+							wx,
+							wy,
+							wz
+						], wh, st.creature, m.look);
+						creatures++;
+					} else {
+						const j = solvePose(m.d, pose);
+						recorder.fig.person([
+							wx,
+							wy,
+							wz
+						], wh, j, m.d, m.look);
+						people++;
+					}
+					drawn[i] = recorder.take();
+				});
+				let layout = layouts.get(g.id);
+				if (layout && drawn.some((p, i) => p && (p.length !== layout.members[i].length || p.some((q, k) => q[0] !== layout.members[i][k][0])))) layout = null;
+				if (!layout) {
+					layout = {
+						origin: [
+							g.x,
+							support(g, g.x, g.z),
+							g.z
+						],
+						members: g.members.map((m, i) => (drawn[i] ?? restParts(m)).map(([shape, , , , , color]) => [shape, ...color]))
+					};
+					layouts.set(g.id, layout);
+					version++;
+				}
+				layout.drawn = drawn;
+				for (const p of drawn) if (p) parts += p.length;
+			}
+			setLive(live.filter((g) => grounded(g.x, g.z)).map((g) => g.id));
+			stats.live = liveIds.length;
+			stats.people = people;
+			stats.creatures = creatures;
+			stats.parts = parts;
+		}
+		function setLive(ids) {
+			const sorted = [...ids].sort((a, b) => a - b);
+			if (sorted.length !== liveIds.length || sorted.some((id, i) => id !== liveIds[i])) {
+				liveIds = sorted;
+				version++;
+			}
+			for (const id of [...layouts.keys()]) if (!liveIds.includes(id) && !groups[id]?.live) layouts.delete(id);
+		}
+		/**
+		* The live groups as the app builds them: `version` changes whenever a group comes or goes or its
+		* layout changes. Each group: its id and activity, its origin (x, y, z: where its parts are
+		* measured from) and its members' parts in drawing order, [shape (PARK_SHAPES), r, g, b] each
+		* (the part's colour, linear, which the shape's own vertex colours multiply).
+		*/
+		function info() {
+			return {
+				version,
+				groups: liveIds.map((id) => {
+					const g = groups[id], layout = layouts.get(id);
+					return {
+						id,
+						activity: g.activity,
+						venue: g.venue,
+						origin: layout.origin.map((v) => Math.round(v * 1e4) / 1e4),
+						members: layout.members
+					};
+				})
+			};
+		}
+		/**
+		* This frame's parts of the live groups, in info()'s order (group, member, part): PARK_PART
+		* numbers each, the part's basis columns X, Y, Z (world axes, scaled) and its place from the
+		* group's origin. A member not drawn this frame has every part all zeros.
+		*/
+		function packed() {
+			let n = 0;
+			for (const id of liveIds) for (const m of layouts.get(id).members) n += m.length * 12;
+			const out = new Float64Array(n);
+			let o = 0;
+			for (const id of liveIds) {
+				const layout = layouts.get(id), [ox, oy, oz] = layout.origin;
+				layout.members.forEach((member, i) => {
+					const drawn = layout.drawn?.[i];
+					if (!drawn) {
+						o += member.length * 12;
+						return;
+					}
+					for (const [, X, Y, Z, P] of drawn) {
+						out[o++] = X[0];
+						out[o++] = X[1];
+						out[o++] = X[2];
+						out[o++] = Y[0];
+						out[o++] = Y[1];
+						out[o++] = Y[2];
+						out[o++] = Z[0];
+						out[o++] = Z[1];
+						out[o++] = Z[2];
+						out[o++] = P[0] - ox;
+						out[o++] = P[1] - oy;
+						out[o++] = P[2] - oz;
+					}
+				});
+			}
+			return out;
+		}
+		return {
+			step,
+			info,
+			packed,
+			stats,
+			groups,
+			get awake() {
+				return awake;
+			},
+			get version() {
+				return version;
+			}
+		};
+	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 44;
+	var CORE_VERSION = 45;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -74122,6 +88123,10 @@ var FogCityDriveCore = (function(exports) {
 		const boats = harness ? null : createBoats();
 		const airTaxis = harness ? null : createAirTaxis();
 		let scenic = 0;
+		const parkLife = harness ? null : createParkLife({
+			ground: terrainGround,
+			grounded: (x, z) => !world.tileGround || world.tileGround.has(cellKey(Math.floor(x / 500), Math.floor(z / 500)))
+		});
 		let animals = null;
 		let nearRecord = options.nearBodies ?? null, nearBodies = null;
 		let boarding = null;
@@ -74330,6 +88335,18 @@ var FogCityDriveCore = (function(exports) {
 		const airTaxisPacked = () => airTaxis?.packed() ?? [];
 		/** Each piece of the public art's level as last chosen, by art.ids (0 off, 1 its far model, 2 its near one: ART_LEVELS). */
 		const publicArtPacked = () => art?.packed() ?? [];
+		/**
+		* The park's live groups as the app builds them (core/park-life.mjs info: `version`, and each
+		* group's id, activity, origin and its members' parts, [shape, r, g, b]), or null with none.
+		*/
+		const parkLifeInfo = () => parkLife ? {
+			shapes: PARK_SHAPES,
+			hair: PARK_HAIR,
+			part: 12,
+			...parkLife.info()
+		} : null;
+		/** The park's groups' parts as last posed (core/park-life.mjs packed, PARK_PART each). */
+		const parkLifePacked = () => parkLife?.packed() ?? [];
 		/**
 		* The bay's boats and the air taxis posed by the page's clock, which runs from the drive's making
 		* through every tick, crash and new drive alike (main.js `seconds`; its frame hands it to
@@ -75863,6 +89880,15 @@ var FogCityDriveCore = (function(exports) {
 			if (crowd) hearFootsteps();
 			streetWalkers?.frame(car);
 			if (crowd && animals) animals.pose(car, shyOf, DT);
+			parkLife?.step(DT, {
+				x: car.x,
+				y: car.y + BOATS_EYE_M,
+				z: car.z
+			}, {
+				x: car.x,
+				z: car.z,
+				speed: car.speed
+			});
 			if (crowd && nearBodies) stepNear();
 			if (boarding) boarding.step(shift && crowd ? shift.rider() : null, car, suspension, shift ? shift.door : 0);
 			const braking = input.brake > .03 || Math.abs(before.speed) >= .05 && before.speed * input.throttle < 0;
@@ -76514,7 +90540,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 44,
+				coreVersion: 45,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -76590,6 +90616,8 @@ var FogCityDriveCore = (function(exports) {
 			boatsPacked,
 			airTaxisPacked,
 			publicArtPacked,
+			parkLifeInfo,
+			parkLifePacked,
 			parkedInfo,
 			kerbInfo,
 			startRace,
@@ -76763,6 +90791,8 @@ var FogCityDriveCore = (function(exports) {
 			boats,
 			/** The air taxis (core/air-taxis.mjs), for tests. */
 			airTaxis,
+			/** The park's groups (core/park-life.mjs createParkLife), for tests; null in the harness. */
+			parkLife,
 			/** The bodies inside the cars and in their doorways after the last tick (aboard.mjs update), for tests. */
 			get streetcarRiders() {
 				return insideBodies;
@@ -77214,6 +91244,22 @@ var FogCityDriveCore = (function(exports) {
 			* propeller discs' turn in radians (0 unless near).
 			*/
 			airTaxiPoses: () => core.airTaxisPacked(),
+			/**
+			* The park's live groups (drive-core.mjs parkLifeInfo) and how many times they have changed:
+			* read `parkLifeVersion` each frame and the JSON text of `parkLife` only when it moves. The
+			* text: { shapes (the figure shapes, a part's shape indexes them), hair (those drawn with the
+			* hair finish), part (numbers a part takes in parkLifePoses), version, groups: [{ id,
+			* activity, venue, origin [x, y, z], members: [[[shape, r, g, b], ...], ...] }] }, or "null".
+			*/
+			parkLifeVersion: () => core.parkLife?.version ?? -1,
+			parkLife: () => JSON.stringify(core.parkLifeInfo()),
+			/**
+			* The park's groups' parts as the last tick posed them (drive-core.mjs parkLifePacked), in the
+			* text's order (group, member, part): 12 numbers each, the part's basis columns X, Y, Z (world
+			* axes, scaled; a limb's are mirrored, as the game draws it) and its place from the group's
+			* origin; all zeros for a member not drawn.
+			*/
+			parkLifePoses: () => core.parkLifePacked(),
 			/**
 			* The public art's levels as the last call chose them (drive-core.mjs publicArtPacked): one a
 			* piece, in the scene's `publicArt.items` order (the ribbon, the two sculptures, the loop

@@ -38,6 +38,9 @@ import { DT } from '../../src/sim/contract.ts';
 import { FANS_FILE } from './export-fans.mjs';
 import { restoreFans, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from '../core/fans.mjs';
 import { Figures } from '../../waterfront/park-life/figures.js';
+import { createParkLife, PARK_SHAPES, PARK_PART, PARK_HAIR } from '../core/park-life.mjs';
+import { gameParkLife, coreFigureParts, PARK_LIFE_FILE } from './game-park-life.mjs';
+import { meshGroundHeight } from '../../src/sim/world.ts';
 
 export const REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-drive.json', import.meta.url);
 export const RACE_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-race.json', import.meta.url);
@@ -1273,10 +1276,104 @@ export async function exportNearTreesReference() {
   return { rule: record.rule, walk: NEAR_TREES_WALK, trees: trees.map((t) => [r4(t.x), r4(t.z), TREE_MODELS[t.species] ? 1 : 0]), steps };
 }
 
+export const PARK_LIFE_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-park-life.json', import.meta.url);
+/**
+ * The park life reference's walk: along the park ride's way past Marina Green at the ride's pace,
+ * the eye the cab's (BOATS_EYE_M over the road), and the groups kept: the nearest few at the end.
+ */
+export const PARK_LIFE_WALK = Object.freeze({ way: 'park', from: 260, to: 560, speed: 13, groups: 3 });
+
+/**
+ * The park's figures as the game draws them and as the drive lists them: the drive's park life
+ * (core/park-life.mjs) and the game's own index.js (tools/game-park-life.mjs) stepped together
+ * along PARK_LIFE_WALK on the slice's drawn ground; at its end, the nearest groups as the drive
+ * lists them (parkLifeInfo's groups and their poses, as the app reads them) and corners of their
+ * parts where the game's figures put them: [group, part (in the group's order), corner (of the
+ * shape as park-figures.fcm welds it), x, y, z (the game's world), normal (as its shader turns
+ * it), colour (instance colour times vertex colour, in 8-bit sRGB)].
+ */
+export async function exportParkLifeReference() {
+  const { Color, Vector3 } = await import('three');
+  const { exportParkLife } = await import('./export-scene.mjs');
+  const slice = JSON.parse(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
+  const drive = createDriveCore(slice);
+  const ground = (x, z) => meshGroundHeight(drive.world, x, z);
+  const core = createParkLife({ ground }), game = await gameParkLife(ground);
+  const way = drive.ways.find((w) => w.id === PARK_LIFE_WALK.way).route;
+  const step = PARK_LIFE_WALK.speed * DT;
+  let ticks = 0, car = null;
+  for (let s = PARK_LIFE_WALK.from; s <= PARK_LIFE_WALK.to; s += step) {
+    const p = way.at(s, way.lane(s));
+    car = { x: p.x, z: p.z, speed: PARK_LIFE_WALK.speed };
+    const eye = { x: p.x, y: ground(p.x, p.z) + BOATS_EYE_M, z: p.z };
+    core.step(DT, eye, car);
+    game.update(DT, eye, car);
+    ticks++;
+  }
+  // (the drive's parts are the game's, shape by shape in its drawing order)
+  const want = game.figures(), got = coreFigureParts(core, PARK_SHAPES, PARK_PART);
+  for (const k of PARK_SHAPES) {
+    if (want[k].count !== got[k].length) throw new Error(`the game draws ${want[k].count} of park shape ${k}, the drive ${got[k].length}`);
+    got[k].forEach((part, i) => {
+      const m = want[k].matrices.subarray(i * 16, i * 16 + 16);
+      const ref = [m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10], m[12], m[13], m[14]];
+      if (ref.some((v, j) => Math.abs(v - part[j]) > 1e-3)) throw new Error(`park shape ${k} ${i}: the drive's part is not the game's`);
+    });
+  }
+  // (the game's instance of each of the drive's parts: its shape's count so far, in drawing order)
+  const info = core.info(), packed = core.packed();
+  const instance = new Map(), seen = Object.fromEntries(PARK_SHAPES.map((k) => [k, 0]));
+  const offsets = new Map();
+  let o = 0;
+  for (const g of info.groups) { offsets.set(g.id, o); for (const m of g.members) o += m.length * PARK_PART; }
+  for (const live of core.groups.filter((g) => g.live).sort((a, b) => a.d - b.d)) {
+    const g = info.groups.find((x) => x.id === live.id);
+    if (!g) continue;
+    let k = 0;
+    for (const member of g.members) for (const [shape] of member) {
+      const at = offsets.get(g.id) + k * PARK_PART;
+      if (!packed.subarray(at, at + PARK_PART).every((n) => n === 0)) instance.set(`${g.id}:${k}`, seen[PARK_SHAPES[shape]]++);
+      k++;
+    }
+  }
+  const kept = [...info.groups].sort((a, b) => core.groups[a.id].d - core.groups[b.id].d).slice(0, PARK_LIFE_WALK.groups);
+  const file = readFCMesh(exportParkLife().file);
+  const shape = (k) => file.part(file.header.nodes.find((n) => n.name === `park-figure:${k}`).parts[0]);
+  const r6 = (v) => Math.round(v * 1e6) / 1e6;
+  const corners = [], poses = [];
+  kept.forEach((g, gi) => {
+    const from = offsets.get(g.id), count = g.members.reduce((n, m) => n + m.length, 0);
+    poses.push(...Array.from(packed.subarray(from, from + count * PARK_PART), r6));
+    const parts = g.members.flat();
+    parts.forEach(([shapeIndex], k) => {
+      const i = instance.get(`${g.id}:${k}`);
+      if (i === undefined || k % 5) return;
+      const key = PARK_SHAPES[shapeIndex], geo = shape(key), n = geo.positions.length / 3;
+      const m = want[key].matrices.subarray(i * 16, i * 16 + 16), c = want[key].colours.subarray(i * 3, i * 3 + 3);
+      const X = [m[0], m[1], m[2]], Y = [m[4], m[5], m[6]], Z = [m[8], m[9], m[10]];
+      const dot = (a) => a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
+      for (const v of [0, Math.floor(n / 2), n - 1]) {
+        const p = new Vector3(geo.positions[v * 3], geo.positions[v * 3 + 1], geo.positions[v * 3 + 2]).applyMatrix4({ elements: m });
+        // (three's defaultnormal_vertex for instancing: the normal over each column's squared length, then the columns)
+        const a = geo.normals[v * 3] / dot(X), b = geo.normals[v * 3 + 1] / dot(Y), d = geo.normals[v * 3 + 2] / dot(Z);
+        const nrm = new Vector3(X[0] * a + Y[0] * b + Z[0] * d, X[1] * a + Y[1] * b + Z[1] * d, X[2] * a + Y[2] * b + Z[2] * d).normalize();
+        const seen8 = new Color(...[0, 1, 2].map((j) => Math.min(1, Math.max(0, c[j] * geo.colors[v * 3 + j])))).convertLinearToSRGB();
+        corners.push([gi, k, v, r6(p.x), r6(p.y), r6(p.z), r6(nrm.x), r6(nrm.y), r6(nrm.z), ...[seen8.r, seen8.g, seen8.b].map((x) => Math.round(x * 255))]);
+      }
+    });
+  });
+  const roundGroup = (g) => ({ ...g, members: g.members.map((m) => m.map(([shape, r, gg, b]) => [shape, r, gg, b])) });
+  return {
+    source: PARK_LIFE_FILE, walk: PARK_LIFE_WALK, ticks, eye: [r6(car.x), r6(car.z)],
+    info: { shapes: PARK_SHAPES, hair: PARK_HAIR, part: PARK_PART, version: info.version, groups: kept.map(roundGroup) },
+    poses, corners,
+  };
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

@@ -372,6 +372,27 @@ public final class DriveCore {
         ArtLevel.levels(packed: numbers("publicArtLevels"))
     }
 
+    /// How many times the park's live groups have changed (drive-core.mjs parkLife's version): read
+    /// parkLife() again only when it moves. -1 without park life.
+    public func parkLifeVersion() -> Int {
+        let v = number("parkLifeVersion")
+        return v.isFinite ? Int(v.rounded()) : -1
+    }
+
+    /// The park's live groups as the drive draws them (drive-core.mjs parkLifeInfo: the web game's
+    /// waterfront/park-life/index.js on Marina Green and in Golden Gate Park, asleep while the cab
+    /// is far from every park): each group's members' parts, shape and colour; nil without park life.
+    public func parkLife() -> ParkLifeInfo? {
+        decoded(ParkLifeInfo.self, "parkLife")
+    }
+
+    /// The park's groups' parts as the last tick posed them (drive-core.mjs parkLifePacked), in
+    /// parkLife()'s order: ParkLifeInfo.part numbers each (the part's basis columns, then its place
+    /// from its group's origin).
+    public func parkLifePoses() -> [Double] {
+        numbers("parkLifePoses")
+    }
+
     /// The kerb-parked cars as they stand at their kerbs, in the order the "parkedView" and "parked"
     /// events count them, with the numbers of the game's view; nil when the street has none. They
     /// are the game's own (waterfront/parked.mjs on the slice's streets and parking rules): solid,

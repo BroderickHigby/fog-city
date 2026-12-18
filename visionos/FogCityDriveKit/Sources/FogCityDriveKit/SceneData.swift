@@ -708,6 +708,31 @@ public struct SceneManifest: Decodable {
     }
     /// Nil in a scene exported before the air taxis.
     public var airTaxis: AirTaxis?
+    /// The park's figures (export-scene.mjs exportParkLife): the shapes the web game's park life
+    /// draws its people, dogs and ducks from (waterfront/park-life/figures.js: a head, three hair
+    /// styles, torso, hips, skirt, limb, ball, shoe, skate boot and cone), a node each in `file`
+    /// with its vertex colours, in the game's figure finish or, for the hair, its hair finish.
+    /// Where each part is and its colour are the drive's (ParkLifeInfo, DriveCore.parkLifePoses).
+    public struct ParkLife: Decodable {
+        public struct Shape: Decodable, Equatable {
+            public var node: String
+            /// 0 the figure finish, 1 the hair's.
+            public var material: Int
+            public var vertices: Int
+            public var triangles: Int
+        }
+        public var file: String
+        public var source: String
+        /// The shapes in the order a part names them (ParkLifeInfo.shapes).
+        public var shapes: [String]
+        /// Those drawn in the hair finish.
+        public var hair: [String]
+        /// The numbers a part takes in the drive's poses.
+        public var part: Int
+        public var nodes: [String: Shape]
+    }
+    /// Nil in a scene exported before the park's figures.
+    public var parkLife: ParkLife?
     /// The public art beside the course (export-scene.mjs exportPublicArt: main.js's createPublicArt
     /// made on the whole city, waterfront/public-art): the Promenade Ribbon's paving and glass as
     /// index.js drapes them (in the city's metres), Coralee's and Got Framed's near and far models,
