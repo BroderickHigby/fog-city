@@ -126,6 +126,9 @@ export const COURSES = Object.freeze([
     grade: Object.freeze({ from: 610, kerb: 8, kerbSpan: Object.freeze([610, 800]) }),
     // (the jumps the course keeps, by lap metre: the climb's level crossings on Hyde St)
     jumps: Object.freeze([Object.freeze({ s: 400, name: 'Hyde St at Francisco St' }), Object.freeze({ s: 480, name: 'Hyde St at Chestnut St' })]),
+    // (the crest the climb ends on: Hyde St levels out into the Lombard St crossing, and a car over it at
+    // climbing pace goes light just as it turns. The drivers plan to be at turning speed before it.)
+    lips: Object.freeze([Object.freeze({ s: 552, to: 580, name: 'Hyde St at Lombard St' })]),
     bounds: Object.freeze([-3000, -2000, -1400, -500]),
     stops: Object.freeze([['n26701000', 'Bay St'], ['n30059000', 'Bay St'], ['n25583000', 'Bay St'], ['n25577000', 'Hyde St'], ['n30027000', 'Hyde St'], ['n25571000', 'Hyde St at Chestnut St'],
       ['n25570000', 'Hyde St'], ['n25565000', 'The crooked block'], ['n25566000', 'Lombard St'], ['n26691000', 'Polk St'], ['n26690000', 'Polk St'], ['n26702000', 'Polk St'], ['n26701000', 'Bay St']]),
@@ -203,12 +206,35 @@ export function buildCourse(roads, def, { north = null } = {}) {
   if (def.closed) route = unrolled(it, def.laps, def.runOut ?? 80);
   else route = windowedRoute(makeRoute(it));
   const lapLength = def.closed ? route.lapLength : route.length;
+  const spans = airSpans(def);
+  if (spans.length) route = { ...route, air: (a, b) => airBetween(spans, def.closed ? lapLength : Infinity, a, b) };
   const start = def.start ?? 40;
   const finish = def.closed ? start + def.laps * lapLength : route.length - (def.runOut ?? 60);
   const gates = [];
   for (let s = start + COURSE_RULES.gateFirst; s < finish - 100; s += COURSE_RULES.gateEvery) gates.push(Math.round(s));
   return { ...def, route, start, finish, gates: Object.freeze(gates), length: finish - start, lapLength, closed: Boolean(def.closed), startPose: route.at(start),
     boostSpots: courseBoostSpots(route, start, finish) };
+}
+
+/**
+ * Where a car at race pace has its wheels off the road, by lap metre: each jump the course keeps, from its
+ * lip `AIR.flight` m on, and each lip a climb ends on (def.lips: { s, to }). The speed plan does no braking
+ * there (autopilot.mjs: route.air), so a driver is at the speed of the bend after it before he leaves the road.
+ */
+export const AIR = Object.freeze({ flight: 35 });
+export function airSpans(def) {
+  return [...(def.jumps ?? []).map((j) => [j.s, j.s + AIR.flight]), ...(def.lips ?? []).map((l) => [l.s, l.to])].sort((a, b) => a[0] - b[0]);
+}
+/** The metres of `spans` between route metres a and b (a closed course's spans repeat every `lap` m). */
+export function airBetween(spans, lap, a, b) {
+  if (!(b > a)) return 0;
+  let got = 0;
+  const k0 = Number.isFinite(lap) ? Math.floor(a / lap) : 0, k1 = Number.isFinite(lap) ? Math.floor(b / lap) : 0;
+  for (let k = k0; k <= k1; k++) {
+    const off = Number.isFinite(lap) ? k * lap : 0;
+    for (const [s0, s1] of spans) got += Math.max(0, Math.min(b, s1 + off) - Math.max(a, s0 + off));
+  }
+  return got;
 }
 
 /**

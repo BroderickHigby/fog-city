@@ -26,7 +26,7 @@ const HZ = 60;
  * boost (whether the test driver spends earned NOS) }. Returns
  * { order ([{ key, name, at (s) | null, best }]), player (its position 1..8), winner, hits, ... }.
  */
-export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1, paceBase = 1, seconds = 420, after = 40, entries = FIELD, boost = true, onTick = null }) {
+export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1, paceBase = 1, seconds = 420, after = 40, entries = FIELD, boost = true, onTick = null, street = null }) {
   const dt = 1 / HZ, route = course.route, finish = course.finish, gates = course.gates;
   const targetOffset = (s) => route.lane(s) - (route.street(s).oneway ? 1.8 : 2.4);
   const tireHeight = () => 0;
@@ -51,7 +51,7 @@ export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1,
     const youIn = at.has('player');
     const player = youIn ? null : carView('player', car, near);
     // the rivals (index.js tick): the band from each one's lead over the player
-    const r = stepRivals(rivals, { route, world, dt, racing: true, finish, gates, people: [], targetOffset, ground, tireHeight, boostSpots,
+    const r = stepRivals(rivals, { route, world, dt, racing: true, finish, gates, people: [], targetOffset, ground, tireHeight, boostSpots, obstacles: street,
       done: (it) => at.has(it.key), viewer: { x: car.x, z: car.z },
       player, pace: (it) => bandPace(paceBase * (course.pace ?? 1), (it.d.progress.best - you.best) / Math.max(8, Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0)), finish - it.d.progress.best),
       leadS: (it) => (it.d.progress.best - you.best) / 20, cells: (it) => readyCells(cells, pickups, tick, it.d.progress.s % lap) .map((c) => ({ ...c, s: c.s + Math.floor(it.d.progress.s / lap) * (Number.isFinite(lap) ? lap : 0) })) });
@@ -87,7 +87,7 @@ export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1,
       pips: pipsReady(rc.boost), firing: firing(rc.boost), drifting: rc.drift.phase === 'drift' });
     const stepped = stepRaceCar(rc, tune, { drift: Boolean(auto.drift), boost: Boolean(auto.boost), steer: auto.steer, throttle: auto.throttle, brake: auto.brake }, car, dt);
     rc = stepped.raceCar;
-    const contacts = [], obstacles = [];
+    const contacts = [], obstacles = [...(street?.({ x: car.x, z: car.z }) ?? [])];
     if (tick >= graceUntil) for (const it of rivals) if (Math.abs(it.d.car.x - car.x) < 14 && Math.abs(it.d.car.z - car.z) < 14 && it.d.grace <= 0) obstacles.push(...daxCircles(it.d, it.key));
     const next = stepCarBody({ world, car, input: { throttle: auto.throttle, steer: auto.steer, brake: auto.brake, actions: 0 }, obstacles, contacts, suspension: susp,
       limits: carLimits(car, susp, ROAD.wheels, 0, { manual: true, tune: stepped.tune }), roadFeel: ROAD, tireHeight, dt });
