@@ -29,4 +29,6 @@ __pycache__/
 # the street scenery captured from the web game (node visionos/tools/capture-scenery.mjs); scenery.json is kept
 /visionos/FogCityVision/Resources/Scenery/*/scenery.fcm
 /visionos/FogCityVision/*.xcodeproj/
+# the app icon's layers, drawn from the game's logo by visionos/tools/draw-vision-icon.sh at build time
+/visionos/FogCityVision/Assets.xcassets/AppIcon.solidimagestack/
 /visionos/FogCityDriveKit/.build/

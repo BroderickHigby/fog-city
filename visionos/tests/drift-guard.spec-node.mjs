@@ -4453,3 +4453,26 @@ test('the game still draws its street trees at the far level out to 700 m, place
     "const FOLIAGE = 'waterfront-city/sf:foliage';",
   ]) assert.ok(tool.includes(line), `capture-scenery.mjs: ${line}`);
 });
+
+test('the game\'s logo still splits into the sun and the words as the app icon\'s tool cuts it', () => {
+  // visionos/tools/make-vision-icon.swift draws the visionOS icon's middle layer from the logo without
+  // its words (the group from `<g font-family=` to the file's end) and the front layer without its sun
+  // (the sun's group, which holds no group of its own); it stops a build when a cut is not there once
+  const logo = read('src/ui/loading/logo.svg'), tool = read('visionos/tools/make-vision-icon.swift');
+  const once = (text, piece) => text.split(piece).length - 1 === 1;
+  for (const line of [
+    'let sunOnly = cut(svg, from: "<g font-family=", to: "\\n  </g>\\n</svg>") + "\\n</svg>\\n"',
+    'let wordsOnly = cut(svg, from: "<g clip-path=\\"url(#sunClip)\\"", to: "</g>")',
+  ]) assert.ok(tool.includes(line), `make-vision-icon.swift: ${line}`);
+  assert.ok(once(logo, '<g font-family='), 'logo.svg: one group of words');
+  assert.ok(logo.endsWith('\n  </g>\n</svg>\n') || logo.endsWith('\n  </g>\n</svg>'), 'logo.svg: the words\' group runs to the end');
+  assert.ok(once(logo, '<g clip-path="url(#sunClip)"'), 'logo.svg: one sun');
+  const sunAt = logo.indexOf('<g clip-path="url(#sunClip)"'), sunEnd = logo.indexOf('</g>', sunAt);
+  assert.ok(!logo.slice(sunAt + 2, sunEnd).includes('<g'), 'logo.svg: the sun\'s group holds no group');
+  assert.ok(logo.indexOf('<g font-family=') > sunEnd, 'logo.svg: the sun before the words');
+  assert.ok(/viewBox="250 70 700 640" width="700" height="640"/.test(logo), 'logo.svg: 700 x 640, as the tool places it');
+  assert.ok(tool.includes('let logoRect = NSRect(x: (side - 700) / 2, y: (side - 640) / 2, width: 700, height: 640)'), 'make-vision-icon.swift: the logo in the middle at its own size');
+  // the app builds it: the pre-build script and the catalog's icon name
+  const project = read('visionos/FogCityVision/project.yml');
+  assert.ok(project.includes('"$SRCROOT/../tools/draw-vision-icon.sh"') && project.includes('ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon') && project.includes('- path: Assets.xcassets'), 'project.yml: the icon drawn and compiled');
+});

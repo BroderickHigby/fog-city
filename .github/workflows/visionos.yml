@@ -183,33 +183,35 @@ jobs:
             -I "$MODS" visionos/FogCityVision/Sources/*.swift
           echo "visionOS type-check passed"
       - name: The app icon from the game's logo, drawn and compiled for visionOS as Xcode does
-        # visionos/tools/make-vision-icon.swift draws the three layers on a Mac (the logo's fonts are
-        # the Mac's); actool then compiles the app's asset catalog (or, until one is committed, the
-        # icon just drawn) for visionOS, which an App Store or TestFlight upload needs.
+        # visionos/tools/draw-vision-icon.sh draws the three layers on a Mac as the app's pre-build
+        # script does (the logo's fonts are the Mac's); actool then compiles the app's asset catalog
+        # for visionOS, which an App Store or TestFlight upload needs. The hosted Intel images have
+        # no visionOS device type for actool ("Failed to find device type ... IBVisionIdiom", Dec 18
+        # on macos-15-intel and macos-26-intel): there it is a warning, and the simulator job's
+        # build compiles the catalog with the app.
         if: ${{ !cancelled() }}
         continue-on-error: true
         run: |
           set -e
-          OUT="$RUNNER_TEMP/vision-icon/AppIcon.solidimagestack"
-          xcrun swift visionos/tools/make-vision-icon.swift src/ui/loading/logo.svg "$OUT"
-          CAT="$RUNNER_TEMP/vision-icon-catalog/Assets.xcassets"; mkdir -p "$CAT"
-          if [ -d visionos/FogCityVision/Assets.xcassets/AppIcon.solidimagestack ]; then
-            cp -R visionos/FogCityVision/Assets.xcassets/. "$CAT/"
-            for f in back middle front; do
-              cmp "$OUT"/*.solidimagestacklayer/Content.imageset/$f.png "$CAT"/AppIcon.solidimagestack/*.solidimagestacklayer/Content.imageset/$f.png 2>/dev/null \
-                && echo "$f.png: the committed layer is this Mac's drawing" || echo "$f.png: drawn differently here than the committed layer"
-            done
-          else
-            printf '{\n  "info" : {\n    "author" : "xcode",\n    "version" : 1\n  }\n}\n' > "$CAT/Contents.json"
-            cp -R "$OUT" "$CAT/"
-          fi
+          visionos/tools/draw-vision-icon.sh --force
+          STACK=visionos/FogCityVision/Assets.xcassets/AppIcon.solidimagestack
+          for f in Front/front Middle/middle Back/back; do
+            png="$STACK/${f%/*}.solidimagestacklayer/Content.imageset/${f#*/}.png"
+            sips -g pixelWidth -g pixelHeight -g hasAlpha "$png" | tail -3
+          done
+          mkdir -p "$RUNNER_TEMP/vision-icon"; cp -R "$STACK" "$RUNNER_TEMP/vision-icon/"
           BUILT="$RUNNER_TEMP/vision-icon-built"; mkdir -p "$BUILT"
-          xcrun actool "$CAT" --compile "$BUILT" --platform xros --minimum-deployment-target 2.0 --target-device vision \
-            --app-icon AppIcon --output-partial-info-plist "$BUILT/partial.plist" --errors --warnings --notices \
+          xcrun actool visionos/FogCityVision/Assets.xcassets --compile "$BUILT" --platform xros \
+            --minimum-deployment-target 2.0 --target-device vision --app-icon AppIcon \
+            --output-partial-info-plist "$BUILT/partial.plist" --errors --warnings --notices \
             --output-format human-readable-text 2>&1 | tee "$RUNNER_TEMP/vision-icon-actool.log"
+          if grep -q "Failed to find device type" "$RUNNER_TEMP/vision-icon-actool.log"; then
+            echo "::warning::this Mac's Xcode has no visionOS device type for actool: the icon was drawn but not compiled here (the simulator build compiles it)"
+            exit 0
+          fi
+          if grep -q -i "error" "$RUNNER_TEMP/vision-icon-actool.log"; then echo "::error::actool reported an error for the icon"; exit 1; fi
           cat "$BUILT/partial.plist"
           xcrun assetutil --info "$BUILT/Assets.car" | tee "$RUNNER_TEMP/vision-icon-assetutil.log" | head -120
-          if grep -q -i "error" "$RUNNER_TEMP/vision-icon-actool.log"; then echo "::error::actool reported an error for the icon"; exit 1; fi
           grep -q AppIcon "$BUILT/partial.plist"
           echo "visionOS app icon compiled"
       - if: ${{ !cancelled() }}

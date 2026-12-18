@@ -6,9 +6,9 @@
 // Each layer is a 1024 px square; the logo keeps its own 700 x 640 size in the middle, where the
 // circle the system cuts leaves all of it (its widest part, the banner's corners, comes to 437 px
 // from the centre of 512).
-// On a Mac (the logo's fonts are the Mac's: Futura first), from the repository root:
-//   xcrun swift visionos/tools/make-vision-icon.swift src/ui/loading/logo.svg \
-//     visionos/FogCityVision/Assets.xcassets/AppIcon.solidimagestack
+// The app's build runs it before it compiles the asset catalog (visionos/tools/draw-vision-icon.sh,
+// project.yml's third pre-build script), on the Mac that builds it (the logo's fonts are the Mac's:
+// Futura first). By hand, from the repository root: visionos/tools/draw-vision-icon.sh --force
 // It writes the stack whole: its Contents.json files and back.png, middle.png and front.png.
 import AppKit
 import Foundation

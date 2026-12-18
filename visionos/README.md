@@ -2595,8 +2595,13 @@ in to the team:
    TestFlight app on the headset, without a review.
 
 The app declares no non-exempt encryption (`ITSAppUsesNonExemptEncryption`: it only hashes
-textures), so the upload asks no export question. Its icon is drawn from the game's logo
-(`tools/make-vision-icon.swift`). An Xbox or PlayStation controller pairs in the headset's
+textures), so the upload asks no export question. Its icon is drawn from the game's logo at
+build time: the third pre-build step runs `tools/draw-vision-icon.sh`, which draws the three
+layers with `tools/make-vision-icon.swift` (the sun in the middle layer, the words in front, the
+night gradient behind) into `FogCityVision/Assets.xcassets` when they are missing or older than
+the logo, and the build compiles them (the layers are not committed; the logo is their one
+source). The hosted Intel Macs draw it but cannot compile it for visionOS (their Xcode has no
+visionOS device type for `actool`), so the first archive is the first full check. An Xbox or PlayStation controller pairs in the headset's
 Settings, Bluetooth; the app reads it as an extended gamepad. Uploading from GitHub Actions
 instead needs an App Store Connect API key with the Admin role (Apple's cloud signing asks for
 it), its key ID and issuer ID, and the team ID as repository secrets.
@@ -3066,6 +3071,10 @@ The cloud cannot measure or judge these:
     that hold only far trees; the trees 75 to 225 m off stay, in the near chunks), and say
     whether the tree line behind the waterfront and round the Great Meadow is worth it, and
     whether the far chunks coming and going at 450 m can be seen.
+49. **The app icon** (three layers drawn from the game's logo at build time): look at it on the
+    Home View, where visionOS draws the layers a little apart and lifts them as the eye rests on
+    the icon; say whether the words in front of the sun read well at that size, and whether the
+    logo needs to sit smaller in the circle.
 
 ## Street scenery from the running game
 

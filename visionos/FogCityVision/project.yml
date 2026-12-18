@@ -37,6 +37,10 @@
 # east end, Marina Green, the Great Meadow, Upper Fort Mason) as its coastal material draws them, with
 # each site's own mesh (`node visionos/tools/capture-coastal-ground.mjs`, about 2.5 minutes; committed;
 # it goes into city.fcm, not into the app by itself).
+# Assets.xcassets holds the app icon: its three layers are drawn from the game's loading-screen logo
+# (src/ui/loading/logo.svg) by the third pre-build script (visionos/tools/draw-vision-icon.sh, which
+# runs tools/make-vision-icon.swift with the Mac's fonts); only the catalog's Contents.json is
+# committed.
 name: FogCityVision
 options:
   minimumXcodeGenVersion: 2.42.0
@@ -56,6 +60,7 @@ targets:
     platform: visionOS
     sources:
       - path: Sources
+      - path: Assets.xcassets
       - path: Resources/DriveCore.js
         buildPhase: resources
       - path: Resources/embarcadero.slice.json
@@ -107,6 +112,13 @@ targets:
           export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.volta/bin:$HOME/.nvm/versions/node/current/bin:$PATH"
           cd "$SRCROOT/../.."
           node visionos/tools/capture-scenery.mjs || echo "warning: no street scenery captured (node visionos/tools/capture-scenery.mjs); the app draws the drive without it"
+      - name: Draw the app icon from the game's logo
+        basedOnDependencyAnalysis: false
+        script: |
+          # The three layers of the visionOS icon, drawn when missing or older than the logo or the
+          # tool (a few seconds); the asset catalog step after it compiles them.
+          set -e
+          "$SRCROOT/../tools/draw-vision-icon.sh"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: fun.fogcity.vision
@@ -116,6 +128,7 @@ targets:
         MARKETING_VERSION: 0.1.0
         CURRENT_PROJECT_VERSION: 1
         TARGETED_DEVICE_FAMILY: "7"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   FogCityVisionTests:
     type: bundle.unit-test
     platform: visionOS
