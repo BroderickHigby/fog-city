@@ -94,6 +94,9 @@ struct ControlPanel: View {
                 Button { model.send(.recenter) } label: { Label("Recenter", systemImage: "scope").frame(width: 150, height: 50) }
                 Button { model.send(.recover) } label: { Label("Put back", systemImage: "arrow.uturn.backward").frame(width: 150, height: 50) }
             }
+            if !model.frameRate.isEmpty {
+                Text(model.frameRate).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            }
         }
         .padding(22)
         .glassBackgroundEffect()

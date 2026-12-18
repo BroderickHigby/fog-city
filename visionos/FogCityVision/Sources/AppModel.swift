@@ -28,6 +28,10 @@ final class AppModel {
     /// The game's credits (the slice's: the web game's own list and pages), for the launcher.
     let credits: Credits?
     var status = ""
+    /// How the headset keeps up, for whoever drives a TestFlight build without Xcode's console:
+    /// frames a second and the slowest of the last five seconds' frames (the 95th in a hundred),
+    /// and what the game's tick costs (the panel's last line; the console has the whole of it).
+    var frameRate = ""
     var hud = HUD()
     var commands: [Command] = []
     var touch = TouchState()

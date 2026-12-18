@@ -2576,11 +2576,38 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
 
 ## Needs Apple hardware (for whoever has the headset)
 
+### Putting it on TestFlight
+
+The cloud cannot sign or upload: that needs the Apple developer account's own Mac (or its API
+key). Once, the account holder creates the app in App Store Connect (Apps, New App: platform
+visionOS, bundle ID `fun.fogcity.vision`, registered under Identifiers first if it is not
+listed); Apple's API cannot create an app record. Then for each build, on a Mac with Xcode signed
+in to the team:
+
+1. From the repo root, `pnpm install`; then `cd visionos/FogCityVision && xcodegen generate`.
+2. Open `FogCityVision.xcodeproj`, choose the team under the FogCityVision target's Signing &
+   Capabilities (signing is automatic), and raise the build number (`CURRENT_PROJECT_VERSION` in
+   `project.yml`, or let the upload's "Manage version and build number" do it).
+3. Choose Any visionOS Device as the destination and Product, Archive. The pre-build steps export
+   the scene and capture the street scenery from the game first (about 20 minutes the first time).
+4. In the Organizer, Distribute App, TestFlight Internal Only (or TestFlight & App Store), Upload.
+   Once App Store Connect has processed it, the account's own testers install it from the
+   TestFlight app on the headset, without a review.
+
+The app declares no non-exempt encryption (`ITSAppUsesNonExemptEncryption`: it only hashes
+textures), so the upload asks no export question. Its icon is drawn from the game's logo
+(`tools/make-vision-icon.swift`). An Xbox or PlayStation controller pairs in the headset's
+Settings, Bluetooth; the app reads it as an extended gamepad. Uploading from GitHub Actions
+instead needs an App Store Connect API key with the Admin role (Apple's cloud signing asks for
+it), its key ID and issuer ID, and the team ID as repository secrets.
+
 The cloud cannot measure or judge these:
 
 1. **Frame timing on device**: 90 Hz with both eyes, the city and landmarks in view; watch the
    five-second `FogCityVision: t …` lines in the Xcode console (median, p95 and worst dt), and
-   RealityKit Trace in Instruments. Simulator frame times say nothing about the headset. The
+   RealityKit Trace in Instruments. Without Xcode (a TestFlight build), the control panel's last
+   line says the same every five seconds: frames a second, the time 95% of frames come within,
+   and the game's median tick. Simulator frame times say nothing about the headset. The
    whole course is a lot to draw: the city's blocks within 2.5 km are about 0.8 M triangles all
    the way (0.88 M at most), and the street scenery within 450 m is under 0.9 M as far as Pier 39,
    about 1.0 M through the wharf and 1.46 M at its most, by the grocery on Marina Boulevard, whose car park the game fills
