@@ -50,6 +50,8 @@ function bunHair() { return capGeometry([new T.IcosahedronGeometry(0.42, 1).tran
 
 // Torso shell in the chest frame: y from the hip line (0) to the neck (1), widths in metres for a 1.72 m adult.
 function ringsGeometry(rings, seg = 10) {
+  // (bottom ring first: the skirt's rings run hem last, and its faces pointed inwards, a cape round the legs)
+  rings = [...rings].sort((a, b) => a[0] - b[0]);
   const pos = [];
   for (let r = 1; r < rings.length; r++) {
     const [y0, w0, d0, o0 = 0] = rings[r - 1], [y1, w1, d1, o1 = 0] = rings[r];
@@ -61,8 +63,10 @@ function ringsGeometry(rings, seg = 10) {
     }
   }
   // caps
-  for (const [y, w, d, o = 0] of [rings[0], rings.at(-1)]) for (let k = 0; k < seg; k++) {
-    const a0 = (k / seg) * Math.PI * 2, a1 = ((k + 1) / seg) * Math.PI * 2;
+  // (the bottom cap faces down, the top one up)
+  for (const [[y, w, d, o = 0], up] of [[rings[0], false], [rings.at(-1), true]]) for (let k = 0; k < seg; k++) {
+    let a0 = (k / seg) * Math.PI * 2, a1 = ((k + 1) / seg) * Math.PI * 2;
+    if (up) [a0, a1] = [a1, a0];
     pos.push(0, y, o, Math.sin(a1) * w, y, Math.cos(a1) * d + o, Math.sin(a0) * w, y, Math.cos(a0) * d + o);
   }
   const g = new T.BufferGeometry();
@@ -209,7 +213,9 @@ export class Figures {
     if (Math.abs(uy) > 0.9) { rx = 1; ry = 0; }
     let xx = uy * rz - uz * ry, xy = uz * rx - ux * rz, xz = ux * ry - uy * rx;
     const xl = Math.hypot(xx, xy, xz) || 1; xx /= xl; xy /= xl; xz /= xl;
-    const zx = uy * xz - uz * xy, zy = uz * xx - ux * xz, zz = ux * xy - uy * xx;
+    // Z = X x u, so X, u, Z is right-handed (u x X, as it was, mirrors the tube: three.js draws an instance
+    // with a mirrored basis inside out, its far wall lit from the wrong side between the joint balls)
+    const zx = xy * uz - xz * uy, zy = xz * ux - xx * uz, zz = xx * uy - xy * ux;
     this.put(key, [xx * r, xy * r, xz * r], [yx, yy, yz], [zx * r, zy * r, zz * r], A, color);
   }
   /** A shape in a frame: world basis columns (unit) cx, cy, cz, scaled by s = [sx, sy, sz], at P. */
@@ -283,7 +289,8 @@ export class Figures {
     const bob = run ? 0.04 * Math.abs(Math.sin(ph)) : 0, pitch = sitting ? 0.55 : run ? 0.06 * Math.sin(ph) : 0;
     const bodyY = (sitting ? 0.38 : 0.44) + bob;
     const fwd = Wd(0, Math.sin(pitch), -Math.cos(pitch)), up = Wd(0, Math.cos(pitch), Math.sin(pitch)), side = Wd(1, 0, 0);
-    this.framed('ball', side, up, fwd, [0.15 * q, 0.15 * q, 0.31 * q], W(0, bodyY, 0.02), look.coat);
+    // (the body's long axis is backwards, not `fwd`: side, up, fwd is a mirrored basis and draws inside out)
+    this.framed('ball', side, up, [-fwd[0], -fwd[1], -fwd[2]], [0.15 * q, 0.15 * q, 0.31 * q], W(0, bodyY, 0.02), look.coat);
     const chest = W(0, bodyY + 0.04 + (sitting ? 0.1 : 0), -0.2 + (sitting ? 0.05 : 0));
     this.ball(chest, 0.155 * q, look.coat);
     const headP = W(0, bodyY + 0.2 + (sitting ? 0.16 : 0) + 0.02 * Math.sin(ph * 2), -0.42 + (sitting ? 0.12 : 0));
@@ -318,7 +325,8 @@ export class Figures {
     const body = W(0, 0.17, 0.02);
     this.framed('ball', side, up, back, [0.11, 0.095, 0.18], body, look.body);
     this.framed('ball', side, up, back, [0.095, 0.085, 0.07], W(0, 0.18, -0.12), look.chest);
-    this.put('cone', [side[0] * 0.06, side[1] * 0.06, side[2] * 0.06], [back[0] * 0.12, 0.05, back[2] * 0.12], [up[0] * 0.03, up[1] * 0.03, up[2] * 0.03], W(0, 0.2, 0.15), look.tail);
+    // (the tail's flat side down, not up: side, back, up is mirrored and draws inside out)
+    this.put('cone', [side[0] * 0.06, side[1] * 0.06, side[2] * 0.06], [back[0] * 0.12, 0.05, back[2] * 0.12], [-up[0] * 0.03, -up[1] * 0.03, -up[2] * 0.03], W(0, 0.2, 0.15), look.tail);
     const neckTop = W(0, 0.33, -0.13 - pump);
     this.limb(W(0, 0.2, -0.12), neckTop, 0.04, look.head);
     this.framed('ball', side, up, back, [0.055, 0.055, 0.065], neckTop, look.head);
