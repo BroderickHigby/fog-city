@@ -3164,6 +3164,17 @@ The cloud cannot measure or judge these:
     strips by the park drives read as the Mac's lawn verges and concrete walks with a kerb band,
     whether a seam shows between the verge or shoulder and the patch's lawn beside it (the same
     colour drawn 4 mm apart: a shimmer would be depth), and whether a 10 m block's edge shows.
+54. **The trees' leaves** (`park-tree-leaves`, `sf-tree-leaves`): say how grey the crowns read
+    against the Mac's, above all driving west into the 4:30 PM sun (MLK Dr, ride metre 8,700). The
+    game gives its leaves a look of their own (src/render/leaf-look.ts): it keeps 22% of a leaf's
+    sky and sun sheen and adds yellow-green light wrapped round and through the leaf. Measured in
+    the game's own renderer at metre 8,700 (Dec 18), the same leaves in a plain material are as
+    bright but half as saturated, because about half of their light is then that grey sheen; the
+    headset's material has no way to cut it (`PhysicallyBasedMaterial.specular` only adds, from
+    0), so its crowns are expected to read greyer than the Mac's there. Also say whether either
+    face of a leaf card shades darker than the other (half the park's cards are wound against
+    their own normals: that matters only if RealityKit lights a card's back face with its normal
+    turned over).
 
 ## Street scenery from the running game
 
@@ -3563,7 +3574,11 @@ The rest of the game's lane paint is worn the same way, as the stripes (wear .2 
 see-through at .92): every other mesh the game paints in `fc:lane-paint` comes from the game's own
 modules run in Node (`export-scene.mjs` `gameLanePaint`): markings.js
 `createNeighborhoodMarkings`, the side streets' 250 m cells it puts up round the cab, stepped
-every 100 m along the course as the scenery capture's stations are; street-fixes' `addStreetFixes`
+every 100 m along the course and the park ride as the scenery capture's stations are, every cell
+kept (the game keys a street to the cell of its middle point and drops the cell once its camera
+is two cells off, so a long street loses its lane lines while the cab is still on it: Park
+Presidio Bypass Dr's last 150 m, from ride metre 7,640, has none in the game; the headset keeps
+them, a difference of choice); street-fixes' `addStreetFixes`
 (the Embarcadero bike lane at 1800 Montgomery, white lines and its green `#4f9a63`, and the Pier 39
 crossing and lane lines) over the side streets' kerb stream as main.js gives it; and Marina Blvd's
 lane paint (`createMarinaBoulevard`). Their triangles within 75 m of the road (the capture's reach)
