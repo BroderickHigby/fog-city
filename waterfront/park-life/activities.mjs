@@ -464,7 +464,7 @@ def('silent-disco', {
         pose = blendPose(pose, { hipY: d.hipY * (0.96 - 0.1 * (1 - jump)), handL: side(-1, 0.15, 0.6, -0.05), handR: side(1, 0.15, 0.6, -0.05), footL: [-0.14, d.ankleY + 0.05 * jump, 0.05], footR: [0.14, d.ankleY + 0.05 * jump, 0.05], hNod: -0.4, mouth: 1 }, drop, d);
       }
       out.push({ x, z, heading, lift, pose });
-      props.push({ type: 'headphones', attach: { m: i, joint: 'head', offset: [0, 0.01, 0] }, color: i % 4 });
+      props.push({ type: 'headphones', attach: { m: i, joint: 'head' }, color: i % 4 });
     });
     return { members: out, props };
   },

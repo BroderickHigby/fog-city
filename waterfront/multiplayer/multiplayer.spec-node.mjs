@@ -3,12 +3,25 @@
 // player's part in a race.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MP, cleanPose, cleanRoomCode, decode, encode, isOpenRoom, makeRoomCode, ordinal, packPose, raceTime, unpackPose } from './protocol.mjs';
+import { MP, cleanCar, cleanPose, cleanRoomCode, decode, encode, isOpenRoom, makeRoomCode, ordinal, packPose, raceTime, unpackPose } from './protocol.mjs';
+import { streetModel, streetVehicles } from '../street-vehicles.mjs';
 import { multiplayerSetup } from './setup.mjs';
 import { SMOOTH, createTrack } from './smooth.mjs';
 import { createLink } from './link.mjs';
 import { createIdentity } from './identity.mjs';
 import { HZ, LIVE, createLiveRace, liveStandings } from './live-race.mjs';
+
+test('peer joins and car changes preserve EVs outside the ordinary traffic cycle', () => {
+  for (const id of ['bay-fastback', 'bay-crossover']) {
+    assert.ok(!streetVehicles.some(model => model.id === id));
+    for (const t of ['hello', 'me']) {
+      const message = decode(encode({ t, car: id }));
+      assert.equal(streetModel(cleanCar(message.car))?.id, id);
+    }
+  }
+  for (const model of streetVehicles) assert.equal(streetModel(model.id), model);
+  for (const id of ['taxi', 'taxi-sedan', 'riptide-spider', 'unknown']) assert.equal(streetModel(id), undefined);
+});
 
 test('a pose survives the wire to the centimetre, and nonsense is not a pose', () => {
   const car = { x: 123.4567, y: 2.345, z: -987.654, heading: 1.23456, speed: 12.345, lateral: -0.51, pitch: 0.0123, roll: -0.2 };
@@ -80,6 +93,20 @@ test('a heading turns the short way round, a reset is a jump, and the room\'s fi
   assert.ok(Math.abs(Math.abs(mid.heading) - Math.PI) < 1e-9);
   track.push(1200, pose(500, 0), 0, 1200);
   assert.equal(track.sample(1150 + SMOOTH.delayMs).x, 500);
+});
+
+test('a car with one stamped place, drawn at a moment before it, stands there (no throw)', () => {
+  // (2026-12-05: with one place and the drawn moment before it, sample() read snaps[-1] and threw a TypeError,
+  // which stopped the whole game with "could not draw the street" when another driver joined the lobby)
+  const pose = (x) => ({ x, y: 0, z: 0, heading: 0, speed: 10, lateral: 0, pitch: 0, roll: 0, steer: 0 });
+  const track = createTrack();
+  track.push(5000, pose(7), 1, 100);
+  const at = track.sample(100);
+  assert.equal(at.x, 7);
+  assert.equal(at.f, 1);
+  // a second place, then a moment before both: the first place
+  track.push(5066, pose(8), 1, 166);
+  assert.equal(track.sample(100).x, 7);
 });
 
 function fakeSockets() {

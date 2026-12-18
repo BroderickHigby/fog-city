@@ -79,10 +79,9 @@ export function createRadioHost(context, bus, musicGain, player, guide, canSpeak
     if (!canSpeak() || context.state !== 'running') return false;
     // Bay FM's music is off: the host talks with no song to fit around.
     if (!musicOn()) return true;
-    if (player.paused || player.ended) return false;
-    // A song that is still loading has no length yet: the line may start.
-    if (!Number.isFinite(player.duration)) return true;
-    return player.currentTime >= musicLeadInSeconds && player.duration - player.currentTime > length + lastBarsSeconds;
+    // A stream can have an unknown duration while its first bars buffer.
+    if (player.paused || player.ended || player.currentTime < musicLeadInSeconds || player.readyState < 3) return false;
+    return !Number.isFinite(player.duration) || player.duration - player.currentTime > length + lastBarsSeconds;
   }
   async function load(url) {
     if (buffers.has(url)) return buffers.get(url);

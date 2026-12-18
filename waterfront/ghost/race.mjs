@@ -6,6 +6,7 @@
 import { decodeGhost, ghostGap, ghostPoseAt } from './codec.mjs';
 import { HZ, createGhostRecorder } from './run.mjs';
 import { formatTime } from '../profile/watch.mjs';
+import { courseRecord } from '../sticky/board.mjs';
 
 const WAITING = new Set(['grid', 'countdown']);
 
@@ -32,10 +33,11 @@ export function createGhostRace({ race, shelf, view, line, board = () => null })
   async function choose(c) {
     const choice = shelf.choice;
     if (choice === 'off') return;
-    const mine = shelf.best(c.courseId);
-    const client = board();
+    const record = courseRecord(c.courseId);
+    const mine = shelf.best(record.id);
+    const client = record.shared ? board() : null;
     if (choice !== 'best' && client?.ghost) {
-      const r = await client.ghost(c.courseId, choice);
+      const r = await client.ghost(record.id, choice);
       // (the board's own answer for this player is their run: it reads "Your best")
       if (r.ok && r.data.ghost && show(c, r.data.ghost, Boolean(r.data.ghost.me))) return;
     }
@@ -72,7 +74,7 @@ export function createGhostRace({ race, shelf, view, line, board = () => null })
       const ms = Math.round(+clock.crossed.toFixed(2) * 1000);
       const data = c.recorder.finish(ms);
       c.run = data && { ms, data };
-      if (data) shelf.keep(c.courseId, ms, data);
+      if (data) shelf.keep(courseRecord(c.courseId).id, ms, data);
     },
     /** Once per drawn frame. alpha: the part of a sim tick since the last one; viewer: { x, z }. */
     frame(alpha, viewer) {

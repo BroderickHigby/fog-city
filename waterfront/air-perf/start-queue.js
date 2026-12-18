@@ -15,6 +15,13 @@
 //   queue.started();          // end of the start: what is queued from now on is never built at once
 //   queue.pump(camera.position, wide);   // once per frame, after the frame is drawn (wide: menu, fly mode)
 //   queue.pending(); queue.info();
+// The code of a far part can stay out of the start's script (load-time T2, 2026-12-14): name its
+// module in `code` before `later`, and `build` gets the loaded module. A part built at the start
+// loads its code at once (await the promise before `later`); a queued part loads it after the
+// first frame (all queued parts' code is fetched at the first pump), then builds in a later task.
+// A queued part whose code is late does not hold up the others; one whose code fails to load is dropped.
+//   await queue.code({ name: [[x, z], () => import('./part/index.js')] });
+//   queue.later(name, [x, z], (part) => part.create(...), assign, afterLate);
 // Off (everything built at once, as before) with ?deferStart=0, ?trailer=, ?quality=cinema, a review
 // camera (?sight, ?photo, ?reviewCamera, ?buildingId) and ?fly=1 (governed by main.js's `enabled`);
 // ?deferStart=1 keeps it on with a review camera (for pictures of what the queue builds).
@@ -46,12 +53,19 @@ export const DRIVE_NEAR_M = 2200;
 export function createStartQueue({ at, enabled = true, now = () => performance.now() } = {}) {
   const queue = [];
   const stats = { enabled, atStart: 0, deferred: 0, built: 0, failed: 0, buildMs: 0, longestMs: 0, order: [] };
-  let starting = true, gap = 0, busy = false;
+  let starting = true, gap = 0, busy = false, fetched = false;
   const near = (site) => !site || !at || Math.hypot(site[0] - at.x, site[1] - at.z) < NEAR_M;
+  /** name -> { load, promise, mod } for parts whose code loads on demand. */
+  const codes = new Map();
+  function fetchCode(entry) {
+    entry.promise ??= Promise.resolve().then(entry.load).then((mod) => { entry.mod = mod; return mod; }, (error) => { entry.failed = error ?? true; throw error; });
+    return entry.promise;
+  }
   function run(job, late) {
     const t0 = now();
     let result;
-    try { result = job.build(); } catch (error) { stats.failed++; console.warn(`[start-queue] ${job.name}`, error); return; }
+    const code = codes.get(job.name);
+    try { result = code ? job.build(code.mod) : job.build(); } catch (error) { stats.failed++; console.warn(`[start-queue] ${job.name}`, error); return; }
     const ms = now() - t0;
     if (late) phase.spend?.(ms);
     stats.built++; stats.buildMs += ms; stats.longestMs = Math.max(stats.longestMs, ms);
@@ -61,34 +75,60 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
   }
   // A queued part runs in its own task after the frame (a MessageChannel message), not inside it.
   const channel = typeof MessageChannel === 'function' ? new MessageChannel() : null;
-  let focus = at;
+  let focus = at, reach = Infinity;
   function next() {
     busy = false;
-    if (!queue.length) return;
-    let best = 0, bestD = Infinity;
-    for (let i = 0; i < queue.length; i++) {
+    // The nearest part whose code is here. A part whose code is still on the way keeps its place and
+    // does not hold up the parts behind it (a slow or hanging file); it is built in a later task, after
+    // the module has arrived. A part whose code did not load is dropped: the game goes on without it.
+    // (`reach`: on a drive, only a part near the camera; a far part does not take the turn of a near one that waits for its code)
+    let best = -1, bestD = Infinity;
+    for (let i = queue.length - 1; i >= 0; i--) {
+      const code = codes.get(queue[i].name);
+      if (code?.failed) {
+        const [job] = queue.splice(i, 1);
+        if (best > i) best--;
+        stats.failed++; console.warn(`[start-queue] ${job.name} (code)`, code.failed);
+        continue;
+      }
+      if (code && !code.mod) { fetchCode(code).catch(() => {}); continue; }
       const s = queue[i].site, d = s && focus ? Math.hypot(s[0] - focus.x, s[1] - focus.z) : 0;
-      if (d < bestD) { bestD = d; best = i; }
+      if (d < reach && d <= bestD) { bestD = d; best = i; }
     }
+    if (best < 0) return;
     const [job] = queue.splice(best, 1);
     run(job, true);
   }
   if (channel) { channel.port1.onmessage = next; channel.port1.unref?.(); } // (node: the port does not hold the process open)
   return {
+    code(table) {
+      const now = [];
+      for (const [name, [site, load]] of Object.entries(table)) {
+        const entry = { load, promise: null, mod: null };
+        codes.set(name, entry);
+        if (!enabled || (starting && near(site))) now.push(fetchCode(entry));
+      }
+      return Promise.all(now);
+    },
     later(name, site, build, assign, afterLate) {
       const job = { name, site, build, assign, afterLate };
-      if (!enabled || (starting && near(site))) { stats.atStart++; run(job, !starting); return; }
+      const code = codes.get(name);
+      // (a part whose code is not here yet waits in the queue, also when it stands near the start)
+      if ((!enabled || (starting && near(site))) && (!code || code.mod)) { stats.atStart++; run(job, !starting); return; }
       stats.deferred++;
       queue.push(job);
     },
     started() { starting = false; },
     pump(position, wide = true) {
+      // (after the first frame: fetch the queued parts' code, so a part does not wait for it at its turn)
+      if (!starting && !fetched) { fetched = true; for (const code of codes.values()) fetchCode(code).catch(() => {}); }
       if (!queue.length || busy || starting) return;
       // (air-perf 4: no gap while the game waits for the city; slow frames: none either when a frame is already several parts long)
       if (++gap <= GAP_FRAMES && !phase.settling && !((phase.stretch ?? 1) >= 4)) return;
       if (!wide && position && !queue.some((j) => !j.site || Math.hypot(j.site[0] - position.x, j.site[1] - position.z) < DRIVE_NEAR_M)) return;
       gap = 0; busy = true;
       if (position) focus = { x: position.x, z: position.z };
+      reach = !wide && position ? DRIVE_NEAR_M : Infinity;
       if (channel) channel.port2.postMessage(0);
       else setTimeout(next, 0);
     },

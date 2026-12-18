@@ -7,8 +7,9 @@ export function parkedModel(h, specs, sports) {
   return (h >>> 16) % 25 === 0 ? sports[(h >>> 9) % sports.length] : specs[(h >>> 5) % specs.length];
 }
 
-/** The paint of a parked car: its family's bold list for a sports car, else the street palette. */
+/** Keep a car's assigned paint. Otherwise draw from its sports tints or the street palette. */
 export function parkedTint(v, colors) {
+  if (v.paint != null) return v.paint;
   const palette = v.model.tints ?? colors;
   return palette[(v.tint ?? (v.seed >>> 12)) % palette.length];
 }
@@ -25,7 +26,7 @@ export function placeShowCars(cars, anchors, sports) {
     const fx = Math.sin(anchor.heading), fz = -Math.cos(anchor.heading);
     const free = [];
     for (const v of cars) {
-      if (v.model.sports || placed.includes(v)) continue;
+      if (v.taken || v.model.sports || placed.includes(v)) continue;
       const dx = v.state.x - anchor.x, dz = v.state.z - anchor.z, d = Math.hypot(dx, dz);
       if (d > 7 && d < reach) free.push({ v, score: d - (dx * fx + dz * fz > 0 ? 25 : 0) });
     }
@@ -62,7 +63,7 @@ export function sportsNear(cars, at, reach = 2.5, usable = () => true) {
   return best;
 }
 
-/** A parked record for a sports car that starts with the player in it (?cab=<id>). */
+/** A parked record for a car that starts with the player in it (?cab=<id>). */
 export function rideRecord(model, state) {
   return { id: 'parked:ride:' + model.id, model, mass: model.mass, home: state, state, seed: 0, tint: 0, awake: false, taken: true, occupied: false };
 }

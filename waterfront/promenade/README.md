@@ -13,17 +13,21 @@ promenade.dispose();
 
 ## Where people are
 
-Only where the route's raised curb strip exists in the data (`curbs.mjs`), plus the plaza in
-front of the Ferry Building (`places.mjs` `AREAS`):
+The main crowd follows the route's raised curbs and plaza in front of the Ferry Building.
 
 - **Ferry Building, The Embarcadero** (route 18 to 700 m, bay side): the strip and the plaza. A row
   of farmers market canopies stands in front of the arcade, as the Ferry Plaza Farmers Market does
   on Tuesday, Thursday and Saturday ([Foodwise visitor info](https://foodwise.org/markets/ferry-plaza-farmers-market/visitor-info)).
-  Pigeons on the plaza.
+  Sellers face shoppers across the tables. Friends chat beside the stalls and then move on.
 - **Fisherman's Wharf, Beach St** (2250 to 2680 m), both sides.
 - **Marina Green, Marina Blvd** (4730 to 5845 m), Green side: joggers and dog walkers.
 
-Nothing is a storefront, sign or brand. No children.
+On other streets, `neighborhood-walks.mjs` assigns up to two residents to each 64 m
+square of visible sidewalk. It checks continuous paths against solid buildings and
+street fixtures. The simulation plans at most one new square each tick. A seeded
+schedule sets each walking position when a square loads. Distant residents need
+no models, collision checks or per-frame updates. The four hand-picked shopping
+streets keep their existing longer routes.
 
 ## Behaviour
 
@@ -36,9 +40,11 @@ body. People are not obstacles to the cab and never score.
 
 ## Drawing and cost
 
-`view.js`: the nearest (at most 9) as Rocketbox skinned bodies through the game's `CrowdHumans`,
-with foot contact from `HumanFeet`; the rest as the instanced humanoid VAT crowd (one draw per LOD);
-one instanced contact-shadow draw. Dogs, pigeons and stalls are one instanced draw each.
+`view.js` draws the nearest 14 people within 64 m (7 within 43 m on Low) as Rocketbox
+skinned bodies through `CrowdHumans`, with foot contact from `HumanFeet`. They stay skinned
+for an extra 6 m to avoid flicker. Other walkers share the baked adult walk in
+`assets/blender/lib/humanoid_clips.py`, one instanced draw per LOD. The contact shadows,
+dogs, pigeons and stalls each take one instanced draw.
 
 ## Assets and licences
 
@@ -49,4 +55,4 @@ one instanced contact-shadow draw. Dogs, pigeons and stalls are one instanced dr
 
 ## Test
 
-`node --test waterfront/promenade/promenade.spec-node.mjs`
+`node --test waterfront/promenade/*.spec-node.mjs`

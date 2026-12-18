@@ -19,6 +19,7 @@ export const startPick = pickStart(params);
 const doc = globalThis.document;
 const view = doc?.getElementById('loading-view');
 if (view && startPick) {
+  if (startPick.opening) doc.getElementById('intro')?.classList.add('grid-start');
   // (as main.js: daylight unless the page names a weather; ?weather=auto follows the city's clock)
   const weather = startingWeatherFor(params);
   const still = startStill(startPick.id, weather);

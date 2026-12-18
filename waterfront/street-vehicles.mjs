@@ -1,5 +1,6 @@
 // Collision shapes use the same body dimensions as the renderer.
 // Curb weights are representative of the five vehicle classes.
+import { EV_BASES } from './fleet-tiers.mjs';
 import { bodyAfter, spinKick, CAR } from '../src/sim/car.ts';
 import specs from '../src/render/vehicle-models.json' with { type: 'json' };
 import sportsFamilies from './sports-families.json' with { type: 'json' };
@@ -28,6 +29,21 @@ const withBody = (model) => ({
   },
 });
 export const streetVehicles = [...specs,...equippedModels].map(withBody);
+
+// Keep the original seven-slot cycle. Swap the body only after picking a
+// parking space or traffic route, preserving its handling and collision shape.
+export const electricVehicles = [...EV_BASES].map(([id, base]) => ({
+  ...streetVehicles.find(model => model.id === base), id, url: 'models/waterfront-fleet/' + id + '.glb',
+}));
+// A remote driver can be in any family, including variants outside the traffic cycle.
+export function streetModel(id) {
+  return streetVehicles.find(model => model.id === id) ?? electricVehicles.find(model => model.id === id);
+}
+const electricByBase = new Map(electricVehicles.map(model => [EV_BASES.get(model.id), model]));
+export function streetVariant(model, cycle) {
+  return cycle % 3 === 0 ? electricByBase.get(model.id) ?? model : model;
+}
+
 // Two open two-seat sports cars (waterfront/sports-cars.mjs). They are kept out of
 // streetVehicles, so the `% length` picks of traffic and the other parked sets stay as
 // they are: only createParked chooses them, rarely, and the player can drive them.

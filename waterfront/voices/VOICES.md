@@ -32,10 +32,10 @@ Game voices outside the guide: 0 of 124 recordings exist.
 | thought-so-382a323a | Dax | Thought so. | dax | dax no | race/state.mjs LINES.decline[0] |
 | smart-protect-your-downside-9b40070d | Dax | Smart. Protect your downside. | dax | dax no | race/state.mjs LINES.decline[1] |
 | no-fine-ill-go-0fac38fb | Dax | No? Fine. I'll go disrupt someone else. | dax | dax no | race/state.mjs LINES.decline[2] |
-| three-honks-then-you-7e1266c3 | Dax | Three honks. Then you learn about acceleration. | dax | dax no | race/state.mjs LINES.countdown[0] |
-| on-the-third-honk-da44c1ef | Dax | On the third honk. Try to keep up with the pitch. | dax | dax no | race/state.mjs LINES.countdown[1] |
-| three-honks-the-last-65833775 | Dax | Three honks. The last one is long. Like my runway, I hope. | dax | dax no | race/state.mjs LINES.countdown[2] |
-| eyes-up-cabbie-go-6b45799e | Dax | Eyes up, cabbie. Go on my third honk. | dax | dax no | race/state.mjs LINES.countdown[3] |
+| three-chimes-then-go-54bf3dfd | Dax | Three chimes, then Go. Try to keep up. | dax | dax no | race/state.mjs LINES.countdown[0] |
+| wait-for-go-cabbie-93f41a1e | Dax | Wait for Go, cabbie. Three chimes first. | dax | dax no | race/state.mjs LINES.countdown[1] |
+| three-chimes-we-launch-ca4c03fa | Dax | Three chimes. We launch on Go. | dax | dax no | race/state.mjs LINES.countdown[2] |
+| eyes-up-cabbie-three-e4c699ee | Dax | Eyes up, cabbie. Three chimes, then Go. | dax | dax no | race/state.mjs LINES.countdown[3] |
 | this-view-of-you-98a5f9f0 | Dax | This view of you in my mirror? Ten out of ten. | dax | dax no | race/state.mjs LINES.heLeads[0]; race/dax-lines.mjs heOvertakes[0] |
 | im-not-ahead-im-68685714 | Dax | I'm not ahead. I'm early. Like every great founder. | dax | dax no | race/state.mjs LINES.heLeads[1] |
 | dont-worry-second-place-5696e7ab | Dax | Don't worry. Second place is a learning opportunity. | dax | dax no | race/state.mjs LINES.heLeads[2] |

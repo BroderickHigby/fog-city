@@ -9,6 +9,8 @@
 //   3. an air postcard is taken from the air (fly mode), and
 //   4. a night, dusk or fog postcard is taken in that weather. A daylight postcard takes any weather.
 
+import { flightAvailable } from '../flight-access.mjs';
+
 /** The pages of the album, in order. Each page has six frames. A view not named here goes on "More". */
 export const PAGES = Object.freeze([
   { id: 'embarcadero', title: 'The Embarcadero', views: ['ferry-front', 'ferry-front-night', 'ferry-arcade-north', 'ferry-arcade-south', 'embarcadero-north-fog', 'bay-bridge-under'] },
@@ -21,6 +23,27 @@ export const PAGES = Object.freeze([
 
 /** Postcards taken from the air: only fly mode reaches their camera. */
 export const AIR = Object.freeze(['yacht-harbor-air', 'golden-gate-air-800', 'downtown-air-800', 'ggp-concourse-air', 'alamo-air-300', 'ggp-academy-100', 'alcatraz-headlands', 'oracle-park-air']);
+
+export function playableViews(views, params) {
+  const flight = flightAvailable(params);
+  return views.filter(v => v.eye && v.target && (flight || !AIR.includes(v.id)));
+}
+
+/** The badge and My photos show the same list. Keep captured aerial photos
+ * accessible after they leave the recent roll, even in a street-only album. */
+export function galleryPhotos(roll, found, available) {
+  const photos = new Map();
+  for (const photo of roll.slice().reverse()) {
+    if (!photos.has(photo.key)) photos.set(photo.key, photo);
+  }
+  for (const id of AIR) {
+    const photo = found[id];
+    if (!available.has(id) && typeof photo?.key === 'string' && !photos.has(photo.key)) {
+      photos.set(photo.key, { ...photo, postcards: [id] });
+    }
+  }
+  return [...photos.values()];
+}
 
 /** Rewards, in cents, booked once each on the taxi meter (meter.adjust is idempotent by id). */
 export const REWARD = Object.freeze({ postcard: 2500, page: 10000 });

@@ -8,7 +8,10 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import { CROWD_FILES } from '../../src/render/crowd-humans.ts';
 import { compactCrowdAvatar } from '../../src/render/crowd-avatar-compact.ts';
+import { HumanFeet } from '../../src/render/human-feet.ts';
 import { HAIR_ALPHA_CUT } from '../../src/render/player-body.ts';
+import { discoLook, discoWardrobe } from '../promenade/disco.mjs';
+import { headphoneMount, pressHair } from './headphones.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 
 export const NEAR_MAX = 10;
@@ -17,9 +20,15 @@ const BONES = ['Pelvis', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'MJaw',
   ...['L', 'R'].flatMap((s) => ['Clavicle', 'UpperArm', 'Forearm', 'Hand', 'Thigh', 'Calf', 'Foot', 'Toe0'].map((n) => s + '_' + n))];
 
 const LIMBS = ['Pelvis', 'L_UpperArm', 'R_UpperArm', 'L_Forearm', 'R_Forearm', 'L_Hand', 'R_Hand', 'L_Thigh', 'R_Thigh', 'L_Calf', 'R_Calf', 'L_Foot', 'R_Foot'];
-const outfitOf = (m) => CROWD_FILES[(m.seed >>> 3) % CROWD_FILES.length];
+export const outfitOf = (m) => CROWD_FILES[(m.seed >>> 3) % CROWD_FILES.length];
 
-export function createNearBodies(parent, max = NEAR_MAX) {
+export function parkPrint(m) {
+  if (m.kind !== 'adult' || m.sport || m.vest || m.skates || m.role === 'runner' || m.role === 'skater') return null;
+  return discoLook(m.seed, outfitOf(m), m.role === 'dancer');
+}
+
+export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false } = {}) {
+  const wardrobe = discoWardrobe(), dancers = discoWardrobe();
   const loader = createGltfLoader();
   const templates = new Map(); // url -> { state, gltf, height }
   const pool = [];
@@ -42,11 +51,23 @@ export function createNearBodies(parent, max = NEAR_MAX) {
     return rec;
   }
 
-  function makeBody(url) {
+  function makeBody(url, print, phones) {
     const rec = templates.get(url);
     const body = clone(rec.gltf.scene);
-    const anchor = new T.Group(); anchor.add(body); group.add(anchor);
+    const anchor = new T.Group();
+    group.add(anchor);
+    const stance = shoeContact ? new T.Group() : anchor;
+    if (shoeContact) anchor.add(stance);
+    stance.add(body);
+    const restY = body.position.y;
     body.traverse((o) => { if (o.isSkinnedMesh) { o.frustumCulled = false; o.castShadow = false; } });
+    if (print) body.traverse(o => {
+      if (!o.userData.crowdCompact) return;
+      // The dancer and ordinary walker may share a print but wear their hair differently.
+      const start = o.geometry.attributes.position.count;
+      (phones ? dancers : wardrobe).fit(o, print, url);
+      if (phones) pressHair(o, start);
+    });
     const bones = {};
     for (const n of BONES) bones[n] = body.getObjectByName('Bip01_' + n) ?? null;
     bones.root = body.getObjectByName('Bip01');
@@ -57,7 +78,21 @@ export function createNearBodies(parent, max = NEAR_MAX) {
     body.traverse((o) => { if (o.isBone) base.set(o, [o.quaternion.clone(), o.position.clone()]); });
     anchor.updateMatrixWorld(true);
     const left = bones.L_UpperArm ? anchor.worldToLocal(bones.L_UpperArm.getWorldPosition(new T.Vector3())).x : -1;
-    return { url, anchor, body, bones, base, height: rec.height, flip: left > 0, member: null, seen: 0 };
+    const feet = shoeContact ? new HumanFeet(anchor, stance) : null;
+    // The authored ankle-to-toe bone slopes down about 36 degrees with
+    // a flat sole. The stick rig points at the shoe tip, much farther out.
+    // Store each shoe's neutral rotation with its bind toe-out removed.
+    const soles = {};
+    if (feet) for (const side of ['L', 'R']) {
+      const foot = bones[side + '_Foot'], toe = bones[side + '_Toe0'];
+      if (!foot || !toe) continue;
+      anchor.getWorldQuaternion(aqi).invert();
+      toe.getWorldPosition(v1).sub(foot.getWorldPosition(v2)).applyQuaternion(aqi);
+      const yaw = Math.atan2(v1.x, -v1.z);
+      soles[side] = foot.getWorldQuaternion(new T.Quaternion()).premultiply(aqi)
+        .premultiply(q.setFromAxisAngle(up, yaw));
+    }
+    return { url, print, phones, anchor, body, bones, base, feet, soles, stance, restY, height: rec.height, flip: left > 0, member: null, seen: 0 };
   }
 
   // Rotate a bone by dq (a rotation in the anchor's frame), keeping its children attached.
@@ -83,12 +118,17 @@ export function createNearBodies(parent, max = NEAR_MAX) {
     bone.quaternion.copy(pq.invert().multiply(q2));
     bone.updateMatrixWorld(true);
   }
+  const up = new T.Vector3(0, 1, 0);
   const rotQ = (R, out) => { m3.set(R[0], R[1], R[2], 0, R[3], R[4], R[5], 0, R[6], R[7], R[8], 0, 0, 0, 0, 1); return out.setFromRotationMatrix(m3); };
   const qa = new T.Quaternion(), qb = new T.Quaternion(), qc = new T.Quaternion();
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 
   function pose(b, e, j) {
     const { anchor, bones } = b, s = e.m.d.H / b.height;
+    if (b.feet) {
+      b.body.position.y = b.restY;
+      b.stance.position.y = 0;
+    }
     anchor.position.set(e.wx, e.wy, e.wz); anchor.rotation.set(0, -e.wh, 0); anchor.scale.setScalar(s);
     for (const [bone, [bq, bp]] of b.base) { bone.quaternion.copy(bq); bone.position.copy(bp); }
     anchor.updateMatrixWorld(true);
@@ -114,21 +154,35 @@ export function createNearBodies(parent, max = NEAR_MAX) {
     rotQ(j.Rh, qa); qc.copy(qb).invert().premultiply(qa);
     const part = new T.Quaternion().slerp(qc, 0.4); rotate(bones.Neck, part); rotate(bones.Head, new T.Quaternion().slerp(qc, 0.6));
     if (bones.MJaw && j.mouth > 0.01) rotate(bones.MJaw, new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), 0.22 * j.mouth));
+    const upright = (e.m.role === 'dancer' || e.m.role === 'visitor') && !e.pose.ground;
     const L = b.flip ? 'R' : 'L', R = b.flip ? 'L' : 'R';
     for (const [side, sh, el, wr, hip, kn, an, to] of [[L, j.shL, j.elL, j.wrL, j.hipL, j.knL, j.anL, j.toL], [R, j.shR, j.elR, j.wrR, j.hipR, j.knR, j.anR, j.toR]]) {
       aim(bones[side + '_UpperArm'], bones[side + '_Forearm'], sub(el, sh));
       aim(bones[side + '_Forearm'], bones[side + '_Hand'], sub(wr, el));
       aim(bones[side + '_Thigh'], bones[side + '_Calf'], sub(kn, hip));
       aim(bones[side + '_Calf'], bones[side + '_Foot'], sub(an, kn));
-      if (bones[side + '_Toe0']) aim(bones[side + '_Foot'], bones[side + '_Toe0'], sub(to, an));
+      const foot = bones[side + '_Foot'];
+      if (upright && b.soles[side] && !(side === L ? e.pose.pointL : e.pose.pointR)) {
+        // Turn the whole shoe with the step, without importing shin roll.
+        const yaw = Math.atan2(to[0] - an[0], an[2] - to[2]);
+        foot.parent.getWorldQuaternion(pq).invert();
+        foot.quaternion.copy(pq).multiply(aq).multiply(q.setFromAxisAngle(up, -yaw)).multiply(b.soles[side]);
+        foot.updateMatrixWorld(true);
+      } else if (bones[side + '_Toe0']) aim(foot, bones[side + '_Toe0'], sub(to, an));
     }
     // stand on the ground: put the lower foot where the solved lower ankle is
     if (!e.pose.ground && bones.L_Foot && bones.R_Foot && bones.root) {
       const fl = anchor.worldToLocal(bones.L_Foot.getWorldPosition(v1)).y, fr = anchor.worldToLocal(bones.R_Foot.getWorldPosition(v2)).y;
       const want = Math.min(j.anL[1], j.anR[1]) / s, have = Math.min(fl, fr);
-      anchor.position.y += (want - have) * s;
+      if (b.feet) {
+        // Keep the support frame at the actual deck, even while the ankle
+        // target moves. Contact uses the posed sole, including the toe.
+        b.body.position.y += want - have;
+        b.feet.update(false);
+      } else anchor.position.y += (want - have) * s;
     }
     anchor.visible = true;
+    return b.feet ? b.stance.position.y * s : 0;
   }
 
   return {
@@ -145,12 +199,18 @@ export function createNearBodies(parent, max = NEAR_MAX) {
     },
     begin() { for (const b of pool) b.used = false; },
     draw(e, j) {
-      const url = outfitOf(e.m);
+      const url = outfitOf(e.m), print = e.m.look?.print, phones = !!e.m.phones;
       let b = pool.find((p) => p.member === e.m && p.url === url);
-      if (!b) b = pool.find((p) => !p.used && p.url === url && clock - p.seen > 0.5);
-      if (!b) { b = makeBody(url); pool.push(b); }
+      if (!b) b = pool.find((p) => !p.used && p.url === url && p.print === print && p.phones === phones && clock - p.seen > 0.5);
+      if (!b) { b = makeBody(url, print, phones); pool.push(b); }
       b.member = e.m; b.used = true; b.seen = clock;
-      pose(b, e, j);
+      return pose(b, e, j);
+    },
+    headphones(member, out) {
+      const b = pool.find(p => p.used && p.member === member);
+      if (!b) return null;
+      if (b.mount === undefined) b.mount = headphoneMount(b.body);
+      return b.mount?.(parent, out) ?? null;
     },
     end(dt) {
       clock += dt;

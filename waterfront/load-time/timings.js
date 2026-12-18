@@ -4,6 +4,7 @@
 // there a shader program is translated and compiled for Metal, and nobody had a number for it. This
 // module measures one load and reports it once, so the next change is chosen from what players get:
 //   playableMs   page opened -> the start menu answers (body.city-ready)
+//   cityLoadMs   city requested -> playable, excluding time choosing a platform
 //   blockedMs    of that, how long the main thread was busy (gaps between 20 ms timers)
 //   shaderMs     of that, time inside the WebGL calls that compile and link shader programs
 //   programs     shader programs linked
@@ -13,11 +14,14 @@
 // this machine and in automated browsers), and `window.__fcLoad.info()` has the same numbers for the
 // repo's checks (scripts/qa/waterfront/safari-load.mjs). Off with ?loadTimings=0.
 import { track } from '../analytics.mjs';
+import { cityLoadMs } from '../menu-starts/online.js';
 
 export const BEAT_MS = 20;
 const marks = [];
 /** A named moment of the start (main.js: after the world, the city, the last part), ms since the page opened. */
 export function markLoad(name) { if (marks.length < 40 && typeof performance !== 'undefined') marks.push([name, Math.round(performance.now())]); }
+/** The last start-up moment reached ('start', 'got-world', 'built', ...), or null before the first. */
+export const lastLoadMark = () => marks.at(-1)?.[0] ?? null;
 /** A timer this late was held up by work on the main thread (a late timer in a hidden tab is not counted). */
 export const LATE_MS = 30;
 const SETTLE_WATCH_MS = 90000;
@@ -173,7 +177,7 @@ function install() {
   };
   const onPlayable = () => {
     const ms = Math.round(performance.now());
-    playable = { playableMs: ms, ...snapshot(ms) };
+    playable = { playableMs: ms, cityLoadMs: Math.round(cityLoadMs(ms)), ...snapshot(ms) };
     gpuAtPlayable = uploads?.info() ?? null;
     track('load_timing', { ...playable, ...Object.fromEntries(marks.map(([name, at]) => ['at_' + name, at])) });
     watchSettled();

@@ -220,6 +220,9 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
     z.box = box;
     z.triangles = z.meshes.reduce((n, m) => n + m.geometry.attributes.position.count / 3, 0);
     group.add(z.group);
+    // The builders' number arrays are copied into the geometry; later closures keep the zone, so
+    // drop them here (tens of MB of plain arrays otherwise stay live for the session).
+    for (const key of ['deck', 'solid', 'metal', 'cloth', 'glow']) z[key] = null;
   }
   const fineFacadeMeshes = zones[0].meshes.filter(mesh => mesh.userData.detailDistance);
 

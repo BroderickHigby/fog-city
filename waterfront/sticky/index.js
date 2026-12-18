@@ -2,10 +2,10 @@
 // main.js makes one call, attachSticky(ctx), at the end of its start-up. This module runs its own
 // frame callback (after main.js's frame, which it reads), keeps its own HUD and stores its record
 // locally. It drives the game only through what ctx hands it:
-//   ctx = { $, race, meter, roads, params, touch, storage,
+//   ctx = { $, race, meter, roads, params, touch, touchScreen, storage,
 //           get(): { mode, car, fare, target, receipt, rider, walking, road, vehicles, hail, menuOpen },
-//           act: { chooseMode(mode), requestRider(), place(pose) } }
-// S0: the game starts on the grid on Beach St by Pier 39 (opening-course.mjs); one button, Race; the
+//           act: { chooseMode(mode), closeMenu(), requestRider(), place(pose) } }
+// S0: the game starts on the grid on The Embarcadero by the Ferry Building (opening-course.mjs); one button, Race; the
 //     sights are named as they pass; at the finish the place, the board and three choices.
 // S1: the fare run (fare-run.mjs, combo.mjs): a shift of 5 fares or 5 minutes, the fare clock and an
 //     arrow to the drop-off, tips for speed and style, the combo, the moods, "Shift total $412".
@@ -14,22 +14,21 @@
 import { buildCourse } from '../race/courses.mjs';
 import { gridSlots, OPENING_SLOT } from '../race/field.mjs';
 import { toLocal } from '../../src/geo/project.ts';
+import { fareDirection } from '../fare-arrows.mjs';
 import { OPENING_COURSE, OPENING_SIGHTS, SIGHT_SHOW, sightAt, openingWanted, needsGridPlace } from './opening-course.mjs';
 import { createStyle, stepStyle, multiplier, LABELS } from './combo.mjs';
 import { SHIFT, MOODS, startShift, createShift, tickShift, boarded, styleEvents, settleFare, dropFare, shiftDollars, clockText } from './fare-run.mjs';
 import { createStore } from './store.mjs';
-import { autoName, pickBoard, cleanName } from './board.mjs';
+import { autoName, pickBoard, cleanName, createLocalBoard, OPENING_RECORD } from './board.mjs';
 import { nameKeeper } from '../menu-clean/name.mjs';
+import { bindRaceStart } from '../touch-driving.mjs';
 import { thumbHelp } from './thumb-help.mjs';
 import { createStall, stepStall } from './ride-stall.mjs';
 
 /** Sights named on a ride along (S6) when the taxi passes within `near` m: the opening's and the north shore's. */
 const RIDE_SIGHTS = Object.freeze([
   ...OPENING_SIGHTS,
-  { id: 'fishermans-wharf', name: 'Fisherman\'s Wharf', line: 'The crab stands', lat: 37.8080, lon: -122.4177 },
-  { id: 'ghirardelli', name: 'Ghirardelli Square', line: 'The chocolate sign', lat: 37.8059, lon: -122.4229 },
   { id: 'aquatic-park', name: 'Aquatic Park', line: 'The bathhouse and the cove', lat: 37.8066, lon: -122.4237 },
-  { id: 'fort-mason', name: 'Fort Mason', line: 'The old piers', lat: 37.8063, lon: -122.4310 },
   { id: 'marina-green', name: 'Marina Green', line: 'Kites, and the Golden Gate', lat: 37.8063, lon: -122.4408 },
   { id: 'palace', name: 'Palace of Fine Arts', line: 'The rotunda by the lagoon', lat: 37.8029, lon: -122.4484 },
   { id: 'oracle-park', name: 'Oracle Park', line: 'The ballpark', lat: 37.7786, lon: -122.3893 },
@@ -38,13 +37,12 @@ const RIDE_SIGHTS = Object.freeze([
 /** The finish notice stays this long (ms), then goes by itself. */
 export const FINISH_NOTE_MS = 7000;
 const CSS = `
-#sticky-finish-note{position:absolute;left:50%;top:84px;transform:translateX(-50%);text-align:center;background:rgba(15,26,29,.88);padding:10px 24px 12px;border-radius:14px;border-bottom:3px solid #f7c774;box-shadow:0 8px 30px rgba(0,0,0,.4);pointer-events:none;animation:sticky-note-in .3s ease-out}
+#sticky-finish-note{position:absolute;left:50%;top:94px;transform:translateX(-50%);text-align:center;width:max-content;max-width:calc(100% - 64px);background:rgba(15,26,29,.88);padding:10px 24px 12px;border-radius:14px;border-bottom:3px solid #f7c774;box-shadow:0 8px 30px rgba(0,0,0,.4);pointer-events:none;animation:sticky-note-in .3s ease-out}
 #sticky-finish-note small{display:block;color:#f7c774;font-size:11px;text-transform:uppercase;letter-spacing:.14em}#sticky-finish-note b{display:block;font:800 30px/1.15 system-ui}#sticky-finish-note span{display:block;color:#e9dcc0}#sticky-finish-note i{display:block;margin-top:4px;font-size:12px;color:#a9b6b3;font-style:normal}
 @keyframes sticky-note-in{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translateX(-50%)}}
 #sticky-layer{position:fixed;inset:0;pointer-events:none;z-index:30;font:500 14px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;color:#f8f1df}
 #sticky-layer button{pointer-events:auto;font:inherit;cursor:pointer;border-radius:999px;border:1px solid #f7c774;background:rgba(15,26,29,.9);color:#f8f1df;padding:10px 18px}
 #sticky-layer button.go{background:#f7c774;color:#16272b;font-weight:700}
-#sticky-race{position:absolute;left:50%;bottom:16%;transform:translateX(-50%);font-size:22px!important;padding:16px 46px!important;box-shadow:0 8px 30px rgba(0,0,0,.45)}
 #sticky-toast{position:absolute;left:50%;top:200px;transform:translateX(-50%);text-align:center;background:rgba(15,26,29,.82);padding:10px 22px;border-radius:14px;border-left:4px solid #f7c774;transition:opacity .35s;opacity:0}
 #sticky-toast b{display:block;font-size:24px;letter-spacing:.02em}#sticky-toast small{color:#f7c774;font-size:13px;text-transform:uppercase;letter-spacing:.12em}
 #sticky-fare{position:absolute;right:16px;top:132px;width:min(300px,calc(100vw - 32px));background:rgba(15,26,29,.88);border-radius:14px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
@@ -53,9 +51,10 @@ const CSS = `
 #sticky-fare .combo{font:800 26px/1 system-ui;color:#f7c774}#sticky-fare .combo.x1{color:#8b9a9a}
 #sticky-fare .mood{margin-top:6px;font-style:italic;color:#e9dcc0;font-size:13px}#sticky-fare small{color:#a9b6b3;text-transform:uppercase;letter-spacing:.1em;font-size:11px}
 #sticky-fare .moves{margin-top:4px;color:#96f3d1;font-size:13px;min-height:1.3em}
-#sticky-arrow{position:absolute;left:50%;top:78px;width:64px;height:64px;margin-left:-32px;transition:opacity .3s}
+#sticky-arrow{position:absolute;left:50%;top:78px;width:48px;height:48px;margin-left:-24px;transition:opacity .3s}
 #sticky-arrow svg{width:100%;height:100%;filter:drop-shadow(0 3px 6px rgba(0,0,0,.6))}
-#sticky-arrow span{position:absolute;top:66px;left:50%;transform:translateX(-50%);white-space:nowrap;background:rgba(15,26,29,.8);padding:2px 10px;border-radius:999px;font-size:13px}
+#sticky-arrow span{position:absolute;top:50px;left:50%;transform:translateX(-50%);white-space:nowrap;background:rgba(15,26,29,.8);padding:2px 10px;border-radius:999px;font-size:13px}
+@media(max-height:550px),(max-width:600px){#sticky-finish-note{top:68px;padding:6px 10px}#sticky-finish-note small,#sticky-finish-note span{display:none}#sticky-finish-note b{font-size:19px}#sticky-arrow{top:70px;width:34px;height:34px;margin-left:-17px}#sticky-arrow span{top:36px}}
 #sticky-pay{position:absolute;left:50%;top:30%;transform:translateX(-50%);text-align:center;font:800 30px/1.1 system-ui;text-shadow:0 3px 10px rgba(0,0,0,.6);transition:opacity .4s;opacity:0}
 #sticky-pay small{display:block;font:500 15px/1.4 system-ui;color:#f7c774}#sticky-pay i{display:block;font:italic 500 15px/1.4 system-ui;color:#e9dcc0}
 .sticky-card{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100vw - 32px));background:rgba(15,26,29,.95);border-radius:18px;padding:22px 22px 18px;text-align:center;box-shadow:0 14px 50px rgba(0,0,0,.55);pointer-events:auto}
@@ -68,15 +67,10 @@ const CSS = `
 .sticky-card .fares{font-size:13px;color:#c9d2cf;margin:8px 0 14px}
 #sticky-next{position:absolute;left:24px;bottom:calc(178px + env(safe-area-inset-bottom));background:rgba(15,26,29,.82);padding:6px 12px;border-radius:999px;font-size:13px}
 #sticky-next b{color:#f7c774}
-#sticky-take{position:absolute;left:50%;bottom:31%;transform:translateX(-50%);font-size:18px!important}
 body.sticky-shift #trip-meter{display:none!important}
 body.sticky-finish #race-card,body.sticky-finish #race-count{display:none!important}
 #intro button#sticky-intro-race{background:#f7c774;color:#16272b;font-weight:700}
-@media (max-width:640px){#sticky-fare{top:auto;bottom:150px;right:8px}#sticky-race{bottom:30%}}
-/* Phones (test-health): the Next line moves to the right, under the Playground button, clear of the place name,
-   shift total and map; in a race it waits. */
-@media (pointer:coarse) and (max-height:480px) and (orientation:landscape){#sticky-next{left:auto;right:24px;top:108px;bottom:auto;max-width:calc(100vw - 260px)}}
-@media (pointer:coarse) and (max-width:460px) and (orientation:portrait){#sticky-next{left:auto;right:14px;top:100px;bottom:auto;max-width:calc(100vw - 190px);white-space:normal}}
+@media (max-width:640px){#sticky-fare{top:auto;bottom:150px;right:8px}}
 @media (pointer:coarse){body:has(#race-status:not([hidden])) #sticky-next{display:none}}
 @media (pointer:coarse) and (max-height:480px) and (orientation:landscape){body:has(#race-caption:not([hidden])) #sticky-next,body:has(#act-hint:not(.gone)) #sticky-next{display:none}}
 `;
@@ -84,17 +78,21 @@ body.sticky-finish #race-card,body.sticky-finish #race-count{display:none!import
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
-/** The player's place on the opening race's grid (Beach St by Pier 39): { x, z, heading }, or null without the course. */
+/** The player's place on the opening race's grid (The Embarcadero by the Ferry Building): { x, z, heading }, or null without the course. */
 export function openingGrid(roads) {
   try { return roads ? gridSlots(buildCourse(roads, OPENING_COURSE))[OPENING_SLOT] : null; } catch { return null; }
 }
+
+// A completed fare stays on the meter. Keep the cab reserved only until the
+// passenger clears the door and starts walking away.
+const riderUsingCab = new Set(['approaching', 'boarding', 'boarded', 'exiting', 'alighting']);
 
 export function attachSticky(ctx) {
   const { $, race, meter, roads, params = new URLSearchParams(location.search), touch = null, get, act } = ctx;
   let storage = ctx.storage;
   if (storage === undefined) { try { storage = globalThis.localStorage; } catch { storage = null; } }
   const store = createStore(storage);
-  const board = pickBoard(storage);
+  const board = OPENING_RECORD.shared ? pickBoard(storage) : createLocalBoard(storage);
   // (the player's name: the profile client's when it is there, else the stored one, else a new invented one)
   let name = nameKeeper().get() ?? store.read().name;
   if (!cleanName(name)) { name = autoName((Date.now() ^ Math.floor(Math.random() * 2 ** 31)) >>> 0); store.setName(name); }
@@ -104,53 +102,71 @@ export function attachSticky(ctx) {
   document.head.append(el('style', { id: 'sticky-css', textContent: CSS }));
   const layer = el('div', { id: 'sticky-layer' });
   document.body.append(layer);
-  const raceBtn = el('button', { id: 'sticky-race', className: 'go', hidden: true, textContent: 'Race' });
+  // Free drive has no race overlay. Keep the no-stake start next to the wager
+  // in Menu, even after the player leaves the Ferry Building.
+  const raceBtn = el('button', { id: 'sticky-race', hidden: true, textContent: 'Free race · Ferry Building' });
+  $('race-dax')?.before(raceBtn);
   const toast = el('div', { id: 'sticky-toast', role: 'status' });
   const farePanel = el('div', { id: 'sticky-fare', hidden: true });
   const arrow = el('div', { id: 'sticky-arrow', hidden: true });
   arrow.innerHTML = '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4 L54 46 L32 36 L10 46 Z" fill="#f7c774" stroke="#16272b" stroke-width="3" stroke-linejoin="round"/></svg><span></span>';
   const payBox = el('div', { id: 'sticky-pay', role: 'status' });
   const next = el('div', { id: 'sticky-next', hidden: true });
-  const takeBtn = el('button', { id: 'sticky-take', hidden: true, textContent: 'Tap to take the wheel' });
+  const takeBtn = $('sticky-take');
   let card = null;
-  layer.append(raceBtn, toast, farePanel, arrow, payBox, next, takeBtn);
+  layer.append(toast, farePanel, payBox, next);
+  // Keep the reward and the pickup arrow in the same safe area as live driving instructions.
+  const messages = $('hud-messages') ?? layer;
+  messages.prepend(arrow);
 
   // ------------------------------------------------------------ S0 the opening race
   const opening = { wanted: openingWanted(params), course: null, grid: null, raced: false, finishShown: -1, explore: false, result: null };
   try {
     if (roads) {
       opening.course = buildCourse(roads, OPENING_COURSE);
-      opening.grid = gridSlots(opening.course)[3];
+      opening.grid = gridSlots(opening.course)[OPENING_SLOT];
     }
   } catch (error) { console.warn('Opening course unavailable', error); opening.wanted = false; }
+  // If the road graph lacks this course, keep the regular drive menu accessible.
+  if (!opening.grid || !opening.wanted) $('intro')?.classList.remove('grid-start');
   // (the intro's own Race button, first in the row: the start a new player sees)
+  function startGrid() {
+    if (!introRace || get().mode !== 'intro') return false;
+    act.chooseMode('driver', true);
+    return startOpening(true);
+  }
   let introRace = null;
-  if (opening.wanted) {
+  if (opening.wanted && opening.grid) {
     const drive = $('drive');
-    introRace = el('button', { id: 'sticky-intro-race', disabled: true, textContent: 'Race' });
-    introRace.title = 'Race the field from Pier 39 to the Ferry Building';
+    introRace = el('button', { id: 'sticky-intro-race', disabled: true, textContent: 'Start race' });
+    introRace.title = OPENING_COURSE.name;
+    introRace.setAttribute('aria-keyshortcuts', 'Enter Space W ArrowUp');
     drive?.parentElement?.insertBefore(introRace, drive);
     drive?.classList.add('quiet'); // (Race is the one first choice)
-    introRace.onclick = () => { act.chooseMode('driver'); startOpening(); };
-    // the game opens on the grid: the taxi stands on Beach St by Pier 39
+    // The grid is already on screen. Use the same input for audio and the first countdown tone.
+    bindRaceStart(introRace, startGrid, act.launchByTouch, ctx.touchScreen);
+    const guide = document.querySelector('#intro .touch-guide');
+    if (guide) guide.textContent = 'Tap to race with auto gas. Steer with the left stick. Pull the right stick down to brake.';
+    race.previewOpening();
+    // the game opens on the grid: the taxi stands on The Embarcadero by the Ferry Building
     // (main.js starts the game there already; this is for a page that started somewhere else. The grid's street
     // has no kerb-parked cars from now: the menu's picture is the clear road the race runs on.)
     // (opening-course.mjs needsGridPlace: a taxi waiting 8 m behind a ?cab= sports car stays there)
     if (needsGridPlace(get().car, opening.grid)) act.place({ x: opening.grid.x, z: opening.grid.z, heading: opening.grid.heading });
     race.clearKerbs?.('opening');
     const itin = document.querySelector('#intro .itinerary');
-    if (itin) itin.textContent = 'Pier 39 · The Embarcadero · Ferry Building';
+    if (itin) itin.textContent = OPENING_COURSE.short;
   }
-  function startOpening() {
+  function startOpening(staged = false) {
     clearCard();
     opening.explore = false;
     const ph = race.info().phase;
     if (ph === 'result' || ph === 'banner') race.stop(get().car);
-    const ok = race.test({ course: 'opening' });
-    if (ok) { opening.raced = true; raceBtn.hidden = true; }
+    const ok = race.startOpening(get().car, staged);
+    if (ok) { opening.raced = true; raceBtn.hidden = true; act.reserveParkRide(opening.course); }
     return ok;
   }
-  raceBtn.onclick = () => { if (get().mode !== 'driver') act.chooseMode('driver'); startOpening(); };
+  raceBtn.onclick = () => { if (startOpening()) act.closeMenu(); };
 
   let lastSight = null, toastUntil = 0;
   function showToast(title, line, kicker = 'Now passing', seconds = SIGHT_SHOW.seconds) {
@@ -168,24 +184,32 @@ export function attachSticky(ctx) {
     // the taxi drives on, fares open as on any street. T or the Start race button races again. Neither waits
     // for the board: its answer only adds the best time to the notice, when it comes while the notice shows.)
     leaveRace();
-    const line = time(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '');
-    const note = showFinishNote(ordinal(place) + ' of ' + of, line);
+    const placeText = ordinal(place) + ' of ' + of;
+    const booked = r.reward && act.startParkRide();
+    const line = r.reward ? placeText + ' · ' + time(seconds)
+      : time(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '');
+    const freeDrive = ctx.touchScreen?.matches ? 'Keep driving' : 'Keep driving · E finds a fare';
+    const note = showFinishNote(r.reward ? 'You earned $1,000' : placeText, line,
+      booked ? 'Brake · Marina Blvd pickup' : freeDrive);
     let rows = [];
-    try { rows = await board.submit({ course: 'opening', name, seconds, place }); rows = (await board.top('opening', 5)) ?? rows; } catch { rows = []; }
+    try {
+      rows = await board.submit({ course: OPENING_RECORD.id, name, seconds, place });
+      rows = (await board.top(OPENING_RECORD.id, 5)) ?? rows;
+    } catch { rows = []; }
     opening.result = { place, of, seconds, rows: rows.length };
     // (no rows, no claim: a board that did not answer says nothing about a best run)
     if (rows.length && note.isConnected) {
       // (the player's own stored best counts too: a faster run the board never received is still their best)
       const best = rows.reduce((m, row) => Math.min(m, row.seconds), own ?? Infinity);
-      note.querySelector('span').textContent = line + (best < seconds ? ' · best ' + time(best) : ' · your best run');
+      note.querySelector('span').textContent = line + (best < seconds ? ' · best ' + time(best) : ' · your best run') + (board.shared ? '' : ' on this device');
     }
   }
   let finishNote = null, finishNoteTimer = 0;
-  function showFinishNote(title, line) {
+  function showFinishNote(title, line, instruction) {
     finishNote?.remove(); clearTimeout(finishNoteTimer);
-    finishNote = el('div', { id: 'sticky-finish-note', role: 'status' }, el('small', { textContent: 'Pier 39 to the Ferry Building' }), el('b', { textContent: title }), el('span', { textContent: line }),
-      el('i', { textContent: 'Keep driving · E finds a fare' }));
-    layer.append(finishNote);
+    finishNote = el('div', { id: 'sticky-finish-note', role: 'status' }, el('small', { textContent: OPENING_COURSE.name }), el('b', { textContent: title }), el('span', { textContent: line }),
+      el('i', { textContent: instruction }));
+    messages.prepend(finishNote);
     finishNoteTimer = setTimeout(() => { finishNote?.remove(); finishNote = null; }, FINISH_NOTE_MS);
     return finishNote;
   }
@@ -318,11 +342,12 @@ export function attachSticky(ctx) {
     if (g.target) return null; // (the game marks the fare's own target)
     if (shift.on) return g.hail?.stop ? { x: g.hail.stop.x, z: g.hail.stop.z, label: 'Passenger waving', key: 'Stop beside them' }
       : { label: 'Next fare', key: g.walking ? 'get back in the taxi, then E' : 'E · find a fare' };
+    if (g.touringBaths) return null;
     if (opening.explore) {
       const s = RIDE_SIGHTS.filter((v) => !rideSeen.has(v.id)).sort((a, b) => Math.hypot(a.x - g.car.x, a.z - g.car.z) - Math.hypot(b.x - g.car.x, b.z - g.car.z))[0];
       if (s) return { x: s.x, z: s.z, label: s.name, key: 'Explore' };
     }
-    if (opening.grid) return { x: opening.grid.x, z: opening.grid.z, label: 'Race · Pier 39', key: 'Race', race: true };
+    if (opening.grid) return { x: opening.grid.x, z: opening.grid.z, label: 'Race · Ferry Building', key: 'Race', race: true };
     return { label: 'Find a fare', key: g.walking ? 'taxi, then E' : 'E' };
   }
   function drawMarker(g, thing) {
@@ -357,17 +382,22 @@ export function attachSticky(ctx) {
       info = { phase: raceInfo.phase, course: raceInfo.course?.id, best: raceInfo.player?.best ?? 0, raceId: raceInfo.raceId };
     }
     const paused = g.mode === 'intro' || g.menuOpen || document.hidden;
-    if (introRace && introRace.disabled && !$('drive')?.disabled) introRace.disabled = false;
-    // S0: the Race button on the grid, the sights, the finish
+    // S0: the free race in the drive menu, the sights, the finish
     const onOpening = info.course === 'opening';
-    raceBtn.hidden = !(opening.wanted && !opening.raced && g.mode === 'driver' && !g.walking && info.phase === 'idle' && !card && !shift.on);
+    raceBtn.hidden = !(opening.wanted && opening.grid && !opening.raced && g.mode === 'driver'
+      && !g.walking && !g.target && !riderUsingCab.has(g.rider) && info.phase === 'idle' && !card && !shift.on);
     if (onOpening && info.phase === 'racing') {
       const sight = sightAt(info.best);
       if (sight && sight !== lastSight) { lastSight = sight; showToast(sight.name, sight.line); }
     } else if (!onOpening) lastSight = null;
-    if (onOpening && (info.phase === 'result') && raceInfo.field?.result && opening.finishShown !== info.raceId) {
+    // Only the guided opener hands back the cab at the banner. A wager on the
+    // same route keeps its regular race result, including any stake owed.
+    const result = raceInfo?.field?.result;
+    if (onOpening && raceInfo.openingRun && result && (info.phase === 'result' || info.phase === 'banner') && opening.finishShown !== info.raceId) {
       opening.finishShown = info.raceId;
-      showFinish(raceInfo);
+      toastUntil = 0;
+      if (raceInfo.how === 'line' && result.reward > 0 && raceInfo.field.crossed.player > 0) showFinish(raceInfo);
+      else { leaveRace(); showFinishNote('Race unfinished', 'No finish reward', 'T · Race again'); }
     }
     // (the finish card stays after the race's own result time, until a choice; a honked rematch closes it)
     if (card?.dataset.kind === 'sticky-finish' && ['grid', 'countdown', 'racing'].includes(info.phase)) clearCard();
@@ -390,12 +420,14 @@ export function attachSticky(ctx) {
       const e = st.events.at(-1);
       moveNote = { text: LABELS[e.type] + (e.type === 'crash' || e.type === 'scare' ? ' · combo lost' : ' · ×' + multiplier(shift.chain)), until: now + 1800 };
     }
-    if (info.phase === 'idle') { fareFrame(g, dt, paused); stallFrame(g, dt, paused); }
+    if (finishNote && g.fare?.parkRide && g.fare.phase !== 'pickup') { finishNote.remove(); finishNote = null; }
+    if (info.phase === 'idle' && !g.fare?.parkRide) { fareFrame(g, dt, paused); stallFrame(g, dt, paused); }
     hud(g, now);
     const thing = nextThing(g, info);
     drawMarker(g, thing);
-    next.hidden = !thing;
-    if (thing) next.replaceChildren('Next: ', el('b', { textContent: thing.label }), thing.key ? ' · ' + thing.key : '');
+    // Touch players already have a race action in the HUD. Keep the map pin on foot too.
+    next.hidden = !thing || (thing.race && (ctx.touchScreen?.matches || !raceBtn.hidden));
+    if (!next.hidden) next.replaceChildren('Next: ', el('b', { textContent: thing.label }), thing.key ? ' · ' + thing.key : '');
     if (now > toastUntil) toast.style.opacity = '0';
     if (now > payUntil || card) payBox.style.opacity = '0';
   }
@@ -404,12 +436,18 @@ export function attachSticky(ctx) {
     const on = shift.on && !card;
     farePanel.hidden = !on;
     const target = g.target, cur = shift.current;
-    arrow.hidden = !(on && target && g.mode !== 'intro');
+    arrow.hidden = !((on || g.fare?.parkRide) && target && g.mode !== 'intro') || Boolean(finishNote?.isConnected);
     if (!arrow.hidden) {
-      const car = g.walking ?? g.car, bearing = wrap(Math.atan2(target.x - car.x, car.z - target.z) - car.heading);
+      const car = g.walking ?? g.car;
+      const { bearing, metres: d } = g.fare?.streetRoute && !g.walking
+        ? fareDirection(g.fare.streetRoute, target, car)
+        : { bearing: wrap(Math.atan2(target.x - car.x, car.z - target.z) - car.heading), metres: Math.hypot(target.x - car.x, target.z - car.z) };
       arrow.querySelector('svg').style.transform = 'rotate(' + (bearing * 180 / Math.PI).toFixed(1) + 'deg)';
-      const d = Math.hypot(target.x - car.x, target.z - car.z);
-      arrow.querySelector('span').textContent = (g.fare?.phase === 'drop' ? 'Drop-off ' : 'Pick-up ') + (d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km');
+      arrow.querySelector('svg').style.visibility = d < 8 ? 'hidden' : '';
+      const label = g.fare?.parkRide
+        ? (g.fare.phase === 'drop' ? 'Golden Gate Park' : 'Marina Blvd pickup')
+        : (g.fare?.phase === 'drop' ? 'Drop-off' : 'Pick-up');
+      arrow.querySelector('span').textContent = label + ' · ' + (d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km');
     }
     if (!on) return;
     const m = multiplier(shift.chain), mood = cur && MOODS.find((x) => x.id === cur.mood);
@@ -430,6 +468,7 @@ export function attachSticky(ctx) {
   setTimeout(() => requestAnimationFrame(frame), 0);
 
   const api = {
+    startGrid,
     info: () => ({ opening: { wanted: opening.wanted, raced: opening.raced, explore: opening.explore, result: opening.result, grid: opening.grid && { x: opening.grid.x, z: opening.grid.z },
       course: opening.course && { start: opening.course.start, finish: opening.course.finish, km: +(opening.course.length / 1000).toFixed(2) } },
     shift: { on: shift.on, done: shift.done, t: +shift.t.toFixed(1), fares: shift.fares.length, cents: shift.cents, chain: shift.chain, multiplier: multiplier(shift.chain), current: shift.current && { ...shift.current }, pays: shift.fares },

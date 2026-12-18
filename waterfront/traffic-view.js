@@ -1,21 +1,23 @@
-import { fleetDrawLift, vehicleFamilyFar, vehicleFamilyTiers } from './family-models.js';
+import { placeVehicle } from './vehicle-ground.mjs';
+import { vehicleFamilyFar, vehicleFamilyTiers } from './family-models.js';
 import { createFleetLighting, refineFamily } from './taxi-lighting/fleet.js';
 import { fleetTier, tierSlots } from './fleet-tiers.mjs';
-import { sportsVehicles, streetVehicles } from './street-vehicles.mjs';
+import { electricVehicles, sportsVehicles, streetVehicles } from './street-vehicles.mjs';
 import * as T from 'three';
+import { STREET_COLORS } from './fleet-colors.mjs';
+import { fleetPaint } from './taxi-lighting/fleet-materials.js';
 import { warm } from './load-time/warm.js';
-// The start waits only for each family's far tier file (about 130 KB): every moving car is drawn with it
-// at first. The near and middle files (about 15 MB for the fleet) come after the menu is playable; each
-// car then swaps to its three tiers (the look of before). The swap happens out of view or in a frame.
-export async function createTrafficView(scene, traffic) {
-  const specs = new Map([...streetVehicles, ...sportsVehicles].map((spec) => [spec.id, spec]));
+// Each moving car starts with its shared grid body or distant mesh.
+// After the menu is playable it swaps to the normal three distance tiers.
+export async function createTrafficView(scene, traffic, vehicleSurface) {
+  const specs = new Map([...streetVehicles, ...sportsVehicles, ...electricVehicles].map((spec) => [spec.id, spec]));
   const farRoots = await Promise.all(traffic.vehicles.map((v) => vehicleFamilyFar(v.model.id)));
   const group = new T.Group();
   scene.add(group);
   // Refines the shared family materials (parked cars too) and owns the moving cars' lamps.
   const fleet = await createFleetLighting(scene, group, traffic.vehicles.length, { wait: false });
   const env = () => scene.environment ?? null;
-  // The far files share materials with nobody: refine them as the near and far files were refined before.
+  // Refine the starter materials before cloning them for traffic.
   await Promise.all(streetVehicles.map(async (spec) => {
     const root = await vehicleFamilyFar(spec.id).catch(() => null);
     if (root) refineFamily(root, spec, env());
@@ -29,7 +31,6 @@ export async function createTrafficView(scene, traffic) {
       if (set) for (const r of [set.near, set.far]) if (r !== set.mid) refineFamily(r, spec, env());
     }),
   ]);
-  const palette = ['#657983', '#864b41', '#788175', '#b8aea2', '#475560', '#dce2e4', '#344e6b', '#943d31', '#b4af95'];
   const buildCar = (v, i, { near, mid, far }) => {
     // One clone per distinct tier file; with no tier files this is the single clone of before.
     const { unique, slot } = tierSlots([near, mid, far]);
@@ -53,10 +54,9 @@ export async function createTrafficView(scene, traffic) {
       }
       if (o.material.name !== 'paint') return;
       if (!paint.has(o.material)) {
-        const m = o.material.clone();
-        m.color.set(palette[i % palette.length]);
-        v.paint = palette[i % palette.length];
-        m.roughness = 0.31;
+        const m = fleetPaint(o.material);
+        v.paint ??= STREET_COLORS[i % STREET_COLORS.length];
+        m.color.set(v.paint);
         paint.set(o.material, m);
       }
       o.material = paint.get(o.material);
@@ -79,6 +79,8 @@ export async function createTrafficView(scene, traffic) {
   traffic.vehicles.forEach((v, i) => {
     void Promise.all([vehicleFamilyTiers(v.model.id), allTiers]).then(([set]) => {
       if (set.near === farRoots[i] && set.mid === farRoots[i]) return; // a family with one file: nothing to add
+      // EV mids load independently so the rest of the fleet never waits for them.
+      if (!set.mid.userData.fcLamps) refineFamily(set.mid, v.model, env());
       const next = buildCar(v, i, set);
       return warm(next.root).then(() => swap(i, next));
     }).catch((error) => console.warn('[traffic] fleet tiers', v.model.id, error));
@@ -110,8 +112,7 @@ export async function createTrafficView(scene, traffic) {
         }
       }
       lamps.update(v.braking, c.speed, dt);
-      root.position.set(c.x, c.y + fleetDrawLift(c.x,c.z), c.z);
-      root.rotation.set(c.pitch + (v.rock?.pitch ?? 0), -c.heading, -c.roll + (v.rock?.roll ?? 0), 'YXZ'); // (v.rock: a struck car rocks, street-vehicles.mjs)
+      placeVehicle(root, null, c, null, vehicleSurface, undefined, v.rock);
       wheels.forEach((w, k) => {
         if (w) {
           w.rotation.order = 'YXZ';

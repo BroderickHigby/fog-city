@@ -1,3 +1,4 @@
+import {ferryStalls} from './ferry-stalls.js';
 import walkingDogUrl from '../assets/walking-dog.glb?url';
 // Drawing the promenade crowd with the game's shipped people and props. Render-only: positions
 // come from crowd.mjs.
@@ -9,11 +10,21 @@ import walkingDogUrl from '../assets/walking-dog.glb?url';
 //    assets/blender/runtime/humanoid-vat-three.ts): one instanced draw per LOD, a body variant,
 //    palette and clip phase per person, so no two walk in step.
 //  - Props: leashed dogs and pigeons (dog.glb, pigeon.glb, each merged to one instanced draw)
-//    and the farmers market canopies (one instanced draw, no signs or names).
+//    and the farmers market canopies (one merged draw).
 import * as T from 'three';
+import {crowdPhase,walkingGait,stepStride} from './gait.mjs';
+import {createWardrobe,createWalkingLooks,streetPrint} from './wardrobe.mjs';
+import {registerPrints} from './disco.mjs';
+import {decodeCrowdPack} from '../load-time/crowd-pack.mjs';
+import {portraitScale,shapeSilhouettes} from './silhouettes.mjs';
+import {createPortraits} from './portraits.mjs';
+import {createStandbyLooks} from './standby.mjs';
+import {warmPeople,promenadeBytes} from './warm-people.mjs';
+import {createGlances,glanceYaw} from './glances.mjs';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RIDER_FILES} from '../occupants/roster.mjs';
 import {CrowdHumans} from '../../src/render/crowd-humans.ts';
+import {PLAYER_DODGE_FILE,MIXAMO_DODGE_FILE} from '../../src/render/player-body.ts';
 import {createTileLoader} from '../../src/render/gltf-loader.ts';
 import {leapDrawOffset} from '../../src/render/human-motion.ts';
 import {ContactShadows} from '../../src/render/contact-shadows.ts';
@@ -27,16 +38,14 @@ import {createRunnerBodies,addRunnerOutfits,runnerVatLook,runnerOf} from './runn
 /** Skinned bodies at once (draw calls), the passenger included. */
 export const NEAR_CAP=14;
 /** Near tier from this camera distance; kept until NEAR_KEEP_M (no flicker at the edge). */
-export const NEAR_M=46,NEAR_KEEP_M=53;
+export const NEAR_M=64,NEAR_KEEP_M=70;
 export const LOD0_M=70,FAR_M=175;
 const LOD0_CAP=56,LOD1_CAP=170;
-const ADULT_SKIP=new Set(['kid_yellow','kid_blue']);
-const VAT_WEIGHTS={local:3,attendee:2,engineer:2,founder:1.4,student:1.6,elder:1.1,partner:.7};
 
 function hash(n){let h=n>>>0;h=Math.imul(h^(h>>>16),0x85ebca6b);h=Math.imul(h^(h>>>13),0xc2b2ae35);return (h^(h>>>16))>>>0;}
 const unit=(n,salt)=>hash(n^salt)/4294967296;
 
-function activityFor(w,tick,speed){
+function activityFor(w,tick,speed,look){
   if(w.dodge||w.jog||speed>=2.4)return null;
   if(w.hailSince!==undefined&&!w.onFare&&!w.dodge&&speed<.2&&w.hailActive)return {activity:'hail',t:(tick-w.hailSince)*DT};
   if(w.attention&&tick>=w.attention.start&&tick<w.attention.end)return {activity:'lookAround'};
@@ -44,7 +53,7 @@ function activityFor(w,tick,speed){
     return {activity:'hail',t:(tick-w.hailTick)*DT};
   }
   if(speed>.2){
-    const gait=speed<.88?'stroll':speed<1.15?'slow':speed>1.46?'brisk':'casual';
+    const gait=walkingGait(look,speed);
     // Keep some of the walking clips that came with each character.
     return w.id%4===0?null:{activity:gait};
   }
@@ -83,44 +92,52 @@ function flatten(root,targetCount=1,opts={}){
   return merged;
 }
 
-/** A farmers market canopy: white canopy and valance, four legs, a cloth-covered table of crates. */
-function marketStall(){
-  const parts=[],add=(geo,color,x,y,z,ry=0)=>{const g=geo.toNonIndexed();g.rotateY(ry);g.translate(x,y,z);
-    const n=g.attributes.position.count,c=new Float32Array(n*3),col=new T.Color(color);
-    for(let i=0;i<n;i++){c[i*3]=col.r;c[i*3+1]=col.g;c[i*3+2]=col.b;}
-    g.setAttribute('color',new T.BufferAttribute(c,3));for(const k of Object.keys(g.attributes))if(!['position','normal','color'].includes(k))g.deleteAttribute(k);parts.push(g);};
-  const canvas='#eeeae0',frame='#8d8f8e';
-  add(new T.ConeGeometry(2.12,.42,4,1,true),canvas,0,2.62,0,Math.PI/4);
-  for(const [x,z,ry] of [[0,-1.5,0],[0,1.5,0],[-1.5,0,Math.PI/2],[1.5,0,Math.PI/2]])add(new T.BoxGeometry(3,.24,.02),canvas,x,2.3,z,ry);
-  for(const x of [-1.45,1.45])for(const z of [-1.45,1.45])add(new T.CylinderGeometry(.025,.025,2.4,6),frame,x,1.2,z);
-  // The open side faces -Z (toward the strip); the table sits just inside it.
-  add(new T.BoxGeometry(2.5,.72,.78),'#3c5a46',0,.36,-.85);
-  const produce=['#c3462f','#e08a2a','#6f9b3a','#d9b23c','#4f7d2c','#8b2f3c'];
-  for(let i=0;i<6;i++){add(new T.BoxGeometry(.36,.16,.3),'#a07a4f',-1.0+i*.4,.8,-.85);add(new T.BoxGeometry(.32,.07,.26),produce[i],-1.0+i*.4,.9,-.85);}
-  add(new T.BoxGeometry(.5,.45,.4),'#a07a4f',.9,.22,.3);add(new T.BoxGeometry(.5,.45,.4),'#a07a4f',.35,.22,.45);
-  return mergeGeometries(parts,false);
-}
-
-export async function createPromenadeView(scene,state,{assetRoot='/',low=false,initialFocus}={}){
-  const group=new T.Group();group.name='promenade';scene.add(group);
-  const nearCap=low?7:NEAR_CAP,nearM=low?30:NEAR_M,nearKeep=low?36:NEAR_KEEP_M;
-  const bags=createMarketBags(group,nearCap);
-  const url=(p)=>assetRoot+p;
-  const bytes=async(p)=>{const r=await fetch(url(p));if(!r.ok)throw Error(p+' '+r.status);return new Uint8Array(await r.arrayBuffer());};
+// Download the small shared walking models while the main thread builds the streets.
+// Individual skinned bodies still wait for the actual opening camera.
+export function loadPromenadeAssets(assetRoot, walks) {
+  const url = path => assetRoot + path;
   const loader=createTileLoader();
-  const [meta,bin0,bin1,crowdGlb,dogGlb,pigeonGlb]=await Promise.all([
-    fetch(url('models/humanoid-vat.json')).then(r=>r.json()),
-    fetch(url('models/humanoid-vat-adult-lod0.bin')).then(r=>r.arrayBuffer()),
-    fetch(url('models/humanoid-vat-adult-lod1.bin')).then(r=>r.arrayBuffer()),
+  const meta = fetch(url('models/humanoid-vat.json')).then(r=>r.json()).then(shapeSilhouettes);
+  async function animation(i) {
+    if (walks?.[i]) {
+      const bytes = await walks[i];
+      if (bytes) {
+        const lod = (await meta).models.adult.lods[i];
+        try { return decodeCrowdPack(new Uint8Array(bytes), lod).buffer; }
+        catch { /* A mismatched layout can still load the original texture. */ }
+      }
+    }
+    const response = await fetch(url('models/humanoid-vat-adult-lod' + i + '.bin'));
+    if (!response.ok) throw Error('Walking animation returned ' + response.status);
+    return response.arrayBuffer();
+  }
+  return Promise.all([
+    meta, animation(0), animation(1),
     loader.loadAsync(url('models/humanoid-crowd.glb')),
     loader.loadAsync(walkingDogUrl).catch(()=>null),
     loader.loadAsync(url('models/pigeon.glb')).catch(()=>null),
   ]);
+}
+
+export async function createPromenadeView(scene,state,{assetRoot='/',low=false,initialFocus,assets}={}){
+  const group=new T.Group();group.name='promenade';scene.add(group);
+  const nearCap=low?7:NEAR_CAP,nearM=low?43:NEAR_M,nearKeep=low?49:NEAR_KEEP_M;
+  const bags=createMarketBags(group,nearCap);
+  const url=(p)=>assetRoot+p;
+  const load=async(p)=>{const r=await fetch(url(p));if(!r.ok)throw Error(p+' '+r.status);return new Uint8Array(await r.arrayBuffer());};
+  const bytes=promenadeBytes(load);
   // ---- skinned near tier (loads in the background; VAT stands in until a body is ready)
   // Focused starts warm nearby bodies below. With no focus, preload the full rider roster.
   const humans=initialFocus
     ? new CrowdHumans(bytes,!low,RIDER_FILES,{activities:true,stream:true})
     : new CrowdHumans(bytes,!low,RIDER_FILES,{activities:true});
+  const opening=initialFocus && warmPeople(state,initialFocus,humans,nearM);
+  if(opening){
+    bytes(PLAYER_DODGE_FILE);
+    bytes(MIXAMO_DODGE_FILE);
+  }
+  const [meta,bin0,bin1,crowdGlb,dogGlb,pigeonGlb]=await (assets ?? loadPromenadeAssets(assetRoot))
+    .catch(error=>{humans.dispose();throw error;});
   humans.group.name='promenade:humans';group.add(humans.group);
   // The fare's skinned pose across the walker/rider switch at the cab (waterfront/boarding).
   const passengerHandoff=createPassengerHandoff();group.userData.passengerHandoff=passengerHandoff;
@@ -129,7 +146,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   // Joggers: their own skinned bodies in running clothes (runners/index.js), same support and budget.
   const runners=createRunnerBodies(bytes,!low,state.people);group.add(runners.group);
   runners.setSupportHeight((x,_y,z)=>absoluteFloor??surface(x,z,base));
-  const warmRange=nearKeep+40;
+  const warmRange=low?76:93; // Normal chase range. Only zoomed-in views extend this.
   const warmBody=w=>(w.jog?runners:humans).preload(w.id);
   if(initialFocus)for(const w of state.people){
     if(Math.hypot(w.x-initialFocus.x,w.z-initialFocus.z)<warmRange)warmBody(w);
@@ -140,6 +157,8 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
 
   // ---- VAT mid/far tiers
   addRunnerOutfits(meta);
+  registerPrints(meta);
+  const standby=createStandbyLooks(meta,opening?.ids);
   const vats=['0','1'].map((lod,i)=>{
     const vat=createHumanoidVat(meta,'adult',lod,i?bin1:bin0);
     const geo=crowdGlb.scene.getObjectByName('adult_lod'+lod).geometry;
@@ -149,35 +168,38 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     return {vat,mesh,lod};
   });
   const vat=vats[0].vat,walk=vat.clipIndex('walk'),idle=vat.clipIndex('idle'),talk=vat.clipIndex('talk');
-  const walkMps=vat.clips[walk].speedMps??1.341;
+  const walkMps=vat.clips[walk].speedMps??1.287,walkDuration=vat.clips[walk].durationS??1;
   const variants=meta.variants.map((v,i)=>({...v,i})).filter(v=>!v.child);
-  const hairs=Object.keys(meta.palette.hair),outfits=Object.keys(meta.palette.outfits).filter(o=>!ADULT_SKIP.has(o));
+  const hairs=Object.keys(meta.palette.hair),walkingLook=createWalkingLooks(variants);
+  const runner=variants.find(v=>v.id==='runner');
+  // Solo strip walkers can hail and board a cab. Keep their rider outfits.
+  const canDress=w=>w.dog||w.leader>=0||w.mate>=0||state.tracks[w.track]?.kind==='plaza'||
+    w.role==='neighborhood resident'||w.role==='market shopper'||w.role==='market vendor'||w.role==='crosswalk';
   const looks=new Map();
   function lookOf(w){
     let l=looks.get(w.id);if(l)return l;
     const seed=w.look??hash(w.id);
-    let variant;
-    if(w.jog)variant=variants.find(v=>v.id==='runner')??variants[0];
-    else{const pool=variants.filter(v=>VAT_WEIGHTS[v.id]);const total=pool.reduce((n,v)=>n+VAT_WEIGHTS[v.id],0);
-      let r=unit(seed,1)*total;variant=pool.find(v=>(r-=VAT_WEIGHTS[v.id])<=0)??pool[0];}
-    const vo=(variant.outfits??[]).filter(o=>!ADULT_SKIP.has(o)),outfit=(vo.length?vo:outfits)[Math.floor(unit(seed,2)*(vo.length||outfits.length))];
+    const {variant,outfit}=w.jog&&runner?{variant:runner,outfit:runner.outfits[0]}:walkingLook(w.id,unit(seed,1));
     const vh=variant.hair??hairs,hair=vh[Math.floor(unit(seed,3)*vh.length)];
     const skin=Math.floor(unit(seed,4)*meta.palette.skinTones.length);
     const [h0,h1]=variant.heightScale??[.96,1.04];
-    l={variant:variant.i,palette:vat.palette.rowOf(outfit,hair,skin),height:h0+(h1-h0)*unit(seed,5),phase:unit(seed,6)*4};
+    l={variant:variant.i,palette:vat.palette.rowOf(outfit,hair,skin),height:h0+(h1-h0)*unit(seed,5),phase:crowdPhase(w.id,unit(seed,6))};
     if(w.jog)Object.assign(l,runnerVatLook(vat,w));
+    else {
+      const print=canDress(w)&&streetPrint(w.id);
+      if(print){
+        l.palette=vat.palette.rowOf(print.name,'dark_brown',skin);
+        l.variant=vat.variantIndex('local');
+      }else Object.assign(l,standby(vat,w.id));
+    }
     looks.set(w.id,l);return l;
   }
 
   // ---- props
-  const propMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.82});
   const tents=state.tents;
-  const stall=new T.InstancedMesh(marketStall(),propMat,Math.max(1,tents.length));stall.name='promenade:market';
+  const stall=ferryStalls(tents,surface);
+  group.add(stall);
   const o3=new T.Object3D();
-  tents.forEach((t,i)=>{o3.position.set(t.x,surface(t.x,t.z,0),t.z);o3.rotation.set(0,-t.heading,0);o3.scale.setScalar(1);o3.updateMatrix();stall.setMatrixAt(i,o3.matrix);
-    stall.setColorAt(i,new T.Color().setScalar(.9+.1*unit(i,7)));});
-  stall.count=tents.length;stall.computeBoundingSphere();group.add(stall);
-
   const dogWalkers=state.people.filter(w=>w.dog);
   const strides=dogWalkers.map(w=>({phase:(w.id*.37)%1,x:NaN,z:NaN,weight:0}));
   const dogPose=new T.Mesh();
@@ -216,14 +238,17 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   const morph=new T.Mesh();morph.morphTargetInfluences=[0];
 
   // ---- per frame
-  let time=0;
+  const glances=createGlances(),wardrobe=createWardrobe(),portraits=createPortraits();
+  let time=0,hornAt=-Infinity;
   const seen=new Set(),nearNow=new Set(),offset={x:0,z:0},frustum=new T.Frustum(),pv=new T.Matrix4(),sphere=new T.Sphere(new T.Vector3(),1.3);
   const stats={near:0,lod0:0,lod1:0,nearDraws:0,peopleDraws:0,propDraws:0,visible:0};
   let lastPeople=[],lastLookSweep=0;
-  function render(car,dt,camera,otherPeople=[]){
+  function render(car,dt,camera,otherPeople=[],player=null){
+    glances.begin();
     time+=dt;
     for(const v of vats)v.vat.uniforms.vatTime.value=time;
     const cx=camera?camera.position.x:car.x,cz=camera?camera.position.z:car.z;
+    const zoom=portraitScale(camera);
     if(camera){camera.updateMatrixWorld();pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(pv);}
     const list=[];
     const people=state.people,pas=state.passenger;
@@ -235,6 +260,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       if(camera){sphere.center.set(w.x,y+.9,w.z);inView=frustum.intersectsSphere(sphere);}
       else inView=(dx*Math.sin(car.heading)-dz*Math.cos(car.heading))>-8;
       if(!inView&&d>6)return;
+      if(d>=warmRange&&d<warmRange*zoom)warmBody(w);
       list.push({w,d,y});
     };
     for(const w of people)if(!w.onFare&&Math.abs(w.x-cx)<FAR_M&&Math.abs(w.z-cz)<FAR_M)consider(w);
@@ -261,15 +287,23 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       // sequence starts a run even at walking speed and holds it while braking.
       const pose=w.dodge?.phase==='dive'&&!w.dodge.leap?null:w.dodge;
       const wasNear=seen.has(w.id);
-      if(nearNow.size<nearCap&&(d<nearM||wasNear&&d<nearKeep||w===pas&&d<nearKeep+10)){
+      if(nearNow.size<nearCap&&(d<nearM*zoom||wasNear&&d<nearKeep*zoom||w===pas&&d<nearKeep+10)){
         base=w.base??0;absoluteFloor=w.y;
         // A body drawn for the first time starts its cycle at its own phase, not in step with the rest.
         const step=wasNear?dt:dt+lookOf(w).phase*.3;
-        item.activity=activityFor(w,state.tick,speed);
+        item.activity=activityFor(w,state.tick,speed,lookOf(w));
         if(state.lively&&w===pas)item.activity=eagerHail(item.activity); // (lively fares: the fare's rider waves hard)
         const rigId=w.id;
         if(w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose):humans.add(rigId,x,y,z,w.heading,speed,step,pose,item.activity)){
           nearNow.add(w.id);shadows.add(x,y,z,w.heading,.62,.5);
+          if(!w.jog&&w!==pas){
+            const root=humans.rootOf(rigId);
+            if(root){
+              portraits.fit(root,rigId);
+              if(canDress(w))wardrobe.dress(root,rigId);
+              glances.apply(root,glanceYaw(w,-root.rotation.y,car,time-hornAt,y,player),dt,wasNear);
+            }
+          }
           if(w.tote)bags.add(w,humans.rootOf(rigId));
           if(w===pas)passengerHandoff.walker(w.id,humans.rootOf(rigId),dt);
           continue;
@@ -282,7 +316,8 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       if(mesh===lod0)shadows.add(x,y,z,w.heading,.6,.48);
       const moving=speed>.2;
       const clip=moving?walk:w.chat?talk:idle;
-      setVatInstance(mesh,i,{clip,startTime:-look.phase,rate:moving?Math.min(2.2,Math.max(.7,(w.jog&&speed>=1.85?speed*.6:speed)/walkMps)):1,variant:look.variant,palette:look.palette,wet:0});
+      const startTime=moving?time-stepStride(look,w.jog&&speed>=1.85?speed*.6:speed,dt,walkMps,walkDuration):-look.phase;
+      setVatInstance(mesh,i,{clip,startTime,rate:1,variant:look.variant,palette:look.palette,wet:0});
     }
     humans.end();runners.end();bags.end();
     seen.clear();for(const id of nearNow)seen.add(id);
@@ -338,19 +373,21 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     stats.totes=bags.count;
   }
   function dispose(){
-    humans.dispose();runners.dispose();shadows.dispose();bags.dispose();
+    wardrobe.dispose();portraits.dispose();humans.dispose();runners.dispose();shadows.dispose();bags.dispose();
     for(const v of vats){v.vat.dispose();v.mesh.dispose();}
-    for(const m of [stall,dogs,pigeons])if(m){m.geometry.dispose();m.dispose();}
-    propMat.dispose();dogs?.material.dispose();pigeons?.material.dispose();
+    for(const m of [dogs,pigeons])if(m){m.geometry.dispose();m.dispose();}
+    stall.geometry.dispose();stall.material.map.dispose();stall.material.dispose();
+    dogs?.material.dispose();pigeons?.material.dispose();
     crowdGlb.scene.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose?.();}});
     group.removeFromParent();
   }
   function visiblePeople(){
     return {...stats,activitiesReady:humans.activitiesReady,closest:lastPeople.slice(0,24).map(({w,d,y,activity})=>({
-      id:w.id,role:w.role??(w===state.passenger?'fare':w.dog?'dog walker':w.jog?'jogger':'walker'),
+      id:w.id,customer:w.customer,role:w.role??(w===state.passenger?'fare':w.dog?'dog walker':w.jog?'jogger':'walker'),
       activity:w.activity??w.phase??w.state??w.mode,x:w.x,y,z:w.z,heading:w.heading,speed:w.groundSpeed??w.v,
+      print:!w.jog&&w!==state.passenger&&canDress(w)?streetPrint(w.id)?.name:undefined,
       distance:d,skinned:seen.has(w.id),gesture:activity?.activity,runnerOutfit:w.jog?runnerOf(w).id:undefined,
     }))};
   }
-  return {group,render,stats,dispose,visiblePeople};
+  return {group,render,stats,dispose,visiblePeople,openingPeople:opening?.ready,horn(){if(time-hornAt>4.5)hornAt=time;}};
 }

@@ -9,6 +9,15 @@ const policy = JSON.parse(readFileSync(new URL('./policy.json', import.meta.url)
 const { classify, placesFor } = makeClassifier(policy, { base: 'http://127.0.0.1:4173/' });
 const city = (p) => `http://127.0.0.1:4173/city-assets/${p}`;
 
+test('cab geometry loads at startup and full detail gets the first turn once playable', () => {
+  const root = 'http://127.0.0.1:4173/releases/waterfront/assets/';
+  assert.equal(classify(root + 'cab-grid-6855b889.glb'), 'start');
+  assert.equal(classify(root + 'grid-fleet-2152bbb3.glb'), 'start');
+  const url = root + 'taxi-whl_color-bc0408b7.webp';
+  assert.equal(classify(url), 'ready');
+  assert.equal(distanceTo(placesFor(assetKey(url)), null), 0);
+});
+
 test('keys: the built copy, the dev server and vite build assets', () => {
   assert.equal(assetKey(city('models/ferry-building.glb')), 'models/ferry-building.glb');
   assert.equal(assetKey('http://127.0.0.1:5173/models/ferry-building.glb'), 'models/ferry-building.glb');
@@ -20,9 +29,11 @@ test('the start sequence never waits on a held file: what it awaits is let throu
   // Each of these is awaited before the menu is playable (main.js, vehicle.js, promenade/view.js,
   // city.js); holding one stops the start (found with ?noStall=1 on the built copy, 2026-11-30).
   for (const p of ['tiles/sf/world.colliders.bin', 'tiles/sf/t-1_-1.glb', 'models/waterfront-fleet/sedan.lod2.glb', 'models/waterfront-fleet/service-van.glb', 'models/humanoid-crowd.glb',
-    'models/humanoid-vat-adult-lod0.bin', 'models/pigeon.glb', 'models/crowd/Male_Adult_10.glb', 'models/street/signal-kit.glb']) {
+    'models/humanoid-vat-adult-lod0.bin', 'models/pigeon.glb', 'models/crowd/Male_Adult_10.glb', 'models/crowd/driver.glb', 'models/street/signal-kit.glb']) {
     assert.equal(classify(city(p)), 'start', p);
   }
+  assert.equal(classify('http://127.0.0.1:4173/assets/ferry-preview-CQ9XdEQ2.glb'), 'start');
+  assert.equal(classify('http://127.0.0.1:5173/waterfront/south-waterfront/ferry-preview.glb'), 'start');
   assert.equal(classify('http://127.0.0.1:4173/assets/cab-cross-open-B4Jq80Up.glb'), 'start');
   assert.equal(classify('http://127.0.0.1:4173/assets/walking-dog-Dh24DXR8.glb'), 'start');
   assert.equal(classify('http://127.0.0.1:4173/assets/urban_street_01_1k-CcmYSV_w.hdr'), 'start');
@@ -112,4 +123,15 @@ test('the saved menu choice beats the GPU class and the frame-rate watch; the ad
     globalThis.localStorage = { getItem: () => { throw new Error('blocked'); } }; // (storage refused: the game still starts)
     assert.equal(qualityLevel('', 'NVIDIA GeForce RTX 4070'), 'high');
   } finally { delete globalThis.window; delete globalThis.localStorage; }
+});
+
+test('EV mids wait for playability except the vehicle selected by a cab link', () => {
+  for (const id of ['bay-fastback', 'bay-crossover']) {
+    const path = 'models/waterfront-fleet/' + id + '.glb';
+    assert.equal(classify(city(path)), 'ready');
+    const direct = makeClassifier(policy, { base: city('?cab=' + id) });
+    assert.equal(direct.classify(city(path)), 'start');
+    assert.equal(direct.classify('/' + path), 'start');
+    assert.equal(direct.classify(city('models/waterfront-fleet/sedan.glb')), 'ready');
+  }
 });

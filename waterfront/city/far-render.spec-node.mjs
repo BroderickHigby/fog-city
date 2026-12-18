@@ -2,8 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { farBudgetFor, SOFTWARE_FAR_BUDGET } from './far-budget.js';
-import { splitLandmarks } from './landmarks.js';
+import { farBudgetFor, SOFTWARE_FAR_BUDGET, streetView, STREET_SKYLINE } from './far-budget.js';
+import { splitLandmarks, takeNearbyLandmarks } from './landmarks.js';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 
 test('a GPU draws the whole far skyline; software and unnamed renderers keep the small budget', () => {
@@ -12,6 +12,25 @@ test('a GPU draws the whole far skyline; software and unnamed renderers keep the
   for (const cpu of ['ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)', 'llvmpipe (LLVM 17.0.6, 256 bits)', '', undefined, null])
     assert.deepEqual(farBudgetFor(cpu), SOFTWARE_FAR_BUDGET, String(cpu));
   assert.equal(SOFTWARE_FAR_BUDGET.maxCells, 16);
+});
+
+test('normal drives stream local landmarks and retain the bridge skyline', () => {
+  assert.equal(streetView(new URLSearchParams('?quality=high')), true);
+  for (const query of ['fly=1','enter=flight','quality=cinema','trailer=1','readyAll=1','qa=ride','sight=de-young']) {
+    assert.equal(streetView(new URLSearchParams(query)), false, query);
+  }
+  assert.ok(STREET_SKYLINE.radius < STREET_SKYLINE.retainRadius);
+  const doc = JSON.parse(readFileSync(new URL('../../content/landmarks.json', import.meta.url), 'utf8'));
+  const { rest } = splitLandmarks(doc, { x: 0, z: 0 });
+  const expected = rest.length;
+  const first = takeNearbyLandmarks(rest, 0, 0);
+  assert.ok(first.some(l => l.entry.id === 'golden-gate-bridge'));
+  const museum = rest.find(l => l.entry.id === 'de-young');
+  assert.ok(museum, 'park museums are deferred at the Ferry Building');
+  assert.equal(takeNearbyLandmarks(rest, 0, 0).length, 0);
+  const park = takeNearbyLandmarks(rest, museum.x, museum.z);
+  assert.ok(park.includes(museum));
+  assert.equal(new Set([...first, ...park, ...rest]).size, expected);
 });
 
 test('every landmark in content/landmarks.json is placed, nearest the spawn first', () => {

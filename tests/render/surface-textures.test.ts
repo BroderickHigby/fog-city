@@ -30,6 +30,20 @@ function compile(material: THREE.MeshStandardMaterial): THREE.WebGLProgramParame
 }
 
 describe("optional surface scans", () => {
+  it("keeps the original shaders and releases scans if upload preparation fails", async () => {
+    const bitmaps = images(), materials = createSharedMaterials();
+    const original = materials.road.onBeforeCompile;
+    const onAsphaltAlbedo = vi.fn();
+    const controller = loadSurfaceTextures(materials, async () => new Uint8Array([1]), {
+      waitForMaps: async () => { throw new Error("upload unavailable"); }, onAsphaltAlbedo,
+    });
+    active.push(controller);
+    expect(await controller.ready).toEqual({ loaded: [], failed: ["asphalt", "concrete"], disposed: false });
+    expect(materials.road.onBeforeCompile).toBe(original);
+    expect(onAsphaltAlbedo).not.toHaveBeenCalled();
+    for (const image of bitmaps) expect(image.close).toHaveBeenCalledOnce();
+  });
+
   it("reads packed-compatible bytes, preserves shaders, and shares correct map formats", async () => {
     const bitmaps = images(), materials = createSharedMaterials();
     const bytes = vi.fn(async () => new Uint8Array([1, 2, 3]));

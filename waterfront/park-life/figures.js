@@ -101,13 +101,18 @@ const pick = (list, r) => list[Math.floor(r * list.length) % list.length];
 const h01 = (seed, k) => { let h = Math.imul((seed ^ 0x9e3779b9) + k * 0x632be59b, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
 
 /** Colours and clothes of a member, from its seed and role. */
-export function lookFor(m) {
+export function lookFor(m, print = null) {
   const s = m.seed;
   if (m.kind === 'dog') return { coat: lin(pick(COATS, h01(s, 1))), dark: lin(0x161210), collar: lin(pick([0xd9483b, 0x3a6fd9, 0x3f9b6b, 0xf2c14e], h01(s, 2))) };
   if (m.kind === 'duck') return m.drake ? { head: lin(0x1d5a36), body: lin(0xb9b4a8), chest: lin(0x6b3a28), tail: lin(0x2a2a2a), bill: lin(0xe6b422) } : { head: lin(0x7a5a3a), body: lin(0x8a6a48), chest: lin(0x7a5c40), tail: lin(0x5a4430), bill: lin(0xd28a2a) };
   const sport = m.sport || m.role === 'runner' || m.role === 'skater';
   const vest = m.vest;
   const r = (k) => h01(s, k);
+  if (print) {
+    const torso = lin(print.top);
+    return { print, skin: lin(pick(SKIN, r(1))), hair: lin(print.hair), style: 0, torso, sleeve: torso,
+      pants: lin(print.bottom), shoes: lin(0x281c17), skirt: false, shorts: false, shortSleeve: false, skates: false };
+  }
   const style = m.kind === 'child' ? (r(5) < 0.5 ? 0 : r(5) < 0.8 ? 1 : 2) : r(5) < 0.42 ? 0 : r(5) < 0.72 ? 1 : r(5) < 0.9 ? 2 : 3;
   const skirt = !sport && !vest && r(8) < 0.16;
   const shorts = !skirt && (sport ? r(9) < 0.7 : r(9) < 0.25);
@@ -231,7 +236,10 @@ export class Figures {
     const hs = [d.headR * 0.9, d.headR * 1.04, d.headR * 0.98];
     const hx = col(Rh, 0), hy = col(Rh, 1), hz = col(Rh, 2);
     this.framed('head', hx, hy, hz, hs, head, look.skin);
-    if (look.style < 3) this.framed('hair' + look.style, hx, hy, hz, hs, head, look.hair);
+    if (look.print) {
+      const r = d.headR * 1.48;
+      this.framed('hair0', hx, hy, hz, [r, r, r], head.map((v, i) => v + .031*k*hy[i] + .023*k*hz[i]), look.hair);
+    } else if (look.style < 3) this.framed('hair' + look.style, hx, hy, hz, hs, head, look.hair);
     // arms
     const sl = look.shortSleeve ? look.skin : look.sleeve;
     for (const [sh, el, wr] of [[j.shL, j.elL, j.wrL], [j.shR, j.elR, j.wrR]]) {

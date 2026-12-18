@@ -12,7 +12,7 @@ import { PLAYGROUND, RESTROOM, TENNIS, BEDS, gridPoint, parkSides, pathEdgeSites
 import { Mesher, rgb, tone } from './mesher.js';
 import { PAT, buildMeshes } from './materials.js';
 import { fcUniforms } from '../../src/render/materials.ts';
-import { createConifers } from './conifers.js';
+import { createConifers, squareTrunkRadius } from './conifers.js';
 import { cullInstances } from '../../src/render/pass-cull.ts';
 
 const GROUND_URL = new URL('./park-ground.webp', import.meta.url).href;
@@ -37,7 +37,7 @@ const FORMS = {
 const LEVELS = [['', 35], ['_lod1', 140], ['_lod2', 1800]];
 
 /** The trees of the park: survey crowns (minus the built features) and the hand-placed willows and street trees. */
-export function plantTrees() {
+export function plantTrees(clearTreeSite) {
   const trees = [];
   // Built features, the open postcard lawn, and specks (shrubs and shadow on the lawns) carry no tree.
   for (const [x, z, r, fill] of keptCrowns(survey.crowns)) {
@@ -62,11 +62,11 @@ export function plantTrees() {
   // The clipped round street trees in the curb strip in front of the row (one more stands in the city's list).
   // Clipped Indian laurel figs: dense round crowns about 6 m across over the garage level (2022 photographs).
   for (const s of [28.8, 35.9, 43.0, 50.1, 57.2, 14.4]) { const [x, z] = streetPoint(s, 6.6); trees.push({ x, z, form: 'ficus', crown: 7.4, height: 7.4, turn: s * 1.7 }); }
-  return trees;
+  return clearTreeSite ? trees.filter(t => clearTreeSite(t.x, t.z, t.height, 0, squareTrunkRadius(t))) : trees;
 }
 
-function createTrees(parent, terrain, { shadows, passCull = null }) {
-  const all = plantTrees();
+function createTrees(parent, terrain, { shadows, passCull = null, clearTreeSite }) {
+  const all = plantTrees(clearTreeSite);
   for (const t of all) t.y = terrain(t.x, t.z);
   // Cypresses and pines are drawn by conifers.js; the broadleaf trees use the game's vegetation models.
   const textures = {};
@@ -191,11 +191,9 @@ function createGround(terrain, renderer) {
       diffuseColor.rgb *= mix(1., .84 + .32 * clump, green * .75);
       diffuseColor.rgb *= 1. + fine * (blade - .52) * mix(.12, .75, green) + finest * (blade2 - .5) * .45 * green;
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 1.05, .78), green * smoothstep(.55, .8, clump) * .35);
-      // Postcard pass: mowing stripes about 2.6 m wide (lighter and darker passes of the mower, running down the slope
-      // toward Steiner), soft-edged and wavering a little; strongest at mid distance like in the photographs.
-      float mowU = dot(parkXZ, vec2(.17, .985)) + (pgNoise(parkXZ * .05) - .5) * 1.6;
-      float mow = smoothstep(.3, .7, abs(fract(mowU / 5.2) * 2. - 1.));
-      diffuseColor.rgb *= 1. + green * (mow - .5) * mix(.24, .14, fine);
+      // Cooler hollows and slightly drier patches on the slope toward Steiner.
+      float dry = smoothstep(.23, .74, pgNoise(parkXZ * .12) * .74 + clump * .26);
+      diffuseColor.rgb *= mix(vec3(1.), mix(vec3(.53,.84,.85), vec3(.96,1.,.79), dry), green);
       // Asphalt paths: aggregate grain and darker patches; soil: grit.
       float grit = pgNoise(parkXZ * 9.) * .6 + pgNoise(parkXZ * 31.) * .4, blotch = pgNoise(parkXZ * .45);
       diffuseColor.rgb *= 1. + grey * (fine * (grit - .5) * .28 + (blotch - .5) * .12);
@@ -484,7 +482,7 @@ function furniture(group, m, terrain, survey, classes, shadows, passCull = null)
   return { lamps: lamps.length, benches: benches.length };
 }
 
-export function createPark(materials, terrain, ground, { shadows = true, renderer = null, passCull = null } = {}) {
+export function createPark(materials, terrain, ground, { shadows = true, renderer = null, passCull = null, clearTreeSite } = {}) {
   const object = new T.Group();
   object.name = 'Alamo Square park';
   const groundMesh = createGround(terrain, renderer);
@@ -534,7 +532,7 @@ export function createPark(materials, terrain, ground, { shadows = true, rendere
     img.onerror = () => finish();
     img.src = CLASSES_URL;
   } else finish();
-  const trees = createTrees(object, terrain, { shadows, passCull });
+  const trees = createTrees(object, terrain, { shadows, passCull, clearTreeSite });
   // A probe that is drawn every frame: it hands the camera to the tree levels (no main.js hook needed).
   const probe = new T.Mesh(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3)), new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
   probe.frustumCulled = false; probe.name = 'Alamo Square camera probe';

@@ -1,3 +1,4 @@
+import { sutroExterior } from './sutro-baths/site.mjs';
 import { canneryWorld } from './embarcadero/cannery-north-site.mjs';
 import { jeffersonDisplayWorld } from './embarcadero/jefferson-display-site.mjs';
 import { addBatteryRestaurant } from './embarcadero/battery-restaurant-site.mjs';
@@ -7,6 +8,7 @@ import {splitPowerhouse} from './businesses/pier-70/powerhouse-site.mjs';
 import { replaceMiraSite } from './city-facades/mira/site.mjs';
 import { gradeLincolnTile } from './city-surfaces/lincoln.mjs';
 import { surveyedThirdCrossing } from './soma-streets/crossing.mjs';
+import { gradeTelegraphTile } from './city-surfaces/telegraph.mjs';
 import { gradePotreroTile } from './city-surfaces/potrero.mjs';
 import { addPlazaLawns } from './city-surfaces/neighborhoods.mjs';
 import { bridgeGates, addGateColliders } from './city-surfaces/bridge-gates.mjs';
@@ -30,7 +32,8 @@ import { SUPPRESS as retiredPortFootprints, CENTRAL_BULKHEADS, CENTRAL_ROOF_BOXE
 import { BALLPARK_TREES, replaceBallparkTiles } from './ballpark/records.mjs';
 import { gradeHarborWorld } from './harbor-grade/grade.mjs';
 import { gradeCourse } from './city-surfaces/course-grade.mjs';
-import { buildCourses } from './race/courses.mjs';
+import { COURSES, buildCourse } from './race/courses.mjs';
+import { gradeOpeningReturn } from './sticky/opening-grade.mjs';
 import { gradeHydeCrest } from './cablecar-jump/crest.mjs';
 import { gradeCaliforniaCrest } from './california-jump/crest.mjs';
 import { gradeNorthWaterfrontTiles } from './landscape/north-grades.mjs';
@@ -45,6 +48,8 @@ import { RAINBOW_TREES } from './public-art/pond-site.mjs';
 import upperFortTrees from './landscape/fort-mason/upper-trees.json' with {type:'json'};
 import {replacePier45ShedsTile} from './pier45/sheds-site.mjs';
 import {registerStreetCrowns} from './street-canopy/inventory.mjs';
+import { createTreeClearance } from './street-canopy/clearance.mjs';
+import { clearStreetTree } from './street-canopy/trunks.mjs';
 import {registerSkyStarTrees} from './pier45/skystar-trees.mjs';
 import {PIER45_PLAZA_TREES, correctPier45PlazaStreetDetail} from './pier45/plaza-site.mjs';
 import {replaceFranciscanTile} from './pier45/franciscan-site.mjs';
@@ -58,14 +63,18 @@ import { dryWharfDecks } from './fishermans-wharf/sites.mjs';
 import parkCanopy from './golden-gate-park/trees.json' with { type: 'json' };
 import canopy from './landscape/canopy.json' with { type: 'json' };
 import { makeIntersections } from './intersections.mjs';
+import { STREET_TABLES, decodeTables } from './load-time/street-tables.mjs';
+import { decodeStreetPack } from './load-time/street-pack.mjs';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { decodeColliderPack } from '../src/sim/pack.ts';
 import { buildWalls } from '../src/sim/boundary.ts';
 import { correctStreetBoundary, correctStreetTiles, ODOUL_EDGES } from './crossings/streets.mjs';
-import { buildWorld, groundWater, heightOnField } from '../src/sim/world.ts';
+import { buildWorld, groundWater, heightOnField, meshGroundHeight } from '../src/sim/world.ts';
 import { districtLandmarkTile } from './district-landmarks/sites.mjs';
 import { replaceLandmarkWorld } from '../src/io/landmark-world.ts';
 import { buildItinerary, makeRoute } from './route.mjs';
+import { makeCurbs } from './curbs.mjs';
+import { trimJunctionCurbs } from './embarcadero/curbs.mjs';
 import { correctLombardRoads, addLombardWalls, correctLombardMarkings } from './lombard/site.mjs';
 
 import {addFieldBuilding} from './landscape/washington-buildings.mjs';
@@ -126,14 +135,14 @@ export function prepareWorld(bytes, sourceRoads, boundary) {
     const index = neighborhoodTiles.indexOf(parkTile);
     neighborhoodTiles[index] = { ...parkTile, buildings:parkTile.buildings.filter(b => b.id !== '201006.0169595') };
   }
-  const gradedTiles = gradeNorthWaterfrontTiles(restoreMarinaHouseTiles(neighborhoodTiles.map(addFieldBuilding).map(smoothStreetTile).map(gradePotreroTile).map(gradeLincolnTile)));
+  const gradedTiles = gradeNorthWaterfrontTiles(restoreMarinaHouseTiles(neighborhoodTiles.map(addFieldBuilding).map(smoothStreetTile).map(gradeTelegraphTile).map(gradePotreroTile).map(gradeLincolnTile)));
   const streetTiles = dryWharfDecks(correctStreetTiles(gradedTiles.map(tile=>splitPowerhouse(tile)).map(replaceMiraSite).map(correctBryantCollider).map(correctSomaCollider), replacedPortBuildings)).map(replacePier39EntranceTile).map(replaceFerryArchTile).map(replacePier41BuildingTile).map(surveyPier41WaterTile).map(replaceFranciscanTile).map(replacePier45ShedsTile).map(replaceHydePierTile).map(replaceHydeClubsTile).map(replaceHaslettTile).map(replaceTurnaroundTile).map(addMunicipalGate).map(tile=>replaceHutTile(tile,replacedPortBuildings));
   const fields = new Map(streetTiles.map(tile=>[tile.tileId,tile.ground]));
   const gates = bridgeGates(roads,(x,z)=>{
     const field=fields.get('t'+Math.floor(x/500)+'_'+Math.floor(z/500));
     return field ? heightOnField(field,x,z) : 0;
   });
-  const world=canneryWorld(jeffersonDisplayWorld(buildWorld(addGateColliders(streetTiles.map(fitHarborOfficeCollider).map(addBatteryRestaurant),gates))));
+  const world=sutroExterior(canneryWorld(jeffersonDisplayWorld(buildWorld(addGateColliders(streetTiles.map(fitHarborOfficeCollider).map(addBatteryRestaurant),gates)))));
   if (shore) {
     const edges = roads.edges.filter(edge => ODOUL_EDGES.includes(edge.id));
     world.walls = buildWalls(shore, { ...roads, edges }, { water: (x, z) => groundWater(world, x, z) });
@@ -143,18 +152,15 @@ export function prepareWorld(bytes, sourceRoads, boundary) {
   const route = makeRoute(extendItinerary(buildItinerary(roads), roads));
   // The race course carriageway as smooth as the real street (city-surfaces/course-grade.mjs).
   Object.defineProperty(world, 'courseGrade', { value: gradeCourse(world, route), configurable: true, enumerable: false, writable: true });
-  // The other race courses (race/courses.mjs) graded the same way, after it: a street they share keeps its grade.
-  const courseGrades = buildCourses(roads, route).filter((c) => !c.north).map((c) => {
+  // The opening sprint follows the north course exactly, so grade only its return
+  // carriageway and the independent courses. Shared streets keep their first grade.
+  const courseGrades = [gradeOpeningReturn(world, roads, route)];
+  for (const def of COURSES) {
+    if (def.north || def.opening) continue;
+    const c = buildCourse(roads, def);
     const lap = c.closed ? c.route.lap : c.route;
-    // (the lattice holds a grade change only at its samples, 10 m apart: a wider smoothing spreads a dip's
-    // change of grade over several of them, so no single one is a crease that throws a car; a course's own
-    // `grade` (race/hills.mjs: the crests the hill course keeps as jumps) is added to it)
-    // (a course with its own grade step, the opening course's (sticky/opening-grade.mjs: a function), keeps the north
-    // course's ground; an object `grade` (race/hills.mjs) only adds options)
-    const fn = typeof c.grade === 'function' ? c.grade : null;
-    const options = { from: c.gradeFrom ?? 0, to: lap.length, keep: [], append: true, sigma: 15, slopeSigma: 20, ...(fn ? {} : c.grade) };
-    return fn ? fn(world, lap, route, options) : gradeCourse(world, lap, options);
-  });
+    courseGrades.push(gradeCourse(world, lap, { from: 0, to: lap.length, keep: [], append: true, sigma: 15, slopeSigma: 20, ...c.grade }));
+  }
   Object.defineProperty(world, 'courseGrades', { value: courseGrades, configurable: true, enumerable: false, writable: true });
   // The Hyde St crest at Chestnut St, the cable car jump (cablecar-jump/crest.mjs), after the courses: a sample they graded keeps theirs.
   Object.defineProperty(world, 'hydeCrest', { value: gradeHydeCrest(world, roads), configurable: true, enumerable: false, writable: true });
@@ -162,13 +168,30 @@ export function prepareWorld(bytes, sourceRoads, boundary) {
   Object.defineProperty(world, 'californiaCrest', { value: gradeCaliforniaCrest(world, roads), configurable: true, enumerable: false, writable: true });
   return { world, gates, boundary: shore, replacedPortBuildings, route, roads };
 }
-export async function loadWorld() {
+
+// The Marina trail and the opening race always use the corrected north pavement,
+// even when the player starts on the separate Ballpark route.
+export function waterfrontCurbs(northRoute, roads, world, route = northRoute) {
+  const build = leg => trimJunctionCurbs(makeCurbs(leg, roads, world), { roads, world });
+  const routeCurbs = build(route);
+  const northSegments = route === northRoute ? routeCurbs.segments : build(northRoute).segments;
+  return { routeCurbs, northSegments };
+}
+
+export async function loadWorld(fetchAsset = fetch, openingPack = null, openingTables = null) {
   async function read(file, format) {
-    const response = await fetch(CITY_ASSET_ROOT + 'tiles/sf/' + file);
+    const response = await fetchAsset(CITY_ASSET_ROOT + 'tiles/sf/' + file);
     if (!response.ok) throw Error(file + ' returned ' + response.status);
     return response[format]();
   }
   const cache = new Map();
+  if (openingTables) {
+    const tables = Promise.resolve(openingTables)
+      .then(bytes => bytes && JSON.parse(decodeTables(new Uint8Array(bytes))))
+      .catch(() => null);
+    for (const file of STREET_TABLES)
+      cache.set(file, tables.then(data => data?.[file] ?? read(file, 'json')));
+  }
   function streetJson(path) {
     const file = path.split('/').at(-1);
     if (!cache.has(file)) cache.set(file, read(file, 'json'));
@@ -187,7 +210,9 @@ export async function loadWorld() {
     rawLawns,
     districts,
   ] = await Promise.all([
-    read('world.colliders.bin', 'arrayBuffer'),
+    // A failed early fetch, dev build or old HTML shell uses the normal load path.
+    Promise.resolve(openingPack).then(bytes => bytes && decodeStreetPack(new Uint8Array(bytes)).buffer)
+      .catch(() => null).then(bytes => bytes ?? read('world.colliders.bin', 'arrayBuffer')),
     streetJson('roads.json'),
     streetJson('boundary.json'),
     streetJson('signals.json'),
@@ -222,6 +247,9 @@ export async function loadWorld() {
     furniture: rawFurniture,
     signs: rawSigns,
   });
+  // Filter after local additions and corrections, before both rendering and collision indexing.
+  const clearTreeSite = createTreeClearance(result.roads, markings, (x, z) => meshGroundHeight(result.world, x, z));
+  trees.trees = trees.trees.filter(row => clearStreetTree(clearTreeSite, row, trees.classes));
   for (const [file, value] of Object.entries({
     'roads.json': result.roads,
     'street-grass.json': lawns,
@@ -236,6 +264,7 @@ export async function loadWorld() {
   propIndex(result.world);
   return {
     ...result,
+    clearTreeSite,
     streetJson,
     parking,
     lawns,

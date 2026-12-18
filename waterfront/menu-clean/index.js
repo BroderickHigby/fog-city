@@ -8,6 +8,7 @@
 // arrow-key and gamepad focus in the start menu.
 import { arrangeMenu, LABELS, padEdges, stepIndex } from './model.mjs';
 import { nameKeeper } from './name.mjs';
+import { flightAvailable } from '../flight-access.mjs';
 
 const CSS = `
 #intro .mc-front { display: grid; gap: 12px; }
@@ -101,6 +102,11 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
   const intro = $('intro'), panel = intro?.querySelector('.start-panel');
   if (!panel || intro.dataset.menuClean) return null;
   intro.dataset.menuClean = '1';
+  const showFlight = flightAvailable(new URLSearchParams(location.search));
+  for (const id of ['fly-start', 'fly-drive']) {
+    const button = $(id);
+    if (button) button.hidden = !showFlight;
+  }
   document.head.append(el('style', { id: 'menu-clean-css', textContent: CSS }));
 
   // ------------------------------------------------------------ the skeleton
@@ -118,6 +124,17 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
   const more = el('section', { className: 'mc-more', hidden: true, ariaLabel: 'More' },
     el('div', { className: 'mc-more-head' }, back, el('h2', { textContent: 'More' })), moreModes, moreFields, moreOther);
   const status = $('load-status');
+  const options = $('start-options');
+  function openOptions(open) {
+    if (!more.hidden) showMore(false);
+    intro.classList.toggle('grid-options', open);
+    options.setAttribute('aria-expanded', String(open));
+    options.textContent = open ? 'Back to grid' : 'Options';
+    intro.scrollTop = 0;
+    if (open) $('intro-location')?.focus({ preventScroll: true });
+    else focusPrimary();
+  }
+  options.onclick = () => openOptions(!intro.classList.contains('grid-options'));
   panel.prepend(front);
   (status ?? panel.lastChild).before(more);
 
@@ -127,12 +144,13 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     observer?.disconnect();
     const items = collect(panel);
     const plan = arrangeMenu([...items.keys()]);
+    if (plan.primary === 'sticky-intro-race') intro.classList.add('grid-start');
     for (const b of [...items.values()]) b.classList?.remove('mc-go', 'mc-alt');
     if (plan.primary) {
       const p = items.get(plan.primary);
       p.classList.add('mc-go'); p.classList.remove('quiet');
       primaryBox.replaceChildren(p);
-      hint.textContent = plan.primary === 'sticky-intro-race' ? 'Pier 39 to the Ferry Building against the field. Your time goes on the board.' : 'Drive anywhere. Pick up fares with E.';
+      hint.textContent = plan.primary === 'sticky-intro-race' ? '4.8 km · 8 cars · Earn $1,000' : 'Drive anywhere. Pick up fares with E.';
       primaryBox.append(hint);
       if (plan.alt) { const a = items.get(plan.alt); a.classList.add('mc-alt'); a.classList.remove('quiet'); primaryBox.append(a); }
     }
@@ -184,9 +202,11 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
   intro.addEventListener('keydown', (e) => {
     const t = e.target;
     if (t instanceof HTMLInputElement && t.type !== 'checkbox') return;
+    if (e.key === 'ArrowUp' && t.id === 'sticky-intro-race' && !intro.classList.contains('grid-options')) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); step(e.key === 'ArrowDown' ? 1 : -1); }
     else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && t instanceof HTMLSelectElement) { e.preventDefault(); e.stopPropagation(); turnSelect(t, e.key === 'ArrowRight' ? 1 : -1); }
     else if (e.key === 'Escape' && !more.hidden) { e.preventDefault(); e.stopPropagation(); showMore(false); }
+    else if (e.key === 'Escape' && intro.classList.contains('grid-options')) { e.preventDefault(); openOptions(false); }
   });
   const held = {};
   function padLoop() {
@@ -209,18 +229,21 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     if ((e.left || e.right) && active instanceof HTMLSelectElement) turnSelect(active, e.right ? 1 : -1);
     if (e.a && intro.contains(active)) active.click();
     if (e.b && !more.hidden) showMore(false);
+    else if (e.b && intro.classList.contains('grid-options')) openOptions(false);
   }
   requestAnimationFrame(padLoop);
 
-  // first focus: the big button, as soon as the city is ready
-  const focusPrimary = () => { const p = primaryBox.querySelector('button'); if (p && !p.disabled && !intro.hidden && more.hidden) p.focus({ preventScroll: true }); };
-  // (the race button turns on a moment after the city; wait for it, and never take focus the player moved)
-  let tries = 0;
+  // Back to grid can happen on either side of the first frame.
+  const focusPrimary = () => {
+    if (intro.hidden || !more.hidden || intro.classList.contains('grid-options')) return;
+    const button = $('early-race') ?? primaryBox.querySelector('button');
+    button?.focus({ preventScroll: true });
+  };
+  // Do not steal focus if the player already moved to another control.
   const firstFocus = () => {
-    const a = document.activeElement, p = primaryBox.querySelector('button');
+    const a = document.activeElement;
     if (a && a !== document.body && a.id !== 'world' && a.id !== 'fly-start') return;
-    if (p && !p.disabled) { focusPrimary(); return; }
-    if (tries++ < 40) setTimeout(firstFocus, 250);
+    focusPrimary();
   };
   const ready = new MutationObserver(() => { if (document.body.classList.contains('city-ready')) { ready.disconnect(); firstFocus(); } });
   ready.observe(document.body, { attributes: true, attributeFilter: ['class'] });

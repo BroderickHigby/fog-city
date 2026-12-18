@@ -1,6 +1,6 @@
 import {pedestrianSpeedLimit} from './promenade/crosswalks.mjs';
 import {
-  streetVehicles,
+  streetVehicles, streetVariant,
   vehicleCircles,
   overlapsVehicleHeight,
   vehicleBody,
@@ -651,7 +651,7 @@ export function createTraffic(world, route, roads, intersections) {
         index: i,
         kind,
         braking: false,
-        model: streetVehicles[i % streetVehicles.length],
+        model: streetVariant(streetVehicles[i % streetVehicles.length], Math.floor(i / streetVehicles.length)),
         path,
         state,
         s,

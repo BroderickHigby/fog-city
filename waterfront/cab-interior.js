@@ -27,29 +27,72 @@ function display(body, spec, fallback, origin, aspect) {
 export function createCabInterior(body, displays, origin = new T.Vector3()) {
   const cluster = display(body,displays?.cluster,CLUSTER,origin,3.15);
   const meter = display(body,displays?.meter,METER,origin,3.15);
-  let shownSpeed = -1, shownFare;
-  function instruments(mph) {
+  let shownSpeed = -1, shownRpm = -1, shownFare;
+  // Both dials sweep 240 degrees. Keep the lower marks inside the 122 px display.
+  const angle = fraction => Math.PI * (5 + 8 * fraction) / 6;
+  function instruments(mph, rpm) {
     const { ctx, canvas, texture } = cluster;
-    ctx.fillStyle='#101619'; ctx.fillRect(0,0,canvas.width,canvas.height);
-    for (const [cx, value, max, legend] of [[106,mph,120,'MPH'],[278,Math.min(75,12+mph*.58),80,'RPM × 100']]) {
-      const cy=78, r=61;
-      const angle = n => Math.PI * (.80 + 1.40*n/max);
-      ctx.textAlign='center'; ctx.fillStyle='#b8cabe'; ctx.font='12px sans-serif';
-      for(let n=0;n<=max;n+=max/12){
-        const a=angle(n), dx=Math.cos(a),dy=Math.sin(a);
-        ctx.strokeStyle='#b8cabe'; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(cx+dx*(r-5),cy+dy*(r-5)); ctx.lineTo(cx+dx*r,cy+dy*r);ctx.stroke();
+    ctx.fillStyle = '#090c0e';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    for (const [cx, fraction, step, legend] of [[106, mph / 120, 20, 'MPH'], [278, rpm / 6000, 1, '×1000 RPM']]) {
+      ctx.save();
+      ctx.translate(cx, 70);
+      const face = ctx.createRadialGradient(0, 0, 0, 0, 0, 64);
+      face.addColorStop(0, '#273037');
+      face.addColorStop(.88, '#0e1216');
+      face.addColorStop(.94, '#040607');
+      face.addColorStop(.96, '#859096');
+      face.addColorStop(1, '#20262b');
+      ctx.fillStyle = face;
+      ctx.beginPath();
+      ctx.arc(0, 0, 64, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#d8ede6';
+      ctx.font = 'bold 12px sans-serif';
+      for (let tick = 0; tick <= 24; tick++) {
+        const a = angle(tick / 24), dx = Math.cos(a), dy = Math.sin(a);
+        const major = tick % 4 === 0;
+        const inner = major ? 49 : 54;
+        ctx.strokeStyle = major ? '#eaf7ed' : '#889e9d';
+        ctx.lineWidth = major ? 2 : 1;
+        ctx.beginPath();
+        ctx.moveTo(dx * inner, dy * inner);
+        ctx.lineTo(dx * 58, dy * 58);
+        ctx.stroke();
+        if (major) ctx.fillText(String(step * tick / 4), dx * 37, dy * 37 + 4);
       }
-      for(let n=0;n<=max;n+=max/4)ctx.fillText(String(n),cx+Math.cos(angle(n))*(r-17),cy+Math.sin(angle(n))*(r-17)+4);
-      ctx.fillText(legend,cx,cy+22);
-      ctx.strokeStyle='#f27848';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(cx+Math.cos(angle(value))*(r-9),cy+Math.sin(angle(value))*(r-9));ctx.stroke();
+      ctx.font = '10px sans-serif';
+      ctx.fillText(legend, 0, 35);
+      ctx.rotate(angle(fraction));
+      ctx.fillStyle = '#ff6840';
+      ctx.beginPath();
+      ctx.moveTo(-11, -2.5);
+      ctx.lineTo(54, 0);
+      ctx.lineTo(-11, 2.5);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, 0, 6, 0, 2 * Math.PI);
+      ctx.fillStyle = '#222930';
+      ctx.fill();
+      ctx.strokeStyle = '#879398';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
     }
-    texture.needsUpdate=true;
+    texture.needsUpdate = true;
   }
   const eye = new T.Vector3(), target = new T.Vector3(), up = new T.Vector3(), q = new T.Quaternion(), lookRotation = new T.Euler(0,0,0,'YXZ');
   return {
-    update(speed, fare) {
+    update(speed, fare, rpm = 850) {
       const mph=Math.min(120,Math.round(Math.abs(speed)*2.237));
-      if (mph!==shownSpeed) { instruments(mph); shownSpeed=mph; }
+      // Ignore sub-pixel needle movements to avoid uploading a texture every frame.
+      const revs = T.MathUtils.clamp(Math.round(rpm / 25) * 25, 0, 6000);
+      if (mph !== shownSpeed || revs !== shownRpm) {
+        instruments(mph, revs);
+        shownSpeed = mph;
+        shownRpm = revs;
+      }
       if (fare===shownFare) return;
       shownFare=fare;
       const {ctx,canvas,texture}=meter;

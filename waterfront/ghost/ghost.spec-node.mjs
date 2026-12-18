@@ -6,6 +6,7 @@ import { describe, test } from 'node:test';
 import { GHOST, decodeGhost, encodeGhost, ghostGap, ghostPoseAt } from './codec.mjs';
 import { createGhostRace } from './race.mjs';
 import { GHOST_KEY, HZ, createGhostRecorder, createGhostShelf } from './run.mjs';
+import { OPENING_RECORD } from '../sticky/board.mjs';
 
 const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
 /** A car going north at `v` m/s from x: at second t it is at z = -v t. */
@@ -143,6 +144,23 @@ describe('a race with a ghost', () => {
     }
     return { clock, shelf, seen, ghosts, race };
   }
+
+  test('the opening rematch races only the new direction, even with a quicker old ghost', async () => {
+    const requests = [];
+    const s = setup({ choice: 'leader', board: { ghost: async id => { requests.push(id); return { offline: true }; } } });
+    const old = encodeGhost(drive(16, 25));
+    s.shelf.keep('opening', 16_000, old);
+    s.clock.courseId = 'opening';
+    await s.race(20);
+    assert.equal(s.seen.loads, 0);
+    assert.equal(s.shelf.best(OPENING_RECORD.id).ms, 20_000);
+    await s.race(20, phase => {
+      if (phase === 'countdown') assert.equal(s.seen.label, 'Your best · 0:20.00');
+    });
+    assert.deepEqual(requests, []);
+    assert.deepEqual(s.shelf.best('opening'), { ms: 16_000, data: old });
+    assert.equal(s.ghosts.info().courseId, 'opening');
+  });
 
   test('the first race has no ghost; the second races the first', async () => {
     const s = setup({ choice: 'best' });

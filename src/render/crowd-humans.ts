@@ -35,18 +35,27 @@ export const CROWD_FORGET_S = 6;
 
 /** The character a person wears: stable for its id, spread evenly over the crowd. */
 export function characterFor(id: number, characters: number = CROWD_FILES.length): number {
-  // murmur3's finaliser: neighbouring ids land on unrelated characters.
-  let h = id >>> 0;
+  // Companions often spawn with consecutive ids. Deal the roster once per block,
+  // shuffling small groups within it. Even across a block boundary, copies of a
+  // character stay at least (characters - 2) ids apart for a full-size roster.
+  const index = id >>> 0;
+  const slot = index % characters;
+  const start = slot - slot % 3;
+  let h = index - slot + start;
   h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
   h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-  return ((h ^ (h >>> 16)) >>> 0) % characters;
+  const width = Math.min(3, characters - start);
+  const shift = (h ^ (h >>> 16)) >>> 0;
+  const pick = start + (slot - start + shift) % width;
+  // Interleave the two halves of the roster (female and male runs in CROWD_FILES).
+  return (pick >> 1) + (pick % 2) * Math.ceil(characters / 2);
 }
 
 export class CrowdHumans {
   readonly group = new THREE.Group();
   private readonly characterIndex: (id: number) => number;
   private readonly kinds: (PlayerBodies | null)[];
-  private readonly requestKind: (index: number) => void;
+  private readonly requestKind: (index: number) => Promise<void> | undefined;
   private readonly seen = new Map<number, number>();
   private time = 0;
   private lastSweep = 0;
@@ -71,12 +80,13 @@ export class CrowdHumans {
         for (const k of this.kinds) k?.useActivities(bank);
       });
     }
-    const requested = new Set<number>();
+    const requested = new Map<number, Promise<void>>();
     this.requestKind = (i: number) => {
       const file = files[i];
-      if (!file || this.disposed || requested.has(i)) return;
-      requested.add(i);
-      void PlayerBodies.load(bytes, shadows, file, { compactCrowd: true }).then((bodies) => {
+      if (!file || this.disposed) return;
+      const existing = requested.get(i);
+      if (existing) return existing;
+      const pending = PlayerBodies.load(bytes, shadows, file, { compactCrowd: true }).then((bodies) => {
         if (this.disposed) { bodies.dispose(); return; }
         if (this.supportHeight) bodies.setSupportHeight(this.supportHeight);
         if (this.activityBank) bodies.useActivities(this.activityBank);
@@ -86,13 +96,15 @@ export class CrowdHumans {
       }).catch((error: unknown) => {
         console.warn(`[fog-city] crowd model ${file}: ${error instanceof Error ? error.message : String(error)}`);
       });
+      requested.set(i, pending);
+      return pending;
     };
     if (!options.stream) files.forEach((_, i) => this.requestKind(i));
   }
 
   /** Warm this person’s assigned body before crossing from the instanced tier to the skinned tier. */
-  preload(id: number): void {
-    this.requestKind(this.characterIndex(id));
+  preload(id: number): Promise<void> | undefined {
+    return this.requestKind(this.characterIndex(id));
   }
 
   /** Apply actual road/ground support to current characters and ones still loading. */

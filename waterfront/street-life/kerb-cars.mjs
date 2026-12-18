@@ -17,9 +17,13 @@
 // (clockwise from north, north is -z), so heading = pi - angle.
 // Two names for one car, on purpose: 'kerb:<plan id>' is the car the player uses (take, the stray it becomes,
 // the walker's body); 'kerb-N' (createKerbCars) is the body the cab's collisions name, for as long as its tile is loaded.
-import { makeCar, stepCar, bodyAfter, spinKick } from '../../src/sim/car.ts';
+import { CAR, makeCar, stepCar, bodyAfter, spinKick } from '../../src/sim/car.ts';
+import { FOOT } from '../../src/sim/foot.ts';
+import { boxContact } from '../../src/sim/vehicle-contacts.ts';
+import { circleInBoxes } from '../../src/sim/collide.ts';
 import { SIM_VERSION } from '../../src/sim/contract.ts';
 import { propsNear } from '../../src/sim/props.ts';
+import { fleetDrawLift } from '../vehicle-ground.mjs';
 import { streetVehicles, kickRock, stepRock, keepClearOf } from '../street-vehicles.mjs';
 
 /** Kit body type -> fleet model id (the model real-cars.js draws and the one the player drives). */
@@ -60,12 +64,32 @@ export function kerbCar(c) {
   if (!u) return u;
   if (u.x !== c.x || u.z !== c.z || u.y !== c.y || u.angle !== c.angle) {
     const heading = kerbHeading(c.angle);
-    u.x = u.state.x = u.body.x = c.x; u.y = u.state.y = u.body.y = c.y; u.z = u.state.z = u.body.z = c.z;
+    u.x = u.state.x = u.body.x = c.x; u.y = u.state.y = c.y; u.z = u.state.z = u.body.z = c.z;
+    // Feet and grips share the drawn base. Keep the driving and impact states on terrain.
+    u.body.y = c.y + fleetDrawLift(c.x, c.z);
     u.angle = c.angle; u.heading = u.state.heading = heading;
     u.body.box = { heading, hl: c.half, hw: u.model.dimensions.halfWidth };
   }
   u.speed = c.sim ? Math.hypot(c.sim.speed, c.sim.lateral) : 0;
   return u;
+}
+
+// A streamed lot can finish loading after the player reaches the bays.
+// Test the actual angled footprints, including a taxi left behind on foot.
+export function playerInBay(c, { vehicle, dimensions, taxi, walker, parked, strays, staged } = {}) {
+  const bay = { x: c.x, z: c.z, heading: Math.PI - c.angle, hl: c.half, hw: c.r };
+  if (walker && circleInBoxes(walker.x, walker.z, FOOT.radius, [bay])) return true;
+  function overlaps({ x, z, heading }, { halfLength: hl, halfWidth: hw } = CAR) {
+    const reach = bay.hl + bay.hw + hl + hw;
+    return Math.abs(x - bay.x) < reach && Math.abs(z - bay.z) < reach &&
+      !!boxContact({ x, z, heading, hl, hw }, bay);
+  }
+  if (taxi && overlaps(taxi)) return true;
+  if (vehicle && overlaps(vehicle, dimensions)) return true;
+  // A staged car is still at its door even though the parked copy is marked taken.
+  if (staged && overlaps(staged.car, staged.record.model.dimensions)) return true;
+  const standing = v => !v.taken && overlaps(v.state, v.model.dimensions);
+  return !!(parked?.some(standing) || strays?.some(({ record }) => standing(record)));
 }
 
 /** The taken set as the plan's filter: the cars still at the kerb. */
@@ -82,14 +106,14 @@ export function createKerbCars() {
   let next = 0;
   const byKey = new Map(), awake = new Set();
   const keyOf = (c) => { if (!c.key) { c.key = 'kerb-' + next++; } byKey.set(c.key, c); return c.key; };
-  const dims = (c) => ({ halfLength: c.half, halfWidth: c.r, bodyHeight: 1.5 });
+  const dims = (c) => ({ halfLength: c.half, halfWidth: c.r, bodyHeight: c.height ?? 1.5 });
   const state = (c) => c.sim ?? { ...makeCar(c.x, c.z, Math.PI - c.angle, c.y), y: c.y };
   /** The body the cab meets (src/sim/car.ts ImpactBody). */
   function body(c) {
     const s = state(c), sin = Math.sin(s.heading), cos = Math.cos(s.heading);
     return { key: keyOf(c), mass: KERB_MASS[c.type] ?? 1480, x: c.x, z: c.z,
       vx: sin * s.speed + cos * s.lateral, vz: -cos * s.speed + sin * s.lateral,
-      box: { heading: s.heading, hl: c.half, hw: c.r }, y: c.y, kind: c.type, height: 1.5 };
+      box: { heading: s.heading, hl: c.half, hw: c.r }, y: c.y, kind: c.type, height: c.height ?? 1.5 };
   }
   /** Take the blows this tick's contacts dealt kerb cars (their keys); returns the cars hit. */
   function hit(contacts) {
@@ -134,6 +158,7 @@ export function createKerbCars() {
       c.pitch = -s.pitch; c.roll = s.roll;
       struck.push(...contacts);
       c.rock = stepRock(c.rock, dt);
+      if (c.use) kerbCar(c); // a walker may still hold this body
       moved.push(c);
       if (Math.abs(s.speed) + Math.abs(s.lateral) + Math.abs(s.yawRate) < AWAKE && !c.rock) awake.delete(c);
     }

@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// The first race a new player meets (waterfront/sticky: Race on the start menu, Beach St by Pier 39
-// to the Ferry Building). It is driven here the way a person drives it: real key presses (W, A, D, S)
-// from a crude driver that looks down the road, holds the gas, lifts for the corner and steers with
+// The first race a new player meets (waterfront/sticky: Race on the start menu, Ferry Building
+// past Pier 39 to Marina Boulevard). It is driven here the way a person drives it: real key presses (W, A, D, S)
+// from a crude driver that looks down the road, holds the gas, lifts for corners and steers with
 // taps, and goes round (or backs off from) a slower rival in front, as a person would. No autopilot, no test input. The sim is advanced in steps on the test's own clock, so the
 // result does not depend on the frame rate of the software renderer.
 //
@@ -15,18 +15,25 @@ import { expect, test, type Page } from "@playwright/test";
 //  - the other cars are drawn as the full model on the grid;
 //  - the course is clear: no parked car, kerb car or street traffic stands in the road ahead at any look, the
 //    taxi is never stopped on it and never needs the R reset;
-//  - a clumsy keyboard driver finishes in under two minutes.
+//  - a clumsy keyboard driver finishes in under three and a half minutes;
+//  - the finish pays exactly $1,000 and books the Marina pickup for Golden Gate Park.
 
 type RaceInfo = {
   phase: string; raceSeconds: number; hiddenTraffic: number;
   player: { best: number };
   course: { id: string; finish: number };
   waypoints: { boards: number; gates: number; meshes: string[] };
-  field: { result: { position: number; order: string[] } | null; views: { key: string; loaded: boolean; tier: string }[];
+  field: { result: { position: number; order: string[]; reward: number; purse: number } | null; views: { key: string; loaded: boolean; tier: string }[];
     cars: { key: string; x: number; z: number; v: number }[] };
   m3: { respawns: number; help: { offer?: boolean } };
 };
-type Info = { mode: string; weather: string; car: { x: number; z: number; heading: number; speed: number }; race: RaceInfo };
+type Stop = { x: number; z: number; label: string };
+type Info = {
+  mode: string; weather: string; car: { x: number; z: number; heading: number; speed: number }; race: RaceInfo;
+  controls: { throttle: number; kickdown: boolean }; braking: boolean;
+  phase?: string; booking: { pickup: string; drop: string; pickupPoint: Stop; dropPoint: Stop } | null;
+  earnings: { cents: number; rides: number; recent: Record<string, number> };
+};
 type Near = { id: string; x: number; z: number; d: number };
 type Hooks = {
   info(): Info; advance(n: number): number; film(o: object | null): boolean; raceTest(o: object): { x: number; z: number; heading: number };
@@ -38,9 +45,12 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** One look at the road: the car, the race, and the course's centre line `near` and `far` m ahead. */
 async function look(page: Page, ticks: number) {
-  return page.evaluate((n) => {
+  return page.evaluate(async (n) => {
     const w = (window as unknown as { __waterfront: Hooks }).__waterfront;
     if (n > 0) w.advance(n);
+    // advance() steps physics, but the on-screen instruction updates on the next draw.
+    const sign = document.querySelector<HTMLElement>("#race-turn");
+    if (sign && !sign.hidden) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     const i = w.info(), s = i.race.player.best, v = Math.abs(i.car.speed);
     const at = (d: number) => { const p = w.raceTest({ routeAt: [s + d, 0] }); return { x: p.x, z: p.z, heading: p.heading }; };
     // The road ahead, as the game meets it: parked cars, kerb cars and street traffic whose centre is within 6.5 m
@@ -55,6 +65,7 @@ async function look(page: Page, ticks: number) {
     }
     return {
       inRoad,
+      brakeCue: Boolean(sign && !sign.hidden && sign.innerText.includes("Brake")),
       phase: i.race.phase, t: i.race.raceSeconds, s, finish: i.race.course.finish,
       car: { x: i.car.x, z: i.car.z, heading: i.car.heading, speed: i.car.speed },
       near: at(18 + v * 0.7), far: at(70 + v * 1.2),
@@ -69,6 +80,37 @@ async function look(page: Page, ticks: number) {
 
 // A small view: under the software renderer a frame is drawn between the driver's looks, and its cost is the test's time.
 test.use({ viewport: { width: 480, height: 300 } });
+
+test("the early grid respects a muted link and restores keyboard start after Options", async ({ page }) => {
+  // Keep the real grid and radio up while the 3D bootstrap is pending.
+  await page.route("**/waterfront/main.js*", route => route.fulfill({
+    contentType: "text/javascript", body: "import '/waterfront/menu-starts/grid.js';",
+  }));
+  await page.addInitScript(() => localStorage.setItem("bayFmOn", "1"));
+  const songs: string[] = [];
+  page.on("request", request => {
+    // Vite imports the URL as a script. Only a fetch or media request downloads the recording.
+    if (["media", "fetch"].includes(request.resourceType()) && request.url().includes("all-i-want-is-tonight")) {
+      songs.push(request.url());
+    }
+  });
+  await page.goto("/waterfront/?mute=1&analytics=off");
+  const start = page.locator("#early-race");
+  await expect(start).toBeFocused();
+  await page.keyboard.press("w");
+  await expect(start).toHaveText("Cancel start");
+  await expect(page.locator("#radio")).toHaveAttribute("aria-pressed", "false");
+  for (const key of ["w", "ArrowUp"]) {
+    await page.locator("#start-options").click();
+    await page.getByRole("button", { name: "Back to grid" }).click();
+    await expect(start).toBeFocused();
+    await expect(start).toHaveText("Start race");
+    await page.keyboard.press(key);
+    await expect(start).toHaveText("Cancel start");
+  }
+  expect(await page.evaluate(() => localStorage.getItem("bayFmOn"))).toBe("1");
+  expect(songs).toEqual([]);
+});
 
 test("a new player races the first race from the menu to the finish with the keyboard", async ({ page }) => {
   test.setTimeout(25 * 60_000);
@@ -85,15 +127,39 @@ test("a new player races the first race from the menu to the finish with the key
   // The menu shows the taxi on the race's own street, by day: the place the game loaded on.
   const menu = await page.evaluate(() => {
     const w = (window as unknown as { __waterfront: Hooks }).__waterfront, i = w.info();
-    return { x: i.car.x, z: i.car.z, heading: i.car.heading, kerb: w.vehiclesNear(i.car.x, i.car.z, 12).kerb.length };
+    return { x: i.car.x, z: i.car.z, heading: i.car.heading, earnings: i.earnings, booking: i.booking, kerb: w.vehiclesNear(i.car.x, i.car.z, 12).kerb.length };
   });
+  expect(menu.earnings).toMatchObject({ cents: 0, rides: 0, recent: {} });
+  expect(menu.booking).toBeNull();
   expect(menu.kerb, "kerb cars within 12 m of the taxi on the menu").toBe(0);
 
-  await race.evaluate((b: HTMLButtonElement) => b.click());
+  await expect(page.locator(".grid-keys kbd")).toHaveText(["W", "A", "S", "D"]);
+  await expect(page.locator("#intro-location")).toHaveValue("ferry");
+  await expect(page.locator("#intro-location")).toBeHidden();
+  await page.locator("#start-options").click();
+  await expect(page.locator("#intro-location")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#intro-location")).toBeHidden();
+  await expect(race).toBeFocused();
+  // Sample the switch to driving itself. A locator retry would miss a blank
+  // first frame on slow devices. Muted players get the same visual start.
+  await page.evaluate(() => {
+    const hud = document.getElementById("hud")!;
+    const first = new MutationObserver(() => {
+      if (hud.hidden) return;
+      first.disconnect();
+      const count = document.getElementById("race-count")!;
+      hud.dataset.firstCue = hud.classList.contains("launching") && !count.hidden ? count.textContent ?? "" : "";
+    });
+    first.observe(hud, { attributes: true, attributeFilter: ["hidden"] });
+  });
+  await page.keyboard.press("Enter");
   // From here the race runs only when the test steps it (the drawn frames add no time of their own), so
   // the driver's reactions are the same on a fast machine and a slow one.
   await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.film({ clock: true }));
 
+  await expect(page.locator("#hud")).toHaveAttribute("data-first-cue", "3");
+  expect(await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().race.phase)).toBe("countdown");
   // The race starts from where the menu showed the taxi: its grid place, with no jump across the city.
   const grid = await page.evaluate(() => {
     const w = (window as unknown as { __waterfront: Hooks }).__waterfront, i = w.info();
@@ -137,7 +203,7 @@ test("a new player races the first race from the menu to the finish with the key
   let slowest = Infinity, stuckLooks = 0, looks = 0;
   const inRoad = new Set<string>(seen.inRoad);
   const trace: string[] = [];
-  let backing = 0, slowLooks = 0;
+  let backing = 0, slowLooks = 0, brakingForTurn = false, sawBrakeCue = false;
   for (let k = 0; k < 1200 && seen.phase === "racing"; k++) {
     const { car, near, far } = seen;
     // A racing car in front (a rival who spun or braked hard into the corner): a person lifts and goes round it
@@ -153,7 +219,11 @@ test("a new player races the first race from the menu to the finish with the key
     const tx = near.x + rx * shift, tz = near.z + rz * shift;
     const steer = wrap(Math.atan2(tx - car.x, -(tz - car.z)) - car.heading);
     const bend = Math.abs(wrap(far.heading - car.heading));
-    let want = bend > 0.3 ? CORNER : TOP;
+    // Follow the same brake sign a visitor sees. Hold the lower speed through
+    // the turn instead of accelerating back into the rival at the far curb.
+    if (seen.brakeCue) { sawBrakeCue = true; brakingForTurn = true; }
+    if (bend <= 0.3) brakingForTurn = false;
+    let want = brakingForTurn ? 13 : bend > 0.3 ? CORNER : TOP;
     if (block && block.ahead < 4 + Math.abs(car.speed) * 0.5) want = Math.min(want, block.v + 3);
     // Pressed against something and not moving: back off a car length, steering the other way, then go again.
     slowLooks = seen.t > 3 && Math.abs(car.speed) < 1.5 && held.has("w") ? slowLooks + 1 : 0;
@@ -168,7 +238,7 @@ test("a new player races the first race from the menu to the finish with the key
       await set("d", steer > 0.035);
       await set("a", steer < -0.035);
       await set("w", car.speed < want);
-      await set("s", car.speed > want + 5);
+      await set("s", car.speed > want + (brakingForTurn ? 1 : 5));
     }
     seen = await look(page, 12);
     looks++;
@@ -191,20 +261,53 @@ test("a new player races the first race from the menu to the finish with the key
   expect(seen.phase, `the race did not finish (${trace.join(" | ")})`).not.toBe("racing");
   expect(seen.s).toBeGreaterThanOrEqual(seen.finish);
   expect(seen.respawns).toBe(0);
+  expect(sawBrakeCue, "a brake cue appeared when approaching a sharp turn at speed").toBe(true);
   // A clear path: at every look (five a second, the whole course) nothing stood in the road ahead.
-  expect(looks).toBeGreaterThan(200);
+  expect(looks).toBeGreaterThan(700);
   expect([...inRoad], "cars standing in the course's road").toEqual([]);
   // Still daylight at the finish.
   expect(await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().weather)).toBe("clear");
   expect(stuckLooks, `stopped on the course; slowest ${slowest.toFixed(1)} m/s`).toBeLessThanOrEqual(2);
-  expect(seen.t).toBeLessThan(120);
-  // The result is on the board (this driver never passes 67 mph, so its place is not the point).
-  let result: RaceInfo["field"]["result"] = null;
-  for (let k = 0; k < 60 && !result; k++) {
-    result = await page.evaluate(() => { const w = (window as unknown as { __waterfront: Hooks }).__waterfront; w.advance(60); return w.info().race.field.result; });
-  }
-  expect(result).not.toBeNull();
+  expect(seen.t).toBeLessThan(210);
+  // The finish UI runs on the browser frame clock. Let it hand control back to
+  // the taxi without advancing past the passenger or requesting a ride.
+  await page.waitForFunction(() => {
+    const i = (window as unknown as { __waterfront: Hooks }).__waterfront.info();
+    return i.race.phase === "idle" && i.booking && i.earnings.cents > 0;
+  }, null, { timeout: 60_000 });
+  const { result, earnings, booking, phase, car } = await page.evaluate(() => {
+    const i = (window as unknown as { __waterfront: Hooks }).__waterfront.info();
+    return { result: i.race.field.result, earnings: i.earnings, booking: i.booking, phase: i.phase, car: i.car };
+  });
+  expect(result).toMatchObject({ reward: 100_000, purse: 0 });
   expect(result!.position).toBeGreaterThanOrEqual(1);
   expect(result!.order).toHaveLength(8);
+  expect(earnings).toMatchObject({ cents: 100_000, rides: 0 });
+  expect(Object.keys(earnings.recent)).toEqual([expect.stringMatching(/^race:[^:]+:1:finish$/)]);
+  expect(Object.values(earnings.recent)).toEqual([100_000]);
+  expect(phase).toBe("pickup");
+  expect(booking).toMatchObject({
+    pickup: "Marina Blvd", pickupPoint: { label: "Marina Boulevard" },
+    drop: "Martin Luther King Jr Dr", dropPoint: { label: "Golden Gate Park · Martin Luther King Jr Drive" },
+  });
+  const { pickupPoint, dropPoint } = booking!;
+  const dx = pickupPoint.x - car.x, dz = pickupPoint.z - car.z;
+  const ahead = dx * Math.sin(car.heading) - dz * Math.cos(car.heading);
+  expect(ahead).toBeGreaterThan(90);
+  expect(Math.hypot(dx, dz)).toBeLessThan(145);
+  expect(Math.hypot(dropPoint.x + 7640, dropPoint.z - 3220)).toBeLessThan(60);
+  // Down must keep braking when the racing controls hand off to the moving taxi.
+  await page.keyboard.down("ArrowDown");
+  const slowed = await page.evaluate(() => {
+    const w = (window as unknown as { __waterfront: Hooks }).__waterfront;
+    w.advance(18);
+    const { car, controls, braking } = w.info();
+    return { speed: car.speed, controls, braking };
+  });
+  await page.keyboard.up("ArrowDown");
+  expect(slowed.controls.throttle).toBeLessThan(0);
+  expect(slowed.controls.kickdown).toBe(false);
+  expect(slowed.braking).toBe(true);
+  expect(slowed.speed).toBeLessThan(car.speed);
   expect(errors).toEqual([]);
 });

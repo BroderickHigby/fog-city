@@ -170,7 +170,12 @@ async function imageTexture(bytes: Uint8Array, colour: boolean, anisotropy: numb
 export function loadSurfaceTextures(
   materials: SurfaceMaterials,
   bytesProvider: BytesProvider,
-  options: { anisotropy?: number; onAsphaltAlbedo?: (texture: THREE.Texture) => void } = {},
+  options: {
+    anisotropy?: number;
+    onAsphaltAlbedo?: (texture: THREE.Texture) => void;
+    /** A renderer that defers uploads can hold the scan back until every channel is drawable. */
+    waitForMaps?: (textures: readonly THREE.Texture[]) => boolean | Promise<boolean>;
+  } = {},
 ): SurfaceTextures {
   // The node path evaluates filtered, metre-scaled asphalt and concrete directly.
   // Its shaders do not consume the legacy onBeforeCompile scan uniforms; avoid
@@ -195,7 +200,12 @@ export function loadSurfaceTextures(
       return imageTexture(await bytesProvider(path), channel === "albedo", anisotropy);
     }));
     const textures = outcomes.flatMap(outcome => outcome.status === "fulfilled" ? [outcome.value] : []);
-    if (state === "disposed" || outcomes.some(outcome => outcome.status === "rejected")) {
+    let drawable = textures.length === outcomes.length;
+    if (drawable && state !== "disposed" && options.waitForMaps) {
+      try { drawable = await options.waitForMaps(textures); }
+      catch { drawable = false; }
+    }
+    if (state === "disposed" || !drawable) {
       textures.forEach(release);
       if (state !== "disposed") failed.push(kind);
       return;

@@ -145,7 +145,7 @@ export function installAirPerf({ renderer, look }) {
     state.steps.push(kind);
     if (kind === 'pixel-ratio') {
       renderer.setPixelRatio(1);
-      renderer.setSize(innerWidth, innerHeight);
+      renderer.setSize(innerWidth, innerHeight, false); // CSS keeps sizing the canvas on rotation.
     } else {
       const s = structuredClone(look.settings);
       s.msaa = 0; s.ao = { ...s.ao, on: false };

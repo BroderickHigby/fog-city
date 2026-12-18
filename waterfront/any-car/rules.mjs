@@ -22,6 +22,8 @@ const NAMES = {
   'cargo-van-rack': 'cargo van',
   'surf-wagon': 'surf wagon',
   'service-van': 'service van',
+  'bay-fastback': 'Bay Fastback',
+  'bay-crossover': 'Bay Crossover',
 };
 /** A street family's plain name ("sedan"). */
 export function familyName(id) {

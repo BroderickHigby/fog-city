@@ -32,6 +32,8 @@ import { unshuffleBytes } from '../../src/io/assets.ts';
 import { applyQuality, installQualityMenu } from './quality.js';
 import { setWarmTarget } from './warm.js';
 import { paceDelivery } from '../air-perf/deliveries.js';
+import { openingRigFiles } from './opening-rigs.mjs';
+import { cityLoadMs } from '../menu-starts/online.js';
 
 const params = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
 const PROD = Boolean(import.meta.env?.PROD);
@@ -55,6 +57,15 @@ const NEAR_FIRST_M = 1500;
  * on a slow line it yields to the start's own files.
  */
 const EARLY_M = 400;
+// Start the warm-up budget when the city is requested. Taking time to choose a
+// platform must not defer the full landmark and walkers on a fast connection.
+const WARMUP_BUDGET_MS = 5200;
+let slowOpening = false;
+export function prioritizeStreet() {
+  slowOpening = ON && !params.has('trailer') && !params.has('qa') &&
+    (navigator.connection?.saveData || cityLoadMs() > WARMUP_BUDGET_MS);
+  return slowOpening;
+}
 const EARLY = (POLICY.early ?? []).map((s) => new RegExp(s));
 /** No request moving for this long before playable: the start waits on a held file. */
 const STALL_MS = 60000;
@@ -86,10 +97,14 @@ const assetKey = (url) => assetKeyOf(url, typeof location === 'undefined' ? unde
 const held = []; // { url, kind, place, release }
 let playable = false, inflight = 0, inflightNear = 0, lastMove = 0, viewer = null;
 const stalled = [], log = { started: 0, held: 0, released: 0, early: 0 };
-/** A policy "early" file near the camera (only once the camera is known: trackLoads). */
+/** A foreground rig from the opening pose or a policy "early" file near the camera. */
 function early(url) {
+  // The full Ferry Building and skinned walkers share bandwidth with the last
+  // street files. On a slow cold start let their existing preview and animated
+  // bodies cover the grid, then upgrade them as soon as the grid is playable.
+  if (slowOpening) return false;
   const v = viewer?.(), key = assetKey(url);
-  return Boolean(v && key && EARLY.some((r) => r.test(key)) && distanceTo(placesFor(key), v) <= EARLY_M);
+  return openingRigFiles.has(key) || Boolean(v && key && EARLY.some((r) => r.test(key)) && distanceTo(placesFor(key), v) <= EARLY_M);
 }
 
 /** The menu is playable: held files start, and later objects warm their shaders against the lit scene. */

@@ -1,8 +1,7 @@
 // The per-car step (race plan 2.3 and 2.4, extracted from waterfront/main.js at the start of M2),
 // so the player's car and, from M4, Dax step through the same pipeline: the tyre limits from the
 // suspension's wheel loads, the sim's car step (src/sim/car.ts through journey.mjs advanceCab),
-// the soft-ground drag and the suspension. Pure: no three.js, no DOM. With no race tune this is
-// the code main.js ran inline before, line for line.
+// the soft-ground drag and the suspension. Pure: no three.js, no DOM.
 import { advanceCab } from '../journey.mjs';
 import { rollingResistance, tireContactLimits } from '../landscape/driving-surface.mjs';
 import { stepCurb, hitTumble, startTumble } from '../suspension.mjs';
@@ -27,7 +26,10 @@ export function carLimits(car, suspension, wheels, wetness, { manual = false, ha
   // A race car grips and brakes as the dry race tune in every weather (drive notes 2026-11-29,
   // item 4): the wet film keeps its spray, its sound and its tyre marks (tire-feedback.mjs reads the
   // weather's own wetness), not 12% of the tyres. Grass, sand and the wheel loads still count.
-  const limits = tireContactLimits(car, suspension, wheels, tune ? 0 : wetness);
+  // In free driving, transferring load costs grip. Keep the linear response
+  // used to calibrate race times and Ride Along's automated steering.
+  const loadSensitivity = manual && !tune ? .12 : 0;
+  const limits = tireContactLimits(car, suspension, wheels, tune ? 0 : wetness, loadSensitivity);
   limits.serviceBrake = !(manual && handbrake);
   limits.quickReverse = manual;
   limits.arcadeCab = limits.quickReverse;
@@ -52,6 +54,17 @@ export function carLimits(car, suspension, wheels, wetness, { manual = false, ha
   return limits;
 }
 
+// Blend out the cab's extra steering lock between 54 and 86 km/h.
+// At speed, keep 68% of the response near centre and 36% at full lock
+// for about 0.7 g on dry pavement. Leave assisted driving and slides alone.
+function roadInput(car, input, limits) {
+  if (!limits?.arcadeCab || limits.race || !limits.serviceBrake || car.speed <= 15 || !input.steer) return input;
+  const t = Math.min(1, (car.speed - 15) / 9);
+  const blend = t * t * (3 - 2 * t);
+  const steer = input.steer * (1 - .32 * blend * (1 + Math.abs(input.steer)));
+  return { ...input, steer };
+}
+
 /**
  * The car and its springs one tick on: the sim's car step with these limits, then soft-ground
  * drag and the suspension. Returns { car, suspension, advanced } (`advanced`: the sim's car
@@ -65,7 +78,8 @@ export function stepCarBody({ world, car, input, obstacles = [], contacts = [], 
   // a car"); the rivals keep the closing speed and the put-back on the course line.)
   const raceRules = Boolean(limits?.race) && !player;
   const before = car;
-  const advanced = advanceCab(world, car, suspension.tumble ? IDLE : input, obstacles, contacts, Math.min(1, suspension.traction), dimensions, limits);
+  const controls = suspension.tumble ? IDLE : roadInput(car, input, limits);
+  const advanced = advanceCab(world, car, controls, obstacles, contacts, Math.min(1, suspension.traction), dimensions, limits);
   const stepped = stepCurb(rollingResistance(advanced, roadFeel, dt), suspension, tireHeight, dt, before);
   // (never stuck on a kerb: kerb-physics.mjs unstick)
   const next = unstick(stepped.car, stepped.suspension, input, dt);

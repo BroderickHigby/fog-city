@@ -15,6 +15,8 @@
 // Cost: one pass over each tile's ground vertices when it loads (the same work as the park tint);
 // two texture reads more per ground pixel; nothing per frame on the CPU.
 import * as THREE from 'three';
+import { POINT_LOBOS_GLSL } from './point-lobos.mjs';
+import { waitForSurfaceMaps } from '../air-perf/texture-gate.js';
 import { createPavementMask } from '../../src/render/pavement.ts';
 import { roadHalfWidth, sidewalkWidth } from '../../src/render/roads.ts';
 import { cellKey } from '../../src/sim/world.ts';
@@ -181,8 +183,11 @@ const loader = new THREE.TextureLoader();
 let scans = null;
 function coverTextures() {
   if (scans) return scans;
-  const scrub = loader.load(new URL('../art/land-scrub.webp', import.meta.url).href);
-  const blades = loader.load(new URL('../landscape/turf-detail.webp', import.meta.url).href);
+  // Uniform-only textures have no standard material slot for the upload gate
+  // to discover. Queue them with the other surface scans as soon as decoded.
+  const queue = texture => waitForSurfaceMaps([texture]);
+  const scrub = loader.load(new URL('../art/land-scrub.webp', import.meta.url).href, queue);
+  const blades = loader.load(new URL('../landscape/turf-detail.webp', import.meta.url).href, queue);
   scrub.colorSpace = THREE.SRGBColorSpace;
   for (const t of [scrub, blades]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; }
   scans = { scrub, blades };
@@ -200,7 +205,7 @@ float fcCoverNoise( vec2 p ) {
 }
 // Grass and scrub over green ground, and the slope, aspect and hillshade term over all ground.
 // p: world x/z in metres; wn: smooth world normal; far: 1 on the far lattice (coarser detail).
-vec3 fcGroundCover( vec3 albedo, vec2 p, vec3 wn, float far ) {
+vec3 fcGroundCover( vec3 albedo, vec2 p, vec3 wn, float far, float bluff ) {
   float hi = max( albedo.r, max( albedo.g, albedo.b ) ), lo = min( albedo.r, min( albedo.g, albedo.b ) );
   float chroma = ( hi - lo ) / max( hi, 0.001 );
   float cover = smoothstep( 0.22, 0.42, chroma ) * smoothstep( 0.0, 0.02, albedo.g - max( albedo.r, albedo.b ) );
@@ -217,19 +222,28 @@ vec3 fcGroundCover( vec3 albedo, vec2 p, vec3 wn, float far ) {
     vec3 mean = vec3( ${SCRUB_MEAN.map((v) => v.toFixed(4)).join(', ')} );
     vec3 scan = min( sA, vec3( 0.36, 0.3, 0.12 ) ) * clamp( sB / mean, vec3( 0.6 ), vec3( 1.5 ) );
     vec3 rel = scan / mean;
-    vec3 field = scan * vec3( 0.62, 1.15, 0.85 );
+    // Preserve the scrub's light and shade without transferring its pale stones to grass.
+    vec3 field = dot( scan, vec3( 0.21, 0.72, 0.07 ) ) * vec3( 0.38, 1.06, 0.21 );
     // Dry patches on sunny, steep and exposed ground; darker scrub on north-facing slopes.
     float patches = fcCoverNoise( p * 0.021 ) * 0.65 + fcCoverNoise( p * 0.083 ) * 0.35;
     float dry = clamp( ( patches - 0.5 ) * 0.9 + 0.32 * max( south, 0.0 ) + 1.6 * slope - 0.05, 0.0, 0.55 );
     float brush = clamp( ( 0.3 * max( -south, 0.0 ) + 1.2 * slope ) * smoothstep( 0.45, 0.7, fcCoverNoise( p * 0.047 + 7.3 ) ), 0.0, 0.6 );
     vec3 lush = albedo * mix( vec3( 1.0 ), mix( vec3( dot( rel, vec3( 0.3, 0.6, 0.1 ) ) ), rel, 0.5 ), 0.6 * ( 1.0 - far * 0.4 ) );
-    vec3 grass = mix( lush, field, 0.4 );
+    vec3 grass = mix( lush * vec3( 0.69, 0.93, 0.92 ), field, 0.4 );
     grass = mix( grass, vec3( 0.26, 0.21, 0.09 ) * ( 0.75 + 0.5 * sA.r / ${SCRUB_MEAN[0].toFixed(4)} ), dry * 0.55 );
     grass = mix( grass, vec3( 0.035, 0.06, 0.025 ), brush );
-    // Blades: the turf scan's fine luminance, fading out with distance.
+    // The packed scan is linear. RG are normals and B is luminance (mean 0.503).
     float pixelM = max( length( dFdx( p ) ), length( dFdy( p ) ) );
-    float blades = texture2D( fcCoverBlades, p * ( 1.0 / 1.15 ) ).g / 0.2205 - 1.0;
+    float blades = texture2D( fcCoverBlades, p * ( 1.0 / 1.15 ) ).b * 1.99 - 1.0;
     grass *= 1.0 + blades * 0.55 * ( 1.0 - smoothstep( 0.02, 0.12, pixelM ) );
+    if ( bluff > 0.0 ) {
+      // Exposed cuts in the coastal scrub. Reuse the two-scale scrub scan for
+      // granular soil, pale stone and hollows, breaking up the old slab grid.
+      float stone = smoothstep( 0.16, 0.39, slope + ( patches - 0.44 ) * 0.35 + ( sA.r - 0.17 ) * 0.44 );
+      float grain = clamp( 0.24 + sA.r * 3.0 + sB.r * 0.95, 0.36, 1.55 );
+      vec3 rock = mix( vec3(0.083,0.063,0.043), vec3(0.32,0.245,0.17), patches ) * grain;
+      grass = mix( grass, rock, stone * bluff );
+    }
     albedo = mix( albedo, grass, cover );
   }
   // Far ground that stays paved: break the flat lattice colour with the scan's large-scale tone.
@@ -256,17 +270,20 @@ export function installNearCover(material) {
     shader.uniforms.fcCoverBlades = { value: blades };
     Object.assign(shader.uniforms, sutroGroundUniforms());
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${COVER_PARS}`)
+      .replace('#include <common>', `#include <common>\n${COVER_PARS}\n${POINT_LOBOS_GLSL}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  float fcBluff = fcPointLobos( vFcWorld.xz );
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3(0.092,0.164,0.034), fcBluff );`)
       .replace('#include <roughnessmap_fragment>', `{
     vec3 fcCoverN = ( vec4( vNormal, 0.0 ) * viewMatrix ).xyz;
     if ( dot( fcCoverN, fcCoverN ) < 1e-6 ) fcCoverN = cross( dFdx( vFcWorld ), dFdy( vFcWorld ) );
     fcCoverN = normalize( fcCoverN );
     if ( fcCoverN.y < 0.0 ) fcCoverN = -fcCoverN;
-    diffuseColor.rgb = fcGroundCover( fcSutroGround( diffuseColor.rgb, vFcWorld.xz, fcCoverN, 0.0 ), vFcWorld.xz, fcCoverN, 0.0 );
+    diffuseColor.rgb = fcGroundCover( fcSutroGround( diffuseColor.rgb, vFcWorld.xz, fcCoverN, 0.0 ), vFcWorld.xz, fcCoverN, 0.0, fcBluff );
   }
 #include <roughnessmap_fragment>`);
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:ground-cover:v1`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:ground-cover:v1|point-lobos:v1`;
   material.needsUpdate = true;
 }
 
@@ -287,7 +304,7 @@ export function installFarCover(material) {
       .replace('#include <common>', `#include <common>\nvarying vec3 vFcFarN;\n${COVER_PARS}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
   float fcFarLand = step( 0.25, dot( vFcFarN, vFcFarN ) );
-  if ( fcFarLand > 0.5 ) diffuseColor.rgb = fcGroundCover( fcSutroGround( diffuseColor.rgb, vFarWorld.xz, normalize( vFcFarN ), 1.0 ), vFarWorld.xz, normalize( vFcFarN ), 1.0 );`)
+  if ( fcFarLand > 0.5 ) diffuseColor.rgb = fcGroundCover( fcSutroGround( diffuseColor.rgb, vFarWorld.xz, normalize( vFcFarN ), 1.0 ), vFarWorld.xz, normalize( vFcFarN ), 1.0, 0.0 );`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   if ( fcFarLand > 0.5 ) normal = normalize( mat3( viewMatrix ) * normalize( vFcFarN ) );`);
   };

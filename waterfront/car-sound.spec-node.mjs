@@ -92,3 +92,11 @@ test('the road noise table loops without a step', () => {
   assert(Math.abs(n[0] - n[n.length - 1]) < 0.2);
   assert(n.every((v) => Math.abs(v) <= 1));
 });
+
+test('the two Bay EVs keep their electric drive sound even when the cab has a petrol engine', () => {
+  for (const id of ['bay-fastback', 'bay-crossover']) {
+    const model = powertrainFor({ record: { model: { id } } }, 'four');
+    assert.equal(model, 'electric');
+    assert.equal(powertrain(model).kind, 'electric');
+  }
+});

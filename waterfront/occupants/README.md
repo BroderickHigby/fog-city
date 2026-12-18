@@ -105,7 +105,7 @@ The hair values are the least over 20 s of the rider's look about.
 
 ## Bodies and cost
 
-- The driver is `models/crowd/Male_Adult_10.glb`. The promenade never draws this character, so no
+- The driver uses `models/crowd/driver.glb`, a higher-resolution version of `Male_Adult_10.glb`. The promenade never draws this character, so no
   walker looks like the driver.
 - Street walkers and seated passengers use the same eleven-character roster and ID lookup. The twelfth character drives the cab.
 - The bodies are compacted with `src/render/crowd-avatar-compact.ts`, as the promenade does. The
@@ -114,8 +114,12 @@ The hair values are the least over 20 s of the rider's look about.
   8,896. A body receives shadows and casts none. It is culled as one sphere.
 - Each body uses about 8 MB of GPU textures (a colour atlas of 544 × 1632 and a normal atlas of
   544 × 1121, with mipmaps). There is the driver and at most one rider.
-- At startup there is one extra download: the driver's 1.82 MB GLB. The rider's GLB is one that the
-  promenade already loads. The seat solve takes 4 to 12 ms for a body in Node (Apple M5 Max).
+- The public release loads the [1.22 MB web driver](../assets/driver-web.glb) at the same URL
+  for driving and walking. It keeps the [source driver's](../../public/models/crowd/driver.glb)
+  rig and texture dimensions ([Microsoft Rocketbox, MIT](../../assets/imports/rocketbox-crowd/LICENSE.md)).
+  To regenerate it with `cwebp` installed, run
+  `node scripts/assets/compress-glb.mjs public/models/crowd/driver.glb waterfront/assets/driver-web.glb` from the repository root.
+- The rider shares a model with the promenade. The seat solve takes 4 to 12 ms for a body in Node (Apple M5 Max).
   Nothing waits for it. With `renderer`, the textures upload at load time, not on the first
   frame that shows the body.
 - `update()` takes less than 0.01 ms for each frame.

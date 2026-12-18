@@ -9,6 +9,7 @@ import { CONSENT_TEXTS, CURRENT_CONSENT } from './consent.mjs';
 import { startBoard } from '../../server/leaderboard/test/helpers.mjs';
 import { COURSES } from '../../server/leaderboard/courses.mjs';
 import { COURSES as RACE_COURSES } from '../race/courses.mjs';
+import { courseRecord } from '../sticky/board.mjs';
 
 function memoryStorage() {
   const m = new Map();
@@ -40,6 +41,43 @@ test('the race watch reports a start at the grid and one finish when the player 
   assert.equal(formatTime(59_999), '1:00.00');
 });
 
+test('the local opening can leave the banner between polls and still finish exactly once', () => {
+  const watch = createRaceWatch();
+  const racing = { phase: 'racing', raceId: 4, course: { id: 'opening' } };
+  const idle = { ...racing, phase: 'idle', how: 'line', field: { crossed: { player: 152.25 } } };
+  const finish = [{ type: 'finish', raceId: 4, courseId: 'opening', ms: 152250 }];
+  assert.deepEqual(watch.update(idle), [], 'no observed race');
+  watch.update(racing);
+  assert.deepEqual(watch.update(idle), finish);
+  assert.deepEqual(watch.update(idle), []);
+  const atBanner = createRaceWatch();
+  atBanner.update(racing);
+  assert.deepEqual(atBanner.update({ ...idle, phase: 'banner' }), finish);
+  assert.deepEqual(atBanner.update(idle), [], 'already recorded at the banner');
+});
+
+test('idle never credits a stale, cancelled, invalid or shared crossing', () => {
+  const racing = { phase: 'racing', raceId: 4, course: { id: 'opening' } };
+  const crossed = { field: { crossed: { player: 152.25 } } };
+  for (const change of [
+    { raceId: 5 }, { course: { id: 'north' } }, { how: null }, { how: 'forfeit' }, { how: 'time' },
+    ...[0, -2, NaN, Infinity, null].map(player => ({ field: { crossed: { player } } })),
+  ]) {
+    const watch = createRaceWatch();
+    watch.update(racing);
+    assert.deepEqual(watch.update({ ...racing, phase: 'idle', how: 'line', ...crossed, ...change }), []);
+  }
+  const watch = createRaceWatch();
+  const shared = { ...racing, course: { id: 'hills' } };
+  watch.update(shared);
+  assert.deepEqual(watch.update({ ...shared, phase: 'idle', how: 'line', ...crossed }), []);
+  watch.update(racing);
+  assert.deepEqual(watch.update({ ...racing, phase: 'banner', how: 'time', ...crossed }), []);
+  // An accepted grid can retain the last race's crossing until the cars are placed.
+  watch.update({ ...racing, phase: 'grid', ...crossed });
+  assert.deepEqual(watch.update({ ...racing, phase: 'idle', how: null, ...crossed }), []);
+});
+
 test('which pages use the board: a hosted page that names it, a local page only with ?board=1', () => {
   const meta = { url: 'https://board.example', email: undefined };
   assert.deepEqual(boardSetup('', meta, 'fogcity.fun'), { on: true, base: 'https://board.example', email: false });
@@ -54,8 +92,20 @@ test('which pages use the board: a hosted page that names it, a local page only 
   assert.equal(boardSetup('?board=1&boardUrl=http://127.0.0.1:9999', meta, '127.0.0.1').base, 'http://127.0.0.1:9999');
 });
 
-test('all game courses are accepted by the board', () => {
+test('all gameplay IDs remain registered on the board', () => {
   assert.deepEqual(Object.keys(COURSES).sort(), RACE_COURSES.map(({ id }) => id).sort());
+});
+
+test('the northbound opening keeps a separate device best while other routes stay shared', () => {
+  const shared = RACE_COURSES.map(({ id }) => courseRecord(id)).filter(r => r.shared);
+  assert.deepEqual(Object.keys(COURSES).filter(id => id !== 'opening').sort(), shared.map(r => r.id).sort());
+  const current = courseRecord('opening');
+  assert.equal(current.shared, false);
+  assert.notEqual(current.id, 'opening');
+  const storage = memoryStorage();
+  recordLocal(storage, 'opening', 65_000);
+  assert.deepEqual(recordLocal(storage, current.id, 92_000), { best: 92_000, improved: true });
+  assert.deepEqual(recordLocal(storage, 'opening', 72_000), { best: 65_000, improved: false });
 });
 
 test('opening the board and starting a race create only one player', async (t) => {

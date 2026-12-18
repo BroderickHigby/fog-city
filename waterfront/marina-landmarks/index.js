@@ -14,6 +14,7 @@
 // One storefront lettering texture. Every site is a few merged meshes (one per material),
 // plus instanced parked cars. See README.md for the options, budget and integration notes.
 import * as T from 'three';
+import { STREET_COLORS } from '../fleet-colors.mjs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
 import { Builder, Kit, createMaterials } from './geometry.js';
 import { buildFortMason } from './fort-mason.js';
@@ -36,6 +37,7 @@ import { SHORE_BUILDERS, createShoreMaterials, setShoreNight } from './shore.js'
 import { PIER_SHEDS, STOREHOUSE_REPLACES, BUILDING_A, GROCERY, GROCERY_LOT, CLUBHOUSE, FIELDHOUSE } from './sites.mjs';
 import { parkCars } from './cars.js';
 import { streetGapFn } from './streets.mjs';
+import { REPLACED_BUILDINGS } from './replaced.mjs';
 
 /** Site centres and radii (metres) for distance culling. */
 export const SITES = Object.freeze({
@@ -62,22 +64,9 @@ export const BUDGET = Object.freeze({
 });
 const LOW = Object.freeze({ ...BUDGET, far: 2600, near: 260, cars: 170 });
 
-/** DataSF building records each landmark replaces in the city render. */
-export const REPLACED_BUILDINGS = Object.freeze([
-  HARBOR_OFFICE_ID,
-  ...PIER_SHEDS.flatMap((p) => p.replaces),
-  ...STOREHOUSE_REPLACES,
-  ...BUILDING_A.replaces,
-  ...UPPER_MASON_IDS,
-  ...AQUATIC_IDS,
-  ...GROCERY.replaces,
-  ...CLUBHOUSE.replaces,
-  ...FIELDHOUSE.replaces,
-  ...Object.keys(SHORE_REPLACES),
-]);
+export { REPLACED_BUILDINGS };
 
 const WINDOW_GLOW = { dusk: 0.42, fog: 0.16, clear: 0 };
-const CAR_COLOURS = ['#d1cdc2', '#31383b', '#415965', '#82483c', '#7d827d', '#b1a499', '#f0e7d8', '#3c4852', '#6b2a2e', '#2b4a6f'];
 const CAR_MODELS = ['sedan', 'compact-hatch', 'utility-suv', 'sedan', 'compact-hatch', 'short-pickup', 'utility-suv', 'cargo-van'];
 
 /** Deterministic 0..1 hash of a string. */
@@ -93,7 +82,7 @@ export function parkedCars(stalls, occupancy) {
   return stalls.flatMap((s, i) => {
     const key = `${s.row}:${i}`;
     if (hash01(key) >= occupancy) return [];
-    return [{ ...s, model: CAR_MODELS[Math.floor(hash01(key + 'm') * CAR_MODELS.length)], colour: CAR_COLOURS[Math.floor(hash01(key + 'c') * CAR_COLOURS.length)], nudge: (hash01(key + 'n') - 0.5) * 0.3 }];
+    return [{ ...s, model: CAR_MODELS[Math.floor(hash01(key + 'm') * CAR_MODELS.length)], colour: STREET_COLORS[Math.floor(hash01(key + 'c') * STREET_COLORS.length)], nudge: (hash01(key + 'n') - 0.5) * 0.3 }];
   });
 }
 
@@ -255,14 +244,8 @@ export function createMarinaLandmarks(scene, options = {}) {
   cars.group.name = 'marina:grocery:cars';
   if (sites.grocery) sites.grocery.main.add(cars.group);
   const parked = options.cars === false || !sites.grocery ? [] : parkedCars(stalls, GROCERY_LOT.occupancy);
-  const loadVehicle = options.loadVehicle ?? (async (id) => (await import('../family-models.js')).vehicleFamily(id));
-  // The far tier (the fleet's <id>.lod2.glb) past the fleet's far edge; none with a custom loader unless given.
-  const loadVehicleFar = options.loadVehicleFar ?? (options.loadVehicle ? null : async (id) => {
-    const tiers = await (await import('../family-models.js')).vehicleFamilyTiers(id);
-    return tiers.far !== tiers.mid ? tiers.far : null;
-  });
   const carsReady = parked.length
-    ? parkCars(cars.group, parked, { load: loadVehicle, loadFar: loadVehicleFar, ground, shadows, disposed: () => disposed }).then((r) => { Object.assign(cars, { count: r.count, meshes: r.meshes, materials: r.materials ?? [], error: r.error, setViewer: r.setViewer ?? null }); if (Number.isFinite(seenX)) cars.setViewer?.(seenX, seenZ); })
+    ? parkCars(cars.group, parked, { load: options.loadVehicle, loadFar: options.loadVehicleFar, ground, shadows, disposed: () => disposed }).then((r) => { Object.assign(cars, { count: r.count, meshes: r.meshes, materials: r.materials ?? [], error: r.error, setViewer: r.setViewer ?? null }); if (Number.isFinite(seenX)) cars.setViewer?.(seenX, seenZ); })
     : Promise.resolve();
 
   const visible = (car) => {

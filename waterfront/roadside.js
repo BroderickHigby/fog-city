@@ -1,3 +1,5 @@
+import {ferryTransform} from './south-waterfront/plan.mjs';
+import {ferryLamps,crossingStones,graniteBollards} from './embarcadero/ferry-lamps.js';
 import {createFallingLamps} from './falling-lamps.js';
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -10,6 +12,7 @@ import { bodyAfter } from '../src/sim/car.ts';
 import { createConcreteMaterial } from './harbor-grade/concrete.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { MARINA_WALK_WIDTH, curbGeometry } from './curbs.mjs';
+import { finishFerryCurb } from './street-fixes/forecourt.mjs';
 import { createNeighborhoodCurbs } from './neighborhood-curbs.mjs';
 
 import { sidewalkFinish } from './city-surfaces/neighborhoods.mjs';
@@ -17,7 +20,8 @@ import { isHowardMedianPaving } from './embarcadero/median-paving.mjs';
 import { createLampModels } from './street-lamp-models.js';
 import { dressParkWalks } from './ggp-ground/kerbs.js';
 
-export function createCurbView(scene, route, routeCurbs, world, roads, markings) {
+export function createCurbView(scene, route, routeCurbs, world, roads, markings, forecourtStrips = []) {
+  const ferry = new Set(forecourtStrips);
   const names=new Map(roads.edges.filter(e=>e.name==='Market St'||e.name==='Van Ness Ave').map(e=>[e.id,e.name]));
   const brick=new T.TextureLoader().load(new URL('./pier39/plaza-pavers.webp',import.meta.url).href);
   brick.wrapS=brick.wrapT=T.RepeatWrapping;brick.colorSpace=T.SRGBColorSpace;brick.anisotropy=8;
@@ -43,6 +47,7 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings)
           slab[vertex*2+1] = face >= 3 ? segment.width : 0;
           part[vertex] = face === 2 || face === 3 ? finish : 3;
         }
+        if (ferry.has(segment)) finishFerryCurb(positions, slab, part, vertex - 6);
       }
     }
     g.setAttribute('slab', new T.BufferAttribute(slab, 2));
@@ -104,7 +109,7 @@ function fixtureEmission(style) {
 }
 
 export function createRoadside(scene, route, world, curbs, roads) {
-  const fixtures = [], lamps = { mast: [], lantern: [] };
+  const fixtures = [], lamps = { mast: [], lantern: [], ferry: [] };
   const bySegment = new Map();
   const obstruction = (x, z, r) => {
     const y = meshGroundHeight(world, x, z);
@@ -120,7 +125,7 @@ export function createRoadside(scene, route, world, curbs, roads) {
     if (roads && street.id === surveyedMarinaBlock) continue;
     const point = route.at(s, street.width / 2 + 1.3);
     if (curbs.contact(point.x, point.z) < .13 || obstruction(point.x, point.z, .5)) continue;
-    addLamp(point,'mast','route-lamp:'+s,meshGroundHeight(world,point.x,point.z)+.38);
+    addLamp(point,Math.hypot(point.x,point.z)<250?'ferry':'mast','route-lamp:'+s,meshGroundHeight(world,point.x,point.z)+.38);
   }
   if (roads) for (const point of marinaLamps(roads,route)) {
     if (obstruction(point.x,point.z,.22) || propsNear(world,point.x,point.z,1).some(p=>Math.hypot(p.x-point.x,p.z-point.z)<p.r+.25)) continue;
@@ -179,6 +184,12 @@ export function createRoadside(scene, route, world, curbs, roads) {
     });
     fallViews[style]=createFallingLamps(points,[pole,head],[pool,emitter]);
     lampBatches[style]={pole,head,emitter,points};
+  }
+  if(lamps.ferry.length){
+    fallViews.ferry=ferryLamps(lamps.ferry,batch,lightWash);
+    const stones=crossingStones(ferryTransform(),(x,z)=>meshGroundHeight(world,x,z));
+    graniteBollards(stones,batch);
+    fixtures.push(...stones);
   }
   // Textured cobra-head and Marina lantern models replace the procedural fixtures once they load.
   const lampModels = createLampModels(scene, CITY_ASSET_ROOT, lampBatches);
@@ -386,6 +397,7 @@ export function createRoadside(scene, route, world, curbs, roads) {
       emitters.mast.opacity = id === 'clear' ? 0 : id==='fog' ? .55 : .94;
       emitters.lantern.opacity = id === 'clear' ? 0 : id==='fog' ? .42 : .86;
       for(const material of Object.values(emitters))material.visible=material.opacity>0;
+      fallViews.ferry?.setWeather(id);
       lampModels.setWeather(id);
     },
   };

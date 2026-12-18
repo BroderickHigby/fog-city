@@ -1,6 +1,6 @@
 import { garageEntry } from './progress/entry.js';
 import { startAnalytics } from './analytics.mjs';
-import { DEFAULT_START, WATERFRONT_STARTS } from './menu-starts/pick.mjs';
+import { DEFAULT_START, WATERFRONT_STARTS, pickStart } from './menu-starts/pick.mjs';
 // The neighborhood selector uses the same mapped starting streets as dispatch.
 export function bindStartMenu({ cityStarts, params, sights }) {
   const area = document.querySelector('#intro-location');
@@ -20,7 +20,7 @@ export function bindStartMenu({ cityStarts, params, sights }) {
   if (sight || params.has('photo') || (view && !Array.from(area.options).some(o => o.value === view))) {
     area.add(new Option(sights[sight]?.name ?? view?.replaceAll('-', ' ') ?? 'Photo location', 'current'));
     area.value = 'current';
-  } else area.value = view ?? DEFAULT_START;
+  } else area.value = view ?? (pickStart(params)?.opening ? 'ferry' : DEFAULT_START);
   const initialArea = area.value;
   // Changing the select with a keyboard or touch never navigates by itself.
   // If the player chooses a different district, carry the requested play mode to its first frame.
@@ -46,6 +46,8 @@ export function bindStartMenu({ cityStarts, params, sights }) {
       document.body.classList.add('city-ready');
       status.hidden = true;
       for (const id of ['drive','tour','fly-start']) document.getElementById(id).disabled = false;
+      // Make the race focusable in the same frame that removes the early button.
+      document.getElementById('sticky-intro-race')?.removeAttribute('disabled');
       startAnalytics();
       const mode = params.get('enter');
       if (['driver', 'tour', 'flight'].includes(mode)) {
@@ -65,7 +67,7 @@ export function fillControlGuide(container, raceTune) {
   const sections = {
     Driving: [
       ['Accelerate','W / ↑'], ['Steer left','A / ←'], ['Steer right','D / →'],
-      ['Brake, then reverse',raceTune ? 'S / ↓' : 'Hold S'], ['Boost',raceTune ? 'Shift' : 'Shift / ↓'],
+      ['Brake, then reverse',raceTune ? 'S / ↓' : 'Hold S / ↓'], ['Boost','Shift'],
       ['Drift','Space + steer'], ['Sound horn','H'], ['Return to route','R'],
     ],
     'Fares & races': [
