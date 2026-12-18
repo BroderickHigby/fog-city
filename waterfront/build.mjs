@@ -39,7 +39,7 @@ const galleries = [
 // The galleries cross-link each other and use a separately installed photo archive.
 const hasPhotoArchive = !release && galleries.every(([, , index]) =>
   existsSync(path.join(source, 'landmark-studies', index)));
-const entries = {grid: path.join(root, 'menu-starts/grid.js'), game: path.join(root, 'index.html'), mac: path.join(root, 'mac/index.html'), storefrontCredits: path.join(root, 'north-beach/credits.html')};
+const entries = {grid: path.join(root, 'menu-starts/grid.js'), game: path.join(root, 'index.html'), mac: path.join(root, 'mac/index.html'), privacy: path.join(root, 'privacy/index.html'), support: path.join(root, 'support/index.html'), storefrontCredits: path.join(root, 'north-beach/credits.html')};
 const links = [];
 if (hasPhotoArchive) {
   for (const [key, directory, , label] of galleries) {
@@ -168,7 +168,23 @@ await build({
   }],
   build: {
     outDir, emptyOutDir: false, reportCompressedSize: false, target: 'es2022',
-    rollupOptions: {input: entries},
+    rolldownOptions: {
+      input: entries,
+      output: release ? {
+        codeSplitting: {
+          groups: [
+            // Claim the menu and its static dependencies first. The game reuses
+            // that module, so Play and the radio keep a single instance.
+            { name: 'grid', priority: 2, test: id => id === entries.grid },
+            // Cache Three separately from city edits. Only group startup code,
+            // leaving dynamic districts, CSS and Vite's shared page helpers alone.
+            { name: 'three', priority: 1, tags: ['$initial'], test: /[/\\]node_modules[/\\]three[/\\]/ },
+            { name: 'driving', tags: ['$initial'], minShareCount: 2,
+              test: id => path.isAbsolute(id) && /\.[cm]?[jt]s$/.test(id) },
+          ],
+        },
+      } : undefined,
+    },
   },
 });
 const home = path.join(outDir, 'index.html');
