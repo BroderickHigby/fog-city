@@ -97,7 +97,7 @@ describe("relay lobby", () => {
     b.client.join(last(a).code); await until(() => last(a).members.length === 2);
     b.client.leave(); await until(() => last(a).members.length === 1);
     expect(b.seat.value).toBeNull();
-    a.client.leave(); await settle(); h.tick();
+    a.client.leave(); await until(() => { h.tick(); return h.relay.rooms.size === 0; }, "the empty room to close");
     expect(h.relay.rooms.size).toBe(0);
   });
 });
@@ -427,8 +427,7 @@ describe("relay match", () => {
     const h = await relay(), [a, b] = await match(h);
     await play(h, [a, b], 20);
     const seat = b.seat.value!;
-    b.client.dispose(); await settle();
-    expect(last(a).members.find((m) => m.id === "p2")?.connected).toBe(false);
+    b.client.dispose(); await until(() => last(a).members.find((m) => m.id === "p2")?.connected === false, "p1 to see p2 disconnected");
     await play(h, [a], 30);
     expect(room(h).state!.players.p2).toBeDefined();
     const again = make(h); again.client.rejoin(seat);
@@ -443,7 +442,7 @@ describe("relay match", () => {
 
   it("gives up a seat whose player does not return within the grace period, recorded as a leave event", async () => {
     const h = await relay({ room: { rejoinGraceMs: 1000 } }), [a, b] = await match(h);
-    b.client.dispose(); await settle();
+    b.client.dispose(); await until(() => last(a).members.find((m) => m.id === "p2")?.connected === false, "the relay to notice the disconnect");
     await play(h, [a], 70);
     expect(room(h).state!.players.p2).toBeUndefined();
     expect(last(a).members.map((m) => m.id)).toEqual(["p1"]);
@@ -494,8 +493,12 @@ describe("relay abuse limits", () => {
     const h = await relay({ limits: { maxConnectionsPerIp: 3 } });
     const kept = [await raw(h.url), await raw(h.url), await raw(h.url)];
     await expect(raw(h.url)).rejects.toThrow("refused 429");
-    kept[0]!.ws.close(); await until(() => !!kept[0]!.closed); await settle();
-    await expect(raw(h.url)).resolves.toBeTruthy();
+    kept[0]!.ws.close(); await until(() => !!kept[0]!.closed);
+    // The relay frees the slot when its own side of the socket closes, which can trail the client's.
+    let again: Awaited<ReturnType<typeof raw>> | null = null;
+    for (let i = 0; i < 200 && !again; i++) again = await raw(h.url).catch(() => settle(10).then(() => null));
+    expect(again?.ws.readyState).toBe(1);
+    await expect(raw(h.url)).rejects.toThrow("refused 429");
   });
 
   it("caps rooms per IP and rooms per relay", async () => {

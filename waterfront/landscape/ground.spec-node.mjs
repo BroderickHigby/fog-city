@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {grassShapes} from '../../src/render/grass.ts';
-import {makeCar} from '../../src/sim/car.ts';
+import {CAR, makeCar} from '../../src/sim/car.ts';
 import {restingSuspension} from '../suspension.mjs';
 import {prepareWorld} from '../world.mjs';
 import {tireFeedback} from '../tire-feedback.mjs';
@@ -55,4 +55,32 @@ test('drag at two right tires on a soft shoulder yaws the cab toward that should
   assert.deepEqual(rollingResistance(car,unloaded,1/60),car);
   const backing=rollingResistance({...car,speed:-5},edge,1/60);
   assert(backing.speed> -5&&backing.yawRate<0);
+});
+
+test('soft ground damps a spin even when the centre of the car is stationary', () => {
+  const lawn = createDrivingSurface({ edges: [] }, { grass: [{ id: 'test', kind: 'lawn',
+    rings: [[9990,9990,10010,9990,10010,10010,9990,10010]] }] });
+  const car = makeCar(10000, 10000, 0, 0);
+  const turf = lawn.sample(car, rest, flat);
+  for (const yawRate of [-2, -.0001, .0001, 2]) {
+    const after = rollingResistance({ ...car, yawRate }, turf, 1 / 60);
+    assert(Math.abs(after.yawRate) < Math.abs(yawRate));
+    assert(after.yawRate * yawRate >= 0);
+    assert(Math.hypot(after.speed, after.lateral) < 1e-10);
+  }
+  const unloaded = lawn.sample(car, { ...rest, normalLoad: [.25, .25, .25, .25] }, flat);
+  assert(unloaded.drag < turf.drag);
+  assert.equal(rollingResistance({ ...car, speed: 8, grounded: false }, turf, 1 / 60).speed, 8);
+});
+
+test('drag on an uneven shoulder dissipates energy through a slide and spin', () => {
+  const road = createDrivingSurface({ edges: [] }, { grass: [{ id: 'test', kind: 'lawn',
+    rings: [[10000,9990,10010,9990,10010,10010,10000,10010]] }] });
+  const car = makeCar(10000, 10000, 0, 0);
+  const edge = road.sample(car, { ...rest, normalLoad: [1.5, .5, .2, 1.8] }, flat);
+  const energy = c => c.speed ** 2 + c.lateral ** 2 + CAR.yawK2 * c.yawRate ** 2;
+  for (const speed of [-12, -.0001, .0001, 12]) {
+    const sliding = { ...car, speed, lateral: speed * .4, yawRate: speed * -.3 };
+    assert(energy(rollingResistance(sliding, edge, 1 / 60)) < energy(sliding));
+  }
 });

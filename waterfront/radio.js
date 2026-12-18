@@ -1,65 +1,51 @@
-import localFiles from './local-radio.js';
-import foolishGame from "./assets/radio/foolish-game.mp3?url";
-import thisBeat from './assets/radio/this-beat.mp3?url';
-import loveIsTheFunk from './assets/radio/love-is-the-funk.mp3?url';
 import { createRadioHost } from './radio-host.mjs';
+import { robotVoiceOn, builtInSpeaker } from './voices/robot.mjs';
 import { createCityGuide } from './bay-fm/city-guide.mjs';
+import { startFirstTrack } from './bay-fm/first-track.mjs';
+import { joinInProgress } from './bay-fm/live.mjs';
 import guideScript from './bay-fm/guide-lines.json';
-import nightLife from './assets/radio/night-life.mp3?url';
-import dayDreams from './assets/radio/day-dreams.mp3?url';
-import eightiesSynthWave from './assets/radio/80s-synth-wave.mp3?url';
-import weUsedToDance from './assets/radio/we-used-to-dance.mp3?url';
-import funkorama from './assets/radio/funkorama.mp3?url';
-import machinesWithFeelings from './assets/radio/machines-with-feelings.mp3?url';
-import firesUptown from './assets/radio/fires-uptown.mp3?url';
-import lostInTheJungle from './assets/radio/lost-in-the-jungle.mp3?url';
-import mutantClub from './assets/radio/mutant-club.mp3?url';
-import origami from './assets/radio/origami.mp3?url';
-import fiftyOver from './assets/radio/50-over-the-speed-limit.mp3?url';
-import dearMrSuperComputer from './assets/radio/dear-mr-super-computer.mp3?url';
 
-import afterglow from './assets/radio/marina-afterglow.mp3?url';
-import strut from './assets/radio/scott-street-strut.mp3?url';
-import frequency from './assets/radio/fort-point-frequency.mp3?url';
+import tonight from './assets/radio/suno/all-i-want-is-tonight.mp3?url';
+import dreamKiller from './assets/radio/suno/dream-killer.mp3?url';
+import dancingAllNight from './assets/radio/suno/dancing-all-night.mp3?url';
+import realFriends from './assets/radio/suno/real-friends.mp3?url';
+import feelTheBoom from './assets/radio/suno/feel-the-boom.mp3?url';
+import loveIsTheFunk from './assets/radio/love-is-the-funk.mp3?url';
+import justNotTheSame from './assets/radio/suno/just-not-the-same.mp3?url';
+import meVsSuno from './assets/radio/suno/me-vs-suno.mp3?url';
+import lostInTheMusic from './assets/radio/suno/lost-in-the-music.mp3?url';
+import ficus from './assets/radio/suno/ficus.mp3?url';
+import comeOnNow from './assets/radio/suno/come-on-now.mp3?url';
+import foolishGame from './assets/radio/foolish-game.mp3?url';
+import showMe from './assets/radio/suno/show-me.mp3?url';
+import bornALongTimeAgo from './assets/radio/suno/born-a-long-time-ago.mp3?url';
+import thinkinOfU from './assets/radio/suno/thinkin-of-u.mp3?url';
+import neverBeTheSame from './assets/radio/suno/never-be-the-same.mp3?url';
 
-const local = name => localFiles['./assets/radio/fog-city-music/' + name];
+// Keep the release playlist explicit. Only the current song is assigned to the player.
 const broadcasts = [
-  ["Feel The Boom · ATNY", local('feel-the-boom.mp3')],
-  ["This Beat · Alex feat. Donnie Ozone", thisBeat],
-  ["Marina Afterglow", afterglow],
-  ["Dancing All Night · ATNY", local('dancing-all-night.mp3')],
-  ["Night Life", nightLife],
-  ["Me vs Suno · BEXMAXX", local('me-vs-suno.mp3')],
-  ["We Used to Dance", weUsedToDance],
-  ["Foolish Game · Attic Ella feat. snowflake", foolishGame],
-  ["Scott Street Strut", strut],
-  ["Love is the Funk · reiswerk feat. Duco", loveIsTheFunk],
-  ["Day Dreams", dayDreams],
-  ["Come On Now · ATNY", local('come-on-now.mp3')],
-  ["80's Synth Wave", eightiesSynthWave],
-  ["Ficus · Claho", local('ficus.mp3')],
-  ["Mutant Club", mutantClub],
-  ["SHOW ME · ATNY", local('show-me.mp3')],
-  ["Fort Point Frequency", frequency],
-  ["Real Friends · ATNY", local('real-friends.mp3')],
-  ["Fires Uptown", firesUptown],
-  ["Lost in the Music · ATNY", local('lost-in-the-music.mp3')],
-  ["Machines With Feelings", machinesWithFeelings],
-  ["Thinkin of U · ATNY", local('thinkin-of-u.mp3')],
-  ["Funkorama", funkorama],
-  ["Dream Killer · ATNY", local('dream-killer.mp3')],
-  ["50 Over The Speed Limit", fiftyOver],
-  ["Just Not The Same · ATNY", local('just-not-the-same.mp3')],
-  ["Lost In The Jungle", lostInTheJungle],
-  ["Born a Long Time Ago · AI Daily Song", local('born-a-long-time-ago.mp3')],
-  ["Origami", origami],
-  ["Never Be the Same · ATNY", local('never-be-the-same.mp3')],
-  ["Dear Mr Super Computer", dearMrSuperComputer],
-].filter(([, url]) => url);
+  ['All I Want Is Tonight · Broderick Higby', tonight],
+  ['Dream Killer · ATNY', dreamKiller],
+  ['Dancing All Night · ATNY', dancingAllNight],
+  ['Real Friends · ATNY', realFriends],
+  ['Feel The Boom · ATNY', feelTheBoom],
+  ['Love is the Funk · reiswerk feat. Duco', loveIsTheFunk],
+  ['Just Not The Same · ATNY', justNotTheSame],
+  ['Me vs Suno · BEXMAXX', meVsSuno],
+  ['Lost in the Music · ATNY', lostInTheMusic],
+  ['Ficus · Claho', ficus],
+  ['Come On Now · ATNY', comeOnNow],
+  ['Foolish Game · Attic Ella feat. snowflake', foolishGame],
+  ['SHOW ME · ATNY', showMe],
+  ['Born a Long Time Ago · AI Daily Song', bornALongTimeAgo],
+  ['Thinkin of U · ATNY', thinkinOfU],
+  ['Never Be the Same · ATNY', neverBeTheSame],
+];
 
 // Recorded lines, one folder per host: assets/radio/guide/<host>/<line id>.mp3. The folder may be
-// empty (scripts/audio/generate-bayfm-guide.mjs fills it): a line with no file is read by the
-// browser's own voice (below), or runs as a caption when the browser has none.
+// empty (scripts/audio/generate-bayfm-guide.mjs fills it): a line with no file runs as a caption
+// only. The browser's own voice (below) reads it only with ?robotVoice=1 (owner, 2026-11-30: the
+// built-in voice is "too robotic").
 const guideClips = import.meta.glob('./assets/radio/guide/*/*.mp3', { eager: true, query: '?url', import: 'default' });
 const clipUrl = (host, id) => guideClips[`./assets/radio/guide/${host}/${id}.mp3`] ?? null;
 export const BAY_FM_HOSTS = Object.freeze(Object.entries(guideScript.hosts).map(([id, host]) => ({ id, label: host.label })));
@@ -72,7 +58,7 @@ export function savedBayFmHost() {
   return hostIds[0];
 }
 
-// Stand-in voices until a host has recordings: a woman for host A (Australian first, like the
+// Test-only stand-in voices (?robotVoice=1) for a line with no recording: a woman for host A (Australian first, like the
 // recorded host), a man for host B. Only voices that run on the device are used, so no line text
 // leaves the machine. Novelty voices are not in the lists.
 const builtInNames = {
@@ -131,30 +117,32 @@ const remember = (key, value) => {
 };
 
 // The music continues underneath the city guide: one fact about the place the cab drives through.
-// Bay FM music is off until the player turns it on (menu or B). The host's city facts are on
+// The opening race starts Bay FM on the player's first gesture unless they opted out. Off, the station plays on: turning it back on
+// joins the song in progress (bay-fm/live.mjs). The host's city facts are on
 // while the player drives, with or without the music, and never on foot (owner, 2026-11-28).
 // Both choices are remembered: bayFmOn (music) and bayFmVoice (host voice). bayFmHost names the
 // chosen host. `budget` (voice-budget.mjs) spaces every spoken line in the game.
-export function createCabRadio(context, bus, onChange, onLine = () => {}, isMuted = () => false, budget = undefined) {
+export function createCabRadio(context, bus, onChange, onLine = () => {}, isMuted = () => false, budget = undefined,
+  { musicByDefault = false, startMuted = false } = {}) {
   const player = new Audio();
   const gain = context.createGain();
   gain.gain.value = .55;
   context.createMediaElementSource(player).connect(gain);
   gain.connect(bus);
   player.preload = 'none';
-  let index = 0, enabled = remembered('bayFmOn', false), hostOn = remembered('bayFmVoice', true), blocked = false;
-  try {
-    const saved=Number(globalThis.localStorage.getItem('bayFmNextSong'));
-    if(Number.isInteger(saved) && saved>=0 && saved<broadcasts.length)index=saved;
-  } catch { /* Storage is optional. */ }
-  // Chrome loads its voice list on the first request.
-  try { globalThis.speechSynthesis?.getVoices(); } catch { /* The built-in voice is optional. */ }
+  // A muted link overrides the saved station for this launch only.
+  let enabled = !startMuted && remembered('bayFmOn', musicByDefault);
+  let index = 0, hostOn = remembered('bayFmVoice', true), blocked = false;
+  // Every new game starts with the opener. Next and ended still advance the live session.
+  // The built-in voice only for testing (?robotVoice=1); Chrome loads its voice list on the first request.
+  const robot = robotVoiceOn();
+  if (robot) try { globalThis.speechSynthesis?.getVoices(); } catch { /* The built-in voice is optional. */ }
   let generalCursor = 0;
   try { generalCursor = Number(globalThis.localStorage.getItem('bayFmGuideCursor')) || 0; } catch { /* Storage is optional. */ }
   const guide = createCityGuide({ places: guideScript.places, general: guideScript.general, generalCursor });
   const host = createRadioHost(context, bus, gain, player, guide,
     () => hostOn && !blocked && !isMuted() && !document.hidden && !budget?.onFoot,
-    { clipUrl, speak: speakBuiltIn, host: savedBayFmHost(), budget, musicOn: () => enabled && !blocked, onLine: line => {
+    { clipUrl, speak: builtInSpeaker(speakBuiltIn), host: savedBayFmHost(), budget, musicOn: () => enabled && !blocked, onLine: line => {
       // Continue the general rotation across page reloads and short rides.
       try { globalThis.localStorage.setItem('bayFmGuideCursor', String(guide.status().generalCursor)); } catch { /* optional */ }
       onLine(line);
@@ -165,11 +153,36 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
     host.setHost(id);
     report();
   }
-  const status = () => ({ enabled, hostOn, blocked, title:broadcasts[index][0], trackCount:broadcasts.length, playing:!player.paused, elapsed:player.currentTime, ...host.status() });
+  let cancelStream = null, playing = false;
+  const status = () => ({ enabled, hostOn, blocked, title:broadcasts[index][0], trackCount:broadcasts.length, playing:playing && !player.paused, elapsed:player.currentTime, ...host.status() });
   const report = () => onChange(status());
+  // Cancelling a queued start must silence the preview without changing the
+  // saved station preference or restarting the song when the car takes over.
+  let held = false;
+  function hold(value) {
+    if (held === value) return;
+    held = value;
+    if (held) player.pause();
+    else play();
+  }
   function play() {
-    if (!enabled || document.hidden) return;
-    if (!player.src) player.src = broadcasts[index][1];
+    if (held || !enabled || document.hidden) return;
+    if (!player.src) {
+      const url = broadcasts[index][1];
+      if (musicByDefault && !isMuted()) {
+        cancelStream = startFirstTrack(player, url, position => {
+          cancelStream = null;
+          playing = false;
+          player.src = url;
+          if (position > 0) {
+            try { player.currentTime = position; } catch { /* Non-seekable stream. */ }
+          }
+          report();
+          play();
+        }, !document.body.classList.contains('city-ready'));
+      }
+      if (!cancelStream) player.src = url;
+    }
     const src = player.src;
     player.play().then(() => { blocked = false; report(); }).catch(error => {
       if (error.name !== 'AbortError' && src === player.src && enabled) {
@@ -180,17 +193,32 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
   }
   function next() {
     host.cancel();
+    cancelStream?.();
+    cancelStream = null;
+    playing = false;
     index = (index + 1) % broadcasts.length;
     player.src = broadcasts[index][1];
     blocked = false;
     report();
     play();
   }
+  // When the music went off (performance.now()), so turning it back on joins the song where it would be now.
+  let offAt = null;
   function toggle() {
     if (!blocked) enabled = !enabled;
     blocked = false;
     remember('bayFmOn', enabled);
-    if (enabled) play(); else { host.cancel(); player.pause(); }
+    if (enabled) {
+      if (offAt !== null && player.src) {
+        const join = joinInProgress(player.currentTime, player.duration, (performance.now() - offAt) / 1000,
+          cancelStream ? player.buffered : null);
+        offAt = null;
+        if (join.next) { report(); next(); return; }
+        try { player.currentTime = join.at; } catch { /* A stream that cannot seek picks up where it was. */ }
+      }
+      offAt = null;
+      play();
+    } else { host.cancel(); player.pause(); offAt = performance.now(); }
     report();
   }
   function toggleHost() {
@@ -199,8 +227,14 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
     if (!hostOn) host.cancel(true);
     report();
   }
+  for (const event of ['waiting','pause']) player.addEventListener(event, () => {
+    playing = false;
+    report();
+  });
   player.addEventListener('playing',()=>{
-    try { globalThis.localStorage.setItem('bayFmNextSong',String((index+1)%broadcasts.length)); } catch { /* Storage is optional. */ }
+    playing = true;
+    blocked = false;
+    report();
   });
   player.addEventListener('ended', next);
   document.addEventListener('visibilitychange', () => {
@@ -208,5 +242,5 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
   });
   report();
   play();
-  return { next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel };
+  return { hold, next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel };
 }

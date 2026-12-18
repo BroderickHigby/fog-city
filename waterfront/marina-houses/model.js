@@ -3,6 +3,7 @@ import { ELEVATIONS } from './elevations.mjs';
 import { finish } from './finishes.js';
 import { addPhotoFrontage, getPhotoFrontage } from '../photo-frontages/index.js';
 import { SURFACES, axis } from './surfaces.js';
+import { BOULEVARD } from './boulevard-options.mjs';
 
 // A face describes a wall in local metres. Depth is positive towards the street.
 function face(lot, a, b) {
@@ -50,6 +51,18 @@ function picket(builder, f, x, y0, y1, d, half, col) {
   builder.quadFacing(f.point(x,y0,d+half),f.point(x+half,y0,d-half),f.point(x+half,y1,d-half),f.point(x,y1,d+half),col,[n[0]+ux,0,n[2]+uz]);
 }
 
+// Pass 3 (boulevard-options.mjs, BOULEVARD.fine). A finish with `fine` (finishes.js) turns the new detail on,
+// so the Prado and Mallorca rows, which bring their own finishes, are unchanged. fineOf() gives the builders
+// of the fine tier (drawn inside BOULEVARD.fineRange only) or null.
+const fineOf = (kit, c) => (c.fine && kit.fine) || null;
+const gridOf = (w, t, panes) => (w - 2 * t) / Math.max(1, panes) <= 1.25;
+const noise = (a, b, c = 0) => { const s = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453; return s - Math.floor(s); };
+// A thin bar between two points of a wall, in wall coordinates (along, height).
+function bar(builder, f, x0, y0, x1, y1, half, col, d) {
+  const l = Math.hypot(x1 - x0, y1 - y0) || 1, nx = -(y1 - y0) / l * half, ny = (x1 - x0) / l * half;
+  builder.quadFacing(f.point(x0 - nx, y0 - ny, d), f.point(x1 - nx, y1 - ny, d), f.point(x1 + nx, y1 + ny, d), f.point(x0 + nx, y0 + ny, d), col, f.normal);
+}
+
 // Openings sit behind the wall plane. The street wall of a kit house gains a plaster skin SKIN metres thick
 // in front of the survey shell. cutSkin() reserves an opening in it; closeSkin() then builds the skin around
 // every reserved opening with jamb, head and sill faces. A window, garage or door whose opening was reserved
@@ -92,6 +105,14 @@ function closeSkin(shell,f,c) {
     side(a,y0,a,y1,along);side(b,y0,b,y1,against);side(a,y1,b,y1,[0,-1,0]);
     if(y0>.01&&!sill)side(a,y0,b,y0,[0,1,0]);
   }
+  // Belt course at the first floor line (pass 3), stopped at every opening that crosses it.
+  if(c.fine&&s.belt){
+    let x0=0;
+    for(const o of [...holes.filter(o=>o[2]<s.belt+.05&&o[3]>s.belt-.13).sort((p,q)=>p[0]-q[0]),[w,w]]){
+      if(o[0]-x0>.3)ledge(shell.matte,f,x0,o[0],s.belt-.11,s.belt+.02,0,.055,c.trim,c.trim,(x0>0?1:0)|(o[0]<w?2:0));
+      x0=Math.max(x0,o[1]);
+    }
+  }
   // The ends of the skin. Its top is under the eave, the roof or the parapet and is not drawn.
   side(0,0,0,top,against,c.wall);side(w,0,w,top,along,c.wall);
   // Plinth, stopped at every opening that reaches it.
@@ -114,6 +135,16 @@ function window(kit, f, x, y, w, h, c, panes=2, base=.055, blinds=false) {
   panel(kit.glass,f,a+t,b-t,y+t,y+h-t,c.glass,base+.024);
   if(blinds) panel(kit.matte,f,a+t,b-t,y+h*.82,y+h-t,c.trim,base+.038);
   else panel(kit.glass,f,a+t,b-t,y+h*.74,y+h-t,c.skyGlass,base+.033);
+  // Curtains behind the glass (pass 3). They are drawn with the glass, so a lit room still glows at night.
+  const q=c.fine?f.point(x,y):null, pick=q?noise(q[0],q[2],y):1;
+  if(c.fine&&!blinds&&w>.5){
+    const ga=a+t,gb=b-t,gw=gb-ga;
+    if(pick<.34){
+      const dw=Math.min(.36,gw*.21);
+      panel(kit.glass,f,ga,ga+dw,y+t,y+h-t,c.drape,base+.037);panel(kit.glass,f,gb-dw,gb,y+t,y+h-t,c.drape,base+.037);
+    }else if(pick<.56)panel(kit.glass,f,ga,gb,y+h*.58,y+h-t,c.drape,base+.037);
+    else if(pick<.72)panel(kit.glass,f,ga,gb,y+t,y+h*.74,c.sheer,base+.03);
+  }
   kit.glass.recordRoom?.(firstGlassTriangle, f.point(x, y+h/2));
   for(let j=1;j<panes;j++){
     const k=a+w*j/panes;
@@ -121,6 +152,30 @@ function window(kit, f, x, y, w, h, c, panes=2, base=.055, blinds=false) {
   }
   if (h>1.3 && panes>1) panel(kit.matte,f,a+t,b-t,y+h*.74-.025,y+h*.74+.025,c.sash,base+.047);
   ledge(kit.matte,f,a-.08,b+.08,y-.1,cut?y:y-.016,sillBack,sillFront,c.trim);
+  if(!c.fine)return;
+  // Painted casing round a recessed window: two jambs and a head on the wall face.
+  if(cut){
+    const cw=Math.min(.12,w*.1);
+    panel(kit.matte,f,a-cw,a,y,y+h,c.trim,.018);panel(kit.matte,f,b,b+cw,y,y+h,c.trim,.018);
+    panel(kit.matte,f,a-cw-.035,b+cw+.035,y+h,y+h+cw*1.2,c.trim,.024);
+  }
+  // Muntins (fine tier): divided lites over the whole sash, or in the top sash only.
+  const fk=fineOf(kit,c);
+  // A picture window keeps its big panes: only sashes with panes of 1.25 m or less are divided, and a fifth
+  // of those stay plain.
+  if(fk&&w>.6&&h>.8&&gridOf(w,t,panes)&&noise(q[2],q[0],y+3)>.2){
+    const d=base+.05,half=.014,ga=a+t,gw=w-2*t,gy=y+t,gh=h-2*t,full=pick>.62||h<1.25;
+    const cols=Math.max(panes*2,Math.round(gw/.44)),rows=Math.max(2,Math.round(gh/.47)),from=full?gy:y+h*.74;
+    for(let i=1;i<cols;i++){
+      if(panes>1&&(i*panes)%cols===0)continue;   // a mullion stands there already
+      panel(fk.matte,f,ga+gw*i/cols-half,ga+gw*i/cols+half,from,gy+gh,c.sash,d);
+    }
+    for(let j=1;j<rows;j++){
+      const yy=gy+gh*j/rows;
+      if(yy<from+.08||Math.abs(yy-(y+h*.74))<.07)continue;
+      panel(fk.matte,f,ga,ga+gw,yy-half,yy+half,c.sash,d);
+    }
+  }
 }
 
 // Semicircular window or doorway with a raised curved reveal, flat spring line and masonry sill.
@@ -150,6 +205,18 @@ function arch(kit, f, x, y, w, h, c, inside, d=.055) {
   panel(kit.matte,f,x-.033,x+.033,y+.035,spring+rad*.65,c.sash,d+.04);
   panel(kit.matte,f,a,b,spring-.035,spring+.035,c.sash,d+.04);
   ledge(kit.matte,f,a-.08,b+.08,y-.1,cut?y:y-.025,d,sillFront,c.trim);
+  const fk=fineOf(kit,c);
+  if(fk&&inside!==c.shadow&&w>.7){
+    // Fan lights in the head, an inner ring, and lites below the spring line.
+    for(const angle of [Math.PI*.25,Math.PI*.75])bar(fk.matte,f,x+Math.cos(angle)*rad*.34,spring+Math.sin(angle)*rad*.34,x+Math.cos(angle)*rad*.97,spring+Math.sin(angle)*rad*.97,.014,c.sash,d+.045);
+    for(let j=0;j<6;j++){
+      const t0=Math.PI*j/6,t1=Math.PI*(j+1)/6;
+      bar(fk.matte,f,x+Math.cos(t0)*rad*.34,spring+Math.sin(t0)*rad*.34,x+Math.cos(t1)*rad*.34,spring+Math.sin(t1)*rad*.34,.014,c.sash,d+.045);
+    }
+    const rows=Math.max(1,Math.round((spring-y)/.5));
+    for(let j=1;j<rows;j++)panel(fk.matte,f,a+.03,b-.03,y+(spring-y)*j/rows-.014,y+(spring-y)*j/rows+.014,c.sash,d+.045);
+    for(const k of [.25,.75])panel(fk.matte,f,a+w*k-.014,a+w*k+.014,y+.035,spring,c.sash,d+.045);
+  }
   return cut;
 }
 
@@ -162,6 +229,21 @@ function rails(kit,f,a,b,y,d,c) {
     picket(kit.metal,f,x,y+.02,y+.78,d,.03,c.rail);
   }
   for (const x of [a,b]) ledge(kit.metal,f,x-.038,x+.038,y+.77,y+.82,.08,d,c.rail);
+  const fk=fineOf(kit,c);
+  if(fk){
+    // Wrought-iron work between the pickets: a second rail, a row of rings under it and a belly scroll.
+    ledge(fk.metal,f,a,b,y+.62,y+.645,d-.02,d+.02,c.rail,false,0);
+    ledge(fk.metal,f,a,b,y+.13,y+.155,d-.02,d+.02,c.rail,false,0);
+    for(let i=0;i<count;i++){
+      const x0=a+i*(b-a)/count,x1=a+(i+1)*(b-a)/count,m=(x0+x1)/2,r=Math.min(.055,(x1-x0)*.3);
+      for(let k=0;k<4;k++){
+        const t0=Math.PI/2*k+Math.PI/4,t1=t0+Math.PI/2;
+        bar(fk.metal,f,m+Math.cos(t0)*r,y+.705+Math.sin(t0)*r,m+Math.cos(t1)*r,y+.705+Math.sin(t1)*r,.009,c.rail,d+.012);
+      }
+      if(i%2===0){bar(fk.metal,f,x0+.03,y+.17,m,y+.39,.009,c.rail,d+.012);bar(fk.metal,f,m,y+.39,x1-.03,y+.6,.009,c.rail,d+.012);}
+      else{bar(fk.metal,f,x0+.03,y+.6,m,y+.39,.009,c.rail,d+.012);bar(fk.metal,f,m,y+.39,x1-.03,y+.17,.009,c.rail,d+.012);}
+    }
+  }
 }
 
 function garage(kit,f,lot,c) {
@@ -179,6 +261,15 @@ function garage(kit,f,lot,c) {
     ledge(kit.matte,f,a-.13,b+.13,h,h+.15,-.04,.075,c.trim);
   }else ledge(kit.matte,f,a-.13,b+.13,0,h+.15,-.04,.075,c.trim);
   panel(kit.matte,f,a,b,.015,h,c.shadow,.083-r);
+  if(f.skin)f.skin.ground=[[a-.13,b+.13]];   // ground-level wall a hedge must leave free (see hedge())
+  const drop=BOULEVARD.aprons[lot.address];
+  if(drop){
+    // Concrete apron: the sidewalk falls `drop` below the sill, so a ramp runs from the door 2 m out to it.
+    const ramp=rgb('#a9a69c'),x0=a-.13,x1=b+.13,d0=.093-r,d1=2;
+    kit.matte.quadFacing(f.point(x0,0,d0),f.point(x0,-drop,d1),f.point(x1,-drop,d1),f.point(x1,0,d0),ramp,[0,1,0]);
+    kit.matte.triFacing(f.point(x0,0,d0),f.point(x0,-drop,d0),f.point(x0,-drop,d1),ramp,f.point(-1,0).map((v,i)=>v-f.point(0,0)[i]));
+    kit.matte.triFacing(f.point(x1,0,d0),f.point(x1,-drop,d1),f.point(x1,-drop,d0),ramp,f.point(1,0).map((v,i)=>v-f.point(0,0)[i]));
+  }
   const kind=lot.seed%3, door=kit.b['garage'+kind];
   if (door) {
     // Textured door: U fits a whole number of panels (boards), V = 0 threshold, V = 1 head.
@@ -212,6 +303,8 @@ function garage(kit,f,lot,c) {
       for(let j=0;j<steps;j++) ledge(kit.matte,f,sideAt-.07,sideAt+.07,j*.16,(j+1)*.16+.3,.08,.08+(steps-j)*.27,c.plinth);
     }
   }
+  const stair=doorW*.68+(steps>=3?.14:0);
+  f.skin?.ground?.push([doorX-stair,doorX+stair]);
   let back=0;
   if(['arched','gabled','turret','loggia'].includes(lot.style)){
     if(arch(kit,f,doorX,lift+.09,doorW+.28,h+.24,c,c.shadow))back=SKIN+.025;
@@ -228,7 +321,20 @@ function garage(kit,f,lot,c) {
   panel(kit.matte,f,doorX-doorW/2,doorX+doorW/2,lift+.12,lift+h-.06,c.door,.117-back);
   panel(kit.glass,f,doorX-doorW*.33,doorX+doorW*.33,lift+h*.59,lift+h-.23,c.glass,.127-back);
   panel(kit.metal,f,doorX+doorW*.28,doorX+doorW*.32,lift+.88,lift+1.10,c.trim,.145-back);
-
+  const fk=fineOf(kit,c);
+  if(fk){
+    // Door panels, a wall lantern and the number plate.
+    const dark=c.door.map(v=>v*.72);
+    for(const [y0,y1] of [[lift+.22,lift+h*.5],[lift+h*.62,lift+h-.16]])
+      for(const k of [-1,1])panel(fk.matte,f,doorX+k*doorW*.25-doorW*.17,doorX+k*doorW*.25+doorW*.17,y0,Math.min(y1,lift+h*.56),dark,.121-back);
+    const side=doorX<w/2?1:-1,lx=doorX+side*(doorW*.68+.36),ly=lift+1.72;
+    if(lx>.3&&lx<w-.3&&!f.skin?.holes.some(o=>lx>o[0]-.15&&lx<o[1]+.15&&ly<o[3]+.1&&ly+.34>o[2]-.1)){
+      ledge(fk.metal,f,lx-.035,lx+.035,ly+.3,ly+.34,0,.17,c.rail);
+      ledge(fk.metal,f,lx-.085,lx+.085,ly,ly+.045,.06,.25,c.rail);ledge(fk.metal,f,lx-.1,lx+.1,ly+.25,ly+.3,.045,.265,c.rail);
+      ledge(fk.glass,f,lx-.07,lx+.07,ly+.045,ly+.25,.075,.235,rgb('#f2deae'),false);
+      panel(fk.matte,f,lx-.13,lx+.13,ly-.32,ly-.2,rgb('#26241f'),.012);
+    }
+  }
 }
 
 function bay(kit,lot,f,c,center,width,depth,bottom,top,cedar=false,minCenterPanes=1) {
@@ -258,6 +364,46 @@ function bay(kit,lot,f,c,center,width,depth,bottom,top,cedar=false,minCenterPane
   kit.matte.prism(ring,lot.base+top,lot.base+top+.12,cedar?c.wood:c.trim,{top:c.roof});
 }
 
+// The eave of a clay tile roof (fine tier): the round butt of every cover tile, proud of the eave line, and
+// the rafter tails under the overhang. (a, b) along the wall; the eave is at height `edge`, `d` metres out;
+// the roof climbs `rise` over `run` metres back.
+function eaveTiles(fk,f,c,a,b,edge,d,rise,run) {
+  const pitch=.29,n=Math.max(2,Math.round((b-a)/pitch)),step=(b-a)/n,len=Math.hypot(rise,run),sy=rise/len,sd=-run/len;
+  const lit=c.tile.map(v=>Math.min(1,v*1.12)),dark=c.tile.map(v=>v*.5);
+  for(let i=0;i<n;i++){
+    const x0=a+step*(i+.2),x1=a+step*(i+.8),xm=(x0+x1)/2,y0=edge+.012,y1=edge+.075,y2=edge+.105,out=d+.05;
+    // Butt of the cover tile: a low arch in three faces, then its back running up the slope.
+    fk.matte.quadFacing(f.point(x0,y0,out),f.point(x1,y0,out),f.point(x1,y1,out),f.point(x0,y1,out),dark,f.normal);
+    fk.matte.triFacing(f.point(x0,y1,out),f.point(x1,y1,out),f.point(xm,y2,out),dark,f.normal);
+    const up=.62;
+    fk.matte.quadFacing(f.point(x0,y1,out),f.point(xm,y2,out),f.point(xm,y2+sy*up,out+sd*up),f.point(x0,y1+sy*up,out+sd*up),lit,[0,1,0]);
+    fk.matte.quadFacing(f.point(xm,y2,out),f.point(x1,y1,out),f.point(x1,y1+sy*up,out+sd*up),f.point(xm,y2+sy*up,out+sd*up),c.tile,[0,1,0]);
+  }
+  if(d<.3)return;
+  for(let x=a+.35;x<b-.2;x+=.61)ledge(fk.matte,f,x-.045,x+.045,edge-.15,edge-.012,0,d-.03,c.soffit,false);
+}
+
+// A stucco chimney with a cap and a clay pot, behind the street roof (shell tier: it shows on the skyline).
+function chimney(shell,lot,f,c,eave,top) {
+  const w=f.length,x=noise(lot.seed,5)>.5?w*.15:w*.85,cw=Math.min(.86,w*.12),back=-2.3-noise(lot.seed,6)*1.1;
+  const deep=Math.max(...lot.shell.map(([px,pz])=>-((px-lot.x)*lot.nx+(pz-lot.z)*lot.nz)));
+  if(deep<-back+1.4||w<5)return;
+  const rise=top+.85+noise(lot.seed,7)*.5;
+  solid(shell.matte,f,x-cw/2,x+cw/2,eave-.15,rise,back-.6,back,c.wall,c.roof);
+  solid(shell.matte,f,x-cw/2-.07,x+cw/2+.07,rise,rise+.12,back-.67,back+.07,c.trim);
+  solid(shell.matte,f,x-.15,x+.15,rise+.12,rise+.46,back-.45,back-.15,c.tile,c.shadow);
+}
+
+// A canvas awning over a window (detail tier): the sloped cloth, a valance and two cheeks.
+function awning(kit,f,c,a,b,y) {
+  const out=.78,drop=.5,top=[f.point(a,y+.22,.03),f.point(b,y+.22,.03)],low=[f.point(a,y+.22-drop,out),f.point(b,y+.22-drop,out)];
+  const p0=f.point(0,0),p1=f.point(1,0),along=[p1[0]-p0[0],0,p1[2]-p0[2]],against=along.map(v=>-v),pale=c.awning.map(v=>Math.min(1,v*1.25+.03));
+  kit.matte.quadFacing(top[0],top[1],low[1],low[0],c.awning,[f.normal[0],1,f.normal[2]]);
+  kit.matte.quadFacing(low[0],low[1],f.point(b,y+.22-drop-.17,out),f.point(a,y+.22-drop-.17,out),pale,f.normal);
+  kit.matte.triFacing(top[0],low[0],f.point(a,y+.22-drop,.03),c.awning,against);
+  kit.matte.triFacing(top[1],low[1],f.point(b,y+.22-drop,.03),c.awning,along);
+}
+
 function pitched(kit,lot,f,c,edge,height,wide,offset,frontGable=false, slate=false) {
   const a=offset,b=offset+wide,d=.23,back=-Math.min(4.1,wide*.53);
   const tile=slate?c.slate:c.tile;
@@ -282,6 +428,76 @@ function pitched(kit,lot,f,c,edge,height,wide,offset,frontGable=false, slate=fal
       const normal=l===a?[-lot.ux,0,-lot.uz]:[lot.ux,0,lot.uz];
       kit.matte.triFacing(f.point(l,edge,d),f.point(l,edge+height,back),f.point(l,edge,back),c.wall,normal);
     }
+    const fk=!slate&&fineOf(kit,c);
+    if(fk&&wide>1.2)eaveTiles(fk,f,c,a,b,edge,d,height,d-back);
+  }
+}
+
+// Clay tile pent on a flat parapet (boulevard-options.mjs): one tile slope, a dark soffit under its
+// overhang and two trim ends. The top edge tucks under the parapet cap at `y + rise`.
+function coping(kit,lot,f,c,y,a,b,out=BOULEVARD.coping.out,rise=BOULEVARD.coping.rise) {
+  const roof=kit.b.roofTile??kit.matte, size=SURFACES.roofTile.sizeM, back=.15;
+  const lo0=f.point(a,y,out),lo1=f.point(b,y,out),hi0=f.point(a,y+rise,back),hi1=f.point(b,y+rise,back);
+  if(roof!==kit.matte)roof.frame={o:lo0,u:axis(lo0,lo1,size),v:axis(lo0,hi0,size),uv0:[0,SURFACES.roofTile.vEave??0]};
+  roof.quadFacing(lo0,lo1,hi1,hi0,c.tile,[0,1,0]);
+  kit.matte.quadFacing(lo0,lo1,f.point(b,y,back),f.point(a,y,back),c.wood,[0,-1,0]);
+  for(const [l,n] of [[a,[-lot.ux,0,-lot.uz]],[b,[lot.ux,0,lot.uz]]])
+    kit.matte.triFacing(f.point(l,y,out),f.point(l,y+rise,back),f.point(l,y,back),c.trim,n);
+  const fk=fineOf(kit,c);
+  if(fk)eaveTiles(fk,f,c,a,b,y,out,rise,out-back);
+}
+
+// A clipped hedge in front of the widest free span of the ground-floor wall (boulevard-options.mjs): free of
+// every opening that reaches the ground and of the garage casing, apron and door steps. Its foot goes .5 m
+// below the lot base, so it stands on the sidewalk where the sidewalk falls below the base.
+function hedge(kit,f) {
+  const s=f.skin;if(!s)return;
+  const used=[...s.holes.filter(o=>o[2]<.85).map(o=>[o[0],o[1]]),...(s.ground??[])].sort((p,q)=>p[0]-q[0]);
+  let best=null,x=0;
+  for(const [a,b] of [...used,[f.length,f.length]]){
+    if(a-x>=BOULEVARD.hedgeSpan&&(!best||a-x>best[1]-best[0]))best=[x,a];
+    x=Math.max(x,b);
+  }
+  // Front, top and two ends (8 triangles): the face toward the wall is never seen from the street.
+  // With BOULEVARD.planting the leafy hedge of ../marina-boulevard stands here instead (see garden()).
+  if(best&&!BOULEVARD.planting)ledge(kit.matte,f,best[0]+.2,best[1]-.2,-.5,.85,.25,.85,rgb('#3f5536'));
+}
+
+// The front garden of a lot (pass 3): every free span of the ground-floor wall, for ../marina-boulevard to
+// plant. A planting bed with a concrete edge stands in each span of a metre or more (detail tier).
+function garden(kit,lot,f,c) {
+  const s=f.skin;if(!s)return;
+  const used=[...s.holes.filter(o=>o[2]<.85).map(o=>[o[0]-.15,o[1]+.15]),...(s.ground??[])].sort((p,q)=>p[0]-q[0]);
+  const spans=[],nooks=[];let x=.12;
+  for(const [a,b] of [...used,[f.length-.12,f.length]]){
+    if(a-x>=1)spans.push([x,a]);
+    else if(a-x>=.5)nooks.push([x,a]);
+    x=Math.max(x,b);
+  }
+  const soil=rgb('#4b4034'),edge=rgb('#a9a498'),depth=BOULEVARD.gardenDepth;
+  for(const [a,b] of spans)ledge(kit.matte,f,a+.05,b-.05,-.5,.1,.05,depth,edge,soil);
+  // A narrow strip between two openings holds a terracotta pot (the plant comes from ../marina-boulevard).
+  for(const [a,b] of nooks){
+    const p=f.point((a+b)/2,0,.42);
+    kit.matte.cylinder(p[0],p[1]-.02,p[2],.2,.4,c.pot,7);
+    kit.matte.cylinder(p[0],p[1]+.36,p[2],.235,.06,c.pot.map(v=>v*.85),7,false);
+  }
+  lot.garden={spans,nooks,depth,width:f.length,point:(along,y,d)=>f.point(along,y,d)};
+}
+
+// The back slope of a shed tile roof (pitched, not a front gable): from the ridge down to the flat roof
+// behind it, so the roof reads as a ridge from the air. Skipped where the lot is too shallow for it.
+function hipBack(kit,lot,f,c,edge,height,wide,offset,slate=false) {
+  const a=offset,b=offset+wide,d=.23,back=-Math.min(4.1,wide*.53),foot=2*back-d;
+  const deep=Math.max(...lot.shell.map(([x,z])=>-((x-lot.x)*lot.nx+(z-lot.z)*lot.nz)));
+  if(deep<-foot+.6)return;
+  const key=slate?'roofSlate':'roofTile',roof=kit.b[key]??kit.matte,size=SURFACES[key].sizeM,tile=slate?c.slate:c.tile;
+  const o=f.point(b,edge,foot);
+  if(roof!==kit.matte)roof.frame={o,u:axis(o,f.point(a,edge,foot),size),v:axis(o,f.point(b,edge+height,back),size),uv0:[0,SURFACES[key].vEave??0]};
+  roof.quadFacing(f.point(a,edge+height,back),f.point(b,edge+height,back),f.point(b,edge,foot),f.point(a,edge,foot),tile,[0,1,0]);
+  for(const l of [a,b]){
+    const normal=l===a?[-lot.ux,0,-lot.uz]:[lot.ux,0,lot.uz];
+    kit.matte.triFacing(f.point(l,edge,back),f.point(l,edge+height,back),f.point(l,edge,foot),c.wall,normal);
   }
 }
 
@@ -440,6 +656,9 @@ export function buildHouse(shell, kit, lot, neighbours=[]) {
   shell.trimColour=kit.trimColour=c.trim;   // routeTrim (surfaces.js) sends these triangles to the trim surface
   let f=face(lot,[-w/2,0],[w/2,0]);
   const style=lot.style;
+  // Footing below the shell: closes the see-through slot where the sidewalk falls below the lot's base
+  // (685 Marina Blvd garage, survey repair 2026-11-30). Hidden wherever the ground is at or above the base.
+  shell.matte.prism(lot.shell,lot.base-1.2,lot.base+.005,c.plinth,{top:false});
   const photo = getPhotoFrontage(lot.id);
   if (photo) {
     const eave = h * photo.shellHeight;
@@ -450,17 +669,21 @@ export function buildHouse(shell, kit, lot, neighbours=[]) {
   }
   const tiled=lot.address===155||['gabled','loggia','arched','turret','tudor','dormer','corner-towers'].includes(style)
     || (style==='classical'&&lot.seed%2===1) || lot.address===611;
-  const roofRise=style==='tudor'?Math.min(h*.31,3.05):lot.address===155?Math.min(h*.24,2.22):tiled?Math.min(h*.17,1.15):.24;
+  const roofRise=style==='tudor'?Math.min(h*.31,3.05):lot.address===155?Math.min(h*.24,2.22):tiled?Math.min(h*.2,1.75):.24;
   const marina600=[601,611,619].includes(lot.address);
   const eave=marina600 ? h-({601:1.45,611:2.34,619:1.58}[lot.address]) : h-roofRise, bottom=Math.min(3.05,h*.43), upper=(eave-bottom-.14)/lot.floors;
   shell.matte.prism(lot.shell,lot.base,lot.base+eave,c.wall,{top:c.roof});
   // From here the street face is the outside of the plaster skin (see cutSkin). closeSkin() builds the skin
   // and the plinth once every opening is known.
   f=face(lot,[-w/2,SKIN],[w/2,SKIN]);f.skin={holes:[],top:eave};
+  if(c.fine&&!marina600&&!['moderne','ribbon','tudor'].includes(style))f.skin.belt=bottom-.12;
   if(!marina600&&tiled){
     pitched(shell,lot,f,c,eave,roofRise,w+.16,-.08,style==='tudor',style==='tudor'||style==='classical');
+    if(BOULEVARD.hipBack&&style!=='tudor')hipBack(shell,lot,f,c,eave,roofRise,w+.16,-.08,style==='classical');
   }else if(!marina600){
     solid(shell.matte,f,0,w,eave-.12,h,-.6,.15,c.trim,c.roof);
+    if(BOULEVARD.tileCoping&&BOULEVARD.copingStyles.includes(style)&&!BOULEVARD.copingSkip.includes(lot.address))
+      coping(shell,lot,f,c,h-BOULEVARD.coping.drop,-.06,w+.06);
   }
 
   exposedReturns(kit,lot,c,neighbours,bottom,eave);
@@ -479,7 +702,11 @@ export function buildHouse(shell, kit, lot, neighbours=[]) {
     const a=w*.26,b=a+Math.min(.72,w*.1);
     ledge(kit.matte,f,a,b,0,eave+.35,.28,.51,c.stone);
     for(let y=.25;y<eave;y+=.28)panel(kit.matte,f,a,b,y,y+.018,c.wood,.518);
+    f.skin.ground?.push([a,b]);
   }
+  if(BOULEVARD.hedges)hedge(kit,f);
+  if(c.fine&&BOULEVARD.planting)garden(kit,lot,f,c);
+  if(c.fine&&noise(lot.seed,4)<BOULEVARD.chimneys&&!['moderne','ribbon','terrace','corner-towers'].includes(style))chimney(shell,lot,f,c,eave,h);
   const depth=Math.min(1.2,lot.projection+.10), side=lot.seed%2;
   if(['canted','twin','timber'].includes(style)){
     const twin=style==='twin'&&w>6.9;
@@ -577,6 +804,13 @@ export function buildHouse(shell, kit, lot, neighbours=[]) {
         }else{
           const panes=layout==='picture'?3:layout==='ribbon'?3:layout==='tall-casements'?2:style==='moderne'?2:style==='picture'?Math.max(1,Math.round(windowW/1.65)):classic?2:1;
           window(kit,f,pos,y+.33,windowW,windowH,c,panes,.055,(lot.seed+i+j)%7===0);
+          if(c.fine&&j===Math.floor(n/2)){
+            const lot01=noise(lot.seed,9+i);
+            // One canvas awning on the street-room window of some houses; a Juliet balcony at the top floor of others.
+            if(i===0&&lot.floors>1&&noise(lot.seed,8)<BOULEVARD.awnings&&style!=='moderne')awning(kit,f,c,pos-windowW/2-.12,pos+windowW/2+.12,y+.33+windowH);
+            else if(isTop&&lot01<BOULEVARD.juliets&&!classic&&style!=='moderne'&&style!=='arched'&&windowW>1.1&&windowW<3.6)
+              rails(kit,f,pos-windowW/2-.1,pos+windowW/2+.1,y+.33+.02,.3,c);
+          }
           if(style==='tudor' || (style==='gabled'&&j===0&&lot.seed%2===0)){
             for(const edge of [-1,1]){
               const x=pos+edge*(windowW*.5+.16);

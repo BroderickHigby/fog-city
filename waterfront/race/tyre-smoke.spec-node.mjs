@@ -5,6 +5,8 @@
 // fronts only in a hard slide; spray on a wet road.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Scene } from 'three';
+import { createSmokeView } from './tyre-smoke-view.js';
 import { TYRE_SMOKE, WHEELS, createSmoke, emitTyres, stepSmoke, look, smokeDensity } from './tyre-smoke.mjs';
 
 const DT = 1 / 30;
@@ -32,9 +34,9 @@ test('two thin streams start just behind the rear tyres, and nothing starts ahea
     assert.ok(along < -WHEELS.rear + .1, 'behind the rear axle: ' + along.toFixed(2));
     assert.ok(Math.abs(Math.abs(side) - WHEELS.track) < .5, 'at a rear tyre: ' + side.toFixed(2));
     assert.equal(p.kind, 'smoke');
-    // (thin at birth: well under half a metre, and low on the road)
+    // (small at birth: under 0.85 m (smoke-2: 0.55 to 0.8, so the two rear streams join in about 0.3 s), and low on the road)
     const birth = look({ ...p, age: 0 });
-    assert.ok(birth.size < .5 && birth.mid < .25, 'size ' + birth.size.toFixed(2));
+    assert.ok(birth.size < .85 && birth.mid < .35, 'size ' + birth.size.toFixed(2));
   }
 });
 
@@ -84,4 +86,47 @@ test('on a wet road it is mostly spray: lower, thinner and shorter than the smok
   // (straight on at speed, no drift: spray only, off the rear tyres)
   const plain = drift({ seconds: 1, wet: 1, lateral: 0, speed: 22, smoking: false }).made;
   assert.ok(plain.length > 0 && plain.every(({ p }) => p.kind === 'spray'));
+});
+
+test('unpooled asphalt and airborne wheels throw no race spray; drifting still produces tyre smoke', () => {
+  const pose = { x: 0, y: 2, z: 0, heading: 0, speed: 20, lateral: 0, grounded: true };
+  const effects = (car, puddleAt, smoking = false) => {
+    const sim = createSmoke(11);
+    for (let i = 0; i < 30; i++) emitTyres(sim, 'player', car, { wet: 0.6, puddleAt, dt: DT, smoking });
+    return sim.list;
+  };
+  assert.equal(effects(pose, () => 0).length, 0);
+  assert.equal(effects({ ...pose, grounded: false, lateral: 8 }, () => 1, true).length, 0);
+  const spray = effects(pose, x => x > 0 ? 1 : 0);
+  assert(spray.length > 0 && spray.every(p => p.kind === 'spray' && p.x > 0));
+  const smoke = effects({ ...pose, lateral: 8 }, () => 0, true);
+  assert(smoke.length > 0 && smoke.every(p => p.kind === 'smoke'));
+});
+
+test('the clear-day grid needs no lamp plan, even with smoke, and dusk prepares it once', () => {
+  let lit = 0, reads = 0;
+  const roads = {
+    nodes: [{ id:'a', y:0 }, { id:'b', y:0 }],
+    get edges() {
+      reads++;
+      return [{id:'street', kind:'arterial', widthM:10, a:'a', b:'b', points:[[0,0],[0,-60]]}];
+    },
+  };
+  const view = createSmokeView(new Scene(), null, { roads, night: () => lit });
+  const { sim, car } = drift();
+  view.update(sim, car);
+  assert.equal(reads, 0);
+  assert.equal(view.info().lamps, 0);
+  assert.equal(view.info().lampShare, 0);
+  lit = 1;
+  view.update(sim, car);
+  const first = reads;
+  assert.ok(first > 0 && view.info().lamps > 0);
+  assert.ok(view.own.geometry.attributes.fcGlow.array.some(v => v > 0));
+  lit = 0;
+  view.update(sim, car);
+  assert.equal(view.info().lampShare, 0);
+  lit = 1;
+  view.update(sim, car);
+  assert.equal(reads, first);
 });

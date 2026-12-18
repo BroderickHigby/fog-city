@@ -4,6 +4,9 @@ import { bootWorld, frames, type FogWindow } from "./fixtures.ts";
 test.use({ viewport: { width: 1100, height: 740 } });
 
 test("normal SF play uses the animated human avatar, and cameras never change game state", async ({ page }) => {
+  // Boots the whole SF start at full pixel ratio under SwiftShader. On CI this took 2.7 to 3.1
+  // minutes when it passed, against the default 3-minute limit, so it timed out one run in three.
+  test.setTimeout(420_000);
   const problems = await bootWorld(page, "sf", "&radius=300&pr=1");
   await page.keyboard.press("KeyF");
   await page.waitForFunction(() => {

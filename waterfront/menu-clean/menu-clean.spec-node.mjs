@@ -1,0 +1,110 @@
+// LC_ALL=C node --test waterfront/menu-clean/menu-clean.spec-node.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { arrangeMenu, stepIndex, padEdges } from './model.mjs';
+import { createNameKeeper, renameLocalRows, NAME_KEY } from './name.mjs';
+import { BOARD_KEY } from '../sticky/board.mjs';
+import { STORE_KEY } from '../sticky/store.mjs';
+
+const memory = (init = {}) => { const m = new Map(Object.entries(init)); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), map: m }; };
+const TODAY = ['daily-card', 'intro-location', 'cab-style', 'intro-weather', 'intro-weather-quality', 'sticky-intro-race', 'drive', 'tour',
+  'fly-start', 'qa-ride-start', 'intro-garage', 'next-sight', 'sight-street-view', 'album-intro', 'help'];
+
+test('the race is the one big choice; free driving sits under it', () => {
+  const p = arrangeMenu(TODAY);
+  assert.equal(p.primary, 'sticky-intro-race');
+  assert.equal(p.alt, 'drive');
+});
+test('the front keeps only start, car, quality, garage and album', () => {
+  const p = arrangeMenu(TODAY);
+  assert.deepEqual(p.fields, ['intro-location', 'cab-style', 'intro-weather-quality']);
+  assert.deepEqual(p.shortcuts, ['intro-garage', 'album-intro']);
+});
+test('everything else goes to More, nothing is lost', () => {
+  const p = arrangeMenu(TODAY);
+  assert.deepEqual(p.more, ['daily-card', 'tour', 'fly-start', 'intro-weather', 'qa-ride-start', 'help']);
+  const all = [p.primary, p.alt, ...p.fields, ...p.shortcuts, ...p.context, ...p.more];
+  assert.deepEqual([...all].sort(), [...TODAY].sort());
+});
+test('an unknown item from a later build goes to More, after the known ones', () => {
+  const p = arrangeMenu([...TODAY, 'other-x', 'board-panel']);
+  assert.deepEqual(p.more.slice(-3), ['board-panel', 'help', 'other-x']);
+});
+test('with no opening race (a URL with a place), Take the wheel is the big choice', () => {
+  const p = arrangeMenu(TODAY.filter((k) => k !== 'sticky-intro-race'));
+  assert.equal(p.primary, 'drive');
+  assert.equal(p.alt, null);
+});
+test('an empty menu has no primary', () => assert.equal(arrangeMenu([]).primary, null));
+test('focus steps wrap at the ends', () => {
+  assert.equal(stepIndex(4, -1, 1), 0); assert.equal(stepIndex(4, -1, -1), 3);
+  assert.equal(stepIndex(4, 3, 1), 0); assert.equal(stepIndex(4, 0, -1), 3); assert.equal(stepIndex(0, 0, 1), -1);
+});
+test('gamepad presses count once per press (d-pad and stick)', () => {
+  const held = {}, pad = (b = {}, axes = [0, 0]) => ({ buttons: Array.from({ length: 16 }, (_, i) => ({ pressed: !!b[i] })), axes });
+  assert.equal(padEdges(pad({ 13: 1 }), held).down, true);
+  assert.equal(padEdges(pad({ 13: 1 }), held).down, false);
+  assert.equal(padEdges(pad({}), held).down, false);
+  assert.equal(padEdges(pad({}, [0, -0.9]), held).up, true);
+  assert.equal(padEdges(pad({ 0: 1 }), held).a, true);
+});
+
+test('name: the automatic name shows until the player keeps one', () => {
+  const storage = memory({ [STORE_KEY]: JSON.stringify({ name: 'Foggy Otter 42' }) });
+  const k = createNameKeeper({ storage });
+  assert.equal(k.get(), 'Foggy Otter 42');
+  assert.equal(k.shouldAsk(), true);
+});
+test('name: one tap keeps it and the card does not ask again', async () => {
+  const storage = memory({ [STORE_KEY]: JSON.stringify({ name: 'Foggy Otter 42' }) });
+  const k = createNameKeeper({ storage });
+  const r = await k.keep();
+  assert.equal(r.ok, true); assert.equal(r.name, 'Foggy Otter 42');
+  assert.equal(k.shouldAsk(), false);
+  assert.equal(createNameKeeper({ storage }).shouldAsk(), false); // (kept after a reload)
+});
+test('name: a typed name is saved, cleaned, and this player\'s board rows take it', async () => {
+  const storage = memory({ [STORE_KEY]: JSON.stringify({ name: 'Foggy Otter 42' }),
+    [BOARD_KEY]: JSON.stringify({ opening: [{ name: 'Foggy Otter 42', seconds: 90, you: true }, { name: 'Foggy Otter 42', seconds: 80, you: false }] }) });
+  const k = createNameKeeper({ storage });
+  const seen = [];
+  k.on((n) => seen.push(n));
+  const r = await k.set('  Brody   H ');
+  assert.equal(r.name, 'Brody H');
+  assert.equal(k.get(), 'Brody H');
+  assert.deepEqual(seen, ['Brody H']);
+  const rows = JSON.parse(storage.getItem(BOARD_KEY)).opening;
+  assert.deepEqual(rows.map((x) => x.name), ['Brody H', 'Foggy Otter 42']);
+  assert.equal(JSON.parse(storage.getItem(NAME_KEY)).asked, true);
+});
+test('name: a bad name is refused with a note and nothing changes', async () => {
+  const k = createNameKeeper({ storage: memory() });
+  const r = await k.set('<b>');
+  assert.equal(r.ok, false); assert.match(r.note, /3 to 20/);
+  assert.equal(k.shouldAsk(), true);
+});
+test('name: with the leaderboard on, the shared board is renamed', async () => {
+  const calls = [];
+  const client = { name: 'FogRunner-0878', off: false, async rename(n) { calls.push(n); this.name = n; return { ok: true, data: { name: n } }; } };
+  const k = createNameKeeper({ storage: memory(), profile: { name: () => client.name, client } });
+  assert.equal(k.get(), 'FogRunner-0878');
+  const r = await k.set('Sea Lion Sam');
+  assert.deepEqual(calls, ['Sea Lion Sam']);
+  assert.equal(r.note, 'Saved on the leaderboard.');
+});
+test('name: the board offline keeps the name on this device', async () => {
+  const client = { name: 'FogRunner-1', off: false, async rename() { return { ok: false, offline: true }; } };
+  const k = createNameKeeper({ storage: memory(), profile: { name: () => client.name, client } });
+  const r = await k.set('Pelican Pat');
+  assert.equal(r.ok, true); assert.equal(k.get(), 'Pelican Pat'); assert.match(r.note, /offline/);
+});
+test('name: no storage (private mode) still works for the page', async () => {
+  const k = createNameKeeper({ storage: null });
+  assert.equal(k.get(), null);
+  assert.equal((await k.set('Gull Gail')).ok, true);
+  assert.equal(k.get(), 'Gull Gail'); assert.equal(k.shouldAsk(), false);
+});
+test('renameLocalRows touches only this player\'s rows', () => {
+  const storage = memory({ [BOARD_KEY]: JSON.stringify({ a: [{ name: 'X Y', you: true }], b: [{ name: 'X Y', you: false }] }) });
+  assert.equal(renameLocalRows(storage, 'X Y', 'Z Q'), 1);
+});

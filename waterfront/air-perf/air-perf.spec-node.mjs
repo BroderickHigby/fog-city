@@ -1,0 +1,305 @@
+// air-perf: the GPU class and the frame-rate watch.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { nextStep, median, shadowEveryFor, fastWindow, shouldRaise } from './governor.js';
+import { gpuClassLevel, qualityLevel } from '../load-time/quality.js';
+
+test('GPU class: an Air-class Apple chip gets Medium, Pro/Max/Ultra High, integrated and software Low', () => {
+  assert.equal(gpuClassLevel('ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)'), 'medium');
+  assert.equal(gpuClassLevel('Apple M1'), 'medium');
+  assert.equal(gpuClassLevel('Apple M3 Pro'), 'high');
+  assert.equal(gpuClassLevel('ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)'), 'high');
+  assert.equal(gpuClassLevel('Apple M2 Ultra'), 'high');
+  assert.equal(gpuClassLevel('Apple GPU', 8), 'medium');
+  assert.equal(gpuClassLevel('Apple GPU', 12), 'high');
+  assert.equal(gpuClassLevel('ANGLE (Intel, Intel(R) Iris(R) Plus Graphics, OpenGL 4.1)'), 'low');
+  assert.equal(gpuClassLevel('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device))'), 'low');
+  assert.equal(gpuClassLevel('NVIDIA GeForce RTX 4070'), 'high');
+  assert.equal(gpuClassLevel(''), 'high');
+  assert.equal(qualityLevel('', 'Apple M2'), 'medium');
+  assert.equal(qualityLevel('?quality=high', 'Apple M2'), 'high', 'the flag wins');
+});
+
+test('frame-rate watch: three slow windows step the pixel ratio first, then the look, then stop', () => {
+  assert.equal(nextStep({ step: 0, slowWindows: 2, pixelRatio: 1.5 }), null);
+  assert.equal(nextStep({ step: 0, slowWindows: 3, pixelRatio: 1.5 }), 'pixel-ratio');
+  assert.equal(nextStep({ step: 0, slowWindows: 3, pixelRatio: 1 }), 'look');
+  assert.equal(nextStep({ step: 1, slowWindows: 3, pixelRatio: 1 }), 'look');
+  assert.equal(nextStep({ step: 2, slowWindows: 5, pixelRatio: 1 }), null);
+  assert.equal(median([30, 10, 20]), 20);
+});
+
+test('texture gate: bitmap options follow the texture; only large images wait', async () => {
+  const { bitmapOptions, gated, frameBudgetMs } = await import('./texture-gate.js');
+  assert.equal(frameBudgetMs(0), 5);
+  assert.equal(frameBudgetMs(1000), 13, 'a long queue gets at most 13 ms a frame');
+  assert.equal(frameBudgetMs(10, 250), 60, 'a 250 ms frame may spend 60 ms');
+  assert.equal(frameBudgetMs(0, 100), 30);
+  assert.deepEqual(bitmapOptions({ flipY: true, premultiplyAlpha: false }), { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  assert.deepEqual(bitmapOptions({ flipY: false, premultiplyAlpha: true }, false), { imageOrientation: 'from-image', premultiplyAlpha: 'premultiply', colorSpaceConversion: 'default' });
+  assert.equal(gated(null), false);
+  assert.equal(gated({ isDataTexture: true, image: {} }), false);
+  assert.equal(gated({ image: { width: 2048, height: 2048 } }), false, 'neither an <img> nor an ImageBitmap');
+});
+
+test('shadow proxy: only the primitives of a split glTF mesh, only plain depth shadows', async () => {
+  const { isPrimitiveName, plainShadow, shadowSideOf } = await import('./shadow-proxy.js');
+  assert.equal(isPrimitiveName({ name: 'building' }, { name: 'building_12' }), true);
+  assert.equal(isPrimitiveName({ name: 'building' }, { name: 'building_left' }), false);
+  assert.equal(isPrimitiveName({ name: 'body' }, { name: 'door_FL_1' }), false);
+  assert.equal(isPrimitiveName({ name: '' }, { name: '_1' }), false);
+  assert.equal(plainShadow({ visible: true, alphaTest: 0 }), true);
+  assert.equal(plainShadow({ visible: true, alphaTest: 0.5 }), false);
+  assert.equal(plainShadow({ visible: true, alphaTest: 0, alphaMap: {} }), false);
+  assert.equal(plainShadow({ visible: false, alphaTest: 0 }), false);
+  assert.equal(shadowSideOf({ side: 0, shadowSide: null }), 1, 'front faces draw their back side in the depth pass');
+  assert.equal(shadowSideOf({ side: 2, shadowSide: null }), 2);
+});
+
+test('start queue: near parts are built at once, far ones later, nearest first, one per pump', async () => {
+  const { createStartQueue, deferStartAllowed } = await import('./start-queue.js');
+  const built = [];
+  const q = createStartQueue({ at: { x: 0, z: 0 } });
+  let near = null, far = null;
+  q.later('near', [100, 0], () => (built.push('near'), 1), (r) => { near = r; });
+  q.later('far', [-4000, 0], () => (built.push('far'), 2), (r) => { far = r; }, () => built.push('far:late'));
+  q.later('farther', [-6000, 0], () => (built.push('farther'), 3));
+  assert.deepEqual(built, ['near']);
+  assert.equal(near, 1);
+  assert.equal(far, null);
+  q.pump({ x: 0, z: 0 }); // (still starting: nothing)
+  q.started();
+  q.pump({ x: 0, z: 0 }, false); // (driving and both far from the camera: nothing)
+  for (let i = 0; i < 6; i++) q.pump({ x: 0, z: 0 }, false);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(built, ['near']);
+  // (a queued part runs in its own task: wait for it, then one more turn so a second part would show)
+  const builtTo = async (n) => { for (let i = 0; i < 2000 && built.length < n; i++) await new Promise((r) => setTimeout(r, 1)); await new Promise((r) => setImmediate(r)); };
+  for (let i = 0; i < 3; i++) q.pump({ x: -5900, z: 0 }); // (menu: the one nearest the camera first)
+  await builtTo(2);
+  assert.deepEqual(built, ['near', 'farther']);
+  for (let i = 0; i < 3; i++) q.pump({ x: -5900, z: 0 });
+  await builtTo(4);
+  assert.deepEqual(built, ['near', 'farther', 'far', 'far:late']);
+  assert.equal(far, 2);
+  assert.equal(q.pending(), 0);
+  assert.equal(deferStartAllowed(new URLSearchParams('view=ferry')), true);
+  assert.equal(deferStartAllowed(new URLSearchParams('trailer=drift-ferry')), false);
+  assert.equal(deferStartAllowed(new URLSearchParams('sight=ferry&perf=1')), false);
+  assert.equal(deferStartAllowed(new URLSearchParams('sight=ferry&deferStart=1')), true);
+  assert.equal(deferStartAllowed(new URLSearchParams('deferStart=0')), false);
+});
+
+test('start queue (load-time T2): a part near the start loads its code at once, a queued part after the first frame', async () => {
+  const { createStartQueue } = await import('./start-queue.js');
+  const loaded = [], built = [];
+  const q = createStartQueue({ at: { x: 0, z: 0 } });
+  const mod = (name) => () => { loaded.push(name); return Promise.resolve({ make: () => (built.push(name), name) }); };
+  await q.code({ near: [[100, 0], mod('near')], far: [[-4000, 0], mod('far')] });
+  assert.deepEqual(loaded, ['near'], 'only the near part loads its code before the start');
+  let near = null, far = null;
+  q.later('near', [100, 0], (m) => m.make(), (r) => { near = r; });
+  q.later('far', [-4000, 0], (m) => m.make(), (r) => { far = r; });
+  assert.equal(near, 'near');
+  assert.equal(far, null);
+  q.started();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(loaded, ['near'], 'nothing more before the first frame');
+  q.pump({ x: 0, z: 0 }, false); // (the first frame is drawn; the camera is far from the part)
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(loaded, ['near', 'far'], 'the queued part fetches its code after the first frame');
+  for (let i = 0; i < 2000 && !far; i++) { q.pump({ x: 0, z: 0 }); await new Promise((r) => setTimeout(r, 1)); }
+  assert.equal(far, 'far');
+  assert.deepEqual(built, ['near', 'far']);
+  assert.equal(q.pending(), 0);
+  // (off: every part is built at once, as before, once its code is here)
+  const off = createStartQueue({ at: { x: 0, z: 0 }, enabled: false });
+  const got = [];
+  await off.code({ far: [[-4000, 0], () => Promise.resolve({ make: () => 'far' })] });
+  off.later('far', [-4000, 0], (m) => m.make(), (r) => got.push(r));
+  assert.deepEqual(got, ['far']);
+});
+
+test('start queue (load-time T2): a part whose code is late or fails to load does not hold up the other parts', async (t) => {
+  const { createStartQueue } = await import('./start-queue.js');
+  const warned = [];
+  t.mock.method(console, 'warn', (...args) => { warned.push(String(args[0])); });
+  const q = createStartQueue({ at: { x: 0, z: 0 } });
+  let arrive;
+  const slowCode = new Promise((ok) => { arrive = ok; });
+  const sites = { slow: [-3000, 0], broken: [-3500, 0], fine: [-6000, 0] };
+  await q.code({
+    slow: [sites.slow, () => slowCode], // (a file that hangs)
+    broken: [sites.broken, () => Promise.reject(new Error('no such file'))],
+    fine: [sites.fine, () => Promise.resolve({ make: () => 'fine' })],
+  });
+  const built = [];
+  for (const name of ['slow', 'broken', 'fine']) q.later(name, sites[name], (m) => m.make(name), (r) => built.push(r));
+  q.later('plain', [-7000, 0], () => 'plain', (r) => built.push(r)); // (a part whose code is in the start's script)
+  q.started();
+  // (the camera stands at the slow part: it is the nearest, and the others do not wait for it)
+  const pumpTo = async (n) => {
+    for (let i = 0; i < 2000 && built.length < n; i++) { q.pump({ x: -3000, z: 0 }); await new Promise((r) => setTimeout(r, 1)); }
+    await new Promise((r) => setTimeout(r, 10));
+  };
+  // (on a drive: the slow part is the only one near the camera, and no far part is built in its place)
+  for (let i = 0; i < 12; i++) { q.pump({ x: -3000, z: 0 }, false); await new Promise((r) => setTimeout(r, 1)); }
+  assert.deepEqual(built, [], 'a drive builds no far part while the near one waits for its code');
+  assert.equal(q.info().failed, 1, 'the part whose code did not load is dropped');
+  await pumpTo(2);
+  assert.deepEqual(built, ['fine', 'plain'], 'the parts whose code is here are built, nearest first');
+  assert.equal(q.info().failed, 1, 'the part whose code did not load is dropped');
+  assert.ok(warned.some((line) => line.includes('broken')), 'and named in the console');
+  assert.equal(q.pending(), 1, 'the slow part waits for its code');
+  arrive({ make: (name) => name });
+  await pumpTo(3);
+  assert.deepEqual(built, ['fine', 'plain', 'slow']);
+  assert.equal(q.pending(), 0);
+  assert.equal(q.info().failed, 1);
+});
+
+test('texture gate: only maps of 2048 px or more are halved', async () => {
+  const { halvedSize } = await import('./texture-gate.js');
+  assert.deepEqual(halvedSize(2048, 2048), [1024, 1024]);
+  assert.deepEqual(halvedSize(2048, 512), [1024, 256]);
+  assert.equal(halvedSize(1024, 1024), null);
+  assert.equal(halvedSize(1416, 1336), null);
+});
+
+test('Take the wheel can skip the scenery wait only on a loaded street without a forced hold', async () => {
+  const { canDriveFromGrid } = await import('./ready.js');
+  const city = { startupSurfaceReady: (x, z) => x === 12 && z === -5 };
+  const canDrive = (query, x = 12) => canDriveFromGrid(new URLSearchParams(query), city, { x, z: -5 });
+  assert.equal(canDrive(''), true);
+  assert.equal(canDrive('', 10), false);
+  for (const query of ['readyHold=1', 'readyAll=1', 'qa=1']) assert.equal(canDrive(query), false);
+});
+
+test('readiness (air-perf 4): ready once nothing arrives for the quiet time; a kept start begins then', async () => {
+  const { createReadiness, createStartHold, playBudgetMs } = await Promise.all([import('./ready.js'), import('./texture-gate.js')])
+    .then(([r, t]) => ({ ...r, playBudgetMs: t.playBudgetMs }));
+  let now = 0, why = 'city';
+  const ready = createReadiness({ busy: () => why, quietMs: 300, now: () => now });
+  assert.equal(ready.check(), false);
+  why = null; now = 100; assert.equal(ready.check(), false, 'quiet, but not long enough');
+  now = 450; assert.equal(ready.check(), true);
+  why = 'textures'; now = 500; assert.equal(ready.check(), false, 'busy again');
+  assert.equal(ready.waitingFor, 'textures');
+  assert.deepEqual(ready.log().map(([, w]) => w), ['city', null, 'textures']);
+  let isReady = false;
+  const hold = createStartHold({ ready: () => isReady, maxMs: 1000, now: () => now });
+  assert.equal(hold.ask('tour'), false, 'pressed early: kept');
+  assert.equal(hold.take(), null);
+  isReady = true;
+  assert.equal(hold.take(), 'tour', 'handed back when ready');
+  isReady = false; now = 2000;
+  assert.equal(hold.ask('driver'), false);
+  assert.equal(hold.ask('driver'), true, 'a second press starts at once');
+  assert.equal(hold.ask('tour'), false); now = 3100;
+  assert.equal(hold.take(), 'tour', 'never waits past maxMs');
+  assert.equal(playBudgetMs(false, 500, 200), 4, 'in play the upload budget is fixed');
+  assert.equal(playBudgetMs(true, 0, 16), 40);
+  assert.equal(playBudgetMs(true, 0, 400), 150);
+});
+
+test('light balance (air-perf 4): the furthest spot lights sit out over the budget', async () => {
+  const { overBudget } = await import('./light-balance.js');
+  const lit = [{ light: 'a', score: 5 }, { light: 'b', score: 1 }, { light: 'c', score: 9 }, { light: 'd', score: 3 }];
+  assert.deepEqual(overBudget(lit, 5), []);
+  assert.deepEqual(overBudget(lit, 2), ['a', 'c']);
+  assert.equal(lit[0].light, 'a', 'the input is not reordered');
+});
+
+test('sun shadow: drawn on every frame at every level; every second frame only when Medium asks with the flag', () => {
+  for (const level of ['low', 'medium', 'high']) assert.equal(shadowEveryFor({ level }), 1, level);
+  assert.equal(shadowEveryFor({ level: 'medium', flag: '2' }), 2);
+  assert.equal(shadowEveryFor({ level: 'medium', flag: '1' }), 1);
+  assert.equal(shadowEveryFor({ level: 'medium', flag: 'x' }), 1);
+  assert.equal(shadowEveryFor({ level: 'high', flag: '2' }), 1, 'High never skips');
+  assert.equal(shadowEveryFor({ level: 'medium', flag: '2', cinema: true }), 1);
+  assert.equal(shadowEveryFor({ level: 'medium', flag: '2', trailer: true }), 1);
+});
+
+test('step up: five healthy windows raise a Medium page once; a hitchy or short window does not count', () => {
+  const steady = Array.from({ length: 180 }, () => 16.7);
+  assert.equal(fastWindow(steady), true);
+  assert.equal(fastWindow(steady.map((v, i) => (i % 10 === 0 ? 40 : v))), false, 'one frame in ten over 25 ms');
+  assert.equal(fastWindow(steady.map(() => 20)), false, 'median over 18 ms');
+  assert.equal(fastWindow(steady.slice(0, 30)), false, 'too few frames');
+  const base = { level: 'medium', step: 0, raised: false, wasRaised: false, fastWindows: 5 };
+  assert.equal(shouldRaise(base), true);
+  assert.equal(shouldRaise({ ...base, fastWindows: 4 }), false);
+  assert.equal(shouldRaise({ ...base, level: 'high' }), false);
+  assert.equal(shouldRaise({ ...base, level: 'low' }), false);
+  assert.equal(shouldRaise({ ...base, step: 1 }), false, 'a page that stepped down stays down');
+  assert.equal(shouldRaise({ ...base, wasRaised: true }), false, 'only once in a page');
+});
+
+test('saved step: a Medium machine starts on High after a step up, and a saved lower level still wins', () => {
+  const store = new Map();
+  globalThis.window = {}; globalThis.localStorage = { getItem: (k) => store.get(k) ?? null };
+  try {
+    assert.equal(qualityLevel('', 'Apple M2'), 'medium');
+    store.set('fogcity.quality.auto', 'high');
+    assert.equal(qualityLevel('', 'Apple M2'), 'high');
+    assert.equal(qualityLevel('', 'Intel Iris'), 'low', 'never above Medium\'s neighbour');
+    store.set('fogcity.quality.auto', 'low');
+    assert.equal(qualityLevel('', 'Apple M2'), 'low');
+  } finally { delete globalThis.window; delete globalThis.localStorage; }
+});
+
+test('slow frames: the play budgets keep their share of a slow frame, and only a steadily slow one', async () => {
+  const { createStretch } = await import('./ready.js');
+  const { playBudgetMs } = await import('./texture-gate.js');
+  const fast = createStretch();
+  for (let i = 0; i < 20; i++) assert.equal(fast.frame(16.7), 1, 'at 60 frames a second nothing changes');
+  const thirty = createStretch();
+  for (let i = 0; i < 20; i++) assert.equal(thirty.frame(33), 1, 'nor at 30');
+  const slow = createStretch();
+  let s = 1;
+  for (let i = 0; i < 7; i++) assert.equal(slow.frame(330), 1, 'not before eight frames are measured');
+  s = slow.frame(330);
+  assert.equal(s, 10, 'a frame ten times the base gets ten times the budget');
+  assert.equal(playBudgetMs(false, 0, 330, 1, s), 40);
+  // What the budgets spent is not drawing time: a wider budget does not widen the next one.
+  for (let i = 0; i < 20; i++) { slow.spend(120); s = slow.frame(450); }
+  assert.equal(s, 10);
+  // One long frame among fast ones (a hitch) widens nothing.
+  const hitch = createStretch();
+  for (let i = 0; i < 30; i++) assert.equal(hitch.frame(i % 5 === 0 ? 900 : 16.7), 1);
+  // The widest budget is bounded.
+  const crawl = createStretch();
+  for (let i = 0; i < 8; i++) s = crawl.frame(5000);
+  assert.equal(s, 16);
+});
+
+test('the view warm-up hands the compile only what the camera can see', async () => {
+  const T = await import('three');
+  const { inView } = await import('./start-queue.js');
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(60, 1.6, 0.1, 1000);
+  camera.position.set(0, 0, 0); camera.lookAt(0, 0, -1);
+  const box = (x, z, visible = true) => { const m = new T.Mesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial()); m.position.set(x, 0, z); m.visible = visible; m.geometry.computeBoundingSphere(); return m; };
+  const ahead = box(0, -20), behind = box(0, 20), hidden = box(0, -30, false), never = box(0, 50);
+  never.frustumCulled = false; // (three always draws it)
+  const group = new T.Group(); group.visible = false; group.add(box(0, -10));
+  scene.add(ahead, behind, hidden, never, group);
+  const got = [];
+  const stand = inView(scene, camera);
+  stand.traverse((o) => got.push(o));
+  assert.deepEqual(got, [ahead, never]);
+  assert.equal(stand.count, 2);
+});
+
+test('texture gate: a far picture is a quarter of its size; a small one is left alone; a GPU copy is keyed by its settings', async () => {
+  const { farSize, uploadKey, FAR_M, NEAR_M } = await import('./texture-gate.js');
+  assert.deepEqual(farSize(2048, 2048), [512, 512]);
+  assert.deepEqual(farSize(1024, 2048), [256, 512]);
+  assert.deepEqual(farSize(512, 512), [128, 128]);
+  assert.equal(farSize(256, 256), null); // (not worth a second decode)
+  assert.deepEqual(farSize(4096, 128), [1024, 128]); // (never under 128 px a side, never larger than it was)
+  assert.ok(NEAR_M < FAR_M); // (a picture between the two keeps the size it has)
+  const t = { wrapS: 1000, wrapT: 1000, magFilter: 1006, minFilter: 1008, anisotropy: 4, format: 1023, type: 1009, generateMipmaps: true, premultiplyAlpha: false, flipY: false, unpackAlignment: 4, colorSpace: 'srgb' };
+  assert.equal(uploadKey(t), uploadKey({ ...t }));
+  assert.notEqual(uploadKey(t), uploadKey({ ...t, anisotropy: 8 }));
+  assert.notEqual(uploadKey(t), uploadKey({ ...t, colorSpace: '' }));
+});

@@ -6,6 +6,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import { toLocal } from "../../src/geo/project.ts";
+import { VEHICLE_MODEL_FILES } from "../../src/render/vehicle-models.ts";
 import { nearbyBuildings, pointInPolygon } from "../../src/sim/index.ts";
 import { fileExists, loadWorld, loadWorldFiles, readJsonIfExists, worldExists, type RoadGraphFile } from "../helpers.ts";
 import {
@@ -263,8 +264,10 @@ test.describe("sf world: in the browser", () => {
     }
 
     // The renderer draws them: proxies everywhere, full models near the camera, from the files.
+    // Civilian traffic is drawn from the five car bodies of src/render/vehicle-models.ts, each its own file.
+    const fromFiles = ["errandRobot", "robotaxi", ...Object.keys(VEHICLE_MODEL_FILES)].sort();
     await page
-      .waitForFunction(() => ((window as unknown as FogWindow).__fogcity!.renderInfo!().agentModels ?? []).length >= 3, null, { timeout: 60_000 })
+      .waitForFunction((n) => ((window as unknown as FogWindow).__fogcity!.renderInfo!().agentModels ?? []).filter((m) => m !== "sidewalkBot").length >= n, fromFiles.length, { timeout: 60_000 })
       .catch(() => undefined);
     await frames(page, 3);
     const r = (await renderInfo(page))!;
@@ -272,7 +275,7 @@ test.describe("sf world: in the browser", () => {
     expect(r.agents ?? 0, "agents drawn").toBeGreaterThan(0);
     expect(r.agentsNear ?? 0, "agents drawn with their full model near the chase camera").toBeGreaterThan(0);
     // (A director incident may still stage a named Trundle, drawn from its own file.)
-    expect([...(r.agentModels ?? [])].filter((m) => m !== "sidewalkBot").sort(), "agent kinds drawn from their model files").toEqual(["errandRobot", "robotaxi"]);
+    expect([...(r.agentModels ?? [])].filter((m) => m !== "sidewalkBot").sort(), "agent kinds drawn from their model files").toEqual(fromFiles);
     // Instanced: the draw-call cost does not grow with the number of agents.
     expect(r.agentDrawCalls ?? 0, "agent draw calls").toBeLessThanOrEqual(27);
     expect(r.playerCarsFromFile, "the player car is models/civilian-car.glb").toBe(1);

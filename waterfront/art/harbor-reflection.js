@@ -7,7 +7,10 @@ import { aimMirror } from '../wet-pavement/mirror.js';
 const harborBounds = new T.Box3(new T.Vector3(-4880,-1,-1555),new T.Vector3(-3145,1,-1090));
 const up = new T.Vector3(0,1,0);
 
-export function createHarborReflection(scene, renderer, uniforms, lights, {bounds: waterBounds = harborBounds, layer: reflectionLayer = 23} = {}) {
+export function createHarborReflection(scene, renderer, uniforms, lights, {bounds: waterBounds = harborBounds, layer: reflectionLayer = 23, everyFrame = () => false} = {}) {
+  // everyFrame(): true for film frames (?quality=cinema: trailers, reels). The mirror then renders on every new
+  // frame, not about 7 times a second, so a slowly moving camera does not see the reflection step (the "shaky"
+  // Palace of Fine Arts lagoon in the Dec 2026 reel).
   const mirror = new T.PerspectiveCamera();
   const frustum = new T.Frustum(), viewProjection = new T.Matrix4(), savedColor = new T.Color();
   const tagged = new Set();
@@ -39,7 +42,7 @@ export function createHarborReflection(scene, renderer, uniforms, lights, {bound
     frustum.setFromProjectionMatrix(viewProjection);
     if(!frustum.intersectsBox(waterBounds)) return;
     const moved=lastPosition.distanceToSquared(camera.position)>6.25 || lastRotation.angleTo(camera.quaternion)>.07;
-    if(seconds<lastCapture || seconds-lastCapture>=.14 || (moved && seconds-lastCapture>=.045)) {
+    if(seconds<lastCapture || seconds-lastCapture>=.14 || (moved && seconds-lastCapture>=.045) || (seconds>lastCapture && everyFrame())) {
       if(!aimMirror(mirror,camera,up,-level,uniforms.uHarborProjection.value,.01)) return;
       mirror.layers.set(reflectionLayer);
       target ??= new T.WebGLRenderTarget(448,256,{type:T.HalfFloatType,minFilter:T.LinearFilter,magFilter:T.LinearFilter,generateMipmaps:false,stencilBuffer:false});

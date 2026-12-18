@@ -135,7 +135,9 @@ test('off-route witness: the cab leaves Bay St, turns onto Jones St and climbs a
   assert(first&&first.phase===3,'the first curb contact is on Jones St');
   assert(first.routeDist>20,'the cab is '+first.routeDist.toFixed(1)+' m from the route');
   assert(first.along>10&&first.along<95&&Math.abs(first.lateral)<hw+CURB_WIDTH,'on the Jones St carriageway');
-  const touched=first.wheels.map((w,i)=>first.s.supports[i]>0?hood.chunkAt(...w)?.segments.find(seg=>segmentHeight(seg,...w)>0):null).filter(Boolean);
+  // (a tyre meets the kerb edge with the front of its disc, before its hub is over it: kerb-physics.mjs tyreSupport)
+  const disc=(w,d)=>[w[0]+Math.sin(first.car.heading)*d,w[1]-Math.cos(first.car.heading)*d];
+  const touched=first.wheels.map((w,i)=>first.s.supports[i]>0?[0,.1,.2,.3,.34].map(d=>disc(w,d)).map(p=>hood.chunkAt(...p)?.segments.find(seg=>segmentHeight(seg,...p)>0)).find(Boolean):null).filter(Boolean);
   assert(touched.length&&touched.every(seg=>seg.edge===JONES),'the strip under the tyre is a Jones St strip');
   assert(first.s.supports.every((h,i)=>h===0||wheelOffsets[i][0]>0),'the right-hand tyres meet the east curb');
   // The chunk was drawn and live at least a second before the tyre arrived.

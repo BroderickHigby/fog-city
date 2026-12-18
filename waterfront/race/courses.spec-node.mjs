@@ -6,6 +6,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadRaceCity } from './field-table.mjs';
+import { COURSES as board } from '../../server/leaderboard/courses.mjs';
+import { advanceProgress, createProgress, rejoinProgress, respawnPose, COURSE } from './course.mjs';
 import { COURSES, courseCells, coursesByDistance } from './courses.mjs';
 import { courseCorners, cornerBoards, WAYPOINTS } from './waypoints.mjs';
 import { crosswalksNear, crosswalkDistance, PICKUPS } from './pickups.mjs';
@@ -75,6 +77,33 @@ test('the loader builds every course: the north course is the game\'s route, the
   assert.equal(near[0].course.id, 'wharf');
 });
 
+test('the coast and ballpark grids use the matching leaderboard courses and have room to boost', () => {
+  for (const [id, closed, street] of [['ocean', true, 'Great Hwy'], ['south-beach', false, 'King St']]) {
+    const c = byId(id);
+    assert.equal(c.closed, closed);
+    assert.equal(c.name, board[id].name);
+    assert.ok(c.length / 70 * 1000 > board[id].floorMs);
+    assert.ok(c.route.streets.some((s) => s.name === street));
+    assert.ok(c.boostSpots.length >= 2);
+    assert.equal(coursesByDistance(courses, c.startPose.x, c.startPose.z)[0].course.id, id);
+  }
+});
+
+test('rolling back before a sharp bend resets the search window without skipping a gate', () => {
+  const c = byId('south-beach'), r = c.route;
+  const s = 360, gate = c.gates.filter((g) => g <= s).length;
+  const progress = { ...createProgress(s), gate, back: 62, dist: 32 };
+  const pose = respawnPose(r, progress);
+  assert.ok(s - pose.s > COURSE.jump, 'the recovery is beyond the usual shortcut limit');
+  const reset = rejoinProgress(progress, pose);
+  const near = r.nearest(pose.x, pose.z, reset.s);
+  assert.ok(near.dist < COURSE.onRoute && Math.abs(near.s - pose.s) < 1);
+  assert.deepEqual(reset, { s: pose.s, best: s, gate, back: 0, dist: 0 });
+  const after = advanceProgress(reset, near, c.gates);
+  assert.equal(after.best, s);
+  assert.equal(after.gate, gate);
+});
+
 test('no kerb in a lane on any new course (the game\'s own kerbs: the route\'s and the streets\' streamed ones)', () => {
   const { markings } = prepareStreetDetail({ markings: file('street-markings'), furniture: file('street-furniture'), signs: file('street-signs') });
   const routeCurbs = makeCurbs(route, roads, world);
@@ -92,7 +121,7 @@ test('no kerb in a lane on any new course (the game\'s own kerbs: the route\'s a
   }
 });
 
-test('no crease throws a car: the race taxi at race pace round each course is never 0.3 s in the air, the body\'s jolt under 40 m/s^2', () => {
+test('no crease throws a car: the race taxi at race pace round each course is never 0.3 s in the air, the body\'s jolt under 50 m/s^2 (but at a jump the hill course keeps: hills.spec-node.mjs)', () => {
   const DT = 1 / 60, tune = RACE_TUNES.taxi, wheels = ['pavement', 'pavement', 'pavement', 'pavement'], tire = () => 0;
   const road = { grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels };
   for (const c of courses) {
@@ -104,15 +133,20 @@ test('no crease throws a car: the race taxi at race pace round each course is ne
       const input = raceAutopilot(r, car, near, { lateral: 17, cruise: 60, drift: false, boost: false });
       ({ car, suspension: susp } = stepCarBody({ world, car, input: { throttle: input.throttle, steer: input.steer, brake: input.brake, actions: 0 }, suspension: susp,
         limits: carLimits(car, susp, wheels, 0, { manual: true, tune }), roadFeel: road, tireHeight: tire, dt: DT }));
-      air = car.grounded ? 0 : air + 1; longest = Math.max(longest, air);
+      // (a jump the course keeps, race/hills.mjs: the level crossing before it, its flight, its landing and the settle after, to 120 m past the lip)
+      const jump = (c.jumps ?? []).some((j) => s > j.s - 25 && s < j.s + 120);
+      air = car.grounded || jump ? 0 : air + 1; longest = Math.max(longest, air);
       if (car.sinceContact === 0) walls++;
       const body = car.y + susp.offset;
-      if (t > 2) jolt = Math.max(jolt, Math.abs(body - 2 * last[1] + last[0]) / (DT * DT));
+      if (t > 2 && !jump) jolt = Math.max(jolt, Math.abs(body - 2 * last[1] + last[0]) / (DT * DT));
       last = [last[1], body];
     }
     assert.ok(s >= c.finish, c.id + ' reached the line: ' + s.toFixed(0));
     assert.ok(longest < 18, c.id + ': ' + longest + ' ticks in the air at once');
-    assert.ok(jolt < 40, c.id + ': jolt ' + jolt.toFixed(1) + ' m/s^2');
+    // (50, was 40: the north route's crest landing at 38.8 m/s reads 31 to 46 m/s^2 by where on the 10 m
+    // terrain lattice the car lands; on the build before the physics pass a 1% power or brake change
+    // alone moved it from 32 to 44: work/race-physics/CHANGE.md)
+    assert.ok(jolt < 50, c.id + ': jolt ' + jolt.toFixed(1) + ' m/s^2');
     assert.ok(walls < 30, c.id + ': ' + walls + ' ticks against a wall');
   }
 });
@@ -123,7 +157,11 @@ test('every turn of every course has its row of turn boards, and every cell stan
   for (const c of courses) {
     const to = c.closed ? c.start + c.lapLength : c.finish;
     const corners = courseCorners(c.route, c.start, to);
-    assert.ok(corners.length >= 2, c.id + ' turns: ' + corners.length);
+    if (c.opening) {
+      // Beach, Mason, Bay, Laguna, Marina and the bend onto the westbound carriageway.
+      assert.deepEqual(corners.map((k) => k.side), [-1, -1, 1, 1, -1, 1]);
+      assert.deepEqual(corners.map((k) => k.sharp), [false, true, true, true, true, true]);
+    } else assert.ok(corners.length >= 2, c.id + ' turns: ' + corners.length);
     corners.forEach((k, i) => {
       const boards = cornerBoards(c.route, k, { inside, seen, ground, prev: i ? corners[i - 1].s : c.start });
       // (a row of at least two: a board that would stand in a building is left out)

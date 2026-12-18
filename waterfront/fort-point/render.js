@@ -3,6 +3,7 @@
 import { FRAME, FLOOR_Y, FORT_POINT_SOURCE_IDS, FORT_POINT_SOURCE_RECORDS } from './site.mjs';
 import { createFortPointModel, disposeFortPointMaterials } from './model.js';
 import { FORT_POINT } from './index.mjs';
+import { fortPointArmour } from '../golden-gate-set/riprap.js';
 
 /**
  * Add Fort Point to `parent` and retire the baked records it replaces.
@@ -19,6 +20,8 @@ export function attachFortPoint({ parent, hide, farSources, onModel } = {}) {
   group.position.set(FRAME.origin[0], FLOOR_Y, FRAME.origin[1]);
   group.updateMatrixWorld(true);
   parent.add(group);
+  const armour = fortPointArmour(FORT_POINT_SOURCE_RECORDS[0].footprint);
+  parent.add(armour.rocks, armour.foam);
   if (typeof hide === 'function') hide([...FORT_POINT_SOURCE_IDS]);
   if (Array.isArray(farSources)) {
     for (const r of FORT_POINT_SOURCE_RECORDS) if (!farSources.some((s) => s.id === r.id)) farSources.push(r);
@@ -34,6 +37,7 @@ export function attachFortPoint({ parent, hide, farSources, onModel } = {}) {
       if (disposed) return;
       disposed = true;
       group.removeFromParent();
+      armour.rocks.removeFromParent(); armour.foam.removeFromParent();
       for (const mesh of group.children) mesh.geometry?.dispose();
       disposeFortPointMaterials();
     },

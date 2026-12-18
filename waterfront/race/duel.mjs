@@ -6,7 +6,7 @@
 // Dax steps, the cells, the slipstream and near misses count, then the player's car steps and meets
 // his body; its contacts on him are his (receiveHit). The road is flat pavement under every wheel
 // (as the specs step it). Pure: plain data in and out, no clock, no Math.random.
-import { COURSE, finishMetre, gridPoses, createProgress, advanceProgress, crossed, standings, respawnPose, respawnSpeed, RESPAWN, createHelp, stepHelp, upright } from './course.mjs';
+import { COURSE, finishMetre, gridPoses, createProgress, advanceProgress, crossed, standings, respawnPose, rejoinProgress, respawnSpeed, RESPAWN, createHelp, stepHelp, upright } from './course.mjs';
 import { createDax, stepDax, receiveHit, daxCircles, daxBody, daxGain, readyCells } from './rival-driver.mjs';
 import { raceAutopilot } from './autopilot.mjs';
 import { RACE_TUNES } from './tune.mjs';
@@ -74,6 +74,7 @@ export function runDuel({ world, route, cells, ground = () => 0, seed = 1, paceB
     // The race test driver: stuck for 3 s (or off the course) it presses R, as a player would.
     if (help.offer && !youAt) {
       const p = respawnPose(route, you), speed = respawnSpeed(speeds[(tick + 1) % HZ]);
+      you = rejoinProgress(you, p);
       car = { ...makeCar(p.x, p.z, p.heading, ground(p.x, p.z)), speed };
       susp = restingSuspension(wheelSupports(car, tireHeight));
       rc = settleRaceCar(rc); help = createHelp(); graceUntil = tick + RESPAWN.graceTicks; respawns++;

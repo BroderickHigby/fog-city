@@ -3,7 +3,14 @@
 // door F would use, the prompt at the bottom centre, the one-time hint, the streetcar's bell and
 // the driver of a taken traffic car walking off. Rules are in rules.mjs.
 import * as T from 'three';
-import { fleetDrawLift, vehicleFamilyTiers } from '../family-models.js';
+import { EV_BASES } from '../fleet-tiers.mjs';
+import { refineFamily } from '../taxi-lighting/fleet.js';
+import { FLEET_EMISSIVE, fleetTargets, stopTail } from '../taxi-lighting/conditions.mjs';
+import { relens } from '../taxi-lighting/lens.js';
+import { wheelRollSpeed, wheelSteer } from '../tire-feedback.mjs';
+import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
+import { placeVehicle } from '../vehicle-ground.mjs';
+import { vehicleFamilyTiers } from '../family-models.js';
 import { familyDrive, familyName } from './rules.mjs';
 
 export * from './rules.mjs';
@@ -22,8 +29,10 @@ const coldWarm = Object.freeze({ done: true, lightsDue: false, before() {}, afte
  * cabin and no seated driver (the model has none). Same calls as vehicle.js createCab uses in
  * main.js's riding block.
  */
-export async function createFamilyRideView(scene, model) {
+export async function createFamilyRideView(scene, model, vehicleSurface) {
   const { near } = await vehicleFamilyTiers(model.id);
+  const electric = EV_BASES.has(model.id);
+  if (electric) refineFamily(near, model, scene.environment);
   const chassis = new T.Group(), body = new T.Group();
   chassis.name = 'any-car:' + model.id;
   chassis.add(body);
@@ -31,14 +40,20 @@ export async function createFamilyRideView(scene, model) {
   root.position.set(0, 0, 0);
   root.rotation.set(0, 0, 0);
   body.add(root);
-  const paints = [];
+  const paints = [], lights = [];
+  const wheels = electric ? ['FL', 'FR', 'RL', 'RR'].map(k => root.getObjectByName('wheel_' + k)) : [];
   root.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = !o.material.transparent;
     o.receiveShadow = true;
+    const role = o.material.userData.fcRole;
+    if (electric && (role === 'head' || role === 'tail')) {
+      // A player's brakes must not light every parked copy of the EV.
+      const mat = o.material = o.material.clone();
+      lights.push({ role, mat, lens: relens(mat) });
+    }
     if (o.material.name === 'paint') {
-      o.material = o.material.clone();
-      o.material.roughness = 0.36;
+      o.material = fleetPaint(o.material);
       paints.push(o.material);
     }
   });
@@ -59,11 +74,22 @@ export async function createFamilyRideView(scene, model) {
     setVisible(visible) { chassis.visible = visible; },
     setReflection() {},
     setWeather() {},
-    update(c, susp) {
-      chassis.position.set(c.x, c.y + fleetDrawLift(c.x, c.z), c.z);
-      chassis.rotation.set(c.pitch ?? 0, -c.heading, -(c.roll ?? 0), 'YXZ');
-      body.position.y = susp?.offset ?? 0;
-      body.rotation.set(susp?.pitch ?? 0, 0, susp?.roll ?? 0);
+    update(c, susp, dt = 0, braking = false) {
+      if (electric) {
+        wheels.forEach((wheel, i) => {
+          const steer = wheelSteer(c.steer, i);
+          wheel.rotation.order = 'YXZ';
+          wheel.rotation.y = -steer;
+          wheel.rotation.x -= wheelRollSpeed(c, i, steer) * dt / model.wheelRadiusM;
+        });
+        const { head, tail, brake } = fleetTargets({ speed: c.speed, braking });
+        for (const light of lights) {
+          light.mat.emissiveIntensity = light.role === 'head' ? head * FLEET_EMISSIVE.head
+            : stopTail(tail, brake, FLEET_EMISSIVE.tail, FLEET_EMISSIVE.brake);
+          if (light.role === 'tail' && light.lens) light.lens.uCore.value = brake;
+        }
+      }
+      placeVehicle(chassis, body, c, susp, vehicleSurface);
     },
     dispose() { scene.remove(chassis); },
   };
@@ -117,21 +143,13 @@ export function createTargetMarker(scene) {
 }
 
 /** The prompt near the bottom centre and the one-time hint. */
-export function createPrompt(doc = document) {
-  const style = doc.createElement('style');
-  style.textContent = `#act-prompt{position:fixed;left:50%;bottom:118px;transform:translateX(-50%);z-index:30;
-    padding:9px 16px;border-radius:999px;background:rgba(16,20,24,.72);color:#fff7e6;font:600 15px/1.2 system-ui,sans-serif;
-    letter-spacing:.01em;pointer-events:none;white-space:nowrap;box-shadow:0 2px 10px rgba(0,0,0,.28);transition:opacity .2s}
-    #act-prompt.idle{opacity:.62;font-weight:500}#act-prompt[hidden]{display:none}
-    #act-hint{position:fixed;left:50%;bottom:166px;transform:translateX(-50%);z-index:30;max-width:min(520px,88vw);
-    padding:10px 16px;border-radius:12px;background:rgba(16,20,24,.8);color:#fff;font:14px/1.35 system-ui,sans-serif;
-    text-align:center;pointer-events:none;transition:opacity .6s}#act-hint.gone{opacity:0}`;
-  doc.head.append(style);
+export function createPrompt(container) {
+  const doc = container.ownerDocument;
   const el = doc.createElement('div');
   el.id = 'act-prompt';
   el.setAttribute('role', 'status');
   el.hidden = true;
-  doc.body.append(el);
+  container.append(el);
   let hintShown = false;
   return {
     el,
@@ -143,13 +161,13 @@ export function createPrompt(doc = document) {
     hide() { el.hidden = true; },
     /** Once per browser (and once per page when storage is blocked). */
     hint() {
-      if (hintShown) return false;
+      if (hintShown || doc.defaultView.matchMedia('(pointer: coarse)').matches) return false;
       hintShown = true;
       try { if (localStorage.getItem('fogcity.anyCarHint')) return false; localStorage.setItem('fogcity.anyCarHint', '1'); } catch { /* storage blocked */ }
       const hint = doc.createElement('div');
       hint.id = 'act-hint';
-      hint.textContent = 'F gets you in and out of any vehicle: the taxi, any parked car, a slow car in traffic, a streetcar or a cable car. The gold ring marks the one F will use.';
-      doc.body.append(hint);
+      hint.textContent = 'F gets you in and out: the taxi, any parked car (the gold ring marks its door), a car stopped in traffic, a streetcar or a cable car.';
+      container.append(hint);
       setTimeout(() => hint.classList.add('gone'), 9000);
       setTimeout(() => hint.remove(), 9800);
       return true;

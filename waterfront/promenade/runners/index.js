@@ -68,7 +68,7 @@ export function runnerVatLook(vat,w){
 export function createRunnerBodies(bytes,shadows,people=[]){
   const load=(p)=>KNOWN.has(p)?fetch(p).then(r=>{if(!r.ok)throw Error(p+' '+r.status);return r.arrayBuffer();}).then(b=>new Uint8Array(b)):bytes(p);
   const local=new Map(people.filter(w=>outfitIndex.has(w.runnerOutfit)).map(w=>[w.id,outfitIndex.get(w.runnerOutfit)]));
-  const humans=new CrowdHumans(load,shadows,URLS,{characterIndex:id=>local.get(id)??characterFor(id,firstLocal)});
+  const humans=new CrowdHumans(load,shadows,URLS,{stream:true,characterIndex:id=>local.get(id)??characterFor(id,firstLocal)});
   humans.group.name='promenade:runners';
   const running=new Map();
   humans.drawSpeed=(w,speed)=>{

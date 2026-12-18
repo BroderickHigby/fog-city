@@ -1,10 +1,11 @@
 // Bay FM plays the songs on one continuous media clock. The host is the city guide: one
 // true fact about the place the cab is driving through (bay-fm/city-guide.mjs decides
 // which). A line has its own gain so that talking, skipping or muting never seeks the song.
-// A line with no recording for the chosen host is read by the browser's own voice (speak); with
-// no such voice it is shown as a caption for its spoken length.
+// A line with no recording for the chosen host is shown as a caption for its spoken length. The
+// game passes a `speak` (the browser's own voice) only with ?robotVoice=1 (radio.js, voices/robot.mjs).
 import { estimateSeconds } from './bay-fm/city-guide.mjs';
 import { OPEN_BUDGET } from './voice-budget.mjs';
+import { createRadioTone } from './radio-tone.mjs';
 
 const musicVolume = .55;
 const duckedVolume = .16;
@@ -25,6 +26,8 @@ export function createRadioHost(context, bus, musicGain, player, guide, canSpeak
   const voiceGain = context.createGain();
   voiceGain.gain.value = voiceVolume;
   voiceGain.connect(bus);
+  // The host is heard over the car radio (radio-tone.mjs): recordings play through its band and static.
+  const radioTone = createRadioTone(context, voiceGain);
   const buffers = new Map();
   let host = firstHost;
   let nextCheck = 0;
@@ -52,6 +55,7 @@ export function createRadioHost(context, bus, musicGain, player, guide, canSpeak
     if (voice) {
       const source = voice;
       voice = null;
+      radioTone.onAir(false);
       source.onended = null;
       if (fade && voiceGain.gain.setTargetAtTime) {
         const t = context.currentTime;
@@ -75,10 +79,9 @@ export function createRadioHost(context, bus, musicGain, player, guide, canSpeak
     if (!canSpeak() || context.state !== 'running') return false;
     // Bay FM's music is off: the host talks with no song to fit around.
     if (!musicOn()) return true;
-    if (player.paused || player.ended) return false;
-    // A song that is still loading has no length yet: the line may start.
-    if (!Number.isFinite(player.duration)) return true;
-    return player.currentTime >= musicLeadInSeconds && player.duration - player.currentTime > length + lastBarsSeconds;
+    // A stream can have an unknown duration while its first bars buffer.
+    if (player.paused || player.ended || player.currentTime < musicLeadInSeconds || player.readyState < 3) return false;
+    return !Number.isFinite(player.duration) || player.duration - player.currentTime > length + lastBarsSeconds;
   }
   async function load(url) {
     if (buffers.has(url)) return buffers.get(url);
@@ -147,12 +150,14 @@ export function createRadioHost(context, bus, musicGain, player, guide, canSpeak
       if (!again || again.line.id !== line.id) return;
       const source = context.createBufferSource();
       source.buffer = buffer;
-      source.connect(voiceGain);
+      source.connect(radioTone.input);
+      radioTone.onAir(true);
       voice = source;
       source.onended = () => {
         source.disconnect();
         if (source !== voice) return;
         voice = null;
+        radioTone.onAir(false);
         onLine(null);
         volume(musicVolume, .22);
       };

@@ -1,0 +1,525 @@
+// Playground (sticky plan S4, "the freedom part"): jobs and challenges placed round the whole city, open
+// from the start. Stunt jumps on the real hills and the Crissy Field ramp trucks, time trials between
+// landmarks, deliveries, drift zones, speed traps and photo hunts. Each has a marker, a short intro card,
+// a score and a personal best kept in this browser. Nobody is ever hurt: touching a person ends a run
+// with no score.
+//
+// Hook (waterfront/main.js, one import and one call at the end of start-up):
+//   attachPlayground({ scene, roads, world, ground, camera, race,
+//     get: () => ({ mode, car, walking, riding, fare, menuOpen, autopilot, autopilotEnded }), act: { place(pose), drive(target, runActive) } })
+// This module runs its own frame callback after main.js's frame and reads the game only through ctx.
+//
+// For the other sticky builds (globalThis.__fogPlayground):
+//   nearest(x, z, n = 1)  S0/S1 (waterfront/sticky): the nearest challenges, for a "Next:" line or the one map marker.
+//   photoTaken(pose?)     S2 (waterfront/album): call it when the album takes a photo; a running photo hunt
+//                         counts it (pose { x, z, fx, fz }; the camera when left out).
+//   on(fn)                events: { type: 'start' | 'result' | 'fail' | 'photo' | 'waypoint', id, kind, ... }; returns an unsubscribe.
+//   setWaypoint({ id } | { x, z }), clearWaypoint(), waypoint()   the map's waypoint: a purple line on the road leads to it.
+//   jumpToWaypoint()      Jump there: the cab is put on the waypoint's street (free roam only).
+//   driveToWaypoint()     "Drive me there": the cab drives itself to the waypoint (waterfront/autopilot.mjs); { ok, message }.
+// The playground hands each hunt photo to the album when one is there: globalThis.__fogAlbum?.capture?.(shot).
+import * as T from 'three';
+import { groundWater } from '../../src/sim/world.ts';
+import { buildCourse } from '../race/courses.mjs';
+import { createStuntCourse } from '../stunts/course.mjs';
+import { CHALLENGES, DISTRICTS, KINDS, LANDMARKS, RULES, resolveChallenge, districtOf } from './challenges.mjs';
+import { createRun } from './runs.mjs';
+import { createBests } from './bests.mjs';
+import { pickDrops } from './drops.mjs';
+import { trialPar, clock, MPH } from './score.mjs';
+import { createPlaygroundView } from './view.js';
+import { createCityMap, MAP_CSS, MAP_INK } from './map.js';
+import { createRouteGuide } from './guide.js';
+import { createNavigator, progressOn, metres } from './waypoint.mjs';
+import { jumpRefusal, jumpTarget } from './travel.mjs';
+import { pointInPolygon } from '../../src/sim/world.ts';
+import { ONLINE_INK, onlineDrivers } from '../multiplayer/online-store.mjs';
+
+const MEDAL_COLOUR = { gold: '#f7c774', silver: '#cfd8dc', bronze: '#c98a4b' };
+const CSS = `
+#pg-layer{position:fixed;inset:0;pointer-events:none;z-index:31;font:500 14px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;color:#f8f1df}
+#pg-layer button{pointer-events:auto;font:inherit;cursor:pointer;border-radius:999px;border:1px solid #f7c774;background:rgba(15,26,29,.9);color:#f8f1df;padding:9px 16px}
+#pg-layer button.go{background:#f7c774;color:#16272b;font-weight:700}
+#pg-layer kbd{font:600 11px ui-monospace,Menlo,monospace;border:1px solid currentColor;border-radius:4px;padding:0 4px;margin-left:6px;opacity:.75}
+.pg-card{position:absolute;left:50%;bottom:22%;transform:translateX(-50%);width:min(420px,calc(100vw - 32px));background:rgba(15,26,29,.94);border-radius:18px;padding:18px 20px 16px;box-shadow:0 14px 50px rgba(0,0,0,.55);pointer-events:auto;border-top:5px solid var(--k)}
+.pg-card .kick{color:var(--k);text-transform:uppercase;letter-spacing:.14em;font-size:12px;font-weight:700}
+.pg-card h2{margin:4px 0 4px;font:800 27px/1.1 system-ui}.pg-card p{margin:0 0 10px;color:#d9e0dc}
+.pg-card .meta{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:#a9b6b3;margin-bottom:12px}
+.pg-card .meta b{color:#f8f1df}.pg-card .row{display:flex;gap:8px}.pg-card .row button{flex:1}
+.pg-dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:5px;vertical-align:-1px;box-shadow:0 0 0 1px rgba(0,0,0,.4)}
+.pg-result{bottom:auto;top:50%;transform:translate(-50%,-50%);text-align:center}
+.pg-result .score{font:800 54px/1 system-ui;margin:8px 0 2px;letter-spacing:-.01em}
+.pg-result .medal{display:inline-flex;align-items:center;gap:8px;font:700 18px system-ui;margin:6px 0 4px;text-transform:capitalize}
+.pg-result .medal i{width:26px;height:26px;border-radius:50%;box-shadow:inset 0 -3px 0 rgba(0,0,0,.25),0 0 18px var(--m)}
+.pg-result .newbest{display:inline-block;background:#96f3d1;color:#16272b;font-weight:800;border-radius:999px;padding:3px 12px;margin:4px 0 8px;letter-spacing:.06em}
+.pg-result .detail{color:#d9e0dc;margin-bottom:6px}.pg-result .best{color:#a9b6b3;font-size:13px;margin-bottom:14px}
+#pg-run{position:absolute;left:16px;top:120px;width:min(270px,calc(100vw - 32px));background:rgba(15,26,29,.88);border-radius:14px;padding:11px 14px;border-left:5px solid var(--k);box-shadow:0 6px 24px rgba(0,0,0,.35)}
+#pg-run small{color:var(--k);text-transform:uppercase;letter-spacing:.12em;font-size:11px;font-weight:700}
+#pg-run .name{font:700 16px system-ui;margin:1px 0 4px}#pg-run .clock{font:700 32px/1 ui-monospace,Menlo,monospace}
+#pg-run .clock.urgent{color:#ff7a62}#pg-run .lines{margin-top:6px;font-size:13px;color:#e9dcc0;white-space:pre-line}
+#pg-run .bar{height:4px;background:rgba(255,255,255,.12);border-radius:2px;margin-top:8px}#pg-run .bar i{display:block;height:100%;background:var(--k);border-radius:2px}
+#pg-run .quit{margin-top:8px;font-size:12px!important;padding:4px 10px!important;border-color:#64706d!important}
+#pg-arrow{position:absolute;left:50%;top:150px;width:56px;height:56px;margin-left:-28px}
+#pg-arrow svg{width:100%;height:100%;filter:drop-shadow(0 3px 6px rgba(0,0,0,.6))}
+#pg-arrow.way path{fill:#a56bff;stroke:#fff}
+#pg-arrow span{position:absolute;top:58px;left:50%;transform:translateX(-50%);white-space:nowrap;background:rgba(15,26,29,.8);padding:2px 10px;border-radius:999px;font-size:13px}
+#pg-count{position:absolute;left:50%;top:34%;transform:translate(-50%,-50%);font:900 120px/1 system-ui;color:#f7c774;text-shadow:0 6px 24px rgba(0,0,0,.6)}
+#pg-toast{z-index:3;position:absolute;left:50%;top:26%;transform:translateX(-50%);background:rgba(15,26,29,.88);padding:8px 18px;border-radius:12px;font:600 17px system-ui;transition:opacity .3s;opacity:0;text-align:center}
+#pg-open{position:absolute;left:24px;bottom:calc(214px + env(safe-area-inset-bottom));font-size:13px!important;padding:7px 13px!important}
+/* Phones (test-health): the left side holds the place name, shift total and map, so the button sits on the right under
+   Photo and Menu; in a race the course and standings need the room, so it waits. */
+@media (pointer:coarse) and (max-height:480px) and (orientation:landscape){#pg-open{left:auto;right:24px;top:70px;bottom:auto}}
+@media (pointer:coarse) and (max-width:460px) and (orientation:portrait){#pg-open{left:auto;right:14px;top:62px;bottom:auto}}
+@media (pointer:coarse){body:has(#race-status:not([hidden])) #pg-open{display:none}}
+#pg-mini{position:absolute;pointer-events:none}
+#pg-way{position:absolute;left:50%;top:240px;transform:translateX(-50%);font-size:12px!important;padding:3px 11px!important;border-color:#a56bff!important}
+@media (max-width:640px){#pg-run{top:auto;bottom:210px}}
+` + MAP_CSS;
+
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+const dot = (medal) => el('span', { className: 'pg-dot', style: `background:${medal ? MEDAL_COLOUR[medal] : 'transparent'};${medal ? '' : 'border:1px solid #64706d'}` });
+
+export function attachPlayground(ctx) {
+  const { scene, roads, world, ground, camera, race, get, act, geography = { world, roads } } = ctx;
+  let storage = null;
+  try { storage = globalThis.localStorage; } catch { /* private window */ }
+  const bests = createBests(storage);
+  const listeners = new Set();
+  const emit = (e) => { for (const fn of listeners) { try { fn(e); } catch (err) { console.warn('playground listener', err); } } };
+
+  // ------------------------------------------------------------ the challenges
+  let trucks = null;
+  try { trucks = createStuntCourse(ground).trucks; } catch { /* no ramp trucks: their jumps are left out */ }
+  const list = [];
+  for (const c of CHALLENGES) {
+    try {
+      let r = resolveChallenge(c, { trucks });
+      if (!r) continue;
+      if (c.kind === 'trial') {
+        const course = buildCourse(roads, { id: c.id, name: c.name, stops: c.stops, start: 15, runOut: 20 });
+        r = { ...r, course, par: trialPar(course.length), start: { x: course.startPose.x, z: course.startPose.z, heading: course.startPose.heading } };
+      }
+      list.push(r);
+    } catch (error) { console.warn('Playground: ' + c.id + ' left out', error); }
+  }
+  const byId = new Map(list.map((c) => [c.id, c]));
+  const view = createPlaygroundView(scene, ground);
+  for (const c of list) view.addMarker(c);
+
+  // ------------------------------------------------------------ the layer
+  document.head.append(el('style', { id: 'pg-css', textContent: CSS }));
+  const layer = el('div', { id: 'pg-layer' });
+  document.body.append(layer);
+  const runBox = el('div', { id: 'pg-run', hidden: true });
+  const arrow = el('div', { id: 'pg-arrow', hidden: true });
+  arrow.innerHTML = '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4 L54 46 L32 36 L10 46 Z" fill="#ffd36b" stroke="#16272b" stroke-width="3" stroke-linejoin="round"/></svg><span></span>';
+  const count = el('div', { id: 'pg-count', hidden: true });
+  const toastBox = el('div', { id: 'pg-toast', role: 'status' });
+  const openBtn = el('button', { id: 'pg-open', title: 'Every jump, trial, delivery and hunt in the city' });
+  openBtn.append('Playground', el('kbd', { textContent: 'L' }));
+  const mini = el('canvas', { id: 'pg-mini' });
+  const wayBtn = el('button', { id: 'pg-way', hidden: true, textContent: 'Clear waypoint', title: 'Remove the waypoint and its line' });
+  layer.append(runBox, arrow, count, toastBox, openBtn, wayBtn, mini);
+  let card = null, toastUntil = 0;
+  const clearCard = () => { card?.remove(); card = null; };
+  function toast(text, seconds = 2.2) { toastBox.textContent = text; toastBox.style.opacity = '1'; toastUntil = performance.now() + seconds * 1000; }
+
+  // ------------------------------------------------------------ the state
+  // phase: 'free' (markers out), 'intro' (a card), 'count' (3, 2, 1), 'run', 'result'
+  let phase = 'free', current = null, run = null, runT = 0, countLeft = 0, dismissed = null, lastResult = null, snapAsked = null, lastFrame = performance.now();
+  const viewDir = new T.Vector3();
+
+  // (a race on the grid, counting down or running owns the car; its offer and its result card do not)
+  const raceBusy = () => Boolean(race?.locked?.());
+  function eligible(g) {
+    if (!g.car || g.menuOpen) return false;
+    if (g.mode !== 'driver') return false;
+    if (raceBusy()) return false;
+    return !g.fare;
+  }
+  const playerPos = (g) => g.walking ?? g.car;
+
+  function showIntro(c) {
+    phase = 'intro'; current = c; clearCard();
+    const k = KINDS[c.kind], best = bests.get(c.id), d = districtOf(c.district);
+    const meta = el('div', { className: 'meta' });
+    const goal = c.kind === 'jump' ? `Gold: ${c.par} m, clean` : c.kind === 'trial' ? `Par ${clock(c.par)} · ${(c.course.length / 1000).toFixed(1)} km`
+      : c.kind === 'delivery' ? `${RULES.delivery.drops} drops · ${RULES.delivery.seconds} s` : c.kind === 'drift' ? `${RULES.drift.seconds} s in the ring`
+        : c.kind === 'trap' ? 'Gold: 72 mph' : `${c.targets.length} sights · ${RULES.photo.seconds / 60} min · photo key K`;
+    meta.append(el('span', { textContent: d?.name ?? '' }), el('span', { textContent: goal }));
+    const bestLine = el('span');
+    if (best) bestLine.append('Best ', dot(best.medal), el('b', { textContent: String(best.score) }));
+    else bestLine.textContent = 'Not tried yet';
+    meta.append(bestLine);
+    const start = el('button', { className: 'go' }); start.append('Start', el('kbd', { textContent: 'Y' }));
+    const later = el('button'); later.append('Not now', el('kbd', { textContent: 'X' }));
+    start.onclick = () => begin(c.id);
+    later.onclick = () => { dismissed = c.id; phase = 'free'; current = null; clearCard(); };
+    card = el('div', { className: 'pg-card', role: 'dialog', ariaLabel: c.name });
+    card.style.setProperty('--k', k.colour);
+    card.append(el('div', { className: 'kick', textContent: k.label }), el('h2', { textContent: c.name }), el('p', { textContent: c.line }), meta, el('div', { className: 'row' }, start, later));
+    layer.append(card);
+  }
+
+  function begin(id) {
+    const c = byId.get(id);
+    if (!c) return false;
+    clearCard(); closeMap();
+    current = c;
+    const extra = {};
+    if (c.kind === 'trial') extra.course = c.course;
+    if (c.kind === 'delivery') extra.drops = c.drops ??= pickDrops(roads, c.id, c.start, { ok: world ? (x, z) => !groundWater(world, x, z) : null });
+    run = createRun(c, extra);
+    // (a jump, a trial and a trap start from their own line: the car is put there, standing)
+    if (c.start.heading !== undefined && (c.kind === 'jump' || c.kind === 'trial' || c.kind === 'trap')) act.place({ x: c.start.x, z: c.start.z, heading: c.start.heading });
+    view.setZone(c.kind === 'drift' ? c.center : null, c.radius ?? 0, KINDS.drift.colour);
+    phase = 'count'; countLeft = RULES.countdown; runT = 0; lastResult = null;
+    runBox.style.setProperty('--k', KINDS[c.kind].colour);
+    emit({ type: 'start', id: c.id, kind: c.kind });
+    return true;
+  }
+
+  function end(out) {
+    view.setZone(null);
+    runBox.hidden = true; arrow.hidden = true; count.hidden = true;
+    const c = current;
+    phase = 'result'; clearCard();
+    const k = KINDS[c.kind];
+    card = el('div', { className: 'pg-card pg-result', role: 'dialog' });
+    card.style.setProperty('--k', k.colour);
+    card.append(el('div', { className: 'kick', textContent: k.label + ' · ' + c.name }));
+    const retry = el('button', { className: 'go' }); retry.append('Retry', el('kbd', { textContent: 'Y' }));
+    const close = el('button'); close.append('Drive on', el('kbd', { textContent: 'X' }));
+    retry.onclick = () => begin(c.id);
+    close.onclick = () => finishResult();
+    if (out.status === 'done') {
+      const rec = bests.record(c.id, out.result);
+      lastResult = { id: c.id, ...out.result, isNew: rec.isNew, best: rec.best.score };
+      card.append(el('div', { className: 'score', textContent: out.result.score.toLocaleString('en-US') }));
+      if (out.result.medal) {
+        const m = el('div', { className: 'medal' }); m.style.setProperty('--m', MEDAL_COLOUR[out.result.medal]);
+        m.append(el('i', { style: `background:${MEDAL_COLOUR[out.result.medal]}` }), out.result.medal);
+        card.append(m, el('br'));
+      } else card.append(el('div', { className: 'detail', textContent: 'No medal this time' }));
+      if (rec.isNew && rec.previous) card.append(el('div', { className: 'newbest', textContent: 'NEW BEST' }));
+      card.append(el('div', { className: 'detail', textContent: out.result.detail }),
+        el('div', { className: 'best', textContent: rec.isNew ? (rec.previous ? `Last best ${rec.previous.score}` : 'Your first run here') : `Your best ${rec.best.score}` }));
+      emit({ type: 'result', id: c.id, kind: c.kind, score: out.result.score, medal: out.result.medal, isNew: rec.isNew });
+    } else {
+      lastResult = { id: c.id, failed: out.reason };
+      card.append(el('h2', { textContent: 'No score' }), el('div', { className: 'detail', textContent: out.reason }));
+      emit({ type: 'fail', id: c.id, kind: c.kind, reason: out.reason });
+    }
+    card.append(el('div', { className: 'row' }, retry, close));
+    layer.append(card);
+    run = null;
+  }
+  function finishResult() { clearCard(); phase = 'free'; dismissed = current?.id ?? null; current = null; }
+  function quit(reason = 'Stopped.') { if (phase === 'run' || phase === 'count') end({ status: 'failed', reason }); }
+
+  // ------------------------------------------------------------ the waypoint (set on the map, followed on the road)
+  const guide = createRouteGuide(scene, ground);
+  let navigator = null, waypoint = null, offSince = 0;
+  const placeOf = (x, z) => geography.districts?.districts?.find((d) => d.polygons.some(([outer, ...holes]) => pointInPolygon(x, z, outer) && !holes.some((h) => pointInPolygon(x, z, h))))?.name ?? null;
+  function plot() {
+    const me = playerPos(get());
+    waypoint.route = me ? navigator.route(me, waypoint) : null;
+    waypoint.s = 0; waypoint.i = 1; offSince = 0;
+    if (waypoint.route) guide.set(waypoint.route, waypoint); else guide.clear();
+  }
+  /** Set the waypoint: `{ id }` a thing to do, or `{ x, z }` anywhere (it lands on the nearest street). */
+  function setWaypoint(target) {
+    navigator ??= createNavigator(roads);
+    const c = target.id ? byId.get(target.id) : null;
+    if (target.id && !c) return null;
+    const at = navigator.snap(c ? c.start.x : target.x, c ? c.start.z : target.z, c ? 600 : 250);
+    if (!at) { toast('No street there: pick a spot nearer a road'); return null; }
+    const place = placeOf(at.x, at.z);
+    act.cancelDrive?.();
+    waypoint = { id: c?.id ?? null, x: c ? c.start.x : at.x, z: c ? c.start.z : at.z, name: c ? c.name : [at.edge.name || 'Unnamed street', place].filter(Boolean).join(', ') };
+    plot();
+    toast(waypoint.route ? `Waypoint set: ${waypoint.name} · ${metres(waypoint.route.length)}` : `Waypoint set: ${waypoint.name}`);
+    cityMap.refresh();
+    emit({ type: 'waypoint', id: waypoint.id, x: waypoint.x, z: waypoint.z });
+    return waypointInfo();
+  }
+  function clearWaypoint(note = null) {
+    if (!waypoint) return;
+    act.cancelDrive?.();
+    waypoint = null; guide.clear();
+    if (note) toast(note);
+    cityMap.refresh();
+  }
+  const waypointInfo = () => (waypoint ? { id: waypoint.id, x: waypoint.x, z: waypoint.z, name: waypoint.name, length: waypoint.route?.length ?? null, left: waypoint.route ? Math.max(0, waypoint.route.length - waypoint.s) : null, off: waypoint.off ?? null } : null);
+  wayBtn.onclick = () => clearWaypoint('Waypoint cleared');
+  /** Jump there: the cab is put on the street at the waypoint (free roam only). Returns true when it went. */
+  function jumpToWaypoint() {
+    const g = get();
+    const why = jumpRefusal({ mode: g.mode, walking: g.walking, riding: g.riding, raceBusy: raceBusy(), runLive: phase === 'run' || phase === 'count', fare: g.fare, waypoint });
+    if (why) { toast(why); return false; }
+    const c = waypoint.id ? byId.get(waypoint.id) : null, at = jumpTarget(waypoint, c), name = waypoint.name;
+    const went = at.heading !== undefined ? act.place(at) : act.travel?.(at.x, at.z);
+    if (!went) { toast('No clear street there to put the cab'); return false; }
+    closeMap();
+    if (c) { if (phase === 'free') dismissed = null; } else clearWaypoint();
+    toast('You jumped to ' + name);
+    emit({ type: 'jump', id: c?.id ?? null, x: at.x, z: at.z });
+    return true;
+  }
+  // "Drive me there" (owner, 2026-12-04: "clicking the map could make the car drive itself there"): main.js drives the
+  // cab like Ride Along to the waypoint; any steering, throttle or brake input takes the wheel back.
+  function driveToWaypoint() {
+    if (!waypoint) return { ok: false, message: 'Set a waypoint first' };
+    const out = act.drive?.({ x: waypoint.x, z: waypoint.z, name: waypoint.name }, phase === 'run' || phase === 'count') ?? { ok: false, message: 'Not available here' };
+    if (out.ok) { if (cityMap.isOpen) closeMap(); autopilotOn = true; }
+    toast(out.message, out.ok ? 3.2 : 2.2);
+    return out;
+  }
+  let autopilotOn = false;
+  function followAutopilot(g) {
+    if (autopilotOn && !g.autopilot) {
+      autopilotOn = false;
+      if (g.autopilotEnded === 'arrived' && waypoint) clearWaypoint('You have arrived: ' + waypoint.name);
+      else if (g.autopilotEnded !== 'arrived') toast('You have the wheel');
+    }
+  }
+  function followWaypoint(g, dt, shown) {
+    const me = playerPos(g);
+    if (!waypoint || !me) { guide.update(dt, 0, camera.position, false); return; }
+    if (!waypoint.route) { if ((offSince += dt) > 2) plot(); guide.update(dt, 0, camera.position, false); return; }
+    const p = progressOn(waypoint.route, me.x, me.z, waypoint.s, 260);
+    waypoint.off = p.d;
+    if (p.d < 40) { waypoint.s = p.s; waypoint.i = p.i; offSince = 0; }
+    // (off the line for a moment: a missed turn, a short cut. A new way is found from where the car is.)
+    else if ((offSince += dt) > 1.2) plot();
+    guide.update(dt, waypoint.s, camera.position, shown);
+    const left = Math.hypot(waypoint.x - me.x, waypoint.z - me.z);
+    if (!g.autopilot && left < (waypoint.id ? RULES.markerReach : 16)) clearWaypoint(waypoint.id ? null : 'You have arrived: ' + waypoint.name);
+  }
+
+  // ------------------------------------------------------------ the map (L)
+  const describe = (c) => (c.kind === 'jump' ? `Gold: ${c.par} m, clean` : c.kind === 'trial' ? `Par ${clock(c.par)} · ${(c.course.length / 1000).toFixed(1)} km`
+    : c.kind === 'delivery' ? `${RULES.delivery.drops} drops · ${RULES.delivery.seconds} s` : c.kind === 'drift' ? `${RULES.drift.seconds} s in the ring`
+      : c.kind === 'trap' ? 'Gold: 72 mph' : `${c.targets.length} sights · ${RULES.photo.seconds / 60} min`);
+  const cityMap = createCityMap({
+    host: layer, geography, list, kinds: KINDS, districts: DISTRICTS, landmarks: LANDMARKS, bests, describe,
+    player: () => { const g = get(), me = playerPos(g); return me ? { x: me.x, z: me.z, heading: (g.walking ? me : g.car)?.heading ?? 0 } : null; },
+    waypoint: () => waypoint,
+    pick: (target) => setWaypoint(target),
+    clear: () => clearWaypoint('Waypoint cleared'),
+    start: (id) => begin(id),
+    jump: () => jumpToWaypoint(),
+    drive: () => driveToWaypoint(),
+    driveState: () => { const g = get(); return g.autopilot ? 'driving' : 'ready'; },
+  });
+  const openMap = () => cityMap.open(), closeMap = () => cityMap.close();
+  openBtn.onclick = () => (cityMap.isOpen ? closeMap() : openMap());
+
+  // ------------------------------------------------------------ keys
+  // (Escape closes the map before the game's own Escape, which opens the drive menu, sees it)
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && cityMap.isOpen) { closeMap(); e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  addEventListener('keydown', (e) => {
+    if (e.repeat || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '')) return;
+    const key = e.key.toLowerCase();
+    if (key === 'l') { cityMap.isOpen ? closeMap() : openMap(); return; }
+    if (cityMap.isOpen && (key === '+' || key === '=' || key === '-')) { cityMap.zoom(key === '-' ? 1 / 1.5 : 1.5); return; }
+    if (key === 'y') { if (phase === 'intro' && current) begin(current.id); else if (phase === 'result' && current) begin(current.id); return; }
+    if (key === 'x') {
+      if (cityMap.isOpen) closeMap();
+      else if (phase === 'intro') { dismissed = current.id; phase = 'free'; current = null; clearCard(); }
+      else if (phase === 'result') finishResult();
+      else if (phase === 'run' || phase === 'count') quit('You stopped the run.');
+      return;
+    }
+    if (key === 'k' && phase === 'run' && current?.kind === 'photo') snapAsked = 'key';
+  });
+
+  // ------------------------------------------------------------ the minimap overlay
+  let wayShown = false;
+  function drawMini(g) {
+    const map = document.getElementById('map');
+    const me = playerPos(g);
+    if (!map || map.offsetParent === null || !me) { mini.hidden = true; return; }
+    const r = map.getBoundingClientRect();
+    mini.hidden = false;
+    Object.assign(mini.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    if (mini.width !== map.width || mini.height !== map.height) { mini.width = map.width; mini.height = map.height; }
+    const c = mini.getContext('2d'), w = mini.width, h = mini.height, heading = (g.car ?? me).heading ?? 0;
+    c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, w, h);
+    c.translate(w * 0.5, h * 0.7); c.scale(1.12, 1.12); c.rotate(-heading);
+    const reach = Math.hypot(w, h) / 1.12;
+    const pin = (x, z, colour, glyph) => {
+      let dx = x - me.x, dz = z - me.z;
+      const d = Math.hypot(dx, dz), lim = reach * 0.42;
+      if (d > lim) { dx *= lim / d; dz *= lim / d; } // (beyond the edge: held at the edge, pointing the way)
+      c.save(); c.translate(dx, dz); c.rotate(heading);
+      c.beginPath(); c.arc(0, 0, 7, 0, Math.PI * 2); c.fillStyle = colour; c.fill(); c.lineWidth = 2; c.strokeStyle = '#16272b'; c.stroke();
+      c.fillStyle = '#16272b'; c.font = '800 8px system-ui'; c.textAlign = 'center'; c.fillText(glyph, 0, 3);
+      c.restore();
+    };
+    if (phase === 'run' && run?.state.hud.target) { const t = run.state.hud.target; pin(t.x, t.z, '#ffd36b', '•'); return; }
+    if (waypoint && wayShown) {
+      // (the way on the small map: the next stretch of the purple line, then the waypoint itself, held at the edge when far)
+      if (waypoint.route) {
+        const { points, cum } = waypoint.route;
+        c.beginPath(); c.moveTo(0, 0);
+        for (let i = Math.max(1, waypoint.i); i < points.length && cum[i - 1] < waypoint.s + 900; i++) c.lineTo(points[i][0] - me.x, points[i][1] - me.z);
+        c.lineJoin = c.lineCap = 'round';
+        c.strokeStyle = 'rgba(18,12,30,.8)'; c.lineWidth = 9; c.stroke();
+        c.strokeStyle = MAP_INK.route; c.lineWidth = 5.5; c.stroke();
+      }
+      pin(waypoint.x, waypoint.z, MAP_INK.route, '');
+    }
+    // other drivers online (multiplayer/online-store.mjs) within the small map's reach: a blue arrow each
+    for (const o of onlineDrivers()) {
+      const dx = o.x - me.x, dz = o.z - me.z;
+      if (Math.hypot(dx, dz) > reach * 0.45) continue;
+      c.save(); c.translate(dx, dz); c.rotate(o.heading ?? 0);
+      c.beginPath(); c.moveTo(0, -8); c.lineTo(5.5, 6); c.lineTo(0, 3); c.lineTo(-5.5, 6); c.closePath();
+      c.fillStyle = ONLINE_INK; c.strokeStyle = '#0d1a22'; c.lineWidth = 1.5; c.stroke(); c.fill();
+      c.restore();
+    }
+    const near = list.map((k) => ({ k, d: Math.hypot(k.start.x - me.x, k.start.z - me.z) })).filter((o) => o.d < 600).sort((a, b) => a.d - b.d).slice(0, 6);
+    for (const { k } of near) pin(k.start.x, k.start.z, KINDS[k.kind].colour, KINDS[k.kind].glyph);
+  }
+
+  // ------------------------------------------------------------ each frame
+  function sample(g, dt) {
+    camera.getWorldDirection(viewDir);
+    const pose = { x: camera.position.x, z: camera.position.z, fx: viewDir.x, fz: viewDir.z };
+    const flat = Math.hypot(pose.fx, pose.fz) || 1;
+    pose.fx /= flat; pose.fz /= flat;
+    return { t: runT, dt, car: g.car, onFoot: g.walking ? { x: g.walking.x, z: g.walking.z } : null, view: pose };
+  }
+  function hud(h, g) {
+    const c = current;
+    runBox.hidden = false;
+    const urgent = c.kind !== 'trial' && h.clock < 10;
+    runBox.replaceChildren(el('small', { textContent: KINDS[c.kind].label }), el('div', { className: 'name', textContent: c.name }),
+      el('div', { className: 'clock' + (urgent ? ' urgent' : ''), textContent: clock(h.clock) }),
+      el('div', { className: 'lines', textContent: h.lines.join('\n') }), el('div', { className: 'bar' }, el('i', { style: `width:${Math.round(100 * Math.max(0, Math.min(1, h.progress)))}%` })));
+    const q = el('button', { className: 'quit' }); q.append('Stop', el('kbd', { textContent: 'X' })); q.onclick = () => quit('You stopped the run.');
+    runBox.append(q);
+    const me = playerPos(g);
+    if (h.target && me) {
+      arrow.hidden = false;
+      const bearing = Math.atan2(h.target.x - me.x, -(h.target.z - me.z)), look = Math.atan2(viewDir.x, -viewDir.z);
+      arrow.querySelector('svg').style.transform = `rotate(${bearing - look}rad)`;
+      arrow.querySelector('span').textContent = `${h.target.label} · ${Math.round(Math.hypot(h.target.x - me.x, h.target.z - me.z))} m`;
+    } else arrow.hidden = true;
+  }
+
+  function onEvents(events, g) {
+    for (const e of events) {
+      if (e.type === 'photo') {
+        toast('Got it: ' + e.target.name);
+        const shot = { id: e.target.id, name: e.target.name, lat: e.target.lat, lon: e.target.lon, x: e.target.x, z: e.target.z, source: 'playground', challenge: current.id, at: Date.now() };
+        try { globalThis.__fogAlbum?.capture?.(shot); } catch (err) { console.warn('album capture', err); }
+        emit({ type: 'photo', id: current.id, kind: 'photo', sight: e.target.id });
+      } else if (e.type === 'miss') toast(e.hint);
+      else if (e.type === 'drop') toast(`Drop ${e.n} delivered · ${e.street}`);
+      else if (e.type === 'takeoff') toast(`Airborne at ${Math.round(e.speed * MPH)} mph!`, 1.2);
+    }
+    void g;
+  }
+
+  function frame(ms) {
+    const dt = Math.min(0.2, Math.max(0, (ms - lastFrame) / 1000));
+    lastFrame = ms;
+    try { tick(dt); } catch (error) { console.error('playground', error); }
+    requestAnimationFrame(frame);
+  }
+  function tick(dt) {
+    const g = get();
+    if (performance.now() > toastUntil) toastBox.style.opacity = '0';
+    const me = playerPos(g);
+    const live = phase === 'count' || phase === 'run';
+    // (a race, the fly view or the intro menu ends a run without a score)
+    if (live && (g.mode !== 'driver' || raceBusy())) quit(g.mode !== 'driver' ? 'The run was stopped.' : 'A race started: the run was stopped.');
+    // Keep the windscreen clear. Active targets and the chosen route draw separately.
+    const hideMarkers = g.mode === 'intro' || raceBusy() || Boolean(g.autopilot) ||
+      (g.mode !== 'flight' && (g.walking ? g.eyeLevel : g.cameraMode === 'cabin'));
+    openBtn.hidden = g.mode === 'intro';
+    if (phase === 'free' && me && eligible(g)) {
+      const speed = g.walking ? 0 : Math.abs(g.car.speed);
+      let best = null, bd = Infinity;
+      for (const c of list) { const d = Math.hypot(c.start.x - me.x, c.start.z - me.z); if (d < bd) { bd = d; best = c; } }
+      // (a card put away shows again once the player has left its marker)
+      if (dismissed && byId.has(dismissed) && Math.hypot(byId.get(dismissed).start.x - me.x, byId.get(dismissed).start.z - me.z) > RULES.rearm) dismissed = null;
+      if (best && bd <= RULES.markerReach && speed <= RULES.markerSpeed && best.id !== dismissed) showIntro(best);
+    } else if (phase === 'intro') {
+      if (!me || !eligible(g) || Math.hypot(current.start.x - me.x, current.start.z - me.z) > RULES.markerReach + 12) { dismissed = null; phase = 'free'; current = null; clearCard(); }
+    } else if (phase === 'count') {
+      countLeft -= dt;
+      count.hidden = false;
+      count.textContent = countLeft > 0 ? String(Math.ceil(countLeft)) : 'GO!';
+      if (countLeft <= -0.5) count.hidden = true;
+      if (countLeft <= 0 && phase === 'count') { phase = 'run'; runT = 0; }
+    } else if (phase === 'run') {
+      if (countLeft > -0.5) { countLeft -= dt; if (countLeft <= -0.5) count.hidden = true; }
+      runT += dt;
+      const s = sample(g, dt);
+      if (snapAsked) { s.snap = true; if (snapAsked !== 'key' && snapAsked.x !== undefined) s.view = snapAsked; snapAsked = null; }
+      const out = run.step(s);
+      onEvents(out.events, g);
+      if (out.status === 'running') hud(out.hud, g);
+      else end(out);
+    }
+    if (phase !== 'run') { runBox.hidden = true; arrow.hidden = true; }
+    // The waypoint's line and arrow: out of the way during a run, a race and a fare (they have their own guides).
+    followAutopilot(g);
+    wayShown = Boolean(waypoint) && !live && (g.mode === 'driver' || Boolean(g.autopilot)) && !raceBusy() && !(g.fare?.phase === 'pickup' || g.fare?.phase === 'drop');
+    followWaypoint(g, dt, wayShown);
+    wayBtn.hidden = !(waypoint && wayShown) || cityMap.isOpen || phase !== 'free';
+    if (waypoint && wayShown && me && phase === 'free' && !cityMap.isOpen) {
+      camera.getWorldDirection(viewDir);
+      // (the arrow points along the road ahead, not through the blocks: at the line 60 m on, at the waypoint when close)
+      let aim = waypoint;
+      if (waypoint.route && waypoint.route.length - waypoint.s > 70) {
+        const { points, cum } = waypoint.route; let i = Math.max(1, waypoint.i);
+        while (i < points.length - 1 && cum[i] < waypoint.s + 60) i++;
+        aim = { x: points[i][0], z: points[i][1] };
+      }
+      arrow.hidden = false;
+      arrow.classList.add('way');
+      arrow.querySelector('svg').style.transform = `rotate(${Math.atan2(aim.x - me.x, -(aim.z - me.z)) - Math.atan2(viewDir.x, -viewDir.z)}rad)`;
+      arrow.querySelector('span').textContent = `${waypoint.name} · ${metres(waypoint.route ? Math.max(0, waypoint.route.length - waypoint.s) : Math.hypot(waypoint.x - me.x, waypoint.z - me.z))}`;
+    } else arrow.classList.remove('way');
+    if (phase !== 'count' && phase !== 'run') count.hidden = true;
+    view.update(dt, camera.position, { active: phase === 'run' || phase === 'count' ? current?.id : null, hidden: hideMarkers, targetAt: phase === 'run' ? run?.state.hud.target : null,
+      quiet: phase !== 'run' && phase !== 'count' && (g.fare?.phase === 'pickup' || g.fare?.phase === 'drop') });
+    drawMini(g);
+  }
+  requestAnimationFrame(frame);
+
+  // ------------------------------------------------------------ the shared hooks
+  const api = Object.freeze({
+    nearest(x, z, n = 1) {
+      return list.map((c) => ({ id: c.id, kind: c.kind, name: c.name, district: c.district, x: c.start.x, z: c.start.z, d: Math.hypot(c.start.x - x, c.start.z - z), best: bests.get(c.id)?.score ?? null }))
+        .sort((a, b) => a.d - b.d).slice(0, n);
+    },
+    photoTaken(pose = null) {
+      if (phase !== 'run' || current?.kind !== 'photo') return false;
+      snapAsked = pose && pose.x !== undefined ? { x: pose.x, z: pose.z, fx: pose.fx, fz: pose.fz } : 'album';
+      return true;
+    },
+    on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    // (tests and pictures)
+    list: () => list.map((c) => ({ id: c.id, kind: c.kind, name: c.name, district: c.district, start: { ...c.start }, crest: c.crest, gate: c.gate, par: c.par ?? null, course: c.course ? { length: c.course.length, start: c.course.start, finish: c.course.finish } : null })),
+    start: (id) => begin(id),
+    stop: () => quit('You stopped the run.'),
+    openMap, closeMap,
+    /** Set the waypoint to a thing to do (`{ id }`) or to a point (`{ x, z }`); the purple line leads there. */
+    setWaypoint: (target) => setWaypoint(target),
+    clearWaypoint: () => clearWaypoint(),
+    driveToWaypoint: () => driveToWaypoint(),
+    waypoint: () => waypointInfo(),
+    /** Jump there: put the cab on the street at the waypoint (free roam only; refused with a toast otherwise). */
+    jumpToWaypoint: () => jumpToWaypoint(),
+    map: () => ({ ...cityMap.info(), project: cityMap.project, look: cityMap.look }),
+    route: (id, s) => { const c = byId.get(id); return c?.course ? c.course.route.at(s) : null; },
+    state: () => ({ phase, id: current?.id ?? null, t: runT, hud: run?.state.hud ?? null, last: lastResult, bests: bests.all(), view: view.info(), dismissed, waypoint: waypointInfo(), guide: guide.info(), mapOpen: cityMap.isOpen }),
+  });
+  globalThis.__fogPlayground = api;
+  return api;
+}

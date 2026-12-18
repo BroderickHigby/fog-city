@@ -68,9 +68,10 @@ def meadow_set(N=1024, size=8.0, seed=3):
     n1 = K.noise(N, seed, beta=2.4, low=3)
     n2 = K.noise(N, seed + 1, beta=1.0, low=60)
     n3 = K.noise(N, seed + 2, beta=1.6, low=12)
-    green = K.lin((88, 118, 52))
-    olive = K.lin((122, 128, 66))
-    straw = K.lin((150, 136, 92))
+    # Mottled brown-green: sedum, strawberry and dry native grasses (Commons: Living Roof 1 to 5).
+    green = K.lin((84, 104, 50))
+    olive = K.lin((112, 106, 60))
+    straw = K.lin((132, 110, 76))
     t1 = K.smooth(-1.0, 1.4, n1)[..., None]
     t2 = K.smooth(0.9, 2.2, n3)[..., None]
     alb = green * (1 - t1) + olive * t1
@@ -178,7 +179,29 @@ PAVE = kit.material("academy_paving", base=kit.texture(pva, "plaza paving", q=2)
                     mr=kit.texture(pvm, "plaza roughness", size=128, q=8), rough=1.0, tile=(6.0, 6.0))
 STEEL = kit.material("academy_white_steel", color=(226, 228, 226), rough=0.42, metal=0.3)
 DARK = kit.material("academy_shadow_steel", color=(86, 90, 92), rough=0.5, metal=0.6)
-PORT = kit.material("academy_porthole_glass", color=(150, 166, 172), rough=0.06, metal=0.2)
+PORT = kit.material("academy_porthole_glass", color=(112, 132, 144), rough=0.04, metal=0.6)
+RIM = kit.material("academy_porthole_rim", color=(120, 124, 124), rough=0.35, metal=0.7)
+# The front curtain wall is clear: the planetarium and rainforest spheres show through it.
+def clear_set(N=256, size=6.0, pitch=1.5, transom=3.0):
+    """Clear panes (cut out: the renderer never blends) between pale mullions and transoms."""
+    u, v = K.grid_uv(N, N)
+    X, Y = u * size, (1 - v) * size
+    mx = np.minimum(X % pitch, pitch - X % pitch)
+    my = np.minimum(Y % transom, transom - Y % transom)
+    frame = (mx < 0.04) | (my < 0.04)
+    alb = np.where(frame[..., None], K.lin((196, 198, 196)), K.lin((150, 170, 176)))
+    alpha = np.where(frame, 255, 0).astype(np.uint8)
+    return np.concatenate([K.srgb8(alb), alpha[..., None]], -1)
+
+
+CLEAR = kit.material("academy_clear_glass", base=kit.texture(clear_set(), "clear front glazing"), rough=0.3, metal=0.4,
+                     double=True, cutoff=0.5, tile=(6.0, 6.0))
+CEILING = kit.material("academy_interior", color=(118, 116, 110), rough=0.9)
+PLANET = kit.material("academy_planetarium_sphere", color=(150, 152, 150), rough=0.55, metal=0.2)
+FOREST = kit.material("academy_rainforest_sphere", color=(62, 92, 66), rough=0.3, metal=0.2)
+CLOTHES = [kit.material(f"academy_visitor_{i}", color=c, rough=0.85) for i, c in enumerate(
+    [(40, 52, 84), (176, 52, 44), (220, 214, 198), (58, 58, 60), (196, 160, 60), (70, 110, 80), (120, 80, 110)])]
+SKIN = [kit.material(f"academy_skin_{i}", color=c, rough=0.7) for i, c in enumerate([(224, 178, 140), (160, 110, 76), (96, 64, 44)])]
 RAIL = kit.material("academy_rail", color=(190, 194, 194), rough=0.35, metal=0.8)
 FOLIAGE = kit.material("academy_foliage", base=kit.texture(K.foliage_atlas(seed=19), "fern and eucalyptus"), rough=0.85, double=True, cutoff=0.5)
 TRUNK = kit.material("academy_trunk", color=(110, 96, 78), rough=0.95)
@@ -187,6 +210,8 @@ SHADOW = kit.material("academy_stair_shadow", color=(92, 90, 86), rough=0.9)
 DOORS = kit.material("light_office_glass.004", color=(150, 160, 166), base=kit.texture(glass_set(lit=1.0, pitch=1.5, transom=2.6)[0], "entrance doors"),
                      emissive=(1, 1, 1), emissive_tex=kit.texture(glass_set(lit=1.0, pitch=1.5, transom=2.6)[2], "entrance glow"), rough=0.08, metal=0.3, tile=(6.0, 6.0))
 RED = kit.material("academy_red_pylon", color=(196, 58, 44), rough=0.5)
+BANNER_A = kit.material("academy_banner_deep", color=(28, 52, 92), rough=0.8)
+BANNER_B = kit.material("academy_banner_reef", color=(24, 98, 128), rough=0.8)
 
 # ------------------------------------------------------------------ living roof height field
 
@@ -248,8 +273,13 @@ def build_roof():
     for a, b in [((px0, pz0), (px1, pz0)), ((px1, pz0), (px1, pz1)), ((px1, pz1), (px0, pz1)), ((px0, pz1), (px0, pz0))]:
         kit.wall(b, a, ROOF - 0.2, ROOF + 0.6, STEEL)
     # porthole skylights in rings on the two domes (some propped open)
-    for di, (cx, cz, r, ht) in enumerate(DOMES[:2]):
-        rings = [(0.18, 6), (0.38, 12), (0.58, 17)] if di == 1 else [(0.25, 7), (0.5, 12)]
+    # Every mound carries its portholes (Commons: CA Academy of Sciences Living Roof 1 to 8): the two
+    # big domes in five dense rings up to the crown, the five small mounds in one or two rings.
+    for di, (cx, cz, r, ht) in enumerate(DOMES):
+        if di < 2:
+            rings = [(0.0, 1), (0.16, 6), (0.32, 11), (0.48, 16), (0.64, 21), (0.8, 25)]
+        else:
+            rings = [(0.0, 1), (0.42, 6)] if r < 10.5 else [(0.0, 1), (0.36, 6), (0.66, 10)]
         for rf, n in rings:
             for k in range(n):
                 a = 2 * math.pi * k / n + rf * 3
@@ -258,8 +288,8 @@ def build_roof():
                 e = 0.3
                 nrm = np.array([-(roof_h(x + e, z) - roof_h(x - e, z)) / (2 * e), 1.0, -(roof_h(x, z + e) - roof_h(x, z - e)) / (2 * e)])
                 nrm /= np.linalg.norm(nrm)
-                rad = 1.0 + 0.25 * (di == 0)
-                tilt = 0.35 if (k % 4 == 0) else 0.0
+                rad = 0.72 if di < 2 else 0.6
+                tilt = 0.35 if (k % 5 == 0 and rf > 0.3) else 0.0
                 porthole(np.array([x, y, z]), nrm, rad, tilt, a)
     # edge of the meadow: a low steel upstand and the glass guard rail of the roof walk
     ring_ = [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]
@@ -270,13 +300,14 @@ def porthole(c, n, r, tilt, a):
     t = np.cross(n, [0.0, 0.0, 1.0])
     t = t / (np.linalg.norm(t) + 1e-9)
     b = np.cross(n, t)
-    seg = 14
+    # Flush skylights: a low dark steel rim, glass that reflects the sky, set into the planting.
+    seg = 10
     ang = np.linspace(0, 2 * math.pi, seg + 1)
-    base = [c + r * (math.cos(q) * t + math.sin(q) * b) for q in ang]
-    top = [p + n * 0.35 for p in base]
+    base = [c + r * (math.cos(q) * t + math.sin(q) * b) - n * 0.05 for q in ang]
+    top = [p + n * 0.17 for p in base]
     G = np.stack([np.array(base), np.array(top)], 1)
-    kit.grid(G, DARK, smooth=True, closed_u=True, flip=True)
-    lid = [p + n * (0.36 + tilt * (1 + math.cos(q - a)) * 0.5 * r) for p, q in zip(top[:-1], ang[:-1])]
+    kit.grid(G, RIM, smooth=True, closed_u=True, flip=True)
+    lid = [p + n * (0.1 + tilt * 0.5 * (1 + math.cos(q - a)) * 0.5 * r) for p, q in zip(top[:-1], ang[:-1])]
     kit.poly([tuple(p) for p in lid], PORT, face=tuple(n))
 
 
@@ -296,7 +327,8 @@ def build_walls():
             pa = a if a[0] > b[0] else b
             pb = b if a[0] > b[0] else a
             kit.wall(pa, (split, pa[1]), FLOOR - 4, ROOF, LIME)
-            kit.wall((split, pa[1]), pb, FLOOR - 4, ROOF, GLASS)
+            kit.wall((split, pa[1]), pb, FLOOR - 4, FLOOR, LIME)
+            kit.wall((split, pa[1]), pb, FLOOR, ROOF, CLEAR)
             # arched niches on the limestone wing (the old African Hall front)
             for k in range(6):
                 x = GL["right"] - 6 - k * 7.0
@@ -315,6 +347,17 @@ def build_walls():
             kit.walls([tuple(q0 - d * 0.05), tuple(q1 - d * 0.05), tuple(q1 + d * 0.05), tuple(q0 + d * 0.05)], FLOOR, ROOF - 0.2, STEEL)
     # interior floor slab line and the roof's fascia over the glass
     kit.walls(gl, ROOF - 0.3, ROOF + 0.1, DARK)
+    build_interior()
+
+
+def build_interior():
+    """What shows through the clear front: the ceiling, a back wall, and the two great spheres
+    (the planetarium to the south-west, the glass rainforest dome to the north-east)."""
+    x0, x1, z0, z1 = GL["left"] + 0.3, GL["right"] - 0.3, GL["front"] + 0.3, GL["back"] - 0.3
+    kit.flat([(x0, z0), (x1, z0), (x1, z1), (x0, z1)], ROOF - 0.45, CEILING, down=True)
+    kit.quad((x1, FLOOR, 19.0), (x0, FLOOR, 19.0), (x0, ROOF - 0.4, 19.0), (x1, ROOF - 0.4, 19.0), CEILING, face=(0, 0, -1))
+    kit.ellipsoid((-28.0, FLOOR + 7.5, 4.0), (12.5, 12.5, 12.5), 22, 10, PLANET, y_cut=FLOOR)
+    kit.ellipsoid((27.0, FLOOR + 7.5, 4.0), (13.0, 13.0, 13.0), 22, 10, FOREST, y_cut=FLOOR)
 
 
 def niche(x, z, w, h):
@@ -402,6 +445,31 @@ def build_plaza():
         kit.box(-34.0, y - 0.04, z0 - 0.03, 34.0, y + 0.005, z0 + 0.02, NOSING)
         kit.box(-34.0, y - rise + 0.01, z0 - 0.02, 34.0, y - rise + 0.05, z0, SHADOW)
     build_entrance()
+    build_visitors(n)
+
+
+def build_visitors(n):
+    """Visitors on the front steps and the porch: standing, walking, sitting on the treads."""
+    rr = np.random.default_rng(1853)
+    rise = max(0.0, FLOOR - ground(0.0, FRONT - 6.0)) / n
+    for i in range(34):
+        x = float(rr.uniform(-31, 31))
+        k = int(rr.integers(0, n + 4))
+        if k >= n:   # on the porch
+            y, z = FLOOR, float(FRONT + rr.uniform(1, 8))
+        else:
+            y, z = FLOOR - (k + 1) * rise, FRONT - (k + 0.5) * 0.38
+        cloth, legs, skin = CLOTHES[i % 7], CLOTHES[(i * 3 + 3) % 7], SKIN[i % 3]
+        seated = k < n and rr.random() < 0.35
+        h = float(rr.uniform(1.55, 1.85))
+        if seated:
+            kit.box(x - .2, y, z - .45, x + .2, y + .18, z + .05, legs)
+            kit.box(x - .22, y + .18, z - .05, x + .22, y + .18 + h * .34, z + .17, cloth)
+            kit.ellipsoid((x, y + .3 + h * .34, z + .06), (.1, .12, .11), 6, 3, skin)
+        else:
+            kit.box(x - .17, y, z - .1, x + .17, y + h * .47, z + .1, legs)
+            kit.box(x - .23, y + h * .47, z - .13, x + .23, y + h * .82, z + .13, cloth)
+            kit.ellipsoid((x, y + h * .9, z), (.1, .12, .11), 6, 3, skin)
 
 
 def build_entrance():
@@ -426,6 +494,17 @@ def build_entrance():
     kit.box(x0 - 1.1, FLOOR + 4.6, cz0 - 0.1, x1 + 1.1, FLOOR + 5.05, cz0 + 0.05, STEEL)
     for x in (x0, x1):
         kit.cylinder(x, cz0 + 0.4, 0.11, FLOOR, FLOOR + 4.7, 10, STEEL)
+    # stair handrails (stainless, on posts) and the two tall exhibit banners on the porch posts
+    foot = ground(0.0, FRONT - 6.0)
+    for x in (-8.0, -3.0, 3.0, 8.0):
+        a, b = (x, FLOOR + 1.0, FRONT + 0.3), (x, foot + 1.0, FRONT - max(1, int(round(max(0.0, FLOOR - foot) / 0.17))) * 0.38)
+        kit.tube(a, b, 0.035, 0.035, 6, RAIL)
+        for t in (0.0, 0.5, 1.0):
+            px, py, pz = (a[0], a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t)
+            kit.tube((px, py - 1.0, pz), (px, py, pz), 0.03, 0.03, 5, RAIL)
+    for x, mat in ((x0 - 1.6, BANNER_A), (x1 + 1.6, BANNER_B)):
+        kit.box(x - 0.9, FLOOR + 2.2, zf - 0.45, x + 0.9, FLOOR + 9.2, zf - 0.38, mat)
+        kit.box(x - 1.0, FLOOR + 9.2, zf - 0.5, x + 1.0, FLOOR + 9.3, zf - 0.33, DARK)
     # the red pylon (no lettering)
     kit.box(11.2, FLOOR, zf - 1.6, 12.4, FLOOR + 10.5, zf - 1.1, RED)
     # palms and tree ferns in the front beds (from the photographs of the porch)
@@ -461,6 +540,14 @@ def shade(P, N, mat):
         k = k * (0.75 + 0.25 * K.smooth(0.0, 2.0, P[:, 1] - FLOOR + 0.3))
     if name == "academy_living_roof":
         k = 0.92 + 0.08 * np.sin(P[:, 0] * 0.11) * np.sin(P[:, 2] * 0.13 + 1.0)
+        # Brown and green mottling at 4 to 15 m, so the roof reads as planting, not a lawn.
+        mot = np.clip(0.5 + 0.5 * (np.sin(P[:, 0] * 0.43 + np.sin(P[:, 2] * 0.31) * 2) * np.sin(P[:, 2] * 0.39 + 1.3)
+                                   + 0.6 * np.sin(P[:, 0] * 0.9 - P[:, 2] * 0.7)), 0, 1)
+        k = k * (0.84 + 0.2 * mot)
+        # Drifts of red-leaved stonecrop and darker strawberry among the green (Commons: Living Roof 4, 5).
+        patch = np.clip(np.sin(P[:, 0] * 0.21 + 0.7) * np.sin(P[:, 2] * 0.17) + 0.45 * np.sin((P[:, 0] + P[:, 2]) * 0.37), 0, 1)
+        brown = (1 - mot) * 0.5
+        return np.stack([k * (1 + 0.22 * patch + 0.12 * brown), k * (1 - 0.12 * patch - 0.06 * brown), k * (1 - 0.05 * patch - 0.18 * brown)], 1)
     k = np.where(N[:, 1] < -0.5, k * 0.7, k)
     return np.stack([k, k, k], 1)
 

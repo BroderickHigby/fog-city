@@ -3,10 +3,10 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { makeFoot, jumpFoot, stepFoot } from '../../src/sim/foot.ts';
 import { decodeColliderPack } from '../../src/sim/pack.ts';
-import { buildWorld, circleBlockedBand, meshGroundHeight, surfaceHeight } from '../../src/sim/world.ts';
-import { ferryArcadeFootWorld } from './ferry-arcade-foot.mjs';
+import { buildWorld, circleBlockedBand, groundWater, meshGroundHeight, surfaceHeight } from '../../src/sim/world.ts';
+import { ferryArcadeFootWorld, ferryMarketAt } from './ferry-arcade-foot.mjs';
 import { ferryNorthStation } from './ferry-north-station.mjs';
-import { ferryTransform } from './plan.mjs';
+import { ferryTransform, planSouthWaterfront, pointInPolygon } from './plan.mjs';
 
 const pack = readFileSync(new URL('../../public/tiles/sf/world.colliders.bin', import.meta.url));
 const tiles = decodeColliderPack(pack).tiles.filter(t => ['t0_0', 't0_-1', 't-1_-1', 't-1_0'].includes(t.tileId));
@@ -21,10 +21,10 @@ const dist = (feet, goal) => Math.hypot(feet.x - goal[0], feet.z - goal[1]);
 function start(world, point) {
   return makeFoot(point[0], meshGroundHeight(world, ...point), point[1], 0);
 }
-function move(world, from, goal, observe) {
+function move(world, from, goal, observe, support, circles = []) {
   let feet = { ...from, heading: Math.atan2(goal[0] - from.x, from.z - goal[1]) };
   for (let i = 0; i < 1300 && dist(feet, goal) > .04; i++) {
-    feet = stepFoot(world, feet, input, [], []);
+    feet = stepFoot(world, feet, input, [], circles, support);
     observe?.(feet);
   }
   return feet;
@@ -311,7 +311,7 @@ test('west columns and shut rear doors block the player while the northern side 
     const stop = move(walking, start(walking, bay(x,-10.4)), bay(x,-5));
     assert.ok(Math.abs(dist(stop,bay(x,-8.11)) - .35) < .035, 'column footprint ' + x);
   }
-  for (const x of [-18.31, -9.4, 0, 9.4, 18.31]) {
+  for (const x of [-18.31, -9.4, 9.4, 18.31]) {
     const stop = move(walking,start(walking,bay(x+.62,-1)),bay(x+.62,3.7));
     assert.ok(Math.abs(dist(stop,bay(x+.62,1.63)) - .35) < .035, 'rear glass ' + x);
     assert.equal(circleBlockedBand(walking,...bay(x,-2.2),.02,grade+3.7,grade+4.8),false);
@@ -615,4 +615,84 @@ test('the patio railing stops a walker, with open space between the rails and ab
   assert.ok(at(85.38,-2.62,.72,.74), 'table slab');
   assert.equal(at(85.38,-2.62,1.15,1.26), false, 'above the tabletop');
   assert.ok(at(87.63,-1.90,.50,.55), 'terrace planter');
+});
+
+test('walk through the central doors to a clear clock tower lobby and back outside', () => {
+  const bay = ferry.toWorld, outside = bay(0, -10.4), inside = bay(0, 10.8);
+  const feet = move(walking, start(walking, outside), inside, p => assert.ok(p.grounded));
+  assert.ok(dist(feet, inside) < .05, JSON.stringify(feet));
+  assert.equal(ferryMarketAt(feet), 'Ferry Building Marketplace');
+  assert.equal(ferryMarketAt(start(walking, outside)), 'Ferry Building');
+  assert.equal(ferryMarketAt(start(walking, bay(9.4, 0))), null);
+  assert.equal(ferryMarketAt({ ...feet, y: 20 }), null);
+  assert.ok(dist(move(walking, feet, outside), outside) < .05);
+  assert.ok(dist(move(street, start(street, outside), inside), inside) > 10);
+  const grade = meshGroundHeight(street, ferry.x, ferry.z);
+  for (const side of [-1, 1]) {
+    for (const [x, z] of [[4,6], [2.2,16], [2.2,36], [4,46]]) {
+      const target = bay(side*x, z);
+      assert.ok(!circleBlockedBand(walking,...target,.35,grade+.3,grade+1.8), 'clear at '+[side*x,z]);
+      assert.equal(ferryMarketAt(start(walking, target)), 'Ferry Building Marketplace');
+    }
+    for (const [x, z] of [[2,1.65], [4.6,6], [2.7,16], [2.7,36], [4.6,46], [2,50.75]]) {
+      assert.ok(circleBlockedBand(walking,...bay(side*x,z),.05,grade+.3,grade+1), 'solid at '+[side*x,z]);
+    }
+  }
+  assert.ok(!circleBlockedBand(walking,...bay(0,12),.05,grade+.3,grade+1));
+});
+
+test('walk under the tower to the Back Plaza deck and return without a drop at the door', t => {
+  const bay = ferry.toWorld, grade = meshGroundHeight(street, ferry.x, ferry.z);
+  const plan = planSouthWaterfront({
+    ground: (x,z) => meshGroundHeight(street,x,z),
+    water: (x,z) => groundWater(street,x,z),
+    include: { pier14:false, seawall:false, piers:false, pier30:false, greens:false, harbor:false, flags:false },
+  });
+  const deck = plan.walkable.find(d => d.id === 'ferry-bayside');
+  const support = (x,z) => pointInPolygon(x,z,deck.polygon) ? deck.top : null;
+  const plaza = bay(0,56);
+  const obstacles = plan.colliders.filter(c => dist(c,plaza) < 10);
+  let feet = start(walking,bay(0,-10)), ticks = 0;
+  for (const z of [7,19,27,38,48,51.53,56,51.53,48,38,27,19,7,-10]) {
+    const goal = bay(0,z);
+    feet = move(walking,feet,goal,p => {
+      assert.ok(p.grounded, 'lost footing on the way to '+z+' at '+JSON.stringify(p));
+      ticks++;
+    },support,obstacles);
+    assert.ok(dist(feet,goal)<.05, 'blocked going to '+z+' at '+JSON.stringify(feet));
+    if (z === -10) continue;
+    const height = z === 56 ? deck.top : grade + (z === 51.53 ? .09 : .18);
+    assert.ok(Math.abs(feet.y - height)<.006, 'wrong height at '+z+' of '+feet.y);
+    assert.equal(ferryMarketAt(feet), z > 50.81 ? null : 'Ferry Building Marketplace');
+  }
+  assert.ok(circleBlockedBand(street,...bay(0,48),.35,grade+.3,grade+1.8), 'the original street shell stays closed');
+  assert.ok(circleBlockedBand(walking,...bay(0,50.75),.05,grade+3.2,grade+3.3), 'rear lintel');
+  assert.ok(circleBlockedBand(walking,...bay(0,38),.05,grade+5.15,grade+5.3), 'rear ceiling');
+  t.diagnostic(ticks+' grounded ticks across both thresholds and the Back Plaza ramp.');
+});
+
+test('walk the full length of the market in either direction and return via the tower', () => {
+  const bay = ferry.toWorld, outside = bay(0,-10), grade = meshGroundHeight(street, ferry.x, ferry.z);
+  for (const z of [22,27,32]) {
+    assert.ok(circleBlockedBand(walking,...bay(-102.4,z),.05,grade+.3,grade+1));
+    assert.ok(!circleBlockedBand(walking,...bay(-103.1,z),.05,grade+.3,grade+1));
+  }
+  const route = [[0,9],[0,27]];
+  for (const side of [-1,1]) {
+    for (let i = 1; i <= 6; i++) route.push([side*i*16,27]);
+    for (let i = 5; i >= 0; i--) route.push([side*i*16,27]);
+  }
+  let feet = start(walking, outside);
+  for (const pos of route) {
+    const goal = bay(...pos);
+    feet = move(walking,feet,goal,p => assert.ok(p.grounded));
+    assert.ok(dist(feet,goal)<.05,'blocked at '+pos);
+    assert.ok(Math.abs(feet.y-grade-.18)<.003);
+    assert.equal(ferryMarketAt(feet),'Ferry Building Marketplace');
+  }
+  for (const pos of [[-99.8,27],[99.8,27],[11,22.9],[11,31.1],[-3,17]]) {
+    assert.ok(circleBlockedBand(walking,...bay(...pos),.05,grade+.3,grade+1), 'solid at '+pos);
+  }
+  const lobby = move(walking,feet,bay(0,9));
+  assert.ok(dist(move(walking,lobby,outside),outside)<.05);
 });

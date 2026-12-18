@@ -92,28 +92,60 @@ function label(road:MapRoad):{x:number;z:number;angle:number;length:number}|null
 }
 /** Bounded neighborhood paint; native Path2D is temporary and the caller retains only its raster. */
 export function paintAtlas(c:CanvasRenderingContext2D,atlas:MapAtlas,center:MapPoint,radius:number,size:number,pixelRatio=1,heading=0):void {
+  for(const _ of paintAtlasSteps(c,atlas,center,radius,size,pixelRatio,heading,Infinity));
+}
+/**
+ * The same paint in pieces of at most `chunk` shapes, for a caller that spreads one sheet over several frames
+ * (the cab's street map). It yields between pieces; the context's transform is the identity at every yield.
+ * Fills of one colour finish before their outlines start, so the picture is the one-piece paint's.
+ */
+export function* paintAtlasSteps(c:CanvasRenderingContext2D,atlas:MapAtlas,center:MapPoint,radius:number,size:number,pixelRatio=1,heading=0,chunk=400):Generator<void,void,void> {
   const scale=size/(2*radius),box:MapBounds=[center.x-radius*1.42,center.z-radius*1.42,center.x+radius*1.42,center.z+radius*1.42],features=atlas.query(box);
+  const world=():void=>{c.save();c.translate(size/2,size/2);c.rotate(-heading);c.scale(scale,scale);c.translate(-center.x,-center.z);c.lineJoin="round";c.lineCap="round";};
+  const step=Math.max(1,chunk);
   c.fillStyle=atlas.hasGround?MAP_COLORS.water:MAP_COLORS.land;c.fillRect(0,0,size,size);
-  c.save();c.translate(size/2,size/2);c.rotate(-heading);c.scale(scale,scale);c.translate(-center.x,-center.z);c.lineJoin="round";c.lineCap="round";
-  c.fillStyle=MAP_COLORS.land;
   for(const feature of features)if(feature.kind==="ground"){
-    const f=feature.field;if(!f.water){c.fillRect(f.x0,f.z0,(f.nx-1)*f.cellSizeM,(f.nz-1)*f.cellSizeM);continue;}
-    for(let z=0;z<f.nz-1;z++){let run=-1;for(let x=0;x<f.nx;x++){const land=x<f.nx-1&&f.water[z*f.nx+x]!==1;if(land&&run<0)run=x;if(!land&&run>=0){c.fillRect(f.x0+run*f.cellSizeM,f.z0+z*f.cellSizeM,(x-run)*f.cellSizeM,f.cellSizeM);run=-1;}}}
+    world();c.fillStyle=MAP_COLORS.land;
+    const f=feature.field;if(!f.water)c.fillRect(f.x0,f.z0,(f.nx-1)*f.cellSizeM,(f.nz-1)*f.cellSizeM);
+    else for(let z=0;z<f.nz-1;z++){let run=-1;for(let x=0;x<f.nx;x++){const land=x<f.nx-1&&f.water[z*f.nx+x]!==1;if(land&&run<0)run=x;if(!land&&run>=0){c.fillRect(f.x0+run*f.cellSizeM,f.z0+z*f.cellSizeM,(x-run)*f.cellSizeM,f.cellSizeM);run=-1;}}}
+    c.restore();yield;
   }
+  // One shape list at a time becomes paths of `step` shapes; `draw` runs once per path, inside the world transform.
+  const pieces=function*<T>(rows:readonly T[],add:(target:CanvasRenderingContext2D|Path2D,row:T)=>void,passes:readonly ((path:Path2D|null)=>void)[]):Generator<void,void,void>{
+    const paths:(Path2D|null)[]=[];
+    for(let pass=0;pass<passes.length;pass++)for(let from=0,i=0;from<rows.length;from+=step,i++){
+      world();let path=paths[i];
+      if(path===undefined){path=typeof Path2D!=="undefined"?new Path2D():null;if(path){for(let k=from;k<Math.min(rows.length,from+step);k++)add(path,rows[k]!);paths[i]=path;}}
+      if(!path){c.beginPath();for(let k=from;k<Math.min(rows.length,from+step);k++)add(c,rows[k]!);}
+      passes[pass]!(path);c.restore();
+      if(from+step<rows.length||pass<passes.length-1)yield;
+    }
+  };
   for(const kind of ["park","water","building"] as const)for(let shade=0;shade<(kind==="building"?3:1);shade++){
     const rows=features.filter((f):f is MapPolygon=>f.kind===kind&&f.shade===shade&&(kind==="park"||(f.bounds[2]-f.bounds[0])*scale>=.8&&(f.bounds[3]-f.bounds[1])*scale>=.8));if(!rows.length)continue;
-    const path=typeof Path2D!=="undefined"?new Path2D():null;if(!path)c.beginPath();for(const f of rows)f.rings.forEach((ring,index)=>polygon(path??c,ring,index>0));
-    c.fillStyle=kind==="park"?MAP_COLORS.park:kind==="water"?MAP_COLORS.water:MAP_COLORS.building[shade]!;if(path)c.fill(path);else c.fill();
-    c.strokeStyle=kind==="park"?MAP_COLORS.parkEdge:kind==="water"?MAP_COLORS.shore:MAP_COLORS.buildingEdge;c.lineWidth=1/scale;if(path)c.stroke(path);else c.stroke();
+    yield* pieces(rows,(target,f)=>f.rings.forEach((ring,index)=>polygon(target,ring,index>0)),[
+      path=>{c.fillStyle=kind==="park"?MAP_COLORS.park:kind==="water"?MAP_COLORS.water:MAP_COLORS.building[shade]!;if(path)c.fill(path);else c.fill();},
+      path=>{c.strokeStyle=kind==="park"?MAP_COLORS.parkEdge:kind==="water"?MAP_COLORS.shore:MAP_COLORS.buildingEdge;c.lineWidth=1/scale;if(path)c.stroke(path);else c.stroke();},
+    ]);
+    yield;
   }
   const roads=features.filter((f):f is MapRoad=>f.kind==="road");
   const groups=new Map<string,MapRoad[]>();for(const road of roads){const key=`${road.width}:${road.highway}`;const rows=groups.get(key);if(rows)rows.push(road);else groups.set(key,[road]);}
-  for(const rows of groups.values()){const path=typeof Path2D!=="undefined"?new Path2D():null;if(!path)c.beginPath();for(const road of rows)line(path??c,road.points);c.lineWidth=rows[0]!.width+2;c.strokeStyle=MAP_COLORS.streetEdge;if(path)c.stroke(path);else c.stroke();c.lineWidth=rows[0]!.width;c.strokeStyle=rows[0]!.highway?MAP_COLORS.highway:MAP_COLORS.street;if(path)c.stroke(path);else c.stroke();}
-  c.strokeStyle=MAP_COLORS.shore;c.lineWidth=1.2/scale;c.beginPath();for(const f of features)if(f.kind==="shore")line(c,f.points);c.stroke();c.restore();
+  for(const rows of groups.values()){
+    yield* pieces(rows,(target,road)=>line(target,road.points),[
+      path=>{c.lineWidth=rows[0]!.width+2;c.strokeStyle=MAP_COLORS.streetEdge;if(path)c.stroke(path);else c.stroke();},
+      path=>{c.lineWidth=rows[0]!.width;c.strokeStyle=rows[0]!.highway?MAP_COLORS.highway:MAP_COLORS.street;if(path)c.stroke(path);else c.stroke();},
+    ]);
+    yield;
+  }
+  world();c.strokeStyle=MAP_COLORS.shore;c.lineWidth=1.2/scale;c.beginPath();for(const f of features)if(f.kind==="shore")line(c,f.points);c.stroke();c.restore();
   if(typeof c.fillText!=="function")return;
-  c.font=`600 ${10*pixelRatio}px system-ui`;c.textAlign="center";c.textBaseline="middle";c.lineWidth=3*pixelRatio;
-  const used=new Set<string>(),placed:MapBounds[]=[];let count=0;
-  for(const road of roads){if(!road.name||used.has(road.name)||road.highway)continue;const p=label(road);if(!p)continue;const width=c.measureText(road.name).width;if(p.length*scale<width+12*pixelRatio)continue;
+  yield;
+  const font=():void=>{c.font=`600 ${10*pixelRatio}px system-ui`;c.textAlign="center";c.textBaseline="middle";c.lineWidth=3*pixelRatio;};
+  font();
+  const used=new Set<string>(),placed:MapBounds[]=[];let count=0,seen=0;
+  for(const road of roads){if(++seen%step===0){yield;font();}
+    if(!road.name||used.has(road.name)||road.highway)continue;const p=label(road);if(!p)continue;const width=c.measureText(road.name).width;if(p.length*scale<width+12*pixelRatio)continue;
     const dx=p.x-center.x,dz=p.z-center.z,x=size/2+(dx*Math.cos(heading)+dz*Math.sin(heading))*scale,y=size/2+(-dx*Math.sin(heading)+dz*Math.cos(heading))*scale;
     const b:MapBounds=[x-width/2-4,y-8*pixelRatio,x+width/2+4,y+8*pixelRatio];if(b[0]<8||b[2]>size-8||b[1]<8||b[3]>size-8||placed.some(other=>overlap(b,other)))continue;
     let angle=p.angle-heading;if(Math.cos(angle)<0)angle+=Math.PI;c.save();c.translate(x,y);c.rotate(angle);c.strokeStyle="#10161de8";c.fillStyle="#b6c3d0";c.strokeText?.(road.name,0,0);c.fillText(road.name,0,0);c.restore();placed.push(b);used.add(road.name);if(++count>=Math.min(32,Math.floor(size/(12*pixelRatio))))break;

@@ -123,19 +123,19 @@ export function paintRoughness(m: WetMasks): number {
   return mix(mix(PAINT_ROUGHNESS.dry, PAINT_ROUGHNESS.film, m.film), PAINT_ROUGHNESS.pool, m.puddle);
 }
 
-/** Value noise on the same hash as the shader's noise2, for the reference field. */
-export function noise2(x: number, y: number): number {
-  const hash = (ix: number, iy: number): number => fract(Math.sin(ix * 127.1 + iy * 311.7) * 43758.5453);
+// Node-material roads use the sine lattice; a renderer can supply its own matching hash.
+const sineHash = (ix: number, iy: number): number => fract(Math.sin(ix * 127.1 + iy * 311.7) * 43758.5453);
+export function noise2(x: number, y: number, hash = sineHash): number {
   const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
   const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
   return mix(mix(hash(ix, iy), hash(ix + 1, iy), ux), mix(hash(ix, iy + 1), hash(ix + 1, iy + 1), ux), uy);
 }
 
 /** The three-scale field at a world position; `pixel` is the pixel footprint in metres. */
-export function puddleField(x: number, z: number, pixel = 0): number {
+export function puddleField(x: number, z: number, pixel = 0, hash = sineHash): number {
   let sum = 0;
   PUDDLE_SCALES.forEach((s, i) => {
-    const n = noise2(x * s.freq[0] + s.offset[0], z * s.freq[1] + s.offset[1]);
+    const n = noise2(x * s.freq[0] + s.offset[0], z * s.freq[1] + s.offset[1], hash);
     const fade = i === 1 ? PUDDLE_MID_FADE : i === 2 ? PUDDLE_FINE_FADE : null;
     sum += s.weight * (fade ? mix(0.5, n, 1 - smoothstep(fade[0], fade[1], pixel)) : n);
   });

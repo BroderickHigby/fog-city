@@ -193,13 +193,26 @@ export function correctMarineDriveGltf(tileId, root, ground) {
 // so the same finish spans the tower legs, the truss and the cables. The GLB is not changed.
 // ORM blue holds a smooth noise the shader samples at 29 to 97 m for paint and weathering patches.
 // Baked floodlighting and night fixtures retain their emissive maps.
-const PAINT = { span: '#c8704f', tower: '#c06a4c', shadow: '#8c4f3c' };
+// International Orange is a deep red-orange (the model's own paint is linear 0.527, 0.056, 0.025). The
+// asset pass's albedo map averages a pale salmon (#c27156), which is only used for its variation
+// around that mean: the hue comes from here. A paler base read as pink in soft light and in haze.
+const PAINT = { span: '#c04b27', tower: '#bb4724', shadow: '#7f331f' };
 /** Night glow of the cream overlay panels on older bridge models (the paint colour before the asset pass). */
 const FLOOD_GLOW = new THREE.Color('#bc5c37');
 const PAINT_TILE_M = 4;
 const PAINT_MEAN = [0.53921, 0.1665, 0.09522];   // linear albedo mean of gg-paint_albedo.webp (meta.json)
 const PAINT_ROUGH = 0.6136;                       // mean of gg-paint_orm.webp green
-let paintMaps = null;
+let paintMaps = null, paintLoaded = 0;
+/**
+ * The paint maps count only once all three can be drawn. The texture gate (air-perf/texture-gate.js)
+ * holds a loaded image back for some seconds, and a map held in a shader's own uniform draws black
+ * until it is let through (version 0): the whole bridge stood black against the sky in that time.
+ */
+export function paintReady(maps = paintMaps, loaded = paintLoaded) {
+  if (!maps || maps.ggReady.value === 1) return Boolean(maps);
+  if (loaded >= 3 && [maps.ggAlbedo, maps.ggNormal, maps.ggOrm].every((u) => u.value?.version > 0)) maps.ggReady.value = 1;
+  return maps.ggReady.value === 1;
+}
 function bridgePaintMaps() {
   if (paintMaps) return paintMaps;
   paintMaps = {
@@ -208,9 +221,8 @@ function bridgePaintMaps() {
   };
   if (typeof document === 'undefined') return paintMaps;  // node tests: flat paint, no image loads
   const loader = new THREE.TextureLoader();
-  let left = 3;
   const load = (key, url, srgb) => {
-    const t = loader.load(url, () => { if (--left === 0) paintMaps.ggReady.value = 1; });
+    const t = loader.load(url, () => { paintLoaded++; paintReady(); });
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = 8;
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
@@ -223,26 +235,47 @@ function bridgePaintMaps() {
 }
 
 // The bridge stands in the same air as the headlands behind it: at 2 to 6 km the far tower and
-// the Marin end pale toward the horizon exactly as the hills do (art/landforms.js). Without the
-// far land (node tests, the bench) the strength is zero and nothing changes.
-const AIR_OFF = { ggHorizon: { value: new THREE.Color(0) }, ggAir: { value: new THREE.Vector2(16000, 0) } };
-let bridgeAir = null;
-function airUniforms() {
-  const land = LAND_AIR.uniforms;
-  if (!land?.uHorizon) return AIR_OFF;
-  return bridgeAir ??= { ggHorizon: land.uHorizon, ggAir: { value: new THREE.Vector2(land.uLandAir?.value.x ?? 16000, 1) } };
+// the Marin end pale toward the horizon as the hills do (art/landforms.js), and like the hills it
+// takes only the land's share of the scene fog. The scene fog is tuned for streets a few hundred
+// metres deep and grows with the square of the distance: at full strength it took a third of the
+// far tower's colour on a clear morning and half at dusk, and the International Orange went pale
+// pink. The marine fog weather keeps its full share (the land's share is 1 there), so the bridge
+// still goes into the fog. Without the far land (node tests, the bench, the low sky) the air
+// strength is zero, the fog share is one and nothing changes.
+// ggAir: visibility (m), air strength (0 or 1), share of the scene fog.
+const BRIDGE_AIR = { ggHorizon: { value: new THREE.Vector3() }, ggAir: { value: new THREE.Vector3(16000, 0, 1) } };
+/** Copy the far land's air into the bridge's uniforms (every frame: the weather changes it). */
+export function syncBridgeAir(land = LAND_AIR.uniforms, out = BRIDGE_AIR) {
+  if (land?.uHorizon?.value && land.uLandAir?.value) {
+    const h = land.uHorizon.value;   // the sky keeps it as a vector (linear radiance)
+    out.ggHorizon.value.set(h.x ?? h.r, h.y ?? h.g, h.z ?? h.b);
+    out.ggAir.value.set(land.uLandAir.value.x, 1, Math.min(1, Math.max(0, land.uLandAir.value.w)));
+  } else out.ggAir.value.set(16000, 0, 1);
+  return out;
 }
-const AIR_PARS = 'uniform vec3 ggHorizon;\nuniform vec2 ggAir;\n';
+function airUniforms() {
+  return syncBridgeAir();
+}
+const AIR_PARS = 'uniform vec3 ggHorizon;\nuniform vec3 ggAir;\n';
 const AIR_MIX = `#include <opaque_fragment>
       gl_FragColor.rgb = mix(gl_FragColor.rgb, ggHorizon, (1.0 - exp(-length(vViewPosition) / ggAir.x)) * ggAir.y);`;
+/** The scene fog of a bridge material, at the land's share of its density (three's own chunk, as patched by the look). */
+export function bridgeFog(fragmentShader, chunk = THREE.ShaderChunk.fog_fragment) {
+  return fragmentShader.replace('#include <fog_fragment>', chunk.replace(/\bvFogDepth\b/g, '( vFogDepth * ggAir.z )'));
+}
+/** Once a frame, from the bridge's rope lines (always drawn): the air of the moment, and the paint maps once they can be drawn. */
+function bridgeFrame() {
+  syncBridgeAir();
+  paintReady();
+}
 /** Concrete, asphalt and lamps of the bridge: distance haze only. */
 function standInAir(material) {
   if (!material?.isMeshStandardMaterial || material.userData.bridgeSteel || material.userData.bridgeAir) return;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, airUniforms());
-    shader.fragmentShader = AIR_PARS + shader.fragmentShader.replace('#include <opaque_fragment>', AIR_MIX);
+    shader.fragmentShader = AIR_PARS + bridgeFog(shader.fragmentShader.replace('#include <opaque_fragment>', AIR_MIX));
   };
-  material.customProgramCacheKey = () => 'gg-air-v1';
+  material.customProgramCacheKey = () => 'gg-air-v2';
   material.userData.bridgeAir = true;
   material.needsUpdate = true;
 }
@@ -258,7 +291,7 @@ function finishBridgeSteel(material) {
     Object.assign(shader.uniforms, maps, airUniforms());
     shader.vertexShader = 'varying vec3 vGgPos;\nvarying vec3 vGgNrm;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>', '#include <begin_vertex>\n vGgPos = position;\n vGgNrm = objectNormal;');
-    shader.fragmentShader = (tower ? '#define GG_TOWER\n' : '') + AIR_PARS + `varying vec3 vGgPos;
+    shader.fragmentShader = (tower ? '#define GG_TOWER\n' : '') + AIR_PARS + bridgeFog(`varying vec3 vGgPos;
 varying vec3 vGgNrm;
 uniform sampler2D ggAlbedo, ggNormal, ggOrm;
 uniform float ggReady, ggRough, ggTile;
@@ -327,9 +360,9 @@ mat3 ggFrame(vec3 eye, vec3 n, vec2 uv) {
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
       reflectedLight.indirectDiffuse *= mix(1.0, ggO.r, ggReady);
       reflectedLight.indirectSpecular *= mix(1.0, ggO.r, ggReady);`)
-      .replace('#include <opaque_fragment>', AIR_MIX);
+      .replace('#include <opaque_fragment>', AIR_MIX));
   };
-  material.customProgramCacheKey = () => tower ? 'gg-tower-paint-v3' : 'gg-span-paint-v3';
+  material.customProgramCacheKey = () => tower ? 'gg-tower-paint-v4' : 'gg-span-paint-v4';
   material.userData.bridgeSteel = true;
   material.needsUpdate = true;
 }
@@ -372,7 +405,7 @@ export function correctMarineDriveLandmark(model) {
   });
   out.paint = paint ? '#' + paint.color.getHexString() : null;
   // Ropes and cables that hold together at shore distance, and the near tower and cable detail.
-  out.detail = addBridgeDetail(model, paint, { uniforms: airUniforms(), pars: AIR_PARS, mix: AIR_MIX });
+  out.detail = addBridgeDetail(model, paint, { uniforms: airUniforms(), pars: AIR_PARS, mix: AIR_MIX, fog: bridgeFog, frame: bridgeFrame });
   stats.landmarks[model.name] = out;
   return out;
 }

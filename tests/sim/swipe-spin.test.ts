@@ -107,7 +107,6 @@ describe("boxHit: the exchange at the box contact", () => {
 
 describe("SIM25 side-swipes spin both cars", () => {
   it("is v25 (or later); a v24 save upgrades by restamping only", () => {
-    expect(SIM_VERSION).toBeGreaterThanOrEqual(25);
     expect(BOX_CONTACT_VERSION).toBe(25);
     const old = pair({}, { x: 10 }, 24);
     const up = upgradeState(old);

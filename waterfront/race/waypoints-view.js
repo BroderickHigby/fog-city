@@ -1,5 +1,6 @@
 // Race Dax: the waypoints drawn (waypoints.mjs places them) and their HUD. Shown only in a race.
-// Two instanced draws (the turn boards, the gates), emissive (unlit, untouched by fog, so they read
+// Two instanced draws (the turn boards and the gates, both floating: nothing stands under them); the boards
+// and gates emissive (unlit, untouched by fog, so they read
 // by day, at night, in fog and in the wet), no shadows, no colliders, each owned by
 // cullStaticInstances(mesh, passCullFor(scene)). The HUD: the next turn ("Left · 120 m") and, off the
 // course, an arrow back to it.
@@ -42,12 +43,22 @@ function gateTexture() {
 }
 const unlit = (map, opacity = 1) => new T.MeshBasicMaterial({ map, transparent: true, opacity, side: T.DoubleSide, toneMapped: false, fog: false, depthWrite: false });
 
-function hudElement(doc, id, css) {
+function hudElement(doc, id) {
+  // Each course caches its own boards, but only one course owns the HUD at a time.
+  const existing = doc.getElementById?.(id);
+  if (existing) return existing;
   const el = doc.createElement('div');
   el.id = id; el.hidden = true; el.setAttribute('role', 'status');
-  el.style.cssText = css;
-  doc.body.append(el);
+  (doc.getElementById?.('race-route') ?? doc.body).append(el);
   return el;
+}
+/** The turn line's place (CSS px from the top): at least `top`, 8 px under a shown caption, and on a phone
+ * (width <= `phone`) 8 px under the position line; "Back to the course" goes `back` px under it. */
+export const TURN_LINE = Object.freeze({ top: 58, gap: 8, back: 46, phone: 640 });
+/** caption, status: the bottom (px) of Dax's caption and of the position line, 0 when not shown; width: the view's. */
+export function turnLineTop({ caption = 0, status = 0, width = 1024 } = {}) {
+  const L = TURN_LINE;
+  return Math.round(Math.max(L.top, caption > 0 ? caption + L.gap : 0, width <= L.phone && status > 0 ? status + L.gap : 0));
 }
 const ARROW = '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M12 2 L20 12 L15 12 L15 22 L9 22 L9 12 L4 12 Z" fill="currentColor"/></svg>';
 
@@ -79,6 +90,8 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
     boardMesh.setColorAt(i, col.setRGB(1, 1, 1));
   });
   boardMesh.count = boards.length;
+  // (owner, 2026-12-03: "make sure the arrows are floating with no sticks down to the pavement": the boards
+  // hang in the air, lower edge 2.8 m up; no posts, base plates or bands under them)
   const gateMesh = new T.InstancedMesh(new T.PlaneGeometry(G.w, G.h), unlit(gateTexture()), Math.max(1, gates.length));
   gateMesh.name = 'race:gates';
   gates.forEach((g, i) => {
@@ -88,15 +101,36 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
     gateMesh.setColorAt(i, col.setRGB(.45, .45, .45));
   });
   gateMesh.count = gates.length;
+  // (drawn: every object the waypoints put in the scene, for info().meshes and the specs)
+  const drawn = [];
   for (const mesh of [boardMesh, gateMesh]) {
     mesh.castShadow = false; mesh.receiveShadow = false; mesh.visible = false; mesh.renderOrder = 3;
-    scene.add(mesh);
+    scene.add(mesh); drawn.push(mesh);
     if (registry) cullStaticInstances(mesh, registry);
   }
   const doc = globalThis.document;
-  const turnEl = doc ? hudElement(doc, 'race-turn', 'position:fixed;left:50%;top:136px;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:8px;padding:6px 14px 6px 10px;border-radius:6px;background:rgba(16,20,26,.82);color:#ffd23a;font:700 18px/1.1 system-ui,sans-serif;border-bottom:2px solid #ffb020;pointer-events:none') : null;
-  const backEl = doc ? hudElement(doc, 'race-back', 'position:fixed;left:50%;top:184px;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:8px;padding:6px 14px 6px 10px;border-radius:6px;background:rgba(40,12,12,.85);color:#ffd0c8;font:700 16px/1.1 system-ui,sans-serif;border-bottom:2px solid #ff5b5b;pointer-events:none') : null;
-  let next = -1, shown = false, lastTurn = '', lastBack = '';
+  // (review 2026-11-30: the turn line sits high, under the standings, so it never covers the boards at 40 m)
+  const turnEl = doc ? hudElement(doc, 'race-turn') : null;
+  const backEl = doc ? hudElement(doc, 'race-recovery') : null;
+  let next = -1, shown = false, lastTurn = '', lastBack = '', placeAge = 0, warning = null;
+  // (repair 2026-11-30: the turn line goes under Dax's caption when one shows and, on a phone, under the
+  // position line at the right; "Back to the course" sits 46 px under the turn line)
+  const bottomOf = (id) => {
+    const el = doc?.getElementById?.(id);
+    if (!el || el.hidden) return 0;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 ? r.bottom : 0;
+  };
+  const placeHud = () => {
+    // Touch layouts put both cues in the HUD grid. Only desktop needs offsets.
+    if (!doc || globalThis.matchMedia?.('(pointer: coarse)').matches) return;
+    const width = globalThis.innerWidth ?? 1024;
+    const map = width <= TURN_LINE.phone && doc.getElementById('navcard')?.getBoundingClientRect();
+    const status = Math.max(bottomOf('race-status'), map && map.top < 150 ? map.bottom : 0);
+    const top = turnLineTop({ caption: bottomOf('race-caption'), status, width });
+    if (turnEl && turnEl.style.top !== top + 'px') turnEl.style.top = top + 'px';
+    if (backEl && backEl.style.top !== top + TURN_LINE.back + 'px') backEl.style.top = top + TURN_LINE.back + 'px';
+  };
   // (a board the camera comes near shrinks away, so a board never fills the view as the chase
   // camera swings out through a turn: whole from WAYPOINTS.near[1] m, gone at near[0] m)
   const boardScale = new Float32Array(boards.length).fill(1), eye = new T.Vector3();
@@ -106,7 +140,8 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
     p.set(b.x, b.ground + b.y, b.z); sc.set((b.side > 0 ? 1 : -1) * k, k, k);
     boardMesh.setMatrixAt(i, k < .02 ? m.makeScale(0, 0, 0) : m.compose(p, q, sc));
   };
-  const info = { corners: corners.length, boards: boards.length, gates: gates.length, raised: boards.filter((b) => b.y > B.y).length, next: -1, turn: null, back: null };
+  // (meshes: everything drawn for the waypoints, by name: the boards and the gates, nothing under them)
+  const info = { meshes: drawn.map((o) => o.name), corners: corners.length, boards: boards.length, gates: gates.length, raised: boards.filter((b) => b.y > B.y).length, next: -1, turn: null, back: null };
 
   return {
     corners, boards, gates, info: () => ({ ...info, shown }),
@@ -117,6 +152,8 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
         if (turnEl && !turnEl.hidden) turnEl.hidden = true;
         if (backEl && !backEl.hidden) backEl.hidden = true;
         info.turn = info.back = null;
+        warning = null;
+        lastTurn = lastBack = '';
         return;
       }
       if (camera) {
@@ -141,14 +178,22 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
         });
       }
       // The next turn on the HUD, from 4 s of travel before it.
-      const w = turnWarning(lapCorners, sl, speed);
+      const w = turnWarning(lapCorners, sl, car?.speed < 0 ? -speed : speed, WAYPOINTS, warning);
+      warning = w;
       info.turn = w?.text ?? null;
       if (turnEl) {
-        const key = w ? w.text + w.side : '';
+        const key = w ? w.text + w.angle + w.brake : '';
         if (key !== lastTurn) {
           lastTurn = key;
           turnEl.hidden = !w;
-          if (w) turnEl.innerHTML = `<span style="display:inline-flex;transform:rotate(${(Math.max(-1.6, Math.min(1.6, w.angle)) * 180 / Math.PI).toFixed(0)}deg)">${ARROW}</span><span>${w.text}</span>`;
+          if (w) {
+            turnEl.classList.toggle('braking', w.brake);
+            turnEl.setAttribute('aria-label', w.brake ? 'Brake · ' + w.text : w.text);
+            const angle = Math.max(-1.6, Math.min(1.6, w.angle)) * 180 / Math.PI;
+            const label = w.brake ? 'Brake · ' + w.distance : w.text;
+            turnEl.innerHTML = `<span style="display:inline-flex;transform:rotate(${angle.toFixed(0)}deg)">${ARROW}</span><span>${label}</span>`;
+            placeHud(); placeAge = 0;
+          }
         }
       }
       // Off the course: an arrow back to it.
@@ -160,8 +205,11 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
           lastBack = key;
           backEl.hidden = !b;
           if (b) backEl.innerHTML = `<span style="display:inline-flex;transform:rotate(${(b.bearing * 180 / Math.PI).toFixed(0)}deg)">${ARROW}</span><span>Back to the course · ${Math.round(b.dist)} m</span>`;
+          if (b) { placeHud(); placeAge = 0; }
         }
       }
+      // (a caption can come or go while a line shows: measure again 4 times a second)
+      if ((w || b) && (placeAge += dt) > .25) { placeAge = 0; placeHud(); }
     },
   };
 }

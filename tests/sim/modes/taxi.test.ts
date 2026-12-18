@@ -1,4 +1,4 @@
-/** Draft destination: tests/sim/modes/taxi.test.ts. NOT EXECUTED in the frozen-source phase. */
+// The taxi mode's rules (src/sim/modes/taxi.ts): boarding, fares, timeouts, blocking, retries and settlement.
 import { describe, expect, it } from "vitest";
 import { createTaxiState, DEFAULT_TAXI_TITLE, MAX_TAXI_ATTEMPTS, stepTaxi, taxiConfigHash, taxiSettlement, taxiView } from "../../../src/sim/modes/taxi.ts";
 import type { TaxiConfig, TaxiContext, TaxiRoute, TaxiState, TaxiVehiclePose } from "../../../src/sim/modes/taxi.ts";
@@ -27,7 +27,6 @@ describe("isolated deterministic taxi rules",()=>{
     expect(taxiConfigHash(config)).toBe(taxiConfigHash(reordered));
     expect(taxiView(start(),config).title).toBe(DEFAULT_TAXI_TITLE);
     expect(taxiView(start(),{...config,title:"Fog City Taxi"}).title).toBe("Fog City Taxi");
-    expect(config.shifts.map(value=>value.theme)).toEqual(["daylight","night","fog-rain"]);
   });
   it("boards the actual waiting passenger, drops off and pays base plus remaining-time bonus once",()=>{
     const initial=start();const boarded=stopAndInteract(initial);

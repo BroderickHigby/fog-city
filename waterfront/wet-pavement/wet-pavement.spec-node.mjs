@@ -244,3 +244,36 @@ test('the governor steps down on slow frames, then turns everything off', () => 
   assert.deepEqual(wet.info().shading, { masks: 0, image: 0 }, 'the road takes its unpatched path');
   wet.dispose();
 });
+
+test('wheel water samples require pooled asphalt at the contact height and an enabled road shader', async () => {
+  const { standingWater } = await import('./puddles.mjs');
+  const { renderer } = recorder(), { s } = scene();
+  const view = camera([0, 4, 3], [0, 0, -1]);
+  const road = s.getObjectByName('road');
+  road.geometry = new T.PlaneGeometry(120, 120).rotateX(-Math.PI / 2);
+  const color = new T.Float32BufferAttribute(new Float32Array(12).fill(0.07), 3);
+  road.geometry.setAttribute('color', color);
+  let wetness = 1;
+  const water = createWetPavement({ renderer, scene: s, camera: view, mirror: false, wetness: () => wetness });
+  const draw = () => s.onBeforeRender(renderer, s, view, null);
+  draw();
+  let pool, dry;
+  for (let x = -40; x <= 40; x++) {
+    if (standingWater(x, 0, 0.7) > 0.9) pool = x;
+    if (!standingWater(x, 0, 0.7)) dry = x;
+  }
+  assert.ok(Number.isFinite(pool) && Number.isFinite(dry));
+  assert.ok(water.puddleAt(pool, 0, 0) > 0.9);
+  assert.equal(water.puddleAt(dry, 0, 0), 0);
+  assert.equal(water.puddleAt(pool, 0, 4), 0, 'separate higher deck');
+  assert.equal(water.puddleAt(pool + 120, 0, 0), 0, 'off the ribbon');
+  color.array.fill(0.75);
+  assert.equal(water.puddleAt(pool, 0, 0), 0, 'lane paint');
+  color.array.fill(0.07);
+  wetness = 0; draw();
+  assert.equal(water.puddleAt(pool, 0, 0), 0);
+  wetness = 1; draw(); water.setEnabled(false);
+  assert.equal(water.puddleAt(pool, 0, 0), 0);
+  assert.equal(createWetPavement({ quality: 'off' }).puddleAt(pool, 0, 0), 0);
+  water.dispose();
+});

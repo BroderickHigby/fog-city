@@ -20,14 +20,17 @@ import { bootWorld, simState, type FogWindow } from "./fixtures.ts";
 
 const EARLIER = ["hot-desk", "spill", "launch-day", "demoed-correctly"];
 
-async function feed(page: Page, driver: DemoDayDriver): Promise<SimState> {
+/** Replay the driver's frames in the page, with its commands (Try again) at their recorded ticks. */
+async function feed(page: Page, driver: DemoDayDriver, initialTick: number): Promise<SimState> {
   let actual: SimState | undefined;
   for (let at = 0; at < driver.frames.length; at += 500) {
-    actual = await page.evaluate(batch => {
+    const frames = driver.frames.slice(at, at + 500);
+    const events = driver.events.filter(event => event.tick > initialTick + at && event.tick <= initialTick + at + frames.length);
+    actual = await page.evaluate(([frames, events]) => {
       const handle = (window as unknown as FogWindow).__fogcity!;
-      handle.stepFrames!(batch);
+      handle.stepFrames!(frames, events);
       return handle.state();
-    }, driver.frames.slice(at, at + 500));
+    }, [frames, events] as const);
   }
   return actual ?? await simState(page);
 }
@@ -68,13 +71,16 @@ test("Demo Day completes in SF through real controls, the save panel and the bel
     writeFileSync("test-results/demo-day-driver-repro.json", JSON.stringify({ state: driver.state, previousState: driver.previousState, frames: driver.frames.length }));
     throw error;
   } finally { await page.setViewportSize({ width: 960, height: 540 }); }
-  console.info(`Demo Day planned: ${driver.frames.length} input frames`);
-  const final = await feed(page, driver);
+  // The pusher starts its 6 s update the tick the plaza is staged, 25 m out: when the bar fills
+  // before the player gets there the mission offers "Try again", and the driver takes it.
+  console.info(`Demo Day planned: ${driver.frames.length} input frames, ${driver.retries} retries of the interrupt`);
+  test.info().annotations.push({ type: "demo-day", description: `${driver.frames.length} input frames; the interrupt was retried ${driver.retries} times` });
+  const final = await feed(page, driver, initial.tick);
   expect(canonicalJson(final)).toBe(canonicalJson(driver.state));
   const done = final.ext.missions!.players.p1!;
   expect(done.completedIds).toContain("demo-day");
   expect(final.ext.dodge).toMatchObject({ contacts: 0, failures: 0 });
-  writeFileSync("test-results/demo-day-proof.json", JSON.stringify({ initialTick: initial.tick, finalTick: final.tick, frames: driver.frames.length, hash: hashState(final),
+  writeFileSync("test-results/demo-day-proof.json", JSON.stringify({ initialTick: initial.tick, finalTick: final.tick, frames: driver.frames.length, interruptRetries: driver.retries, hash: hashState(final),
     cashCents: final.ext.economy!.players.p1!.cashCents, vcQuarters: final.ext.heat!.players.p1!.vcQuarters, next: done.missionId }, null, 2));
   await page.screenshot({ path: "test-results/demo-day-complete.png" });
   expect(problems).toEqual([]);

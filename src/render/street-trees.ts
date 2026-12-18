@@ -4,6 +4,7 @@
 // instanced trunks and frond crowns. Render-only. Ids are `tree:<treeid>`.
 
 import * as THREE from "three";
+import { leafLook } from "./leaf-look.ts";
 import { foliageMipmaps, STREET_CROWN_DIAMETER, type PlacementSpecies } from "./foliage.ts";
 import { LocalInstances, type InstanceBlock, type InstanceSink } from "./instance-pool.ts";
 import { hashId } from "./street-furniture.ts";
@@ -378,7 +379,8 @@ function getPalms(): PalmProtos {
     crown: crownGeometry(), fan: fanGeometry(),
     trunkMat: new THREE.MeshStandardMaterial({ map: bark, bumpMap: bark, bumpScale: 0.05, vertexColors: true, roughness: 0.93, name: "fc:palm-trunk" }),
     fanMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, name: "fc:palm-fans" }),
-    crownMat: new THREE.MeshStandardMaterial({ map: frondTexture(), alphaTest: 0.42, alphaToCoverage: true, vertexColors: true, roughness: 0.82, side: THREE.DoubleSide, name: "fc:palm-fronds" }),
+    // tree-leaves (2026-11-30): sun through the fronds and no grey sky sheen (leaf-look.ts); frond normals stay their own
+    crownMat: leafLook(new THREE.MeshStandardMaterial({ map: frondTexture(), alphaTest: 0.42, alphaToCoverage: true, vertexColors: true, roughness: 0.82, side: THREE.DoubleSide, name: "fc:palm-fronds" }), { volume: false, through: 0.6 }),
   };
   return palms;
 }
@@ -452,6 +454,8 @@ let palmModelsVersion = 0;
 export function setPalmModels(set: PalmModelSet | null): void { palmModels = set; palmModelsVersion++; }
 /** Bumped by every setPalmModels(); street-detail re-places its palm cells when it changes. */
 export function palmModelVersion(): number { return palmModelsVersion; }
+/** The palm set in use now (null: procedural palms), for a module that stands its own palms from the same files. */
+export function currentPalmModels(): PalmModelSet | null { return palmModels; }
 
 /** The number of palms (either family) among `trees`. */
 export function countPalms(trees: readonly RenderTreeRecord[], classes: readonly string[]): number {

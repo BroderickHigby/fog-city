@@ -137,6 +137,15 @@ export function cableHeldAhead(route, s, reach, held) {
   for (let d = 0; d <= reach; d += 4) { const p = poseAt(route, ((s + d) % route.length + route.length) % route.length); if (held(p.x, p.z)) return d; }
   return Infinity;
 }
+/**
+ * True when a car's grip or its rear half (grip − SERVICE.halfLength) stands where `held` is true: a car a
+ * race finds on its course (race/hills.mjs) drives on out of it on its own line, past its stops and
+ * signals, and only then waits. (A car stopped short of the course has only its nose near it: it waits.)
+ */
+export function cableInHold(route, s, held) {
+  for (let d = -SERVICE.halfLength; d <= 1e-9; d += SERVICE.halfLength / 4) { const p = poseAt(route, ((s + d) % route.length + route.length) % route.length); if (held(p.x, p.z)) return true; }
+  return false;
+}
 export function stepCableCars(route, state, input = {}) {
   // held(x, z): true where a race holds the street (race/rail-hold.mjs): a car stops short of it, at
   // its stop when it is there, and goes on once it is clear. Without it nothing changes.
@@ -176,8 +185,11 @@ export function stepCableCars(route, state, input = {}) {
       }
       return;
     }
+    // (a car the race found on its course: no stop, no signal holds it there)
+    const inside = Boolean(held) && !player && cableInHold(route, car.s, held);
     if (car.mode === 'dwell') {
       car.t -= dt;
+      if (inside) { car.mode = 'run'; car.hold = 'clearing'; car.bell += 2; return; }
       const stop = route.stops[car.served];
       const red = stop && signalRed(aspect, stop, 0, 0);
       if (red) { car.hold = 'signal'; holds.signal++; }
@@ -199,11 +211,11 @@ export function stepCableCars(route, state, input = {}) {
     // Corner stops (the player skips them when holding the grip).
     const k2 = nextStop(route, car);
     const stop = k2 >= 0 ? route.stops[k2] : null;
-    if (stop && !player && stop.s < legEnd) limits.push([curve(stop.s - car.s, S.brake) + 0.12, 'stop']);
+    if (stop && !player && !inside && stop.s < legEnd) limits.push([curve(stop.s - car.s, S.brake) + 0.12, 'stop']);
     // The car ahead.
     if (gap < Infinity) limits.push([curve(gap - S.gap, S.brake), 'car']);
     // A race on the street ahead: stop short of it.
-    if (held) {
+    if (held && !inside) {
       const d = cableHeldAhead(route, car.s, car.v * car.v / (2 * S.brake) + CABLE_HOLD.look, held);
       if (d < Infinity) limits.push([curve(d - CABLE_HOLD.short, S.brake), 'race']);
     }
@@ -214,7 +226,7 @@ export function stepCableCars(route, state, input = {}) {
     }).find((e) => e.d > -0.5 && e.d < 60);
     if (entering && (zones[entering.t.id] ?? []).some((id) => id !== car.id)) limits.push([curve(entering.d - 0.5, S.brake), 'zone']);
     // Signals (the player at the grip keeps to them as well).
-    for (const sg of route.signals) {
+    for (const sg of inside ? [] : route.signals) {
       const d = sg.s - car.s;
       if (d < -0.3 || d > 70) continue;
       if (signalRed(aspect, sg, d, car.v)) { limits.push([curve(d, S.brake), 'signal']); break; }
@@ -237,7 +249,8 @@ export function stepCableCars(route, state, input = {}) {
     const prev = car.s;
     let next = car.s + car.v * dt;
     // Never past the car ahead, a stop, a table or an obstacle.
-    if (stop && !player && prev <= stop.s && next >= stop.s - 0.3 && car.v < 0.5) {
+    if (inside) car.hold = 'clearing';
+    if (stop && !player && !inside && prev <= stop.s && next >= stop.s - 0.3 && car.v < 0.5) {
       next = stop.s;
       car.v = 0;
       car.mode = 'dwell';

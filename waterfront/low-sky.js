@@ -9,6 +9,9 @@ export function createLowSky(scene,renderer){
  sun.position.set(-900,420,-460);scene.add(hemi,sun);
  const wu={deep:{value:new T.Color()},horizon:{value:new T.Color()},zenith:{value:new T.Color()},sunDir:{value:new T.Vector3()},sunTint:{value:new T.Color()},
    time:{value:0},waves:{value:1},fogDensity:{value:0},slope:{value:waterSlopeTexture(2)},spec:{value:0}};
+ // Share the full atmosphere's water inputs with local pools. Keep sunTint
+ // unscaled for the sea and sky, which apply their own highlight strengths.
+ Object.assign(wu,{tWater:wu.slope,uSunDir:wu.sunDir,uSunLight:{value:new T.Color()},uHemiSky:{value:new T.Color()}});
  const sea=new T.Mesh(new T.PlaneGeometry(24000,24000),new T.ShaderMaterial({
    uniforms:wu, polygonOffset:true,polygonOffsetFactor:0,polygonOffsetUnits:4,
    vertexShader:`varying vec3 w;void main(){w=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`,
@@ -29,6 +32,7 @@ export function createLowSky(scene,renderer){
       #include <colorspace_fragment>
     }`,
  }));
+ sea.name='low-sky-water';
  sea.rotation.x=-Math.PI/2;scene.add(sea);
  const sky=new T.Mesh(new T.SphereGeometry(1,24,12),new T.ShaderMaterial({
   side:T.BackSide,depthWrite:false,uniforms:{top:{value:new T.Color()},low:{value:new T.Color()},moonDir:wu.sunDir,moonTint:wu.sunTint,moonRadius:{value:0},stars:{value:0}},
@@ -65,6 +69,8 @@ export function createLowSky(scene,renderer){
   hemi.intensity = p.hemi.intensity;
   wu.deep.value.set(p.water.deep);wu.horizon.value.set(horizon);wu.zenith.value.set(p.sky.zenith);
   wu.sunDir.value.copy(sun.position).normalize();wu.sunTint.value.set(p.sun.color);
+  wu.uSunLight.value.copy(sun.color).multiplyScalar(sun.intensity);
+  wu.uHemiSky.value.copy(hemi.color).multiplyScalar(hemi.intensity);
   wu.waves.value=p.water.waves;wu.fogDensity.value=p.fog.density;wu.spec.value=p.water.spec;
   renderer.toneMappingExposure = 1.04;
  }

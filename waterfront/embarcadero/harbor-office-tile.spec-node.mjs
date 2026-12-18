@@ -80,7 +80,7 @@ for(const native of [true,false]) {
       onUnload(group){shop.unload(group);upper.unload(group);},
     });
     try {
-      for(let i=0;i<500;i++){
+      for(let i=0;i<6000;i++){
         streamer.update(136,266,40);if(streamer.settled())break;
         await new Promise(resolve=>setTimeout(resolve,2));
       }

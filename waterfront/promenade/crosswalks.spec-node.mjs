@@ -65,7 +65,7 @@ test('a retreating crosswalk walker plants and turns before taking a running ste
 test('travelers cross painted bands between real sidewalks during a red road signal, then walk back',()=>{
   const service=build(false);
   assert.ok(service.sites.length>=3);
-  assert.ok(build(true).people.length<service.people.length);
+  assert.deepEqual(build(true).people,service.people,'graphics quality cannot change the crossing paths or their timing');
   assert.equal(new Set(service.people.map(w=>w.id)).size,service.people.length);
   for(const site of service.sites){
     const walkers=service.people.filter(w=>w.site===site);

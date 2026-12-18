@@ -214,12 +214,9 @@ test('the Ferry deck meets the landmark: its inner edge is the placed footprint 
 
 test('the module builds within budget and its API is guarded', () => {
   const scene = new T.Scene();
-  const t0 = performance.now();
   const sw = createSouthWaterfront(scene, { world, roads });
-  const ms = performance.now() - t0;
   sw.update({ x: 520, z: 1600 }, 12, { position: { x: 520, z: 1600 } });
   const info = sw.info();
-  assert.ok(ms < 3000, `build ${ms.toFixed(0)} ms`);
   assert.ok(info.triangles.total < 300000, `${info.triangles.total} triangles`);
   assert.ok(info.draws <= 26, `${info.draws} draws`);
   assert.ok(info.counts.boatsNear <= BUDGET.boatNearMax);

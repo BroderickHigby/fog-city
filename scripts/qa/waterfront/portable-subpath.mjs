@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
 import { preview } from 'vite';
+import { STREET_TABLES } from '../../../waterfront/load-time/street-tables.mjs';
 
 if (!process.argv[2]) throw Error('Pass the standalone waterfront build directory.');
 const directory = path.resolve(process.argv[2]);
@@ -16,10 +17,16 @@ try {
   const origin = 'http://127.0.0.1:' + port;
   const launch = process.env.WATERFRONT_BROWSER_CHANNEL ? {channel: process.env.WATERFRONT_BROWSER_CHANNEL} : {};
   browser = await chromium.launch({...launch, args: ['--enable-unsafe-swiftshader']});
-  const page = await browser.newPage({viewport: {width: 480, height: 320}});
+  const page = await browser.newPage({viewport: {width: 480, height: 320}, isMobile: true, hasTouch: true, deviceScaleFactor: 1});
   const locations = new Set();
+  const requests = new Set();
   const failures = [];
   page.on('pageerror', error => failures.push(error.message));
+  // An attempted fallback can fail before the server sends a response.
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.origin === origin && url.protocol === 'http:') requests.add(url.pathname);
+  });
   page.on('response', response => {
     const url = new URL(response.url());
     if (url.protocol !== 'http:' || url.origin !== origin) return;
@@ -32,7 +39,24 @@ try {
   await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro', null, {timeout: 180000});
   await page.getByRole('button', {name: 'Take the wheel'}).dispatchEvent('click', {detail: 1});
   await page.waitForFunction(() => window.__waterfront?.info().mode === 'driver', null, {timeout: 30000});
-  assert(locations.has(base + 'city-assets/tiles/sf/world.colliders.bin'));
+  // A stale fixed-width game canvas used to scale down the whole phone HUD after rotation.
+  for (const viewport of [{width: 568, height: 320}, {width: 320, height: 568}]) {
+    await page.setViewportSize(viewport);
+    await page.waitForFunction(({width, height}) => {
+      const canvas = document.querySelector('#world canvas');
+      return canvas.width === width && canvas.height === height && canvas.clientWidth === width
+        && Math.abs(window.visualViewport.scale - 1) < .01;
+    }, viewport, {timeout: 30000});
+  }
+  const packs = [...locations].filter(path => path === base + 'city-assets/tiles/sf/world.colliders.bin' ||
+    (path.startsWith(base + 'assets/') && /\/streets-[a-f0-9]{16}\.bin$/.test(path)));
+  assert.equal(packs.length, 1, 'exactly one city collision pack');
+  for (const name of ['street-tables', 'walk-0', 'walk-1'])
+    assert([...locations].some(url => url.startsWith(base + 'assets/' + name + '-')), name);
+  for (const file of STREET_TABLES)
+    assert(!requests.has(base + 'city-assets/tiles/sf/' + file), 'unexpected fallback to ' + file);
+  for (const i of [0, 1])
+    assert(!requests.has(base + 'city-assets/models/humanoid-vat-adult-lod' + i + '.bin'), 'unexpected animation fallback');
   assert([...locations].some(url => url.startsWith(base + 'city-assets/models/') && url.endsWith('.glb')));
   const credits = await page.request.get(origin + base + 'north-beach/credits.html');
   assert.equal(credits.status(), 200);

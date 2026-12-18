@@ -11,6 +11,10 @@ import * as T from 'three';
 import { cullInstances } from '../../src/render/pass-cull.ts';
 
 const REF_H = 18, REF_R = 10.5;
+// Radius of each reference model's lower wood, including leaning trunks.
+const TRUNK = { cypress: 1.22, pine: 1.07, ficus: 1.12, broad: 1.05, willow: 2.30 };
+const widthScale = t => (t.crown / 2) / REF_R;
+export const squareTrunkRadius = t => TRUNK[t.form] * widthScale(t);
 const seeded = (seed) => { let s = seed >>> 0; return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296); };
 function noise3(x, y, z) {
   const s = Math.sin(x * 1.7 + y * 3.1) * Math.cos(z * 2.3 - x * 0.9) + Math.sin(y * 4.3 + z * 1.3) * 0.5 + Math.sin(x * 5.1 - z * 4.7 + y) * 0.25;
@@ -97,15 +101,17 @@ export function referenceConifer(kind, variant, detail = 1) {
     // The clipped street trees of Steiner Street (Indian laurel fig): a stout pale trunk, three or four short
     // limbs from about 2 m, and one dense, rounded, pollarded crown about 6 m across and 4.5 m deep.
     // Reference 18 m tall like the others: instances scale it to about 7 m.
-    masses.push([0, 11.0, 0, 8.6, 6.0, 8.2, 1.0, 150]);
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * 6.283 + rand() * 0.8;
-      masses.push([Math.cos(a) * 5.0, 9.4 + rand() * 2.5, Math.sin(a) * 5.0, 4.8, 4.0, 4.6, 0.9, 36]);
+    // Postcard pass: an umbrella, not a ball. The crown starts at about 3.3 m (the trunk and its fork show below
+    // it, as in the 2022 photographs), spreads wider than it is deep and is uneven at the rim.
+    masses.push([0, 12.6, 0, 9.4, 4.6, 9.0, 1.0, 150]);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * 6.283 + rand() * 0.8;
+      masses.push([Math.cos(a) * 6.2, 11.4 + rand() * 1.8, Math.sin(a) * 6.2, 4.6, 3.2, 4.4, 0.9, 32]);
     }
-    limb(wood, [0, -0.5, 0], [0, 6.0, 0], 1.05, 0.85, detail ? 8 : 4);
-    for (let i = 0; detail && i < 3; i++) {
-      const a = (i / 3) * 6.283 + 0.4;
-      limb(wood, [0, 5.4, 0], [Math.cos(a) * 2.4, 8.4, Math.sin(a) * 2.4], 0.55, 0.4, 6);
+    limb(wood, [0, -0.5, 0], [0.3, 5.2, 0.1], 1.05, 0.8, detail ? 8 : 4);
+    for (let i = 0; i < (detail ? 4 : 3); i++) {
+      const a = (i / (detail ? 4 : 3)) * 6.283 + 0.4;
+      limb(wood, [0.3, 4.8, 0.1], [Math.cos(a) * 3.6, 10.2, Math.sin(a) * 3.6], 0.5, 0.32, detail ? 6 : 4);
     }
     for (const [x, y, z, a, b, c, shade, cards] of masses) mass(core, sprays, rand, kind, x, y, z, a, b, c, shade, cards, detail);
     return { core: geometry(core), sprays: geometry(sprays), wood: geometry(wood) };
@@ -162,6 +168,9 @@ export function referenceConifer(kind, variant, detail = 1) {
 
 /** Distance (metres) inside which a tree is drawn in full; beyond it the far tier stands in. */
 export const NEAR_M = 65;
+/** The street trees in front of the row (6 figs on Steiner, 3 willows at the Hayes corner) stay full out to the
+ * postcard eye on the lawn (86 to 135 m away): 9 trees only. */
+export const NEAR_STREET_M = 220;
 const FAR_M = 2600;
 
 /**
@@ -171,7 +180,8 @@ const FAR_M = 2600;
  * full crown size, a trunk, about 300 triangles), which holds the canopy from 800 m. update(eye) moves trees
  * between the tiers.
  */
-export function createConifers(trees, { shadows = true, textures = {}, passCull = null } = {}) {
+export function createConifers(trees, { shadows = true, textures = {}, passCull = null, nearRange = NEAR_M } = {}) {
+  const nearFor = (kind) => (kind === 'ficus' || kind === 'willow' ? NEAR_STREET_M : nearRange);
   const group = new T.Group(); group.name = 'Alamo Square trees';
   const wood = new T.MeshStandardMaterial({ name: 'alamo:conifer-wood', color: 0x7a6552, roughness: 0.95, metalness: 0, map: textures.bark ?? null });
   const figWood = new T.MeshStandardMaterial({ name: 'alamo:fig-wood', color: 0xd9d2c2, roughness: 0.88, metalness: 0, map: textures.bark ?? null });
@@ -244,9 +254,9 @@ export function createConifers(trees, { shadows = true, textures = {}, passCull 
       for (const t of set.list) {
         const d = Math.hypot(t.x - eye.x, t.y + t.height * 0.5 - eye.y, t.z - eye.z);
         if (d > FAR_M) continue;
-        const s = t.height / REF_H, wd = (t.crown / 2) / REF_R;
+        const s = t.height / REF_H, wd = widthScale(t);
         o.position.set(t.x, t.y, t.z); o.rotation.set(0, t.turn, 0); o.scale.set(wd, s, wd); o.updateMatrix();
-        const target = d < NEAR_M ? set.nearMeshes : set.farMeshes, at = d < NEAR_M ? n++ : f++;
+        const near = d < nearFor(set.kind), target = near ? set.nearMeshes : set.farMeshes, at = near ? n++ : f++;
         for (const m of target) m.setMatrixAt(at, o.matrix);
       }
       for (const m of set.nearMeshes) { m.count = n; m.instanceMatrix.needsUpdate = true; }
@@ -267,7 +277,7 @@ export function createConifers(trees, { shadows = true, textures = {}, passCull 
         if (d > FAR_M) continue;
         const k = 0.9 + 0.2 * ((Math.sin(t.x * 3.1 + t.z * 1.7) + 1) / 2);
         tint.setRGB(k, k * (0.98 + 0.05 * Math.sin(t.z)), k * 0.94);
-        const target = d < NEAR_M ? set.nearMeshes : set.farMeshes, at = d < NEAR_M ? n++ : f++;
+        const near = d < nearFor(set.kind), target = near ? set.nearMeshes : set.farMeshes, at = near ? n++ : f++;
         for (const m of target) if (m.instanceColor) { m.setColorAt(at, tint); m.instanceColor.needsUpdate = true; }
       }
     }

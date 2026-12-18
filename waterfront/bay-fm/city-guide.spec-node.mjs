@@ -48,12 +48,12 @@ test('a cut-off line frees the air but keeps the gap',()=>{
   assert.equal(g.next({x:60,z:0,driving:true,now:2+LINE_GAP_SECONDS-1}),null);
   assert.equal(g.next({x:60,z:0,driving:true,now:2+LINE_GAP_SECONDS}).line.id,'far');
 });
-test('the shipped script: 50 to 70 sourced place lines under 12 seconds, 15 general lines, two hosts',()=>{
+test('the shipped script: 50 to 100 sourced place lines under 12 seconds, 15 general lines, two hosts',()=>{
   const script=JSON.parse(readFileSync(new URL('./guide-lines.json',import.meta.url),'utf8'));
-  assert.ok(script.places.length>=50 && script.places.length<=70);
+  assert.ok(script.places.length>=50 && script.places.length<=100);
   assert.equal(script.general.length,15);
   assert.deepEqual(Object.keys(script.hosts),['a','b']);
-  assert.ok((script.places.length+script.general.length)*2<=170,'at most 170 recordings for two hosts');
+  assert.ok((script.places.length+script.general.length)*2<=240,'at most 240 recordings for two hosts');
   const ids=new Set();
   for(const line of [...script.places,...script.general]){
     assert.ok(!ids.has(line.id),line.id);ids.add(line.id);

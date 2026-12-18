@@ -30,7 +30,8 @@
 //    unpatched look. Missing capability or quality 'off' installs nothing at all.
 import * as T from 'three';
 import { fcUniforms } from '../../src/render/materials.ts';
-import { WATER_SKIP_BELOW } from '../../src/render/road-water.ts';
+import { POOL_WETNESS, WATER_SKIP_BELOW } from '../../src/render/road-water.ts';
+import { asphaltCoverage, standingWater } from './puddles.mjs';
 import { installRoadPatch } from './shader.js';
 import { aimMirror, fitGrade, gradeNormal, heightAbove, passGate, viewSeesPlane } from './mirror.js';
 import { roadDistance } from './road-distance.js';
@@ -91,7 +92,7 @@ export function findCityMaterials(scene) {
 }
 
 function stub(reason) {
-  return Object.freeze({ info: () => ({ state: 'off', reason }), setEnabled() {}, dispose() {} });
+  return Object.freeze({ info: () => ({ state: 'off', reason }), puddleAt: () => 0, setEnabled() {}, dispose() {} });
 }
 
 const smoothTo = (from, to, dt, lag) => from + (to - from) * (1 - Math.exp(-dt / Math.max(lag, 1e-3)));
@@ -117,6 +118,7 @@ export function createWetPavement(options = {}) {
   const mirrorOn = opt.mirror !== false;
   const terrain = typeof opt.heightAt === 'function' ? opt.heightAt : null;
   const surface = roadSurface(scene, roadMaterials);
+  const contactColor = new T.Color();
   let surfaceOffset = 0;
   // The drawn ribbon where there is one; elsewhere the terrain plus the ribbon's learned lift.
   const sampleHeight = (x, z) => {
@@ -263,6 +265,7 @@ export function createWetPavement(options = {}) {
     return -normal.dot(anchor);
   }
 
+  const hiddenList = [], visibleList = [];
   function renderMirror(view, w) {
     const width = renderer.domElement.width, height = renderer.domElement.height;
     const scale = steps[stats.step].scale;
@@ -271,8 +274,12 @@ export function createWetPavement(options = {}) {
     if (!aimMirror(mirror, view, normal, w, uniforms.fcWpMatrix.value, opt.clipLift)) return false;
     const shadow = renderer.shadowMap, auto = shadow.autoUpdate, needs = shadow.needsUpdate;
     const previous = renderer.getRenderTarget();
-    const hidden = [...excluded, ...farAway(mirror.position)];
-    const visible = hidden.map((o) => o.visible);
+    // (reused lists: a few thousand far meshes were copied into new arrays every frame; air-perf 2026-12-01)
+    const hidden = hiddenList; hidden.length = 0;
+    for (const o of excluded) hidden.push(o);
+    for (const o of farAway(mirror.position)) hidden.push(o);
+    const visible = visibleList; visible.length = hidden.length;
+    for (let i = 0; i < hidden.length; i++) visible[i] = hidden[i].visible;
     const shown = roadMaterials.map((m) => m.visible);
     const t0 = performance.now();
     let query = null;
@@ -354,6 +361,14 @@ export function createWetPavement(options = {}) {
   scene.onBeforeRender = hook;
 
   return {
+    /** Standing water at a wheel on a drawn asphalt ribbon, in world coordinates. */
+    puddleAt(x, z, contactY) {
+      const wet = uniforms.fcWpWet.value;
+      if (!uniforms.fcWpState.value.x || wet <= POOL_WETNESS[0]) return 0;
+      const pool = standingWater(x, z, wet);
+      if (!pool || !Number.isFinite(surface.height(x, z, contactColor, contactY))) return 0;
+      return pool * asphaltCoverage(contactColor.r, contactColor.g, contactColor.b);
+    },
     /** Counters for overlays and tests. */
     info() {
       const failed = patches.map((p) => p.failed()).filter(Boolean);

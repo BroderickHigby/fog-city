@@ -4,6 +4,8 @@ import cafeImage from './vesuvio.webp';
 import corniceImage from './vesuvio-cornice.webp';
 import corniceProfile from './cornice-profile.json';
 import sources from './sources.json';
+import { AIR_LITE } from '../air-perf/lite.js';
+import { mergeStaticChildren } from '../air-perf/merge.js';
 
 // Across Jack Kerouac Alley. The street edges and roof elevations correspond to
 // the shipped Columbus Avenue colliders. Each UV section retains its position
@@ -62,6 +64,7 @@ export function addNorthBeachFronts(scene) {
       }
     }
     if (b.bay) addCafeCornice(root,width,b,edge);
+    if (AIR_LITE) mergeStaticChildren(root); // (air-perf 2: one draw per material, not one per quad: 48 -> 4)
     scene.add(root);
   }
 }

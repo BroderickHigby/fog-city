@@ -95,7 +95,7 @@ for (const format of ['compressed GLB', 'collider fallback']) {
       onReady:adapter.mount,onUnload:adapter.unload,onTileVisible:(id,visible)=>visibility.push([id,visible]),
     });
     try {
-      for(let i=0;i<700;i++){
+      for(let i=0;i<6000;i++){
         streamer.update(72,202,40); if(streamer.settled())break;
         await new Promise(resolve=>setTimeout(resolve,2));
       }

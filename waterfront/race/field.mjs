@@ -3,7 +3,8 @@
 // and a name, a car, a colour, a pace and a style of his or her own. Rivals race each other by the
 // same rules they race the player by (they pass, cover, slipstream, trade paint, never ram, never
 // drive at a person). Pure: no three.js, no DOM, no clock, no Math.random.
-import { createDax, stepDax, receiveHit, daxCircles, seeded } from './rival-driver.mjs';
+import { RIVAL_COLORS } from '../fleet-colors.mjs';
+import { createDax, stepDax, receiveHit, daxCircles, seeded, movedSpeed } from './rival-driver.mjs';
 import { RACE_TUNES } from './tune.mjs';
 import { BOOST } from './boost.mjs';
 import { CAR } from '../../src/sim/car.ts';
@@ -19,19 +20,19 @@ const TAXI = Object.freeze({ ...RACE_TUNES.taxi, boostCeiling: RACE_TUNES.taxi.b
  * which a boost hoarder lets his meter go).
  */
 export const FIELD = Object.freeze([
-  Object.freeze({ id: 'dax', name: 'Dax', style: 'the loud favourite', model: 'riptide-spider', paint: '#d4127a', tune: RACE_TUNES.riptide, drive: Object.freeze({}) }),
-  Object.freeze({ id: 'priya', name: 'Priya Okonjo', style: 'clean and fast', model: 'longshore-roadster', paint: '#13a6a0', tune: RACE_TUNES.longshore,
+  Object.freeze({ id: 'dax', name: 'Dax', style: 'the loud favourite', model: 'riptide-spider', paint: RIVAL_COLORS.dax, tune: RACE_TUNES.riptide, drive: Object.freeze({}) }),
+  Object.freeze({ id: 'priya', name: 'Priya Okonjo', style: 'clean and fast', model: 'longshore-roadster', paint: RIVAL_COLORS.priya, tune: RACE_TUNES.longshore,
     drive: Object.freeze({ pace: 1.02, mistakes: Object.freeze([45, 70]) }) }),
-  Object.freeze({ id: 'moss', name: 'Moss Calder', style: 'brakes late', model: 'taxi-sedan', paint: '#1d2027', tune: TAXI,
+  Object.freeze({ id: 'moss', name: 'Moss Calder', style: 'brakes late', model: 'taxi-sedan', paint: RIVAL_COLORS.moss, tune: TAXI,
     drive: Object.freeze({ pace: 1.06, brake: 10.5, grip: .82, mistakes: Object.freeze([20, 32]) }) }),
-  Object.freeze({ id: 'juno', name: 'Juno Reyes', style: 'drifts everything', model: 'compact-hatch', paint: '#94dc2a', tune: TAXI,
+  Object.freeze({ id: 'juno', name: 'Juno Reyes', style: 'drifts everything', model: 'compact-hatch', paint: RIVAL_COLORS.juno, tune: TAXI,
     drive: Object.freeze({ pace: 1.06, driftSpeed: 7, grip: .8 }) }),
-  Object.freeze({ id: 'tobias', name: 'Tobias Wren', style: 'the blocker', model: 'utility-suv', paint: '#4d5d72', tune: TAXI,
+  Object.freeze({ id: 'tobias', name: 'Tobias Wren', style: 'the blocker', model: 'utility-suv', paint: RIVAL_COLORS.tobias, tune: TAXI,
     drive: Object.freeze({ pace: 1.08, defendMove: 2, defendHold: 4.5 }) }),
-  Object.freeze({ id: 'lark', name: 'Lark Ainsley', style: 'hoards boost', model: 'sedan', paint: '#ef8a23', tune: TAXI,
+  Object.freeze({ id: 'lark', name: 'Lark Ainsley', style: 'hoards boost', model: 'sedan', paint: RIVAL_COLORS.lark, tune: TAXI,
     drive: Object.freeze({ pace: 1.06, hoard: 700 }) }),
-  Object.freeze({ id: 'wes', name: 'Wes Pemberton', style: 'nervous, makes mistakes', model: 'short-pickup', paint: '#c42f3a', tune: TAXI,
-    drive: Object.freeze({ pace: 1.11, mistakes: Object.freeze([10, 18]) }) }),
+  Object.freeze({ id: 'wes', name: 'Wes Pemberton', style: 'nervous, makes mistakes', model: 'short-pickup', paint: RIVAL_COLORS.wes, tune: TAXI,
+    drive: Object.freeze({ pace: 1.11, mistakes: Object.freeze([14, 22]) }) }),
 ]);
 
 /** The grid: 2 columns 3.6 m apart, rows 8 m apart, the front row 4 m behind the start line. */
@@ -57,16 +58,23 @@ export function gridSlots(course) {
   return out;
 }
 
+/** The opening race's player slot: the place the start menu shows the taxi (sticky/index.js openingGrid). */
+export const OPENING_SLOT = 3;
 /** Who stands where: the player's slot drawn from the middle rows (slots 2 to 5), the rivals in a seeded order in the rest. */
-export function gridOrder(seed, n = FIELD.length) {
+// (`fixed` sets the player's slot, as the opening race does so the taxi starts where the menu showed it: CI,
+// 2026-12-04, the taxi jumped 8.8 m from the menu to a drawn slot. The draw is still made, so the rivals' order
+// for a seed is the same either way.)
+export function gridOrder(seed, n = FIELD.length, fixed = null) {
   const r = seeded(seed >>> 0);
-  const player = 2 + Math.floor(r() * 4);
+  const drawn = 2 + Math.floor(r() * 4), player = fixed ?? drawn;
   const rest = [];
   for (let i = 0; i < n + 1; i++) if (i !== player) rest.push(i);
   // (Fisher-Yates on the seeded sequence)
   for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
   return { player, rivals: rest.slice(0, n) };
 }
+/** The grid order of a race on `course`: the opening race's player at OPENING_SLOT, any other's drawn. */
+export const orderFor = (course, seed, n = FIELD.length) => gridOrder(seed, n, course?.opening ? OPENING_SLOT : null);
 
 /**
  * The rivals on the grid of `course`: [{ key ('race:<id>'), entry, slot, d (rival-driver state) }].
@@ -77,15 +85,23 @@ export function createField(course, { seed = 1, order = gridOrder(seed), ground 
   return entries.map((entry, i) => {
     const slot = slots[order.rivals[i]];
     const d = createDax(course.route, { s: slot.s, offset: slot.offset, seed: (seed + 7919 * (i + 1)) >>> 0, ground, tireHeight, tune: entry.tune, style: entry.drive,
+      // Dax varies his reserve. The rest of the pack takes clear straights as they come.
+      boostBelow: entry.id === 'dax' ? null : 50,
+      // The opening grid keeps rivals off the tracks. Other events retain their usual kerb passing.
+      avoidRailMedian: Boolean(course.opening),
       progress: { s: slot.s, best: slot.s, gate: 0, back: 0, dist: 0 } });
     return { key: 'race:' + entry.id, entry, slot: slot.i, d };
   });
 }
 
-/** A car as the drivers see it: { key, s (its counted metre), d, speed, lateral, heading, x, z }. */
-export function carView(key, car, near) {
-  return { key, s: near.s, d: near.d, speed: car.speed, lateral: car.lateral ?? 0, heading: car.heading, x: car.x, z: car.z };
+/** A car as the drivers see it: { key, s (its counted metre), d, speed, lateral, heading, x, z }. `moving`
+ * (m/s, rival-driver.mjs movedSpeed): how fast it really goes; a car wedged in a corner reads its stale
+ * speed and stands still, and the others see it standing (and go round it) rather than follow it. */
+export function carView(key, car, near, moving = null) {
+  const v = Math.hypot(car.speed, car.lateral ?? 0), k = moving !== null && v > moving ? moving / v : 1;
+  return { key, s: near.s, d: near.d, speed: car.speed * k, lateral: (car.lateral ?? 0) * k, heading: car.heading, x: car.x, z: car.z };
 }
+const viewOf = (it, ctx) => carView(it.key, it.d.car, ctx.route.nearest(it.d.car.x, it.d.car.z, it.d.progress.s), movedSpeed(it.d, ctx.dt));
 
 /**
  * One tick of every rival in `list`, in order: each sees the others (and the player, `ctx.player` a
@@ -98,7 +114,7 @@ export function carView(key, car, near) {
 export function stepRivals(list0, ctx) {
   const list = list0.map((it) => ({ ...it }));
   const events = [], hits = [];
-  const views = list.map((it) => carView(it.key, it.d.car, ctx.route.nearest(it.d.car.x, it.d.car.z, it.d.progress.s)));
+  const views = list.map((it) => viewOf(it, ctx));
   for (let i = 0; i < list.length; i++) {
     const it = list[i];
     if (it.out) continue;
@@ -115,7 +131,7 @@ export function stepRivals(list0, ctx) {
     // (a car in at the line races no more: it rolls to a stop on its line)
     const r = stepDax(it.d, { ...ctx, racing: ctx.racing && !ctx.done?.(it), cars, player: undefined, obstacles, people, pace: ctx.pace?.(it) ?? 1, leadS: ctx.leadS?.(it) ?? 0, cells: ctx.cells?.(it) ?? [] });
     it.d = r.dax;
-    views[i] = carView(it.key, it.d.car, ctx.route.nearest(it.d.car.x, it.d.car.z, it.d.progress.s));
+    views[i] = viewOf(it, ctx);
     for (const e of r.events) events.push({ key: it.key, ...e });
     for (const k of r.contacts ?? []) {
       const j = list.findIndex((o) => o.key === k.key);
@@ -138,14 +154,14 @@ export function stepRivals(list0, ctx) {
 export const JAM = Object.freeze({ still: 1, reach: 4.5, slow: .6 });
 function unjam(list, dt) {
   for (const it of list) {
-    const d = it.d, v = Math.hypot(d.car.speed ?? 0, d.car.lateral ?? 0);
+    const d = it.d, v = movedSpeed(d, dt);
     d.jam = d.back && v < JAM.slow ? (d.jam ?? 0) + dt : 0;
     if (d.jam < JAM.still) continue;
     const fx = Math.sin(d.car.heading), fz = -Math.cos(d.car.heading);
     for (const o of list) {
       if (o === it || o.out || o.d.back) continue;
       const ox = o.d.car.x - d.car.x, oz = o.d.car.z - d.car.z, along = ox * fx + oz * fz, across = Math.abs(ox * -fz + oz * fx);
-      if (along < 0 && along > -JAM.reach - 2 * 2.2 && across < 2.4 && Math.hypot(o.d.car.speed ?? 0, o.d.car.lateral ?? 0) < JAM.slow) {
+      if (along < 0 && along > -JAM.reach - 2 * 2.2 && across < 2.4 && movedSpeed(o.d, dt) < JAM.slow) {
         o.d = { ...o.d, back: { t: 0, side: 0, s: o.d.progress?.s ?? 0 } };
       }
     }

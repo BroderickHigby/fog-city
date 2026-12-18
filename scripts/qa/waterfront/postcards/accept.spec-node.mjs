@@ -47,3 +47,16 @@ test('accept refuses a candidate with a failed view and leaves the baseline as i
     assert.equal(readFileSync(path.join(baseline, 'a.png'), 'utf8'), 'png good a');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('many accepts in one millisecond keep the newest baselines in the history, oldest trimmed first', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'postcards-accept-'));
+  const RealDate = globalThis.Date;
+  globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [Date.UTC(2026, 11, 4)])); } };
+  try {
+    const baseline = path.join(root, 'baseline');
+    for (let n = 1; n <= 13; n++) accept({ candidate: candidate(root, 'c' + n, ['a']), baseline, game: root, keep: 3 });
+    assert.equal(readFileSync(path.join(baseline, 'a.png'), 'utf8'), 'png c13 a');
+    const kept = readdirSync(baseline + '-history').sort().map((name) => readFileSync(path.join(baseline + '-history', name, 'a.png'), 'utf8'));
+    assert.deepEqual(kept, ['png c10 a', 'png c11 a', 'png c12 a'], 'the three newest earlier baselines, in order');
+  } finally { globalThis.Date = RealDate; rmSync(root, { recursive: true, force: true }); }
+});

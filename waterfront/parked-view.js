@@ -1,12 +1,16 @@
 import * as T from 'three';
-import { fleetDrawLift, vehicleFamilyTiers } from './family-models.js';
+import { parkedFinish, parkingShade } from './parked-detail.mjs';
+import { placeVehicle } from './vehicle-ground.mjs';
+import { vehicleFamilyFar, vehicleFamilyTiers } from './family-models.js';
 import { fleetTier, tierSlots } from './fleet-tiers.mjs';
+import { STREET_COLORS } from './fleet-colors.mjs';
 import { parkedTint } from './sports-cars.mjs';
 import { CulledSet, passCullFor } from '../src/render/pass-cull.ts';
+import { warm } from './load-time/warm.js';
 
-export const PARKED_COLORS = ['#d1cdc2', '#31383b', '#415965', '#82483c', '#7d827d', '#b1a499', '#f0e7d8', '#3c4852'];
-const colors = PARKED_COLORS;
-export async function createParkedView(scene, parked) {
+export { STREET_COLORS as PARKED_COLORS };
+export async function createParkedView(scene, parked, vehicleSurface) {
+  const shade = parkingShade(scene, parked.cars.length);
   const models = new Map(),
     pose = new T.Object3D(),
     transform = new T.Matrix4(),
@@ -29,11 +33,7 @@ export async function createParkedView(scene, parked) {
     root.traverse((o) => {
       if (!o.isMesh) return;
       const paint = o.material.name === 'paint';
-      const mat = paint ? o.material.clone() : o.material;
-      if (paint) {
-        mat.color.setScalar(1);
-        mat.roughness = 0.36;
-      }
+      const mat = parkedFinish(o.material);
       const mesh = new T.InstancedMesh(o.geometry, mat, size);
       mesh.castShadow = !mat.transparent;
       mesh.receiveShadow = true;
@@ -56,25 +56,39 @@ export async function createParkedView(scene, parked) {
     }
     return { parts, count: 0, sets: [...new Set(parts.map((p) => p.set))], sphere };
   }
-  const batches = await Promise.all(
-    [...models.values()].map(async (cars) => {
-      const model = cars[0].model;
-      const { near, mid, far } = await vehicleFamilyTiers(model.id);
-      // One instanced set per distinct tier file. Without tier files all three tiers
-      // share the middle set, which draws exactly as one family did before.
-      const { unique, slot } = tierSlots([near, mid, far]);
-      const sets = unique.map((root) => instance(root, cars.length));
-      return { cars, sets, tiers: slot.map((k) => sets[k]), tierOf: new Map() };
-    }),
-  );
-  if (passCull) passCull.add({ flush: (views) => { for (const set of culled) set.flush(views); } });
+  // One instanced set per distinct tier file. Without tier files all three tiers
+  // share the middle set, which draws exactly as one family did before.
+  const batchFor = (cars, { near, mid, far }) => {
+    const { unique, slot } = tierSlots([near, mid, far]);
+    const sets = unique.map((root) => instance(root, cars.length));
+    return { cars, sets, tiers: slot.map((k) => sets[k]), tierOf: new Map() };
+  };
+  // Parked cars share the same starter meshes as traffic and the race grid.
+  // The near and middle files come after the menu is playable; the family's sets are then rebuilt
+  // with all three tiers (the look of before) and drawn from the next render.
+  const firstRoots = await Promise.all([...models.values()].map((cars) => vehicleFamilyFar(cars[0].model.id)));
+  const batches = [...models.values()].map((cars, k) => batchFor(cars, { near: firstRoots[k], mid: firstRoots[k], far: firstRoots[k] }));
   let seenX = Infinity,
     seenZ = Infinity;
+  batches.forEach((first, k) => {
+    void vehicleFamilyTiers(first.cars[0].model.id).then(async (set) => {
+      if (set.near === firstRoots[k] && set.mid === firstRoots[k]) return; // one file: nothing to add
+      // The new sets draw nothing (count 0) until they take the old ones' place, after their shaders compiled.
+      const next = batchFor(first.cars, set);
+      await Promise.all(next.sets.flatMap((s) => s.parts.map(({ mesh }) => warm(mesh))));
+      for (const own of first.sets.flatMap((s) => s.sets)) culled.splice(culled.indexOf(own), 1);
+      for (const s of first.sets) for (const { mesh } of s.parts) { scene.remove(mesh); mesh.dispose(); }
+      batches[batches.indexOf(first)] = next;
+      seenX = Infinity; // draw the new sets at the next call
+    }).catch((error) => console.warn('[parked] fleet tiers', first.cars[0].model.id, error));
+  });
+  if (passCull) passCull.add({ flush: (views) => { for (const set of culled) set.flush(views); } });
   return function render(car, force = false) {
     if (!force && Math.hypot(car.x - seenX, car.z - seenZ) < 8 && !parked.cars.some((v) => v.awake))
       return;
     seenX = car.x;
     seenZ = car.z;
+    let shaded = 0;
     for (const { cars, sets, tiers, tierOf } of batches) {
       for (const set of sets) set.count = 0;
       for (const v of cars) {
@@ -88,10 +102,10 @@ export async function createParkedView(scene, parked) {
         const tier = fleetTier(Math.sqrt(d2), tierOf.get(v));
         tierOf.set(v, tier);
         const set = tiers[tier];
-        pose.position.set(c.x, c.y + fleetDrawLift(c.x,c.z), c.z);
-        pose.rotation.set(c.pitch, -c.heading, -c.roll, 'YXZ');
+        placeVehicle(pose, null, c, null, vehicleSurface, undefined, v.rock);
         pose.updateMatrix();
-        color.set(parkedTint(v, colors));
+        if (d2 < 65 ** 2) shade.place(shaded++, pose.matrix, v.model.bodyWidthM, v.model.lengthM);
+        color.set(parkedTint(v, STREET_COLORS));
         for (const { local, paint, set: own, k } of set.parts) {
           transform.multiplyMatrices(pose.matrix, local);
           own.setMatrix(k, set.count, transform);
@@ -108,5 +122,6 @@ export async function createParkedView(scene, parked) {
         if (!passCull) own.flush(null);
       }
     }
+    shade.finish(shaded);
   };
 }

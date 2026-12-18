@@ -1,0 +1,191 @@
+name: Waterfront release
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Keep a main release and its public verification together. Older builds cannot
+# displace a newer pending production run. PRs use distinct groups.
+concurrency:
+  group: waterfront-release-${{ github.ref }}
+  queue: max
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+# Hosted Linux runners use a CPU renderer. Keep their timings distinguishable
+# from the full-quality hardware measurements taken with the same probe.
+env:
+  WATERFRONT_PROFILE: ci-swiftshader
+
+jobs:
+  build:
+    name: Build and play the public site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm build:waterfront "$RUNNER_TEMP/site"
+      - name: Stamp revision
+        run: node scripts/qa/waterfront/stamp-pages.mjs "$RUNNER_TEMP/site" "$GITHUB_SHA"
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Check touch controls in portrait and landscape
+        run: pnpm exec playwright test tests/e2e/waterfront-touch-layout.spec.ts --project=chromium --workers=1
+      - name: Boot the artifact and drive
+        run: node scripts/qa/waterfront/portable-subpath.mjs "$RUNNER_TEMP/site"
+      - name: Exercise the production probe on the built game
+        run: |
+          python3 -m http.server 4174 --bind 127.0.0.1 --directory "$RUNNER_TEMP/site" > "$RUNNER_TEMP/probe-server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --fail --silent --retry 5 --retry-connrefused http://127.0.0.1:4174/release.json
+          node scripts/qa/waterfront/live.mjs http://127.0.0.1:4174/ "$RUNNER_TEMP/artifact-probe" "$GITHUB_SHA"
+      - name: Open the built game as a visitor does (bare address, no test parameters)
+        # (scripts/qa/waterfront/smoke.mjs: fails on the failure dialog, a page error or a missing file;
+        # the probe above opens ?perf=1&view=ferry, a start no visitor gets)
+        env:
+          SMOKE_PLAYERS: '1'
+        run: |
+          python3 -m http.server 4176 --bind 127.0.0.1 --directory "$RUNNER_TEMP/site" > "$RUNNER_TEMP/smoke-server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --fail --silent --retry 5 --retry-connrefused http://127.0.0.1:4176/release.json > /dev/null
+          node scripts/qa/waterfront/smoke.mjs http://127.0.0.1:4176/ "$RUNNER_TEMP/artifact-probe/smoke" chromium
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: artifact-game-latency
+          path: ${{ runner.temp }}/artifact-probe
+          if-no-files-found: ignore
+      - if: (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        with:
+          path: ${{ runner.temp }}/site
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: https://fogcity.fun
+    steps:
+      - name: Confirm this is still the main revision
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          live=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          echo "current=$([[ $live == "$GITHUB_SHA" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - name: Publish
+        id: deploy
+        if: steps.latest.outputs.current == 'true'
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+    outputs:
+      deployed: ${{ steps.deploy.outcome }}
+
+  # A private copy of the same build on Cloudflare Workers static assets (deploy/cloudflare/).
+  # It has no route and no custom domain, so it cannot change fogcity.fun, and the public
+  # release above does not wait for it. It runs only when the owner has added both secrets.
+  preview:
+    name: Cloudflare preview
+    # A manual run on another branch deploys to a separate test Worker, so a
+    # change can be measured on Cloudflare before it reaches main.
+    if: (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') || github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - name: Check for the Cloudflare secrets
+        id: secrets
+        run: |
+          if [[ -n "$CLOUDFLARE_API_TOKEN" && -n "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "Cloudflare preview skipped: CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: steps.secrets.outputs.present == 'true'
+        uses: actions/checkout@v5
+      - if: steps.secrets.outputs.present == 'true'
+        uses: pnpm/action-setup@v5
+      - if: steps.secrets.outputs.present == 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - if: steps.secrets.outputs.present == 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.secrets.outputs.present == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/pages-artifact
+      - name: Unpack the released site and add the cache rules
+        if: steps.secrets.outputs.present == 'true'
+        run: |
+          mkdir "$RUNNER_TEMP/site"
+          tar -xf "$RUNNER_TEMP/pages-artifact/artifact.tar" -C "$RUNNER_TEMP/site"
+          test "$(node -p "require('$RUNNER_TEMP/site/release.json').revision")" = "$GITHUB_SHA"
+          cp deploy/cloudflare/_headers "$RUNNER_TEMP/site/_headers"
+      - name: Deploy the preview
+        id: deploy
+        if: steps.secrets.outputs.present == 'true'
+        run: |
+          name=fog-city-preview
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then name=fog-city-preview-test; fi
+          pnpm dlx wrangler@4.165.0 deploy --config deploy/cloudflare/wrangler.jsonc --name "$name" --assets "$RUNNER_TEMP/site" | tee "$RUNNER_TEMP/wrangler.log"
+          url=$(grep -o 'https://[a-z0-9.-]*\.workers\.dev' "$RUNNER_TEMP/wrangler.log" | head -n 1)
+          test -n "$url"
+          echo "url=$url/" >> "$GITHUB_OUTPUT"
+      - if: steps.secrets.outputs.present == 'true'
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Verify the preview revision and measure cold and warm drives
+        if: steps.secrets.outputs.present == 'true'
+        run: node scripts/qa/waterfront/live.mjs "${{ steps.deploy.outputs.url }}" "$RUNNER_TEMP/preview-probe" "$GITHUB_SHA"
+      - if: always() && steps.secrets.outputs.present == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: cloudflare-preview-latency
+          path: ${{ runner.temp }}/preview-probe
+          if-no-files-found: ignore
+
+  live:
+    if: needs.publish.outputs.deployed == 'success'
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Verify public revision and measure cold and warm drives
+        run: node scripts/qa/waterfront/live.mjs https://fogcity.fun/ "$RUNNER_TEMP/public-probe" "$GITHUB_SHA"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: public-game-latency
+          path: ${{ runner.temp }}/public-probe

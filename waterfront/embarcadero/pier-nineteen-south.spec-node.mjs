@@ -29,7 +29,7 @@ for(const packed of [true,false])test((packed?'packed':'fallback')+' replaces on
       const old=geo.getIndex().array.slice();layer.prepare(id,geo,matrix,group);assert.deepEqual(old,geo.getIndex().array);
     },onReady(group){layer.mount(group);layer.mount(group);mounted=group;}});
   try{
-    for(let i=0;i<225;i++){stream.update(...s.south,42);if(stream.settled())break;await new Promise(r=>setTimeout(r,5));}
+    for(let i=0;i<6000;i++){stream.update(...s.south,42);if(stream.settled())break;await new Promise(r=>setTimeout(r,5));}
     assert.ok(mounted);parent.updateWorldMatrix(true,true);const own=parent.getObjectByName('Pier 19 south bulkhead office');assert.ok(own);
     const ray=(u,y,d,dir=inside)=>new Raycaster(new Vector3(...P(u,y,d)),dir,.001,60).intersectObject(parent,true)[0];
     for(const u of [3.14,4.02]){const h=ray(u,5.08,-1.9);assert.match(h.object.name,/green door/);close(local19(h.point.x,h.point.z)[1],s.face+s.leaf-.035);}

@@ -130,7 +130,7 @@
     },
     {
       "id": "sutro-tower",
-      "model": "models/sutro-tower.glb",
+      "model": "models/sutro-tower-v2.glb",
       "lat": 37.7552405,
       "lon": -122.452856,
       "headingDeg": 0,
@@ -143,7 +143,7 @@
         "201006.0167582",
         "201006.0168289"
       ],
-      "source": "Interim proxy: three-legged lattice, published dimensions (297.8 m). Centre and leg bearings from the LiDAR crossarm footprints; replaces the probe's six records and draws each where the sim has it. Site: assets/imports/fog-city-landmarks/source/assets/blender/data/landmark-sites.json; see assets/imports/fog-city-landmarks/README.md.",
+      "source": "Three-legged hourglass tower to published dimensions (297.8 m) and photographs: banded legs, two box crossbars, the white lattice ring, the crossarm and three masts (assets/blender/models/sutro_tower.py). Centre and leg bearings from the LiDAR crossarm footprints; replaces the probe's six records and draws each where the sim has it. Site: assets/imports/fog-city-landmarks/source/assets/blender/data/landmark-sites.json; see assets/imports/fog-city-landmarks/README.md.",
       "viewpoint": {
         "lat": 37.755040810876125,
         "lon": -122.45423821379217,
@@ -248,7 +248,7 @@
         "201006.0000041",
         "201006.0000041-tower"
       ],
-      "source": "Interim shape: the block (record footprint) with pilasters, colonnaded drum, dome and lantern (93 m). Site: assets/imports/fog-city-landmarks/source/assets/blender/data/landmark-sites.json; see assets/imports/fog-city-landmarks/README.md.",
+      "source": "Bakewell and Brown, 1915: rusticated base, Doric colonnades and pediments, light courts, drum, gilded dome and lantern (93.7 m), entrance steps, lamp standards and the Civic Center Plaza groves, built to photographs on the record footprint by assets/blender/models/city_hall.py (far tier city-hall_far.glb). Site: assets/imports/fog-city-landmarks/source/assets/blender/data/landmark-sites.json.",
       "viewpoint": {
         "lat": 37.77837696430475,
         "lon": -122.41966854857705,
@@ -393,6 +393,20 @@
         "201006.0000037:span:garage"
       ],
       "source": "Pier 39 parking garage (2550 Powell Street): open cast concrete decks behind square columns and cap blocks, timber guard bands with steel cables, chain-link and hedges at the street, the planted wall on Beach Street, ribbed stair towers, the whale mural tower on the Stockton plaza, the pedestrian bridge landing, the Beach Street entrance and the plaza exit, the roof deck with light poles and the ramp. Generator: assets/blender/models/pier39_garage.py; parked cars and the far tier: waterfront/pier39-garage/."
+    },
+    {
+      "id": "oracle-park",
+      "model": "models/oracle-park.glb",
+      "lat": 37.778374532,
+      "lon": -122.389911217,
+      "headingDeg": 0,
+      "scale": 1,
+      "replacesBuildingIds": [
+        "201006.0000003",
+        "201006.0000003-tower",
+        "201006.0168987"
+      ],
+      "source": "Oracle Park, home of the San Francisco Giants (24 Willie Mays Plaza). The stadium is built in code by waterfront/ballpark/ (field, bowl, brick halls, clock towers, cove arcade, scoreboard, bottle and glove), which also replaces these three records. This model adds what the photographs show on it: the statue of Willie Mays, the ORACLE PARK roof sign and tower letters, the team band on the gate, the King Street banners, the Coca-Cola script on the bottle, the scoreboard clock, letters and flags, kayaks in McCovey Cove and the lights on the plaza palms. Origin = home plate, model axes = world axes; the root extras give the field level. Generator: assets/blender/models/oracle_park.py (far tier oracle-park_far.glb); layer: waterfront/oracle-park/."
     }
   ]
 }

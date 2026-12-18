@@ -133,7 +133,7 @@ export function dance(d, move, b, o = {}) {
     case 'robot': {
       const step = Math.floor(b) % 4, snap = [[0.5, -0.1], [-0.2, 0.4], [0.3, 0.3], [-0.4, -0.2]][step];
       return { ...base, hipY: d.hipY * 0.98, cTurn: 0.25 * snap[0], hTurn: 0.6 * snap[1],
-        handL: side(-1, 0.3, -0.05 + 0.25 * snap[0], -0.3), handR: side(1, 0.3, -0.05 - 0.25 * snap[1], -0.3), elbowL: { c: [-1, 0, 0] }, elbowR: { c: [1, 0, 0] } };
+        handL: side(-1, 0.1, -0.24 + 0.16 * snap[0], -0.4), handR: side(1, 0.1, -0.24 - 0.16 * snap[1], -0.4), elbowL: { c: [-1, 0, 0] }, elbowR: { c: [1, 0, 0] } };
     }
     case 'sprinkler': {
       const sweep = (b % 8) / 8;
@@ -151,7 +151,7 @@ export function dance(d, move, b, o = {}) {
     case 'sway': {
       const sw = Math.sin(b * Math.PI * 0.5);
       return { ...base, hipY: d.hipY * 0.975, pLean: 0.08 * sw, cLean: -0.12 * sw, hTilt: 0.2 * sw,
-        handL: side(-1, 0.35 + 0.1 * Math.sin(b * 1.4), 0.15 + 0.35 * Math.sin(b * 1.1), -0.1), handR: side(1, 0.35 + 0.1 * Math.sin(b * 1.3 + 2), 0.15 + 0.35 * Math.sin(b * 1.1 + 1.6), -0.1), turn: 0.4 * Math.sin(b * 0.31) };
+        handL: side(-1, 0.14 + 0.06 * Math.sin(b * 1.4), -0.3 + 0.16 * Math.sin(b * 1.1), -0.24), handR: side(1, 0.14 + 0.06 * Math.sin(b * 1.3 + 2), -0.3 + 0.16 * Math.sin(b * 1.1 + 1.6), -0.24), turn: 0.4 * Math.sin(b * 0.31) };
     }
     case 'twist': return { ...base, hipY: d.hipY * (0.93 + 0.03 * s1), pTurn: 0.45 * s1, cTurn: -0.3 * s1, footL: [-d.hipHalf * 1.3, d.ankleY, 0], footR: [d.hipHalf * 1.3, d.ankleY, 0], toeL: 0.5 * s1, toeR: 0.5 * s1, handL: side(-1, 0.25, -0.2, -0.25 - 0.1 * s1), handR: side(1, 0.25, -0.2, -0.25 + 0.1 * s1) };
     case 'raiseRoof': return { ...base, handL: side(-1, 0.25, 0.1 + 0.3 * bob, -0.1), handR: side(1, 0.25, 0.1 + 0.3 * bob, -0.1), elbowL: { c: [-1, -0.2, 0] }, elbowR: { c: [1, -0.2, 0] } };
