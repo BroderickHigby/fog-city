@@ -22,6 +22,8 @@ import { roadHalfWidth, sidewalkWidth } from '../../src/render/roads.ts';
 import { cellKey } from '../../src/sim/world.ts';
 import { plazaAreas } from '../embarcadero/terminal-plaza.mjs';
 import { SUTRO_GROUND_GLSL, sutroGroundUniforms } from '../golden-gate-set/ground.js'; // Sutro Tower's hill, Mount Sutro, Twin Peaks
+import { GRASS_RADIUS } from '../../src/render/grass.ts';
+import { LAWN_COVER, rasterLawns, lawnRect } from './lawn-cover.mjs';
 
 /** Vertices this close to sea level are beach or shore: left alone. */
 const SHORE_Y = 1.5;
@@ -194,9 +196,52 @@ function coverTextures() {
   return scans;
 }
 
+// Mapped lawns past the turf radius (lawn-cover.mjs): one coverage texture, shared by the near and
+// far ground. Empty (off) until setLawnCover() has the lawns.
+const lawnUniforms = {
+  fcLawnMask: { value: new THREE.DataTexture(new Uint8Array(1), 1, 1, THREE.RedFormat) },
+  fcLawnRect: { value: new THREE.Vector4(...lawnRect(LAWN_COVER, false)) },
+};
+lawnUniforms.fcLawnMask.value.needsUpdate = true;
+
+/**
+ * Rasterise the mapped lawns (street-grass.json's `grass`, as world.mjs prepares it) for the ground
+ * shaders. Returns the lawn texels covered (any amount).
+ */
+export function setLawnCover(lawns) {
+  const data = rasterLawns(lawns);
+  const texture = new THREE.DataTexture(data, LAWN_COVER.size, LAWN_COVER.size, THREE.RedFormat);
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  lawnUniforms.fcLawnMask.value.dispose();
+  lawnUniforms.fcLawnMask.value = texture;
+  lawnUniforms.fcLawnRect.value.set(...lawnRect(LAWN_COVER, true));
+  let n = 0;
+  for (let i = 0; i < data.length; i++) if (data[i]) n++;
+  return n;
+}
+
+/** The shared lawn uniforms (tests). */
+export function lawnCoverUniforms() { return lawnUniforms; }
+
 const COVER_PARS = /* glsl */ `
 uniform sampler2D fcCoverScrub;
 uniform sampler2D fcCoverBlades;
+uniform sampler2D fcLawnMask;
+uniform vec4 fcLawnRect;
+// A mapped lawn at p (0..1): the coverage's half-way line is the lawn's edge, so a 7 m texel
+// does not smear green across the kerb.
+float fcLawnAt( vec2 p ) {
+  vec2 uv = ( p - fcLawnRect.xy ) * fcLawnRect.z;
+  if ( fcLawnRect.w < 0.5 || any( lessThan( uv, vec2( 0.0 ) ) ) || any( greaterThan( uv, vec2( 1.0 ) ) ) ) return 0.0;
+  return smoothstep( 0.3, 0.7, texture2D( fcLawnMask, uv ).r );
+}
+// Lawn ground turns the cover green (as tintNear does a vertex), so fcGroundCover grows grass on it.
+vec3 fcLawnTint( vec3 albedo, float lawn ) {
+  return mix( albedo, vec3( ${[COVER_A.r, COVER_A.g, COVER_A.b].map(v => v.toFixed(4)).join(', ')} ), lawn * ${TINT.toFixed(2)} );
+}
 float fcCoverHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
 float fcCoverNoise( vec2 p ) {
   vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
@@ -268,7 +313,7 @@ export function installNearCover(material) {
     const { scrub, blades } = coverTextures();
     shader.uniforms.fcCoverScrub = { value: scrub };
     shader.uniforms.fcCoverBlades = { value: blades };
-    Object.assign(shader.uniforms, sutroGroundUniforms());
+    Object.assign(shader.uniforms, sutroGroundUniforms(), lawnUniforms);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${COVER_PARS}\n${POINT_LOBOS_GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -279,11 +324,13 @@ export function installNearCover(material) {
     if ( dot( fcCoverN, fcCoverN ) < 1e-6 ) fcCoverN = cross( dFdx( vFcWorld ), dFdy( vFcWorld ) );
     fcCoverN = normalize( fcCoverN );
     if ( fcCoverN.y < 0.0 ) fcCoverN = -fcCoverN;
-    diffuseColor.rgb = fcGroundCover( fcSutroGround( diffuseColor.rgb, vFcWorld.xz, fcCoverN, 0.0 ), vFcWorld.xz, fcCoverN, 0.0, fcBluff );
+    // Mapped lawns where the turf mesh (src/render/grass.ts, GRASS_RADIUS round the player) has stopped.
+    float fcLawn = fcLawnAt( vFcWorld.xz ) * smoothstep( ${(GRASS_RADIUS - 130).toFixed(1)}, ${(GRASS_RADIUS - 30).toFixed(1)}, distance( cameraPosition.xz, vFcWorld.xz ) );
+    diffuseColor.rgb = fcGroundCover( fcSutroGround( fcLawnTint( diffuseColor.rgb, fcLawn ), vFcWorld.xz, fcCoverN, 0.0 ), vFcWorld.xz, fcCoverN, 0.0, fcBluff );
   }
 #include <roughnessmap_fragment>`);
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:ground-cover:v1|point-lobos:v1`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:ground-cover:v2|point-lobos:v1`;
   material.needsUpdate = true;
 }
 
@@ -296,7 +343,7 @@ export function installFarCover(material) {
     const { scrub, blades } = coverTextures();
     shader.uniforms.fcCoverScrub = { value: scrub };
     shader.uniforms.fcCoverBlades = { value: blades };
-    Object.assign(shader.uniforms, sutroGroundUniforms());
+    Object.assign(shader.uniforms, sutroGroundUniforms(), lawnUniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 fcFarN;\nvarying vec3 vFcFarN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFcFarN = mat3( modelMatrix ) * fcFarN;');
@@ -304,10 +351,10 @@ export function installFarCover(material) {
       .replace('#include <common>', `#include <common>\nvarying vec3 vFcFarN;\n${COVER_PARS}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
   float fcFarLand = step( 0.25, dot( vFcFarN, vFcFarN ) );
-  if ( fcFarLand > 0.5 ) diffuseColor.rgb = fcGroundCover( fcSutroGround( diffuseColor.rgb, vFarWorld.xz, normalize( vFcFarN ), 1.0 ), vFarWorld.xz, normalize( vFcFarN ), 1.0, 0.0 );`)
+  if ( fcFarLand > 0.5 ) diffuseColor.rgb = fcGroundCover( fcSutroGround( fcLawnTint( diffuseColor.rgb, fcLawnAt( vFarWorld.xz ) ), vFarWorld.xz, normalize( vFcFarN ), 1.0 ), vFarWorld.xz, normalize( vFcFarN ), 1.0, 0.0 );`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   if ( fcFarLand > 0.5 ) normal = normalize( mat3( viewMatrix ) * normalize( vFcFarN ) );`);
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:far-cover:v1`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:far-cover:v2`;
   material.needsUpdate = true;
 }

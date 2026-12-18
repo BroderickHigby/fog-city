@@ -120,7 +120,7 @@ import { loadFacadeTextures } from '../src/render/facade-textures.ts';
 import { NightLights } from '../src/render/lights.ts';
 import { markParkTerrain, projectParkOverview } from './golden-gate-park/terrain-material.js';
 import { parkShapes, tintParks } from '../src/render/parks.ts';
-import { createGroundCover, installNearCover, installFarCover } from './city/ground-cover.js';
+import { createGroundCover, installNearCover, installFarCover, setLawnCover } from './city/ground-cover.js';
 import { fcUniforms } from '../src/render/materials.ts';
 import { setGpuMaterialsEnabled } from '../src/render/node-materials.ts';
 import { disposeObject } from '../src/render/tile-streamer.ts';
@@ -269,6 +269,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   const life = createStreetLife(root, { roads: options.roads, clearTreeSite: options.clearTreeSite, ground: (x, z) => terrain.height(x, z), groundReady: (x, z) => terrain.map.has(terrain.idAt(x, z)), streetJson: options.streetJson, occupied: options.parkedTaken, colliders: terrain.map, water: (x, z) => terrain.water(x, z) });
   // Ground that is not road, sidewalk, plaza or building grows grass and scrub (city/ground-cover.js).
   const cover = createGroundCover({ roads: options.roads, cells: options.buildingCells });
+  // Mapped lawns past the turf radius, near and far (city/lawn-cover.mjs); without them, as before.
+  if (options.streetJson) Promise.resolve(options.streetJson('street-grass.json')).then(doc => setLawnCover(doc?.grass ?? [])).catch(error => console.warn('Lawn cover unavailable', error));
   const foliage = options.streetJson ? new FoliageLayer('near', wharfPlanePrototype, planeSprayTexture(), {prototype:magnoliaPrototype, map:magnoliaSprayTexture()}) : null;
   // Street-tree crowns: generated at once, then the tree models (public/models/vegetation) when they arrive.
   if(foliage) void installStreetCrowns(foliage, CITY_ASSET_ROOT);
