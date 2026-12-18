@@ -100,18 +100,21 @@
       });
       if (fare && now.trip === fare.trip && now.phase === 'drop') { fare.hits += newHits; fare.people += newPeople; }
     }
-    // A receipt that comes after its fare ended (the rider gets out first): the last fare without one.
-    if (i.lastReceipt && i.lastReceipt !== d.receipt) {
-      d.receipt = i.lastReceipt;
-      const f = d.fares.slice().reverse().find((x) => x.paid === null && x.quote === i.lastReceipt.quote);
-      if (f) Object.assign(f, { paid: i.lastReceipt.amount, depleted: Boolean(i.lastReceipt.depleted), driven: i.lastReceipt.metres });
-    }
     // A fare that ended: its receipt.
     if (fare && (now.trip !== fare.trip || now.phase !== 'drop') && !fare.done) {
       fare.done = true;
       Object.assign(fare, { endT: +(now.tick / HZ).toFixed(1), phase: now.trip === fare.trip ? now.phase : 'gone', paid: null, depleted: null });
       d.fares.push(fare);
       d.trip = null;
+    }
+    // A receipt (it comes after its fare ended, when the rider gets out, or in the same read): the last fare without one.
+    // (after the block above, so a fare that ended in this read is in d.fares when its receipt is matched)
+    if (i.lastReceipt && i.lastReceipt !== d.receipt) {
+      d.receipt = i.lastReceipt;
+      const f = d.fares.slice().reverse().find((x) => x.paid === null && x.quote === i.lastReceipt.quote);
+      // (the game's own split, where the receipt has it: info().lastReceipt damage and late, cents)
+      if (f) Object.assign(f, { paid: i.lastReceipt.amount, depleted: Boolean(i.lastReceipt.depleted), driven: i.lastReceipt.metres },
+        Number.isFinite(i.lastReceipt.damage) ? { damage: i.lastReceipt.damage } : {}, Number.isFinite(i.lastReceipt.late) ? { late: i.lastReceipt.late } : {});
     }
   }
 
