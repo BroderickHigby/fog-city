@@ -119,7 +119,29 @@ public struct DriveHUD: Equatable {
     /// less the way the camera looks): here the target's bearing less the cab's heading, rad, + to
     /// the right; nil with no target.
     public var playgroundTurn: Double?
+    /// The note at the top when the opening run pays at its line and the park ride is booked
+    /// (sticky/index.js showFinishNote); nil once it has gone.
+    public var finishNote: FinishNote?
     public init() {}
+}
+
+/// The game's note when the opening run pays at its line (sticky/index.js showFinishNote): the
+/// course's name over it, the title, the place and time, and what to do now. It goes after its
+/// seconds, or once the park ride's rider is aboard (sticky/index.js frame), and the arrow to the
+/// ride's stop stays hidden while it shows (hud: `|| finishNote?.isConnected`).
+public struct FinishNote: Equatable {
+    /// "Ferry Building to Marina Boulevard"
+    public var course: String
+    /// "You earned $1,000"
+    public var title: String
+    /// "1st of 4 · 1:54.7"
+    public var line: String
+    /// "Brake · Marina Blvd pickup"
+    public var instruction: String
+
+    public init(course: String, title: String, line: String, instruction: String) {
+        self.course = course; self.title = title; self.line = line; self.instruction = instruction
+    }
 }
 
 /// Everything a displayed frame needs from the drive, with no RealityKit in it: the app turns this
@@ -406,6 +428,12 @@ public final class DriveLoop {
     private var note: (text: String, until: Double)?
     private var caption: (text: String, until: Double)?
     private var banner: String?
+    /// The paid finish's note and when it goes, on the loop's own clock (the game's is a timer on
+    /// the page's clock, which runs on while the game is paused).
+    private var finishNote: (note: FinishNote, until: Double)?
+    /// The drive went on from the race's paid line into the park ride (the fans by the line cheer on
+    /// through the hand-off, race/index.js drawFans).
+    private var parkRide = false
     /// What VoiceOver was last told: when the turn line last showed (on the clock of seconds driven)
     /// and whether its brake call was said, the way back showing, and the NOS hint's line.
     private var turnSeen: Double?
@@ -480,6 +508,8 @@ public final class DriveLoop {
         note = nil
         caption = nil
         banner = nil
+        finishNote = nil
+        parkRide = false
         rivals = []
         rivalLamps = []
         ghost = nil
@@ -582,8 +612,22 @@ public final class DriveLoop {
 
     /// The fans as the core posed them after the last tick.
     private func readFans() {
-        fans = hasFans && core.race != nil ? core.fanPoses() : []
+        fans = hasFans && (core.race != nil || parkRide) ? core.fanPoses() : []
         fansRead += 1
+    }
+
+    /// The race ended at its paid line and the core booked the park ride (drive-core.mjs
+    /// startParkRide): the drive is that ride's from here, a shift of the core's own whose wallet
+    /// already holds the race's $1,000, so the shift's end card counts from now. The race's cars,
+    /// lamps and effects go with the race (race.stop drops the field as the game's does).
+    private func adoptPark(_ event: DriveEvent, _ frame: DriveFrame) {
+        core.adoptParkRide()
+        parkRide = true
+        banner = nil
+        rivals = []
+        rivalLamps = []
+        shiftFrom = (frame.shiftCents, frame.shiftRides)
+        awaitingPay = false
     }
 
     /// The race's key map drives the car (from the count to the end of the banner at the line).
@@ -703,7 +747,11 @@ public final class DriveLoop {
                 if pace == .display { (steps, alpha) = clock.advance(by: dt) }
                 for _ in 0..<steps {
                     frame = core.step(input(inputs, after: frame))
-                    events += core.takeEvents()
+                    let fresh = core.takeEvents()
+                    events += fresh
+                    // (the opening run paid at its line: the core has ended the race and booked the park
+                    // ride, as sticky/index.js showFinish does; from this tick on the drive is that ride's)
+                    if core.race != nil, let park = fresh.first(where: { $0.type == "park" }) { adoptPark(park, frame) }
                     ghostBefore = ghostNow
                     ghostNow = frame.ghost
                     if hasTraffic { trafficBefore = trafficNow; trafficNow = core.trafficPoses() }
@@ -789,6 +837,13 @@ public final class DriveLoop {
                 spoken.append([event.title, time, event.banner].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
             case "race-result":
                 banner = nil
+            case "park":
+                // (the game's note at the top, which asks nothing: the cab drives on to the pickup)
+                if let title = event.title {
+                    let note = FinishNote(course: event.name ?? "", title: title, line: event.line ?? "", instruction: event.instruction ?? "")
+                    finishNote = (note, time + (event.seconds ?? 7))
+                    spoken.append([note.title, note.line, note.instruction].filter { !$0.isEmpty }.joined(separator: ", "))
+                }
             default:
                 if let text = event.note { note = (text, driven + 1.6) }
             }
@@ -862,6 +917,8 @@ public final class DriveLoop {
                 spoken.append(DriveLoop.speech("\(summary.line) · \(summary.label) \(summary.total)"))
             }
         }
+        // (sticky/index.js frame: the paid finish's note goes once the park ride's fare is past its pickup)
+        if finishNote != nil, frame.farePhase != .none, frame.farePhase != .pickup { finishNote = nil }
         // (the fare's stop and chevrons, read again after a tick, a new drive or a fare asked for or given up)
         if ticks > 0 || restarted || fareAsked { fareMark = core.shift != nil ? core.fareMarks() : nil }
         return Step(pose: pose, frame: frame, ticks: ticks, events: events, phase: phase, phaseChanged: phase != before, restarted: restarted,
@@ -964,6 +1021,11 @@ public final class DriveLoop {
             hud.race = race
         }
         if core.shift != nil, let text = core.fareText() { hud.fare = FareHUD(text) }
+        // (the paid finish's note while it shows, and no arrow to the ride's stop under it: sticky/index.js hud)
+        if let shown = finishNote, time < shown.until {
+            hud.finishNote = shown.note
+            hud.fare?.park = nil
+        }
         if core.shift != nil, let run = core.fareRunText(), !run.isEmpty { hud.fareRun = run }
         if hasPlayground {
             hud.playground = core.playgroundText()

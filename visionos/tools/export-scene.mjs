@@ -42,7 +42,7 @@ import { isHowardMedianPaving } from '../../waterfront/embarcadero/median-paving
 import { createNeighborhoodCurbs, NEIGHBORHOOD_DEFAULTS, CHUNK_M as SIDE_CHUNK_M } from '../../waterfront/neighborhood-curbs.mjs';
 import { curbRoads } from '../../waterfront/presidio-frontages/site.mjs';
 import { COURSE } from '../../waterfront/race/course.mjs';
-import { createDriveCore, CONTACT_CLIPS, RENDERED_CLIPS, GRIND, GRIND_CLIPS, KNOCK_CLIPS, HORN, CONES, DRIVE_WEATHER, KERB_WHOLE, TRAFFIC_LAMPS, FARE_RIDER_IDS, DOG_VIEW } from '../core/drive-core.mjs';
+import { createDriveCore, alongWays, CONTACT_CLIPS, RENDERED_CLIPS, GRIND, GRIND_CLIPS, KNOCK_CLIPS, HORN, CONES, DRIVE_WEATHER, KERB_WHOLE, TRAFFIC_LAMPS, FARE_RIDER_IDS, DOG_VIEW } from '../core/drive-core.mjs';
 import { gameAnimals, VIEW_FILE, DOG_FILE, PIGEON_FILE } from './game-animals.mjs';
 import { addRoadMarkings, createNeighborhoodMarkings } from '../../waterfront/markings.js';
 import { addStreetFixes } from '../../waterfront/street-fixes/index.js';
@@ -540,7 +540,7 @@ export function gameLanePaint(core, slice) {
   const scene = new Group(), add = scene.add.bind(scene);
   scene.add = (...objects) => { for (const o of objects) meshes.set(o.uuid, o); return add(...objects); };
   const update = createNeighborhoodMarkings(scene, core.route, slice.roads, ground);
-  for (let s = 0; s <= slice.drive.to; s += 100) { const p = core.route.at(s, 0); update({ x: p.x, z: p.z }); }
+  for (const p of alongWays(core.ways, 100)) update({ x: p.x, z: p.z });
   const fixes = addStreetFixes(new Group(), { world: core.world, roads: slice.roads, routeCurbs: core.curbs, stream: makeSideCurbs(slice, core.world, core.route), footSurfaces: null, forecourt: core.forecourt });
   const marina = new Group();
   createMarinaBoulevard(marina, core.world, { quality: 'low' });
@@ -926,10 +926,10 @@ async function exportCity(slice) {
   const gameModels = gameModelSites(slice, data, replaced);
   const { deltaAt, over } = await drivenGround(tiles);
   const core = createDriveCore(slice);
-  // metres from the drive's route line, to the nearest of its points 5 m apart (a 100 m grid of them)
+  // metres from the drive's route lines (the course's, the park ride's), to the nearest of their points 5 m apart (a 100 m grid of them)
   const along = new Map();
-  for (let d = slice.drive.from; d <= slice.drive.to; d += 5) {
-    const p = core.route.at(d, 0), k = `${Math.floor(p.x / 100)},${Math.floor(p.z / 100)}`;
+  for (const p of alongWays(core.ways, 5)) {
+    const k = `${Math.floor(p.x / 100)},${Math.floor(p.z / 100)}`;
     (along.get(k) ?? along.set(k, []).get(k)).push(p);
   }
   const nearRoute = (x, z, within) => {
@@ -2782,8 +2782,7 @@ async function exportSideCurbs(slice) {
   const stream = createNeighborhoodCurbs(curbRoads(loaded.roads), loaded.world, { route: loaded.route, markings });
   const reach = NEIGHBORHOOD_DEFAULTS.loadM + COURSE.onRoute;
   // (the same roads the stream reads; main.js gives roadside.js these too)
-  const line = [];
-  for (let d = slice.drive.from; d <= slice.drive.to; d += 4) { const p = loaded.route.at(d, 0); line.push([p.x, p.z]); }
+  const line = alongWays(createDriveCore(slice).ways, 4).map((p) => [p.x, p.z]);
   const away = (x0, z0, x1, z1) => { let best = Infinity; for (const [x, z] of line) best = Math.min(best, Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1))); return best; };
   const xs = line.map((p) => p[0]), zs = line.map((p) => p[1]);
   // (the side streets' strips are all 2.35 m: the deck's window and the faces)

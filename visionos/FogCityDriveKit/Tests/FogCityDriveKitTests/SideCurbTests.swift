@@ -79,9 +79,9 @@ final class SideCurbTests: XCTestCase {
         XCTAssertEqual(sides.source, "waterfront/neighborhood-curbs.mjs")
         XCTAssertEqual(sides.chunkM, 64)
         XCTAssertEqual(sides.reachM, 185)
-        XCTAssertEqual(sides.chunks, 581)
-        XCTAssertEqual(sides.drawn, 373)
-        XCTAssertEqual(sides.strips, 14908)
+        XCTAssertEqual(sides.chunks, 1496)
+        XCTAssertEqual(sides.drawn, 1133)
+        XCTAssertEqual(sides.strips, 47324)
         let fileURL = Paths.scene.appendingPathComponent(sides.file)
         guard FileManager.default.fileExists(atPath: fileURL.path) else { throw XCTSkip("no \(sides.file): run node visionos/tools/export-scene.mjs") }
         let file = try FCMeshFile(contentsOf: fileURL)

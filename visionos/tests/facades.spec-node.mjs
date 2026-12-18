@@ -49,7 +49,7 @@ test('every building of the slice wears one of the game facade looks the capture
   assert.deepEqual(styles.map((s) => s.id), record.styles.map((s) => s.id));
   assert.deepEqual(folds, record.folds);
   const all = [...characterized.values()].flat().flatMap((m) => m.buildings);
-  assert.equal(all.length, 13967);
+  assert.equal(all.length, 42426);
   const byId = new Map(record.styles.map((s) => [s.id, s]));
   let wall = 0;
   for (const b of all) {
@@ -187,7 +187,7 @@ test("the city leaves out the buildings the game draws its own models on, where 
   assert.deepEqual(ids, [...new Set(ids)].sort());
   for (const id of ids) assert.ok(hidden.has(id) && !replaced.has(id), `${id}: hidden by the game, and no landmark of the slice's own replaces it`);
   assert.ok(ids.includes(HILLSTONE));
-  assert.ok(ids.length > 20 && ids.length < 80, `${ids.length} within reach`);
+  assert.ok(ids.length > 20 && ids.length < 200, `${ids.length} within reach (the course's and the park ride's)`);
   assert.ok(rec.beyondReach > 100, `${rec.beyondReach} farther off stay the city's stand-ins`);
   const cityFile = new URL('city.fcm', SCENE_DIR('embarcadero'));
   if (!existsSync(cityFile)) return t.skip('no exported scene: run node visionos/tools/export-scene.mjs');

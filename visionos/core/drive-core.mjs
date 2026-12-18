@@ -19,6 +19,8 @@ import { CAR, sampleGround, bodyAfter } from '../../src/sim/car.ts';
 import { meshGroundHeight } from '../../src/sim/world.ts';
 import { propsNear, PROP_SPECS } from '../../src/sim/props.ts';
 import { makeRoute } from '../../waterfront/route.mjs';
+import { makeMarinaFare } from '../../waterfront/marina-fare.mjs';
+import { OPENING_COURSE } from '../../waterfront/sticky/opening-course.mjs';
 import { makeCurbs, CURB_HEIGHT, CURB_BASE_LIFT } from '../../waterfront/curbs.mjs';
 import { trimJunctionCurbs } from '../../waterfront/embarcadero/curbs.mjs';
 import { createDrivingSurface } from '../../waterfront/landscape/driving-surface.mjs';
@@ -48,7 +50,8 @@ import { driveMix, CHORD } from '../../waterfront/drive-sound.mjs';
 import { vehiclePose, fleetDrawLift } from '../../waterfront/vehicle-ground.mjs';
 import { crossingBlend } from '../../waterfront/soma-streets/crossing.mjs';
 import { keyboardSteering } from '../../waterfront/keyboard-steering.mjs';
-import { tourInput } from '../../waterfront/journey.mjs';
+import { tourInput, clearFareStop } from '../../waterfront/journey.mjs';
+import { createCityDispatch } from '../../waterfront/city-dispatch.mjs';
 import { drivingRule } from '../../waterfront/intersections.mjs';
 import { curbMergeBlocked, followingSpeed } from '../../waterfront/traffic.mjs';
 import { createTourPassing } from '../../waterfront/tour-traffic.mjs';
@@ -96,7 +99,7 @@ import { createSliceTrails, MARK_HEAD, MARK_ROW, MARK_WIDTH, MARK_IMPRINT } from
 import { createSliceRaceFx, FX_HEAD, SMOKE_ROW, SKID_ROW, SPARK_ROW, FLAME_ROW } from './race-fx.mjs';
 import { createBayFm } from './bay-fm.mjs';
 
-export const CORE_VERSION = 43;
+export const CORE_VERSION = 44;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -616,6 +619,46 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const finite = (v, fallback = 0) => (Number.isFinite(v) ? v : fallback);
 
 /**
+ * The finish's note when the opening run pays and the park ride is booked (sticky/index.js
+ * showFinish and showFinishNote: the course's name over it, its title and instruction, and
+ * FINISH_NOTE_MS in seconds; its line is the race's place and time, as `ordinal(place) + ' of ' +
+ * of` and `time(seconds)` word them). With no ride booked its instruction is the touch screen's
+ * free-drive words (the headset has no E key to find a fare). A drift guard holds them.
+ */
+export const PARK_NOTE = Object.freeze({ title: 'You earned $1,000', booked: 'Brake · Marina Blvd pickup', unbooked: 'Keep driving', seconds: 7, course: OPENING_COURSE.name });
+
+/**
+ * The park ride's way (waterfront/marina-fare.mjs makeMarinaFare from the course's line, main.js
+ * reserveParkRide's `route.at(finish, route.lane(finish))`): every stop open, as only its streets are
+ * asked here. It must be the way the slice records (`def.parkRide.streets`, the exporter's on the whole city).
+ */
+export function parkWayOf(def, route, roads, world) {
+  const origin = route.at(def.finish, route.lane(def.finish));
+  const trip = makeMarinaFare({ roads, world, parked: null, kerb: null, car: origin, viewer: origin, sequence: 1, canLoad: () => true });
+  const ids = trip?.route.streets.map((street) => street.id) ?? [];
+  if (ids.length !== def.parkRide.streets.length || ids.some((id, i) => id !== def.parkRide.streets[i]))
+    throw Error('the park ride: these streets give another way than the slice records');
+  return trip.route;
+}
+
+/** Points along the drive's ways every `step` metres, on each way's line: [{ way, s, x, z }]. */
+export function alongWays(ways, step) {
+  const out = [];
+  for (const way of ways) for (let s = way.from; s <= way.to; s += step) { const p = way.route.at(s, 0); out.push({ way: way.id, s, x: p.x, z: p.z }); }
+  return out;
+}
+
+/** The nearest point of the drive's ways to (x, z): { way, s, dist } (route.mjs nearest on each). */
+export function nearestWay(ways, x, z) {
+  let best = null;
+  for (const way of ways) {
+    const near = way.route.nearest(x, z);
+    if (!best || near.dist < best.dist) best = { way, s: near.s, dist: near.dist };
+  }
+  return best;
+}
+
+/**
  * `source`: a slice (object or JSON text). For tests: `options.context` ({ world, roads, route, lawns,
  * curbs, parked: the game's own parked fleet, streetLife: the game's own street life with its kerb
  * cars standing in it }) drives the same slice's course on the game's whole loaded city instead, and
@@ -629,6 +672,14 @@ export function createDriveCore(source, options = {}) {
   const world = context?.world ?? restoreWorld(slice);
   const roads = context?.roads ?? slice.roads;
   const route = context?.route ?? makeRoute(slice.itinerary);
+  // The ride the game offers after the opening race (slices.mjs parkRide): the game's own
+  // makeMarinaFare from the course's line in its lane (main.js reserveParkRide), over the slice's
+  // streets and world (or a test's whole city), its way the one the exporter found on the whole city.
+  const parkWay = def.parkRide ? parkWayOf(def, route, roads, world) : null;
+  // The drive's ways: the course, and the park ride's on from its line. The slice holds the city
+  // within `buffer` m of either.
+  const ways = Object.freeze([Object.freeze({ id: 'course', route, from: def.from, to: def.to }),
+    ...(parkWay ? [Object.freeze({ id: 'park', route: parkWay, from: 0, to: def.parkRide.to })] : [])]);
   // The route's kerbs as the game builds them (world.mjs waterfrontCurbs: makeCurbs, then the
   // Embarcadero's junction trims).
   const curbs = context?.curbs ?? trimJunctionCurbs(makeCurbs(route, roads, world), { roads, world });
@@ -988,7 +1039,8 @@ export function createDriveCore(source, options = {}) {
   }
   const noFans = new Float64Array(0);
   /** Do the fans cheer now (and so draw and keep their clock)? */
-  const cheering = () => Boolean(stand && race?.cheering(car));
+  // (race/index.js drawFans: through the park ride's hand-off the fans by the line keep cheering)
+  const cheering = () => Boolean(stand && (race ?? leftRace)?.cheering(car));
   /**
    * The fans drawn after the last tick (core/fans.mjs createFanStand packed: a row of FAN_ROW
    * numbers a fan, the nearest first), or none while they do not cheer.
@@ -1679,6 +1731,12 @@ export function createDriveCore(source, options = {}) {
     race?.restoreCourse();
     race = null;
     raceFx = null;
+    // (and the park ride: none reserved or booked, no race left to cheer)
+    parkTrip = null;
+    parkBooked = false;
+    parkTried = false;
+    leftRace = null;
+    legBest = 0;
     // (and a shift left before its end: the cab is on the course's own streets again)
     shift = null;
     fareNow = null;
@@ -1868,6 +1926,8 @@ export function createDriveCore(source, options = {}) {
     kerbView();
     kerbWholeView(true);
     coneView();
+    // (main.js reserveParkRide, which race/index.js asks for as its race starts)
+    reserveParkRide();
     return frame();
   }
 
@@ -1884,13 +1944,7 @@ export function createDriveCore(source, options = {}) {
   function startShift(shiftOptions = {}) {
     if (!guide) throw Error('a taxi shift needs the street\'s traffic');
     reset(false);
-    shift = createFareSession({
-      course: route, drive: def, roads, world,
-      // (main.js `curbs`: a deck's top counts as kerb, where the people's record brings the decks)
-      curbs: people?.curbs ?? curbs,
-      parked: fleet, standing: standingKerbCars,
-      crowd: () => crowd, navigation: () => navigation, rules: () => guide.rules, changeLeg,
-    }, { kept: shiftOptions.kept, tick });
+    shift = createFareSession(fareHost(), { kept: shiftOptions.kept, tick });
     // (main.js attachSticky and attachLivelyFares: the fare run and its show, on the shift's own
     // record and wallet; `wall`: the app's clock as the shift starts, for the record's stamp)
     run = createFareRun({ storage: shift.storage, request: () => shift.request(car, true), adjust: shift.adjust }, { ms: runMs(tick, DT), wall: finite(shiftOptions.wall) });
@@ -1899,6 +1953,84 @@ export function createDriveCore(source, options = {}) {
     kerbWholeView(true);
     coneView();
     return frame();
+  }
+
+  /** What a fare session is handed (fare-session.mjs createFareSession's `host`). */
+  function fareHost() {
+    return {
+      course: route, drive: def, roads, world,
+      // (main.js `curbs`: a deck's top counts as kerb, where the people's record brings the decks)
+      curbs: people?.curbs ?? curbs,
+      parked: fleet, standing: standingKerbCars,
+      crowd: () => crowd, navigation: () => navigation, rules: () => guide.rules, changeLeg,
+    };
+  }
+
+  // ---- The park ride (waterfront/marina-fare.mjs): the ride the game offers after the opening race.
+  // main.js reserves it as the race starts (reserveParkRide: from the race's line, the rider's kerb
+  // planned before it streams in) and the game books it when the race pays at its line
+  // (sticky/index.js showFinish: `leaveRace(); const booked = r.reward && act.startParkRide();`):
+  // the race ends there and then, the street has its cars back, and the taxi drives on to pick the
+  // rider up on Marina Boulevard and take them to Golden Gate Park, over the slice's park way.
+  let parkTrip = null, rideDispatch = null, parkBooked = false, parkTried = false, leftRace = null, legBest = 0;
+  /** The cab is on the park ride's own streets now (its fare booked: main.js navigation, the ride's route). */
+  const onLeg = () => parkBooked && navigation !== route;
+  /** Where the ride's streets and the course's are one (Marina Blvd past the line), within this of each other they count as the ride's. */
+  const LEG_SHARED_M = 2;
+  // (main.js `dispatch`, over the city's streets: here the slice's, which hold the ride's whole way)
+  const parkDispatch = () => (rideDispatch ??= createCityDispatch(roads, world, fleet, { standing: standingKerbCars }));
+  // (main.js canPlanLoad: `clearFareStop(world, dispatchCurbs, parked, target)`, its dispatchCurbs
+  // `curbs.contact(x,z) || curbs.stream.plannedContact(x,z)`: a kerb not streamed in yet counts)
+  const dispatchCurbs = { contact: (x, z) => pavement(x, z) || (sides ? sides.plannedContact(x, z) : 0) };
+  const canPlanLoad = (target) => clearFareStop(world, dispatchCurbs, fleet ?? { open: () => true }, target);
+  /** main.js reserveParkRide({ route, finish }), as the race starts: the car where it stands sees the rider's kerb. */
+  function reserveParkRide() {
+    parkTrip = null;
+    if (!parkWay || !guide || !slice.race) return;
+    const line = race.course.route, origin = line.at(slice.race.finish, line.lane(slice.race.finish));
+    parkTrip = makeMarinaFare({ dispatch: parkDispatch(), car: origin, viewer: car, sequence: race.wallet().rides + 1, canLoad: canPlanLoad });
+  }
+  /**
+   * sticky/index.js showFinish, once the opening run has paid at its line: leaveRace (race/index.js
+   * stop, its 'end': the street's cars back) and main.js startParkRide (the ride reserved at the
+   * start, or one made now from where the cab is), booked by hand on a fare session that keeps the
+   * race's wallet. Where no ride can be had the race goes on to its own end, as before.
+   */
+  function startParkRide() {
+    // (the ride is driven by the guided cab's rules over the slice's streets: none without them,
+    // and the race runs on to its own end as it did before the ride came)
+    if (!parkWay || !guide || !slice.race) return false;
+    const ended = race;
+    const wallet = ended.wallet(), store = ended.kept();
+    const trip = parkTrip ?? makeMarinaFare({ dispatch: parkDispatch(), car, sequence: wallet.rides + 1, canLoad: canPlanLoad });
+    parkTrip = null;
+    if (!trip) return false;
+    for (const e of ended.takeEvents()) events.push(e);
+    ended.stop();
+    for (const e of ended.takeEvents()) events.push(e);
+    // (as reset leaves a race: its effects, the streetcars it held and the kerbs it kept clear; the
+    // fans keep cheering by the line through the hand-off, race/index.js drawFans)
+    leftRace = ended;
+    race = null;
+    raceFx = null;
+    railHeld = null;
+    fleet?.keepOut([]);
+    kept = keepOutLookup([]);
+    life?.keepOut([]);
+    shift = createFareSession(fareHost(), { kept: store, tick });
+    parkBooked = shift.book(trip, true);
+    legBest = navigation.nearest(car.x, car.z).s;
+    const near = route.nearest(car.x, car.z);
+    progress = { ...rejoinProgress(progress, near), best: Math.max(progress.best, near.s) };
+    help = createHelp();
+    // (sticky/index.js showFinishNote: the result at the top for FINISH_NOTE_MS, and what to do now)
+    const finish = ended.finishResult?.() ?? null;
+    events.push({ type: 'park', booked: parkBooked, title: PARK_NOTE.title, line: finish ? finish.title + ' · ' + finish.clock : '',
+      instruction: parkBooked ? PARK_NOTE.booked : PARK_NOTE.unbooked, seconds: PARK_NOTE.seconds, name: PARK_NOTE.course });
+    parkedView(true);
+    kerbView();
+    kerbWholeView(true);
+    return parkBooked;
   }
 
   /**
@@ -1923,7 +2055,8 @@ export function createDriveCore(source, options = {}) {
     // (the app's own: once the fare run's card is up the guided cab asks for no more rides; with its
     // last rider out it takes up the course as a cab that asked and found none. The app's loop
     // pulls it up there: its drive ends on the card)
-    const ask = guided && run?.state() !== FARE_RUN_STATES.over;
+    // (the park ride is the one ride booked: the guided cab asks for none after it)
+    const ask = guided && !parkBooked && run?.state() !== FARE_RUN_STATES.over;
     let found = shift.dispatchTick(car, tick + 1, ask);
     if (guided && !ask && !shift.target() && !shift.lettingRiderOut()) found = false;
     // (the app's own: a guided cab that asked and found no ride takes up the course again, as the
@@ -1954,7 +2087,11 @@ export function createDriveCore(source, options = {}) {
     }
     let pose, speed;
     if (race) ({ pose, speed } = race.respawn(speedHistory[0] ?? car.speed));
-    else {
+    else if (onLeg() && navigation.nearest(car.x, car.z).dist <= route.nearest(car.x, car.z).dist + LEG_SHARED_M) {
+      // (the park ride: back on its own streets, behind the furthest the cab came along them)
+      pose = respawnPose(navigation, { best: Math.max(COURSE.start, legBest) });
+      speed = respawnSpeed(speedHistory[0] ?? car.speed);
+    } else {
       pose = respawnPose(route, progress);
       speed = respawnSpeed(speedHistory[0] ?? car.speed);
       progress = rejoinProgress(progress, pose);
@@ -2270,12 +2407,19 @@ export function createDriveCore(source, options = {}) {
       // (a playground trial counting, running or showing its result keeps the cab on its own course,
       // as the race keeps it on the race's: within the course's reach of either it is not off)
       const trial = playground?.course();
-      const dist = trial ? Math.min(near.dist, trial.nearest(car.x, car.z).dist) : near.dist;
+      // (on the park ride the cab may be on the ride's own streets: within reach of them it is not off)
+      const leg = onLeg() ? navigation.nearest(car.x, car.z) : null;
+      if (leg && leg.dist < COURSE.onRoute) legBest = Math.max(legBest, leg.s);
+      const dist = Math.min(near.dist, trial ? trial.nearest(car.x, car.z).dist : Infinity, leg ? leg.dist : Infinity);
       help = stepHelp(help, { speed: up ? Infinity : 0, dist, upright: up }, DT);
+      // (the slice holds the city `buffer` m either side of the course and the ride's way: the edge
+      // nearest the car is the one to keep it from; the course's own end only where the course is
+      // clearly the nearer, the two being one street on Marina Blvd from the line to the course's end)
+      if (leg && leg.dist <= near.dist + LEG_SHARED_M) near = { ...leg, end: Infinity };
     }
     const putBack = help.auto && (race ? race.racing() : help.offer === 'off' || !up);
     // (the slice holds the city only `buffer` m either side of the route: never let the car reach its edge)
-    if (putBack || crashReset(suspension) || near.dist > def.buffer * 0.7 || near.s > def.to - 20) recover(true);
+    if (putBack || crashReset(suspension) || near.dist > def.buffer * 0.7 || near.s > (near.end ?? def.to) - 20) recover(true);
     // (main.js frame after the tick: `race.frame(...)`, whose fx.update makes the race's smoke, rubber,
     // sparks and flames round the drawn car; here once a tick, at the tick's own pose, the view at the car)
     if (race && raceFx) {
@@ -2284,6 +2428,9 @@ export function createDriveCore(source, options = {}) {
       options.raceFxTap?.(DT, input, view);
       raceFx.update(DT, input, view);
     }
+    // (sticky/index.js, its frame after main.js's: an opening run paid at its line books the park
+    // ride, once: opening.finishShown keeps it to the race's first frame at the line)
+    if (race?.paidFinish() && !parkTried) { parkTried = true; startParkRide(); }
     stepRun();
     stepPlayground(guided);
     parkedView();
@@ -2658,7 +2805,8 @@ export function createDriveCore(source, options = {}) {
       bodyOffset: suspension.offset, bodyPitch: suspension.pitch, bodyRoll: suspension.roll,
       wheel0: suspension.wheels[0], wheel1: suspension.wheels[1], wheel2: suspension.wheels[2], wheel3: suspension.wheels[3],
       routeS: near.s, routeD: near.d, routeDist: near.dist, best: counted.best,
-      finished: (race ? race.crossed() : progress.best >= def.finish) ? 1 : 0, wrongWay: wrongWay(counted) ? 1 : 0,
+      // (the park ride's drive is done once its fare is no longer in hand: paid, given up or run out)
+      finished: (race ? race.crossed() : parkBooked ? !shift?.target() : progress.best >= def.finish) ? 1 : 0, wrongWay: wrongWay(counted) ? 1 : 0,
       offer: OFFERS[help.offer] ?? 0, rejoinIn: help.rejoinIn ?? -1, recoveries,
       toppled, hitSpeed, kerb: kerb ? 1 : 0, soft: roadFeel.soft, tumble: suspension.tumble ? 1 : 0,
       throttle: lastInput.throttle, steerInput: lastInput.steer,
@@ -2721,6 +2869,8 @@ export function createDriveCore(source, options = {}) {
       streetcars: rail?.cars.length ?? 0,
     }),
     world, route, curbs, surface, tireHeight, ground,
+    /** The drive's ways, each { id, route, from, to }: the course, and the park ride's on from its line where the slice carries it. */
+    ways,
     /**
      * The game's stream of side-street kerbs (neighborhood-curbs.mjs), or null; the kerbs on the
      * pavement, the route's and those (pavement); and what main.js's curbs.contact gives the tyres,

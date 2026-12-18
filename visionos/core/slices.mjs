@@ -38,6 +38,24 @@ export const EMBARCADERO = Object.freeze({
   drawRadius: 1100,
   // Landmark models (content/landmarks.json) placed within this many metres: the skyline and the Bay Bridge.
   skylineRadius: 3500,
+  // The ride the game offers after the opening race (waterfront/marina-fare.mjs makeMarinaFare): from
+  // Marina Boulevard by the line to Martin Luther King Jr Drive in Golden Gate Park, 8.6 km over the
+  // city's streets. The slice carries everything above along its way too, to `runOut` metres past the
+  // end of the drop's street.
+  parkRide: Object.freeze({ runOut: 160 }),
 });
 
 export const SLICES = Object.freeze({ embarcadero: EMBARCADERO });
+
+/**
+ * The points of the drive's streets as a slice records them, for the tools that measure how near
+ * something is to the drive without making a core: the course's itinerary (all of it) and the park
+ * ride's streets (each whole), where the slice carries that ride.
+ */
+export function wayPoints(slice) {
+  const out = [];
+  for (const e of slice.itinerary.edges) for (const p of e.points) out.push(p);
+  const park = new Set(slice.drive.parkRide?.streets ?? []);
+  for (const e of slice.roads.edges) if (park.has(e.id)) for (const p of e.points) out.push(p);
+  return out;
+}

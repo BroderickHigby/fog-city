@@ -1323,6 +1323,37 @@ public struct SceneryCulling {
             return dx * dx + dz * dz < radius * radius
         }
     }
+    /// How far (x, z) is from chunk `i`'s square (0 inside it).
+    public func gap(_ i: Int, x: Double, z: Double) -> Double {
+        let c = centres[i]
+        let dx = max(abs(x - c.x) - half, 0), dz = max(abs(z - c.y) - half, 0)
+        return (dx * dx + dz * dz).squareRoot()
+    }
+}
+
+/// Which of a culling's chunks to have built, as the cab moves (the app makes a far chunk's meshes
+/// only as the cab comes near it, and frees them once it has gone): a chunk is wanted within
+/// `ahead` m past the drawing radius, and one that is built is let go only past `keep` m more, so
+/// a chunk at the edge is not made and dropped over and over.
+public struct ChunkStreaming {
+    public var culling: SceneryCulling
+    public var ahead: Double
+    public var keep: Double
+    public init(culling: SceneryCulling, ahead: Double = 150, keep: Double = 150) {
+        self.culling = culling
+        self.ahead = ahead
+        self.keep = keep
+    }
+    /// The chunks to have built from (x, z), nearest first, and those built (`built`) to let go.
+    public func plan(x: Double, z: Double, built: Set<Int>) -> (want: [Int], drop: [Int]) {
+        var want: [(Int, Double)] = [], drop: [Int] = []
+        for i in culling.centres.indices {
+            let gap = culling.gap(i, x: x, z: z)
+            if gap < culling.radius + ahead { want.append((i, gap)) }
+            else if built.contains(i), gap > culling.radius + ahead + keep { drop.append(i) }
+        }
+        return (want.sorted { $0.1 < $1.1 || ($0.1 == $1.1 && $0.0 < $1.0) }.map(\.0), drop)
+    }
 }
 
 /// "#rrggbb" to linear RGB (the presets are display colours).

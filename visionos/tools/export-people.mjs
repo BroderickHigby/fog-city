@@ -31,7 +31,7 @@ import { SLICE_FILE } from './export-slice.mjs';
 import { gameCrowd, gameCrosswalks, CROSSWALKS_LOW } from './game-crowd.mjs';
 import { figureRecord, FIGURE_SOURCES } from './game-figures.mjs';
 import { walkersRecord } from './game-walkers.mjs';
-import { createDriveCore } from '../core/drive-core.mjs';
+import { createDriveCore, alongWays } from '../core/drive-core.mjs';
 import { createNeighborhoodCurbs } from '../../waterfront/neighborhood-curbs.mjs';
 import { curbRoads } from '../../waterfront/presidio-frontages/site.mjs';
 
@@ -126,8 +126,8 @@ export async function gamePeople(id = 'embarcadero', loaded = null) {
     const sliceText = readFileSync(SLICE_FILE(id), 'utf8');
     const core = createDriveCore(sliceText);
     const markings = await loaded.streetJson('street-markings.json');
-    const points = [];
-    for (let s = slice.drive.from; s <= slice.drive.to; s += 4) { const p = route.at(s, 0); points.push([p.x, p.z]); }
+    // (along the course and the park ride's way: the drive's streets)
+    const points = alongWays(core.ways, 4).map((p) => [p.x, p.z]);
     return walkersRecord({ loaded, buffer: slice.drive.buffer, points, game: createNeighborhoodCurbs(curbRoads(roads), world, { route, markings }), mine: core.sideCurbs, sliceWorld: core.world });
   })();
 

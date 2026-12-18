@@ -322,9 +322,9 @@ final class FigureTests: XCTestCase {
         let info = try XCTUnwrap(core.figures())
         XCTAssertEqual(info.count, 606)
         // (the residents, then the 997 riders a taxi fare's dispatch may send, by their ids' order,
-        // then the F line's first 1,000 riders, then the 24 people at the crosswalks, then the 528
-        // walkers of the side streets the record keeps and the market's 61)
-        XCTAssertEqual(info.looks.count, 606 + 997 + 1000 + 24 + 528 + 61)
+        // then the F line's first 1,000 riders, then the 24 people at the crosswalks, then the 1,781
+        // walkers of the side streets the record keeps (the course's and the park ride's) and the market's 61)
+        XCTAssertEqual(info.looks.count, 606 + 997 + 1000 + 24 + 1781 + 61)
         XCTAssertEqual(info.shapes, ref.shapes, "the body shapes the scene's figure file has")
         XCTAssertEqual(info.walk, ref.walk)
         XCTAssertEqual(info.clips.map(\.name), ref.clips.map(\.name))

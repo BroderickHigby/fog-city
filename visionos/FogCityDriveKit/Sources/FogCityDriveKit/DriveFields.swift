@@ -452,6 +452,15 @@ public struct DriveEvent: Decodable, Equatable {
     public var isBest: Bool?
     public var stars: Int?
     public var word: String?
+    /// "park": the opening run paid at its line and the park ride is booked (drive-core.mjs
+    /// startParkRide): the finish's note as the game's sticky shows it, the course's `name` over it
+    /// ("Ferry Building to Marina Boulevard"), `title` ("You earned $1,000"), `line` ("1st of 4 ·
+    /// 1:54.7"), `instruction` ("Brake · Marina Blvd pickup"), for `seconds`; `booked`. A "fare"
+    /// event's `park`: the ride booked is the park ride.
+    public var instruction: String?
+    public var booked: Bool?
+    public var park: Bool?
+    public var name: String?
 
     public init(type: String) { self.type = type }
 
@@ -467,6 +476,7 @@ public struct DriveEvent: Decodable, Equatable {
         case water
         case duration, strongMagnitude, weakMagnitude
         case cue, found, move, fare, multiplier, extra, total, late, mood, line, best, fares, count, isBest, stars, word
+        case instruction, booked, park, name
     }
 
     /// Lenient: a field of another type than expected reads as absent, so one odd event never loses a tick's events.
@@ -506,6 +516,7 @@ public struct DriveEvent: Decodable, Equatable {
         extra = number(.extra); total = number(.total); late = flag(.late); mood = string(.mood); line = string(.line)
         best = string(.best); fares = string(.fares); count = whole(.count); isBest = flag(.isBest)
         stars = whole(.stars); word = string(.word)
+        instruction = string(.instruction); booked = flag(.booked); park = flag(.park); name = string(.name)
     }
 }
 
@@ -519,6 +530,9 @@ public struct FareStop: Decodable, Equatable {
     public var side: Double
     public var s: Double
     public var street: String
+    /// The stop's own name where the ride gives it one (the park ride's: "Marina Boulevard",
+    /// "Golden Gate Park · Martin Luther King Jr Drive", marina-fare.mjs), else nil.
+    public var label: String?
 }
 
 /// A rival's lamps after a tick (DriveCore.rivalLamps(): drive-core.mjs rivalLampsPacked, its

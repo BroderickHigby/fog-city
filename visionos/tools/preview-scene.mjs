@@ -4,7 +4,8 @@
 // are right before they reach RealityKit.
 //
 //   node visionos/tools/preview-scene.mjs [out.png] [--s=<route metre>] [--look=<deg right of ahead>] [--down=<deg further down>] [--side=<m right>] [--chase]
-//     [--eye=x,y,z --to=x,y,z [--fov=deg]]   (a camera anywhere in the world, looking at a point; vertical fov, 90 by default)
+//     [--eye=x,y,z --to=x,y,z [--fov=deg] [--draw=<m>]]   (a camera anywhere in the world, looking at a point; vertical fov, 90 by default;
+//                                (--draw: only the scenery chunks within that of the eye, as the app draws them)
 //     [--no-far-fade]            (the worn paint's opacity with mips of its own making, not the file's)
 //     [--no-road-air]            (the road's colour with mips of its own making: no far asphalt darkening)
 //     [--no-far-land]            (no land round the bay and no water past the city)
@@ -76,6 +77,7 @@ const sun = new T.DirectionalLight(scene.atmosphere.sun.color, scene.atmosphere.
 const az = scene.atmosphere.sun.azimuth * Math.PI / 180, el = scene.atmosphere.sun.elevation * Math.PI / 180;
 sun.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).multiplyScalar(1000);
 world.add(sun, new T.HemisphereLight(scene.atmosphere.hemi.sky, scene.atmosphere.hemi.ground, scene.atmosphere.hemi.intensity * 0.5));
+const drawM = ${opt('draw', 0)}, cullAt = ${JSON.stringify(args.find((a) => a.startsWith('--eye='))?.slice(6).split(',').map(Number) ?? null)};
 async function loadFCM(name) {
   const buf = await (await fetch(dir + name)).arrayBuffer();
   const dv = new DataView(buf), len = dv.getUint32(4, true);
@@ -120,8 +122,17 @@ async function loadFCM(name) {
     emissive: new T.Color().setRGB(...(m.emissive ?? [0, 0, 0]), T.LinearSRGBColorSpace), emissiveMap: tex(m.emissiveTex, true, m.filter === 'nearest'),
     side: m.doubleSided ? T.DoubleSide : T.FrontSide,
   }), { name: m.name ?? "" }));
-  const objects = head.nodes.map((n) => {
+  // (--draw=<m> with --eye: only the scenery chunks whose square is within that of the eye, as the
+  // app's SceneryCulling draws them; the pack along the course and the park ride is too big to make whole)
+  const skip = new Array(head.nodes.length).fill(false);
+  if (drawM > 0 && cullAt) head.nodes.forEach((n, i) => {
+    const m = /^scenery:(-?\\d+)_(-?\\d+)$/.exec(n.name), c = 150;
+    if (n.parent >= 0) skip[i] = skip[n.parent];
+    else if (m) skip[i] = Math.hypot(Math.max(Math.abs(cullAt[0] - (+m[1] + 0.5) * c) - c / 2, 0), Math.max(Math.abs(cullAt[2] - (+m[2] + 0.5) * c) - c / 2, 0)) >= drawM;
+  });
+  const objects = head.nodes.map((n, i) => {
     const g = new T.Group(); g.name = n.name; g.matrixAutoUpdate = false; g.matrix.fromArray(n.matrix);
+    if (skip[i]) return g;
     for (const p of n.parts) {
       const geo = new T.BufferGeometry();
       geo.setAttribute('position', new T.BufferAttribute(new Float32Array(buf, body + p.positions, p.vertexCount * 3), 3));

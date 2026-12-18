@@ -582,7 +582,7 @@ test('the street\'s furnishings are still stood, struck, thrown and drawn as the
   // (FAR_MODELS: each line the capture serves changed is in the game's file once, as the tool itself checks when it runs)
   const table = tool.slice(tool.indexOf('const FAR_MODELS = ['), tool.indexOf('];', tool.indexOf('const FAR_MODELS = [')));
   const rows = [...table.matchAll(/^\s*\['([^']+)', (['"])(.+?)\2, (['"])(.+?)\4\],$/gm)].map((m) => ({ path: m[1], from: m[3], to: m[5] }));
-  assert.equal(rows.length, 6, 'the six near-model distances');
+  assert.equal(rows.length, 7, 'the six near-model distances and the park trees\' hero level');
   for (const row of rows) {
     const file = read(row.path.startsWith('/models/') ? 'public' + row.path : row.path.slice(1));
     assert.equal(file.split(row.from).length - 1, 1, `${row.path} has \`${row.from}\` once`);
@@ -1655,14 +1655,14 @@ test('the taxi shift still books, drives, settles and words a fare as main.js, i
     "const pickup = fare.phase === 'pickup';",
     "const boarding = pickup && ['approaching', 'boarding'].includes(riderState);",
     'const close = distance < (fare.manual ? 8 : 5);',
-    'note = pickup ? (boarding ? FARE_WORDS.boarding : close ? FARE_WORDS.beside : FARE_WORDS.pickUp) : FARE_WORDS.dropIn(Math.ceil(fare.left));',
+    'note = pickup ? (boarding ? FARE_WORDS.boarding : close ? FARE_WORDS.beside : fare.parkRide ? FARE_WORDS.marinaPickup : FARE_WORDS.pickUp) : FARE_WORDS.dropIn(Math.ceil(fare.left));',
     "dir = boarding ? FARE_WORDS.boardingDir : close ? FARE_WORDS.holdBrake : (pickup ? FARE_WORDS.pickupDir : FARE_WORDS.dropDir) + ' · ' + formatDistance(distance);",
     "arrow = close ? '●' : Math.abs(turn) > 2.35 ? '↶' : Math.abs(turn) < 0.35 ? '↑' : turn > 0 ? '↱' : '↰';",
     'if (!close && !boarding && !detached && next && next.s < stop.s && next.s - s < 175) {',
     'const delta = route.at(next.s + 8).heading - route.at(next.s - 8).heading;',
     'if (Math.abs(corner) > 0.3) {',
     'dir = FARE_WORDS.turnIn(formatDistance(next.s - s));',
-    'if (!pickup && fare.tripId) note = close ? FARE_WORDS.pullOver : FARE_WORDS.dropOn(STREET_NAMES[route.street(stop.s).name] ?? route.street(stop.s).name);',
+    'if (!pickup && fare.tripId) note = close ? FARE_WORDS.pullOver : fare.parkRide ? FARE_WORDS.parkDrop : FARE_WORDS.dropOn(STREET_NAMES[route.street(stop.s).name] ?? route.street(stop.s).name);',
     '} else if (lastReceipt) note = lastReceipt.depleted ? FARE_WORDS.bailed : FARE_WORDS.paid(lastReceipt.amount, lastReceipt.quote);',
     'else if (fare?.depleted) note = FARE_WORDS.ranOut;',
     "else if (riderState === 'exiting' || riderState === 'alighting') note = FARE_WORDS.gettingOut;",
@@ -2755,7 +2755,7 @@ test('the opening race\'s fans are still picked, posed, held up and drawn as fan
     'const atFinish = paid && marina && Math.hypot(viewer.x - marina.x, viewer.z - marina.z) < FAN_CHEER.finishM;',
     'return Boolean(atFinish || (course.opening && FAN_CHEER.phases.includes(state.phase)));',
   ], 'race-session.mjs');
-  inOrder(driveCore, ['const cheering = () => Boolean(stand && race?.cheering(car));', 'return cheering() ? stand.packed(car) : noFans;',
+  inOrder(driveCore, ['const cheering = () => Boolean(stand && (race ?? leftRace)?.cheering(car));', 'return cheering() ? stand.packed(car) : noFans;',
     'if (cheering()) stand.tick(DT);'], 'drive-core.mjs');
   // -- figures.js: the shapes and their finish (the scene's fans.fcm), and person as the kit's FanFigure copies it
   inOrder(figures, [
@@ -3575,8 +3575,8 @@ test('the fare run is still stepped, paid, asked for, worded and shown as sticky
   assert.equal(W.fareOf(2, 5) + W.shift, 'Fare 2 of 5 · shift ');
   assert.deepEqual([W.lastFare, W.pickUp, W.find, W.tipFor, W.moves, W.lost, W.times], ['last fare', 'Pick-up', 'Find a fare', 'Tip for speed and style', 'Drifts · near misses · jumps · clean stops', ' · combo lost', ' · ×']);
   assert.deepEqual([W.fares, W.total, W.newBest, W.best, W.between, W.tip, W.paid, W.next], [' fares · ', 'Shift total ', 'New best!', 'Best ', '  ·  ', 'Tip · fare ', 'Fare paid', 'Next fare']);
-  // -- the core: the run stepped after the tick, the guided cab asking for nothing once the card is up, the trip meter hidden
-  inOrder(core, ['const ask = guided && run?.state() !== FARE_RUN_STATES.over;', 'let found = shift.dispatchTick(car, tick + 1, ask);',
+  // -- the core: the run stepped after the tick, the guided cab asking for nothing once the card is up or the park ride is booked, the trip meter hidden
+  inOrder(core, ['const ask = guided && !parkBooked && run?.state() !== FARE_RUN_STATES.over;', 'let found = shift.dispatchTick(car, tick + 1, ask);',
     'if (guided && !ask && !shift.target() && !shift.lettingRiderOut()) found = false;'], 'drive-core.mjs (the dispatch)');
   inOrder(core, ['return run?.state() === FARE_RUN_STATES.on ? { ...text, meter: null } : text;'], 'drive-core.mjs (the trip meter)');
   // -- the app: the drive ends at the run's card, its words on the dashboard and over the bonnet, its card at the end
@@ -3663,7 +3663,7 @@ test('the race\'s smoke, rubber, sparks and flames are still made as race/fx.js 
   inOrder(session, ["if (car.sinceContact === 0 && (car.impactSpeed ?? 0) > 1) lastHit = { tick: state.tick, speed: car.impactSpeed, side: Math.sign(prevLateral) || Math.sign(car.yawRate ?? 0) || 1 };",
     'prevLateral = car.lateral ?? 0;', 'const hit = lastHit && state.tick - lastHit.tick <= 2 ? lastHit : null;', 'if (hit) lastHit = null;', 'return raceFxInput(car, rc, rivals, tuneOn && car ? hit : null);'], 'race-session.mjs');
   inOrder(core, ["raceFx = harness || options.raceFx === false ? null : createSliceRaceFx({ ground, surface: (x, z) => surface.kind(x, z) });",
-    'if (putBack || crashReset(suspension) || near.dist > def.buffer * 0.7 || near.s > def.to - 20) recover(true);', 'if (race && raceFx) {',
+    'if (putBack || crashReset(suspension) || near.dist > def.buffer * 0.7 || near.s > (near.end ?? def.to) - 20) recover(true);', 'if (race && raceFx) {',
     'const input = race.fxInput(car), view = { position: { x: car.x, z: car.z } };', 'raceFx.update(DT, input, view);'], 'drive-core.mjs');
   assert.deepEqual(missed, [], 'lines of the game that have moved');
 });
@@ -4185,7 +4185,7 @@ test("the rest of the game's lane paint is still worn as the route's stripes, by
   assert.ok(marina.includes("mesh.name = 'Marina Boulevard lane paint'; mesh.receiveShadow = true;"), 'marina-boulevard: its paint');
   for (const line of [
     "for (const name of ['Neighborhood lane markings', 'The Embarcadero bike lane at 1800 Montgomery', 'Pier 39 crossing and lane lines', 'Marina Boulevard lane paint'])",
-    "for (let s = 0; s <= slice.drive.to; s += 100) { const p = core.route.at(s, 0); update({ x: p.x, z: p.z }); }",
+    "for (const p of alongWays(core.ways, 100)) update({ x: p.x, z: p.z });",
     "const fixes = addStreetFixes(new Group(), { world: core.world, roads: slice.roads, routeCurbs: core.curbs, stream: makeSideCurbs(slice, core.world, core.route), footSurfaces: null, forecourt: core.forecourt });",
     "createMarinaBoulevard(marina, core.world, { quality: 'low' });",
     "for (const mesh of others) paintByLook(mesh.geometry, laneLook, looks, near);",
@@ -4366,7 +4366,7 @@ test("the game's far city is still the far layer city.js starts with its trims a
   ]) assert.ok(swift.includes(line), `FarLand.swift: ${line}`);
   // (the app's far city placed without the Earth's curve, and a piece on a course square only while that square is not drawn)
   assert.ok(view.includes('let curved = mass.curved') && view.includes('let curved = record.curve ?? true'), 'FarLandView.swift: the far city uncurved, as its record says');
-  assert.ok(session.includes('farCity?.update(eye: e, drawnSquares: cityCulling == nil ? nil : drawnSquares)'), 'DriveSession.swift: the far city told which squares are drawn');
+  assert.ok(session.includes('farCity?.update(eye: e, drawnSquares: cityStream == nil ? nil : drawnSquares)'), 'DriveSession.swift: the far city told which squares are drawn');
   // (the landmarks seen from past the knee placed with the same fit, without the curve: the game's landmarks have none)
   const models = read('visionos/FogCityVision/Sources/FarModelView.swift');
   assert.ok(models.includes('let q = fit.place(points[i], eye: eye, curved: false)'), 'FarModelView.swift: landmarks placed as the far city is');
@@ -4403,7 +4403,7 @@ test('the game still lays its photographed coastal ground as ground.js and main.
   const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
   const ground = read('waterfront/landscape/ground.js'), shader = read('waterfront/landscape/coastal-shader.mjs'), main = read('waterfront/main.js');
   const tool = read('visionos/tools/capture-coastal-ground.mjs'), exporter = read('visionos/tools/export-scene.mjs');
-  const { COASTAL_EDITS, SITE_FILES, SITE_LIFT } = await import('../tools/capture-coastal-ground.mjs');
+  const { COASTAL_EDITS, SITE_FILES, SITE_LIFT, SITE_LOAD_M } = await import('../tools/capture-coastal-ground.mjs');
   // ground.js: the sites (and their files: SITE_FILES), each a 10 m lattice 4.5 cm over the ground main.js hands it,
   // with its photograph and the game's coastal material, blended over the ground without writing depth
   for (const line of [
@@ -4427,6 +4427,8 @@ test('the game still lays its photographed coastal ground as ground.js and main.
   assert.deepEqual(SITE_FILES, ['waterfront/landscape/surfaces.json', 'waterfront/landscape/fort-mason/upper-surfaces.json', 'waterfront/landscape/fort-mason/surfaces.json', 'waterfront/landscape/washington-campus.json']);
   assert.ok(main.includes('const groundCover = createCoastalGround(scene, (x,z)=>pierCut(x,z)||harborGrade.model.bankAt(x,z) ? harborGrade.drawnGround(x,z) : ground(x,z), renderer, bikeTrail.clearance);'), 'main.js: the coastal ground on the drawn ground');
   assert.ok(main.includes('groundCover.update(sceneryViewer,camera.position.y);'), 'main.js: the sites met round the viewer');
+  // a site loads only within SITE_LOAD_M of the viewer, so the capture skips any site that far from the drive's streets
+  assert.ok(ground.includes(`if (distance > ${SITE_LOAD_M} || site.loading || !photos[site.spec.id]) continue;`), 'ground.js: a site loads within SITE_LOAD_M of the viewer');
   // the capture's edits read out of the game's own shader text, each once; the capture draws the game's own mesh by its name
   for (const [name, [from]] of Object.entries(COASTAL_EDITS)) assert.equal(shader.split(from).length - 1, 1, `coastal-shader.mjs: ${name}: ${from}`);
   assert.ok(tool.includes("const mesh = (id) => B.scene.getObjectByName('Coastal ground ' + id);"), 'capture-coastal-ground.mjs: the game\'s meshes by name');
@@ -4448,10 +4450,101 @@ test('the game still draws its street trees at the far level out to 700 m, place
   assert.ok(detail.includes('this.treeQueue = this.near(x, z, TREES_NEAR_M, (cell) => cell.trees.length > 0 && cell.treesPlaced === false);'), 'street-detail.ts: by that distance');
   assert.ok(FAR_TREES_M > REACH_M && FAR_TREES_M + 100 / 2 <= 700, 'the capture takes trees from a station no further than the game draws them');
   for (const line of [
-    'const far = level ? treeReach : reach;',
-    'const lane = o.instanced && o.path.startsWith(FOLIAGE) ? treeCorridor : corridor;',
+    'const far = level || parkTree ? treeReach : reach;',
+    'const lane = o.instanced && (o.path.startsWith(FOLIAGE) || o.path.startsWith(PARK_TREES)) ? treeCorridor : corridor;',
     "const FOLIAGE = 'waterfront-city/sf:foliage';",
   ]) assert.ok(tool.includes(line), `capture-scenery.mjs: ${line}`);
+});
+
+test("Golden Gate Park's trees are still levelled by their distance from the eye, under the names the scenery capture takes them by, and its park life still moves", async () => {
+  const groves = read('waterfront/golden-gate-park/groves.js'), life = read('waterfront/park-life/index.js'), tool = read('visionos/tools/capture-scenery.mjs');
+  const { PARK_TREE_NEAR_M, FAR_TREES_M } = await import('../tools/capture-scenery.mjs');
+  // groves.js: the hero model within HERO_M of the eye (served at 0 to the capture), the light model
+  // with its turned fill within NEAR_M, the lightest within MID_M, lobes past that; one instanced mesh
+  // a level of each species and variant, the bark and the leaves under one name
+  for (const line of [
+    'export const HERO_M = 34, NEAR_M = 150, FILL_M = 90, MID_M = 560, FAR_M = 1250, EDGE_M = 2600;',
+    'const level = d < HERO_M ? 0 : d < NEAR_M ? 1 : d < MID_M ? 2 : d < FAR_M ? 3 : 4;',
+    'for (const m of [bark, leaves]) { m.count = 0; m.name = `Golden Gate Park tree ${sp}.${v} level ${level}`;',
+    "fill.count = 0; fill.name = bark.name + ' fill';",
+    "const root = new T.Group(); root.name = 'Golden Gate Park trees';",
+  ]) assert.ok(groves.includes(line), `groves.js: ${line}`);
+  // (a tree within PARK_TREE_NEAR_M of the road is within NEAR_M of a station 100 m apart; the lightest
+  // level is drawn out past the trees' reach in the game too)
+  assert.ok(Math.hypot(PARK_TREE_NEAR_M, 100 / 2) < 150 && PARK_TREE_NEAR_M < 150 && FAR_TREES_M + 100 / 2 < 560);
+  for (const line of [
+    "['/waterfront/golden-gate-park/groves.js', 'export const HERO_M = 34,', 'export const HERO_M = 0,'],",
+    "const PARK_TREE = /^Golden Gate Park tree \\S+ level ([0-2])( fill)?$/;",
+    "const EXCLUDE_TOP = /^(park life|",
+  ]) assert.ok(tool.includes(line), `capture-scenery.mjs: ${line}`);
+  // park-life: its people, dogs and games are posed on every frame by their activities
+  assert.ok(life.includes("const root = new T.Group(); root.name = 'park life'; scene.add(root);"), 'park-life/index.js: its group');
+});
+
+test('the park ride after a paid opening run is still reserved, booked, noted and pointed to as the game does it', async () => {
+  const main = read('waterfront/main.js'), sticky = read('waterfront/sticky/index.js'), instruments = read('waterfront/instruments.js');
+  const core = read('visionos/core/drive-core.mjs'), session = read('visionos/core/race-session.mjs'), fares = read('visionos/core/fare-session.mjs');
+  const loop = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveLoop.swift');
+  const { PARK_NOTE } = await import('../core/drive-core.mjs');
+  const { FARE_WORDS } = await import('../core/fare-session.mjs');
+  const { OPENING_COURSE } = await import('../../waterfront/sticky/opening-course.mjs');
+  // main.js: the ride reserved from the line at the race's start, booked by hand at the paid line,
+  // its stops held clear of cars on the kerbs the game streams (the core's dispatchCurbs and canPlanLoad)
+  for (const line of [
+    'const dispatchCurbs={contact:(x,z)=>curbs.contact(x,z) || curbs.stream.plannedContact(x,z)};',
+    'const canPlanLoad = target => clearFareStop(world, dispatchCurbs, parked, target);',
+    'const origin = route.at(finish, route.lane(finish));',
+    'parkTrip = makeMarinaFare({ dispatch, car: origin, viewer: car, sequence: meter.read().rides + 1, canLoad: canPlanLoad });',
+    'return bookTrip(trip ?? makeMarinaFare({ dispatch, car, sequence: meter.read().rides + 1, canLoad: canPlanLoad }), true);',
+  ]) assert.ok(main.includes(line), `main.js: ${line}`);
+  for (const line of [
+    'const line = race.course.route, origin = line.at(slice.race.finish, line.lane(slice.race.finish));',
+    'parkTrip = makeMarinaFare({ dispatch: parkDispatch(), car: origin, viewer: car, sequence: race.wallet().rides + 1, canLoad: canPlanLoad });',
+    'const trip = parkTrip ?? makeMarinaFare({ dispatch: parkDispatch(), car, sequence: wallet.rides + 1, canLoad: canPlanLoad });',
+    'parkBooked = shift.book(trip, true);',
+  ]) assert.ok(core.includes(line), `drive-core.mjs: ${line}`);
+  // sticky/index.js: reserved at the opening run's start, shown at a paid line, the race left, the
+  // ride booked, the note's words and how long it shows, gone once the rider is aboard
+  for (const line of [
+    'if (ok) { opening.raced = true; raceBtn.hidden = true; act.reserveParkRide(opening.course); }',
+    "if (raceInfo.how === 'line' && result.reward > 0 && raceInfo.field.crossed.player > 0) showFinish(raceInfo);",
+    "const time = (s) => Math.floor(s / 60) + ':' + (s % 60).toFixed(1).padStart(4, '0');",
+    'leaveRace();',
+    "const placeText = ordinal(place) + ' of ' + of;",
+    'const booked = r.reward && act.startParkRide();',
+    "const line = r.reward ? placeText + ' · ' + time(seconds)",
+    "const freeDrive = ctx.touchScreen?.matches ? 'Keep driving' : 'Keep driving · E finds a fare';",
+    "const note = showFinishNote(r.reward ? 'You earned $1,000' : placeText, line,",
+    "booked ? 'Brake · Marina Blvd pickup' : freeDrive);",
+    'export const FINISH_NOTE_MS = 7000;',
+    "el('small', { textContent: OPENING_COURSE.name }), el('b', { textContent: title }), el('span', { textContent: line }),",
+    'finishNoteTimer = setTimeout(() => { finishNote?.remove(); finishNote = null; }, FINISH_NOTE_MS);',
+    "if (finishNote && g.fare?.parkRide && g.fare.phase !== 'pickup') { finishNote.remove(); finishNote = null; }",
+    // (the arrow: hidden under the note, its picture hidden within 8 m, its words)
+    "arrow.hidden = !((on || g.fare?.parkRide) && target && g.mode !== 'intro') || Boolean(finishNote?.isConnected);",
+    "arrow.querySelector('svg').style.visibility = d < 8 ? 'hidden' : '';",
+    "? (g.fare.phase === 'drop' ? 'Golden Gate Park' : 'Marina Blvd pickup')",
+    "arrow.querySelector('span').textContent = label + ' · ' + (d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km');",
+  ]) assert.ok(sticky.includes(line), `sticky/index.js: ${line}`);
+  assert.equal(PARK_NOTE.title, 'You earned $1,000');
+  assert.equal(PARK_NOTE.booked, 'Brake · Marina Blvd pickup');
+  assert.equal(PARK_NOTE.unbooked, 'Keep driving');
+  assert.equal(PARK_NOTE.seconds * 1000, 7000);
+  assert.equal(PARK_NOTE.course, OPENING_COURSE.name);
+  // (the core's paid line is the sticky's test, at the race's banner or result)
+  assert.ok(session.includes("paidFinish: () => Boolean(state.openingRun) && (state.phase === 'banner' || state.phase === 'result') && state.how === 'line' && paid > 0 && crossedAt.has('player'),"), 'race-session.mjs paidFinish');
+  assert.ok(sticky.includes("if (onOpening && raceInfo.openingRun && result && (info.phase === 'result' || info.phase === 'banner') && opening.finishShown !== info.raceId) {"), 'sticky/index.js: the phases it shows the finish at');
+  // the arrow's words and their distance, as the core words them
+  assert.equal(FARE_WORDS.parkArrowPickup, 'Marina Blvd pickup');
+  assert.equal(FARE_WORDS.parkArrowDrop, 'Golden Gate Park');
+  assert.ok(fares.includes("return { words: label + ' · ' + (d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km'), bearing, metres: d, hidden: d < 8 };"), 'fare-session.mjs parkArrow');
+  // instruments.js: the dashboard's words on the ride
+  assert.ok(instruments.includes(`const marinaPickup = '${FARE_WORDS.marinaPickup}';`) && instruments.includes(`const parkDrop = '${FARE_WORDS.parkDrop}';`), 'instruments.js marinaPickup and parkDrop');
+  // the app: the note goes once the ride is past its pickup, and no arrow shows under it
+  for (const line of [
+    'if finishNote != nil, frame.farePhase != .none, frame.farePhase != .pickup { finishNote = nil }',
+    'hud.fare?.park = nil',
+  ]) assert.ok(loop.includes(line), `DriveLoop.swift: ${line}`);
 });
 
 test('the game\'s logo still splits into the sun and the words as the app icon\'s tool cuts it', () => {

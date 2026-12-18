@@ -72,11 +72,23 @@ const DRAW_M = 450;
 export const FAR_TREES_M = DRAW_M;
 const MAX_COLOURS = 6;
 /**
+ * Golden Gate Park's trees (waterfront/golden-gate-park/groves.js) stand as far off the road as the
+ * street trees do, FAR_TREES_M: the trees lining the drive's roads, within this of them, in the
+ * game's light model (level 1, with the turned fill copy of its crown), and the rest in its lightest
+ * (level 2). The game draws level 1 out to NEAR_M (150 m) from the eye, but the park has 1,516
+ * trees within 100 m of its roads: at level 1 they made 2.9 M of the 3.7 M triangles in sight
+ * inside the park, nearly twice the most drawn anywhere on the course. Within 30 m stand 319.
+ * (Its hero level within 34 m is not taken either: the page is served HERO_M 0, FAR_MODELS.)
+ */
+export const PARK_TREE_NEAR_M = 30;
+/**
  * A chunk past the near ones (its centre further than REACH_M + CHUNK_M from the route) holds only
  * the far trees, seen from 75 m off and more: its bark and its leaves take at most this many tints
  * each, so a chunk of them is a few draw parts.
  */
 const MAX_COLOURS_FAR = 2;
+/** The park trees' bark and leaves as the page names their materials (pageCapture). */
+const PARK_TREE_LOOK = /^park-tree-(bark|leaves)$/;
 /**
  * A tint is worth a draw part of its own only where it has triangles enough or no near tint to
  * share: a part under COLOUR_TRIANGLES triangles joins the nearest tint of the same surface look in
@@ -96,6 +108,8 @@ const COLOUR_TRIANGLES = 400, TINT_NEAR = 0.2;
 const PROP_MATCH_M = 0.02;
 const STREET_DETAIL = 'waterfront-city/street-detail';
 const FOLIAGE = 'waterfront-city/sf:foliage';
+/** Golden Gate Park's trees (waterfront/golden-gate-park/groves.js), its group's name. */
+const PARK_TREES = 'Golden Gate Park trees/';
 /**
  * The street's furnishings, which the game stands in its scene code and the car can strike
  * (visionos/core/drive-core.mjs FURNISHINGS): each is a captured thing known by the name the game
@@ -169,8 +183,9 @@ function pageCapture({ station, reach, treeReach = reach }) {
   const scene = cap.scenes.reduce((a, s) => (s.children.length > (a ? a.children.length : -1) ? s : a), null);
   const Matrix4 = scene.matrixWorld.constructor, Vector3 = scene.position.constructor;
   cap.seen ??= new Set(); cap.coarse ??= new Set(); cap.sentGeo ??= new Set(); cap.sentMat ??= new Set(); cap.sentTex ??= new Map();
-  // (waterfront:bicycles: the Marina trail's riders, who move; public-art: drawn from its own export)
-  const EXCLUDE_TOP = /^(night-lights|race:|drift:|any-car|daily-beacon|playground|progress:|Water impact|Tire impressions|Electric air taxis|Bay passenger catamaran|pier39-night|Coit Tower visitors|Powell–Hyde cable car line|SkyStar|Fisherman’s Wharf crab wheel|waterfront:bicycles|public-art|cab|Cab)/;
+  // (waterfront:bicycles: the Marina trail's riders, who move; public-art: drawn from its own export;
+  // park life: Golden Gate Park's people, dogs and their games, every one moving through its activity)
+  const EXCLUDE_TOP = /^(park life|night-lights|race:|drift:|any-car|daily-beacon|playground|progress:|Water impact|Tire impressions|Electric air taxis|Bay passenger catamaran|pier39-night|Coit Tower visitors|Powell–Hyde cable car line|SkyStar|Fisherman’s Wharf crab wheel|waterfront:bicycles|public-art|cab|Cab)/;
   // people (vertex-animated walkers; a signal's "pedestrian heads" are not people) and the close-up
   // ('hero', lod0) twins of furniture the far set also has
   const EXCLUDE_ANY = /vat-lod|humanoid|pedestrian(?! heads)|:hero:|lod0\b|-lod0|:lod0/;
@@ -183,6 +198,9 @@ function pageCapture({ station, reach, treeReach = reach }) {
   const LAMP_NEAR = /^waterfront-.+-near$/;
   // a street tree at its near or hero level: the far level's crown and trunk instead (src/render/foliage.ts levels 0, 1, 2)
   const TREE_LEVEL = /^(sf:foliage:[^:]+):([0-2]):(bark|leaves)$/;
+  // a Golden Gate Park tree at a level (groves.js): taken only at the level PARK_TREE_NEAR_M gives
+  // its place (cap.parkNear: the 5 m cells that near the drive's roads), whatever level a station saw
+  const PARK_TREE = /^Golden Gate Park tree \S+ level ([0-2])( fill)?$/;
   const out = { objects: [], geometries: {}, materials: {}, textures: {}, twins: {} };
   const MAX = 1024;
   const b64 = (typed) => {
@@ -264,14 +282,14 @@ function pageCapture({ station, reach, treeReach = reach }) {
     if (ok) cap.sentTex.set(t.uuid, true);
     return ok ? t.uuid : null;
   };
-  const material = (m) => {
+  const material = (m, label = null) => {
     if (!cap.sentMat.has(m.uuid)) {
       let missing = false;
       const texture = (t) => { const id = textureOf(t); if (t && !id) missing = true; return id; };
       const c = m.color ?? { r: 1, g: 1, b: 1 };
       const e = m.emissive ?? { r: 0, g: 0, b: 0 }, ei = m.emissiveIntensity ?? 1;
       out.materials[m.uuid] = {
-        name: m.name || m.type, type: m.type,
+        name: label ?? (m.name || m.type), type: m.type,
         color: [c.r, c.g, c.b], opacity: m.opacity ?? 1,
         roughness: m.roughness ?? (m.isMeshBasicMaterial ? 1 : 0.8), metalness: m.metalness ?? 0,
         emissive: [e.r * ei, e.g * ei, e.b * ei],
@@ -317,8 +335,9 @@ function pageCapture({ station, reach, treeReach = reach }) {
     let g = o.geometry;
     const level = TREE_LEVEL.exec(o.name);
     if (level && level[2] !== '1') g = o.parent?.getObjectByName(`${level[1]}:1:${level[3]}`)?.geometry ?? g;
-    // (a street tree is taken further off: its far level is what the game draws there)
-    const far = level ? treeReach : reach;
+    const parkTree = PARK_TREE.exec(o.name);
+    // (a street tree is taken further off: its far level is what the game draws there; a park tree too)
+    const far = level || parkTree ? treeReach : reach;
     if (!g?.attributes?.position || g.attributes.position.count === 0) return;
     if (g.morphAttributes && Object.keys(g.morphAttributes).length) return;
     g.boundingSphere || g.computeBoundingSphere();
@@ -334,11 +353,15 @@ function pageCapture({ station, reach, treeReach = reach }) {
         // the same tree or pole seen from two stations, whichever detail tier it had (palms: "... 1"):
         // where it stands and which way it faces, to the centimetre (the two faces of a kerbside
         // sign stand 8 cm apart, back to back; a signal's lenses 30 cm apart)
+        // (two meshes of one name standing on the same matrices, as a Golden Gate Park tree's bark and
+        // leaves do, are told apart by their material; a street tree's levels are one tree whichever)
         const e = w.elements, cm = (x) => Math.round(x * 100), turn = (x) => Math.round(x * 50);
-        const key = `${pathKey}|${o.name.replace(/ \d$/, '').replace(TREE_LEVEL, '$1:$3')}|${cm(e[12])},${cm(e[13])},${cm(e[14])}|${turn(e[0])},${turn(e[2])},${turn(e[8])},${turn(e[10])}`;
+        if (parkTree && parkTree[1] !== (cap.parkNear?.has(Math.floor(e[12] / 5) * 100003 + Math.floor(e[14] / 5)) ? '1' : '2')) continue;
+        const look = TREE_LEVEL.test(o.name) ? '' : [o.material].flat().map((m) => m?.uuid).join('+');
+        const key = `${pathKey}|${o.name.replace(/ \d$/, '').replace(TREE_LEVEL, '$1:$3')}|${look}|${cm(e[12])},${cm(e[13])},${cm(e[14])}|${turn(e[0])},${turn(e[2])},${turn(e[8])},${turn(e[10])}`;
         if (cap.seen.has(key)) continue;
         cap.seen.add(key);
-        const coarse = `${pathKey}|${o.name.replace(/ \d$/, '').replace(TREE_LEVEL, '$1:$3')}|${Math.round(e[12] * 2)},${Math.round(e[13] * 2)},${Math.round(e[14] * 2)}`;
+        const coarse = `${pathKey}|${o.name.replace(/ \d$/, '').replace(TREE_LEVEL, '$1:$3')}|${look}|${Math.round(e[12] * 2)},${Math.round(e[13] * 2)},${Math.round(e[14] * 2)}`;
         if (cap.coarse.has(coarse)) out.twins[o.name] = (out.twins[o.name] ?? 0) + 1;
         cap.coarse.add(coarse);
         instances.push({ m: Array.from(w.elements), c: colours ? [colours.getX(i), colours.getY(i), colours.getZ(i)] : null });
@@ -358,7 +381,8 @@ function pageCapture({ station, reach, treeReach = reach }) {
       radius: g.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis(),
       center: o.isInstancedMesh ? null : (v.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld), [v.x, v.y, v.z]),
       geometry: geometry(g),
-      materials: mats.map((m) => (usable(m) ? material(m) : null)),
+      // (the park's trees' materials have no names: named here by what they draw, as the street trees' are)
+      materials: mats.map((m) => (usable(m) ? material(m, parkTree ? (m.alphaTest > 0 ? 'park-tree-leaves' : 'park-tree-bark') : null) : null)),
       instances,
     });
   });
@@ -811,8 +835,8 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
   for (const o of objects) {
     const g = geo(o.geometry);
     const ranges = g.groups.length ? g.groups : [{ start: 0, count: g.index.length, materialIndex: 0 }];
-    // (a street tree stands within the trees' own reach of the route, FAR_TREES_M)
-    const lane = o.instanced && o.path.startsWith(FOLIAGE) ? treeCorridor : corridor;
+    // (a street tree or a park tree stands within the trees' own reach of the route, FAR_TREES_M)
+    const lane = o.instanced && (o.path.startsWith(FOLIAGE) || o.path.startsWith(PARK_TREES)) ? treeCorridor : corridor;
     for (const inst of o.instances) {
       const m = inst.m;
       // (a mesh that holds props' pieces is taken triangle by triangle too: each is its prop's, or its own place's)
@@ -990,9 +1014,11 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
    * parts of one look, held or not, from the tint with the most triangles down: a small tint joins
    * the nearest of the tints kept so far when one is near, and is kept itself when none is. So a
    * tint that is kept keeps its colour, and one that joins is drawn in a near colour of more
-   * triangles than its own.
+   * triangles than its own. Golden Gate Park's trees keep at most `parkTints` tints of a look (the
+   * largest), the rest joining the nearest of those however far: each of the park's species and
+   * levels brings its own colours, and a wood of them is otherwise thirty parts a chunk.
    */
-  const shareTints = (parts) => {
+  const shareTints = (parts, parkTints = MAX_COLOURS_FAR) => {
     const groups = new Map();
     for (const p of parts) {
       if (!p.indices.length) continue;
@@ -1016,6 +1042,16 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
           if (d < least) { least = d; near = k; }
         }
         if (!near) { kept.push(tint); continue; }
+        for (const p of tint.parts) p.material = near.material;
+      }
+      if (kept.length <= parkTints || !PARK_TREE_LOOK.test(fcMaterials[kept[0].material].name)) continue;
+      const keep = kept.slice(0, parkTints);
+      for (const tint of kept.slice(parkTints)) {
+        let near = keep[0], least = Infinity;
+        for (const k of keep) {
+          const d = Math.hypot(k.seen[0] - tint.seen[0], k.seen[1] - tint.seen[1], k.seen[2] - tint.seen[2]);
+          if (d < least) { least = d; near = k; }
+        }
         for (const p of tint.parts) p.material = near.material;
       }
     }
@@ -1047,11 +1083,13 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
     const [ci, cj] = ck.split('_').map(Number);
     const far = !!nearChunk && !nearChunk((ci + 0.5) * chunk, (cj + 0.5) * chunk);
     if (far) farChunks.push(`scenery:${ck}`);
-    const tints = far ? MAX_COLOURS_FAR : MAX_COLOURS;
     for (const [, b] of [...buckets.get(ck).entries()].sort((a, b2) => (a[0] < b2[0] ? -1 : 1))) {
       const { mid, held } = b;
       const pos = b.pos.array, nrm = b.nrm.array, uv = b.uv.array, col = b.col.array, idx = b.idx.array, own = b.own.array;
       const source = materials.get(mid);
+      // (Golden Gate Park's trees are a wood, not a row: each of its looks takes the far trees' few
+      // tints wherever it is, and shareTints keeps a chunk to that many of a look in all)
+      const tints = far || PARK_TREE_LOOK.test(source.name) ? MAX_COLOURS_FAR : MAX_COLOURS;
       if (paletteable(source)) {
         const p = { map: new Map(), pos: new Grow(), nrm: new Grow(), uv: new Grow(), idx: new Grow(Uint32Array) };
         const [mr, mg, mb] = source.color;
@@ -1093,7 +1131,7 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
     }
     // The props and furnishings of this chunk the app can lift out: each one's foot and, part by
     // part, the stretches of indices ([part, first index, how many]) that are its own triangles.
-    shareTints(parts);
+    shareTints(parts, far ? 1 : MAX_COLOURS_FAR);
     const merged = mergeParts(parts), lifted = new Map();
     merged.forEach((part, k) => {
       const own = part.own;
@@ -1177,21 +1215,34 @@ export function corridorKey(slice) {
   const core = createDriveCore(slice);
   const hash = createHash('sha256').update(JSON.stringify([slice.sliceId, slice.drive.start, slice.drive.to]));
   for (let s = 0; s <= slice.drive.to; s += 2.5) { const p = core.route.at(s, 0); hash.update(`${p.x.toFixed(3)},${p.z.toFixed(3)},${core.route.lane(s).toFixed(3)};`); }
+  // (and the park ride's way on from the course's line, where the slice carries one)
+  for (const way of core.ways.slice(1)) {
+    hash.update(way.id + ':');
+    for (let s = way.from; s <= way.to; s += 2.5) { const p = way.route.at(s, 0); hash.update(`${p.x.toFixed(3)},${p.z.toFixed(3)},${way.route.lane(s).toFixed(3)};`); }
+  }
   return hash.digest('hex').slice(0, 16);
 }
 
-/** Within reach of the drive's road (a 5 m grid of the cells near the route). */
+/** Within reach of the drive's roads (a 5 m grid of the cells near the course and the park ride's way). */
 export function corridorOf(core, slice, reach = REACH_M) {
+  const cells = new Set(corridorCells(core, slice, reach));
+  return (x, z) => cells.has(Math.floor(x / 5) * 100003 + Math.floor(z / 5));
+}
+
+/** corridorOf's cells: each 5 m cell within reach of the drive's roads, as `i * 100003 + j`. */
+export function corridorCells(core, slice, reach) {
   const cell = 5, cells = new Set();
   const r = Math.ceil(reach / cell);
-  for (let s = 0; s <= slice.drive.to; s += 2.5) {
-    const p = core.route.at(s, 0), ci = Math.floor(p.x / cell), cj = Math.floor(p.z / cell);
+  const near = (p) => {
+    const ci = Math.floor(p.x / cell), cj = Math.floor(p.z / cell);
     for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) {
       if ((i * cell) ** 2 + (j * cell) ** 2 > (reach + cell) ** 2) continue;
       cells.add((ci + i) * 100003 + (cj + j));
     }
-  }
-  return (x, z) => cells.has(Math.floor(x / cell) * 100003 + Math.floor(z / cell));
+  };
+  for (let s = 0; s <= slice.drive.to; s += 2.5) near(core.route.at(s, 0));
+  for (const way of core.ways.slice(1)) for (let s = way.from; s <= way.to; s += 2.5) near(way.route.at(s, 0));
+  return [...cells];
 }
 
 /**
@@ -1208,6 +1259,8 @@ const FAR_MODELS = [
   ['/waterfront/roadside.js', 'const HYDRANT_HERO = { m: 24, n: 4 }', 'const HYDRANT_HERO = { m: 0, n: 4 }'],
   ['/waterfront/patio-placements.mjs', 'export const PATIO_LOD_M = 45;', 'export const PATIO_LOD_M = 0;'],
   ['/models/street/furniture.json', '"lodM": 32', '"lodM": 0.001'],
+  // (Golden Gate Park's trees: the light model with its turned fill, which the game draws from 34 m off to 150 m)
+  ['/waterfront/golden-gate-park/groves.js', 'export const HERO_M = 34,', 'export const HERO_M = 0,'],
 ];
 
 /** Serves the page FAR_MODELS. Returns a check for after the game has loaded: the lines not served changed. */
@@ -1242,13 +1295,25 @@ async function startVite(port) {
   throw new Error(`vite did not start:\n${log}`);
 }
 
-/** Stations along the drive: every STATION_M from a little before the grid to the end of the course. */
+/**
+ * Stations along the drive: every STATION_M from a little before the grid to the end of the course,
+ * then along the park ride's way (`way` names it) from STATION_M past the course's line, where the
+ * slice carries one.
+ */
 export function stations(slice, limit = Infinity) {
   const core = createDriveCore(JSON.stringify(slice));
   const out = [];
   for (let s = Math.max(0, slice.drive.start - 60); s <= slice.drive.to && out.length < limit; s += STATION_M) {
     const p = core.route.at(s, core.route.lane(s));
-    out.push({ s, x: p.x, z: p.z, heading: p.heading });
+    out.push({ way: 'course', s, x: p.x, z: p.z, heading: p.heading });
+  }
+  for (const way of core.ways.slice(1)) {
+    // (from where the way leaves the course's corridor of stations: its first metres run on the course's own streets)
+    const from = way.route.nearest(core.route.at(slice.drive.to).x, core.route.at(slice.drive.to).z).s;
+    for (let s = Math.max(way.from, from + STATION_M); s <= way.to && out.length < limit; s += STATION_M) {
+      const p = way.route.at(s, way.route.lane(s));
+      out.push({ way: way.id, s, x: p.x, z: p.z, heading: p.heading });
+    }
   }
   return { list: out, core };
 }
@@ -1329,6 +1394,8 @@ export async function captureRaw(id = 'embarcadero', { limit = Infinity, port = 
     };
     const captures = [];
     let props = [];
+    // (the cells within PARK_TREE_NEAR_M of the drive's roads, where a park tree is taken at its light level)
+    await page.evaluate((cells) => { window.__cap.parkNear = new Set(cells); }, corridorCells(core, slice, PARK_TREE_NEAR_M));
     for (const [i, st] of list.entries()) {
       await page.evaluate(({ x, z, heading }) => window.__waterfront.placeCar(x, z, heading, 0), st);
       await settle();
@@ -1348,7 +1415,7 @@ export async function captureRaw(id = 'embarcadero', { limit = Infinity, port = 
       captures.push(c);
       if (keep) writeFileSync(new URL(`station-${i}.json`, keep), JSON.stringify(c));
       const life = c.streetLife;
-      log(`station ${i + 1}/${list.length} at route metre ${st.s.toFixed(0)}: ${c.objects.length} objects, ${Object.keys(c.geometries).length} geometries, ${Object.keys(c.textures).length} images; ${life.cars.length} kerb cars, ${life.pieces.length} street-life pieces${life.planned ? '' : ' (a tile there is not planned)'}${life.moved ? `, ${life.moved} cars moved` : ''} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+      log(`station ${i + 1}/${list.length} at ${st.way === 'course' ? 'route' : st.way} metre ${st.s.toFixed(0)}: ${c.objects.length} objects, ${Object.keys(c.geometries).length} geometries, ${Object.keys(c.textures).length} images; ${life.cars.length} kerb cars, ${life.pieces.length} street-life pieces${life.planned ? '' : ' (a tile there is not planned)'}${life.moved ? `, ${life.moved} cars moved` : ''} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
     }
     if (keep) {
       writeFileSync(new URL('props.json', keep), JSON.stringify(props));

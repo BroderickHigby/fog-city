@@ -25,9 +25,37 @@
     "public/textures/facades/window-atlas-day.webp": "fc922b47d759b212a16bc6a835aa55b18ceffb6123acbd662d023262e22c15d7",
     "public/textures/facades/window-atlas-night.webp": "7de2c4d897256e921e8e6a3f9d9283189eb213a40766f59af688169f2ee2f1d5",
     "public/textures/facades/window-atlas-depth.webp": "d382fbf8dc618a605e01e83ae1e0ecf8aa9811ac1671d1fce2f42d97ac64d128",
-    "visionos/tools/facade-styles.mjs": "45b35534f5dbfd4b725d5854047a3bf2ff1db052f2d158b01e2b1a41e2fae9da",
+    "visionos/tools/facade-styles.mjs": "58c55018e82fdf7074f667b48c2a13b06aeb3c8f11e0e9e03fcb6e00ab3a6e83",
     "visionos/tools/game-facades-entry.mjs": "8459aaa006979e3cb21dc3bc3470d480a02f2100af53f14c00e1f60859c54380",
     "visionos/tools/capture-facades.mjs": "a2cdf1ec0850e92a3fc243911b57dbdf8eba385876842e03801483679f47abda",
+    "public/tiles/sf/t-10_0.glb": "85eb959f26de46a4476e2c16130f35c9bd0cef8c8ad2a76ea9359fc98bde0bf5",
+    "public/tiles/sf/t-10_0.collider.json": "8015f96a97a7a34201a7f1618d8469d4492de351b6bd4e33828cf093315098c9",
+    "public/tiles/sf/t-10_1.glb": "0d7e8a8ad92abd0837d0b1e3cae0fbb8a840d129c8d154ca520fb90be0efc1bf",
+    "public/tiles/sf/t-10_1.collider.json": "52c1eed7808e12ff748504bd9eb289618c599377e1a26a5a1afaa3fac6e8366f",
+    "public/tiles/sf/t-11_1.glb": "7deeaa44a721e93ce0502d43a9868b8edbf070c9f2b71a7482a78054550b0269",
+    "public/tiles/sf/t-11_1.collider.json": "5540716df60fa5494554aefd9f50b17add88918591ef6bc03618eae320984661",
+    "public/tiles/sf/t-12_1.glb": "679ba92bc8031ceddf65ca8b071eef13bb60d28bf9549b859a6ca0cdf21c7f81",
+    "public/tiles/sf/t-12_1.collider.json": "ae5ec288c81e4bbe701f92c139ccc97357c002116679b84ebcf4e173e5e5e045",
+    "public/tiles/sf/t-12_2.glb": "8d85faf81578158a199ed764cc1d82afca8617ae5ef01e4c704435356eecf683",
+    "public/tiles/sf/t-12_2.collider.json": "58a55b83240e516c7ea33ec07432f3e4d2f46d02ada55dff83efaa5ad7bb224b",
+    "public/tiles/sf/t-12_3.glb": "cb1acd2ce36f251b03366edc1f975fbf650b336bcf5d5cb96b8d85d8c12ba7ba",
+    "public/tiles/sf/t-12_3.collider.json": "96eff0ddddd108d61f404897a3e21398dc9a0b256a4f3b944326cee239acfb78",
+    "public/tiles/sf/t-12_4.glb": "d680cd2631550cd196a1932d3fde54a6ae637548a74767d958c6da85c8135f94",
+    "public/tiles/sf/t-12_4.collider.json": "4dd5fb96a8bb9c28b8e224945e56852c5e94c3686ef7b4b517694acb048f1781",
+    "public/tiles/sf/t-13_4.glb": "8fb6cce727b6444b47de3de66899d4b335ae510ddbac63c19a26cd86731c29a2",
+    "public/tiles/sf/t-13_4.collider.json": "1ec20a3c4a2b6186f644fb7cb9109a7f6ab689bce569103662378accde2fcca7",
+    "public/tiles/sf/t-14_4.glb": "e511f2f26dc150218aaf78615f9daad354c08d1e32368943383938c1bbab433d",
+    "public/tiles/sf/t-14_4.collider.json": "af612699c4e9c3bf6e78359b483fc485db8782a74a9e7b384bcf5089c41d3798",
+    "public/tiles/sf/t-14_5.glb": "bc61c3ab36b79e1192bea05c93be155c4fe58f9b0279d9efb05670fd53daa53f",
+    "public/tiles/sf/t-14_5.collider.json": "370d8717d259b56841fea53a4a3dd2fe9896b1020e4194d1f3c3f5b8b2eac84e",
+    "public/tiles/sf/t-15_5.glb": "07018f793643c5acf95ccfb71f9d150711e417a0793d237a8abc916d88412da9",
+    "public/tiles/sf/t-15_5.collider.json": "a737ccf5af45f562b8f677816842c642ad13f534abb4f68da00bdecafa77c447",
+    "public/tiles/sf/t-15_6.glb": "78a64ab84dc84d3849caedf139ab8e2c755eb0275fa853e2558d438659b71551",
+    "public/tiles/sf/t-15_6.collider.json": "20c2d9b5feb0f57effcbb20483fc7d7a6523aa80ff0986ba18efa82bf36928f4",
+    "public/tiles/sf/t-16_5.glb": "469ddc02e4fd184782b751b3a0dc3a0b4f224b37a861d844089ff417be32f30f",
+    "public/tiles/sf/t-16_5.collider.json": "7901780aa25c57b034ea68ef8c6e3e020bf62a82989c8386f0bcfc1a809439f5",
+    "public/tiles/sf/t-16_6.glb": "ac53ac585df9e27f71bb41b45481b89e14b2d0101d6a90641cc53e2f38670fd1",
+    "public/tiles/sf/t-16_6.collider.json": "d63e5151ae1478302e451664c3886d5662b4510af58ec3216376405fbb61be2d",
     "public/tiles/sf/t-1_-1.glb": "dc6591e677d1afd073fb4c863aebb38d20735f0d0b7a65a844a6ddc301eccd82",
     "public/tiles/sf/t-1_-1.collider.json": "64e0d5b653e368d79133a06df1703d3b32b1b3141f81073cf8d7c9f992f1501c",
     "public/tiles/sf/t-1_-2.glb": "c3f89e8db7cf3b1d9ecd552846c22e7bbf911d433489e69ee28b1b8056e4be4e",
@@ -54,94 +82,224 @@
     "public/tiles/sf/t-7_-3.collider.json": "102ebb426b354f170f9f1e7b32372d03a59534ad234c8fe8754f7e5609819a22",
     "public/tiles/sf/t-8_-3.glb": "66e84a30bf24cb4b17bb555f588b8e0fad17fcd0973471ee06cd4d7ba281619d",
     "public/tiles/sf/t-8_-3.collider.json": "7721404bcc02df184c1f320b1846573b1673d4f3c9e9e88e821bb24aaef58d74",
+    "public/tiles/sf/t-9_-1.glb": "226dae56b3cc50d4ea9f237c734dd5cbf62d69c460eebc6bb5961e37bab5fa73",
+    "public/tiles/sf/t-9_-1.collider.json": "49cdc3cc26e97663a586ea7a5c4409bf90c94e044d0dfc751d0f61fa01b6bd1b",
+    "public/tiles/sf/t-9_-2.glb": "298eff0af88b9dc0fb2279a669872e7a3f4a721e13758db8b211bf07f472039d",
+    "public/tiles/sf/t-9_-2.collider.json": "b54c1228c2bfa17171b0908d54513b527b68e0dd439d05565540e5bf08835c68",
+    "public/tiles/sf/t-9_-3.glb": "69400a6451bb01f689fcf83a1a4c90ec67919139eb4bbc81e3652d4d42bb093c",
+    "public/tiles/sf/t-9_-3.collider.json": "0d473ca70ab8e6cd351f995e76bb14e33d0a42792d813cf62d19fde0b9f189d0",
+    "public/tiles/sf/t-9_0.glb": "4d08faf64770db5fa1a444886274d0cde775699fbaaac8974f1812215a744934",
+    "public/tiles/sf/t-9_0.collider.json": "622e7759f48fa2e07d876522a73cb8551bcb07d9c31978eb1b95da37695cbe1a",
     "public/tiles/sf/t0_0.glb": "52e48c9a31315d8cc4fbf52b62ceec3d22deb68c31727d75e75ab28d42e32d3c",
     "public/tiles/sf/t0_0.collider.json": "97a90fe7ce432889ad1e1ee8c6d45bf979393d39af5286ca99edf2df01a5bed0",
     "public/tiles/sf/t-5_-2.glb": "3861d779900d4a38b20010de5ff0cfd465dfed292b289039d36bc4de620bd72b",
     "public/tiles/sf/t-5_-2.collider.json": "eb5ecbb5ff2485cfd458e564802348bac2c6798addb59b8f71791a816b4b87ed",
+    "public/tiles/sf/t-9_1.glb": "9d44a25a634bcb590c6ed2f3668ddd749faf0297d5320eb301cef26b93b132fe",
+    "public/tiles/sf/t-9_1.collider.json": "250e533ac7c4394f87ce366916bd3e47188970d6bddb2875959e7b076960f09a",
     "public/tiles/sf/t0_-1.glb": "cad11614323cf5db0d46826e71c00a6da11008883ab980b9dac2ece565a3dafc",
     "public/tiles/sf/t0_-1.collider.json": "4c4ddda29a92d50773b0fe21be7d2eb8ecb72901b28bd436d3443cb057951cf9",
+    "public/tiles/sf/t-8_0.glb": "126ab8a862e5e49c7ffda469e4036366f6001f835fe67ae92322ae5f0151b9bb",
+    "public/tiles/sf/t-8_0.collider.json": "f8cc16b5509a9bdd579cba3fb1393daaf47d7bacd25c29d7139864156a601fd4",
+    "public/tiles/sf/t-13_5.glb": "4022314043a6fba06dc57846db2915b3b5a400a660b2e3daf209a3441473d33f",
+    "public/tiles/sf/t-13_5.collider.json": "1d5650339a8a11a988472484100486ef4af737170d904e0697c23b7fd834446e",
+    "public/tiles/sf/t-15_4.glb": "c313636efe895a919322d7400b339facc661127a42175406362c9c472767df81",
+    "public/tiles/sf/t-15_4.collider.json": "4bde856faa9c53d0424b39b5cbf5dbe9d39c62d10e8cf44a07abec60749060d6",
     "public/tiles/sf/t-8_-2.glb": "2108f8ed6e7e29822070098baaff9afd0f1df2c79c14f605fed1f44b5ab438b1",
     "public/tiles/sf/t-8_-2.collider.json": "51c4ec8d0519fa8a0bb6d1863740ed48c29d511efe587576e2e598b51632edb7",
+    "public/tiles/sf/t-11_0.glb": "fd9cdfd8e02258964d8c9f0cc996148da2ed70019f969018000be0253f9d851d",
+    "public/tiles/sf/t-11_0.collider.json": "20b9c708994113e0e41f7157263d547c5a981bca1d50e47e0576b16862903b05",
+    "public/tiles/sf/t-16_4.glb": "85d6fdbd593504a6f02dc9108e2ddae9454d74ac23141b36aa24594ae92d3369",
+    "public/tiles/sf/t-16_4.collider.json": "6ad1b5bb89cc3c75dadda87b4019ad1846f5caecf0cbb1c6b5de7a9e1dbb839f",
     "public/tiles/sf/t-4_-2.glb": "4a59bce34aae20d5516f74ddc3525c0553a18300818eedba03da60c603875041",
     "public/tiles/sf/t-4_-2.collider.json": "96e62f665d68c378cc9807756244bffb29b7fa076dfbdd07198b939e6ff6e041",
     "public/tiles/sf/t-2_-1.glb": "db164bfb3964d1d0c4d7566c29803f961652e2a87a7233d921721137cbc0d44f",
     "public/tiles/sf/t-2_-1.collider.json": "246a21b75891ba7cf889ded6dcafeac87ead04f0ffb67cfda082ccc4a3d96f90",
+    "public/tiles/sf/t-8_-1.glb": "5272e9f0db6ee187893d9807450eabdbb22c75c9fde921a442462abdb7ca03fa",
+    "public/tiles/sf/t-8_-1.collider.json": "1b3e46da0c7e32bb746add4d2838293c48ba6df8132a2423114a75dcaffb42d1",
+    "public/tiles/sf/t-12_5.glb": "9b9fafea697bf2aa66e26cfba4494306b42e130a0b732de690cdb7a94e3d15ec",
+    "public/tiles/sf/t-12_5.collider.json": "7f43c498ed1132345338e563d6d7843d26523e2eb3ba8b8d9132493df8a696c9",
     "public/tiles/sf/t-3_-4.glb": "3f2d0ba5dfbfe0ee368b84f62c9926e4b311386d62cdc70b71a9762f5daf068c",
     "public/tiles/sf/t-3_-4.collider.json": "f091c0a4ceefbae0f1d05840d928608f5e8b61999e24202715384f516d63bceb",
+    "public/tiles/sf/t-8_1.glb": "45ee952ebdc1ea1364292043f8fe6b2214acf0698f232f17cfcb60519e90c346",
+    "public/tiles/sf/t-8_1.collider.json": "41883dd0791874ccf24911e526a2102215bed1a5305e71542e76e6e44e8fb685",
     "public/tiles/sf/t-4_-4.glb": "5f3019fa814268cc3a642f8184e7d85f09126bab3e9bf111b001c19724074007",
     "public/tiles/sf/t-4_-4.collider.json": "e9d4b52edb7abaf7fbde678aef1b7a9e474bfc95559ef5212f4e2e39893dd919",
+    "public/tiles/sf/t-12_0.glb": "33dd43bd9f94b1e24b80fa84bdd1a934daf870c6d0b47709f1036df1f00e5375",
+    "public/tiles/sf/t-12_0.collider.json": "48a841f57edd9cd79b3047dc9b00172a6a997c565f9a1689c441db2a67837658",
     "public/tiles/sf/t-3_-2.glb": "2c35e292ca5f0c9845e4596d9600d233a387fe7a51daa20be29584d1abe9dc9e",
     "public/tiles/sf/t-3_-2.collider.json": "a941a6675098d2f9369409bd6ab05d023aebacb8fdbf76552716dd403a2ebab9",
+    "public/tiles/sf/t-17_6.glb": "ffbed91413a3919088bb88cad1f916574be3d40542929f11d29fe138753262fa",
+    "public/tiles/sf/t-17_6.collider.json": "d2f47cf2609e021b0da3ef3e669d95362d26a642187ca43e28fe80e7926fb962",
+    "public/tiles/sf/t-11_4.glb": "e442273c216e3183e1386de01475a2561a0db0d6992137db0f500c397716aa39",
+    "public/tiles/sf/t-11_4.collider.json": "872184b129ce26958b0e511f96472f17255dd593c1698491092b14d71ffd4170",
     "public/tiles/sf/t-1_-3.glb": "6a341c341b6a5748854a108522777547c464796c07499370e97403a14d6656d4",
     "public/tiles/sf/t-1_-3.collider.json": "e30b7f6840eb1613dede9fa20cff9778fe4cf403e0219e7ca2339d2b8e769b49",
+    "public/tiles/sf/t-13_1.glb": "0fe92530929b7ffe2f706b1b31f6ae4f7069165cc570e448a711d74f092b39cb",
+    "public/tiles/sf/t-13_1.collider.json": "8c430a406037f202d833f227a5dc042f576e669a46b767f1bc1e8e9ff4d61880",
+    "public/tiles/sf/t-15_7.glb": "c011ab9fc04e021d7a53511e0bb070519966811adc1ad9662f6768166f859ee8",
+    "public/tiles/sf/t-15_7.collider.json": "1df9ae4449a0f22709acd2d9643206c40dade38e60ad3504bca4f6014b9a8f31",
+    "public/tiles/sf/t-16_7.glb": "95dcd6fedb4a8d03cbc38287a4f96d94b08e42e395c517621e8725630793629f",
+    "public/tiles/sf/t-16_7.collider.json": "5202084328b920e41dea341ea0f38e5855293c33294df54398409f7f0d487818",
+    "public/tiles/sf/t-11_3.glb": "27e41511a7011cb6ff75c71739dbbf460f68d79109970108ce7753a88348e839",
+    "public/tiles/sf/t-11_3.collider.json": "826be34855dc0afc2362af3134b8af188d9255c6e418eef672ef4638c3658547",
+    "public/tiles/sf/t-13_2.glb": "cb3fab96b4423261aa831e6b025a29b4687d85129ad905e7f5e504f3e75bd04f",
+    "public/tiles/sf/t-13_2.collider.json": "90c6e78a4296f43cb37df6accbd4ab34ae675aff61d42355e9dbe3f8bee1d33b",
+    "public/tiles/sf/t-10_-3.glb": "de9ba55038d15450520d2c6910af50abb2699b1d0b5cb28b23f5e22e73c09add",
+    "public/tiles/sf/t-10_-3.collider.json": "0939e46b70460eaea30d43560c59164b3799dff84f6b09b188088d6ca7d9e57a",
+    "public/tiles/sf/t-10_-2.glb": "f1c0a767f22b332117a36018a07f698a08f7b43f4701c942bd801220c4071196",
+    "public/tiles/sf/t-10_-2.collider.json": "57a20009771304867cd4f7a9e00f561263fbfe2e12c84860f00ff8bd9fb70baf",
+    "public/tiles/sf/t-11_2.glb": "16362516aa1d4f44c548fc387a9492c118dbf068947aa31de4970199f61a3abf",
+    "public/tiles/sf/t-11_2.collider.json": "35764f2d3fccfce9646d4cb521f5ed4bc31feba883abc12a8e7a9df2096b4e77",
+    "public/tiles/sf/t-11_5.glb": "14aa19398c1c2f5ff9e700b4ddfbbc5ea2e7511b945b058e6ad93fd9e2d38746",
+    "public/tiles/sf/t-11_5.collider.json": "170fe90287e5e085960e0694219cba53e0406aa39dba591409ac76807c973c43",
+    "public/tiles/sf/t-13_3.glb": "d9c6e3d964e5648e3507a0eb8853af11b052cbf72633fca9a877dacb1a8449ed",
+    "public/tiles/sf/t-13_3.collider.json": "bf6e87d1cdc20321943137c1fcea1030548e3e848c71ee6cf6c3f4188604da2c",
+    "public/tiles/sf/t-17_5.glb": "b7c1bd4ae34561938f617a7673a0e385c639d353af05e4a7cc2e3fbbe57a46ce",
+    "public/tiles/sf/t-17_5.collider.json": "9b535a08bc652e9df33d94f97cf73af6dee25915c0a4fee556f4282068dbf404",
     "public/tiles/sf/t-5_-4.glb": "fff5828e82c9c8dd84bdd9202ad7ca6eeffb46c8dff95922103b11c74101c6b7",
     "public/tiles/sf/t-5_-4.collider.json": "1b6399e6b09baf89728594f42e49ccf521357d99c84f1d22ab22b23c028c1323",
+    "public/tiles/sf/t-13_0.glb": "30ea78f4850b8075266b519230e616aed209b95f75b366d60b7f7590c2a9d303",
+    "public/tiles/sf/t-13_0.collider.json": "94918ca47716c198489408d0db88978429dbc14e985183c4e000efeff2b47a5a",
     "public/tiles/sf/t0_1.glb": "4e581ea8dfea1a476d1057d99d86787133b4b3a7bd2d0d7a499ea72652e75dce",
     "public/tiles/sf/t0_1.collider.json": "3059b8e14b93dfce858c3adcee1b49d3c548a2b24b7d657c4febf06e05fa4c41",
-    "public/tiles/sf/t-9_-3.glb": "69400a6451bb01f689fcf83a1a4c90ec67919139eb4bbc81e3652d4d42bb093c",
-    "public/tiles/sf/t-9_-3.collider.json": "0d473ca70ab8e6cd351f995e76bb14e33d0a42792d813cf62d19fde0b9f189d0",
+    "public/tiles/sf/t-10_-1.glb": "36818f6267e312d358288290d51a70d1856c3de46a64c80f3aa3eb1502fee15b",
+    "public/tiles/sf/t-10_-1.collider.json": "89c19730bd372e15b99fc27d2f9fac19674f75248118592d78efbb8dfd1423ef",
     "public/tiles/sf/t-1_1.glb": "486afbc6662b87d940a9f626c8faa05fe5d3111dcd1b399fa31fce34628e0530",
     "public/tiles/sf/t-1_1.collider.json": "499beb68ad47cb028979139c1b07aa3bd90101601bc661e5d5fcbab7499184b3",
     "public/tiles/sf/t-7_-1.glb": "c23f569e12ad9cd13271da56ad3e51bd8946da3bf20c38777406b04e091803ee",
     "public/tiles/sf/t-7_-1.collider.json": "50409d3a312e25c7daa9e4257d124ace9acda36c3f8d55c2ae19ef5778df1ce7",
-    "public/tiles/sf/t-9_-2.glb": "298eff0af88b9dc0fb2279a669872e7a3f4a721e13758db8b211bf07f472039d",
-    "public/tiles/sf/t-9_-2.collider.json": "b54c1228c2bfa17171b0908d54513b527b68e0dd439d05565540e5bf08835c68",
+    "public/tiles/sf/t-17_7.glb": "a81b9316c0b0cc3ed44754f3c362a53f26a6d6ae7a109b4420ffe11ead4c4e5a",
+    "public/tiles/sf/t-17_7.collider.json": "f087ef09e4a72f777ff9a39bb7d802c88b2cd8f53d5fab51abf817ff18eae322",
+    "public/tiles/sf/t-14_6.glb": "b88a3c437f36db7e860cc5fafb18d8bc594b9c73bc0d6b71ce45945c4766af4f",
+    "public/tiles/sf/t-14_6.collider.json": "26358de1dad2f4cf09a8b6a79c202f2f7f3f57a2dafd724192c962395d60bf9b",
     "public/tiles/sf/t-2_0.glb": "586a73d34d42b22e888cc406402ba09b20f14df6b837adc54cc07f6d44a2d0e1",
     "public/tiles/sf/t-2_0.collider.json": "d79fbb79d10b0a7b27395cdef8391e75431998d5e51ad4e72807d0812829dec6",
     "public/tiles/sf/t1_0.glb": "4b836aa9f083e330899acecc330cde9e5c0bc1c5bdb496d197e7110c2688b8b2",
     "public/tiles/sf/t1_0.collider.json": "225d6898eae6fbfa113808ad9871127d83abe1c6fa979bb851805f5b6191fe5d",
-    "public/tiles/sf/t-8_-1.glb": "5272e9f0db6ee187893d9807450eabdbb22c75c9fde921a442462abdb7ca03fa",
-    "public/tiles/sf/t-8_-1.collider.json": "1b3e46da0c7e32bb746add4d2838293c48ba6df8132a2423114a75dcaffb42d1",
     "public/tiles/sf/t-6_-1.glb": "f2340f0f4a565f28b7d5dfdff72d6670bcfcd0dcfcd715b1a1f45351356d17bf",
     "public/tiles/sf/t-6_-1.collider.json": "c322335d6b6a7895185ac553d3281c451e6e732c232550c9ee91ba37f352257f",
+    "public/tiles/sf/t-10_2.glb": "faa392e00bab47e06784c73a431cefb4d61ff90dc8040a2f0fc570aa9ccd0857",
+    "public/tiles/sf/t-10_2.collider.json": "0eeeadb312fd5cb16e2452c6489932590cc0e9f233a67c6e3d1d566903574565",
+    "public/tiles/sf/t-14_7.glb": "c5fe8f2e38da878fd58c5035898bd179ef1694ad148345cb37b084a2f254ad4f",
+    "public/tiles/sf/t-14_7.collider.json": "d8e7cf661ccae67060607c20d0cc962f362bfb0dfef7c8728f1fa22d5979e1a5",
+    "public/tiles/sf/t-14_3.glb": "7b207da5bb8ba6f0c5537bf882dd59e2f9e2c1b2685148d293a0815cbe7d694c",
+    "public/tiles/sf/t-14_3.collider.json": "124e2ff438d9aec3edf42ee1841da05ce3b1d8c813d28f656e89c7d7e8fc2cec",
+    "public/tiles/sf/t-17_4.glb": "36273acea73a38b2621974a25c45d51660f7e6890675366433ec106eeba58459",
+    "public/tiles/sf/t-17_4.collider.json": "f2b9efbcb7af42da8a2f7a634d7aa0a52cfd028381ad849668bdd6b3dba9c5b2",
     "public/tiles/sf/t-6_-4.glb": "e730b749d3b6e35b9e55670394876008b5b11a1d9d524966c05cdb87bfad972c",
     "public/tiles/sf/t-6_-4.collider.json": "1bfd61c14c2e2cbc94ad16aba6e58891af00dc16f95e2a052ae37fcc68d72361",
     "public/tiles/sf/t-3_-1.glb": "734bbef079d7d908d2cdccf3d9ddb60a8546e3078c829c628a38eb52ab0641bb",
     "public/tiles/sf/t-3_-1.collider.json": "343b9cbb989baa7e05d498421b8a01668dbccbac23ea830f6b3b267bc468fd44",
     "public/tiles/sf/t-5_-1.glb": "be1348e58cf18ecaa9c9e01420a32ca752f810d86262c2250595cdabc4f60a21",
     "public/tiles/sf/t-5_-1.collider.json": "afe330415ff4067887f39c5adcf62e6347002b959f7b79544f244301a4f8cc6d",
+    "public/tiles/sf/t-15_3.glb": "097db29f3c22d9747f94ca8907d7d10b8c9f20e96fdb1e163873fcd990e5b7f5",
+    "public/tiles/sf/t-15_3.collider.json": "b827006aa941a674311e10b8188600ba08fe7cfd23c21a491ee92e28908f916a",
     "public/tiles/sf/t1_1.glb": "bf4d78d7876487b027d3fd5f55b9e78ae5105df74d4042d5e732320e40f35dd8",
     "public/tiles/sf/t1_1.collider.json": "1d6a13144a1c6c383292a54715c0b5a666f944ebce790811f0393725d7cf6cd2",
+    "public/tiles/sf/t-9_2.glb": "dc49a8cf52216057a62a02e1752e2f7a75806a46e36fec8f5b21db10393b2a5c",
+    "public/tiles/sf/t-9_2.collider.json": "29f2669e87012ac460da1764eafc9d19a04ad3eb0e5f2f70b2095a62e7572879",
+    "public/tiles/sf/t-7_0.glb": "2f696ae73b6c425938dcdb673c44acfcb14dcb95c4677e6ede857a03358d1356",
+    "public/tiles/sf/t-7_0.collider.json": "947c1893baa3860812c219628b9af0c7ac3997c2a70b3d2bc7766c988845abc5",
+    "public/tiles/sf/t-13_6.glb": "4ab5d7b5d66f1adbbe666847a68edc2364605b35a42496f41e7e456b2d3965c4",
+    "public/tiles/sf/t-13_6.collider.json": "d3b8a6b56d14a99f55b77472599cf09e761e152a15e96986dc6d145a98bc8bc9",
+    "public/tiles/sf/t-7_1.glb": "553072589b1285ff9bd64bd43bd82051a8d7b55833f6a2b895442d4ad792159a",
+    "public/tiles/sf/t-7_1.collider.json": "a6119caeb6218c7c7cb830e3228a4b43e68da5838907c4b2b5a239679b5d94e3",
+    "public/tiles/sf/t-11_-1.glb": "de6c720ec08bb2873e12e28b1a447a76c382cc2399d673e2963f9605d33e0d56",
+    "public/tiles/sf/t-11_-1.collider.json": "237e368575ebacac50273a77afe5fb5dfb6fe0055f5833f4f06b6c9c385085e3",
+    "public/tiles/sf/t-16_3.glb": "7242e61f3da5e0195e29c4922d4de5716d1d85092f60b03ccaa91aeee29d5dca",
+    "public/tiles/sf/t-16_3.collider.json": "d7d0dcda053040a7267d912b8549bc00b802265ed9b430637c62a6ed3a2b3846",
     "public/tiles/sf/t-4_-1.glb": "95e3cdf9066016f0939283b2509457ba5070d75a66b6e4a45c991f085f79c66e",
     "public/tiles/sf/t-4_-1.collider.json": "50d695583a047dedece0d81b2edbe670efed5dc17323d3b76840b2dd22cc3c08",
+    "public/tiles/sf/t-12_6.glb": "fc25f1dca9b284602cb3f41215eb69e34664ff31078a9e46efc4e337c6d6ee03",
+    "public/tiles/sf/t-12_6.collider.json": "4472adca20312606ea3d99bc3c2817286394dc562db7cb27f982cae5c422decf",
+    "public/tiles/sf/t-8_2.glb": "568dc5e06508d7f45e6ab70953de6dd29c127abc2ed008a1a895a7160fc645b7",
+    "public/tiles/sf/t-8_2.collider.json": "cc98aaf4bd362041c336193671e71fa13386eec95453933505252e0bc7b5ea6f",
+    "public/tiles/sf/t-12_-1.glb": "ef4b902232e1fe223cc9ba2b63a01bf4370348dd44d1545a2a01417daf2699db",
+    "public/tiles/sf/t-12_-1.collider.json": "0ed9f86f16b3d65c3ad85cb6a4826c0a728bebb867e9468bb0dbe8d341a7f6df",
     "public/tiles/sf/t-2_1.glb": "70d0f88cca4ef97da0985109ec5621c85f159aa52ef7505ebe97501ad5598c13",
     "public/tiles/sf/t-2_1.collider.json": "5ad3f1b70067c396942f655ebc330efc8098a66e83c23f51d4f59db8d5636b48",
-    "public/tiles/sf/t-9_-1.glb": "226dae56b3cc50d4ea9f237c734dd5cbf62d69c460eebc6bb5961e37bab5fa73",
-    "public/tiles/sf/t-9_-1.collider.json": "49cdc3cc26e97663a586ea7a5c4409bf90c94e044d0dfc751d0f61fa01b6bd1b",
+    "public/tiles/sf/t-11_6.glb": "e05e092915cb6fe2affce638949b8eb51944d1e58bb09d52715aaa095d539cf3",
+    "public/tiles/sf/t-11_6.collider.json": "6b5c5c73a1efb2051d061965168ab304d604907df76c677bb34b00d49cc62788",
+    "public/tiles/sf/t-18_6.glb": "286d2dd205b0b1daa372394994e1a6af7ed8daab433bc0bdf086dabb570967cc",
+    "public/tiles/sf/t-18_6.collider.json": "520d68faf8980010ed00cbc4e10a3b3573facaaf6865efc6d24d9eba7f7c7029",
+    "public/tiles/sf/t-10_4.glb": "a0ad75a49d60dd3c451c42ff8389bf0436c4b578399b218f6fa5708c3cd3af7c",
+    "public/tiles/sf/t-10_4.collider.json": "87969180ab42f64c7b836f3c1e7c83568c05a19096792cdf1cdac666ad1375cf",
+    "public/tiles/sf/t-14_1.glb": "4d35a7d9f353e4750c227802938d411d1e91b38f4399aecf197f5af1ba845b1a",
+    "public/tiles/sf/t-14_1.collider.json": "2aa52cd325484811a8b9f916ab423e2e3103030674eddbd0e4dbbb55cb987417",
+    "public/tiles/sf/t-10_5.glb": "6b349b4e7b12a7491fd1d114c5edc500127315d3de06b70e0ab16bf9281b437a",
+    "public/tiles/sf/t-10_5.collider.json": "e399ffdcf19afdef592b37f9ddc9bca27bd275725384a7fe301a7c2764cc7d1a",
+    "public/tiles/sf/t-15_8.glb": "d72a0b44822179ff41ae9ea524abac43f2572dd5fee3a4fa2a674e65639e1fba",
+    "public/tiles/sf/t-15_8.collider.json": "ed5b9ff5924527f7f1465748edaecc45579e90dcaf8eb51fe4f57eca6063cc37",
+    "public/tiles/sf/t-16_8.glb": "546ab9183553b6d0b7c97bb77d46f1fa90a690243beb69cc0dad2d78d7e27ce8",
+    "public/tiles/sf/t-16_8.collider.json": "9cc6db1979505fd083a3d912f17b24cac817b1f4fafb58b8f1e42e3b5f791182",
+    "public/tiles/sf/t-10_3.glb": "ac5b1c3f1375449d86572e2b0d28116af6d37fa69b0c8fb03493c111abb282a1",
+    "public/tiles/sf/t-10_3.collider.json": "677bfc8eef16b4e974a619a1a7eea3d6a68fcdca7aa68d41ccfbd667a7ddac5f",
+    "public/tiles/sf/t-18_5.glb": "d2244bf001350ba2bdc730b192f657b4c8185fac038093b0db641a9e04360dfb",
+    "public/tiles/sf/t-18_5.collider.json": "21522a7d2291778596c58b9937caa4a5e59a9c31b1211eedd787b14c0b05cc24",
+    "public/tiles/sf/t-13_-1.glb": "344a8156233e66129f5e92d82e668cdd3a34ec0aa901b661ae391f91a1693d12",
+    "public/tiles/sf/t-13_-1.collider.json": "90963e61947770c58ba7a054c9497ba09ef14e956c268c2bf8144758575e4e1d",
+    "public/tiles/sf/t-14_2.glb": "7b0557ca7c211ae1cf703e85232484242203f55460fc9bc15ab319000739312d",
+    "public/tiles/sf/t-14_2.collider.json": "d9e17493e438b2b9aa2dda939d4823aa1c86ff2e0c385547457ef2349da2fe2b",
+    "public/tiles/sf/t-14_0.glb": "009d5b4d7f59af8590493d5596668578b1f013bab2b1ac28dcd5352c86a97cbb",
+    "public/tiles/sf/t-14_0.collider.json": "9ad0dc89ff1fc49844de82f8b6d9f79f907feb045d08ef2c87b29b664562ee33",
+    "public/tiles/sf/t-11_-3.glb": "90b24ed708f50b965977f448e9976263a3dc7ace5503ca6dd233a562967da947",
+    "public/tiles/sf/t-11_-3.collider.json": "2a5fb1b7c7e4677574d24d43b6afd5ebd7ecb4b67d41cd945dddf4b5fc9bbd29",
+    "public/tiles/sf/t-11_-2.glb": "69d7aa6e0459001d2a91e271e8f8731958568ebd20f7d5151eaca6cb5448577c",
+    "public/tiles/sf/t-11_-2.collider.json": "31a7cde2ece0ab46f2e5fe14d781314d7a991f844baddda4e5195c8fe4706ad0",
+    "public/tiles/sf/t-18_7.glb": "7f99ed49a9fb45ce6959cd6ed4a69bea6f4b0a1c633bbe079cdd358d600ac14d",
+    "public/tiles/sf/t-18_7.collider.json": "6e4fa67420b423697197e1dba4ab8baaebefd9e2479725c49797471ff8f7b186",
+    "public/tiles/sf/t-17_3.glb": "1c8fbff44c6b368c26adb739edfb8113df313c4f75e29f7360f3fa06cb6e5a80",
+    "public/tiles/sf/t-17_3.collider.json": "b8e23e3e79280b2e2b0158a099ef027cee7986fdffaf92c260beca9192eff0c6",
     "public/tiles/sf/t-3_0.glb": "07fbdcf3e4ddc24a1de9c4129a22fcea6c9fce7d52a8f40308b5646bebab648e",
     "public/tiles/sf/t-3_0.collider.json": "59784366ac24814535d05a89762a361c13000fbd50cd8830161de7908d175574",
+    "public/tiles/sf/t-7_2.glb": "569e1bde827786564a11c6b8009a6018153397dfbfeede690f1f05f00684f7b6",
+    "public/tiles/sf/t-7_2.collider.json": "717c672b51f7f7fa9ae1d4f68db07db556fc4c7eb2e89c50d3b6af71840a9cce",
     "public/tiles/sf/t0_2.glb": "176cdf17be797f27e71ceee0ea453926eed162208bd3c84e75787de0c82bfb2b",
     "public/tiles/sf/t0_2.collider.json": "0bbfd7fb5515ac95b00e509b70641bce7f14b63afbe0907334d87a3c82103e53",
     "public/tiles/sf/t-1_2.glb": "f2940d8d0d5d8cd5acc541c57bd2591ddb7deacbab6d1386acdf5936c7b9ff66",
     "public/tiles/sf/t-1_2.collider.json": "a1ff6f35f60dbf053f1ca4e026a4ee40af74d56f9571f7ca00d29acf04cc3c42",
-    "public/tiles/sf/t-10_-3.glb": "de9ba55038d15450520d2c6910af50abb2699b1d0b5cb28b23f5e22e73c09add",
-    "public/tiles/sf/t-10_-3.collider.json": "0939e46b70460eaea30d43560c59164b3799dff84f6b09b188088d6ca7d9e57a",
-    "public/tiles/sf/t-10_-2.glb": "f1c0a767f22b332117a36018a07f698a08f7b43f4701c942bd801220c4071196",
-    "public/tiles/sf/t-10_-2.collider.json": "57a20009771304867cd4f7a9e00f561263fbfe2e12c84860f00ff8bd9fb70baf",
-    "public/tiles/sf/t-7_0.glb": "2f696ae73b6c425938dcdb673c44acfcb14dcb95c4677e6ede857a03358d1356",
-    "public/tiles/sf/t-7_0.collider.json": "947c1893baa3860812c219628b9af0c7ac3997c2a70b3d2bc7766c988845abc5",
-    "public/tiles/sf/t-8_0.glb": "126ab8a862e5e49c7ffda469e4036366f6001f835fe67ae92322ae5f0151b9bb",
-    "public/tiles/sf/t-8_0.collider.json": "f8cc16b5509a9bdd579cba3fb1393daaf47d7bacd25c29d7139864156a601fd4",
+    "public/tiles/sf/t-14_8.glb": "0d22207a47cc18a63f7e9af8c3f7f7a9510dff1545e4faf070859d8c2e1e9168",
+    "public/tiles/sf/t-14_8.collider.json": "0d7ee364f5824ef0a24301278c13134dfe7925a65ade2047cb7852cb371df9c5",
+    "public/tiles/sf/t-17_8.glb": "cb9690c40328820fedffe3a8d312ee31ad34fccf7e16d9e8426043015352ddb9",
+    "public/tiles/sf/t-17_8.collider.json": "e527a09c8f79145d1a74dae3f58833b1bcabbe21ef083fe30e11c142ebd13f56",
     "public/tiles/sf/t2_0.glb": "adf48e00ee0bbaf6f563547ea12713ce22fafa47efca48561b53c5e2b771a7f8",
     "public/tiles/sf/t2_0.collider.json": "ced43fdb00228fa7a333a85edd02c2734862747e56892991b024d5aa75ca4676",
     "public/tiles/sf/t1_2.glb": "e86d880485e7811f79731f1d6303274f48655c5969654edecbd67aef0778e755",
     "public/tiles/sf/t1_2.collider.json": "13a93f8ec8b3f0f06622030798341204135eb66df157c4d692968893350ab069",
+    "public/tiles/sf/t-13_7.glb": "5d69607d73ba7b1d1d9cb2bcc0029de9544ab21f646501d988c855eae14ee8f5",
+    "public/tiles/sf/t-13_7.collider.json": "56eec66686585a0c9d0007a6647ab03b988f944421eaecf64fb341efc8c1f364",
     "public/tiles/sf/t-6_0.glb": "715ea425e0b7b72b86dfd61c9e6b4db0328509dce9f5f7f0d8613f4419936b4d",
     "public/tiles/sf/t-6_0.collider.json": "e7cc563f93a51b3cf687b44f7e9dce1a802d7b8b4e3596f14428b42ac8c863cc",
     "public/tiles/sf/t2_-1.glb": "4a4a60c878e67e72d375ce3bb1d1ec59daabeb64eade1434db0b0479938b771c",
     "public/tiles/sf/t2_-1.collider.json": "e99deffc59936a0d637a5b33ea6c2d4595758beead28db6bcad626700f7b12b1",
+    "public/tiles/sf/t-10_6.glb": "229636319526e5b7cae9698eeff4f1cc2a8bee6b268f56b7d6f0d0ee8ab2ad80",
+    "public/tiles/sf/t-10_6.collider.json": "4e9830ec48611c2f2ec24e4b8a674c9e71d579468a272a7757f1c5efad2776c4",
+    "public/tiles/sf/t-18_4.glb": "dfd5c374a53872d9a85eb7faa06eb3378b069a891048f25f8074b5864416c7fd",
+    "public/tiles/sf/t-18_4.collider.json": "f8eee83f226b1e923f95b3f49f440e55282d1fd5f5cdfb2402d378ca27e426df",
+    "public/tiles/sf/t-14_-1.glb": "4b12b8e7d80599dd61cef06fccefd8fa70747caf588a99c2e64dcd0b6fcb7d8b",
+    "public/tiles/sf/t-14_-1.collider.json": "432ede205b8217f95f450d5a8e46ad2a9b8f57721e8855db4f4b0d3313972499",
     "public/tiles/sf/t-5_0.glb": "95b5e9e86b6a3ef62f37b21aa3247fd139ba47bcb00db63792529dbb5c6cf3e4",
     "public/tiles/sf/t-5_0.collider.json": "dcf23252fd110bbe4c1f13e822026ff2b29998a1421c7c3ecda1b818cc6d06fd",
+    "public/tiles/sf/t-15_2.glb": "680595068da5080a34a45a0946efa007178130c4d8274743b9c65dbf603cd18d",
+    "public/tiles/sf/t-15_2.collider.json": "914e21aa94b37a572ff8cdf16e3fe64d5b75526061590a15226a7d0794b0ee89",
+    "public/tiles/sf/t-9_3.glb": "9bc2c4d23b77c379ba8b3bc76318b0b83633b35d6a979a5a5f8cae3b66489f53",
+    "public/tiles/sf/t-9_3.collider.json": "a54b0c52aa6cc76bc3d1d4f48b988c1de65336683987d6f4b0bdee526805a41f",
     "public/tiles/sf/t-2_2.glb": "428259cf5a6782fbdcbef9002ee40568a4a599526f33f7331d6ae3060ad855d0",
     "public/tiles/sf/t-2_2.collider.json": "4569f4c7c1ea4d7a1c3eb3b553725042b6e5f0dd541dbe757828006b9c0672ae",
-    "public/tiles/sf/t-10_-1.glb": "36818f6267e312d358288290d51a70d1856c3de46a64c80f3aa3eb1502fee15b",
-    "public/tiles/sf/t-10_-1.collider.json": "89c19730bd372e15b99fc27d2f9fac19674f75248118592d78efbb8dfd1423ef",
+    "public/tiles/sf/t-6_1.glb": "ef783c12a175fb854ef37346a76ba62946be6d4a4165a73d9ef345b822ce1b15",
+    "public/tiles/sf/t-6_1.collider.json": "c92ade9ceca3e6e8e185a080db3a61d7425329e19f50f50825a8d0e47ca4d4f8",
+    "public/tiles/sf/t-18_8.glb": "06f72268ab36019b88e4ed5b5fd1895c8c4afd47babda156ed367066328b5ab5",
+    "public/tiles/sf/t-18_8.collider.json": "37cca07d5554b22a6a8f167a57086b0a9cfb1c1ba65063bf52b15386dc1b9f67",
+    "public/tiles/sf/t-16_2.glb": "2a9a408eb2bb27d80cc954eb5ec883c840eaff31de44d1912735f5118e013336",
+    "public/tiles/sf/t-16_2.collider.json": "0614d906f76b25494b9fb175d50fc79a11604e41816733af227a71df518ccae6",
     "public/tiles/sf/t-4_0.glb": "e2ea05ebad13f3d44363308c947b6c8b7541b2aa39449f4d35a9dcd3a203c12d",
     "public/tiles/sf/t-4_0.collider.json": "1347f418078a260e550503917bbcf52f5e16320d56aa879e2008b2d70a72bff4",
     "public/tiles/sf/t-3_1.glb": "0a98f93000592f97b5d4f6cfb62c4195191418629cb39d91f6d797b1e6aaad67",
     "public/tiles/sf/t-3_1.collider.json": "88443bad6c5456b5d77d928c4e473f1d179517e21519d21f4fd64133c39873fc",
-    "public/tiles/sf/t-9_0.glb": "4d08faf64770db5fa1a444886274d0cde775699fbaaac8974f1812215a744934",
-    "public/tiles/sf/t-9_0.collider.json": "622e7759f48fa2e07d876522a73cb8551bcb07d9c31978eb1b95da37695cbe1a"
+    "public/tiles/sf/t-12_7.glb": "07f12834e6768884eb0682afb765d508dd28128f280c30f017e2825d7ed621db",
+    "public/tiles/sf/t-12_7.collider.json": "41cb4f47659ce99c74b3423649221d847be8c495236c59e81e6267109c92d690",
+    "public/tiles/sf/t-8_3.glb": "919090580056f0229023343807b7d99a54b774f78008eb2bcc5a03e0ecf39e31",
+    "public/tiles/sf/t-8_3.collider.json": "76fe2251bed90422014f1c1bd2bc9f01b8cef4b430415db3828e1db7eee575ae"
   },
   "source": "src/render/materials.ts createSharedMaterials().building (waterfront/city/surface.js createCityMaterials), with facade-textures.ts loadFacadeTextures and window-atlas.ts loadWindowAtlas, as waterfront/city.js draws the city",
   "ppm": 32,
@@ -173,11 +331,11 @@
       "vec2 fcKitUv = vFcUv / ( fcKitSpec.w * fcCaptureKitStretch ) + vec2( fract( fcSeed * 7.13 ), 0.0 );"
     ]
   },
-  "wallM2": 19473160,
+  "wallM2": 39566758,
   "folds": {
     "brick-blank": "brick-blank",
     "brick-blank-old": "brick-blank-old",
-    "brick-low": "brick-blank",
+    "brick-low": "brick-low",
     "curtain-high-blue": "curtain-high-blue",
     "curtain-high-bronze": "curtain-high-bronze",
     "curtain-high-green": "curtain-high-green",
@@ -187,7 +345,7 @@
     "curtain-mid-blue": "curtain-mid-green",
     "curtain-mid-bronze": "curtain-mid-green",
     "curtain-mid-green": "curtain-mid-green",
-    "curtain-mid-grey": "curtain-mid-grey",
+    "curtain-mid-grey": "curtain-mid-green",
     "deco-low": "deco-low",
     "deco-low-old": "deco-low-old",
     "deco-mid": "deco-mid",
@@ -209,11 +367,10 @@
     {
       "id": "brick-blank",
       "keys": [
-        "brick-blank",
-        "brick-low"
+        "brick-blank"
       ],
-      "buildings": 140,
-      "wallM2": 291055,
+      "buildings": 117,
+      "wallM2": 188979,
       "rep": {
         "id": "201006.0000010",
         "seed": 0.9601121700834483,
@@ -231,13 +388,13 @@
       },
       "layer": "brick",
       "finish": [
-        0.49019607843137253,
-        0.41568627450980394,
-        0.3607843137254902
+        0.44313725490196076,
+        0.4,
+        0.35294117647058826
       ],
       "tile": {
         "columns": 3,
-        "floors": 3,
+        "floors": 4,
         "shopFloors": 0,
         "colW": 6,
         "floorH": 4.988235294117647,
@@ -246,10 +403,10 @@
           "x0": 0,
           "y0": 4.988235294117647,
           "w": 18,
-          "h": 14.964705882352941,
+          "h": 19.95294117647059,
           "kitStretch": [
             1.0588235294117647,
-            1.1003460207612457
+            0.978085351787774
           ]
         },
         "ground": null
@@ -259,46 +416,46 @@
           "x0": 0,
           "y0": 4.988235294117647,
           "w": 18,
-          "h": 14.964705882352941,
+          "h": 19.95294117647059,
           "kitStretch": [
             1.0588235294117647,
-            1.1003460207612457
+            0.978085351787774
           ],
           "width": 576,
-          "height": 478,
+          "height": 638,
           "stats": {
             "colourMean": [
-              0.4003,
-              0.3433,
-              0.298
+              0.3657,
+              0.3319,
+              0.292
             ],
             "glowMean": [
-              0.005,
-              0.0057,
-              0.0065
+              0.0058,
+              0.0064,
+              0.0071
             ],
-            "glowPeak": 0.10519,
-            "roughnessMean": 0.7412,
+            "glowPeak": 0.18492,
+            "roughnessMean": 0.7422,
             "metalMean": 0,
-            "glassShare": 0.224
+            "glassShare": 0.2242
           },
           "files": {
             "colour": {
               "file": "brick-blank-colour.png",
-              "sha256": "8072528eb327cf2cf82b045a247d972f9ded70aa132e296ed025272a29744b2b"
+              "sha256": "610813d49e767a3b64a59791dc84116017728d5c3568f3ac4a50d7292e8f639d"
             },
             "normal": {
               "file": "brick-blank-normal.png",
-              "sha256": "38fe0850186168d073b2bc3b31c7508e359ac459734cc1296ad966eb38abcf2d"
+              "sha256": "2a046589d58ac59e81278cf8f4b421700e8f990e3938ced9c7489f6d8f8afcbd"
             },
             "glow": {
               "file": "brick-blank-glow.png",
-              "sha256": "d422f01c9a4336372498d2887df8d01dc66decbf92e1832693530502ea97d505",
-              "peak": 0.10519
+              "sha256": "3f40a6af1fa5fef4a0ad3079f6761e66817251f087dda0e45788957ce22fad04",
+              "peak": 0.18492
             },
             "mr": {
               "file": "brick-blank-mr.png",
-              "sha256": "081bc39ed5c71ce57925fa1a167c4fda33f87b87e2e2fe9141fb7817369e837a"
+              "sha256": "2190837a0ab0fb7e76f11180bfa2aba597480534ec4c72b870b933a8a232681f"
             }
           }
         }
@@ -309,8 +466,8 @@
       "keys": [
         "brick-blank-old"
       ],
-      "buildings": 138,
-      "wallM2": 270700,
+      "buildings": 142,
+      "wallM2": 273392,
       "rep": {
         "id": "201006.0000217",
         "seed": 0.18893826939165592,
@@ -402,12 +559,109 @@
       }
     },
     {
+      "id": "brick-low",
+      "keys": [
+        "brick-low"
+      ],
+      "buildings": 48,
+      "wallM2": 149535,
+      "rep": {
+        "id": "201006.0003577",
+        "seed": 0.13767990469932556,
+        "family": 2,
+        "storeyM": 3.5764705882352943,
+        "glazing": 0.25098039215686274,
+        "date": 0.6039215686274509,
+        "sash": 42,
+        "height": 49.51312477111816,
+        "finish": [
+          0.34901960784313724,
+          0.28627450980392155,
+          0.2196078431372549
+        ]
+      },
+      "layer": "brick",
+      "finish": [
+        0.49019607843137253,
+        0.41568627450980394,
+        0.3607843137254902
+      ],
+      "tile": {
+        "columns": 2,
+        "floors": 4,
+        "shopFloors": 0,
+        "colW": 3.1772905042722313,
+        "floorH": 3.5764705882352943,
+        "shopH": 0,
+        "upper": {
+          "x0": 0,
+          "y0": 3.5764705882352943,
+          "w": 6.3545810085444625,
+          "h": 14.305882352941177,
+          "kitStretch": [
+            0.9344972071388916,
+            1.0519031141868513
+          ]
+        },
+        "ground": null
+      },
+      "pieces": {
+        "upper": {
+          "x0": 0,
+          "y0": 3.5764705882352943,
+          "w": 6.3545810085444625,
+          "h": 14.305882352941177,
+          "kitStretch": [
+            0.9344972071388916,
+            1.0519031141868513
+          ],
+          "width": 204,
+          "height": 458,
+          "stats": {
+            "colourMean": [
+              0.3528,
+              0.304,
+              0.2645
+            ],
+            "glowMean": [
+              0.0088,
+              0.0098,
+              0.0106
+            ],
+            "glowPeak": 0.19231,
+            "roughnessMean": 0.7011,
+            "metalMean": 0,
+            "glassShare": 0.2897
+          },
+          "files": {
+            "colour": {
+              "file": "brick-low-colour.png",
+              "sha256": "e88a241354fdd525192296e65ecac4a99d90b9a8a5184a95b6c55feda823dbc3"
+            },
+            "normal": {
+              "file": "brick-low-normal.png",
+              "sha256": "52e6ff5a08af669d50c1dbb26180d642912fe01c1db7f391fafedd42b93fb42e"
+            },
+            "glow": {
+              "file": "brick-low-glow.png",
+              "sha256": "7537124a1e1ffadf72adae9807e28d1d378db3d62754bfa2600f8d591493a24f",
+              "peak": 0.19231
+            },
+            "mr": {
+              "file": "brick-low-mr.png",
+              "sha256": "4ec523890f5912cded8331f27bd6fea6af05dab542f1f56ac3ddf8669ee2f3ee"
+            }
+          }
+        }
+      }
+    },
+    {
       "id": "curtain-high-blue",
       "keys": [
         "curtain-high-blue"
       ],
-      "buildings": 54,
-      "wallM2": 708229,
+      "buildings": 55,
+      "wallM2": 725696,
       "rep": {
         "id": "201006.0001879",
         "seed": 0.874396396568045,
@@ -559,8 +813,8 @@
       "keys": [
         "curtain-high-bronze"
       ],
-      "buildings": 67,
-      "wallM2": 808346,
+      "buildings": 69,
+      "wallM2": 821818,
       "rep": {
         "id": "201006.0000548",
         "seed": 0.7609511923510581,
@@ -712,8 +966,8 @@
       "keys": [
         "curtain-high-green"
       ],
-      "buildings": 61,
-      "wallM2": 723223,
+      "buildings": 64,
+      "wallM2": 743644,
       "rep": {
         "id": "201006.0001576",
         "seed": 0.2097771216649562,
@@ -865,8 +1119,8 @@
       "keys": [
         "curtain-high-grey"
       ],
-      "buildings": 39,
-      "wallM2": 552714,
+      "buildings": 43,
+      "wallM2": 587621,
       "rep": {
         "id": "201006.0000392",
         "seed": 0.5938195381313562,
@@ -884,9 +1138,9 @@
       },
       "layer": "curtain",
       "finish": [
-        0.37254901960784315,
-        0.3764705882352941,
-        0.3568627450980392
+        0.38823529411764707,
+        0.38823529411764707,
+        0.36470588235294116
       ],
       "tile": {
         "columns": 9,
@@ -930,9 +1184,9 @@
           "height": 376,
           "stats": {
             "colourMean": [
-              0.1294,
-              0.1312,
-              0.1229
+              0.1319,
+              0.133,
+              0.1241
             ],
             "glowMean": [
               0.0632,
@@ -947,7 +1201,7 @@
           "files": {
             "colour": {
               "file": "curtain-high-grey-colour.png",
-              "sha256": "be7b28d4d90145ce0d33c4c89c1bd03eeeba43eabf8643ee3480feb859c04042"
+              "sha256": "0482eb4ca547ad695a36b89fb14d84570fd8dc568e667906c296bb2611d75708"
             },
             "normal": {
               "file": "curtain-high-grey-normal.png",
@@ -977,9 +1231,9 @@
           "height": 250,
           "stats": {
             "colourMean": [
-              0.1592,
-              0.1609,
-              0.1545
+              0.164,
+              0.1645,
+              0.1569
             ],
             "glowMean": [
               0.0401,
@@ -994,7 +1248,7 @@
           "files": {
             "colour": {
               "file": "curtain-high-grey-ground-colour.png",
-              "sha256": "5e170307fb1c9b2c311afdd021078dbd766b887e390d6b9820fa4f0d0ca5d8b6"
+              "sha256": "d46f108874d6f5332118b20942a64249074d0e9b6e1d3efbb3a7f3a86e859439"
             },
             "normal": {
               "file": "curtain-high-grey-ground-normal.png",
@@ -1020,10 +1274,11 @@
         "curtain-low-green",
         "curtain-mid-blue",
         "curtain-mid-bronze",
-        "curtain-mid-green"
+        "curtain-mid-green",
+        "curtain-mid-grey"
       ],
-      "buildings": 43,
-      "wallM2": 562299,
+      "buildings": 52,
+      "wallM2": 720277,
       "rep": {
         "id": "201006.0002437",
         "seed": 0.45212063333019614,
@@ -1171,178 +1426,25 @@
       }
     },
     {
-      "id": "curtain-mid-grey",
-      "keys": [
-        "curtain-mid-grey"
-      ],
-      "buildings": 9,
-      "wallM2": 157978,
-      "rep": {
-        "id": "201006.0002430",
-        "seed": 0.4638396648224443,
-        "family": 4,
-        "storeyM": 4.486274509803922,
-        "glazing": 0.5490196078431373,
-        "date": 0.6784313725490196,
-        "sash": 36,
-        "height": 170.86562497615813,
-        "finish": [
-          0.19215686274509805,
-          0.23137254901960785,
-          0.2823529411764706
-        ]
-      },
-      "layer": "curtain",
-      "finish": [
-        0.3764705882352941,
-        0.3764705882352941,
-        0.3568627450980392
-      ],
-      "tile": {
-        "columns": 6,
-        "floors": 2,
-        "shopFloors": 1,
-        "colW": 2.453151252262315,
-        "floorH": 4.486274509803922,
-        "shopH": 4.486274509803922,
-        "upper": {
-          "x0": 0,
-          "y0": 4.486274509803922,
-          "w": 14.71890751357389,
-          "h": 8.972549019607843,
-          "kitStretch": [
-            0.9812605009049261,
-            0.9969498910675382
-          ]
-        },
-        "ground": {
-          "x0": 0,
-          "y0": 0,
-          "w": 14.71890751357389,
-          "h": 4.486274509803922,
-          "kitStretch": [
-            0.9812605009049261,
-            1
-          ]
-        }
-      },
-      "pieces": {
-        "upper": {
-          "x0": 0,
-          "y0": 4.486274509803922,
-          "w": 14.71890751357389,
-          "h": 8.972549019607843,
-          "kitStretch": [
-            0.9812605009049261,
-            0.9969498910675382
-          ],
-          "width": 472,
-          "height": 288,
-          "stats": {
-            "colourMean": [
-              0.1666,
-              0.1691,
-              0.1597
-            ],
-            "glowMean": [
-              0.0499,
-              0.0582,
-              0.0718
-            ],
-            "glowPeak": 0.17352,
-            "roughnessMean": 0.3713,
-            "metalMean": 0.0522,
-            "glassShare": 0.6527
-          },
-          "files": {
-            "colour": {
-              "file": "curtain-mid-grey-colour.png",
-              "sha256": "51bc1c76f4ca0e56a4156dfea40cacdaced9289fb4471a889ebf59c723cf9717"
-            },
-            "normal": {
-              "file": "curtain-mid-grey-normal.png",
-              "sha256": "f684163b7acb8e7939b8e280dabb73691f2c8f7ec17f724df06349c4ed5ac502"
-            },
-            "glow": {
-              "file": "curtain-mid-grey-glow.png",
-              "sha256": "5e4e522162da96d55642b9b89deeef882ca6c695b308bb59462cc790f8e6fe10",
-              "peak": 0.17352
-            },
-            "mr": {
-              "file": "curtain-mid-grey-mr.png",
-              "sha256": "fb37b486e14e14b8c26319be76b86e7eb77de23f35fbf7603474251031cd1dc2"
-            }
-          }
-        },
-        "ground": {
-          "x0": 0,
-          "y0": 0,
-          "w": 14.71890751357389,
-          "h": 4.486274509803922,
-          "kitStretch": [
-            0.9812605009049261,
-            1
-          ],
-          "width": 472,
-          "height": 144,
-          "stats": {
-            "colourMean": [
-              0.1826,
-              0.1842,
-              0.18
-            ],
-            "glowMean": [
-              0.0372,
-              0.0381,
-              0.0385
-            ],
-            "glowPeak": 0.08259,
-            "roughnessMean": 0.4478,
-            "metalMean": 0.0428,
-            "glassShare": 0.5362
-          },
-          "files": {
-            "colour": {
-              "file": "curtain-mid-grey-ground-colour.png",
-              "sha256": "97f5babb09e6e35dead9290339f0eae4018f17e6ce5422474f15590d7f180d5c"
-            },
-            "normal": {
-              "file": "curtain-mid-grey-ground-normal.png",
-              "sha256": "6b37b2e8d07625f94bf3bc4530162a3ad2d4c0bb83e345ecc05ce6c7d787664e"
-            },
-            "glow": {
-              "file": "curtain-mid-grey-ground-glow.png",
-              "sha256": "2fa8ce996e878d6388c52490aae7d74ea0956ec6ff1c069afa204a772b0561aa",
-              "peak": 0.08259
-            },
-            "mr": {
-              "file": "curtain-mid-grey-ground-mr.png",
-              "sha256": "ded065c410aaa0dd62fd96006b18ad0802d7aba3a5936deadccdf50bc5f00ebf"
-            }
-          }
-        }
-      }
-    },
-    {
       "id": "deco-low",
       "keys": [
         "deco-low"
       ],
-      "buildings": 161,
-      "wallM2": 659111,
+      "buildings": 200,
+      "wallM2": 760130,
       "rep": {
-        "id": "201006.0006003",
-        "seed": 0.05872271698899567,
+        "id": "201006.0004415",
+        "seed": 0.9190895585343242,
         "family": 1,
-        "storeyM": 4.078431372549019,
+        "storeyM": 3.984313725490196,
         "glazing": 0.25098039215686274,
-        "date": 0.4588235294117647,
-        "sash": 5,
-        "height": 56.676875209808344,
+        "date": 0.5803921568627451,
+        "sash": 56,
+        "height": 51.526874828338634,
         "finish": [
-          0.596078431372549,
-          0.49019607843137253,
-          0.3607843137254902
+          0.4745098039215686,
+          0.403921568627451,
+          0.3764705882352941
         ]
       },
       "layer": "deco",
@@ -1356,16 +1458,16 @@
         "floors": 2,
         "shopFloors": 0,
         "colW": 3.1772905042722313,
-        "floorH": 4.078431372549019,
+        "floorH": 3.984313725490196,
         "shopH": 0,
         "upper": {
           "x0": 0,
-          "y0": 4.078431372549019,
+          "y0": 3.984313725490196,
           "w": 19.063743025633386,
-          "h": 8.156862745098039,
+          "h": 7.968627450980392,
           "kitStretch": [
             1.0590968347574103,
-            1.1328976034858387
+            1.1067538126361656
           ]
         },
         "ground": null
@@ -1373,48 +1475,48 @@
       "pieces": {
         "upper": {
           "x0": 0,
-          "y0": 4.078431372549019,
+          "y0": 3.984313725490196,
           "w": 19.063743025633386,
-          "h": 8.156862745098039,
+          "h": 7.968627450980392,
           "kitStretch": [
             1.0590968347574103,
-            1.1328976034858387
+            1.1067538126361656
           ],
           "width": 610,
-          "height": 262,
+          "height": 254,
           "stats": {
             "colourMean": [
-              0.5139,
-              0.4323,
-              0.406
+              0.5158,
+              0.4318,
+              0.4042
             ],
             "glowMean": [
-              0.0046,
-              0.0056,
-              0.0067
+              0.0054,
+              0.0065,
+              0.0078
             ],
-            "glowPeak": 0.03009,
-            "roughnessMean": 0.2882,
+            "glowPeak": 0.03011,
+            "roughnessMean": 0.2923,
             "metalMean": 0,
-            "glassShare": 0.2445
+            "glassShare": 0.2742
           },
           "files": {
             "colour": {
               "file": "deco-low-colour.png",
-              "sha256": "bda95cfcccf9ba742c3dda8fa9910dba875ce9f9c5423d653d8353c164b014de"
+              "sha256": "016a45784af8cf1777ac18650f7129bd6230228c2ebd34ee0ae5b3da957d0587"
             },
             "normal": {
               "file": "deco-low-normal.png",
-              "sha256": "38118a5c520736fad4efd8fb9f1bfd6f44e510401e4021816e3fed9d136c0d04"
+              "sha256": "b1d135558533ef94321616d22e40d2b21aacd4f40287334c229cf2b1b6d9efc3"
             },
             "glow": {
               "file": "deco-low-glow.png",
-              "sha256": "8f095d70c47a412b3eaef0696eac1d2d5bd5e8ab2e698592d0d880333a94953d",
-              "peak": 0.03009
+              "sha256": "fff9847b99170ef8db7cf361e4ab16b641c2b6291bcff4c48b90d82f09b8ebbc",
+              "peak": 0.03011
             },
             "mr": {
               "file": "deco-low-mr.png",
-              "sha256": "0bd0ac560ac789450d4ac855bdded2384652b031718823465dfb2e5ae4b297c3"
+              "sha256": "6423c4685d99a86207e6a8123af502e1dbe12d1cf1debf35d39ce53b2ac1dead"
             }
           }
         }
@@ -1425,44 +1527,44 @@
       "keys": [
         "deco-low-old"
       ],
-      "buildings": 89,
-      "wallM2": 375958,
+      "buildings": 97,
+      "wallM2": 395322,
       "rep": {
-        "id": "201006.0009921",
-        "seed": 0.5838954311329871,
+        "id": "201006.0000336",
+        "seed": 0.10906640021130443,
         "family": 1,
-        "storeyM": 4.266666666666667,
+        "storeyM": 4.203921568627451,
         "glazing": 0.34901960784313724,
-        "date": 0.34901960784313724,
+        "date": 0.3568627450980392,
         "sash": 5,
-        "height": 34.29750001192093,
+        "height": 37.961250114440915,
         "finish": [
-          0.3843137254901961,
-          0.39215686274509803,
-          0.3803921568627451
+          0.4117647058823529,
+          0.41568627450980394,
+          0.39215686274509803
         ]
       },
       "layer": "deco",
       "finish": [
-        0.592156862745098,
-        0.4980392156862745,
+        0.6274509803921569,
+        0.5176470588235295,
         0.4196078431372549
       ],
       "tile": {
         "columns": 6,
-        "floors": 3,
+        "floors": 4,
         "shopFloors": 0,
         "colW": 3.025003522582208,
-        "floorH": 4.266666666666667,
+        "floorH": 4.203921568627451,
         "shopH": 0,
         "upper": {
           "x0": 0,
-          "y0": 4.266666666666667,
+          "y0": 4.203921568627451,
           "w": 18.150021135493247,
-          "h": 12.8,
+          "h": 16.815686274509805,
           "kitStretch": [
             1.0083345075274026,
-            0.888888888888889
+            0.9342047930283225
           ]
         },
         "ground": null
@@ -1470,48 +1572,48 @@
       "pieces": {
         "upper": {
           "x0": 0,
-          "y0": 4.266666666666667,
+          "y0": 4.203921568627451,
           "w": 18.150021135493247,
-          "h": 12.8,
+          "h": 16.815686274509805,
           "kitStretch": [
             1.0083345075274026,
-            0.888888888888889
+            0.9342047930283225
           ],
           "width": 580,
-          "height": 410,
+          "height": 538,
           "stats": {
             "colourMean": [
-              0.487,
-              0.4164,
-              0.3537
+              0.5099,
+              0.4281,
+              0.3513
             ],
             "glowMean": [
-              0.0056,
-              0.0067,
-              0.0079
+              0.0061,
+              0.0072,
+              0.0083
             ],
-            "glowPeak": 0.09436,
-            "roughnessMean": 0.2851,
+            "glowPeak": 0.10394,
+            "roughnessMean": 0.293,
             "metalMean": 0,
-            "glassShare": 0.2757
+            "glassShare": 0.2565
           },
           "files": {
             "colour": {
               "file": "deco-low-old-colour.png",
-              "sha256": "80572016bde96811ecb34966a6111809c40ac9ad78f5692b2000297d33a4530a"
+              "sha256": "41378bc225141ecaf47b92109edfa8693e971b2ef487ae24d0cf26801e0bb0e9"
             },
             "normal": {
               "file": "deco-low-old-normal.png",
-              "sha256": "9f1d0d1d6a716a0aed45cce67ce42be83c35f3186897fe893f0d3259a7a9575e"
+              "sha256": "ad78a30d07f62afcf2f707971b8c600fd486a4ff5c02c938b23d237152e2765c"
             },
             "glow": {
               "file": "deco-low-old-glow.png",
-              "sha256": "4cf5e29a39552e13cb15c4d9a29d44dfd07f2b25a211b70e6ba215e2da4943b4",
-              "peak": 0.09436
+              "sha256": "43e56fe9107634bafae3d3e4747174206fdf97b79aeb2f5df2bf5e8a28110464",
+              "peak": 0.10394
             },
             "mr": {
               "file": "deco-low-old-mr.png",
-              "sha256": "4892ba5cd3bd47fcb7a0fd6ce745ecbae3fafa5d2b877c276f04ada2ee37b458"
+              "sha256": "0dd25c6dbcc63a8d284ec6211d97d31094e9ae77bf5affa73161343760199918"
             }
           }
         }
@@ -1523,21 +1625,21 @@
         "deco-mid",
         "deco-mid-old"
       ],
-      "buildings": 312,
-      "wallM2": 1432528,
+      "buildings": 479,
+      "wallM2": 1992565,
       "rep": {
-        "id": "201006.0000442",
-        "seed": 0.8484589541330934,
+        "id": "201006.0000430",
+        "seed": 0.3016975831706077,
         "family": 1,
-        "storeyM": 3.984313725490196,
+        "storeyM": 3.7333333333333334,
         "glazing": 0.5019607843137255,
-        "date": 0.7019607843137254,
-        "sash": 57,
-        "height": 16.038125009536742,
+        "date": 0,
+        "sash": 42,
+        "height": 26.825625007152556,
         "finish": [
-          0.5725490196078431,
-          0.4666666666666667,
-          0.3254901960784314
+          0.5137254901960784,
+          0.41568627450980394,
+          0.29411764705882354
         ]
       },
       "layer": "deco",
@@ -1547,29 +1649,29 @@
         0.4470588235294118
       ],
       "tile": {
-        "columns": 3,
-        "floors": 3,
-        "shopFloors": 1,
+        "columns": 4,
+        "floors": 2,
+        "shopFloors": 2,
         "colW": 2.6034421150236335,
-        "floorH": 3.984313725490196,
-        "shopH": 3.984313725490196,
+        "floorH": 3.7333333333333334,
+        "shopH": 3.8,
         "upper": {
           "x0": 0,
-          "y0": 3.984313725490196,
-          "w": 7.810326345070901,
-          "h": 11.952941176470588,
+          "y0": 7.466666666666667,
+          "w": 10.413768460094534,
+          "h": 7.466666666666667,
           "kitStretch": [
-            1.084767547926514,
-            1.1067538126361656
+            0.9642378203791235,
+            1.037037037037037
           ]
         },
         "ground": {
           "x0": 0,
           "y0": 0,
-          "w": 7.810326345070901,
-          "h": 3.984313725490196,
+          "w": 10.413768460094534,
+          "h": 7.466666666666667,
           "kitStretch": [
-            1.084767547926514,
+            0.9642378203791235,
             1
           ]
         }
@@ -1577,95 +1679,95 @@
       "pieces": {
         "upper": {
           "x0": 0,
-          "y0": 3.984313725490196,
-          "w": 7.810326345070901,
-          "h": 11.952941176470588,
+          "y0": 7.466666666666667,
+          "w": 10.413768460094534,
+          "h": 7.466666666666667,
           "kitStretch": [
-            1.084767547926514,
-            1.1067538126361656
+            0.9642378203791235,
+            1.037037037037037
           ],
-          "width": 250,
-          "height": 382,
+          "width": 334,
+          "height": 238,
           "stats": {
             "colourMean": [
-              0.4417,
-              0.3729,
-              0.3558
+              0.4383,
+              0.3655,
+              0.3472
             ],
             "glowMean": [
-              0.0088,
-              0.0104,
-              0.012
+              0.0066,
+              0.008,
+              0.0095
             ],
-            "glowPeak": 0.08651,
-            "roughnessMean": 0.2796,
+            "glowPeak": 0.02969,
+            "roughnessMean": 0.2789,
             "metalMean": 0,
-            "glassShare": 0.3768
+            "glassShare": 0.3378
           },
           "files": {
             "colour": {
               "file": "deco-mid-colour.png",
-              "sha256": "528cb774e9a75530466131a656474549a9dab2b31abb285fe826e67f1c79df9f"
+              "sha256": "ec577feaba8725c88f3bd3d243c602d2cee64fd8c3757f4c0455007c1f23d5e7"
             },
             "normal": {
               "file": "deco-mid-normal.png",
-              "sha256": "660a22c40c2f777c1766f0b6980e07a27b2b3012b7b40875c76e0cf9b85c71cb"
+              "sha256": "0e0b0645cd0e87214d419bc049845255507f7308b23a6001f53abfac8546034b"
             },
             "glow": {
               "file": "deco-mid-glow.png",
-              "sha256": "77213fb94aad96dbf20201b3d8631f82c17ede8ce1e8867f0842ea0c83b31b13",
-              "peak": 0.08651
+              "sha256": "8f3843babaf64e2916e6a2da95d1b05d87a4bac15322441bae858a8f9cf94a28",
+              "peak": 0.02969
             },
             "mr": {
               "file": "deco-mid-mr.png",
-              "sha256": "b42334fbf90c1311eba3326476e640af009449491876cedfed41e4799a357f1e"
+              "sha256": "6ac309bac4bcb322edb77665aacf9cfd6be3bef4aad50c36ddf422074ebd7050"
             }
           }
         },
         "ground": {
           "x0": 0,
           "y0": 0,
-          "w": 7.810326345070901,
-          "h": 3.984313725490196,
+          "w": 10.413768460094534,
+          "h": 7.466666666666667,
           "kitStretch": [
-            1.084767547926514,
+            0.9642378203791235,
             1
           ],
-          "width": 250,
-          "height": 128,
+          "width": 334,
+          "height": 238,
           "stats": {
             "colourMean": [
-              0.3081,
-              0.2719,
-              0.2616
+              0.3729,
+              0.3094,
+              0.2933
             ],
             "glowMean": [
-              0.0275,
-              0.0264,
-              0.0239
+              0.0119,
+              0.0132,
+              0.0143
             ],
-            "glowPeak": 0.05677,
-            "roughnessMean": 0.2542,
+            "glowPeak": 0.1107,
+            "roughnessMean": 0.2626,
             "metalMean": 0,
-            "glassShare": 0.5354
+            "glassShare": 0.4413
           },
           "files": {
             "colour": {
               "file": "deco-mid-ground-colour.png",
-              "sha256": "663cc75244c4d294f26e71f533e1a8aa6162c871ef31cb921420208756d1a657"
+              "sha256": "ade39aa4dfda633aa857ad7c3f1be3d76890a25dd8afb5d34099977fdaed969a"
             },
             "normal": {
               "file": "deco-mid-ground-normal.png",
-              "sha256": "7c5fc9ab8c8167b98eb8af438d6dda784464295b8ae29628dfcb14bd7a828d2d"
+              "sha256": "bbc5020f7dbd0f072e5057271f2510b7dfe370f7559769da23cb02ef0cb1132f"
             },
             "glow": {
               "file": "deco-mid-ground-glow.png",
-              "sha256": "bfa7993843da7e892b668e5b2fd6da2b4bbfbaa10b8e0af98aff1a05a72bc5f9",
-              "peak": 0.05677
+              "sha256": "7fa3949c63818da88735e6b90cb37cf8f7903f78f401bfcd9c053b115c01bc97",
+              "peak": 0.1107
             },
             "mr": {
               "file": "deco-mid-ground-mr.png",
-              "sha256": "c55bb1906b171bddabaa80a63fccdeaf026ff3da3a7fd7a2c73ab24addc8f065"
+              "sha256": "96cfa4e122fa85c82a01ed4e42f310c12a4b359ad46253a2696a2ae2a3ae65b8"
             }
           }
         }
@@ -1676,21 +1778,21 @@
       "keys": [
         "lap-low"
       ],
-      "buildings": 1287,
-      "wallM2": 1235129,
+      "buildings": 4597,
+      "wallM2": 3396080,
       "rep": {
-        "id": "201006.0006032",
-        "seed": 0.6252453171182424,
+        "id": "201006.0002197",
+        "seed": 0.6754750504624099,
         "family": 3,
-        "storeyM": 4.988235294117647,
+        "storeyM": 5.019607843137255,
         "glazing": 0.25098039215686274,
-        "date": 0.4627450980392157,
-        "sash": 88,
-        "height": 15.20187500655651,
+        "date": 0.8431372549019608,
+        "sash": 16,
+        "height": 15.218749976158136,
         "finish": [
-          0.33725490196078434,
-          0.4196078431372549,
-          0.48627450980392156
+          0.6039215686274509,
+          0.5137254901960784,
+          0.4117647058823529
         ]
       },
       "layer": "lap",
@@ -1704,16 +1806,16 @@
         "floors": 3,
         "shopFloors": 0,
         "colW": 3.1772905042722313,
-        "floorH": 4.988235294117647,
+        "floorH": 5.019607843137255,
         "shopH": 0,
         "upper": {
           "x0": 0,
-          "y0": 4.988235294117647,
+          "y0": 5.019607843137255,
           "w": 9.531871512816693,
-          "h": 14.964705882352941,
+          "h": 15.058823529411764,
           "kitStretch": [
             1.0590968347574103,
-            0.9976470588235294
+            1.003921568627451
           ]
         },
         "ground": null
@@ -1721,48 +1823,48 @@
       "pieces": {
         "upper": {
           "x0": 0,
-          "y0": 4.988235294117647,
+          "y0": 5.019607843137255,
           "w": 9.531871512816693,
-          "h": 14.964705882352941,
+          "h": 15.058823529411764,
           "kitStretch": [
             1.0590968347574103,
-            0.9976470588235294
+            1.003921568627451
           ],
           "width": 306,
-          "height": 478,
+          "height": 482,
           "stats": {
             "colourMean": [
-              0.536,
-              0.5182,
-              0.4568
+              0.5301,
+              0.5126,
+              0.4525
             ],
             "glowMean": [
-              0.008,
-              0.0078,
-              0.0079
+              0.0056,
+              0.0067,
+              0.008
             ],
-            "glowPeak": 0.19926,
-            "roughnessMean": 0.4628,
+            "glowPeak": 0.03037,
+            "roughnessMean": 0.4583,
             "metalMean": 0,
-            "glassShare": 0.2515
+            "glassShare": 0.2772
           },
           "files": {
             "colour": {
               "file": "lap-low-colour.png",
-              "sha256": "d96208a3f51b82882bf69448c0b7de3d92f05ee94fdebdac49aea01149d7641e"
+              "sha256": "713da0623ae0b594023c651d8e8fd9786fbe7f073488362c82b38ed86b0a8e41"
             },
             "normal": {
               "file": "lap-low-normal.png",
-              "sha256": "efa004d4bf63ae74ac51c04b5532ce5ae5277e10b1fc0f0f402d5687abf27f86"
+              "sha256": "c7496e9e9cb12bf86fc0aceff969f713cc00040986fe54fb0ee78ce8f9c5b281"
             },
             "glow": {
               "file": "lap-low-glow.png",
-              "sha256": "3277bd5e002c56df62ee146c0554a5664af7b56370247565a1d11420b424fe28",
-              "peak": 0.19926
+              "sha256": "e2b2e6bb9c7713305f39d78a04ee89544b46ae9bc67bda13277c84233be68c99",
+              "peak": 0.03037
             },
             "mr": {
               "file": "lap-low-mr.png",
-              "sha256": "45bf50962bafda1ab5c4d6cd38a0b4234e5f83c4a8eb60a11d4ec88e528aa7ee"
+              "sha256": "9921f4cb5af647b27295cc11f07cc864f5f6d5420b7f96ec8b0cc64429200579"
             }
           }
         }
@@ -1773,21 +1875,21 @@
       "keys": [
         "lap-low-arched"
       ],
-      "buildings": 2043,
-      "wallM2": 1947447,
+      "buildings": 7655,
+      "wallM2": 5601865,
       "rep": {
-        "id": "201006.0005674",
-        "seed": 0.9907593098469079,
+        "id": "201006.0004092",
+        "seed": 0.745765918167308,
         "family": 3,
-        "storeyM": 4.956862745098039,
+        "storeyM": 5.050980392156863,
         "glazing": 0.25098039215686274,
-        "date": 0.7803921568627451,
-        "sash": 56,
-        "height": 14.24749990463257,
+        "date": 0.6313725490196078,
+        "sash": 16,
+        "height": 14.965624866485598,
         "finish": [
-          0.5098039215686274,
-          0.30980392156862746,
-          0.2784313725490196
+          0.611764705882353,
+          0.5607843137254902,
+          0.40784313725490196
         ]
       },
       "layer": "lap",
@@ -1801,16 +1903,16 @@
         "floors": 3,
         "shopFloors": 0,
         "colW": 3.1772905042722313,
-        "floorH": 4.956862745098039,
+        "floorH": 5.050980392156863,
         "shopH": 0,
         "upper": {
           "x0": 0,
-          "y0": 4.956862745098039,
+          "y0": 5.050980392156863,
           "w": 9.531871512816693,
-          "h": 14.870588235294118,
+          "h": 15.152941176470588,
           "kitStretch": [
             1.0590968347574103,
-            0.9913725490196078
+            1.0101960784313724
           ]
         },
         "ground": null
@@ -1818,48 +1920,48 @@
       "pieces": {
         "upper": {
           "x0": 0,
-          "y0": 4.956862745098039,
+          "y0": 5.050980392156863,
           "w": 9.531871512816693,
-          "h": 14.870588235294118,
+          "h": 15.152941176470588,
           "kitStretch": [
             1.0590968347574103,
-            0.9913725490196078
+            1.0101960784313724
           ],
           "width": 306,
-          "height": 476,
+          "height": 484,
           "stats": {
             "colourMean": [
-              0.5448,
-              0.5261,
-              0.4632
+              0.5421,
+              0.5229,
+              0.46
             ],
             "glowMean": [
-              0.0051,
               0.0061,
-              0.0073
+              0.0071,
+              0.0083
             ],
-            "glowPeak": 0.03081,
-            "roughnessMean": 0.4627,
+            "glowPeak": 0.13519,
+            "roughnessMean": 0.463,
             "metalMean": 0,
-            "glassShare": 0.2567
+            "glassShare": 0.2612
           },
           "files": {
             "colour": {
               "file": "lap-low-arched-colour.png",
-              "sha256": "6c7893bae72b44e23151b307b3b15bbc6decf2d64eab0215deba37e7ff302b52"
+              "sha256": "fc44550ed7e9097d00bce969e77d89a02633c9cfd587a406d15c649369a553e2"
             },
             "normal": {
               "file": "lap-low-arched-normal.png",
-              "sha256": "287335491cba05c681e237df2c7ec190b5bebde1383941da3b0df0e7bf99cf8a"
+              "sha256": "aad5e6aafaae565e4a9ce361ea4804fdaa15f6ad669506b3fac942b8ff830b5b"
             },
             "glow": {
               "file": "lap-low-arched-glow.png",
-              "sha256": "9e8dcfd98f7c3a3eb56d4bf2c7ca9109711d2c7803fad385568108341e1ff959",
-              "peak": 0.03081
+              "sha256": "428e82fdf96fa2548bb87b42e86af9359ce2ace1b856c68e089d6f613897644e",
+              "peak": 0.13519
             },
             "mr": {
               "file": "lap-low-arched-mr.png",
-              "sha256": "f70ae75ae0413594f9c7ae0efc793000e4782f106120c4a104f72f2757f30aa1"
+              "sha256": "fac4a0d0c68b6de63fc2ce6e6948647aed5cb0caa08d241ff1756dc72bb6ae12"
             }
           }
         }
@@ -1870,21 +1972,21 @@
       "keys": [
         "lap-low-arched-old"
       ],
-      "buildings": 1315,
-      "wallM2": 1199400,
+      "buildings": 3606,
+      "wallM2": 2886291,
       "rep": {
-        "id": "201006.0013053",
-        "seed": 0.8731766729615629,
+        "id": "201006.0012769",
+        "seed": 0.7337043068837374,
         "family": 3,
-        "storeyM": 4.8313725490196076,
+        "storeyM": 5.019607843137255,
         "glazing": 0.25098039215686274,
         "date": 0.36470588235294116,
-        "sash": 57,
-        "height": 14.547500004768366,
+        "sash": 16,
+        "height": 16.126249976158142,
         "finish": [
-          0.34509803921568627,
-          0.396078431372549,
-          0.34509803921568627
+          0.5176470588235295,
+          0.4666666666666667,
+          0.3686274509803922
         ]
       },
       "layer": "lap",
@@ -1898,16 +2000,16 @@
         "floors": 3,
         "shopFloors": 0,
         "colW": 3.1772905042722313,
-        "floorH": 4.8313725490196076,
+        "floorH": 5.019607843137255,
         "shopH": 0,
         "upper": {
           "x0": 0,
-          "y0": 4.8313725490196076,
+          "y0": 5.019607843137255,
           "w": 9.531871512816693,
-          "h": 14.494117647058822,
+          "h": 15.058823529411764,
           "kitStretch": [
             1.0590968347574103,
-            0.9662745098039215
+            1.003921568627451
           ]
         },
         "ground": null
@@ -1915,48 +2017,48 @@
       "pieces": {
         "upper": {
           "x0": 0,
-          "y0": 4.8313725490196076,
+          "y0": 5.019607843137255,
           "w": 9.531871512816693,
-          "h": 14.494117647058822,
+          "h": 15.058823529411764,
           "kitStretch": [
             1.0590968347574103,
-            0.9662745098039215
+            1.003921568627451
           ],
           "width": 306,
-          "height": 464,
+          "height": 482,
           "stats": {
             "colourMean": [
-              0.5547,
-              0.5535,
-              0.5112
+              0.5395,
+              0.5394,
+              0.4991
             ],
             "glowMean": [
-              0.0067,
-              0.0069,
-              0.0073
+              0.0048,
+              0.0058,
+              0.0069
             ],
-            "glowPeak": 0.20248,
-            "roughnessMean": 0.4726,
+            "glowPeak": 0.02932,
+            "roughnessMean": 0.4648,
             "metalMean": 0,
-            "glassShare": 0.2291
+            "glassShare": 0.2448
           },
           "files": {
             "colour": {
               "file": "lap-low-arched-old-colour.png",
-              "sha256": "c79a71dd65d1ccd3ad483db2aad5d85ccbb4fdf6c25dd87147d9dc71eb6d5f1d"
+              "sha256": "e992ddbae37a5a225723f76f5a63986fbc013fa8a203452797795124ab831f6e"
             },
             "normal": {
               "file": "lap-low-arched-old-normal.png",
-              "sha256": "cb5cf19bf84d081d4a577b7117de659255723a0fb5327c33039313c616201e1e"
+              "sha256": "886980b3bd237dac97a7e076953d481760554e71540afa4ddceadfe91c7ec325"
             },
             "glow": {
               "file": "lap-low-arched-old-glow.png",
-              "sha256": "f4654df0a5c93b46ac56a9d3f0143632ce2125de487d7066664783b6a179d609",
-              "peak": 0.20248
+              "sha256": "8d8258bef34b657007edab708035acf481dbf539e7d7e75f89edc0f366085441",
+              "peak": 0.02932
             },
             "mr": {
               "file": "lap-low-arched-old-mr.png",
-              "sha256": "08319b46cc0660748a8409aa100ea981aced15d78acf37f28e3ba1045f6647bd"
+              "sha256": "ba2eb0f363c2cd636aebb00bd10afbaf8641d3a7979a6a18718b5d8a99ccaa5e"
             }
           }
         }
@@ -1967,21 +2069,21 @@
       "keys": [
         "lap-low-old"
       ],
-      "buildings": 796,
-      "wallM2": 714884,
+      "buildings": 2150,
+      "wallM2": 1709987,
       "rep": {
-        "id": "201006.0017937",
-        "seed": 0.6148887423332781,
+        "id": "201006.0014142",
+        "seed": 0.6736854845657945,
         "family": 3,
-        "storeyM": 4.956862745098039,
+        "storeyM": 5.08235294117647,
         "glazing": 0.25098039215686274,
-        "date": 0.3686274509803922,
+        "date": 0.36470588235294116,
         "sash": 16,
-        "height": 14.987500052452091,
+        "height": 15.596874980926515,
         "finish": [
-          0.5490196078431373,
-          0.4117647058823529,
-          0.27450980392156865
+          0.49411764705882355,
+          0.4666666666666667,
+          0.37254901960784315
         ]
       },
       "layer": "lap",
@@ -1995,16 +2097,16 @@
         "floors": 3,
         "shopFloors": 0,
         "colW": 3.1772905042722313,
-        "floorH": 4.956862745098039,
+        "floorH": 5.08235294117647,
         "shopH": 0,
         "upper": {
           "x0": 0,
-          "y0": 4.956862745098039,
+          "y0": 5.08235294117647,
           "w": 9.531871512816693,
-          "h": 14.870588235294118,
+          "h": 15.24705882352941,
           "kitStretch": [
             1.0590968347574103,
-            0.9913725490196078
+            1.016470588235294
           ]
         },
         "ground": null
@@ -2012,48 +2114,48 @@
       "pieces": {
         "upper": {
           "x0": 0,
-          "y0": 4.956862745098039,
+          "y0": 5.08235294117647,
           "w": 9.531871512816693,
-          "h": 14.870588235294118,
+          "h": 15.24705882352941,
           "kitStretch": [
             1.0590968347574103,
-            0.9913725490196078
+            1.016470588235294
           ],
           "width": 306,
-          "height": 476,
+          "height": 488,
           "stats": {
             "colourMean": [
-              0.5426,
-              0.525,
-              0.4636
+              0.5365,
+              0.5174,
+              0.4551
             ],
             "glowMean": [
               0.0058,
-              0.0067,
-              0.0077
+              0.0068,
+              0.0078
             ],
-            "glowPeak": 0.12136,
-            "roughnessMean": 0.4667,
+            "glowPeak": 0.14429,
+            "roughnessMean": 0.4641,
             "metalMean": 0,
-            "glassShare": 0.2545
+            "glassShare": 0.2546
           },
           "files": {
             "colour": {
               "file": "lap-low-old-colour.png",
-              "sha256": "d7a975dd090c878c250d322af76ee3b5bf5fb28968e2235beb619af718500d2a"
+              "sha256": "dd8f78cbcf8c33bd4e1fb50dc57ea5dc615aa3c698d1b7e073b2b6c0f206c857"
             },
             "normal": {
               "file": "lap-low-old-normal.png",
-              "sha256": "e0dd43e3f1fc811dfedd46db39c0bc0b26642327e9c7229f025c9b78c2fe34b9"
+              "sha256": "6e0d456fe4b98af540dae826b539ddb6381bc9fc79ea3a2e51c18abc29edd20c"
             },
             "glow": {
               "file": "lap-low-old-glow.png",
-              "sha256": "94da2578a85de54999d7c9b7a322ec45cdafc572640903376b4104be80369930",
-              "peak": 0.12136
+              "sha256": "d65f058b3aaca26f2f5c7096906588c00692660eed29e5c9fd5d493391f3b8d0",
+              "peak": 0.14429
             },
             "mr": {
               "file": "lap-low-old-mr.png",
-              "sha256": "8b4fbe332eba762d0d13fa213b1473cb0ec8661dd96b718753debb45e57dee18"
+              "sha256": "217b82d06fe218829d98770795d149ffe044dacd8db5fc1b3ceb41a7815a6bd8"
             }
           }
         }
@@ -2065,21 +2167,21 @@
         "stone-low",
         "stone-low-old"
       ],
-      "buildings": 150,
-      "wallM2": 379716,
+      "buildings": 197,
+      "wallM2": 512436,
       "rep": {
-        "id": "201006.0013245",
-        "seed": 0.02804599772207439,
+        "id": "201006.0005209",
+        "seed": 0.2429326050914824,
         "family": 0,
         "storeyM": 4.517647058823529,
         "glazing": 0.25098039215686274,
-        "date": 0.47843137254901963,
-        "sash": 218,
-        "height": 31.794375019073485,
+        "date": 0.45098039215686275,
+        "sash": 5,
+        "height": 23.2249999332428,
         "finish": [
-          0.49411764705882355,
-          0.403921568627451,
-          0.3176470588235294
+          0.47843137254901963,
+          0.396078431372549,
+          0.33725490196078434
         ]
       },
       "layer": "stone",
@@ -2090,7 +2192,7 @@
       ],
       "tile": {
         "columns": 6,
-        "floors": 3,
+        "floors": 4,
         "shopFloors": 0,
         "colW": 3.1772905042722313,
         "floorH": 4.517647058823529,
@@ -2099,10 +2201,10 @@
           "x0": 0,
           "y0": 4.517647058823529,
           "w": 19.063743025633386,
-          "h": 13.552941176470588,
+          "h": 18.070588235294117,
           "kitStretch": [
             1.0590968347574103,
-            0.9411764705882353
+            1.003921568627451
           ]
         },
         "ground": null
@@ -2112,46 +2214,46 @@
           "x0": 0,
           "y0": 4.517647058823529,
           "w": 19.063743025633386,
-          "h": 13.552941176470588,
+          "h": 18.070588235294117,
           "kitStretch": [
             1.0590968347574103,
-            0.9411764705882353
+            1.003921568627451
           ],
           "width": 610,
-          "height": 434,
+          "height": 578,
           "stats": {
             "colourMean": [
-              0.5204,
-              0.4714,
-              0.3682
+              0.5015,
+              0.4546,
+              0.3555
             ],
             "glowMean": [
               0.0064,
-              0.007,
-              0.0076
+              0.0073,
+              0.0082
             ],
-            "glowPeak": 0.20846,
-            "roughnessMean": 0.7013,
+            "glowPeak": 0.15739,
+            "roughnessMean": 0.6731,
             "metalMean": 0,
-            "glassShare": 0.2322
+            "glassShare": 0.2713
           },
           "files": {
             "colour": {
               "file": "stone-low-colour.png",
-              "sha256": "8aa188386b4a7ab0120140f248cf770f6033ce342911b1dae4f848de9ce55a30"
+              "sha256": "2ec29494dda5912436ee827c4ce1df9d3205fa9a37e106aa1941f7c20b3d131b"
             },
             "normal": {
               "file": "stone-low-normal.png",
-              "sha256": "6b7ea0ff39925581a2703013d86a51b3e5edd0219c09b294cee646daabc641ec"
+              "sha256": "83578dd361e09b98be5375bbc44c35b95ffa0ee6391ee2b8de0084f90f00396d"
             },
             "glow": {
               "file": "stone-low-glow.png",
-              "sha256": "43ab8e10142f8de8363fbe106d507c3424430eddf1b524b1bcd9eb72067f518f",
-              "peak": 0.20846
+              "sha256": "0031edeb7d8f7b62eaae7e07a30da6a1c0d8de3e80fa820375e37d111b2da4d6",
+              "peak": 0.15739
             },
             "mr": {
               "file": "stone-low-mr.png",
-              "sha256": "22d85e00b502bfab3eea555f769e40bb7a485d222db6d623cbdddb6fe43d9d60"
+              "sha256": "cf0b44f504a37ee78518884d86041cf346823cd8353c9eaa30547aaa7c618e4a"
             }
           }
         }
@@ -2162,21 +2264,21 @@
       "keys": [
         "stone-low-arched"
       ],
-      "buildings": 175,
-      "wallM2": 510587,
+      "buildings": 220,
+      "wallM2": 630468,
       "rep": {
-        "id": "201006.0003829",
-        "seed": 0.4673276636749506,
+        "id": "201006.0007320",
+        "seed": 0.4359927992336452,
         "family": 0,
-        "storeyM": 4.517647058823529,
+        "storeyM": 4.454901960784314,
         "glazing": 0.25098039215686274,
         "date": 0.4588235294117647,
-        "sash": 88,
-        "height": 27.55624998092651,
+        "sash": 57,
+        "height": 27.398749885559084,
         "finish": [
-          0.6,
-          0.49411764705882355,
-          0.3686274509803922
+          0.48627450980392156,
+          0.403921568627451,
+          0.3058823529411765
         ]
       },
       "layer": "stone",
@@ -2187,19 +2289,19 @@
       ],
       "tile": {
         "columns": 6,
-        "floors": 3,
+        "floors": 4,
         "shopFloors": 0,
         "colW": 3.1772905042722313,
-        "floorH": 4.517647058823529,
+        "floorH": 4.454901960784314,
         "shopH": 0,
         "upper": {
           "x0": 0,
-          "y0": 4.517647058823529,
+          "y0": 4.454901960784314,
           "w": 19.063743025633386,
-          "h": 13.552941176470588,
+          "h": 17.819607843137256,
           "kitStretch": [
             1.0590968347574103,
-            0.9411764705882353
+            0.9899782135076253
           ]
         },
         "ground": null
@@ -2207,48 +2309,48 @@
       "pieces": {
         "upper": {
           "x0": 0,
-          "y0": 4.517647058823529,
+          "y0": 4.454901960784314,
           "w": 19.063743025633386,
-          "h": 13.552941176470588,
+          "h": 17.819607843137256,
           "kitStretch": [
             1.0590968347574103,
-            0.9411764705882353
+            0.9899782135076253
           ],
           "width": 610,
-          "height": 434,
+          "height": 570,
           "stats": {
             "colourMean": [
-              0.5232,
-              0.4741,
-              0.371
+              0.5215,
+              0.4716,
+              0.3673
             ],
             "glowMean": [
-              0.0074,
-              0.008,
-              0.0086
+              0.0062,
+              0.0068,
+              0.0076
             ],
-            "glowPeak": 0.20548,
-            "roughnessMean": 0.691,
+            "glowPeak": 0.17255,
+            "roughnessMean": 0.6891,
             "metalMean": 0,
-            "glassShare": 0.2435
+            "glassShare": 0.2491
           },
           "files": {
             "colour": {
               "file": "stone-low-arched-colour.png",
-              "sha256": "ee7603326450d73d0fa3968b9655e8522ae0f40ff6d9d7e35d881973d4a35a62"
+              "sha256": "962224547454bcc9b756a716bd11828f8debd7fb38c0625bfd868a9ed8dc6fc1"
             },
             "normal": {
               "file": "stone-low-arched-normal.png",
-              "sha256": "6bb70236ae90dd843739bdfc502a226500a68c76065eb828b4f013623a517871"
+              "sha256": "476b6c74f8eb185538f82782c5ae8af736a805bb69d97764ba6104795d419bac"
             },
             "glow": {
               "file": "stone-low-arched-glow.png",
-              "sha256": "1cdf9b091f7dace599ace3d1fe9fb5eb4c88607c302398528184e5daa88d0b64",
-              "peak": 0.20548
+              "sha256": "b7c2380086c0a36d28bc5747242e5ac68ad92ba7b0c38d1197c599915edc0925",
+              "peak": 0.17255
             },
             "mr": {
               "file": "stone-low-arched-mr.png",
-              "sha256": "d9a8717ac52bf6d3fc902ca2ea5ac28f6c5836b926d35e369d9ef29b3effb56a"
+              "sha256": "51b084d4ec372ea034c40ebda693101ad3025e4cd7371c691393474675a57eb1"
             }
           }
         }
@@ -2259,21 +2361,21 @@
       "keys": [
         "stone-low-arched-old"
       ],
-      "buildings": 143,
-      "wallM2": 329629,
+      "buildings": 167,
+      "wallM2": 387624,
       "rep": {
-        "id": "201006.0007613",
-        "seed": 0.6233303507324308,
+        "id": "201006.0002066",
+        "seed": 0.8056203396990895,
         "family": 0,
-        "storeyM": 4.517647058823529,
+        "storeyM": 4.423529411764706,
         "glazing": 0.34901960784313724,
         "date": 0.35294117647058826,
-        "sash": 16,
-        "height": 30.48124991416931,
+        "sash": 218,
+        "height": 26.65374999642372,
         "finish": [
-          0.5843137254901961,
-          0.4745098039215686,
-          0.3333333333333333
+          0.5450980392156862,
+          0.4666666666666667,
+          0.33725490196078434
         ]
       },
       "layer": "stone",
@@ -2284,19 +2386,19 @@
       ],
       "tile": {
         "columns": 6,
-        "floors": 3,
+        "floors": 4,
         "shopFloors": 0,
         "colW": 3.025003522582208,
-        "floorH": 4.517647058823529,
+        "floorH": 4.423529411764706,
         "shopH": 0,
         "upper": {
           "x0": 0,
-          "y0": 4.517647058823529,
+          "y0": 4.423529411764706,
           "w": 18.150021135493247,
-          "h": 13.552941176470588,
+          "h": 17.694117647058825,
           "kitStretch": [
             1.0083345075274026,
-            0.9411764705882353
+            0.9830065359477125
           ]
         },
         "ground": null
@@ -2304,48 +2406,48 @@
       "pieces": {
         "upper": {
           "x0": 0,
-          "y0": 4.517647058823529,
+          "y0": 4.423529411764706,
           "w": 18.150021135493247,
-          "h": 13.552941176470588,
+          "h": 17.694117647058825,
           "kitStretch": [
             1.0083345075274026,
-            0.9411764705882353
+            0.9830065359477125
           ],
           "width": 580,
-          "height": 434,
+          "height": 566,
           "stats": {
             "colourMean": [
-              0.5107,
-              0.4622,
-              0.3609
+              0.5283,
+              0.4791,
+              0.3747
             ],
             "glowMean": [
-              0.0077,
-              0.0083,
-              0.0089
+              0.0073,
+              0.008,
+              0.0086
             ],
-            "glowPeak": 0.15904,
-            "roughnessMean": 0.6637,
+            "glowPeak": 0.20834,
+            "roughnessMean": 0.6837,
             "metalMean": 0,
-            "glassShare": 0.2879
+            "glassShare": 0.258
           },
           "files": {
             "colour": {
               "file": "stone-low-arched-old-colour.png",
-              "sha256": "ca975b196dd04eac1d6e92c843fa43142e7afe43571cd6db5069a5150e2c2151"
+              "sha256": "6ac1f3556e253f3f3f322ca25f66178d0703d34945c1643ec2a34453f2bad006"
             },
             "normal": {
               "file": "stone-low-arched-old-normal.png",
-              "sha256": "0118ae758099b6f4b65035e4d8d7a2b5ed77ea021c18669e3b5bc457a21a14f3"
+              "sha256": "c3b1c1817458ab9586f9dc00fb18059e04ce019eab08e28d9b3c0f9219633295"
             },
             "glow": {
               "file": "stone-low-arched-old-glow.png",
-              "sha256": "a6e047f0dbb62678a972ce9295bfe7045903f2a88d71c8d2372b6be53b9666f3",
-              "peak": 0.15904
+              "sha256": "ab771dcaaf248e933bff1350774020955684ce815fa67986d7060ddb111d110c",
+              "peak": 0.20834
             },
             "mr": {
               "file": "stone-low-arched-old-mr.png",
-              "sha256": "4dbb517bf7622e73ffde40174b76be6e1a3b7e7f7b062768e91a3baa38625597"
+              "sha256": "762ee2e87dae7a7be7119ebf9e1d8704ed4e640a664bd038068b4c4ec926e20c"
             }
           }
         }
@@ -2356,21 +2458,21 @@
       "keys": [
         "stucco-low"
       ],
-      "buildings": 878,
-      "wallM2": 922851,
+      "buildings": 3119,
+      "wallM2": 2457503,
       "rep": {
-        "id": "201006.0009832",
-        "seed": 0.46492587542161345,
+        "id": "201006.0007416",
+        "seed": 0.5146670886315405,
         "family": 3,
-        "storeyM": 4.956862745098039,
+        "storeyM": 4.988235294117647,
         "glazing": 0.25098039215686274,
-        "date": 0.45098039215686275,
-        "sash": 56,
-        "height": 14.526874980926515,
+        "date": 0.403921568627451,
+        "sash": 218,
+        "height": 15.626249885559083,
         "finish": [
-          0.5647058823529412,
-          0.403921568627451,
-          0.23921568627450981
+          0.5764705882352941,
+          0.4196078431372549,
+          0.2627450980392157
         ]
       },
       "layer": "stucco",
@@ -2384,16 +2486,16 @@
         "floors": 3,
         "shopFloors": 0,
         "colW": 3.1772905042722313,
-        "floorH": 4.956862745098039,
+        "floorH": 4.988235294117647,
         "shopH": 0,
         "upper": {
           "x0": 0,
-          "y0": 4.956862745098039,
+          "y0": 4.988235294117647,
           "w": 12.709162017088925,
-          "h": 14.870588235294118,
+          "h": 14.964705882352941,
           "kitStretch": [
             1.0590968347574103,
-            0.9913725490196078
+            0.9976470588235294
           ]
         },
         "ground": null
@@ -2401,48 +2503,48 @@
       "pieces": {
         "upper": {
           "x0": 0,
-          "y0": 4.956862745098039,
+          "y0": 4.988235294117647,
           "w": 12.709162017088925,
-          "h": 14.870588235294118,
+          "h": 14.964705882352941,
           "kitStretch": [
             1.0590968347574103,
-            0.9913725490196078
+            0.9976470588235294
           ],
           "width": 406,
-          "height": 476,
+          "height": 478,
           "stats": {
             "colourMean": [
-              0.5285,
-              0.5106,
-              0.4505
+              0.5517,
+              0.5339,
+              0.4722
             ],
             "glowMean": [
-              0.0057,
-              0.0067,
-              0.0079
+              0.0068,
+              0.0071,
+              0.0074
             ],
-            "glowPeak": 0.06233,
-            "roughnessMean": 0.6936,
+            "glowPeak": 0.17101,
+            "roughnessMean": 0.7245,
             "metalMean": 0,
-            "glassShare": 0.2723
+            "glassShare": 0.2282
           },
           "files": {
             "colour": {
               "file": "stucco-low-colour.png",
-              "sha256": "d807cd0fba9f67d0f2a3cdab82635c61bfd45e29bc9ac7fdb8bd1eb151dfe4f6"
+              "sha256": "50c788d8ef7f1a1f4b7f58cd867608a8671a59e5d6e92df2f01d604be52f832a"
             },
             "normal": {
               "file": "stucco-low-normal.png",
-              "sha256": "caff0abc6d66ed2ece18d56a87cd2355b6e2f45db511adad82a8270632bbe16d"
+              "sha256": "651137c8e507b64958557bcc48245d003b59ee616d02f64692a51d3de80a5fdb"
             },
             "glow": {
               "file": "stucco-low-glow.png",
-              "sha256": "842111f109cab9fc32f59b8524012f86ef953a1ced666acdf612bb2716f96204",
-              "peak": 0.06233
+              "sha256": "1f081e7d3dac1b4a26e9de350c712dbd0cab0d04b189529d25f69363a1348a8a",
+              "peak": 0.17101
             },
             "mr": {
               "file": "stucco-low-mr.png",
-              "sha256": "e9f73e1d0092b0f7fdce5477489924da62a4e9c6160d5ac6f404b5846761bbf2"
+              "sha256": "c0bc4bccbc19c475d1271971e6800de67ef7eb1d6326e5c314310b98dea9ef93"
             }
           }
         }
@@ -2453,21 +2555,21 @@
       "keys": [
         "stucco-low-dark"
       ],
-      "buildings": 3370,
-      "wallM2": 3161770,
+      "buildings": 12139,
+      "wallM2": 8845762,
       "rep": {
-        "id": "201006.0005157",
-        "seed": 0.41557860281318426,
+        "id": "201006.0002955",
+        "seed": 0.276950464816764,
         "family": 3,
         "storeyM": 5.050980392156863,
         "glazing": 0.25098039215686274,
-        "date": 0.6745098039215687,
-        "sash": 5,
-        "height": 15.469999966621401,
+        "date": 0.7333333333333333,
+        "sash": 57,
+        "height": 15.333750190734861,
         "finish": [
-          0.4627450980392157,
-          0.4117647058823529,
-          0.4745098039215686
+          0.3764705882352941,
+          0.42745098039215684,
+          0.47843137254901963
         ]
       },
       "layer": "stucco",
@@ -2477,8 +2579,8 @@
         0.5529411764705883
       ],
       "tile": {
-        "columns": 4,
-        "floors": 3,
+        "columns": 2,
+        "floors": 4,
         "shopFloors": 0,
         "colW": 3.1772905042722313,
         "floorH": 5.050980392156863,
@@ -2486,11 +2588,11 @@
         "upper": {
           "x0": 0,
           "y0": 5.050980392156863,
-          "w": 12.709162017088925,
-          "h": 15.152941176470588,
+          "w": 6.3545810085444625,
+          "h": 20.20392156862745,
           "kitStretch": [
             1.0590968347574103,
-            1.0101960784313724
+            0.9620915032679739
           ]
         },
         "ground": null
@@ -2499,47 +2601,47 @@
         "upper": {
           "x0": 0,
           "y0": 5.050980392156863,
-          "w": 12.709162017088925,
-          "h": 15.152941176470588,
+          "w": 6.3545810085444625,
+          "h": 20.20392156862745,
           "kitStretch": [
             1.0590968347574103,
-            1.0101960784313724
+            0.9620915032679739
           ],
-          "width": 406,
-          "height": 484,
+          "width": 204,
+          "height": 646,
           "stats": {
             "colourMean": [
-              0.4856,
-              0.4689,
-              0.4133
+              0.4854,
+              0.4686,
+              0.4123
             ],
             "glowMean": [
-              0.0055,
-              0.0066,
-              0.0079
+              0.0079,
+              0.0083,
+              0.0085
             ],
-            "glowPeak": 0.03204,
-            "roughnessMean": 0.6901,
+            "glowPeak": 0.21589,
+            "roughnessMean": 0.6954,
             "metalMean": 0,
-            "glassShare": 0.2774
+            "glassShare": 0.2616
           },
           "files": {
             "colour": {
               "file": "stucco-low-dark-colour.png",
-              "sha256": "17690dd3a0bb76325cee6455852cff98775787cf1c882f09dd0666953b9af945"
+              "sha256": "889f15ae678765920695e60fcee6d6f934ec74e8301ce360c92a756bce8192a9"
             },
             "normal": {
               "file": "stucco-low-dark-normal.png",
-              "sha256": "5a261fa04f46a24e002722c91f5e63519667bf1dfe47121a47efd2879f1cbef5"
+              "sha256": "fbd049ea70483c3f1a3a65b60d6c624fd6c2fa063662756dc617cd81fd90b6d2"
             },
             "glow": {
               "file": "stucco-low-dark-glow.png",
-              "sha256": "a2211c0d8025c66ff7d774b78a96f14fd8ee7f9c010f908000db25e6f4507032",
-              "peak": 0.03204
+              "sha256": "b77d2ced3ae16961d1106ecb97ccfed44233dfea6d6c292116a8fa879bde7e08",
+              "peak": 0.21589
             },
             "mr": {
               "file": "stucco-low-dark-mr.png",
-              "sha256": "677c362f5e87e1d25b86a8b8c2f3f97aa4303c43bd0604f9857d46fdfde25324"
+              "sha256": "21d720400175a88d9ffb7e80ce31f14250b27ef12592b22b4b692f05e9d2b042"
             }
           }
         }
@@ -2550,21 +2652,21 @@
       "keys": [
         "stucco-low-dark-old"
       ],
-      "buildings": 2144,
-      "wallM2": 1987729,
+      "buildings": 5760,
+      "wallM2": 4590656,
       "rep": {
-        "id": "201006.0002980",
-        "seed": 0.24980131979100406,
+        "id": "201006.0000702",
+        "seed": 0.33849692554213107,
         "family": 3,
-        "storeyM": 4.925490196078432,
+        "storeyM": 5.050980392156863,
         "glazing": 0.25098039215686274,
-        "date": 0.35294117647058826,
-        "sash": 56,
-        "height": 15.235625004768373,
+        "date": 0.3176470588235294,
+        "sash": 57,
+        "height": 17.075625057220464,
         "finish": [
-          0.35294117647058826,
-          0.41568627450980394,
-          0.3803921568627451
+          0.6235294117647059,
+          0.4980392156862745,
+          0.36470588235294116
         ]
       },
       "layer": "stucco",
@@ -2574,20 +2676,20 @@
         0.5529411764705883
       ],
       "tile": {
-        "columns": 4,
-        "floors": 3,
+        "columns": 2,
+        "floors": 4,
         "shopFloors": 0,
         "colW": 3.1772905042722313,
-        "floorH": 4.925490196078432,
+        "floorH": 5.050980392156863,
         "shopH": 0,
         "upper": {
           "x0": 0,
-          "y0": 4.925490196078432,
-          "w": 12.709162017088925,
-          "h": 14.776470588235295,
+          "y0": 5.050980392156863,
+          "w": 6.3545810085444625,
+          "h": 20.20392156862745,
           "kitStretch": [
             1.0590968347574103,
-            0.9850980392156864
+            0.9620915032679739
           ]
         },
         "ground": null
@@ -2595,48 +2697,48 @@
       "pieces": {
         "upper": {
           "x0": 0,
-          "y0": 4.925490196078432,
-          "w": 12.709162017088925,
-          "h": 14.776470588235295,
+          "y0": 5.050980392156863,
+          "w": 6.3545810085444625,
+          "h": 20.20392156862745,
           "kitStretch": [
             1.0590968347574103,
-            0.9850980392156864
+            0.9620915032679739
           ],
-          "width": 406,
-          "height": 472,
+          "width": 204,
+          "height": 646,
           "stats": {
             "colourMean": [
-              0.4914,
-              0.4751,
-              0.4191
+              0.4941,
+              0.478,
+              0.4223
             ],
             "glowMean": [
-              0.0054,
-              0.0063,
-              0.0074
+              0.0049,
+              0.0059,
+              0.007
             ],
-            "glowPeak": 0.0859,
-            "roughnessMean": 0.7117,
+            "glowPeak": 0.03225,
+            "roughnessMean": 0.72,
             "metalMean": 0,
-            "glassShare": 0.2498
+            "glassShare": 0.2389
           },
           "files": {
             "colour": {
               "file": "stucco-low-dark-old-colour.png",
-              "sha256": "cd5b2b1232fab3f35ab1a9778b59b9daa8c82997b84c83c686011d1528da659a"
+              "sha256": "92fc21e20ded1a28c999d70ae8d976b3a48f8b406632591396e11e4dd3aa11c1"
             },
             "normal": {
               "file": "stucco-low-dark-old-normal.png",
-              "sha256": "71b004d8eb1660e1c56c3b7a6833fe75bc443f47c8fcb5bb2b4bba74c75799bc"
+              "sha256": "34a9e27637c46e7e33ab18cd20ae8971b0a6a790569f18bc7a9c430d72f52009"
             },
             "glow": {
               "file": "stucco-low-dark-old-glow.png",
-              "sha256": "d1e01f8e837db421497f9f84bfe81b0c43387f8275f79be01f770c41861d8317",
-              "peak": 0.0859
+              "sha256": "777f685e0e4c27524e487650d9abc6cda59d1bfb46b21b18d726d4b268fea0ea",
+              "peak": 0.03225
             },
             "mr": {
               "file": "stucco-low-dark-old-mr.png",
-              "sha256": "96101ab49e6cdc60267d5a8256dc9e9fe8f9fe81de26ce938add2ceba409661d"
+              "sha256": "ed6a3e344711e1713254092704ee5068c4a87a88bf3ad3daee7018920076199d"
             }
           }
         }
@@ -2647,21 +2749,21 @@
       "keys": [
         "stucco-low-old"
       ],
-      "buildings": 553,
-      "wallM2": 541875,
+      "buildings": 1450,
+      "wallM2": 1189106,
       "rep": {
-        "id": "201006.0015808",
-        "seed": 0.5111767444759607,
+        "id": "201006.0006878",
+        "seed": 0.4603623717557639,
         "family": 3,
-        "storeyM": 4.925490196078432,
+        "storeyM": 5.019607843137255,
         "glazing": 0.25098039215686274,
-        "date": 0.35294117647058826,
-        "sash": 56,
-        "height": 15.203750066757209,
+        "date": 0.34901960784313724,
+        "sash": 88,
+        "height": 15.383125104904181,
         "finish": [
-          0.5254901960784314,
-          0.47843137254901963,
-          0.3843137254901961
+          0.5568627450980392,
+          0.3411764705882353,
+          0.29411764705882354
         ]
       },
       "layer": "stucco",
@@ -2675,16 +2777,16 @@
         "floors": 3,
         "shopFloors": 0,
         "colW": 3.1772905042722313,
-        "floorH": 4.925490196078432,
+        "floorH": 5.019607843137255,
         "shopH": 0,
         "upper": {
           "x0": 0,
-          "y0": 4.925490196078432,
+          "y0": 5.019607843137255,
           "w": 12.709162017088925,
-          "h": 14.776470588235295,
+          "h": 15.058823529411764,
           "kitStretch": [
             1.0590968347574103,
-            0.9850980392156864
+            1.003921568627451
           ]
         },
         "ground": null
@@ -2692,48 +2794,48 @@
       "pieces": {
         "upper": {
           "x0": 0,
-          "y0": 4.925490196078432,
+          "y0": 5.019607843137255,
           "w": 12.709162017088925,
-          "h": 14.776470588235295,
+          "h": 15.058823529411764,
           "kitStretch": [
             1.0590968347574103,
-            0.9850980392156864
+            1.003921568627451
           ],
           "width": 406,
-          "height": 472,
+          "height": 482,
           "stats": {
             "colourMean": [
-              0.5259,
-              0.5075,
-              0.4472
+              0.5423,
+              0.5249,
+              0.4643
             ],
             "glowMean": [
-              0.0061,
-              0.0069,
-              0.0079
+              0.0051,
+              0.006,
+              0.0069
             ],
-            "glowPeak": 0.13795,
-            "roughnessMean": 0.7116,
+            "glowPeak": 0.13252,
+            "roughnessMean": 0.7225,
             "metalMean": 0,
-            "glassShare": 0.2498
+            "glassShare": 0.231
           },
           "files": {
             "colour": {
               "file": "stucco-low-old-colour.png",
-              "sha256": "769e3d01e5a1164cc7af087b372c1d405f1159e06417f40f2db9f1888f67ae3e"
+              "sha256": "91fce61152dfe816ce50c5cf4399cacae776348014ee877e31233434718cb3f9"
             },
             "normal": {
               "file": "stucco-low-old-normal.png",
-              "sha256": "b44c6e5dd3f607f3196a2fe5f7699dde3d70668cad60f1792043eec140f2c997"
+              "sha256": "ed510e083e0ee3057996e35435900b48a84a309b69e60ecbe0225635ce1ca479"
             },
             "glow": {
               "file": "stucco-low-old-glow.png",
-              "sha256": "ba338aab9b0f566ac347744d936d8f5e7735cd647fda4585959e816006c71acf",
-              "peak": 0.13795
+              "sha256": "12bd615f6e96c1cb1702a81550c5fdd4893627eec0e8ab29d28388e2ac9bc961",
+              "peak": 0.13252
             },
             "mr": {
               "file": "stucco-low-old-mr.png",
-              "sha256": "8da728fdd1bb8cd115baf7dcb1fac76cddbd85907f7bb367e54ca9cc69f92dd2"
+              "sha256": "072458e5c5156922055e934e170778be26789f459e6432b30db2c4780a5e5b6e"
             }
           }
         }

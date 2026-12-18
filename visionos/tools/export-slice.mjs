@@ -34,6 +34,7 @@ import { createParked } from '../../waterfront/parked.mjs';
 import { placeShowCars } from '../../waterfront/sports-cars.mjs';
 import { sportsVehicles, streetVariant } from '../../waterfront/street-vehicles.mjs';
 import { spawnCab } from '../../waterfront/journey.mjs';
+import { makeMarinaFare } from '../../waterfront/marina-fare.mjs';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
 import { steinerParkedCars } from '../../waterfront/alamo-square/steiner-parked.mjs';
 import { lombardQueueCars } from '../../waterfront/lombard/queue.mjs';
@@ -100,6 +101,35 @@ function corridorDistance(points, reach) {
     }
     return best <= reach ? best : Infinity;
   };
+}
+
+/**
+ * The ride the game offers after the opening race, as main.js reserveParkRide routes it from the
+ * course's line in its lane (sticky/index.js books it at the race's start and starts it at a winning
+ * finish): waterfront/marina-fare.mjs makeMarinaFare over the game's whole city. Only its way is the
+ * slice's: the core books the ride itself, its stops where its own kerbs leave room. `to`: the end of
+ * the drop's street on the way (the drop is somewhere on it), and `runOut` metres more.
+ */
+function parkRideOf(def, { loaded, route, finish }) {
+  const origin = route.at(finish, route.lane(finish));
+  const trip = makeMarinaFare({ roads: loaded.roads, world: loaded.world, parked: null, kerb: null, car: origin, viewer: origin, sequence: 1, canLoad: () => true });
+  if (!trip) throw Error('the game offers no park ride from the opening course\'s line');
+  const way = trip.route, dropStreet = way.street(trip.fare.drop.s);
+  const after = way.streets.find((street) => street.s > dropStreet.s);
+  const to = Math.min(way.length, (after?.s ?? way.length) + def.parkRide.runOut);
+  return { origin, trip, way, to };
+}
+/** The park ride as the core makes it on the slice's own streets and world, against the game's whole city. */
+function checkParkRide(slice, park) {
+  const mine = makeMarinaFare({ roads: slice.roads, world: restoreWorld(slice), parked: null, kerb: null, car: park.origin, viewer: park.origin, sequence: 1, canLoad: () => true });
+  if (!mine) throw Error('the park ride: the slice\'s streets give no ride from the line');
+  const a = mine.route.path, b = park.way.path;
+  if (a.xs.length !== b.xs.length || a.xs.some((x, i) => x !== b.xs[i] || a.zs[i] !== b.zs[i]))
+    throw Error('the park ride: the slice\'s streets give another way than the whole city\'s');
+  for (const key of ['s', 'x', 'z', 'heading']) {
+    if (mine.fare.pickup[key] !== park.trip.fare.pickup[key] || mine.fare.drop[key] !== park.trip.fare.drop[key]) throw Error(`the park ride: the slice's stops differ (${key})`);
+  }
+  if (mine.fare.quoteCents !== park.trip.fare.quoteCents || mine.fare.allowance !== park.trip.fare.allowance) throw Error('the park ride: the slice\'s quote differs');
 }
 
 /** Least distance from a polyline (sampled every 2 m) to the spine. */
@@ -752,7 +782,11 @@ export async function exportSlice(id = 'embarcadero') {
   if (rebuilt.path.xs.length !== route.path.xs.length || rebuilt.path.xs.some((x, i) => x !== route.path.xs[i] || rebuilt.path.zs[i] !== route.path.zs[i]))
     throw Error('the exported itinerary does not rebuild the game route');
 
-  const points = spine(route, def.from, def.to);
+  // The opening race (its line is where the park ride starts).
+  const race = openingRace(def, { roads, route, world, junctions: (await loaded.streetJson('street-markings.json'))?.junctions ?? [] });
+  const park = def.parkRide ? parkRideOf(def, { loaded, route, finish: race.finish }) : null;
+  // The drive's ways: the course, and the park ride on past its line, everything below within reach of either.
+  const points = [...spine(route, def.from, def.to), ...(park ? spine(park.way, 0, park.to) : [])];
   const reach = def.buffer;
   const distance = corridorDistance(points, reach + 40);
 
@@ -839,7 +873,6 @@ export async function exportSlice(id = 'embarcadero') {
 
   const shore = shoreRecord(world, points, def.buffer);
 
-  const race = openingRace(def, { roads, route, world, junctions: markings?.junctions ?? [] });
   const finish = race.finish;
   const grid = race.grid.slots[OPENING_SLOT];
   const ground = (x, z) => meshGroundHeight(world, x, z);
@@ -879,6 +912,8 @@ export async function exportSlice(id = 'embarcadero') {
       grid: { x: grid.x, z: grid.z, heading: grid.heading, s: grid.s },
       corridor: corridorBox.map((v) => Math.round(v)),
       sights,
+      // (the park ride's way, as the game routes it: its streets in order, how far the slice carries the city along it, and its length)
+      ...(park ? { parkRide: { ...def.parkRide, streets: park.way.streets.map((street) => street.id), to: park.to, length: park.way.length } } : {}),
     },
     constants: {
       dt: DT, simVersion: SIM_VERSION,
@@ -915,6 +950,7 @@ export async function exportSlice(id = 'embarcadero') {
   // (the water's edge, checked where the drive can take the cab: out to where it turns it back,
   // its nose, and the farthest the game looks for a dry place to put it back, respawnNearWater's 26 m and dryCabPose's 4 m)
   slice.walls.shore.checked = checkWater(world, restoreWorld(slice), points, Math.ceil(def.buffer * 0.7 + 3 + 26 + 5));
+  if (park) checkParkRide(slice, park);
   // (the version is the content's own hash, so the app and the tests can tell two exports apart)
   slice.sliceVersion = sha256(json({ ...slice, source: { ...slice.source, commit: null } })).slice(0, 16);
   return slice;

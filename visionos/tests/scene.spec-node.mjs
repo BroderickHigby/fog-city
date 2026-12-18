@@ -85,8 +85,9 @@ test('the city is cut into squares the app can leave out by distance: blocks and
     assert.ok(!seen.has(node.name), node.name); seen.add(node.name);
     const [layer, i, j] = [m[1], Number(m[2]), Number(m[3])];
     assert.ok(layer === 'chunk' || CITY_LAYERS.includes(layer));
-    // blocks hold whole tiles (a building may lean a little over its tile's edge); layers are cut by triangle
-    const slack = layer === 'chunk' ? 60 : 1e-6;
+    // blocks hold whole tiles (a building may reach over its tile's edge: a row of houses along the
+    // park ride, out past Arguello, is one footprint up to 90 m over it); layers are cut by triangle
+    const slack = layer === 'chunk' ? 100 : 1e-6;
     for (const p of node.parts) {
       const { positions: P, indices: I } = city.part(p);
       triangles[layer] = (triangles[layer] ?? 0) + I.length / 3;

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { bake, corridorKey, corridorOf, inputTrees, SCENERY_DIR, SCENERY_FORMAT, SCENERY_FORMAT_VERSION } from '../tools/capture-scenery.mjs';
 import { readFCMesh } from '../tools/fcmesh.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
-import { createDriveCore } from '../core/drive-core.mjs';
+import { createDriveCore, alongWays } from '../core/drive-core.mjs';
 
 const dir = SCENERY_DIR('embarcadero');
 const manifest = JSON.parse(readFileSync(new URL('scenery.json', dir), 'utf8'));
@@ -388,7 +388,7 @@ test('the captured pack holds the street scenery along the route and nothing tha
   for (const want of [/palm-fronds/, /palm-trunk/, /sf-tree-leaves/, /signal_kit/]) assert.ok([...byMaterial.keys()].some((k) => want.test(k)), `has ${want}`);
   // nobody walking or riding, no cars but those parked at the kerbs (the game's street-life kit: plain paint)
   for (const k of byMaterial.keys()) assert.ok(!/humanoid|vat_|body_glass|body_paint|tyre|wheel_/.test(k), `nothing that moves: ${k}`);
-  for (const k of Object.keys(manifest.kinds)) assert.ok(!/^waterfront:bicycles|cyclist|humanoid|vat-lod|pedestrian(?! heads)/.test(k), `nothing that moves: ${k}`);
+  for (const k of Object.keys(manifest.kinds)) assert.ok(!/^waterfront:bicycles|^park life|cyclist|humanoid|vat-lod|pedestrian(?! heads)/.test(k), `nothing that moves: ${k}`);
   // everything near the drive's road, and the street trees within their own reach of it (the
   // game's far trees: capture-scenery.mjs FAR_TREES_M)
   const core = createDriveCore(sliceText);
@@ -400,10 +400,12 @@ test('the captured pack holds the street scenery along the route and nothing tha
     const { i, j } = square(n.name);
     const x = (i + 0.5) * manifest.capture.chunkM, z = (j + 0.5) * manifest.capture.chunkM;
     if (near(x, z)) continue;
-    treeChunks.push(n.name);
+    // (a far chunk can hold props of its own too: trees whose foot stands there, the game's own drawn whole)
+    if (n.parent === -1) treeChunks.push(n.name);
     assert.ok(treesNear(x, z), `${n.name} is by the route`);
     // (a bark of one plain colour draws from the shared palette, whose name lists every look it holds)
-    for (const q of n.parts) assert.match(h.materials[q.material].name, /(^|: |, )sf-tree-(bark|leaves)(,|$)/, `${n.name}: only trees stand that far off the route`);
+    // (Golden Gate Park's trees, named by the capture: their own materials have no names)
+    for (const q of n.parts) assert.match(h.materials[q.material].name, /(^|: |, )(sf|park)-tree-(bark|leaves)(,|$)/, `${n.name}: only trees stand that far off the route`);
   }
   assert.ok(treeChunks.length > 0, 'the far trees are in chunks of their own past the rest');
   assert.deepEqual(treeChunks.sort(), [...manifest.farTreeChunks].sort(), 'the manifest names those chunks (the app leaves them out with -farTrees NO)');
@@ -411,8 +413,9 @@ test('the captured pack holds the street scenery along the route and nothing tha
   // SceneryCulling does) stays a headset-sized load; the frame time itself needs the headset
   const c = manifest.capture.chunkM;
   let worst = 0, parts = 0, where = 0, racing = 0;
-  for (let s = 0; s <= slice.drive.to; s += 25) {
-    const p = core.route.at(s, 0);
+  // (along the course and the park ride's way, every 25 m: `where` names the way and the metre)
+  for (const p of alongWays(core.ways, 25)) {
+    const s = `${p.way} ${Math.round(p.s)}`;
     let t = 0, k = 0, away = 0;
     for (const n of h.nodes) {
       // (a chunk's props and kerb cars are drawn with their chunk; the race hides the kerb cars on its own street)
@@ -426,16 +429,20 @@ test('the captured pack holds the street scenery along the route and nothing tha
     racing = Math.max(racing, t - away);
     parts = Math.max(parts, k);
   }
-  console.log(`scenery drawn at once: most ${worst} triangles (at route metre ${where}; ${racing} in the race, its street clear of kerb cars), most ${parts} parts`);
+  console.log(`scenery drawn at once: most ${worst} triangles (at ${where} m; ${racing} in the race, its street clear of kerb cars), most ${parts} parts`);
   // (the most is by the Marina's grocery, whose car park the game fills with whole car models:
   // 1.46 M on Dec 15 2026, and 1.57 M with the neighbourhood's kerb cars and facade pieces. As far
   // as Pier 39 it is under 0.9 M. Parts: 582 at most, since small parts share near tints; a part a
   // tree's tint had made it 941. The street trees out to 450 m off the route, as the game draws its
   // far trees (Dec 17), made it 1.94 M and 947 parts: 1.81 M and 803 parts without the chunks of
   // far trees alone, which -farTrees NO leaves out. Every one of these counts the whole circle
-  // round the cab, of which the headset draws the part in view.)
-  assert.ok(worst < 2.0e6, `at most 2.0 M scenery triangles drawn at once (worst ${worst}, at route metre ${where})`);
-  assert.ok(parts < 1000, `at most 1,000 scenery draw parts at once (worst ${parts})`);
+  // round the cab, of which the headset draws the part in view. With the park ride (Dec 18) the
+  // course by the Marina is 2.05 M and 1,074 parts (the ride's scenery on Marina Blvd past the line
+  // is in reach there), and the most is in Golden Gate Park: 2.12 M at park metre 8,000, where the
+  // park's own trees had made it 3.68 M and 2,241 parts before PARK_TREE_NEAR_M and their few tints
+  // a chunk; the most parts, 1,217, are among the Marina's street trees at park metre 775.)
+  assert.ok(worst < 2.2e6, `at most 2.2 M scenery triangles drawn at once (worst ${worst}, at ${where} m)`);
+  assert.ok(parts < 1300, `at most 1,300 scenery draw parts at once (worst ${parts})`);
 });
 
 test('the captured pack draws the game\'s own trees, signals, signs, lamp posts and light furniture, and says which triangles are whose', { skip: !existsSync(packFile) && 'scenery.fcm not captured here' }, () => {
@@ -505,7 +512,8 @@ test('the captured pack draws the game\'s own trees, signals, signs, lamp posts 
       // the game's own thing, not a part of one
       const has = (re) => [...names].some((name) => re.test(name));
       const kind = q.id.split(':')[0];
-      if (kind === 'sig') assert.ok(has(/signal_kit/) && has(/signal-head/) && count > 3000, `${q.id}: a signal's pole and heads (${count} triangles)`);
+      // (a pole's heads are its signal-head material, or at the park's junction by Crossover Dr only their lenses)
+      if (kind === 'sig') assert.ok(has(/signal_kit/) && (has(/signal-head/) || has(/fc:signal-lens/)) && count > 3000, `${q.id}: a signal's pole and heads (${count} triangles)`);
       else if (kind === 'tree') assert.ok((has(/sf-tree-leaves/) || (has(/palm-fronds/) && has(/palm-trunk/))) && count > 100, `${q.id}: a tree's leaves (${count} triangles)`);
       else if (kind === 'stop') assert.ok(has(/stop-sign/), `${q.id}: a stop sign's face`);
       else assert.ok(has(/sign-|street-blade|one-way/), `${q.id}: a sign's face or its post`);

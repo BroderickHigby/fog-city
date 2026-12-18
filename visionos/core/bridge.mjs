@@ -291,9 +291,15 @@ export function createBridge(sliceText, options = {}) {
       return JSON.stringify(core.shiftInfo());
     },
     /**
+     * The shift on now as JSON text (as startShift returns it), or "null": after a 'park' event, the
+     * fare session the park ride is booked on (drive-core.mjs startParkRide), the race over.
+     */
+    shiftInfo: () => JSON.stringify(core.shiftInfo()),
+    /**
      * The shift's dashboard lines as the game words them, as JSON text ({ arrow, direction, street,
      * note, meter: { label, price, time, loss, urgent } or null, shift: { total, label, rides, debt },
-     * button, prompt }; fare-session.mjs text), or "null" outside a shift.
+     * button, prompt, park: the park ride's arrow { words, bearing, metres, hidden } or null };
+     * fare-session.mjs text), or "null" outside a shift.
      */
     fareText: () => JSON.stringify(core.fareText()),
     /**

@@ -38,14 +38,14 @@
    ],
    "picture": {
     "lo": [
-     -5000.25,
+     -5500.5,
      -1288.5
     ],
     "hi": [
      -4785,
      -825
     ],
-    "width": 287,
+    "width": 954,
     "height": 618,
     "texel": [
      0.75,
@@ -59,14 +59,14 @@
    "key": "coastal-ground:v5",
    "colour": {
     "file": "coastal-west-colour.jpg",
-    "sha256": "31da6a881f45782d784ace7761aeab0bb2c77d23efedc3122892659280f24333"
+    "sha256": "f4e7cebeae788b9c75975f2732960de85f1b670de7975a4f94ced025cd464412"
    },
    "alpha": {
     "file": "coastal-west-alpha.png",
-    "sha256": "0b6f63859be20613eea38b329a139ac9478dbb03687739908c8d3c495b4e9989"
+    "sha256": "25edf19cb451040c8bf6f381eb7b8ca9cc6617cca0bb9c523ed7972f26369907"
    },
-   "coveredShare": 0.092,
-   "triangles": 2068
+   "coveredShare": 0.311,
+   "triangles": 6768
   },
   {
    "id": "marina",
@@ -194,7 +194,7 @@
  ],
  "geometry": {
   "file": "coastal-ground.geo",
-  "sha256": "e429dbb2d29add1d5862a79270f4a59b9a2c76c7d79ad4711fe081019c27395c"
+  "sha256": "255b01058566d229d3630d99376e425486aeecb8d4dc68ac3f77bfcd6e059d47"
  },
  "errors": [],
  "inputs": {
@@ -219,8 +219,8 @@
   "waterfront/landscape/fort-mason/upper-surfaces.json": "9adbfc6b169832cb7a2744979cfeae284befc616660c4d5e337ef79cfa762d6a",
   "waterfront/landscape/fort-mason/surfaces.json": "745f4a78a6c93a63e7618f6db36d93547f5877d001f2b12f303e4d978dc29060",
   "waterfront/landscape/washington-campus.json": "a2729818af4625c4bf06f930e18e5c9895710c559e27ca337e4c86fc9fb8aca5",
-  "visionos/tools/capture-coastal-ground.mjs": "e745f127ec9f915b28fa6fd6b9ed64e97001deb012f49a35f9fa586a2a19511a",
-  "tiles": "ca915ee0382fb80914c6a519d18ffc74515a2712e157ca9144aeb12954c89aa4",
+  "visionos/tools/capture-coastal-ground.mjs": "011febe3f54b55979edb84fad79c173d3a777d3147498c2ee483b4426819ddcd",
+  "tiles": "34af5034546d35daae552833a411c85460e2500f3354ff90f404217ba6831daf",
   "weather": "clear"
  }
 }

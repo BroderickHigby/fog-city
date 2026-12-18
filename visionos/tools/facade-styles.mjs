@@ -136,7 +136,7 @@ export function facadeTile(rep, kitSizeM) {
   const cost = (s) => Math.max(0, Math.abs(Math.log(s)) - 0.03) * 10;
   let best = null;
   for (let N = group; N <= 12; N += group) {
-    for (const M of [2, 3]) {
+    for (const M of [2, 3, 4]) {
       const w = N * grid.colW, h = M * grid.floorH;
       if (w > 24.5 || h > 24.5 || N * M < 8) continue;
       const sx = fit(w), sy = fit(h);

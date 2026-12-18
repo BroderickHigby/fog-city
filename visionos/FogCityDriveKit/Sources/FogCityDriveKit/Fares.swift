@@ -103,6 +103,16 @@ public struct FareText: Decodable, Equatable {
     public var button: String?
     /// "Wait for your rider", while the cab stands for them.
     public var prompt: String?
+    /// The park ride's arrow (sticky/index.js hud): "Marina Blvd pickup · 120 m" or "Golden Gate
+    /// Park · 3.4 km", the stop's bearing by the ride's streets (rad, + to the right of the cab's
+    /// heading) and its distance; the arrow itself hidden within 8 m. nil on any other fare.
+    public struct ParkArrow: Decodable, Equatable {
+        public var words: String
+        public var bearing: Double
+        public var metres: Double
+        public var hidden: Bool
+    }
+    public var park: ParkArrow?
 
     /// The button does something: it asks for a ride or gives the one in hand up ("Passenger
     /// exiting" only says why it does nothing).
@@ -251,6 +261,8 @@ public struct FareHUD: Equatable {
     public var button: String?
     public var buttonActs = false
     public var prompt: String?
+    /// The park ride's arrow, its words and bearing (FareText.park); nil on any other fare.
+    public var park: FareText.ParkArrow?
     /// The button gives the ride in hand up (the others ask for one).
     public var cancels: Bool { button == FareText.cancel }
 
@@ -258,6 +270,7 @@ public struct FareHUD: Equatable {
         arrow = text.arrow; direction = text.direction; street = text.street
         note = text.note == FareText.ridingAlong ? nil : text.note
         meter = text.meter; shift = text.shift; button = text.button; buttonActs = text.buttonActs; prompt = text.prompt
+        park = text.park
     }
 
     /// How a shift ended, for the end card: the wallet's words and this shift's own rides and money.

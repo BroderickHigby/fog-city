@@ -19,6 +19,8 @@
   "waterfront/assets/radio/guide/a/alcatraz-occupation.mp3": "1ce32e57cfaafb89656bf6dc9d306796ddbaddc38c994c6d1fe21648ab45053c",
   "waterfront/assets/radio/guide/a/fort-mason.mp3": "03f4fc9edb597e808c02dd78bb9081bf62599d31847502cfe5a718fa06ab0a29",
   "waterfront/assets/radio/guide/a/marina-green.mp3": "bf4609d0c38f43ccd3ce04cc79f7b71154edb50c37a5d0d232e4ed8bbf998a1a",
+  "waterfront/assets/radio/guide/a/marina-landfill.mp3": "31bb54a021897f816930b9b87186d47ecef1e8058a63edbc49b5182b42d3c149",
+  "waterfront/assets/radio/guide/a/conservatory.mp3": "3cbfb9a83adae566e58744ef8bc68b85298c5c0b878b4104771bad3d7e666296",
   "waterfront/assets/radio/guide/a/ident-1.mp3": "5a8c2a379dbc439ff8284af0d977db47e43d2cbc6da94ce85698063f468b8bdc",
   "waterfront/assets/radio/guide/a/ident-2.mp3": "dc41d5aa96d5ad0daa46ef43ff9ee10e84b1fd31ec1f5c0f55d052f1079a3abf",
   "waterfront/assets/radio/guide/a/ident-3.mp3": "e7a8985ce83450edc080ebe0454a3ce551d78527478a021048c187de15aaeb06",
@@ -49,6 +51,8 @@
   "waterfront/assets/radio/guide/b/alcatraz-occupation.mp3": "8d5a80ba9193b56b893494b1b6455420acb2403ebacdc6869a2284c135d9a8f4",
   "waterfront/assets/radio/guide/b/fort-mason.mp3": "c6453535460c3a7e5837c5a6d3d9c3d4643608acdd238818bbf59200aac7f603",
   "waterfront/assets/radio/guide/b/marina-green.mp3": "c600a06849b56355953df2eae5a2b9090d2536085a05469bd815132fb29149ce",
+  "waterfront/assets/radio/guide/b/marina-landfill.mp3": "15c2ed8cc3d63c3afcc3c043d96f550071d0e9ecfdd8c0437e05cd397221fc15",
+  "waterfront/assets/radio/guide/b/conservatory.mp3": "cc3d1f2788949ee6c99cfdf175e5f7cbaeda119c645200d3b9395b74cef9d9a5",
   "waterfront/assets/radio/guide/b/ident-1.mp3": "47cc1e1c318e2b3e3ecc5a399277e250d21e93300b8ea8a873792baf5fba4df4",
   "waterfront/assets/radio/guide/b/ident-2.mp3": "50f8b9b0ba1b5ed53c02c6a753a38477ceae4c84d00572d816841e8cf70165da",
   "waterfront/assets/radio/guide/b/ident-3.mp3": "92dc9d9e2431bdf8a5b9292a18328e2813e6eb9c3be0536c16c6a73f14bba997",
@@ -64,7 +68,7 @@
   "waterfront/assets/radio/guide/b/quiet-1.mp3": "08825aeae1a147891661d67de67303479ee3c48d2ad44d7f923d7486221a00db",
   "waterfront/assets/radio/guide/b/quiet-2.mp3": "ee0a5d46f0861f56e1adda463e381bd3ba64acd31bb916dec8aade018b1825de",
   "waterfront/assets/radio/guide/b/quiet-3.mp3": "d7988c32503951f30ffb408f250107057668748c31b8520b68b276c923c56787",
-  "render": "1be354eb81fb839b5464bf68ba04a45c7a491e240378bc9bd2aeb5629eafd833",
+  "render": "0f0a5362602c666d82fd1f09c23771f0cbb2f7ad9543ab0127169162cea052c7",
   "visionos/tools/capture-bay-fm-host.mjs": "cbb36dc376033fc903fcc914f46b54e9edb95f9a1ded1be0d281a0a41fea34a7"
  },
  "source": "waterfront/radio-tone.mjs createRadioTone, as radio-host.mjs puts the host's recordings through it",
@@ -346,6 +350,42 @@
     "above": {
      "recording": 0.000059,
      "heard": 0.00000486
+    }
+   },
+   "marina-landfill": {
+    "file": "a/marina-landfill.m4a",
+    "sha256": "1bbf0551d40222f2d9ebcce5108803f4bf2dddf23d0af16dfba08e699cb9b93d",
+    "bytes": 162856,
+    "rate": 48000,
+    "channels": 1,
+    "seconds": 12.16,
+    "frames": 583680,
+    "peak": 0.5411,
+    "below": {
+     "recording": 0.0064,
+     "heard": 0.00199
+    },
+    "above": {
+     "recording": 0.0000287,
+     "heard": 0.00000249
+    }
+   },
+   "conservatory": {
+    "file": "a/conservatory.m4a",
+    "sha256": "1a125973c44ef2d8fa2636a3bc8a79eaf0d9ff216512f4b5bdfb4d1a0d293da5",
+    "bytes": 140676,
+    "rate": 48000,
+    "channels": 1,
+    "seconds": 10.72,
+    "frames": 514560,
+    "peak": 0.5883,
+    "below": {
+     "recording": 0.00534,
+     "heard": 0.00195
+    },
+    "above": {
+     "recording": 0.0000509,
+     "heard": 0.00000361
     }
    },
    "ident-1": {
@@ -888,6 +928,42 @@
     "above": {
      "recording": 0.0000665,
      "heard": 0.0000139
+    }
+   },
+   "marina-landfill": {
+    "file": "b/marina-landfill.m4a",
+    "sha256": "9dc057bdc78031d82526e304bf9508780a5b3c36b5d4bf4b9ae65cd3b29ad8e9",
+    "bytes": 151404,
+    "rate": 48000,
+    "channels": 1,
+    "seconds": 11.52,
+    "frames": 552960,
+    "peak": 0.5914,
+    "below": {
+     "recording": 0.0135,
+     "heard": 0.0014
+    },
+    "above": {
+     "recording": 0.0000268,
+     "heard": 0.00000403
+    }
+   },
+   "conservatory": {
+    "file": "b/conservatory.m4a",
+    "sha256": "f7a002f42a0f91f69862deed437adaebb126537336c6aed87f8a3fd47abc21f5",
+    "bytes": 131841,
+    "rate": 48000,
+    "channels": 1,
+    "seconds": 10.08,
+    "frames": 483840,
+    "peak": 0.5866,
+    "below": {
+     "recording": 0.0167,
+     "heard": 0.00137
+    },
+    "above": {
+     "recording": 0.0000563,
+     "heard": 0.0000117
     }
    },
    "ident-1": {

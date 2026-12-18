@@ -101,32 +101,32 @@ final class ParkedTests: XCTestCase {
         XCTAssertEqual(view.tiers, [4: 2, 5: 0])
     }
 
-    /// The street's cars as Node lists them from the same bundle and slice (237 of the game's 545
-    /// kerb cars stand on the drive's streets, then the 62 of Pier 3's landing lot;
+    /// The street's cars as Node lists them from the same bundle and slice (352 of the game's 545
+    /// kerb cars stand on the drive's streets, the course's and the park ride's, then the 62 of Pier 3's landing lot;
     /// visionos/tests/parked.spec-node.mjs).
     func testTheCoreParksTheSlicesCars() throws {
         let core = try makeCore()
         let info = try XCTUnwrap(core.parked(), "the slice has no parked cars: run node visionos/tools/export-slice.mjs")
         XCTAssertEqual(core.info.parked, info.cars.count)
-        XCTAssertEqual(info.cars.count, 299)
+        XCTAssertEqual(info.cars.count, 414)
         XCTAssertEqual(info.view, ParkedInfo.View(drawM: 175, stepM: 8, shadeM: 65, edges: [25, 90], hysteresis: [3, 6]), "the game's view (parked-view.js, fleet-tiers.mjs)")
-        XCTAssertEqual(Set(info.cars.map(\.id)).count, 299, "each car once")
+        XCTAssertEqual(Set(info.cars.map(\.id)).count, 414, "each car once")
         var families: [String: Int] = [:]
         for car in info.cars { families[car.model, default: 0] += 1 }
-        XCTAssertEqual(families, ["bay-crossover": 11, "bay-fastback": 21, "cargo-van": 38, "compact-hatch": 29, "longshore-roadster": 6, "riptide-spider": 6,
-                                  "sedan": 27, "service-van": 47, "short-pickup": 33, "surf-wagon": 52, "utility-suv": 29])
+        XCTAssertEqual(families, ["bay-crossover": 16, "bay-fastback": 26, "cargo-van": 49, "compact-hatch": 45, "longshore-roadster": 6, "riptide-spider": 8,
+                                  "sedan": 43, "service-van": 68, "short-pickup": 51, "surf-wagon": 62, "utility-suv": 40])
         XCTAssertEqual(Set(info.cars.map(\.tint)).count, 26, "the street's colours and the sports cars' own")
         XCTAssertTrue(info.cars.allSatisfy { $0.tint.hasPrefix("#") && $0.tint.count == 7 && UInt32($0.tint.dropFirst(), radix: 16) != nil })
         // the game's show cars at its two starts, one of each sports family: the Marina's at the kerb,
         // the Ferry Building's on Pier 3's landing, drawn from farther off (the lot's 330 m)
         let show = info.cars.enumerated().filter { $0.element.show == true }
-        XCTAssertEqual(show.map(\.offset), [12, 205, 265, 266])
+        XCTAssertEqual(show.map(\.offset), [14, 314, 380, 381])
         XCTAssertEqual(show.map(\.element.id), ["parked:c10969000:L:3", "parked:c8704101:R:6", "pier3-parked:1:0", "pier3-parked:1:1"])
         XCTAssertEqual(show.map(\.element.model), ["longshore-roadster", "riptide-spider", "riptide-spider", "longshore-roadster"])
         XCTAssertEqual(show.map(\.element.tint), ["#c8141e", "#ff5a1f", "#8fd400", "#1250c8"])
         XCTAssertEqual(show.map(\.element.drawM), [nil, nil, 330, 330])
         // the landing's first car, level on the deck as the game draws a car standing on one
-        let lot = info.cars[237]
+        let lot = info.cars[352]
         XCTAssertEqual(lot.id, "pier3-parked:0:0")
         XCTAssertEqual(lot.model, "surf-wagon")
         XCTAssertEqual(lot.tint, "#376d8e")
@@ -136,7 +136,7 @@ final class ParkedTests: XCTestCase {
         XCTAssertEqual(lot.heading, 2.508350806967628, accuracy: 1e-12)
         XCTAssertEqual(lot.pitch, 0)
         XCTAssertEqual(lot.roll, 0)
-        XCTAssertEqual(info.cars[237...].filter { $0.y == 3.46 && $0.drawM == 330 }.count, 62)
+        XCTAssertEqual(info.cars[352...].filter { $0.y == 3.46 && $0.drawM == 330 }.count, 62)
         let first = try XCTUnwrap(info.cars.first)
         XCTAssertEqual(first.id, "parked:c10584000:R:0")
         XCTAssertEqual(first.model, "surf-wagon")
@@ -171,7 +171,7 @@ final class ParkedTests: XCTestCase {
         var view = ParkedView(info)
         _ = view.apply(core.takeEvents())
         XCTAssertTrue(view.tiers.isEmpty)
-        let target = 58
+        let target = 124
         let van = info.cars[target]
         XCTAssertEqual(van.id, "parked:c2788000:L:1")
         XCTAssertEqual(van.model, "service-van")
@@ -207,7 +207,7 @@ final class ParkedTests: XCTestCase {
         XCTAssertNil(core.lastScriptError)
         XCTAssertEqual(views.map(\.tick), [0, 47, 88])
         XCTAssertEqual(views.map(\.shown), [27, 0, 0])
-        XCTAssertEqual(views.map(\.hidden), [[], [60], [180, 221]])
+        XCTAssertEqual(views.map(\.hidden), [[], [126], [289, 336]])
         XCTAssertEqual(moves.count, 71, "one a tick while it moves")
         XCTAssertEqual(moves.map(\.tick), Array(54...124))
         XCTAssertTrue(moves.allSatisfy { $0.event.index == target && $0.event.id == van.id }, "no other car was touched")

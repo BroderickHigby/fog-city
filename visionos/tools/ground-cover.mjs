@@ -22,6 +22,7 @@ import { BufferAttribute, BufferGeometry, Matrix4 } from 'three';
 import { loadWorld } from '../../waterfront/world.mjs';
 import { createGroundCover } from '../../waterfront/city/ground-cover.js';
 import { dropWaterTriangles } from '../../src/render/tile-streamer.ts';
+import { wayPoints } from '../core/slices.mjs';
 import { parkShapes, tintParks } from '../../src/render/parks.ts';
 
 const root = new URL('../../', import.meta.url);
@@ -77,10 +78,10 @@ async function tileGround(name) {
   return null;
 }
 
-/** The course's points (the itinerary's, as the far city measures nearness), indexed by 50 m squares. */
+/** The drive's points (the itinerary's and the park ride's streets', as the far city measures nearness), indexed by 50 m squares. */
 function courseIndex(slice) {
   const grid = new Map();
-  for (const e of slice.itinerary.edges) for (const p of e.points) {
+  for (const p of wayPoints(slice)) {
     const k = `${Math.floor(p[0] / 50)},${Math.floor(p[1] / 50)}`;
     (grid.get(k) ?? grid.set(k, []).get(k)).push(p);
   }

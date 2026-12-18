@@ -268,6 +268,19 @@ struct FareStatus: View {
 
     var body: some View {
         VStack(spacing: 6) {
+            if let park = fare.park {
+                // the park ride's arrow (sticky/index.js hud: turned by the stop's bearing along the
+                // ride's streets, hidden within 8 m, its words beside it)
+                HStack(spacing: 10) {
+                    Image(systemName: "location.north.fill")
+                        .font(.title2)
+                        .rotationEffect(.radians(park.bearing))
+                        .opacity(park.hidden ? 0 : 1)
+                    Text(park.words).font(.title3.bold()).monospacedDigit()
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(DriveLoop.speech(park.words))
+            }
             if let direction = fare.direction {
                 HStack(spacing: 10) {
                     if let arrow = fare.arrow { Text(arrow).font(.title.bold()) }
@@ -607,6 +620,9 @@ struct RaceOverlay: View {
                     .font(.system(size: 54, weight: .bold, design: .rounded))
                     .padding(.horizontal, 30).padding(.vertical, 16)
                     .glassBackgroundEffect()
+            } else if race == nil, let note = model.hud.finishNote {
+                // the opening run paid at its line, the park ride booked: the game's note, which asks nothing
+                FinishNoteView(note: note)
             } else if race == nil, let ground = model.hud.playground, ground.card != nil || ground.count != nil || ground.toast != nil || ground.run?.target != nil {
                 // the game's playground: a thing to do's card or a run's result, the 3, 2, 1, a passing line, the arrow to the target
                 PlaygroundOverlay(text: ground, turn: model.hud.playgroundTurn, colour: Color(hex: model.playgroundColours[ground.card?.kind ?? ground.run?.kind ?? ""] ?? "#f7c774")) { model.send(.playground($0)) }
@@ -617,6 +633,26 @@ struct RaceOverlay: View {
         }
         // (tall enough for the playground's result card with its medal, best line and buttons)
         .frame(width: 720, height: 380)
+    }
+}
+
+/// The game's note when the opening run pays at its line (sticky/index.js showFinishNote, its
+/// #sticky-finish-note: the course's name small, the title bold, the place and time, and what to do
+/// now in italics). It asks nothing and goes by itself.
+struct FinishNoteView: View {
+    let note: FinishNote
+
+    var body: some View {
+        VStack(spacing: 4) {
+            if !note.course.isEmpty { Text(note.course).font(.callout).foregroundStyle(.secondary) }
+            Text(note.title).font(.system(size: 44, weight: .bold, design: .rounded))
+            if !note.line.isEmpty { Text(note.line).font(.title2).monospacedDigit() }
+            if !note.instruction.isEmpty { Text(note.instruction).font(.title3).italic().foregroundStyle(.secondary) }
+        }
+        .padding(.horizontal, 30).padding(.vertical, 16)
+        .glassBackgroundEffect()
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.updatesFrequently)
     }
 }
 
@@ -635,6 +671,11 @@ struct PauseMenu: View {
                     .font(.title3).foregroundStyle(.secondary)
                 if let rows = model.hud.race?.rows, !rows.isEmpty {
                     Standings(rows: rows)
+                }
+                if let shift = model.shiftSummary {
+                    // the park ride the paid line booked, set down and paid: what it took, and the wallet
+                    Text(shift.line).font(.title2)
+                    Text("\(shift.label): \(shift.total)").font(.title3).foregroundStyle(.secondary)
                 }
             } else if model.phase == .finished, let shift = model.shiftSummary {
                 // the shift's end: the game's fare run's card (sticky/index.js endShift: "2 fares ·

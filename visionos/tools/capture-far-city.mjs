@@ -47,6 +47,7 @@ import { fileURLToPath } from 'node:url';
 import { SLICE_FILE } from './export-slice.mjs';
 import { stationEyes, LOOK_LEVEL } from './capture-landforms.mjs';
 import { DRIVE_WEATHER } from '../core/drive-core.mjs';
+import { wayPoints } from '../core/slices.mjs';
 import { selectFarCells, farCellDistance } from '../../src/render/far-selection.ts';
 import { STREET_SKYLINE } from '../../waterfront/city/far-budget.js';
 
@@ -95,8 +96,8 @@ const readSlice = () => JSON.parse(readFileSync(SLICE_FILE(SLICE), 'utf8'));
 
 /** The far cells the game draws round the course in street view: every cell its skyline picks (far-budget.js STREET_SKYLINE) from some place along the drive, or keeps once picked. */
 export function courseCells(slice, manifest) {
-  const pts = [];
-  for (const e of slice.itinerary.edges) for (const p of e.points) pts.push(p);
+  // (along the course's itinerary and the park ride's streets)
+  const pts = wayPoints(slice);
   const picked = new Map(), kept = new Set();
   for (let i = 0; i < pts.length; i++) {
     const [ax, az] = pts[i], [bx, bz] = pts[Math.min(i + 1, pts.length - 1)];
@@ -477,8 +478,7 @@ export async function captureFarCity({ port = 5197, log = console.log } = {}) {
         if (!g.top.length && !g.walls.length) { log(`${id}: nothing above the water (${JSON.stringify(g.dropped)})`); continue; }
         // the picture's rectangle: the kept upward faces' extent; its texel by how near they come to the course
         let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity, near = Infinity;
-        const route = [];
-        for (const e of slice.itinerary.edges) for (const p of e.points) route.push(p);
+        const route = wayPoints(slice);
         const used = new Set(g.top);
         for (const i of used) {
           const x = g.positions[i * 3], z = g.positions[i * 3 + 2];

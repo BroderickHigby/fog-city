@@ -72,7 +72,8 @@ jobs:
   scenery:
     name: Capture the street scenery from the web game (Linux, headless Chromium)
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # (137 stations since Dec 18: the course's 51 and the park ride's 86; about 75 minutes here)
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
@@ -81,7 +82,7 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # The capture takes about 28 minutes and changes only when the game files it reads do, so a
+      # The capture takes over an hour and changes only when the game files it reads do, so a
       # run reuses an earlier run's pack when that pack's own record still matches this checkout
       # (capture-scenery.mjs --check on the restored scenery.json, with the pack beside it).
       - name: An earlier run's capture of these game files, if there is one

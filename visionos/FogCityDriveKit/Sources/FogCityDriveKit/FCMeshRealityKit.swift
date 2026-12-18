@@ -14,6 +14,51 @@ import UIKit
 public typealias PlatformColor = UIColor
 #endif
 
+/// The models of a file's deferred nodes (FCMeshBuilder.entity(for:name:deferring:)): each made on
+/// its node's entity when asked, on the file's own materials, and dropped again.
+@MainActor
+public final class DeferredParts {
+    public let file: FCMeshFile
+    public let materials: [RealityKit.Material]
+    /// The deferred nodes' entities, by the node's place in the file.
+    public let entities: [Int: Entity]
+    /// The nodes whose models are made now.
+    public private(set) var built: Set<Int> = []
+    /// Called with each entity as its model is made (the app lights it from the sky).
+    public var onBuild: ((Entity) -> Void)?
+
+    public init(file: FCMeshFile, materials: [RealityKit.Material], entities: [Int: Entity]) {
+        self.file = file
+        self.materials = materials
+        self.entities = entities
+    }
+
+    /// Makes node `index`'s model, without the triangles `without` names (FCMeshBuilder.mesh), unless
+    /// it has one. Returns how many triangles it made (0 when it had its model or is not deferred).
+    @discardableResult
+    public func build(_ index: Int, without: [Int: [[Int]]] = [:]) throws -> Int {
+        guard let entity = entities[index], !built.contains(index) else { return 0 }
+        let node = file.header.nodes[index]
+        let mesh = try FCMeshBuilder.mesh(for: node, in: file, without: without)
+        entity.components.set(ModelComponent(mesh: mesh, materials: node.parts.map { materials[$0.material] }))
+        built.insert(index)
+        onBuild?(entity)
+        return node.parts.reduce(0) { $0 + $1.indexCount / 3 }
+    }
+
+    /// Drops node `index`'s model (its mesh is freed once nothing else holds it).
+    public func drop(_ index: Int) {
+        guard let entity = entities[index], built.contains(index) else { return }
+        entity.components.remove(ModelComponent.self)
+        built.remove(index)
+    }
+
+    /// The triangles node `index`'s model has when made whole.
+    public func triangles(_ index: Int) -> Int {
+        file.header.nodes[index].parts.reduce(0) { $0 + $1.indexCount / 3 }
+    }
+}
+
 /// Builds RealityKit entities from an FCMesh file: one entity per node (its transform and its
 /// parts as one mesh with a material per part), physically based materials with the file's
 /// textures (WebP, PNG and JPEG decode through ImageIO), and unlit ones where the file says so.
@@ -44,16 +89,28 @@ public final class FCMeshBuilder {
 
     /// Entities for the file's nodes, parented as the file says; returns the roots under one entity named `name`.
     public func entity(for file: FCMeshFile, name: String) throws -> Entity {
+        try entity(for: file, name: name, deferring: { _ in false }).root
+    }
+
+    /// As entity(for:name:), but each node with parts that `deferring` names (by its place in the
+    /// file) is made without its model: `parts` makes and drops those models as they are wanted (a
+    /// city's far squares need no meshes in memory until the cab comes near them). The materials and
+    /// their pictures are made now, for every node.
+    public func entity(for file: FCMeshFile, name: String, deferring: (Int) -> Bool) throws -> (root: Entity, parts: DeferredParts) {
         let root = Entity()
         root.name = name
         var textures: [String: TextureResource] = [:]
         let materials = try file.header.materials.map { try material($0, file: file, cache: &textures) }
         stats.materials += materials.count
         var made: [Entity] = []
-        for node in file.header.nodes {
+        var waiting: [Int: Entity] = [:]
+        for (i, node) in file.header.nodes.enumerated() {
             let entity: Entity
             if node.parts.isEmpty {
                 entity = Entity()
+            } else if deferring(i) {
+                entity = Entity()
+                waiting[i] = entity
             } else {
                 let mesh = try FCMeshBuilder.mesh(for: node, in: file)
                 stats.meshes += 1
@@ -67,7 +124,7 @@ public final class FCMeshBuilder {
         for (i, node) in file.header.nodes.enumerated() {
             (node.parent >= 0 && node.parent < made.count ? made[node.parent] : root).addChild(made[i])
         }
-        return root
+        return (root, DeferredParts(file: file, materials: materials, entities: waiting))
     }
 
     /// The file's materials, by their place in the file, as entity(for:) gives its parts them,

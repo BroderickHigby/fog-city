@@ -6,8 +6,10 @@ at Pier 39 into Beach St, through Fisherman's Wharf by Mason St, over the hill o
 Laguna St and onto Marina Boulevard. You can look anywhere (behind the cab too) while the road
 and the city stay level and still. Looking never steers. It opens, as the web game does, on the
 grid of the opening race: three chimes and Go, the game's rivals in their own cars, NOS bottles,
-drifts, arrows at every turn, a gate at the line and $1,000 for finishing. A sightseeing drive of
-the same road without the race is the other choice on the launcher.
+drifts, arrows at every turn, a gate at the line and $1,000 for finishing. As in the game, a
+run that pays at its line goes straight on into the game's Golden Gate Park fare: a rider on
+Marina Blvd just past the line, 8.8 km across the city to Martin Luther King Jr Drive in the
+park. A sightseeing drive of the same road without the race is the other choice on the launcher.
 
 ## One source of truth
 
@@ -24,7 +26,18 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   `waterfront/main.js` and `waterfront/vehicle.js` do and adds no rule of its own.
 - **City data.** `tools/export-slice.mjs` loads the full game world (`waterfront/world.mjs`) and
   cuts the strip along the game's own opening course (`sticky/opening-course.mjs`, from its grid
-  to 160 m past its own line): terrain and water tiles, buildings, kerb
+  to 160 m past its own line) and, since Dec 18, along the ride a winning opening run books after
+  it: the game's Golden Gate Park fare (`marina-fare.mjs`, routed by `main.js` reserveParkRide from
+  the race's finish: picked up on Marina Blvd, dropped on Martin Luther King Jr Drive in the park,
+  8.8 km by the game's own street graph: Marina Blvd, up Scott St, along Jackson St, down Arguello
+  Blvd to Fulton St, into the park by Park Presidio Bypass Dr and Crossover Dr). The
+  slice carries that ride's 69 streets (`drive.parkRide`) and the strip out to 160 m past the drop's
+  street, and the export checks that the slice's own streets give the game's exact ride: path,
+  pickup, drop, quote and allowance. That took the slice from 37 tiles to 89, 1,934 buildings to
+  6,004, 2,169 props to 5,774 and 237 kerb cars to 352. The core's `ways` are the course and the
+  ride, and every capture that follows the drive (scenery stations, ground cover, far city, the
+  walkers' streets, the lane paint, the side streets' kerbs) follows both. The strip holds:
+  terrain and water tiles, buildings, kerb
   walls, street props, road graph, lawns, the opening grid pose, landmark placements, gameplay
   constants, audio ids and the game's credits. It writes `FogCityVision/Resources/embarcadero.slice.json` with a
   content hash (`sliceVersion`) and hashes of every source file it read.
@@ -1173,6 +1186,28 @@ Only rendering, head tracking, comfort and native input live in Swift.
   starts with $2,000. The game books each under its page session's money line; the app's
   session is the device's count of races (`fog-city-vision.races`), so each race is a
   booking of its own.
+  **The park ride after a paid line** (Dec 18, CORE_VERSION 44) is the game's hand-off: the core
+  reserves the ride from the line when the race starts, as `main.js` reserveParkRide does
+  (`marina-fare.mjs` makeMarinaFare over the game's city dispatch, its stops kept clear of the
+  kerb cars the drive streams, `clearFareStop` over `dispatchCurbs`), and when the opening run
+  pays at its line (`sticky/index.js`: at the race's banner or result, won at the line, paid,
+  the player across) it leaves the race (`race.stop`, its 'end') and books the ride by hand on a
+  fare session that keeps the race's wallet (`startParkRide`, `bookTrip(trip, true)`). The
+  dashboard shows the game's note for its 7 s (`showFinishNote`: the course's name, "You earned
+  $1,000", the place and time, "Brake · Marina Blvd pickup"), gone early once the rider is aboard;
+  then the instruments' words ("Pick up on Marina Boulevard", "Drop off in Golden Gate Park") and
+  the sticky arrow's ("Marina Blvd pickup · 125 m", "Golden Gate Park · 8.5 km"), turned along
+  the ride's streets and hidden under the note, as the game's. The rivals, the gate and the
+  bottles go with the race; the fans by the line cheer on through the hand-off (`race/index.js`
+  drawFans). The drive ends once the ride is paid, on a card with the race's result and what the
+  ride took. `tests/park-ride.spec-node.mjs` races the slice to its paid line among its traffic
+  and people and drives the ride with the guided cab: the game's note and words, the pickup 100
+  to 140 m past the line on Marina Blvd, the drop on the park's MLK Drive block, the allowance at
+  the ride's 8 m/s, no put-back, paid in full on top of the $1,000, and only then over. Not
+  carried yet: the game holds the ride's stops clear of parked cars (`holdStops`: `fareKerb.book`
+  and street-life's clearway; the core books its stops clear of the kerb cars it has instead), and
+  the leaderboard's best time on the note (the board is not carried). The ride's 18 signals and
+  its stop signs are in the slice's traffic record, as every street of the ride is in its graph.
   The stop is marked as the game marks it, in the pickup's green or the drop's amber: the
   band on the road round the stop over its faint disc, the column of light that widens with
   distance so it reads from blocks away and fades as the cab comes near, the turning beacon
@@ -1423,8 +1458,8 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     and leaves, a sign's face); every lamp post, bin, bench and rack of the street's record is
     held the same way, at the place the core is told; a small part takes a near tint's material
     while a far tint and a large part keep their own; nothing that moves is in the pack; what is
-    drawn at once stays under 2.0 M triangles and 1,000 parts; the chunks past the near ones hold
-    only street trees, and scenery.json `farTreeChunks` names them; and the game's street layer still
+    drawn at once along the course and the park ride stays under 2.2 M triangles and 1,300 parts;
+    the chunks past the near ones hold only trees, and scenery.json `farTreeChunks` names them; and the game's street layer still
     builds, keeps and tips a knocked prop on the lines the capture and the app lean on;
   - the street's furnishings: the bollards the pack draws are the game's `crossingStones`, each
     lamp post stands where the game's roadside plans one (every 29 m along the route, and the
@@ -1630,8 +1665,11 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     cheering, `figures.js`'s finish, and `person` with the pieces it puts (by a hash of their lines).
   - the walkers of the side streets and the market (`walkers.spec-node.mjs`): every square the
     record keeps lays out the game's own walks on the slice, every square with walks within
-    100 m of the course is kept (or passes a station left out), every patio within 300 m and
-    station within 110 m is kept, the stations and dock lengths are the game's; three drives at
+    100 m of the course or the park ride is kept (or passes a station left out, or its kerbs
+    differ from the game's only past the slice's 160 m), every patio within 300 m of the course
+    and 200 m of the ride and every station within 110 m of the course is kept (along the ride
+    one dock 30 m off Arguello Blvd is left out: it snaps to a cross street whose kerbs run on
+    past the slice), the stations and dock lengths are the game's; three drives at
     14 m/s (on the course's line and 24 m either side), beside the game's module with the page's
     own patio and bike-share layers built in Node on the whole city, hand on the same walkers
     with the same steps, headings and heights on every tick, the same `nearby`, the same
@@ -1909,7 +1947,7 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     `showIntro`, `begin`, `end`, keys, sample, run box, arrow and tick, every number of view.js the
     core's `PLAYGROUND_VIEW` names, and the core's own look. `capture-playground-badges.mjs
     --check` (Node CI job) fails when view.js's `badgeTexture` or the kinds change.
-  - the buildings' facades (`facades.spec-node.mjs`): every one of the slice's 13,967 buildings,
+  - the buildings' facades (`facades.spec-node.mjs`): every one of the slice's 42,426 buildings,
     characterized by the game's own `characterizeBuildings`, wears one of the 22 looks the capture
     drew, and each look's representative is one of its own; each look's piece of wall is a whole
     number of the game's window cells at its representative's storey and glazing, its kit stretched
@@ -3066,8 +3104,9 @@ The cloud cannot measure or judge these:
     (the game adds its blades within a few metres of the cab; 0.3 to 0.75 m texels).
 48. **The far street trees** (the scenery's trees out to 450 m off the route, at the game's far
     level) add the most load of anything since the scenery itself: at the Marina 1.94 M triangles
-    and 947 parts round the cab (whole circle) where 1.57 M and 582 were. Time the drive past
-    Fort Mason and the Marina with and without `-farTrees NO` (which leaves out the 89 chunks
+    and 947 parts round the cab (whole circle) where 1.57 M and 582 were (2.05 M and 1,074 since
+    the park ride, and 2.12 M in Golden Gate Park). Time the drive past
+    Fort Mason and the Marina with and without `-farTrees NO` (which leaves out the 282 chunks
     that hold only far trees; the trees 75 to 225 m off stay, in the near chunks), and say
     whether the tree line behind the waterfront and round the Great Meadow is worth it, and
     whether the far chunks coming and going at 450 m can be seen.
@@ -3075,6 +3114,27 @@ The cloud cannot measure or judge these:
     Home View, where visionOS draws the layers a little apart and lifts them as the eye rests on
     the icon; say whether the words in front of the sun read well at that size, and whether the
     logo needs to sit smaller in the circle.
+50. **Memory, and the meshes made as the cab comes near** (the park ride's wider slice; the
+    app's `ChunkStream`): drive the course and the whole park ride and watch the app's memory
+    (Xcode's gauge, or Instruments' Allocations and VM Tracker); say what it peaks at, whether a
+    chunk being made as the cab nears it shows as a hitch (each frame makes at most 120,000
+    triangles), and whether a chunk can be seen arriving at the edge of the drawn distance. The
+    log's "made the scenery and the city round the cab" line says what a new drive makes before
+    its first frame and how long that took. The ground cover's atlas is now 2048 x 11,804 pixels
+    (about 97 MB as the GPU holds it, more with its mips) and is the first thing to cut if memory
+    runs short.
+51. **The park ride after a paid line** has never been driven on a device. Win the opening race
+    (or reach its line in any place: it pays) and keep driving: the game's note should show at
+    the top for 7 s with no button to press, the rivals and the gate should go while the fans by
+    the line keep cheering, and the arrow to the Marina Blvd pickup should come in once the note
+    has gone. Say whether the hand-off stutters (the core makes the ride's fare session and the
+    app hides the race's parts in one frame), whether the arrow points along the streets the
+    right way through Pacific Heights and the Richmond, and whether the rider is picked up and
+    set down at the kerb without a car standing in the stop (the game holds its stops clear of
+    parked cars; the app does not yet). In Golden Gate Park, say whether the trees past 30 m
+    off the road look plainer than near ones, or one wood all of a colour (the capture draws
+    them lighter than the game does out to 150 m: "Golden Gate Park's trees" below), and
+    whether the frame holds with the most triangles in sight there (2.12 M).
 
 ## Street scenery from the running game
 
@@ -3121,9 +3181,10 @@ the slice's 2,169 props, reads where every piece of that prop stands, and has th
 street back (`resetFallen`). The bake gives a captured piece to a prop when it stands within
 2 cm of where the game put that prop's piece (a street tree by its place in the tree layer, a
 corner sign's name blades triangle by triangle). A prop is drawn as the game's own only when
-every piece of it was captured: 1,627 of them, the signal poles and signs within about 75 m of
-the road and the trees within 450 m (834, all within 75 m, before the far trees came in on
-Dec 17). One caught in part at the edge of a station's reach is left out whole (34 of them), and
+every piece of it was captured: 4,045 of them along the course and the park ride (1,627 along
+the course alone), the signal poles and signs within about 75 m of the road and the trees within
+450 m (834, all within 75 m, before the far trees came in on Dec 17). One caught in part at the
+edge of a station's reach is left out whole (79 of them), and
 like the props beyond reach it keeps the app's stand-in.
 
 **The far street trees.** The game draws every street tree within 700 m of its eye, the nearest
@@ -3144,6 +3205,24 @@ tints each (`MAX_COLOURS_FAR`; six elsewhere): a few parts a chunk. The pack wen
 them out (1.81 M and 803 parts then). The palms (42 in the survey) and the signal poles and signs beyond 75 m
 are not carried further: the palms come in the street layer's own cells at a far tier the
 capture does not take (`PALM_TIER_M`), and the signs would add parts for little seen.
+
+**Golden Gate Park's trees.** The park ride's last kilometres run through the game's own groves
+(`waterfront/golden-gate-park/groves.js`: each tree a species model at three levels, hero within
+34 m of the eye, light out to 150 m, lightest beyond, the light level with a turned fill copy of
+its crown). The capture takes each park tree at one level whatever a station saw, by where the
+tree stands: the light level with its fill within `PARK_TREE_NEAR_M` (30 m) of the drive's roads,
+the lightest further off, out to 450 m as for the street trees; the hero level is not taken (the
+page is served `HERO_M` 0). The game's own reach for the light level, 150 m from the eye, was
+tried first at 100 m off the roads: the park has 1,516 trees that near, and at the light level
+they made 3.68 M triangles in sight at park metre 8,000, nearly twice the most anywhere on the
+course. Within 30 m stand 319; with those the most in sight in the park is 2.12 M, as by the
+Marina. Each species and level brings its own colours, so a wood of them baked into thirty and
+more parts a chunk: the park trees' bark and leaves keep at most two tints a chunk (the largest;
+the rest are drawn in the nearer of those two), and one in the chunks of far trees alone. Parts in
+sight at park metre 8,000 went from 2,241 to 1,024. So past 30 m a park tree is drawn lighter
+than the game draws it out to 150 m, and its colours are its chunk's two; hardware item 51 asks
+whether that shows. The park's people, dogs and games (`park life`, all moving) are left out of
+the capture as the course's moving people are; they are not carried yet.
 
 Standing props cost nothing more to draw: their triangles stay in their chunk's parts. The
 parts of a chunk that hold props (sign faces, bark, leaves, a signal's kit: materials that are
@@ -3181,11 +3260,22 @@ the pack from 1,464 materials to 749.
 (`--check` fails when they change); `scenery.fcm` is not committed. CI captures it on Linux and
 hands it to the Mac jobs; the Xcode pre-build step captures it when missing (it needs the repo's
 Playwright Chromium; without it the app runs without the scenery). The app draws a chunk while
-its square is within `drawM` (450 m) of the cab. The whole course is 5.96 M triangles in 185
-chunks, 89 of them far trees alone (a capture takes about 17 minutes here and 28 on CI). The
-Node test prints the most drawn at once and where (1.94 M at route metre 4,300, by the Marina's
-grocery, and 1.91 M there in the race, whose street is clear of kerb cars; 947 parts; 1.57 M
-and 582 before the far trees) and holds it under 2.0 M triangles and 1,000 parts. Whether that keeps 90 Hz in both eyes is for the headset to say
+its square is within `drawM` (450 m) of the cab. Since the park ride came in (Dec 18) the app also
+makes a chunk's meshes only as the cab comes near it and frees them once it has gone: a chunk is
+wanted within `drawM` + 150 m of the cab, its models made nearest first and at most 120,000
+triangles a drawn frame, and let go once the cab is 150 m further off again (kit
+`ChunkStreaming`, `DeferredParts` in `FCMeshRealityKit.swift`; app `ChunkStream`). The city's
+blocks and road squares are made the same way. A new drive makes everything wanted round the
+cab before its first frame (the log says how many models and triangles, and how long it took);
+the materials and their pictures are made once at load and kept. Before, every mesh of the pack
+was made at load, which the course alone could afford and the course with the ride could not. The course
+was 5.96 M triangles in 185 chunks; with the ride the pack is 18.1 M in 543 chunks, 282 of them
+far trees alone, a 1.39 GB file (a capture takes about 34 minutes here; `--keep-raw=<dir>` keeps
+its stations, 1.1 GB, so a change to the bake alone is a minute with `--from-raw=<dir>`). The
+Node test prints the most drawn at once and where, along both ways (2.05 M by the Marina at route
+metre 4,575, where it was 1.94 M before the ride's scenery past the line came into reach; 2.12 M
+at park metre 8,000 in Golden Gate Park; 1,217 parts at most, among the Marina's street trees at
+park metre 775) and holds it under 2.2 M triangles and 1,300 parts. Whether that keeps 90 Hz in both eyes is for the headset to say
 (items 1 and 3 above); the kerb cars' far form past 170 m, as the game has it, and lighter
 stand-ins for the game's parked car models and litter bins would be the first things to make
 if it does not.
@@ -3312,9 +3402,8 @@ boarding poses them, getting in blended out of their walk as in the game, but st
 walk without the game's 0.35 s blend (`boarding/handoff.mjs` seedWalker); a rider hailing within
 the near bodies' reach waves as the game's do, one farther off is a figure; the game's seated driver is not drawn (the headset's wearer is the driver); a
 dispatched rider on empty pavements (`-people NO`) is never drawn, as the game's are not
-without its crowd. Only rides over the course's streets
-are booked: the game's ride on to Golden Gate Park after its opening race (`marina-fare.mjs`,
-8.6 km, 7.8 km of it off the slice) needs about twice the city the app carries.
+without its crowd. A shift books only rides over the course's streets; the game's ride on to
+Golden Gate Park comes only after a paid opening run, as in the game.
 
 Shader effects of the web game (palm leaf translucency, wet roads, window lights) are not
 carried into the scenery's materials. Of the ground's surfaces the road's asphalt, the pale
@@ -3519,7 +3608,7 @@ siding and precast, by the parcel's family) and the window atlas (`window-atlas.
 each window), and its shader paints a wall from the numbers `building-character.ts`
 `characterizeBuildings` gives its building: the parcel's finish colour and sash, the storey
 height, glazing and year, the family and a seed. `facade-styles.mjs` runs the game's own tile
-loader and `characterizeBuildings` over the slice's tiles and sorts the 13,967 buildings into the
+loader and `characterizeBuildings` over the slice's tiles and sorts the 42,426 buildings into the
 looks that change the picture: the kit layer the shader picks, the glazing class (none, wide-spaced,
 plain, with the shop band from 0.35, with the tall shop band from 0.8), a home's dark trim, arched
 heads, a tower's glass stock (bronze, green, blue or grey, which also tints its reflection) and the

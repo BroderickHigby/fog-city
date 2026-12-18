@@ -289,9 +289,11 @@ test("the route's and the side streets' sidewalks are drawn in the pour, along e
   // (concrete.js CONCRETE_SRGB.deck, linear, doubled for the pictures' half; the faces at .9 of it)
   const deckLin = [0xb8, 0xac, 0x9a].map((b) => { const c = b / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
   assert.equal(scene.city.sidewalks.deckSrgb, '#b8ac9a');
-  assert.deepEqual(scene.city.sidewalks.finishes, { 0: 4159, '-3': 537 }, "the route's strips: the ordinary walk and Marina Blvd's");
+  // (makeCurbs cuts the route's kerbs where the slice's roads cross them: the park ride's streets cut a few more, as the game's whole city does)
+  assert.deepEqual(scene.city.sidewalks.finishes, { 0: 4029, '-3': 537 }, "the route's strips: the ordinary walk and Marina Blvd's");
   assert.equal(scene.city.sidewalks.forecourtStrips, 82, "the Ferry Building forecourt's strips (the game's ferry paving)");
-  assert.deepEqual(scene.sideCurbs.sidewalk.finishes, { 0: 14855, '-1': 44, '-4': 9 }, "the side streets': Market St's brick (the game's paver), Howard St's setts (drawn as the deck here)");
+  // (the side streets' ordinary walk along both ways: 14,855 strips along the course alone)
+  assert.deepEqual(scene.sideCurbs.sidewalk.finishes, { 0: 47271, '-1': 44, '-4': 9 }, "the side streets': Market St's brick (the game's paver), Howard St's setts (drawn as the deck here)");
   // (Market St's brick: the game's own paver picture as its record names it, the relief at half its size)
   const brick = sidewalk.brick;
   assert.deepEqual([brick.file, brick.part, brick.sizeM, brick.tint, brick.roughness, brick.kerbBandM, brick.width, brick.normalEvery], ['waterfront/pier39/plaza-pavers.webp', -1, 3.2, [0.94, 0.72, 0.62], 0.93, 0.22, 2048, 2]);

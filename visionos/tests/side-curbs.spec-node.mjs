@@ -9,7 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createDriveCore } from '../core/drive-core.mjs';
+import { createDriveCore, alongWays } from '../core/drive-core.mjs';
 import { sideCurbStreets, sideCurbMarkings, chunkCode, chunkKeyOf, CHUNK_M } from '../core/side-curbs.mjs';
 import { SIDE_CURB_NEAR_M } from '../tools/export-slice.mjs';
 import { NEIGHBORHOOD_DEFAULTS, CURB_REACH_M } from '../../waterfront/neighborhood-curbs.mjs';
@@ -54,11 +54,12 @@ test('the slice carries the streets that meet its own at their corners, in the c
   assert.ok(slice.kerbs.edges.length > 50 && slice.kerbs.junctions.length > 20, `${slice.kerbs.edges.length} streets, ${slice.kerbs.junctions.length} junctions`);
 });
 
-test('every chunk of side-street kerbs within reach of the course is the game\'s own, strip for strip', async () => {
+test('every chunk of side-street kerbs within reach of the course and the park ride is the game\'s own, strip for strip', async () => {
   const loaded = await city;
   const game = await gameSideCurbs(loaded);
   const core = createDriveCore(sliceText);
-  const points = line(core.route);
+  // (along both of the drive's ways, as export-slice.mjs checks them)
+  const points = alongWays(core.ways, 4).map((p) => [p.x, p.z]);
   // (a car the core lets stray COURSE.onRoute from the line, its wheels about it, a strip reaching out of its chunk)
   assert.equal(SIDE_CURB_NEAR_M, COURSE.onRoute + 3 + CURB_REACH_M + 2);
   assert.equal(slice.kerbs.checked.nearM, SIDE_CURB_NEAR_M);

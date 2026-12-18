@@ -67,6 +67,10 @@ export const FARE_WORDS = Object.freeze({
   hole: 'In the hole', total: 'Shift total', rides: (n) => n + (n === 1 ? ' ride' : ' rides'),
   find: 'Find a fare', pickUpRider: 'Pick up rider', exiting: 'Passenger exiting', cancel: 'Cancel fare',
   wait: 'Wait for your rider',
+  // (instruments.js marinaPickup and parkDrop: the ride the game books at a paid finish, marina-fare.mjs)
+  marinaPickup: 'Pick up on Marina Boulevard', parkDrop: 'Drop off in Golden Gate Park',
+  // (sticky/index.js hud: the arrow's label on the park ride)
+  parkArrowPickup: 'Marina Blvd pickup', parkArrowDrop: 'Golden Gate Park',
   urgentS: 12,
 });
 /** (instruments.js: the streets' names in full) */
@@ -174,7 +178,7 @@ export function createFareSession(host, options = {}) {
   const inDrive = (place) => course.nearest(place.x, place.z).s <= def.to - FARES.edgeM;
   const canLoad = (place) => inDrive(place) && clearFareStop(world, curbs, anyParked, place);
 
-  const stopOf = (stop, route) => ({ x: stop.x, z: stop.z, heading: stop.heading, side: stop.side ?? 1, s: stop.s, street: route.street(stop.s).name });
+  const stopOf = (stop, route) => ({ x: stop.x, z: stop.z, heading: stop.heading, side: stop.side ?? 1, s: stop.s, street: route.street(stop.s).name, ...(stop.label ? { label: stop.label } : {}) });
 
   /** (main.js bookTrip) */
   function bookTrip(trip, manual) {
@@ -191,7 +195,8 @@ export function createFareSession(host, options = {}) {
     curbDwell = 0;
     stats.booked++;
     if (fare.riderId !== undefined) stats.hailed++;
-    events.push({ type: 'fare', phase: 'booked', trip: fare.tripId, manual: Boolean(manual), hailed: fare.riderId !== undefined,
+    // (`park`: the ride the game books at a paid finish, marina-fare.mjs, its stops named)
+    events.push({ type: 'fare', phase: 'booked', trip: fare.tripId, manual: Boolean(manual), hailed: fare.riderId !== undefined, park: Boolean(fare.parkRide),
       pickup: stopOf(fare.pickup, navigation), drop: stopOf(fare.drop, navigation), quoteCents: fare.quoteCents, allowance: fare.allowance,
       metres: Math.abs(fare.drop.s - fare.pickup.s) });
     return true;
@@ -386,7 +391,7 @@ export function createFareSession(host, options = {}) {
       const pickup = fare.phase === 'pickup';
       const boarding = pickup && ['approaching', 'boarding'].includes(riderState);
       const close = distance < (fare.manual ? 8 : 5);
-      note = pickup ? (boarding ? FARE_WORDS.boarding : close ? FARE_WORDS.beside : FARE_WORDS.pickUp) : FARE_WORDS.dropIn(Math.ceil(fare.left));
+      note = pickup ? (boarding ? FARE_WORDS.boarding : close ? FARE_WORDS.beside : fare.parkRide ? FARE_WORDS.marinaPickup : FARE_WORDS.pickUp) : FARE_WORDS.dropIn(Math.ceil(fare.left));
       dir = boarding ? FARE_WORDS.boardingDir : close ? FARE_WORDS.holdBrake : (pickup ? FARE_WORDS.pickupDir : FARE_WORDS.dropDir) + ' · ' + formatDistance(distance);
       arrow = close ? '●' : Math.abs(turn) > 2.35 ? '↶' : Math.abs(turn) < 0.35 ? '↑' : turn > 0 ? '↱' : '↰';
       // (instruments.js setRoute: the route's turns are where its street's name changes)
@@ -402,7 +407,7 @@ export function createFareSession(host, options = {}) {
           name = STREET_NAMES[next.name] ?? next.name;
         }
       }
-      if (!pickup && fare.tripId) note = close ? FARE_WORDS.pullOver : FARE_WORDS.dropOn(STREET_NAMES[route.street(stop.s).name] ?? route.street(stop.s).name);
+      if (!pickup && fare.tripId) note = close ? FARE_WORDS.pullOver : fare.parkRide ? FARE_WORDS.parkDrop : FARE_WORDS.dropOn(STREET_NAMES[route.street(stop.s).name] ?? route.street(stop.s).name);
     } else if (lastReceipt) note = lastReceipt.depleted ? FARE_WORDS.bailed : FARE_WORDS.paid(lastReceipt.amount, lastReceipt.quote);
     else if (fare?.depleted) note = FARE_WORDS.ranOut;
     else if (riderState === 'exiting' || riderState === 'alighting') note = FARE_WORDS.gettingOut;
@@ -431,7 +436,17 @@ export function createFareSession(host, options = {}) {
       button: lettingRiderOut() ? FARE_WORDS.exiting : stop ? FARE_WORDS.cancel : !tour ? (nearbyHail?.distance < FARES.hailNearM ? FARE_WORDS.pickUpRider : FARE_WORDS.find) : null,
       // (main.js: `actPrompt = { label: 'Wait for your rider', action: null }`)
       prompt: holdCab() || door.fraction > 0 ? FARE_WORDS.wait : null,
+      // (sticky/index.js hud: the park ride's arrow, its stop's name and how far by its streets, the
+      // arrow itself hidden within 8 m; its turn is direction()'s bearing)
+      park: fare?.parkRide && stop ? parkArrow(stop, car) : null,
     };
+  }
+
+  /** sticky/index.js hud's arrow words for the park ride: `label · 120 m` or `· 3.4 km`. */
+  function parkArrow(stop, car) {
+    const { bearing, metres: d } = fareDirection(fare.streetRoute, stop, car);
+    const label = fare.phase === 'drop' ? FARE_WORDS.parkArrowDrop : FARE_WORDS.parkArrowPickup;
+    return { words: label + ' · ' + (d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km'), bearing, metres: d, hidden: d < 8 };
   }
 
   function takeEvents() {
@@ -442,7 +457,9 @@ export function createFareSession(host, options = {}) {
 
   return {
     pullOver, dispatchTick, doors, standStill, handlingDoor, after, lookForHail, request, cancel, frame, text, marks, takeEvents, direction,
-    target, rider, lettingRiderOut, holdCab, canLoad,
+    target, rider, lettingRiderOut, holdCab, canLoad, canRequestRider,
+    /** A trip made elsewhere booked as the game books it (main.js bookTrip: startParkRide's park ride). */
+    book: (trip, manual = true) => bookTrip(trip, manual),
     get fare() { return fare; },
     get door() { return door.fraction; },
     get receipt() { return lastReceipt; },

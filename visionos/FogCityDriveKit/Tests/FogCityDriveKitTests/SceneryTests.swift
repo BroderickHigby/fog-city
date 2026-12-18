@@ -296,6 +296,61 @@ final class SceneryTests: XCTestCase {
         XCTAssertEqual(one.visible(x: 140, z: -140), [true], "near corner 92 m away")
     }
 
+    func testChunksAreWantedAheadOfTheirDrawingAndLetGoWellPastIt() {
+        // three 150 m squares along x; drawn within 100 m, wanted 150 m past that, let go 150 m past that again
+        let culling = SceneryCulling(centres: [SIMD2(0, 0), SIMD2(300, 0), SIMD2(900, 0)], chunkM: 150, radius: 100)
+        let stream = ChunkStreaming(culling: culling, ahead: 150, keep: 150)
+        XCTAssertEqual(culling.gap(1, x: 0, z: 0), 225, "the second square's near edge")
+        let atStart = stream.plan(x: 0, z: 0, built: [])
+        XCTAssertEqual(atStart.want, [0, 1], "nearest first; the third is 825 m off")
+        XCTAssertEqual(atStart.drop, [])
+        // 400 m on: the first square is 325 m behind (past drawing and ahead, not past keeping), the third 425 m ahead
+        let on = stream.plan(x: 400, z: 0, built: [0, 1])
+        XCTAssertEqual(on.want, [1], "the third square is 425 m off, past 250")
+        XCTAssertEqual(on.drop, [], "the first is 325 m behind: kept until 400")
+        let far = stream.plan(x: 600, z: 0, built: [0, 1])
+        XCTAssertEqual(far.want, [1, 2])
+        XCTAssertEqual(far.drop, [0], "525 m behind: let go")
+        XCTAssertEqual(stream.plan(x: 600, z: 0, built: [1]).drop, [], "a square not built is never let go")
+    }
+
+    @MainActor
+    func testDeferredNodesHaveTheirModelsOnlyWhileBuilt() throws {
+        if ProcessInfo.processInfo.environment["FOGCITY_SKIP_REALITYKIT"] != nil { throw XCTSkip("RealityKit skipped on this host (FOGCITY_SKIP_REALITYKIT)") }
+        #if canImport(RealityKit)
+        if MTLCreateSystemDefaultDevice() == nil { throw XCTSkip("no Metal device") }
+        let m = try manifest()
+        let file = try pack(m)
+        // the chunks' own nodes and every node under them are deferred: none has a model until built
+        let chunks = Set(file.header.nodes.indices.filter { file.header.nodes[$0].parent < 0 })
+        func underChunk(_ i: Int) -> Bool {
+            var at = i
+            while file.header.nodes[at].parent >= 0 { at = file.header.nodes[at].parent }
+            return chunks.contains(at)
+        }
+        let builder = FCMeshBuilder()
+        let (root, parts) = try builder.entity(for: file, name: "scenery", deferring: underChunk)
+        XCTAssertEqual(root.children.count, m.chunks)
+        XCTAssertEqual(builder.stats.triangles, 0, "no mesh made yet")
+        XCTAssertEqual(parts.entities.count, file.header.nodes.filter { !$0.parts.isEmpty }.count)
+        XCTAssertTrue(parts.entities.values.allSatisfy { $0.components[ModelComponent.self] == nil })
+        let first = try XCTUnwrap(parts.entities.keys.min())
+        var lit = 0
+        parts.onBuild = { _ in lit += 1 }
+        let made = try parts.build(first)
+        XCTAssertEqual(made, parts.triangles(first))
+        XCTAssertGreaterThan(made, 0)
+        let model = try XCTUnwrap(parts.entities[first]?.components[ModelComponent.self])
+        XCTAssertEqual(model.materials.count, file.header.nodes[first].parts.count)
+        XCTAssertEqual(try parts.build(first), 0, "made once")
+        XCTAssertEqual(lit, 1)
+        parts.drop(first)
+        XCTAssertNil(parts.entities[first]?.components[ModelComponent.self])
+        XCTAssertFalse(parts.built.contains(first))
+        XCTAssertEqual(try parts.build(first), made, "and made again whole")
+        #endif
+    }
+
     @MainActor
     func testRealityKitBuildsTheScenery() throws {
         if ProcessInfo.processInfo.environment["FOGCITY_SKIP_REALITYKIT"] != nil { throw XCTSkip("RealityKit skipped on this host (FOGCITY_SKIP_REALITYKIT)") }

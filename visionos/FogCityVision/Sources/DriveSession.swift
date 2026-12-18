@@ -177,14 +177,20 @@ final class DriveSession {
     /// The walkers' shoes, heard from their feet (the game's footsteps.mjs, in the core).
     private var footsteps: FootstepAudio?
     private var hornKey = HornKey()
-    /// The street scenery taken from the web game (Resources/Scenery), by chunk, and which to draw.
-    private var sceneryChunks: [Entity] = []
-    private var sceneryCulling: SceneryCulling?
-    /// The city by square (Scene city.fcm): its blocks, and the road layers over them, each drawn to its own distance.
-    private var cityChunks: [Entity] = []
-    private var cityCulling: SceneryCulling?
-    private var roadChunks: [Entity] = []
-    private var roadCulling: SceneryCulling?
+    /// The street scenery taken from the web game (Resources/Scenery), by chunk: which to draw, and
+    /// their meshes made as the cab comes near them and freed once it has gone (ChunkStream).
+    private var sceneryStream: ChunkStream?
+    /// The city by square (Scene city.fcm): its blocks, and the road layers over them, each drawn to
+    /// its own distance and made as the cab comes near.
+    private var cityStream: ChunkStream?
+    private var roadStream: ChunkStream?
+    private var cityChunks: [Entity] { cityStream?.chunks ?? [] }
+    /// The scenery's nodes made without some props' triangles (knocked out of them): made whole again on a new drive.
+    private var madeWithout: Set<Int> = []
+    /// A new drive makes every model it wants from where the cab stands before its first frame is drawn.
+    private var streamsPrimed = false
+    /// The most triangles the streams make in one drawn frame (a chunk's whole model at the least).
+    private static let streamBudget = 120_000
     /// The side streets' kerbs (Scene side-curbs.fcm), drawn chunk by chunk as the core's stream has them up.
     private var sideCurbs: SideCurbs?
     private var cullClock: Double = 1
@@ -224,18 +230,23 @@ final class DriveSession {
             var cityOptions = FCMeshBuilder.Options()
             cityOptions.fileMips = model.paintFarFade
             let builder = FCMeshBuilder(options: cityOptions)
-            let city = try builder.entity(for: FCMeshFile(contentsOf: dir.appendingPathComponent(manifest.city.file)), name: "city")
+            let cityFile = try FCMeshFile(contentsOf: dir.appendingPathComponent(manifest.city.file))
+            // (the squares' meshes are made as the cab comes near them, where the city is drawn by square)
+            let blockReach = model.cityDrawM ?? manifest.city.drawM, roadReach = manifest.city.detailM
+            let (city, cityParts) = try builder.entity(for: cityFile, name: "city", deferring: Self.underChunk(cityFile) { name in
+                guard manifest.city.chunkM != nil, let square = manifest.city.chunk(name) else { return false }
+                return square.detail ? roadReach != nil : blockReach != nil
+            })
+            cityParts.onBuild = { [weak self] entity in self?.lightOne(entity) }
             world.addChild(city)
             if let size = manifest.city.chunkM {
                 let squares = city.children.compactMap { e in manifest.city.chunk(e.name).map { (e, $0) } }
                 let blocks = squares.filter { !$0.1.detail }, roads = squares.filter { $0.1.detail }
-                if let reach = model.cityDrawM ?? manifest.city.drawM {
-                    cityChunks = blocks.map { $0.0 }
-                    cityCulling = SceneryCulling(centres: blocks.map { $0.1.centre }, chunkM: size, radius: reach)
+                if let reach = blockReach {
+                    cityStream = ChunkStream(chunks: blocks.map { $0.0 }, culling: SceneryCulling(centres: blocks.map { $0.1.centre }, chunkM: size, radius: reach), parts: cityParts)
                 }
-                if let reach = manifest.city.detailM {
-                    roadChunks = roads.map { $0.0 }
-                    roadCulling = SceneryCulling(centres: roads.map { $0.1.centre }, chunkM: size, radius: reach)
+                if let reach = roadReach {
+                    roadStream = ChunkStream(chunks: roads.map { $0.0 }, culling: SceneryCulling(centres: roads.map { $0.1.centre }, chunkM: size, radius: reach), parts: cityParts)
                 }
             }
             // The side streets' kerbs, drawn where the game's stream of them is up round the cab
@@ -263,15 +274,25 @@ final class DriveSession {
             if let scenery = try? SceneryManifest.load(sceneryDir.appendingPathComponent("scenery.json")),
                FileManager.default.fileExists(atPath: sceneryDir.appendingPathComponent(scenery.file).path) {
                 let file = try FCMeshFile(contentsOf: sceneryDir.appendingPathComponent(scenery.file))
-                let entity = try builder.entity(for: file, name: "scenery")
+                // (every chunk's meshes are made as the cab comes near it: ChunkStream)
+                let (entity, parts) = try builder.entity(for: file, name: "scenery", deferring: Self.underChunk(file) { scenery.chunkCentre($0) != nil })
+                parts.onBuild = { [weak self] made in self?.lightOne(made) }
                 if !model.farTrees, let far = scenery.farTreeChunks {
                     let leave = Set(far)
                     for chunk in Array(entity.children) where leave.contains(chunk.name) { chunk.removeFromParent() }
                 }
                 world.addChild(entity)
                 let chunks = entity.children.compactMap { e in scenery.chunkCentre(e.name).map { (e, $0) } }
-                sceneryChunks = chunks.map(\.0)
-                sceneryCulling = SceneryCulling(centres: chunks.map(\.1), chunkM: scenery.capture.chunkM, radius: model.sceneryDrawM ?? scenery.drawM)
+                let stream = ChunkStream(chunks: chunks.map(\.0), culling: SceneryCulling(centres: chunks.map(\.1), chunkM: scenery.capture.chunkM, radius: model.sceneryDrawM ?? scenery.drawM), parts: parts)
+                // (a node made while props are out of it is made without them; its kept whole mesh goes when it is dropped)
+                stream.without = { [weak self] node in
+                    guard let self else { return [:] }
+                    let gone = self.held.gone(from: node)
+                    if gone.isEmpty { self.madeWithout.remove(node) } else { self.madeWithout.insert(node) }
+                    return gone
+                }
+                stream.onDrop = { [weak self] node in self?.holderRest[node] = nil }
+                sceneryStream = stream
                 drawnProps = scenery.drawnProps
                 var byName: [String: Entity] = [:]
                 for (chunk, _) in chunks {
@@ -508,6 +529,9 @@ final class DriveSession {
             self.runner = runner
             setUpRace()
             await Task.yield()
+            // The scenery's and the city's meshes round the cab where the drive starts.
+            if let start = runner.sync({ $0.core.frame }) { primeStreams(x: start[.x], z: start[.z]) }
+            await Task.yield()
             // The kerb-parked cars: the drive lists them, the scene has each family's model. The
             // drive's first tick says which are in view.
             if var scene = manifest.parked, let listed = runner.sync({ $0.core.parked() }), let info = listed {
@@ -731,6 +755,8 @@ final class DriveSession {
         guard let light = skyLight else { return }
         entity.components.set(ImageBasedLightReceiverComponent(imageBasedLight: light))
         entity.forEachModel { $0.components.set(ImageBasedLightReceiverComponent(imageBasedLight: light)) }
+        // (and the streams' models, which are entities given a model rather than model entities)
+        entity.forEachModelled { $0.components.set(ImageBasedLightReceiverComponent(imageBasedLight: light)) }
     }
 
     // MARK: the race's cars, bottles and gate
@@ -815,8 +841,9 @@ final class DriveSession {
         return car
     }
 
-    /// Show what the core's race needs (its rivals, a bottle over each cell, the gate) and hide the rest; a free drive shows none.
-    private func setUpRace() {
+    /// Hide the race's own parts: its rivals, the bottles over its cells, the gate, the arrows, the
+    /// ghost and the effects, and its fans unless they cheer on.
+    private func hideRace(fans: Bool = true) {
         for car in rivalCars.values { car.chassis.isEnabled = false; car.tag?.isEnabled = false }
         raceBottles?.root.removeFromParent()
         raceBottles = nil
@@ -828,8 +855,13 @@ final class DriveSession {
         arrowBoards.removeAll()
         arrowsShown = nil
         ghostCar?.hide()
-        raceFans?.hide()
+        if fans { raceFans?.hide() }
         raceFx?.reset()
+    }
+
+    /// Show what the core's race needs (its rivals, a bottle over each cell, the gate) and hide the rest; a free drive shows none.
+    private func setUpRace() {
+        hideRace()
         guard let runner, let race = runner.race, let dir = sceneDir else { return }
         racing = race.rivals.map(\.id)
         if raceFx == nil, model.raceFx, let view = manifest?.raceFx, let atmosphere = manifest?.atmosphere {
@@ -1062,6 +1094,9 @@ final class DriveSession {
         let out = runner.frame(dt: rawDt, inputs: inputs, commands: asked)
 
         if out.restarted {
+            // (the drive may start somewhere the streams have not made: they make it before it is drawn)
+            streamsPrimed = false
+            cullClock = 1
             for (_, e) in props { e.orientation = simd_quatf(angle: 0, axis: [0, 1, 0]) }
             falls.removeAll()
             standScenery()
@@ -1118,18 +1153,28 @@ final class DriveSession {
         farLand?.update(eye: e)
         for view in farModels { view.update(eye: e) }
         // (with no culling of the city's squares, every square is drawn: no piece under one is)
-        farCity?.update(eye: e, drawnSquares: cityCulling == nil ? nil : drawnSquares)
+        farCity?.update(eye: e, drawnSquares: cityStream == nil ? nil : drawnSquares)
         poseCab(out.pose, dt: running ? dt : 0)
         cullClock += dt
         if cullClock > 0.25 {
             cullClock = 0
             let x = out.frame[.x], z = out.frame[.z]
-            Self.show(sceneryChunks, sceneryCulling, x: x, z: z)
-            Self.show(cityChunks, cityCulling, x: x, z: z)
+            if streamsPrimed {
+                for stream in [sceneryStream, cityStream, roadStream] { stream?.update(x: x, z: z) }
+            } else {
+                primeStreams(x: x, z: z)
+            }
             drawnSquares = Set(cityChunks.filter(\.isEnabled).map(\.name))
-            Self.show(roadChunks, roadCulling, x: x, z: z)
+        }
+        // (the models the streams have lined up, the nearest first, a frame's share at a time)
+        var budget = Self.streamBudget
+        for stream in [sceneryStream, cityStream, roadStream] where budget > 0 {
+            if let stream { budget -= stream.build(triangles: budget) }
         }
         animateFalls(dt: dt)
+        // (the race ended at its paid line and the drive went on into the park ride: race/index.js
+        // 'end' hides the field, the gate and the standings; the fans by the line cheer on, drawFans)
+        if !racing.isEmpty, runner.race == nil { hideRace(fans: false) }
         for (i, pose) in out.rivals.enumerated() where i < racing.count {
             place(racing[i], pose, dt: running ? dt : 0, eye: e, lamps: i < out.rivalLamps.count ? out.rivalLamps[i] : nil)
         }
@@ -1372,6 +1417,8 @@ final class DriveSession {
         guard let file = sceneryFile, let holder = holders[node], var model = holder.components[ModelComponent.self] else { return false }
         let gone = held.gone(from: node)
         if gone.isEmpty {
+            // (a node made without props that stand again is made whole)
+            if holderRest[node] == nil, madeWithout.contains(node) { sceneryStream?.remake(node); return true }
             guard let rest = holderRest[node] else { return true }
             model.mesh = rest
             holder.components.set(model)
@@ -1454,12 +1501,37 @@ final class DriveSession {
         }
         holderRest.removeAll()
         held.standAll()
+        // (and those made without some props are made whole again)
+        for node in madeWithout { sceneryStream?.remake(node) }
+        madeWithout.removeAll()
     }
 
-    /// Draw the chunks whose squares are near the cab, and no others.
-    private static func show(_ chunks: [Entity], _ culling: SceneryCulling?, x: Double, z: Double) {
-        guard let culling else { return }
-        for (i, on) in culling.visible(x: x, z: z).enumerated() where chunks[i].isEnabled != on { chunks[i].isEnabled = on }
+    /// The nodes of a file under its chunks (the top nodes `isChunk` names): those a ChunkStream makes and drops.
+    private static func underChunk(_ file: FCMeshFile, isChunk: (String) -> Bool) -> (Int) -> Bool {
+        let nodes = file.header.nodes
+        var top = Array(repeating: -1, count: nodes.count)
+        for i in nodes.indices {
+            var at = i, steps = 0
+            while nodes[at].parent >= 0, nodes[at].parent < nodes.count, steps < nodes.count { at = nodes[at].parent; steps += 1 }
+            top[i] = at
+        }
+        let chunks = Set(nodes.indices.filter { nodes[$0].parent < 0 && isChunk(nodes[$0].name) })
+        return { i in chunks.contains(top[i]) }
+    }
+
+    /// Every stream's chunks shown and made round (x, z) at once (a drive's start).
+    private func primeStreams(x: Double, z: Double) {
+        let started = Date()
+        for stream in [sceneryStream, cityStream, roadStream] { stream?.buildAll(x: x, z: z) }
+        streamsPrimed = true
+        let made = [sceneryStream, cityStream, roadStream].compactMap { $0?.made }
+        say("made the scenery and the city round the cab: \(made.reduce(0) { $0 + $1.nodes }) models, \(made.reduce(0) { $0 + $1.triangles }) triangles in \(String(format: "%.2f", Date().timeIntervalSince(started))) s")
+    }
+
+    /// A model made after the scene loaded, lit from the sky as the rest are.
+    private func lightOne(_ entity: Entity) {
+        guard let light = skyLight else { return }
+        entity.components.set(ImageBasedLightReceiverComponent(imageBasedLight: light))
     }
 
     private func animateFalls(dt: Double) {
@@ -1533,6 +1605,11 @@ extension Entity {
     func forEachModel(_ body: (ModelEntity) -> Void) {
         if let model = self as? ModelEntity { body(model) }
         for child in children { child.forEachModel(body) }
+    }
+    /// Every entity at or under this one that has a model but is not a model entity (a stream's made models).
+    func forEachModelled(_ body: (Entity) -> Void) {
+        if !(self is ModelEntity), components.has(ModelComponent.self) { body(self) }
+        for child in children { child.forEachModelled(body) }
     }
 }
 

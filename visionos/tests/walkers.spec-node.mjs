@@ -10,7 +10,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createDriveCore } from '../core/drive-core.mjs';
+import { createDriveCore, alongWays } from '../core/drive-core.mjs';
 import { makeSideCurbs, CHUNK_M } from '../core/side-curbs.mjs';
 import { createStreetWalkers, walkerChunk, LOCAL_WALKER_IDS } from '../core/walkers.mjs';
 import { gameSideCurbs } from './game-side-curbs.mjs';
@@ -29,12 +29,8 @@ const recordText = readFileSync(PEOPLE_FILE('embarcadero'), 'utf8');
 const committed = JSON.parse(recordText);
 const def = slice.drive;
 const DT = 1 / 60;
-/** Points every 4 m along the course's line. */
-const line = (route) => {
-  const out = [];
-  for (let s = def.from; s <= def.to; s += 4) { const p = route.at(s, 0); out.push([p.x, p.z]); }
-  return out;
-};
+/** Points every 4 m along the drive's ways (the course, then the park ride), as the record's export takes them. */
+const line = (core) => alongWays(core.ways, 4).map((p) => [p.x, p.z]);
 const boxAway = (points, cx, cz) => {
   let best = Infinity;
   const x0 = cx * CHUNK_M, z0 = cz * CHUNK_M, x1 = x0 + CHUNK_M, z1 = z0 + CHUNK_M;
@@ -49,7 +45,7 @@ test('the people record keeps the chunks where the slice lays out the game\'s ow
   const core = createDriveCore(sliceText);
   const game = await gameSideCurbs(loaded);
   const record = committed.walkers;
-  const points = line(core.route);
+  const points = line(core);
   assert.equal(record.reach, walkerReach(def.buffer));
   // -- every kept chunk lays out on the slice the game's own walks, to the bit
   let walks = 0;
@@ -63,10 +59,10 @@ test('the people record keeps the chunks where the slice lays out the game\'s ow
     assert.ok(boxAway(points, cx, cz) <= record.reach);
   }
   assert.equal(walks, record.checked.walks);
-  // -- and every chunk with walks the cab passes within 100 m of is kept: out to there the slice holds the city whole
+  // -- and every chunk with walks the cab passes within 100 m of is kept: within its buffer the slice holds the city whole
   const kept = new Set(record.chunks);
   const xs = points.map((p) => p[0]), zs = points.map((p) => p[1]);
-  let near = 0, beside = 0;
+  let near = 0, beside = 0, edge = 0;
   const heldIds = new Set(record.bike.stations.map((st) => st.id));
   const apart = gameBikeShare().stations.filter((st) => !heldIds.has(st.id) && points.some(([x, z]) => Math.hypot(x - st.x, z - st.z) < def.buffer * 0.7 + 270));
   for (let cx = Math.floor((Math.min(...xs) - 100) / CHUNK_M); cx <= Math.floor((Math.max(...xs) + 100) / CHUNK_M); cx++)
@@ -74,23 +70,34 @@ test('the people record keeps the chunks where the slice lays out the game\'s ow
       if (boxAway(points, cx, cz) > 100) continue;
       if (!localRoutes(game.inspectChunk(cx, cz), loaded.world).length) continue;
       near++;
-      // (unless a walk of it passes a dock the slice cannot place as the page does)
+      // (unless a walk of it passes a dock the slice cannot place as the page does, or the chunk
+      // reaches out past the slice's buffer and its kerbs differ only out there: a chunk is 64 m)
       if (!kept.has(`${cx},${cz}`)) {
-        const walksOf = localRoutes(game.inspectChunk(cx, cz), loaded.world);
-        assert.ok(walksOf.some((w) => apart.some((st) => w.path.xs.some((x, i) => Math.hypot(x - st.x, w.path.zs[i] - st.z) < FIXTURE_REACH_M.dock))),
-          `chunk ${cx},${cz} (within 100 m of the course) is kept, or passes a dock the slice does not place`);
-        beside++;
+        const theirs = game.inspectChunk(cx, cz), walksOf = localRoutes(theirs, loaded.world);
+        if (walksOf.some((w) => apart.some((st) => w.path.xs.some((x, i) => Math.hypot(x - st.x, w.path.zs[i] - st.z) < FIXTURE_REACH_M.dock)))) { beside++; continue; }
+        const text = (g) => JSON.stringify(g), ours = core.sideCurbs.inspectChunk(cx, cz).segments;
+        const mine = new Set(ours.map(text)), gameSet = new Set(theirs.segments.map(text));
+        const differ = [...ours.filter((g) => !gameSet.has(text(g))), ...theirs.segments.filter((g) => !mine.has(text(g)))];
+        const off = (p) => Math.min(...points.map(([x, z]) => Math.hypot(x - p.x, z - p.z)));
+        assert.ok(differ.length && differ.every((g) => off(g.a) > def.buffer && off(g.b) > def.buffer),
+          `chunk ${cx},${cz} (within 100 m of the ways) is kept, passes a dock the slice does not place, or differs only past the slice's ${def.buffer} m`);
+        edge++;
       }
     }
   assert.ok(beside <= record.checked.besideApart, `${beside} chunks within 100 m left out beside a dock`);
-  assert.ok(near > 200 && record.chunks.length > 300 && walks > 500, `${near} chunks with walks within 100 m, ${record.chunks.length} kept, ${walks} walks`);
+  assert.ok(edge <= record.checked.unlike, `${edge} chunks within 100 m whose kerbs differ past the buffer`);
+  assert.ok(near > 200 && record.chunks.length > 300 && walks > 500, `${near} chunks with walks within 100 m, ${record.chunks.length} kept, ${walks} walks, ${edge} differing only past the buffer`);
   // -- the patios are the page's own plan's, in its order, those near the course all of them; the docks' stations and lengths the page's
   const plan = JSON.parse(JSON.stringify(await gamePatioPlan(loaded)));
   const keys = plan.map((p) => p.key);
   assert.deepStrictEqual(record.patios, plan.filter((p) => record.patios.some((it) => it.key === p.key)));
+  // (all of them within 300 m of the course, where the slice holds the traffic's wide ground, and
+  // within 200 m of the park ride, whose slice is its buffer: the nearest left out there is 218 m off)
+  const course = alongWays([core.ways[0]], 4).map((p) => [p.x, p.z]);
   for (const p of plan) {
-    const d = Math.min(...points.map(([x, z]) => Math.hypot(x - p.x, z - p.z)));
-    if (d < 300) assert.ok(record.patios.some((it) => it.key === p.key), `the patio ${p.key} (${Math.round(d)} m off the course)`);
+    const d = Math.min(...course.map(([x, z]) => Math.hypot(x - p.x, z - p.z)));
+    const dWays = Math.min(...points.map(([x, z]) => Math.hypot(x - p.x, z - p.z)));
+    if (d < 300 || dWays < def.buffer + 40) assert.ok(record.patios.some((it) => it.key === p.key), `the patio ${p.key} (${Math.round(d)} m off the course, ${Math.round(dWays)} m off the ways)`);
   }
   assert.equal(record.patios.length + record.checked.patiosApart, plan.length);
   assert.equal(new Set(keys).size, keys.length);
@@ -98,13 +105,20 @@ test('the people record keeps the chunks where the slice lays out the game\'s ow
   assert.deepStrictEqual(record.bike.lengths, bike.lengths);
   const byId = new Map(bike.stations.map((st) => [st.id, st]));
   for (const st of record.bike.stations) assert.deepStrictEqual(st, byId.get(st.id));
-  // (of the stations a cab the drive keeps on can plan, BIKE_PLAN_M round it, those the slice places as the page does; all within 110 m of the course)
+  // (of the stations a cab the drive keeps on can plan, BIKE_PLAN_M round it, those the slice places as the page does; all within
+  // 110 m of the course; along the park ride, whose slice is only its buffer, one 30 m off Arguello Blvd is left out: it snaps to
+  // a cross street whose kerbs run on past the slice, so the slice cannot say it places it as the page does)
   let reachable = 0;
+  const rideApart = [];
   for (const st of bike.stations) {
-    const d = Math.min(...points.map(([x, z]) => Math.hypot(x - st.x, z - st.z)));
-    if (d < def.buffer * 0.7 + 260) reachable++;
-    if (d < 110) assert.ok(record.bike.stations.some((it) => it.id === st.id), `station ${st.id} (${Math.round(d)} m off the course)`);
+    const d = Math.min(...course.map(([x, z]) => Math.hypot(x - st.x, z - st.z)));
+    const dWays = Math.min(...points.map(([x, z]) => Math.hypot(x - st.x, z - st.z)));
+    if (dWays < def.buffer * 0.7 + 260) reachable++;
+    const held = record.bike.stations.some((it) => it.id === st.id);
+    if (d < 110) assert.ok(held, `station ${st.id} (${Math.round(d)} m off the course)`);
+    else if (dWays < 110 && !held) rideApart.push(st.id);
   }
+  assert.deepEqual(rideApart, ['bfb90ed7-6039-4c61-9b13-fb60b1786dde'], 'the docks within 110 m of the park ride that the record leaves out');
   assert.equal(record.bike.stations.length + record.checked.stationsApart, reachable);
 
   // -- who they are: each walker of a kept chunk, then the market's people, each with a look

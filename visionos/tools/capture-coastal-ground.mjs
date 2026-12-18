@@ -32,6 +32,7 @@ import { fileURLToPath } from 'node:url';
 import { SLICE_FILE } from './export-slice.mjs';
 import { LOOK_LEVEL } from './capture-landforms.mjs';
 import { DRIVE_WEATHER } from '../core/drive-core.mjs';
+import { wayPoints } from '../core/slices.mjs';
 
 const root = new URL('../../', import.meta.url);
 const TOOL = 'visionos/tools/capture-coastal-ground.mjs';
@@ -86,9 +87,15 @@ export function sliceSquares(slice) {
   return slice.render.tiles.map((t) => { const [i, j] = t.match(/^t(-?\d+)_(-?\d+)$/).slice(1).map(Number); return [i * TILE_M, j * TILE_M, (i + 1) * TILE_M, (j + 1) * TILE_M]; });
 }
 
-/** The game's sites that reach the course's tiles, with the part of their bounds over them (the picture's bounds). */
+/** How near the car comes before the game makes a site (ground.js update: `if (distance > 1000 || ...) continue;`). */
+export const SITE_LOAD_M = 1000;
+
+/**
+ * The game's sites that reach the course's tiles and that the game makes from the drive (within
+ * SITE_LOAD_M of its streets), with the part of their bounds over those tiles (the picture's bounds).
+ */
 export function coastalSites(slice) {
-  const squares = sliceSquares(slice);
+  const squares = sliceSquares(slice), points = wayPoints(slice);
   const out = [];
   for (const file of SITE_FILES) {
     const doc = JSON.parse(readFileSync(new URL(file, root), 'utf8'));
@@ -96,6 +103,7 @@ export function coastalSites(slice) {
       const [x0, z0, x1, z1] = spec.bounds;
       const over = squares.filter((s) => s[0] < x1 && s[2] > x0 && s[1] < z1 && s[3] > z0);
       if (!over.length) continue;
+      if (!points.some(([x, z]) => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)) <= SITE_LOAD_M)) continue;
       // (the picture: the site's bounds cut to the tiles it is over, on whole texels of its photograph)
       const lo = [Math.max(x0, Math.min(...over.map((s) => s[0]))), Math.max(z0, Math.min(...over.map((s) => s[1])))];
       const hi = [Math.min(x1, Math.max(...over.map((s) => s[2]))), Math.min(z1, Math.max(...over.map((s) => s[3])))];

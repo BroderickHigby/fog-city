@@ -494,6 +494,18 @@ public final class DriveCore {
         return info
     }
 
+    /// The park ride the core booked at the opening run's paid finish (a "park" event: drive-core.mjs
+    /// startParkRide, as the web game's sticky books it): the race is over and the ride is a fare on
+    /// a shift of its own, which the loop reads as any shift's from here on. Returns that shift.
+    @discardableResult
+    public func adoptParkRide() -> ShiftInfo? {
+        let text = call("shiftInfo", []) { $0?.toString() } ?? "null"
+        guard let info = try? JSONDecoder().decode(ShiftInfo.self, from: Data(text.utf8)) else { return nil }
+        shift = info
+        race = nil
+        return info
+    }
+
     /// The shift's dashboard lines as the game words them after the last tick; nil outside a shift.
     public func fareText() -> FareText? {
         guard shift != nil else { return nil }

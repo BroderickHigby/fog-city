@@ -43,6 +43,12 @@ function clip(poly, axis, lo, hi) {
   return cut(cut(poly, (p) => p[axis] >= lo, lo), (p) => p[axis] <= hi, hi);
 }
 
+/** Twice a triangle's area. */
+const twiceArea = (p, q, r) => {
+  const e1 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], e2 = [r[0] - p[0], r[1] - p[1], r[2] - p[2]];
+  return Math.hypot(e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]);
+};
+
 /**
  * A triangle cut on the tile grid: [{ ix, iz, tri: [[x,y,z] x3] | null }] (null: the whole triangle,
  * which lies in one tile; otherwise its pieces, fanned, each in the tile its centre lies in).
@@ -62,7 +68,12 @@ export function cutOnTiles(a, b, c, tileM = TILE_M) {
       const cx = piece.reduce((s, p) => s + p[0], 0) / piece.length, cz = piece.reduce((s, p) => s + p[2], 0) / piece.length;
       // (a piece on a grid line belongs to the one tile its centre is in)
       if (Math.floor(cx / tileM) !== i || Math.floor(cz / tileM) !== j) continue;
-      for (let k = 1; k + 1 < piece.length; k++) out.push({ ix: i, iz: j, tri: [piece[0], piece[k], piece[k + 1]] });
+      // (the clip can repeat a corner where a side runs along a grid line: a fan triangle with no
+      // area there sits on the line, so in neither tile; it draws nothing and is left out)
+      for (let k = 1; k + 1 < piece.length; k++) {
+        const tri = [piece[0], piece[k], piece[k + 1]];
+        if (twiceArea(...tri) > 1e-9) out.push({ ix: i, iz: j, tri });
+      }
     }
   }
   return out;

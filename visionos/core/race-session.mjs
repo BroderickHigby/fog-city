@@ -16,7 +16,7 @@
 //
 // Pure: no three.js, no DOM, no clock, no Math.random.
 import { DT } from '../../src/sim/contract.ts';
-import { createRaceState, stepRace, startNow, restartCountdown, locked, brakesHeld, racing, GO_TICK, TIMING, HZ } from '../../waterfront/race/state.mjs';
+import { createRaceState, stepRace, stopRace, startNow, restartCountdown, locked, brakesHeld, racing, GO_TICK, TIMING, HZ } from '../../waterfront/race/state.mjs';
 import { createField, stepRivals, gridSlots, orderFor, standings, carView, FIELD } from '../../waterfront/race/field.mjs';
 import { receiveHit, daxCircles, daxBody, daxGain, readyCells, daxPoseAt } from '../../waterfront/race/rival-driver.mjs';
 import { activeTune } from '../../waterfront/race/tune.mjs';
@@ -109,7 +109,7 @@ export function createRaceSession(env, options = {}) {
   // (race/index.js: `const marina = opening?.route.at(opening.finish);`, where the fans keep cheering
   // after a paid finish, and the paid finish itself, fieldResult's `reward: settled.rewardCents`)
   const marina = course.opening ? route.at(finish) : null;
-  let paid = 0;
+  let paid = 0, finishSeen = null;
   const count = Math.max(0, Math.min(FIELD.length, Math.round(Number.isFinite(options.rivals) ? options.rivals : FIELD.length)));
   const entries = FIELD.slice(0, count);
   const seed = (Number.isFinite(options.seed) ? options.seed : 1) >>> 0;
@@ -248,6 +248,7 @@ export function createRaceSession(env, options = {}) {
         const award = settled.reward ?? settled.purse;
         if (award) meter.adjust(award.id, award.cents);
         paid = settled.rewardCents;
+        finishSeen = { place, of: rivals.length + 1, seconds: e.seconds, title: ordinal(place) + ' of ' + (rivals.length + 1), clock: raceClock(e.seconds) };
         events.push({ type: 'finish', place, of: rivals.length + 1, seconds: e.seconds, cents: e.deltaCents, how: e.how,
           first: first === 'player' ? HUD_WORDS.you : rivals.find((it) => it.key === first)?.entry.name ?? null,
           // (race/index.js banner and the result's title and time)
@@ -607,6 +608,19 @@ export function createRaceSession(env, options = {}) {
     /** The traffic cars the race keeps off its street now (their own states, kept for their return). */
     get hidden() { return hidden; },
     restoreCourse,
+    /**
+     * Has the opening run paid at its line, the player across it (sticky/index.js: an opening run
+     * at its banner or result, `raceInfo.how === 'line' && result.reward > 0 && raceInfo.field.crossed.player > 0`)?
+     * The game then leaves the race at once and books the park ride (showFinish).
+     */
+    paidFinish: () => Boolean(state.openingRun) && (state.phase === 'banner' || state.phase === 'result') && state.how === 'line' && paid > 0 && crossedAt.has('player'),
+    /** race/index.js stop (sticky/index.js leaveRace at the banner or the result: race-state.mjs stopRace, its 'end' handled). */
+    stop() { const r = stopRace(state); state = r.state; handle(r.events); },
+    /** The taxi's wallet now (taximeter.mjs read), and what the device keeps, the line's pay in it. */
+    wallet: () => meter.read(),
+    kept: () => ({ ...kept }),
+    /** The player's result at the line (its place, of how many, the time and its words), or null before it. */
+    finishResult: () => finishSeen,
     racing: () => racing(state),
     /** The race key map drives the car while the race tune does (main.js tuneNow). */
     keyMap: () => locked(state),
