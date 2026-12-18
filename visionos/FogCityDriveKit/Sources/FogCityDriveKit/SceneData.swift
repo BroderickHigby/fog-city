@@ -290,6 +290,9 @@ public struct SceneManifest: Decodable {
                 public var led: Bool
                 public var source: String
                 public var lenses: [Lens]
+                /// The soft flares round its lamps (LampGlow.CabFlare; lit as `traffic.glow` says the
+                /// game's shader lights a flare); nil in a scene exported before them.
+                public var flares: [LampGlow.CabFlare]?
             }
             public var lamps: Lamps?
             /// The close-up and far models, for a rival the game draws tiered (race/field-game.js

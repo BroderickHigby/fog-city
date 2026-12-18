@@ -73,6 +73,9 @@ final class DriveSession {
     private var kerbPlace: [String: Int] = [:]
     /// The street's moving traffic, drawn where the drive has each car in sight.
     private var traffic: TrafficCars?
+    /// The soft flares round cars' lit lamps (the game's taxi-lighting/glow.js): the profile's
+    /// picture and the looks the traffic's and the race's cabs share; nil with -lampGlow NO.
+    private var lampFlares: LampFlareLooks?
     /// The people on the pavements, drawn where the drive has each one in sight.
     private var people: PeopleFigures?
     /// The people nearest the cab as the game's skinned crowd bodies (view.js's near tier).
@@ -138,6 +141,10 @@ final class DriveSession {
         /// none for the field's street cars, whose views light no lamp.
         var lenses: [RivalLens] = []
         let led: Bool
+        /// The soft flares round a cab's lamps (scene.json `lamps.flares`, the game's own glow points),
+        /// under its sprung body, with each one's record; none for the field's street cars.
+        var flares: LampFlareSet?
+        let flareLamps: [LampGlow.CabFlare]
     }
     private struct RivalLens {
         let lens: SceneManifest.Race.Rival.Lamps.Lens
@@ -583,13 +590,19 @@ final class DriveSession {
             }
             // The street's moving traffic: the drive lists its cars, the scene has each family's
             // models. Every frame says which are in sight and where.
+            // (-lampGlow NO: no flare round the lamps, the lenses alone glowing)
+            if model.lampGlow, let glow = manifest.traffic?.glow {
+                do {
+                    lampFlares = try LampFlareLooks(glow: glow, dir: dir)
+                } catch {
+                    say("the lamps' flares could not be made (\(glow.picture.file)): \(error)")
+                }
+            }
             if var scene = manifest.traffic, let listed = runner.sync({ $0.core.traffic() }), let info = listed {
                 if info.cars.count == scene.cars {
                     // (-nearCars NO: the middle model within 25 m too)
                     if !model.nearCars { for family in Array(scene.models.keys) { scene.models[family]?.near = nil } }
-                    // (-lampGlow NO: no flare round the lamps, the lenses alone glowing)
-                    if !model.lampGlow { scene.glow = nil }
-                    let cars = TrafficCars(info: info, scene: scene, dir: dir) { [weak self] entity in self?.lightFromSky(entity) }
+                    let cars = TrafficCars(info: info, scene: scene, dir: dir, flares: lampFlares) { [weak self] entity in self?.lightFromSky(entity) }
                     world.addChild(cars.root)
                     traffic = cars
                 } else {
@@ -853,9 +866,16 @@ final class DriveSession {
                 lenses.append(RivalLens(lens: lens, node: node, dark: dark, colour: UIColor(red: CGFloat(c.x), green: CGFloat(c.y), blue: CGFloat(c.z), alpha: 1), shown: 0))
             }
         }
+        // (and its lamps' flares, where the game's lighting put them in the sprung body's frame)
+        var flares: LampFlareSet?
+        let flareLamps = entry.lamps?.flares ?? []
+        if let looks = lampFlares, !flareLamps.isEmpty {
+            flares = LampFlareSet(flareLamps.map { (at: $0.point, normal: $0.facing, light: $0.light, size: $0.size, name: "\($0.lamp)-flare") },
+                                  on: body, looks: looks)
+        }
         let car = RivalCar(chassis: chassis, body: body, wheels: wheels, models: models, tier: 1, tag: tag,
                            driver: driver, driverByDistance: entry.driver?.byDistance ?? false, seated: false,
-                           lenses: lenses, led: entry.lamps?.led ?? false)
+                           lenses: lenses, led: entry.lamps?.led ?? false, flares: flares, flareLamps: flareLamps)
         rivalCars[id] = car
         return car
     }
@@ -1026,6 +1046,14 @@ final class DriveSession {
                 }
                 lens.node.model = component
                 car.lenses[i].shown = glow
+            }
+            // (taxi-lighting/index.js apply(): each flare's level by its lamps, the stop lamps' as the
+            // lenses take it, an LED bank's at once; glow.js lights it by how it faces the eye)
+            if var flares = car.flares, let eye, let looks = lampFlares {
+                let brake = car.led ? lamps.stopNow : lamps.stop
+                let levels = car.flareLamps.map { $0.level(brake: brake, reverse: lamps.reverse) }
+                flares.update(matrix: pose.chassisMatrix * pose.bodyMatrix, eye: eye, looks: looks) { $0 < levels.count ? levels[$0] : 0 }
+                car.flares = flares
             }
         }
         rivalCars[id] = car

@@ -405,6 +405,34 @@ final class TrafficTests: XCTestCase {
         XCTAssertEqual(g.seeThrough(tail: true).scale, 1.05, accuracy: 1e-12)
     }
 
+    /// The race's two cabs carry the flares the game's own cab lighting draws round their lamps
+    /// (taxi-lighting/index.js, read from its glow points by capture-game-cabs.mjs): Moss's taxi 11,
+    /// Dax's car 7, each lit as the sum of its lamps' levels as apply() lights it.
+    func testTheRaceCabsFlareAsTheGamesCabLightingDrawsThem() throws {
+        let manifest = try SceneManifest.load(Paths.scene.appendingPathComponent("scene.json"))
+        let g = try XCTUnwrap(manifest.traffic?.glow)
+        let rivals = try XCTUnwrap(manifest.race?.rivals)
+        let moss = try XCTUnwrap(rivals.first { $0.id == "moss" }?.lamps?.flares)
+        let dax = try XCTUnwrap(rivals.first { $0.id == "dax" }?.lamps?.flares)
+        XCTAssertEqual(moss.map(\.lamp), ["tail", "tail", "tail", "tail", "tail", "tail", "chmsl", "reverse", "reverse", "reverse", "reverse"])
+        XCTAssertEqual(dax.map(\.lamp), ["guide", "guide", "centre", "reverse", "reverse", "reverse", "reverse"])
+        for r in rivals where r.id != "moss" && r.id != "dax" { XCTAssertNil(r.lamps?.flares, "\(r.id): a street car's view lights no lamp") }
+        XCTAssertEqual(moss[0].point, SIMD3(0.4290571, 0.8798808, 2.385434))
+        XCTAssertEqual(moss[0].size, 0.36)
+        XCTAssertEqual(moss[0].light, SIMD3(1, 0.09, 0.04))
+        XCTAssertEqual(moss[7].light, SIMD3(1, 0.9, 0.76))
+        // (a stop lamp's by its brake, a reversing lamp's by its reversing; Dax's guide and centre banks at their shares)
+        XCTAssertEqual(moss[0].level(brake: 0.5, reverse: 0), 0.5, accuracy: 1e-12)
+        XCTAssertEqual(moss[0].level(brake: 0, reverse: 1), 0)
+        XCTAssertEqual(moss[7].level(brake: 1, reverse: 0.25), 0.25, accuracy: 1e-12)
+        XCTAssertEqual(dax[0].level(brake: 1, reverse: 0), 0.19, accuracy: 1e-12)
+        XCTAssertEqual(dax[2].level(brake: 1, reverse: 0), 0.65, accuracy: 1e-12)
+        XCTAssertEqual(dax[2].level(brake: 0.5, reverse: 0), 0.325, accuracy: 1e-12)
+        XCTAssertEqual(g.diameter(size: moss[0].size), 0.288, accuracy: 1e-12)
+        XCTAssertEqual(g.seeThrough(moss[7].light).colour, SIMD3(1, 0.9, 0.76))
+        XCTAssertEqual(g.seeThrough(moss[7].light).scale, 1.05, accuracy: 1e-12)
+    }
+
     /// A lens is given a new glow a step at a time and at the two ends (a RealityKit material is a
     /// value to assign to its part; the web game sets its lens every frame): through the game's
     /// filament a lamp lights in four steps and fades in six.

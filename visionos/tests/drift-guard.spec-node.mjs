@@ -4743,9 +4743,29 @@ test("the soft flare round a moving car's lit lamps is still glow.js's, placed b
     'if (!set.mid.userData.fcLamps) refineFamily(set.mid, v.model, env());',
   ]) assert.ok(view.includes(line), `traffic-view.js: ${line}`);
   // (the app: each flare a billboard of the round picture, its light read back from the lens's glow)
-  const swift = read('visionos/FogCityVision/Sources/TrafficCars.swift'), kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/Traffic.swift');
-  assert.ok(swift.includes('holder.components.set(BillboardComponent())'), 'TrafficCars: each flare turned to the eye');
-  assert.ok(swift.includes('quad.position = SIMD3(0, 0, Float(g.pullM))'), 'TrafficCars: drawn pullM nearer the eye');
+  const swift = read('visionos/FogCityVision/Sources/LampFlares.swift'), kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/Traffic.swift');
+  assert.ok(swift.includes('holder.components.set(BillboardComponent())'), 'LampFlareSet: each flare turned to the eye');
+  assert.ok(swift.includes('quad.position = SIMD3(0, 0, Float(looks.glow.pullM))'), 'LampFlareSet: drawn pullM nearer the eye');
+  // (the race's cabs: capture-game-cabs.mjs reads their flares from the game's own glow points, each
+  // one's level dark, braking and backing; the app sums them by the lamps' levels, as apply() does)
+  const cab = read('waterfront/taxi-lighting/index.js');
+  for (const line of [
+    'const glow = createGlow(Math.max(1, glows.length));',
+    'const at = g.bulb.centre.clone().addScaledVector(g.bulb.normal, 0.02).applyMatrix4(modelToBody);',
+    "g.slot = glow.push(at, n, g.color ?? (g.lamp === 'reverse' ? GLOW_COLORS.white : GLOW_COLORS.red), g.size, 0);",
+    'body.add(glow.points);',
+    '      let strength = level.brake;',
+    "      if (g.lamp === 'head') strength = lampWeather.head * .53;",
+    "      if (g.lamp === 'reverse') strength = level.reverse;",
+    "      if (g.lamp === 'tail') strength = stopTail(level.tail, level.brake, .2, 1);",
+    "      if (g.lamp === 'guide') strength = stopTail(level.tail, level.brake, .10, .19);",
+    "      if (g.lamp === 'stop' || g.lamp === 'centre') strength *= .65;",
+    '      glow.setLevel(g.slot, strength);',
+    "level[k] = hasLedBanks && k === 'brake' && dt > 0 ? target[k] : filament(level[k], target[k], dt);",
+    'glows: glows.map((g) => g.lamp),',
+  ]) assert.ok(cab.includes(line), `taxi-lighting/index.js: ${line}`);
+  assert.ok(kit.includes('Swift.max(0, dark + (brake - dark) * b + (reverse - dark) * r)'), 'LampGlow.CabFlare.level: the sum apply() makes');
+  assert.ok(read('visionos/FogCityVision/Sources/DriveSession.swift').includes('let brake = car.led ? lamps.stopNow : lamps.stop'), "the rivals' flares by the brake an LED bank or a filament shows");
   assert.ok(kit.includes('return stopShare * t * (1 - brake) + brake'), "LampGlow.stopLevel: fleet.js's stop level");
   assert.ok(kit.includes('let a = level * t * t * (3 - 2 * t) * weather.glow * (1 - fogShare * fog)'), "LampGlow.alpha: glow.js's light");
 });

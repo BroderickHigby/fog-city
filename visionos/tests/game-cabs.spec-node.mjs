@@ -113,3 +113,49 @@ test('each cab\'s lenses that light were read from the game\'s lighting: one nod
     [['body_11', 'light_taillight', 'brake', CAB_EMISSIVE.brake], ['body_18', 'light_reverse', 'reverse', CAB_EMISSIVE.reverse], ['chmsl', 'light_taillight', 'brake', CAB_EMISSIVE.chmsl]]);
   assert.ok(read('waterfront/taxi-lighting/index.js').includes("stop.name = 'chmsl';"));
 });
+
+test("each cab's lamp flares were read from the game's own glow points: where, which way, how big, and each one's level by its lamps", async () => {
+  const { GLOW_COLORS } = await import('../../waterfront/taxi-lighting/glow.js');
+  const { WEATHER_LAMPS, stopTail } = await import('../../waterfront/taxi-lighting/conditions.mjs');
+  const w = WEATHER_LAMPS[CAB_WEATHER], f32 = (v) => +Math.fround(v).toPrecision(7);
+  // (index.js apply(): every flare's strength by its lamp, with the tail lamps at the weather's level)
+  const strength = (lamp, brake, reverse) => {
+    let s = brake;
+    if (lamp === 'head') s = w.head * 0.53;
+    if (lamp === 'reverse') s = reverse;
+    if (lamp === 'tail') s = stopTail(w.tail, brake, 0.2, 1);
+    if (lamp === 'guide') s = stopTail(w.tail, brake, 0.1, 0.19);
+    if (lamp === 'stop' || lamp === 'centre') s *= 0.65;
+    return f32(s);
+  };
+  // (index.js: the sizes it pushes each glow at)
+  const sizes = { tail: [0.36, 0.22], chmsl: [0.3], reverse: [0.34], guide: [0.15], stop: [0.22], centre: [0.1], head: [0.32] };
+  const want = { hardtop: { tail: 6, chmsl: 1, reverse: 4 }, 'riptide-spider': { guide: 2, centre: 1, reverse: 4 } };
+  const scene = JSON.parse(read('visionos/FogCityVision/Resources/Scene/embarcadero/scene.json'));
+  for (const car of Object.keys(GAME_CABS)) {
+    const R = readGameCab(car).record, flares = R.lamps.flares;
+    assert.equal(flares.length, R.lamps.glows, `${car}: one record a glow point`);
+    const count = {};
+    for (const g of flares) count[g.lamp] = (count[g.lamp] ?? 0) + 1;
+    assert.deepEqual(count, want[car], car);
+    for (const g of flares) {
+      assert.deepEqual([g.dark, g.brake, g.reverse], [strength(g.lamp, 0, 0), strength(g.lamp, 1, 0), strength(g.lamp, 0, 1)], `${car} ${g.lamp}: its level dark, braking, backing`);
+      assert.deepEqual(g.colour, (g.lamp === 'reverse' ? GLOW_COLORS.white : GLOW_COLORS.red).map(f32), `${car} ${g.lamp}`);
+      assert.ok(sizes[g.lamp].map(f32).includes(g.size), `${car} ${g.lamp}: size ${g.size}`);
+      assert.ok(Math.abs(Math.hypot(...g.normal) - 1) < 1e-5, `${car} ${g.lamp}: a unit normal`);
+      // (at the car's back, at a lamp's height)
+      assert.ok(g.at[2] > 1.3 && g.at[2] < 2.6 && g.at[1] > 0.2 && g.at[1] < 1.2, `${car} ${g.lamp} at ${g.at}`);
+    }
+    // (in mirrored pairs, to a tenth of a millimetre as the model has them, but for the high stop lamp and the centre bank, on the middle)
+    for (const g of flares) {
+      if (Math.abs(g.at[0]) < 1e-6) continue;
+      assert.ok(flares.some((o) => o.lamp === g.lamp && Math.abs(o.at[0] + g.at[0]) < 1e-4 && Math.abs(o.at[2] - g.at[2]) < 1e-4), `${car} ${g.lamp}: mirrored`);
+    }
+    // (scene.json carries them as recorded, for the rival who drives that car)
+    const rival = scene.race.rivals.find((r) => r.id === (car === 'hardtop' ? 'moss' : 'dax'));
+    assert.deepEqual(rival.lamps.flares, flares, `${rival.id}: scene.json has the flares`);
+  }
+  // (Moss's taxi: the stop lamps' two pairs and the wing pair, the high stop lamp and two reversing pairs, by the game's lens bulbs)
+  const moss = readGameCab('hardtop').record.lamps.flares;
+  assert.deepEqual(moss.filter((g) => g.lamp === 'tail').map((g) => g.size), [0.36, 0.36, 0.22, 0.22, 0.22, 0.22]);
+});

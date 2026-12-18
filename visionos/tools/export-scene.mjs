@@ -3046,6 +3046,9 @@ export async function exportScene(id = 'embarcadero') {
   // full level (its emissive intensity as taxi-lighting/index.js apply() sets it) and its colour
   // ("#rrggbb", the material's emissive); `led`: the car's stop lamps are LED banks, which follow
   // their target at once where a filament rises and fades. The file keeps every lens dark.
+  // `flares`: the soft flares the game's lighting draws round its lamps (glow.js points), each in
+  // the body's frame with its lamp, colour, size and its level dark, at a full brake and backing;
+  // drawn as traffic.glow says the shader lights them.
   const cabLamps = (cab, model) => {
     const lenses = cab.record.lamps.lenses.map((l) => {
       const nodes = model.nodes.filter((n) => n.name === l.node);
@@ -3053,7 +3056,7 @@ export async function exportScene(id = 'embarcadero') {
       if (nodes.length !== 1 || parts.length !== 1) throw new Error(`the ${cab.car} cab: its lens ${l.node} (${l.material}) is not one part of one node`);
       return { node: l.node, part: parts[0], lamp: l.lamp, full: l.full, colour: l.emissive };
     });
-    return { led: cab.record.lamps.led, source: 'waterfront/taxi-lighting/index.js', lenses };
+    return { led: cab.record.lamps.led, source: 'waterfront/taxi-lighting/index.js', lenses, flares: cab.record.lamps.flares };
   };
   const rivals = [];
   for (const entry of slice.race?.field ?? []) {

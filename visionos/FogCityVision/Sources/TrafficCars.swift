@@ -33,24 +33,16 @@ final class TrafficCars {
         /// The glow its lenses show now (TrafficLamps.shown).
         var glow = 0.0
     }
-    /// One lamp's flare: turned to the eye where its glow stands (its anchor `liftM` out along the
-    /// lamp's normal, in the car's frame), its round picture `pullM` nearer the eye, and the step of
-    /// light it shows (0: none).
-    private struct Flare {
-        let holder: Entity
-        let quad: ModelEntity
-        let at: SIMD3<Double>
-        let normal: SIMD3<Double>
-        let tail: Bool
-        var step = 0
-    }
     private struct Car {
         /// Placed where the chassis is; the tiers' models are under it.
         let root: Entity
         var bodies: [String: Body] = [:]
         /// The file whose model shows now.
         var file: String?
-        var flares: [Flare] = []
+        /// The flares round its lamps (its family's stop lamps first, then its headlamps).
+        var flares: LampFlareSet?
+        /// How many of them are stop lamps'.
+        var tails = 0
     }
 
     /// Everything of the traffic is under this.
@@ -68,22 +60,17 @@ final class TrafficCars {
     /// A lit lens's colour (the game's, sRGB-encoded as a UIColor takes it) and the glow at full brake.
     private let lampColour: UIColor
     private let lampFull: Double
-    /// The lamps' flares (nil when the scene has none, or -lampGlow NO), their round picture's two
-    /// sizes and the see-through looks made so far, by role and step of light.
-    private let glow: LampGlow?
-    private var flareQuads: (tail: MeshResource, head: MeshResource)?
-    private var flareLooks: [Bool: [Int: UnlitMaterial]] = [:]
-    private var flarePicture: TextureResource?
-    /// A flare's light is shown to the nearest of these steps (a material a step, made as needed).
-    private static let flareStep = 1.0 / 128
+    /// The lamps' flares' picture, squares and looks (nil when the scene has none, or -lampGlow NO).
+    private let flareLooks: LampFlareLooks?
 
     var count: Int { info.cars.count }
     var files: Int { prototypes.count }
     /// How many cars are in sight now.
     var shown: Int { inSight.count }
 
-    /// `scene`: the models scene.json names, in `dir`. `light`: lights a new entity as the rest of the world is lit.
-    init(info: TrafficInfo, scene: SceneManifest.Traffic, dir: URL, light: @escaping (Entity) -> Void) {
+    /// `scene`: the models scene.json names, in `dir`. `light`: lights a new entity as the rest of the
+    /// world is lit. `flares`: the lamps' flares' looks (nil: none).
+    init(info: TrafficInfo, scene: SceneManifest.Traffic, dir: URL, flares: LampFlareLooks?, light: @escaping (Entity) -> Void) {
         self.info = info
         models = scene.models
         wheels = TrafficWheels(info)
@@ -93,20 +80,7 @@ final class TrafficCars {
         lampColour = UIColor(red: CGFloat(c.x), green: CGFloat(c.y), blue: CGFloat(c.z), alpha: 1)
         lampFull = info.lamps?.full ?? 0
         root.name = "traffic"
-        var glow = scene.glow
-        if let g = glow {
-            do {
-                let alpha = [UInt8](try Data(contentsOf: dir.appendingPathComponent(g.picture.file)))
-                guard alpha.count == g.picture.width * g.picture.height else { throw CocoaError(.coderInvalidValue) }
-                flarePicture = try Self.opacity(alpha, width: g.picture.width, height: g.picture.height)
-                flareQuads = (MeshResource.generatePlane(width: Float(g.diameter(tail: true)), height: Float(g.diameter(tail: true))),
-                              MeshResource.generatePlane(width: Float(g.diameter(tail: false)), height: Float(g.diameter(tail: false))))
-            } catch {
-                say("the lamps' flares could not be made (\(g.picture.file)): \(error)")
-                glow = nil
-            }
-        }
-        self.glow = glow
+        flareLooks = flares
         let builder = FCMeshBuilder()
         for family in Set(info.cars.map(\.model)).sorted() {
             guard let model = scene.models[family] else {
@@ -152,7 +126,12 @@ final class TrafficCars {
                 glowLenses(body, glow)
                 cars[car.index]?.bodies[file]?.glow = glow
             }
-            if !drawn.flares.isEmpty { flare(car.index, car, eye: eye) }
+            if let looks = flareLooks, var flares = drawn.flares, !flares.isEmpty {
+                // (fleet.js update: a stop lamp's level from its brake, read back from the lens's glow; a headlamp's the weather's)
+                let stop = looks.glow.stopLevel(lens: car.lamp), head = looks.glow.headLevel, stops = drawn.tails
+                flares.update(matrix: car.pose.chassisMatrix, eye: eye, looks: looks) { $0 < stops ? stop : head }
+                cars[car.index]?.flares = flares
+            }
         }
         for i in inSight.subtracting(seen) { cars[i]?.root.isEnabled = false }
         inSight = seen
@@ -161,7 +140,13 @@ final class TrafficCars {
     /// Car `i` shows the model of `file` (made now if this is its first time at that tier). Where
     /// that file could not be loaded it keeps the model it shows; false when it has none to show.
     private func show(_ i: Int, file: String) -> Bool {
-        var car = cars[i] ?? { let made = makeRoot(i); return Car(root: made, flares: makeFlares(i, on: made)) }()
+        var car: Car
+        if let had = cars[i] {
+            car = had
+        } else {
+            let made = makeRoot(i)
+            car = Car(root: made, flares: makeFlares(i, on: made), tails: stopFlares(i))
+        }
         defer { cars[i] = car }
         if car.bodies[file] == nil, let prototype = prototypes[file] {
             let entity = prototype.tree.clone(recursive: true)
@@ -217,93 +202,24 @@ final class TrafficCars {
     }
 
     /// The flares round a new car's lamps (fleet.js adopt: each anchor of the family's middle model,
-    /// for every tier), hidden until a lamp lights.
-    private func makeFlares(_ i: Int, on car: Entity) -> [Flare] {
-        guard let g = glow, let quads = flareQuads, let lamps = models[info.cars[i].model]?.lamps else { return [] }
-        var out: [Flare] = []
+    /// for every tier, `liftM` out along its lamp's normal), hidden until a lamp lights.
+    private func makeFlares(_ i: Int, on car: Entity) -> LampFlareSet? {
+        guard let looks = flareLooks, let lamps = models[info.cars[i].model]?.lamps else { return nil }
+        let g = looks.glow
+        let light = { (c: [Double]) in c.count >= 3 ? SIMD3(c[0], c[1], c[2]) : SIMD3<Double>(1, 1, 1) }
+        var anchors: [(at: SIMD3<Double>, normal: SIMD3<Double>, light: SIMD3<Double>, size: Double, name: String)] = []
         for (tail, list) in [(true, lamps.tail), (false, lamps.head)] {
             for anchor in list {
-                let normal = simd_normalize(anchor.facing)
-                let at = anchor.point + normal * g.liftM
-                let holder = Entity()
-                holder.name = tail ? "stop-flare" : "head-flare"
-                holder.position = SIMD3<Float>(Float(at.x), Float(at.y), Float(at.z))
-                holder.components.set(BillboardComponent())
-                let quad = ModelEntity(mesh: tail ? quads.tail : quads.head, materials: [])
-                quad.position = SIMD3(0, 0, Float(g.pullM))
-                holder.addChild(quad)
-                holder.isEnabled = false
-                car.addChild(holder)
-                out.append(Flare(holder: holder, quad: quad, at: at, normal: normal, tail: tail))
+                let normal = simd_length(anchor.facing) > 0 ? simd_normalize(anchor.facing) : SIMD3(0, 0, 1)
+                anchors.append((at: anchor.point + normal * g.liftM, normal: normal, light: light(tail ? g.colours.tail : g.colours.head),
+                                size: tail ? g.size.tail : g.size.head, name: tail ? "stop-flare" : "head-flare"))
             }
         }
-        return out
+        return LampFlareSet(anchors, on: car, looks: looks)
     }
 
-    /// A car's flares for this frame (fleet.js update and glow.js's shader): each lamp's level (a
-    /// stop lamp's from its lens's glow, a headlamp's the weather's), how squarely it faces the eye,
-    /// the weather's gain; shown at the nearest step of light, hidden at none.
-    private func flare(_ i: Int, _ car: TrafficCar, eye: SIMD3<Double>) {
-        guard let g = glow, var flares = cars[i]?.flares else { return }
-        let m = car.pose.chassisMatrix
-        let stop = g.stopLevel(lens: car.lamp), head = g.headLevel
-        let turn = simd_double3x3(SIMD3<Double>(Double(m.columns.0.x), Double(m.columns.0.y), Double(m.columns.0.z)),
-                                  SIMD3<Double>(Double(m.columns.1.x), Double(m.columns.1.y), Double(m.columns.1.z)),
-                                  SIMD3<Double>(Double(m.columns.2.x), Double(m.columns.2.y), Double(m.columns.2.z)))
-        let origin = SIMD3<Double>(Double(m.columns.3.x), Double(m.columns.3.y), Double(m.columns.3.z))
-        var changed = false
-        for k in flares.indices {
-            let f = flares[k]
-            let p = origin + turn * f.at, toEye = eye - p
-            let a = g.alpha(level: f.tail ? stop : head, normal: turn * f.normal, toEye: toEye, distance: simd_length(toEye))
-            let scale = min(1, a * g.seeThrough(tail: f.tail).scale)
-            let step = a > 0 ? max(1, Int((scale / Self.flareStep).rounded())) : 0
-            guard step != f.step else { continue }
-            if step == 0 {
-                f.holder.isEnabled = false
-            } else {
-                if let look = flareLook(tail: f.tail, step: step) { f.quad.model?.materials = [look] }
-                f.holder.isEnabled = true
-            }
-            flares[k].step = step
-            changed = true
-        }
-        if changed { cars[i]?.flares = flares }
-    }
-
-    /// The see-through look of a flare at a step of light (made once).
-    private func flareLook(tail: Bool, step: Int) -> UnlitMaterial? {
-        if let made = flareLooks[tail]?[step] { return made }
-        guard let g = glow, let picture = flarePicture else { return nil }
-        let see = g.seeThrough(tail: tail)
-        var look = UnlitMaterial(color: Self.colour(linear: see.colour))
-        look.blending = .transparent(opacity: .init(scale: Float(Double(step) * Self.flareStep), texture: .init(picture)))
-        look.faceCulling = .none
-        flareLooks[tail, default: [:]][step] = look
-        return look
-    }
-
-    /// One byte of opacity a texel (top row first) as a picture read raw, every channel carrying it.
-    private static func opacity(_ texels: [UInt8], width: Int, height: Int) throws -> TextureResource {
-        var bytes = [UInt8](repeating: 0, count: width * height * 4)
-        for (i, value) in texels.prefix(width * height).enumerated() { for c in 0..<4 { bytes[i * 4 + c] = value } }
-        guard let provider = CGDataProvider(data: Data(bytes) as CFData),
-              let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
-                                  provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else {
-            throw CocoaError(.coderInvalidValue)
-        }
-        return try TextureResource(image: image, options: .init(semantic: .raw))
-    }
-
-    /// A linear colour (held to 0...1) as a UIColor (which is sRGB).
-    private static func colour(linear c: SIMD3<Double>) -> UIColor {
-        func encoded(_ v: Double) -> CGFloat {
-            let x = min(1, max(0, v))
-            return CGFloat(x <= 0.0031308 ? x * 12.92 : 1.055 * pow(x, 1 / 2.4) - 0.055)
-        }
-        return UIColor(red: encoded(c.x), green: encoded(c.y), blue: encoded(c.z), alpha: 1)
-    }
+    /// How many of a car's flares are its stop lamps' (they come first).
+    private func stopFlares(_ i: Int) -> Int { models[info.cars[i].model]?.lamps?.tail.count ?? 0 }
 
     /// A car's colour on its model's paint parts (traffic-view.js buildCar: the paint material in
     /// the fleet's finish, its colour set to the car's own).

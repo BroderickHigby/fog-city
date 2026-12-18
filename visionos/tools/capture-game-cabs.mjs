@@ -146,19 +146,29 @@ async function pageBuild({ glb, sign, block, weather, ride, convertible }) {
   const lensMeshes = [];
   model.traverse((o) => { if (o.isMesh && !Array.isArray(o.material) && /^light_(taillight|stop_cells|stop_centre|reverse)$/.test(o.material.name)) lensMeshes.push(o); });
   const glowNow = () => lensMeshes.map((o) => o.material.emissiveIntensity);
+  // The lamps' flares (glow.js: one point a lens section, each in the body's frame, where the model
+  // stands at the origin, already 2 cm out along its lamp's normal), their levels read at the same
+  // moments as the lenses' glows from the points' own `lampLevel` (apply() sets each by its lamp).
+  const roles = made.lighting.info().glows, points = made.lighting.glow.geometry.attributes;
+  const flareLevels = () => roles.map((_, i) => points.lampLevel.getX(i));
   // (a step this long leaves each level at its target to the bit: the filament's exp underflows)
   const settle = (speed, brake) => made.lighting.update({ speed }, brake, 1e6);
   settle(10, true);
-  const braked = glowNow();
+  const braked = glowNow(), flareBraked = flareLevels();
   settle(-1, false);
-  const backing = glowNow();
+  const backing = glowNow(), flareBacking = flareLevels();
   settle(10, false);
-  const dark = glowNow();
+  const dark = glowNow(), flareDark = flareLevels();
   made.lighting.update({ speed: 10 }, true, .02);
-  const partBrake = { level: made.lighting.info().levels.brake, glow: glowNow() };
+  const partBrake = { level: made.lighting.info().levels.brake, glow: glowNow(), flares: flareLevels() };
   settle(10, false);
   made.lighting.update({ speed: -1 }, false, .02);
-  const partBack = { level: made.lighting.info().levels.reverse, glow: glowNow() };
+  const partBack = { level: made.lighting.info().levels.reverse, glow: glowNow(), flares: flareLevels() };
+  const xyz = (a, i) => [a.getX(i), a.getY(i), a.getZ(i)];
+  const flares = roles.map((lamp, i) => ({
+    lamp, at: xyz(points.position, i), normal: xyz(points.lampNormal, i), colour: xyz(points.lampColor, i), size: points.lampSize.getX(i),
+    dark: flareDark[i], brake: flareBraked[i], reverse: flareBacking[i], partBrake: partBrake.flares[i], partBack: partBack.flares[i],
+  }));
   const named = new Map();
   model.traverse((o) => named.set(o.name, (named.get(o.name) ?? 0) + 1));
   const lenses = lensMeshes.map((o, i) => ({
@@ -182,7 +192,7 @@ async function pageBuild({ glb, sign, block, weather, ride, convertible }) {
     paints: made.paints.length, headlights: made.headlights.length, roof: made.roof,
     sign: made.sign ? { position: made.sign.position.toArray(), faces: [made.sign.material].flat().length } : null,
     lamps: { weather: lamps.weather, levels: lamps.levels, hired: lamps.hired, decals: lamps.decals, tailIntensity: lamps.tailIntensity, glows: lamps.glows.length,
-      led: lamps.stopBankIntensity !== null, parts: { brake: partBrake.level, reverse: partBack.level }, lenses },
+      led: lamps.stopBankIntensity !== null, parts: { brake: partBrake.level, reverse: partBack.level }, lenses, flares },
     lights: lights.length, decals: [], materials: {}, images: 0,
   };
   model.traverse((o) => {
@@ -279,6 +289,22 @@ export async function captureGameCab(car, { log = console.log } = {}) {
       return { node: l.node, material: l.material, lamp, full, emissive: l.emissive };
     });
     if (!f.lamps.lenses.some((l) => l.lamp === 'brake')) throw new Error(`${spec.who}: no stop lamp lens`);
+    // The flares: each where the game's lighting put it (in the body's frame, its own model at the
+    // origin), which way its lamp faces, its colour, its size before the weather's spread, and its
+    // level with no lamp lit, at a full brake and while backing. apply() sets every flare's level
+    // as a sum of the brake's and the reversing lamps' levels (stopTail(tail, brake, a, b) with the
+    // tail level the weather's), so the level between is `dark + (brake - dark) b + (reverse - dark)
+    // r`; each is checked at a level part of the way up, and the app lights it so.
+    const f32 = (v) => +Math.fround(v).toPrecision(7);
+    f.lamps.flares = f.lamps.flares.map((g) => {
+      const { brake: b, reverse: r } = f.lamps.parts;
+      const between = (part, full, level) => Math.abs(part - (g.dark + (full - g.dark) * level)) < 1e-6;
+      if (!between(g.partBrake, g.brake, b) || !between(g.partBack, g.reverse, r) || !(Math.hypot(...g.normal) > 0.99) || !(g.size > 0))
+        throw new Error(`${spec.who}: the ${g.lamp} flare's level is not its lamps' levels' sum (${JSON.stringify(g)})`);
+      return { lamp: g.lamp, at: g.at.map(f32), normal: g.normal.map(f32), colour: g.colour.map(f32), size: f32(g.size),
+        dark: f32(g.dark), brake: f32(g.brake), reverse: f32(g.reverse) };
+    });
+    if (f.lamps.flares.length !== f.lamps.glows || !f.lamps.flares.some((g) => g.brake > g.dark)) throw new Error(`${spec.who}: no stop lamp flare`);
     delete f.lamps.parts;
     // (each stand-in picture named by the game model's image it stands for; the pictures the game
     // paints at run time, the sign's faces and the fleet numbers, are written whole)

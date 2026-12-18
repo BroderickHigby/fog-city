@@ -203,6 +203,30 @@ public struct LampGlow: Decodable, Equatable {
         public var tail: Double
         public var brake: Double
     }
+    /// A flare round a lamp of a car the game draws as a cab (Moss's taxi, Dax's ride:
+    /// taxi-lighting/index.js, read by capture-game-cabs.mjs from the game's own glow points): where
+    /// it is in the car's sprung body's frame (already out from its lens), which way its lamp
+    /// faces, its colour (linear light), its size before the weather's spread, and its level with no
+    /// lamp lit, at a full brake and while backing.
+    public struct CabFlare: Decodable, Equatable {
+        public var lamp: String
+        public var at: [Double]
+        public var normal: [Double]
+        public var colour: [Double]
+        public var size: Double
+        public var dark: Double
+        public var brake: Double
+        public var reverse: Double
+        public var point: SIMD3<Double> { at.count >= 3 ? SIMD3(at[0], at[1], at[2]) : .zero }
+        public var facing: SIMD3<Double> { normal.count >= 3 ? SIMD3(normal[0], normal[1], normal[2]) : SIMD3(0, 0, 1) }
+        public var light: SIMD3<Double> { colour.count >= 3 ? SIMD3(colour[0], colour[1], colour[2]) : SIMD3(1, 1, 1) }
+        /// Its level with the stop lamps at `brake` and the reversing lamps at `reverse` (0...1):
+        /// apply() sets each flare's level as the sum of its lamps' (stopTail with the tail lamps at
+        /// the weather's level), which the capture checked part of the way up.
+        public func level(brake b: Double, reverse r: Double) -> Double {
+            Swift.max(0, dark + (brake - dark) * b + (reverse - dark) * r)
+        }
+    }
     public struct Picture: Decodable, Equatable {
         public var file: String
         public var width: Int
@@ -256,13 +280,18 @@ public struct LampGlow: Decodable, Equatable {
     }
 
     /// How far across a lamp's flare is (metres).
-    public func diameter(tail: Bool) -> Double { (tail ? size.tail : size.head) * weather.spread }
+    public func diameter(tail: Bool) -> Double { diameter(size: tail ? size.tail : size.head) }
+    /// How far across a flare of a lamp `size` is (glow.js: its point is `lampSize * uSpread` metres across).
+    public func diameter(size: Double) -> Double { size * weather.spread }
 
     /// The see-through colour that stands for the flare's added light (the light over its brightest
     /// channel; the opacity is that channel times the light), and the opacity at the flare's middle for `alpha`.
     public func seeThrough(tail: Bool) -> (colour: SIMD3<Double>, scale: Double) {
         let c = tail ? colours.tail : colours.head
-        let rgb = c.count >= 3 ? SIMD3(c[0], c[1], c[2]) : SIMD3<Double>(1, 1, 1)
+        return seeThrough(c.count >= 3 ? SIMD3(c[0], c[1], c[2]) : SIMD3<Double>(1, 1, 1))
+    }
+    /// The same for a flare of the light `rgb`.
+    public func seeThrough(_ rgb: SIMD3<Double>) -> (colour: SIMD3<Double>, scale: Double) {
         let top = max(rgb.x, max(rgb.y, rgb.z), 1e-6)
         return (rgb / top, top * picture.peak)
     }

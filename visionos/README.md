@@ -138,8 +138,15 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   2.6, its high stop lamp, which `index.js` splits off the lens, 2.4, the reversing lamp 2.4;
   Dax's LED banks 2.85, 1.84 and 2.65), checks each is dark with no lamp lit and glows its
   full times the level between, and the app lights each lens by its lamp's level as the
-  traffic's lenses are lit. The street cars of the field light none, as their game views
-  (`createTieredView`, which takes no brake) do not. The bottle is `race/pickups-view.js` `bottleGeometry()`, and the gate follows
+  traffic's lenses are lit. Round their lamps the game's cab lighting draws the same soft
+  flares as round the traffic's (`glow.js`): the capture reads them from the game's own glow
+  points in the browser (Moss's taxi 11: the stop lamps' two pairs and the wing pair, the high
+  stop lamp, two reversing pairs; Dax's car 7: the two guide banks, the centre bank, two
+  reversing pairs), each where `index.js` put it in the sprung body's frame, its lamp, colour and
+  size, and its level dark, at a full brake and while backing; `apply()` sets every flare's level
+  as the sum of its lamps' (the capture checks one part of the way up), so the app lights each by
+  the levels the core keeps, as the traffic's flares are lit. The street cars of the field light
+  none, as their game views (`createTieredView`, which takes no brake) do not. The bottle is `race/pickups-view.js` `bottleGeometry()`, and the gate follows
   `race/index.js` `finishGate`. The bottles move as that view moves them (kit `RaceCellView`, app
   `RaceBottles`): each floats and turns in its own phase, a taken one shoots up 1.4 m, spins and
   shrinks away in 0.3 s, and one that comes back pops to 1.15 of its size and settles in 0.25 s;
@@ -1445,7 +1452,9 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     model's own byte for byte, Dax drawn apart from the field in his paint with his body at the
     wheel; each cab's lenses that light read from the game's lighting (one node each, dark with
     no lamp lit, the full glow times the level; the hard top's the game's `CAB_EMISSIVE`, Dax's
-    LED banks `index.js`'s own numbers); every rival's lamps on every tick of a whole race are
+    LED banks `index.js`'s own numbers); each cab's flares read from the game's glow points, each
+    one's level dark, braking and backing as `apply()` sets it, colour, size, in mirrored pairs at
+    the car's back, and in scene.json for Moss and Dax; every rival's lamps on every tick of a whole race are
     `cabTargets` of its own brake and speed through the filament, lit on the grid; a pause in
     the start count restarts it and a pause after Go holds every car and the race clock through
     a 3, 2, 1 of 135 frames at 90 Hz; the NOS hint shows 140 m before the first bottles, in the
@@ -2771,7 +2780,7 @@ The cloud cannot measure or judge these:
    on the queue at a red light, whether the steps of its rise and fall show, and any hitch
    as lamps change (each change assigns a material to one small part); the same for Moss's
    and Dax's stop lamps in the race (Dax's LED banks follow his brake tick by tick, so they
-   flicker as he feathers it, as in the game); the dashboard's "Green
+   flicker as he feathers it, as in the game, and so do their flares); the dashboard's "Green
    in N s" where the eye finds it.
 9. **Kerb cars drawn whole**: from Bay St on, the nearest kerb cars are whole car models
    (12 at once, 18 on Marina Boulevard; about 78,000 and 117,000 triangles in 125 and 190
@@ -3225,7 +3234,9 @@ The cloud cannot measure or judge these:
     out to 60 m), whether their edges shimmer or flicker against the road as the cab
     moves (they lie 4 mm over it), whether a 100 m square of them pops in, and what they cost the
     frame (`-roadPatches NO` to compare).
-56. **The flare round the traffic's lit lamps** (`stop-flare`, `head-flare` under each car):
+56. **The flare round the traffic's lit lamps** (`stop-flare`, `head-flare` under each car; on
+    Moss's and Dax's cars `tail-flare`, `chmsl-flare`, `guide-flare`, `centre-flare`,
+    `reverse-flare` under the sprung body, the same look):
     say whether a braking car ahead shows a soft red glow round each stop lamp as on the Mac,
     sitting on the lamp and not floating off it or cut by the bumper (each is drawn 22 cm nearer
     the eye than its lamp), whether it stays round and turned to each eye as the head moves,
@@ -3443,8 +3454,8 @@ hydrant would hide them). The cards' type is the system's black weight where the
 Dax's tag is drawn over everything in the game (its sprite does not test depth); here it is a
 quad like the others, hidden behind what stands in front of it.
 The parts of the game's taxi lighting on Moss's and Dax's cars that are shader code or run-time
-lights (the lenses' bulb pattern and hot core, the glass's edge reflection, the lamps' glow
-sprites, the LED banks' spill under the bumper) are not carried; their lenses glow evenly. A
+lights (the lenses' bulb pattern and hot core, the glass's edge reflection, the LED banks' spill
+under the bumper) are not carried; their lenses glow evenly (the lamps' flares are). A
 rival past 420 m keeps its lamps' levels in the game (its view is not updated) and is stepped
 here; it is not drawn either way.
 
