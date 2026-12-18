@@ -1390,6 +1390,12 @@ node visionos/tools/preview-scene.mjs --race --rivals=3 --t=6   # the same with 
 
 `--check` on any exporter fails when the committed file is out of date.
 
+To set the preview beside the game's own picture from the same camera, draw the game at its High
+level (`?quality=high`): headless Chromium is a software GPU, so without the flag the game's
+load-time/quality.js picks Low for it, with the light sky (no sun, no clouds), no shadows and no
+ambient occlusion, and that is not the look the Mac game shows. The preview wears the sky picture
+as the app's dome does (u = 0.5 + compass azimuth / 2 pi; before Dec 18 it was turned a quarter).
+
 On a Mac with Xcode 26 and the visionOS SDK:
 
 ```sh

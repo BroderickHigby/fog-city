@@ -70,7 +70,13 @@ const renderer = new T.WebGLRenderer({ antialias: true });
 renderer.setSize(1280, 800); renderer.toneMapping = T.ACESFilmicToneMapping; renderer.outputColorSpace = T.SRGBColorSpace;
 document.body.appendChild(renderer.domElement);
 const world = new T.Scene();
-const skyTex = await new T.TextureLoader().loadAsync('/' + scene.atmosphere.sky.image);
+// (the sky picture's u is 0.5 + compass azimuth / 2 pi, as the app's dome reads it, SceneAssembly.skyDome;
+// three's equirectangular lookup puts u = 0.5 at +x, east, so the picture is rolled a quarter to match)
+const skyImage = await new T.ImageLoader().loadAsync('/' + scene.atmosphere.sky.image);
+const skyCanvas = Object.assign(document.createElement('canvas'), { width: skyImage.width, height: skyImage.height });
+skyCanvas.getContext('2d').drawImage(skyImage, -skyImage.width / 4, 0);
+skyCanvas.getContext('2d').drawImage(skyImage, skyImage.width * 3 / 4, 0);
+const skyTex = new T.CanvasTexture(skyCanvas);
 skyTex.mapping = T.EquirectangularReflectionMapping; skyTex.colorSpace = T.SRGBColorSpace;
 world.background = skyTex; world.environment = skyTex; world.environmentIntensity = scene.atmosphere.envIntensity;
 const sun = new T.DirectionalLight(scene.atmosphere.sun.color, scene.atmosphere.sun.intensity * 0.6);
