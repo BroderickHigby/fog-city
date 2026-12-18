@@ -11,6 +11,7 @@ import { decodeStreetPack } from './load-time/street-pack.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseSync } from 'vite';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -83,6 +84,35 @@ test('the public release ships every file its code asks for by URL', { timeout: 
     assert.match(scripts[0], /assets\/grid-[\w-]+\.js$/);
     assert.match(scripts[1], /assets\/game-[\w-]+\.js$/);
     assert.ok(fs.statSync(path.join(out, scripts[0])).size < 200000, 'keep the first control independent of the renderer');
+
+    // Follow the emitted modules, including re-exports. Counting preload tags
+    // alone would miss requests that only start once the browser parses a file.
+    function staticGraph(entry) {
+      const files = new Set([path.resolve(out, entry)]);
+      for (const file of files) {
+        const { staticImports, staticExports } = parseSync(file, fs.readFileSync(file, 'utf8')).module;
+        for (const { moduleRequest } of [...staticImports, ...staticExports.flatMap(e => e.entries)]) {
+          if (moduleRequest) files.add(path.resolve(path.dirname(file), moduleRequest.value));
+        }
+      }
+      return files;
+    }
+    const deferred = entry.match(/<template id="play-assets">([\s\S]*?)<\/template>/);
+    assert.ok(deferred?.[1].includes(scripts[1]), 'hold the game script until Play');
+    assert.doesNotMatch(entry.replace(deferred[0], ''), /rel="modulepreload"/);
+    const menu = staticGraph(scripts[0]);
+    assert.equal(menu.size, 1, 'the download menu must not pull in game dependencies');
+    const play = staticGraph(scripts[1]);
+    assert.ok(play.delete(path.resolve(out, scripts[0])), 'reuse the same menu and radio on Play');
+    assert.ok(play.size <= 6, 'expected at most six more scripts on Play, got ' + play.size);
+    for (const page of files.filter(file => file.endsWith('.html') && file !== path.join(out, 'index.html'))) {
+      const html = fs.readFileSync(page, 'utf8');
+      for (const file of play) {
+        if (path.basename(file).startsWith('modulepreload-polyfill-')) continue;
+        assert.ok(!html.includes(path.basename(file)), 'do not preload game code on ' + page);
+      }
+    }
+
     const earlyPack = entry.match(/fetch\('\.\/(assets\/streets-[a-f0-9]{16})' \+ ext\)/);
     assert.ok(earlyPack, 'start fetching the compressed pack while the game module loads');
     assert.ok(!entry.includes('world.colliders.bin'), 'do not preload the raw copy as well');
