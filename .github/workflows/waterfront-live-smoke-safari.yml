@@ -23,7 +23,7 @@ on:
         default: https://fogcity.fun/
 
 concurrency:
-  group: waterfront-live-smoke-safari-${{ github.event_name }}
+  group: waterfront-live-smoke-safari-${{ github.event_name }}-${{ github.event.pull_request.number || 'all' }}
   cancel-in-progress: false
 
 permissions:

@@ -30,7 +30,7 @@ on:
 
 concurrency:
   # (one group per trigger: a manual run never displaces the run that follows a release)
-  group: waterfront-live-smoke-${{ github.event_name }}
+  group: waterfront-live-smoke-${{ github.event_name }}-${{ github.event.pull_request.number || 'all' }}
   cancel-in-progress: false
 
 permissions:

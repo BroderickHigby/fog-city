@@ -183,6 +183,7 @@ async function visit(n) {
 // The whole check gives up before the job's own time limit, so the report and screenshots still get saved.
 const TOTAL_MS = Number(process.env.SMOKE_TOTAL_MS ?? 18 * 60000);
 setTimeout(async () => {
+  process.exitCode = 1;
   console.error(`FAILED ${browserName}: the check did not finish within ${Math.round(TOTAL_MS / 60000)} min`);
   for (const r of reports) if (r.ok === undefined) { r.ok = false; r.failure = `still running at ${Math.round(TOTAL_MS / 60000)} min (last state ${JSON.stringify(r.state ?? null)})`; console.error(`  visitor ${r.player}: ${r.failure}`); }
   await save().catch(() => {});
