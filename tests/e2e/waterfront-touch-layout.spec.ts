@@ -186,6 +186,7 @@ async function mountRaceHud(page: Page) {
       import { bindTouchDriving } from '/waterfront/touch-driving.mjs';
       import { createStandingsHud } from '/waterfront/race/field-game.js';
       import { createBoostHud } from '/waterfront/race/hud-boost.js';
+      import { hintText } from '/waterfront/race/nos-hint.mjs';
       import { createWaypoints } from '/waterfront/race/waypoints-view.js';
       import { attachGhosts } from '/waterfront/ghost/index.js';
       import { makeRoute } from '/waterfront/route.mjs';
@@ -196,7 +197,8 @@ async function mountRaceHud(page: Page) {
       $('hud').hidden = $('race-status').hidden = false;
       $('menu').insertAdjacentHTML('beforebegin',
         '<button id="album-photo-btn"><svg viewBox="0 0 24 24"></svg><span>Photo</span></button><button id="mp-open">Multiplayer</button>');
-      if (new URLSearchParams(location.search).has('boost')) {
+      const query = new URLSearchParams(location.search);
+      if (query.has('boost')) {
         attachGhosts({ scene: { add() {} }, race: {} });
         // A right turn 120 m ahead, with an optional detour 45 m off the course.
         const route = makeRoute({ edges: [{ width: 12, points: [[0, 0], [0, -250], [260, -250]] }] });
@@ -205,11 +207,12 @@ async function mountRaceHud(page: Page) {
           signs.update(0.3, { racing: turn, s: 130, speed: 22, car: offCourse ? { x: 45, z: -130, heading: 0 } : null });
         });
         const boost = createBoostHud($);
-        boost.pay('slip', 'Slipstream · +5 a second');
-        boost.hint('Grab the NOS · tap Boost');
+        const device = query.get('boost') || 'touch';
+        boost.pay('slip', device === 'touch' ? 'Slipstream · +5 a second' : 'Slipstream +5/s');
+        boost.hint(hintText('grab', device));
         boost.update(0, { on: true, units: 0, cells: 0, golds: 0, level: 0 });
       }
-      const best = Number(new URLSearchParams(location.search).get('best'));
+      const best = Number(query.get('best'));
       attachSticky({ $, race: { info: () => ({ phase: 'racing', course: { id: 'opening' }, player: { best } }) },
         get: () => ({ mode: 'driver', car: { x: 0, z: 0, heading: 0, speed: 15 } }), act: {} });
       bindTouchDriving($('steering'), $('drive-stick'), document.querySelectorAll('#touch [data-key]'), () => {});
@@ -356,6 +359,15 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
           id: el.id || el.className || el.textContent, rect: el.getBoundingClientRect(), el,
         })).filter(item => item.rect.width && item.rect.height);
         const issues = [];
+        // The starter grid camera puts the taxi's rear plate just above the bottom controls.
+        // Keep NOS alongside speed in landscape without shrinking the bottles.
+        if (innerHeight <= 480 && innerWidth >= 560) {
+          const meter = document.getElementById("meter")!.getBoundingClientRect();
+          const bottles = document.querySelectorAll("#race-boost .pips i");
+          if (meter.height > 32 || bottles.length !== 4 ||
+              [...bottles].some(can => can.getBoundingClientRect().width < 12))
+            issues.push(["race instruments", meter.height, bottles.length]);
+        }
         const ghost = document.getElementById("race-ghost")!;
         if (!ghost.hidden) {
           const bar = ghost.parentElement!.getBoundingClientRect(), box = ghost.getBoundingClientRect();
@@ -769,6 +781,65 @@ test("Drive free restores the menu race once the last passenger has left", async
 
 test.describe("keyboard and mouse", () => {
   test.use({ isMobile: false, hasTouch: false });
+
+  for (const [device, key] of [["keys", "Shift"], ["pad", "LB"]] as const) {
+    test(`desktop races fold Bay FM while free driving keeps the full transcript (${key})`, async ({ page }) => {
+      await mountRaceHud(page);
+      await page.goto(`/waterfront/?boost=${device}&best=209`);
+      await expect(page.locator("#race-nos-hint kbd")).toHaveText(key);
+      await expect(page.locator("#race-nos-hint kbd")).toBeVisible();
+      await expect(page.locator("#race-pay")).toBeVisible();
+      await expect(page.locator("#sticky-toast b")).toHaveText("Ferry Building");
+      const toggle = page.getByRole("button", { name: "Bay FM captions" });
+      const line = page.locator("#bayfm-line");
+      await showMarinaRadio(page);
+      for (const [width, height] of [
+        [1440, 900], [960, 540], [800, 600], [768, 432], [680, 500], [641, 420],
+        [600, 460], [600, 459], [600, 420], [600, 360],
+      ] as const) {
+        await page.setViewportSize({ width, height });
+        // The geometry fixture replaces main.js, including the click handler.
+        await toggle.evaluate(el => el.setAttribute("aria-expanded", "false"));
+        await expect(line).toBeHidden();
+        await toggle.click({ trial: true });
+        await toggle.evaluate(el => el.setAttribute("aria-expanded", "true"));
+        await expect(line).toBeVisible();
+        const overlap = await page.evaluate(() => {
+          const notice = document.getElementById("notice")!;
+          notice.textContent = "Wrong way";
+          const boxes = ["navcard", "meter", "race-pay", "sticky-toast", "caption-toggle", "notice", "bayfm-line", "race-nos-hint"];
+          const hits = [];
+          for (const hidden of [true, false]) {
+            notice.hidden = hidden;
+            const rects = boxes.map(id => document.getElementById(id)!.getBoundingClientRect());
+            for (const [i, a] of rects.entries()) {
+              if (!a.width || !a.height) continue;
+              for (let j = i + 1; j < rects.length; j++) {
+                const b = rects[j]!;
+                if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top)
+                  hits.push([boxes[i], boxes[j], notice.hidden ? "no notice" : "notice"]);
+              }
+            }
+          }
+          notice.hidden = true;
+          return hits;
+        });
+        expect.soft(overlap, `${width} × ${height}`).toEqual([]);
+        await expect(page.locator("#sticky-toast b")).toBeVisible();
+        if (height >= 420) {
+          const hint = (await page.locator("#race-nos-hint").boundingBox())!;
+          const pay = (await page.locator("#race-pay").boundingBox())!;
+          // The centered chase camera puts the cab between the HUD panels.
+          expect.soft(hint.x, `${width} × ${height}`).toBeGreaterThan(width * .68);
+          expect(hint.y + hint.height).toBeLessThan(pay.y);
+        }
+      }
+      await toggle.evaluate(el => el.setAttribute("aria-expanded", "false"));
+      await page.locator("#race-status").evaluate(el => el.setAttribute("hidden", ""));
+      await expect(toggle).toBeHidden();
+      await expect(line).toBeVisible();
+    });
+  }
 
   test("desktop race position and clock fit between the location and Photo, Multiplayer and Menu", async ({ page }) => {
     await mountRaceHud(page);
