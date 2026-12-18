@@ -2525,6 +2525,12 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   stretch takes 9.1 to 9.2 ms with the animals and 8.6 to 9.0 ms without them. The artifact upload at the
   end failed on GitHub's side (ENOTFOUND). macos-15-intel and the Apple silicon jobs were
   cancelled without a runner.
+- Commit be1ff1e (the worn paint's far levels thresholded as the shader does, with 8f2213a's
+  junctions no longer fought by a flat copy), 17:30 to 18:20 UTC on Dec 18: the Node job and the
+  scenery passed; macos-15-intel passed everything (kit tests, the timing without a JIT, the
+  posing cost, the type-check against visionOS, the icon); macos-26-intel failed at its first
+  step, GitHub's checkout of the branch, so ran nothing of ours. The Apple silicon jobs were
+  cancelled without a runner.
 - Commit 8d7f28e (your cab's finish, and see-through things drawn without depth), 15:35 to
   16:21 UTC on Dec 18: the Node job and the scenery passed; both Intel Macs passed everything:
   256 kit tests with 0 failures (6 skipped: the RealityKit checks of the built materials'
