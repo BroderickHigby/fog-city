@@ -31,7 +31,9 @@
 // behind the precast kerb band where the park has no sidewalk on that side), each family in 10 m
 // blocks (EDGE_BLOCK_M) of its own atlas at the texels and looks the patches take. The kerb's face is
 // upright, which a picture from above cannot hold: its colour, by height up the face, is drawn from a
-// flat swatch of the walk material at the face's kind (FACE_SWATCH).
+// flat swatch of the walk material at the face's kind (FACE_SWATCH). The kerb band's 15 cm of stone
+// along the walk's front is finer than the walks' texels: the walks are drawn from above without it
+// (WALK_TOP_EDITS) and its colour, by the metres across it, from a swatch too (BAND_SWATCH).
 //
 //   edges    park-<family>-colour.jpg for shoulders, verges and walks; their shapes are not kept here:
 //            export-scene.mjs makes them again (park-edges.mjs) and holds them to the record's hash
@@ -50,7 +52,7 @@ import { SLICE_FILE } from './export-slice.mjs';
 import { LOOK_LEVEL } from './capture-landforms.mjs';
 import { sliceSquares } from './capture-coastal-ground.mjs';
 import { DRIVE_WEATHER } from '../core/drive-core.mjs';
-import { parkEdges, edgeHash, faceSplit, gridPieces, joinGeometry, EDGE_SOURCES } from './park-edges.mjs';
+import { parkEdges, edgeHash, bandSplit, gridPieces, joinGeometry, EDGE_SOURCES, KERB_BAND_M } from './park-edges.mjs';
 
 const root = new URL('../../', import.meta.url);
 const TOOL = 'visionos/tools/capture-park-ground.mjs';
@@ -114,6 +116,13 @@ export const WALK_EDITS = Object.freeze({
   out: ['diffuseColor.rgb = kind > 1.5 ? mix(face * 0.62, face, smoothstep(0.0, 0.16, width)) : top;',
     'diffuseColor.rgb = kind > 1.5 ? mix(face * 0.62, face, smoothstep(0.0, 0.16, width)) : top;\n        gl_FragColor = vec4( parkBakeEncode( diffuseColor.rgb ), 1.0 ); return;'],
 });
+/**
+ * The walks' picture from above is drawn without the precast kerb band (its 15 cm of stone, which the
+ * scene draws from BAND_SWATCH): the texels by the band's back edge are the walk or verge behind it.
+ */
+export const WALK_TOP_EDITS = Object.freeze({ ...WALK_EDITS,
+  band: ['float kerbBand = 1.0 - smoothstep(0.15 - lineW, 0.15 + lineW, t);', 'float kerbBand = 0.0;'],
+});
 /** The edges' blocks' side (m): the shoulders, walks and verges are strips 2 m or so wide. */
 export const EDGE_BLOCK_M = 10;
 /** Each family of edges and the game's material it is drawn in (walk-material.js parkWalkMaterials: `lawn` the ground material, `walk`). */
@@ -125,6 +134,12 @@ export const EDGE_FAMILIES = Object.freeze({ shoulders: 'lawn', verges: 'lawn', 
  * is between the precast kerb's joints (every 1.83 m), as most of a face is.
  */
 export const FACE_SWATCH = Object.freeze({ x: 0, z: 0, side: 1, texel: 0.05, s: 0.9, top: 0.16 });
+/**
+ * The kerb band's top (walk-material.js: its stone within KERB_BAND_M of the kerb line) drawn flat beside
+ * the face's swatch: the walk material at `s`, kind 1 (a walk; the band is the same stone on a verge
+ * side), the strip's usual `width`, t rising from 0 to `across` across the square.
+ */
+export const BAND_SWATCH = Object.freeze({ x: 2, z: 0, side: 1, texel: 0.05, s: 0.9, kind: 1, width: 2.35, across: KERB_BAND_M });
 /** The game's files the park ground's look, place and shape come from. */
 const SOURCES = Object.freeze([
   'waterfront/golden-gate-park/index.js', 'waterfront/ggp-ground/ground-material.js', 'waterfront/ggp-ground/mask-codec.mjs',
@@ -201,7 +216,7 @@ export function edgeBlocks(slice, edges) {
   const lists = {
     shoulders: [[edges.shoulders, null]],
     verges: [...edges.chunks.values()].map((c) => [c.verges, null]),
-    walks: [...edges.chunks.values()].map((c) => [c.walks, faceSplit(c.walks).top]),
+    walks: [...edges.chunks.values()].map((c) => [bandSplit(c.walks).rest, null]),
   };
   const out = {};
   for (const [family, list] of Object.entries(lists)) {
@@ -219,6 +234,18 @@ export function edgeBlocks(slice, edges) {
   return out;
 }
 
+/** The band swatch's square (its block: bounds and texel). */
+export const bandBlock = () => ({ key: 'band', bounds: [BAND_SWATCH.x, BAND_SWATCH.z, BAND_SWATCH.x + BAND_SWATCH.side, BAND_SWATCH.z + BAND_SWATCH.side], texel: BAND_SWATCH.texel });
+
+/** The band swatch as a mesh of the walk material (z grows with the metres across from the kerb line). */
+export function bandSwatch() {
+  const { x, z, side, s, kind, width, across } = BAND_SWATCH;
+  const positions = Float32Array.from([x, 0, z, x + side, 0, z, x, 0, z + side, x + side, 0, z + side]);
+  const normals = Float32Array.from([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]);
+  const ggWalk = Float32Array.from([s, 0, kind, width, s, 0, kind, width, s, across, kind, width, s, across, kind, width]);
+  return { positions, normals, ggWalk, indices: Uint32Array.from([0, 2, 1, 1, 2, 3]) };
+}
+
 /** The face swatch's square (its block: bounds and texel). */
 export const faceBlock = () => ({ key: 'face', bounds: [FACE_SWATCH.x, FACE_SWATCH.z, FACE_SWATCH.x + FACE_SWATCH.side, FACE_SWATCH.z + FACE_SWATCH.side], texel: FACE_SWATCH.texel });
 
@@ -231,6 +258,15 @@ export function faceSwatch() {
   // (wound to face up, as three draws front faces: x, z+, x+ then x+, z+, x+ z+)
   return { positions, normals, ggWalk, indices: Uint32Array.from([0, 2, 1, 1, 2, 3]) };
 }
+
+// (the record a line an entry, with each array of plain values and each object of them on one line: some
+// 6,000 blocks; JSON.parse reads it back the same)
+const PRIM = String.raw`(?:-?[\d.eE+-]+|"(?:[^"\\\n]|\\.)*"|true|false|null)`;
+const ARR = new RegExp(String.raw`\[\n\s*(${PRIM}(?:,\n\s*${PRIM})*)\n\s*\]`, 'g');
+const OBJ = new RegExp(String.raw`\{\n((?:[ ]*"(?:[^"\\\n]|\\.)*": (?:${PRIM}|\[[^\n\[\]{}]*\]),?\n)+)[ ]*\}`, 'g');
+export const recordJson = (record) => JSON.stringify(record, null, 1)
+  .replace(ARR, (_, body) => '[' + body.split(/,\n\s*/).join(', ') + ']')
+  .replace(OBJ, (_, body) => '{ ' + body.trim().split(/,\n\s*/).join(', ') + ' }');
 
 /** Hashes of everything the pictures depend on: the game's sources, the slice's tiles and ways, this tool. */
 export function parkInputs() {
@@ -401,7 +437,8 @@ function pageInstall() {
   B.materials = new Map();
   // The patch's material with the capture's edits for one look (near 1: the lawn; 0: the graded aerial).
   B.material = (id, near, edits) => {
-    const tag = edits.out[1].length + ':' + edits.out[1].slice(-40), key = id + ':' + near + ':' + tag;
+    // (every edit's name and length in the tag: two sets of edits make two programs)
+    const tag = Object.entries(edits).map(([name, [, to]]) => name + to.length).join('.') + ':' + edits.out[1].slice(-40), key = id + ':' + near + ':' + tag;
     if (B.materials.has(key)) return B.materials.get(key);
     const T = B.T, game = mesh(id).material, mat = game.clone();
     mat.onBeforeCompile = function (shader, r) {
@@ -736,6 +773,7 @@ export async function captureParkGround({ port = 5197, log = console.log, probe 
         verges: { ...joinGeometry(chunks.map((c) => c.verges)), material: EDGE_FAMILIES.verges },
         walks: { ...joinGeometry(chunks.map((c) => c.walks), undefined, 'ggWalk'), material: EDGE_FAMILIES.walks },
         face: { ...faceSwatch(), material: 'walk' },
+        band: { ...bandSwatch(), material: 'walk' },
       };
       const meshes = await page.evaluate((f) => window.__parkBake.edgeMeshes(f), Object.fromEntries(Object.entries(shapes).map(([k, g]) => [k,
         { material: g.material, positions: b64(g.positions), normals: b64(g.normals), indices: b64(g.indices), ...(g.ggWalk ? { ggWalk: b64(g.ggWalk) } : {}) }])));
@@ -751,23 +789,25 @@ export async function captureParkGround({ port = 5197, log = console.log, probe 
           let nl = 0, na = 0;
           mixed = blocks.map((b) => mixBlock(b, b.lawn ? lawn[nl++] : null, b.aerial ? aerial[na++] : null, dist));
         } else {
-          const drawn = await bakeAll(family, 1, blocks, WALK_EDITS);
+          const drawn = await bakeAll(family, 1, blocks, WALK_TOP_EDITS);
           mixed = blocks.map((b, k) => mixBlock(b, drawn[k], null, dist));
-          // the kerb's face, from its swatch
-          const face = faceBlock();
+          // the kerb's face and its band's top, from their swatches
+          const face = faceBlock(), band = bandBlock();
           mixed.push(mixBlock(face, (await bakeAll('face', 1, [face], WALK_EDITS))[0], null, dist));
+          mixed.push(mixBlock(band, (await bakeAll('band', 1, [band], WALK_EDITS))[0], null, dist));
         }
-        // (a block the drawing covers nowhere, a sliver along a grid line: the family's covered mean)
+        // (a block the drawing covers nowhere, a sliver along a grid line: the family's covered mean, the swatches apart)
+        const swatch = (p) => p.b.key === 'face' || p.b.key === 'band';
         let sr = 0, sg = 0, sb = 0, sn = 0;
-        for (const p of mixed) for (let o = 0; o < p.width * p.height; o++) if (p.alpha[o] >= PARK_CUTOFF * 255) { sr += p.rgb[o * 3]; sg += p.rgb[o * 3 + 1]; sb += p.rgb[o * 3 + 2]; sn++; }
+        for (const p of mixed.filter((q) => !swatch(q))) for (let o = 0; o < p.width * p.height; o++) if (p.alpha[o] >= PARK_CUTOFF * 255) { sr += p.rgb[o * 3]; sg += p.rgb[o * 3 + 1]; sb += p.rgb[o * 3 + 2]; sn++; }
         const mean = sn ? [sr / sn, sg / sn, sb / sn].map(Math.round) : [0, 0, 0];
         const pieces = mixed.map((p) => {
-          if (p.covered || p.b.key === 'face') return { ...p, rgb: bleed(p.rgb, p.alpha, p.width, p.height) };
+          if (p.covered || swatch(p)) return { ...p, rgb: bleed(p.rgb, p.alpha, p.width, p.height) };
           for (let o = 0; o < p.width * p.height; o++) for (let c = 0; c < 3; c++) p.rgb[o * 3 + c] = mean[c];
           return p;
         });
         // (the face's colour at its foot and its top, the swatch's middle column: the shader darkens the foot)
-        const faceAt = (row) => { const p = pieces.find((q) => q.b.key === 'face'), o = row * p.width + Math.floor(p.width / 2); return [p.rgb[o * 3], p.rgb[o * 3 + 1], p.rgb[o * 3 + 2]]; };
+        const faceAt = (row, key = 'face') => { const p = pieces.find((q) => q.b.key === key), o = row * p.width + Math.floor(p.width / 2); return [p.rgb[o * 3], p.rgb[o * 3 + 1], p.rgb[o * 3 + 2]]; };
         const { atlas, W, H, rgb } = atlasOf(pieces);
         const jpeg = await jpegOf(rgb, W, H), colourFile = `park-edge-${family}-colour.jpg`;
         writeFileSync(new URL(colourFile, PARK_DIR), jpeg);
@@ -775,8 +815,12 @@ export async function captureParkGround({ port = 5197, log = console.log, probe 
         const texels = pieces.reduce((n, p) => n + p.width * p.height, 0);
         edgeOut[family] = {
           material, atlas: { width: W, height: H }, colour: { file: colourFile, sha256: sha(jpeg) }, texels,
-          blocks: placed.filter((b) => b.key !== 'face'), empty: mixed.filter((p) => !p.covered && p.b.key !== 'face').length, mean,
-          ...(material === 'walk' ? { face: { ...placed.find((b) => b.key === 'face'), foot: faceAt(BORDER), top: faceAt(Math.round(FACE_SWATCH.side / FACE_SWATCH.texel) + BORDER - 1) } } : {}),
+          blocks: placed.filter((b) => b.key !== 'face' && b.key !== 'band'), empty: mixed.filter((p) => !p.covered && !swatch(p)).length, mean,
+          ...(material === 'walk' ? {
+            face: { ...placed.find((b) => b.key === 'face'), foot: faceAt(BORDER), top: faceAt(Math.round(FACE_SWATCH.side / FACE_SWATCH.texel) + BORDER - 1) },
+            // (the band's colour at the kerb line, its lit nose, and midway across its stone)
+            band: { ...placed.find((b) => b.key === 'band'), nose: faceAt(BORDER, 'band'), middle: faceAt(Math.round(BAND_SWATCH.side / BAND_SWATCH.texel / 2) + BORDER, 'band') },
+          } : {}),
         };
         log(`park edges ${family}: ${blocks.length} blocks (${edgeOut[family].empty} covered nowhere), atlas ${W} x ${H} (${(texels / 1e6).toFixed(2)} M texels) (${at()})`);
       }
@@ -790,11 +834,11 @@ export async function captureParkGround({ port = 5197, log = console.log, probe 
         ready: ready.map(([id, , aerial, key]) => ({ id, aerial, key })),
         sites: out, geometry: { file: PARK_GEOMETRY, sha256: sha(geo) },
         // (the edges' shapes are park-edges.mjs's, made again where they are used and held to `hash`)
-        edges: { hash: edgeHash(edges), blockM: EDGE_BLOCK_M, faceSwatch: FACE_SWATCH, dressed: edges.dressed, chunks: edges.chunks.size, shoulderTiles: edges.tiles,
+        edges: { hash: edgeHash(edges), blockM: EDGE_BLOCK_M, faceSwatch: FACE_SWATCH, bandSwatch: BAND_SWATCH, dressed: edges.dressed, chunks: edges.chunks.size, shoulderTiles: edges.tiles,
           triangles: Object.fromEntries(Object.entries(meshes).filter(([k]) => k !== 'face').map(([k, m]) => [k, m.triangles])), families: edgeOut },
         errors: errors.slice(0, 10), inputs: parkInputs(),
       };
-      writeFileSync(PARK_FILE, JSON.stringify(record, null, 1) + '\n');
+      writeFileSync(PARK_FILE, recordJson(record) + '\n');
       log(`park ground: ${out.length} patches at ${at()}${errors.length ? `; ${errors.length} page errors (first: ${errors[0]})` : ''}`);
       return record;
     } finally { await browser.close(); }

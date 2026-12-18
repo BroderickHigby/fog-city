@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "23da7447c7984ad4"
  },
- "sceneVersion": "a0f8780c66a35ba2",
+ "sceneVersion": "36bd061435cd2176",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -1412,10 +1412,10 @@
    "source": "waterfront/ggp-ground/kerbs.js dressParkWalks (park-edges.mjs)",
    "chunks": 171,
    "segments": 6104,
-   "walkTriangles": 61101,
+   "walkTriangles": 85158,
    "vergeTriangles": 104937,
    "pictures": {
-    "park-edge-walks-colour.jpg": "3c942e0eaeb2bc6fa9bde0b274c35000049f737b0857861ffde2878b383f0a11",
+    "park-edge-walks-colour.jpg": "bd7b6b69a5c278e548931cd6f73fc483454471fc7e2c09c6dad49416d663c8bd",
     "park-edge-verges-colour.jpg": "635f03898037026b54933b2b6bbed23c7e2bc70eee2f70f1bc35bc0b7e2fecb0"
    }
   },
@@ -54451,7 +54451,7 @@
  },
  "files": {
   "city.fcm": "da82cd3c0bbd117d5eb4bfa2bfd8cb2606e9138347da0d9a70bbc8f86e3d0997",
-  "side-curbs.fcm": "04c48569fe2635122efdc1605763324c231b0a1aa4a44b16ce1134b58a1eeea5",
+  "side-curbs.fcm": "e6cd2d348bd23a7b05b0915149251a993de17801dc3126a151ec2b5338b8f971",
   "far-city.fcm": "eed3bc3f62f954b6c9aa9ca37883fbc1b88ac756a8824f03a5304e6141de79c5",
   "far-land.fcm": "3b0442944677b704742091a9efc72471a14e6b384063a765cd6069b81ef15066",
   "landmark-palace-of-fine-arts.fcm": "a3f349c006dfb0fa60942e9e74c7f31d582edb71c1fd8203d6ed2ec643c29fc9",

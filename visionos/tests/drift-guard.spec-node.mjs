@@ -4467,8 +4467,8 @@ test("the game still dresses Golden Gate Park's strips and lays its drives' shou
   const kerbs = read('waterfront/ggp-ground/kerbs.js'), walk = read('waterfront/ggp-ground/walk-material.js'), roadside = read('waterfront/roadside.js');
   const park = read('waterfront/golden-gate-park/index.js'), main = read('waterfront/main.js'), shader = read('waterfront/ggp-ground/ground-material.js');
   const tool = read('visionos/tools/capture-park-ground.mjs'), exporter = read('visionos/tools/export-scene.mjs');
-  const { WALK_EDITS, PARK_EDITS, FACE_SWATCH, EDGE_FAMILIES } = await import('../tools/capture-park-ground.mjs');
-  const { EDGE_NAMES, FACE_KIND } = await import('../tools/park-edges.mjs');
+  const { WALK_EDITS, WALK_TOP_EDITS, PARK_EDITS, FACE_SWATCH, EDGE_FAMILIES } = await import('../tools/capture-park-ground.mjs');
+  const { EDGE_NAMES, FACE_KIND, KERB_BAND_M } = await import('../tools/park-edges.mjs');
   // roadside.js hands every chunk of strips its curb stream puts up to the dressing, with the chunk's segments
   for (const line of [
     'dressParkWalks(mesh, segments); // Golden Gate Park: walks, kerbs and verges over the strips (ggp-ground/kerbs.js)',
@@ -4495,7 +4495,11 @@ test("the game still dresses Golden Gate Park's strips and lays its drives' shou
   assert.ok(walk.includes("return { lawn: createParkGroundMaterial(renderer, { name: 'ggp-verge', polygonOffsetFactor: 0 }), walk: walkMaterial(renderer), gutter: gutterMaterial(),"), 'walk-material.js: parkWalkMaterials');
   assert.ok(walk.includes('const mat = new T.MeshStandardMaterial({ roughness: 0.88, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });'), 'walk-material.js: the walk\'s roughness 0.88');
   assert.ok(exporter.includes("const walkMat = parkMaterial('walks', 0.88), vergeMat = parkMaterial('verges', 1);"), 'export-scene.mjs: the walk\'s roughness 0.88, the verges\' 1');
-  for (const [name, [from]] of Object.entries(WALK_EDITS)) assert.equal(walk.split(from).length - 1, 1, `walk-material.js: ${name}: ${from}`);
+  for (const [name, [from]] of Object.entries(WALK_TOP_EDITS)) assert.equal(walk.split(from).length - 1, 1, `walk-material.js: ${name}: ${from}`);
+  assert.deepEqual(Object.keys(WALK_TOP_EDITS), [...Object.keys(WALK_EDITS), 'band']);
+  // (the kerb band's width, the cut park-edges.mjs bandSplit makes, and the walk's t is the attribute's second)
+  assert.ok(WALK_TOP_EDITS.band[0].startsWith(`float kerbBand = 1.0 - smoothstep(${KERB_BAND_M} - lineW, ${KERB_BAND_M} + lineW, t);`), 'park-edges.mjs KERB_BAND_M is the shader\'s band');
+  assert.ok(walk.includes('float s = vGgWalk.x, t = vGgWalk.y, kind = vGgWalk.z, width = vGgWalk.w;'), 'walk-material.js: ggWalk is (s, t, kind, width)');
   assert.ok(WALK_EDITS.out[0].startsWith(`diffuseColor.rgb = kind > ${FACE_KIND} ?`), 'park-edges.mjs FACE_KIND is the shader\'s');
   assert.ok(shader.includes("${map ? 'vec3 aerial = diffuseColor.rgb;' : 'vec3 aerial = low;'}"), 'ground-material.js: no map, the overview');
   for (const [name, [from]] of Object.entries(PARK_EDITS)) assert.equal(shader.split(from).length - 1, 1, `ground-material.js: ${name}`);

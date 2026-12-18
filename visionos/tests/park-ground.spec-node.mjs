@@ -15,9 +15,9 @@ import { readFCMesh } from '../tools/fcmesh.mjs';
 import { readPNG } from '../tools/road-air.mjs';
 import {
   readParkGround, parkStale, patchLinesMoved, parkBlocks, packAtlas, bleed, PARK_FORMAT, PARK_FORMAT_VERSION, PARK_EDITS,
-  PARK_CUTOFF, BORDER, ATLAS_W, BLOCK_TEXELS, edgeBlocks, EDGE_FAMILIES, FACE_SWATCH,
+  PARK_CUTOFF, BORDER, ATLAS_W, BLOCK_TEXELS, edgeBlocks, EDGE_FAMILIES, FACE_SWATCH, BAND_SWATCH, recordJson,
 } from '../tools/capture-park-ground.mjs';
-import { parkEdges, edgeHash, gridPieces, faceSplit } from '../tools/park-edges.mjs';
+import { parkEdges, edgeHash, gridPieces, bandSplit, KERB_BAND_M } from '../tools/park-edges.mjs';
 
 const root = new URL('../../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), 'utf8');
@@ -190,7 +190,7 @@ test('the park\'s edges are the game\'s own dressing of its strips and its drive
   const plan = edgeBlocks(slice, made);
   // (each block's pieces' area from above, m²: a block the drawing covers nowhere holds only slivers the
   // cut at its lines leaves, under a fifth of a texel across: 5, 48 and 39 such of 1,138, 2,278 and 2,223)
-  const lists = { shoulders: [[made.shoulders, null]], verges: [...made.chunks.values()].map((c) => [c.verges, null]), walks: [...made.chunks.values()].map((c) => [c.walks, faceSplit(c.walks).top]) };
+  const lists = { shoulders: [[made.shoulders, null]], verges: [...made.chunks.values()].map((c) => [c.verges, null]), walks: [...made.chunks.values()].map((c) => [bandSplit(c.walks).rest, null]) };
   const slivers = (family) => {
     const area = new Map();
     for (const [g, only] of lists[family]) for (const { i, j, corners: c } of gridPieces(g, edges.blockM, only)) {
@@ -205,8 +205,8 @@ test('the park\'s edges are the game\'s own dressing of its strips and its drive
     assert.equal(rec.material, material);
     assert.deepEqual(rec.blocks.map((b) => b.key), plan[family].map((b) => b.key), family);
     rec.blocks.forEach((b, n) => { assert.deepEqual(b.bounds, plan[family][n].bounds); assert.equal(b.texel, plan[family][n].texel); });
-    // (packed as packAtlas packs them, the face swatch last among the walks')
-    const all = [...rec.blocks, ...(rec.face ? [rec.face] : [])], atlas = packAtlas(all);
+    // (packed as packAtlas packs them, the face's and the band's swatches last among the walks')
+    const all = [...rec.blocks, ...(rec.face ? [rec.face, rec.band] : [])], atlas = packAtlas(all);
     assert.deepEqual([rec.atlas.width, rec.atlas.height], [ATLAS_W, atlas.height], family);
     all.forEach((b, n) => assert.deepEqual(b.at, [atlas.places[n].x + BORDER, atlas.places[n].y + BORDER], `${family} ${b.key}`));
     assert.deepEqual(jpegSize(shot.files.get(rec.colour.file)), [rec.atlas.width, rec.atlas.height], family);
@@ -224,6 +224,16 @@ test('the park\'s edges are the game\'s own dressing of its strips and its drive
   const ratio = lin(foot[1]) / lin(top[1]);
   assert.ok(ratio > 0.55 && ratio < 0.72, `the face's foot ${foot}, its top ${top}`);
   assert.deepEqual(edges.faceSwatch, FACE_SWATCH);
+  // the kerb band's stone, grey, brighter than the face (the shader's 0.27 to the face's 0.19), its nose lit (x 1.12)
+  const { nose, middle } = edges.families.walks.band;
+  assert.ok(Math.max(...middle) - Math.min(...middle) < 12, `the band ${middle}`);
+  const band = lin(middle[1]) / lin(top[1]);
+  assert.ok(band > 1.2 && band < 1.7, `the band ${middle}, the face's top ${top}`);
+  assert.ok(lin(nose[1]) / lin(middle[1]) > 1.05, `the band's nose ${nose}, its middle ${middle}`);
+  assert.deepEqual(edges.bandSwatch, BAND_SWATCH);
+  assert.equal(BAND_SWATCH.across, KERB_BAND_M);
+  // (the record in its compact layout reads back as written)
+  assert.deepEqual(JSON.parse(recordJson(shot.record)), shot.record);
 });
 
 test('the scene draws the park\'s walks and verges with the side kerbs\' chunks, in place of the strips under them, and its shoulders in the city', async () => {

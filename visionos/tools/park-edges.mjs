@@ -191,6 +191,58 @@ export function faceSplit(walks) {
 }
 
 /**
+ * The walk shader's precast kerb band (walk-material.js: `kerbBand = 1.0 - smoothstep(0.15 - lineW, 0.15 + lineW, t)`,
+ * t the walk's metres across from the kerb line): its stone, 15 cm, is finer than a picture from above
+ * at the walks' texels holds (0.25 m nearest the ride), so the scene draws it from a swatch, as the face.
+ */
+export const KERB_BAND_M = 0.15;
+/**
+ * The walks' triangles that are not the kerb's face, cut along the kerb band's back edge (ggWalk's t =
+ * KERB_BAND_M): `band` the band's top and its chamfered nose, toward the road, and `rest` the walk or
+ * verge top behind it; each a geometry as the walks' (positions, normals, ggWalk, indices), the
+ * attributes carried along the cut and the normals made unit again.
+ */
+export function bandSplit(walks) {
+  const { top } = faceSplit(walks);
+  const make = () => ({ positions: [], normals: [], ggWalk: [], indices: [] });
+  const band = make(), rest = make();
+  const corner = (v) => [walks.positions[v * 3], walks.positions[v * 3 + 1], walks.positions[v * 3 + 2], walks.normals[v * 3], walks.normals[v * 3 + 1], walks.normals[v * 3 + 2],
+    walks.ggWalk[v * 4], walks.ggWalk[v * 4 + 1], walks.ggWalk[v * 4 + 2], walks.ggWalk[v * 4 + 3]];
+  // (the side of t = KERB_BAND_M kept: sign 1 the band, -1 the rest; a corner on the line is in both)
+  const clip = (poly, sign) => {
+    const res = [];
+    for (let k = 0; k < poly.length; k++) {
+      const a = poly[k], b = poly[(k + 1) % poly.length], da = sign * (a[7] - KERB_BAND_M), db = sign * (b[7] - KERB_BAND_M);
+      if (da <= 0) res.push(a);
+      if ((da < 0 && db > 0) || (da > 0 && db < 0)) { const f = da / (da - db); res.push(a.map((x, n) => x + (b[n] - x) * f)); }
+    }
+    return res;
+  };
+  const emit = (g, poly) => {
+    if (poly.length < 3) return;
+    let area = 0;
+    for (let k = 1; k + 1 < poly.length; k++) {
+      const a = poly[0], b = poly[k], c = poly[k + 1];
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+      area += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
+    }
+    if (area < 1e-6) return;
+    const base = g.positions.length / 3;
+    for (const c of poly) {
+      const l = Math.hypot(c[3], c[4], c[5]) || 1;
+      g.positions.push(c[0], c[1], c[2]); g.normals.push(c[3] / l, c[4] / l, c[5] / l); g.ggWalk.push(c[6], c[7], c[8], c[9]);
+    }
+    for (let k = 1; k + 1 < poly.length; k++) g.indices.push(base, base + k, base + k + 1);
+  };
+  for (const t of top) {
+    const poly = [0, 1, 2].map((k) => corner(walks.indices[t * 3 + k]));
+    emit(band, clip(poly, 1)); emit(rest, clip(poly, -1));
+  }
+  const typed = (g) => ({ positions: Float32Array.from(g.positions), normals: Float32Array.from(g.normals), ggWalk: Float32Array.from(g.ggWalk), indices: Uint32Array.from(g.indices) });
+  return { band: typed(band), rest: typed(rest) };
+}
+
+/**
  * A mesh's triangles cut by the grid of `cell` m squares: each piece { i, j, corners }, a corner being
  * [x, y, z, nx, ny, nz] (the normal carried along the cut and made unit again). `only`: the triangles to cut.
  */
@@ -238,8 +290,10 @@ const round = (v, d) => Math.round(v * 10 ** d) / 10 ** d;
  * as export-scene.mjs parkPart reads a patch's (rows from the north, v = 1 at the atlas's top). `face`
  * ({ g, tris }: the walks and their face triangles) reads the face swatch (`rec.face`) at the middle of
  * its run, by each corner's height up the face (ggWalk's width over `swatch.top` of `swatch.side`).
+ * `band` ({ g }: bandSplit's band) reads the band swatch (`rec.band`) the same way, by each corner's
+ * metres across from the kerb line (ggWalk's t over `bandSwatch.across`).
  */
-export function edgePart(rec, pieces, { face = null, swatch = null } = {}) {
+export function edgePart(rec, pieces, { face = null, swatch = null, band = null, bandSwatch = null } = {}) {
   const { width: W, height: H } = rec.atlas;
   const blocks = new Map(rec.blocks.map((b) => [b.key, b]));
   const P = [], N = [], U = [], I = [], at = new Map();
@@ -262,6 +316,15 @@ export function edgePart(rec, pieces, { face = null, swatch = null } = {}) {
       const v = g.indices[t * 3 + k], up = Math.min(1, Math.max(0, g.ggWalk[v * 4 + 3] / swatch.top));
       const c = [g.positions[v * 3], g.positions[v * 3 + 1], g.positions[v * 3 + 2], g.normals[v * 3], g.normals[v * 3 + 1], g.normals[v * 3 + 2]];
       I.push(vertex(c, u, 1 - (f.at[1] + (up * swatch.side) / f.texel) / H));
+    }
+  }
+  if (band) {
+    // (the band's top and nose read the band swatch at its middle along, by their metres across from the kerb line)
+    const f = rec.band, g = band.g, u = (f.at[0] + bandSwatch.side / 2 / f.texel) / W;
+    for (const v of g.indices) {
+      const across = Math.min(1, Math.max(0, g.ggWalk[v * 4 + 1] / bandSwatch.across));
+      const c = [g.positions[v * 3], g.positions[v * 3 + 1], g.positions[v * 3 + 2], g.normals[v * 3], g.normals[v * 3 + 1], g.normals[v * 3 + 2]];
+      I.push(vertex(c, u, 1 - (f.at[1] + (across * bandSwatch.side) / f.texel) / H));
     }
   }
   return { positions: P, normals: N, uvs: U, indices: I };

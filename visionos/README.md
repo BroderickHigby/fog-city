@@ -2031,12 +2031,13 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     patches, lattice and lift, the material's alpha test, near lawn and distance, the capture's
     edits, its finding the meshes by name and the scenery's leaving them out. The park's edges:
     the shapes the pictures were drawn on are those the game's `kerbs.js` makes now (by hash), each
-    family's blocks as planned and packed, the shoulders and verges green, the kerb's face darker at
-    its foot by the shader's 0.62; `side-curbs.fcm` draws the walks and verges in their pictures with
+    family's blocks as planned and packed (a block the bake covers nowhere holds under 0.2 m² of
+    slivers), the shoulders and verges green, the kerb's face darker at its foot by the shader's
+    0.62, the kerb band's stone grey, brighter than the face, its nose lit; `side-curbs.fcm` draws the walks and verges in their pictures with
     every uv inside, and `city.fcm` the shoulders, none off the slice. The drift guard pins
     `roadside.js`'s hand-off, `index.js`'s set-up and update by the eye, `main.js`'s terrain ground,
     `kerbs.js`'s mesh names, park and Panhandle tests and the face's kind and height, the walk
-    material's roughness and the capture's edits to it.
+    material's roughness, its kerb band's width and the capture's edits to it.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -3854,13 +3855,18 @@ the shoulder tiles the game builds with the eye along the ride, their triangles 
 75 m corridor): 6,104 strip segments in 171 chunks and 40,199 shoulder triangles from 48 tiles, the
 game's own meshes. `capture-park-ground.mjs` draws each family with the game's material in its page
 (the module the page has, `parkWalkMaterials`) from straight above in 10 m blocks at the patches'
-texels and looks (shoulders 1,138 blocks, verges 2,278, walks 2,223; 5.7 M texels), the kerb's
+texels and looks (shoulders 1,138 blocks, verges 2,278, walks 2,212; 5.7 M texels), the kerb's
 upright face from a flat swatch of the walk material at the face's kind, by height up the face. The
+kerb band, the precast stone's top along the walk's front, is 15 cm across, finer than the walks'
+nearest texel (0.25 m), and the first bake blurred it into the lawn behind: the walks are now drawn
+from above without it, the scene cuts the walk's top along the band's back edge (`park-edges.mjs`
+`bandSplit`, by the walk's metres across from the kerb line) and the band and its chamfered nose read
+a swatch of the stone by those metres, as the face does. The
 scene cuts each family's triangles at the blocks' lines: the walks and verges go with their chunk in
 `side-curbs.fcm` (`park-edge-walks`, roughness 0.88; `park-edge-verges`, 1), in place of the strip's
 own concrete (all hidden under the walk in the game), and the shoulders into the city's tiles
 (`park-edge-shoulders`); the scenery capture leaves the game's shoulders out. Cut at the blocks'
-lines they come to 61,101 walk and 104,937 verge triangles in the side kerbs' chunks (drawn only
+lines they come to 85,158 walk (the band and face among them) and 104,937 verge triangles in the side kerbs' chunks (drawn only
 while the core's stream has the chunk up) and 67,364 shoulder triangles in 9 of the city's tiles; the
 scenery lost 43,812 with the game's shoulders. The export makes the shapes again and holds them to
 the pictures' record by a hash. The pictures are drawn into a target of one sample a pixel: the

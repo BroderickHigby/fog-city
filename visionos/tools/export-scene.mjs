@@ -70,7 +70,7 @@ import { coverLayout, coverUv, COVER } from './ground-cover.mjs';
 import { readGroundCover, AMOUNT_SCALE } from './capture-ground-cover.mjs';
 import { readCoastalGround, SITE_LIFT } from './capture-coastal-ground.mjs';
 import { readParkGround, PARK_CUTOFF } from './capture-park-ground.mjs';
-import { parkEdges, cityCurbs, wayLine, curbChunks, dressedBy, gridPieces, faceSplit, edgePart, edgeHash } from './park-edges.mjs';
+import { parkEdges, cityCurbs, wayLine, curbChunks, dressedBy, gridPieces, faceSplit, bandSplit, edgePart, edgeHash } from './park-edges.mjs';
 import { readDoorSounds, DOOR_EVENTS, doorClip } from './capture-door-sounds.mjs';
 import { readFootsteps, STEP_VARIANTS, STEP_PITCHES, stepClip, CUTOFF as STEP_CUTOFF } from './capture-footsteps.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
@@ -2901,8 +2901,9 @@ async function exportSideCurbs(slice) {
     for (const p of parts) if (materials[p.material].normalTex != null) p.tangents = Array.from(computeTangents(p.positions, p.normals, p.uvs, p.indices), (v) => round(v, 5));
     const dressed = edges.chunks.get(chunk.key);
     if (dressed) {
-      const { face, top } = faceSplit(dressed.walks);
-      const walk = edgePart(fam.walks, gridPieces(dressed.walks, blockM, top), { face: { g: dressed.walks, tris: face }, swatch: park.record.edges.faceSwatch });
+      // (the walk's top from its picture, its kerb band and face from their swatches)
+      const { face } = faceSplit(dressed.walks), { band, rest } = bandSplit(dressed.walks);
+      const walk = edgePart(fam.walks, gridPieces(rest, blockM), { face: { g: dressed.walks, tris: face }, swatch: park.record.edges.faceSwatch, band: { g: band }, bandSwatch: park.record.edges.bandSwatch });
       const verge = edgePart(fam.verges, gridPieces(dressed.verges, blockM));
       parts.push({ material: walkMat, ...walk }, { material: vergeMat, ...verge });
       dressing.chunks++; dressing.segments += dressed.segments; dressing.walkTriangles += walk.indices.length / 3; dressing.vergeTriangles += verge.indices.length / 3;
