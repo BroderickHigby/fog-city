@@ -73,6 +73,7 @@ final class WaterSplashView {
                 let c = SIMD3<Float>(part.color)
                 var material = UnlitMaterial(color: UIColor(red: CGFloat(srgbEncoded(c.x)), green: CGFloat(srgbEncoded(c.y)), blue: CGFloat(srgbEncoded(c.z)), alpha: 1))
                 material.blending = .transparent(opacity: .init(floatLiteral: opacity))
+                material.writesDepth = false // (water-crash-view.js: the lobes write no depth, so they never hide each other)
                 entity.model?.materials = [material]
             }
         }

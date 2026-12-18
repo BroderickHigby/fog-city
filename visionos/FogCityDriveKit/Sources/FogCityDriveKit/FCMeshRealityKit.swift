@@ -277,7 +277,11 @@ public final class FCMeshBuilder {
             var plain = UnlitMaterial()
             plain.color = .init(tint: tint, texture: try texture(m.baseTex, .color))
             if m.doubleSided == true || options.doubleSidedEverything { plain.faceCulling = .none }
-            if m.alpha == "blend" { plain.blending = .transparent(opacity: .init(floatLiteral: alpha)) }
+            if m.alpha == "blend" {
+                plain.blending = .transparent(opacity: .init(floatLiteral: alpha))
+                // (the game's glows and marks write no depth, so they never hide each other)
+                if m.depthWrite == false { plain.writesDepth = false }
+            }
             return plain
         }
         pbr.baseColor = .init(tint: tint, texture: try texture(m.baseTex, .color, mips: m.baseMips ?? []))
@@ -315,6 +319,8 @@ public final class FCMeshBuilder {
             } else {
                 pbr.blending = .transparent(opacity: .init(floatLiteral: alpha))
             }
+            // (the game's depthWrite false: the cab's glass never hides the road's paint behind it)
+            if m.depthWrite == false { pbr.writesDepth = false }
         case "mask":
             // A cut-out: below the cutoff is gone, the rest wholly drawn. Its opacity is its own raw
             // picture where it has one (the park's ground: the game's alphaTest on its outline).

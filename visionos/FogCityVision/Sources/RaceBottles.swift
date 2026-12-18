@@ -51,9 +51,11 @@ final class RaceBottles {
                     let added = try Self.opacity(SceneManifest.Race.Cell.Glow.scaled(alpha, gain: see.gain), width: g.picture.width, height: g.picture.height)
                     lit.blending = .transparent(opacity: .init(scale: 1, texture: .init(added)))
                     lit.faceCulling = .none
+                    lit.writesDepth = false // (pickups-view.js glowMaterial: no depth written)
                     var core = UnlitMaterial(color: Self.colour(linear: g.coreColour(kind)))
                     core.blending = .transparent(opacity: .init(scale: Float(g.coreAlpha), texture: .init(plain)))
                     core.faceCulling = .none
+                    core.writesDepth = false
                     looks[kind] = (lit, core)
                 }
             } catch {

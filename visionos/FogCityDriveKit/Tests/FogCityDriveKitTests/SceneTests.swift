@@ -667,8 +667,25 @@ final class SceneTests: XCTestCase {
         try requireRealityKit()
         let scene = try manifest()
         let builder = FCMeshBuilder()
-        let cab = try builder.entity(for: FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(scene.cab.file)), name: "cab")
+        let cabFile = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(scene.cab.file))
+        let cab = try builder.entity(for: cabFile, name: "cab")
         for name in ["steering_wheel", "wheel_FL", "wheel_RR", "body"] { XCTAssertNotNil(cab.findEntity(named: name), name) }
+        // (the cab's glass and rear lens cover write no depth, as the game draws them: the glass
+        // never hides the road's paint behind it, whatever order RealityKit draws them in)
+        let looks = try builder.materials(for: cabFile)
+        XCTAssertTrue(cabFile.header.materials.contains { $0.name == "glass" && $0.depthWrite == false })
+        for (i, m) in cabFile.header.materials.enumerated() {
+            guard let pbr = looks[i] as? PhysicallyBasedMaterial else { continue }
+            XCTAssertEqual(pbr.writesDepth, m.depthWrite != false, m.name)
+        }
+        // (and an unlit one: the race's arrows write none either, as waypoints-view.js draws them)
+        let arrowsFile = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent("race-arrows.fcm"))
+        let arrowLooks = try builder.materials(for: arrowsFile)
+        XCTAssertTrue(arrowsFile.header.materials.contains { $0.depthWrite == false })
+        for (i, m) in arrowsFile.header.materials.enumerated() {
+            guard let plain = arrowLooks[i] as? UnlitMaterial else { continue }
+            XCTAssertEqual(plain.writesDepth, m.depthWrite != false, m.name)
+        }
         guard let ferry = scene.landmarks.first(where: { $0.id == "ferry-building" }) else { return XCTFail("no Ferry Building") }
         let building = try builder.entity(for: FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(ferry.file)), name: ferry.id)
         let bounds = building.visualBounds(relativeTo: nil)

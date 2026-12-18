@@ -4788,3 +4788,59 @@ test('the fleet\'s vertex colours are still multiplied into its cars as export-s
   assert.ok(read('visionos/FogCityVision/Sources/TrafficCars.swift').includes('let c = ParkedPaint.tint(colour, over: spot.shade?.map { Float($0) } ?? [1, 1, 1])'), 'TrafficCars.paint');
   assert.ok(read('visionos/FogCityVision/Sources/ParkedCars.swift').includes('paint.append((part: part, base: known ? Array(file.header.materials[material].base.prefix(3)) : [1, 1, 1]))'), 'WholeCarModel: each paint part\'s own colour');
 });
+
+test('the cab is still finished as vehicle.js createCab finishes it (export-scene.mjs CAB_FINISH)', async () => {
+  const { CAB_FINISH } = await import('../tools/export-scene.mjs');
+  const vehicle = read('waterfront/vehicle.js'), p = CAB_FINISH.paint;
+  for (const line of [
+    "if (material.name === 'rear_lens_cover') material.depthWrite = false;",
+    "    if (material.name === 'paint') {\n      paints.push(material);\n" +
+      `      material.metalness = ${p.metallic};\n      material.roughness = ${p.roughness};\n      material.clearcoat = ${p.clearcoat};\n      material.clearcoatRoughness = ${p.clearcoatRoughness};\n    }`,
+    "if (material.name === 'glass') finishGlass(material, convertible);",
+    "headlights.push({ material, optics: fitHeadlight(material, headBulbs, led) });",
+    "const led = Boolean(lampPoints.headBulbs);",
+  ]) assert.ok(vehicle.includes(line), `vehicle.js: ${line}`);
+  assert.deepEqual(CAB_FINISH.noDepth, ['rear_lens_cover']);
+  // (the open cab: main.js drives it unless ?cab=sedan)
+  assert.ok(read('waterfront/main.js').includes("const openTop = params.get('cab') !== 'sedan';") && CAB_FINISH.convertible === true);
+  assert.ok(read('waterfront/cab-glass.js').includes('  material.depthWrite = false;'), 'finishGlass: no depth written');
+  assert.ok(read('waterfront/parked-detail.mjs').includes('pane.depthWrite = false;'), 'parkedFinish: the glass without depth');
+  // (the app: a material the scene marks so writes no depth)
+  assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/FCMeshRealityKit.swift').includes('if m.depthWrite == false { pbr.writesDepth = false }'));
+});
+
+test('what the game draws see-through without depth writes is still drawn so (export-scene.mjs and the app carry it)', () => {
+  const missed = [];
+  const has = (file, line) => { if (!read(file).includes(line)) missed.push(`${file}: ${line}`); };
+  // (three's GLTFLoader: every blended material of a car file, the cab's and the race cabs' glass too)
+  const loader = readFileSync(new URL(import.meta.resolve('three/examples/jsm/loaders/GLTFLoader.js')), 'utf8');
+  const blend = loader.indexOf('if ( alphaMode === ALPHA_MODES.BLEND ) {');
+  assert.ok(blend > 0 && loader.slice(blend, blend + 200).includes('materialParams.depthWrite = false;'), 'GLTFLoader: a blended material writes no depth');
+  has('visionos/tools/export-scene.mjs', "...(m.getAlphaMode() === 'BLEND' ? { depthWrite: false } : {}),");
+  // (the game's own see-through things the scene draws, each without depth)
+  has('waterfront/streetcar/index.js', '  // Drawn after the opaque body and cabin, without depth writes, so the near and far panes');
+  has('waterfront/ghost/view.js', 'transparent: true, opacity: GHOST_VIEW.opacity, depthWrite: false });');
+  has('waterfront/ghost/view.js', 'const tag = new T.Sprite(new T.SpriteMaterial({ map: texture, depthWrite: false, transparent: true }));');
+  has('waterfront/markers.js', "const glow = (opacity) => new T.MeshBasicMaterial({ color: '#b4ffcf', transparent: true, opacity, depthWrite: false, blending: T.AdditiveBlending");
+  has('waterfront/playground/view.js', 'transparent: true, opacity, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide');
+  has('waterfront/playground/view.js', 'const badge = new T.Sprite(new T.SpriteMaterial({ map: badgeTexture(ch.kind, ch.name), transparent: true, depthWrite: false, fog: false }));');
+  has('waterfront/race/waypoints-view.js', 'const unlit = (map, opacity = 1) => new T.MeshBasicMaterial({ map, transparent: true, opacity, side: T.DoubleSide, toneMapped: false, fog: false, depthWrite: false');
+  has('waterfront/race/field-game.js', 'const s = new T.Sprite(new T.SpriteMaterial({ map: tex, depthWrite: false, transparent: true }));');
+  has('waterfront/race/pickups-view.js', 'depthWrite: false, toneMapped: false, fog: false, side: T.DoubleSide });');
+  has('waterfront/race/fx.js', 'transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, toneMapped: false,');
+  has('waterfront/race/tyre-smoke-view.js', "vertexColors: true, transparent: true, depthWrite: false, roughness: 1,");
+  has('waterfront/water-crash-view.js', 'const mat=new T.MeshBasicMaterial({color,transparent:true,depthWrite:false});');
+  has('waterfront/air-taxis/model.js', 'return [g,new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,side:T.DoubleSide})];');
+  has('waterfront/taxi-lighting/glow.js', '    transparent: true,\n    depthWrite: false,\n    blending: T.AdditiveBlending,');
+  // (the app: the file's flag on lit and unlit parts, and the looks it makes itself)
+  const kit = 'visionos/FogCityDriveKit/Sources/FogCityDriveKit/FCMeshRealityKit.swift', app = 'visionos/FogCityVision/Sources/';
+  has(kit, 'if m.depthWrite == false { plain.writesDepth = false }');
+  has(app + 'RaceFxView.swift', 'material.writesDepth = false // (as the game\'s: one puff never hides the puffs behind it)');
+  has(app + 'RaceFxView.swift', 'm.writesDepth = false // (fx.js\'s sparks write no depth)');
+  has(app + 'RaceFxView.swift', 'material.writesDepth = false // (fx.js\'s flames write no depth: the inner cone shows through the outer)');
+  has(app + 'RaceBottles.swift', 'lit.writesDepth = false // (pickups-view.js glowMaterial: no depth written)');
+  has(app + 'LampFlares.swift', 'look.writesDepth = false');
+  has(app + 'WaterSplashView.swift', 'material.writesDepth = false');
+  has(app + 'GhostCar.swift', "material.writesDepth = false // (view.js's sprite writes no depth)");
+  assert.deepEqual(missed, []);
+});

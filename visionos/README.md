@@ -1262,7 +1262,23 @@ Only rendering, head tracking, comfort and native input live in Swift.
   (the web game loads `cab-cross-open-web.glb`; the app draws `cab-cross-open.glb`, the source
   the cab's README keeps for Apple's ports: the same seat contract, nodes and triangles, a
   test holds the two together, with JPEG and PNG maps rather than WebP; 162,223 triangles and
-  eight 2048-pixel maps, 14 MB as `cab.fcm`). Its rider walks to the rear right door, which
+  eight 2048-pixel maps, 14 MB as `cab.fcm`). It wears the finish `vehicle.js` `createCab`
+  gives it after loading (`CAB_FINISH`, Dec 18): glossy, barely metallic paint (metalness .16,
+  roughness .29, clearcoat .87; the file's own factors and maps alone had drawn the hood as a
+  rough full metal), the open cab's glass at `finishGlass`'s opacity .19 with no depth written
+  (so the road's paint, patches and green lane always show through the windscreen, whatever
+  order RealityKit draws the see-through layers in: a material's `depthWrite: false` sets
+  `writesDepth` false), the rear lens cover also without depth, and the headlamp lens in
+  `fitHeadlight`'s colour, metal and roughness. Not carried: `finishGlass`'s grazing-angle
+  shader and the headlamp's lens optics. Every other see-through thing the game draws without
+  depth writes is drawn so too: every car's glass (three's `GLTFLoader` loads each blended
+  material so: the traffic, the parked and kerb cars, the race's field, Moss's and Dax's cabs),
+  both panes of a streetcar, the ghost and its tag, and the game's glows and marks (the fares'
+  and the playground's columns and badges, the race's arrows and name tags, the NOS cells'
+  glow, the boost flames, tyre smoke and sparks, the bay's splash, the air taxis' rotors, the
+  lamps' flares), whether from the scene's files or made by the app. The ground's layers (worn
+  paint, wear, patches, lawns, tyre marks and the race's rubber) keep their depth: they lie
+  in order of height, so depth keeps the upper one on top whatever the drawing order. Its rider walks to the rear right door, which
   unlatches, swings open and shuts behind them as `vehicle.js` swings it (the frame's `door`
   times the door's open angle about its hinge, `SceneManifest.Cab.Door`) and as the game's
   street audio sounds it (heard from the door), sits behind the
@@ -1982,6 +1998,18 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     white paint, real-cars.js multiplying the colours into the kerb cars it draws whole, and the
     app's tint over a part's own colour; Swift `TrafficTests` and `ParkedTests` check the darker
     levels' colours.
+  - the cab's finish (`scene.spec-node.mjs`, 1 test): the cab's paint has `createCab`'s
+    metalness, roughness and clearcoat, its glass the opacity and metalness the game's own
+    `finishGlass` gives the open cab and no depth written, the rear lens cover no depth, only those
+    two and every see-through part of the cab without depth, the headlamp lens in `fitHeadlight`'s
+    finish, and every parked car's glass without depth; and (1 more test) every car file's
+    see-through parts, the streetcar's panes, the ghost and every glow and mark file without depth,
+    nothing opaque marked so, and nothing else of the scene (the ground's layers) without depth. The drift guard pins `createCab`'s paint,
+    glass and lens lines, main.js's open cab, cab-glass.js's and parked-detail's `depthWrite`
+    lines and the kit's `writesDepth` line, and `GLTFLoader`'s blended line, each of the game's
+    see-through materials the scene and the app carry and the app's own `writesDepth` lines; Swift
+    `SceneTests` checks each built material of the cab and the race's arrows writes depth only
+    where the file allows it.
   - the soft flare round the traffic's lit lamps (`lamp-glow.spec-node.mjs`, 5 tests): the game's
     refineFamily finds two stop lamps behind and two headlamps in front on every family, mirrored,
     at a lamp's height and facing out of the car, and scene.json has those anchors; the picture
@@ -2473,6 +2501,13 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   stretch takes 9.1 to 9.2 ms with the animals and 8.6 to 9.0 ms without them. The artifact upload at the
   end failed on GitHub's side (ENOTFOUND). macos-15-intel and the Apple silicon jobs were
   cancelled without a runner.
+- Commit ce9e8dd (the fleet's vertex colours, with dbef63e's race cabs' flares, whose own run
+  this push cancelled), 14:41 to 15:23 UTC on Dec 18: the Node job and the scenery passed; both
+  Intel Macs passed everything: 256 kit tests with 0 failures (6 skipped), the darker paint
+  levels' `TrafficTests` and `ParkedTests` checks among them, the timing without a JIT, the
+  posing cost and the type-check of the kit and the app against visionOS (`LampFlares.swift`
+  compiles). The icon step met the Intel images' known missing visionOS device type. The Apple
+  silicon jobs were cancelled without a runner.
 - Commit 7116088 (the flare round the traffic's lamps, and Node's 6 GB on the Macs), 13:45 to
   about 14:55 UTC on Dec 18: the Node job and the scenery passed; the scene's export now gets
   through on both Intel Macs, and both passed every kit test (the flare's LampGlow test among
@@ -3285,6 +3320,16 @@ The cloud cannot measure or judge these:
     meets the body's colour cleanly: the game blends across the triangles where the two meet,
     the app draws them at one middle shade. Also what the two extra parts on those five families
     cost with a lot full of parked cars in sight.
+58. **Your cab's paint and windscreen** (the cab's finish, Dec 18): say whether the hood and
+    wings read as glossy coloured paint with a clear coat, as on the Mac, rather than as dull
+    metal; whether the lane paint, crosswalks, green lane and road patches are always seen
+    through the windscreen and side glass (the glass writes no depth), with nothing behind the
+    glass, such as a rider's head or the dashboard, drawn over by the road; and whether the
+    glass at .19 opacity still reads as glass from the driver's seat without the game's
+    grazing-angle sheen.
+    Also whether any see-through thing now drawn without depth (another car's windows, a
+    streetcar's panes, smoke, flames, flares) is ever drawn over by something behind it, which
+    RealityKit's drawing order would show as a pane or glow vanishing in front of a farther one.
 
 ## Street scenery from the running game
 
@@ -3473,6 +3518,9 @@ Moss's taxi and Dax's Riptide Spider, which the game draws as cabs, have lamps t
 The fleet's vertex colours on the mapped paint are drawn at three levels of shade, so where the
 dark cladding meets the body the game's blend across a triangle (one in eight of the paint's
 triangles) is one middle shade here.
+Your cab's glass is a flat .19 see-through layer: the game's `finishGlass` shader also turns it
+opaque toward grazing angles and gives back the reflection that blending dims, which
+RealityKit's material cannot run.
 The race's seated drivers keep their hands where the wheel is straight, as the game's do: only
 `main.js` poses the player's own cab's occupants with the steering (`occupants.update(dt,
 { steer })`); `field-game.js` and `race/index.js` seat a rival's driver and never pose them again

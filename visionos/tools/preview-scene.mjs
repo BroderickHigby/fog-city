@@ -117,7 +117,7 @@ async function loadFCM(name) {
     transparent: m.alpha === 'blend', depthWrite: m.alpha !== 'blend', side: m.doubleSided ? T.DoubleSide : T.FrontSide, toneMapped: false, fog: false,
   }) : new T.MeshStandardMaterial({
     color: new T.Color().setRGB(m.base[0], m.base[1], m.base[2], T.LinearSRGBColorSpace), opacity: m.base[3] ?? 1,
-    transparent: m.alpha === 'blend', alphaTest: m.alpha === 'mask' ? m.cutoff : 0,
+    transparent: m.alpha === 'blend', alphaTest: m.alpha === 'mask' ? m.cutoff : 0, depthWrite: m.depthWrite !== false,
     map: colourTex(m), roughness: m.roughness, metalness: m.metallic,
     roughnessMap: tex(m.roughnessTex ?? m.mrTex, false), metalnessMap: tex(m.mrTex, false), normalMap: tex(m.normalTex, false), aoMap: tex(m.occlusionTex, false), alphaMap: alphaTex(m),
     emissive: new T.Color().setRGB(...(m.emissive ?? [0, 0, 0]), T.LinearSRGBColorSpace), emissiveMap: tex(m.emissiveTex, true, m.filter === 'nearest'),
@@ -381,6 +381,9 @@ for (const spot of ${JSON.stringify(args.find((a) => a.startsWith('--probe='))?.
   const hits = ray.intersectObjects(world.children, true).slice(0, 3);
   console.log('probe ' + px + ',' + py + ': ' + hits.map((h) => (h.object.material?.name || '?') + ' [' + (h.object.parent?.name ?? '') + '] at ' + h.point.toArray().map((v) => v.toFixed(2)).join(',') + ' facing ' + h.face?.normal.toArray().map((v) => v.toFixed(2)).join(',')).join(' | '));
 }
+// (where the camera stood and looked, for the same view of the web game: game-shot reviewCamera)
+const ahead = new T.Vector3(); camera.getWorldDirection(ahead);
+window.__camera = [...camera.position.toArray(), ...camera.position.clone().addScaledVector(ahead, 10).toArray(), camera.fov].map((v) => +v.toFixed(2));
 window.__done = true;
 </script></body></html>`;
 
@@ -401,6 +404,8 @@ tab.on('pageerror', (e) => console.log('page error:', e.message));
 await tab.goto(`http://127.0.0.1:${server.address().port}/`);
 await tab.waitForFunction(() => window.__done === true, null, { timeout: 240000 });
 await tab.screenshot({ path: out });
+const cameraAt = await tab.evaluate(() => window.__camera);
 await browser.close();
 server.close();
 console.log(`preview at route metre ${frame[21].toFixed(0)} (cab at x ${pose.x.toFixed(1)}, z ${pose.z.toFixed(1)}, heading ${(pose.heading * 180 / Math.PI).toFixed(1)}°): ${out}`);
+console.log(`camera ${cameraAt.slice(0, 3).join(',')} looking at ${cameraAt.slice(3, 6).join(',')}, fov ${cameraAt[6]}`);

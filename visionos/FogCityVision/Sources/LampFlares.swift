@@ -44,6 +44,7 @@ final class LampFlareLooks {
         var look = UnlitMaterial(color: Self.colour(linear: see.colour))
         look.blending = .transparent(opacity: .init(scale: Float(Double(step) * Self.step), texture: .init(picture)))
         look.faceCulling = .none
+        look.writesDepth = false // (glow.js: no depth written, so one car's flares never cut another's)
         looks[key] = look
         return look
     }

@@ -1635,6 +1635,42 @@ function gameModelSites(slice, tiles, replaced) {
 }
 
 // ---------- glTF models (landmarks, cab) ----------
+/**
+ * The cab's own finish, as waterfront/vehicle.js createCab gives the model's materials once it has
+ * loaded them (the model file's factors are not what the game draws): the paint glossy and barely
+ * metallic over its map (the map's metal reads 0.99 over the paint, so the file alone draws a rough
+ * metal), the glass through cab-glass.js finishGlass for the open cab main.js drives (`openTop`
+ * unless ?cab=sedan: its opacity, no metal, and no depth written, so it never hides the road's
+ * paint behind it), the rear lens cover drawn without depth, and the headlamps' lens colour and
+ * finish through taxi-lighting/lens.js fitHeadlight. createCab's paint lines are inline, so they
+ * are kept here under the drift guard. Not carried: the glass's grazing-angle shader (finishGlass's
+ * onBeforeCompile) and the lens's moulded optics.
+ */
+export const CAB_FINISH = Object.freeze({
+  source: 'waterfront/vehicle.js createCab',
+  convertible: true,
+  paint: Object.freeze({ metallic: 0.16, roughness: 0.29, clearcoat: 0.87, clearcoatRoughness: 0.12 }),
+  noDepth: Object.freeze(['rear_lens_cover']),
+});
+async function finishCab(model) {
+  const { finishGlass } = await import('../../waterfront/cab-glass.js');
+  const { fitHeadlight } = await import('../../waterfront/taxi-lighting/lens.js');
+  const led = Boolean(model.nodes.find((n) => n.name === 'cab')?.extras?.lampPoints?.headBulbs);
+  for (const m of model.materials) {
+    if (m.name === 'paint') Object.assign(m, CAB_FINISH.paint);
+    else if (CAB_FINISH.noDepth.includes(m.name)) m.depthWrite = false;
+    else if (m.name === 'glass') {
+      const glass = new MeshPhysicalMaterial({ transparent: true, opacity: m.base[3], metalness: m.metallic, roughness: m.roughness });
+      finishGlass(glass, CAB_FINISH.convertible);
+      Object.assign(m, { base: [...m.base.slice(0, 3), round(glass.opacity, 4)], metallic: round(glass.metalness, 4), depthWrite: glass.depthWrite });
+    } else if (m.name === 'light_headlight') {
+      const lens = new MeshPhysicalMaterial({ metalness: m.metallic, roughness: m.roughness });
+      fitHeadlight(lens, [], led);
+      Object.assign(m, { base: [round(lens.color.r, 5), round(lens.color.g, 5), round(lens.color.b, 5), m.base[3]], metallic: round(lens.metalness, 4), roughness: round(lens.roughness, 4) });
+    }
+  }
+}
+
 const LIGHT_MATERIAL = /^light_/; // lit by the web game at dusk and night only (the clear afternoon has them off)
 
 /**
@@ -1777,6 +1813,9 @@ async function readModel(path, { keepNodes = false, gameImages = null, vertexCol
       emissive: lit ? m.getEmissiveFactor().map((v) => round(v * strength, 5)) : [0, 0, 0],
       emissiveTex: lit ? same(emis)?.image ?? null : null,
       alpha: m.getAlphaMode().toLowerCase(),
+      // (three's GLTFLoader loads every blended material without depth writes, so a car's glass
+      // never hides what is seen through it: RealityKit's blend writes depth unless told not to)
+      ...(m.getAlphaMode() === 'BLEND' ? { depthWrite: false } : {}),
       cutoff: round(m.getAlphaCutoff(), 4),
       doubleSided: m.getDoubleSided(),
       clearcoat: clearcoat ? round(clearcoat.getClearcoatFactor(), 4) : 0,
@@ -1885,7 +1924,7 @@ async function exportGhost() {
     append(one.normals, q.normals);
     for (const i of q.indices) one.indices.push(i + at);
   }
-  const look = plainMaterial('ghost', linear(GHOST_VIEW.colour), { roughness: GHOST_LOOK.roughness, metallic: GHOST_LOOK.metalness, emissive: linear(GHOST_VIEW.glow), alpha: 'blend' });
+  const look = plainMaterial('ghost', linear(GHOST_VIEW.colour), { roughness: GHOST_LOOK.roughness, metallic: GHOST_LOOK.metalness, emissive: linear(GHOST_VIEW.glow), alpha: 'blend', depthWrite: false });
   look.base[3] = GHOST_VIEW.opacity;
   const file = writeFCMesh({ images: [], materials: [look], nodes: [{ name: 'ghost', parts: [one] }], meta: { kind: 'ghost', source } });
   return {
@@ -1936,7 +1975,7 @@ function exportCells(def, art, core) {
   const nodes = types.map((type, i) => ({ name: type, parent: -1, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], extras: null, parts: [geometryPart(bottle, i)] }));
   // The far cue (the game's glowGeometry and its picture, made by the game's own view for this course's cells)
   const g = gameRaceCells(def.cells, core.ground);
-  const glowMaterials = [plainMaterial('race-cell-glow', [1, 1, 1], { unlit: true, alpha: 'blend', doubleSided: true })];
+  const glowMaterials = [plainMaterial('race-cell-glow', [1, 1, 1], { unlit: true, alpha: 'blend', depthWrite: false, doubleSided: true })];
   const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
   const glowNodes = Object.keys(GLOW_KINDS).map((name) => ({ name, parent: -1, matrix: flat, extras: null, parts: [geometryPart(g.parts[name], 0)] }));
   const G = g.GLOW, C = CELL_VIEW;
@@ -2001,7 +2040,7 @@ function exportArrows(def, art) {
     return { name: name.replace('.png', ''), bytes, mime: 'image/png' };
   });
   // (the web's are unlit, MeshBasicMaterial: each picture as it is, times its level, and its alpha cuts it out)
-  const drawn = (name, picture, level) => plainMaterial(name, [level, level, level], { baseTex: picture, unlit: true, alpha: 'blend', doubleSided: true, wrap: 'clamp' });
+  const drawn = (name, picture, level) => plainMaterial(name, [level, level, level], { baseTex: picture, unlit: true, alpha: 'blend', depthWrite: false, doubleSided: true, wrap: 'clamp' });
   const materials = [drawn('arrow-gate-next', 0, 1), drawn('arrow-gate-later', 0, ARROW_VIEW.later), drawn('arrow-board', 1, 1)];
   const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
   const node = (name, size, material) => ({ name, parent: -1, matrix: flat, extras: null, parts: [geometryPart(new PlaneGeometry(size.w, size.h), material)] });
@@ -2034,7 +2073,7 @@ function exportTags(def, art, FIELD_VIEW) {
     return { name: `tag-${f.id}`, bytes, mime: 'image/png' };
   });
   // (the game's sprite is unlit, SpriteMaterial: the picture as it is, its alpha cutting it out)
-  const materials = field.map((f, i) => plainMaterial(`tag-${f.id}`, [1, 1, 1], { baseTex: i, unlit: true, alpha: 'blend', doubleSided: true, wrap: 'clamp' }));
+  const materials = field.map((f, i) => plainMaterial(`tag-${f.id}`, [1, 1, 1], { baseTex: i, unlit: true, alpha: 'blend', depthWrite: false, doubleSided: true, wrap: 'clamp' }));
   const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
   const size = (f) => (own(f) ? [art.record.tags[f.id].width, art.record.tags[f.id].height] : [look.width, look.height]);
   const nodes = field.map((f, i) => ({ name: `tag:${f.id}`, parent: -1, matrix: flat, extras: null, parts: [geometryPart(new PlaneGeometry(...size(f)), i)] }));
@@ -2081,7 +2120,7 @@ export function exportFareMarks() {
   const triangles = (parts) => parts.reduce((t, q) => t + q.indices.length / 3, 0);
   for (const kind of FARE_KINDS) {
     const colour = linear(FARE_MARK[kind]);
-    const paint = materials.push(plainMaterial(`fare-${kind}`, colour, { unlit: true, alpha: 'blend', doubleSided: true })) - 1;
+    const paint = materials.push(plainMaterial(`fare-${kind}`, colour, { unlit: true, alpha: 'blend', depthWrite: false, doubleSided: true })) - 1;
     for (const name of FARE_PIECES.filter((n) => n !== 'chevron')) nodes.push({ name: `${name}-${kind}`, parent: -1, matrix: flat, extras: null, parts: [geometryPart(shaped(pieces[name]), paint)] });
     const parts = chevronParts.map(({ shade, geo }) => {
       const m = materials.push(plainMaterial(`fare-${kind}-chevron-${round(shade, 4)}`, colour.map((c) => round(Math.min(1, c * shade), 5)), { unlit: true, doubleSided: true })) - 1;
@@ -2134,7 +2173,7 @@ export function exportPlayground(core, badges) {
   const shaped = (mesh) => { mesh.updateMatrix(); return mesh.geometry.clone().applyMatrix4(mesh.matrix); };
   const materials = [], images = [], nodes = [];
   const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-  const paint = (name, colour) => materials.push(plainMaterial(name, linear(colour), { unlit: true, alpha: 'blend', doubleSided: true })) - 1;
+  const paint = (name, colour) => materials.push(plainMaterial(name, linear(colour), { unlit: true, alpha: 'blend', depthWrite: false, doubleSided: true })) - 1;
   const opacity = {};
   for (const kind of kinds) {
     const marker = info.markers.find((m) => m.kind === kind), p = game.pieces.get(marker.id);
@@ -2159,7 +2198,7 @@ export function exportPlayground(core, badges) {
     const drawn = badges.record.badges[m.id], bytes = drawn && badges.files.get(drawn.file);
     if (!bytes || drawn.kind !== m.kind || drawn.name !== m.name) throw new Error(`no playground badge for ${m.id}: run node visionos/tools/capture-playground-badges.mjs`);
     const i = images.push({ name: `badge-${m.id}`, bytes, mime: 'image/png' }) - 1;
-    const b = materials.push(plainMaterial(`badge-${m.id}`, [1, 1, 1], { baseTex: i, unlit: true, alpha: 'blend', doubleSided: true, wrap: 'clamp' })) - 1;
+    const b = materials.push(plainMaterial(`badge-${m.id}`, [1, 1, 1], { baseTex: i, unlit: true, alpha: 'blend', depthWrite: false, doubleSided: true, wrap: 'clamp' })) - 1;
     nodes.push({ name: `badge-${m.id}`, parent: -1, matrix: flat, extras: null, parts: [geometryPart(quad, b)] });
   }
   const triangles = (node) => node.parts.reduce((n, q) => n + q.indices.length / 3, 0);
@@ -2185,7 +2224,7 @@ export function exportWaterSplash() {
   const { parts: { core, ring } } = gameWaterSplash();
   ring.updateMatrix();
   const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-  const materials = [plainMaterial('water-splash', [1, 1, 1], { unlit: true, alpha: 'blend' })];
+  const materials = [plainMaterial('water-splash', [1, 1, 1], { unlit: true, alpha: 'blend', depthWrite: false })];
   const nodes = [
     { name: 'sphere', parent: -1, matrix: flat, extras: null, parts: [geometryPart(core.geometry, 0)] },
     { name: 'ring', parent: -1, matrix: flat, extras: null, parts: [geometryPart(ring.geometry.clone().applyMatrix4(ring.matrix), 0)] },
@@ -2210,7 +2249,7 @@ export function exportRaceFx() {
   const [outer, inner] = g.cones;
   if (outer.geometry.parameters.radius !== .2 || inner.geometry.parameters.radius !== .1 || outer.material.uniforms.uCore.value !== 0 || inner.material.uniforms.uCore.value !== 1)
     throw new Error('the game\'s flame: not an outer cone then a white-hot inner one');
-  const materials = [plainMaterial('race-flame', [1, 1, 1], { unlit: true, alpha: 'blend', doubleSided: true })];
+  const materials = [plainMaterial('race-flame', [1, 1, 1], { unlit: true, alpha: 'blend', depthWrite: false, doubleSided: true })];
   const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
   g.spill.updateMatrix();
   const light = g.spill.geometry.clone().applyMatrix4(new Matrix4().makeRotationFromEuler(g.spill.rotation));
@@ -2512,7 +2551,7 @@ export function exportAirTaxis() {
   const materials = [
     plainMaterial('air-taxi-paint', [1, 1, 1], { baseTex: 0, filter: 'nearest', wrap: 'clamp', roughness: paint.roughness, metallic: paint.metalness }),
     plainMaterial('air-taxi-lamps', [1, 1, 1], { baseTex: 0, filter: 'nearest', wrap: 'clamp', unlit: true }),
-    plainMaterial('air-taxi-propeller', [1, 1, 1], { baseTex: 1, wrap: 'clamp', unlit: true, alpha: 'blend', doubleSided: true }),
+    plainMaterial('air-taxi-propeller', [1, 1, 1], { baseTex: 1, wrap: 'clamp', unlit: true, alpha: 'blend', depthWrite: false, doubleSided: true }),
   ];
   const nodes = [], meshes = {};
   for (const name of ['far-0', 'far-1', 'near-0', 'near-1', 'lamps']) {
@@ -2718,7 +2757,8 @@ function exportStreetcar() {
   const materials = [
     palette('streetcar-paint', F.paint), palette('streetcar-metal', F.metal), palette('streetcar-cabin', F.cabin),
     plainMaterial('streetcar-lights', [1, 1, 1], { baseTex: 0, filter: 'nearest', wrap: 'clamp', unlit: true }),
-    { ...plainMaterial('streetcar-glass', linear(F.glass.color), { roughness: F.glass.roughness, metallic: F.glass.metalness, alpha: 'blend', doubleSided: true }), base: [...linear(F.glass.color), F.glass.opacity] },
+    // (without depth writes, as index.js draws it: the near and far panes both tint what is behind them)
+    { ...plainMaterial('streetcar-glass', linear(F.glass.color), { roughness: F.glass.roughness, metallic: F.glass.metalness, alpha: 'blend', doubleSided: true, depthWrite: false }), base: [...linear(F.glass.color), F.glass.opacity] },
   ];
   const [paint, metal, furnish, lights, glass] = materials.keys();
   // (the glass's own colours are not drawn: index.js's glass material takes no vertex colours)
@@ -2774,7 +2814,7 @@ async function seatedBodyMesh(b, node, more = []) {
   const parts = partsOf(b.skins);
   // (`more`: other poses of the same body, [{ name, skins }], nodes of the same file sharing its pictures)
   const others = more.map((m) => ({ name: m.name, parts: partsOf(m.skins) }));
-  const materials = model.materials.map((m) => ({ ...m, doubleSided: true, ...(m.alpha === 'blend' ? { alpha: 'mask', cutoff: HAIR_ALPHA_CUT } : {}) }));
+  const materials = model.materials.map(({ depthWrite, ...m }) => ({ ...m, doubleSided: true, ...(m.alpha === 'blend' ? { alpha: 'mask', cutoff: HAIR_ALPHA_CUT } : { ...(depthWrite === false ? { depthWrite } : {}) }) }));
   const count = (list) => list.reduce((t, q) => t + q.indices.length / 3, 0);
   return {
     bytes: writeFCMesh({ images: model.images, materials, nodes: [{ name: node, parts }, ...others], meta: { kind: node, source: 'public/' + b.file } }),
@@ -3067,6 +3107,7 @@ export async function exportScene(id = 'embarcadero') {
     landmarks.push({ id: l.id, file, matrix, source: `public/${l.model}`, reachM: landmarkReach(model, matrix, route) });
   }
   const cab = await readModel(CAB_MODEL, { keepNodes: true });
+  await finishCab(cab);
   files.set('cab.fcm', writeFCMesh({ ...cab, meta: { kind: 'cab' } }));
   const cabNode = cab.nodes.find((n) => n.name === 'cab');
   // (the driver's eyes: where the game's own seated driver has theirs, game-occupants.mjs)
@@ -3204,6 +3245,8 @@ export async function exportScene(id = 'embarcadero') {
         base: [round(finish.color.r, 5), round(finish.color.g, 5), round(finish.color.b, 5), round(finish.opacity, 4)],
         roughness: round(finish.roughness, 4), metallic: round(finish.metalness, 4), clearcoatRoughness: round(finish.clearcoatRoughness, 4),
         alpha: finish.transparent ? 'blend' : m.alpha,
+        // (the glass drawn without depth, as parkedFinish draws it)
+        ...(finish.depthWrite === false ? { depthWrite: false } : {}),
       });
     }
     // (the paint's darker levels under the car's tint: ParkedPaint tints a paint part over its own colour)

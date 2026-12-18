@@ -40,6 +40,10 @@ public struct FCMeshFile {
         public var water: Bool?
         /// Drawn as it is, whatever the light (three's MeshBasicMaterial): `base` times the picture.
         public var unlit: Bool?
+        /// false where the game draws the surface without writing its depth (three's depthWrite):
+        /// the cab's glass and rear lens cover, a parked car's glass. A see-through surface that
+        /// writes depth hides what is drawn after it behind it, whatever RealityKit's order.
+        public var depthWrite: Bool?
     }
     public struct Image: Decodable { public var offset: Int; public var length: Int; public var mime: String; public var name: String? }
     public struct Part: Decodable {

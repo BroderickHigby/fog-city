@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { readDoorSounds } from '../tools/capture-door-sounds.mjs';
-import { exportScene, SCENE_DIR, SCENE_FORMAT, CITY_CHUNK_M, CITY_DRAW_M, CITY_DETAIL_M, CITY_LAYERS } from '../tools/export-scene.mjs';
+import { exportScene, SCENE_DIR, SCENE_FORMAT, CITY_CHUNK_M, CITY_DRAW_M, CITY_DETAIL_M, CITY_LAYERS, CAB_FINISH } from '../tools/export-scene.mjs';
 import { readFCMesh } from '../tools/fcmesh.mjs';
 import { createBridge } from '../core/bridge.mjs';
 import { FRAME_FIELDS, POSE_FIELDS } from '../core/drive-core.mjs';
@@ -160,6 +160,58 @@ test('every mesh file reads back whole, with the cab rigged as the game rigs it'
   const names = new Set(cab.header.nodes.map((n) => n.name));
   for (const n of ['steering_wheel', 'wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR', 'body', 'door_RR']) assert.ok(names.has(n), n);
   assert.equal(fresh.scene.cab.steeringWheel.radPerSteer, -0.75);
+});
+
+test('the cab is in the finish createCab gives it: glossy paint, the open cab\'s glass and lens cover drawn without depth, the headlamp\'s lens', async () => {
+  const { finishGlass } = await import('../../waterfront/cab-glass.js');
+  const { fitHeadlight } = await import('../../waterfront/taxi-lighting/lens.js');
+  const T = await import('three');
+  const cab = readFCMesh(fresh.files.get('cab.fcm')).header.materials, named = (n) => cab.filter((m) => m.name === n);
+  assert.equal(named('paint').length, 1);
+  const [paint] = named('paint');
+  assert.deepEqual([paint.metallic, paint.roughness, paint.clearcoat, paint.clearcoatRoughness], [CAB_FINISH.paint.metallic, CAB_FINISH.paint.roughness, CAB_FINISH.paint.clearcoat, CAB_FINISH.paint.clearcoatRoughness]);
+  assert.ok(paint.mrTex != null, 'over the model\'s own metal and roughness map, which the game scales');
+  // (the glass: finishGlass on the open cab, the game's own function)
+  const glass = new T.MeshPhysicalMaterial({ transparent: true });
+  finishGlass(glass, true);
+  assert.equal(glass.depthWrite, false);
+  for (const m of named('glass')) assert.deepEqual([m.alpha, m.base[3], m.metallic, m.depthWrite], ['blend', glass.opacity, glass.metalness, false]);
+  for (const m of named('rear_lens_cover')) assert.deepEqual([m.alpha, m.depthWrite], ['blend', false]);
+  // (nothing else of the cab is drawn without depth, and nothing see-through of it writes depth)
+  for (const m of cab) assert.equal(m.depthWrite === false, ['glass', 'rear_lens_cover'].includes(m.name), m.name);
+  for (const m of cab.filter((it) => it.alpha === 'blend')) assert.equal(m.depthWrite, false, `${m.name}: a see-through part of the cab never hides what is behind it`);
+  const lens = new T.MeshPhysicalMaterial();
+  fitHeadlight(lens, [], false);
+  for (const m of named('light_headlight')) assert.deepEqual([...m.base.slice(0, 3), m.metallic, m.roughness], [lens.color.r, lens.color.g, lens.color.b, lens.metalness, lens.roughness].map((v) => Math.round(v * 1e4) / 1e4));
+  // (the parked fleet's glass too: parkedFinish draws it without depth)
+  for (const [name, bytes] of fresh.files) {
+    if (!name.startsWith('parked-')) continue;
+    for (const m of readFCMesh(bytes).header.materials.filter((it) => it.name === 'fleet_glass')) assert.equal(m.depthWrite, false, name);
+  }
+});
+
+test('what the game draws see-through without depth writes is drawn so: every car\'s glass, the streetcars\' panes, the ghost, the glows and marks; the ground\'s layers keep theirs', () => {
+  // (three's GLTFLoader loads every blended glTF material without depth writes: the drift guard pins its line)
+  const cars = /^(traffic|parked|rival)-|^cab\.fcm$/;
+  // (streetcar/index.js's glass, ghost/view.js, markers.js, playground view.js and guide.js, waypoints-view.js,
+  // field-game.js's tags, pickups-view.js, fx.js, water-crash-view.js, air-taxis/model.js: each depthWrite false)
+  const glows = ['streetcar.fcm', 'ghost-car.fcm', 'fare-marks.fcm', 'playground.fcm', 'race-arrows.fcm', 'race-tags.fcm', 'race-cell-glow.fcm', 'race-fx.fcm', 'water-splash.fcm', 'air-taxis.fcm'];
+  let carGlass = 0;
+  for (const [name, bytes] of fresh.files) {
+    if (!name.endsWith('.fcm')) continue;
+    const materials = readFCMesh(bytes).header.materials;
+    for (const m of materials) {
+      if (m.depthWrite === false) assert.equal(m.alpha, 'blend', `${name} ${m.name}: only a see-through part goes without depth`);
+      if (cars.test(name) || glows.includes(name)) {
+        if (m.alpha === 'blend') assert.equal(m.depthWrite, false, `${name} ${m.name}: drawn without depth, as the game draws it`);
+      } else assert.notEqual(m.depthWrite, false, `${name} ${m.name}: keeps its depth (the ground's layers lie in order of height)`);
+      if (cars.test(name) && /glass/.test(m.name)) carGlass++;
+    }
+  }
+  assert.ok(carGlass >= 30, `every car's glass (${carGlass})`);
+  const streetcar = readFCMesh(fresh.files.get('streetcar.fcm')).header.materials.find((m) => m.name === 'streetcar-glass');
+  assert.equal(streetcar.depthWrite, false, 'both panes of a streetcar tint what is behind them');
+  for (const name of glows) assert.ok(readFCMesh(fresh.files.get(name)).header.materials.some((m) => m.depthWrite === false), `${name} has its see-through part`);
 });
 
 test("the headset's eyes are where the game's own seated driver has theirs, behind the wheel", async () => {

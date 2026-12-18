@@ -63,6 +63,7 @@ final class GhostCar {
         var material = UnlitMaterial()
         material.color = .init(tint: .white, texture: .init(texture))
         material.blending = .transparent(opacity: .init(floatLiteral: 1))
+        material.writesDepth = false // (view.js's sprite writes no depth)
         tag.model?.materials = [material]
     }
 

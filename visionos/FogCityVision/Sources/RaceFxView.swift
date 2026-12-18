@@ -99,6 +99,7 @@ final class RaceFxView {
         material.metallic = .init(floatLiteral: 0)
         material.blending = .transparent(opacity: .init(scale: 1, texture: .init(try Self.texture(levels, width: side, height: levels.count / side))))
         material.faceCulling = .none // (the game's DoubleSide)
+        material.writesDepth = false // (as the game's: one puff never hides the puffs behind it)
         // (its shaded side is never dark: the sky's light scattered through it, tyre-smoke-view.js `sky`)
         let sky = Self.linear(atmosphere.hemi.sky) * Float(atmosphere.hemi.intensity * look.smoke.scatter)
         material.emissiveColor = .init(color: Self.colour(linear: sky))
@@ -121,6 +122,7 @@ final class RaceFxView {
             let life = (Float(step) + 0.5) / Float(Self.sparkSteps)
             var m = UnlitMaterial(color: Self.colour(linear: spark * SIMD3(1, 0.55 + 0.4 * life, 0.2 + 0.5 * life)))
             m.faceCulling = .none
+            m.writesDepth = false // (fx.js's sparks write no depth)
             return m
         }
 
@@ -168,6 +170,7 @@ final class RaceFxView {
                     var m = UnlitMaterial(color: Self.colour(linear: colour))
                     m.blending = .transparent(opacity: .init(scale: Float(part.opacity ?? 0.7), texture: .init(glow)))
                     m.faceCulling = .none
+                    m.writesDepth = false
                     let entity = ModelEntity(mesh: halo, materials: [m])
                     entity.position = position
                     entity.components.set(BillboardComponent())
@@ -178,6 +181,7 @@ final class RaceFxView {
                     var m = UnlitMaterial(color: Self.colour(linear: colour))
                     m.blending = .transparent(opacity: .init(scale: 1, texture: .init(glow)))
                     m.faceCulling = .none
+                    m.writesDepth = false
                     let entity = ModelEntity(mesh: mesh, materials: [m])
                     entity.position = position
                     group.addChild(entity)
@@ -470,6 +474,7 @@ final class RaceFxView {
         material.color = .init(tint: .white, texture: .init(try picture(colours, width: width, height: rows, colour: true)))
         material.blending = .transparent(opacity: .init(scale: 1, texture: .init(try texture(opacity, width: width, height: rows))))
         material.faceCulling = .none
+        material.writesDepth = false // (fx.js's flames write no depth: the inner cone shows through the outer)
         return material
     }
 
