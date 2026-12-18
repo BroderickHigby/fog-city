@@ -137,6 +137,9 @@ final class AppModel {
     /// The groups' props (blankets, cups, frisbees, drums, bikes, the easel's chart, the bubbles) as the
     /// game's props.js places them; -parkProps NO leaves the groups empty-handed.
     let parkProps = UserDefaults.standard.object(forKey: "parkProps") == nil || UserDefaults.standard.bool(forKey: "parkProps")
+    /// Marina Green's kites fly as the game's boulevard flies them (scene.json `kites`); -kites NO
+    /// leaves the sky over the Green empty.
+    let kites = UserDefaults.standard.object(forKey: "kites") == nil || UserDefaults.standard.bool(forKey: "kites")
     /// The fare's rider slowly looks about while seated, as the game's does (the body skinned, its
     /// head turned each frame); -riderLooks NO holds their first seated frame's pose.
     let riderLooks = UserDefaults.standard.object(forKey: "riderLooks") == nil || UserDefaults.standard.bool(forKey: "riderLooks")

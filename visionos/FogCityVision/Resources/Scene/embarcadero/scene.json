@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "23da7447c7984ad4"
  },
- "sceneVersion": "9a8f8fa659f8cc4a",
+ "sceneVersion": "ca5cc55728d92e21",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -51959,6 +51959,162 @@
    }
   }
  },
+ "kites": {
+  "file": "kites.fcm",
+  "source": "waterfront/marina-boulevard/index.js createKites",
+  "pieces": {
+   "source": "waterfront/marina-boulevard/kites.mjs",
+   "kinds": [
+    "kite-0",
+    "kite-1",
+    "kite-2",
+    "kite-3",
+    "kite-4",
+    "kite-5",
+    "kite-6",
+    "kite-7",
+    "kite-8",
+    "tail",
+    "line",
+    "stakes"
+   ],
+   "part": 14,
+   "firstMaterial": 0,
+   "tints": {
+    "tail": [
+     [
+      0.686685,
+      0.052861,
+      0.028426
+     ],
+     [
+      0.896269,
+      0.533276,
+      0.042311
+     ],
+     [
+      0.013702,
+      0.158961,
+      0.462077
+     ],
+     [
+      0.904661,
+      0.879622,
+      0.791298
+     ],
+     [
+      0.760525,
+      0.095307,
+      0.024158
+     ],
+     [
+      0.028426,
+      0.341914,
+      0.144128
+     ],
+     [
+      0.921582,
+      0.64448,
+      0.068478
+     ],
+     [
+      0.013702,
+      0.028426,
+      0.102242
+     ],
+     [
+      0.871367,
+      0.254152,
+      0.017642
+     ],
+     [
+      0.020289,
+      0.051269,
+      0.111932
+     ],
+     [
+      0.020289,
+      0.366253,
+      0.391572
+     ]
+    ]
+   },
+   "nodes": {
+    "kite-0": {
+     "node": "kite-piece:kite-0",
+     "material": 0,
+     "vertices": 12,
+     "triangles": 4
+    },
+    "kite-1": {
+     "node": "kite-piece:kite-1",
+     "material": 0,
+     "vertices": 21,
+     "triangles": 7
+    },
+    "kite-2": {
+     "node": "kite-piece:kite-2",
+     "material": 0,
+     "vertices": 30,
+     "triangles": 14
+    },
+    "kite-3": {
+     "node": "kite-piece:kite-3",
+     "material": 0,
+     "vertices": 12,
+     "triangles": 4
+    },
+    "kite-4": {
+     "node": "kite-piece:kite-4",
+     "material": 0,
+     "vertices": 21,
+     "triangles": 7
+    },
+    "kite-5": {
+     "node": "kite-piece:kite-5",
+     "material": 0,
+     "vertices": 48,
+     "triangles": 24
+    },
+    "kite-6": {
+     "node": "kite-piece:kite-6",
+     "material": 0,
+     "vertices": 12,
+     "triangles": 4
+    },
+    "kite-7": {
+     "node": "kite-piece:kite-7",
+     "material": 0,
+     "vertices": 21,
+     "triangles": 7
+    },
+    "kite-8": {
+     "node": "kite-piece:kite-8",
+     "material": 0,
+     "vertices": 30,
+     "triangles": 14
+    },
+    "tail": {
+     "node": "kite-piece:tail",
+     "material": 0,
+     "vertices": 4,
+     "triangles": 2
+    },
+    "line": {
+     "node": "kite-piece:line",
+     "material": 2,
+     "vertices": 12,
+     "triangles": 12
+    },
+    "stakes": {
+     "node": "kite-piece:stakes",
+     "material": 1,
+     "vertices": 630,
+     "triangles": 342
+    }
+   }
+  }
+ },
  "boats": {
   "file": "boats.fcm",
   "source": "waterfront/bay-water/boats.js (waterfront/ferries/model.js, waterfront/harbor/models.js)",
@@ -56510,6 +56666,7 @@
   "figures.fcfig": "3d18c28179603edb98076e7c3d70b1032d3fba5686e85bda2115075a911a176e",
   "animals.fcm": "88047e398fcc7349a966a0d3152b229c3a8934a4c92d8f06df46da0072e1974f",
   "park-figures.fcm": "b6ed2c0e3e81de40be43286819e30c79aeff1a4ae53468a303e44cb6ef3be4b8",
+  "kites.fcm": "3640976446d18ea806488c5abe183d58e5878adac1e0ec3326629a22b3cd609f",
   "boats.fcm": "27f5911d7c154518f9bf21b7da62ca62340bd0dc919f2a1feff4f0a43e07a6be",
   "air-taxis.fcm": "7747cdcc1a07a250fac2d0495bff0bea5b33cba937ae871f0ac4f1550140ea91",
   "public-art.fcm": "65e38c3423a39086070f19638ace916884b4153732ff4270112a8b4eec53f83f",

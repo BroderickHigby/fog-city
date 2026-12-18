@@ -1397,10 +1397,101 @@ export async function exportParkLifeReference() {
   };
 }
 
+export const KITES_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-kites.json', import.meta.url);
+/** The kites' reference frame: the page's clock (s) at the update, and the viewer (over the Green, within its reach). */
+export const KITES_FRAME = Object.freeze({ time: 47.3, viewer: Object.freeze({ x: -3600, z: -1100 }) });
+
+/**
+ * Marina Green's kites as the game draws them and as the drive places them: the drive's kites
+ * (core/kites.mjs) and the game's own createKites (tools/game-kites.mjs) updated at KITES_FRAME's
+ * time on the slice's road ground; the drive's pieces (kitesPacked) and, where the game's meshes put
+ * them: corners of each kite ([piece, corner (of the shape as kites.fcm welds it), x, y, z, normal,
+ * colour (8-bit sRGB)]), the tails' corners where a piece meets one of the game's nodes ([piece,
+ * corner, x, y, z, colour]), each cord's ends where the game's line segment runs ([piece, end, x, y,
+ * z]) and corners of the stakes ([corner, x, y, z, normal, colour]).
+ */
+export async function exportKitesReference() {
+  const { Color, Vector3, Matrix3, Matrix4 } = await import('three');
+  const { exportKites } = await import('./export-scene.mjs');
+  const { createKites, KITE_KINDS, KITE_PART, KITE_SEGMENTS, KITE_TAIL_NODES, STAKES_ORIGIN, kiteTails } = await import('../core/kites.mjs');
+  const { gameKites } = await import('./game-kites.mjs');
+  const { roadGround } = await import('../../waterfront/crossings/streets.mjs');
+  const slice = JSON.parse(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
+  const drive = createDriveCore(slice);
+  const ground = (x, z) => roadGround(drive.world, x, z);
+  const core = createKites({ ground }), game = await gameKites(ground);
+  core.step(KITES_FRAME.time, KITES_FRAME.viewer);
+  game.update(KITES_FRAME.time);
+  const packed = core.packed(), g = game.frame();
+  const file = readFCMesh((await exportKites(slice)).file);
+  const shape = (kind) => file.part(file.header.nodes.find((n) => n.name === `kite-piece:${kind}`).parts[0]);
+  const r6 = (v) => Math.round(v * 1e6) / 1e6;
+  const srgb8 = (c) => { const s = new Color(...c.map((v) => Math.min(1, Math.max(0, v)))).convertLinearToSRGB(); return [s.r, s.g, s.b].map((x) => Math.round(x * 255)); };
+  const n = packed.length / KITE_PART, kindOf = (i) => KITE_KINDS[packed[i * KITE_PART]];
+  // (each kite: the game's mesh matrix on its shape, the normal by the matrix's normal matrix)
+  const kites = [];
+  g.kites.forEach((k, i) => {
+    if (kindOf(i) !== `kite-${i}`) throw new Error(`the drive's piece ${i} is not kite ${i}`);
+    const geo = shape(`kite-${i}`), count = geo.positions.length / 3, m = new Matrix4().fromArray(k.matrix), nm = new Matrix3().getNormalMatrix(m);
+    for (const v of [0, Math.floor(count / 3), Math.floor((2 * count) / 3), count - 1]) {
+      const p = new Vector3(geo.positions[v * 3], geo.positions[v * 3 + 1], geo.positions[v * 3 + 2]).applyMatrix4(m);
+      const nrm = new Vector3(geo.normals[v * 3], geo.normals[v * 3 + 1], geo.normals[v * 3 + 2]).applyMatrix3(nm).normalize();
+      kites.push([i, v, r6(p.x), r6(p.y), r6(p.z), r6(nrm.x), r6(nrm.y), r6(nrm.z), ...srgb8([0, 1, 2].map((j) => geo.colors[v * 3 + j]))]);
+    }
+  });
+  // (the tails: the game's strip holds two corners a node, up and down its half width, in its node's
+  // colour; a piece that starts at a node has its corners at u 0 there, one that ends at a node at u 1)
+  const ribbon = shape('tail'), cornerAt = (u, w) => {
+    for (let v = 0; v < ribbon.positions.length / 3; v++) if (ribbon.positions[v * 3] === u && ribbon.positions[v * 3 + 1] === w) return v;
+    throw new Error(`the tail's piece has no corner at ${u}, ${w}`);
+  };
+  const tails = [];
+  let piece = g.kites.length;
+  if (kindOf(piece) !== 'tail') throw new Error('the drive\'s tails do not follow its kites');
+  kiteTails().forEach((tail, t) => {
+    const at = (j, side) => (t * KITE_TAIL_NODES * 2 + j * 2 + side) * 3;
+    const strip = (j, side) => g.tails.slice(at(j, side), at(j, side) + 3);
+    const colour = (j) => srgb8(g.tailColours.slice(at(j, 0), at(j, 0) + 3));
+    for (let j = 0; j + 1 < KITE_TAIL_NODES; j++) {
+      const split = tail.colours[j] !== tail.colours[j + 1];
+      const ends = split ? [[piece, j, 0], [piece + 1, j + 1, 1]] : [[piece, j, 0], [piece, j + 1, 1]];
+      for (const [p, node, u] of ends) for (const [side, w] of [[0, 1], [1, -1]]) tails.push([p, cornerAt(u, w), ...strip(node, side).map(r6), ...colour(node)]);
+      piece += split ? 2 : 1;
+    }
+  });
+  if (kindOf(piece - 1) !== 'tail' || kindOf(piece) !== 'line') throw new Error('the drive\'s tail pieces are not the game\'s tails');
+  // (the lines: each segment's two ends, as the game's line segments hold them)
+  const lines = [];
+  for (let s = 0; s < g.kites.length * KITE_SEGMENTS; s++, piece++) {
+    if (kindOf(piece) !== 'line') throw new Error(`the drive's piece ${piece} is not a cord`);
+    for (const end of [0, 1]) lines.push([piece, end, ...g.lines.slice(s * 6 + end * 3, s * 6 + end * 3 + 3).map(r6)]);
+  }
+  // (the stakes: the game's own geometry, in the world; a corner of the drive's shape is that point less STAKES_ORIGIN)
+  if (kindOf(piece) !== 'stakes' || piece + 1 !== n) throw new Error('the drive\'s last piece is not the stakes');
+  const made = game.stakes().geometry, stakeGeo = made.index ? made.toNonIndexed() : made;
+  const sp = stakeGeo.attributes.position, sn = stakeGeo.attributes.normal, sc = stakeGeo.attributes.color, stakeShape = shape('stakes');
+  const stakes = [];
+  for (const i of [0, Math.floor(sp.count / 3), Math.floor((2 * sp.count) / 3), sp.count - 1]) {
+    const local = [sp.getX(i) - STAKES_ORIGIN[0], sp.getY(i) - STAKES_ORIGIN[1], sp.getZ(i) - STAKES_ORIGIN[2]];
+    let v = -1, best = Infinity;
+    for (let k = 0; k < stakeShape.positions.length / 3; k++) {
+      const d = Math.hypot(stakeShape.positions[k * 3] - local[0], stakeShape.positions[k * 3 + 1] - local[1], stakeShape.positions[k * 3 + 2] - local[2])
+        + Math.hypot(stakeShape.normals[k * 3] - sn.getX(i), stakeShape.normals[k * 3 + 1] - sn.getY(i), stakeShape.normals[k * 3 + 2] - sn.getZ(i));
+      if (d < best) { best = d; v = k; }
+    }
+    if (best > 1e-3) throw new Error(`the stakes' shape has no corner at the game's corner ${i}`);
+    stakes.push([v, r6(sp.getX(i)), r6(sp.getY(i)), r6(sp.getZ(i)), r6(sn.getX(i)), r6(sn.getY(i)), r6(sn.getZ(i)), ...srgb8([sc.getX(i), sc.getY(i), sc.getZ(i)])]);
+  }
+  return {
+    source: 'waterfront/marina-boulevard/index.js createKites', frame: KITES_FRAME,
+    info: core.info(), pieces: Array.from(packed, r6), kites, tails, lines, stakes,
+  };
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

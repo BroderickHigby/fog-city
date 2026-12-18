@@ -4993,3 +4993,60 @@ test('the park\'s props are still placed as park-life/index.js places them and k
     'export const PROP_TYPES = Object.keys(SHAPES);',
   ]) assert.ok(props.includes(line), `park-life/props.js: ${line}`);
 });
+
+test('Marina Green\'s kites are still flown as marina-boulevard/index.js flies them (core/kites.mjs mirrors createKites\' update and the boulevard\'s)', () => {
+  const index = readFileSync(new URL('../../waterfront/marina-boulevard/index.js', import.meta.url), 'utf8');
+  const core = readFileSync(new URL('../core/kites.mjs', import.meta.url), 'utf8');
+  // (the lines the core copies: each still the game's, and still the core's)
+  for (const line of [
+    'const ax = pose.anchor[0], ay = gy + .34, az = pose.anchor[1];',
+    'const at = (u) => { const sag = kite.line * .05 * 4 * u * (1 - u); return [ax + (pose.x - ax) * u, ay + (gy + pose.y - ay) * u - sag, az + (pose.z - az) * u]; };',
+    'down.set(WIND[0] * .55, -.78, WIND[1] * .55).normalize();',
+    'const wave = Math.sin(j * .9 - t * 5.2 + tail.phase) * .1 * j * step + Math.sin(j * .35 - t * 1.9 + tail.phase) * .06 * j * step;',
+    'const x = local.x + down.x * j * step - WIND[1] * wave, y = local.y + down.y * j * step, z = local.z + down.z * j * step + WIND[0] * wave;',
+  ]) {
+    assert.ok(index.includes(line), `marina-boulevard/index.js: ${line}`);
+    assert.ok(core.includes(line), `core/kites.mjs no longer copies: ${line}`);
+  }
+  // (the game's lines that the core writes in its own words: each pinned in both)
+  for (const [game, mine] of [
+    ['const anchor = kitePose(kite, i, 0).anchor, gy = ground(anchor[0], anchor[1]) + .3;', 'gy: ground(...kitePose(kite, i, 0).anchor) + 0.3'],
+    ['mesh.position.set(pose.x, gy + pose.y, pose.z);', 's.position = [pose.x, gy + pose.y, pose.z];'],
+    ["mesh.rotation.copy(euler.set(pose.pitch, pose.yaw + Math.PI, pose.roll, 'YXZ'));", "euler.set(pose.pitch, pose.yaw + Math.PI, pose.roll, 'YXZ');"],
+    ['for (let j = 0; j < SEGMENTS; j++) linePositions.set([...at(j / SEGMENTS), ...at((j + 1) / SEGMENTS)], (i * SEGMENTS + j) * 6);', 's.line = Array.from({ length: KITE_SEGMENTS + 1 }, (_, j) => at(j / KITE_SEGMENTS));'],
+    ["local.set(tail.side * .3 * s, kite.kind === 'delta' ? -.28 * s : -.62 * s, 0).applyEuler(mesh.rotation).add(mesh.position);", "local.set(tail.side * .3 * s, kite.kind === 'delta' ? -.28 * s : -.62 * s, 0).applyEuler(k.euler).add(new Vector3(...k.position));"],
+    ['tailArray.set([x, y + width, z, x, y - width, z], (tail.first + j * 2) * 3);', 'tail.nodes.set([x, y, z], j * 3);'],
+    ['tails.push({ kite, owner: i, side: count === 2 ? (k ? 1 : -1) : 0, nodes, first, phase: i * 1.7 + k });', 'tails.push({ owner: i, side: count === 2 ? (k ? 1 : -1) : 0, nodes, phase: i * 1.7 + k,'],
+    ["tailGeometry.setAttribute('normal', new T.Float32BufferAttribute(tailPositions.map((v, n) => (n % 3 === 1 ? .35 : n % 3 === 0 ? -WIND[1] : WIND[0])), 3));", 'export const TAIL_NORMAL = Object.freeze([-WIND[1], 0.35, WIND[0]]);'],
+    ['const step = kite.tail / (tail.nodes - 1), width = Math.max(.07, s * .045);', 'const step = kite.tail / (KITE_TAIL_NODES - 1), width = Math.max(.07, s * .045);'],
+    ['const count = kite.kind === \'delta\' ? 2 : kite.tail ? 1 : 0, nodes = 12;', 'const count = kite.kind === \'delta\' ? 2 : kite.tail ? 1 : 0, nodes = KITE_TAIL_NODES;'],
+    ['const colour = rgb(kite.colors[(j >> 1) % kite.colors.length]);', 'colours: Array.from({ length: nodes }, (_, j) => kite.colors[(j >> 1) % kite.colors.length]) });'],
+    ['const pose = kitePose(kite, i, t); poses[i] = pose;', 'const pose = kitePose(kite, i, t);'],
+  ]) {
+    assert.ok(index.includes(game), `marina-boulevard/index.js: ${game}`);
+    assert.ok(core.includes(mine), `core/kites.mjs: ${mine}`);
+  }
+  assert.ok(index.includes('const stake = new Builder(), SEGMENTS = 8;') && core.includes('export const KITE_SEGMENTS = 8;'));
+  assert.ok(core.includes('export const KITE_TAIL_NODES = 12;'));
+  // (the boulevard's update: flying within 1,700 m of the Green's centre, not at night, at most 40 updates a second;
+  // made unless the quality is low; the glow by weather; main.js updates it with the camera once a frame)
+  for (const line of [
+    'const kites = low ? null : createKites(root, ground);',
+    "let weather = 'clear', lastKites = -1;",
+    'const centre = [-4000, -1215];',
+    "const flying = weather !== 'night' && Math.hypot(viewer.x - centre[0], viewer.z - centre[1]) < 1700;",
+    'if (now - lastKites < 1 / 40) return;',
+    'lastKites = now; kites.update(now);',
+    "kites?.setGlow(id === 'dusk' || id === 'blue-hour' ? .18 : id === 'fog' ? .22 : .3);",
+    'const glow = { value: .3 };',
+    'const ground = (x, z) => roadGround(world, x, z);',
+  ]) assert.ok(index.includes(line), `marina-boulevard/index.js: ${line}`);
+  assert.ok(core.includes('export const KITES_VIEW = Object.freeze({ centre: [-4000, -1215], reachM: 1700, every: 1 / 40 });'));
+  assert.ok(core.includes('let last = -1, flying = false, updated = false;'));
+  assert.ok(read('waterfront/main.js').includes('marinaHouses?.update(camera.position);'), 'main.js updates the boulevard with the camera');
+  assert.ok(read('waterfront/marina-houses/index.js').includes("const boulevard=BOULEVARD.fine&&typeof document!=='undefined'?createMarinaBoulevard(scene,world,{lots,quality}):null;"));
+  assert.ok(read('waterfront/marina-houses/boulevard-options.mjs').includes('  fine: true,'), 'the boulevard (and its kites) is made');
+  // (the drive steps them with its scenic clock, the cab for the camera)
+  const drive = read('visionos/core/drive-core.mjs');
+  assert.ok(drive.includes('kites?.step(scenic * DT, { x: car.x, z: car.z });') && drive.includes('const kites = harness ? null : createKites({ ground });'));
+});

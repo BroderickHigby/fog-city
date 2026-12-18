@@ -85592,10 +85592,10 @@ var FogCityDriveCore = (function(exports) {
 	var L = Math.hypot(SCOTT_NODE[0] - STEINER_NODE[0], SCOTT_NODE[1] - STEINER_NODE[1]);
 	/** Unit vector along Hayes, east to west, and the unit vector toward the park (north). */
 	var WEST = [(SCOTT_NODE[0] - STEINER_NODE[0]) / L, (SCOTT_NODE[1] - STEINER_NODE[1]) / L];
-	var NORTH = [-WEST[1], WEST[0]];
+	var NORTH$1 = [-WEST[1], WEST[0]];
 	/** World [x, z] of a point s metres west along Hayes from the Steiner node and n metres north of the centre line. */
 	function hayesPoint(s, n) {
-		return [STEINER_NODE[0] + WEST[0] * s + NORTH[0] * n, STEINER_NODE[1] + WEST[1] * s + NORTH[1] * n];
+		return [STEINER_NODE[0] + WEST[0] * s + NORTH$1[0] * n, STEINER_NODE[1] + WEST[1] * s + NORTH$1[1] * n];
 	}
 	var TRUCK_D = 4.4;
 	/** Facing west, down Hayes toward Scott: the curb side (+x of the model) is then the park side (north). */
@@ -87991,6 +87991,38 @@ var FogCityDriveCore = (function(exports) {
 	};
 	var PROP_TYPES = Object.keys(SHAPES);
 	//#endregion
+	//#region visionos/core/cords.mjs
+	/** [X, Y, Z] of the cord from a to b (each [x, y, z]). */
+	function cordBasis(a, b) {
+		const y = [
+			b[0] - a[0],
+			b[1] - a[1],
+			b[2] - a[2]
+		], length = Math.hypot(...y) || 1;
+		const u = y.map((v) => v / length);
+		let x = Math.abs(u[1]) < .99 ? [
+			u[2],
+			0,
+			-u[0]
+		] : [
+			0,
+			-u[2],
+			u[1]
+		];
+		const xl = Math.hypot(...x);
+		x = x.map((v) => v / xl);
+		const z = [
+			x[1] * u[2] - x[2] * u[1],
+			x[2] * u[0] - x[0] * u[2],
+			x[0] * u[1] - x[1] * u[0]
+		];
+		return [
+			x,
+			y,
+			z
+		];
+	}
+	//#endregion
 	//#region visionos/core/park-life.mjs
 	/**
 	* index.js: `export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, SMALL_PROP_M = 240;` and its
@@ -88539,28 +88571,7 @@ var FogCityDriveCore = (function(exports) {
 			}
 			const string = PARK_PROPS.indexOf("string");
 			for (const [a, b] of strings) {
-				const y = [
-					b[0] - a[0],
-					b[1] - a[1],
-					b[2] - a[2]
-				], length = Math.hypot(...y) || 1;
-				const u = y.map((v) => v / length);
-				let x = Math.abs(u[1]) < .99 ? [
-					u[2],
-					0,
-					-u[0]
-				] : [
-					0,
-					-u[2],
-					u[1]
-				];
-				const xl = Math.hypot(...x);
-				x = x.map((v) => v / xl);
-				const z = [
-					x[1] * u[2] - x[2] * u[1],
-					x[2] * u[0] - x[0] * u[2],
-					x[0] * u[1] - x[1] * u[0]
-				];
+				const [x, y, z] = cordBasis(a, b);
 				out[o++] = string;
 				out[o++] = 0;
 				out.set([
@@ -88593,8 +88604,378 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
+	//#region waterfront/marina-boulevard/kites.mjs
+	var WIND = Object.freeze([.985, .17]);
+	var SOUTH = [[-3770, -1239], [-4257, -1162]];
+	var NORTH = [[-3748, -1309], [-4271, -1229]];
+	var edge = (line, x) => line[0][1] + (line[1][1] - line[0][1]) * (x - line[0][0]) / (line[1][0] - line[0][0]);
+	/** A point on the lawn: x in metres, `across` 0 (boulevard edge) to 1 (bay edge). */
+	var lawnPoint = (x, across) => [x, edge(SOUTH, x) + (edge(NORTH, x) - edge(SOUTH, x)) * across];
+	var KITES = Object.freeze([
+		{
+			kind: "diamond",
+			x: -3945,
+			across: .62,
+			span: 2,
+			line: 46,
+			lift: 52,
+			colors: ["#d8412f", "#f3c13a"],
+			tail: 5.5
+		},
+		{
+			kind: "delta",
+			x: -3985,
+			across: .4,
+			span: 4.3,
+			line: 70,
+			lift: 44,
+			colors: [
+				"#1f6fb5",
+				"#f4f1e6",
+				"#e2572b"
+			],
+			tail: 7
+		},
+		{
+			kind: "sled",
+			x: -4035,
+			across: .7,
+			span: 3.5,
+			line: 58,
+			lift: 57,
+			colors: ["#7b3fa1", "#f1b93a"],
+			tail: 0
+		},
+		{
+			kind: "diamond",
+			x: -4070,
+			across: .3,
+			span: 1.8,
+			line: 38,
+			lift: 48,
+			colors: ["#2f9e6a", "#f4f1e6"],
+			tail: 4.5
+		},
+		{
+			kind: "delta",
+			x: -4120,
+			across: .55,
+			span: 5.7,
+			line: 92,
+			lift: 50,
+			colors: [
+				"#e2572b",
+				"#f6d24a",
+				"#1f2f5a"
+			],
+			tail: 10
+		},
+		{
+			kind: "box",
+			x: -4165,
+			across: .75,
+			span: 1.9,
+			line: 64,
+			lift: 42,
+			colors: ["#e33d6a", "#f4f1e6"],
+			tail: 0
+		},
+		{
+			kind: "diamond",
+			x: -4200,
+			across: .35,
+			span: 2.2,
+			line: 52,
+			lift: 55,
+			colors: ["#f08a24", "#27405e"],
+			tail: 6
+		},
+		{
+			kind: "delta",
+			x: -4015,
+			across: .2,
+			span: 3.2,
+			line: 44,
+			lift: 40,
+			colors: [
+				"#27a3a8",
+				"#f4f1e6",
+				"#d8412f"
+			],
+			tail: 5
+		},
+		{
+			kind: "sled",
+			x: -4238,
+			across: .6,
+			span: 4.6,
+			line: 80,
+			lift: 47,
+			colors: ["#d8412f", "#f4f1e6"],
+			tail: 0
+		}
+	]);
+	/** Where kite i is at time t (seconds): { anchor: [x, z], x, y (above the anchor's ground), z, yaw, roll, pitch }. */
+	function kitePose(kite, i, t) {
+		const anchor = lawnPoint(kite.x, kite.across);
+		const a = t * (.31 + .05 * (i % 3)) + i * 2.1;
+		const lift = (kite.lift + 5 * Math.sin(a * .7 + i)) * Math.PI / 180, swing = .16 * Math.sin(a) + .05 * Math.sin(a * 2.3 + 1);
+		const out = kite.line * Math.cos(lift), side = kite.line * swing;
+		return {
+			anchor,
+			x: anchor[0] + WIND[0] * out - WIND[1] * side,
+			z: anchor[1] + WIND[1] * out + WIND[0] * side,
+			y: kite.line * Math.sin(lift),
+			yaw: Math.atan2(WIND[0], WIND[1]) + swing * .8,
+			pitch: (Math.PI / 2 - lift) * .75,
+			roll: .32 * Math.cos(a) + .08 * Math.sin(a * 3.1)
+		};
+	}
+	/** The kinds a piece names: each kite's own shape, then a tail's ribbon piece, a line's cord and the stakes. */
+	var KITE_KINDS = Object.freeze([
+		...KITES.map((_, i) => `kite-${i}`),
+		"tail",
+		"line",
+		"stakes"
+	]);
+	/** index.js createMarinaBoulevard update: the Green's centre, the reach the kites fly within, at most 40 updates a second. */
+	var KITES_VIEW = Object.freeze({
+		centre: [-4e3, -1215],
+		reachM: 1700,
+		every: 1 / 40
+	});
+	/** The stakes' shape is written about this point (the export takes it from the game's stake geometry). */
+	var STAKES_ORIGIN = Object.freeze([
+		KITES_VIEW.centre[0],
+		0,
+		KITES_VIEW.centre[1]
+	]);
+	/** A tail's ribbon faces this way (index.js: its normals, one for every corner). */
+	var TAIL_NORMAL = Object.freeze([
+		-WIND[1],
+		.35,
+		WIND[0]
+	]);
+	var hexLinear = (hex) => {
+		const c = new Color(hex);
+		return [
+			c.r,
+			c.g,
+			c.b
+		];
+	};
+	/** The tails as createKites lays them: a delta's two, another kite's one if it has a tail; each node's colour. */
+	function kiteTails() {
+		const tails = [];
+		KITES.forEach((kite, i) => {
+			const count = kite.kind === "delta" ? 2 : kite.tail ? 1 : 0, nodes = 12;
+			for (let k = 0; k < count; k++) tails.push({
+				owner: i,
+				side: count === 2 ? k ? 1 : -1 : 0,
+				nodes,
+				phase: i * 1.7 + k,
+				colours: Array.from({ length: nodes }, (_, j) => kite.colors[(j >> 1) % kite.colors.length])
+			});
+		});
+		return tails;
+	}
+	/** The tails' colours (linear, as the game's vertex colours hold them), in order of first use: a tail piece's tint names one. */
+	function kiteTints() {
+		const seen = [];
+		for (const t of kiteTails()) for (const hex of t.colours) if (!seen.includes(hex)) seen.push(hex);
+		return {
+			hex: seen,
+			linear: seen.map(hexLinear)
+		};
+	}
+	/**
+	* The kites over the Green. `ground(x, z)`: the game's road ground (main.js `ground`, roadGround),
+	* under each reel's stake. step(now, viewer) as the boulevard's update with the page's clock (s) and
+	* the camera; packed() the pieces as the last update left them (none while they don't fly).
+	*/
+	function createKites({ ground, low = false } = {}) {
+		const kites = low ? [] : KITES.map((kite, i) => ({
+			kite,
+			i,
+			gy: ground(...kitePose(kite, i, 0).anchor) + .3
+		}));
+		const tails = low ? [] : kiteTails();
+		const tints = kiteTints();
+		const euler = new Euler(), local = new Vector3(), down = new Vector3(), matrix = new Matrix4();
+		const shown = kites.map(() => ({
+			position: [
+				0,
+				0,
+				0
+			],
+			basis: /* @__PURE__ */ new Float64Array(16),
+			line: []
+		}));
+		const ribbons = tails.map((t) => ({
+			...t,
+			nodes: new Float64Array(t.nodes * 3),
+			width: 0
+		}));
+		let last = -1, flying = false, updated = false;
+		function update(t) {
+			kites.forEach(({ kite, gy }, i) => {
+				const pose = kitePose(kite, i, t);
+				const s = shown[i];
+				s.position = [
+					pose.x,
+					gy + pose.y,
+					pose.z
+				];
+				euler.set(pose.pitch, pose.yaw + Math.PI, pose.roll, "YXZ");
+				s.basis.set(matrix.makeRotationFromEuler(euler).elements);
+				s.euler = euler.clone();
+				const ax = pose.anchor[0], ay = gy + .34, az = pose.anchor[1];
+				const at = (u) => {
+					const sag = kite.line * .05 * 4 * u * (1 - u);
+					return [
+						ax + (pose.x - ax) * u,
+						ay + (gy + pose.y - ay) * u - sag,
+						az + (pose.z - az) * u
+					];
+				};
+				s.line = Array.from({ length: 9 }, (_, j) => at(j / 8));
+			});
+			for (const tail of ribbons) {
+				const kite = KITES[tail.owner], s = kite.span, k = shown[tail.owner];
+				local.set(tail.side * .3 * s, kite.kind === "delta" ? -.28 * s : -.62 * s, 0).applyEuler(k.euler).add(new Vector3(...k.position));
+				down.set(WIND[0] * .55, -.78, WIND[1] * .55).normalize();
+				const step = kite.tail / 11, width = Math.max(.07, s * .045);
+				for (let j = 0; j < 12; j++) {
+					const wave = Math.sin(j * .9 - t * 5.2 + tail.phase) * .1 * j * step + Math.sin(j * .35 - t * 1.9 + tail.phase) * .06 * j * step;
+					const x = local.x + down.x * j * step - WIND[1] * wave, y = local.y + down.y * j * step, z = local.z + down.z * j * step + WIND[0] * wave;
+					tail.nodes.set([
+						x,
+						y,
+						z
+					], j * 3);
+				}
+				tail.width = width;
+			}
+			updated = true;
+		}
+		return {
+			/** marina-boulevard/index.js update(viewer), its kites' part, with the page's clock `now` (s). */
+			step(now, viewer) {
+				if (!kites.length) return;
+				flying = Math.hypot(viewer.x - KITES_VIEW.centre[0], viewer.z - KITES_VIEW.centre[1]) < KITES_VIEW.reachM;
+				if (!flying) return;
+				if (now - last < KITES_VIEW.every) return;
+				last = now;
+				update(now);
+			},
+			get flying() {
+				return flying && updated;
+			},
+			info: () => ({
+				source: "waterfront/marina-boulevard/index.js createKites",
+				kinds: KITE_KINDS,
+				part: 14,
+				kites: kites.length,
+				tails: tails.length,
+				segments: 8,
+				tints: { tail: tints.linear }
+			}),
+			/** The pieces now, KITE_PART numbers each: the kites, the tails' pieces, the lines' cords and the stakes. */
+			packed() {
+				if (!flying || !updated) return /* @__PURE__ */ new Float64Array(0);
+				const out = [];
+				const put = (kind, tint, X, Y, Z, P) => out.push(kind, tint, ...X, ...Y, ...Z, ...P);
+				shown.forEach((s, i) => {
+					const e = s.basis;
+					put(i, 0, [
+						e[0],
+						e[1],
+						e[2]
+					], [
+						e[4],
+						e[5],
+						e[6]
+					], [
+						e[8],
+						e[9],
+						e[10]
+					], s.position);
+				});
+				const tail = KITE_KINDS.indexOf("tail"), line = KITE_KINDS.indexOf("line"), stakes = KITE_KINDS.indexOf("stakes");
+				const Y = (w) => [
+					0,
+					w,
+					0
+				];
+				for (const r of ribbons) {
+					const node = (j) => [
+						r.nodes[j * 3],
+						r.nodes[j * 3 + 1],
+						r.nodes[j * 3 + 2]
+					];
+					for (let j = 0; j + 1 < 12; j++) {
+						const a = node(j), b = node(j + 1), ta = tints.hex.indexOf(r.colours[j]), tb = tints.hex.indexOf(r.colours[j + 1]);
+						if (ta === tb) {
+							put(tail, ta, [
+								b[0] - a[0],
+								b[1] - a[1],
+								b[2] - a[2]
+							], Y(r.width), TAIL_NORMAL, a);
+							continue;
+						}
+						const m = [
+							(a[0] + b[0]) / 2,
+							(a[1] + b[1]) / 2,
+							(a[2] + b[2]) / 2
+						];
+						put(tail, ta, [
+							m[0] - a[0],
+							m[1] - a[1],
+							m[2] - a[2]
+						], Y(r.width), TAIL_NORMAL, a);
+						put(tail, tb, [
+							b[0] - m[0],
+							b[1] - m[1],
+							b[2] - m[2]
+						], Y(r.width), TAIL_NORMAL, m);
+					}
+				}
+				for (const s of shown) for (let j = 0; j < 8; j++) {
+					const [X, Yc, Z] = cordBasis(s.line[j], s.line[j + 1]);
+					put(line, 0, X, Yc, Z, s.line[j]);
+				}
+				put(stakes, 0, [
+					1,
+					0,
+					0
+				], [
+					0,
+					1,
+					0
+				], [
+					0,
+					0,
+					1
+				], STAKES_ORIGIN);
+				return Float64Array.from(out);
+			},
+			/** The last update as the game's meshes hold it, for the tests: each kite's place and turn, the lines' points, the tails' nodes and widths. */
+			frame: () => ({
+				kites: shown.map((s) => ({
+					position: s.position,
+					basis: [...s.basis]
+				})),
+				lines: shown.map((s) => s.line),
+				tails: ribbons.map((r) => ({
+					nodes: [...r.nodes],
+					width: r.width
+				}))
+			})
+		};
+	}
+	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 46;
+	var CORE_VERSION = 47;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -89666,6 +90047,7 @@ var FogCityDriveCore = (function(exports) {
 			ground: terrainGround,
 			grounded: (x, z) => !world.tileGround || world.tileGround.has(cellKey(Math.floor(x / 500), Math.floor(z / 500)))
 		});
+		const kites = harness ? null : createKites({ ground });
 		let animals = null;
 		let nearRecord = options.nearBodies ?? null, nearBodies = null;
 		let boarding = null;
@@ -89890,6 +90272,10 @@ var FogCityDriveCore = (function(exports) {
 		const parkLifePacked = () => parkLife?.packed() ?? [];
 		/** Their props as last placed (core/park-life.mjs propsPacked, PARK_PROP each). */
 		const parkPropsPacked = () => parkLife?.propsPacked() ?? [];
+		/** Marina Green's kites (core/kites.mjs): the kinds a piece names and its size; null in the harness. */
+		const kitesInfo = () => kites?.info() ?? null;
+		/** Their pieces as the last update left them (core/kites.mjs packed, KITE_PART each), none while they don't fly. */
+		const kitesPacked = () => kites?.packed() ?? [];
 		/**
 		* The bay's boats and the air taxis posed by the page's clock, which runs from the drive's making
 		* through every tick, crash and new drive alike (main.js `seconds`; its frame hands it to
@@ -89907,6 +90293,10 @@ var FogCityDriveCore = (function(exports) {
 				z: car.z
 			} });
 			art?.update({
+				x: car.x,
+				z: car.z
+			});
+			kites?.step(scenic * DT, {
 				x: car.x,
 				z: car.z
 			});
@@ -92083,7 +92473,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 46,
+				coreVersion: 47,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -92162,6 +92552,8 @@ var FogCityDriveCore = (function(exports) {
 			parkLifeInfo,
 			parkLifePacked,
 			parkPropsPacked,
+			kitesInfo,
+			kitesPacked,
 			parkedInfo,
 			kerbInfo,
 			startRace,
@@ -92811,6 +93203,17 @@ var FogCityDriveCore = (function(exports) {
 			* the basis columns X, Y, Z (world axes, scaled) and the place (world); none while no group is live.
 			*/
 			parkPropPoses: () => core.parkPropsPacked(),
+			/**
+			* Marina Green's kites (drive-core.mjs kitesInfo): the kinds a piece names (each kite's shape,
+			* a tail's piece, a line's cord, the stakes), the numbers a piece takes, the tails' tints; null
+			* in the harness. Read once.
+			*/
+			kitesInfo: () => JSON.stringify(core.kitesInfo()),
+			/**
+			* Their pieces as the last update left them (drive-core.mjs kitesPacked): 14 numbers each, as a
+			* park prop's (kind, tint, basis columns X, Y, Z, place), none while they don't fly.
+			*/
+			kitePoses: () => core.kitesPacked(),
 			/**
 			* The public art's levels as the last call chose them (drive-core.mjs publicArtPacked): one a
 			* piece, in the scene's `publicArt.items` order (the ribbon, the two sculptures, the loop

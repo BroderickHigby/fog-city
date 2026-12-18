@@ -158,18 +158,21 @@ final class ParkLifeTests: XCTestCase {
         XCTAssertEqual(materials[first + 4].unlit, true)
         for shape in shapes.shapes {
             let listed = try XCTUnwrap(scene.nodes[shape.name])
-            XCTAssertEqual(shape.finish.rawValue, listed.material, shape.name)
+            XCTAssertEqual(shape.material, listed.material, shape.name)
             XCTAssertEqual(shape.positions.count, listed.vertices, shape.name)
             XCTAssertEqual(shape.indices.count, listed.triangles * 3, shape.name)
             XCTAssertTrue(shape.indices.allSatisfy { Int($0) < shape.positions.count }, shape.name)
             switch shape.finish {
-            case .prop, .glow: XCTAssertEqual(shape.colours?.count, shape.positions.count, shape.name)
-            case .board: XCTAssertEqual(shape.uvs?.count, shape.positions.count)
-            case .bubble, .string: XCTAssertNil(shape.colours)
+            case .some(.prop), .some(.glow): XCTAssertEqual(shape.colours?.count, shape.positions.count, shape.name)
+            case .some(.board): XCTAssertEqual(shape.uvs?.count, shape.positions.count)
+            case .some(.bubble), .some(.string): XCTAssertNil(shape.colours)
+            case .none: XCTFail("\(shape.name) is in no finish of the park's")
             }
         }
         let byName = Dictionary(uniqueKeysWithValues: shapes.shapes.map { ($0.name, $0) })
-        XCTAssertEqual(byName["headphones"]?.finish, .glow)
+        XCTAssertEqual(byName["headphones"]?.material, ParkPropShapes.Finish.glow.rawValue)
+        XCTAssertEqual(shapes.materials, 5)
+        XCTAssertEqual(shapes.coloured, [true, true, false, false, false])
         XCTAssertEqual(byName["blanket"]?.tints.count, 4)
         XCTAssertEqual(byName["bike"]?.tints.count, 6)
         XCTAssertEqual(byName["cup"]?.tints, [SIMD3<Float>(1, 1, 1)])

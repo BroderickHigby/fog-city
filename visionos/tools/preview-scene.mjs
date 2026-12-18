@@ -14,6 +14,9 @@
 //     [--no-park-life]           (no groups in the parks, nor their props)
 //     [--park-at-eye [--park-seconds=<s>]]  (with --eye: the park stepped from the camera's eye for that long, 60 s by
 //                                default, as the game's own review camera has it, not from the cab's)
+//     [--no-kites]               (no kites over Marina Green; with --eye within their reach they fly as the game's
+//                                boulevard flies them for the camera, at --kites-time=<s> of the page's clock, 47.3 by default;
+//                                --thin-kite-lines: their cords 4 cm thick at any distance, not a pixel wide at least)
 //   node visionos/tools/preview-scene.mjs [out.png] --race [--rivals=<0..7>] [--t=<seconds into the race>] [--look=..] [--chase]
 //     [--watch=<rival id>]   (a camera standing beside that rival's car, to see its driver)
 //     [--behind]             (with --watch: the camera behind that car instead, to see its lamps)
@@ -98,6 +101,23 @@ if (!args.includes('--no-park-life')) {
     console.log('park life: ' + info.groups.length + ' groups, ' + park.poses.length / info.part + ' parts, ' + park.props.length / info.prop + ' props');
   }
 }
+// Marina Green's kites where the drive has them now, or (with --eye) flown for the camera as the
+// game's boulevard flies them (core/kites.mjs on the slice's road ground); --no-kites: none
+let kites = null;
+if (!args.includes('--no-kites')) {
+  let pieces = [...bridge.kitePoses()];
+  const eyeAt = args.find((a) => a.startsWith('--eye='))?.slice(6).split(',').map(Number);
+  if (eyeAt) {
+    const { createDriveCore } = await import('../core/drive-core.mjs');
+    const { createKites } = await import('../core/kites.mjs');
+    const { roadGround } = await import('../../waterfront/crossings/streets.mjs');
+    const drive = createDriveCore(JSON.parse(sliceText));
+    const flown = createKites({ ground: (x, z) => roadGround(drive.world, x, z) });
+    flown.step(opt('kites-time', 47.3), { x: eyeAt[0], z: eyeAt[2] });
+    pieces = [...flown.packed()];
+  }
+  if (pieces.length) { kites = { pieces }; console.log('kites: ' + pieces.length / 14 + ' pieces'); }
+}
 // the F line's streetcars where the core has them now (--tram=<0|1>: a camera beside that car's right side)
 const trams = JSON.parse(bridge.streetcars());
 const tramPacked = bridge.streetcarPoses();
@@ -111,6 +131,7 @@ const page = `<!doctype html><html><body style="margin:0;background:#000">
 import * as T from 'three';
 const nearTrees = ${JSON.stringify(nearTrees)};
 const park = ${JSON.stringify(park)};
+const kites = ${JSON.stringify(kites)};
 const streetcars = ${JSON.stringify(streetcars)}, trams = ${JSON.stringify(trams)}, tram = ${JSON.stringify(tram)};
 const pose = ${JSON.stringify(pose)}, look = ${opt('look', 0)} * Math.PI / 180, chase = ${chase}, rivals = ${JSON.stringify(rivals)}, cells = ${JSON.stringify(cells)}, arrows = ${JSON.stringify(arrows)}, watch = ${JSON.stringify(watch)};
 const dir = '/visionos/FogCityVision/Resources/Scene/embarcadero/';
@@ -419,11 +440,12 @@ function drawFar(v, roots, { curved, shown }) {
   }
   return { leg, far, maxR, drawn };
 }
-// (the park's groups and their props: each part or prop a copy of its shape's corners, moved by its basis
-// and place and its normals turned as three's instanced normals are, coloured by its colour or tint times
-// the shape's vertex colours, as ParkGroupMesh and ParkPropMesh write them)
-if (park && scene.parkLife) {
-  const file = await loadFCM(scene.parkLife.file, false), { head, buf, body } = file;
+// (pieces placed by the drive, the park's groups and props and the kites: each a copy of its shape's
+// corners, moved by its basis and place and its normals turned as three's instanced normals are,
+// coloured by its colour or tint times the shape's vertex colours, as ParkGroupMesh and ParkPropMesh
+// write them; a material glowing a share of its colour, the kites' cloth, as the game's shader adds it)
+async function pieceDrawer(name) {
+  const file = await loadFCM(name, false), { head, buf, body } = file;
   const shapes = new Map();
   const shape = (name) => {
     if (shapes.has(name)) return shapes.get(name);
@@ -451,6 +473,43 @@ if (park && scene.parkLife) {
     }
     for (const i of s.idx) o.idx.push(first + i);
   };
+  // (14 numbers a piece: kind, tint, the basis columns and the place, as kitesPacked and parkPropsPacked pack them)
+  // (cords: a kind drawn at least a pixel wide from the eye, as ParkPropMesh.Cords widens the kites' lines)
+  const pieces = (listed, packed, cords = null) => {
+    for (let i = 0; i + 14 <= packed.length; i += 14) {
+      const kind = listed.kinds[packed[i]], tints = listed.tints[kind] ?? [[1, 1, 1]], tint = tints[Math.min(packed[i + 1], tints.length - 1)];
+      const s = shape(listed.nodes[kind].node), m = packed.slice(i + 2, i + 14);
+      if (cords && packed[i] === cords.kind) {
+        let radius = 0;
+        for (let k = 0; k < s.count; k++) radius = Math.max(radius, Math.hypot(s.pos[k * 3], s.pos[k * 3 + 2]));
+        const d = Math.hypot(m[9] + m[3] / 2 - cords.eye.x, m[10] + m[4] / 2 - cords.eye.y, m[11] + m[5] / 2 - cords.eye.z);
+        const widen = Math.max(1, d * cords.pixel / (2 * radius));
+        for (const j of [0, 1, 2, 6, 7, 8]) m[j] *= widen;
+      }
+      put(s, m, tint);
+    }
+  };
+  const finish = () => {
+    for (const [material, o] of out) {
+      const geo = new T.BufferGeometry();
+      geo.setAttribute('position', new T.Float32BufferAttribute(o.pos, 3));
+      geo.setAttribute('normal', new T.Float32BufferAttribute(o.nrm, 3));
+      geo.setAttribute('color', new T.Float32BufferAttribute(o.col, 3));
+      geo.setAttribute('uv', new T.Float32BufferAttribute(o.uv, 2));
+      geo.setIndex(o.idx);
+      const look = file.materials[material].clone(), glow = head.materials[material].emissive ? Math.max(...head.materials[material].emissive) : 0;
+      look.vertexColors = true;
+      if (glow > 0 && look.isMeshStandardMaterial && head.materials[material].emissiveTex == null) {
+        look.emissive = new T.Color(0, 0, 0);
+        look.onBeforeCompile = (shader) => { shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\\ntotalEmissiveRadiance += diffuseColor.rgb * ' + glow.toFixed(4) + ';'); };
+      }
+      world.add(new T.Mesh(geo, look));
+    }
+  };
+  return { shape, put, pieces, finish };
+}
+if (park && scene.parkLife) {
+  const drawer = await pieceDrawer(scene.parkLife.file);
   const v = scene.parkLife, part = park.info.part;
   let at = 0, parts = 0;
   for (const g of park.info.groups) {
@@ -459,27 +518,21 @@ if (park && scene.parkLife) {
       const m = park.poses.slice(at, at + part); at += part;
       if (m.every((x) => x === 0)) continue;
       m[9] += ox; m[10] += oy; m[11] += oz;
-      put(shape(v.nodes[park.info.shapes[k]].node), m, [r, gr, b]);
+      drawer.put(drawer.shape(v.nodes[park.info.shapes[k]].node), m, [r, gr, b]);
       parts++;
     }
   }
-  const pv = v.props, n = park.info.prop;
-  for (let i = 0; i + n <= park.props.length; i += n) {
-    const kind = pv.kinds[park.props[i]], tints = pv.tints[kind] ?? [[1, 1, 1]], tint = tints[Math.min(park.props[i + 1], tints.length - 1)];
-    put(shape(pv.nodes[kind].node), park.props.slice(i + 2, i + 14), tint);
-  }
-  for (const [material, o] of out) {
-    const geo = new T.BufferGeometry();
-    geo.setAttribute('position', new T.Float32BufferAttribute(o.pos, 3));
-    geo.setAttribute('normal', new T.Float32BufferAttribute(o.nrm, 3));
-    geo.setAttribute('color', new T.Float32BufferAttribute(o.col, 3));
-    geo.setAttribute('uv', new T.Float32BufferAttribute(o.uv, 2));
-    geo.setIndex(o.idx);
-    const look = file.materials[material].clone();
-    look.vertexColors = true;
-    world.add(new T.Mesh(geo, look));
-  }
-  console.log('park drawn: ' + parts + ' parts, ' + park.props.length / n + ' props');
+  drawer.pieces(v.props, park.props);
+  drawer.finish();
+  console.log('park drawn: ' + parts + ' parts, ' + park.props.length / park.info.prop + ' props');
+}
+if (kites && scene.kites) {
+  const drawer = await pieceDrawer(scene.kites.file);
+  // (the lines a pixel of this picture wide, as the app makes them a pixel of the headset's)
+  drawer.pieces(scene.kites.pieces, kites.pieces, ${args.includes('--thin-kite-lines')} ? null
+    : { kind: scene.kites.pieces.kinds.indexOf('line'), eye: camera.position, pixel: camera.fov * Math.PI / 180 / 800 });
+  drawer.finish();
+  console.log('kites drawn: ' + kites.pieces.length / 14 + ' pieces');
 }
 // (the land round the bay, far-land.fcm, and the bay's water out to its reach round the eye; --no-far-land: neither)
 if (scene.farLand && !${args.includes('--no-far-land')} && (await fetch(dir + scene.farLand.file, { method: 'HEAD' })).ok) {

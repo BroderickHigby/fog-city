@@ -31,6 +31,7 @@ import { discoLook } from '../../waterfront/promenade/disco.mjs';
 import { CROWD_FILES } from '../../src/render/crowd-humans.ts';
 import { Props, PROP_TYPES } from '../../waterfront/park-life/props.js';
 import { figureHeadphones } from '../../waterfront/park-life/headphones.js';
+import { cordBasis } from './cords.mjs';
 import * as T from 'three';
 
 /**
@@ -371,12 +372,8 @@ export function createParkLife({ ground, grounded = () => true, low = false } = 
     }
     const string = PARK_PROPS.indexOf('string');
     for (const [a, b] of strings) {
-      const y = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], length = Math.hypot(...y) || 1;
-      const u = y.map((v) => v / length);
       // (a side square to the string: across it from the world's up, or from east when it hangs straight)
-      let x = Math.abs(u[1]) < 0.99 ? [u[2], 0, -u[0]] : [0, -u[2], u[1]];
-      const xl = Math.hypot(...x); x = x.map((v) => v / xl);
-      const z = [x[1] * u[2] - x[2] * u[1], x[2] * u[0] - x[0] * u[2], x[0] * u[1] - x[1] * u[0]];
+      const [x, y, z] = cordBasis(a, b);
       out[o++] = string; out[o++] = 0;
       out.set([...x, ...y, ...z, ...a], o); o += 12;
     }

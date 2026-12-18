@@ -6,24 +6,28 @@ import simd
 import UIKit
 import FogCityDriveKit
 
-/// The park groups' props as the web game places them (waterfront/park-life/props.js, placed by
-/// index.js: blankets, baskets, plates, cups and sandwiches at the picnics, frisbees, hoops and
-/// balls in the games, drums, a guitar and a mic stand with the band, bikes, strollers, an easel
-/// with its "TAM $4T" chart, a kite and its string, headphones at the silent disco). Where each is
-/// and its tint are the drive core's (the game's own Props methods, run by
-/// visionos/core/park-life.mjs); the shapes and finishes are the game's (the scene's
-/// park-figures.fcm). This only draws.
+/// Pieces the drive places each tick, as the web game places them: the park groups' props
+/// (waterfront/park-life/props.js, placed by index.js: blankets, baskets, plates, cups and
+/// sandwiches at the picnics, frisbees, hoops and balls in the games, drums, a guitar and a mic
+/// stand with the band, bikes, strollers, an easel with its "TAM $4T" chart, a kite and its
+/// string, headphones at the silent disco) and Marina Green's kites (marina-boulevard/index.js
+/// createKites: the kites, their tails, their lines and the stakes with their reels). Where each
+/// is and its tint are the drive core's (core/park-life.mjs, core/kites.mjs); the shapes and
+/// finishes are the game's (the scene's park-figures.fcm, kites.fcm). This only draws.
 ///
 /// The game draws each kind once for the whole park, an instance a prop. RealityKit on visionOS
 /// has neither instanced drawing nor vertex colours, and the props come and go with the games (a
-/// frisbee caught, a cup set down), so every prop of a frame is one low-level mesh of fixed room
-/// (ParkPropMesh: each prop a copy of its kind's corners, moved as the game's shader moves them),
+/// frisbee caught, a cup set down), so every piece of a frame is one low-level mesh of fixed room
+/// (ParkPropMesh: each piece a copy of its kind's corners, moved as the game's shader moves them),
 /// written again after each tick, with a palette picture of every kind's colours in each of its
-/// tints, in the game's finishes: the props' (both sides), the headphones' glow (drawn as it is),
-/// the bubbles' film, the chart board's picture and the kite strings'.
+/// tints. A material whose shapes carry colours is drawn over that picture in the file's finish
+/// (its roughness and metal, both sides or one, lit or not, a share of its colour glowing as the
+/// kites' cloth does); the others as the file makes them (the bubbles' film, the chart board's
+/// picture, the strings and lines).
 @MainActor
 final class ParkPropsView {
-    /// Room for the props of a frame: the busiest along the drive, 62 props, take about 24,000 corners.
+    /// Room for the pieces of a frame: the busiest park frame along the drive, 62 props, takes about
+    /// 24,000 corners; the kites about 1,800.
     static let vertexCapacity = 120_000
     static let indexCapacity = 360_000
     /// The mesh's place is the first prop's, kept to this grid (corners are written from it).
@@ -39,13 +43,15 @@ final class ParkPropsView {
     private var indices: [UInt32]
     private var lastRead = -1
 
-    /// How many props are drawn now.
+    /// How many pieces are drawn now.
     private(set) var props = 0
+    /// A pixel's angle on the headset (about 3,660 pixels across each eye's 100 degrees, and a
+    /// little finer at the middle): the width the game's lines take wherever they are.
+    static let headsetPixel = 0.0005
 
-    /// `scene`: the scene's park figures (the props are in the same file). Nil when the scene has no props.
-    init?(scene: SceneManifest.ParkLife, dir: URL, light: (Entity) -> Void) throws {
-        guard let listed = scene.props else { return nil }
-        let file = try FCMeshFile(contentsOf: dir.appendingPathComponent(scene.file))
+    /// `pieces`: the scene's kinds of piece, in `file` (the park's props in park-figures.fcm, the kites in kites.fcm).
+    init(file name: String, pieces listed: SceneManifest.ParkLife.Props, dir: URL, label: String, light: (Entity) -> Void) throws {
+        let file = try FCMeshFile(contentsOf: dir.appendingPathComponent(name))
         shapes = try ParkPropShapes(file: file, scene: listed)
         palette = ParkPropPalette(shapes: shapes)
         vertices = [ParkVertex](repeating: ParkVertex(position: .zero, normal: SIMD3(0, 1, 0)), count: Self.vertexCapacity)
@@ -70,20 +76,23 @@ final class ParkPropsView {
         let builder = FCMeshBuilder()
         let made = try builder.materials(for: file)
         let first = listed.firstMaterial
-        guard made.count >= first + ParkPropShapes.Finish.allCases.count, let looks = Self.paletteLooks(palette, file: file, first: first) else {
-            throw ParkPropShapes.ShapeError.missing("finishes")
+        guard made.count >= first + shapes.materials, let picture = Self.palettePicture(palette) else {
+            throw ParkPropShapes.ShapeError.missing("materials")
         }
-        // (the props' and the glow's finishes over the palette; the bubbles', board's and strings' as the file makes them)
-        let materials: [RealityKit.Material] = looks + Array(made[(first + 2)..<(first + 5)])
+        // (a coloured material over the palette in the file's finish; the others as the file makes them)
+        let materials: [RealityKit.Material] = (0..<shapes.materials).map { m in
+            shapes.coloured[m] ? Self.paletteLook(picture, finish: file.header.materials[first + m]) : made[first + m]
+        }
         entity = ModelEntity(mesh: try MeshResource(from: low), materials: materials)
-        entity.name = "park props"
-        root.name = "park props"
+        entity.name = label
+        root.name = label
         root.addChild(entity)
         light(entity)
     }
 
     /// Draws the props as the last tick placed them (`read` moves on with each reading).
-    func update(_ poses: [Double], part: Int?, read: Int) {
+    /// `cords`: pieces drawn at least a pixel wide from the eye (the kites' lines), as the game's lines are.
+    func update(_ poses: [Double], part: Int?, read: Int, cords: ParkPropMesh.Cords? = nil) {
         guard read != lastRead else { return }
         lastRead = read
         guard let part, part >= 14, poses.count >= part else {
@@ -96,7 +105,7 @@ final class ParkPropsView {
             vertices.withUnsafeMutableBufferPointer { v in
                 uvs.withUnsafeMutableBufferPointer { u in
                     indices.withUnsafeMutableBufferPointer { i in
-                        ParkPropMesh.pose(p, propSize: part, origin: origin, shapes: shapes, palette: palette, vertices: v, uvs: u, indices: i)
+                        ParkPropMesh.pose(p, propSize: part, origin: origin, shapes: shapes, palette: palette, vertices: v, uvs: u, indices: i, cords: cords)
                     }
                 }
             }
@@ -126,9 +135,8 @@ final class ParkPropsView {
         entity.position = SIMD3(Float(origin.x), Float(origin.y), Float(origin.z))
     }
 
-    /// The palette picture in the props' finish (both sides drawn) and the glow's (as it is): read
-    /// unfiltered (a texel a colour), sRGB with its fourth byte skipped (the props are solid).
-    private static func paletteLooks(_ palette: ParkPropPalette, file: FCMeshFile, first: Int) -> [RealityKit.Material]? {
+    /// The palette picture: read unfiltered (a texel a colour), sRGB with its fourth byte skipped (the pieces are solid).
+    private static func palettePicture(_ palette: ParkPropPalette) -> PhysicallyBasedMaterial.Texture? {
         let side = palette.side
         var bytes = [UInt8](repeating: 0, count: side * side * 4)
         for (i, texel) in palette.palette.enumerated() {
@@ -152,15 +160,30 @@ final class ParkPropsView {
         sampler.maxAnisotropy = 1
         var texture = PhysicallyBasedMaterial.Texture(resource)
         texture.sampler = MaterialParameters.Texture.Sampler(sampler)
-        let finish = file.header.materials[first]
+        return texture
+    }
+
+    /// The palette in a file material's finish: unlit (the headphones' glow, as it is) or lit with
+    /// its roughness and metal, both sides where the game draws both, and the share of its own
+    /// colour that glows through (the kites' cloth: the game's shader adds its colour x kiteGlow).
+    private static func paletteLook(_ texture: PhysicallyBasedMaterial.Texture, finish: FCMeshFile.Material) -> RealityKit.Material {
+        if finish.unlit == true {
+            var glow = UnlitMaterial()
+            glow.color = .init(tint: UIColor.white, texture: texture)
+            if finish.doubleSided == true { glow.faceCulling = .none }
+            return glow
+        }
         var pbr = PhysicallyBasedMaterial()
         pbr.baseColor = .init(tint: UIColor.white, texture: texture)
         pbr.roughness = .init(floatLiteral: finish.roughness ?? 0.7)
-        pbr.metallic = .init(floatLiteral: finish.metallic ?? 0.05)
-        pbr.faceCulling = .none
-        var glow = UnlitMaterial()
-        glow.color = .init(tint: UIColor.white, texture: texture)
-        return [pbr, glow]
+        pbr.metallic = .init(floatLiteral: finish.metallic ?? 0)
+        if finish.doubleSided == true { pbr.faceCulling = .none }
+        let share = finish.emissive?.max() ?? 0
+        if share > 0 {
+            pbr.emissiveColor = .init(color: UIColor.white, texture: texture)
+            pbr.emissiveIntensity = share
+        }
+        return pbr
     }
 }
 

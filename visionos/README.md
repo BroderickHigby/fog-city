@@ -808,6 +808,30 @@ Only rendering, head tracking, comfort and native input live in Swift.
   cords, not lines a pixel wide. Not carried yet: the skinned near bodies (adults within 26 m of
   the eye, which no group comes to from the road; their headphones with them), the Panhandle's
   own park and the dusk lamps.
+- **Marina Green's kites.** Over the Green the game flies nine show kites (`waterfront/marina-
+  boulevard/index.js` `createKites`, made with the boulevard by `marina-houses` on any quality
+  but low): diamonds, deltas, a box and sleds on long lines from stakes with reels, each where
+  `kites.mjs` `kitePose` puts it at the page's clock, its line sagging in eight segments, the
+  deltas' two tails and the others' one streaming downwind with a wave along them; the
+  boulevard's update flies them within 1,700 m of the Green (not at night) at most 40 times a
+  second. createKites' update and the boulevard's are mirrored in `core/kites.mjs` under a drift
+  guard (the rest is the game's own `kites.mjs`), stepped on the drive's clock with the cab for
+  the camera as main.js hands the boulevard its camera; against the game's own createKites built
+  for Node (`tools/game-kites.mjs`) over ten minutes of its clock every kite's place and turn,
+  every line point and every tail corner are the game's within float32 (worst 2.4e-4 m). The
+  export (`kites.fcm`) welds each kite's own geometry from the game's `kiteGeometry` and the
+  stakes and reels from the game's own builder, in the game's finishes: the cloth (both sides,
+  roughness .78, no metal, a third of its colour glowing through as its shader's `kiteGlow` adds
+  it in clear weather), the stakes' (.8) and the lines' (.72 see-through). The core hands over
+  14 numbers a piece as it does the park's props (`kitePoses`: the nine kites, the tails as a
+  ribbon piece from node to node, eight cords a kite, the stakes; 226 pieces), and the app draws
+  them with the same `ParkPropsView` and kit `ParkPropMesh` (one low-level mesh, about 1,800
+  corners). The game's lines are a pixel wide wherever they are; a cord 4 cm across is less than
+  a pixel past 80 m, so the app widens each cord to a pixel of the headset (half a milliradian)
+  from the eye at its middle (`ParkPropMesh.Cords`). Approximations: a tail's colour turns
+  halfway between two nodes where the game's blends along that piece, and the lines are lit
+  cords, not lines. `-kites NO` leaves the sky over the Green empty. Picture (the game's own page
+  and the desk preview from one camera): `/mnt/project-files/visionos/marina-kites-game-vs-vision.png`.
 - **The nearest people as the game's own bodies.** The game draws the fourteen people nearest
   its camera within 64 m (70 m for one already drawn so, 80 m for the fare's rider, who comes
   first) not as the humanoid figure but as one of its skinned crowd bodies (`promenade/view.js`'s
@@ -2103,6 +2127,25 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     `ParkLifeTests` read the props' shapes and finishes, pose the reference's props with
     `ParkPropMesh` (corners within 2 mm, colours within a step), and draw only the props the
     buffers have room for, whole.
+  - Marina Green's kites (`kites.spec-node.mjs`, 4 tests): the drive's kites against the game's
+    own createKites built for Node over ten minutes of the page's clock, its updates paced as the
+    boulevard paces them (371 frames compared: each kite's place and turn, the lines' points, the
+    tails' corners up and down their half width, every tail node's colour the tint the drive
+    names; worst 2.4e-4 m), the pieces in order (kites, tail pieces, eight cords a kite each from
+    the game's segment start to its end, the stakes), none flying out of reach or on low quality;
+    the drive core flying none at the Ferry Building and, driving the course assisted, its pieces
+    each step those of a mirror stepped on its clock with the cab before the tick, flying by the
+    finish; the bundle in a bare context telling the module's info and pieces to the line; the
+    scene's shapes the game's (each kite's triangles, the cord along y at 2 cm, the cloth's
+    finish and glow, the lines' colour) and the kit's reference (`reference-kites.json`) fresh.
+    The drift guard pins createKites' update lines (each also the core's, or its own words beside
+    them), the boulevard's flying, pacing and glow lines, the boulevard's ground and main.js's
+    call. Swift `KitesTests` read the shapes and finishes, pose the reference's pieces with
+    `ParkPropMesh` (each kite's corners, normals and colours where the game's mesh matrices put
+    them, the tails' corners and colours at the game's nodes, each cord's rings centred on the
+    game's segment ends, the stakes' corners; all within 2 mm), widen a cord a kilometre off to a
+    pixel and leave one at the eye and every other piece alone, and the loop tells no kites at
+    the start.
   - the fleet's vertex colours (`vertex-colours.spec-node.mjs`, 3 tests): three's loader turns
     vertex colours on for the fleet's fascia, alloy and paint, and the game's paint finishes keep
     them; in every car file of the scene (traffic, parked, kerb, race) the fascia and alloy are one
@@ -2617,6 +2660,12 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   stretch takes 9.1 to 9.2 ms with the animals and 8.6 to 9.0 ms without them. The artifact upload at the
   end failed on GitHub's side (ENOTFOUND). macos-15-intel and the Apple silicon jobs were
   cancelled without a runner.
+- Commit dcef3b4 (the groups' props, cb1afc3, with the turned tree normal compared within float
+  precision), 20:27 to 21:10 UTC on Dec 18: the Node job (with `capture-park-art.mjs --check`)
+  and the scenery passed; both Intel Macs passed every kit test (ParkLifeTests' three props tests
+  and NearTreesTests among them) and the timing without a JIT; macos-26-intel passed the posing
+  cost and the type-check against visionOS, so `ParkProps.swift` and `ParkPropsView`'s low-level
+  mesh compile. The Apple silicon jobs were cancelled without a runner.
 - Commit ec3a2b3 (the groups in the parks, which also carried 5c1d17b's street trees near the
   eye, whose own run the push cancelled on the Macs), 19:36 to 20:30 UTC on Dec 18: the Node job
   and the scenery (recaptured for 5c1d17b at 19:28) passed; on macos-26-intel 265 of 266 kit
@@ -3490,6 +3539,14 @@ The cloud cannot measure or judge these:
     rim, whether the kite strings as 12 mm cords look right or too thick, and whether the chart
     board shows any flicker against the easel's back (the game pulls it forward with a polygon
     offset; RealityKit has none, so it stands on its 2 mm gap alone).
+62. **Marina Green's kites** (Dec 18: the game's nine kites with their tails, lines and stakes):
+    from the finish on Marina Boulevard and on the Green, say whether the lines read as the
+    game's thin bright lines (each cord widened to about a pixel of the headset, half a
+    milliradian; if they look thick or still shimmer, `ParkPropsView.headsetPixel` is the one
+    number), whether the cloth's glow from behind (the game's `kiteGlow` as an emissive share of
+    the palette) keeps a kite seen against the sun from going black, and whether the tails'
+    colour steps halfway between nodes show where the game blends them; time the rewrite of the
+    kites' mesh (about 1,800 corners a tick) with and without `-kites NO`.
 
 ## Street scenery from the running game
 

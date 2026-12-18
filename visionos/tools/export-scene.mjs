@@ -81,6 +81,8 @@ import { Figures as ParkFigures } from '../../waterfront/park-life/figures.js';
 import { PARK_SHAPES, PARK_HAIR, PARK_PART, PARK_PROPS, PARK_PROP, parkPropTints } from '../core/park-life.mjs';
 import { Props as ParkProps } from '../../waterfront/park-life/props.js';
 import { readParkArt } from './capture-park-art.mjs';
+import { gameKites } from './game-kites.mjs';
+import { KITE_KINDS, KITE_PART, STAKES_ORIGIN, kiteTints } from '../core/kites.mjs';
 import { EV_BASES, FLEET_TIER_FILES } from '../../waterfront/fleet-tiers.mjs';
 import { bakeFigures, FIGURES_FILE, FIGURE_MATERIAL } from './game-figures.mjs';
 import { CAB_MODEL, cabDoorNode } from './cab-model.mjs';
@@ -2529,6 +2531,59 @@ function weldShape(geometry, { uvs = false, colours = true } = {}) {
   return out;
 }
 
+/** The cord the app draws a kite's line by: the game's line is a pixel wide; a cord this thick is about a pixel 80 m off. */
+export const KITE_LINE_RADIUS = 0.02;
+
+/**
+ * Marina Green's kites as the game makes them (marina-boulevard/index.js createKites, run in Node by
+ * tools/game-kites.mjs on the slice's road ground): each kite's own shape (kiteGeometry, its colours
+ * a triangle each), a tail's ribbon piece (a unit quad from one node to the next, its colour the
+ * drive's tint), a line's cord and the stakes with their reels (the game's own geometry, about
+ * STAKES_ORIGIN), in the game's finishes: the cloth (both sides, roughness .78, a share of its own
+ * colour glowing through as the shader's kiteGlow adds it), the stakes' and the lines'. Where each
+ * piece is and its turn are the drive's (core/kites.mjs, kitesPacked), as the park's props are.
+ */
+export async function exportKites(slice) {
+  const core = createDriveCore(slice);
+  const game = await gameKites((x, z) => roadGround(core.world, x, z));
+  const cloth = game.meshes[0].material, line = game.lineMaterial(), stakesMesh = game.stakes();
+  if (!cloth.isMeshStandardMaterial || !cloth.vertexColors || cloth.side !== DoubleSide || cloth.metalness !== 0 || cloth.color.getHex() !== 0xffffff) throw new Error('the game\'s kites are finished another way now');
+  // (the cloth's glow: its shader adds diffuseColor x kiteGlow; read from the game's own compile hook)
+  const shader = { fragmentShader: 'void main() {\n#include <emissivemap_fragment>\n}', uniforms: {} };
+  cloth.onBeforeCompile(shader);
+  const glow = shader.uniforms.kiteGlow?.value;
+  if (!(glow > 0) || !shader.fragmentShader.includes('totalEmissiveRadiance += diffuseColor.rgb * kiteGlow;')) throw new Error('the kites\' cloth glows another way now');
+  const materials = [
+    plainMaterial('kite-cloth', [1, 1, 1], { roughness: cloth.roughness, metallic: cloth.metalness, doubleSided: true, emissive: [glow, glow, glow] }),
+    plainMaterial('kite-stakes', [1, 1, 1], { roughness: stakesMesh.material.roughness, metallic: stakesMesh.material.metalness }),
+    plainMaterial('kite-line', [line.color.r, line.color.g, line.color.b].map((c) => round(c, 6)), { base: [...[line.color.r, line.color.g, line.color.b].map((c) => round(c, 6)), line.opacity], unlit: true, alpha: 'blend' }),
+  ];
+  const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const nodes = [], kinds = {};
+  const add = (kind, shape, material) => {
+    const name = `kite-piece:${kind}`;
+    kinds[kind] = { node: name, material, vertices: shape.positions.length / 3, triangles: shape.indices.length / 3 };
+    nodes.push({ name, parent: -1, matrix: flat, extras: null, parts: [{ material, positions: shape.positions, normals: shape.normals, colors: shape.colors, indices: shape.indices }] });
+  };
+  game.meshes.forEach((mesh, i) => add(KITE_KINDS[i], weldShape(mesh.geometry), 0));
+  // (a tail's piece: node j's two corners at x 0, node j + 1's at x 1, y up and down its half width; its triangles as index.js lists them)
+  const ribbon = new BufferGeometry();
+  ribbon.setAttribute('position', new Float32BufferAttribute([0, 1, 0, 0, -1, 0, 1, 1, 0, 0, -1, 0, 1, -1, 0, 1, 1, 0], 3));
+  ribbon.setAttribute('normal', new Float32BufferAttribute(Array.from({ length: 6 }, () => [0, 0, 1]).flat(), 3));
+  ribbon.setAttribute('color', new Float32BufferAttribute(new Array(18).fill(1), 3));
+  add('tail', weldShape(ribbon), 0);
+  add('line', weldShape(new CylinderGeometry(KITE_LINE_RADIUS, KITE_LINE_RADIUS, 1, 6, 1, true).translate(0, 0.5, 0), { colours: false }), 2);
+  add('stakes', weldShape(stakesMesh.geometry.clone().translate(-STAKES_ORIGIN[0], -STAKES_ORIGIN[1], -STAKES_ORIGIN[2])), 1);
+  return {
+    file: writeFCMesh({ materials, nodes, meta: { kind: 'kites' } }),
+    view: {
+      file: 'kites.fcm', source: 'waterfront/marina-boulevard/index.js createKites',
+      pieces: { source: 'waterfront/marina-boulevard/kites.mjs', kinds: KITE_KINDS, part: KITE_PART, firstMaterial: 0,
+        tints: { tail: kiteTints().linear.map((c) => c.map((v) => round(v, 6))) }, nodes: kinds },
+    },
+  };
+}
+
 /** The park's props (see exportParkLife): their materials and nodes added to the figures' file. */
 function exportParkProps(materials, nodes) {
   const props = new ParkProps();
@@ -3535,6 +3590,9 @@ export async function exportScene(id = 'embarcadero') {
   // shapes the game draws them with (where each part is and its colour are the drive's: parkLifePacked)
   const parkLife = exportParkLife();
   files.set(parkLife.view.file, parkLife.file);
+  // Marina Green's kites (where each flies and its turn are the drive's: kitesPacked)
+  const kites = await exportKites(slice);
+  files.set(kites.view.file, kites.file);
   // The Bay's boats and the catamaran at the Ferry Building's float (where each floats and its turn
   // are the drive's: boatsPacked)
   const boats = exportBoats();
@@ -3731,6 +3789,7 @@ export async function exportScene(id = 'embarcadero') {
     people: peopleView,
     animals: animalsView,
     parkLife: parkLife.view,
+    kites: kites.view,
     boats: boats.view,
     airTaxis: airTaxis.view,
     ...(publicArt ? { publicArt: publicArt.view } : {}),

@@ -26,6 +26,8 @@ export const REAL_THREE = Object.freeze([
   'src/render/pass-cull.ts',
   // (and their props: props.js's own placing, by three's Matrix4, Quaternion and Euler, and headphones.js's)
   'visionos/core/park-life.mjs', 'waterfront/park-life/props.js', 'waterfront/park-life/headphones.js',
+  // (Marina Green's kites: createKites' turn by three's Euler, its tails by applyEuler, its colours by Color)
+  'visionos/core/kites.mjs',
 ]);
 const ASSET_URL = /new URL\(\s*(['"])([^'"`]+)\1\s*,\s*import\.meta\.url\s*\)/g;
 export const REAL_THREE_NAMES = Object.freeze(['three', 'three/addons/utils/SkeletonUtils.js']);

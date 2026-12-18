@@ -100,8 +100,9 @@ import { createSliceTrails, MARK_HEAD, MARK_ROW, MARK_WIDTH, MARK_IMPRINT } from
 import { createSliceRaceFx, FX_HEAD, SMOKE_ROW, SKID_ROW, SPARK_ROW, FLAME_ROW } from './race-fx.mjs';
 import { createBayFm } from './bay-fm.mjs';
 import { createParkLife, PARK_PART, PARK_SHAPES, PARK_HAIR, PARK_PROPS, PARK_PROP } from './park-life.mjs';
+import { createKites } from './kites.mjs';
 
-export const CORE_VERSION = 46;
+export const CORE_VERSION = 47;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -971,6 +972,9 @@ export function createDriveCore(source, options = {}) {
     ground: terrainGround,
     grounded: (x, z) => !world.tileGround || world.tileGround.has(cellKey(Math.floor(x / TILE_SIZE_M), Math.floor(z / TILE_SIZE_M))),
   });
+  // Marina Green's kites (marina-boulevard/index.js createKites, core/kites.mjs), over the game's
+  // road ground under each reel; flown by the page's clock while the cab is within reach of the Green
+  const kites = harness ? null : createKites({ ground });
   // The dogs the crowd's dog walkers lead and its pigeons (view.js render, core/animals.mjs): made
   // with each new crowd
   let animals = null;
@@ -1155,6 +1159,10 @@ export function createDriveCore(source, options = {}) {
   const parkLifePacked = () => parkLife?.packed() ?? [];
   /** Their props as last placed (core/park-life.mjs propsPacked, PARK_PROP each). */
   const parkPropsPacked = () => parkLife?.propsPacked() ?? [];
+  /** Marina Green's kites (core/kites.mjs): the kinds a piece names and its size; null in the harness. */
+  const kitesInfo = () => kites?.info() ?? null;
+  /** Their pieces as the last update left them (core/kites.mjs packed, KITE_PART each), none while they don't fly. */
+  const kitesPacked = () => kites?.packed() ?? [];
   /**
    * The bay's boats and the air taxis posed by the page's clock, which runs from the drive's making
    * through every tick, crash and new drive alike (main.js `seconds`; its frame hands it to
@@ -1165,6 +1173,9 @@ export function createDriveCore(source, options = {}) {
     airTaxis?.pose(scenic * DT, { position: { x: car.x, y: car.y + BOATS_EYE_M, z: car.z } });
     // (main.js frame: `publicArt.update(camera.position,seconds)`, the cab for the camera)
     art?.update({ x: car.x, z: car.z });
+    // (main.js frame: `marinaHouses?.update(camera.position)`, whose boulevard flies the kites by the
+    // page's clock, performance.now(); here the drive's, as the boats')
+    kites?.step(scenic * DT, { x: car.x, z: car.z });
   }
   /**
    * Those the pigeons step off from (view.js render's `list`, then `pcells=list.filter(it=>it.d<60)`):
@@ -2906,7 +2917,7 @@ export function createDriveCore(source, options = {}) {
     publicArt: art,
     /** The south waterfront's circles (core/south-contacts.mjs createSouthContacts), or null; the market's tents the tables stand at. */
     southContacts: south, stallTents: () => tents,
-    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkPropsPacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
+    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkPropsPacked, kitesInfo, kitesPacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /**
      * The tyres' marks (core/tyre-marks.mjs): the ring's size, the packed layout and the stripe's
      * edge as the game paints it (segments 0 with no marks: the headless harness, or `tyreMarks: false`).

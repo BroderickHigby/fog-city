@@ -750,6 +750,18 @@ public struct SceneManifest: Decodable {
     }
     /// Nil in a scene exported before the park's figures.
     public var parkLife: ParkLife?
+    /// Marina Green's kites (export-scene.mjs exportKites: the web game's marina-boulevard/index.js
+    /// createKites, its own kite shapes and stakes): `pieces` as the park's props are listed, each
+    /// kite's shape, a tail's ribbon piece, a line's cord and the stakes in `file`, in the cloth's,
+    /// the stakes' and the lines' finishes. Where each piece is comes from the drive
+    /// (DriveCore.kitePoses), as the props' do.
+    public struct Kites: Decodable {
+        public var file: String
+        public var source: String
+        public var pieces: ParkLife.Props
+    }
+    /// Nil in a scene exported before the kites.
+    public var kites: Kites?
     /// The public art beside the course (export-scene.mjs exportPublicArt: main.js's createPublicArt
     /// made on the whole city, waterfront/public-art): the Promenade Ribbon's paving and glass as
     /// index.js drapes them (in the city's metres), Coralee's and Got Framed's near and far models,

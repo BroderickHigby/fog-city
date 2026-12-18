@@ -400,6 +400,13 @@ public final class DriveCore {
         numbers("parkPropPoses")
     }
 
+    /// Marina Green's kites as the last update left them (drive-core.mjs kitesPacked, the web game's
+    /// marina-boulevard createKites): 14 numbers a piece, as parkPropPoses (the kind in the scene's
+    /// kites' order, the tint, the basis columns, the place in the world); none while they don't fly.
+    public func kitePoses() -> [Double] {
+        numbers("kitePoses")
+    }
+
     /// The kerb-parked cars as they stand at their kerbs, in the order the "parkedView" and "parked"
     /// events count them, with the numbers of the game's view; nil when the street has none. They
     /// are the game's own (waterfront/parked.mjs on the slice's streets and parking rules): solid,
