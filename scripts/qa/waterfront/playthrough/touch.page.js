@@ -16,18 +16,40 @@ pt.sink = (input, i) => {
   const speed = i?.onFoot ? 0 : (i?.car?.speed ?? 0), flags = raceFlags(i);
   // (a coarse key: steer in steps of .04, the pedal state, the speed band that changes the steer's shape)
   const q = (v, step) => Math.round(v / step);
-  const key = !want ? 'none' : [q(want.steer, .04), want.throttle > .02 ? q(want.throttle, .25) + 1 : 0, want.brake > 0 ? (speed > .5 ? 'b' : 'h') : '', want.reverse > 0 ? 'r' : '',
-    want.boost ? 'B' : '', want.drift ? 'D' : '', want.foot ? 'f' + Math.sign(q(want.forward, .5)) : '', q(Math.abs(speed), 2), flags.race ? 'race' : '', flags.tune ? 'tune' : ''].join('|');
+  // The pedals, the buttons and the fingers on or off hold the clock until the touches are sent (a stop, a
+  // start, a brake come in step with the game); a new steering angle goes as soon as the Node side can send it
+  // (a hold for each one would cost a quarter of a second of real time).
+  const pedals = !want ? 'none' : [want.throttle > .02 ? (want.throttle < .15 ? 1 : 2) : 0, want.brake > 0 ? (speed > .5 ? 'b' : 'h') : '', want.reverse > 0 ? 'r' : '',
+    want.boost ? 'B' : '', want.drift ? 'D' : '', want.foot ? 'f' + Math.sign(q(want.forward, .5)) : '', flags.race ? 'race' : '', flags.tune ? 'tune' : ''].join('|');
+  const key = want ? pedals + '|' + q(want.steer, .04) + '|' + q(Math.abs(speed), 3) : 'none';
   if (key === T.key) return;
+  // (at a crawl the bot steers round a curb or a parked car: there a late steer turns the car into it, so a new
+  // angle holds the clock too; a swing of more than an eighth at speed holds it as well: a late swing makes the bot weave)
+  // (measured from the angle the Node side last took, so small steps that add up count too)
+  const steerJump = want ? Math.abs(want.steer - (T.steerTaken ?? 0)) : 0;
+  const urgent = pedals !== T.pedals || (want && !want.foot && steerJump > (Math.abs(speed) < 3 ? .02 : Number(globalThis.__ptSteerHold ?? .04)));
   T.key = key;
+  T.pedals = pedals;
   T.pending = { want, speed, ...flags, tick: i?.simTick ?? null };
-  if (!T.held) { T.held = true; T.holds++; T.heldAt = pt.realNow(); pt.hold(true); }
+  if (urgent && !T.held) { T.held = true; T.holds++; T.heldAt = pt.realNow(); pt.hold(true); pt.holdQuiet(true); keepFrames(); }
+  T.changes = (T.changes ?? 0) + 1;
   // (a ping to the Node side, so it need not wait for its next look)
   try { window.__ptTouchPing?.(); } catch { /* no binding: the Node side's loop looks anyway */ }
 };
+// Chromium hands a touch move to the page with a frame. While the clock is held the game may ask for no
+// frame, and the move would wait: ask for frames (that step no game time) until the touches are in.
+function keepFrames() { if (T.held) requestAnimationFrame(keepFrames); }
 /** A touch player has no R key: the Node side presses what the screen offers (the Reset button, or Menu > Return to route). */
 pt.onReset = (i) => { T.resetAsk = { tick: i?.simTick ?? 0, x: i?.car?.x ?? 0, z: i?.car?.z ?? 0 }; };
 
+// Where each stick's finger came down, as the game saw it (touch-driving.mjs takes its zero and its size there).
+T.starts = {};
+document.addEventListener('pointerdown', (e) => {
+  const pad = e.target?.closest?.('.thumbstick');
+  if (!pad || e.pointerType === 'mouse') return;
+  const r = pad.getBoundingClientRect(), name = pad.classList.contains('drive-stick') ? 'drive' : 'steer';
+  T.starts[name] = { x: e.clientX, y: e.clientY, size: name === 'drive' ? r.height : r.width, id: e.pointerId };
+}, true);
 function rectOf(el) {
   if (!el || el.hidden || !el.getClientRects().length) return null;
   const st = getComputedStyle(el);
@@ -44,21 +66,66 @@ function touchRects() {
 /** The Node side's look: what to touch now (and the boxes to touch), and a reset the bot asked for. */
 pt.touchTake = () => {
   const out = { pending: T.pending, reset: T.resetAsk, held: T.held };
-  if (T.pending) out.rects = touchRects();
+  if (T.pending) { out.rects = touchRects(); out.starts = { ...T.starts }; T.steerTaken = T.pending.want?.steer ?? 0; }
   T.pending = null;
   T.resetAsk = null;
   return out;
 };
-pt.touchRelease = () => {
-  if (T.held) { T.held = false; T.sent++; T.heldMs += pt.realNow() - T.heldAt; pt.hold(false); }
+pt.touchRelease = (fingers = null) => {
+  if (fingers) T.fingers = fingers;
+  if (T.held) { T.held = false; T.sent++; T.heldMs += pt.realNow() - T.heldAt; pt.holdQuiet(false); pt.hold(false); }
   return true;
 };
+/**
+ * Resolves when the game's sticks read `want` ({ steer, drive } in percent, null: any), or after `ms` of real
+ * time. One call that waits in the page: a poll from the Node side would keep the page's main thread busy and
+ * the touch moves would wait behind it.
+ */
+pt.touchWait = (want, ms = 1500) => new Promise((done) => {
+  const t0 = pt.realNow();
+  const read = sticks;
+  const ok = (got) => (want.steer === null || Math.abs(got[0] - want.steer) <= 3) && (want.drive === null || Math.abs(got[1] - want.drive) <= 3);
+  const check = () => {
+    const got = read();
+    if (ok(got)) { finish(true, got); return; }
+    if (pt.realNow() - t0 > ms) { finish(false, got); return; }
+    // (the real frame: in a quiet hold the game's own frames wait, and this look must not wait with them)
+    pt.frames(1).then(check);
+  };
+  const onMove = () => queueMicrotask(() => { const got = read(); if (ok(got)) finish(true, got); });
+  let over = false;
+  function finish(yes, got) { if (over) return; over = true; document.removeEventListener('pointermove', onMove, true); done({ ok: yes, got, ms: Math.round(pt.realNow() - t0) }); }
+  document.addEventListener('pointermove', onMove, true);
+  // (the game's own listener runs first: read after it, on a microtask of the event)
+  check();
+});
 /** Forget the last touches: the next look of the bot asks for its fingers again (after a tap lifted them). */
-pt.touchAgain = () => { T.key = ''; return true; };
+pt.touchAgain = () => { T.key = ''; T.pedals = ''; return true; };
+
+// A stuck finding carries what the thumbs did: the fingers down and the sticks' values the game read.
+const takeFindings = pt.takeFindings;
+pt.takeFindings = () => takeFindings().map((f) => (f.type === 'stuck' || f.type === 'reset-pressed' ? { ...f, touch: { fingers: T.fingers ?? [],
+  steer: sticks()[0], drive: sticks()[1], pedals: T.pedals ?? null } } : f));
+
+/**
+ * The sticks' values as the game holds them, in percent. Not the range inputs' own value: a finger on a native
+ * range moves it too. The knob's --stick-offset is the game's value times 74 % (touch-driving.mjs display).
+ */
+function sticks() {
+  const off = (id, sign) => { const pad = document.getElementById(id)?.parentElement; const v = parseFloat(pad?.style.getPropertyValue('--stick-offset') || '0'); return Math.round(sign * v / .74) || 0; };
+  return [off('steering', 1), off('drive-stick', -1)];
+}
+pt.sticks = sticks;
 
 // ------------------------------------------------------------------ the layout look
 function visibleControl(el) {
   if (!el.getClientRects().length || el.closest('[hidden]') || el.closest('[inert]')) return false;
+  // (inside a closed fold: laid out, not shown; its summary is the control)
+  const fold = el.closest('details:not([open])');
+  if (fold && !el.closest('summary')) return false;
+  // (an open Menu is a dialog over the game: only its own controls and the Menu button count then)
+  const menu = document.getElementById('options');
+  if (menu && !menu.hidden && !menu.contains(el) && el.id !== 'menu') return false;
   const st = getComputedStyle(el);
   if (st.visibility === 'hidden' || st.pointerEvents === 'none') return false;
   if (el.disabled) return false;
@@ -119,9 +186,9 @@ pt.touchControls = () => {
 pt.views.touch = () => {
   const hint = document.getElementById('reset-hint');
   return {
-    steer: Number(document.getElementById('steering')?.value ?? 0), drive: Number(document.getElementById('drive-stick')?.value ?? 0),
+    steer: sticks()[0], drive: sticks()[1],
     resetHint: hint && !hint.hidden ? hint.textContent.replace(/\s+/g, ' ').trim().slice(0, 120) : null,
     interact: (() => { const b = document.getElementById('touch-interact'); return b && !b.hidden ? b.textContent.trim() : null; })(),
-    holds: T.holds, sent: T.sent, heldMs: Math.round(T.heldMs), scrollY, zoom: visualViewport ? +visualViewport.scale.toFixed(3) : 1,
+    holds: T.holds, changes: T.changes ?? 0, sent: T.sent, heldMs: Math.round(T.heldMs), scrollY, zoom: visualViewport ? +visualViewport.scale.toFixed(3) : 1,
   };
 };

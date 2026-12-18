@@ -34,8 +34,9 @@ export function driveStick(input, speed, { race = false, tune = false } = {}) {
   if (brake > 0 && speed > .5) return { drive: -Math.max(.3, brake), buttons: [] };
   if (brake > 0) return { drive: 0, buttons: tune ? [] : ['drift'] };
   if (race) return { drive: 0, buttons: input.boost ? ['shift'] : input.drift && tune ? ['drift'] : [] };
-  // The touch gas is a cruise control (16 m/s and less in a bend): a half push is a gentle start.
-  return { drive: throttle > .02 ? clamp(.25 + throttle, .3, 1) : 0, buttons: [] };
+  // The touch gas is a cruise control (16 m/s and less in a bend): a thumb pushes it up all the way, or half
+  // way for a creep.
+  return { drive: throttle > .02 ? (throttle < .15 ? .5 : 1) : 0, buttons: [] };
 }
 
 /** The thumb's travel in pixels from where it landed for a stick value (touch-driving.mjs thumbTravel, solved). */
@@ -51,14 +52,16 @@ export function stickPixels(value, size) {
  * held: the fingers down now ({ id: { x, y, at } }). Returns { id: { x, y } } for every finger that must be down.
  * A stick's finger lands at the stick's middle and stays down while it drives; its value moves it.
  */
-export function fingersFor(want, rects, { speed = 0, race = false, tune = false } = {}) {
+export function fingersFor(want, rects, { speed = 0, race = false, tune = false, starts = {} } = {}) {
   const out = {};
   if (!want) return out;
   const steer = steerStick(want.steer, speed), { drive, buttons } = driveStick(want, speed, { race, tune });
   const mid = (r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
-  if (rects.steer) { const m = mid(rects.steer); out.steer = { x: m.x + stickPixels(steer, rects.steer.width), y: m.y, land: m }; }
+  // (a finger already down moves from where the game saw it land, by the size the game took then)
+  const st = starts.steer, dr = starts.drive;
+  if (rects.steer) { const m = st ?? mid(rects.steer); out.steer = { x: m.x + stickPixels(steer, st?.size ?? rects.steer.width), y: m.y, land: mid(rects.steer), value: steer }; }
   // (on foot the drive stick still shows on some layouts: its thumb rests off it)
-  if (rects.drive && !want.foot) { const m = mid(rects.drive); out.drive = { x: m.x, y: m.y - stickPixels(drive, rects.drive.height), land: m }; }
+  if (rects.drive && !want.foot) { const m = dr ?? mid(rects.drive); out.drive = { x: m.x, y: m.y - stickPixels(drive, dr?.size ?? rects.drive.height), land: mid(rects.drive), value: drive }; }
   for (const key of buttons) if (rects.buttons?.[key]) out['key:' + key] = mid(rects.buttons[key]);
   return out;
 }

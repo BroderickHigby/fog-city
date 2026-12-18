@@ -8,12 +8,14 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 /**
  * input: the touch input this tick ({ steer, throttle, brake, ... }); ctx: { speed (m/s), heading
  * (the car's), road ({ heading, d (m right of the route), lane (m) } or null), thumb (the steering
- * target the finger holds, -1..1), pedals (true while a pedal button is held), racing }.
+ * target the finger holds, -1..1), pedals (true while a pedal button is held), held (false when no thumb is on
+ * the screen: no help gas then), racing }.
  */
-export function thumbHelp(input, { speed = 0, heading = 0, road = null, thumb = 0, pedals = false, racing = false } = {}) {
+export function thumbHelp(input, { speed = 0, heading = 0, road = null, thumb = 0, pedals = false, held = true, racing = false } = {}) {
   let { steer = 0, throttle = 0, brake = 0 } = input;
-  // gas: one thumb on the pad and no pedal, up to a city pace (a race already has its own gas)
-  if (!pedals && !racing && !brake && speed < HELP.cruise) throttle = Math.max(throttle, clamp((HELP.cruise - speed) * .2, 0, HELP.gas));
+  // gas: one thumb on the pad and no pedal, up to a city pace (a race already has its own gas). A negative
+  // throttle is the drive stick pulled down at a stop: reverse, which the help gas must not overrule.
+  if (held && !pedals && !racing && !brake && throttle >= 0 && speed < HELP.cruise) throttle = Math.max(throttle, clamp((HELP.cruise - speed) * .2, 0, HELP.gas));
   // steering: toward the street's line, fading out as the thumb turns
   if (road && speed > 2) {
     const err = Math.atan2(Math.sin(road.heading - heading), Math.cos(road.heading - heading));
