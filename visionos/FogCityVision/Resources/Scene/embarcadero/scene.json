@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "23da7447c7984ad4"
  },
- "sceneVersion": "36bd061435cd2176",
+ "sceneVersion": "d8050e176729aa0b",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -1433,6 +1433,63 @@
     "brick-colour": "781f6ae2e980ff182723995dc5f12ade9851ada7b0e750541a561042ab1ee99b",
     "brick-normal": "6810adf661d4ec46134d9e849194a856aa3d6ca1319c80e84ed98fb0feefefdb"
    }
+  }
+ },
+ "roadPatches": {
+  "source": "waterfront/city/asphalt-wear.mjs installAsphaltWear (with src/render/materials.ts GRAIN_PARS and patchGrainShader(0.10, 0.35, true))",
+  "file": "road-patches.fcm",
+  "chunkM": 100,
+  "drawM": 60,
+  "look": {
+   "texelM": 0.02,
+   "size": 16,
+   "ringM": 0.16,
+   "stepM": 0.3,
+   "liftM": 0.004,
+   "reachM": 30,
+   "darkLevels": 5,
+   "overM": 0.5,
+   "roughness": 0.86
+  },
+  "cells": 5016,
+  "patches": 3816,
+  "drawn": 2824,
+  "squares": 201,
+  "triangles": 811933,
+  "vertices": 619881,
+  "darkSteps": [
+   0.152,
+   0.196,
+   0.24,
+   0.284,
+   0.328
+  ],
+  "pictures": {
+   "road-patch-0-0": "73a577ac868e7837b7f937970e2d67e52974fa4e75394e215b530a4ef0f85836",
+   "road-patch-0-1": "ca2441877c9b7c5b01309af97554f9488c4268760e76be32ec2acb4ac4e43919",
+   "road-patch-0-2": "a3fa295becddc3b1478869270b1c3e494238f3a3f7ca2aacb3d96f896e7af91d",
+   "road-patch-0-3": "1f749e29713514b51d300264cc835fe928f556bc62b72a2b5673b6ee6ffa3b5f",
+   "road-patch-0-4": "a4d4c009619311d9b83904acfd62fe3b7f918c312522bbcc6ad51cdec4fd1edf",
+   "road-patch-1-0": "493cddf61492b043a055f5d7a6a562744ae85d06df922342f473139b00141792",
+   "road-patch-1-1": "fc280aae24c1873630ad1861d77bc8c0ea3985539fd936c95374339be867d6bc",
+   "road-patch-1-2": "506dc603b759cbccdf2467d7e4b234aca834460185a39ce8a2f011a33e424eb4",
+   "road-patch-1-3": "1f749e29713514b51d300264cc835fe928f556bc62b72a2b5673b6ee6ffa3b5f",
+   "road-patch-1-4": "a4d4c009619311d9b83904acfd62fe3b7f918c312522bbcc6ad51cdec4fd1edf",
+   "road-patch-2-0": "f7485812590fabb4aa9522fb4e9fcf050a24fbae63fd4c21ec85e83de893cbdc",
+   "road-patch-2-1": "a0c35335e045cc26895f4d97eb76127ca4a057a4580ab8b09fb0cdd20f123421",
+   "road-patch-2-2": "5e1eaeb0191d8b0518beff883cd02e8d27d920a9c4deacaa3ce853a011d11e5a",
+   "road-patch-2-3": "1f749e29713514b51d300264cc835fe928f556bc62b72a2b5673b6ee6ffa3b5f",
+   "road-patch-2-4": "a4d4c009619311d9b83904acfd62fe3b7f918c312522bbcc6ad51cdec4fd1edf",
+   "road-patch-3-0": "8242d801737ce974a341f81e723c0be27bb1aafaa1080e7b566ae01587a57bad",
+   "road-patch-3-1": "2f55401c277024bce33d19a0f7ee2ae4c24298a4c41f017ba41b00550427615d",
+   "road-patch-3-2": "0730cbe6bd4c6ce7c822d1f2b5e708b9a3ec49820df0299921b588ab84c0ebfd",
+   "road-patch-3-3": "1f749e29713514b51d300264cc835fe928f556bc62b72a2b5673b6ee6ffa3b5f",
+   "road-patch-3-4": "a4d4c009619311d9b83904acfd62fe3b7f918c312522bbcc6ad51cdec4fd1edf",
+   "road-patch-4-0": "ce364951cd4175aa436d60585bd084dea3cbeea6eb9e79cce130c79b336969c6",
+   "road-patch-4-1": "ba03591862efc8afdad4b5ec39e154e2c7acbcfa2bec3463259e1d8aa5a2b895",
+   "road-patch-4-2": "82161669f1d7eb32b3699ae41ea01e802bc77d17ab609df6f783c162ef4e6530",
+   "road-patch-4-3": "1f749e29713514b51d300264cc835fe928f556bc62b72a2b5673b6ee6ffa3b5f",
+   "road-patch-4-4": "a4d4c009619311d9b83904acfd62fe3b7f918c312522bbcc6ad51cdec4fd1edf"
   }
  },
  "farLand": {
@@ -54451,6 +54508,7 @@
  },
  "files": {
   "city.fcm": "da82cd3c0bbd117d5eb4bfa2bfd8cb2606e9138347da0d9a70bbc8f86e3d0997",
+  "road-patches.fcm": "91297a49013dad4e0ed5a44508037f6581fc0a82a7b3481b95be830c2581ce9e",
   "side-curbs.fcm": "e6cd2d348bd23a7b05b0915149251a993de17801dc3126a151ec2b5338b8f971",
   "far-city.fcm": "eed3bc3f62f954b6c9aa9ca37883fbc1b88ac756a8824f03a5304e6141de79c5",
   "far-land.fcm": "3b0442944677b704742091a9efc72471a14e6b384063a765cd6069b81ef15066",

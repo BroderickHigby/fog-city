@@ -3900,6 +3900,58 @@ test("the road wear is still wear.mjs decalMaterial's shader over index.js decal
   assert.ok(capture.includes("&& m.name !== 'fc:road-wear';"), 'the scenery capture leaves the game\'s wear mesh out');
 });
 
+test("the asphalt's saw-cut patches are still asphalt-wear.mjs's on the road materials, with road-patches.mjs's numbers", async () => {
+  const { PATCH: P } = await import('../tools/road-patches.mjs');
+  const wear = read('waterfront/city/asphalt-wear.mjs'), surface = read('waterfront/city/surface.js');
+  const materials = read('src/render/materials.ts'), detail = read('src/render/street-detail.ts'), exporter = read('visionos/tools/export-scene.mjs');
+  const g = (v) => (Number.isInteger(v) ? v.toFixed(1) : String(v));
+  // (road-patches.mjs patchOf, edgeAt, darkening and wearsColour run these lines)
+  for (const line of [
+    `float fcWear = 1.0 - smoothstep( ${g(P.wear[0])}, ${g(P.wear[1])}, fcPixelM );`,
+    `if ( fcWear > 0.0 && top < ${g(P.asphalt.top)} && range < ${g(P.asphalt.range)} && face.y * face.y > ${g(P.asphalt.flat)} * dot( face, face ) ) {`,
+    'float top = max( vColor.r, max( vColor.g, vColor.b ) );',
+    'float range = top - min( vColor.r, min( vColor.g, vColor.b ) );',
+    'vec3 face = cross( dFdx( vFcWorld ), dFdy( vFcWorld ) );',
+    `vec2 cell = floor( fcP / ${g(P.cellM)} );`,
+    'float seed = fcRand( cell + 17.0 );',
+    `if ( seed > ${g(P.seedFrom)} ) {`,
+    `vec2 halfSize = vec2( ${g(P.halfBase[0])}, ${g(P.halfBase[1])} ) + vec2( ${g(P.halfSpread[0])}, ${g(P.halfSpread[1])} ) * fract( seed * vec2( ${g(P.halfMul[0])}, ${g(P.halfMul[1])} ) );`,
+    'vec2 offset = vec2( fcRand( cell ), fcRand( cell - 8.0 ) ) * 2.0 - 1.0;',
+    `vec2 p = fcP - ( cell * ${g(P.cellM)} + ${g(P.cellM / 2)} ) - offset * ( ${g(P.inset)} - length( halfSize ) );`,
+    `vec2 axis = seed > ${g(P.skewFrom)} ? vec2( ${g(P.axes.skew[0])}, ${g(P.axes.skew[1])} ) : vec2( ${g(P.axes.grid[0])}, ${g(P.axes.grid[1])} );`,
+    'vec2 q = abs( vec2( dot( p, axis ), dot( p, vec2( -axis.y, axis.x ) ) ) );',
+    `if ( offset.x < ${g(P.swapBelow)} ) q = q.yx;`,
+    'q -= halfSize;',
+    `float edge = max( max( q.x, q.y ), ( q.x + q.y ) * ${g(P.corner[0])} + ${g(P.corner[1])} );`,
+    `edge += ( fcG - 0.5 ) * ${g(P.wobble)} + fcFine * fcFineVisible * 0.048;`,
+    `float aa = ${g(P.aa[0])} + ${g(P.aa[1])} * fcPixelM;`,
+    'float fill = 1.0 - smoothstep( -aa, aa, edge );',
+    `float seal = 1.0 - smoothstep( ${g(P.seal.line[0])}, ${g(P.seal.line[1])} + aa, abs( edge ) );`,
+    `seal *= 1.0 - smoothstep( ${g(P.seal.near[0])}, ${g(P.seal.near[1])}, fcPixelM );`,
+    `tone *= ( 1.0 - fill * ( ${g(P.dark[0])} + offset.y * ${g(P.dark[1])} ) ) * ( 1.0 - seal * ( ${g(P.seal.dark[0])} + ${g(P.seal.dark[1])} * fcG ) );`,
+    'diffuseColor.rgb *= mix( vec3( 1.0 ), tone, fcWear );',
+  ]) assert.ok(wear.includes(line), `asphalt-wear.mjs: ${line}`);
+  // (on the tile roads, the uv roads and the freeways, and the junction boxes are drawn in the road material)
+  assert.ok(surface.includes('for (const road of [shared.road, shared.roadUv, shared.freewayUv]) {\n    installAsphaltWear(road);'), 'surface.js installs it on the three road materials');
+  assert.ok(detail.includes('const patch = new THREE.Mesh(geometryFromMeshData(m.patch), this.opts.materials.road);'), 'junction boxes in the road material');
+  assert.equal((exporter.match(/patchSurfaces\.push\(/g) ?? []).length, 2, 'the exporter cuts the patches from the tile roads and the junction boxes');
+  // (GRAIN_PARS: the hash, the noise, the footprint and the road's grain, as fcRand, fcN, fcG run them)
+  for (const line of [
+    'p = fract( p * vec2( 123.34, 456.21 ) );',
+    'p += dot( p, p + 45.32 );',
+    'return fract( p.x * p.y );',
+    'vec2 u = f * f * ( 3.0 - 2.0 * f );',
+    'return mix( mix( fcRand( i ), fcRand( i + vec2( 1.0, 0.0 ) ), u.x ),',
+    '            mix( fcRand( i + vec2( 0.0, 1.0 ) ), fcRand( i + 1.0 ), u.x ), u.y );',
+    'float fcPixelM = max( length( dFdx( fcP ) ), length( dFdy( fcP ) ) );',
+    `float fcG = fcN( fcP * \${scale.toFixed(3)} ) * ${g(P.grainMix[0])} + fcN( fcP * \${(scale * 7.3).toFixed(3)} ) * ${g(P.grainMix[1])};`,
+    'const road = roadMaterial("fc:road", patchGrainShader(0.10, 0.35, true));',
+    'const grain = patchGrainShader(0.10, 0.35, true);',
+  ]) assert.ok(materials.includes(line), `materials.ts: ${line}`);
+  assert.equal(P.grain[0].toFixed(3), (0.35).toFixed(3));
+  assert.equal(P.grain[1].toFixed(3), (0.35 * 7.3).toFixed(3));
+});
+
 test("the road paint is still worn by road-paint.js's film as markings.js and city.js wear it, as capture-road-paint.mjs and the exporter carry it", async () => {
   const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
   const paint = read('waterfront/city-surfaces/road-paint.js'), markings = read('waterfront/markings.js'), city = read('waterfront/city.js');

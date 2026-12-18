@@ -184,6 +184,9 @@ final class DriveSession {
     /// its own distance and made as the cab comes near.
     private var cityStream: ChunkStream?
     private var roadStream: ChunkStream?
+    /// The asphalt's saw-cut patches (Scene road-patches.fcm), by square, made and drawn near the cab only.
+    private var patchStream: ChunkStream?
+    private var streams: [ChunkStream?] { [sceneryStream, cityStream, roadStream, patchStream] }
     private var cityChunks: [Entity] { cityStream?.chunks ?? [] }
     /// The scenery's nodes made without some props' triangles (knocked out of them): made whole again on a new drive.
     private var madeWithout: Set<Int> = []
@@ -258,6 +261,20 @@ final class DriveSession {
                     sideCurbs = kerbs
                 } catch {
                     say("no side-street kerbs: \(error)")
+                }
+            }
+            // The asphalt's saw-cut patches the game's road shader darkens in near the eye (optional: a
+            // scene exported before them has none); their squares made as the cab comes near them
+            if model.roadPatches, let entry = manifest.roadPatches {
+                do {
+                    let file = try FCMeshFile(contentsOf: dir.appendingPathComponent(entry.file))
+                    let (entity, parts) = try builder.entity(for: file, name: "road patches", deferring: Self.underChunk(file) { entry.chunkCentre($0) != nil })
+                    parts.onBuild = { [weak self] made in self?.lightOne(made) }
+                    world.addChild(entity)
+                    let squares = entity.children.compactMap { e in entry.chunkCentre(e.name).map { (e, $0) } }
+                    patchStream = ChunkStream(chunks: squares.map(\.0), culling: SceneryCulling(centres: squares.map(\.1), chunkM: entry.chunkM, radius: entry.drawM), parts: parts)
+                } catch {
+                    say("no road patches: \(error)")
                 }
             }
             await Task.yield()
@@ -1160,7 +1177,7 @@ final class DriveSession {
             cullClock = 0
             let x = out.frame[.x], z = out.frame[.z]
             if streamsPrimed {
-                for stream in [sceneryStream, cityStream, roadStream] { stream?.update(x: x, z: z) }
+                for stream in streams { stream?.update(x: x, z: z) }
             } else {
                 primeStreams(x: x, z: z)
             }
@@ -1168,7 +1185,7 @@ final class DriveSession {
         }
         // (the models the streams have lined up, the nearest first, a frame's share at a time)
         var budget = Self.streamBudget
-        for stream in [sceneryStream, cityStream, roadStream] where budget > 0 {
+        for stream in streams where budget > 0 {
             if let stream { budget -= stream.build(triangles: budget) }
         }
         animateFalls(dt: dt)
@@ -1522,9 +1539,9 @@ final class DriveSession {
     /// Every stream's chunks shown and made round (x, z) at once (a drive's start).
     private func primeStreams(x: Double, z: Double) {
         let started = Date()
-        for stream in [sceneryStream, cityStream, roadStream] { stream?.buildAll(x: x, z: z) }
+        for stream in streams { stream?.buildAll(x: x, z: z) }
         streamsPrimed = true
-        let made = [sceneryStream, cityStream, roadStream].compactMap { $0?.made }
+        let made = streams.compactMap { $0?.made }
         say("made the scenery and the city round the cab: \(made.reduce(0) { $0 + $1.nodes }) models, \(made.reduce(0) { $0 + $1.triangles }) triangles in \(String(format: "%.2f", Date().timeIntervalSince(started))) s")
     }
 

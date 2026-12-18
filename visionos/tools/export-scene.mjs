@@ -55,6 +55,7 @@ import { bakeRoadWear, ROAD_WEAR_SOURCE, WEAR_LIFT, WEAR_LOOK, WEAR_SHAPES, WEAR
 import { addStreetRepairs } from '../../waterfront/street-repairs/index.js';
 import { yellowPictures, yellowStrip, AIR_YELLOW, YELLOW_TEX, YELLOW_LIFT, ROAD_AIR_SOURCE, AIR_DARK, ROAD_ANISOTROPY, darkPictures, asphaltShare, readPNG } from './road-air.mjs';
 import { bakeGreenLane, GREEN_LANE_SOURCE, GREEN_LOOK, GREEN_MESH, GREEN_MATERIAL, REPAIR_LINES, REPAIR_PAINT } from './green-lane.mjs';
+import { roadPatchPack } from './road-patches.mjs';
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Matrix4, MeshPhysicalMaterial, PlaneGeometry, Texture } from 'three';
 import { drapePavement } from '../../src/render/pavement-drape.ts';
 import { dropWaterTriangles } from '../../src/render/tile-streamer.ts';
@@ -1068,6 +1069,8 @@ async function exportCity(slice) {
     return matIndex.get(id);
   }
   const base = (c) => [round(c[0], 5), round(c[1], 5), round(c[2], 5), 1];
+  // (the road as drawn, the tiles' and the junction boxes': where the asphalt's saw-cut patches are cut)
+  const patchSurfaces = [];
   // The game's grass and scrub on the ground (city/ground-cover.js), over the paving as much as the
   // game's cover is: capture-ground-cover.mjs's pictures of its own ground material, in ground-cover.mjs's places.
   const coverPlan = await coverLayout(slice);
@@ -1251,6 +1254,8 @@ async function exportCity(slice) {
     for (const name of ['roads', 'freeways']) {
       const m = t[name]; if (!m) continue;
       m.nrm = smoothNormals(m.pos, m.indices);
+      // (the surface the asphalt's saw-cut patches are cut from: road-patches.mjs, its linear vertex colours as the shader reads them)
+      patchSurfaces.push({ pos: m.pos, nrm: m.nrm, indices: m.indices, colour: (v) => [m.col[v * 4], m.col[v * 4 + 1], m.col[v * 4 + 2]] });
       // (a tile's road ribbons with kerb-to-kerb uvs are the game's `roadUv`, which its city-air shader
       // darkens far off: road-air.mjs; the freeways' and roads' without uvs keep their colour)
       const air = name === 'roads' && Boolean(m.ribbons || m.uv), byMat = new Map();
@@ -1356,6 +1361,8 @@ async function exportCity(slice) {
       (byMat.get(mat) ?? byMat.set(mat, []).get(mat)).push(f);
     }
     for (const [mat, tris] of byMat) parts.set(mat, gather(patch, tris, { uv: (v) => [patch.pos[v * 3] / asphaltM, -patch.pos[v * 3 + 2] / asphaltM] }));
+    // (the junction boxes are drawn in the game's road material too, which cuts its patches over them)
+    patchSurfaces.push({ pos: patch.pos, nrm: patch.nrm, indices: patch.indices, colour: (v) => [0, 1, 2].map((k) => marks.patch.colors[v * stride + k] / 255) });
     const paint = asMesh(marks.paint);
     if (paint.indices.length) {
       const pc = marks.paint.colors, ps = pc.length / (marks.paint.positions.length / 3), n = pc.length / ps;
@@ -1498,6 +1505,10 @@ async function exportCity(slice) {
     }
     nodes.push(...byChunk('wear', list));
   }
+  // The asphalt's saw-cut repair patches, which the game's road shader darkens in near the eye
+  // (waterfront/city/asphalt-wear.mjs; road-patches.mjs): their own file, by 100 m squares, made and
+  // drawn only near the cab, along the course and the park ride.
+  const patches = roadPatchPack(patchSurfaces, alongWays(core.ways, 5).map((p) => [p.x, p.z]), { writeFCMesh, encodePNG, sha256 });
   // The street repairs' green bike lanes along the Embarcadero (wear.mjs greenLaneMaterial: paler
   // wheel lines with the asphalt through in spots, a darker kerb side, chipped edges): the game's own
   // mesh, its shader baked per stripe into one atlas of colour and opacity (green-lane.mjs). And their
@@ -1544,6 +1555,7 @@ async function exportCity(slice) {
   const paved = Object.fromEntries(materials.filter((m) => m.scan === 'concrete').map((m) => [m.name, m.paving]));
   return {
     file: writeFCMesh({ materials, images, nodes, meta: { kind: 'city', slice: slice.sliceId, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M } }), materials: materials.length, chunks: nodes.length, conformed,
+    patches,
     // (the tiles' ground on the water plane, dropped as the game drops it)
     seaGround: { source: 'src/render/tile-streamer.ts dropWaterTriangles', ...water },
     asphalt: { source: SURFACE_SOURCE, sizeM: asphaltM, colourScale: asphalt.colourScale, pictures: Object.fromEntries(Object.entries(asphalt.files).map(([ch, f]) => [ch, f.sha256])), roads: scanned },
@@ -2926,6 +2938,7 @@ export async function exportScene(id = 'embarcadero') {
   const files = new Map();
   const city = await exportCity(slice);
   files.set('city.fcm', city.file);
+  files.set(city.patches.view.file, city.patches.bytes);
   const sideCurbs = await exportSideCurbs(slice);
   files.set(sideCurbs.view.file, sideCurbs.file);
   // The land round the bay (far-land.mjs), drawn past the city as the game draws it
@@ -3362,6 +3375,7 @@ export async function exportScene(id = 'embarcadero') {
     exporter: 'visionos/tools/export-scene.mjs',
     city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, seaGround: city.seaGround, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks, roadWear: city.roadWear, bikeLane: city.bikeLane, groundCover: city.groundCover, coastalGround: city.coastalGround, parkGround: city.parkGround, roadPaint: city.roadPaint, roadAir: city.roadAir, facades: city.facades, gameModels: city.gameModels },
     sideCurbs: sideCurbs.view,
+    roadPatches: city.patches.view,
     ...(farLand ? { farLand: farLand.view } : {}),
     ...(farCity ? { farCity: farCity.view } : {}),
     landmarks,

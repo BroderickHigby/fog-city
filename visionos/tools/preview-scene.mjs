@@ -86,16 +86,17 @@ async function loadFCM(name) {
     const bmp = await createImageBitmap(new Blob([new Uint8Array(buf, body + im.offset, im.length)], { type: im.mime }), { imageOrientation: 'flipY' });
     const t = new T.Texture(bmp); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; t.needsUpdate = true; return t;
   }));
-  const tex = (i, srgb, nearest) => {
+  const tex = (i, srgb, nearest, clamp) => {
     if (i == null) return null;
     const t = textures[i].clone(); t.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace;
+    if (clamp) t.wrapS = t.wrapT = T.ClampToEdgeWrapping;
     if (nearest) { t.magFilter = t.minFilter = T.NearestFilter; t.generateMipmaps = false; t.anisotropy = 1; }
     t.needsUpdate = true; return t;
   };
   // (an opacity picture with mip levels of its own, the worn paint's far fade: those levels as three's
   // mipmaps, read by the larger of a pixel's two spans as the app reads them)
   const alphaTex = (m) => {
-    const t = tex(m.opacityTex, false);
+    const t = tex(m.opacityTex, false, false, m.wrap === 'clamp');
     if (!t || !m.opacityMips?.length || ${args.includes('--no-far-fade')}) return t;
     t.mipmaps = [textures[m.opacityTex].image, ...m.opacityMips.map((i) => textures[i].image)];
     t.generateMipmaps = false; t.minFilter = T.LinearMipmapLinearFilter; t.anisotropy = 1; t.needsUpdate = true;
@@ -104,7 +105,7 @@ async function loadFCM(name) {
   // (a colour picture with mip levels of its own, the far asphalt's darkening: those levels as three's
   // mipmaps, read with the road's anisotropy as the app reads them)
   const colourTex = (m) => {
-    const t = tex(m.baseTex, true, m.filter === 'nearest');
+    const t = tex(m.baseTex, true, m.filter === 'nearest', m.wrap === 'clamp');
     if (!t || !m.baseMips?.length || ${args.includes('--no-road-air')}) return t;
     t.mipmaps = [textures[m.baseTex].image, ...m.baseMips.map((i) => textures[i].image)];
     t.generateMipmaps = false; t.minFilter = T.LinearMipmapLinearFilter; t.anisotropy = 8; t.needsUpdate = true;
@@ -150,6 +151,8 @@ async function loadFCM(name) {
 await loadFCM(scene.city.file);
 // (the side streets' kerbs, every chunk the stream can put up)
 if (scene.sideCurbs && (await fetch(dir + scene.sideCurbs.file, { method: 'HEAD' })).ok) await loadFCM(scene.sideCurbs.file);
+// (the asphalt's saw-cut patches along the course and the park ride, every square of them)
+if (scene.roadPatches && (await fetch(dir + scene.roadPatches.file, { method: 'HEAD' })).ok) await loadFCM(scene.roadPatches.file);
 const sceneryDir = '/visionos/FogCityVision/Resources/Scenery/embarcadero/';
 if ((await fetch(sceneryDir + 'scenery.json')).ok) await loadFCM('../../Scenery/embarcadero/scenery.fcm');
 const landmarkGroups = {};

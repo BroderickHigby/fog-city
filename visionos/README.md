@@ -1921,6 +1921,16 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     them. The drift guard pins `ROAD_AIR`'s numbers to `AIR_YELLOW`'s and `AIR_DARK`'s, its install
     on the uv roads, the waterfront cutting the shader's own paint, the exporter carrying the uvs
     through the drape and laying `road-N-air` on them, and the Swift anisotropy and sampler lines.
+  - the road's saw-cut patches (`road-patches.spec-node.mjs`, 9 tests): the hash and noise in
+    32-bit floats; a patch in about three cells of four, inside its own cell; the ring's picture
+    reads the shader's darkening across the edge, the fill's inside end, each mip level at its own
+    footprint, nothing from level 3; on a flat road the cut covers the patch's area, faces up, lies
+    4 mm over the road, in its step of darkness; an overlap is cut once, on the top road (a bridge
+    over a road keeps both), warm or steep road is not worn; in the scene's file every triangle lies
+    in its square, no square holds 40k triangles, the five materials see-through black with the
+    pictures scene.json records. The drift guard pins the shader's lines (built from the tool's
+    numbers), surface.js installing it on the three road materials, the junction patches' material,
+    the grain's lines and the exporter's two calls.
   - the game's own models on their sites (`facades.spec-node.mjs`, and `scenery.spec-node.mjs`):
     the scenery record names the buildings the game hid (Hillstone's among them); the city leaves
     out those within the capture's reach (no wall or roof inside Hillstone's site) and the pack
@@ -3175,6 +3185,14 @@ The cloud cannot measure or judge these:
     face of a leaf card shades darker than the other (half the park's cards are wound against
     their own normals: that matters only if RealityKit lights a card's back face with its normal
     turned over).
+55. **The road's saw-cut patches** (`road-patch-0` to `-4`, within 60 m of the cab): say whether
+    the darker rectangles on the asphalt just ahead read as the Mac's (the same places, cut corners,
+    a darker seal line round the edge), whether they fade out a few metres ahead as on the Mac or
+    stay to the horizon or vanish too soon (the fade is the picture's own mip levels at the
+    headset's pixel size; with `-paintFarFade NO` RealityKit makes the levels and they stay dark
+    out to 60 m), whether their edges shimmer or flicker against the road as the cab
+    moves (they lie 4 mm over it), whether a 100 m square of them pops in, and what they cost the
+    frame (`-roadPatches NO` to compare).
 
 ## Street scenery from the running game
 
@@ -3644,6 +3662,31 @@ and the roads without uvs keep the plain picture, as in the game. Swift makes th
 those levels as one `LowLevelTexture` (`FCMeshBuilder.mippedColour`, 16 bits a channel holding
 linear light, so no sRGB picture and no half floats, which the Intel Macs' Metal lacks); with
 `-paintFarFade NO` the road takes the plain picture with mips the GPU makes. No extra geometry.
+
+Close to the eye the road shows its saw-cut repairs as the game's do. The game's road shader
+(`waterfront/city/asphalt-wear.mjs` `installAsphaltWear`, on the tile roads, the junctions' patches
+and the freeways) lays a patch in most 10 m squares of the world (`fcRand(cell + 17) > .24`): a
+rectangle 0.7 to 7 m long with cut corners, turned along the waterfront or the city grid, its edge
+wobbling with the road's grain noise, filled 13 to 35 % darker and sealed round its edge by a darker
+line, all of it gone once a pixel spans more than 16 cm of road (`1 - smoothstep(.055, .16, px)`),
+and only on flat asphalt (the vertex colour's brightest channel under .08, its channels within .015
+of each other). `tools/road-patches.mjs` works out every patch along the course and the park ride
+from the shader's own numbers and hash (its noise in 32-bit floats, as the GPU's: on Chromium's
+software GPU, running the shader's own lines, all 16,384 cells' seeds came out the same bit for
+bit and the patches' numbers within 5e-8) and cuts each from the road's own triangles, on the top
+one where two roads overlap, 4 mm above it: a fan from the middle and a ring 32 cm wide round the
+edge whose picture is the shader's darkening across the edge, 2 cm a texel, each mip level the
+shader at that level's footprint, so the patches fade out at the headset's pixel size as the game's
+at the screen's (an opacity picture with its own levels, read by the larger of a pixel's spans, as
+the shader's px). The fill's darkness is held at five steps (15 to 33 %), a material each, black
+and see-through. 2,824 patches lie on road the shader wears (812k triangles), in their own file
+(`road-patches.fcm`, 30 MB) in 100 m squares the app draws within 60 m of the cab (about 16 to 36k
+triangles at once); `-roadPatches NO` leaves them out (with `-paintFarFade NO` RealityKit averages
+their levels itself and they no longer fade). Desk previews at ride metres 7,700 and 8,300
+beside the game's own pictures showed the same patches in the same places, the same corners and
+seal line, the lane dashes over them. Not carried: the edge's fine grain (48 a metre), the seal's
+strength along the edge (its mean here), the age tone (a drift of the asphalt's colour every
+ten-odd metres), the wheel polish along the lanes, and the road's own grain and hairline cracks.
 
 The buildings wear the game's own facades. The web game draws every wall with its shared building
 material (`src/render/materials.ts`, made by `waterfront/city/surface.js` `createCityMaterials`),

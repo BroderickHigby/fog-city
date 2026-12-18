@@ -915,6 +915,29 @@ public struct SceneManifest: Decodable {
     }
     /// Nil in a scene exported before the side streets' kerbs.
     public var sideCurbs: SideCurbs?
+    /// The asphalt's saw-cut repair patches, which the game's road shader darkens in near the eye
+    /// (waterfront/city/asphalt-wear.mjs; export-scene.mjs road-patches.mjs): see-through black over
+    /// the road, cut from its own triangles along the course and the park ride, fading out with the
+    /// pixel's footprint by their pictures' own mip levels. One node a square of `chunkM` metres
+    /// ("patches:<i>_<j>"), drawn while it is within `drawM` of the cab (the shader shows them only a
+    /// few metres off).
+    public struct RoadPatches: Decodable {
+        public var file: String
+        public var source: String
+        public var chunkM: Double
+        public var drawM: Double
+        public var patches: Int
+        public var triangles: Int
+        /// The middle of the square a node of the file stands for (x, z, game metres), or nil.
+        public func chunkCentre(_ name: String) -> SIMD2<Double>? {
+            guard name.hasPrefix("patches:") else { return nil }
+            let ij = name.dropFirst("patches:".count).split(separator: "_").compactMap { Int($0) }
+            guard ij.count == 2 else { return nil }
+            return SIMD2((Double(ij[0]) + 0.5) * chunkM, (Double(ij[1]) + 0.5) * chunkM)
+        }
+    }
+    /// Nil in a scene exported before the patches.
+    public var roadPatches: RoadPatches?
     /// The land round the bay (export-scene.mjs far-land.mjs): the web game's landform masses
     /// (waterfront/art/landforms.js buildLandGeometry), a node of `file` each, in true metres, wearing
     /// pictures of the game's own land material drawn for each eye of `stations` along the course

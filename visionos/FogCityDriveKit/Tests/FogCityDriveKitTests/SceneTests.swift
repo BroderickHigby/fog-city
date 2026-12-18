@@ -362,6 +362,44 @@ final class SceneTests: XCTestCase {
                         "road-paint", "road-wear-drain", "road-wear-manhole", "road-wear-plain"])
     }
 
+    /// The asphalt's saw-cut patches (export-scene.mjs, road-patches.mjs): their own file, a node a
+    /// 100 m square named for the stream, five steps of the fill's darkening, each black and see-through
+    /// by its ring picture with its own mip levels (the shader's fade with the pixel's footprint), clamped
+    /// (the fill reads the picture's inside end).
+    func testTheRoadPatchesAreSquaresOfSeeThroughBlackWithTheirOwnLevels() throws {
+        let scene = try manifest()
+        let entry = try XCTUnwrap(scene.roadPatches, "the scene has no road patches: run node visionos/tools/export-scene.mjs")
+        XCTAssertEqual(entry.chunkM, 100)
+        XCTAssertGreaterThanOrEqual(entry.drawM, 40, "the shader shows a patch up to a few tens of metres off")
+        XCTAssertEqual(entry.chunkCentre("patches:-76_26") ?? .zero, SIMD2<Double>(-7550, 2650))
+        XCTAssertNil(entry.chunkCentre("scenery:-76_26"))
+        XCTAssertNil(entry.chunkCentre("patches:-76"))
+        let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(entry.file))
+        XCTAssertEqual(file.header.materials.map(\.name), (0..<5).map { "road-patch-\($0)" })
+        for m in file.header.materials {
+            XCTAssertEqual(m.alpha, "blend")
+            XCTAssertEqual(m.wrap, "clamp")
+            XCTAssertEqual(m.base, [0, 0, 0, 1])
+            XCTAssertNotNil(m.opacityTex)
+            XCTAssertEqual(m.opacityMips?.count, 4, "16 by 16 down to 1 by 1")
+        }
+        var triangles = 0
+        for node in file.header.nodes {
+            let centre = try XCTUnwrap(entry.chunkCentre(node.name), node.name)
+            XCTAssertEqual(node.parent, -1)
+            for part in node.parts {
+                triangles += part.indexCount / 3
+                // (a triangle is the square's by its middle: a patch's fan reaches a few metres past it)
+                XCTAssertLessThan(Double(part.min[0]), centre.x + entry.chunkM / 2)
+                XCTAssertGreaterThan(Double(part.max[0]), centre.x - entry.chunkM / 2)
+                XCTAssertGreaterThan(Double(part.min[0]), centre.x - entry.chunkM / 2 - 5)
+                XCTAssertLessThan(Double(part.max[2]), centre.y + entry.chunkM / 2 + 5)
+            }
+        }
+        XCTAssertEqual(triangles, entry.triangles)
+        XCTAssertGreaterThan(entry.patches, 1000)
+    }
+
     /// Golden Gate Park's ground along the park ride (capture-park-ground.mjs, export-scene.mjs parkPart):
     /// each of the game's six patches in its own material, its atlas (a JPEG) cut out by its outline (a
     /// grey picture) at the game's alpha test, 0.18, and lit as the game lights it (roughness 1).

@@ -177,6 +177,9 @@ final class AppModel {
     /// `farTreeChunks`); -farTrees NO leaves the chunks that hold only those out, to weigh them
     /// against the headset's frame time.
     let farTrees = UserDefaults.standard.object(forKey: "farTrees") == nil || UserDefaults.standard.bool(forKey: "farTrees")
+    /// The asphalt's saw-cut patches near the cab, as the game's road shader darkens them in (scene.json
+    /// `roadPatches`); -roadPatches NO leaves them out, to compare the road without them.
+    let roadPatches = UserDefaults.standard.object(forKey: "roadPatches") == nil || UserDefaults.standard.bool(forKey: "roadPatches")
     /// A controller pulses on a knock, a kerb strike or a hard landing as the game's does
     /// (waterfront/gamepad-feedback.mjs); -rumble NO keeps it still.
     let rumble = UserDefaults.standard.object(forKey: "rumble") == nil || UserDefaults.standard.bool(forKey: "rumble")
