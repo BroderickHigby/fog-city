@@ -58,16 +58,16 @@ The game's `alert()`, `confirm()` and `prompt()` show as iOS alerts with **OK** 
 
 ### App Store screenshots
 
-[store-shots.sh](store-shots.sh) builds the bundled app for a named simulator and starts it with `--store-shots`: the five scenes of the Mac app ([StoreShots.swift](../macos/Sources/StoreShots.swift)), in landscape, at the simulator's own resolution. App Store Connect needs the iPhone with Dynamic Island (large and medium displays) and the 13-inch iPad. Run the script once for each:
+[store-shots.sh](store-shots.sh) builds the bundled app for a named simulator and starts it with `--store-shots`: the five scenes of the Mac app ([StoreShots.swift](../macos/Sources/StoreShots.swift)), in landscape on iPhone and in portrait on iPad, at the simulator's own resolution. App Store Connect needs the iPhone with Dynamic Island (large and medium displays) and the 13-inch iPad. Run the script once for each:
 
 ```sh
 FOG_CITY_SITE_DIR="$game_site" ios/store-shots.sh "$shots/iphone-large" 'iPhone 17 Pro Max'       # 2868 x 1320
 FOG_CITY_SITE_DIR="$game_site" ios/store-shots.sh "$shots/iphone-medium" 'iPhone 17 Pro'          # 2622 x 1206
-FOG_CITY_SITE_DIR="$game_site" ios/store-shots.sh "$shots/ipad" 'iPad Pro 13-inch (M5)'           # 2752 x 2064
+FOG_CITY_SITE_DIR="$game_site" ios/store-shots.sh "$shots/ipad" 'iPad Pro 13-inch (M5)'           # 2064 x 2752 (portrait)
 FOG_CITY_SITE_DIR="$game_site" ios/store-shots.sh "$shots/race" 'iPhone 17 Pro' race              # one scene
 ```
 
-The app saves each picture from WebKit. The script also keeps the simulator's own screenshot of each moment in `simulator/` (in the display's portrait orientation), in case a WebKit picture lacks the 3D view. It checks each picture against the landscape sizes App Store Connect accepts. In a Debug build on APFS the copy of the game inside the app is a clone, so it takes no extra disk space.
+The app saves each picture from WebKit. The script also keeps the simulator's own screenshot of each moment in `simulator/` (in the display's portrait orientation), in case a WebKit picture lacks the 3D view. It checks each picture against the sizes App Store Connect accepts. The iPad pictures are portrait: the iPad simulator runs apps in windows, and iPadOS refuses the app's turn to landscape there. App Store Connect accepts portrait iPad screenshots. In a Debug build on APFS the copy of the game inside the app is a clone, so it takes no extra disk space.
 
 ## Fog City Marina: the native slice
 
