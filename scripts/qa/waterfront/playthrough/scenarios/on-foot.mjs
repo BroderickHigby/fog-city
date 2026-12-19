@@ -67,8 +67,13 @@ async function walk(s, what, points, { run = false, within = 1.5, sim = 300, sta
 /** The sidewalk beside the cab's street: points `from`..`to` m along the route, on the walker's side. */
 async function sidewalk(s, from, to, step = 10) {
   return s.eval(([from, to, step]) => {
+    // (routeAt(s) is the pose in the taxi's lane, not the street's middle, and the points are measured from it on
+    // purpose: the 2.2 m was set from the lane. Measured from the middle (routeAt(s, 0)) the points are one lane
+    // nearer the street, and in local runs the walker then stuck in foot-walk-back (2 m short of the taxi on the
+    // way back) and in foot-fare-aboard seed 2 (3 m into the walk); from the lane both pass. 2026-12-19, CodeRabbit
+    // on PR 249)
     const w = window.__waterfront, i = w.info(), s0 = i.routeMetres, p = i.onFoot ?? i.car, here = w.routeAt(s0);
-    // (the walker's side of the street's middle: + is right of the route's way)
+    // (the walker's side of the taxi's lane: + is right of the route's way)
     const side = Math.sign((p.x - here.x) * Math.cos(here.heading) + (p.z - here.z) * Math.sin(here.heading)) || 1;
     const out = [];
     for (let d = from; from <= to ? d <= to : d >= to; d += from <= to ? step : -step) {

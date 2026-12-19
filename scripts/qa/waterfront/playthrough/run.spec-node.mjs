@@ -114,6 +114,11 @@ test('a merge counts a run of a plan that did not come back, and a machine with 
     assert.match(report.failures.find((f) => f.scenario === 'fares-marina').errors[0].text, /^Machine 1 of 3 stopped before this run ended/);
     assert.match(report.failures.find((f) => f.scenario === 'machines').errors[0].text, /^Machine 2 of 3 sent no plan and no runs/);
     assert.match(readFileSync(path.join(out, 'REPORT.md'), 'utf8'), /1 of 3 runs passed/);
+    // (the lost runs are run files of the merged report too: a merge of it keeps them failed)
+    assert.deepEqual(readdirSync(path.join(out, 'runs')).sort(), ['fares-marina-s1-average.json', 'golden-path-s1-average.json', 'machine-2-of-3.json']);
+    const out2 = mkdtempSync(path.join(os.tmpdir(), 'pt-out-'));
+    assert.equal(merge({ out: out2, merge: [out] }), 1, 'a merge of a merged report keeps its lost runs');
+    assert.deepEqual(JSON.parse(readFileSync(path.join(out2, 'report.json'), 'utf8')).runs.map((r) => [r.name, r.result]), report.runs.map((r) => [r.name, r.result]));
     // (with every plan's runs back, nothing is added; reports with no plan, as before, merge as before)
     const two = mkdtempSync(path.join(os.tmpdir(), 'pt-in-'));
     writeFileSync(path.join(two, 'plan.json'), JSON.stringify({ shard: { k: 2, n: 2 }, runs: [] }));
@@ -125,5 +130,10 @@ test('a merge counts a run of a plan that did not come back, and a machine with 
     const again = mkdtempSync(path.join(os.tmpdir(), 'pt-in-'));
     writeFileSync(path.join(again, 'plan.json'), JSON.stringify({ shard: { k: 1, n: 2 }, runs: ['golden-path-s1-average'] }));
     assert.throws(() => merge({ out: mkdtempSync(path.join(os.tmpdir(), 'pt-out-')), merge: [whole, again] }), /plans\/golden-path-s1-average is in both/);
+    // (plans that count different machines, in either order: the missing machines cannot be told)
+    const ofThree = mkdtempSync(path.join(os.tmpdir(), 'pt-in-'));
+    writeFileSync(path.join(ofThree, 'plan.json'), JSON.stringify({ shard: { k: 1, n: 3 }, runs: [] }));
+    assert.throws(() => merge({ out: mkdtempSync(path.join(os.tmpdir(), 'pt-out-')), merge: [ofThree, two] }), /is machine 2 of 2, but another plan counts 3 machines/);
+    assert.throws(() => merge({ out: mkdtempSync(path.join(os.tmpdir(), 'pt-out-')), merge: [two, ofThree] }), /is machine 1 of 3, but another plan counts 2 machines/);
   } finally { console.log = log; }
 });

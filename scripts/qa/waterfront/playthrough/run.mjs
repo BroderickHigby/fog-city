@@ -199,7 +199,12 @@ export function merge(o) {
       const plan = JSON.parse(readFileSync(file, 'utf8'));
       const where = plan.shard ? `Machine ${plan.shard.k} of ${plan.shard.n}` : `The run of ${dir}`;
       for (const name of plan.runs ?? []) { claim('plans', name, dir); owed.set(name, where); }
-      if (plan.shard) { machines.add(plan.shard.k); of = plan.shard.n; }
+      // (all plans of one merge must count the same machines: else the machines counted as missing would hang on
+      // the order of the inputs. CodeRabbit on PR 249)
+      if (plan.shard) {
+        if (of !== null && plan.shard.n !== of) throw new Error(`${file} is machine ${plan.shard.k} of ${plan.shard.n}, but another plan counts ${of} machines: merge the machines of one workflow run`);
+        machines.add(plan.shard.k); of = plan.shard.n;
+      }
     }
     const from = path.join(dir, 'runs');
     if (!existsSync(from)) continue;
@@ -211,13 +216,16 @@ export function merge(o) {
     const pictures = path.join(dir, 'pictures');
     if (existsSync(pictures)) for (const file of readdirSync(pictures)) { claim('pictures', file, dir); copyFileSync(path.join(pictures, file), path.join(o.out, 'pictures', file)); }
   }
-  const came = new Set(runs.map((r) => r.name));
+  const came = new Set(runs.map((r) => r.name)), lost = [];
   for (const [name, where] of owed) {
-    if (!came.has(name)) runs.push(lostRun(name, 'The run came back from its machine', `${where} stopped before this run ended and sent no record of it (the job's time limit, the machine out of memory, or a cancel)`));
+    if (!came.has(name)) lost.push(lostRun(name, 'The run came back from its machine', `${where} stopped before this run ended and sent no record of it (the job's time limit, the machine out of memory, or a cancel)`));
   }
   if (of) for (let k = 1; k <= of; k++) {
-    if (!machines.has(k)) runs.push(lostRun(`machine-${k}-of-${of}`, 'The machine sent its runs back', `Machine ${k} of ${of} sent no plan and no runs: it stopped before it played (a setup step, no runner, the time limit), so its runs are not in this report`, 'machines'));
+    if (!machines.has(k)) lost.push(lostRun(`machine-${k}-of-${of}`, 'The machine sent its runs back', `Machine ${k} of ${of} sent no plan and no runs: it stopped before it played (a setup step, no runner, the time limit), so its runs are not in this report`, 'machines'));
   }
+  // (the lost runs go into runs/ as well, so a merge of this merged report keeps them failed. CodeRabbit on PR 249)
+  for (const r of lost) writeFileSync(path.join(o.out, 'runs', r.name + '.json'), JSON.stringify(r));
+  runs.push(...lost);
   runs.sort((a, b) => a.name.localeCompare(b.name));
   const summary = summarize(runs, { url: runs.find((r) => r.address)?.address?.split('?')[0] ?? null, options: { slice: runs.find((r) => !r.lost)?.slice ?? null, draw: runs.some((r) => r.draw) } });
   writeFileSync(path.join(o.out, 'report.json'), JSON.stringify(summary, null, 1));

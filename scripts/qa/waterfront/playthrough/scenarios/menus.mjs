@@ -260,7 +260,9 @@ function pauseScenario(kind) {
         // closed so the drive check can go on. CodeRabbit on PR 249)
         const bad = [];
         if (b.menuOpen) { bad.push(`the menu stayed open (focus on ${b.focus})`); await input.close(s); await s.pass(.3); }
-        if (Number.isFinite(v0.cents) && Number.isFinite(a.cents) && a.cents < v0.cents) bad.push(`the money went from ${v0.cents} to ${a.cents} cents`);
+        // (the money must stay as it was: the race before this step leaves the wallet at the lost stake, not 0, so a
+        // wipe to 0 shows too. CodeRabbit on PR 249)
+        if (Number.isFinite(v0.cents) && Number.isFinite(a.cents) && a.cents !== v0.cents) bad.push(`the money went from ${v0.cents} to ${a.cents} cents`);
         await s.page.keyboard.down('w');
         try { await s.pass(2); } finally { await s.page.keyboard.up('w'); }
         const c = await look(s);
