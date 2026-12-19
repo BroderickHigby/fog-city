@@ -64,14 +64,18 @@ async function walk(s, what, points, { run = false, within = 1.5, sim = 300, sta
   return { seconds: +(v.t - t0).toFixed(1), metres: Math.round(dist(v.onFoot, from)), at: round(v.onFoot) };
 }
 
-/** The sidewalk beside the cab's street: points `from`..`to` m along the route, on the walker's side. */
+/** A walk beside the cab's street: points `from`..`to` m along the route, `width / 2 + 2.2` m to the walker's side of
+ *  the cab's lane. */
 async function sidewalk(s, from, to, step = 10) {
   return s.eval(([from, to, step]) => {
-    // (routeAt(s) is the pose in the taxi's lane, not the street's middle, and the points are measured from it on
-    // purpose: the 2.2 m was set from the lane. Measured from the middle (routeAt(s, 0)) the points are one lane
-    // nearer the street, and in local runs the walker then stuck in foot-walk-back (2 m short of the taxi on the
-    // way back) and in foot-fare-aboard seed 2 (3 m into the walk); from the lane both pass. 2026-12-19, CodeRabbit
-    // on PR 249)
+    // (routeAt(s) is the pose in the taxi's lane, not the street's middle. The walker gets out at the driver's door,
+    // on the street side, so for a cab in the right-hand lane these points lie near the far curb, not on a sidewalk:
+    // on Avila St (11 m wide) they ran along the far curb, and the walk stopped at a house front 8 m on (bot run
+    // 50450006794, and the same stop replayed locally). Measured from the middle (routeAt(s, 0)) the points are on a
+    // sidewalk, and the walker must pass the cars parked at its curb: in local runs it then stuck in foot-walk-back
+    // (2 m short of the taxi on the way back) and in foot-fare-aboard seed 2 (3 m into the walk). foot-walk-back and
+    // foot-walk-away-reset pass with these points on Marina Blvd; foot-fare-aboard walks in the street instead
+    // (streetAhead). 2026-12-19, CodeRabbit on PR 249)
     const w = window.__waterfront, i = w.info(), s0 = i.routeMetres, p = i.onFoot ?? i.car, here = w.routeAt(s0);
     // (the walker's side of the taxi's lane: + is right of the route's way)
     const side = Math.sign((p.x - here.x) * Math.cos(here.heading) + (p.z - here.z) * Math.sin(here.heading)) || 1;
@@ -82,6 +86,22 @@ async function sidewalk(s, from, to, step = 10) {
     }
     return out;
   }, [from, to, step]);
+}
+
+/** The street ahead of the cab: points `from`..`to` m along the route, `gap` m to the walker's side of the cab's lane.
+ *  The cab has just driven that lane, so no parked car, house front, hedge or sidewalk furniture stands there. */
+async function streetAhead(s, from, to, step = 5, gap = 2) {
+  return s.eval(([from, to, step, gap]) => {
+    const w = window.__waterfront, i = w.info(), s0 = i.routeMetres, p = i.onFoot ?? i.car, here = w.routeAt(s0);
+    // (+ is right of the route's way; the walker gets out on the left, the street side)
+    const side = Math.sign((p.x - here.x) * Math.cos(here.heading) + (p.z - here.z) * Math.sin(here.heading)) || -1;
+    const out = [];
+    for (let d = from; d <= to; d += step) {
+      const q = w.routeAt(s0 + d);
+      out.push([q.x + Math.cos(q.heading) * side * gap, q.z + Math.sin(q.heading) * side * gap]);
+    }
+    return out;
+  }, [from, to, step, gap]);
 }
 
 /** A point `gap` m out from the side of a parked body (the side nearer `from`). */
@@ -215,11 +235,12 @@ const fareAboard = {
     });
     if (!out.ok) return;
     await s.step('Walk 15 m away for 20 s, and back', async () => {
-      // (along the sidewalk on the walker's side, 15 m ahead: a point 15 m straight out from the door was in a
-      // hedge, a fence or a wall at some stops, and the walker stood stuck 6 to 9 m out, CI 50405864043 and a local
-      // run on Marina Blvd, 2026-12-19. The sidewalk is the walk foot-walk-back takes)
+      // (in the street, 15 m ahead of the cab and 2 m to the walker's side of its lane. A point 15 m straight out
+      // from the door was in a hedge, a fence or a wall at some stops, and the walker stood stuck 6 to 9 m out, bot
+      // runs 50405864043 and 50430874743; the sidewalk() points stopped at a house front 8 m on, on Avila St, bot run
+      // 50450006794. 2026-12-19)
       const c = s.last.car;
-      const a = await walk(s, '15 m away', await sidewalk(s, 0, 15, 5), { sim: 60 });
+      const a = await walk(s, '15 m away', await streetAhead(s, 0, 15, 5), { sim: 60 });
       await s.pass(20);
       const mid = { fare: s.last.fare.phase, passenger: s.last.fare.passenger, value: s.last.fare.value, left: s.last.fare.left };
       await walk(s, 'the cab', [besideBody({ x: c.x, z: c.z, heading: c.heading, halfWidth: 1 }, s.last.onFoot, 1.2)], { run: true, done: (v) => foot(v).target?.kind === 'taxi' });
