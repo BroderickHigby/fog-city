@@ -26,6 +26,7 @@ import { createSwap, stepSwap, resultLine } from './swap.mjs';
 import { buildCourses, courseCells } from './courses.mjs';
 import { launchBurnAt } from './tyre-smoke.mjs';
 import { FIELD, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE } from './field.mjs';
+import { nextCourseId } from './next-course.mjs';
 import { prepareRaceBody, createGridBody, createFieldViews, createStandingsHud, createCourseMenu, holdParkGroups, ordinal } from './field-game.js';
 import { railHoldFor } from './rail-hold.mjs';
 import { RACE_TUNES } from './tune.mjs';
@@ -312,7 +313,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       if (Math.hypot(c.x - car.x, c.z - car.z) > 320) continue;
       const near = route.nearest(c.x, c.z);
       // (race-traffic.mjs: thinned by half, the start and the pinch kept clear; the rest stays in the race)
-      if (!trailerTraffic && !leavesForRace(v, near, { start: course.start, finish, north: course.north, clear: Boolean(course.opening) })) continue;
+      if (!trailerTraffic && !leavesForRace(v, near, { start: course.start, finish, north: course.north, clear: Boolean(course.opening), keep: course.keepClear })) continue;
       hidden.set(v, c);
       v.state = { ...c, x: c.x + 1e5, z: c.z + 1e5, speed: 0, lateral: 0, yawRate: 0 };
       v.active = false;
@@ -345,8 +346,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           resetM3();
           if (!rematch && !state.openingRun) forfeit.begin({ lock: 'fog-city-race:' + session + ':' + e.raceId, money: moneyId(e.raceId), stakeCents: STAKE_CENTS });
           balanceBefore = meter.read().cents;
-          // (the course of this race: the one picked from the list, else the Ferry Building to the Marina)
-          useCourse(courses.find((c) => c.id === pendingPick) ?? courses[0]);
+          // (the course of this race: the one picked from the list; a rematch, the same course again; else the Ferry Building to the Marina)
+          useCourse(courses.find((c) => c.id === nextCourseId({ pick: pendingPick, rematch: e.rematch, current: course?.id, fallback: null })) ?? courses[0]);
           pendingPick = null;
           you = createProgress(course.start);
           banner = null; count = null; lastStand = null;
@@ -565,10 +566,11 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
    * One sim tick. ctx: { car, horn (rising edge), blocked, driving, throttle (the player's own), touch,
    * dt, walker (the player on foot, or null) }.
    */
-  let autoGas = false;
+  let autoGas = false, lastBlocked = null;
   function tick({ car, horn = false, blocked = null, driving = false, throttle = 0, touch = false, dt = 1 / HZ, walker = null, worldReady = undefined }) {
     autoGas = touch;
     const input = { horn: horn || pendingHorn, blocked, driving };
+    lastBlocked = blocked;
     pendingHorn = false;
     speeds[state.tick % HZ] = Math.hypot(car.speed, car.lateral ?? 0);
     // (the player's car met a wall or a car on the last step: sparks off the side that went into it)
@@ -1049,7 +1051,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     if (state.phase === 'countdown') return (rematch ? 'Rematch · no stake' : START.stake + ' on it') + ' · ' + (touchKeys ? 'Gas · Brake · drag to steer · Drift · Boost' : 'W gas · S brake · A D steer · Space drift · Shift boost · R reset');
     if (state.phase === 'offered') return 'Honk again to race Dax (H) · ' + Math.ceil((TIMING.offer - state.t) / HZ) + ' s';
     if (state.phase === 'result') return 'Honk for a rematch (H)';
-    if (!touchKeys && noticeOpen(state)) return 'Honk to race Dax (H)';
+    if (!touchKeys && noticeOpen(state, lastBlocked)) return 'Honk to race Dax (H)';
     return null;
   }
 

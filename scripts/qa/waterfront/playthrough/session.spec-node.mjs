@@ -1,0 +1,154 @@
+// Session.picture() and close(): the game is let go also when a call for a picture times out, a page that does not
+// answer the release stops the session, and the last look at close takes no pictures (CodeRabbit on PR 249).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
+import { mkdtempSync } from 'node:fs';
+import { Session } from './session.mjs';
+
+/**
+ * A page that runs each call on a fake `pt` (hold counts as the real one does). `fails(n)` says whether call n
+ * (from 1) ends as a call that ran out of time does: the page did the work, the answer did not come.
+ */
+function fakePage(fails) {
+  const calls = [];
+  const pt = {
+    held: 0, drawn: false, found: [],
+    hold(on) { this.held = Math.max(0, this.held + (on ? 1 : -1)); }, drawing() { return this.drawn; }, draw(on) { this.drawn = on; }, frames: () => Promise.resolve(),
+    t: 1, view() { return { ready: true, t: this.t }; }, takeFindings() { const f = this.found; this.found = []; return f; }, takeTrace: () => [],
+  };
+  let n = 0;
+  return {
+    calls, pt,
+    evaluate(fn, arg) {
+      calls.push('evaluate');
+      n++;
+      const was = globalThis.window;
+      globalThis.window = { __pt: pt };
+      try {
+        const out = fn(arg);
+        if (fails(n)) return Promise.resolve(out).then(() => { throw new Error('The page did not answer for 60 s'); });
+        return Promise.resolve(out);
+      } finally { globalThis.window = was; }
+    },
+    screenshot() { calls.push('screenshot'); return Promise.resolve(); },
+  };
+}
+
+function session(page) {
+  const s = new Session(null, { out: mkdtempSync(path.join(os.tmpdir(), 'pt-session-')), name: 't' });
+  s.page = page;
+  s.gone = new Promise(() => {});
+  s.closed = 0;
+  s.context = { close: () => { s.closed++; return Promise.resolve(); } };
+  return s;
+}
+
+test('a picture whose hold times out lets the game go, and the error reaches the caller', async () => {
+  const page = fakePage((n) => n === 1);
+  const s = session(page);
+  await assert.rejects(() => s.picture('x'), /did not answer/);
+  assert.deepEqual(page.calls, ['evaluate', 'evaluate'], 'no picture, but the second call lets go');
+  assert.equal(page.pt.held, 0, 'the game is no longer held');
+  assert.equal(page.pt.drawn, false, 'drawing is back as it was');
+  assert.equal(s.pictures.length, 0);
+  assert.equal(s.stopped, null, 'the release worked: the session goes on');
+});
+
+test('a picture whose release gets no answer stops the session: later calls fail at once', async () => {
+  const page = fakePage((n) => n >= 2);
+  const s = session(page);
+  assert.equal(await s.picture('x'), 't-x.jpg', 'the picture itself was taken');
+  assert.match(String(s.stopped), /still held after a picture/);
+  assert.equal(s.closed, 1, 'the browser context is closed');
+  const asked = page.calls.length;
+  await assert.rejects(() => s.view(), (e) => e.detail?.hang === true && /still held/.test(e.message));
+  assert.equal(await s.picture('y'), null, 'no more pictures');
+  const step = await s.step('a later step', () => s.view());
+  assert.equal(step.ok, false);
+  assert.match(step.error, /still held/);
+  assert.equal(page.calls.length, asked, 'the page is not asked again');
+});
+
+test('the last look at close keeps the findings but takes no pictures', async () => {
+  const page = fakePage(() => false);
+  const s = session(page);
+  page.pt.found = [{ type: 'softlock', x: 1, z: 2 }];
+  await s.view();
+  assert.equal(s.findings[0].picture, 't-finding-1-softlock.jpg', 'a look while the run plays takes a picture');
+  assert.deepEqual(page.calls, ['evaluate', 'evaluate', 'screenshot', 'evaluate']);
+  page.calls.length = 0;
+  page.pt.found = [{ type: 'softlock', x: 3, z: 4 }];
+  await s.close();
+  assert.equal(s.findings.length, 2, 'the last finding is in the record');
+  assert.equal(s.findings[1].picture, undefined);
+  assert.deepEqual(page.calls, ['evaluate'], 'one look, no picture');
+  assert.equal(s.closed, 1);
+});
+
+test('game time adds up over page loads: a reload starts the page clock at 0, the run and step times go on', async () => {
+  const page = fakePage(() => false);
+  const s = session(page);
+  page.pt.t = 10; await s.view();
+  const step = await s.step('a step over a reload', async () => {
+    page.pt.t = 20; await s.view();
+    page.pt.t = 2; await s.view(); // (the new page)
+    page.pt.t = 5; await s.view();
+  });
+  assert.equal(s.simNow(), 25);
+  assert.equal(step.simSeconds, 15, '10 s before the reload and 5 after');
+  assert.equal(step.simStart, 10, 'simStart stays on the page clock (scenarios compare it with view.t)');
+  assert.equal(s.report().simSeconds, 25);
+  page.pt.t = 4.5; await s.view(); // (half a second back is not a new page)
+  assert.equal(s.simNow(), 24.5);
+});
+
+test('a stop in a step whose last look was enough fails that step, and a stopped run is never a pass', async () => {
+  // (a wait whose last look took a finding picture, and the release of that picture got no answer: the step had
+  // its answer, but the session is gone. CodeRabbit on PR 249)
+  const page = fakePage((n) => n >= 4); // (1 the step name, 2 the look, 3 the hold, 4 the release)
+  const s = session(page);
+  page.pt.found = [{ type: 'softlock', x: 1, z: 2 }];
+  const step = await s.step('a wait', async () => ({ t: (await s.view()).t }));
+  assert.match(String(s.stopped), /still held after a picture/);
+  assert.equal(step.ok, false);
+  assert.match(step.error, /still held/);
+  assert.equal(step.detail?.stopped, true);
+  const r = s.report();
+  assert.equal(r.result, 'fail');
+  assert.deepEqual(r.failedSteps, ['a wait'], 'the step says it, no second entry');
+  assert.match(String(r.stopped), /still held/);
+});
+
+test('a stop between steps is a failed entry of its own; a run with no stop and no failed step passes', async () => {
+  const page = fakePage((n) => n >= 3); // (1 the look, 2 the hold, 3 the release)
+  const s = session(page);
+  page.pt.found = [{ type: 'softlock', x: 1, z: 2 }];
+  await s.view();
+  assert.ok(s.stopped);
+  const r = s.report();
+  assert.equal(r.result, 'fail');
+  assert.deepEqual(r.failedSteps, ['The session stopped']);
+  assert.match(r.steps.at(-1).error, /still held/);
+  assert.equal(s.steps.length, 0, 'the run record gets the entry, the session keeps its own steps');
+  const fine = session(fakePage(() => false));
+  await fine.step('a look', () => fine.view());
+  assert.equal(fine.report().result, 'pass');
+  assert.equal(fine.report().stopped, null);
+});
+
+test('the start-up calls go through call(): a tab that crashes while the start menu is checked ends open() at once', { timeout: 5000 }, async () => {
+  // (open() asked the page directly before: a page that stopped answering there held the run to its whole budget)
+  const page = {
+    goto: () => Promise.resolve(),
+    // (the look answers, the start menu check does not)
+    evaluate: (fn) => (String(fn).includes('takeFindings') ? Promise.resolve({ view: { ready: true, mode: 'intro', t: 0 }, findings: [], trace: [] }) : new Promise(() => {})),
+  };
+  const s = session(page);
+  s.o.url = 'http://127.0.0.1:9/waterfront/';
+  s.gone = Promise.reject(new Error('The browser tab crashed'));
+  s.gone.catch(() => {});
+  await assert.rejects(() => s.open({}, 60000), /tab crashed/);
+  await assert.rejects(() => s.warp(true), /tab crashed/);
+});
