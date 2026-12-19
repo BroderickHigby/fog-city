@@ -72,7 +72,7 @@ body.sticky-finish #act-hint { display: none; } /* (the one-time F hint never co
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 // (typing a name never reaches the game's key handlers)
 const quietKeys = (node) => { for (const t of ['keydown', 'keyup', 'keypress']) node.addEventListener(t, (e) => { if (e.key !== 'Escape') e.stopPropagation(); }); };
-const STATIC = new Set(['load-status']);
+const STATIC = new Set(['load-status', 'load-bar']);
 const STATIC_CLASSES = ['quick-keys', 'touch-guide', 'sight-links', 'start-fields', 'entry'];
 
 /** The items now in the start menu, keyed as model.mjs names them. */
