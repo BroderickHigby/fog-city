@@ -338,6 +338,23 @@ function startScenario(kind) {
         if (b) throw new StepFailed(`${kind === 'keys' ? 'Esc' : 'B'} did not close Options`);
         return { focusInOptions: a.focus };
       });
+      // Graphics quality loads the page again by design: the renderer is made once at start
+      // (waterfront/load-time/quality.js; the field's title says "the page reloads"). Its turn must come back
+      // to the start menu with the new level kept.
+      const turnQuality = async (id, a) => {
+        const loaded = s.page.waitForEvent('domcontentloaded', { timeout: 120000 }).then(() => true, () => false);
+        await input.right(s);
+        if (!(await loaded)) throw new StepFailed(`A turn of #${id} did not load the page again, as its title says it does`);
+        await rearm(s);
+        await s.until('the start menu after the reload', (v) => v.ready && v.mode === 'intro', { sim: 600, wall: 300 });
+        await mark(s);
+        const b = await s.eval((i) => document.getElementById(i)?.value ?? null, id);
+        const level = new URL(s.page.url()).searchParams.get('quality');
+        if (b === a) throw new StepFailed(`After the reload #${id} still says "${a}"`);
+        // (Auto may write the level it picks into the address, so only a manual level must match it)
+        if (b !== 'auto' && b !== level) throw new StepFailed(`After the reload #${id} says "${b}", but the page loaded quality "${level}"`);
+        return [a, b, 'the page loaded again'];
+      };
       await s.step('Each field turns with the right arrow, the page stays', async () => {
         const out = {};
         for (const id of ['intro-location', 'cab-style', 'intro-weather-quality']) {
@@ -345,6 +362,7 @@ function startScenario(kind) {
           if (!there) { out[id] = 'hidden'; continue; }
           await focusOn(id);
           const a = await s.eval((i) => document.getElementById(i).value, id);
+          if (id === 'intro-weather-quality') { out[id] = await turnQuality(id, a); continue; }
           await input.right(s); await wait(400);
           const v = await look(s);
           if (!v.alive) throw new StepFailed(`A turn of #${id} took the page off the game`);
