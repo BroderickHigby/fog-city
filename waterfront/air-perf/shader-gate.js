@@ -24,6 +24,27 @@ const FIRST_USE_MS = 3, SETTLE_FIRST_USE_MS = 40;
 
 import { phase } from './ready.js';
 
+// Early first frame (2026-12-19). Until now the gate began at the first playable frame, so that frame drew
+// every object of the start and waited, one program after the other, for the GPU to finish all of them: on a
+// first visit (no shader cache) 6.4 s of the 13.4 s before the menu answered on an M5 Max (fogcity.fun,
+// 196 programs), and the main thread did nothing else in that time. openShaderGate() (main.js, when the
+// start is built) starts the gate before that frame instead: the frame draws what is linked, the menu
+// answers, and the rest of the start appears over the next frames as its programs finish in the background.
+//   - a program the start's own compile (start-queue.js warmPrograms) began is waited for like one the gate
+//     began: its draws are skipped until program.isReady();
+//   - the shadow pass compiles its depth programs on their first draw, and three has no way to begin those
+//     ahead: while the early start lasts they come at most EARLY_DEPTH_MS a frame (an object casts its
+//     shadow a few frames late).
+// Off with ?earlyFrame=0 (the gate then begins at the first playable frame, as before).
+const EARLY_DEPTH_MS = 24;
+/** The early start ends when nothing is held back any more, or after this long. */
+const EARLY_MAX_MS = 20000;
+/** In the early start a draw waits this long for its program before it stops the frame for it. */
+const EARLY_WAIT_MS = 6000;
+let open = null;
+/** main.js, once the start is built and before its first frame is drawn. */
+export function openShaderGate() { open?.(); }
+
 export function installShaderGate({ renderer, enabled = true }) {
   const stats = { on: false, skipped: 0, compiled: 0, waited: 0, timedOut: 0, firstUses: 0, firstUseWaits: 0 };
   const slowLog = typeof location !== 'undefined' && new URLSearchParams(location.search).get('gateLog') === '1' ? (stats.slow = []) : null;
@@ -36,6 +57,8 @@ export function installShaderGate({ renderer, enabled = true }) {
   const fresh = new WeakSet(); // programs the gate compiled that no draw has used yet
   const known = new WeakSet();
   let firstUseMs = 0; // spent on first draws in this frame
+  const met = new WeakSet(); // programs a scene draw has asked about (early first frame)
+  let earlyUntil = 0, depthMs = 0; // the early start's end (0: not in it); spent on new depth programs in this frame
   // (the texture gate leaves a new object out while its maps wait; its program is compiled meanwhile)
   renderer.__fcShaderGateNote = (cam, sc, material, object) => {
     if (!live || object.frustumCulled === false || renderer.debug.checkShaderErrors) return;
@@ -48,13 +71,19 @@ export function installShaderGate({ renderer, enabled = true }) {
     if (live && sc !== null && sc.isScene && object.frustumCulled !== false && material && !renderer.debug.checkShaderErrors) {
       if (sc !== scene || cam !== camera) { scene = sc; camera = cam; }
       const program = props.get(material).currentProgram;
-      const maxWait = phase.settling ? MAX_WAIT_MS : PLAY_MAX_WAIT_MS;
+      const settling = phase.settling || earlyUntil !== 0; // (the early start is a wait for the city too)
+      const maxWait = settling ? (earlyUntil ? EARLY_WAIT_MS : MAX_WAIT_MS) : PLAY_MAX_WAIT_MS;
       if (program === undefined) {
         // (a material the compile did not take up is drawn after the wait all the same)
         const first = unseen.get(material);
         if (first === undefined) unseen.set(material, performance.now());
         if (first === undefined || performance.now() - first < maxWait) { queue.add(object); stats.skipped++; return; }
         stats.timedOut++;
+      }
+      // (early first frame) a program something else began to compile, the start's warm-up above all
+      if (program !== undefined && !met.has(program)) {
+        met.add(program);
+        if (!program.isReady()) { pending.set(program, performance.now()); fresh.add(program); stats.waited++; }
       }
       const since = pending.get(program);
       if (since !== undefined) {
@@ -64,13 +93,24 @@ export function installShaderGate({ renderer, enabled = true }) {
       }
       // (air-perf 4) the first draw of a program the gate compiled: a few per frame
       if (program !== undefined && fresh.has(program)) {
-        if (firstUseMs >= (phase.settling ? SETTLE_FIRST_USE_MS * (phase.scale ?? 1) : FIRST_USE_MS * (phase.stretch ?? 1))) { stats.skipped++; stats.firstUseWaits++; return; }
+        if (firstUseMs >= (settling ? SETTLE_FIRST_USE_MS * (phase.scale ?? 1) : FIRST_USE_MS * (phase.stretch ?? 1))) { stats.skipped++; stats.firstUseWaits++; return; }
         fresh.delete(program);
         const t0 = performance.now();
         const out = direct.call(this, cam, sc, geometry, material, object, group);
         firstUseMs += performance.now() - t0;
         phase.spend?.(performance.now() - t0);
         stats.firstUses++;
+        return out;
+      }
+    }
+    // (early first frame) the shadow pass: a depth program is compiled on its first draw, a few a frame
+    if (earlyUntil && sc === null && material && props.get(material).currentProgram === undefined) {
+      if (performance.now() > earlyUntil) earlyUntil = 0;
+      else if (depthMs >= EARLY_DEPTH_MS) { stats.depthSkipped++; return; }
+      else {
+        const t0 = performance.now();
+        const out = direct.call(this, cam, sc, geometry, material, object, group);
+        depthMs += performance.now() - t0;
         return out;
       }
     }
@@ -100,6 +140,8 @@ export function installShaderGate({ renderer, enabled = true }) {
   function flush() {
     requestAnimationFrame(flush);
     firstUseMs = 0;
+    depthMs = 0;
+    if (earlyUntil && stats.early.frames++ > 2 && !queue.size && !pending.size) { earlyUntil = 0; stats.early.ms = Math.round(performance.now() - stats.early.at); }
     if (!queue.size || !scene) return;
     stand.list = [...queue];
     queue.clear();
@@ -127,7 +169,15 @@ export function installShaderGate({ renderer, enabled = true }) {
     live = stats.on = true;
     requestAnimationFrame(flush);
   };
-  // from the moment the menu is playable (the start's own compile happens before the first frame)
+  // from the first frame of the start (openShaderGate), or else from the moment the menu is playable
+  if (new URLSearchParams(location.search).get('earlyFrame') !== '0') open = () => {
+    open = null;
+    if (live) return;
+    stats.early = { at: Math.round(performance.now()), frames: 0, ms: null };
+    stats.depthSkipped = 0;
+    earlyUntil = performance.now() + EARLY_MAX_MS;
+    start();
+  };
   if (document.body.classList.contains('city-ready')) start();
   else new MutationObserver((_, obs) => { if (document.body.classList.contains('city-ready')) { obs.disconnect(); start(); } })
     .observe(document.body, { attributes: true, attributeFilter: ['class'] });
