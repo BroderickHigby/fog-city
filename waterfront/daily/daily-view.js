@@ -3,6 +3,7 @@
 // streak toast. DOM only: index.js owns the state and calls these with plain data. Keyboard (arrow
 // keys and Enter), gamepad (index.js polls it, menu-nav.mjs moves the focus) and one thumb at 390 px.
 import { stepMenuFocus } from '../menu-nav.mjs';
+import { shownName } from '../online-safety/hidden.mjs';
 
 const CSS = `
 #daily-layer{position:fixed;inset:0;pointer-events:none;z-index:34;font:500 14px/1.35 'Avenir Next','Trebuchet MS',system-ui,sans-serif;color:#f8f1df}
@@ -144,7 +145,7 @@ export function historyStrip(rows) {
 function boardList(entries, you, limit) {
   if (!entries?.length) return el('div', { className: 'empty', textContent: 'No one has finished this shift yet. Be the first.' });
   return el('ol', {}, ...entries.slice(0, limit).map((e) => el('li', { className: (e.name === you ? 'you ' : '') + (e.rank <= 3 ? 'm' + e.rank : '') },
-    el('span', { className: 'n', textContent: String(e.rank) }), el('span', { textContent: e.name + (e.name === you ? ' (you)' : '') }), el('span', { className: 't', textContent: money(e.total) }))));
+    el('span', { className: 'n', textContent: String(e.rank) }), el('span', { textContent: e.name === you ? e.name + ' (you)' : shownName({ name: e.name }) }), el('span', { className: 't', textContent: money(e.total) }))));
 }
 
 /** Keyboard and gamepad focus inside a root: arrows move, Escape or B closes. Returns a gamepad poll. */

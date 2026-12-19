@@ -1,32 +1,119 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Fog City · Privacy policy</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172326">
+  <meta name="description" content="What Fog City collects on fogcity.fun and in the Mac, iPhone and iPad apps, and how to delete it.">
+  <title>Fog City privacy policy</title>
   <link rel="stylesheet" href="./page.css">
 </head>
 <body>
   <main>
     <p class="brand"><a href="../">Fog City<span>.</span></a></p>
     <h1>Privacy policy</h1>
-    <p class="updated">Daringly Inc · December 14, 2026</p>
-    <h2 id="apps">App Store and TestFlight games</h2>
-    <p>The single-player editions for Mac, iPhone and iPad include the city, music and game on your device. You can play offline without an account. The game saves settings and progress locally. The Mac app also keeps launch diagnostics on your Mac.</p>
-    <p>These editions disable multiplayer, online leaderboards and web analytics. Daringly does not collect personal data through offline gameplay, show ads or track players across apps. If you open a website from the app, it opens outside the game.</p>
-    <h2 id="website">Playing in a browser</h2>
-    <p>The website keeps preferences and progress in your browser. The site can send usage and performance events, including starts, races, loading times, errors and device information, to PostHog in the United States. It uses a random identifier in local storage to count repeat visits. To turn off these events, <a href="../?analytics=off">play without analytics</a> or enable Global Privacy Control or Do Not Track.</p>
-    <h2 id="online">Online features on the web</h2>
-    <p>With multiplayer enabled, the game can create a guest account automatically. Our servers on Cloudflare store an account ID, driver name and race statistics. If you sign in with Google, we also store your Google account ID. Other players can see your driver name and your position on the game map. The game does not use your device’s physical location.</p>
-    <p>The leaderboard uses a separate player ID and driver name. It can store race times, daily totals and replays of your best runs. Other players can see your results and race against your replays. Avoid using your real name.</p>
-    <p>Account information and results can persist until deletion. We do not sell this data or use it for advertising.</p>
-    <h2 id="delete">Your choices</h2>
-    <p>On the website, open <strong>Leaderboard</strong> and choose <strong>Delete my data</strong> to delete only your leaderboard data.</p>
-    <p>To delete your separate multiplayer account, <a href="#contact">contact Daringly</a> before clearing browser storage. We can also help you access or correct your data.</p>
-    <p>Keep your browser storage intact until deletion is complete. Clearing it can erase local progress and the key that identifies your guest account.</p>
-    <h2 id="contact">Help and privacy requests</h2>
-    <p>If you email us, we receive your email address and whatever you choose to include. We use this information to handle your request. Only share diagnostics if you want us to inspect them.</p>
-    <p><a href="mailto:broderick@daringly.io">broderick@daringly.io</a> · <a href="../support/">Game support</a></p>
+    <p class="updated">Last updated December 18, 2026</p>
+    <p>Fog City is a game by Daringly Inc. This page says what the game collects on the website (fogcity.fun) and in the Mac, iPhone and iPad apps, and how you can delete it.</p>
+
+    <h2>In short</h2>
+    <ul>
+      <li>Online play (multiplayer and the shared leaderboard) works on the website and in the apps. It keeps driver names, race results and best times. We do not ask for your real name or email address.</li>
+      <li>When you play online, other players see your driver name, your car and its place in the game city.</li>
+      <li>The apps talk only to our two game servers. They send no analytics, show no ads and do not track you.</li>
+      <li>The website counts visits and game events anonymously. It uses no cookies.</li>
+      <li>You can delete your online data in the game at any time.</li>
+      <li>We never sell your data or use it for ads.</li>
+    </ul>
+
+    <h2 id="apps">The Mac, iPhone and iPad apps</h2>
+    <p>The apps contain the whole game, so you can play without a network connection. Online play needs one. Online, the apps talk only to our two game servers (see <a href="#online">Online play</a>). They block every other address.</p>
+    <p>The apps send no analytics, show no ads and do not track you. The website's analytics are off in the apps.</p>
+    <p>Your settings (for example the picture choice and the full-screen choice), progress and best times stay on your device, in the app's own storage. If you use the leaderboard, it also keeps your best times. The app also keeps a short record of recent launches on your device. That record leaves your device only if you copy it and send it to us.</p>
+    <p>Deleting the app deletes what is on your device. It does not delete your online data on the game servers: see <a href="#delete">Delete your data</a>.</p>
+    <p>A link to a web page opens in your browser, and the website part of this policy applies there.</p>
+
+    <h2 id="website">The website</h2>
+    <h3>Anonymous counts</h3>
+    <p>When you play at fogcity.fun, the game sends a few events to PostHog, our analytics service in the United States. Examples: the game started, a race finished, how long loading took, and error messages. Each event also has the type of device and browser, the screen size, the game version and the page that sent you to us. PostHog uses your IP address to work out your country.</p>
+    <p>PostHog keeps a random ID in your browser's local storage, so that we can count returning visitors. We do not use cookies, record sessions, show ads or follow you to other sites.</p>
+    <p>The game sends no analytics when your browser sends Do Not Track or Global Privacy Control, or when you open the game with <code>?analytics=off</code>.</p>
+
+    <h2 id="online">Online play</h2>
+    <p>Online play uses two game servers that we run on Cloudflare, for the website and the apps:</p>
+    <ul>
+      <li>The <strong>multiplayer server</strong> runs rooms and races between players, and shows who is online.</li>
+      <li>The <strong>leaderboard server</strong> keeps the fastest times, the daily shift totals and the ghost races.</li>
+    </ul>
+    <p>The two servers keep separate accounts, each with its own driver name. We do not ask for your real name or email address. Other players see your driver names, so do not use your real name.</p>
+    <p>In the apps, the game makes no online account until you agree to <a href="../support/#rules">the rules for online play</a>. It asks the first time you join the lobby, a room or the leaderboard. Until then, the apps play offline.</p>
+
+    <h3>Multiplayer</h3>
+    <p>The first time the game goes online on a device, the multiplayer server makes an online account for it. On the website, each browser gets its own account. The account has:</p>
+    <ul>
+      <li>a random account ID;</li>
+      <li>your driver name: an automatic friendly name, like FogRunner-4821, that you can change. Names go through a filter for offensive words;</li>
+      <li>your race results: races, wins, podiums and your best time on each course;</li>
+      <li>when the account was made and when it was last used;</li>
+      <li>a public ID, which the server makes from your account ID with a secret server key. Other players' games use it to hide or report you. They cannot turn it back into your account ID.</li>
+    </ul>
+    <p>To prove that the account is yours, your device keeps a secret key. The server keeps only a scrambled (hashed) copy of it.</p>
+    <p>When you drive, the game joins the online lobby. The other players in your lobby or room see your driver name, your car model, and your car's place and movement in the game city, several times a second. They also see your results in races there. Other players with the game open can see your driver name and your place on the game map, which the game sends every few seconds.</p>
+    <p>These places are in the game city. The game does not use your device's location. The server does not save the places: it keeps only your latest place, and only while you are connected.</p>
+    <p>We keep the account until you delete it. Sign in with Google is not offered now.</p>
+
+    <h3>Leaderboard</h3>
+    <p>The game makes a leaderboard player only when you open the Leaderboard panel, or start a race or daily shift that counts on the leaderboard. The player has:</p>
+    <ul>
+      <li>a random player ID;</li>
+      <li>your driver name: an automatic friendly name that you can change. Each name is unique, and names go through a filter for offensive words;</li>
+      <li>your best time on each course;</li>
+      <li>your best daily shift total for each day, with its fare and race parts;</li>
+      <li>the recorded path of your car in your best run on each course: a ghost that other players can race;</li>
+      <li>when you joined, and when you set each best time, daily shift total and ghost.</li>
+    </ul>
+    <p>To prove that the player is yours, your device keeps a secret key. The server keeps only a scrambled (hashed) copy of it. To check finish times, the server also keeps a short record of when each race or shift starts, and deletes it within two hours.</p>
+    <p>Names, best times, daily totals and ghosts are public on the leaderboard. Update emails are not offered now, so the leaderboard keeps no email address. We keep the player until you delete it.</p>
+
+    <h3>Reports</h3>
+    <p>To report a driver, choose <strong>Report</strong> beside their name: in the Multiplayer panel (the drivers in your room, and the other drivers online), or on a fastest-times list. In multiplayer, the reasons are offensive name, bad driving, cheating and other. On a fastest-times list, they are offensive name, cheating and other.</p>
+    <p>The server keeps each report: the name that was reported, the reason, the time, where it happened (a room, a race, the map or a fastest-times list), and the ID of the player who sent it, so that we can count different reporters. The game does not tell the reported driver who reported them.</p>
+    <p>When three different players report a name as offensive, the name changes back to a friendly name at once. Only players whose accounts are at least one day old count for this. In multiplayer, after three such changes, the player can no longer change the name until we review it.</p>
+    <p>We aim to review reports within one day. We can reset a name, close a multiplayer account or delete a leaderboard player that breaks <a href="../support/#rules">the rules for online play</a>. A closed account can no longer use multiplayer. We keep a report until we close it, or until the reported player deletes their online data. The multiplayer server keeps the reports for the 500 accounts that were reported most recently, and it deletes older reports.</p>
+
+    <h3>Hidden drivers</h3>
+    <p>To hide a driver, choose <strong>Hide</strong> beside their name. The game then stops showing their name and does not tell you what they do. The list of hidden drivers stays on your device. The game servers never learn whom you hid.</p>
+
+    <h2 id="security">Security and hosting</h2>
+    <p>To stop abuse, both game servers use your IP address to limit how many requests one address can send. The multiplayer server keeps these counts only in memory. The leaderboard server keeps some of them in its database and deletes each count within two hours.</p>
+    <p>Cloudflare runs our servers and processes their requests for us. GitHub hosts the website. Cloudflare and GitHub keep standard request logs under their own privacy policies.</p>
+    <p>Cloudflare keeps a recovery history of the game servers' databases for up to 30 days. We use it only to repair the servers after a failure. Data that you delete can stay in this history until it runs out.</p>
+
+    <h2 id="delete">Delete your data</h2>
+    <p>In the game, open the Multiplayer panel or the Leaderboard panel and choose <strong>Delete my online data</strong>. This deletes both online accounts from the game servers at once:</p>
+    <ul>
+      <li>your multiplayer account: driver name, race results and the reports about you;</li>
+      <li>your leaderboard player: driver name, times, daily totals, ghosts, the reports about you and the reports you sent.</li>
+    </ul>
+    <p>It also deletes the account keys and copies that the game keeps on your device. The game then makes no new online account until you join the lobby or the leaderboard again. Reports that you sent about other drivers in multiplayer stay for our review, but they no longer lead to an account.</p>
+    <ul>
+      <li>Use <strong>Delete my online data</strong> before you delete the app or clear this site's data in your browser. Without the keys on your device, the game servers cannot tell which accounts are yours.</li>
+      <li>Clearing this site's data in your browser removes the copies kept there and the analytics ID.</li>
+      <li>If you cannot use the button, or you want to ask about any other data, email us. We answer within 30 days and delete what we can find.</li>
+    </ul>
+
+    <h2>Children</h2>
+    <p>The game has no chat. The only words that other players see from you are your driver names. Names go through a filter, and players can report and hide them. Fog City is not made for children under 13. This is true for the website, for the Mac, iPhone and iPad apps, and for all online play: multiplayer, driver names, the leaderboard and reports. We do not knowingly collect personal information from children under 13. If you think that a child gave us personal information, email us and we will delete it.</p>
+
+    <h2>Your rights</h2>
+    <p>Depending on where you live, for example in the EU, the UK or California, you can ask us what data we keep about you, and ask us to correct or delete it. Email us and we answer within 30 days.</p>
+
+    <h2>Changes</h2>
+    <p>If we change what the game collects, we update this page and the date at the top before the change ships.</p>
+
+    <h2 id="contact">Contact</h2>
+    <p>If you email us, we receive your email address and what you choose to write. We use it only to answer you. Send diagnostics only if you want us to look at them.</p>
+    <p>Daringly Inc · <a href="mailto:broderick@daringly.io">broderick@daringly.io</a></p>
+    <p class="links"><a href="../support/">Support</a> · <a href="../">Play Fog City</a></p>
   </main>
 </body>
 </html>

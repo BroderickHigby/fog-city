@@ -1,12 +1,83 @@
-# Fog City Marina for iPhone, iPad and Mac
+# Fog City for iPhone and iPad
+
+[FogCity.xcodeproj](FogCity.xcodeproj) holds three apps. Generate it from [project.yml](project.yml) with `xcodegen generate --spec ios/project.yml` after a change to that file.
+
+| App | Scheme | What it is |
+|---|---|---|
+| **Fog City** for iPhone and iPad | FogCityGame | The full game from [fogcity.fun](https://fogcity.fun/) in a full-screen WebKit view. iOS 18 or later. |
+| **Fog City** for Mac | FogCityMac | The [Mac app](../macos/README.md) as an Xcode target, for App Store archives. macOS 15 or later. |
+| **Fog City Marina** | FogCity | A native RealityKit slice: about 0.9 km of Marina Boulevard, offline. It also runs on Mac. |
+
+The two **Fog City** apps share the bundle ID `fun.fogcity.player`, so one App Store record can sell both (Universal Purchase).
+
+## Fog City: the full game
+
+The full game supports either landscape direction on iPhone. iPad keeps all four orientations for multitasking. Both use the website’s touch controls and safe-area padding. [GameController.swift](FogCityGame/GameController.swift) adds what only an app can do.
+
+- The game uses the whole screen. The status bar is hidden. The home indicator stays, dimmed: the first swipe from a screen edge only wakes it, so a stick near the edge does not leave the game.
+- The app has one window, also on iPad: a second window would run a second copy of the city.
+- The game view does not pinch-zoom, and a long press shows no picture menu.
+- Credits and source pages open in a sheet with a **Done** button, and the game keeps running under it. Links to other websites open in Safari.
+- A device with less than 7 GiB of memory starts on the game's lighter picture (`?quality=low`). If WebKit stops while the game is on screen, the app starts the game again once on the lighter picture and keeps that choice for this build of the app. A second stop shows a **Try Again** screen with **Copy Diagnostics**.
+- If iOS takes the memory back while the app is in the background, the game starts again when the player comes back, on the same picture.
+- The display stays awake while a controller drives or a Ride along plays.
+
+The app shares three files with the Mac app: [GameSite.swift](../macos/Sources/GameSite.swift) (which addresses belong to the game, and the address the app opens), [BundledSite.swift](../macos/Sources/BundledSite.swift) (reads the game files from the app) and [PageBridge.swift](../macos/Sources/PageBridge.swift) (what the app adds to a game page).
+
+### Online or bundled
+
+Without `FOG_CITY_SITE_DIR` the app opens fogcity.fun. It needs a connection, always has the current game, and multiplayer and the shared leaderboard work as on the website.
+
+With `FOG_CITY_SITE_DIR` set to a built static game, [the build phase](Tools/embed-game.sh) copies the game into the app. That app plays online with the two Fog City game servers only: the multiplayer rooms (HTTPS and a web socket) and the shared leaderboard (HTTPS). Its WebKit content rules (`onlineContentRules` in [GameSite.swift](../macos/Sources/GameSite.swift)) block every other HTTP and web socket address, for example the website's analytics relay and Google sign-in, and the game starts with visit counts off (`analytics=off`). The rest of the game needs no connection. The automated check and the App Store screenshots stay offline: their address carries `mp=0&board=0&analytics=off`, and their content rules (`offlineContentRules`) block every address. Build the static game as [the Mac instructions](../macos/README.md#build-the-local-game) say.
+
+The App Store edition is this bundled app. It does not track and has no analytics or ads. Its [privacy manifest](FogCityGame/PrivacyInfo.xcprivacy) lists what online play sends to the game servers, all linked to the player's online account and used only to run the game: the online account ID (User ID), the driver name and the reports the player sends (Other User Content), and race results, best times, ghost runs and the car's place in the game city while online (Gameplay Content). The player can delete it in the game (**Delete my online data**). The App Store privacy answers must say the same: these three types, linked to the user, for App Functionality, with no tracking. [App Store privacy answers](../docs/app-store-privacy.md) lists each answer, the types to leave unselected and the notes for App Review. An edition that opens fogcity.fun also sends the website's visit counts, so it needs a different manifest and App Store privacy answers. For that reason an archive (**Product → Archive**, for both FogCityGame and FogCityMac) stops with an error when `FOG_CITY_SITE_DIR` is not set; `FOG_CITY_ALLOW_ONLINE_ARCHIVE=1` lets a test archive of the online edition through.
+
+The game menu (**Privacy, sources and credits**) links the [privacy policy](../waterfront/privacy/index.html) and [support](../waterfront/support/index.html) pages, which App Store Connect also names (fogcity.fun/privacy/ and fogcity.fun/support/). In the bundled app they open from the app, without a connection. Email links open Mail, other web links open Safari.
+
+### Build and check
+
+Select the FogCityGame scheme and an iPhone or iPad simulator in Xcode and run. The simulator build does not require a development team. A run on a real iPhone or iPad needs a development team in Xcode's Signing settings.
+
+From the repository root, [verify.sh](verify.sh) builds the app for a simulator, starts it there with `--smoke-test` and reads the receipt. No Simulator window is needed.
+
+```sh
+ios/verify.sh "$evidence"                                  # the online game, first iPhone of the newest iOS
+FOG_CITY_SITE_DIR="$game_site" ios/verify.sh "$evidence"   # the bundled game
+ios/verify.sh "$evidence" 'iPad Pro 13-inch (M4)'          # a named simulator
+```
+
+The built-in check ([GameCheck.swift](FogCityGame/GameCheck.swift)) waits for the WebGL start menu, mutes the game, takes the wheel and holds the W key: it sends the page the key event, then a repeat four times a second, as a held key does. It passes when the car moved more than 5 m on the ground. The receipt counts the frames the page drew, the keys it got and the times it lost focus or visibility (the game lets go of held keys then). In a simulator with no window WebKit can stop handing the page its frames: an automated run then hands them over itself after 1.5 s without one, as the Mac check does for a hidden window, and `frames` in the receipt counts both kinds (`nativeFrames`, `handedFrames`). When the check fails, the receipt also gives the game's last input, an open menu or graphics message, and whether the page had focus and was visible; `failure.jpg` shows the screen. The receipt (`smoke.json`) holds the time to the menu, the distance, the picture quality, the viewport, the count of HTTP resources and the errors the game page reported. `driving.jpg` is a picture of the drive. A simulator has the memory of the Mac, so the check does not show whether the city fits in the memory of a real iPhone: that needs a run on a device.
+
+The check never joins a real lobby, writes to the shared leaderboard or counts as a visit: its address always carries `mp=0&board=0&analytics=off`, and in the bundled app its content rules block every address. The App Store screenshots do the same.
+
+The game's `alert()`, `confirm()` and `prompt()` show as iOS alerts with **OK** and **Cancel**: WebKit draws none by itself, and the game asks `confirm()` before it clears the album or deletes the player's leaderboard data. When the game cannot show one (a credits sheet is open), and in an automated run, the app answers at once: OK for an alert, Cancel for the others.
+
+[Unit tests](FogCityGameTests/GameSiteTests.swift) cover the address rules, the offline content rules and the memory rule. They run from the FogCityGame scheme. The app opens no game page while it hosts the tests. [online-servers.spec-node.mjs](../scripts/qa/apple/online-servers.spec-node.mjs) (part of `pnpm test:waterfront`) checks that the online content rules let through exactly the two servers that `waterfront/index.html` names, and nothing else, and that both servers accept the app's origin `fogcity-game://local`.
+
+`--light-picture` and `--full-picture` choose the picture for one launch. [make-app-icon.swift](Tools/make-app-icon.swift) draws the app icon from the game's loading logo; [make-icon.swift](../macos/make-icon.swift) draws the Mac icon set (`macos/Assets.xcassets/AppIcon.appiconset`).
+
+### App Store screenshots
+
+[store-shots.sh](store-shots.sh) builds the bundled app for a named simulator and starts it with `--store-shots`: the five scenes of the Mac app ([StoreShots.swift](../macos/Sources/StoreShots.swift)), in landscape on iPhone and in portrait on iPad, at the simulator's own resolution. App Store Connect needs the iPhone with Dynamic Island (large and medium displays) and the 13-inch iPad. Run the script once for each:
+
+```sh
+FOG_CITY_SITE_DIR="$game_site" ios/store-shots.sh "$shots/iphone-large" 'iPhone 17 Pro Max'       # 2868 x 1320
+FOG_CITY_SITE_DIR="$game_site" ios/store-shots.sh "$shots/iphone-medium" 'iPhone 17 Pro'          # 2622 x 1206
+FOG_CITY_SITE_DIR="$game_site" ios/store-shots.sh "$shots/ipad" 'iPad Pro 13-inch (M5)'           # 2064 x 2752 (portrait)
+FOG_CITY_SITE_DIR="$game_site" ios/store-shots.sh "$shots/race" 'iPhone 17 Pro' race              # one scene
+```
+
+The app saves each picture from WebKit. The script also keeps the simulator's own screenshot of each moment in `simulator/` (in the display's portrait orientation), in case a WebKit picture lacks the 3D view. It checks each picture against the sizes App Store Connect accepts. The iPad pictures are portrait: the iPad simulator runs apps in windows, and iPadOS refuses the app's turn to landscape there. App Store Connect accepts portrait iPad screenshots. In a Debug build on APFS the copy of the game inside the app is a clone, so it takes no extra disk space.
+
+## Fog City Marina: the native slice
+
+Open [FogCity.xcodeproj](FogCity.xcodeproj) in Xcode, select the FogCity scheme and an iPhone or iPad simulator, and run. The application uses UIKit and RealityKit in non-AR mode. Its bundled Marina Boulevard scene works offline.
 
 On iPhone, play in landscape with either side up. On iPad, the game fills a wide window. In a tall window, it centers a 4:3 landscape view so the accelerator and steering stick stay within reach. The Mac window remains resizable.
 
-Open [FogCity.xcodeproj](FogCity.xcodeproj) in Xcode, select the FogCity scheme and an iPhone or iPad simulator, and run. The application uses UIKit and RealityKit in non-AR mode. Its bundled Marina Boulevard scene works offline. The deployment target is iOS 18.
-
 Slide the left thumbstick sideways to steer. Slide the right thumbstick upward for gas and downward to brake. Keep holding down through a stop to reverse. Both sticks are analog and spring back when released. Stop near the gold pickup marker to collect a fare, then stop at the drop-off marker. The restart button returns the cab to its lane.
 
-## Play on Mac
+### Play on Mac
 
 In Xcode, select the FogCity scheme and **My Mac (Mac Catalyst)**. Run to open the offline Marina game in a resizable desktop window. W or Up accelerates, S or Down brakes through a stop into reverse, and A/D or Left/Right steer. The Mac window displays the keyboard controls. iPhone and iPad use the two on-screen thumbsticks.
 
@@ -21,11 +92,11 @@ open "$output/Build/Products/Release-maccatalyst/Fog City Marina.app"
 
 Set `output` to a local build directory first. This produces an ad-hoc-signed app for local use with a macOS 15 (Sequoia) minimum. The Mac app uses bundled USDZ and sky assets and has no network client or server entitlement.
 
-## Included in this slice
+### Included in this slice
 
 The playable road follows about 0.9 km of the game's Marina Boulevard street centerline. The native scene contains 66 Marina facades, terrain elevations, street trees, the Golden Gate Bridge, the Marin Headlands, the game's clear afternoon sky and the yellow convertible. Driving is confined to the Marina corridor. Citywide free roam, pedestrians, traffic, Bay FM, engine audio and web-game progression are future native work.
 
-## Assets and verification
+### Assets and verification
 
 - [Native scene and HUD](FogCity/MarinaController.swift), [drive and fares](FogCity/MarinaDrive.swift), and [thumbsticks](FogCity/Thumbstick.swift).
 - [Marina house exporter](Tools/marina-homes.mjs) calls the game's existing Marina frontage builder and compacts the surveyed [Marin Headlands](../waterfront/art/marin-elevation.md). [Scene baker](Tools/marina-scene.py) adds streets, terrain and trees from the city's [game tile data](../public/tiles/sf).
