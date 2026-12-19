@@ -6,7 +6,7 @@ import { circleBlockedBand, groundWater, meshGroundHeight } from '../../src/sim/
 import { advanceCab, DT } from '../journey.mjs';
 import { streetVehicles, overlapsVehicleHeight } from '../street-vehicles.mjs';
 import { prepareWorld } from '../world.mjs';
-import { createJumpControl, createStuntCourse, deckProfile, DECK, rampCoordinates, rampPoint } from './course.mjs';
+import { createJumpControl, createStuntCourse, deckProfile, DECK, rampContact, rampCoordinates, rampPoint } from './course.mjs';
 
 const source = name => readFileSync(new URL('../../public/tiles/sf/'+name,import.meta.url));
 const { world,route } = prepareWorld(source('world.colliders.bin'),JSON.parse(source('roads.json')),JSON.parse(source('boundary.json')));
@@ -75,5 +75,22 @@ test('fleet roofs block a low jump and leave a high ramp jump clear',()=>{
     const v={state:{y:3.5},model};
     assert.ok(overlapsVehicleHeight(v,{y:3.5+model.heightM-.15}));
     assert.ok(!overlapsVehicleHeight(v,{y:3.5+model.heightM+.2}));
+  }
+});
+
+// (playthrough 2026-12-14: main.js used the course for the start only, so a car drove through both trucks)
+test('the game\'s contact (rampContact): a car from each stunt start climbs the deck and flies; far away the sim keeps its plane',()=>{
+  const contact=rampContact(course);
+  const far=makeCar(0,0,0,ground(0,0));
+  assert.equal(contact.rideSurface(far),undefined);
+  assert.deepEqual(contact.obstacles(far),[]);
+  for(const truck of course.trucks){
+    let car=course.start(truck.id), apex=0, air=0;
+    for(let t=0;t<420;t++){
+      car=advanceCab(world,car,input,contact.obstacles(car),[],1,undefined,{arcadeCab:true,capacity:[4,4,4,4],halfTrack:.82,yawK2:2.1},contact.rideSurface(car));
+      if(!car.grounded){air++;apex=Math.max(apex,car.y-ground(car.x,car.z));}
+      else if(air>20)break;
+    }
+    assert.ok(air>40 && apex>3.1, truck.id+': '+air+' ticks in the air, apex '+apex.toFixed(2)+' m');
   }
 });

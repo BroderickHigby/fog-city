@@ -1,0 +1,132 @@
+# Playthroughs
+
+Bots that play the waterfront game from the start menu on, as players do, and write down what they hit:
+a car that stands with the gas down, a reset with R, a fare that ends without pay, a race that cannot be
+finished, a step of the game that never comes.
+
+```sh
+pnpm dev                                   # the game on http://127.0.0.1:5173/waterfront/
+node scripts/qa/waterfront/playthrough/run.mjs --url http://127.0.0.1:5173/waterfront/ --scenario golden-path --seed 1
+node scripts/qa/waterfront/playthrough/run.mjs --dist ./dist-waterfront --seeds 4 --out /tmp/playthrough   # a built game, every scenario, 4 seeds
+node scripts/qa/waterfront/playthrough/run.mjs --list
+```
+
+The report is `REPORT.md` in the output directory (with `report.json`, one file for each run in `runs/`
+with its trace of the car's position, and the pictures in `pictures/`). The exit code is 1 when a step of
+a scenario failed, 2 when the runner itself failed. `plan.json` names the runs a machine owes, before it
+plays: `--merge` counts a run of a plan that did not come back, and a machine of the workflow that sent no
+plan, as a failed run, so a machine that stopped early does not make a shorter list that passed.
+
+The [Waterfront playthrough](../../../../.github/workflows/waterfront-playthrough.yml) workflow plays every
+scenario on GitHub's runners, on 18 machines (6 at once), and puts the report in the run's summary. It plays
+one seed for each scenario: seed 1 on a pull request, and seed 1 or seed 2 by the date at night, so two nights
+play both. A run by hand takes the seeds and the scenarios as inputs.
+
+**Before you merge a game change**, play the first visit and two fare shifts on your own machine. With a GPU
+the game can play at the runner's top speed (4 times real time), so this takes 10 to 15 minutes:
+
+```sh
+node scripts/qa/waterfront/playthrough/run.mjs --url http://127.0.0.1:5173/waterfront/ --gpu \
+  --scenario golden-path,fares-marina,fares-north-beach,ride-ferry,shift-last-fare --seed 1 --out /tmp/pt-$(date +%s)
+```
+
+## How a bot plays
+
+The bot is a player with a gamepad. The game does not know it is there.
+
+- **Gamepad.** `navigator.getGamepads()` gives the bot's pad. The game polls it on every simulation step, as
+  it polls a real controller, and the pad goes through the game's own input code (dead zones, the signed
+  trigger pedal, the race tune's drift and boost buttons). Keys that act once (R, T, L, Escape) are real
+  key events. Menu buttons are clicked.
+- **Driver** ([bot-core.mjs](bot-core.mjs)). It follows the arrows: the race course, or the route of the
+  booked fare. It plans its speed from the bends ahead, goes to the side of a parked car that stands in
+  its lane, waits behind a queue at a light for as long as its patience lasts, follows or passes a slower
+  car, and lets a car that crosses go first. Three skills (`novice`, `average`, `expert`) set its top
+  speed, its side grip in a bend, its reaction time and its patience. The seed changes each skill by a few
+  percent, so two bots never drive the same line.
+- **Stuck.** When the gas is down and the car stands for 1.5 s, that is a `stuck` finding. The bot backs
+  off and tries again. After three tries in 30 s it presses R (`reset-pressed`). A third R in 90 s is a
+  `softlock`.
+- **Watch** ([page.js](page.js)). Every look at the game is a sample. A jump across the map, water, a
+  roll, 6 s in the air, a fare that ends without pay, a fare that pays $0, the shift's card coming up over
+  a fare (`card-over-fare`), 75 s at one traffic control and 60 s behind traffic that does not move are
+  findings, each with the place, the step of the scenario and (for the worst ones) a picture.
+
+## How it runs fast enough
+
+Under the software renderer (SwiftShader: the cloud containers and GitHub's runners) a drawn frame takes
+about one second. Two things make a run take about its game time:
+
+- **No drawing.** The WebGL draw calls do nothing unless a picture is taken. The game's frame still runs
+  in full (streaming, HUD, the modules with their own frame loops). A frame then costs about 0.1 s.
+- **One clock.** `performance.now`, `Date`, timers and `requestAnimationFrame` run on one virtual clock.
+  Each frame takes `--slice` seconds of game time (0.1 by default: the game at 10 frames a second), and
+  the game's `?perf` film clock steps the simulation by exactly that. Every timer in the game agrees with
+  the simulation, however long a frame takes to make. Game time never runs faster than `--max-speed`
+  times real time (4), so a load that takes two real seconds is at most eight game seconds.
+
+One game needs 6 to 9 GB of memory under the software renderer, so a 16 GB machine runs one browser at a
+time (`--workers 1`). On a machine with a GPU use `--gpu --draw` to play with every frame drawn.
+
+## What a run is not
+
+- It is not a frame rate test (see `frame-test.mjs` for that) and not a picture test.
+- The page has `?perf=1` for the test hooks, with `?readyHold=1` to keep the wait for the city that
+  players have. `quality=low` and `mute=1` are set.
+- A bot never writes to a hosted service: no bot time on the leaderboard, no bot in a multiplayer room, no
+  bot in the analytics. The browser reaches the game's own host and this machine only (`hostGuard` in
+  [session.mjs](session.mjs)), and the page has `mp=0` and `analytics=off`. The run's file lists the other
+  hosts the game asked for (`blockedHosts`).
+- The bot reads the game's state (`__waterfront.info()`), not the screen: it does not find a button that
+  is on the page but hidden behind another element, and it does not see a wall that is drawn but has no
+  collider. It finds what stops the car, the money and the steps of the game.
+- A `stuck` finding at a place in one run can be the bot's own driving. The same place in many runs with
+  other seeds and skills is the game.
+
+## Scenarios
+
+A scenario is a module in [scenarios/](scenarios/) that exports `scenario` (or a list, `scenarios`):
+
+```js
+export const scenario = {
+  id: 'golden-path', title: 'First visit: ...', minutes: 45,   // the real time one run may take
+  async run(s) {                                                 // s: a Session (session.mjs)
+    await s.step('Open the game', async () => { await s.boot({ opening: '1' }); });
+    await s.step('Press "Start race"', async () => { await s.click('#sticky-intro-race'); ... });
+    await s.step('Race', () => s.drive('the finish line', { kind: 'race' }, (v) => v.race.phase !== 'racing', { sim: 900, progress: (v) => v.race.s }));
+  },
+};
+```
+
+- `s.step(name, fn)`: one named step. A step that throws is a failed step with a picture; the scenario
+  decides whether to go on.
+- `s.boot(query)`: a new browser profile (a first visit) on the game with these URL parameters.
+- `s.view()`: the game now (`page.js` `pt.view`): mode, car, route, fare, earnings, race, shift, memory.
+- `s.goal(goal)`: what the bot does: `{ kind: 'idle' | 'brake' | 'race' | 'route' | 'points' | 'walk' }`.
+  `route` follows the game's current route (`{ stop }` pulls up there); `race` follows the course.
+- `s.drive(what, goal, done, { sim, progress, stall })`: set the goal and wait for `done(view)`; fails when
+  `progress(view)` has not grown for `stall` game seconds.
+- `s.until(what, done, { sim, wall })`: wait in game time (and at most `wall` real seconds).
+- `s.click(selector)`, `s.key('r')`, `s.tap(button)`: a menu button, a key, a pad button.
+
+A scenario can bring its own browser and page parts, so a new kind of play needs no change to `page.js`:
+
+- `viewport: { width, height }` and `context: { hasTouch: true, isMobile: true, userAgent }` (Playwright's
+  context options) for a phone or a tablet.
+- `page: new URL('./touch.page.js', import.meta.url)` (a file, or a list): run in the page after the bot,
+  with `pt` (`window.__pt`) in reach. It adds `pt.goals.<kind> = (info, game, bot) => input` for a goal of
+  its own (`{ throttle, brake, steer }` as the driver's, `{ pad: { axes, buttons } }` for the pad as it is,
+  `{ pad: null }` when it plays by keys or touches of its own) and `pt.views.<name> = (info, game) => ...`
+  for `view.extra.<name>`.
+
+Now there are:
+
+| Scenario | What it plays |
+|---|---|
+| `golden-path` | A first visit: Start race, the opening race to Marina Boulevard, the $1,000, the Marina Boulevard pickup, the drive to Golden Gate Park, the fare on the meter, the next fare. |
+| `fares-<start>` | Drive from one of the 17 starts of the menu: fares one after the other until the shift's card (5 fares or 5 minutes), "Drive free", and a free drive after it. Fails when the card's total is not the money the meter got in the shift. |
+| `shift-last-fare` | A fare shift from Marina Green in which the taxi is still on its way to a booked rider when the 5 minutes end (the bot stands 30 m short of the pickup until then). Fails when the card comes up over the pickup, and when the card does not count every paid fare. |
+| `ride-<start>` | "More", then "Ride along" from the same 17 starts: the game's own driver takes fares for ten game minutes with the pad at rest. Fails when the taxi stands for two minutes with nothing to wait for, when no fare is paid, or when the ride ends by itself. Counts the game's rescues of its own driver. Then the player takes the wheel. |
+
+The bot's pure parts have a spec: `node --test scripts/qa/waterfront/playthrough/bot-core.spec-node.mjs`
+(part of `pnpm test:waterfront`).

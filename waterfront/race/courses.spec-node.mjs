@@ -77,6 +77,18 @@ test('the loader builds every course: the north course is the game\'s route, the
   assert.equal(near[0].course.id, 'wharf');
 });
 
+test('the wharf course\'s keep-clear block still covers its Hyde St block, from the Jefferson St corner to past the Beach St turn', () => {
+  // (race-traffic.mjs: no street car there in a race; the playthrough's car stood at -2372, -1262 behind their queue)
+  const wharf = city.courses.find((c) => c.id === 'wharf'), [[from, to]] = wharf.keepClear, hyde = [];
+  for (let s = 900; s <= 1400; s += 5) if (wharf.route.street(s).name === 'Hyde St') hyde.push(s);
+  assert.ok(hyde.length >= 15, 'the course runs on Hyde St for ' + hyde.length * 5 + ' m');
+  assert.ok(from <= hyde[0] && hyde[0] - from <= 40, `Hyde St from ${hyde[0]} m, kept clear from ${from} m`);
+  assert.ok(hyde.at(-1) + 25 <= to, `Hyde St to ${hyde.at(-1)} m, kept clear to ${to} m`);
+  assert.equal(wharf.route.street(to).name, 'Beach St', 'the block ends on Beach St, past the turn');
+  const stuck = wharf.route.nearest(-2372, -1262);
+  assert.ok(stuck.s >= from && stuck.s <= to && stuck.dist < 10, JSON.stringify(stuck));
+});
+
 test('the coast and ballpark grids use the matching leaderboard courses and have room to boost', () => {
   for (const [id, closed, street] of [['ocean', true, 'Great Hwy'], ['south-beach', false, 'King St']]) {
     const c = byId(id);

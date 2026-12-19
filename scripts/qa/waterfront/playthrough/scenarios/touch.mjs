@@ -1,0 +1,432 @@
+// Touch play on a phone and a tablet: the same player as the other scenarios, with two thumbs on the
+// game's touch sticks and a finger for its buttons (touch.mjs: real touch input from the DevTools
+// protocol). The pad is hidden from the game, so it shows its touch layout and touch prompts.
+//
+//  touch-golden-path-<phone-landscape | phone-portrait>: the first visit by touch: Start race, the race on
+//    auto gas with the left stick, the $1,000, the Marina Boulevard pickup, the drive to Golden Gate Park,
+//    the fare paid, Find a fare, the Menu.
+//  touch-fares-<start>: a fare shift by touch to its card, "Drive free", the Menu, getting out and in.
+//  touch-ride-<start>: More > Ride along, then "Take the wheel" by touch and a drive.
+//  touch-wall: into a wall: reverse out with the drive stick ("Hold down to reverse"), and the reset a
+//    touch player has in place of the R key.
+//  touch-layout-<device>: the thumb rules (in the screen and its safe area, 44 px, not covered, no overlap,
+//    no cut text) in the start menu, the race, a fare, a card and the Menu, then the device turned.
+import { StepFailed, sleep } from '../session.mjs';
+import { TouchPlayer } from '../touch.mjs';
+import { DEVICES, contextFor } from '../touch-core.mjs';
+import { driveFare } from './fares.mjs';
+
+const dollars = (cents) => '$' + (cents / 100).toFixed(2);
+const PAGE = new URL('../touch.page.js', import.meta.url);
+const device = (name) => ({ viewport: DEVICES[name].viewport, context: contextFor(name), page: PAGE });
+
+/** Boot on a device and get the touch player's hands ready. Returns the player. */
+async function open(s, name, query) {
+  // (PT_TOUCH_QUERY='{"thumbhelp":"0"}': an extra address parameter, to compare a game option)
+  await s.boot({ ...query, ...JSON.parse(process.env.PT_TOUCH_QUERY || '{}') });
+  // (a player taps once the loading view is gone: before the city's first frame Ride along and Start race are
+  // disabled, and the start menu still moves its buttons)
+  for (let t0 = Date.now(); !(await s.eval(() => document.body.classList.contains('city-ready'))); ) {
+    if (Date.now() - t0 > 120000) throw new StepFailed('The loading view did not go within 120 s of real time');
+    await sleep(250);
+  }
+  // (then the start menu settles: its help line and buttons still move for a moment, and a tap there lands on
+  // the control that moved under it; a player looks first)
+  let box = null;
+  for (let t0 = Date.now(); Date.now() - t0 < 6000; ) {
+    const now = await s.eval(() => [...document.querySelectorAll('#intro button, #intro select')].filter((b) => b.getClientRects().length).map((b) => { const r = b.getBoundingClientRect(); return Math.round(r.x) + ',' + Math.round(r.y); }).join(' '));
+    if (now === box) break;
+    box = now;
+    await sleep(500);
+  }
+  const v = await s.view();
+  const hands = await new TouchPlayer(s, name).start();
+  s.hands = hands;
+  const coarse = await s.eval(() => matchMedia('(pointer: coarse)').matches);
+  if (!coarse) throw new StepFailed('The page does not see a touch screen ((pointer: coarse) is false)');
+  return { v, hands };
+}
+/** Run the scenario body with the touch player's record put in the run's file at the end. */
+function withHands(body) {
+  return async (s, o) => {
+    try { await body(s, o); }
+    finally {
+      if (s.hands) {
+        await s.hands.stop();
+        const r = s.hands.report();
+        const problems = r.layout.flatMap((l) => l.problems.map((p) => ({ where: l.where, device: l.device, ...p })));
+        await s.step('Touch record', async () => ({ device: r.device, taps: r.taps.length, failedTaps: r.taps.filter((t) => t.state !== 'ok' || t.covered), resets: r.resets, layoutLooks: r.layout.length, layoutProblems: problems, errors: r.errors,
+          clock: (await s.view()).extra.touch }));
+      }
+    }
+  };
+}
+
+/** Open the Menu by touch, look at it, and close it by touch. */
+async function menuByTouch(s, where) {
+  return s.step('Open and close the Menu by touch', async () => {
+    await s.hands.tap('#menu');
+    await s.until('the Menu to open', (v) => v.menuOpen, { sim: 5, wall: 30 });
+    const problems = await s.hands.look(where + ': Menu open');
+    // The Menu's own close: the same Menu button (it stays on top of the open panel).
+    await s.hands.tap('#menu');
+    const v = await s.until('the Menu to close', (v) => !v.menuOpen, { sim: 5, wall: 30 });
+    return { layoutProblems: problems.length, mode: v.mode };
+  });
+}
+
+/** Get out by touch, walk a few steps with the Walk button, come back and get in by touch. */
+async function outAndIn(s) {
+  return s.step('Get out and back in by touch', async () => {
+    await s.goal({ kind: 'brake' });
+    await s.until('the taxi to stand', (v) => Math.abs(v.car.speed) < .3, { sim: 20 });
+    await s.goal({ kind: 'idle' });
+    const label = await s.until('a Get out button', (v) => v.extra.touch?.interact, { sim: 10 });
+    await s.hands.tap('#touch-interact');
+    const out = await s.until('the player to be on foot', (v) => v.onFoot, { sim: 10, wall: 40 });
+    const look = await s.hands.look('on foot');
+    // (walk 6 m away from the door with the Walk button and the left stick, then back to the taxi)
+    const side = { x: out.onFoot.x + (out.onFoot.x - out.car.x) * 3, z: out.onFoot.z + (out.onFoot.z - out.car.z) * 3 };
+    await s.drive('a few steps away', { kind: 'walk', to: side, within: 1.5 }, (v) => !v.onFoot || Math.hypot(v.onFoot.x - side.x, v.onFoot.z - side.z) < 2, { sim: 25 });
+    const away = await s.view();
+    await s.drive('back to the taxi door', { kind: 'walk', to: { x: out.onFoot.x, z: out.onFoot.z }, within: 1 }, (v) => !v.onFoot || /taxi|get in/i.test(v.extra.touch?.interact ?? ''), { sim: 25 });
+    await s.goal({ kind: 'idle' });
+    const offer = (await s.view()).extra.touch?.interact;
+    await s.hands.tap('#touch-interact');
+    const v = await s.until('the player to be in the taxi', (v) => !v.onFoot, { sim: 10, wall: 40 });
+    return { outLabel: label.extra.touch.interact, inLabel: offer, walked: Math.round(Math.hypot(away.onFoot?.x - out.onFoot.x, away.onFoot?.z - out.onFoot.z)), onFootLayoutProblems: look.length, mode: v.mode };
+  });
+}
+
+/** After a lift of the thumbs the sticks must read zero (no stick stays held). */
+async function sticksAtRest(s, where) {
+  await s.hands.lift();
+  await s.goal({ kind: 'idle' });
+  const v = await s.pass(1);
+  const t = v.extra.touch;
+  if (t.steer !== 0 || t.drive !== 0) await s.eval(([where, t]) => window.__pt.finding('touch-stick-held', { where, steer: t.steer, drive: t.drive }), [where, t]);
+  return t;
+}
+
+// ------------------------------------------------------------------ the first visit by touch
+function goldenPath(name) {
+  return {
+    id: 'touch-golden-path-' + name, title: `First visit by touch (${DEVICES[name].label}): race, $1,000, Marina pickup, Golden Gate Park`,
+    query: { opening: '1' }, minutes: 50, ...device(name),
+    run: withHands(async (s) => {
+      const start = await s.step('Open the game on the phone (first visit)', async () => {
+        const { v, hands } = await open(s, name, { opening: '1' });
+        if (v.mode !== 'intro') throw new StepFailed(`The game opened in "${v.mode}", not on its start menu`);
+        const guide = await s.eval(() => document.querySelector('#intro .touch-guide')?.textContent?.trim() ?? null);
+        const problems = await hands.look('start menu');
+        return { bootSeconds: s.bootSeconds, guide, layoutProblems: problems.length };
+      });
+      if (!start.ok) return;
+
+      const grid = await s.step('Tap "Start race"', async () => {
+        await s.hands.tap('#sticky-intro-race');
+        const v = await s.until('the race to leave the menu', (v) => v.mode === 'driver' && v.race.phase !== 'idle', { sim: 20, wall: 90 });
+        if (v.race.course !== 'opening') throw new StepFailed(`The race is on course "${v.race.course}", not the opening course`);
+        await s.hands.look('race grid');
+        // No thumb on the screen: the race's auto gas must start the taxi at the green light.
+        const go = await s.until('the green light', (v) => v.race.phase === 'racing', { sim: 90, wall: 300 });
+        const moving = await s.until('the taxi to go on auto gas', (v) => v.car.speed > 3, { sim: 6, fail: (v) => (v.race.phase !== 'racing' ? `the race is "${v.race.phase}"` : null) })
+          .catch((error) => { throw new StepFailed('Auto gas did not start: with no thumb on the screen the taxi stands after the green light (' + error.message + ')'); });
+        return { greenAfter: +go.t.toFixed(1), autoGasAfter: +(moving.t - go.t).toFixed(1), speed: +moving.car.speed.toFixed(1) };
+      });
+      if (!grid.ok) return;
+
+      const race = await s.step('Race to Marina Boulevard (auto gas, left stick)', async () => {
+        let looked = false;
+        const v = await s.drive('the finish line', { kind: 'race' }, (v) => !['racing', 'countdown', 'grid'].includes(v.race.phase),
+          { sim: 900, progress: (v) => v.race.s, stall: 75, fail: (v) => { if (!looked && v.race.s > 600) { looked = true; s.hands.look('racing').catch(() => {}); } return null; } });
+        const end = await s.until('the race to end', (v) => v.race.phase === 'idle' && v.race.result, { sim: 30 });
+        const r = end.race.result;
+        return { seconds: +v.race.seconds.toFixed(1), place: r.position, of: r.order.length, respawns: end.race.respawns, reward: r.reward ?? null };
+      });
+      if (!race.ok) return;
+
+      await s.step('Get $1,000 for the first race', async () => {
+        const v = await s.until('the purse on the meter', (v) => v.earnings.cents !== 0, { sim: 15 });
+        if (v.earnings.cents !== 100000) throw new StepFailed(`The meter shows ${dollars(v.earnings.cents)} after the first race, not $1,000.00`);
+        return { cents: v.earnings.cents };
+      });
+      const booked = await s.step('Marina Boulevard pickup is booked', async () => {
+        const v = await s.until('the pickup', (v) => v.fare.phase === 'pickup' && v.fare.target, { sim: 15 });
+        await s.hands.look('fare to pickup');
+        return { pickup: v.fare.booking.pickup, drop: v.fare.booking.drop, quote: v.fare.quote };
+      });
+      if (!booked.ok) return;
+      const pickup = await s.step('Pull up at the pickup', async () => {
+        const target = s.last.fare.target;
+        const v = await s.drive('the rider to get in', { kind: 'route', stop: { x: target.x, z: target.z, heading: target.heading, s: target.s } },
+          (v) => v.fare.phase === 'drop', { sim: 240, progress: (v) => (v.fare.phase === 'pickup' && Math.abs(v.car.speed) < .7 && v.fare.passenger ? 1e9 : v.route.s), stall: 60,
+            fail: (v) => (v.fare.phase !== 'pickup' && v.fare.phase !== 'drop' ? `the fare is "${v.fare.phase}"` : null) });
+        return { boardedAt: +v.t.toFixed(1) };
+      });
+      if (!pickup.ok) return;
+      const drop = await s.step('Drive to Golden Gate Park', async () => {
+        const target = s.last.fare.target;
+        let looked = false;
+        const v = await s.drive('the drop-off', { kind: 'route', stop: { x: target.x, z: target.z, heading: target.heading, s: target.s } },
+          (v) => v.fare.phase === 'complete', { sim: 1500, progress: (v) => v.route.s, stall: 90,
+            fail: (v) => { if (!looked && v.route.s > 1500) { looked = true; s.hands.look('fare with rider').catch(() => {}); } return v.fare.phase !== 'drop' && v.fare.phase !== 'complete' ? `the fare is "${v.fare.phase}"` : null; } });
+        return { metres: Math.round(v.route.s) };
+      });
+      if (!drop.ok) return;
+      await s.step('Get paid for the fare', async () => {
+        const v = await s.until('the receipt', (v) => v.receipt && v.earnings.rides === 1, { sim: 60 });
+        if (v.receipt.amount <= 0) throw new StepFailed(`The fare paid ${dollars(v.receipt.amount)} (quote ${dollars(v.receipt.quote)})`);
+        return { amount: v.receipt.amount, cents: v.earnings.cents };
+      });
+      await s.step('Tap "Find a fare" for the next one', async () => {
+        await s.goal({ kind: 'brake' });
+        await s.until('the rider to walk off', (v) => v.fare.phase !== 'drop' && !['boarded', 'exiting', 'alighting'].includes(v.fare.passenger), { sim: 60 });
+        await s.goal({ kind: 'idle' });
+        const before = s.last.fare.tripId;
+        await s.hands.tap('#hail');
+        const v = await s.until('a new booking', (v) => v.fare.phase === 'pickup' && v.fare.tripId !== before, { sim: 30 });
+        return { pickup: v.fare.booking.pickup, drop: v.fare.booking.drop };
+      });
+      await menuByTouch(s, 'after the first fare');
+      await s.step('No stick stays held after the thumbs lift', async () => sticksAtRest(s, 'after the first visit'));
+    }),
+  };
+}
+
+// ------------------------------------------------------------------ a fare shift by touch
+const FARE_STARTS = { marina: 'Marina Green', 'north-beach': 'Columbus Avenue' };
+function fares(start, name) {
+  return {
+    id: 'touch-fares-' + start, title: `Fare shift by touch from ${name} (iPhone landscape)`, query: { view: start }, minutes: 45, ...device('phone-landscape'),
+    run: withHands(async (s) => {
+      const opened = await s.step('Open the game and tap Drive', async () => {
+        const { v } = await open(s, 'phone-landscape', { view: start });
+        if (v.mode === 'intro') await s.hands.tap('#drive');
+        const d = await s.until('the drive to start', (v) => v.mode === 'driver', { sim: 10, wall: 60 });
+        await s.hands.look('driving');
+        return { bootSeconds: s.bootSeconds, at: { x: Math.round(d.car.x), z: Math.round(d.car.z) } };
+      });
+      if (!opened.ok) return;
+      let fares = 0, paid = 0;
+      for (let n = 1; n <= 6; n++) {
+        if (s.last.sticky?.card) break;
+        fares++;
+        if (await driveFare(s, n, { ask: () => s.hands.tap('#hail', { must: false }) })) paid++;
+        else if (fares - paid >= 2) break;
+        const v = await s.view();
+        if (v.sticky?.card || (v.sticky && !v.sticky.shift.on && fares >= 1 && v.sticky.shift.done)) break;
+      }
+      await s.step('The shift card comes: tap "Drive free"', async () => {
+        await s.goal({ kind: 'brake' });
+        const v = await s.until('the shift card', (v) => v.sticky?.card === 'sticky-shift-card', { sim: 330 });
+        await s.goal({ kind: 'idle' });
+        const problems = await s.hands.look('shift card');
+        await s.hands.tap('.sticky-card button', { text: 'Drive free' });
+        await s.until('the card to close', (v) => !v.sticky?.card, { sim: 10, wall: 30 });
+        return { fares: v.sticky.shift.fares, cents: v.sticky.shift.cents, driven: fares, paid, layoutProblems: problems.length };
+      });
+      await s.step('Drive on after the shift', async () => {
+        const from = (await s.view()).route.s;
+        await s.drive('200 m of free driving', { kind: 'route' }, (v) => v.route.s > from + 200 || v.route.s > v.route.length - 30 || v.fare.phase === 'pickup', { sim: 120, progress: (v) => v.route.s, stall: 45 });
+      });
+      await menuByTouch(s, 'free drive');
+      await outAndIn(s);
+      await s.step('No stick stays held after the thumbs lift', async () => sticksAtRest(s, 'after the shift'));
+    }),
+  };
+}
+
+// ------------------------------------------------------------------ ride along by touch
+const RIDE_STARTS = { ferry: 'Ferry Building' };
+function ride(start, name) {
+  return {
+    id: 'touch-ride-' + start, title: `Ride along by touch from ${name}, then take the wheel (iPhone portrait)`, query: { view: start }, minutes: 25, ...device('phone-portrait'),
+    run: withHands(async (s) => {
+      const opened = await s.step('Open the game, tap More, then Ride along', async () => {
+        const { v } = await open(s, 'phone-portrait', { view: start });
+        const taps = [];
+        if (v.mode === 'intro') {
+          // (Ride along is in the start menu's More list. A player taps what shows, and taps again when a tap did
+          // nothing: a tap while the menu still arranges itself can be lost)
+          for (let k = 0; k < 6; k++) {
+            const at = await s.eval(() => {
+              const shown = (id) => { const e = document.querySelector(id); return Boolean(e && e.getClientRects().length && !e.closest('[hidden]')); };
+              const i = document.getElementById('intro');
+              return { intro: Boolean(i && !i.hidden && getComputedStyle(i).display !== 'none'), tour: shown('#tour'), more: shown('.mc-more-btn') };
+            });
+            if (!at.intro) break;
+            taps.push(at.tour ? 'Ride along' : at.more ? 'More' : 'Options');
+            if (at.tour) await s.hands.tap('#tour', { must: false });
+            else if (at.more) await s.hands.tap('.mc-more-btn', { must: false });
+            else await s.hands.tap('#start-options', { must: false });
+            await sleep(1000);
+          }
+        }
+        const d = await s.until('the ride to start', (v) => v.mode === 'tour', { sim: 10, wall: 60 });
+        await s.goal({ kind: 'idle' });
+        return { at: { x: Math.round(d.car.x), z: Math.round(d.car.z) }, taps };
+      });
+      if (!opened.ok) return;
+      await s.step('Ride for two minutes', async () => {
+        const v0 = await s.view();
+        const v = await s.until('two minutes of ride along', (v) => v.t > v0.t + 120, { sim: 150, fail: (v) => (v.mode !== 'tour' ? `the ride ended by itself (mode ${v.mode})` : null) });
+        await s.hands.look('ride along');
+        return { metres: Math.round(Math.hypot(v.car.x - v0.car.x, v.car.z - v0.car.z)), take: await s.eval(() => { const b = document.getElementById('sticky-take'); return b && !b.hidden ? b.textContent.trim() : null; }) };
+      });
+      await s.step('Tap "Take the wheel" and drive', async () => {
+        await s.hands.tap('#sticky-take');
+        const v1 = await s.until('the player to drive', (v) => v.mode === 'driver', { sim: 10, wall: 40 });
+        const from = v1.route.s;
+        await s.drive('200 m by touch', { kind: 'route' }, (v) => Math.abs(v.route.s - from) > 200 || v.fare.phase === 'complete', { sim: 120, progress: (v) => v.route.s, stall: 45 });
+        await s.hands.look('driving after ride along');
+      });
+      await s.step('No stick stays held after the thumbs lift', async () => sticksAtRest(s, 'after ride along'));
+    }),
+  };
+}
+
+// ------------------------------------------------------------------ a wall: reverse, and the reset by touch
+function wall() {
+  return {
+    id: 'touch-wall', title: 'Into a wall by touch: reverse out with the drive stick, and reset without an R key (iPhone landscape)', query: { view: 'ferry' }, minutes: 20, ...device('phone-landscape'),
+    run: withHands(async (s) => {
+      const opened = await s.step('Open the game and tap Drive', async () => {
+        const { v } = await open(s, 'phone-landscape', { view: 'ferry' });
+        if (v.mode === 'intro') await s.hands.tap('#drive');
+        const d = await s.until('the drive to start', (v) => v.mode === 'driver', { sim: 10, wall: 60 });
+        return { at: { x: Math.round(d.car.x), z: Math.round(d.car.z), heading: +d.car.heading.toFixed(2) } };
+      });
+      if (!opened.ok) return;
+      // The Ferry Building's front: the cab is put on the forecourt with its nose to the building (a test
+      // hook for the start place; the drive into the wall is the player's).
+      const hit = await s.step('Drive into the Ferry Building wall', async () => {
+        const v0 = await s.view();
+        const wall = await s.eval(() => {
+          const w = window.__waterfront;
+          // (east: the building stands east of The Embarcadero at the clock tower, origin 0, 0)
+          return w.placeCar?.(-60, 0, Math.PI / 2) ?? null;
+        });
+        await s.pass(1);
+        const point = { x: v0.car.x, z: v0.car.z };
+        const v = await s.drive('the wall', { kind: 'points', points: [[-60, 0], [40, 0]], top: 6 }, (v) => v.bot.backoffs > 0 || (v.car.hits ?? 0) > (v0.car.hits ?? 0), { sim: 30 }).catch(() => s.view());
+        return { placed: wall, from: point, at: { x: Math.round(v.car.x), z: Math.round(v.car.z) }, hits: v.car.hits, hint: v.extra.touch?.resetHint };
+      });
+      if (!hit.ok) return;
+      await s.step('Hold the drive stick down to reverse', async () => {
+        await s.goal({ kind: 'idle' });
+        await s.pass(1);
+        const v0 = await s.view();
+        const hint = v0.extra.touch?.resetHint;
+        // (a stick pulled full down, held, as "Hold down to reverse" says: the bot's input with reverse)
+        await s.eval(() => { window.__pt.goals.reverse = () => ({ throttle: 0, brake: 0, reverse: 1, steer: 0 }); });
+        await s.goal({ kind: 'reverse' });
+        const v = await s.until('the taxi to back away 4 m', (v) => Math.hypot(v.car.x - v0.car.x, v.car.z - v0.car.z) > 4, { sim: 10 });
+        await s.goal({ kind: 'brake' });
+        return { hintBefore: hint, backed: +Math.hypot(v.car.x - v0.car.x, v.car.z - v0.car.z).toFixed(1), speed: +v.car.speed.toFixed(1), seconds: +(v.t - v0.t).toFixed(1) };
+      });
+      await s.step('Stuck at the wall: the reset a touch player has', async () => {
+        await s.goal({ kind: 'idle' });
+        await s.eval(() => { window.__pt.goals.push = () => ({ throttle: 1, brake: 0, steer: 0 }); });
+        const v0 = await s.view();
+        // (gas held into the wall: the game's reset prompt shows; a touch player taps what it offers)
+        await s.goal({ kind: 'push' });
+        const shown = await s.until('the reset prompt', (v) => v.extra.touch?.resetHint, { sim: 20 }).catch(() => null);
+        await s.goal({ kind: 'idle' });
+        if (!shown) throw new StepFailed('Gas held into the wall for 20 s: the game showed no reset prompt');
+        const button = await s.eval(() => { const b = document.querySelector('#reset-hint button'); return b && !b.hidden; });
+        if (!button) throw new StepFailed(`The reset prompt shows "${shown.extra.touch.resetHint}" with no Reset button to tap`);
+        await s.hands.tap('#reset-hint button');
+        const v = await s.until('the taxi to be put back', (v) => Math.hypot(v.car.x - shown.car.x, v.car.z - shown.car.z) > 3, { sim: 8, wall: 30 });
+        return { prompt: shown.extra.touch.resetHint, after: +(shown.t - v0.t).toFixed(1), movedTo: { x: Math.round(v.car.x), z: Math.round(v.car.z) } };
+      });
+      await s.step('Return to route from the Menu by touch', async () => {
+        await s.hands.tap('#menu');
+        await s.until('the Menu to open', (v) => v.menuOpen, { sim: 5, wall: 30 });
+        const v0 = await s.view();
+        await s.hands.openMore();
+        await s.hands.tap('#recover');
+        const v = await s.until('the Menu to close', (v) => !v.menuOpen, { sim: 5, wall: 30 }).catch(() => s.view());
+        if (v.menuOpen) await s.hands.tap('#menu', { must: false });
+        return { moved: +Math.hypot(v.car.x - v0.car.x, v.car.z - v0.car.z).toFixed(1), menuClosed: !v.menuOpen };
+      });
+    }),
+  };
+}
+
+// ------------------------------------------------------------------ the thumb rules on each device
+function layout(name) {
+  const turned = { 'phone-landscape': 'phone-portrait', 'phone-portrait': 'phone-landscape', 'ipad-landscape': 'ipad-portrait', 'ipad-portrait': 'ipad-landscape' }[name];
+  return {
+    id: 'touch-layout-' + name, title: `Thumb rules on ${DEVICES[name].label}: menu, race, fare, card, Menu, turned`, query: { opening: '1' }, minutes: 30, ...device(name),
+    run: withHands(async (s) => {
+      const opened = await s.step('Start menu', async () => {
+        await open(s, name, { opening: '1' });
+        const a = await s.hands.look('start menu');
+        // (the start menu's Options panel and its More list)
+        let b = [], c = [];
+        if ((await s.hands.tap('#start-options', { must: false })).state === 'ok') {
+          b = await s.hands.look('start menu options');
+          if ((await s.hands.tap('.mc-more-btn', { must: false })).state === 'ok') {
+            c = await s.hands.look('start menu more');
+            await s.hands.tap('.mc-more-head button', { must: false });
+          }
+          await s.hands.tap('button', { text: 'Back to grid', must: false });
+        }
+        return { problems: a.length + b.length + c.length };
+      });
+      if (!opened.ok) return;
+      await s.step('Race grid and racing', async () => {
+        await s.hands.tap('#sticky-intro-race');
+        await s.until('the race', (v) => v.mode === 'driver' && v.race.phase !== 'idle', { sim: 20, wall: 90 });
+        const a = await s.hands.look('race grid');
+        await s.until('the green light', (v) => v.race.phase === 'racing', { sim: 90, wall: 300 });
+        await s.drive('400 m of the race', { kind: 'race' }, (v) => v.race.s > 400 || v.race.phase !== 'racing', { sim: 90, progress: (v) => v.race.s, stall: 45 });
+        const b = await s.hands.look('racing');
+        return { problems: a.length + b.length };
+      });
+      await s.step('Menu during the race', async () => {
+        await s.hands.tap('#menu');
+        await s.until('the Menu', (v) => v.menuOpen, { sim: 5, wall: 30 });
+        const a = await s.hands.look('Menu (race)');
+        await s.hands.tap('#menu');
+        await s.until('the Menu to close', (v) => !v.menuOpen, { sim: 5, wall: 30 });
+        return { problems: a.length };
+      });
+      await s.step(`Turn the device (${DEVICES[turned].label})`, async () => {
+        await s.hands.rotate(turned);
+        await s.pass(2);
+        const a = await s.hands.look('racing, turned');
+        // (the distance before: s.last is the view the test reads, so it cannot be the start)
+        const from = (await s.view()).race.s;
+        await s.drive('200 m more', { kind: 'race' }, (v) => v.race.s > from + 200 || v.race.phase !== 'racing', { sim: 60, progress: (v) => v.race.s, stall: 45 });
+        await s.hands.tap('#menu');
+        await s.until('the Menu', (v) => v.menuOpen, { sim: 5, wall: 30 });
+        const b = await s.hands.look('Menu, turned');
+        await s.hands.tap('#menu');
+        await s.hands.rotate(name);
+        await s.pass(2);
+        const c = await s.hands.look('racing, turned back');
+        return { problems: a.length + b.length + c.length };
+      });
+      await s.step('A fare and its card on the same device', async () => {
+        // (Menu > Start taxi fare leaves the race; the fare's own panel and the meter show)
+        await s.hands.tap('#menu');
+        await s.until('the Menu', (v) => v.menuOpen, { sim: 5, wall: 30 });
+        await s.hands.tap('#fare', { must: false });
+        if ((await s.view()).menuOpen) await s.hands.tap('#menu', { must: false });
+        const v = await s.until('a fare', (v) => v.fare.phase === 'pickup' || v.fare.phase === 'drop', { sim: 30 }).catch(() => s.view());
+        const a = await s.hands.look('fare');
+        return { fare: v.fare.phase, problems: a.length };
+      });
+    }),
+  };
+}
+
+export const scenarios = [
+  goldenPath('phone-landscape'), goldenPath('phone-portrait'),
+  ...Object.entries(FARE_STARTS).map(([k, n]) => fares(k, n)),
+  ...Object.entries(RIDE_STARTS).map(([k, n]) => ride(k, n)),
+  wall(),
+  ...['phone-landscape', 'phone-portrait', 'ipad-landscape', 'ipad-portrait'].map(layout),
+];
