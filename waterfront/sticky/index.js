@@ -17,7 +17,7 @@ import { toLocal } from '../../src/geo/project.ts';
 import { fareDirection } from '../fare-arrows.mjs';
 import { OPENING_COURSE, OPENING_SIGHTS, SIGHT_SHOW, sightAt, openingWanted, needsGridPlace } from './opening-course.mjs';
 import { createStyle, stepStyle, multiplier, LABELS } from './combo.mjs';
-import { SHIFT, MOODS, startShift, createShift, tickShift, bookedFare, unbookFare, boarded, styleEvents, settleFare, dropFare, shiftDollars, clockText } from './fare-run.mjs';
+import { SHIFT, MOODS, startShift, createShift, tickShift, bookedFare, unbookFare, boarded, styleEvents, settleFare, dropFare, shiftDollars, clockText, mayAskRider } from './fare-run.mjs';
 import { createStore } from './store.mjs';
 import { autoName, pickBoard, cleanName, createLocalBoard, OPENING_RECORD } from './board.mjs';
 import { nameKeeper } from '../menu-clean/name.mjs';
@@ -241,8 +241,8 @@ export function attachSticky(ctx) {
     if (ask) { seen.againAt = performance.now(); seen.againMs = null; askRider(); }
   }
   function askRider() {
-    const g = get();
-    if (g.mode === 'driver' && !g.walking && !g.target) act.requestRider();
+    // (not while the menu is open: the booking would close it under the player, fare-run.mjs mayAskRider)
+    if (mayAskRider(get())) act.requestRider();
     seen.askAt = performance.now();
   }
   function showPay(pay) {
@@ -315,7 +315,7 @@ export function attachSticky(ctx) {
     // (in Ride along the shift card waits until the rider is out: fare-run.mjs tickShift)
     if (!paused) shift = tickShift(shift, dt, { tour: g.mode === 'tour' });
     // no passenger and nothing asked for a while: ask again (a hail ahead, or dispatch)
-    if (shift.on && !shift.done && !g.target && !trip && performance.now() - seen.askAt > 6000) askRider();
+    if (!paused && shift.on && !shift.done && !g.target && !trip && performance.now() - seen.askAt > 6000) askRider();
     if (shift.on && shift.done) endShift();
   }
 
