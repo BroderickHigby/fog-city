@@ -1,0 +1,249 @@
+// The loading bar's model (progress.mjs) against recorded loads (progress.loads.json), and what the
+// bar remembers between visits (bar.js recall and remember).
+//
+// A recorded load is: when each start-up mark came, how long the task that builds the world took,
+// and how many kilobytes of the start had arrived at each moment. The bar is right when it shows
+// the share of the wait that is over: a straight line from the page opening to the first frame.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createLoadProgress, HOLD_AT, REFERENCE, STAGES, WEBKIT } from './progress.mjs';
+import { recall, remember } from './bar.js';
+
+const LOADS = JSON.parse(readFileSync(new URL('./progress.loads.json', import.meta.url), 'utf8'));
+const load = (name) => LOADS.find((l) => l.name === name);
+
+/** Bytes of the start in hand at `ms`: straight between the recorded moments. */
+function bytesAt(kb, ms) {
+  let [t0, v0] = [0, 0];
+  for (const [t1, v1] of kb) {
+    if (ms < t1) return (v0 + (v1 - v0) * (ms - t0) / (t1 - t0)) * 1000;
+    [t0, v0] = [t1, v1];
+  }
+  return v0 * 1000;
+}
+
+/**
+ * Play a recorded load through the model the way bar.js does: the bytes every 200 ms, each mark as
+ * it comes, the length of the world's task at 'got-world'. Returns the bar against the straight line.
+ */
+function replay(rec, { plan = 1, cpu = rec.device.cpu, learned = null, profile = rec.device.webkit ? WEBKIT : null } = {}) {
+  const model = createLoadProgress({ first: rec.first * 1000 * plan, late: rec.late * 1000 * plan }, { cpu, profile, learned });
+  const events = [];
+  // (no tick while the task that builds the world runs: bar.js aims on a timer, and the task holds the page)
+  const busy = (ms) => rec.prepare > 0 && ms > rec.marks['got-world'] - rec.prepare && ms < rec.marks['got-world'];
+  for (let ms = 0; ms < rec.playable; ms += 200) if (!busy(ms)) events.push([ms, 'tick']);
+  for (const [name, ms] of Object.entries(rec.marks)) events.push([ms, name]);
+  events.sort((a, b) => a[0] - b[0]);
+  let next = 0, before = 0, wentBack = 0, worst = 0, worstAt = 0, slowestSecond = Infinity;
+  const line = [];
+  for (let ms = 0; ms <= rec.playable; ms += 50) {
+    while (next < events.length && events[next][0] <= ms) {
+      const [at, name] = events[next++];
+      if (name === 'got-world' && rec.prepare) model.prepared(rec.prepare / 1000);
+      if (name !== 'tick') model.mark(name, at / 1000);
+      model.bytes(bytesAt(rec.kb, at), at / 1000);
+      model.aim(at / 1000);
+    }
+    const shown = model.shown(ms / 1000);
+    if (shown < before - 1e-9) wentBack++;
+    before = shown;
+    line.push(shown);
+    if (line.length > 20) slowestSecond = Math.min(slowestSecond, shown - line.at(-21));
+    const gap = shown - ms / rec.playable;
+    if (Math.abs(gap) > Math.abs(worst)) { worst = gap; worstAt = ms; }
+  }
+  const end = rec.playable / 1000;
+  const atFrame = model.shown(end);
+  model.finish(end);
+  return { model, worst, worstAt, wentBack, slowestSecond, atFrame, result: model.result() };
+}
+
+const points = (share) => `${(share * 100).toFixed(1)} points`;
+
+test('on the recorded loads the bar stays near the share of the wait that is over', () => {
+  for (const rec of LOADS) {
+    const run = replay(rec);
+    assert.equal(run.wentBack, 0, `${rec.name}: the bar went back`);
+    // (2026-12-14: 8.4 points on the 12 Mbit/s load, where the connection slowed down half way; 7.5 and 7.1 on the fast ones)
+    assert.ok(Math.abs(run.worst) <= 0.12, `${rec.name}: ${points(run.worst)} from the line at ${run.worstAt} ms`);
+    assert.ok(run.atFrame >= 0.85 && run.atFrame < 1, `${rec.name}: the bar was at ${points(run.atFrame)} when the first frame came`);
+    assert.ok(run.slowestSecond > 0.001, `${rec.name}: the bar stood still for a second`);
+    assert.equal(run.model.shown(rec.playable / 1000 + 0.25), 1, `${rec.name}: the bar ends at the first frame`);
+  }
+});
+
+test('a wrong plan or a wrong guess of the device bends the line: the bar still moves and never goes back', () => {
+  for (const rec of LOADS) {
+    for (const change of [{ plan: 0.7 }, { plan: 1.3 }, { cpu: 0.8 }, { cpu: 3 }, { plan: 0 }]) {
+      const run = replay(rec, change);
+      const what = `${rec.name} with ${JSON.stringify(change)}`;
+      assert.equal(run.wentBack, 0, `${what}: the bar went back`);
+      assert.ok(run.slowestSecond > 0.0005, `${what}: the bar stood still for a second`);
+      assert.ok(run.atFrame < 1, `${what}: the bar was full before the first frame`);
+      if (change.plan !== 0) assert.ok(Math.abs(run.worst) <= 0.25, `${what}: ${points(run.worst)} from the line`);
+    }
+  }
+});
+
+test('a first frame that is late keeps the bar short of the end; only the first frame fills it', () => {
+  const model = createLoadProgress({ first: 2e6, late: 1e6 });
+  model.bytes(2e6, 0.5);
+  for (const [name, t] of [['world', 1], ['streets', 2], ['city', 3], ['built', 4]]) { model.mark(name, t); model.aim(t); }
+  let before = 0;
+  for (let t = 4; t <= 120; t += 0.2) {
+    model.bytes(3e6, t);
+    model.aim(t);
+    const shown = model.shown(t);
+    assert.ok(shown >= before && shown < 1, `at ${t.toFixed(1)} s the bar was at ${shown}`);
+    before = shown;
+  }
+  assert.ok(before > HOLD_AT && before <= 0.995);
+  assert.equal(model.result(), null, 'no result before the first frame');
+  const path = model.finish(120);
+  assert.deepEqual(path.at(-1), [0.25, 1]);
+  assert.equal(model.shown(120.25), 1);
+  assert.equal(model.eta(121), 0);
+  // (a second call changes nothing: the first frame comes once)
+  model.finish(130, 5);
+  assert.equal(model.shown(120.25), 1);
+});
+
+test('aim gives the path from now as [seconds, share] steps that only rise', () => {
+  const model = createLoadProgress({ first: 10e6, late: 2e6 }, { rate: 1e6 });
+  const path = model.aim(0), eta = model.eta(0);
+  assert.deepEqual(path[0], [0, 0]);
+  assert.ok(path.find(([, share]) => share === HOLD_AT)[0] > eta, 'past the world\'s moment the path is slower');
+  for (let i = 1; i < path.length; i++) assert.ok(path[i][0] > path[i - 1][0] && path[i][1] > path[i - 1][1]);
+  // The first step ends when the world is due (its files, then its task), on the line to HOLD_AT at eta.
+  const [due, share] = path[1];
+  assert.ok(due > 10 && due < eta, `ten megabytes at one megabyte a second take more than ten seconds (${due} s)`);
+  assert.ok(Math.abs(share - HOLD_AT * due / eta) < 1e-9);
+  // Half way, the connection turns out twice as fast: the bar goes on from where it is, sooner to the end.
+  model.bytes(0, 0);
+  model.bytes(10e6, 5);
+  const again = model.aim(5);
+  assert.ok(Math.abs(again[0][1] - model.shown(5)) < 1e-12);
+  assert.ok(model.eta(5) < eta - 5);
+});
+
+test('a long task on a device slower than taken: past the moment the next mark was due, the bar slows down', () => {
+  // A fast line and a device 9 times slower than the reference, taken as 2.5 times. The world's task
+  // holds the page from 5.8 s to 13 s: nothing aims the bar again meanwhile, and the compositor moves it
+  // along the last path. Without the slower part (LATE_PACE) it was at 86 % at 13 s (in the cloud with
+  // a 4 times slower processor: 86 % at 12 s of a 49 s wait).
+  const model = createLoadProgress({ first: 20e6, late: 6e6 }, { cpu: 2.5 });
+  for (let t = 0; t <= 5.81; t += 0.2) { model.bytes(Math.min(26e6, t * 20e6), t); model.aim(t); }
+  const from = model.shown(5.8), then = model.shown(13);
+  assert.ok(then < 0.7, `at 13 s the bar is at ${points(then)}`);
+  assert.ok(then > from + 0.1, `it still moves (${points(from)} at 5.8 s)`);
+});
+
+test('with no plan in the page the stages alone drive the bar', () => {
+  const k = 1.8, model = createLoadProgress({}, { cpu: k });
+  const total = k * (REFERENCE.first + REFERENCE.streets + REFERENCE.city + REFERENCE.built + REFERENCE.playable);
+  assert.ok(Math.abs(model.eta(0) - total) < 1e-9);
+  let t = k * REFERENCE.first, worst = 0;
+  model.aim(0);
+  for (const stage of STAGES) {
+    model.mark(stage, t);
+    model.aim(t);
+    worst = Math.max(worst, Math.abs(model.shown(t) - t / total * HOLD_AT));
+    t += k * (REFERENCE[STAGES[STAGES.indexOf(stage) + 1]] ?? 0);
+  }
+  assert.ok(worst < 0.02, `a device that is exactly ${k} times the reference gets a straight line (${points(worst)})`);
+});
+
+test('the speed of the connection is the average since the bar began to watch, not the last burst', () => {
+  const model = createLoadProgress({ first: 20e6, late: 0 }, { rate: 5e6 });
+  model.bytes(0, 0);
+  assert.equal(model.info(0).rate, 5e6, 'the assumed speed until the connection shows its own');
+  model.bytes(100e3, 0.2);
+  assert.equal(model.info(0.2).rate, 5e6, 'too little, too early to tell');
+  for (let t = 0.4; t <= 4.01; t += 0.2) model.bytes(t < 2 ? 100e3 : (t - 1.8) * 3e6 + 100e3, t); // a pause, then a burst
+  const rate = model.info(4).rate;
+  assert.ok(rate > 1.5e6 && rate < 1.9e6, `6.7 MB in 4 s is about 1.7 MB/s, not the burst's 3 MB/s (${rate})`);
+  // What was in hand before the bar began to watch says nothing about the speed.
+  const late = createLoadProgress({ first: 20e6, late: 0 });
+  late.bytes(6e6, 1);
+  late.bytes(7e6, 2);
+  assert.equal(late.info(2).rate, 1e6);
+});
+
+test('the result of a load gives the stage times, and says if the downloads held the stages up', () => {
+  const slow = replay(load('mac-chrome-12mbps')).result;
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(slow).map(([k, v]) => [k, typeof v === 'number' ? Math.round(v * 1000) : v])),
+    { first: 13578, streets: 1693, city: 2330, built: 732, playable: 729, fast: false, own: ['built', 'playable'] },
+  );
+  // A device half as fast again as the reference reaches the world at 3 s with every file long in hand.
+  const run = (prepare) => {
+    const model = createLoadProgress({ first: 10e6, late: 1e6 });
+    model.bytes(0, 0.1);
+    model.bytes(11e6, 0.7);
+    if (prepare) model.prepared(prepare);
+    for (const [name, t] of [['world', 3], ['streets', 4], ['city', 5], ['built', 5.5]]) model.mark(name, t);
+    model.finish(6.5);
+    return model.result();
+  };
+  assert.deepEqual(run(1.2), { first: 3, streets: 1, city: 1, built: 0.5, playable: 1, fast: true, own: ['first', ...STAGES.slice(1)] });
+  assert.equal(run(0.6).fast, false, 'a faster device would have had the world sooner: it waited for files');
+  assert.deepEqual(run(0.6).own, ['built', 'playable']);
+  assert.equal(run(0).fast, false, 'the speed of the device was not measured');
+  for (const name of ['mac-chrome-fast', 'mac-safari-fast']) {
+    const { result } = replay(load(name));
+    assert.equal(result.fast, true, name);
+    assert.deepEqual(result.own, ['first', ...STAGES.slice(1)], `${name}: every file was in before the city stage began`);
+  }
+});
+
+test('a stage that waited for a download is not taken as the device\'s own time', () => {
+  // The world comes when this device would have it, but the street's people and cars come ten seconds
+  // after the city stage began: that stage waited for them.
+  const model = createLoadProgress({ first: 10e6, late: 4e6 });
+  model.bytes(0, 0.1);
+  model.bytes(10e6, 0.7);
+  model.prepared(1.2);
+  for (const [name, t] of [['world', 3], ['streets', 4]]) { model.mark(name, t); model.bytes(10.5e6, t); }
+  model.bytes(14e6, 13.6);
+  for (const [name, t] of [['city', 14], ['built', 14.5]]) model.mark(name, t);
+  model.finish(15.5);
+  const result = model.result();
+  assert.equal(result.fast, true);
+  assert.deepEqual(result.own, ['first', 'streets', 'built', 'playable']);
+  assert.equal(result.city, 10);
+  // The next visit keeps the city time it had, or has none (the bar then takes the device's measured speed).
+  assert.deepEqual(remember(result, { city: 1.1 }), { v: 1, first: 3, streets: 1, city: 1.1, built: 0.5, playable: 1 });
+  assert.equal(remember(result, null).city, undefined);
+});
+
+test('on the second visit the bar goes by the times this device showed', () => {
+  // A slow graphics chip: the first frame takes 9 s where the reference Mac takes 0.9 s.
+  const rec = structuredClone(load('mac-chrome-fast'));
+  rec.playable = rec.marks.built + 9000;
+  const firstVisit = replay(rec);
+  assert.ok(Math.abs(firstVisit.worst) > 0.3, 'the first visit cannot know (the bar slows down near the end)');
+  assert.equal(firstVisit.wentBack, 0);
+  const learned = recall(JSON.stringify(remember(firstVisit.result, null)));
+  const secondVisit = replay(rec, { learned });
+  assert.ok(Math.abs(secondVisit.worst) <= 0.08, `second visit: ${points(secondVisit.worst)} from the line at ${secondVisit.worstAt} ms`);
+});
+
+test('what the bar keeps between visits: device times only, half way to each new load', () => {
+  const fast = { first: 1.7, streets: 1.1, city: 1, built: 0.6, playable: 0.9, fast: true, own: ['first', ...STAGES.slice(1)] };
+  assert.deepEqual(remember(fast, null), { v: 1, first: 1.7, streets: 1.1, city: 1, built: 0.6, playable: 0.9 });
+  // On a slow connection the early stages wait for files: only the last two are the device's own.
+  const slow = { first: 13.5, streets: 1.7, city: 2.3, built: 0.7, playable: 2.9, fast: false, own: ['built', 'playable'] };
+  assert.deepEqual(remember(slow, null), { v: 1, built: 0.7, playable: 2.9 });
+  assert.deepEqual(remember(slow, { first: 1.7, streets: 1.1, city: 1, built: 0.6, playable: 0.9 }),
+    { v: 1, first: 1.7, streets: 1.1, city: 1, built: 0.65, playable: 1.9 });
+  assert.equal(remember(null, { built: 1 }), null);
+});
+
+test('a stored value that is not the bar\'s own is ignored', () => {
+  assert.deepEqual(recall('{"v":1,"built":0.673,"playable":12.273}'), { built: 0.673, playable: 12.273 });
+  for (const text of [null, '', 'x', '[]', '{"v":2,"built":1}', '{"v":1}', '{"v":1,"built":"1"}', '{"v":1,"built":-1,"playable":1e9}']) {
+    assert.equal(recall(text), null, String(text));
+  }
+  assert.deepEqual(recall('{"v":1,"built":0.5,"playable":900,"other":3}'), { built: 0.5 }, 'a time out of range is dropped alone');
+});
