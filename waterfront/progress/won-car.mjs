@@ -47,3 +47,59 @@ export function planWonCar(item, models, taxi, place, blocked = () => false) {
   }
   return null;
 }
+
+/**
+ * Set a planned car down only if its spot is still free when its view is ready: true when `show(view)`
+ * ran, false when the car is in use or the spot is taken.
+ *
+ * The plan (planWonCar) is made before the view loads. The load can take a while, and the garage can be
+ * closed meanwhile, so the player can drive the taxi (or another car) into the spot. So the spot is
+ * checked again after the load, with the same `blocked(model, state)` the plan used.
+ *
+ * `load()`: the car's view (it may throw; the caller handles that). `inUse()`: true while the player is
+ * in the car or walks to its door. `show(view)`: draw the car there and make it a stray.
+ */
+export async function setDownWhenFree(record, { load, inUse, blocked, show }) {
+  if (inUse()) return false;
+  const view = await load();
+  if (inUse() || blocked(record.model, record.state)) return false;
+  show(view);
+  return true;
+}
+
+/**
+ * "Park it by your taxi", one placement at a time: `park(item)` gives 'behind' or 'ahead' when the car is
+ * set down, 'driving' when the player is in it, false with no room. Only one won car is out at a time:
+ * the one that is out goes back first, and comes out again if the new one finds no room.
+ *
+ * A placement waits for the car's view to load (setDown is async). A second placement that starts during
+ * that wait (park, close the garage, open it, park another car) waits for the first to end, so it takes
+ * back the car the first one set down: two won cars never stay out.
+ *
+ * `plan(item)`: { record, where } or null (planWonCar). `setDown(record)`: true when the car is in the
+ * street. `pickUp(id)`: true when the car was in the street and is taken away. `inCar(id)`: true while
+ * the player is in that car.
+ */
+export function createWonCarParking({ plan, setDown, pickUp, inCar }) {
+  let out = null; // the record of the won car that is out
+  let last = Promise.resolve();
+  async function place(item) {
+    if (inCar?.(wonCarId(item))) return 'driving';
+    const before = out, wasOut = Boolean(before && pickUp?.(before.id));
+    const p = await plan(item);
+    if (!p || !(await setDown(p.record))) {
+      if (wasOut) await setDown(before);
+      return false;
+    }
+    out = p.record;
+    return p.where;
+  }
+  return {
+    park(item) {
+      const run = last.then(() => place(item));
+      last = run.then(() => {}, () => {});
+      return run;
+    },
+    out: () => out,
+  };
+}

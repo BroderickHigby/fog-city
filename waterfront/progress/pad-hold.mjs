@@ -4,8 +4,10 @@
 // see it go down, would take it as a new press (playthrough scenario shop-first-purchase, 2026-12-14: B
 // closed the garage and the player got out of the taxi). Pure: the navigator and the frame clock are passed in.
 
-/** Is any button of any connected pad down? */
-export const padsPressed = (pads) => Array.from(pads ?? []).some((p) => p && p.connected !== false && Array.from(p.buttons ?? []).some((b) => b?.pressed));
+/** The triggers (6, 7) are the pedals: the game reads how far they are down, not a press, so they need no wait. */
+export const PEDALS = Object.freeze([6, 7]);
+/** Is any button of any connected pad down (the pedals aside)? */
+export const padsPressed = (pads) => Array.from(pads ?? []).some((p) => p && p.connected !== false && Array.from(p.buttons ?? []).some((b, i) => b?.pressed && !PEDALS.includes(i)));
 
 /**
  * hide(): the game's getGamepads gives no pads; returns the real one (for the garage's own polling).
