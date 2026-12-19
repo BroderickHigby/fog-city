@@ -4,7 +4,7 @@
 // The nearest point of the whole route is then the first pass, so the progress jumped back 770 m when the cab
 // came round, the guided driver drove the loop again, and the fare ran out of time and paid $0 (playthrough
 // bots, ride-lincoln-boulevard, Dec 13 and 14). Here the progress stays on the pass the cab is on: the nearest
-// point near the last progress, unless the cab is clearly somewhere else (a reset, a new route).
+// point near the last progress, unless the cab is clearly somewhere else (a reset, a new route, a wrong turn).
 // Pure: no three.js, no DOM.
 import { projectOnPath } from '../src/sim/roads.ts';
 
@@ -12,6 +12,15 @@ import { projectOnPath } from '../src/sim/roads.ts';
 export const TRACK_BACK_M = 25, TRACK_AHEAD_M = 60;
 /** The windowed point is kept while it is at most this much (m) farther from the cab than the nearest one. */
 export const TRACK_SLACK_M = 4;
+/**
+ * ... and always while it is this near (m): a wide street and a lane. A pass of the route far behind or ahead
+ * can come nearer than that where the cab swings wide: the Ballpark fare's route leaves Harrison St at Essex St
+ * up Essex, goes round a 676 m loop and comes back down Harrison through the same corner. The guided cab came
+ * down Harrison in the curb lane, swung toward the mouth of Essex, the first pass came 4 m nearer, the progress
+ * jumped 670 m back, and the cab turned up Essex and pushed a parked car across the lane (playthrough bots,
+ * ride-ballpark, Dec 19). A cab that really left its pass (a wrong turn, a shortcut) is soon farther away.
+ */
+export const TRACK_KEEP_M = 15;
 
 /**
  * The cab's place on a path (src/sim/roads.ts makePath: { xs, zs, cum }) as projectOnPath gives it,
@@ -33,7 +42,7 @@ export function trackOnPath(path, x, z, prevS) {
       best = { s: path.cum[i] + t * l, d: l > 0 ? ((x - px) * -ez + (z - pz) * ex) / l : 0, dist };
     }
   }
-  return best && best.dist <= all.dist + TRACK_SLACK_M ? best : all;
+  return best && (best.dist <= all.dist + TRACK_SLACK_M || best.dist <= TRACK_KEEP_M) ? best : all;
 }
 
 /** A route's (route.mjs makeRoute) progress for the cab: trackOnPath on its path, or its own nearest(). */
