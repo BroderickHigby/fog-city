@@ -325,7 +325,7 @@ export function attachSticky(ctx) {
     touch.sample = (speed, dt, racing = false, drift = false) => {
       const input = sample(speed, dt, racing, drift), g = get();
       const pedals = ['w', 's', 'brake', 'shift', 'drift'].some((k) => touch.has(k));
-      return thumbHelp(input, { speed, heading: g.car.heading, road: g.road, thumb: input.steer, pedals, racing });
+      return thumbHelp(input, { speed, heading: g.car.heading, road: g.road, thumb: input.steer, pedals, held: touch.active, racing });
     };
   }
   takeBtn.onclick = () => act.chooseMode('driver');

@@ -11,7 +11,7 @@
 //    touch player has in place of the R key.
 //  touch-layout-<device>: the thumb rules (in the screen and its safe area, 44 px, not covered, no overlap,
 //    no cut text) in the start menu, the race, a fare, a card and the Menu, then the device turned.
-import { StepFailed } from '../session.mjs';
+import { StepFailed, sleep } from '../session.mjs';
 import { TouchPlayer } from '../touch.mjs';
 import { DEVICES, contextFor } from '../touch-core.mjs';
 import { driveFare } from './fares.mjs';
@@ -22,7 +22,24 @@ const device = (name) => ({ viewport: DEVICES[name].viewport, context: contextFo
 
 /** Boot on a device and get the touch player's hands ready. Returns the player. */
 async function open(s, name, query) {
-  const v = await s.boot(query);
+  // (PT_TOUCH_QUERY='{"thumbhelp":"0"}': an extra address parameter, to compare a game option)
+  await s.boot({ ...query, ...JSON.parse(process.env.PT_TOUCH_QUERY || '{}') });
+  // (a player taps once the loading view is gone: before the city's first frame Ride along and Start race are
+  // disabled, and the start menu still moves its buttons)
+  for (let t0 = Date.now(); !(await s.eval(() => document.body.classList.contains('city-ready'))); ) {
+    if (Date.now() - t0 > 120000) throw new StepFailed('The loading view did not go within 120 s of real time');
+    await sleep(250);
+  }
+  // (then the start menu settles: its help line and buttons still move for a moment, and a tap there lands on
+  // the control that moved under it; a player looks first)
+  let box = null;
+  for (let t0 = Date.now(); Date.now() - t0 < 6000; ) {
+    const now = await s.eval(() => [...document.querySelectorAll('#intro button, #intro select')].filter((b) => b.getClientRects().length).map((b) => { const r = b.getBoundingClientRect(); return Math.round(r.x) + ',' + Math.round(r.y); }).join(' '));
+    if (now === box) break;
+    box = now;
+    await sleep(500);
+  }
+  const v = await s.view();
   const hands = await new TouchPlayer(s, name).start();
   s.hands = hands;
   const coarse = await s.eval(() => matchMedia('(pointer: coarse)').matches);
@@ -228,16 +245,27 @@ function ride(start, name) {
     run: withHands(async (s) => {
       const opened = await s.step('Open the game, tap More, then Ride along', async () => {
         const { v } = await open(s, 'phone-portrait', { view: start });
+        const taps = [];
         if (v.mode === 'intro') {
-          const direct = await s.hands.tap('#tour', { must: false });
-          if (direct.state !== 'ok') {
-            if ((await s.hands.tap('.mc-more-btn', { must: false })).state !== 'ok') { await s.hands.tap('#start-options'); await s.hands.tap('.mc-more-btn'); }
-            await s.hands.tap('#tour');
+          // (Ride along is in the start menu's More list. A player taps what shows, and taps again when a tap did
+          // nothing: a tap while the menu still arranges itself can be lost)
+          for (let k = 0; k < 6; k++) {
+            const at = await s.eval(() => {
+              const shown = (id) => { const e = document.querySelector(id); return Boolean(e && e.getClientRects().length && !e.closest('[hidden]')); };
+              const i = document.getElementById('intro');
+              return { intro: Boolean(i && !i.hidden && getComputedStyle(i).display !== 'none'), tour: shown('#tour'), more: shown('.mc-more-btn') };
+            });
+            if (!at.intro) break;
+            taps.push(at.tour ? 'Ride along' : at.more ? 'More' : 'Options');
+            if (at.tour) await s.hands.tap('#tour', { must: false });
+            else if (at.more) await s.hands.tap('.mc-more-btn', { must: false });
+            else await s.hands.tap('#start-options', { must: false });
+            await sleep(1000);
           }
         }
         const d = await s.until('the ride to start', (v) => v.mode === 'tour', { sim: 10, wall: 60 });
         await s.goal({ kind: 'idle' });
-        return { at: { x: Math.round(d.car.x), z: Math.round(d.car.z) } };
+        return { at: { x: Math.round(d.car.x), z: Math.round(d.car.z) }, taps };
       });
       if (!opened.ok) return;
       await s.step('Ride for two minutes', async () => {
@@ -316,6 +344,7 @@ function wall() {
         await s.hands.tap('#menu');
         await s.until('the Menu to open', (v) => v.menuOpen, { sim: 5, wall: 30 });
         const v0 = await s.view();
+        await s.hands.openMore();
         await s.hands.tap('#recover');
         const v = await s.until('the Menu to close', (v) => !v.menuOpen, { sim: 5, wall: 30 }).catch(() => s.view());
         if (v.menuOpen) await s.hands.tap('#menu', { must: false });
@@ -368,7 +397,9 @@ function layout(name) {
         await s.hands.rotate(turned);
         await s.pass(2);
         const a = await s.hands.look('racing, turned');
-        await s.drive('200 m more', { kind: 'race' }, (v) => v.race.s > s.last.race.s + 200 || v.race.phase !== 'racing', { sim: 60, progress: (v) => v.race.s, stall: 45 });
+        // (the distance before: s.last is the view the test reads, so it cannot be the start)
+        const from = (await s.view()).race.s;
+        await s.drive('200 m more', { kind: 'race' }, (v) => v.race.s > from + 200 || v.race.phase !== 'racing', { sim: 60, progress: (v) => v.race.s, stall: 45 });
         await s.hands.tap('#menu');
         await s.until('the Menu', (v) => v.menuOpen, { sim: 5, wall: 30 });
         const b = await s.hands.look('Menu, turned');
