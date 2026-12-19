@@ -67,6 +67,32 @@ export function createTourStallMonitor() {
   };
 }
 
+/**
+ * Ride Along: the cab waits for a traffic car that in turn waits for the cab (it gives way to the cab and
+ * cannot back off: a queue stands close behind it). Neither moves again. After `limit` seconds of that the
+ * game rescues its own driver as it does from a stall (clearTourLane). Scott St at Beach St, 2026-12-15:
+ * the first Ride Along fares from Marina Green stood there with a rider aboard until the shift ran out.
+ */
+export const STANDOFF_RESCUE_SECONDS = 20;
+export function createStandoffMonitor(limit = STANDOFF_RESCUE_SECONDS) {
+  let elapsed = 0;
+  return {
+    reset() { elapsed = 0; },
+    /** `waiting`: what the cab waits for (null when it does not, or is not the game's driver); `faced`: a car near it waits for it. */
+    step(car, waiting, faced, dt) {
+      if (waiting !== 'traffic' || !faced || Math.abs(car.speed) > 0.3) { elapsed = 0; return false; }
+      elapsed += dt;
+      if (elapsed < limit) return false;
+      elapsed = 0;
+      return true;
+    },
+  };
+}
+/** Is a traffic car within `reach` metres of the cab waiting for it (traffic.mjs: wait 'player')? */
+export function facedByTraffic(car, vehicles, reach = 12) {
+  return vehicles.some((v) => v.active && !v.taken && v.wait === 'player' && Math.hypot(v.state.x - car.x, v.state.z - car.z) < reach);
+}
+
 export function clearTourLane(route, station, stop, world, height, nearby) {
   const end = Math.min(stop?.s ?? route.length, route.length);
   for (const offset of [4, 9, 16, 0, -6, -14]) {

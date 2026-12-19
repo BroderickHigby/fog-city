@@ -13,6 +13,8 @@
 // 130 minutes of real time, more than a machine of the nightly workflow has (120 minutes for all its runs).
 //   node scripts/qa/waterfront/playthrough/run.mjs --url ... --scenario long-mix --seed 1
 import { execFileSync } from 'node:child_process';
+import { appendFileSync, mkdirSync } from 'node:fs';
+import path from 'node:path';
 import { StepFailed } from '../session.mjs';
 import { driveFare } from './fares.mjs';
 
@@ -86,11 +88,14 @@ async function startProbe(s) {
         long: v.extra.long, browser: browserMemory(), gcSeconds: +((Date.now() - t0) / 1000).toFixed(1),
       };
       probe.samples.push(sample);
+      // (each sample also on disk at once: a run that is stopped keeps what it measured)
+      try { mkdirSync(s.o.out, { recursive: true }); appendFileSync(path.join(s.o.out, `${s.o.name}-memory.jsonl`), JSON.stringify(sample) + '\n'); } catch { /* no output directory */ }
       s.log(`probe ${label ?? ''} game ${Math.round(v.t)} s: heap ${sample.heapMB} MB (after GC), geometries ${sample.geometries}, textures ${sample.textures}, tiles ${sample.tiles}, gl textures ${sample.long?.gl?.textures}, buffers ${sample.long?.gl?.buffers}, listeners ${sample.listenersCdp}, rss ${sample.browser?.rssMB} MB, pace ${pace}`);
       if (label) {
         const { profile } = await cdp.send('HeapProfiler.getSamplingProfile');
         const census = await s.eval(() => window.__pt.threeCensus?.() ?? null).catch((e) => ({ error: String(e.message ?? e) }));
         probe.sites.push({ t: v.t, label, ...topSites(profile), three: census });
+        try { appendFileSync(path.join(s.o.out, `${s.o.name}-sites.jsonl`), JSON.stringify(probe.sites.at(-1)) + '\n'); } catch { /* no output directory */ }
         if (census?.geometries) s.log(`census: ${census.geometries.alive} geometries alive (${census.geometries.orphans} in no drawn scene), ${census.textures.alive} textures (${census.textures.orphans} in none)`);
       }
       return sample;
@@ -103,8 +108,10 @@ async function startProbe(s) {
     if (s.last.t < probe.next) return;
     probe.next = s.last.t + EVERY;
     probe.busyNow = true;
-    probe.sample().catch((e) => s.log('probe failed', String(e.message ?? e))).finally(() => { probe.busyNow = false; });
+    probe.sample().catch((e) => probe.failed(e)).finally(() => { probe.busyNow = false; });
   }, 3000);
+  probe.failures = 0; probe.lastError = null;
+  probe.failed = (e) => { probe.failures++; probe.lastError = String(e?.message ?? e).split('\n')[0]; s.log('probe failed', probe.lastError); };
   probe.stop = async () => { probe.stopped = true; clearInterval(probe.timer); if (probe.busy) await probe.busy.catch(() => {}); };
   return probe;
 }
@@ -129,6 +136,19 @@ export function memorySummary(samples) {
   return out;
 }
 
+/**
+ * Why the session's memory fails, or null. A probe that measured too little fails too (a run with no
+ * samples must not pass): at least half the samples that `played` game seconds should give.
+ */
+export function memoryVerdict(summary, { crashed = false, played = 0, failures = 0, error = null, every = EVERY } = {}) {
+  if (crashed) return 'The tab crashed during the session';
+  const wanted = Math.max(2, Math.floor(played / every / 2));
+  if (!(summary.samples >= wanted) || !summary.heapMB) return `The memory probe took ${summary.samples ?? 0} samples, fewer than ${wanted} for ${Math.round(played)} s of play (${failures} failed${error ? ': ' + error : ''})`;
+  const limit = summary.heapLimitMB ?? 4096;
+  if (summary.heapMB.max > .85 * limit) return `The heap after a garbage collection came to ${summary.heapMB.max} MB of the ${limit} MB limit`;
+  return null;
+}
+
 async function closeMenuIfOpen(s) { if ((await s.view()).menuOpen) await s.key('Escape'); }
 async function openMenu(s) { if (!(await s.view()).menuOpen) await s.key('Escape'); await s.until('the menu', (v) => v.menuOpen, { sim: 5, wall: 30 }); }
 
@@ -137,11 +157,18 @@ async function rideAlong(s, seconds, label) {
   await s.step(`${label}: Ride along from the menu`, async () => {
     // (the pad at rest first: a held brake or gas takes the wheel straight back from the game's driver)
     await s.goal({ kind: 'idle' });
-    await s.pass(1);
+    if (s.last?.mode !== 'intro') await s.pass(1); // (no game time passes on the start menu)
     const v0 = await s.view();
     if (v0.mode === 'intro') {
       if (!(await s.click('#tour', { must: false }))) { await s.click('.mc-more-btn'); await s.click('#tour'); }
-    } else { await openMenu(s); await s.click('#ride'); await closeMenuIfOpen(s); }
+    } else {
+      for (let k = 0; k < 3; k++) {
+        await openMenu(s); await s.click('#ride'); await closeMenuIfOpen(s);
+        const v = await s.until('the ride to start', (v) => v.mode === 'tour', { sim: 6, wall: 60 }).catch(() => s.last);
+        if (v.mode === 'tour') break;
+        s.log('ride along did not start', JSON.stringify({ race: v.race, sticky: v.sticky, fare: v.fare.phase, rider: v.fare.passenger, bot: v.bot?.input }));
+      }
+    }
     await s.goal({ kind: 'idle' });
     const v1 = await s.until('the ride to start', (v) => v.mode === 'tour', { sim: 60, wall: 240,
       fail: (v) => (v.race.phase !== 'idle' && v.race.phase !== 'result' ? null : null) }).catch(async (e) => {
@@ -149,9 +176,19 @@ async function rideAlong(s, seconds, label) {
       throw new StepFailed(e.message, { ...e.detail, ui, race: s.last.race.phase, fare: s.last.fare.phase });
     });
     const r0 = v1.earnings.rides;
-    const v = await s.until(`${Math.round(seconds / 60)} minutes of ride along`, (v) => v.t >= v1.t + seconds || v.mode !== 'tour', { sim: seconds + 30, every: 1000 });
+    // (the shift's card comes up during the ride too, and holds the taxi until it is answered: a player who
+    // watches presses "Drive free" to ride on, as fares.mjs does after a shift)
+    let cards = 0, closing = false;
+    const v = await s.until(`${Math.round(seconds / 60)} minutes of ride along`, (v) => v.t >= v1.t + seconds || v.mode !== 'tour', { sim: seconds + 30, every: 1000,
+      fail: (v) => {
+        if (v.sticky?.card === 'sticky-shift-card' && !closing) {
+          closing = true; cards++;
+          s.eval(() => globalThis.__sticky.click('Drive free')).catch(() => {}).finally(() => { closing = false; });
+        }
+        return null;
+      } });
     if (v.mode !== 'tour') throw new StepFailed(`The ride ended by itself after ${Math.round(v.t - v1.t)} s (mode "${v.mode}")`);
-    return { seconds: Math.round(v.t - v1.t), rides: v.earnings.rides - r0, rescues: v.sticky?.stalls ?? null };
+    return { seconds: Math.round(v.t - v1.t), rides: v.earnings.rides - r0, rescues: v.sticky?.stalls ?? null, shiftCards: cards };
   });
   await s.step(`${label}: take the wheel`, async () => {
     await s.goal({ kind: 'route' });
@@ -286,17 +323,16 @@ function longScenario({ id, title, minutes, query, play }) {
       });
       if (!open.ok) return;
       const probe = await startProbe(s);
-      const phase = async (name, fn) => { probe.phase = name; await probe.sample(`${name}: start`).catch(() => {}); try { await fn(); } catch (e) { s.log('phase error', name, String(e.message ?? e)); } };
+      const phase = async (name, fn) => { probe.phase = name; await probe.sample(`${name}: start`).catch((e) => probe.failed(e)); try { await fn(); } catch (e) { s.log('phase error', name, String(e.message ?? e)); } };
       let crashed = false;
       try { await play(s, phase); } catch (e) { crashed = true; throw e; } finally {
-        if (!crashed && !s.crashed) await probe.sample('end').catch(() => {});
+        if (!crashed && !s.crashed) await probe.sample('end').catch((e) => probe.failed(e));
         await probe.stop();
         await s.step('Memory over the session', async () => {
           const summary = memorySummary(probe.samples);
-          const result = { summary, samples: probe.samples, sites: probe.sites };
-          const limit = summary.heapLimitMB ?? 4096;
-          if (s.crashed) throw new StepFailed('The tab crashed during the session', result);
-          if (summary.heapMB?.max > .85 * limit) throw new StepFailed(`The heap after a garbage collection came to ${summary.heapMB.max} MB of the ${limit} MB limit`, result);
+          const result = { summary, samples: probe.samples, sites: probe.sites, probeFailures: probe.failures, probeError: probe.lastError };
+          const why = memoryVerdict(summary, { crashed: s.crashed, played: s.last?.t ?? 0, failures: probe.failures, error: probe.lastError });
+          if (why) throw new StepFailed(why, result);
           return result;
         });
       }
