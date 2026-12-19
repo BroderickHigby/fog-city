@@ -210,8 +210,11 @@ const fareAboard = {
     });
     if (!out.ok) return;
     await s.step('Walk 15 m away for 20 s, and back', async () => {
-      const p = s.last.onFoot, c = s.last.car, away = besideBody({ x: c.x, z: c.z, heading: c.heading, halfWidth: 1 }, p, 14);
-      const a = await walk(s, '15 m away', [away], { sim: 60 });
+      // (along the sidewalk on the walker's side, 15 m ahead: a point 15 m straight out from the door was in a
+      // hedge, a fence or a wall at some stops, and the walker stood stuck 6 to 9 m out, CI 50405864043 and a local
+      // run on Marina Blvd, 2026-12-19. The sidewalk is the walk foot-walk-back takes)
+      const c = s.last.car;
+      const a = await walk(s, '15 m away', await sidewalk(s, 0, 15, 5), { sim: 60 });
       await s.pass(20);
       const mid = { fare: s.last.fare.phase, passenger: s.last.fare.passenger, value: s.last.fare.value, left: s.last.fare.left };
       await walk(s, 'the cab', [besideBody({ x: c.x, z: c.z, heading: c.heading, halfWidth: 1 }, s.last.onFoot, 1.2)], { run: true, done: (v) => foot(v).target?.kind === 'taxi' });
