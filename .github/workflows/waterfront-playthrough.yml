@@ -1,0 +1,118 @@
+name: Waterfront playthrough
+# Bots play the waterfront game from the start menu on, as players do (scripts/qa/waterfront/playthrough):
+# the first visit (opening race, $1,000, Marina pickup, Golden Gate Park drop-off), and a fare shift and a
+# ride along from each start of the menu. Each machine plays a few runs, 18 machines at once, and the last
+# job gathers what the bots hit (stuck cars, resets, unpaid fares, steps that never came) into one report:
+# the run's summary page and the playthrough-report artifact.
+# A run is a report, not a gate: the jobs are green unless the runner itself breaks.
+# The bots play a copy of the game built on the machine and reach no other host (no leaderboard, rooms or analytics).
+# Runs every night, by hand, and on a pull request to main that changes the bots. At most 6 machines play at once,
+# so the repository's other checks (the PRs of Codex and of the crews among them) keep the rest of the runners.
+# One seed for each scenario (a seed is one player: seed 1 is an average bot, seed 2 a novice), so a machine
+# plays about 8 runs in about an hour. Two seeds of every scenario do not fit in the limit of a machine's job.
+# A pull request plays seed 1. A night plays seed 1 or seed 2 by the date, so two nights play both. A run by
+# hand plays seed 1, or the seeds its inputs name (for more than one seed, name the scenarios too).
+on:
+  schedule:
+    - cron: '41 9 * * *'
+  workflow_dispatch:
+    inputs:
+      seeds:
+        description: Seeds for each scenario, a count (2 plays seeds 1 and 2) or a list such as 3,7,11 (blank for seed 1)
+        default: ''
+      seed:
+        description: One seed only, such as 2 (it takes the place of the seeds above)
+        default: ''
+      scenarios:
+        description: Scenario ids, comma separated (blank for all; run.mjs --list names them)
+        default: ''
+  pull_request:
+    # (only a PR to main: a crew's PR on top of the playthrough branch plays its scenarios on its own machine)
+    branches: [main]
+    paths:
+      - scripts/qa/waterfront/playthrough/**
+      - .github/workflows/waterfront-playthrough.yml
+
+concurrency:
+  group: waterfront-playthrough-${{ github.event.pull_request.number || github.event_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  SEEDS: ${{ inputs.seeds || '' }}
+  SEED: ${{ inputs.seed || '' }}
+  SCENARIOS: ${{ inputs.scenarios || '' }}
+
+jobs:
+  play:
+    name: Play (machine ${{ matrix.shard }} of 18)
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Build the game
+        run: pnpm build:waterfront "$RUNNER_TEMP/waterfront"
+      - name: Play
+        # (exit code 1: a step of a scenario failed, which the report says; 2: the runner itself failed)
+        run: |
+          # (the seeds: the note at the top of this file. The night run starts at 09:41 UTC, so each of its
+          # machines reads the same date.)
+          if [ -n "$SEED" ]; then seeds=(--seed "$SEED")
+          elif [ -n "$SEEDS" ]; then seeds=(--seeds "$SEEDS")
+          elif [ "$GITHUB_EVENT_NAME" = schedule ]; then seeds=(--seed "$(( $(date -u +%s) / 86400 % 2 + 1 ))")
+          else seeds=(--seed 1); fi
+          echo "Seeds: ${seeds[*]}"
+          code=0
+          node scripts/qa/waterfront/playthrough/run.mjs --dist "$RUNNER_TEMP/waterfront" --out "$RUNNER_TEMP/playthrough" \
+            "${seeds[@]}" ${SCENARIOS:+--scenario "$SCENARIOS"} --shard ${{ matrix.shard }}/18 --workers 1 || code=$?
+          if [ "$code" -gt 1 ]; then exit "$code"; fi
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: playthrough-${{ matrix.shard }}
+          path: ${{ runner.temp }}/playthrough
+          if-no-files-found: ignore
+
+  report:
+    name: Report
+    needs: play
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      # (the merge needs Node only: no pnpm here, so no package manager cache, which setup-node v5 turns on
+      # by itself when package.json names a package manager)
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: playthrough-*
+          path: ${{ runner.temp }}/parts
+      - name: Gather the runs into one report
+        run: |
+          dirs=$(ls -d "$RUNNER_TEMP"/parts/*/ 2>/dev/null | paste -sd, -)
+          if [ -z "$dirs" ]; then echo "No runs came back." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          node scripts/qa/waterfront/playthrough/run.mjs --merge "$dirs" --out "$RUNNER_TEMP/report" || [ $? -eq 1 ]
+          cat "$RUNNER_TEMP/report/REPORT.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: playthrough-report
+          path: ${{ runner.temp }}/report
+          if-no-files-found: ignore

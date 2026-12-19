@@ -407,7 +407,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     hysteresis: TILE_HYSTERESIS_M,
     maxConcurrent: 3,
     loadGltf: loadTile,
-    onReady: prepareTile,
+    onReady: (group) => { prepareTile(group); life.ready(group); },
     // Steps: the streamer runs them inside its frame budget while a tile's glb is being built.
     *prepareBuildingGeometry(id, geometry, matrix, group, detailSources) {
       cutPierHalfConnector(id, geometry, matrix);

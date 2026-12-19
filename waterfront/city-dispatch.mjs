@@ -178,6 +178,15 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
   function booking(car, sequence, canStop, hail, manual, previousNames = []) {
     const origin = locate(car);
     if (!origin) return null;
+    const ahead = bookFrom(origin, car, sequence, canStop, hail, manual, previousNames);
+    if (ahead || canContinue(origin.dir)) return ahead;
+    // A cab that faces a dead end (Fort Point, at the end of Marine Dr) has no fare ahead of it: the fare is
+    // booked the other way along its street, and the arrows turn it round (playthrough bots, starts, Dec 14).
+    const back = origin.dir.forward ? origin.dir.street.reverse : origin.dir.street.forward;
+    if (!back) return null;
+    return bookFrom({ dir: back, s: origin.dir.street.path.len - origin.s }, car, sequence, canStop, hail, manual, previousNames);
+  }
+  function bookFrom(origin, car, sequence, canStop, hail, manual, previousNames) {
     const desired = firstFareMetres(sequence) ?? 650 + lottery(origin.dir.street.edge.id, sequence) * 950;
     const first = { dir: origin.dir, prev: null, cost: 0, metres: origin.dir.street.path.len - origin.s };
     const open = [first],
@@ -226,6 +235,9 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
         });
       }
       segments.reverse();
+      // (no block twice, one way or the other: the cab's place on the route is its nearest point, so on the second
+      // pass the cab is put back on the first, and the arrows and the guided driver go round again)
+      if (new Set(segments.map((g) => g.id)).size < segments.length) continue;
       const route = makeRoute({ edges: segments, districts: [{ s: 0, name: node.dir.street.edge.name }] });
       const pos = route.nearest(car.x, car.z);
       // Check the travel lane against the rendered city's collision geometry before assigning it.

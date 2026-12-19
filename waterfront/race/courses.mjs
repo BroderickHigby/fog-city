@@ -18,6 +18,10 @@ export const COURSES = Object.freeze([
     id: 'wharf', name: 'Fisherman\'s Wharf sprint', short: 'Pier 39 · Jefferson · Aquatic Park · Bay', laps: 1, start: 50, runOut: 150,
     // (the field's pace on it, against the player's car: the balance table, 10 seeded races, sets it)
     pace: .99,
+    // (no street car on Hyde St from Jefferson St to past the turn onto Beach St in a race, route metres: they
+    // queue there by the cable car turn, and the race's respawn puts a stopped car behind the same queue;
+    // race-traffic.mjs, playthrough races F3. courses.spec-node.mjs checks that the block is still Hyde St)
+    keepClear: Object.freeze([Object.freeze([1030, 1200])]),
     // (the Embarcadero by Pier 39 and its garage, Jefferson St west past the wharf to Hyde St at
     // Aquatic Park, Beach St, Polk St, Bay St to Larkin St, then North Point St east to Powell St: the
     // Bay St crest the north course keeps as a jump is left out, it throws a car taken eastbound)

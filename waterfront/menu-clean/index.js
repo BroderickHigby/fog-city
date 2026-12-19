@@ -6,7 +6,7 @@
 // and every element keeps its own listeners: this file only moves nodes (see model.mjs for the plan).
 // Also here: the driver-name row for the race result card, the name field in the pause menu, and
 // arrow-key and gamepad focus in the start menu.
-import { arrangeMenu, LABELS, padEdges, stepIndex } from './model.mjs';
+import { arrangeMenu, LABELS, PAUSE_NAME_PASS, padEdges, stepIndex } from './model.mjs';
 import { nameKeeper } from './name.mjs';
 import { flightAvailable } from '../flight-access.mjs';
 
@@ -71,7 +71,8 @@ body.sticky-finish #act-hint { display: none; } /* (the one-time F hint never co
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 // (typing a name never reaches the game's key handlers)
-const quietKeys = (node) => { for (const t of ['keydown', 'keyup', 'keypress']) node.addEventListener(t, (e) => { if (e.key !== 'Escape') e.stopPropagation(); }); };
+// (`pass`: the keys that still reach the game: Escape closes; in the pause menu up and down move the focus)
+const quietKeys = (node, pass = ['Escape']) => { for (const t of ['keydown', 'keyup', 'keypress']) node.addEventListener(t, (e) => { if (!pass.includes(e.key)) e.stopPropagation(); }); };
 const STATIC = new Set(['load-status', 'load-bar']);
 const STATIC_CLASSES = ['quick-keys', 'touch-guide', 'sight-links', 'start-fields', 'entry'];
 
@@ -298,7 +299,7 @@ function attachPauseName($) {
   const save = el('button', { type: 'button', textContent: 'Save name' });
   const note = el('p', { className: 'opt-note', role: 'status' });
   const box = el('div', { className: 'mc-pause-name' }, el('label', { className: 'opt-field', htmlFor: 'driver-name' }, el('span', { textContent: 'Driver name' })), el('div', { className: 'row' }, input, save), note);
-  quietKeys(box);
+  quietKeys(box, PAUSE_NAME_PASS);
   const fill = () => { if (document.activeElement !== input) input.value = keeper.get() ?? ''; };
   // (the name shows fresh each time the menu opens)
   new MutationObserver(fill).observe($('options'), { attributes: true, attributeFilter: ['hidden'] });

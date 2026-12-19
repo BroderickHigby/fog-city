@@ -1,0 +1,194 @@
+// The touch player's page side (a scenario page file: runs after page.js with `pt` in reach).
+// The game sees no gamepad. The bot's driving input goes to pt.sink, which asks the Node side
+// (touch.mjs) for new touches and holds the virtual clock until they are sent, so the game never
+// runs ahead of the thumbs. The layout look (pt.touchControls) lists every control a thumb can
+// press now, with its box, whether a tap at its middle reaches it, and text that is cut.
+pt.padHidden = true;
+const T = (pt.touch = { key: '', pending: null, held: false, resetAsk: null, sent: 0, holds: 0, heldMs: 0, heldAt: 0 });
+
+function raceFlags(i) {
+  const r = i?.race;
+  return { race: Boolean(r?.locked), tune: Boolean(r?.raceTune) };
+}
+pt.sink = (input, i) => {
+  const want = input ? { steer: +(input.steer ?? 0), throttle: +(input.throttle ?? 0), brake: +(input.brake ?? 0), reverse: +(input.reverse ?? 0),
+    boost: Boolean(input.boost), drift: Boolean(input.drift), foot: Boolean(input.foot), forward: +(input.forward ?? 0) } : null;
+  const speed = i?.onFoot ? 0 : (i?.car?.speed ?? 0), flags = raceFlags(i);
+  // (a coarse key: steer in steps of .04, the pedal state, the speed band that changes the steer's shape)
+  const q = (v, step) => Math.round(v / step);
+  // The pedals, the buttons and the fingers on or off hold the clock until the touches are sent (a stop, a
+  // start, a brake come in step with the game); a new steering angle goes as soon as the Node side can send it
+  // (a hold for each one would cost a quarter of a second of real time).
+  const pedals = !want ? 'none' : [want.throttle > .02 ? (want.throttle < .15 ? 1 : 2) : 0, want.brake > 0 ? (speed > .5 ? 'b' : 'h') : '', want.reverse > 0 ? 'r' : '',
+    want.boost ? 'B' : '', want.drift ? 'D' : '', want.foot ? 'f' + Math.sign(q(want.forward, .5)) : '', flags.race ? 'race' : '', flags.tune ? 'tune' : ''].join('|');
+  const key = want ? pedals + '|' + q(want.steer, .04) + '|' + q(Math.abs(speed), 3) : 'none';
+  if (key === T.key) return;
+  // (at a crawl the bot steers round a curb or a parked car: there a late steer turns the car into it, so a new
+  // angle holds the clock too; a swing of more than an eighth at speed holds it as well: a late swing makes the bot weave)
+  // (measured from the angle the Node side last took, so small steps that add up count too)
+  const steerJump = want ? Math.abs(want.steer - (T.steerTaken ?? 0)) : 0;
+  const urgent = pedals !== T.pedals || (want && !want.foot && steerJump > (Math.abs(speed) < 3 ? .02 : Number(globalThis.__ptSteerHold ?? .04)));
+  T.key = key;
+  T.pedals = pedals;
+  T.pending = { want, speed, ...flags, tick: i?.simTick ?? null };
+  if (urgent && !T.held) { T.held = true; T.holds++; T.heldAt = pt.realNow(); pt.hold(true); pt.holdQuiet(true); keepFrames(); }
+  T.changes = (T.changes ?? 0) + 1;
+  // (a ping to the Node side, so it need not wait for its next look)
+  try { window.__ptTouchPing?.(); } catch { /* no binding: the Node side's loop looks anyway */ }
+};
+// Chromium hands a touch move to the page with a frame. While the clock is held the game may ask for no
+// frame, and the move would wait: ask for frames (that step no game time) until the touches are in.
+function keepFrames() { if (T.held) requestAnimationFrame(keepFrames); }
+/** A touch player has no R key: the Node side presses what the screen offers (the Reset button, or Menu > Return to route). */
+pt.onReset = (i) => { T.resetAsk = { tick: i?.simTick ?? 0, x: i?.car?.x ?? 0, z: i?.car?.z ?? 0 }; };
+
+// Where each stick's finger came down, as the game saw it (touch-driving.mjs takes its zero and its size there).
+T.starts = {};
+document.addEventListener('pointerdown', (e) => {
+  const pad = e.target?.closest?.('.thumbstick');
+  if (!pad || e.pointerType === 'mouse') return;
+  const r = pad.getBoundingClientRect(), name = pad.classList.contains('drive-stick') ? 'drive' : 'steer';
+  T.starts[name] = { x: e.clientX, y: e.clientY, size: name === 'drive' ? r.height : r.width, id: e.pointerId };
+}, true);
+function rectOf(el) {
+  if (!el || el.hidden || !el.getClientRects().length) return null;
+  const st = getComputedStyle(el);
+  if (st.visibility === 'hidden' || st.display === 'none') return null;
+  const r = el.getBoundingClientRect();
+  return r.width && r.height ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
+}
+function touchRects() {
+  const steer = document.getElementById('steering')?.parentElement, drive = document.getElementById('drive-stick')?.parentElement;
+  const buttons = {};
+  for (const b of document.querySelectorAll('#touch [data-key]')) buttons[b.dataset.key] = rectOf(b);
+  return { steer: rectOf(steer), drive: rectOf(drive), buttons };
+}
+/** The Node side's look: what to touch now (and the boxes to touch), and a reset the bot asked for. */
+pt.touchTake = () => {
+  const out = { pending: T.pending, reset: T.resetAsk, held: T.held };
+  if (T.pending) { out.rects = touchRects(); out.starts = { ...T.starts }; T.steerTaken = T.pending.want?.steer ?? 0; }
+  T.pending = null;
+  T.resetAsk = null;
+  return out;
+};
+pt.touchRelease = (fingers = null) => {
+  if (fingers) T.fingers = fingers;
+  if (T.held) { T.held = false; T.sent++; T.heldMs += pt.realNow() - T.heldAt; pt.holdQuiet(false); pt.hold(false); }
+  return true;
+};
+/**
+ * Resolves when the game's sticks read `want` ({ steer, drive } in percent, null: any), or after `ms` of real
+ * time. One call that waits in the page: a poll from the Node side would keep the page's main thread busy and
+ * the touch moves would wait behind it.
+ */
+pt.touchWait = (want, ms = 1500) => new Promise((done) => {
+  const t0 = pt.realNow();
+  const read = sticks;
+  const ok = (got) => (want.steer === null || Math.abs(got[0] - want.steer) <= 3) && (want.drive === null || Math.abs(got[1] - want.drive) <= 3);
+  const check = () => {
+    const got = read();
+    if (ok(got)) { finish(true, got); return; }
+    if (pt.realNow() - t0 > ms) { finish(false, got); return; }
+    // (the real frame: in a quiet hold the game's own frames wait, and this look must not wait with them)
+    pt.frames(1).then(check);
+  };
+  const onMove = () => queueMicrotask(() => { const got = read(); if (ok(got)) finish(true, got); });
+  let over = false;
+  function finish(yes, got) { if (over) return; over = true; document.removeEventListener('pointermove', onMove, true); done({ ok: yes, got, ms: Math.round(pt.realNow() - t0) }); }
+  document.addEventListener('pointermove', onMove, true);
+  // (the game's own listener runs first: read after it, on a microtask of the event)
+  check();
+});
+/** Forget the last touches: the next look of the bot asks for its fingers again (after a tap lifted them). */
+pt.touchAgain = () => { T.key = ''; T.pedals = ''; return true; };
+
+// A stuck finding carries what the thumbs did: the fingers down and the sticks' values the game read.
+const takeFindings = pt.takeFindings;
+pt.takeFindings = () => takeFindings().map((f) => (f.type === 'stuck' || f.type === 'reset-pressed' ? { ...f, touch: { fingers: T.fingers ?? [],
+  steer: sticks()[0], drive: sticks()[1], pedals: T.pedals ?? null } } : f));
+
+/**
+ * The sticks' values as the game holds them, in percent. Not the range inputs' own value: a finger on a native
+ * range moves it too. The knob's --stick-offset is the game's value times 74 % (touch-driving.mjs display).
+ */
+function sticks() {
+  const off = (id, sign) => { const pad = document.getElementById(id)?.parentElement; const v = parseFloat(pad?.style.getPropertyValue('--stick-offset') || '0'); return Math.round(sign * v / .74) || 0; };
+  return [off('steering', 1), off('drive-stick', -1)];
+}
+pt.sticks = sticks;
+
+// ------------------------------------------------------------------ the layout look
+function visibleControl(el) {
+  if (!el.getClientRects().length || el.closest('[hidden]') || el.closest('[inert]')) return false;
+  // (inside a closed fold: laid out, not shown; its summary is the control)
+  const fold = el.closest('details:not([open])');
+  if (fold && !el.closest('summary')) return false;
+  // (an open Menu is a dialog over the game: only its own controls and the Menu button count then)
+  const menu = document.getElementById('options');
+  if (menu && !menu.hidden && !menu.contains(el) && el.id !== 'menu') return false;
+  const st = getComputedStyle(el);
+  if (st.visibility === 'hidden' || st.pointerEvents === 'none') return false;
+  if (el.disabled) return false;
+  let o = 1;
+  for (let e = el; e && e.nodeType === 1; e = e.parentElement) o *= Number(getComputedStyle(e).opacity);
+  if (o < .1) return false;
+  const r = el.getBoundingClientRect();
+  return r.width > 1 && r.height > 1;
+}
+function labelOf(el) {
+  const name = el.getAttribute('aria-label') || el.textContent.replace(/\s+/g, ' ').trim().slice(0, 40) || el.title || '';
+  return (el.id ? '#' + el.id : el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : el.tagName.toLowerCase()) + (name ? ` "${name}"` : '');
+}
+function describe(el) {
+  if (!el) return 'nothing (off the page)';
+  return labelOf(el.closest('button, a, [role=button], label, section, div') ?? el);
+}
+/** Text that does not fit its control: wider than the box (or cut off by overflow). */
+function cutText(el) {
+  if (el.matches('.thumbstick, select, input')) return null;
+  const r = el.getBoundingClientRect(), st = getComputedStyle(el);
+  if (st.overflow !== 'visible' && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 2)) return `text needs ${el.scrollWidth} x ${el.scrollHeight}, box ${el.clientWidth} x ${el.clientHeight}`;
+  if (!el.textContent.trim()) return null;
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  const t = range.getBoundingClientRect();
+  if (t.width && (t.left < r.left - 2 || t.right > r.right + 2 || t.top < r.top - 2 || t.bottom > r.bottom + 2)) return `text ${Math.round(t.width)} x ${Math.round(t.height)} spills out of its ${Math.round(r.width)} x ${Math.round(r.height)} box`;
+  if (t.width && (t.left < 0 || t.right > innerWidth || t.top < 0 || t.bottom > innerHeight)) return 'text runs off the screen';
+  return null;
+}
+pt.touchControls = () => {
+  const found = [...document.querySelectorAll('button, a[href], select, [role="button"], #touch .thumbstick, input:not([type="range"]):not([type="hidden"])')].filter(visibleControl);
+  // (a control inside another listed control is part of it)
+  const list = found.filter((el) => !found.some((o) => o !== el && o.contains(el)));
+  const controls = list.map((el) => {
+    const r = el.getBoundingClientRect(), cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+    const onScreen = cx >= 0 && cy >= 0 && cx < innerWidth && cy < innerHeight;
+    const top = onScreen ? document.elementFromPoint(cx, cy) : null;
+    const hit = onScreen ? Boolean(top && (el === top || el.contains(top) || (el.control && el.control === top))) : null;
+    return { label: labelOf(el), rect: { x: r.x, y: r.y, width: r.width, height: r.height }, hit, cover: hit === false ? describe(top) : null, cut: cutText(el), scroll: el.closest('#options, #intro') ? true : false };
+  });
+  // HUD panels a control must not sit on (a control inside one is part of it)
+  for (const el of document.querySelectorAll('#navcard, #meter, #hud header, #notice, #race-status, #race-count, #sticky-pay, #sticky-fare, .sticky-card, #reset-hint')) {
+    if (!rectOf(el) || el.closest('[hidden]')) continue;
+    const r = el.getBoundingClientRect(), label = labelOf(el).split(' "')[0];
+    for (let k = 0; k < list.length; k++) if (el.contains(list[k])) (controls[k].inside ??= []).push(label);
+    controls.push({ label, rect: { x: r.x, y: r.y, width: r.width, height: r.height }, instrument: true, scroll: false });
+  }
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+  document.body.append(probe);
+  const ps = getComputedStyle(probe), safe = { top: parseFloat(ps.paddingTop) || 0, right: parseFloat(ps.paddingRight) || 0, bottom: parseFloat(ps.paddingBottom) || 0, left: parseFloat(ps.paddingLeft) || 0 };
+  probe.remove();
+  const se = document.scrollingElement;
+  return { controls, viewport: { width: innerWidth, height: innerHeight }, safe, scroll: { x: scrollX, y: scrollY, width: se.scrollWidth, height: se.scrollHeight }, zoom: visualViewport ? +visualViewport.scale.toFixed(3) : 1 };
+};
+
+pt.views.touch = () => {
+  const hint = document.getElementById('reset-hint');
+  return {
+    steer: sticks()[0], drive: sticks()[1],
+    resetHint: hint && !hint.hidden ? hint.textContent.replace(/\s+/g, ' ').trim().slice(0, 120) : null,
+    interact: (() => { const b = document.getElementById('touch-interact'); return b && !b.hidden ? b.textContent.trim() : null; })(),
+    holds: T.holds, changes: T.changes ?? 0, sent: T.sent, heldMs: Math.round(T.heldMs), scrollY, zoom: visualViewport ? +visualViewport.scale.toFixed(3) : 1,
+  };
+};
