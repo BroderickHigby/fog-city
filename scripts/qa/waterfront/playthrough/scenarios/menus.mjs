@@ -361,7 +361,9 @@ function startScenario(kind) {
       // (the start menu: real time between presses; a pad tap lasts a few of its frames)
       const wait = (ms = kind === 'pad' ? 700 : 250) => new Promise((r) => setTimeout(r, ms));
       const focusOn = async (id, max = 30) => {
-        for (let n = 0; n <= max; n++) { const v = await look(s); if (v.focus === id) return n; await input.down(s); await wait(); }
+        // (the focus at each press goes into the failure, so a missed item shows where the focus went)
+        const trail = [];
+        for (let n = 0; n <= max; n++) { const v = await look(s); if (v.focus === id) return n; trail.push(v.focus); await input.down(s); await wait(); }
         throw new StepFailed(`The focus did not come to #${id} in ${max} presses`, { trail });
       };
       await s.step('The arrows go through every item of the front', async () => {
