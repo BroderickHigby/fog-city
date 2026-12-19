@@ -42,7 +42,11 @@ export async function jumpThere(s, id) {
 }
 
 /** The thing's own start, read from the playground's list (for the line the bot drives). */
-const challenge = (s, id) => s.eval((id) => globalThis.__fogPlayground.list().find((c) => c.id === id), id);
+const TRUCK_JUMPS = new Set(['jump-stunt-lot', 'jump-stunt-beach']); // (the ramp trucks: list() does not say so)
+const challenge = async (s, id) => {
+  const c = await s.eval((id) => globalThis.__fogPlayground.list().find((c) => c.id === id), id);
+  return c && { ...c, truck: TRUCK_JUMPS.has(id) };
+};
 
 /** Points every 2 m along a polyline (the bot's `points` goal looks for the nearest point, not segment). */
 export function dense(points, step = 2) {
@@ -63,9 +67,11 @@ function jumpLine(c) {
 /** The card is there: press Y, hold the brake through the count, drive the line at `top`, and read the result. */
 async function runJump(s, c, top, { from = 'card' } = {}) {
   if (from === 'card') {
+    s.cardWait = undefined;
+    try {
     await s.until('the jump\'s card', (v) => pg(v).phase === 'intro' && pg(v).id === c.id, { sim: 8,
       fail: (v) => (pg(v).phase === 'free' && Math.abs(v.car.speed) < .3 && v.t > (s.cardWait ??= v.t) + 6 ? `no card at the marker (the cab stands ${round(Math.hypot(v.car.x - c.start.x, v.car.z - c.start.z))} m from it, fare "${v.fare.phase}")` : null) });
-    s.cardWait = undefined;
+    } finally { s.cardWait = undefined; }
   }
   await s.goal({ kind: 'brake' });
   await s.quiet('moved', 5); // (the game puts the car on the start line: not a finding)
@@ -157,12 +163,21 @@ const jumps = {
         return { at: { x: round(v.car.x), z: round(v.car.z), y: round(w.car.y) }, fromStart: round(off) };
       });
       if (!travel.ok) continue;
-      const best = await s.step(`${c.name}: flat out (${flat} m/s), par ${c.par} m`, () => runJump(s, c, flat));
-      if (best.ok) done.push({ id, result: best.result });
+      const runs = { id, scored: false };
+      done.push(runs);
+      const best = await s.step(`${c.name}: flat out (${flat} m/s), par ${c.par} m`, async () => {
+        const r = await runJump(s, c, flat);
+        if (r.result === 'failed') throw new StepFailed(`Flat out got no score: "${r.reason}"`, r);
+        runs.scored = true;
+        return r;
+      });
       const slow = await s.step(`${c.name}: Retry (Y) too slow (${TOO_SLOW} m/s): no score`, async () => {
         if (pg(s.last).phase !== 'result') throw new StepFailed(`No result card to retry from (playground "${pg(s.last).phase}")`);
         const r = await runJump(s, c, TOO_SLOW, { from: 'result' });
-        if (r.result !== 'failed') throw new StepFailed(`A run at ${TOO_SLOW} m/s scored ${r.score} (${r.dist} m): too slow should get no air`, r);
+        if (r.result === 'done') runs.scored = true;
+        // (a ramp truck throws the cab at any speed: there too slow must score less than flat out)
+        if (c.truck ? r.result === 'done' && best.ok && r.score >= (best.result?.score ?? 0) : r.result !== 'failed')
+          throw new StepFailed(`A run at ${TOO_SLOW} m/s scored ${r.score} (${r.dist} m): too slow should get ${c.truck ? 'less than flat out' : 'no air'}`, r);
         return r;
       });
       void slow;
@@ -192,7 +207,7 @@ const jumps = {
         const after = pg(s.last).bests ?? {};
         const lost = Object.keys(before).filter((id) => after[id]?.score !== before[id].score);
         if (lost.length) throw new StepFailed(`After a reload the bests of ${lost.join(', ')} are gone or changed`, { before, after });
-        const failedOnly = done.filter((d) => d.result === 'failed').map((d) => d.id).filter((id) => after[id]);
+        const failedOnly = done.filter((d) => !d.scored).map((d) => d.id).filter((id) => after[id]);
         if (failedOnly.length) throw new StepFailed(`A failed run left a best for ${failedOnly.join(', ')}`);
         return { after: Object.keys(after).length };
       })() };
@@ -214,19 +229,25 @@ const fare = {
       await s.until('the card to close', (v) => pg(v).phase === 'free', { sim: 5, wall: 20 });
       return { at: { x: round(v.car.x), z: round(v.car.z) }, card: pg(w).card };
     });
-    await s.step('Pad Y on the card (the card says "Start Y")', async () => {
-      // (a pad player: X asks for a rider and Y jumps; the card's keys are the keyboard's)
-      const c = await challenge(s, 'jump-green');
+    await s.step('Pad B on a card closes it (the driver stays in), pad A on a card starts the run', async () => {
+      // (owner, 2026-12-14: A starts, B closes; the card keys Y and X are the keyboard's)
       await jumpThere(s, 'jump-taylor');
+      await s.until('the card', (v) => pg(v).phase === 'intro', { sim: 6 });
+      await s.tap(1, 8);
+      const closed = await s.until('the card to close', (v) => pg(v).phase === 'free', { sim: 3, wall: 20 }).catch(() => null);
+      if (!closed) throw new StepFailed(`Pad B left the card open (playground "${pg(s.last).phase}")`);
+      await s.pass(1);
+      if (s.last.onFoot) throw new StepFailed('Pad B on the card also got the driver out of the cab');
       await jumpThere(s, 'jump-green');
       await s.until('the card', (v) => pg(v).phase === 'intro', { sim: 6 });
-      await s.tap(3, 8);
-      await s.pass(2);
-      const phase = pg(s.last).phase;
-      await s.key('x');
-      await s.until('the card to close', (v) => pg(v).phase === 'free', { sim: 5, wall: 20 }).catch(() => null);
-      if (phase === 'intro' || phase === 'free') throw new StepFailed(`Pad Y on the card did not start the run (playground "${phase}"): a pad player cannot start a challenge from its card`, { c: c.id });
-      return { phase };
+      await s.tap(0, 8);
+      const started = await s.until('the count', (v) => ['count', 'run'].includes(pg(v).phase), { sim: 3, wall: 20 }).catch(() => null);
+      if (!started) throw new StepFailed(`Pad A on the card did not start the run (playground "${pg(s.last).phase}")`);
+      await s.key('x'); // (Stop)
+      await s.until('the result card', (v) => pg(v).phase === 'result', { sim: 5, wall: 20 });
+      await s.tap(1, 8);
+      await s.until('the result card to close (pad B)', (v) => pg(v).phase === 'free', { sim: 3, wall: 20 });
+      return { closedBy: 'B', startedBy: 'A' };
     });
     const booked = await s.step('Book a fare, then L and "Jump there": refused', async () => {
       await jumpThere(s, 'jump-chestnut').catch(() => null);
@@ -244,6 +265,8 @@ const fare = {
       const moved = Math.hypot(v.car.x - before.x, v.car.z - before.z);
       await s.key('l');
       if (moved > 5) throw new StepFailed(`"Jump there" moved the cab ${round(moved)} m during a fare`);
+      // (refused for another reason, such as "No clear street there", is not the fare guard)
+      if (!/fare/i.test(pg(v).toast)) throw new StepFailed(`"Jump there" in a fare was refused, but not for the fare: "${pg(v).toast}"`);
       return { toast: pg(v).toast, fare: v.fare.phase };
     });
     if (!booked.ok) return;
@@ -305,6 +328,8 @@ function stuntScenario(site, name) {
             fail: (v) => { maxAir = Math.max(maxAir, pg(v).car.airTicks ?? 0); maxY = Math.max(maxY, v.car.y); topSpeed = Math.max(topSpeed, v.car.speed); if (pg(v).tumble && !rolled) rolled = { x: round(v.car.x), z: round(v.car.z) }; return null; } });
           await s.goal({ kind: 'brake' });
           const after = await settle(s, rolled);
+          // (flat out the cab must leave the deck's lip and fly: the deck rises 2.85 m)
+          if (top >= 20 && maxAir < 20) throw new StepFailed(`Flat out (${round(topSpeed)} m/s) the cab got ${maxAir} ticks of air: it did not fly off the ramp truck (max y ${round(maxY)})`);
           return { topSpeed: round(topSpeed), maxAirTicks: maxAir, maxY: round(maxY), landedAt: { x: round(v.car.x), z: round(v.car.z) }, after };
         });
         await s.step(`After ${label}: the car drives on`, () => driveOn(s, 10));
