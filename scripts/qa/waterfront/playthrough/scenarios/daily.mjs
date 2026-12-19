@@ -11,6 +11,10 @@
 //                    keeps it, and a missed day ends the streak. In the time zones America/Los_Angeles and UTC.
 import { StepFailed } from '../session.mjs';
 import { loadRoads, streetGraph, planRoute, densify, sfTime, ROOT } from './street-plan.mjs';
+import { STAKE_WARNING, stakeText } from '../../../../../waterfront/daily/stake.mjs';
+import { REWARDS } from '../../../../../waterfront/daily/streak.mjs';
+
+const REWARD3 = REWARDS.find((r) => r.days === 3); // the 3-day streak reward: its money and its unlock
 
 const PAGE = new URL('../daily.page.js', import.meta.url);
 const DAY = '2026-12-14'; // a clear day; its race is the opening course
@@ -56,12 +60,13 @@ async function driveToSpot(s, spot, what, done, { sim = 360 } = {}) {
 const d = (v) => v.extra?.daily;
 
 /** Open "More" in the start menu and press the daily card's button. */
-async function startFromMenu(s) {
+async function startFromMenu(s, { picture = null } = {}) {
   const v0 = await s.view();
   if (!d(v0)?.card) throw new StepFailed('The start menu has no daily card');
   if (!d(v0).moreOpen) await s.click('.mc-more-btn');
   const v1 = await s.view();
   if (!d(v1).card.shown) throw new StepFailed(`The daily card is not shown after "More" (in More: ${d(v1).card.inMore})`);
+  if (picture) { await s.eval(() => document.querySelector('.daily-card .stake')?.scrollIntoView({ block: 'center' })); await s.picture(picture); }
   await s.click('.daily-card button.go');
   const v = await s.until('the shift to start', (v) => v.mode === 'driver' && d(v)?.run?.phase === 'pickup', { sim: 15, wall: 90 });
   return { v, card: d(v1).card };
@@ -134,10 +139,11 @@ export const scenarios = [
       });
       if (!open.ok) return;
       const start = await s.step('More, then "Start today\'s shift"', async () => {
-        const { v, card } = await startFromMenu(s);
+        const { v, card } = await startFromMenu(s, { picture: 'daily-start-card' });
         const at = Math.hypot(v.car.x - d(v).start.x, v.car.z - d(v).start.z);
         if (at > 6) throw new StepFailed(`The taxi starts ${at.toFixed(0)} m from the shift's start`);
         if (!d(v).beacon.visible && !d(v).hud) throw new StepFailed('No beacon and no shift HUD after the start');
+        if (!card.text.includes(STAKE_WARNING)) throw new StepFailed(`The start card does not warn about the $1,000 Dax stake: "${card.text}"`);
         return { card: card.text, attempt: d(v).run.attempt, hud: d(v).hud };
       });
       if (!start.ok) return;
@@ -150,7 +156,11 @@ export const scenarios = [
         if (result.streak !== 1) throw new StepFailed(`The streak after the first finish is ${result.streak}, not 1`);
         if (!result.isBest || result.best !== result.total) throw new StepFailed(`The first finish is not today's best (best ${dollars(result.best)}, total ${dollars(result.total)})`);
         if (!d(v).record.days[DAY]) throw new StepFailed(`The record has no entry for ${DAY}`, { record: d(v).record });
-        return { ...result, card: d(v).sheetText, focus: d(v).focus };
+        const line = stakeText(play.stake);
+        if ((d(v).result.stake ?? 0) !== play.stake) throw new StepFailed(`The end card has the stake ${dollars(d(v).result.stake ?? 0)}; the race settled ${dollars(play.stake)}`);
+        if (line && !d(v).sheetText.includes(line)) throw new StepFailed(`The end card does not show "${line}": "${d(v).sheetText}"`);
+        await s.picture('daily-end-card');
+        return { ...result, stakeLine: line, card: d(v).sheetText, focus: d(v).focus };
       });
       let cents2 = s.last.earnings.cents;
       const again = await s.step('Press "Again" on the end card: a second start on the same day', async () => {
@@ -209,16 +219,53 @@ export const scenarios = [
       });
       await s.step('The menu card keeps the keyboard focus', async () => {
         // (a keyboard or pad player moves to the card's button and waits a moment before pressing it)
-        await s.eval(() => document.querySelector('.daily-card button.go')?.focus());
+        await s.eval(() => {
+          const b = document.querySelector('.daily-card button.go');
+          b?.focus();
+          // (what takes the focus away: the blur's caller, and whether the button left the page)
+          window.__ptBlur = [];
+          b?.addEventListener('blur', (e) => window.__ptBlur.push({ to: e.relatedTarget ? e.relatedTarget.tagName + '.' + e.relatedTarget.className : null, connected: b.isConnected, disabled: b.disabled, cardConnected: Boolean(b.closest('.daily-card')?.isConnected), stack: new Error().stack.split('\n').slice(2, 10).map((l) => l.trim()) }));
+        });
         const at0 = d(await s.view()).focus;
         // (the start menu runs no simulation: wait 3 s on the page's own clock)
         const t0 = s.last.clock.virtualMs;
         await s.until('3 s on the menu', (v) => v.clock.virtualMs > t0 + 3000, { wall: 30 });
         const at1 = d(await s.view()).focus;
         if (!/button\.go/.test(at0)) throw new StepFailed(`The card's button did not take the focus (${at0})`);
-        if (at1 !== at0) throw new StepFailed(`The focus left the card's button by itself within 3 s (it is on "${at1}"): a keyboard or pad player cannot press it`, { before: at0, after: at1 });
+        if (at1 !== at0) throw new StepFailed(`The focus left the card's button by itself within 3 s (it is on "${at1}"): a keyboard or pad player cannot press it`, { before: at0, after: at1, blur: await s.eval(() => window.__ptBlur) });
         return { at0, at1 };
       });
+    },
+  },
+  {
+    id: 'daily-menu-keys',
+    title: 'Today\'s shift from the start menu with the keyboard and with the pad',
+    query, minutes: 15, page: PAGE, context: { timezoneId: 'America/Los_Angeles' },
+    async run(s) {
+      /** Move the focus to the card's button as a player does (arrow keys or the d-pad), wait, then press it. */
+      async function reach(how) {
+        if (!d(s.last).moreOpen) await s.click('.mc-more-btn');
+        const steps = [];
+        for (let i = 0; i < 20 && !/button\.go/.test(d(await s.view()).focus); i++) {
+          if (how === 'keys') await s.page.keyboard.press('ArrowDown'); else await s.tap(13, 4);
+          const t0 = s.last.clock.virtualMs;
+          await s.until('the focus to move', (v) => v.clock.virtualMs > t0 + 250, { wall: 20 });
+          steps.push(d(s.last).focus);
+        }
+        if (!/button\.go/.test(d(s.last).focus)) throw new StepFailed(`The ${how === 'keys' ? 'arrow keys' : 'd-pad'} did not reach the card's button`, { steps });
+        // (a player reads the card for two seconds before pressing)
+        const t0 = s.last.clock.virtualMs;
+        await s.until('2 s on the card', (v) => v.clock.virtualMs > t0 + 2000, { wall: 30 });
+        const held = d(s.last).focus;
+        if (how === 'keys') await s.page.keyboard.press('Enter'); else await s.tap(0, 4);
+        const v = await s.until('the shift to start', (v) => d(v)?.run?.phase === 'pickup', { sim: 10, wall: 30 }).catch(() => null);
+        if (!v) throw new StepFailed(`${how === 'keys' ? 'Enter' : 'The pad\'s A'} on the card did not start the shift (the focus was on "${held}" after 2 s)`, { steps, held });
+        return { presses: steps.length, held };
+      }
+      const open = await s.step('Open the game', async () => { await s.boot(query, { clockAt: sfTime(DAY, '12:00:00') }); return { bootSeconds: s.bootSeconds }; });
+      if (!open.ok) return;
+      await s.step('The arrow keys to "Start today\'s shift", 2 s, Enter', () => reach('keys'));
+      await s.step('Back to the start menu (reload), the d-pad to the button, 2 s, A', async () => { await s.reload(query); return reach('pad'); });
     },
   },
   ...['America/Los_Angeles', 'UTC'].map((zone) => ({
@@ -247,14 +294,14 @@ export const scenarios = [
       const play = await playShift(s);
       if (!play.ok) return;
       await s.step('The finish after midnight counts once, on the day it started', async () => {
-        const v = await s.until('the wallet to settle', (v) => v.earnings.cents - cents0 === d(v).result.total + play.stake + 10000, { sim: 20 }).catch(() => s.last);
+        const v = await s.until('the wallet to settle', (v) => v.earnings.cents - cents0 === d(v).result.total + play.stake + REWARD3.cents, { sim: 20 }).catch(() => s.last);
         const now = await s.eval(() => Date.now());
         if (now < sfTime(addDays(D, 1), '00:00:00')) throw new StepFailed('The shift ended before midnight: the run did not cross the day change', { now });
-        const r = checkResult(d(v).result, cents0, v.earnings.cents, { rewards: 10000, stake: play.stake });
+        const r = checkResult(d(v).result, cents0, v.earnings.cents, { rewards: REWARD3.cents, stake: play.stake });
         if (r.streak !== 3) throw new StepFailed(`The streak after the third day is ${r.streak}, not 3`, { record: d(v).record });
         if (d(v).record.lastDay !== D || d(v).result.day !== D) throw new StepFailed(`The finish counted on ${d(v).record.lastDay} (card day ${d(v).result.day}), not ${D}`);
-        const unlock = d(v).unlocks?.unlocks?.find((u) => u.id === 'streak-fog-grey');
-        if (!unlock) throw new StepFailed('The 3-day streak reward (Fog grey paint) is not in the unlocks', { unlocks: d(v).unlocks });
+        const unlock = d(v).unlocks?.unlocks?.find((u) => u.kind === REWARD3.unlock.kind && u.id === REWARD3.unlock.id);
+        if (!unlock) throw new StepFailed(`The 3-day streak reward (${REWARD3.name}, ${REWARD3.unlock.id}) is not in the unlocks`, { unlocks: d(v).unlocks });
         return { ...r, finishedAt: new Date(now).toISOString(), claimed: d(v).record.claimed };
       });
       await s.step('After midnight the card shows the new day and keeps the streak', async () => {
