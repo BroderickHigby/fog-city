@@ -55,7 +55,8 @@ function withHands(body) {
         await s.hands.stop();
         const r = s.hands.report();
         const problems = r.layout.flatMap((l) => l.problems.map((p) => ({ where: l.where, device: l.device, ...p })));
-        await s.step('Touch record', async () => ({ device: r.device, taps: r.taps.length, failedTaps: r.taps.filter((t) => t.state !== 'ok' || t.covered), resets: r.resets, layoutLooks: r.layout.length, layoutProblems: problems, errors: r.errors,
+        await s.step('Touch record', async () => ({ device: r.device, taps: r.taps.length, failedTaps: r.taps.filter((t) => t.state !== 'ok' || t.covered),
+          missedTaps: r.taps.filter((t) => t.missed).map((t) => ({ selector: t.selector, text: t.text, missed: t.missed, retapAt: t.retapAt ?? null })), resets: r.resets, layoutLooks: r.layout.length, layoutProblems: problems, errors: r.errors,
           clock: (await s.view()).extra.touch }));
       }
     }

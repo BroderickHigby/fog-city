@@ -234,15 +234,20 @@ export function merge(o) {
   return summary.failed ? 1 : 0;
 }
 
-async function main() {
-  const o = options(process.argv.slice(2));
-  const scenarios = await loadScenarios();
+/**
+ * The command line. `load` gives the scenarios (a spec passes its own). A merge needs none, and loads none: the
+ * scenarios import the game's code, and the workflow's Report job has no packages installed (a scenario that
+ * imports a game file which imports three ended that job with ERR_MODULE_NOT_FOUND on Dec 19).
+ */
+export async function main(argv = process.argv.slice(2), load = loadScenarios) {
+  const o = options(argv);
+  if (o.merge) return merge(o);
+  const scenarios = await load();
   if (o.list) {
     if (o.json) console.log(JSON.stringify(scenarios.map((s) => ({ id: s.id, title: s.title, minutes: s.minutes ?? 30, onRequest: Boolean(s.onRequest) }))));
     else for (const s of scenarios) console.log(`${s.id.padEnd(24)} ${s.title}${s.onRequest ? ' (on request)' : ''}`);
     return 0;
   }
-  if (o.merge) return merge(o);
   const wanted = o.scenario ? o.scenario.split(',').map((id) => { const s = scenarios.find((s) => s.id === id.trim()); if (!s) throw new Error(`No scenario "${id}" (--list names them)`); return s; }) : defaultScenarios(scenarios);
   const seeds = o.seeds;
   if (!seeds.length || seeds.some((n) => !Number.isInteger(n) || n < 0)) throw new Error('--seeds takes a count (6) or a list (3,7,11)');
