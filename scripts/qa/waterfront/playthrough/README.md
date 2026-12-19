@@ -16,6 +16,8 @@ with its trace of the car's position, and the pictures in `pictures/`). The exit
 a scenario failed, 2 when the runner itself failed. `plan.json` names the runs a machine owes, before it
 plays: `--merge` counts a run of a plan that did not come back, and a machine of the workflow that sent no
 plan, as a failed run, so a machine that stopped early does not make a shorter list that passed.
+`--merge` loads no scenario: the scenarios import the game's code, and the workflow's Report job installs no
+packages.
 
 The [Waterfront playthrough](../../../../.github/workflows/waterfront-playthrough.yml) workflow plays every
 scenario on GitHub's runners, on 18 machines (6 at once), and puts the report in the run's summary. It plays

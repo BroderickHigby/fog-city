@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
-import { freshRuns, merge, parseOptions, planRuns, runName, skillFor } from './run.mjs';
+import { freshRuns, main, merge, parseOptions, planRuns, runName, skillFor } from './run.mjs';
 
 test('a new --out gets an empty runs/; one with the run files of an earlier run is refused', () => {
   const out = mkdtempSync(path.join(os.tmpdir(), 'pt-run-'));
@@ -135,5 +135,18 @@ test('a merge counts a run of a plan that did not come back, and a machine with 
     writeFileSync(path.join(ofThree, 'plan.json'), JSON.stringify({ shard: { k: 1, n: 3 }, runs: [] }));
     assert.throws(() => merge({ out: mkdtempSync(path.join(os.tmpdir(), 'pt-out-')), merge: [ofThree, two] }), /is machine 2 of 2, but another plan counts 3 machines/);
     assert.throws(() => merge({ out: mkdtempSync(path.join(os.tmpdir(), 'pt-out-')), merge: [two, ofThree] }), /is machine 1 of 3, but another plan counts 2 machines/);
+  } finally { console.log = log; }
+});
+
+test('--merge loads no scenario: the Report job of the workflow has no packages for the game code they import', async () => {
+  const log = console.log;
+  console.log = () => {};
+  try {
+    const out = mkdtempSync(path.join(os.tmpdir(), 'pt-out-'));
+    const loads = () => { throw new Error('a merge loaded the scenarios'); };
+    assert.equal(await main(['--merge', reportDir(['golden-path-s1-average']), '--out', out], loads), 0);
+    assert.equal(JSON.parse(readFileSync(path.join(out, 'report.json'), 'utf8')).runs.length, 1);
+    // (a play still loads them)
+    await assert.rejects(main(['--list'], loads), /a merge loaded the scenarios/);
   } finally { console.log = log; }
 });

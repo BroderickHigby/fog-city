@@ -78,6 +78,15 @@ export function tickShift(shift, dt, { tour = false } = {}) {
 export const shiftOver = (s) => s.fares.length >= SHIFT.fares || (s.t >= SHIFT.seconds && !s.current && !s.booked);
 
 /** A passenger is booked and waits at the curb: the shift does not end before this fare does. */
+/**
+ * Whether the shift may ask dispatch for its next rider now (index.js askRider): from the driver's seat, with
+ * nothing booked, and not while the menu is open. A booking closes the menu under the player (main.js bookTrip >
+ * menu(false)): a player who opened it between fares lost it within 6 s, and the pad's "Start taxi fare" step of
+ * the playthrough bots lost it twice (menu-pause-pad, Dec 19). The curb wait has the same rule (hail-dwell.mjs).
+ * g: the game look { mode, walking, target, menuOpen }.
+ */
+export const mayAskRider = (g) => g.mode === 'driver' && !g.walking && !g.target && !g.menuOpen;
+
 export function bookedFare(shift, tripId) {
   if (!shift.on || shift.done || !tripId || shift.booked?.tripId === tripId || shift.current?.tripId === tripId) return shift;
   return { ...shift, booked: { tripId, at: shift.t } };

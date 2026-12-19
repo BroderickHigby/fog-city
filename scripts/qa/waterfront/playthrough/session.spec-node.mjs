@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { mkdtempSync } from 'node:fs';
-import { Session } from './session.mjs';
+import { Session, StepFailed, brief } from './session.mjs';
 
 /**
  * A page that runs each call on a fake `pt` (hold counts as the real one does). `fails(n)` says whether call n
@@ -151,4 +151,37 @@ test('the start-up calls go through call(): a tab that crashes while the start m
   s.gone.catch(() => {});
   await assert.rejects(() => s.open({}, 60000), /tab crashed/);
   await assert.rejects(() => s.warp(true), /tab crashed/);
+});
+
+test('a failed step writes its last look and the end of the step before it into the log: a cloud session reads CI runs only from their job logs', async () => {
+  const lines = [];
+  const s = session(fakePage(() => false));
+  s.o.log = (...words) => lines.push(words.join(' '));
+  await s.step('a drive', async () => ({ at: { x: 1, z: 2 }, placed: true }));
+  await s.step('a wait', async () => {
+    throw new StepFailed('the taxi to move: not within 10 s of game time', { view: { t: 3, car: { x: 1, z: 2, speed: 0 } }, timeout: 'sim' });
+  });
+  const at = lines.findIndex((l) => /FAILED a wait/.test(l));
+  assert.ok(at > 0, lines.join('\n'));
+  assert.match(lines[at + 1], /detail \{"view":.*"speed":0.*"timeout":"sim"\}/);
+  assert.match(lines[at + 2], /after a drive · \{"at":\{"x":1,"z":2\},"placed":true\}/);
+  await s.step('a big one', async () => { throw new StepFailed('too much', { list: 'y'.repeat(5000) }); });
+  const big = lines.find((l) => /detail/.test(l) && l.includes('yyy'));
+  assert.ok(big.length < 800 && big.endsWith('…'), 'a long detail is cut');
+  await s.step('a broken one', async () => { const none = null; return none.x; });
+  assert.ok(lines.some((l) => /stack TypeError/.test(l)), 'an error of the runner itself logs its stack');
+  const passed = lines.length;
+  await s.step('a fine one', async () => ({ ok: 1 }));
+  assert.equal(lines.length, passed + 1, 'a step that passes logs only its name');
+});
+
+test('brief() carries the touch sticks and a reverse input, so a touch step that fails shows what the thumbs held', () => {
+  const v = { ready: true, t: 5, mode: 'driver', car: { x: 1.04, z: 2, speed: -.04, heading: 1.5708 }, route: null, fare: {}, race: { phase: 'idle', s: 0, finish: 0, seconds: 0 },
+    bot: { input: { throttle: 0, brake: 0, steer: 0, reverse: 1 } }, extra: { touch: { steer: 0, drive: -1, interact: null, resetHint: 'Stuck? Reset', holds: 3 } } };
+  const b = brief(v);
+  assert.deepEqual(b.car, { x: 1, z: 2, speed: -0, heading: 1.57 });
+  assert.equal(b.bot.reverse, 1);
+  assert.deepEqual(b.touch, { steer: 0, drive: -1, interact: null, hint: 'Stuck? Reset' });
+  assert.equal(brief({ ...v, bot: { input: { throttle: 1 } }, extra: {} }).touch, undefined);
+  assert.equal(JSON.stringify(brief({ ...v, bot: { input: { throttle: 1 } } }).bot).includes('reverse'), false, 'no reverse key when the bot does not reverse');
 });

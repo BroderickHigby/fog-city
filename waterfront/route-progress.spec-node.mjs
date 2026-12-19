@@ -34,3 +34,20 @@ test('a route without a path uses its own nearest()', () => {
   assert.deepEqual(trackRoute({ nearest: () => ({ s: 3, d: 0, dist: 1 }) }, 0, 0, 10), { s: 3, d: 0, dist: 1 });
   assert.equal(Math.round(trackRoute({ path }, 70, .5, 285).s), 290);
 });
+
+// A route that leaves a corner up one street, goes round a loop and comes back through the same corner along
+// another street (the Ballpark fare: up Essex St from Harrison St, round 676 m, back down Harrison).
+const corner = [[0, 0], [0, -60], [200, -60], [200, 0], [0, 0], [-100, 0]];
+const loop = makePath(corner.map((p) => p[0]), corner.map((p) => p[1]));
+// (the second pass reaches the corner at 60 + 200 + 60 + 200 = 520 m)
+
+test('a cab that swings wide at the corner on its second pass keeps it, though the first pass is nearer', () => {
+  // 7.5 m off its own pass, 2 m from the first one, which starts at the corner
+  const p = trackOnPath(loop, -2, -7.5, 518);
+  assert.equal(Math.round(p.s), 522);
+  assert.equal(Math.round(projectOnPath(loop, -2, -7.5).s), 8, 'the whole route\'s nearest point is the first pass');
+});
+
+test('a cab that really turned up the first street takes that pass once it is well away from its own', () => {
+  assert.equal(Math.round(trackOnPath(loop, .5, -30, 522).s), 30);
+});
