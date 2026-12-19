@@ -27,6 +27,7 @@ import { buildCourses, courseCells } from './courses.mjs';
 import { launchBurnAt } from './tyre-smoke.mjs';
 import { FIELD, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE } from './field.mjs';
 import { nextCourseId } from './next-course.mjs';
+import { padBackCloses } from './menu-pad.mjs';
 import { prepareRaceBody, createGridBody, createFieldViews, createStandingsHud, createCourseMenu, holdParkGroups, ordinal } from './field-game.js';
 import { railHoldFor } from './rail-hold.mjs';
 import { RACE_TUNES } from './tune.mjs';
@@ -896,7 +897,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     // The course list first (nearest first); one more press (the button, T, View or Enter) starts the first.
     if (blocked) { menu.close(); return false; }
     if (!menu.isOpen()) { menu.open(courses, car.x, car.z); lastCar = car; return false; }
-    menu.pickFirst();
+    menu.pickSelected();
     return state.phase === 'grid';
   }
   function startButtonView(ctx) {
@@ -916,7 +917,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     }
     lastButton = b;
     startHint.update({ button: b, raced: !['idle', 'offered', 'result'].includes(state.phase), menuOpen: Boolean(globalThis.document && !el('options')?.hidden), listOpen: menu.isOpen(),
-      onPadStart: () => ctx.car && startPress(ctx.car, ctx.blocked ?? null) });
+      onPadStart: () => ctx.car && startPress(ctx.car, ctx.blocked ?? null), onPadMove: (step) => menu.move(step) });
     return b;
   }
   let lastButton = null;
@@ -1100,6 +1101,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     },
     /** The result card's Rematch button: the same as a honk on the card. */
     rematch() { if (state.phase === 'result') pendingHorn = true; },
+    /** The gamepad's B on a press (edge): on the result card, the same as "Back to the shift". True when it took the press. */
+    padBack(car = null) { if (!padBackCloses(state.phase, state.openingRun)) return false; this.stop(car); return true; },
     request(blocked = null) { const r = requestRace(state, blocked); state = r.state; handle(r.events, null); },
     /**
      * Item 11: the Start race button (or T): one press, the race starts. On or near the course it starts
@@ -1307,7 +1310,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       phase: state.phase, t: state.t, tick: state.tick, raceId: state.raceId, openingRun: state.openingRun, races: state.races, wins: state.wins, losses: state.losses,
       winner: state.winner, how: state.how, deltaCents: state.deltaCents, leader: state.leader, leadChanges: state.leadChanges,
       raceSeconds: state.phase === 'racing' ? (state.tick - state.startTick) / HZ : state.raceTicks / HZ,
-      worldHold: { waiting: worldWait, heldTicks: worldHeldTicks }, locked: locked(state), brakesHeld: brakesHeld(state), noticeOpen: noticeOpen(state), narrated: state.narrated,
+      worldHold: { waiting: worldWait, heldTicks: worldHeldTicks }, locked: locked(state), brakesHeld: brakesHeld(state), noticeOpen: noticeOpen(state, lastBlocked), narrated: state.narrated,
       player: { ...you }, dax: dax && { s: dax.progress.best, v: daxSpeed(), offset: dax.lane, pose: { x: dax.car.x, z: dax.car.z, heading: dax.car.heading, y: dax.car.y },
         car: { speed: dax.car.speed, lateral: dax.car.lateral, yawRate: dax.car.yawRate, grip: dax.car.grip, roll: dax.susp?.roll ?? 0 },
         loose: dax.loose && { ...dax.loose }, held: dax.held, cap: dax.cap ?? null, block: dax.block ?? null, hits: dax.hits, spins: dax.spins, resets: dax.resets, watchResets: dax.watchResets ?? 0, mistakes: dax.mistakes, lastHit: dax.lastHit,
@@ -1324,7 +1327,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         result: fieldResult && { order: fieldResult.order, position: fieldResult.position, purse: fieldResult.purse, course: fieldResult.course, reward: fieldResult.reward },
         cars: others.map((it) => ({ key: it.key, name: it.entry.name, model: it.entry.model, s: +it.d.progress.best.toFixed(1), v: +Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0).toFixed(1),
           x: +it.d.car.x.toFixed(1), z: +it.d.car.z.toFixed(1), heading: +it.d.car.heading.toFixed(3), resets: it.d.resets, watch: it.d.watchResets ?? 0, spins: it.d.spins, hits: it.d.hits, why: it.d.why ?? null })),
-        views: fieldViews.info(), parkHeld: parkHold?.held ?? [], menu: menu.isOpen() ? menu.items() : null,
+        views: fieldViews.info(), parkHeld: parkHold?.held ?? [], menu: menu.isOpen() ? menu.items() : null, menuSelected: menu.isOpen() ? menu.selected() : null,
       },
       steal: { stolen: stolen && { at: stolen.at, phase: stolen.phase }, record: record.id, view: record.viewKey, takeable: Boolean(dax && !stolen && daxSpeed() < TAKE_SPEED),
         ready: { driving: daxDriving(), view: Boolean(view), own: Boolean(record.ownView), body: Boolean(takeover?.ready?.(record)), slow: daxSpeed() < TAKE_SPEED, taken: Boolean(record.taken), occupied: Boolean(record.occupied) } },

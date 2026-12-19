@@ -234,7 +234,7 @@ export function padFor(input, race = false, speed = 0) {
     const axis = s === 0 ? 0 : Math.sign(s) * (.1 + .85 * Math.pow(Math.abs(s), 2 / 3));
     const trig = (x) => (x > 0 ? .05 + .95 * clamp(x, 0, 1) : 0);
     // (LT held at a standstill for 0.3 s is reverse: a wanted reverse holds it; a wanted stop lets go below a crawl)
-    const lt = input.reverse ? trig(input.reverse) : input.brake > 0 && (speed > .6 || input.hold) ? trig(input.brake) : 0;
+    const lt = input.reverse ? trig(input.reverse) : input.brake > 0 && speed > .6 ? trig(input.brake) : 0;
     return { axes: [axis, 0, 0, 0], buttons: { 4: input.boost ? 1 : 0, 5: input.drift ? 1 : 0, 6: lt, 7: lt ? 0 : trig(input.throttle ?? 0) } };
   }
   const axis = s === 0 ? 0 : Math.sign(s) * (.1 + .9 * Math.abs(s));
