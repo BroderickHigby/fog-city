@@ -241,6 +241,7 @@ import { showGraphicsHelp } from './graphics-check/screen.js';
 import { CRASH_REPORT, takeLastRun, restartReport, createRunRecord } from './crash-report.mjs';
 import { keepDrivingKeys } from './input-hold/held-keys.mjs';
 import { menuPadThisFrame } from './input-hold/menu-pad.mjs';
+import { walletLabel } from './wallet-label.mjs';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -2881,7 +2882,7 @@ async function start() {
       const shift=meter.read();
       $('earnings').textContent=signedDollars(shift.cents);
       document.querySelector('.shift-meter').classList.toggle('debt', shift.cents < 0);
-      document.querySelector('.shift-label').textContent = shift.cents < 0 ? 'In the hole' : 'Shift total';
+      document.querySelector('.shift-label').textContent = walletLabel(shift.cents);
       $('ride-count').textContent=shift.rides+(shift.rides===1?' ride':' rides');
       updatePrompt();
       $('fare').disabled = Boolean(walking.player) || Boolean(riding) || lettingRiderOut();
