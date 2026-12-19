@@ -312,6 +312,12 @@ export class Session {
       else entry.stack = String(error.stack ?? '').split('\n').slice(0, 4).join(' | ');
       entry.picture = await this.picture(`${this.steps.length}-${slug(name)}`).catch(() => null);
       this.log('FAILED', name, '·', entry.error);
+      // (the job log is all that a cloud session can read of a CI run: it cannot download the run's pictures and
+      // records. So the failed step's last look, and what the step before it ended with, go into the log too)
+      if (entry.detail && Object.keys(entry.detail).length) this.log('  detail', clip(entry.detail));
+      else if (entry.stack) this.log('  stack', entry.stack);
+      const before = this.steps.at(-2);
+      if (before?.result !== undefined) this.log('  after', before.name, '·', clip(before.result));
     }
     entry.simSeconds = +(this.simNow() - runStart).toFixed(1);
     entry.wallSeconds = +((Date.now() - entry.wallStart) / 1000).toFixed(1);
@@ -383,10 +389,19 @@ const slug = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(
 /** The part of a view worth keeping in a failed step. */
 export function brief(v) {
   if (!v?.ready) return v;
-  return { t: v.t, mode: v.mode, car: { x: +v.car.x.toFixed(1), z: +v.car.z.toFixed(1), speed: +v.car.speed.toFixed(1) }, onFoot: v.onFoot && { x: +v.onFoot.x.toFixed(1), z: +v.onFoot.z.toFixed(1) },
+  return { t: v.t, mode: v.mode, car: { x: +v.car.x.toFixed(1), z: +v.car.z.toFixed(1), speed: +v.car.speed.toFixed(1), heading: +(v.car.heading ?? 0).toFixed(2) }, onFoot: v.onFoot && { x: +v.onFoot.x.toFixed(1), z: +v.onFoot.z.toFixed(1) },
     route: v.route && { s: Math.round(v.route.s), length: Math.round(v.route.length), cross: +(v.route.cross ?? 0).toFixed(1) }, waitingFor: v.waitingFor,
     fare: { phase: v.fare.phase, left: v.fare.left, passenger: v.fare.passenger, target: v.fare.target && { x: +v.fare.target.x.toFixed(1), z: +v.fare.target.z.toFixed(1), s: Math.round(v.fare.target.s ?? 0) } },
     race: { phase: v.race.phase, course: v.race.course, s: Math.round(v.race.s), finish: Math.round(v.race.finish), seconds: +v.race.seconds.toFixed(1), notice: v.race.notice },
-    cents: v.earnings?.cents, bot: v.bot?.input && { throttle: +(v.bot.input.throttle ?? 0).toFixed(2), brake: +(v.bot.input.brake ?? 0).toFixed(2), steer: +(v.bot.input.steer ?? 0).toFixed(2), limit: v.bot.input.limit }, menuOpen: v.menuOpen };
+    cents: v.earnings?.cents, bot: v.bot?.input && { throttle: +(v.bot.input.throttle ?? 0).toFixed(2), brake: +(v.bot.input.brake ?? 0).toFixed(2), steer: +(v.bot.input.steer ?? 0).toFixed(2), reverse: v.bot.input.reverse || undefined, limit: v.bot.input.limit }, menuOpen: v.menuOpen,
+    // (a touch run: where the thumbs hold the two sticks, -1 to 1, and what the game offers to tap)
+    touch: v.extra?.touch && { steer: v.extra.touch.steer, drive: v.extra.touch.drive, interact: v.extra.touch.interact, hint: v.extra.touch.resetHint } };
+}
+
+/** One line of JSON for the log, cut at `n` characters. */
+export function clip(o, n = 700) {
+  let t;
+  try { t = JSON.stringify(o) ?? String(o); } catch { t = String(o); }
+  return t.length > n ? `${t.slice(0, n)}…` : t;
 }
 export { HZ, sleep, writeFileSync };
