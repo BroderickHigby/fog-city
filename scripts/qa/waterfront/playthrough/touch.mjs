@@ -197,7 +197,8 @@ export class TouchPlayer {
           const landed = watching ? await this.s.eval(() => window.__pt.tapLanded(2000)).catch(() => null) : null;
           if (!landed) { await sleep(120); break; } // (the click comes after the tap gesture)
           if (landed.click ? landed.click.ok : landed.down?.ok) break;
-          const miss = { at: { x: Math.round(look.x), y: Math.round(look.y) }, landedOn: landed.click?.on ?? landed.down?.on ?? 'nothing', click: Boolean(landed.click) };
+          // (held: the click landed on another control, and the page held it back; touch.page.js tapWatch)
+          const miss = { at: { x: Math.round(look.x), y: Math.round(look.y) }, landedOn: landed.click?.on ?? landed.down?.on ?? 'nothing', click: Boolean(landed.click), ...(landed.click?.held ? { held: true } : {}) };
           (entry.missed ??= []).push(miss);
           if (process.env.PT_DEBUG) console.log('tap missed', selector, text ?? '', JSON.stringify(miss));
           if (again >= 2) break;
