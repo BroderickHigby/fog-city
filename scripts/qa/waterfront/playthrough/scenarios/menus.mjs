@@ -225,19 +225,29 @@ function pauseScenario(kind) {
       });
 
       await s.step('"Open in Street View" and the credit links open a new tab, the game stays', async () => {
-        const opened = [];
-        s.context.on('page', (p) => opened.push(p));
+        const opened = [], dead = [];
+        const onPage = (p) => opened.push(p);
+        s.context.on('page', onPage);
         const links = await s.eval(() => [...document.querySelectorAll('#options a[href]')].filter((e) => !e.closest('[hidden]') && !e.closest('#game-credits')).map((e) => ({ id: e.id || null, text: e.textContent.trim().slice(0, 24), target: e.target, host: new URL(e.href, location.href).host })));
-        for (const l of links) {
-          const id = l.id ?? 'A:' + l.text;
-          await choose(s, input, id, .5);
-          const v = await look(s);
-          if (!v.alive) throw new StepFailed(`The link "${l.text}" took the game's own tab to another page`, { links });
+        try {
+          for (const l of links) {
+            const id = l.id ?? 'A:' + l.text, before = opened.length;
+            await choose(s, input, id, .5);
+            const v = await look(s);
+            if (!v.alive) throw new StepFailed(`The link "${l.text}" took the game's own tab to another page`, { links });
+            // (each link opens a tab of its own, within 10 s of real time: a link that does nothing fails the step.
+            // CodeRabbit on PR 249)
+            for (const t = Date.now(); opened.length === before && Date.now() - t < 10000;) await new Promise((r) => setTimeout(r, 250));
+            if (opened.length === before) dead.push(l.text);
+          }
+          await s.pass(1);
+          const tabs = opened.map((p) => { try { return new URL(p.url()).host || p.url(); } catch { return p.url(); } });
+          if (dead.length) throw new StepFailed(`${dead.length} of ${links.length} links opened no tab: ${dead.join('; ')}`, { links, tabHosts: tabs });
+          return { links: links.length, newTabs: opened.length, hosts: [...new Set(links.map((l) => l.host))], tabHosts: tabs };
+        } finally {
+          s.context.off('page', onPage);
+          for (const p of opened) await p.close().catch(() => {});
         }
-        await s.pass(1);
-        const tabs = opened.map((p) => { try { return new URL(p.url()).host || p.url(); } catch { return p.url(); } });
-        for (const p of opened) await p.close().catch(() => {});
-        return { links: links.length, newTabs: opened.length, hosts: [...new Set(links.map((l) => l.host))], tabHosts: tabs };
       });
 
       await s.step('"Restart drive" keeps the money earned, the menu closes, the taxi drives', async () => {
@@ -246,11 +256,16 @@ function pauseScenario(kind) {
         // (money: a fare paid would take minutes; the race purse is the quick way, so the check is of what the code does)
         const a = await choose(s, input, 'restart', 2);
         const b = await look(s);
-        if (b.menuOpen) { await input.close(s); await s.pass(.3); }
+        // (the game's reset() closes the menu: one still open is a failure of the step, noted before the menu is
+        // closed so the drive check can go on. CodeRabbit on PR 249)
+        const bad = [];
+        if (b.menuOpen) { bad.push(`the menu stayed open (focus on ${b.focus})`); await input.close(s); await s.pass(.3); }
+        if (Number.isFinite(v0.cents) && Number.isFinite(a.cents) && a.cents < v0.cents) bad.push(`the money went from ${v0.cents} to ${a.cents} cents`);
         await s.page.keyboard.down('w');
         try { await s.pass(2); } finally { await s.page.keyboard.up('w'); }
         const c = await look(s);
-        if (Math.abs(c.car.speed) < 2) throw new StepFailed(`W after "Restart drive" left the taxi at ${c.car.speed} m/s`, { c });
+        if (Math.abs(c.car.speed) < 2) bad.push(`W after it left the taxi at ${c.car.speed} m/s`);
+        if (bad.length) throw new StepFailed(`"Restart drive": ${bad.join('; ')}`, { v0, a, b, c });
         return { cents: [v0.cents, a.cents], menuAfter: b.menuOpen, moved: Math.hypot(a.car.x - v0.car.x, a.car.z - v0.car.z).toFixed(0), speed: c.car.speed };
       });
 
