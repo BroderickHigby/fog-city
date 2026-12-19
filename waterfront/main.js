@@ -120,6 +120,7 @@ import { createPier39 } from './pier39/site.js';
 import { attachPier39Night } from './pier39-night/index.js';
 import { pier39Garage } from './pier39-garage/index.js';
 import { startProgress } from './progress/index.js';
+import { setDownWhenFree } from './progress/won-car.mjs';
 import { cityHall } from './city-hall/index.js';
 import { oraclePark } from './oracle-park/index.js';
 import { addFerryArch } from './fishermans-wharf/ferry-arch.js';
@@ -1283,21 +1284,27 @@ async function start() {
    * car is never drawn. False when the player is in that car, or its view does not load.
    */
   async function setDownCar(record) {
-    const inUse = () => inCar(record.id);
-    if (inUse()) return false;
     let view;
     try {
-      view = await rideView(record.viewKey, record.model.sports ? null : record.model, record.model.id);
-      await view.occupants.ready;
-      if (inUse()) return false;
-      view.occupants.update(0, { driverSeated: false });
-      view.setPaint(record.paint ?? parkedTint(record, PARKED_COLORS));
-      restView(view, record.state);
-    } catch (error) { console.warn('Car unavailable', error); view?.setVisible(false); return false; }
-    strays = strays.filter(st => st.record.id !== record.id);
-    view.setVisible(true);
-    strays.push({ record, view });
-    return true;
+      // (the spot is checked again once the view is ready: the garage can be closed meanwhile and the taxi driven into it)
+      return await setDownWhenFree(record, {
+        inUse: () => inCar(record.id),
+        blocked: carBlocked,
+        load: async () => {
+          view = await rideView(record.viewKey, record.model.sports ? null : record.model, record.model.id);
+          await view.occupants.ready;
+          return view;
+        },
+        show: (v) => {
+          v.occupants.update(0, { driverSeated: false });
+          v.setPaint(record.paint ?? parkedTint(record, PARKED_COLORS));
+          restView(v, record.state);
+          strays = strays.filter(st => st.record.id !== record.id);
+          v.setVisible(true);
+          strays.push({ record, view: v });
+        },
+      });
+    } catch (error) { console.warn('Car unavailable', error); if (!inCar(record.id)) view?.setVisible(false); return false; }
   }
   /** A view drawn at rest: the car on its springs where it stands, the door shut. */
   function restView(view, state) {
@@ -1321,6 +1328,9 @@ async function start() {
     // (the player is not in that list: on foot, or in a car that is not the taxi)
     if (walking.player) things.push({ x: walking.player.x, z: walking.player.z, r: 0.6 });
     if (riding && !riding.tram) things.push(...vehicleCircles({ model: riding.record.model, state: car }));
+    // (and the taxi: parked, or the car the player drives when not riding another)
+    const taxi = taxiPark?.car ?? (riding ? null : car);
+    if (taxi) things.push(...carCircles(taxi));
     return vehicleCircles({ model, state }).some(c =>
       circleBlockedBand(world, c.x, c.z, c.r + 0.12, state.y + 0.3, state.y + 1.5) ||
       things.some(o => Math.hypot(o.x - c.x, o.z - c.z) < c.r + o.r));
