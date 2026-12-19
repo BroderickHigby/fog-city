@@ -95,6 +95,9 @@ export class Session {
 
   /** Open the game (a first visit: an empty profile) and wait for its start menu. `query`: the address's parameters. */
   async boot(query = {}, { storage = null, timeout = 420000, clockAt = null } = {}) {
+    // (a second boot in one run: the profile before it closes first. Its page would play on beside the new one, with
+    // its handlers still writing this run's errors, and close() closes only the last profile. CodeRabbit on PR 249)
+    await this.context?.close().catch(() => {});
     this.context = await this.browser.newContext({ viewport: this.o.viewport, deviceScaleFactor: 1, ...(this.o.context ?? {}) });
     this.page = await this.context.newPage();
     const page = this.page, origin = new URL(this.o.url).origin, host = new URL(this.o.url).hostname;

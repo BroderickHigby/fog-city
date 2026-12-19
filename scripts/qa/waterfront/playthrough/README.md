@@ -13,7 +13,9 @@ node scripts/qa/waterfront/playthrough/run.mjs --list
 
 The report is `REPORT.md` in the output directory (with `report.json`, one file for each run in `runs/`
 with its trace of the car's position, and the pictures in `pictures/`). The exit code is 1 when a step of
-a scenario failed, 2 when the runner itself failed.
+a scenario failed, 2 when the runner itself failed. `plan.json` names the runs a machine owes, before it
+plays: `--merge` counts a run of a plan that did not come back, and a machine of the workflow that sent no
+plan, as a failed run, so a machine that stopped early does not make a shorter list that passed.
 
 The [Waterfront playthrough](../../../../.github/workflows/waterfront-playthrough.yml) workflow plays every
 scenario on GitHub's runners, on 18 machines (6 at once), and puts the report in the run's summary. It plays

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
-import { freshRuns, merge, parseOptions } from './run.mjs';
+import { freshRuns, merge, parseOptions, planRuns, runName, skillFor } from './run.mjs';
 
 test('a new --out gets an empty runs/; one with the run files of an earlier run is refused', () => {
   const out = mkdtempSync(path.join(os.tmpdir(), 'pt-run-'));
@@ -25,6 +25,7 @@ test('an option with no value, or a bad number, is an error and not a default', 
     [['--scenario'], /--scenario needs a value/],
     [['--scenario', '--seed', '1'], /--scenario needs a value/],
     [['--skill'], /--skill needs a value/],
+    [['--skill', 'novcie'], /--skill takes average, novice, expert, not "novcie"/],
     [['--url='], /--url needs a value/],
     [['--workers', 'nope'], /--workers takes a whole number from 1/],
     [['--workers', '0'], /--workers takes a whole number from 1/],
@@ -50,6 +51,16 @@ test('an option with no value, or a bad number, is an error and not a default', 
   assert.deepEqual(parseOptions(['--seeds', '0,7']).seeds, [0, 7], 'a list of seeds may hold 0');
   assert.deepEqual(parseOptions(['--seed=0']).seeds, [0]);
   assert.equal(parseOptions(['--draw', '--list']).list, true, 'flags take no value');
+  assert.equal(parseOptions(['--skill=expert']).skill, 'expert');
+});
+
+test('a seed without a named skill takes one by turns, seed 0 too; a run asked for twice is refused', () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 7].map(skillFor), ['expert', 'average', 'novice', 'expert', 'average', 'average']);
+  const a = { id: 'golden-path' }, b = { id: 'fares-marina' };
+  assert.deepEqual(planRuns([a, b], [0, 1]).map(runName), ['golden-path-s0-expert', 'fares-marina-s0-expert', 'golden-path-s1-average', 'fares-marina-s1-average']);
+  assert.deepEqual(planRuns([a], [1, 2], 'novice').map(runName), ['golden-path-s1-novice', 'golden-path-s2-novice']);
+  assert.throws(() => planRuns([a, b], [1, 1]), /The run golden-path-s1-average is asked for twice/);
+  assert.throws(() => planRuns([a, b, a], [2]), /The run golden-path-s2-novice is asked for twice/);
 });
 
 /** A run record as Session.report() writes it, small. */
@@ -78,5 +89,41 @@ test('a merge counts each run once: a run file or picture in two inputs is refus
     assert.throws(() => merge({ out: mkdtempSync(path.join(os.tmpdir(), 'pt-out-')), merge: [a, a] }), /runs\/golden-path-s1-average\.json is in both/);
     const c = reportDir(['ride-ferry-s1-average'], ['golden-path-s1-average-1-x.jpg']);
     assert.throws(() => merge({ out: mkdtempSync(path.join(os.tmpdir(), 'pt-out-')), merge: [a, c] }), /pictures\/golden-path-s1-average-1-x\.jpg is in both/);
+  } finally { console.log = log; }
+});
+
+test('a merge counts a run of a plan that did not come back, and a machine with no plan, as failed runs', () => {
+  const log = console.log;
+  console.log = () => {};
+  try {
+    // (machine 1 of 3 played one of its two runs; machine 3 had no runs; machine 2 sent nothing)
+    const one = reportDir(['golden-path-s1-average']);
+    writeFileSync(path.join(one, 'plan.json'), JSON.stringify({ shard: { k: 1, n: 3 }, runs: ['golden-path-s1-average', 'fares-marina-s1-average'] }));
+    const three = mkdtempSync(path.join(os.tmpdir(), 'pt-in-'));
+    writeFileSync(path.join(three, 'plan.json'), JSON.stringify({ shard: { k: 3, n: 3 }, runs: [] }));
+    const out = mkdtempSync(path.join(os.tmpdir(), 'pt-out-'));
+    assert.equal(merge({ out, merge: [one, three] }), 1, 'a lost run fails the merged report');
+    const report = JSON.parse(readFileSync(path.join(out, 'report.json'), 'utf8'));
+    assert.deepEqual(report.runs.map((r) => [r.name, r.result]), [['fares-marina-s1-average', 'fail'], ['golden-path-s1-average', 'pass'], ['machine-2-of-3', 'fail']]);
+    assert.equal(report.passed, 1);
+    assert.equal(report.failed, 2);
+    const lost = report.runs.find((r) => r.name === 'fares-marina-s1-average');
+    assert.equal(lost.scenario, 'fares-marina');
+    assert.equal(lost.seed, 1);
+    assert.equal(lost.skill, 'average');
+    assert.match(report.failures.find((f) => f.scenario === 'fares-marina').errors[0].text, /^Machine 1 of 3 stopped before this run ended/);
+    assert.match(report.failures.find((f) => f.scenario === 'machines').errors[0].text, /^Machine 2 of 3 sent no plan and no runs/);
+    assert.match(readFileSync(path.join(out, 'REPORT.md'), 'utf8'), /1 of 3 runs passed/);
+    // (with every plan's runs back, nothing is added; reports with no plan, as before, merge as before)
+    const two = mkdtempSync(path.join(os.tmpdir(), 'pt-in-'));
+    writeFileSync(path.join(two, 'plan.json'), JSON.stringify({ shard: { k: 2, n: 2 }, runs: [] }));
+    const whole = reportDir(['golden-path-s1-average']);
+    writeFileSync(path.join(whole, 'plan.json'), JSON.stringify({ shard: { k: 1, n: 2 }, runs: ['golden-path-s1-average'] }));
+    assert.equal(merge({ out: mkdtempSync(path.join(os.tmpdir(), 'pt-out-')), merge: [whole, two] }), 0);
+    assert.equal(merge({ out: mkdtempSync(path.join(os.tmpdir(), 'pt-out-')), merge: [reportDir(['ride-ferry-s1-average'])] }), 0);
+    // (two plans that name one run: the same machine's part merged twice)
+    const again = mkdtempSync(path.join(os.tmpdir(), 'pt-in-'));
+    writeFileSync(path.join(again, 'plan.json'), JSON.stringify({ shard: { k: 1, n: 2 }, runs: ['golden-path-s1-average'] }));
+    assert.throws(() => merge({ out: mkdtempSync(path.join(os.tmpdir(), 'pt-out-')), merge: [whole, again] }), /plans\/golden-path-s1-average is in both/);
   } finally { console.log = log; }
 });

@@ -26,6 +26,8 @@ import { Session, launchBrowser } from './session.mjs';
 import { summarize, markdown } from './report.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+/** The bot's skills (bot-core.mjs SKILLS), in the order the seeds take them: seed 1 average, 2 novice, 3 expert, 4 average. */
+const SKILLS = ['average', 'novice', 'expert'];
 
 function options(argv) {
   const o = { url: null, dist: null, out: path.join(os.tmpdir(), 'playthrough-report'), scenario: null, seeds: [1, 2], skill: null, workers: 1, slice: .1, maxSpeed: 4, draw: false, gpu: false, headed: false, list: false, json: false,
@@ -47,7 +49,13 @@ function options(argv) {
     else if (flag === '--scenario' || flag === '--scenarios') o.scenario = value();
     else if (flag === '--seeds') { const v = value(); o.seeds = v.includes(',') ? v.split(',').map((x) => whole(flag, x, 0)) : Array.from({ length: whole(flag, v) }, (_, k) => k + 1); }
     else if (flag === '--seed') o.seeds = [whole(flag, value(), 0)];
-    else if (flag === '--skill') o.skill = value();
+    else if (flag === '--skill') {
+      // (a name the bot does not know drives as average in the page, page.js setSkill: the record would name a skill
+      // the bot did not use. CodeRabbit on PR 249)
+      const v = value();
+      if (!SKILLS.includes(v)) throw new Error(`--skill takes ${SKILLS.join(', ')}, not "${v}"`);
+      o.skill = v;
+    }
     else if (flag === '--workers') o.workers = whole(flag, value());
     else if (flag === '--slice') o.slice = above0(flag, value(), 'seconds (the game steps that much a frame)');
     else if (flag === '--max-speed') o.maxSpeed = above0(flag, value(), 'times real time');
@@ -99,11 +107,30 @@ export async function loadScenarios() {
  */
 export const defaultScenarios = (scenarios) => scenarios.filter((s) => !s.onRequest);
 
-const SKILLS = ['average', 'novice', 'expert'];
+/** The skill of a seed when the run names none: by turns from seed 1; seed 0 takes the turn before seed 1 (expert). */
+export const skillFor = (seed) => SKILLS[(((seed - 1) % SKILLS.length) + SKILLS.length) % SKILLS.length];
+/** A run's name: its record's file name, and the first part of its pictures' names. */
+export const runName = (job) => `${job.scenario.id}-s${job.seed}-${job.skill}`;
+/**
+ * The runs of the scenarios and seeds, in the order the machines share them (--shard takes every N-th). A run
+ * asked for twice (a seed or a scenario named twice) is refused: both records would go to one file, and a merge
+ * would count fewer runs than the report of the run itself. CodeRabbit on PR 249.
+ */
+export function planRuns(scenarios, seeds, skill = null) {
+  const jobs = [], seen = new Set();
+  for (const seed of seeds) for (const scenario of scenarios) {
+    const job = { scenario, seed, skill: skill ?? scenario.skill ?? skillFor(seed) };
+    const name = runName(job);
+    if (seen.has(name)) throw new Error(`The run ${name} is asked for twice (a seed or a scenario named twice): name each once`);
+    seen.add(name);
+    jobs.push(job);
+  }
+  return jobs;
+}
 const stamp = () => new Date().toISOString().slice(11, 19);
 
 async function playOne(job, o, url, log) {
-  const name = `${job.scenario.id}-s${job.seed}-${job.skill}`;
+  const name = runName(job);
   let browser = null, session = null, timer = null;
   const started = Date.now();
   try {
@@ -138,7 +165,19 @@ export function freshRuns(out) {
   return runs;
 }
 
-/** --merge: the runs of several report directories as one report (the pictures are copied beside it). */
+/** A run a plan names that did not come back, or a machine that sent nothing: a failed run of the merged report. */
+function lostRun(name, stepName, error, scenario = null) {
+  const m = /^(.+)-s(\d+)-([a-z]+)$/.exec(name);
+  const step = { name: stepName, ok: false, error };
+  return { name, scenario: scenario ?? (m ? m[1] : name), title: scenario === 'machines' ? 'Machines that sent no runs back' : undefined, seed: m ? Number(m[2]) : null, skill: m ? m[3] : null,
+    result: 'fail', lost: true, failedSteps: [stepName], steps: [step], findings: [], errors: [], pictures: [], simSeconds: 0, wallSeconds: 0 };
+}
+
+/**
+ * --merge: the runs of several report directories as one report (the pictures are copied beside it). A run that a
+ * machine's plan names and that did not come back, and a machine of the workflow that sent no plan, are failed
+ * runs of the report: a missing result is not left out of the count. CodeRabbit on PR 249.
+ */
 export function merge(o) {
   const runs = [];
   freshRuns(o.out);
@@ -151,7 +190,17 @@ export function merge(o) {
     if (seen.has(key)) throw new Error(`${kind}/${file} is in both ${seen.get(key)} and ${dir}: merge each run once`);
     seen.set(key, dir);
   };
+  // (the plans, plan.json: the runs each machine owes, and its number of the workflow's machines)
+  const owed = new Map(), machines = new Set();
+  let of = null;
   for (const dir of o.merge) {
+    const file = path.join(dir, 'plan.json');
+    if (existsSync(file)) {
+      const plan = JSON.parse(readFileSync(file, 'utf8'));
+      const where = plan.shard ? `Machine ${plan.shard.k} of ${plan.shard.n}` : `The run of ${dir}`;
+      for (const name of plan.runs ?? []) { claim('plans', name, dir); owed.set(name, where); }
+      if (plan.shard) { machines.add(plan.shard.k); of = plan.shard.n; }
+    }
     const from = path.join(dir, 'runs');
     if (!existsSync(from)) continue;
     for (const file of readdirSync(from).filter((f) => f.endsWith('.json'))) {
@@ -162,8 +211,15 @@ export function merge(o) {
     const pictures = path.join(dir, 'pictures');
     if (existsSync(pictures)) for (const file of readdirSync(pictures)) { claim('pictures', file, dir); copyFileSync(path.join(pictures, file), path.join(o.out, 'pictures', file)); }
   }
+  const came = new Set(runs.map((r) => r.name));
+  for (const [name, where] of owed) {
+    if (!came.has(name)) runs.push(lostRun(name, 'The run came back from its machine', `${where} stopped before this run ended and sent no record of it (the job's time limit, the machine out of memory, or a cancel)`));
+  }
+  if (of) for (let k = 1; k <= of; k++) {
+    if (!machines.has(k)) runs.push(lostRun(`machine-${k}-of-${of}`, 'The machine sent its runs back', `Machine ${k} of ${of} sent no plan and no runs: it stopped before it played (a setup step, no runner, the time limit), so its runs are not in this report`, 'machines'));
+  }
   runs.sort((a, b) => a.name.localeCompare(b.name));
-  const summary = summarize(runs, { url: runs.find((r) => r.address)?.address?.split('?')[0] ?? null, options: { slice: runs[0]?.slice ?? null, draw: runs.some((r) => r.draw) } });
+  const summary = summarize(runs, { url: runs.find((r) => r.address)?.address?.split('?')[0] ?? null, options: { slice: runs.find((r) => !r.lost)?.slice ?? null, draw: runs.some((r) => r.draw) } });
   writeFileSync(path.join(o.out, 'report.json'), JSON.stringify(summary, null, 1));
   writeFileSync(path.join(o.out, 'REPORT.md'), markdown(summary));
   console.log(`${summary.passed} of ${summary.runs.length} runs passed; ${summary.findings} findings at ${summary.places.length} places; report: ${path.join(o.out, 'REPORT.md')}`);
@@ -183,7 +239,14 @@ async function main() {
   const seeds = o.seeds;
   if (!seeds.length || seeds.some((n) => !Number.isInteger(n) || n < 0)) throw new Error('--seeds takes a count (6) or a list (3,7,11)');
   if (!o.url && !o.dist) throw new Error('Give --url ADDRESS or --dist DIR');
+  let jobs = planRuns(wanted, seeds, o.skill);
+  if (o.shard) jobs = jobs.filter((_, k) => k % o.shard.n === o.shard.k - 1);
   freshRuns(o.out);
+  // (the runs this machine owes, before it plays: --merge counts a run of the plan that did not come back as a failed
+  // run, and a machine of the workflow with no plan as one, so a machine that stopped early is not a shorter list
+  // of runs that passed. A machine with no runs writes its plan too, so the merge can tell it from a lost one)
+  writeFileSync(path.join(o.out, 'plan.json'), JSON.stringify({ shard: o.shard, runs: jobs.map(runName) }));
+  if (!jobs.length) { console.log('No runs for this shard.'); return 0; }
 
   let server = null, url = o.url;
   if (o.dist) {
@@ -192,10 +255,6 @@ async function main() {
     url = `http://127.0.0.1:${server.address().port}/`;
   }
 
-  let jobs = [];
-  for (const seed of seeds) for (const scenario of wanted) jobs.push({ scenario, seed, skill: o.skill ?? scenario.skill ?? SKILLS[(seed - 1) % SKILLS.length] });
-  if (o.shard) jobs = jobs.filter((_, k) => k % o.shard.n === o.shard.k - 1);
-  if (!jobs.length) { console.log('No runs for this shard.'); server?.close(); return 0; }
   const log = (...words) => console.log(stamp(), ...words);
   log(`${jobs.length} runs (${wanted.length} scenarios, seeds ${seeds.join(' ')}), ${Math.min(o.workers, jobs.length)} at once, on ${url}`);
 
