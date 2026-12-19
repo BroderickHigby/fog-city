@@ -22,6 +22,7 @@ export const MEANING = Object.freeze({
   'race-respawn': 'The race put the car back on the course.',
   stuck: 'The car stood still for 1.5 seconds while the player held the gas.',
   moved: 'The car was moved by the game (a rescue, a respawn).',
+  'key-lost': 'The keyboard player held the gas key, but the game read no gas for half a second (it let go of the key).',
 });
 const CELL = 40; // metres: findings this near to each other are one place
 
