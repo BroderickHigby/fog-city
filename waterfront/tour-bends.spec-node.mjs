@@ -33,10 +33,11 @@ function drive(route, cars) {
     const fx = Math.sin(c.angle), fz = Math.cos(c.angle), along = c.half - c.r, body = kerb.body(c);
     return [-along, 0, along].map((a) => ({ x: c.x + fx * a, z: c.z + fz * a, r: c.r, person: false, body }));
   };
-  let car = { ...spawnCab(flat, route, 20) }, wide = 0, slowest = Infinity;
+  let car = { ...spawnCab(flat, route, 20) }, wide = 0, slowest = Infinity, end = 0;
   const touched = new Set();
   for (let t = 0; t < 60 * 40; t++) {
     const pos = route.nearest(car.x, car.z);
+    end = pos.s;
     if (pos.s > 420) break;
     if (pos.s > 250) { wide = Math.max(wide, pos.d - route.lane(pos.s)); slowest = Math.min(slowest, car.speed); }
     const input = tourInput(route, car, pos, null, CRUISE, route.lane(pos.s));
@@ -45,7 +46,7 @@ function drive(route, cars) {
     for (const k of contacts) touched.add(k.key);
     kerb.hit(contacts);
   }
-  return { touched: touched.size, wide, speed: car.speed, slowest };
+  return { touched: touched.size, wide, speed: car.speed, slowest, end };
 }
 
 for (const bend of [0.08, 0.12, 0.16, 0.19, 0.3]) {
@@ -53,6 +54,8 @@ for (const bend of [0.08, 0.12, 0.16, 0.19, 0.3]) {
     const { route, cars } = bentStreet(bend);
     assert(cars.length > 20, 'the street has its parked rows');
     const r = drive(route, cars);
+    // (a cab that stops short of the bend touches nothing: it must have come through it)
+    assert(r.end > 420, `the cab stopped ${r.end.toFixed(0)} m along, short of 420 m past the bend`);
     assert.equal(r.touched, 0, `it struck ${r.touched} parked car(s), ${r.wide.toFixed(2)} m right of its lane at most`);
     assert(r.wide < 0.6, `${r.wide.toFixed(2)} m right of its lane`);
   });
