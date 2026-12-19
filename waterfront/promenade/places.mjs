@@ -67,16 +67,12 @@ export function makeFrame(route,s0,s1,side){
   }
   return {s0,s1:s0+(n-1)*STEP,side,n,cx,cz,nx,nz,hw};
 }
-function sample(f,s){
-  const t=Math.min(f.n-1-1e-9,Math.max(0,(s-f.s0)/STEP)),i=Math.floor(t),k=t-i;
-  return {i,k};
-}
 /** World point of (s, u) on a frame, with the unit along-direction (+s) and outward normal. */
 export function framePoint(f,s,u,out={}){
-  const {i,k}=sample(f,s),j=i+1;
-  const c=(a)=>a[i]+(a[j]-a[i])*k;
-  const nx=c(f.nx),nz=c(f.nz),l=Math.hypot(nx,nz)||1,off=c(f.hw)+u;
-  out.x=c(f.cx)+nx/l*off;out.z=c(f.cz)+nz/l*off;
+  // (inlined interpolation, no per-call objects: the crowd calls this thousands of times a tick)
+  const t=Math.min(f.n-1-1e-9,Math.max(0,(s-f.s0)/STEP)),i=Math.floor(t),k=t-i,j=i+1;
+  const nx=f.nx[i]+(f.nx[j]-f.nx[i])*k,nz=f.nz[i]+(f.nz[j]-f.nz[i])*k,l=Math.hypot(nx,nz)||1,off=f.hw[i]+(f.hw[j]-f.hw[i])*k+u;
+  out.x=f.cx[i]+(f.cx[j]-f.cx[i])*k+nx/l*off;out.z=f.cz[i]+(f.cz[j]-f.cz[i])*k+nz/l*off;
   // Along +s is the outward normal turned back a quarter (it is the right normal for side +1).
   out.nx=nx/l;out.nz=nz/l;out.tx=f.side>0?out.nz:-out.nz;out.tz=f.side>0?-out.nx:out.nx;
   return out;
