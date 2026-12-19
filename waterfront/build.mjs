@@ -10,6 +10,7 @@ import { writeOpeningCab } from './load-time/cab-pack.mjs';
 import { writeGridFleet } from './load-time/grid-fleet.mjs';
 import { encodeStreetPack } from './load-time/street-pack.mjs';
 import { sizeOpeningPlan } from './load-time/opening-plan.mjs';
+import { cutColliderPack, inStartPack, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -67,13 +68,24 @@ async function writePack(name, bytes) {
   return file;
 }
 const colliders = await fs.readFile(path.join(source, 'tiles/sf/world.colliders.bin'));
-const packName = await writePack('streets', encodeStreetPack(colliders));
+// The start-area tiles come first; the page fetches the rest after the first
+// frame (load-time/start-area.mjs). Both are plain FCWC v1 packs.
+const [startColliders, restColliders] = cutColliderPack(colliders, inStartPack);
+const packName = await writePack('streets-start', encodeStreetPack(startColliders));
+const restName = await writePack('streets-rest', encodeStreetPack(restColliders));
 const tables = await Promise.all(STREET_TABLES.map(file =>
   fs.readFile(path.join(source, 'tiles/sf', file), 'utf8')));
-const text = '{' + tables.map((table, i) => JSON.stringify(STREET_TABLES[i]) + ':' + table).join(',') + '}';
+// The records near the start first, the others after the first frame (load-time/start-area.mjs).
+const tableParts = splitTables(Object.fromEntries(tables.map((table, i) => [STREET_TABLES[i], JSON.parse(table)])));
+const text = '{' + tables.map((table, i) => JSON.stringify(STREET_TABLES[i]) + ':' +
+  (tableParts.start[STREET_TABLES[i]] === undefined || TABLE_SPLITS.every(([file]) => file !== STREET_TABLES[i])
+    ? table : JSON.stringify(tableParts.start[STREET_TABLES[i]]))).join(',') + '}';
 const encoded = encodeTables(text);
 if (decodeTables(encoded) !== text) throw Error('Street table round trip failed');
-const tableName = await writePack('street-tables', encoded);
+const tableName = await writePack('street-tables-start', encoded);
+const restText = JSON.stringify(tableParts.rest), restTables = encodeTables(restText);
+if (decodeTables(restTables) !== restText) throw Error('Street table rest round trip failed');
+const restTableName = await writePack('street-tables-rest', restTables);
 const { lods } = JSON.parse(await fs.readFile(path.join(source, 'models/humanoid-vat.json'), 'utf8')).models.adult;
 const walks = await Promise.all([0, 1].map(async i => {
   const bytes = await fs.readFile(path.join(source, 'models', 'humanoid-vat-adult-lod' + i + '.bin'));
@@ -132,12 +144,44 @@ await build({
               } }));
               return new Response(body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
             }).then(bytes => bytes?.byteLength === size ? bytes : null).catch(() => null);
-            window.__fcOpeningPack = inflate(fetch('./assets/${packName}'), ${colliders.length}, 'assets/${packName}');
+            window.__fcOpeningPack = inflate(fetch('./assets/${packName}'), ${startColliders.length}, 'assets/${packName}');
+            // The other street tiles and records, in a worker: a main thread busy with the first frame must not
+            // hold the stream and the line (a page without workers reads them here). Each worker starts now,
+            // while the page waits for its files: a worker made at the busy end of the start runs only when
+            // the main thread is free again, and its request would begin that late. (one that fails before
+            // it is used is dropped: the request then makes a new one)
+            const late = (file, size) => {
+              const url = new URL('./assets/' + file, location.href).href;
+              const job = 'onmessage=async e=>{try{const r=await fetch(e.data,{priority:"high"});' +
+                'if(!r.ok||!r.body)throw 0;const b=await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();' +
+                'postMessage(b,[b])}catch{postMessage(null)}}';
+              const spawn = () => {
+                const source = URL.createObjectURL(new Blob([job], {type: 'text/javascript'}));
+                const worker = new Worker(source);
+                URL.revokeObjectURL(source);
+                return worker;
+              };
+              let waiting = null;
+              try { waiting = spawn(); waiting.onerror = () => { waiting = null; }; } catch {}
+              return () => new Promise(resolve => {
+                const here = () => resolve(inflate(get(url, {priority: 'high'}), size, 'assets/' + file));
+                try {
+                  const worker = waiting ?? spawn();
+                  waiting = null;
+                  worker.onmessage = e => { worker.terminate(); e.data?.byteLength === size ? resolve(e.data) : here(); };
+                  worker.onerror = () => { worker.terminate(); here(); };
+                  worker.postMessage(url);
+                } catch { here(); }
+              });
+            };
             // Keep the same direct fetch as the collision pack. The game's
             // district loader defers unrecognised binaries until after play.
             const get = window.fetch.bind(window);
             window.__fcOpeningExtras = () => ({
               tables: inflate(get('./assets/${tableName}'), ${encoded.length}, 'assets/${tableName}'),
+              // The other street tiles and records: asked for at the city mark, or at once by starts away from the Ferry Building.
+              rest: late('${restName}', ${restColliders.length}),
+              restTables: late('${restTableName}', ${restTables.length}),
               walks: ${JSON.stringify(walks)}.map(({file, size}) =>
                 inflate(get('./assets/' + file, {priority: 'low'}), size, 'assets/' + file))
             });

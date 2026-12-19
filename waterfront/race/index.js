@@ -128,7 +128,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   roads = null, spectators = null, rivalView = null, vehicleSurface, parkLife = () => globalThis.__parkLife ?? null, onEnd = null,
   // (waterfront/progress, optional: the taxi upgrades for the race tune, the rival stories at the line and
   // the result card's extra rows; with none every race runs as before)
-  progress = () => globalThis.__fogCityProgress ?? null }) {
+  progress = () => globalThis.__fogCityProgress ?? null,
+  // (load-time/start-area.mjs: false while the world near course c is not in yet; the pick waits for worldChanged())
+  courseReady = () => true }) {
   let state = createRaceState();
   // A rival's rematch (waterfront/progress): { rival } for the race it starts, one against one on the
   // rival's course, with no stake and no purse; null for every other race.
@@ -251,8 +253,12 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   }
   let gridPose = null; // (the player's grid slot this race: where R puts the car on the grid and in the countdown)
   /** A course picked from the list: the race starts there (the grid at its start; far away, the player is taken there). */
+  let worldPick = null;
   function pickCourse(id, staged = false, openingRun = false) {
     if (state.phase !== 'idle' && state.phase !== 'offered') return false;
+    const picked = courses.find((c) => c.id === id);
+    if (picked && !courseReady(picked)) { worldPick = [id, staged, openingRun]; return false; }
+    worldPick = null;
     pendingPick = id;
     startAt = { where: staged ? 'here' : 'grid', course: id };
     const r = startNow(state, null, staged, openingRun);
@@ -1058,6 +1064,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     tick, frame, drawFans, hud, notice,
     /** True while a race start waits, screen dark, for the streets round the grid (air-perf/ready.js). */
     worldHold: () => worldWait,
+    /** The full world is in (load-time/start-area.mjs): a course picked before it starts now. */
+    worldChanged() { const p = worldPick; worldPick = null; if (p) pickCourse(...p); },
     locked: () => locked(state),
     brakesHeld: () => brakesHeld(state) || story.brakesHeld(),
     racing: () => racing(state),

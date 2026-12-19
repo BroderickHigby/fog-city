@@ -21,7 +21,7 @@ export const OPENING = Object.freeze({
     'assets/cab-contact-shadow-*.png',
     'assets/urban_street_01_512-*.hdr',
     'assets/ferry-preview-*.glb',
-    'assets/street-tables-*.bin', // the street data, packed (load-time/street-tables.mjs)
+    'assets/street-tables-start-*.bin', // the street data, packed (load-time/street-tables.mjs)
     'assets/walk-0-*.bin', // the walkers' animation, packed (load-time/crowd-pack.mjs)
     'assets/walk-1-*.bin',
     'city-assets/models/street/signal-kit.glb',

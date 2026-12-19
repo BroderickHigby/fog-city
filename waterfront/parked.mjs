@@ -155,9 +155,25 @@ export function createParked(world, roads, route, parking) {
         Math.hypot(v.state.x - x, v.state.z - z) < clearance,
     );
   }
+  /**
+   * Take out the mapped cars whose ids `keep` refuses, for good (the full world after a start-area world:
+   * load-time/start-area.mjs). The renderer keeps its batches; a taken car is not drawn.
+   */
+  function retire(keep) {
+    for (const list of [cars, mapped]) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        const v = list[i];
+        if (!v.id.startsWith('parked:') || keep(v.id)) continue;
+        list.splice(i, 1);
+        held.delete(v);
+        v.taken = true;
+      }
+    }
+  }
   return {
     cars,
     keepOut,
+    retire,
     nearby,
     update,
     open,
