@@ -30,6 +30,9 @@
 //                   software WebGL; CHROMIUM_PATH names another binary)
 //   --headed        show the window (some GPUs give a headless page less)
 //   --json <file>   also write every run's numbers
+//   --profile       one more load with a CPU profile of the main thread, and for each part of the start
+//                   and each stall of 1 s or more the functions that held it. Use a build with readable
+//                   names: FC_PROFILE_BUILD=1 node waterfront/build.mjs --public-release <dir>
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -48,6 +51,37 @@ export function percentile(values, p) {
 export function stallsBetween(stalls, fromMs, toMs = Infinity) {
   const lengths = stalls.filter(([end]) => end > fromMs && end <= toMs).map(([, length]) => length);
   return { count: lengths.length, total: lengths.reduce((sum, ms) => sum + ms, 0), longest: Math.max(0, ...lengths) };
+}
+
+/**
+ * The functions that held the main thread in a time window of a CPU profile (Chrome's Profiler format,
+ * times in microseconds). Returns { busy, top }: ms not idle, and [ms, name] for the functions with the most
+ * time on the stack (a function counts once per sample, so callers come before what they call). Pure.
+ */
+export function heldBy(profile, fromUs, toUs, count = 14) {
+  const nodes = new Map(profile.nodes.map((n) => [n.id, n]));
+  const parent = new Map();
+  for (const n of profile.nodes) for (const c of n.children ?? []) parent.set(c, n.id);
+  const held = new Map();
+  let busy = 0, t = profile.startTime;
+  for (let i = 0; i < profile.samples.length; i++) {
+    t += profile.timeDeltas[i] ?? 0;
+    const dt = (profile.timeDeltas[i + 1] ?? 0) / 1000;
+    if (t < fromUs || t >= toUs) continue;
+    const leaf = nodes.get(profile.samples[i]);
+    if (!leaf || leaf.callFrame.functionName === '(idle)') continue;
+    busy += dt;
+    const seen = new Set();
+    for (let id = leaf.id; id !== undefined; id = parent.get(id)) {
+      const f = nodes.get(id).callFrame;
+      const name = f.functionName || '(anonymous ' + f.url.split('/').pop().split('-')[0] + ':' + f.lineNumber + ')';
+      if (name === '(root)' || seen.has(name)) continue;
+      seen.add(name);
+      held.set(name, (held.get(name) ?? 0) + dt);
+    }
+  }
+  const top = [...held].sort((a, b) => b[1] - a[1]).slice(0, count).map(([name, ms]) => [Math.round(ms), name]);
+  return { busy: Math.round(busy), top };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) await main();
@@ -96,7 +130,8 @@ async function main() {
   const url = `http://127.0.0.1:${server.address().port}/${opt('query') ? '?' + opt('query') : ''}`;
 
   const results = [];
-  for (let run = 1; run <= runs; run++) {
+  for (let run = 1; run <= runs + (flag('profile') ? 1 : 0); run++) {
+    const profiled = run > runs;
     const browser = await chromium.launch(flag('chrome')
       ? { channel: 'chrome', headless: !flag('headed'), args: ['--mute-audio'] }
       : { executablePath: process.env.CHROMIUM_PATH || undefined, headless: !flag('headed'), args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
@@ -107,6 +142,13 @@ async function main() {
         const cdp = await page.context().newCDPSession(page);
         await cdp.send('Network.enable');
         await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 40, downloadThroughput: mbps * 125000, uploadThroughput: 125000 });
+      }
+      let profiler = null;
+      if (profiled) {
+        profiler = await page.context().newCDPSession(page);
+        await profiler.send('Profiler.enable');
+        await profiler.send('Profiler.setSamplingInterval', { interval: 500 });
+        await profiler.send('Profiler.start');
       }
       await page.goto(url, { waitUntil: 'commit' });
       // A web visit waits at the platform choice: press Play Online at once.
@@ -123,11 +165,29 @@ async function main() {
           gpu: names ? canvas.getParameter(names.UNMASKED_RENDERER_WEBGL) : null, parallel: Boolean(canvas?.getExtension('KHR_parallel_shader_compile')) };
       });
       const { playable, settled, detail } = got.info;
+      if (profiled) {
+        // The profile's clock and the page's clock: both read at the stop.
+        const pageNow = await page.evaluate(() => performance.now());
+        const { profile } = await profiler.send('Profiler.stop');
+        const us = (pageMs) => profile.endTime - (pageNow - pageMs) * 1000;
+        const show = (title, fromMs, toMs) => {
+          const { busy, top } = heldBy(profile, us(fromMs), us(toMs), 28);
+          console.log(`\n${title}: ${Math.round(fromMs)} to ${Math.round(toMs)} ms, main thread busy ${busy} ms`);
+          for (const [ms, name] of top) console.log(`  ${String(ms).padStart(6)}  ${name}`);
+        };
+        console.log('\nprofiled load: marks ' + detail.marks.map((m) => m.join(':')).join(' ') + `, playable ${playable.playableMs}, settled ${settled?.settledMs ?? 'no'}`);
+        let last = ['page', 0];
+        for (const mark of detail.marks.filter(([name]) => ['start', 'world', 'streets', 'city', 'built'].includes(name))) { show(`${last[0]} to ${mark[0]}`, last[1], mark[1]); last = mark; }
+        show('built to playable', last[1], playable.playableMs);
+        for (const [end, length] of detail.stalls.filter(([end, length]) => end > playable.playableMs + 50 && length >= 1000)) show(`stall of ${length} ms`, end - length, end);
+        if (opt('json')) fs.writeFileSync(opt('json').replace(/\.json$/, '') + '.cpuprofile', JSON.stringify(profile));
+        continue;
+      }
       const after = stallsBetween(detail.stalls, playable.playableMs, settled?.settledMs);
       results.push({ run, gpu: got.gpu, parallel: got.parallel, quality: playable.quality,
         paint: playable.firstPaintMs, play: playable.cityLoadMs, playable: playable.playableMs, blocked: playable.blockedMs, shader: playable.shaderMs, programs: playable.programs,
         settled: settled?.settledMs ?? null, megabytes: (settled ?? playable).transferMB, stalls: after.count, stallMs: after.total, longestStall: after.longest,
-        early: got.gate?.early ?? null, marks: detail.marks });
+        early: got.gate?.early ?? null, marks: detail.marks, stallList: detail.stalls });
       const r = results.at(-1);
       console.log(`run ${run}: paint ${r.paint} ms, play ${r.play} ms (blocked ${r.blocked}, shader ${r.shader}, ${r.programs} programs), settled ${r.settled ?? 'not in ' + settle + ' s'}` +
         `, after the frame ${r.stalls} stalls ${r.stallMs} ms (longest ${r.longestStall})`);
@@ -135,6 +195,7 @@ async function main() {
   }
   server.close();
 
+  if (!results.length) return;
   const row = (name, key) => `${name.padEnd(22)} median ${String(percentile(results.map((r) => r[key]), 0.5)).padStart(7)}   95th ${String(percentile(results.map((r) => r[key]), 0.95)).padStart(7)}`;
   console.log(`\n${runs} cold loads of ${dist}${opt('query') ? ' ?' + opt('query') : ''}${mbps ? ' at ' + mbps + ' Mbit/s' : ''}`);
   console.log(`GPU: ${results[0]?.gpu} (background shader compile: ${results[0]?.parallel ? 'yes' : 'no'}), quality ${results[0]?.quality}`);
