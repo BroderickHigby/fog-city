@@ -130,10 +130,10 @@ export function attachSticky(ctx) {
   // If the road graph lacks this course, keep the regular drive menu accessible.
   if (!opening.grid || !opening.wanted) $('intro')?.classList.remove('grid-start');
   // (the intro's own Race button, first in the row: the start a new player sees)
-  function startGrid() {
+  function startGrid(lead = null) {
     if (!introRace || get().mode !== 'intro') return false;
     act.chooseMode('driver', true);
-    return startOpening(true);
+    return startOpening(true, Number.isInteger(lead) ? lead : null);
   }
   let introRace = null;
   if (opening.wanted && opening.grid) {
@@ -144,7 +144,7 @@ export function attachSticky(ctx) {
     drive?.parentElement?.insertBefore(introRace, drive);
     drive?.classList.add('quiet'); // (Race is the one first choice)
     // The grid is already on screen. Use the same input for audio and the first countdown tone.
-    bindRaceStart(introRace, startGrid, act.launchByTouch, ctx.touchScreen);
+    bindRaceStart(introRace, () => startGrid(), act.launchByTouch, ctx.touchScreen);
     const guide = document.querySelector('#intro .touch-guide');
     if (guide) guide.textContent = 'Tap to race with auto gas. Steer with the left stick. Pull the right stick down to brake.';
     race.previewOpening();
@@ -157,12 +157,12 @@ export function attachSticky(ctx) {
     const itin = document.querySelector('#intro .itinerary');
     if (itin) itin.textContent = OPENING_COURSE.short;
   }
-  function startOpening(staged = false) {
+  function startOpening(staged = false, lead = null) {
     clearCard();
     opening.explore = false;
     const ph = race.info().phase;
     if (ph === 'result' || ph === 'banner') race.stop(get().car);
-    const ok = race.startOpening(get().car, staged);
+    const ok = race.startOpening(get().car, staged, lead);
     if (ok) { opening.raced = true; raceBtn.hidden = true; act.reserveParkRide(opening.course); }
     return ok;
   }

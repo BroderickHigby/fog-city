@@ -3,6 +3,8 @@
 import { startPick } from './index.js';
 import { offerPlatforms, prepareOnline } from './online.js';
 import { earlyRace } from './early-race.mjs';
+import cues from '../race/start-cues.json' with { type: 'json' };
+import { startChime } from '../race/start-chime.mjs';
 import { attachMenuClean } from '../menu-clean/index.js';
 import { createVoiceBudget } from '../voice-budget.mjs';
 import { startAudioContext } from '../audio-start.mjs';
@@ -31,6 +33,30 @@ export const earlyGrid = opening
       $, online,
       play() { try { gridAudio(true); } catch { /* Playing without sound is supported. */ } },
       pause() { audio?.radio.hold(true); },
+      // (?earlyCount=0: the countdown waits for the street, as before)
+      count: params.get('earlyCount') === '0' ? null : {
+        intervalMs: cues.intervalMs, hz: 60,
+        eta: () => window.__fcLoadBar?.info().eta ?? null,
+        chime(n) {
+          const { cue, label } = cues.countdown[n];
+          let digit = $('early-count');
+          if (!digit) { digit = Object.assign(document.createElement('div'), { id: 'early-count' }); digit.setAttribute('aria-live', 'assertive'); document.body.append(digit); }
+          digit.textContent = label;
+          digit.hidden = false;
+          try {
+            const { audioContext, bus } = gridAudio(true);
+            if (isMuted() || document.hidden) return;
+            const samples = startChime(cue, audioContext.sampleRate);
+            const voice = audioContext.createBufferSource();
+            voice.buffer = audioContext.createBuffer(1, samples.length, audioContext.sampleRate);
+            voice.buffer.copyToChannel(samples, 0);
+            voice.connect(bus);
+            voice.onended = () => voice.disconnect();
+            voice.start();
+          } catch { /* The digit shows without sound. */ }
+        },
+        clear() { $('early-count')?.remove(); },
+      },
     })
   : null;
 

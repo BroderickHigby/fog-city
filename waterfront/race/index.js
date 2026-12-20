@@ -257,14 +257,14 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   let gridPose = null; // (the player's grid slot this race: where R puts the car on the grid and in the countdown)
   /** A course picked from the list: the race starts there (the grid at its start; far away, the player is taken there). */
   let worldPick = null;
-  function pickCourse(id, staged = false, openingRun = false) {
+  function pickCourse(id, staged = false, openingRun = false, lead = null) {
     if (state.phase !== 'idle' && state.phase !== 'offered') return false;
     const picked = courses.find((c) => c.id === id);
-    if (picked && !courseReady(picked)) { worldPick = [id, staged, openingRun]; return false; }
+    if (picked && !courseReady(picked)) { worldPick = [id, staged, openingRun, lead]; return false; }
     worldPick = null;
     pendingPick = id;
     startAt = { where: staged ? 'here' : 'grid', course: id };
-    const r = startNow(state, null, staged, openingRun);
+    const r = startNow(state, null, staged, openingRun, lead);
     state = r.state;
     handle(r.events, lastCar);
     return state.phase === (staged ? 'countdown' : 'grid');
@@ -1118,9 +1118,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
      */
     start: (car, blocked = null) => startPress(car, blocked),
     previewOpening,
-    startOpening(car, staged = false) {
+    startOpening(car, staged = false, lead = null) {
       lastCar = car;
-      return pickCourse('opening', staged, true);
+      return pickCourse('opening', staged, true, lead);
     },
     /** The course list (test hook and HUD): [{ id, name, km, laps, dist }] nearest first, or null when closed. */
     /** A course's street cleared of kerb-parked cars now (sticky: the start menu shows the opening grid). */

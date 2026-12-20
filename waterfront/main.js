@@ -2946,8 +2946,8 @@ async function start() {
       const walkIn=atBaths && !reviewCamera && !params.has('enter');
       introMenu.firstFrame(startSelectedMode);
       if (world.startArea) upgradeWorld();
-      earlyGrid?.finish((tapped, held) => {
-        if (!sticky.startGrid()) return false;
+      earlyGrid?.finish((tapped, held, lead) => {
+        if (!sticky.startGrid(lead)) return false;
         if (tapped && touchScreen.matches) engageTouch(true);
         for (const key of held) keys.add(key);
         return true;
