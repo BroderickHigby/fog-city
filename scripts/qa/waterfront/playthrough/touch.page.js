@@ -109,14 +109,28 @@ pt.touchAgain = () => { T.key = ''; T.pedals = ''; return true; };
  * touch (with the bots' ?readyHold=1 the start menu's status line comes and goes while districts load, and "Start
  * race" jumps 44 px on a phone): then the click lands beside the control, and the Node side taps again.
  */
+const OTHER_CONTROL = 'button, a[href], input, select, textarea, summary, label, [role="button"], [role="menuitem"], [role="tab"], [role="option"]';
 pt.tapWatch = (sel, text = null) => {
   T.tapWatch?.off();
   const reaches = (el) => { const c = el?.closest?.(sel); return Boolean(c && (!text || c.textContent.trim().toLowerCase().includes(text.toLowerCase()))); };
   const nameOf = (el) => (el?.nodeType === 1 ? labelOf(el) : String(el?.nodeName ?? 'nothing'));
   const w = { down: null, click: null, wake: null };
   const onDown = (e) => { if (!w.down && e.pointerType !== 'mouse') w.down = { ok: reaches(e.target), on: nameOf(e.target) }; };
-  // (a click that a label or the like hands on to the control comes second: one that reaches the control counts)
-  const onClick = (e) => { if (!w.click?.ok) w.click = { ok: reaches(e.target), on: nameOf(e.target) }; w.wake?.(); };
+  // (a click that a label or the like hands on to the control comes second: one that reaches the control counts.
+  // A click that lands on another control is held back: the control moved under the thumb, and a player whose screen
+  // stood still would not have tapped that one. With the bots' ?readyHold=1 the start menu's status line comes and
+  // goes, its buttons jump, and a tap meant for "Ride along" started "Fly around" (touch-ride-ferry on CI, Dec 19).
+  // The miss is still noted, and the Node side taps again at the control's new place)
+  const onClick = (e) => {
+    const label = e.target?.closest?.('label');
+    const ok = reaches(e.target) || Boolean(label?.control && reaches(label.control));
+    if (!w.click?.ok) {
+      const other = !ok && e.target?.closest?.(OTHER_CONTROL);
+      if (other) { e.preventDefault(); e.stopImmediatePropagation(); }
+      w.click = { ok, on: nameOf(e.target), ...(other ? { held: true } : {}) };
+    }
+    w.wake?.();
+  };
   window.addEventListener('pointerdown', onDown, true);
   window.addEventListener('click', onClick, true);
   T.tapWatch = { w, off: () => { window.removeEventListener('pointerdown', onDown, true); window.removeEventListener('click', onClick, true); } };
