@@ -267,6 +267,13 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     const r = startNow(state, null, staged, openingRun, lead);
     state = r.state;
     handle(r.events, lastCar);
+    // A count that began during the load (menu-starts/early-count.mjs): the digit it reached shows at once,
+    // without its chime, so no frame of the hand-over is without a digit.
+    if (state.phase === 'countdown' && staged && Number.isInteger(lead) && lead >= 0) {
+      const into = state.t - TIMING.countIn, n = Math.min(cues.countdown.length - 1, Math.floor(into / TIMING.honkGap));
+      count = { text: cues.countdown[n].label, style: 'digit', until: state.tick + TIMING.honkGap - (into % TIMING.honkGap) };
+      drawCount();
+    }
     return state.phase === (staged ? 'countdown' : 'grid');
   }
   let lastHit = null, prevLateral = 0;

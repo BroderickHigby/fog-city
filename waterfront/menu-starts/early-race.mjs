@@ -3,7 +3,7 @@
 import { bindRaceClick } from '../touch-driving.mjs';
 import { countedLead, earlyChimeDue } from './early-count.mjs';
 
-/** `count` (optional): { eta(): seconds to the first frame or null, chime(n): show and sound step n, clear(), intervalMs, hz }. */
+/** `count` (optional): { eta(): seconds to the first frame or null, chime(n): show and sound step n, clear(handOver), intervalMs, hz }. */
 export function earlyRace({ $, play, pause, online, count = null }) {
   const intro = $('intro');
   const button = document.createElement('button');
@@ -38,11 +38,11 @@ export function earlyRace({ $, play, pause, online, count = null }) {
   }
   // The countdown's first chimes while the street is built (./early-count.mjs).
   let counted = 0, lastChime = 0, ticking = null;
-  function stopCount() {
+  function stopCount(handOver = false) {
     if (ticking !== null) clearInterval(ticking);
     ticking = null;
     counted = 0;
-    count?.clear();
+    count?.clear(handOver);
   }
   function tick() {
     const now = performance.now();
@@ -96,8 +96,9 @@ export function earlyRace({ $, play, pause, online, count = null }) {
       controller.abort();
       box.remove();
       const lead = count ? countedLead({ counted, sinceLastMs: performance.now() - lastChime, intervalMs: count.intervalMs, hz: count.hz }) : null;
-      if (pending && (!active() || !start(pending.tapped, held, lead))) cancel();
-      stopCount();
+      const started = Boolean(pending) && active() && start(pending.tapped, held, lead);
+      if (pending && !started) cancel();
+      stopCount(started); // (a started race takes the digit over: it stays until the race shows its own)
       online?.done();
       pending = null;
       held.clear();

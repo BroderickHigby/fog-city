@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { countedLead, earlyChimeDue, EARLY_CHIMES } from './early-count.mjs';
+import { countedLead, earlyChimeDue, EARLY_CHIMES, ETA_LATE_MS } from './early-count.mjs';
 
 const step = { intervalMs: 1000 };
 
@@ -9,12 +9,13 @@ test('no chime sounds early without an estimate of the first frame', () => {
   assert.equal(earlyChimeDue({ counted: 0, lastAt: 0, now: 500, etaS: NaN, ...step }), false);
 });
 
-test('"3" waits until the first frame is two steps away, "2" until one step, and never sooner than a step apart', () => {
-  assert.equal(earlyChimeDue({ counted: 0, lastAt: 0, now: 100, etaS: 2.4, ...step }), false);
-  assert.equal(earlyChimeDue({ counted: 0, lastAt: 0, now: 500, etaS: 2.0, ...step }), true);
+test('"3" waits until the first frame is two steps away less the measured lateness; "2" follows one step later whatever the estimate', () => {
+  assert.equal(earlyChimeDue({ counted: 0, lastAt: 0, now: 100, etaS: 2.0, ...step }), false);
+  assert.equal(earlyChimeDue({ counted: 0, lastAt: 0, now: 100, etaS: (2000 - ETA_LATE_MS + 1) / 1000, ...step }), false);
+  assert.equal(earlyChimeDue({ counted: 0, lastAt: 0, now: 500, etaS: (2000 - ETA_LATE_MS) / 1000, ...step }), true);
   assert.equal(earlyChimeDue({ counted: 1, lastAt: 500, now: 1400, etaS: 0.2, ...step }), false);
-  assert.equal(earlyChimeDue({ counted: 1, lastAt: 500, now: 1500, etaS: 1.6, ...step }), false);
-  assert.equal(earlyChimeDue({ counted: 1, lastAt: 500, now: 1500, etaS: 1.0, ...step }), true);
+  assert.equal(earlyChimeDue({ counted: 1, lastAt: 500, now: 1500, etaS: 1.6, ...step }), true);
+  assert.equal(earlyChimeDue({ counted: 1, lastAt: 500, now: 1500, etaS: null, ...step }), true); // the estimate ran out
 });
 
 test('"1" is never early', () => {

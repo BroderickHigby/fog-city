@@ -55,7 +55,21 @@ export const earlyGrid = opening
             voice.start();
           } catch { /* The digit shows without sound. */ }
         },
-        clear() { $('early-count')?.remove(); },
+        // The race shows its own digit about 0.3 s after the first frame: the early digit stays until then.
+        clear(handOver) {
+          const digit = $('early-count');
+          if (!digit) return;
+          if (!handOver) { digit.remove(); return; }
+          // (at most 1.5 s, and on a slow device at least 6 frames)
+          const until = performance.now() + 1500;
+          let frames = 0;
+          const watch = () => {
+            const own = $('race-count');
+            if ((own && !own.hidden) || (performance.now() > until && ++frames > 6) || !digit.isConnected) digit.remove();
+            else requestAnimationFrame(watch);
+          };
+          watch();
+        },
       },
     })
   : null;
