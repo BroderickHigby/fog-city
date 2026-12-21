@@ -29,7 +29,7 @@ targets:
         MARKETING_VERSION: 0.1.0
         CURRENT_PROJECT_VERSION: 1
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Fog City
+        INFOPLIST_KEY_CFBundleDisplayName: Fog City Marina
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
@@ -61,6 +61,89 @@ targets:
         Debug:
           # The locally signed XCTest runner loads its separately ad-hoc-signed test bundle.
           "ENABLE_HARDENED_RUNTIME[sdk=macosx*]": NO
+  # The full game from fogcity.fun in a WebKit view. It shares the site rules, the bundled-site
+  # reader and the page additions with the Mac app (macos/Sources).
+  FogCityGame:
+    type: application
+    platform: iOS
+    sources:
+      - path: FogCityGame
+      - path: ../macos/Sources/BundledSite.swift
+      - path: ../macos/Sources/GameSite.swift
+      - path: ../macos/Sources/PageBridge.swift
+      - path: ../macos/Sources/StoreShots.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: fun.fogcity.player
+        PRODUCT_NAME: FogCityGame
+        PRODUCT_MODULE_NAME: FogCityGame
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
+        MARKETING_VERSION: 1.1.0
+        CURRENT_PROJECT_VERSION: 1
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: FogCityGame/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Fog City
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.racing-games
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # The build phase below reads the built game from outside the project folder.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    postBuildScripts:
+      - name: Embed the game when FOG_CITY_SITE_DIR is set
+        basedOnDependencyAnalysis: false
+        script: |
+          "$SRCROOT/Tools/embed-game.sh"
+  FogCityGameTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [FogCityGameTests]
+    dependencies:
+      - target: FogCityGame
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: fun.fogcity.player.tests
+        SUPPORTS_MACCATALYST: NO
+        GENERATE_INFOPLIST_FILE: YES
+  # The Mac app as an Xcode target, for App Store archives (Xcode adds the toolchain keys and the
+  # provisioning profile that App Store Connect checks). macos/package.sh builds the same sources for
+  # the Developer ID download (ZIP and disk image).
+  FogCityMac:
+    type: application
+    platform: macOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: ../macos/Sources
+      - path: ../macos/Assets.xcassets
+      - path: ../macos/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: fun.fogcity.player
+        PRODUCT_NAME: Fog City
+        PRODUCT_MODULE_NAME: FogCityMac
+        MARKETING_VERSION: 1.1.0
+        CURRENT_PROJECT_VERSION: 1
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: ../macos/AppStore-Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Fog City
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.racing-games
+        INFOPLIST_KEY_NSPrincipalClass: NSApplication
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_ENTITLEMENTS: ../macos/FogCity.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        # No team in the repository: a local build signs to run on this Mac only. An App Store
+        # archive passes DEVELOPMENT_TEAM and the signing identity on the xcodebuild command line.
+        CODE_SIGN_IDENTITY: "-"
+        # The build phase below reads the built game from outside the project folder.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    postBuildScripts:
+      - name: Embed the game when FOG_CITY_SITE_DIR is set
+        basedOnDependencyAnalysis: false
+        script: |
+          "$SRCROOT/Tools/embed-game.sh"
 schemes:
   FogCity:
     build:
@@ -68,3 +151,12 @@ schemes:
     test:
       debugEnabled: false
       targets: [FogCityTests, FogCityUITests]
+  FogCityGame:
+    build:
+      targets: {FogCityGame: all}
+    test:
+      debugEnabled: false
+      targets: [FogCityGameTests]
+  FogCityMac:
+    build:
+      targets: {FogCityMac: all}

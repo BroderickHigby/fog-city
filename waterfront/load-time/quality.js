@@ -22,6 +22,8 @@
 // (look/settings.js) lowers the picture's MSAA and ambient occlusion. Pixel ratio, shadow map and
 // texture size are High's (2026-12-03: the lowered ones made cars and shadows visibly soft).
 // Explicit High and Cinematic (?quality=cinema) keep their full resolution.
+import { ios } from './ios.mjs';
+
 export const LEVELS = Object.freeze(['low', 'medium', 'high']);
 const KEY = 'fogcity.quality';
 /** The frame-rate watch's lowered level for a machine with no saved choice (air-perf/governor.js). */
@@ -91,6 +93,10 @@ export function qualityLevel(search = typeof location === 'undefined' ? '' : loc
   if (flag === 'cinema') return 'high';
   const saved = stored();
   if (LEVELS.includes(saved)) return saved;
+  // Safari reports the same Apple GPU label on phones and Macs. Avoid allocating
+  // a probe and the desktop shadow/post-processing buffers on iPhone and iPad.
+  const params = new URLSearchParams(search);
+  if (ios && !params.has('trailer') && params.get('pixelRatio') !== 'device') return 'low';
   const byGpu = gpuClassLevel(gpu ?? (typeof window === 'undefined' ? '' : gpuName(search)), typeof navigator === 'undefined' ? 0 : navigator.hardwareConcurrency);
   const auto = storedAuto();
   // (the watch's saved level: a lower one after slow frames, or High for a Medium machine whose frames were healthy)
@@ -135,6 +141,7 @@ function chooseQuality(choice) {
     else if (choice !== 'cinema') localStorage.setItem(KEY, choice);
   } catch {} // The URL also works when storage is blocked.
   const params = new URLSearchParams(location.search);
+  params.delete('graphicsRetry');
   if (choice === 'auto') params.delete('quality');
   else params.set('quality', choice);
   const search = params.toString();

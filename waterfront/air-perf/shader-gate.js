@@ -29,12 +29,18 @@ export function installShaderGate({ renderer, enabled = true }) {
   const slowLog = typeof location !== 'undefined' && new URLSearchParams(location.search).get('gateLog') === '1' ? (stats.slow = []) : null;
   const gl = renderer?.getContext?.();
   if (!enabled || !gl || !renderer.extensions?.get?.('KHR_parallel_shader_compile')) return stats;
-  const props = renderer.properties;
+  let props = renderer.properties;
   const queue = new Set();
   const pending = new Map(); // program -> first skip time
   const unseen = new WeakMap(); // material without a program -> first skip time
   const fresh = new WeakSet(); // programs the gate compiled that no draw has used yet
   const known = new WeakSet();
+  // Three replaces its material properties and programs when WebGL comes back.
+  renderer.domElement?.addEventListener('webglcontextrestored', () => {
+    props = renderer.properties;
+    queue.clear();
+    pending.clear();
+  });
   let firstUseMs = 0; // spent on first draws in this frame
   // (the texture gate leaves a new object out while its maps wait; its program is compiled meanwhile)
   renderer.__fcShaderGateNote = (cam, sc, material, object) => {
@@ -100,7 +106,7 @@ export function installShaderGate({ renderer, enabled = true }) {
   function flush() {
     requestAnimationFrame(flush);
     firstUseMs = 0;
-    if (!queue.size || !scene) return;
+    if (!queue.size || !scene || gl.isContextLost()) return;
     stand.list = [...queue];
     queue.clear();
     for (const p of renderer.info.programs ?? []) known.add(p); // (what exists before this compile is not new)

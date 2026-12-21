@@ -1727,3 +1727,24 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
   #platforms svg { width: 18px; }
   #platforms small { font-size: 11px; }
 }
+
+/* A small, high-contrast start indicator, including while the renderer downloads. */
+#intro.choosing:not(.grid-options) #startup-progress { display: none; }
+#startup-progress {
+  width: min(310px, 100%); margin: 0 0 16px; text-align: left;
+  color: #fff8e7; font: 600 14px/1.4 system-ui, sans-serif;
+}
+#intro.grid-start:not(.grid-options) #startup-progress {
+  padding: 10px 14px 14px; border-radius: 8px; background: #0b1c25e8;
+}
+#startup-progress .load-row { display: flex; justify-content: space-between; gap: 8px; }
+#startup-progress .load-count { color: var(--gold); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#startup-progress .load-track { height: 8px; border-radius: 5px; background: #50626b; margin-top: 9px; overflow: hidden; }
+#startup-progress .load-track::before {
+  content: ''; display: block; width: 100%; height: 100%; background: var(--gold);
+  transform-origin: left; transform: scaleX(var(--completed, 0)); transition: transform .22s ease-out;
+}
+#intro #startup-progress button { margin-top: 10px; min-height: 44px; width: 100%; }
+@media (prefers-reduced-motion: reduce) {
+  #startup-progress .load-track::before { transition: none; }
+}

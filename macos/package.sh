@@ -36,10 +36,19 @@ if [[ -n "${FOG_CITY_SITE_DIR:-}" ]]; then
   for required in index.html release.json city-assets/tiles/sf/roads.json; do
     [[ -f "$site/$required" && -s "$site/$required" ]] || { echo "Incomplete static game: missing $required" >&2; exit 1; }
   done
-  if [[ -n "$(find "$site" -type l -print -quit)" ]]; then echo "The embedded game must contain no symlinks." >&2; exit 1; fi
+  if [[ -n "$(find -H "$site" -type l -print -quit)" ]]; then echo "The embedded game must contain no symlinks." >&2; exit 1; fi
   ditto "$site" "$app/Contents/Resources/Game"
 fi
 cp "$root/macos/Info.plist" "$app/Contents/Info.plist"
+cp "$root/macos/PrivacyInfo.xcprivacy" "$app/Contents/Resources/PrivacyInfo.xcprivacy"
+# Each package gets its own build number (UTC date and time), so a diagnostic names the exact package.
+build=${FOG_CITY_BUILD:-}
+if [[ -z "$build" ]]; then
+  stamp=$(date -u +%y%m%d%H%M)
+  build="${stamp:0:6}.$((10#${stamp:6:4}))"
+fi
+[[ "$build" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || { echo "FOG_CITY_BUILD must be one to three whole numbers joined by periods." >&2; exit 2; }
+plutil -replace CFBundleVersion -string "$build" "$app/Contents/Info.plist"
 xcrun swift "$root/macos/make-icon.swift" "$root/src/ui/loading/logo.svg" "$scratch/FogCity.iconset"
 iconutil -c icns "$scratch/FogCity.iconset" -o "$app/Contents/Resources/FogCity.icns"
 plutil -lint "$app/Contents/Info.plist"

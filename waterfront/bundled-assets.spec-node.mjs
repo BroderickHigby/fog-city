@@ -124,6 +124,10 @@ test('the public release ships every file its code asks for by URL', { timeout: 
     const mac = fs.readFileSync(path.join(out, 'mac/index.html'), 'utf8');
     assert.match(mac, /macos-desktop\/Fog-City-macOS\.dmg/);
     assert.doesNotMatch(mac, /unzip|\.zip/i);
+    // The App Store listing names these two pages, and the apps open them offline (privacy/privacy.spec-node.mjs).
+    for (const page of ['privacy', 'support']) {
+      assert.match(fs.readFileSync(path.join(out, page, 'index.html'), 'utf8'), /mailto:support@fogcity\.fun/, page);
+    }
     const songs = new Set(files.filter(f => f.endsWith('.mp3')).map(f => path.basename(f).replace(/-[\w-]{8}\.mp3$/, '.mp3')));
     const radio = path.join(here, 'assets/radio');
     const suno = fs.readdirSync(path.join(radio, 'suno')).filter(f => f.endsWith('.mp3'));

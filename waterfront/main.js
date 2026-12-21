@@ -16,6 +16,7 @@ import { benchSites, LAYER_KINDS } from './street-furniture-kit/placements.mjs';
 import { createTrailLife } from './marina-trail/view.js';
 import * as T from 'three';
 import { trackLoads, prioritizeStreet } from './load-time/index.js';
+import { startupStage } from './load-time/startup.mjs';
 import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
 import { earlyGrid, gridAudio } from './menu-starts/grid.js';
 import { bindStartMenu, fillControlGuide } from './start-menu.js';
@@ -238,6 +239,8 @@ import { createPatioLayer } from './patio-layer.js';
 import { arrowMovesMenuFocus, menuItems, stepMenuFocus } from './menu-nav.mjs';
 import { track, startAnalytics } from './analytics.mjs';
 import { failureReport, MAX_ERROR_REPORTS, startFailureMessage, NO_WEBGL } from './failure-report.mjs';
+import { watchGraphics, lighterAddress } from './graphics-check/recover.mjs';
+import { ios } from './load-time/ios.mjs';
 import { findContext } from './graphics-check/check.mjs';
 import { showGraphicsHelp } from './graphics-check/screen.js';
 import { CRASH_REPORT, takeLastRun, restartReport, createRunRecord } from './crash-report.mjs';
@@ -267,7 +270,7 @@ const runQuality = pageQuality.cinema ? 'cinema' : pageQuality.level;
 runRecord.begin({ mode: 'loading', weather: startingWeather, quality: runQuality }); // (from the first moment: a loss of graphics or a restart while the city loads is on the record too)
 addEventListener('pagehide', () => runRecord.end());
 const recovery = $('game-recovery');
-let needsReload = false;
+let needsReload = false, graphicsWatch = null;
 const retryGame = $('retry-game');
 retryGame.onclick = () => location.reload();
 recovery.addEventListener('cancel', event => event.preventDefault());
@@ -291,6 +294,7 @@ function browserFacts() {
 }
 let failureReported = false, errorsReported = 0, startDone = false;
 function failGame(error, message) {
+  graphicsWatch?.dispose();
   needsReload = true;
   console.error('[waterfront]', error);
   showRecovery(message);
@@ -328,24 +332,39 @@ async function start() {
   // (a stencil buffer: the race's tyre smoke is kept off the player's own car with it, race/tyre-smoke-view.js)
   // (no WebGL 2 at all, e.g. graphics acceleration turned off: say so plainly, before anything loads)
   // (graphics-check/: the usual settings first, then easier ones a reluctant GPU accepts; none at all -> the help screen)
-  const graphics = findContext(() => document.createElement('canvas'), undefined, { shadows: !low });
+  const graphics = findContext(() => document.createElement('canvas'), undefined, { shadows: !low, reuse: ios && low });
   if (!graphics.ok) throw Object.assign(Error('This browser has no WebGL 2 context (' + graphics.reason + ')'), { name: 'NoWebGL', reason: graphics.reason });
   if (graphics.step > 0) track('graphics_fallback', { step: graphics.step });
-  const renderer = new T.WebGLRenderer({ ...graphics.attributes, antialias: graphics.attributes.antialias && !low });
-  let graphicsPaused = false;
-  renderer.domElement.addEventListener('webglcontextlost', event => {
-    event.preventDefault();
-    graphicsPaused = true;
-    runRecord.note({ graphicsLost: true });
-    if (!needsReload) showRecovery('Graphics paused. Fog City will resume if the graphics connection returns.');
+  const renderer = new T.WebGLRenderer({
+    ...graphics.attributes, antialias: graphics.attributes.antialias && !low,
+    ...(graphics.context && { context: graphics.context, canvas: graphics.context.canvas }),
   });
-  renderer.domElement.addEventListener('webglcontextrestored', () => {
-    graphicsPaused = false;
-    if (!needsReload && recovery.open) recovery.close();
+  let playing = false;
+  const retry = () => {
+    graphicsWatch.dispose();
+    if (ios) location.replace(lighterAddress(location.href));
+    else location.reload();
+  };
+  graphicsWatch = watchGraphics({
+    canvas: renderer.domElement, gl: renderer.getContext(), page: document,
+    notify(message) {
+      runRecord.note({ graphicsLost: true });
+      retryGame.onclick = retry;
+      showRecovery(message);
+    },
+    resume() {
+      retryGame.onclick = () => location.reload();
+      if (!needsReload && recovery.open) recovery.close();
+    },
+    canRetry: () => ios && !playing && !params.has('graphicsRetry'),
+    retry,
   });
   setGltfRenderer(renderer);
   renderer.shadowMap.enabled = !low;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, low ? 1 : 1.5));
+  // (?perf&pixelRatio=device: the screen's own resolution, for the App Store screenshots that the Mac,
+  // iPhone and iPad apps take with --store-shots: macos/Sources/StoreShots.swift)
+  const shotRatio = params.has('perf') && params.get('pixelRatio') === 'device' ? devicePixelRatio : null;
+  renderer.setPixelRatio(shotRatio ?? Math.min(devicePixelRatio, low ? 1 : 1.5));
   renderer.toneMapping = T.ACESFilmicToneMapping;
   const sceneLook = createLook(renderer, { level: lookLevelFromParams(params), manualShadows: graphics.manualShadows });
   const airPerf = installAirPerf({ renderer, look: sceneLook });
@@ -387,6 +406,7 @@ async function start() {
   delete window.__fcOpeningExtras;
   delete window.__fcOpeningPack; // let the original bytes go after decoding
   markLoad('start');
+  startupStage('start');
   const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, clearTreeSite, parking, lawns, districts, boundary }, cab, env, appearance] =
     await Promise.all([
       low ? null : import('./atmosphere.js').then(r => (markLoad('got-sky'), r)),
@@ -408,7 +428,7 @@ async function start() {
   const terrainGround = (x, z) => meshGroundHeight(world, x, z);
   sceneLook.attach(scene, sky, { ground: terrainGround });
   markLoad('world');
-  introMenu.status('Preparing streets and traffic…');
+  startupStage('world');
   const sightId=params.get('sight');
   const photoId = params.get('photo');
   let photoView = null;
@@ -722,7 +742,7 @@ async function start() {
   const glContext = renderer.getContext(), glDebug = glContext.getExtension?.('WEBGL_debug_renderer_info');
   const rendererName = String(glContext.getParameter(glDebug ? glDebug.UNMASKED_RENDERER_WEBGL : glContext.RENDERER) ?? '');
   markLoad('streets');
-  introMenu.status('Loading the starting block…');
+  startupStage('streets');
   const cityLoad = createCity(scene, startupFocus, terrainGround, {
     rendererName,
     appearance,
@@ -740,6 +760,7 @@ async function start() {
   });
   const [city, [trafficView, showParked, promenade]] = await Promise.all([cityLoad, transportViews]);
   markLoad('city');
+  startupStage('city');
   const crossings = promenade && createCrosswalks({ world, route, curbs, markings, intersections, roadside: street });
   const neighborhoodWalkers = promenade && createNeighborhoodWalkers(curbs.stream, world, {
     apronHeight: forecourt.height,
@@ -1653,12 +1674,15 @@ async function start() {
   // the far cells that stand in for the rest, and the files, maps and shaders of what is being drawn near by.
   const readyAll = params.get('readyAll') === '1';
   const worldReady = createReadiness({ busy: () => (!(readyAll ? city.settled() : city.settledNear?.() ?? city.settled()) ? 'city' : params.get('readyHold') === '1' && startQueue.pending() ? 'districts' : (readyAll ? airPerf?.busy?.() : (airPerf?.busyNear ?? airPerf?.busy)?.()) ?? null) });
-  const startHold = createStartHold({ ready: () => !readyHold || cityReady });
+  // A driver can tap before the last road tile arrives. Recheck the same
+  // 60 m surface on each held frame instead of waiting for distant districts.
+  const startHold = createStartHold({ ready: choice => !readyHold || cityReady ||
+    (ios && choice === 'driver' && introMenu.ready && openingStart && !startRide && canDriveFromGrid(params, city, car)) });
   const startLabels = { driver: ['drive', 'Take the wheel'], tour: ['tour', 'Ride along'] };
   function showStartHold(choice) {
     for (const [key, [id, label]] of Object.entries(startLabels)) $(id).textContent = key === choice ? 'Getting the city ready…' : label;
     $('load-status').hidden = choice === null && cityReady;
-    $('load-status').textContent = choice ? 'Your drive starts as soon as the streets round the cab are built. Press again to start now.' : 'Finishing the streets round your cab…';
+    $('load-status').textContent = choice ? 'Preparing the road. Tap again to drive now.' : 'Finishing nearby streets…';
   }
   function chooseMode(next, startNow = false) {
     if (mode === 'intro' && !startNow && !startHold.ask(next)) { showStartHold(next); return; }
@@ -2650,13 +2674,17 @@ async function start() {
   let filmClock = null, filmCam = null;
   function nextFrame(ms) {
     if (needsReload) return;
-    if (graphicsPaused) {
+    if (graphicsWatch.paused()) {
       previous = ms;
     } else {
-      try { frame(ms); }
-      catch (error) {
-        failGame(error, 'Fog City could not draw the street. Reload to try again.');
-        return;
+      try {
+        frame(ms);
+        if (!playing && mode !== 'intro' && (Math.abs(car.speed) > .1 || walking.player || race.locked())) playing = true;
+      } catch (error) {
+        if (!graphicsWatch.paused()) {
+          failGame(error, 'Fog City could not draw the street. Reload to try again.');
+          return;
+        }
       }
     }
     requestAnimationFrame(nextFrame);
@@ -2913,9 +2941,11 @@ async function start() {
     if (!(airPhase.settling && settleDraws && introMenu.ready && !warming && settleNow - lastSettleDraw < SETTLE_DRAW_MS)) {
       lastSettleDraw = settleNow;
       sceneLook.render(scene, camera);
+      if (graphicsWatch.paused()) return;
     }
     if (!introMenu.ready) {
       const walkIn=atBaths && !reviewCamera && !params.has('enter');
+      startupStage('playable');
       introMenu.firstFrame(startSelectedMode);
       earlyGrid?.finish((tapped, held) => {
         if (!sticky.startGrid()) return false;
@@ -3199,9 +3229,12 @@ async function start() {
   });
   await firstPeople(promenade?.openingPeople, streetFirst ? 0 : undefined);
   markLoad('built');
+  startupStage('built');
   startDone = true;
   startQueue.started();
   previous = performance.now();
   requestAnimationFrame(nextFrame);
 }
-start().catch(error => failGame(error, startFailureMessage(error)));
+start().catch(error => {
+  if (!graphicsWatch?.startupFailed()) failGame(error, startFailureMessage(error));
+});

@@ -33,7 +33,18 @@ export async function addReflection(renderer, url = REFLECTION_HDR_URL) {
     env = generator.fromEquirectangular(hdr);
 
   hdr.dispose();
-  generator.dispose();
+  // WebGL loses the lighting render target too. Refill the same texture
+  // so existing cars, glass and the city keep their material references.
+  function relight() {
+    hdr.needsUpdate = true;
+    generator.fromEquirectangular(hdr, env);
+    hdr.dispose();
+  }
+  renderer.domElement.addEventListener('webglcontextrestored', relight);
+  env.addEventListener('dispose', () => {
+    renderer.domElement.removeEventListener('webglcontextrestored', relight);
+    generator.dispose();
+  });
   return env;
 }
 function taxiSign() {

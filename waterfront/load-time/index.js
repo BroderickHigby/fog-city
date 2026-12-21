@@ -29,7 +29,8 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import POLICY from './policy.json';
 import { HEAVY, assetKey as assetKeyOf, distanceTo, inReach, makeClassifier } from './policy.mjs';
 import { unshuffleBytes } from '../../src/io/assets.ts';
-import { applyQuality, installQualityMenu } from './quality.js';
+import { ios, guardedDecoder } from './ios.mjs';
+import { applyQuality, installQualityMenu, pageQuality } from './quality.js';
 import { setWarmTarget } from './warm.js';
 import { paceDelivery } from '../air-perf/deliveries.js';
 import { openingRigFiles } from './opening-rigs.mjs';
@@ -60,10 +61,11 @@ const EARLY_M = 400;
 // Start the warm-up budget when the city is requested. Taking time to choose a
 // platform must not defer the full landmark and walkers on a fast connection.
 const WARMUP_BUDGET_MS = 5200;
+const lightPhone = ios && pageQuality.level === 'low';
 let slowOpening = false;
 export function prioritizeStreet() {
   slowOpening = ON && !params.has('trailer') && !params.has('qa') &&
-    (navigator.connection?.saveData || cityLoadMs() > WARMUP_BUDGET_MS);
+    (lightPhone || navigator.connection?.saveData || cityLoadMs() > WARMUP_BUDGET_MS);
   return slowOpening;
 }
 const EARLY = (POLICY.early ?? []).map((s) => new RegExp(s));
@@ -76,9 +78,10 @@ const STALL_MS = 60000;
 if (typeof Worker !== 'undefined' && typeof navigator !== 'undefined' && params.get('meshoptWorkers') !== '0') { // ?meshoptWorkers=0: diagnosis
   try { MeshoptDecoder.useWorkers(Math.max(1, Math.min(4, (navigator.hardwareConcurrency ?? 4) - 2))); } catch {}
 }
+const decoder = ios ? guardedDecoder(MeshoptDecoder) : MeshoptDecoder;
 const parse = GLTFLoader.prototype.parse;
 GLTFLoader.prototype.parse = function (data, path, onLoad, onError) {
-  if (!this.meshoptDecoder) this.setMeshoptDecoder(MeshoptDecoder);
+  if (!this.meshoptDecoder || this.meshoptDecoder === MeshoptDecoder) this.setMeshoptDecoder(decoder);
   // (air-perf 4: in play, one loaded model is handed to the game per frame: air-perf/deliveries.js)
   return parse.call(this, data, path, onLoad && ((gltf) => paceDelivery(() => onLoad(gltf))), onError);
 };
@@ -207,7 +210,7 @@ if (ON || LEARN) {
       return load.call(this, url, (gltf) => { tagGltf(gltf, full); onLoad?.(gltf); }, onProgress, onError);
     };
     GLTFLoader.prototype.parse = function (data, path, onLoad, onError) {
-      if (!this.meshoptDecoder) this.setMeshoptDecoder(MeshoptDecoder);
+      if (!this.meshoptDecoder || this.meshoptDecoder === MeshoptDecoder) this.setMeshoptDecoder(decoder);
       const url = data instanceof ArrayBuffer ? learnUrls.get(data) : null;
       return parse.call(this, data, path, (gltf) => { if (url) tagGltf(gltf, url); onLoad?.(gltf); }, onError);
     };
