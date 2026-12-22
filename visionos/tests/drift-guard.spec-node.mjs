@@ -2163,7 +2163,7 @@ test('the people at the crosswalks are still made, stepped, given way to and dra
   // the crowd steps beside and the footsteps hear; counted in the stalled cab's way; drawn
   inOrder(core, [
     'const crossing = () => (!crowd ? NO_ONE : crossings ? crossings.crossing.concat(crowd.crossing) : crowd.crossing);',
-    'const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, residents);',
+    'const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, trailLife ? trailLife.fliers : NO_ONE, residents);',
     'const others = crowd.passenger?.visible ? guests().concat(crowd.passenger) : guests();',
     'for (const w of crossings.people) {', 'if (w.visible === false || index < 0) continue;', 'if (d <= far) list.push({ w, d, index });',
     'list.sort((a, b) => a.d - b.d || a.w.id - b.w.id);',
@@ -2283,7 +2283,7 @@ test('the walkers of the side streets and the market are still made, stepped, li
   // -- the core makes them once over its stream with main.js's sidewalk and the knockables, steps
   // them after the F line's riders, lists them among its guests, and updates the layers after the tick
   inOrder(core, [
-    'const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, residents);',
+    'const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, trailLife ? trailLife.fliers : NO_ONE, residents);',
     'crossings?.reset();',
     'walkersMade = people?.walkers && sides ? people.walkers({ stream: sides, world, routeSegments: curbs.segments, apronHeight: forecourt?.height,',
     'sidewalk: (x, z) => routeStoneTop(x, z) ?? sides.stoneTop(x, z), moving: () => knocks.moving() }) : null;',
@@ -5279,4 +5279,45 @@ test('the Marina trail\'s riders still ride and take their bikes as view.js and 
   assert.ok(slerp.includes('Quaternion.slerpFlat( result, 0, values, offset - stride, values, offset, alpha );'));
   assert.ok(slerp.includes('alpha = ( t - t0 ) / ( t1 - t0 );'));
   assert.ok(pose.includes('const w1 = alpha, w0 = 1 - w1') && swift.includes('let w1 = alpha, w0 = 1 - w1'));
+});
+
+test('the Marina trail\'s kite fliers still stand, and their kites still swing and show, as view.js createKites has them (core/trail-life.mjs mirrors it)', () => {
+  const view = read('waterfront/marina-trail/view.js'), core = read('visionos/core/trail-life.mjs'), drive = read('visionos/core/drive-core.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const flatView = squash(view), flatCore = squash(core);
+  // (where they stand, who they are, and the kite's swing, place, turn and line: each line the game's and the core's)
+  for (const line of [
+    'const y = ground(x, z) + 0.05,', 'heading: -0.25,', 'v: 0,', 'visible: true,', "activity: 'watching',", "role: 'kite flier',",
+    'const a = t * 0.49 + i * 3;',
+    'x + 3 + 1.7 * Math.sin(a),', 'y + 6.4 + 0.65 * Math.sin(a + 0.7),', 'z - 6 - 0.8 * Math.cos(a * 0.7),',
+  ]) {
+    assert.ok(flatView.includes(squash(line)), `view.js: ${line}`);
+    assert.ok(flatCore.includes(squash(line)), `core/trail-life.mjs no longer copies: ${line}`);
+  }
+  for (const [game, mine] of [
+    ['[-3897, -1235],', "spots: Object.freeze([[-3897, -1235], [-4150, -1217]])"],
+    ['[-4150, -1217],', "spots: Object.freeze([[-3897, -1235], [-4150, -1217]])"],
+    ['id: 906201 + i,', 'id: TRAIL_KITES.firstId + i,'],
+    ['kite.visible = line.visible = Math.hypot(camera.x - x, camera.z - z) < 160;', 'k.visible = Math.hypot(eye.x - f.x, eye.z - f.z) < TRAIL_KITES.viewM;'],
+    ['kite.rotation.set(-0.27, 0.12, 0.21 * Math.sin(a));', 'const turn = [-0.27, 0.12, 0.21 * Math.sin(a)];'],
+    ['pos.setXYZ(0, x + 0.18, y + 1, z - 0.18);', '[x + 0.18, y + 1, z - 0.18],'],
+    ['pos.setXYZ(1, (x + kite.position.x) / 2, y + 3.35, z - 3.1);', '[(x + kite[0]) / 2, y + 3.35, z - 3.1],'],
+    ['pos.setXYZ(2, kite.position.x, kite.position.y, kite.position.z);', '[kite[0], kite[1], kite[2]],'],
+    ['pos = new T.Float32BufferAttribute(new Float32Array(9), 3);', 'export const TRAIL_KITE_POINTS = 3;'],
+    ['clock += dt;', 'clock += dt;'],
+    ['kites.forEach((k) => k.update(clock, camera));', 'k.pose = trailKitePose(f, i, clock);'],
+  ]) {
+    assert.ok(flatView.includes(squash(game)), `view.js: ${game}`);
+    assert.ok(flatCore.includes(squash(mine)), `core/trail-life.mjs: ${mine}`);
+  }
+  assert.ok(core.includes("export const TRAIL_KITES = Object.freeze({ spots: Object.freeze([[-3897, -1235], [-4150, -1217]]), firstId: 906201, viewM: 160 });"));
+  // (the kites update before the riders, once a frame; the fliers are among main.js's guests, the core's too)
+  assert.ok(flatView.indexOf('kites.forEach((k) => k.update(clock, camera));') < flatView.indexOf('for (const r of riders) {'));
+  assert.ok(flatCore.indexOf('k.pose = trailKitePose(f, i, clock);') < flatCore.indexOf('for (const r of riders) {'));
+  assert.ok(view.includes('fliers = kites.map((k) => k.person);') && view.includes('fliers,'));
+  assert.ok(read('waterfront/main.js').includes('guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people());'));
+  assert.ok(drive.includes('trailLife = createTrailLife(typeof given === \'string\' ? JSON.parse(given) : given, { ground });'));
+  // (main.js hands the trail life its own `ground`: the core's is the road ground the kites' reels stand on too)
+  assert.ok(read('waterfront/main.js').includes('const trailLife = createTrailLife(scene,{trail:bikeTrail,ground,curbTop:trailCurbTop,harborGrade,low});'));
+  assert.ok(drive.includes('const ground = (x, z) => roadGround(world, x, z);'));
 });

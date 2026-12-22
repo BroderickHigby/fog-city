@@ -103,7 +103,7 @@ import { createParkLife, PARK_PART, PARK_SHAPES, PARK_HAIR, PARK_PROPS, PARK_PRO
 import { createKites } from './kites.mjs';
 import { createTrailLife } from './trail-life.mjs';
 
-export const CORE_VERSION = 47;
+export const CORE_VERSION = 48;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -995,10 +995,10 @@ export function createDriveCore(source, options = {}) {
   /**
    * The crowd's guests, everyone else on foot (main.js
    * `guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people())`):
-   * the people at the crosswalks, the F line's riders and the walkers of the side streets and the
-   * market; no one else walks this street.
+   * the people at the crosswalks, the F line's riders, the Marina trail's two kite fliers and the
+   * walkers of the side streets and the market; no one else walks this street.
    */
-  const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, residents);
+  const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, trailLife ? trailLife.fliers : NO_ONE, residents);
   // The shoes heard (FOOTSTEPS): street-audio.js's own footsteps.mjs, which picks the walkers and times their steps.
   let footsteps = createFootsteps();
   /** One tick of footsteps.mjs over the crowd, its steps as 'footstep' events at the walkers' feet. */
@@ -1092,10 +1092,11 @@ export function createDriveCore(source, options = {}) {
     // (and the F line's first riders', after the dispatch's: TRANSIT_RIDER_IDS; then the people at
     // the crosswalks', in the record's order: crosswalkLook)
     // (and the walkers' of the side streets and the market, after the crosswalks', in the record's
-    // order: walkerLook)
+    // order: walkerLook; then the Marina trail's kite fliers', after the walkers': flierLook)
+    const walkers = figures.transit && figures.crosswalk ? figures.walkers ?? [] : [];
     return { count: people.record.count, view: PEOPLE_VIEW, clips: figures.clips, walk: figures.walk, slots: figures.slots, shapes: figures.shapes, palette: figures.palette,
       looks: figures.riders ? [...figures.looks, ...figures.riders, ...(figures.transit ?? []), ...(figures.transit ? figures.crosswalk ?? [] : []),
-        ...(figures.transit && figures.crosswalk ? (figures.walkers ?? []).map((row) => row.slice(1)) : [])] : figures.looks };
+        ...walkers.map((row) => row.slice(1)), ...(figures.transit && figures.crosswalk && figures.walkers ? (figures.fliers ?? []).map((row) => row.slice(1)) : [])] : figures.looks };
   }
   // A walker's height off the surface is asked again only when they have moved (the view asks it
   // of everyone it draws every frame; most people within sight stand, sit out of reach of the
@@ -1140,6 +1141,16 @@ export function createDriveCore(source, options = {}) {
     }
     const k = walkerLooks.get(id);
     return k === undefined ? -1 : people.record.count + FARE_RIDER_IDS.count + figures.transit.length + figures.crosswalk.length + k;
+  }
+  /**
+   * A kite flier's place in peopleInfo().looks, by their id (after the walkers'), or -1 where the
+   * record keeps no look for them (they are not drawn).
+   */
+  function flierLook(id) {
+    const figures = people?.record?.figures;
+    if (!figures?.transit || !figures.crosswalk || !figures.walkers || !figures.fliers) return -1;
+    const k = figures.fliers.findIndex((row) => row[0] === id);
+    return k < 0 ? -1 : people.record.count + FARE_RIDER_IDS.count + figures.transit.length + figures.crosswalk.length + figures.walkers.length + k;
   }
   /** The fare's rider's place in peopleInfo().looks: -1 with no rider, or without figures. */
   const riderLook = () => (crowd?.passenger && people?.record?.figures ? lookOf(crowd.passenger.id) : -1);
@@ -1229,6 +1240,15 @@ export function createDriveCore(source, options = {}) {
         if (d <= far) list.push({ w, d, index });
       }
     }
+    // (and the Marina trail's kite fliers, main.js `trailLife.fliers`, among the view's otherPeople)
+    if (trailLife) {
+      for (const w of trailLife.fliers) {
+        const index = flierLook(w.id);
+        if (w.visible === false || index < 0) continue;
+        const d = Math.hypot(w.x - cx, w.z - cz);
+        if (d <= far) list.push({ w, d, index });
+      }
+    }
     // (and the walkers of the side streets and the market, main.js `residents`, among the view's otherPeople)
     for (const w of residents) {
       const index = walkerLook(w.id);
@@ -1281,7 +1301,8 @@ export function createDriveCore(source, options = {}) {
       if (index < rows.length) return rows[index][3];
       index -= rows.length;
     }
-    const row = figures.walkers?.[index];
+    const walkers = figures.walkers ?? [];
+    const row = index < walkers.length ? walkers[index] : figures.fliers?.[index - walkers.length];
     return row ? row[4] : 0;
   }
   /**
@@ -1306,12 +1327,17 @@ export function createDriveCore(source, options = {}) {
    * riders on from its load). Returns how many riders there are (0 for none, or in the harness).
    */
   function trailRiders(given) {
-    if (!trailLife && given != null && !harness) trailLife = createTrailLife(typeof given === 'string' ? JSON.parse(given) : given);
+    // (its kite fliers on main.js's `ground`, as view.js createKites stands them)
+    if (!trailLife && given != null && !harness) trailLife = createTrailLife(typeof given === 'string' ? JSON.parse(given) : given, { ground });
     return trailLife?.riders.length ?? 0;
   }
   /** The bikes drawn after the last tick (core/trail-life.mjs TRAIL_ROW each, the nearest rider's first), or none. */
   function trailPacked() {
     return trailLife ? Float64Array.from(trailLife.packed(), (n) => finite(n)) : new Float64Array(0);
+  }
+  /** The trail's kites and their lines drawn after the last tick (core/trail-life.mjs kitesPacked, TRAIL_KITE_PART each), or none. */
+  function trailKitesPacked() {
+    return trailLife ? Float64Array.from(trailLife.kitesPacked(), (n) => finite(n)) : new Float64Array(0);
   }
   /**
    * The boarding's record (tools/game-boarding.mjs gameBoarding, as an object or JSON text), or null
@@ -2939,7 +2965,7 @@ export function createDriveCore(source, options = {}) {
     publicArt: art,
     /** The south waterfront's circles (core/south-contacts.mjs createSouthContacts), or null; the market's tents the tables stand at. */
     southContacts: south, stallTents: () => tents,
-    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkPropsPacked, kitesInfo, kitesPacked, trailRiders, trailPacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
+    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkPropsPacked, kitesInfo, kitesPacked, trailRiders, trailPacked, trailKitesPacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /**
      * The tyres' marks (core/tyre-marks.mjs): the ring's size, the packed layout and the stripe's
      * edge as the game paints it (segments 0 with no marks: the headless harness, or `tyreMarks: false`).
@@ -3024,6 +3050,8 @@ export function createDriveCore(source, options = {}) {
     /** The walkers of the side streets and the market (core/walkers.mjs createStreetWalkers), or null; those in sight after the last tick. */
     get streetWalkers() { return streetWalkers; },
     get residents() { return residents; },
+    /** The Marina trail's kite fliers among the crowd's guests (none before the trail's record). */
+    get trailFliers() { return trailLife ? trailLife.fliers : NO_ONE; },
     get animals() { return animals; },
     /** The bay's boats (core/boats.mjs), for tests. */
     boats,

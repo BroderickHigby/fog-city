@@ -239,6 +239,8 @@ public final class DriveLoop {
         public var kites: [Double] = []
         /// The Marina trail's bikes as the last tick left them (DriveCore.trailBikes), read with the park.
         public var trailBikes: [TrailBike] = []
+        /// The trail's kite fliers' kites and lines as the last tick left them (DriveCore.trailKitePoses), read with the park.
+        public var trailKites: [Double] = []
     }
 
     /// How `advance` is paced: by a display's frames (the fixed-step clock runs none, one or more
@@ -331,6 +333,8 @@ public final class DriveLoop {
         public var kites: [Double] = []
         /// The Marina trail's bikes (Step.trailBikes).
         public var trailBikes: [TrailBike] = []
+        /// The trail's kites (Step.trailKites).
+        public var trailKites: [Double] = []
     }
 
     /// Events the dashboard shows at once, not at its next tenth of a second.
@@ -448,6 +452,7 @@ public final class DriveLoop {
     private var parkProps: [Double] = []
     private var kites: [Double] = []
     private var trailBikes: [TrailBike] = []
+    private var trailKites: [Double] = []
     private var fansRead = 0
     private var count: (label: String, go: Bool, until: Double)?
     /// The control last used, for the NOS hint's wording; nil until one is used (then by the control mode).
@@ -659,6 +664,7 @@ public final class DriveLoop {
         parkProps = (parkLife?.groups.isEmpty ?? true) ? [] : core.parkPropPoses()
         kites = core.kitePoses()
         trailBikes = core.trailBikes()
+        trailKites = core.trailKitePoses()
         parkRead += 1
     }
 
@@ -698,7 +704,7 @@ public final class DriveLoop {
         Step(pose: pose, frame: core.frame, ticks: 0, events: [], phase: phase, phaseChanged: false, restarted: false,
              radio: nil, hud: makeHUD(core.frame), rivals: rivals, hold: hold, spoken: [], askedRecover: false, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
              fareMark: core.shift != nil ? core.fareMarks() : nil, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
-             fans: fans, fansRead: fansRead, near: near, boarding: boarding, parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead, parkProps: parkProps, kites: kites, trailBikes: trailBikes)
+             fans: fans, fansRead: fansRead, near: near, boarding: boarding, parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead, parkProps: parkProps, kites: kites, trailBikes: trailBikes, trailKites: trailKites)
     }
 
     /// The half of a frame that runs the game's code. Paced by a display, `rawDt` is the frame's
@@ -973,7 +979,7 @@ public final class DriveLoop {
                     radio: radio, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
                     fareMark: fareMark, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
                     fans: fans, fansRead: fansRead, near: near, boarding: boarding, marks: marks, raceFx: raceFx,
-                    parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead, parkProps: parkProps, kites: kites, trailBikes: trailBikes)
+                    parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead, parkProps: parkProps, kites: kites, trailBikes: trailBikes, trailKites: trailKites)
     }
 
     /// The marks the game's view changed, when the frame says they did (tyre-marks.mjs: its version).

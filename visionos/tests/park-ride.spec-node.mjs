@@ -13,10 +13,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createDriveCore, PARK_NOTE, nearestWay } from '../core/drive-core.mjs';
+import { createDriveCore, PARK_NOTE, nearestWay, PEOPLE_ROW } from '../core/drive-core.mjs';
 import { FARE_WORDS } from '../core/fare-session.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { PEOPLE_FILE } from '../tools/export-people.mjs';
+import { SCENE_DIR, TRAIL_LIFE_CORE } from '../tools/export-scene.mjs';
+import { TRAIL_KITE_PART, TRAIL_KITE_KINDS } from '../core/trail-life.mjs';
 import { OPENING_COURSE } from '../../waterfront/sticky/opening-course.mjs';
 
 const MAX_TICKS = 60 * 60 * 25;
@@ -25,6 +27,11 @@ test('a paid opening run books the game\'s park ride, and the guided cab drives 
   const text = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
   const core = createDriveCore(text, { traffic: true });
   core.populate(readFileSync(PEOPLE_FILE('embarcadero'), 'utf8'));
+  // (the Marina trail's riders and kite fliers, from the scene's record: the ride passes the fliers)
+  assert.equal(core.trailRiders(readFileSync(new URL(TRAIL_LIFE_CORE, SCENE_DIR('embarcadero')), 'utf8')), 26);
+  assert.equal(core.trailFliers.length, 2);
+  const fliersFrom = core.peopleInfo().looks.length - core.trailFliers.length, W = PEOPLE_ROW.length;
+  const fliersSeen = new Set(), kitesSeen = new Set();
   core.startRace({ rivals: 3, seed: 1 });
   const park = core.ways.find((way) => way.id === 'park');
   assert.ok(park, 'the slice carries the park ride\'s way');
@@ -47,6 +54,13 @@ test('a paid opening run books the game\'s park ride, and the guided cab drives 
       // (the frame says the course is done once the stop is reached; the app's loop holds the end
       // card while the rider gets out and pays, as for any shift's ride: DriveLoop shiftBusy)
       if (!phases.includes('arrived')) assert.equal(frame.finished, 0, `the drive is not over while the ride is on (tick ${t})`);
+      if ((t - parkAt) % 15 === 0) {
+        // (the kite fliers among those drawn, each in their own look, and their kites and lines)
+        const rows = core.peoplePacked();
+        for (let i = 0; i < rows.length; i += W) if (rows[i] >= fliersFrom) fliersSeen.add(rows[i] - fliersFrom);
+        const kites = core.trailKitesPacked();
+        for (let i = 0; i < kites.length; i += TRAIL_KITE_PART) kitesSeen.add(TRAIL_KITE_KINDS[kites[i]]);
+      }
       if ((t - parkAt) % 60 === 0) {
         const text = core.fareText();
         if (text?.note) notes.add(text.note);
@@ -84,6 +98,9 @@ test('a paid opening run books the game\'s park ride, and the guided cab drives 
 
   // the drive: there with no put-back, paid, and only then over
   assert.deepEqual(recovers, [], 'the guided cab is never put back on the ride');
+  // (the ride passes the Marina trail's two kite fliers: drawn in their looks, their kites over them)
+  assert.deepEqual([...fliersSeen].sort(), [0, 1], 'both kite fliers drawn on the way');
+  assert.deepEqual([...kitesSeen].sort(), ['kite-0', 'kite-1', 'line'], 'both kites and their lines drawn on the way');
   for (const phase of ['booked', 'aboard', 'arrived', 'paid']) assert.ok(phases.includes(phase), `the ride went through ${phase} (${phases.join(', ')})`);
   assert.ok(paidAt > parkAt, 'the ride was paid');
   assert.equal(frame.shiftCents - wallet, booked.quoteCents, 'the wallet took the fare on top of the race\'s $1,000');

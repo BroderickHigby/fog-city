@@ -10,10 +10,12 @@ import FogCityDriveKit
 /// (waterfront/park-life/props.js, placed by index.js: blankets, baskets, plates, cups and
 /// sandwiches at the picnics, frisbees, hoops and balls in the games, drums, a guitar and a mic
 /// stand with the band, bikes, strollers, an easel with its "TAM $4T" chart, a kite and its
-/// string, headphones at the silent disco) and Marina Green's kites (marina-boulevard/index.js
-/// createKites: the kites, their tails, their lines and the stakes with their reels). Where each
-/// is and its tint are the drive core's (core/park-life.mjs, core/kites.mjs); the shapes and
-/// finishes are the game's (the scene's park-figures.fcm, kites.fcm). This only draws.
+/// string, headphones at the silent disco), Marina Green's kites (marina-boulevard/index.js
+/// createKites: the kites, their tails, their lines and the stakes with their reels) and the
+/// Marina trail's kite fliers' kites (marina-trail/view.js createKites). Where each is and its
+/// tint are the drive core's (core/park-life.mjs, core/kites.mjs, core/trail-life.mjs); the shapes
+/// and finishes are the game's (the scene's park-figures.fcm, kites.fcm, trail-kites.fcm). This
+/// only draws.
 ///
 /// The game draws each kind once for the whole park, an instance a prop. RealityKit on visionOS
 /// has neither instanced drawing nor vertex colours, and the props come and go with the games (a

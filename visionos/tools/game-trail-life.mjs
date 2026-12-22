@@ -162,6 +162,22 @@ export async function gameTrailLife({ trail, ground, curbTop, harborGrade, low =
 }
 
 /**
+ * The trail's two kite fliers and their kites as view.js createKites makes them (createTrailLife
+ * makes them first, on main.js's ground), under a scene of their own: `kites` each { person,
+ * update(t, camera) } as createKites returns them, `drawn` each one's kite group and line as it
+ * added them to the scene.
+ */
+export async function gameTrailKites(ground) {
+  const T = await import('three');
+  const { gameCreateTrailKites } = await gameTrailModule();
+  const scene = new T.Group();
+  const kites = gameCreateTrailKites(scene, ground);
+  const drawn = kites.map((_, i) => ({ kite: scene.children[2 * i], line: scene.children[2 * i + 1] }));
+  if (scene.children.length !== 2 * kites.length || drawn.some((d) => !d.kite?.isGroup || !d.line?.isLine)) throw new Error('view.js createKites adds its kites another way now');
+  return { kites, drawn, scene };
+}
+
+/**
  * The game's cyclists' models and pedalling, as loadCyclists makes them (bikes.js: each body's idle
  * snapshot, its rig, the Pedal clip solved at 21 phases, the helmet's point on the head bone), and
  * the bicycles createBicycle builds for the pool's first `count` places (the frame's paint by the

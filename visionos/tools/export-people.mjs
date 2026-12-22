@@ -32,6 +32,7 @@ import { gameCrowd, gameCrosswalks, CROSSWALKS_LOW } from './game-crowd.mjs';
 import { figureRecord, FIGURE_SOURCES } from './game-figures.mjs';
 import { walkersRecord } from './game-walkers.mjs';
 import { createDriveCore, alongWays } from '../core/drive-core.mjs';
+import { trailFliers } from '../core/trail-life.mjs';
 import { createNeighborhoodCurbs } from '../../waterfront/neighborhood-curbs.mjs';
 import { curbRoads } from '../../waterfront/presidio-frontages/site.mjs';
 
@@ -302,7 +303,8 @@ export async function gamePeople(id = 'embarcadero', loaded = null) {
     buildings,
     crosswalks,
     walkers: walkers.record,
-    figures: figureRecord(state, undefined, { crosswalk: crossings.people, walkers: walkers.people }),
+    // (the Marina trail's kite fliers: their looks go by their ids and role alone, wherever they stand)
+    figures: figureRecord(state, undefined, { crosswalk: crossings.people, walkers: walkers.people, fliers: trailFliers(() => 0) }),
   };
   record.peopleVersion = sha256(JSON.stringify({ ...record, source: { ...record.source, commit: null } })).slice(0, 16);
   return { record, game, traffic, slice, crossings };

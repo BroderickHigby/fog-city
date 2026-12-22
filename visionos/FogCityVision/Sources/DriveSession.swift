@@ -94,6 +94,10 @@ final class DriveSession {
     private var kites: ParkPropsView?
     /// The kind of the kites' pieces that is a line's cord, drawn a pixel wide at least.
     private var kiteLine: Int?
+    /// The Marina trail's kite fliers' kites (ParkPropsView over trail-kites.fcm), or nil with
+    /// -trailKites NO or no trail; and the kind their lines' pieces name.
+    private var trailKites: ParkPropsView?
+    private var trailKiteLine: Int?
     /// The Marina trail's riders on the game's bikes (TrailBikesView), or nil with -trailRiders NO.
     private var trailBikes: TrailBikesView?
     /// The grass blades near the cab on the coastal meadows and Pier 39's beds (GrassBladesView), or nil with -grassBlades NO.
@@ -750,6 +754,18 @@ final class DriveSession {
                     say("could not load the kites \(scene.file): \(error)")
                 }
             }
+            // The trail's two kite fliers' kites: the game's own kite shapes; the drive says where each swings.
+            if model.trailKites, trailBikes != nil, let scene = manifest.trailLife?.kites {
+                do {
+                    let made = try ParkPropsView(file: scene.file, pieces: scene.pieces, dir: dir, label: "trail kites") { [weak self] entity in self?.lightFromSky(entity) }
+                    world.addChild(made.root)
+                    trailKites = made
+                    trailKiteLine = scene.pieces.kinds.firstIndex(of: "line")
+                    say("the Marina trail's kite fliers' kites drawn in the game's shapes")
+                } catch {
+                    say("could not load the trail's kites \(scene.file): \(error)")
+                }
+            }
             // The grass blades near the cab: the game's own tufts near the streets, kept as its blade field keeps them.
             if model.grassBlades, let scene = manifest.grass {
                 do {
@@ -1364,6 +1380,8 @@ final class DriveSession {
         kites?.update(out.kites, part: manifest.kites?.pieces.part, read: out.parkRead,
                       cords: kiteLine.map { ParkPropMesh.Cords(kind: $0, eye: e, pixel: ParkPropsView.headsetPixel) })
         trailBikes?.update(out.trailBikes)
+        trailKites?.update(out.trailKites, part: manifest.trailLife?.kites?.pieces.part, read: out.parkRead,
+                           cords: trailKiteLine.map { ParkPropMesh.Cords(kind: $0, eye: e, pixel: ParkPropsView.headsetPixel) })
         // (main.js frame: groundCover.update(sceneryViewer, camera.position.y), the car its focus)
         grassBlades?.update(x: out.frame[.x], z: out.frame[.z], heading: out.frame[.heading], groundY: out.frame[.y], eye: e)
         // (coastal-shader.mjs amongBlades about the blade field's focus, the car)
@@ -1418,7 +1436,7 @@ final class DriveSession {
                 model.frameRate = "\(Int((Double(times.count) / seconds).rounded())) frames a second, 95% within \(ms(0.95)) ms; game tick \(one(work.tickMedian)) ms"
             }
             let clipsPlayed = contact?.played.values.reduce(0, +) ?? 0
-            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(footsteps?.played ?? 0) footsteps, \(parked?.shown ?? 0) parked cars in view, \(kerbWhole?.shown ?? 0) kerb cars whole, \(sideCurbs?.shown ?? 0) chunks of side-street kerbs up, \(traffic?.shown ?? 0) traffic cars in sight, \(people?.shown ?? 0) people in sight (\(people?.meshes ?? 0) figure frames made so far), \(animals?.shown ?? 0) dogs and pigeons (\(animals?.meshes ?? 0) poses made), \(boats?.shown ?? 0) boats, \(airTaxis?.shown ?? 0) air taxis, \(publicArt?.shown ?? 0) pieces of public art, \(parkLife?.groups ?? 0) groups in the parks (\(parkLife?.parts ?? 0) parts, \(parkProps?.props ?? 0) props), \(kites?.props ?? 0) kite pieces, \(trailBikes?.count ?? 0) trail bikes, \(grassBlades?.stats.tufts ?? 0) grass tufts (most \(grassBlades?.stats.most ?? 0)), \(thatchShade?.stats.triangles ?? 0) thatch triangles (most \(thatchShade?.stats.most ?? 0))\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
+            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(footsteps?.played ?? 0) footsteps, \(parked?.shown ?? 0) parked cars in view, \(kerbWhole?.shown ?? 0) kerb cars whole, \(sideCurbs?.shown ?? 0) chunks of side-street kerbs up, \(traffic?.shown ?? 0) traffic cars in sight, \(people?.shown ?? 0) people in sight (\(people?.meshes ?? 0) figure frames made so far), \(animals?.shown ?? 0) dogs and pigeons (\(animals?.meshes ?? 0) poses made), \(boats?.shown ?? 0) boats, \(airTaxis?.shown ?? 0) air taxis, \(publicArt?.shown ?? 0) pieces of public art, \(parkLife?.groups ?? 0) groups in the parks (\(parkLife?.parts ?? 0) parts, \(parkProps?.props ?? 0) props), \(kites?.props ?? 0) kite pieces, \(trailBikes?.count ?? 0) trail bikes, \(trailKites?.props ?? 0) trail kite pieces, \(grassBlades?.stats.tufts ?? 0) grass tufts (most \(grassBlades?.stats.most ?? 0)), \(thatchShade?.stats.triangles ?? 0) thatch triangles (most \(thatchShade?.stats.most ?? 0))\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
         }
     }
 

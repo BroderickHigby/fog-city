@@ -921,9 +921,9 @@ Only rendering, head tracking, comfort and native input live in Swift.
   posed now and turns the wheels, cranks and pedals; the app's `TrailBikesView` draws the pool
   (one skinned mesh a body, `jointTransforms` each frame, the frames and riders grounded by the
   system's soft shadow). The riders ride on through every new drive, as the page's do from its
-  load. Not carried: the trail's two kite fliers (`createKites` in `view.js`), the run club's
-  joggers on the same path (`run-club.js`) and the frames' sun shadows (the contact shadow and
-  the system's grounding stand in). `-trailRiders NO` leaves the trail empty. The desk preview
+  load. Not carried: the run club's joggers on the same path (`run-club.js`) and the frames' sun
+  shadows (the contact shadow and the system's grounding stand in). `-trailRiders NO` leaves the
+  trail empty. The desk preview
   draws them too (`preview-scene.mjs`: posed and skinned as `CyclistPose` and RealityKit do;
   `--trail-match=<rider>,<x>,<z>` rides on until a rider of a game shot is where the shot has
   it). Beside the game's own page from one camera by Marina Green, waiting there for rider 24
@@ -932,6 +932,21 @@ Only rendering, head tracking, comfort and native input live in Swift.
   The gaps in that picture are other systems': the preview draws no walkers or dogs and only
   the mid car models, the lawn's light is the preview's, and its grass and thatch go by the
   camera, not the cab, so a camera on the lawn sees only the tufts the streets see.
+- **The trail's kite fliers.** The same view stands two people on the lawn beside the trail, each
+  watching a diamond kite on its line over their head (`view.js` `createKites`): the kite swings
+  on the trail's own clock (across and up and down a little, rolling), its line runs from the
+  flier's hands by a point halfway to the kite, and both are drawn while the camera is within
+  160 m of the flier. The fliers are among the crowd's guests (main.js `guests`), so the crowd
+  walks round them and the view draws them in the looks it picks by their ids. The drive core
+  stands them on the game's ground and swings their kites with the riders (`core/trail-life.mjs`,
+  mirrored under the drift guard and held to the game's own `createKites`), lists them among its
+  guests (their looks in the people record after the walkers', `figures.fliers`) and packs the
+  kites as the Green's are (`trailKites`: each kite, then its line's two pieces); the scene has
+  the game's own wings in their colours and finish (`trail-kites.fcm`: rough .8, both sides, no
+  glow) and a piece of line (unlit, see-through, the line's colour), and the app draws them with
+  the Green's kites' view, the lines a headset pixel wide. The course ends 218 m short of the
+  first flier, so they are seen on the park ride after a paid finish, which passes 19 m from one
+  and 79 m from the other. `-trailKites NO` leaves the fliers holding nothing.
 - **The nearest people as the game's own bodies.** The game draws the fourteen people nearest
   its camera within 64 m (70 m for one already drawn so, 80 m for the fare's rider, who comes
   first) not as the humanoid figure but as one of its skinned crowd bodies (`promenade/view.js`'s
@@ -2252,7 +2267,7 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     in `GrassBlades.swift`), turf.mjs's keep rule and the coastal shader's turf colour. Swift
     `GrassTests` keep with `GrassField` what the game's field kept at every point and stand the
     busiest point's blades as the reference has them (corners within 0.1 mm).
-  - The Marina trail's riders (`trail-life.spec-node.mjs`, 3 tests): the drive's riders beside the
+  - The Marina trail's riders (`trail-life.spec-node.mjs`, 4 tests): the drive's riders beside the
     game's own `createTrailLife` built for Node (`tools/game-trail-life.mjs`) on the game's trail
     and its sections over a tilted ground and a kerb, 2,400 ticks as the cab drives the path's
     side and then the path and walkers step along it, and 1,800 on 240 m of the same path with all
@@ -2265,7 +2280,12 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     fresh; the drive core taking the record once, riding bikes on the path within the view's reach
     of the cab by the line, and the bundle telling them as the module does. A drift guard pins
     view.js's update and sections, the trail's `at`, main.js's call, bikes.js's bodies, clip time,
-    helmet and parts, and three.js's interpolants' lines. Swift `TrailRidersTests` read the
+    helmet and parts, and three.js's interpolants' lines. The kite fliers (a fourth test): where
+    they stand the game's, and for a minute of an eye sweeping past both, each kite shown and
+    hidden as the game's, its place to the bit, its turn within 1e-12 and its line's points as
+    the game's attribute holds them, packed as the app reads them; the scene's wings the game's
+    triangles and colours; the park ride drawing both fliers in their looks with their kites
+    (`park-ride.spec-node.mjs`); a drift guard pins `createKites`' lines. Swift `TrailRidersTests` read the
     scene's bikes and bodies, pose and skin both bodies at the reference's 24 phases (joints within
     1e-6, vertices within 2e-6 m, helmet and pedals), read the drive's packed bikes and take the
     record in the drive core (no bikes at the Ferry Building).
@@ -3728,6 +3748,10 @@ The cloud cannot measure or judge these:
     the pedals, the helmets on the heads and the contact shadows on the paving; say whether a
     rider's hair (the runner model's blended hair, no depth writes) sorts right against the
     trail and the cab's glass.
+67. **The trail's kite fliers** (Dec 22: two people on the lawn by the trail with the game's kites
+    on their lines): on the park ride past Marina Green, say whether the two kites read against
+    the sky as the game's do, whether the lines (a headset pixel wide) show from the cab and
+    whether the fliers stand on the lawn rather than in it.
 
 ## Street scenery from the running game
 

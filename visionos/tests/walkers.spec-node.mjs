@@ -252,8 +252,8 @@ test('the drive core hands them on with the people: as guests of the crowd, draw
   assert.ok(vision.streetWalkers, 'walkers with the people');
   const info = vision.peopleInfo();
   const base = info.count + 997 + committed.figures.transit.length + committed.figures.crosswalk.length;
-  assert.equal(info.looks.length, base + committed.figures.walkers.length);
-  assert.deepStrictEqual(info.looks.slice(base), committed.figures.walkers.map((row) => row.slice(1)));
+  assert.equal(info.looks.length, base + committed.figures.walkers.length + committed.figures.fliers.length);
+  assert.deepStrictEqual(info.looks.slice(base, base + committed.figures.walkers.length), committed.figures.walkers.map((row) => row.slice(1)));
   const looksById = new Map(committed.figures.walkers.map((row, k) => [row[0], base + k]));
   const run = (ticks) => {
     const out = [];

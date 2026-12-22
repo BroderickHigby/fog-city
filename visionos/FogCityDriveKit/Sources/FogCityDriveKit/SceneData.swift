@@ -803,6 +803,10 @@ public struct SceneManifest: Decodable {
         public var shadow: String
         public var parts: Parts
         public var bodies: [Body]
+        /// The two kite fliers' kites beside the trail (view.js createKites): each kite's shape and a
+        /// piece of a line, listed as the Green's kites are; where each flies is the drive's
+        /// (DriveCore.trailKitePoses). Nil in a scene exported before them.
+        public var kites: Kites?
     }
     /// Nil in a scene exported before the trail's riders.
     public var trailLife: TrailLife?

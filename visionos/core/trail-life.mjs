@@ -16,8 +16,18 @@
 // The record (export-scene.mjs exportTrailLife, the scene's trailLife.core file;
 // game-trail-life.mjs trailRecord): { points: the trail's [x, z], width, rows: the paving's
 // [inner, outer] tops at each section }.
+//
+// The view makes two kite fliers on the lawn beside the trail too (view.js createKites): each
+// stands on the game's ground watching a kite over their head on its line, the kite swinging on
+// the trail's own clock, drawn within 160 m of the camera; they are among the crowd's guests
+// (main.js `guests`), drawn and given way to as the game's people are. Their places, their kites'
+// swing and lines are mirrored here under the drift guard and held to the game's own createKites
+// (tools/game-trail-life.mjs; tests/trail-life.spec-node.mjs); the kites' shapes and finishes are
+// the game's, exported (export-scene.mjs exportTrailLife, trail-kites.fcm).
+import { Euler, Matrix4 } from 'three';
 import { makePath, pathPoint } from '../../src/sim/roads.ts';
 import { advanceRider, createRiderStates, riderSpeed } from '../../waterfront/marina-trail/motion.mjs';
+import { cordBasis } from './cords.mjs';
 
 /** A bike drawn: [its place in the pool, its rider's id, x, y, z, heading, the pedals' phase, the wheels' roll]. */
 export const TRAIL_ROW = 8;
@@ -25,6 +35,60 @@ export const TRAIL_ROW = 8;
 export const TRAIL_POOL = 8;
 /** view.js update: a rider within this of the camera is near (and may have a bike); within the second, it eases to a safe pace. */
 const TRAIL_NEAR_M = 155, TRAIL_PACE_M = 160;
+/**
+ * view.js createKites: where the two kite fliers stand (x, z), the first one's id (the second's is
+ * the next), and how near the camera must be for their kites and lines to be drawn.
+ */
+export const TRAIL_KITES = Object.freeze({ spots: Object.freeze([[-3897, -1235], [-4150, -1217]]), firstId: 906201, viewM: 160 });
+/** The kinds a piece of the kites names (each flier's kite, a piece of a line) and the numbers a piece takes, as core/kites.mjs packs them. */
+export const TRAIL_KITE_KINDS = Object.freeze(['kite-0', 'kite-1', 'line']);
+export const TRAIL_KITE_PART = 14;
+/** The points a kite's line runs through (view.js: a line of three points, from the flier's hands by its middle to the kite). */
+export const TRAIL_KITE_POINTS = 3;
+
+/**
+ * The kite fliers as view.js createKites makes them, among the crowd's guests: on `ground` (main.js
+ * `ground`) at their spots, facing a little west of north, still, watching their kites.
+ */
+export function trailFliers(ground) {
+  return TRAIL_KITES.spots.map(([x, z], i) => {
+    const y = ground(x, z) + 0.05,
+      person = {
+        id: TRAIL_KITES.firstId + i,
+        x,
+        y,
+        z,
+        heading: -0.25,
+        v: 0,
+        visible: true,
+        activity: 'watching',
+        role: 'kite flier',
+      };
+    return person;
+  });
+}
+
+/**
+ * A flier's kite and line at the trail's clock `t` (view.js createKites `update`, mirrored): the
+ * kite's place, its turn (three's Euler, x then y then z, as the group's rotation is set) and the
+ * line's three points.
+ */
+export function trailKitePose(flier, i, t) {
+  const { x, y, z } = flier;
+  const a = t * 0.49 + i * 3;
+  const kite = [
+    x + 3 + 1.7 * Math.sin(a),
+    y + 6.4 + 0.65 * Math.sin(a + 0.7),
+    z - 6 - 0.8 * Math.cos(a * 0.7),
+  ];
+  const turn = [-0.27, 0.12, 0.21 * Math.sin(a)];
+  const line = [
+    [x + 0.18, y + 1, z - 0.18],
+    [(x + kite[0]) / 2, y + 3.35, z - 3.1],
+    [kite[0], kite[1], kite[2]],
+  ];
+  return { kite, turn, line };
+}
 
 /** The game's trail from its own points (alignment.mjs makeMarinaTrail's return, mirrored): { length, at(s, offset) }. */
 export function trailOf(points) {
@@ -72,13 +136,21 @@ export function sectionsOf(trail, rows, width) {
  * The trail's riders from the record. `step(dt, car, eye, walkers)` runs view.js's update for its
  * riders and bikes (main.js frame: `trailLife.update(dt, car, camera.position, promenade?.state.people
  * ?? [])`); `packed()` the bikes drawn after it (TRAIL_ROW each, the nearest rider's first);
- * `riders` the game's own rider states.
+ * `riders` the game's own rider states. With `ground` (main.js `ground`) the kite fliers stand on
+ * it (`fliers`, the crowd's guests) and their kites fly on the trail's clock (`kitesPacked()`);
+ * without it there are none.
  */
-export function createTrailLife(record) {
+export function createTrailLife(record, { ground = null } = {}) {
   const trail = trailOf(record.points);
   const sections = sectionsOf(trail, record.rows, record.width);
   const riders = createRiderStates(trail);
   const nearM = TRAIL_NEAR_M, paceM = TRAIL_PACE_M;
+  const fliers = ground ? trailFliers(ground) : [];
+  // (view.js update: `clock += dt;` and then `kites.forEach((k) => k.update(clock, camera));`, each
+  // kite and its line drawn while the camera is within 160 m of its flier)
+  let clock = 0;
+  const kites = fliers.map(() => ({ visible: false, pose: null }));
+  const euler = new Euler(), matrix = new Matrix4();
   // (view.js: the pool fills once the bikes' models load, sent for the first time a rider is near;
   // they arrive after that update at the soonest, as here: the app has them from the start)
   let pool = [], loading = false;
@@ -88,7 +160,15 @@ export function createTrailLife(record) {
     trail,
     sections,
     riders,
+    fliers,
     step(dt, car, eye, walkers) {
+      clock += dt;
+      fliers.forEach((f, i) => {
+        const k = kites[i];
+        k.visible = Math.hypot(eye.x - f.x, eye.z - f.z) < TRAIL_KITES.viewM;
+        if (!k.visible) return;
+        k.pose = trailKitePose(f, i, clock);
+      });
       if (loading && !pool.length) pool = Array.from({ length: TRAIL_POOL }, (_, i) => ({ place: i, visible: false }));
       const nearby = [];
       for (const r of riders) {
@@ -124,8 +204,30 @@ export function createTrailLife(record) {
       drawn.forEach((row, i) => out.set(row, i * TRAIL_ROW));
       return out;
     },
+    /**
+     * The kites drawn after the last step, TRAIL_KITE_PART numbers a piece as core/kites.mjs packs
+     * them ([kind, tint, basis columns X, Y, Z, place]): each kite shown, then its line's two pieces.
+     */
+    kitesPacked() {
+      const out = [];
+      const put = (kind, X, Y, Z, P) => out.push(kind, 0, ...X, ...Y, ...Z, ...P);
+      const line = TRAIL_KITE_KINDS.indexOf('line');
+      kites.forEach((k, i) => {
+        if (!k.visible) return;
+        const e = matrix.makeRotationFromEuler(euler.set(...k.pose.turn)).elements;
+        put(TRAIL_KITE_KINDS.indexOf(`kite-${i}`), [e[0], e[1], e[2]], [e[4], e[5], e[6]], [e[8], e[9], e[10]], k.pose.kite);
+        for (let j = 0; j + 1 < TRAIL_KITE_POINTS; j++) {
+          const [X, Y, Z] = cordBasis(k.pose.line[j], k.pose.line[j + 1]);
+          put(line, X, Y, Z, k.pose.line[j]);
+        }
+      });
+      return Float64Array.from(out);
+    },
+    /** The kites as the last step left them, for the tests: each one's showing, place, turn and line. */
+    kitesFrame: () => kites.map((k) => ({ visible: k.visible, ...(k.visible ? k.pose : {}) })),
     info() {
-      return { metres: trail.length, cyclists: riders.length, pool: pool.length, drawn: drawn.length };
+      return { metres: trail.length, cyclists: riders.length, pool: pool.length, drawn: drawn.length, kiteFliers: fliers.length,
+        kites: kites.filter((k) => k.visible).length };
     },
   };
 }

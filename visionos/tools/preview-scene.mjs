@@ -187,7 +187,8 @@ let thatch = null;
 // them now, or with --eye ridden for the camera from the start for --trail-seconds, as the game's page rides
 // them for its review camera; each bike's parts placed and its rider posed from the scene's pedalling keys
 // and skinned (tools/cyclist-pose.mjs, as TrailRiders.swift and RealityKit's skinning do); --no-trail-riders: none
-let trailBikes = null;
+// (and the trail's two kite fliers' kites and lines, swung on the same clock, drawn as the Green's kites)
+let trailBikes = null, trailKites = null;
 {
   const sceneDir = join(root, 'visionos/FogCityVision/Resources/Scene/embarcadero/');
   const view = args.includes('--no-trail-riders') ? null : JSON.parse(readFileSync(sceneDir + 'scene.json', 'utf8')).trailLife;
@@ -199,7 +200,10 @@ let trailBikes = null;
     const eyeAt = args.find((a) => a.startsWith('--eye='))?.slice(6).split(',').map(Number);
     let packed = [];
     if (eyeAt) {
-      const life = createTrailLife(JSON.parse(readFileSync(sceneDir + view.core, 'utf8')));
+      const { createDriveCore } = await import('../core/drive-core.mjs');
+      const { roadGround } = await import('../../waterfront/crossings/streets.mjs');
+      const world = createDriveCore(JSON.parse(sliceText)).world;
+      const life = createTrailLife(JSON.parse(readFileSync(sceneDir + view.core, 'utf8')), { ground: (x, z) => roadGround(world, x, z) });
       const eye = { x: eyeAt[0], z: eyeAt[2] };
       // (--trail-match=<rider>,<x>,<z>: ridden on until that rider first comes to that place, to stand beside a
       // shot of the game's own page, whose clock since its load is its own)
@@ -211,10 +215,13 @@ let trailBikes = null;
         if (r && Math.hypot(r.x - match[1], r.z - match[2]) < 0.1) { console.log('trail rider ' + r.id + ' there after ' + (i * DT).toFixed(1) + ' s'); break; }
       }
       packed = [...life.packed()];
+      trailKites = [...life.kitesPacked()];
     } else {
       bridge.trailLife(readFileSync(sceneDir + view.core, 'utf8'));
       packed = [...bridge.trailBikes()];
+      trailKites = [...bridge.trailKites()];
     }
+    console.log('trail kites: ' + trailKites.length / 14 + ' pieces');
     const pedal = JSON.parse(readFileSync(sceneDir + view.pedal, 'utf8'));
     const skins = view.bodies.map((b) => readSkin(readFileSync(sceneDir + b.skin)));
     const turnX = (a) => compose({ t: [0, 0, 0], r: [Math.sin(a / 2), 0, 0, Math.cos(a / 2)], s: [1, 1, 1] });
@@ -272,6 +279,7 @@ const kites = ${JSON.stringify(kites)};
 const grass = ${JSON.stringify(grass)};
 const thatch = ${JSON.stringify(thatch)};
 const trailBikes = ${JSON.stringify(trailBikes)};
+const trailKites = ${JSON.stringify(trailKites)};
 const streetcars = ${JSON.stringify(streetcars)}, trams = ${JSON.stringify(trams)}, tram = ${JSON.stringify(tram)};
 const pose = ${JSON.stringify(pose)}, look = ${opt('look', 0)} * Math.PI / 180, chase = ${chase}, rivals = ${JSON.stringify(rivals)}, cells = ${JSON.stringify(cells)}, arrows = ${JSON.stringify(arrows)}, watch = ${JSON.stringify(watch)};
 const dir = '/visionos/FogCityVision/Resources/Scene/embarcadero/';
@@ -679,6 +687,13 @@ if (kites && scene.kites) {
     : { kind: scene.kites.pieces.kinds.indexOf('line'), eye: camera.position, pixel: camera.fov * Math.PI / 180 / 800 });
   drawer.finish();
   console.log('kites drawn: ' + kites.pieces.length / 14 + ' pieces');
+}
+if (trailKites?.length && scene.trailLife?.kites) {
+  const drawer = await pieceDrawer(scene.trailLife.kites.file);
+  drawer.pieces(scene.trailLife.kites.pieces, trailKites, ${args.includes('--thin-kite-lines')} ? null
+    : { kind: scene.trailLife.kites.pieces.kinds.indexOf('line'), eye: camera.position, pixel: camera.fov * Math.PI / 180 / 800 });
+  drawer.finish();
+  console.log('trail kites drawn: ' + trailKites.length / 14 + ' pieces');
 }
 if (grass && scene.grass) {
   const { materials } = await loadFCM(scene.grass.file, false);

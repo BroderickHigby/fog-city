@@ -424,6 +424,14 @@ public final class DriveCore {
         TrailBike.bikes(packed: numbers("trailBikes"))
     }
 
+    /// The trail's two kite fliers' kites and lines drawn after the last tick (drive-core.mjs
+    /// trailKitesPacked, the web game's marina-trail view.js createKites): 14 numbers a piece, as
+    /// kitePoses (the kind in the scene's trailLife.kites order, the tint, the basis columns, the
+    /// place in the world); none without the record or while the cab is far from both fliers.
+    public func trailKitePoses() -> [Double] {
+        numbers("trailKites")
+    }
+
     /// The kerb-parked cars as they stand at their kerbs, in the order the "parkedView" and "parked"
     /// events count them, with the numbers of the game's view; nil when the street has none. They
     /// are the game's own (waterfront/parked.mjs on the slice's streets and parking rules): solid,

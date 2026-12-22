@@ -237,6 +237,13 @@ export function createBridge(sliceText, options = {}) {
      */
     trailBikes: () => core.trailPacked(),
     /**
+     * The trail's two kite fliers' kites and lines drawn after the last tick (drive-core.mjs
+     * trailKitesPacked, core/trail-life.mjs kitesPacked): 14 numbers a piece as the Green's kites
+     * (the kind in the scene's trailLife.kites pieces, the tint, the basis columns, the place in the
+     * world); none while the cab is more than 160 m from both fliers.
+     */
+    trailKites: () => core.trailKitesPacked(),
+    /**
      * The public art's levels as the last call chose them (drive-core.mjs publicArtPacked): one a
      * piece, in the scene's `publicArt.items` order (the ribbon, the two sculptures, the loop
      * gallery's works): 0 hidden, 1 its far model, 2 its near model.

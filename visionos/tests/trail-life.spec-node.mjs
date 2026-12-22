@@ -12,12 +12,12 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { createDriveCore } from '../core/drive-core.mjs';
-import { createTrailLife, trailOf, TRAIL_ROW, TRAIL_POOL } from '../core/trail-life.mjs';
+import { createTrailLife, trailOf, TRAIL_ROW, TRAIL_POOL, TRAIL_KITES, TRAIL_KITE_KINDS, TRAIL_KITE_PART, TRAIL_KITE_POINTS } from '../core/trail-life.mjs';
 import { createBridge, MODES } from '../core/bridge.mjs';
 import { BUNDLE_FILE } from '../tools/build-core.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
-import { gameCity, gameTrail, gameTrailLife, gameTrailModule, gameCyclists, trailRecord } from '../tools/game-trail-life.mjs';
-import { exportTrailLife, SCENE_DIR, TRAIL_LIFE_CORE } from '../tools/export-scene.mjs';
+import { gameCity, gameTrail, gameTrailLife, gameTrailModule, gameCyclists, gameTrailKites, trailRecord } from '../tools/game-trail-life.mjs';
+import { exportTrailLife, SCENE_DIR, TRAIL_LIFE_CORE, TRAIL_KITES as TRAIL_KITES_FILE } from '../tools/export-scene.mjs';
 import { pedalLocals, jointPlaces, bikeParts, multiply, apply } from '../tools/cyclist-pose.mjs';
 import { readFCMesh } from '../tools/fcmesh.mjs';
 import { readSkin } from '../tools/fcskin.mjs';
@@ -109,6 +109,56 @@ test('the drive\'s trail riders ride round the path and onto their bikes as the 
   assert.ok(crowded.handedOn > 10, `bikes handed on to nearer riders (${crowded.handedOn} times)`);
 });
 
+test('the trail\'s kite fliers stand where view.js createKites stands them, and their kites swing and show as its own, tick for tick', { timeout: 600_000 }, async () => {
+  const ground = (x, z) => 4 + 0.002 * x - 0.0015 * z;
+  const { kites: game, drawn } = await gameTrailKites(ground);
+  const made = await gameTrail(await theCity());
+  const rows = Array.from({ length: Math.ceil(made.trail.length / 2.5) + 1 }, () => [0, 0]);
+  const core = createTrailLife(trailRecord(made, rows), { ground });
+  assert.deepEqual(core.fliers, game.map((k) => k.person), 'the fliers are the game\'s, on its ground');
+  assert.deepEqual(createTrailLife(trailRecord(made, rows)).fliers, [], 'none without the ground');
+  assert.equal(TRAIL_KITES.spots.length, 2);
+  // (the eye sweeps from east of the first flier to west of the second and back, through and past
+  // the 160 m within which the view draws each kite; the view's clock and the core's both add the tick)
+  let clock = 0, worst = 0;
+  const shown = [0, 0], hidden = [0, 0], line = TRAIL_KITE_KINDS.indexOf('line');
+  for (let tick = 0; tick < 60 * 60; tick++) {
+    const eye = { x: -3700 - 650 * Math.sin(Math.PI * tick / (60 * 60)), z: -1225 + 40 * Math.cos(tick * DT) };
+    core.step(DT, { ...eye, heading: 0, speed: 0 }, eye, []);
+    clock += DT;
+    for (const k of game) k.update(clock, eye);
+    const frame = core.kitesFrame(), packed = core.kitesPacked();
+    let at = 0;
+    drawn.forEach(({ kite, line: drawnLine }, i) => {
+      assert.equal(frame[i].visible, kite.visible, `tick ${tick} kite ${i}: shown as the game's`);
+      assert.equal(drawnLine.visible, kite.visible);
+      if (!kite.visible) { hidden[i]++; return; }
+      shown[i]++;
+      assert.deepEqual(frame[i].kite, kite.position.toArray(), `tick ${tick} kite ${i}: where the game's is`);
+      kite.updateMatrixWorld(true);
+      const m = kite.matrixWorld.elements, piece = packed.slice(at, at + TRAIL_KITE_PART);
+      at += TRAIL_KITE_PART;
+      assert.equal(piece[0], TRAIL_KITE_KINDS.indexOf(`kite-${i}`));
+      for (const [k, e] of [[2, 0], [3, 1], [4, 2], [5, 4], [6, 5], [7, 6], [8, 8], [9, 9], [10, 10]]) worst = Math.max(worst, Math.abs(piece[k] - m[e]));
+      assert.deepEqual(Array.from(piece.slice(11, 14)), kite.position.toArray());
+      // (the line's three points as the game's attribute holds them, and a piece from each to the next)
+      const pos = drawnLine.geometry.getAttribute('position');
+      assert.equal(pos.count, TRAIL_KITE_POINTS);
+      frame[i].line.forEach((p, j) => assert.deepEqual(p.map(Math.fround), [pos.getX(j), pos.getY(j), pos.getZ(j)], `tick ${tick} kite ${i} line point ${j}`));
+      for (let j = 0; j + 1 < TRAIL_KITE_POINTS; j++) {
+        const cord = packed.slice(at, at + TRAIL_KITE_PART), a = frame[i].line[j], b = frame[i].line[j + 1];
+        at += TRAIL_KITE_PART;
+        assert.equal(cord[0], line);
+        assert.deepEqual(Array.from(cord.slice(5, 8)), [b[0] - a[0], b[1] - a[1], b[2] - a[2]]);
+        assert.deepEqual(Array.from(cord.slice(11, 14)), a);
+      }
+    });
+    assert.equal(at, packed.length, `tick ${tick}: nothing else packed`);
+  }
+  assert.ok(worst < 1e-12, `each kite turned within ${worst} of the game's`);
+  assert.ok(shown.every((n) => n > 300) && hidden.every((n) => n > 300), `each kite shown and hidden in turn (${shown} / ${hidden} ticks)`);
+});
+
 test('the scene\'s bikes, bodies and pedalling are the game\'s own, and the scene holds them fresh', { timeout: 600_000 }, async () => {
   const { files, view } = await exportTrailLife(slice);
   const dir = SCENE_DIR('embarcadero');
@@ -138,6 +188,23 @@ test('the scene\'s bikes, bodies and pedalling are the game\'s own, and the scen
   sameCorners('cranks', bikes[0].group.children[4].geometry);
   sameCorners('pedal', bikes[0].group.children[5].geometry);
   for (let n = 0; n < 2; n++) sameCorners(`helmet-${n}`, bikes[n].group.children[8].geometry);
+  // (the kite fliers' kites: each wing the game's triangles in its colours and finish, the line's)
+  const kites = readFCMesh(files.get(TRAIL_KITES_FILE)), { drawn } = await gameTrailKites(() => 0);
+  assert.equal(view.kites.file, TRAIL_KITES_FILE);
+  assert.deepEqual(view.kites.pieces.kinds, TRAIL_KITE_KINDS);
+  drawn.forEach(({ kite }, i) => {
+    const wing = kite.children[0].geometry, p = wing.getAttribute('position'), c = wing.getAttribute('color');
+    const part = kites.part(kites.header.nodes.find((n) => n.name === `trail-kite-piece:kite-${i}`).parts[0]);
+    assert.equal(part.indices.length, p.count, `kite ${i}: the game's triangles`);
+    for (let v = 0; v < p.count; v++)
+      for (let k = 0; k < 3; k++) {
+        assert.ok(Math.abs(part.positions[part.indices[v] * 3 + k] - p.getComponent(v, k)) < 1e-6, `kite ${i} corner ${v}`);
+        assert.ok(Math.abs(part.colors[part.indices[v] * 3 + k] - c.getComponent(v, k)) < 1e-6, `kite ${i} corner ${v}'s colour`);
+      }
+  });
+  const [cloth, string] = kites.header.materials;
+  assert.deepEqual([cloth.name, cloth.roughness, cloth.metallic, cloth.doubleSided], ['trail-kite-cloth', 0.8, 0, true]);
+  assert.deepEqual([string.name, string.unlit, string.alpha, string.base[3]], ['trail-kite-line', true, 'blend', 0.7]);
   const [finish, shadow] = mesh.header.materials;
   assert.deepEqual([finish.name, finish.roughness, finish.metallic, finish.filter], ['bike', 0.67, 0.13, 'nearest']);
   assert.deepEqual([shadow.name, shadow.unlit, shadow.alpha, shadow.depthWrite], ['bike-shadow', true, 'blend', false]);
@@ -202,6 +269,7 @@ test('the drive core rides the trail\'s riders from the scene\'s record, and the
     if (t % 30) continue;
     const packed = Array.from(module.trailPacked());
     assert.deepEqual(Array.from(bridge.trailBikes()), packed, `tick ${t}`);
+    assert.deepEqual(Array.from(bridge.trailKites()), Array.from(module.trailKitesPacked()), `tick ${t}: the kites`);
     compared++;
     for (let i = 0; i < packed.length; i += TRAIL_ROW) {
       // (each bike on the path, within its lane and turn of the centreline)

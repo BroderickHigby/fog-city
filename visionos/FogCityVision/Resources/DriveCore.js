@@ -89049,6 +89049,80 @@ var FogCityDriveCore = (function(exports) {
 	/** view.js update: a rider within this of the camera is near (and may have a bike); within the second, it eases to a safe pace. */
 	var TRAIL_NEAR_M = 155;
 	var TRAIL_PACE_M = 160;
+	/**
+	* view.js createKites: where the two kite fliers stand (x, z), the first one's id (the second's is
+	* the next), and how near the camera must be for their kites and lines to be drawn.
+	*/
+	var TRAIL_KITES = Object.freeze({
+		spots: Object.freeze([[-3897, -1235], [-4150, -1217]]),
+		firstId: 906201,
+		viewM: 160
+	});
+	/** The kinds a piece of the kites names (each flier's kite, a piece of a line) and the numbers a piece takes, as core/kites.mjs packs them. */
+	var TRAIL_KITE_KINDS = Object.freeze([
+		"kite-0",
+		"kite-1",
+		"line"
+	]);
+	/**
+	* The kite fliers as view.js createKites makes them, among the crowd's guests: on `ground` (main.js
+	* `ground`) at their spots, facing a little west of north, still, watching their kites.
+	*/
+	function trailFliers(ground) {
+		return TRAIL_KITES.spots.map(([x, z], i) => {
+			const y = ground(x, z) + .05;
+			return {
+				id: TRAIL_KITES.firstId + i,
+				x,
+				y,
+				z,
+				heading: -.25,
+				v: 0,
+				visible: true,
+				activity: "watching",
+				role: "kite flier"
+			};
+		});
+	}
+	/**
+	* A flier's kite and line at the trail's clock `t` (view.js createKites `update`, mirrored): the
+	* kite's place, its turn (three's Euler, x then y then z, as the group's rotation is set) and the
+	* line's three points.
+	*/
+	function trailKitePose(flier, i, t) {
+		const { x, y, z } = flier;
+		const a = t * .49 + i * 3;
+		const kite = [
+			x + 3 + 1.7 * Math.sin(a),
+			y + 6.4 + .65 * Math.sin(a + .7),
+			z - 6 - .8 * Math.cos(a * .7)
+		];
+		return {
+			kite,
+			turn: [
+				-.27,
+				.12,
+				.21 * Math.sin(a)
+			],
+			line: [
+				[
+					x + .18,
+					y + 1,
+					z - .18
+				],
+				[
+					(x + kite[0]) / 2,
+					y + 3.35,
+					z - 3.1
+				],
+				[
+					kite[0],
+					kite[1],
+					kite[2]
+				]
+			]
+		};
+	}
 	/** The game's trail from its own points (alignment.mjs makeMarinaTrail's return, mirrored): { length, at(s, offset) }. */
 	function trailOf(points) {
 		const path = makePath(points.map((p) => p[0]), points.map((p) => p[1]));
@@ -89086,13 +89160,22 @@ var FogCityDriveCore = (function(exports) {
 	* The trail's riders from the record. `step(dt, car, eye, walkers)` runs view.js's update for its
 	* riders and bikes (main.js frame: `trailLife.update(dt, car, camera.position, promenade?.state.people
 	* ?? [])`); `packed()` the bikes drawn after it (TRAIL_ROW each, the nearest rider's first);
-	* `riders` the game's own rider states.
+	* `riders` the game's own rider states. With `ground` (main.js `ground`) the kite fliers stand on
+	* it (`fliers`, the crowd's guests) and their kites fly on the trail's clock (`kitesPacked()`);
+	* without it there are none.
 	*/
-	function createTrailLife(record) {
+	function createTrailLife(record, { ground = null } = {}) {
 		const trail = trailOf(record.points);
 		const sections = sectionsOf(trail, record.rows, record.width);
 		const riders = createRiderStates(trail);
 		const nearM = TRAIL_NEAR_M, paceM = TRAIL_PACE_M;
+		const fliers = ground ? trailFliers(ground) : [];
+		let clock = 0;
+		const kites = fliers.map(() => ({
+			visible: false,
+			pose: null
+		}));
+		const euler = new Euler(), matrix = new Matrix4();
 		let pool = [], loading = false;
 		const assigned = /* @__PURE__ */ new Map();
 		let drawn = [];
@@ -89100,7 +89183,15 @@ var FogCityDriveCore = (function(exports) {
 			trail,
 			sections,
 			riders,
+			fliers,
 			step(dt, car, eye, walkers) {
+				clock += dt;
+				fliers.forEach((f, i) => {
+					const k = kites[i];
+					k.visible = Math.hypot(eye.x - f.x, eye.z - f.z) < TRAIL_KITES.viewM;
+					if (!k.visible) return;
+					k.pose = trailKitePose(f, i, clock);
+				});
 				if (loading && !pool.length) pool = Array.from({ length: 8 }, (_, i) => ({
 					place: i,
 					visible: false
@@ -89149,19 +89240,57 @@ var FogCityDriveCore = (function(exports) {
 				drawn.forEach((row, i) => out.set(row, i * 8));
 				return out;
 			},
+			/**
+			* The kites drawn after the last step, TRAIL_KITE_PART numbers a piece as core/kites.mjs packs
+			* them ([kind, tint, basis columns X, Y, Z, place]): each kite shown, then its line's two pieces.
+			*/
+			kitesPacked() {
+				const out = [];
+				const put = (kind, X, Y, Z, P) => out.push(kind, 0, ...X, ...Y, ...Z, ...P);
+				const line = TRAIL_KITE_KINDS.indexOf("line");
+				kites.forEach((k, i) => {
+					if (!k.visible) return;
+					const e = matrix.makeRotationFromEuler(euler.set(...k.pose.turn)).elements;
+					put(TRAIL_KITE_KINDS.indexOf(`kite-${i}`), [
+						e[0],
+						e[1],
+						e[2]
+					], [
+						e[4],
+						e[5],
+						e[6]
+					], [
+						e[8],
+						e[9],
+						e[10]
+					], k.pose.kite);
+					for (let j = 0; j + 1 < 3; j++) {
+						const [X, Y, Z] = cordBasis(k.pose.line[j], k.pose.line[j + 1]);
+						put(line, X, Y, Z, k.pose.line[j]);
+					}
+				});
+				return Float64Array.from(out);
+			},
+			/** The kites as the last step left them, for the tests: each one's showing, place, turn and line. */
+			kitesFrame: () => kites.map((k) => ({
+				visible: k.visible,
+				...k.visible ? k.pose : {}
+			})),
 			info() {
 				return {
 					metres: trail.length,
 					cyclists: riders.length,
 					pool: pool.length,
-					drawn: drawn.length
+					drawn: drawn.length,
+					kiteFliers: fliers.length,
+					kites: kites.filter((k) => k.visible).length
 				};
 			}
 		};
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 47;
+	var CORE_VERSION = 48;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -90241,10 +90370,10 @@ var FogCityDriveCore = (function(exports) {
 		/**
 		* The crowd's guests, everyone else on foot (main.js
 		* `guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people())`):
-		* the people at the crosswalks, the F line's riders and the walkers of the side streets and the
-		* market; no one else walks this street.
+		* the people at the crosswalks, the F line's riders, the Marina trail's two kite fliers and the
+		* walkers of the side streets and the market; no one else walks this street.
 		*/
-		const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, residents);
+		const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, trailLife ? trailLife.fliers : NO_ONE, residents);
 		let footsteps = createFootsteps();
 		/** One tick of footsteps.mjs over the crowd, its steps as 'footstep' events at the walkers' feet. */
 		function hearFootsteps() {
@@ -90370,6 +90499,7 @@ var FogCityDriveCore = (function(exports) {
 		function peopleInfo() {
 			const figures = people?.record?.figures;
 			if (!figures) return null;
+			const walkers = figures.transit && figures.crosswalk ? figures.walkers ?? [] : [];
 			return {
 				count: people.record.count,
 				view: PEOPLE_VIEW,
@@ -90383,7 +90513,8 @@ var FogCityDriveCore = (function(exports) {
 					...figures.riders,
 					...figures.transit ?? [],
 					...figures.transit ? figures.crosswalk ?? [] : [],
-					...figures.transit && figures.crosswalk ? (figures.walkers ?? []).map((row) => row.slice(1)) : []
+					...walkers.map((row) => row.slice(1)),
+					...figures.transit && figures.crosswalk && figures.walkers ? (figures.fliers ?? []).map((row) => row.slice(1)) : []
 				] : figures.looks
 			};
 		}
@@ -90428,6 +90559,16 @@ var FogCityDriveCore = (function(exports) {
 			}
 			const k = walkerLooks.get(id);
 			return k === void 0 ? -1 : people.record.count + FARE_RIDER_IDS.count + figures.transit.length + figures.crosswalk.length + k;
+		}
+		/**
+		* A kite flier's place in peopleInfo().looks, by their id (after the walkers'), or -1 where the
+		* record keeps no look for them (they are not drawn).
+		*/
+		function flierLook(id) {
+			const figures = people?.record?.figures;
+			if (!figures?.transit || !figures.crosswalk || !figures.walkers || !figures.fliers) return -1;
+			const k = figures.fliers.findIndex((row) => row[0] === id);
+			return k < 0 ? -1 : people.record.count + FARE_RIDER_IDS.count + figures.transit.length + figures.crosswalk.length + figures.walkers.length + k;
 		}
 		/** The fare's rider's place in peopleInfo().looks: -1 with no rider, or without figures. */
 		const riderLook = () => crowd?.passenger && people?.record?.figures ? lookOf(crowd.passenger.id) : -1;
@@ -90546,6 +90687,16 @@ var FogCityDriveCore = (function(exports) {
 					index
 				});
 			}
+			if (trailLife) for (const w of trailLife.fliers) {
+				const index = flierLook(w.id);
+				if (w.visible === false || index < 0) continue;
+				const d = Math.hypot(w.x - cx, w.z - cz);
+				if (d <= far) list.push({
+					w,
+					d,
+					index
+				});
+			}
 			for (const w of residents) {
 				const index = walkerLook(w.id);
 				if (w.visible === false || index < 0) continue;
@@ -90618,7 +90769,8 @@ var FogCityDriveCore = (function(exports) {
 				if (index < rows.length) return rows[index][3];
 				index -= rows.length;
 			}
-			const row = figures.walkers?.[index];
+			const walkers = figures.walkers ?? [];
+			const row = index < walkers.length ? walkers[index] : figures.fliers?.[index - walkers.length];
 			return row ? row[4] : 0;
 		}
 		/**
@@ -90643,12 +90795,16 @@ var FogCityDriveCore = (function(exports) {
 		* riders on from its load). Returns how many riders there are (0 for none, or in the harness).
 		*/
 		function trailRiders(given) {
-			if (!trailLife && given != null && !harness) trailLife = createTrailLife(typeof given === "string" ? JSON.parse(given) : given);
+			if (!trailLife && given != null && !harness) trailLife = createTrailLife(typeof given === "string" ? JSON.parse(given) : given, { ground });
 			return trailLife?.riders.length ?? 0;
 		}
 		/** The bikes drawn after the last tick (core/trail-life.mjs TRAIL_ROW each, the nearest rider's first), or none. */
 		function trailPacked() {
 			return trailLife ? Float64Array.from(trailLife.packed(), (n) => finite(n)) : /* @__PURE__ */ new Float64Array(0);
+		}
+		/** The trail's kites and their lines drawn after the last tick (core/trail-life.mjs kitesPacked, TRAIL_KITE_PART each), or none. */
+		function trailKitesPacked() {
+			return trailLife ? Float64Array.from(trailLife.kitesPacked(), (n) => finite(n)) : /* @__PURE__ */ new Float64Array(0);
 		}
 		/**
 		* The boarding's record (tools/game-boarding.mjs gameBoarding, as an object or JSON text), or null
@@ -92677,7 +92833,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 47,
+				coreVersion: 48,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -92760,6 +92916,7 @@ var FogCityDriveCore = (function(exports) {
 			kitesPacked,
 			trailRiders,
 			trailPacked,
+			trailKitesPacked,
 			parkedInfo,
 			kerbInfo,
 			startRace,
@@ -92925,6 +93082,10 @@ var FogCityDriveCore = (function(exports) {
 			},
 			get residents() {
 				return residents;
+			},
+			/** The Marina trail's kite fliers among the crowd's guests (none before the trail's record). */
+			get trailFliers() {
+				return trailLife ? trailLife.fliers : NO_ONE;
 			},
 			get animals() {
 				return animals;
@@ -93433,6 +93594,13 @@ var FogCityDriveCore = (function(exports) {
 			* pedals' phase and the wheels' roll; the nearest rider's first, none while no rider is near.
 			*/
 			trailBikes: () => core.trailPacked(),
+			/**
+			* The trail's two kite fliers' kites and lines drawn after the last tick (drive-core.mjs
+			* trailKitesPacked, core/trail-life.mjs kitesPacked): 14 numbers a piece as the Green's kites
+			* (the kind in the scene's trailLife.kites pieces, the tint, the basis columns, the place in the
+			* world); none while the cab is more than 160 m from both fliers.
+			*/
+			trailKites: () => core.trailKitesPacked(),
 			/**
 			* The public art's levels as the last call chose them (drive-core.mjs publicArtPacked): one a
 			* piece, in the scene's `publicArt.items` order (the ribbon, the two sculptures, the loop

@@ -82,9 +82,9 @@ import { PARK_SHAPES, PARK_HAIR, PARK_PART, PARK_PROPS, PARK_PROP, parkPropTints
 import { Props as ParkProps } from '../../waterfront/park-life/props.js';
 import { readParkArt } from './capture-park-art.mjs';
 import { gameKites } from './game-kites.mjs';
-import { gameTrail, gameCyclists, cyclistRig, trailRecord, drawRecording, TRAIL_BIKES_FILE as TRAIL_BIKES_SOURCE } from './game-trail-life.mjs';
+import { gameTrail, gameCyclists, gameTrailKites, cyclistRig, trailRecord, drawRecording, TRAIL_BIKES_FILE as TRAIL_BIKES_SOURCE, TRAIL_VIEW_FILE } from './game-trail-life.mjs';
 import { pedalTime } from './cyclist-pose.mjs';
-import { TRAIL_POOL } from '../core/trail-life.mjs';
+import { TRAIL_POOL, TRAIL_KITE_KINDS, TRAIL_KITE_PART, TRAIL_KITE_POINTS } from '../core/trail-life.mjs';
 import { exportGrass } from './grass-scene.mjs';
 import { exportThatch } from './thatch-scene.mjs';
 import { wayStreets } from './capture-turf-tufts.mjs';
@@ -2703,6 +2703,7 @@ const FLAT = Object.freeze([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 export const TRAIL_LIFE_CORE = 'trail-life.json';
 export const TRAIL_BIKES = 'trail-bikes.fcm';
 export const TRAIL_PEDAL = 'trail-pedal.json';
+export const TRAIL_KITES = 'trail-kites.fcm';
 /** The cyclists' bodies as bikes.js loads them (`[teal, orange]`, its imports), the pool's place picks one (`bodies[i % 2]`). */
 export const TRAIL_BODY_FILES = Object.freeze(['waterfront/promenade/runners/models/tee-teal.glb', 'waterfront/promenade/runners/models/tee-orange.glb']);
 /** The palette picture's side, in texels: one texel for each of the bikes' colours. */
@@ -2722,8 +2723,12 @@ const TRAIL_PALETTE = 8;
  *  - each rider's body (`cyclist-<n>.fcm` and `.skin`, n % 2 of the pool's place: TRAIL_BODY_FILES),
  *    the runner model with its own pictures and finishes, skinned, and the pedalling keys
  *    (TRAIL_PEDAL: game-trail-life.mjs cyclistRig `pedal`) the app poses it from (TrailRiders.swift,
- *    as tools/cyclist-pose.mjs does).
- * Where the bikes are, their turns, phases and rolls are the drive's (core/trail-life.mjs, trailBikes).
+ *    as tools/cyclist-pose.mjs does);
+ *  - the two kite fliers' kites (TRAIL_KITES: view.js createKites, trailKites): each kite's own shape
+ *    and colours in its finish (vertex colours, both sides, no glow) and a piece of a line (unlit,
+ *    see-through, in the line's colour), listed as the Green's kites are (`kites.pieces`).
+ * Where the bikes are, their turns, phases and rolls are the drive's (core/trail-life.mjs, trailBikes);
+ * where the kites fly too (trailKitesPacked).
  */
 export async function exportTrailLife(slice) {
   const sections = JSON.parse(readFileSync(new URL('scenery.json', SCENERY_DIR(slice.sliceId)), 'utf8')).trail?.sections;
@@ -2814,14 +2819,56 @@ export async function exportTrailLife(slice) {
   files.set(TRAIL_PEDAL, Buffer.from(JSON.stringify({ format: 'fog-city-trail-pedal', version: 1, source: TRAIL_BIKES_SOURCE, bodies: pedal }) + '\n'));
   // (the pedals' share of a turn, as the record's times count it, checked once against the game's: pedalTime)
   if (pedalTime(-Math.PI / 2) !== 0.75) throw new Error('the pedals\' phase is read another way');
+  const kites = await exportTrailKites();
+  files.set(TRAIL_KITES, kites.file);
   return {
     files,
     view: {
+      kites: kites.view,
       core: TRAIL_LIFE_CORE, bikes: TRAIL_BIKES, pedal: TRAIL_PEDAL, node: 'cyclist', pool: TRAIL_POOL,
       sources: { trail: 'waterfront/marina-trail/view.js', bikes: TRAIL_BIKES_SOURCE },
       riders: 26, metres: round(core.length, 3), colours: palette.colours.size,
       frames: [0, 1, 2].map((n) => `frame-${n}`), helmets: [0, 1].map((n) => `helmet-${n}`), wheel: 'wheel', cranks: 'cranks', pedalNode: 'pedal', shadow: 'shadow',
       parts, bodies, meshes,
+    },
+  };
+}
+
+/**
+ * The trail's kite fliers' kites as view.js createKites makes them (game-trail-life.mjs
+ * gameTrailKites): each kite's wing (its four triangles in the flier's colour and the sand panels)
+ * in its finish, and a piece of a line from 0 to 1 up y, as the Green's kites' lines are (the app
+ * draws the game's one-pixel line a pixel wide from the eye).
+ */
+async function exportTrailKites() {
+  // (the shapes stand anywhere: the fliers' ground is the drive's)
+  const { drawn } = await gameTrailKites(() => 0);
+  const wings = drawn.map(({ kite }) => kite.children);
+  if (wings.some((c) => c.length !== 1 || !c[0].isMesh)) throw new Error('view.js builds its kites another way now');
+  const cloth = wings[0][0].material, line = drawn[0].line.material;
+  if (!cloth.isMeshStandardMaterial || !cloth.vertexColors || cloth.side !== DoubleSide || cloth.color.getHex() !== 0xffffff || cloth.map || cloth.emissive.getHex() !== 0
+    || wings.some((c) => c[0].material.roughness !== cloth.roughness || c[0].material.metalness !== cloth.metalness)) throw new Error('view.js finishes its kites another way now');
+  if (!line.isLineBasicMaterial || !line.transparent || drawn.some((d) => d.line.material.color.getHex() !== line.color.getHex() || d.line.material.opacity !== line.opacity
+    || d.line.geometry.getAttribute('position').count !== TRAIL_KITE_POINTS)) throw new Error('view.js draws its kites\' lines another way now');
+  const colour = [line.color.r, line.color.g, line.color.b].map((c) => round(c, 6));
+  const materials = [
+    plainMaterial('trail-kite-cloth', [1, 1, 1], { roughness: cloth.roughness, metallic: cloth.metalness, doubleSided: true }),
+    plainMaterial('trail-kite-line', colour, { base: [...colour, line.opacity], unlit: true, alpha: 'blend' }),
+  ];
+  const nodes = [], kinds = {};
+  const add = (kind, shape, material) => {
+    const name = `trail-kite-piece:${kind}`;
+    kinds[kind] = { node: name, material, vertices: shape.positions.length / 3, triangles: shape.indices.length / 3 };
+    nodes.push({ name, parent: -1, matrix: [...FLAT], extras: null, parts: [{ material, positions: shape.positions, normals: shape.normals, colors: shape.colors, indices: shape.indices }] });
+  };
+  wings.forEach((c, i) => add(TRAIL_KITE_KINDS[i], weldShape(c[0].geometry), 0));
+  add('line', weldShape(new CylinderGeometry(KITE_LINE_RADIUS, KITE_LINE_RADIUS, 1, 6, 1, true).translate(0, 0.5, 0), { colours: false }), 1);
+  if (Object.keys(kinds).join() !== TRAIL_KITE_KINDS.join()) throw new Error('the trail\'s kites have other kinds than the core packs');
+  return {
+    file: writeFCMesh({ materials, nodes, meta: { kind: 'trail-kites', source: TRAIL_VIEW_FILE } }),
+    view: {
+      file: TRAIL_KITES, source: `${TRAIL_VIEW_FILE} createKites`,
+      pieces: { source: TRAIL_VIEW_FILE, kinds: TRAIL_KITE_KINDS, part: TRAIL_KITE_PART, firstMaterial: 0, tints: {}, nodes: kinds },
     },
   };
 }

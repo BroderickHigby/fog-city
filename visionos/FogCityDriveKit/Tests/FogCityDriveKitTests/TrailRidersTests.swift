@@ -118,9 +118,70 @@ final class TrailRidersTests: XCTestCase {
         XCTAssertEqual(CyclistPose.time(phase: 9 * .pi), 0.5, accuracy: 1e-12)
     }
 
+    /// The trail's two kite fliers' kites (view.js createKites; trail-life.spec-node.mjs holds the
+    /// drive's swing and lines to the game's own): the scene's wings and line piece in their
+    /// finishes, and a kite and a line piece posed where their basis and place put them.
+    func testTheTrailsKitesAreTheGamesShapesAndArePosedByTheirBasis() throws {
+        let scene = try XCTUnwrap(try scene().kites, "the scene has no trail kites: run node visionos/tools/export-scene.mjs")
+        XCTAssertEqual(scene.file, "trail-kites.fcm")
+        XCTAssertEqual(scene.pieces.kinds, ["kite-0", "kite-1", "line"])
+        XCTAssertEqual(scene.pieces.part, 14)
+        let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(scene.file))
+        let shapes = try ParkPropShapes(file: file, scene: scene.pieces)
+        let materials = file.header.materials
+        XCTAssertEqual(materials.map(\.name), ["trail-kite-cloth", "trail-kite-line"])
+        XCTAssertEqual(materials[0].roughness ?? 0, 0.8, accuracy: 1e-6)
+        XCTAssertEqual(materials[0].doubleSided, true)
+        XCTAssertEqual(Double(materials[0].emissive?.max() ?? 0), 0, accuracy: 1e-9, "the trail's kites do not glow")
+        XCTAssertEqual(materials[1].unlit, true)
+        XCTAssertEqual(materials[1].alpha, "blend")
+        XCTAssertEqual(Double(materials[1].base[3]), 0.7, accuracy: 1e-6)
+        XCTAssertEqual(shapes.coloured, [true, false])
+        let kite = shapes.shapes[0], line = shapes.shapes[2]
+        XCTAssertEqual(kite.positions.count, 12)
+        XCTAssertEqual(kite.indices.count, 12)
+        // (a kite rolled a little about the view's z, and a piece of its line 3 m up from its foot)
+        let roll: Double = 0.2
+        let c: Double = cos(roll), s: Double = sin(roll)
+        let place = SIMD3<Double>(-3894, 10.45, -1241)
+        let foot = SIMD3<Double>(-3896.82, 5.05, -1235.18)
+        var poses: [Double] = [0, 0, c, s, 0, -s, c, 0, 0, 0, 1, place.x, place.y, place.z]
+        poses += [2, 0, 1, 0, 0, 0, 3, 0, 0, 0, 1, foot.x, foot.y, foot.z]
+        let palette = ParkPropPalette(shapes: shapes)
+        let corners = kite.positions.count + line.positions.count
+        var vertices = [ParkVertex](repeating: ParkVertex(position: .zero, normal: .zero), count: corners)
+        var uvs = [SIMD2<Float>](repeating: .zero, count: corners)
+        var indices = [UInt32](repeating: 0, count: 1_000)
+        let origin = place
+        let drawn = poses.withUnsafeBufferPointer { p in
+            vertices.withUnsafeMutableBufferPointer { v in uvs.withUnsafeMutableBufferPointer { u in indices.withUnsafeMutableBufferPointer { i in
+                ParkPropMesh.pose(p, propSize: 14, origin: origin, shapes: shapes, palette: palette, vertices: v, uvs: u, indices: i)
+            } } }
+        }
+        XCTAssertEqual(drawn.props, 2)
+        XCTAssertEqual(drawn.vertices, corners)
+        for v in 0..<kite.positions.count {
+            let local = SIMD3<Double>(kite.positions[v])
+            let x: Double = c * local.x - s * local.y
+            let y: Double = s * local.x + c * local.y
+            let want = place + SIMD3<Double>(x, y, local.z)
+            let got = SIMD3<Double>(vertices[v].position) + origin
+            XCTAssertLessThan(simd_length(got - want), 1e-3, "kite corner \(v)")
+        }
+        // (the line's piece runs from its foot 3 m up, its corners within its thickness of that run)
+        for v in 0..<line.positions.count {
+            let got = SIMD3<Double>(vertices[kite.positions.count + v].position) + origin
+            let rise: Double = got.y - foot.y
+            XCTAssertGreaterThan(rise, -1e-3)
+            XCTAssertLessThan(rise, 3 + 1e-3)
+            XCTAssertLessThan(simd_length(SIMD2<Double>(got.x - foot.x, got.z - foot.z)), 0.05, "line corner \(v)")
+        }
+    }
+
     func testTheDriveTakesTheRecordAndDrawsNoBikesAtTheFerryBuilding() throws {
         let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice)
         XCTAssertTrue(core.trailBikes().isEmpty)
+        XCTAssertTrue(core.trailKitePoses().isEmpty)
         let record = try String(contentsOf: Paths.scene.appendingPathComponent(try scene().core), encoding: .utf8)
         XCTAssertEqual(core.trailLife(record: record), 26)
         XCTAssertEqual(core.trailLife(record: record), 26, "a second record is not taken")
@@ -129,6 +190,7 @@ final class TrailRidersTests: XCTestCase {
         for _ in 0..<30 {
             let out = loop.update(dt: 1.0 / 90, inputs: DriveLoop.Inputs())
             XCTAssertTrue(out.trailBikes.isEmpty, "the trail is kilometres off")
+            XCTAssertTrue(out.trailKites.isEmpty, "and its kite fliers too")
         }
     }
 }
