@@ -71590,6 +71590,11 @@ var FogCityDriveCore = (function(exports) {
 	* within `limit` m of the route, where the slice still holds the city (drive-core.mjs's own limit).
 	* The deliveries are not carried. `route` the drive's route, `def` the slice's drive.
 	*/
+	/**
+	* How far a held trial's course may run from the drive's route, as a share of the slice's buffer
+	* (where the slice still holds the city round it): drive-core.mjs's `limit` for heldChallenges.
+	*/
+	var TRIAL_REACH_SHARE = .7;
 	function heldChallenges(roads, route, def, limit) {
 		const reach = COURSE.onRoute + RULES.markerReach;
 		const spine = [];
@@ -91367,7 +91372,7 @@ var FogCityDriveCore = (function(exports) {
 			tip: false,
 			racing: false
 		};
-		const playground = harness || options.playground === false ? null : createPlayground(heldChallenges(roads, route, def, def.buffer * .7), {
+		const playground = harness || options.playground === false ? null : createPlayground(heldChallenges(roads, route, def, def.buffer * TRIAL_REACH_SHARE), {
 			storage: hintStore,
 			ground,
 			wall: () => playgroundWall,

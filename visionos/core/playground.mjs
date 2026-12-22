@@ -83,6 +83,12 @@ export const PLAYGROUND_VIEW = Object.freeze({
  * within `limit` m of the route, where the slice still holds the city (drive-core.mjs's own limit).
  * The deliveries are not carried. `route` the drive's route, `def` the slice's drive.
  */
+/**
+ * How far a held trial's course may run from the drive's route, as a share of the slice's buffer
+ * (where the slice still holds the city round it): drive-core.mjs's `limit` for heldChallenges.
+ */
+export const TRIAL_REACH_SHARE = 0.7;
+
 export function heldChallenges(roads, route, def, limit) {
   const reach = COURSE.onRoute + RULES.markerReach;
   const spine = [];

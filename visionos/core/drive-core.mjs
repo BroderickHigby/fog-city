@@ -93,7 +93,7 @@ import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { restoreFans, createFanStand, FAN_CARD, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from './fans.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 import { createFareRun, runMs, FARE_RUN_STATES } from './fare-run.mjs';
-import { createPlayground, heldChallenges, PLAYGROUND_PHASES, PLAYGROUND_VIEW } from './playground.mjs';
+import { createPlayground, heldChallenges, PLAYGROUND_PHASES, PLAYGROUND_VIEW, TRIAL_REACH_SHARE } from './playground.mjs';
 import { tireFeedback } from '../../waterfront/tire-feedback.mjs';
 import { impactFeedback } from '../../waterfront/gamepad-feedback.mjs';
 import { createSliceTrails, MARK_HEAD, MARK_ROW, MARK_WIDTH, MARK_IMPRINT } from './tyre-marks.mjs';
@@ -1765,7 +1765,7 @@ export function createDriveCore(source, options = {}) {
   // The game's playground (core/playground.mjs: playground/index.js's things to do), those of its
   // challenges the drive can carry, their bests kept with what the device keeps. `look`: where the
   // app's eye is and looks (the game's camera, flattened), else the bonnet's.
-  const playground = harness || options.playground === false ? null : createPlayground(heldChallenges(roads, route, def, def.buffer * 0.7), {
+  const playground = harness || options.playground === false ? null : createPlayground(heldChallenges(roads, route, def, def.buffer * TRIAL_REACH_SHARE), {
     storage: hintStore, ground, wall: () => playgroundWall,
     // (main.js act.place: `waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) });`)
     place: (p) => { waterCrash?.reset(); playgroundPut(p); return true; },

@@ -200,6 +200,14 @@ test('aggregate meshes are cut to the road corridor and chunked where their tria
   const baked = bake([cap], { chunk: 150, corridor });
   assert.equal(baked.stats.triangles, 1);
   assert.equal(baked.nodes[0].name, `scenery:${Math.floor(start.x / 150)}_${Math.floor(start.z / 150)}`);
+  // the next station's batch of the buildings' relief (the game's nearest 36, built again round its
+  // camera): the street they share comes once, what it adds comes too
+  const next = tinyCapture();
+  next.geometries = { g2: { ...cap.geometries.g, position: b64(new Float32Array([start.x, 0, start.z, start.x + 1, 0, start.z, start.x, 0, start.z - 1, start.x + 2, 0, start.z, start.x + 3, 0, start.z, start.x + 2, 0, start.z - 1])), count: 6 } };
+  next.objects = [{ ...cap.objects[0], center: [start.x + 1, 0, start.z], geometry: 'g2' }];
+  const both = bake([cap, next], { chunk: 150, corridor });
+  assert.equal(both.stats.triangles, 2, 'the shared triangle once, the new one');
+  assert.equal(both.stats.repeated, 1);
 });
 
 // A street's props as the page sends them: the game's pooled instances by name, and what the game
@@ -479,7 +487,10 @@ test('the captured pack holds the street scenery along the route and nothing tha
   // park's own trees had made it 3.68 M and 2,241 parts before PARK_TREE_NEAR_M and their few tints
   // a chunk; the most parts, 1,217, are among the Marina's street trees at park metre 775. With the
   // street trees the cab comes near held in trees nodes of their own, Dec 18: 2.08 M at park metre
-  // 8,000 and 1,141 parts; the near trees drawn in their place are near-trees.spec-node.mjs's.)
+  // 8,000 and 1,141 parts; the near trees drawn in their place are near-trees.spec-node.mjs's.
+  // With the Ghirardelli trial's street (Dec 22) the course by Ghirardelli came to 2.38 M, 1.3 M of
+  // it the buildings' relief that each station had sent again; taken once, the most is 1.98 M, at
+  // park metre 8,000, and 1,145 parts.)
   assert.ok(worst < 2.2e6, `at most 2.2 M scenery triangles drawn at once (worst ${worst}, at ${where} m)`);
   assert.ok(parts < 1300, `at most 1,300 scenery draw parts at once (worst ${parts})`);
 });

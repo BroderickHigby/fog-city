@@ -48,7 +48,7 @@ import { addRoadMarkings, createNeighborhoodMarkings } from '../../waterfront/ma
 import { addStreetFixes } from '../../waterfront/street-fixes/index.js';
 import { createMarinaBoulevard } from '../../waterfront/marina-boulevard/index.js';
 import { makeSideCurbs } from '../core/side-curbs.mjs';
-import { corridorOf, stations as sceneryStations, SCENERY_DIR } from './capture-scenery.mjs';
+import { corridorOf, stations as sceneryStations, SCENERY_DIR, trialWays } from './capture-scenery.mjs';
 import { clipStripes } from '../../waterfront/embarcadero/markings.js';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
 import { bakeRoadWear, ROAD_WEAR_SOURCE, WEAR_LIFT, WEAR_LOOK, WEAR_SHAPES, WEAR_TEXEL, WEAR_MESH, WEAR_MATERIAL } from './road-wear.mjs';
@@ -544,8 +544,8 @@ function curbParts(segments, mats, look, ferry = new Set()) {
 /**
  * The game's lane paint besides the route's stripes that it wears as those (road-paint.js wearPaint
  * with markings.js paintMaterial's look): the side streets' markings (markings.js
- * createNeighborhoodMarkings, every 250 m cell it puts up round the cab as main.js steps it, here at
- * each of the scenery capture's stations, 100 m apart), the street fixes' 1800 Montgomery bike lane and
+ * createNeighborhoodMarkings, every 250 m cell it puts up round the cab as main.js steps it, here
+ * every 100 m along the course, the park ride and the held trials' courses), the street fixes' 1800 Montgomery bike lane and
  * Pier 39 crossing (street-fixes/index.js addStreetFixes over the side streets' kerb stream, as
  * main.js gives it), Marina Blvd's lane paint (marina-boulevard/index.js createMarinaBoulevard). The
  * meshes, named as the game names them.
@@ -556,7 +556,7 @@ export function gameLanePaint(core, slice) {
   const scene = new Group(), add = scene.add.bind(scene);
   scene.add = (...objects) => { for (const o of objects) meshes.set(o.uuid, o); return add(...objects); };
   const update = createNeighborhoodMarkings(scene, core.route, slice.roads, ground);
-  for (const p of alongWays(core.ways, 100)) update({ x: p.x, z: p.z });
+  for (const p of alongWays([...core.ways, ...trialWays(core, slice)], 100)) update({ x: p.x, z: p.z });
   const fixes = addStreetFixes(new Group(), { world: core.world, roads: slice.roads, routeCurbs: core.curbs, stream: makeSideCurbs(slice, core.world, core.route), footSurfaces: null, forecourt: core.forecourt });
   const marina = new Group();
   createMarinaBoulevard(marina, core.world, { quality: 'low' });
@@ -1520,8 +1520,8 @@ async function exportCity(slice) {
   }
   // The asphalt's saw-cut repair patches, which the game's road shader darkens in near the eye
   // (waterfront/city/asphalt-wear.mjs; road-patches.mjs): their own file, by 100 m squares, made and
-  // drawn only near the cab, along the course and the park ride.
-  const patches = roadPatchPack(patchSurfaces, alongWays(core.ways, 5).map((p) => [p.x, p.z]), { writeFCMesh, encodePNG, sha256 });
+  // drawn only near the cab, along the course, the park ride and the held trials' courses.
+  const patches = roadPatchPack(patchSurfaces, alongWays([...core.ways, ...trialWays(core, slice)], 5).map((p) => [p.x, p.z]), { writeFCMesh, encodePNG, sha256 });
   // The street repairs' green bike lanes along the Embarcadero (wear.mjs greenLaneMaterial: paler
   // wheel lines with the asphalt through in spots, a darker kerb side, chipped edges): the game's own
   // mesh, its shader baked per stripe into one atlas of colour and opacity (green-lane.mjs). And their

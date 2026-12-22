@@ -45,6 +45,7 @@ import { computeTangents, encodePNG, writeFCMesh } from './fcmesh.mjs';
 import { NEAR_TREE_LEVELS, matrixOf, nearTreeRule, nearestColour, paletteOf, pickNearTrees, placeOf, treePrototype } from './near-trees.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
 import { createDriveCore } from '../core/drive-core.mjs';
+import { heldChallenges, TRIAL_REACH_SHARE } from '../core/playground.mjs';
 import { buildKit } from '../../waterfront/street-life/kit.mjs';
 import { gameTrail } from './game-trail-life.mjs';
 import { fleetDrawLift } from '../../waterfront/vehicle-ground.mjs';
@@ -64,8 +65,10 @@ export const SCENERY_FORMAT = 'fog-city-vision-scenery';
  * their near and close-up models with a record of each tree (`nearTrees`, near-trees.fcm).
  * 7: the Marina trail's paving in its own shader's paint and its bike symbols (`trail`), and what
  * the game draws see-through and cut without depth writes drawn blended without depth.
+ * 8: taken along the held time trials' courses too (`trialWays`): the Pier 39 to Ghirardelli trial
+ * runs a block over from the course, 105 m off it for 800 m, past the course's reach.
  */
-export const SCENERY_FORMAT_VERSION = 7;
+export const SCENERY_FORMAT_VERSION = 8;
 /** The Marina trail's paving pieces (waterfront/marina-trail/view.js makePaving: `mesh.name`). */
 export const TRAIL_PAVING = 'marina-trail:paving';
 /**
@@ -88,6 +91,8 @@ export const TRAIL_READOUT = Object.freeze({
 /** What the capture reads: the game's code and assets, and this tool. */
 const INPUTS = ['waterfront', 'src/render', 'src/io', 'src/geo', 'public/models', 'public/tiles/sf', 'public/textures', 'visionos/tools/capture-scenery.mjs', 'visionos/tools/fcmesh.mjs', 'visionos/tools/near-trees.mjs'];
 const STATION_M = 100;
+/** A held trial's course gets stations of its own where it runs further than this off the course's line. */
+const TRIAL_STATION_OFF_M = 30;
 export const REACH_M = 75;
 const CHUNK_M = 150;
 const MAX_TEXTURE = 1024;
@@ -1048,6 +1053,13 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
     return b;
   };
   let triangles = 0, instances = 0, skipped = 0, uncoloured = 0;
+  // A mesh the game builds again round its camera repeats the last station's triangles: the
+  // buildings' relief is the nearest 36 buildings' (building-character.ts BuildingDetailLayer), so
+  // two stations 100 m apart sent most of one street's relief twice (42% of its triangles, 1.7 M,
+  // drawn twice over until Dec 22). A merged mesh's triangle (none of a prop's) is taken once: by its
+  // kind, its material and its corners, to the millimetre.
+  const takenMerged = new Set(), kindIndex = new Map();
+  let repeatedTriangles = 0;
   const counts = new Map(), detail = new Map();
   const tally = (map, key, tris) => { const c = map.get(key) ?? { instances: 0, triangles: 0 }; c.instances++; c.triangles += tris; map.set(key, c); };
   for (const o of objects) {
@@ -1082,6 +1094,8 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
         const tm = tex?.matrix ?? null;
         const flip = tex ? tex.flipY === false : false;
         const flipWinding = (det < 0) !== (mat.side === 1);
+        if (!kindIndex.has(`${o.path}|${mid}`)) kindIndex.set(`${o.path}|${mid}`, kindIndex.size);
+        const kind = `${kindIndex.get(`${o.path}|${mid}`)}`;
         const end = Math.min(g.index.length, r.start + r.count);
         // one vertex table per chunk this range lands in (an aggregate spreads over several), held or not
         const into = new Map();
@@ -1132,6 +1146,16 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
             const wx = m[0] * x + m[4] * y + m[8] * z + m[12], wz = m[2] * x + m[6] * y + m[10] * z + m[14];
             if (corridor && !corridor(wx, wz)) continue;
             ck = chunkOf(wx, wz);
+          }
+          if (!o.instanced && !T && !P) {
+            const p = g.position;
+            let key = kind;
+            for (const v of [g.index[t] * 3, g.index[t + 1] * 3, g.index[t + 2] * 3]) {
+              const vx = p[v], vy = p[v + 1], vz = p[v + 2];
+              key += `|${Math.round((m[0] * vx + m[4] * vy + m[8] * vz + m[12]) * 1000)},${Math.round((m[1] * vx + m[5] * vy + m[9] * vz + m[13]) * 1000)},${Math.round((m[2] * vx + m[6] * vy + m[10] * vz + m[14]) * 1000)}`;
+            }
+            if (takenMerged.has(key)) { repeatedTriangles++; continue; }
+            takenMerged.add(key);
           }
           if (T) T.triangles++;
           const slot = (T ?? P)?.slot ?? 0;
@@ -1425,7 +1449,7 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
     triangles: kerbCars.reduce((n, K) => n + K.triangles, 0),
   };
   const lifeStats = { stations: life.stations, unplanned: life.unplanned, moved: life.moved, facadePieces, facadeTriangles: counts.get(FACADE_PATH)?.triangles ?? 0 };
-  return { materials: drawnMaterials, images, nodes, farChunks, nearTrees, stats: { triangles, instances, skipped, uncoloured, objects: objects.length, props: propStats, furnishings: furnishingStats, kerbCars: kerbStats, streetLife: lifeStats, trail, kinds: byTriangles(counts), detail: byTriangles(detail) } };
+  return { materials: drawnMaterials, images, nodes, farChunks, nearTrees, stats: { triangles, instances, skipped, uncoloured, repeated: repeatedTriangles, objects: objects.length, props: propStats, furnishings: furnishingStats, kerbCars: kerbStats, streetLife: lifeStats, trail, kinds: byTriangles(counts), detail: byTriangles(detail) } };
 }
 
 const round6 = (v) => Math.round(v * 1e6) / 1e6;
@@ -1628,15 +1652,35 @@ export function corridorKey(slice) {
   const core = createDriveCore(slice);
   const hash = createHash('sha256').update(JSON.stringify([slice.sliceId, slice.drive.start, slice.drive.to]));
   for (let s = 0; s <= slice.drive.to; s += 2.5) { const p = core.route.at(s, 0); hash.update(`${p.x.toFixed(3)},${p.z.toFixed(3)},${core.route.lane(s).toFixed(3)};`); }
-  // (and the park ride's way on from the course's line, where the slice carries one)
-  for (const way of core.ways.slice(1)) {
+  // (and the park ride's way on from the course's line, where the slice carries one, and the held trials' courses)
+  for (const way of sceneryWays(core, slice)) {
     hash.update(way.id + ':');
     for (let s = way.from; s <= way.to; s += 2.5) { const p = way.route.at(s, 0); hash.update(`${p.x.toFixed(3)},${p.z.toFixed(3)},${way.route.lane(s).toFixed(3)};`); }
   }
   return hash.digest('hex').slice(0, 16);
 }
 
-/** Within reach of the drive's roads (a 5 m grid of the cells near the course and the park ride's way). */
+/**
+ * The ways past the course the cab drives, as the core's ways are ({ id, route, from, to }): the park
+ * ride's (the core's own), then each held time trial's course (`trialWays`).
+ */
+export function sceneryWays(core, slice) {
+  return [...core.ways.slice(1), ...trialWays(core, slice)];
+}
+
+/**
+ * The held time trials' courses (core/playground.mjs heldChallenges, as drive-core.mjs holds them:
+ * within TRIAL_REACH_SHARE of the slice's buffer of the course), each `trial:<id>` from its first
+ * metre to its last: the cab drives them in a run, and the Pier 39 to Ghirardelli trial runs a block
+ * over from the course, 105 m off it for 800 m.
+ */
+export function trialWays(core, slice) {
+  return heldChallenges(slice.roads, core.route, slice.drive, slice.drive.buffer * TRIAL_REACH_SHARE)
+    .filter((c) => c.kind === 'trial')
+    .map((c) => ({ id: `trial:${c.id}`, route: c.course.route, from: 0, to: c.course.route.length }));
+}
+
+/** Within reach of the drive's roads (a 5 m grid of the cells near the course, the park ride's way and the held trials' courses). */
 export function corridorOf(core, slice, reach = REACH_M) {
   const cells = new Set(corridorCells(core, slice, reach));
   return (x, z) => cells.has(Math.floor(x / 5) * 100003 + Math.floor(z / 5));
@@ -1654,7 +1698,7 @@ export function corridorCells(core, slice, reach) {
     }
   };
   for (let s = 0; s <= slice.drive.to; s += 2.5) near(core.route.at(s, 0));
-  for (const way of core.ways.slice(1)) for (let s = way.from; s <= way.to; s += 2.5) near(way.route.at(s, 0));
+  for (const way of sceneryWays(core, slice)) for (let s = way.from; s <= way.to; s += 2.5) near(way.route.at(s, 0));
   return [...cells];
 }
 
@@ -1724,6 +1768,22 @@ export function stations(slice, limit = Infinity) {
     // (from where the way leaves the course's corridor of stations: its first metres run on the course's own streets)
     const from = way.route.nearest(core.route.at(slice.drive.to).x, core.route.at(slice.drive.to).z).s;
     for (let s = Math.max(way.from, from + STATION_M); s <= way.to && out.length < limit; s += STATION_M) {
+      const p = way.route.at(s, way.route.lane(s));
+      out.push({ way: way.id, s, x: p.x, z: p.z, heading: p.heading });
+    }
+  }
+  // a held trial's course: a station each STATION_M along where it runs off the course's line (from
+  // the first such metre), its last metre too; where it keeps to the course, the course's stations reach it
+  for (const way of trialWays(core, slice)) {
+    const off = (s) => { const p = way.route.at(s, 0); return core.route.nearest(p.x, p.z).dist > TRIAL_STATION_OFF_M; };
+    let first = null;
+    for (let s = way.from; s <= way.to && first === null; s += 5) if (off(s)) first = s;
+    if (first === null) continue;
+    const at = [];
+    for (let s = first; s < way.to; s += STATION_M) if (off(s)) at.push(s);
+    if (off(way.to) && way.to - (at.at(-1) ?? -Infinity) > STATION_M / 4) at.push(way.to);
+    for (const s of at) {
+      if (out.length >= limit) break;
       const p = way.route.at(s, way.route.lane(s));
       out.push({ way: way.id, s, x: p.x, z: p.z, heading: p.heading });
     }
@@ -1883,11 +1943,11 @@ export async function captureScenery(id = 'embarcadero', options = {}) {
   return { sections, slice, baked: bake(captures, { corridor: corridorOf(core, slice), treeCorridor: corridorOf(core, slice, FAR_TREES_M), nearChunk: corridorOf(core, slice, REACH_M + CHUNK_M), nearBand: corridorOf(core, slice, NEAR_TREE_BAND_M), ways: wayPoints(core, slice), props, onCourse, trailSurface }), hiddenBuildings, seconds };
 }
 
-/** Points along the drive's ways every `step` metres, as the cab drives them (the course from its grid, then the park ride's way). */
+/** Points along the drive's ways every `step` metres, as the cab drives them (the course from its grid, then the park ride's way and the held trials' courses). */
 export function wayPoints(core, slice, step = 4) {
   const ways = [{ id: 'course', points: [] }];
   for (let s = Math.max(0, slice.drive.start - 60); s <= slice.drive.to; s += step) { const p = core.route.at(s, core.route.lane(s)); ways[0].points.push({ s, x: p.x, z: p.z }); }
-  for (const way of core.ways.slice(1)) {
+  for (const way of sceneryWays(core, slice)) {
     const w = { id: way.id, points: [] };
     for (let s = way.from; s <= way.to; s += step) { const p = way.route.at(s, way.route.lane(s)); w.points.push({ s, x: p.x, z: p.z }); }
     ways.push(w);

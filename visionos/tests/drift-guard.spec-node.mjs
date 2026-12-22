@@ -4239,7 +4239,7 @@ test("the rest of the game's lane paint is still worn as the route's stripes, by
   assert.ok(marina.includes("mesh.name = 'Marina Boulevard lane paint'; mesh.receiveShadow = true;"), 'marina-boulevard: its paint');
   for (const line of [
     "for (const name of ['Neighborhood lane markings', 'The Embarcadero bike lane at 1800 Montgomery', 'Pier 39 crossing and lane lines', 'Marina Boulevard lane paint'])",
-    "for (const p of alongWays(core.ways, 100)) update({ x: p.x, z: p.z });",
+    "for (const p of alongWays([...core.ways, ...trialWays(core, slice)], 100)) update({ x: p.x, z: p.z });",
     "const fixes = addStreetFixes(new Group(), { world: core.world, roads: slice.roads, routeCurbs: core.curbs, stream: makeSideCurbs(slice, core.world, core.route), footSurfaces: null, forecourt: core.forecourt });",
     "createMarinaBoulevard(marina, core.world, { quality: 'low' });",
     "for (const mesh of others) paintByLook(mesh.geometry, laneLook, looks, near);",

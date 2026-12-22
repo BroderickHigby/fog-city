@@ -1530,8 +1530,11 @@ Only rendering, head tracking, comfort and native input live in Swift.
   course built on the slice's streets as the game builds it on the city's): the **Ferry Building
   to Pier 39** time trial (2.3 km, par 2:21.0), the **Embarcadero speed trap** (through the
   camera at Pier 7; gold is 72 mph) and **Pier 39 to Ghirardelli** (its course leaves the drive's
-  line by up to 105 m along Jefferson and Beach St; while it runs the slice's put-back measures
-  from the trial's own course, so the cab is not pulled back to the route). Left out: the Ferry
+  line for 850 m of North Point St, a block north of the course on Bay St and 105 m off it; while
+  it runs the slice's put-back measures from the trial's own course, so the cab is not pulled back
+  to the route; the street scenery, kerb cars, side-street paint and road patches are taken along
+  the held trials' courses as along the course, `capture-scenery.mjs trialWays`, the trials held
+  within `TRIAL_REACH_SHARE` of the slice's buffer). Left out: the Ferry
   Building's and the Wharf's photo hunts (the forecourt's marker stands 48 m off the route, past
   the free drive's 25 m roam; the crab sign is 317 m off), Beach St's drift ring (105 m off) and
   the two deliveries (their drops are on the streets round). The core runs the game's own pure
@@ -3752,6 +3755,12 @@ The cloud cannot measure or judge these:
     on their lines): on the park ride past Marina Green, say whether the two kites read against
     the sky as the game's do, whether the lines (a headset pixel wide) show from the cab and
     whether the fliers stand on the lawn rather than in it.
+68. **The Ghirardelli trial's street** (Dec 22: North Point St, which the Pier 39 to Ghirardelli
+    time trial drives for 850 m a block off the course, with its parked cars, lane paint, bins and
+    road patches, and the buildings' relief taken once where it had been drawn twice): drive the
+    trial and say whether North Point St looks as furnished as Bay St, whether the nearest parked
+    cars there turn whole as on the course, and whether the frame time by Ghirardelli holds
+    (the scenery drawn at once there is 1.78 M triangles, the most anywhere 1.98 M in the park).
 
 ## Street scenery from the running game
 
@@ -3769,14 +3778,25 @@ copy, at the very same height, fought them and showed through in streaks at ever
 `tools/capture-scenery.mjs`
 takes them from the game itself rather than porting each module: it serves the game with Vite,
 boots it in headless Chromium at the Ferry Building, puts the taxi down every 100 m along the
-slice's route, and at each stop reads the static meshes the game draws within 75 m of the road
+slice's route (and along the park ride's way, and along a held time trial's course where it runs
+more than 30 m off the course's line: since Dec 22 the Pier 39 to Ghirardelli trial's 850 m on
+North Point St, a block north of the course on Bay St and 105 m off it, past the course's reach,
+where the headset's street had had no kerb cars, furniture or side-street paint; 10 more
+stations, scenery format 8), and at each stop reads the static meshes the game draws within 75 m of the road
 (its street trees within 450 m: below) out of its three.js scene (three's devtools hook; instance culling switched off so every pooled
 instance is there). Everything is baked to world space in 150 m chunks, one part per material.
 RealityKit has no vertex colours and draws a part per material, so untextured surfaces take
 their colour (material colour times vertex and instance colours, per triangle) from one shared
 256 x 256 palette image read unfiltered, and a chunk needs one part per surface look rather than
 per colour; textured ones fold their vertex colours into a few material colours. Identical
-materials are shared and textures re-encoded (JPEG unless they have alpha, at most 1024 px). The headset draws a long stretch at once in both eyes, so repeated things come at
+materials are shared and textures re-encoded (JPEG unless they have alpha, at most 1024 px). A
+merged mesh's triangle is taken once however many stations sent it (by its kind, material and
+corners to the millimetre): the game builds some merged meshes again round its camera, the
+buildings' relief of cornices, bays and sills its nearest 36 buildings' (`building-character.ts`
+`BuildingDetailLayer`), so two stations 100 m apart had sent most of a street's relief twice,
+and until Dec 22 the pack drew 4.05 M triangles of relief where 2.34 M are different ones (1.9 M
+triangles fewer in all, the street detail's merged signs and blades among them; the drawn-at-once
+most by Ghirardelli fell from 2.38 M to below the test's 2.2 M). The headset draws a long stretch at once in both eyes, so repeated things come at
 the game's lighter tiers: palms at its middle tier, street trees at their far level, furniture
 and bike stations at LOD1, the roadside lamps without their close-up LOD0 batch. The game
 swaps the furniture nearest its camera for close-up models, which the capture leaves out for
@@ -4198,7 +4218,8 @@ The rest of the game's lane paint is worn the same way, as the stripes (wear .2 
 see-through at .92): every other mesh the game paints in `fc:lane-paint` comes from the game's own
 modules run in Node (`export-scene.mjs` `gameLanePaint`): markings.js
 `createNeighborhoodMarkings`, the side streets' 250 m cells it puts up round the cab, stepped
-every 100 m along the course and the park ride as the scenery capture's stations are, every cell
+every 100 m along the course, the park ride and the held trials' courses (since Dec 22: North
+Point St's lane lines on the Ghirardelli trial), every cell
 kept (the game keys a street to the cell of its middle point and drops the cell once its camera
 is two cells off, so a long street loses its lane lines while the cab is still on it: Park
 Presidio Bypass Dr's last 150 m, from ride metre 7,640, has none in the game; the headset keeps
@@ -4276,8 +4297,8 @@ rectangle 0.7 to 7 m long with cut corners, turned along the waterfront or the c
 wobbling with the road's grain noise, filled 13 to 35 % darker and sealed round its edge by a darker
 line, all of it gone once a pixel spans more than 16 cm of road (`1 - smoothstep(.055, .16, px)`),
 and only on flat asphalt (the vertex colour's brightest channel under .08, its channels within .015
-of each other). `tools/road-patches.mjs` works out every patch along the course and the park ride
-from the shader's own numbers and hash (its noise in 32-bit floats, as the GPU's: on Chromium's
+of each other). `tools/road-patches.mjs` works out every patch along the course, the park ride
+and the held trials' courses from the shader's own numbers and hash (its noise in 32-bit floats, as the GPU's: on Chromium's
 software GPU, running the shader's own lines, all 16,384 cells' seeds came out the same bit for
 bit and the patches' numbers within 5e-8) and cuts each from the road's own triangles, on the top
 one where two roads overlap, 4 mm above it: a fan from the middle and a ring 32 cm wide round the
