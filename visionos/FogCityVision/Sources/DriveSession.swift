@@ -96,6 +96,8 @@ final class DriveSession {
     private var kiteLine: Int?
     /// The grass blades near the cab on the coastal meadows and Pier 39's beds (GrassBladesView), or nil with -grassBlades NO.
     private var grassBlades: GrassBladesView?
+    /// The coastal lawns' thatch darker among those blades (ThatchShadeView), or nil with -thatchShade NO.
+    private var thatchShade: ThatchShadeView?
     private var publicArt: PublicArtPieces?
     /// The opening race's fans along the kerbs (made at the first race), and the cast the drive was handed.
     private var raceFans: RaceFans?
@@ -741,6 +743,23 @@ final class DriveSession {
                     say("could not load the grass tufts \(scene.tufts.file): \(error)")
                 }
             }
+            // The coastal lawns' thatch darker near the cab, among the blades, as the game's coastal shader darkens it:
+            // a layer over the lawn, drawn after the city's squares that carry the lawns (one sort group).
+            if model.thatchShade, let scene = manifest.thatch {
+                do {
+                    let made = try ThatchShadeView(scene: scene, dir: dir) { [weak self] entity in self?.lightFromSky(entity) }
+                    let lawns = cityFile.header.nodes.filter { node in
+                        node.parts.contains { $0.material >= 0 && $0.material < cityFile.header.materials.count && cityFile.header.materials[$0.material].name.hasPrefix("coastal-") }
+                    }.map(\.name)
+                    let squares = city.children.filter { lawns.contains($0.name) }
+                    made.drawAfter(lawns: Array(squares))
+                    world.addChild(made.root)
+                    thatchShade = made
+                    say("thatch among the blades: \(made.summary); drawn after \(squares.count) of the city's squares")
+                } catch {
+                    say("could not load the thatch layer \(scene.file): \(error)")
+                }
+            }
             // The public art beside the course: the game's own shapes in their places; the drive says which model of each shows.
             if model.publicArt, let scene = manifest.publicArt {
                 do {
@@ -1328,6 +1347,8 @@ final class DriveSession {
                       cords: kiteLine.map { ParkPropMesh.Cords(kind: $0, eye: e, pixel: ParkPropsView.headsetPixel) })
         // (main.js frame: groundCover.update(sceneryViewer, camera.position.y), the car its focus)
         grassBlades?.update(x: out.frame[.x], z: out.frame[.z], heading: out.frame[.heading], groundY: out.frame[.y], eye: e)
+        // (coastal-shader.mjs amongBlades about the blade field's focus, the car)
+        thatchShade?.update(x: out.frame[.x], z: out.frame[.z], groundY: out.frame[.y])
         fareMarks?.update(out.fareMark, style: runner.shift?.mark)
         playgroundMarkers?.update(dt: dt, eye: e, shown: (out.hud ?? model.hud).playground?.view)
         streetcars?.update(out.streetcars, viewer: e)
@@ -1378,7 +1399,7 @@ final class DriveSession {
                 model.frameRate = "\(Int((Double(times.count) / seconds).rounded())) frames a second, 95% within \(ms(0.95)) ms; game tick \(one(work.tickMedian)) ms"
             }
             let clipsPlayed = contact?.played.values.reduce(0, +) ?? 0
-            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(footsteps?.played ?? 0) footsteps, \(parked?.shown ?? 0) parked cars in view, \(kerbWhole?.shown ?? 0) kerb cars whole, \(sideCurbs?.shown ?? 0) chunks of side-street kerbs up, \(traffic?.shown ?? 0) traffic cars in sight, \(people?.shown ?? 0) people in sight (\(people?.meshes ?? 0) figure frames made so far), \(animals?.shown ?? 0) dogs and pigeons (\(animals?.meshes ?? 0) poses made), \(boats?.shown ?? 0) boats, \(airTaxis?.shown ?? 0) air taxis, \(publicArt?.shown ?? 0) pieces of public art, \(parkLife?.groups ?? 0) groups in the parks (\(parkLife?.parts ?? 0) parts, \(parkProps?.props ?? 0) props), \(kites?.props ?? 0) kite pieces, \(grassBlades?.stats.tufts ?? 0) grass tufts (most \(grassBlades?.stats.most ?? 0))\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
+            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(footsteps?.played ?? 0) footsteps, \(parked?.shown ?? 0) parked cars in view, \(kerbWhole?.shown ?? 0) kerb cars whole, \(sideCurbs?.shown ?? 0) chunks of side-street kerbs up, \(traffic?.shown ?? 0) traffic cars in sight, \(people?.shown ?? 0) people in sight (\(people?.meshes ?? 0) figure frames made so far), \(animals?.shown ?? 0) dogs and pigeons (\(animals?.meshes ?? 0) poses made), \(boats?.shown ?? 0) boats, \(airTaxis?.shown ?? 0) air taxis, \(publicArt?.shown ?? 0) pieces of public art, \(parkLife?.groups ?? 0) groups in the parks (\(parkLife?.parts ?? 0) parts, \(parkProps?.props ?? 0) props), \(kites?.props ?? 0) kite pieces, \(grassBlades?.stats.tufts ?? 0) grass tufts (most \(grassBlades?.stats.most ?? 0)), \(thatchShade?.stats.triangles ?? 0) thatch triangles (most \(thatchShade?.stats.most ?? 0))\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
         }
     }
 

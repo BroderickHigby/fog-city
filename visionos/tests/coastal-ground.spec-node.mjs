@@ -10,7 +10,7 @@ import { SCENE_DIR, coastalOutline, coastalStack, COASTAL_STACK_M } from '../too
 import { readFCMesh } from '../tools/fcmesh.mjs';
 import { readPNG } from '../tools/road-air.mjs';
 import {
-  readCoastalGround, coastalStale, coastalSites, sliceSquares, COASTAL_FORMAT, COASTAL_FORMAT_VERSION, COASTAL_EDITS, SITE_LIFT,
+  readCoastalGround, coastalStale, coastalSites, sliceSquares, COASTAL_FORMAT, COASTAL_FORMAT_VERSION, COASTAL_EDITS, THATCH_EDITS, SITE_LIFT,
 } from '../tools/capture-coastal-ground.mjs';
 
 const root = new URL('../../', import.meta.url);
@@ -49,6 +49,11 @@ test('the coastal pictures are each site\'s own mesh drawn with the game\'s coas
   // (each edit reads out of the game's own shader text, found there once; the material is the game's own)
   const shader = read('waterfront/landscape/coastal-shader.mjs'), ground = read('waterfront/landscape/ground.js');
   for (const [name, [from]] of Object.entries(COASTAL_EDITS)) assert.equal(shader.split(from).length - 1, 1, `coastal-shader.mjs: ${name}`);
+  // (the turf drawing: the same edits, its colour the shader's `turf` itself, read where the colour is written)
+  for (const name of Object.keys(COASTAL_EDITS)) if (name !== 'out') assert.deepEqual(THATCH_EDITS[name], COASTAL_EDITS[name], name);
+  assert.equal(THATCH_EDITS.out[0], COASTAL_EDITS.out[0]);
+  assert.ok(THATCH_EDITS.out[1].startsWith(COASTAL_EDITS.out[0]) && THATCH_EDITS.out[1].endsWith('gl_FragColor = vec4( vec3( turf ), diffuseColor.a ); return;'));
+  assert.ok(shader.indexOf('float turf = texture2D( turfMap, vec2( vMapUv.x, 1.0 - vMapUv.y ) ).r * ( 1.0 - shore );') < shader.indexOf(COASTAL_EDITS.out[0]), 'turf is the shader\'s before the colour is written');
   // the sites over the course's tiles, each cut to them on whole texels of its photograph
   const sites = coastalSites(slice);
   assert.deepEqual(record.sites.map((s) => s.id), sites.map((s) => s.id));
@@ -71,6 +76,17 @@ test('the coastal pictures are each site\'s own mesh drawn with the game\'s coas
     let covered = 0;
     for (let i = 0; i < alpha.px.length; i++) covered += alpha.px[i] > 127;
     assert.ok(covered > 0.05 * alpha.px.length, `${rec.id}: ${covered} texels inside the outline`);
+    // the second drawing: the shader's own turf (the weight of its thatch shade among the blades), none
+    // outside the outline; its share of the picture the record's, and the mean turf colour a lawn green
+    const turf = readPNG(shot.files.get(rec.turf.file));
+    assert.deepEqual([turf.width, turf.height, turf.channels], [p.width, p.height, 1], `${rec.id}: turf`);
+    let weight = 0;
+    for (let o = 0; o < turf.px.length; o++) {
+      if (alpha.px[o] === 0) { assert.equal(turf.px[o], 0, `${rec.id}: turf outside the outline at ${o}`); continue; }
+      weight += (turf.px[o] / 255) * (alpha.px[o] / 255);
+    }
+    assert.ok(Math.abs(weight / alpha.px.length - rec.turfShare) < 1e-3, `${rec.id}: turf share`);
+    assert.ok(rec.turfMean[1] > rec.turfMean[0] && rec.turfMean[0] > rec.turfMean[2] && rec.turfMean[1] < 0.4, `${rec.id}: mean turf colour ${rec.turfMean}`);
   }
 });
 

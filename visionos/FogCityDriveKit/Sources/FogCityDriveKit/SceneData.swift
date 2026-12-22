@@ -764,6 +764,8 @@ public struct SceneManifest: Decodable {
     public var kites: Kites?
     /// The grass blades near the cab (GrassBlades.swift); nil in a scene exported before them.
     public var grass: Grass?
+    /// The coastal lawns' darker thatch among those blades (ThatchShade.swift); nil in a scene exported before it.
+    public var thatch: Thatch?
     /// The public art beside the course (export-scene.mjs exportPublicArt: main.js's createPublicArt
     /// made on the whole city, waterfront/public-art): the Promenade Ribbon's paving and glass as
     /// index.js drapes them (in the city's metres), Coralee's and Got Framed's near and far models,

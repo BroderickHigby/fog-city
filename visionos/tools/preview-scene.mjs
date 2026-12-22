@@ -19,6 +19,7 @@
 //                                --thin-kite-lines: their cords 4 cm thick at any distance, not a pixel wide at least)
 //     [--no-grass]               (no grass blades; else the tufts the game's blade field keeps round the cab, or with
 //                                --eye round the eye as the game's review camera keeps them, stood as GrassBladeMesh stands them)
+//     [--no-thatch]              (no darker thatch among the blades; else the coastal lawns' layer round the same focus)
 //   node visionos/tools/preview-scene.mjs [out.png] --race [--rivals=<0..7>] [--t=<seconds into the race>] [--look=..] [--chase]
 //     [--watch=<rival id>]   (a camera standing beside that rival's car, to see its driver)
 //     [--behind]             (with --watch: the camera behind that car instead, to see its lamps)
@@ -161,6 +162,23 @@ let grass = null;
     console.log('grass: ' + n + ' tufts kept round ' + focus.x.toFixed(1) + ', ' + focus.z.toFixed(1) + ', ' + positions.length / 3 + ' corners, ' + indices.length / 3 + ' triangles');
   }
 }
+// the coastal lawns' darker thatch among those blades round the same focus (core/thatch-shade.mjs on the
+// scene's thatch.bin, as the kit's ThatchShade lays it: drawn after the lawn); --no-thatch: none
+let thatch = null;
+{
+  const sceneDir = join(root, 'visionos/FogCityVision/Resources/Scene/embarcadero/');
+  const view = args.includes('--no-thatch') ? null : JSON.parse(readFileSync(sceneDir + 'scene.json', 'utf8')).thatch;
+  if (view && existsSync(sceneDir + view.data.file)) {
+    const { decodeThatch } = await import('./thatch-scene.mjs');
+    const { thatchMesh } = await import('../core/thatch-shade.mjs');
+    const eyeAt = args.find((a) => a.startsWith('--eye='))?.slice(6).split(',').map(Number);
+    const fx = eyeAt ? eyeAt[0] : pose.x, fz = eyeAt ? eyeAt[2] : pose.z;
+    const origin = [Math.round(fx / 64) * 64, 0, Math.round(fz / 64) * 64];
+    const parts = decodeThatch(view, readFileSync(sceneDir + view.data.file)).map((site) => ({ material: site.material, ...thatchMesh(site, fx, fz, { radius: view.radius, origin }) })).filter((p) => p.indices.length);
+    thatch = { origin, parts };
+    console.log('thatch: ' + parts.map((p) => p.indices.length / 3 + ' triangles on ' + view.sites.find((s) => s.material === p.material).id).join(', ') + ' round ' + fx.toFixed(1) + ', ' + fz.toFixed(1));
+  }
+}
 // the F line's streetcars where the core has them now (--tram=<0|1>: a camera beside that car's right side)
 const trams = JSON.parse(bridge.streetcars());
 const tramPacked = bridge.streetcarPoses();
@@ -176,6 +194,7 @@ const nearTrees = ${JSON.stringify(nearTrees)};
 const park = ${JSON.stringify(park)};
 const kites = ${JSON.stringify(kites)};
 const grass = ${JSON.stringify(grass)};
+const thatch = ${JSON.stringify(thatch)};
 const streetcars = ${JSON.stringify(streetcars)}, trams = ${JSON.stringify(trams)}, tram = ${JSON.stringify(tram)};
 const pose = ${JSON.stringify(pose)}, look = ${opt('look', 0)} * Math.PI / 180, chase = ${chase}, rivals = ${JSON.stringify(rivals)}, cells = ${JSON.stringify(cells)}, arrows = ${JSON.stringify(arrows)}, watch = ${JSON.stringify(watch)};
 const dir = '/visionos/FogCityVision/Resources/Scene/embarcadero/';
@@ -217,6 +236,8 @@ async function loadFCM(name, add = true) {
   // mipmaps, read by the larger of a pixel's two spans as the app reads them)
   const alphaTex = (m) => {
     const t = tex(m.opacityTex, false, false, m.wrap === 'clamp');
+    // (a 'linear' picture is read without mips, as the app's sampler reads it: the thatch's ramp)
+    if (t && m.filter === 'linear') { t.minFilter = T.LinearFilter; t.generateMipmaps = false; t.anisotropy = 1; t.needsUpdate = true; }
     if (!t || !m.opacityMips?.length || ${args.includes('--no-far-fade')}) return t;
     t.mipmaps = [textures[m.opacityTex].image, ...m.opacityMips.map((i) => textures[i].image)];
     t.generateMipmaps = false; t.minFilter = T.LinearMipmapLinearFilter; t.anisotropy = 1; t.needsUpdate = true;
@@ -593,6 +614,22 @@ if (grass && scene.grass) {
   mesh.position.set(grass.origin[0], grass.origin[1], grass.origin[2]);
   world.add(mesh);
   console.log('grass drawn: ' + grass.indices.length / 3 + ' triangles');
+}
+if (thatch && scene.thatch) {
+  // (drawn after the lawn, as the app's sort group draws it; the lawn writes depth, the layer none)
+  const { materials } = await loadFCM(scene.thatch.file, false);
+  for (const p of thatch.parts) {
+    const geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.Float32BufferAttribute(p.positions, 3));
+    geo.setAttribute('normal', new T.Float32BufferAttribute(p.normals, 3));
+    geo.setAttribute('uv', new T.Float32BufferAttribute(p.uvs, 2));
+    geo.setIndex(p.indices);
+    const mesh = new T.Mesh(geo, materials[p.material]);
+    mesh.position.set(thatch.origin[0], thatch.origin[1], thatch.origin[2]);
+    mesh.renderOrder = 1;
+    world.add(mesh);
+  }
+  console.log('thatch drawn: ' + thatch.parts.reduce((n, p) => n + p.indices.length / 3, 0) + ' triangles');
 }
 // (the land round the bay, far-land.fcm, and the bay's water out to its reach round the eye; --no-far-land: neither)
 if (scene.farLand && !${args.includes('--no-far-land')} && (await fetch(dir + scene.farLand.file, { method: 'HEAD' })).ok) {

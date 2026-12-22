@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "23da7447c7984ad4"
  },
- "sceneVersion": "eed28b16587a3c31",
+ "sceneVersion": "dd0498e5da38ba2f",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -56336,6 +56336,112 @@
    }
   }
  },
+ "thatch": {
+  "file": "thatch.fcm",
+  "source": "waterfront/landscape/coastal-shader.mjs amongBlades (turf x amongBlades darkened to its shade) on capture-coastal-ground.mjs THATCH_EDITS turf",
+  "data": {
+   "file": "thatch.bin",
+   "bytes": 449556
+  },
+  "shade": [
+   0.7,
+   0.76,
+   0.66
+  ],
+  "near": 0.35,
+  "radius": 40,
+  "opacity": 0.34,
+  "lift": 0.005,
+  "latticeM": 10,
+  "ramp": 256,
+  "marginM": 4,
+  "sites": [
+   {
+    "id": "marina",
+    "material": 0,
+    "turfMean": [
+     0.10076,
+     0.22171,
+     0.06105
+    ],
+    "triangles": 665,
+    "lattice": {
+     "i0": -413,
+     "j0": -128,
+     "w": 56,
+     "h": 17,
+     "heights": 0,
+     "normals": 3808,
+     "cells": 15232
+    },
+    "grid": {
+     "n": 14,
+     "i0": -5777,
+     "j0": -1790,
+     "w": 761,
+     "h": 220,
+     "weights": 16112,
+     "turf": 29984.6
+    }
+   },
+   {
+    "id": "upper-fort-mason",
+    "material": 1,
+    "turfMean": [
+     0.08276,
+     0.17024,
+     0.05092
+    ],
+    "triangles": 405,
+    "lattice": {
+     "i0": -320,
+     "j0": -101,
+     "w": 41,
+     "h": 12,
+     "heights": 183532,
+     "normals": 185500,
+     "cells": 191404
+    },
+    "grid": {
+     "n": 16,
+     "i0": -5115,
+     "j0": -1605,
+     "w": 621,
+     "h": 163,
+     "weights": 191844,
+     "turf": 1468.9
+    }
+   },
+   {
+    "id": "great-meadow",
+    "material": 2,
+    "turfMean": [
+     0.10241,
+     0.15871,
+     0.042
+    ],
+    "triangles": 402,
+    "lattice": {
+     "i0": -337,
+     "j0": -109,
+     "w": 19,
+     "h": 23,
+     "heights": 293068,
+     "normals": 294816,
+     "cells": 300060
+    },
+    "grid": {
+     "n": 20,
+     "i0": -6739,
+     "j0": -2169,
+     "w": 350,
+     "h": 426,
+     "weights": 300456,
+     "turf": 41775.8
+    }
+   }
+  ]
+ },
  "boats": {
   "file": "boats.fcm",
   "source": "waterfront/bay-water/boats.js (waterfront/ferries/model.js, waterfront/harbor/models.js)",
@@ -60890,6 +60996,8 @@
   "kites.fcm": "3640976446d18ea806488c5abe183d58e5878adac1e0ec3326629a22b3cd609f",
   "grass.fcm": "6e51f8db65dc1047b9d17582b3e940cfe19894577d001bdb0a819e5aaf4d2cd7",
   "grass-tufts.bin": "4cfdd17d273bccfe05c1698d1ab7a949378b8329f971d6e00b816094e13f65ec",
+  "thatch.fcm": "6b311090df7af56769986921370c995f86a27acfab409c65b45013d660a7e802",
+  "thatch.bin": "c4cba1be73176baa75c06e0a97be879fda2b3647592eb407de6b5c8ddd193e0f",
   "boats.fcm": "27f5911d7c154518f9bf21b7da62ca62340bd0dc919f2a1feff4f0a43e07a6be",
   "air-taxis.fcm": "7747cdcc1a07a250fac2d0495bff0bea5b33cba937ae871f0ac4f1550140ea91",
   "public-art.fcm": "65e38c3423a39086070f19638ace916884b4153732ff4270112a8b4eec53f83f",

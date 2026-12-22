@@ -1,6 +1,6 @@
 {
  "format": "fog-city-vision-coastal-ground",
- "formatVersion": 1,
+ "formatVersion": 2,
  "source": "the running web game's photographed coastal ground (waterfront/landscape/ground.js createCoastalGround, coastal-shader.mjs), drawn by visionos/tools/capture-coastal-ground.mjs",
  "weather": "clear",
  "lookLevel": "high",
@@ -65,6 +65,16 @@
     "file": "coastal-west-alpha.png",
     "sha256": "25edf19cb451040c8bf6f381eb7b8ca9cc6617cca0bb9c523ed7972f26369907"
    },
+   "turf": {
+    "file": "coastal-west-turf.png",
+    "sha256": "ad893e7bdd77ea44f9b44d64296011778f479e7f8adcebf31af8ae1a18611f5e"
+   },
+   "turfMean": [
+    0.13097,
+    0.19955,
+    0.08324
+   ],
+   "turfShare": 0.016,
    "coveredShare": 0.311,
    "triangles": 6768
   },
@@ -106,6 +116,16 @@
     "file": "coastal-marina-alpha.png",
     "sha256": "d423587bdc7b8af57d177951d5906828d25c3f32ed226a400e51ca9db016a5b2"
    },
+   "turf": {
+    "file": "coastal-marina-turf.png",
+    "sha256": "b502fa6d2f6b1e9730ddb426c8ae4930e5edff27302785e6436268353ccd62d8"
+   },
+   "turfMean": [
+    0.10076,
+    0.22171,
+    0.06105
+   ],
+   "turfShare": 0.129,
    "coveredShare": 0.191,
    "triangles": 6200
   },
@@ -147,6 +167,16 @@
     "file": "coastal-upper-fort-mason-alpha.png",
     "sha256": "295efc6035a4a4dc7e3f62c87da1e27595969250ee17c1d2fd6e9bec407447e1"
    },
+   "turf": {
+    "file": "coastal-upper-fort-mason-turf.png",
+    "sha256": "265cfd4595c69f05ca2ff6d4567cb1db16daf6a74c4dd88d999f8105cc0d5eb8"
+   },
+   "turfMean": [
+    0.08276,
+    0.17024,
+    0.05092
+   ],
+   "turfShare": 0.033,
    "coveredShare": 0.213,
    "triangles": 9202
   },
@@ -188,6 +218,16 @@
     "file": "coastal-great-meadow-alpha.png",
     "sha256": "70fd009d5ef54630df5bf5e538003f7421e8178391a5bcf511801ffc4f35e6e2"
    },
+   "turf": {
+    "file": "coastal-great-meadow-turf.png",
+    "sha256": "fe92f969a98e2696e027ce6d72861d61cea79f70c7adc3aa494f94ce291a67c1"
+   },
+   "turfMean": [
+    0.10241,
+    0.15871,
+    0.042
+   ],
+   "turfShare": 0.522,
    "coveredShare": 0.597,
    "triangles": 2204
   }
@@ -219,7 +259,7 @@
   "waterfront/landscape/fort-mason/upper-surfaces.json": "9adbfc6b169832cb7a2744979cfeae284befc616660c4d5e337ef79cfa762d6a",
   "waterfront/landscape/fort-mason/surfaces.json": "745f4a78a6c93a63e7618f6db36d93547f5877d001f2b12f303e4d978dc29060",
   "waterfront/landscape/washington-campus.json": "a2729818af4625c4bf06f930e18e5c9895710c559e27ca337e4c86fc9fb8aca5",
-  "visionos/tools/capture-coastal-ground.mjs": "c48011bc120cf6a997f3cc4f3a6bc95a64801660c5915733b4c8773a839dc5a9",
+  "visionos/tools/capture-coastal-ground.mjs": "b30d8f6f9b5df69d33de1371da9b274dd39df73f44dc4be1132ef932c6fe11a5",
   "tiles": "34af5034546d35daae552833a411c85460e2500f3354ff90f404217ba6831daf",
   "weather": "clear"
  }

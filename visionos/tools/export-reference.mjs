@@ -1556,10 +1556,62 @@ export async function exportTurfReference() {
   };
 }
 
+export const THATCH_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-thatch.json', import.meta.url);
+/** Every this many metres along the drive's ways a cab place is tried; a corner sampled whole every THATCH_SAMPLE. */
+const THATCH_STEP_M = 25;
+const THATCH_SAMPLE = 211;
+
+/**
+ * The coastal lawns' darker thatch among the blades near the cab (core/thatch-shade.mjs thatchMesh on the
+ * exported scene's thatch.bin: run export-scene.mjs first): at the busiest cab place along the drive's
+ * ways and five more spread along those with any of it, each site's layer about the place's 64 m origin:
+ * its counts, the sums of its corners' x, y, z (from the origin), normals' x, y, z and u, v, every
+ * THATCH_SAMPLE-th corner whole [corner, x, y, z, nx, ny, nz, u, v] and its first triangles.
+ */
+export async function exportThatchReference() {
+  const { SCENE_DIR } = await import('./export-scene.mjs');
+  const { decodeThatch } = await import('./thatch-scene.mjs');
+  const { thatchMesh } = await import('../core/thatch-shade.mjs');
+  const dir = SCENE_DIR('embarcadero'), scene = JSON.parse(readFileSync(new URL('scene.json', dir), 'utf8'));
+  if (!scene.thatch) throw new Error('the scene has no thatch: run node visionos/tools/export-scene.mjs');
+  const sites = decodeThatch(scene.thatch, readFileSync(new URL(scene.thatch.data.file, dir)));
+  const slice = JSON.parse(readFileSync(SLICE_FILE('embarcadero'), 'utf8')), core = createDriveCore(slice);
+  const r6 = (v) => Math.round(v * 1e6) / 1e6, grid = 64, radius = scene.thatch.radius;
+  const tried = [];
+  for (const way of core.ways) for (let s = way.from; s <= way.to; s += THATCH_STEP_M) {
+    const p = way.route.at(s, 0);
+    const triangles = sites.reduce((n, site) => n + thatchMesh(site, p.x, p.z, { radius }).indices.length / 3, 0);
+    if (triangles) tried.push({ way: way.id, s, x: r6(p.x), z: r6(p.z), triangles });
+  }
+  if (!tried.length) throw new Error('no place along the ways has the thatch layer near it');
+  const best = tried.reduce((a, b) => (b.triangles > a.triangles ? b : a));
+  const picks = [best, ...Array.from({ length: 5 }, (_, k) => tried[Math.floor(((k + 0.5) * tried.length) / 5)]).filter((p) => p !== best)];
+  const points = picks.map((p) => {
+    const origin = [Math.round(p.x / grid) * grid, 0, Math.round(p.z / grid) * grid];
+    const layers = [];
+    for (const site of sites) {
+      const m = thatchMesh(site, p.x, p.z, { radius, origin });
+      if (!m.indices.length) continue;
+      const sums = [0, 0, 0, 0, 0, 0, 0, 0], samples = [];
+      for (let c = 0; c < m.positions.length / 3; c++) {
+        const row = [m.positions[c * 3], m.positions[c * 3 + 1], m.positions[c * 3 + 2], m.normals[c * 3], m.normals[c * 3 + 1], m.normals[c * 3 + 2], m.uvs[c * 2], m.uvs[c * 2 + 1]];
+        row.forEach((v, a) => { sums[a] += v; });
+        if (c % THATCH_SAMPLE === 0) samples.push([c, ...row.map(r6)]);
+      }
+      layers.push({ id: site.id, material: site.material, corners: m.positions.length / 3, indices: m.indices.length, sums: sums.map(r6), samples, triangles: m.indices.slice(0, 90) });
+    }
+    return { way: p.way, s: p.s, x: p.x, z: p.z, origin, layers };
+  });
+  return {
+    source: 'waterfront/landscape/coastal-shader.mjs amongBlades as core/thatch-shade.mjs lays it over the lawn (thatchMesh on the scene\'s thatch.bin)',
+    radius, places: tried.length, points,
+  };
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites'], [TURF_REFERENCE_FILE, text(await exportTurfReference()), 'reference turf']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites'], [TURF_REFERENCE_FILE, text(await exportTurfReference()), 'reference turf'], [THATCH_REFERENCE_FILE, text(await exportThatchReference()), 'reference thatch']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

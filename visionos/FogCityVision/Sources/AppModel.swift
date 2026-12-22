@@ -143,6 +143,10 @@ final class AppModel {
     /// The grass blades near the cab on the coastal meadows and Pier 39's beds, as the game's blade field
     /// keeps them (scene.json `grass`); -grassBlades NO leaves the lawns their photographed ground alone.
     let grassBlades = UserDefaults.standard.object(forKey: "grassBlades") == nil || UserDefaults.standard.bool(forKey: "grassBlades")
+    /// The coastal lawns' thatch darker near the cab, among the blades, as the game's coastal shader
+    /// darkens it (scene.json `thatch`: a see-through layer drawn after the lawn); -thatchShade NO leaves
+    /// the lawn as photographed there.
+    let thatchShade = UserDefaults.standard.object(forKey: "thatchShade") == nil || UserDefaults.standard.bool(forKey: "thatchShade")
     /// The fare's rider slowly looks about while seated, as the game's does (the body skinned, its
     /// head turned each frame); -riderLooks NO holds their first seated frame's pose.
     let riderLooks = UserDefaults.standard.object(forKey: "riderLooks") == nil || UserDefaults.standard.bool(forKey: "riderLooks")

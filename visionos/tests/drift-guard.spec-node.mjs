@@ -5155,3 +5155,30 @@ test('the grass blades near the cab are still kept, bent and coloured as blades.
   assert.ok(read('waterfront/landscape/ground.js').includes("const field = createBladeField(scene, { ground, quality: low ? 'low' : 'high', wet: fcUniforms.fcWet });"));
   assert.ok(read('visionos/FogCityVision/Sources/DriveSession.swift').includes('grassBlades?.update(x: out.frame[.x], z: out.frame[.z], heading: out.frame[.heading], groundY: out.frame[.y], eye: e)'));
 });
+
+test('the coastal lawns\' thatch is still darkened among the blades as coastal-shader.mjs does it (core/thatch-shade.mjs and ThatchShade.swift carry its sums)', async () => {
+  const coastal = read('waterfront/landscape/coastal-shader.mjs'), ground = read('waterfront/landscape/ground.js'), blades = read('waterfront/landscape/blades.js');
+  const mirror = read('visionos/core/thatch-shade.mjs'), swift = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/ThatchShade.swift');
+  const { THATCH_SHADE, THATCH_NEAR } = await import('../core/thatch-shade.mjs');
+  // (the shader's two lines, its weight and its shade, each once; the mirror's and the kit's sums of them)
+  const among = 'float amongBlades = 1.0 - smoothstep( grassKeep.z * 0.35, grassKeep.z, distance( coastXZ, grassFocus.xy ) );';
+  const shade = 'diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.7, 0.76, 0.66 ), turf * amongBlades );';
+  for (const line of [among, shade]) assert.equal(coastal.split(line).length - 1, 1, line);
+  assert.equal(THATCH_NEAR, Number(/grassKeep\.z \* ([\d.]+), grassKeep\.z/.exec(among)[1]));
+  assert.deepEqual(THATCH_SHADE, /vec3\( ([\d.]+), ([\d.]+), ([\d.]+) \), turf \* amongBlades/.exec(shade).slice(1).map(Number));
+  assert.ok(mirror.includes('return 1 - smoothstep(radius * THATCH_NEAR, radius, distance);'));
+  assert.ok(swift.includes('1 - Self.smoothstep(scene.radius * scene.near, scene.radius, distance)'));
+  // (the turf the shade weighs: the turf raster less the shore, the coastal capture's second drawing)
+  assert.ok(coastal.includes('float turf = texture2D( turfMap, vec2( vMapUv.x, 1.0 - vMapUv.y ) ).r * ( 1.0 - shore );'));
+  // (coastXZ is the mesh's own x, z, and the mesh stands at the city's origin: the cab's own metres)
+  assert.ok(coastal.includes("const VERTEX_BEGIN = 'coastXZ = position.xz;"));
+  assert.ok(ground.includes('site.mesh = new T.Mesh(groundPatch(site.spec, ground), material(texture, turf));') && ground.includes('scene.add(site.mesh);'));
+  // (the focus and radius are the blade field's: the cab each frame, the field's radius)
+  assert.ok(blades.includes('grassKeep: { value: new T.Vector3(spec.near, spec.power, spec.radius) },'));
+  assert.ok(blades.includes('uniforms.grassFocus.value.set(focus.x, focus.z, focus.heading ?? 0, seconds);'));
+  assert.ok(ground.includes('Object.assign(shader.uniforms, field.uniforms, {'));
+  // (the lattice the layer is cut from: ground.js's 10 m cells on the same diagonal)
+  assert.ok(ground.includes('const CELL = 10;'));
+  assert.ok(ground.includes('indices.push(a, a + nx, a + 1, a + 1, a + nx, a + nx + 1);'));
+  assert.ok(read('visionos/FogCityVision/Sources/DriveSession.swift').includes('thatchShade?.update(x: out.frame[.x], z: out.frame[.z], groundY: out.frame[.y])'));
+});

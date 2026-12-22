@@ -857,10 +857,36 @@ Only rendering, head tracking, comfort and native input live in Swift.
   Approximations: the wind's sway stands still at the clock's 0 (the blades as one frame of the
   game's wind), each blade is wound toward the eye so RealityKit lights the side seen with the
   game's one upward normal, and a lawn driven onto off the street shows only the tufts the
-  streets see. Not carried yet: the thatch shaded among the drawn blades (the coastal ground
-  darker within 40 m of the car). `-grassBlades NO` leaves the lawns bare. Picture (the game's own
+  streets see. `-grassBlades NO` leaves the lawns bare. Picture (the game's own
   page and the desk preview from one camera at the Great Meadow):
   `/mnt/project-files/visionos/great-meadow-grass-game-vs-vision.png`.
+- **The thatch darker among the blades.** Where the field draws blades, the game's coastal shader
+  darkens the lawn under them (`coastal-shader.mjs` `amongBlades`: the colour times
+  (0.7, 0.76, 0.66) by the turf, whole within 14 m of the car and gone at 40 m), so the blades
+  stand out from a darker thatch. The app's lawn is a baked picture with no shader, so the app
+  lays a see-through layer over it near the cab. `capture-coastal-ground.mjs` now draws each site
+  twice: the colour as before (byte-identical) and the shader's own `turf` (the turf raster less
+  the shore, `coastal-<site>-turf.png`), and records each site's mean turf colour under it. The
+  scene (`thatch-scene.mjs`: `thatch.bin`, 450 KB, and `thatch.fcm`) carries, near the drive's
+  streets, each site's lattice as the city draws it (the game's 10 m cells, heights with the
+  site's raise, smooth normals, which triangles are drawn) and a grid of the turf the eye sees
+  (turf x outline x what a site drawn over it leaves), cut about to the photograph's texel (0.5 m
+  at the Great Meadow, 0.625 m at Upper Fort Mason, 0.71 m at Marina Green). The kit's
+  `ThatchShade` (and `core/thatch-shade.mjs`, the same sums) cuts each lattice triangle into that
+  grid on the same diagonal, so the layer lies on the lawn's own planes 5 mm up, and gives each
+  corner the turf seen there times the game's `amongBlades` as its u in a 256-step ramp picture
+  (opacity .34 times it). Its colour is the site's mean turf colour times
+  (1 - (1 - shade) / .34): over a lawn of that colour the layer darkens exactly as the game's
+  mix does, over other colours within a tenth of their difference from the mean, in the lawn's
+  own finish. The lawn writes depth and RealityKit sorts see-through models itself, so the
+  layer and the city's squares that carry the lawns share one `ModelSortGroup`, the squares
+  first. The app's `ThatchShadeView` makes the layer again each metre the cab moves (the game
+  moves it every frame; a metre moves its opacity by about two hundredths at most): up to 17,000
+  triangles by the Great Meadow. `-thatchShade NO` leaves the lawn as photographed. At the
+  desk the lawn near the cab at the Great Meadow went from (62, 78, 52) to (54, 71, 46) in its
+  darker third against the game's (44, 57, 34); the rest is the desk preview's light, darker and
+  bluer than the game's everywhere there. Picture (the game, the preview before, the preview
+  with the layer): `/mnt/project-files/visionos/great-meadow-thatch-game-vs-vision.png`.
 - **The nearest people as the game's own bodies.** The game draws the fourteen people nearest
   its camera within 64 m (70 m for one already drawn so, 80 m for the fare's rider, who comes
   first) not as the humanoid figure but as one of its skinned crowd bodies (`promenade/view.js`'s
@@ -2181,6 +2207,22 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     in `GrassBlades.swift`), turf.mjs's keep rule and the coastal shader's turf colour. Swift
     `GrassTests` keep with `GrassField` what the game's field kept at every point and stand the
     busiest point's blades as the reference has them (corners within 0.1 mm).
+  - The thatch among the blades (`thatch.spec-node.mjs`, 5 tests): the layer's colour and opacity
+    make the game's darkening over the site's mean turf colour to 1e-12, amongBlades whole to
+    14 m, half at 27 m, gone at 40 m; the scene's materials each site's tint, blended by the ramp
+    (256 x 1, texel i holding i), writing no depth, in the lawn's finish; every weight of the
+    three sites' grids the capture's turf x outline x what a raised site leaves (within half a
+    step); at the reference places every corner of the layer on a triangle of the city's own lawn
+    for its site, 5 mm over it (within 1 mm), its normal the lawn's, its u the weight x
+    amongBlades, every triangle over drawn lawn and wound up; corners past 40 m clear, and none of
+    it at the Ferry Building; and the kit's reference (`reference-thatch.json`) fresh. The
+    coastal capture's test checks the second drawing (format 2): the same shader edits, the turf
+    read where the colour is written, none outside the outline, its share the record's. A drift
+    guard pins the shader's two lines (their constants the mirror's), its turf line, the mesh at
+    the city's origin, the field's radius and focus as its uniforms, ground.js's 10 m lattice and
+    its diagonal, and the app's update. Swift `ThatchTests` make the reference's six places'
+    layers with `ThatchShade` (corners within 0.2 mm, u within 1e-5, triangles exact) and check
+    the materials' darkening.
     The drift guard pins createKites' update lines (each also the core's, or its own words beside
     them), the boulevard's flying, pacing and glow lines, the boulevard's ground and main.js's
     call. Swift `KitesTests` read the shapes and finishes, pose the reference's pieces with
@@ -3605,6 +3647,15 @@ The cloud cannot measure or judge these:
     game's swaying blades (if so, the sway can run on the clock with a rewrite each frame), and
     whether a blade a pixel wide shimmers in the headset (the game widens them with the camera's
     distance, `dCam / 9`, for a flat screen).
+64. **The thatch darker among the blades** (Dec 22: a see-through layer over the coastal lawns
+    near the cab, in one `ModelSortGroup` with the city's squares that carry the lawns): at the
+    Great Meadow and Marina Green, with and without `-thatchShade NO`, check that the layer always
+    draws over the lawn (never hidden under it, never flickering as the cab turns) and that
+    nothing else see-through near the lawns changed its order (the cab's glass, the fare's marks,
+    the tyre marks, the far trees' cards). RealityKit orders a sort group against other models by
+    the middle of all its members' bounds, here the 1 km squares by the Marina. Time the layer's
+    rewrite each metre (up to about 9,000 corners and 17,000 triangles) and look for a seam where
+    the layer's edge meets the lawn's outline or a site drawn over another.
 
 ## Street scenery from the running game
 
@@ -4326,8 +4377,9 @@ The four meshes' 19,674 triangles over the course's tiles become 32,824. Checked
 against the game over the Great Meadow: outline, paths and lawn match, the lawn's colour to the
 paths' and the road's as in the game (the desk preview's light is darker than the game's
 everywhere there); before the overlap was ordered, Upper Fort Mason's forecourt picture showed over
-the meadow's lawn, and before the empty triangles went, the grass field beside the meadow drew grey. Not carried: the blades `blades.js` grows within a few metres of the cab, the
-shader's light on wet turf, and the Marina's sand at the waterline lit as the game lights it.
+the meadow's lawn, and before the empty triangles went, the grass field beside the meadow drew grey. The blades near the cab and the thatch darker among
+them are carried since Dec 22 (above). Not carried: the shader's light on wet turf, and the
+Marina's sand at the waterline lit as the game lights it.
 Re-drawn Dec 18 with the game's texture gate off in the page (`texGate=0`, as the scenery capture
 has it; `waterfront/air-perf/texture-gate.js` holds pictures of 128 px and more back until a draw
 asks for them, and one a shader holds in a uniform of its own, as the coastal shader holds the

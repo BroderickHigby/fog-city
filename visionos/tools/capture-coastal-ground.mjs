@@ -10,12 +10,16 @@
 // hook and draws it, with its own material, from straight above at its photograph's texel. The capture's
 // edits to the shader text (COASTAL_EDITS) only read out the colour the shader makes before the light,
 // as the game shows the turf from the cab beyond the first metres: the blade scan's fine scale is left
-// out (the app draws no blades yet), its broad scale is kept, the blade sides seen at grazing angles are
-// in, the thatch shaded among the drawn blades is not.
+// out, its broad scale is kept, the blade sides seen at grazing angles are in, the thatch shaded among
+// the drawn blades is not (it goes with the cab: the app shades it near the cab from the turf picture).
+// A second drawing (THATCH_EDITS) reads out the shader's own `turf`, the weight of that shade.
 //
 //   colour   the site's ground before the light, in sRGB, a JPEG at its photograph's texel (each
 //            texel the average of four drawn, weighted by their opacity)
 //   alpha    the outline (the photograph's alpha), a grey PNG at the same size
+//   turf     the shader's turf (the turf raster under the texel, less the shore) as it shades the
+//            thatch among the drawn blades, a grey PNG at the same size (averaged as the colour is),
+//            and the colour's mean under it (turfMean, linear: the overlay's colour, export-scene.mjs)
 //   geometry the site's own mesh as the game built it (positions on the lattice, 4.5 cm over its drawn
 //            ground), only the triangles over the course's tiles (coastal-ground.geo, deflated)
 //
@@ -40,7 +44,7 @@ export const COASTAL_DIR = new URL('visionos/FogCityVision/Resources/CoastalGrou
 export const COASTAL_FILE = new URL('coastal-ground.json', COASTAL_DIR);
 export const COASTAL_GEOMETRY = 'coastal-ground.geo';
 export const COASTAL_FORMAT = 'fog-city-vision-coastal-ground';
-export const COASTAL_FORMAT_VERSION = 1;
+export const COASTAL_FORMAT_VERSION = 2;
 /** The game's site lists, in ground.js's order (`[...coastal, ...upperFort, ...fortMason, campus]`). */
 export const SITE_FILES = Object.freeze([
   'waterfront/landscape/surfaces.json', 'waterfront/landscape/fort-mason/upper-surfaces.json',
@@ -68,6 +72,15 @@ export const COASTAL_EDITS = Object.freeze({
   among: ['float amongBlades = 1.0 - smoothstep( grassKeep.z * 0.35, grassKeep.z, distance( coastXZ, grassFocus.xy ) );', 'float amongBlades = 0.0;'],
   out: ['diffuseColor.rgb *= 1.0 - grassWet * ( 0.16 * turf + 0.22 * bare );',
     'diffuseColor.rgb *= 1.0 - grassWet * ( 0.16 * turf + 0.22 * bare );\n  gl_FragColor = vec4( coastBakeEncode( diffuseColor.rgb ), diffuseColor.a ); return;'],
+});
+/**
+ * The second drawing's edits: the colour's, with the shader's own `turf` (its turf raster less the
+ * shore, the weight of the thatch shaded among the drawn blades, `amongBlades`) written raw in place
+ * of the colour.
+ */
+export const THATCH_EDITS = Object.freeze({
+  ...COASTAL_EDITS,
+  out: [COASTAL_EDITS.out[0], COASTAL_EDITS.out[0] + '\n  gl_FragColor = vec4( vec3( turf ), diffuseColor.a ); return;'],
 });
 /** The game's files the sites' look, place and shape come from. */
 const SOURCES = Object.freeze([
@@ -150,7 +163,7 @@ export function readCoastalGround() {
   if (!existsSync(COASTAL_FILE)) return null;
   const record = JSON.parse(readFileSync(COASTAL_FILE, 'utf8'));
   const files = new Map();
-  for (const site of record.sites) for (const f of [site.colour, site.alpha]) {
+  for (const site of record.sites) for (const f of [site.colour, site.alpha, site.turf]) {
     const bytes = readFileSync(new URL(f.file, COASTAL_DIR));
     if (sha(bytes) !== f.sha256) throw new Error(`coastal ground: ${f.file} is not the one its record names`);
     files.set(f.file, bytes);
@@ -217,7 +230,7 @@ function pageInstall() {
   B.ready = (ids) => ids.map((id) => { const m = mesh(id); return [id, m ? 'ready' : 'no mesh', m?.material.customProgramCacheKey()]; });
   // Draws one site's mesh with its own material (the capture's edits on it) from straight above over the
   // picture's bounds; returns its colour (sRGB bytes) and alpha, rows from the north, and its geometry.
-  B.bake = ({ id, lo, hi, width, height, S, edits }) => {
+  B.bake = ({ id, lo, hi, width, height, S, edits, raw = false }) => {
     const T = B.T, m = mesh(id), game = m.material, renderer = B.renderer, scene = B.scene;
     const mat = game.clone();
     mat.onBeforeCompile = function (shader, r) {
@@ -271,6 +284,21 @@ function pageInstall() {
     renderer.setSize(size.x, size.y, false);
     renderer.setViewport(0, 0, size.x, size.y);
     if (missing.length) return { missing };
+    // (raw: the first channel as it is, each texel the average of four drawn, weighted by their opacity)
+    if (raw) {
+      const out = new Uint8Array(width * height);
+      for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) {
+        let v = 0, a = 0;
+        for (let dj = 0; dj < S; dj++) for (let di = 0; di < S; di++) {
+          const row = H - 1 - (j * S + dj), k = (row * W + i * S + di) * 4, c = px[k + 3] / 255;
+          v += c * px[k]; a += c;
+        }
+        out[j * width + i] = a > 1e-6 ? Math.round(v / a) : 0;
+      }
+      let s = '';
+      for (let i = 0; i < out.length; i += 0x8000) s += String.fromCharCode.apply(null, out.subarray(i, i + 0x8000));
+      return { raw: btoa(s) };
+    }
     const linear = new Float32Array(256).map((_, v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
     const encode = (c) => Math.round(255 * Math.min(1, Math.max(0, c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055)));
     const rgb = new Uint8Array(width * height * 3), opacity = new Uint8Array(width * height);
@@ -373,12 +401,28 @@ export async function captureCoastalGround({ port = 5199, log = console.log } = 
         const colourFile = `coastal-${site.id}-colour.jpg`, alphaFile = `coastal-${site.id}-alpha.png`;
         writeFileSync(new URL(colourFile, COASTAL_DIR), jpeg);
         writeFileSync(new URL(alphaFile, COASTAL_DIR), alphaPng);
+        // (the shader's own turf: the weight of the thatch shaded among the drawn blades, and the colour's mean under it)
+        const shade = await page.evaluate((args) => window.__coastBake.bake(args), { id: site.id, lo, hi, width, height, S: SUPERSAMPLE, edits: THATCH_EDITS, raw: true });
+        if (shade.missing) throw new Error(`coastal ground: ${site.id}'s ${shade.missing.join(', ')} went missing between its drawings`);
+        const turf = Buffer.from(shade.raw, 'base64'), turfPng = png(width, height, turf, 1), turfFile = `coastal-${site.id}-turf.png`;
+        writeFileSync(new URL(turfFile, COASTAL_DIR), turfPng);
+        const rgb = Buffer.from(got.rgb, 'base64'), lin = (b) => { const c = b / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+        const sum = [0, 0, 0];
+        let weight = 0;
+        for (let o = 0; o < turf.length; o++) {
+          const w = (turf[o] / 255) * (alpha[o] / 255);
+          if (w <= 0) continue;
+          for (let c = 0; c < 3; c++) sum[c] += w * lin(rgb[o * 3 + c]);
+          weight += w;
+        }
+        const turfMean = weight > 0 ? sum.map((v) => +(v / weight).toFixed(5)) : null;
         const b = Buffer.from(got.positions, 'base64'), ib = Buffer.from(got.indices, 'base64');
         const cut = overTiles(new Float32Array(b.buffer, b.byteOffset, b.length / 4), new Uint32Array(ib.buffer, ib.byteOffset, ib.length / 4), squares);
         geometry.push({ id: site.id, positions: cut.positions, indices: cut.indices });
         const covered = alpha.reduce((n, v) => n + (v > 3 ? 1 : 0), 0);
         out.push({ id: site.id, file: site.file, bounds: site.bounds, picture: { lo, hi, width, height, texel }, photo, key: got.key,
           colour: { file: colourFile, sha256: sha(jpeg) }, alpha: { file: alphaFile, sha256: sha(alphaPng) },
+          turf: { file: turfFile, sha256: sha(turfPng) }, turfMean, turfShare: +(weight / alpha.length).toFixed(3),
           coveredShare: +(covered / alpha.length).toFixed(3), triangles: cut.indices.length / 3 });
         log(`${site.id}: ${width} x ${height} at ${texel[0].toFixed(3)} m, ${cut.indices.length / 3} triangles over the course's tiles (${at()})`);
       }

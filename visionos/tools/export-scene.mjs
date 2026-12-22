@@ -83,6 +83,8 @@ import { Props as ParkProps } from '../../waterfront/park-life/props.js';
 import { readParkArt } from './capture-park-art.mjs';
 import { gameKites } from './game-kites.mjs';
 import { exportGrass } from './grass-scene.mjs';
+import { exportThatch } from './thatch-scene.mjs';
+import { wayStreets } from './capture-turf-tufts.mjs';
 import { KITE_KINDS, KITE_PART, STAKES_ORIGIN, kiteTints } from '../core/kites.mjs';
 import { EV_BASES, FLEET_TIER_FILES } from '../../waterfront/fleet-tiers.mjs';
 import { bakeFigures, FIGURES_FILE, FIGURE_MATERIAL } from './game-figures.mjs';
@@ -1564,6 +1566,8 @@ async function exportCity(slice) {
   return {
     file: writeFCMesh({ materials, images, nodes, meta: { kind: 'city', slice: slice.sliceId, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M } }), materials: materials.length, chunks: nodes.length, conformed,
     patches,
+    // (the coastal sites as drawn here, for the thatch among the blades: thatch-scene.mjs)
+    coastal: { record: coastal.record, files: coastal.files, sites: coastalSites, alpha: coastalAlpha },
     // (the tiles' ground on the water plane, dropped as the game drops it)
     seaGround: { source: 'src/render/tile-streamer.ts dropWaterTriangles', ...water },
     asphalt: { source: SURFACE_SOURCE, sizeM: asphaltM, colourScale: asphalt.colourScale, pictures: Object.fromEntries(Object.entries(asphalt.files).map(([ch, f]) => [ch, f.sha256])), roads: scanned },
@@ -3600,6 +3604,10 @@ export async function exportScene(id = 'embarcadero') {
   const grass = exportGrass();
   if (!grass) throw new Error('no grass tufts: run node visionos/tools/capture-turf-tufts.mjs');
   for (const [name, bytes] of grass.files) files.set(name, bytes);
+  // The coastal shader's darker thatch among those blades: the lawns' lattice and visible turf near the
+  // streets, and the layer's materials (the app lays the layer over the lawn near the cab)
+  const thatch = exportThatch({ coastal: city.coastal, segments: wayStreets(createDriveCore(slice).ways), radius: grass.view.spec.radius });
+  for (const [name, bytes] of thatch.files) files.set(name, bytes);
   // The Bay's boats and the catamaran at the Ferry Building's float (where each floats and its turn
   // are the drive's: boatsPacked)
   const boats = exportBoats();
@@ -3798,6 +3806,7 @@ export async function exportScene(id = 'embarcadero') {
     parkLife: parkLife.view,
     kites: kites.view,
     grass: grass.view,
+    thatch: thatch.view,
     boats: boats.view,
     airTaxis: airTaxis.view,
     ...(publicArt ? { publicArt: publicArt.view } : {}),

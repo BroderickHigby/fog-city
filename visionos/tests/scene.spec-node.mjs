@@ -144,6 +144,11 @@ test('every mesh file reads back whole, with the cab rigged as the game rigs it'
       assert.ok(mesh.header.materials.length === 1 && mesh.header.images.length === 1 && mesh.header.nodes.length === 0, name);
       continue;
     }
+    // (so does the thatch layer's: a material a coastal site and the ramp; the app makes the layer as the cab goes on)
+    if (mesh.header.kind === 'thatch') {
+      assert.ok(mesh.header.materials.length === fresh.scene.thatch.sites.length && mesh.header.images.length === 1 && mesh.header.nodes.length === 0, name);
+      continue;
+    }
     let triangles = 0;
     for (const node of mesh.header.nodes) {
       assert.ok(node.parent < mesh.header.nodes.length);
@@ -204,13 +209,16 @@ test('what the game draws see-through without depth writes is drawn so: every ca
   // (and by name where a file holds both: park-life/props.js's bubble film, depthWrite false; its kite strings,
   // three's transparent line, keep theirs)
   const named = { 'park-figures.fcm': ['park-bubble'] };
+  // (and the app's own layer over a game surface, drawn after it in one sort group: thatch.fcm's shade over
+  // the coastal lawns, which the game darkens in the lawn's own shader, so it adds no depth of its own)
+  const overlays = ['thatch.fcm'];
   let carGlass = 0;
   for (const [name, bytes] of fresh.files) {
     if (!name.endsWith('.fcm')) continue;
     const materials = readFCMesh(bytes).header.materials;
     for (const m of materials) {
       if (m.depthWrite === false) assert.equal(m.alpha, 'blend', `${name} ${m.name}: only a see-through part goes without depth`);
-      if (cars.test(name) || glows.includes(name)) {
+      if (cars.test(name) || glows.includes(name) || overlays.includes(name)) {
         if (m.alpha === 'blend') assert.equal(m.depthWrite, false, `${name} ${m.name}: drawn without depth, as the game draws it`);
       } else if (named[name]?.includes(m.name)) assert.equal(m.depthWrite, false, `${name} ${m.name}: drawn without depth, as the game draws it`);
       else assert.notEqual(m.depthWrite, false, `${name} ${m.name}: keeps its depth (the ground's layers lie in order of height)`);
