@@ -27,6 +27,12 @@ final class Player: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
     private let clock = ISO8601DateFormatter()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // The native frame check cannot run with a sleeping display. Stop before
+        // starting WebKit and loading the city. Normal launches and local QA are unaffected.
+        if smoke && compositorProbe && !GameSmoke.hasDisplay {
+            GameSmoke.finish(["pass": false, "stage": "display", "error": GameSmoke.displayError])
+            return
+        }
         if !smoke { previousLaunch = UserDefaults.standard.string(forKey: "fogCityLaunchEvents") ?? "" }
         let settings = WKWebViewConfiguration()
         settings.websiteDataStore = smoke ? .nonPersistent() : .default()
@@ -108,7 +114,7 @@ final class Player: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
             reloadGame()
         }
         if smoke {
-            smokeRunner = GameSmoke(web: web, window: window)
+            smokeRunner = GameSmoke(web: web, window: window, nativeFrames: compositorProbe)
             smokeRunner?.start()
         }
     }
@@ -198,7 +204,11 @@ final class Player: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
         guard canOpenGame else { return }
         errorPane?.removeFromSuperview()
         errorPane = nil
-        let url = smoke ? entryURL.appending(queryItems: [URLQueryItem(name: "perf", value: "1"), URLQueryItem(name: "view", value: "ferry")]) : entryURL
+        var items = smoke ? [URLQueryItem(name: "perf", value: "1"), URLQueryItem(name: "view", value: "ferry")] : []
+        if CommandLine.arguments.contains("--cinematic") {
+            items.append(URLQueryItem(name: "quality", value: "cinema"))
+        }
+        let url = items.isEmpty ? entryURL : entryURL.appending(queryItems: items)
         record("Opening " + (entryURL == BundledSite.origin ? "bundled game" : "online game"))
         web.load(URLRequest(url: url))
     }
@@ -240,8 +250,11 @@ final class Player: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         record("WebKit content process terminated")
+        if let smokeRunner {
+            smokeRunner.webContentProcessDidTerminate()
+            return
+        }
         NSLog("Fog City WebKit content process terminated; awaiting manual retry.")
-        smokeRunner?.note("WebKit content process terminated")
         showError("The game’s WebKit process stopped. Choose Try Again to restart the city.")
     }
 
