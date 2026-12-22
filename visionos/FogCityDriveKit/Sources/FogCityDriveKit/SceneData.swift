@@ -762,6 +762,8 @@ public struct SceneManifest: Decodable {
     }
     /// Nil in a scene exported before the kites.
     public var kites: Kites?
+    /// The grass blades near the cab (GrassBlades.swift); nil in a scene exported before them.
+    public var grass: Grass?
     /// The public art beside the course (export-scene.mjs exportPublicArt: main.js's createPublicArt
     /// made on the whole city, waterfront/public-art): the Promenade Ribbon's paving and glass as
     /// index.js drapes them (in the city's metres), Coralee's and Got Framed's near and far models,

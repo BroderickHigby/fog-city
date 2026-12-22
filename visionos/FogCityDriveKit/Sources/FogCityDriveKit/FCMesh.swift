@@ -34,8 +34,13 @@ public struct FCMeshFile {
         public var doubleSided: Bool?
         public var clearcoat: Float?
         public var clearcoatRoughness: Float?
+        /// The share of a dielectric's specular reflection (RealityKit's `specular`): 0 where the game
+        /// turns it off (the grass blades: "Grass is a diffuse surface").
+        public var specular: Float?
         public var wrap: String?
         /// "nearest": the image is a colour palette (each triangle samples one texel), read unfiltered without mips.
+        /// "linear": read filtered between its texels but without mips (the grass blades' colours: a column a
+        /// blade, filtered up its rows only, never averaged with the columns beside it).
         public var filter: String?
         public var water: Bool?
         /// Drawn as it is, whatever the light (three's MeshBasicMaterial): `base` times the picture.

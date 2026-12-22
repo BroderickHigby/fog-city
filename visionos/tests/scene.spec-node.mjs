@@ -139,6 +139,11 @@ test('every mesh file reads back whole, with the cab rigged as the game rigs it'
   for (const [name, bytes] of fresh.files) {
     if (!name.endsWith('.fcm')) continue;
     const mesh = readFCMesh(bytes);
+    // (the grass blades' file holds their finish and colour picture only: the app makes the blades each time the field moves)
+    if (mesh.header.kind === 'grass') {
+      assert.ok(mesh.header.materials.length === 1 && mesh.header.images.length === 1 && mesh.header.nodes.length === 0, name);
+      continue;
+    }
     let triangles = 0;
     for (const node of mesh.header.nodes) {
       assert.ok(node.parent < mesh.header.nodes.length);

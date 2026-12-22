@@ -1488,10 +1488,78 @@ export async function exportKitesReference() {
   };
 }
 
+export const TURF_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-turf.json', import.meta.url);
+/** Every this many corners of the blades' frame is held whole (the rest by their sums). */
+const TURF_SAMPLE = 397;
+
+/**
+ * The grass blades near the cab: what the game's own blade field keeps in its page at the capture's
+ * points along the ways (capture-turf-tufts.mjs: how many, the digest of their ranks in its order, the
+ * sums of their places), and one frame of blades at the point with the most, as the game's vertex shader
+ * places them (core/grass-blades.mjs on the game's field run in Node on the scene's tufts,
+ * tools/game-blades.mjs): the eye, the mesh's origin, the counts and sums of the corners, and every
+ * TURF_SAMPLE-th corner whole [corner, x, y, z (from the origin), nx, ny, nz, u, v]; the first triangles' corners.
+ */
+export async function exportTurfReference() {
+  const { readTurf, TUFT_STRIDE } = await import('./capture-turf-tufts.mjs');
+  const { exportGrass } = await import('./grass-scene.mjs');
+  const { gameBladeField } = await import('./game-blades.mjs');
+  const { tuftBlades, clumpBlades } = await import('../core/grass-blades.mjs');
+  const { record, rasters } = readTurf();
+  const made = exportGrass(), grass = made.view;
+  const bin = made.files.find(([name]) => name === grass.tufts.file)[1];
+  // (each tuft of the scene by its place, x, z and rank, as the game's field hands them over)
+  const at = new Map();
+  for (let i = 0; i < grass.tufts.count; i++) at.set(`${bin.readFloatLE(i * 28)},${bin.readFloatLE(i * 28 + 8)},${bin.readFloatLE(i * 28 + 12)}`, i);
+  const points = record.reference.points.map((p) => ({ way: p.way, s: p.s, lateral: p.lateral, x: p.x, z: p.z, heading: p.heading, tufts: p.tufts, digest: p.digest, sumX: p.sumX, sumZ: p.sumZ }));
+  const best = points.reduce((a, b) => (b.tufts > a.tufts ? b : a));
+  const game = await gameBladeField(rasters, record.lookLevel);
+  let generated = -1;
+  for (let k = 0; k < 1000; k++) { game.update({ x: best.x, z: best.z, heading: best.heading }, 0, 1.2); const g = game.field.info().generated; if (g === generated) break; generated = g; }
+  const kept = game.frame(), n = kept.length / TUFT_STRIDE;
+  if (n !== best.tufts) throw new Error(`the game's field in Node keeps ${n} tufts at ${best.way} ${best.s}, its page ${best.tufts}`);
+  let groundY = 0;
+  for (let i = 0; i < n; i++) groundY += kept[i * TUFT_STRIDE + 1] / n;
+  const eye = [best.x + 0.37, groundY + 1.2, best.z - 0.21], grid = 64;
+  const origin = [Math.round(best.x / grid) * grid, Math.round(groundY / grid) * grid, Math.round(best.z / grid) * grid];
+  const blades = clumpBlades(record.geometry), { variations: V, rows: T, width: W } = grass.picture, spec = record.spec;
+  const r6 = (v) => Math.round(v * 1e6) / 1e6;
+  const sums = [0, 0, 0, 0, 0, 0, 0, 0], samples = [], triangles = [];
+  let corners = 0, drawn = 0, front = 0, indices = 0;
+  for (let i = 0; i < n; i++) {
+    const tuft = kept.subarray(i * TUFT_STRIDE, (i + 1) * TUFT_STRIDE);
+    const index = at.get(`${tuft[0]},${tuft[2]},${tuft[6]}`);
+    if (index === undefined) throw new Error('a tuft the game\'s field keeps is not one of the scene\'s');
+    const leaf = bin[index * 28 + 27];
+    const made = tuftBlades(tuft, blades, { focus: { x: best.x, z: best.z, heading: best.heading }, seconds: 0, eye, keep: [spec.near, spec.power, spec.radius] });
+    made.forEach((b, k) => {
+      if (b.height < 0.002) return;
+      drawn++;
+      if (b.front) front++;
+      const first = corners, u = (leaf * V + Math.min(V - 1, Math.floor(b.variation * V)) + 0.5) / W;
+      for (let c = 0; c < b.t.length; c++, corners++) {
+        const p = [b.positions[c * 3] - origin[0], b.positions[c * 3 + 1] - origin[1], b.positions[c * 3 + 2] - origin[2]];
+        const v = 1 - (0.5 + b.t[c] * (T - 1)) / T;
+        [...p, ...b.normal, u, v].forEach((x, a) => { sums[a] += x; });
+        if (corners % TURF_SAMPLE === 0) samples.push([corners, ...p.map(r6), ...b.normal.map(r6), r6(u), r6(v)]);
+      }
+      const tri = blades[k].triangles;
+      for (let t = 0; t + 2 < tri.length; t += 3, indices += 3) {
+        if (triangles.length < 60) triangles.push(first + tri[t], first + (b.front ? tri[t + 1] : tri[t + 2]), first + (b.front ? tri[t + 2] : tri[t + 1]));
+      }
+    });
+  }
+  return {
+    source: 'waterfront/landscape/blades.js createBladeField in the game\'s page (capture-turf-tufts.mjs) and its vertex shader (core/grass-blades.mjs)',
+    points,
+    frame: { point: best, eye: eye.map((v) => r6(v)), origin, tufts: n, blades: drawn, front, corners, indices, sums: sums.map(r6), samples, triangles },
+  };
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites'], [TURF_REFERENCE_FILE, text(await exportTurfReference()), 'reference turf']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

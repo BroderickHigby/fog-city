@@ -82,6 +82,7 @@ import { PARK_SHAPES, PARK_HAIR, PARK_PART, PARK_PROPS, PARK_PROP, parkPropTints
 import { Props as ParkProps } from '../../waterfront/park-life/props.js';
 import { readParkArt } from './capture-park-art.mjs';
 import { gameKites } from './game-kites.mjs';
+import { exportGrass } from './grass-scene.mjs';
 import { KITE_KINDS, KITE_PART, STAKES_ORIGIN, kiteTints } from '../core/kites.mjs';
 import { EV_BASES, FLEET_TIER_FILES } from '../../waterfront/fleet-tiers.mjs';
 import { bakeFigures, FIGURES_FILE, FIGURE_MATERIAL } from './game-figures.mjs';
@@ -3593,6 +3594,12 @@ export async function exportScene(id = 'embarcadero') {
   // Marina Green's kites (where each flies and its turn are the drive's: kitesPacked)
   const kites = await exportKites(slice);
   files.set(kites.view.file, kites.file);
+  // The grass blades near the cab on the coastal meadows and Pier 39's beds: the game's own tufts near
+  // the drive's streets (capture-turf-tufts.mjs), their leaf colours and the blades' finish (the app makes
+  // the blades, as the game's field keeps them)
+  const grass = exportGrass();
+  if (!grass) throw new Error('no grass tufts: run node visionos/tools/capture-turf-tufts.mjs');
+  for (const [name, bytes] of grass.files) files.set(name, bytes);
   // The Bay's boats and the catamaran at the Ferry Building's float (where each floats and its turn
   // are the drive's: boatsPacked)
   const boats = exportBoats();
@@ -3790,6 +3797,7 @@ export async function exportScene(id = 'embarcadero') {
     animals: animalsView,
     parkLife: parkLife.view,
     kites: kites.view,
+    grass: grass.view,
     boats: boats.view,
     airTaxis: airTaxis.view,
     ...(publicArt ? { publicArt: publicArt.view } : {}),

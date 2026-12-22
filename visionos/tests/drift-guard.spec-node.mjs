@@ -5050,3 +5050,108 @@ test('Marina Green\'s kites are still flown as marina-boulevard/index.js flies t
   const drive = read('visionos/core/drive-core.mjs');
   assert.ok(drive.includes('kites?.step(scenic * DT, { x: car.x, z: car.z });') && drive.includes('const kites = harness ? null : createKites({ ground });'));
 });
+
+test('the grass blades near the cab are still kept, bent and coloured as blades.js does it (core/grass-blades.mjs and GrassBlades.swift carry its sums)', async () => {
+  const blades = read('waterfront/landscape/blades.js'), turf = read('waterfront/landscape/turf.mjs'), coastal = read('waterfront/landscape/coastal-shader.mjs');
+  const mirror = read('visionos/core/grass-blades.mjs'), swift = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/GrassBlades.swift');
+  const { BLADE_EDITS, BLADE_EXPORTS } = await import('../tools/capture-turf-tufts.mjs');
+  // (the capture's edits to blades.js in the page: each still in it once; the pieces it hands out still its own)
+  for (const [name, [from]] of Object.entries(BLADE_EDITS)) assert.equal(blades.split(from).length - 1, 1, `blades.js: the capture's "${name}" edit`);
+  for (const name of ['createBladeField', 'BLADE_QUALITY', 'tuftGeometry', 'REBUILD_M', 'KEEP_M', 'CHUNK_M', 'TUFT_STRIDE', 'chunkTufts', 'keepAt']) {
+    assert.ok(BLADE_EXPORTS.includes(name) && new RegExp(`\\b${name}\\b`).test(blades), `blades.js: ${name}`);
+  }
+  // (the vertex shader's lines, each as the game has it and as the JavaScript and the Swift write it)
+  for (const [game, js, kit] of [
+    ['float grassYaw = tuftA.w + blade.z;', 'const grassYaw = yaw + byaw, cy = Math.cos(grassYaw), sy = Math.sin(grassYaw);', 'let grassYaw = yaw + byaw, cy = cos(grassYaw), sy = sin(grassYaw)'],
+    ['vec3 objectNormal = normalize( vec3( sin( grassYaw ), 1.7, cos( grassYaw ) ) );', 'const nl = Math.hypot(Math.sin(grassYaw), 1.7, Math.cos(grassYaw));', 'let n = simd_normalize(SIMD3(sin(grassYaw), 1.7, cos(grassYaw)))'],
+    ['float dCar = length(vec3(root.xz - grassFocus.xy, max(0.0, cameraPosition.y - root.y - 3.0)));', 'const dCar = Math.hypot(root[0] - focus.x, root[2] - focus.z, Math.max(0, eye[1] - root[1] - 3));', 'let carX = root.x - focus.x, carZ = root.z - focus.z, carY = max(0, eye.y - root.y - 3)'],
+    ['float keep = min( 2.0, 1.25 * pow( grassKeep.x / max( dCar, 0.01 ), grassKeep.y ) );', 'const keepNow = Math.min(2, 1.25 * Math.pow(keep[0] / Math.max(dCar, 0.01), keep[1]));', 'let keepNow = min(2, 1.25 * pow(spec.near / max(dCar, 0.01), spec.power))'],
+    ['float alive = ( 1.0 - smoothstep( keep * 0.8, keep, tuftB.z ) ) * ( 1.0 - smoothstep( grassKeep.z * 0.82, grassKeep.z, dCar ) );', 'const alive = (1 - smoothstep(keepNow * 0.8, keepNow, tuftB[2])) * (1 - smoothstep(keep[2] * 0.82, keep[2], dCar));', 'let alive = (1 - smoothstep(keepNow * 0.8, keepNow, rank)) * (1 - smoothstep(spec.radius * 0.82, spec.radius, dCar))'],
+    ['vec2 rel = root.xz - grassFocus.xy;', 'const rel = [root[0] - focus.x, root[2] - focus.z];', 'let rel = SIMD2(carX, carZ)'],
+    ['vec2 ahead = vec2( sin( grassFocus.z ), - cos( grassFocus.z ) );', 'const ahead = [Math.sin(focus.heading), -Math.cos(focus.heading)], across = [-ahead[1], ahead[0]];', 'let ahead = SIMD2(sin(focus.heading), -cos(focus.heading)), across = SIMD2(-ahead.y, ahead.x)'],
+    ['vec2 across = vec2( - ahead.y, ahead.x );', 'across = [-ahead[1], ahead[0]]', 'across = SIMD2(-ahead.y, ahead.x)'],
+    ['float under = ( 1.0 - smoothstep( 2.1, 2.6, abs( dot( rel, ahead ) ) ) ) * ( 1.0 - smoothstep( 0.8, 1.1, abs( dot( rel, across ) ) ) );', 'const under = (1 - smoothstep(2.1, 2.6, Math.abs(rel[0] * ahead[0] + rel[1] * ahead[1]))) * (1 - smoothstep(0.8, 1.1, Math.abs(rel[0] * across[0] + rel[1] * across[1])));', 'let under = (1 - smoothstep(2.1, 2.6, abs(simd_dot(rel, ahead)))) * (1 - smoothstep(0.8, 1.1, abs(simd_dot(rel, across))))'],
+    ['float bladeH = tuftB.x * blade.w * alive * ( 1.0 - 0.75 * under );', 'const bladeH = tuftB[0] * bh * alive * (1 - 0.75 * under);', 'let bladeH = height * bh * alive * (1 - 0.75 * under)'],
+    ['float dCam = distance( cameraPosition, root );', 'const dCam = Math.hypot(eye[0] - root[0], eye[1] - root[1], eye[2] - root[2]);', 'let dCam = simd_length(toEye)'],
+    ['float bladeW = tuftB.y * max( 0.55, dCam / 9.0 ) * step( 0.002, bladeH );', 'const bladeW = tuftB[1] * Math.max(0.55, dCam / 9) * (bladeH < 0.002 ? 0 : 1);', 'guard bladeH >= 0.002,'],
+    ['float bladeW = tuftB.y * max( 0.55, dCam / 9.0 ) * step( 0.002, bladeH );', 'const bladeW = tuftB[1] * Math.max(0.55, dCam / 9) * (bladeH < 0.002 ? 0 : 1);', 'let bladeW = width * max(0.55, dCam / 9)'],
+    ['float spread = clamp( 0.85 + tuftB.x * 2.2, 0.9, 1.5 ) * min( 1.0, alive * 3.0 );', 'const spread = clamp(0.85 + tuftB[0] * 2.2, 0.9, 1.5) * Math.min(1, alive * 3);', 'let spread = min(max(0.85 + height * 2.2, 0.9), 1.5) * min(1, alive * 3)'],
+    ['float lean = bladeLean * ( 0.6 + tuftB.x * 2.0 ) + tuftB.w * 0.5 + under * 1.4;', 'const lean = b.lean * (0.6 + tuftB[0] * 2) + tuftB[3] * 0.5 + under * 1.4;', 'let lean = Double(blade.lean) * (0.6 + height * 2) + tuftLean * 0.5 + under * 1.4'],
+    ['vec3 local = vec3( position.x * bladeW, t * bladeH, lean * t * t * bladeH );', 'const local = [px * bladeW, t * bladeH, lean * t * t * bladeH];', 'let lx = px * bladeW, lz = lean * t * t * bladeH'],
+    ['local.y *= inversesqrt( 1.0 + lean * lean * t * t );', 'local[1] *= 1 / Math.sqrt(1 + lean * lean * t * t);', 'let ly = t * bladeH / (1 + lean * lean * t * t).squareRoot()'],
+    ['float wave = sin( dot( root.xz, vec2( 0.23, 0.09 ) ) - grassFocus.w * 1.7 ) * 0.6', 'const wave0 = root[0] * 0.23 + root[2] * 0.09 - seconds * 1.7, wave1 = root[0] * 0.06 + root[2] * 0.31 - seconds * 2.9;', 'let wave0 = root.x * 0.23 + root.z * 0.09 - seconds * 1.7, wave1 = root.x * 0.06 + root.z * 0.31 - seconds * 2.9'],
+    ['+ sin( dot( root.xz, vec2( 0.06, 0.31 ) ) - grassFocus.w * 2.9 + blade.z ) * 0.4;', 'const wave = Math.sin(wave0) * 0.6 + Math.sin(wave1 + byaw) * 0.4;', 'let wave = sin(wave0) * 0.6 + sin(wave1 + byaw) * 0.4'],
+    ['vec2 sway = vec2( 0.93, 0.36 ) * ( 0.35 + 0.65 * wave ) * t * t * bladeH * 0.32;', 'const sway = 0.35 + 0.65 * wave, sx = 0.93 * sway * t * t * bladeH * 0.32, sz = 0.36 * sway * t * t * bladeH * 0.32;', 'let sway = (0.35 + 0.65 * wave) * bladeH * 0.32'],
+    ['vec2 offset = vec2( ct * blade.x + st * blade.y, - st * blade.x + ct * blade.y ) * spread;', 'const offset = [(ct * bx + st * bz) * spread, (-st * bx + ct * bz) * spread];', 'let offsetX = (ct * bx + st * bz) * spread, offsetZ = (-st * bx + ct * bz) * spread'],
+    ['+ vec3( cy * local.x + sy * local.z + sway.x, local.y, - sy * local.x + cy * local.z + sway.y );', 'positions.push(root[0] + offset[0] + cy * local[0] + sy * local[2] + sx, root[1] + local[1], root[2] + offset[1] - sy * local[0] + cy * local[2] + sz);', 'let wx = root.x + offsetX + cy * lx + sy * lz + 0.93 * swayT - origin.x'],
+    ['vGrassVar = fract( tuftB.z * 37.0 + blade.z * 0.61 );', 'export const bladeVariation = (rank, bladeYaw) => fract(rank * 37 + bladeYaw * 0.61);', 'let variation = (rank * 37 + byaw * 0.61) - (rank * 37 + byaw * 0.61).rounded(.down)'],
+  ]) {
+    assert.ok(blades.includes(game), `blades.js: ${game}`);
+    assert.ok(mirror.includes(js), `core/grass-blades.mjs: ${js}`);
+    assert.ok(swift.includes(kit), `GrassBlades.swift: ${kit}`);
+  }
+  // (the fragment shader's colour and light, and the turf colour it reads: in the JavaScript the scene's picture is made by)
+  for (const [game, js] of [
+    ['vec3 leafColor = turfColor( vGrass, dot( vGrass, vec3( 0.2126, 0.7152, 0.0722 ) ) );', 'return turfColor(c, c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2]);'],
+    ['vec3 grassRoot = leafColor * vec3( 0.72, 0.79, 0.71 );', 'const root = [leaf[0] * 0.72, leaf[1] * 0.79, leaf[2] * 0.71];'],
+    ['vec3 grassTip = leafColor * mix( vec3( 1.08, 1.28, 0.98 ), vec3( 1.62, 1.44, 0.88 ), vGrassVar );', 'const tipTint = [mix(1.08, 1.62, variation), mix(1.28, 1.44, variation), mix(0.98, 0.88, variation)];'],
+    ['diffuseColor.rgb = mix( grassRoot, grassTip, smoothstep( 0.0, 0.85, vGrassT ) ) * ( 0.86 + 0.28 * vGrassVar ) * ( 1.0 - 0.14 * grassWet );', 'const s = smoothstep(0, 0.85, t), shade = (0.86 + 0.28 * variation) * (1 - 0.14 * wet);'],
+  ]) {
+    assert.ok(blades.includes(game), `blades.js: ${game}`);
+    assert.ok(mirror.includes(js), `core/grass-blades.mjs: ${js}`);
+  }
+  assert.ok(mirror.includes('export const LUMA = Object.freeze([0.2126, 0.7152, 0.0722]);'));
+  for (const [game, js] of [
+    ['float dry = smoothstep( -0.09, 0.055, photo.r - photo.g );', 'const dry = smoothstep(-0.09, 0.055, photo[0] - photo[1]);'],
+    ['vec3 leaf = mix( vec3( 0.32, 0.94, 0.21 ), vec3( 0.42, 0.83, 0.185 ), dry );', 'const leaf = [mix(0.32, 0.42, dry), mix(0.94, 0.83, dry), mix(0.21, 0.185, dry)];'],
+    ['return mix( leaf * min( luma, 0.28 ), photo, 0.16 );', 'const m = Math.min(luma, 0.28);'],
+  ]) {
+    assert.ok(coastal.includes(game), `coastal-shader.mjs TURF_COLOR: ${game}`);
+    assert.ok(mirror.includes(js), `core/grass-blades.mjs: ${js}`);
+  }
+  // (the finish: rough .88, no metal, both sides; its specular light off)
+  assert.ok(blades.includes("const material = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, metalness: 0, side: T.DoubleSide });"));
+  assert.ok(blades.includes('reflectedLight.directSpecular *= 0.0;') && blades.includes('reflectedLight.indirectSpecular *= 0.0;'));
+  assert.ok(read('visionos/tools/grass-scene.mjs').includes('export const GRASS_FINISH = Object.freeze({ roughness: 0.88, metallic: 0, specular: 0 });'));
+  // (the field: its settings, which chunks it wants, what it keeps of each, and when it makes its list again; GrassField's lines)
+  for (const [game, kit] of [
+    ['high: Object.freeze({ radius: 40, near: 4.5, power: 1.9, capacity: 14000, budgetMs: 2.5 }),', null],
+    ['const REBUILD_M = 1;', null],
+    ['const KEEP_M = 48;', null],
+    ['const r = spec.radius + CHUNK_M;', 'let r = scene.spec.radius + size, reach = scene.spec.radius + scene.rebuildM'],
+    ['if (!boxWithin(raster.bounds, x, z, r)) continue;', 'guard (bx * bx + bz * bz).squareRoot() <= r else { continue }'],
+    ['for (let cx = Math.floor(Math.max(x0, x - r) / CHUNK_M); cx <= Math.floor(Math.min(x1, x + r) / CHUNK_M); cx++)', 'let cx0 = Int((max(b[0], x - r) / size).rounded(.down)), cx1 = Int((min(b[2], x + r) / size).rounded(.down))'],
+    ['for (let cz = Math.floor(Math.max(z0, z - r) / CHUNK_M); cz <= Math.floor(Math.min(z1, z + r) / CHUNK_M); cz++) {', 'let cz0 = Int((max(b[1], z - r) / size).rounded(.down)), cz1 = Int((min(b[3], z + r) / size).rounded(.down))'],
+    ["if (d <= spec.radius + REBUILD_M) out.push({ key: raster.site.id + ':' + cx + ',' + cz, raster, cx, cz, d });", 'if d <= reach { out.append((Want(key: GrassChunkKey(raster: index, cx: cx, cz: cz), d: d), out.count)) }'],
+    ['return out.sort((a, b) => a.d - b.d);', 'out.sort { a, b in a.want.d != b.want.d ? a.want.d < b.want.d : a.order < b.order }'],
+    ['if (!chunk || !chunk.data.length) continue;', 'guard let chunk = tufts.chunks[want.key], chunk.count > 0 else { continue }'],
+    ['const prefix = keptCount(data, keepAt(Math.max(0, want.d - REBUILD_M), spec.near, spec.power));', 'let prefix = keptCount(chunk, below: Self.keepAt(max(0, want.d - rebuild), near: spec.near, power: spec.power))'],
+    ['if (keepAt(want.d + CHUNK_M * Math.SQRT2 + REBUILD_M, spec.near, spec.power) >= 1) {', 'if Self.keepAt(want.d + scene.chunkM * 2.0.squareRoot() + rebuild, near: spec.near, power: spec.power) >= 1 {'],
+    ['const count = Math.min(prefix, spec.capacity - n);', 'let count = min(prefix, spec.capacity - out.count)'],
+    ['for (let i = 0; i < prefix && n < spec.capacity; i++) {', 'while i < prefix && out.count < spec.capacity {'],
+    ['if (data[o + 6] >= keepAt(Math.max(0, d - REBUILD_M), spec.near, spec.power) || d > spec.radius + REBUILD_M) continue;', 'let gone = Double(t.rank) >= Self.keepAt(max(0, d - rebuild), near: spec.near, power: spec.power) || d > spec.radius + rebuild'],
+    ['if (n >= spec.capacity) break;', 'if out.count >= spec.capacity { break }'],
+    ['if (Number.isFinite(eyeY) && eyeY - ground(focus.x, focus.z) > spec.radius + 8) {', 'if let eyeY, let ground, eyeY - ground > scene.spec.radius + 8 {'],
+    ['if (chunks.has(want.key)) continue;', 'for want in list where cached[want.key] == nil {'],
+    ['if (chunkDistance(chunk.cx, chunk.cz, focus.x, focus.z) > spec.radius + KEEP_M) chunks.delete(key);', 'cached = cached.filter { Self.chunkDistance($0.value.cx, $0.value.cz, x, z, size: scene.chunkM) <= keep }'],
+    ['if (dirty || Math.hypot(focus.x - built.x, focus.z - built.z) > REBUILD_M) {', 'guard dirty || moved > scene.rebuildM else { return false }'],
+  ]) {
+    assert.ok(blades.includes(game), `blades.js: ${game}`);
+    if (kit) assert.ok(swift.includes(kit), `GrassBlades.swift: ${kit}`);
+  }
+  for (const [game, kit] of [
+    ['return Math.min(2, 1.25 * Math.pow(near / Math.max(distance, 0.01), power));', 'min(2, 1.25 * pow(near / max(distance, 0.01), power))'],
+    ['return Math.hypot(Math.max(ax - x, 0, x - ax - CHUNK_M), Math.max(az - z, 0, z - az - CHUNK_M));', 'let dx = max(ax - x, 0, x - ax - size), dz = max(az - z, 0, z - az - size)'],
+    ['if (data[mid * TUFT_STRIDE + 6] < keep) lo = mid + 1;', 'if Double(tufts.tufts[chunk.first + mid].rank) < keep { lo = mid + 1 } else { hi = mid }'],
+    ['return Math.hypot(Math.max(bounds[0] - x, 0, x - bounds[2]), Math.max(bounds[1] - z, 0, z - bounds[3])) <= r;', 'let bx = max(b[0] - x, 0, x - b[2]), bz = max(b[1] - z, 0, z - b[3])'],
+  ]) {
+    assert.ok(turf.includes(game), `turf.mjs: ${game}`);
+    assert.ok(swift.includes(kit), `GrassBlades.swift: ${kit}`);
+  }
+  // (main.js steps the coastal ground, and its field, with the car once a frame; the app with the cab)
+  assert.ok(main.includes('groundCover.update(sceneryViewer,camera.position.y);'));
+  assert.ok(main.includes("const sceneFocus = mode === 'flight' ? flight.pose : walking.player ?? car;"));
+  assert.ok(read('waterfront/landscape/ground.js').includes('field.update(car, performance.now() / 1000, eyeY);'));
+  assert.ok(read('waterfront/landscape/ground.js').includes("const field = createBladeField(scene, { ground, quality: low ? 'low' : 'high', wet: fcUniforms.fcWet });"));
+  assert.ok(read('visionos/FogCityVision/Sources/DriveSession.swift').includes('grassBlades?.update(x: out.frame[.x], z: out.frame[.z], heading: out.frame[.heading], groundY: out.frame[.y], eye: e)'));
+});

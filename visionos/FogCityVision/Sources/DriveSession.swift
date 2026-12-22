@@ -94,6 +94,8 @@ final class DriveSession {
     private var kites: ParkPropsView?
     /// The kind of the kites' pieces that is a line's cord, drawn a pixel wide at least.
     private var kiteLine: Int?
+    /// The grass blades near the cab on the coastal meadows and Pier 39's beds (GrassBladesView), or nil with -grassBlades NO.
+    private var grassBlades: GrassBladesView?
     private var publicArt: PublicArtPieces?
     /// The opening race's fans along the kerbs (made at the first race), and the cast the drive was handed.
     private var raceFans: RaceFans?
@@ -728,6 +730,17 @@ final class DriveSession {
                     say("could not load the kites \(scene.file): \(error)")
                 }
             }
+            // The grass blades near the cab: the game's own tufts near the streets, kept as its blade field keeps them.
+            if model.grassBlades, let scene = manifest.grass {
+                do {
+                    let made = try GrassBladesView(scene: scene, dir: dir) { [weak self] entity in self?.lightFromSky(entity) }
+                    world.addChild(made.root)
+                    grassBlades = made
+                    say("grass blades: \(made.summary)")
+                } catch {
+                    say("could not load the grass tufts \(scene.tufts.file): \(error)")
+                }
+            }
             // The public art beside the course: the game's own shapes in their places; the drive says which model of each shows.
             if model.publicArt, let scene = manifest.publicArt {
                 do {
@@ -1313,6 +1326,8 @@ final class DriveSession {
         parkProps?.update(out.parkProps, part: out.parkLife?.prop, read: out.parkRead)
         kites?.update(out.kites, part: manifest.kites?.pieces.part, read: out.parkRead,
                       cords: kiteLine.map { ParkPropMesh.Cords(kind: $0, eye: e, pixel: ParkPropsView.headsetPixel) })
+        // (main.js frame: groundCover.update(sceneryViewer, camera.position.y), the car its focus)
+        grassBlades?.update(x: out.frame[.x], z: out.frame[.z], heading: out.frame[.heading], groundY: out.frame[.y], eye: e)
         fareMarks?.update(out.fareMark, style: runner.shift?.mark)
         playgroundMarkers?.update(dt: dt, eye: e, shown: (out.hud ?? model.hud).playground?.view)
         streetcars?.update(out.streetcars, viewer: e)
@@ -1363,7 +1378,7 @@ final class DriveSession {
                 model.frameRate = "\(Int((Double(times.count) / seconds).rounded())) frames a second, 95% within \(ms(0.95)) ms; game tick \(one(work.tickMedian)) ms"
             }
             let clipsPlayed = contact?.played.values.reduce(0, +) ?? 0
-            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(footsteps?.played ?? 0) footsteps, \(parked?.shown ?? 0) parked cars in view, \(kerbWhole?.shown ?? 0) kerb cars whole, \(sideCurbs?.shown ?? 0) chunks of side-street kerbs up, \(traffic?.shown ?? 0) traffic cars in sight, \(people?.shown ?? 0) people in sight (\(people?.meshes ?? 0) figure frames made so far), \(animals?.shown ?? 0) dogs and pigeons (\(animals?.meshes ?? 0) poses made), \(boats?.shown ?? 0) boats, \(airTaxis?.shown ?? 0) air taxis, \(publicArt?.shown ?? 0) pieces of public art, \(parkLife?.groups ?? 0) groups in the parks (\(parkLife?.parts ?? 0) parts, \(parkProps?.props ?? 0) props), \(kites?.props ?? 0) kite pieces\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
+            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(footsteps?.played ?? 0) footsteps, \(parked?.shown ?? 0) parked cars in view, \(kerbWhole?.shown ?? 0) kerb cars whole, \(sideCurbs?.shown ?? 0) chunks of side-street kerbs up, \(traffic?.shown ?? 0) traffic cars in sight, \(people?.shown ?? 0) people in sight (\(people?.meshes ?? 0) figure frames made so far), \(animals?.shown ?? 0) dogs and pigeons (\(animals?.meshes ?? 0) poses made), \(boats?.shown ?? 0) boats, \(airTaxis?.shown ?? 0) air taxis, \(publicArt?.shown ?? 0) pieces of public art, \(parkLife?.groups ?? 0) groups in the parks (\(parkLife?.parts ?? 0) parts, \(parkProps?.props ?? 0) props), \(kites?.props ?? 0) kite pieces, \(grassBlades?.stats.tufts ?? 0) grass tufts (most \(grassBlades?.stats.most ?? 0))\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
         }
     }
 

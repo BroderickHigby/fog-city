@@ -43,6 +43,10 @@
 # draw it: its seven patches with their meshes, and its drives' shoulders, lawn verges and walks
 # (`node visionos/tools/capture-park-ground.mjs`, about 35 minutes; committed; it goes into city.fcm
 # and side-curbs.fcm, not into the app by itself).
+# Resources/Turf holds the grass tufts the game's blade field (waterfront/landscape/blades.js) keeps
+# near the drive's streets, from the lawns and beds its ground grows them on (`node
+# visionos/tools/capture-turf-tufts.mjs`, about 2 minutes; committed; they go into grass.fcm and
+# grass-tufts.bin, not into the app by themselves).
 # Assets.xcassets holds the app icon: its three layers are drawn from the game's loading-screen logo
 # (src/ui/loading/logo.svg) by the third pre-build script (visionos/tools/draw-vision-icon.sh, which
 # runs tools/make-vision-icon.swift with the Mac's fonts); only the catalog's Contents.json is

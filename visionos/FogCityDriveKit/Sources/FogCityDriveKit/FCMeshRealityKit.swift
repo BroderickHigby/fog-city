@@ -269,6 +269,12 @@ public final class FCMeshBuilder {
                 sampler.magFilter = .nearest
                 sampler.mipFilter = .notMipmapped
                 sampler.maxAnisotropy = 1
+            } else if m.filter == "linear" {
+                // columns of colour each read at their middle, filtered along them only: no mips to average them
+                sampler.minFilter = .linear
+                sampler.magFilter = .linear
+                sampler.mipFilter = .notMipmapped
+                sampler.maxAnisotropy = 1
             } else {
                 sampler.minFilter = .linear
                 sampler.magFilter = .linear
@@ -320,6 +326,7 @@ public final class FCMeshBuilder {
             pbr.clearcoat = .init(floatLiteral: coat)
             pbr.clearcoatRoughness = .init(floatLiteral: m.clearcoatRoughness ?? 0.05)
         }
+        if let specular = m.specular { pbr.specular = .init(floatLiteral: specular) }
         if m.doubleSided == true || options.doubleSidedEverything { pbr.faceCulling = .none }
         switch m.alpha {
         case "blend":

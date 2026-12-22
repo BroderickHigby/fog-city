@@ -140,6 +140,9 @@ final class AppModel {
     /// Marina Green's kites fly as the game's boulevard flies them (scene.json `kites`); -kites NO
     /// leaves the sky over the Green empty.
     let kites = UserDefaults.standard.object(forKey: "kites") == nil || UserDefaults.standard.bool(forKey: "kites")
+    /// The grass blades near the cab on the coastal meadows and Pier 39's beds, as the game's blade field
+    /// keeps them (scene.json `grass`); -grassBlades NO leaves the lawns their photographed ground alone.
+    let grassBlades = UserDefaults.standard.object(forKey: "grassBlades") == nil || UserDefaults.standard.bool(forKey: "grassBlades")
     /// The fare's rider slowly looks about while seated, as the game's does (the body skinned, its
     /// head turned each frame); -riderLooks NO holds their first seated frame's pose.
     let riderLooks = UserDefaults.standard.object(forKey: "riderLooks") == nil || UserDefaults.standard.bool(forKey: "riderLooks")

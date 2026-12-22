@@ -60,6 +60,7 @@ jobs:
           node visionos/tools/capture-far-city.mjs --check
           node visionos/tools/capture-ground-cover.mjs --check
           node visionos/tools/capture-coastal-ground.mjs --check
+          node visionos/tools/capture-turf-tufts.mjs --check
           node visionos/tools/capture-park-ground.mjs --check
           node visionos/tools/capture-door-sounds.mjs --check
           node visionos/tools/capture-footsteps.mjs --check

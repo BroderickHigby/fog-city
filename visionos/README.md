@@ -832,6 +832,35 @@ Only rendering, head tracking, comfort and native input live in Swift.
   halfway between two nodes where the game's blends along that piece, and the lines are lit
   cords, not lines. `-kites NO` leaves the sky over the Green empty. Picture (the game's own page
   and the desk preview from one camera): `/mnt/project-files/visionos/marina-kites-game-vs-vision.png`.
+- **The grass blades near the cab.** On the photographed lawns and planted beds the game grows
+  blades of grass round the car (`waterfront/landscape/blades.js` `createBladeField`, made on
+  high quality): `turf.mjs` sows tufts in 8 m chunks of each site's turf raster, each with its
+  rank, turn, height, width, lean and the photograph's colour under it; the field keeps, of the
+  chunks within 41 m, the tufts whose rank the distance still keeps (`keepAt`: all near the car,
+  ever fewer away from it), makes its list again each time the car moves a metre, and draws each
+  tuft as a six-blade clump whose vertex shader bends, sizes and fades every blade (lying down
+  under the car's body, a pixel wide or more from the camera, leaning out from the clump) and
+  whose fragment shader colours it from the turf's colour, darker at the root, lighter at a tip
+  that varies blade by blade. Generating the chunks costs 1.5 to 8.5 ms each even with a JIT, so
+  the app does not grow them: `tools/capture-turf-tufts.mjs` runs the game's page and records
+  every tuft its own field ever keeps with the cab anywhere on the drive's streets (each way's
+  line from its start to its end, out to half the street's width; 59,156 tufts from Marina Green,
+  the Great Meadow, Upper Fort Mason and Pier 39's west park), and the game's own field built for
+  Node (`tools/game-blades.mjs`) keeps from them exactly what the page's kept at all 241 points
+  along the ways (the same tufts in the same order). The scene carries them (`grass-tufts.bin`,
+  28 bytes a tuft) with one picture of the fragment shader's colours by leaf (the tufts' 256
+  leaf colours, k-means in sRGB, worst 7.4 steps), blade and height up the blade (`grass.fcm`:
+  the game's roughness .88, no metal, its specular light off). The kit's `GrassField` keeps them
+  as the game's field does and `GrassBladeMesh` stands each blade where the vertex shader puts
+  it; the app's `GrassBladesView` writes them into one low-level mesh each time the field makes
+  its list again (at most about 2,500 tufts along the drive: 13,000 blades, 64,000 triangles).
+  Approximations: the wind's sway stands still at the clock's 0 (the blades as one frame of the
+  game's wind), each blade is wound toward the eye so RealityKit lights the side seen with the
+  game's one upward normal, and a lawn driven onto off the street shows only the tufts the
+  streets see. Not carried yet: the thatch shaded among the drawn blades (the coastal ground
+  darker within 40 m of the car). `-grassBlades NO` leaves the lawns bare. Picture (the game's own
+  page and the desk preview from one camera at the Great Meadow):
+  `/mnt/project-files/visionos/great-meadow-grass-game-vs-vision.png`.
 - **The nearest people as the game's own bodies.** The game draws the fourteen people nearest
   its camera within 64 m (70 m for one already drawn so, 80 m for the fare's rider, who comes
   first) not as the humanoid figure but as one of its skinned crowd bodies (`promenade/view.js`'s
@@ -2138,6 +2167,20 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     finish; the bundle in a bare context telling the module's info and pieces to the line; the
     scene's shapes the game's (each kite's triangles, the cord along y at 2 cm, the cloth's
     finish and glow, the lines' colour) and the kit's reference (`reference-kites.json`) fresh.
+  - The grass blades (`turf.spec-node.mjs`, 5 tests): the capture fresh, the page quiet while it
+    ran, every tuft within the field's reach of a street and each chunk in rank order; the game's
+    own blade field built for Node, run on the captured tufts at all 241 points along the ways,
+    keeping what the page's own field kept (the same count, a SHA-256 of the ranks in order, the
+    sums of their places to the bit) and the clump it draws the one the capture recorded; the
+    scene's tufts the capture's (place and rank to the bit, turn, height, width and lean within
+    half a unit, the photograph's colour), its leaf colours within a few steps, its one material
+    the game's finish; the blades standing, lying down under the cab, fading past the field's
+    reach and widening with the eye's distance as the vertex shader's sums make them, their front
+    toward the eye they lean to; and the kit's reference (`reference-turf.json`) fresh. A drift
+    guard pins blades.js's field and shader lines (each also in `core/grass-blades.mjs` and most
+    in `GrassBlades.swift`), turf.mjs's keep rule and the coastal shader's turf colour. Swift
+    `GrassTests` keep with `GrassField` what the game's field kept at every point and stand the
+    busiest point's blades as the reference has them (corners within 0.1 mm).
     The drift guard pins createKites' update lines (each also the core's, or its own words beside
     them), the boulevard's flying, pacing and glow lines, the boulevard's ground and main.js's
     call. Swift `KitesTests` read the shapes and finishes, pose the reference's pieces with
@@ -2660,6 +2703,12 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   stretch takes 9.1 to 9.2 ms with the animals and 8.6 to 9.0 ms without them. The artifact upload at the
   end failed on GitHub's side (ENOTFOUND). macos-15-intel and the Apple silicon jobs were
   cancelled without a runner.
+- Commit f0e96f7 (Marina Green's kites), 21:13 to 22:04 UTC on Dec 18: the Node job and the
+  scenery passed; macos-15-intel passed everything: 273 kit tests with 0 failures (6 skipped),
+  KitesTests among them, the timing without a JIT, the posing cost, the type-check against
+  visionOS (the generalised `ParkPropsView` and `ParkPropMesh.Cords` compile) and the icon;
+  macos-26-intel was cancelled during its kit tests after an hour with no log kept. The Apple
+  silicon jobs were cancelled without a runner.
 - Commit dcef3b4 (the groups' props, cb1afc3, with the turned tree normal compared within float
   precision), 20:27 to 21:10 UTC on Dec 18: the Node job (with `capture-park-art.mjs --check`)
   and the scenery passed; both Intel Macs passed every kit test (ParkLifeTests' three props tests
@@ -3547,6 +3596,15 @@ The cloud cannot measure or judge these:
     the palette) keeps a kite seen against the sun from going black, and whether the tails'
     colour steps halfway between nodes show where the game blends them; time the rewrite of the
     kites' mesh (about 1,800 corners a tick) with and without `-kites NO`.
+63. **The grass blades near the cab** (Dec 22: blades.js's tufts on the lawns by the Marina and
+    Pier 39): along the Great Meadow and Marina Green, with and without `-grassBlades NO`, time
+    the main thread's rewrite of the blades' mesh each time the cab moves a metre (up to about
+    89,000 corners and 64,000 triangles) and the frame's GPU time beside the far trees' load at the
+    Marina; say whether the blades seen from behind light as the game's do (each is wound toward
+    the eye with the game's one upward normal), whether their still wind reads as dead next to the
+    game's swaying blades (if so, the sway can run on the clock with a rewrite each frame), and
+    whether a blade a pixel wide shimmers in the headset (the game widens them with the camera's
+    distance, `dCam / 9`, for a flat screen).
 
 ## Street scenery from the running game
 

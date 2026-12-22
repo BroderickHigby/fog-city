@@ -17,6 +17,8 @@
 //     [--no-kites]               (no kites over Marina Green; with --eye within their reach they fly as the game's
 //                                boulevard flies them for the camera, at --kites-time=<s> of the page's clock, 47.3 by default;
 //                                --thin-kite-lines: their cords 4 cm thick at any distance, not a pixel wide at least)
+//     [--no-grass]               (no grass blades; else the tufts the game's blade field keeps round the cab, or with
+//                                --eye round the eye as the game's review camera keeps them, stood as GrassBladeMesh stands them)
 //   node visionos/tools/preview-scene.mjs [out.png] --race [--rivals=<0..7>] [--t=<seconds into the race>] [--look=..] [--chase]
 //     [--watch=<rival id>]   (a camera standing beside that rival's car, to see its driver)
 //     [--behind]             (with --watch: the camera behind that car instead, to see its lamps)
@@ -118,6 +120,47 @@ if (!args.includes('--no-kites')) {
   }
   if (pieces.length) { kites = { pieces }; console.log('kites: ' + pieces.length / 14 + ' pieces'); }
 }
+// the grass blades the game's blade field keeps round the cab (with --eye: round the eye, the field's focus
+// under the game's review camera, heading 0), the game's own field on the scene's tufts (tools/game-blades.mjs)
+// and each blade stood as the game's vertex shader stands it at the clock's 0 (core/grass-blades.mjs, as the
+// kit's GrassBladeMesh makes them: wound toward the eye, coloured from the scene's picture); --no-grass: none
+let grass = null;
+{
+  const sceneDir = join(root, 'visionos/FogCityVision/Resources/Scene/embarcadero/');
+  const view = args.includes('--no-grass') ? null : JSON.parse(readFileSync(sceneDir + 'scene.json', 'utf8')).grass;
+  if (view && existsSync(sceneDir + view.tufts.file)) {
+    const { readTurf, TUFT_STRIDE } = await import('./capture-turf-tufts.mjs');
+    const { gameBladeField } = await import('./game-blades.mjs');
+    const { tuftBlades } = await import('../core/grass-blades.mjs');
+    const bin = readFileSync(sceneDir + view.tufts.file), leafAt = new Map();
+    for (let i = 0; i < view.tufts.count; i++) leafAt.set(bin.readFloatLE(i * 28) + ',' + bin.readFloatLE(i * 28 + 8) + ',' + bin.readFloatLE(i * 28 + 12), bin[i * 28 + 27]);
+    const eyeAt = args.find((a) => a.startsWith('--eye='))?.slice(6).split(',').map(Number);
+    const focus = eyeAt ? { x: eyeAt[0], z: eyeAt[2], heading: 0 } : { x: pose.x, z: pose.z, heading: pose.heading };
+    const eye = eyeAt ?? [pose.x, pose.y + 1.25, pose.z];
+    const field = await gameBladeField(readTurf().rasters, view.lookLevel);
+    let generated = -1;
+    for (let k = 0; k < 1000; k++) { field.update(focus, 0, eye[1]); const g = field.field.info().generated; if (g === generated) break; generated = g; }
+    const kept = field.frame(), n = kept.length / TUFT_STRIDE, { variations: V, rows: R, width: W } = view.picture;
+    const origin = [Math.round(focus.x / 64) * 64, 0, Math.round(focus.z / 64) * 64];
+    const positions = [], normals = [], uvs = [], indices = [];
+    const r5 = (v) => Math.round(v * 1e5) / 1e5;
+    for (let i = 0; i < n; i++) {
+      const tuft = kept.subarray(i * TUFT_STRIDE, (i + 1) * TUFT_STRIDE), leaf = leafAt.get(tuft[0] + ',' + tuft[2] + ',' + tuft[6]) ?? 0;
+      tuftBlades(tuft, view.blades, { focus, seconds: 0, eye, keep: [view.spec.near, view.spec.power, view.spec.radius] }).forEach((b, k) => {
+        if (b.height < 0.002) return;
+        const first = positions.length / 3, u = (leaf * V + Math.min(V - 1, Math.floor(b.variation * V)) + 0.5) / W;
+        for (let c = 0; c < b.t.length; c++) {
+          positions.push(r5(b.positions[c * 3] - origin[0]), r5(b.positions[c * 3 + 1]), r5(b.positions[c * 3 + 2] - origin[2]));
+          normals.push(...b.normal.map(r5)); uvs.push(r5(u), r5(1 - (0.5 + b.t[c] * (R - 1)) / R));
+        }
+        const tri = view.blades[k].triangles;
+        for (let t = 0; t + 2 < tri.length; t += 3) indices.push(first + tri[t], first + (b.front ? tri[t + 1] : tri[t + 2]), first + (b.front ? tri[t + 2] : tri[t + 1]));
+      });
+    }
+    grass = { origin, positions, normals, uvs, indices };
+    console.log('grass: ' + n + ' tufts kept round ' + focus.x.toFixed(1) + ', ' + focus.z.toFixed(1) + ', ' + positions.length / 3 + ' corners, ' + indices.length / 3 + ' triangles');
+  }
+}
 // the F line's streetcars where the core has them now (--tram=<0|1>: a camera beside that car's right side)
 const trams = JSON.parse(bridge.streetcars());
 const tramPacked = bridge.streetcarPoses();
@@ -132,6 +175,7 @@ import * as T from 'three';
 const nearTrees = ${JSON.stringify(nearTrees)};
 const park = ${JSON.stringify(park)};
 const kites = ${JSON.stringify(kites)};
+const grass = ${JSON.stringify(grass)};
 const streetcars = ${JSON.stringify(streetcars)}, trams = ${JSON.stringify(trams)}, tram = ${JSON.stringify(tram)};
 const pose = ${JSON.stringify(pose)}, look = ${opt('look', 0)} * Math.PI / 180, chase = ${chase}, rivals = ${JSON.stringify(rivals)}, cells = ${JSON.stringify(cells)}, arrows = ${JSON.stringify(arrows)}, watch = ${JSON.stringify(watch)};
 const dir = '/visionos/FogCityVision/Resources/Scene/embarcadero/';
@@ -182,6 +226,8 @@ async function loadFCM(name, add = true) {
   // mipmaps, read with the road's anisotropy as the app reads them)
   const colourTex = (m) => {
     const t = tex(m.baseTex, true, m.filter === 'nearest', m.wrap === 'clamp');
+    // (a 'linear' picture is read without mips, as the app's sampler reads it: the grass's colours)
+    if (t && m.filter === 'linear') { t.minFilter = T.LinearFilter; t.generateMipmaps = false; t.anisotropy = 1; t.needsUpdate = true; }
     if (!t || !m.baseMips?.length || ${args.includes('--no-road-air')}) return t;
     t.mipmaps = [textures[m.baseTex].image, ...m.baseMips.map((i) => textures[i].image)];
     t.generateMipmaps = false; t.minFilter = T.LinearMipmapLinearFilter; t.anisotropy = 8; t.needsUpdate = true;
@@ -191,13 +237,15 @@ async function loadFCM(name, add = true) {
   const mats = head.materials.map((m) => Object.assign(m.unlit ? new T.MeshBasicMaterial({
     color: new T.Color().setRGB(m.base[0], m.base[1], m.base[2], T.LinearSRGBColorSpace), opacity: m.base[3] ?? 1, map: tex(m.baseTex, true),
     transparent: m.alpha === 'blend', depthWrite: m.alpha !== 'blend', side: m.doubleSided ? T.DoubleSide : T.FrontSide, toneMapped: false, fog: false,
-  }) : new T.MeshStandardMaterial({
+  }) : new (m.specular != null ? T.MeshPhysicalMaterial : T.MeshStandardMaterial)({
     color: new T.Color().setRGB(m.base[0], m.base[1], m.base[2], T.LinearSRGBColorSpace), opacity: m.base[3] ?? 1,
     transparent: m.alpha === 'blend', alphaTest: m.alpha === 'mask' ? m.cutoff : 0, depthWrite: m.depthWrite !== false,
     map: colourTex(m), roughness: m.roughness, metalness: m.metallic,
     roughnessMap: tex(m.roughnessTex ?? m.mrTex, false), metalnessMap: tex(m.mrTex, false), normalMap: tex(m.normalTex, false), aoMap: tex(m.occlusionTex, false), alphaMap: alphaTex(m),
     emissive: new T.Color().setRGB(...(m.emissive ?? [0, 0, 0]), T.LinearSRGBColorSpace), emissiveMap: tex(m.emissiveTex, true, m.filter === 'nearest'),
     side: m.doubleSided ? T.DoubleSide : T.FrontSide,
+    // (a material's specular level, as the app's PBR specular: the grass has none, as the game's blades shader zeroes it)
+    ...(m.specular != null && !m.unlit ? { specularIntensity: m.specular } : {}),
   }), { name: m.name ?? "" }));
   // (--draw=<m> with --eye: only the scenery chunks whose square is within that of the eye, as the
   // app's SceneryCulling draws them; the pack along the course and the park ride is too big to make whole)
@@ -533,6 +581,18 @@ if (kites && scene.kites) {
     : { kind: scene.kites.pieces.kinds.indexOf('line'), eye: camera.position, pixel: camera.fov * Math.PI / 180 / 800 });
   drawer.finish();
   console.log('kites drawn: ' + kites.pieces.length / 14 + ' pieces');
+}
+if (grass && scene.grass) {
+  const { materials } = await loadFCM(scene.grass.file, false);
+  const geo = new T.BufferGeometry();
+  geo.setAttribute('position', new T.Float32BufferAttribute(grass.positions, 3));
+  geo.setAttribute('normal', new T.Float32BufferAttribute(grass.normals, 3));
+  geo.setAttribute('uv', new T.Float32BufferAttribute(grass.uvs, 2));
+  geo.setIndex(grass.indices);
+  const mesh = new T.Mesh(geo, materials[0]);
+  mesh.position.set(grass.origin[0], grass.origin[1], grass.origin[2]);
+  world.add(mesh);
+  console.log('grass drawn: ' + grass.indices.length / 3 + ' triangles');
 }
 // (the land round the bay, far-land.fcm, and the bay's water out to its reach round the eye; --no-far-land: neither)
 if (scene.farLand && !${args.includes('--no-far-land')} && (await fetch(dir + scene.farLand.file, { method: 'HEAD' })).ok) {
