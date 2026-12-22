@@ -5321,3 +5321,39 @@ test('the Marina trail\'s kite fliers still stand, and their kites still swing a
   assert.ok(read('waterfront/main.js').includes('const trailLife = createTrailLife(scene,{trail:bikeTrail,ground,curbTop:trailCurbTop,harborGrade,low});'));
   assert.ok(drive.includes('const ground = (x, z) => roadGround(world, x, z);'));
 });
+
+test("One Maritime Plaza's curtain wall is still the glazing shader maritime-tower.mjs paints into its picture, over the frame the game builds in its tile", () => {
+  const glazing = read('waterfront/city-facades/maritime-glazing.js'), plaza = read('waterfront/city-facades/maritime-plaza.js');
+  const mine = read('visionos/tools/maritime-tower.mjs');
+  // (each number CURTAIN and curtainColour take from the shader)
+  for (const line of [
+    'vec2 panel = vec2(mpGlass.y / (mpGlass.x > 50.0 ? mpGlass.x/40.0 : mpGlass.x/20.0),',
+    'mpGlass.z / 4.38333);',
+    'float paneSeed = fract(sin(dot(cell,vec2(18.371,24.675)))*1920.13);',
+    'vec3 reflected = mix(vec3(.049,.079,.120),vec3(.028,.052,.092),smoothstep(0.0,1.0,ray.y));',
+    'float opaque = smoothstep(.58 - pixel.y*.5, .58 + max(.001,pixel.y)*.5, fraction.y);',
+    'vec3 glass = reflected * mix(.92,1.09,paneSeed);',
+    'glass = mix(glass, glass*.69 + vec3(.010,.013,.016), opaque);',
+    'float vertical = gridLine(panel.x,.016,pixel.x);',
+    'float rail = max(gridLine(panel.y,.010,pixel.y),gridLine(panel.y-.58,.008,pixel.y));',
+    'return mix(glass, vec3(.092,.101,.105),max(vertical,rail));',
+    "if(mpGlass.x > .0) roughnessFactor=.52;')",
+    'mpGlass = vec3(curtainWidth, (position.x+.5)*curtainWidth,facadePosition.y-12.2);',
+    "'#include <color_fragment>\\nif(mpGlass.x > .0) diffuseColor.rgb = curtainWall();'",
+  ]) assert.ok(glazing.includes(line), `maritime-glazing.js: ${line}`);
+  assert.ok(read('waterfront/city-facades/street-glass.js').includes('return 1.0 - smoothstep(halfWidth - width * .5, halfWidth + width * .5, distanceToLine);'));
+  for (const line of [
+    'sill: 12.2, floor: 4.38333, floors: 24,', 'longLights: 40, shortLights: 20, longOver: 50,',
+    'spandrel: 0.58, mullion: 0.016, rail: 0.010, spandrelRail: 0.008,',
+    'skyLow: [0.049, 0.079, 0.120], skyHigh: [0.028, 0.052, 0.092],',
+    'seedLow: 0.92, seedHigh: 1.09, spandrelShade: 0.69, spandrelAdd: [0.010, 0.013, 0.016],',
+    'frame: [0.092, 0.101, 0.105], roughness: 0.52,',
+    'const paneSeed = fract(Math.sin(cell[0] * 18.371 + cell[1] * 24.675) * 1920.13);',
+  ]) assert.ok(mine.includes(line), `maritime-tower.mjs: ${line}`);
+  // (the frame's own finish, the sill and the 24 floors to the top brace, and where the game adds it)
+  assert.ok(plaza.includes('const material=new THREE.MeshStandardMaterial({roughness:.74,metalness:.12});'));
+  assert.ok(mine.includes("name, base: [...base, 1], baseTex: null, metallic: 0.12, roughness: 0.74,"));
+  assert.ok(plaza.includes('const sill = 12.2, roof = 124.59, topBrace = 117.4;'));
+  assert.ok(read('waterfront/city-facades/index.js').includes('if (id === maritimeTile) group.add(maritimeTower());'));
+  assert.ok(read('waterfront/city.js').includes('const facades = createPhotoFacades(root);'));
+});

@@ -46,7 +46,9 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   content hash (`sliceVersion`) and hashes of every source file it read.
 - **What you see and hear.** `tools/export-scene.mjs` turns the game's own files into what
   RealityKit draws: the SF tiles (`public/tiles/sf`, ground, roads, buildings in the game's own
-  facades, rendered from its building material by `tools/capture-facades.mjs`), the landmark models at the game's placements, the game's taxi
+  facades, rendered from its building material by `tools/capture-facades.mjs`), the landmark models at the game's placements (and One
+  Maritime Plaza, which the game builds in code: its steel frame from the game's own boxes and its curtain wall from its glazing
+  shader, `tools/maritime-tower.mjs`), the game's taxi
   (the four-seat crossover, `cab-cross-open.glb`) with its rig (steering wheel, wheels, the
   rider's rear door, the driver's eyes where the game's seated driver has them), the clear-weather sun, water
   and sky in the look's own time of day (the sky drawn by the game's sky shader, `tools/capture-sky.mjs`), the land round the bay (the game's
@@ -3761,6 +3763,22 @@ The cloud cannot measure or judge these:
     trial and say whether North Point St looks as furnished as Bay St, whether the nearest parked
     cars there turn whole as on the course, and whether the frame time by Ghirardelli holds
     (the scenery drawn at once there is 1.78 M triangles, the most anywhere 1.98 M in the park).
+69. **One Maritime Plaza** (Dec 22: the dark tower at 300 Clay built from the game's own frame code,
+    its steel X-bracing over a curtain wall painted from the game's glazing shader): from the start
+    at the Ferry Building, look up and left over the Embarcadero Center and say whether the bracing
+    reads as the game's, and whether the curtain wall shimmers in either eye at that distance.
+70. **The game's fronts without the plain walls behind them** (Dec 22: the walls the game takes out
+    where its own fronts stand, and the pieces it puts in, `building-cuts.json`): pass 640 Davis at
+    route metre 700 and the warehouse past Pier 19 at 1,100 m and say whether the brick still
+    flickers in stripes, whether a plain wall shows through or beside any front, and whether
+    Embarcadero Center's bridges over Davis and Drumm and Pier 39's span over the Embarcadero
+    stand as the game has them, with no gap where a piece meets its building.
+71. **The colours of the game's own shaders** (Dec 22: `shader-looks.json`, the tints and the
+    pictures put through each colour fit): pass Pier 19 at route metre 1,100, 640 Davis at 700 and
+    the Agriculture Building and the harbour office, and say whether Pier 19's stone stands pale grey
+    as the game draws it rather than khaki, 640 Davis's brick clay red-brown with grey mortar (no
+    purple), the pale shed past Pier 19 there rather than brick, and whether any recoloured face
+    looks flat or blotched beside its neighbours in either eye.
 
 ## Street scenery from the running game
 
@@ -3796,7 +3814,12 @@ buildings' relief of cornices, bays and sills its nearest 36 buildings' (`buildi
 `BuildingDetailLayer`), so two stations 100 m apart had sent most of a street's relief twice,
 and until Dec 22 the pack drew 4.05 M triangles of relief where 2.34 M are different ones (1.9 M
 triangles fewer in all, the street detail's merged signs and blades among them; the drawn-at-once
-most by Ghirardelli fell from 2.38 M to below the test's 2.2 M). The headset draws a long stretch at once in both eyes, so repeated things come at
+most by Ghirardelli fell from 2.38 M to below the test's 2.2 M). Those big merged meshes are cut
+to the drive's reach triangle by triangle, and until Dec 22 a triangle went by its middle alone:
+the pier sheds' long sides are single triangles whose middles lie far out on the piers, so the
+pale shed past Pier 19 (the game's `south-waterfront.js`) was missing and the city's plain brick
+building behind it showed instead. A big triangle is now kept wherever any of it is within reach
+(7,600 triangles more). The headset draws a long stretch at once in both eyes, so repeated things come at
 the game's lighter tiers: palms at its middle tier, street trees at their far level, furniture
 and bike stations at LOD1, the roadside lamps without their close-up LOD0 batch. The game
 swaps the furniture nearest its camera for close-up models, which the capture leaves out for
@@ -3971,6 +3994,33 @@ place, angle, pitch, size, paint, scale) and counts the stations and pieces unde
 facade pieces, from 51 of 51 stations. Because the game plans kerb cars round what else is
 parked or passing at that moment, two captures can differ by a car, so the checks hold the
 pack to its own record and the record to the game's rules, never to a fixed list.
+
+**The colours of the game's own shaders.** Many of the game's models recolour their materials in
+the shader (`onBeforeCompile`): Pier 19's stone keeps a seventh of the stone scan's yellow-brown under
+a pale mineral coat (`embarcadero/pier-nine-south.js` `applyPierNineStoneCoating`), 640 Davis turns
+the pressed-brick scan's clay red-brown, the bulkheads darken their reveals and vestibules, Jefferson
+St's setts are drawn grey over a white material, and so on through some sixty modules. The capture
+reads a material's colour, picture and vertex colours, which is what the material holds before its
+shader, so on the headset Pier 19 stood khaki where the game draws it pale grey.
+`tools/capture-shader-looks.mjs` runs the game and stands the taxi at the building cuts' 52 stops;
+at each it draws every model there whose material has a shader edit of the game's (at most six
+models a material; not the tiles' own buildings, which the facade capture draws), alone, flat on
+from five sides, once through the game's shader and once through the material's plain one, each
+stopped where the light would begin and writing the colour handed to the light over the material's
+own colour and the vertex colour. The game's over the plain one, summed over the pixels both drew,
+is the material's tint; and for a material with a picture, the same two draws of a window of the
+picture's own texels, a texel a pixel, give a colour fit from the picture's texel to what the game's
+shader makes of it (a 3 x 3 matrix and an offset, least squares, its gains held within four so a
+channel the picture hardly has cannot turn its grain into blotches, the offset free so a shader that
+paints over its picture is fitted too; used where it explains the texels clearly better than the
+tint: Pier 19's coat misses by 0.016 where one tint missed by 0.149; `Scenery/<id>/shader-looks.json`,
+committed, `--check` in the Node job). Before the bake, `capture-scenery.mjs` `lookPictures` copies
+each such material's picture with every texel put through its fit (in Chromium: the pictures are
+the page's JPEG and PNG), and the bake lays the tint on the colour of each material without a
+picture (held within one). A single tint each was tried first: it lost every look paler than the
+picture (a white material cannot be brightened), Pier 19's coat among them, and would have turned
+640 Davis's mortar purple. `scenery.json` `looks` records the looks file's hash (`--check` fails
+when it changes), the materials it recoloured and the pictures it made.
 
 ## Known gaps in this first slice
 
@@ -4360,6 +4410,30 @@ corner within the capture's reach of a station (37), where the pack holds the ga
 Farther ones keep the city's plain building (`scene.json` `city.gameModels.beyondReach`), where the
 game draws its model. Before this, the app drew the plain block over the captured model, so at
 1800 Montgomery a white clapboard box stood where the game shows Hillstone's glazed dining room.
+
+The game also cuts into the buildings it keeps, and adds to them. Along the Embarcadero it mounts
+fronts of its own on the plain blocks (the piers' bulkheads, 640 Davis's brick front, the
+Agriculture Building's corner, the harbour office, Pier 17, the half passage: `waterfront/city.js`
+`prepareBuildingGeometry` and the fronts' mount) and takes out the walls they stand in front of,
+collapsing those triangles as it hides a whole building; some of those modules cut a wall short
+and splice triangles and corners of their own into the building's range; and
+`src/render/street-spans.ts` takes a building that spans a street out of the tile's mesh and draws
+it again in pieces with its columns (Embarcadero Center's bridges over Davis and Drumm, Pier 39
+over the Embarcadero). The city export had none of this, so the app drew the plain walls where the
+scenery holds the game's fronts: 640 Davis's brick flickered in stripes where the plain wall and the
+front lie in one plane, and the warehouse past Pier 19 showed city brick through the game's pale
+grey front. `tools/capture-building-cuts.mjs` runs the game, stands the taxi at every third
+scenery station (52 stops along the course, the park ride and the held trials), and reads each
+tile's building meshes once they have settled; against the tile's file, loaded with the game's own
+loader, it works out building by building which of the file's triangles the game leaves out and
+which triangles the game has that the file has not, with their corners as the game has them
+(`Scenery/<id>/building-cuts.json`, committed; `--check` in the Node job fails when the game's
+files change: 11,840 triangles out and 10,528 in, in 33 tile meshes). The export makes a building's
+cut where it comes within the scenery's reach of a station, where the pack holds the front (as with
+the buildings hidden whole), and a street-spanning building's wherever it stands, since its pieces
+are all in the record (`scene.json` `city.buildingCuts`: 103 buildings). `building-cuts.spec-node.mjs`
+runs the game's own 640 Davis module on its tile and holds the record to it, and checks that no
+city wall is left on 640 Davis's surveyed face.
 
 The land round the bay stands past the city as the game draws it. The web game's atmosphere
 (`waterfront/atmosphere.js`, on its full-quality path) draws eight landform masses

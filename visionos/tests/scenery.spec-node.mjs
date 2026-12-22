@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { bake, corridorKey, corridorOf, inputTrees, SCENERY_DIR, SCENERY_FORMAT, SCENERY_FORMAT_VERSION, TRAIL_MARKS, TRAIL_PAVING, TRAIL_SURFACE } from '../tools/capture-scenery.mjs';
 import { readFCMesh } from '../tools/fcmesh.mjs';
+import { lookKeyOf } from '../tools/capture-shader-looks.mjs';
 import { readPNG } from '../tools/road-air.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { createDriveCore, alongWays } from '../core/drive-core.mjs';
@@ -97,6 +98,23 @@ test('baking keeps the game\'s winding, texture orientation and colours', () => 
   }
   assert.equal(baked.materials[0].baseTex, 0);
   assert.equal(baked.images[0].mime, 'image/jpeg');
+});
+
+test('a material the game recolours in its shader bakes under its look\'s tint, by its name and colour, within one', () => {
+  const cap = tinyCapture();
+  cap.objects[0].instances[1].c = [0.25, 1, 1];
+  // (the tiny capture's paint: vertex colours over a grey of 0.5)
+  cap.geometries.g.color = b64(new Float32Array([1, 0.5, 0.25, 1, 1, 0.5, 0.25, 1, 1, 0.5, 0.25, 1]));
+  const looks = new Map([[lookKeyOf('paint', [0.5, 0.5, 0.5]), [2.4, 0.8, 1.5]], [lookKeyOf('paint', [0.6, 0.5, 0.5]), [0.1, 0.1, 0.1]]]);
+  const baked = bake([cap], { chunk: 150, looks });
+  assert.deepEqual(baked.stats.looks, ['paint']);
+  const bases = baked.nodes[0].parts.map((p) => baked.materials[p.material].base.slice(0, 3).map((c) => +c.toFixed(4))).sort((a, b) => b[0] - a[0]);
+  // (the tint's red takes the grey past one, the parts' colours back under it: held within one only after)
+  assert.deepEqual(bases, [[1, 0.2, 0.1875], [0.3, 0.2, 0.1875]]);
+  // (another colour under the same name is another material: untouched)
+  const other = tinyCapture();
+  other.materials.m.color = [0.7, 0.5, 0.5];
+  assert.deepEqual(bake([other], { chunk: 150, looks }).stats.looks, []);
 });
 
 test('the Marina trail\'s paving bakes with the picture of its own shader\'s paint, and a see-through cut drawn without depth is blended so', () => {
@@ -208,6 +226,16 @@ test('aggregate meshes are cut to the road corridor and chunked where their tria
   const both = bake([cap, next], { chunk: 150, corridor });
   assert.equal(both.stats.triangles, 2, 'the shared triangle once, the new one');
   assert.equal(both.stats.repeated, 1);
+  // a pier shed's long side as one triangle: its middle far out in the bay, its end on the street
+  // (the shed past Pier 19, south-waterfront.js): kept, and filed where it is within reach
+  const shed = tinyCapture();
+  shed.geometries.g.position = b64(new Float32Array([start.x, 0, start.z, start.x + 600, 0, start.z, start.x + 600, 10, start.z]));
+  shed.geometries.g.uv = null; shed.geometries.g.color = null; shed.geometries.g.count = 3;
+  shed.objects = [{ ...cap.objects[0], name: 'shed', center: [start.x + 300, 0, start.z] }];
+  const kept = bake([shed], { chunk: 150, corridor });
+  assert.equal(kept.stats.triangles, 1, 'the shed\'s side kept');
+  const [ci, cj] = /^scenery:(-?\d+)_(-?\d+)/.exec(kept.nodes[0].name).slice(1).map(Number);
+  assert.ok(Math.abs((ci + 0.5) * 150 - start.x) < 150 + 75 && cj === Math.floor(start.z / 150), `filed within reach of the street: ${kept.nodes[0].name}`);
 });
 
 // A street's props as the page sends them: the game's pooled instances by name, and what the game

@@ -49,6 +49,7 @@ import { heldChallenges, TRIAL_REACH_SHARE } from '../core/playground.mjs';
 import { buildKit } from '../../waterfront/street-life/kit.mjs';
 import { gameTrail } from './game-trail-life.mjs';
 import { fleetDrawLift } from '../../waterfront/vehicle-ground.mjs';
+import { LOOKS_FILE, lookFits, lookKeyOf, lookTints, readLooks } from './capture-shader-looks.mjs';
 
 const root = new URL('../../', import.meta.url);
 const ROOT_PATH = fileURLToPath(root);
@@ -765,7 +766,7 @@ const byTriangles = (map) => Object.fromEntries([...map.entries()].sort((a, b) =
  * `props`: what the game said of each prop (pageProps). `onCourse({ x, z })`: the opening race
  * keeps a kerb car there off its street.
  */
-export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor = corridor, nearChunk = null, nearBand = null, ways = [], props = [], onCourse = null, trailSurface = null } = {}) {
+export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor = corridor, nearChunk = null, nearBand = null, ways = [], props = [], onCourse = null, trailSurface = null, looks = null } = {}) {
   const geometries = new Map(), materials = new Map(), textures = new Map();
   const objects = [];
   for (const c of captures) {
@@ -774,6 +775,19 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
     for (const [id, t] of Object.entries(c.textures)) textures.set(id, t);
     // (a copy of each object and instance: the bake marks them, and a capture may be baked again)
     for (const o of c.objects) if (!PARK_GROUND.test(o.path.split('/')[0])) objects.push({ ...o, instances: o.instances.map((i) => ({ ...i })) });
+  }
+  // The colours the game's own shaders give its models' materials (capture-shader-looks.mjs: Pier 19's
+  // pale mineral coat over the yellow-brown stone scan, 640 Davis's red-brown over the yellow brick, ...):
+  // each such material's colour under its look's tint, by its name and colour.
+  // (the material's own colour may pass one here, a white one brightened: the part's colour, its vertex or
+  // instance colour, takes it back down, and the pack's colour is held within one, fcMaterialOf)
+  // (a material whose picture already carries its look, lookPictures, is left as it is)
+  const looked = new Set();
+  if (looks) for (const [id, m] of materials) {
+    const tint = looks.get(lookKeyOf(m.name, m.color));
+    if (!tint || m.pictureLook) { if (m.pictureLook) looked.add(m.name); continue; }
+    materials.set(id, { ...m, color: m.color.map((c, k) => c * tint[k]), looked: true });
+    looked.add(m.name);
   }
   // The Marina trail's paving wears the picture of its own shader's paint (pageTrailSurface) for its
   // scan: the same uvs, the scan's orientation and wrapping, a material of its own by the trail's name.
@@ -1142,10 +1156,22 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
           if (T) ck = chunkOf(T.foot[0], T.foot[2]);
           else if (aggregate) {
             const p = g.position, a = g.index[t] * 3, bb = g.index[t + 1] * 3, c3 = g.index[t + 2] * 3;
-            const x = (p[a] + p[bb] + p[c3]) / 3, y = (p[a + 1] + p[bb + 1] + p[c3 + 1]) / 3, z = (p[a + 2] + p[bb + 2] + p[c3 + 2]) / 3;
-            const wx = m[0] * x + m[4] * y + m[8] * z + m[12], wz = m[2] * x + m[6] * y + m[10] * z + m[14];
-            if (corridor && !corridor(wx, wz)) continue;
-            ck = chunkOf(wx, wz);
+            const wxz = (x, y, z) => [m[0] * x + m[4] * y + m[8] * z + m[12], m[2] * x + m[6] * y + m[10] * z + m[14]];
+            const A = wxz(p[a], p[a + 1], p[a + 2]), B = wxz(p[bb], p[bb + 1], p[bb + 2]), C = wxz(p[c3], p[c3 + 1], p[c3 + 2]);
+            let at = [(A[0] + B[0] + C[0]) / 3, (A[1] + B[1] + C[1]) / 3];
+            if (corridor && !corridor(at[0], at[1])) {
+              // (a big triangle, a pier shed's whole side, kept where any of it is within reach: its middle
+              // may lie far out on the pier while its end faces the street; filed under the first such place)
+              const span = Math.max(Math.hypot(B[0] - A[0], B[1] - A[1]), Math.hypot(C[0] - B[0], C[1] - B[1]), Math.hypot(A[0] - C[0], A[1] - C[1]));
+              const n = Math.min(64, Math.ceil(span / CORRIDOR_CELL_M));
+              at = null;
+              for (let i = 0; i <= n && !at; i++) for (let j = 0; i + j <= n && !at; j++) {
+                const u = i / n, v = j / n, w = 1 - u - v, x = u * A[0] + v * B[0] + w * C[0], z = u * A[1] + v * B[1] + w * C[1];
+                if (corridor(x, z)) at = [x, z];
+              }
+              if (!at) continue;
+            }
+            ck = chunkOf(at[0], at[1]);
           }
           if (!o.instanced && !T && !P) {
             const p = g.position;
@@ -1449,7 +1475,7 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
     triangles: kerbCars.reduce((n, K) => n + K.triangles, 0),
   };
   const lifeStats = { stations: life.stations, unplanned: life.unplanned, moved: life.moved, facadePieces, facadeTriangles: counts.get(FACADE_PATH)?.triangles ?? 0 };
-  return { materials: drawnMaterials, images, nodes, farChunks, nearTrees, stats: { triangles, instances, skipped, uncoloured, repeated: repeatedTriangles, objects: objects.length, props: propStats, furnishings: furnishingStats, kerbCars: kerbStats, streetLife: lifeStats, trail, kinds: byTriangles(counts), detail: byTriangles(detail) } };
+  return { materials: drawnMaterials, images, nodes, farChunks, nearTrees, stats: { triangles, instances, skipped, uncoloured, repeated: repeatedTriangles, objects: objects.length, props: propStats, furnishings: furnishingStats, kerbCars: kerbStats, streetLife: lifeStats, trail, looks: [...looked].sort(), kinds: byTriangles(counts), detail: byTriangles(detail) } };
 }
 
 const round6 = (v) => Math.round(v * 1e6) / 1e6;
@@ -1626,7 +1652,8 @@ function fcMaterialOf(m, tex, colour, image) {
   const cut = seeThrough ? 0 : m.alphaTest > 0 ? m.alphaTest : (tex?.alpha && !m.transparent ? 0.5 : 0);
   return {
     name: m.name,
-    base: [m.color[0] * colour[0], m.color[1] * colour[1], m.color[2] * colour[2], m.transparent ? m.opacity : 1],
+    // (a colour under a shader look within one, as the app's materials take it)
+    base: [0, 1, 2].map((k) => Math.min(m.looked ? 1 : Infinity, m.color[k] * colour[k])).concat(m.transparent ? m.opacity : 1),
     baseTex: image(m.map),
     metallic: m.basic ? 0 : m.metalness,
     roughness: m.basic ? 1 : m.roughness,
@@ -1680,15 +1707,18 @@ export function trialWays(core, slice) {
     .map((c) => ({ id: `trial:${c.id}`, route: c.course.route, from: 0, to: c.course.route.length }));
 }
 
+/** The side of corridorOf's cells, metres. */
+const CORRIDOR_CELL_M = 5;
+
 /** Within reach of the drive's roads (a 5 m grid of the cells near the course, the park ride's way and the held trials' courses). */
 export function corridorOf(core, slice, reach = REACH_M) {
   const cells = new Set(corridorCells(core, slice, reach));
-  return (x, z) => cells.has(Math.floor(x / 5) * 100003 + Math.floor(z / 5));
+  return (x, z) => cells.has(Math.floor(x / CORRIDOR_CELL_M) * 100003 + Math.floor(z / CORRIDOR_CELL_M));
 }
 
 /** corridorOf's cells: each 5 m cell within reach of the drive's roads, as `i * 100003 + j`. */
 export function corridorCells(core, slice, reach) {
-  const cell = 5, cells = new Set();
+  const cell = CORRIDOR_CELL_M, cells = new Set();
   const r = Math.ceil(reach / cell);
   const near = (p) => {
     const ci = Math.floor(p.x / cell), cj = Math.floor(p.z / cell);
@@ -1940,7 +1970,79 @@ export async function captureScenery(id = 'embarcadero', options = {}) {
   // (every building the game had hidden at any station: the captures are of its models there)
   const hiddenBuildings = [...new Set(captures.flatMap((c) => c.hiddenBuildings ?? []))].sort();
   const sections = trailSections(trailSurface.rows, await gameTrail());
-  return { sections, slice, baked: bake(captures, { corridor: corridorOf(core, slice), treeCorridor: corridorOf(core, slice, FAR_TREES_M), nearChunk: corridorOf(core, slice, REACH_M + CHUNK_M), nearBand: corridorOf(core, slice, NEAR_TREE_BAND_M), ways: wayPoints(core, slice), props, onCourse, trailSurface }), hiddenBuildings, seconds };
+  // (the game's shader looks: on the pictures of the materials with a colour fit, as tints on the rest)
+  const looks = readLooks(id), pictured = await lookPictures(captures, lookFits(looks), { log: options.log ?? console.log });
+  return { sections, slice, pictures: pictured.pictures, baked: bake(pictured.captures, { looks: lookTints(looks), corridor: corridorOf(core, slice), treeCorridor: corridorOf(core, slice, FAR_TREES_M), nearChunk: corridorOf(core, slice, REACH_M + CHUNK_M), nearBand: corridorOf(core, slice, NEAR_TREE_BAND_M), ways: wayPoints(core, slice), props, onCourse, trailSurface }), hiddenBuildings, seconds };
+}
+
+/**
+ * The game's shader looks laid on the pictures of the materials they recolour (capture-shader-looks.mjs
+ * lookFits: an affine colour fit each, from the picture's texel to what the game's shader makes of it
+ * under the material's and the part's colours): the material's picture copied with every texel put
+ * through its fit, in Chromium (the pictures are the JPEG and PNG the page sent), so the pack's colour
+ * times the copy gives the game's. Returns copies of the captures whose such materials point at their
+ * pictures' copies (`pictureLook`), and how many pictures were made.
+ */
+export async function lookPictures(captures, fits, { log = () => {} } = {}) {
+  if (!fits?.size) return { captures, pictures: 0 };
+  const latest = new Map();
+  for (const c of captures) for (const [id, t] of Object.entries(c.textures)) latest.set(id, t);
+  const copyOf = (m) => {
+    const key = m.map && latest.has(m.map) ? lookKeyOf(m.name, m.color) : null;
+    return key && fits.has(key) ? { id: `${m.map}~look~${createHash('sha256').update(key).digest('hex').slice(0, 10)}`, key } : null;
+  };
+  const jobs = new Map();
+  for (const c of captures) for (const m of Object.values(c.materials)) { const copy = copyOf(m); if (copy) jobs.set(copy.id, { tex: m.map, fit: fits.get(copy.key) }); }
+  const made = new Map();
+  const { chromium } = await import('@playwright/test');
+  const browser = await chromium.launch({ executablePath: existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage();
+    for (const [id, { tex, fit }] of jobs) {
+      const t = latest.get(tex);
+      const bytes = await page.evaluate(async ({ bytes, mime, matrix, offset }) => {
+        const bin = Uint8Array.from(atob(bytes), (ch) => ch.charCodeAt(0));
+        const bmp = await createImageBitmap(new Blob([bin], { type: mime }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+        const canvas = new OffscreenCanvas(bmp.width, bmp.height), ctx = canvas.getContext('2d');
+        ctx.drawImage(bmp, 0, 0);
+        const image = ctx.getImageData(0, 0, bmp.width, bmp.height), d = image.data;
+        const lin = new Float32Array(256);
+        for (let i = 0; i < 256; i++) { const v = i / 255; lin[i] = v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }
+        const enc = (v) => { const x = Math.min(1, Math.max(0, v)); return Math.round(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055)); };
+        for (let i = 0; i < d.length; i += 4) {
+          const x = [lin[d[i]], lin[d[i + 1]], lin[d[i + 2]]];
+          for (let c = 0; c < 3; c++) d[i + c] = enc(matrix[c * 3] * x[0] + matrix[c * 3 + 1] * x[1] + matrix[c * 3 + 2] * x[2] + offset[c]);
+        }
+        ctx.putImageData(image, 0, 0);
+        const blob = await canvas.convertToBlob(mime === 'image/png' ? { type: 'image/png' } : { type: 'image/jpeg', quality: 0.9 });
+        const out = new Uint8Array(await blob.arrayBuffer());
+        let text = '';
+        for (let i = 0; i < out.length; i += 0x8000) text += String.fromCharCode(...out.subarray(i, i + 0x8000));
+        return btoa(text);
+      }, { bytes: t.bytes, mime: t.mime, matrix: fit.matrix, offset: fit.offset });
+      made.set(id, { ...t, bytes });
+    }
+  } finally {
+    await browser.close();
+  }
+  log(`shader looks: ${made.size} pictures in the game's colours (${fits.size} colour fits)`);
+  return {
+    pictures: made.size,
+    captures: captures.map((c) => {
+      const materials = {}, textures = { ...c.textures };
+      for (const [id, m] of Object.entries(c.materials)) {
+        const copy = copyOf(m);
+        if (copy && made.has(copy.id)) { materials[id] = { ...m, map: copy.id, pictureLook: true }; textures[copy.id] = made.get(copy.id); } else materials[id] = m;
+      }
+      return { ...c, materials, textures };
+    }),
+  };
+}
+
+/** The shader looks record's hash (capture-shader-looks.mjs), or null without one. */
+function looksHash(id) {
+  const file = LOOKS_FILE(id);
+  return existsSync(file) ? createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 16) : null;
 }
 
 /** Points along the drive's ways every `step` metres, as the cab drives them (the course from its grid, then the park ride's way and the held trials' courses). */
@@ -1956,7 +2058,7 @@ export function wayPoints(core, slice, step = 4) {
 }
 
 export async function writeScenery(id = 'embarcadero', options = {}) {
-  const { slice, baked, hiddenBuildings, sections, seconds } = await captureScenery(id, options);
+  const { slice, baked, hiddenBuildings, sections, seconds, pictures } = await captureScenery(id, options);
   const file = writeFCMesh({ materials: baked.materials, images: baked.images, nodes: baked.nodes, meta: { kind: 'scenery', id } });
   const dir = SCENERY_DIR(id);
   mkdirSync(dir, { recursive: true });
@@ -2005,6 +2107,9 @@ export async function writeScenery(id = 'embarcadero', options = {}) {
     // sections as the paving stands, the riders' ground the whole trail's length (`sections`,
     // trailSections: the drive's own riders ride on them, export-scene.mjs exportTrailLife).
     trail: { ...baked.stats.trail, sections },
+    // The game's shader edits of its models' colours (capture-shader-looks.mjs), laid as a tint over each
+    // such material's colour: the record's hash (`record`, none without one) and the materials it tinted.
+    looks: { record: looksHash(id), tinted: baked.stats.looks, pictures },
     // The DataSF buildings the game hid in the tiles it had in at any station, because it draws a
     // model of its own there (the pack holds those models where they were within reach). The city
     // export leaves out each one that comes within reach of a station (export-scene.mjs exportCity).
@@ -2043,6 +2148,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       ...(committed.format !== SCENERY_FORMAT || committed.formatVersion !== SCENERY_FORMAT_VERSION ? ['another format'] : []),
       ...Object.keys(now).filter((k) => committed.capturedFrom?.[k] !== now[k]).map((k) => `${k} changed`),
       ...(committed.slice?.corridor !== corridorKey(slice) ? ['the slice\'s route changed'] : []),
+      ...(committed.looks?.record !== looksHash(id) ? ['the shader looks changed (bake again: --from-raw, or capture)'] : []),
       ...(committed.capture?.complete ? [] : ['partial capture']),
     ];
     if (stale.length) { console.error(`scenery ${id} is stale (${stale.join(', ')}): run node visionos/tools/capture-scenery.mjs`); process.exit(1); }

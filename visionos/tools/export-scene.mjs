@@ -49,6 +49,7 @@ import { addStreetFixes } from '../../waterfront/street-fixes/index.js';
 import { createMarinaBoulevard } from '../../waterfront/marina-boulevard/index.js';
 import { makeSideCurbs } from '../core/side-curbs.mjs';
 import { corridorOf, stations as sceneryStations, SCENERY_DIR, trialWays } from './capture-scenery.mjs';
+import { readCuts, CUTS_FORMAT_VERSION } from './capture-building-cuts.mjs';
 import { clipStripes } from '../../waterfront/embarcadero/markings.js';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
 import { bakeRoadWear, ROAD_WEAR_SOURCE, WEAR_LIFT, WEAR_LOOK, WEAR_SHAPES, WEAR_TEXEL, WEAR_MESH, WEAR_MATERIAL } from './road-wear.mjs';
@@ -57,6 +58,7 @@ import { yellowPictures, yellowStrip, AIR_YELLOW, YELLOW_TEX, YELLOW_LIFT, ROAD_
 import { bakeGreenLane, GREEN_LANE_SOURCE, GREEN_LOOK, GREEN_MESH, GREEN_MATERIAL, REPAIR_LINES, REPAIR_PAINT } from './green-lane.mjs';
 import { roadPatchPack } from './road-patches.mjs';
 import { familyLamps, glowPicture, lampGlowRecord, LAMP_GLOW_PICTURE } from './lamp-glow.mjs';
+import { maritimeModel, MARITIME_ID, MARITIME_SOURCE } from './maritime-tower.mjs';
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Matrix4, MeshPhysicalMaterial, PlaneGeometry, Texture } from 'three';
 import { drapePavement } from '../../src/render/pavement-drape.ts';
 import { dropWaterTriangles } from '../../src/render/tile-streamer.ts';
@@ -984,6 +986,7 @@ async function exportCity(slice) {
   const data = [];
   for (const name of tiles) data.push({ name, ...(await readTile(name)) });
   const gameModels = gameModelSites(slice, data, replaced);
+  const cuts = buildingCuts(slice, data);
   const { deltaAt, over } = await drivenGround(tiles);
   const core = createDriveCore(slice);
   // metres from the drive's route lines (the course's, the park ride's), to the nearest of their points 5 m apart (a 100 m grid of them)
@@ -1283,17 +1286,25 @@ async function exportCity(slice) {
       const b = t.buildings;
       const hidden = new Set(), owner = new Array(b.indices.length / 3).fill(null);
       for (const [id, first, count] of b.extras?.buildings ?? []) for (let i = first; i < first + count; i += 3) { owner[i / 3] = id; if (replaced.has(id) || gameModels.ids.has(id)) hidden.add(i / 3); }
+      // (the walls the game takes out where it draws a front of its own, which the scenery holds)
+      const gameCut = cuts.byTile.get(t.name);
+      for (const f of gameCut?.hide ?? []) hidden.add(f);
       // (the game's character of each building: the same tile through the game's loader, vertex for vertex)
       const game = characterized.get(t.name)?.find((m) => m.node === 'buildings');
       if (!game || game.vertices !== b.pos.length / 3) throw new Error(`${t.name}: the game's loader reads another building mesh (${game?.vertices} vertices, here ${b.pos.length / 3})`);
       const infoOf = new Map(game.buildings.map((info) => [info.id, info]));
+      // (and the pieces it puts in, after the file's triangles: the street-spanning buildings' pieces, the walls cut short)
+      putGamePieces(b, gameCut?.adds ?? [], owner);
       const byMat = new Map(), faces = new Map();
       for (let f = 0; f < b.indices.length / 3; f++) {
         if (hidden.has(f)) continue;
         const v = b.indices[f * 3];
         const colour = buildingK.of(key(b.col, v).split(',').map(Number));
         const roof = b.facade[v * 4 + 3] > 0.5;
-        const info = roof ? null : infoOf.get(owner[f]);
+        // (a piece of a building the game cut where it spans a street, `<id>:span:<street>`, wears its
+        // building's character: the same storeys, glazing, family and finish, which the facade capture
+        // folded; the game seeds each piece by its own id, so its window profile may differ a little)
+        const info = roof ? null : infoOf.get(owner[f]) ?? infoOf.get(String(owner[f]).split(':span:')[0]);
         if (info) { (faces.get(info) ?? faces.set(info, []).get(info)).push(f); continue; }
         if (!roof) facadeStats.plain += 1;
         const g = roof ? -1 : glazingClass(b.facade[v * 4 + 1]);
@@ -1610,6 +1621,7 @@ async function exportCity(slice) {
     },
     gameModels: { source: 'src/render/tile-streamer.ts hideBuildings, read by capture-scenery.mjs', reachM: gameModels.reachM,
       left: gameModels.left, beyondReach: gameModels.beyond },
+    buildingCuts: { source: 'waterfront/city.js prepareBuildingGeometry, the fronts\' mount and src/render/street-spans.ts, read by capture-building-cuts.mjs', ...cuts.stats },
   };
 }
 
@@ -1646,6 +1658,85 @@ function gameModelSites(slice, tiles, replaced) {
   // (where each one left out stood, x and z from and to: the pack draws the game's model there)
   const left = [...ids].sort().map((id) => ({ id, box: boxes.get(id).map((q) => round(q, 1)) }));
   return { ids, left, beyond: beyond.size, reachM };
+}
+
+/**
+ * The walls the game takes out of the slice's tiles' buildings where it draws a front of its own, and
+ * the pieces it puts in (the piers' bulkheads, 640 Davis, the Agriculture Building's corner, the
+ * harbour office's walls cut short, the buildings that span a street cut into pieces, ...:
+ * waterfront/city.js prepareBuildingGeometry, the fronts' mount, src/render/street-spans.ts), as
+ * capture-building-cuts.mjs read them from the running game against each tile's file: the file's
+ * triangle numbers the game leaves out, and its own triangles with their corners. The scenery holds
+ * the game's fronts within its reach of a station, so a building's cut goes or stays whole: made where
+ * some corner of what it takes out or puts in comes within that reach (as gameModelSites leaves out
+ * the buildings the game hides whole); farther, the plain stand-in stays as the file has it. A tile
+ * the capture never had up (past 320 m of every stop) has no front in the scenery either. A building
+ * the game cuts where it spans a street (street-spans.ts) is made wherever it stands: its pieces are
+ * all in the record, none in the scenery.
+ */
+function buildingCuts(slice, tiles) {
+  const record = readCuts(slice.sliceId);
+  if (!record || record.formatVersion !== CUTS_FORMAT_VERSION) throw new Error('no building cuts of this format: run node visionos/tools/capture-building-cuts.mjs');
+  const reachM = JSON.parse(readFileSync(new URL('scenery.json', SCENERY_DIR(slice.sliceId)), 'utf8')).capture.reachM;
+  const { list } = sceneryStations(slice);
+  const near = (x, z) => list.some((st) => Math.hypot(st.x - x, st.z - z) <= reachM);
+  const byTile = new Map(), stats = { cut: 0, added: 0, left: 0, put: 0, buildings: [] };
+  for (const t of tiles) {
+    const b = t.buildings, entries = record.tiles.filter((m) => m.tile === t.name && (m.runs.length || m.added));
+    if (!b || !entries.length) continue;
+    const owner = new Map();
+    for (const [id, first, count] of b.extras?.buildings ?? []) for (let i = first; i < first + count; i += 3) owner.set(i / 3, id);
+    // (by building: a street-spanning one's pieces, `<id>:span:<street>`, go with it)
+    const groups = new Map(), group = (id) => groups.get(id) ?? groups.set(id, { hide: [], add: [] }).get(id);
+    for (const m of entries) {
+      if (m.fileIndexCount !== (m.mesh === 'buildings' ? b.indices.length : 0)) throw new Error(`${t.name} ${m.mesh}: the game's cuts were read against ${m.fileIndexCount} indices of the file, here ${m.mesh === 'buildings' ? b.indices.length : 0}: capture the cuts again`);
+      for (const [first, count] of m.runs) for (let f = first; f < first + count; f++) group(owner.get(f) ?? `triangle ${f}`).hide.push(f);
+      m.added?.triangles.forEach((tri, k) => group(m.added.owners[k]?.split(':span:')[0] ?? `${m.mesh} ${k}`).add.push({ tri, owner: m.added.owners[k], v: m.added.vertices }));
+    }
+    const hide = new Set(), adds = [];
+    for (const [id, g] of groups) {
+      stats.cut += g.hide.length; stats.added += g.add.length;
+      const reached = g.add.some(({ owner: o }) => o?.includes(':span:')) || g.hide.some((f) => [0, 1, 2].some((k) => { const v = b.indices[f * 3 + k]; return near(b.pos[v * 3], b.pos[v * 3 + 2]); }))
+        || g.add.some(({ tri, v }) => tri.some((k) => near(v.position[k * 3], v.position[k * 3 + 2])));
+      if (!reached) continue;
+      stats.left += g.hide.length; stats.put += g.add.length; stats.buildings.push(`${t.name}:${id}`);
+      for (const f of g.hide) hide.add(f);
+      adds.push(...g.add);
+    }
+    byTile.set(t.name, { hide, adds });
+  }
+  return { byTile, stats };
+}
+
+/**
+ * The game's own pieces put into a tile's building mesh (buildingCuts): their corners added to the
+ * mesh's vertices as the game has them (position, colour, the facade attribute, uv), their triangles
+ * after the file's, each with the building it belongs to in `owner`.
+ */
+function putGamePieces(b, adds, owner) {
+  if (!adds.length) return;
+  const at = new Map(), extra = { pos: [], col: [], uv: [], facade: [], nrm: [] }, tris = [];
+  const colourSize = b.col.length / (b.pos.length / 3);
+  for (const { tri, owner: id, v } of adds) {
+    if (v.colorSize !== colourSize) throw new Error(`the game's pieces carry ${v.colorSize} colour channels, the tile ${colourSize}`);
+    tris.push(tri.map((k) => {
+      const key = `${k}|${v.position[k * 3]},${v.position[k * 3 + 1]},${v.position[k * 3 + 2]}|${v.uv?.[k * 2]},${v.uv?.[k * 2 + 1]}|${v.facade?.slice(k * 4, k * 4 + 4)}|${v.color?.slice(k * colourSize, k * colourSize + colourSize)}`;
+      if (!at.has(key)) {
+        at.set(key, b.pos.length / 3 + at.size);
+        extra.pos.push(v.position[k * 3], v.position[k * 3 + 1], v.position[k * 3 + 2]);
+        for (let c = 0; c < colourSize; c++) extra.col.push(v.color?.[k * colourSize + c] ?? 1);
+        extra.uv.push(v.uv?.[k * 2] ?? 0, v.uv?.[k * 2 + 1] ?? 0);
+        for (let c = 0; c < 4; c++) extra.facade.push(v.facade?.[k * 4 + c] ?? 0);
+        extra.nrm.push(0, 1, 0);
+      }
+      return at.get(key);
+    }));
+    owner.push(id);
+  }
+  const grow = (a, more) => { if (!a) return a; const o = new a.constructor(a.length + more.length); o.set(a); o.set(more, a.length); return o; };
+  b.pos = grow(b.pos, extra.pos); b.col = grow(b.col, extra.col); b.uv = grow(b.uv, extra.uv); b.facade = grow(b.facade, extra.facade);
+  b.nrm = grow(b.nrm, extra.nrm);
+  for (const t of tris) b.indices.push(...t);
 }
 
 // ---------- glTF models (landmarks, cab) ----------
@@ -3491,6 +3582,15 @@ export async function exportScene(id = 'embarcadero') {
     const matrix = placement(l);
     landmarks.push({ id: l.id, file, matrix, source: `public/${l.model}`, reachM: landmarkReach(model, matrix, route) });
   }
+  // One Maritime Plaza's braced steel frame and curtain wall, which the game builds in code over the
+  // tower's survey footprint when its tile is in (city-facades/index.js, maritime-tower.mjs)
+  const maritime = maritimeModel();
+  if (slice.tiles.some((t) => t.tileId === maritime.tile)) {
+    const file = 'maritime-tower.fcm';
+    files.set(file, writeFCMesh({ ...maritime.model, meta: { kind: 'landmark', id: MARITIME_ID, source: MARITIME_SOURCE } }));
+    const matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, round(maritime.centre[0], 4), 0, round(maritime.centre[2], 4), 1];
+    landmarks.push({ id: MARITIME_ID, file, matrix, source: MARITIME_SOURCE, reachM: landmarkReach(maritime.model, matrix, route) });
+  }
   const cab = await readModel(CAB_MODEL, { keepNodes: true });
   await finishCab(cab);
   files.set('cab.fcm', writeFCMesh({ ...cab, meta: { kind: 'cab' } }));
@@ -3955,7 +4055,7 @@ export async function exportScene(id = 'embarcadero') {
     slice: { id: slice.sliceId, version: slice.sliceVersion },
     sceneVersion: sha256(JSON.stringify(hashes)).slice(0, 16),
     exporter: 'visionos/tools/export-scene.mjs',
-    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, seaGround: city.seaGround, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks, roadWear: city.roadWear, bikeLane: city.bikeLane, groundCover: city.groundCover, coastalGround: city.coastalGround, parkGround: city.parkGround, roadPaint: city.roadPaint, roadAir: city.roadAir, facades: city.facades, gameModels: city.gameModels },
+    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, seaGround: city.seaGround, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks, roadWear: city.roadWear, bikeLane: city.bikeLane, groundCover: city.groundCover, coastalGround: city.coastalGround, parkGround: city.parkGround, roadPaint: city.roadPaint, roadAir: city.roadAir, facades: city.facades, gameModels: city.gameModels, buildingCuts: city.buildingCuts },
     sideCurbs: sideCurbs.view,
     roadPatches: city.patches.view,
     ...(farLand ? { farLand: farLand.view } : {}),

@@ -67,6 +67,8 @@ jobs:
           node visionos/tools/capture-streetcar-signs.mjs --check
           node visionos/tools/capture-playground-badges.mjs --check
           node visionos/tools/capture-scenery.mjs --check
+          node visionos/tools/capture-building-cuts.mjs --check
+          node visionos/tools/capture-shader-looks.mjs --check
       # (node --test runs three files at once; the two timings of a tick without a JIT are taken in a
       # step of their own, one file at a time, so the other files' work does not stretch them)
       - name: Representative drive, opening race, bundle, scene and grounding tests
@@ -99,6 +101,9 @@ jobs:
       - name: Is that capture still of these game files?
         id: kept
         run: |
+          # (the game's building cuts and shader looks are this checkout's records, read by the export and
+          # the bake: a restored folder holds the copies of the run that saved it)
+          git checkout -- visionos/FogCityVision/Resources/Scenery/embarcadero/building-cuts.json visionos/FogCityVision/Resources/Scenery/embarcadero/shader-looks.json
           if [ -s visionos/FogCityVision/Resources/Scenery/embarcadero/scenery.fcm ] && node visionos/tools/capture-scenery.mjs --check; then
             echo "fresh=yes" >> "$GITHUB_OUTPUT"
           else

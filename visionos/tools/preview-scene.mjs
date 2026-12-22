@@ -20,6 +20,11 @@
 //     [--no-grass]               (no grass blades; else the tufts the game's blade field keeps round the cab, or with
 //                                --eye round the eye as the game's review camera keeps them, stood as GrassBladeMesh stands them)
 //     [--no-thatch]              (no darker thatch among the blades; else the coastal lawns' layer round the same focus)
+//     [--no-kerb-whole]          (every neighbourhood kerb car the scenery's box car; else the nearest drawn whole from the
+//                                fleet's models as the app's KerbWholeCars draws the core's choice, from the cab, or with --eye
+//                                chosen from the eye as if the cab stood there)
+//     [--no-parked]              (none of the waterfront's kerb-parked fleet; else the core's parked cars within their reach,
+//                                each in the model of its distance tier as the app's ParkedCars draws them, from the cab or the eye)
 //     [--no-trail-riders]        (no cyclists on the Marina trail; else the drive's bikes where the core has them now, or with
 //                                --eye the trail's riders ridden --trail-seconds=<s> (60 by default) for the camera as the
 //                                game's review camera has them, each posed and skinned as the kit's CyclistPose and RealityKit do;
@@ -80,6 +85,51 @@ let nearTrees = null;
     nearTrees = { file: record.file, looks: record.looks, variants: record.variants,
       picked: rows.map((r) => ({ id: r[0], variant: r[1], level: picks.get(r[0]), n: r.slice(2) })) };
     console.log('near trees: ' + rows.length + ' picked (' + rows.filter((r) => picks.get(r[0]) === 2).length + ' close up) at ' + at[0].toFixed(1) + ', ' + at[2].toFixed(1));
+  }
+}
+// the neighbourhood's kerb cars drawn whole near the cab, as the core chooses them for the app (KERB_WHOLE,
+// 'kerbWhole' events: within the range, the cars at or ahead first, the nearest first): from the cab, or with
+// --eye from the eye as if the cab stood there, its heading the camera's (--no-kerb-whole: every car its box)
+// The waterfront's kerb-parked fleet the same way: the core's parked cars (parkedInfo) within their reach of the
+// cab or the eye, each in the model of its tier by the ground distance (the core's parkedView, fleet-tiers.mjs
+// fleetTier from nothing before), placed as the app's ParkedCars places them (--no-parked: none)
+let kerbWhole = null, parkedDrawn = null;
+{
+  const file = join(root, 'visionos/FogCityVision/Resources/Scenery/embarcadero/scenery.json');
+  const eyeAt = args.find((a) => a.startsWith('--eye='))?.slice(6).split(',').map(Number);
+  const toAt = args.find((a) => a.startsWith('--to='))?.slice(5).split(',').map(Number);
+  const from = eyeAt && toAt ? { x: eyeAt[0], z: eyeAt[2], heading: Math.atan2(toAt[0] - eyeAt[0], -(toAt[2] - eyeAt[2])) } : { x: pose.x, y: pose.y, z: pose.z, heading: pose.heading };
+  const wantKerb = !args.includes('--no-kerb-whole') && existsSync(file), wantParked = !args.includes('--no-parked') && !args.includes('--race');
+  const { createDriveCore } = wantKerb || wantParked ? await import('../core/drive-core.mjs') : {};
+  const core = wantKerb || wantParked ? createDriveCore(sliceText) : null;
+  const parked = wantParked ? core.parkedInfo() : null;
+  if (parked) {
+    const { fleetTier } = await import('../../waterfront/fleet-tiers.mjs');
+    parkedDrawn = [];
+    for (const c of parked.cars) {
+      const d = Math.hypot(c.x - from.x, c.z - from.z);
+      if (d > (c.drawM ?? parked.view.drawM)) continue;
+      parkedDrawn.push({ ...c, tier: fleetTier(d, undefined) });
+    }
+    console.log('parked fleet: ' + parkedDrawn.length + ' of ' + parked.cars.length + ' cars drawn (' + [0, 1, 2].map((t) => parkedDrawn.filter((c) => c.tier === t).length).join(' / ') + ' by tier)');
+  }
+  if (wantKerb) {
+    core.furnish(JSON.parse(readFileSync(file, 'utf8')));
+    const info = core.kerbInfo();
+    if (info) {
+      const w = info.whole, fx = Math.sin(from.heading), fz = -Math.cos(from.heading);
+      const zone = w.zones.find((o) => from.x >= o.box[0] && from.x <= o.box[2] && from.z >= o.box[1] && from.z <= o.box[3]) ?? null;
+      const range = zone?.range ?? w.rangeM, max = zone?.max ?? w.max, close = [];
+      info.cars.forEach((c, i) => {
+        if (c.away || !w.models[c.type]) return;
+        // (from the eye the straight distance on the ground: the eye stands above where the cab's chassis would)
+        const d = Math.hypot(c.x - from.x, from.y == null ? 0 : c.y - from.y, c.z - from.z);
+        if (d < range) close.push({ i, d, behind: (c.x - from.x) * fx + (c.z - from.z) * fz < -c.half });
+      });
+      close.sort((a, b) => a.behind - b.behind || a.d - b.d || a.i - b.i);
+      kerbWhole = { fit: w.fit, cars: close.slice(0, max).map((o) => info.cars[o.i]) };
+      console.log('kerb cars drawn whole: ' + kerbWhole.cars.length + ' of ' + close.length + ' within ' + range + ' m');
+    }
   }
 }
 // the park's groups and their props where the drive has them now (the core's own park life, as the app
@@ -279,6 +329,7 @@ const kites = ${JSON.stringify(kites)};
 const grass = ${JSON.stringify(grass)};
 const thatch = ${JSON.stringify(thatch)};
 const trailBikes = ${JSON.stringify(trailBikes)};
+const kerbWhole = ${JSON.stringify(kerbWhole)}, parkedDrawn = ${JSON.stringify(parkedDrawn)};
 const trailKites = ${JSON.stringify(trailKites)};
 const streetcars = ${JSON.stringify(streetcars)}, trams = ${JSON.stringify(trams)}, tram = ${JSON.stringify(tram)};
 const pose = ${JSON.stringify(pose)}, look = ${opt('look', 0)} * Math.PI / 180, chase = ${chase}, rivals = ${JSON.stringify(rivals)}, cells = ${JSON.stringify(cells)}, arrows = ${JSON.stringify(arrows)}, watch = ${JSON.stringify(watch)};
@@ -435,6 +486,76 @@ if (nearTrees && sceneryNodes) {
     });
   }
   console.log('near trees drawn: ' + nearTrees.picked.length + ' trees, ' + triangles + ' triangles; ' + hidden + ' far cards left out of the trees nodes');
+}
+// (a fleet car drawn whole, as the app's WholeCarModel: the file's root nodes once a file, its parts named by
+// \`paint\` (in the file's order, as WholeCarModel.load counts them) in the car's linear paint over their own
+// colour, set as the chassis lies, scaled in plan by \`fit\` and lifted by the model's low point)
+const wholeBodies = {};
+async function wholeCar(file, paintParts, c, paint, fit, low) {
+  if (!wholeBodies[file]) {
+    const o = await loadFCM(file, false);
+    o.head.nodes.forEach((n, i) => { if (n.parent >= 0) o[n.parent].add(o[i]); });
+    wholeBodies[file] = o;
+  }
+  const src = wholeBodies[file], parts = new Set(paintParts ?? []), g = new T.Group();
+  g.matrixAutoUpdate = false;
+  g.matrix.compose(new T.Vector3(c.x, c.y, c.z), new T.Quaternion().setFromEuler(new T.Euler(c.pitch, -c.heading, -c.roll, 'YXZ')), new T.Vector3(1, 1, 1))
+    .multiply(new T.Matrix4().makeScale(fit, 1, fit)).multiply(new T.Matrix4().makeTranslation(0, -low, 0));
+  let part = 0, triangles = 0;
+  src.head.nodes.forEach((n, i) => {
+    if (n.parent !== -1) return;
+    const o = src[i].clone(true);
+    o.traverse((x) => {
+      if (!x.isMesh) return;
+      if (parts.has(part++) && paint) {
+        const own = x.material; x.material = own.clone();
+        x.material.color.setRGB(own.color.r * paint[0], own.color.g * paint[1], own.color.b * paint[2], T.LinearSRGBColorSpace);
+      }
+      triangles += x.geometry.index.count / 3;
+    });
+    g.add(o);
+  });
+  world.add(g);
+  return triangles;
+}
+// (the kerb cars drawn whole, as the app's KerbWholeCars: each car's box left out of its kerb node, and the
+// fleet's model of its body in its place, DrivePose.wholeCarMatrix: as the chassis lies, scaled in plan to
+// its parking space within the fit, lifted by the model's low point; its paint parts in the car's paint)
+if (kerbWhole && sceneryNodes && scene.kerb) {
+  const ids = new Set(kerbWhole.cars.map((c) => c.id));
+  let hidden = 0, triangles = 0;
+  sceneryNodes.head.nodes.forEach((n, i) => {
+    if (!/^scenery:.*:kerb(-course)?$/.test(n.name) || !sceneryNodes[i].children.length) return;
+    for (const held of n.extras?.props ?? []) {
+      if (!ids.has(held.id)) continue;
+      hidden++;
+      for (const [part, first, count] of held.ranges) {
+        const index = sceneryNodes[i].children[part].geometry.index;
+        for (let t = first; t + 2 < first + count; t += 3) { index.array[t + 1] = index.array[t]; index.array[t + 2] = index.array[t]; }
+        index.needsUpdate = true;
+      }
+    }
+  });
+  for (const c of kerbWhole.cars) {
+    const m = scene.kerb.models[c.type];
+    if (!m) continue;
+    const fit = Math.min(kerbWhole.fit[1], Math.max(kerbWhole.fit[0], 2 * c.half / m.length));
+    triangles += await wholeCar(m.file, m.paint, c, c.paint, fit, m.low ?? 0);
+  }
+  console.log('kerb cars whole: ' + kerbWhole.cars.length + ' drawn from the fleet, ' + triangles + ' triangles; ' + hidden + ' boxes left out of the kerb nodes');
+}
+// (the waterfront's parked fleet, as the app's ParkedCars: each car's model of its tier, SceneManifest.Parked.Model.drawn(at:),
+// as the chassis lies, its paint parts in the car's tint over their own colour, ParkedPaint.tint)
+if (parkedDrawn && scene.parked) {
+  let triangles = 0;
+  for (const c of parkedDrawn) {
+    const m = scene.parked.models[c.model];
+    if (!m) continue;
+    const tier = c.tier >= 2 ? m.far : c.tier <= 0 ? (m.near ?? m.mid) : m.mid;
+    const t = new T.Color(c.tint);
+    triangles += await wholeCar(tier.file, tier.paint, c, [t.r, t.g, t.b], 1, 0);
+  }
+  console.log('parked fleet: ' + parkedDrawn.length + ' cars, ' + triangles + ' triangles');
 }
 const landmarkGroups = {};
 for (const l of scene.landmarks) { const [o] = await loadFCM(l.file); const g = new T.Group(); g.matrixAutoUpdate = false; g.matrix.fromArray(l.matrix); world.add(g); g.add(o); landmarkGroups[l.id] = g; }

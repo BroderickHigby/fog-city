@@ -13,7 +13,7 @@
   "public/models": "0b9ac21291c43d875db7a6b6b40812d2b4f8342e",
   "public/tiles/sf": "3f7bba026fbb924233786b939f65b8e2017f64de",
   "public/textures": "ed27e1cc7de7b95896af4b5b4c478a6aa57856fd",
-  "visionos/tools/capture-scenery.mjs": "7eda268b8f97828a57b7a6fa83db6cdbd3a1bd11",
+  "visionos/tools/capture-scenery.mjs": "b2233448534c108c0a093134b07e2fb5e8925aaf",
   "visionos/tools/fcmesh.mjs": "2238efc6cfd6d17f5599712d41dcb1f1687cc4fe",
   "visionos/tools/near-trees.mjs": "0149de652b5fe039e4cb4d0d09970803cada6ddd"
  },
@@ -29,8 +29,8 @@
  "file": "scenery.fcm",
  "drawM": 450,
  "chunks": 544,
- "materials": 1894,
- "images": 306,
+ "materials": 1896,
+ "images": 311,
  "farTreeChunks": [
   "scenery:-10_-6",
   "scenery:-10_-7",
@@ -312,7 +312,7 @@
   "scenery:1_4",
   "scenery:2_3"
  ],
- "triangles": 16904585,
+ "triangles": 16912189,
  "instances": 60601,
  "kinds": {
   "waterfront-city/sf:foliage": [
@@ -321,7 +321,7 @@
   ],
   "waterfront-city/building-character-details": [
    126,
-   2342768
+   2344878
   ],
   "street-furniture/street-furniture-litter-bin-lod1": [
    860,
@@ -329,7 +329,7 @@
   ],
   "waterfront-city/street-detail": [
    5372,
-   1312493
+   1313027
   ],
   "waterfront-city/street-life:kerb-cars": [
    4196,
@@ -417,7 +417,7 @@
   ],
   "waterfront-city/tile:t0_0": [
    22,
-   52896
+   52904
   ],
   "street-furniture/street-furniture-hydrant-1": [
    80,
@@ -441,7 +441,7 @@
   ],
   "south-waterfront/south-waterfront-ferry": [
    6,
-   32415
+   32992
   ],
   "Golden Gate Park trees/Golden Gate Park tree eucalyptus.0 level 1": [
    56,
@@ -453,7 +453,7 @@
   ],
   "waterfront-city/tile:t-1_-2": [
    61,
-   28110
+   28126
   ],
   "street-furniture/street-furniture-news-rack-lod1-0": [
    182,
@@ -489,7 +489,7 @@
   ],
   "waterfront-city/tile:t-2_-2": [
    20,
-   19061
+   19106
   ],
   "bike-share/bike-share-1835733187981824398": [
    5,
@@ -541,7 +541,7 @@
   ],
   "waterfront-city/tile:t-9_0": [
    1,
-   15567
+   15735
   ],
   "Ferry Building twin pendants": [
    16,
@@ -557,19 +557,19 @@
   ],
   "waterfront-city/tile:t-9_-2": [
    1,
-   12230
+   12321
   ],
   "waterfront-city/tile:t-5_-3": [
    1,
-   12183
+   12246
   ],
   "waterfront-city/tile:t-12_2": [
    1,
-   11059
+   11342
   ],
   "waterfront-city/tile:t-1_-1": [
    26,
-   10837
+   10872
   ],
   "waterfront-lantern-frames": [
    20,
@@ -577,15 +577,15 @@
   ],
   "waterfront-city/tile:t-9_-1": [
    1,
-   10465
+   10633
   ],
   "waterfront-marina-landmarks/marina:aquatic-park": [
    8,
-   10241
+   10581
   ],
   "waterfront-city/tile:t-12_4": [
    1,
-   10208
+   10414
   ],
   "waterfront-city/Hillstone · 1800 Montgomery": [
    7,
@@ -593,11 +593,11 @@
   ],
   "waterfront-city/tile:t-12_1": [
    1,
-   9605
+   9733
   ],
   "waterfront-city/tile:t-11_1": [
    1,
-   9338
+   9417
   ],
   "streetcars/streetcar-track": [
    1,
@@ -607,6 +607,10 @@
    59,
    9204
   ],
+  "waterfront-city/tile:t-10_1": [
+   1,
+   8605
+  ],
   "patio/patio-lod1-0": [
    7,
    8604
@@ -615,29 +619,25 @@
    27,
    8586
   ],
-  "waterfront-city/tile:t-10_1": [
-   1,
-   8477
-  ],
   "Ferry Building granite bollards": [
    16,
    8320
   ],
   "waterfront-city/tile:t-12_3": [
    1,
-   7333
+   7610
   ],
   "Street fixes (Ferry forecourt, 1800 Montgomery sidewalk, Pier 39 crossing)/Ferry Building forecourt grade": [
    1,
    6732
   ],
+  "waterfront-city/tile:t-13_4": [
+   1,
+   6440
+  ],
   "Street repairs (Embarcadero bike lane, Pier 35 crosswalk, flush rails, Pier 5 hedge, road wear)/Hedge opposite Pier 5": [
    1,
    6402
-  ],
-  "waterfront-city/tile:t-13_4": [
-   1,
-   6363
   ],
   "Marina Boulevard houses/Marina street walls -38": [
    8,
@@ -647,57 +647,57 @@
    6,
    5716
   ],
+  "waterfront-marina-landmarks/Aquatic Park distant shoreline, museum and pier": [
+   1,
+   5641
+  ],
   "waterfront-mast-lenses": [
    147,
    5586
+  ],
+  "waterfront-city/tile:t-4_-3": [
+   1,
+   5461
   ],
   "Marina Boulevard houses/Marina street walls -44": [
    7,
    5456
   ],
-  "waterfront-city/tile:t-4_-3": [
+  "waterfront-city/tile:t-9_-3": [
    1,
-   5354
-  ],
-  "waterfront-marina-landmarks/Aquatic Park distant shoreline, museum and pier": [
-   1,
-   5294
+   4858
   ],
   "Marina Boulevard houses/Marina street walls -42": [
    8,
    4795
   ],
-  "waterfront-city/tile:t-9_-3": [
+  "waterfront-city/tile:t-7_-2": [
    1,
-   4784
+   4539
   ],
   "Marina Boulevard houses/Marina street walls -40": [
    7,
    4513
   ],
-  "waterfront-city/tile:t-7_-2": [
+  "waterfront-city/tile:t-10_0": [
    1,
-   4417
+   4485
+  ],
+  "waterfront-city/tile:t-6_-2": [
+   1,
+   4475
+  ],
+  "waterfront-city/tile:t-14_4": [
+   1,
+   4451
   ],
   "Pier 39 Embarcadero plaza/Pier 39 entrance brick paving": [
    1,
    4415
   ],
-  "waterfront-city/tile:t-14_4": [
-   1,
-   4364
-  ],
-  "waterfront-city/tile:t-6_-2": [
-   1,
-   4350
-  ],
-  "waterfront-city/tile:t-10_0": [
-   1,
-   4329
-  ],
   "waterfront-marina-landmarks/marina:moscone": [
    3,
-   4000
+   4100
   ],
   "Marina Boulevard houses/Marina street walls -39": [
    8,
@@ -706,6 +706,10 @@
   "waterfront-city/Audiffred Building · 1 Mission Street": [
    1,
    3174
+  ],
+  "waterfront-city/tile:t-8_-3": [
+   1,
+   2756
   ],
   "Marina Boulevard houses/Marina street walls -41": [
    7,
@@ -719,10 +723,6 @@
    1,
    2708
   ],
-  "waterfront-city/tile:t-8_-3": [
-   1,
-   2645
-  ],
   "Pier 39 Embarcadero plaza/Pier 39 streetcar boarding island and rails": [
    1,
    2602
@@ -731,13 +731,13 @@
    1,
    2476
   ],
+  "waterfront-city/tile:t-9_1": [
+   1,
+   2427
+  ],
   "harbor-grade/harbor-grade:lot:gashouse-lot": [
    1,
    2371
-  ],
-  "waterfront-city/tile:t-9_1": [
-   1,
-   2364
   ],
   "streetcars/streetcar-overhead": [
    1,
@@ -745,27 +745,27 @@
   ],
   "waterfront-city/tile:t-6_-3": [
    1,
-   2348
+   2350
   ],
   "Fisherman’s Wharf quays and pier decks": [
    1,
-   2301
+   2347
   ],
   "Coastal ground upper-fort-mason": [
    1,
-   2201
+   2345
   ],
   "Coastal ground marina": [
    1,
-   2110
+   2273
   ],
   "waterfront-city/tile:t-15_4": [
    1,
-   2103
+   2269
   ],
   "marina-trail:paving": [
    3,
-   2076
+   2079
   ],
   "Marina Boulevard houses/Marina street walls -43": [
    7,
@@ -797,7 +797,7 @@
   ],
   "Pier 35 timber transit shed/Freight doors, passenger galleries and monitored roof": [
    1,
-   1574
+   1596
   ],
   "south-waterfront/south-waterfront-piles": [
    74,
@@ -819,17 +819,17 @@
    1,
    1463
   ],
+  "waterfront-city/tile:t-5_-2": [
+   1,
+   1449
+  ],
   "promenade/market canvas totes": [
    4,
    1408
   ],
-  "waterfront-city/tile:t-5_-2": [
-   1,
-   1353
-  ],
   "harbor-grade/harbor-grade:railing": [
    1,
-   1180
+   1220
   ],
   "Marina Boulevard houses/Marina house shells -39": [
    4,
@@ -849,7 +849,7 @@
   ],
   "waterfront-marina-landmarks/marina:fort-mason": [
    6,
-   963
+   980
   ],
   "Embarcadero glass": [
    16,
@@ -863,17 +863,21 @@
    2,
    924
   ],
+  "Coastal ground great-meadow": [
+   1,
+   916
+  ],
   "Pier 39 entrance buildings/Entrance architecture at street level": [
    11,
    912
   ],
-  "Coastal ground great-meadow": [
-   1,
-   858
-  ],
   "Scott street block from Prado elevations/Scott street block from Prado elevations:glass": [
    1,
    826
+  ],
+  "waterfront-city/tile:t-8_0": [
+   1,
+   754
   ],
   "street-row-2-ferry-platform/row2-canopy": [
    1,
@@ -883,9 +887,9 @@
    1,
    726
   ],
-  "waterfront-city/tile:t-8_0": [
+  "Marina Boulevard/Marina Boulevard median": [
    1,
-   719
+   694
   ],
   "street-furniture-kit/bench_city:body:lod1": [
    1,
@@ -894,10 +898,6 @@
   "street-furniture-kit/bench_city_b:body:lod1": [
    1,
    686
-  ],
-  "Marina Boulevard/Marina Boulevard median": [
-   1,
-   684
   ],
   "south-waterfront/south-waterfront-lamp-poles": [
    4,
@@ -911,13 +911,13 @@
    1,
    584
   ],
+  "waterfront-city/tile:t-3_-3": [
+   1,
+   524
+  ],
   "street-furniture-kit/bike_rack_ring:body:lod1": [
    1,
    520
-  ],
-  "waterfront-city/tile:t-3_-3": [
-   1,
-   504
   ],
   "Marina Boulevard houses/Marina house shells -43": [
    3,
@@ -937,23 +937,23 @@
   ],
   "waterfront-city/tile:t-2_-3": [
    1,
-   324
+   343
   ],
   "waterfront-harbor/harbor-docks-east": [
    1,
-   277
+   308
+  ],
+  "waterfront-city/tile:t-15_6": [
+   1,
+   214
   ],
   "street-furniture-kit/utility_cabinet:body:lod1": [
    1,
    208
   ],
-  "waterfront-city/tile:t-15_6": [
-   1,
-   191
-  ],
   "waterfront-city/tile:t-11_0": [
    1,
-   173
+   182
   ],
   "Pier 39 Embarcadero plaza/Pier 39 West Park island kerb": [
    1,
@@ -971,13 +971,13 @@
    5,
    130
   ],
+  "waterfront-city/tile:t-8_-2": [
+   1,
+   107
+  ],
   "waterfront-marina-landmarks/marina:harbor": [
    6,
    104
-  ],
-  "waterfront-city/tile:t-8_-2": [
-   1,
-   99
   ],
   "Pier 39 Embarcadero plaza/Pier 39 double-tier flags": [
    1,
@@ -987,33 +987,37 @@
    2,
    76
   ],
+  "waterfront-city/tile:t-16_4": [
+   1,
+   68
+  ],
   "street-row-2-ferry-platform/row2-canopy-lights": [
    1,
    66
   ],
   "Fisherman’s Wharf timber deck tops": [
    1,
-   63
+   64
   ],
-  "waterfront-city/tile:t-16_4": [
+  "Fisherman’s Wharf concrete deck tops": [
    1,
-   47
+   52
+  ],
+  "waterfront-city/tile:t-16_6": [
+   1,
+   44
   ],
   "marina-trail:marks": [
    16,
    32
   ],
-  "waterfront-city/tile:t-16_6": [
-   1,
-   31
-  ],
-  "Fisherman’s Wharf concrete deck tops": [
-   1,
-   28
-  ],
   "south-waterfront/south-waterfront-labels": [
    1,
    20
+  ],
+  "Pier 39 timber boardwalk": [
+   1,
+   13
   ],
   "waterfront-city/tile:t-7_-3": [
    1,
@@ -1022,10 +1026,6 @@
   "street-furniture-kit/bus_shelter:glass:lod1": [
    1,
    6
-  ],
-  "Pier 39 timber boardwalk": [
-   1,
-   5
   ],
   "street-furniture-kit/bus_shelter:ad_faces:lod1": [
    1,
@@ -105143,6 +105143,63 @@
    [3.53546,3.55829],[3.5346,3.51916],[3.53931,3.50697],[3.54059,3.50825],[3.54255,3.50953]
   ]
   }
+ },
+ "looks": {
+  "record": "a72ca2367fed3b30",
+  "tinted": [
+   "640 Davis red-brown masonry",
+   "Agriculture barrel clay pantiles",
+   "Agriculture red pressed brick",
+   "Bulkhead dark vestibule",
+   "Bulkhead indirect upper room light",
+   "Bulkhead shadowed reveal",
+   "Bulkhead troweled plaster",
+   "Harbor dining white painted brick",
+   "Harbor office buff pressed brick",
+   "Harbor office sandstone sills and capitals",
+   "Mission corner ironspot brick",
+   "Pier 15 gate marbled lunette",
+   "Pier 15 gate sculpted mineral plaster",
+   "Pier 15 mineral plaster and cornice",
+   "Pier 15 museum forecourt concrete",
+   "Pier 17 charcoal folded cladding",
+   "Pier 17 forecourt concrete",
+   "Pier 17 gable apron and receiving floor",
+   "Pier 17 gable mineral render",
+   "Pier 17 gable painted steelwork",
+   "Pier 17 gable raised monitor cladding",
+   "Pier 17 gable seamed pitched roof",
+   "Pier 17 gable weathered braced timber leaves",
+   "Pier 17 pale shed shoulder",
+   "Pier 17 standing-seam roof",
+   "Pier 19 gateway closed metal screen",
+   "Pier 19 gateway partly raised slatted shutter",
+   "Pier 19 gateway recess and shed trusses",
+   "Pier 19 gateway stucco and dressed arch",
+   "Pier 19 mineral-coated rusticated masonry",
+   "Pier 19 scored sidewalk",
+   "Pier 19 weathered green door leaves",
+   "Pier Nine cast stone",
+   "Pier Nine sidewalk concrete",
+   "aquatic:sand",
+   "aquatic:walk",
+   "deck-surface:timber",
+   "fc:grass-surface",
+   "fc:jefferson-setts-v2",
+   "fc:palm-fronds",
+   "fc:storefront-room",
+   "ggp-ground concourse",
+   "ggp-ground park2",
+   "ggp-ground park3",
+   "ggp-ground park4",
+   "ggp-ground valley",
+   "ggp-verge",
+   "harbor-grade-concrete",
+   "levis-plaza-pours",
+   "south-waterfront-deck",
+   "street-sidewalk-finishes"
+  ],
+  "pictures": 37
  },
  "hiddenBuildings": [
   "201006.0000017",
