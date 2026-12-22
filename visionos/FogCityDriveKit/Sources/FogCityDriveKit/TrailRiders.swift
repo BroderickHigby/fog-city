@@ -29,11 +29,18 @@ public struct TrailBike: Equatable {
 
     /// The bikes in a packed list (drive-core.mjs trailPacked): whole rows only.
     public static func bikes(packed values: [Double]) -> [TrailBike] {
-        stride(from: 0, to: values.count - row + 1, by: row).map { i in
-            TrailBike(place: Int(values[i].rounded()), rider: Int(values[i + 1].rounded()),
-                      position: SIMD3<Double>(values[i + 2], values[i + 3], values[i + 4]),
-                      heading: values[i + 5], phase: values[i + 6], roll: values[i + 7])
+        // (a plain loop with its types given: Xcode 26 gave up type-checking this as one stride/map expression)
+        let whole: Int = values.count / row
+        var out: [TrailBike] = []
+        out.reserveCapacity(whole)
+        for k in 0..<whole {
+            let i: Int = k * row
+            let place: Int = Int(values[i].rounded())
+            let rider: Int = Int(values[i + 1].rounded())
+            let position = SIMD3<Double>(values[i + 2], values[i + 3], values[i + 4])
+            out.append(TrailBike(place: place, rider: rider, position: position, heading: values[i + 5], phase: values[i + 6], roll: values[i + 7]))
         }
+        return out
     }
 }
 
@@ -88,8 +95,10 @@ public struct TrailBikeParts: Equatable {
     public var helmet: SIMD3<Double>
 
     public static func == (a: TrailBikeParts, b: TrailBikeParts) -> Bool {
-        a.wheels.map { $0.centre } == b.wheels.map { $0.centre } && a.wheels.map { $0.turn } == b.wheels.map { $0.turn }
-            && a.cranks.axle == b.cranks.axle && a.cranks.turn == b.cranks.turn && a.pedals == b.pedals && a.helmet == b.helmet
+        let centres: Bool = a.wheels.map { $0.centre } == b.wheels.map { $0.centre }
+        let turns: Bool = a.wheels.map { $0.turn } == b.wheels.map { $0.turn }
+        let cranks: Bool = a.cranks.axle == b.cranks.axle && a.cranks.turn == b.cranks.turn
+        return centres && turns && cranks && a.pedals == b.pedals && a.helmet == b.helmet
     }
 }
 
