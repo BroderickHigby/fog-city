@@ -134,7 +134,9 @@ jobs:
       matrix:
         mac: [macos-26-intel, macos-15-intel]
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: 60
+    # (macos-26-intel's kit tests alone ran past the hour from Dec 18: the whole job then stopped
+    # before the visionOS type-check)
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
