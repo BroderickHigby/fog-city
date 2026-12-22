@@ -27,7 +27,7 @@ final class SceneryTests: XCTestCase {
     func testTheManifestDescribesTheSlicesScenery() throws {
         let m = try manifest()
         XCTAssertEqual(m.format, "fog-city-vision-scenery")
-        XCTAssertEqual(m.formatVersion, 6, "the pack names the props, the street's furnishings and the kerb cars it draws and holds them under their chunks, the buildings the game hides for its own models, and the street trees the cab can come near, tree by tree, with their near and close-up models")
+        XCTAssertEqual(m.formatVersion, 8, "the pack names the props, the street's furnishings and the kerb cars it draws and holds them under their chunks, the buildings the game hides for its own models, the street trees the cab can come near, tree by tree, with their near and close-up models, the Marina trail's paint, and the streets of the held time trials")
         XCTAssertEqual(m.slice.id, "embarcadero")
         XCTAssertEqual(m.slice.id, try SliceData.load(Paths.slice).sliceId, "captured for the slice the app drives")
         XCTAssertEqual(m.slice.corridor.count, 16)
