@@ -407,6 +407,23 @@ public final class DriveCore {
         numbers("kitePoses")
     }
 
+    /// The Marina trail's riders from the scene's record (the text of its trailLife.core file; ""
+    /// for none): the web game's 26 cyclists ride round the trail from then on, through every new
+    /// drive, slowing for the cab and those on foot (core/trail-life.mjs, the game's motion.mjs).
+    /// A second record is not taken. Returns how many riders there are.
+    @discardableResult
+    public func trailLife(record text: String) -> Int {
+        let count = number("trailLife", [text])
+        return count.isFinite ? Int(count.rounded()) : 0
+    }
+
+    /// The trail's bikes drawn after the last tick, the nearest rider's first (none without the
+    /// record or while no rider is near): each bike's place in the view's pool, where it stands,
+    /// its heading, its pedals' phase and its wheels' roll.
+    public func trailBikes() -> [TrailBike] {
+        TrailBike.bikes(packed: numbers("trailBikes"))
+    }
+
     /// The kerb-parked cars as they stand at their kerbs, in the order the "parkedView" and "parked"
     /// events count them, with the numbers of the game's view; nil when the street has none. They
     /// are the game's own (waterfront/parked.mjs on the slice's streets and parking rules): solid,

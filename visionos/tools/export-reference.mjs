@@ -1608,10 +1608,74 @@ export async function exportThatchReference() {
   };
 }
 
+export const TRAIL_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-trail-life.json', import.meta.url);
+/** The joints the trail's reference gives: the top (the pelvis), the spine, the head, a hand and a foot each side. */
+const TRAIL_JOINTS = Object.freeze(['Bip01_Pelvis', 'Bip01_Spine', 'Bip01_Head', 'Bip01_L_Hand', 'Bip01_R_Hand', 'Bip01_L_Foot', 'Bip01_R_Foot']);
+
+/**
+ * The Marina trail's cyclists as the game poses them (bikes.js createBicycle `pose`, its own bikes
+ * built in Node by tools/game-trail-life.mjs gameCyclists), for TrailRidersTests: for each body and
+ * a dozen phases and rolls, some joints' places in the bike's frame ([joint, 16 numbers,
+ * column-major]), the helmet's place, the pedals', the cranks' and wheels' turns, and skinned
+ * vertices ([part, vertex, x, y, z]: three's SkinnedMesh at that pose), which the kit's
+ * CyclistPose and SkinFile.skinned give from the scene's pedalling keys and skins; and a packed list
+ * of bikes as the drive's core tells them (core/trail-life.mjs), with what each row says.
+ */
+export async function exportTrailLifeReference() {
+  const { gameCyclists } = await import('./game-trail-life.mjs');
+  const { createTrailLife, TRAIL_ROW } = await import('../core/trail-life.mjs');
+  const { TRAIL_LIFE_CORE, SCENE_DIR } = await import('./export-scene.mjs');
+  const { prototypes, bikes } = await gameCyclists(2);
+  const r9 = (v) => Math.round(v * 1e9) / 1e9;
+  const poses = [];
+  for (let n = 0; n < 2; n++) {
+    const bike = bikes[n], meshes = [];
+    if (bike.group.children[7].children[0] === undefined) throw new Error('the bike has no body');
+    bike.group.traverse((o) => { if (o.isSkinnedMesh) meshes.push(o); });
+    const bones = meshes[0].skeleton.bones;
+    for (let k = 0; k < 12; k++) {
+      const phase = k * 0.83 - 3.1 + n * 0.27, roll = k * 2.3 - 5;
+      bike.pose(phase, roll);
+      bike.group.updateMatrixWorld(true);
+      const joints = TRAIL_JOINTS.map((name) => {
+        const j = bones.findIndex((b) => b.name === name);
+        if (j < 0) throw new Error(`the cyclist has no ${name}`);
+        return [j, ...bones[j].matrixWorld.elements.map(r9)];
+      });
+      const vertices = [];
+      meshes.forEach((m, part) => {
+        const count = m.geometry.attributes.position.count;
+        for (const v of [0, Math.floor(count / 3), Math.floor((2 * count) / 3), count - 1]) {
+          const p = m.getVertexPosition(v, m.position.clone()).applyMatrix4(m.matrixWorld);
+          vertices.push([part, v, r9(p.x), r9(p.y), r9(p.z)]);
+        }
+      });
+      const [, , front, back, cranks, left, right, , helmet] = bike.group.children;
+      poses.push({
+        body: n, phase, roll, joints, vertices,
+        helmet: helmet.position.toArray().map(r9), pedals: [left, right].map((p) => p.position.toArray().map(r9)),
+        turns: { wheels: [front.rotation.x, back.rotation.x], cranks: cranks.rotation.x },
+      });
+    }
+    if (prototypes[n].clip.name !== 'Pedal') throw new Error('the cyclists pedal by another clip');
+  }
+  // (the drive's riders a minute on, the eye by the trail's start: the bikes as the core packs them)
+  const record = JSON.parse(readFileSync(new URL(TRAIL_LIFE_CORE, SCENE_DIR('embarcadero')), 'utf8'));
+  const life = createTrailLife(record);
+  const start = life.trail.at(200, 8), car = { x: start.x, z: start.z, heading: 0, speed: 0 };
+  for (let t = 0; t < 3600; t++) life.step(1 / 60, car, car, []);
+  const packed = Array.from(life.packed());
+  if (!packed.length) throw new Error('no bikes near the trail\'s start a minute on');
+  return {
+    source: 'waterfront/marina-trail/bikes.js createBicycle pose, view.js createTrailLife update (core/trail-life.mjs)',
+    poses, packed, row: TRAIL_ROW,
+  };
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites'], [TURF_REFERENCE_FILE, text(await exportTurfReference()), 'reference turf'], [THATCH_REFERENCE_FILE, text(await exportThatchReference()), 'reference thatch']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites'], [TURF_REFERENCE_FILE, text(await exportTurfReference()), 'reference turf'], [THATCH_REFERENCE_FILE, text(await exportThatchReference()), 'reference thatch'], [TRAIL_REFERENCE_FILE, text(await exportTrailLifeReference()), 'reference trail life']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

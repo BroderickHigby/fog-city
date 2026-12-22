@@ -762,6 +762,50 @@ public struct SceneManifest: Decodable {
     }
     /// Nil in a scene exported before the kites.
     public var kites: Kites?
+    /// The Marina trail's riders on their bikes (export-scene.mjs exportTrailLife: the web game's
+    /// waterfront/marina-trail view.js and bikes.js): the drive core's record (`core`, handed to it
+    /// whole), the bikes' parts (`bikes`: each frame paint, the wheel, cranks, pedal, each helmet and
+    /// the contact shadow, in the bike's frame), each rider's body (`bodies`: its mesh and skin,
+    /// node `node`) and their pedalling keys (`pedal`, TrailPedalFile); `parts` where the moving
+    /// parts turn in the bike. Where each bike is and how it moves comes from the drive (TrailBike).
+    public struct TrailLife: Decodable {
+        public struct Body: Decodable, Equatable {
+            public var file: String
+            public var skin: String
+            public var source: String
+            public var joints: Int
+            public var triangles: Int
+        }
+        public struct Pedals: Decodable, Equatable {
+            /// A pedal's distance either side of the frame, the cranks' axle height and place along the bike, the cranks' length.
+            public var pedalSide: Double
+            public var crankY: Double
+            public var pedalZ: Double
+            public var crankRadius: Double
+        }
+        public struct Parts: Decodable, Equatable {
+            /// Each wheel's centre (front, back) and the cranks' axle, in the bike's frame.
+            public var wheels: [[Double]]
+            public var cranks: [Double]
+            public var pedals: Pedals
+        }
+        public var core: String
+        public var bikes: String
+        public var pedal: String
+        public var node: String
+        public var pool: Int
+        public var riders: Int
+        public var frames: [String]
+        public var helmets: [String]
+        public var wheel: String
+        public var cranks: String
+        public var pedalNode: String
+        public var shadow: String
+        public var parts: Parts
+        public var bodies: [Body]
+    }
+    /// Nil in a scene exported before the trail's riders.
+    public var trailLife: TrailLife?
     /// The grass blades near the cab (GrassBlades.swift); nil in a scene exported before them.
     public var grass: Grass?
     /// The coastal lawns' darker thatch among those blades (ThatchShade.swift); nil in a scene exported before it.

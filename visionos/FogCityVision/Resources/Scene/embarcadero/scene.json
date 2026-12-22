@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "23da7447c7984ad4"
  },
- "sceneVersion": "dd0498e5da38ba2f",
+ "sceneVersion": "a22a024a6e1ca83c",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -52115,6 +52115,108 @@
    }
   }
  },
+ "trailLife": {
+  "core": "trail-life.json",
+  "bikes": "trail-bikes.fcm",
+  "pedal": "trail-pedal.json",
+  "node": "cyclist",
+  "pool": 8,
+  "sources": {
+   "trail": "waterfront/marina-trail/view.js",
+   "bikes": "waterfront/marina-trail/bikes.js"
+  },
+  "riders": 26,
+  "metres": 3607.715,
+  "colours": 17,
+  "frames": [
+   "frame-0",
+   "frame-1",
+   "frame-2"
+  ],
+  "helmets": [
+   "helmet-0",
+   "helmet-1"
+  ],
+  "wheel": "wheel",
+  "cranks": "cranks",
+  "pedalNode": "pedal",
+  "shadow": "shadow",
+  "parts": {
+   "wheels": [
+    [
+     0,
+     0.345,
+     -0.53
+    ],
+    [
+     0,
+     0.345,
+     0.56
+    ]
+   ],
+   "cranks": [
+    0,
+    0.32,
+    0.08
+   ],
+   "pedals": {
+    "pedalSide": 0.163,
+    "crankY": 0.32,
+    "pedalZ": 0.07999999999999999,
+    "crankRadius": 0.16499999999999998
+   }
+  },
+  "bodies": [
+   {
+    "file": "cyclist-0.fcm",
+    "skin": "cyclist-0.skin",
+    "source": "waterfront/promenade/runners/models/tee-teal.glb",
+    "joints": 80,
+    "triangles": 8516
+   },
+   {
+    "file": "cyclist-1.fcm",
+    "skin": "cyclist-1.skin",
+    "source": "waterfront/promenade/runners/models/tee-orange.glb",
+    "joints": 80,
+    "triangles": 9534
+   }
+  ],
+  "meshes": {
+   "frame-0": {
+    "vertices": 701,
+    "triangles": 712
+   },
+   "frame-1": {
+    "vertices": 701,
+    "triangles": 712
+   },
+   "frame-2": {
+    "vertices": 701,
+    "triangles": 712
+   },
+   "wheel": {
+    "vertices": 848,
+    "triangles": 1152
+   },
+   "cranks": {
+    "vertices": 331,
+    "triangles": 496
+   },
+   "pedal": {
+    "vertices": 24,
+    "triangles": 12
+   },
+   "helmet-0": {
+    "vertices": 533,
+    "triangles": 904
+   },
+   "helmet-1": {
+    "vertices": 533,
+    "triangles": 904
+   }
+  }
+ },
  "grass": {
   "file": "grass.fcm",
   "source": "waterfront/landscape/blades.js createBladeField on turf.mjs chunkTufts (visionos/tools/capture-turf-tufts.mjs)",
@@ -60994,6 +61096,13 @@
   "animals.fcm": "88047e398fcc7349a966a0d3152b229c3a8934a4c92d8f06df46da0072e1974f",
   "park-figures.fcm": "b6ed2c0e3e81de40be43286819e30c79aeff1a4ae53468a303e44cb6ef3be4b8",
   "kites.fcm": "3640976446d18ea806488c5abe183d58e5878adac1e0ec3326629a22b3cd609f",
+  "trail-life.json": "24420faaf8b0322cdc6359cc2f2dbc55b9b2bd1e135f90d65355deb151d66c1f",
+  "trail-bikes.fcm": "66402781192e15e57bf0d7b3d043a2cf6320585acf0458ec89377bd24bdebfbf",
+  "cyclist-0.fcm": "806c0541fad7cb4298fd5bb161137c56672822d303ccfa2031ace271a11092e5",
+  "cyclist-0.skin": "9b7ea3b566cf7cf68e798106e45ea68047c8e301cbd9333bb42eb33887eef04f",
+  "cyclist-1.fcm": "b0de74beeba38922cb99a4d9fb663c431b4273cf35013827b2d400605d99ea25",
+  "cyclist-1.skin": "381ddd7ef1158cb7c6548aa927691fcf907b4ee283c722effa8f0bede945bd10",
+  "trail-pedal.json": "b55a09955a0042d408897877401ca53689111d1e4645329d9251722749b7f4e8",
   "grass.fcm": "6e51f8db65dc1047b9d17582b3e940cfe19894577d001bdb0a819e5aaf4d2cd7",
   "grass-tufts.bin": "4cfdd17d273bccfe05c1698d1ab7a949378b8329f971d6e00b816094e13f65ec",
   "thatch.fcm": "6b311090df7af56769986921370c995f86a27acfab409c65b45013d660a7e802",

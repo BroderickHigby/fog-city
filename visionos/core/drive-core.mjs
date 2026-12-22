@@ -101,6 +101,7 @@ import { createSliceRaceFx, FX_HEAD, SMOKE_ROW, SKID_ROW, SPARK_ROW, FLAME_ROW }
 import { createBayFm } from './bay-fm.mjs';
 import { createParkLife, PARK_PART, PARK_SHAPES, PARK_HAIR, PARK_PROPS, PARK_PROP } from './park-life.mjs';
 import { createKites } from './kites.mjs';
+import { createTrailLife } from './trail-life.mjs';
 
 export const CORE_VERSION = 47;
 
@@ -975,6 +976,10 @@ export function createDriveCore(source, options = {}) {
   // Marina Green's kites (marina-boulevard/index.js createKites, core/kites.mjs), over the game's
   // road ground under each reel; flown by the page's clock while the cab is within reach of the Green
   const kites = harness ? null : createKites({ ground });
+  // The Marina trail's riders on their bikes (marina-trail/view.js createTrailLife, core/trail-life.mjs):
+  // made from the scene's record (trailLife), or none. The page makes them once and rides them on
+  // through every drive, as here.
+  let trailLife = null;
   // The dogs the crowd's dog walkers lead and its pigeons (view.js render, core/animals.mjs): made
   // with each new crowd
   let animals = null;
@@ -1294,6 +1299,19 @@ export function createDriveCore(source, options = {}) {
     nearRecord = given == null ? null : typeof given === 'string' ? JSON.parse(given) : given;
     nearBodies = crowd && nearRecord ? createNearBodies(nearRecord, options.nearGame) : null;
     return nearRecord?.bodies?.length ?? 0;
+  }
+  /**
+   * The Marina trail's riders from the scene's record (trail-scene.mjs exportTrailLife, as an object
+   * or JSON text), or null for none. Made once: a second record is not taken (the page rides its
+   * riders on from its load). Returns how many riders there are (0 for none, or in the harness).
+   */
+  function trailRiders(given) {
+    if (!trailLife && given != null && !harness) trailLife = createTrailLife(typeof given === 'string' ? JSON.parse(given) : given);
+    return trailLife?.riders.length ?? 0;
+  }
+  /** The bikes drawn after the last tick (core/trail-life.mjs TRAIL_ROW each, the nearest rider's first), or none. */
+  function trailPacked() {
+    return trailLife ? Float64Array.from(trailLife.packed(), (n) => finite(n)) : new Float64Array(0);
   }
   /**
    * The boarding's record (tools/game-boarding.mjs gameBoarding, as an object or JSON text), or null
@@ -2396,6 +2414,10 @@ export function createDriveCore(source, options = {}) {
     // (main.js frame: `parkLife(scene, terrainGround, dt, camera, { player, car: rendered.car, onFoot,
     // ride, weather })`, the cab for the camera and the car alike; the taxi is no sports car)
     parkLife?.step(DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, { x: car.x, z: car.z, speed: car.speed });
+    // (main.js frame: `trailLife.update(dt,car,camera.position,promenade?.state.people ?? [])`, the
+    // Marina trail's riders round their loop, slowing for the cab and those on foot near them, the
+    // cab for the camera)
+    trailLife?.step(DT, car, { x: car.x, z: car.z }, crowd ? crowd.people : NO_ONE);
     // (view.js render, its near tier: the people nearest its camera drawn as the game's skinned
     // bodies, their clips chosen and stepped by the frame's time)
     if (crowd && nearBodies) stepNear();
@@ -2917,7 +2939,7 @@ export function createDriveCore(source, options = {}) {
     publicArt: art,
     /** The south waterfront's circles (core/south-contacts.mjs createSouthContacts), or null; the market's tents the tables stand at. */
     southContacts: south, stallTents: () => tents,
-    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkPropsPacked, kitesInfo, kitesPacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
+    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkPropsPacked, kitesInfo, kitesPacked, trailRiders, trailPacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /**
      * The tyres' marks (core/tyre-marks.mjs): the ring's size, the packed layout and the stripe's
      * edge as the game paints it (segments 0 with no marks: the headless harness, or `tyreMarks: false`).

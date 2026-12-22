@@ -900,6 +900,30 @@ Only rendering, head tracking, comfort and native input live in Swift.
   the pack). The same pass reads the paving's top at its inner and outer edge every 2.5 m
   (1,445 section lines, `scenery.json` `trail.sections`, standing within 0.25 mm of the game's
   own trail, the page's corners being float32), which the trail's riders below ride on.
+- **The Marina trail's riders.** The game rides 26 cyclists round the trail, a lane each way with a
+  turn at each end (`motion.mjs`), each easing to a pace that is safe past the cab, the people
+  on foot and the bikes ahead (`riderSpeed`), and hands the eight nearest within 155 m of its
+  camera the bikes it pools (`view.js` `createTrailLife`): each bike in one of three frame paints
+  and two helmets, the rider one of two runner bodies pedalling (`bikes.js`: its Pedal clip, 21
+  keys a turn, set to the rider's phase), the wheels rolling, the cranks and pedals turning
+  and a soft contact shadow under the tyres. The drive core runs the game's `motion.mjs` itself
+  and mirrors the update (`core/trail-life.mjs`, under the drift guard), on the trail made again
+  from the game's own points (`alignment.mjs` `makeMarinaTrail` on the game's route and roads, run
+  in Node) and the paving's heights as the scenery capture read them; the app hands it the record
+  once (`trailLife`) and reads the bikes each frame (`trailBikes`: place in the pool, rider, foot,
+  heading, phase, roll). The scene carries the bikes' parts in the game's geometry and finish
+  (`trail-bikes.fcm`: vertex colours over a palette picture, rough .67, metal .13; the shadow the
+  game's canvas drawn on its plane, unlit and see-through without depth), each body skinned
+  (`cyclist-<n>.fcm` and `.skin`, the runner model's own pictures and finishes) and the clip's
+  keys (`trail-pedal.json`). The kit's `CyclistPose` poses the bones as three.js's mixer does
+  (the keys either side of the phase's share of a turn, turns by `slerpFlat`, the root's place
+  mixed and the nodes above the pelvis after it), puts the helmet at its point on the head as
+  posed now and turns the wheels, cranks and pedals; the app's `TrailBikesView` draws the pool
+  (one skinned mesh a body, `jointTransforms` each frame, the frames and riders grounded by the
+  system's soft shadow). The riders ride on through every new drive, as the page's do from its
+  load. Not carried: the trail's two kite fliers (`createKites` in `view.js`), the run club's
+  joggers on the same path (`run-club.js`) and the frames' sun shadows (the contact shadow and
+  the system's grounding stand in). `-trailRiders NO` leaves the trail empty.
 - **The nearest people as the game's own bodies.** The game draws the fourteen people nearest
   its camera within 64 m (70 m for one already drawn so, 80 m for the fare's rider, who comes
   first) not as the humanoid figure but as one of its skinned crowd bodies (`promenade/view.js`'s
@@ -2220,6 +2244,23 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     in `GrassBlades.swift`), turf.mjs's keep rule and the coastal shader's turf colour. Swift
     `GrassTests` keep with `GrassField` what the game's field kept at every point and stand the
     busiest point's blades as the reference has them (corners within 0.1 mm).
+  - The Marina trail's riders (`trail-life.spec-node.mjs`, 3 tests): the drive's riders beside the
+    game's own `createTrailLife` built for Node (`tools/game-trail-life.mjs`) on the game's trail
+    and its sections over a tilted ground and a kerb, 2,400 ticks as the cab drives the path's
+    side and then the path and walkers step along it, and 1,800 on 240 m of the same path with all
+    26 riders near the cab: every bike drawn the game's, its place in the pool, foot, turn, pedals
+    and wheels to the bit (its height within 1e-9 m), riders slowed for the cab and the walkers,
+    the pool full and bikes handed on to nearer riders; the scene's bikes the game's triangles in
+    its order (within 2 microns), finish and shadow, each body skinned by its skin and posed from
+    the pedalling keys within 2 microns of the game's own skinned vertices at 24 phases (the
+    helmet within 1 micron, the pedals to 1e-12), and every file and `scene.json`'s `trailLife`
+    fresh; the drive core taking the record once, riding bikes on the path within the view's reach
+    of the cab by the line, and the bundle telling them as the module does. A drift guard pins
+    view.js's update and sections, the trail's `at`, main.js's call, bikes.js's bodies, clip time,
+    helmet and parts, and three.js's interpolants' lines. Swift `TrailRidersTests` read the
+    scene's bikes and bodies, pose and skin both bodies at the reference's 24 phases (joints within
+    1e-6, vertices within 2e-6 m, helmet and pedals), read the drive's packed bikes and take the
+    record in the drive core (no bikes at the Ferry Building).
   - The thatch among the blades (`thatch.spec-node.mjs`, 5 tests): the layer's colour and opacity
     make the game's darkening over the site's mean turf colour to 1e-12, amongBlades whole to
     14 m, half at 27 m, gone at 40 m; the scene's materials each site's tint, blended by the ramp
@@ -3673,6 +3714,12 @@ The cloud cannot measure or judge these:
     shader, scenery format 7): along Marina Blvd, say whether the dashes read as the game's at
     distance (one 1024 picture on 3.6 km of paving: the game's shader draws them at the screen's
     own resolution) and whether the symbols, blended without depth, ever show through the cab.
+66. **The Marina trail's riders** (Dec 22: the game's 26 cyclists, the nearest eight on its bikes,
+    skinned and pedalling): by the Marina's finish, with and without `-trailRiders NO`, time the
+    main thread's posing (eight bodies of 80 joints each frame) and look at the riders' feet on
+    the pedals, the helmets on the heads and the contact shadows on the paving; say whether a
+    rider's hair (the runner model's blended hair, no depth writes) sorts right against the
+    trail and the cab's glass.
 
 ## Street scenery from the running game
 

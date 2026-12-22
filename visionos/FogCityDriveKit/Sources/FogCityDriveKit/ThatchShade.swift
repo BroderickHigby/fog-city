@@ -182,8 +182,10 @@ public struct ThatchShade {
                 for (li, lj, t) in terms where t != 0 {
                     let v = latticeAt(li, lj)
                     guard v >= 0, !site.heights[v].isNaN else { at[k] = -2; return -2 }
-                    y += Double(site.heights[v]) * Double(t)
-                    normal += SIMD3(Double(site.normals[v * 3]), Double(site.normals[v * 3 + 1]), Double(site.normals[v * 3 + 2])) * Double(t)
+                    let weight = Double(t), o = v * 3
+                    y += Double(site.heights[v]) * weight
+                    let nx = Double(site.normals[o]), ny = Double(site.normals[o + 1]), nz = Double(site.normals[o + 2])
+                    normal += SIMD3<Double>(nx, ny, nz) * weight
                 }
                 let length = simd_length(normal)
                 let unit = length > 0 ? normal / length : SIMD3(0, 1, 0)

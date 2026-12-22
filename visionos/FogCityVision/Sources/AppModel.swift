@@ -140,6 +140,9 @@ final class AppModel {
     /// Marina Green's kites fly as the game's boulevard flies them (scene.json `kites`); -kites NO
     /// leaves the sky over the Green empty.
     let kites = UserDefaults.standard.object(forKey: "kites") == nil || UserDefaults.standard.bool(forKey: "kites")
+    /// The Marina trail's 26 cyclists ride round its path as the game's trail life rides them, the
+    /// nearest on the game's own bikes (scene.json `trailLife`); -trailRiders NO leaves the trail empty.
+    let trailRiders = UserDefaults.standard.object(forKey: "trailRiders") == nil || UserDefaults.standard.bool(forKey: "trailRiders")
     /// The grass blades near the cab on the coastal meadows and Pier 39's beds, as the game's blade field
     /// keeps them (scene.json `grass`); -grassBlades NO leaves the lawns their photographed ground alone.
     let grassBlades = UserDefaults.standard.object(forKey: "grassBlades") == nil || UserDefaults.standard.bool(forKey: "grassBlades")

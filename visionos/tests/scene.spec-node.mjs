@@ -207,8 +207,9 @@ test('what the game draws see-through without depth writes is drawn so: every ca
   // field-game.js's tags, pickups-view.js, fx.js, water-crash-view.js, air-taxis/model.js: each depthWrite false)
   const glows = ['streetcar.fcm', 'ghost-car.fcm', 'fare-marks.fcm', 'playground.fcm', 'race-arrows.fcm', 'race-tags.fcm', 'race-cell-glow.fcm', 'race-fx.fcm', 'water-splash.fcm', 'air-taxis.fcm'];
   // (and by name where a file holds both: park-life/props.js's bubble film, depthWrite false; its kite strings,
-  // three's transparent line, keep theirs)
-  const named = { 'park-figures.fcm': ['park-bubble'] };
+  // three's transparent line, keep theirs; marina-trail/bikes.js's contact shadow, depthWrite false, and its
+  // riders' hair, which the runner models blend: GLTFLoader's blended materials go without depth)
+  const named = { 'park-figures.fcm': ['park-bubble'], 'trail-bikes.fcm': ['bike-shadow'], 'cyclist-0.fcm': ['crowd_hair'], 'cyclist-1.fcm': ['crowd_hair'] };
   // (and the app's own layer over a game surface, drawn after it in one sort group: thatch.fcm's shade over
   // the coastal lawns, which the game darkens in the lawn's own shader, so it adds no depth of its own)
   const overlays = ['thatch.fcm'];

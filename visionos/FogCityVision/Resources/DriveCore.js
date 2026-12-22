@@ -16354,9 +16354,9 @@ var FogCityDriveCore = (function(exports) {
 		wagon: "surf-wagon"
 	});
 	var models = new Map(streetVehicles.map((m) => [m.id, m]));
-	var turn$2 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var turn$3 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	/** The compass heading of a kit car turned by `angle`. */
-	var kerbHeading = (angle) => turn$2(Math.PI - angle);
+	var kerbHeading = (angle) => turn$3(Math.PI - angle);
 	/**
 	* A planned kerb car as a usable vehicle, or null when no fleet model matches its type.
 	* `body` is the walker's vehicle body (waterfront/on-foot.js: a box with a top to stand on).
@@ -56355,17 +56355,17 @@ var FogCityDriveCore = (function(exports) {
 		});
 	}
 	/** Shortest signed turn from a to b, in (-pi, pi]. */
-	function turn$1(a, b) {
+	function turn$2(a, b) {
 		const d = (b - a) % (2 * Math.PI);
 		return d > Math.PI ? d - 2 * Math.PI : d <= -Math.PI ? d + 2 * Math.PI : d;
 	}
 	/** Drawn heading for the frame: eases toward the sim heading, snapping on the first frame or a reversal. */
 	function easeYaw(drawn, target, dt) {
 		if (!Number.isFinite(drawn) || !(dt > 0)) return target;
-		const d = turn$1(drawn, target);
+		const d = turn$2(drawn, target);
 		if (Math.abs(d) > 2.6) return target;
 		const next = drawn + d * (1 - Math.exp(-14 * dt));
-		return Math.abs(turn$1(next, target)) < 1e-4 ? target : next;
+		return Math.abs(turn$2(next, target)) < 1e-4 ? target : next;
 	}
 	var PlayerBodies = class PlayerBodies {
 		group = new Group();
@@ -58378,7 +58378,7 @@ var FogCityDriveCore = (function(exports) {
 		bone.updateWorldMatrix(false, true);
 	}
 	/** Turn a bone about a world axis by `angle` (rad), keeping the rest of its pose. */
-	function turn(bone, axis, angle) {
+	function turn$1(bone, axis, angle) {
 		if (!angle) return;
 		_q.setFromAxisAngle(axis, angle);
 		bone.getWorldQuaternion(_q2).premultiply(_q);
@@ -58639,8 +58639,8 @@ var FogCityDriveCore = (function(exports) {
 				if (_dir.lengthSq() < 1e-8) break;
 				_axis.crossVectors(up, _dir.normalize());
 				const step = Math.min(ASSIST_MAX - total, worst * 1.5 + .01);
-				turn(b.Spine, _axis, step * .6);
-				turn(b.Spine1, _axis, step * .4);
+				turn$1(b.Spine, _axis, step * .6);
+				turn$1(b.Spine1, _axis, step * .4);
 				total += step;
 			}
 			rig.root.updateMatrixWorld(true);
@@ -58734,9 +58734,9 @@ var FogCityDriveCore = (function(exports) {
 	function bendAway(b, away, angle) {
 		if (!(angle > 0) || away.lengthSq() < 1e-8) return;
 		_ax2.crossVectors(UPV, away.normalize());
-		turn(b.Spine1, _ax2, angle * .45);
-		turn(b.Spine2, _ax2, angle * .25);
-		turn(b.Head, _ax2, angle * .3);
+		turn$1(b.Spine1, _ax2, angle * .45);
+		turn$1(b.Spine2, _ax2, angle * .25);
+		turn$1(b.Head, _ax2, angle * .3);
 	}
 	/**
 	* Keep the head under the roof and off the cab's side, as one smooth function of the keyed pose:
@@ -58821,13 +58821,13 @@ var FogCityDriveCore = (function(exports) {
 			["Spine1", .25],
 			["Spine2", .15]
 		]) {
-			turn(b[n], up, -f.twist * k);
-			turn(b[n], fwd, f.side * k);
-			turn(b[n], right, -f.lean * k);
+			turn$1(b[n], up, -f.twist * k);
+			turn$1(b[n], fwd, f.side * k);
+			turn$1(b[n], right, -f.lean * k);
 		}
-		turn(b.Spine2, right, -f.nod * .3);
-		turn(b.Head, right, -f.nod * .7);
-		turn(b.Head, up, -f.look);
+		turn$1(b.Spine2, right, -f.nod * .3);
+		turn$1(b.Head, right, -f.nod * .7);
+		turn$1(b.Head, up, -f.look);
 		root.updateMatrixWorld(true);
 		hipCentre(b, _hip);
 		root.position.add(_t$1.copy(f.hips).sub(_hip));
@@ -88974,6 +88974,192 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
+	//#region waterfront/marina-trail/motion.mjs
+	var lane = .84;
+	var turn = Math.PI * lane;
+	var tau = Math.PI * 2;
+	/** A complete circuit, with semicircular turns within the two shared-path edges. */
+	function ridePoint(trail, travel) {
+		const run = trail.length - 4, lap = 2 * run + 2 * turn, t = (travel % lap + lap) % lap;
+		let s, offset, angle;
+		if (t < run) {
+			s = t + 2;
+			offset = lane;
+			angle = 0;
+		} else if (t < run + turn) {
+			const a = (t - run) / lane;
+			s = trail.length - 2 + lane * Math.sin(a);
+			offset = lane * Math.cos(a);
+			angle = -a;
+		} else if (t < 2 * run + turn) {
+			s = trail.length - 2 - (t - run - turn);
+			offset = -.84;
+			angle = Math.PI;
+		} else {
+			const a = (t - 2 * run - turn) / lane;
+			s = 2 - lane * Math.sin(a);
+			offset = -.84 * Math.cos(a);
+			angle = Math.PI - a;
+		}
+		const p = trail.at(s, offset);
+		return {
+			...p,
+			heading: p.heading + angle,
+			station: s,
+			offset
+		};
+	}
+	function advanceRider(trail, rider, dt) {
+		const distance = rider.speed * dt;
+		rider.travel += distance;
+		rider.phase -= distance * (rider.id % 2 ? 1.13 : .99);
+		rider.roll -= distance / .345;
+		Object.assign(rider, ridePoint(trail, rider.travel));
+	}
+	function riderSpeed(rider, cab, walkers, bikes) {
+		const sin = Math.sin(rider.heading), cos = Math.cos(rider.heading);
+		let safe = rider.cruise;
+		function yieldTo(p, radius, following) {
+			const dx = p.x - rider.x, dz = p.z - rider.z;
+			if (Math.abs(dx) > 14 || Math.abs(dz) > 14) return;
+			const forward = dx * sin - dz * cos, side = dx * cos + dz * sin;
+			if (forward <= 0 || forward >= 14 || Math.abs(side) > radius) return;
+			const moving = following ? Math.max(0, (p.speed ?? p.v ?? 0) * Math.cos((p.heading ?? 0) - rider.heading)) : 0;
+			safe = Math.min(safe, Math.sqrt(moving * moving + 4 * Math.max(0, forward - radius - 1.5)));
+		}
+		yieldTo(cab, 2.75, false);
+		for (const w of walkers) if (!w.onFare) yieldTo(w, 1.25, true);
+		for (const b of bikes) if (b !== rider) yieldTo(b, .72, true);
+		return safe;
+	}
+	function createRiderStates(trail) {
+		return Array.from({ length: 26 }, (_, i) => {
+			const travel = 55 + i * trail.length * 2 / 26 + (i >= 13 ? trail.length * .8 / 26 : 0) + (i * 7 % 6 - 3) * 11, speed = 3.9 + i * 7 % 11 * .26;
+			return {
+				id: i,
+				travel,
+				cruise: speed,
+				speed,
+				phase: tau * (i * .47 % 1),
+				roll: 0,
+				...ridePoint(trail, travel)
+			};
+		});
+	}
+	/** view.js update: a rider within this of the camera is near (and may have a bike); within the second, it eases to a safe pace. */
+	var TRAIL_NEAR_M = 155;
+	var TRAIL_PACE_M = 160;
+	/** The game's trail from its own points (alignment.mjs makeMarinaTrail's return, mirrored): { length, at(s, offset) }. */
+	function trailOf(points) {
+		const path = makePath(points.map((p) => p[0]), points.map((p) => p[1]));
+		return {
+			length: path.len,
+			at(s, offset = 0) {
+				const p = pathPoint(path, s), a = pathPoint(path, Math.max(0, s - 1.6)), b = pathPoint(path, Math.min(path.len, s + 1.6));
+				const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1, tx = dx / len, tz = dz / len;
+				return {
+					x: p.x - tz * offset,
+					z: p.z + tx * offset,
+					heading: Math.atan2(tx, -tz)
+				};
+			}
+		};
+	}
+	/**
+	* The paving's height under a rider (view.js makeSections `height`, mirrored) on `trail`, over the
+	* record's rows ([inner, outer] tops, a row every `step` from the start, as makeSections cuts it).
+	*/
+	function sectionsOf(trail, rows, width) {
+		const count = Math.ceil(trail.length / 2.5), step = trail.length / count, half = width / 2;
+		if (rows.length !== count + 1) throw new Error(`the trail's paving has ${rows.length} rows, its sections ${count + 1}`);
+		return {
+			count,
+			step,
+			height(s, offset) {
+				const index = Math.min(count - 1, Math.max(0, Math.floor(s / step))), t = Math.min(1, Math.max(0, s / step - index));
+				const a = rows[index], b = rows[index + 1], u = (offset + half) / width;
+				return (a[0] + (a[1] - a[0]) * u) * (1 - t) + (b[0] + (b[1] - b[0]) * u) * t;
+			}
+		};
+	}
+	/**
+	* The trail's riders from the record. `step(dt, car, eye, walkers)` runs view.js's update for its
+	* riders and bikes (main.js frame: `trailLife.update(dt, car, camera.position, promenade?.state.people
+	* ?? [])`); `packed()` the bikes drawn after it (TRAIL_ROW each, the nearest rider's first);
+	* `riders` the game's own rider states.
+	*/
+	function createTrailLife(record) {
+		const trail = trailOf(record.points);
+		const sections = sectionsOf(trail, record.rows, record.width);
+		const riders = createRiderStates(trail);
+		const nearM = TRAIL_NEAR_M, paceM = TRAIL_PACE_M;
+		let pool = [], loading = false;
+		const assigned = /* @__PURE__ */ new Map();
+		let drawn = [];
+		return {
+			trail,
+			sections,
+			riders,
+			step(dt, car, eye, walkers) {
+				if (loading && !pool.length) pool = Array.from({ length: 8 }, (_, i) => ({
+					place: i,
+					visible: false
+				}));
+				const nearby = [];
+				for (const r of riders) {
+					const distance = Math.hypot(r.x - eye.x, r.z - eye.z);
+					if (distance < nearM) nearby.push({
+						r,
+						distance
+					});
+					const speed = distance < paceM ? riderSpeed(r, car, walkers, riders) : r.cruise;
+					r.speed += Math.sign(speed - r.speed) * Math.min(Math.abs(speed - r.speed), dt * (speed < r.speed ? 3.6 : 1.2));
+					advanceRider(trail, r, dt);
+				}
+				if (nearby.length && !loading) loading = true;
+				nearby.sort((a, b) => a.distance - b.distance);
+				const visible = Math.min(pool.length, nearby.length);
+				const selected = nearby.slice(0, visible).map((n) => n.r);
+				for (const [r, bike] of assigned) if (!selected.includes(r)) {
+					bike.visible = false;
+					assigned.delete(r);
+				}
+				drawn = [];
+				for (const r of selected) {
+					let bike = assigned.get(r);
+					if (!bike) {
+						bike = pool.find((b) => !b.visible);
+						assigned.set(r, bike);
+						bike.visible = true;
+					}
+					drawn.push([
+						bike.place,
+						r.id,
+						r.x,
+						sections.height(r.station, r.offset),
+						r.z,
+						r.heading,
+						r.phase,
+						r.roll
+					]);
+				}
+			},
+			packed() {
+				const out = new Float64Array(drawn.length * 8);
+				drawn.forEach((row, i) => out.set(row, i * 8));
+				return out;
+			},
+			info() {
+				return {
+					metres: trail.length,
+					cyclists: riders.length,
+					pool: pool.length,
+					drawn: drawn.length
+				};
+			}
+		};
+	}
+	//#endregion
 	//#region visionos/core/drive-core.mjs
 	var CORE_VERSION = 47;
 	/**
@@ -90048,6 +90234,7 @@ var FogCityDriveCore = (function(exports) {
 			grounded: (x, z) => !world.tileGround || world.tileGround.has(cellKey(Math.floor(x / 500), Math.floor(z / 500)))
 		});
 		const kites = harness ? null : createKites({ ground });
+		let trailLife = null;
 		let animals = null;
 		let nearRecord = options.nearBodies ?? null, nearBodies = null;
 		let boarding = null;
@@ -90449,6 +90636,19 @@ var FogCityDriveCore = (function(exports) {
 			nearRecord = given == null ? null : typeof given === "string" ? JSON.parse(given) : given;
 			nearBodies = crowd && nearRecord ? createNearBodies(nearRecord, options.nearGame) : null;
 			return nearRecord?.bodies?.length ?? 0;
+		}
+		/**
+		* The Marina trail's riders from the scene's record (trail-scene.mjs exportTrailLife, as an object
+		* or JSON text), or null for none. Made once: a second record is not taken (the page rides its
+		* riders on from its load). Returns how many riders there are (0 for none, or in the harness).
+		*/
+		function trailRiders(given) {
+			if (!trailLife && given != null && !harness) trailLife = createTrailLife(typeof given === "string" ? JSON.parse(given) : given);
+			return trailLife?.riders.length ?? 0;
+		}
+		/** The bikes drawn after the last tick (core/trail-life.mjs TRAIL_ROW each, the nearest rider's first), or none. */
+		function trailPacked() {
+			return trailLife ? Float64Array.from(trailLife.packed(), (n) => finite(n)) : /* @__PURE__ */ new Float64Array(0);
 		}
 		/**
 		* The boarding's record (tools/game-boarding.mjs gameBoarding, as an object or JSON text), or null
@@ -91822,6 +92022,10 @@ var FogCityDriveCore = (function(exports) {
 				z: car.z,
 				speed: car.speed
 			});
+			trailLife?.step(DT, car, {
+				x: car.x,
+				z: car.z
+			}, crowd ? crowd.people : NO_ONE);
 			if (crowd && nearBodies) stepNear();
 			if (boarding) boarding.step(shift && crowd ? shift.rider() : null, car, suspension, shift ? shift.door : 0);
 			const braking = input.brake > .03 || Math.abs(before.speed) >= .05 && before.speed * input.throttle < 0;
@@ -92554,6 +92758,8 @@ var FogCityDriveCore = (function(exports) {
 			parkPropsPacked,
 			kitesInfo,
 			kitesPacked,
+			trailRiders,
+			trailPacked,
 			parkedInfo,
 			kerbInfo,
 			startRace,
@@ -93214,6 +93420,19 @@ var FogCityDriveCore = (function(exports) {
 			* park prop's (kind, tint, basis columns X, Y, Z, place), none while they don't fly.
 			*/
 			kitePoses: () => core.kitesPacked(),
+			/**
+			* The Marina trail's riders, from the scene's record (JSON text: scene.json trailLife.core,
+			* trail-scene.mjs exportTrailLife; '' for none): the game's 26 riders round the trail from then
+			* on (drive-core.mjs trailRiders; a second record is not taken). Returns how many riders there are.
+			*/
+			trailLife: (text) => core.trailRiders(text ? String(text) : null),
+			/**
+			* The bikes drawn after the last tick (drive-core.mjs trailPacked, core/trail-life.mjs TRAIL_ROW):
+			* 8 numbers each, the bike's place in the pool (its frame's paint, its helmet and its rider's body
+			* by that place), the rider's id, x, y, z of the bike's foot on the paving, its heading, the
+			* pedals' phase and the wheels' roll; the nearest rider's first, none while no rider is near.
+			*/
+			trailBikes: () => core.trailPacked(),
 			/**
 			* The public art's levels as the last call chose them (drive-core.mjs publicArtPacked): one a
 			* piece, in the scene's `publicArt.items` order (the ribbon, the two sculptures, the loop

@@ -82,6 +82,9 @@ import { PARK_SHAPES, PARK_HAIR, PARK_PART, PARK_PROPS, PARK_PROP, parkPropTints
 import { Props as ParkProps } from '../../waterfront/park-life/props.js';
 import { readParkArt } from './capture-park-art.mjs';
 import { gameKites } from './game-kites.mjs';
+import { gameTrail, gameCyclists, cyclistRig, trailRecord, drawRecording, TRAIL_BIKES_FILE as TRAIL_BIKES_SOURCE } from './game-trail-life.mjs';
+import { pedalTime } from './cyclist-pose.mjs';
+import { TRAIL_POOL } from '../core/trail-life.mjs';
 import { exportGrass } from './grass-scene.mjs';
 import { exportThatch } from './thatch-scene.mjs';
 import { wayStreets } from './capture-turf-tufts.mjs';
@@ -2696,6 +2699,133 @@ function paletteWeld(geometry, palette, side) {
 
 const FLAT = Object.freeze([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
+/** The trail's riders' scene files: the core's record, the bikes, the pedalling keys, and each body's mesh and skin. */
+export const TRAIL_LIFE_CORE = 'trail-life.json';
+export const TRAIL_BIKES = 'trail-bikes.fcm';
+export const TRAIL_PEDAL = 'trail-pedal.json';
+/** The cyclists' bodies as bikes.js loads them (`[teal, orange]`, its imports), the pool's place picks one (`bodies[i % 2]`). */
+export const TRAIL_BODY_FILES = Object.freeze(['waterfront/promenade/runners/models/tee-teal.glb', 'waterfront/promenade/runners/models/tee-orange.glb']);
+/** The palette picture's side, in texels: one texel for each of the bikes' colours. */
+const TRAIL_PALETTE = 8;
+
+/**
+ * The Marina trail's riders as the game draws them (waterfront/marina-trail: view.js createTrailLife,
+ * bikes.js createBicycle and loadCyclists, run in Node by tools/game-trail-life.mjs):
+ *  - the core's record (TRAIL_LIFE_CORE, core/trail-life.mjs): the trail's own points, as the game
+ *    fits them to its whole city, and the heights its paving was drawn at (the scenery capture
+ *    reads them off the drawn paving: scenery.json `trail.sections`);
+ *  - the bikes (TRAIL_BIKES): each frame paint (`frame-<n>`, the pool's place n % 3), the wheel, the
+ *    cranks, the pedal, each helmet (`helmet-<n>`, n % 2) in the game's own geometry and its one
+ *    finish (vertex colours over a palette picture, roughness and metalness the game's), and the
+ *    contact shadow, the game's canvas drawn (game-trail-life.mjs drawRecording) on its plane, unlit
+ *    and see-through without depth writes;
+ *  - each rider's body (`cyclist-<n>.fcm` and `.skin`, n % 2 of the pool's place: TRAIL_BODY_FILES),
+ *    the runner model with its own pictures and finishes, skinned, and the pedalling keys
+ *    (TRAIL_PEDAL: game-trail-life.mjs cyclistRig `pedal`) the app poses it from (TrailRiders.swift,
+ *    as tools/cyclist-pose.mjs does).
+ * Where the bikes are, their turns, phases and rolls are the drive's (core/trail-life.mjs, trailBikes).
+ */
+export async function exportTrailLife(slice) {
+  const sections = JSON.parse(readFileSync(new URL('scenery.json', SCENERY_DIR(slice.sliceId)), 'utf8')).trail?.sections;
+  if (!sections) throw new Error('no heights for the Marina trail\'s paving: run node visionos/tools/capture-scenery.mjs');
+  const files = new Map();
+  const core = trailRecord(await gameTrail(), sections.rows);
+  files.set(TRAIL_LIFE_CORE, Buffer.from(JSON.stringify(core) + '\n'));
+  const { prototypes, bikes } = await gameCyclists(6);
+  // (each bike's parts in the order createBicycle adds them: the shadow, the frame, two wheels, the
+  // cranks, two pedals, the body and the helmet)
+  const partsOf = (bike) => {
+    const shadow = bike.group.children[0], [frame, front, back, cranks, left, right] = bike.group.children.slice(1, 7), helmet = bike.group.children[8];
+    if (!shadow.material?.isMeshBasicMaterial || bike.group.children[7].isMesh || !helmet.isMesh || bike.group.children.length !== 9) throw new Error('bikes.js builds its bicycles another way now');
+    if (front.geometry !== back.geometry || left.geometry !== right.geometry) throw new Error('bikes.js\'s wheels or pedals are no longer one shape');
+    return { shadow, frame, wheels: [front, back], cranks, pedals: [left, right], helmet };
+  };
+  const first = partsOf(bikes[0]), finish = first.frame.material;
+  if (!finish.isMeshStandardMaterial || !finish.vertexColors || finish.color.getHex() !== 0xffffff || finish.map) throw new Error('bikes.js finishes its bicycles another way now');
+  const palette = palettePicture(TRAIL_PALETTE, 'bikes');
+  // (the shadow's picture: the canvas bikes.js draws it on once, as the recording document took it down)
+  const shadowMap = first.shadow.material, shadowCanvas = shadowMap.map?.image;
+  if (!Array.isArray(shadowCanvas?.calls)) throw new Error('bikes.js no longer draws its contact shadow on a canvas');
+  const shadowPicture = drawRecording(shadowCanvas);
+  const images = [{ bytes: null, mime: 'image/png', name: 'bike-palette' }, { bytes: Buffer.from(encodePNG(shadowCanvas.width, shadowCanvas.height, 4, shadowPicture)), mime: 'image/png', name: 'bike-shadow' }];
+  if (shadowMap.color.getHex() !== 0xffffff || !shadowMap.transparent || shadowMap.depthWrite !== false) throw new Error('bikes.js draws its contact shadow another way now');
+  const materials = [
+    plainMaterial('bike', [1, 1, 1], { baseTex: 0, filter: 'nearest', wrap: 'clamp', roughness: finish.roughness, metallic: finish.metalness }),
+    plainMaterial('bike-shadow', [1, 1, 1], { baseTex: 1, unlit: true, alpha: 'blend', depthWrite: false, wrap: 'clamp' }),
+  ];
+  const nodes = [], meshes = {};
+  const put = (name, geometry) => {
+    const part = paletteWeld(geometry, palette, TRAIL_PALETTE);
+    nodes.push({ name, parent: -1, matrix: [...FLAT], extras: null, parts: [{ material: 0, ...part }] });
+    meshes[name] = { vertices: part.positions.length / 3, triangles: part.indices.length / 3 };
+  };
+  for (let n = 0; n < 3; n++) put(`frame-${n}`, partsOf(bikes[n]).frame.geometry);
+  put('wheel', first.wheels[0].geometry);
+  put('cranks', first.cranks.geometry);
+  put('pedal', first.pedals[0].geometry);
+  for (let n = 0; n < 2; n++) put(`helmet-${n}`, partsOf(bikes[n]).helmet.geometry);
+  for (let n = 0; n < 6; n++) {
+    const p = partsOf(bikes[n]);
+    if (p.frame.geometry !== partsOf(bikes[n % 3]).frame.geometry || p.helmet.geometry !== partsOf(bikes[n % 2]).helmet.geometry) throw new Error('bikes.js no longer paints its frames by the place % 3 and its helmets % 2');
+  }
+  // (the shadow's plane laid where createBicycle lays it, in the bike's frame)
+  first.shadow.updateMatrix();
+  const plane = first.shadow.geometry.clone().applyMatrix4(first.shadow.matrix);
+  const pos = plane.getAttribute('position'), nrm = plane.getAttribute('normal'), uv = plane.getAttribute('uv');
+  nodes.push({ name: 'shadow', parent: -1, matrix: [...FLAT], extras: null, parts: [{ material: 1,
+    positions: Array.from(pos.array, (v) => round(v, 6)), normals: Array.from(nrm.array, (v) => round(v, 6)), uvs: Array.from(uv.array, (v) => round(v, 6)), indices: Array.from(plane.index.array) }] });
+  images[0].bytes = palette.png();
+  files.set(TRAIL_BIKES, writeFCMesh({ materials, images, nodes, meta: { kind: 'trail-bikes', source: TRAIL_BIKES_SOURCE } }));
+  // (the moving parts' places in the bike, and the pedals on their cranks: read off the game's bike
+  // at two phases, then held to it at others)
+  const bike = bikes[0], at = (o) => o.position.toArray();
+  bike.pose(0, 0);
+  const p0 = first.pedals[0].position.clone();
+  bike.pose(Math.PI / 2, 0);
+  const p1 = first.pedals[0].position.clone();
+  const pedals = { pedalSide: -p0.x, crankY: p0.y, pedalZ: p1.z, crankRadius: p1.z - p0.z };
+  for (let n = 0; n < 40; n++) {
+    const phase = n * 0.913 - 7, roll = n * 1.7;
+    bike.pose(phase, roll);
+    const want = [-1, 1].map((side) => [side * pedals.pedalSide, pedals.crankY - side * pedals.crankRadius * Math.sin(phase), pedals.pedalZ + side * pedals.crankRadius * Math.cos(phase)]);
+    const gap = Math.max(...first.pedals.flatMap((p, i) => p.position.toArray().map((v, k) => Math.abs(v - want[i][k]))));
+    if (gap > 1e-12 || first.cranks.rotation.x !== phase || first.wheels.some((w) => w.rotation.x !== roll) || first.helmet.rotation.x !== 0) throw new Error('bikes.js turns its cranks, wheels or pedals another way now');
+  }
+  const parts = { wheels: first.wheels.map(at), cranks: at(first.cranks), pedals };
+  // (the riders' bodies: their skins and pedalling)
+  const bodies = [], pedal = [];
+  for (const [n, file] of TRAIL_BODY_FILES.entries()) {
+    const rig = await cyclistRig(prototypes[n]);
+    const model = await readModel(file);
+    const byName = new Map(model.materials.map((m, i) => [m.name, i]));
+    const drawn = rig.parts.map((p) => {
+      const material = byName.get(p.material);
+      if (material === undefined) throw new Error(`${file}: no material ${p.material}`);
+      const tangents = p.uvs && model.materials[material].normalTex != null ? computeTangents(p.positions, p.normals, p.uvs, p.indices) : null;
+      return { ...p, materialIndex: material, tangents };
+    });
+    const name = `cyclist-${n}`;
+    files.set(`${name}.fcm`, writeFCMesh({ images: model.images, materials: model.materials, meta: { kind: name, source: file },
+      nodes: [{ name: 'cyclist', parent: -1, matrix: [...FLAT], extras: null, parts: drawn.map((p) => ({ material: p.materialIndex, positions: p.positions, normals: p.normals, uvs: p.uvs, ...(p.tangents ? { tangents: Array.from(p.tangents) } : {}), indices: p.indices })) }] }));
+    files.set(`${name}.skin`, writeSkin({ node: 'cyclist', joints: rig.joints, parts: drawn.map((p) => ({ positions: p.positions, normals: p.normals, tangents: p.tangents, joints: p.joints, weights: p.weights })), meta: { kind: name, source: file } }));
+    bodies.push({ file: `${name}.fcm`, skin: `${name}.skin`, source: file, joints: rig.joints.length, triangles: drawn.reduce((t, p) => t + p.indices.length / 3, 0) });
+    pedal.push(rig.pedal);
+  }
+  files.set(TRAIL_PEDAL, Buffer.from(JSON.stringify({ format: 'fog-city-trail-pedal', version: 1, source: TRAIL_BIKES_SOURCE, bodies: pedal }) + '\n'));
+  // (the pedals' share of a turn, as the record's times count it, checked once against the game's: pedalTime)
+  if (pedalTime(-Math.PI / 2) !== 0.75) throw new Error('the pedals\' phase is read another way');
+  return {
+    files,
+    view: {
+      core: TRAIL_LIFE_CORE, bikes: TRAIL_BIKES, pedal: TRAIL_PEDAL, node: 'cyclist', pool: TRAIL_POOL,
+      sources: { trail: 'waterfront/marina-trail/view.js', bikes: TRAIL_BIKES_SOURCE },
+      riders: 26, metres: round(core.length, 3), colours: palette.colours.size,
+      frames: [0, 1, 2].map((n) => `frame-${n}`), helmets: [0, 1].map((n) => `helmet-${n}`), wheel: 'wheel', cranks: 'cranks', pedalNode: 'pedal', shadow: 'shadow',
+      parts, bodies, meshes,
+    },
+  };
+}
+
 /** The palette picture's side, in texels: one texel for each of the boats' colours. */
 const BOAT_PALETTE = 8;
 
@@ -3598,6 +3728,10 @@ export async function exportScene(id = 'embarcadero') {
   // Marina Green's kites (where each flies and its turn are the drive's: kitesPacked)
   const kites = await exportKites(slice);
   files.set(kites.view.file, kites.file);
+  // The Marina trail's riders on their bikes (where each bike is, its turn, its pedals' phase and its
+  // wheels' roll are the drive's: trailBikes, from the record it is handed here)
+  const trailLife = await exportTrailLife(slice);
+  for (const [name, bytes] of trailLife.files) files.set(name, bytes);
   // The grass blades near the cab on the coastal meadows and Pier 39's beds: the game's own tufts near
   // the drive's streets (capture-turf-tufts.mjs), their leaf colours and the blades' finish (the app makes
   // the blades, as the game's field keeps them)
@@ -3805,6 +3939,7 @@ export async function exportScene(id = 'embarcadero') {
     animals: animalsView,
     parkLife: parkLife.view,
     kites: kites.view,
+    trailLife: trailLife.view,
     grass: grass.view,
     thatch: thatch.view,
     boats: boats.view,

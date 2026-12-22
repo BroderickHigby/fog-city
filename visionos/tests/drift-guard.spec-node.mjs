@@ -5203,3 +5203,80 @@ test('the Marina trail\'s paving is still painted in its own shader and its bike
   // (the riders are the trail's moving part: left out of the capture by their group's name)
   assert.ok(view.includes("group.name = 'waterfront:bicycles';"));
 });
+
+test('the Marina trail\'s riders still ride and take their bikes as view.js and motion.mjs ride them, and pedal as bikes.js poses them (core/trail-life.mjs, cyclist-pose.mjs and TrailRiders.swift mirror them)', () => {
+  const view = read('waterfront/marina-trail/view.js'), bikes = read('waterfront/marina-trail/bikes.js'), alignment = read('waterfront/marina-trail/alignment.mjs');
+  const core = read('visionos/core/trail-life.mjs'), pose = read('visionos/tools/cyclist-pose.mjs'), swift = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/TrailRiders.swift');
+  // (view.js update, its riders and pool: each line still the game's, and still the core's)
+  for (const line of [
+    'const distance = Math.hypot(r.x - camera.x, r.z - camera.z);',
+    'Math.sign(speed - r.speed) * Math.min(Math.abs(speed - r.speed), dt * (speed < r.speed ? 3.6 : 1.2));',
+    'advanceRider(trail, r, dt);',
+    'nearby.sort((a, b) => a.distance - b.distance);',
+    'if (!selected.includes(r)) {',
+  ]) {
+    assert.ok(view.includes(line), `view.js: ${line}`);
+    assert.ok(core.includes(line.replaceAll('camera.', 'eye.')), `core/trail-life.mjs no longer copies: ${line}`);
+  }
+  for (const [game, mine] of [
+    ['if (distance < 155) nearby.push({ r, distance });', 'if (distance < nearM) nearby.push({ r, distance });'],
+    ['const speed = distance < 160 ? riderSpeed(r, car, walkers, riders) : r.cruise;', 'const speed = distance < paceM ? riderSpeed(r, car, walkers, riders) : r.cruise;'],
+    ['for (let i = 0; i < (low ? 4 : 8); i++) {', 'pool = Array.from({ length: TRAIL_POOL }, (_, i) => ({ place: i, visible: false }));'],
+    ['visible = Math.min(pool.length, nearby.length);', 'const visible = Math.min(pool.length, nearby.length);'],
+    ['const selected = nearby.slice(0, visible).map((n) => n.r);', 'const selected = nearby.slice(0, visible).map((n) => n.r);'],
+    ['bike = pool.find((b) => !b.group.visible);', 'bike = pool.find((b) => !b.visible);'],
+    ['bike.group.position.set(r.x, sections.height(r.station, r.offset), r.z);', 'drawn.push([bike.place, r.id, r.x, sections.height(r.station, r.offset), r.z, r.heading, r.phase, r.roll]);'],
+    ['if (nearby.length && !loading && clock >= nextLoad) {', 'if (nearby.length && !loading) loading = true;'],
+  ]) {
+    assert.ok(view.includes(game), `view.js: ${game}`);
+    assert.ok(core.includes(mine), `core/trail-life.mjs: ${mine}`);
+  }
+  assert.ok(core.includes('const TRAIL_NEAR_M = 155, TRAIL_PACE_M = 160;') && core.includes('export const TRAIL_POOL = 8;'));
+  assert.ok(view.includes('bike.group.rotation.y = -r.heading;') && view.includes('bike.pose(r.phase, r.roll);'));
+  // (makeSections: a section every 2.5 m or less, its height mixed across and along as the core's)
+  for (const line of [
+    'const count = Math.ceil(trail.length / 2.5),',
+    'step = trail.length / count,',
+    'const index = Math.min(count - 1, Math.max(0, Math.floor(s / step))),',
+    't = Math.min(1, Math.max(0, s / step - index));',
+  ]) assert.ok(view.includes(line) && core.includes(line), `view.js and core/trail-life.mjs: ${line}`);
+  assert.ok(view.includes('return (a.inner + (a.outer - a.inner) * u) * (1 - t) + (b.inner + (b.outer - b.inner) * u) * t;'));
+  assert.ok(core.includes('return (a[0] + (a[1] - a[0]) * u) * (1 - t) + (b[0] + (b[1] - b[0]) * u) * t;'));
+  // (the trail's `at`: its side and heading from 1.6 m either way, the core's from the same points)
+  for (const line of [
+    'a = pathPoint(path, Math.max(0, s - 1.6)),',
+    'b = pathPoint(path, Math.min(path.len, s + 1.6));',
+    'return { x: p.x - tz * offset, z: p.z + tx * offset, heading: Math.atan2(tx, -tz) };',
+  ]) assert.ok(alignment.includes(line) && core.includes(line), `alignment.mjs and core/trail-life.mjs: ${line}`);
+  assert.ok(alignment.includes('const clearance = samples.slice(1).map(([x, z], i) => [...samples[i], x, z, TRAIL_WIDTH / 2 + 0.2]);'), 'the trail\'s points read back from its clearance strips');
+  // (main.js updates the trail once a frame with the camera and the promenade's people; the drive with the cab)
+  assert.ok(read('waterfront/main.js').includes('trailLife.update(dt,car,camera.position,promenade?.state.people ?? []);'));
+  assert.ok(read('visionos/core/drive-core.mjs').includes('trailLife?.step(DT, car, { x: car.x, z: car.z }, crowd ? crowd.people : NO_ONE);'));
+  // (bikes.js: the bodies by the pool's place, the clip's time by the phase, the helmet on the head as posed now, the parts' turns)
+  for (const line of [
+    "import teal from '../promenade/runners/models/tee-teal.glb?url';",
+    "import orange from '../promenade/runners/models/tee-orange.glb?url';",
+    '[teal, orange].map(async (url) => {',
+    'const bike = createBicycle(i, bodies[i % 2]);',
+    'mixer.setTime((((phase / (2 * Math.PI)) % 1) + 1) % 1);',
+    'bone.localToWorld(headPoint.copy(prototype.head));',
+    'helmet.position.copy(headPoint);',
+    'for (const w of wheels) w.rotation.x = roll;',
+    'arms.rotation.x = phase;',
+    'crankY - side * crankRadius * Math.sin(phase),',
+    '0.08 + side * crankRadius * Math.cos(phase),',
+    'mesh(frames[i % frames.length]).castShadow = true;',
+    'const helmet = mesh(helmets[i % 2]);',
+  ]) assert.ok((view + bikes).includes(line), `bikes.js or view.js: ${line}`);
+  assert.ok(pose.includes('return (((phase / (2 * Math.PI)) % 1) + 1) % 1;'));
+  assert.ok(swift.includes('let share = (phase / (2 * Double.pi)).truncatingRemainder(dividingBy: 1)'));
+  assert.ok(pose.includes('pedalZ + side * crankRadius * Math.cos(phase)') && swift.includes('p.pedalZ + side * p.crankRadius * cos(phase)'));
+  // (three's mixer: a linear track's keys mixed by their weights, a turn's by slerpFlat)
+  const linear = read('node_modules/three/src/math/interpolants/LinearInterpolant.js');
+  assert.ok(linear.includes('weight1 = ( t - t0 ) / ( t1 - t0 ),') && linear.includes('weight0 = 1 - weight1;'));
+  assert.ok(/values\[ offset0 \+ i \] \* weight0 \+\s+values\[ offset1 \+ i \] \* weight1;/.test(linear));
+  const slerp = read('node_modules/three/src/math/interpolants/QuaternionLinearInterpolant.js');
+  assert.ok(slerp.includes('Quaternion.slerpFlat( result, 0, values, offset - stride, values, offset, alpha );'));
+  assert.ok(slerp.includes('alpha = ( t - t0 ) / ( t1 - t0 );'));
+  assert.ok(pose.includes('const w1 = alpha, w0 = 1 - w1') && swift.includes('let w1 = alpha, w0 = 1 - w1'));
+});

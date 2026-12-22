@@ -224,6 +224,19 @@ export function createBridge(sliceText, options = {}) {
      */
     kitePoses: () => core.kitesPacked(),
     /**
+     * The Marina trail's riders, from the scene's record (JSON text: scene.json trailLife.core,
+     * trail-scene.mjs exportTrailLife; '' for none): the game's 26 riders round the trail from then
+     * on (drive-core.mjs trailRiders; a second record is not taken). Returns how many riders there are.
+     */
+    trailLife: (text) => core.trailRiders(text ? String(text) : null),
+    /**
+     * The bikes drawn after the last tick (drive-core.mjs trailPacked, core/trail-life.mjs TRAIL_ROW):
+     * 8 numbers each, the bike's place in the pool (its frame's paint, its helmet and its rider's body
+     * by that place), the rider's id, x, y, z of the bike's foot on the paving, its heading, the
+     * pedals' phase and the wheels' roll; the nearest rider's first, none while no rider is near.
+     */
+    trailBikes: () => core.trailPacked(),
+    /**
      * The public art's levels as the last call chose them (drive-core.mjs publicArtPacked): one a
      * piece, in the scene's `publicArt.items` order (the ribbon, the two sculptures, the loop
      * gallery's works): 0 hidden, 1 its far model, 2 its near model.
