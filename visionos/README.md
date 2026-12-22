@@ -923,7 +923,15 @@ Only rendering, head tracking, comfort and native input live in Swift.
   system's soft shadow). The riders ride on through every new drive, as the page's do from its
   load. Not carried: the trail's two kite fliers (`createKites` in `view.js`), the run club's
   joggers on the same path (`run-club.js`) and the frames' sun shadows (the contact shadow and
-  the system's grounding stand in). `-trailRiders NO` leaves the trail empty.
+  the system's grounding stand in). `-trailRiders NO` leaves the trail empty. The desk preview
+  draws them too (`preview-scene.mjs`: posed and skinned as `CyclistPose` and RealityKit do;
+  `--trail-match=<rider>,<x>,<z>` rides on until a rider of a game shot is where the shot has
+  it). Beside the game's own page from one camera by Marina Green, waiting there for rider 24
+  to pass: the same rider on the same orange bike in the same orange shirt and red helmet, at
+  the same place and pedal stroke (`/mnt/project-files/visionos/marina-trail-rider-game-vs-vision.png`).
+  The gaps in that picture are other systems': the preview draws no walkers or dogs and only
+  the mid car models, the lawn's light is the preview's, and its grass and thatch go by the
+  camera, not the cab, so a camera on the lawn sees only the tufts the streets see.
 - **The nearest people as the game's own bodies.** The game draws the fourteen people nearest
   its camera within 64 m (70 m for one already drawn so, 80 m for the fare's rider, who comes
   first) not as the humanoid figure but as one of its skinned crowd bodies (`promenade/view.js`'s

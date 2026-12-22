@@ -20,6 +20,10 @@
 //     [--no-grass]               (no grass blades; else the tufts the game's blade field keeps round the cab, or with
 //                                --eye round the eye as the game's review camera keeps them, stood as GrassBladeMesh stands them)
 //     [--no-thatch]              (no darker thatch among the blades; else the coastal lawns' layer round the same focus)
+//     [--no-trail-riders]        (no cyclists on the Marina trail; else the drive's bikes where the core has them now, or with
+//                                --eye the trail's riders ridden --trail-seconds=<s> (60 by default) for the camera as the
+//                                game's review camera has them, each posed and skinned as the kit's CyclistPose and RealityKit do;
+//                                --trail-match=<rider id>,<x>,<z>: ridden until that rider is there, as a shot of the game's page has it)
 //   node visionos/tools/preview-scene.mjs [out.png] --race [--rivals=<0..7>] [--t=<seconds into the race>] [--look=..] [--chase]
 //     [--watch=<rival id>]   (a camera standing beside that rival's car, to see its driver)
 //     [--behind]             (with --watch: the camera behind that car instead, to see its lamps)
@@ -179,6 +183,78 @@ let thatch = null;
     console.log('thatch: ' + parts.map((p) => p.indices.length / 3 + ' triangles on ' + view.sites.find((s) => s.material === p.material).id).join(', ') + ' round ' + fx.toFixed(1) + ', ' + fz.toFixed(1));
   }
 }
+// the Marina trail's riders on their bikes (core/trail-life.mjs on the scene's record): where the drive has
+// them now, or with --eye ridden for the camera from the start for --trail-seconds, as the game's page rides
+// them for its review camera; each bike's parts placed and its rider posed from the scene's pedalling keys
+// and skinned (tools/cyclist-pose.mjs, as TrailRiders.swift and RealityKit's skinning do); --no-trail-riders: none
+let trailBikes = null;
+{
+  const sceneDir = join(root, 'visionos/FogCityVision/Resources/Scene/embarcadero/');
+  const view = args.includes('--no-trail-riders') ? null : JSON.parse(readFileSync(sceneDir + 'scene.json', 'utf8')).trailLife;
+  if (view && existsSync(sceneDir + view.core)) {
+    const { createTrailLife, TRAIL_ROW } = await import('../core/trail-life.mjs');
+    const { pedalLocals, jointPlaces, bikeParts, multiply, compose } = await import('./cyclist-pose.mjs');
+    const { readSkin } = await import('./fcskin.mjs');
+    const { DT } = await import('../../src/sim/contract.ts');
+    const eyeAt = args.find((a) => a.startsWith('--eye='))?.slice(6).split(',').map(Number);
+    let packed = [];
+    if (eyeAt) {
+      const life = createTrailLife(JSON.parse(readFileSync(sceneDir + view.core, 'utf8')));
+      const eye = { x: eyeAt[0], z: eyeAt[2] };
+      // (--trail-match=<rider>,<x>,<z>: ridden on until that rider first comes to that place, to stand beside a
+      // shot of the game's own page, whose clock since its load is its own)
+      const match = args.find((a) => a.startsWith('--trail-match='))?.slice(14).split(',').map(Number);
+      const seconds = match ? 3000 : opt('trail-seconds', 60);
+      for (let i = 0; i < seconds / DT; i++) {
+        life.step(DT, { x: eye.x, z: eye.z, heading: 0, speed: 0 }, eye, []);
+        const r = match && life.riders.find((q) => q.id === match[0]);
+        if (r && Math.hypot(r.x - match[1], r.z - match[2]) < 0.1) { console.log('trail rider ' + r.id + ' there after ' + (i * DT).toFixed(1) + ' s'); break; }
+      }
+      packed = [...life.packed()];
+    } else {
+      bridge.trailLife(readFileSync(sceneDir + view.core, 'utf8'));
+      packed = [...bridge.trailBikes()];
+    }
+    const pedal = JSON.parse(readFileSync(sceneDir + view.pedal, 'utf8'));
+    const skins = view.bodies.map((b) => readSkin(readFileSync(sceneDir + b.skin)));
+    const turnX = (a) => compose({ t: [0, 0, 0], r: [Math.sin(a / 2), 0, 0, Math.cos(a / 2)], s: [1, 1, 1] });
+    const at = (t) => compose({ t, r: [0, 0, 0, 1], s: [1, 1, 1] });
+    const r5 = (v) => Math.round(v * 1e5) / 1e5;
+    trailBikes = [];
+    for (let i = 0; i < packed.length; i += TRAIL_ROW) {
+      const [place, rider, x, y, z, heading, phase, roll] = packed.slice(i, i + TRAIL_ROW), n = place % view.bodies.length;
+      // (view.js: the bike at its rider's foot, turned by -heading about up)
+      const bike = compose({ t: [x, y, z], r: [0, Math.sin(-heading / 2), 0, Math.cos(-heading / 2)], s: [1, 1, 1] });
+      const skin = skins[n], keys = pedal.bodies[n];
+      const places = jointPlaces(skin.header.joints, pedalLocals(keys, skin.header.joints, phase));
+      const parts = bikeParts(view.parts, phase, roll, places[keys.head.joint], keys.head.point);
+      const nodes = [
+        [view.shadow, bike], [view.frames[place % view.frames.length], bike],
+        ...parts.wheels.map((w) => [view.wheel, multiply(bike, multiply(at(w.t), turnX(w.turn)))]),
+        [view.cranks, multiply(bike, multiply(at(parts.cranks.t), turnX(parts.cranks.turn)))],
+        ...parts.pedals.map((p) => [view.pedalNode, multiply(bike, at(p))]),
+        [view.helmets[place % view.helmets.length], multiply(bike, at(parts.helmet))],
+      ];
+      // (the body skinned in the bike's frame, then placed: each vertex by its joints' places x inverse binds, weighted)
+      const skinning = places.map((m, j) => multiply(bike, multiply(m, skin.header.joints[j].inverseBind)));
+      const body = skin.parts.map((part) => {
+        const positions = [], normals = [];
+        for (let v = 0; v < part.vertexCount; v++) {
+          const m = new Array(16).fill(0);
+          for (let q = 0; q < 4; q++) { const w = part.weights[v * 4 + q]; if (w) skinning[part.joints[v * 4 + q]].forEach((e, k) => { m[k] += w * e; }); }
+          const [px, py, pz] = [part.positions[v * 3], part.positions[v * 3 + 1], part.positions[v * 3 + 2]];
+          const [nx, ny, nz] = [part.normals[v * 3], part.normals[v * 3 + 1], part.normals[v * 3 + 2]];
+          positions.push(r5(m[0] * px + m[4] * py + m[8] * pz + m[12]), r5(m[1] * px + m[5] * py + m[9] * pz + m[13]), r5(m[2] * px + m[6] * py + m[10] * pz + m[14]));
+          const a = m[0] * nx + m[4] * ny + m[8] * nz, b = m[1] * nx + m[5] * ny + m[9] * nz, c = m[2] * nx + m[6] * ny + m[10] * nz, l = Math.hypot(a, b, c) || 1;
+          normals.push(r5(a / l), r5(b / l), r5(c / l));
+        }
+        return { positions, normals };
+      });
+      trailBikes.push({ place, rider, file: view.bodies[n].file, nodes, body });
+    }
+    console.log('trail riders: ' + trailBikes.length + ' bikes drawn' + (trailBikes.length ? ' (' + trailBikes.map((b) => 'rider ' + b.rider + ' on bike ' + b.place).join(', ') + ')' : ''));
+  }
+}
 // the F line's streetcars where the core has them now (--tram=<0|1>: a camera beside that car's right side)
 const trams = JSON.parse(bridge.streetcars());
 const tramPacked = bridge.streetcarPoses();
@@ -195,6 +271,7 @@ const park = ${JSON.stringify(park)};
 const kites = ${JSON.stringify(kites)};
 const grass = ${JSON.stringify(grass)};
 const thatch = ${JSON.stringify(thatch)};
+const trailBikes = ${JSON.stringify(trailBikes)};
 const streetcars = ${JSON.stringify(streetcars)}, trams = ${JSON.stringify(trams)}, tram = ${JSON.stringify(tram)};
 const pose = ${JSON.stringify(pose)}, look = ${opt('look', 0)} * Math.PI / 180, chase = ${chase}, rivals = ${JSON.stringify(rivals)}, cells = ${JSON.stringify(cells)}, arrows = ${JSON.stringify(arrows)}, watch = ${JSON.stringify(watch)};
 const dir = '/visionos/FogCityVision/Resources/Scene/embarcadero/';
@@ -630,6 +707,27 @@ if (thatch && scene.thatch) {
     world.add(mesh);
   }
   console.log('thatch drawn: ' + thatch.parts.reduce((n, p) => n + p.indices.length / 3, 0) + ' triangles');
+}
+if (trailBikes?.length && scene.trailLife) {
+  // (each bike's parts where TrailBikesView puts them, and its rider skinned as RealityKit skins the body)
+  const parts = await loadFCM(scene.trailLife.bikes, false), byName = new Map(parts.head.nodes.map((n, i) => [n.name, parts[i]]));
+  const bodies = new Map();
+  for (const b of trailBikes) {
+    for (const [name, m] of b.nodes) {
+      const g = byName.get(name).clone(true);
+      g.matrixAutoUpdate = false; g.matrix.fromArray(m);
+      world.add(g);
+    }
+    if (!bodies.has(b.file)) bodies.set(b.file, await loadFCM(b.file, false));
+    const file = bodies.get(b.file), node = file.head.nodes.findIndex((n) => n.name === scene.trailLife.node);
+    file[node].children.forEach((mesh, k) => {
+      const geo = mesh.geometry.clone();
+      geo.setAttribute('position', new T.Float32BufferAttribute(b.body[k].positions, 3));
+      geo.setAttribute('normal', new T.Float32BufferAttribute(b.body[k].normals, 3));
+      world.add(new T.Mesh(geo, mesh.material));
+    });
+  }
+  console.log('trail riders drawn: ' + trailBikes.length + ' bikes');
 }
 // (the land round the bay, far-land.fcm, and the bay's water out to its reach round the eye; --no-far-land: neither)
 if (scene.farLand && !${args.includes('--no-far-land')} && (await fetch(dir + scene.farLand.file, { method: 'HEAD' })).ok) {
