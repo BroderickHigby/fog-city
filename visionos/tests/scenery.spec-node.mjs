@@ -6,9 +6,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { bake, corridorKey, corridorOf, inputTrees, SCENERY_DIR, SCENERY_FORMAT, SCENERY_FORMAT_VERSION } from '../tools/capture-scenery.mjs';
+import { bake, corridorKey, corridorOf, inputTrees, SCENERY_DIR, SCENERY_FORMAT, SCENERY_FORMAT_VERSION, TRAIL_MARKS, TRAIL_PAVING, TRAIL_SURFACE } from '../tools/capture-scenery.mjs';
 import { readFCMesh } from '../tools/fcmesh.mjs';
+import { readPNG } from '../tools/road-air.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { createDriveCore, alongWays } from '../core/drive-core.mjs';
 
@@ -95,6 +97,39 @@ test('baking keeps the game\'s winding, texture orientation and colours', () => 
   }
   assert.equal(baked.materials[0].baseTex, 0);
   assert.equal(baked.images[0].mime, 'image/jpeg');
+});
+
+test('the Marina trail\'s paving bakes with the picture of its own shader\'s paint, and a see-through cut drawn without depth is blended so', () => {
+  const cap = tinyCapture();
+  cap.objects[0].name = TRAIL_PAVING;
+  cap.materials.m.vertexColors = false;
+  // (the trail's bike symbols: see-through, cut at 0.12, no depth writes)
+  cap.materials.marks = { ...cap.materials.m, name: TRAIL_MARKS.name, transparent: true, alphaTest: 0.12, depthWrite: false, map: 'a' };
+  cap.textures.a = { ...cap.textures.t, alpha: true, mime: 'image/png' };
+  cap.objects.push({ ...cap.objects[0], name: TRAIL_MARKS.name, materials: ['marks'], instances: [cap.objects[0].instances[0]] });
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 7, 7]);
+  const meta = { flipY: true, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], wrapS: 1000, wrapT: 1000, channel: 0, name: '' };
+  const baked = bake([cap], { chunk: 150, trailSurface: { width: 4, height: 4, painted: 3, png: png.toString('base64'), meta } });
+  const paving = baked.materials.find((m) => m.name === TRAIL_PAVING);
+  assert.ok(paving, 'the paving keeps a material of its own, by the trail\'s name');
+  assert.equal(baked.images[paving.baseTex].mime, 'image/png');
+  assert.deepEqual([...baked.images[paving.baseTex].bytes], [...png], 'the picture is the shader\'s, not the bare scan');
+  assert.equal(baked.images[paving.baseTex].name, TRAIL_SURFACE);
+  assert.ok(!baked.images.some((im) => im.mime === 'image/jpeg'), 'the bare scan is not in the pack');
+  // the scan's own orientation (flipY): v measured from the bottom as the source's, not turned over (both instances)
+  const part = baked.nodes[0].parts.find((p) => baked.materials[p.material] === paving);
+  assert.deepEqual([...part.uvs].map((v) => +v.toFixed(3)).filter((_, i) => i % 2).sort(), [0, 0, 0, 0, 0.25, 0.25]);
+  assert.deepEqual(baked.stats.trail, { surface: { width: 4, height: 4, painted: 3, sha256: createHash('sha256').update(png).digest('hex') }, pieces: 1, marks: 1 });
+  const marks = baked.materials.find((m) => m.name === TRAIL_MARKS.name);
+  assert.equal(marks.alpha, 'blend');
+  assert.equal(marks.depthWrite, false);
+  assert.equal(marks.cutoff, undefined);
+  // (a cut that writes depth, as a leaf's, stays a cut)
+  cap.materials.marks.depthWrite = true;
+  const leaf = bake([cap], { chunk: 150 }).materials.find((m) => m.name === TRAIL_MARKS.name);
+  assert.equal(leaf.alpha, 'mask');
+  assert.equal(leaf.cutoff, 0.12);
+  assert.equal(leaf.depthWrite, undefined);
 });
 
 test('a small part takes a near tint\'s material, a far tint and a large part keep their own', () => {
@@ -447,6 +482,38 @@ test('the captured pack holds the street scenery along the route and nothing tha
   // 8,000 and 1,141 parts; the near trees drawn in their place are near-trees.spec-node.mjs's.)
   assert.ok(worst < 2.2e6, `at most 2.2 M scenery triangles drawn at once (worst ${worst}, at ${where} m)`);
   assert.ok(parts < 1300, `at most 1,300 scenery draw parts at once (worst ${parts})`);
+});
+
+test('the captured pack draws the Marina trail\'s paving in its own shader\'s paint, the yellow line in dashes down its middle, and its bike symbols', { skip: !existsSync(packFile) && 'scenery.fcm not captured here' }, () => {
+  const pack = readFCMesh(readFileSync(packFile));
+  const h = pack.header;
+  const paving = h.materials.findIndex((m) => m.name === TRAIL_PAVING);
+  assert.ok(paving >= 0, 'the trail\'s paving has a material of its own');
+  const bytes = Buffer.from(pack.image(h.materials[paving].baseTex));
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), manifest.trail.surface.sha256, 'its picture is the one the record names');
+  const { width: W, height: H, channels: C, px } = readPNG(bytes);
+  assert.deepEqual([W, H], [manifest.trail.surface.width, manifest.trail.surface.height]);
+  // uv 0..1 across the path's 3.6 m and along 7.5 m of it (view.js makePaving), rows from v = 1 (the scan's file, flipY)
+  const at = (u, v) => { const x = Math.min(W - 1, Math.floor(u * W)), y = Math.min(H - 1, Math.floor((1 - v) * H)), i = (y * W + x) * C; return [px[i], px[i + 1], px[i + 2]]; };
+  const yellow = ([r, g, b]) => r - b > 40 && g - b > 20;
+  // view.js trailPavement: the line within 4.2 cm of the middle (`edge`, metres), in dashes within 1.06 m of v = .22 + k (`cycle`, metres)
+  for (const dv of [0, 0.9, -0.9]) assert.ok(yellow(at(0.5, 0.22 + dv / 7.5)), `paint on the line ${dv} m from a dash's middle: ${at(0.5, 0.22 + dv / 7.5)}`);
+  for (const dv of [1.3, -1.3, 3.75]) assert.ok(!yellow(at(0.5, 0.22 + dv / 7.5)), `none ${dv} m from a dash's middle`);
+  for (const du of [0.08, -0.08, 1, -1]) assert.ok(!yellow(at(0.5 + du / 3.6, 0.22)), `none ${du} m off the line`);
+  // the texels it reaches: 8.4 cm of the 3.6 m across, 2.12 m of every 7.5 m along (each edge's ramp aside)
+  const share = manifest.trail.surface.painted / (W * H), want = (0.084 / 3.6) * (2.12 / 7.5);
+  assert.ok(Math.abs(share / want - 1) < 0.25, `paint on ${(share * 100).toFixed(3)} % of the picture, ${(want * 100).toFixed(3)} % in the game's sums`);
+  // drawn: the paving, and the symbols blended without depth, with their picture, two triangles each
+  let paved = 0, marked = 0;
+  for (const n of h.nodes) for (const p of n.parts) {
+    if (p.material === paving) paved += p.indexCount / 3;
+    if (h.materials[p.material].name === TRAIL_MARKS.name) marked += p.indexCount / 3;
+  }
+  assert.ok(paved > 1000 && manifest.trail.pieces > 0, `the trail's paving drawn (${paved} triangles, ${manifest.trail.pieces} pieces)`);
+  const marks = h.materials.find((m) => m.name === TRAIL_MARKS.name);
+  assert.ok(marks && marks.alpha === 'blend' && marks.depthWrite === false && marks.baseTex != null, 'its symbols blended without depth, with their picture');
+  assert.ok(manifest.trail.marks > 0 && marked === 2 * manifest.trail.marks, `its ${manifest.trail.marks} symbols drawn (${marked} triangles)`);
+  console.log(`the Marina trail: ${manifest.trail.pieces} paving pieces (${paved} triangles), ${manifest.trail.marks} symbols, paint on ${(share * 100).toFixed(3)} % of its picture`);
 });
 
 test('the captured pack draws the game\'s own trees, signals, signs, lamp posts and light furniture, and says which triangles are whose', { skip: !existsSync(packFile) && 'scenery.fcm not captured here' }, () => {

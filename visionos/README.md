@@ -887,6 +887,19 @@ Only rendering, head tracking, comfort and native input live in Swift.
   darker third against the game's (44, 57, 34); the rest is the desk preview's light, darker and
   bluer than the game's everywhere there. Picture (the game, the preview before, the preview
   with the layer): `/mnt/project-files/visionos/great-meadow-thatch-game-vs-vision.png`.
+- **The Marina trail's paint.** The game paints the shared path along Marina Blvd and on west in
+  its own shader (`marina-trail/view.js` `trailPavement`: the asphalt scan, then a worn yellow
+  centre line in 2.12 m dashes every 7.5 m, drawn in place of the scan's colour) and stamps bike
+  symbols on it (one instanced 0.81 x 1.48 m plane, 16 of them by the drive). The scenery
+  capture took the paving's shape but drew it with the scan alone, and left the symbols out (an
+  unnamed mesh). Scenery format 7 draws the paving's own material, shader and all, once into a
+  1024 x 1024 picture of its uv square (the shader's colour read out before the light, where the
+  game's lines after the scan are done: `TRAIL_READOUT`), which the pack carries as PNG and the
+  paving's three pieces now wear; it names the symbols' plane by its size (`TRAIL_MARKS`) and
+  takes them as the game draws them (see-through, cut, no depth writes: blended without depth in
+  the pack). The same pass reads the paving's top at its inner and outer edge every 2.5 m
+  (1,445 section lines, `scenery.json` `trail.sections`, standing within 0.25 mm of the game's
+  own trail, the page's corners being float32), which the trail's riders below ride on.
 - **The nearest people as the game's own bodies.** The game draws the fourteen people nearest
   its camera within 64 m (70 m for one already drawn so, 80 m for the fare's rider, who comes
   first) not as the humanoid figure but as one of its skinned crowd bodies (`promenade/view.js`'s
@@ -3656,6 +3669,10 @@ The cloud cannot measure or judge these:
     the middle of all its members' bounds, here the 1 km squares by the Marina. Time the layer's
     rewrite each metre (up to about 9,000 corners and 17,000 triangles) and look for a seam where
     the layer's edge meets the lawn's outline or a site drawn over another.
+65. **The Marina trail's paint** (Dec 22: the yellow dashes and bike symbols from the game's own
+    shader, scenery format 7): along Marina Blvd, say whether the dashes read as the game's at
+    distance (one 1024 picture on 3.6 km of paving: the game's shader draws them at the screen's
+    own resolution) and whether the symbols, blended without depth, ever show through the cab.
 
 ## Street scenery from the running game
 

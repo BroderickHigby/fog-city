@@ -29,6 +29,11 @@
 //            refused when the game's files, the slice's route or the page's side of this tool
 //            have changed since it was kept)
 //
+// The Marina trail's paving is taken in a picture of its own shader's paint (pageTrailSurface: the
+// game's trailPavement brightens its asphalt scan and paints a worn yellow line in dashes down the
+// path's middle, which a captured colour cannot carry), and its bike symbols, a plane the game adds
+// with no name, are taken by the name the page gives them (TRAIL_MARKS).
+//
 // scenery.fcm (tens of MB) is not committed: CI and the Xcode pre-build step capture it. scenery.json
 // records what it was captured from (the git trees of the inputs) and what it holds.
 import { spawn, execFileSync } from 'node:child_process';
@@ -41,6 +46,7 @@ import { NEAR_TREE_LEVELS, matrixOf, nearTreeRule, nearestColour, paletteOf, pic
 import { SLICE_FILE } from './export-slice.mjs';
 import { createDriveCore } from '../core/drive-core.mjs';
 import { buildKit } from '../../waterfront/street-life/kit.mjs';
+import { gameTrail } from './game-trail-life.mjs';
 import { fleetDrawLift } from '../../waterfront/vehicle-ground.mjs';
 
 const root = new URL('../../', import.meta.url);
@@ -56,8 +62,29 @@ export const SCENERY_FORMAT = 'fog-city-vision-scenery';
  * 5: the DataSF buildings the game hides for models of its own (`hiddenBuildings`).
  * 6: the street trees the cab can come near, each held in a trees node under its chunk's, and
  * their near and close-up models with a record of each tree (`nearTrees`, near-trees.fcm).
+ * 7: the Marina trail's paving in its own shader's paint and its bike symbols (`trail`), and what
+ * the game draws see-through and cut without depth writes drawn blended without depth.
  */
-export const SCENERY_FORMAT_VERSION = 6;
+export const SCENERY_FORMAT_VERSION = 7;
+/** The Marina trail's paving pieces (waterfront/marina-trail/view.js makePaving: `mesh.name`). */
+export const TRAIL_PAVING = 'marina-trail:paving';
+/**
+ * Its bike symbols: one instanced plane, 0.81 by 1.48 m, that makePaving adds to the scene with no
+ * name, the only such plane in it; the page names it so the capture takes it as the trail's.
+ */
+export const TRAIL_MARKS = Object.freeze({ name: 'marina-trail:marks', plane: Object.freeze([0.81, 1.48]) });
+/** The picture of the trail's paving as its shader paints it, which the bake gives its pieces for their scan. */
+export const TRAIL_SURFACE = 'marina-trail:surface';
+/**
+ * The capture's edits to the trail's own shader text (its readout): the colour before the light,
+ * sRGB as RealityKit reads a colour picture, read where the game's own lines after the scan are done
+ * (the trail paints in place of `#include <map_fragment>`; the vertex colours and alpha come next),
+ * and every vertex at its uv, so the drawing is the picture.
+ */
+export const TRAIL_READOUT = Object.freeze({
+  fragment: Object.freeze(['#include <alphamap_fragment>', 'gl_FragColor = sRGBTransferOETF( vec4( diffuseColor.rgb, 1.0 ) ); return;\n#include <alphamap_fragment>']),
+  vertex: Object.freeze(['#include <fog_vertex>', '#include <fog_vertex>\n\tgl_Position = vec4( uv * 2.0 - 1.0, 0.0, 1.0 );']),
+});
 /** What the capture reads: the game's code and assets, and this tool. */
 const INPUTS = ['waterfront', 'src/render', 'src/io', 'src/geo', 'public/models', 'public/tiles/sf', 'public/textures', 'visionos/tools/capture-scenery.mjs', 'visionos/tools/fcmesh.mjs', 'visionos/tools/near-trees.mjs'];
 const STATION_M = 100;
@@ -197,11 +224,13 @@ export function inputTrees() {
 // In the page: what to take, and reading it out of three.js.
 
 /** Runs in the game's page (no closures: Playwright sends the source). */
-function pageCapture({ station, reach, treeReach = reach }) {
+function pageCapture({ station, reach, treeReach = reach, marks = null }) {
   const cap = window.__cap;
   const scene = cap.scenes.reduce((a, s) => (s.children.length > (a ? a.children.length : -1) ? s : a), null);
   const Matrix4 = scene.matrixWorld.constructor, Vector3 = scene.position.constructor;
   cap.seen ??= new Set(); cap.coarse ??= new Set(); cap.sentGeo ??= new Set(); cap.sentMat ??= new Set(); cap.sentTex ??= new Map();
+  // (the Marina trail's bike symbols: the instanced plane of their size the game adds with no name)
+  if (marks) for (const o of scene.children) if (o.isInstancedMesh && !o.name && o.geometry?.parameters?.width === marks.plane[0] && o.geometry.parameters.height === marks.plane[1]) o.name = marks.name;
   // (waterfront:bicycles: the Marina trail's riders, who move; public-art: drawn from its own export;
   // park life: Golden Gate Park's people, dogs and their games, every one moving through its activity)
   const EXCLUDE_TOP = /^(park life|night-lights|race:|drift:|any-car|daily-beacon|playground|progress:|Water impact|Tire impressions|Electric air taxis|Bay passenger catamaran|pier39-night|Coit Tower visitors|Powell–Hyde cable car line|SkyStar|Fisherman’s Wharf crab wheel|waterfront:bicycles|public-art|cab|Cab)/;
@@ -316,7 +345,7 @@ function pageCapture({ station, reach, treeReach = reach }) {
         emissive: [e.r * ei, e.g * ei, e.b * ei],
         map: texture(m.map), normalMap: texture(m.normalMap), normalScale: m.normalScale ? m.normalScale.x : 1,
         roughnessMap: texture(m.roughnessMap), metalnessMap: texture(m.metalnessMap), emissiveMap: texture(m.emissiveMap),
-        alphaTest: m.alphaTest ?? 0, transparent: !!m.transparent, side: m.side ?? 0, vertexColors: !!m.vertexColors,
+        alphaTest: m.alphaTest ?? 0, transparent: !!m.transparent, depthWrite: m.depthWrite !== false, side: m.side ?? 0, vertexColors: !!m.vertexColors,
         clearcoat: m.clearcoat ?? 0, basic: !!m.isMeshBasicMaterial,
       };
       // sent again from a later station if a picture was not there yet (the bake keeps the last)
@@ -403,7 +432,8 @@ function pageCapture({ station, reach, treeReach = reach }) {
       center: o.isInstancedMesh ? null : (v.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld), [v.x, v.y, v.z]),
       geometry: geometry(g),
       // (the park's trees' materials have no names: named here by what they draw, as the street trees' are)
-      materials: mats.map((m) => (usable(m) ? material(m, parkTree ? (m.alphaTest > 0 ? 'park-tree-leaves' : 'park-tree-bark') : null) : null)),
+      // (and the trail's bike symbols by the name the page gave them: their material has none)
+      materials: mats.map((m) => (usable(m) ? material(m, parkTree ? (m.alphaTest > 0 ? 'park-tree-leaves' : 'park-tree-bark') : marks && o.name === marks.name ? marks.name : null) : null)),
       instances,
     });
   });
@@ -500,6 +530,100 @@ function pageHiddenBuildings() {
     }
   });
   return [...hidden].sort();
+}
+
+/**
+ * Runs in the game's page once (no closures: Playwright sends the source). The Marina trail's paving
+ * as its own material paints it before the light (waterfront/marina-trail/view.js trailPavement: the
+ * asphalt scan brightened, the worn yellow line in dashes down the middle), over one repeat of its
+ * uvs (0..1 across the path's width and along 7.5 m of it), a pixel a texel of its scan: the game's
+ * shader with the capture's readout (`readout`) before the vertex colours and alpha, and every vertex
+ * put at its uv. Rows as the scan's own file has them (TextureLoader uploads with flipY: the file's top
+ * row is v = 1), so the picture stands for the scan with the scan's orientation. { width, height,
+ * png (base64), meta, painted (texels the paint reaches at all), rows } or { error }.
+ *
+ * And the paving's sections as its pieces stand, the whole trail's (makePaving: a row of four corners
+ * every `step` m, each piece's first row its last one's; the base, the top at the path's inner edge,
+ * the top at its outer edge, the base): `rows`, a row [inner x, z, y, outer x, z, y] of the top, the
+ * riders' ground (view.js: `bike.group.position.set(r.x, sections.height(r.station, r.offset), r.z)`).
+ */
+async function pageTrailSurface({ name, readout, waitMs }) {
+  const cap = window.__cap;
+  const scene = cap.scenes.reduce((a, s) => (s.children.length > (a ? a.children.length : -1) ? s : a), null);
+  const paving = scene.getObjectByName(name);
+  if (!paving) return { error: `no ${name} mesh in the scene` };
+  const rows = [];
+  for (const piece of scene.children.filter((o) => o.name === name && o.isMesh)) {
+    piece.updateMatrixWorld(true);
+    const p = piece.geometry.getAttribute('position'), e = piece.matrixWorld.elements;
+    if (p.count % 4) return { error: `a piece of ${p.count} corners, not four a row` };
+    const at = (q) => { const x = p.getX(q), y = p.getY(q), z = p.getZ(q); return [e[0] * x + e[4] * y + e[8] * z + e[12], e[2] * x + e[6] * y + e[10] * z + e[14], e[1] * x + e[5] * y + e[9] * z + e[13]]; };
+    for (let r = rows.length ? 1 : 0; r < p.count / 4; r++) rows.push([...at(4 * r + 1), ...at(4 * r + 2)]);
+  }
+  const game = paving.material, map = game.map;
+  // (the scan loads on its own)
+  for (let t = 0; !(map?.image?.width > 0) && t < waitMs; t += 250) await new Promise((r) => setTimeout(r, 250));
+  if (!(map?.image?.width > 0)) return { error: 'its asphalt scan did not load' };
+  let T = null;
+  for (const url of performance.getEntriesByType('resource').map((e) => e.name).filter((n) => /\/node_modules\/\.vite\/deps\/three(\.module)?\.js/.test(n))) {
+    const M = await import(url);
+    if (scene instanceof M.Scene) { T = M; break; }
+  }
+  if (!T) return { error: 'the game\'s three module is not among its resources' };
+  const renderer = cap.renderers.find((r) => r.getContext && !r.getContext().isContextLost());
+  const W = map.image.width, H = map.image.height;
+  const edits = { fragment: 0, vertex: 0 };
+  const mat = game.clone();
+  mat.onBeforeCompile = function (shader, r) {
+    game.onBeforeCompile.call(this, shader, r);
+    const [from, to] = readout.fragment;
+    edits.fragment = shader.fragmentShader.split(from).length - 1;
+    shader.fragmentShader = shader.fragmentShader.replace(from, () => to);
+    const [vFrom, vTo] = readout.vertex;
+    edits.vertex = shader.vertexShader.split(vFrom).length - 1;
+    shader.vertexShader = shader.vertexShader.replace(vFrom, () => vTo);
+  };
+  mat.customProgramCacheKey = () => game.customProgramCacheKey() + '|vision-trail-surface';
+  mat.side = T.DoubleSide; mat.transparent = false; mat.blending = T.NoBlending; mat.depthTest = false; mat.depthWrite = false; mat.polygonOffset = false;
+  const quad = new T.Mesh(new T.PlaneGeometry(1, 1), mat);
+  quad.frustumCulled = false;
+  const bakeScene = new T.Scene();
+  bakeScene.add(quad);
+  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 2);
+  const target = new T.WebGLRenderTarget(W, H, { depthBuffer: false, generateMipmaps: false, minFilter: T.NearestFilter, magFilter: T.NearestFilter, type: T.UnsignedByteType });
+  const px = new Uint8Array(W * H * 4);
+  // (the capture stops the page's draws, init script: these are let through while it draws)
+  const P = self.WebGL2RenderingContext.prototype, off = {};
+  for (const [k, f] of Object.entries(cap.draws ?? {})) { off[k] = P[k]; P[k] = f; }
+  const prior = renderer.getRenderTarget(), shadows = renderer.shadowMap.autoUpdate;
+  try {
+    renderer.shadowMap.autoUpdate = false;
+    renderer.setRenderTarget(target);
+    renderer.render(bakeScene, camera);
+    renderer.readRenderTargetPixels(target, 0, 0, W, H, px);
+  } finally {
+    renderer.setRenderTarget(prior);
+    renderer.shadowMap.autoUpdate = shadows;
+    for (const [k, f] of Object.entries(off)) P[k] = f;
+    target.dispose(); quad.geometry.dispose(); mat.dispose();
+  }
+  if (edits.fragment !== 1 || edits.vertex !== 1) return { error: `the readout's anchors are in the game's shader ${edits.fragment} and ${edits.vertex} times, not once each` };
+  // rows from the top (v = 1), as the scan's file; the paint's reach: where the colour is not the scan's grey
+  const picture = new Uint8ClampedArray(W * H * 4);
+  let painted = 0;
+  for (let y = 0; y < H; y++) picture.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4);
+  for (let i = 0; i < picture.length; i += 4) { picture[i + 3] = 255; if (picture[i] - picture[i + 2] > 24) painted++; }
+  const canvas = new OffscreenCanvas(W, H);
+  canvas.getContext('2d').putImageData(new ImageData(picture, W, H), 0, 0);
+  const blob = await canvas.convertToBlob({ type: 'image/png' });
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  map.updateMatrix?.();
+  return {
+    width: W, height: H, png: btoa(binary), painted, rows,
+    meta: { flipY: map.flipY, matrix: Array.from(map.matrix.elements), wrapS: map.wrapS, wrapT: map.wrapT, channel: map.channel ?? 0, name: map.name || '' },
+  };
 }
 
 /**
@@ -636,7 +760,7 @@ const byTriangles = (map) => Object.fromEntries([...map.entries()].sort((a, b) =
  * `props`: what the game said of each prop (pageProps). `onCourse({ x, z })`: the opening race
  * keeps a kerb car there off its street.
  */
-export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor = corridor, nearChunk = null, nearBand = null, ways = [], props = [], onCourse = null } = {}) {
+export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor = corridor, nearChunk = null, nearBand = null, ways = [], props = [], onCourse = null, trailSurface = null } = {}) {
   const geometries = new Map(), materials = new Map(), textures = new Map();
   const objects = [];
   for (const c of captures) {
@@ -645,6 +769,25 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
     for (const [id, t] of Object.entries(c.textures)) textures.set(id, t);
     // (a copy of each object and instance: the bake marks them, and a capture may be baked again)
     for (const o of c.objects) if (!PARK_GROUND.test(o.path.split('/')[0])) objects.push({ ...o, instances: o.instances.map((i) => ({ ...i })) });
+  }
+  // The Marina trail's paving wears the picture of its own shader's paint (pageTrailSurface) for its
+  // scan: the same uvs, the scan's orientation and wrapping, a material of its own by the trail's name.
+  const trail = { surface: null, pieces: 0, marks: 0 };
+  if (trailSurface) {
+    const { png, meta, width, height, painted } = trailSurface;
+    textures.set(TRAIL_SURFACE, { w: width, h: height, alpha: false, bytes: png, mime: 'image/png', ...meta, name: TRAIL_SURFACE });
+    trail.surface = { width, height, painted, sha256: createHash('sha256').update(Buffer.from(png, 'base64')).digest('hex') };
+  }
+  for (const o of objects) {
+    if (o.name === TRAIL_MARKS.name) trail.marks += o.instances.length;
+    if (o.name !== TRAIL_PAVING || !trailSurface) continue;
+    trail.pieces++;
+    o.materials = o.materials.map((mid) => {
+      if (!mid) return mid;
+      const id = `${mid}|${TRAIL_SURFACE}`;
+      if (!materials.has(id)) materials.set(id, { ...materials.get(mid), name: TRAIL_PAVING, map: TRAIL_SURFACE });
+      return id;
+    });
   }
   const decoded = new Map();
   const geo = (id) => {
@@ -1282,7 +1425,7 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
     triangles: kerbCars.reduce((n, K) => n + K.triangles, 0),
   };
   const lifeStats = { stations: life.stations, unplanned: life.unplanned, moved: life.moved, facadePieces, facadeTriangles: counts.get(FACADE_PATH)?.triangles ?? 0 };
-  return { materials: drawnMaterials, images, nodes, farChunks, nearTrees, stats: { triangles, instances, skipped, uncoloured, objects: objects.length, props: propStats, furnishings: furnishingStats, kerbCars: kerbStats, streetLife: lifeStats, kinds: byTriangles(counts), detail: byTriangles(detail) } };
+  return { materials: drawnMaterials, images, nodes, farChunks, nearTrees, stats: { triangles, instances, skipped, uncoloured, objects: objects.length, props: propStats, furnishings: furnishingStats, kerbCars: kerbStats, streetLife: lifeStats, trail, kinds: byTriangles(counts), detail: byTriangles(detail) } };
 }
 
 const round6 = (v) => Math.round(v * 1e6) / 1e6;
@@ -1453,7 +1596,10 @@ function bakeNearTrees(trees, { materials, textures, treeLooks, ways }) {
  * pictures as `image` places them in the file (`tex`: its colour picture's record).
  */
 function fcMaterialOf(m, tex, colour, image) {
-  const cut = m.alphaTest > 0 ? m.alphaTest : (tex?.alpha && !m.transparent ? 0.5 : 0);
+  // (what the game draws see-through and cut without depth writes, as the trail's bike symbols: it
+  // blends what its cut keeps, and RealityKit cuts no blended material; what the cut drops is near clear)
+  const seeThrough = !!m.transparent && m.depthWrite === false;
+  const cut = seeThrough ? 0 : m.alphaTest > 0 ? m.alphaTest : (tex?.alpha && !m.transparent ? 0.5 : 0);
   return {
     name: m.name,
     base: [m.color[0] * colour[0], m.color[1] * colour[1], m.color[2] * colour[2], m.transparent ? m.opacity : 1],
@@ -1464,7 +1610,7 @@ function fcMaterialOf(m, tex, colour, image) {
     ...(m.normalMap ? { normalTex: image(m.normalMap), normalScale: m.normalScale } : {}),
     ...(m.emissive.some((e) => e > 0) ? { emissive: m.emissive, emissiveTex: image(m.emissiveMap) } : {}),
     ...(m.basic ? { emissive: [m.color[0] * colour[0] * 0.6, m.color[1] * colour[1] * 0.6, m.color[2] * colour[2] * 0.6], emissiveTex: image(m.map) } : {}),
-    ...(m.transparent && !cut ? { alpha: 'blend' } : cut ? { alpha: 'mask', cutoff: cut } : {}),
+    ...(m.transparent && !cut ? { alpha: 'blend', ...(seeThrough ? { depthWrite: false } : {}) } : cut ? { alpha: 'mask', cutoff: cut } : {}),
     ...(m.side === 2 || cut ? { doubleSided: true } : {}),
     ...(m.clearcoat > 0 ? { clearcoat: m.clearcoat } : {}),
     ...(tex && (tex.wrapS === 1001 && tex.wrapT === 1001) ? { wrap: 'clamp' } : {}),
@@ -1588,7 +1734,7 @@ export function stations(slice, limit = Infinity) {
 /** What a kept capture was taken from: the game's files, the route, and the page's side of this tool. */
 function rawKey(slice, count) {
   const { 'visionos/tools/capture-scenery.mjs': tool, 'visionos/tools/fcmesh.mjs': mesh, 'visionos/tools/near-trees.mjs': near, ...game } = inputTrees();
-  const page = createHash('sha256').update([pageCapture, pageDetailLayer, pageProps, pageStreetLife, pageHiddenBuildings, captureRaw, farModels, JSON.stringify(FAR_MODELS)].map(String).join('\n')).digest('hex').slice(0, 16);
+  const page = createHash('sha256').update([pageCapture, pageDetailLayer, pageProps, pageStreetLife, pageHiddenBuildings, pageTrailSurface, captureRaw, farModels, JSON.stringify(FAR_MODELS), JSON.stringify([TRAIL_PAVING, TRAIL_MARKS, TRAIL_READOUT])].map(String).join('\n')).digest('hex').slice(0, 16);
   return JSON.stringify({ game, corridor: corridorKey(slice), page, stations: count, reach: REACH_M, trees: FAR_TREES_M, station: STATION_M });
 }
 
@@ -1599,7 +1745,7 @@ export function readRaw(dir, id = 'embarcadero', { limit = Infinity } = {}) {
   const at = (name) => new URL(name, dir);
   if (!existsSync(at('key.json')) || readFileSync(at('key.json'), 'utf8') !== rawKey(slice, list.length)) throw new Error('the kept capture is not of these game files, this route and this tool\'s page code: capture again');
   const captures = list.map((_, i) => JSON.parse(readFileSync(at(`station-${i}.json`), 'utf8')));
-  return { slice, core, captures, props: JSON.parse(readFileSync(at('props.json'), 'utf8')), seconds: 0 };
+  return { slice, core, captures, props: JSON.parse(readFileSync(at('props.json'), 'utf8')), trailSurface: JSON.parse(readFileSync(at('trail-surface.json'), 'utf8')), seconds: 0 };
 }
 
 /** What the page sends: a capture per station, and what the game said of each of the slice's props. */
@@ -1623,9 +1769,11 @@ export async function captureRaw(id = 'embarcadero', { limit = Infinity, port = 
       const hub = new EventTarget();
       hub.addEventListener('observe', (e) => { const o = e.detail; if (o?.isScene) cap.scenes.push(o); else if (o?.isWebGLRenderer) cap.renderers.push(o); });
       window.__THREE_DEVTOOLS__ = hub;
-      // no drawing: a software GPU need not paint frames nobody sees (uploads still run)
+      // no drawing: a software GPU need not paint frames nobody sees (uploads still run); the
+      // capture's own drawing (pageTrailSurface) lets the draws through while it draws
       const P = self.WebGL2RenderingContext?.prototype;
-      if (P) for (const k of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements']) if (P[k]) P[k] = function () {};
+      cap.draws = {};
+      if (P) for (const k of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements']) if (P[k]) { cap.draws[k] = P[k]; P[k] = function () {}; }
     });
     // (texGate=0: pictures stay in memory after upload, at full size, so they can be read back;
     // waterfront/air-perf/texture-gate.js drops them in play)
@@ -1659,6 +1807,11 @@ export async function captureRaw(id = 'embarcadero', { limit = Infinity, port = 
         same = now === last ? same + 1 : 0; last = now;
       }
     };
+    // the Marina trail's paving as its own shader paints it, once (its pieces stand from the game's start)
+    const trailSurface = await page.evaluate(pageTrailSurface, { name: TRAIL_PAVING, readout: TRAIL_READOUT, waitMs: 120000 });
+    if (trailSurface.error) throw new Error(`the Marina trail's paving: ${trailSurface.error}`);
+    log(`the Marina trail's paving drawn by its own shader: ${trailSurface.width} x ${trailSurface.height}, ${trailSurface.painted} texels painted (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+    if (keep) writeFileSync(new URL('trail-surface.json', keep), JSON.stringify(trailSurface));
     const captures = [];
     let props = [];
     // (the cells within PARK_TREE_NEAR_M of the drive's roads, where a park tree is taken at its light level)
@@ -1674,7 +1827,7 @@ export async function captureRaw(id = 'embarcadero', { limit = Infinity, port = 
         await settle();
       }
       // (trees from each station out to half a station past their reach, so the bake has all of theirs)
-      const c = await page.evaluate(pageCapture, { station: st, reach: REACH_M, treeReach: FAR_TREES_M + STATION_M / 2 });
+      const c = await page.evaluate(pageCapture, { station: st, reach: REACH_M, treeReach: FAR_TREES_M + STATION_M / 2, marks: TRAIL_MARKS });
       // the game's street life there: its kerb cars and the facade pieces of its ordinary buildings
       c.streetLife = await page.evaluate(pageStreetLife, { station: st, reach: REACH_M });
       if (!c.streetLife) throw new Error('the game did not hand out its street life (waterfront/street-life/index.js attach, on a ?perf page)');
@@ -1688,16 +1841,35 @@ export async function captureRaw(id = 'embarcadero', { limit = Infinity, port = 
       writeFileSync(new URL('props.json', keep), JSON.stringify(props));
       writeFileSync(new URL('key.json', keep), rawKey(slice, list.length));
     }
-    return { slice, core, captures, props, seconds: (Date.now() - t0) / 1000 };
+    return { slice, core, captures, props, trailSurface, seconds: (Date.now() - t0) / 1000 };
   } finally {
     await browser.close();
     vite.kill();
   }
 }
 
+/**
+ * The Marina trail's sections as its paving stands in the game (pageTrailSurface `rows`), each row
+ * where the game's own trail puts it (alignment.mjs makeMarinaTrail on its loaded city): a row every
+ * `step` m, `count` steps, the top's height at the path's inner and outer edge ([inner, outer]), as
+ * view.js makeSections keeps them for its riders' ground. `worst`: the rows' furthest corner from
+ * the trail's own edge, in metres (the page's corners are float32).
+ */
+export function trailSections(rows, { trail, width }) {
+  const count = rows.length - 1, step = trail.length / count, half = width / 2;
+  let worst = 0;
+  for (const [i, r] of rows.entries()) {
+    const a = trail.at(i * step, -half), b = trail.at(i * step, half);
+    worst = Math.max(worst, Math.hypot(r[0] - a.x, r[1] - a.z), Math.hypot(r[3] - b.x, r[4] - b.z));
+  }
+  if (!(worst < 0.005)) throw new Error(`the Marina trail's paving stands ${worst} m off the game's own trail`);
+  const round = (v) => Math.round(v * 1e5) / 1e5;
+  return { count, step, worst: Math.round(worst * 1e6) / 1e6, rows: rows.map((r) => [round(r[2]), round(r[5])]) };
+}
+
 export async function captureScenery(id = 'embarcadero', options = {}) {
   if (options.keep) mkdirSync(options.keep, { recursive: true });
-  const { slice, core, captures, props, seconds } = options.from ? readRaw(options.from, id, options) : await captureRaw(id, options);
+  const { slice, core, captures, props, trailSurface, seconds } = options.from ? readRaw(options.from, id, options) : await captureRaw(id, options);
   // (which kerb cars the opening race keeps off its street: the game's own answer, from a race at its grid)
   let onCourse = null;
   if (slice.race) {
@@ -1707,7 +1879,8 @@ export async function captureScenery(id = 'embarcadero', options = {}) {
   }
   // (every building the game had hidden at any station: the captures are of its models there)
   const hiddenBuildings = [...new Set(captures.flatMap((c) => c.hiddenBuildings ?? []))].sort();
-  return { slice, baked: bake(captures, { corridor: corridorOf(core, slice), treeCorridor: corridorOf(core, slice, FAR_TREES_M), nearChunk: corridorOf(core, slice, REACH_M + CHUNK_M), nearBand: corridorOf(core, slice, NEAR_TREE_BAND_M), ways: wayPoints(core, slice), props, onCourse }), hiddenBuildings, seconds };
+  const sections = trailSections(trailSurface.rows, await gameTrail());
+  return { sections, slice, baked: bake(captures, { corridor: corridorOf(core, slice), treeCorridor: corridorOf(core, slice, FAR_TREES_M), nearChunk: corridorOf(core, slice, REACH_M + CHUNK_M), nearBand: corridorOf(core, slice, NEAR_TREE_BAND_M), ways: wayPoints(core, slice), props, onCourse, trailSurface }), hiddenBuildings, seconds };
 }
 
 /** Points along the drive's ways every `step` metres, as the cab drives them (the course from its grid, then the park ride's way). */
@@ -1723,7 +1896,7 @@ export function wayPoints(core, slice, step = 4) {
 }
 
 export async function writeScenery(id = 'embarcadero', options = {}) {
-  const { slice, baked, hiddenBuildings, seconds } = await captureScenery(id, options);
+  const { slice, baked, hiddenBuildings, sections, seconds } = await captureScenery(id, options);
   const file = writeFCMesh({ materials: baked.materials, images: baked.images, nodes: baked.nodes, meta: { kind: 'scenery', id } });
   const dir = SCENERY_DIR(id);
   mkdirSync(dir, { recursive: true });
@@ -1766,6 +1939,12 @@ export async function writeScenery(id = 'embarcadero', options = {}) {
     // The rest of the game's street life in the pack: the facade pieces of its ordinary buildings
     // (`unplanned`: stations where the game had not planned every street within reach).
     streetLife: baked.stats.streetLife,
+    // The Marina trail (waterfront/marina-trail/view.js): its paving pieces in the picture of their own
+    // shader's paint, the asphalt scan brightened and the worn yellow line's dashes (`surface`: the
+    // picture's size and bytes, its texels the paint reaches), its bike symbols (`marks`), and its
+    // sections as the paving stands, the riders' ground the whole trail's length (`sections`,
+    // trailSections: the drive's own riders ride on them, export-scene.mjs exportTrailLife).
+    trail: { ...baked.stats.trail, sections },
     // The DataSF buildings the game hid in the tiles it had in at any station, because it draws a
     // model of its own there (the pack holds those models where they were within reach). The city
     // export leaves out each one that comes within reach of a station (export-scene.mjs exportCity).
@@ -1780,10 +1959,14 @@ export async function writeScenery(id = 'embarcadero', options = {}) {
     // along the drive.
     ...(baked.nearTrees ? { nearTrees: { ...baked.nearTrees.manifest, nodes: baked.nodes.filter((n) => n.name.endsWith(':trees')).length } } : {}),
   };
-  // (the near trees' records a line each)
-  const rows = manifest.nearTrees?.trees;
-  const text = JSON.stringify(manifest, function (key, value) { return key === 'trees' && this === manifest.nearTrees ? '<near trees>' : value; }, 1)
-    .replace('"<near trees>"', () => (rows.length ? `[\n  ${rows.map((row) => JSON.stringify(row)).join(',\n  ')}\n ]` : '[]'));
+  // (the near trees' records a line each, and the trail's sections ten rows a line)
+  const rows = manifest.nearTrees?.trees, sectionRows = manifest.trail.sections.rows;
+  const text = JSON.stringify(manifest, function (key, value) {
+    if (key === 'trees' && this === manifest.nearTrees) return '<near trees>';
+    return key === 'rows' && this === manifest.trail.sections ? '<trail rows>' : value;
+  }, 1)
+    .replace('"<near trees>"', () => (rows.length ? `[\n  ${rows.map((row) => JSON.stringify(row)).join(',\n  ')}\n ]` : '[]'))
+    .replace('"<trail rows>"', () => `[\n   ${Array.from({ length: Math.ceil(sectionRows.length / 10) }, (_, k) => sectionRows.slice(k * 10, k * 10 + 10).map((row) => JSON.stringify(row)).join(',')).join(',\n   ')}\n  ]`);
   writeFileSync(new URL('scenery.json', dir), text + '\n');
   return { manifest, detail: baked.stats.detail, props: baked.stats.props, bytes: file.length, seconds, sha256: createHash('sha256').update(file).digest('hex') };
 }

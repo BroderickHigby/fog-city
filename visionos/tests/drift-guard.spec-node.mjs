@@ -5182,3 +5182,24 @@ test('the coastal lawns\' thatch is still darkened among the blades as coastal-s
   assert.ok(ground.includes('indices.push(a, a + nx, a + 1, a + 1, a + nx, a + nx + 1);'));
   assert.ok(read('visionos/FogCityVision/Sources/DriveSession.swift').includes('thatchShade?.update(x: out.frame[.x], z: out.frame[.z], groundY: out.frame[.y])'));
 });
+
+test('the Marina trail\'s paving is still painted in its own shader and its bike symbols still stand unnamed, as the scenery capture takes them', async () => {
+  const view = read('waterfront/marina-trail/view.js');
+  const { TRAIL_PAVING, TRAIL_MARKS, TRAIL_READOUT } = await import('../tools/capture-scenery.mjs');
+  // (the paving's pieces, by the name the capture reads them by, in the trail's own uvs: across the width, 7.5 m along)
+  assert.ok(view.includes(`mesh.name = '${TRAIL_PAVING}';`));
+  assert.ok(view.includes('uv.push(offset / TRAIL_WIDTH + 0.5, s / 7.5);'));
+  // (its shader paints in place of the scan's include: the capture reads the colour out at the next include but one)
+  assert.ok(view.includes("shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>"));
+  assert.ok(view.includes('diffuseColor.rgb = mix(diffuseColor.rgb*1.16,wornPaint,stripe*run*.86);`);'));
+  assert.ok(view.includes('float cycle = abs(fract(uv.y-.22+.5)-.5)*7.5;'));
+  assert.ok(view.includes('float stripe = 1. - smoothstep(.042-aa,.042+aa,edge);'));
+  assert.equal(TRAIL_READOUT.fragment[0], '#include <alphamap_fragment>');
+  // (the symbols: one instanced plane of their size, added with no name, see-through, cut, without depth writes)
+  assert.ok(view.includes(`new T.PlaneGeometry(${TRAIL_MARKS.plane[0]}, ${TRAIL_MARKS.plane[1]}),`));
+  assert.ok(view.includes('  symbols.computeBoundingSphere();\n  scene.add(symbols);'));
+  assert.ok(!/symbols\.name\s*=/.test(view), 'the symbols still have no name of their own');
+  assert.ok(view.includes('    transparent: true,\n    alphaTest: 0.12,\n    roughness: 0.9,\n    depthWrite: false,'));
+  // (the riders are the trail's moving part: left out of the capture by their group's name)
+  assert.ok(view.includes("group.name = 'waterfront:bicycles';"));
+});
