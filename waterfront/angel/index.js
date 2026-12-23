@@ -22,12 +22,13 @@ import { createPage } from './page.js';
 
 /** What the player did, that riders talk about (the place is where the player is when it is told). */
 const BUZZ_EVENTS = Object.freeze(['fare', 'happening', 'regular', 'challenge', 'lost', 'viewer']);
-/** Free roam this long (s) before the first note of a session; this long between two of ours. */
-const SETTLE_S = 12, GAP_S = 45;
-/** Free roam this long (s) in a session before the one note that says what the page is; checked this often (s). */
-const TEACH_AFTER_S = 75, TEACH_EVERY_S = 10;
-/** The heavier checks run once in this many drawn frames. */
-const EVERY = 30;
+/** Free roam this long (ms, wall clock) before the first note of a session; this long between two of ours. */
+const SETTLE_MS = 12_000, GAP_MS = 45_000;
+/** Free roam this long (ms) in a session before the one note that says what the page is; checked this often (ms). */
+const TEACH_AFTER_MS = 75_000, TEACH_EVERY_MS = 10_000;
+/** The heavier checks (the day's end, the notes) run this often (ms), however fast the frames come. */
+const CHECK_MS = 500;
+const nowMs = () => globalThis.performance?.now?.() ?? Date.now();
 
 function newSeed() {
   try { return globalThis.crypto.getRandomValues(new Uint32Array(1))[0] || 1; }
@@ -109,18 +110,18 @@ export function attachAngel(ctx) {
   }, BUZZ_EVENTS);
 
   // ---------------------------------------------------------------- the notes
-  let frames = 0, clock = 0, freeSince = null, lastNote = -Infinity, noting = false, teachAt = 0;
-  function headlineNote(t) {
+  let checked = -Infinity, freeSince = null, lastNote = -Infinity, noting = false, teachAt = 0;
+  function headlineNote(ms) {
     noting = true;
+    lastNote = ms;
     portfolio.note().then((n) => {
       if (!n) return;
-      told.notes++; lastNote = clock;
+      told.notes++; lastNote = nowMs();
       ctx.notes?.note?.({ kind: 'angel', label: 'Portfolio', key: 'angel', priority: 0, title: n.title, line: n.line, tone: n.tone, glyph: n.glyph, ms: 4200 });
     }, () => {}).finally(() => { noting = false; });
-    lastNote = t;
   }
-  function teachNote(t) {
-    teachAt = t + TEACH_EVERY_S;
+  function teachNote(ms) {
+    teachAt = ms + TEACH_EVERY_MS;
     const rec = portfolio.view();
     if (rec.taught || rec.stakes.length || rec.totals.stakes || !rec.deals.length) return;
     const cheapest = Math.min(...rec.deals.map((d) => d.price));
@@ -128,24 +129,25 @@ export function attachAngel(ctx) {
     noting = true;
     portfolio.teach().then((ok) => {
       if (!ok) return;
-      told.taught = true; lastNote = clock;
+      told.taught = true; lastNote = nowMs();
       ctx.notes?.note?.({ kind: 'angel', label: 'Portfolio', key: 'angel', priority: 1, glyph: '$', tone: 'mint', ms: 5200,
         title: 'Startups are raising', line: 'Back one with ' + money(cheapest) + ' of fares: ' + (touch() ? 'tap your rank' : 'press I') + ', then Portfolio.' });
     }, () => {}).finally(() => { noting = false; });
   }
 
   function frame(f) {
-    page.frame();
-    clock = f.t;
+    const ms = nowMs();
+    page.frame(ms);
     const free = Boolean(f.state?.free);
     if (!free) freeSince = null;
-    else if (freeSince === null) freeSince = f.t;
-    if (!ready || ++frames % EVERY) return;
+    else if (freeSince === null) freeSince = ms;
+    if (!ready || ms - checked < CHECK_MS) return;
+    checked = ms;
     if (!turning && Date.now() >= endsAt) { turning = true; live().finally(() => { turning = false; }); }
-    if (!free || noting || turning || f.t - freeSince < SETTLE_S || f.t - lastNote < GAP_S) return;
+    if (!free || noting || turning || ms - freeSince < SETTLE_MS || ms - lastNote < GAP_MS) return;
     const rec = portfolio.view();
-    if (rec.day !== null && rec.news.some((x) => x.day === rec.day) && (rec.noted.day !== rec.day || rec.noted.n < 2)) headlineNote(f.t);
-    else if (!rec.taught && f.t >= teachAt && f.t - freeSince >= TEACH_AFTER_S) teachNote(f.t);
+    if (rec.day !== null && rec.news.some((x) => x.day === rec.day) && (rec.noted.day !== rec.day || rec.noted.n < 2)) headlineNote(ms);
+    else if (!rec.taught && ms >= teachAt && ms - freeSince >= TEACH_AFTER_MS) teachNote(ms);
   }
 
   // ---------------------------------------------------------------- what the game and the tests read

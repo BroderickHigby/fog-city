@@ -47,6 +47,8 @@ const CSS = `
 @media (pointer:coarse){.angel-page .angel-acts .lp-btn{min-height:44px;padding:10px 16px}}
 `;
 
+/** While the page is open it looks for a change this often (ms), and reads the record again from storage this often. */
+const LOOK_MS = 400, READ_MS = 5_000;
 const toneOf = (round) => TONES[ROUNDS[round]?.tone] ?? TONES.gold;
 const dots = (n) => '●'.repeat(n) + '○'.repeat(Math.max(0, BUZZ_MAX - n));
 /** How long a deal stays open, as a player reads it (`left`: game days after today). */
@@ -77,7 +79,7 @@ export function whyText(why) {
  */
 export function createPage({ view, version, refresh = () => {}, balance, canStake, stake, touch = () => false }) {
   addStyle('angel-page-css', CSS);
-  let host = null, drawn = -1, cash = null, asking = null, busy = null, said = null, frames = 0;
+  let host = null, drawn = -1, cash = null, asking = null, busy = null, said = null, looked = 0, read = 0;
 
   function sums(rec) {
     const open = rec.stakes.reduce((s, x) => s + x.price, 0);
@@ -192,12 +194,12 @@ export function createPage({ view, version, refresh = () => {}, balance, canStak
       draw();
       return () => { if (host === target) host = null; };
     },
-    /** Once a drawn frame while the page is open: follow the record (this tab or another) and the cash. Cheap. */
-    frame() {
-      if (!host) return;
+    /** Once a drawn frame (`ms`: performance.now()): while the page is open, follow the record (this tab or another) and the cash. */
+    frame(ms = 0) {
+      if (!host || ms - looked < LOOK_MS) return;
+      looked = ms;
       if (!host.isConnected) { host = null; return; }
-      if (++frames % 30) return;
-      if (frames % 300 === 0) refresh();
+      if (ms - read >= READ_MS) { read = ms; refresh(); }
       if (version() !== drawn || balance() !== cash) draw(true);
     },
     badge() {
