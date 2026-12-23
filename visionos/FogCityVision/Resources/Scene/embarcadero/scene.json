@@ -5,11 +5,11 @@
   "id": "embarcadero",
   "version": "23da7447c7984ad4"
  },
- "sceneVersion": "4a9fbbce61eb4ba9",
+ "sceneVersion": "9b57960b7c7e5833",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
-  "materials": 115,
+  "materials": 126,
   "chunks": 147,
   "chunkM": 1000,
   "drawM": 2500,
@@ -644,10 +644,10 @@
   },
   "facades": {
    "source": "src/render/materials.ts createSharedMaterials().building (waterfront/city/surface.js createCityMaterials), with facade-textures.ts loadFacadeTextures and window-atlas.ts loadWindowAtlas, as waterfront/city.js draws the city",
-   "record": "f835e14645ed6797014cf25ea134e26568efd9f3f9cab14da10b8632381479f0",
+   "record": "9de20571bd53841baaa92504080fd11e1ea503411380bc1bc1f723e3bb93416f",
    "looks": 22,
    "ppm": 32,
-   "materials": 65,
+   "materials": 68,
    "pictures": 112,
    "walls": 42313,
    "triangles": 983067,
@@ -655,9 +655,23 @@
    "plain": 0,
    "tints": 56,
    "tintMiss": {
-    "median": 14.4,
-    "p90": 23.2,
-    "p99": 29.5
+    "median": 10.4,
+    "p90": 18,
+    "p99": 23.3
+   },
+   "airRoofs": {
+    "0-0": 42423,
+    "0-1": 27954,
+    "1-0": 70830,
+    "1-1": 54621,
+    "2-0": 51294,
+    "2-1": 39804,
+    "3-0": 28299,
+    "3-1": 23130,
+    "4-0": 20838,
+    "4-1": 19391,
+    "5-0": 11281,
+    "5-1": 6770
    }
   },
   "gameModels": {
@@ -61254,7 +61268,7 @@
   }
  },
  "files": {
-  "city.fcm": "511549f1f11b6f760c016aa20973245022c170d799bf5d792df1e4de64d64bf9",
+  "city.fcm": "ce604978b33f36afe5b0e72ee49584ae48b9460643b52270ab96879692e9698c",
   "road-patches.fcm": "9437a0e12875603d5ec78c92a1d2186530e5d06aacb0f79f7e11cf8b389911e1",
   "side-curbs.fcm": "e6cd2d348bd23a7b05b0915149251a993de17801dc3126a151ec2b5338b8f971",
   "far-city.fcm": "eed3bc3f62f954b6c9aa9ca37883fbc1b88ac756a8824f03a5304e6141de79c5",

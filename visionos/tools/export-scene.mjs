@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { facadeGrid } from '../../src/render/tile-geometry.ts';
 import { WEATHER_CHOICES } from '../../waterfront/art/presets.js';
 import { writeFCMesh, encodePNG, computeTangents, weldFlat } from './fcmesh.mjs';
-import { characterizeSlice, facadeKey } from './facade-styles.mjs';
+import { characterizeSlice, facadeKey, AIR_ROOFS, airRoofClass, airRoofShade } from './facade-styles.mjs';
 import { readFacades, FACADES_FILE } from './capture-facades.mjs';
 import { writeSkin } from './fcskin.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
@@ -1229,6 +1229,12 @@ async function exportCity(slice) {
   const matRoad = (j) => material(`road-${j}`, () => roadMaterial(j, false));
   const matRoadAir = (j) => material(`road-${j}-air`, () => roadMaterial(j, true));
   const matRoof = (j) => material(`roof-${j}`, () => ({ base: base(buildingK.centres[j].map((v) => v * 0.9)), roughness: 0.9, metallic: 0, baseTex: wallPlain }));
+  // (a characterized building's roof as the game's city-air shader paints it, whatever its tile
+  // colour: one of fcAirRoof's six finishes by its seed, a little lighter or darker by its shade;
+  // facade-styles.mjs airRoofClass / airRoofShade, the two shades the means of each half)
+  const AIR_ROOF_SHADES = [0.925, 1.026];
+  const matAirRoof = (cls, half) => material(`roof-air-${cls}-${half}`, () => ({ base: base(AIR_ROOFS[cls].map((v) => v * AIR_ROOF_SHADES[half])), roughness: 0.86, metallic: 0, baseTex: wallPlain }));
+  const airRoofs = new Map();
   const matWall = (j, g) => material(`wall-${j}-${GLAZING[g].id}`, () => windowTex[g]
     ? { base: base(buildingK.centres[j]), roughness: 1, metallic: 0, baseTex: windowTex[g].albedo, roughnessTex: windowTex[g].rough }
     : { base: base(buildingK.centres[j]), roughness: 0.9, metallic: 0, baseTex: wallPlain });
@@ -1357,7 +1363,13 @@ async function exportCity(slice) {
         // (a piece of a building the game cut where it spans a street, `<id>:span:<street>`, wears its
         // building's character: the same storeys, glazing, family and finish, which the facade capture
         // folded; the game seeds each piece by its own id, so its window profile may differ a little)
-        const info = roof ? null : infoOf.get(owner[f]) ?? infoOf.get(String(owner[f]).split(':span:')[0]);
+        const info = infoOf.get(owner[f]) ?? infoOf.get(String(owner[f]).split(':span:')[0]);
+        if (info && roof) {
+          const cls = airRoofClass(info.seed), half = airRoofShade(info.seed) < 0.98 ? 0 : 1, mat = matAirRoof(cls, half);
+          airRoofs.set(`${cls}-${half}`, (airRoofs.get(`${cls}-${half}`) ?? 0) + 1);
+          (byMat.get(mat) ?? byMat.set(mat, { g: -1, tris: [] }).get(mat)).tris.push(f);
+          continue;
+        }
         if (info) { (faces.get(info) ?? faces.set(info, []).get(info)).push(f); continue; }
         if (!roof) facadeStats.plain += 1;
         const g = roof ? -1 : glazingClass(b.facade[v * 4 + 1]);
@@ -1662,7 +1674,9 @@ async function exportCity(slice) {
       materials: materials.filter((m) => m.paint).map((m) => m.name), lanePaint: lanePaint.meshes,
       areaByLevel: Object.fromEntries(Object.entries(paintUse).map(([kind, list]) => [kind, list.map((a) => round(a, 1))])) },
     facades: { source: facades.record.source, record: sha256(readFileSync(FACADES_FILE)), looks: facades.record.styles.length, ppm: facades.record.ppm,
-      materials: materials.filter((m) => m.facade).length, pictures: facadeImages.size, ...facadeStats },
+      materials: materials.filter((m) => m.facade).length, pictures: facadeImages.size, ...facadeStats,
+      // (roof triangles of characterized buildings in city-air's finishes, by finish and shade)
+      airRoofs: Object.fromEntries([...airRoofs].sort()) },
     roadAir: {
       source: ROAD_AIR_SOURCE, look: AIR_YELLOW, picture: YELLOW_TEX, lift: YELLOW_LIFT, ...roadAir,
       // (the far asphalt's darkening: the scanned road colours of the ribbons with uvs, in the colour picture's own levels)

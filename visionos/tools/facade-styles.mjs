@@ -45,6 +45,51 @@ export const isOld = (date) => date > 0.01 && date < 0.37;
 /** A look folds into another when it has less than this share of the slice's wall. */
 export const FACADE_MIN_SHARE = 0.0075;
 
+/**
+ * waterfront/city-air/shaders.js `fcAirWall`, which waterfront/city.js wraps round the shared
+ * building material after the facade kit and the window atlas (createCityAir, AIR_COLOR right
+ * after the shader sets a wall to its parcel's finish): homes (family 3) and the masonry flats
+ * from before 1945 (family 0) are moved toward North Beach's whites, creams and greys by their
+ * seed, and the other families keep their finish. The class is picked in float32 as the GPU picks
+ * it. A building's finish below is this colour; capture-facades.mjs renders sample buildings
+ * through the game's own city-air shader and checks the two agree.
+ */
+export function airWall(c, seed, family) {
+  if (family > 0.5 && (family < 2.5 || family > 3.5)) return [...c];
+  const f = Math.fround, fract = (x) => f(x - Math.floor(x));
+  const s = f(Math.min(Math.max(seed, 0), 1));
+  const k = fract(f(f(s * f(13.71)) + f(0.31)));
+  const mix = (to, t) => c.map((v, i) => v * (1 - t) + to[i] * t);
+  if (k < 0.24) { const w = 0.9 + 0.16 * fract(f(s * f(91.3))); return mix([0.40 * w, 0.39 * w, 0.365 * w], 0.7); }
+  if (k < 0.42) return mix([0.34, 0.335, 0.32], 0.7);
+  if (k < 0.50) return mix([0.24, 0.175, 0.12], 0.65);
+  const l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  return mix([l, l, l], 0.35).map((v) => v * 0.84);
+}
+/** Which of fcAirWall's four repaints a seed takes (0 light cream-grey, 1 grey, 2 brown, 3 its own colour greyed a third). */
+export function airWallClass(seed) {
+  const f = Math.fround, s = f(Math.min(Math.max(seed, 0), 1)), t = f(f(s * f(13.71)) + f(0.31)), k = f(t - Math.floor(t));
+  return k < 0.24 ? 0 : k < 0.42 ? 1 : k < 0.5 ? 2 : 3;
+}
+
+/** fcAirRoof's six roof finishes (linear): white membrane, light cap sheet, aged cap sheet, torch-down, tan gravel, red-brown coating. */
+export const AIR_ROOFS = Object.freeze([[0.34, 0.345, 0.34], [0.225, 0.222, 0.215], [0.135, 0.133, 0.128], [0.062, 0.062, 0.064], [0.165, 0.138, 0.105], [0.135, 0.068, 0.048]]);
+/** Which of the six a characterized building's roof takes (`k = fract( s * 7.31 + 0.137 )`, in float32). */
+export function airRoofClass(seed) {
+  const f = Math.fround, s = f(Math.min(Math.max(seed, 0), 1)), t = f(f(s * f(7.31)) + f(0.137)), k = f(t - Math.floor(t));
+  return k < 0.16 ? 0 : k < 0.46 ? 1 : k < 0.70 ? 2 : k < 0.84 ? 3 : k < 0.95 ? 4 : 5;
+}
+/**
+ * How light a building's roof is against its finish: fcAirRoof's `0.9 + 0.2 * fract( s * 53.7 )`, its
+ * stains (`0.82 + 0.3 * stain`, a value noise of mean one half, so 0.97 over a roof) and the
+ * parcel's shade the shader applies to every characterized surface after (`0.965 + fcSeed * 0.07`).
+ * The gravel grain and the roof's joints and patches average out.
+ */
+export function airRoofShade(seed) {
+  const f = Math.fround, s = f(Math.min(Math.max(seed, 0), 1)), t = f(s * f(53.7));
+  return (0.9 + 0.2 * (t - Math.floor(t))) * 0.97 * (0.965 + s * 0.07);
+}
+
 /** The look a building wears, as a key. */
 export function facadeKey(b) {
   const layer = kitLayerFor(b.family, b.seed);
@@ -95,7 +140,9 @@ export async function characterizeSlice(tiles) {
         return {
           id: c.id, seed: c.seed, family: c.family, height: c.height, baseY: c.baseY,
           storeyM: facade.getX(v) * 8, glazing: facade.getY(v), date: facade.getZ(v),
-          finish: [0, 1, 2].map((k) => frontage[v * 4 + k] / 255), sash: frontage[v * 4 + 3],
+          // (the wall colour the game draws: the parcel's finish through city-air's repaint)
+          parcelFinish: [0, 1, 2].map((k) => frontage[v * 4 + k] / 255),
+          finish: airWall([0, 1, 2].map((k) => frontage[v * 4 + k] / 255), building[v * 4], c.family), sash: frontage[v * 4 + 3],
           area: c.walls.reduce((s, w) => s + Math.hypot(w.bx - w.ax, w.bz - w.az) * (w.top - w.bottom), 0),
         };
       });

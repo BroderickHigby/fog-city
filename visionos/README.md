@@ -4394,13 +4394,37 @@ wide colours had one tint for all: the brick block left of Pier 39, ochre in the
 its look's red. Now 56 are shared in two steps (`allotTints`): first to the looks whose typical
 miss passes 0.06, the widest first, then where they cut the walls' summed miss most. A building's
 own colour against its tint (the largest channel's difference in levels of 255, over the wall
-area; `scene.json` `city.facades.tintMiss`): 14.4 at the median and 23.2 at the 90th percentile,
-where the share by area gave 13.2 and 26.7. At most 65 facade parts in a 1 km chunk (was about
-40); 96 tints would bring the median lower at up to 109 parts, which waits on a headset's timing. Not carried: each building's own sash (the slice holds 11 window divisions, and
+area; `scene.json` `city.facades.tintMiss`): 10.4 at the median and 18.0 at the 90th percentile
+(with city-air's repaint below; 14.4 and 23.2 before it, and the share by area gave 13.2 and
+26.7). At most 65 facade parts in a 1 km chunk (was about 40); 96 tints would bring the median
+lower at up to 109 parts, which waits on a headset's timing.
+
+The game repaints its walls and roofs once more. Its city-air module
+(`waterfront/city-air/shaders.js`, wrapped round the same shared building material last, by
+`city.js` `createCityAir`) moves homes and the masonry flats from before 1945 toward North Beach's
+whites, creams and greys by each building's seed (`fcAirWall`: a light cream-grey, a grey, a brown,
+or the building's own colour greyed by a third and darkened), right after the shader sets the wall
+to its parcel's finish; and it gives every characterized roof one of six finishes by its seed
+(`fcAirRoof`: white membrane, light or aged cap sheet, torch-down, tan gravel, red-brown coating)
+whatever its tile colour. Until Dec 23 the app had neither: on Bay St at course metre 3,500 a corner
+block of flats the game draws in grey stucco stood pink-tan, and most of the Marina's houses were
+off the same way. Now `facade-styles.mjs` `airWall` carries the repaint in each building's finish
+(a colour per building, so a tint, and the pictures are drawn without it), and the export gives a
+characterized building's roof its finish at one of two shades (`airRoofClass`, `airRoofShade`:
+the finish's lightness by the seed and its stains' mean; `scene.json` `city.facades.airRoofs`).
+The facade capture checks both against the game's own shader: it draws the largest building of
+each repaint in both families it touches, and one family it leaves, through a second material with
+`installCityAir` round it and with the carried finish through the plain one (within 0.0021 of
+each other at every pixel, linear, held under 0.006), and a 64 m square of roof in each of the six
+finishes (means within 3 %, held under 5 %; `facades.json` `air`).
+
+Not carried: each building's own sash (the slice holds 11 window divisions, and
 four fifths of the wall is drawn in its look's representative's, not its own), glass
-stock (but the towers'), seed-dependent rooms and lit windows (a look shows its representative's);
+stock (but the towers'), seed-dependent rooms and lit windows (a look shows its representative's,
+seen from the picture's one eye: at a glancing view the game's room goes dark where the picture
+keeps its back wall, and one room of the stucco looks shows a dark curtain shape);
 the cornice at a roof's edge and the plinth at a wall's foot; the reflection following the eye;
-the roofs' joints and patches (roofs keep the tile colours).
+the roofs' joints, patches, stains and gravel grain (each roof is one colour).
 
 Where the game draws a model of its own on a site, the city leaves the site's plain building out,
 as the game does. The game hides those DataSF buildings in its tiles (`tile-streamer.ts`

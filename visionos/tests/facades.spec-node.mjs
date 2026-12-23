@@ -11,8 +11,8 @@ import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { SCENE_DIR } from '../tools/export-scene.mjs';
 import { SCENERY_DIR } from '../tools/capture-scenery.mjs';
 import { readFCMesh } from '../tools/fcmesh.mjs';
-import { characterizeSlice, facadeStyles, facadeKey, kitLayerFor, glassStock, FACADE_LAYERS } from '../tools/facade-styles.mjs';
-import { readFacades, facadesStale, FACADES_FILE, FACADE_PPM, EYE } from '../tools/capture-facades.mjs';
+import { characterizeSlice, facadeStyles, facadeKey, kitLayerFor, glassStock, FACADE_LAYERS, airWall, airWallClass, AIR_ROOFS, airRoofClass, airRoofShade } from '../tools/facade-styles.mjs';
+import { readFacades, facadesStale, FACADES_FILE, FACADE_PPM, EYE, AIR_TOLERANCE, AIR_ROOF_TOLERANCE } from '../tools/capture-facades.mjs';
 import { facadeGrid } from '../../src/render/tile-geometry.ts';
 
 const sha = (data) => createHash('sha256').update(data).digest('hex');
@@ -65,6 +65,43 @@ test('every building of the slice wears one of the game facade looks the capture
     const rep = all.find((b) => b.id === s.rep.id);
     assert.equal(facadeKey(rep), s.id, `${s.id}: the representative wears its own look`);
     if (s.layer === 'curtain') assert.match(s.id, new RegExp(['bronze', 'green', 'blue', 'grey'][glassStock(rep.seed)]));
+  }
+});
+
+// The game's city-air module (waterfront/city-air/shaders.js, wrapped round the shared building
+// material by city.js createCityAir) repaints homes' and old masonry flats' walls toward North
+// Beach's whites, creams and greys by their seed, and gives every characterized roof one of six
+// finishes: the app carries both in each building's colour, checked against the game's own shader.
+test("the walls and roofs take city-air's repaint, which the capture checked against the game's own city-air shader", async () => {
+  const read = (f) => readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8');
+  // (the game still wraps it round the city's shared building material)
+  assert.match(read('waterfront/city.js'), /const air = createCityAir\(shared\);/);
+  assert.match(read('waterfront/city-air/index.js'), /const shaders = installCityAir\(shared\);/);
+  const { characterized } = await looks();
+  const all = [...characterized.values()].flat().flatMap((m) => m.buildings);
+  let repainted = 0, kept = 0;
+  for (const b of all) {
+    assert.deepEqual(b.finish, airWall(b.parcelFinish, b.seed, b.family));
+    if (b.family === 0 || b.family === 3) repainted += b.finish.some((v, k) => Math.abs(v - b.parcelFinish[k]) > 1e-6);
+    else { assert.deepEqual(b.finish, b.parcelFinish, `${b.id}: family ${b.family} keeps its finish`); kept++; }
+  }
+  assert.ok(repainted > 0.95 * all.filter((b) => b.family === 0 || b.family === 3).length && kept > 0, `${repainted} repainted, ${kept} kept`);
+  // the capture: every repaint of both families it touches, and a family it leaves, through the
+  // game's shader and with the carried finish; every roof finish as a mean over a 64 m square
+  const air = readFacades().record.air;
+  assert.ok(air.worst <= AIR_TOLERANCE && air.tolerance === AIR_TOLERANCE, `walls ${air.worst} off`);
+  for (const family of [0, 3]) assert.deepEqual(air.cases.filter((c) => c.family === family).map((c) => c.repaint), [0, 1, 2, 3]);
+  assert.ok(air.cases.some((c) => c.family !== 0 && c.family !== 3), 'a family city-air leaves');
+  for (const c of air.cases) {
+    assert.equal(c.repaint, airWallClass(c.seed));
+    const b = all.find((x) => x.id === c.id);
+    assert.ok(airWall(b.parcelFinish, b.seed, b.family).every((v, k) => Math.abs(v - c.carried[k]) < 1e-4));
+  }
+  assert.ok(air.roofs.worst <= AIR_ROOF_TOLERANCE && air.roofs.tolerance === AIR_ROOF_TOLERANCE, `roofs ${air.roofs.worst} off`);
+  assert.deepEqual(air.roofs.cases.map((c) => c.finish), [0, 1, 2, 3, 4, 5]);
+  for (const c of air.roofs.cases) {
+    assert.equal(airRoofClass(c.seed), c.finish);
+    assert.ok(AIR_ROOFS[c.finish].every((v, k) => Math.abs(v * airRoofShade(c.seed) - c.app[k]) < 1e-4));
   }
 });
 
@@ -169,6 +206,15 @@ test("the city's walls wear the looks at each building's own window cells, tinte
   }
   assert.equal(triangles, rec.triangles);
   assert.ok(checked > 2000, `${checked} triangles checked`);
+  // the characterized buildings' roofs in city-air's six finishes, at two shades each
+  const roofs = city.header.materials.filter((m) => m.name.startsWith('roof-air-'));
+  assert.ok(roofs.length >= 10 && Object.keys(rec.airRoofs).length === roofs.length, `${roofs.length} roof finishes`);
+  for (const m of roofs) {
+    const [, cls, half] = /^roof-air-(\d)-(\d)$/.exec(m.name).map(Number);
+    const shade = m.base[0] / AIR_ROOFS[cls][0];
+    assert.ok(AIR_ROOFS[cls].every((v, k) => Math.abs(v * shade - m.base[k]) < 1e-3), `${m.name} in its finish`);
+    assert.ok(half === 0 ? shade > 0.88 && shade < 0.97 : shade > 0.98 && shade < 1.08, `${m.name}: shade ${shade}`);
+  }
 });
 
 // The DataSF buildings the game hides because it draws a model of its own on the site (src/render/

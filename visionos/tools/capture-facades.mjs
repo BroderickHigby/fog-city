@@ -29,6 +29,14 @@
 // WEATHER_LOOKS.clear) and its fog colour (atmosphere.js updateFogColour averaged round the
 // compass, which the shader mixes into the horizon its glass reflects) are the game's.
 //
+// The game's city-air module (waterfront/city-air/shaders.js, which city.js wraps round the same
+// material last) repaints homes' and old masonry flats' walls toward North Beach's whites, creams
+// and greys by their seed (`fcAirWall`). That is a colour per building, so it rides in each
+// building's finish (facade-styles.mjs airWall) and the pictures are drawn without it; the capture
+// renders sample buildings of every repaint through the game's own city-air shader and with the
+// carried finish, and fails if the two differ by more than AIR_TOLERANCE (the record's `air`). Its
+// roofs (`fcAirRoof`: one of six finishes by the seed) are checked the same way, as means.
+//
 // The pictures are rendered at twice their size and averaged down; colour and normal at
 // FACADE_PPM pixels a metre, glow and mr at half that. They are committed in
 // visionos/FogCityVision/Resources/Facades with a record (facades.json); `--check` holds them to
@@ -40,14 +48,18 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'node
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { encodePNG } from './fcmesh.mjs';
-import { characterizeSlice, facadeStyles } from './facade-styles.mjs';
+import { characterizeSlice, facadeStyles, airWall, airWallClass, AIR_ROOFS, airRoofClass, airRoofShade } from './facade-styles.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
 
 const root = new URL('../../', import.meta.url);
 export const FACADES_DIR = new URL('visionos/FogCityVision/Resources/Facades/', root);
 export const FACADES_FILE = new URL('facades.json', FACADES_DIR);
 export const FACADES_FORMAT = 'fog-city-vision-facades';
-export const FACADES_FORMAT_VERSION = 1;
+export const FACADES_FORMAT_VERSION = 2;
+/** How far (linear, any channel, any pixel) the walls drawn with the carried finish may be from the game's city-air shader's. */
+export const AIR_TOLERANCE = 0.006;
+/** How far (a share of the colour, any channel) a roof's mean in the game's city-air shader may be from the finish the app gives it (its stains average over 64 m). */
+export const AIR_ROOF_TOLERANCE = 0.05;
 const TOOL = 'visionos/tools/capture-facades.mjs';
 /** Pixels a metre of the colour and normal pictures; glow and mr have half. */
 export const FACADE_PPM = 32;
@@ -64,7 +76,7 @@ const SLICE = 'embarcadero';
 const SOURCES = Object.freeze([
   'src/render/materials.ts', 'src/render/building-window-profile.ts', 'src/render/facade-textures.ts', 'src/render/window-atlas.ts', 'src/render/node-materials.ts',
   'src/render/building-character.ts', 'src/render/facade-finish.ts', 'src/render/tile-geometry.ts', 'src/render/hash.ts',
-  'waterfront/city/surface.js', 'waterfront/atmosphere.js', 'waterfront/art/presets.js', 'waterfront/art/sky.js', 'waterfront/art/tonemap.js',
+  'waterfront/city/surface.js', 'waterfront/city-air/shaders.js', 'waterfront/atmosphere.js', 'waterfront/art/presets.js', 'waterfront/art/sky.js', 'waterfront/art/tonemap.js',
   'public/textures/facades/facade-kit.json', 'public/textures/facades/facade-kit-albedo.webp', 'public/textures/facades/facade-kit-detail.webp',
   'public/textures/facades/room-test-day.webp', 'public/textures/facades/room-test-night.webp', 'public/textures/facades/window-atlas.json',
   'public/textures/facades/window-atlas-day.webp', 'public/textures/facades/window-atlas-night.webp', 'public/textures/facades/window-atlas-depth.webp',
@@ -130,17 +142,25 @@ async function pageSetup({ edits, look }) {
     return new Uint8Array(await r.arrayBuffer());
   };
   // waterfront/city.js loadCityAppearance: the city's materials, then the kit, then the atlas
-  const mats = G.createCityMaterials({ heightFog: false });
-  const kit = G.loadFacadeTextures(mats.shared, bytes, { anisotropy: 8 });
-  const atlas = G.loadWindowAtlas(mats.shared, bytes, { anisotropy: 8, tier: 'high' });
-  const kitReady = await kit.ready, atlasReady = await atlas.ready;
-  if (!kitReady.loaded || !atlasReady.loaded) throw new Error(`facade kit ${JSON.stringify(kitReady)}, window atlas ${JSON.stringify(atlasReady)}`);
+  // (a second set with city-air's wrap round it, last, as city.js puts it: for the repaint's check)
+  const sets = [];
+  for (const air of [false, true]) {
+    const mats = G.createCityMaterials({ heightFog: false });
+    const kit = G.loadFacadeTextures(mats.shared, bytes, { anisotropy: 8 });
+    const atlas = G.loadWindowAtlas(mats.shared, bytes, { anisotropy: 8, tier: 'high' });
+    const kitReady = await kit.ready, atlasReady = await atlas.ready;
+    if (!kitReady.loaded || !atlasReady.loaded) throw new Error(`facade kit ${JSON.stringify(kitReady)}, window atlas ${JSON.stringify(atlasReady)}`);
+    if (air && !G.installCityAir(mats.shared).includes(mats.shared.building.name)) throw new Error("city-air no longer wraps the shared building material");
+    sets.push(mats.shared.building);
+  }
   G.fcUniforms.fcWet.value = look.wet;
   G.fcUniforms.fcNight.value = look.night;
-  const m = mats.shared.building;
+  const [m, mAir] = sets;
   const u = { fcReadout: { value: 0 }, fcCaptureEye: { value: new T.Vector3() }, fcCaptureKitStretch: { value: new T.Vector2(1, 1) } };
-  const before = m.onBeforeCompile, key = m.customProgramCacheKey;
   const state = { missing: null };
+  for (const mm of sets) hook(mm);
+  function hook(m) {
+  const before = m.onBeforeCompile, key = m.customProgramCacheKey;
   m.onBeforeCompile = function (shader, renderer) {
     before.call(this, shader, renderer);
     let src = shader.fragmentShader;
@@ -159,16 +179,17 @@ async function pageSetup({ edits, look }) {
   };
   m.customProgramCacheKey = () => `${key.call(m)}|vision-capture`;
   m.needsUpdate = true;
+  }
   const canvas = document.createElement('canvas');
   const renderer = new T.WebGLRenderer({ canvas, antialias: false });
   renderer.toneMapping = T.NoToneMapping;
-  window.__facades = { G, T, m, u, renderer, state };
+  window.__facades = { G, T, m, mAir, u, renderer, state };
   return true;
 }
 
 /** Runs in the page: one piece of wall, four readouts at twice the size, averaged down. Base64 Float32 arrays. */
-async function pageRender({ piece, rep, finish, eye, fog, scale }) {
-  const { T, m, u, renderer, state } = window.__facades;
+async function pageRender({ piece, rep, finish, eye, fog, scale, air = false, roof = false }) {
+  const { T, m, mAir, u, renderer, state } = window.__facades;
   const { x0, y0, w, h, W, H } = piece; // metres; pixels of the colour picture
   const geo = new T.PlaneGeometry(w, h, 1, 1);
   geo.translate(x0 + w / 2, y0 + h / 2, 0);
@@ -178,7 +199,7 @@ async function pageRender({ piece, rep, finish, eye, fog, scale }) {
     // wall metres (u along the wall, v above the base at y = 0), as the tiles' uvs run
     uv[i * 2] = P.getX(i); uv[i * 2 + 1] = P.getY(i);
     col.set(finish, i * 3);
-    fac.set([rep.storeyM / 8, rep.glazing, rep.date, 0], i * 4);
+    fac.set([rep.storeyM / 8, rep.glazing, rep.date, roof ? 1 : 0], i * 4);
     bld.set([rep.seed, 0, Math.max(rep.height, y0 + h + 2), rep.family], i * 4);
     fr.set([...finish.map((v) => Math.round(v * 255)), rep.sash], i * 4);
   }
@@ -190,7 +211,7 @@ async function pageRender({ piece, rep, finish, eye, fog, scale }) {
   const scene = new T.Scene();
   scene.fog = new T.FogExp2(0xffffff, 0.00006);
   scene.fog.color.setRGB(fog[0], fog[1], fog[2], T.SRGBColorSpace);
-  const mesh = new T.Mesh(geo, m);
+  const mesh = new T.Mesh(geo, air ? mAir : m);
   scene.add(mesh);
   const cam = new T.OrthographicCamera(x0, x0 + w, y0 + h, y0, 0.1, 100);
   cam.position.set(0, 0, 10);
@@ -259,7 +280,8 @@ export function piecePictures(read, W, H) {
 
 export async function captureFacades({ only = null } = {}) {
   const slice = JSON.parse(readFileSync(SLICE_FILE(SLICE), 'utf8'));
-  const { styles, folds, total } = facadeStyles(await characterizeSlice(slice.render.tiles));
+  const characterized = await characterizeSlice(slice.render.tiles);
+  const { styles, folds, total } = facadeStyles(characterized);
   const fog = await clearFogColour();
   const { WEATHER_LOOKS } = await import('../../waterfront/city/surface.js');
   const look = { ...WEATHER_LOOKS.clear };
@@ -306,12 +328,55 @@ export async function captureFacades({ only = null } = {}) {
       }
       out.push({ ...s, pieces });
     }
+    // city-air's repaint: the largest building of each family it touches (and one it leaves) in
+    // each of its four classes, drawn with its parcel's finish through the game's city-air shader
+    // and with the finish the app carries through the plain one
+    const all = [...characterized.values()].flat().flatMap((mm) => mm.buildings);
+    const picks = new Map();
+    for (const b of all) {
+      const k = `${b.family}:${airWallClass(b.seed)}`;
+      if (b.family !== 0 && b.family !== 3 && !(b.family === 2 && airWallClass(b.seed) === 0)) continue;
+      if (!picks.has(k) || picks.get(k).area < b.area) picks.set(k, b);
+    }
+    const airCases = [];
+    for (const b of [...picks.values()].sort((a, c) => a.family - c.family || airWallClass(a.seed) - airWallClass(c.seed))) {
+      const piece = { x0: 0, y0: Math.max(b.storeyM, 3), w: 4, h: 4, W: 128, H: 128, kitStretch: [1, 1] };
+      const rep = { seed: b.seed, family: b.family, storeyM: b.storeyM, glazing: b.glazing, date: b.date, sash: b.sash, height: b.height };
+      const game = floats((await page.evaluate(pageRender, { piece, rep, finish: b.parcelFinish, eye: EYE, fog, scale: 2, air: true })).colour);
+      const app = floats((await page.evaluate(pageRender, { piece, rep, finish: airWall(b.parcelFinish, b.seed, b.family), eye: EYE, fog, scale: 2 })).colour);
+      let worst = 0;
+      for (let i = 0; i < game.length; i++) worst = Math.max(worst, Math.abs(game[i] - app[i]));
+      airCases.push({ id: b.id, family: b.family, seed: +b.seed.toFixed(5), repaint: airWallClass(b.seed), parcel: b.parcelFinish.map((v) => +v.toFixed(4)), carried: b.finish.map((v) => +v.toFixed(4)), worst: +worst.toFixed(5) });
+      console.log(`city-air check ${b.id} (family ${b.family}, repaint ${airWallClass(b.seed)}): worst ${worst.toFixed(5)}`);
+    }
+    const airWorst = Math.max(...airCases.map((c) => c.worst));
+    if (!(airWorst <= AIR_TOLERANCE)) throw new Error(`the walls with the carried finish are ${airWorst} off the game's city-air shader (over ${AIR_TOLERANCE}): has fcAirWall changed?`);
+    // its roofs: the largest building of each of fcAirRoof's six finishes, a 64 m square of roof
+    // (half a metre a pixel: no joints or grain, the stains averaged) through the game's shader,
+    // against the finish and shade the app gives that roof
+    const roofPicks = new Map();
+    for (const b of all) { const k = airRoofClass(b.seed); if (!roofPicks.has(k) || roofPicks.get(k).area < b.area) roofPicks.set(k, b); }
+    const roofCases = [];
+    for (const [cls, b] of [...roofPicks].sort((a, c) => a[0] - c[0])) {
+      const piece = { x0: 0, y0: 0, w: 64, h: 64, W: 128, H: 128, kitStretch: [1, 1] };
+      const rep = { seed: b.seed, family: b.family, storeyM: b.storeyM, glazing: b.glazing, date: b.date, sash: b.sash, height: b.height };
+      const game = floats((await page.evaluate(pageRender, { piece, rep, finish: b.parcelFinish, eye: EYE, fog, scale: 2, air: true, roof: true })).colour);
+      const mean = [0, 1, 2].map((k) => { let t = 0; for (let i = k; i < game.length; i += 3) t += game[i]; return t / (game.length / 3); });
+      const app = AIR_ROOFS[cls].map((v) => v * airRoofShade(b.seed));
+      const miss = Math.max(...mean.map((v, k) => Math.abs(v - app[k]) / app[k]));
+      roofCases.push({ id: b.id, seed: +b.seed.toFixed(5), finish: cls, game: mean.map((v) => +v.toFixed(4)), app: app.map((v) => +v.toFixed(4)), miss: +miss.toFixed(4) });
+      console.log(`city-air roof check ${b.id} (finish ${cls}): game ${mean.map((v) => v.toFixed(4))} app ${app.map((v) => v.toFixed(4))}, ${(miss * 100).toFixed(1)}%`);
+    }
+    const roofWorst = Math.max(...roofCases.map((c) => c.miss));
+    if (roofCases.length !== AIR_ROOFS.length || !(roofWorst <= AIR_ROOF_TOLERANCE)) throw new Error(`the roofs' carried finishes are ${roofWorst} off the game's city-air shader (over ${AIR_ROOF_TOLERANCE}) or a finish has no building: has fcAirRoof changed?`);
     const record = {
       format: FACADES_FORMAT, formatVersion: FACADES_FORMAT_VERSION,
       inputs: facadeInputs(),
       source: 'src/render/materials.ts createSharedMaterials().building (waterfront/city/surface.js createCityMaterials), with facade-textures.ts loadFacadeTextures and window-atlas.ts loadWindowAtlas, as waterfront/city.js draws the city',
       ppm: FACADE_PPM, halfPictures: ['glow', 'mr'], eye: EYE.map((v) => +v.toFixed(6)), look, fog, shaderEdits: SHADER_EDITS,
       wallM2: total, folds, styles: out,
+      air: { source: 'waterfront/city-air/shaders.js installCityAir (fcAirWall), as waterfront/city.js createCityAir wraps the building material', tolerance: AIR_TOLERANCE, worst: airWorst, cases: airCases,
+        roofs: { tolerance: AIR_ROOF_TOLERANCE, worst: roofWorst, cases: roofCases } },
       capturedWith: { browser: `${browser.browserType().name()} ${browser.version()}`, platform: process.platform },
     };
     return { record, files };
