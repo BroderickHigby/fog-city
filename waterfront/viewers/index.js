@@ -14,9 +14,9 @@
 //   page.js      the Viewers page of the Career panel
 //
 // A look ends after its minute, when every landmark in view was named, or unpaid when the player walks off (more than
-// LEAVE_M from the viewer, or into a car). A look in which fewer than 3 names were heard pays nothing either. A paid
-// look pays its line ('viewer:<id>-<serial>') and emits the 'viewer' event { id, place, title, flagged, missed, cents,
-// xp } (and score, named, falseFlags, first): career/ gives the XP from it.
+// LEAVE_M from the viewer, or into a car). A look with fewer than 3 names heard and no wrong one caught pays nothing.
+// A paid look pays its line ('viewer:<id>-<serial>') and emits the 'viewer' event { id, place, title, flagged, missed,
+// cents, xp } (and score, named, falseFlags, first): career/ gives the XP from it.
 import { money } from '../loops/ui.js';
 import { LANDMARKS, VIEWERS, marksOf, viewerById } from './places.mjs';
 import {
@@ -33,8 +33,9 @@ import { createViewerModel } from './model.js';
 const WRITE_S = 2;
 /** The end stays on the card this long (s); no new look starts meanwhile (a second press of Z is not a new quarter). */
 const OVER_S = 4;
-/** Coit Tower's telescope stands just past the parapet: the reach there is a little longer. */
-const REACH_COIT_M = REACH_M + 0.6;
+/** Coit Tower's telescope stands just past the parapet, and a walker at the parapet is about 1.9 m from it: the reach
+ * there is longer. */
+const REACH_COIT_M = REACH_M + 1.1;
 const DEG = Math.PI / 180;
 const DRAW2 = DRAW_M * DRAW_M;
 

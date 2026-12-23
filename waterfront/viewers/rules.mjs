@@ -26,7 +26,8 @@ export const REPEAT_TICKS = TICKS_PER_S;
 /** The chance a name is wrong; never two wrong in a row and never more than RIGHT_RUN right in a row: 1 in 4. */
 export const WRONG_P = 0.27;
 export const RIGHT_RUN = 5;
-/** Fewer names than this heard in the minute: the look pays nothing (the quarter stays in the viewer). */
+/** Fewer names than this heard in the minute, and no wrong one caught: the look pays nothing (the quarter stays in
+ * the viewer). */
 export const NAMED_TO_PAY = 3;
 /** The coin, and the pay: base, per point, the first paid look at each viewer, at most (cents). */
 export const COIN_CENTS = 25;
@@ -145,6 +146,7 @@ export const LINES = Object.freeze({
   time: 'That\'s your minute. Please rate me five stars.',
   all: 'That\'s the whole view. I was right about most of it.',
   unpaid: 'A minute of sky. Bold. I kept the quarter.',
+  few: 'Barely looked. I kept the quarter.',
   left: 'You walked off. I kept the quarter.',
 });
 /** The same lines cut short for a phone's one line (a name is said as the name alone). */
@@ -159,6 +161,7 @@ export const SHORT = Object.freeze({
   time: 'Rate me five stars.',
   all: 'That\'s the whole view.',
   unpaid: 'I kept the quarter.',
+  few: 'I kept the quarter.',
   left: 'I kept the quarter.',
 });
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -218,11 +221,14 @@ function stand(look, out) {
   }
 }
 
+/** An ended look pays when the player stayed, and heard NAMED_TO_PAY names or caught a wrong one. */
+const pays = (look) => look.done !== 'left' && (look.named.length >= NAMED_TO_PAY || look.caught > 0);
+
 function end(look, reason, out) {
   if (look.claim) stand(look, out);
   look.done = reason;
-  const paid = reason !== 'left' && look.named.length >= NAMED_TO_PAY;
-  const key = reason === 'left' ? 'left' : !paid ? 'unpaid' : reason === 'all' ? 'all' : 'time';
+  const paid = pays(look);
+  const key = reason === 'left' ? 'left' : !paid ? (look.named.length ? 'few' : 'unpaid') : reason === 'all' ? 'all' : 'time';
   say(look, LINES[key], 'end', SHORT[key]);
   out.push({ type: 'end', reason, paid });
 }
@@ -306,7 +312,7 @@ export const coinId = (viewerId, serial) => lineId(viewerId, serial) + '-coin';
  */
 export function lookResult(look) {
   if (!look.done) return null;
-  const paid = look.done !== 'left' && look.named.length >= NAMED_TO_PAY;
+  const paid = pays(look);
   return {
     id: lineId(look.viewer, look.serial), viewer: look.viewer, place: look.place, reason: look.done, paid,
     named: look.named.length, kept: look.kept, caught: look.caught, missed: look.missed, falseFlags: look.falseFlags, score: look.score,
@@ -317,7 +323,7 @@ export function lookResult(look) {
 
 /** The line for the end note: what was caught and missed, and one miss told right. */
 export function endLine(result) {
-  if (!result.paid) return result.reason === 'left' ? 'The viewer kept your quarter.' : 'Fewer than ' + NAMED_TO_PAY + ' names heard: no pay.';
+  if (!result.paid) return result.reason === 'left' ? 'The viewer kept your quarter.' : 'Fewer than ' + NAMED_TO_PAY + ' names heard and none caught: no pay.';
   const parts = [result.caught + ' caught', result.missed + ' missed'];
   if (result.falseFlags) parts.push(result.falseFlags + ' wrong flag' + (result.falseFlags > 1 ? 's' : ''));
   const miss = result.misses[0];

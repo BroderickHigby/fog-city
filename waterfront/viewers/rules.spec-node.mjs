@@ -209,6 +209,24 @@ test('the clock: 25 cents buys a minute; the look ends when the view is all name
   assert.equal(r.paid, false);
   assert.equal(r.cents, 0);
   assert.equal(endLine(r), 'The viewer kept your quarter.');
+  // two names only: no pay, unless the wrong one was caught (the first look ever: its second name is the wrong one)
+  const two = (flag) => {
+    const l2 = look('coit', { firstEver: true });
+    rest(l2, l2.sight[0].b, DWELL_TICKS + 1 + FLAG_TICKS);
+    rest(l2, l2.sight[1].b, DWELL_TICKS + 1);
+    assert.equal(l2.claim?.wrong, true);
+    if (flag) assert.equal(flagLook(l2)[0]?.type, 'caught');
+    for (let t = 0; t < LOOK_TICKS && !l2.done; t += 30) stepLook(l2, 30, null);
+    return { l2, r2: lookResult(l2) };
+  };
+  const caughtOne = two(true), heardTwo = two(false);
+  assert.equal(caughtOne.r2.named, 2);
+  assert.ok(caughtOne.r2.paid && caughtOne.r2.cents === payOf(1 + POINTS.caught, false), 'a wrong name caught: paid');
+  assert.equal(caughtOne.l2.line, LINES.time);
+  assert.equal(heardTwo.r2.paid, false);
+  assert.equal(heardTwo.r2.cents, 0);
+  assert.equal(heardTwo.l2.line, LINES.few, 'two names heard and none caught: no pay');
+  assert.equal(endLine(heardTwo.r2), 'Fewer than 3 names heard and none caught: no pay.');
   assert.equal(lookResult(look('coit')), null, 'a look still going comes to nothing yet');
   // the flag's bar: full when the name is said, empty when the 5 s are over
   const bar = look('coit');
