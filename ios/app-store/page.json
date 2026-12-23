@@ -1,0 +1,84 @@
+{
+  "bundleId": "fun.fogcity.player",
+  "locale": "en-US",
+  "name": "FogCity",
+  "backupName": "FogCity - San Francisco racing",
+  "subtitle": "San Francisco racing",
+  "promotionalText": "Drive a yellow cab through a real San Francisco. Race Dax to the Marina, pick up fares and watch the fog roll over the bay. Race other drivers online.",
+  "keywords": "taxi,cab,driving,open world,golden gate,bay area,car,fares,drift,cable car,hills,city,multiplayer",
+  "testNotes": "The iPhone fixes: the game needs much less memory, so it loads and keeps running. Please try the start menu, \"Take the wheel\", a drive of ten minutes, and online play (Multiplayer, then Join the lobby). Tell us if the game stops or starts again by itself.",
+  "supportUrl": "https://fogcity.fun/support/",
+  "marketingUrl": "https://fogcity.fun/",
+  "privacyPolicyUrl": "https://fogcity.fun/privacy/",
+  "privacyChoicesUrl": "https://fogcity.fun/privacy/#delete",
+  "copyright": "2026 Daringly Inc",
+  "releaseType": "AFTER_APPROVAL",
+  "contentRights": "USES_THIRD_PARTY_CONTENT",
+  "categories": {
+    "primaryCategory": "GAMES",
+    "primarySubcategoryOne": "GAMES_RACING",
+    "primarySubcategoryTwo": "GAMES_SIMULATION"
+  },
+  "expectedAgeRating": "THIRTEEN_PLUS",
+  "ageRating": {
+    "parentalControls": false,
+    "ageAssurance": false,
+    "unrestrictedWebAccess": false,
+    "userGeneratedContent": true,
+    "messagingAndChat": false,
+    "advertising": false,
+    "healthOrWellnessTopics": false,
+    "gambling": false,
+    "lootBox": false,
+    "gamblingSimulated": "INFREQUENT",
+    "contests": "FREQUENT",
+    "profanityOrCrudeHumor": "NONE",
+    "horrorOrFearThemes": "NONE",
+    "alcoholTobaccoOrDrugUseOrReferences": "NONE",
+    "matureOrSuggestiveThemes": "NONE",
+    "medicalOrTreatmentInformation": "NONE",
+    "sexualContentOrNudity": "NONE",
+    "sexualContentGraphicAndNudity": "NONE",
+    "violenceCartoonOrFantasy": "NONE",
+    "violenceRealistic": "NONE",
+    "violenceRealisticProlongedGraphicOrSadistic": "NONE",
+    "gunsOrOtherWeapons": "NONE"
+  },
+  "screenshots": {
+    "IOS": [
+      {
+        "type": "APP_IPHONE_67",
+        "folder": "iphone-6.9in",
+        "sizes": [
+          "2868x1320",
+          "2796x1290"
+        ]
+      },
+      {
+        "type": "APP_IPHONE_61",
+        "folder": "iphone-6.3in",
+        "sizes": [
+          "2622x1206",
+          "2556x1179"
+        ]
+      },
+      {
+        "type": "APP_IPAD_PRO_3GEN_129",
+        "folder": "ipad-13in",
+        "sizes": [
+          "2064x2752",
+          "2048x2732"
+        ]
+      }
+    ],
+    "MAC_OS": [
+      {
+        "type": "APP_DESKTOP",
+        "folder": "mac",
+        "sizes": [
+          "2880x1800"
+        ]
+      }
+    ]
+  }
+}
