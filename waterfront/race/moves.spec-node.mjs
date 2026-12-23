@@ -48,6 +48,7 @@ test('a pass counts once it holds, counted once per rival, and a swap back and f
   assert.deepEqual(again.events.map((e) => [e.key, e.units]), [['race:dax', 0]]);
   assert.equal(again.moves.stats.passes, 1);
   assert.equal(run(400, (i) => ({ order: i % 40 < 20 ? behind : ahead })).events.length, 0);
+  assert.equal(run(120, (i) => ({ speed: 0, order: i < 10 ? behind : ahead })).events.length, 0, 'a standing car passes nobody');
   assert.equal(run(120, (i) => ({ sinceGo: 1 + i / 60, order: i < 10 ? behind : ahead })).events.length, 0, 'the start sorts itself out');
 });
 

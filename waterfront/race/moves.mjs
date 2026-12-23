@@ -18,7 +18,7 @@ export const SLING = Object.freeze({
   behind: 3, // s before the next can fire
 });
 export const SPINOUT = Object.freeze({ units: 25, again: 10 });
-export const PASS = Object.freeze({ units: 0, hold: 1, quiet: 4 }); // (quiet: s after Go, while the grid sorts itself out)
+export const PASS = Object.freeze({ units: 0, hold: 1, quiet: 4, minSpeed: 5 }); // (quiet: s after Go, while the grid sorts itself out)
 export const AIR = Object.freeze({ least: .55, units: 5, unitsPerS: 5, most: 10, settle: .3 });
 export const BURN = Object.freeze({ bursts: 4, units: 25, crash: 6 });
 
@@ -88,7 +88,8 @@ export function stepMoves(m, c, dt) {
       if (!now.has(key)) { delete ahead[key]; continue; }
       if (c.tick - ahead[key] < PASS.hold * HZ) continue;
       delete ahead[key];
-      if (c.sinceGo < PASS.quiet) continue;
+      // (nor while the player's car stands: a rival that backs off it is no pass)
+      if (c.sinceGo < PASS.quiet || c.speed < PASS.minSpeed) continue;
       const first = !s.paid.includes(key);
       if (first) { s.paid = [...s.paid, key]; s.stats.passes++; }
       pay({ type: 'pass', key, place: me + 1 }, first ? PASS.units : 0);

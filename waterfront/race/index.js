@@ -58,7 +58,7 @@ import { carCircles, makeCar } from '../../src/sim/car.ts';
 // (the race's story: Dax's voice, the Presidio chase, traffic on the course: story.js)
 import { createStory } from './story.js';
 import { CONTACT_LINES } from './contact-lines.mjs';
-import { leavesForRace, yieldToRacers, trafficAhead, courseKeepOut } from './race-traffic.mjs';
+import { leavesForRace, yieldToRacers, trafficAhead, courseKeepOut, onCourse } from './race-traffic.mjs';
 import { startTumble, TUMBLE } from '../suspension.mjs';
 import { track } from '../analytics.mjs';
 
@@ -415,6 +415,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           // (the opening race: no kerb-parked car on its street, race-traffic.mjs courseKeepOut; they stay
           // away after it, so none pops back in beside the finish)
           if (course.opening) body?.kerbCars?.(courseKeepOut(course));
+          // (a sculpture in the roadway of the course is away for the race)
+          body?.art?.((x, z) => onCourse(course, x, z));
           break;
         }
         case 'honk':
@@ -469,6 +471,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           others = []; order = null; fieldViews.hideAll(); standingsHud.hide(); rematch = null;
           parkHold?.restore(); parkHold = null;
           body?.rails?.(null);
+          body?.art?.(null);
           if (!course.north) onEnd?.();
           // (a car the player has taken stays the player's: its view is the player's ride now)
           if (view && !stolen) view.setVisible(false);
