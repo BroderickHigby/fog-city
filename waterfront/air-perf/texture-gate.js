@@ -49,11 +49,15 @@
 //   - a picture nothing in the scene wears (a shader's own uniform, a model not placed yet), an object
 //     three does not cull by its bounds, and a skinned mesh are always near.
 // ?texFar=0 turns it off; ?texFar=<metres> sets FAR_M (NEAR_M follows at 7/9).
-// Phones are capped (2026-12-23). iPhone Safari stops a page near 2 GB, and decoded pictures count there. With
-// capPx (a phone or tablet at Low: device-profile.mjs), a picture file larger than capPx a side is decoded at capPx:
-// a glTF map's createImageBitmap reads the size from the file's first bytes and asks for the smaller copy, and
-// an <img> texture's decode does the same. A decode that comes back after its DECODE_MS wait is closed: it is
-// not used, and its pixels would wait for the garbage collector.
+// Phones are capped (2026-12-23). iPhone Safari stops a page near 2 GB, and decoded pictures and the copies on the
+// graphics chip both count there. With capPx (a phone or tablet at Low: device-profile.mjs):
+//   - a picture file larger than capPx a side is decoded at capPx: a glTF map's createImageBitmap reads the size from
+//     the file's first bytes and asks for the smaller copy, and an <img> texture's decode does the same. Maps that hold
+//     no colour (normals, roughness) are decoded at dataPx: glTF ones are named by load-time/data-maps.mjs;
+//   - pictures from PHONE_MIN_PIXELS are closed after their upload and have a small far copy (512 x 512 elsewhere);
+//   - an object whose bounds nobody has asked for yet gets them here (elsewhere it counts as near);
+//   - a slow decode is waited for (PHONE_WAIT_MS): the way out, the <img> itself, is the full-size picture.
+// A decode that comes back after its wait is closed: it is not used, and its pixels would wait for the garbage collector.
 // Any failure (no createImageBitmap, an SVG, a fetch error) releases the texture as it was. Off with
 // ?quality=cinema, ?trailer=, ?texGate=0. window.__airPerf.info().textureGate has its counts.
 import * as T from 'three';
@@ -114,9 +118,13 @@ export const NEAR_M = 700;
 /** A far picture's sides are divided by this (never under FAR_MIN_PX a side). */
 export const FAR_DIV = 4;
 export const FAR_MIN_PX = 128;
+/** On a phone (capPx): pictures from this size are closed after their upload, and have a small far copy. */
+export const PHONE_MIN_PIXELS = 192 * 192;
+/** On a phone: how long a decode is waited for before its full-size <img> is used. */
+export const PHONE_WAIT_MS = 60000;
 /** The size a far picture is uploaded at, or null when it is not worth a second copy. */
-export const farSize = (w, h) => {
-  if (!(w * h >= EVICT_MIN_PIXELS)) return null;
+export const farSize = (w, h, minPixels = EVICT_MIN_PIXELS) => {
+  if (!(w * h >= minPixels)) return null;
   const fw = Math.min(w, Math.max(FAR_MIN_PX, Math.round(w / FAR_DIV))), fh = Math.min(h, Math.max(FAR_MIN_PX, Math.round(h / FAR_DIV)));
   return fw * fh * 2 <= w * h ? [fw, fh] : null;
 };
@@ -232,8 +240,9 @@ export function waitForSurfaceMaps(maps) {
   return new Promise(resolve => surfaceSets.add({ maps, resolve }));
 }
 
-export function installTextureGate({ renderer = null, enabled = true, halve = false, evict = false, far = false, farM = FAR_M, capPx = 0 } = {}) {
-  const stats = { on: false, halve, evict, far: Boolean(far && evict), capPx, capped: 0, lateClosed: 0, shrunk: 0, grown: 0, growing: 0, placed: 0, evicted: 0, evictedMB: 0, restored: 0, halved: 0, held: 0, decoded: 0, released: 0, failed: 0, shared: 0, waiting: 0, queued: 0, ready: 0, inflight: 0, frames: 0, uploadMs: 0, uploaded: 0, wanted: 0, decodeMs: 0, fromBlob: 0, refetched: 0, forced: 0, skippedDraws: 0, workerHalves: 0 };
+export function installTextureGate({ renderer = null, enabled = true, halve = false, evict = false, far = false, farM = FAR_M, capPx = 0, dataPx = capPx } = {}) {
+  const minPixels = capPx > 0 ? PHONE_MIN_PIXELS : EVICT_MIN_PIXELS;
+  const stats = { on: false, halve, evict, far: Boolean(far && evict), farM, capPx, dataPx, capped: 0, lateClosed: 0, shrunk: 0, grown: 0, growing: 0, placed: 0, evicted: 0, evictedMB: 0, restored: 0, halved: 0, held: 0, decoded: 0, released: 0, failed: 0, shared: 0, waiting: 0, queued: 0, ready: 0, inflight: 0, frames: 0, uploadMs: 0, uploaded: 0, wanted: 0, decodeMs: 0, fromBlob: 0, refetched: 0, forced: 0, skippedDraws: 0, workerHalves: 0 };
   if (!enabled || typeof window === 'undefined' || typeof createImageBitmap !== 'function') return stats;
   const proto = T.Texture.prototype;
   const desc = Object.getOwnPropertyDescriptor(proto, 'needsUpdate');
@@ -275,7 +284,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     const [source, opts] = args;
     if (!(capPx > 0) || args.length > 2 || typeof Blob === 'undefined' || !(source instanceof Blob) || opts?.resizeWidth || opts?.resizeHeight) return null;
     return source.slice(0, HEAD_BYTES).arrayBuffer().then((head) => {
-      const size = imageSizeFromBytes(new Uint8Array(head)), to = size && cappedSize(size[0], size[1], capPx);
+      const size = imageSizeFromBytes(new Uint8Array(head)), to = size && cappedSize(size[0], size[1], opts?.fcData ? dataPx : capPx); // (fcData: load-time/data-maps.mjs)
       if (!to) return args;
       stats.capped++;
       return [source, { ...(opts ?? {}), resizeWidth: to[0], resizeHeight: to[1], resizeQuality: 'medium' }];
@@ -292,7 +301,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     let rec = records.get(source);
     if (!rec) {
       const o = isBitmap(source.data) ? origin.get(source.data) : null;
-      if (!o || source.data.width * source.data.height < EVICT_MIN_PIXELS) return null;
+      if (!o || source.data.width * source.data.height < minPixels) return null;
       records.set(source, (rec = { origin: o, base: o, small: false, w: source.data.width, h: source.data.height, keys: new Set(), owed: new Set(), at: 0, gone: false, restoring: null }));
     }
     return rec;
@@ -391,6 +400,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       }
     } else {
       if (object.frustumCulled === false) return 0; // (drawn wherever it is: its bounds are not kept)
+      if (geometry.boundingSphere === null && capPx > 0 && geometry.attributes.position) geometry.computeBoundingSphere(); // (three would, on its first draw)
       sphere = geometry.boundingSphere;
     }
     if (!sphere || !(sphere.radius >= 0) || !Number.isFinite(sphere.radius)) return 0;
@@ -419,7 +429,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
         for (let i = 0; i < SLOTS.length; i++) {
           const t = m[SLOTS[i]];
           if (!t || t.isTexture !== true || !t.source || !again(t.source)) continue;
-          if (d < 0) d = distanceOf(o);
+          if (d < 0) { d = distanceOf(o); if (Number.isNaN(d) && capPx > 0) d = Infinity; } // (a phone: worn, by an instance set that is empty now: far away until it holds something)
           if (Number.isNaN(d)) break;
           const e = scanSeen.get(t.source);
           if (!e) scanSeen.set(t.source, { d, textures: new Set([t]) }); else { if (d < e.d) e.d = d; e.textures.add(t); }
@@ -438,14 +448,14 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       const rec = records.get(source);
       if (!rec || rec.moving || rec.restoring || rec.fixed) continue;
       if (rec.small) { if (e.d < nearM && rec.keys.size) grow.push([source, e, rec]); } // (a small copy still waiting for its first upload grows after it)
-      else if (e.d > farM && rec.keys.size && farSize(rec.w, rec.h) && !owes(rec, source)) shrink.push([source, e, rec]);
+      else if (e.d > farM && e.d < Infinity && rec.keys.size && farSize(rec.w, rec.h, minPixels) && !owes(rec, source)) shrink.push([source, e, rec]); // (at Infinity its set is empty for the moment: a hydrant's close model between two hydrants keeps its picture)
     }
     stats.growing = grow.length + swaps.filter((w) => !w.small).length;
     grow.sort((a, b) => a[1].d - b[1].d);
     for (const [source, e, rec] of grow) { if (moving >= MAX_MOVING) break; resize(source, rec, e.textures, false); }
     for (const [source, e, rec] of shrink) { if (moving >= MAX_MOVING) break; resize(source, rec, e.textures, true); }
   }
-  const smallOpts = (rec) => { const [w, h] = farSize(rec.w, rec.h); return { ...(rec.base.opts ?? {}), resizeWidth: w, resizeHeight: h, resizeQuality: 'high' }; };
+  const smallOpts = (rec) => { const [w, h] = farSize(rec.w, rec.h, minPixels); return { ...(rec.base.opts ?? {}), resizeWidth: w, resizeHeight: h, resizeQuality: 'high' }; };
   /** The picture at its other size, as a new source with its own record. */
   const otherSize = (rec, small, urgent) => {
     const opts = small ? smallOpts(rec) : rec.base.opts;
@@ -478,9 +488,9 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   /** Before its first upload: true when the texture now waits for its small copy instead. */
   function shrinkFirst(texture, at) {
     const source = texture.source, rec = again(source);
-    if (!rec || rec.small || rec.gone || rec.fixed || rec.keys.size || !farSize(rec.w, rec.h)) return false;
-    const d = Math.min(placed.get(source)?.d ?? Infinity, drawn.get(source) ?? Infinity);
-    if (!(d > farM) || d === Infinity) return false;
+    if (!rec || rec.small || rec.gone || rec.fixed || rec.keys.size || !farSize(rec.w, rec.h, minPixels)) return false;
+    const at0 = placed.get(source), d = Math.min(at0?.d ?? Infinity, drawn.get(source) ?? Infinity);
+    if (!(d > farM) || (d === Infinity && !at0)) return false; // (worn by nothing in the scene: a shader's own uniform keeps its size)
     let p = smalls.get(source);
     if (!p) smalls.set(source, (p = otherSize(rec, true, wanted.has(texture)).then((to) => { stats.shrunk++; return to; }, () => { rec.fixed = true; return null; })));
     p.then((to) => {
@@ -512,7 +522,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     const img = texture.image;
     const opts = bitmapOptions(texture, sameColor(texture));
     const half = halve && playable ? halvedSize(img.naturalWidth, img.naturalHeight) : null;
-    const cap = cappedSize(half?.[0] ?? img.naturalWidth, half?.[1] ?? img.naturalHeight, capPx); // (a phone: never over capPx)
+    const cap = cappedSize(half?.[0] ?? img.naturalWidth, half?.[1] ?? img.naturalHeight, texture.colorSpace === T.SRGBColorSpace ? capPx : dataPx); // (a phone: never over capPx)
     const size = cap ?? half;
     if (size) Object.assign(opts, { resizeWidth: size[0], resizeHeight: size[1], resizeQuality: 'medium' });
     const key = `${opts.imageOrientation}|${opts.premultiplyAlpha}|${opts.colorSpaceConversion}|${size ?? ''}`;
@@ -526,7 +536,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     if (blob) stats.fromBlob++; else stats.refetched++;
     const bytes = blob ? Promise.resolve(blob) : url && !/^(data:image\/svg|blob:)|\.svg(\?|$)/i.test(url) ? cachedBlob(url) : null;
     const fromBytes = bytes && !(blob && /svg/i.test(blob.type))
-      ? withinTime(bytes.then((b) => decode(urgent, b, opts)), DECODE_MS, () => { stats.lateClosed++; })
+      ? withinTime(bytes.then((b) => decode(urgent, b, opts)), capPx > 0 ? PHONE_WAIT_MS : DECODE_MS, () => { stats.lateClosed++; })
       : Promise.reject(new Error('no bytes'));
     const p = fromBytes.catch(() => null).then((bmp) => {
       if (!bmp) return null;
@@ -678,7 +688,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       // An asked-for map whose decode has not come back in WANT_WAIT_MS (a main thread too busy to take the
       // answer): uploaded from its <img> as before, one per frame at most, so it never stays blank for long.
       if (!spent) for (const texture of wanted) {
-        if (!waiting.has(texture) || t0 - (wantedAt.get(texture) ?? t0) < (phase.settling ? WANT_WAIT_MS : PLAY_WANT_WAIT_MS)) continue;
+        if (!waiting.has(texture) || t0 - (wantedAt.get(texture) ?? t0) < (capPx > 0 ? PHONE_WAIT_MS : phase.settling ? WANT_WAIT_MS : PLAY_WANT_WAIT_MS)) continue;
         const img = texture.image;
         if (!(typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement)) continue;
         wanted.delete(texture);

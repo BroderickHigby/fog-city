@@ -103,7 +103,8 @@ import { createFreeFlight } from './free-flight.js';
 import { attachQaRide } from './qa-ride/index.js';
 import { attachSticky, openingGrid } from './sticky/index.js';
 import { openingWanted } from './sticky/opening-course.mjs';
-import { adopt, auditStartWorld, routeInStartArea } from './load-time/start-area.mjs';
+import { auditStartWorld, routeInStartArea } from './load-time/start-area.mjs';
+import { walkingWorld } from './walking-world.mjs';
 // A task boundary (frames and input run between): the full world after a start-area world is built in steps.
 const nextTask = () => new Promise(resolve => globalThis.scheduler?.yield ? globalThis.scheduler.yield().then(resolve) : setTimeout(resolve, 0));
 import { attachLivelyFares } from './lively-fares/index.js';
@@ -201,7 +202,7 @@ import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balan
 import { createStartQueue, warmPrograms, deferStartAllowed, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
 import { onlineStartMs } from './menu-starts/online.js';
 import { pageQuality } from './load-time/quality.js';
-import { handheldTexturePx } from './device-profile.mjs';
+import { HANDHELD_CANVAS_PX, handheldTexturePx } from './device-profile.mjs';
 import { browserFrame, frameRatio } from './air-perf/browser-frame.js';
 import { lookLevelFromParams } from './look/settings.js';
 import { PRESETS, WEATHER_CHOICES, startingWeatherFor } from './art/presets.js';
@@ -337,15 +338,18 @@ async function start() {
   if (!graphics.ok) throw Object.assign(Error('This browser has no WebGL 2 context (' + graphics.reason + ')'), { name: 'NoWebGL', reason: graphics.reason });
   if (graphics.step > 0) track('graphics_fallback', { step: graphics.step });
   const renderer = new T.WebGLRenderer({ ...graphics.attributes, antialias: graphics.attributes.antialias && !low });
-  // (a phone or tablet at Low: three uploads every picture at handheldTexturePx() a side or less and scales larger
-  // ones down on upload; the texture gate already decodes most pictures at that size: device-profile.mjs)
-  if (pageQuality.handheld) renderer.capabilities.maxTextureSize = Math.min(renderer.capabilities.maxTextureSize, handheldTexturePx(params));
+  // (a phone or tablet at Low: three scales any larger picture down to this on upload; the texture gate already decodes
+  // picture files smaller: device-profile.mjs)
+  if (pageQuality.handheld) renderer.capabilities.maxTextureSize = Math.min(renderer.capabilities.maxTextureSize, Math.max(HANDHELD_CANVAS_PX, handheldTexturePx(params)));
   let graphicsPaused = false;
   renderer.domElement.addEventListener('webglcontextlost', event => {
     event.preventDefault();
     graphicsPaused = true;
     runRecord.note({ graphicsLost: true });
-    if (!needsReload) showRecovery('Graphics paused. Fog City will resume if the graphics connection returns.');
+    if (needsReload) return;
+    // (a phone's page has let its shapes go once the chip held them (air-perf/geometry-release.js): it has to load again)
+    if (airPerf?.shapesLost()) { needsReload = true; return showRecovery('Graphics stopped. Reload the game to go on.'); }
+    showRecovery('Graphics paused. Fog City will resume if the graphics connection returns.');
   });
   renderer.domElement.addEventListener('webglcontextrestored', () => {
     graphicsPaused = false;
@@ -861,7 +865,7 @@ async function start() {
     gateFootWorld, northWingFootWorld, pier17FootWorld, gableFootWorld,
     pier19FootWorld, pier19ArchFootWorld, sutroWorld,
   ];
-  const footWorld = footSites.reduce((grid, addSite) => addSite(grid), world);
+  const footWorld = walkingWorld(world, footSites);
   let eyeLevel = false;
   const footChase = createChase(camera, footWorld);
   const chase = createChase(camera, world),
@@ -3266,7 +3270,7 @@ async function start() {
     parked.retire(id => parkedNow.has(id));
     await nextTask();
     // The walking grid copies the world's building cells: the same sites again, into the same objects.
-    if (footWorld !== world) adopt(footWorld, footSites.reduce((grid, addSite) => addSite(grid), world));
+    if (footWorld !== world) walkingWorld(world, footSites, footWorld);
     await nextTask();
     instruments.refreshWorld();
     race?.worldChanged();
