@@ -10,6 +10,8 @@ import { encodeCrowdPack } from './load-time/crowd-pack.mjs';
 import { writeOpeningCab } from './load-time/cab-pack.mjs';
 import { writeGridFleet } from './load-time/grid-fleet.mjs';
 import { encodeStreetPack } from './load-time/street-pack.mjs';
+import { sizeOpeningPlan, wireSize } from './load-time/opening-plan.mjs';
+import { cutColliderPack, inStartPack, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -58,13 +60,15 @@ if (release) {
 }
 // Gzip the reversible filters at build time. Leave the original files in
 // city-assets for old pages, unsupported browsers and independent retries.
-// Also write a Brotli copy (about 6% smaller) for browsers whose
+// Also write a Brotli copy (6 to 12% smaller) for browsers whose
 // DecompressionStream accepts 'brotli' (Safari 18.4+, Firefox 147+). Both
 // copies inflate to the same bytes. Brotli quality 11 is slow, so the copies
 // compress on the thread pool while Vite builds, and are cached.
 await fs.mkdir(path.join(outDir, 'assets'), { recursive: true });
 const brotli = promisify(brotliCompress);
 const brotliCopies = [];
+// The loading bar's sizes of the Brotli copies, by the name of their gzip copy.
+const brotliSizes = {};
 // The packs change rarely: keep each Brotli copy in a local cache, keyed by the gzip hash.
 const brotliCache = path.join(root, '../node_modules/.cache/fog-city-brotli');
 async function brotliCopy(base, bytes) {
@@ -82,23 +86,36 @@ async function brotliCopy(base, bytes) {
     return br;
   }
 }
-// Both copies of one pack share the hash of the gzip file: they hold the same bytes.
+// Both copies of one pack share the hash of the gzip file (<base>.bin, <base>.br.bin): they hold the same bytes.
 async function writePack(name, bytes) {
   const packed = gzipSync(bytes, { level: 9 });
   const base = name + '-' + createHash('sha256').update(packed).digest('hex').slice(0, 16);
   await fs.writeFile(path.join(outDir, 'assets', base + '.bin'), packed);
-  brotliCopies.push(brotliCopy(base, bytes)
-    .then(br => fs.writeFile(path.join(outDir, 'assets', base + '.br.bin'), br)));
-  return base;
+  brotliCopies.push(brotliCopy(base, bytes).then(async br => {
+    await fs.writeFile(path.join(outDir, 'assets', base + '.br.bin'), br);
+    brotliSizes['assets/' + base + '.bin'] = wireSize('assets/' + base + '.br.bin', br);
+  }));
+  return base + '.bin';
 }
 const colliders = await fs.readFile(path.join(source, 'tiles/sf/world.colliders.bin'));
-const streetsPack = await writePack('streets', encodeStreetPack(colliders));
+// The start-area tiles come first; the page fetches the rest after the first
+// frame (load-time/start-area.mjs). Both are plain FCWC v1 packs.
+const [startColliders, restColliders] = cutColliderPack(colliders, inStartPack);
+const packName = await writePack('streets-start', encodeStreetPack(startColliders));
+const restName = await writePack('streets-rest', encodeStreetPack(restColliders));
 const tables = await Promise.all(STREET_TABLES.map(file =>
   fs.readFile(path.join(source, 'tiles/sf', file), 'utf8')));
-const text = '{' + tables.map((table, i) => JSON.stringify(STREET_TABLES[i]) + ':' + table).join(',') + '}';
+// The records near the start first, the others after the first frame (load-time/start-area.mjs).
+const tableParts = splitTables(Object.fromEntries(tables.map((table, i) => [STREET_TABLES[i], JSON.parse(table)])));
+const text = '{' + tables.map((table, i) => JSON.stringify(STREET_TABLES[i]) + ':' +
+  (tableParts.start[STREET_TABLES[i]] === undefined || TABLE_SPLITS.every(([file]) => file !== STREET_TABLES[i])
+    ? table : JSON.stringify(tableParts.start[STREET_TABLES[i]]))).join(',') + '}';
 const encoded = encodeTables(text);
 if (decodeTables(encoded) !== text) throw Error('Street table round trip failed');
-const tablesPack = await writePack('street-tables', encoded);
+const tableName = await writePack('street-tables-start', encoded);
+const restText = JSON.stringify(tableParts.rest), restTables = encodeTables(restText);
+if (decodeTables(restTables) !== restText) throw Error('Street table rest round trip failed');
+const restTableName = await writePack('street-tables-rest', restTables);
 const { lods } = JSON.parse(await fs.readFile(path.join(source, 'models/humanoid-vat.json'), 'utf8')).models.adult;
 const walks = await Promise.all([0, 1].map(async i => {
   const bytes = await fs.readFile(path.join(source, 'models', 'humanoid-vat-adult-lod' + i + '.bin'));
@@ -116,35 +133,103 @@ await build({
     name: 'preload-driving-world',
     transformIndexHtml: {
       order: 'post',
-      handler(_html, ctx) {
+      async handler(_html, ctx) {
         if (ctx.filename !== entries.game) return;
         // Start the menu without waiting for the full simulation module. Both
         // entries import the same grid and radio, evaluated once by the browser.
-        const grid = Object.values(ctx.bundle).find(file => file.type === 'chunk' && file.facadeModuleId === entries.grid);
+        const files = Object.values(ctx.bundle);
+        const grid = files.find(file => file.type === 'chunk' && file.facadeModuleId === entries.grid);
         if (!grid) throw Error('Missing starting grid module');
+        // The loading bar (load-time/bar.js) needs what the start downloads: the page's own
+        // scripts and styles, the street pack and the listed files, each with its size.
+        const scripts = new Set();
+        const collect = name => {
+          const chunk = ctx.bundle[name];
+          if (!chunk || scripts.has(name)) return;
+          scripts.add(name);
+          for (const css of chunk.viteMetadata?.importedCss ?? []) scripts.add(css);
+          for (const dep of chunk.imports ?? []) collect(dep);
+        };
+        for (const file of files) if (file.type === 'chunk' && file.isEntry && [entries.game, entries.grid].includes(file.facadeModuleId)) collect(file.fileName);
+        const { plan, missing } = await sizeOpeningPlan({
+          bundle: files.map(file => ({ fileName: file.fileName, get bytes() { return Buffer.from(file.type === 'chunk' ? file.code : file.source); } })),
+          scripts: [...scripts], cityRoots: [target, source], assetDir: path.join(outDir, 'assets'),
+          pack: { name: 'assets/' + packName, bytes: (await fs.stat(path.join(outDir, 'assets', packName))).size },
+        });
+        if (missing.length) console.warn('Loading bar: the opening plan lists files this build does not have: ' + missing.join(', '));
+        // Brotli browsers fetch the .br.bin copies: the page swaps these names and sizes in.
+        await Promise.all(brotliCopies);
+        plan.brotli = brotliSizes;
         // WebKit can download a cross-origin fetch preload twice even here on
         // the same origin. Share the actual request and consume its body once.
         return [{ tag: 'script', injectTo: 'head-prepend', attrs: { type: 'module', crossorigin: true, src: './' + grid.fileName } },
           { tag: 'script', injectTo: 'head', children:
-          `window.__fcStartPacks = () => {
+          `window.__fcOpeningPlan = ${JSON.stringify(plan)};
+          window.__fcStartPacks = () => {
             if (typeof DecompressionStream === 'undefined') return;
             // Prefer the smaller Brotli copy where the browser can inflate it.
             let codec = 'gzip';
             try { new DecompressionStream('brotli'); codec = 'brotli'; } catch {}
-            const inflate = (request, size) => request.then(r => {
-              if (!r.ok || !r.body) return null;
-              return new Response(r.body.pipeThrough(new DecompressionStream(codec))).arrayBuffer();
-            }).then(bytes => bytes?.byteLength === size ? bytes : null).catch(() => null);
             window.__fcOpeningCodec = codec;
-            const ext = codec === 'brotli' ? '.br.bin' : '.bin';
-            window.__fcOpeningPack = inflate(fetch('./assets/${streetsPack}' + ext), ${colliders.length});
+            const brotli = codec === 'brotli', pick = file => brotli ? file.replace(/\.bin$/, '.br.bin') : file;
+            // With Brotli the loading bar waits for the Brotli copies: their names and sizes.
+            const opening = window.__fcOpeningPlan;
+            if (brotli) for (const [file, size] of Object.entries(opening.brotli ?? {})) {
+              const br = pick(file);
+              if (opening.pack?.[0] === file) opening.pack = [br, Array.isArray(size) ? size[1] : size];
+              for (const part of [opening.first, opening.late]) if (part && file in part) { delete part[file]; part[br] = size; }
+            }
+            // The loading bar reads each body as it arrives: plan.got for the street pack, plan.seen for the others.
+            const inflate = (request, size, file) => request.then(r => {
+              if (!r.ok || !r.body) return null;
+              const plan = window.__fcOpeningPlan, seen = plan.seen ??= {};
+              const body = r.body.pipeThrough(new TransformStream({ transform(part, to) {
+                if (file === plan.pack?.[0]) plan.got += part.byteLength; else seen[file] = (seen[file] ?? 0) + part.byteLength;
+                to.enqueue(part);
+              } }));
+              return new Response(body.pipeThrough(new DecompressionStream(codec))).arrayBuffer();
+            }).then(bytes => bytes?.byteLength === size ? bytes : null).catch(() => null);
+            window.__fcOpeningPack = inflate(fetch(pick('./assets/${packName}')), ${startColliders.length}, pick('assets/${packName}'));
+            // The other street tiles and records, in a worker: a main thread busy with the first frame must not
+            // hold the stream and the line (a page without workers reads them here). Each worker starts now,
+            // while the page waits for its files: a worker made at the busy end of the start runs only when
+            // the main thread is free again, and its request would begin that late. (one that fails before
+            // it is used is dropped: the request then makes a new one)
+            const late = (file, size) => {
+              file = pick(file);
+              const url = new URL('./assets/' + file, location.href).href;
+              const job = 'onmessage=async e=>{try{const r=await fetch(e.data,{priority:"high"});' +
+                'if(!r.ok||!r.body)throw 0;const b=await new Response(r.body.pipeThrough(new DecompressionStream("' + codec + '"))).arrayBuffer();' +
+                'postMessage(b,[b])}catch{postMessage(null)}}';
+              const spawn = () => {
+                const source = URL.createObjectURL(new Blob([job], {type: 'text/javascript'}));
+                const worker = new Worker(source);
+                URL.revokeObjectURL(source);
+                return worker;
+              };
+              let waiting = null;
+              try { waiting = spawn(); waiting.onerror = () => { waiting = null; }; } catch {}
+              return () => new Promise(resolve => {
+                const here = () => resolve(inflate(get(url, {priority: 'high'}), size, 'assets/' + file));
+                try {
+                  const worker = waiting ?? spawn();
+                  waiting = null;
+                  worker.onmessage = e => { worker.terminate(); e.data?.byteLength === size ? resolve(e.data) : here(); };
+                  worker.onerror = () => { worker.terminate(); here(); };
+                  worker.postMessage(url);
+                } catch { here(); }
+              });
+            };
             // Keep the same direct fetch as the collision pack. The game's
             // district loader defers unrecognised binaries until after play.
             const get = window.fetch.bind(window);
             window.__fcOpeningExtras = () => ({
-              tables: inflate(get('./assets/${tablesPack}' + ext), ${encoded.length}),
+              tables: inflate(get(pick('./assets/${tableName}')), ${encoded.length}, pick('assets/${tableName}')),
+              // The other street tiles and records: asked for at the city mark, or at once by starts away from the Ferry Building.
+              rest: late('${restName}', ${restColliders.length}),
+              restTables: late('${restTableName}', ${restTables.length}),
               walks: ${JSON.stringify(walks)}.map(({file, size}) =>
-                inflate(get('./assets/' + file + ext, {priority: 'low'}), size))
+                inflate(get(pick('./assets/' + file), {priority: 'low'}), size, pick('assets/' + file)))
             });
           };` }];
       },
@@ -155,6 +240,8 @@ await build({
   }],
   build: {
     outDir, emptyOutDir: false, reportCompressedSize: false, target: 'es2022',
+    // (FC_PROFILE_BUILD=1: readable function names for frame-time profiles, scripts/qa/waterfront/frame-test.mjs)
+    ...(process.env.FC_PROFILE_BUILD ? { minify: false } : {}),
     rolldownOptions: {
       input: entries,
       output: release ? {
@@ -174,7 +261,6 @@ await build({
     },
   },
 });
-await Promise.all(brotliCopies);
 const home = path.join(outDir, 'index.html');
 await fs.writeFile(home, deferRenderer(await fs.readFile(home, 'utf8')));
 await fs.copyFile(path.join(root, 'mac/Fog-City.webloc'), path.join(outDir, 'mac/Fog-City.webloc'));

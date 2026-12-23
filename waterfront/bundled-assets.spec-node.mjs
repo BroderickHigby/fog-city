@@ -8,6 +8,8 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { decodeStreetPack } from './load-time/street-pack.mjs';
+import { mergeTiles } from './load-time/start-area.mjs';
+import { decodeColliderPack } from '../src/sim/pack.ts';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -113,15 +115,22 @@ test('the public release ships every file its code asks for by URL', { timeout: 
       }
     }
 
-    const earlyPack = entry.match(/fetch\('\.\/(assets\/streets-[a-f0-9]{16})' \+ ext\)/);
-    assert.ok(earlyPack, 'start fetching the compressed pack while the game module loads');
+    const earlyPack = entry.match(/fetch\(pick\('\.\/(assets\/streets-start-[a-f0-9]{16}\.bin)'\)\)/);
+    assert.ok(earlyPack, 'start fetching the compressed start-area pack while the game module loads');
+    // (the rest packs are fetched by name from ./assets/ after the first frame)
+    const restName = entry.match(/'(streets-rest-[a-f0-9]{16}\.bin)'/);
+    assert.ok(restName, 'name the rest of the street pack');
+    const restPack = [restName[0], 'assets/' + restName[1]];
+    assert.ok(fs.existsSync(path.join(out, restPack[1])), 'ship the rest of the street pack');
+    const restTables = entry.match(/'(street-tables-rest-[a-f0-9]{16}\.bin)'/);
+    assert.ok(restTables && fs.existsSync(path.join(out, 'assets', restTables[1])), 'name and ship the rest of the street tables');
     assert.ok(!entry.includes('world.colliders.bin'), 'do not preload the raw copy as well');
-    const source = fs.readFileSync(path.join(out, 'city-assets/tiles/sf/world.colliders.bin'));
-    const inflated = gunzipSync(fs.readFileSync(path.join(out, earlyPack[1] + '.bin')));
-    assert.equal(Buffer.compare(decodeStreetPack(inflated), source), 0, 'preserve every collision record');
+    const pack = file => decodeColliderPack(decodeStreetPack(gunzipSync(fs.readFileSync(path.join(out, file))))).tiles;
+    const source = decodeColliderPack(fs.readFileSync(path.join(out, 'city-assets/tiles/sf/world.colliders.bin'))).tiles;
+    assert.deepEqual(mergeTiles(pack(earlyPack[1]), pack(restPack[1])), source, 'preserve every collision record');
     // Brotli browsers get a second copy of every pack with the same bytes inside.
-    const gzipPacks = files.filter(f => /\/assets\/(streets|street-tables|walk-[01])-[a-f0-9]{16}\.bin$/.test(f));
-    assert.equal(gzipPacks.length, 4);
+    const gzipPacks = files.filter(f => /\/assets\/(streets-(start|rest)|street-tables-(start|rest)|walk-[01])-[a-f0-9]{16}\.bin$/.test(f));
+    assert.equal(gzipPacks.length, 6);
     for (const gz of gzipPacks) {
       const br = brotliDecompressSync(fs.readFileSync(gz.replace(/\.bin$/, '.br.bin')));
       assert.equal(Buffer.compare(br, gunzipSync(fs.readFileSync(gz))), 0, 'same bytes in ' + path.basename(gz));

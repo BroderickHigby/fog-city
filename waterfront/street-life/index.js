@@ -7,6 +7,7 @@
 //   life.update(camera); life.nearby(point); life.keepOut(zones); life.info(); life.dispose();
 //   life.clearway(zone); life.standingCars(box);   // a booked fare's kerb: no car is planned into it out of sight; the cars that stand (fare-kerb.mjs)
 //   life.plannedOver(box);                         // the kerb under a box is planned
+//   life.ready(group);                             // a tile is streamed in (a tile with no buildings has a free kerb)
 //   life.kerbCarsNear(point, r); life.take(key);   // a kerb car the player drives off (kerb-cars.mjs)
 //   life.step(contacts, world, dt, people); // each sim tick, after the cab: struck kerb cars move (kerb-cars.mjs)
 //
@@ -121,8 +122,10 @@ export function createStreetLife(parent, options = {}) {
   const data = { ready: false, district: null, shops: new Map(), hydrants: null, noPark: null, trees: null, rules: new Map() };
   const json = options.streetJson ?? null;
   const load = (f) => (json ? Promise.resolve(json(f)).catch(() => null) : Promise.resolve(null));
-  const loading = Promise.all(['districts.json', 'storefronts.json', 'hydrants.json', 'street-signs.json', 'street-trees.json', 'parking.json'].map(load))
+  // (again with refreshData: the citywide street tables after the start-area ones, load-time/start-area.mjs)
+  const readData = () => Promise.all(['districts.json', 'storefronts.json', 'hydrants.json', 'street-signs.json', 'street-trees.json', 'parking.json'].map(load))
     .then(([districts, storefronts, hydrants, signs, trees, parking]) => {
+      data.shops.clear(); data.rules.clear();
       data.district = districtLookup(districts);
       for (const s of storefronts?.storefronts ?? []) {
         if (!s.buildingId || EXCLUDED_IDS.has(s.buildingId)) continue;
@@ -140,8 +143,11 @@ export function createStreetLife(parent, options = {}) {
       data.ready = true;
     })
     .catch((err) => console.warn('[street-life] data', err));
+  const loading = readData();
 
   const tiles = new Map(); // tileId -> { group, ids:Set, records:Map, wall:Map, planned, pieces, cars, trees, garages }
+  const bare = new Map(); // group -> tileId: tiles streamed in with no buildings (no plan, no kerb cars)
+  const isBare = (id) => { for (const b of bare.values()) if (b === id) return true; return false; };
   const byGroup = new Map();
   const hidden = new Set();
   // (keepOut: [{ x, z, r }]: no parked car drawn or met inside them; a trailer shot's drive line, waterfront/trailer)
@@ -352,7 +358,16 @@ export function createStreetLife(parent, options = {}) {
       }
       if (t.planned) { dropCars(t); t.planned = false; }
     },
+    /** A tile is streamed in and built (the streamer's onReady). A tile with no buildings (a park: Lincoln Park,
+     *  the golf course) has no street-life plan and never gets kerb cars, so its kerb counts as planned and free:
+     *  before, plannedOver() was false there for ever and no fare stop could be booked near the cab (playthrough
+     *  bots, starts, Lincoln Park · El Camino Del Mar: "E booked no fare in 30 s"). */
+    ready(group) {
+      const id = /^tile:(.+)$/.exec(group?.name ?? '')?.[1];
+      if (id && !byGroup.has(group)) bare.set(group, id);
+    },
     unload(group) {
+      bare.delete(group);
       const t = byGroup.get(group);
       if (!t) return;
       dropCars(t);
@@ -442,7 +457,7 @@ export function createStreetLife(parent, options = {}) {
       if (!box) return false;
       const pad = 3;
       for (let i = Math.floor((box[0] - pad) / 500); i <= Math.floor((box[2] + pad) / 500); i++) for (let j = Math.floor((box[1] - pad) / 500); j <= Math.floor((box[3] + pad) / 500); j++)
-        if (!tiles.get(`t${i}_${j}`)?.planned) return false;
+        if (!tiles.get(`t${i}_${j}`)?.planned && !isBare(`t${i}_${j}`)) return false;
       return true;
     },
     standingCars(box) {
@@ -532,6 +547,7 @@ export function createStreetLife(parent, options = {}) {
       return { tiles: tiles.size, planned, pieces, cars, trees, shown: { ...shown }, planMs: Math.round(planMs), dataReady: data.ready, hidden: hidden.size, taken: taken.size, clearwayLeftOut, clearwayKeptInView };
     },
     loaded: loading,
+    refreshData: readData,
     dispose() {
       foliage?.removePlacements?.('street-life');
       for (const set of [near, far]) { set.mesh.removeFromParent(); set.mesh.dispose(); }

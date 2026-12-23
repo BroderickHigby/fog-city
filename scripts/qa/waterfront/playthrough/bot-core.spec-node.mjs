@@ -1,0 +1,234 @@
+// The playthrough bot's pure parts (bot-core.mjs) and the report (report.mjs): node --test.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { SKILLS, seeded, varySkill, speedPlan, driveInput, alongPath, planAround, padFor, createStuck, stepStuck, createProgress, stepProgress } from './bot-core.mjs';
+import { places, failures, summarize, markdown } from './report.mjs';
+
+// A straight street north (heading 0: -z), and one that turns right (east) after 60 m on a 12 m radius.
+const straight = (d) => ({ x: 0, z: -d, heading: 0 });
+function bend(d) {
+  const R = 12, arc = R * Math.PI / 2;
+  if (d <= 60) return { x: 0, z: -d, heading: 0 };
+  if (d >= 60 + arc) return { x: R + (d - 60 - arc), z: -60 - R, heading: Math.PI / 2 };
+  const a = (d - 60) / R;
+  return { x: R - R * Math.cos(a), z: -60 - R * Math.sin(a), heading: a };
+}
+const car = (over = {}) => ({ x: 0, z: 0, heading: 0, speed: 0, lateral: 0, yawRate: 0, ...over });
+const thing = (over = {}) => ({ id: 'a', kind: 'kerb', x: 0, z: -20, heading: 0, speed: 0, r: .95, ...over });
+
+test('the same seed gives the same driver, another seed another one', () => {
+  const a = varySkill(SKILLS.average, seeded(7)), b = varySkill(SKILLS.average, seeded(7)), c = varySkill(SKILLS.average, seeded(8));
+  assert.deepEqual(a, b);
+  assert.notEqual(a.top, c.top);
+  assert.ok(Math.abs(a.top / SKILLS.average.top - 1) <= .12);
+});
+
+test('the speed plan: full speed on a straight street, slower before a bend, slowest when the bend is here', () => {
+  assert.equal(speedPlan(straight, 20, 5, 4.5), 20);
+  const far = speedPlan(bend, 20, 5, 4.5), near = speedPlan((d) => bend(d + 50), 20, 5, 4.5), inside = speedPlan((d) => bend(d + 62), 20, 5, 4.5);
+  assert.ok(inside < near && near < far && far <= 20, `${inside} < ${near} < ${far}`);
+  assert.ok(inside < 8.2 && inside > 7.2, `a 12 m bend at 5 m/s^2 is about 7.7 m/s: ${inside}`);
+  // (and the speed 10 m before it leaves room to brake down to that at the planned 4.5 m/s^2)
+  assert.ok((near * near - inside * inside) / (2 * 4.5) <= 10, `${near}`);
+});
+
+test('the driver: gas on an open street, steers back to the path, brakes when it is too fast', () => {
+  const go = driveInput(car(), straight, SKILLS.average);
+  assert.ok(go.throttle > .9 && go.brake === 0 && Math.abs(go.steer) < .01);
+  const left = driveInput(car({ x: -2, speed: 10 }), straight, SKILLS.average);
+  assert.ok(left.steer > .1, 'left of the path: steer right');
+  const fast = driveInput(car({ speed: 30 }), straight, SKILLS.average);
+  assert.ok(fast.throttle === 0 && fast.brake > .5);
+});
+
+test('the driver pulls up at a stop and says so when it stands there', () => {
+  const stop = { x: 2, z: -30, heading: 0 };
+  const far = driveInput(car({ z: -10, speed: 12 }), straight, SKILLS.average, { stop: { ...stop, along: 20 } });
+  assert.ok(far.limit < 12 && far.limit > 6 && far.brake > 0, `it slows for the stop: ${far.limit}`);
+  const there = driveInput(car({ x: 1.5, z: -29, speed: .2 }), straight, SKILLS.average, { stop: { ...stop, along: 1 } });
+  assert.equal(there.limit, 0);
+  assert.ok(there.arrived && there.brake === 1);
+  const past = driveInput(car({ x: 1.5, z: -42, speed: 0 }), straight, SKILLS.average, { stop: { ...stop, along: -12 } });
+  assert.ok(past.reverse > 0 && past.throttle === 0, 'gone past: it backs up');
+});
+
+test('things on the road are measured along the path, round a bend too', () => {
+  const [a] = alongPath(straight, [thing({ x: 2, z: -20 })], 60);
+  assert.ok(Math.abs(a.along - 20) < .01 && Math.abs(a.lat - 2) < .01);
+  assert.ok(Math.abs(a.half - .95) < .01 && Math.abs(a.len - 2.3) < .01 && a.same);
+  // (past the bend the street runs east: a car 30 m along it, on its right side (south), turned across it)
+  const [b] = alongPath(bend, [thing({ x: 12 + 30, z: -72 + 2, heading: 0, speed: 3 })], 120);
+  assert.ok(Math.abs(b.along - (60 + 12 * Math.PI / 2 + 30)) < 1.6, `along ${b.along}`);
+  assert.ok(Math.abs(b.lat - 2) < .2, `lat ${b.lat}`);
+  assert.ok(Math.abs(b.half - 2.3) < .05 && Math.abs(b.len - .95) < .05, 'turned across the path: its length is its width there');
+  assert.ok(Math.abs(b.vl) > 2.9 && Math.abs(b.va) < .1, 'and it moves across it');
+});
+
+test('the planner keeps an old offset inside the bounds', () => {
+  // (a wide thing blocks every offset from -2.5 to 2.5; the last offset, -4 m, is free, but out of the bounds now)
+  const things = alongPath(straight, [thing({ x: 0, z: -25, r: 2 })], 60);
+  const plan = planAround(car({ speed: 12 }), things, { top: 16, min: -2.5, max: 2.5, now: -4 });
+  assert.ok(plan.offset >= -2.5 && plan.offset <= 2.5, `offset ${plan.offset}`);
+});
+
+test('a parked car in the lane: the driver goes to its side, and is across before it gets there', () => {
+  const things = alongPath(straight, [thing({ x: 1.2, z: -25 })], 60);
+  const plan = planAround(car({ speed: 12 }), things, { top: 16, min: -4, max: 2 });
+  assert.ok(plan.free);
+  assert.ok(plan.offset <= -1.2 && plan.offset >= -2, `to the left of it by its width and a margin: ${plan.offset}`);
+  assert.equal(plan.why, 'going round');
+  assert.ok(plan.cap < 16 && plan.cap >= 2.5);
+  // (clear of the lane: nothing to do)
+  const clear = planAround(car({ speed: 12 }), alongPath(straight, [thing({ x: 3.6, z: -25 })], 60), { top: 16 });
+  assert.deepEqual([clear.offset, clear.cap, clear.lead], [0, 16, null]);
+  // (behind the car already: nothing to do)
+  const behind = planAround(car({ speed: 12 }), alongPath(straight, [thing({ x: .5, z: 12 })], 60), { top: 16 });
+  assert.equal(behind.offset, 0);
+});
+
+test('no room to either side: the driver comes up behind it and stands', () => {
+  const things = alongPath(straight, [thing({ x: 0, z: -30 }), thing({ id: 'b', x: -3, z: -28 }), thing({ id: 'c', x: 3, z: -32 })], 60);
+  const far = planAround(car({ speed: 10 }), things, { top: 16, min: -3, max: 3 });
+  assert.equal(far.free, false);
+  assert.ok(far.cap > 3 && far.cap < 16, `still rolling up to it: ${far.cap}`);
+  // (a wall of three across the street, 6.5 m ahead: the car stands 2.5 m behind it)
+  const wall = [thing({ x: 0, z: -30 }), thing({ id: 'b', x: -3, z: -30 }), thing({ id: 'c', x: 3, z: -30 })];
+  const near = planAround(car({ z: -23.5, speed: 1 }), alongPath((d) => straight(d + 23.5), wall, 60), { top: 16, min: -3, max: 3 });
+  assert.equal(near.cap, 0);
+  assert.equal(near.why, 'no way round');
+  // (staggered: one on the right near, one on the left far: the driver takes the side with the longer way, then the other)
+  const slalom = planAround(car({ speed: 8 }), alongPath(straight, [thing({ x: 1.5, z: -15 }), thing({ id: 'b', x: -2, z: -40 })], 60), { top: 16, min: -4, max: 2, reach: 60 });
+  assert.ok(!slalom.free && slalom.offset <= -1 && slalom.cap > 8, `left of the near one first: ${slalom.offset}, ${slalom.cap}`);
+});
+
+test('a car that comes the other way is not driven into: the driver keeps to its own side of a parked car until it has passed', () => {
+  const parked = thing({ x: 1.2, z: -30 }), oncoming = thing({ id: 'o', kind: 'traffic', x: -2.4, z: -45, heading: Math.PI, speed: 8 });
+  const plan = planAround(car({ speed: 8 }), alongPath(straight, [parked, oncoming], 80), { top: 16, min: -4, max: 1.5 });
+  assert.equal(plan.free, false, 'the gap between the two is too small');
+  assert.ok(plan.offset >= -1 && plan.lead.id === 'a', `it stays on its own side, behind the parked car: ${plan.offset}`);
+  // (and up at the parked car it stands until the other has gone by)
+  const wait = planAround(car({ z: -23, speed: 2 }), alongPath((d) => straight(d + 23), [parked, { ...oncoming, z: -34 }], 80), { top: 16, min: -4, max: 1.5 });
+  assert.ok(!wait.free && wait.cap < 1 && wait.offset >= -1, `${wait.cap} at ${wait.offset}`);
+  // (far off, it does not count yet)
+  assert.ok(planAround(car({ speed: 8 }), alongPath(straight, [parked, { ...oncoming, z: -120 }], 140), { top: 16, min: -4, max: 1.5 }).free);
+  const alone = planAround(car({ speed: 8 }), alongPath(straight, [parked], 60), { top: 16, min: -4, max: 1.5 });
+  assert.ok(alone.free && alone.offset < -1);
+});
+
+test('a slower car the same way: a driver who passes goes round it, one who does not follows it', () => {
+  const lead = thing({ kind: 'traffic', x: 0, z: -14, speed: 5 });
+  const things = alongPath(straight, [lead], 60);
+  const passer = planAround(car({ speed: 12 }), things, { top: 16, passes: true });
+  assert.ok(passer.free && Math.abs(passer.offset) >= 2.4, `round it: ${passer.offset}`);
+  const follower = planAround(car({ speed: 12 }), things, { top: 16, passes: false });
+  assert.equal(follower.offset, 0);
+  assert.equal(follower.why, 'following');
+  assert.ok(follower.cap < 9, `down toward its speed: ${follower.cap}`);
+});
+
+test('a queue at a light is waited in, whatever room there is beside it', () => {
+  const queue = alongPath(straight, [thing({ kind: 'traffic', x: 0, z: -7 })], 60).map((t) => ({ ...t, queue: true }));
+  const plan = planAround(car({ speed: 0 }), queue, { top: 16, passes: true, min: -6, max: 3 });
+  assert.equal(plan.cap, 0);
+  assert.equal(plan.why, 'in a queue');
+  // (the same car, not a queue: the driver goes round it)
+  const round = planAround(car({ speed: 0 }), alongPath(straight, [thing({ kind: 'traffic', x: 0, z: -7 })], 60), { top: 16, passes: true, min: -6, max: 3 });
+  assert.ok(round.free && round.cap > 0);
+});
+
+test('a car that crosses ahead is let go first; one that has crossed is not waited for', () => {
+  const crossing = thing({ kind: 'traffic', x: -12, z: -20, heading: Math.PI / 2, speed: 8 }); // from the left, eastbound
+  const plan = planAround(car({ speed: 12 }), alongPath(straight, [crossing], 60), { top: 16 });
+  assert.equal(plan.why, 'giving way');
+  assert.ok(plan.cap < 9, `${plan.cap}`);
+  const gone = thing({ kind: 'traffic', x: 9, z: -20, heading: Math.PI / 2, speed: 8 });
+  assert.equal(planAround(car({ speed: 12 }), alongPath(straight, [gone], 60), { top: 16 }).cap, 16);
+});
+
+test('the pad: the game reads it as the driver meant it', () => {
+  const go = padFor({ throttle: 1, brake: 0, steer: .5 });
+  assert.equal(go.buttons[7], 1);
+  assert.ok(go.axes[0] > .5 && go.axes[0] < .6);
+  // (LT brakes a rolling car; at a standstill it would reverse it, so the handbrake holds the car)
+  assert.deepEqual(padFor({ throttle: 0, brake: 1, steer: 0 }, false, 8).buttons, { 5: 0, 6: 1, 7: 0 });
+  assert.deepEqual(padFor({ throttle: 0, brake: 1, steer: 0 }, false, 0).buttons, { 5: 1, 6: 0, 7: 0 });
+  assert.equal(padFor({ reverse: .7, steer: 0 }, false, 0).buttons[6], .7);
+  const race = padFor({ throttle: 1, brake: 0, steer: -1, boost: true }, true, 30);
+  assert.ok(race.axes[0] <= -.95 && race.buttons[4] === 1 && race.buttons[7] === 1 && race.buttons[6] === 0);
+  assert.equal(padFor({ throttle: 0, brake: 0, steer: 0 }, true, 30).buttons[7], 0);
+});
+
+test('stuck: the gas is down, the car stands, and it says so once', () => {
+  let state = createStuck(), events = [];
+  for (let k = 0; k < 40; k++) { const r = stepStuck(state, { want: true, speed: .1, x: 5, z: 5, dt: .1 }); state = r.state; if (r.event) events.push(k); }
+  assert.deepEqual(events, [14]);
+  // (not asked to go, or moving: never)
+  state = createStuck(); events = [];
+  for (let k = 0; k < 40; k++) { const r = stepStuck(state, { want: k % 2 === 0, speed: .1, x: 5, z: 5, dt: .1 }); state = r.state; if (r.event) events.push(k); }
+  assert.deepEqual(events, []);
+  for (let k = 0; k < 40; k++) { const r = stepStuck(state, { want: true, speed: 3, x: 5 + k, z: 5, dt: .1 }); state = r.state; assert.equal(r.event, null); }
+});
+
+test('progress: a number that stops growing is told after its time, and time held does not count', () => {
+  let state = createProgress(), fired = 0;
+  for (let k = 0; k < 100; k++) { const r = stepProgress(state, k * 20, 1); state = r.state; fired += r.event ? 1 : 0; }
+  assert.equal(fired, 0);
+  for (let k = 0; k < 44; k++) { const r = stepProgress(state, 1990, 1); state = r.state; fired += r.event ? 1 : 0; }
+  assert.equal(fired, 0);
+  for (let k = 0; k < 30; k++) { const r = stepProgress(state, 1990, 1, true); state = r.state; fired += r.event ? 1 : 0; }
+  assert.equal(fired, 0, 'held at a light');
+  for (let k = 0; k < 5; k++) { const r = stepProgress(state, 1990, 1); state = r.state; fired += r.event ? 1 : 0; }
+  assert.equal(fired, 1);
+});
+
+test('the report gathers findings by place and failed steps by name', () => {
+  const run = (name, findings, steps = [{ name: 'Drive', ok: true }]) => ({ name, scenario: 'fares-marina', title: 'Fare shift', result: steps.every((s) => s.ok) ? 'pass' : 'fail',
+    failedSteps: steps.filter((s) => !s.ok).map((s) => s.name), steps, findings, errors: [], simSeconds: 300, wallSeconds: 280, trace: [[0, 0, 0, 0, 0]] });
+  const at = (type, x, z, more = {}) => ({ type, x, z, t: 10, tick: 600, street: 'Marina', step: 'Drive', mode: 'driver', speed: 0, ...more });
+  const runs = [
+    run('a', [at('stuck', 100, 200), at('stuck', 104, 196), at('softlock', 101, 201, { picture: 'a.jpg' })]),
+    run('b', [at('stuck', 110, 205), at('water', -900, 40)], [{ name: 'Drive', ok: false, error: 'the car made no progress', picture: 'b.jpg' }]),
+  ];
+  const p = places(runs);
+  assert.equal(p[0].type, 'softlock', 'the worst first');
+  const stuck = p.find((x) => x.type === 'stuck');
+  assert.deepEqual([stuck.count, stuck.runs, stuck.street], [3, 2, 'Marina']);
+  assert.equal(p.length, 3);
+  const f = failures(runs);
+  assert.deepEqual([f.length, f[0].step, f[0].runs.length, f[0].errors[0].text], [1, 'Drive', 1, 'the car made no progress']);
+  const summary = summarize(runs, { url: 'http://127.0.0.1:1/' });
+  assert.deepEqual([summary.passed, summary.failed, summary.findings, summary.simSeconds], [1, 1, 5, 600]);
+  assert.equal(summary.runs[0].trace, undefined, 'the traces stay in the runs\' own files');
+  const text = markdown(summary);
+  assert.match(text, /1 of 2 runs passed/);
+  assert.match(text, /\| softlock \| Marina \(x 101, z 201\) \| 1 \| 1 \|/);
+  assert.match(text, /fares-marina: Drive \(1 of 2 runs\)/);
+  // (two findings 2 m apart are one place, also where a 40 m grid line runs between them)
+  const edge = places([run('c', [at('stuck', 19, 0), at('stuck', 21, 0), at('stuck', 75, 0)])]);
+  assert.deepEqual(edge.map((x) => x.count), [2, 1]);
+});
+
+test('the browser reaches the game\'s own host and this machine only', async () => {
+  const { hostGuard, pageScript } = await import('./session.mjs');
+  const flag = (args, name) => args.find((a) => a.startsWith('--' + name + '='))?.split('=').slice(1).join('=');
+  // a game on this machine: every other address goes to a proxy that is not there, and no other name is found
+  const local = hostGuard('http://127.0.0.1:4173/waterfront/');
+  assert.equal(flag(local, 'proxy-server'), 'http://127.0.0.1:9');
+  assert.equal(flag(local, 'proxy-bypass-list'), 'localhost;127.0.0.1;[::1]');
+  assert.equal(flag(local, 'host-resolver-rules'), 'MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE [::1]');
+  // a hosted game: its own host too, and no other (not the board's, not the rooms')
+  const hosted = hostGuard('https://game.example/waterfront/?x=1');
+  assert.equal(flag(hosted, 'proxy-bypass-list'), 'localhost;127.0.0.1;[::1];game.example');
+  assert.match(flag(hosted, 'host-resolver-rules'), /EXCLUDE game\.example$/);
+  assert.doesNotMatch(hosted.join(' '), /workers\.dev|posthog/);
+  assert.equal(hostGuard(null).length, 3, 'no address: this machine only');
+  // the page script is one closure that parses, with the bot's pure parts in it
+  const script = pageScript({ noDraw: true, slice: .1, maxSpeed: 4 });
+  assert.doesNotThrow(() => new Function(script));
+  assert.match(script, /function planAround\(/);
+  assert.doesNotMatch(script, /^export /m);
+  // a scenario's own page file: one closure that runs once, after the bot
+  const { addonScript } = await import('./session.mjs');
+  const addon = addonScript(new URL('./report.mjs', import.meta.url));
+  assert.match(addon, /^\(\(\) => \{\nconst pt = window\.__pt;\nif \(!pt \|\| \(pt\.addons \?\?= new Set\(\)\)\.has\("report\.mjs"\)\) return;/);
+});
