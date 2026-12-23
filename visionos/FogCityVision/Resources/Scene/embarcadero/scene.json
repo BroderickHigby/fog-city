@@ -3,7 +3,7 @@
  "formatVersion": 1,
  "slice": {
   "id": "embarcadero",
-  "version": "fa016700bd91f92c"
+  "version": "4713784123090979"
  },
  "sceneVersion": "337509f9a3ed4161",
  "exporter": "visionos/tools/export-scene.mjs",

@@ -2480,7 +2480,7 @@ test('the cab still goes into the bay, bursts, is put back ashore, flashes and s
   inOrder(main, ['const crash=waterCrash.info();', '(riding ? riding.view : cab).setVisible(crash.visible);', 'drawWaterCrash(crash);'], 'main.js (drawn)');
   // -- the core: the same, less the decks that lie nowhere near this course (water.spec-node.mjs counts them)
   inOrder(core, [
-    'const deckAt = (x, z) => pierFloor(x, z) ?? scottPierFloor(x, z) ?? southDeck?.(x, z) ?? platform?.(x, z) ?? wharfHeight(x, z);',
+    'const deckAt = (x, z) => pierFloor(x, z) ?? scottPierFloor(x, z) ?? southDeck?.(x, z) ?? platform?.(x, z) ?? wharfHeight(x, z) ?? (harbor ? harbor.model.deckAt(x, z) : null);',
     'const levelAt = harness || !world.walls?.shore ? () => null : (x, z) => waterLevel(world, x, z, deckAt);',
     'const clearSpawn = (x, z, heading) => dryCabPose(world, ground, levelAt, around, x, z, heading);',
     'const safe = waterCrash.advance(DT);', 'if (safe) putAshore(safe);', 'const phase = waterCrash.info().phase;', "if (phase === 'burst') return true;",
@@ -5819,6 +5819,71 @@ test('the street furniture kit is still met and knocked about as street-furnitur
     'const around = (point) => [...(kit ? kit.nearby(point) : []), ...streetNear(point),',
     'const half = kit?.knockable.has(key) ? KIT.knockHalf : Math.min(d, w) / 2 + FURNISHINGS.lyingLift;',
     'let obstacles = harness ? [] : [...(kit ? kit.nearby(car).filter((c) => !c.knock) : []), ...obstaclesNear(car)];',
+  ], 'drive-core.mjs');
+  assert.deepEqual(missed, [], 'lines of the game or the core that have moved');
+});
+
+test('the Marina harbour\'s walkways and railing still meet the car as harbor-grade/index.js and main.js have them', async () => {
+  const { HARBOR } = await import('../core/harbor.mjs');
+  const { HARBOR_MAIN_LINES } = await import('../tools/game-harbor.mjs');
+  const index = read('waterfront/harbor-grade/index.js'), grade = read('waterfront/harbor-grade/grade.mjs');
+  const core = read('visionos/core/drive-core.mjs'), mirror = read('visionos/core/harbor.mjs'), main = read('waterfront/main.js');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- index.js: the model (the graded world's, measured before the grade), the ground, the surfaces, the railing and its reach, the two wraps
+  inOrder(index, [
+    'const graded = world.harborGrade ?? null;',
+    'const model = graded?.model ?? buildGradeModel({ roads, ground: (x, z) => meshGroundHeight(world, x, z) });',
+    'const ground = (x, z) => meshGroundHeight(world, x, z);',
+    'const surfaces = harborSurfaces(model, world, ground);',
+    'const circles = railingCircles(model), near = circleIndex(circles);',
+    `const nearby = (car, r = ${HARBOR.nearM}) => near(car.x, car.z, r);`,
+    'contact: surfaces.contact,',
+    'return { ...curbView, contact: (x, z) => surfaces.contact(x, z) || curbView.contact(x, z) };',
+    'return { ...street, nearby: (car) => street.nearby(car).concat(nearby(car)) };',
+  ], 'harbor-grade/index.js');
+  // -- grade.mjs: the grade measures its model on the ground before it, and keeps that ground's samples for originalGround
+  inOrder(grade, [
+    'export function gradeHarborWorld(world, roads, options = {}) {',
+    'const original = (x, z) => meshGroundHeight(world, x, z);',
+    'const model = options.model ?? buildGradeModel({ roads, ground: original, ...options });',
+    "if (!copies.has(g)) copies.set(g, { ...g, heights: g.heights.slice() });",
+    'edits.push(value - before); undo.push([g, k, before]); g.heights[k] = value;',
+    'export function originalGround(world) {',
+    'const o = g && r.original.get(g);',
+  ], 'harbor-grade/grade.mjs');
+  inOrder(main, HARBOR_MAIN_LINES, 'main.js');
+  // (main.js: the roadside's nearby, with the railing, among what is near; the grade before the world's other users)
+  inOrder(main, ['const street = harborGrade.wrapRoadside(', 'return [...runClub.nearby(point), ...streetFurniture.nearby(point), ...shopLeaves,', '...street.nearby(point), ...presidio.nearby(point),'], 'main.js (near)');
+  inOrder(read('waterfront/world.mjs'), ['gradeHarborWorld(world, roads);'], 'world.mjs');
+  // -- the core's model and index.js's, over it
+  inOrder(mirror, [
+    "if (!original.has(g)) original.set(g, { ...g, heights: g.heights.slice() });",
+    'return originalGround(Object.create(world, { harborGrade: { value: { original } } }));',
+    'const model = buildGradeModel({ roads, ground: harborGroundBefore(record, world) });',
+    'const ground = (x, z) => meshGroundHeight(world, x, z);',
+    'const surfaces = harborSurfaces(model, world, ground);',
+    'const circles = railingCircles(model), near = circleIndex(circles);',
+    'const nearby = (car, r = HARBOR.nearM) => near(car.x, car.z, r);',
+  ], 'core/harbor.mjs');
+  inOrder(core, [
+    'const harbor = harness ? null : context?.harbor !== undefined ? context.harbor : context?.roads ? null : createHarbor(slice.harbor, world, roads);',
+    'const kerbContact = harbor ? (x, z) => harbor.contact(x, z) || deckContact(x, z) : deckContact;',
+    'return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || surface.height(x, z);',
+    '?? wharfHeight(x, z) ?? (harbor ? harbor.model.deckAt(x, z) : null);',
+    'for (const c of cones) if (Math.hypot(car.x - c.x, car.z - c.z) < CONES.reachM) out.push(c);',
+    'if (harbor) out.push(...harbor.nearby(car));',
+    'const around = (point) => [...(kit ? kit.nearby(point) : []), ...streetNear(point),',
+    'for (const c of cones) if (Math.hypot(point.x - c.x, point.z - c.z) < CONES.reachM) out.push(c);',
+    'if (harbor) out.push(...harbor.nearby(point));',
   ], 'drive-core.mjs');
   assert.deepEqual(missed, [], 'lines of the game or the core that have moved');
 });

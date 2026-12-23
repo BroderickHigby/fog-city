@@ -97,8 +97,7 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   the game's `grounds.json` and its few lines, copied the same way. A test puts the game's whole
   tyre height together on the whole city as `main.js` does, page modules and all, and holds the
   core's to it at 1.13 million points out to 112 m from the line, where the drive turns the cab
-  back. The one part not carried is the harbour's grade by the Marina, which starts 24 m past
-  the finish and 47 m off the line.
+  back, and to 4,000 more round Gashouse Cove (`harbor.spec-node.mjs`, below).
 - **The city by squares.** The city's blocks, junction patches, kerbs and lane stripes are cut
   into 1 km squares, and the app draws the blocks within 2.5 km of the cab and the road layers
   within 600 m (`scene.json` `city.drawM` and `detailM`, written by the exporter).
@@ -414,6 +413,19 @@ Only rendering, head tracking, comfort and native input live in Swift.
   module's at every point 2 m along the ways and 1 m across out to 114 m, standing and knocked
   (2 million points). The pack holds the 9 of them it draws under their knock keys
   (`furnishings.kit`), so the app lifts a knocked one out of its chunk as it does a bin.
+- **The Marina harbour's walkway and railing.** By the course's end and the park ride's first
+  metres the game builds the Marina harbour's edge as one cast-concrete grade
+  (`harbor-grade/`): within the drive's reach that is the walkway along Gashouse Cove's west
+  wall, 49 m off the line at the nearest, with a steel railing along its sea wall. `main.js` puts
+  the walkway under the tyres before every kerb (0.16 m up, as a kerb is) and the railing among
+  what the car meets, so a cab driven across the lot at the cove stops at the railing instead of
+  dropping into the water. The core builds the game's own model of it (`core/harbor.mjs`,
+  `grade.mjs`'s `buildGradeModel`) over the slice's streets. The game measures the walkway's
+  levels on the ground as it was before it graded the lattice under it, so the slice carries the
+  178 samples the grade changed, as they were (`harbor`); measured on the graded ground the
+  levels would be up to 18 cm off. The export fails unless the core's contact and railing equal
+  the game's own `createHarborGrade` at every point 2 m along the ways and 0.5 m across out to
+  115 m (3.9 million points). The pack already draws the walkway, its lot and the railing.
 - **Cars parked at the kerbs.** The streets of the course have the game's own kerb-parked cars:
   237 of the city's 545, each in its place, of the family and in the paint the game gives it,
   two of them the sports cars the game shows off at its Marina start. The slice carries the
@@ -2232,6 +2244,15 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     the kit draws it (`knockedMatrix`, 0.32 m) until it rests; a cabinet, planter or shelter in
     the lane stops the cab and a bin, seat, ring or news-rack row is knocked out of its way. The
     drift guard pins `index.js`'s circles, key, source and nearby, and `main.js`'s order.
+  - the Marina harbour's walkway and railing (`harbor.spec-node.mjs`): the slice's samples are
+    the game's grade's own copies of the ground it changed; the core's railing is the game's post
+    for post and its walkways' levels are the game's station for station (on the graded ground
+    they would not be); round Gashouse Cove, along the course's end and the park ride, the tyre
+    height, the kerb contact and the water's edge equal `main.js`'s at every point 2 m along and
+    0.5 m across out to 112 m; a cab driven at the railing from the walkway moves frame for
+    frame as the game's on the whole city and stops at the posts, where a core without the
+    railing runs over the sea wall into the cove. The drift guard pins `index.js`'s model,
+    contact, railing and wraps, `grade.mjs`'s grading, and `main.js`'s lines.
   - the fare's rider looking about (`rider-look.spec-node.mjs`): the scene's look is the game's
     own line; every body's skin goes with its node part for part and, turned by the look at 0 s,
     is the posed body to 0.02 mm; and for every one of the 13 bodies the game seats, frame after
@@ -4168,6 +4189,11 @@ The cloud cannot measure or judge these:
     Boulevard's bus shelter and cabinets. A rack or seat should lift out of the street whole,
     tumble and lie on its side the way the game draws it; the shelter and cabinets should stop
     the cab. Say whether a knocked piece leaves a hole or a double in the chunk it came from.
+87. **The railing at Gashouse Cove** (Dec 23: the slice's `harbor`): past the course's finish,
+    leave Marina Boulevard to the right across the harbour lot toward the cove (about 50 m off
+    the line) and drive slowly at the railing along the sea wall. The cab should ride up onto the
+    walkway with a kerb's bump and stop at the railing, never drop into the water. Say whether the
+    drawn railing and the posts the cab stops at line up.
 
 ## Street scenery from the running game
 
@@ -4526,7 +4552,9 @@ the rest are stepped but never drawn, heard or shoved for (all more than 92 m fr
 14 bike-share stations and 26 café patios that the slice would place otherwise are left out, all
 far off the course. The page updates the patio and bike-share layers once a drawn frame with its
 camera; here once a tick with the cab. A patio model's load, which redraws the page's layer, is not
-carried, and the patios are not knockable here (the cab drives through their tables). The view's
+carried, and the patios are not knockable here; nor are any by the course in the game: the six by
+the Ferry Building, 19 to 85 m off the line, fail the layer's probes and stand nowhere, the one
+on Bay St (29 m off) too, and Hillstone's six terrace tables have no reach. The view's
 pauses and gestures for them are not carried: the figures walk, idle and talk only.
 
 The dogs and pigeons: the view's list of those the pigeons step off from is all round the cab

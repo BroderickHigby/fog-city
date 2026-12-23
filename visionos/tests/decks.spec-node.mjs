@@ -55,8 +55,8 @@ test('out to where the drive turns the cab back, the tyres stand where the game\
       const parts = Object.fromEntries(Object.entries(game.parts).map(([k, f]) => [k, f(x, z)]));
       for (const [k, v] of Object.entries(parts)) if (v != null) counts[k]++;
       points++;
-      // (the harbour's grade by the Marina, past the course's finish, is not carried: counted apart)
-      if (parts.harbor != null) { harbor.points++; harbor.from = Math.min(harbor.from, s); continue; }
+      // (the harbour's grade by the Marina, past the course's finish: harbor.spec-node.mjs holds it near the park ride too)
+      if (parts.harbor != null) { harbor.points++; harbor.from = Math.min(harbor.from, s); }
       assert.equal(core.tireHeight(x, z), game.tireHeight(x, z), `at route metre ${s}, ${u} m off the line`);
       assert.equal(core.kerbContact(x, z), game.contact(x, z), `kerb contact at route metre ${s}, ${u} m off the line`);
     }
@@ -64,7 +64,7 @@ test('out to where the drive turns the cab back, the tyres stand where the game\
   console.log(`# tyres: ${points} points out to ${OUT_M} m; the game's answers on ${JSON.stringify(counts)}; the harbour's grade on ${harbor.points} from route metre ${harbor.from}`);
   assert.ok(counts.apron > 4000 && counts.pierFloor > 1000 && counts.southDeck > 20000 && counts.pier39 > 100, JSON.stringify(counts));
   for (const k of ['china', 'bluff', 'shore', 'presidio']) assert.equal(counts[k], 0, `${k}: nowhere near this course`);
-  assert.ok(harbor.from > def.finish, `the harbour's grade starts past the finish (${harbor.from} m, the line at ${def.finish} m)`);
+  assert.ok(harbor.points > 300 && harbor.from > def.finish, `the harbour's grade on ${harbor.points} points from ${harbor.from} m, past the finish (the line at ${def.finish} m)`);
 });
 
 test('a cab driven across the forecourt\'s apron and onto the south waterfront\'s decks moves as the game\'s does on the whole city', async () => {

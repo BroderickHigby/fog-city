@@ -50,6 +50,8 @@ import { withoutPage } from './game-crowd.mjs';
 import { gameKit, knockAt } from './game-kit.mjs';
 import { createKnocks } from '../../waterfront/knockables/knocks.mjs';
 import { KIT, createStreetKit, kitItems } from '../core/street-kit.mjs';
+import { gameHarbor } from './game-harbor.mjs';
+import { createHarbor, HARBOR } from '../core/harbor.mjs';
 import { gamePublicArt } from './game-public-art.mjs';
 import { createSliceArt, LOOP_REACH } from '../core/public-art.mjs';
 import { restoreTraffic } from '../core/slice-traffic.mjs';
@@ -390,6 +392,52 @@ async function kitRecord({ loaded, points, reach }) {
   along((point) => same('circles after a knock', point, kit.nearby(point), core.nearby(point)));
   record.checked = { outM: out, points: checked, met, listed, knocked: down };
   return record;
+}
+
+/**
+ * The Marina harbour's grade (waterfront/harbor-grade): the samples of the slice's tiles that the
+ * game's grade changed (world.mjs gradeHarborWorld), as they were, so that the core measures the
+ * game's own model on the same ground the game did ([tile id, sample index, height], in the grade's
+ * order).
+ */
+function harborRecord({ world, heldTiles }) {
+  const graded = world.harborGrade;
+  if (!graded) throw Error('the loaded city is not graded by the harbour');
+  const tileOf = new Map(world.tiles.filter((t) => t.ground).map((t) => [t.ground, t.tileId]));
+  const original = [];
+  for (const [g, k, before] of graded.undo) {
+    const id = tileOf.get(g);
+    if (id === undefined) throw Error('the harbour\'s grade changed a field no tile holds');
+    if (heldTiles.has(id)) original.push([id, k, before]);
+  }
+  return { source: 'waterfront/harbor-grade/grade.mjs', original };
+}
+
+/**
+ * What the core makes of the slice's harbour record (core/harbor.mjs over the slice's world and
+ * streets) against the game's own createHarborGrade on the whole city, every 2 m along the drive's
+ * ways and every 0.5 m across, out to `out` m: the walkways' contact under a tyre and the railing's
+ * circles round a car.
+ */
+async function checkHarbor({ loaded, slice, points, out }) {
+  const game = await gameHarbor(loaded);
+  const mine = createHarbor(JSON.parse(JSON.stringify(slice.harbor)), restoreWorld(slice), slice.roads);
+  let checked = 0, decked = 0, railed = 0;
+  for (let i = 0; i + 1 < points.length; i++) {
+    const [ax, az] = points[i], [bx, bz] = points[i + 1];
+    const L = Math.hypot(bx - ax, bz - az) || 1, tx = (bx - ax) / L, tz = (bz - az) / L;
+    for (let t = 0; t < L; t += 2) for (let u = -out; u <= out; u += 0.5) {
+      const point = { x: ax + tx * t - tz * u, z: az + tz * t + tx * u };
+      const want = game.contact(point.x, point.z), got = mine.contact(point.x, point.z);
+      if (!Object.is(want, got)) throw Error(`harbour grade: the slice's contact at ${point.x.toFixed(2)}, ${point.z.toFixed(2)} is ${got} where the game's is ${want}`);
+      const circles = game.nearby(point), ours = mine.nearby(point);
+      if (JSON.stringify(ours) !== JSON.stringify(circles)) throw Error(`harbour grade: the slice's railing near ${point.x.toFixed(2)}, ${point.z.toFixed(2)} is ${JSON.stringify(ours)} where the game's is ${JSON.stringify(circles)}`);
+      checked++;
+      if (want) decked++;
+      if (circles.length) railed++;
+    }
+  }
+  return { outM: out, points: checked, decked, railed, nearM: HARBOR.nearM };
 }
 
 function shoreRecord(world, points, reach) {
@@ -1012,6 +1060,8 @@ export async function exportSlice(id = 'embarcadero') {
     kit,
     // (the Powell–Hyde cable car line, which the race crosses at Hyde & Bay: built on the whole city as main.js builds it)
     cableCars: cableCarsRecord(loaded),
+    // (the Marina harbour's grade: the ground under its walkways as it was before the game graded it, for the game's own model of them)
+    harbor: harborRecord({ world, heldTiles: new Set(tiles.map((t) => t.tileId)) }),
     landmarks,
     render: { tiles: drawTiles },
     audio: {
@@ -1025,6 +1075,8 @@ export async function exportSlice(id = 'embarcadero') {
   // its nose, and the farthest the game looks for a dry place to put it back, respawnNearWater's 26 m and dryCabPose's 4 m)
   slice.walls.shore.checked = checkWater(world, restoreWorld(slice), points, Math.ceil(def.buffer * 0.7 + 3 + 26 + 5));
   if (park) checkParkRide(slice, park);
+  // (the harbour's walkways and railing, out to where the drive turns the cab back, and a car's length past)
+  slice.harbor.checked = await checkHarbor({ loaded, slice, points, out: Math.ceil(def.buffer * 0.7 + 3) });
   // (the version is the content's own hash, so the app and the tests can tell two exports apart)
   slice.sliceVersion = sha256(json({ ...slice, source: { ...slice.source, commit: null } })).slice(0, 16);
   return slice;

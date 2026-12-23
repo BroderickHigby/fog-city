@@ -80,6 +80,7 @@ import { createAirTaxis, AIR_TAXI_ROW, AIR_TAXIS_VIEW } from './air-taxis.mjs';
 import { createSliceArt, ART_LEVELS, ART_REACH_M, LOOP_REACH } from './public-art.mjs';
 import { createSouthContacts, stallContacts, STALLS } from './south-contacts.mjs';
 import { createStreetKit, kitItems, KIT } from './street-kit.mjs';
+import { createHarbor } from './harbor.mjs';
 import { createNearBodies, NEAR_VIEW, NEAR_ROW, NEAR_PLAY } from './near-bodies.mjs';
 import { createSliceBoarding } from './boarding.mjs';
 import { RIDER_FILES } from '../../waterfront/occupants/roster.mjs';
@@ -106,7 +107,7 @@ import { createTrailLife } from './trail-life.mjs';
 import { createCoreStreetMap } from './street-map.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 55;
+export const CORE_VERSION = 56;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -710,6 +711,12 @@ export function createDriveCore(source, options = {}) {
   const pavement = sides ? sides.contactWith(curbs.contact) : curbs.contact;
   const ground = (x, z) => roadGround(world, x, z);
   const terrainGround = (x, z) => meshGroundHeight(world, x, z);
+  // The Marina harbour's grade (core/harbor.mjs; main.js createHarborGrade): the walkways by
+  // Gashouse Cove under the tyres, before every kerb (`harborGrade.wrapCurbs`), and their railing
+  // after the roadside's fixtures (`harborGrade.wrapRoadside`), the game's own model of them over the
+  // slice's streets and ground (the slice's `harbor`). A whole-city context brings the game's own
+  // createHarborGrade (`harbor`); the headless race has none.
+  const harbor = harness ? null : context?.harbor !== undefined ? context.harbor : context?.roads ? null : createHarbor(slice.harbor, world, roads);
   // The Powell–Hyde cable car line (waterfront/cable-car; core/cable-cars.mjs), which the race
   // crosses at Hyde & Bay: the game's own service on the line as main.js builds it, from the
   // slice's record of it or on a whole-city context's own streets, ground and signals. None in the
@@ -723,11 +730,13 @@ export function createDriveCore(source, options = {}) {
   const southDeck = harness ? null : context?.southDeck !== undefined ? context.southDeck : context?.roads ? null : makeSouthDeck(slice);
   const platform = harness ? null : pier39Platform(ground);
   const wheelDeck = (x, z) => southDeck?.(x, z) ?? platform?.(x, z) ?? null;
-  const kerbContact = (x, z) => {
+  const deckContact = (x, z) => {
     const curb = pavement(x, z);
     const deck = wheelDeck(x, z);
     return deck === null ? curb : Math.max(curb, deck - ground(x, z) - CURB_BASE_LIFT);
   };
+  // (harborGrade.wrapCurbs: `contact: (x, z) => surfaces.contact(x, z) || curbView.contact(x, z)`)
+  const kerbContact = harbor ? (x, z) => harbor.contact(x, z) || deckContact(x, z) : deckContact;
   // The Ferry Building forecourt's apron and the north piers' floors (main.js forecourt, northPierHeight).
   const forecourt = harness ? null : makeForecourt(curbs, terrainGround);
   // (main.js `const curbTop = stoneTop(routeCurbs.segments);`: the stone top of the route's kerbs, or null)
@@ -748,9 +757,9 @@ export function createDriveCore(source, options = {}) {
   // The water's edge (main.js deckAt and levelAt, water-crash.mjs waterLevel): open water with no
   // deck over it, at the water's level. main.js's deckAt asks the north piers, Scott pier, the west
   // bluff, the south waterfront, China Basin, Pier 39's platforms, the wharves and the harbour's
-  // grade, in that order; within the drive's reach of this course the bluff, China Basin and the
-  // harbour's grade have no deck (visionos/tests/water.spec-node.mjs holds this to main.js's).
-  const deckAt = (x, z) => pierFloor(x, z) ?? scottPierFloor(x, z) ?? southDeck?.(x, z) ?? platform?.(x, z) ?? wharfHeight(x, z);
+  // grade, in that order; within the drive's reach of its ways the bluff and China Basin have no
+  // deck (visionos/tests/water.spec-node.mjs holds this to main.js's).
+  const deckAt = (x, z) => pierFloor(x, z) ?? scottPierFloor(x, z) ?? southDeck?.(x, z) ?? platform?.(x, z) ?? wharfHeight(x, z) ?? (harbor ? harbor.model.deckAt(x, z) : null);
   const levelAt = harness || !world.walls?.shore ? () => null : (x, z) => waterLevel(world, x, z, deckAt);
   // (main.js clearSpawn: a dry place for the cab, clear of what stands near it; `around` is main.js nearbyObjects)
   const clearSpawn = (x, z, heading) => dryCabPose(world, ground, levelAt, around, x, z, heading);
@@ -1622,6 +1631,8 @@ export function createDriveCore(source, options = {}) {
       if (obstacle) out.push(obstacle);
     }
     for (const c of cones) if (Math.hypot(car.x - c.x, car.z - c.z) < CONES.reachM) out.push(c);
+    // (harborGrade.wrapRoadside: the railing's circles within 9 m after the roadside's own)
+    if (harbor) out.push(...harbor.nearby(car));
     return out;
   }
   /** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the street furniture kit, the roadside, the south waterfront, the market's tables, the public art, the parked cars, the traffic, the streetcars, the cable cars, the kerb cars). */
@@ -1639,6 +1650,7 @@ export function createDriveCore(source, options = {}) {
       if (obstacle) out.push(obstacle);
     }
     for (const c of cones) if (Math.hypot(point.x - c.x, point.z - c.z) < CONES.reachM) out.push(c);
+    if (harbor) out.push(...harbor.nearby(point));
     return out;
   }
 
@@ -3107,6 +3119,8 @@ export function createDriveCore(source, options = {}) {
       streetcars: rail?.cars.length ?? 0,
       // (the street furniture kit's things near the drive, and how many of them the cab can knock about)
       kit: kit?.items.length ?? 0, kitKnockable: kit?.knockable.size ?? 0,
+      // (the Marina harbour's grade: its walkways' sites and its railing's circles)
+      harborSites: harbor?.model.sites.length ?? 0,
     }),
     world, route, curbs, surface, tireHeight, ground,
     /** The drive's ways, each { id, route, from, to }: the course, and the park ride's on from its line where the slice carries it. */
@@ -3127,6 +3141,8 @@ export function createDriveCore(source, options = {}) {
     southContacts: south, stallTents: () => tents,
     /** The game's street furniture kit near the drive (core/street-kit.mjs createStreetKit: items, knockable, nearby, near), or null. */
     streetKit: kit,
+    /** The Marina harbour's grade (core/harbor.mjs createHarbor: model, contact, nearby), or null. */
+    harbor,
     reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkPropsPacked, kitesInfo, kitesPacked, trailRiders, trailPacked, trailKitesPacked, useStreetMap, mapView, mapSheet, mapSheetOps, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /**
      * The tyres' marks (core/tyre-marks.mjs): the ring's size, the packed layout and the stripe's
