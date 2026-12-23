@@ -71,6 +71,19 @@ FOG_CITY_SITE_DIR="$game_site" ios/store-shots.sh "$shots/race" 'iPhone 17 Pro' 
 
 The app saves each picture from WebKit. The script also keeps the simulator's own screenshot of each moment in `simulator/` (in the display's portrait orientation), in case a WebKit picture lacks the 3D view. It checks each picture against the sizes App Store Connect accepts. The iPad pictures are portrait: the iPad simulator runs apps in windows, and iPadOS refuses the app's turn to landscape there. App Store Connect accepts portrait iPad screenshots. In a Debug build on APFS the copy of the game inside the app is a clone, so it takes no extra disk space.
 
+### Send to App Store Connect
+
+[app-store.sh](app-store.sh) makes the App Store archive of one app, signs it and exports it, or sends it to App Store Connect. Use a released Xcode: App Review does not take an app built with a beta. Before the first upload, add the team's Apple Account in Xcode (**Settings → Accounts**) and make the app record in App Store Connect (bundle ID `fun.fogcity.player`).
+
+```sh
+pnpm install --frozen-lockfile
+FOG_CITY_TEAM="$team_id" ios/app-store.sh FogCityGame "$out/iphone" upload   # the iPhone and iPad app
+FOG_CITY_TEAM="$team_id" ios/app-store.sh FogCityMac "$out/mac" upload       # the Mac app
+FOG_CITY_TEAM="$team_id" ios/app-store.sh FogCityGame "$out/check"           # export only: writes the .ipa
+```
+
+The script builds the game from the same commit and stamps it with that commit (or uses the built game in `FOG_CITY_SITE_DIR`). It refuses to upload from a checkout with changes that are not committed. Signing is automatic: Xcode makes or gets the distribution certificate and the App Store profile (`-allowProvisioningUpdates`). The build number is the UTC date and time, as for the Mac download; `FOG_CITY_BUILD` chooses another, which must be higher than the last build sent for the same version. To sign in with an App Store Connect API key instead of the Xcode account, set `FOG_CITY_ASC_KEY_ID` and `FOG_CITY_ASC_ISSUER_ID` and keep the key at `~/.appstoreconnect/private_keys/AuthKey_<key ID>.p8`: the script gives Xcode its path and never reads the key. After the archive it checks that the app carries the game, has the build number and is signed for the team. `FOG_CITY_DRY_RUN=1` prints the commands and runs nothing; [app-store-script.spec-node.mjs](../scripts/qa/apple/app-store-script.spec-node.mjs) checks them. After Apple processes an upload (about 5 to 30 minutes), it shows in TestFlight and can be chosen for App Review.
+
 ## Fog City Marina: the native slice
 
 Open [FogCity.xcodeproj](FogCity.xcodeproj) in Xcode, select the FogCity scheme and an iPhone or iPad simulator, and run. The application uses UIKit and RealityKit in non-AR mode. Its bundled Marina Boulevard scene works offline.
