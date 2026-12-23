@@ -130,6 +130,7 @@ cat > "$out/ExportOptions.plist" <<PLIST
 PLIST
 
 echo "Archive $scheme, build $build, team $team, commit $commit"
+echo "Export options: app-store-connect, destination $mode (ExportOptions.plist)"
 archive="$out/$scheme.xcarchive"
 # The project signs a local build to run on this Mac only (no team in the repository). An archive
 # gets the team and automatic signing here.

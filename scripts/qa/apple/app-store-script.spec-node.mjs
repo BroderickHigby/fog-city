@@ -64,6 +64,7 @@ test('the iPhone and iPad upload archives for the team with automatic signing an
   }
   assert.doesNotMatch(r.stdout, /waterfront\/build\.mjs/, 'a given built game is not built again');
   assert.match(r.stdout, /Note: the game in FOG_CITY_SITE_DIR was not built from this commit/);
+  assert.match(r.stdout, /^Export options: app-store-connect, destination upload/m, 'the export step sends it');
 });
 
 test('the Mac archive builds and stamps the game from this checkout when no built game is given', () => {
