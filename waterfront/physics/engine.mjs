@@ -144,6 +144,14 @@ export function createWreckWorld({ R, ground = () => 0, buildings = () => [], dt
     return true;
   }
 
+  /** Sets a loose car's sideways motion (m/s on the ground plane), its fall and spin left as they are. */
+  function steer(key, vx, vz) {
+    const it = bodies.get(key);
+    if (!it || it.kind !== 'loose') return;
+    const v = it.body.linvel();
+    it.body.setLinvel({ x: vx, y: v.y, z: vz }, true);
+  }
+
   function step() {
     const loose = [...bodies.values()].filter((b) => b.kind === 'loose');
     if (!loose.length) return;
@@ -188,5 +196,5 @@ export function createWreckWorld({ R, ground = () => 0, buildings = () => [], dt
     bodies.clear(); walls.clear(); patch = null;
   }
   const info = () => ({ loose: count(), driven: bodies.size - count(), walls: [...walls.values()].reduce((n, l) => n + l.length, 0), steps, patch: patchAt });
-  return { add, drive, push, step, pose, atRest, remove, has, loose, count, dispose, info };
+  return { add, drive, push, steer, step, pose, atRest, remove, has, loose, count, dispose, info };
 }

@@ -25,6 +25,8 @@ export const ROCKETS = Object.freeze({
   wreck: 5,
   /** Driving cars this close to a wreck are boxes in the wreck world (so wrecks hit them). */
   drivenReach: 22,
+  /** m: a thrown car never comes closer than this to a person while it moves (it stops short and slides away). */
+  people: 6,
   /** The player's car, thrown by a blast: share of the kick taken as lift, the most roll rate (rad/s). */
   player: Object.freeze({ lift: .7, roll: 5.5 }),
 });
@@ -171,6 +173,14 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
       l.prev = l.now;
       l.now = w.pose(key);
       const p = l.now;
+      // (people are never hit: a thrown car heading at someone within PEOPLE m stops short and slides away from them)
+      const near = people(p).filter((m) => Math.hypot(m.x - p.x, m.z - p.z) < ROCKETS.people);
+      if (near.length) {
+        let ax = 0, az = 0;
+        for (const m of near) { const d = Math.max(.3, Math.hypot(p.x - m.x, p.z - m.z)); ax += (p.x - m.x) / d; az += (p.z - m.z) / d; }
+        const n = Math.hypot(ax, az) || 1, toward = -(p.vx * ax + p.vz * az) / n;
+        if (toward > -1) w.steer(key, ax / n * 2, az / n * 2);
+      }
       race.placeLoose(key, { x: p.x, y: p.y, z: p.z, vx: p.vx, vz: p.vz, heading: p.heading, q: p.q, up: p.up });
       if (w.atRest(key)) l.rest += dt;
       const done = l.exploded ? (l.rest >= ROCKETS.wreck || l.t >= ROCKETS.most + ROCKETS.wreck) : (w.atRest(key) || l.t >= ROCKETS.most);
@@ -230,7 +240,9 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
 
   function dispose() { closeWorld(); view?.dispose(); hud?.dispose(); view = null; hud = null; }
   const info = () => ({ ...stats, rockets: arsenal.rockets.length, launcher: launcherHud(arsenal), loose: [...loose.keys()], engine: Boolean(loadedEngine()), world: wrecks?.info() ?? null, view: view?.info() ?? null });
-  return { trigger, applyToPlayer, frame, info, dispose, want, ROCKET };
+  // (_blast: a test hook, one blast on one car as the arsenal would give it)
+  const _blast = (b) => { const c = cars().find((x) => x.key === b.key); return c ? throwCar(c, b) : false; };
+  return { trigger, applyToPlayer, frame, info, dispose, want, ROCKET, _blast };
 }
 
 function slerp(a, b, t, out) {

@@ -2,7 +2,7 @@
 // Its own element and small style sheet (as hud-boost.js). The touch button is in index.html
 // (data-key="rocket", main.js shows it in a race).
 const CSS = `
-#race-rockets { position: absolute; right: 24px; bottom: 168px; display: flex; align-items: center; gap: 7px; padding: 4px 9px 4px 7px;
+#race-rockets { position: absolute; right: 196px; bottom: 24px; display: flex; align-items: center; gap: 7px; padding: 4px 9px 4px 7px;
   border-radius: 5px; background: rgba(15, 26, 29, .72); pointer-events: none; font: 700 12px/1 'Avenir Next', 'Helvetica Neue', sans-serif;
   letter-spacing: .06em; color: #ffe6d2; }
 #race-rockets[hidden] { display: none; }

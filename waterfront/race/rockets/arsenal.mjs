@@ -20,11 +20,12 @@ export const ROCKET = Object.freeze({
   /** A car's box is grown by this much (m) for the hit test. */
   grow: .35,
   /** No burst within this many metres of a person: a confetti pop instead. */
-  peopleClear: 9,
+  peopleClear: 14,
   /** The player's launcher: rounds, the most rounds, seconds to regain one, seconds between launches. */
   player: Object.freeze({ rounds: 3, most: 3, reload: 7, gap: .45 }),
   /** A rival's launcher (it fires only at the car ahead, now and then). */
-  rival: Object.freeze({ rounds: 2, most: 2, reload: 18, gap: 5, range: [14, 75], cone: .12, chance: .35 }),
+  // (a 24-car field: .35 a second each blew up 14 cars in the first 20 s of the opening race, 2026-12-23)
+  rival: Object.freeze({ rounds: 1, most: 1, reload: 30, gap: 10, range: [14, 75], cone: .1, chance: .05, after: 10 }),
 });
 export const BLAST = Object.freeze({
   /** m: cars this close explode; cars within `reach` flip (or, far out, get shoved). */
@@ -52,7 +53,7 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 export const launcher = (kind) => ({ rounds: ROCKET[kind].rounds, most: ROCKET[kind].most, reload: ROCKET[kind].reload, gap: 0, kind });
 
 export function createArsenal({ seed = 1 } = {}) {
-  return { tick: 0, next: 1, rockets: [], launchers: {}, rand: seed >>> 0, launches: 0, bursts: 0, pops: 0 };
+  return { tick: 0, racingTicks: 0, next: 1, rockets: [], launchers: {}, rand: seed >>> 0, launches: 0, bursts: 0, pops: 0 };
 }
 
 /** The car ahead that a rocket locks on to (or null): cars [{ key, x, z, ... }]. */
@@ -114,7 +115,7 @@ function crosses(p, q, c) {
 export function stepArsenal(a0, ctx) {
   const dt = ctx.dt ?? 1 / 60, cars = ctx.cars ?? [], events = [], blasts = [];
   const rand = seq((a0.rand + a0.tick * 2654435761) >>> 0);
-  let a = { ...a0, tick: a0.tick + 1, launchers: { ...a0.launchers } };
+  let a = { ...a0, tick: a0.tick + 1, racingTicks: (a0.racingTicks ?? 0) + (ctx.racing ? 1 : 0), launchers: { ...a0.launchers } };
   // (launchers reload and cool)
   for (const [k, l] of Object.entries(a.launchers)) {
     const kind = ROCKET[l.kind] ?? ROCKET.player;
@@ -133,7 +134,8 @@ export function stepArsenal(a0, ctx) {
     }
     // (a rival fires now and then at a car close ahead in its sights)
     const r = ROCKET.rival;
-    for (const k of ctx.rivals ?? []) {
+    // (not in the opening seconds, while the whole field is still bunched up)
+    for (const k of a.racingTicks * dt >= r.after ? ctx.rivals ?? [] : []) {
       const c = byKey.get(k);
       if (!c || c.loose || c.ghost) continue;
       const l = a.launchers[k] ?? launcher('rival');

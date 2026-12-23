@@ -63,10 +63,10 @@ test('no burst near a person: a confetti pop, and no car is moved', () => {
 test('rivals fire now and then at the car ahead, and the same seed plays the same', () => {
   const play = () => {
     const me = car('player', 0, -40), dax = car('race:dax', 0, 0);
-    return run(createArsenal({ seed: 9 }), () => ({ dt: 1 / 60, cars: [me, dax], racing: true, ground: () => 0, rivals: ['race:dax'] }), 60 * 20).events.filter((e) => e.type === 'fire').map((e) => e.rocket + '@' + e.by);
+    return run(createArsenal({ seed: 9 }), () => ({ dt: 1 / 60, cars: [me, dax], racing: true, ground: () => 0, rivals: ['race:dax'] }), 60 * 120).events.filter((e) => e.type === 'fire').map((e) => e.rocket + '@' + e.by);
   };
   const a = play(), b = play();
-  assert.ok(a.length >= 1 && a.length <= 4, 'a few launches in 20 s: ' + a.length);
+  assert.ok(a.length >= 1 && a.length <= 6, 'a few launches in 2 minutes: ' + a.length);
   assert.deepEqual(a, b);
 });
 

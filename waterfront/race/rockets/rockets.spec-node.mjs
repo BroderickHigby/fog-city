@@ -54,11 +54,30 @@ test('a rival fires at the player ahead now and then; the hit lifts his car and 
   const r = createRockets({ race, scene: new T.Scene(), player: () => ({ car: me }), seed: 5 });
   race.setPhase('racing');
   let hit = null;
-  race.run(60 * 40, () => { if (hit) return; const out = r.applyToPlayer(me, { roll: 0, pitch: 0, supports: undefined }); if (out.car !== me) hit = out; });
-  assert.ok(hit, 'hit within 40 s: ' + JSON.stringify(r.info()));
+  race.run(60 * 240, () => { if (hit) return; const out = r.applyToPlayer(me, { roll: 0, pitch: 0, supports: undefined }); if (out.car !== me) hit = out; });
+  assert.ok(hit, 'hit within 4 minutes: ' + JSON.stringify(r.info()));
   assert.ok(hit.car.vy > 3, 'lifted');
 });
 
 test('?rockets=0: nothing is made', () => {
   assert.equal(createRockets({ race: fakeRace([]), scene: new T.Scene(), enabled: false }), null);
+});
+
+test('a car thrown toward a person on the sidewalk stops short of them', () => {
+  const race = fakeRace([{ key: 'race:dax', x: 0, z: -30 }]);
+  const me = { x: 0, y: 0, z: 0, heading: 0, speed: 0 };
+  const person = { x: 9, z: -30 };
+  const r = createRockets({ race, scene: new T.Scene(), player: () => ({ car: me }), people: () => [person], seed: 2 });
+  race.setPhase('racing');
+  // (throw it by hand, sideways at 14 m/s toward the person, as a blast beside it would)
+  race.run(1);
+  const c = race.raceCars()[0];
+  r.info();
+  let closest = Infinity;
+  // (a burst at the car's left side: the blast throws it right, toward the person, but the person is 9 m off: no confetti rule there)
+  const w = r._blast({ key: 'race:dax', outcome: 'flip', kick: { x: 14, y: 4, z: 0 }, spin: { x: 0, y: 0, z: -2 }, by: 'player' });
+  assert.ok(w, 'thrown');
+  race.run(60 * 6, () => { const p = race.cars.get('race:dax').car; closest = Math.min(closest, Math.hypot(p.x - person.x, p.z - person.z) - .95); });
+  assert.ok(closest > 2, 'kept clear of the person: ' + closest.toFixed(2) + ' m');
+  assert.ok(c);
 });

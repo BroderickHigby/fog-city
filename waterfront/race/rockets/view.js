@@ -41,7 +41,9 @@ const POINT_VERT = /* glsl */`
   void main() {
     vTint = tint;
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    gl_PointSize = size * scale / max(.5, -mv.z);
+    // (no screen-filling puff: a point fades out as the camera comes within 3 to 9 m of it, and is never wider than 300 px)
+    vTint.a *= smoothstep(3.0, 9.0, -mv.z);
+    gl_PointSize = min(300.0, size * scale / max(.5, -mv.z));
     gl_Position = projectionMatrix * mv;
   }`;
 const POINT_FRAG = /* glsl */`
@@ -175,6 +177,7 @@ export function createRocketView({ scene, small = false }) {
     if (pod.parent !== body) { body.add(pod); podOn = null; }
     // (on the roof: about 1.45 m up, a little behind the middle)
     pod.position.set(0, 1.45, .25);
+    pod.scale.setScalar(.72);
     if (podOn !== on) { pod.visible = on; podOn = on; }
   }
 
@@ -188,7 +191,7 @@ export function createRocketView({ scene, small = false }) {
     }
     for (let i = 0; i < n * .7; i++) {
       const a = rnd() * Math.PI * 2, v = 3 * rnd();
-      smoke.spawn({ x: e.x + Math.cos(a), y: e.y + 1 + rnd() * 2, z: e.z + Math.sin(a), vx: Math.cos(a) * v, vy: 1.5 + rnd() * 2, vz: Math.sin(a) * v, s: (big ? 3.4 : 2.2) * (.6 + rnd()), g: 2.4, t: 2 + rnd() * 1.6, r: .2, gg: .19, b: .18, a: .75, up: .6 });
+      smoke.spawn({ x: e.x + Math.cos(a), y: e.y + 1 + rnd() * 2, z: e.z + Math.sin(a), vx: Math.cos(a) * v, vy: 1.5 + rnd() * 2, vz: Math.sin(a) * v, s: (big ? 2.6 : 1.8) * (.6 + rnd()), g: 1.6, t: 1.8 + rnd() * 1.4, r: .22, gg: .21, b: .2, a: .5, up: .6 });
     }
   }
   /** Confetti: a harmless pop (no blast near people). */
@@ -228,7 +231,7 @@ export function createRocketView({ scene, small = false }) {
       // (the trail: fire at the nozzle, smoke behind)
       const back = .7, fx = Math.sin(r.heading), fz = -Math.cos(r.heading);
       fire.spawn({ x: r.x - fx * back, y: r.y, z: r.z - fz * back, s: .9, g: -.5, t: .12, r: 1, gg: .9, b: .6, a: 1 });
-      smoke.spawn({ x: r.x - fx * back, y: r.y, z: r.z - fz * back, vx: (rnd() - .5), vy: .3 + rnd() * .5, vz: (rnd() - .5), s: .9, g: 2.8, t: 1.6 + rnd() * .6, r: .82, gg: .82, b: .8, a: .5, up: .3 });
+      smoke.spawn({ x: r.x - fx * back, y: r.y, z: r.z - fz * back, vx: (rnd() - .5), vy: .3 + rnd() * .5, vz: (rnd() - .5), s: .8, g: 2.2, t: 1.3 + rnd() * .5, r: .82, gg: .82, b: .8, a: .38, up: .3 });
     }
     // (wrecks burn, then smoulder)
     for (const [key, b] of burning) {
@@ -237,7 +240,7 @@ export function createRocketView({ scene, small = false }) {
       if (!p || b.t > ROCKET_VIEW.burn) { burning.delete(key); continue; }
       const heat = 1 - b.t / ROCKET_VIEW.burn;
       if (rnd() < .9 * heat + .1) fire.spawn({ x: p.x + (rnd() - .5) * 1.4, y: p.y + .9, z: p.z + (rnd() - .5) * 2.4, vy: 1.5 + rnd() * 2, s: 1.4 * (.6 + rnd()) * (.5 + heat), g: .4, t: .5 + rnd() * .4, r: 1, gg: .75, b: .4, a: .8 * heat + .2 });
-      if (rnd() < .5) smoke.spawn({ x: p.x + (rnd() - .5), y: p.y + 1.6, z: p.z + (rnd() - .5) * 2, vx: .4, vy: 2 + rnd() * 1.5, vz: .2, s: 2.2, g: 3, t: 2.6 + rnd(), r: .16, gg: .15, b: .15, a: .55 * (heat + .3), up: .4 });
+      if (rnd() < .5) smoke.spawn({ x: p.x + (rnd() - .5), y: p.y + 1.6, z: p.z + (rnd() - .5) * 2, vx: .4, vy: 2 + rnd() * 1.5, vz: .2, s: 1.8, g: 2, t: 2.2 + rnd(), r: .18, gg: .17, b: .17, a: .32 * (heat + .3), up: .4 });
     }
     for (const b of balls) {
       if (b.t === Infinity) continue;
