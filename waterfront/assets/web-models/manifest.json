@@ -1,0 +1,85 @@
+{
+ "method": 1,
+ "files": {
+  "models/ferry-building.glb": {
+   "source": "616d4e6c2bec7c8fb510e89a9da4c71ada11470170cb10771177f2a7cbba624f",
+   "web": "04663c537dcfaa76bcbcd80390fa0a7dd0ff982d0a61a449f1eeb274dbd71d62",
+   "bytes": 7968924
+  },
+  "models/crowd/dax.glb": {
+   "source": "95cc7cb2713f2238d315d2749101900adf8000bb709fea96f3fb775e07d1a52d",
+   "web": "b639e28feb6abf67c551c5bba7d3dc24bb869d81b4d37bda4e6e1e3c60ed9e7f",
+   "bytes": 1550264
+  },
+  "models/crowd/Female_Adult_01.glb": {
+   "source": "15f947a96bc013260204467dbf04a14a3bc6e3fc2ba230c9da3ef41c7ecd256d",
+   "web": "9a45ff96697c75d6ef0e0b18299ce26c3e3c583b409178f061fff4109bbf6a9a",
+   "bytes": 1119412
+  },
+  "models/crowd/Female_Adult_02.glb": {
+   "source": "e8b2b4d9e1a02b5fb9b1cbfef0fa81e196a344da0ee894b2daabffca3ec776b3",
+   "web": "6a6e66c69540c09103f969966270f459c884ed58035ed7e1492cb7610a02c97f",
+   "bytes": 877640
+  },
+  "models/crowd/Female_Adult_03.glb": {
+   "source": "2728933dda49db2685f971016004cbaeeb6160cc1632e03934b6d3e48b1dee3d",
+   "web": "aca270a11fa45079419e4dc13da067eda6cdd13b38f64c0b417eef1d98c284a4",
+   "bytes": 1223608
+  },
+  "models/crowd/Female_Adult_05.glb": {
+   "source": "559e19d4fb0dd224399c6e45fc6ad0bca1eb3860b65aedfb7e5f9f0d3cd73c88",
+   "web": "d0b479560053c8fc749ae28c20a364e3977f5730c326cd1007028ead57db8fef",
+   "bytes": 1099984
+  },
+  "models/crowd/Female_Adult_07.glb": {
+   "source": "d954e06fbdfb60ba50ba9ce91aeeb427849103eb7bd2a48a88afd57f4dd2b131",
+   "web": "bc7cb311919d0509f5bfacb7c9898a85ab2130641f0acbd3d2cc3d3483254a7e",
+   "bytes": 1142988
+  },
+  "models/crowd/Female_Adult_09.glb": {
+   "source": "ed013ffcb646fedd6c3b27eee1ca3ef5dd402b89918ec661dd2c4279c1f40389",
+   "web": "1c8ee3174cce7c56110dfd58d80161f0718b93710b159829ec49e8fab1b60c24",
+   "bytes": 1149732
+  },
+  "models/crowd/Female_Adult_11.glb": {
+   "source": "a76ce1aa97db2410e368915bd58b444349e1f7b426fcf34ab96f5380a8d47cc2",
+   "web": "89f43a2566bdd2c943a935decbb2b181a0cf4ac1513ba0caabfb9bf5fd9518c2",
+   "bytes": 1135512
+  },
+  "models/crowd/Male_Adult_02.glb": {
+   "source": "63bd02082bdd8d3dac63f7ae1cb4f6c008aa64beda774d5cc3ba388aa163e5a4",
+   "web": "1ae29eac6c1cbeea625cad691c9797b9b18bd62ff083728bfd393dfbbd468c73",
+   "bytes": 774832
+  },
+  "models/crowd/Male_Adult_03.glb": {
+   "source": "abd84a87cc7b10f1e9f4f00f183d76d1a9beac675f424b5ee8ed53e61d23a831",
+   "web": "7e111a6e0cf7801a84b2690762a6b685ef019726b43ea96cdc424d49e4ccb4f0",
+   "bytes": 1425380
+  },
+  "models/crowd/Male_Adult_04.glb": {
+   "source": "92cd8e66a1397c8b23c5daa38da1b22fabf03b1c94ad686f350f708445db30ab",
+   "web": "ef7b4bf2663121b90dfe8a8a26f874ba6cafa5cd02131eff56f649ad965718a2",
+   "bytes": 1155464
+  },
+  "models/crowd/Male_Adult_06.glb": {
+   "source": "f17dfcf69ade30b086ffb41cd7980e604b4bf828059740f02e9da50d980a6764",
+   "web": "755fc7853d95597741a2570f9eec7192bbc02bf99acf2cd50ed17e920056a5a1",
+   "bytes": 1105532
+  },
+  "models/crowd/Male_Adult_08.glb": {
+   "source": "d3dbac870fbf05c65fadca583a9c42bd282f7fae1f617a1c879b748670343263",
+   "web": "884f48f6102a3d9a3a4fae3d73b27c64d512964ab0bdbf1b30a29a04fc69be76",
+   "bytes": 1051768
+  },
+  "models/crowd/Male_Adult_10.glb": {
+   "source": "0225013f137b8ba4759be815accf22a79f9b8cbed9b26b41925ec98f46abdc8b",
+   "web": "2ebe86c284f009d857497db42526433905b8c2fe7f3a147d009608b758d91314",
+   "bytes": 1058784
+  },
+  "models/crowd/Male_Adult_12.glb": {
+   "source": "ecea52827cb058947ccf6059677261353d26618b3c309d55b0c8180847067acc",
+   "web": "f1296e3686b83fa1869350f24a361b8f1cef91b3393911251797bde109b7db97",
+   "bytes": 992788
+  }
+ }
+}
