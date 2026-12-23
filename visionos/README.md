@@ -3783,6 +3783,15 @@ The cloud cannot measure or judge these:
     as the game draws it rather than khaki, 640 Davis's brick clay red-brown with grey mortar (no
     purple), the pale shed past Pier 19 there rather than brick, and whether any recoloured face
     looks flat or blotched beside its neighbours in either eye.
+72. **The game's cuts into its ground and paints over it** (Dec 23: `ground-paint-<place>` cut-outs
+    1.5 cm over the ground, the lattice cut away seaward of the game's shorelines): at route metre
+    300 look right past the bike lane and say whether Pier ½'s beige panels run to the seawall with
+    the basin's water beyond (no grass on the panels, no pale shelves over the water), whether the
+    cut's edge along the piers and the Fisherman's Wharf shore shows steps (pieces down to 0.31 m),
+    whether Pier 27's plaza at metre 1,500 shows its turf, paving and red kerbs, whether a paint
+    flickers against the ground 1.5 cm under it from far off, and whether the seawalls' sand meets
+    the water in a clean line (no pale saw teeth along Pier 27 and the basins) with no shine on the
+    wet edge.
 
 ## Street scenery from the running game
 
@@ -4713,6 +4722,55 @@ light beside the sun is the game's (`--sky-lit` draws the old light). `tests/sky
 recomputes the game's light from above and below from its terms and holds the picture to them.
 Not carried: the game's post grade (contrast 1.12, saturation 1.05) and its ambient occlusion. The
 sun's level against this light on the headset is unmeasured (hardware item 3).
+
+The ground is cut and painted where the game's is (Dec 23). After the city's own ground shader the
+waterfront edits the tiles' shared ground material in place (`waterfront/city/surface.js`), and two
+kinds of edit change what the ground is beside the course. Cuts: `fishermans-wharf/shore.js` hides
+the ground seaward of three surveyed shorelines (Piers 1 to 7, Fisherman's Wharf, Pier 39; one
+mask picture at 2 px a metre) and `city/rincon-paving.js` beyond Rincon Park's seawall, so the bay
+shows where the 10 m lattice stands over it. Paints, laid after the grass: Pier ½'s concrete panels
+north of the Ferry Building (`city/pier-half-paving.js`), Pier 27's surveyed plaza with its paving,
+turf, planting and red kerbs (`embarcadero/plaza-paving.js`) and Rincon's promenade pavers. Until
+Dec 23 the app drew none of them: north of the Ferry Building its lattice stood over the basin as
+pale-blue saw teeth and grass grew where the game lays Pier ½'s beige panels (picture
+`pier-half-ground-game-vs-vision.png`). `tools/capture-ground-edits.mjs` runs the game's page in
+Chromium and draws, with its own `fc:ground` material, a flat square over each edited place from
+straight above (five windows round the game's own bounds, 2 to 20 texels a metre); its edits to the
+shader set the ground's colour to black and then white just before the first paint and read out
+the colour the paints leave and their roughness before the light, so the two draws give how much
+each paint covers and its own colour, and a pixel the game cuts is never written. The pictures
+(`Resources/GroundEdits`, 0.35 MB) and their record go with a `--check`. The scene
+(`tools/ground-edits.mjs`) cuts the lattice where the game draws under half: a triangle the cut
+crosses is quartered down to five times (0.31 m legs) and each piece kept or dropped, in its
+parent's colour and grass (1,298 triangles dropped, 1,348 cut into 62,720 pieces over 12 tiles,
+counting the shore's blended pieces below); the
+pieces' grass keeps its places. Each paint lies 1.5 cm over the ground (over the grass at 1 cm,
+under the lawn beds at 2 cm) on the ground's own triangles in a `ground-paint-<place>` material, its
+colour (JPEG) cut out at half by how much the game paints (a grey picture), with the paint's
+roughness, and the grass under a paint is cut away as a cut cuts the ground (RealityKit's depth
+would otherwise decide between two layers 5 mm apart). `tests/ground-edits.spec-node.mjs` holds
+the cuts to the game's own mask read as its shader reads it (over 99.5% of texels agree in each of
+the three boxes) and the scene's ground to them. Not carried: Torpedo Wharf's cut and Fort Point's
+photograph (both off the slice), the paints' fine relief.
+
+Two more things about the ground at the water's edge came out of the same look at the seawalls. The
+game draws the lattice with its vertices' colours blended across each triangle, so a triangle from a
+seawall's sand to a corner in the water's colour fades from one into the other; RealityKit's
+materials take no vertex colours, so the app gives a triangle one colour (its first corner's) and
+the shore stood out in pale saw teeth along Pier 27 and the basins. Each triangle with corners both
+in and out of the water's blues is now cut where the corner colour nearest the game's blend
+changes, and each piece takes that corner's colour (`ground-edits.mjs` `blendShore`, before the
+cuts): the blend is linear across a triangle, so between sand and water that is the straight line
+where the game's fade is half-way, and a triangle becomes about three (3,804 triangles over 25
+tiles into 12,640 pieces). A piece keeps one of the
+game's own colours because the export draws the ground in eight colour materials clustered over the
+slice: a first try that gave 1.25 m pieces the blend's own in-between greys moved those (one landed
+where no paving picture is made) and would have drawn some as the grass's green, and it made 240,000
+pieces. The clusters are now counted on the tiles' own triangles, before the blend and the cuts
+split them. And the ground in the
+water's colours itself (the wet edges the tiles carry) was drawn glossy (roughness 0.12) like the
+bay since the first export; the game draws it as any ground, matte with no paving, so it is now
+plain ground at roughness 0.95.
 
 Junctions are drawn as the web game's street-detail layer draws them: the asphalt patch over
 each junction box, crosswalks and stop bars, built by `src/render/street-markings.ts` from the

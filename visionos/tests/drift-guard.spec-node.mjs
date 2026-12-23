@@ -4450,7 +4450,7 @@ test("the game still grows its ground cover as ground-cover.mjs runs it, and dra
   assert.ok(layout.includes('const cover = createGroundCover({ roads: loaded.roads, cells: loaded.world.cells });'), 'ground-cover.mjs: the game\'s roads and cells');
   // the capture's edits read out of the game's own shader text, each once
   for (const [name, [from]] of Object.entries(COVER_EDITS)) assert.equal(cover.split(from).length - 1, 1, `ground-cover.js: ${name}: ${from}`);
-  assert.ok(exporter.includes('const part = coverPart(t.ground, cover, coverPlan);'), 'export-scene.mjs: the cover over each tile\'s ground');
+  assert.ok(exporter.includes('clipUnderPaint(coverPart(t.ground, cover, coverPlan), groundPaint);'), 'export-scene.mjs: the cover over each tile\'s ground, but under the game\'s paints');
 });
 
 test('the game still lays its photographed coastal ground as ground.js and main.js have it, drawn with the shader capture-coastal-ground.mjs reads out', async () => {

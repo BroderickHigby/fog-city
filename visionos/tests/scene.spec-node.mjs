@@ -64,15 +64,22 @@ test("the tiles' ground on the water plane is left out as the game's streamer le
   const { seaGround } = fresh.scene.city;
   assert.equal(seaGround.source, 'src/render/tile-streamer.ts dropWaterTriangles');
   assert.ok(seaGround.tiles >= 20 && seaGround.triangles > 1000, JSON.stringify(seaGround));
-  // what still lies on the water plane is ground the conform lowered after the drop, as in the game
+  // what still lies on the water plane is ground the conform lowered after the drop, as in the game, and
+  // the parts of the game's own triangles next to it that the cuts and the shore's blend make pieces of
+  // (ground-edits.mjs): so by plan area, the ground's own (not the grass's and the paints' layers over it)
   const city = readFCMesh(fresh.files.get('city.fcm'));
   let wet = 0;
   for (const node of city.header.nodes) for (const p of node.parts) {
-    if (!city.header.materials[p.material].name.startsWith('ground-')) continue;
+    if (!/^ground-\d/.test(city.header.materials[p.material].name)) continue;
     const { positions: P, indices: I } = city.part(p);
-    for (let f = 0; f < I.length; f += 3) if ([0, 1, 2].every((k) => P[I[f + k] * 3 + 1] <= 0.02)) wet++;
+    for (let f = 0; f < I.length; f += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => I[f + k] * 3);
+      if ([a, b, c].every((v) => P[v + 1] <= 0.02)) wet += Math.abs((P[b] - P[a]) * (P[c + 2] - P[a + 2]) - (P[c] - P[a]) * (P[b + 2] - P[a + 2])) / 2;
+    }
   }
-  assert.ok(wet < seaGround.triangles / 3, `${wet} ground triangles on the water plane`);
+  assert.ok(seaGround.areaM2 > 20000, JSON.stringify(seaGround));
+  // (the drop takes the open bay's big triangles: 3.9 km² of it; a hundredth of that is 38,000 m²)
+  assert.ok(wet < seaGround.areaM2 / 100, `${Math.round(wet)} m² of ground on the water plane, of ${seaGround.areaM2} m² dropped`);
 });
 
 test('the city is cut into squares the app can leave out by distance: blocks and each road layer, every triangle in its own square', () => {
@@ -294,8 +301,10 @@ function drawnTop(x, z, { paint = true } = {}) {
     const mats = city.header.materials;
     for (const node of city.header.nodes) for (const p of node.parts) {
       const name = mats[p.material].name;
-      // (the road wear lies a few tenths of a millimetre over the road, the far double yellow 2 cm: layers, as the paint is, and not the road)
-      if (!/^(ground|road)/.test(name) || name.startsWith('road-wear-') || name.startsWith('road-air-')) continue;
+      // (the road wear lies a few tenths of a millimetre over the road, the far double yellow 2 cm, the
+      // game's paints over its ground 1.5 cm (Pier 27's plaza paving reaches the course): layers, as the
+      // paint is, and not the road)
+      if (!/^(ground|road)/.test(name) || name.startsWith('road-wear-') || name.startsWith('road-air-') || name.startsWith('ground-paint-')) continue;
       const { positions: P, indices } = city.part(p);
       for (let i = 0; i < indices.length; i += 3) {
         const t = [indices[i] * 3, indices[i + 1] * 3, indices[i + 2] * 3].flatMap((a) => [P[a], P[a + 1], P[a + 2]]);

@@ -1,0 +1,175 @@
+{
+ "format": "fog-city-vision-ground-edits",
+ "formatVersion": 1,
+ "source": "the running web game's ground material (src/render/materials.ts fc:ground with every waterfront edit, waterfront/city/surface.js), drawn by visionos/tools/capture-ground-edits.mjs",
+ "weather": "clear",
+ "lookLevel": "high",
+ "three": "186",
+ "material": "fc:ground:v2|wf:pier-half-paving|fort-point-naip-1|rincon-path-false|pier27-survey-paving|fishermans-wharf|torpedo-wharf-water|wf:ground-cover:v1|point-lobos:v1|fc:surface:concrete:v2",
+ "supersample": 2,
+ "paintFloor": 0.02,
+ "areas": [
+  {
+   "id": "north-piers",
+   "source": "waterfront/fishermans-wharf/shore.js",
+   "window": [
+    -360,
+    -571,
+    130,
+    -87
+   ],
+   "pxPerM": 2,
+   "width": 980,
+   "height": 968,
+   "carry": [
+    "cut"
+   ],
+   "pictures": {
+    "drawn": {
+     "file": "north-piers-drawn.png",
+     "sha256": "8939a506b590348d7fb727e432219d762335ee8ffa53b0bfc0845567395ca2ff"
+    }
+   },
+   "cutShare": 0.5724,
+   "paintedShare": 0.0028
+  },
+  {
+   "id": "fishermans-wharf",
+   "source": "waterfront/fishermans-wharf/shore.js",
+   "window": [
+    -2588,
+    -1848,
+    -1169,
+    -1292
+   ],
+   "pxPerM": 2,
+   "width": 2838,
+   "height": 1112,
+   "carry": [
+    "cut"
+   ],
+   "pictures": {
+    "drawn": {
+     "file": "fishermans-wharf-drawn.png",
+     "sha256": "70a5466f8c4e6485e3f7d6293adab34c1a2fb0f1383bdfabe6ea908b7c022e0c"
+    }
+   },
+   "cutShare": 0.5821,
+   "paintedShare": 0.002
+  },
+  {
+   "id": "rincon",
+   "source": "waterfront/city/rincon-paving.js",
+   "window": [
+    137,
+    234,
+    470,
+    533
+   ],
+   "pxPerM": 4,
+   "width": 1332,
+   "height": 1196,
+   "carry": [
+    "cut",
+    "paint"
+   ],
+   "pictures": {
+    "drawn": {
+     "file": "rincon-drawn.png",
+     "sha256": "7c100f36fb0f5e41df0c75290f6d4b2cdabf15138a2b2858803a81a26e69df82"
+    },
+    "colour": {
+     "file": "rincon-colour.jpg",
+     "sha256": "fbd7c5c843762a2fb6a399de196728410613b55c71446dbef849dd14053f15ae",
+     "quality": 0.92
+    },
+    "alpha": {
+     "file": "rincon-alpha.png",
+     "sha256": "091c9c8d522cf91c467a549ea8b8de675163b246b80fa936dfa99ac1cc0d68c1"
+    }
+   },
+   "cutShare": 0.4155,
+   "paintedShare": 0.1774,
+   "roughness": 0.955
+  },
+  {
+   "id": "pier-half",
+   "source": "waterfront/city/pier-half-paving.js",
+   "window": [
+    -108,
+    -129,
+    -54,
+    -68
+   ],
+   "pxPerM": 20,
+   "width": 1080,
+   "height": 1220,
+   "carry": [
+    "paint"
+   ],
+   "pictures": {
+    "colour": {
+     "file": "pier-half-colour.jpg",
+     "sha256": "990da79a4a29f2fb9c3b6aedbe2605af656435f1daabe5a28af9e5070df56e39",
+     "quality": 0.92
+    },
+    "alpha": {
+     "file": "pier-half-alpha.png",
+     "sha256": "a1e0742271c5620fc408f892ae1fd21181e50dd2b6381bf60f850f9e5b3177d2"
+    }
+   },
+   "cutShare": 0.2712,
+   "paintedShare": 0.2597,
+   "roughness": 0.941
+  },
+  {
+   "id": "pier-27",
+   "source": "waterfront/embarcadero/plaza-paving.js",
+   "window": [
+    -780,
+    -1032,
+    -610,
+    -830
+   ],
+   "pxPerM": 8,
+   "width": 1360,
+   "height": 1616,
+   "carry": [
+    "paint"
+   ],
+   "pictures": {
+    "colour": {
+     "file": "pier-27-colour.jpg",
+     "sha256": "7c39b7f979fc06674c4b19295d236bd18fbbf188f39789824213c2e69eee3e98",
+     "quality": 0.92
+    },
+    "alpha": {
+     "file": "pier-27-alpha.png",
+     "sha256": "618dbeb9a79f3150e14327ca4a1ebb5edd649e72d39f3a6721e3122db970da57"
+    }
+   },
+   "cutShare": 0,
+   "paintedShare": 0.315,
+   "roughness": 0.935
+  }
+ ],
+ "errors": [],
+ "inputs": {
+  "waterfront/city/surface.js": "280348767ec96ede18dc9e89afb37ea03acb58ee47b134c88b6f94f6a5580166",
+  "waterfront/fishermans-wharf/shore.js": "b059ef9940d58b650298c4b2b122d511f17ad6cdeb9b820900f979fe72bdda9a",
+  "waterfront/fishermans-wharf/shore-mask.png": "d76cf25f7fc09377b4f8229058c4e9116d45c359dd229bf8adf3f19988f7b2b1",
+  "waterfront/city/rincon-paving.js": "79b8909d78edd65ab5b0a362877cd7d533196ccdf0f01ce58ab115816498c09d",
+  "waterfront/south-waterfront/sites.mjs": "9e3c7dace466058dc7e396e435d2f7e38f20846ce423c881ccfa717095ab28d8",
+  "waterfront/city/pier-half-paving.js": "a33651739696b8ddd90796e970790b27f678f9a46b0d73f2a327b4bbcb97caff",
+  "waterfront/embarcadero/plaza-paving.js": "d61651b79902b0b7aeb0b83750b8e0d5f55fb421c83e638df4f4b98f1d545260",
+  "waterfront/embarcadero/terminal-plaza.mjs": "4d52365807c2b408bd2448f8fc6cdf20ef01072709ad9454426eccb87862c3ff",
+  "waterfront/marine-drive/wharf-water.js": "0f2abe34b2dbeda9899d39853fcbd0179e641d0e0c45d87939119962e36cdb9f",
+  "waterfront/landscape/fort-point-cover.js": "d3f4250f635eb12f46711ab6f41dd85ebad261053cdec8424e32c035edd93a22",
+  "waterfront/city/ground-cover.js": "7565d7293407a125ac428134f8b91f776a4c7cd631bf72895940bf14fd5a13ea",
+  "src/render/materials.ts": "383b0748c3843ed83737a467eb3d0af4b60e826fab02c43c0a556660c15c315d",
+  "src/render/surface-textures.ts": "b5f6a2449df41d7ced105fec28b682ce371d80f754b29cb19ec52e37afb3f460",
+  "visionos/tools/capture-ground-edits.mjs": "5af40acc068ae695318d037568c8d4b196207174971ee5ba8bc2d0dae6373810",
+  "areas": "ddafef6b40b931b0ca4618c59ecd27bd8b03ef7ae4c4764e0f36ca1cfd81d8f6",
+  "weather": "clear"
+ }
+}

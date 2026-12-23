@@ -72,6 +72,8 @@ import { readSurfaceScans, asphaltWeight, groundShares, warmPaving, SURFACE_SOUR
 import { readRoadPaint, PAINT, PAINT_WEAR, PAINT_FAR, paintWorn, levelOf, levelUv, ROAD_PAINT_SOURCE } from './capture-road-paint.mjs';
 import { coverLayout, coverUv, COVER } from './ground-cover.mjs';
 import { readGroundCover, AMOUNT_SCALE } from './capture-ground-cover.mjs';
+import { readGroundEdits, groundEditsStale } from './capture-ground-edits.mjs';
+import { groundCuts, cutGround, groundPaints, paintPart, clipUnderPaint, blendShore, isWaterColour, CUT_SPLITS, PAINT_LIFT_M, PAINT_CUTOFF } from './ground-edits.mjs';
 import { readCoastalGround, SITE_LIFT } from './capture-coastal-ground.mjs';
 import { readParkGround, PARK_CUTOFF } from './capture-park-ground.mjs';
 import { parkEdges, cityCurbs, wayLine, curbChunks, dressedBy, gridPieces, faceSplit, bandSplit, edgePart, edgeHash } from './park-edges.mjs';
@@ -374,7 +376,8 @@ function splitAtHeight(poly, at) {
 // ---------- city tiles ----------
 const tileXY = (name) => name.slice(1).split('_').map(Number);
 
-async function readTile(name) {
+/** A city tile's layers as the export reads them (world positions and normals, colours as the tile has them). */
+export async function readTile(name) {
   const doc = await (await reader()).read(fileURLToPath(new URL(`public/tiles/sf/${name}.glb`, root)));
   const out = {};
   for (const node of doc.getRoot().listNodes()) {
@@ -1049,7 +1052,17 @@ async function exportCity(slice) {
   const near = (x, z) => nearRoute(x, z, DRAPE_KEEP.nearM);
   // Ground on the water plane is dropped so the bay shows through (src/render/tile-streamer.ts: the
   // game's own dropWaterTriangles, on the tile as surveyed, before its conform, as the streamer does it)
-  const water = { tiles: 0, triangles: 0 };
+  // (with the plan area dropped, m²: the cuts and the shore's blend below split the ground's triangles, so
+  // what is left on the water plane is measured by area, not counted)
+  const water = { tiles: 0, triangles: 0, areaM2: 0 };
+  const planArea = (pos, indices) => {
+    let sum = 0;
+    for (let f = 0; f < indices.length; f += 3) {
+      const a = indices[f] * 3, b = indices[f + 1] * 3, c = indices[f + 2] * 3;
+      sum += Math.abs((pos[b] - pos[a]) * (pos[c + 2] - pos[a + 2]) - (pos[c] - pos[a]) * (pos[b + 2] - pos[a + 2])) / 2;
+    }
+    return sum;
+  };
   for (const t of data) {
     if (!t.ground) continue;
     const geo = new BufferGeometry();
@@ -1057,9 +1070,54 @@ async function exportCity(slice) {
     geo.setIndex(new BufferAttribute(Uint32Array.from(t.ground.indices), 1));
     const dropped = dropWaterTriangles(geo, NO_MOVE);
     if (!dropped) continue;
+    const before = planArea(t.ground.pos, t.ground.indices);
     t.ground.indices = Array.from(geo.getIndex().array);
-    water.tiles++; water.triangles += dropped;
+    water.tiles++; water.triangles += dropped; water.areaM2 += before - planArea(t.ground.pos, t.ground.indices);
   }
+  water.areaM2 = Math.round(water.areaM2);
+  // The game's cuts into its ground (capture-ground-edits.mjs, from its own ground material: shore.js's
+  // surveyed shorelines at Piers 1 to 7, Fisherman's Wharf and Pier 39, Rincon's seawall), on the tile as
+  // surveyed: the lattice there stands over the bay as shelves where the game shows the water. The grass's
+  // layout (ground-cover.mjs, a flag a vertex) grows with the pieces a cut makes.
+  const edits = readGroundEdits();
+  if (!edits) throw new Error('no ground edit pictures: run node visionos/tools/capture-ground-edits.mjs');
+  const editsStale = groundEditsStale();
+  if (editsStale.length) throw new Error(`the ground edit pictures are stale (${editsStale.join(', ')}): run node visionos/tools/capture-ground-edits.mjs`);
+  const coverPlan = await coverLayout(slice);
+  const coverTiles = new Map(coverPlan.tiles.map((t) => [t.name, t]));
+  const shoreCuts = groundCuts(edits.record, edits.files);
+  const groundCut = { tiles: 0, dropped: 0, split: 0, pieces: 0 };
+  // (the ground's colours counted first, on the tiles' own triangles: the blend and the cuts below keep
+  // those colours but split triangles into many pieces, which would weigh the shore's in the count)
+  const key = (col, v) => [col[v * 4], col[v * 4 + 1], col[v * 4 + 2]].map((c) => round(c, 4)).join(',');
+  const groundColors = new Map();
+  for (const t of data) {
+    const m = t.ground; if (!m) continue;
+    for (let i = 0; i < m.indices.length; i += 3) { const k = key(m.col, m.indices[i]); groundColors.set(k, (groundColors.get(k) ?? 0) + 1); }
+  }
+  // (then the shore's colours blended as the game blends them across a triangle, ground-edits.mjs blendShore)
+  const shoreBlend = { tiles: 0, triangles: 0, pieces: 0 };
+  for (const t of data) {
+    if (!t.ground) continue;
+    const cover = coverTiles.get(t.name);
+    const got = blendShore(t.ground, cover?.green ?? null, isWaterColour);
+    if (!got.ground) continue;
+    t.ground = got.ground;
+    if (cover) coverTiles.set(t.name, { ...cover, green: got.green });
+    shoreBlend.tiles++; shoreBlend.triangles += got.blended; shoreBlend.pieces += got.pieces;
+  }
+  for (const t of data) {
+    if (!t.ground) continue;
+    const cover = coverTiles.get(t.name);
+    const got = cutGround(t.ground, cover?.green ?? null, shoreCuts);
+    if (!got.ground) continue;
+    t.ground = got.ground;
+    if (cover) coverTiles.set(t.name, { ...cover, green: got.green });
+    groundCut.tiles++; groundCut.dropped += got.stats.dropped; groundCut.split += got.stats.split; groundCut.pieces += got.stats.pieces;
+  }
+  // (and its paints over the ground, after its grass: Pier ½'s panels, Pier 27's plaza, Rincon's pavers)
+  const groundPaint = groundPaints(edits.record, edits.files);
+  const paintTriangles = Object.fromEntries(groundPaint.map((p) => [p.area.id, 0]));
   const conformed = { vertices: 0, most: 0, ribbonTriangles: 0, cut: 0, drawnTriangles: 0, mostLeftFlat: 0 };
   for (const t of data) for (const layer of ['ground', 'roads', 'freeways']) {
     const pos = t[layer]?.pos; if (!pos) continue;
@@ -1070,11 +1128,10 @@ async function exportCity(slice) {
     }
     if (layer !== 'ground') t[layer] = drapeRibbons(t[layer], over(pos), conformed, near);
   }
-  // colours across the whole slice
-  const key = (col, v) => [col[v * 4], col[v * 4 + 1], col[v * 4 + 2]].map((c) => round(c, 4)).join(',');
-  const groundColors = new Map(), buildingColors = new Map(), roadColors = new Map();
+  // colours across the whole slice (the ground's counted above)
+  const buildingColors = new Map(), roadColors = new Map();
   for (const t of data) {
-    for (const [name, map] of [['ground', groundColors], ['roads', roadColors], ['freeways', roadColors], ['buildings', buildingColors]]) {
+    for (const [name, map] of [['roads', roadColors], ['freeways', roadColors], ['buildings', buildingColors]]) {
       const m = t[name]; if (!m) continue;
       for (let i = 0; i < m.indices.length; i += 3) { const k = key(m.col, m.indices[i]); map.set(k, (map.get(k) ?? 0) + 1); }
     }
@@ -1124,7 +1181,7 @@ async function exportCity(slice) {
   const wallPlain = image('wall-plain', greyTexture(128, 4, 7, 214, 250));
   const windowSets = GLAZING.map((c) => (c.g > 0 ? windowTextures(c.g) : null));
   const windowTex = windowSets.map((w, i) => (w ? { albedo: image(`windows-${GLAZING[i].id}`, w.albedo), rough: image(`windows-${GLAZING[i].id}-roughness`, w.roughness) } : null));
-  const isWater = (c) => c[2] > c[0] * 1.6 && c[2] > c[1] * 1.08;
+  const isWater = isWaterColour;
   function material(id, make) {
     if (!matIndex.has(id)) { materials.push({ name: id, ...make() }); matIndex.set(id, materials.length - 1); }
     return matIndex.get(id);
@@ -1134,17 +1191,21 @@ async function exportCity(slice) {
   const patchSurfaces = [];
   // The game's grass and scrub on the ground (city/ground-cover.js), over the paving as much as the
   // game's cover is: capture-ground-cover.mjs's pictures of its own ground material, in ground-cover.mjs's places.
-  const coverPlan = await coverLayout(slice);
   const coverShot = readGroundCover();
   if (!coverShot) throw new Error('no ground cover pictures: run node visionos/tools/capture-ground-cover.mjs');
   if (coverShot.record.layout.hash !== coverPlan.hash) throw new Error('the ground cover pictures are of another layout: run node visionos/tools/capture-ground-cover.mjs');
-  const coverTiles = new Map(coverPlan.tiles.map((t) => [t.name, t]));
-  const coverStats = { triangles: 0, tiles: 0 };
+  const coverStats = { triangles: 0, tiles: 0, underPaint: 0, cutByPaint: 0 };
   const matCover = () => material('ground-cover', () => {
     images.push({ name: 'ground-cover-colour', bytes: coverShot.files.get('colour'), mime: 'image/jpeg' });
     const baseTex = images.length - 1, opacityTex = image('ground-cover-amount', coverShot.files.get('amount'));
     // (the game's ground roughness where the scan does not reach: materials.ts fcSurfaceRoughness, mix( 0.87, 0.98, noise ))
     return { base: [1, 1, 1, 1], roughness: 0.925, metallic: 0, baseTex, opacityTex, alpha: 'blend', wrap: 'clamp', cover: true };
+  });
+  // the game's paint over its ground in a few places, cut out by how much it paints there (ground-edits.mjs)
+  const matPaint = (rec) => material(`ground-paint-${rec.id}`, () => {
+    images.push({ name: `ground-paint-${rec.id}-colour`, bytes: edits.files.get(rec.pictures.colour.file), mime: 'image/jpeg' });
+    const baseTex = images.length - 1, opacityTex = image(`ground-paint-${rec.id}-alpha`, edits.files.get(rec.pictures.alpha.file));
+    return { base: [1, 1, 1, 1], roughness: rec.roughness, metallic: 0, baseTex, opacityTex, alpha: 'mask', cutoff: PAINT_CUTOFF, wrap: 'clamp' };
   });
   // the photographed open ground by the Marina, each site in its own pictures (capture-coastal-ground.mjs)
   const coastal = readCoastalGround();
@@ -1196,7 +1257,9 @@ async function exportCity(slice) {
   });
   const matGround = (j) => material(`ground-${j}`, () => {
     const c = groundK.centres[j];
-    if (isWater(c)) return { base: base(c), roughness: 0.12, metallic: 0, baseTex: null, water: true };
+    // (the ground in the water's colours, beside the bay: the game draws it as any ground, matte, its
+    // colour with no paving or scan, as groundShares gives it; until Dec 23 it shone like the bay)
+    if (isWater(c)) return { base: base(c), roughness: 0.95, metallic: 0, baseTex: groundTex, water: true };
     // (materials.ts and surface-textures.ts: how much paving and scan the game gives this colour)
     const shares = groundShares(c);
     if (shares.weight < 0.001) return { base: base(c), roughness: 0.95, metallic: 0, baseTex: groundTex };
@@ -1307,8 +1370,14 @@ async function exportCity(slice) {
     }
     const cover = t.ground && coverTiles.get(t.name);
     if (cover) {
-      const part = coverPart(t.ground, cover, coverPlan);
+      // (none where the game's paint covers it: the paint is laid after the grass, over it)
+      const { part, dropped, split } = clipUnderPaint(coverPart(t.ground, cover, coverPlan), groundPaint);
+      coverStats.underPaint += dropped; coverStats.cutByPaint += split;
       if (part.indices.length) { add(matCover(), part); coverStats.triangles += part.indices.length / 3; coverStats.tiles++; }
+    }
+    if (t.ground) for (const p of groundPaint) {
+      const part = paintPart(t.ground, p);
+      if (part.indices.length) { add(matPaint(p.area), part); paintTriangles[p.area.id] += part.indices.length / 3; }
     }
     if (t.ground) {
       const [ti, tj] = t.name.match(/^t(-?\d+)_(-?\d+)$/).slice(1).map(Number);
@@ -1650,6 +1719,12 @@ async function exportCity(slice) {
     coastal: { record: coastal.record, files: coastal.files, sites: coastalSites, alpha: coastalAlpha },
     // (the tiles' ground on the water plane, dropped as the game drops it)
     seaGround: { source: 'src/render/tile-streamer.ts dropWaterTriangles', ...water },
+    // (the game's own cuts into its ground and paints over it: capture-ground-edits.mjs, ground-edits.mjs)
+    // (and the shore's colours blended across the lattice's triangles as the game's vertex colours blend)
+    shoreBlend,
+    groundEdits: { source: edits.record.source, material: edits.record.material, splits: CUT_SPLITS, ...groundCut, paintLiftM: PAINT_LIFT_M, paintCutoff: PAINT_CUTOFF,
+      areas: edits.record.areas.map((a) => ({ id: a.id, window: a.window, pxPerM: a.pxPerM, carry: a.carry, ...(a.roughness !== undefined ? { roughness: a.roughness, triangles: paintTriangles[a.id] } : {}) })),
+      pictures: Object.fromEntries(edits.record.areas.flatMap((a) => Object.values(a.pictures).map((f) => [f.file, f.sha256]))) },
     asphalt: { source: SURFACE_SOURCE, sizeM: asphaltM, colourScale: asphalt.colourScale, pictures: Object.fromEntries(Object.entries(asphalt.files).map(([ch, f]) => [ch, f.sha256])), roads: scanned },
     paving: { source: 'src/render/materials.ts', scanM: concrete.sizeM, windowM: pavingM, colourScale: concrete.colourScale, pictures: Object.fromEntries(Object.entries(concrete.files).map(([ch, f]) => [ch, f.sha256])), grounds: paved },
     // (the strips' finishes by roadside.js's part: 0, -3 and the forecourt's -5 are carried; -1 and -4 take the deck's)
@@ -4127,7 +4202,7 @@ export async function exportScene(id = 'embarcadero') {
     slice: { id: slice.sliceId, version: slice.sliceVersion },
     sceneVersion: sha256(JSON.stringify(hashes)).slice(0, 16),
     exporter: 'visionos/tools/export-scene.mjs',
-    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, seaGround: city.seaGround, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks, roadWear: city.roadWear, bikeLane: city.bikeLane, groundCover: city.groundCover, coastalGround: city.coastalGround, parkGround: city.parkGround, roadPaint: city.roadPaint, roadAir: city.roadAir, facades: city.facades, gameModels: city.gameModels, buildingCuts: city.buildingCuts },
+    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M, seaGround: city.seaGround, shoreBlend: city.shoreBlend, groundEdits: city.groundEdits, asphalt: city.asphalt, paving: city.paving, sidewalks: city.sidewalks, roadWear: city.roadWear, bikeLane: city.bikeLane, groundCover: city.groundCover, coastalGround: city.coastalGround, parkGround: city.parkGround, roadPaint: city.roadPaint, roadAir: city.roadAir, facades: city.facades, gameModels: city.gameModels, buildingCuts: city.buildingCuts },
     sideCurbs: sideCurbs.view,
     roadPatches: city.patches.view,
     ...(farLand ? { farLand: farLand.view } : {}),

@@ -5,11 +5,11 @@
   "id": "embarcadero",
   "version": "23da7447c7984ad4"
  },
- "sceneVersion": "9b57960b7c7e5833",
+ "sceneVersion": "1e4c3e1f442d4b31",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
-  "materials": 126,
+  "materials": 129,
   "chunks": 147,
   "chunkM": 1000,
   "drawM": 2500,
@@ -17,7 +17,109 @@
   "seaGround": {
    "source": "src/render/tile-streamer.ts dropWaterTriangles",
    "tiles": 26,
-   "triangles": 1493
+   "triangles": 1493,
+   "areaM2": 3855650
+  },
+  "shoreBlend": {
+   "tiles": 25,
+   "triangles": 3804,
+   "pieces": 12640
+  },
+  "groundEdits": {
+   "source": "the running web game's ground material (src/render/materials.ts fc:ground with every waterfront edit, waterfront/city/surface.js), drawn by visionos/tools/capture-ground-edits.mjs",
+   "material": "fc:ground:v2|wf:pier-half-paving|fort-point-naip-1|rincon-path-false|pier27-survey-paving|fishermans-wharf|torpedo-wharf-water|wf:ground-cover:v1|point-lobos:v1|fc:surface:concrete:v2",
+   "splits": 5,
+   "tiles": 12,
+   "dropped": 1298,
+   "split": 1348,
+   "pieces": 62720,
+   "paintLiftM": 0.015,
+   "paintCutoff": 0.5,
+   "areas": [
+    {
+     "id": "north-piers",
+     "window": [
+      -360,
+      -571,
+      130,
+      -87
+     ],
+     "pxPerM": 2,
+     "carry": [
+      "cut"
+     ]
+    },
+    {
+     "id": "fishermans-wharf",
+     "window": [
+      -2588,
+      -1848,
+      -1169,
+      -1292
+     ],
+     "pxPerM": 2,
+     "carry": [
+      "cut"
+     ]
+    },
+    {
+     "id": "rincon",
+     "window": [
+      137,
+      234,
+      470,
+      533
+     ],
+     "pxPerM": 4,
+     "carry": [
+      "cut",
+      "paint"
+     ],
+     "roughness": 0.955,
+     "triangles": 1375
+    },
+    {
+     "id": "pier-half",
+     "window": [
+      -108,
+      -129,
+      -54,
+      -68
+     ],
+     "pxPerM": 20,
+     "carry": [
+      "paint"
+     ],
+     "roughness": 0.941,
+     "triangles": 456
+    },
+    {
+     "id": "pier-27",
+     "window": [
+      -780,
+      -1032,
+      -610,
+      -830
+     ],
+     "pxPerM": 8,
+     "carry": [
+      "paint"
+     ],
+     "roughness": 0.935,
+     "triangles": 340
+    }
+   ],
+   "pictures": {
+    "north-piers-drawn.png": "8939a506b590348d7fb727e432219d762335ee8ffa53b0bfc0845567395ca2ff",
+    "fishermans-wharf-drawn.png": "70a5466f8c4e6485e3f7d6293adab34c1a2fb0f1383bdfabe6ea908b7c022e0c",
+    "rincon-drawn.png": "7c100f36fb0f5e41df0c75290f6d4b2cdabf15138a2b2858803a81a26e69df82",
+    "rincon-colour.jpg": "fbd7c5c843762a2fb6a399de196728410613b55c71446dbef849dd14053f15ae",
+    "rincon-alpha.png": "091c9c8d522cf91c467a549ea8b8de675163b246b80fa936dfa99ac1cc0d68c1",
+    "pier-half-colour.jpg": "990da79a4a29f2fb9c3b6aedbe2605af656435f1daabe5a28af9e5070df56e39",
+    "pier-half-alpha.png": "a1e0742271c5620fc408f892ae1fd21181e50dd2b6381bf60f850f9e5b3177d2",
+    "pier-27-colour.jpg": "7c39b7f979fc06674c4b19295d236bd18fbbf188f39789824213c2e69eee3e98",
+    "pier-27-alpha.png": "618dbeb9a79f3150e14327ca4a1ebb5edd649e72d39f3a6721e3122db970da57"
+   }
   },
   "asphalt": {
    "source": "src/render/surface-textures.ts",
@@ -169,8 +271,10 @@
    "places": 54066,
    "cells": 129351,
    "greenVertices": 104818,
-   "triangles": 248389,
+   "triangles": 291997,
    "tiles": 132,
+   "underPaint": 488,
+   "cutByPaint": 603,
    "pictures": {
     "colour": "b7b6052d8e18742d07d36d2667f2f9d508960b91d07c39b6cb73a19d149d174b",
     "amount": "dacc37a2205382709d4399e18b6b2b58ae18ccc6913d473617cb18402adc3ece"
@@ -61275,7 +61379,7 @@
   }
  },
  "files": {
-  "city.fcm": "ce604978b33f36afe5b0e72ee49584ae48b9460643b52270ab96879692e9698c",
+  "city.fcm": "74713d1f69cd5e81e8fccc287aa0b847fa43a6e52c150a98a5de77f42e51b423",
   "road-patches.fcm": "9437a0e12875603d5ec78c92a1d2186530e5d06aacb0f79f7e11cf8b389911e1",
   "side-curbs.fcm": "e6cd2d348bd23a7b05b0915149251a993de17801dc3126a151ec2b5338b8f971",
   "far-city.fcm": "eed3bc3f62f954b6c9aa9ca37883fbc1b88ac756a8824f03a5304e6141de79c5",

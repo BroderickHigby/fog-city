@@ -354,10 +354,12 @@ final class SceneTests: XCTestCase {
         let colour = file.imageData(colourIndex), opacity = file.imageData(opacityIndex)
         XCTAssertEqual(colour[colour.startIndex + 25], 2)
         XCTAssertEqual(opacity[opacity.startIndex + 25], 0)
-        // (and the road paint's six, the green bike lane, the far double yellow, the ground's grass, the four photographed coastal lawns and
-        // Golden Gate Park's six ground patches, cut out by their outline, below) every other material that blends keeps one opacity for all of it
+        // (and the road paint's six, the green bike lane, the far double yellow, the ground's grass, the four photographed coastal lawns,
+        // Golden Gate Park's six ground patches, cut out by their outline, below, and the game's three paints over its ground) every
+        // other material that blends keeps one opacity for all of it
         XCTAssertEqual(file.header.materials.filter { $0.opacityTex != nil }.map(\.name).sorted(),
-                       ["bike-lane-green", "coastal-great-meadow", "coastal-marina", "coastal-upper-fort-mason", "coastal-west", "ground-cover", "lane-gold", "lane-green", "lane-white",
+                       ["bike-lane-green", "coastal-great-meadow", "coastal-marina", "coastal-upper-fort-mason", "coastal-west", "ground-cover",
+                        "ground-paint-pier-27", "ground-paint-pier-half", "ground-paint-rincon", "lane-gold", "lane-green", "lane-white",
                         "park-concourse", "park-park1", "park-park2", "park-park3", "park-park4", "park-valley", "repair-paint-red", "repair-paint-white", "road-air-yellow",
                         "road-paint", "road-wear-drain", "road-wear-manhole", "road-wear-plain"])
     }
@@ -398,6 +400,25 @@ final class SceneTests: XCTestCase {
         }
         XCTAssertEqual(triangles, entry.triangles)
         XCTAssertGreaterThan(entry.patches, 1000)
+    }
+
+    /// The game's paints over its ground (capture-ground-edits.mjs, ground-edits.mjs paintPart): Pier ½'s
+    /// panels, Pier 27's plaza and Rincon's pavers, each its own picture (a JPEG) cut out at half by how much
+    /// the game paints (a grey picture), clamped; the record names the places the game cuts its ground away.
+    func testTheGamesPaintsOverItsGroundAreCutOut() throws {
+        let city = try manifest().city
+        let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(city.file))
+        let paints = file.header.materials.filter { $0.name.hasPrefix("ground-paint-") }
+        let names: [String] = paints.map(\.name).sorted()
+        XCTAssertEqual(names, ["ground-paint-pier-27", "ground-paint-pier-half", "ground-paint-rincon"])
+        for m in paints {
+            XCTAssertEqual(m.alpha, "mask", m.name)
+            let cutoff: Float = try XCTUnwrap(m.cutoff, m.name)
+            XCTAssertEqual(cutoff, 0.5, accuracy: 1e-6)
+            XCTAssertEqual(m.wrap, "clamp", m.name)
+            XCTAssertNotNil(m.baseTex, m.name)
+            XCTAssertNotNil(m.opacityTex, m.name)
+        }
     }
 
     /// Golden Gate Park's ground along the park ride (capture-park-ground.mjs, export-scene.mjs parkPart):

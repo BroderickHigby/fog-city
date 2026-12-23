@@ -7,7 +7,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { BufferAttribute, BufferGeometry, Matrix4 } from 'three';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
-import { SCENE_DIR } from '../tools/export-scene.mjs';
+import { SCENE_DIR, coverPart, readTile } from '../tools/export-scene.mjs';
+import { readGroundEdits } from '../tools/capture-ground-edits.mjs';
+import { groundCuts, cutGround, groundPaints, clipUnderPaint, blendShore, isWaterColour } from '../tools/ground-edits.mjs';
 import { readFCMesh } from '../tools/fcmesh.mjs';
 import { readPNG } from '../tools/road-air.mjs';
 import { coverLayout, coverUv, COVER } from '../tools/ground-cover.mjs';
@@ -35,7 +37,7 @@ test('the cover pictures are the game\'s ground material drawn over this layout,
   for (const [name, [from]] of Object.entries(COVER_EDITS)) assert.equal(source.split(from).length - 1, 1, `ground-cover.js: ${name}`);
 });
 
-test('the layout is the game\'s own tint on the course\'s tiles, every covered cell placed once in the atlas at its texel', () => {
+test('the layout is the game\'s own tint on the course\'s tiles, every covered cell placed once in the atlas at its texel', async () => {
   // (the other half of city.js tintGround: the Presidio's park tint reaches the Marina's west tiles)
   assert.ok(layout.stats.parked > 1000, `${layout.stats.parked} vertices in the parks' green`);
   assert.equal(layout.tiles.length, slice.render.tiles.length);
@@ -68,7 +70,24 @@ test('the layout is the game\'s own tint on the course\'s tiles, every covered c
       assert.ok(px >= place.ax && px <= place.ax + place.px + 2 * COVER.border && py >= place.ay && py <= place.ay + place.px + 2 * COVER.border, `${t.name} ${v} in ${place.key}`);
     }
   }
-  assert.equal(triangles, scene.city.groundCover.triangles);
+  // (the scene's: the same after the shore's blend and the game's cuts into its ground, and without what its paints
+  // cover: ground-edits.mjs)
+  const edits = readGroundEdits(), cuts = groundCuts(edits.record, edits.files), paints = groundPaints(edits.record, edits.files);
+  let drawn = 0, gone = 0;
+  for (const t of layout.tiles) {
+    // (the ground as the export reads it: its colours before the game's tint, which the blend reads, and its
+    // positions to the export's own precision, which a piece's cut reads)
+    const { ground } = await readTile(t.name);
+    const plain = { pos: ground.pos, nrm: ground.nrm, col: ground.col, indices: t.indices };
+    const blend = blendShore(plain, t.green, isWaterColour);
+    const blended = blend.ground ?? plain, flags = blend.green ?? t.green;
+    const got = cutGround(blended, flags, cuts);
+    const clipped = clipUnderPaint(coverPart(got.ground ?? blended, { ...t, green: got.green ?? flags }, layout), paints);
+    drawn += clipped.part.indices.length / 3; gone += clipped.dropped;
+  }
+  assert.equal(drawn, scene.city.groundCover.triangles);
+  assert.equal(gone, scene.city.groundCover.underPaint);
+  assert.ok(Math.abs(drawn - triangles) < 0.2 * triangles, `${drawn} drawn of ${triangles} green`);
   // the game's tint itself, on one tile, again: the same green
   const t = layout.tiles.find((x) => x.green.some((g) => g));
   assert.ok(t.green.filter(Boolean).length > 100);
