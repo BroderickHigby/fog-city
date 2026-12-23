@@ -166,7 +166,8 @@ public struct NearTreesRecord: Decodable {
             var out = tree
             out.foot.y -= height(tree) * rule.fill.drop
             out.yaw += rule.fill.turn
-            out.leaves = tree.leaves * SIMD3(Float(s[0]), Float(s[1]), Float(s[2]))
+            let k: SIMD3<Float> = SIMD3<Float>(Float(s[0]), Float(s[1]), Float(s[2]))
+            out.leaves = tree.leaves * k
             return out
         }
     }
@@ -369,7 +370,7 @@ public struct NearTreeMesh {
                 let look = part.look >= 0 && part.look < looks.count ? part.look : 0
                 let palette = palettes[look], materials = looks[look].materials
                 for t in 0..<(part.indices.count / 3) {
-                    let c = part.tinted ? part.colours[t] * tree.tint : part.colours[t]
+                    let c: SIMD3<Float> = part.tinted ? part.colours[t] * tree.tint : part.colours[t]
                     var best = 0, least = Float.greatestFiniteMagnitude
                     for (j, e) in palette.enumerated() {
                         let d = simd_length_squared(e - c)

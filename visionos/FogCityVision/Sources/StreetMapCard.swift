@@ -8,7 +8,7 @@ import FogCityDriveKit
 @MainActor
 @Observable
 final class StreetMapState {
-    private(set) var view: StreetMapView?
+    private(set) var view: StreetMapView? = nil
     private(set) var pictures: [StreetMapPicture] = []
     @ObservationIgnored private var painting: Set<String> = []
     /// How finely the sheets are painted: twice the game's canvas, as the panel is drawn at twice its points.

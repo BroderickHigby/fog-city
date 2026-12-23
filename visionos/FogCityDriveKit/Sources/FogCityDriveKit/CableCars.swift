@@ -151,13 +151,23 @@ public struct CableCarPose: Equatable {
     public static func between(_ a: [CableCarPose], _ b: [CableCarPose], _ t: Double) -> [CableCarPose] {
         guard t < 1, a.count == b.count else { return b }
         let share = min(max(t, 0), 1)
-        return zip(a, b).map { was, now in
-            guard was.table == now.table, hypot(now.x - was.x, now.z - was.z) < jumpM else { return now }
-            let mix = { (p: Double, q: Double) in p + (q - p) * share }
+        func mix(_ p: Double, _ q: Double) -> Double { p + (q - p) * share }
+        var out: [CableCarPose] = []
+        out.reserveCapacity(b.count)
+        for i in 0..<b.count {
+            let was = a[i]
+            let now = b[i]
+            let gap = hypot(now.x - was.x, now.z - was.z)
+            if was.table != now.table || !(gap < jumpM) {
+                out.append(now)
+                continue
+            }
             let turn = remainder(now.heading - was.heading, 2 * Double.pi)
-            return CableCarPose(x: mix(was.x, now.x), y: mix(was.y, now.y), z: mix(was.z, now.z), heading: was.heading + turn * share,
-                                pitch: mix(was.pitch, now.pitch), inbound: now.inbound, pushing: now.pushing, table: now.table, v: mix(was.v, now.v))
+            let heading = was.heading + turn * share
+            out.append(CableCarPose(x: mix(was.x, now.x), y: mix(was.y, now.y), z: mix(was.z, now.z), heading: heading,
+                                    pitch: mix(was.pitch, now.pitch), inbound: now.inbound, pushing: now.pushing, table: now.table, v: mix(was.v, now.v)))
         }
+        return out
     }
 
     /// The car in the game's coordinates as index.js draws it: at (x, y, z), turned YXZ by (pitch, -heading, 0).

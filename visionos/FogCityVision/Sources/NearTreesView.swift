@@ -366,7 +366,7 @@ final class GroveTreesView {
                 if let old = layout.remove(i) { blanks.append(contentsOf: old.runs.map(\.indices)) }
                 guard let pick = picker.picks[i], let made = treeMesh(i, pick) else { continue }
                 guard let block = layout.place(i, mesh: made) else { full = true; break }
-                writes.append((made, block))
+                writes.append((mesh: made, block: block))
                 spent += made.indices.count / 3
             }
             if full {
@@ -424,7 +424,7 @@ final class GroveTreesView {
         var writes: [(mesh: NearTreeMesh, block: GroveMeshLayout.Block)] = []
         for (i, m) in made {
             guard let block = layout.place(i, mesh: m) else { continue }
-            writes.append((m, block))
+            writes.append((mesh: m, block: block))
         }
         write(blanks: [], writes: writes)
     }

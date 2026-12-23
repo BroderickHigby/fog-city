@@ -88,7 +88,7 @@ final class CableCarsView {
             deck.forEachModel { $0.components.set(DynamicLightShadowComponent(castsShadow: false)) }
             light(deck)
             root.addChild(deck)
-            decks.append((deck, placed.x, placed.y, placed.z))
+            decks.append((entity: deck, x: placed.x, y: placed.y, z: placed.z))
             deckTurned.append(.nan)
         }
         // The cars: whole (paint, metal and glass) with a board for each leg, and far
@@ -96,11 +96,15 @@ final class CableCarsView {
         near.forEachModel { $0.components.set(GroundingShadowComponent(castsShadow: true)) }
         light(near)
         light(far)
-        let boards: [Entity?] = ["outbound", "inbound"].map { leg in
-            guard let name = scene.nodes.boards[leg], let board = take(name) else { return nil }
+        var boards: [Entity?] = []
+        for leg in ["outbound", "inbound"] {
+            guard let name = scene.nodes.boards[leg], let board = take(name) else {
+                boards.append(nil)
+                continue
+            }
             board.forEachModel { $0.components.set(DynamicLightShadowComponent(castsShadow: false)) }
             light(board)
-            return board
+            boards.append(board)
         }
         for id in info.cars {
             let car = Entity()
@@ -109,12 +113,16 @@ final class CableCarsView {
             let whole = near.clone(recursive: true)
             whole.isEnabled = false
             car.addChild(whole)
-            let signs: [Entity?] = boards.map { board in
-                guard let board else { return nil }
+            var signs: [Entity?] = []
+            for board in boards {
+                guard let board else {
+                    signs.append(nil)
+                    continue
+                }
                 let e = board.clone(recursive: true)
                 e.isEnabled = false
                 car.addChild(e)
-                return e
+                signs.append(e)
             }
             let distant = far.clone(recursive: true)
             distant.isEnabled = false
@@ -149,7 +157,7 @@ final class CableCarsView {
             deck.entity.transform = Transform(matrix: crew.deck(i, x: deck.x, y: deck.y, z: deck.z))
         }
         for i in cars.indices {
-            let level = i < poses.count ? poses[i].level(x: viewer.x, z: viewer.z, view: info.view) : .none
+            let level: CableCarPose.Level = i < poses.count ? poses[i].level(x: viewer.x, z: viewer.z, view: info.view) : CableCarPose.Level.none
             if cars[i].level != level {
                 cars[i].level = level
                 if cars[i].root.isEnabled != (level != .none) { cars[i].root.isEnabled = level != .none }

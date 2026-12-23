@@ -123,7 +123,7 @@ final class CableCarTests: XCTestCase {
         XCTAssertEqual(car.level(x: 0, z: 0, view: view), .near)
         XCTAssertEqual(car.level(x: -70, z: 0, view: view), .far, "170 m off: index.js draws it far (d < NEAR_M)")
         XCTAssertEqual(car.level(x: -1299, z: 0, view: view), .far)
-        XCTAssertEqual(car.level(x: -1300, z: 0, view: view), .none)
+        XCTAssertEqual(car.level(x: -1300, z: 0, view: view), CableCarPose.Level.none)
         // (index.js: the car at (x, y, z), turned YXZ by (pitch, -heading, 0); its front at -z)
         let turned = CableCarPose(x: 10, y: 2, z: -5, heading: Double.pi / 2, pitch: 0, inbound: false, pushing: false, table: nil, v: 0)
         let front = turned.matrix * SIMD4<Float>(0, 0, -4.2, 1)
@@ -337,7 +337,10 @@ final class CableCarTests: XCTestCase {
         let nodes = Dictionary(file.header.nodes.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
         XCTAssertEqual(scene.track.cell, 250)
         XCTAssertFalse(scene.track.nodes.isEmpty)
-        let named = [scene.nodes.near, scene.nodes.far, scene.nodes.stand, scene.nodes.sit] + scene.track.nodes + scene.tables.map(\.node) + scene.nodes.boards.values
+        var named: [String] = [scene.nodes.near, scene.nodes.far, scene.nodes.stand, scene.nodes.sit]
+        named.append(contentsOf: scene.track.nodes)
+        for table in scene.tables { named.append(table.node) }
+        named.append(contentsOf: Array(scene.nodes.boards.values))
         for name in named { XCTAssertNotNil(nodes[name], "\(name) in \(scene.file)") }
         let material = { (part: FCMeshFile.Part) in file.header.materials[part.material].name }
         for figure in [scene.nodes.stand, scene.nodes.sit] {
@@ -362,7 +365,10 @@ final class CableCarTests: XCTestCase {
             // (index.js: ground + makeLift - 0.012; the lift 0.245 m, 0.45 m by the Hyde St turntable)
             XCTAssertTrue((0.2...0.45).contains(placed.y - table.y), "\(table.id): the deck \(placed.y - table.y) m over its ground")
         }
-        let total = scene.track.nodes.reduce(0) { $0 + (nodes[$1]?.parts.reduce(0) { $0 + $1.indexCount / 3 } ?? 0) }
+        var total = 0
+        for name in scene.track.nodes {
+            for part in nodes[name]?.parts ?? [] { total += part.indexCount / 3 }
+        }
         XCTAssertEqual(total, scene.triangles["track"])
     }
 }

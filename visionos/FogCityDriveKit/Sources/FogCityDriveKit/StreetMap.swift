@@ -160,7 +160,9 @@ public enum StreetMapPainter {
         var i = 0
         func number(_ k: Int) -> Double { ops[i + 1 + k] }
         func word(_ k: Int) -> String {
-            let at = Int(ops[i + 1 + k])
+            let place = ops[i + 1 + k]
+            guard place.isFinite, abs(place) < 1e9 else { return "" }
+            let at = Int(place)
             return sheet.words.indices.contains(at) ? sheet.words[at] : ""
         }
         func point(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x, y: y).applying(state.transform) }
@@ -204,7 +206,7 @@ public enum StreetMapPainter {
             context.restoreGState()
         }
         while i < ops.count {
-            guard let op = Op(rawValue: Int(ops[i])), i + op.arity < ops.count else { break }
+            guard ops[i].isFinite, abs(ops[i]) < 1e9, let op = Op(rawValue: Int(ops[i])), i + op.arity < ops.count else { break }
             switch op {
             case .fillStyle: if let c = colour(word(0)) { state.fill = c }
             case .strokeStyle: if let c = colour(word(0)) { state.stroke = c }

@@ -96,7 +96,12 @@ final class NearBodiesTests: XCTestCase {
             let runner = b >= riders, own = runner ? record.runners[b - riders] : record.bodies[b]
             XCTAssertEqual((runner ? "" : "public/") + body.file, scene.bodies[b].source)
             XCTAssertEqual(own.file, body.file)
-            let names = own.clips.compactMap { $0.first?.name } + (runner ? [] : record.activity.compactMap { $0.first?.name }.map { "activity:" + $0 })
+            var names: [String] = own.clips.compactMap { $0.first?.name }
+            if !runner {
+                for bank in record.activity {
+                    if let name = bank.first?.name { names.append("activity:" + name) }
+                }
+            }
             XCTAssertEqual(body.clips.map(\.name), names, body.file)
             // (the skin's joints are the body's bones, in its order, hung the same way)
             let skin = try SkinFile(contentsOf: Paths.scene.appendingPathComponent(scene.bodies[b].skin))
@@ -235,7 +240,11 @@ final class NearBodiesTests: XCTestCase {
         }
         XCTAssertEqual(sample, ref.rows.count)
         XCTAssertGreaterThan(compared, ref.rows.count * 10)
-        XCTAssertTrue(ref.rows.contains { NearBody.bodies(packed: $0.rows).contains { $0.body >= ref.runnersFrom } }, "a jogger among them, in a runner body")
+        var jogging = false
+        for row in ref.rows {
+            for body in NearBody.bodies(packed: row.rows) where body.body >= ref.runnersFrom { jogging = true }
+        }
+        XCTAssertTrue(jogging, "a jogger among them, in a runner body")
         // (and someone with a body is not among the figures: as many fewer figures as there are bodies)
         let figures = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice, traffic: true)
         try figures.populate(people: try String(contentsOf: Paths.people, encoding: .utf8))
