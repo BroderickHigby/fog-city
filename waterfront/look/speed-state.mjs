@@ -19,10 +19,10 @@ const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a
 /** m/s: 35 mph the blur begins, 80 mph it is whole. */
 export const BLUR_FROM = 15.6, BLUR_FULL = 35.8;
 /**
- * The share of this frame's own movement to smear: about one 60th of a second of it whatever the frame rate, faded
+ * The share of this frame's own movement to smear: about one 85th of a second of it whatever the frame rate, faded
  * in by speed. 0 on a held clock or a long gap.
  */
 export function blurShare({ dt, speed, boost = 0 }) {
   if (!(dt > 0) || dt > .2) return 0;
-  return smooth(BLUR_FROM, BLUR_FULL, speed + (boost ? 6 : 0)) * Math.min(1.2, .95 / 60 / dt);
+  return smooth(BLUR_FROM, BLUR_FULL, speed + (boost ? 6 : 0)) * Math.min(1, .7 / 60 / dt);
 }
