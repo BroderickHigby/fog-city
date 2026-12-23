@@ -7,7 +7,7 @@ import {prepareWorld,prepareStreetDetail} from './world.mjs';
 import {correctPresidioStreetDetail} from './presidio/street-detail.mjs';
 import {spawnCab,advanceCab,tourInput,startFare,updateFare,fareTarget,DT} from './journey.mjs';
 import {makeCurbs,CURB_HEIGHT,CURB_WIDTH,CURB_COLORS,curbGeometry,segmentHeight,withEndRamps,RAMP_M} from './curbs.mjs';
-import {createNeighborhoodCurbs,CHUNK_M,CURB_REACH_M,NEIGHBORHOOD_DEFAULTS,BYTES_PER_SEGMENT} from './neighborhood-curbs.mjs';
+import {createNeighborhoodCurbs,CHUNK_M,CURB_REACH_M,WALL_ROOM_M,NEIGHBORHOOD_DEFAULTS,BYTES_PER_SEGMENT} from './neighborhood-curbs.mjs';
 import {stepCurb,wheelSupports,restingSuspension,wheelOffsets} from './suspension.mjs';
 import {makeIntersections,drivingRule} from './intersections.mjs';
 import {createTraffic} from './traffic.mjs';
@@ -308,18 +308,22 @@ test('strips stay off other pavement, junction mouths, buildings, water, motorwa
   const ringAt=new Map();rings.forEach(p=>{const k=Math.floor(p[0][0]/64)+','+Math.floor(p[0][1]/64);(ringAt.get(k)??ringAt.set(k,[]).get(k)).push(p);});
   const inRing=(x,z)=>{for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const p of ringAt.get((Math.floor(x/64)+i)+','+(Math.floor(z/64)+j))??[])if(pointInPolygon(x,z,p))return true;return false;};
   let points=0;
+  const underWall=new Set();
   for(const seg of regionSegments){
     const base=Math.min(seg.a.y,seg.b.y)-.225,buildings=nearbyBuildings(world,(seg.a.x+seg.b.x)/2,(seg.a.z+seg.b.z)/2,8).filter(b=>blocksBand(b,base,base+2.2));
-    for(const f of [0,.25,.5,.75,1])for(const o of [.05,CURB_WIDTH/2,CURB_WIDTH-.05]){
+    for(const f of [0,.25,.5,.75,1])for(const o of [.05,WALL_ROOM_M-.05,CURB_WIDTH/2,CURB_WIDTH-.05]){
       const x=seg.a.x+(seg.b.x-seg.a.x)*f+(seg.a.nx+(seg.b.nx-seg.a.nx)*f)*o,z=seg.a.z+(seg.b.z-seg.a.z)*f+(seg.a.nz+(seg.b.nz-seg.a.nz)*f)*o;
       points++;
       assert(!paved(x,z,seg.edge),'strip on another street at '+segKey(seg));
       assert(!inRing(x,z),'strip in a junction patch at '+segKey(seg));
       assert(!groundWater(world,x,z),'strip over water at '+segKey(seg));
-      assert(!buildings.some(b=>pointInPolygon(x,z,b.footprint)),'strip inside a building at '+segKey(seg));
+      // The back of a strip may run under a wall that stands close to the curb; the curb side stays clear.
+      const inside=buildings.some(b=>pointInPolygon(x,z,b.footprint));
+      if(o<WALL_ROOM_M)assert(!inside,'curb inside a building at '+segKey(seg));else if(inside)underWall.add(seg);
     }
   }
-  assert(points>regionSegments.length*14);
+  assert(points>regionSegments.length*19);
+  assert(underWall.size>1000,'walls close to the curb keep their sidewalk ('+underWall.size+')');
   // Crosswalk mouths: at every painted junction leg, the street's strips start past the crosswalk and the patch.
   for(const j of markings.junctions)for(const l of j.legs){
     const info=audit.edge(l[0]);if(!info?.eligible)continue;

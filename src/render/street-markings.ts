@@ -111,7 +111,7 @@ function patchOutline(j: MarkingJunction): Array<[number, number]> {
 }
 
 /** The least height of paint above the patch's own triangles, metres. */
-export const PAINT_OVER_PATCH_M = 0.02;
+export const PAINT_OVER_PATCH_M = 0.018;
 
 /**
  * Height of the patch as drawn: its triangles are metres wide, so on a warped junction they stand
