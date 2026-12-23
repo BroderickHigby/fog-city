@@ -1354,7 +1354,7 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
   add real physics so it can blow up other cars and make them explode ... make everything flip, and use real physics
   engines"). In a race the player's car carries a roof launcher (3 rockets, one back every 7 s; X, gamepad Y or the
   touch Rocket button) and rivals carry one too and fire now and then at the car just ahead. A rocket bursts on a car,
-  a wall or the road; the car it strikes and any within 2.6 m explode and are out of the race, cars within 8.5 m flip
+  a wall or the road; the car it strikes and any within 1.2 m explode and are out of the race, cars within 8.5 m flip
   and rejoin. Thrown cars are rigid bodies in Rapier (rapier.rs, Apache-2.0), loaded only when a race starts, with the
   real ground and the walls of nearby buildings. The non-violence rules still hold and set the limits: a blast moves
   cars only, never people; a rocket that would burst within 9 m of a person turns into confetti; the driver of an

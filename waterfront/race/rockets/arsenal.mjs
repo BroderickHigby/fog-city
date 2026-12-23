@@ -30,7 +30,8 @@ export const ROCKET = Object.freeze({
 });
 export const BLAST = Object.freeze({
   /** m: cars this close explode; cars within `reach` flip (or, far out, get shoved). */
-  explode: 2.6, reach: 8.5, flipFrom: .3,
+  // (2.6 m took out 8 of 24 cars in the first minute of the opening race: a bunched pack; now the struck car and one touching it)
+  explode: 1.2, reach: 8.5, flipFrom: .3,
   /** m/s given to a car at the burst's middle: up and away; the spin, rad/s. */
   up: Object.freeze({ explode: 9.5, flip: 6.2 }), away: Object.freeze({ explode: 6.5, flip: 6 }), spin: Object.freeze({ explode: 3.4, flip: 2.6 }),
 });
