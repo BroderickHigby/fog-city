@@ -3235,13 +3235,15 @@ async function start() {
   });
   // The rest of the street tiles after the first frame (load-time/start-area.mjs). The full world moves into
   // the same world object, Maps and tile list; the far districts wait for it (startQueue.pump above).
-  let worldUpgrade = null, upgradeTries = 0;
+  let worldUpgrade = null, upgradeTries = 0, worldRefreshing = false;
   function upgradeWorld() {
     if (worldUpgrade || !world.startArea) return worldUpgrade;
     markLoad('rest-asked');
     worldUpgrade = fullWorld().then(async () => {
       markLoad('full-world');
-      await afterFullWorld();
+      // The walking grid, maps and street layers still read the full world: 'pending' stays true until they have.
+      worldRefreshing = true;
+      try { await afterFullWorld(); } finally { worldRefreshing = false; }
       markLoad('full-world-done');
     }, error => {
       // Without the rest there are no buildings to hit outside the start area, and no far districts:
@@ -3267,7 +3269,7 @@ async function start() {
     await city?.streetLife?.refreshData?.();
     await city?.reloadStreetDetail?.();
   }
-  window.__fcStartArea = { info: () => ({ staged: stagedStart, pending: Boolean(world.startArea), tries: upgradeTries, misses: startAreaMisses?.() ?? null }), upgrade: upgradeWorld };
+  window.__fcStartArea = { info: () => ({ staged: stagedStart, pending: Boolean(world.startArea) || worldRefreshing, tries: upgradeTries, misses: startAreaMisses?.() ?? null }), upgrade: upgradeWorld };
   await firstPeople(promenade?.openingPeople, streetFirst ? 0 : undefined);
   markLoad('built');
   openShaderGate(); // (the first frame draws what the GPU has linked: air-perf/shader-gate.js)
