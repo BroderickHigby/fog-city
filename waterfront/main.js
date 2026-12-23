@@ -392,8 +392,12 @@ async function start() {
   delete window.__fcOpeningPack; // let the original bytes go after decoding
   // The default Ferry Building start builds its world from the start-area street tiles and gets the rest
   // after the first frame (load-time/start-area.mjs). Every other start waits for the whole city first.
+  // Not on a phone or tablet for now (2026-12-23): there the upgrade to the whole city raised the page's memory
+  // peak by about 0.4 GB over a whole-city start (heap 1.0 GB against 0.67 GB, measured as an iPhone in
+  // Chromium), and an iPhone stops a page at 2 GB. `?startArea=1` asks for it there all the same.
+  const handheldStart = Boolean(globalThis.matchMedia?.('(pointer: coarse)').matches) && params.get('startArea') !== '1';
   const stagedStart = Boolean(extras?.rest) && startPick?.opening !== false && openingWanted(params) &&
-    deferStartAllowed(params) && params.get('startArea') !== '0';
+    deferStartAllowed(params) && params.get('startArea') !== '0' && !handheldStart;
   // The rest of the street tiles and records: asked for once, at the 'city' mark on the staged start and at
   // once otherwise; asked again after a failure.
   const later = (load, name) => {
