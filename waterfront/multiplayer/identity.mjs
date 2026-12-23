@@ -67,5 +67,13 @@ export function createIdentity({ base, storage = null, fetch = globalThis.fetch,
       return r;
     },
     async quick(not = []) { return call('GET', '/mp/quick' + (not.length ? '?not=' + not.join(',') : '')); },
+    /**
+     * Report a driver met outside a room (the online list; in a room the room takes the report). why: protocol.mjs
+     * REPORT_WHY. { ok: true } | { offline: true } | { ok: false, message } (sign in again, no such driver, too many reports).
+     */
+    async report({ pid, name, why }) {
+      const r = await call('POST', '/mp/report', { pid, name, why, where: 'map' }, kept.token);
+      return r.ok ? { ok: true } : r.offline ? { offline: true } : { ok: false, message: r.message };
+    },
   };
 }

@@ -262,3 +262,30 @@ describe("street detail frame budget", () => {
     expect(budget(Number.NaN)).toBe(STREET_DETAIL_BUDGET_MS);
   });
 });
+
+describe("street detail reload", () => {
+  it("reads the citywide records after the start-area ones and keeps the unchanged built cells", async () => {
+    const full = docs();
+    const start = structuredClone(full) as Record<string, Record<string, unknown[]>>;
+    // The start-area tables (waterfront/load-time/start-area.mjs): only the first three cells' records.
+    for (const [file, key] of [["w/f.json", "signals"], ["w/f.json", "stopSigns"], ["w/s.json", "corners"], ["w/s.json", "curb"]] as const)
+      start[file]![key] = start[file]![key]!.filter(r => (r as { x: number }).x < 600);
+    start["w/t.json"]!.trees = start["w/t.json"]!.trees!.filter(t => (t as number[])[1]! < 600);
+    let files: Record<string, unknown> = start;
+    const json = async <T>(path: string) => files[path] as T;
+    const l = new StreetDetailLayer({ base: "w/", json, ground: () => 2, materials: createSharedMaterials() });
+    await l.load();
+    settle(l, 100);
+    const kept = [...l.group.children];
+    files = full;
+    await l.reload();
+    settle(l, 100);
+    for (const o of kept) expect(l.group.children).toContain(o); // built near cells stayed
+    settle(l, 1100);
+    const fresh = layer();
+    await fresh.load();
+    settle(fresh, 100);
+    settle(fresh, 1100);
+    expect(l.info()).toEqual(fresh.info());
+  });
+});

@@ -2,8 +2,10 @@
 // A hosted page that names its board (the fog-city-board meta tag) shows it to every player;
 // a page on this machine needs ?board=1 (api.mjs boardSetup). With no server the game runs as
 // before: the panel says "offline" and race times are kept on this device.
-// A player is made on the server only when someone opens the panel or starts a race.
+// A player is made on the server only when someone opens the panel or starts a race (or reports a name).
 import { boardSetup, createBoardClient, recordLocal } from './api.mjs';
+import { registerOnlineService } from '../online-safety/accounts.mjs';
+import { needsRules } from '../online-safety/rules.mjs';
 import { COURSES } from '../race/courses.mjs';
 import { courseRecord } from '../sticky/board.mjs';
 import { createProfilePanel } from './panel.js';
@@ -16,12 +18,28 @@ export function attachProfile({ race, ghosts = null, pollMs = 250 }) {
   const tag = document.querySelector('meta[name="fog-city-board"]');
   const setup = boardSetup(location.search, tag && { url: tag.getAttribute('content'), email: tag.dataset.email }, location.hostname);
   if (!setup.on) return null;
-  const client = createBoardClient({ base: setup.base, storage });
+  // (inside the apps, no player is made until the player agrees to the rules for online play: the panel asks)
+  const client = createBoardClient({ base: setup.base, storage, waits: () => needsRules() });
   const courses = COURSES.flatMap(({ id, name }) => {
     const record = courseRecord(id);
     return record.shared ? [{ id: record.id, name }] : [];
   });
   const panel = createProfilePanel({ client, email: setup.email, courses });
+  // ("Delete my online data", the leaderboard's part: the player on the board and what this device keeps of it.
+  // The button in this panel and the one in the Multiplayer panel both run it; online-safety/accounts.mjs)
+  registerOnlineService('leaderboard', {
+    label: 'your leaderboard player (name, times, ghosts, email)',
+    async remove() {
+      let r = await client.deleteData();
+      // (a player the board no longer knows has nothing left there: what this device keeps goes too)
+      if (r.status === 401) r = await client.deleteData();
+      if (r.offline) return { offline: true };
+      if (!r.ok) return { ok: false, message: r.message };
+      // (the panel shows "not joined"; a hiccup there does not undo the delete)
+      await panel?.refresh().catch((error) => console.warn('leaderboard:', error));
+      return { ok: true };
+    },
+  });
   ghosts?.useBoard(client, panel?.element ?? null);
   const card = createResultsCard();
   const watch = createRaceWatch();
@@ -56,7 +74,7 @@ export function attachProfile({ race, ghosts = null, pollMs = 250 }) {
     try { info = race.info(); } catch { return; }
     if (info.phase === 'idle') runs.clear();
     for (const e of watch.update(info)) {
-      // (the first race on this device makes the player; "Delete my data" keeps it off until they join again)
+      // (the first race on this device makes the player; "Delete my online data" keeps it off until they join again)
       const record = courseRecord(e.courseId);
       if (e.type === 'start') {
         if (record.shared) runs.set(e.raceId, client.ensurePlayer().then(() => client.startRun(record.id)));

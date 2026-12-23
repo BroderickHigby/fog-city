@@ -10,7 +10,7 @@ import { MP, RACE, SAY_EVERY_MS, COURSE_RULE, capacity, cleanCar, cleanPose, dec
 
 const nameKey = (name) => name.toLowerCase().replace(/[_-]/g, '');
 
-export function createRoom({ code, now = Date.now, onChange = () => {}, onResult = () => {} }) {
+export function createRoom({ code, now = Date.now, onChange = () => {}, onResult = () => {}, onReport = null }) {
   /** slot -> player */
   const players = new Map();
   let race = { phase: 'idle' };
@@ -21,7 +21,8 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
     const text = encode(message);
     for (const p of players.values()) if (p !== except) send(p, text);
   }
-  const publicPlayer = (p) => ({ i: p.slot, name: p.name, car: p.car, member: p.signedIn });
+  // (pid: the account's public id, so a player can hide or report a driver whatever room they meet in)
+  const publicPlayer = (p) => ({ i: p.slot, name: p.name, car: p.car, member: p.signedIn, ...(p.pid ? { pid: p.pid } : {}) });
 
   // ------------------------------------------------------------------------------------------ the race
   function raceView() {
@@ -33,7 +34,9 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
     else {
       Object.assign(out, { grid: r.grid, entrants: [...r.entrants] });
       if (r.phase === 'grid') Object.assign(out, { until: r.until, ready: [...r.ready] });
-      else Object.assign(out, { goAt: r.goAt, done: r.done });
+      // (without the account ids: other players only ever get a driver's public id. The pid says whose time a row is
+      // after the driver left and the slot went to the next one in)
+      else Object.assign(out, { goAt: r.goAt, done: r.done.map(({ i, name, ms, member, pid }) => ({ i, name, ms, member, ...(pid ? { pid } : {}) })) });
       if (r.phase === 'racing') out.endBy = r.endBy;
     }
     return out;
@@ -61,11 +64,11 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
     // (first the cars over the line by their times, then the cars still out by their metres, then the cars that left)
     const done = new Set(race.done.map((d) => d.i));
     const rest = [...race.entrants].filter((slot) => !done.has(slot) && players.has(slot)).map((slot) => players.get(slot))
-      .sort((a, b) => b.metre - a.metre).map((p) => ({ i: p.slot, name: p.name, ms: null, account: p.account, member: p.signedIn }));
+      .sort((a, b) => b.metre - a.metre).map((p) => ({ i: p.slot, name: p.name, ms: null, account: p.account, member: p.signedIn, pid: p.pid }));
     const rows = [...race.done, ...rest, ...race.gone ?? []].map((row, k) => ({ ...row, place: k + 1 }));
     const result = { course: race.course, id: race.id, field: rows.length, rows: rows.map((r) => ({ account: r.account ?? null, place: r.place, ms: r.ms })) };
     race = { phase: 'result', id: race.id, course: race.course, by: race.by, byName: race.byName, until: now() + RACE.resultMs,
-      rows: rows.map(({ i, name, ms, place, member }) => ({ i, name, ms, place, member: Boolean(member) })) };
+      rows: rows.map(({ i, name, ms, place, member, pid }) => ({ i, name, ms, place, member: Boolean(member), ...(pid ? { pid } : {}) })) };
     tellRace();
     try { onResult(result); } catch (error) { console.error('multiplayer: result not kept: ' + String(error?.message ?? error)); }
   }
@@ -85,7 +88,7 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
     r.entrants.delete(player.slot);
     delete r.grid[player.slot];
     r.ready?.delete(player.slot);
-    if (r.phase === 'racing' && !r.done.some((d) => d.i === player.slot)) (r.gone ??= []).push({ i: player.slot, name: player.name, ms: null, account: player.account, member: player.signedIn });
+    if (r.phase === 'racing' && !r.done.some((d) => d.i === player.slot)) (r.gone ??= []).push({ i: player.slot, name: player.name, ms: null, account: player.account, member: player.signedIn, pid: player.pid });
     if (!r.entrants.size) {
       // (the last car out of a race that had begun: the cars that finished keep their result)
       if (r.phase === 'racing' && r.done.length) toResult(); else setIdle();
@@ -142,7 +145,7 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
         // (the player's own clock counts when it agrees with the room's; else the room's does)
         const said = Number(m.ms);
         const ms = Number.isFinite(said) && said >= RACE.floorMs && Math.abs(said - elapsed) <= RACE.slackMs ? Math.round(said) : Math.round(elapsed);
-        r.done.push({ i: slot, name: player.name, ms, account: player.account, member: player.signedIn });
+        r.done.push({ i: slot, name: player.name, ms, account: player.account, member: player.signedIn, pid: player.pid });
         r.done.sort((a, b) => a.ms - b.ms);
         if (r.done.length === 1) r.endBy = Math.min(r.endBy, now() + RACE.dnfMs);
         if (r.done.length >= r.entrants.size) toResult(); else tellRace();
@@ -156,6 +159,31 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
   }
 
   function fail(player, errorCode, message) { send(player, { t: 'err', code: errorCode, message }); }
+
+  // ------------------------------------------------------------------------------------------ reports
+  /** A player reports another driver in the room (their name, how they drive). The directory keeps it. */
+  function report(player, m) {
+    const target = players.get(Number(m.i));
+    if (!target || target === player) return;
+    if (!player.account || !onReport) { fail(player, 'report', 'Reports need an online account. Join again and try once more.'); return; }
+    player.reported ??= new Set();
+    // (one report per driver per visit, and a handful in all: a flood of reports counts for nothing)
+    if (player.reported.has(target.slot + ':' + target.account) || player.reported.size >= 6) { send(player, { t: 'reported', i: target.slot }); return; }
+    player.reported.add(target.slot + ':' + target.account);
+    send(player, { t: 'reported', i: target.slot });
+    if (!target.account) return;
+    const why = typeof m.why === 'string' ? m.why.slice(0, 12) : 'other';
+    const where = race.phase === 'racing' && race.entrants?.has(target.slot) ? 'race' : 'room';
+    Promise.resolve(onReport({ by: player.account, target: target.account, name: target.name, why, where, code })).then((r) => {
+      // (the directory gave the driver a friendly name: everyone in the room sees it at once, the driver too)
+      if (r?.renamed && players.get(target.slot) === target) rename(target, r.renamed);
+    }).catch((error) => console.error('multiplayer: report not kept: ' + String(error?.message ?? error)));
+  }
+  function rename(player, name) {
+    player.name = '';
+    player.name = uniqueName(name);
+    broadcast({ t: 'name', i: player.slot, name: player.name });
+  }
 
   // ------------------------------------------------------------------------------------------ players
   function freeSlot() {
@@ -179,7 +207,7 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
     get phase() { return race.phase; },
 
     /**
-     * A player comes in. who: { name, account (an id or null), signedIn, car, tab }. Returns the player,
+     * A player comes in. who: { name, account (an id or null), pid (the account's public id), signedIn, car, tab }. Returns the player,
      * or null when the room is full (the connection is told and closed).
      */
     join(conn, who) {
@@ -191,7 +219,7 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
         return null;
       }
       const t = now();
-      const player = { slot, conn, name: uniqueName(who.name), account: who.account ?? null, signedIn: Boolean(who.signedIn), car: cleanCar(who.car), tab: who.tab ?? null,
+      const player = { slot, conn, name: uniqueName(who.name), account: who.account ?? null, pid: typeof who.pid === 'string' ? who.pid : null, signedIn: Boolean(who.signedIn), car: cleanCar(who.car), tab: who.tab ?? null,
         heard: t, tokens: MP.burst, tokensAt: t, pose: null, flags: 0, metre: 0, honkAt: 0, saidAt: 0 };
       players.set(slot, player);
       send(player, { t: 'welcome', v: MP.version, you: slot, code, open: isOpenRoom(code), players: [...players.values()].map(publicPlayer), race: raceView(), now: t });
@@ -250,6 +278,7 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
           broadcast({ t: 'me', i: player.slot, car: player.car }, player);
           return;
         case 'race': raceAction(player, m); return;
+        case 'report': report(player, m); return;
         default:
       }
     },

@@ -221,3 +221,60 @@ test('two drivers press "Race again" at once: one race, both in it', () => {
   say(b, { t: 'race', a: 'propose', course: 'wharf' });
   assert.equal(b.last('err').code, 'busy');
 });
+
+test('reports: the room passes a report on, tells the reporter, and shows a reset name to everyone', async () => {
+  let t = 1_000_000;
+  const reports = [];
+  let answer = { ok: true, renamed: null };
+  const room = createRoom({ code: 'OPEN3', now: () => t, onReport: (r) => { reports.push(r); return Promise.resolve(answer); } });
+  const conn = () => { const c = { got: [], send(text) { c.got.push(JSON.parse(text)); }, close() {} }; return c; };
+  const ca = conn(), cb = conn(), cc = conn(), cd = conn();
+  const a = room.join(ca, { name: 'Ana', account: 'acct-a', pid: 'pid-a', car: 'taxi' });
+  const b = room.join(cb, { name: 'Rude-Name', account: 'acct-b', pid: 'pid-b', car: 'taxi' });
+  const visitor = room.join(cc, { name: 'Visitor', account: null, car: 'taxi' });
+  const cy = room.join(cd, { name: 'Cy', account: 'acct-c', pid: 'pid-c', car: 'taxi' });
+  // (the public id goes with each driver; a driver without an account has none)
+  assert.deepEqual(cc.got.find((m) => m.t === 'welcome').players.map((p) => p.pid ?? null), ['pid-a', 'pid-b', null]);
+  assert.equal(ca.got.filter((m) => m.t === 'join').at(-1).p.pid, 'pid-c');
+  room.message(a, encode({ t: 'report', i: b.slot, why: 'name' }));
+  assert.deepEqual(ca.got.at(-1), { t: 'reported', i: b.slot });
+  assert.deepEqual(reports, [{ by: 'acct-a', target: 'acct-b', name: 'Rude-Name', why: 'name', where: 'room', code: 'OPEN3' }]);
+  // (the same driver again, or oneself: nothing more is passed on)
+  room.message(a, encode({ t: 'report', i: b.slot, why: 'name' }));
+  room.message(a, encode({ t: 'report', i: a.slot, why: 'name' }));
+  assert.equal(reports.length, 1);
+  // (a visitor without an account is told reports need one)
+  room.message(visitor, encode({ t: 'report', i: b.slot, why: 'name' }));
+  assert.equal(cc.got.at(-1).code, 'report');
+  // (the directory resets the name: the room shows the new one to everyone, the driver too)
+  answer = { ok: true, renamed: 'FogRunner-0042' };
+  room.message(cy, encode({ t: 'report', i: b.slot, why: 'name' }));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(reports.length, 2);
+  for (const c of [ca, cb, cc, cd]) assert.deepEqual(c.got.filter((m) => m.t === 'name').at(-1), { t: 'name', i: b.slot, name: 'FogRunner-0042' });
+  assert.equal(room.info().players.find((p) => p.slot === b.slot).name, 'FogRunner-0042');
+});
+
+test('no message any driver gets during a race carries an account id: the others only ever get the public id', () => {
+  const { join, say, advance } = setup();
+  const a = join('Ana', { pid: 'pid-ana' }), b = join('Ben', { pid: 'pid-ben' }), c = join('Cy');
+  say(a, { t: 'race', a: 'propose', course: 'wharf' });
+  for (const p of [b, c]) say(p, { t: 'race', a: 'in' });
+  for (const p of [a, b, c]) say(p, { t: 'race', a: 'ready' });
+  assert.equal(a.last('race').phase, 'countdown');
+  advance(RACE.countdownMs);
+  advance(61_000);
+  say(b, { t: 'race', a: 'finish', ms: 61_000 });
+  assert.equal(a.last('race').done.length, 1);
+  // (a row names its driver by the public id, so the time stays theirs when the slot goes to the next driver in)
+  assert.equal(a.last('race').done[0].pid, 'pid-ben');
+  // (a driver who comes in while the race runs is welcomed with the race as it stands)
+  const late = join('Di');
+  assert.equal(late.last('welcome').race.done.length, 1);
+  advance(2_000);
+  say(a, { t: 'race', a: 'finish', ms: 63_000 });
+  say(c, { t: 'race', a: 'quit' });
+  assert.equal(a.last('race').phase, 'result');
+  assert.deepEqual(a.last('race').rows.map((r) => r.pid ?? null), ['pid-ben', 'pid-ana', null], 'the result rows too; Cy has no account');
+  for (const who of [a, b, c, late]) assert.equal(JSON.stringify(who.c.got).includes('acct-'), false, JSON.stringify(who.c.got.filter((m) => m.t === 'race').at(-2)));
+});

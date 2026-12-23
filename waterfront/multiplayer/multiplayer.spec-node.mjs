@@ -1,15 +1,21 @@
 // Live multiplayer, the parts with no three.js and no DOM: the messages, where the room server is,
-// another car between its messages, the connection, the account kept on this device, and this
-// player's part in a race.
+// another car between its messages, the connection, the account kept on this device, this player's
+// part in a race, the names a player hid, the panel's list of drivers online and the invite link.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MP, cleanCar, cleanPose, cleanRoomCode, decode, encode, isOpenRoom, makeRoomCode, ordinal, packPose, raceTime, unpackPose } from './protocol.mjs';
 import { streetModel, streetVehicles } from '../street-vehicles.mjs';
-import { multiplayerSetup } from './setup.mjs';
+import { inviteUrl, multiplayerSetup } from './setup.mjs';
 import { SMOOTH, createTrack } from './smooth.mjs';
 import { createLink } from './link.mjs';
 import { createIdentity } from './identity.mjs';
-import { HZ, LIVE, createLiveRace, liveStandings } from './live-race.mjs';
+import { HZ, LIVE, createLiveRace, liveStandings, seenName } from './live-race.mjs';
+import { onlineRows } from './ui.js';
+import { HIDDEN_NAME, hideDriver, useHiddenStorage } from '../online-safety/hidden.mjs';
+
+// (the hidden list in this page's memory only: each test that hides someone starts with nobody hidden)
+const nobodyHidden = () => useHiddenStorage(null);
+nobodyHidden();
 
 test('peer joins and car changes preserve EVs outside the ordinary traffic cycle', () => {
   for (const id of ['bay-fastback', 'bay-crossover']) {
@@ -153,6 +159,22 @@ test('the connection says hello, keeps the room\'s clock, and comes back after a
   assert.equal(welcomes.length, 1);
 });
 
+test('an account closed for abuse hears why once and the connection does not come back (close code 4005)', () => {
+  const { Socket, made } = fakeSockets();
+  const timers = [], statuses = [];
+  createLink({ url: 'ws://x/mp/room/OPEN1', hello: () => ({ session: 'tok', car: 'taxi' }), WebSocketImpl: Socket,
+    setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimer() {}, setRepeat: () => 0, clearRepeat() {},
+    on: { status: (s, d) => statuses.push([s, d]) } });
+  made[0].open();
+  made[0].say({ t: 'err', code: 'banned', message: 'This account can no longer play online.' });
+  made[0].drop(4005);
+  const [status, detail] = statuses.at(-1);
+  assert.deepEqual([status, detail.code, detail.final, detail.error.message], ['closed', 4005, true, 'This account can no longer play online.']);
+  assert.equal(timers.length, 0, 'no try again');
+  assert.equal(made.length, 1);
+  assert.equal(statuses.filter(([s]) => s === 'closed').length, 1);
+});
+
 test('the account on this device: made once, kept, renamed, and turned into a Google account', async () => {
   const calls = [];
   const kept = new Map();
@@ -188,6 +210,36 @@ test('the account on this device: made once, kept, renamed, and turned into a Go
   assert.equal(calls.length, asked + 1, 'signed out: this device needs a new guest');
   const down = createIdentity({ base: 'https://rooms.example', storage: null, fetch: async () => { throw Error('offline'); } });
   assert.deepEqual(await down.start(), { offline: true });
+});
+
+test('a report of a driver online outside the room goes to /mp/report with the kept session, and each answer reads plainly', async () => {
+  const kept = new Map([['fogcity.mp.v1', JSON.stringify({ token: 'tok-1', account: { id: 'a', name: 'Me-0001', signedIn: false, stats: {} } })]]);
+  const storage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) };
+  const calls = [];
+  let answer = { status: 200, body: { reported: true } };
+  const fetch = async (url, init) => {
+    calls.push({ url, method: init.method, auth: init.headers.authorization ?? null, type: init.headers['content-type'] ?? null, body: JSON.parse(init.body) });
+    if (answer === 'down') throw Error('offline');
+    return { ok: answer.status < 300, status: answer.status, json: async () => answer.body };
+  };
+  const id = createIdentity({ base: 'https://rooms.example', storage, fetch });
+  const ana = { pid: 'pid-ana', name: 'Ana', why: 'name' };
+  assert.deepEqual(await id.report(ana), { ok: true });
+  assert.deepEqual(calls[0], { url: 'https://rooms.example/mp/report', method: 'POST', auth: 'Bearer tok-1', type: 'application/json',
+    body: { pid: 'pid-ana', name: 'Ana', why: 'name', where: 'map' } });
+  for (const [status, body] of [
+    [401, { error: 'auth', message: 'Sign in again.' }],
+    [404, { error: 'unknown', message: 'No such driver.' }],
+    [429, { error: 'rate', message: 'You have sent many reports. Try again later.' }],
+  ]) {
+    answer = { status, body };
+    assert.deepEqual(await id.report(ana), { ok: false, message: body.message }, String(status));
+  }
+  answer = { status: 503, body: { error: 'server', message: 'Server error.' } };
+  assert.deepEqual(await id.report(ana), { offline: true });
+  answer = 'down';
+  assert.deepEqual(await id.report(ana), { offline: true });
+  assert.equal(calls.length, 6);
 });
 
 /** A straight course east along z = 0: the line at 100 m, the finish at 1,100 m, one gate at 500 m. */
@@ -280,6 +332,32 @@ test('standings: the cars over the line by time, then the rest by metre', () => 
   assert.deepEqual(rows.map((r) => [r.place, r.name]), [[1, 'Ana'], [2, 'Cy'], [3, 'Ben'], [4, 'Di']]);
 });
 
+test('a driver the player hid has no name once over the line or on the result, still in the room or gone from it', (t) => {
+  nobodyHidden();
+  t.after(nobodyHidden);
+  hideDriver({ pid: 'pid-ana', name: 'Ana' });
+  // (slot 0: Ana in the room under a new name, known by her pid; slot 3: a driver who left the room, known by the name the room sent)
+  const players = new Map([[0, { name: 'Ana-Again', pid: 'pid-ana' }], [1, { name: 'Ben', pid: 'pid-ben' }], [2, { name: 'Me', pid: 'pid-me' }]]);
+  const rows = liveStandings([{ i: 1, name: 'Ben', metre: 900 }, { i: 2, name: 'Me', metre: 800 }], [{ i: 0, name: 'Ana-Again', ms: 61_000 }, { i: 3, name: 'ana', ms: 62_000 }], players);
+  assert.deepEqual(rows.map((r) => [r.place, r.name]), [[1, HIDDEN_NAME], [2, HIDDEN_NAME], [3, 'Ben'], [4, 'Me']]);
+  // (the result card's rows go through the same rule)
+  assert.deepEqual([[0, 'Ana-Again'], [1, 'Ben'], [3, 'Ana'], [5, 'Cy']].map(([slot, name]) => seenName(players, slot, name)), [HIDDEN_NAME, 'Ben', HIDDEN_NAME, 'Cy']);
+});
+
+test('a time stays with the driver who set it when they leave and the next driver in takes their slot', (t) => {
+  nobodyHidden();
+  t.after(nobodyHidden);
+  // (Zed finished in slot 0 and left; Yolanda came in and got slot 0)
+  const players = new Map([[0, { name: 'Yolanda', pid: 'pid-yol' }], [1, { name: 'Me', pid: 'pid-me' }]]);
+  const done = [{ i: 0, name: 'Zed', ms: 61_000, pid: 'pid-zed' }];
+  assert.deepEqual(liveStandings([{ i: 1, name: 'Me', metre: 800 }], done, players).map((r) => r.name), ['Zed', 'Me']);
+  assert.equal(seenName(players, 0, 'Zed'), 'Zed', 'also from a room server that sends no pid');
+  // (and a hidden driver stays hidden by the row's pid, whoever sits in the slot)
+  hideDriver({ pid: 'pid-zed', name: 'Zed-Before' });
+  assert.deepEqual(liveStandings([{ i: 1, name: 'Me', metre: 800 }], done, players).map((r) => r.name), [HIDDEN_NAME, 'Me']);
+  assert.equal(seenName(players, 0, 'Yolanda'), 'Yolanda');
+});
+
 test('a full lobby\'s welcome is read by the game, though the server still refuses a long message from a player', async () => {
   const { MP: mp, decode: dec, encode: enc } = await import('./protocol.mjs');
   const players = Array.from({ length: mp.lobbyPlayers }, (_, i) => ({ i, name: 'Driver-Name-' + String(i).padStart(4, '0'), car: 'riptide-spider', member: true }));
@@ -287,4 +365,24 @@ test('a full lobby\'s welcome is read by the game, though the server still refus
   assert.ok(text.length > mp.maxBytes, 'longer than a player may send');
   assert.equal(dec(text), null);
   assert.equal(dec(text, mp.receiveBytes).players.length, mp.lobbyPlayers);
+});
+
+test('the panel lists the drivers online outside the room who have an account, by name: as many as the maps show, and how many more', () => {
+  const ana = { id: 2, name: 'Ana', pid: 'pid-ana' }, bo = { id: 4, name: 'Bo', pid: 'pid-bo' }, cy = { id: 1, name: 'Cy', pid: 'pid-cy' };
+  const list = [cy, ana, { id: 3, name: 'Visitor-0042', pid: null }, bo];
+  // (Bo is in the room, and so is this player: the room's list has their Hide and Report)
+  const room = { players: new Map([[0, { name: 'Me', pid: 'pid-me' }], [1, { name: 'Bo', pid: 'pid-bo' }], [2, { name: 'Guest', pid: null }]]) };
+  assert.deepEqual(onlineRows(list, room), { rows: [ana, cy], more: 0 });
+  assert.deepEqual(onlineRows(list, null).rows.map((d) => d.name), ['Ana', 'Bo', 'Cy']);
+  assert.deepEqual(onlineRows([], null), { rows: [], more: 0 });
+  const many = Array.from({ length: 60 }, (_, k) => ({ id: k, name: 'Driver-' + String(59 - k).padStart(2, '0'), pid: 'pid-' + k }));
+  assert.deepEqual([onlineRows(many, null).rows.length, onlineRows(many, null).more], [60, 0], 'every driver the maps can show (ONLINE.max) has a row');
+  const cut = onlineRows(many, null, 50);
+  assert.deepEqual([cut.rows.length, cut.more, cut.rows[0].name, cut.rows.at(-1).name], [50, 10, 'Driver-00', 'Driver-49']);
+});
+
+test('an invite made inside the apps opens the game\'s site; on the web it is this page with the room alone', () => {
+  assert.equal(inviteUrl('fogcity-game://local/?analytics=off', 'QUAKE', { app: true }), 'https://fogcity.fun/?room=QUAKE');
+  assert.equal(inviteUrl('https://fogcity.fun/?quality=low&room=OLD1', 'QUAKE'), 'https://fogcity.fun/?room=QUAKE');
+  assert.equal(inviteUrl('http://127.0.0.1:5173/waterfront/?mp=1&mpUrl=http://127.0.0.1:9000', 'QUAKE', { local: true }), 'http://127.0.0.1:5173/waterfront/?mp=1&room=QUAKE');
 });
