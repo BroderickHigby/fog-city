@@ -472,8 +472,12 @@ function steer(state,w,track,cells,car,player){
   const cabNear=Math.abs(car.x-w.x)<9&&Math.abs(car.z-w.z)<9;
   const passing=playerAhead(state,player,w,tx,tz,nx,nz);
   const playerBlock=u=>passing&&Math.abs(u-passing.u)<.72?passing.distance:Infinity;
-  const blocked=(u,ahead)=>Math.min(playerBlock(u),obstacleBlocks(track,w.s,w.dir,u,ahead),peopleBlock(cells,w,track,u,ahead,tx,tz,nx,nz),
-    track.kind==='strip'?stripEnds(state,track,w,u,ahead):Infinity,cabNear?cabBlocks(car,w,u,ahead,tx,tz,nx,nz):Infinity);
+  const blocked=(u,ahead)=>{
+    let free=Math.min(playerBlock(u),obstacleBlocks(track,w.s,w.dir,u,ahead),peopleBlock(cells,w,track,u,ahead,tx,tz,nx,nz));
+    if(cabNear)free=Math.min(free,cabBlocks(car,w,u,Math.min(ahead,free),tx,tz,nx,nz));
+    // The strip's end costs the most to look for (a curb lookup every 0.9 m), so look last, and no farther than what is already in the way.
+    return track.kind==='strip'?Math.min(free,stripEnds(state,track,w,u,Math.min(ahead,free))):free;
+  };
   // Joggers plan their own line and pace (runners/gait.mjs: early passing, no weaving, eased pace).
   if(w.jog&&w.leader<0){jogSteer(state,w,track,{a,b,blocked,maxCrossing:MAX_CROSSING});return;}
   // A pair walks side by side, or in single file where the walkway is too narrow for two.
