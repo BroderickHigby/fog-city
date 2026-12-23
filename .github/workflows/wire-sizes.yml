@@ -36,7 +36,9 @@ jobs:
       - name: Measure the Cloudflare preview
         if: ${{ !inputs.site }}
         continue-on-error: true
-        run: node scripts/qa/waterfront/wire-sizes.mjs --site https://fog-city-preview.broderickhigby.workers.dev/ --json wire-sizes-preview.json | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          set -o pipefail
+          node scripts/qa/waterfront/wire-sizes.mjs --site https://fog-city-preview.broderickhigby.workers.dev/ --json wire-sizes-preview.json | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v6
         with:
           name: wire-sizes

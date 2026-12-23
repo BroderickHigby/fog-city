@@ -34,16 +34,16 @@ const index = text(site.href);
 const scripts = [...index.matchAll(/src="\.?\/?(assets\/[\w.-]+\.js)"/g)].map(m => m[1]);
 const styles = [...index.matchAll(/href="\.?\/?(assets\/[\w.-]+\.css)"/g)].map(m => m[1]);
 const code = scripts.map(s => text(new URL(s, site).href)).join('\n');
-const packs = [...new Set([...index.matchAll(/(streets|street-tables)-[a-f0-9]{16}/g)].map(m => m[0]))];
-// (pages before the Brotli copies wrote "walk-0-<hash>.bin", newer ones only the base name)
-const walk = index.match(/"file":"(walk-0-[a-f0-9]{16})/)?.[1];
+// Street packs: one citywide pack (older pages) or start and rest packs.
+const packs = [...new Set([...index.matchAll(/(streets|street-tables)(-start|-rest)?-[a-f0-9]{16}/g)].map(m => m[0]))];
+const walks = [...new Set([...index.matchAll(/"file":"(walk-[01]-[a-f0-9]{16})/g)].map(m => m[1]))];
 const brotliCopies = /\.br\.bin/.test(index);
 const find = pattern => code.match(pattern)?.[0];
 const files = [
   ['index.html', ''],
   ...scripts.map(s => [s.replace(/-[\w-]{8}\.js$/, '-*.js'), s]),
   ...styles.slice(0, 1).map(s => [s.replace(/-[\w-]{8}\.css$/, '-*.css'), s]),
-  ...[...packs, walk].filter(Boolean).flatMap(base => [
+  ...[...packs, ...walks].flatMap(base => [
     [base.replace(/-[a-f0-9]{16}$/, '-*.bin'), 'assets/' + base + '.bin'],
     ...(brotliCopies ? [[base.replace(/-[a-f0-9]{16}$/, '-*.br.bin'), 'assets/' + base + '.br.bin']] : []),
   ]),
@@ -63,12 +63,21 @@ for (const [label, rel] of files) {
 }
 const mb = n => (n / 1e6).toFixed(3);
 console.log(`Site: ${site.href}  (${new Date().toISOString()})\n`);
-console.log('| File | Type | br,gzip: enc | bytes | gzip: enc | bytes | identity bytes | cf-cache | cache-control |');
+console.log('| File | Type | br,gzip: enc | MB | gzip: enc | MB | identity MB | cf-cache | cache-control |');
 console.log('|---|---|---|---:|---|---:|---:|---|---|');
 for (const r of rows) {
   const bad = [r.br, r.gzip, r.identity].some(x => x.status !== 200) ? ' (HTTP ' + [r.br.status, r.gzip.status, r.identity.status].join('/') + ')' : '';
   console.log(`| ${r.label}${bad} | ${r.br.type} | ${r.br.encoding} | ${mb(r.br.bytes)} | ${r.gzip.encoding} | ${mb(r.gzip.bytes)} | ${mb(r.identity.bytes)} | ${r.br.cache} | ${r.br.cacheControl} |`);
 }
-const sum = key => rows.reduce((n, r) => n + r[key].bytes, 0);
-console.log(`\nTotal MB: br,gzip ${mb(sum('br'))}  gzip ${mb(sum('gzip'))}  identity ${mb(sum('identity'))}`);
+// A start fetches one copy of each pack: the .bin (gzip) copy, or the .br.bin copy where the
+// browser's DecompressionStream takes Brotli. Total each start apart.
+const failedRows = rows.filter(r => [r.br, r.gzip, r.identity].some(x => x.status !== 200));
+const isBrotliCopy = r => r.path.endsWith('.br.bin');
+const isGzipCopy = r => brotliCopies && r.path.endsWith('.bin') && !isBrotliCopy(r) && /\/(streets|street-tables|walk-[01])-/.test(r.path);
+const sum = (key, skip) => mb(rows.filter(r => !skip(r) && !failedRows.includes(r)).reduce((n, r) => n + r[key].bytes, 0));
+const totals = skip => `br,gzip ${sum('br', skip)}  gzip ${sum('gzip', skip)}  identity ${sum('identity', skip)}`;
+console.log(`\nTotal MB, gzip packs: ${totals(isBrotliCopy)}`);
+if (brotliCopies) console.log(`Total MB, Brotli packs (Safari 18.4+, Firefox 147+): ${totals(isGzipCopy)}`);
+if (failedRows.length) console.log(`\nINCOMPLETE: ${failedRows.length} file(s) did not answer 200 and are left out of the totals: ${failedRows.map(r => r.label).join(', ')}`);
 if (jsonOut) fs.writeFileSync(jsonOut, JSON.stringify({ site: site.href, at: new Date().toISOString(), rows }, null, 2));
+if (failedRows.length) process.exitCode = 1;

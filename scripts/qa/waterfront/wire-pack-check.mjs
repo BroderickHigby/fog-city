@@ -123,7 +123,13 @@ try {
     const engine = { webkit, firefox, chromium }[name];
     let browser;
     try { browser = await engine.launch(); }
-    catch (error) { console.log(`SKIP ${name} (native): ${String(error.message).split('\n')[0]}`); continue; }
+    catch (error) {
+      // Skip an engine that is not installed; any other launch failure fails the check.
+      const missing = /Executable doesn't exist|npx playwright install/.test(String(error.message));
+      console.log(`${missing ? 'SKIP' : 'FAIL'} ${name} (native): ${String(error.message).split('\n')[0]}`);
+      failed ||= !missing;
+      continue;
+    }
     try {
       const page = await browser.newPage();
       const fetched = [];
