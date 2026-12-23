@@ -61,6 +61,8 @@ try {
   await page.evaluate(() => { const r = globalThis.__fogMultiplayer; r.answer('quit'); });
   await until('out of the race', () => !globalThis.__fogMultiplayer.info().race.mine);
   assert.ok(await away() > 500, 'the race took the car away from the friend');
+  // (the friend drives that race to its end: nobody can be put beside a driver in a race)
+  await until('the friend is out of the race', () => ['idle', 'result'].includes(globalThis.__fogMultiplayer.info().race.phase));
   await page.keyboard.press('o');
   await until('the panel lists the friend', () => [...document.querySelectorAll('#mp-panel li button')].some((b) => b.textContent === 'Go to'));
   await shot('panel');
