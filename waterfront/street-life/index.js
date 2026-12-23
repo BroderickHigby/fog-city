@@ -27,6 +27,7 @@ import { EXCLUDED_IDS } from './excluded-ids.mjs';
 import { NORTH_BEACH_BOX, AIR_TREE_CLASSES } from '../city-air/trees.mjs';
 import { foliagePlacements } from '../../src/render/street-trees.ts';
 import { fcUniforms } from '../../src/render/materials.ts';
+import { SHOP_DAY_LEVEL, SHOP_INTERIOR_GLSL } from '../../src/render/shop-interior.ts';
 import { createRealCars, REAL_CAR_RANGE_M, REAL_CAR_MAX, realCarZone } from './real-cars.js';
 import { createKerbCars, kerbCar, playerInBay, withoutTaken, KERB_REACH_M } from './kerb-cars.mjs';
 import { inClearway, clearwayBox, CLEARWAY_VIEW_M } from '../fare-kerb.mjs';
@@ -49,17 +50,74 @@ function geometryOf(g) {
   geo.setAttribute('color', new THREE.Float32BufferAttribute(g.col, 3));
   geo.setAttribute('fcPaint', new THREE.Float32BufferAttribute(g.paint, 1));
   geo.setAttribute('fcGlow', new THREE.Float32BufferAttribute(g.glow, 1));
+  geo.setAttribute('fcPane', new THREE.Float32BufferAttribute(g.pane, 4));
   geo.setIndex(g.idx);
   return geo;
 }
 
-/** Paint where fcPaint is 1 (body, door, cloth); lit glass at night for some rooms. */
+// Glass with a room behind it (bay windows and shopfronts; kit.mjs `pane`). Until 2026-12-23 every one of
+// these panes was a flat near-black panel. The view shifts what is behind the glass, a shade or curtains
+// hang in about half the flats, and the sky veil is the one the footprint buildings' windows have.
+const PANE_PARS = /* glsl */ `
+varying float vSlGlow;
+varying vec4 vSlPane;
+flat varying float vSlSeed;
+uniform float fcNight;
+vec3 slReflect = vec3( 0.0 );
+vec3 slLamp = vec3( 1.0, 0.72, 0.42 );
+float slGlass = 0.0;
+float fcHash( vec2 p ) {
+  p = fract( p * vec2( 123.34, 456.21 ) );
+  p += dot( p, p + 45.32 );
+  return fract( p.x * p.y );
+}
+${SHOP_INTERIOR_GLSL}`;
+const PANE_FRAGMENT = /* glsl */ `
+  if ( vSlPane.z > 0.01 ) {
+    vec2 slP = vSlPane.xy, slSize = vec2( vSlPane.z, abs( vSlPane.w ) );
+    vec3 slDx = dFdx( - vViewPosition ), slDy = dFdy( - vViewPosition );
+    vec2 slUx = dFdx( slP ), slUy = dFdy( slP );
+    float slDet = slUx.x * slUy.y - slUx.y * slUy.x;
+    vec3 slAlong = abs( slDet ) > 1e-9 ? normalize( ( slDx * slUy.y - slDy * slUx.y ) / slDet ) : vec3( 1.0, 0.0, 0.0 );
+    vec3 slUp = mat3( viewMatrix ) * vec3( 0.0, 1.0, 0.0 ), slEye = normalize( vViewPosition );
+    vec3 slOut = normalize( cross( slDx, slDy ) );
+    float slFacing = abs( dot( slEye, slOut ) );
+    vec2 slShift = clamp( vec2( dot( slEye, slAlong ), dot( slEye, slUp ) ) / max( slFacing, 0.28 ), vec2( -1.5 ), vec2( 1.5 ) );
+    float slPx = max( length( slUx ), length( slUy ) );
+    vec3 slRoom;
+    if ( vSlPane.w < 0.0 ) {
+      slRoom = fcShopRoom( slP, slSize, slShift, vSlSeed, slPx, 0.7 );
+      slLamp = slRoom * vec3( 2.3, 2.0, 1.6 );
+      slRoom *= ${SHOP_DAY_LEVEL.toFixed(2)};
+    } else {
+      vec2 slQ = ( slP - slShift * 0.7 ) / slSize;
+      float slWarm = fract( vSlSeed * 7.1 );
+      slRoom = mix( vec3( 0.040, 0.044, 0.048 ), vec3( 0.105, 0.088, 0.066 ), slWarm ) * mix( 0.45, 1.25, smoothstep( 0.0, 1.0, slQ.y ) );
+      slRoom *= 1.0 - 0.45 * step( 0.55, fract( slQ.x * 1.3 + vSlSeed * 5.0 ) ) * step( slQ.y, 0.55 );
+      vec2 slN = ( slP - slShift * 0.09 ) / slSize;
+      float slKind = fract( vSlSeed * 23.0 );
+      vec3 slCloth = mix( vec3( 0.34, 0.32, 0.28 ), vec3( 0.42, 0.42, 0.40 ), slWarm );
+      if ( slKind < 0.34 ) slRoom = mix( slRoom, slCloth * 0.62, smoothstep( 0.0, 0.02, slN.y - ( 0.28 + slKind * 1.7 ) ) );
+      else if ( slKind < 0.68 ) slRoom = mix( slRoom, slCloth * ( 0.55 + 0.14 * cos( slN.x * 60.0 ) * ( 1.0 - smoothstep( 0.01, 0.04, slPx ) ) ), smoothstep( 0.0, 0.03, abs( slN.x - 0.5 ) - ( 0.12 + 0.2 * slN.y * slWarm + 0.1 * slKind ) ) );
+      slLamp *= 0.55 + 6.0 * slRoom;
+    }
+    vec3 slR = reflect( - slEye, slOut );
+    float slSkyward = dot( slR, slUp );
+    float slOblique = 1.0 - slFacing;
+    float slVeil = ( 0.075 + 0.30 * slOblique * slOblique * slOblique ) * ( 1.0 - fcNight );
+    slReflect = mix( vec3( 0.34, 0.36, 0.38 ), vec3( 0.42, 0.58, 0.80 ), smoothstep( -0.05, 0.4, slSkyward ) ) * slVeil;
+    diffuseColor.rgb = slRoom * ( 1.0 - min( 0.8, slVeil * 2.2 ) );
+    slGlass = 1.0;
+  }
+`;
+
+/** Paint where fcPaint is 1 (body, door, cloth); rooms behind the glass, lit at night for some. */
 export function streetLifeMaterial() {
   const m = new THREE.MeshStandardMaterial({ name: 'fc:street-life', vertexColors: true, roughness: 0.78, metalness: 0, side: THREE.DoubleSide });
   m.onBeforeCompile = (shader) => {
     shader.uniforms.fcNight = fcUniforms.fcNight;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float fcPaint;\nattribute float fcGlow;\nvarying float vSlGlow;')
+      .replace('#include <common>', '#include <common>\nattribute float fcPaint;\nattribute float fcGlow;\nattribute vec4 fcPane;\nvarying float vSlGlow;\nvarying vec4 vSlPane;\nflat varying float vSlSeed;')
       .replace('#include <color_vertex>', `vColor = vec4( 1.0 );
 #ifdef USE_COLOR
   vColor.rgb *= color;
@@ -73,12 +131,20 @@ export function streetLifeMaterial() {
 #else
   vec3 slOrigin = vec3( 0.0 );
 #endif
-  vSlGlow = fcGlow * step( 0.45, fract( sin( dot( floor( position.xy * 0.33 ) + slOrigin.xz * 0.173 + slOrigin.y, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ) );`);
+  // (one seed a window: its lower left corner, so the four corners of a pane agree)
+  vec2 slCell = floor( ( position.xy - fcPane.xy ) * 1.7 + 0.5 );
+  vSlSeed = fract( sin( dot( slCell + floor( slOrigin.xz * 4.0 ) * 0.173, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+  vSlPane = fcPane;
+  float slShop = step( fcPane.w, -0.01 );
+  // (one lamp a floor: the three sides of a bay are one room)
+  vSlGlow = fcGlow * max( slShop, step( 0.58, fract( sin( dot( vec2( floor( ( position.y - fcPane.y ) * 0.33 + 0.1 ) * 1.31 ) + floor( slOrigin.xz * 4.0 ) * 0.173, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ) ) );`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vSlGlow;\nuniform float fcNight;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vSlGlow * fcNight * vec3( 1.0, 0.72, 0.42 ) * 0.85;');
+      .replace('#include <common>', '#include <common>\n' + PANE_PARS)
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + PANE_FRAGMENT)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix( roughnessFactor, 0.12, slGlass );')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += slReflect + vSlGlow * fcNight * slLamp * 0.85;');
   };
-  m.customProgramCacheKey = () => 'fc:street-life:v1';
+  m.customProgramCacheKey = () => 'fc:street-life:v2';
   return m;
 }
 

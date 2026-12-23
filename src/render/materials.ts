@@ -12,6 +12,7 @@
 
 import * as THREE from "three";
 import { WINDOW_PROFILE_GLSL } from "./building-window-profile.ts";
+import { SHOP_DAY_LEVEL, SHOP_INTERIOR_GLSL } from "./shop-interior.ts";
 
 export interface FogSettings {
   /** Base density at ground level (1/m). */
@@ -180,12 +181,14 @@ float fcOpening( vec2 f, vec4 win, vec2 filterWidth, vec2 cell, float arch ) {
                * ( 1.0 - smoothstep( top - filterWidth.y, top + filterWidth.y, f.y ) );
 }
 ${WINDOW_PROFILE_GLSL}
+${SHOP_INTERIOR_GLSL}
 // x colW, y floorH, z lit fraction, w shop band height; win = window rect in the cell.
 vec4 fcGrid( float storeyM, float g, out vec4 win ) {
   float floorH = clamp( storeyM, 2.6, 8.0 );
+  floorH /= g < 0.35 ? ( floorH >= 7.8 ? 3.0 : ( floorH >= 5.2 ? 2.0 : 1.0 ) ) : ( floorH >= 6.6 ? 2.0 : 1.0 ); // storeyRow()
   float colW = g < 0.2 ? 6.0 : mix( 3.2, 1.7, smoothstep( 0.2, 0.9, g ) );
   float ww = mix( 0.42, 0.9, g );
-  float wh = mix( 0.42, 0.82, g );
+  float wh = min( mix( 0.42, 0.82, g ), g < 0.8 ? ( g < 0.35 ? 1.9 : 2.5 ) / floorH : 1.0 );
   float y0 = 0.08 + 0.2 * ( 1.0 - g );
   win = vec4( 0.5 - ww * 0.5, 0.5 + ww * 0.5, y0, min( 0.96, y0 + wh ) );
   float shopH = g >= 0.8 ? 5.0 : ( g >= 0.35 ? max( floorH, 3.8 ) : 0.0 );
@@ -353,6 +356,12 @@ const BUILDING_FRAGMENT = /* glsl */ `
       }
     }
 #endif
+    if ( shop && far < 0.99 ) {
+      vec2 shopSize = ( win.yw - win.xz ) * cell;
+      vec3 shopRoom = fcShopRoom( ( f - win.xz ) * cell, shopSize, shift, fract( fcSeed * 7.77 + fcHash( id + 3.7 ) ), max( fw.x * cell.x, fw.y * cell.y ), vFcBuilding.z > 26.0 && fcSeed < 0.7 ? 0.0 : 0.7 );
+      glass = mix( glass, shopRoom * ${SHOP_DAY_LEVEL.toFixed(2)}, 1.0 - far );
+      fcLightCol = mix( fcLightCol, shopRoom * vec3( 2.1, 1.85, 1.5 ), 1.0 - far );
+    }
     // Inner top/side reveals stay dark behind the pane.
     vec2 paneEdge = min( roomUv, 1.0 - roomUv );
     float revealShade = 1.0 - smoothstep( 0.0, 0.08, min( paneEdge.x, paneEdge.y ) );
@@ -693,11 +702,11 @@ export function createSharedMaterials(): SharedMaterials {
   const building = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.0, name: "fc:building" });
   Object.assign(building, { defaultAttributeValues: { _facade: [0, 0, 0, 1], _building: [-1, 0, 0, -1], _frontage: [0, 0, 0, 0] } });
   building.onBeforeCompile = patchBuildingShader;
-  building.customProgramCacheKey = () => "fc:building:v8";
+  building.customProgramCacheKey = () => "fc:building:v9";
   const buildingFlat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.0, flatShading: true, name: "fc:building-flat" });
   Object.assign(buildingFlat, { defaultAttributeValues: { _facade: [0, 0, 0, 1], _building: [-1, 0, 0, -1], _frontage: [0, 0, 0, 0] } });
   buildingFlat.onBeforeCompile = patchBuildingShader;
-  buildingFlat.customProgramCacheKey = () => "fc:building:v8";
+  buildingFlat.customProgramCacheKey = () => "fc:building:v9";
 
   const ground = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, metalness: 0, name: "fc:ground" });
   ground.onBeforeCompile = patchGrainShader(0.12, 0.16);

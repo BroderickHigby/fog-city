@@ -195,7 +195,10 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true, fer
   const assets = looseAssets(CITY_ASSET_ROOT);
   // Overlap the tile directory with the world download and the city build.
   const tileIndex = assets.json(TILE_DIR + 'manifest.json').catch(() => null);
-  const materials = createCityMaterials({ heightFog });
+  const query = new URLSearchParams(globalThis.location?.search ?? '');
+  const low = query.get('quality') === 'low';
+  // Tar, repaving, oil and grit on the asphalt; not at Low (phones). ?roadWear=0 shows the plain road.
+  const materials = createCityMaterials({ heightFog, streetWear: !low && query.get('roadWear') !== '0' });
   const crosswalkFinish = createThirdCrosswalkFinish();
   const bytes = path => assets.bytes(path);
   const shared = materials.shared;
@@ -205,7 +208,6 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true, fer
   const surfaces = loadSurfaceTextures(shared, bytes, { anisotropy: 8, waitForMaps: waitForSurfaceMaps, onAsphaltAlbedo: crosswalkFinish.setScan });
   const facadeKit = loadFacadeTextures(shared, bytes, { anisotropy: 8 });
   void facadeKit.ready.then(r => { if (r.error) console.warn('[city] facade kit', r.error); });
-  const low = typeof location !== 'undefined' && new URLSearchParams(location.search).get('quality') === 'low';
   const windowAtlas = loadWindowAtlas(shared, bytes, { anisotropy: 8, tier: low ? 'low' : 'high' });
   const loader = createTileLoader();
   const signalKit = streetDetail && loadSignalKit(CITY_ASSET_ROOT + 'models/street/signal-kit.glb');
