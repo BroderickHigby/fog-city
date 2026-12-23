@@ -83,7 +83,9 @@ final class TyreSoilTests: XCTestCase {
                     let front = vertices[first + c]
                     farthest = max(farthest, simd_length(front.position - want))
                     turned = max(turned, simd_length(front.normal - normal))
-                    XCTAssertTrue(simd_reduce_min(front.position - shown.low) >= -1e-6 && simd_reduce_min(shown.high - front.position) >= -1e-6, "inside its bounds")
+                    let above: Float = simd_reduce_min(front.position - shown.low)
+                    let below: Float = simd_reduce_min(shown.high - front.position)
+                    XCTAssertTrue(above >= -1e-6 && below >= -1e-6, "inside its bounds")
                     if shape.doubleSided {
                         // (the back: the same corner, its normal turned over, as three's two-sided lighting turns it)
                         let back = vertices[first + corners + c]

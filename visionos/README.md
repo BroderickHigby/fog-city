@@ -4582,8 +4582,7 @@ show here as the meshes' own colours; the frame's light and the ribbon's glass g
 day, as in the game. The gallery's Rainbow Falls pond and its other works are far from the course.
 
 These are wired in the web game's scene code rather than in shared modules, so the slice does
-not have them yet: the harbour's grade by the Marina under the tyres (past the finish, 47 m and
-more off the line), the café patios' tables
+not have them yet: the café patios' tables
 and chairs (drawn, from the scenery capture, but the taxi drives through them; the six tables
 on Hillstone's terrace by the course, 35 to 49 m off its line, are never knocked in the web
 game either, as the patio layer gives them no footprint and so no reach, and the one set the
@@ -4592,8 +4591,7 @@ hydrants and bike-share docks are in no car's way in the web game either), Pier 
 leaves (40 m and more off the course), the lens pattern of the traffic's lamps and their headlamps' lenses, the
 cars of the Pier 45 court's car park, the kerb cars' lighter far form and the close-up glass and
 lamps of those drawn whole,
-the driver seated in one of the Marina's two show cars, people (a shoved parked car stops
-short of anyone near it in the game; this street has no one yet), night
+the driver seated in one of the Marina's two show cars, night
 lighting, and the city beyond about 1.1 km of the route (only the landmarks stand out there).
 Taxi shifts, as far as they go: the stop's column of light is blended where the game adds its
 glow; the seated rider looks about as the game's does but is otherwise still, as the game's is;
