@@ -278,7 +278,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     }
     return state.phase === (staged ? 'countdown' : 'grid');
   }
-  let lastHit = null, prevLateral = 0, prevCar = null, scuffs = null;
+  let lastHit = null, prevLateral = 0, prevCar = null, scuffs = null, tires = null;
   const CAR_REACH = 2.3;
   const boostHud = createBoostHud($);
   // (the NOS bottles: the flash, the bottle that flies to the meter, and the first-race hint)
@@ -860,7 +860,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       dax: pose && (view || inTaxi) ? pose : null, daxBoost: !pinned && dax && firing(dax.rc.boost) ? 1 : 0, daxDrift: pinned ? null : dax?.rc.drift ?? null, daxLoose: !pinned && Boolean(dax?.loose),
       others: fieldPoses.map((o) => ({ key: o.key, pose: o.pose, drift: o.drift, loose: o.loose })),
       burn: trailerBurn && state.phase === 'racing' ? launchBurnAt((state.tick - state.startTick) / HZ, trailerBurn) : 0, burnTop: trailerBurn?.top ?? 14,
-      wet, hit: rendered ? hit : null });
+      wet, tires: rendered ? tires : null, hit: rendered ? hit : null });
     if (chase) chase.race = tuneOn || fx.cue.on > .01 ? fx.cue : null;
     boostHud.update(dt, { on: tuneOn, units: b.units, reserve: b.reserve, firing: firing(b), level: car3.drift.level, drifting: car3.drift.phase === 'drift',
       cells: pickups.taken.player ?? 0, golds: pickups.gold.player ?? 0 });
@@ -1246,6 +1246,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
      * boost on long straights (autopilot.mjs). main.js calls autopilot().drive(car, pos) for it.
      */
     autopilot: () => (auto && state.phase === 'racing' ? autoView : story.chasing() ? story.autopilot(auto, car3) : null),
+    /** Per sim tick: the player's four tire patches (tire-feedback.mjs), for the dust off soft ground. */
+    setTires(patches) { tires = patches; },
     /** Test hooks (?perf): Dax's base pace, and the game's own route driving for the player. */
     test({ daxPace, autopilot, routeAt, fxOwn, carScreen, carMask, course: pick, fieldHidden, costOff, chase: chaseTest, daxCrash, daxPin: pin, daxGone: gone, field, trafficClear, quiet, stunt, daxSeat, gridHold, gridStart, launchBurn } = {}) {
       const { fieldKeep, fieldPin: fpin, boostFill, nosFlash } = arguments[0] ?? {};

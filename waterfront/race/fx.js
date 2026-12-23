@@ -30,6 +30,7 @@ import { cullStaticInstances, passCullFor } from '../../src/render/pass-cull.ts'
 import { createSmoke, emitTyres, stopTyres, stepSmoke } from './tyre-smoke.mjs';
 import { createSmokeView } from './tyre-smoke-view.js';
 import { createBits } from '../car-finish/bits-view.js';
+import { DUST, createDust, emitDust } from '../car-finish/dust.mjs';
 import { pageQuality } from '../load-time/quality.js';
 import { createSpeedLinesView } from './speed-lines-view.js';
 import { fcUniforms } from '../../src/render/materials.ts';
@@ -164,6 +165,7 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
   // Sparks: thin additive streaks.
   const sparkGeo = new T.PlaneGeometry(1, 1);
   const sparks = pool(scene, registry, sparkGeo, new T.MeshBasicMaterial({ color: '#ffd38a', transparent: true, opacity: 1, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false, side: T.DoubleSide }), K.count, 'race:sparks');
+  const dust = createDust(), dustTint = Object.fromEntries(Object.entries(DUST.ground).map(([k, g]) => [k, new T.Color(g.colour)]));
   const bits = FULL ? createBits(scene) : null; // (small pieces off a hard hit)
   const flames = { player: flameGroup('#5ad1ff'), dax: flameGroup('#ff5fb4') };
   scene.add(flames.player, flames.dax);
@@ -277,7 +279,7 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
      * Per drawn frame. s: { racing (race states: the camera cue blends in), car (the rendered
      * player car), drift ({ phase, level, side }), boost (the player's burst is firing: 1, the
      * punch: 2), dax (Dax's pose, or null), daxBoost, daxDrift (his drift state), wet (the road's
-     * water film 0..1), hit ({ speed, side } on a tick the player's car met a wall or a car, or null) }.
+     * water film 0..1), tires (the player's four tire patches, tire-feedback.mjs, or null), hit ({ speed, side } on a tick the player's car met a wall or a car, or null) }.
      */
     update(dt, s) {
       seconds += dt;
@@ -290,8 +292,11 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
         // (outside a race the car slides by its tyres alone, with no drift state: its slip says so. Its marks are tire-trails.js's)
         // (that slip is about half of a held drift's, so the same smoke by its angle alone was too thin to see)
         const freeSlide = !s.racing && FULL && Math.abs(car.speed ?? 0) > 7 ? Math.min(1, Math.max(0, (Math.abs(car.lateral ?? 0) - 1.6) / 2.6)) : 0;
-        tyres('player', car, playerDrift || freeSlide > 0, false, wet, dt, lvl, Math.max(burnOf(s, car), freeSlide));
+        // (rubber smokes on pavement only: with both rear tires on turf or sand it is dust, below)
+        const onSoft = FULL && [2, 3].every((i) => (s.tires?.[i]?.surface ?? 'pavement') !== 'pavement');
+        tyres('player', car, !onSoft && (playerDrift || freeSlide > 0), false, wet, dt, lvl, onSoft ? 0 : Math.max(burnOf(s, car), freeSlide));
         marksFrom('player', car, playerDrift || burnOf(s, car) > .3, dt, lvl, wet);
+        if (FULL && s.tires) emitDust(smokeSim, dust, s.tires, { wet, tints: dustTint, ground, dt });
         if (s.hit && (s.racing || FULL) && s.hit.speed > 1.2 && seconds - lastContact > .05) { sparksFrom(car, s.hit); lastContact = seconds; }
       }
       const dax = s.dax, daxDrift = dax && s.daxDrift?.phase === 'drift' && Math.hypot(dax.speed ?? 0, dax.lateral ?? 0) > 8;
