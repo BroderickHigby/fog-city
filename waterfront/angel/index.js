@@ -11,8 +11,9 @@
 //   index.js       this file: the join with the game (events, notes, the frame, the test hooks)
 //
 // Wallet lines: angel:<deal>:stake (minus the stake), angel:<deal>:exit (the payout). Events: angel { id, deal,
-// kind: 'stake' | 'exit' | 'fold', title, cents, xp }. Notes: key 'angel', priority 0, only in free roam, two a game
-// day at most. Test hooks: __fogLoops.module('angel').info(), .stake(dealId), .advance(days).
+// kind: 'stake' | 'exit' | 'fold', title, cents, xp }, and also price (the stake, cents) on all three, open (stakes open
+// now) on a stake, mult (what came back over what went in) on an exit or a fold. Notes: key 'angel', priority 0, only
+// in free roam, two a game day at most. Test hooks: __fogLoops.module('angel').info(), .stake(dealId), .advance(days).
 import { money } from '../loops/ui.js';
 import { placesOf } from './deals.mjs';
 import { dayEndsAt, districtAt, gameDay } from './days.mjs';
@@ -61,8 +62,9 @@ export function attachAngel(ctx) {
   /** The endings of a game day lived here are told once, by the tab that lived it. */
   function tell(said) {
     for (const x of said ?? []) {
-      if (x.type === 'exit') { told.exits++; ctx.emit('angel', { id: x.id, deal: x.deal, kind: 'exit', title: x.title, cents: x.cents, xp: x.xp }); }
-      else if (x.type === 'fold') { told.folds++; ctx.emit('angel', { id: x.id, deal: x.deal, kind: 'fold', title: x.title, cents: 0, xp: 0 }); }
+      // (price and mult are more than game-events.mjs lists: what a feat would read, "a 10x exit")
+      if (x.type === 'exit') { told.exits++; ctx.emit('angel', { id: x.id, deal: x.deal, kind: 'exit', title: x.title, cents: x.cents, xp: x.xp, price: x.price, mult: x.mult }); }
+      else if (x.type === 'fold') { told.folds++; ctx.emit('angel', { id: x.id, deal: x.deal, kind: 'fold', title: x.title, cents: 0, xp: 0, price: x.price, mult: 0 }); }
     }
   }
   /** Live the game days up to today (a day the game was away, or the midnight it was open through). */
@@ -84,7 +86,9 @@ export function attachAngel(ctx) {
       if (out?.ok) {
         const s = out.stake;
         told.stakes++;
-        ctx.emit('angel', { id: bookingId(s.id, 'stake'), deal: s.id, kind: 'stake', title: s.name, cents: -s.price, xp: 0 });
+        // (open: the stakes open now, this one in: "four at once" for a feat)
+        const open = portfolio.view().stakes.filter((x) => x.state === 'open').length;
+        ctx.emit('angel', { id: bookingId(s.id, 'stake'), deal: s.id, kind: 'stake', title: s.name, cents: -s.price, xp: 0, price: s.price, open });
       }
       return out;
     });
