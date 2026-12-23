@@ -644,7 +644,18 @@ final class DriveSession {
                     say("could not make the trail's bikes \(scene.bikes): \(error); the trail is left empty")
                 }
             }
-            let nearText = nearRecord, nearBodies = nearScene, nearDir = dir, boardingText = boardingRecord, trailText = trailRecord
+            // The dashboard's street map: the game's street-map.js paints its sheets in the drive core
+            // from the record tools/export-map.mjs takes of the game's streets, shore, parks and
+            // buildings round the drive (-streetMap NO: no map on the dashboard).
+            var mapRecord: String?
+            model.streetMap.clear()
+            if model.streetMapOn {
+                if let url = Bundle.main.url(forResource: "embarcadero.map", withExtension: "json") {
+                    mapRecord = try? String(contentsOf: url, encoding: .utf8)
+                }
+                if mapRecord == nil { say("could not read the street map's record embarcadero.map.json; the dashboard shows no map") }
+            }
+            let nearText = nearRecord, nearBodies = nearScene, nearDir = dir, boardingText = boardingRecord, trailText = trailRecord, mapText = mapRecord
             let runner = try DriveRunner(threaded: model.simThread) {
                 let core = try DriveCore(bundleURL: coreURL, sliceURL: sliceURL, traffic: withTraffic)
                 // (before the drive is set up: furnishing the street starts the drive again)
@@ -671,6 +682,14 @@ final class DriveSession {
                 if let boardingText, core.people > 0 { core.boarding(record: boardingText) }
                 // (the trail's riders: ridden by the core from here on, drawn by TrailBikesView)
                 if let trailText { core.trailLife(record: trailText) }
+                // (the street map: names measured in the system's type, a sheet painted 2 ms a call
+                // on the runner's clock as the game paints one 2 ms a frame)
+                if let mapText {
+                    let measurer = StreetMapMeasurer()
+                    core.useFonts(measure: { font, text in measurer.width(font: font, text: text) },
+                                  now: { ProcessInfo.processInfo.systemUptime * 1000 })
+                    if core.streetMap(record: mapText) == 0 { say("the street map's record gave no streets; the dashboard shows no map") }
+                }
                 // (Bay FM's host: the lines the scene has, as long as the game's audio decodes them)
                 core.bayFmClips(manifest.audio.guideSeconds ?? [:])
                 loop.autodrive = autodrive
@@ -1324,6 +1343,7 @@ final class DriveSession {
 
     func stop() {
         runner?.stop()
+        model.streetMap.clear()
         audio?.stop()
         contact?.stop()
         horn?.stop()
@@ -1520,6 +1540,9 @@ final class DriveSession {
         }
         contact?.update(frame: out.frame, running: running, dt: dt)
         if let hud = out.hud, hud != model.hud { model.hud = hud }
+        // (the dashboard's map: a sheet the drive painted is painted into a picture off this thread)
+        if let sheet = out.mapSheet { model.streetMap.paint(sheet) }
+        if out.map != nil { model.streetMap.show(out.map) }
 
         frameTimes.append(rawDt)
         logClock += dt

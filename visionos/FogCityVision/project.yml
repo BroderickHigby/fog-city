@@ -63,6 +63,9 @@
 # the cable's hum as the game's cable-car/audio.js synthesises them (`node
 # visionos/tools/capture-cable-sounds.mjs`, under a minute in headless Chromium; committed; the
 # scene export copies them into the scene's audio/cable, not into the app by themselves).
+# Resources/embarcadero.map.json is the part of the game's geography its dashboard map can show
+# from the drive's streets (`node visionos/tools/export-map.mjs`, about 15 seconds; committed): the
+# drive core paints the game's own street-map sheets from it (DriveCore.streetMap).
 # Assets.xcassets holds the app icon: its three layers are drawn from the game's loading-screen logo
 # (src/ui/loading/logo.svg) by the third pre-build script (visionos/tools/draw-vision-icon.sh, which
 # runs tools/make-vision-icon.swift with the Mac's fonts); only the catalog's Contents.json is
@@ -94,6 +97,8 @@ targets:
       - path: Resources/embarcadero.people.json
         buildPhase: resources
       - path: Resources/embarcadero.fans.json
+        buildPhase: resources
+      - path: Resources/embarcadero.map.json
         buildPhase: resources
       - path: Resources/Scene
         type: folder

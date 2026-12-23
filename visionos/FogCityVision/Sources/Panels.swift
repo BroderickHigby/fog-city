@@ -185,6 +185,10 @@ struct HUDView: View {
                     Text(guide.text).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(3)
                 }
             }
+            // The game's nav card map: the streets round the cab heading up, the route and the stop
+            if model.streetMapOn {
+                StreetMapCard(state: model.streetMap)
+            }
         }
         .padding(.horizontal, 26).padding(.vertical, 14)
         .frame(width: 560)

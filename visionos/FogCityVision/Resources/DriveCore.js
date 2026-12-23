@@ -1738,7 +1738,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region src/sim/world.ts
-	var CELL$1 = 50;
+	var CELL$2 = 50;
 	var GROUND_CELL = 250;
 	/** Integer cell coordinates (|c| < 2^20) packed into one number, for allocation-free Map keys. */
 	function cellKey(cx, cz) {
@@ -1781,7 +1781,7 @@ var FogCityDriveCore = (function(exports) {
 				if (z < minZ) minZ = z;
 				if (z > maxZ) maxZ = z;
 			}
-			for (let cx = Math.floor(minX / CELL$1); cx <= Math.floor(maxX / CELL$1); cx++) for (let cz = Math.floor(minZ / CELL$1); cz <= Math.floor(maxZ / CELL$1); cz++) {
+			for (let cx = Math.floor(minX / CELL$2); cx <= Math.floor(maxX / CELL$2); cx++) for (let cz = Math.floor(minZ / CELL$2); cz <= Math.floor(maxZ / CELL$2); cz++) {
 				const key = cellKey(cx, cz);
 				let list = cells.get(key);
 				let boxes = boxLists.get(key);
@@ -1854,10 +1854,10 @@ var FogCityDriveCore = (function(exports) {
 	/** Buildings whose bounding cells overlap the square of half-size r around (x, z). Deterministic order. */
 	function nearbyBuildings(world, x, z, r) {
 		const out = [];
-		const cx0 = Math.floor((x - r) / CELL$1);
-		const cx1 = Math.floor((x + r) / CELL$1);
-		const cz0 = Math.floor((z - r) / CELL$1);
-		const cz1 = Math.floor((z + r) / CELL$1);
+		const cx0 = Math.floor((x - r) / CELL$2);
+		const cx1 = Math.floor((x + r) / CELL$2);
+		const cz0 = Math.floor((z - r) / CELL$2);
+		const cz1 = Math.floor((z + r) / CELL$2);
 		const seen = /* @__PURE__ */ new Set();
 		for (let cx = cx0; cx <= cx1; cx++) for (let cz = cz0; cz <= cz1; cz++) {
 			const list = world.cells.get(cellKey(cx, cz));
@@ -1958,7 +1958,7 @@ var FogCityDriveCore = (function(exports) {
 		let h = world.walkableGround?.(x, z) ?? meshGroundHeight(world, x, z);
 		const lim = feet + ROOF_STEP_M;
 		if (lim <= h) return h;
-		const key = cellKey(Math.floor(x / CELL$1), Math.floor(z / CELL$1));
+		const key = cellKey(Math.floor(x / CELL$2), Math.floor(z / CELL$2));
 		const list = world.cells.get(key);
 		if (!list) return h;
 		const bb = world.cellBoxes.get(key);
@@ -2049,7 +2049,7 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function circleBlocked(world, x, z, r) {
 		const r2 = r * r;
-		for (let cx = Math.floor((x - r) / CELL$1); cx <= Math.floor((x + r) / CELL$1); cx++) for (let cz = Math.floor((z - r) / CELL$1); cz <= Math.floor((z + r) / CELL$1); cz++) {
+		for (let cx = Math.floor((x - r) / CELL$2); cx <= Math.floor((x + r) / CELL$2); cx++) for (let cz = Math.floor((z - r) / CELL$2); cz <= Math.floor((z + r) / CELL$2); cz++) {
 			const key = cellKey(cx, cz);
 			const list = world.cells.get(key);
 			if (!list) continue;
@@ -2073,7 +2073,7 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function circleBlockedBand(world, x, z, r, bottom, top) {
 		const r2 = r * r;
-		for (let cx = Math.floor((x - r) / CELL$1); cx <= Math.floor((x + r) / CELL$1); cx++) for (let cz = Math.floor((z - r) / CELL$1); cz <= Math.floor((z + r) / CELL$1); cz++) {
+		for (let cx = Math.floor((x - r) / CELL$2); cx <= Math.floor((x + r) / CELL$2); cx++) for (let cz = Math.floor((z - r) / CELL$2); cz <= Math.floor((z + r) / CELL$2); cz++) {
 			const key = cellKey(cx, cz);
 			const list = world.cells.get(key);
 			if (!list) continue;
@@ -5942,11 +5942,11 @@ var FogCityDriveCore = (function(exports) {
 	var sidewalkWidth = (street, nz) => street === "Marina Blvd" && nz < -.45 ? MARINA_WALK_WIDTH : CURB_WIDTH;
 	var STEP$3 = CURB_STEP;
 	var WIDTH$1 = CURB_WIDTH;
-	var CELL = 16;
-	var curbCellKey = (x, z) => Math.floor(x / CELL) + "," + Math.floor(z / CELL);
+	var CELL$1 = 16;
+	var curbCellKey = (x, z) => Math.floor(x / CELL$1) + "," + Math.floor(z / CELL$1);
 	var key$3 = curbCellKey;
 	function insertCurbCell(grid, box, item) {
-		for (let x = Math.floor(box[0] / CELL); x <= Math.floor(box[2] / CELL); x++) for (let z = Math.floor(box[1] / CELL); z <= Math.floor(box[3] / CELL); z++) {
+		for (let x = Math.floor(box[0] / CELL$1); x <= Math.floor(box[2] / CELL$1); x++) for (let z = Math.floor(box[1] / CELL$1); z <= Math.floor(box[3] / CELL$1); z++) {
 			const k = x + "," + z, bin = grid.get(k);
 			if (bin) bin.push(item);
 			else grid.set(k, [item]);
@@ -7978,7 +7978,7 @@ var FogCityDriveCore = (function(exports) {
 	var mergeGeometries = void 0;
 	//#endregion
 	//#region src/render/grass.ts
-	function bounds$2(p) {
+	function bounds$3(p) {
 		let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
 		for (const [x, z] of p) {
 			if (x < x0) x0 = x;
@@ -8015,7 +8015,7 @@ var FogCityDriveCore = (function(exports) {
 				rings.push(pts);
 			}
 			if (rings.length !== r.rings.length) continue;
-			const bbox = bounds$2(rings[0]);
+			const bbox = bounds$3(rings[0]);
 			if (bbox[2] - bbox[0] > 200 || bbox[3] - bbox[1] > 200) continue;
 			out.push({
 				id: r.id,
@@ -32283,7 +32283,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 	];
 	var OFFSET = 1.25;
-	var RADIUS = .32;
+	var RADIUS$1 = .32;
 	function sidewalkPoint(sample, offset) {
 		return [sample.x + offset * sample.nx, sample.z + offset * sample.nz];
 	}
@@ -32383,7 +32383,7 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	function obstructed(w, x, z) {
-		return w.fixtures.some((f) => (x - f.x) ** 2 + (z - f.z) ** 2 < (f.reach + RADIUS + .12) ** 2);
+		return w.fixtures.some((f) => (x - f.x) ** 2 + (z - f.z) ** 2 < (f.reach + RADIUS$1 + .12) ** 2);
 	}
 	function turnAround(w) {
 		w.direction *= -1;
@@ -32495,7 +32495,7 @@ var FogCityDriveCore = (function(exports) {
 				id: p.id,
 				x: p.x,
 				z: p.z,
-				r: RADIUS,
+				r: RADIUS$1,
 				person: true
 			}));
 		}
@@ -33650,7 +33650,7 @@ var FogCityDriveCore = (function(exports) {
 			]
 		}
 	]);
-	var SIZE = Object.freeze({
+	var SIZE$1 = Object.freeze({
 		ferry: {
 			length: 41,
 			beam: 11.4,
@@ -33852,7 +33852,7 @@ var FogCityDriveCore = (function(exports) {
 			};
 			lanes.forEach(({ lane, track }, index) => {
 				const st = boatState(lane, t, track), kind = lane.kind;
-				SIZE[kind];
+				SIZE$1[kind];
 				const phase = next[kind]++ * 1.7 + lane.id.length;
 				const heel = kind === "sail" ? .2 * st.tack : 0;
 				e.set(.006 * Math.sin(t * .8 + phase) * (kind === "ship" ? .3 : 1), -st.heading, heel + .01 * Math.sin(t * .63 + phase));
@@ -60397,7 +60397,7 @@ var FogCityDriveCore = (function(exports) {
 	var locked = (s) => LOCKED.includes(s.phase);
 	var brakesHeld = (s) => s.phase === "grid" || s.phase === "countdown";
 	var racing = (s) => s.phase === "racing";
-	function line(events, who, list, n) {
+	function line$1(events, who, list, n) {
 		events.push({
 			type: "caption",
 			who,
@@ -60456,13 +60456,13 @@ var FogCityDriveCore = (function(exports) {
 						narrated: true,
 						noticeUntil: s.tick + TIMING.notice
 					};
-					line(events, "Bay FM", LINES.narrator, 0);
+					line$1(events, "Bay FM", LINES.narrator, 0);
 					events.push({ type: "notice" });
 				}
 				if (horn && s.tick < s.noticeUntil) {
 					if (blocked === "fare") {
 						if (s.tick - s.fareLineAt >= TIMING.fareLine) {
-							line(events, "Dax", LINES.fare, s.offerCount);
+							line$1(events, "Dax", LINES.fare, s.offerCount);
 							s.fareLineAt = s.tick;
 						}
 					} else if (!blocked && s.tick >= s.cooldownUntil) {
@@ -60470,7 +60470,7 @@ var FogCityDriveCore = (function(exports) {
 							...to(s, "offered"),
 							offerCount: s.offerCount + 1
 						};
-						line(events, "Dax", LINES.challenge, s.offerCount - 1);
+						line$1(events, "Dax", LINES.challenge, s.offerCount - 1);
 						events.push({
 							type: "offer",
 							by: "honk"
@@ -60482,7 +60482,7 @@ var FogCityDriveCore = (function(exports) {
 						daxOffered: true,
 						offerCount: s.offerCount + 1
 					};
-					line(events, "Dax", LINES.daxOffers, 0);
+					line$1(events, "Dax", LINES.daxOffers, 0);
 					events.push({
 						type: "offer",
 						by: "dax"
@@ -60508,7 +60508,7 @@ var FogCityDriveCore = (function(exports) {
 						cooldownUntil: s.tick + TIMING.cooldown,
 						declines: s.declines + 1
 					};
-					line(events, "Dax", LINES.decline, s.declines - 1);
+					line$1(events, "Dax", LINES.decline, s.declines - 1);
 					events.push({ type: "declined" });
 				}
 				break;
@@ -60640,7 +60640,7 @@ var FogCityDriveCore = (function(exports) {
 			events
 		};
 		if (blocked) {
-			if (blocked === "fare") line(events, "Dax", LINES.fare, state.offerCount);
+			if (blocked === "fare") line$1(events, "Dax", LINES.fare, state.offerCount);
 			return {
 				state,
 				events
@@ -60693,7 +60693,7 @@ var FogCityDriveCore = (function(exports) {
 			events
 		};
 		if (state.phase === "offered" || state.phase === "grid" || state.phase === "countdown") {
-			if (state.phase !== "offered") line(events, "Dax", LINES.cancel, 0);
+			if (state.phase !== "offered") line$1(events, "Dax", LINES.cancel, 0);
 			events.push({
 				type: "cancelled",
 				from: state.phase
@@ -89535,6 +89535,814 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
+	//#region src/ui/map-atlas.ts
+	var MAP_COLORS = {
+		land: "#151a20",
+		water: "#0a1520",
+		park: "#20372b",
+		parkEdge: "#34513b",
+		building: [
+			"#242c35",
+			"#2d3743",
+			"#35414f"
+		],
+		buildingEdge: "#151c24",
+		street: "#495563",
+		streetEdge: "#202833",
+		highway: "#a5864b",
+		shore: "#516575",
+		route: "#ffc83d"
+	};
+	var CELL = 256;
+	var MAX_CELLS = 256;
+	var PARK_NAMES = /* @__PURE__ */ new Set([
+		"Golden Gate Park",
+		"Presidio",
+		"McLaren Park",
+		"Lincoln Park"
+	]);
+	var overlap = (a, b) => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
+	function bounds(points) {
+		if (points.length < 2) return null;
+		let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+		for (const p of points) {
+			const x = p[0], z = p[1];
+			if (typeof x !== "number" || typeof z !== "number" || !Number.isFinite(x + z)) return null;
+			x0 = Math.min(x0, x);
+			z0 = Math.min(z0, z);
+			x1 = Math.max(x1, x);
+			z1 = Math.max(z1, z);
+		}
+		return [
+			x0,
+			z0,
+			x1,
+			z1
+		];
+	}
+	/** The index owns bounds/reference lists, never a second copy of SF footprints or road vertices. */
+	var MapAtlas = class {
+		cells = /* @__PURE__ */ new Map();
+		large = [];
+		hasGround;
+		features;
+		constructor(geography, nodes = [], edges = []) {
+			let count = 0, ground = false;
+			const add = (feature) => {
+				count++;
+				const b = feature.bounds, x0 = Math.floor(b[0] / CELL), z0 = Math.floor(b[1] / CELL), x1 = Math.floor(b[2] / CELL), z1 = Math.floor(b[3] / CELL);
+				if ((x1 - x0 + 1) * (z1 - z0 + 1) > MAX_CELLS) {
+					this.large.push(feature);
+					return;
+				}
+				for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
+					const key = `${x},${z}`, list = this.cells.get(key);
+					if (list) list.push(feature);
+					else this.cells.set(key, [feature]);
+				}
+			};
+			const seen = /* @__PURE__ */ new Set();
+			for (const tile of geography?.tiles ?? []) {
+				const field = tile.ground;
+				if (field && field.nx > 1 && field.nz > 1) {
+					ground = true;
+					add({
+						kind: "ground",
+						field,
+						bounds: [
+							field.x0,
+							field.z0,
+							field.x0 + (field.nx - 1) * field.cellSizeM,
+							field.z0 + (field.nz - 1) * field.cellSizeM
+						]
+					});
+				}
+				for (const building of tile.buildings) {
+					if (seen.has(building.id)) continue;
+					seen.add(building.id);
+					const b = bounds(building.footprint);
+					if (!b || building.footprint.length < 3) continue;
+					add({
+						kind: "building",
+						rings: [building.footprint],
+						bounds: b,
+						shade: building.topY - building.baseY > 45 ? 2 : building.topY - building.baseY > 15 ? 1 : 0
+					});
+				}
+			}
+			const sourceRoads = geography?.roads?.edges;
+			if (sourceRoads) for (const road of sourceRoads) {
+				const b = bounds(road.points);
+				if (b) add({
+					kind: "road",
+					points: road.points,
+					bounds: b,
+					width: Math.max(3, Math.min(40, road.widthM ?? road.lanes * 3.25)),
+					name: road.name ?? "",
+					highway: road.kind === "freeway" || road.kind === "ramp"
+				});
+			}
+			else {
+				const byId = new Map(nodes.map((n) => [n.id, n]));
+				for (const edge of edges) {
+					if (edge.reversed) continue;
+					const from = byId.get(edge.from), to = byId.get(edge.to), points = edge.points ?? (from && to ? [[from.x, from.z], [to.x, to.z]] : []);
+					const b = bounds(points);
+					if (b) add({
+						kind: "road",
+						points,
+						bounds: b,
+						width: Math.max(3, Math.min(40, edge.widthM ?? 7)),
+						name: edge.name ?? "",
+						highway: edge.kind === "freeway" || edge.kind === "ramp"
+					});
+				}
+			}
+			const districts = (geography?.districts)?.districts;
+			for (const district of Array.isArray(districts) ? districts : []) {
+				if (!PARK_NAMES.has(district.name ?? "") || !Array.isArray(district.polygons)) continue;
+				for (const rings of district.polygons) {
+					const b = rings[0] && bounds(rings[0]);
+					if (b && rings[0].length >= 3) add({
+						kind: "park",
+						rings,
+						bounds: b,
+						shade: 0
+					});
+				}
+			}
+			for (const ring of geography?.inlandWater ?? []) {
+				const b = bounds(ring);
+				if (b && ring.length >= 3) add({
+					kind: "water",
+					rings: [ring],
+					bounds: b,
+					shade: 0
+				});
+			}
+			for (const shore of geography?.boundary?.shore ?? []) {
+				const b = bounds(shore.points);
+				if (b) add({
+					kind: "shore",
+					points: shore.points,
+					bounds: b
+				});
+			}
+			this.hasGround = ground;
+			this.features = count;
+		}
+		query(box) {
+			const seen = /* @__PURE__ */ new Set(), out = [];
+			const take = (f) => {
+				if (!seen.has(f) && overlap(f.bounds, box)) {
+					seen.add(f);
+					out.push(f);
+				}
+			};
+			const x0 = Math.floor(box[0] / CELL), x1 = Math.floor(box[2] / CELL), z0 = Math.floor(box[1] / CELL), z1 = Math.floor(box[3] / CELL);
+			if ((x1 - x0 + 1) * (z1 - z0 + 1) > 4096) for (const list of this.cells.values()) for (const f of list) take(f);
+			else for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) for (const f of this.cells.get(`${x},${z}`) ?? []) take(f);
+			for (const f of this.large) take(f);
+			return out;
+		}
+	};
+	function line(target, points, closed = false) {
+		if (!points.length) return;
+		target.moveTo(points[0][0], points[0][1]);
+		for (let i = 1; i < points.length; i++) target.lineTo(points[i][0], points[i][1]);
+		if (closed) target.closePath();
+	}
+	function polygon(target, points, hole) {
+		let area = 0;
+		for (let i = 0; i < points.length; i++) {
+			const a = points[i], b = points[(i + 1) % points.length];
+			area += a[0] * b[1] - b[0] * a[1];
+		}
+		const reverse = area < 0 !== hole;
+		if (!points.length) return;
+		const at = (i) => points[reverse ? points.length - 1 - i : i];
+		target.moveTo(at(0)[0], at(0)[1]);
+		for (let i = 1; i < points.length; i++) target.lineTo(at(i)[0], at(i)[1]);
+		target.closePath();
+	}
+	function label(road) {
+		let total = 0;
+		for (let i = 1; i < road.points.length; i++) total += Math.hypot(road.points[i][0] - road.points[i - 1][0], road.points[i][1] - road.points[i - 1][1]);
+		let left = total / 2;
+		for (let i = 1; i < road.points.length; i++) {
+			const a = road.points[i - 1], b = road.points[i], length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+			if (left <= length && length > 0) return {
+				x: a[0] + (b[0] - a[0]) * left / length,
+				z: a[1] + (b[1] - a[1]) * left / length,
+				angle: Math.atan2(b[1] - a[1], b[0] - a[0]),
+				length: total
+			};
+			left -= length;
+		}
+		return null;
+	}
+	/**
+	* The same paint in pieces of at most `chunk` shapes, for a caller that spreads one sheet over several frames
+	* (the cab's street map). It yields between pieces; the context's transform is the identity at every yield.
+	* Fills of one colour finish before their outlines start, so the picture is the one-piece paint's.
+	*/
+	function* paintAtlasSteps(c, atlas, center, radius, size, pixelRatio = 1, heading = 0, chunk = 400) {
+		const scale = size / (2 * radius), box = [
+			center.x - radius * 1.42,
+			center.z - radius * 1.42,
+			center.x + radius * 1.42,
+			center.z + radius * 1.42
+		], features = atlas.query(box);
+		const world = () => {
+			c.save();
+			c.translate(size / 2, size / 2);
+			c.rotate(-heading);
+			c.scale(scale, scale);
+			c.translate(-center.x, -center.z);
+			c.lineJoin = "round";
+			c.lineCap = "round";
+		};
+		const step = Math.max(1, chunk);
+		c.fillStyle = atlas.hasGround ? MAP_COLORS.water : MAP_COLORS.land;
+		c.fillRect(0, 0, size, size);
+		for (const feature of features) if (feature.kind === "ground") {
+			world();
+			c.fillStyle = MAP_COLORS.land;
+			const f = feature.field;
+			if (!f.water) c.fillRect(f.x0, f.z0, (f.nx - 1) * f.cellSizeM, (f.nz - 1) * f.cellSizeM);
+			else for (let z = 0; z < f.nz - 1; z++) {
+				let run = -1;
+				for (let x = 0; x < f.nx; x++) {
+					const land = x < f.nx - 1 && f.water[z * f.nx + x] !== 1;
+					if (land && run < 0) run = x;
+					if (!land && run >= 0) {
+						c.fillRect(f.x0 + run * f.cellSizeM, f.z0 + z * f.cellSizeM, (x - run) * f.cellSizeM, f.cellSizeM);
+						run = -1;
+					}
+				}
+			}
+			c.restore();
+			yield;
+		}
+		const pieces = function* (rows, add, passes) {
+			const paths = [];
+			for (let pass = 0; pass < passes.length; pass++) for (let from = 0, i = 0; from < rows.length; from += step, i++) {
+				world();
+				let path = paths[i];
+				if (path === void 0) {
+					path = typeof Path2D !== "undefined" ? new Path2D() : null;
+					if (path) {
+						for (let k = from; k < Math.min(rows.length, from + step); k++) add(path, rows[k]);
+						paths[i] = path;
+					}
+				}
+				if (!path) {
+					c.beginPath();
+					for (let k = from; k < Math.min(rows.length, from + step); k++) add(c, rows[k]);
+				}
+				passes[pass](path);
+				c.restore();
+				if (from + step < rows.length || pass < passes.length - 1) yield;
+			}
+		};
+		for (const kind of [
+			"park",
+			"water",
+			"building"
+		]) for (let shade = 0; shade < (kind === "building" ? 3 : 1); shade++) {
+			const rows = features.filter((f) => f.kind === kind && f.shade === shade && (kind === "park" || (f.bounds[2] - f.bounds[0]) * scale >= .8 && (f.bounds[3] - f.bounds[1]) * scale >= .8));
+			if (!rows.length) continue;
+			yield* pieces(rows, (target, f) => f.rings.forEach((ring, index) => polygon(target, ring, index > 0)), [(path) => {
+				c.fillStyle = kind === "park" ? MAP_COLORS.park : kind === "water" ? MAP_COLORS.water : MAP_COLORS.building[shade];
+				if (path) c.fill(path);
+				else c.fill();
+			}, (path) => {
+				c.strokeStyle = kind === "park" ? MAP_COLORS.parkEdge : kind === "water" ? MAP_COLORS.shore : MAP_COLORS.buildingEdge;
+				c.lineWidth = 1 / scale;
+				if (path) c.stroke(path);
+				else c.stroke();
+			}]);
+			yield;
+		}
+		const roads = features.filter((f) => f.kind === "road");
+		const groups = /* @__PURE__ */ new Map();
+		for (const road of roads) {
+			const key = `${road.width}:${road.highway}`;
+			const rows = groups.get(key);
+			if (rows) rows.push(road);
+			else groups.set(key, [road]);
+		}
+		for (const rows of groups.values()) {
+			yield* pieces(rows, (target, road) => line(target, road.points), [(path) => {
+				c.lineWidth = rows[0].width + 2;
+				c.strokeStyle = MAP_COLORS.streetEdge;
+				if (path) c.stroke(path);
+				else c.stroke();
+			}, (path) => {
+				c.lineWidth = rows[0].width;
+				c.strokeStyle = rows[0].highway ? MAP_COLORS.highway : MAP_COLORS.street;
+				if (path) c.stroke(path);
+				else c.stroke();
+			}]);
+			yield;
+		}
+		world();
+		c.strokeStyle = MAP_COLORS.shore;
+		c.lineWidth = 1.2 / scale;
+		c.beginPath();
+		for (const f of features) if (f.kind === "shore") line(c, f.points);
+		c.stroke();
+		c.restore();
+		if (typeof c.fillText !== "function") return;
+		yield;
+		const font = () => {
+			c.font = `600 ${10 * pixelRatio}px system-ui`;
+			c.textAlign = "center";
+			c.textBaseline = "middle";
+			c.lineWidth = 3 * pixelRatio;
+		};
+		font();
+		const used = /* @__PURE__ */ new Set(), placed = [];
+		let count = 0, seen = 0;
+		for (const road of roads) {
+			if (++seen % step === 0) {
+				yield;
+				font();
+			}
+			if (!road.name || used.has(road.name) || road.highway) continue;
+			const p = label(road);
+			if (!p) continue;
+			const width = c.measureText(road.name).width;
+			if (p.length * scale < width + 12 * pixelRatio) continue;
+			const dx = p.x - center.x, dz = p.z - center.z, x = size / 2 + (dx * Math.cos(heading) + dz * Math.sin(heading)) * scale, y = size / 2 + (-dx * Math.sin(heading) + dz * Math.cos(heading)) * scale;
+			const b = [
+				x - width / 2 - 4,
+				y - 8 * pixelRatio,
+				x + width / 2 + 4,
+				y + 8 * pixelRatio
+			];
+			if (b[0] < 8 || b[2] > size - 8 || b[1] < 8 || b[3] > size - 8 || placed.some((other) => overlap(b, other))) continue;
+			let angle = p.angle - heading;
+			if (Math.cos(angle) < 0) angle += Math.PI;
+			c.save();
+			c.translate(x, y);
+			c.rotate(angle);
+			c.strokeStyle = "#10161de8";
+			c.fillStyle = "#b6c3d0";
+			c.strokeText?.(road.name, 0, 0);
+			c.fillText(road.name, 0, 0);
+			c.restore();
+			placed.push(b);
+			used.add(road.name);
+			if (++count >= Math.min(32, Math.floor(size / (12 * pixelRatio)))) break;
+		}
+	}
+	//#endregion
+	//#region waterfront/street-map.js
+	var coast = [...surfaces_default$2, ...surfaces_default$1];
+	var SIZE = 768;
+	var SCALE = 1.12;
+	var RADIUS = SIZE / (2 * SCALE);
+	var delta = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var START_M = 45;
+	var HARD_M = 100;
+	var START_TURN = .85;
+	var SLICE_MS = 2;
+	var CHUNK = 120;
+	function createStreetMap({ world, roads, boundary, districts }, { now = () => performance.now() } = {}) {
+		const atlas = new MapAtlas({
+			tiles: world.tiles,
+			roads,
+			boundary,
+			districts
+		});
+		const sheets = [0, 1].map(() => {
+			const sheet = document.createElement("canvas");
+			sheet.width = sheet.height = SIZE;
+			return {
+				sheet,
+				ink: sheet.getContext("2d")
+			};
+		});
+		let front = 0, cached = null, job = null, lastPlace = null, repaints = 0, longestMs = 0;
+		function* steps(ink, position, heading) {
+			yield* paintAtlasSteps(ink, atlas, position, RADIUS, SIZE, 1, heading, CHUNK);
+			ink.save();
+			ink.translate(SIZE / 2, SIZE / 2);
+			ink.rotate(-heading);
+			ink.scale(SCALE, SCALE);
+			ink.translate(-position.x, -position.z);
+			for (const site of coast) {
+				const [x0, z0, x1, z1] = site.bounds;
+				if (position.x + RADIUS < x0 || position.x - RADIUS > x1 || position.z + RADIUS < z0 || position.z - RADIUS > z1) continue;
+				for (const area of site.areas) {
+					ink.beginPath();
+					for (const [i, [x, z]] of area.ring.entries()) if (i) ink.lineTo(x, z);
+					else ink.moveTo(x, z);
+					ink.closePath();
+					ink.fillStyle = {
+						meadow: "#314537",
+						wetland: "#26424c",
+						sand: "#494738"
+					}[area.kind];
+					ink.fill();
+				}
+			}
+			ink.restore();
+		}
+		function advance(budgetMs) {
+			const t0 = now();
+			for (;;) {
+				if (job.steps.next().done) {
+					front = 1 - front;
+					cached = job.pose;
+					job = null;
+					repaints++;
+					break;
+				}
+				if (now() - t0 >= budgetMs) break;
+			}
+			longestMs = Math.max(longestMs, now() - t0);
+		}
+		function paint(position, heading) {
+			const far = cached ? Math.hypot(cached.x - position.x, cached.z - position.z) : Infinity;
+			if (job && far >= HARD_M && Math.hypot(job.pose.x - position.x, job.pose.z - position.z) >= HARD_M) job = null;
+			if (!job && (far >= START_M || Math.abs(delta(heading - cached.heading)) >= START_TURN)) {
+				const pose = {
+					x: position.x,
+					z: position.z,
+					heading
+				};
+				job = {
+					pose,
+					steps: steps(sheets[1 - front].ink, pose, heading)
+				};
+			}
+			if (job) advance(far >= HARD_M ? Infinity : SLICE_MS);
+		}
+		function draw(ctx, car) {
+			paint(car, car.heading);
+			ctx.save();
+			ctx.translate(cached.x - car.x, cached.z - car.z);
+			ctx.rotate(cached.heading);
+			ctx.drawImage(sheets[front].sheet, -342.85714285714283, -342.85714285714283, RADIUS * 2, RADIUS * 2);
+			ctx.restore();
+		}
+		function streetAt(car) {
+			let best = Infinity, street = null;
+			for (const road of atlas.query([
+				car.x - 65,
+				car.z - 65,
+				car.x + 65,
+				car.z + 65
+			])) {
+				if (road.kind !== "road" || !road.name) continue;
+				if (car.x < -6650 && car.x > -7600 && car.z < -1180 && car.z > -1900 && car.y < 24 && /(?:hwy|highway|us)[ -]?101|golden gate bridge/i.test(road.name)) continue;
+				for (let i = 1; i < road.points.length; i++) {
+					const [x, z] = road.points[i - 1], [bx, bz] = road.points[i], dx = bx - x, dz = bz - z;
+					const t = Math.max(0, Math.min(1, ((car.x - x) * dx + (car.z - z) * dz) / (dx * dx + dz * dz || 1)));
+					const distance = Math.hypot(x + t * dx - car.x, z + t * dz - car.z);
+					if (distance < best && distance < 65) {
+						best = distance;
+						street = distance < road.width * .5 + 4 ? road.name : "Near " + road.name;
+					}
+				}
+			}
+			return street;
+		}
+		function placeAt(car) {
+			if (lastPlace && Math.hypot(car.x - lastPlace.x, car.z - lastPlace.z) < 30) return lastPlace.place;
+			const district = districts?.districts.find((d) => d.polygons.some(([outer, ...holes]) => pointInPolygon(car.x, car.z, outer) && !holes.some((h) => pointInPolygon(car.x, car.z, h))));
+			lastPlace = {
+				x: car.x,
+				z: car.z,
+				place: district?.name ?? "San Francisco"
+			};
+			return lastPlace.place;
+		}
+		return {
+			draw,
+			streetAt,
+			placeAt,
+			info: () => ({
+				features: atlas.features,
+				repaints,
+				longestMs
+			})
+		};
+	}
+	var OP = Object.freeze({
+		fillStyle: 1,
+		strokeStyle: 2,
+		lineWidth: 3,
+		lineJoin: 4,
+		lineCap: 5,
+		font: 6,
+		textAlign: 7,
+		textBaseline: 8,
+		save: 9,
+		restore: 10,
+		translate: 11,
+		rotate: 12,
+		scale: 13,
+		setTransform: 14,
+		fillRect: 15,
+		beginPath: 16,
+		moveTo: 17,
+		lineTo: 18,
+		closePath: 19,
+		arc: 20,
+		fill: 21,
+		stroke: 22,
+		fillText: 23,
+		strokeText: 24
+	});
+	/** The fallback width of a letter, as a share of the type's size (no fonts to ask). */
+	var LETTER_EM = .56;
+	var r6 = (v) => Math.round(v * 1e6) / 1e6;
+	var r3 = (v) => Math.round(v * 1e3) / 1e3;
+	function textWidth(font, text) {
+		const measure = globalThis.fcMeasureText;
+		if (typeof measure === "function") {
+			const width = Number(measure(font, text));
+			if (Number.isFinite(width)) return width;
+		}
+		const px = Number(/(\d+(?:\.\d+)?)px/.exec(font)?.[1] ?? 10);
+		return text.length * px * LETTER_EM;
+	}
+	/**
+	* A canvas whose 2D context writes down what it is told (`ops`, with its `words`). A fill of the
+	* whole canvas at the canvas's own transform starts the picture over (a sheet's paint begins so),
+	* and counts a new `generation`. `labels: false` gives a context without fillText, as map-atlas.ts
+	* paints for a context that cannot write (no names).
+	*/
+	function recordingCanvas({ labels = true } = {}) {
+		const canvas = {
+			width: 300,
+			height: 150,
+			ops: [],
+			words: [],
+			generation: 0
+		};
+		let moved = false, fill = "#000000", font = "10px sans-serif", index = /* @__PURE__ */ new Map();
+		const saved = [];
+		const word = (v) => {
+			let k = index.get(v);
+			if (k === void 0) {
+				k = canvas.words.length;
+				canvas.words.push(v);
+				index.set(v, k);
+			}
+			return k;
+		};
+		const push = (...args) => {
+			for (const a of args) canvas.ops.push(a);
+		};
+		const ctx = {
+			canvas,
+			set fillStyle(v) {
+				fill = String(v);
+				push(OP.fillStyle, word(fill));
+			},
+			get fillStyle() {
+				return fill;
+			},
+			set strokeStyle(v) {
+				push(OP.strokeStyle, word(String(v)));
+			},
+			set lineWidth(v) {
+				push(OP.lineWidth, r6(v));
+			},
+			set lineJoin(v) {
+				push(OP.lineJoin, word(String(v)));
+			},
+			set lineCap(v) {
+				push(OP.lineCap, word(String(v)));
+			},
+			set font(v) {
+				font = String(v);
+				push(OP.font, word(font));
+			},
+			get font() {
+				return font;
+			},
+			set textAlign(v) {
+				push(OP.textAlign, word(String(v)));
+			},
+			set textBaseline(v) {
+				push(OP.textBaseline, word(String(v)));
+			},
+			save() {
+				saved.push(moved);
+				push(OP.save);
+			},
+			restore() {
+				if (saved.length) moved = saved.pop();
+				push(OP.restore);
+			},
+			translate(x, y) {
+				moved = true;
+				push(OP.translate, r6(x), r6(y));
+			},
+			rotate(a) {
+				moved = true;
+				push(OP.rotate, r6(a));
+			},
+			scale(x, y) {
+				moved = true;
+				push(OP.scale, r6(x), r6(y));
+			},
+			setTransform(a, b, c, d, e, f) {
+				moved = !(a === 1 && b === 0 && c === 0 && d === 1 && e === 0 && f === 0);
+				push(OP.setTransform, r6(a), r6(b), r6(c), r6(d), r6(e), r6(f));
+			},
+			fillRect(x, y, w, h) {
+				if (!moved && x <= 0 && y <= 0 && x + w >= canvas.width && y + h >= canvas.height) {
+					canvas.ops = [];
+					canvas.words = [];
+					index = /* @__PURE__ */ new Map();
+					canvas.generation++;
+					push(OP.fillStyle, word(fill));
+				}
+				push(OP.fillRect, r3(x), r3(y), r3(w), r3(h));
+			},
+			beginPath() {
+				push(OP.beginPath);
+			},
+			moveTo(x, y) {
+				push(OP.moveTo, r3(x), r3(y));
+			},
+			lineTo(x, y) {
+				push(OP.lineTo, r3(x), r3(y));
+			},
+			closePath() {
+				push(OP.closePath);
+			},
+			arc(x, y, radius, from, to) {
+				push(OP.arc, r3(x), r3(y), r3(radius), r6(from), r6(to));
+			},
+			fill() {
+				push(OP.fill);
+			},
+			stroke() {
+				push(OP.stroke);
+			},
+			measureText(text) {
+				return { width: textWidth(font, String(text)) };
+			},
+			strokeText(text, x, y) {
+				push(OP.strokeText, word(String(text)), r3(x), r3(y));
+			},
+			drawImage(image, ...args) {
+				canvas.drawn = {
+					image,
+					args
+				};
+			}
+		};
+		if (labels) ctx.fillText = (text, x, y) => push(OP.fillText, word(String(text)), r3(x), r3(y));
+		canvas.getContext = () => ctx;
+		return canvas;
+	}
+	/** The export's runs of a 0/1 mask back as the mask. */
+	function unrun(rle, length) {
+		if (!rle) return void 0;
+		const out = new Array(length);
+		let at = 0, value = rle[0];
+		for (let i = 1; i < rle.length; i++) {
+			out.fill(value, at, at + rle[i]);
+			at += rle[i];
+			value = value ? 0 : 1;
+		}
+		if (at !== length) throw new Error(`street map: a water mask of ${at} cells for a ground of ${length}`);
+		return out;
+	}
+	var pairs = (flat) => {
+		const out = [];
+		for (let i = 0; i + 1 < flat.length; i += 2) out.push([flat[i], flat[i + 1]]);
+		return out;
+	};
+	function footprintOf(b) {
+		if (!Array.isArray(b)) return {
+			height: b.height,
+			footprint: b.footprint
+		};
+		const footprint = [];
+		let x = 0, z = 0;
+		for (let i = 1; i + 1 < b.length; i += 2) {
+			x += b[i];
+			z += b[i + 1];
+			footprint.push([x / 100, z / 100]);
+		}
+		return {
+			height: b[0],
+			footprint
+		};
+	}
+	/** The geography createStreetMap takes ({ world, roads, boundary, districts }), from the export's record. */
+	function restoreMapGeography(record) {
+		if (record?.format !== "fog-city-vision-street-map") throw new Error("street map: not a street map record");
+		return {
+			world: { tiles: record.tiles.map((t) => ({
+				tileId: t.id,
+				ix: t.ix,
+				iz: t.iz,
+				ground: t.ground ? {
+					...t.ground,
+					water: unrun(t.ground.water, t.ground.nx * t.ground.nz)
+				} : null,
+				buildings: t.buildings.map((b, k) => {
+					const { height, footprint } = footprintOf(b);
+					return {
+						id: `${t.id}#${k}`,
+						footprint,
+						baseY: 0,
+						topY: height
+					};
+				})
+			})) },
+			roads: { edges: record.streets.map((s) => ({
+				name: s.name,
+				kind: s.kind,
+				...s.widthM != null ? { widthM: s.widthM } : {},
+				lanes: s.lanes,
+				points: pairs(s.points)
+			})) },
+			boundary: { shore: record.shore.map((s) => ({
+				closed: s.closed,
+				points: pairs(s.points)
+			})) },
+			districts: { districts: record.parks }
+		};
+	}
+	/**
+	* The game's street-map.js painting into recorded canvases, with a document that makes them. Its
+	* clock is the app's (globalThis.fcNow, ms), so a sheet is painted 2 ms a call as the game paints
+	* one 2 ms a frame; with none (or `whole`), a sheet is painted whole in the call that starts it.
+	*/
+	function recordedStreetMap(geography, { labels = true, whole = false } = {}) {
+		const had = Object.prototype.hasOwnProperty.call(globalThis, "document"), before = globalThis.document;
+		const sheets = [];
+		globalThis.document = { createElement: () => {
+			const c = recordingCanvas({ labels });
+			sheets.push(c);
+			return c;
+		} };
+		try {
+			const now = () => !whole && typeof globalThis.fcNow === "function" ? Number(globalThis.fcNow()) || 0 : 0;
+			return {
+				map: createStreetMap(geography, { now }),
+				sheets
+			};
+		} finally {
+			if (had) globalThis.document = before;
+			else delete globalThis.document;
+		}
+	}
+	/**
+	* The street map as the dashboard draws it: `view(car)` runs street-map.js draw for the cab (x, z,
+	* heading) as instruments.js drawMap does, and says which sheet it drew and where: the sheet's
+	* centre and heading (street-map.js `cached`), and the square it is drawn in about that centre in
+	* the map's metres. `fresh` is true when that sheet is one `sheet()` has not handed out yet;
+	* `sheet()` hands out the drawn sheet's operations and words.
+	*/
+	function createCoreStreetMap(record, { labels = true, whole = false } = {}) {
+		const { map, sheets } = recordedStreetMap(restoreMapGeography(record), {
+			labels,
+			whole
+		});
+		let delivered = null, drawn = null;
+		return {
+			view(car) {
+				const view = recordingCanvas();
+				map.draw(view.getContext(), car);
+				const at = view.drawn, sheet = at ? sheets.indexOf(at.image) : -1;
+				if (sheet < 0) return null;
+				const ops = view.ops, tr = ops.indexOf(OP.translate), ro = ops.indexOf(OP.rotate);
+				drawn = sheets[sheet];
+				const id = `${sheet}:${drawn.generation}`;
+				return {
+					id,
+					size: drawn.width,
+					fresh: id !== delivered,
+					centre: [r6(car.x + ops[tr + 1]), r6(car.z + ops[tr + 2])],
+					heading: ops[ro + 1],
+					place: at.args.map(r6)
+				};
+			},
+			sheet() {
+				if (!drawn) return null;
+				delivered = `${sheets.indexOf(drawn)}:${drawn.generation}`;
+				return {
+					id: delivered,
+					words: drawn.words.slice(),
+					ops: drawn.ops
+				};
+			},
+			info: () => map.info()
+		};
+	}
+	//#endregion
 	//#region waterfront/cable-car/route.mjs
 	var TRACK_OFFSET = 1.75;
 	var CABLE_SPEED = 4.25;
@@ -91257,7 +92065,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 52;
+	var CORE_VERSION = 53;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -92780,6 +93588,57 @@ var FogCityDriveCore = (function(exports) {
 		function trailRiders(given) {
 			if (!trailLife && given != null && !harness) trailLife = createTrailLife(typeof given === "string" ? JSON.parse(given) : given, { ground });
 			return trailLife?.riders.length ?? 0;
+		}
+		let streetMap = null, mapOps = null;
+		/** Made once from the record (an object or JSON text); returns how many features its atlas holds (0 for none). */
+		function useStreetMap(given) {
+			if (!streetMap && given != null && !harness) streetMap = createCoreStreetMap(typeof given === "string" ? JSON.parse(given) : given);
+			return streetMap ? streetMap.info().features : 0;
+		}
+		/**
+		* What instruments.js drawMap draws on the dashboard for the cab as the last tick left it: the
+		* sheet street-map.js draws and where (core/street-map.mjs view), the route's line from 260 m
+		* back to 290 m on every 3 m (main.js `pos` on `navigation`), and the stop's ring (main.js
+		* `fareTarget(fare)`: a shift's ride's stop), or null without the map.
+		*/
+		function mapView() {
+			if (!streetMap) return null;
+			const sheet = streetMap.view({
+				x: car.x,
+				z: car.z,
+				heading: car.heading
+			});
+			if (!sheet) return null;
+			const way = navigation, s = way.nearest(car.x, car.z).s, line = [];
+			const from = Math.max(0, s - 260), to = Math.min(way.length, s + 290);
+			for (let at = from; at <= to; at += 3) {
+				const p = way.at(at);
+				line.push(finite(p.x), finite(p.z));
+			}
+			const target = shift ? shift.target() : null;
+			return {
+				car: [
+					finite(car.x),
+					finite(car.z),
+					finite(car.heading)
+				],
+				sheet,
+				route: line,
+				target: target ? [finite(target.x), finite(target.z)] : null
+			};
+		}
+		/** The drawn sheet's words ({ id, words }; mapSheetOps then hands its operations), or null. */
+		function mapSheet() {
+			const sheet = streetMap?.sheet() ?? null;
+			mapOps = sheet ? sheet.ops : null;
+			return sheet ? {
+				id: sheet.id,
+				words: sheet.words
+			} : null;
+		}
+		/** The operations of the sheet mapSheet last handed out (core/street-map.mjs MAP_OPS), or none. */
+		function mapSheetOps() {
+			return mapOps ? Float64Array.from(mapOps) : /* @__PURE__ */ new Float64Array(0);
 		}
 		/** The bikes drawn after the last tick (core/trail-life.mjs TRAIL_ROW each, the nearest rider's first), or none. */
 		function trailPacked() {
@@ -94941,7 +95800,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 52,
+				coreVersion: 53,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -95025,6 +95884,10 @@ var FogCityDriveCore = (function(exports) {
 			trailRiders,
 			trailPacked,
 			trailKitesPacked,
+			useStreetMap,
+			mapView,
+			mapSheet,
+			mapSheetOps,
 			parkedInfo,
 			kerbInfo,
 			startRace,
@@ -95703,6 +96566,23 @@ var FogCityDriveCore = (function(exports) {
 			* on (drive-core.mjs trailRiders; a second record is not taken). Returns how many riders there are.
 			*/
 			trailLife: (text) => core.trailRiders(text ? String(text) : null),
+			/**
+			* The dashboard's street map, from tools/export-map.mjs's record (JSON text: Resources/
+			* embarcadero.map.json; '' for none): the game's street-map.js paints its sheets from then on
+			* (drive-core.mjs useStreetMap; a second record is not taken). Returns how many features its atlas holds.
+			*/
+			streetMap: (text) => core.useStreetMap(text ? String(text) : null),
+			/**
+			* What instruments.js drawMap draws for the cab now (drive-core.mjs mapView), JSON: { car: [x, z,
+			* heading], sheet: { id, size, fresh, centre, heading, place }, route: [x, z, ...], target: [x, z]
+			* or null }, or 'null' without the map. A `fresh` sheet's words and operations come from
+			* mapSheet() and mapSheetOps().
+			*/
+			mapView: () => JSON.stringify(core.mapView()),
+			/** The drawn sheet's id and words, JSON ({ id, words }), or 'null'. */
+			mapSheet: () => JSON.stringify(core.mapSheet()),
+			/** The operations of the sheet mapSheet last handed out (core/street-map.mjs MAP_OPS, their words by place). */
+			mapSheetOps: () => core.mapSheetOps(),
 			/**
 			* The bikes drawn after the last tick (drive-core.mjs trailPacked, core/trail-life.mjs TRAIL_ROW):
 			* 8 numbers each, the bike's place in the pool (its frame's paint, its helmet and its rider's body

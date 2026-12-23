@@ -342,8 +342,10 @@ public final class DriveRunner: @unchecked Sendable {
         var events: [DriveEvent] = [], spoken: [String] = [], marks: [[Double]] = [], raceFx: [RaceFx] = []
         var ticks = 0, restarted = false, phaseChanged = false, askedRecover = false
         var radio: BayFm.Frame?, hud: DriveHUD?
+        var mapSheet: StreetMapSheet?
         for tick in fresh {
             events += tick.step.events
+            if let sheet = tick.step.mapSheet { mapSheet = sheet }
             spoken += tick.step.spoken
             marks += tick.step.marks
             raceFx += tick.step.raceFx
@@ -395,6 +397,7 @@ public final class DriveRunner: @unchecked Sendable {
                 shown.airTaxis = AirTaxiPoses.between(a.step.airTaxis, b.step.airTaxis, t)
                 shown.streetcars = StreetcarPose.between(a.step.streetcars, b.step.streetcars, t)
                 shown.cableCars = CableCarPose.between(a.step.cableCars, b.step.cableCars, t)
+                shown.map = StreetMapView.between(a.step.map, b.step.map, t)
                 shown.ghost = GhostPose.between(a.step.ghost, b.step.ghost, t)
             }
         } else if a.step.ticks > 0, at > a.due + 0.0005 {
@@ -406,7 +409,7 @@ public final class DriveRunner: @unchecked Sendable {
                                   fareMark: shown.fareMark, rivalLamps: shown.rivalLamps, streetcars: shown.streetcars, streetcarRiders: shown.streetcarRiders, ghost: shown.ghost,
                                   fans: shown.fans, fansRead: shown.fansRead, near: shown.near, boarding: shown.boarding, marks: marks, raceFx: raceFx,
                                   parkLife: shown.parkLife, parkPoses: shown.parkPoses, parkRead: shown.parkRead, parkProps: shown.parkProps, kites: shown.kites, trailBikes: shown.trailBikes, trailKites: shown.trailKites,
-                                cableCars: shown.cableCars, cableCrew: shown.cableCrew)
+                                cableCars: shown.cableCars, cableCrew: shown.cableCrew, map: shown.map, mapSheet: mapSheet)
         return presenter.present(step, dt: dt, inputs: inputs, recenter: recenter)
     }
 

@@ -1648,6 +1648,30 @@ Only rendering, head tracking, comfort and native input live in Swift.
   hears the card, the count and each passing line. Not carried: the deliveries, the city map and
   its waypoint, the small map's pins and the photo album; the columns glow additively in the game,
   RealityKit blends them.
+- **The dashboard's street map.** The web game's nav card shows a heading-up map of the
+  streets round the cab (`instruments.js` `drawMap` on a 384 x 248 canvas, shown 190 x 96 on the
+  desktop: the ground's colour, the map turned about a point 70% of the way down at 1.12 px a
+  metre, a sheet of streets, the route's gold line from 260 m back to 290 m on, a stop's green
+  ring and the cab's cream arrow). Its sheets are `street-map.js`'s: two 768 px canvases that
+  `map-atlas.ts` paints from the game's own geography (each tile's ground and water, buildings
+  shaded by height, streets at their widths with their names, the shore, the parks, the coast's
+  meadows, wetlands and sand), a fresh one begun once the cab has gone 45 m or turned 0.85 rad and
+  painted 2 ms a frame behind the shown one. Here the game's own `createStreetMap` runs in the
+  drive core (`core/street-map.mjs`) on the part of that geography the map can show from the
+  drive's streets (`tools/export-map.mjs`, `Resources/embarcadero.map.json`, 3.6 MB: 121 tiles,
+  25,296 buildings within 420 m of the slice's streets, 3,709 streets, 27 stretches of shore and
+  2 parks within 760 m, in the game's order; `--check` in the Node job), its sheets painted into a
+  canvas that writes down what it is told; on the app's clock a sheet is painted 2 ms a call, as
+  the game paints one 2 ms a frame, and the names are measured in the system's type (the Mac
+  game's `system-ui`). The core hands each fresh sheet's operations once (`mapSheet`), and every
+  frame the view (`mapView`: the cab, the sheet's place, the route's line every 3 m on the drive's
+  `navigation`, the stop as `main.js` `fareTarget(fare)` gives it on a shift). The kit paints a
+  sheet with CoreGraphics at twice the canvas, off the main thread (`StreetMapPainter`), and
+  draws the dashboard as `drawMap` does (`drawDash`; the cab eased between ticks); the app shows
+  it under the dashboard's lines, stretched to the nav card's 190 : 96 as the page stretches it,
+  with its corners and edge (`StreetMapCard`; `-streetMap NO` leaves it out). Not carried: the
+  street and place names under the map (the dashboard has its own lines), the playground's pins
+  and online drivers drawn over it, and walking.
 - **Credits.** The launcher shows the map notice the web game's menu always shows ("Map data
   © OpenStreetMap contributors (ODbL)") and a Credits button. The list behind it is the game's
   own: `tools/credits.mjs` runs the menu's renderer (`waterfront/credits/render.mjs`) over the
@@ -2001,6 +2025,19 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     pins `draw`'s people lines. Also its sounds: the core hands the bells and crossings the game's
     line raises each tick, and the bridge and the bundle hand the same; the drift guard pins
     `audio.js`'s and `audio-rules.mjs`'s lines that the kit's `CableCarSounds` follows.
+  - the dashboard's street map (`street-map.spec-node.mjs`, 4 tests): at 36 places along the
+    drive's streets, the sheet `street-map.js` paints from the record is the sheet it paints from
+    the game's whole city, shape for shape, style for style and name for name, within the disc a
+    sheet can show (42,959 shapes and 508 names on Dec 23); a sheet painted 2 ms a call on a
+    clock is the sheet painted whole; the core's view over 30 s of cruise carries the sheet about
+    a centre within 100 m of the cab, each fresh sheet once, the route's line in 3 m steps within
+    30 m of the cab, and on a shift the stop `fareTarget` gives; and the bridge and the bundle
+    paint what the modules paint. `tools/capture-street-map.mjs` writes the kit's fixture: the
+    core's views and sheets at five places (the start, Pier 39, Hyde & Bay, Marina Green, Golden
+    Gate Park) and Chromium's pictures of `street-map.js`'s sheet and `instruments.js`'s own
+    `drawMap` (taken from its file) at two of them (`--check` in the Node job). The drift guard
+    pins `drawMap`, `street-map.js`'s constants and `draw`, the page's canvas and nav card size,
+    `main.js`'s calls, and the lines of the kit and the app that follow them.
   - the aprons, pier floors and decks (`decks.spec-node.mjs`): the slice's decks are parts of
     the game's own plan and were checked; the core's tyre height equals `main.js`'s, put
     together on the whole city with its page modules, at every point 2 m along and 0.5 m across
@@ -2717,7 +2754,14 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   JavaScriptCore (`reference-cable-sounds.json`), and for each, heard from ten places from on the
   car to past the bell's earshot (and four made up at the rules' edges), the strikes and bursts
   `audio.js` `frame()` schedules, at the same moments and levels as `CableCarSounds` plays them;
-  the hum's level off the line; and the loop handing out the core's `cable` events.
+  the hum's level off the line; and the loop handing out the core's `cable` events. The
+  dashboard's street map (`StreetMapTests`): the sheets JavaScriptCore paints at the five places
+  against Node's (`reference-street-map.json`, every number within a thousandth, every word),
+  the kit's CoreGraphics paint of a sheet and of the dashboard against Chromium's pictures of the
+  game's own sheet and `drawMap` (names left out of the pictures: a browser's type is not the
+  Mac's; the mean, far-off and 8 x 8 block differences are printed), the cab's arrow where and
+  as `drawMap` puts it, the names measured in the system's type, the map eased between ticks,
+  and the loop handing the map every frame and each sheet once.
 - **Hosted Apple silicon Mac** (macOS 26 or 15, no signing)
   - `swift test` of FogCityDriveKit: the reference drive replayed in Apple's JavaScriptCore
     against Node's frames, tick timing (also with the JIT off), rig, clock, controls, comfort,
@@ -4003,6 +4047,16 @@ The cloud cannot measure or judge these:
     car and the slot as the head turns, whether the hum loops without a click and follows the
     distance from the line smoothly, and whether a ring heard 150 m off is about as faint as the
     game's (the level is the game's; RealityKit's own fall-off is off).
+82. **The dashboard's street map** (Dec 23: `StreetMapCard`, `embarcadero.map.json`): on the
+    opening race and a shift, say whether the map turns with the cab smoothly, heading up, with
+    the route's line and the stop's ring where the game's are, whether a fresh sheet swaps in
+    without a visible jump or a hitch (the core paints it 2 ms a frame; the kit rasterises it off
+    the main thread at twice the canvas), whether the streets' names read and fit as on the Mac
+    game, whether 380 x 192 points on the dashboard is the size to keep, and what the map adds to
+    the frame and the tick times (in Node's bundle without a JIT, as JavaScriptCore runs in an
+    app: the atlas built once at the start in 0.4 s, a whole sheet in 11 to 29 ms (the first, or
+    one the cab outran; the rest go 2 ms a frame), and the view each frame in 0.35 ms; with a JIT
+    0.09 s, 7 to 17 ms and 0.04 ms).
 
 ## Street scenery from the running game
 

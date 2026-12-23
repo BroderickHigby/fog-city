@@ -245,6 +245,10 @@ public final class DriveLoop {
         public var cableCars: [CableCarPose] = []
         /// The cable car tables' decks and crews after the last tick (empty without the line).
         public var cableCrew = CableCarCrew()
+        /// The dashboard's street map for the cab as the last tick left it (DriveCore.mapView); nil without the map.
+        public var map: StreetMapView? = nil
+        /// A sheet of the map the display has not had yet (DriveCore.mapSheet), once; nil else.
+        public var mapSheet: StreetMapSheet? = nil
     }
 
     /// How `advance` is paced: by a display's frames (the fixed-step clock runs none, one or more
@@ -345,6 +349,9 @@ public final class DriveLoop {
         /// The cable car tables' decks and the crews pushing and standing by after the last tick
         /// (CableCarPeople places them; empty without the line).
         public var cableCrew = CableCarCrew()
+        /// The dashboard's street map (Step.map) and a sheet of it not shown before (Step.mapSheet).
+        public var map: StreetMapView? = nil
+        public var mapSheet: StreetMapSheet? = nil
     }
 
     /// Events the dashboard shows at once, not at its next tenth of a second.
@@ -459,6 +466,8 @@ public final class DriveLoop {
     private var cableCarsNow: [CableCarPose] = []
     private var cableCars: [CableCarPose] = []
     private var cableCrew = CableCarCrew()
+    /// The dashboard's street map (DriveCore.streetMap was given its record).
+    private var map: StreetMapView?
     /// The drive has the opening race's fans (the core was given their record): as the last tick posed them.
     private let hasFans: Bool
     private var fans: [FanInSight] = []
@@ -732,7 +741,7 @@ public final class DriveLoop {
              radio: nil, hud: makeHUD(core.frame), rivals: rivals, hold: hold, spoken: [], askedRecover: false, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
              fareMark: core.shift != nil ? core.fareMarks() : nil, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
              fans: fans, fansRead: fansRead, near: near, boarding: boarding, parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead, parkProps: parkProps, kites: kites, trailBikes: trailBikes, trailKites: trailKites,
-             cableCars: cableCars, cableCrew: cableCrew)
+             cableCars: cableCars, cableCrew: cableCrew, map: map)
     }
 
     /// The half of a frame that runs the game's code. Paced by a display, `rawDt` is the frame's
@@ -1011,12 +1020,19 @@ public final class DriveLoop {
         if finishNote != nil, frame.farePhase != .none, frame.farePhase != .pickup { finishNote = nil }
         // (the fare's stop and chevrons, read again after a tick, a new drive or a fare asked for or given up)
         if ticks > 0 || restarted || fareAsked { fareMark = core.shift != nil ? core.fareMarks() : nil }
+        // (instruments.js paint, each frame: drawMap for the cab where the tick left it; a sheet the
+        // display has not had comes with it once)
+        var mapSheet: StreetMapSheet?
+        if ticks > 0 || restarted || map == nil, let view = core.mapView() {
+            map = view
+            if view.sheet.fresh { mapSheet = core.mapSheet(for: view) }
+        }
         return Step(pose: pose, frame: frame, ticks: ticks, events: events, phase: phase, phaseChanged: phase != before, restarted: restarted,
                     radio: radio, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
                     fareMark: fareMark, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
                     fans: fans, fansRead: fansRead, near: near, boarding: boarding, marks: marks, raceFx: raceFx,
                     parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead, parkProps: parkProps, kites: kites, trailBikes: trailBikes, trailKites: trailKites,
-             cableCars: cableCars, cableCrew: cableCrew)
+             cableCars: cableCars, cableCrew: cableCrew, map: map, mapSheet: mapSheet)
     }
 
     /// The marks the game's view changed, when the frame says they did (tyre-marks.mjs: its version).

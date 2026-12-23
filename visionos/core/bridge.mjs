@@ -230,6 +230,23 @@ export function createBridge(sliceText, options = {}) {
      */
     trailLife: (text) => core.trailRiders(text ? String(text) : null),
     /**
+     * The dashboard's street map, from tools/export-map.mjs's record (JSON text: Resources/
+     * embarcadero.map.json; '' for none): the game's street-map.js paints its sheets from then on
+     * (drive-core.mjs useStreetMap; a second record is not taken). Returns how many features its atlas holds.
+     */
+    streetMap: (text) => core.useStreetMap(text ? String(text) : null),
+    /**
+     * What instruments.js drawMap draws for the cab now (drive-core.mjs mapView), JSON: { car: [x, z,
+     * heading], sheet: { id, size, fresh, centre, heading, place }, route: [x, z, ...], target: [x, z]
+     * or null }, or 'null' without the map. A `fresh` sheet's words and operations come from
+     * mapSheet() and mapSheetOps().
+     */
+    mapView: () => JSON.stringify(core.mapView()),
+    /** The drawn sheet's id and words, JSON ({ id, words }), or 'null'. */
+    mapSheet: () => JSON.stringify(core.mapSheet()),
+    /** The operations of the sheet mapSheet last handed out (core/street-map.mjs MAP_OPS, their words by place). */
+    mapSheetOps: () => core.mapSheetOps(),
+    /**
      * The bikes drawn after the last tick (drive-core.mjs trailPacked, core/trail-life.mjs TRAIL_ROW):
      * 8 numbers each, the bike's place in the pool (its frame's paint, its helmet and its rider's body
      * by that place), the rider's id, x, y, z of the bike's foot on the paving, its heading, the

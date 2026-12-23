@@ -407,6 +407,43 @@ public final class DriveCore {
         numbers("kitePoses")
     }
 
+    /// The dashboard's street map from tools/export-map.mjs's record (Resources/embarcadero.map.json):
+    /// the game's street-map.js paints its sheets from then on (a second record is not taken).
+    /// Returns how many features its atlas holds (0 for none).
+    @discardableResult
+    public func streetMap(record text: String) -> Int {
+        let count = number("streetMap", [text])
+        return count.isFinite ? Int(count.rounded()) : 0
+    }
+
+    /// What the game's dashboard map draws for the cab now (instruments.js drawMap), or nil without
+    /// the map. A view whose sheet is `fresh` has its paint in mapSheet().
+    public func mapView() -> StreetMapView? {
+        decoded(StreetMapView.self, "mapView")
+    }
+
+    /// The paint of the sheet mapView last drew (its operations and words), placed as `view` says, or nil.
+    public func mapSheet(for view: StreetMapView) -> StreetMapSheet? {
+        struct Meta: Decodable { var id: String; var words: [String] }
+        guard let meta = decoded(Meta.self, "mapSheet") else { return nil }
+        return StreetMapSheet(id: meta.id, words: meta.words, ops: numbers("mapSheetOps"), size: view.sheet.size,
+                              centre: view.sheet.centre, heading: view.sheet.heading, place: view.sheet.place)
+    }
+
+    /// The app's type and clock for the street map: `measure` says how wide a text is in a CSS
+    /// font (px: how much room a street's name takes, so the names placed are those that fit on
+    /// the Mac's own type), and `now` (ms) lets a sheet be painted 2 ms a call as the game paints
+    /// one 2 ms a frame. Without them, names are measured at a fixed share of the type's size a
+    /// letter and a sheet is painted whole.
+    public func useFonts(measure: @escaping (String, String) -> Double, now: (() -> Double)? = nil) {
+        let width: @convention(block) (String, String) -> Double = { font, text in measure(font, text) }
+        context.setObject(width, forKeyedSubscript: "fcMeasureText" as NSString)
+        if let now {
+            let clock: @convention(block) () -> Double = { now() }
+            context.setObject(clock, forKeyedSubscript: "fcNow" as NSString)
+        }
+    }
+
     /// The Marina trail's riders from the scene's record (the text of its trailLife.core file; ""
     /// for none): the web game's 26 cyclists ride round the trail from then on, through every new
     /// drive, slowing for the cab and those on foot (core/trail-life.mjs, the game's motion.mjs).

@@ -141,6 +141,12 @@ final class AppModel {
     /// game's cable-car/index.js draws them (scene.json `cableCars`); -cableCars NO leaves them out
     /// of the view (the drive still runs them: the cab still stops for them).
     let cableCars = UserDefaults.standard.object(forKey: "cableCars") == nil || UserDefaults.standard.bool(forKey: "cableCars")
+    /// The dashboard's street map as the game's nav card draws it (Resources/embarcadero.map.json,
+    /// from tools/export-map.mjs: the game's street-map.js paints its sheets in the drive core);
+    /// -streetMap NO leaves the dashboard without it.
+    let streetMapOn = UserDefaults.standard.object(forKey: "streetMap") == nil || UserDefaults.standard.bool(forKey: "streetMap")
+    /// The street map's view and painted sheets (StreetMapCard draws them).
+    let streetMap = StreetMapState()
     /// Marina Green's kites fly as the game's boulevard flies them (scene.json `kites`); -kites NO
     /// leaves the sky over the Green empty.
     let kites = UserDefaults.standard.object(forKey: "kites") == nil || UserDefaults.standard.bool(forKey: "kites")

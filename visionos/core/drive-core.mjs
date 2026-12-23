@@ -102,9 +102,10 @@ import { createBayFm } from './bay-fm.mjs';
 import { createParkLife, PARK_PART, PARK_SHAPES, PARK_HAIR, PARK_PROPS, PARK_PROP } from './park-life.mjs';
 import { createKites } from './kites.mjs';
 import { createTrailLife } from './trail-life.mjs';
+import { createCoreStreetMap } from './street-map.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 52;
+export const CORE_VERSION = 53;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -1354,6 +1355,40 @@ export function createDriveCore(source, options = {}) {
     // (its kite fliers on main.js's `ground`, as view.js createKites stands them)
     if (!trailLife && given != null && !harness) trailLife = createTrailLife(typeof given === 'string' ? JSON.parse(given) : given, { ground });
     return trailLife?.riders.length ?? 0;
+  }
+  // The dashboard's street map (core/street-map.mjs: the game's street-map.js on tools/export-map.mjs's
+  // record), or none.
+  let streetMap = null, mapOps = null;
+  /** Made once from the record (an object or JSON text); returns how many features its atlas holds (0 for none). */
+  function useStreetMap(given) {
+    if (!streetMap && given != null && !harness) streetMap = createCoreStreetMap(typeof given === 'string' ? JSON.parse(given) : given);
+    return streetMap ? streetMap.info().features : 0;
+  }
+  /**
+   * What instruments.js drawMap draws on the dashboard for the cab as the last tick left it: the
+   * sheet street-map.js draws and where (core/street-map.mjs view), the route's line from 260 m
+   * back to 290 m on every 3 m (main.js `pos` on `navigation`), and the stop's ring (main.js
+   * `fareTarget(fare)`: a shift's ride's stop), or null without the map.
+   */
+  function mapView() {
+    if (!streetMap) return null;
+    const sheet = streetMap.view({ x: car.x, z: car.z, heading: car.heading });
+    if (!sheet) return null;
+    const way = navigation, s = way.nearest(car.x, car.z).s, line = [];
+    const from = Math.max(0, s - 260), to = Math.min(way.length, s + 290);
+    for (let at = from; at <= to; at += 3) { const p = way.at(at); line.push(finite(p.x), finite(p.z)); }
+    const target = shift ? shift.target() : null;
+    return { car: [finite(car.x), finite(car.z), finite(car.heading)], sheet, route: line, target: target ? [finite(target.x), finite(target.z)] : null };
+  }
+  /** The drawn sheet's words ({ id, words }; mapSheetOps then hands its operations), or null. */
+  function mapSheet() {
+    const sheet = streetMap?.sheet() ?? null;
+    mapOps = sheet ? sheet.ops : null;
+    return sheet ? { id: sheet.id, words: sheet.words } : null;
+  }
+  /** The operations of the sheet mapSheet last handed out (core/street-map.mjs MAP_OPS), or none. */
+  function mapSheetOps() {
+    return mapOps ? Float64Array.from(mapOps) : new Float64Array(0);
   }
   /** The bikes drawn after the last tick (core/trail-life.mjs TRAIL_ROW each, the nearest rider's first), or none. */
   function trailPacked() {
@@ -3074,7 +3109,7 @@ export function createDriveCore(source, options = {}) {
     publicArt: art,
     /** The south waterfront's circles (core/south-contacts.mjs createSouthContacts), or null; the market's tents the tables stand at. */
     southContacts: south, stallTents: () => tents,
-    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkPropsPacked, kitesInfo, kitesPacked, trailRiders, trailPacked, trailKitesPacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
+    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkPropsPacked, kitesInfo, kitesPacked, trailRiders, trailPacked, trailKitesPacked, useStreetMap, mapView, mapSheet, mapSheetOps, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /**
      * The tyres' marks (core/tyre-marks.mjs): the ring's size, the packed layout and the stripe's
      * edge as the game paints it (segments 0 with no marks: the headless harness, or `tyreMarks: false`).

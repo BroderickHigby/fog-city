@@ -5631,3 +5631,59 @@ test('the cable cars still sound as cable-car/audio.js does, and the app hears t
   inOrder(session, ['case "cable": cableAudio?.play(event, eye: out.rig.eyeInGame)', 'cableAudio?.update(dt: dt, eye: e)'], 'DriveSession.swift');
   assert.deepEqual(missed, [], 'lines of the game or of the app that have moved');
 });
+
+test('the dashboard map is still drawn as instruments.js drawMap and street-map.js draw it, and the kit and the app draw it so', () => {
+  const instruments = read('waterfront/instruments.js'), streetMap = read('waterfront/street-map.js'), atlas = read('src/ui/map-atlas.ts');
+  const page = read('waterfront/index.html'), style = read('waterfront/style.css'), main = read('waterfront/main.js');
+  const core = read('visionos/core/drive-core.mjs'), kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/StreetMap.swift');
+  const loop = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveLoop.swift'), card = read('visionos/FogCityVision/Sources/StreetMapCard.swift');
+  const session = read('visionos/FogCityVision/Sources/DriveSession.swift'), panels = read('visionos/FogCityVision/Sources/Panels.swift');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  inOrder(instruments, [
+    'const map = createStreetMap(geography);', 'function drawMap(car, position, target) {', 'scale = 1.12,', 'heading = car.heading;',
+    'ctx.setTransform(1, 0, 0, 1, 0, 0);', "ctx.fillStyle = '#203134';", 'ctx.fillRect(0, 0, w, h);', 'ctx.translate(w * 0.5, h * 0.7);',
+    'ctx.scale(scale, scale);', 'ctx.rotate(-heading);', 'map.draw(ctx, car);', 'ctx.beginPath();',
+    'const from = Math.max(0, position.s - 260),', 'to = Math.min(route.length, position.s + 290);', 'for (let s = from; s <= to; s += 3) {',
+    "ctx.strokeStyle = '#e4ba69';", 'ctx.lineWidth = 4;', 'ctx.stroke();', 'if (target) {', 'ctx.arc(target.x - car.x, target.z - car.z, 6, 0, Math.PI * 2);',
+    "ctx.strokeStyle = '#96f3d1';", 'ctx.lineWidth = 3;', 'ctx.rotate(heading);', 'ctx.moveTo(0, -11);', 'ctx.lineTo(7, 8);', 'ctx.lineTo(0, 5);',
+    'ctx.lineTo(-7, 8);', 'ctx.closePath();', "ctx.fillStyle = '#fff2cd';", 'ctx.fill();', 'ctx.lineWidth = 1.4;', "ctx.strokeStyle = '#16272b';",
+  ], 'instruments.js');
+  inOrder(streetMap, [
+    'const SIZE = 768,', 'SCALE = 1.12,', 'RADIUS = SIZE / (2 * SCALE);', 'const START_M = 45,', 'HARD_M = 100,', 'START_TURN = 0.85,', 'SLICE_MS = 2,', 'CHUNK = 120;',
+    'function draw(ctx, car) {', 'paint(car, car.heading);', 'ctx.translate(cached.x - car.x, cached.z - car.z);', 'ctx.rotate(cached.heading);',
+    'ctx.drawImage(sheets[front].sheet, -RADIUS, -RADIUS, RADIUS * 2, RADIUS * 2);',
+  ], 'street-map.js');
+  // (the kit takes a sheet's names to start at their font: nothing before them sets one)
+  inOrder(atlas, ['if(typeof c.fillText!=="function")return;', 'const font=():void=>{c.font=`600 ${10*pixelRatio}px system-ui`;'], 'map-atlas.ts');
+  assert.equal((atlas.slice(0, atlas.indexOf('if(typeof c.fillText!=="function")return;')).match(/c\.font=/g) ?? []).length, 0, 'map-atlas.ts sets a font before the names');
+  inOrder(page, ['<canvas id="map" width="384" height="248" aria-label="Street map and route"></canvas>'], 'index.html');
+  inOrder(style, ['#navcard {', 'width: 190px;', '#map {', 'width: 100%;', 'height: 96px;'], 'style.css');
+  inOrder(main, ['instruments = createInstruments(route, { world, roads, districts, boundary });', '} else instruments.paint(', 'car,', 'pos,', 'fare,', 'fareTarget(fare),'], 'main.js');
+  inOrder(core, [
+    'function mapView() {', 'const sheet = streetMap.view({ x: car.x, z: car.z, heading: car.heading });',
+    'const way = navigation, s = way.nearest(car.x, car.z).s, line = [];', 'const from = Math.max(0, s - 260), to = Math.min(way.length, s + 290);',
+    'for (let at = from; at <= to; at += 3) {', 'const target = shift ? shift.target() : null;',
+  ], 'drive-core.mjs');
+  inOrder(kit, [
+    'public static let dashWidth: CGFloat = 384', 'public static let dashHeight: CGFloat = 248', 'public static let dashShownAspect: CGFloat = 190.0 / 96.0',
+    'if let ground = colour("#203134")', 'context.translateBy(x: width * 0.5, y: height * 0.7)', 'context.scaleBy(x: 1.12, y: 1.12)', 'context.rotate(by: -heading)',
+    'context.translateBy(x: CGFloat(picture.centre[0] - carX), y: CGFloat(picture.centre[1] - carZ))', 'context.rotate(by: CGFloat(picture.heading))',
+    'if let ink = colour("#e4ba69")', 'context.setLineWidth(4)', 'radius: 6, startAngle: 0, endAngle: .pi * 2', 'if let ink = colour("#96f3d1")', 'context.setLineWidth(3)',
+    'context.rotate(by: heading)', 'arrow.move(to: CGPoint(x: 0, y: -11))', 'arrow.addLine(to: CGPoint(x: 7, y: 8))', 'arrow.addLine(to: CGPoint(x: 0, y: 5))',
+    'arrow.addLine(to: CGPoint(x: -7, y: 8))', 'if let ink = colour("#fff2cd")', 'context.setLineWidth(1.4)', 'if let ink = colour("#16272b")',
+  ], 'StreetMap.swift');
+  inOrder(loop, ['if ticks > 0 || restarted || map == nil, let view = core.mapView() {', 'if view.sheet.fresh { mapSheet = core.mapSheet(for: view) }'], 'DriveLoop.swift');
+  inOrder(card, ['let height = (width / StreetMapPainter.dashShownAspect).rounded()', 'cg.scaleBy(x: size.width / StreetMapPainter.dashWidth, y: size.height / StreetMapPainter.dashHeight)', 'StreetMapPainter.drawDash(view, picture: picture, into: cg)', '.accessibilityLabel("Street map and route")'], 'StreetMapCard.swift');
+  inOrder(session, ['if core.streetMap(record: mapText) == 0', 'if let sheet = out.mapSheet { model.streetMap.paint(sheet) }', 'if out.map != nil { model.streetMap.show(out.map) }'], 'DriveSession.swift');
+  inOrder(panels, ['if model.streetMapOn {', 'StreetMapCard(state: model.streetMap)'], 'Panels.swift');
+  assert.deepEqual(missed, [], 'lines of the game or of the app that have moved');
+});
