@@ -74,12 +74,14 @@ export function whyText(why) {
 
 /**
  * The page. `view()`: the record (portfolio.mjs view()); `version()`: goes up when it changed; `refresh()`: read it
- * again from storage; `balance()`: the cash (cents); `canStake(id)`: rules.mjs canStake's answer for the cash now;
+ * again from storage; `balance()`: the cash (cents); `available()`: the cash a new stake may use; `canStake(id, cash)`:
+ * rules.mjs canStake's answer for that cash;
  * `stake(id)`: resolves to { ok, reason, short }; `touch()`: a touch screen. Returns { render, frame, badge, isOpen }.
  */
-export function createPage({ view, version, refresh = () => {}, balance, canStake, stake, touch = () => false }) {
+export function createPage({ view, version, refresh = () => {}, balance, available = balance, canStake, stake, touch = () => false }) {
   addStyle('angel-page-css', CSS);
-  let host = null, drawn = -1, cash = null, asking = null, busy = null, said = null, looked = 0, read = 0;
+  // (cash: the balance as drawn; free: what a new stake may use, less the stakes on their way to the wallet)
+  let host = null, drawn = -1, cash = null, free = null, asking = null, busy = null, said = null, looked = 0, read = 0;
 
   function sums(rec) {
     const open = rec.stakes.reduce((s, x) => s + x.price, 0);
@@ -110,7 +112,7 @@ export function createPage({ view, version, refresh = () => {}, balance, canStak
 
   function dealCard(d, rec) {
     const tone = toneOf(d.round);
-    const why = canStake(d.id);
+    const why = canStake(d.id, free);
     const acts = el('div', { class: 'angel-acts' });
     const mine = said?.deal === d.id ? said : null;
     if (asking === d.id && why.ok) {
@@ -163,6 +165,7 @@ export function createPage({ view, version, refresh = () => {}, balance, canStak
     const key = focusKey ?? (had ? doc.activeElement?.dataset?.key ?? null : null);
     const rec = view();
     cash = balance();
+    free = available();
     if (said && said.day !== rec.day) said = null;
     const stakes = [...rec.stakes].sort((a, b) => b.staked - a.staked || b.n - a.n);
     const deals = [...rec.deals].sort((a, b) => a.closes - b.closes || a.price - b.price);

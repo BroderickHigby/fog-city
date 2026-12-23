@@ -90,8 +90,8 @@ export function attachAngel(ctx) {
     });
   }
   const page = createPage({
-    view: portfolio.view, version: portfolio.version, refresh: portfolio.refresh, balance: portfolio.balance,
-    canStake: (id) => canStake(portfolio.view(), id, portfolio.balance()), stake, touch,
+    view: portfolio.view, version: portfolio.version, refresh: portfolio.refresh, balance: portfolio.balance, available: portfolio.available,
+    canStake: (id, cash) => canStake(portfolio.view(), id, cash ?? portfolio.available()), stake, touch,
   });
 
   // ---------------------------------------------------------------- buzz: the city talks about a startup
@@ -125,7 +125,7 @@ export function attachAngel(ctx) {
     const rec = portfolio.view();
     if (rec.taught || rec.stakes.length || rec.totals.stakes || !rec.deals.length) return;
     const cheapest = Math.min(...rec.deals.map((d) => d.price));
-    if (portfolio.balance() < cheapest) return;
+    if (portfolio.available() < cheapest) return;
     noting = true;
     portfolio.teach().then((ok) => {
       if (!ok) return;

@@ -58,6 +58,27 @@ test('a stake books one negative line, counts once, and is refused without the c
   assert.equal((await p.stake(cheapest(p).id)).reason, 'debt');
 });
 
+test('two tabs at once never stake past the cash: a stake on its way to the wallet counts against it', async () => {
+  for (const seed of [3, 7, 19, 40]) {
+    const storage = memoryStorage(), locks = sharedLocks();
+    fund(storage, 10_000_000);
+    const a = await opened(storage, locks, { seed });
+    const b = await opened(storage, locks, { seed: seed + 100 });
+    // (cash for the dearer of two deals, not for both)
+    const [d1, d2] = [...a.p.view().deals].sort((x, y) => x.price - y.price).slice(-2);
+    const cash = d2.price + Math.floor(d1.price / 2);
+    fund(storage, cash);
+    const both = await Promise.all([a.p.stake(d1.id), b.p.stake(d2.id)]);
+    assert.equal(both.filter((x) => x.ok).length, 1, 'seed ' + seed + ': one of the two');
+    assert.equal(both.find((x) => !x.ok).reason, 'money');
+    assert.ok(wallet(storage).cents >= 0, 'never into debt');
+    assert.equal(lines(storage).length, 1);
+    // (once the line is in the wallet the cash left is what counts again)
+    assert.equal(a.p.available(), wallet(storage).cents);
+    assert.equal(b.p.available(), wallet(storage).cents);
+  }
+});
+
 test('two tabs share one portfolio: one stake per deal, four at most in all, one line each', async () => {
   const storage = memoryStorage(), locks = sharedLocks();
   fund(storage, 10_000_000);

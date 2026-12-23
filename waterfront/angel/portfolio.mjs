@@ -55,6 +55,12 @@ export function createPortfolio({ storage = null, meter, locks = null, seed = 1,
     if (saved?.recent && Object.hasOwn(saved.recent, id)) return true;
     try { return Object.hasOwn(meter.read().recent ?? {}, id); } catch { return false; }
   }
+  /** The cash a new stake may use: the balance less the stakes begun (in this tab or another) the wallet has not taken yet. */
+  function available(r = rec) {
+    let cash = balance();
+    for (const p of r.pending) if (p.kind === 'stake' && !booked(p.id)) cash += p.cents;
+    return cash;
+  }
 
   // ---------------------------------------------------------------- pay
   const inFlight = new Set();
@@ -95,7 +101,7 @@ export function createPortfolio({ storage = null, meter, locks = null, seed = 1,
    */
   async function stake(dealId) {
     const begun = await run((r) => {
-      const why = canStake(r, dealId, balance());
+      const why = canStake(r, dealId, available(r));
       if (!why.ok) return why;
       const s = beginStake(r, dealId);
       if (!s) return { ok: false, reason: 'closed', short: 0 };
@@ -119,6 +125,8 @@ export function createPortfolio({ storage = null, meter, locks = null, seed = 1,
     stake,
     book,
     balance,
+    /** The cash a new stake may use now (cents): the balance less the stakes still on their way to the wallet. */
+    available: () => available(rec),
     /** Live the game days up to `day` (a day number): [{ type: 'step' | 'exit' | 'fold', ... }]. Exits are booked after. */
     async toDay(day) {
       const said = await run((r) => toDay(r, day, places));
