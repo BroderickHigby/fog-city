@@ -66,8 +66,9 @@ export function heldBy(profile, fromUs, toUs, count = 14) {
   let busy = 0, t = profile.startTime;
   for (let i = 0; i < profile.samples.length; i++) {
     t += profile.timeDeltas[i] ?? 0;
-    const dt = (profile.timeDeltas[i + 1] ?? 0) / 1000;
-    if (t < fromUs || t >= toUs) continue;
+    // (the part of this sample's time that is inside the window: a sample can begin before it or end after it)
+    const dt = Math.max(0, Math.min(t + (profile.timeDeltas[i + 1] ?? 0), toUs) - Math.max(t, fromUs)) / 1000;
+    if (dt <= 0) continue;
     const leaf = nodes.get(profile.samples[i]);
     if (!leaf || leaf.callFrame.functionName === '(idle)') continue;
     busy += dt;
@@ -104,7 +105,7 @@ async function main() {
   const gzipped = new Map();
   const server = http.createServer((req, res) => {
     let file = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
-    if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
+    if (file !== root && !file.startsWith(root + path.sep)) { res.writeHead(403).end(); return; }
     try { if (fs.statSync(file).isDirectory()) file = path.join(file, 'index.html'); } catch { res.writeHead(404).end(); return; }
     let body;
     try { body = fs.readFileSync(file); } catch { res.writeHead(404).end(); return; }

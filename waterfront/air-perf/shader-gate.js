@@ -58,7 +58,7 @@ export function installShaderGate({ renderer, enabled = true }) {
   const known = new WeakSet();
   let firstUseMs = 0; // spent on first draws in this frame
   const met = new WeakSet(); // programs a scene draw has asked about (early first frame)
-  let earlyUntil = 0, depthMs = 0; // the early start's end (0: not in it); spent on new depth programs in this frame
+  let earlyUntil = 0, depthMs = 0, depthLeft = false; // the early start's end (0: not in it); spent on new depth programs in this frame
   // (the texture gate leaves a new object out while its maps wait; its program is compiled meanwhile)
   renderer.__fcShaderGateNote = (cam, sc, material, object) => {
     if (!live || object.frustumCulled === false || renderer.debug.checkShaderErrors) return;
@@ -106,7 +106,7 @@ export function installShaderGate({ renderer, enabled = true }) {
     // (early first frame) the shadow pass: a depth program is compiled on its first draw, a few a frame
     if (earlyUntil && sc === null && material && props.get(material).currentProgram === undefined) {
       if (performance.now() > earlyUntil) earlyUntil = 0;
-      else if (depthMs >= EARLY_DEPTH_MS) { stats.depthSkipped++; return; }
+      else if (depthMs >= EARLY_DEPTH_MS) { stats.depthSkipped++; depthLeft = true; return; }
       else {
         const t0 = performance.now();
         const out = direct.call(this, cam, sc, geometry, material, object, group);
@@ -141,7 +141,9 @@ export function installShaderGate({ renderer, enabled = true }) {
     requestAnimationFrame(flush);
     firstUseMs = 0;
     depthMs = 0;
-    if (earlyUntil && stats.early.frames++ > 2 && !queue.size && !pending.size) { earlyUntil = 0; stats.early.ms = Math.round(performance.now() - stats.early.at); }
+    // The early phase ends when nothing waits (no program, no depth draw held back last frame), or at its limit.
+    const depthWaits = depthLeft; depthLeft = false;
+    if (earlyUntil && (performance.now() > earlyUntil || (stats.early.frames++ > 2 && !queue.size && !pending.size && !depthWaits))) { earlyUntil = 0; stats.early.ms = Math.round(performance.now() - stats.early.at); }
     if (!queue.size || !scene) return;
     stand.list = [...queue];
     queue.clear();

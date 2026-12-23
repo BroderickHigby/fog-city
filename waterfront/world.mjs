@@ -314,15 +314,20 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
     } else tiles = new Uint8Array(await read('world.colliders.bin', 'arrayBuffer')); // the rest failed: every tile again
     await pause();
     const whole = await prepareWorldSliced(tiles, roads, shore, result, pause);
+    // The citywide tables are fetched before anything in the running game changes: a download that
+    // fails here leaves the start-area world whole, and the retry begins from it.
+    let all = null;
+    if (partTables) {
+      await pause();
+      const rest = await restTables();
+      all = rest ? mergeTables(partTables, rest)
+        : Object.fromEntries(await Promise.all(STREET_TABLES.map(async file => [file, await read(file, 'json')])));
+    }
     adopt(result.world, whole.world);
     adopt(result.gates, whole.gates);
     adopt(result.replacedPortBuildings, whole.replacedPortBuildings);
-    if (partTables) {
+    if (all) {
       // The citywide tables, prepared again and moved into the objects the game already holds.
-      await pause();
-      const rest = await restTables();
-      const all = rest ? mergeTables(partTables, rest)
-        : Object.fromEntries(await Promise.all(STREET_TABLES.map(async file => [file, await read(file, 'json')])));
       await pause();
       const whole = prepareTables({ streetTrees: all['street-trees.json'], rawMarkings: all['street-markings.json'],
         rawFurniture: all['street-furniture.json'], rawSigns: all['street-signs.json'], rawLawns: all['street-grass.json'], signals }, result.roads, result.world);

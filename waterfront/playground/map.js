@@ -447,6 +447,11 @@ export function createCityMap(opts) {
     if (!panel) return;
     raf = requestAnimationFrame(frame);
     clock = now;
+    // (the full world came in while the map is open: draw from it now, not at the next opening)
+    if (atlasStart && !geography.world?.startArea) {
+      atlas = new MapAtlas({ tiles: geography.world?.tiles ?? [], roads: null, boundary: geography.boundary, districts: geography.districts });
+      atlasStart = false; base = null; baseView = null; baseDirty = true;
+    }
     const r = canvas.getBoundingClientRect(), d = Math.min(2, globalThis.devicePixelRatio || 1);
     if (r.width < 2 || r.height < 2) return;
     if (Math.round(r.width) !== W || Math.round(r.height) !== H || d !== dpr) {

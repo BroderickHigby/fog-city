@@ -133,6 +133,7 @@ export function createStreetMap({ world, roads, boundary, districts }, { now = (
   function refresh() {
     atlas = new MapAtlas({ tiles: world.tiles, roads, boundary, districts });
     cached = null;
+    job = null; // (a repaint under way was of the old atlas)
   }
   return { draw, streetAt, placeAt, refresh, info: () => ({ features: atlas.features, repaints, longestMs }) };
 }

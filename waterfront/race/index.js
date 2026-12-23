@@ -260,7 +260,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   function pickCourse(id, staged = false, openingRun = false, lead = null) {
     if (state.phase !== 'idle' && state.phase !== 'offered') return false;
     const picked = courses.find((c) => c.id === id);
-    if (picked && !courseReady(picked)) { worldPick = [id, staged, openingRun, lead]; return false; }
+    if (picked && !courseReady(picked)) { worldPick = { args: [id, staged, openingRun, lead], rematch: null }; return false; }
     worldPick = null;
     pendingPick = id;
     startAt = { where: staged ? 'here' : 'grid', course: id };
@@ -1076,7 +1076,13 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     /** True while a race start waits, screen dark, for the streets round the grid (air-perf/ready.js). */
     worldHold: () => worldWait,
     /** The full world is in (load-time/start-area.mjs): a course picked before it starts now. */
-    worldChanged() { const p = worldPick; worldPick = null; if (p) pickCourse(...p); },
+    worldChanged() {
+      const p = worldPick; worldPick = null;
+      if (!p) return;
+      // (a rematch picked before the full world was in is still a rematch: its rival, no stake)
+      if (p.rematch) rematch = p.rematch;
+      if (!pickCourse(...p.args) && !worldPick) rematch = null;
+    },
     locked: () => locked(state),
     brakesHeld: () => brakesHeld(state) || story.brakesHeld(),
     racing: () => racing(state),
@@ -1111,7 +1117,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       if ((state.phase !== 'idle' && state.phase !== 'offered') || !FIELD.some((f) => f.id === rival) || !courses.some((c) => c.id === courseId)) return false;
       rematch = { rival };
       if (car) lastCar = car;
-      if (!pickCourse(courseId)) { rematch = null; return false; }
+      if (!pickCourse(courseId)) { if (worldPick) worldPick.rematch = rematch; rematch = null; return false; }
       return true;
     },
     /** The result card's Rematch button: the same as a honk on the card. */
@@ -1134,7 +1140,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     clearKerbs(id) { const c = courses.find((it) => it.id === id); if (!c || !body?.kerbCars) return false; body.kerbCars(courseKeepOut(c)); return true; },
     courseList: () => (menu.isOpen() ? menu.items() : null),
     courses: () => courses.map((c) => ({ id: c.id, name: c.name, km: +(c.length / 1000).toFixed(2), laps: c.laps, closed: c.closed, start: { x: c.startPose.x, z: c.startPose.z } })),
-    stop(car = null) { if (story.chasing()) { story.letGo(); return; } const r = stopRace(state); state = r.state; handle(r.events, car); },
+    stop(car = null) { worldPick = null; if (story.chasing()) { story.letGo(); return; } const r = stopRace(state); state = r.state; handle(r.events, car); },
     /** R: the pose to put the car at (race respawn, grid slot), undefined for the street pose, or null (wait: the grid fades in). */
     reset() {
       const k = resetKind(state);

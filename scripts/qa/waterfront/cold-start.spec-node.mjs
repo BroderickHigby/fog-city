@@ -27,5 +27,8 @@ test('a profile window names the functions on the stack, callers first', () => {
     timeDeltas: [1000, 1000, 1000, 1000, 1000],
   };
   assert.deepEqual(heldBy(profile, 0, 4500), { busy: 3, top: [[3, 'build'], [2, 'mesh']] });
-  assert.deepEqual(heldBy(profile, 2500, 3500), { busy: 1, top: [[1, 'build']] });
+  // (a window that cuts two samples: half of the 'mesh' sample and half of the 'build' one, each rounded to the ms)
+  assert.deepEqual(heldBy(profile, 2500, 3500), { busy: 1, top: [[1, 'build'], [1, 'mesh']] });
+  // (a sample longer than the window counts only for the window)
+  assert.equal(heldBy({ ...profile, samples: [3, 3], timeDeltas: [1000, 10000] }, 0, 2000).busy, 1);
 });

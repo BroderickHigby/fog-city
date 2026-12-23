@@ -17,6 +17,7 @@
 // GPU: gpuMs (main scene pass, EXT_disjoint_timer_query) shows how much of a frame the GPU needs.
 import { chromium } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
+import fs from 'node:fs';
 
 const args = Object.fromEntries(process.argv.slice(3).map(a => { const [k, ...v] = a.replace(/^--/, '').split('='); return [k, v.join('=') || true]; }));
 const origin = process.argv[2];
@@ -30,7 +31,7 @@ url.searchParams.set('view', view); url.searchParams.set('perf', '1'); url.searc
 url.searchParams.set('weather', args.weather ?? 'clear');
 if (args.extra) for (const [k, v] of new URLSearchParams(String(args.extra))) url.searchParams.set(k, v);
 
-const browser = await chromium.launch(args.chrome ? { channel: 'chrome', headless: !args.headed } : { executablePath: process.env.FT_CHROMIUM ?? '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch(args.chrome ? { channel: 'chrome', headless: !args.headed } : { executablePath: process.env.FT_CHROMIUM ?? (fs.existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined), args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: Number(args.dpr ?? 1) });
 const cdp = await page.context().newCDPSession(page);
 if (cpu > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpu });

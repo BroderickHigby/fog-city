@@ -143,6 +143,8 @@ try {
       break;
     }
     await page.waitForTimeout(2000);
+    // (the bar must be gone now, 2 s after the frame: read before the wait for the held files)
+    const left = await page.evaluate(() => ({ barLeft: Boolean(document.querySelector('#load-bar')), percentLeft: document.querySelector('#load-status')?.dataset.percent ?? null }));
     // (the files a slow start holds until the frame: give them time to come in; the run names those
     // that did not come in this time)
     await page.waitForFunction((files) => {
@@ -152,11 +154,11 @@ try {
     const got = await page.evaluate(() => ({
       samples: window.__barSamples, readyAt: window.__barReadyAt, atFrame: window.__barAtFrame,
       marks: window.__fcLoad?.info().detail.marks ?? [], bar: window.__fcLoadBar?.info() ?? null,
-      barLeft: Boolean(document.querySelector('#load-bar')), percentLeft: document.querySelector('#load-status')?.dataset.percent ?? null,
       stored: localStorage.getItem('fogCityLoadBar'), plan: window.__fcOpeningPlan ?? null, gate: window.__loadGate?.stats() ?? null,
       base: new URL('.', document.baseURI).href,
       fetched: performance.getEntriesByType('resource').map((r) => [r.name, Math.round(r.responseEnd), r.transferSize || r.encodedBodySize]),
     }));
+    Object.assign(got, left);
     await page.close();
 
     // (the bar's time 0: when the city was asked for, at Play Online; 0 on a direct start)

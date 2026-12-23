@@ -117,13 +117,16 @@ test('the start world answers like the full world inside the start area, and bec
   }
   const x0 = START_AREA.ix0 * T + m, x1 = (START_AREA.ix1 + 1) * T - m;
   const z0 = START_AREA.iz0 * T + m, z1 = (START_AREA.iz1 + 1) * T - m;
-  for (let x = x0; x <= x1; x += 37) for (let z = z0; z <= z1; z += 37) {
+  let column = 0, propChecks = 0;
+  for (let x = x0; x <= x1; x += 37, column++) for (let z = z0; z <= z1; z += 37) {
     if (circleBlocked(world, x, z, 1.5) !== circleBlocked(today.world, x, z, 1.5)) bad.push(['building', x, z]);
-    if (x % 111 === 0) {
+    if (column % 3 === 0) { // (every third column: the props near it)
+      propChecks++;
       const a = propsNear(world, x, z, 30).map(p => p.id).join(), b = propsNear(today.world, x, z, 30).map(p => p.id).join();
       if (a !== b) bad.push(['props', x, z]);
     }
   }
+  assert.ok(propChecks > 0);
   assert.deepEqual(bad.slice(0, 20), []);
 
   // (c) What the start reads once, from tiles or by id, and never reads again (START_EXTRA_TILES).

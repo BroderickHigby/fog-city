@@ -175,6 +175,8 @@ export class StreetDetailLayer {
   private lastZ = Number.NaN;
   /** reload() is reading the layers again: the cells near the car are not re-queued meanwhile. */
   private reloading = false;
+  /** The load under way, if any: reload() waits for it, so no record is read into the cells twice. */
+  private loadingNow: Promise<void> | null = null;
   private queue: Cell[] = [];
   private treeQueue: Cell[] = [];
   private treeClasses: string[] = [];
@@ -298,6 +300,7 @@ export class StreetDetailLayer {
    * as it is; the others are dropped and build again. The grass is not read again.
    */
   async reload(): Promise<void> {
+    if (this.loadingNow) await this.loadingNow;
     const old = new Map(this.cells);
     const grass = this.layers.includes("grass");
     this.reloading = true;
@@ -320,7 +323,13 @@ export class StreetDetailLayer {
   }
 
   /** Load the layers; resolves when done (or when there are none). Never rejects. */
-  async load(grass = true): Promise<void> {
+  load(grass = true): Promise<void> {
+    const run = this.loadLayers(grass).finally(() => { if (this.loadingNow === run) this.loadingNow = null; });
+    this.loadingNow = run;
+    return run;
+  }
+
+  private async loadLayers(grass: boolean): Promise<void> {
     const { base, json } = this.opts;
     let index: { layers?: Record<string, string> };
     try {
