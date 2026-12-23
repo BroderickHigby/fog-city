@@ -13,7 +13,7 @@
   "public/models": "0b9ac21291c43d875db7a6b6b40812d2b4f8342e",
   "public/tiles/sf": "3f7bba026fbb924233786b939f65b8e2017f64de",
   "public/textures": "ed27e1cc7de7b95896af4b5b4c478a6aa57856fd",
-  "visionos/tools/capture-scenery.mjs": "b2233448534c108c0a093134b07e2fb5e8925aaf",
+  "visionos/tools/capture-scenery.mjs": "d71d5c9b748883e5bf7bf78271d2cc7df17a370d",
   "visionos/tools/fcmesh.mjs": "2238efc6cfd6d17f5599712d41dcb1f1687cc4fe",
   "visionos/tools/near-trees.mjs": "0149de652b5fe039e4cb4d0d09970803cada6ddd"
  },
@@ -105201,6 +105201,10 @@
   ],
   "pictures": 37
  },
+ "twoFaced": [
+  "fc:palm-fronds",
+  "sf-tree-leaves"
+ ],
  "hiddenBuildings": [
   "201006.0000017",
   "201006.0000017-tower",

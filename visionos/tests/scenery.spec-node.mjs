@@ -100,6 +100,26 @@ test('baking keeps the game\'s winding, texture orientation and colours', () => 
   assert.equal(baked.images[0].mime, 'image/jpeg');
 });
 
+test('a cut card the game stores front and back and draws one side of is drawn one side; any other cut card two-sided', () => {
+  // (tree-crowns.js frontAndBackFaces: each leaf card twice, the second wound the other way, and
+  // foliage.ts setCrowns draws them FrontSide; drawn two-sided, both copies showed on each side)
+  const leafCap = (side, twice) => {
+    const cap = tinyCapture();
+    Object.assign(cap.materials.m, { name: 'leaves', alphaTest: 0.42, side });
+    cap.objects[0].instances = [cap.objects[0].instances[0]];
+    if (twice) cap.geometries.g = { ...cap.geometries.g, index: b64(new Uint32Array([0, 1, 2, 0, 2, 1])) };
+    return bake([cap], { chunk: 150 });
+  };
+  const sides = (baked) => baked.materials.filter((m) => m.name === 'leaves').map((m) => !!m.doubleSided);
+  const twoFaced = leafCap(0, true);
+  assert.deepEqual(sides(twoFaced), [false], 'stored front and back, drawn FrontSide: one side here');
+  assert.deepEqual(twoFaced.stats.twoFaced, ['leaves'], 'and the record names it');
+  assert.equal(twoFaced.stats.triangles, 2, 'both copies kept: one for each side');
+  assert.deepEqual(sides(leafCap(0, false)), [true], 'a card stored once stays two-sided');
+  assert.deepEqual(sides(leafCap(2, true)), [true], 'a card the game draws DoubleSide stays two-sided');
+  assert.deepEqual(leafCap(0, false).stats.twoFaced, []);
+});
+
 test('a material the game recolours in its shader bakes under its look\'s tint, by its name and colour, within one', () => {
   const cap = tinyCapture();
   cap.objects[0].instances[1].c = [0.25, 1, 1];
@@ -558,6 +578,12 @@ test('the captured pack draws the Marina trail\'s paving in its own shader\'s pa
 test('the captured pack draws the game\'s own trees, signals, signs, lamp posts and light furniture, and says which triangles are whose', { skip: !existsSync(packFile) && 'scenery.fcm not captured here' }, () => {
   const pack = readFCMesh(readFileSync(packFile));
   const h = pack.header, props = manifest.props, c = manifest.capture.chunkM;
+  // (the leaves of the game's tree and palm models are drawn one side, as the game draws them: its
+  // models hold each card front and back; every other cut card is two-sided)
+  assert.deepEqual(manifest.twoFaced, ['fc:palm-fronds', 'sf-tree-leaves'], 'the street trees\' and palms\' model leaves');
+  // (the generated crowns the game draws DoubleSide share the leaves' name and stay two-sided)
+  for (const name of manifest.twoFaced) assert.ok(h.materials.some((m) => m.name === name && m.alpha === 'mask' && !m.doubleSided), `${name}: drawn one side`);
+  for (const m of h.materials) if (m.alpha === 'mask' && !m.doubleSided) assert.ok(manifest.twoFaced.includes(m.name), `${m.name}: one side only as a model's leaves`);
   // (the street's furnishings are held the same way, under their own names: furnishings.spec-node.mjs has where they stand)
   const street = manifest.furnishings;
   const lampAt = new Map(street.lamps.map((e) => [e.id, e])), lightAt = new Map(street.knockables.map((e) => [e.id, e]));

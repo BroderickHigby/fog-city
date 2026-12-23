@@ -766,6 +766,54 @@ const byTriangles = (map) => Object.fromEntries([...map.entries()].sort((a, b) =
  * `props`: what the game said of each prop (pageProps). `onCourse({ x, z })`: the opening race
  * keeps a kerb car there off its street.
  */
+/**
+ * A cut-out material counts as stored front and back when at least this share of its triangles
+ * have a twin on the same three corners (the other face). The street trees' model leaves: all of them.
+ */
+export const TWO_FACED_SHARE = 0.9;
+
+/**
+ * The cut-out materials the game draws one side of (side 0, three's FrontSide) whose cards its
+ * geometry holds twice, front and back, so each side shows once: each geometry's range read once,
+ * corners to a tenth of a millimetre. `ranges(o, g)`: an object's material ranges.
+ */
+export function twoFacedMaterials(objects, materials, geo, ranges) {
+  const seen = new Set(), tally = new Map();
+  for (const o of objects) {
+    const g = geo(o.geometry);
+    for (const r of ranges(o, g)) {
+      const mid = o.materials[r.materialIndex ?? 0], m = mid ? materials.get(mid) : null;
+      if (!m || m.side !== 0 || !(m.alphaTest > 0)) continue;
+      const key = `${o.geometry}|${r.start}|${r.count}|${mid}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const c = tally.get(mid) ?? { triangles: 0, twinned: 0 }, got = twinned(g, r.start, r.count);
+      c.triangles += got.triangles; c.twinned += got.twinned;
+      tally.set(mid, c);
+    }
+  }
+  return new Set([...tally].filter(([, c]) => twoFacedShare(c)).map(([mid]) => mid));
+}
+
+/** Whether a tally of triangles and twinned ones (twinned()) is a geometry stored front and back. */
+export const twoFacedShare = ({ triangles, twinned: twins }) => triangles > 0 && twins >= TWO_FACED_SHARE * triangles;
+
+/**
+ * Of an indexed geometry's triangles (its `position` and `index`, from `start`, `count` indices), how
+ * many there are and how many share their three corners (to a tenth of a millimetre) with another.
+ */
+export function twinned(g, start = 0, count = g.index.length) {
+  const corners = new Map(), end = Math.min(g.index.length, start + count);
+  const corner = (v) => `${Math.round(g.position[v * 3] * 1e4)},${Math.round(g.position[v * 3 + 1] * 1e4)},${Math.round(g.position[v * 3 + 2] * 1e4)}`;
+  for (let t = start; t + 2 < end; t += 3) {
+    const k = [corner(g.index[t]), corner(g.index[t + 1]), corner(g.index[t + 2])].sort().join('|');
+    corners.set(k, (corners.get(k) ?? 0) + 1);
+  }
+  const out = { triangles: 0, twinned: 0 };
+  for (const n of corners.values()) { out.triangles += n; if (n > 1) out.twinned += n; }
+  return out;
+}
+
 export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor = corridor, nearChunk = null, nearBand = null, ways = [], props = [], onCourse = null, trailSurface = null, looks = null } = {}) {
   const geometries = new Map(), materials = new Map(), textures = new Map();
   const objects = [];
@@ -1204,6 +1252,8 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
     if (!imageIndex.has(id)) { const t = textures.get(id); imageIndex.set(id, images.length); images.push({ bytes: Buffer.from(t.bytes, 'base64'), mime: t.mime, name: t.name || id.slice(0, 8) }); }
     return imageIndex.get(id);
   };
+  // the cut cards the game stores front and back and draws one side of each (twoFacedMaterials)
+  const twoFaced = twoFacedMaterials(objects, materials, geo, (o, g) => (g.groups.length ? g.groups : [{ start: 0, count: g.index.length, materialIndex: 0 }]));
   // A material per source material and colour, shared by every source material that comes out the
   // same (the game clones materials freely): fewer materials, and fewer parts once a chunk merges them.
   const fcMaterials = [], fcIndex = new Map(), fcContent = new Map(), fcNames = [];
@@ -1211,7 +1261,7 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
     const key = `${mid}|${colour.map((c) => c.toFixed(3)).join(',')}`;
     if (fcIndex.has(key)) return fcIndex.get(key);
     const m = materials.get(mid);
-    const out = fcMaterialOf(m, m.map ? textures.get(m.map) : null, colour, image);
+    const out = fcMaterialOf(m, m.map ? textures.get(m.map) : null, colour, image, { twoFaced: twoFaced.has(mid) });
     const { name, ...look } = out;
     const content = JSON.stringify(look);
     if (!fcContent.has(content)) { fcContent.set(content, fcMaterials.length); fcMaterials.push(out); fcNames.push(new Set()); }
@@ -1475,7 +1525,7 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
     triangles: kerbCars.reduce((n, K) => n + K.triangles, 0),
   };
   const lifeStats = { stations: life.stations, unplanned: life.unplanned, moved: life.moved, facadePieces, facadeTriangles: counts.get(FACADE_PATH)?.triangles ?? 0 };
-  return { materials: drawnMaterials, images, nodes, farChunks, nearTrees, stats: { triangles, instances, skipped, uncoloured, repeated: repeatedTriangles, objects: objects.length, props: propStats, furnishings: furnishingStats, kerbCars: kerbStats, streetLife: lifeStats, trail, looks: [...looked].sort(), kinds: byTriangles(counts), detail: byTriangles(detail) } };
+  return { materials: drawnMaterials, images, nodes, farChunks, nearTrees, stats: { triangles, instances, skipped, uncoloured, repeated: repeatedTriangles, objects: objects.length, props: propStats, furnishings: furnishingStats, kerbCars: kerbStats, streetLife: lifeStats, trail, looks: [...looked].sort(), kinds: byTriangles(counts), detail: byTriangles(detail), twoFaced: [...new Set([...twoFaced].map((mid) => materials.get(mid).name))].sort() } };
 }
 
 const round6 = (v) => Math.round(v * 1e6) / 1e6;
@@ -1493,6 +1543,18 @@ const round6 = (v) => Math.round(v * 1e6) / 1e6;
  */
 function bakeNearTrees(trees, { materials, textures, treeLooks, ways }) {
   const rule = nearTreeRule();
+  // the leaf materials whose models hold each card front and back (twoFacedMaterials), from the models themselves
+  const twoFaced = new Set();
+  for (const v of new Set(trees.map((T) => T.near.variant))) {
+    const mid = treeLooks.get(v)?.leaves, m = mid ? materials.get(mid) : null;
+    if (!m || m.side !== 0 || !(m.alphaTest > 0)) continue;
+    const tally = { triangles: 0, twinned: 0 };
+    for (const level of Object.keys(NEAR_TREE_LEVELS)) {
+      const proto = treePrototype(v, level);
+      if (proto) { const got = twinned(proto.leaves); tally.triangles += got.triangles; tally.twinned += got.twinned; }
+    }
+    if (twoFacedShare(tally)) twoFaced.add(mid);
+  }
   const images = [], imageIndex = new Map();
   const image = (id) => {
     if (!id || !textures.has(id)) return null;
@@ -1504,7 +1566,7 @@ function bakeNearTrees(trees, { materials, textures, treeLooks, ways }) {
   const lookOf = (mid, part) => {
     const m = materials.get(mid);
     if (m.side === 1) throw new Error(`a tree's ${part} drawn from behind (${m.name})`);
-    const { name, ...look } = fcMaterialOf(m, m.map ? textures.get(m.map) : null, [1, 1, 1], (id) => id ?? null);
+    const { name, ...look } = fcMaterialOf(m, m.map ? textures.get(m.map) : null, [1, 1, 1], (id) => id ?? null, { twoFaced: twoFaced.has(mid) });
     const key = JSON.stringify(look);
     if (!lookIndex.has(key)) { lookIndex.set(key, looks.length); looks.push({ mid, part, name: `${name} ${textures.get(m.map)?.name ?? ''}`.trim(), samples: new Map() }); }
     return lookIndex.get(key);
@@ -1584,7 +1646,7 @@ function bakeNearTrees(trees, { materials, textures, treeLooks, ways }) {
     const samples = [...look.samples.values()];
     look.colours = paletteOf(samples, NEAR_TREE_TINTS[look.part]);
     const m = materials.get(look.mid);
-    look.materials = look.colours.map((c) => { fileMaterials.push(fcMaterialOf(m, m.map ? textures.get(m.map) : null, c, image)); return fileMaterials.length - 1; });
+    look.materials = look.colours.map((c) => { fileMaterials.push(fcMaterialOf(m, m.map ? textures.get(m.map) : null, c, image, { twoFaced: twoFaced.has(look.mid) })); return fileMaterials.length - 1; });
     for (const [r, g, b, w] of samples) {
       const c = look.colours[nearestColour(look.colours, r, g, b)];
       errors.push([Math.hypot(...[r - c[0], g - c[1], b - c[2]].map((d, k) => linearToSrgb(Math.max(0, [r, g, b][k])) - linearToSrgb(Math.max(0, c[k])))), w]);
@@ -1645,7 +1707,7 @@ function bakeNearTrees(trees, { materials, textures, treeLooks, ways }) {
  * The pack's record of a captured material `m` in `colour` (linear RGB, multiplying its own): its
  * pictures as `image` places them in the file (`tex`: its colour picture's record).
  */
-function fcMaterialOf(m, tex, colour, image) {
+function fcMaterialOf(m, tex, colour, image, { twoFaced = false } = {}) {
   // (what the game draws see-through and cut without depth writes, as the trail's bike symbols: it
   // blends what its cut keeps, and RealityKit cuts no blended material; what the cut drops is near clear)
   const seeThrough = !!m.transparent && m.depthWrite === false;
@@ -1662,7 +1724,12 @@ function fcMaterialOf(m, tex, colour, image) {
     ...(m.emissive.some((e) => e > 0) ? { emissive: m.emissive, emissiveTex: image(m.emissiveMap) } : {}),
     ...(m.basic ? { emissive: [m.color[0] * colour[0] * 0.6, m.color[1] * colour[1] * 0.6, m.color[2] * colour[2] * 0.6], emissiveTex: image(m.map) } : {}),
     ...(m.transparent && !cut ? { alpha: 'blend', ...(seeThrough ? { depthWrite: false } : {}) } : cut ? { alpha: 'mask', cutoff: cut } : {}),
-    ...(m.side === 2 || cut ? { doubleSided: true } : {}),
+    // (a cut card two-sided, unless the game stores it twice, front and back, and draws one side
+    // of each (`twoFaced`, twoFacedMaterials): the street trees' leaves in the game's tree models,
+    // tree-crowns.js frontAndBackFaces with foliage.ts setCrowns's FrontSide. Two-sided, both copies
+    // showed on each side and fought for the same pixels: grey-white blotches over the crowns where
+    // the copy facing away caught the sky's sheen)
+    ...(m.side === 2 || (cut && !twoFaced) ? { doubleSided: true } : {}),
     ...(m.clearcoat > 0 ? { clearcoat: m.clearcoat } : {}),
     ...(tex && (tex.wrapS === 1001 && tex.wrapT === 1001) ? { wrap: 'clamp' } : {}),
   };
@@ -2110,6 +2177,10 @@ export async function writeScenery(id = 'embarcadero', options = {}) {
     // The game's shader edits of its models' colours (capture-shader-looks.mjs), laid as a tint over each
     // such material's colour: the record's hash (`record`, none without one) and the materials it tinted.
     looks: { record: looksHash(id), tinted: baked.stats.looks, pictures },
+    // The cut-out materials drawn one side only: the game draws one side of each, and its models
+    // hold their cards twice, front and back (twoFacedMaterials), by name. Every other cut card is
+    // two-sided here.
+    twoFaced: baked.stats.twoFaced,
     // The DataSF buildings the game hid in the tiles it had in at any station, because it draws a
     // model of its own there (the pack holds those models where they were within reach). The city
     // export leaves out each one that comes within reach of a station (export-scene.mjs exportCity).

@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { FoliageLayer, FOLIAGE_NEAR_M, FOLIAGE_HERO_M, FOLIAGE_FAR_M, FOLIAGE_LEVEL_HOLD_M, FOLIAGE_NEAR_LIMIT, FOLIAGE_HERO_LIMIT } from '../../src/render/foliage.ts';
 import { readTreeGlb, TREE_MODELS } from '../../waterfront/street-canopy/tree-crowns.js';
 import { nearTreeRule, pickNearTrees, treePrototype, treeModel, NEAR_TREE_LEVELS, placeOf, matrixOf, paletteOf, nearestColour } from '../tools/near-trees.mjs';
-import { NEAR_TREE_BAND_M, SCENERY_DIR, corridorOf } from '../tools/capture-scenery.mjs';
+import { NEAR_TREE_BAND_M, SCENERY_DIR, corridorOf, twinned, twoFacedShare } from '../tools/capture-scenery.mjs';
 import { readFCMesh } from '../tools/fcmesh.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { createDriveCore } from '../core/drive-core.mjs';
@@ -75,6 +75,22 @@ test('a variant\'s near and close-up trees are the game\'s own models as its fol
   for (const v of variants) assert.ok(record.variants[v].hero.triangles > 1.3 * record.variants[v].near.triangles, `${v}: close up finer than near`);
 });
 
+test('the leaves are drawn one side, as the game draws its models\' leaves: each card stored front and back', () => {
+  // (tree-crowns.js gives the layer its models with frontAndBackFaces, and the layer draws their leaves FrontSide)
+  assert.match(readFileSync(new URL('../../waterfront/street-canopy/tree-crowns.js', import.meta.url), 'utf8'), /\n\s+frontAndBackFaces: true, castShadow,\n/,
+    'tree-crowns.js installStreetCrowns: the models\' crowns hold both faces');
+  const layer = gameCrowns();
+  for (const v of Object.keys(record.variants)) {
+    const [species, index = '0'] = v.split('.');
+    for (const [levelName, { level }] of Object.entries(NEAR_TREE_LEVELS)) {
+      assert.equal(layer.tiers[Number(species)][Number(index)][level].leaves.material.side, THREE.FrontSide, `${v} ${levelName}: the game draws one side`);
+      const { triangles, twinned: twins } = twinned(treePrototype(v, levelName).leaves);
+      assert.ok(twoFacedShare({ triangles, twinned: twins }) && twins === triangles, `${v} ${levelName}: every card twice (${twins} of ${triangles})`);
+    }
+  }
+  assert.ok(manifest.twoFaced.includes('sf-tree-leaves'), 'the scenery record names the street trees\' leaves one-sided');
+});
+
 const nearFile = new URL(record.file, dir);
 test('near-trees.fcm holds each variant\'s levels as the record says, in its looks\' colours', { skip: !existsSync(nearFile) && 'near-trees.fcm not captured here' }, () => {
   const pack = readFCMesh(readFileSync(nearFile));
@@ -88,6 +104,7 @@ test('near-trees.fcm holds each variant\'s levels as the record says, in its loo
       const mat = h.materials[m];
       assert.ok(mat.baseTex != null && mat.normalTex != null, `${look.name}: its picture and normal picture`);
       if (look.part === 'leaves') assert.equal(mat.alpha, 'mask', 'leaves are cut out of their cards');
+      if (look.part === 'leaves') assert.ok(!mat.doubleSided, 'leaves one-sided: the model holds each card front and back');
     }
   }
   for (const [v, levels] of Object.entries(record.variants)) {

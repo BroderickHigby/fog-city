@@ -3819,6 +3819,18 @@ The cloud cannot measure or judge these:
     with the boat, as the game's does); whether the trail flickers against the water 2 cm under it at
     500 m and more; and whether a ship's trail toward the Golden Gate reads as a long pale line. Note
     the frame time with all 23 drawn (48 by 4 quads each, see-through).
+76. **The leaves drawn one side** (Dec 23: scenery.json `twoFaced`, the street trees' and palms'
+    model leaves): at metre 2,300 (the row of street trees on the left) and at the Ferry
+    Building's palms, say whether the crowns read as even green or still show pale grey-white patches,
+    and whether any crown looks see-through or thin from below (a card seen from its back now shows
+    its other copy, as in the game). Then, for the sheen the game cuts: set a leaf material's
+    `specular` to 0 and to 1 in a debug build and say whether the crowns' grey sheen changes at all;
+    if it does not, the cut needs a custom (shader graph) material. The same answer settles two
+    other materials set on the reading that `specular` 0.5 is the usual F0 of 0.04 (Unreal's): the
+    bay's `BAY_SPECULAR` 0.25 (meant as the game's F0 0.02) and the grass blades' 0 (meant as no
+    sheen, `GRASS_FINISH`); if `specular` only adds, the bay should leave it unset and the grass's
+    sheen needs the same custom material as the leaves. Note the frame time against the previous
+    build (half the leaf fragments).
 
 ## Street scenery from the running game
 
@@ -3943,6 +3955,27 @@ fell in. The desk preview draws them the same way (`preview-scene.mjs`, `--no-ne
 far cards only): on a park street at metre 3,395 of the park ride (eye -5097.46,70.6,577.4 to
 -5107.3,70.2,579.0, fov 70) its 111 trees (16 close up) stand where the game's do, in the same
 models; the game's crowns read a lighter, more even green, the leaf look of hardware item 54.
+
+**The model leaves drawn one side, as the game draws them (Dec 23).** The game's tree and palm
+models hold every leaf card twice, front and back, wound opposite ways (`tree-crowns.js` hands the
+layer its models with `frontAndBackFaces`, and `foliage.ts` `setCrowns` draws their leaves
+`FrontSide`; the palms' files, `palm-models.ts`, are drawn as loaded, one side). The capture made
+every cut-out material two-sided, so here both copies of a card were drawn on each side, in the same
+place: they fought for the pixels, and where the copy facing away won, its normal took the sky's
+sheen, so the street trees' crowns read as grey-white blotches on dark green beside the game's even
+green (the sweep at metre 2,300). The bake now finds such materials (`twoFacedMaterials`: a cut card
+the game draws one side of whose geometry has at least 90 % of its triangles on the same corners as
+another) and leaves them one-sided: the street trees' model leaves (4.5 M triangles in the pack, all
+of near-trees.fcm) and the palms' fronds (0.25 M), named in scenery.json `twoFaced`; every other cut
+card keeps both sides, the generated crowns the game draws `DoubleSide` among them. RealityKit draws
+half the leaf fragments it drew. In the desk preview at metre 2,300 the crowns' leaf pixels go from
+grey-green (mean sRGB 53/58/53, saturation .31) to 46/51/47, .35 (the game's 29/35/29, .61), the
+blotches gone. What still differs is the leaf look: the game keeps 22 % of a leaf's specular light
+(`leaf-look.ts`; the palms 25 %), lights the crowns with 30 % of its reflection map
+(`envMapIntensity` .3) and adds light through the leaves. The preview with the reflection map at
+30 % gives .37, and with the specular cut as well .54; RealityKit's material can add specular
+(`specular` is "additional specular", Apple's surface shader reference: unset, it reads 0) but not
+take the dielectric's own away, so that cut waits on a custom material (hardware item 76).
 
 **Golden Gate Park's trees.** The park ride's last kilometres run through the game's own groves
 (`waterfront/golden-gate-park/groves.js`: each tree a species model at three levels, hero within
