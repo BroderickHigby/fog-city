@@ -11,6 +11,7 @@ import { writeGridFleet } from './load-time/grid-fleet.mjs';
 import { encodeStreetPack } from './load-time/street-pack.mjs';
 import { sizeOpeningPlan } from './load-time/opening-plan.mjs';
 import { cutColliderPack, inStartPack, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
+import { appStoreAssets, appStoreModules, appStorePages, markAppStoreSite } from './app-store/edition.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -18,12 +19,15 @@ import { existsSync } from 'node:fs';
 
 const root=fileURLToPath(new URL('.',import.meta.url));
 const args = process.argv.slice(2);
-const unknown = args.find(arg => arg.startsWith('-') && !['--public-release','--check-host-limits'].includes(arg));
+const unknown = args.find(arg => arg.startsWith('-') && !['--public-release','--check-host-limits','--app-store'].includes(arg));
 if (unknown) throw Error('Unknown waterfront build option: ' + unknown);
 const release = args.includes('--public-release');
 const paths = args.filter(arg => !arg.startsWith('-'));
 const checkHost = args.includes('--check-host-limits');
 if (checkHost && !release) throw Error('--check-host-limits requires --public-release.');
+// What the apps from the App Store carry: other songs, no real logos at the ballpark, no downloads (app-store/edition.mjs).
+const appStore = args.includes('--app-store');
+if (appStore && !release) throw Error('--app-store requires --public-release.');
 if (paths.length > 2) throw Error('Expected an output directory and optional offline map.');
 const [output, offlineMap] = paths;
 if (release && offlineMap) throw Error('The public release accepts only an output directory.');
@@ -41,6 +45,7 @@ const galleries = [
 const hasPhotoArchive = !release && galleries.every(([, , index]) =>
   existsSync(path.join(source, 'landmark-studies', index)));
 const entries = {grid: path.join(root, 'menu-starts/grid.js'), game: path.join(root, 'index.html'), mac: path.join(root, 'mac/index.html'), privacy: path.join(root, 'privacy/index.html'), support: path.join(root, 'support/index.html'), storefrontCredits: path.join(root, 'north-beach/credits.html')};
+if (appStore) delete entries.mac; // (the page that offers the Mac download)
 const links = [];
 if (hasPhotoArchive) {
   for (const [key, directory, , label] of galleries) {
@@ -56,6 +61,7 @@ if (release) {
   const { copyReleaseAssets } = await import('./release-assets.mjs');
   const { BINARY_LIMITS } = await import('../scripts/build-web.ts');
   await copyReleaseAssets(root, source, target, BINARY_LIMITS.maxFileBytes);
+  if (appStore) await appStoreAssets(root, target);
 }
 // Gzip the reversible filters at build time. Leave the original files in
 // city-assets for old pages, unsupported browsers and independent retries.
@@ -98,8 +104,9 @@ await build({
   define: {
     __OPENING_CAB__: JSON.stringify(await writeOpeningCab(path.join(outDir, 'assets'))),
     __GRID_FLEET__: JSON.stringify(await writeGridFleet(source, path.join(outDir, 'assets'))),
+    __APP_STORE__: JSON.stringify(appStore),
   },
-  plugins: [{
+  plugins: [...(appStore ? [appStoreModules(root), appStorePages()] : []), {
     name: 'preload-driving-world',
     transformIndexHtml: {
       order: 'post',
@@ -217,7 +224,8 @@ await build({
 });
 const home = path.join(outDir, 'index.html');
 await fs.writeFile(home, deferRenderer(await fs.readFile(home, 'utf8')));
-await fs.copyFile(path.join(root, 'mac/Fog-City.webloc'), path.join(outDir, 'mac/Fog-City.webloc'));
+if (appStore) await markAppStoreSite(outDir, root);
+else await fs.copyFile(path.join(root, 'mac/Fog-City.webloc'), path.join(outDir, 'mac/Fog-City.webloc'));
 if (checkHost) {
   const { checkHostLimits, BINARY_LIMITS } = await import('../scripts/build-web.ts');
   const report = checkHostLimits(outDir, BINARY_LIMITS);

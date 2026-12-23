@@ -1,0 +1,120 @@
+// The App Store edition of the built game (node waterfront/build.mjs --public-release --app-store DIR):
+// what the Mac, iPhone and iPad apps from the App Store carry (ios/app-store.sh). It is the website's game,
+// with three differences for App Review. An app has the rights to everything in it (guideline 5.2), names no
+// beta (2.2) and offers no other download of itself (2.4.5):
+//
+//   radio     the songs of bay-fm/playlist-app-store.js, all with Creative Commons licenses, and their
+//             credits page. The website's own songs stay on the website.
+//   ballpark  signs without the real logos (oracle-park-signs.webp, made by
+//             scripts/assets/oracle-park-plain-signs.py). The names in plain letters stay.
+//   pages     no Mac download and no TestFlight link: the parts between <!-- website: --> and
+//             <!-- :website --> go, and so does the mac/ page.
+//
+// The build writes app-store.json into the site. ios/app-store.sh takes no other site.
+import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+/** The mark of an App Store site, at its root. */
+export const EDITION_FILE = 'app-store.json';
+
+/** The website's modules (from waterfront/) and what stands in their place. */
+export const SWAPS = Object.freeze({
+  'bay-fm/playlist.js': 'bay-fm/playlist-app-store.js',
+  'assets/radio/credits.html': 'assets/radio/credits-app-store.html',
+});
+
+/** Files under city-assets that no page loads and that hold the logos the signs leave out. */
+export const LEFT_OUT = Object.freeze([
+  'textures/oracle-park/atlas.webp', 'textures/oracle-park/coca-cola-script.webp', 'textures/oracle-park/sf-insignia.webp',
+]);
+const BALLPARK = 'models/oracle-park.glb';
+
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+const splitQuery = id => { const at = id.indexOf('?'); return at < 0 ? [id, ''] : [id.slice(0, at), id.slice(at)]; };
+
+/** The Vite plugin: an import of one of SWAPS gets the other file. The query (?url) stays. */
+export function appStoreModules(root) {
+  const swaps = new Map(Object.entries(SWAPS).map(([from, to]) => [path.join(root, from), path.join(root, to)]));
+  const seen = new Set();
+  return {
+    name: 'app-store-edition',
+    enforce: 'pre',
+    async resolveId(source, importer, options) {
+      const found = await this.resolve(source, importer, { ...options, skipSelf: true });
+      if (!found) return null;
+      const [file, query] = splitQuery(found.id);
+      if (!swaps.has(file)) return null;
+      seen.add(file);
+      return swaps.get(file) + query;
+    },
+    buildEnd(error) {
+      const missed = [...swaps.keys()].filter(file => !seen.has(file));
+      if (!error && missed.length) throw Error('The App Store edition replaces a file that the game no longer imports: ' + missed.join(', '));
+    },
+  };
+}
+
+/** A page without the parts that only the website shows. */
+export const withoutWebsiteParts = html => html.replace(/[ \t]*<!-- website:[^>]*-->[\s\S]*?<!-- :website -->\n?/g, '');
+
+/** The Vite plugin that cuts those parts out of every page. */
+export const appStorePages = () => ({
+  name: 'app-store-pages',
+  transformIndexHtml: { order: 'pre', handler: withoutWebsiteParts },
+});
+
+/** The ballpark model with the plain signs in place of its sign sheet. Everything else stays byte for byte. */
+export function plainSigns(glb, signs, note) {
+  const jsonEnd = 20 + glb.readUInt32LE(12);
+  const json = JSON.parse(glb.toString('utf8', 20, jsonEnd));
+  const image = json.images?.find(({ name }) => name === 'oracle-park-atlas');
+  const view = image && json.bufferViews[image.bufferView];
+  const start = jsonEnd + 8 + (view?.byteOffset ?? 0);
+  if (!view || view.buffer !== 0 || sha256(glb.subarray(start, start + view.byteLength)) !== note.fromSha256 || sha256(signs) !== note.sha256)
+    throw Error("The ballpark's sign sheet changed: run python3 scripts/assets/oracle-park-plain-signs.py");
+  if (signs.length > view.byteLength) throw Error('The plain signs are larger than the sheet they replace.');
+  const out = Buffer.from(glb);
+  out.fill(0, start, start + view.byteLength);
+  signs.copy(out, start);
+  view.byteLength = signs.length;
+  // The JSON keeps its length: a smaller number, then spaces.
+  const text = Buffer.from(JSON.stringify(json));
+  if (text.length > jsonEnd - 20) throw Error('Unexpected ballpark model layout.');
+  out.fill(0x20, 20, jsonEnd);
+  text.copy(out, 20);
+  return out;
+}
+
+/** Changes the copied city files (city-assets) of a release build. */
+export async function appStoreAssets(root, target) {
+  const file = path.join(target, BALLPARK);
+  const [glb, signs, note] = await Promise.all([fs.readFile(file),
+    fs.readFile(path.join(root, 'app-store/oracle-park-signs.webp')),
+    fs.readFile(path.join(root, 'app-store/oracle-park-signs.json'), 'utf8')]);
+  await fs.writeFile(file, plainSigns(glb, signs, JSON.parse(note)));
+  for (const name of LEFT_OUT) await fs.rm(path.join(target, name));
+}
+
+/** The songs in a built site, by the names of their files in assets/radio. */
+export async function songsIn(site, root) {
+  const radio = path.join(root, 'assets/radio');
+  const names = (await fs.readdir(radio, { recursive: true })).filter(name => name.endsWith('.mp3') && !/^(guide|host)[/\\]/.test(name));
+  const built = (await fs.readdir(path.join(site, 'assets'))).filter(name => name.endsWith('.mp3')).map(name => name.replace(/-[\w-]{8}\.mp3$/, '.mp3'));
+  return names.filter(name => built.includes(path.basename(name))).map(name => name.replaceAll('\\', '/')).sort();
+}
+
+/** Checks the finished site and marks it. A song or a download link that comes back another way stops the build. */
+export async function markAppStoreSite(site, root) {
+  const list = await fs.readFile(path.join(root, SWAPS['bay-fm/playlist.js']), 'utf8');
+  const allowed = [...list.matchAll(/'\.\.\/assets\/radio\/([^']+\.mp3)\?url'/g)].map(([, name]) => name).sort();
+  const songs = await songsIn(site, root);
+  if (!allowed.length || songs.join() !== allowed.join())
+    throw Error('The App Store edition has other songs than its list: ' + (songs.filter(name => !allowed.includes(name)).join(', ') || 'one is missing'));
+  for (const file of await fs.readdir(site, { recursive: true })) {
+    if (/^city-assets[/\\]/.test(file) || !/\.(?:html|js|css)$/.test(file)) continue;
+    const found = (await fs.readFile(path.join(site, file), 'utf8')).match(/testflight|[\w-]+\.dmg|website: -->/i);
+    if (found) throw Error('The App Store edition still has "' + found[0] + '" in ' + file);
+  }
+  await fs.writeFile(path.join(site, EDITION_FILE), JSON.stringify({ edition: 'app-store', songs: songs.length }) + '\n');
+}

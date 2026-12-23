@@ -3,8 +3,9 @@
 #   FogCityGame  the iPhone and iPad app     FogCityMac  the Mac app
 # Both use the bundle ID fun.fogcity.player, so one App Store record sells both (Universal Purchase).
 #
-# The archive carries the built game (README.md, "Online or bundled"). When FOG_CITY_SITE_DIR is not
-# set, the script builds the game from this checkout and stamps it with the commit. Signing is
+# The archive carries the built game (README.md, "Online or bundled") in its App Store edition, which has its
+# own songs, ballpark signs and menu links (waterfront/app-store/edition.mjs). When FOG_CITY_SITE_DIR is not
+# set, the script builds that game from this checkout and stamps it with the commit. Signing is
 # automatic for the team FOG_CITY_TEAM: Xcode makes or gets the distribution certificate and the App
 # Store profile. Xcode uses the team's Apple Account (Xcode > Settings > Accounts), or an App Store
 # Connect API key when FOG_CITY_ASC_KEY_ID and FOG_CITY_ASC_ISSUER_ID are set. The key file is
@@ -104,12 +105,13 @@ site=${FOG_CITY_SITE_DIR:-}
 if [[ -z "$site" ]]; then
   [[ -d "$root/node_modules" || -n "$dry" ]] || fail "Run pnpm install --frozen-lockfile first, or set FOG_CITY_SITE_DIR to a built game."
   site="$out/site"
-  step site-build node "$root/waterfront/build.mjs" --public-release --check-host-limits "$site"
+  step site-build node "$root/waterfront/build.mjs" --public-release --app-store --check-host-limits "$site"
   step site-stamp node "$root/scripts/qa/waterfront/stamp-pages.mjs" "$site" "$commit"
 else
   for required in index.html release.json city-assets/tiles/sf/roads.json; do
     [[ -s "$site/$required" ]] || fail "Incomplete built game in FOG_CITY_SITE_DIR: missing $required"
   done
+  [[ -s "$site/app-store.json" ]] || fail "The game in FOG_CITY_SITE_DIR is the website's. Build it with --app-store (waterfront/app-store/edition.mjs)."
   site=$(cd "$site" && pwd)
   grep -q "\"$commit\"" "$site/release.json" || echo "Note: the game in FOG_CITY_SITE_DIR was not built from this commit ($commit)."
 fi

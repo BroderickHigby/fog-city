@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +22,7 @@ function scratch() {
   writeFileSync(path.join(site, 'index.html'), '<!doctype html><title>Fog City</title>\n');
   writeFileSync(path.join(site, 'release.json'), '{"revision":"0000000000000000000000000000000000000000"}\n');
   writeFileSync(path.join(site, 'city-assets/tiles/sf/roads.json'), '{}\n');
+  writeFileSync(path.join(site, 'app-store.json'), '{"edition":"app-store","songs":15}\n');
   return { dir, site, out: path.join(dir, 'out') };
 }
 
@@ -72,7 +73,7 @@ test('the Mac archive builds and stamps the game from this checkout when no buil
   const r = run(['FogCityMac', s.out], { FOG_CITY_TEAM: TEAM, FOG_CITY_BUILD: '7' });
   assert.equal(r.status, 0, r.stderr);
   const head = spawnSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
-  assert.ok(lines(r.stdout, 'node ').some((line) => line.includes('waterfront/build.mjs --public-release --check-host-limits')), r.stdout);
+  assert.ok(lines(r.stdout, 'node ').some((line) => line.includes('waterfront/build.mjs --public-release --app-store --check-host-limits')), r.stdout);
   assert.ok(lines(r.stdout, 'node ').some((line) => line.includes(`stamp-pages.mjs ${s.out}/site ${head}`)), r.stdout);
   const [archive] = lines(r.stdout, 'xcodebuild archive ');
   assert.ok(archive.includes('-scheme FogCityMac') && archive.includes('-destination generic/platform=macOS'), archive);
@@ -105,7 +106,8 @@ test('the build number defaults to the UTC date and time, as the Mac download do
 });
 
 test('wrong input stops before anything runs', () => {
-  const s = scratch();
+  const s = scratch(), website = scratch();
+  rmSync(path.join(website.site, 'app-store.json'));
   const cases = [
     [[], {}, /Usage/],
     [['FogCityWatch', s.out], { FOG_CITY_TEAM: TEAM }, /Usage/],
@@ -116,6 +118,7 @@ test('wrong input stops before anything runs', () => {
     [['FogCityGame', s.out], { FOG_CITY_TEAM: TEAM, FOG_CITY_ASC_KEY_ID: KEY_ID }, /FOG_CITY_ASC_ISSUER_ID/],
     [['FogCityGame', s.out], { FOG_CITY_TEAM: TEAM, FOG_CITY_ASC_ISSUER_ID: ISSUER }, /FOG_CITY_ASC_KEY_ID/],
     [['FogCityGame', s.out], { FOG_CITY_TEAM: TEAM, FOG_CITY_SITE_DIR: s.dir }, /missing index\.html/],
+    [['FogCityGame', s.out], { FOG_CITY_TEAM: TEAM, FOG_CITY_SITE_DIR: website.site }, /is the website's\. Build it with --app-store/],
     [['FogCityGame', s.site], { FOG_CITY_TEAM: TEAM }, /must be empty/],
   ];
   for (const [args, env, message] of cases) {
