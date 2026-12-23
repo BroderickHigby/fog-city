@@ -94,15 +94,18 @@ test('the terms: $8 to $30, five to eight minutes, more XP the first time, all b
   }
 });
 
-test('the gate: the clock runs at the wheel, on foot and riding along; it stops in a hold and in a shift', () => {
+test('the gate: the clock runs at the wheel, on foot and riding along; it stops in a hold and in a shift (the judge works in a shift)', () => {
   const g = { mode: 'driver', car: {}, walking: null };
   const at = (s, game = g) => ({ ...gateOf(s, game) });
   assert.deepEqual(at({ driving: true }), { clock: true, judge: true, foot: false });
   assert.deepEqual(at({ onFoot: true }, { ...g, walking: {} }), { clock: true, judge: false, foot: true });
   assert.deepEqual(at({}, { mode: 'tour', car: {}, walking: null }), { clock: true, judge: true, foot: false }, 'riding along: the game drives');
-  for (const s of [{ driving: true, hold: true }, { driving: true, shift: true }, { driving: true, menu: true }, { onFoot: true, intro: true }]) {
+  for (const s of [{ driving: true, hold: true }, { driving: true, menu: true }, { onFoot: true, intro: true }]) {
     assert.deepEqual(at(s), { clock: false, judge: false, foot: false }, JSON.stringify(s));
   }
+  // a fare shift: its own clock runs, ours waits; a stop by the owner (or a walk to them) still gives it back
+  assert.deepEqual(at({ driving: true, shift: true }), { clock: false, judge: true, foot: false }, 'a shift at the wheel');
+  assert.deepEqual(at({ onFoot: true, shift: true }, { ...g, walking: {} }), { clock: false, judge: false, foot: true }, 'a shift on foot');
   assert.deepEqual(at({}), { clock: false, judge: false, foot: false }, 'on a streetcar or flying: nothing runs');
   const out = {};
   assert.equal(gateOf({ driving: true }, g, out), out, 'fills the object handed in');

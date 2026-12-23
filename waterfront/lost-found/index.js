@@ -192,7 +192,7 @@ export function attachLostFound(ctx) {
     const w = g?.walking;
     if (w && Number.isFinite(w.x) && Number.isFinite(w.z)) { footLook.x = w.x; footLook.z = w.z; look.walker = footLook; } else look.walker = null;
   }
-  const view = { state: 'carry', c: null, item: null, away: null, cents: 0 };
+  const view = { state: 'carry', c: null, item: null, away: null, cents: 0, paused: false };
 
   function frame(f) {
     if (!spots.ready()) spots.build(BUILD_EDGES);
@@ -212,10 +212,10 @@ export function attachLostFound(ctx) {
     // the HUD line
     const c = lf.live();
     if (c) {
-      view.state = 'carry'; view.c = c; view.item = itemOf(c.item); view.away = awayNow(); view.cents = c.cents;
+      view.state = 'carry'; view.c = c; view.item = itemOf(c.item); view.away = awayNow(); view.cents = c.cents; view.paused = !look.clock;
       card.frame(view);
     } else if (ended && (ended.ticks -= f.ticks) > 0) {
-      view.state = ended.state; view.c = ended.c; view.item = ended.item; view.away = null; view.cents = ended.cents;
+      view.state = ended.state; view.c = ended.c; view.item = ended.item; view.away = null; view.cents = ended.cents; view.paused = false;
       card.frame(view);
     } else { ended = null; card.frame(null); }
     // pay: never in a race, a Playground run or card, or the shift's result card

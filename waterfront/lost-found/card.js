@@ -28,6 +28,7 @@ const CSS = `
 #lost-line .ll-meta{flex:none;color:#d9e0dc;font-weight:600;font-variant-numeric:tabular-nums}
 #lost-line .ll-clock{color:var(--t);font-weight:800}
 #lost-line.late .ll-clock{color:#ff5a4f;text-shadow:0 0 6px rgba(255,90,79,.45)}
+#lost-line.paused .ll-clock{opacity:.55;text-shadow:none}
 #lost-line .ll-sub{display:flex;gap:6px;margin-top:1px;padding-left:23px;color:#a9b8b4;font-size:12px;white-space:nowrap}
 #lost-line .ll-where{min-width:0;overflow:hidden;text-overflow:ellipsis}
 #lost-line .ll-go{margin-left:auto;flex:none;opacity:0;transition:opacity .15s;color:#f8f1df}
@@ -55,7 +56,8 @@ const CSS = `
 /**
  * Build the line. `go()`: set the waypoint to the owner (true when it was set).
  * Returns { node, frame(view), info() }: view = null (nothing carried) or { state: 'carry' | 'returned' | 'kept', c (the
- * carried item, rules.mjs fields), item (items.mjs), away (m to the owner, or null), cents (a return's pay) }.
+ * carried item, rules.mjs fields), item (items.mjs), away (m to the owner, or null), cents (a return's pay), paused (the
+ * clock waits: a shift, the menu, the map) }.
  */
 export function createCard({ go = () => false } = {}) {
   addStyle('lost-line-css', CSS);
@@ -74,7 +76,7 @@ export function createCard({ go = () => false } = {}) {
   let shown = null, serial = -1;
   const texts = { glyph: '', name: '', meta: '', clock: '', where: '', cls: '', title: '' };
   // (what the line showed last, as numbers: a frame where none moved builds no string)
-  const last = { state: '', sec: -1, away: -2 };
+  const last = { state: '', sec: -1, away: -2, paused: false };
   const put = (key, nodeOf, text) => { if (texts[key] !== text) { texts[key] = text; nodeOf.textContent = text; } };
 
   function frame(view) {
@@ -90,10 +92,10 @@ export function createCard({ go = () => false } = {}) {
       if (!still) try { node.animate?.(IN, { duration: 320, easing: 'ease-out' }); } catch { /* an old browser: no slide */ }
     } else if (!shown) node.hidden = false;
     shown = view.state;
-    const sec = Math.ceil(c.left / 60);
+    const sec = Math.ceil(c.left / 60), paused = view.state === 'carry' && Boolean(view.paused);
     const away = view.away === null || view.away === undefined ? -1 : view.away < 950 ? Math.round(view.away / 10) : 1000 + Math.round(view.away / 100);
-    if (view.state === last.state && sec === last.sec && away === last.away && texts.name !== '') return;
-    last.state = view.state; last.sec = sec; last.away = away;
+    if (view.state === last.state && sec === last.sec && away === last.away && paused === last.paused && texts.name !== '') return;
+    last.state = view.state; last.sec = sec; last.away = away; last.paused = paused;
     put('glyph', glyph, view.state === 'returned' ? '✓' : view.item.glyph);
     if (view.state === 'carry') {
       put('name', name, view.item.name);
@@ -111,15 +113,16 @@ export function createCard({ go = () => false } = {}) {
       put('clock', clock, 'on your shelf');
       put('where', where, 'See it on the Career page');
     }
-    const title = view.state === 'carry' ? 'Owner at ' + whereText(c) + ': click to set the waypoint' : '';
+    const title = view.state === 'carry' ? 'Owner at ' + whereText(c) + ': click to set the waypoint' + (paused ? ' (the clock waits while your shift runs)' : '') : '';
     if (title !== texts.title) { texts.title = title; node.title = title; }
-    const cls = view.state + (view.state === 'carry' && c.left <= LATE_TICKS ? ' late' : '') + (view.state === 'carry' ? '' : ' over');
+    const cls = view.state + (view.state === 'carry' && c.left <= LATE_TICKS ? ' late' : '') + (paused ? ' paused' : '') + (view.state === 'carry' ? '' : ' over');
     if (cls !== texts.cls) {
       texts.cls = cls;
       node.classList.toggle('returned', view.state === 'returned');
       node.classList.toggle('kept', view.state === 'kept');
       node.classList.toggle('over', view.state !== 'carry');
       node.classList.toggle('late', view.state === 'carry' && c.left <= LATE_TICKS);
+      node.classList.toggle('paused', paused);
       node.tabIndex = view.state === 'carry' ? 0 : -1;
     }
   }

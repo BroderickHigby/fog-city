@@ -13,7 +13,8 @@
 //     them, or end any fare within 150 m of them (a block away: the driver runs it over).
 //   - The clock: 5 minutes for 400 m to 8 minutes for 1.5 km of game time. It runs while the player plays (at the wheel,
 //     on foot, or riding along while the game drives) and stops in a hold (the start screen, a menu, a race, a Playground
-//     run or card, the city map) and in a fare shift or the daily shift, whose own clocks own the player then.
+//     run or card, the city map) and in a fare shift or the daily shift, whose own clocks own the player then (a stop
+//     by the owner still counts in a shift: the detour is the player's choice).
 //   - The return pays $8 to $30 by the distance, and XP: 110 to 170 the first time that item goes back, 40 to 70 after.
 //     Kept (the clock ran out, or the player chose to): no cash, no XP, a place on the shelf.
 
@@ -55,9 +56,10 @@ export function roll(rec) {
  */
 export function gateOf(state, g, out = {}) {
   const s = state ?? {};
-  const busy = Boolean(s.hold) || Boolean(s.shift) || Boolean(s.menu) || Boolean(s.intro);
+  const busy = Boolean(s.hold) || Boolean(s.menu) || Boolean(s.intro);
   const riding = g?.mode === 'tour' && Boolean(g?.car) && !g?.walking;
-  out.clock = !busy && (Boolean(s.driving) || Boolean(s.onFoot) || riding);
+  // (a fare shift or the daily shift has a clock of its own: this one waits, but a stop by the owner still counts)
+  out.clock = !busy && !s.shift && (Boolean(s.driving) || Boolean(s.onFoot) || riding);
   out.judge = !busy && (Boolean(s.driving) || riding);
   out.foot = !busy && Boolean(s.onFoot);
   return out;
