@@ -1,7 +1,7 @@
 // The playthrough bot's pure parts (bot-core.mjs) and the report (report.mjs): node --test.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SKILLS, seeded, varySkill, speedPlan, driveInput, alongPath, planAround, padFor, createStuck, stepStuck, createProgress, stepProgress } from './bot-core.mjs';
+import { SKILLS, seeded, varySkill, speedPlan, driveInput, alongPath, planAround, nosePlan, padFor, createStuck, stepStuck, createProgress, stepProgress } from './bot-core.mjs';
 import { places, failures, summarize, markdown } from './report.mjs';
 
 // A straight street north (heading 0: -z), and one that turns right (east) after 60 m on a 12 m radius.
@@ -65,6 +65,35 @@ test('a stop that the path comes to later is not braked for on the way past it, 
   assert.ok(facing.reverse === 0 && facing.throttle > 0 && !facing.arrived, `${JSON.stringify(facing)}`);
 });
 
+test('far off the path, the driver aims back at it, and slows for the turn onto it', () => {
+  // (on the path: the aim is down it, as far as the driver looks)
+  const on = driveInput(car({ speed: 10 }), straight, SKILLS.average);
+  assert.ok(Math.abs(on.aim.z + 11.5) < .01 && on.limit === SKILLS.average.top, JSON.stringify(on));
+  // (20 m to the side of where the path is, back from an overshot turn: the aim is the path beside the car,
+  // not a point down it, which takes the car across the corner between)
+  const off = driveInput(car({ x: 20, heading: -Math.PI / 2, speed: 3 }), straight, SKILLS.average);
+  assert.ok(Math.abs(off.aim.x) < .01 && Math.abs(off.aim.z) < .01, `aim ${JSON.stringify(off.aim)}`);
+  // (15 m short of the path and across it at 16 m/s: down to a corner's speed by the time it is there)
+  const across = driveInput(car({ x: -15, heading: Math.PI / 2, speed: 16 }), straight, SKILLS.average);
+  assert.ok(across.limit < 11 && across.brake > 0 && across.throttle === 0, JSON.stringify(across));
+  const along = driveInput(car({ x: -4, speed: 16 }), straight, SKILLS.average);
+  assert.ok(along.limit === SKILLS.average.top, 'beside the path and the way it goes: no turn to slow for');
+});
+
+test('far off the path, what is in front of the car\'s own nose sets the speed', () => {
+  const me = car({ x: 30, z: 5, heading: -Math.PI / 2, speed: 6 }); // (facing west)
+  // (a parked car beside it, which the path's frame puts in its line: no matter)
+  assert.deepEqual([nosePlan(me, [thing({ x: 30, z: 0, heading: -Math.PI / 2 })], { top: 16 }).cap, nosePlan(me, [], { top: 16 }).why], [16, 'back to the path']);
+  // (one 12 m ahead in its line: it comes up to it, and creeps up to touch it rather than stand behind it)
+  const parked = nosePlan(me, [thing({ x: 18, z: 5, heading: -Math.PI / 2 })], { top: 16 });
+  assert.ok(parked.cap < 16 && parked.cap > 1.6 && parked.why === 'in the way back' && parked.lead.id === 'a', JSON.stringify(parked));
+  assert.equal(nosePlan(me, [thing({ x: 25.8, z: 5, heading: -Math.PI / 2 })], { top: 16 }).cap, 1.6);
+  // (a person there: it stands; a car ahead that drives the same way: it follows at that car's speed)
+  assert.equal(nosePlan(me, [thing({ kind: 'person', x: 25.8, z: 5, r: .45, len: .45 })], { top: 16 }).cap, 0);
+  const lead = nosePlan(me, [thing({ kind: 'traffic', x: 22, z: 5, heading: -Math.PI / 2, speed: 8 })], { top: 16 });
+  assert.ok(lead.cap >= 8 && lead.cap < 16, JSON.stringify(lead));
+});
+
 test('things on the road are measured along the path, round a bend too', () => {
   const [a] = alongPath(straight, [thing({ x: 2, z: -20 })], 60);
   assert.ok(Math.abs(a.along - 20) < .01 && Math.abs(a.lat - 2) < .01);
@@ -112,6 +141,13 @@ test('no room to either side: the driver comes up behind it and stands', () => {
   // (staggered: one on the right near, one on the left far: the driver takes the side with the longer way, then the other)
   const slalom = planAround(car({ speed: 8 }), alongPath(straight, [thing({ x: 1.5, z: -15 }), thing({ id: 'b', x: -2, z: -40 })], 60), { top: 16, min: -4, max: 2, reach: 60 });
   assert.ok(!slalom.free && slalom.offset <= -1 && slalom.cap > 8, `left of the near one first: ${slalom.offset}, ${slalom.cap}`);
+});
+
+test('a way past that is only a little wider than the car is found', () => {
+  // (the taxi stands in the middle of a street 7.8 m wide, 8 m in front: 2.6 m to its side is past it)
+  const things = alongPath(straight, [thing({ id: 'taxi', kind: 'parked', x: 0, z: -8, r: 1 })], 60);
+  const plan = planAround(car(), things, { top: 16, min: -2.7, max: 2.7 });
+  assert.ok(plan.free && Math.abs(Math.abs(plan.offset) - 2.6) < .01 && plan.why === 'going round', JSON.stringify(plan));
 });
 
 test('a car that comes the other way is not driven into: the driver keeps to its own side of a parked car until it has passed', () => {

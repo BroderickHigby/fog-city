@@ -16,7 +16,7 @@
 //    car, backs off when it is stuck and presses R when that does not help, as a player would.
 //  - Watch: every look is a sample; a car that stands when asked to go, a jump across the map, water,
 //    a flip and a fare that ends unpaid are findings with the place they happened at.
-/* global clamp, wrap, SKILLS, seeded, varySkill, driveInput, alongPath, planAround, padFor, createStuck, stepStuck */
+/* global clamp, wrap, SKILLS, seeded, varySkill, driveInput, alongPath, planAround, nosePlan, OFF_PATH_M, padFor, createStuck, stepStuck */
 const HZ = 60, DT = 1 / HZ;
 const realNow = performance.now.bind(performance);
 const realRaf = window.requestAnimationFrame.bind(window);
@@ -208,7 +208,7 @@ const bot = (pt.bot = {
   skill: { ...SKILLS.average }, profile: 'average', random: seeded(1),
   goal: { kind: 'idle' }, error: null,
   input: null, info: null, lastLook: -1e9, lastWatch: -1e9, looks: 0,
-  stuck: createStuck(), backing: 0, backSteer: 0, backoffs: [], recovers: [], wobble: 0,
+  stuck: createStuck(), backing: 0, backSteer: 0, backoffs: [], recovers: [], pullOuts: [], wobble: 0,
   offset: 0, plan: null, queueWait: 0, queueSeen: -1e9, jam: null, pushUntil: -1e9,
   taps: new Map(),
   /** Called on every poll of the pad (the game polls once a simulation step). */
@@ -309,6 +309,12 @@ function othersNear(i, w, reach) {
   for (const v of near.traffic) out.push({ id: v.id, kind: 'traffic', x: v.x, z: v.z, heading: v.heading, speed: v.speed, r: v.halfWidth });
   for (const v of near.parked) out.push({ id: v.id, kind: 'parked', x: v.x, z: v.z, heading: v.heading, speed: 0, r: v.halfWidth });
   for (const v of near.kerb) out.push({ id: v.id, kind: 'kerb', x: v.x, z: v.z, heading: v.heading, speed: 0, r: v.halfWidth });
+  // (the cars the player left: the taxi parked while the player drives a won car or a sports car, and the strays,
+  // cars left after the start or set down by the taxi. The game's car hits them; the bot drove into the taxi in
+  // front of a won car three times, every night, and pressed R.)
+  for (const v of near.strays ?? []) out.push({ id: v.id, kind: 'parked', x: v.x, z: v.z, heading: v.heading, speed: 0, r: v.halfWidth });
+  const taxi = i.taxiParked, racing = i.race && ['racing', 'countdown', 'grid'].includes(i.race.phase);
+  if (taxi && !racing && Math.hypot(taxi.x - c.x, taxi.z - c.z) < far) out.push({ id: 'taxi-parked', kind: 'parked', x: taxi.x, z: taxi.z, heading: taxi.heading, speed: 0, r: 1 });
   for (const v of [...near.streetcars, ...near.cablecars]) if (Math.hypot(v.x - c.x, v.z - c.z) < far + 10) out.push({ id: v.id, kind: 'rail', x: v.x, z: v.z, heading: v.heading, speed: v.v ?? 0, r: 1.4, len: 8 });
   for (const p of i.pedestrians?.closest ?? []) if (Math.hypot(p.x - c.x, p.z - c.z) < far) out.push({ id: p.id, kind: 'person', x: p.x, z: p.z, heading: p.heading ?? 0, speed: p.speed ?? 0, r: .45, len: .45 });
   if (i.race && ['racing', 'countdown', 'grid'].includes(i.race.phase)) {
@@ -348,7 +354,13 @@ function think(i, w) {
   } else if (tick - bot.queueSeen > 3 * HZ) bot.queueWait = 0;
   // (a jam of a minute: the bot pushes on as a player who has had enough does)
   if (tick < bot.pushUntil) things = [];
-  const plan = planAround(c, things, { base: g.offset ?? 0, now: bot.offset, carLat, min, max, top, brake: skill.brake, passes: skill.passes, reach });
+  // (far off the path, or out past the street's sides: on a sidewalk, in the parked row, back from an overshot
+  // turn. The path's frame says nothing there about what stands round the car: a parked car beside it is in its
+  // line 20 m to the side of the path. What stands in front of its own nose counts then.)
+  const off = here ? Math.hypot(c.x - here.x, c.z - here.z) : 0;
+  const astray = off > OFF_PATH_M || carLat < min - 2.5 || carLat > max + 2.5;
+  const plan = astray ? nosePlan(c, tick < bot.pushUntil ? [] : othersNear(i, w, 40), { top, brake: skill.brake })
+    : planAround(c, things, { base: g.offset ?? 0, now: bot.offset, carLat, min, max, top, brake: skill.brake, passes: skill.passes, reach });
   bot.offset = plan.offset;
   bot.plan = plan;
   if (v < 1 && plan.cap < 1 && plan.lead) {
@@ -378,6 +390,17 @@ function think(i, w) {
     input.boost = Boolean(skill.boost && i.race.m3.boost.pips >= 1 && !i.race.m3.boost.firing && bend < .12 && v > 14 && d.limit > v + 4 && plan.free && !plan.lead);
     const near = path(26), turn = near ? Math.abs(wrap(near.heading - c.heading)) : 0;
     input.drift = Boolean(skill.drift && v > 15 && turn > .7);
+  }
+  // Pulling out from behind a parked car close in front (a won car set down behind the taxi): with too little room
+  // to steer out round it, back up straight first, as a player does, twice at most in half a minute.
+  if (!racing && plan.why === 'going round' && v < 1 && ['parked', 'kerb'].includes(plan.lead?.kind) && bot.backing <= 0 && !d.reverse) {
+    const shift = Math.abs(plan.offset - carLat), needs = 2 * Math.sqrt(4.5 * shift), room = plan.lead.along - 4.6;
+    bot.pullOuts = bot.pullOuts.filter((t) => tick - t < 30 * HZ);
+    if (room < needs && bot.pullOuts.length < 2) {
+      bot.pullOuts.push(tick);
+      bot.backing = Math.round(1.7 * HZ / skill.react);
+      bot.backSteer = 0;
+    }
   }
   // Stuck: the gas is down and the car stands. Back off, steering away; after three tries in half a minute, press R.
   const want = d.limit > 1.5 && !d.arrived && !d.reverse;
