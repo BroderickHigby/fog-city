@@ -188,11 +188,11 @@ jobs:
         env:
           JSC_useJIT: "false"
         run: swift test --package-path visionos/FogCityDriveKit --filter "DriveCoreTests/testATickFitsWellInsideAFrame|RaceTests/testARaceTickTiming|TrafficTests/testATickAmongTrafficTiming|PeopleTests/testATickAmongPeopleTiming|FareTests/testABookingTiming|StreetcarTests/testATickAsTheStreetcarsPassTiming|FanTests/testARaceTickWithTheFansTiming|RunnerTests/testATickDoesNotHoldTheThreadThatDraws" 2>&1 | grep -E "JSC tick|JSC race tick|JSC shift tick|streetcars pass|drawing thread|passed|failed|error:" || true
-      - name: What posing the nearest people and the fare's rider costs in a release build (the headset runs one)
+      - name: What posing the nearest people and the fare's rider, and blending the full figures, costs in a release build (the headset runs one)
         # The kit tests above are a debug build, many times slower at the posing's arithmetic.
         if: ${{ !cancelled() }}
         timeout-minutes: 15
-        run: swift test -c release -Xswiftc -enable-testing --package-path visionos/FogCityDriveKit --filter "NearBodiesTests/testTheLoopPosesTheNearBodiesEachTickOnlyWithAPoser|BoardingTests/testTheLoopCarriesTheRiderGettingInOnAShift" 2>&1 | grep -E "near bodies posed|boarding read|passed|failed|error:" || true
+        run: swift test -c release -Xswiftc -enable-testing --package-path visionos/FogCityDriveKit --filter "NearBodiesTests/testTheLoopPosesTheNearBodiesEachTickOnlyWithAPoser|BoardingTests/testTheLoopCarriesTheRiderGettingInOnAShift|FigureTests/testBlendingTheFullFiguresTiming" 2>&1 | grep -E "near bodies posed|boarding read|figures blended|passed|failed|error:" || true
       - name: Type-check the kit and the app against the visionOS SDK
         # The Intel image lists the visionOS SDK but has no visionOS destination, so compile with
         # swiftc directly: the kit as a module, then every app source against it.

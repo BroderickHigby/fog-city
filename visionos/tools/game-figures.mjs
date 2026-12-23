@@ -334,6 +334,67 @@ export async function bakeFigures(ids, prepared = figureMeta()) {
   return { header, file: Buffer.concat([head, Buffer.from(text, 'utf8'), ...chunks]) };
 }
 
+/**
+ * The game's figure at each level of detail as its shader reads it: the level's animation data
+ * (VatData), each vertex's place in it (`_VID`) and its rest normal, in the order the bake keeps the
+ * vertices.
+ */
+export async function figureLevels(prepared = figureMeta()) {
+  const { meta } = prepared;
+  const doc = await crowdModel();
+  return Object.entries(meta.models[FIGURE_MODEL].lods).sort((a, b) => Number(a[0]) - Number(b[0])).map(([, lod]) => {
+    const prim = doc.getRoot().listMeshes().find((m) => m.getName() === lod.mesh).listPrimitives()[0];
+    const vid = prim.getAttribute('_VID'), rest = prim.getAttribute('NORMAL'), n = vid.getCount();
+    return {
+      data: new VatData(lod, readFileSync(new URL('public/models/' + lod.file, root))),
+      texel: Array.from({ length: n }, (_, i) => Math.round(vid.getScalar(i))),
+      normal: Array.from({ length: n }, (_, i) => rest.getElement(i, [0, 0, 0])),
+    };
+  });
+}
+
+/**
+ * A figure on its way from one stored frame to the next as the app draws a full figure (the kit's
+ * FigureFile.blend, in single precision there): each vertex the share `t` of the way between file
+ * frames `f0` and `f1` (the stored 65,535ths mixed, then put in the shape's box), its normal the two
+ * stored normals made 1 long, mixed by the same share and made 1 long again. `read`: readFigures'.
+ */
+export function blendFigureFrames(read, lod, shape, f0, f1, t) {
+  const l = read.header.lods[lod], s = l.shapes[shape], n = l.vertices;
+  const a = read.frame(lod, shape, f0), b = read.frame(lod, shape, f1);
+  const positions = new Float64Array(n * 3), normals = new Float64Array(n * 3);
+  for (let o = 0; o < n * 3; o++) positions[o] = a.positions[o] + (b.positions[o] - a.positions[o]) * t;
+  for (let i = 0; i < n; i++) {
+    const u = [0, 1, 2].map((c) => a.normals[i * 3 + c]), v = [0, 1, 2].map((c) => b.normals[i * 3 + c]);
+    const lu = Math.hypot(...u), lv = Math.hypot(...v);
+    const p = lu > 0 ? u.map((x) => x / lu) : [0, 1, 0], q = lv > 0 ? v.map((x) => x / lv) : [0, 1, 0];
+    const m = p.map((x, c) => x + (q[c] - x) * t), lm = Math.hypot(...m);
+    for (let c = 0; c < 3; c++) normals[i * 3 + c] = lm > 1e-6 ? m[c] / lm : p[c];
+  }
+  return { positions, normals, box: { min: s.min, size: s.size } };
+}
+
+/**
+ * What the game's shader draws of a figure on its way between two of its stored frames (game frames,
+ * as clipFrame gives them): VatData.decodeFrames at (f0, f1, t), the shape's rest deltas turned by the
+ * mixed rotation, and the normal turned by it (`vatRotate(vatQ, normalize(normal + vatDn))`): the
+ * bake's pose at a share between two frames. `data`: the level's VatData, `normal`: the mesh's rest
+ * normals, `weights`: the shape's.
+ */
+export function shaderPose(data, weights, normal, vertex, f0, f1, t) {
+  const { position, rotation } = data.decodeFrames(f0, f1, t, weights, vertex);
+  const d = [normal[0], normal[1], normal[2]];
+  for (let k = 0; k < weights.length; k++) {
+    if (!weights[k]) continue;
+    const m = data.morph(k, vertex, 1);
+    d[0] += weights[k] * m[0]; d[1] += weights[k] * m[1]; d[2] += weights[k] * m[2];
+  }
+  const length = Math.hypot(d[0], d[1], d[2]) || 1;
+  const turned = quatRotate(rotation, [d[0] / length, d[1] / length, d[2] / length]);
+  const long = Math.hypot(turned[0], turned[1], turned[2]) || 1;
+  return { position, normal: turned.map((c) => c / long) };
+}
+
 /** A baked file read back (what the app's reader does, FigureFile in the kit): its header and typed views of a shape's frames. */
 export function readFigures(file) {
   if (file.subarray(0, 4).toString('latin1') !== MAGIC) throw new Error('not a figures file');

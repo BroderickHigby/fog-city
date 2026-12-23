@@ -519,6 +519,16 @@ public final class FigureBuilder {
         uvs = allUVs
     }
 
+    /// A level's triangles, three corners each, as every frame's mesh has them (empty for a level the file does not have).
+    public func corners(lod: Int) -> [UInt32] {
+        lod >= 0 && lod < indices.count ? indices[lod] : []
+    }
+
+    /// Where each of a level's vertices reads its palette row (empty for a level the file does not have).
+    public func coordinates(lod: Int) -> [SIMD2<Float>] {
+        lod >= 0 && lod < uvs.count ? uvs[lod] : []
+    }
+
     /// One number for a level of detail, a shape of it and a frame of the file.
     public func key(lod: Int, shape: Int, frame: Int) -> Int {
         (lod * 1024 + shape) * 1024 + frame

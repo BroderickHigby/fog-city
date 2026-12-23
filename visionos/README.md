@@ -658,7 +658,18 @@ Only rendering, head tracking, comfort and native input live in Swift.
   grounding shadow under the full figures where the game draws its soft contact shadow. A
   frame's mesh is made the first time anyone shows it and shared by everyone who does: at
   most 6,000 vertices of new meshes a drawn frame, someone whose next frame is not made yet
-  keeping the one they show, and someone coming into sight drawn at once.
+  keeping the one they show, and someone coming into sight drawn at once. The full figures
+  (the game's near tier: within 70 m, at most 56) are blended from one stored frame to the next
+  as the game's shader blends them (Dec 23: `humanoid-vat-three.ts` mixes the two frames' places
+  by the share `clipFrame` gives): each has a low-level mesh of its own, written on the CPU each
+  drawn frame its pose moves (`FigureFile.blend`: the two stored frames mixed, their normals
+  mixed and made 1 long again), the nearest first, at most 100,000 vertices a drawn frame (every
+  full figure at once) and six new meshes a frame; a mesh goes back to a spare list when its
+  figure leaves the near tier or sight. Mixing the stored, already posed frames where the shader
+  mixes the bones' rotations puts every vertex within 0.6 mm and 0.74 degrees of the game's
+  shader over every body shape, both levels and all three clips; the nearest frame alone is up
+  to 45 to 74 mm off in a walk or a talk (`figures.spec-node.mjs`). The light figures, further
+  off, still show the nearest stored frame. `-blendFigures NO` shows every figure that way.
   Two defaults, both launch arguments. The app hands the people over in the sightseeing
   drive and the free drive (`-people NO` for empty pavements), and only when the scene has
   every body shape's figure, so the cab never slows for someone unseen. Beside the race the
@@ -667,8 +678,8 @@ Only rendering, head tracking, comfort and native input live in Swift.
   against a 16.7 ms tick (Results). The race is the same race either way, tick for tick: no
   car is stopped by a walker and the race's street has no traffic to give way to one.
   The fourteen skinned bodies the game gives those nearest its camera are carried since
-  (below). Not carried: the blend from one stored frame to the next (the nearer frame is
-  shown: 20, 6 and 8 a second for walk, idle and talk), the dive of someone leaping clear
+  (below). Not carried: the light figures' blend from one stored frame to the next (the
+  nearer frame is shown: 20, 6 and 8 a second for walk, idle and talk), the dive of someone leaping clear
   (they are moved aside as the game moves them, walking), wet looks, the view's cull to what
   its camera sees (a headset looks every way, so the list is all round the cab). Then the
   vendors' bags, the walkers' turning to look at a horn, a fare's rider's wave (Taxi shifts,
@@ -1950,7 +1961,10 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     empty beside a race leave the race the same race, with the people back in the drive after it;
   - their figures (`figures.spec-node.mjs`): everyone's look is the one the game's view
     gives them; the baked frames are the game's own poses to a twentieth of a millimetre for
-    every body shape, a triangle one colour; the scene's file and record are today's bake;
+    every body shape, a triangle one colour; a full figure between two stored frames is
+    within a millimetre and a degree of where the game's shader draws it at that pose, where
+    the nearest frame alone is centimetres off (every body shape, both levels, all three clips);
+    the scene's file and record are today's bake;
     those in sight are the view's own list over 4,200 ticks (a plain rewrite of its lines
     beside the core), within its two caps in a crowd, a leap drawn aside and up; and the
     bridge hands the app the same;
@@ -2716,9 +2730,13 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   crowd digests with those in sight compared along the way, the cab standing for someone in
   its lane, a new drive and a race's grid, and what a tick among people costs (also with the
   JIT off). Their figures' (`FigureTests`): a walk paced and a clip framed as the game's own
-  functions do it, number for number; the clock of a drawn frame; the scene's figure file
+  functions do it, number for number, with the pose the shader blends (the frames and the
+  share); the clock of a drawn frame; the scene's figure file
   read as Node baked it (clips, both levels, sampled frames to the vertex, a colour a
-  triangle, a cut-short file refused); people on their way between two ticks; and everyone's
+  triangle, a cut-short file refused); a full figure blended between two stored frames as Node
+  blends it and within a millimetre and a degree of the game's shader at four poses
+  (`reference-figures.json` `blends`), the stored frame itself at a share of 0 or 1, and what
+  blending 56 full figures costs a drawn frame (CI's release-build step prints it); people on their way between two ticks; and everyone's
   look and those in sight as Node has them, handed on by the loop, with the pavements empty
   beside a race when asked. The taxi shift's (`FareTests`): its numbers are the bundle's; the
   reference shift (four minutes through its second ride paid) replayed against Node's frames,
@@ -4057,6 +4075,13 @@ The cloud cannot measure or judge these:
     app: the atlas built once at the start in 0.4 s, a whole sheet in 11 to 29 ms (the first, or
     one the cab outran; the rest go 2 ms a frame), and the view each frame in 0.35 ms; with a JIT
     0.09 s, 7 to 17 ms and 0.04 ms).
+83. **The full figures blended between frames** (Dec 23: `PeopleFigures`, `FigureFile.blend`): on
+    the Embarcadero's promenade and Marina Blvd's walk, say whether walkers' legs and talkers'
+    arms within 70 m now move smoothly where they stepped 20 and 8 times a second, whether a
+    figure crossing 70 m (blended to stored frames and back) shows a jump, and what the blend
+    costs the frame on the headset (`-blendFigures NO` for the stepped frames to compare; the
+    drive's log line counts the blended figures, their meshes and the blends written; CI's
+    release build prints 56 figures' cost on an Intel Mac).
 
 ## Street scenery from the running game
 

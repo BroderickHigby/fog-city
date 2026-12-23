@@ -19,7 +19,7 @@ import { createBridge, MODES } from '../core/bridge.mjs';
 import { decodeGraph } from '../core/people.mjs';
 import { PEOPLE_FILE } from '../tools/export-people.mjs';
 import { SCENE_DIR } from '../tools/export-scene.mjs';
-import { figureMeta, figureLooks, figureRecord, bakeFigures, readFigures, FIGURE_CLIPS, FIGURE_MODEL, FIGURE_SOURCES, FIGURE_FORMAT, FIGURES_FILE, FIGURE_MATERIAL, TRANSIT_RIDERS } from '../tools/game-figures.mjs';
+import { figureMeta, figureLooks, figureRecord, bakeFigures, readFigures, figureLevels, blendFigureFrames, shaderPose, FIGURE_CLIPS, FIGURE_MODEL, FIGURE_SOURCES, FIGURE_FORMAT, FIGURES_FILE, FIGURE_MATERIAL, TRANSIT_RIDERS } from '../tools/game-figures.mjs';
 import { ID_BASE as RIDER_ID_BASE, ID_SPAN as RIDER_ID_SPAN } from '../../waterfront/streetcar/riders/riders.mjs';
 import { exportFiguresReference, FIGURES_REFERENCE_FILE, PEOPLE_REFERENCE_FILE, REFERENCE_PEOPLE } from '../tools/export-reference.mjs';
 import { VatData, variantWeights, clipFrame, paletteTable } from '../../assets/blender/runtime/humanoid-vat.ts';
@@ -228,6 +228,56 @@ test('the figure\'s frames are the game\'s own poses, for every body shape the p
   for (let i = 0; i < slots.length; i++) { centre += idle.positions[i * 3] / slots.length; if (slots[i] === meta.slots.indexOf('eyes')) { eyes += idle.positions[i * 3 + 2]; n++; } }
   assert.ok(n > 0 && eyes / n < -0.05, `the eyes are ${eyes / n} m along z`);
   assert.ok(Math.abs(centre) < 0.02);
+});
+
+test('a full figure between two stored frames is drawn where the game\'s shader draws it at that pose, which the nearest frame alone misses by centimetres', async () => {
+  const { header, file } = await baked;
+  const back = readFigures(file), levels = await figureLevels(prepared);
+  const deg = (a, b) => Math.acos(Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])) * 180 / Math.PI;
+  const worst = {}, nearest = {};
+  let compared = 0;
+  header.lods.forEach((l, lod) => {
+    const level = levels[lod];
+    assert.equal(level.texel.length, l.vertices);
+    l.shapes.forEach((s, shape) => {
+      const weights = variantWeights(prepared.meta, prepared.meta.variants.find((v) => v.id === s.id));
+      header.clips.forEach((c, k) => {
+        const clip = prepared.clip(FIGURE_CLIPS[k]);
+        worst[c.name] ??= { position: 0, normal: 0 };
+        nearest[c.name] ??= 0;
+        for (let f = shape % 4; f < c.frames; f += 4) {
+          // (looping: the clip's last frame is on its way to its first, as clipFrame has it)
+          const g = (f + 1) % c.frames;
+          // (at a share of 0 the blend is the stored frame itself)
+          const at = blendFigureFrames(back, lod, shape, c.first + f, c.first + g, 0), stored = back.frame(lod, shape, c.first + f);
+          assert.deepEqual([...at.positions], [...stored.positions]);
+          for (const t of [0.3, 0.7]) {
+            const app = blendFigureFrames(back, lod, shape, c.first + f, c.first + g, t);
+            const near = back.frame(lod, shape, c.first + (t < 0.5 ? f : g));
+            for (let i = (f * 5 + shape) % 11; i < l.vertices; i += 11) {
+              const want = shaderPose(level.data, weights, level.normal[i], level.texel[i], clip.startFrame + f, clip.startFrame + g, t);
+              for (let a = 0; a < 3; a++) {
+                worst[c.name].position = Math.max(worst[c.name].position, Math.abs(app.positions[i * 3 + a] - want.position[a]));
+                nearest[c.name] = Math.max(nearest[c.name], Math.abs(near.positions[i * 3 + a] - want.position[a]));
+              }
+              worst[c.name].normal = Math.max(worst[c.name].normal, deg([app.normals[i * 3], app.normals[i * 3 + 1], app.normals[i * 3 + 2]], want.normal));
+              compared++;
+            }
+          }
+        }
+      });
+    });
+  });
+  assert.ok(compared > 20000, `${compared} vertices compared`);
+  for (const name of FIGURE_CLIPS) {
+    // (mixing the stored, already posed frames where the shader mixes the bones' rotations: under
+    // a millimetre, and under a degree of the way a face looks)
+    assert.ok(worst[name].position < 1e-3, `${name}: the blend is ${worst[name].position * 1000} mm from the game's shader`);
+    assert.ok(worst[name].normal < 1, `${name}: a blended normal is ${worst[name].normal} degrees from the game's`);
+  }
+  // (a whole stored frame at a time: a walking or talking hand is up to 7 cm from where the game draws it)
+  assert.ok(nearest.walk > 0.04 && nearest.talk > 0.04, `the nearest frame is ${nearest.walk} m off in a walk, ${nearest.talk} m in a talk`);
+  console.log(`blended between stored frames, the figures are within ${Object.entries(worst).map(([n, w]) => `${n} ${(w.position * 1000).toFixed(2)} mm and ${w.normal.toFixed(2)} deg`).join(', ')} of the game's shader; the nearest frame alone is up to ${Object.entries(nearest).map(([n, e]) => `${n} ${(e * 1000).toFixed(0)} mm`).join(', ')} off (${compared} vertices)`);
 });
 
 test('the scene\'s figure file and its record are today\'s bake', async () => {

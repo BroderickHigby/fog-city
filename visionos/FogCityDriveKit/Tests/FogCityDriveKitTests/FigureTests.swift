@@ -47,6 +47,22 @@ final class FigureTests: XCTestCase {
             var low: Double
             var high: Double
         }
+        struct Blend: Decodable {
+            var lod: Int
+            var shape: Int
+            var id: String
+            var clip: String
+            var f0: Int
+            var f1: Int
+            var t: Double
+            var vertices: [Int]
+            /// Where the app's blend puts the vertices, and the way they face (Node: blendFigureFrames).
+            var positions: [[Double]]
+            var normals: [[Double]]
+            /// Where the game's shader draws them at that pose (Node: shaderPose).
+            var game: [[Double]]
+            var gameNormals: [[Double]]
+        }
         var people: String
         var walk: PeopleInfo.Walk
         var clips: [FigureFile.Clip]
@@ -58,6 +74,7 @@ final class FigureTests: XCTestCase {
         var strides: [Stride]
         var stands: [Stand]
         var frames: [Frame]
+        var blends: [Blend]
     }
 
     func reference() throws -> Reference {
@@ -88,6 +105,9 @@ final class FigureTests: XCTestCase {
                 XCTAssertEqual(got.f1, Int(want[3]), "walk \(k), drawn frame \(n)")
                 XCTAssertEqual(got.t, want[4], accuracy: 1e-9, "walk \(k), drawn frame \(n)")
                 XCTAssertEqual(FigureGait.nearest(of: walk.frames, fps: walk.fps, at: stride), want[4] < 0.5 ? Int(want[2]) : Int(want[3]))
+                let pose = FigureGait.pose(of: walk.frames, fps: walk.fps, at: stride)
+                XCTAssertEqual(pose, FigurePose(f0: got.f0, f1: got.f1, t: got.t), "walk \(k), drawn frame \(n): the pose is the frames the shader blends")
+                XCTAssertEqual(pose.nearest, FigureGait.nearest(of: walk.frames, fps: walk.fps, at: stride))
                 kept += 1
             }
             XCTAssertEqual(kept, s.steps.count, "walk \(k): every step compared")
@@ -125,15 +145,24 @@ final class FigureTests: XCTestCase {
         let walkClip = clips[0], idle = try XCTUnwrap(clips.firstIndex { $0.name == stand.clip })
 
         var clock = FigureClock(info)
+        // (a second clock asked for the pose itself: the frames the shader blends and the share between them)
+        var posed = FigureClock(info)
         XCTAssertEqual(clock.strides, [s.phase, stand.phase], "a stride starts at the look's phase")
         var kept = 0
         for n in 0..<240 {
             clock.begin(dt: s.dts[n % s.dts.count])
+            posed.begin(dt: s.dts[n % s.dts.count])
             let frame = clock.frame(of: Self.person(0, clip: 0, speed: s.speed))
+            let pose = posed.pose(of: Self.person(0, clip: 0, speed: s.speed))
+            XCTAssertEqual(pose.nearest, frame, "drawn frame \(n)")
+            XCTAssertEqual(posed.strides[0], clock.strides[0], "drawn frame \(n): asking for the pose moves the stride on as asking for the frame does")
             guard kept < s.steps.count, Int(s.steps[kept][0]) == n else { continue }
             let want = s.steps[kept]
             XCTAssertEqual(clock.strides[0], want[1], accuracy: 1e-12, "drawn frame \(n)")
             XCTAssertEqual(frame, want[4] < 0.5 ? Int(want[2]) : Int(want[3]), "drawn frame \(n)")
+            XCTAssertEqual(pose.f0, Int(want[2]), "drawn frame \(n)")
+            XCTAssertEqual(pose.f1, Int(want[3]), "drawn frame \(n)")
+            XCTAssertEqual(pose.t, want[4], accuracy: 1e-9, "drawn frame \(n)")
             XCTAssertTrue(frame >= 0 && frame < walkClip.frames)
             kept += 1
         }
@@ -161,10 +190,15 @@ final class FigureTests: XCTestCase {
             fresh.begin(dt: want[0])
             XCTAssertEqual(fresh.time, want[0])
             XCTAssertEqual(fresh.frame(of: Self.person(1, clip: idle)), want[3] < 0.5 ? Int(want[1]) : Int(want[2]), "\(stand.clip) at \(want[0]) s")
+            let pose = fresh.pose(of: Self.person(1, clip: idle))
+            XCTAssertEqual(pose.f0, Int(want[1]), "\(stand.clip) at \(want[0]) s")
+            XCTAssertEqual(pose.f1, Int(want[2]), "\(stand.clip) at \(want[0]) s")
+            XCTAssertEqual(pose.t, want[3], accuracy: 1e-7, "\(stand.clip) at \(want[0]) s")
         }
         // someone the list does not have, or a clip the figure does not have, shows the first frame
         XCTAssertEqual(clock.frame(of: Self.person(7, clip: 0, speed: 1)), 0)
         XCTAssertEqual(clock.frame(of: Self.person(0, clip: 9)), 0)
+        XCTAssertEqual(clock.pose(of: Self.person(0, clip: 9)), FigurePose(f0: 0, f1: 0, t: 0))
     }
 
     /// The scene's figure file reads as Node baked it: the clips, both levels of detail, every
@@ -262,6 +296,99 @@ final class FigureTests: XCTestCase {
         XCTAssertThrowsError(try FigureFile(data: Data()))
         XCTAssertThrowsError(try FigureFile(data: data.prefix(data.count / 2)))
         XCTAssertThrowsError(try FigureFile(data: data.prefix(6)))
+    }
+
+    /// A full figure between two stored frames is drawn where the game's shader draws it at that
+    /// pose (the blend of the two frames, as Node's blendFigureFrames makes it, within a millimetre
+    /// and a degree of the shader: visionos/tests/figures.spec-node.mjs measures every body shape),
+    /// and at a share of 0 or 1 it is the stored frame itself.
+    func testAFullFigureIsBlendedBetweenTwoStoredFramesAsTheGameDrawsIt() throws {
+        let ref = try reference()
+        let scene = try SceneManifest.load(Paths.scene.appendingPathComponent("scene.json"))
+        let listed = try XCTUnwrap(scene.people)
+        let url = Paths.scene.appendingPathComponent(listed.file)
+        guard FileManager.default.fileExists(atPath: url.path) else { throw XCTSkip("no exported scene: run node visionos/tools/export-scene.mjs") }
+        let file = try FigureFile(contentsOf: url)
+        XCTAssertEqual(ref.blends.count, 4)
+        let most = file.header.lods.map(\.vertices).max() ?? 0
+        var out = [ParkVertex](repeating: ParkVertex(position: .zero, normal: .zero), count: most)
+        var worst = 0.0, worstTurn = 0.0
+        for want in ref.blends {
+            let what = "lod \(want.lod) \(want.id) \(want.clip) \(want.f0) to \(want.f1) at \(want.t)"
+            XCTAssertEqual(file.header.lods[want.lod].shapes[want.shape].id, want.id)
+            let n = file.header.lods[want.lod].vertices
+            let written = out.withUnsafeMutableBufferPointer { file.blend(lod: want.lod, shape: want.shape, from: want.f0, to: want.f1, share: Float(want.t), into: $0) }
+            XCTAssertEqual(written, n, what)
+            for (k, vertex) in want.vertices.enumerated() {
+                let got = out[vertex]
+                for axis in 0..<3 {
+                    XCTAssertEqual(Double(got.position[axis]), want.positions[k][axis], accuracy: 2e-6, "\(what) vertex \(vertex)")
+                    XCTAssertEqual(Double(got.normal[axis]), want.normals[k][axis], accuracy: 1e-5, "\(what) vertex \(vertex) normal")
+                    worst = max(worst, abs(Double(got.position[axis]) - want.game[k][axis]))
+                }
+                let normal = SIMD3<Double>(Double(got.normal.x), Double(got.normal.y), Double(got.normal.z))
+                let game = SIMD3<Double>(want.gameNormals[k][0], want.gameNormals[k][1], want.gameNormals[k][2])
+                XCTAssertEqual(simd_length(normal), 1, accuracy: 1e-5, "\(what) vertex \(vertex)")
+                worstTurn = max(worstTurn, acos(min(1, simd_dot(normal, game))) * 180 / .pi)
+            }
+            // at a share of 0 the first frame as the reader reads it, at 1 the second
+            for (share, frame) in [(Float(0), want.f0), (Float(1), want.f1)] {
+                _ = out.withUnsafeMutableBufferPointer { file.blend(lod: want.lod, shape: want.shape, from: want.f0, to: want.f1, share: share, into: $0) }
+                let positions = file.positions(lod: want.lod, shape: want.shape, frame: frame)
+                let normals = file.normals(lod: want.lod, shape: want.shape, frame: frame)
+                for i in stride(from: 0, to: n, by: 37) {
+                    XCTAssertLessThan(simd_length(out[i].position - positions[i]), 2e-6, "\(what): vertex \(i) at a share of \(share)")
+                    XCTAssertLessThan(simd_length(out[i].normal - normals[i]), 2e-6, "\(what): normal \(i) at a share of \(share)")
+                }
+            }
+        }
+        print("figures blended between stored frames: within \(String(format: "%.3f", worst * 1000)) mm and \(String(format: "%.2f", worstTurn)) degrees of the game's shader at \(ref.blends.count) poses")
+        XCTAssertLessThan(worst, 1e-3, "within a millimetre of where the game's shader draws the vertex")
+        XCTAssertLessThan(worstTurn, 1, "within a degree of the way the game's shader turns the face")
+
+        // nothing written for what the file does not have, or into too little room
+        let marker = ParkVertex(position: SIMD3(7, 7, 7), normal: SIMD3(0, 0, 1))
+        var few = [ParkVertex](repeating: marker, count: 10)
+        let short = few.withUnsafeMutableBufferPointer { file.blend(lod: 0, shape: 0, from: 0, to: 1, share: 0.5, into: $0) }
+        let noLevel = out.withUnsafeMutableBufferPointer { file.blend(lod: 9, shape: 0, from: 0, to: 1, share: 0.5, into: $0) }
+        let noShape = out.withUnsafeMutableBufferPointer { file.blend(lod: 0, shape: 99, from: 0, to: 1, share: 0.5, into: $0) }
+        let noFrame = out.withUnsafeMutableBufferPointer { file.blend(lod: 0, shape: 0, from: -1, to: 1, share: 0.5, into: $0) }
+        let pastEnd = out.withUnsafeMutableBufferPointer { file.blend(lod: 0, shape: 0, from: 0, to: file.header.frames, share: 0.5, into: $0) }
+        XCTAssertEqual([short, noLevel, noShape, noFrame, pastEnd], [0, 0, 0, 0, 0])
+        XCTAssertTrue(few.allSatisfy { $0 == marker })
+        // (a share that is no number is the first frame)
+        _ = out.withUnsafeMutableBufferPointer { file.blend(lod: 0, shape: 0, from: 3, to: 4, share: .nan, into: $0) }
+        XCTAssertLessThan(simd_length(out[5].position - file.positions(lod: 0, shape: 0, frame: 3)[5]), 2e-6)
+    }
+
+    /// What blending costs a drawn frame: every full figure the game has in sight at once (56),
+    /// each its own body shape's level-0 vertices between two frames. Read the release build's
+    /// line (CI's step for what posing costs in a release build): the headset runs one.
+    func testBlendingTheFullFiguresTiming() throws {
+        let scene = try SceneManifest.load(Paths.scene.appendingPathComponent("scene.json"))
+        let listed = try XCTUnwrap(scene.people)
+        let url = Paths.scene.appendingPathComponent(listed.file)
+        guard FileManager.default.fileExists(atPath: url.path) else { throw XCTSkip("no exported scene: run node visionos/tools/export-scene.mjs") }
+        let file = try FigureFile(contentsOf: url)
+        let level = file.header.lods[0]
+        let figures = 56
+        var meshes = [[ParkVertex]](repeating: [ParkVertex](repeating: ParkVertex(position: .zero, normal: .zero), count: level.vertices), count: figures)
+        var times: [Double] = []
+        for frame in 0..<60 {
+            let t0 = DispatchTime.now().uptimeNanoseconds
+            for k in 0..<figures {
+                let f0 = (frame + k) % 20
+                let share = Float((frame * 7 + k) % 90) / 90
+                _ = meshes[k].withUnsafeMutableBufferPointer { file.blend(lod: 0, shape: k % level.shapes.count, from: f0, to: (f0 + 1) % 20, share: share, into: $0) }
+            }
+            times.append(Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6)
+        }
+        times.sort()
+        let median = times[times.count / 2], worst = times[times.count - 1]
+        print("figures blended: \(figures) full figures (\(figures * level.vertices) vertices) in \(String(format: "%.3f", median)) ms a drawn frame (median), worst \(String(format: "%.3f", worst)) ms")
+        XCTAssertTrue(meshes.allSatisfy { $0[0].position.y.isFinite && simd_length($0[0].normal) > 0.99 })
+        // (a debug build's bound: a release build is many times faster at this arithmetic)
+        XCTAssertLessThan(median, 200, "blending the full figures must not take a drawn frame's worth of seconds")
     }
 
     /// Between two ticks a walker is on their way from where they were, turning the shorter way;

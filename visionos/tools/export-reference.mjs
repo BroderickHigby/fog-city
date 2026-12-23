@@ -27,9 +27,9 @@ import { gameAnimals } from './game-animals.mjs';
 import { readFCMesh } from './fcmesh.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
 import { PEOPLE_FILE } from './export-people.mjs';
-import { bakeFigures, readFigures, figureMeta, FIGURE_CLIPS } from './game-figures.mjs';
+import { bakeFigures, readFigures, figureMeta, figureLevels, blendFigureFrames, shaderPose, FIGURE_CLIPS } from './game-figures.mjs';
 import { stepStride } from '../../waterfront/promenade/gait.mjs';
-import { clipFrame } from '../../assets/blender/runtime/humanoid-vat.ts';
+import { clipFrame, variantWeights } from '../../assets/blender/runtime/humanoid-vat.ts';
 import { gameMarkers } from './game-markers.mjs';
 import { gamePlaygroundView } from './game-playground-view.mjs';
 import { gameRaceCells, bottlesNow, glowsNow } from './game-race-cells.mjs';
@@ -332,6 +332,10 @@ export function exportPeopleReference() {
  *             body shapes): for a level of detail, a shape and a frame, where a few vertices are
  *             and the way their faces look, every coordinate of the frame summed, and its lowest
  *             and highest points
+ *   blends    a full figure on its way between two stored frames (file frames `f0`, `f1`, the
+ *             share `t`): at a few vertices where the app's blend puts them and the way they face
+ *             (game-figures.mjs blendFigureFrames), and where the game's shader draws them at that
+ *             pose (`game`, `gameNormals`: shaderPose)
  */
 export async function exportFiguresReference() {
   const record = JSON.parse(readFileSync(PEOPLE_FILE('embarcadero'), 'utf8'));
@@ -378,12 +382,25 @@ export async function exportFiguresReference() {
     const unit = (i) => { const n = [...f.normals.slice(i * 3, i * 3 + 3)], long = Math.hypot(...n); return n.map((v) => v / long); };
     frames.push({ lod, shape, id: s.id, frame, vertices, positions: vertices.map((i) => [...f.positions.slice(i * 3, i * 3 + 3)]), normals: vertices.map(unit), sum, low, high });
   }
+  // (a full figure between two stored frames: the app's blend, FigureFile.blend, and what the
+  // game's shader draws at that pose, at sampled vertices; a clip's last frame blends into its first)
+  const levels = await figureLevels(prepared), blends = [];
+  for (const [lod, shape, name, f, g, t] of [[0, 0, 'walk', 3, 4, 0.37], [0, 6, 'walk', 19, 0, 0.81], [0, 3, 'talk', 11, 12, 0.5], [1, 5, 'idle', 17, 0, 0.2]]) {
+    const l = baked.header.lods[lod], s = l.shapes[shape], c = baked.header.clips.find((x) => x.name === name), own = clip[name];
+    const weights = variantWeights(prepared.meta, prepared.meta.variants.find((v) => v.id === s.id));
+    const app = blendFigureFrames(file, lod, shape, c.first + f, c.first + g, t);
+    const vertices = [0, 1, 17, Math.floor(l.vertices / 3), Math.floor(l.vertices / 2), Math.floor(l.vertices * 0.8), l.vertices - 1];
+    const level = levels[lod], game = vertices.map((i) => shaderPose(level.data, weights, level.normal[i], level.texel[i], own.startFrame + f, own.startFrame + g, t));
+    blends.push({ lod, shape, id: s.id, clip: name, f0: c.first + f, f1: c.first + g, t, vertices,
+      positions: vertices.map((i) => [...app.positions.slice(i * 3, i * 3 + 3)]), normals: vertices.map((i) => [...app.normals.slice(i * 3, i * 3 + 3)]),
+      game: game.map((p) => p.position), gameNormals: game.map((p) => p.normal) });
+  }
   const lods = baked.header.lods.map((l, lod) => {
     const indices = file.indices(lod), slots = file.slots(lod);
     return { lod: l.lod, vertices: l.vertices, triangles: l.triangles, indexSum: indices.reduce((a, b) => a + b, 0), firstTriangle: [...indices.slice(0, 3)], lastTriangle: [...indices.slice(-3)],
       slotCounts: Array.from({ length: baked.header.slots }, (_, k) => slots.reduce((a, b) => a + (b === k ? 1 : 0), 0)) };
   });
-  return { people: record.peopleVersion, walk, clips: baked.header.clips, shapes: record.figures.shapes, slots: baked.header.slots, frameCount: baked.header.frames, bytes: baked.file.length, lods, strides, stands, frames };
+  return { people: record.peopleVersion, walk, clips: baked.header.clips, shapes: record.figures.shapes, slots: baked.header.slots, frameCount: baked.header.frames, bytes: baked.file.length, lods, strides, stands, frames, blends };
 }
 
 /**

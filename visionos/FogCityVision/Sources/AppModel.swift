@@ -141,6 +141,10 @@ final class AppModel {
     /// game's cable-car/index.js draws them (scene.json `cableCars`); -cableCars NO leaves them out
     /// of the view (the drive still runs them: the cab still stops for them).
     let cableCars = UserDefaults.standard.object(forKey: "cableCars") == nil || UserDefaults.standard.bool(forKey: "cableCars")
+    /// The full figures on the pavements blended from one stored frame to the next each drawn frame,
+    /// as the game's shader blends them (PeopleFigures); -blendFigures NO shows each figure the
+    /// stored frame nearest its pose.
+    let blendFigures = UserDefaults.standard.object(forKey: "blendFigures") == nil || UserDefaults.standard.bool(forKey: "blendFigures")
     /// The dashboard's street map as the game's nav card draws it (Resources/embarcadero.map.json,
     /// from tools/export-map.mjs: the game's street-map.js paints its sheets in the drive core);
     /// -streetMap NO leaves the dashboard without it.

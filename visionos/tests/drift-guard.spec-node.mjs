@@ -1358,8 +1358,19 @@ test('the people\'s figures are still picked, listed, paced, placed and coloured
   // (view.js: `time+=dt` a drawn frame; a walker's clip time is their stride, anyone else's the view's time from their phase)
   has(view, 'time+=dt;\n    for(const v of vats)v.vat.uniforms.vatTime.value=time;');
   has(swift, 'self.dt = step\n        time += step');
-  has(swift, 'return FigureGait.nearest(of: clip.frames, fps: clip.fps, at: next)');
-  has(swift, 'return FigureGait.nearest(of: clip.frames, fps: clip.fps, at: time + look.phase)');
+  has(swift, 'return FigureGait.pose(of: clip.frames, fps: clip.fps, at: next)');
+  has(swift, 'return FigureGait.pose(of: clip.frames, fps: clip.fps, at: time + look.phase)');
+  // -- a full figure between two stored frames, as the shader blends them (FigureFile.blend, PeopleFigures)
+  const shader = read('assets/blender/runtime/humanoid-vat-three.ts');
+  has(shader, 'vec3 vatP = mix(texelFetch(vatPos, vatTexel(vatF0), 0).xyz, texelFetch(vatPos, vatTexel(vatF1), 0).xyz, vatA);');
+  has(shader, 'if (dot(vatQ0, vatQ1) < 0.0) vatQ1 = -vatQ1;\nvec4 vatQ = normalize(mix(vatQ0, vatQ1, vatA));');
+  has(swift, 'let mixed: SIMD3<Float> = p0 + (p1 - p0) * share\n                let position: SIMD3<Float> = low + mixed * step');
+  has(swift, 'let turned: SIMD3<Float> = u0 + (u1 - u0) * share');
+  const figuresApp = read('visionos/FogCityVision/Sources/PeopleFigures.swift');
+  has(figuresApp, 'if blending, lod == 0 {', 'the full figures (the game\'s near tier) are blended');
+  has(figuresApp, 'let pose = clock.pose(of: person)');
+  has(figuresApp, 'written = file.blend(lod: blend.lod, shape: shape, from: f0, to: f1, share: t, into: vertices)');
+  has(figuresApp, 'let frame = builder.file.frame(clip: person.clip, at: pose.nearest)');
   // -- placed and scaled as the view's instance matrix, on a shadow where the view draws one
   has(view, 'o3.position.set(x,y,z);o3.rotation.set(0,-w.heading,0);o3.scale.setScalar(look.height);o3.updateMatrix();mesh.setMatrixAt(i,o3.matrix);\n      if(mesh===lod0)shadows.add(x,y,z,w.heading,.6,.48);');
   has(swift, 'let turn = simd_quatf(angle: Float(-heading), axis: SIMD3<Float>(0, 1, 0))');
