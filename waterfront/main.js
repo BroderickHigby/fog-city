@@ -201,6 +201,7 @@ import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balan
 import { createStartQueue, warmPrograms, deferStartAllowed, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
 import { onlineStartMs } from './menu-starts/online.js';
 import { pageQuality } from './load-time/quality.js';
+import { handheldTexturePx } from './device-profile.mjs';
 import { browserFrame, frameRatio } from './air-perf/browser-frame.js';
 import { lookLevelFromParams } from './look/settings.js';
 import { PRESETS, WEATHER_CHOICES, startingWeatherFor } from './art/presets.js';
@@ -336,6 +337,9 @@ async function start() {
   if (!graphics.ok) throw Object.assign(Error('This browser has no WebGL 2 context (' + graphics.reason + ')'), { name: 'NoWebGL', reason: graphics.reason });
   if (graphics.step > 0) track('graphics_fallback', { step: graphics.step });
   const renderer = new T.WebGLRenderer({ ...graphics.attributes, antialias: graphics.attributes.antialias && !low });
+  // (a phone or tablet at Low: three uploads every picture at handheldTexturePx() a side or less and scales larger
+  // ones down on upload; the texture gate already decodes most pictures at that size: device-profile.mjs)
+  if (pageQuality.handheld) renderer.capabilities.maxTextureSize = Math.min(renderer.capabilities.maxTextureSize, handheldTexturePx(params));
   let graphicsPaused = false;
   renderer.domElement.addEventListener('webglcontextlost', event => {
     event.preventDefault();

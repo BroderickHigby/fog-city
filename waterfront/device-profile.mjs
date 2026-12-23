@@ -2,7 +2,8 @@
 // memory on iPhone and iPad. With no ?quality= flag and no saved menu choice, these devices start at Low
 // (load-time/quality.js: no shadows, pixel ratio 1, half-size large maps, light sky), draw the middle car
 // meshes up close (family-models.js) and build the start queue's far districts only when the camera comes
-// near, also on the menu (air-perf/start-queue.js, main.js). A Quality choice in the menu still wins.
+// near, also on the menu (air-perf/start-queue.js, main.js), and keep every picture at HANDHELD_TEXTURE_PX a
+// side or less (air-perf/texture-gate.js decodes them so; main.js caps uploads). A Quality choice in the menu still wins.
 
 /**
  * @param {{userAgent?: string, maxTouchPoints?: number}} nav navigator (or a test stand-in)
@@ -22,4 +23,13 @@ export function browserHandheld() {
   const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
   const shortSide = globalThis.screen ? Math.min(screen.width, screen.height) : Infinity;
   return isHandheld(globalThis.navigator ?? {}, { coarse, shortSide });
+}
+
+/** The largest picture side on a phone or tablet at Low. iPhone Safari stops a page near 2 GB (iPhone 17 Pro,
+ * iOS 26), and decoded pictures count there. Larger pictures are decoded at this size (air-perf/texture-gate.js),
+ * and three scales down any other upload over it (main.js). ?texMax=<px> (256 to 4096) sets it for measurements. */
+export const HANDHELD_TEXTURE_PX = 1024;
+export function handheldTexturePx(params = new URLSearchParams()) {
+  const v = Number(params.get('texMax'));
+  return v >= 256 && v <= 4096 ? v : HANDHELD_TEXTURE_PX;
 }
