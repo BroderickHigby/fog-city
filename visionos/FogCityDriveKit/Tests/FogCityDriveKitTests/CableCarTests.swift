@@ -213,6 +213,7 @@ final class CableCarTests: XCTestCase {
         var clock = FixedStepClock()
         var before = twin.cableCarPoses(), after = before
         var crew = twin.cableCarCrew(tables: 2)
+        var sounds: [DriveEvent] = [], heard: [DriveEvent] = []
         for frame in 0..<(6 * 90) {
             let (steps, alpha) = clock.advance(by: StreetcarTests.display)
             for _ in 0..<steps {
@@ -220,13 +221,108 @@ final class CableCarTests: XCTestCase {
                 before = after
                 after = twin.cableCarPoses()
                 crew = twin.cableCarCrew(tables: 2)
+                sounds += twin.cableCarSounds()
             }
             let out = loop.update(dt: StreetcarTests.display, inputs: inputs)
+            heard += out.events.filter { $0.type == "cable" }
             XCTAssertEqual(out.ticks, steps, "frame \(frame)")
             XCTAssertEqual(out.cableCars, CableCarPose.between(before, after, alpha), "frame \(frame)")
             XCTAssertEqual(out.cableCrew, crew, "frame \(frame)")
         }
         XCTAssertTrue(after.contains { $0.pushing }, "cars are pushed round on the tables in the first seconds")
+        // (and hands out the bells and crossings each tick, for the app to hear)
+        XCTAssertEqual(heard, sounds, "the loop's 'cable' events are the core's")
+        XCTAssertFalse(sounds.isEmpty, "the first cars leaving Powell & Market clatter over a crossing within six seconds")
+    }
+
+    struct SoundsReference: Decodable {
+        struct Case: Decodable { var call: Int; var event: DriveEvent; var listener: [Double]; var plays: [[Double]] }
+        var source: String
+        var calls: Int
+        var listeners: [[Double]]
+        var cases: [Case]
+        var hum: [[Double]]
+    }
+
+    /// The bells and crossings the core hands over in a minute of raw calls, the same under
+    /// JavaScriptCore as Node's (Fixtures/reference-cable-sounds.json); and what the kit plays for
+    /// each, heard from ten places from on the car to past the bell's earshot, against what the
+    /// game's own audio.js frame() schedules: the same strikes and bursts at the same moments, each
+    /// at the game's level once the clip's own level (as rendered, heard on the source) is put on;
+    /// and the hum's level off the line.
+    func testTheBellsAndClatterAreHeardAsTheGamesAudioHearsThem() throws {
+        let ref = try JSONDecoder().decode(SoundsReference.self, from: Data(contentsOf: Paths.fixtures.appendingPathComponent("reference-cable-sounds.json")))
+        let url = Paths.scene.appendingPathComponent("scene.json")
+        guard FileManager.default.fileExists(atPath: url.path) else { throw XCTSkip("no exported scene: run node visionos/tools/export-scene.mjs") }
+        let manifest = try SceneManifest.load(url)
+        let spec = try XCTUnwrap(manifest.audio.cable, "the scene carries the cable car sounds")
+        XCTAssertEqual(spec.clacks.count, 4, "four takes of a wheel's burst")
+        let listeners = ref.listeners.count
+        XCTAssertEqual(ref.cases.count % listeners, 0)
+        let events = stride(from: 0, to: ref.cases.count, by: listeners).map { ref.cases[$0] }
+
+        // the core's sounds, under JavaScriptCore
+        let core = try makeCore()
+        var got: [(call: Int, event: DriveEvent)] = []
+        for call in 1...ref.calls {
+            core.step(.idle)
+            if call % 60 == 0 { _ = core.takeEvents() }
+            for e in core.cableCarSounds() { got.append((call: call, event: e)) }
+        }
+        let want = events.filter { $0.call > 0 }
+        XCTAssertGreaterThan(want.filter { $0.event.kind == "bell" }.count, 3)
+        XCTAssertGreaterThan(want.filter { $0.event.kind == "clack" }.count, 3)
+        XCTAssertEqual(got.map { $0.call }, want.map { $0.call }, "a bell or a crossing on the same calls as Node's")
+        for (a, b) in zip(got, want) {
+            XCTAssertEqual(a.event.type, "cable")
+            XCTAssertEqual(a.event.kind, b.event.kind, "call \(b.call)")
+            XCTAssertEqual(a.event.id, b.event.id, "call \(b.call)")
+            XCTAssertEqual(a.event.count, b.event.count, "call \(b.call)")
+            let mine: [Double?] = [a.event.x, a.event.y, a.event.z, a.event.speed]
+            let node: [Double?] = [b.event.x, b.event.y, b.event.z, b.event.speed]
+            for i in 0..<mine.count {
+                let x = mine[i]
+                let y = node[i]
+                if x == nil && y == nil { continue }
+                XCTAssertTrue(Self.close(x ?? .nan, y ?? .nan, 1e-7), "call \(b.call): \(String(describing: x)) vs \(String(describing: y))")
+            }
+        }
+
+        // the clips' own levels: what the game plays heard on the source (the first listener)
+        var source: [CableCarSounds.Kind: Double] = [:]
+        for c in events where c.plays.count > 0 {
+            let kind: CableCarSounds.Kind = c.plays[0][0] == 0 ? .bell : .clack
+            if source[kind] == nil { source[kind] = c.plays[0][2] }
+        }
+        let bellLevel = try XCTUnwrap(source[.bell]), clackLevel = try XCTUnwrap(source[.clack])
+        var nextTake = 0, heard = 0, silent = 0, worst = 0.0
+        for c in ref.cases {
+            let listener = SIMD3<Double>(c.listener[0], c.listener[1], c.listener[2])
+            let plays = CableCarSounds.plays(c.event, listener: listener, play: spec.play, takes: spec.clacks.count, nextTake: &nextTake)
+            XCTAssertEqual(plays.count, c.plays.count, "call \(c.call) \(c.event.kind ?? "?") heard at \(c.listener)")
+            if plays.isEmpty { silent += 1 } else { heard += 1 }
+            for (p, g) in zip(plays, c.plays) {
+                XCTAssertEqual(p.kind == .bell ? 0.0 : 1.0, g[0])
+                XCTAssertEqual(p.delay, g[1], accuracy: 1e-8, "call \(c.call): when")
+                let level = p.gain * (p.kind == .bell ? bellLevel : clackLevel)
+                worst = max(worst, abs(level - g[2]))
+                XCTAssertEqual(level, g[2], accuracy: 1e-8, "call \(c.call) at \(c.listener): how loud")
+                XCTAssertEqual([p.x, p.y, p.z], [c.event.x ?? 0, c.event.y ?? 0, c.event.z ?? 0], "heard from the car")
+                XCTAssertTrue((0..<spec.clacks.count).contains(p.take))
+            }
+        }
+        XCTAssertGreaterThan(silent, 10, "past the earshot, and the clatter too slow to sound")
+        print("cable car sounds: \(got.count) bells and crossings in \(ref.calls) calls, heard in \(heard) of \(ref.cases.count) places (strike \(bellLevel), burst \(clackLevel)); worst level difference \(worst)")
+
+        // the hum: its clip is the game's hum heard on the line; off it, the game's level
+        let humSource = try XCTUnwrap(ref.hum.first { $0[0] == 0 })[1]
+        for row in ref.hum {
+            XCTAssertEqual(CableCarSounds.humTarget(track: row[0]) * humSource, row[1], accuracy: 1e-8, "the hum \(row[0]) m off the line")
+        }
+        // (eased as Web Audio's setTargetAtTime with a quarter-second constant)
+        XCTAssertEqual(CableCarSounds.humStep(0, target: 1, dt: 0.25), 1 - exp(-1), accuracy: 1e-12)
+        XCTAssertEqual(CableCarSounds.humStep(0.4, target: 0.4, dt: 1), 0.4, accuracy: 1e-12)
+        XCTAssertEqual(CableCarSounds.humStep(0.7, target: 0, dt: 0), 0.7)
     }
 
     /// The scene's cable car is the game's: the track's squares, the two decks at their tables, the

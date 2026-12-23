@@ -79,6 +79,7 @@ import { readParkGround, PARK_CUTOFF } from './capture-park-ground.mjs';
 import { parkEdges, cityCurbs, wayLine, curbChunks, dressedBy, gridPieces, faceSplit, bandSplit, edgePart, edgeHash } from './park-edges.mjs';
 import { readDoorSounds, DOOR_EVENTS, doorClip } from './capture-door-sounds.mjs';
 import { readFootsteps, STEP_VARIANTS, STEP_PITCHES, stepClip, CUTOFF as STEP_CUTOFF } from './capture-footsteps.mjs';
+import { readCableSounds, CLACK_TAKES } from './capture-cable-sounds.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
 import { parkedFinish } from '../../waterfront/parked-detail.mjs';
 import { Figures as ParkFigures } from '../../waterfront/park-life/figures.js';
@@ -4363,6 +4364,25 @@ export async function exportScene(id = 'embarcadero') {
     const file = `audio/steps/${info.file}`;
     files.set(file, bytes);
     audio.footsteps.clips.push({ clip: info.clip, rate: info.rate, file });
+  }
+  // The cable cars' bell, their wheels' clatter and the cable's hum, which the game synthesises
+  // (waterfront/cable-car/audio.js): as rendered from its code (capture-cable-sounds.mjs), heard on
+  // the source; the app gives each the game's earshot from its eye (audio-rules.mjs) and plays the
+  // bell's strikes and the clatter's axles as frame() spaces them (`play`).
+  if (slice.cableCars) {
+    const sounds = readCableSounds();
+    if (!sounds) throw new Error('no cable car sounds: run node visionos/tools/capture-cable-sounds.mjs');
+    const put = (name) => {
+      const info = sounds.record.clips[name], bytes = sounds.files.get(name);
+      if (!info || !bytes) throw new Error(`no rendered cable car sound ${name}: run node visionos/tools/capture-cable-sounds.mjs`);
+      const file = `audio/cable/${info.file}`;
+      files.set(file, bytes);
+      return file;
+    };
+    audio.cable = {
+      source: sounds.record.source, bell: put('bell'), clacks: Array.from({ length: CLACK_TAKES }, (_, k) => put(`clack-${k}`)), hum: put('hum'),
+      play: sounds.record.play,
+    };
   }
   // A sign or a cone going over, and the splash of a cab going into the bay, which the game
   // synthesises: its own recipes as rendered from its code (capture-contact-synth.mjs), the knock

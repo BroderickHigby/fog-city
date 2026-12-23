@@ -555,6 +555,7 @@ public final class DriveLoop {
         // (whichever way it starts, the traffic is where the new drive has it, with no tick before it)
         defer { seeTraffic() }
         _ = core.takeEvents()
+        if cableTables != nil { _ = core.cableCarSounds() }
         result = nil
         count = nil
         note = nil
@@ -843,7 +844,11 @@ public final class DriveLoop {
                     // (boarding/handoff.mjs: getting in starts from the walker as last drawn)
                     if posesBoarding, frame.riderState == .approaching { handWalker() }
                     if hasStreetcars { streetcarsBefore = streetcarsNow; streetcarsNow = core.streetcarPoses() }
-                    if cableTables != nil { cableCarsBefore = cableCarsNow; cableCarsNow = core.cableCarPoses() }
+                    if cableTables != nil {
+                        cableCarsBefore = cableCarsNow; cableCarsNow = core.cableCarPoses()
+                        // (cable-car/audio.js hears the tick's bells and crossings once a frame)
+                        events += core.cableCarSounds()
+                    }
                     boatsBefore = boatsNow; boatsNow = core.boatPoses()
                     airTaxisBefore = airTaxisNow; airTaxisNow = core.airTaxiPoses()
                     readMarks(frame, into: &marks)

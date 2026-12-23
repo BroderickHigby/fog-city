@@ -91257,7 +91257,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 51;
+	var CORE_VERSION = 52;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -94689,6 +94689,25 @@ var FogCityDriveCore = (function(exports) {
 			return cable ? cable.crew().map((v) => finite(v)) : [];
 		}
 		/**
+		* The cable cars' sounds since the last call (core/cable-cars.mjs events, as main.js hands
+		* index.js's `events()` to cable-car/audio.js once a frame): a 'cable' event for each bell rung
+		* (`kind` 'bell', `count` strikes) and each crossing a car's wheels clatter over (`kind` 'clack',
+		* `speed` the car's m/s), at the car (x, y, z); `id` the car. Who hears them, and how loud, is the
+		* app's: it is the listener (audio-rules.mjs earshotGain); none without the line.
+		*/
+		function cableCarSounds() {
+			if (!cable) return [];
+			return cable.events().map((e) => ({
+				type: "cable",
+				kind: e.kind,
+				id: String(e.id),
+				x: finite(e.x),
+				y: finite(e.y),
+				z: finite(e.z),
+				...e.kind === "bell" ? { count: e.count ?? 2 } : { speed: finite(e.v ?? 0) }
+			}));
+		}
+		/**
 		* The cable car line as the app sets it up, or null without it: the cars' ids, the tables' ids
 		* and where each table's deck is turned now (index.js draw: the heading of the car last turned on
 		* it, its departure heading at first), the view's distances and the slot it measures the line's
@@ -94922,7 +94941,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 51,
+				coreVersion: 52,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -95155,6 +95174,7 @@ var FogCityDriveCore = (function(exports) {
 			cableCarInfo,
 			cableCarsPacked,
 			cableCarCrew,
+			cableCarSounds,
 			/** The streetcars' service state (service.mjs) and their track (alignment.mjs), for tests; null without the line. */
 			get streetcars() {
 				return rail;
@@ -95793,6 +95813,12 @@ var FogCityDriveCore = (function(exports) {
 			* pushing a car round on a table or idle at one.
 			*/
 			cableCarCrew: () => core.cableCarCrew(),
+			/**
+			* The cable cars' bells and wheels' clatter since the last call, as JSON text (drive-core.mjs
+			* cableCarSounds: [{ type: 'cable', kind: 'bell' | 'clack', id, x, y, z, count | speed }]); "[]"
+			* without the line. The app hears them at cable-car/audio-rules.mjs's earshot from its eye.
+			*/
+			cableCarSounds: () => JSON.stringify(core.cableCarSounds()),
 			/** The rivals between their last two ticks (alpha 0..1): POSE_FIELDS for each, one after another. */
 			rivals: (alpha) => core.rivalsPacked(alpha),
 			/**

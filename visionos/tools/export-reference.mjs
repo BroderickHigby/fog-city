@@ -1822,10 +1822,88 @@ export async function exportCableCarsReference() {
   return { source: 'waterfront/cable-car/index.js createCablecars draw, core/cable-cars.mjs', person: ['kind', 'matrix 16', 'clothes rgb', 'skin rgb'], calls, views };
 }
 
+export const CABLE_SOUNDS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-cable-sounds.json', import.meta.url);
+/**
+ * The cable cars' sounds: the raw calls over which the bridge's bells and crossings are recorded,
+ * and where the game's audio is listened to from for each: on the source, then further off (in the
+ * game's metres from the car, some up or down a hill), out past the clatter's earshot (80 m) and
+ * the bell's (170 m); and the distances from the line the hum is set for.
+ */
+export const REFERENCE_CABLE_SOUNDS = Object.freeze({
+  calls: 3600,
+  listeners: Object.freeze([[0, 0, 0], [2, 0, 2], [5, 1, 3], [0, 0, 9], [20, 3, -12], [60, 0, 40], [79.5, 0, 0], [100, 0, 100], [0, -30, 165], [171, 0, 0]]),
+  tracks: Object.freeze([0, 2, 4, 5, 12, 30, 44.9, 45, 60]),
+});
+
+/**
+ * The Powell–Hyde cable cars' sounds: the 'cable' events the bridge hands the app over
+ * REFERENCE_CABLE_SOUNDS.calls raw calls with the pedals up (and a few made up at the edges of the
+ * game's rules: a clatter at and just over its least speed, a bell rung once and six times), and
+ * what the game's own waterfront/cable-car/audio.js frame() schedules for each, heard from each of
+ * REFERENCE_CABLE_SOUNDS.listeners: every bell strike (its first partial) and wheel burst, when
+ * after the frame (s) and at what level; and the hum's level for each distance from the line.
+ */
+export async function exportCableSoundsReference() {
+  const { createCableAudio } = await import('../../waterfront/cable-car/audio.js');
+  const bridge = createBridge(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
+  const events = [];
+  for (let call = 1; call <= REFERENCE_CABLE_SOUNDS.calls; call++) {
+    bridge.tick(MODES.raw, 0, 0, 0, 0, 0);
+    for (const event of JSON.parse(bridge.cableCarSounds())) events.push({ call, event });
+  }
+  const bells = events.filter((e) => e.event.kind === 'bell'), clatters = events.filter((e) => e.event.kind === 'clack');
+  if (bells.length < 4 || clatters.length < 4) throw new Error(`too few cable car sounds in ${REFERENCE_CABLE_SOUNDS.calls} calls: ${bells.length} bells, ${clatters.length} crossings`);
+  const at = bells[0].event;
+  for (const made of [{ kind: 'clack', speed: 0.3 }, { kind: 'clack', speed: 0.31 }, { kind: 'bell', count: 1 }, { kind: 'bell', count: 6 }]) {
+    events.push({ call: 0, event: { type: 'cable', kind: made.kind, id: at.id, x: at.x, y: at.y, z: at.z, ...made } });
+  }
+  // (a context that writes down what the game's audio schedules, and plays nothing)
+  const log = [];
+  let lastGain = null;
+  const param = (value = 0) => ({ value, setValueAtTime(v) { this.value = v; }, exponentialRampToValueAtTime() {}, setTargetAtTime(v) { this.target = v; } });
+  const node = (more) => ({ connect: (next) => next, disconnect() {}, ...more });
+  const gains = [];
+  const ctx = {
+    state: 'running', currentTime: 0, sampleRate: 48000,
+    createGain() { const g = node({ gain: param(1) }); gains.push(g); lastGain = g; return g; },
+    createBuffer(channels, length) { const data = new Float32Array(length); return { getChannelData: () => data }; },
+    createBiquadFilter() { return node({ type: '', frequency: param(), Q: param() }); },
+    createBufferSource() {
+      return node({ buffer: null, loop: false, stop() {}, start(when, offset, duration) { if (duration !== undefined) log.push([1, when, lastGain.gain.value]); } });
+    },
+    createOscillator() {
+      const o = node({ type: '', frequency: param(), stop() {}, start(when) { if (when !== undefined && o.frequency.value === 1318) log.push([0, when, lastGain.gain.value]); } });
+      return o;
+    },
+  };
+  const audio = createCableAudio(ctx, node({}));
+  const hum = gains[0];
+  const r9 = (v) => Math.round(v * 1e9) / 1e9;
+  const cases = [];
+  for (const { call, event } of events) {
+    const heard = { ...event, v: event.speed };
+    for (const [dx, dy, dz] of REFERENCE_CABLE_SOUNDS.listeners) {
+      log.length = 0;
+      const listener = { x: event.x + dx, y: event.y + dy, z: event.z + dz };
+      audio.frame({ listener, events: [heard], track: Infinity });
+      cases.push({ call, event, listener: [listener.x, listener.y, listener.z], plays: log.map(([kind, when, volume]) => [kind, r9(when), r9(volume)]) });
+    }
+  }
+  const humLevels = REFERENCE_CABLE_SOUNDS.tracks.map((track) => {
+    audio.frame({ listener: { x: 0, y: 0, z: 0 }, events: [], track });
+    return [track, r9(hum.gain.target)];
+  });
+  return {
+    source: 'waterfront/cable-car/audio.js createCableAudio frame(), audio-rules.mjs earshotGain; core cableCarSounds',
+    play: ['kind (0 a bell strike, 1 a wheel burst)', 'seconds after the frame', 'level'],
+    calls: REFERENCE_CABLE_SOUNDS.calls, listeners: REFERENCE_CABLE_SOUNDS.listeners, cases, hum: humLevels,
+  };
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [GROVES_REFERENCE_FILE, text(await exportGrovesReference()), 'reference groves'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites'], [TURF_REFERENCE_FILE, text(await exportTurfReference()), 'reference turf'], [THATCH_REFERENCE_FILE, text(await exportThatchReference()), 'reference thatch'], [TRAIL_REFERENCE_FILE, text(await exportTrailLifeReference()), 'reference trail life'], [CABLE_CARS_REFERENCE_FILE, text(await exportCableCarsReference()), 'reference cable cars']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [GROVES_REFERENCE_FILE, text(await exportGrovesReference()), 'reference groves'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites'], [TURF_REFERENCE_FILE, text(await exportTurfReference()), 'reference turf'], [THATCH_REFERENCE_FILE, text(await exportThatchReference()), 'reference thatch'], [TRAIL_REFERENCE_FILE, text(await exportTrailLifeReference()), 'reference trail life'], [CABLE_CARS_REFERENCE_FILE, text(await exportCableCarsReference()), 'reference cable cars'], [CABLE_SOUNDS_REFERENCE_FILE, text(await exportCableSoundsReference()), 'reference cable sounds']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

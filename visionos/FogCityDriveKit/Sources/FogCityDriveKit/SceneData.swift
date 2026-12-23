@@ -238,6 +238,28 @@ public struct SceneManifest: Decodable {
             }
         }
         public var grind: Grind?
+        /// The cable cars' sounds as the game's cable-car/audio.js synthesises them
+        /// (capture-cable-sounds.mjs renders them heard on the source): one strike of the gripman's
+        /// bell, takes of one wheel's burst over a crossing (`clacks`), and two seconds of the cable's
+        /// hum that loop; and how frame() plays them (`play`: CableCarSounds).
+        public struct Cable: Decodable, Equatable {
+            public struct Play: Decodable, Equatable {
+                /// A ring's strikes apart (s) and at most how many.
+                public var strikeGap: Double
+                public var strikes: Int
+                /// The clatter: a truck's axles apart and the trucks apart (m), at the car's speed;
+                /// none under `clackMinV` m/s.
+                public var axleM: Double
+                public var truckM: Double
+                public var clackMinV: Double
+            }
+            public var source: String?
+            public var bell: String
+            public var clacks: [String]
+            public var hum: String
+            public var play: Play
+        }
+        public var cable: Cable?
         /// The people's footsteps as the game's street audio plays them (capture-footsteps.mjs): each
         /// of footsteps.mjs's four recordings at each of a walker's six pitches, dulled through the
         /// lowpass heard from the bonnet (`cutoff`, Hz); a "footstep" event names one by its `clip`

@@ -332,6 +332,12 @@ export function createBridge(sliceText, options = {}) {
      * pushing a car round on a table or idle at one.
      */
     cableCarCrew: () => core.cableCarCrew(),
+    /**
+     * The cable cars' bells and wheels' clatter since the last call, as JSON text (drive-core.mjs
+     * cableCarSounds: [{ type: 'cable', kind: 'bell' | 'clack', id, x, y, z, count | speed }]); "[]"
+     * without the line. The app hears them at cable-car/audio-rules.mjs's earshot from its eye.
+     */
+    cableCarSounds: () => JSON.stringify(core.cableCarSounds()),
     /** The rivals between their last two ticks (alpha 0..1): POSE_FIELDS for each, one after another. */
     rivals: (alpha) => core.rivalsPacked(alpha),
     /**

@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "97250218943d99e8"
  },
- "sceneVersion": "8abd0113860c5e35",
+ "sceneVersion": "337509f9a3ed4161",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -6474,6 +6474,24 @@
    ],
    "cutoff": 1450,
    "source": "waterfront/promenade/footsteps.mjs"
+  },
+  "cable": {
+   "source": "waterfront/cable-car/audio.js createCableAudio frame()",
+   "bell": "audio/cable/bell.wav",
+   "clacks": [
+    "audio/cable/clack-0.wav",
+    "audio/cable/clack-1.wav",
+    "audio/cable/clack-2.wav",
+    "audio/cable/clack-3.wav"
+   ],
+   "hum": "audio/cable/hum.wav",
+   "play": {
+    "strikeGap": 0.32,
+    "strikes": 4,
+    "axleM": 0.84,
+    "truckM": 4.7,
+    "clackMinV": 0.3
+   }
   },
   "grind": {
    "clips": [
@@ -62067,6 +62085,12 @@
   "audio/steps/step-4-3.wav": "8113cb1a7330b6e8f7469039260af3beff60df8f31e8386ef1cd2627f9a8c6c4",
   "audio/steps/step-4-4.wav": "f7594b85cce86775e306e1f5013162fb158ca95c195d14083a683b824790f8a0",
   "audio/steps/step-4-5.wav": "faa0f0dfd71b86aaf453e02c1eb7d53da7f004d6a2ed578af4e6c7e4c7ef4905",
+  "audio/cable/bell.wav": "7b4dd48e3395c8e317503672e3dd8c9231ea9b3bdb5d6ad2a35708bbd5af23ea",
+  "audio/cable/clack-0.wav": "58125485ec45cd2c9c1458442d8d2494571913076f751297be3a79e89532b641",
+  "audio/cable/clack-1.wav": "b84ec1fb453c7c1c6c447aba990f48faec17767315a1a8b6cb70c11d1f73fed2",
+  "audio/cable/clack-2.wav": "575ec5a59bb640d1d2e79f5d0946f1fd38604ed8d17aeb8854eb7f41c02a2be7",
+  "audio/cable/clack-3.wav": "a70fd282c7bf0cb4310533a10ac0c3507fffa75412bbac9021f8d36877966100",
+  "audio/cable/hum.wav": "9764aae636cf1c48783b2f4a5dac37954ae4aa607c7bb6448bb69b502402e257",
   "audio/contact/sign-knock-0.wav": "83739f556990bfa4ecf1701268892d721399d5ac333c8f5e332af5ccfdfb74c5",
   "audio/contact/sign-knock-1.wav": "040d1d50e5671d1612626f34e74c507b44fd65606755029e5f913c877762ab89",
   "audio/contact/sign-knock-2.wav": "6f1b6eae8f99273da5b8b78f63da4e2b8a210c4d644edb4350062b306cc53cab",

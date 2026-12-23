@@ -1,0 +1,185 @@
+{
+ "format": "fog-city-vision-cable-sounds",
+ "formatVersion": 1,
+ "inputs": {
+  "waterfront/cable-car/audio.js": "e829fe6523dd13d638a3494398040cda9a4de4b8dcf5f1b8d65f3fb8e72358ee",
+  "waterfront/cable-car/audio-rules.mjs": "f3dae93abf0bbbd59c21f21f5b67b27b58ac90d23982a69a6d76d6867c7a55c8",
+  "render": "ce0bc03baefa55e0d7fa177398fa4c1a565f174cd22fb9855b0b48b2434ec5ef",
+  "visionos/tools/capture-cable-sounds.mjs": "044f221c75c81f166f635b48d9165c416aecfe21ea244e4caec81d02dad4d842",
+  "visionos/tools/cable-sounds-entry.mjs": "deccf669558b9c622e12d0f03bcd1b1a13557f65a2f6f7742b5ebe60032cac9d"
+ },
+ "source": "waterfront/cable-car/audio.js createCableAudio frame()",
+ "rendered": {
+  "channels": "mono",
+  "rate": 48000,
+  "bus": 1,
+  "heard": "on the source (earshot gain 1)"
+ },
+ "play": {
+  "strikeGap": 0.32,
+  "strikes": 4,
+  "axleM": 0.84,
+  "truckM": 4.7,
+  "clackMinV": 0.3
+ },
+ "clips": {
+  "bell": {
+   "file": "bell.wav",
+   "sound": "bell",
+   "filters": [],
+   "sha256": "7b4dd48e3395c8e317503672e3dd8c9231ea9b3bdb5d6ad2a35708bbd5af23ea",
+   "bytes": 179564,
+   "rate": 48000,
+   "seconds": 1.87,
+   "peak": 0.51439,
+   "rms": 0.05213
+  },
+  "clack-0": {
+   "file": "clack-0.wav",
+   "sound": "clack",
+   "seed": 7919,
+   "filters": [
+    [
+     "bandpass",
+     1252.55,
+     2.5
+    ],
+    [
+     "bandpass",
+     1112.17,
+     2.5
+    ],
+    [
+     "bandpass",
+     1165.19,
+     2.5
+    ],
+    [
+     "bandpass",
+     1462.99,
+     2.5
+    ]
+   ],
+   "sha256": "58125485ec45cd2c9c1458442d8d2494571913076f751297be3a79e89532b641",
+   "bytes": 9598,
+   "rate": 48000,
+   "seconds": 0.09952,
+   "peak": 0.04447,
+   "rms": 0.00576
+  },
+  "clack-1": {
+   "file": "clack-1.wav",
+   "sound": "clack",
+   "seed": 15838,
+   "filters": [
+    [
+     "bandpass",
+     1287.06,
+     2.5
+    ],
+    [
+     "bandpass",
+     1214.58,
+     2.5
+    ],
+    [
+     "bandpass",
+     1538.33,
+     2.5
+    ],
+    [
+     "bandpass",
+     1154.12,
+     2.5
+    ]
+   ],
+   "sha256": "b84ec1fb453c7c1c6c447aba990f48faec17767315a1a8b6cb70c11d1f73fed2",
+   "bytes": 9650,
+   "rate": 48000,
+   "seconds": 0.10006,
+   "peak": 0.04413,
+   "rms": 0.00545
+  },
+  "clack-2": {
+   "file": "clack-2.wav",
+   "sound": "clack",
+   "seed": 23757,
+   "filters": [
+    [
+     "bandpass",
+     1321.58,
+     2.5
+    ],
+    [
+     "bandpass",
+     1316.98,
+     2.5
+    ],
+    [
+     "bandpass",
+     1411.48,
+     2.5
+    ],
+    [
+     "bandpass",
+     1345.25,
+     2.5
+    ]
+   ],
+   "sha256": "575ec5a59bb640d1d2e79f5d0946f1fd38604ed8d17aeb8854eb7f41c02a2be7",
+   "bytes": 9894,
+   "rate": 48000,
+   "seconds": 0.1026,
+   "peak": 0.05744,
+   "rms": 0.00619
+  },
+  "clack-3": {
+   "file": "clack-3.wav",
+   "sound": "clack",
+   "seed": 31676,
+   "filters": [
+    [
+     "bandpass",
+     1356.09,
+     2.5
+    ],
+    [
+     "bandpass",
+     1419.38,
+     2.5
+    ],
+    [
+     "bandpass",
+     1284.63,
+     2.5
+    ],
+    [
+     "bandpass",
+     1536.38,
+     2.5
+    ]
+   ],
+   "sha256": "a70fd282c7bf0cb4310533a10ac0c3507fffa75412bbac9021f8d36877966100",
+   "bytes": 9802,
+   "rate": 48000,
+   "seconds": 0.10165,
+   "peak": 0.04581,
+   "rms": 0.00469
+  },
+  "hum": {
+   "file": "hum.wav",
+   "sound": "hum",
+   "filters": [],
+   "sha256": "9764aae636cf1c48783b2f4a5dac37954ae4aa607c7bb6448bb69b502402e257",
+   "bytes": 192044,
+   "rate": 48000,
+   "seconds": 2,
+   "peak": 0.04022,
+   "rms": 0.01921
+  }
+ },
+ "capturedWith": {
+  "browser": "chromium 158.0.8127.88",
+  "platform": "linux"
+ }
+}

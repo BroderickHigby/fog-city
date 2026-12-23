@@ -79,6 +79,25 @@ public struct CableCarInfo: Decodable, Equatable {
         return best.squareRoot()
     }
 
+    /// The point of the line (of every sixth metre of its path) nearest (x, z), and how far it is.
+    public func nearestTrack(x: Double, z: Double) -> (x: Double, z: Double, distance: Double) {
+        var best = Double.infinity
+        var at = (x: x, z: z)
+        var i = 0
+        let points = view.track
+        while i + 1 < points.count {
+            let dx = points[i] - x
+            let dz = points[i + 1] - z
+            let d = dx * dx + dz * dz
+            if d < best {
+                best = d
+                at = (x: points[i], z: points[i + 1])
+            }
+            i += 2
+        }
+        return (x: at.x, z: at.z, distance: best.squareRoot())
+    }
+
     /// Whether index.js view() draws the line at all for a viewer at (x, z).
     public func shown(x: Double, z: Double) -> Bool {
         trackDistance(x: x, z: z) < view.viewM
@@ -262,5 +281,102 @@ public enum CableCarPeople {
             }
         }
         return out
+    }
+}
+
+/// The cable cars' sounds as the web game's waterfront/cable-car/audio.js hears them once a frame
+/// (frame({ listener, events, track })), for clips rendered from its own code heard on the source
+/// (SceneManifest.Audio.Cable): each sound falls with the square of its distance from the listener
+/// to nothing at its earshot (audio-rules.mjs earshotGain); a bell rings min(4, count) strikes
+/// 0.32 s apart; a crossing clatters under each axle of each truck at the car's speed, over 0.3 m/s
+/// only; the hum follows the listener's distance from the line, eased with a quarter-second time
+/// constant. The game hears from its camera, as the app does from the eye.
+public enum CableCarSounds {
+    public enum Kind: String { case hum, bell, clack }
+
+    /// audio-rules.mjs EARSHOT: silent from here on (m).
+    public static func earshot(_ kind: Kind) -> Double {
+        switch kind {
+        case .hum: return 45
+        case .bell: return 170
+        case .clack: return 80
+        }
+    }
+
+    /// audio-rules.mjs NEAR: at full level within this (m).
+    public static func near(_ kind: Kind) -> Double {
+        switch kind {
+        case .hum: return 4
+        case .bell: return 8
+        case .clack: return 4
+        }
+    }
+
+    /// audio-rules.mjs earshotGain: 1 at the source, falling with the square of distance to 0 at the earshot.
+    public static func earshotGain(_ kind: Kind, _ metres: Double) -> Double {
+        let far = earshot(kind)
+        let close = near(kind)
+        guard metres < far else { return 0 }
+        if metres <= close { return 1 }
+        let u = 1 - (metres - close) / (far - close)
+        return u * u
+    }
+
+    /// One clip to play for an event: the bell or a clatter take, `delay` s after the event, at
+    /// `gain` against the clip as rendered (linear), at (x, y, z) in the game's coordinates.
+    public struct Play: Equatable {
+        public var kind: Kind
+        public var take: Int
+        public var delay: Double
+        public var gain: Double
+        public var x: Double
+        public var y: Double
+        public var z: Double
+
+        public init(kind: Kind, take: Int, delay: Double, gain: Double, x: Double, y: Double, z: Double) {
+            self.kind = kind; self.take = take; self.delay = delay; self.gain = gain; self.x = x; self.y = y; self.z = z
+        }
+    }
+
+    /// What frame() plays for one 'cable' event heard at `listener` (none for another event, out of
+    /// earshot, or a car clattering slower than the clatter's least speed). A clatter's bursts take
+    /// the `takes` rendered takes in turn from `nextTake`, which it moves on.
+    public static func plays(_ event: DriveEvent, listener: SIMD3<Double>, play: SceneManifest.Audio.Cable.Play, takes: Int, nextTake: inout Int) -> [Play] {
+        guard event.type == "cable", let x = event.x, let z = event.z else { return [] }
+        let y = event.y ?? 0
+        let dx = x - listener.x
+        let dy = y - listener.y
+        let dz = z - listener.z
+        let d = (dx * dx + dy * dy + dz * dz).squareRoot()
+        if event.kind == "bell" {
+            let g = earshotGain(.bell, d)
+            guard g > 0 else { return [] }
+            let strikes = min(play.strikes, max(event.count ?? 2, 0))
+            return (0..<strikes).map { k in Play(kind: .bell, take: 0, delay: Double(k) * play.strikeGap, gain: g, x: x, y: y, z: z) }
+        }
+        guard event.kind == "clack", takes > 0 else { return [] }
+        let v = event.speed ?? 0
+        let g = earshotGain(.clack, d)
+        guard g > 0, v > play.clackMinV else { return [] }
+        let truck = play.truckM / v
+        let axle = play.axleM / v
+        var out: [Play] = []
+        for delay in [0, axle, truck, truck + axle] {
+            out.append(Play(kind: .clack, take: nextTake % takes, delay: delay, gain: g, x: x, y: y, z: z))
+            nextTake += 1
+        }
+        return out
+    }
+
+    /// The hum's level against its clip as rendered for a listener `track` m from the line.
+    public static func humTarget(track: Double) -> Double {
+        earshotGain(.hum, track)
+    }
+
+    /// The hum's level after `dt` s easing from `current` toward `target` (Web Audio's
+    /// setTargetAtTime with frame()'s 0.25 s time constant).
+    public static func humStep(_ current: Double, target: Double, dt: Double) -> Double {
+        guard dt > 0 else { return current }
+        return target + (current - target) * exp(-dt / 0.25)
     }
 }

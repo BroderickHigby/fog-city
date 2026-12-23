@@ -1471,9 +1471,22 @@ Only rendering, head tracking, comfort and native input live in Swift.
   of the view; the drive still runs it. Not carried: the running-board riders of the car nearest
   the camera (within 60 m), which the game swaps for its skinned park bodies holding the poles
   (`cablecar-jump/riders.js`, on in every game; the app draws the plain figures there, as the
-  game does farther off), the player's own ride on a car (`cablecar-jump/`), the bell, wheels'
-  clatter and the cable's hum (the core sends the game's `bell` and `clack` events), and the
-  night glow of its windows (the drive is by day).
+  game does farther off), the player's own ride on a car (`cablecar-jump/`), and the night glow
+  of its windows (the drive is by day). The line's sounds are the game's too
+  (`cable-car/audio.js`, run once a frame by `main.js` with the camera as the listener): the
+  gripman's bell, the wheels' clatter over each crossing and the hum of the cable in its slot,
+  which the game synthesises, rendered from its own code in Chromium's offline Web Audio heard on
+  the source (`tools/capture-cable-sounds.mjs`, `Resources/CableSounds`: one strike of the bell,
+  four takes of a wheel's burst, two seconds of hum that loop without a seam; `--check` in the
+  Node job; the scene's `audio.cable`). The core hands each tick's bells and crossings to the
+  app (`cableCarSounds`, the events the game's line raises), and the kit hears them by the
+  game's rules (`CableCarSounds`: `audio-rules.mjs`'s earshots, 170 m for the bell, 80 m for the
+  clatter and 45 m for the hum, falling with the square of distance from the eye; a ring's
+  strikes 0.32 s apart, at most four; a burst under each axle of each truck at the car's speed,
+  none under 0.3 m/s; the hum eased to its level with a quarter-second constant). The app
+  (`CableCarAudio`) plays the bell and the clatter from the car and the hum from the nearest
+  stretch of the line, with RealityKit's own fall-off off, so the level is the game's and the
+  direction is the headset's (the game plays them without one).
 - **Taxi shifts.** The launcher's third drive: the web game's fares along the waterfront, from
   the Ferry Building on. The game books a ride with its own dispatch (`city-dispatch.mjs`
   `createCityDispatch`) over the streets it can reach; here those are the course's own 31
@@ -1985,7 +1998,9 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     `model.js` the core follows. Also its people: the riders, crews and waiting lines the core
     hands are where `index.js` `draw` puts its figures, in its colours, for viewers at both
     tables and at Hyde & Bay over 45 s (408 views), and the bridge hands them; the drift guard
-    pins `draw`'s people lines.
+    pins `draw`'s people lines. Also its sounds: the core hands the bells and crossings the game's
+    line raises each tick, and the bridge and the bundle hand the same; the drift guard pins
+    `audio.js`'s and `audio-rules.mjs`'s lines that the kit's `CableCarSounds` follows.
   - the aprons, pier floors and decks (`decks.spec-node.mjs`): the slice's decks are parts of
     the game's own plan and were checked; the core's tyre height equals `main.js`'s, put
     together on the whole city with its page modules, at every point 2 m along and 0.5 m across
@@ -2697,7 +2712,12 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   drawing them between its ticks, and for 21 views of `index.js`'s own draw (viewers at both
   tables and at Hyde & Bay, ticks 1 to 7,800) as many cars whole and far, each board, the decks'
   turn and every figure where `CableCarPeople` places one, in the scene's colours; and the
-  scene's cable car is the game's track, decks, car, boards, far car and figures.
+  scene's cable car is the game's track, decks, car, boards, far car and figures. Their sounds:
+  the bells and crossings the core hands over Node's first 3,600 raw calls, the same under
+  JavaScriptCore (`reference-cable-sounds.json`), and for each, heard from ten places from on the
+  car to past the bell's earshot (and four made up at the rules' edges), the strikes and bursts
+  `audio.js` `frame()` schedules, at the same moments and levels as `CableCarSounds` plays them;
+  the hum's level off the line; and the loop handing out the core's `cable` events.
 - **Hosted Apple silicon Mac** (macOS 26 or 15, no signing)
   - `swift test` of FogCityDriveKit: the reference drive replayed in Apple's JavaScriptCore
     against Node's frames, tick timing (also with the JIT off), rig, clock, controls, comfort,
@@ -3977,6 +3997,12 @@ The cloud cannot measure or judge these:
     planks 3 to 8 mm over the deck), whether a car flickers as it changes between its whole and
     far models at 170 m and its people come and go at 140 m, and what the line adds to the frame
     time with a car near (up to some 60 figures, one entity each).
+81. **The cable cars' sounds** (Dec 23: `CableCarAudio`, the scene's `audio/cable`): at Hyde St
+    and Bay St and by the Hyde & Beach turntable, say whether the bell, the clatter of a car
+    crossing a street and the cable's hum sound as on the web game, whether they come from the
+    car and the slot as the head turns, whether the hum loops without a click and follows the
+    distance from the line smoothly, and whether a ring heard 150 m off is about as faint as the
+    game's (the level is the game's; RealityKit's own fall-off is off).
 
 ## Street scenery from the running game
 

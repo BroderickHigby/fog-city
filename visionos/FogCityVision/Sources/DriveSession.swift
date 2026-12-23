@@ -130,6 +130,8 @@ final class DriveSession {
     private var streetcars: Streetcars?
     /// The Powell–Hyde cable cars (the game's line and cars; the drive says where), or nil with -cableCars NO.
     private var cableCars: CableCarsView?
+    /// Their bell, clatter and hum (the game's cable-car/audio.js, heard from the eye).
+    private var cableAudio: CableCarAudio?
     /// The cab's model, which the game hides while the cab is in the bay and flashes once it is put
     /// back ashore (the frame's cabHidden), the rider in it with it.
     private var cabModel: Entity?
@@ -940,7 +942,10 @@ final class DriveSession {
                     world.addChild(line.root)
                     cableCars = line
                     let triangles = scene.triangles["track"] ?? 0
-                    say("\(info.cars.count) cable cars on the Powell–Hyde line between \(info.tables.map(\.name).joined(separator: " and ")) (track \(triangles) triangles)")
+                    if let sounds = manifest.audio.cable {
+                        cableAudio = CableCarAudio(spec: sounds, info: info, world: world, dir: dir, gainDb: model.contactGainDb)
+                    }
+                    say("\(info.cars.count) cable cars on the Powell–Hyde line between \(info.tables.map(\.name).joined(separator: " and ")) (track \(triangles) triangles, \(cableAudio?.loaded ?? 0) sounds)")
                 } catch {
                     say("could not load the cable cars \(scene.file): \(error)")
                 }
@@ -1322,6 +1327,7 @@ final class DriveSession {
         audio?.stop()
         contact?.stop()
         horn?.stop()
+        cableAudio?.stop()
         hornKey = HornKey()
         head.stop()
         loaded = false
@@ -1389,6 +1395,7 @@ final class DriveSession {
             case "sound": contact?.play(event, carY: out.frame[.y])
             case "door": contact?.door(event)
             case "footstep": footsteps?.play(event)
+            case "cable": cableAudio?.play(event, eye: out.rig.eyeInGame)
             case "rumble": if model.rumble, let pulse = RumblePulse(event) { input.rumble(pulse) }
             case "water": waterSplash?.begin(event)
             case "store": model.raceKept = runner.kept
@@ -1488,6 +1495,7 @@ final class DriveSession {
         streetcars?.update(out.streetcars, viewer: e)
         streetcars?.riders(out.streetcarRiders, poses: out.streetcars, viewer: e)
         cableCars?.update(out.cableCars, crew: out.cableCrew, viewer: e)
+        cableAudio?.update(dt: dt, eye: e)
         cabRider?.update(out.frame, dt: running ? dt : 0, boarding: out.boarding)
         showCab(out.frame)
         waterSplash?.update(out.frame)

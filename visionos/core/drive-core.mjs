@@ -104,7 +104,7 @@ import { createKites } from './kites.mjs';
 import { createTrailLife } from './trail-life.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 51;
+export const CORE_VERSION = 52;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -2882,6 +2882,20 @@ export function createDriveCore(source, options = {}) {
     return cable ? cable.crew().map((v) => finite(v)) : [];
   }
   /**
+   * The cable cars' sounds since the last call (core/cable-cars.mjs events, as main.js hands
+   * index.js's `events()` to cable-car/audio.js once a frame): a 'cable' event for each bell rung
+   * (`kind` 'bell', `count` strikes) and each crossing a car's wheels clatter over (`kind` 'clack',
+   * `speed` the car's m/s), at the car (x, y, z); `id` the car. Who hears them, and how loud, is the
+   * app's: it is the listener (audio-rules.mjs earshotGain); none without the line.
+   */
+  function cableCarSounds() {
+    if (!cable) return [];
+    return cable.events().map((e) => ({
+      type: 'cable', kind: e.kind, id: String(e.id), x: finite(e.x), y: finite(e.y), z: finite(e.z),
+      ...(e.kind === 'bell' ? { count: e.count ?? 2 } : { speed: finite(e.v ?? 0) }),
+    }));
+  }
+  /**
    * The cable car line as the app sets it up, or null without it: the cars' ids, the tables' ids
    * and where each table's deck is turned now (index.js draw: the heading of the car last turned on
    * it, its departure heading at first), the view's distances and the slot it measures the line's
@@ -3134,7 +3148,7 @@ export function createDriveCore(source, options = {}) {
      * (tour-traffic.mjs info). Null without traffic.
      */
     waiting: () => (guide ? { kind: guide.waitingFor, greenIn: guide.signalWait, passing: guide.passing.info() } : null),
-    trafficInfo, trafficPacked, streetcarInfo, streetcarsPacked, streetcarRidersPacked, cableCarInfo, cableCarsPacked, cableCarCrew,
+    trafficInfo, trafficPacked, streetcarInfo, streetcarsPacked, streetcarRidersPacked, cableCarInfo, cableCarsPacked, cableCarCrew, cableCarSounds,
     /** The streetcars' service state (service.mjs) and their track (alignment.mjs), for tests; null without the line. */
     get streetcars() { return rail; },
     /** The cable cars' service (core/cable-cars.mjs: state, nearby, yieldPoints, events), for tests; null without the line. */

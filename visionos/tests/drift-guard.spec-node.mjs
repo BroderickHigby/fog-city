@@ -5576,3 +5576,58 @@ test('the cable cars still run, meet the cab, give way to and are given way by t
   ], 'drive-core.mjs');
   assert.deepEqual(missed, [], 'lines of the game or of the app that have moved');
 });
+
+test('the cable cars still sound as cable-car/audio.js does, and the app hears them by its rules', () => {
+  const audio = read('waterfront/cable-car/audio.js'), rules = read('waterfront/cable-car/audio-rules.mjs'), main = read('waterfront/main.js');
+  const core = read('visionos/core/drive-core.mjs'), kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/CableCars.swift');
+  const app = read('visionos/FogCityVision/Sources/CableCarAudio.swift'), session = read('visionos/FogCityVision/Sources/DriveSession.swift');
+  const loop = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveLoop.swift');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // (the rules the kit's CableCarSounds carries: the earshots, the strikes and the clatter's axles)
+  inOrder(rules, [
+    'export const EARSHOT = Object.freeze({ hum: 45, bell: 170, clack: 80 });', 'const NEAR = Object.freeze({ hum: 4, bell: 8, clack: 4 });',
+    'if (!(metres < far)) return 0;', 'if (metres <= near) return 1;', 'const u = 1 - (metres - near) / (far - near);', 'return u * u;',
+  ], 'audio-rules.mjs');
+  inOrder(audio, [
+    'frame({ listener, events = [], track = Infinity, aboard = false, muted = false }) {',
+    "const target = muted ? 0 : earshotGain('hum', aboard ? 0 : track) * (aboard ? 1.3 : 1);",
+    'hum.gain.setTargetAtTime(target * 0.09, ctx.currentTime, 0.25);',
+    'const d = Math.hypot(ev.x - listener.x, (ev.y ?? 0) - (listener.y ?? 0), ev.z - listener.z);',
+    "const g = earshotGain('bell', ev.player || aboard ? Math.min(d, 6) : d);",
+    'for (let k = 0; k < Math.min(4, ev.count ?? 2); k++) strike(k * 0.32, 0.3 * g);',
+    "const g = earshotGain('clack', aboard ? Math.min(d, 3) : d);", 'if (g <= 0 || !(ev.v > 0.3)) continue;',
+    'const truck = 4.7 / ev.v, axle = 0.84 / ev.v;', 'for (const t of [0, axle, truck, truck + axle]) clack(t, 0.22 * g);',
+  ], 'cable-car/audio.js');
+  inOrder(main, [
+    'cableAudio = createCableAudio(audioContext, bus);',
+    'cableAudio?.frame({ listener: camera.position, events: cablecars.events(), track: cablecars.trackDistance(camera.position.x, camera.position.z), aboard: onCableNow, muted });',
+  ], 'main.js');
+  inOrder(core, [
+    'function cableCarSounds() {', 'return cable.events().map((e) => ({',
+    "type: 'cable', kind: e.kind, id: String(e.id), x: finite(e.x), y: finite(e.y), z: finite(e.z),",
+    "...(e.kind === 'bell' ? { count: e.count ?? 2 } : { speed: finite(e.v ?? 0) }),",
+  ], 'drive-core.mjs');
+  inOrder(kit, [
+    'case .hum: return 45', 'case .bell: return 170', 'case .clack: return 80',
+    'case .hum: return 4', 'case .bell: return 8', 'case .clack: return 4',
+    'guard metres < far else { return 0 }', 'if metres <= close { return 1 }', 'let u = 1 - (metres - close) / (far - close)',
+    'let d = (dx * dx + dy * dy + dz * dz).squareRoot()',
+    'let strikes = min(play.strikes, max(event.count ?? 2, 0))',
+    'guard g > 0, v > play.clackMinV else { return [] }', 'let truck = play.truckM / v', 'let axle = play.axleM / v', 'for delay in [0, axle, truck, truck + axle] {',
+    'return target + (current - target) * exp(-dt / 0.25)',
+  ], 'CableCars.swift');
+  inOrder(loop, ['cableCarsBefore = cableCarsNow; cableCarsNow = core.cableCarPoses()', 'events += core.cableCarSounds()'], 'DriveLoop.swift');
+  // (the game's level only: RealityKit adds no fall-off of its own)
+  inOrder(app, ['var spatial = SpatialAudioComponent(gain: min(0, gainDb))', 'spatial.distanceAttenuation = .rolloff(factor: 0)', 'emitter.components.set(spatial)', 'humEmitter.components.set(spatial)'], 'CableCarAudio.swift');
+  inOrder(session, ['case "cable": cableAudio?.play(event, eye: out.rig.eyeInGame)', 'cableAudio?.update(dt: dt, eye: e)'], 'DriveSession.swift');
+  assert.deepEqual(missed, [], 'lines of the game or of the app that have moved');
+});

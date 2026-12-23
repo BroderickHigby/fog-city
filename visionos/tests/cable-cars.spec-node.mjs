@@ -79,19 +79,23 @@ test('the slice carries the line the game builds on its whole city, and its sign
   console.log(`  ${line.route.path.count} points, ${line.route.stops.length} stops, ${line.route.signals.length} signals (${line.phases.filter(Boolean).length} with phases), ${checked} aspects checked`);
 });
 
-test('the core steps the game\'s own cable cars, index.js run beside it, on every tick of a drive among the traffic', async () => {
+test('the core steps the game\'s own cable cars, index.js run beside it, on every tick of a drive among the traffic, and hands the bells and clatter its audio hears', async () => {
   const { loaded, game } = await gameLine();
   const core = createDriveCore(sliceText, { traffic: true });
   assert.deepEqual(core.cableCars.state, initialCableState(line.route, { cars: 6 }));
   assert.deepEqual(core.cableCars.state, game.state);
   const tables = () => game.info().tables.map((t) => t.angle);
-  let guests = guestsOf(core), ran = 0, signal = 0, turned = 0;
+  let guests = guestsOf(core), ran = 0, signal = 0, turned = 0, bells = 0, clacks = 0;
   for (let t = 0; t < 150 * 60; t++) {
     core.stepAssist({ cruise: 13.41 });
     game.update({ dt: DT, vehicles: cableVehicles(core), people: guests, aspect: (node, edge) => signalAspect(loaded.intersections.controls, node, edge, t + 1), driven: null });
     game.view(core.car, DT);
     guests = guestsOf(core);
     assert.deepEqual(core.cableCars.state, game.state, `tick ${t + 1}`);
+    // (main.js: `cableAudio?.frame({ ..., events: cablecars.events(), ... })` once a frame; here a frame a tick)
+    const heard = game.events().map((e) => ({ type: 'cable', kind: e.kind, id: String(e.id), x: e.x, y: e.y, z: e.z, ...(e.kind === 'bell' ? { count: e.count } : { speed: e.v }) }));
+    assert.deepEqual(core.cableCarSounds(), heard, `tick ${t + 1}: the sounds`);
+    for (const e of heard) if (e.kind === 'bell') bells++; else clacks++;
     if (t % 30 === 0) {
       // (what the cab and the traffic meet of them, and where the app draws them, as index.js has it)
       assert.deepEqual(core.cableCars.yieldPoints(), game.yieldPoints());
@@ -113,7 +117,8 @@ test('the core steps the game\'s own cable cars, index.js run beside it, on ever
     if (game.state.cars.some((c) => c.hold === 'signal')) signal++;
   }
   assert.ok(ran > 100 * 60 && signal > 30 * 60 && turned > 0, `ran ${ran}, held at a light ${signal}, turned ${turned}`);
-  console.log(`  ${ran} ticks with a car at the cable's speed, ${signal} with one at a red light, ${turned} samples with one turning on a table`);
+  assert.ok(bells > 10 && clacks > 20, `${bells} bells, ${clacks} clatters`);
+  console.log(`  ${ran} ticks with a car at the cable's speed, ${signal} with one at a red light, ${turned} samples with one turning on a table; ${bells} bells rung and ${clacks} crossings clattered over`);
 });
 
 test('each car shows the board of its leg as index.js draws it, the Powell & Market board once it has turned at Hyde & Beach', async () => {
@@ -340,8 +345,13 @@ test('the app is handed the cable cars: the line\'s tables and view, each car\'s
   const crew = bridge.cableCarCrew();
   assert.equal((crew.length - 2) % CABLE_CREW_FIELDS.length, 0);
   assert.ok(crew.length >= 2 + 2 * CABLE_CREW_FIELDS.length);
+  // (the bells and clatter since the last call, as JSON; drained by the call)
+  const sounds = JSON.parse(bridge.cableCarSounds());
+  assert.ok(Array.isArray(sounds) && sounds.every((e) => e.type === 'cable' && (e.kind === 'bell' ? e.count > 0 : e.kind === 'clack' && e.speed >= 0)));
+  assert.equal(bridge.cableCarSounds(), '[]');
   const quiet = createBridge(sliceText, { cableCars: false });
   assert.equal(quiet.cableCars(), 'null');
+  assert.equal(quiet.cableCarSounds(), '[]');
   assert.equal(quiet.cableCarPoses().length, 0);
   assert.equal(quiet.cableCarCrew().length, 0);
   const sandbox = { console };
@@ -351,4 +361,5 @@ test('the app is handed the cable cars: the line\'s tables and view, each car\'s
   for (let t = 0; t < 300; t++) { bundled.tick(0, 0, 0, 1); plainBridge.tick(0, 0, 0, 1); }
   assert.deepEqual(Array.from(bundled.cableCarPoses()), Array.from(plainBridge.cableCarPoses()));
   assert.deepEqual(Array.from(bundled.cableCarCrew()), Array.from(plainBridge.cableCarCrew()));
+  assert.equal(bundled.cableCarSounds(), plainBridge.cableCarSounds());
 });

@@ -494,6 +494,13 @@ public final class DriveCore {
         CableCarCrew(packed: numbers("cableCarCrew"), tables: tables)
     }
 
+    /// The cable cars' bells and wheels' clatter since the last call: 'cable' events (`kind` "bell"
+    /// with `count` strikes, or "clack" with the car's `speed`), at the car (x, y, z); none without
+    /// the line. CableCarSounds hears them as the game's audio does.
+    public func cableCarSounds() -> [DriveEvent] {
+        decoded([DriveEvent].self, "cableCarSounds", none: "[]") ?? []
+    }
+
     /// The opening race from its grid: `rivals` of the game's field (0...7, in its order) and the seed
     /// of its grid draw. The count begins on the next tick. `kept`: what the device remembers between
     /// races (the web game's localStorage: the NOS hint's record, the ghost's runs); a "store" event
