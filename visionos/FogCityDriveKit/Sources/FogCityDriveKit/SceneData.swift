@@ -1153,6 +1153,21 @@ public struct SceneManifest: Decodable {
         public var roughness: Double
         public var specular: Double
         public var sky: Sky
+        /// The surf line along the shore (the game's BAY_FOAM surf at its first frame): `node` of the
+        /// file, a square of `cellM` a quad at `y` (just over the body), see-through by the foam's
+        /// own picture (a cell of it a square, `texelM` a texel, `levels` mip levels) and glowing in
+        /// the game's foam light, `material`. It stands still: the waves' drift is not its.
+        public struct Surf: Decodable {
+            public var node: String
+            public var material: String
+            public var squares: Int
+            public var triangles: Int
+            public var y: Double
+            public var texelM: Double
+            public var levels: Int
+        }
+        /// Nil in a scene exported before the surf.
+        public var surf: Surf?
     }
     /// Nil in a scene exported before the bay's own water (the bay then one colour, as before Dec 23).
     public var bay: Bay?

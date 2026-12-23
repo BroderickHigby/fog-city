@@ -94,6 +94,17 @@ export const BAY_SPECULAR = 0.25;
 /** The bay's sky picture holds the scene's light times this (the clouds' scene light reaches past 1): the app lights from it this much higher. */
 export const BAY_SKY_SCALE = 0.5;
 
+/**
+ * The surf line along the shore (BAY_FOAM), as the game draws it at its first frame: the 20 m squares
+ * of the body's field within `reachM` of the game's shore and on its water side, within `nearM` of
+ * the slice's tiles, each a cell of a grey picture of how much foam the game mixes in (`texelM` a
+ * texel, `gutterPx` of the world round it so the filter never reads the next cell), with its own
+ * `levels` of mips (each cell halving in step), laid `y` up as quads in a see-through glow.
+ */
+export const SURF = Object.freeze({ reachM: 18, texelM: 0.5, cellPx: 48, gutterPx: 4, levels: 5, nearM: 1000, y: -0.035 });
+export const SURF_PICTURE = 'VisionSurf';
+const SLICE_FILE = 'visionos/FogCityVision/Resources/embarcadero.slice.json';
+
 /** The game's lines this tool mirrors, exactly (the drift guard reads them too). */
 export const GAME_LINES = Object.freeze({
   'waterfront/art/water.js': [
@@ -130,7 +141,23 @@ export const GAME_LINES = Object.freeze({
     'F = min(F, mix(1.0, uLookWater.x, smoothstep(250.0, 4500.0, dist)));',
     'body *= uLookWater.y;',
   ],
+  'waterfront/bay-water/shader.js#foam': [
+    'float expo = mix(0.3, 1.0, smoothstep(-2600.0, -6200.0, p.x));',
+    'float fn = texture2D(tWater, p * (1.0 / 7.3) + uBayDrift.zw * 9.0).g;',
+    'float fn2 = texture2D(tWater, ROT_C * p * (1.0 / 23.0) - uBayDrift.xy * 6.0).r;',
+    'float broken = smoothstep(0.38, 0.62, fn * 0.55 + fn2 * 0.55);',
+    'float wobble = (fn - 0.5) * 6.0 + (fn2 - 0.5) * 4.0;',
+    'float edge = 1.0 - smoothstep(1.5, 4.0 + 7.0 * expo, bayShore + wobble);',
+    'float surge = 0.5 + 0.5 * sin(uBayTime.x * 0.5 + bayShore * 0.09 + fn2 * 4.0);',
+    'float outer = (3.0 + 9.0 * expo) * surge + 3.0;',
+    'float line = exp(-pow((bayShore + wobble * 0.5 - outer) / (1.4 + 1.6 * expo), 2.0)) * expo;',
+    'float shoreFoam = clamp(edge * (0.35 + 0.65 * broken) + line * broken * 0.8, 0.0, 1.0) * (1.0 - far * 0.7);',
+    'vec3 foamLight = vec3(0.7, 0.73, 0.74) * clamp(length(uSunLight) * 0.3, 0.05, 1.0);',
+    'col = mix(col, foamLight, foam * 0.8);',
+    'const mat2 ROT_C = mat2(0.6, 0.8, -0.8, 0.6);',
+  ],
   'waterfront/atmosphere.js': [
+    'sunLight: scale(hexToLinear(sun.color), sun.intensity),',
     'const k = Math.min(1.4, 0.35 + wl * 0.12);',
     'phase.w1 = step(phase.w1, ux * 0.9 * k, uz * 0.9 * k, 63);',
   ],
@@ -138,6 +165,7 @@ export const GAME_LINES = Object.freeze({
 const SOURCES = Object.freeze([
   'waterfront/art/water.js', 'waterfront/art/noise.js', 'waterfront/art/presets.js', 'waterfront/art/tonemap.js',
   'waterfront/bay-water/shader.js', 'waterfront/bay-water/shore-field.js', 'waterfront/bay-water/shore-distance.png',
+  'waterfront/bay-water/shore.mjs', 'public/tiles/sf/boundary.json', SLICE_FILE,
   'waterfront/atmosphere.js', 'waterfront/look/air.js', 'waterfront/look/settings.js', 'waterfront/look/day.js', TOOL,
 ]);
 
@@ -161,8 +189,8 @@ export function bayInputs() {
 /** The game's lines this tool mirrors that are no longer in its files. */
 export function missingGameLines() {
   const out = [];
-  for (const [path, lines] of Object.entries(GAME_LINES)) {
-    const text = read(path).toString('utf8');
+  for (const [key, lines] of Object.entries(GAME_LINES)) {
+    const path = key.split('#')[0], text = read(path).toString('utf8');
     for (const line of lines) if (!text.includes(line)) out.push(`${path}: ${line}`);
   }
   return out;
@@ -178,8 +206,31 @@ export async function gameSlopes() {
     const px = (x, y) => data[((((y % N) + N) % N) * N + (((x % N) + N) % N)) * 4 + c] / 255;
     return mix(mix(px(x0, y0), px(x0 + 1, y0), tx), mix(px(x0, y0 + 1), px(x0 + 1, y0 + 1), tx), ty);
   };
-  // (the shader's texture2D(...).rg * 2.0 - 1.0, and .ba)
-  return { size: N, rg: (u, v) => [at(u, v, 0) * 2 - 1, at(u, v, 1) * 2 - 1], ba: (u, v) => [at(u, v, 2) * 2 - 1, at(u, v, 3) * 2 - 1], g: (u, v) => at(u, v, 1) };
+  // (the picture's mip levels, each texel the mean of four, as the GPU's are, for a read through
+  // trilinear filtering at a level of detail: the foam's noise read over a texel of the surf's picture)
+  const pyramid = [Float32Array.from(data, (v) => v / 255)];
+  for (let n = N; n > 1; n >>= 1) {
+    const prev = pyramid[pyramid.length - 1], h = n >> 1, next = new Float32Array(h * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < h; x++) for (let c = 0; c < 4; c++) {
+      next[(y * h + x) * 4 + c] = (prev[((2 * y) * n + 2 * x) * 4 + c] + prev[((2 * y) * n + 2 * x + 1) * 4 + c] + prev[((2 * y + 1) * n + 2 * x) * 4 + c] + prev[((2 * y + 1) * n + 2 * x + 1) * 4 + c]) / 4;
+    }
+    pyramid.push(next);
+  }
+  const level = (u, v, c, L) => {
+    const n = N >> L, img = pyramid[L];
+    const fx = u * n - 0.5, fy = v * n - 0.5, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
+    const px = (x, y) => img[((((y % n) + n) % n) * n + (((x % n) + n) % n)) * 4 + c];
+    return mix(mix(px(x0, y0), px(x0 + 1, y0), tx), mix(px(x0, y0 + 1), px(x0 + 1, y0 + 1), tx), ty);
+  };
+  const lodAt = (u, v, c, lod) => {
+    const L = clamp(lod, 0, pyramid.length - 1), a = Math.floor(L), t = L - a;
+    return t > 0 ? mix(level(u, v, c, a), level(u, v, c, Math.min(a + 1, pyramid.length - 1)), t) : level(u, v, c, a);
+  };
+  // (the shader's texture2D(...).rg * 2.0 - 1.0, and .ba; raw channels, and raw at a level of detail)
+  return {
+    size: N, rg: (u, v) => [at(u, v, 0) * 2 - 1, at(u, v, 1) * 2 - 1], ba: (u, v) => [at(u, v, 2) * 2 - 1, at(u, v, 3) * 2 - 1],
+    r: (u, v) => at(u, v, 0), g: (u, v) => at(u, v, 1), lod: lodAt,
+  };
 }
 
 /** The game's slope at a point of the tile (metres from its corner), as water.js and BAY_WAVES add it up with no wakes, out of the Golden Gate, near. */
@@ -346,6 +397,124 @@ export async function bodyLevels({ deep, body = 1 }) {
   };
 }
 
+/**
+ * How much foam the game's shore mixes into its water at (x, z), at its first frame (BAY_FOAM's
+ * surf: its clock and drifts at 0, near the eye; no wakes, and no whitecaps, which start 60 m out).
+ * Its noise is read as the GPU reads it over a patch `footM` across (trilinear, at the level whose
+ * texel is that wide): 0 reads the picture's own texels, 2.85 cm of the 7.3 m tile.
+ */
+export function surfFoam(slopes, at, x, z, footM = 0) {
+  const shore = at(x, z), N = slopes.size;
+  const lod = (tileM) => (footM > 0 ? Math.log2(Math.max(1, footM / (tileM / N))) : 0);
+  const expo = mix(0.3, 1, smoothstep(-2600, -6200, x));
+  const fn = slopes.lod(x / 7.3, z / 7.3, 1, lod(7.3));
+  // (ROT_C * p: GLSL's mat2(0.6, 0.8, -0.8, 0.6) has the columns (0.6, 0.8) and (-0.8, 0.6))
+  const fn2 = slopes.lod((0.6 * x - 0.8 * z) / 23, (0.8 * x + 0.6 * z) / 23, 0, lod(23));
+  const broken = smoothstep(0.38, 0.62, fn * 0.55 + fn2 * 0.55);
+  const wobble = (fn - 0.5) * 6 + (fn2 - 0.5) * 4;
+  const edge = 1 - smoothstep(1.5, 4 + 7 * expo, shore + wobble);
+  const surge = 0.5 + 0.5 * Math.sin(shore * 0.09 + fn2 * 4);
+  const outer = (3 + 9 * expo) * surge + 3;
+  const line = Math.exp(-(((shore + wobble * 0.5 - outer) / (1.4 + 1.6 * expo)) ** 2)) * expo;
+  return clamp(edge * (0.35 + 0.65 * broken) + line * broken * 0.8, 0, 1);
+}
+
+/** The foam's colour (water.js foamLight): pale grey times the look's sun light's strength, scene-linear. */
+export async function foamLight(weather = DRIVE_WEATHER, level = LOOK_LEVEL) {
+  const day = await skyDay(weather, level);
+  const { hexToLinear } = await import('../../waterfront/art/tonemap.js');
+  const sun = hexToLinear(day.sun.color).map((v) => v * day.sun.intensity);
+  const k = clamp(Math.hypot(...sun) * 0.3, 0.05, 1);
+  return [0.7, 0.73, 0.74].map((v) => +(v * k).toFixed(6));
+}
+
+/** The game's shore lines' side of a point near them (shore.mjs: + on land, - on the water; Infinity past 40 m). */
+async function shoreSide() {
+  const { shoreSegments, signedShoreDistance } = await import('../../waterfront/bay-water/shore.mjs');
+  const segments = shoreSegments(JSON.parse(read('public/tiles/sf/boundary.json').toString('utf8')));
+  const B = 100, pad = 40, buckets = new Map();
+  for (const sg of segments) {
+    const [ax, az, bx, bz] = sg;
+    for (let j = Math.floor((Math.min(az, bz) - pad) / B); j <= Math.floor((Math.max(az, bz) + pad) / B); j++)
+      for (let i = Math.floor((Math.min(ax, bx) - pad) / B); i <= Math.floor((Math.max(ax, bx) + pad) / B); i++) {
+        const k = `${i},${j}`;
+        if (!buckets.has(k)) buckets.set(k, []);
+        buckets.get(k).push(sg);
+      }
+  }
+  return (x, z) => {
+    const near = buckets.get(`${Math.floor(x / B)},${Math.floor(z / B)}`);
+    if (!near) return Infinity;
+    const d = signedShoreDistance(near, x, z);
+    return Math.abs(d) > pad ? Infinity : d;
+  };
+}
+
+/** The squares the surf is drawn on ([x, z] of each north-west corner), north to south, west to east. */
+export async function surfSquares() {
+  const { at } = await shoreField();
+  const side = await shoreSide();
+  const slice = JSON.parse(read(SLICE_FILE).toString('utf8'));
+  const tiles = slice.tiles.map((t) => {
+    const g = t.ground, size = (g.nx - 1) * g.cellSizeM;
+    return [g.x0 - SURF.nearM, g.z0 - SURF.nearM, g.x0 + size + SURF.nearM, g.z0 + size + SURF.nearM];
+  });
+  const [x0, z0, x1, z1] = BAY_REGION, C = BAY_CELL_M, out = [];
+  for (let z = z0; z < z1; z += C) for (let x = x0; x < x1; x += C) {
+    const cx = x + C / 2, cz = z + C / 2;
+    if (!tiles.some(([a, b, c, d]) => cx > a && cx < c && cz > b && cz < d)) continue;
+    let wet = false;
+    for (let j = 0; j <= 4 && !wet; j++) for (let i = 0; i <= 4 && !wet; i++) {
+      const px = x + i * 5, pz = z + j * 5;
+      if (at(px, pz) < SURF.reachM && side(px, pz) < 0) wet = true;
+    }
+    if (wet) out.push([x, z]);
+  }
+  return out;
+}
+
+/**
+ * The surf's pictures: each square a cell of `cellPx` (its 20 m at `texelM` and a gutter of the world
+ * round it), the foam the game mixes in (its share times 0.8) as grey, cells packed `cols` a row in
+ * the squares' order, empty squares left out; and the cells' own mip levels, each the one before
+ * halved within the cells.
+ */
+export async function surfPictures(squares) {
+  const slopes = await gameSlopes(), { at } = await shoreField();
+  const { cellPx: P, gutterPx: G, texelM: T, levels } = SURF;
+  const kept = [], values = [];
+  for (const [x, z] of squares) {
+    const v = new Float32Array(P * P);
+    let most = 0;
+    for (let j = 0; j < P; j++) for (let i = 0; i < P; i++) {
+      const f = surfFoam(slopes, at, x + (i - G + 0.5) * T, z + (j - G + 0.5) * T, T) * 0.8;
+      v[j * P + i] = f; if (f > most) most = f;
+    }
+    // (a square whose foam never reaches 1 level of 255 inside it is left out)
+    let inside = 0;
+    for (let j = G; j < P - G; j++) for (let i = G; i < P - G; i++) inside = Math.max(inside, v[j * P + i]);
+    if (inside * 255 < 1) continue;
+    kept.push([x, z]); values.push(v);
+  }
+  const cols = Math.max(1, Math.ceil(Math.sqrt(kept.length))), rows = Math.max(1, Math.ceil(kept.length / cols));
+  const pictures = [];
+  let cell = values;
+  for (let k = 0; k < levels; k++) {
+    const p = P >> k, W = cols * p, H = rows * p, bytes = new Uint8Array(W * H);
+    cell.forEach((v, n) => {
+      const ox = (n % cols) * p, oy = Math.floor(n / cols) * p;
+      for (let j = 0; j < p; j++) for (let i = 0; i < p; i++) bytes[(oy + j) * W + ox + i] = Math.round(clamp(v[j * p + i], 0, 1) * 255);
+    });
+    pictures.push({ width: W, height: H, bytes });
+    if (k + 1 < levels) cell = cell.map((v) => {
+      const h = p >> 1, d = new Float32Array(h * h);
+      for (let j = 0; j < h; j++) for (let i = 0; i < h; i++) d[j * h + i] = (v[2 * j * p + 2 * i] + v[2 * j * p + 2 * i + 1] + v[(2 * j + 1) * p + 2 * i] + v[(2 * j + 1) * p + 2 * i + 1]) / 4;
+      return d;
+    });
+  }
+  return { squares: kept, cols, rows, pictures };
+}
+
 /** The look's water: the scene-linear deep colour (atmosphere.js displayHexToScene), its waves and mirror, the air's cap and body. */
 export async function bayLook(weather = DRIVE_WEATHER, level = LOOK_LEVEL) {
   const preset = await skyDay(weather, level);
@@ -450,6 +619,8 @@ export async function makeBay() {
     await browser.close();
   }
   const normalBytes = png(WAVES.px, WAVES.px, tile.normal, 3), lightBytes = png(WAVES.px, WAVES.px, tile.light, 1);
+  const surf = await surfPictures(await surfSquares());
+  const surfFiles = surf.pictures.map((p, k) => ({ name: `${SURF_PICTURE}${k ? `-${k}` : ''}.png`, bytes: png(p.width, p.height, p.bytes, 1) }));
   const fixed = (c) => c.map((v) => +v.toFixed(6));
   const record = {
     format: BAY_FORMAT, formatVersion: BAY_FORMAT_VERSION,
@@ -468,9 +639,16 @@ export async function makeBay() {
       colours: bodies.colour.map(fixed), far: fixed(bodies.far), ...bodies.stats,
     },
     sky: { file: BAY_SKY_PICTURE, eyeM: BAY_EYE_M, fresnelFar: look.air.fresnelFar, from: SKY_PICTURE, scale: BAY_SKY_SCALE, light: 'scene, before the tone curve (tonemap.js acesFilmicInverse)', sha256: sha(skyBytes), width: sky.record.width, height: sky.record.height },
+    surf: {
+      ...SURF, pictures: surfFiles.map((f) => f.name), sha256: surfFiles.map((f) => sha(f.bytes)),
+      cols: surf.cols, rows: surf.rows, width: surf.pictures[0].width, height: surf.pictures[0].height,
+      foamLight: await foamLight(), time: 0,
+      // (each square's north-west corner, in the pictures' order: cell n at column n % cols, row floor(n / cols))
+      squares: surf.squares,
+    },
     capturedWith: { browser: browserName, platform: process.platform, seconds: Math.round((Date.now() - t0) / 1000) },
   };
-  return { record, normalBytes, lightBytes, skyBytes, bodies };
+  return { record, normalBytes, lightBytes, skyBytes, surfFiles, bodies };
 }
 
 /** One level's (or the far body's) material: black, glowing with the body times the wave light, the game's mirror and roughness, the waves' normal. */
@@ -497,6 +675,24 @@ export function levelPart(rects, material, tileM = WAVES.tileM) {
   return { material, positions, normals, tangents, uvs, indices };
 }
 
+/** The surf's squares as quads at SURF.y facing up, each on its cell of the surf's pictures. */
+export function surfPart(surf, material) {
+  const n = surf.squares.length, C = BAY_CELL_M, { cellPx: P, gutterPx: G } = surf, W = surf.width, H = surf.height;
+  const positions = new Float32Array(n * 12), normals = new Float32Array(n * 12), uvs = new Float32Array(n * 8), indices = new Uint32Array(n * 6);
+  surf.squares.forEach(([x, z], q) => {
+    const col = q % surf.cols, row = Math.floor(q / surf.cols);
+    const u0 = (col * P + G) / W, u1 = (col * P + P - G) / W;
+    // (the picture's rows run north to south from its top; uv's origin is its bottom-left corner)
+    const vN = 1 - (row * P + G) / H, vS = 1 - (row * P + P - G) / H;
+    [[x, z, u0, vN], [x, z + C, u0, vS], [x + C, z + C, u1, vS], [x + C, z, u1, vN]].forEach(([px, pz, u, v], c) => {
+      const k = q * 4 + c;
+      positions.set([px, surf.y, pz], k * 3); normals.set([0, 1, 0], k * 3); uvs.set([u, v], k * 2);
+    });
+    indices.set([0, 1, 2, 0, 2, 3].map((k) => q * 4 + k), q * 6);
+  });
+  return { material, positions, normals, uvs, indices };
+}
+
 /**
  * bay.fcm and the scene's record of it: the body's squares (bodyLevels, from the look's water as the
  * committed pictures were made) in node `bay-levels`, a part a level, and the far body's material.
@@ -505,7 +701,7 @@ export function levelPart(rects, material, tileM = WAVES.tileM) {
 export async function bayPack() {
   const why = bayStale();
   if (why) throw new Error(`bay: the committed pictures are stale (${why}): run node ${TOOL}`);
-  const { record, normal, light } = readBay();
+  const { record, normal, light, surf } = readBay();
   const look = await bayLook(record.weather, record.lookLevel);
   const bodies = await bodyLevels({ deep: look.deep, body: look.air.body });
   const off = bodies.colour.findIndex((c, j) => c.some((v, k) => Math.abs(v - record.body.colours[j][k]) > 1e-5));
@@ -517,20 +713,33 @@ export async function bayPack() {
   const materials = record.body.colours.map((c, k) => bayMaterial(`bay-body-${k}`, c, record.water, { level: k }));
   materials.push(bayMaterial('bay-far', record.body.far, record.water));
   const parts = bodies.rects.map((rects, k) => levelPart(rects, k));
-  const node = 'bay-levels';
-  const bytes = writeFCMesh({ materials, images, nodes: [{ name: node, parts }], meta: { kind: 'bay', source: TOOL } });
+  const node = 'bay-levels', nodes = [{ name: node, parts }];
+  // the surf line along the shore: see-through by the game's foam, glowing in its foam light, no mirror
+  let surfView = null;
+  if (record.surf && surf.length) {
+    const first = images.length;
+    surf.forEach((bytes, k) => images.push({ bytes, mime: 'image/png', name: record.surf.pictures[k] }));
+    materials.push({
+      name: 'bay-surf', base: [0, 0, 0, 1], roughness: 1, metallic: 0, specular: 0, emissive: record.surf.foamLight,
+      opacityTex: first, opacityMips: surf.slice(1).map((_, k) => first + 1 + k), alpha: 'blend', depthWrite: false, wrap: 'clamp', surf: true,
+    });
+    nodes.push({ name: 'bay-surf', parts: [surfPart(record.surf, materials.length - 1)] });
+    surfView = { node: 'bay-surf', material: 'bay-surf', squares: record.surf.squares.length, triangles: record.surf.squares.length * 2, y: record.surf.y, texelM: record.surf.texelM, levels: surf.length };
+  }
+  const bytes = writeFCMesh({ materials, images, nodes, meta: { kind: 'bay', source: TOOL } });
   const rectangles = bodies.rects.reduce((a, r) => a + r.length, 0);
   return {
     bytes,
     view: {
       file: BAY_PACK_FILE,
-      source: `the game's water (${Object.keys(GAME_LINES).join(', ')}) baked by ${TOOL} into Resources/Bay and ${BAY_SKY_PICTURE}`,
+      source: `the game's water (${[...new Set(Object.keys(GAME_LINES).map((k) => k.split('#')[0]))].join(', ')}) baked by ${TOOL} into Resources/Bay and ${BAY_SKY_PICTURE}`,
       node, y: BAY_Y, farY: BAY_FAR_Y, farMaterial: 'bay-far',
       materials: materials.map((m) => m.name),
       tileM: WAVES.tileM, uv: 'u = x / tileM, v = -z / tileM', driftMps: record.waves.driftMps,
       levels: bodies.colour.length, cellM: BAY_CELL_M, region: BAY_REGION, rectangles, triangles: rectangles * 2,
       roughness: record.water.roughNear, specular: BAY_SPECULAR, lightMax: WAVE_LIGHT_MAX,
       sky: { image: BAY_SKY_IMAGE, sha256: record.sky.sha256, scale: record.sky.scale },
+      ...(surfView ? { surf: surfView } : {}),
     },
   };
 }
@@ -543,7 +752,12 @@ export function readBay() {
   const sky = readFileSync(new URL(record.sky.file, SKY_DIR));
   if (sha(normal) !== record.waves.sha256.normal || sha(light) !== record.waves.sha256.light) throw new Error(`bay: the wave pictures are not the ones bay.json names (run node ${TOOL})`);
   if (sha(sky) !== record.sky.sha256) throw new Error(`bay: ${record.sky.file} is not the picture bay.json names (run node ${TOOL})`);
-  return { record, normal, light, sky };
+  const surf = (record.surf?.pictures ?? []).map((name, k) => {
+    const bytes = readFileSync(new URL(name, BAY_DIR));
+    if (sha(bytes) !== record.surf.sha256[k]) throw new Error(`bay: ${name} is not the picture bay.json names (run node ${TOOL})`);
+    return bytes;
+  });
+  return { record, normal, light, sky, surf };
 }
 
 /** Why the committed bay is stale, or null when it is what the game's water and sky make now. */
@@ -566,15 +780,17 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     if (why) { console.error(`The bay's pictures are stale (${why}): run node ${TOOL}`); process.exit(1); }
     console.log(`The bay's pictures are up to date (${WAVES_PICTURE}, ${WAVE_LIGHT_PICTURE}, ${BAY_SKY_PICTURE})`);
   } else {
-    const { record, normalBytes, lightBytes, skyBytes } = await makeBay();
+    const { record, normalBytes, lightBytes, skyBytes, surfFiles } = await makeBay();
     mkdirSync(BAY_DIR, { recursive: true });
     writeFileSync(new URL(WAVES_PICTURE, BAY_DIR), normalBytes);
     writeFileSync(new URL(WAVE_LIGHT_PICTURE, BAY_DIR), lightBytes);
+    for (const f of surfFiles) writeFileSync(new URL(f.name, BAY_DIR), f.bytes);
     writeFileSync(new URL(BAY_SKY_PICTURE, SKY_DIR), skyBytes);
     writeFileSync(BAY_FILE, JSON.stringify(record, null, 1) + '\n');
     const mb = (b) => (b.length / 1e6).toFixed(2);
     console.log(`wrote ${WAVES_PICTURE} (${mb(normalBytes)} MB), ${WAVE_LIGHT_PICTURE} (${mb(lightBytes)} MB), ${BAY_SKY_PICTURE} (${mb(skyBytes)} MB) and bay.json in ${record.capturedWith.seconds} s`);
     console.log(`waves: mean tilt ${record.waves.meanTiltDeg} deg, most ${record.waves.mostTiltDeg} deg, light ${record.waves.lightRange}; drift ${record.waves.driftMps} m/s`);
+    console.log(`surf: ${record.surf.squares.length} squares in ${record.surf.cols} x ${record.surf.rows} cells, ${record.surf.width} x ${record.surf.height} px, ${surfFiles.map((f) => mb(f.bytes)).join(' + ')} MB; foam light ${record.surf.foamLight}`);
     console.log(`body: ${record.body.colours.length} levels over ${record.body.squares} squares (${record.body.distinct} colours) in ${record.body.rectangles} rectangles; miss mean ${record.body.meanMiss}, most ${record.body.mostMiss} levels of 255; far ${record.body.far}`);
   }
 }

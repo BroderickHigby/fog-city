@@ -1,14 +1,15 @@
 // The bay's water as the app draws it, from the web game's own water shader (tools/bay-water.mjs):
 // its waves from the game's slope picture, the water's own body by the game's distance from the
 // shore laid in levels round the course, the far mirror's cap folded into the sky it reflects, and
-// the export's bay.fcm that carries them.
+// the export's bay.fcm that carries them; and the surf line the game's shore foam draws along the
+// seawalls and piers.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import {
   bayStale, readBay, missingGameLines, gameSlopes, tileSlope, bodyLevels, bayBody, bayLook, bayPack, levelPart,
-  mirrorShare, fresnel, baySkyPixels, shoreField,
-  WAVES, WAVE_LIGHT_MAX, BODY_LEVELS, BAY_CELL_M, BAY_REGION, BAY_Y, BAY_PACK_FILE, BAY_SPECULAR, BAY_FORMAT, BAY_FORMAT_VERSION, BAY_SKY_PICTURE, BAY_SKY_SCALE,
+  mirrorShare, fresnel, baySkyPixels, shoreField, surfFoam, foamLight, surfPart,
+  SURF, SURF_PICTURE, WAVES, WAVE_LIGHT_MAX, BODY_LEVELS, BAY_CELL_M, BAY_REGION, BAY_Y, BAY_PACK_FILE, BAY_SPECULAR, BAY_FORMAT, BAY_FORMAT_VERSION, BAY_SKY_PICTURE, BAY_SKY_SCALE,
 } from '../tools/bay-water.mjs';
 import { acesFilmic, acesFilmicInverse } from '../../waterfront/art/tonemap.js';
 import { readPNG } from '../tools/road-air.mjs';
@@ -141,7 +142,7 @@ test("the export carries the bay's squares in bay.fcm, each level's material bla
   const bytes = readFileSync(file), len = bytes.readUInt32LE(4), head = JSON.parse(bytes.subarray(8, 8 + len).toString('utf8'));
   const { record } = readBay();
   assert.deepEqual(head.materials.map((m) => m.name), view.materials);
-  head.materials.forEach((m, j) => {
+  head.materials.filter((m) => !m.surf).forEach((m, j) => {
     const colour = j < BODY_LEVELS ? record.body.colours[j] : record.body.far;
     assert.deepEqual(m.base, [0, 0, 0, 1]);
     m.emissive.forEach((v, k) => assert.ok(Math.abs(v - colour[k] * WAVE_LIGHT_MAX) < 1e-5, m.name));
@@ -159,4 +160,107 @@ test("the export carries the bay's squares in bay.fcm, each level's material bla
   const [a, b, c] = [0, 1, 2].map((k) => p(part.indices[k]));
   assert.ok((b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]) > 0, 'facing up');
   assert.deepEqual([...part.uvs.slice(0, 2)], [Math.fround(100 / WAVES.tileM), Math.fround(-200 / WAVES.tileM)]);
+});
+
+test("the surf line is the game's shore foam at its first frame, on the water side within reach of the shore, near the course", async () => {
+  const { record, surf } = readBay();
+  const line = record.surf;
+  for (const k of Object.keys(SURF)) assert.equal(line[k], SURF[k], k);
+  assert.deepEqual(line.foamLight, await foamLight());
+  // (water.js: foamLight = vec3(0.7, 0.73, 0.74) * clamp(length(uSunLight) * 0.3, 0.05, 1.0); the clear day's sun is bright enough for the whole of it)
+  assert.deepEqual(line.foamLight, [0.7, 0.73, 0.74]);
+  assert.equal(surf.length, SURF.levels);
+  assert.deepEqual(line.pictures, [0, 1, 2, 3, 4].map((k) => `${SURF_PICTURE}${k ? `-${k}` : ''}.png`));
+  const pics = surf.map((b) => readPNG(b));
+  pics.forEach((pic, k) => {
+    assert.deepEqual([pic.width, pic.height, pic.channels], [(line.cols * SURF.cellPx) >> k, (line.rows * SURF.cellPx) >> k, 1], `level ${k}`);
+  });
+  assert.equal(line.squares.length > 1000 && line.squares.length <= line.cols * line.rows, true, `${line.squares.length} squares`);
+  // (the port against the game's lines as written, at its clock and drifts 0 and near the eye: far 0; the
+  // port reads the noise through its own float mip pyramid, a few parts in 10^8 off the bytes)
+  const slopes = await gameSlopes(), { at } = await shoreField();
+  const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const mixf = (a, b, t) => a + (b - a) * t;
+  const glsl = (x, z) => {
+    const bayShore = at(x, z);
+    const expo = mixf(0.3, 1.0, smooth(-2600.0, -6200.0, x));
+    const fn = slopes.g(x / 7.3, z / 7.3);
+    const fn2 = slopes.r((0.6 * x + -0.8 * z) / 23.0, (0.8 * x + 0.6 * z) / 23.0);
+    const broken = smooth(0.38, 0.62, fn * 0.55 + fn2 * 0.55);
+    const wobble = (fn - 0.5) * 6.0 + (fn2 - 0.5) * 4.0;
+    const edge = 1.0 - smooth(1.5, 4.0 + 7.0 * expo, bayShore + wobble);
+    const surge = 0.5 + 0.5 * Math.sin(0 * 0.5 + bayShore * 0.09 + fn2 * 4.0);
+    const outer = (3.0 + 9.0 * expo) * surge + 3.0;
+    const ln = Math.exp(-Math.pow((bayShore + wobble * 0.5 - outer) / (1.4 + 1.6 * expo), 2.0)) * expo;
+    return Math.min(1, Math.max(0, edge * (0.35 + 0.65 * broken) + ln * broken * 0.8)) * (1.0 - 0 * 0.7);
+  };
+  let foamy = 0;
+  for (const [x, z] of [[-206, -300], [242, 300], [-264, -600], [472, 600], [-150, -320], [100, 50], [-3000, -1500]]) {
+    const f = surfFoam(slopes, at, x, z);
+    assert.ok(Math.abs(f - glsl(x, z)) < 1e-6, `foam at ${x}, ${z}: ${f} vs ${glsl(x, z)}`);
+    if (f > 0.1) foamy++;
+  }
+  assert.ok(foamy >= 3, 'the seawalls by the Ferry Building have foam');
+  // (each square's cell holds the foam the game mixes in, times 0.8, read over a texel: a few texels checked)
+  const P = SURF.cellPx, G = SURF.gutterPx, T = SURF.texelM, W = pics[0].width;
+  for (const n of [0, 17, Math.floor(line.squares.length / 2), line.squares.length - 1]) {
+    const [x, z] = line.squares[n], ox = (n % line.cols) * P, oy = Math.floor(n / line.cols) * P;
+    assert.ok(x % BAY_CELL_M === 0 && z % BAY_CELL_M === 0, `square ${n} on the grid`);
+    let most = 0;
+    for (const [i, j] of [[G, G], [P / 2, P / 2], [P - G - 1, P - G - 1], [G + 7, P - G - 5]]) {
+      const want = Math.round(Math.min(1, Math.max(0, surfFoam(slopes, at, x + (i - G + 0.5) * T, z + (j - G + 0.5) * T, T) * 0.8)) * 255);
+      assert.ok(Math.abs(pics[0].px[(oy + j) * W + ox + i] - want) <= 1, `square ${n} texel ${i}, ${j}`);
+    }
+    for (let j = G; j < P - G; j++) for (let i = G; i < P - G; i++) most = Math.max(most, pics[0].px[(oy + j) * W + ox + i]);
+    assert.ok(most >= 1, `square ${n} has foam in it`);
+    // (within reach of the shore somewhere in it)
+    let near = Infinity;
+    for (let j = 0; j <= 4; j++) for (let i = 0; i <= 4; i++) near = Math.min(near, at(x + i * 5, z + j * 5));
+    assert.ok(near < SURF.reachM, `square ${n} is ${near} m from the shore`);
+  }
+  // (a mip level is the one before halved within its cells: never mixing in the next cell)
+  const L1 = pics[1], p1 = P >> 1;
+  for (const n of [0, 5]) {
+    const ox = (n % line.cols) * p1, oy = Math.floor(n / line.cols) * p1, ox0 = (n % line.cols) * P, oy0 = Math.floor(n / line.cols) * P;
+    for (const [i, j] of [[0, 0], [p1 - 1, p1 - 1], [3, 11]]) {
+      const four = [[0, 0], [1, 0], [0, 1], [1, 1]].reduce((a, [di, dj]) => a + pics[0].px[(oy0 + 2 * j + dj) * W + ox0 + 2 * i + di], 0) / 4;
+      assert.ok(Math.abs(L1.px[(oy + j) * L1.width + ox + i] - four) <= 1, `level 1 of square ${n} at ${i}, ${j}`);
+    }
+  }
+});
+
+test("the export lays the surf in bay.fcm: a quad a square on its own cell, just over the body, see-through and glowing in the foam light", async () => {
+  const { view } = await bayPack();
+  const { record } = readBay();
+  assert.deepEqual(view.surf, { node: 'bay-surf', material: 'bay-surf', squares: record.surf.squares.length, triangles: record.surf.squares.length * 2, y: SURF.y, texelM: SURF.texelM, levels: SURF.levels });
+  assert.ok(view.surf.y > view.y && view.surf.y - view.y < 0.05, 'just over the body');
+  const part = surfPart(record.surf, 13);
+  // (square 1's corners: its own 20 m, uv inside its cell within the gutter, the picture's top row north)
+  const [x, z] = record.surf.squares[1], P = SURF.cellPx, G = SURF.gutterPx, W = record.surf.width, H = record.surf.height;
+  const corner = (k) => [part.positions[k * 3], part.positions[k * 3 + 1], part.positions[k * 3 + 2]];
+  assert.deepEqual(corner(4), [x, Math.fround(SURF.y), z]);
+  assert.deepEqual(corner(6), [x + BAY_CELL_M, Math.fround(SURF.y), z + BAY_CELL_M]);
+  const uv = (k) => [part.uvs[k * 2], part.uvs[k * 2 + 1]];
+  const col = 1 % record.surf.cols, row = Math.floor(1 / record.surf.cols);
+  assert.deepEqual(uv(4), [Math.fround((col * P + G) / W), Math.fround(1 - (row * P + G) / H)]);
+  assert.deepEqual(uv(6), [Math.fround((col * P + P - G) / W), Math.fround(1 - (row * P + P - G) / H)]);
+  const p = (i) => [part.positions[i * 3], part.positions[i * 3 + 2]];
+  const [a, b, c] = [0, 1, 2].map((k) => p(part.indices[k]));
+  assert.ok((b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]) > 0, 'facing up');
+  const file = new URL(view.file, sceneDir);
+  if (!existsSync(file)) return; // (bay.fcm is not committed: the export makes it)
+  const bytes = readFileSync(file), len = bytes.readUInt32LE(4), head = JSON.parse(bytes.subarray(8, 8 + len).toString('utf8'));
+  const m = head.materials.find((q) => q.name === 'bay-surf');
+  assert.equal(m.alpha, 'blend');
+  assert.equal(m.depthWrite, false);
+  assert.equal(m.wrap, 'clamp');
+  assert.equal(m.specular, 0);
+  assert.deepEqual(m.base, [0, 0, 0, 1]);
+  assert.deepEqual(m.emissive, record.surf.foamLight);
+  assert.equal(head.images[m.opacityTex].name, record.surf.pictures[0]);
+  assert.deepEqual(m.opacityMips.map((i) => head.images[i].name), record.surf.pictures.slice(1));
+  const node = head.nodes.find((n) => n.name === 'bay-surf');
+  assert.equal(node.parts.length, 1);
+  assert.equal(node.parts[0].indexCount / 3, view.surf.triangles);
+  assert.equal(head.materials[node.parts[0].material].name, 'bay-surf');
 });

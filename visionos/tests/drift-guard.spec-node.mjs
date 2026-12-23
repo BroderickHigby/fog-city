@@ -5376,4 +5376,11 @@ test("the bay's water is still the game's water shader as bay-water.mjs bakes it
   assert.ok(session.includes('bayWater.update(eye: e, dt: dt, still: model.reduceMotion)'));
   assert.ok(session.includes('for part in bayWater.models { receivers.append(part) }'));
   assert.ok(read('visionos/tools/preview-scene.mjs').includes('uv.setXY(i, (cx + pos.getX(i)) / tile, -(cz + pos.getZ(i)) / tile);'));
+  // (the surf: the game's shore foam (missingGameLines holds BAY_FOAM's lines), its own node in the
+  // app, outside the waves' drift and light; a cell of its picture a square, the picture's top row north)
+  const view = read('visionos/FogCityVision/Sources/BayWaterView.swift');
+  assert.ok(view.includes('if let line = entry.surf {'));
+  assert.ok(view.includes('if let foam { root.addChild(foam) }'));
+  assert.ok(view.includes('models = [levels, farDisc]'), 'the surf is not one of the drifting, lit models');
+  assert.ok(read('visionos/tools/bay-water.mjs').includes('const vN = 1 - (row * P + G) / H, vS = 1 - (row * P + P - G) / H;'));
 });

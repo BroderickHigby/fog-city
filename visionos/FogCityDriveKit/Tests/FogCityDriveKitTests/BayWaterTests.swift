@@ -6,7 +6,8 @@ import simd
 /// scene's record, the file's squares and materials, and how the app moves the waves and the far
 /// disc (BayWaves). The drift's numbers are the game's clear look (atmosphere.js: the low wind
 /// [7, -1] times 0.9 k a second, k = min(1.4, 0.35 + 0.12 |wind|)); visionos/tests/bay-water.spec-node.mjs
-/// holds the same record to the game's files.
+/// holds the same record to the game's files. The surf line along the seawalls (the game's shore
+/// foam at its first frame) is a node of its own in one see-through material.
 final class BayWaterTests: XCTestCase {
     func bay() throws -> SceneManifest.Bay {
         let url = Paths.scene.appendingPathComponent("scene.json")
@@ -19,7 +20,7 @@ final class BayWaterTests: XCTestCase {
         XCTAssertEqual(bay.file, "bay.fcm")
         XCTAssertEqual(bay.node, "bay-levels")
         XCTAssertEqual(bay.levels, 12)
-        XCTAssertEqual(bay.materials, (0..<12).map { "bay-body-\($0)" } + ["bay-far"])
+        XCTAssertEqual(bay.materials, (0..<12).map { "bay-body-\($0)" } + ["bay-far", "bay-surf"])
         XCTAssertEqual(bay.farMaterial, "bay-far")
         XCTAssertEqual(bay.tileM, 252)
         XCTAssertEqual(bay.driftMps.count, 2)
@@ -40,7 +41,7 @@ final class BayWaterTests: XCTestCase {
         let bay = try bay()
         let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(bay.file))
         XCTAssertEqual(file.header.materials.map(\.name), bay.materials)
-        for m in file.header.materials {
+        for m in file.header.materials where m.name != "bay-surf" {
             // (black, glowing with the body times the wave light, the waves' normal, the game's mirror)
             XCTAssertEqual(Array(m.base.prefix(3)), [0, 0, 0], m.name)
             XCTAssertNotNil(m.normalTex, m.name)
@@ -115,6 +116,64 @@ final class BayWaterTests: XCTestCase {
             let dv: Double = Double(uv.y) + worldZ / 252
             XCTAssertEqual(du, du.rounded(), accuracy: 1e-3)
             XCTAssertEqual(dv, dv.rounded(), accuracy: 1e-3)
+        }
+    }
+
+    func testTheSurfLiesJustOverTheBodyInTheFoamsOwnSeeThroughGlow() throws {
+        let bay = try bay()
+        let surf = try XCTUnwrap(bay.surf, "scene.json has no surf: run node visionos/tools/export-scene.mjs")
+        XCTAssertEqual(surf.node, "bay-surf")
+        XCTAssertEqual(surf.material, "bay-surf")
+        XCTAssertEqual(surf.levels, 5)
+        XCTAssertEqual(surf.texelM, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(surf.triangles, surf.squares * 2)
+        XCTAssertGreaterThan(surf.squares, 1_000)
+        let lift: Double = surf.y - bay.y
+        XCTAssertGreaterThan(lift, 0.005)
+        XCTAssertLessThan(lift, 0.05)
+        let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(bay.file))
+        let m = try XCTUnwrap(file.header.materials.first { $0.name == surf.material })
+        // (no light on it: black, no mirror; see-through by the foam picture, its own mips; no depth written)
+        XCTAssertEqual(Array(m.base.prefix(3)), [0, 0, 0])
+        XCTAssertEqual(m.specular ?? 1, 0, accuracy: 1e-9)
+        XCTAssertEqual(m.alpha, "blend")
+        XCTAssertEqual(m.depthWrite, false)
+        XCTAssertEqual(m.wrap, "clamp")
+        XCTAssertNotNil(m.opacityTex)
+        XCTAssertEqual(m.opacityMips?.count, surf.levels - 1)
+        let glow = try XCTUnwrap(m.emissive)
+        XCTAssertEqual(glow.count, 3)
+        // (the game's foam light on a clear day: vec3(0.7, 0.73, 0.74))
+        XCTAssertEqual(glow[0], 0.7, accuracy: 1e-6)
+        XCTAssertEqual(glow[1], 0.73, accuracy: 1e-6)
+        XCTAssertEqual(glow[2], 0.74, accuracy: 1e-6)
+        let node = try XCTUnwrap(file.header.nodes.first { $0.name == surf.node })
+        XCTAssertEqual(node.parts.count, 1)
+        let part = node.parts[0]
+        XCTAssertEqual(part.indexCount / 3, surf.triangles)
+        let positions = file.positions(part)
+        let uvs = try XCTUnwrap(file.uvs(part))
+        XCTAssertEqual(positions.count, surf.squares * 4)
+        for i in stride(from: 0, to: positions.count, by: 4) {
+            let a = positions[i]
+            let c = positions[i + 2]
+            XCTAssertEqual(a.y, Float(surf.y), accuracy: 1e-6)
+            // (a 20 m square on the body's own grid)
+            let wide: Float = c.x - a.x
+            let deep: Float = c.z - a.z
+            XCTAssertEqual(wide, Float(bay.cellM), accuracy: 1e-4)
+            XCTAssertEqual(deep, Float(bay.cellM), accuracy: 1e-4)
+            // (its cell's picture, inside the picture)
+            let u0: Float = uvs[i].x
+            let v0: Float = uvs[i].y
+            let u1: Float = uvs[i + 2].x
+            let v1: Float = uvs[i + 2].y
+            XCTAssertGreaterThan(u0, 0)
+            XCTAssertLessThan(u1, 1)
+            XCTAssertLessThan(u0, u1)
+            XCTAssertGreaterThan(v0, v1)
+            XCTAssertLessThan(v0, 1)
+            XCTAssertGreaterThan(v1, 0)
         }
     }
 }

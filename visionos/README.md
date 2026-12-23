@@ -3803,6 +3803,14 @@ The cloud cannot measure or judge these:
     or a step where the squares end, and with Reduce Motion on, that the waves stand still. Also
     time the frame with the bay in view (22,000 triangles in 13 materials, their uv offsets set
     twenty times a second) against `-bayWater NO`.
+74. **The surf along the seawalls** (Dec 23: `bay-surf` in `bay.fcm`): from the cab on the
+    Embarcadero by the Ferry Building and at Pier 27, look down at the seawall's foot and say whether
+    a band of broken white foam runs along it as in the game, with no square edges or seams every
+    20 m, no flicker against the water 1.5 cm under it (at the cab and 500 m off), and no foam on the
+    promenade or under the piers' decks where they come into view. The foam stands still; say whether
+    that reads as wrong beside the drifting waves (the game's line surges in and out). Its picture
+    is held as RGBA with its own mips (22 MB of texture): note the app's memory with and without it.
+    Up close the foam is softer than the game's (50 cm texels against the game's per-pixel froth).
 
 ## Street scenery from the running game
 
@@ -4828,6 +4836,23 @@ Motion they stand. `-bayWater NO` draws the old disc. The desk preview draws the
 (`--no-bay`: the old disc). `tests/bay-water.spec-node.mjs` holds the waves to the game's slopes
 texel by texel, the tile's edges to each other, the levels to the field, the sky's cap to the game's
 sums and the scene to the file; the kit's `BayWaterTests` hold the file, the drift and the disc.
+
+The surf along the seawalls (Dec 23). The game's bay shader also mixes a band of foam into the water
+along every shore (`bay-water/shader.js` BAY_FOAM): an edge against the wall broken up by two reads
+of the slope picture (7.3 m and a turned 23 m), and a line a few metres out that surges in and out,
+wider toward the Golden Gate, in a pale foam light (0.7, 0.73, 0.74 on a clear day). From the cab
+it is the white seam between the Embarcadero's seawall and the water; the app had none. The tool
+works out the same sums at the shader's first frame (its clock and drifts at 0, near the eye: no
+whitecaps, which start 60 m out, and no wakes) on a 50 cm grid over each 20 m square of the body's
+field that is within 18 m of the game's shore on its water side (`shore.mjs`) and within 1 km of
+the course's tiles, the noise read through its mips as a GPU reads it over a texel. The 1,782
+squares that hold any foam are cells of one grey picture (`Resources/Bay/VisionSurf.png`, 2064 by
+2016, a 4-texel (2 m) gutter of the world round each cell) with four mip levels made within the cells, and
+the export lays them in `bay.fcm` as node `bay-surf`, a quad a square 1.5 cm over the body, its own
+material black, see-through by the picture, glowing in the foam light, writing no depth (`bay.surf`
+in the scene; `bay.fcm` 7.1 MB). The app adds it to `BayWaterView` outside the waves' drift and the
+bay's light. The game's line surges with its clock; the app's stands as the game's first frame
+draws it.
 Not carried: the chop's and ripples' own slower drifts on their turned frames (all drift at the
 swell's), the patches' drift over kilometres, the boats' wakes, the whitecaps in the Golden Gate's
 tide rip, the surf line along the seawalls, the body's change with the view's angle (taken at a
