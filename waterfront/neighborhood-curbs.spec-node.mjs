@@ -6,7 +6,7 @@ import * as T from 'three';
 import {prepareWorld,prepareStreetDetail} from './world.mjs';
 import {correctPresidioStreetDetail} from './presidio/street-detail.mjs';
 import {spawnCab,advanceCab,tourInput,startFare,updateFare,fareTarget,DT} from './journey.mjs';
-import {makeCurbs,CURB_HEIGHT,CURB_WIDTH,CURB_COLORS,curbGeometry,segmentHeight} from './curbs.mjs';
+import {makeCurbs,CURB_HEIGHT,CURB_WIDTH,CURB_COLORS,curbGeometry,segmentHeight,withEndRamps,RAMP_M} from './curbs.mjs';
 import {createNeighborhoodCurbs,CHUNK_M,CURB_REACH_M,NEIGHBORHOOD_DEFAULTS,BYTES_PER_SEGMENT} from './neighborhood-curbs.mjs';
 import {stepCurb,wheelSupports,restingSuspension,wheelOffsets} from './suspension.mjs';
 import {makeIntersections,drivingRule} from './intersections.mjs';
@@ -338,4 +338,20 @@ test('defaults keep the guard inside the cab reach and the index cheap',()=>{
   assert(audit.stats().indexMs<1500,'index '+audit.stats().indexMs.toFixed(0)+' ms');
   const sizes=region.map(c=>c.segments.length);
   assert(Math.max(...sizes)<200,'a chunk holds at most '+Math.max(...sizes)+' strips');
+});
+
+test('open sidewalk ends get one drawn ramp each, joined strips none, and contact is untouched',()=>{
+  const p=(x)=>({x,z:0,nx:0,nz:1,y:x*.1,outerY:x*.1,s:x});
+  const strip=(x0,x1)=>({a:p(x0),b:p(x1),dx:x1-x0,dz:0,len:x1-x0,width:2,edge:'e'});
+  const segments=[strip(0,2),strip(2,4)],all=withEndRamps(segments);
+  assert.equal(all.length,4);
+  assert.deepEqual(all.slice(0,2),segments);
+  assert.deepEqual(all.slice(2).map(r=>r.drop),['a','b']);
+  assert.ok(Math.abs(all[2].a.x+RAMP_M)<1e-9&&Math.abs(all[3].b.x-4-RAMP_M)<1e-9);
+  const {positions}=curbGeometry(all);
+  // The far end of the last ramp lies in the ground (y follows the street's slope), its near end a curb high.
+  const y=(i)=>positions[i*3+1],last=3*12;
+  assert.ok(y(last+6+2)<(4+RAMP_M)*.1);
+  assert.ok(Math.abs(y(last+2)-(.4+CURB_HEIGHT))<1e-6);
+  assert.equal(withEndRamps(segments,()=>true),segments);
 });

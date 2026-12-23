@@ -95,6 +95,7 @@ export function stoneTopIn(segments,x,z){
  * boolean `seam` uses it; otherwise every sixth segment is a paler seam.
  * Upload with BufferGeometry position/color/index, then computeVertexNormals.
  */
+// (a ramp segment's `drop` end, 'a' or 'b', goes into the ground instead of standing a curb high)
 export function curbGeometry(segments){
   const n=segments.length,positions=new Float32Array(n*36),colors=new Float32Array(n*36);
   const indices=n*12>65535?new Uint32Array(n*18):new Uint16Array(n*18);
@@ -103,7 +104,8 @@ export function curbGeometry(segments){
     const seg=segments[i],{a,b,width}=seg,start=i*12;
     const top=(seg.seam??i%6===0)?STONE.seam:STONE.top,side=STONE.side;
     for(const p of [a,b]){
-      for(const [out,rise,color] of [[0,0,side],[0,CURB_HEIGHT,side],[0,CURB_HEIGHT,STONE.top],[width,CURB_HEIGHT,top],[width,CURB_HEIGHT,side],[width,0,side]]){
+      const high=seg.drop&&p===seg[seg.drop]?-.1:CURB_HEIGHT;
+      for(const [out,rise,color] of [[0,Math.min(0,high),side],[0,high,side],[0,high,STONE.top],[width,high,top],[width,high,side],[width,Math.min(0,high),side]]){
         positions[v++]=p.x+out*p.nx;positions[v++]=(out?p.outerY:p.y)+rise;positions[v++]=p.z+out*p.nz;
         colors[c++]=color[0];colors[c++]=color[1];colors[c++]=color[2];
       }
@@ -111,6 +113,32 @@ export function curbGeometry(segments){
     for(const j of [0,2,4]){indices[t++]=start+j;indices[t++]=start+j+6;indices[t++]=start+j+1;indices[t++]=start+j+1;indices[t++]=start+j+6;indices[t++]=start+j+7;}
   }
   return {positions,colors,indices,vertexCount:n*12,byteLength:positions.byteLength+colors.byteLength+indices.byteLength};
+}
+
+/** Length of the ramp that closes an open sidewalk end, metres. */
+export const RAMP_M=.9;
+/**
+ * The drawn list: `segments`, then a ramp for every end that no other segment continues. The strips
+ * stop 8 m short of a corner and were left open there, so they looked like a sheet hanging in the air.
+ * Drawing only: tire contact keeps using `segments`.
+ */
+export function withEndRamps(segments,skip=()=>false){
+  const at=(p)=>Math.round(p.x*20)+','+Math.round(p.z*20),starts=new Set(),ends=new Set();
+  for(const {a,b} of segments){starts.add(at(a));ends.add(at(b));}
+  const ramps=[];
+  for(const seg of segments){
+    if(skip(seg))continue;
+    const {a,b,dx,dz,len}=seg;
+    const low=(p,q,sign)=>{
+      const k=RAMP_M/len,x=p.x+sign*dx*k,z=p.z+sign*dz*k;
+      const fall=(from,to)=>from+Math.max(-.3,Math.min(.3,(from-to)*k));
+      return {...p,x,z,y:fall(p.y,q.y),outerY:fall(p.outerY,q.outerY),...(p.s===undefined?{}:{s:p.s+sign*RAMP_M})};
+    };
+    const add=(from,to,drop)=>ramps.push({...seg,a:from,b:to,dx:dx*RAMP_M/len,dz:dz*RAMP_M/len,len:RAMP_M,seam:false,drop});
+    if(!ends.has(at(a)))add(low(a,b,-1),a,'a');
+    if(!starts.has(at(b)))add(b,low(b,a,1),'b');
+  }
+  return ramps.length?segments.concat(ramps):segments;
 }
 
 function roadSegments(roads,minX,minZ,maxX,maxZ){

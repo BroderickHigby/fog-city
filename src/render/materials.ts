@@ -581,6 +581,11 @@ function patchGrainShader(amount: number, scale: number, road = false) {
   fcRelief += fcAsphalt * ( fcFine * 0.0012 * fcFineVisible - crack * 0.002 );
   fcSurfaceRoughness = mix( 0.78, 0.92, fcN( fcP * 0.32 ) );
   ` : /* glsl */ `
+  // The tiles store city land between the sidewalk and the walls as one dark olive grey (0.29, 0.298,
+  // 0.231). Beside the pale sidewalk that read as mint-green paving: show it as weathered concrete.
+  float fcLot = 1.0 - smoothstep( 0.02, 0.06, length( diffuseColor.rgb / max( diffuseColor.g, 0.001 ) * 0.298 - vec3( 0.29, 0.298, 0.231 ) ) );
+  fcLot *= smoothstep( 0.2, 0.25, diffuseColor.g ) * ( 1.0 - smoothstep( 0.35, 0.4, diffuseColor.g ) );
+  diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 1.47, 1.36, 1.55 ), fcLot );
   // Paving joints only on neutral pavement. Park and dirt vertex colours keep their own surface.
   float fcRange = max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) ) - min( diffuseColor.r, min( diffuseColor.g, diffuseColor.b ) );
   float fcPaved = 1.0 - smoothstep( 0.035, 0.12, fcRange );
@@ -710,7 +715,7 @@ export function createSharedMaterials(): SharedMaterials {
 
   const ground = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, metalness: 0, name: "fc:ground" });
   ground.onBeforeCompile = patchGrainShader(0.12, 0.16);
-  ground.customProgramCacheKey = () => "fc:ground:v2";
+  ground.customProgramCacheKey = () => "fc:ground:v3";
 
   const road = roadMaterial("fc:road", patchGrainShader(0.10, 0.35, true));
   const roadUv = roadMaterial("fc:road-uv", patchRoadUvShader(false));
