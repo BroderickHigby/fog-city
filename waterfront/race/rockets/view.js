@@ -108,7 +108,9 @@ function launcherMesh() {
   const red = new T.MeshStandardMaterial({ color: '#c8352b', metalness: .2, roughness: .5 });
   const base = new T.Mesh(new T.BoxGeometry(.7, .12, .9), dark);
   base.position.y = .06;
-  g.add(base);
+  const mount = new T.Mesh(new T.BoxGeometry(.16, .3, .3), dark);
+  mount.position.y = -.12;
+  g.add(base, mount);
   const tube = new T.CylinderGeometry(.12, .12, 1.15, 12);
   tube.rotateX(Math.PI / 2);
   for (const x of [-.17, .17]) {
@@ -175,8 +177,8 @@ export function createRocketView({ scene, small = false }) {
     if (!body) return;
     if (!pod) pod = launcherMesh();
     if (pod.parent !== body) { body.add(pod); podOn = null; }
-    // (on the roof: about 1.45 m up, a little behind the middle)
-    pod.position.set(0, 1.45, .25);
+    // (on the rear deck behind the seats, on a short mount: the race taxi is an open car, a pod at roof height floated over it)
+    pod.position.set(0, 1.02, 1.5);
     pod.scale.setScalar(.72);
     if (podOn !== on) { pod.visible = on; podOn = on; }
   }

@@ -12,7 +12,7 @@ import { segmentBlocked } from '../../../src/sim/world.ts';
 
 export const ROCKET = Object.freeze({
   /** m/s on top of the shooter's own speed, and the most seconds a rocket flies. */
-  speed: 78, life: 2.4,
+  speed: 52, life: 3.2,
   /** Lock-on: the nearest car within `lockCone` rad of the nose and `lockRange` m; the rocket turns toward it at `turn` rad/s. */
   lockCone: .2, lockRange: 160, turn: 1.4,
   /** Where it leaves the car: m above the car's ground y, m ahead of its middle. */
@@ -20,7 +20,8 @@ export const ROCKET = Object.freeze({
   /** A car's box is grown by this much (m) for the hit test. */
   grow: .35,
   /** No burst within this many metres of a person: a confetti pop instead. */
-  peopleClear: 14,
+  // (14 m turned 9 of 12 bursts on the Embarcadero to confetti: the crowd lines the course. The thrown car is kept off people by index.js)
+  peopleClear: 7,
   /** The player's launcher: rounds, the most rounds, seconds to regain one, seconds between launches. */
   player: Object.freeze({ rounds: 3, most: 3, reload: 7, gap: .45 }),
   /** A rival's launcher (it fires only at the car ahead, now and then). */
