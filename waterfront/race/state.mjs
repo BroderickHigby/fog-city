@@ -251,7 +251,7 @@ export function requestRace(state, blocked = null) {
  * From idle or an open offer straight to the grid; blocked (a fare, on foot) nothing happens but the
  * fare line. The grid then waits for Dax's arrival (stepRace input gridReady) before the countdown.
  */
-export function startNow(state, blocked = null, staged = false, openingRun = false) {
+export function startNow(state, blocked = null, staged = false, openingRun = false, lead = null) {
   const events = [];
   if (state.phase !== 'idle' && state.phase !== 'offered') return { state, events };
   if (blocked) {
@@ -263,6 +263,12 @@ export function startNow(state, blocked = null, staged = false, openingRun = fal
   events.at(-1).by = 'button';
   // A player already looking at the grid needs no transport, fade or second prompt.
   if (staged) {
+    // `lead`: ticks of the countdown that already ran before the street was drawn, its first chime included
+    // (menu-starts/early-count.mjs). The count goes on from there, always short of the last chime.
+    if (Number.isInteger(lead) && lead >= 0) {
+      events.push({ type: 'grid' });
+      return { state: { ...to(s, 'countdown'), t: TIMING.countIn + Math.min(lead, (cues.countdown.length - 1) * TIMING.honkGap - 1) }, events };
+    }
     events.push({ type: 'grid' }, { type: 'honk', n: 1, seconds: TIMING.honks[0] });
     return { state: { ...to(s, 'countdown'), t: TIMING.countIn }, events };
   }

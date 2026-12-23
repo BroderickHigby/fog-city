@@ -705,6 +705,8 @@ body.playing #perf { top: 109px; }
   pointer-events: none; text-align: center; color: #fff4d7;
   text-shadow: 0 3px 18px rgba(0, 0, 0, .75);
 }
+/* (the countdown's first digits over the loading picture: menu-starts/early-count.mjs) */
+#early-count { position: fixed; z-index: 30; top: 34%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; font: 800 120px/1 'Avenir Next', sans-serif; color: var(--gold); text-shadow: 0 3px 18px rgba(0, 0, 0, .75); }
 #race-count.digit { font: 800 120px/1 'Avenir Next', sans-serif; color: var(--gold); }
 #race-count.go { font: 800 110px/1 'Avenir Next', sans-serif; color: #9cf27a; letter-spacing: .04em; }
 #race-count.banner { font: 750 34px/1.15 'Avenir Next', sans-serif; padding: 14px 26px; background: var(--panel); border-radius: 6px; max-width: 80vw; }
@@ -824,6 +826,11 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
 #intro .entry button { min-height: 45px; padding: 5px 4px; font-size: 14px; }
 #intro .entry .quiet { background: #27383c; border-color: #78898588; }
 #load-status { margin: 11px 0 0; color: var(--gold); font: 12px/1.4 Menlo, monospace; }
+/* The loading bar (load-time/bar.js): the share of the wait for the first frame that is over. */
+#load-bar { height: 6px; margin: 12px 0 0; border-radius: 3px; overflow: hidden; background: #0d1a1fb8; box-shadow: inset 0 0 0 1px #f8f1df5c; }
+#load-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--gold); transform: translateX(-100%); will-change: transform; }
+#load-bar.done { opacity: 0; transition: opacity .3s ease-out .3s; }
+#load-status[data-percent]::after { content: ' ' attr(data-percent); }
 #game-recovery {
   max-width: min(24rem, 80vw); padding: 1.5rem; border: 1px solid #788985;
   border-radius: 8px; background: #17282d; color: #fff8e5;
@@ -1670,7 +1677,7 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
 #intro.grid-start.choosing:not(.grid-options) #start-options { min-height: 44px; }
 #intro.grid-start.choosing:not(.grid-options) .itinerary { margin-bottom: clamp(25px, 5vh, 54px); font-size: clamp(14px, 1.25vw, 19px); }
 #intro.grid-start.choosing:not(.grid-options) .start-panel { position: static; width: min(350px, 100%); }
-#intro.grid-start.choosing:not(.grid-options) :is(.grid-controls,.mc-hint,.touch-guide,#load-status),
+#intro.grid-start.choosing:not(.grid-options) :is(.grid-controls,.mc-hint,.touch-guide,#load-status,#load-bar),
 #intro:not(.choosing) #platforms { display: none; }
 #intro.grid-start.choosing:not(.grid-options) #early-race:not(.waiting)::before {
   background: currentColor; clip-path: polygon(10% 0,100% 50%,10% 100%); transform: none; width: 17px; height: 19px;
