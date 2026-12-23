@@ -231,9 +231,12 @@ export function stepRide(x, { p = 0, live = true, max = 0 } = {}, ticks = 0) {
         else enter(x, x.phase === 'open' ? 'pause' : x.phase === 'reply' ? 'rest' : 'idle');
       }
       break;
-    case 'pause':
-      if ((x.since >= TUNE.pause && p >= TUNE.askShare) || x.since >= TUNE.askLate) enter(x, 'ask');
+    case 'pause': {
+      // (a narrow card has no room for the question over the answers: it shows the question first, long enough to read)
+      const least = x.max < TUNE.wide ? Math.max(TUNE.pause, pieceTicks(rd.ask)) : TUNE.pause;
+      if ((x.since >= least && p >= TUNE.askShare) || x.since >= Math.max(least, TUNE.askLate)) enter(x, 'ask');
       break;
+    }
     case 'ask':
       x.waited += ticks;
       if (x.waited >= TUNE.wait) answerRide(x, QUIET, true);
@@ -282,18 +285,25 @@ export function finishRide(x) {
 
 /**
  * What the card shows for a ride now: { mode: 'wait' | 'line' | 'ask' | 'idle', name, tone, shape, glyph, text,
- * sub (a second, quiet line or ''), answers ([two texts] while asking), share (the choice's time left, 0 to 1) }.
+ * sub (a second, quiet line or ''), answers ([two texts] while asking), share (the choice's time left, 0 to 1),
+ * question (true: the line is the question, shown before the answers on a narrow card) }.
+ * Between the beats the last piece stays up; after the last beat the card shows the name and the ride's number.
  */
 export function cardOf(x) {
   const r = x && regularOf(x.id);
   if (!r) return null;
-  const base = { name: r.name, tone: r.tone, shape: r.shape, glyph: r.glyph, answers: null, share: 1 };
+  const base = { name: r.name, tone: r.tone, shape: r.shape, glyph: r.glyph, answers: null, share: 1, question: false };
   const rideNo = 'Ride ' + x.step + ' of ' + RIDES;
   switch (x.phase) {
     case 'wait':
       return { ...base, mode: 'wait', text: r.name + ' is waiting', sub: (x.step === 1 && x.round === 0 ? 'New regular · ' : rideNo + ' · ') + r.who };
     case 'open': case 'reply': case 'hook':
       return { ...base, mode: 'line', text: x.parts[x.part] ?? '', sub: '' };
+    case 'pause':
+      if (x.max < TUNE.wide) return { ...base, mode: 'line', text: scriptOf(x).ask, sub: '', question: true };
+      return { ...base, mode: 'line', text: x.parts.at(-1) ?? '', sub: '' };
+    case 'rest':
+      return { ...base, mode: 'line', text: x.parts.at(-1) ?? '', sub: '' };
     case 'ask': {
       const rd = scriptOf(x);
       return { ...base, mode: 'ask', text: rd.ask, sub: '', answers: [rd.answers[0].text, rd.answers[1].text], share: Math.max(0, 1 - x.waited / TUNE.wait) };

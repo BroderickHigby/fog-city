@@ -193,6 +193,7 @@ test('a broken, foreign or old record never breaks the game', () => {
     cast: {
       wen: { round: -1, answers: ['a', 'b', 'x', 'a'], quiet: 'yes', endings: ['c', 'a', 'a'], at: 9, paid: { 1: 500, 2: -3, 9: 500, x: 1, 3: 1e12 } },
       dot: { round: 2.5, answers: ['a', 'a', 'b', 'b', 'a', 'a'], quiet: [true, 1, false], endings: null, paid: [] },
+      skip: { answers: ['b', 'a'], quiet: [true, true] },
       nobody: { answers: ['a'] },
     },
     owed: [
@@ -206,8 +207,9 @@ test('a broken, foreign or old record never breaks the game', () => {
   assert.deepEqual(odd.cast.wen.paid, { 1: 500 }, 'paid lines of this story only, with sane cents');
   assert.deepEqual([odd.cast.wen.round, odd.cast.dot.round], [0, 0]);
   assert.deepEqual(odd.cast.dot.answers, ['a', 'a', 'b', 'b'], 'four rides at most');
-  assert.deepEqual(odd.cast.dot.quiet, [true, false, false, false]);
+  assert.deepEqual(odd.cast.dot.quiet, [false, false, false, false], 'a quiet mark only on the quiet answer');
   assert.deepEqual(odd.cast.dot.endings, ['b'], 'a story told to its end has its ending');
+  assert.deepEqual(odd.cast.skip.quiet, [true, false]);
   assert.equal(odd.cast.nobody, undefined);
   assert.equal(odd.serial, 9, 'never behind a regular\'s last ride');
   assert.deepEqual([odd.gap, odd.last], [0, 'dot']);

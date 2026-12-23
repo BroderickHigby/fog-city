@@ -5,7 +5,7 @@
 // owed (the wallet pays a line id once: taximeter.mjs). Two tabs: before each write the stored record is read and
 // merged in (mergeRecords), and a write from the other tab is merged as it comes (absorb), so neither tab undoes
 // the other's rides. Pure: no DOM; storage is injected (null: the record lives in memory).
-import { CAST, IDS, KEYS, RIDES, mostOf } from './cast.mjs';
+import { CAST, IDS, KEYS, QUIET, RIDES, mostOf } from './cast.mjs';
 
 export const STORAGE_KEY = 'fog-city-regulars.v1';
 /** Owed lines kept at most (each is paid at the next quiet moment, so there is seldom more than one). */
@@ -36,7 +36,8 @@ function cleanRegular(c) {
   out.round = int(c.round, MAX_ROUND);
   const answers = Array.isArray(c.answers) ? c.answers : [];
   for (const a of answers) { if (!KEYS.includes(a) || out.answers.length >= RIDES) break; out.answers.push(a); }
-  out.quiet = out.answers.map((_, i) => Array.isArray(c.quiet) && c.quiet[i] === true);
+  // (no answer takes the quiet one: a quiet mark on the other answer is a broken record's)
+  out.quiet = out.answers.map((a, i) => Array.isArray(c.quiet) && c.quiet[i] === true && a === KEYS[QUIET]);
   for (const k of KEYS) if (Array.isArray(c.endings) && c.endings.includes(k)) out.endings.push(k);
   // (a story told to the end has reached its ending, whatever the saved list says)
   if (out.answers.length === RIDES) { const e = mostOf(out.answers); if (!out.endings.includes(e)) { out.endings.push(e); out.endings.sort(); } }
@@ -136,7 +137,7 @@ export function createRecord(storage = null) {
       const n = c.round * RIDES + step, id = lineId(rid, n);
       if (Object.hasOwn(c.paid, n) || r.owed.some((o) => o.id === id)) return null;
       c.answers.push(choice);
-      c.quiet.push(Boolean(quiet));
+      c.quiet.push(Boolean(quiet) && choice === KEYS[QUIET]);
       // (the ending is the record's own: the answer given most in this round, rules.mjs endingOf)
       const reached = step === RIDES ? mostOf(c.answers) : null;
       if (reached && !c.endings.includes(reached)) { c.endings.push(reached); c.endings.sort(); }

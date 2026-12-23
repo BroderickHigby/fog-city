@@ -305,3 +305,26 @@ test('the card: who waits, the line now, the choice with its time, then the name
   assert.equal(createRide({ id: 'nobody', step: 1 }), null);
   assert.equal(createRide({ id: 'wen', step: 5 }), null);
 });
+
+test('a narrow card shows the question first, long enough to read; a wide one keeps the last piece up between beats', () => {
+  const ask = regularOf('wen').rides[0].ask;
+  const x = createRide({ id: 'wen', step: 1 });
+  boardRide(x);
+  stepRide(x, { p: 0.5, live: true, max: TUNE.narrow }, TUNE.askAfter);
+  while (x.phase === 'open') stepRide(x, { p: 0.5, live: true, max: TUNE.narrow }, 1);
+  assert.equal(x.phase, 'pause');
+  assert.deepEqual([cardOf(x).mode, cardOf(x).text, cardOf(x).question], ['line', ask, true]);
+  stepRide(x, { p: 0.5, live: true, max: TUNE.narrow }, TUNE.pause);
+  assert.equal(x.phase, 'pause', 'not yet: the question is read first');
+  stepRide(x, { p: 0.5, live: true, max: TUNE.narrow }, pieceTicks(ask) - TUNE.pause);
+  assert.equal(x.phase, 'ask');
+  const y = createRide({ id: 'wen', step: 1 });
+  boardRide(y);
+  stepRide(y, { p: 0.5, live: true }, TUNE.askAfter);
+  while (y.phase === 'open') stepRide(y, { p: 0.5, live: true }, 1);
+  assert.deepEqual([cardOf(y).mode, cardOf(y).text, cardOf(y).question], ['line', y.parts.at(-1), false]);
+  answerRide(y, 0) || stepRide(y, { p: 0.5, live: true }, TUNE.pause);
+  answerRide(y, 0);
+  while (y.phase === 'reply') stepRide(y, { p: 0.5, live: true }, 1);
+  assert.deepEqual([y.phase, cardOf(y).mode, cardOf(y).text], ['rest', 'line', y.parts.at(-1)]);
+});
