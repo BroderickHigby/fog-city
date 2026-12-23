@@ -2069,6 +2069,7 @@ async function start() {
   // Item 11: the Start race button (top right) and its key: one press, the race starts.
   $('race-start').onclick = () => { race.start(car, raceBlocked()); menu(false); };
   $('race-rematch').onclick = () => race.rematch();
+  $('race-next').onclick = () => race.nextRace(car);
   $('race-back').onclick = () => race.stop(car);
   $('fare').onclick = toggleFare;
   $('hail').onclick = requestRider;

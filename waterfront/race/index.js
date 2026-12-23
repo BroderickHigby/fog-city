@@ -25,6 +25,7 @@ import { createDax, stepDax, receiveHit, daxCircles, daxBody, daxPoseAt, daxGain
 import { createSwap, stepSwap, resultLine } from './swap.mjs';
 import { buildCourses, courseCells } from './courses.mjs';
 import { prizeLine, prizeResult, prizeFor, dollars, raceLevel } from './ladder.mjs';
+import { createRaceRecords, bestRows, nextUp } from './records.mjs';
 import { launchBurnAt } from './tyre-smoke.mjs';
 import { FIELD, FIELD_PACE, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE } from './field.mjs';
 import { nextCourseId } from './next-course.mjs';
@@ -243,7 +244,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   let others = [], order = null, crossedAt = new Map(), parkHold = null, dnfAfter = null;
   const fieldViews = createFieldViews({ scene, rivalView, takeover, springs, vehicleSurface });
   const standingsHud = createStandingsHud();
-  const menu = createCourseMenu({ onPick: (id) => pickCourse(id) });
+  const records = createRaceRecords(storage); // (the player's best time and place per course: records.mjs)
+  const menu = createCourseMenu({ onPick: (id) => pickCourse(id), records });
   let pendingPick = null, lastCar = null;
   // Presentation only. No clock, stake, achievements or traffic changes before the player commits.
   let preview = null;
@@ -457,6 +459,11 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           if (award) Promise.resolve(meter.adjust(award.id, award.cents)).catch(() => {});
           fieldResult = { order: finalOrder, cars: new Map(fieldCars().map((c) => [c.key, c])), rows: new Map(standingRows().map((r) => [r.key, r])), position, purse, course: course.name, reward: settled.rewardCents,
             level: settled.prizeCents === undefined ? 0 : levelNow(), prize: settled.prizeCents ?? null };
+          // (a finished race of the player's own: not a rematch, and not the guided opening race)
+          if (!rematch && !state.openingRun) {
+            fieldResult.best = records.finished(course.id, { seconds: crossedAt.get('player'), place: position });
+            fieldResult.next = levelNow() ? nextUp(courses, course, position) : null;
+          }
           // (a car still short of the line: its time at the line, at the player's speed)
           const lineAt = crossedAt.get('player'), v = Math.max(8, Math.hypot(lastDrawn?.speed ?? 20, lastDrawn?.lateral ?? 0));
           const photo = e.how === 'forfeit' || lineAt === undefined ? null : photoFinish(fieldCars().map((c) => [c.key, { at: c.at ?? lineAt + Math.max(0, finish - c.best) / v }]));
@@ -1057,7 +1064,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         : won ? 'You beat Dax: he pays $1,000.' : 'Dax beat you: you owe him $1,000.'));
       el('race-card').classList.add('result');
       const lines = el('race-card-lines');
-      const want = [['Time', raceClock(state.raceTicks / HZ)], ...gapRows(state.gapM, rematch),
+      const want = [['Time', raceClock(state.raceTicks / HZ)], ...gapRows(state.gapM, rematch), ...bestRows(fieldResult?.best, raceClock),
         ['Drift', car3.drift.total.toFixed(1) + ' s' + (car3.drift.best ? ' · best level ' + car3.drift.best : '')],
         ['Boost', (pickups.taken.player ?? 0) + ' cells · ' + car3.boost.bursts + ' bursts'], ...moveRows(moves.stats),
         ...(rematch ? [['Race', 'Rematch · no stake']] : ladder ? [['Prize', (fieldResult.prize >= 0 ? '+' : '−') + dollars(fieldResult.prize)]]
@@ -1080,6 +1087,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       el('race-card-timer').style.width = Math.max(0, 100 * (1 - state.t / TIMING.result)).toFixed(1) + '%';
     }
     show('race-actions', result);
+    const next = result ? fieldResult?.next : null;
+    show('race-next', Boolean(next));
+    if (next) setText('race-next', 'Next: Level ' + next.level + ' · ' + next.name);
     const capOn = Boolean(caption && tk < caption.until);
     show('race-caption', capOn);
     if (capOn) {
@@ -1166,6 +1176,14 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     },
     /** The result card's Rematch button: the same as a honk on the card. */
     rematch() { if (state.phase === 'result') pendingHorn = true; },
+    /** The result card's Next button: this race ends and the next level's grid is set (records.mjs nextUp). True when it is. */
+    nextRace(car = null) {
+      const id = state.phase === 'result' ? fieldResult?.next?.id : null;
+      if (!id) return false;
+      this.stop(car);
+      if (car) lastCar = car;
+      return pickCourse(id);
+    },
     /** The gamepad's B on a press (edge): on the result card, the same as "Back to the shift". True when it took the press. */
     padBack(car = null) { if (!padBackCloses(state.phase, state.openingRun)) return false; this.stop(car); return true; },
     request(blocked = null) { const r = requestRace(state, blocked); state = r.state; handle(r.events, null); },
