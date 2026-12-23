@@ -21,7 +21,7 @@
 // Touch: the game takes the grip from the W and S keys only (main.js: foot('w') / foot('s')), so the card's lever
 // presses them (a synthetic keydown and keyup on the window; S is held 320 ms, since a quick S tap at rest steps off
 // the car). A hook in main.js for a touch grip would let this go (see the report).
-import { LEGS, legAt, legGoals } from './goals.mjs';
+import { LEGS, cornerName, legAt, legGoals } from './goals.mjs';
 import { createRun, endRun, lateSeconds, nextGoal, result, scoreNow, stepRun } from './run.mjs';
 import { PREFIX, createRecord } from './record.mjs';
 import { PRODUCT, caption, controlsText, cueText, earlyLine, resultLine, resultTitle, scoreLine, tableText } from './text.mjs';
@@ -97,8 +97,10 @@ export function attachGripman(ctx) {
   function finish() {
     const r = result(run), L = LEGS[run.leg];
     const title = resultTitle(r), line = resultLine(r);
-    record.finish(r, { title: L.start + ' to ' + L.end + ' · ' + title, line });
-    if (r.scored) ctx.emit?.('grip', { id: PREFIX + run.serial, title: L.start + ' to ' + L.end, stops: r.served, score: r.score, cents: r.cents, xp: r.xp, leg: run.leg, medal: r.medal, full: r.full });
+    // (a run picked up mid-line is named from the corner it started at: 'Powell & California to Powell & Market')
+    const from = r.full ? L.start : cornerName(route, run.from) ?? L.start;
+    record.finish(r, { title: from + ' to ' + L.end + ' · ' + title, line });
+    if (r.scored) ctx.emit?.('grip', { id: PREFIX + run.serial, title: from + ' to ' + L.end, stops: r.served, score: r.score, cents: r.cents, xp: r.xp, leg: run.leg, medal: r.medal, full: r.full });
     say('end');
     ctx.notes?.note?.({ label: 'Cable car · ' + L.end, title: title + (r.cents ? ' · ' + money(r.cents) : ''), line, kind: 'grip', tone: r.medal ? TONE[r.medal] : r.scored ? 'mint' : 'blue', glyph: r.medal ? '★' : '✓', key: 'gripman', priority: 1, ms: 6000 });
     shown = { until: now + RESULT_S, cue: { glyph: r.medal ? '★' : '✓', title: L.end + ' · ' + title, short: title, value: r.cents ? money(r.cents) : '', tone: 'mint' }, score: line };

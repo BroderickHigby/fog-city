@@ -64,6 +64,23 @@ export function streetName(name) {
 /** Street corners, not alleys: the same test the line uses for its corner stops (cable-car/route.mjs). */
 export const isCorner = (cross) => /( St| Ave|Broadway)$/.test(cross ?? '');
 
+/** 'Powell St' to 'Powell', 'Pacific Ave' to 'Pacific' (for a corner's name: 'Powell & California'). */
+const shortName = (name) => streetName(name).replace(/ (St|Ave)$/, '');
+
+/**
+ * The corner nearest cycle distance s (a car at a corner stop stands 11.5 m before the crossing), as
+ * 'Powell & California', or null when no street corner is within 60 m.
+ */
+export function cornerName(route, s) {
+  let best = null;
+  for (const c of route.crossings ?? []) {
+    if (!isCorner(c.cross)) continue;
+    const d = Math.abs(c.s - s);
+    if (d <= 60 && (!best || d < best.d)) best = { d, c };
+  }
+  return best ? shortName(best.c.street) + ' & ' + shortName(best.c.cross) : null;
+}
+
 /** The leg a car is on at cycle distance s, or that a car on a table starts next: 'outbound' or 'inbound'. */
 export function legAt(route, s, mode = 'run', table = null) {
   if (mode === 'table') return table?.id === 'hyde' ? 'inbound' : 'outbound';

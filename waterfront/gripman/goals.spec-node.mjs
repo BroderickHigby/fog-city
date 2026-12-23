@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import roads from '../../public/tiles/sf/roads.json' with { type: 'json' };
 import * as site from '../hyde-pier/turnaround-site.mjs';
 import { buildCableRoute } from '../cable-car/route.mjs';
-import { BUSY_STOPS, CALLED, CAPACITY, LEGS, LETGO_BEFORE, chooseRiders, dwellSeconds, isCorner, legAt, legGoals, legSpan, streetName } from './goals.mjs';
+import { BUSY_STOPS, CALLED, CAPACITY, LEGS, LETGO_BEFORE, chooseRiders, cornerName, dwellSeconds, isCorner, legAt, legGoals, legSpan, streetName } from './goals.mjs';
 
 // A smooth stand-in for the drawn ground (as cable-car.spec-node.mjs): s along the line does not depend on it.
 const grid = new Map();
@@ -115,4 +115,17 @@ test('the legs, the spans and the stop times', () => {
   assert.equal(streetName('Ofarrell St'), 'O\'Farrell St');
   assert.equal(streetName('Hyde St'), 'Hyde St');
   assert.ok(isCorner('Broadway') && isCorner('Pacific Ave') && !isCorner('Wentworth Pl'));
+});
+
+test('a corner by name: where a run picked up mid-line starts', () => {
+  const stop = (name, leg) => (leg === 'outbound' ? out : back).stops.find((st) => st.name === name).s;
+  // (a car at a corner stop stands 11.5 m before the crossing: the corner is the one ahead)
+  assert.equal(cornerName(route, stop('California St', 'inbound')), 'Powell & California');
+  assert.equal(cornerName(route, stop('O\'Farrell St', 'outbound')), 'Powell & O\'Farrell');
+  assert.equal(cornerName(route, stop('Lombard St', 'outbound')), 'Hyde & Lombard');
+  assert.equal(cornerName(route, stop('Pacific Ave', 'outbound')), 'Hyde & Pacific');
+  assert.equal(cornerName(route, stop('Mason St', 'inbound')), 'Washington & Mason');
+  // (no alley names: Powell x Anson Pl is passed over for the corner of Bush)
+  assert.equal(cornerName(route, 592), 'Powell & Bush');
+  assert.equal(cornerName({ crossings: [] }, 100), null);
 });
