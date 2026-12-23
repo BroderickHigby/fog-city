@@ -112,6 +112,7 @@ export function createCard({ act = () => {} } = {}) {
       set('short', v.short, shortText);
       set('score', v.paid ? v.xp + ' XP \u00b7 ' : '', text(score));
       set('clock', v.paid ? '+' + money(v.cents) : 'No pay', text(clock));
+      set('btn', '', text(btn));
       set('bar', 0, () => { bar.style.transform = 'scaleX(0)'; });
     }
   }
