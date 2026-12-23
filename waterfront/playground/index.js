@@ -29,7 +29,8 @@ import { createKindView } from './kinds/views.js';
 import { createCityMap, MAP_CSS, MAP_INK } from './map.js';
 import { createRouteGuide } from './guide.js';
 import { createNavigator, progressOn, metres } from './waypoint.mjs';
-import { jumpRefusal, jumpTarget } from './travel.mjs';
+import { cardAllowed, jumpRefusal, jumpTarget, startRefusal } from './travel.mjs';
+import { cardPadAction } from './pad.mjs';
 import { pointInPolygon } from '../../src/sim/world.ts';
 import { ONLINE_INK, onlineDrivers } from '../multiplayer/online-store.mjs';
 
@@ -137,12 +138,7 @@ export function attachPlayground(ctx) {
 
   // (a race on the grid, counting down or running owns the car; its offer and its result card do not)
   const raceBusy = () => Boolean(race?.locked?.());
-  function eligible(g) {
-    if (!g.car || g.menuOpen) return false;
-    if (g.mode !== 'driver') return false;
-    if (raceBusy()) return false;
-    return !g.fare;
-  }
+  const eligible = (g) => cardAllowed({ car: g.car, menuOpen: g.menuOpen, mode: g.mode, raceBusy: raceBusy(), fare: g.fare });
   const playerPos = (g) => g.walking ?? g.car;
 
   function showIntro(c) {
@@ -154,8 +150,8 @@ export function attachPlayground(ctx) {
     if (best) bestLine.append('Best ', dot(best.medal), el('b', { textContent: String(best.score) }));
     else bestLine.textContent = 'Not tried yet';
     meta.append(bestLine);
-    const start = el('button', { className: 'go' }); start.append('Start', el('kbd', { textContent: 'Y' }));
-    const later = el('button'); later.append('Not now', el('kbd', { textContent: 'X' }));
+    const start = el('button', { className: 'go' }); start.append('Start', el('kbd', { textContent: 'Y · A' }));
+    const later = el('button'); later.append('Not now', el('kbd', { textContent: 'X · B' }));
     start.onclick = () => begin(c.id);
     later.onclick = () => { dismissed = c.id; phase = 'free'; current = null; clearCard(); };
     card = el('div', { className: 'pg-card', role: 'dialog', ariaLabel: c.name });
@@ -189,8 +185,8 @@ export function attachPlayground(ctx) {
     card = el('div', { className: 'pg-card pg-result', role: 'dialog' });
     card.style.setProperty('--k', k.colour);
     card.append(el('div', { className: 'kick', textContent: k.label + ' · ' + c.name }));
-    const retry = el('button', { className: 'go' }); retry.append('Retry', el('kbd', { textContent: 'Y' }));
-    const close = el('button'); close.append('Drive on', el('kbd', { textContent: 'X' }));
+    const retry = el('button', { className: 'go' }); retry.append('Retry', el('kbd', { textContent: 'Y · A' }));
+    const close = el('button'); close.append('Drive on', el('kbd', { textContent: 'X · B' }));
     retry.onclick = () => begin(c.id);
     close.onclick = () => finishResult();
     if (out.status === 'done') {
@@ -306,11 +302,18 @@ export function attachPlayground(ctx) {
     waypoint: () => waypoint,
     pick: (target) => setWaypoint(target),
     clear: () => clearWaypoint('Waypoint cleared'),
-    start: (id) => begin(id),
+    start: (id) => startFromMap(id),
     jump: () => jumpToWaypoint(),
     drive: () => driveToWaypoint(),
     driveState: () => { const g = get(); return g.autopilot ? 'driving' : 'ready'; },
   });
+  // "Start now" puts the cab on the challenge's line: refused where "Jump there" is (a fare, a race, a run, the start menu).
+  function startFromMap(id) {
+    const g = get();
+    const why = startRefusal({ mode: g.mode, walking: g.walking, riding: g.riding, raceBusy: raceBusy(), runLive: phase === 'run' || phase === 'count', fare: g.fare });
+    if (why) { toast(why); return false; }
+    return begin(id);
+  }
   const openMap = () => cityMap.open(), closeMap = () => cityMap.close();
   openBtn.onclick = () => (cityMap.isOpen ? closeMap() : openMap());
 
@@ -320,7 +323,7 @@ export function attachPlayground(ctx) {
   addEventListener('keydown', (e) => {
     if (e.repeat || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '')) return;
     const key = e.key.toLowerCase();
-    if (key === 'l') { cityMap.isOpen ? closeMap() : openMap(); return; }
+    if (key === 'l') { if (cityMap.isOpen) closeMap(); else if (get().mode !== 'intro') openMap(); return; }
     if (cityMap.isOpen && (key === '+' || key === '=' || key === '-')) { cityMap.zoom(key === '-' ? 1 / 1.5 : 1.5); return; }
     if (key === 'y') { if (phase === 'intro' && current) begin(current.id); else if (phase === 'result' && current) begin(current.id); return; }
     if (key === 'x') {
@@ -505,6 +508,15 @@ export function attachPlayground(ctx) {
       return true;
     },
     on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    /** main.js's menu pad: new presses of A and B. True when a card took them (Start or Retry, Not now or Drive on). */
+    padCard({ a = false, b = false } = {}) {
+      const act = cardPadAction(phase, { a, b });
+      if (!act || !current) return false;
+      if (act === 'start') begin(current.id);
+      else if (phase === 'intro') { dismissed = current.id; phase = 'free'; current = null; clearCard(); }
+      else finishResult();
+      return true;
+    },
     // (tests and pictures)
     list: () => list.map((c) => ({ id: c.id, kind: c.kind, name: c.name, district: c.district, start: { ...c.start }, crest: c.crest, gate: c.gate, par: c.par ?? null, course: c.course ? { length: c.course.length, start: c.course.start, finish: c.course.finish } : null })),
     start: (id) => begin(id),

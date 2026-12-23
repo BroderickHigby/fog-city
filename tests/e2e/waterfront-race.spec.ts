@@ -5,7 +5,8 @@ import { expect, test, type Page } from "@playwright/test";
 //     grid over every checkpoint to the line: the player wins the $1,000 stake from Dax and a purse.
 //  2. The Fisherman's Wharf sprint with the taxi left standing on the grid: the field finishes, the race
 //     ends 45 s after the first car in, the player is last and owes Dax the $1,000 stake, with no purse.
-// The sim is run by window.__waterfront.advance (the frame loop only draws), so a race takes seconds.
+// The sim is run by window.__waterfront.advance, so a race takes seconds. (The game's own frames also step
+// the sim in real time between two calls: a page call reads a moment, not a frozen game.)
 // The game loops (waterfront/loops: a career rank, a gig, flow tips, streets driven, a relic, a rider's request,
 // a happening) pay lines of their own into the same wallet (the win brings career ranks, 'rank:2' and 'rank:3').
 // The race's money is the rest.
@@ -25,7 +26,8 @@ type RaceInfo = {
   field: { crossed: Record<string, number>; result: { order: string[]; position: number; purse: number } | null };
 };
 type Hooks = {
-  info(): { mode: string; race: RaceInfo; earnings: Wallet };
+  // (phase and target: the booked fare's, undefined with no fare)
+  info(): { mode: string; race: RaceInfo; earnings: Wallet; phase?: string; target?: unknown };
   advance(n: number): number;
   raceTest(options: { autopilot: { race: boolean; seed: string } | null }): unknown;
 };
@@ -61,21 +63,39 @@ async function runUntil(page: Page, phases: string[], seconds: number): Promise<
 /** Press Start race and choose a course from the list by its name. */
 async function startRace(page: Page, courseName: string): Promise<Snapshot> {
   // (under the software renderer a frame takes seconds: click from the page, not with the pointer)
-  await page.waitForFunction(() => {
-    const b = document.getElementById("race-start") as HTMLButtonElement;
-    return !b.hidden && !b.disabled;
-  }, null, { timeout: 120_000 });
-  await page.evaluate(() => (document.getElementById("race-start") as HTMLButtonElement).click());
-  // (the race is read in the same call as the click: the game's own frames run on between two calls, and
-  // on a slow runner the grid had already turned to the countdown by the next read, CI Dec 4)
-  const { picked, at } = await page.evaluate((name) => {
-    const b = [...document.querySelectorAll<HTMLButtonElement>("#race-courses button")].find((x) => x.textContent!.includes(name));
-    b?.click();
-    const info = (window as unknown as { __waterfront: Hooks }).__waterfront.info();
-    return { picked: Boolean(b), at: { race: info.race, wallet: info.earnings } };
-  }, courseName);
-  expect(picked, `the course list offers "${courseName}"`).toBe(true);
-  return at;
+  // The taxi stands where the last race left it. When a rider waves at that curb, the game books the rider
+  // after 0.85 s (waterfront/hail-dwell.mjs), as it does for a player, and with a fare booked the button reads
+  // "Start race · finish your fare first". So cancel such a fare with the Cancel fare button, as a player does,
+  // and run the sim while the rider gets out. (CI 50430874705: the race 1 finish on Marina Boulevard was by a
+  // waving rider, the rider got in during the wallet checks, and the button stayed off for the whole wait.)
+  // A cancel costs nothing: the wallet checks below still hold.
+  // (each check and its click are in one call: no frame runs between them. So a Cancel fare click never books
+  // a fare, and no rider is booked between the button coming on, its click and the course's click. The race
+  // is read in the same call too: on a slow runner the grid had already turned to the countdown by the next
+  // read, CI Dec 4)
+  const got: { state?: string; at?: Snapshot } = {};
+  await expect.poll(async () => {
+    const r = await page.evaluate((name) => {
+      const w = (window as unknown as { __waterfront: Hooks }).__waterfront;
+      const start = document.getElementById("race-start") as HTMLButtonElement;
+      if (!start.hidden && !start.disabled) {
+        start.click();
+        const b = [...document.querySelectorAll<HTMLButtonElement>("#race-courses button")].find((x) => x.textContent!.includes(name));
+        b?.click();
+        const info = w.info();
+        return { state: b ? "picked" : "no such course", at: { race: info.race, wallet: info.earnings } };
+      }
+      const fare = document.getElementById("fare") as HTMLButtonElement;
+      if (w.info().target && !fare.disabled) fare.click();
+      else w.advance(30);
+      return { state: start.hidden ? "(hidden)" : start.textContent ?? "", at: undefined };
+    }, courseName);
+    got.state = r.state;
+    got.at = r.at;
+    return r.state;
+  }, { message: "the Start race button came on and was pressed", timeout: 120_000, intervals: [500] }).toMatch(/^(picked|no such course)$/);
+  expect(got.state, `the course list offers "${courseName}"`).toBe("picked");
+  return got.at!;
 }
 
 const walletText = (cents: number) => "$" + (cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });

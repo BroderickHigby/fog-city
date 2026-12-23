@@ -359,6 +359,15 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
           id: el.id || el.className || el.textContent, rect: el.getBoundingClientRect(), el,
         })).filter(item => item.rect.width && item.rect.height);
         const issues = [];
+        // The starter grid camera puts the taxi's rear plate just above the bottom controls.
+        // Keep NOS alongside speed in landscape without shrinking the bottles.
+        if (innerHeight <= 480 && innerWidth >= 560) {
+          const meter = document.getElementById("meter")!.getBoundingClientRect();
+          const bottles = document.querySelectorAll("#race-boost .pips i");
+          if (meter.height > 32 || bottles.length !== 4 ||
+              [...bottles].some(can => can.getBoundingClientRect().width < 12))
+            issues.push(["race instruments", meter.height, bottles.length]);
+        }
         const ghost = document.getElementById("race-ghost")!;
         if (!ghost.hidden) {
           const bar = ghost.parentElement!.getBoundingClientRect(), box = ghost.getBoundingClientRect();

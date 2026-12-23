@@ -4,6 +4,7 @@
 // the Start race button. index.js calls update() once per drawn frame.
 import { hintDevice } from './nos-hint-view.js';
 import { START } from './start.mjs';
+import { MENU_PAD, padEdges } from './menu-pad.mjs';
 import { createStartHint, readStartHint, startHintText, stepStartHint, writeStartHint } from './start-hint.mjs';
 
 /** A gamepad button's rising edge: { pressed, edge }. */
@@ -14,7 +15,8 @@ export function padEdge(was, pressed) {
 export function createStartHintView({ doc = globalThis.document, storage = null, env = globalThis } = {}) {
   let hint = createStartHint(readStartHint(storage));
   const touchLayout = env.matchMedia?.('(pointer: coarse)');
-  let device = hintDevice(env), lookedAt = 0, last = null, shown = false, padWas = false, padPresses = 0;
+  let device = hintDevice(env), lookedAt = 0, last = null, shown = false, padWas = false, padPresses = 0, padMoves = 0;
+  const dpadWas = new Map();
   let pop = null;
   function popUp() {
     if (pop || !doc) return pop;
@@ -43,7 +45,7 @@ export function createStartHintView({ doc = globalThis.document, storage = null,
      * is past 'offered'); menuOpen: the game menu is open; listOpen: the course list is open (no pop-up). onPadStart(): the View button was pressed
      * while the button could be pressed. Returns true when the pad pressed it this frame.
      */
-    update({ button = null, raced = false, menuOpen = false, listOpen = false, onPadStart = null, now = env.performance?.now?.() ?? 0 } = {}) {
+    update({ button = null, raced = false, menuOpen = false, listOpen = false, onPadStart = null, onPadMove = null, now = env.performance?.now?.() ?? 0 } = {}) {
       const dt = last === null ? 0 : Math.min(0.25, Math.max(0, (now - last) / 1000));
       last = now;
       lookedAt += dt;
@@ -54,6 +56,9 @@ export function createStartHintView({ doc = globalThis.document, storage = null,
       const e = padEdge(padWas, pad?.buttons?.[START.padButton]?.pressed);
       padWas = e.pressed;
       let pressed = false;
+      // The d-pad on the course list: up and down move the highlight (in driving the d-pad does nothing).
+      const d = padEdges(dpadWas, pad, [MENU_PAD.up, MENU_PAD.down]);
+      if (listOpen && !menuOpen && onPadMove && (d[MENU_PAD.up] || d[MENU_PAD.down])) { padMoves++; onPadMove(d[MENU_PAD.down] ? 1 : -1); }
       if (e.edge && !menuOpen && button?.shown && button.enabled && onPadStart) { padPresses++; onPadStart(); pressed = true; }
       // The touch HUD already has a Race button. A tutorial would cover the map.
       const ready = !touchLayout?.matches && device !== 'touch'
@@ -74,6 +79,6 @@ export function createStartHintView({ doc = globalThis.document, storage = null,
       }
       return pressed;
     },
-    info: () => ({ shown, device, text: shown ? startHintText(device) : null, saved: { ...hint.saved }, padPresses }),
+    info: () => ({ shown, device, text: shown ? startHintText(device) : null, saved: { ...hint.saved }, padPresses, padMoves }),
   };
 }

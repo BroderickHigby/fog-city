@@ -42,30 +42,67 @@ export function fareClock(metres, mood = MOODS[3]) {
 }
 
 export function createShift() {
-  return { on: false, t: 0, fares: [], cents: 0, chain: 0, best: 0, current: null, done: false, lastPay: null };
+  return { on: false, t: 0, fares: [], cents: 0, chain: 0, best: 0, current: null, booked: null, done: false, lastPay: null };
 }
 /** A shift starts (the first fare, Take fares, Again). */
 export const startShift = (best = 0) => ({ ...createShift(), on: true, best });
 
-/** The shift clock and the fare clock run while the shift is on (the frame's dt, s). */
-export function tickShift(shift, dt) {
+/**
+ * The shift clock and the fare clock run while the shift is on (the frame's dt, s).
+ * tour: Ride along (the game drives): a late ride or a late pick-up is not the player's, so neither ends
+ * the shift; the shift waits until the rider is out. A player who takes the wheel gets the full `giveUp`
+ * from then.
+ */
+export function tickShift(shift, dt, { tour = false } = {}) {
   if (!shift.on || shift.done) return shift;
   let current = shift.current && { ...shift.current, left: shift.current.left - dt };
   // (a fare `giveUp` s past its clock leaves the shift unpaid and ends the chain: a stuck ride never holds
-  // the shift open; the game's own fare may still finish, its pay is the meter's alone)
-  const gaveUp = Boolean(current && current.left < -SHIFT.giveUp);
+  // the shift open; the game's own fare may still finish, its pay is the meter's alone. `overdue` counts
+  // only the player's own late seconds: it is the time past the clock when the player drove all the way)
+  if (current && current.left < 0) current.overdue = tour ? 0 : (current.overdue ?? 0) + Math.min(dt, -current.left);
+  const gaveUp = Boolean(current && current.overdue > SHIFT.giveUp);
   if (gaveUp) current = null;
-  const s = { ...shift, t: shift.t + dt, current, chain: gaveUp ? 0 : shift.chain, gaveUp: (shift.gaveUp ?? 0) + (gaveUp ? 1 : 0) };
+  const t = shift.t + dt;
+  // (a booked passenger who is not aboard `giveUp` s after the 5 minutes, or after the booking if that came
+  // later, no longer holds the shift open: a player who drives away from the pick-up still gets the card.
+  // In Ride along the wait counts from the time the player takes the wheel)
+  const held = shift.booked && tour ? { ...shift.booked, at: t } : shift.booked;
+  const booked = held && t - Math.max(SHIFT.seconds, held.at) > SHIFT.giveUp ? null : held ?? null;
+  const s = { ...shift, t, current, booked, chain: gaveUp ? 0 : shift.chain, gaveUp: (shift.gaveUp ?? 0) + (gaveUp ? 1 : 0) };
   return { ...s, done: shiftOver(s) };
 }
-/** Over: 5 fares paid, or 5 minutes gone with no passenger aboard (the last fare is always finished). */
-export const shiftOver = (s) => s.fares.length >= SHIFT.fares || (s.t >= SHIFT.seconds && !s.current);
+/**
+ * Over: 5 fares paid, or 5 minutes gone with no passenger aboard and none booked (the last fare is always
+ * finished: a passenger who waits at the curb for the taxi is the last fare too).
+ */
+export const shiftOver = (s) => s.fares.length >= SHIFT.fares || (s.t >= SHIFT.seconds && !s.current && !s.booked);
+
+/** A passenger is booked and waits at the curb: the shift does not end before this fare does. */
+/**
+ * Whether the shift may ask dispatch for its next rider now (index.js askRider): from the driver's seat, with
+ * nothing booked, and not while the menu is open. A booking closes the menu under the player (main.js bookTrip >
+ * menu(false)): a player who opened it between fares lost it within 6 s, and the pad's "Start taxi fare" step of
+ * the playthrough bots lost it twice (menu-pause-pad, Dec 19). The curb wait has the same rule (hail-dwell.mjs).
+ * g: the game look { mode, walking, target, menuOpen }.
+ */
+export const mayAskRider = (g) => g.mode === 'driver' && !g.walking && !g.target && !g.menuOpen;
+
+export function bookedFare(shift, tripId) {
+  if (!shift.on || shift.done || !tripId || shift.booked?.tripId === tripId || shift.current?.tripId === tripId) return shift;
+  return { ...shift, booked: { tripId, at: shift.t } };
+}
+/** The booked passenger is gone with no ride (called off, expired, or a new trip took its place). */
+export function unbookFare(shift, tripId) {
+  if (!shift.booked || shift.booked.tripId !== tripId) return shift;
+  const s = { ...shift, booked: null };
+  return { ...s, done: shift.on && shiftOver(s) };
+}
 
 /** The passenger is aboard: the fare clock starts. trip: { tripId, metres (the drop by the street route), sequence }. */
 export function boarded(shift, trip) {
   if (!shift.on || shift.done || shift.current?.tripId === trip.tripId) return shift;
   const mood = moodFor(trip.tripId, trip.sequence ?? 0), clock = fareClock(trip.metres, mood);
-  return { ...shift, current: { tripId: trip.tripId, mood: mood.id, clock, left: clock, moves: 0, crashes: 0, jumps: 0 } };
+  return { ...shift, booked: null, current: { tripId: trip.tripId, mood: mood.id, clock, left: clock, moves: 0, crashes: 0, jumps: 0 } };
 }
 
 /** Style events (combo.mjs) and 'stop' (a clean stop): the chain, and this fare's own counts. */

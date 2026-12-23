@@ -10,6 +10,7 @@ import { coursesByDistance } from './courses.mjs';
 import { streetVehicles } from '../street-vehicles.mjs';
 import { placeVehicle } from '../vehicle-ground.mjs';
 import { loadedFamily, vehicleFamilyTiers } from '../family-models.js';
+import { moveHighlight } from './menu-pad.mjs';
 
 // A decoded model isn't necessarily drawable. The upload and shader queues
 // can admit the wheels several frames before the painted shell. Stage the
@@ -339,8 +340,8 @@ export function courseLine(course, w = 120, h = 54) {
 export const MENU = Object.freeze({ here: 300 });
 export function createCourseMenu({ onPick }) {
   const doc = globalThis.document;
-  let open = false, items = [];
-  if (!doc?.body) return { open: () => {}, close: () => {}, isOpen: () => open, pickFirst: () => {}, items: () => items };
+  let open = false, items = [], sel = 0;
+  if (!doc?.body) return { open: () => {}, close: () => {}, isOpen: () => open, pickFirst: () => {}, pickSelected: () => {}, move: () => {}, selected: () => sel, items: () => items };
   const el = doc.createElement('div');
   el.id = 'race-courses'; el.hidden = true; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Choose a race course');
   el.style.cssText = 'position:fixed;right:16px;top:70px;z-index:40;width:min(360px,calc(100vw - 32px));max-height:calc(100vh - 136px);overflow:auto;padding:10px;border-radius:8px;background:rgba(16,20,26,.94);color:#eef1f5;font:14px/1.3 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.4)';
@@ -358,12 +359,22 @@ export function createCourseMenu({ onPick }) {
       b.onclick = () => pick(i);
       el.append(b);
     });
+    mark();
+  }
+  // (the gamepad's highlight: a visible border on the row that View, T or Enter starts)
+  function mark() {
+    [...el.querySelectorAll('button')].forEach((b, i) => {
+      const on = i === sel;
+      b.style.border = on ? '2px solid #ffd23a' : '1px solid rgba(255,255,255,.14)';
+      b.style.padding = on ? '7px' : '8px';
+      if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+    });
   }
   function pick(i) { const it = items[i]; if (!it) return; close(); onPick(it.course.id); }
   function key(e) {
     if (!open) return;
     if (e.key === 'Escape') { close(); e.preventDefault(); return; }
-    if (e.key === 'Enter') { pick(0); e.preventDefault(); return; }
+    if (e.key === 'Enter') { pick(sel); e.preventDefault(); return; }
     const n = Number(e.key);
     if (n >= 1 && n <= items.length) { pick(n - 1); e.preventDefault(); e.stopPropagation(); }
   }
@@ -371,8 +382,13 @@ export function createCourseMenu({ onPick }) {
   function close() { open = false; el.hidden = true; }
   return {
     /** Open the list for a player at (x, z). */
-    open(courses, x, z) { items = coursesByDistance(courses, x, z); open = true; render(); el.hidden = false; },
+    open(courses, x, z) { items = coursesByDistance(courses, x, z); sel = 0; open = true; render(); el.hidden = false; },
     close, isOpen: () => open, pickFirst: () => pick(0), pick,
+    /** View, T or Enter: the highlighted row (row 1 until the d-pad moves it). */
+    pickSelected: () => pick(sel),
+    /** The d-pad: move the highlight one row (-1 up, +1 down). */
+    move(step) { if (!open) return; sel = moveHighlight(sel, items.length, step); mark(); },
+    selected: () => sel,
     items: () => items.map((it) => ({ id: it.course.id, name: it.course.name, km: +(it.course.length / 1000).toFixed(2), laps: it.course.laps, dist: Math.round(it.dist) })),
   };
 }
