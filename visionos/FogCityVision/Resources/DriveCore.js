@@ -3828,6 +3828,97 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
+	//#region visionos/core/quick-nearest.mjs
+	var NEAREST = Object.freeze({
+		cellM: 8,
+		maxRing: 40,
+		fewPoints: 8
+	});
+	/** projectOnPath(path, x, z), from cells: { s, d, dist }, the same numbers. */
+	function quickNearest(path, { cellM = NEAREST.cellM, maxRing = NEAREST.maxRing } = {}) {
+		const { xs, zs, cum } = path, n = xs.length, floor = Math.floor;
+		if (n < NEAREST.fewPoints) return (x, z) => projectOnPath(path, x, z);
+		let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+		for (let i = 0; i < n; i++) {
+			minX = Math.min(minX, xs[i]);
+			maxX = Math.max(maxX, xs[i]);
+			minZ = Math.min(minZ, zs[i]);
+			maxZ = Math.max(maxZ, zs[i]);
+		}
+		const gx0 = floor(minX / cellM) - 1, gz0 = floor(minZ / cellM) - 1, gx1 = floor(maxX / cellM) + 1, gz1 = floor(maxZ / cellM) + 1;
+		const W = gx1 - gx0 + 1, H = gz1 - gz0 + 1, reach = cellM * Math.SQRT1_2 + .001;
+		const pieceDistance = (i, x, z) => {
+			const ax = xs[i], az = zs[i], ex = xs[i + 1] - ax, ez = zs[i + 1] - az, l2 = ex * ex + ez * ez;
+			let t = l2 > 0 ? ((x - ax) * ex + (z - az) * ez) / l2 : 0;
+			t = t < 0 ? 0 : t > 1 ? 1 : t;
+			const px = ax + ex * t, pz = az + ez * t;
+			return Math.sqrt((x - px) * (x - px) + (z - pz) * (z - pz));
+		};
+		const cellsOf = (i, visit) => {
+			const ax = floor((Math.min(xs[i], xs[i + 1]) - reach) / cellM), bx = floor((Math.max(xs[i], xs[i + 1]) + reach) / cellM);
+			const az = floor((Math.min(zs[i], zs[i + 1]) - reach) / cellM), bz = floor((Math.max(zs[i], zs[i + 1]) + reach) / cellM);
+			for (let gx = Math.max(ax, gx0); gx <= Math.min(bx, gx1); gx++) for (let gz = Math.max(az, gz0); gz <= Math.min(bz, gz1); gz++) if (pieceDistance(i, (gx + .5) * cellM, (gz + .5) * cellM) <= reach) visit((gz - gz0) * W + gx - gx0);
+		};
+		const cells = new Array(W * H);
+		let held = 0;
+		for (let i = 0; i + 1 < n; i++) cellsOf(i, (k) => {
+			(cells[k] ??= []).push(i);
+			held++;
+		});
+		const farX0 = (gx0 - maxRing) * cellM, farX1 = (gx1 + maxRing) * cellM, farZ0 = (gz0 - maxRing) * cellM, farZ1 = (gz1 + maxRing) * cellM;
+		const seen = new Uint32Array(n);
+		let ask = 0;
+		function nearest(x, z) {
+			if (!(x > farX0 && x < farX1 && z > farZ0 && z < farZ1)) return projectOnPath(path, x, z);
+			ask = ask + 1 >>> 0;
+			if (ask === 0) {
+				seen.fill(0);
+				ask = 1;
+			}
+			const cx = floor(x / cellM), cz = floor(z / cellM);
+			let bestI = -1, bestDist = Infinity;
+			for (let r = 0;; r++) {
+				if (r > maxRing) return projectOnPath(path, x, z);
+				for (let gz = cz - r; gz <= cz + r; gz++) {
+					if (gz < gz0 || gz > gz1) continue;
+					const step = gz === cz - r || gz === cz + r || r === 0 ? 1 : 2 * r;
+					for (let gx = cx - r; gx <= cx + r; gx += step) {
+						if (gx < gx0 || gx > gx1) continue;
+						const list = cells[(gz - gz0) * W + gx - gx0];
+						if (list === void 0) continue;
+						for (let m = 0; m < list.length; m++) {
+							const i = list[m];
+							if (seen[i] === ask) continue;
+							seen[i] = ask;
+							const dist = pieceDistance(i, x, z);
+							if (dist < bestDist || dist === bestDist && i < bestI) {
+								bestDist = dist;
+								bestI = i;
+							}
+						}
+					}
+				}
+				const edge = Math.min(x - (cx - r) * cellM, (cx + r + 1) * cellM - x, z - (cz - r) * cellM, (cz + r + 1) * cellM - z);
+				if (bestI >= 0 && edge > bestDist + 1e-9 * (1 + bestDist)) break;
+			}
+			const i = bestI, ax = xs[i], az = zs[i], ex = xs[i + 1] - ax, ez = zs[i + 1] - az, l2 = ex * ex + ez * ez;
+			let t = l2 > 0 ? ((x - ax) * ex + (z - az) * ez) / l2 : 0;
+			t = t < 0 ? 0 : t > 1 ? 1 : t;
+			const px = ax + ex * t, pz = az + ez * t;
+			const dist = Math.sqrt((x - px) * (x - px) + (z - pz) * (z - pz));
+			const l = Math.sqrt(l2);
+			const side = l > 0 ? ((x - px) * -ez + (z - pz) * ex) / l : 0;
+			return {
+				s: cum[i] + t * l,
+				d: side,
+				dist
+			};
+		}
+		nearest.cells = W * H;
+		nearest.held = held;
+		return nearest;
+	}
+	//#endregion
 	//#region waterfront/harbor-grade/scott-pier.mjs
 	var pierOutline = [
 		[-4295, -1246],
@@ -93980,6 +94071,8 @@ var FogCityDriveCore = (function(exports) {
 		const roads = context?.roads ?? slice.roads;
 		const route = context?.route ?? makeRoute(slice.itinerary);
 		const parkWay = def.parkRide ? parkWayOf(def, route, roads, world) : null;
+		if (!context?.route) route.nearest = quickNearest(route.path);
+		if (parkWay) parkWay.nearest = quickNearest(parkWay.path);
 		const ways = Object.freeze([Object.freeze({
 			id: "course",
 			route,
@@ -94256,6 +94349,11 @@ var FogCityDriveCore = (function(exports) {
 			guide.rules = next === route ? courseRules : streets.intersections.forRoute(next);
 			guide.state = {};
 			guide.waitingFor = null;
+		}
+		/** changeLeg, a ride's own way answering its nearest point from cells first (quick-nearest.mjs: the game's own answer). */
+		function quickLeg(next) {
+			if (next !== route && next.nearest.held === void 0 && !Object.isFrozen(next)) next.nearest = quickNearest(next.path);
+			changeLeg(next);
 		}
 		let people = context?.people ?? null, crowd = null;
 		tents = context?.people?.tents ?? [];
@@ -95664,7 +95762,7 @@ var FogCityDriveCore = (function(exports) {
 				crowd: () => crowd,
 				navigation: () => navigation,
 				rules: () => guide.rules,
-				changeLeg
+				changeLeg: quickLeg
 			};
 		}
 		let parkTrip = null, rideDispatch = null, parkBooked = false, parkTried = false, leftRace = null, legBest = 0;

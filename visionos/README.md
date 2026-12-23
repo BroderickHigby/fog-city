@@ -1615,6 +1615,18 @@ Only rendering, head tracking, comfort and native input live in Swift.
   and street-life's clearway; the core books its stops clear of the kerb cars it has instead), and
   the leaderboard's best time on the note (the board is not carried). The ride's 18 signals and
   its stop signs are in the slice's traffic record, as every street of the ride is in its graph.
+  What the ride costs without a JIT (Dec 23, Node `--jitless`, profiled at four places of it):
+  17 to 34 ms a tick, of which a fifth went on the way's nearest point. The guided cab asks it for
+  each corner of a car across its way, now and every quarter second for four seconds on
+  (`traffic-assist.mjs` `bodyAcrossTheWay`, up to 137 asks a car a tick), and the game's
+  `projectOnPath` reads all 141 pieces of the ride's line each time. `core/quick-nearest.mjs`
+  answers from 8 m cells the pieces pass through, reading them ring by ring round the point until
+  no unread piece could be as near, with projectOnPath's own arithmetic and its choice of the
+  first of two pieces as near (the same numbers at 870,000 points: `quick-nearest.spec-node.mjs`);
+  the course's line, the ride's and each ride's own way answer from it once the cab is sent along
+  it. The ride's ticks fell by about a third (median 35 to 22 ms where cars cross its way most,
+  19 to 13 and 11 to 8 ms in the park). What is left there is the traffic's cars pushed off the
+  park's buildings (`collide.ts` `resolveBox`, a third) and the people: the game's own code.
   The stop is marked as the game marks it, in the pickup's green or the drop's amber: the
   band on the road round the stop over its faint disc, the column of light that widens with
   distance so it reads from blocks away and fades as the cab comes near, the turning beacon
@@ -2258,6 +2270,12 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     frame as the game's on the whole city and stops at the posts, where a core without the
     railing runs over the sea wall into the cove. The drift guard pins `index.js`'s model,
     contact, railing and wraps, `grade.mjs`'s grading, and `main.js`'s lines.
+  - the ways' nearest point from cells (`quick-nearest.spec-node.mjs`): on the course's line and
+    the park ride's, the same numbers as the game's `projectOnPath` at every vertex and either
+    side of it, along each line every 1.3 m out to 200 m either side, either side of the cells'
+    lines, at random out to 600 m and at points that are not numbers (over 400,000 points); a
+    line of a few points, or with a piece of no length, too. The drift guard pins
+    `projectOnPath`'s loop, `makeRoute`'s `nearest` and where the core puts its own.
   - the fare's rider looking about (`rider-look.spec-node.mjs`): the scene's look is the game's
     own line; every body's skin goes with its node part for part and, turned by the look at 0 s,
     is the posed body to 0.02 mm; and for every one of the 13 bodies the game seats, frame after

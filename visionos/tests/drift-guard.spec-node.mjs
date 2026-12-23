@@ -5892,3 +5892,55 @@ test('the Marina harbour\'s walkways and railing still meet the car as harbor-gr
   ], 'drive-core.mjs');
   assert.deepEqual(missed, [], 'lines of the game or the core that have moved');
 });
+
+test('a way\'s nearest point is still projectOnPath\'s loop, which core/quick-nearest.mjs answers from cells', () => {
+  const route = read('waterfront/route.mjs'), roads = read('src/sim/roads.ts');
+  const core = read('visionos/core/drive-core.mjs'), quick = read('visionos/core/quick-nearest.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- the game's: a way's nearest reads every piece, and a later piece wins only when strictly nearer
+  inOrder(route, ['export function makeRoute(itinerary) {', 'nearest: (x, z) => projectOnPath(path, x, z),'], 'route.mjs');
+  inOrder(roads, [
+    'export function projectOnPath(p: Path, x: number, z: number): { s: number; d: number; dist: number } {',
+    'let best = { s: 0, d: 0, dist: Infinity };',
+    'for (let i = 0; i + 1 < p.xs.length; i++) {',
+    'const ax = p.xs[i]!;', 'const az = p.zs[i]!;', 'const ex = p.xs[i + 1]! - ax;', 'const ez = p.zs[i + 1]! - az;',
+    'const l2 = ex * ex + ez * ez;',
+    'let t = l2 > 0 ? ((x - ax) * ex + (z - az) * ez) / l2 : 0;',
+    't = clamp(t, 0, 1);',
+    'const px = ax + ex * t;', 'const pz = az + ez * t;',
+    'const dist = Math.sqrt((x - px) * (x - px) + (z - pz) * (z - pz));',
+    'if (dist < best.dist) {',
+    'const l = Math.sqrt(l2);',
+    'const side = l > 0 ? ((x - px) * -ez + (z - pz) * ex) / l : 0;',
+    'best = { s: p.cum[i]! + t * l, d: side, dist };',
+    'if (p.xs.length === 1) {',
+  ], 'roads.ts projectOnPath');
+  inOrder(read('src/sim/dmath.ts'), ['export function clamp(v: number, lo: number, hi: number): number {', 'return v < lo ? lo : v > hi ? hi : v;'], 'dmath.ts clamp');
+  // -- the core's: the same arithmetic, the first of the nearest kept, and where it is used
+  inOrder(quick, [
+    'let t = l2 > 0 ? ((x - ax) * ex + (z - az) * ez) / l2 : 0;',
+    't = t < 0 ? 0 : t > 1 ? 1 : t;',
+    'return Math.sqrt((x - px) * (x - px) + (z - pz) * (z - pz));',
+    'if (dist < bestDist || (dist === bestDist && i < bestI)) { bestDist = dist; bestI = i; }',
+    'const side = l > 0 ? ((x - px) * -ez + (z - pz) * ex) / l : 0;',
+    'return { s: cum[i] + t * l, d: side, dist };',
+  ], 'core/quick-nearest.mjs');
+  inOrder(core, [
+    'if (!context?.route) route.nearest = quickNearest(route.path);',
+    'if (parkWay) parkWay.nearest = quickNearest(parkWay.path);',
+    'function quickLeg(next) {',
+    'if (next !== route && next.nearest.held === undefined && !Object.isFrozen(next)) next.nearest = quickNearest(next.path);',
+    'changeLeg(next);',
+    'crowd: () => crowd, navigation: () => navigation, rules: () => guide.rules, changeLeg: quickLeg,',
+  ], 'drive-core.mjs');
+  assert.deepEqual(missed, [], 'lines of the game or the core that have moved');
+});

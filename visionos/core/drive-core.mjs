@@ -20,6 +20,7 @@ import { meshGroundHeight, cellKey } from '../../src/sim/world.ts';
 import { TILE_SIZE_M } from '../../src/geo/project.ts';
 import { propsNear, PROP_SPECS } from '../../src/sim/props.ts';
 import { makeRoute } from '../../waterfront/route.mjs';
+import { quickNearest } from './quick-nearest.mjs';
 import { makeMarinaFare } from '../../waterfront/marina-fare.mjs';
 import { OPENING_COURSE } from '../../waterfront/sticky/opening-course.mjs';
 import { makeCurbs, CURB_HEIGHT, CURB_BASE_LIFT } from '../../waterfront/curbs.mjs';
@@ -688,6 +689,10 @@ export function createDriveCore(source, options = {}) {
   // makeMarinaFare from the course's line in its lane (main.js reserveParkRide), over the slice's
   // streets and world (or a test's whole city), its way the one the exporter found on the whole city.
   const parkWay = def.parkRide ? parkWayOf(def, route, roads, world) : null;
+  // (the ways' nearest point answered from cells, the game's own answer: quick-nearest.mjs; a
+  // test's whole city keeps the game's own route as it is)
+  if (!context?.route) route.nearest = quickNearest(route.path);
+  if (parkWay) parkWay.nearest = quickNearest(parkWay.path);
   // The drive's ways: the course, and the park ride's on from its line. The slice holds the city
   // within `buffer` m of either.
   const ways = Object.freeze([Object.freeze({ id: 'course', route, from: def.from, to: def.to }),
@@ -951,6 +956,12 @@ export function createDriveCore(source, options = {}) {
     guide.rules = next === route ? courseRules : streets.intersections.forRoute(next);
     guide.state = {};
     guide.waitingFor = null;
+  }
+
+  /** changeLeg, a ride's own way answering its nearest point from cells first (quick-nearest.mjs: the game's own answer). */
+  function quickLeg(next) {
+    if (next !== route && next.nearest.held === undefined && !Object.isFrozen(next)) next.nearest = quickNearest(next.path);
+    changeLeg(next);
   }
 
   // The people on the pavements: the web game's promenade crowd (promenade/crowd.mjs). populate()
@@ -2119,7 +2130,7 @@ export function createDriveCore(source, options = {}) {
       // (main.js `curbs`: a deck's top counts as kerb, where the people's record brings the decks)
       curbs: people?.curbs ?? curbs,
       parked: fleet, standing: standingKerbCars,
-      crowd: () => crowd, navigation: () => navigation, rules: () => guide.rules, changeLeg,
+      crowd: () => crowd, navigation: () => navigation, rules: () => guide.rules, changeLeg: quickLeg,
     };
   }
 

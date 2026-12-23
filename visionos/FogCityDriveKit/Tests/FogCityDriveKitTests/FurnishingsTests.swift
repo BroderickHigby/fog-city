@@ -36,7 +36,10 @@ final class FurnishingsTests: XCTestCase {
         XCTAssertFalse(street.stones.isEmpty, "the Ferry Building's granite bollards")
         XCTAssertGreaterThan(street.knockables.count, 300, "bins, benches and racks")
         XCTAssertEqual(street.count, street.lamps.count + street.stones.count + street.knockables.count)
-        XCTAssertEqual(street.liftable, street.lamps.count + street.knockables.count, "the bollards stand fast")
+        // (the street kit's things, held under their knock keys since the pack's format 10, lift too)
+        let kitCount: Int = street.kit?.count ?? 0
+        XCTAssertEqual(kitCount, 9, "the street kit's bins, benches and racks the pack draws")
+        XCTAssertEqual(street.liftable, street.lamps.count + street.knockables.count + kitCount, "the bollards stand fast")
         XCTAssertGreaterThan(street.triangles, 0)
         let ids = street.lamps.map(\.id) + street.stones.map(\.id) + street.knockables.map(\.id)
         XCTAssertEqual(Set(ids).count, ids.count, "each named once")
