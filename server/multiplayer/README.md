@@ -34,6 +34,18 @@ The messages and the rules both ends share are in `waterfront/multiplayer/protoc
 
 `pnpm test:multiplayer` runs the server tests. The client tests run with `pnpm test:waterfront`.
 
+## Friends, messages and rematches
+
+- A friend who opens an invite link (`?room=CODE`) or types a private room's code is put on the street beside
+  the driver who was there first (`waterfront/multiplayer/meet.mjs`), once they are free (no fare, in a car).
+  "Go to" in the panel does the same for any driver in the room who is not racing.
+- Drivers talk in preset lines (`SAY` in `protocol.mjs`), sent by id: there is no free text.
+- "Race again" on the result card proposes the same course. When two press it at once, both are in one race.
+- One address may make 60 new accounts an hour. A device coming back with its own account is not counted, and
+  past the limit the game still seats new players, as visitors without an account.
+
+`node scripts/qa/waterfront/multiplayer-friend.mjs` plays all of this in a browser against a scripted friend.
+
 ## Who is online
 
 Every open game (not only those in a room) keeps one more socket, to `/mp/online` (`online.mjs`; client

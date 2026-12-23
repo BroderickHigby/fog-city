@@ -6,7 +6,7 @@
 //
 // A connection is { send(text), close(code, reason) }. The host calls join() once it knows who the
 // player is, message() for each text frame, leave() when the socket closes, and tick() a few times a second.
-import { MP, RACE, COURSE_RULE, capacity, cleanCar, cleanPose, decode, encode, isOpenRoom } from '../../waterfront/multiplayer/protocol.mjs';
+import { MP, RACE, SAY_EVERY_MS, COURSE_RULE, capacity, cleanCar, cleanPose, decode, encode, isOpenRoom, isSay } from '../../waterfront/multiplayer/protocol.mjs';
 
 const nameKey = (name) => name.toLowerCase().replace(/[_-]/g, '');
 
@@ -107,6 +107,8 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
     const r = race, slot = player.slot;
     switch (m.a) {
       case 'propose': {
+        // (two drivers press "Race again" at once: the second is in the race the first one started)
+        if (r.phase === 'gather' && r.course === m.course) { raceAction(player, { a: 'in' }); return; }
         if (r.phase !== 'idle' && r.phase !== 'result') return fail(player, 'busy', 'A race is already on in this room.');
         if (typeof m.course !== 'string' || !COURSE_RULE.test(m.course)) return fail(player, 'course', 'No such course.');
         race = { phase: 'gather', id: ++raceSeq, course: m.course, by: slot, byName: player.name, in: new Set([slot]), out: new Set(), until: now() + RACE.gatherMs };
@@ -190,7 +192,7 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
       }
       const t = now();
       const player = { slot, conn, name: uniqueName(who.name), account: who.account ?? null, signedIn: Boolean(who.signedIn), car: cleanCar(who.car), tab: who.tab ?? null,
-        heard: t, tokens: MP.burst, tokensAt: t, pose: null, flags: 0, metre: 0, honkAt: 0 };
+        heard: t, tokens: MP.burst, tokensAt: t, pose: null, flags: 0, metre: 0, honkAt: 0, saidAt: 0 };
       players.set(slot, player);
       send(player, { t: 'welcome', v: MP.version, you: slot, code, open: isOpenRoom(code), players: [...players.values()].map(publicPlayer), race: raceView(), now: t });
       broadcast({ t: 'join', p: publicPlayer(player) }, player);
@@ -237,6 +239,11 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
           if (t - player.honkAt < 250) return;
           player.honkAt = t;
           broadcast({ t: 'honk', i: player.slot }, player);
+          return;
+        case 'say':
+          if (!isSay(m.k) || t - player.saidAt < SAY_EVERY_MS) return;
+          player.saidAt = t;
+          broadcast({ t: 'say', i: player.slot, k: m.k }, player);
           return;
         case 'me':
           player.car = cleanCar(m.car);

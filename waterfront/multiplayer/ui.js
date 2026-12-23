@@ -2,7 +2,8 @@
 // sign-in, starting a race), opened from the start menu and from a button beside Menu; and, over the
 // drive, the race offer, the countdown, the position line, the standings and the result. Nothing here
 // stops the drive: every card sits to the side and goes away by itself.
-import { MP, capacity, ordinal, raceTime } from './protocol.mjs';
+import { MP, MP_KEYS, capacity, ordinal, raceTime } from './protocol.mjs';
+import { createSay } from './say-view.js';
 
 const STYLE = `
 #mp-panel { position: fixed; top: 70px; right: 22px; width: 340px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 88px); overflow-y: auto; overscroll-behavior: contain;
@@ -24,7 +25,8 @@ const STYLE = `
 #mp-panel .note.bad { color: #ffb3a1; }
 #mp-panel .quiet-text { margin: 0; color: #a9b8b3; font-size: 12px; line-height: 1.45; }
 #mp-panel ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
-#mp-panel li { display: grid; grid-template-columns: 12px 1fr auto; gap: 8px; align-items: center; font-size: 13px; }
+#mp-panel li { display: grid; grid-template-columns: 12px 1fr auto auto; gap: 8px; align-items: center; font-size: 13px; }
+#mp-panel li button { min-height: 28px; padding: 0 8px; font-size: 12px; }
 #mp-panel li i { width: 10px; height: 10px; border-radius: 50%; }
 #mp-panel li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #mp-panel li small { color: #9fb0ab; font: 11px Menlo, monospace; }
@@ -76,7 +78,7 @@ function el(tag, props = {}, ...children) {
 const stats = (s) => (s?.races ? s.races + (s.races === 1 ? ' race' : ' races') + ' · ' + s.wins + (s.wins === 1 ? ' win' : ' wins') : 'No races yet');
 
 /**
- * courses: [{ id, name, km, laps }]. on: { quick(), create(), join(code), leave(), rename(name), google(credential),
+ * courses: [{ id, name, km, laps }]. on: { quick(), newRoom() -> { link, enter() }, goTo(slot), say(id), join(code), leave(), rename(name), google(credential),
  * signOut(), propose(courseId), answer('in' | 'out'), cancel(), quit(), invite() -> the link } (each may return a
  * promise of { ok, message }).
  */
@@ -107,26 +109,35 @@ export function createUi({ $, courses, on, slotColour }) {
   // (not in a room)
   const quickBtn = el('button', { type: 'button', className: 'main wide', textContent: 'Join the lobby' });
   quickBtn.onclick = () => run(quickBtn, on.quick);
-  const createBtn = el('button', { type: 'button', className: 'wide', textContent: 'Make a private room' });
-  createBtn.onclick = () => run(createBtn, on.create);
+  const createBtn = el('button', { type: 'button', className: 'wide', textContent: 'Invite friends to a private room' });
+  createBtn.onclick = () => run(createBtn, async () => {
+    const made = on.newRoom(), shared = share(made.link);
+    const r = await made.enter();
+    return r.ok ? { ok: true, message: await shared } : r;
+  });
   const codeInput = el('input', { type: 'text', className: 'code', maxLength: 8, autocomplete: 'off', spellcheck: false, ariaLabel: 'Room code', placeholder: 'ROOM CODE' });
   const joinBtn = el('button', { type: 'button', textContent: 'Join' });
   joinBtn.onclick = () => run(joinBtn, () => on.join(codeInput.value));
   codeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') joinBtn.click(); });
+  /** Hands an invite link over: the phone's own share sheet, else the clipboard. Resolves to what to tell the player. */
+  async function share(link) {
+    if (matchMedia('(pointer: coarse)').matches && navigator.share) {
+      try { await navigator.share({ title: 'Fog City', text: 'Drive San Francisco with me', url: link }); return 'Invite sent. Friends who open it start beside you.'; } catch (error) { if (error?.name === 'AbortError') return 'Your room is ready. Share its link when you like.'; }
+    }
+    try { await navigator.clipboard.writeText(link); return 'Invite link copied. Friends who open it start beside you.'; } catch { return link; }
+  }
   const lobby = el('div', {}, el('p', { className: 'quiet-text', textContent: 'Everyone driving is in the lobby: their cars and names are in your streets, and you can race them. A private room holds up to ' + MP.maxPlayers + ' friends.' }),
     el('div', { className: 'row' }, quickBtn), el('div', { className: 'row' }, createBtn), el('div', { className: 'row' }, codeInput, joinBtn));
   lobby.style.cssText = 'display:flex;flex-direction:column;gap:8px';
 
   // (in a room)
   const codeLine = el('span', { className: 'code-line' }), roomKind = el('small', {});
-  const inviteBtn = el('button', { type: 'button', textContent: 'Copy invite link' });
-  inviteBtn.onclick = async () => {
-    const link = on.invite();
-    try { await navigator.clipboard.writeText(link); say('Invite link copied.'); } catch { say(link); }
-  };
+  const inviteBtn = el('button', { type: 'button', textContent: 'Invite friends' });
+  inviteBtn.onclick = async () => say(await share(on.invite()));
   const leaveBtn = el('button', { type: 'button', textContent: 'Leave room' });
   leaveBtn.onclick = () => on.leave();
   const players = el('ul', { ariaLabel: 'Drivers in this room' });
+  const sayStrip = createSay({ hud, onSay: (id) => { const r = on.say(id); if (r?.message) say(r.message, r.ok === false); } });
   const courseSelect = el('select', { ariaLabel: 'Race course' }, ...courses.map((c) => el('option', { value: c.id, textContent: c.name + ' · ' + c.km + ' km' + (c.laps > 1 ? ' · ' + c.laps + ' laps' : '') })));
   const raceBtn = el('button', { type: 'button', className: 'main', textContent: 'Start a race' });
   raceBtn.onclick = () => { const r = on.propose(courseSelect.value); if (r?.message) say(r.message, r.ok === false); else close(); };
@@ -134,7 +145,7 @@ export function createUi({ $, courses, on, slotColour }) {
   const quitBtn = el('button', { type: 'button', textContent: 'Leave the race', hidden: true });
   quitBtn.onclick = () => on.quit();
   const room = el('div', { hidden: true }, el('div', { className: 'row' }, codeLine, roomKind), el('div', { className: 'row' }, inviteBtn, leaveBtn),
-    el('h3', { textContent: 'Drivers' }), players, el('h3', { textContent: 'Race' }), el('div', { className: 'row' }, courseSelect, raceBtn), raceLine, quitBtn);
+    el('h3', { textContent: 'Drivers' }), players, el('h3', { textContent: 'Say · ' + MP_KEYS.say.toUpperCase() }), sayStrip.buttons(() => close()), el('h3', { textContent: 'Race' }), el('div', { className: 'row' }, courseSelect, raceBtn), raceLine, quitBtn);
   room.style.cssText = 'display:flex;flex-direction:column;gap:8px';
 
   const closeBtn = el('button', { type: 'button', className: 'x', ariaLabel: 'Close', textContent: '×' });
@@ -143,7 +154,7 @@ export function createUi({ $, courses, on, slotColour }) {
   // (typing a name or a code must not drive the car)
   for (const type of ['keydown', 'keyup']) panel.addEventListener(type, (e) => { if (e.key === 'Escape') { close(); return; } if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) e.stopPropagation(); });
 
-  const openBtn = el('button', { id: 'mp-open', type: 'button', title: 'Multiplayer (P)' }, 'Multiplayer');
+  const openBtn = el('button', { id: 'mp-open', type: 'button', title: 'Multiplayer (' + MP_KEYS.panel.toUpperCase() + ')' }, 'Multiplayer');
   openBtn.setAttribute('aria-expanded', 'false');
   $('menu')?.before(openBtn);
   const introBtn = el('button', { id: 'mp-intro', type: 'button' }, 'Play with friends');
@@ -168,7 +179,13 @@ export function createUi({ $, courses, on, slotColour }) {
   const offer = el('div', { className: 'mp-card', id: 'mp-offer', hidden: true, role: 'status' }, offerTitle, offerText, el('div', { className: 'row' }, inBtn, outBtn, cancelBtn));
   const resultTitle = el('small', { textContent: 'RESULT' }), resultText = el('p', {}), resultList = el('ol', {});
   const resultClose = el('button', { type: 'button', textContent: 'Close' });
-  const result = el('div', { className: 'mp-card', id: 'mp-result', hidden: true, role: 'status' }, resultTitle, resultText, resultList, el('div', { className: 'row', style: 'margin-top:8px' }, resultClose));
+  const againBtn = el('button', { type: 'button', className: 'main', textContent: 'Race again' }), nextBtn = el('button', { type: 'button' });
+  let resultCourse = null;
+  const nextCourse = () => courses[(courses.findIndex((c) => c.id === resultCourse) + 1) % courses.length];
+  const raceFrom = (id) => { const r = on.propose(id); if (r?.ok === false) resultText.textContent = r.message; };
+  againBtn.onclick = () => raceFrom(resultCourse); nextBtn.onclick = () => raceFrom(nextCourse().id);
+  const result = el('div', { className: 'mp-card', id: 'mp-result', hidden: true, role: 'status' }, resultTitle, resultText, resultList,
+    el('div', { className: 'row', style: 'margin-top:8px;flex-wrap:wrap' }, againBtn, nextBtn, resultClose));
   resultClose.onclick = () => { result.hidden = true; };
   const statusPlace = el('b', {}), statusOf = el('span', {}), statusClock = el('time', {});
   const status = el('div', { id: 'mp-status', hidden: true }, statusPlace, statusOf, statusClock);
@@ -182,6 +199,7 @@ export function createUi({ $, courses, on, slotColour }) {
 
   return {
     panel, open, close, toggle,
+    toggleSay: sayStrip.toggle, sayKey: sayStrip.key,
     isOpen: () => !panel.hidden,
     say,
     /** The account: { name, signedIn, stats } or null; `googleClientId` shows Google's button for a guest. */
@@ -210,6 +228,7 @@ export function createUi({ $, courses, on, slotColour }) {
     /** The room: null, or { code, open, me, players: Map(slot -> { name, member }) }; `link`: 'open' | 'connecting' | 'closed'. */
     setRoom(r, link = 'open') {
       lobby.hidden = Boolean(r); room.hidden = !r;
+      if (!r) sayStrip.close();
       const n = r ? r.players.size : 0;
       openBtn.replaceChildren(...(r ? (r.open ? ['Lobby · ', el('b', { textContent: String(n) })] : ['Room ', el('b', { textContent: r.code }), ' · ' + n]) : ['Multiplayer']));
       introBtn.replaceChildren(...(r ? (r.open ? ['In the lobby · ', el('b', { textContent: String(n) }), n === 1 ? ' driver' : ' drivers'] : ['In room ', el('b', { textContent: r.code }), ' · ' + n + (n === 1 ? ' driver' : ' drivers')]) : ['Play with friends']));
@@ -219,7 +238,9 @@ export function createUi({ $, courses, on, slotColour }) {
       inviteBtn.hidden = false;
       players.replaceChildren(...[...r.players].sort((a, b) => a[0] - b[0]).map(([slot, p]) => {
         const dot = el('i'); dot.style.background = slotColour(slot);
-        return el('li', {}, dot, el('span', { textContent: p.name + (slot === r.me ? ' (you)' : '') }), el('small', { textContent: p.member ? 'signed in' : '' }));
+        const go = slot === r.me ? null : el('button', { type: 'button', textContent: 'Go to', title: 'Put your car on the street beside ' + p.name });
+        if (go) go.onclick = () => { const a = on.goTo(slot); if (a.ok) close(); else say(a.message, true); };
+        return el('li', {}, dot, el('span', { textContent: p.name + (slot === r.me ? ' (you)' : '') }), el('small', { textContent: p.member ? 'signed in' : '' }), go);
       }));
     },
     /**
@@ -293,6 +314,8 @@ export function createUi({ $, courses, on, slotColour }) {
       shownResult = key;
       result.hidden = !r;
       if (!r) return;
+      resultCourse = r.course;
+      nextBtn.textContent = 'Next: ' + (nextCourse()?.name ?? '');
       const own = r.rows.find((row) => row.i === r.me);
       resultTitle.textContent = 'RESULT · ' + r.courseName.toUpperCase();
       resultText.textContent = own ? (own.ms !== null ? 'You finished ' + ordinal(own.place) + (r.rows.length > 1 ? ' of ' + r.rows.length : '') + ' in ' + raceTime(own.ms) + '.' : 'You did not finish.') : 'The race is over.';

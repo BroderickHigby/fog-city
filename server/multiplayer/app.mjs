@@ -13,6 +13,8 @@ import { MP } from '../../waterfront/multiplayer/protocol.mjs';
 
 export const RATES = Object.freeze({
   ip: { limit: 240, windowMs: 60_000 },
+  // (new accounts and Google sign-ins; a device coming back with its own account is not counted: many
+  // players can share one address, such as a school, an office or a phone carrier)
   session: { limit: 60, windowMs: 60 * 60_000 },
 });
 const LOOPBACK = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
@@ -31,10 +33,10 @@ export function createApp({ directory, origins = [], limiter = createRateLimiter
     if (path === '/mp/config' && method === 'GET') return [200, { version: MP.version, maxPlayers: MP.maxPlayers, googleClientId: directory.googleClientId || null }];
     if (path === '/mp/quick' && method === 'GET') return [200, directory.quick((url.searchParams.get('not') ?? '').split(',').filter(Boolean).slice(0, 20))];
     if (path === '/mp/session' && method === 'POST') {
-      const wait = limiter.hit('session', clientIp(request));
-      if (wait) return [429, { error: 'rate', message: 'Too many sign-ins from this address. Try again later.' }, { 'retry-after': String(wait) }];
       const body = await readBody(request);
       if (!body) return [400, { error: 'body', message: 'Send a small JSON object.' }];
+      const wait = body.google || !await directory.known(body) ? limiter.hit('session', clientIp(request)) : null;
+      if (wait) return [429, { error: 'rate', message: 'Too many sign-ins from this address. Try again later.' }, { 'retry-after': String(wait) }];
       const r = await directory.session(body);
       return [r.error ? 401 : 200, r];
     }

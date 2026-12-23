@@ -11,7 +11,7 @@ export async function startBot({ base, room, x = 0, z = 0, y = 0, radius = 12, s
   const ws = new WebSocket(base.replace(/^http/, 'ws') + '/mp/room/' + room);
   const send = (m) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); };
   let me = -1, timer = null, started = Date.now(), race = { phase: 'idle' }, metre = 0, finishTimer = null;
-  const state = { get me() { return me; }, get race() { return race; }, seen: new Map(), propose: (course) => send({ t: 'race', a: 'propose', course }), close() { clearInterval(timer); clearTimeout(finishTimer); ws.close(); } };
+  const state = { get me() { return me; }, get race() { return race; }, seen: new Map(), /** the lines the others said */ said: [], send, propose: (course) => send({ t: 'race', a: 'propose', course }), close() { clearInterval(timer); clearTimeout(finishTimer); ws.close(); } };
   ws.addEventListener('open', () => send({ t: 'hello', v: MP.version, session: session.token, car: 'riptide-spider' }));
   ws.addEventListener('message', (event) => {
     const m = JSON.parse(event.data);
@@ -28,6 +28,7 @@ export async function startBot({ base, room, x = 0, z = 0, y = 0, radius = 12, s
       setInterval(() => send({ t: 'ping', c: Date.now() }), MP.pingMs).unref?.();
       if (propose) send({ t: 'race', a: 'propose', course: propose });
     } else if (m.t === 'p') state.seen.set(m.i, m);
+    else if (m.t === 'say') state.said.push(m);
     else if (m.t === 'race') {
       const before = race.phase;
       race = m;

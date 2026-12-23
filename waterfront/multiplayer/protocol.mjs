@@ -5,10 +5,10 @@
 //   game -> room   hello { v, session?, name?, car? }      the first message
 //                  p { c, s, f, m? }                       this player's car: c = the sender's clock (ms),
 //                                                          s = packed pose (packPose), f = flags, m = race metre
-//                  ping { c }   honk {}   me { car }
+//                  ping { c }   honk {}   me { car }   say { k }     k = a preset message's id (SAY below)
 //                  race { a: 'propose', course } | { a: 'in' | 'out' | 'ready' | 'quit' | 'cancel' } | { a: 'finish', ms }
 //   room -> game   welcome { v, you, code, open, players, race, now }
-//                  join { p }   leave { i }   me { i, car }   p { i, c, s, f, m? }   honk { i }
+//                  join { p }   leave { i }   me { i, car }   p { i, c, s, f, m? }   honk { i }   say { i, k }
 //                  race { ...the race as everyone sees it, now }   pong { c, now }   err { code, message }
 // Each browser drives its own car and says where it is; the room passes that on and keeps the race's
 // clock, entrants and result. Nobody's physics runs on the server.
@@ -57,6 +57,17 @@ export const RACE = Object.freeze({
   /** A finish time may differ from the room's own clock by this much (ms): else the room's clock counts. */
   slackMs: 4_000,
 });
+
+/**
+ * What a driver can say to the room: preset lines only, sent by id, so nobody can type at a stranger.
+ * An id stays what it is once it has shipped (an older game drops an id it does not know).
+ */
+export const SAY = Object.freeze({ hi: 'Hi!', follow: 'Follow me!', race: 'Who wants to race?', wait: 'Wait for me!', nice: 'Nice driving!', sorry: 'Sorry!', thanks: 'Thanks!', gg: 'Good race!' });
+/** The keys over the drive. P is photo mode's and B the radio's: meet.spec-node.mjs checks that no one else answers to these. */
+export const MP_KEYS = Object.freeze({ panel: 'o', say: 'u' });
+/** One driver's messages are at least this far apart (ms); a faster one is dropped. */
+export const SAY_EVERY_MS = 1_500;
+export const isSay = (k) => typeof k === 'string' && Object.hasOwn(SAY, k);
 
 /** A car's flags: braking; nobody at the wheel (the driver is on foot); in the air; no car to draw (the player rides a streetcar). */
 export const FLAG = Object.freeze({ brake: 1, foot: 2, air: 4, lamps: 8, away: 16 });

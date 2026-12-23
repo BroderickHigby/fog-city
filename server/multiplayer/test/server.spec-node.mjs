@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WebSocket } from 'ws';
+import { RATES } from '../app.mjs';
 import { startServer } from '../main.mjs';
 
 function client(base, code, { origin } = {}) {
@@ -174,4 +175,17 @@ test('who is online: two open games see each other on the map without a room, an
   const refused = await new Promise((resolve) => { stranger.once('error', () => resolve(true)); stranger.once('open', () => resolve(false)); });
   assert.ok(refused);
   a.ws.close();
+});
+
+test('many players behind one address: only new accounts count against its limit', async (t) => {
+  const running = await startServer({ port: 0 });
+  t.after(() => running.close());
+  const post = (body) => fetch(running.url + '/mp/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const first = await (await post({})).json();
+  for (let i = 1; i < RATES.session.limit; i++) assert.equal((await post({})).status, 200);
+  assert.equal((await post({})).status, 429, 'one new account too many');
+  assert.equal((await post({ token: 'made-up', guest: { id: 'x', secret: 'y' } })).status, 429, 'a made-up key is a new account');
+  // (a device that has played before comes back, by its token or by its guest key)
+  assert.equal((await post({ token: first.token })).status, 200);
+  assert.equal((await (await post({ guest: first.guest })).json()).account.id, first.account.id);
 });
