@@ -10,6 +10,8 @@
 
 The two **Fog City** apps share the bundle ID `fun.fogcity.player`, so one App Store record can sell both (Universal Purchase).
 
+App Store name (owner, 2026-12-23): **FogCity**, subtitle **San Francisco racing**. If App Store Connect says the name is taken, use **FogCity - San Francisco racing** (30 characters, Apple's limit for a name). The iPhone and iPad app shows **FogCity** under its icon (`CFBundleDisplayName`); the Mac app keeps the file name `Fog City.app`.
+
 ## Fog City: the full game
 
 The full game supports either landscape direction on iPhone. iPad keeps all four orientations for multitasking. Both use the website’s touch controls and safe-area padding. [GameController.swift](FogCityGame/GameController.swift) adds what only an app can do.

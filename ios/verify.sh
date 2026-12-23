@@ -66,7 +66,7 @@ udid, bundle, out, app = sys.argv[1], sys.argv[2], Path(sys.argv[3]), Path(sys.a
 info = json.loads((out/"info.json").read_text())
 version = "%s (%s)" % (info["CFBundleShortVersionString"], info["CFBundleVersion"])
 assert info["CFBundleIdentifier"] == bundle, info["CFBundleIdentifier"]
-assert info["CFBundleDisplayName"] == "Fog City", info["CFBundleDisplayName"]
+assert info["CFBundleDisplayName"] == "FogCity", info["CFBundleDisplayName"]
 key = "UISupportedInterfaceOrientations"
 landscape = {"UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"}
 phone = info.get(key+"~iphone", info.get(key, []))
