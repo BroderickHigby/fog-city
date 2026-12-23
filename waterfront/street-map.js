@@ -18,7 +18,7 @@ const START_M = 45,
   CHUNK = 120;
 
 export function createStreetMap({ world, roads, boundary, districts }, { now = () => performance.now() } = {}) {
-  const atlas = new MapAtlas({ tiles: world.tiles, roads, boundary, districts });
+  let atlas = new MapAtlas({ tiles: world.tiles, roads, boundary, districts });
   const sheets = [0, 1].map(() => {
     const sheet = document.createElement('canvas');
     sheet.width = sheet.height = SIZE;
@@ -129,5 +129,11 @@ export function createStreetMap({ world, roads, boundary, districts }, { now = (
     lastPlace = { x: car.x, z: car.z, place: district?.name ?? 'San Francisco' };
     return lastPlace.place;
   }
-  return { draw, streetAt, placeAt, info: () => ({ features: atlas.features, repaints, longestMs }) };
+  /** The world's tiles changed (the full world after a start-area world: load-time/start-area.mjs). */
+  function refresh() {
+    atlas = new MapAtlas({ tiles: world.tiles, roads, boundary, districts });
+    cached = null;
+    job = null; // (a repaint under way was of the old atlas)
+  }
+  return { draw, streetAt, placeAt, refresh, info: () => ({ features: atlas.features, repaints, longestMs }) };
 }

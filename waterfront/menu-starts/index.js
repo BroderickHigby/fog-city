@@ -3,6 +3,7 @@
 // at the same place.
 import { pickStart, startName, startStill } from './pick.mjs';
 import { startingWeatherFor } from '../art/presets.js';
+import '../load-time/bar.js'; // (the loading bar starts with the page, before the game module is in)
 
 // (each named in full, so the build finds and ships them)
 const STILLS = {
