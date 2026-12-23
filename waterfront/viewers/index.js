@@ -90,7 +90,7 @@ export function attachViewers(ctx) {
     const r = lookResult(look);
     if (!r) return;
     last = r;
-    over = { line: look.line, paid: r.paid, cents: r.cents, xp: r.xp, summary: r.paid ? r.caught + ' caught \u00b7 ' + r.missed + ' missed' : 'No pay' };
+    over = { line: look.line, short: look.short, paid: r.paid, cents: r.cents, xp: r.xp, summary: r.paid ? r.caught + ' caught \u00b7 ' + r.missed + ' missed' : 'No pay' };
     overUntil = t + OVER_S;
     if (record.judged(r)) {
       record.flush();
@@ -151,7 +151,7 @@ export function attachViewers(ctx) {
   }
 
   const groundAt = new Map();
-  const view = { state: 'offer', place: '', line: '', tone: '', seconds: 0, score: 0, caught: 0, flag: 0, cents: 0, xp: 0, paid: false, summary: '', touch: false, guide: GUIDE };
+  const view = { state: 'offer', place: '', line: '', short: '', tone: '', seconds: 0, score: 0, caught: 0, flag: 0, cents: 0, xp: 0, paid: false, summary: '', touch: false, guide: GUIDE };
 
   function frame(f) {
     t = f.t;
@@ -186,10 +186,10 @@ export function attachViewers(ctx) {
     // the card
     view.touch = touch();
     if (look) {
-      view.state = 'look'; view.line = look.line; view.tone = look.tone; view.seconds = secondsLeft(look); view.score = look.score; view.caught = look.caught; view.flag = flagLeft(look);
+      view.state = 'look'; view.line = look.line; view.short = look.short; view.tone = look.tone; view.seconds = secondsLeft(look); view.score = look.score; view.caught = look.caught; view.flag = flagLeft(look);
       card.frame(view);
     } else if (over && t < overUntil) {
-      view.state = 'over'; view.line = over.line; view.paid = over.paid; view.cents = over.cents; view.xp = over.xp; view.summary = over.summary;
+      view.state = 'over'; view.line = over.line; view.short = over.short; view.paid = over.paid; view.cents = over.cents; view.xp = over.xp; view.summary = over.summary;
       card.frame(view);
     } else if (near && !st.hold) {
       view.state = 'offer'; view.place = near.place;
@@ -202,7 +202,7 @@ export function attachViewers(ctx) {
   function lookInfo() {
     if (!look) return null;
     return {
-      viewer: look.viewer, serial: look.serial, t: look.t, seconds: secondsLeft(look), line: look.line, tone: look.tone, aim: look.aim,
+      viewer: look.viewer, serial: look.serial, t: look.t, seconds: secondsLeft(look), line: look.line, short: look.short, tone: look.tone, aim: look.aim,
       claim: look.claim ? { id: look.claim.id, said: look.claim.said, wrong: look.claim.wrong, at: look.claim.at } : null,
       named: [...look.named], score: look.score, kept: look.kept, caught: look.caught, missed: look.missed, falseFlags: look.falseFlags, first: look.first,
     };

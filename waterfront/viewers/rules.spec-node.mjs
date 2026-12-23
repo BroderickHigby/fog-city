@@ -6,8 +6,8 @@ import test from 'node:test';
 import { LANDMARKS, VIEWERS, marksOf, viewerById } from './places.mjs';
 import {
   DWELL_TICKS, FIRST_LOOK, FLAG_TICKS, GUIDE, HOLD_TICKS, IDLE_TICKS, LINES, LOOK_TICKS, MAX_TOL, MIN_TOL, NAMED_TO_PAY, POINTS, RIGHT_RUN,
-  aimAt, bearingTo, claimLines, coinId, compass, endLine, fill, flagLook, leaveLook, lineId, lookResult, nextRandom, payOf,
-  prepareSight, secondsLeft, flagLeft, seedOf, startLook, stepLook, turn, viewBearing, wrongName, wrongNext, xpOf,
+  CLAIM_MAX, aimAt, bearingTo, claimLines, claimsFor, coinId, compass, endLine, fill, flagLook, leaveLook, lineId, lookResult, nextRandom, payOf,
+  prepareSight, secondsLeft, flagLeft, seedOf, SHORT, startLook, stepLook, turn, viewBearing, wrongName, wrongNext, xpOf,
 } from './rules.mjs';
 
 const DEG = Math.PI / 180;
@@ -143,7 +143,7 @@ test('the flag judge: a wrong name flagged in 5 s scores, a right one flagged co
   assert.equal(sharp.r.missed, 0);
   assert.equal(sharp.r.falseFlags, 0);
   const caught = sharp.said.find((s) => s.type === 'caught');
-  assert.equal(fill(LINES.caught, caught.name), 'You\'re absolutely right! That is ' + caught.name + '.');
+  assert.equal(fill(LINES.caught, caught.name), 'You\'re absolutely right! ' + caught.name.charAt(0).toUpperCase() + caught.name.slice(1) + '.');
   // flag nothing: every wrong name is a miss, and the guide named on regardless
   const lazy = play('twin');
   assert.equal(lazy.r.caught, 0);
@@ -245,9 +245,21 @@ test('the pay and the XP: $3 to $12, 30 to 200 XP; the first paid look at a view
 });
 
 test('the lines: short enough for one line on the card, and the guide is the invented one from the name parts', () => {
-  const longest = Math.max(...claimLines().flatMap((c) => LANDMARKS.flatMap((m) => [m.name, ...m.fakes].map((n) => fill(c, n).length))));
-  assert.ok(longest <= 62, 'longest name line ' + longest);
+  // (a name line fits the card's two lines: a long name takes the shorter lines only; checked on the card in the sandbox)
+  for (const m of LANDMARKS) for (const n of [m.name, ...m.fakes]) {
+    const lines = claimsFor(n);
+    assert.ok(lines.length >= 2, n + ': ' + lines.length + ' lines');
+    for (const c of lines) assert.ok(fill(c, n).length <= CLAIM_MAX, fill(c, n));
+  }
+  assert.equal(claimsFor('Alcatraz').length, claimLines().length);
   for (const line of Object.values(LINES)) assert.ok(line.length <= 64, line);
+  // a phone's one line: short lines, and a name said as the name alone
+  assert.deepEqual(Object.keys(SHORT).sort(), Object.keys(LINES).sort());
+  for (const line of Object.values(SHORT)) assert.ok(fill(line, 'Coit Tower').length <= 34, line);
+  const named = look('coit', { seed: 3 });
+  rest(named, named.sight[0].b, DWELL_TICKS + 1);
+  assert.equal(named.short, named.claim.said.charAt(0).toUpperCase() + named.claim.said.slice(1) + '.');
+  assert.ok(named.line.includes(named.claim.said));
   for (const c of claimLines()) assert.ok(c.includes('{name}') || c.includes('{Name}'), c);
   assert.equal(fill('{Name}. I\'m certain.', 'the Bay Bridge'), 'The Bay Bridge. I\'m certain.');
   // CupolaMind: head "cupola" and tail "mind-c" (camel glue) of content/name-parts.json, not a banned pair

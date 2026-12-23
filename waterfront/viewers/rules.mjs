@@ -135,22 +135,43 @@ export function wrongName(m, all, holder) {
 const CLAIMS = Object.freeze(['That is {name}.', 'Dead ahead: {name}.', 'Easy one. {Name}.', '{Name}. I\'m certain.',
   'You\'re looking at {name}.', '{Name}, without a doubt.', '{Name}. Source: me.', 'My sensors say {name}.']);
 export const LINES = Object.freeze({
-  hello: 'Hi! I\'m ' + GUIDE + ', your AI guide. I know every landmark.',
+  hello: 'Hi! I\'m ' + GUIDE + ', your AI guide. I know it all.',
   fog: 'Visibility zero. Confidence total.',
   night: 'It\'s dark out. I see everything anyway.',
   pan: 'Pan left or right. Everything out there has a name.',
   nothing: 'Nothing to flag. Point me at a landmark.',
-  caught: 'You\'re absolutely right! That is {name}.',
-  falseFlag: 'I double checked. I was right. I am 98% sure I am always right.',
+  caught: 'You\'re absolutely right! {Name}.',
+  falseFlag: 'I double checked. I\'m 98% sure I\'m always right.',
   time: 'That\'s your minute. Please rate me five stars.',
   all: 'That\'s the whole view. I was right about most of it.',
   unpaid: 'A minute of sky. Bold. I kept the quarter.',
   left: 'You walked off. I kept the quarter.',
 });
+/** The same lines cut short for a phone's one line (a name is said as the name alone). */
+export const SHORT = Object.freeze({
+  hello: 'Hi! I\'m ' + GUIDE + '.',
+  fog: 'Visibility zero. Confidence total.',
+  night: 'Dark. I see it all anyway.',
+  pan: 'Pan left or right.',
+  nothing: 'Nothing to flag.',
+  caught: 'Right! {Name}.',
+  falseFlag: 'I was right. 98% sure.',
+  time: 'Rate me five stars.',
+  all: 'That\'s the whole view.',
+  unpaid: 'I kept the quarter.',
+  left: 'I kept the quarter.',
+});
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 /** A line with {name} (as said mid-sentence) and {Name} (at the start) filled in. */
 export const fill = (line, name) => line.replace('{name}', name).replace('{Name}', cap(name));
 export const claimLines = () => CLAIMS;
+/** A name line fits the card's two lines at this length; a long name takes the shorter lines only. */
+export const CLAIM_MAX = 50;
+/** The lines the guide may name `name` with: those that fit, or the shortest. */
+export function claimsFor(name) {
+  const fit = CLAIMS.filter((c) => fill(c, name).length <= CLAIM_MAX);
+  return fit.length ? fit : [CLAIMS.reduce((a, b) => (fill(a, name).length <= fill(b, name).length ? a : b))];
+}
 
 // ---------------------------------------------------------------- the look
 
@@ -160,14 +181,14 @@ export const claimLines = () => CLAIMS;
  * (the player's first look: a fixed pattern), `seed`, `weather`. Returns the look (plain data).
  */
 export function startLook({ viewer, sight, all, serial, first = false, firstEver = false, seed = 1, weather = 'clear' }) {
-  const hello = weather === 'fog' ? LINES.fog : weather === 'night' ? LINES.night : LINES.hello;
+  const hello = weather === 'fog' ? 'fog' : weather === 'night' ? 'night' : 'hello';
   return {
     viewer: viewer.id, place: viewer.place, serial, first: Boolean(first), sight, all,
     t: 0, rng: seed >>> 0,
     odds: { wrongs: 0, rights: 0, last: false, fixed: firstEver ? [...FIRST_LOOK] : null },
     aim: null, aimSince: 0, claim: null, named: [], learned: [], misses: [],
     kept: 0, caught: 0, missed: 0, falseFlags: 0, score: 0,
-    line: hello, tone: 'info', lineAt: 0, holdUntil: 0, lastFlagAt: -REPEAT_TICKS, idleSince: 0, panned: false,
+    line: LINES[hello], short: SHORT[hello], tone: 'info', lineAt: 0, holdUntil: 0, lastFlagAt: -REPEAT_TICKS, idleSince: 0, panned: false,
     done: null,
   };
 }
@@ -178,7 +199,7 @@ export const secondsLeft = (look) => Math.ceil(ticksLeft(look) / TICKS_PER_S);
 /** Of the open name's 5 s, the part left (1 just named, 0 over), or 0 when none is open. */
 export const flagLeft = (look) => (look.claim ? Math.max(0, 1 - (look.t - look.claim.at) / FLAG_TICKS) : 0);
 
-function say(look, line, tone) { look.line = line; look.tone = tone; look.lineAt = look.t; }
+function say(look, line, tone, short) { look.line = line; look.short = short; look.tone = tone; look.lineAt = look.t; }
 function score(look, points) { look.score = Math.max(0, look.score + points); }
 function learn(look, id) { if (!look.learned.includes(id)) look.learned.push(id); }
 
@@ -201,7 +222,8 @@ function end(look, reason, out) {
   if (look.claim) stand(look, out);
   look.done = reason;
   const paid = reason !== 'left' && look.named.length >= NAMED_TO_PAY;
-  say(look, reason === 'left' ? LINES.left : !paid ? LINES.unpaid : reason === 'all' ? LINES.all : LINES.time, 'end');
+  const key = reason === 'left' ? 'left' : !paid ? 'unpaid' : reason === 'all' ? 'all' : 'time';
+  say(look, LINES[key], 'end', SHORT[key]);
   out.push({ type: 'end', reason, paid });
 }
 
@@ -224,13 +246,13 @@ export function stepLook(look, ticks, bearing) {
     look.claim = { id: aim.id, name: aim.name, said: said.name, as: said.as, wrong, at: look.t };
     look.named.push(aim.id);
     look.panned = false;
-    say(look, fill(pick(look, CLAIMS), said.name), 'claim');
+    say(look, fill(pick(look, claimsFor(said.name)), said.name), 'claim', cap(said.name) + '.');
     out.push({ type: 'claim', id: aim.id, said: said.name, wrong });
   }
   if (!look.claim && look.named.length >= look.sight.length && look.t >= look.holdUntil) { end(look, 'all', out); return out; }
   if (!look.claim && !look.panned && look.t - look.idleSince >= IDLE_TICKS && look.t - look.lineAt >= IDLE_TICKS) {
     look.panned = true;
-    say(look, LINES.pan, 'info');
+    say(look, LINES.pan, 'info', SHORT.pan);
     out.push({ type: 'pan' });
   }
   return out;
@@ -245,7 +267,7 @@ export function flagLook(look) {
   const c = look.claim;
   if (!c) {
     if (look.line === LINES.nothing) return [];
-    say(look, LINES.nothing, 'info');
+    say(look, LINES.nothing, 'info', SHORT.nothing);
     return [{ type: 'nothing' }];
   }
   look.claim = null;
@@ -255,11 +277,11 @@ export function flagLook(look) {
   learn(look, c.id);
   if (c.wrong) {
     look.caught++; score(look, POINTS.caught);
-    say(look, fill(LINES.caught, c.name), 'right');
+    say(look, fill(LINES.caught, c.name), 'right', fill(SHORT.caught, c.name));
     return [{ type: 'caught', id: c.id, said: c.said, name: c.name }];
   }
   look.falseFlags++; score(look, POINTS.falseFlag);
-  say(look, LINES.falseFlag, 'wrong');
+  say(look, LINES.falseFlag, 'wrong', SHORT.falseFlag);
   return [{ type: 'falseFlag', id: c.id, name: c.name }];
 }
 
