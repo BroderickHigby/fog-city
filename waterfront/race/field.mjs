@@ -180,7 +180,7 @@ export function standings(cars) {
  * The field's pace since the race moves (moves.mjs): the player earns a little more boost with them, so the
  * rivals drive this much faster and a race stays as hard as it was (field-table.mjs, docs/race-moves.md).
  */
-export const FIELD_PACE = 1.006;
+export const FIELD_PACE = 1.01;
 
 /** The purse by finishing position, cents (race plan 2.7 keeps the $1,000 stake against Dax on top of it). */
 export const PURSE = Object.freeze([50000, 25000, 10000, 5000, 0, 0, 0, 0]);

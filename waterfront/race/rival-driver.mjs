@@ -713,10 +713,10 @@ export function stepDax(d0, ctx) {
     const r = stepRaceCar(d.rc, tune, controls, d.car, dt);
     d.rc = r.raceCar;
     raceTune = r.tune;
-    // (the slingshot out of a draft, moves.mjs: the player's own rule)
+    // (the slingshot out of a draft, moves.mjs: the player's own rule; he holds it back with a corner ahead, as his boost)
     const g = stepSling(d.sling ?? createSling(), { wake: ctx.racing && drive.slip ? 'car' : null, speed: d.car.speed, crash: d.car.sinceContact === 0 ? d.car.impactSpeed ?? 0 : 0 }, dt);
     d.sling = g.sling;
-    if (g.kick > 0) raceTune.kick = (raceTune.kick ?? 0) + g.kick;
+    if (g.kick > 0 && Math.abs(turnOf(route, d.progress.s, 0, DAX_DRIVE.race.boost.straight)) < .2) raceTune.kick = (raceTune.kick ?? 0) + g.kick;
     for (const e of r.events) if (e.from === 'boost' && e.type === 'fire') { d.bursts++; events.push({ type: 'burst' }); }
   } else d.rc = settleRaceCar(d.rc);
   // The spin-out's yaw: the driver model's (the spin tune has no yaw response of its own).

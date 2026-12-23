@@ -42,3 +42,11 @@ the main course Dax beat the test driver in 2 of 12 races, against 6 of 12 befor
 NOS, the slingshot is 2 m/s, and the seven rivals have the same slingshot (`rival-driver.mjs`). The headless races
 (`field-race.mjs`, `duel.mjs`) step the same moves as the game, so `field-table.mjs` and `duel-table.mjs`
 measure them.
+
+The field also drives 1% faster (`FIELD_PACE`), and the opening race and the main course have a small pace of
+their own, because the test driver still got a little more from the moves than the rivals did. A rival holds its
+slingshot back when a corner is close, or it runs wide at the Lombard hilltop.
+
+Result over 144 races on 11 courses (`field-table.mjs`, the test driver's average place): 2.5 before, 2.6 after.
+It wins 38% before and 40% after; Dax beats it in 45% before and 42% after. One on one (`duel-table.mjs`, 20
+races), Dax wins 13; he won 7 before. The opening race: average place 2.0 before, 1.8 after, 4 wins of 12 in both.
