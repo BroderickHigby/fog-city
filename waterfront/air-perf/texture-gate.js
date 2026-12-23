@@ -292,7 +292,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   // --- far pictures are small (see the head of this file) ---
   const farOn = Boolean(far && evict), nearM = farM * NEAR_M / FAR_M;
   let placed = new Map(); // TextureSource -> { d, textures: Set } from the last full reading of the scene
-  let scanList = null, scanI = 0, scanSeen = null, scanAt = -Infinity, scans = 0, moving = 0, viewScale = 1;
+  let scanList = null, scanI = 0, scanSeen = null, scanMaps = null, scanAt = -Infinity, scans = 0, moving = 0, viewScale = 1;
   const scanEye = new T.Vector3(), doneEye = new T.Vector3(NaN, NaN, NaN), here = new T.Vector3();
   const eye = new T.Vector3(), centre = new T.Vector3(), one = new T.Sphere(), all = new T.Sphere(), m4 = new T.Matrix4();
   const instanced = new WeakMap(); // InstancedMesh -> { v, n, sphere } (its instances' bounds, in its own space)
@@ -338,6 +338,16 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     const d = centre.distanceTo(eye) - sphere.radius * object.matrixWorld.getMaxScaleOnAxis();
     return d > 0 ? d * viewScale : 0;
   }
+  /** A material's pictures the gate can decode again. Read once per reading of the scene: many objects share a material. */
+  const mapsOf = (m) => {
+    let maps = scanMaps.get(m);
+    if (!maps) {
+      maps = [];
+      for (let i = 0; i < SLOTS.length; i++) { const t = m[SLOTS[i]]; if (t && t.isTexture === true && t.source && again(t.source)) maps.push(t); }
+      scanMaps.set(m, maps);
+    }
+    return maps;
+  };
   const again = (source) => (records.has(source) ? records.get(source) : isBitmap(source?.data) && origin.has(source.data) ? recordFor(source) : null);
   /** A few hundred objects a frame; when the whole scene has been read, the pictures change size. */
   function scan(now) {
@@ -347,7 +357,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       if (now - scanAt < (phase.settling ? 0 : SCAN_EVERY_MS) || !lookFrom()) return;
       scanList = []; scanEye.copy(eye);
       scene.traverse((o) => { if (o.material && o.geometry) scanList.push(o); });
-      scanI = 0; scanSeen = new Map();
+      scanI = 0; scanSeen = new Map(); scanMaps = new Map();
     }
     const end = phase.settling ? scanList.length : Math.min(scanList.length, scanI + SCAN_PER_FRAME); // (while the game waits for the city: the whole scene at once, so no picture uploads before its distance is known)
     for (; scanI < end; scanI++) {
@@ -356,9 +366,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       for (let k = 0, n = Array.isArray(material) ? material.length : 1; k < n; k++) {
         const m = Array.isArray(material) ? material[k] : material;
         if (!m) continue;
-        for (let i = 0; i < SLOTS.length; i++) {
-          const t = m[SLOTS[i]];
-          if (!t || t.isTexture !== true || !t.source || !again(t.source)) continue;
+        for (const t of mapsOf(m)) {
           if (d < 0) d = distanceOf(o);
           if (Number.isNaN(d)) break;
           const e = scanSeen.get(t.source);
@@ -367,7 +375,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       }
     }
     if (scanI < scanList.length) return;
-    placed = scanSeen; scanList = scanSeen = null; scanAt = now; scans++; stats.placed = placed.size; doneEye.copy(scanEye);
+    placed = scanSeen; scanList = scanSeen = scanMaps = null; scanAt = now; scans++; stats.placed = placed.size; doneEye.copy(scanEye);
     resizePlaced();
   }
   // --- large pictures go up in strips (strip-upload.mjs) ---
