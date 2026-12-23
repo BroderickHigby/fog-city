@@ -115,7 +115,7 @@ export function attachRegulars(ctx) {
     if (cents > 0) mine.add(line.id);
     else later.push({ label: out.ending ? 'Story ended' : 'Regular', ...note, tone: reg.tone, glyph: reg.glyph, priority: out.ending ? 2 : 1 });
     byes++;
-    bye = { id: r.id, n: byes, parts: chunks(out.outro, card.narrow() ? TUNE.narrow : TUNE.wide), part: 0, t: 0, text: out.outro,
+    bye = { id: r.id, tripId: r.tripId, n: byes, parts: chunks(out.outro, card.narrow() ? TUNE.narrow : TUNE.wide), part: 0, t: 0, text: out.outro,
       view: { mode: 'line', name: reg.name, tone: reg.tone, shape: reg.shape, glyph: reg.glyph, sub: '', answers: null, share: 1, question: false } };
   }, ['fare']);
 
@@ -202,6 +202,13 @@ export function attachRegulars(ctx) {
       last: lastDecision, forced, card: card.info(),
       record: { gap: record.gap(), last: record.last(), met: record.met(), owed: record.owed().map((o) => o.id), totals: record.totals(), states: record.states() },
     }),
+    /** The regular who rides this trip (on the way, aboard or saying goodbye), else null: for a fare card that names
+     *  its rider (the fare shift names a mood). */
+    rider(tripId) {
+      const id = tripId && ride?.tripId === tripId ? ride.id : tripId && bye?.tripId === tripId ? bye.id : null;
+      const c = id ? regularOf(id) : null;
+      return c ? { id: c.id, name: c.name, tone: c.tone, glyph: c.glyph } : null;
+    },
     /** Test hook: the next fare the player drives is this regular's (one whose story is open). */
     next(id) { forced = regularOf(id) ? id : null; return forced; },
     /** Test hook: answer the choice now (0 or 1), as the buttons and the keys 1 and 2 do. */
