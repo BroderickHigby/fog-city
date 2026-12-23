@@ -43,6 +43,9 @@ public struct FCMeshFile {
         /// blade, filtered up its rows only, never averaged with the columns beside it).
         public var filter: String?
         public var water: Bool?
+        /// The sampler's anisotropy where the file sets one: the boats' wakes, which the game works out
+        /// for each pixel and which lie seen edge-on hundreds of metres off (else the importer's own).
+        public var anisotropy: Int?
         /// Drawn as it is, whatever the light (three's MeshBasicMaterial): `base` times the picture.
         public var unlit: Bool?
         /// false where the game draws the surface without writing its depth (three's depthWrite):

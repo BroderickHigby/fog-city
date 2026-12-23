@@ -103,7 +103,7 @@ import { createParkLife, PARK_PART, PARK_SHAPES, PARK_HAIR, PARK_PROPS, PARK_PRO
 import { createKites } from './kites.mjs';
 import { createTrailLife } from './trail-life.mjs';
 
-export const CORE_VERSION = 48;
+export const CORE_VERSION = 49;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the

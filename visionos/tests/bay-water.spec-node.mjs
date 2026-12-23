@@ -1,14 +1,15 @@
 // The bay's water as the app draws it, from the web game's own water shader (tools/bay-water.mjs):
 // its waves from the game's slope picture, the water's own body by the game's distance from the
 // shore laid in levels round the course, the far mirror's cap folded into the sky it reflects, and
-// the export's bay.fcm that carries them; and the surf line the game's shore foam draws along the
-// seawalls and piers.
+// the export's bay.fcm that carries them; the surf line the game's shore foam draws along the
+// seawalls and piers; and the wakes it draws behind each boat.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import {
   bayStale, readBay, missingGameLines, gameSlopes, tileSlope, bodyLevels, bayBody, bayLook, bayPack, levelPart,
   mirrorShare, fresnel, baySkyPixels, shoreField, surfFoam, foamLight, surfPart,
+  wakeAt, wakeShapes, wakeReach, wakeHalf, wakeBack, wakePart, WAKES, WAKE_PICTURE, WAKE_ANISOTROPY,
   SURF, SURF_PICTURE, WAVES, WAVE_LIGHT_MAX, BODY_LEVELS, BAY_CELL_M, BAY_REGION, BAY_Y, BAY_PACK_FILE, BAY_SPECULAR, BAY_FORMAT, BAY_FORMAT_VERSION, BAY_SKY_PICTURE, BAY_SKY_SCALE,
 } from '../tools/bay-water.mjs';
 import { acesFilmic, acesFilmicInverse } from '../../waterfront/art/tonemap.js';
@@ -142,7 +143,7 @@ test("the export carries the bay's squares in bay.fcm, each level's material bla
   const bytes = readFileSync(file), len = bytes.readUInt32LE(4), head = JSON.parse(bytes.subarray(8, 8 + len).toString('utf8'));
   const { record } = readBay();
   assert.deepEqual(head.materials.map((m) => m.name), view.materials);
-  head.materials.filter((m) => !m.surf).forEach((m, j) => {
+  head.materials.filter((m) => !m.surf && !m.wake).forEach((m, j) => {
     const colour = j < BODY_LEVELS ? record.body.colours[j] : record.body.far;
     assert.deepEqual(m.base, [0, 0, 0, 1]);
     m.emissive.forEach((v, k) => assert.ok(Math.abs(v - colour[k] * WAVE_LIGHT_MAX) < 1e-5, m.name));
@@ -263,4 +264,162 @@ test("the export lays the surf in bay.fcm: a quad a square on its own cell, just
   assert.equal(node.parts.length, 1);
   assert.equal(node.parts[0].indexCount / 3, view.surf.triangles);
   assert.equal(head.materials[node.parts[0].material].name, 'bay-surf');
+});
+
+test("the wakes are the game's: each kind's at each speed its lanes sail it, in the boat's own frame, foamed as the game foams them", async () => {
+  const { record, wakes } = readBay();
+  const w = record.wakes;
+  for (const k of Object.keys(WAKES)) assert.equal(w[k], WAKES[k], k);
+  assert.deepEqual(w.foamLight, record.surf.foamLight, 'the same foam light as the surf');
+  const shapes = wakeShapes();
+  assert.deepEqual(w.shapes, shapes.map((x) => ({ ...x, reach: +x.reach.toFixed(6) })));
+  // (lanes.mjs: every lane's boat at its lane's speed, a pingpong lane's slower as it turns at an end)
+  const { LANES, SIZE } = await import('../../waterfront/bay-water/lanes.mjs');
+  for (const lane of LANES) {
+    const has = (v) => shapes.some((x) => x.name === lane.kind && Math.abs(x.speed - v) < 1e-12);
+    assert.ok(has(lane.speed), `${lane.id} at ${lane.speed} m/s`);
+    if (lane.mode === 'pingpong') assert.ok(has(lane.speed * 0.15), `${lane.id} turning`);
+  }
+  assert.equal(shapes.length, 19);
+  shapes.forEach((x) => {
+    assert.deepEqual([x.length, x.beam, x.strength], [SIZE[x.name].length, SIZE[x.name].beam, SIZE[x.name].wake]);
+    assert.equal(x.reach, wakeReach(x));
+  });
+  // (the port against BAY_WAVES's loop as written, a boat anywhere at any heading: the shader's
+  // world-frame reads of uBoatA (x, z, sin h, -cos h) and uBoatB (length, speed, beam, wake))
+  const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const step = (edge, x) => (x < edge ? 0 : 1);
+  const glsl = (p, ba, bb) => {
+    const d = [p[0] - ba[0], p[1] - ba[1]];
+    const ahead = d[0] * ba[2] + d[1] * ba[3];
+    const sideDir = [-ba[3], ba[2]];
+    const side = d[0] * sideDir[0] + d[1] * sideDir[1], as = Math.abs(side);
+    const L = bb[0], beam = bb[2], v = bb[1];
+    const back = L * 0.5 - ahead;
+    const reach = L * (3.0 + 1.6 * v) + 40.0;
+    if (back < -2.0 || back > reach || as > back * 0.42 + beam * 1.5) return 0;
+    let fade = 1.0 - back / reach; fade *= fade;
+    const sp = Math.min(1.2, Math.max(0.15, v / 6.0));
+    const stern = back - L;
+    const halfW = beam * 0.5 * (1.0 + Math.max(stern, 0.0) * 0.012);
+    const wash = step(-0.15 * L, stern) * (1.0 - smooth(halfW * 0.55, halfW * 1.15, as)) * Math.exp(-Math.max(stern, 0.0) / (L * (3.0 + 1.0 * v)));
+    const armW = 2.0 + back * 0.06;
+    const ridge = (as - back * 0.34 - beam * 0.35) / armW;
+    const arm = Math.exp(-ridge * ridge) * step(0.0, back);
+    const bow = Math.exp(-Math.pow((as - beam * 0.5) / (beam * 0.3), 2.0)) * Math.exp(-Math.pow((back - L * 0.1) / (L * 0.12 + 1.0), 2.0));
+    const armFoam = arm * Math.exp(-back / 420.0) / (1.0 + back * 0.006);
+    const washFoam = wash * Math.exp(-Math.max(stern, 0.0) / 900.0);
+    return bb[3] * fade * (washFoam * 1.2 * sp + armFoam * 0.8 * sp + bow * 0.85 * sp);
+  };
+  let lit = 0, compared = 0;
+  shapes.forEach((x, n) => {
+    const h = 0.7 + n * 1.3, bx = -2000 + n * 37, bz = -1500 - n * 11;
+    const ba = [bx, bz, Math.sin(h), -Math.cos(h)], bb = [x.length, x.speed, x.beam, x.strength];
+    for (let k = 0; k < 400; k++) {
+      // (points from 3 m ahead of the bow to past the reach, across the wedge and beyond it)
+      const back = -3 + ((k * 7919) % 1000) / 1000 * (x.reach + 20), side = (((k * 104729) % 2001) / 1000 - 1) * (wakeHalf(x, Math.max(back, 0)) + 5);
+      const ahead = x.length / 2 - back;
+      const p = [bx + ba[2] * ahead + -ba[3] * side, bz + ba[3] * ahead + ba[2] * side];
+      const want = glsl(p, ba, bb), got = wakeAt(x, side, back);
+      assert.ok(Math.abs(got - want) < 1e-9, `${x.name} at ${x.speed}: ${side.toFixed(2)} off, ${back.toFixed(2)} back: ${got} vs ${want}`);
+      compared++;
+      if (want > 0.05) lit++;
+    }
+  });
+  assert.ok(compared === 19 * 400 && lit > 1000, `${lit} of ${compared} points foamed`);
+  // (BAY_FOAM's noise read from the course, 500 m and more off: its picture's mean green, the last mip)
+  const { waterSlopeTexture } = await import('../../waterfront/art/noise.js');
+  const { data } = waterSlopeTexture(1).image;
+  let green = 0;
+  for (let i = 1; i < data.length; i += 4) green += data[i] / 255;
+  green /= data.length / 4;
+  assert.ok(Math.abs(w.fnFar - green) < 1e-5, `noise ${w.fnFar} vs ${green}`);
+  assert.ok(Math.abs(w.noise - (0.45 + 0.75 * smooth(0.3, 0.6, w.fnFar))) < 1e-6);
+  // (the pictures: a cell a shape, its texels the foam times 0.8 over the wedge, supersampled)
+  assert.equal(wakes.length, WAKES.levels);
+  assert.deepEqual(w.pictures, [0, 1, 2, 3, 4].map((k) => `${WAKE_PICTURE}${k ? `-${k}` : ''}.png`));
+  const pics = wakes.map((b) => readPNG(b));
+  pics.forEach((pic, k) => assert.deepEqual([pic.width, pic.height, pic.channels], [(w.cols * WAKES.cellW) >> k, (w.rows * WAKES.cellH) >> k, 1], `level ${k}`));
+  assert.ok(w.cols * w.rows >= shapes.length && (w.cols - 1) * w.rows < shapes.length);
+  const { cellW: PW, cellH: PH, gutterPx: G, supersample: S } = WAKES, W = pics[0].width;
+  const texel = (n, i, j) => {
+    const x = shapes[n];
+    let sum = 0;
+    for (let b = 0; b < S; b++) for (let a = 0; a < S; a++) {
+      const u = ((i - G + (a + 0.5) / S) / (PW - 2 * G)) * 2 - 1, back = wakeBack(x.reach, (j - G + (b + 0.5) / S) / (PH - 2 * G));
+      sum += Math.min(1, Math.max(0, wakeAt(x, u * wakeHalf(x, back), back) * w.noise)) * 0.8;
+    }
+    return Math.round((sum / (S * S)) * 255);
+  };
+  const ferry = shapes.findIndex((x) => x.name === 'ferry' && x.speed === 7.5);
+  const at = (n, i, j) => pics[0].px[(Math.floor(n / w.cols) * PH + j) * W + (n % w.cols) * PW + i];
+  for (const n of [0, ferry, 6, shapes.length - 1]) for (const [i, j] of [[PW / 2, PH / 2], [PW / 2, 60], [20, 100], [G, G], [PW - G - 1, PH - G - 1], [90, 30]]) {
+    assert.ok(Math.abs(at(n, i, j) - texel(n, i, j)) <= 1, `shape ${n} texel ${i}, ${j}: ${at(n, i, j)} vs ${texel(n, i, j)}`);
+  }
+  // (a ferry at speed: its stern wash bright down the middle behind the hull, nothing past the wedge or ahead of the bow)
+  const washRow = Math.round(G + Math.sqrt((2 * 41 + 2) / (shapes[ferry].reach + 2)) * (PH - 2 * G));
+  assert.ok(at(ferry, PW / 2, washRow) > 100, `the ferry's wash: ${at(ferry, PW / 2, washRow)}`);
+  assert.equal(at(ferry, 1, PH / 2), 0, 'nothing past the wedge');
+  assert.equal(at(ferry, PW / 2, 1), 0, 'nothing ahead of the bow');
+  // (a mip level is the one before halved within its cells)
+  const L1 = pics[1], pw1 = PW >> 1;
+  for (const n of [ferry, 7]) for (const [i, j] of [[0, 0], [pw1 - 1, 20], [31, 77]]) {
+    const ox0 = (n % w.cols) * PW, oy0 = Math.floor(n / w.cols) * PH;
+    const four = [[0, 0], [1, 0], [0, 1], [1, 1]].reduce((a, [di, dj]) => a + pics[0].px[(oy0 + 2 * j + dj) * W + ox0 + 2 * i + di], 0) / 4;
+    assert.ok(Math.abs(L1.px[(Math.floor(n / w.cols) * (PH >> 1) + j) * L1.width + (n % w.cols) * pw1 + i] - four) <= 1, `level 1 of shape ${n} at ${i}, ${j}`);
+  }
+});
+
+test("the export lays each wake shape in bay.fcm in its boat's frame over its wedge, on its own cell, see-through and glowing in the foam light", async () => {
+  const { view } = await bayPack();
+  const { record } = readBay();
+  const w = record.wakes;
+  assert.equal(view.wakes.material, 'bay-wake');
+  assert.equal(view.wakes.y, WAKES.y);
+  assert.ok(view.wakes.y > view.y && view.wakes.y > view.surf.y, 'over the body and the surf');
+  assert.equal(view.wakes.levels, WAKES.levels);
+  assert.equal(view.wakes.triangles, WAKES.bands * 8);
+  assert.deepEqual(view.wakes.cells, w.shapes.map((x, n) => ({ node: `bay-wake-${n}`, kind: x.kind, speed: x.speed, length: x.length, reach: x.reach })));
+  const n = w.shapes.findIndex((x) => x.name === 'ferry' && x.speed === 7.5), x = w.shapes[n];
+  const part = wakePart(w, n, 9);
+  const R = WAKES.bands, C = 5;
+  assert.equal(part.positions.length, (R + 1) * C * 3);
+  assert.equal(part.indices.length, R * 4 * 6);
+  const corner = (k) => [part.positions[k * 3], part.positions[k * 3 + 1], part.positions[k * 3 + 2]];
+  const f = Math.fround;
+  // (the first row 2 m ahead of the bow, across the wedge's cut-off; the last at the reach; z = back - length / 2)
+  assert.deepEqual(corner(0), [f(-wakeHalf(x, -2)), f(WAKES.y), f(-2 - x.length / 2)]);
+  assert.deepEqual(corner(C - 1), [f(wakeHalf(x, -2)), f(WAKES.y), f(-2 - x.length / 2)]);
+  assert.deepEqual(corner(R * C + 2), [f(0), f(WAKES.y), f(x.reach - x.length / 2)]);
+  assert.ok(Math.abs(wakeBack(x.reach, 1) - x.reach) < 1e-9 && wakeBack(x.reach, 0) === -2);
+  // (uv: the cell's own, within its gutter; the picture's top row the bow's end)
+  const col = n % w.cols, row = Math.floor(n / w.cols), { cellW: PW, cellH: PH, gutterPx: G } = WAKES;
+  const uv = (k) => [part.uvs[k * 2], part.uvs[k * 2 + 1]];
+  assert.deepEqual(uv(0), [f((col * PW + G) / w.width), f(1 - (row * PH + G) / w.height)]);
+  assert.deepEqual(uv(R * C + C - 1), [f((col * PW + PW - G) / w.width), f(1 - (row * PH + PH - G) / w.height)]);
+  // (each quad faces up: counterclockwise seen from above, as the surf's)
+  const p = (i) => [part.positions[i * 3], part.positions[i * 3 + 2]];
+  for (const t of [0, 77, R * 4 * 2 - 1]) {
+    const [a, b, c] = [0, 1, 2].map((k) => p(part.indices[t * 3 + k]));
+    assert.ok((b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]) > 0, `triangle ${t} facing up`);
+  }
+  const file = new URL(view.file, sceneDir);
+  if (!existsSync(file)) return; // (bay.fcm is not committed: the export makes it)
+  const bytes = readFileSync(file), len = bytes.readUInt32LE(4), head = JSON.parse(bytes.subarray(8, 8 + len).toString('utf8'));
+  const m = head.materials.find((q) => q.name === 'bay-wake');
+  assert.equal(m.anisotropy, WAKE_ANISOTROPY, 'read along the trail, edge-on far off');
+  assert.equal(m.alpha, 'blend');
+  assert.equal(m.depthWrite, false);
+  assert.equal(m.wrap, 'clamp');
+  assert.equal(m.specular, 0);
+  assert.deepEqual(m.base, [0, 0, 0, 1]);
+  assert.deepEqual(m.emissive, w.foamLight);
+  assert.equal(head.images[m.opacityTex].name, w.pictures[0]);
+  assert.deepEqual(m.opacityMips.map((i) => head.images[i].name), w.pictures.slice(1));
+  for (const cell of view.wakes.cells) {
+    const node = head.nodes.find((q) => q.name === cell.node);
+    assert.equal(node.parts.length, 1, cell.node);
+    assert.equal(node.parts[0].indexCount / 3, view.wakes.triangles);
+    assert.equal(head.materials[node.parts[0].material].name, 'bay-wake');
+  }
 });

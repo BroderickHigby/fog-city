@@ -1168,6 +1168,32 @@ public struct SceneManifest: Decodable {
         }
         /// Nil in a scene exported before the surf.
         public var surf: Surf?
+        /// The wakes the game's water draws behind its boats (BAY_WAVES and BAY_FOAM): a shape for
+        /// each kind of boat at each speed its lanes sail it, a node of the file in the boat's own
+        /// frame (x the side, starboard +; z = back - length / 2, the bow toward -z), laid at `y`,
+        /// see-through by its cell of the wakes' pictures and glowing in the foam light, `material`.
+        /// BoatWakes picks a boat's shape and places it.
+        public struct Wakes: Decodable {
+            public struct Cell: Decodable {
+                public var node: String
+                /// BoatKind's raw value.
+                public var kind: Int
+                /// m/s, as the drive's rows give a boat's (lanes.mjs boatState).
+                public var speed: Double
+                public var length: Double
+                /// How far behind the bow it reaches, metres.
+                public var reach: Double
+            }
+            public var material: String
+            public var y: Double
+            /// Rows of four quads over the wedge.
+            public var bands: Int
+            public var triangles: Int
+            public var levels: Int
+            public var cells: [Cell]
+        }
+        /// Nil in a scene exported before the wakes.
+        public var wakes: Wakes?
     }
     /// Nil in a scene exported before the bay's own water (the bay then one colour, as before Dec 23).
     public var bay: Bay?

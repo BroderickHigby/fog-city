@@ -282,7 +282,8 @@ public final class FCMeshBuilder {
                 // (an opacity picture's own levels are chosen by the larger of a pixel's two spans, as the
                 // game's `length( fwidth( uv ) )` measures the span its fade goes by: no anisotropy; a colour
                 // picture's own levels were made for the road's anisotropy, road-air.mjs ROAD_ANISOTROPY)
-                sampler.maxAnisotropy = opacity && !mips.isEmpty ? 1 : options.anisotropy
+                // (a material may set its own: the boats' wakes, seen edge-on far off, keep their trails)
+                sampler.maxAnisotropy = m.anisotropy ?? (opacity && !mips.isEmpty ? 1 : options.anisotropy)
             }
             t.sampler = MaterialParameters.Texture.Sampler(sampler)
             return t

@@ -33778,7 +33778,8 @@ var FogCityDriveCore = (function(exports) {
 		"ey",
 		"ez",
 		"scale",
-		"tack"
+		"tack",
+		"speed"
 	]);
 	/** The catamaran at the downtown float (ferries/index.js `downtown`), after the lanes' boats. */
 	var DOCKED_LANE = LANES.length;
@@ -33847,7 +33848,7 @@ var FogCityDriveCore = (function(exports) {
 				v.set(st.x, bob + (kind === "ferry" ? .09 : 0), st.z);
 				const grow = eye && (kind === "sail" || kind === "motor") ? Math.min(1.8, Math.max(1, Math.hypot(st.x - eye.x, st.z - eye.z, eye.y) / 1400)) : 1;
 				s.set(grow, grow, grow);
-				rows.push(BOAT_KINDS[kind], index, v.x, v.y, v.z, e.x, e.y, e.z, s.x, kind === "sail" ? st.tack : 0);
+				rows.push(BOAT_KINDS[kind], index, v.x, v.y, v.z, e.x, e.y, e.z, s.x, kind === "sail" ? st.tack : 0, st.speed);
 			});
 		}
 		/** ferries/index.js update(car, seconds): the catamaran at the downtown float. */
@@ -33855,7 +33856,7 @@ var FogCityDriveCore = (function(exports) {
 			downtown.visible = Math.hypot(car.x - 182, car.z - 29) < 1750;
 			downtown.position.y = .1 + .055 * Math.sin(seconds * 1.03);
 			downtown.rotation.z = .005 * Math.sin(seconds * .86);
-			if (downtown.visible) rows.push(BOAT_KINDS.ferry, DOCKED_LANE, downtown.position.x, downtown.position.y, downtown.position.z, downtown.rotation.x, downtown.rotation.y, downtown.rotation.z, 1, 0);
+			if (downtown.visible) rows.push(BOAT_KINDS.ferry, DOCKED_LANE, downtown.position.x, downtown.position.y, downtown.position.z, downtown.rotation.x, downtown.rotation.y, downtown.rotation.z, 1, 0, 0);
 		}
 		return {
 			/**
@@ -89295,7 +89296,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 48;
+	var CORE_VERSION = 49;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -92838,7 +92839,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 48,
+				coreVersion: 49,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,

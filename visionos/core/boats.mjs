@@ -15,10 +15,14 @@ export const BOAT_KINDS = Object.freeze({ ferry: 0, ship: 1, sail: 2, motor: 3 }
  * One row a boat: its kind, which boat of the lanes it is (LANES order; the catamaran at the float
  * is DOCKED_LANE), where it floats, its turn as three's Euler in 'YXZ' order (x, y, z: pitch, the
  * negated compass heading, heel and roll), its scale (the view grows a far sloop or launch so it
- * stays a few pixels long from the air) and, for a sloop, the tack its sails stand on (+1 the wind
- * over the starboard side, the sails to port; -1 the other; 0 for other boats).
+ * stays a few pixels long from the air), for a sloop the tack its sails stand on (+1 the wind
+ * over the starboard side, the sails to port; -1 the other; 0 for other boats), and its speed in
+ * m/s as lanes.mjs boatState gives it (a pingpong lane's boat turns at its ends at 0.15 of its
+ * lane's speed; 0 for the catamaran lying at its float). The speed is what the bay's water reads
+ * to draw the boat's wake (bay-water/index.js wakesFrom: `B[n].set(s.length, s.speed, s.beam,
+ * s.wake)`, the rest from the kind's SIZE and the row's place and heading).
  */
-export const BOAT_ROW = Object.freeze(['kind', 'lane', 'x', 'y', 'z', 'ex', 'ey', 'ez', 'scale', 'tack']);
+export const BOAT_ROW = Object.freeze(['kind', 'lane', 'x', 'y', 'z', 'ex', 'ey', 'ez', 'scale', 'tack', 'speed']);
 
 /** The catamaran at the downtown float (ferries/index.js `downtown`), after the lanes' boats. */
 export const DOCKED_LANE = LANES.length;
@@ -62,7 +66,7 @@ export function createBoats() {
       v.set(st.x, bob + (kind === 'ferry' ? 0.09 : 0), st.z);
       const grow = eye && (kind === 'sail' || kind === 'motor') ? Math.min(1.8, Math.max(1, Math.hypot(st.x - eye.x, st.z - eye.z, eye.y) / 1400)) : 1;
       s.set(grow, grow, grow);
-      rows.push(BOAT_KINDS[kind], index, v.x, v.y, v.z, e.x, e.y, e.z, s.x, kind === 'sail' ? st.tack : 0);
+      rows.push(BOAT_KINDS[kind], index, v.x, v.y, v.z, e.x, e.y, e.z, s.x, kind === 'sail' ? st.tack : 0, st.speed);
     });
   }
 
@@ -73,7 +77,7 @@ export function createBoats() {
     downtown.rotation.z=.005*Math.sin(seconds*.86);
     // (an Object3D turns in 'XYZ' order; with no turn about x that is the rows' 'YXZ')
     if (downtown.visible) rows.push(BOAT_KINDS.ferry, DOCKED_LANE, downtown.position.x, downtown.position.y, downtown.position.z,
-      downtown.rotation.x, downtown.rotation.y, downtown.rotation.z, 1, 0);
+      downtown.rotation.x, downtown.rotation.y, downtown.rotation.z, 1, 0, 0);
   }
 
   return {

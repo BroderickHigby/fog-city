@@ -11,6 +11,8 @@
 //     [--no-far-land]            (no land round the bay and no water past the city)
 //     [--no-bay]                 (the bay one colour, as before Dec 23: no body by the shore, waves or capped mirror)
 //     [--no-far-city]            (no far city past the course's tiles)
+//     [--no-boats] [--bay-time=<s>]  (no boats nor wakes; else the drive's boats now, or posed at that second of the bay's
+//                                clock as the game's page poses them with ?bayTime=<s>, each with its wake under it)
 //     [--no-near-trees]          (the street trees as the pack's far cards only, none in the game's near and close-up models)
 //     [--no-park-life]           (no groups in the parks, nor their props)
 //     [--park-at-eye [--park-seconds=<s>]]  (with --eye: the park stepped from the camera's eye for that long, 60 s by
@@ -180,6 +182,22 @@ if (!args.includes('--no-kites')) {
   }
   if (pieces.length) { kites = { pieces }; console.log('kites: ' + pieces.length / 14 + ' pieces'); }
 }
+// The bay's boats where the drive has them now, or (with --bay-time=<s>) posed at that second of the bay's
+// clock for the camera, as the game's water poses them with its ?bayTime pinned (core/boats.mjs); each in
+// the game's shape (boats.fcm) and its wake under it (bay.fcm's shapes, picked as the kit's BoatWakes picks
+// them: its kind's at its speed); --no-boats: neither
+let boatRows = null;
+if (!args.includes('--no-boats')) {
+  let rows = [...bridge.boatPoses()];
+  if (args.some((a) => a.startsWith('--bay-time='))) {
+    const { createBoats } = await import('../core/boats.mjs');
+    const at = args.find((a) => a.startsWith('--eye='))?.slice(6).split(',').map(Number) ?? [pose.x, pose.y + 1.25, pose.z];
+    const posed = createBoats();
+    posed.pose(opt('bay-time', 0), { x: at[0], y: at[1], z: at[2] }, { x: at[0], z: at[2] });
+    rows = [...posed.packed()];
+  }
+  boatRows = rows;
+}
 // the grass blades the game's blade field keeps round the cab (with --eye: round the eye, the field's focus
 // under the game's review camera, heading 0), the game's own field on the scene's tufts (tools/game-blades.mjs)
 // and each blade stood as the game's vertex shader stands it at the clock's 0 (core/grass-blades.mjs, as the
@@ -331,6 +349,7 @@ import * as T from 'three';
 const nearTrees = ${JSON.stringify(nearTrees)};
 const park = ${JSON.stringify(park)};
 const kites = ${JSON.stringify(kites)};
+const boatRows = ${JSON.stringify(boatRows)};
 const grass = ${JSON.stringify(grass)};
 const thatch = ${JSON.stringify(thatch)};
 const trailBikes = ${JSON.stringify(trailBikes)};
@@ -396,7 +415,7 @@ async function loadFCM(name, add = true) {
     if (t && m.filter === 'linear') { t.minFilter = T.LinearFilter; t.generateMipmaps = false; t.anisotropy = 1; t.needsUpdate = true; }
     if (!t || !m.opacityMips?.length || ${args.includes('--no-far-fade')}) return t;
     t.mipmaps = [textures[m.opacityTex].image, ...m.opacityMips.map((i) => textures[i].image)];
-    t.generateMipmaps = false; t.minFilter = T.LinearMipmapLinearFilter; t.anisotropy = 1; t.needsUpdate = true;
+    t.generateMipmaps = false; t.minFilter = T.LinearMipmapLinearFilter; t.anisotropy = m.anisotropy ?? 1; t.needsUpdate = true;
     return t;
   };
   // (a colour picture with mip levels of its own, the far asphalt's darkening: those levels as three's
@@ -428,6 +447,9 @@ async function loadFCM(name, add = true) {
     ...(m.specular != null && !m.unlit ? (m.specular > 0
       ? { specularIntensity: 1, ior: (1 + Math.sqrt(0.08 * m.specular)) / (1 - Math.sqrt(0.08 * m.specular)) }
       : { specularIntensity: 0 }) : {}),
+    // (the boats' wakes lie 2 cm over the water hundreds of metres off: the device's depth (reverse, float)
+    // keeps them apart there, this page's 24-bit depth does not, so they are pushed toward the eye)
+    ...(m.wake ? { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -16 } : {}),
   }), { name: m.name ?? "" }));
   // (--draw=<m> with --eye: only the scenery chunks whose square is within that of the eye, as the
   // app's SceneryCulling draws them; the pack along the course and the park ride is too big to make whole)
@@ -918,6 +940,35 @@ if (bayView) {
   for (const m of nodes.materials) if (baySky) { m.envMap = baySky; m.envMapIntensity = 1 / bayView.sky.scale; m.needsUpdate = true; }
   bayFar = nodes.materials[nodes.head.materials.findIndex((m) => m.name === bayView.farMaterial)];
   console.log('bay: ' + bayView.levels + ' levels in ' + bayView.rectangles + ' squares, far ' + bayView.farMaterial + ', sky ' + bayView.sky.image);
+  // (the wakes' shapes are in a boat's frame: taken off the world, each boat's laid under it as BayWaterView lays it)
+  const shapes = (bayView.wakes?.cells ?? []).map((cell) => { const g = nodes.find((o) => o.name === cell.node); world.remove(g); return g; });
+  if (boatRows && shapes.length) {
+    let laid = 0;
+    for (let i = 0; i < boatRows.length; i += 11) {
+      const [kind, , x, , z, , ey, , , , speed] = boatRows.slice(i, i + 11);
+      const n = speed > 0 ? bayView.wakes.cells.findIndex((c) => c.kind === kind && Math.abs(c.speed - speed) <= 1e-6 * Math.max(1, c.speed)) : -1;
+      if (n < 0) continue;
+      const g = shapes[n].clone();
+      g.matrix.makeRotationY(ey).setPosition(x, bayView.wakes.y, z);
+      world.add(g); laid++;
+    }
+    console.log('wakes: ' + laid + ' laid under their boats');
+  }
+}
+if (boatRows && scene.boats && (await fetch(dir + scene.boats.file, { method: 'HEAD' })).ok) {
+  const shapes = await loadFCM(scene.boats.file, false), byName = (name) => shapes.find((o) => o.name === name);
+  const e = new T.Euler(0, 0, 0, 'YXZ'), q = new T.Quaternion(), v = new T.Vector3(), sc = new T.Vector3();
+  let drawn = 0;
+  for (let i = 0; i < boatRows.length; i += 11) {
+    const [kind, , x, y, z, ex, ey, ez, scale, tack] = boatRows.slice(i, i + 11);
+    const shape = byName(scene.boats.kinds[String(kind)]);
+    if (!shape) continue;
+    const hull = shape.clone();
+    hull.matrix.compose(v.set(x, y, z), q.setFromEuler(e.set(ex, ey, ez, 'YXZ')), sc.set(scale, scale, scale));
+    if (kind === 2) hull.add(byName(tack > 0 ? scene.boats.sails.port : scene.boats.sails.starboard).clone());
+    world.add(hull); drawn++;
+  }
+  console.log('boats: ' + drawn + ' drawn');
 }
 // (the land round the bay, far-land.fcm, and the bay's water out to its reach round the eye; --no-far-land: neither)
 if (scene.farLand && !${args.includes('--no-far-land')} && (await fetch(dir + scene.farLand.file, { method: 'HEAD' })).ok) {

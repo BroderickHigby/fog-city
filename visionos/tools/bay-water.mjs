@@ -26,8 +26,10 @@
 //     game mixes it), so the app's body plus its reflection is the game's mix (VisionBaySky.jpg).
 // The waves drift as the game's swell does, with the look's low wind (atmosphere.js `phase.w1`).
 //
-// Not carried: the boats' wakes, the whitecaps (in the Golden Gate's tide rip, off the course),
-// the surf line, the drift of the patches over kilometres, the view's own cooling of the body at a
+// The surf along the shore and the boats' wakes are baked too (SURF, WAKES below).
+//
+// Not carried: the whitecaps (in the Golden Gate's tide rip, off the course), the wakes' own
+// slope (the Kelvin arms' ridges and the waves inside them), the drift of the patches over kilometres, the view's own cooling of the body at a
 // low angle (taken at BODY_NDV), the sun's streak growing rougher far off (RealityKit's sun on a
 // roughness of `roughNear`).
 //
@@ -47,6 +49,8 @@ import { png } from './capture-ground-edits.mjs';
 import { SKY_DIR, SKY_PICTURE, LOOK_LEVEL, readSky, skyDay } from './capture-sky.mjs';
 import { writeFCMesh } from './fcmesh.mjs';
 import { acesFilmicInverse } from '../../waterfront/art/tonemap.js';
+import { LANES, SIZE, laneTrack, laneCycle, boatState } from '../../waterfront/bay-water/lanes.mjs';
+import { BOAT_KINDS } from '../core/boats.mjs';
 
 const root = new URL('../../', import.meta.url);
 export const BAY_DIR = new URL('visionos/FogCityVision/Resources/Bay/', root);
@@ -103,6 +107,28 @@ export const BAY_SKY_SCALE = 0.5;
  */
 export const SURF = Object.freeze({ reachM: 18, texelM: 0.5, cellPx: 48, gutterPx: 4, levels: 5, nearM: 1000, y: -0.035 });
 export const SURF_PICTURE = 'VisionSurf';
+
+/**
+ * The wakes the game's water draws behind each boat (BAY_WAVES: a boat's stern wash, its Kelvin arms
+ * and its bow wave; BAY_FOAM: their foam, mixed in as the surf's). The shader reads each boat's
+ * place, bow, length, speed, beam and strength (bay-water/index.js wakesFrom) and nothing else of the
+ * world but the foam's noise, so a wake is a shape in its boat's own frame, carried with the boat:
+ * one picture for each kind at each speed its lanes sail it (lanes.mjs boatState; a pingpong lane's
+ * boat turns at its ends more slowly). A cell's texel (u, v) lies side = u times the wedge's half
+ * width (the shader's own cut-off, back * 0.42 + beam * 1.5) off the track and back = (reach + 2) v^2
+ * - 2 metres behind the bow (more texels near the boat, where the wake is fine), each the mean of
+ * `supersample`^2 reads, with a `gutterPx` of the world round it and its own `levels` of mips; the
+ * export lays `bands` rows of four quads over the wedge, `y` up. The foam's noise is read as from the
+ * course, which no boat comes within 500 m of: through the noise picture's last mip, its mean.
+ */
+export const WAKES = Object.freeze({ cellW: 128, cellH: 256, gutterPx: 4, levels: 5, bands: 48, supersample: 4, y: -0.03 });
+export const WAKE_PICTURE = 'VisionWakes';
+/**
+ * The wakes' sampler: the game works a wake out for each pixel, and from the course every wake lies
+ * edge-on hundreds of metres off, where a picture read by the larger of a pixel's spans (as the worn
+ * paint's levels are) averages a ferry's trail into the water round it. Read along the trail instead.
+ */
+export const WAKE_ANISOTROPY = 16;
 const SLICE_FILE = 'visionos/FogCityVision/Resources/embarcadero.slice.json';
 
 /** The game's lines this tool mirrors, exactly (the drift guard reads them too). */
@@ -156,6 +182,39 @@ export const GAME_LINES = Object.freeze({
     'col = mix(col, foamLight, foam * 0.8);',
     'const mat2 ROT_C = mat2(0.6, 0.8, -0.8, 0.6);',
   ],
+  'waterfront/bay-water/shader.js#wakes': [
+    'vec2 d = p - ba.xy;',
+    'float ahead = dot(d, ba.zw);',
+    'vec2 sideDir = vec2(-ba.w, ba.z);',
+    'float side = dot(d, sideDir), as = abs(side);',
+    'float L = bb.x, beam = bb.z, v = bb.y;',
+    'float back = L * 0.5 - ahead;                       // metres behind the bow',
+    'float reach = L * (3.0 + 1.6 * v) + 40.0;',
+    'if (back < -2.0 || back > reach || as > back * 0.42 + beam * 1.5) continue;',
+    'float fade = 1.0 - back / reach; fade *= fade;',
+    'float sp = clamp(v / 6.0, 0.15, 1.2);',
+    'float stern = back - L;',
+    'float halfW = beam * 0.5 * (1.0 + max(stern, 0.0) * 0.012);',
+    'float wash = step(-0.15 * L, stern) * (1.0 - smoothstep(halfW * 0.55, halfW * 1.15, as)) * exp(-max(stern, 0.0) / (L * (3.0 + 1.0 * v)));',
+    'float armW = 2.0 + back * 0.06;',
+    'float ridge = (as - back * 0.34 - beam * 0.35) / armW;',
+    'float arm = exp(-ridge * ridge) * step(0.0, back);',
+    'float bow = exp(-pow((as - beam * 0.5) / (beam * 0.3), 2.0)) * exp(-pow((back - L * 0.1) / (L * 0.12 + 1.0), 2.0));',
+    'float armFoam = arm * exp(-back / 420.0) / (1.0 + back * 0.006);',
+    'float washFoam = wash * exp(-max(stern, 0.0) / 900.0);',
+    'bayWake = max(bayWake, bb.w * fade * (washFoam * 1.2 * sp + armFoam * 0.8 * sp + bow * 0.85 * sp));',
+    'bayWake *= uBayMix;',
+    'float wakeFoam = clamp(bayWake * (0.45 + 0.75 * smoothstep(0.3, 0.6, fn)), 0.0, 1.0);',
+    'float foam = max(max(shoreFoam, caps * 0.85) * uBayMix, wakeFoam);',
+  ],
+  'waterfront/bay-water/index.js': [
+    'A[n].set(s.x, s.z, Math.sin(s.heading), -Math.cos(s.heading));',
+    'B[n].set(s.length, s.speed, s.beam, s.wake);',
+    "if (!o.visible || v < 0.4 || v > 30) continue;",
+  ],
+  'waterfront/bay-water/boats.js': [
+    'states.push({ id: lane.id, kind, x: st.x, z: st.z, heading: st.heading, speed: st.speed, length: size.length, beam: size.beam, wake: size.wake });',
+  ],
   'waterfront/atmosphere.js': [
     'sunLight: scale(hexToLinear(sun.color), sun.intensity),',
     'const k = Math.min(1.4, 0.35 + wl * 0.12);',
@@ -166,6 +225,7 @@ const SOURCES = Object.freeze([
   'waterfront/art/water.js', 'waterfront/art/noise.js', 'waterfront/art/presets.js', 'waterfront/art/tonemap.js',
   'waterfront/bay-water/shader.js', 'waterfront/bay-water/shore-field.js', 'waterfront/bay-water/shore-distance.png',
   'waterfront/bay-water/shore.mjs', 'public/tiles/sf/boundary.json', SLICE_FILE,
+  'waterfront/bay-water/lanes.mjs', 'waterfront/bay-water/index.js', 'waterfront/bay-water/boats.js',
   'waterfront/atmosphere.js', 'waterfront/look/air.js', 'waterfront/look/settings.js', 'waterfront/look/day.js', TOOL,
 ]);
 
@@ -496,23 +556,109 @@ export async function surfPictures(squares) {
     if (inside * 255 < 1) continue;
     kept.push([x, z]); values.push(v);
   }
-  const cols = Math.max(1, Math.ceil(Math.sqrt(kept.length))), rows = Math.max(1, Math.ceil(kept.length / cols));
-  const pictures = [];
+  return { squares: kept, ...cellPictures(values, P, P, Math.max(1, Math.ceil(Math.sqrt(kept.length))), levels) };
+}
+
+/** A boat's wake reach, behind its bow (BAY_WAVES: past it the boat adds nothing). */
+export const wakeReach = (boat) => boat.length * (3 + 1.6 * boat.speed) + 40;
+
+/** The wedge's half width `back` metres behind the bow (BAY_WAVES's cut-off: wider than it, the boat adds nothing). */
+export const wakeHalf = (boat, back) => back * 0.42 + boat.beam * 1.5;
+
+/** Metres behind the bow of a wake picture's row at `t` (0 at the bow's end of the cell, 1 at the reach): squared, so the rows near the boat are finest. */
+export const wakeBack = (reach, t) => (t >= 0 ? (reach + 2) * t * t - 2 : -2 - (reach + 2) * t * t);
+
+/**
+ * How much foam one boat's wake makes `side` metres off its track and `back` metres behind its bow
+ * (BAY_WAVES's loop for one boat: `bayWake` before BAY_FOAM's noise). `boat` is the shader's
+ * uBoatB: { length, speed, beam, strength }. (GLSL's pow of a negative base is undefined; the
+ * game's pow(x, 2.0) is read as x squared, as the browser's own GL draws it.)
+ */
+export function wakeAt(boat, side, back) {
+  const L = boat.length, beam = boat.beam, v = boat.speed, as = Math.abs(side);
+  const reach = L * (3 + 1.6 * v) + 40;
+  if (back < -2 || back > reach || as > back * 0.42 + beam * 1.5) return 0;
+  let fade = 1 - back / reach; fade *= fade;
+  const sp = clamp(v / 6, 0.15, 1.2);
+  const stern = back - L;
+  const halfW = beam * 0.5 * (1 + Math.max(stern, 0) * 0.012);
+  // (GLSL's step(edge, x) is 1 where x >= edge)
+  const wash = (stern >= -0.15 * L ? 1 : 0) * (1 - smoothstep(halfW * 0.55, halfW * 1.15, as)) * Math.exp(-Math.max(stern, 0) / (L * (3 + 1 * v)));
+  const armW = 2 + back * 0.06;
+  const ridge = (as - back * 0.34 - beam * 0.35) / armW;
+  const arm = Math.exp(-ridge * ridge) * (back >= 0 ? 1 : 0);
+  const bow = Math.exp(-(((as - beam * 0.5) / (beam * 0.3)) ** 2)) * Math.exp(-(((back - L * 0.1) / (L * 0.12 + 1)) ** 2));
+  const armFoam = arm * Math.exp(-back / 420) / (1 + back * 0.006);
+  const washFoam = wash * Math.exp(-Math.max(stern, 0) / 900);
+  return boat.strength * fade * (washFoam * 1.2 * sp + armFoam * 0.8 * sp + bow * 0.85 * sp);
+}
+
+/**
+ * The wakes' shapes: each kind at every speed lanes.mjs boatState gives one of its lanes' boats over
+ * the lane's cycle (sampled `steps` times), with the kind's SIZE (the shader's length, beam and
+ * strength) and its reach; in BOAT_KINDS order, then slowest first.
+ */
+export function wakeShapes(steps = 4000) {
+  const seen = new Map();
+  for (const lane of LANES) {
+    const track = lane.mode === 'pingpong' ? laneTrack(lane) : null, cycle = laneCycle(lane, track);
+    for (let k = 0; k < steps; k++) {
+      const { speed } = boatState(lane, (k / steps) * cycle, track);
+      const key = `${lane.kind}|${speed}`;
+      if (seen.has(key)) continue;
+      const size = SIZE[lane.kind];
+      const shape = { kind: BOAT_KINDS[lane.kind], name: lane.kind, speed, length: size.length, beam: size.beam, strength: size.wake };
+      seen.set(key, { ...shape, reach: wakeReach(shape) });
+    }
+  }
+  return [...seen.values()].sort((a, b) => a.kind - b.kind || a.speed - b.speed);
+}
+
+/** Pictures of cells `cols` a row, each `values` a cell (row 0 at its top), with `levels` of mips each halved within its cell. */
+function cellPictures(values, PW, PH, cols, levels) {
+  const rows = Math.max(1, Math.ceil(values.length / cols)), pictures = [];
   let cell = values;
   for (let k = 0; k < levels; k++) {
-    const p = P >> k, W = cols * p, H = rows * p, bytes = new Uint8Array(W * H);
+    const pw = PW >> k, ph = PH >> k, W = cols * pw, H = rows * ph, bytes = new Uint8Array(W * H);
     cell.forEach((v, n) => {
-      const ox = (n % cols) * p, oy = Math.floor(n / cols) * p;
-      for (let j = 0; j < p; j++) for (let i = 0; i < p; i++) bytes[(oy + j) * W + ox + i] = Math.round(clamp(v[j * p + i], 0, 1) * 255);
+      const ox = (n % cols) * pw, oy = Math.floor(n / cols) * ph;
+      for (let j = 0; j < ph; j++) for (let i = 0; i < pw; i++) bytes[(oy + j) * W + ox + i] = Math.round(clamp(v[j * pw + i], 0, 1) * 255);
     });
     pictures.push({ width: W, height: H, bytes });
     if (k + 1 < levels) cell = cell.map((v) => {
-      const h = p >> 1, d = new Float32Array(h * h);
-      for (let j = 0; j < h; j++) for (let i = 0; i < h; i++) d[j * h + i] = (v[2 * j * p + 2 * i] + v[2 * j * p + 2 * i + 1] + v[(2 * j + 1) * p + 2 * i] + v[(2 * j + 1) * p + 2 * i + 1]) / 4;
+      const w = pw >> 1, h = ph >> 1, d = new Float32Array(w * h);
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) d[j * w + i] = (v[2 * j * pw + 2 * i] + v[2 * j * pw + 2 * i + 1] + v[(2 * j + 1) * pw + 2 * i] + v[(2 * j + 1) * pw + 2 * i + 1]) / 4;
       return d;
     });
   }
-  return { squares: kept, cols, rows, pictures };
+  return { cols, rows, pictures };
+}
+
+/**
+ * The wakes' pictures: a cell a shape (wakeShapes order), how much foam the game mixes in (its
+ * share times 0.8, as the surf's) over the wedge behind the bow, and the noise's mean it was read at.
+ */
+export async function wakePictures(shapes) {
+  const slopes = await gameSlopes();
+  // (BAY_FOAM's fn, read from 500 m and more: the GPU's last mip of the 7.3 m tile, the picture's mean green)
+  const fnFar = slopes.lod(0.5, 0.5, 1, 99);
+  const noise = 0.45 + 0.75 * smoothstep(0.3, 0.6, fnFar);
+  const { cellW: PW, cellH: PH, gutterPx: G, supersample: S, levels } = WAKES;
+  const values = shapes.map((shape) => {
+    const v = new Float32Array(PW * PH);
+    for (let j = 0; j < PH; j++) for (let i = 0; i < PW; i++) {
+      let sum = 0;
+      for (let b = 0; b < S; b++) for (let a = 0; a < S; a++) {
+        const u = ((i - G + (a + 0.5) / S) / (PW - 2 * G)) * 2 - 1;
+        const back = wakeBack(shape.reach, (j - G + (b + 0.5) / S) / (PH - 2 * G));
+        sum += clamp(wakeAt(shape, u * wakeHalf(shape, back), back) * noise, 0, 1) * 0.8;
+      }
+      v[j * PW + i] = sum / (S * S);
+    }
+    return v;
+  });
+  const cols = Math.max(1, Math.ceil(Math.sqrt((values.length * PH) / PW)));
+  return { ...cellPictures(values, PW, PH, cols, levels), noise: +noise.toFixed(6), fnFar: +fnFar.toFixed(6) };
 }
 
 /** The look's water: the scene-linear deep colour (atmosphere.js displayHexToScene), its waves and mirror, the air's cap and body. */
@@ -621,6 +767,8 @@ export async function makeBay() {
   const normalBytes = png(WAVES.px, WAVES.px, tile.normal, 3), lightBytes = png(WAVES.px, WAVES.px, tile.light, 1);
   const surf = await surfPictures(await surfSquares());
   const surfFiles = surf.pictures.map((p, k) => ({ name: `${SURF_PICTURE}${k ? `-${k}` : ''}.png`, bytes: png(p.width, p.height, p.bytes, 1) }));
+  const shapes = wakeShapes(), wakes = await wakePictures(shapes);
+  const wakeFiles = wakes.pictures.map((p, k) => ({ name: `${WAKE_PICTURE}${k ? `-${k}` : ''}.png`, bytes: png(p.width, p.height, p.bytes, 1) }));
   const fixed = (c) => c.map((v) => +v.toFixed(6));
   const record = {
     format: BAY_FORMAT, formatVersion: BAY_FORMAT_VERSION,
@@ -646,9 +794,17 @@ export async function makeBay() {
       // (each square's north-west corner, in the pictures' order: cell n at column n % cols, row floor(n / cols))
       squares: surf.squares,
     },
+    wakes: {
+      ...WAKES, pictures: wakeFiles.map((f) => f.name), sha256: wakeFiles.map((f) => sha(f.bytes)),
+      cols: wakes.cols, rows: wakes.rows, width: wakes.pictures[0].width, height: wakes.pictures[0].height,
+      foamLight: await foamLight(), noise: wakes.noise, fnFar: wakes.fnFar,
+      frame: "a boat's own: x = side (starboard +), z = back - length / 2 (its model's middle at the origin, its bow toward -z)",
+      // (cell n at column n % cols, row floor(n / cols), in this order)
+      shapes: shapes.map((w) => ({ ...w, reach: +w.reach.toFixed(6) })),
+    },
     capturedWith: { browser: browserName, platform: process.platform, seconds: Math.round((Date.now() - t0) / 1000) },
   };
-  return { record, normalBytes, lightBytes, skyBytes, surfFiles, bodies };
+  return { record, normalBytes, lightBytes, skyBytes, surfFiles, wakeFiles, bodies };
 }
 
 /** One level's (or the far body's) material: black, glowing with the body times the wave light, the game's mirror and roughness, the waves' normal. */
@@ -694,6 +850,38 @@ export function surfPart(surf, material) {
 }
 
 /**
+ * One wake shape (`wakes.shapes[n]`) as `bands` rows of four quads over its wedge, in its boat's frame
+ * (x the side, starboard +; z = back - length / 2; facing up at `wakes.y`), on its cell of the
+ * wakes' pictures: each row at its own distance behind the bow (wakeBack), its five corners at the
+ * wedge's -1, -0.5, 0, 0.5 and 1 half widths.
+ */
+export function wakePart(wakes, n, material) {
+  const shape = wakes.shapes[n], R = wakes.bands, C = 5, { cellW: PW, cellH: PH, gutterPx: G } = wakes, W = wakes.width, H = wakes.height;
+  const col = n % wakes.cols, row = Math.floor(n / wakes.cols);
+  const count = (R + 1) * C, positions = new Float32Array(count * 3), normals = new Float32Array(count * 3), uvs = new Float32Array(count * 2);
+  const indices = new Uint32Array(R * (C - 1) * 6);
+  for (let r = 0; r <= R; r++) {
+    const t = r / R, back = wakeBack(shape.reach, t), half = wakeHalf(shape, back);
+    // (the picture's rows run from the bow's end at its top; uv's origin is its bottom-left corner)
+    const v = 1 - (row * PH + G + t * (PH - 2 * G)) / H;
+    for (let c = 0; c < C; c++) {
+      const u = (c / (C - 1)) * 2 - 1, k = r * C + c;
+      positions.set([u * half, wakes.y, back - shape.length / 2], k * 3);
+      normals.set([0, 1, 0], k * 3);
+      uvs.set([(col * PW + G + ((u + 1) / 2) * (PW - 2 * G)) / W, v], k * 2);
+    }
+  }
+  let i = 0;
+  for (let r = 0; r < R; r++) for (let c = 0; c < C - 1; c++) {
+    // (as the surf's quads: the near-port, far-port, far-starboard and near-starboard corners, counterclockwise seen from above)
+    const a = r * C + c, b = (r + 1) * C + c;
+    indices.set([a, b, b + 1, a, b + 1, a + 1], i);
+    i += 6;
+  }
+  return { material, positions, normals, uvs, indices };
+}
+
+/**
  * bay.fcm and the scene's record of it: the body's squares (bodyLevels, from the look's water as the
  * committed pictures were made) in node `bay-levels`, a part a level, and the far body's material.
  * Throws when the committed pictures are stale or no longer the levels' (run the tool).
@@ -701,7 +889,7 @@ export function surfPart(surf, material) {
 export async function bayPack() {
   const why = bayStale();
   if (why) throw new Error(`bay: the committed pictures are stale (${why}): run node ${TOOL}`);
-  const { record, normal, light, surf } = readBay();
+  const { record, normal, light, surf, wakes } = readBay();
   const look = await bayLook(record.weather, record.lookLevel);
   const bodies = await bodyLevels({ deep: look.deep, body: look.air.body });
   const off = bodies.colour.findIndex((c, j) => c.some((v, k) => Math.abs(v - record.body.colours[j][k]) > 1e-5));
@@ -726,6 +914,26 @@ export async function bayPack() {
     nodes.push({ name: 'bay-surf', parts: [surfPart(record.surf, materials.length - 1)] });
     surfView = { node: 'bay-surf', material: 'bay-surf', squares: record.surf.squares.length, triangles: record.surf.squares.length * 2, y: record.surf.y, texelM: record.surf.texelM, levels: surf.length };
   }
+  // the boats' wakes: a node a shape, in its boat's frame, see-through by the game's foam as the surf is
+  let wakesView = null;
+  if (record.wakes && wakes.length) {
+    const first = images.length;
+    wakes.forEach((bytes, k) => images.push({ bytes, mime: 'image/png', name: record.wakes.pictures[k] }));
+    materials.push({
+      name: 'bay-wake', base: [0, 0, 0, 1], roughness: 1, metallic: 0, specular: 0, emissive: record.wakes.foamLight,
+      opacityTex: first, opacityMips: wakes.slice(1).map((_, k) => first + 1 + k), alpha: 'blend', depthWrite: false, wrap: 'clamp', anisotropy: WAKE_ANISOTROPY, wake: true,
+    });
+    const material = materials.length - 1;
+    const cells = record.wakes.shapes.map((w, n) => {
+      const name = `bay-wake-${n}`;
+      nodes.push({ name, parts: [wakePart(record.wakes, n, material)] });
+      return { node: name, kind: w.kind, speed: w.speed, length: w.length, reach: w.reach };
+    });
+    wakesView = {
+      material: 'bay-wake', y: record.wakes.y, bands: record.wakes.bands, triangles: record.wakes.bands * 4 * 2, levels: wakes.length,
+      frame: record.wakes.frame, cells,
+    };
+  }
   const bytes = writeFCMesh({ materials, images, nodes, meta: { kind: 'bay', source: TOOL } });
   const rectangles = bodies.rects.reduce((a, r) => a + r.length, 0);
   return {
@@ -740,6 +948,7 @@ export async function bayPack() {
       roughness: record.water.roughNear, specular: BAY_SPECULAR, lightMax: WAVE_LIGHT_MAX,
       sky: { image: BAY_SKY_IMAGE, sha256: record.sky.sha256, scale: record.sky.scale },
       ...(surfView ? { surf: surfView } : {}),
+      ...(wakesView ? { wakes: wakesView } : {}),
     },
   };
 }
@@ -757,7 +966,12 @@ export function readBay() {
     if (sha(bytes) !== record.surf.sha256[k]) throw new Error(`bay: ${name} is not the picture bay.json names (run node ${TOOL})`);
     return bytes;
   });
-  return { record, normal, light, sky, surf };
+  const wakes = (record.wakes?.pictures ?? []).map((name, k) => {
+    const bytes = readFileSync(new URL(name, BAY_DIR));
+    if (sha(bytes) !== record.wakes.sha256[k]) throw new Error(`bay: ${name} is not the picture bay.json names (run node ${TOOL})`);
+    return bytes;
+  });
+  return { record, normal, light, sky, surf, wakes };
 }
 
 /** Why the committed bay is stale, or null when it is what the game's water and sky make now. */
@@ -780,17 +994,18 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     if (why) { console.error(`The bay's pictures are stale (${why}): run node ${TOOL}`); process.exit(1); }
     console.log(`The bay's pictures are up to date (${WAVES_PICTURE}, ${WAVE_LIGHT_PICTURE}, ${BAY_SKY_PICTURE})`);
   } else {
-    const { record, normalBytes, lightBytes, skyBytes, surfFiles } = await makeBay();
+    const { record, normalBytes, lightBytes, skyBytes, surfFiles, wakeFiles } = await makeBay();
     mkdirSync(BAY_DIR, { recursive: true });
     writeFileSync(new URL(WAVES_PICTURE, BAY_DIR), normalBytes);
     writeFileSync(new URL(WAVE_LIGHT_PICTURE, BAY_DIR), lightBytes);
-    for (const f of surfFiles) writeFileSync(new URL(f.name, BAY_DIR), f.bytes);
+    for (const f of [...surfFiles, ...wakeFiles]) writeFileSync(new URL(f.name, BAY_DIR), f.bytes);
     writeFileSync(new URL(BAY_SKY_PICTURE, SKY_DIR), skyBytes);
     writeFileSync(BAY_FILE, JSON.stringify(record, null, 1) + '\n');
     const mb = (b) => (b.length / 1e6).toFixed(2);
     console.log(`wrote ${WAVES_PICTURE} (${mb(normalBytes)} MB), ${WAVE_LIGHT_PICTURE} (${mb(lightBytes)} MB), ${BAY_SKY_PICTURE} (${mb(skyBytes)} MB) and bay.json in ${record.capturedWith.seconds} s`);
     console.log(`waves: mean tilt ${record.waves.meanTiltDeg} deg, most ${record.waves.mostTiltDeg} deg, light ${record.waves.lightRange}; drift ${record.waves.driftMps} m/s`);
     console.log(`surf: ${record.surf.squares.length} squares in ${record.surf.cols} x ${record.surf.rows} cells, ${record.surf.width} x ${record.surf.height} px, ${surfFiles.map((f) => mb(f.bytes)).join(' + ')} MB; foam light ${record.surf.foamLight}`);
+    console.log(`wakes: ${record.wakes.shapes.length} shapes in ${record.wakes.cols} x ${record.wakes.rows} cells, ${record.wakes.width} x ${record.wakes.height} px, ${wakeFiles.map((f) => mb(f.bytes)).join(' + ')} MB; noise ${record.wakes.noise}`);
     console.log(`body: ${record.body.colours.length} levels over ${record.body.squares} squares (${record.body.distinct} colours) in ${record.body.rectangles} rectangles; miss mean ${record.body.meanMiss}, most ${record.body.mostMiss} levels of 255; far ${record.body.far}`);
   }
 }

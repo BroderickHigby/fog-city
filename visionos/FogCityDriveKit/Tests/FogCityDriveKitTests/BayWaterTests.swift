@@ -20,7 +20,7 @@ final class BayWaterTests: XCTestCase {
         XCTAssertEqual(bay.file, "bay.fcm")
         XCTAssertEqual(bay.node, "bay-levels")
         XCTAssertEqual(bay.levels, 12)
-        XCTAssertEqual(bay.materials, (0..<12).map { "bay-body-\($0)" } + ["bay-far", "bay-surf"])
+        XCTAssertEqual(bay.materials, (0..<12).map { "bay-body-\($0)" } + ["bay-far", "bay-surf", "bay-wake"])
         XCTAssertEqual(bay.farMaterial, "bay-far")
         XCTAssertEqual(bay.tileM, 252)
         XCTAssertEqual(bay.driftMps.count, 2)
@@ -41,7 +41,7 @@ final class BayWaterTests: XCTestCase {
         let bay = try bay()
         let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(bay.file))
         XCTAssertEqual(file.header.materials.map(\.name), bay.materials)
-        for m in file.header.materials where m.name != "bay-surf" {
+        for m in file.header.materials where m.name != "bay-surf" && m.name != "bay-wake" {
             // (black, glowing with the body times the wave light, the waves' normal, the game's mirror)
             XCTAssertEqual(Array(m.base.prefix(3)), [0, 0, 0], m.name)
             XCTAssertNotNil(m.normalTex, m.name)
@@ -174,6 +174,52 @@ final class BayWaterTests: XCTestCase {
             XCTAssertGreaterThan(v0, v1)
             XCTAssertLessThan(v0, 1)
             XCTAssertGreaterThan(v1, 0)
+        }
+    }
+
+    /// The boats' wakes: a shape for each kind at each speed its lanes sail it, in the boat's own
+    /// frame (its middle at the origin, its bow toward -z), over the surf and the body, in the
+    /// foam's see-through glow.
+    func testEachWakeShapeLiesInItsBoatsFrameOverTheWaterInTheFoamsGlow() throws {
+        let bay = try bay()
+        let wakes = try XCTUnwrap(bay.wakes, "scene.json has no wakes: run node visionos/tools/export-scene.mjs")
+        let surf = try XCTUnwrap(bay.surf)
+        XCTAssertEqual(wakes.material, "bay-wake")
+        XCTAssertEqual(wakes.cells.count, 19)
+        XCTAssertEqual(wakes.triangles, wakes.bands * 8)
+        XCTAssertGreaterThan(wakes.y, surf.y)
+        XCTAssertLessThan(wakes.y, 0)
+        // (the kinds as BoatKind has them: two ferry speeds, two ship, seven sloop, eight launch)
+        var kinds: [Int: Int] = [:]
+        for cell in wakes.cells { kinds[cell.kind, default: 0] += 1 }
+        XCTAssertEqual(kinds, [BoatKind.ferry.rawValue: 2, BoatKind.ship.rawValue: 2, BoatKind.sail.rawValue: 7, BoatKind.motor.rawValue: 8])
+        let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(bay.file))
+        let m = try XCTUnwrap(file.header.materials.first { $0.name == wakes.material })
+        XCTAssertEqual(Array(m.base.prefix(3)), [0, 0, 0])
+        XCTAssertEqual(m.specular ?? 1, 0, accuracy: 1e-9)
+        XCTAssertEqual(m.alpha, "blend")
+        XCTAssertEqual(m.depthWrite, false)
+        XCTAssertEqual(m.wrap, "clamp")
+        XCTAssertEqual(m.opacityMips?.count, wakes.levels - 1)
+        for cell in wakes.cells {
+            let node = try XCTUnwrap(file.header.nodes.first { $0.name == cell.node }, cell.node)
+            XCTAssertEqual(node.parts.count, 1)
+            let part = node.parts[0]
+            XCTAssertEqual(part.indexCount / 3, wakes.triangles)
+            XCTAssertEqual(file.header.materials[part.material].name, wakes.material)
+            let positions = file.positions(part)
+            XCTAssertEqual(positions.count, (wakes.bands + 1) * 5)
+            // (its first row 2 m ahead of the bow, its last at the reach; along its track, z = back - length / 2)
+            let bowZ: Float = Float(-2 - cell.length / 2)
+            let endZ: Float = Float(cell.reach - cell.length / 2)
+            XCTAssertEqual(positions[2].z, bowZ, accuracy: 1e-3, cell.node)
+            XCTAssertEqual(positions[2].x, 0, accuracy: 1e-6)
+            XCTAssertEqual(positions[positions.count - 3].z, endZ, accuracy: 1e-2, cell.node)
+            XCTAssertEqual(positions[0].y, Float(wakes.y), accuracy: 1e-6)
+            // (the wedge opens behind the bow: wider at the reach than at the bow)
+            let nearWide: Float = positions[4].x - positions[0].x
+            let farWide: Float = positions[positions.count - 1].x - positions[positions.count - 5].x
+            XCTAssertGreaterThan(farWide, nearWide)
         }
     }
 }

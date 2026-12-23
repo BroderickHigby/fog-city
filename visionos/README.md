@@ -3812,6 +3812,14 @@ The cloud cannot measure or judge these:
     is held as RGBA with its own mips (22 MB of texture): note the app's memory with and without it.
     Up close the foam is softer than the game's (50 cm texels against the game's per-pixel froth).
 
+75. **The boats' wakes** (Dec 23: `bay-wake-<n>` in `bay.fcm`, `BayWaterView.updateWakes`): from
+    the cab on the Embarcadero north of the Ferry Building, watch a ferry leave for Oakland and say
+    whether a white trail runs behind it down its track, with two fainter arms opening behind it, as
+    in the game; whether the trail stays under the ferry as it turns at the end of its run (it turns
+    with the boat, as the game's does); whether the trail flickers against the water 2 cm under it at
+    500 m and more; and whether a ship's trail toward the Golden Gate reads as a long pale line. Note
+    the frame time with all 23 drawn (48 by 4 quads each, see-through).
+
 ## Street scenery from the running game
 
 Much of what makes the Embarcadero look like itself is placed by the web game's own scene code
@@ -4131,8 +4139,8 @@ exporter stops if that file gains coat textures).
 
 The bay's boats: posed once a tick, not once a drawn frame (the kit mixes them between ticks);
 the game's camera for the far boats' grow is the cab's eye here (the page's is its chase camera).
-Not drawn: the wakes the game's water draws behind each boat (the drive's water is plain) and
-the boats' and the float's lamps the game lights after sunset (the drive is by day). The cove's
+Each boat's wake is drawn (below, "The boats' wakes"); not drawn: the boats' and the float's lamps
+the game lights after sunset (the drive is by day). The cove's
 catamaran (ferries/index.js) is never within its 1,750 m of the course and is left out.
 
 The air taxis: posed once a tick (the kit mixes them between ticks), the camera for the view's
@@ -4858,10 +4866,39 @@ material black, see-through by the picture, glowing in the foam light, writing n
 in the scene; `bay.fcm` 7.1 MB). The app adds it to `BayWaterView` outside the waves' drift and the
 bay's light. The game's line surges with its clock; the app's stands as the game's first frame
 draws it.
+
+The boats' wakes (Dec 23). The same shader draws a wake behind every boat it is handed
+(`bay-water/index.js` wakesFrom: each boat's place, bow, length, speed, beam and strength; BAY_WAVES:
+a stern wash down the track, two Kelvin arms 19.5 degrees off it, a bow wave; BAY_FOAM: their foam,
+mixed in as the surf's). The ferries' white trails to Oakland and Sausalito, the container ships'
+kilometre-long ones and the launches' and sloops' short ones were missing: the app's boats slid over
+clean water. The shader reads nothing of the world for a wake but the foam's noise, so a wake is a
+shape in its boat's own frame that moves and turns with it. The core's boat rows now carry each
+boat's speed as the game's lanes give it (`lanes.mjs` boatState: a pingpong lane's boat turns at its
+ends at 0.15 of its speed; 0 for the catamaran at its float, which the game's water passes over as
+it lies still; `BOAT_ROW` gains `speed`, CORE_VERSION 49), and the tool bakes one picture for each
+kind at each speed its lanes sail it (19: two ferry speeds, two ship, seven sloop, eight launch) in
+the boat's frame: a texel's place across is its share of the wedge's half width (the shader's own
+cut-off, 0.42 a metre behind plus 1.5 beams) and along is (reach + 2) v^2 - 2 metres behind the bow
+(finer near the boat), each the mean of 16 reads of the port of BAY_WAVES's loop (the tests check it
+line for line against the GLSL), the foam's noise read as from 500 m and more, where every boat stays
+(its picture's mean; the factor is 1.01). Cells of 128 by 256 in `Resources/Bay/VisionWakes.png`
+(896 by 768, with four mip levels made within the cells, 0.16 MB) and the export lays each shape as a
+node `bay-wake-<n>` of 48 rows of four quads over its wedge, 2 cm over the body (and 5 mm over the surf), in its
+own material (`bay-wake`: as the surf's, black, see-through by the picture, the foam light, no depth
+written). The kit picks a boat's shape (`BoatWakes.cell`: its kind's at its speed) and lays it
+(`BoatWakes.matrix`: the boat's place on the water, turned to its heading alone, as the shader reads
+only the bow); `BayWaterView.updateWakes` carries one under each boat every frame, where the boats
+are drawn. GLSL leaves pow of a negative base undefined; the game's `pow(x, 2.0)` is read as x
+squared, as the browser's own GL draws it (checked in Chromium). Not carried: the wakes' slope (the
+arms' ridges and the transverse waves inside the wedge that ruffle the water's light), the foam's
+noise near a boat, and where two wakes cross (the game takes the larger; the app's two see-through
+layers add).
+
 Not carried: the chop's and ripples' own slower drifts on their turned frames (all drift at the
-swell's), the patches' drift over kilometres, the boats' wakes, the whitecaps in the Golden Gate's
-tide rip, the surf line along the seawalls, the body's change with the view's angle (taken at a
-middle angle), the far water's roughness growing to 0.17, and the game's far water's haze.
+swell's), the patches' drift over kilometres, the whitecaps in the Golden Gate's tide rip, the
+body's change with the view's angle (taken at a middle angle), the far water's roughness growing to
+0.17, and the game's far water's haze.
 
 Junctions are drawn as the web game's street-detail layer draws them: the asphalt patch over
 each junction box, crosswalks and stop bars, built by `src/render/street-markings.ts` from the

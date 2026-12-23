@@ -1437,6 +1437,8 @@ final class DriveSession {
         raceFx?.update(out.raceFx, eye: e, car: (out.frame[.x], out.frame[.z], out.frame[.heading]))
         animals?.update(out.animals, viewer: e)
         boats?.update(out.boats)
+        // (each boat's wake on the water, the game's BAY_WAVES; none where the boats are not drawn)
+        bayWater?.updateWakes(boats == nil ? [] : out.boats)
         airTaxis?.update(out.airTaxis)
         publicArt?.update(out.publicArt)
         parkLife?.update(out.parkLife, poses: out.parkPoses, read: out.parkRead)

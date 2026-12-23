@@ -2942,7 +2942,7 @@ test('the bay\'s boats and the float\'s catamaran are still posed as boats.js an
     'mesh.frustumCulled = false;', "e = new T.Euler(0, 0, 0, 'YXZ')", 'for (const { lane, track } of lanes) {', 'q.setFromEuler(e);', 'm.compose(v, q, s);', 'meshes[kind].setMatrixAt(i, m);',
     'meshes.sailsPort.setMatrixAt(i, st.tack > 0 ? m : ZERO);', 'meshes.sailsStarboard.setMatrixAt(i, st.tack > 0 ? ZERO : m);'], 'boats.js');
   inOrder(mirror, ['const lanes = LANES.map((lane) => ({ lane, track: lane.mode === \'pingpong\' ? laneTrack(lane) : null }));',
-    "rows.push(BOAT_KINDS[kind], index, v.x, v.y, v.z, e.x, e.y, e.z, s.x, kind === 'sail' ? st.tack : 0);"], 'core/boats.mjs');
+    "rows.push(BOAT_KINDS[kind], index, v.x, v.y, v.z, e.x, e.y, e.z, s.x, kind === 'sail' ? st.tack : 0, st.speed);"], 'core/boats.mjs');
   // (the bay's water poses them with the camera's place, on its own clock from the page's first frame)
   inOrder(read('waterfront/bay-water/index.js'), ['const states = boats ? boats.update(t, night, camera?.position) : [];'], 'bay-water/index.js');
   // -- the catamaran at the downtown float
@@ -2963,14 +2963,14 @@ test('the bay\'s boats and the float\'s catamaran are still posed as boats.js an
     'boats?.pose(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, car);', 'place(startPose());', 'poseBoats();',
     'function advance(raw, driver, auto = false) {', 'scenic++;', 'poseBoats();'], 'drive-core.mjs');
   assert.equal(DOCKED_LANE, LANES.length);
-  assert.equal(BOAT_ROW.length, 10);
+  assert.equal(BOAT_ROW.length, 11);
   // -- the bridge, the kit and the app
   inOrder(read('visionos/core/bridge.mjs'), ['boatPoses: () => core.boatsPacked(),'], 'bridge.mjs');
   const kit = (f) => read(`visionos/FogCityDriveKit/Sources/FogCityDriveKit/${f}`);
   inOrder(kit('DriveCore.swift'), ['BoatPoses.boats(packed: numbers("boatPoses"))'], 'DriveCore.swift');
   inOrder(kit('Boats.swift'), [
     'simd_quatd(angle: euler.y, axis: [0, 1, 0]) * simd_quatd(angle: euler.x, axis: [1, 0, 0]) * simd_quatd(angle: euler.z, axis: [0, 0, 1])',
-    'public static let width = 10',
+    'public static let width = 11',
   ], 'Boats.swift');
   inOrder(read('visionos/FogCityVision/Sources/BayBoats.swift'), ['shown.hull.transform = Transform(matrix: boat.matrix())',
     'shown.port?.isEnabled = boat.tack > 0', 'shown.starboard?.isEnabled = boat.tack <= 0'], 'BayBoats.swift');
@@ -4008,7 +4008,7 @@ test("the road paint is still worn by road-paint.js's film as markings.js and ci
     'if let opacity = try texture(m.opacityTex, .raw, opacity: true, mips: m.opacityMips ?? []) {',
     'if !mips.isEmpty, levels.count == mips.count + 1,',
     'let mipped = opacity ? FCMeshBuilder.mippedOpacity(levels) : FCMeshBuilder.mippedColour(levels) {',
-    'sampler.maxAnisotropy = opacity && !mips.isEmpty ? 1 : options.anisotropy',
+    'sampler.maxAnisotropy = m.anisotropy ?? (opacity && !mips.isEmpty ? 1 : options.anisotropy)',
     'descriptor.mipmapLevelCount = staging.count',
   ]) assert.ok(builder.includes(line), `FCMeshRealityKit.swift: ${line}`);
 });
@@ -4314,7 +4314,7 @@ test("the game's far asphalt is still darkened by city-air's ROAD_AIR on the uv 
     "const mat = air && asphaltWeight(roadK.centres[j]) >= 0.999 ? matRoadAir(j) : matRoad(j);",
   ]) assert.ok(exporter.includes(line), `export-scene.mjs: ${line}`);
   assert.ok(builder.includes(`public var anisotropy = ${ROAD_ANISOTROPY}`), 'FCMeshRealityKit.swift: the roads\' anisotropy');
-  assert.ok(builder.includes('sampler.maxAnisotropy = opacity && !mips.isEmpty ? 1 : options.anisotropy'), 'FCMeshRealityKit.swift: a colour picture\'s own levels read with it');
+  assert.ok(builder.includes('sampler.maxAnisotropy = m.anisotropy ?? (opacity && !mips.isEmpty ? 1 : options.anisotropy)'), 'FCMeshRealityKit.swift: a colour picture\'s own levels read with it');
   assert.ok(builder.includes('pbr.baseColor = .init(tint: tint, texture: try texture(m.baseTex, .color, mips: m.baseMips ?? []))'), 'FCMeshRealityKit.swift: the colour picture\'s own levels');
 });
 
@@ -5383,4 +5383,17 @@ test("the bay's water is still the game's water shader as bay-water.mjs bakes it
   assert.ok(view.includes('if let foam { root.addChild(foam) }'));
   assert.ok(view.includes('models = [levels, farDisc]'), 'the surf is not one of the drifting, lit models');
   assert.ok(read('visionos/tools/bay-water.mjs').includes('const vN = 1 - (row * P + G) / H, vS = 1 - (row * P + P - G) / H;'));
+  // (the wakes: BAY_WAVES's loop (missingGameLines holds it), a shape for each kind at each speed in the
+  // boat's frame; the kit picks a boat's by its row's speed and lays it at its place, turned to its
+  // heading alone; the app carries each boat's under it, only where the boats are drawn)
+  const kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/Boats.swift');
+  assert.ok(kit.includes('return cells.firstIndex { $0.kind == boat.kind.rawValue && abs($0.speed - boat.speed) <= 1e-6 * max(1, $0.speed) }'));
+  assert.ok(kit.includes('let q = simd_quatf(angle: Float(boat.euler.y), axis: SIMD3<Float>(0, 1, 0))'));
+  assert.ok(kit.includes('tack: Int(r[b + 9]), speed: r[b + 10]))'));
+  assert.ok(view.includes('shown.entity.transform = Transform(matrix: BoatWakes.matrix(for: boat, y: wakeY))'));
+  assert.ok(view.includes('for (lane, shown) in wakesDrawn where !seen.contains(lane) { shown.entity.isEnabled = false }'));
+  assert.ok(session.includes('bayWater?.updateWakes(boats == nil ? [] : out.boats)'));
+  const tool = read('visionos/tools/bay-water.mjs');
+  assert.ok(tool.includes('positions.set([u * half, wakes.y, back - shape.length / 2], k * 3);'), "the boat's frame: its middle at the origin, its bow toward -z");
+  assert.ok(read('waterfront/bay-water/shader.js').includes('float back = L * 0.5 - ahead;'), "the game's boat place is its middle");
 });

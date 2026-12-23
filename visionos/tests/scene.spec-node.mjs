@@ -219,9 +219,9 @@ test('what the game draws see-through without depth writes is drawn so: every ca
   const named = { 'park-figures.fcm': ['park-bubble'], 'trail-bikes.fcm': ['bike-shadow'], 'cyclist-0.fcm': ['crowd_hair'], 'cyclist-1.fcm': ['crowd_hair'] };
   // (and the app's own layer over a game surface, drawn after it in one sort group: thatch.fcm's shade over
   // the coastal lawns, which the game darkens in the lawn's own shader, so it adds no depth of its own;
-  // and bay.fcm's surf over the bay's squares, which the game mixes into its water in the water's shader)
+  // and bay.fcm's surf and boats' wakes over the bay's squares, which the game mixes into its water in the water's shader)
   const overlays = ['thatch.fcm'];
-  named['bay.fcm'] = ['bay-surf'];
+  named['bay.fcm'] = ['bay-surf', 'bay-wake'];
   let carGlass = 0;
   for (const [name, bytes] of fresh.files) {
     if (!name.endsWith('.fcm')) continue;

@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "23da7447c7984ad4"
  },
- "sceneVersion": "cc091a3ef5cfc03e",
+ "sceneVersion": "55e7bd564a13a477",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -5086,7 +5086,7 @@
  },
  "bay": {
   "file": "bay.fcm",
-  "source": "the game's water (waterfront/art/water.js, waterfront/bay-water/shader.js, waterfront/look/air.js, waterfront/atmosphere.js) baked by visionos/tools/bay-water.mjs into Resources/Bay and VisionBaySky.jpg",
+  "source": "the game's water (waterfront/art/water.js, waterfront/bay-water/shader.js, waterfront/look/air.js, waterfront/bay-water/index.js, waterfront/bay-water/boats.js, waterfront/atmosphere.js) baked by visionos/tools/bay-water.mjs into Resources/Bay and VisionBaySky.jpg",
   "node": "bay-levels",
   "y": -0.05,
   "farY": -0.3,
@@ -5105,7 +5105,8 @@
    "bay-body-10",
    "bay-body-11",
    "bay-far",
-   "bay-surf"
+   "bay-surf",
+   "bay-wake"
   ],
   "tileM": 252,
   "uv": "u = x / tileM, v = -z / tileM",
@@ -5139,6 +5140,149 @@
    "y": -0.035,
    "texelM": 0.5,
    "levels": 5
+  },
+  "wakes": {
+   "material": "bay-wake",
+   "y": -0.03,
+   "bands": 48,
+   "triangles": 384,
+   "levels": 5,
+   "frame": "a boat's own: x = side (starboard +), z = back - length / 2 (its model's middle at the origin, its bow toward -z)",
+   "cells": [
+    {
+     "node": "bay-wake-0",
+     "kind": 0,
+     "speed": 1.125,
+     "length": 41,
+     "reach": 236.8
+    },
+    {
+     "node": "bay-wake-1",
+     "kind": 0,
+     "speed": 7.5,
+     "length": 41,
+     "reach": 655
+    },
+    {
+     "node": "bay-wake-2",
+     "kind": 1,
+     "speed": 0.825,
+     "length": 262,
+     "reach": 1171.84
+    },
+    {
+     "node": "bay-wake-3",
+     "kind": 1,
+     "speed": 5.5,
+     "length": 262,
+     "reach": 3131.6
+    },
+    {
+     "node": "bay-wake-4",
+     "kind": 2,
+     "speed": 2.6,
+     "length": 10,
+     "reach": 111.6
+    },
+    {
+     "node": "bay-wake-5",
+     "kind": 2,
+     "speed": 2.95,
+     "length": 10,
+     "reach": 117.2
+    },
+    {
+     "node": "bay-wake-6",
+     "kind": 2,
+     "speed": 3,
+     "length": 10,
+     "reach": 118
+    },
+    {
+     "node": "bay-wake-7",
+     "kind": 2,
+     "speed": 3.2,
+     "length": 10,
+     "reach": 121.2
+    },
+    {
+     "node": "bay-wake-8",
+     "kind": 2,
+     "speed": 3.3,
+     "length": 10,
+     "reach": 122.8
+    },
+    {
+     "node": "bay-wake-9",
+     "kind": 2,
+     "speed": 3.4,
+     "length": 10,
+     "reach": 124.4
+    },
+    {
+     "node": "bay-wake-10",
+     "kind": 2,
+     "speed": 3.65,
+     "length": 10,
+     "reach": 128.4
+    },
+    {
+     "node": "bay-wake-11",
+     "kind": 3,
+     "speed": 0.75,
+     "length": 11,
+     "reach": 86.2
+    },
+    {
+     "node": "bay-wake-12",
+     "kind": 3,
+     "speed": 0.8999999999999999,
+     "length": 11,
+     "reach": 88.84
+    },
+    {
+     "node": "bay-wake-13",
+     "kind": 3,
+     "speed": 1.05,
+     "length": 11,
+     "reach": 91.48
+    },
+    {
+     "node": "bay-wake-14",
+     "kind": 3,
+     "speed": 1.2,
+     "length": 11,
+     "reach": 94.12
+    },
+    {
+     "node": "bay-wake-15",
+     "kind": 3,
+     "speed": 5,
+     "length": 11,
+     "reach": 161
+    },
+    {
+     "node": "bay-wake-16",
+     "kind": 3,
+     "speed": 6,
+     "length": 11,
+     "reach": 178.6
+    },
+    {
+     "node": "bay-wake-17",
+     "kind": 3,
+     "speed": 7,
+     "length": 11,
+     "reach": 196.2
+    },
+    {
+     "node": "bay-wake-18",
+     "kind": 3,
+     "speed": 8,
+     "length": 11,
+     "reach": 213.8
+    }
+   ]
   }
  },
  "landmarks": [
@@ -61442,7 +61586,7 @@
   "side-curbs.fcm": "e6cd2d348bd23a7b05b0915149251a993de17801dc3126a151ec2b5338b8f971",
   "far-city.fcm": "eed3bc3f62f954b6c9aa9ca37883fbc1b88ac756a8824f03a5304e6141de79c5",
   "far-land.fcm": "3b0442944677b704742091a9efc72471a14e6b384063a765cd6069b81ef15066",
-  "bay.fcm": "9159ccdf2178a7a2ee8c49c055c354a1bcbe912cf6e019bea16f98764e30d207",
+  "bay.fcm": "965505e030bf81a7487553cd500732a114af9e26990793ff2b8ed972e41db714",
   "landmark-palace-of-fine-arts.fcm": "a3f349c006dfb0fa60942e9e74c7f31d582edb71c1fd8203d6ed2ec643c29fc9",
   "landmark-ferry-building.fcm": "2c021e2b7e3bfda3b31aeff4a8191fac483d8f4f7bf20c155f4975b20fe35257",
   "landmark-r-evolution.fcm": "bd341e0fb64c805a1755162b3b1351c3d7d63c4f31d995fa2be72b8a5659d2b9",

@@ -25,7 +25,7 @@ final class BoatTests: XCTestCase {
 
     static func row(_ boat: BoatInSight) -> [Double] {
         [Double(boat.kind.rawValue), Double(boat.lane), boat.position.x, boat.position.y, boat.position.z,
-         boat.euler.x, boat.euler.y, boat.euler.z, boat.scale, Double(boat.tack)]
+         boat.euler.x, boat.euler.y, boat.euler.z, boat.scale, Double(boat.tack), boat.speed]
     }
 
     static func close(_ a: Double, _ b: Double, _ tolerance: Double = 1e-9) -> Bool { abs(a - b) <= tolerance * max(1, abs(b)) }
@@ -33,7 +33,7 @@ final class BoatTests: XCTestCase {
     func testTheRowsReadAsTheCoreWroteThemAndPlaceEachBoatAsTheGamesViewDoes() throws {
         let ref = try reference()
         XCTAssertEqual(ref.source, "waterfront/bay-water/boats.js, waterfront/ferries/index.js")
-        XCTAssertEqual(ref.row, ["kind", "lane", "x", "y", "z", "ex", "ey", "ez", "scale", "tack"])
+        XCTAssertEqual(ref.row, ["kind", "lane", "x", "y", "z", "ex", "ey", "ez", "scale", "tack", "speed"])
         XCTAssertEqual(BoatPoses.width, ref.row.count)
         XCTAssertEqual(ref.docked, 23)
         XCTAssertEqual(ref.calls.map(\.call), [1, 600, 3600])
@@ -48,6 +48,8 @@ final class BoatTests: XCTestCase {
             XCTAssertEqual(kinds, [.ferry: 3, .ship: 2, .sail: 15, .motor: 4])
             XCTAssertTrue(boats.allSatisfy { $0.kind == .sail ? abs($0.tack) == 1 : $0.tack == 0 }, "only a sloop has a tack")
             XCTAssertTrue(boats.allSatisfy { $0.scale >= 1 && $0.scale <= 1.8 }, "the view grows a far boat up to 1.8 times")
+            XCTAssertTrue(boats.dropLast().allSatisfy { $0.speed > 0 }, "every lane's boat under way")
+            XCTAssertEqual(boats.last?.speed, 0, "the float's catamaran lying still")
             for (k, boat) in boats.enumerated() {
                 XCTAssertEqual(Self.row(boat), Array(call.rows[(k * BoatPoses.width)..<((k + 1) * BoatPoses.width)]))
                 // (three's compose of the 'YXZ' turn, the place and the grow, as the game's instance or the float's catamaran has it)
@@ -102,15 +104,15 @@ final class BoatTests: XCTestCase {
 
     func testABoatIsReadAndDrawnOnItsWayBetweenTwoTicks() {
         let rows: [Double] = [
-            2, 5, 100, 0.05, -200, 0.004, 3.1, 0.2, 1.8, 1,
-            9, 1, 0, 0, 0, 0, 0, 0, 1, 0,
-            0, 23, 182, .nan, 29, 0, -0.92, 0, 1, 0,
-            0, 23, 182, 0.1, 29, 0, -0.92, 0, 1, 0,
+            2, 5, 100, 0.05, -200, 0.004, 3.1, 0.2, 1.8, 1, 3.2,
+            9, 1, 0, 0, 0, 0, 0, 0, 1, 0, 1,
+            0, 23, 182, .nan, 29, 0, -0.92, 0, 1, 0, 0,
+            0, 23, 182, 0.1, 29, 0, -0.92, 0, 1, 0, 0,
             3, 7,
         ]
         let read = BoatPoses.boats(packed: rows)
         XCTAssertEqual(read.count, 2, "a kind it does not know, a row that is not finite and an unfinished one are left out")
-        XCTAssertEqual(read[0], BoatInSight(kind: .sail, lane: 5, position: SIMD3(100, 0.05, -200), euler: SIMD3(0.004, 3.1, 0.2), scale: 1.8, tack: 1))
+        XCTAssertEqual(read[0], BoatInSight(kind: .sail, lane: 5, position: SIMD3(100, 0.05, -200), euler: SIMD3(0.004, 3.1, 0.2), scale: 1.8, tack: 1, speed: 3.2))
         XCTAssertEqual(read[1].kind, .ferry)
         XCTAssertEqual(read[1].lane, 23)
         XCTAssertEqual(BoatPoses.boats(packed: [2, 5, 100]), [])
@@ -121,12 +123,14 @@ final class BoatTests: XCTestCase {
         later[0].euler.z = -0.2
         later[0].scale = 1.7
         later[0].tack = -1
+        later[0].speed = 0.48
         let half = BoatPoses.between(read, later, 0.5)
         XCTAssertEqual(half[0].position.x, 100.05, accuracy: 1e-12)
         XCTAssertEqual(half[0].euler.y, 3.1 + (2 * Double.pi - 6.2) / 2, accuracy: 1e-12, "3.1 to -3.1 goes by the half turn, not back round")
         XCTAssertEqual(half[0].euler.z, 0, accuracy: 1e-12)
         XCTAssertEqual(half[0].scale, 1.75, accuracy: 1e-12)
         XCTAssertEqual(half[0].tack, -1)
+        XCTAssertEqual(half[0].speed, 0.48, "the speed the later tick's: a lane's end turns at once")
         XCTAssertEqual(half[1], later[1])
         XCTAssertEqual(BoatPoses.between(read, later, 1), later)
         // (a boat not there a tick before, or of another kind on the lane, is where the later tick has it)
@@ -202,5 +206,43 @@ final class BoatTests: XCTestCase {
                 XCTAssertEqual(material.doubleSided ?? false, listed.doubleSided, name)
             }
         }
+    }
+
+    /// A boat's wake is its kind's shape at its speed (the scene's, baked from the game's BAY_WAVES),
+    /// laid at its place on the water and turned to its heading, so a point of the shape `side` off
+    /// its track and `back` behind its bow lies where the game's shader measures those from the boat.
+    func testAWakeIsItsKindsShapeAtItsSpeedLaidUnderItAlongItsHeading() throws {
+        let ref = try reference()
+        let manifest = try SceneManifest.load(Paths.scene.appendingPathComponent("scene.json"))
+        let wakes = try XCTUnwrap(manifest.bay?.wakes, "the scene has no wakes: run node visionos/tools/export-scene.mjs")
+        for call in ref.calls {
+            let boats = BoatPoses.boats(packed: call.rows)
+            for boat in boats.dropLast() {
+                let cell = try XCTUnwrap(BoatWakes.cell(for: boat, in: wakes.cells), "call \(call.call): lane \(boat.lane) at \(boat.speed) m/s has a shape")
+                XCTAssertEqual(wakes.cells[cell].kind, boat.kind.rawValue)
+                XCTAssertEqual(wakes.cells[cell].speed, boat.speed, accuracy: 1e-9)
+            }
+            let docked = try XCTUnwrap(boats.last)
+            XCTAssertNil(BoatWakes.cell(for: docked, in: wakes.cells), "the float's catamaran lies still: no wake")
+        }
+        var odd = BoatInSight(kind: .ferry, lane: 0, position: .zero, euler: .zero, scale: 1, tack: 0, speed: 3.3)
+        XCTAssertNil(BoatWakes.cell(for: odd, in: wakes.cells), "a speed the lanes never sail has none")
+        odd.speed = 7.5
+        XCTAssertNotNil(BoatWakes.cell(for: odd, in: wakes.cells))
+        // (bay-water/shader.js: d = p - boat; ahead = dot(d, bow), bow = (sin h, -cos h); side = dot(d, (-bow.z, bow.x)); back = L / 2 - ahead)
+        let heading = 2.2, length = 41.0
+        let boat = BoatInSight(kind: .ferry, lane: 1, position: SIMD3(-1200, 0.14, -800), euler: SIMD3(0.004, -heading, 0.01), scale: 1, tack: 0, speed: 7.5)
+        let m = BoatWakes.matrix(for: boat, y: -0.03)
+        XCTAssertEqual(m.columns.3, SIMD4<Float>(-1200, -0.03, -800, 1), "at the boat's place, on the water")
+        let side = 6.0, back = 90.0
+        let p = m * SIMD4<Float>(Float(side), 0, Float(back - length / 2), 1)
+        let bow = SIMD2<Double>(sin(heading), -cos(heading))
+        let dx: Double = Double(p.x) + 1200
+        let dz: Double = Double(p.z) + 800
+        let ahead: Double = dx * bow.x + dz * bow.y
+        let across: Double = dx * -bow.y + dz * bow.x
+        XCTAssertEqual(length / 2 - ahead, back, accuracy: 1e-3, "back")
+        XCTAssertEqual(across, side, accuracy: 1e-3, "side, starboard +")
+        XCTAssertEqual(Double(p.y), -0.03, accuracy: 1e-6, "flat on the water: the boat's pitch and heel are not its wake's")
     }
 }

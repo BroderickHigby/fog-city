@@ -47,11 +47,11 @@ test('every boat is where the game\'s views have it, call for call, through a dr
   const core = createDriveCore(sliceText);
   const game = gameViews();
   const m = new T.Matrix4(), sails = new T.Matrix4();
-  let call = 0, checked = 0, docked = 0, tacks = new Set(), grown = 0;
+  let call = 0, checked = 0, docked = 0, tacks = new Set(), grown = 0, turning = 0;
   const check = (car) => {
     const t = call * DT, eye = { x: car.x, y: car.y + BOATS_EYE_M, z: car.z };
     // (main.js: the bay's water poses its boats with the camera's place; the float's catamaran with the scenery's viewer and `seconds`)
-    game.view.update(t, 0, eye);
+    const states = game.view.update(t, 0, eye);
     game.ferries.update(car, t);
     game.scene.updateMatrixWorld(true);
     const rows = rowsOf(core.boatsPacked());
@@ -70,6 +70,11 @@ test('every boat is where the game\'s views have it, call for call, through a dr
         assert.equal(sails.elements[0] !== 0, r.tack < 0, `call ${call}: ${lane.id}'s sails to starboard`);
       } else assert.equal(r.tack, 0);
       if (r.scale > 1) grown++;
+      // (the speed the bay's water draws the wake by: bay-water/index.js wakesFrom `B[n].set(s.length, s.speed, s.beam, s.wake)`)
+      const state = states[r.lane];
+      assert.equal(state.id, lane.id);
+      assert.equal(r.speed, state.speed, `call ${call}: ${lane.id}'s speed`);
+      if (r.speed < lane.speed) turning++;
     }
     const float = rows.find((r) => r.lane === DOCKED_LANE);
     assert.equal(Boolean(float), game.downtown.visible, `call ${call}: the float's catamaran in sight`);
@@ -77,6 +82,8 @@ test('every boat is where the game\'s views have it, call for call, through a dr
       docked++;
       const want = game.downtown.matrixWorld.elements, got = composed(float);
       got.forEach((v, k) => assert.ok(Math.abs(v - want[k]) < 1e-12, `call ${call}: the catamaran at its float (${k}: ${v} vs ${want[k]})`));
+      // (lying still: bay-water/index.js leaves out a catamaran slower than 0.4 m/s, so it draws no wake)
+      assert.equal(float.speed, 0);
     }
     // (the second catamaran, off Mission Bay, the drive never sees)
     assert.equal(game.cove.visible, false, `call ${call}: the Giants Promenade catamaran out of sight`);
@@ -106,6 +113,7 @@ test('every boat is where the game\'s views have it, call for call, through a dr
   assert.ok(docked > 100 && docked < checked, `the float's catamaran in sight on ${docked} of them, not from the Marina`);
   assert.deepEqual([...tacks].sort(), [-1, 1], 'sloops on both tacks');
   assert.ok(grown > 0, 'far sloops and launches grown as the view grows them');
+  assert.ok(turning > 0, 'a boat turning at its lane\'s end, slower');
 });
 
 test('a boat\'s row: the lane, its kind, and the clock that a new drive does not set back', () => {
@@ -114,7 +122,7 @@ test('a boat\'s row: the lane, its kind, and the clock that a new drive does not
   assert.equal(first.length, LANES.length + 1, 'the lanes\' boats and the float\'s catamaran, from the start (156 m off)');
   const kinds = { ferry: 0, ship: 1, sail: 2, motor: 3 };
   first.slice(0, LANES.length).forEach((r, i) => assert.deepEqual([r.lane, r.kind], [i, kinds[LANES[i].kind]]));
-  assert.deepEqual(first.at(-1), { kind: 0, lane: DOCKED_LANE, x: 182, y: 0.1, z: 29, ex: 0, ey: -0.92, ez: 0, scale: 1, tack: 0 }, 'at t = 0');
+  assert.deepEqual(first.at(-1), { kind: 0, lane: DOCKED_LANE, x: 182, y: 0.1, z: 29, ex: 0, ey: -0.92, ez: 0, scale: 1, tack: 0, speed: 0 }, 'at t = 0');
   assert.equal(BOATS_VIEW.dockedM, 1750);
   for (let i = 0; i < 120; i++) core.step({ throttle: 0, steer: 0 });
   const later = rowsOf(core.boatsPacked());

@@ -12,11 +12,14 @@
   "waterfront/bay-water/shore.mjs": "5253969ae2a2e8be5a45247dd824f858cbea37fbe2fe996ed206843dae89e6e2",
   "public/tiles/sf/boundary.json": "9de2e557d8eb8461e199a521b006ee45867bbabf2e5519d06d7ad7b27d69aa0d",
   "visionos/FogCityVision/Resources/embarcadero.slice.json": "5d6262f0f0590babdf2afe8f5ffa2e6d2b37729ce401ab4bf2aae5803dab22b1",
+  "waterfront/bay-water/lanes.mjs": "68058cf5d71d315b3cbd0937ccd303cb66249b820098d939810e00803e92e50e",
+  "waterfront/bay-water/index.js": "5305b7e191fdb564d91788aa930de7deeadc696174f5d43acbd2ce313e720e03",
+  "waterfront/bay-water/boats.js": "8477056e00aa57421ff890799242ff651c92b1b2da79d88fd952eaff81e56dc8",
   "waterfront/atmosphere.js": "a1b4aaa235c1be622724867c989b172d47ba59139bc36634668250fd113b057e",
   "waterfront/look/air.js": "37b487ff15aa8cd6656f53300e6ca0410254898319c479a3e3294f1a5d7dfede",
   "waterfront/look/settings.js": "02d2680f9a384e964535afecc59f82090647d090c1b78fd86caf2952c7cd1c1d",
   "waterfront/look/day.js": "040e3c3a2c4483198932c534aabc642be851ad30e24860101c861482379a435c",
-  "visionos/tools/bay-water.mjs": "d47fe89e4e6f6ecd470e92a5167b8b1a1ba7d09520d7b22f1c7a594b30b22186",
+  "visionos/tools/bay-water.mjs": "190f76e4e184064de3b5361ffe6fb1684f00d1758eb91a7a3a6fa323b7672c32",
   "visionos/FogCityVision/Resources/Sky/VisionSky.jpg": "6f975824e5b6db114cb6a7cfda221f6899a70eeacb5dfab11efbd69ec35a6f6c"
  },
  "source": "the game's water shader (waterfront/art/water.js, bay-water/shader.js, look/air.js) baked by place: its wave slopes, its water's own colour by its shore distance field, its far mirror's cap",
@@ -7333,9 +7336,217 @@
    ]
   ]
  },
+ "wakes": {
+  "cellW": 128,
+  "cellH": 256,
+  "gutterPx": 4,
+  "levels": 5,
+  "bands": 48,
+  "supersample": 4,
+  "y": -0.03,
+  "pictures": [
+   "VisionWakes.png",
+   "VisionWakes-1.png",
+   "VisionWakes-2.png",
+   "VisionWakes-3.png",
+   "VisionWakes-4.png"
+  ],
+  "sha256": [
+   "d2f1f957bfdfb155c65febb0a07f1e2a372710a0421008b0918911397f1b1286",
+   "4e5ad352fb77dac5acfe3ef11d182c2878c64aedacc3fe0eb3ec7d46a6014bb7",
+   "c51abd326eaafcfa93fbb7e430be3341dd2539fba57543ceeccdb88fc70a1577",
+   "2161d0dd94689716e2ca1dc097cf85c3df2d909b56a75b8b255b06a9474f3e67",
+   "5d9252f953c168d784f93e669b22ae069ad58c44e4548484a3e11e3dbebeb39d"
+  ],
+  "cols": 7,
+  "rows": 3,
+  "width": 896,
+  "height": 768,
+  "foamLight": [
+   0.7,
+   0.73,
+   0.74
+  ],
+  "noise": 1.012059,
+  "fnFar": 0.501961,
+  "frame": "a boat's own: x = side (starboard +), z = back - length / 2 (its model's middle at the origin, its bow toward -z)",
+  "shapes": [
+   {
+    "kind": 0,
+    "name": "ferry",
+    "speed": 1.125,
+    "length": 41,
+    "beam": 11.4,
+    "strength": 1,
+    "reach": 236.8
+   },
+   {
+    "kind": 0,
+    "name": "ferry",
+    "speed": 7.5,
+    "length": 41,
+    "beam": 11.4,
+    "strength": 1,
+    "reach": 655
+   },
+   {
+    "kind": 1,
+    "name": "ship",
+    "speed": 0.825,
+    "length": 262,
+    "beam": 32,
+    "strength": 0.85,
+    "reach": 1171.84
+   },
+   {
+    "kind": 1,
+    "name": "ship",
+    "speed": 5.5,
+    "length": 262,
+    "beam": 32,
+    "strength": 0.85,
+    "reach": 3131.6
+   },
+   {
+    "kind": 2,
+    "name": "sail",
+    "speed": 2.6,
+    "length": 10,
+    "beam": 3.3,
+    "strength": 0.55,
+    "reach": 111.6
+   },
+   {
+    "kind": 2,
+    "name": "sail",
+    "speed": 2.95,
+    "length": 10,
+    "beam": 3.3,
+    "strength": 0.55,
+    "reach": 117.2
+   },
+   {
+    "kind": 2,
+    "name": "sail",
+    "speed": 3,
+    "length": 10,
+    "beam": 3.3,
+    "strength": 0.55,
+    "reach": 118
+   },
+   {
+    "kind": 2,
+    "name": "sail",
+    "speed": 3.2,
+    "length": 10,
+    "beam": 3.3,
+    "strength": 0.55,
+    "reach": 121.2
+   },
+   {
+    "kind": 2,
+    "name": "sail",
+    "speed": 3.3,
+    "length": 10,
+    "beam": 3.3,
+    "strength": 0.55,
+    "reach": 122.8
+   },
+   {
+    "kind": 2,
+    "name": "sail",
+    "speed": 3.4,
+    "length": 10,
+    "beam": 3.3,
+    "strength": 0.55,
+    "reach": 124.4
+   },
+   {
+    "kind": 2,
+    "name": "sail",
+    "speed": 3.65,
+    "length": 10,
+    "beam": 3.3,
+    "strength": 0.55,
+    "reach": 128.4
+   },
+   {
+    "kind": 3,
+    "name": "motor",
+    "speed": 0.75,
+    "length": 11,
+    "beam": 3.9,
+    "strength": 0.75,
+    "reach": 86.2
+   },
+   {
+    "kind": 3,
+    "name": "motor",
+    "speed": 0.8999999999999999,
+    "length": 11,
+    "beam": 3.9,
+    "strength": 0.75,
+    "reach": 88.84
+   },
+   {
+    "kind": 3,
+    "name": "motor",
+    "speed": 1.05,
+    "length": 11,
+    "beam": 3.9,
+    "strength": 0.75,
+    "reach": 91.48
+   },
+   {
+    "kind": 3,
+    "name": "motor",
+    "speed": 1.2,
+    "length": 11,
+    "beam": 3.9,
+    "strength": 0.75,
+    "reach": 94.12
+   },
+   {
+    "kind": 3,
+    "name": "motor",
+    "speed": 5,
+    "length": 11,
+    "beam": 3.9,
+    "strength": 0.75,
+    "reach": 161
+   },
+   {
+    "kind": 3,
+    "name": "motor",
+    "speed": 6,
+    "length": 11,
+    "beam": 3.9,
+    "strength": 0.75,
+    "reach": 178.6
+   },
+   {
+    "kind": 3,
+    "name": "motor",
+    "speed": 7,
+    "length": 11,
+    "beam": 3.9,
+    "strength": 0.75,
+    "reach": 196.2
+   },
+   {
+    "kind": 3,
+    "name": "motor",
+    "speed": 8,
+    "length": 11,
+    "beam": 3.9,
+    "strength": 0.75,
+    "reach": 213.8
+   }
+  ]
+ },
  "capturedWith": {
   "browser": "chromium 158.0.8127.88",
   "platform": "linux",
-  "seconds": 12
+  "seconds": 14
  }
 }
