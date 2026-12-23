@@ -4705,8 +4705,10 @@ sun clipped at white (0.3% of the values). The result is `Resources/Sky/VisionLi
 512 and 0.07 MB, with a record `light.json` that `--check` holds to the game's files, the map and
 the sky's picture. The scene names it (`atmosphere.light`, with its `scale`, the picture's light for
 one unit of the game's). The app lights its world, the cab and every later model from it, and the
-bay alone from the sky's picture at the same level, as the game's water reflects its own sky
-(`bay-light`). The desk preview lights its page from it at `1 / scale` with the look's sun, so its
+bay alone from the sky's picture, as the game's water reflects its own sky (`bay-light`). The light
+picture holds the game's light times its scale, so the bay's sky is at the sky's own level when its
+exponent is log2 of the scale (1.5) below the world's: at the world's level the desk preview's bay
+read white by the Ferry Building, at this one it reads the pale blue of the sky's horizon. The desk preview lights its page from it at `1 / scale` with the look's sun, so its
 light beside the sun is the game's (`--sky-lit` draws the old light). `tests/sky-light.spec-node.mjs`
 recomputes the game's light from above and below from its terms and holds the picture to them.
 Not carried: the game's post grade (contrast 1.12, saturation 1.05) and its ambient occlusion. The

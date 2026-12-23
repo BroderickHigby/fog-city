@@ -174,7 +174,9 @@ public struct SceneManifest: Decodable {
         public var water: Water
         public var sky: Sky
         /// The game's light beside the sun round the sphere (sky-light.mjs), which the world is lit from; the bay keeps `sky`.
-        public var light: Sky?
+        /// `scale`: the picture's light for one unit of the game's (the game's water reflects its sky at the sky's own level).
+        public struct Light: Decodable { public var image: String; public var scale: Double }
+        public var light: Light?
     }
     /// A street prop on the game's ground (the drive core's obstacles; it may topple them).
     public struct Prop: Decodable, Equatable {

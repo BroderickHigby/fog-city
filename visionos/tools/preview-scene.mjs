@@ -903,8 +903,9 @@ if (scene.farLand && !${args.includes('--no-far-land')} && (await fetch(dir + sc
   const v = scene.farLand, f = v.fit;
   const { leg, far, maxR } = drawFar(v, await loadFCM(v.file), { curved: true, shown: () => true });
   const water = new T.Mesh(new T.PlaneGeometry(2 * far * f.water, 2 * far * f.water).rotateX(-Math.PI / 2),
-    // (the bay reflects the sky's picture, at the light picture's level, as the app gives it: DriveSession bay-light)
-    new T.MeshStandardMaterial({ color: new T.Color(scene.atmosphere.water.deep), roughness: 0.08, metalness: 0, ...(skyLit ? {} : { envMap: skyTex, envMapIntensity: 1 / scene.atmosphere.light.scale }) }));
+    // (the bay reflects the sky's picture at its own level, as the game's water reflects its sky and the
+    // app gives it: DriveSession bay-light, a scale below the light picture's exponent)
+    new T.MeshStandardMaterial({ color: new T.Color(scene.atmosphere.water.deep), roughness: 0.08, metalness: 0, ...(skyLit ? {} : { envMap: skyTex, envMapIntensity: 1 }) }));
   water.position.set(camera.position.x, -0.05, camera.position.z);
   world.add(water);
   // (a landmark coming far enough past the knee placed for the eye as the land is, without the curve: FarModelView)

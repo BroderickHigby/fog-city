@@ -485,7 +485,9 @@ final class DriveSession {
             // light and its street reflection map; the bay reflects the drawn sky, as the game's water
             // reflects its own)
             var lightImage: CGImage? = nil
+            var lightScale: Double = 1
             if let light = manifest.atmosphere.light {
+                lightScale = light.scale
                 let lightName = (light.image as NSString).lastPathComponent as NSString
                 if let lightURL = Bundle.main.url(forResource: lightName.deletingPathExtension, withExtension: lightName.pathExtension) {
                     lightImage = SceneAssembly.cgImage(lightURL)
@@ -493,7 +495,10 @@ final class DriveSession {
             }
             if let skyImage {
                 skyAnchor.addChild(try SceneAssembly.skyDome(image: skyImage, radius: model.skyRadius ?? 9_000))
-                await applyImageBasedLight(lightImage ?? skyImage, bayImage: lightImage == nil ? nil : skyImage)
+                // (the light picture holds the game's light times its scale, so the bay's sky, at the
+                // sky's own level in the game, is that much lower: log2 of the scale off the exponent)
+                let bayOffset: Float = Float(log2(lightScale))
+                await applyImageBasedLight(lightImage ?? skyImage, bayImage: lightImage == nil ? nil : skyImage, bayExponentOffset: bayOffset)
             }
             // (the first simulator screenshots, 16 Dec, show a black sky: say which part is missing)
             let skyNote = skyURL == nil ? "no image in the app" : skyImage.map { "a dome of \($0.width) x \($0.height) pixels, \(Int(model.skyRadius ?? 9_000)) m round" } ?? "its image does not read"
@@ -919,7 +924,7 @@ final class DriveSession {
         }
     }
 
-    private func applyImageBasedLight(_ image: CGImage, bayImage: CGImage? = nil) async {
+    private func applyImageBasedLight(_ image: CGImage, bayImage: CGImage? = nil, bayExponentOffset: Float = 0) async {
         guard let environment = try? await EnvironmentResource(equirectangular: image) else { return }
         let light = Entity()
         light.name = "sky-light"
@@ -927,11 +932,12 @@ final class DriveSession {
         skyAnchor.addChild(light)
         skyLight = light
         for receiver in [world, body] { lightFromSky(receiver) }
-        // (the bay alone reflects the drawn sky, at the same level)
+        // (the bay alone reflects the drawn sky, at the sky's own level against the world's light)
         guard let bayImage, let bay, let bayEnvironment = try? await EnvironmentResource(equirectangular: bayImage) else { return }
         let bayLight = Entity()
         bayLight.name = "bay-light"
-        bayLight.components.set(ImageBasedLightComponent(source: .single(bayEnvironment), intensityExponent: 0.4))
+        let bayExponent: Float = 0.4 + bayExponentOffset
+        bayLight.components.set(ImageBasedLightComponent(source: .single(bayEnvironment), intensityExponent: bayExponent))
         skyAnchor.addChild(bayLight)
         bay.components.set(ImageBasedLightReceiverComponent(imageBasedLight: bayLight))
     }
