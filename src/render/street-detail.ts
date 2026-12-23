@@ -173,6 +173,10 @@ export class StreetDetailLayer {
   private junctions = 0;
   private lastX = Number.NaN;
   private lastZ = Number.NaN;
+  /** reload() is reading the layers again: the cells near the car are not re-queued meanwhile. */
+  private reloading = false;
+  /** The load under way, if any: reload() waits for it, so no record is read into the cells twice. */
+  private loadingNow: Promise<void> | null = null;
   private queue: Cell[] = [];
   private treeQueue: Cell[] = [];
   private treeClasses: string[] = [];
@@ -290,8 +294,42 @@ export class StreetDetailLayer {
     this.lastX = NaN;
   }
 
+  /**
+   * Read the layers again (the citywide street tables after the start-area ones:
+   * waterfront/load-time/start-area.mjs). A built cell whose records did not change stays
+   * as it is; the others are dropped and build again. The grass is not read again.
+   */
+  async reload(): Promise<void> {
+    if (this.loadingNow) await this.loadingNow;
+    const old = new Map(this.cells);
+    const grass = this.layers.includes("grass");
+    this.reloading = true;
+    this.cells.clear();
+    this.layers = [];
+    this.junctions = 0;
+    try {
+      await this.load(false);
+    } finally {
+      if (grass) this.layers.push("grass");
+      for (const was of old.values()) {
+        if (!was.built && was.treesPlaced === false) continue;
+        const now = this.cells.get(was.key);
+        if (now && sameRecords(was, now)) this.cells.set(was.key, was);
+        else { this.drop(was); this.dropTrees(was); }
+      }
+      this.reloading = false;
+      this.lastX = Number.NaN;
+    }
+  }
+
   /** Load the layers; resolves when done (or when there are none). Never rejects. */
-  async load(): Promise<void> {
+  load(grass = true): Promise<void> {
+    const run = this.loadLayers(grass).finally(() => { if (this.loadingNow === run) this.loadingNow = null; });
+    this.loadingNow = run;
+    return run;
+  }
+
+  private async loadLayers(grass: boolean): Promise<void> {
     const { base, json } = this.opts;
     let index: { layers?: Record<string, string> };
     try {
@@ -341,7 +379,7 @@ export class StreetDetailLayer {
         this.cellAt(shop.x, shop.z).shops.push({ ...shop, name: names[shop.id]?.name });
       }
     });
-    await layer("grass", doc => this.grass.setData(doc));
+    if (grass) await layer("grass", doc => this.grass.setData(doc));
     this.lastX = Number.NaN;
   }
 
@@ -370,7 +408,7 @@ export class StreetDetailLayer {
   /** Build the cells near (x, z) under a time budget; drop the far ones; light the signals for `tick`. */
   update(x: number, z: number, tick = 0, budgetMs = STREET_DETAIL_BUDGET_MS): void {
     const start = performance.now();
-    if (!(Math.abs(x - this.lastX) < 25 && Math.abs(z - this.lastZ) < 25)) {
+    if (!this.reloading && !(Math.abs(x - this.lastX) < 25 && Math.abs(z - this.lastZ) < 25)) {
       this.lastX = x;
       this.lastZ = z;
       for (const cell of [...this.builtCells]) if (distToCell(cell, x, z) > NEAR_M + HYSTERESIS_M) this.drop(cell);
@@ -581,4 +619,10 @@ function distToCell(c: { cx: number; cz: number }, x: number, z: number): number
   const dx = Math.max(x0 - x, 0, x - (x0 + CELL_M));
   const dz = Math.max(z0 - z, 0, z - (z0 + CELL_M));
   return Math.hypot(dx, dz);
+}
+
+/** True when two cells hold the same records (StreetDetailLayer.reload). */
+function sameRecords(a: Cell, b: Cell): boolean {
+  const parts = (c: Cell) => [c.junctions, c.signals, c.stopSigns, c.corners, c.curb, c.trees, c.shops];
+  return JSON.stringify(parts(a)) === JSON.stringify(parts(b));
 }
