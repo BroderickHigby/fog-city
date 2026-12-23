@@ -10,6 +10,7 @@
 // One call from main.js each frame: pier39Garage(scene, eye). It looks for the landmark at most
 // every 0.5 s until it has loaded, and then only measures a distance.
 import * as T from 'three';
+import { findLandmark } from '../city/find-landmark.mjs';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { createTileLoader } from '../../src/render/gltf-loader.ts';
 import { fcUniforms } from '../../src/render/materials.ts';
@@ -103,7 +104,7 @@ export function pier39Garage(scene, eye) {
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     if (now < s.nextLook) return;
     s.nextLook = now + 500;
-    const root = scene.getObjectByName(LANDMARK_NAME);
+    const root = findLandmark(scene, LANDMARK_NAME);
     if (!root) return;
     s.root = root;
     root.traverse((o) => { if (o.isMesh && NO_SHADOW.has(o.name)) o.castShadow = false; });
