@@ -9,6 +9,7 @@ import * as T from 'three';
 import { leafLook, bendLeafNormals } from '../../src/render/leaf-look.ts';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import { findLandmark } from '../city/find-landmark.mjs';
 import {CITY_ASSET_ROOT} from '../asset-root.mjs';
 import sprayUrl from '../pier45/skystar-plane-spray.webp?url';
 import {fcUniforms} from '../../src/render/materials.ts';
@@ -279,7 +280,7 @@ export function createMusicConcourse(scene, ground, renderer) {
     // landmark GLBs load without anisotropic filtering; their facades are seen at grazing angles
     let done = 0;
     for (const name of LANDMARKS) {
-      const root = scene.getObjectByName(name);
+      const root = findLandmark(scene, name);
       if (!root) continue;
       done++;
       if (root.userData.ggpSharp) continue;
@@ -301,7 +302,7 @@ export function createMusicConcourse(scene, ground, renderer) {
   const tiers2 = FAR_TIERS.map((t) => ({...t, root: null, far: null, loading: false, useFar: false}));
   function farTiers(eye) {
     for (const t of tiers2) {
-      t.root ??= scene.getObjectByName(t.name) ?? null;
+      t.root ??= findLandmark(scene, t.name);
       if (!t.root) continue;
       const p = t.root.position, d = Math.hypot(eye.x - p.x, eye.y - p.y, eye.z - p.z);
       t.useFar = t.useFar ? d > t.to : d > t.from;
