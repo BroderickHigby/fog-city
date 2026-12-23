@@ -2,8 +2,8 @@
 // asks for nothing else): while a regular is on the way to the cab, aboard, and saying goodbye at the drop-off.
 // The badge (the regular's shape in their tone with a glyph on it: no face), the name and the line now; while
 // the choice is up, the question, the two answers (buttons, and the keys 1 and 2) and the time left as a thin bar.
-// A desktop: two rows. A short window and a phone held sideways: one row, and on the phone the answers alone (the
-// question came just before, rules.mjs). A phone held upright: two rows. On a touch screen the buttons are 44 px.
+// A desktop: two rows. A short window and a phone held sideways: one row, and the answers alone (the question came
+// just before, rules.mjs). A phone held upright: two rows. On a touch screen the buttons are 44 px.
 // Cheap: show() writes the words only when the ride's rev changes, and the time bar in 1% steps.
 import { addStyle, el, TONES } from '../loops/ui.js';
 
@@ -60,8 +60,9 @@ const CSS = `
 @media ${PHONE_LAND}, ${PHONE_PORT}, ${SHORT}{
   #regular-card.rg-m-line .rg-name{display:none}
 }
-/* A phone held sideways: the strip above the game's own lines is 55 px high, so the answers stand alone there. */
-@media ${PHONE_LAND}{
+/* A phone held sideways (the strip above the game's own lines is 55 px high) and a short window (the Playground button
+   is just under the gig list): the answers stand alone, the question came just before them (rules.mjs). */
+@media ${PHONE_LAND}, ${SHORT}{
   #regular-card.rg-m-ask{padding:3px 4px 5px}
   #regular-card.rg-m-ask .rg-top{display:none}
   #regular-card.rg-m-ask .rg-ask{margin-top:0;gap:4px}
@@ -74,7 +75,7 @@ const CSS = `
 }
 @media ${PHONE_LAND}{
   #loops-hud .loops-col[data-slot=left]:has(>#regular-card:not([hidden]))>:is([data-order="10"],[data-order="12"],[data-order="15"],[data-order="20"]){display:none}
-  #loops-hud .loops-col[data-slot=left]:has(>#hud-notes .note)>#regular-card{display:none}
+  #loops-hud .loops-col[data-slot=left]:has(>#hud-notes .note:not(.out))>#regular-card{display:none}
 }
 @media ${SHORT}{
   #loops-hud .loops-col[data-slot=left]:has(>#regular-card:not([hidden]))>[data-order="15"]{display:none}
@@ -146,7 +147,7 @@ export function createCard({ onAnswer = () => {} } = {}) {
     covered() {
       if (!landQ?.matches) return false;
       if (!notes?.isConnected) notes = globalThis.document?.getElementById('hud-notes') ?? null;
-      return Boolean(notes?.querySelector('.note'));
+      return Boolean(notes?.querySelector('.note:not(.out)'));
     },
     info: () => ({ shown, mode: shown ? view?.mode ?? null : null, name: view?.name ?? null, text: shown ? say.textContent : null, sub: sub.textContent, answers: view?.mode === 'ask' ? words.map((w) => w.textContent) : null, share: share < 0 ? null : share / 100 }),
   };

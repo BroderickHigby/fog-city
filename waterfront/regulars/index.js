@@ -173,7 +173,9 @@ export function attachRegulars(ctx) {
         }
       } else if ((ride.lost += f.ticks) > LOST_AFTER) letGo();
     }
-    if (bye && !s.hold && !covered && (bye.t += f.ticks) >= pieceTicks(bye.parts[bye.part])) {
+    // (the goodbye waits while the game holds the HUD, a note covers the card, or the fare shift shows its result card)
+    const byeHeld = bye && (s.hold || covered || shiftCard());
+    if (bye && !byeHeld && (bye.t += f.ticks) >= pieceTicks(bye.parts[bye.part])) {
       bye.t = 0;
       if (++bye.part >= bye.parts.length) bye = null;
     }
@@ -182,7 +184,7 @@ export function attachRegulars(ctx) {
       const k = ride.serial * 1e6 + ride.x.rev;
       if (k !== card.rev()) card.show(cardOf(ride.x), k);
       else if (ride.x.phase === 'ask') card.time(1 - ride.x.waited / TUNE.wait);
-    } else if (bye) {
+    } else if (bye && !byeHeld) {
       const k = -(bye.n * 1000 + bye.part) - 1;
       if (k !== card.rev()) card.show({ ...bye.view, text: bye.parts[bye.part] ?? '' }, k);
     } else card.hide();
@@ -195,7 +197,7 @@ export function attachRegulars(ctx) {
     frame,
     /** For tests and pictures: the ride aboard, the goodbye, the last decision, the record. */
     info: () => ({
-      ride: ride && { id: ride.id, tripId: ride.tripId, step: ride.x.step, round: ride.x.round, n: ride.x.n, phase: ride.x.phase, text: ride.x.text, answer: ride.x.answer, quiet: ride.x.quiet, waited: ride.x.waited, heard: ride.x.heard },
+      ride: ride && { id: ride.id, tripId: ride.tripId, step: ride.x.step, round: ride.x.round, n: ride.x.n, phase: ride.x.phase, text: ride.x.text, part: ride.x.part, parts: ride.x.parts.length, t: ride.x.t, answer: ride.x.answer, quiet: ride.x.quiet, waited: ride.x.waited, heard: ride.x.heard },
       bye: bye && { id: bye.id, text: bye.text, part: bye.part, of: bye.parts.length },
       last: lastDecision, forced, card: card.info(),
       record: { gap: record.gap(), last: record.last(), met: record.met(), owed: record.owed().map((o) => o.id), totals: record.totals(), states: record.states() },
