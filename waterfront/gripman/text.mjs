@@ -9,32 +9,35 @@ import { hashText } from './goals.mjs';
 
 export const PRODUCT = 'ClampMind';
 
-/** The AI's lines by moment. {n}: a number the moment gives (riders waiting). Plain, short, US spelling. */
+/**
+ * The AI's lines by moment, short enough for the card's second line (about 36 characters). {n}: a number the moment
+ * gives (riders waiting); {riders}: "1 rider", "3 riders". Plain, short, US spelling.
+ */
 export const CAPTIONS = Object.freeze({
-  start: ['ClampMind is driving. You are here for legal reasons.', 'Autonomy engaged. A human holds the grip, for the demo.'],
-  pickup: ['Human at the grip. Switching to supervised autonomy.', 'Manual mode detected. Logging it as a beta feature.'],
-  table: ['Turntable out of scope. The crew turns it by hand.', 'The crew turns the car. ClampMind supervises the crew.'],
-  rolled: ['Leaving the turntable. ClampMind takes it from here.', 'Departure optimized. It is the only departure.'],
-  letgoAhead: ['Holding the cable through the let-go point. Confidence: 99%.', 'Let-go point detected. Recommending we keep the grip.'],
-  letgo: ['Override logged. Your feedback improves our model.', 'Override accepted. Retraining on your opinion.'],
-  letgoLate: ['Late override. The model calls it a tie.'],
-  letgoMissed: ['Rope held through the crossing. The cable disagrees with the model.'],
-  stopAhead: ['Riders detected: none. Riders waving: {n}.', 'No demand at this stop. {riders} disagree.'],
-  stopOff: ['Nobody waiting. {riders} want off: the model calls it churn.'],
-  board: ['Boarding. Suggesting a monthly plan to each rider.', 'Riders boarding. Upselling the running board.'],
-  served: ['Stop served. Credit: ClampMind.', 'Stop served. Adding it to the pitch deck.'],
+  start: ['You are here for legal reasons.', 'A human at the grip, for the demo.'],
+  pickup: ['Human detected. Supervised autonomy.', 'Manual mode: logged as a beta feature.'],
+  table: ['Turntable out of scope. Crew has it.', 'ClampMind supervises the crew.'],
+  rolled: ['Departure optimized. It is the only one.', 'Leaving the table. ClampMind has it.'],
+  letgoAhead: ['Keeping the grip. Confidence: 99%.', 'Let-go ahead. Recommend: hold on.'],
+  letgo: ['Override logged as training data.', 'Override noted. Retraining on you.'],
+  letgoLate: ['Late override. Model calls it a tie.'],
+  letgoMissed: ['Rope held. The cable disagrees.'],
+  stopAhead: ['Riders detected: none. Waving: {n}.', 'No demand here. {riders} disagree.'],
+  stopOff: ['{riders} want off. Model says churn.'],
+  board: ['Pitching a monthly plan to each rider.', 'Upselling the running board.'],
+  served: ['Stop served. Credit: ClampMind.', 'Stop served. Into the pitch deck.'],
   rushed: ['Left early. Efficiency up 3%.'],
-  missedStop: ['Stop skipped. Saved 9 seconds of compute.'],
-  bell: ['Bell detected. Engagement up 12%.', 'Bell rung. ClampMind files a patent on it.'],
+  missedStop: ['Stop skipped. Saved 9 s of compute.'],
+  bell: ['Bell detected. Engagement up 12%.', 'Bell rung. Patent pending.'],
   missedBell: ['Bell skipped to cut latency.'],
   hard: ['Hard stop logged as a feature.'],
-  late: ['Behind schedule. Proposing we skip a hill.'],
-  end: ['Leg done. ClampMind takes full credit.', 'Arrived. Announcing it as a breakthrough.'],
-  early: ['Human left the grip. ClampMind will tell the investors it meant that.'],
+  late: ['Behind schedule. Skip a hill?'],
+  end: ['Leg done. ClampMind takes the credit.', 'Arrived. Calling it a breakthrough.'],
+  early: ['Human left. Telling investors it was planned.'],
   ambient: [
-    'Optimizing the route. There is one route.', 'Fog detected. Rebranding it as cloud.', 'Autonomy level: aspirational.',
-    'Top speed 9.5 mph. Valuation: also aspirational.', 'Please rate this ride five stars.', 'Pivoting to cable-car-as-a-service.',
-    'Disrupting a system from 1873. It is going well.', 'Running on vibes and one very old cable.',
+    'Optimizing the route. There is one.', 'Fog detected. Rebranded as cloud.', 'Autonomy level: aspirational.',
+    '9.5 mph. Valuation: aspirational.', 'Please rate this ride five stars.', 'Pivoting to cable-car-as-a-service.',
+    'Disrupting a system from 1873.', 'Running on vibes and one old cable.',
   ],
 });
 
@@ -61,55 +64,56 @@ const grip = (k) => (k.grip ? k.grip : 'grip');
 
 /** How to work the grip, in one line. */
 export function controlsText(touch) {
-  return touch ? 'Grip button: take or drop the cable · Horn: the bell' : 'W takes the grip · S lets go (it glides) · H rings the bell';
+  return touch ? 'The card\'s Grip button takes or drops the cable · Horn rings the bell' : 'W takes the grip · S lets go (it glides) · H rings the bell';
 }
 
 const GLYPH = { stop: '●', bell: '♪', letgo: '▲', table: '↻', end: '✓', over: '·', run: '→' };
 
 /**
- * The card's first line: { glyph, title, value, tone } for the next goal (run.mjs nextGoal()), or the way to the
- * table when every goal is behind. tone: gold (a goal ahead), coral (act now), mint (the riders), blue (the bell).
+ * The card's first line: { glyph, title, short (for a phone: the card has one short line there), value, tone } for the
+ * next goal (run.mjs nextGoal()), or the way to the table when every goal is behind. tone: gold (a goal ahead), coral
+ * (act now), mint (the riders), blue (the bell).
  */
 export function cueText(next, run, { touch = false, to = '' } = {}) {
   const k = keysFor(touch);
-  if (!next) return { glyph: GLYPH.run, title: to ? 'To ' + to : 'To the turntable', value: distanceText(run.to - run.s), tone: 'gold' };
+  const line = (glyph, title, short, value, tone) => ({ glyph, title, short: short ?? title, value, tone });
+  if (!next) return line(GLYPH.run, to ? 'To ' + to : 'To the turntable', null, distanceText(run.to - run.s), 'gold');
   const { goal: g, d, cue } = next, at = distanceText(Math.max(0, d));
   if (g.kind === 'stop') {
     switch (cue) {
-      case 'now': return { glyph: GLYPH.stop, title: 'Let go now' + paren(k.go) + ': stop at ' + g.name, value: at, tone: 'coral' };
-      case 'coast': return { glyph: GLYPH.stop, title: 'Gliding to ' + g.name, value: at, tone: 'gold' };
-      case 'short': return { glyph: GLYPH.stop, title: 'Short of ' + g.name + ': ' + grip(k) + ' a moment', value: at, tone: 'coral' };
+      case 'now': return line(GLYPH.stop, 'Let go now' + paren(k.go) + ' to stop', 'Let go now', at, 'coral');
+      case 'coast': return line(GLYPH.stop, 'Gliding to ' + g.name, 'Gliding', at, 'gold');
+      case 'short': return line(GLYPH.stop, 'Short of ' + g.name + ': ' + grip(k) + ' a moment', 'Short: ' + grip(k) + ' a moment', at, 'coral');
       case 'board': {
         const left = Math.max(0, Math.ceil((g.need - g.boarded) / 60));
-        return { glyph: GLYPH.stop, title: g.name + ': ' + g.on + ' on · ' + g.off + ' off', value: left + ' s', tone: 'mint' };
+        return line(GLYPH.stop, g.name + ': ' + g.on + ' on · ' + g.off + ' off', g.on + ' on · ' + g.off + ' off', left + ' s', 'mint');
       }
-      case 'ready': return { glyph: GLYPH.stop, title: 'All aboard: ' + grip(k) + ' to go', value: '', tone: 'mint' };
-      default: return { glyph: GLYPH.stop, title: 'Stop: ' + g.name, value: at, tone: 'gold' };
+      case 'ready': return line(GLYPH.stop, 'All aboard: ' + grip(k) + ' to go', 'All aboard', '', 'mint');
+      default: return line(GLYPH.stop, 'Stop: ' + g.name, null, at, 'gold');
     }
   }
   if (g.kind === 'letgo') {
     switch (cue) {
-      case 'now': return { glyph: GLYPH.letgo, title: 'Let go now' + paren(k.go) + ': ' + g.name, value: at, tone: 'coral' };
-      case 'coast': return { glyph: GLYPH.letgo, title: 'Gliding over ' + g.name, value: at, tone: 'gold' };
-      case 'short': return { glyph: GLYPH.letgo, title: 'Short of the let-go: ' + grip(k) + ' a moment', value: at, tone: 'coral' };
-      case 'late': return { glyph: GLYPH.letgo, title: 'Let go!' + paren(k.go) + ' ' + g.name, value: '', tone: 'coral' };
-      default: return { glyph: GLYPH.letgo, title: 'Let go: ' + g.name, value: at, tone: 'gold' };
+      case 'now': return line(GLYPH.letgo, 'Let go now' + paren(k.go) + ': ' + g.name, 'Let go now', at, 'coral');
+      case 'coast': return line(GLYPH.letgo, 'Gliding over ' + g.name, 'Gliding', at, 'gold');
+      case 'short': return line(GLYPH.letgo, 'Short of the let-go: ' + grip(k) + ' a moment', 'Short: ' + grip(k) + ' a moment', at, 'coral');
+      case 'late': return line(GLYPH.letgo, 'Let go!' + paren(k.go) + ' ' + g.name, 'Let go!', '', 'coral');
+      default: return line(GLYPH.letgo, 'Let go: ' + g.name, null, at, 'gold');
     }
   }
-  if (cue === 'ring') return { glyph: GLYPH.bell, title: 'Ring' + paren(k.bell) + ' for ' + g.name, value: at, tone: 'blue' };
-  return { glyph: GLYPH.bell, title: 'Ring for ' + g.name, value: at, tone: 'gold' };
+  if (cue === 'ring') return line(GLYPH.bell, 'Ring' + paren(k.bell) + ' for ' + g.name, 'Ring' + paren(k.bell), at, 'blue');
+  return line(GLYPH.bell, 'Ring for ' + g.name, 'Ring: ' + g.name, at, 'gold');
 }
 
 /** The card on the turntable, before the car rolls off. */
 export function tableText(table, leg) {
-  const phase = table?.phase;
-  const title = phase === 'board' ? 'Riders boarding · rolling soon' : 'On the turntable';
-  return { glyph: GLYPH.table, title, value: leg?.end ? 'to ' + leg.end : '', tone: 'gold' };
+  const to = leg?.end ? ' · to ' + leg.end : '', what = table?.phase === 'board' ? 'Boarding' : 'Turntable';
+  return { glyph: GLYPH.table, title: what + to, short: what, value: '', tone: 'gold' };
 }
 
-/** The second line: "Score 96 · ClampMind: ..." (late: "Score 88 · 24 s late · ClampMind: ..."). */
-export function scoreLine(score, late, said) {
-  return 'Score ' + score + (late >= 5 ? ' · ' + Math.round(late) + ' s late' : '') + (said ? ' · ' + PRODUCT + ': ' + said : '');
+/** The score part of the second line: "96", or "88 · 24 s late" (the card puts the AI's line after it). */
+export function scoreLine(score, late) {
+  return String(score) + (late >= 5 ? ' · ' + Math.round(late) + ' s late' : '');
 }
 
 const MEDAL_WORD = { gold: 'Gold', silver: 'Silver', bronze: 'Bronze' };

@@ -24,7 +24,7 @@
 import { LEGS, legAt, legGoals } from './goals.mjs';
 import { createRun, endRun, lateSeconds, nextGoal, result, scoreNow, stepRun } from './run.mjs';
 import { PREFIX, createRecord } from './record.mjs';
-import { caption, controlsText, cueText, earlyLine, resultLine, resultTitle, scoreLine, tableText } from './text.mjs';
+import { PRODUCT, caption, controlsText, cueText, earlyLine, resultLine, resultTitle, scoreLine, tableText } from './text.mjs';
 import { createCard } from './card.js';
 import { createPage } from './page.js';
 import { money } from '../loops/ui.js';
@@ -92,7 +92,7 @@ export function attachGripman(ctx) {
     if (after?.car === tram.id && now - after.t < 3) return;
     const L = LEGS[leg];
     say(p.mode === 'table' ? 'table' : run.full ? 'start' : 'pickup');
-    ctx.notes?.note?.({ label: 'Cable car', title: 'At the grip · ' + (run.full ? L.title : 'the rest of the leg to ' + L.end), line: controlsText(touch()), kind: 'grip', tone: 'gold', glyph: '●', key: 'gripman', priority: 1, ms: 5200 });
+    ctx.notes?.note?.({ label: 'Cable car', title: 'At the grip · ' + (run.full ? L.title : 'the rest of the leg to ' + L.end), line: controlsText(touch()) + '. ' + PRODUCT + ', the line\'s AI, will advise.', kind: 'grip', tone: 'gold', glyph: '●', key: 'gripman', priority: 1, ms: 6000 });
   }
   function finish() {
     const r = result(run), L = LEGS[run.leg];
@@ -101,7 +101,7 @@ export function attachGripman(ctx) {
     if (r.scored) ctx.emit?.('grip', { id: PREFIX + run.serial, title: L.start + ' to ' + L.end, stops: r.served, score: r.score, cents: r.cents, xp: r.xp, leg: run.leg, medal: r.medal, full: r.full });
     say('end');
     ctx.notes?.note?.({ label: 'Cable car · ' + L.end, title: title + (r.cents ? ' · ' + money(r.cents) : ''), line, kind: 'grip', tone: r.medal ? TONE[r.medal] : r.scored ? 'mint' : 'blue', glyph: r.medal ? '★' : '✓', key: 'gripman', priority: 1, ms: 6000 });
-    shown = { until: now + RESULT_S, cue: { glyph: r.medal ? '★' : '✓', title: L.end + ' · ' + title, value: r.cents ? money(r.cents) : '', tone: 'mint' }, score: line };
+    shown = { until: now + RESULT_S, cue: { glyph: r.medal ? '★' : '✓', title: L.end + ' · ' + title, short: title, value: r.cents ? money(r.cents) : '', tone: 'mint' }, score: line };
     last = { ...r, title: L.title };
     after = { car: run.car, t: now };
     run = null;
@@ -179,18 +179,18 @@ export function attachGripman(ctx) {
   }
   function draw(tram, p) {
     const grip = touch() ? Boolean(tram.grip) : null;
-    if (shown && now < shown.until) { card.show(shown.cue, { score: shown.score, said: voice.line, lever: grip }); return; }
+    if (shown && now < shown.until) { card.show(shown.cue, { line: shown.score, lever: grip }); return; }
     shown = null;
     if (!run) { card.hide(); return; }
     if (run.phase === 'table') {
       if (voice.kind !== 'table' && now - voice.at > SAY_MIN) say('table');
-      card.show(tableText(p?.table, LEGS[run.leg]), { score: controlsText(touch()), said: voice.line, lever: grip });
+      card.show(tableText(p?.table, LEGS[run.leg]), { said: voice.line, lever: grip });
       return;
     }
     const next = nextGoal(run);
     lookAhead(next);
     if (now - voice.at > AMBIENT_S) say('ambient');
-    card.show(cueText(next, run, { touch: touch(), to: LEGS[run.leg].end }), { score: scoreLine(scoreNow(run), lateSeconds(run), ''), said: voice.line, lever: grip });
+    card.show(cueText(next, run, { touch: touch(), to: LEGS[run.leg].end }), { score: scoreLine(scoreNow(run), lateSeconds(run)), said: voice.line, lever: grip });
   }
 
   // ------------------------------------------------------------------ the Career page and the tests
