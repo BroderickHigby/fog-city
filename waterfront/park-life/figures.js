@@ -18,48 +18,85 @@ function tint(geometry, rgb) {
 const clean = (g) => { g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'color') g.deleteAttribute(k); return g; };
 const merge = (parts) => { const g = mergeGeometries(parts.map(clean)); g.computeBoundingSphere(); return g; };
 
-function headGeometry() {
-  const skull = tint(new T.IcosahedronGeometry(1, 2), [1, 1, 1]);
-  const eye = (x) => tint(new T.IcosahedronGeometry(0.13, 0).translate(x, 0.12, -0.9), [0.06, 0.05, 0.05]);
-  const brow = (x) => tint(new T.BoxGeometry(0.3, 0.06, 0.08).translate(x, 0.32, -0.9), [0.45, 0.4, 0.38]);
-  const nose = tint(new T.IcosahedronGeometry(0.17, 0).scale(0.8, 1.1, 1).translate(0, -0.12, -0.98), [0.95, 0.9, 0.88]);
-  const mouth = tint(new T.BoxGeometry(0.34, 0.06, 0.08).translate(0, -0.45, -0.86), [0.45, 0.18, 0.16]);
-  const ear = (x) => tint(new T.IcosahedronGeometry(0.22, 0).scale(0.5, 1, 0.8).translate(x, 0.02, 0.05), [0.92, 0.88, 0.86]);
-  return merge([skull, eye(-0.34), eye(0.34), brow(-0.34), brow(0.34), nose, mouth, ear(-0.98), ear(0.98)]);
+/** Normals shared by every face that meets at a point: a curved surface without facets. */
+function smooth(g) {
+  g = g.index ? g.toNonIndexed() : g;
+  g.computeVertexNormals();
+  const p = g.getAttribute('position'), n = g.getAttribute('normal'), sums = new Map();
+  const key = (i) => Math.round(p.getX(i) * 5e3) + ',' + Math.round(p.getY(i) * 5e3) + ',' + Math.round(p.getZ(i) * 5e3);
+  for (let i = 0; i < p.count; i++) {
+    const k = key(i), v = sums.get(k) ?? [0, 0, 0];
+    v[0] += n.getX(i); v[1] += n.getY(i); v[2] += n.getZ(i); sums.set(k, v);
+  }
+  for (let i = 0; i < p.count; i++) { const v = sums.get(key(i)), l = Math.hypot(...v) || 1; n.setXYZ(i, v[0] / l, v[1] / l, v[2] / l); }
+  return g;
 }
-// Hair caps on the unit head: keep the sphere above a hairline that is high at the brow and low at the nape.
+
+/** A head in a unit ball: the face looks along -z, narrows to the chin and is flatter than the back. */
+function headGeometry() {
+  const skull = new T.IcosahedronGeometry(1, 2), p = skull.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), low = Math.max(0, -y), front = Math.max(0, -z);
+    p.setXYZ(i, x * (0.94 - 0.3 * low * low), y * (y < 0 ? 1.06 : 1), z * (z < 0 ? 0.93 + 0.05 * low : 1 - 0.34 * low * low) - 0.05 * low * front);
+  }
+  const ball = (x, y, z, sx, sy, sz, rgb) => tint(smooth(new T.IcosahedronGeometry(1, 0).scale(sx, sy, sz).translate(x, y, z)), rgb);
+  const eye = (x) => ball(x, 0.08, -0.86, 0.095, 0.06, 0.05, [0.07, 0.055, 0.05]);
+  const brow = (x) => tint(new T.BoxGeometry(0.27, 0.045, 0.06).translate(x, 0.24, -0.87), [0.42, 0.36, 0.34]);
+  const nose = tint(smooth(new T.ConeGeometry(0.13, 0.36, 5).scale(1, 1, 0.9).translate(0, -0.08, -0.94)), [0.95, 0.9, 0.88]);
+  const mouth = tint(new T.BoxGeometry(0.3, 0.05, 0.06).translate(0, -0.45, -0.87), [0.62, 0.34, 0.32]);
+  const ear = (x) => ball(x, -0.02, 0.08, 0.09, 0.2, 0.14, [0.92, 0.86, 0.84]);
+  return merge([tint(smooth(skull), [1, 1, 1]), eye(-0.33), eye(0.33), brow(-0.33), brow(0.33), nose, mouth, ear(-0.93), ear(0.93)]);
+}
+// Hair caps on the unit head: a shell that ends at the hairline, high at the brow and low at the nape.
+// Points below the hairline slide up to it, so its edge is a clean curve, and the faces they flatten go.
 function capGeometry(extra = []) {
-  const s = new T.SphereGeometry(1.09, 14, 10).toNonIndexed(), p = s.getAttribute('position');
+  const s = new T.SphereGeometry(1.09, 14, 9).toNonIndexed(), p = s.getAttribute('position');
+  const line = (x, z) => { const front = Math.max(0, -z); return -0.45 + 1.02 * front * front - 0.05 * Math.abs(x); };
+  const at = (i) => {
+    let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    if (y < line(x, z)) {
+      const a = Math.atan2(x, z);
+      // The hairline crosses each meridian once: halve the interval to it.
+      let lo = -1.0, hi = 1.09;
+      for (let k = 0; k < 18; k++) { y = (lo + hi) / 2; const w = Math.sqrt(Math.max(0, 1.09 * 1.09 - y * y)); x = Math.sin(a) * w; z = Math.cos(a) * w; if (y < line(x, z)) lo = y; else hi = y; }
+    }
+    // Locks: shallow waves from the crown down.
+    const lock = 1 + 0.022 * Math.sin(Math.atan2(x, z) * 9 + y * 3) * Math.min(1, Math.hypot(x, z));
+    return [x * lock, y, z * lock];
+  };
   const keep = [];
-  const line = (x, z) => { const front = Math.max(0, -z); return -0.45 + 0.85 * front * front - 0.05 * Math.abs(x); };
   for (let i = 0; i < p.count; i += 3) {
-    let ok = true;
-    for (let k = 0; k < 3; k++) if (p.getY(i + k) < line(p.getX(i + k), p.getZ(i + k))) ok = false;
-    if (ok) for (let k = 0; k < 3; k++) keep.push(p.getX(i + k), p.getY(i + k), p.getZ(i + k));
+    const [a, b, c] = [at(i), at(i + 1), at(i + 2)];
+    const u = b.map((v, k) => v - a[k]), w = c.map((v, k) => v - a[k]);
+    if (Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]) > 1e-3) keep.push(...a, ...b, ...c);
   }
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.Float32BufferAttribute(keep, 3));
-  g.computeVertexNormals();
-  return merge([tint(g, [1, 1, 1]), ...extra.map((e) => tint(e, [1, 1, 1]))]);
+  return merge([tint(smooth(g), [1, 1, 1]), ...extra.map((e) => tint(e, [1, 1, 1]))]);
 }
 function longHair() {
-  const back = new T.CylinderGeometry(0.95, 1.05, 2.3, 12, 1, true, Math.PI / 2 + 0.25, Math.PI - 0.5).translate(0, -1.0, 0.05);
-  return capGeometry([back]);
+  // A closed fall behind the head (+z), tapering between the shoulder blades. It used to hang over the face.
+  const fall = new T.SphereGeometry(1, 8, 5).scale(0.86, 1.25, 0.42).translate(0, -0.95, 0.72);
+  return capGeometry([smooth(fall)]);
 }
 function bunHair() { return capGeometry([new T.IcosahedronGeometry(0.42, 1).translate(0, 0.72, 0.62)]); }
 
 // Torso shell in the chest frame: y from the hip line (0) to the neck (1), widths in metres for a 1.72 m adult.
-function ringsGeometry(rings, seg = 10) {
+// round < 1 squares the section off (a chest is not an ellipse); shades darkens each ring, bottom to top.
+function ringsGeometry(rings, seg = 10, { round = 1, shades = null } = {}) {
   // (bottom ring first: the skirt's rings run hem last, and its faces pointed inwards, a cape round the legs)
   rings = [...rings].sort((a, b) => a[0] - b[0]);
-  const pos = [];
+  const sq = (v) => Math.sign(v) * Math.pow(Math.abs(v), round);
+  const pos = [], tone = [];
   for (let r = 1; r < rings.length; r++) {
     const [y0, w0, d0, o0 = 0] = rings[r - 1], [y1, w1, d1, o1 = 0] = rings[r];
     for (let k = 0; k < seg; k++) {
       const a0 = (k / seg) * Math.PI * 2, a1 = ((k + 1) / seg) * Math.PI * 2;
-      const v = (y, w, d, o, a) => [Math.sin(a) * w, y, Math.cos(a) * d + o];
+      const v = (y, w, d, o, a) => [sq(Math.sin(a)) * w, y, sq(Math.cos(a)) * d + o];
       const p00 = v(y0, w0, d0, o0, a0), p01 = v(y0, w0, d0, o0, a1), p10 = v(y1, w1, d1, o1, a0), p11 = v(y1, w1, d1, o1, a1);
       pos.push(...p00, ...p01, ...p11, ...p00, ...p11, ...p10);
+      const t0 = shades?.[r - 1] ?? 1, t1 = shades?.[r] ?? 1;
+      tone.push(t0, t0, t1, t0, t1, t1);
     }
   }
   // caps
@@ -67,26 +104,41 @@ function ringsGeometry(rings, seg = 10) {
   for (const [[y, w, d, o = 0], up] of [[rings[0], false], [rings.at(-1), true]]) for (let k = 0; k < seg; k++) {
     let a0 = (k / seg) * Math.PI * 2, a1 = ((k + 1) / seg) * Math.PI * 2;
     if (up) [a0, a1] = [a1, a0];
-    pos.push(0, y, o, Math.sin(a1) * w, y, Math.cos(a1) * d + o, Math.sin(a0) * w, y, Math.cos(a0) * d + o);
+    pos.push(0, y, o, sq(Math.sin(a1)) * w, y, sq(Math.cos(a1)) * d + o, sq(Math.sin(a0)) * w, y, sq(Math.cos(a0)) * d + o);
+    const t = (up ? shades?.at(-1) : shades?.[0]) ?? 1;
+    tone.push(t, t, t);
   }
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
-  g.computeVertexNormals();
-  return tint(g, [1, 1, 1]);
+  const out = tint(smooth(g), [1, 1, 1]), c = out.getAttribute('color');
+  tone.forEach((t, i) => c.setXYZ(i, t, t, t));
+  return out;
 }
-const TORSO = [[-0.02, 0.15, 0.1], [0.22, 0.132, 0.092], [0.5, 0.158, 0.108, -0.006], [0.74, 0.178, 0.104], [0.88, 0.176, 0.088, 0.01], [0.97, 0.11, 0.07, 0.01], [1.0, 0.06, 0.05, 0.01]];
-const HIPS = [[-0.13, 0.14, 0.1], [-0.05, 0.165, 0.11], [0.06, 0.162, 0.108], [0.16, 0.142, 0.096]];
+// The chest is widest at the armpits, the shoulders slope into the collar, and a shirt hangs a little over the belt.
+const TORSO = [[-0.07, 0.17, 0.122], [0.1, 0.156, 0.108], [0.3, 0.143, 0.098], [0.52, 0.16, 0.11, -0.006], [0.72, 0.181, 0.11], [0.84, 0.192, 0.094, 0.008], [0.915, 0.176, 0.08, 0.012], [0.965, 0.105, 0.068, 0.012], [1.02, 0.055, 0.054, 0.012]];
+const TORSO_SHADE = [0.84, 0.95, 0.97, 1, 1, 1, 1, 0.88, 0.72];
+const HIPS = [[-0.14, 0.13, 0.1], [-0.09, 0.156, 0.112, 0.006], [-0.03, 0.162, 0.114, 0.006], [0.04, 0.146, 0.099], [0.12, 0.118, 0.08]];
+const HIPS_SHADE = [0.88, 0.95, 1, 0.95, 0.9];
 const SKIRT = [[0.16, 0.15, 0.105], [0.02, 0.19, 0.14], [-0.28, 0.26, 0.21], [-0.33, 0.27, 0.22]];
 
+// A limb from its upper joint (y 0) to its lower one (y 1): fullest just below the joint, slim at the end.
+const LIMB = [[-0.03, 0.94], [0.24, 1.06], [0.62, 0.9], [1.04, 0.72]];
 function limbGeometry() {
-  const g = new T.CylinderGeometry(0.82, 1, 1.08, 8, 1, true).translate(0, 0.5, 0);
-  return tint(clean(g), [1, 1, 1]);
+  const seg = 7, pos = [];
+  for (let r = 1; r < LIMB.length; r++) for (let k = 0; k < seg; k++) {
+    const v = ([y, w], a) => [Math.sin(a) * w, y, Math.cos(a) * w], a0 = (k / seg) * Math.PI * 2, a1 = ((k + 1) / seg) * Math.PI * 2;
+    const p00 = v(LIMB[r - 1], a0), p01 = v(LIMB[r - 1], a1), p10 = v(LIMB[r], a0), p11 = v(LIMB[r], a1);
+    pos.push(...p00, ...p01, ...p11, ...p00, ...p11, ...p10);
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  return tint(smooth(g), [1, 1, 1]);
 }
+// A shoe: a flat sole, a rounded toe (-z) and an upper that rises to the ankle.
+const SHOE = [[0, 0.043, 0.132, -0.035], [0.026, 0.047, 0.138, -0.035], [0.05, 0.043, 0.122, -0.028], [0.078, 0.036, 0.076, 0.012], [0.105, 0.034, 0.046, 0.036]];
+const BOOT = [[0, 0.043, 0.132, -0.035], [0.026, 0.047, 0.138, -0.035], [0.06, 0.044, 0.12, -0.026], [0.095, 0.04, 0.074, 0.014], [0.18, 0.042, 0.054, 0.03]];
 function shoeGeometry(skate) {
-  const sole = new T.BoxGeometry(0.098, 0.03, 0.27).translate(0, 0.015, -0.035);
-  const upper = new T.BoxGeometry(0.09, skate ? 0.15 : 0.065, 0.22).translate(0, (skate ? 0.15 : 0.065) / 2 + 0.03, -0.01);
-  const toe = new T.IcosahedronGeometry(0.05, 1).scale(0.95, 0.7, 1).translate(0, 0.05, -0.135);
-  const parts = [tint(clean(sole), [0.92, 0.92, 0.92]), tint(clean(upper), [1, 1, 1]), tint(clean(toe), [1, 1, 1])];
+  const parts = [ringsGeometry(skate ? BOOT : SHOE, 8, { round: 0.8, shades: [0.55, 0.8, 1, 1, 0.75] })];
   if (skate) for (const z of [-0.12, -0.04, 0.04, 0.11]) parts.push(tint(clean(new T.CylinderGeometry(0.03, 0.03, 0.08, 8).rotateZ(Math.PI / 2).translate(0, -0.015, z)), [0.16, 0.12, 0.14]));
   return merge(parts);
 }
@@ -149,9 +201,9 @@ export class Figures {
     this.m = {
       head: make('heads', headGeometry(), capacity),
       hair0: make('hair short', capGeometry(), capacity, hairMat), hair1: make('hair long', longHair(), capacity, hairMat), hair2: make('hair bun', bunHair(), capacity, hairMat),
-      torso: make('torsos', ringsGeometry(TORSO), capacity), hips: make('hips', ringsGeometry(HIPS, 10), capacity),
+      torso: make('torsos', ringsGeometry(TORSO, 10, { round: 0.86, shades: TORSO_SHADE }), capacity), hips: make('hips', ringsGeometry(HIPS, 10, { round: 0.9, shades: HIPS_SHADE }), capacity),
       skirt: make('skirts', ringsGeometry(SKIRT, 12), capacity),
-      limb: make('limbs', limbGeometry(), capacity * 11), ball: make('balls', tint(clean(new T.IcosahedronGeometry(1, 1)), [1, 1, 1]), capacity * 9),
+      limb: make('limbs', limbGeometry(), capacity * 11), ball: make('balls', tint(clean(new T.SphereGeometry(1, 8, 4)), [1, 1, 1]), capacity * 9),
       shoe: make('shoes', shoeGeometry(false), capacity * 2), skate: make('skates', shoeGeometry(true), 40),
       cone: make('cones', tint(clean(new T.ConeGeometry(1, 1, 8).translate(0, 0.5, 0)), [1, 1, 1]), 200),
     };
@@ -238,7 +290,7 @@ export class Figures {
     if (look.skirt) this.framed('hips', col(Rp, 0), col(Rp, 1), col(Rp, 2), [g * 0.95, k * 0.9, g * 0.95], P, look.pants);
     // neck and head
     const neck = W(j.neck), head = W(j.head);
-    this.limb(neck, head, 0.052 * g, look.skin);
+    this.limb([neck[0], neck[1] - 0.03 * k, neck[2]], head, 0.056 * g, look.skin);
     const hs = [d.headR * 0.9, d.headR * 1.04, d.headR * 0.98];
     const hx = col(Rh, 0), hy = col(Rh, 1), hz = col(Rh, 2);
     this.framed('head', hx, hy, hz, hs, head, look.skin);
@@ -252,10 +304,9 @@ export class Figures {
       const S = W(sh), E = W(el), Wr = W(wr);
       this.limb(S, E, 0.05 * g, look.sleeve);
       this.limb(E, Wr, 0.04 * g, sl);
-      this.ball(S, 0.058 * g, look.sleeve);
+      this.ball(S, 0.05 * g, look.sleeve);
       this.ball(E, 0.04 * g, sl);
-      const hx2 = Wr[0] + (Wr[0] - E[0]) * 0.22, hy2 = Wr[1] + (Wr[1] - E[1]) * 0.22, hz2 = Wr[2] + (Wr[2] - E[2]) * 0.22;
-      this.ball([hx2, hy2, hz2], 0.045 * k, look.skin, 1.25);
+      this.hand(E, Wr, k, look.skin);
     }
     // legs
     const leg2 = look.shorts || look.skirt ? look.skin : look.pants;
@@ -275,6 +326,16 @@ export class Figures {
       const base = [A[0] - Y[0] * d.ankleY * 0.95 + fx * 0.06 * k, A[1] - Y[1] * d.ankleY * 0.95 + fy * 0.06 * k, A[2] - Y[2] * d.ankleY * 0.95 + fz * 0.06 * k];
       this.framed(look.skates ? 'skate' : 'shoe', X, Y, Z, [k, k, k * (d.footLen / 0.258)], base, look.shoes);
     }
+  }
+  /** A hand past the wrist: a flat palm and fingers in line with the forearm. */
+  hand(E, W, k, color) {
+    let yx = W[0] - E[0], yy = W[1] - E[1], yz = W[2] - E[2];
+    const l = Math.hypot(yx, yy, yz) || 1; yx /= l; yy /= l; yz /= l;
+    const flat = Math.abs(yy) > 0.9, rx = flat ? 1 : 0, ry = flat ? 0 : 1;
+    let xx = -yz * ry, xy = yz * rx, xz = yx * ry - yy * rx;
+    const n = Math.hypot(xx, xy, xz) || 1; xx /= n; xy /= n; xz /= n;
+    const zx = xy * yz - xz * yy, zy = xz * yx - xx * yz, zz = xx * yy - xy * yx, a = 0.026 * k, b = 0.078 * k, c = 0.042 * k;
+    this.put('ball', [xx * a, xy * a, xz * a], [yx * b, yy * b, yz * b], [zx * c, zy * c, zz * c], [W[0] + yx * 0.06 * k, W[1] + yy * 0.06 * k, W[2] + yz * 0.06 * k], color);
   }
   ball(P, r, color, stretch = 1) { this.put('ball', [r, 0, 0], [0, r * stretch, 0], [0, 0, r], P, color); }
   ballFramed(P, X, Y, Z, s, color) { this.framed('ball', X, Y, Z, s, P, color); }
