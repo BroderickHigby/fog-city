@@ -2143,7 +2143,8 @@ async function start() {
         return;
       }
       if (k !== 's') parkedTapAt = null;
-      if (k === 's' && !event.repeat && !walking.player && !keys.size && car.grounded && Math.hypot(car.speed,car.lateral) < .15)
+      // (a tap of S steps out; at a cable car's grip S is its brake only, so a short tap at a stop never steps off: F does)
+      if (k === 's' && !event.repeat && !walking.player && !riding?.tram?.gripman && !keys.size && car.grounded && Math.hypot(car.speed,car.lateral) < .15)
         parkedTapAt = performance.now();
       handleKey(k, true);
       return;
@@ -3247,7 +3248,14 @@ async function start() {
     act: { place: p => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); },
       travel(x, z) { const pose = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!pose) return false; waterCrash.reset(); return recoverCab(pose); } } };
   const loadLoops = () => import('./loops/index.js').then(m => m.attachLoops(loopsCtx)).catch(error => console.warn('[loops]', error));
-  if (globalThis.requestIdleCallback) requestIdleCallback(loadLoops, { timeout: 5000 }); else setTimeout(loadLoops, 1500);
+  const loopsWhenIdle = () => { if (globalThis.requestIdleCallback) requestIdleCallback(loadLoops, { timeout: 5000 }); else setTimeout(loadLoops, 1500); };
+  // (on the staged start the loops wait for the rest of the city, at most a minute: their places outside the start area
+  // need its ground and buildings, and their start then does not share the frames of the world upgrade)
+  if (world.startArea) {
+    const until = performance.now() + 60000;
+    const whenWhole = () => (!world.startArea || performance.now() > until) ? loopsWhenIdle() : setTimeout(whenWhole, 500);
+    whenWhole();
+  } else loopsWhenIdle();
   // The rest of the street tiles after the first frame (load-time/start-area.mjs). The full world moves into
   // the same world object, Maps and tile list; the far districts wait for it (startQueue.pump above).
   let worldUpgrade = null, upgradeTries = 0;

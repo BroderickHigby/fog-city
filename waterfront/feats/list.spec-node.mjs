@@ -6,9 +6,9 @@ import { FEATS, FEAT_BY_ID, GROUPS } from './list.mjs';
 import { COUNTS } from './judge.mjs';
 import { XP } from '../career/xp.mjs';
 
-test('40 to 50 feats in 5 to 7 groups, every id unique and every group used', () => {
-  assert.ok(FEATS.length >= 40 && FEATS.length <= 50, String(FEATS.length));
-  assert.ok(GROUPS.length >= 5 && GROUPS.length <= 7);
+test('40 to 60 feats in 5 to 8 groups, every id unique and every group used', () => {
+  assert.ok(FEATS.length >= 40 && FEATS.length <= 60, String(FEATS.length));
+  assert.ok(GROUPS.length >= 5 && GROUPS.length <= 8);
   assert.equal(new Set(FEATS.map((f) => f.id)).size, FEATS.length);
   assert.equal(FEAT_BY_ID.size, FEATS.length);
   for (const g of GROUPS) assert.ok(FEATS.filter((f) => f.group === g.id).length >= 5, g.id);
@@ -35,6 +35,20 @@ test('the harder feats pay more: two seconds of air over one, all hilltops over 
   assert.ok(xp('st-clean-10') > xp('st-clean-3'));
   assert.ok(xp('city-medals-all') > xp('city-medals-5'));
   assert.ok(xp('flow-x5') > xp('flow-x3'));
+  assert.ok(xp('lost-ten') > xp('lost-first'));
+  assert.ok(xp('reg-both') > xp('reg-story'));
+  assert.ok(xp('angel-10x') > xp('angel-exit'));
+});
+
+test('the around-town counts match the modules they count: seven coin viewers, four stakes at once, two cable car ways', async () => {
+  const { RULES } = await import('./judge.mjs');
+  const { VIEWERS } = await import('../viewers/places.mjs');
+  const { LEGS } = await import('../gripman/goals.mjs');
+  const { MAX_STAKES } = await import('../angel/rules.mjs');
+  assert.equal(RULES.lookouts, VIEWERS.length);
+  assert.equal(RULES.stakes, MAX_STAKES);
+  assert.equal(FEAT_BY_ID.get('view-all').goal, VIEWERS.length);
+  assert.deepEqual(Object.keys(LEGS).sort(), ['inbound', 'outbound']);
 });
 
 test('a feat with a goal has a unit and the judge counts it; the judge counts nothing that is not in the list', () => {

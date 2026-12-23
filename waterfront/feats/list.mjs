@@ -1,4 +1,4 @@
-// The feats: things a driver can do once and tell about, in seven groups. Pure data, no DOM.
+// The feats: things a driver can do once and tell about, in eight groups. Pure data, no DOM.
 //
 // Each feat: `id` (stable for ever: the career pays its XP once by it, the record keeps it), `group`, `name` (short),
 // `how` (one line: what was done, shown on the note and on the page once it is done), `hint` (where or how to try,
@@ -16,6 +16,7 @@ export const GROUPS = Object.freeze([
   { id: 'flow', title: 'Flow', tone: 'coral' },
   { id: 'cabbie', title: 'Cabbie', tone: 'gold' },
   { id: 'city', title: 'City', tone: 'pink' },
+  { id: 'town', title: 'Around town', tone: 'mint' },
 ].map((g) => Object.freeze(g)));
 
 const F = (group, id, name, xp, how, hint, extra = null) => Object.freeze({ id, group, name, xp, how, hint, ...extra });
@@ -65,6 +66,10 @@ export const FEATS = Object.freeze([
   F('cabbie', 'cab-clean-shift', 'Clean shift', 250, 'Five fares in one shift without a scrape.', 'Start a shift and drive five riders without touching a thing.'),
   F('cabbie', 'cab-requests', 'Five-star service', 150, 'Five riders\' requests met.', 'Riders ask for things on the way: do what they ask.', { goal: 5, unit: 'requests' }),
   F('cabbie', 'cab-happenings', 'Right place, right time', 100, 'Three happenings in the city.', 'Something happens somewhere for a few minutes: get there in time.', { goal: 3, unit: 'happenings' }),
+  F('cabbie', 'reg-story', 'Heard it all', 150, 'A regular\'s story told to its end.', 'Regulars ride again and again: take their fares and answer them (1 or 2).'),
+  F('cabbie', 'reg-both', 'Both endings', 200, 'Both endings of one regular\'s story.', 'After an ending the regular rides again: answer the other way this time.'),
+  F('cabbie', 'lost-first', 'Lost and found', 60, 'A lost item back to its owner.', 'Riders leave things in the cab now and then: drive it to them in time.'),
+  F('cabbie', 'lost-ten', 'Honest cabbie', 250, 'Ten lost items back to their owners.', 'Every item you drive back in time counts.', { goal: 10, unit: 'items' }),
   // ---------------------------------------------------------------- City: collections
   F('city', 'city-medals-5', 'Medalist', 100, 'A Playground medal in five districts.', 'Any medal counts: try the challenges near you.', { goal: 5, unit: 'districts' }),
   F('city', 'city-medals-all', 'Medal map', 400, 'A medal in every district that has a challenge.', 'The Playground map shows each district\'s challenges.', { goal: 'medalDistricts', unit: 'districts' }),
@@ -73,6 +78,15 @@ export const FEATS = Object.freeze([
   F('city', 'city-districts-20', 'Neighborhood regular', 100, 'At the wheel in 20 of the city\'s districts.', 'Drive into a district you have not been to.', { goal: 20, unit: 'districts' }),
   F('city', 'city-districts-all', 'Know the city', 300, 'At the wheel in every district of the city.', 'All 41 districts, from the Presidio to Bayview.', { goal: 'cityDistricts', unit: 'districts' }),
   F('city', 'city-dax', 'Triple crown', 200, 'A race won on three different courses.', 'Press T to pick a race course, then win on a new one.', { goal: 3, unit: 'courses' }),
+  // ---------------------------------------------------------------- Around town: the cable car, the coin viewers, the startups
+  F('town', 'grip-gold', 'Gold at the grip', 200, 'A gold medal on a whole cable car run.', 'Board the Powell-Hyde car at a turntable, take the grip (W) and run the line.'),
+  F('town', 'grip-both', 'Both ways', 250, 'A whole cable car run each way.', 'Powell & Market to Hyde & Beach at the grip, then back again.', { goal: 2, unit: 'directions' }),
+  F('town', 'grip-override', 'Human in the loop', 100, 'Every let-go point on time in one whole run.', 'Let go of the grip (S) where the cables cross, before ClampMind does.'),
+  F('town', 'view-sharp', 'Sharp eye', 150, 'Every wrong name flagged in one look, and no false flag.', 'The guide at a coin viewer names the view: flag the wrong names (Z).'),
+  F('town', 'view-all', 'Every lookout', 250, 'A paid look from all seven coin viewers.', 'Coit Tower, Twin Peaks, Bernal Heights and four more hilltops.', { goal: 7, unit: 'lookouts' }),
+  F('town', 'angel-exit', 'Liquidity event', 75, 'A startup stake that paid back more than it cost.', 'Back a startup on the Career page (I): exits come days later.'),
+  F('town', 'angel-10x', 'Unicorn hunter', 250, 'A startup stake that paid ten times over.', 'Few startups do it. Buzz in their district helps.'),
+  F('town', 'angel-four', 'Spray and pray', 100, 'Four startup stakes open at once.', 'Four is the most the Portfolio page lets you hold.'),
 ]);
 
 export const FEAT_BY_ID = new Map(FEATS.map((f) => [f.id, f]));

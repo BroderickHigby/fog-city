@@ -36,6 +36,9 @@ export const RULES = Object.freeze({
   fares10: 10, fares50: 50, fareLong: 5000, shift: 5, requests: 5, happenings: 3, nightRelics: 3,
   medals5: 5, districts20: 20, courses: 3, jumps: 25,
   flowX3: 3, flowX5: 5, flowMoves: 20, flowCents: 5000,
+  // Around town: lost items given back, the coin viewers (viewers/places.mjs has seven), a startup's exit multiple,
+  // the stakes open at once (angel/ allows four).
+  returns: 10, lookouts: 7, unicorn: 10, stakes: 4,
 });
 
 const size = (o) => { let n = 0; for (const k in o) if (o[k]) n++; return n; };
@@ -69,8 +72,13 @@ export const COUNTS = Object.freeze({
   'city-districts-20': (r, t) => [t.cityDistricts.length ? among(r.districts, t.cityDistricts) : size(r.districts), RULES.districts20],
   'city-districts-all': (r, t) => [among(r.districts, t.cityDistricts), t.cityDistricts.length],
   'city-dax': (r) => [size(r.courses), RULES.courses],
+  'lost-ten': (r) => [r.n.returns, RULES.returns],
+  'grip-both': (r) => [among(r.legs, LEGS), LEGS.length],
+  'view-all': (r) => [size(r.lookouts), RULES.lookouts],
 });
 const HILL_IDS = HILLTOPS.map((h) => h.id);
+/** The cable car's two directions (gripman/goals.mjs LEGS). */
+const LEGS = Object.freeze(['outbound', 'inbound']);
 const COUNT_IDS = Object.keys(COUNTS);
 
 /** [have, need] for a feat that counts toward a number, or null. `need` 0: not known yet. */
@@ -350,6 +358,36 @@ export function createJudge({ hills = HILLTOPS, routes = ROUTES, sights = SIGHTS
         break;
       case 'happening':
         rec.n.happenings++; s.changed = true;
+        break;
+      // ---- around town (wave 4): a regular's story, a lost item, the cable car, a coin viewer, a startup
+      case 'regular':
+        if ((e.ending === 'a' || e.ending === 'b') && typeof e.id === 'string' && e.id) {
+          push(rec, out, 'reg-story');
+          const key = e.id + ':' + e.ending;
+          if (!rec.endings[key]) { rec.endings[key] = 1; s.changed = true; }
+          if (rec.endings[e.id + ':a'] && rec.endings[e.id + ':b']) push(rec, out, 'reg-both');
+        }
+        break;
+      case 'lost':
+        if (e.returned) { rec.n.returns++; s.changed = true; push(rec, out, 'lost-first'); }
+        break;
+      case 'grip':
+        if (e.full && e.cents > 0) {
+          if (e.medal === 'gold') push(rec, out, 'grip-gold');
+          if (LEGS.includes(e.leg) && !rec.legs[e.leg]) { rec.legs[e.leg] = 1; s.changed = true; }
+          if (e.letgoCount > 0 && e.letgos >= e.letgoCount) push(rec, out, 'grip-override');
+        }
+        break;
+      case 'viewer':
+        if (e.cents > 0) {
+          if (typeof e.place === 'string' && e.place && !rec.lookouts[e.place]) { rec.lookouts[e.place] = 1; s.changed = true; }
+          if (e.flagged >= 1 && !(e.missed > 0) && !(e.falseFlags > 0)) push(rec, out, 'view-sharp');
+        }
+        break;
+      case 'angel':
+        if (e.kind === 'exit' && e.cents > 0 && e.mult > 1) push(rec, out, 'angel-exit');
+        if (e.kind === 'exit' && e.mult >= RULES.unicorn) push(rec, out, 'angel-10x');
+        if (e.kind === 'stake' && e.open >= RULES.stakes) push(rec, out, 'angel-four');
         break;
       default: return out;
     }

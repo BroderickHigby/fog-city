@@ -324,6 +324,72 @@ test('the events: flow chains, requests, happenings, races, medals, the album, r
   assert.ok(r.done.has('sky-night-relics'));
 });
 
+/** The wave 4 events, all done: two endings of one regular, ten items back, both cable car runs, seven lookouts, startups. */
+function aroundTown(r) {
+  r.event('regular', { id: 'wen', step: 4, ending: 'a', cents: 1200 }); r.event('regular', { id: 'wen', step: 4, ending: 'b', cents: 1200 });
+  for (let i = 0; i < 10; i++) r.event('lost', { id: 'l' + i, returned: true, cents: 900 });
+  r.event('grip', { leg: 'outbound', full: true, medal: 'gold', cents: 5000, letgos: 2, letgoCount: 2 });
+  r.event('grip', { leg: 'inbound', full: true, medal: 'silver', cents: 4000, letgos: 1, letgoCount: 2 });
+  for (const place of ['coit', 'mason', 'alamo', 'corona', 'twin', 'bernal', 'grandview']) r.event('viewer', { place, cents: 600, flagged: 1, missed: 0, falseFlags: 0 });
+  r.event('angel', { kind: 'stake', open: 4, cents: -40000 });
+  r.event('angel', { kind: 'exit', cents: 400000, mult: 10 });
+}
+
+test('around town: a regular\'s story and both its endings, lost items given back, the cable car, the coin viewers, startups', () => {
+  const r = rig();
+  // a regular's ride that is not the last, or the last of another regular, is no ending of this one
+  r.event('regular', { id: 'wen', step: 2, ending: null, cents: 600 });
+  assert.ok(!r.done.has('reg-story'));
+  r.event('regular', { id: 'wen', step: 4, ending: 'a', cents: 1200 });
+  assert.ok(r.done.has('reg-story') && !r.done.has('reg-both'));
+  r.event('regular', { id: 'dot', step: 4, ending: 'b', cents: 1200 });
+  assert.ok(!r.done.has('reg-both'), 'two endings of two regulars');
+  r.event('regular', { id: 'wen', step: 4, ending: 'b', cents: 0 });
+  assert.ok(r.done.has('reg-both'), 'both endings of one regular (a late last ride still ends the story)');
+  // a kept item counts for nothing
+  r.event('lost', { id: 'x', returned: false, cents: 0 });
+  assert.ok(!r.done.has('lost-first') && r.rec.n.returns === 0);
+  for (let i = 0; i < 9; i++) r.event('lost', { id: 'l' + i, returned: true, cents: 900 });
+  assert.ok(r.done.has('lost-first') && !r.done.has('lost-ten'));
+  r.event('lost', { id: 'l9', returned: true, cents: 900 });
+  assert.ok(r.done.has('lost-ten'));
+  // the cable car: a run picked up mid-line has no medal and is no whole run; a gold one is
+  r.event('grip', { leg: 'outbound', full: false, medal: null, cents: 1500, letgos: 1, letgoCount: 1 });
+  assert.ok(!r.done.has('grip-override') && !r.rec.legs.outbound);
+  r.event('grip', { leg: 'outbound', full: true, medal: 'silver', cents: 4000, letgos: 1, letgoCount: 2 });
+  assert.ok(r.rec.legs.outbound && !r.done.has('grip-gold') && !r.done.has('grip-override'));
+  r.event('grip', { leg: 'outbound', full: true, medal: 'gold', cents: 5000, letgos: 2, letgoCount: 2 });
+  assert.ok(r.done.has('grip-gold') && r.done.has('grip-override') && !r.done.has('grip-both'));
+  assert.deepEqual(progressOf('grip-both', r.rec, r.totals), [1, 2]);
+  r.event('grip', { leg: 'inbound', full: true, medal: 'bronze', cents: 2500, letgos: 0, letgoCount: 2 });
+  assert.ok(r.done.has('grip-both'));
+  // the coin viewers: a look that paid nothing is no lookout; a false flag or a missed name is no sharp eye
+  r.event('viewer', { place: 'coit', cents: 0, flagged: 2, missed: 0, falseFlags: 0 });
+  assert.deepEqual(r.rec.lookouts, {});
+  r.event('viewer', { place: 'coit', cents: 500, flagged: 1, missed: 1, falseFlags: 0 });
+  r.event('viewer', { place: 'twin', cents: 500, flagged: 2, missed: 0, falseFlags: 1 });
+  r.event('viewer', { place: 'twin', cents: 500, flagged: 0, missed: 0, falseFlags: 0 });
+  assert.ok(!r.done.has('view-sharp'));
+  r.event('viewer', { place: 'bernal', cents: 700, flagged: 2, missed: 0, falseFlags: 0 });
+  assert.ok(r.done.has('view-sharp'));
+  assert.deepEqual(progressOf('view-all', r.rec, r.totals), [3, 7]);
+  for (const place of ['mason', 'alamo', 'corona', 'grandview']) r.event('viewer', { place, cents: 500, flagged: 0, missed: 0, falseFlags: 0 });
+  assert.ok(r.done.has('view-all'));
+  // startups: a fold and an exit for less than the stake are no exit; three stakes open are not four
+  r.event('angel', { kind: 'fold', cents: 0, mult: 0 });
+  r.event('angel', { kind: 'exit', cents: 9000, mult: 0.3 });
+  r.event('angel', { kind: 'stake', cents: -20000, open: 3 });
+  assert.ok(!r.done.has('angel-exit') && !r.done.has('angel-four'));
+  r.event('angel', { kind: 'exit', cents: 60000, mult: 2 });
+  r.event('angel', { kind: 'stake', cents: -20000, open: 4 });
+  assert.ok(r.done.has('angel-exit') && r.done.has('angel-four') && !r.done.has('angel-10x'));
+  r.event('angel', { kind: 'exit', cents: 400000, mult: 10 });
+  assert.ok(r.done.has('angel-10x'));
+  // the counts last in the record
+  assert.equal(r.rec.n.returns, 10);
+  assert.deepEqual(Object.keys(r.rec.endings).sort(), ['dot:b', 'wen:a', 'wen:b']);
+});
+
 test('every feat of the list can be done by the judge', () => {
   // (each scripted run above, once more in one place, against the whole list)
   const ids = new Set();
@@ -349,6 +415,7 @@ test('every feat of the list can be done by the judge', () => {
   r.event('postcard', { page: 'a' }); r.event('postcard', { page: 'b' });
   r.facts.relicSet = (id) => id; r.facts.weather = 'night'; r.step(1);
   for (const id of ['dotcom', 'crypto', 'dotcom']) r.event('relic', { id });
+  aroundTown(r);
   all(r);
   const missing = FEATS.map((f) => f.id).filter((id) => !ids.has(id));
   assert.deepEqual(missing, []);

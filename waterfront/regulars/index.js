@@ -111,7 +111,7 @@ export function attachRegulars(ctx) {
     const line = record.rode({ ...out, cents, title: note.title, line: note.line });
     if (!line) return; // (told already: in another tab)
     record.flush();
-    ctx.emit?.('regular', { id: out.id, step: out.step, title: out.title, choice: out.choice, cents, xp: out.xp });
+    ctx.emit?.('regular', { id: out.id, step: out.step, title: out.title, choice: out.choice, cents, xp: out.xp, ending: out.ending ?? null });
     if (cents > 0) mine.add(line.id);
     else later.push({ label: out.ending ? 'Story ended' : 'Regular', ...note, tone: reg.tone, glyph: reg.glyph, priority: out.ending ? 2 : 1 });
     byes++;

@@ -3,7 +3,11 @@
 //   the game's events     rank -> 'rank', gig -> 'gig' (a large one fuller), district -> 'district' (every block of
 //                         it: fuller), flow (a banked chain) -> 'bank' (the multiplier sets its size); a rider's
 //                         request met -> 'gig' (one not met: nothing), a happening done -> 'gig' (fuller), a feat ->
-//                         'district' (a milestone: several feats at once are one cue, as the schedule merges them)
+//                         'district' (a milestone: several feats at once are one cue, as the schedule merges them);
+//                         around town: a regular's ride that paid -> 'gig' (a story's end: fuller), a lost item given
+//                         back -> 'gig' (fuller; one kept: nothing), a cable car run that paid -> 'gig' (gold: fuller),
+//                         a coin viewer's look that paid -> 'gig', a startup's exit that paid -> 'gig' (2x or more:
+//                         fuller; 10x: 'district', fullest); a stake bought or a startup folded: nothing
 //   a relic picked up     'find', or 'set' when it filled a set of ten (all fifty: the fullest)
 //   the flow chain        followed frame by frame (flow/index.js chain(): the live chain, the same object every
 //                         frame): a move -> 'tick' at the multiplier's step, a move that raised the multiplier ->
@@ -20,6 +24,16 @@ export function cueOfEvent(e, into = ['', 0]) {
     case 'request': if (!e.met) return null; into[0] = 'gig'; into[1] = 0; return into;
     case 'happening': into[0] = 'gig'; into[1] = 1; return into;
     case 'feat': into[0] = 'district'; into[1] = 0; return into;
+    case 'regular': if (!(Number(e.cents) > 0)) return null; into[0] = 'gig'; into[1] = e.ending ? 1 : 0; return into;
+    case 'lost': if (!e.returned) return null; into[0] = 'gig'; into[1] = 1; return into;
+    case 'grip': if (!(Number(e.cents) > 0)) return null; into[0] = 'gig'; into[1] = e.medal === 'gold' ? 1 : 0; return into;
+    case 'viewer': if (!(Number(e.cents) > 0)) return null; into[0] = 'gig'; into[1] = 0; return into;
+    case 'angel': {
+      if (e.kind !== 'exit' || !(Number(e.cents) > 0)) return null;
+      const mult = Number(e.mult) || 0;
+      if (mult >= 10) { into[0] = 'district'; into[1] = 1; return into; }
+      into[0] = 'gig'; into[1] = mult >= 2 ? 1 : 0; return into;
+    }
     default: return null;
   }
 }

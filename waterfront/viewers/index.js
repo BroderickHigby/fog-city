@@ -179,7 +179,11 @@ export function attachViewers(ctx) {
       if (c) for (const v of VIEWERS) { if (!v.model) continue; const dx = v.x - c.x, dz = v.z - c.z; if (dx * dx + dz * dz < DRAW2) { shown = v; break; } }
       if (shown) {
         let y = groundAt.get(shown.id);
-        if (y === undefined) { y = Number(ctx.ground?.(shown.x, shown.z)); if (!Number.isFinite(y)) y = 0; groundAt.set(shown.id, y); }
+        if (y === undefined) {
+          y = Number(ctx.ground?.(shown.x, shown.z)); if (!Number.isFinite(y)) y = 0;
+          // (kept only once the whole city is in: on the staged start the ground outside the start area reads 0 until then)
+          if (!ctx.world?.startArea) groundAt.set(shown.id, y);
+        }
         model.place(shown.x, y, shown.z, look && viewer === shown && bearing !== null ? bearing : shown.facing, shown.id);
       }
       else model.hide();

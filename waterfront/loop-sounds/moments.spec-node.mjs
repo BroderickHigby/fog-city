@@ -21,6 +21,21 @@ test('each loop event has its cue; a new street block and the older events have 
   assert.equal(cueOfEvent({ type: 'request', id: 'quiet', met: false, cents: 0 }), null, 'a request not met makes no sound');
   assert.deepEqual(cueOfEvent({ type: 'happening', id: 'h-1', kind: 'drive-by', cents: 2500, xp: 80 }), ['gig', 1]);
   assert.deepEqual(cueOfEvent({ type: 'feat', id: 'air-1s', xp: 75 }), ['district', 0]);
+  // around town (wave 4)
+  assert.deepEqual(cueOfEvent({ type: 'regular', id: 'wen', step: 2, cents: 600, ending: null }), ['gig', 0]);
+  assert.deepEqual(cueOfEvent({ type: 'regular', id: 'wen', step: 4, cents: 1200, ending: 'a' }), ['gig', 1], 'a story\'s end is fuller');
+  assert.equal(cueOfEvent({ type: 'regular', id: 'wen', step: 3, cents: 0 }), null, 'a ride with no tip makes no sound');
+  assert.deepEqual(cueOfEvent({ type: 'lost', returned: true, cents: 900 }), ['gig', 1]);
+  assert.equal(cueOfEvent({ type: 'lost', returned: false, cents: 0 }), null, 'a kept item makes no sound');
+  assert.deepEqual(cueOfEvent({ type: 'grip', cents: 3000, medal: 'silver' }), ['gig', 0]);
+  assert.deepEqual(cueOfEvent({ type: 'grip', cents: 6000, medal: 'gold' }), ['gig', 1]);
+  assert.deepEqual(cueOfEvent({ type: 'viewer', cents: 500 }), ['gig', 0]);
+  assert.equal(cueOfEvent({ type: 'viewer', cents: 0 }), null);
+  assert.equal(cueOfEvent({ type: 'angel', kind: 'stake', cents: -20000 }), null, 'a stake bought makes no sound');
+  assert.equal(cueOfEvent({ type: 'angel', kind: 'fold', cents: 0 }), null);
+  assert.deepEqual(cueOfEvent({ type: 'angel', kind: 'exit', cents: 9000, mult: 0.4 }), ['gig', 0]);
+  assert.deepEqual(cueOfEvent({ type: 'angel', kind: 'exit', cents: 60000, mult: 3 }), ['gig', 1]);
+  assert.deepEqual(cueOfEvent({ type: 'angel', kind: 'exit', cents: 400000, mult: 10 }), ['district', 1]);
   for (const type of ['street', 'fare', 'race', 'challenge', 'postcard', 'daily', 'relic']) assert.equal(cueOfEvent({ type }), null, type);
   assert.equal(cueOfEvent(null), null);
   for (const type of ['rank', 'gig', 'district', 'flow', 'relic']) assert.ok(GAME_EVENTS.includes(type), type + ' is a game event');

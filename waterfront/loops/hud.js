@@ -26,11 +26,17 @@
 // down), so it shows one thing at a time: a note alone (the gig line and the relic radar step aside), else the gig line,
 // else the radar (hud-notes keeps a note to two short lines there).
 //
-// The rider's request (order 12, only while a rider is aboard) and a live happening (order 15) join the left column.
-// Where room is short they win over the others in this order: a note, the request, the happening, the gig line, the
-// relic radar. On a touch screen the request sends the happening and the radar aside (a happening's clock stops in a
-// fare anyway) and a happening sends the radar aside; on a phone held sideways the one thing shown is the first of
-// that order; on a short desktop window the request sends the happening aside.
+// More cards join the left column, each only while it has something to say: a regular's ride (order 11) or a rider's
+// request (12, never both: a regular's rider asks nothing), the cable car at the grip (13), a lost item on its way back
+// (14), a live happening (15) and a coin viewer in reach or in a look (16). Where room is short they win over the others
+// in this order: the cable car at the grip and a viewer's look (each has the button its run needs, and the two never
+// meet: one is on a cable car, one on foot), a note, a regular's ride or a request, the happening, a viewer in reach, the
+// lost item, the gig line, the relic radar.
+//   - every touch screen: a regular's ride, a request, the grip or a look sends the lost item, the happening and the radar
+//     aside (the lost item's clock stops in a fare, a happening's too), and a happening sends the radar aside;
+//   - a phone held sideways: the one thing shown is the first of that order; while the grip or a look shows, the notes
+//     wait too (cardsHoldNotes()), so none runs out unseen;
+//   - a short desktop window: a regular's ride, a request, the grip or a look sends the lost item and the happening aside.
 //
 // Two more rules keep the columns off the game's own HUD:
 //   - a short desktop window (560 px high or less): the Playground button and the "Next" line sit under the
@@ -60,8 +66,9 @@ const CSS = `
   /* (the game's own lines, the fare step and Bay FM's caption button, stand on the right under the Playground button,
      where the right column is: the flow card steps aside while they show; on a phone held sideways they are apart) */
   body:has(#hud-messages>:is(#notice,#caption-toggle):not([hidden])) #loops-hud .loops-col[data-slot=right]{visibility:hidden}
-  /* (a rider's request sends a happening and the relic radar aside; a happening sends the radar aside) */
-  #loops-hud .loops-col[data-slot=left]:has(>#request-card:not([hidden]))>:is([data-order="15"],[data-order="20"]),
+  /* (a regular's ride, a rider's request, the grip or a viewer's look sends the lost item, a happening and the relic radar
+     aside; a happening sends the radar aside) */
+  #loops-hud .loops-col[data-slot=left]:has(>:is(#regular-card,#request-card,#grip-card):not([hidden]),>#viewer-card.look:not([hidden]))>:is([data-order="14"],[data-order="15"],[data-order="20"]),
   #loops-hud .loops-col[data-slot=left]:has(>#hap-card:not([hidden]))>[data-order="20"]{display:none}
 }
 /* Phones. Landscape: the street card fills the left side under the header, so the left column is at the top in the
@@ -72,10 +79,17 @@ const CSS = `
   body:has(#race-caption:not([hidden])) #loops-hud .loops-col[data-slot=left]>:not(:first-child){visibility:hidden}
   body:has(#hud-messages>:is(#notice,#caption-toggle):not([hidden])) #loops-hud .loops-col[data-slot=right]{visibility:visible}
   /* (the column has the strip above the game's own lines, 63 px down: the fare step, a signal, Bay FM. One thing at a
-     time there: while a note shows, the gig line and the relic radar step aside; while the gig line shows, the radar) */
-  #loops-hud .loops-col[data-slot=left]:has(>#hud-notes .note)>:is([data-order="10"],[data-order="12"],[data-order="15"],[data-order="20"]),
-  #loops-hud .loops-col[data-slot=left]:has(>#request-card:not([hidden]))>:is([data-order="10"],[data-order="15"],[data-order="20"]),
-  #loops-hud .loops-col[data-slot=left]:has(>#hap-card:not([hidden]))>:is([data-order="10"],[data-order="20"]),
+     time there, the first of: the grip or a viewer's look, a note, a regular's ride or a request, a happening, a viewer
+     in reach, the lost item, the gig line, the radar. A note covers a regular's ride only until it starts to go: the
+     ride waits for the same (regulars/card.js covered())) */
+  #loops-hud .loops-col[data-slot=left]:has(>#grip-card:not([hidden]))>:not(#grip-card),
+  #loops-hud .loops-col[data-slot=left]:has(>#viewer-card.look:not([hidden]))>:not(#viewer-card),
+  #loops-hud .loops-col[data-slot=left]:has(>#hud-notes .note)>:is([data-order="10"],[data-order="12"],[data-order="14"],[data-order="15"],[data-order="20"],#viewer-card:not(.look)),
+  #loops-hud .loops-col[data-slot=left]:has(>#hud-notes .note:not(.out))>#regular-card,
+  #loops-hud .loops-col[data-slot=left]:has(>:is(#regular-card,#request-card):not([hidden]))>:is([data-order="10"],[data-order="14"],[data-order="15"],[data-order="16"],[data-order="20"]),
+  #loops-hud .loops-col[data-slot=left]:has(>#hap-card:not([hidden]))>:is([data-order="10"],[data-order="14"],[data-order="20"],#viewer-card:not(.look)),
+  #loops-hud .loops-col[data-slot=left]:has(>#viewer-card:not([hidden]))>:is([data-order="10"],[data-order="14"],[data-order="20"]),
+  #loops-hud .loops-col[data-slot=left]:has(>#lost-line:not([hidden]))>:is([data-order="10"],[data-order="20"]),
   #loops-hud .loops-col[data-slot=left]:has(>#gigs-tracker.one)>[data-order="20"]{display:none}
 }
 @media (pointer:coarse) and (max-width:460px) and (orientation:portrait){
@@ -92,7 +106,7 @@ const CSS = `
 }
 /* A short desktop window: the Playground button sits under the left column's gig list and a rider's request. */
 @media (pointer:fine) and (max-height:560px){
-  #loops-hud .loops-col[data-slot=left]:has(>#request-card:not([hidden]))>[data-order="15"]{display:none}
+  #loops-hud .loops-col[data-slot=left]:has(>:is(#regular-card,#request-card,#grip-card):not([hidden]),>#viewer-card.look:not([hidden]))>:is([data-order="14"],[data-order="15"]){display:none}
 }
 /* A narrow desktop window: the race caption (top middle, up to 520 px wide) reaches over the left column. */
 @media (pointer:fine) and (max-width:1150px){
@@ -105,6 +119,8 @@ const CAPTION_OVER = '(pointer:fine) and (max-width:1150px), (pointer:coarse) an
 const BAYFM_OVER = '(pointer:coarse) and (max-width:460px) and (orientation:portrait)';
 /** A short desktop window: the left column's lower children move to the right column. */
 const SHORT = '(pointer:fine) and (max-height:560px)';
+/** A phone held sideways: one thing at a time in the strip, and the grip or a viewer's look holds the notes back. */
+const PHONE_SIDEWAYS = '(pointer:coarse) and (max-height:480px) and (orientation:landscape)';
 /** The first order (inclusive) of the left children that move right on a short window. */
 const SHORT_FROM = 20;
 
@@ -119,7 +135,7 @@ export function createHud({ $ = (id) => document.getElementById(id), perf = fals
   const hosts = { ...cols, chips };
   let hold = null, hidden = null, card = null;
   const media = (q) => { try { return globalThis.matchMedia?.(q) ?? null; } catch { return null; } };
-  const short = media(SHORT), over = media(CAPTION_OVER), bayOver = media(BAYFM_OVER);
+  const short = media(SHORT), over = media(CAPTION_OVER), bayOver = media(BAYFM_OVER), sideways = media(PHONE_SIDEWAYS);
   const placed = []; // [node, home slot name, order]
 
   /** The column a node goes in now: its own, or the right one for a lower left child on a short window. */
@@ -166,5 +182,16 @@ export function createHud({ $ = (id) => document.getElementById(id), perf = fals
     return false;
   }
 
-  return { slot, update, coveredByCaption, layer, info: () => ({ hidden: layer.hidden, hold: Boolean(hold), card: Boolean(card), short: Boolean(short?.matches), left: cols.left.children.length, right: cols.right.children.length, chips: chips.children.length }) };
+  let grip = null, viewer = null;
+  /** A phone held sideways shows the cable car at the grip, or a viewer's look, alone: the notes wait meanwhile (a note
+   *  shown there would run out unseen). Cheap: no layout is read. */
+  function cardsHoldNotes() {
+    if (!sideways?.matches) return false;
+    if (!grip?.isConnected) grip = $('grip-card');
+    if (grip && !grip.hidden) return true;
+    if (!viewer?.isConnected) viewer = $('viewer-card');
+    return Boolean(viewer && !viewer.hidden && viewer.classList.contains('look'));
+  }
+
+  return { slot, update, coveredByCaption, cardsHoldNotes, layer, info: () => ({ hidden: layer.hidden, hold: Boolean(hold), card: Boolean(card), short: Boolean(short?.matches), left: cols.left.children.length, right: cols.right.children.length, chips: chips.children.length }) };
 }

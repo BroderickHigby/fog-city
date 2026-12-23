@@ -4,14 +4,15 @@
 // then it lives for the session). A broken or foreign record never throws: the feats start again.
 //
 //   fog-city-feats.v1 = { v: 1, done: { <feat id>: <time, ms> }, hills: { <id>: 1 }, districts, medals, pages, sets,
-//                         weathers, courses: { <id>: 1 }, n: { fares, jumps, requests, happenings, metres } }
+//                         weathers, courses, endings ('<regular>:a'), legs (cable car), lookouts: { <id>: 1 },
+//                         n: { fares, jumps, requests, happenings, metres, returns } }
 //
 // Written seldom: a feat done is written at once (it must never be told twice), a count that went up at most once
 // a second, the metres alone at most every 30 s, and everything on pagehide (flush()).
 
 export const KEY = 'fog-city-feats.v1';
-const MAPS = Object.freeze(['hills', 'districts', 'medals', 'pages', 'sets', 'weathers', 'courses']);
-const COUNTERS = Object.freeze(['fares', 'jumps', 'requests', 'happenings', 'metres']);
+const MAPS = Object.freeze(['hills', 'districts', 'medals', 'pages', 'sets', 'weathers', 'courses', 'endings', 'legs', 'lookouts']);
+const COUNTERS = Object.freeze(['fares', 'jumps', 'requests', 'happenings', 'metres', 'returns']);
 /** The most ids kept in one map: a guard far above what the game has. */
 const MOST = 400;
 const SAVE = Object.freeze({ change: 1000, soft: 30000 });

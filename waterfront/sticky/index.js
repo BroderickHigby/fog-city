@@ -233,6 +233,7 @@ export function attachSticky(ctx) {
   let shift = createShift(), style = createStyle();
   const seen = { trip: null, phase: null, receipt: null, againAt: null, againMs: null, askAt: 0, firstFareMs: null, pickupDist: [] };
   let payUntil = 0;
+  let toldTrip = null; // (the trip of a rider a game loop names: a regular)
   function beginShift(ask) {
     clearCard();
     shift = startShift(store.read().bestShift);
@@ -286,7 +287,9 @@ export function attachSticky(ctx) {
       shift = boarded(shift, { tripId: trip, metres, sequence: shift.fares.length });
       if (style.sinceHit > 6) events.push({ type: 'stop' });
       const mood = MOODS.find((m) => m.id === shift.current?.mood);
-      if (mood) showToast(mood.name, '“' + mood.line + '”', 'Passenger', 4.5);
+      // (a rider whose story a game loop tells, a regular, has a name and a card of their own: no mood toast or line)
+      toldTrip = trip && globalThis.__fogLoops?.claimed?.('rider:' + trip) ? trip : null;
+      if (mood && !toldTrip) showToast(mood.name, '“' + mood.line + '”', 'Passenger', 4.5);
     }
     // the meter paid: the tips and the combo
     if (g.receipt && g.receipt !== seen.receipt) {
@@ -455,7 +458,7 @@ export function attachSticky(ctx) {
       arrow.querySelector('span').textContent = label + ' · ' + (d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km');
     }
     if (!on) return;
-    const m = multiplier(shift.chain), mood = cur && MOODS.find((x) => x.id === cur.mood);
+    const m = multiplier(shift.chain), mood = cur && cur.tripId !== toldTrip && MOODS.find((x) => x.id === cur.mood);
     const fareNo = Math.min(SHIFT.fares, shift.fares.length + 1), left = Math.max(0, SHIFT.seconds - shift.t);
     const key = [fareNo, Math.ceil(left), cur ? Math.ceil(cur.left) : '-', m, shift.cents, mood?.id, moveNote && now < moveNote.until ? moveNote.text : ''].join('|');
     if (farePanel.dataset.key === key) return;

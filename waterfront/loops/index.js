@@ -142,8 +142,9 @@ export function attachLoops(main) {
     claim, release, claimed };
 
   attachNotes({
-    // (and while Dax's or Bay FM's caption covers the column the notes are in)
-    busy: () => state.hold || document.body.classList.contains('album-photo') || hud.coveredByCaption(),
+    // (and while Dax's or Bay FM's caption covers the column the notes are in, or on a phone held sideways the cable car
+    // at the grip or a coin viewer's look fills it)
+    busy: () => state.hold || document.body.classList.contains('album-photo') || hud.coveredByCaption() || hud.cardsHoldNotes(),
     place: (layer) => { layer.dataset.hold = 'keep'; hud.slot('left', layer, { order: 100 }); },
   });
 
@@ -230,6 +231,8 @@ export function attachLoops(main) {
     resetPerf() { for (const mod of mods) mod.max = 0; },
     /** The claims held now: { key: owner } (tests). */
     claims: () => Object.fromEntries(claims),
+    /** The owner of one claim, or null (the game's own parts: sticky/ leaves a regular's rider unnamed). */
+    claimed,
   });
   globalThis.__fogLoops = api;
   return api;

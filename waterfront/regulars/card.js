@@ -67,19 +67,9 @@ const CSS = `
   #regular-card.rg-m-ask .rg-top{display:none}
   #regular-card.rg-m-ask .rg-ask{margin-top:0;gap:4px}
 }
-/* Where room is short the regular's card wins over the gig line, a rider's request (never both), a happening and the
-   relic radar; on a phone held sideways a note wins over it, and the ride waits meanwhile (index.js). (These follow
-   loops/hud.js for the other cards: the lead may move them there.) */
-@media (pointer:coarse){
-  #loops-hud .loops-col[data-slot=left]:has(>#regular-card:not([hidden]))>:is([data-order="15"],[data-order="20"]){display:none}
-}
-@media ${PHONE_LAND}{
-  #loops-hud .loops-col[data-slot=left]:has(>#regular-card:not([hidden]))>:is([data-order="10"],[data-order="12"],[data-order="15"],[data-order="20"]){display:none}
-  #loops-hud .loops-col[data-slot=left]:has(>#hud-notes .note:not(.out))>#regular-card{display:none}
-}
-@media ${SHORT}{
-  #loops-hud .loops-col[data-slot=left]:has(>#regular-card:not([hidden]))>[data-order="15"]{display:none}
-}
+/* Where room is short the regular's card wins over the gig line, the lost item, a happening and the relic radar; on a
+   phone held sideways a note wins over it, and the ride waits meanwhile (index.js, covered()). The rules are with the
+   other cards' in loops/hud.js. */
 `;
 
 /** A badge element for a regular (the card's and the Career page's). `out`: an outline for one not met yet. */

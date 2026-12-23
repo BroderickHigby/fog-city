@@ -12,7 +12,6 @@ import { LATE_TICKS, clockText, distanceText, whereText } from './rules.mjs';
 export const PHONE = '(pointer:coarse) and (max-height:480px) and (orientation:landscape), (pointer:coarse) and (max-width:460px) and (orientation:portrait)';
 /** A short desktop window (loops/hud.js): the Playground button stands under the column, so the line keeps to one row. */
 export const SHORT = '(pointer:fine) and (max-height:560px)';
-const LANDSCAPE = '(pointer:coarse) and (max-height:480px) and (orientation:landscape)';
 const IN = [{ transform: 'translateY(-6px)', opacity: 0 }, { transform: 'none', opacity: 1 }];
 
 const CSS = `
@@ -45,12 +44,8 @@ const CSS = `
   #lost-line{padding:5px 10px 5px 13px;background:rgba(15,26,29,.86);font-size:12.5px}
   #lost-line .ll-sub{display:none}
 }
-/* A phone held sideways shows one thing at a time in its strip (loops/hud.js): the line steps aside for a note, a
-   regular's card, a rider's request and the cable car card. */
-@media ${LANDSCAPE}{
-  #loops-hud .loops-col[data-slot=left]:has(>#hud-notes .note)>#lost-line,
-  #loops-hud .loops-col[data-slot=left]:has(>:is([data-order="11"],[data-order="12"],[data-order="13"]):not([hidden]):not(:empty))>#lost-line{display:none}
-}
+/* (where room is short the line steps aside for a note, a regular's ride, a rider's request, the cable car at the grip,
+   a happening and a viewer: loops/hud.js has the rules of all the cards) */
 `;
 
 /**

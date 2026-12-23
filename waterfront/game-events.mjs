@@ -19,11 +19,16 @@
 //   request     { id, tripId, title, met, cents }                                 fare-requests/, a rider's request at the drop-off
 //   happening   { id, kind, title, cents, xp }                                    happenings/, a happening done in time
 //   feat        { id, title, xp }                                                 feats/, a feat done (once each)
-//   regular     { id, step, title, choice, cents, xp }                            regulars/, a regular's ride, at the drop-off
+//   regular     { id, step, title, choice, cents, xp, ending }                    regulars/, a regular's ride, at the drop-off
+//               (ending: 'a' or 'b' on a story's last ride, else null)
 //   lost        { id, item, title, returned, cents, xp }                          lost-found/, a lost item given back (returned) or kept
 //   grip        { id, title, stops, score, cents, xp }                            gripman/, a cable car run at the grip, at its end
+//               (also leg 'outbound' | 'inbound', medal 'gold' | 'silver' | 'bronze' | null, full, letgos, letgoCount,
+//               bells, bellCount, hard)
 //   viewer      { id, place, title, flagged, missed, cents, xp }                  viewers/, a look through a coin viewer, at its end
+//               (also score, named, falseFlags, first: the first paid look at that viewer)
 //   angel       { id, deal, kind: 'stake' | 'exit' | 'fold', title, cents, xp }   angel/, a stake bought, an exit paid, a startup folded
+//               (also price, the stake's cost in cents; open, the stakes open after a stake; mult, the exit's multiple)
 // A module may add a type of its own; add it to this list so the next reader finds it.
 
 /** The event types the game emits today (documentation and a guard for tests). */
