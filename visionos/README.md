@@ -4387,13 +4387,16 @@ A picture keeps one eye where the shader reads it per pixel: a street viewer loo
 from 30 degrees off the wall. The kit's repeat is stretched by a few percent to fit the piece a
 whole number of times. The export lays each look on its buildings at their own column width and
 storey height (u along the wall, v up from the piece's first floor), cuts a shop look's walls where
-its band ends, and tints each building by the nearest of a few of its look's finish colours (40
-tints over the slice, by wall area, at most 6 a look; the picture is painted in the look's
-brightest finish so every tint is at or under one). A building's own colour is within 12 levels
-of 255 of its tint at the median and 25 at the 90th percentile (a desk check against the game at
-High by the Marina showed a mauve lap-sided block drawn pale grey); twice the tints halves the
-median, at about half again the facade parts of a 1 km chunk (20 to 40 now), so that waits on a
-headset's timing. Not carried: each building's own sash (the slice holds 11 window divisions, and
+its band ends, and tints each building by the nearest of a few of its look's finish colours (the
+picture is painted in the look's brightest finish so every tint is at or under one). Until Dec 23
+the slice's 40-odd tints were shared by wall area, at most 6 a look, so a look of few buildings in
+wide colours had one tint for all: the brick block left of Pier 39, ochre in the game, was drawn in
+its look's red. Now 56 are shared in two steps (`allotTints`): first to the looks whose typical
+miss passes 0.06, the widest first, then where they cut the walls' summed miss most. A building's
+own colour against its tint (the largest channel's difference in levels of 255, over the wall
+area; `scene.json` `city.facades.tintMiss`): 14.4 at the median and 23.2 at the 90th percentile,
+where the share by area gave 13.2 and 26.7. At most 65 facade parts in a 1 km chunk (was about
+40); 96 tints would bring the median lower at up to 109 parts, which waits on a headset's timing. Not carried: each building's own sash (the slice holds 11 window divisions, and
 four fifths of the wall is drawn in its look's representative's, not its own), glass
 stock (but the towers'), seed-dependent rooms and lit windows (a look shows its representative's);
 the cornice at a roof's edge and the plinth at a wall's foot; the reflection following the eye;

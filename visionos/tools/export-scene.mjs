@@ -260,6 +260,48 @@ function cluster(colors, k) {
   return { centres, of: (c) => nearest(centres, c) };
 }
 const dist2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+
+/**
+ * Each look's number of tints, `total` in all and no look past `most`: one each; then, while any
+ * look's typical miss (the root of the area-weighted mean squared distance from a building's finish
+ * to its tint) passes TINT_MISS, one more to the look that misses most; then the rest where they
+ * most lower the walls' summed miss (area x squared distance). Shared by wall area alone, a look of
+ * few buildings in many finishes had one tint for all (the ochre brick block by Pier 39 drawn in the
+ * red of its look); by the typical miss alone, the big stucco looks went short.
+ */
+function allotTints(finishes, total, most) {
+  const fits = new Map();
+  const fit = (id, k) => {
+    const key = `${id}|${k}`;
+    if (!fits.has(key)) {
+      const c = cluster(finishes.get(id), k);
+      let sum = 0, area = 0;
+      for (const [f, w] of finishes.get(id)) { const v = f.split(',').map(Number); sum += w * dist2(v, c.centres[c.of(v)]); area += w; }
+      fits.set(key, { sum, typical: Math.sqrt(sum / Math.max(area, 1e-9)) });
+    }
+    return fits.get(key);
+  };
+  const count = new Map([...finishes.keys()].map((id) => [id, 1]));
+  const open = (id) => count.get(id) < most && count.get(id) < finishes.get(id).size;
+  let left = total - count.size;
+  for (; left > 0; left--) {
+    let worst = null;
+    for (const id of count.keys()) if (open(id) && fit(id, count.get(id)).typical > TINT_MISS && (!worst || fit(id, count.get(id)).typical > fit(worst, count.get(worst)).typical)) worst = id;
+    if (!worst) break;
+    count.set(worst, count.get(worst) + 1);
+  }
+  for (; left > 0; left--) {
+    let best = null, gain = 1e-12;
+    for (const id of count.keys()) {
+      if (!open(id)) continue;
+      const g = fit(id, count.get(id)).sum - fit(id, count.get(id) + 1).sum;
+      if (g > gain) { gain = g; best = id; }
+    }
+    if (!best) break;
+    count.set(best, count.get(best) + 1);
+  }
+  return count;
+}
 function nearest(centres, c) { let j = 0, d = Infinity; centres.forEach((m, i) => { const e = dist2(m, c); if (e < d) { d = e; j = i; } }); return j; }
 
 // ---------- generated textures ----------
@@ -309,8 +351,10 @@ function windowTextures(glazing, size = 128) {
 /** Glazing classes: blank walls, then three window layouts. The class's own glazing picks the cell texture. */
 const GLAZING = [{ id: 'blank', max: 0.2, g: 0 }, { id: 'low', max: 0.5, g: 0.35 }, { id: 'mid', max: 0.75, g: 0.62 }, { id: 'high', max: 1.01, g: 0.86 }];
 const glazingClass = (g) => GLAZING.findIndex((c) => g < c.max);
-/** About how many tints the slice's facade looks share, by wall area, and the most one look takes. */
-const FACADE_TINTS = 40, FACADE_TINT_MOST = 6;
+/** How many tints the slice's facade looks share (allotTints), and the most one look takes. */
+const FACADE_TINTS = 56, FACADE_TINT_MOST = 6;
+/** A look's typical finish miss (linear) above which it is given tints first (allotTints). */
+const TINT_MISS = 0.06;
 /** A wall polygon ({ p, uv }) cut where its uv v (metres above the wall's base) is `at`: [below, above]. */
 function splitAtHeight(poly, at) {
   const below = [], above = [];
@@ -1206,8 +1250,17 @@ async function exportCity(slice) {
     const map = lookFinishes.get(lookOf(info).id) ?? lookFinishes.set(lookOf(info).id, new Map()).get(lookOf(info).id);
     map.set(finishKey(info.finish), (map.get(finishKey(info.finish)) ?? 0) + info.area);
   }
-  const totalWall = facades.record.styles.reduce((t, st) => t + st.wallM2, 0);
-  const tints = new Map([...lookFinishes].map(([id, map]) => [id, cluster(map, Math.max(1, Math.min(FACADE_TINT_MOST, Math.round(FACADE_TINTS * looks.get(id).wallM2 / totalWall))))]));
+  const allotted = allotTints(lookFinishes, FACADE_TINTS, FACADE_TINT_MOST);
+  const tints = new Map([...lookFinishes].map(([id, map]) => [id, cluster(map, allotted.get(id))]));
+  // (how far a building's own finish is from its tint: the largest channel's difference in levels of
+  // 255, over the wall area, at the median and the 90th percentile)
+  const tintMiss = [];
+  for (const [id, map] of lookFinishes) for (const [f, w] of map) {
+    const v = f.split(',').map(Number), c = tints.get(id).centres[tints.get(id).of(v)];
+    tintMiss.push([Math.max(...v.map((x, k) => Math.abs(x - c[k]))) * 255, w]);
+  }
+  tintMiss.sort((a, b) => a[0] - b[0]);
+  const missAt = (q) => { const all = tintMiss.reduce((t, m) => t + m[1], 0); let run = 0; for (const [d, w] of tintMiss) if ((run += w) >= q * all) return Math.round(d * 10) / 10; return 0; };
   const facadeImages = new Map();
   const facadeImage = (file) => facadeImages.get(file) ?? facadeImages.set(file, image(`facade-${file.replace(/\.png$/, '')}`, facades.files.get(file))).get(file);
   const matFacade = (look, j, part) => material(`facade-${look.id}-${j}${part === 'ground' ? '-ground' : ''}`, () => {
@@ -1219,7 +1272,7 @@ async function exportCity(slice) {
       normalTex: facadeImage(piece.files.normal.file), emissive: [peak, peak, peak], emissiveTex: facadeImage(piece.files.glow.file), facade: look.id, piece: part,
     };
   });
-  const facadeStats = { walls: 0, triangles: 0, split: 0, plain: 0 };
+  const facadeStats = { walls: 0, triangles: 0, split: 0, plain: 0, tints: [...allotted.values()].reduce((a, b) => a + b, 0), tintMiss: { median: missAt(0.5), p90: missAt(0.9), p99: missAt(0.99) } };
 
   // chunks of 2 x 2 tiles
   const chunks = new Map();
