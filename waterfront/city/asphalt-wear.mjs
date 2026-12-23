@@ -44,7 +44,7 @@ const STREET = /* glsl */ `
       // (a line thinner than a pixel keeps its share of the pixel: it thins out, it does not break into dots)
       float tar = ( 1.0 - smoothstep( 0.03, 0.045 + fcPixelM, tarM ) ) * tarFade * min( 1.0, 0.09 / ( 0.045 + fcPixelM ) );
       tone *= 1.0 - 0.52 * tar;
-      fcWearGloss += 0.34 * tar;
+      fcWearGloss += 0.08 * tar; // (more shine turns a seam into a pale line against the sun)
     }
     // Grit and leaf dust the sweeper leaves, broken up so it never reads as a painted stripe.
     float grit = ( 1.0 - smoothstep( 0.25, 1.35, edgeM + ( fcN( fcP * 0.8 ) - 0.5 ) * 0.9 ) ) * ( 0.35 + 0.65 * fcG );
