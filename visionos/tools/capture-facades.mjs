@@ -22,7 +22,7 @@
 //
 // The shader reads the eye per pixel (the room behind the glass shifts, the reflection follows the
 // view); a picture keeps one: a street viewer looking up at 15 degrees from 30 degrees off the
-// wall's normal (`EYE`). The facade kit's repeat is stretched by a few percent so a whole number of
+// wall's normal (`EYE`; a shop floor's piece, 9.5 degrees: `GROUND_EYE`). The facade kit's repeat is stretched by a few percent so a whole number of
 // repeats fits the piece (`kitStretch`, facade-styles.mjs). Both are the capture's two changes to
 // the game's shader text; the piece of wall carries the representative building's attributes as
 // characterizeBuildings sets them. The clear look's wetness and night (city/surface.js
@@ -65,7 +65,19 @@ const TOOL = 'visionos/tools/capture-facades.mjs';
 export const FACADE_PPM = 32;
 /** The street viewer every picture is drawn for: 30 degrees off the wall's normal, looking up 15 degrees. */
 const AZ = 30, EL = 15;
-export const EYE = Object.freeze([Math.sin(AZ * Math.PI / 180) * Math.cos(EL * Math.PI / 180), -Math.sin(EL * Math.PI / 180), Math.cos(AZ * Math.PI / 180) * Math.cos(EL * Math.PI / 180)]);
+const eyeAt = (az, el) => Object.freeze([Math.sin(az * Math.PI / 180) * Math.cos(el * Math.PI / 180), -Math.sin(el * Math.PI / 180), Math.cos(az * Math.PI / 180) * Math.cos(el * Math.PI / 180)]);
+export const EYE = eyeAt(AZ, EL);
+/**
+ * The shop floor's viewer looks up less: 9.5 degrees. The game's glass reflects the sky by how far
+ * up the viewer looks at it (the street blocks the sky below 0.42 of reflected height,
+ * materials.ts `skyline`) and more the more obliquely (`veil`). Over the drive's own views (rays
+ * from the cab's eye every 20 m of the assisted drive into the slice's walls, by solid angle) the
+ * terms average what one viewer at 15 degrees sees over a whole wall (day reflection 0.037 against
+ * 0.038), but below a shop band's 7.5 to 8.5 m a shop's display glass averages a viewer at 9.5 to
+ * 10 degrees: drawn at 15, the towers' lobby glass reflected half as much again as the game's.
+ */
+const GROUND_EL = 9.5;
+export const GROUND_EYE = eyeAt(AZ, GROUND_EL);
 /** The game's shader lines the capture changes, and what to. */
 export const SHADER_EDITS = Object.freeze({
   eye: ['vec3 eye = normalize( cameraPosition - vFcBuildingWorld );', 'vec3 eye = normalize( fcCaptureEye );'],
@@ -313,7 +325,7 @@ export async function captureFacades({ only = null } = {}) {
         const even = (v) => Math.max(2, 2 * Math.round(v / 2));
         const W = even(piece.w * FACADE_PPM), H = even(piece.h * FACADE_PPM);
         const t0 = Date.now();
-        const raw = await page.evaluate(pageRender, { piece: { ...piece, W, H }, rep: s.rep, finish: s.finish, eye: EYE, fog, scale: 2 });
+        const raw = await page.evaluate(pageRender, { piece: { ...piece, W, H }, rep: s.rep, finish: s.finish, eye: part === 'ground' ? GROUND_EYE : EYE, fog, scale: 2 });
         if (errors.length) throw new Error(errors.join('\n'));
         const read = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, floats(v)]));
         const { pictures, stats } = piecePictures(read, W, H);
@@ -373,7 +385,7 @@ export async function captureFacades({ only = null } = {}) {
       format: FACADES_FORMAT, formatVersion: FACADES_FORMAT_VERSION,
       inputs: facadeInputs(),
       source: 'src/render/materials.ts createSharedMaterials().building (waterfront/city/surface.js createCityMaterials), with facade-textures.ts loadFacadeTextures and window-atlas.ts loadWindowAtlas, as waterfront/city.js draws the city',
-      ppm: FACADE_PPM, halfPictures: ['glow', 'mr'], eye: EYE.map((v) => +v.toFixed(6)), look, fog, shaderEdits: SHADER_EDITS,
+      ppm: FACADE_PPM, halfPictures: ['glow', 'mr'], eye: EYE.map((v) => +v.toFixed(6)), groundEye: GROUND_EYE.map((v) => +v.toFixed(6)), look, fog, shaderEdits: SHADER_EDITS,
       wallM2: total, folds, styles: out,
       air: { source: 'waterfront/city-air/shaders.js installCityAir (fcAirWall), as waterfront/city.js createCityAir wraps the building material', tolerance: AIR_TOLERANCE, worst: airWorst, cases: airCases,
         roofs: { tolerance: AIR_ROOF_TOLERANCE, worst: roofWorst, cases: roofCases } },

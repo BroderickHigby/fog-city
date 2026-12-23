@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "23da7447c7984ad4"
  },
- "sceneVersion": "55e7bd564a13a477",
+ "sceneVersion": "60d62d1b539e0f19",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -748,7 +748,7 @@
   },
   "facades": {
    "source": "src/render/materials.ts createSharedMaterials().building (waterfront/city/surface.js createCityMaterials), with facade-textures.ts loadFacadeTextures and window-atlas.ts loadWindowAtlas, as waterfront/city.js draws the city",
-   "record": "9de20571bd53841baaa92504080fd11e1ea503411380bc1bc1f723e3bb93416f",
+   "record": "ad6c757967ca8ba97bc98b57d12595a6c15a27599896bad7292a0a9803db1e5a",
    "looks": 22,
    "ppm": 32,
    "materials": 68,
@@ -61581,7 +61581,7 @@
   }
  },
  "files": {
-  "city.fcm": "c86491243e43fdf18a990f12dffe214239309b10054f2b81577307f45c829fc4",
+  "city.fcm": "0b01f71e2c002ce72944b4e0e5c67cf8b22ed72095fa7f55d8f076a226ae193d",
   "road-patches.fcm": "9437a0e12875603d5ec78c92a1d2186530e5d06aacb0f79f7e11cf8b389911e1",
   "side-curbs.fcm": "e6cd2d348bd23a7b05b0915149251a993de17801dc3126a151ec2b5338b8f971",
   "far-city.fcm": "eed3bc3f62f954b6c9aa9ca37883fbc1b88ac756a8824f03a5304e6141de79c5",

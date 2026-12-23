@@ -12,7 +12,7 @@ import { SCENE_DIR } from '../tools/export-scene.mjs';
 import { SCENERY_DIR } from '../tools/capture-scenery.mjs';
 import { readFCMesh } from '../tools/fcmesh.mjs';
 import { characterizeSlice, facadeStyles, facadeKey, kitLayerFor, glassStock, FACADE_LAYERS, airWall, airWallClass, AIR_ROOFS, airRoofClass, airRoofShade } from '../tools/facade-styles.mjs';
-import { readFacades, facadesStale, FACADES_FILE, FACADE_PPM, EYE, AIR_TOLERANCE, AIR_ROOF_TOLERANCE } from '../tools/capture-facades.mjs';
+import { readFacades, facadesStale, FACADES_FILE, FACADE_PPM, EYE, GROUND_EYE, AIR_TOLERANCE, AIR_ROOF_TOLERANCE } from '../tools/capture-facades.mjs';
 import { facadeGrid } from '../../src/render/tile-geometry.ts';
 
 const sha = (data) => createHash('sha256').update(data).digest('hex');
@@ -109,6 +109,10 @@ test("each look's pictures are a whole number of the game's window cells, read b
   const { record, files } = readFacades();
   assert.equal(record.ppm, FACADE_PPM);
   assert.deepEqual(record.eye, EYE.map((v) => +v.toFixed(6)));
+  // (a shop floor's piece is drawn for the viewer the drive's own views average below a shop band,
+  // looking up less than over a whole wall, from as far off the wall's normal)
+  assert.deepEqual(record.groundEye, GROUND_EYE.map((v) => +v.toFixed(6)));
+  assert.ok(-GROUND_EYE[1] < -EYE[1] && Math.abs(Math.atan2(GROUND_EYE[0], GROUND_EYE[2]) - Math.atan2(EYE[0], EYE[2])) < 1e-12);
   for (const s of record.styles) {
     const grid = facadeGrid(s.rep.storeyM, s.rep.glazing), tile = s.tile;
     assert.ok(Math.abs(tile.upper.w - tile.columns * grid.colW) < 1e-9 && Math.abs(tile.upper.h - tile.floors * grid.floorH) < 1e-9, `${s.id}: whole cells`);
@@ -135,7 +139,13 @@ test("each look's pictures are a whole number of the game's window cells, read b
       if (s.layer === 'curtain') assert.ok(metal > 100); else assert.equal(metal, 0);
       // the glow is the glass's sky: brightest where the panes are, under the look's peak
       assert.ok(piece.files.glow.peak > 0.02 && piece.files.glow.peak < 0.5);
-      if (s.layer === 'curtain') assert.ok(piece.stats.glowMean[2] > piece.stats.glowMean[0], `${s.id}: blue sky in the glass`);
+      // (the towers' glass reflects blue sky to a viewer looking up at it; their lobby glass, drawn for
+      // the lower viewer of a shop floor, reflects more of the street: less sky, less blue)
+      if (s.layer === 'curtain' && part === 'upper') assert.ok(piece.stats.glowMean[2] > piece.stats.glowMean[0], `${s.id}: blue sky in the glass`);
+      if (s.layer === 'curtain' && part === 'ground') {
+        const up = s.pieces.upper.stats.glowMean, g = piece.stats.glowMean;
+        assert.ok(g.every((v, k) => v < up[k]) && g[2] / g[0] < up[2] / up[0], `${s.id}: the lobby's glass reflects less sky than the floors above`);
+      }
     }
   }
   // the towers' glass reads lighter than the homes' walls are dark: glass over most of a curtain wall

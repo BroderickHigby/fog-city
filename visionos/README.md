@@ -3831,6 +3831,14 @@ The cloud cannot measure or judge these:
     sheen, `GRASS_FINISH`); if `specular` only adds, the bay should leave it unset and the grass's
     sheen needs the same custom material as the leaves. Note the frame time against the previous
     build (half the leaf fragments).
+77. **The walls' colours and the shop glass** (Dec 23: `GROUND_EYE`, the facades' tints): at
+    metre 2,900 (the three-storey block on the left past the glass entrance, violet in the game)
+    and metre 1,500 (the long clapboard block on the left, warm grey in the game), say what colour
+    the walls read; if blue-grey, note the frame time and draw calls with the city drawn whole
+    (`-cityDrawM 2500`) so the 112-tint export (twice the facade parts) can be weighed, or a shader
+    graph material that reads a colour per vertex. At the deco block's shop band at metre 2,300 and
+    the downtown towers' lobbies from the Embarcadero, say whether the display glass looks as dark
+    as the game's at street level or still mirrors the sky.
 
 ## Street scenery from the running game
 
@@ -4457,7 +4465,18 @@ representative building's attributes, and reads back what the shader hands the l
 its glow (the sky the glass reflects, `fcDayReflection`, and the few rooms the clear look lights),
 its roughness and metal, and its shaded normal (reveals, sills, frames, mullions, the kit's bumps).
 A picture keeps one eye where the shader reads it per pixel: a street viewer looking up 15 degrees
-from 30 degrees off the wall. The kit's repeat is stretched by a few percent to fit the piece a
+from 30 degrees off the wall, and for a shop floor's piece 9.5 degrees (`GROUND_EYE`, Dec 23). The
+game's glass reflects the sky by how far up its viewer looks (the street hides the sky below 0.42
+of reflected height, `skyline`) and more the more obliquely (`veil`), so one picture is right for
+one view. Measured over the drive's own views (rays from the cab's eye every 20 m of the assisted
+drive, 75 degrees either side of ahead and 9 down to 45 up, into the slice's walls by their
+footprints, weighted by solid angle; scratch `window-views.mjs`), the game's day reflection
+averages 0.037 over a whole wall and the 15-degree viewer gives 0.038: right on the whole, though a
+ground floor seen near eye level reflects half as much as drawn (0.020) and the floors above a
+little more (0.047). A shop band's display glass, which only the six looks with a ground piece
+have (the downtown towers' lobbies and the deco blocks at metres 2,300 and 2,900), averages a viewer
+at 9.5 to 10 degrees below its 7.5 to 8.5 m; drawn at 15, it reflected half as much again as the
+game's (the ground pieces' glow is now 0.7 of what it was). The kit's repeat is stretched by a few percent to fit the piece a
 whole number of times. The export lays each look on its buildings at their own column width and
 storey height (u along the wall, v up from the piece's first floor), cuts a shop look's walls where
 its band ends, and tints each building by the nearest of a few of its look's finish colours (the
@@ -4475,7 +4494,17 @@ lightness miss. A building's own colour against its tint (the largest channel's 
 levels of 255, over the wall area; `city.facades.tintMiss`): 10.3 at the median and 19.6 at the
 90th percentile (18.0 clustered in linear light; 14.4 and 23.2 before city-air's repaint below, and
 the share by area gave 13.2 and 26.7). At most 65 facade parts in a 1 km chunk (was about 40); 96
-tints would bring the median lower at up to 109 parts, which waits on a headset's timing.
+tints would bring the median lower at up to 109 parts, which waits on a headset's timing. Measured
+again on Dec 23 against the game's own shots: a clapboard look's three tints draw a tan block at
+metre 1,500 (finish 0.40/0.36/0.31) and a lavender one at 2,900 (0.40/0.36/0.38) in the same near
+grey, which the shade's sky light turns blue-grey where the game's reads warm grey and violet. In
+Oklab (x100, over the wall area) the miss is 1.8 at the median and 3.6 at the 90th percentile;
+112 tints (12 a look) give 1.1 and 2.1 at 2,810 facade parts over the slice against 1,348 (123 in
+the busiest chunk against 65); each chunk's own tints at its present number of parts only 1.7 and
+3.3; and weighting the walls by how much of the drive sees them (wall area over the distance from
+the drive's ways) moves nothing. A building's exact colour needs either those parts or a vertex
+colour, which RealityKit's physically based material does not read (a shader graph material
+would): both wait on the headset's draw-call timing (hardware item 77).
 
 The game repaints its walls and roofs once more. Its city-air module
 (`waterfront/city-air/shaders.js`, wrapped round the same shared building material last, by

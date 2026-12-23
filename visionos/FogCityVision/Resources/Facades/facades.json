@@ -28,7 +28,7 @@
     "public/textures/facades/window-atlas-depth.webp": "d382fbf8dc618a605e01e83ae1e0ecf8aa9811ac1671d1fce2f42d97ac64d128",
     "visionos/tools/facade-styles.mjs": "0ee30765eaa93c800647e3e4968c78bd207e8adf4a7dfad9153df34b04a4a766",
     "visionos/tools/game-facades-entry.mjs": "cce6c4890169b51efca05c7e165eef3d9c92a3bc104e2587ece70f35b2833835",
-    "visionos/tools/capture-facades.mjs": "96a41c2125987c8890d2e05927d5ccbbbf508121588bf6721f7357db9636f2ab",
+    "visionos/tools/capture-facades.mjs": "e5f840da406d6cae796de4cce11165778273f1f0518e544715369c354fac2036",
     "public/tiles/sf/t-10_0.glb": "85eb959f26de46a4476e2c16130f35c9bd0cef8c8ad2a76ea9359fc98bde0bf5",
     "public/tiles/sf/t-10_0.collider.json": "8015f96a97a7a34201a7f1618d8469d4492de351b6bd4e33828cf093315098c9",
     "public/tiles/sf/t-10_1.glb": "0d7e8a8ad92abd0837d0b1e3cae0fbb8a840d129c8d154ca520fb90be0efc1bf",
@@ -312,6 +312,11 @@
     0.482963,
     -0.258819,
     0.836516
+  ],
+  "groundEye": [
+    0.493143,
+    -0.165048,
+    0.854148
   ],
   "look": {
     "wet": 0.06,
@@ -773,16 +778,16 @@
           "height": 272,
           "stats": {
             "colourMean": [
-              0.1549,
-              0.1624,
-              0.1634
+              0.155,
+              0.1625,
+              0.1635
             ],
             "glowMean": [
-              0.0375,
-              0.0485,
-              0.0667
+              0.0271,
+              0.0336,
+              0.0442
             ],
-            "glowPeak": 0.14075,
+            "glowPeak": 0.09186,
             "roughnessMean": 0.3714,
             "metalMean": 0.0465,
             "glassShare": 0.6572
@@ -790,7 +795,7 @@
           "files": {
             "colour": {
               "file": "curtain-high-blue-ground-colour.png",
-              "sha256": "528156c93207a4fc057d98ecb3e3c7f4f1e472f559a29dbb012522ec63282b39"
+              "sha256": "073c0b9fc5ae1a181a69bb66b5d388f19fb21bf905f45b787b831f23f3ba807e"
             },
             "normal": {
               "file": "curtain-high-blue-ground-normal.png",
@@ -798,8 +803,8 @@
             },
             "glow": {
               "file": "curtain-high-blue-ground-glow.png",
-              "sha256": "8b3772bd50868121f61328676d85952921b2de398886a2249b3810dd12ad1903",
-              "peak": 0.14075
+              "sha256": "bccc6ba6d65c9c804ea5c3d932a525c1b90046909bc65c31125b3ddd534d4c95",
+              "peak": 0.09186
             },
             "mr": {
               "file": "curtain-high-blue-ground-mr.png",
@@ -931,11 +936,11 @@
               0.1542
             ],
             "glowMean": [
-              0.0419,
-              0.0429,
-              0.0441
+              0.0303,
+              0.0301,
+              0.0297
             ],
-            "glowPeak": 0.14583,
+            "glowPeak": 0.12225,
             "roughnessMean": 0.374,
             "metalMean": 0.0561,
             "glassShare": 0.6283
@@ -943,7 +948,7 @@
           "files": {
             "colour": {
               "file": "curtain-high-bronze-ground-colour.png",
-              "sha256": "9b3c3f6bc481376ee1b7a7781c554a25b14758097a4054eccc78e5fd779dea52"
+              "sha256": "51e854bd7472ea566f23d259f846ee3b9a5a17a8ccc14a43cfb35a923e032e68"
             },
             "normal": {
               "file": "curtain-high-bronze-ground-normal.png",
@@ -951,8 +956,8 @@
             },
             "glow": {
               "file": "curtain-high-bronze-ground-glow.png",
-              "sha256": "27ca653b1dc611dee54b542d94ba922de67eeca45092c53007efc9f5ae2a3abe",
-              "peak": 0.14583
+              "sha256": "0ac444f5cab0c34eaa3740b8dddb6a4f41b55e397e9b325df2dc62d408b4593c",
+              "peak": 0.12225
             },
             "mr": {
               "file": "curtain-high-bronze-ground-mr.png",
@@ -1079,16 +1084,16 @@
           "height": 252,
           "stats": {
             "colourMean": [
-              0.1578,
-              0.1698,
-              0.1606
+              0.1579,
+              0.1699,
+              0.1607
             ],
             "glowMean": [
-              0.0365,
-              0.0494,
-              0.0542
+              0.0273,
+              0.0349,
+              0.0366
             ],
-            "glowPeak": 0.11354,
+            "glowPeak": 0.07396,
             "roughnessMean": 0.3772,
             "metalMean": 0.0526,
             "glassShare": 0.6303
@@ -1096,7 +1101,7 @@
           "files": {
             "colour": {
               "file": "curtain-high-green-ground-colour.png",
-              "sha256": "9ed800864875dea2b51517cb6e9cab6810865430977d865032037ca2b615a946"
+              "sha256": "f703766f175597d7fe49e25f2554fb767db345e60d09cf7847e414934affb578"
             },
             "normal": {
               "file": "curtain-high-green-ground-normal.png",
@@ -1104,8 +1109,8 @@
             },
             "glow": {
               "file": "curtain-high-green-ground-glow.png",
-              "sha256": "db2eb03fdbfce9917fb6f1ce56c6751c901b8734bcf1da4a0c0dcc4f485d4881",
-              "peak": 0.11354
+              "sha256": "a3b57a6556d38d6825cdaf5b1fa05f6957786af14e5fd2b3c716f61f608093d6",
+              "peak": 0.07396
             },
             "mr": {
               "file": "curtain-high-green-ground-mr.png",
@@ -1232,16 +1237,16 @@
           "height": 250,
           "stats": {
             "colourMean": [
-              0.164,
+              0.1641,
               0.1645,
               0.1569
             ],
             "glowMean": [
-              0.0401,
-              0.0449,
-              0.0519
+              0.0294,
+              0.0316,
+              0.0349
             ],
-            "glowPeak": 0.11191,
+            "glowPeak": 0.07288,
             "roughnessMean": 0.3818,
             "metalMean": 0.056,
             "glassShare": 0.6223
@@ -1249,7 +1254,7 @@
           "files": {
             "colour": {
               "file": "curtain-high-grey-ground-colour.png",
-              "sha256": "d46f108874d6f5332118b20942a64249074d0e9b6e1d3efbb3a7f3a86e859439"
+              "sha256": "90b97c0fd7759096fc5014905f18a60e42c2c2a29db303e93cf542b12294d22e"
             },
             "normal": {
               "file": "curtain-high-grey-ground-normal.png",
@@ -1257,8 +1262,8 @@
             },
             "glow": {
               "file": "curtain-high-grey-ground-glow.png",
-              "sha256": "336fbf085427233ba231ab76906c26ed5db8cf0176b8330d76ee6f5664b2d6fb",
-              "peak": 0.11191
+              "sha256": "9aa5b7292030a133bf481444e63ee0c2b566d946a356c9de892010278ef8fec7",
+              "peak": 0.07288
             },
             "mr": {
               "file": "curtain-high-grey-ground-mr.png",
@@ -1395,11 +1400,11 @@
               0.1881
             ],
             "glowMean": [
-              0.0253,
-              0.0299,
-              0.0321
+              0.0194,
+              0.0217,
+              0.022
             ],
-            "glowPeak": 0.06761,
+            "glowPeak": 0.04946,
             "roughnessMean": 0.4278,
             "metalMean": 0.0432,
             "glassShare": 0.5362
@@ -1407,7 +1412,7 @@
           "files": {
             "colour": {
               "file": "curtain-mid-green-ground-colour.png",
-              "sha256": "d5413210c55e949730f337c47b3dbb88bc598417e79dc92869eef34c5f4179e0"
+              "sha256": "ff00d152cbca8306b01f88c2b55bec693ded41b3095833fbcaef6fec0c33bb0d"
             },
             "normal": {
               "file": "curtain-mid-green-ground-normal.png",
@@ -1415,8 +1420,8 @@
             },
             "glow": {
               "file": "curtain-mid-green-ground-glow.png",
-              "sha256": "38e6cb52d2241052c347bf3e753588d1859f2fd3ed72247cc993e1a52181efa5",
-              "peak": 0.06761
+              "sha256": "97c21b43954263dc7016e5c11607507fe976cf4b65d0545baa97db82a59669f9",
+              "peak": 0.04946
             },
             "mr": {
               "file": "curtain-mid-green-ground-mr.png",
@@ -1738,16 +1743,16 @@
           "height": 238,
           "stats": {
             "colourMean": [
-              0.3729,
-              0.3094,
-              0.2933
+              0.373,
+              0.3095,
+              0.2934
             ],
             "glowMean": [
-              0.0119,
-              0.0132,
-              0.0143
+              0.0092,
+              0.0098,
+              0.0101
             ],
-            "glowPeak": 0.1107,
+            "glowPeak": 0.10079,
             "roughnessMean": 0.2626,
             "metalMean": 0,
             "glassShare": 0.4413
@@ -1755,7 +1760,7 @@
           "files": {
             "colour": {
               "file": "deco-mid-ground-colour.png",
-              "sha256": "ade39aa4dfda633aa857ad7c3f1be3d76890a25dd8afb5d34099977fdaed969a"
+              "sha256": "a13632d303ed45d3099c6df2b44a5939779f62404df87636ea78a815d0ce8668"
             },
             "normal": {
               "file": "deco-mid-ground-normal.png",
@@ -1763,8 +1768,8 @@
             },
             "glow": {
               "file": "deco-mid-ground-glow.png",
-              "sha256": "7fa3949c63818da88735e6b90cb37cf8f7903f78f401bfcd9c053b115c01bc97",
-              "peak": 0.1107
+              "sha256": "167d0cc99bcc9b8a1f6d4d9d0421f00d86ebe86463d78fdc2ca173aa887f9073",
+              "peak": 0.10079
             },
             "mr": {
               "file": "deco-mid-ground-mr.png",
