@@ -23,6 +23,8 @@
 //     [--no-kerb-whole]          (every neighbourhood kerb car the scenery's box car; else the nearest drawn whole from the
 //                                fleet's models as the app's KerbWholeCars draws the core's choice, from the cab, or with --eye
 //                                chosen from the eye as if the cab stood there)
+//     [--no-public-art]          (none of the public art beside the course; else each piece's model at the level its
+//                                distance from the camera gives, as the app's PublicArtPieces shows them)
 //     [--no-parked]              (none of the waterfront's kerb-parked fleet; else the core's parked cars within their reach,
 //                                each in the model of its distance tier as the app's ParkedCars draws them, from the cab or the eye)
 //     [--no-trail-riders]        (no cyclists on the Marina trail; else the drive's bikes where the core has them now, or with
@@ -634,6 +636,20 @@ camera.lookAt(eye.x + Math.sin(h) * 10, eye.y - (chase ? 1.2 : 0.4) - 10 * Math.
 // (--eye=x,y,z --to=x,y,z: a camera standing anywhere in the world, looking at a point)
 const at = ${JSON.stringify(args.find((a) => a.startsWith('--eye='))?.slice(6) ?? '')}, to = ${JSON.stringify(args.find((a) => a.startsWith('--to='))?.slice(5) ?? '')};
 if (at && to) { camera.position.set(...at.split(',').map(Number)); camera.lookAt(...to.split(',').map(Number)); camera.fov = ${opt('fov', 90)}; camera.updateProjectionMatrix(); }
+// (the public art beside the course as PublicArtPieces.swift stands it: each piece at its place turned
+// by its yaw about +y, its near model within 110 m of the camera, the promenade's ribbon within 900,
+// else its far one within 700, as the core's art levels choose; --no-public-art: none)
+if (${!args.includes('--no-public-art')} && scene.publicArt) {
+  const shapes = new Map((await loadFCM(scene.publicArt.file, false)).map((o) => [o.name, o]));
+  for (const item of scene.publicArt.items) {
+    const d = Math.hypot(item.position[0] - camera.position.x, item.position[2] - camera.position.z);
+    const names = item.id === 'promenade-ribbon' ? (d < 900 ? item.near : []) : d < 110 ? item.near : d < 700 ? item.far : [];
+    const g = new T.Group();
+    g.position.fromArray(item.position); g.rotation.y = item.yaw;
+    for (const n of names) if (shapes.has(n)) g.add(shapes.get(n));
+    if (g.children.length) world.add(g);
+  }
+}
 if (watch && rivalChassis[watch]) {
   // beside the watched car's left front, looking in at the driver's seat
   const ch = rivalChassis[watch], at = ${args.includes('--behind')} ? new T.Vector3(1.6, 1.5, 6.5) : new T.Vector3(-3.2, 1.7, -1.6), to = ${args.includes('--behind')} ? new T.Vector3(0, 0.7, 1.5) : new T.Vector3(-0.35, 1.0, 0.1);
