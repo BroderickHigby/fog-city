@@ -53,13 +53,17 @@ try {
   assert.ok(await page.evaluate(() => globalThis.__fogMultiplayer.propose('wharf')));
   await until('on the grid', () => globalThis.__fogMultiplayer.info().race.mine);
   const first = (await info()).race.id;
+  await until('two computer drivers stand on the grid', () => { const m = globalThis.__fogMultiplayer.info(); return m.fill.length === 2 && m.fill.every((f) => m.cars.some((c) => c.slot === f.slot && c.loaded && c.shown)); });
   await until('racing', () => globalThis.__fogMultiplayer.info().race.mine?.started);
+  await until('the computer drivers are on their way', () => { const m = globalThis.__fogMultiplayer.info(); return m.fill.every((f) => f.metre > 15) && m.ui.standings?.length === 4; });
+  await shot('race');
   await until('the result', () => globalThis.__fogMultiplayer.info().ui.result);
+  assert.equal((await info()).ui.result.filter((row) => row.includes('(computer)')).length, 2, 'the result has the computer drivers too');
   await shot('result');
   await page.evaluate(() => [...document.querySelectorAll('#mp-result button')].find((b) => b.textContent === 'Race again').click());
   await until('racing the same course again', (id) => { const r = globalThis.__fogMultiplayer.info().race; return r.id > id && r.course === 'wharf' && r.mine; }, first);
   await page.evaluate(() => { const r = globalThis.__fogMultiplayer; r.answer('quit'); });
-  await until('out of the race', () => !globalThis.__fogMultiplayer.info().race.mine);
+  await until('out of the race, and its computer drivers are gone', () => { const m = globalThis.__fogMultiplayer.info(); return !m.race.mine && !m.fill.length; });
   assert.ok(await away() > 500, 'the race took the car away from the friend');
   // (the friend drives that race to its end: nobody can be put beside a driver in a race)
   await until('the friend is out of the race', () => ['idle', 'result'].includes(globalThis.__fogMultiplayer.info().race.phase));

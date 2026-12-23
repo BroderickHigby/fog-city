@@ -57,6 +57,13 @@ from the places the cars send anyway. A driver in a race cannot join, and a race
 The numbers are `TAG` in `waterfront/multiplayer/protocol.mjs`.
 `node scripts/qa/waterfront/multiplayer-tag.mjs` plays a round in a browser against a scripted driver.
 
+## Computer drivers
+
+A race with fewer than four people gets computer drivers up to four cars (`waterfront/multiplayer/fillers.mjs`).
+The room knows nothing about them: where each one is comes only from the course, the race's id and the room's
+clock, so every browser in the race draws the same cars and gets the same times. They keep to their line and
+cannot be pushed. Their names end in "(computer)", and the results the room keeps count people only.
+
 ## Who is online
 
 Every open game (not only those in a room) keeps one more socket, to `/mp/online` (`online.mjs`; client

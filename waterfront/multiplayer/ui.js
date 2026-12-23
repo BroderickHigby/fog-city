@@ -391,7 +391,7 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
       courseSelect.disabled = raceBtn.disabled;
       quitBtn.hidden = !(mine && (phase === 'grid' || phase === 'countdown' || phase === 'racing'));
       const byName = view.by !== undefined && ctx.nameOf && ctx.players.has(view.by) ? ctx.nameOf(view.by) : shownName({ name: view.byName });
-      raceLine.textContent = phase === 'idle' || phase === 'result' ? (ctx.blocked ?? 'Everyone in the room is asked to join. One driver can race the clock.')
+      raceLine.textContent = phase === 'idle' || phase === 'result' ? (ctx.blocked ?? 'Everyone in the room is asked to join. With fewer than four, computer drivers fill the grid.')
         : phase === 'gather' ? byName + ' is starting ' + name + '.'
           : phase === 'racing' || phase === 'countdown' ? 'Racing ' + name + ': ' + names(view.entrants, ctx).join(', ') + '.' : 'On the grid: ' + name + '.';
       // the offer card
