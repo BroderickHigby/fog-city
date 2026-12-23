@@ -28,7 +28,10 @@
 // Options:
 //   --dist <dir>      serve a built copy (compressed like the public host) | --url <url>  a running server
 //   --port <n>        port for --dist (default 5131)
-//   --mbps <n>        limit the download speed, with 40 ms latency (default: no limit)
+//   --mbps <n>        limit the download speed, with 40 ms latency (default: no limit), with the browser's
+//                     DevTools throttle (Chromium only; installed Chrome does not apply it to workers)
+//   --line <n>        limit it on the test server instead (qa/waterfront/line.mjs, with --dist): every
+//                     request of the page and its workers, also in WebKit
 //   --cpu <n>         slow the main thread n times (Chrome's CPU throttle)
 //   --visits <n>      loads in the same browser profile (default 2: the second one uses the stage
 //                     times the first one stored; the network cache is off for both)
@@ -38,12 +41,13 @@
 //   --chrome          use installed Google Chrome and its real GPU (default: Playwright's Chromium with
 //                     software WebGL, where the first frame alone takes about ten seconds; CHROMIUM_PATH
 //                     names another binary)
-//   --webkit          use Playwright's WebKit, the engine of Safari (no --mbps and no --cpu there, and
-//                     the second visit reads from the browser's cache)
+//   --webkit          use Playwright's WebKit, the engine of Safari (no --mbps and no --cpu there: use
+//                     --line; the second visit reads from the browser's cache)
 //   --json <file>     also write the samples
 // Exit code 1: no bar, a bar that went back or was not removed after the first frame, a page error,
 // or --max-gap.
 import { serveDir } from '../../serve-waterfront.mjs';
+import { createLine } from './line.mjs';
 import { AFTER_FRAME } from '../../../waterfront/load-time/after-frame.mjs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -56,9 +60,12 @@ const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../.
 const { chromium, webkit } = createRequire(path.join(ROOT, 'package.json'))('@playwright/test');
 
 let server = null, base = opt('url');
+const lineMbps = Number(opt('line', 0));
+if (lineMbps > 0 && !opt('dist')) { console.error('--line needs --dist'); process.exit(2); }
 if (opt('dist')) {
   const port = Number(opt('port', 5131));
-  server = await serveDir(path.resolve(opt('dist')), port, { compress: /\.(html|js|mjs|css|json|map|svg|txt|glb|bin)$/ });
+  server = await serveDir(path.resolve(opt('dist')), port, { compress: /\.(html|js|mjs|css|json|map|svg|txt|glb|bin)$/,
+    line: lineMbps > 0 ? createLine({ mbps: lineMbps }) : null });
   base = `http://127.0.0.1:${port}/`;
 }
 if (!base) { console.error('need --dist <dir> or --url <url>'); process.exit(2); }
@@ -67,7 +74,8 @@ const mbps = Number(opt('mbps', 0)), cpu = Number(opt('cpu', 0)), visits = Numbe
 const maxGap = opt('max-gap') === undefined ? null : Number(opt('max-gap'));
 
 const safari = flag('webkit');
-if (safari && (mbps > 0 || cpu > 1)) { console.error('--webkit has no --mbps and no --cpu'); process.exit(2); }
+if (safari && (mbps > 0 || cpu > 1)) { console.error('--webkit has no --mbps and no --cpu (use --line for the speed)'); process.exit(2); }
+if (mbps > 0 && lineMbps > 0) { console.error('use --mbps or --line, not both'); process.exit(2); }
 const browser = safari ? await webkit.launch() : await chromium.launch(flag('chrome')
   ? { channel: 'chrome', headless: true, args: ['--mute-audio'] }
   : { executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
@@ -250,6 +258,6 @@ if (planReport) {
 }
 const last = runs.at(-1);
 if (maxGap !== null && last && Math.abs(last.worstGapPoints) > maxGap) errors.push(`worst gap ${last.worstGapPoints} points is more than ${maxGap}`);
-if (opt('json')) writeFileSync(opt('json'), JSON.stringify({ base, mbps, cpu, runs, planReport, errors }, null, 1));
+if (opt('json')) writeFileSync(opt('json'), JSON.stringify({ base, mbps, line: lineMbps || null, cpu, runs, planReport, errors }, null, 1));
 for (const error of errors) console.error('FAIL ' + error);
 process.exit(errors.length ? 1 : 0);
