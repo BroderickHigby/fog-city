@@ -306,16 +306,6 @@ models/storefront-interiors/salon-a.glb
 models/storefront-interiors/salon-a_lod1.glb
 models/storefront-interiors/salon-b.glb
 models/storefront-interiors/salon-b_lod1.glb
-models/street-furniture/curb-kit/curb-corner.glb
-models/street-furniture/curb-kit/curb-corner_lod1.glb
-models/street-furniture/curb-kit/curb-driveway.glb
-models/street-furniture/curb-kit/curb-driveway_lod1.glb
-models/street-furniture/curb-kit/curb-inlet.glb
-models/street-furniture/curb-kit/curb-inlet_lod1.glb
-models/street-furniture/curb-kit/curb-ramp.glb
-models/street-furniture/curb-kit/curb-ramp_lod1.glb
-models/street-furniture/curb-kit/curb-straight.glb
-models/street-furniture/curb-kit/curb-straight_lod1.glb
 models/street/bench-city.glb
 models/street/bench-city_b.glb
 models/street/bench-city_b_lod1.glb
