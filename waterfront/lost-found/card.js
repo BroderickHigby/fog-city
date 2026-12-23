@@ -99,7 +99,7 @@ export function createCard({ go = () => false } = {}) {
       put('name', name, view.item.name);
       put('meta', meta, view.away === null || view.away === undefined ? '' : distanceText(view.away) + ' · ');
       put('clock', clock, clockText(c.left));
-      put('where', where, 'Owner at ' + whereText(c));
+      put('where', where, 'Owner: ' + (c.street || 'nearby') + (c.district ? ', ' + c.district : ''));
     } else if (view.state === 'returned') {
       put('name', name, view.item.name + ' given back');
       put('meta', meta, '');
@@ -109,7 +109,7 @@ export function createCard({ go = () => false } = {}) {
       put('name', name, view.item.name + ' kept');
       put('meta', meta, '');
       put('clock', clock, 'on your shelf');
-      put('where', where, 'Kept for your shelf (Career panel)');
+      put('where', where, 'See it on the Career page');
     }
     const title = view.state === 'carry' ? 'Owner at ' + whereText(c) + ': click to set the waypoint' : '';
     if (title !== texts.title) { texts.title = title; node.title = title; }

@@ -43,8 +43,8 @@ export function createPage(src) {
       el('div', { class: 'lf-head' }, el('span', { class: 'lf-glyph', text: item.glyph }), el('b', { text: item.name }),
         el('span', { class: 'lp-pill', text: clockText(c.left) + ' left', style: { marginLeft: 'auto', '--t': TONES.blue } })),
       el('p', { class: 'lp-muted', text: item.found }),
-      el('div', { class: 'lp-row' }, el('span', { text: 'The owner' }), el('b', { text: whereText(c) + (c.district ? ', ' + c.district : '') })),
-      el('div', { class: 'lp-row' }, el('span', { text: 'Give it back for' }), el('b', { text: money(c.cents) + (away !== null ? ' · ' + distanceText(away) + ' away' : '') })),
+      el('div', { class: 'lp-row' }, el('span', { text: 'Owner', style: { whiteSpace: 'nowrap' } }), el('b', { text: whereText(c) + (c.district ? ', ' + c.district : ''), style: { textAlign: 'right' } })),
+      el('div', { class: 'lp-row' }, el('span', { text: 'Give it back for', style: { whiteSpace: 'nowrap' } }), el('b', { text: money(c.cents) + (away !== null ? ' · ' + distanceText(away) + ' away' : '') })),
       el('div', { class: 'lf-acts' }, way, keep)));
   }
 
