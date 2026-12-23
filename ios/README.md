@@ -73,7 +73,7 @@ The app saves each picture from WebKit. The script also keeps the simulator's ow
 
 ### Send to App Store Connect
 
-[app-store.sh](app-store.sh) makes the App Store archive of one app, signs it and exports it, or sends it to App Store Connect. Use a released Xcode: App Review does not take an app built with a beta. Before the first upload, add the team's Apple Account in Xcode (**Settings → Accounts**) and make the app record in App Store Connect (bundle ID `fun.fogcity.player`).
+[app-store.sh](app-store.sh) makes the App Store archive of one app, signs it and exports it, or sends it to App Store Connect. Use a released Xcode (`DEVELOPER_DIR` chooses one): App Review does not take an app built with a beta, so the script stops such an upload (`FOG_CITY_ALLOW_BETA_XCODE=1` sends it for TestFlight only). Before the first upload, add the team's Apple Account in Xcode (**Settings → Accounts**) and make the app record in App Store Connect (bundle ID `fun.fogcity.player`).
 
 ```sh
 pnpm install --frozen-lockfile

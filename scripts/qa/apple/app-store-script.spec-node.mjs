@@ -25,12 +25,21 @@ function scratch() {
   return { dir, site, out: path.join(dir, 'out') };
 }
 
-function run(args, env = {}) {
+/** A stand-in for Xcode's command-line tools that reports one Xcode version. */
+function fakeXcode(build, developer) {
+  const bin = mkdtempSync(path.join(tmpdir(), 'fake-xcode-'));
+  writeFileSync(path.join(bin, 'xcodebuild'), `#!/bin/sh\n[ "$1" = -version ] && printf 'Xcode 27\\nBuild version ${build}\\n'\nexit 0\n`, { mode: 0o755 });
+  writeFileSync(path.join(bin, 'xcode-select'), `#!/bin/sh\necho '${developer}'\n`, { mode: 0o755 });
+  return bin;
+}
+const RELEASE_XCODE = fakeXcode('27B52', '/Applications/Xcode.app/Contents/Developer');
+
+function run(args, env = {}, xcode = RELEASE_XCODE) {
   const { dir } = scratch();
   const result = spawnSync('bash', [script, ...args], {
     cwd: root,
     encoding: 'utf8',
-    env: { PATH: process.env.PATH, HOME: dir, FOG_CITY_DRY_RUN: '1', FOG_CITY_ALLOW_CHANGES: '1', ...env },
+    env: { PATH: `${xcode}:${process.env.PATH}`, HOME: dir, FOG_CITY_DRY_RUN: '1', FOG_CITY_ALLOW_CHANGES: '1', ...env },
   });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
@@ -114,4 +123,26 @@ test('wrong input stops before anything runs', () => {
     assert.match(r.stderr, message);
     assert.doesNotMatch(r.stdout, /xcodebuild/);
   }
+});
+
+test('an upload stops when the Xcode is a beta, which App Review does not take', () => {
+  const s = scratch();
+  const env = { FOG_CITY_TEAM: TEAM, FOG_CITY_SITE_DIR: s.site };
+  const beta = fakeXcode('27A5209h', '/Applications/Xcode-beta.app/Contents/Developer');
+  const stopped = run(['FogCityGame', scratch().out, 'upload'], env, beta);
+  assert.equal(stopped.status, 2, stopped.stdout);
+  assert.match(stopped.stderr, /beta/);
+  assert.doesNotMatch(stopped.stdout, /xcodebuild archive/);
+  const renamed = run(['FogCityGame', scratch().out, 'upload'], env, fakeXcode('27C47', '/Users/me/Xcode-beta.app/Contents/Developer'));
+  assert.equal(renamed.status, 2, 'a beta is known by its folder name too');
+  const testflight = run(['FogCityGame', scratch().out, 'upload'], { ...env, FOG_CITY_ALLOW_BETA_XCODE: '1' }, beta);
+  assert.equal(testflight.status, 0, testflight.stderr);
+  assert.match(testflight.stdout, /Note: this Xcode is a beta/);
+  const exported = run(['FogCityGame', scratch().out], env, beta);
+  assert.equal(exported.status, 0, 'an export only notes it');
+  assert.match(exported.stdout, /Note: this Xcode is a beta/);
+  const release = run(['FogCityGame', scratch().out, 'upload'], env);
+  assert.equal(release.status, 0, release.stderr);
+  assert.match(release.stdout, /^Xcode: Xcode 27 Build version 27B52 \(\/Applications\/Xcode\.app\/Contents\/Developer\)$/m);
+  assert.doesNotMatch(release.stdout, /beta/);
 });

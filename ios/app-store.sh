@@ -17,6 +17,8 @@
 #   FOG_CITY_BUILD     the build number (default: the UTC date and time, as in macos/package.sh). It
 #                      must be higher than the last build sent for the same version.
 #   FOG_CITY_DRY_RUN=1 write the export options and print the commands, but run nothing.
+#   DEVELOPER_DIR      the Xcode to use (default: xcode-select). An upload stops when it is a beta;
+#                      FOG_CITY_ALLOW_BETA_XCODE=1 sends it anyway, for TestFlight only.
 set -euo pipefail
 usage() {
   echo "Usage: FOG_CITY_TEAM=TEAM_ID [FOG_CITY_SITE_DIR=BUILT_GAME] ios/app-store.sh FogCityGame|FogCityMac EMPTY_OUTPUT_DIRECTORY [export|upload]" >&2
@@ -56,6 +58,22 @@ if [[ -n "$key_id$issuer" ]]; then
   key=${FOG_CITY_ASC_KEY_PATH:-$HOME/.appstoreconnect/private_keys/AuthKey_$key_id.p8}
   [[ -f "$key" || -n "$dry" ]] || fail "No API key file at $key"
   auth=(-authenticationKeyPath "$key" -authenticationKeyID "$key_id" -authenticationKeyIssuerID "$issuer")
+fi
+
+# App Review refuses an app built with a beta Xcode (TestFlight takes it). A beta's build number has
+# a 5 before its last three digits and a letter at the end (27A5209h); a release's has not (27B52).
+if command -v xcodebuild > /dev/null; then
+  developer=${DEVELOPER_DIR:-$(xcode-select -p 2> /dev/null || true)}
+  xcode=$(xcodebuild -version 2> /dev/null | paste -s -d ' ' - || true)
+  echo "Xcode: $xcode ($developer)"
+  beta='Build version [0-9]+[A-Z]5[0-9]{3}[a-z]'
+  if [[ "$xcode" =~ $beta || "$developer" == *[Bb]eta* ]]; then
+    [[ "$mode" != upload || "${FOG_CITY_ALLOW_BETA_XCODE:-}" == 1 ]] ||
+      fail "This Xcode is a beta, and App Review does not take an app built with it. Set DEVELOPER_DIR to a released Xcode (FOG_CITY_ALLOW_BETA_XCODE=1 sends a build for TestFlight only)."
+    echo "Note: this Xcode is a beta. App Review does not take an app built with it."
+  fi
+elif [[ -z "$dry" ]]; then
+  fail "No xcodebuild: run this on a Mac with Xcode."
 fi
 
 # An upload names one commit: the app and the game inside it both come from it.
@@ -111,9 +129,6 @@ cat > "$out/ExportOptions.plist" <<PLIST
 </plist>
 PLIST
 
-if [[ -z "$dry" ]]; then
-  echo "Xcode: $(xcodebuild -version | paste -sd ' ' -) ($(xcode-select -p))"
-fi
 echo "Archive $scheme, build $build, team $team, commit $commit"
 archive="$out/$scheme.xcarchive"
 # The project signs a local build to run on this Mac only (no team in the repository). An archive
