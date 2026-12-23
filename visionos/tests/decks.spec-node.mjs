@@ -70,7 +70,9 @@ test('out to where the drive turns the cab back, the tyres stand where the game\
 test('a cab driven across the forecourt\'s apron and onto the south waterfront\'s decks moves as the game\'s does on the whole city', async () => {
   const loaded = await city;
   const { world, roads, route, lawns } = loaded;
-  const context = { world, roads, route, lawns, curbs: waterfrontCurbs(route, roads, world).routeCurbs, sideCurbs: await gameSideCurbs(loaded), southDeck: await gameSouthDeck(loaded) };
+  // (and the game's street furniture kit, as the slice records it: street-kit.spec-node.mjs holds that record to the
+  // game's own module on the whole city; the drive below sends a bench by the ferry terminal flying)
+  const context = { world, roads, route, lawns, curbs: waterfrontCurbs(route, roads, world).routeCurbs, sideCurbs: await gameSideCurbs(loaded), southDeck: await gameSouthDeck(loaded), kit: slice.kit };
   const source = createDriveCore(slice, { context });
   const vision = createDriveCore(sliceText);
   // (from the grid, off the line to the right and onto the decks by the Ferry Building, and back;

@@ -398,6 +398,7 @@ test('the street\'s lamp posts and light furniture are named where they stand, a
     batch('street-furniture-kit/bench_city:body:lod1', [at(22, 0.16, 22)]),
     batch('harbor-grade/railing', [at(30, 0, 25)], 'steel'),
   ];
+  // (without the slice's record of the kit, its bench stays in the chunk's mesh: below, with it)
   const baked = bake([cap], { chunk: 150, corridor: (x) => x < 500 });
   const f = baked.stats.furnishings;
   assert.deepEqual(f.lamps, [
@@ -437,6 +438,15 @@ test('the street\'s lamp posts and light furniture are named where they stand, a
     for (const h of n.extras.props) for (const [part, , count] of h.ranges) claimed[part] += count;
     assert.deepEqual(claimed, n.parts.map((q) => q.indices.length), `${n.name}: all of it is somebody's`);
   }
+  // With the slice's record of the street furniture kit, its bench is held too, under the knock key
+  // the record gives it, and listed with the kit's; one the record does not have stops the bake.
+  const kit = { items: [['kit:test-seat:bench-city', 'bench-city', 22, 22, 0.16, 0], [null, 'bus-shelter', 30, 30, 0.16, 0]] };
+  const withKit = bake([cap], { chunk: 150, corridor: (x) => x < 500, kit });
+  assert.deepEqual(withKit.stats.furnishings.kit, [{ id: 'kit:test-seat:bench-city', x: 22, y: 0.16, z: 22, kind: 'bench-city', yaw: 0 }]);
+  assert.equal(withKit.stats.furnishings.triangles, 12, 'and its triangle lifts with the rest');
+  const kitHeld = withKit.nodes.flatMap((n) => n.extras?.props ?? []).find((q) => q.id === 'kit:test-seat:bench-city');
+  assert.deepEqual(kitHeld?.foot, [22, 0.16, 22]);
+  assert.throws(() => bake([cap], { chunk: 150, corridor: (x) => x < 500, kit: { items: [] } }), /none of the things the slice's kit has/);
 });
 
 const packFile = new URL(manifest.file, dir);
@@ -589,7 +599,8 @@ test('the captured pack draws the game\'s own trees, signals, signs, lamp posts 
   for (const m of h.materials) if (m.alpha === 'mask' && !m.doubleSided) assert.ok(manifest.twoFaced.includes(m.name), `${m.name}: one side only as a model's leaves`);
   // (the street's furnishings are held the same way, under their own names: furnishings.spec-node.mjs has where they stand)
   const street = manifest.furnishings;
-  const lampAt = new Map(street.lamps.map((e) => [e.id, e])), lightAt = new Map(street.knockables.map((e) => [e.id, e]));
+  // (the street furniture kit's benches, bins and racks are held as the light furniture is, under their knock keys)
+  const lampAt = new Map(street.lamps.map((e) => [e.id, e])), lightAt = new Map([...street.knockables, ...(street.kit ?? [])].map((e) => [e.id, e]));
   const furnished = new Map(), furnishedKinds = {};
   let furnishedTriangles = 0;
   // what the pack draws as the game does: props of the slice, each once; the rest keep the app's stand-ins

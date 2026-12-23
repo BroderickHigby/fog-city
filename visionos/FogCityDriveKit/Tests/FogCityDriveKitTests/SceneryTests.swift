@@ -27,7 +27,7 @@ final class SceneryTests: XCTestCase {
     func testTheManifestDescribesTheSlicesScenery() throws {
         let m = try manifest()
         XCTAssertEqual(m.format, "fog-city-vision-scenery")
-        XCTAssertEqual(m.formatVersion, 9, "the pack names the props, the street's furnishings and the kerb cars it draws and holds them under their chunks, the buildings the game hides for its own models, the street trees the cab can come near, tree by tree, with their near and close-up models, the Marina trail's paint, the streets of the held time trials, and Golden Gate Park's trees near the ways at the groves' levels")
+        XCTAssertEqual(m.formatVersion, 10, "the pack names the props, the street's furnishings and the kerb cars it draws and holds them under their chunks, the buildings the game hides for its own models, the street trees the cab can come near, tree by tree, with their near and close-up models, the Marina trail's paint, the streets of the held time trials, Golden Gate Park's trees near the ways at the groves' levels, and the street furniture kit's bins, benches and racks")
         XCTAssertEqual(m.slice.id, "embarcadero")
         XCTAssertEqual(m.slice.id, try SliceData.load(Paths.slice).sliceId, "captured for the slice the app drives")
         XCTAssertEqual(m.slice.corridor.count, 16)
@@ -103,7 +103,10 @@ final class SceneryTests: XCTestCase {
 
         // (the street's lamp posts, bins, benches and racks are held the same way, under their own names)
         let street = try XCTUnwrap(m.furnishings, "captured with the street's furnishings named")
-        let furnishings = Set(street.lamps.map(\.id) + street.knockables.map(\.id))
+        let kitIDs: [String] = (street.kit ?? []).map { $0.id }
+        XCTAssertGreaterThan(kitIDs.count, 5, "the street furniture kit's benches, bins and racks by the course")
+        for id in kitIDs { XCTAssertTrue(id.hasPrefix("kit:"), "\(id): named by the kit's knock key") }
+        let furnishings = Set(street.lamps.map(\.id) + street.knockables.map(\.id) + kitIDs)
         let file = try pack(m)
         var liftable = 0, triangles = 0, holders = 0, furnished = 0, furnishedTriangles = 0
         var seen = Set<String>(), kinds = Set<String>()

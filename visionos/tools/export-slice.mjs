@@ -47,6 +47,9 @@ import { sideCurbStreets, sideCurbMarkings } from '../core/side-curbs.mjs';
 import { deckSurfaces, southDeckHeight, makeSouthDeck } from '../core/decks.mjs';
 import { createSouthContacts } from '../core/south-contacts.mjs';
 import { withoutPage } from './game-crowd.mjs';
+import { gameKit, knockAt } from './game-kit.mjs';
+import { createKnocks } from '../../waterfront/knockables/knocks.mjs';
+import { KIT, createStreetKit, kitItems } from '../core/street-kit.mjs';
 import { gamePublicArt } from './game-public-art.mjs';
 import { createSliceArt, LOOP_REACH } from '../core/public-art.mjs';
 import { restoreTraffic } from '../core/slice-traffic.mjs';
@@ -342,6 +345,53 @@ const SHORE_STRIDE = 10;
  * near it (boundary.ts inCorridor). Past SHORE_SEARCH_M from every shore the index asks the
  * ground's water mask, which the slice's tiles carry.
  */
+/**
+ * The game's street furniture kit near the drive (tools/game-kit.mjs: waterfront/street-furniture-kit/
+ * index.js as main.js stands it on the whole city): each thing the kit places within `reach` of the
+ * drive's ways, in index.js's order, as [its knock key or null, kind, x, z, the height index.js gives
+ * it when the cab comes near, heading]. core/street-kit.mjs makes them the game's circles and
+ * knockables; this fails unless what it gives equals the game's own module's nearby (for a cab and
+ * after a knock) and its knockables' source at every point 2 m along the ways and 1 m across, out
+ * to where the drive turns the cab back.
+ */
+async function kitRecord({ loaded, points, reach }) {
+  const { kit, knocks, source, heightOf } = await gameKit(loaded);
+  const near = (p) => points.some(([x, z]) => Math.abs(p.x - x) <= reach && Math.abs(p.z - z) <= reach && Math.hypot(p.x - x, p.z - z) <= reach);
+  const items = kit.placements.filter(near).map((p) => [p.knock ?? null, p.kind, p.x, p.z, heightOf(p), p.heading]);
+  const record = { source: 'waterfront/street-furniture-kit/index.js', reachM: reach, fields: [...KIT.fields], items };
+  // (what the core makes of the record, against the game's own: standing, then with every knockable knocked)
+  const mine = createKnocks(), core = createStreetKit(kitItems(JSON.parse(JSON.stringify(record))), { knocks: mine });
+  const out = reach * 0.7 + 2, listReach = CAR.halfLength + 2;
+  const along = (visit) => {
+    for (let i = 0; i + 1 < points.length; i++) {
+      const [ax, az] = points[i], [bx, bz] = points[i + 1];
+      const L = Math.hypot(bx - ax, bz - az) || 1, tx = (bx - ax) / L, tz = (bz - az) / L;
+      for (let t = 0; t < L; t += 2) for (let u = -out; u <= out; u += 1) visit({ x: ax + tx * t - tz * u, z: az + tz * t + tx * u });
+    }
+  };
+  const same = (what, point, want, got) => {
+    if (JSON.stringify(got) !== JSON.stringify(want)) throw Error(`street furniture kit: the slice's ${what} at ${point.x.toFixed(2)}, ${point.z.toFixed(2)} are ${JSON.stringify(got)} where the game's are ${JSON.stringify(want)}`);
+  };
+  let checked = 0, met = 0, listed = 0;
+  along((point) => {
+    const want = kit.nearby(point);
+    same('circles', point, want, core.nearby(point));
+    // (the knockables' source, as knocks.step asks it round a car)
+    const list = source.near(point, listReach);
+    same('knockables', point, list, core.near(point, listReach));
+    checked++;
+    if (want.length) met++;
+    if (list.length) listed++;
+  });
+  // (and with every knockable knocked, as each knocks holds them: their circles are gone)
+  for (const it of kit.placements) if (it.knock && near(it)) { knockAt(knocks, it, DT); knockAt(mine, it, DT); }
+  const down = items.filter(([key]) => key && knocks.knocked(key) && mine.knocked(key)).length;
+  if (down !== items.filter(([key]) => key).length) throw Error(`street furniture kit: ${down} of the ${items.filter(([key]) => key).length} knockables were knocked in both`);
+  along((point) => same('circles after a knock', point, kit.nearby(point), core.nearby(point)));
+  record.checked = { outM: out, points: checked, met, listed, knocked: down };
+  return record;
+}
+
 function shoreRecord(world, points, reach) {
   const far = corridorDistance(points, reach + SHORE_SEARCH_M + 10);
   const { shore, corridors } = world.walls, s = shore.segs, keep = new Map();
@@ -870,6 +920,7 @@ export async function exportSlice(id = 'embarcadero') {
 
   const { decks, contacts: southContacts } = await southDeckRecord({ loaded, points, reach: def.buffer });
   const publicArt = await publicArtRecord({ loaded, points, reach: def.buffer });
+  const kit = await kitRecord({ loaded, points, reach: def.buffer });
   const parked = sliceParked(def, await gameParked(loaded), { tiles, walls: { segments, cells }, props, roads: sliceRoads, itinerary: { edges: itinerary.edges, districts: itinerary.districts } }, loaded.parking, distance, decks);
 
   // Moving traffic: the record, and the check that the game's module makes of it the game's cars
@@ -957,6 +1008,8 @@ export async function exportSlice(id = 'embarcadero') {
     southContacts,
     // (the public art the drive can see or meet: what the cab meets of it, and where the game shows which model)
     publicArt,
+    // (the game's street furniture kit within reach of the drive's ways: the benches, bins, racks, cabinets and shelter the cab meets and knocks about)
+    kit,
     // (the Powell–Hyde cable car line, which the race crosses at Hyde & Bay: built on the whole city as main.js builds it)
     cableCars: cableCarsRecord(loaded),
     landmarks,

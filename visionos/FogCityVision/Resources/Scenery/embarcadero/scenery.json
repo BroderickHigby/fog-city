@@ -1,6 +1,6 @@
 {
  "format": "fog-city-vision-scenery",
- "formatVersion": 9,
+ "formatVersion": 10,
  "slice": {
   "id": "embarcadero",
   "corridor": "1073d316bdf25655"
@@ -13,7 +13,7 @@
   "public/models": "0b9ac21291c43d875db7a6b6b40812d2b4f8342e",
   "public/tiles/sf": "3f7bba026fbb924233786b939f65b8e2017f64de",
   "public/textures": "ed27e1cc7de7b95896af4b5b4c478a6aa57856fd",
-  "visionos/tools/capture-scenery.mjs": "7460e4c31059bd3d10f3e3fdaa5732e39215e6cf",
+  "visionos/tools/capture-scenery.mjs": "82af956e6cf4b1359280d74f435dd2b7bed1659b",
   "visionos/tools/fcmesh.mjs": "2238efc6cfd6d17f5599712d41dcb1f1687cc4fe",
   "visionos/tools/near-trees.mjs": "1597074df93f942227d96bdaeb6f5b8d8eef977b"
  },
@@ -16398,7 +16398,81 @@
     "yaw": 0.782727
    }
   ],
-  "triangles": 1824912
+  "kit": [
+   {
+    "id": "kit:fillmore-corner-bin:litter-bin",
+    "x": -3865.600098,
+    "y": 3.2356,
+    "z": -1194.800049,
+    "kind": "litter-bin",
+    "yaw": -0.4
+   },
+   {
+    "id": "kit:pier17-workshop-seat-0:bench-city",
+    "x": -476.582977,
+    "y": 3.76,
+    "z": -665.298584,
+    "kind": "bench-city",
+    "yaw": 2.229137
+   },
+   {
+    "id": "kit:pier17-workshop-seat-1:bench-city",
+    "x": -474.808746,
+    "y": 3.76,
+    "z": -663.004639,
+    "kind": "bench-city",
+    "yaw": 2.229137
+   },
+   {
+    "id": "kit:pier19-south-office-rack-0:bike-rack-u",
+    "x": -549.28949,
+    "y": 3.56,
+    "z": -744.270569,
+    "kind": "bike-rack-u",
+    "yaw": -0.934265
+   },
+   {
+    "id": "kit:pier19-south-office-rack-1:bike-rack-u",
+    "x": -546.733521,
+    "y": 3.56,
+    "z": -740.812683,
+    "kind": "bike-rack-u",
+    "yaw": -0.934265
+   },
+   {
+    "id": "kit:pier19-south-office-rack-2:bike-rack-u",
+    "x": -544.474792,
+    "y": 3.56,
+    "z": -737.756836,
+    "kind": "bike-rack-u",
+    "yaw": -0.934265
+   },
+   {
+    "id": "kit:route:369:bike-rack-ring",
+    "x": -3768.806396,
+    "y": 3.932623,
+    "z": -1240.157104,
+    "kind": "bike-rack-ring",
+    "yaw": -3.130867
+   },
+   {
+    "id": "kit:south:weta-bench-119:bench-promenade",
+    "x": 75.521202,
+    "y": 3.28,
+    "z": 101.671082,
+    "kind": "bench-promenade",
+    "yaw": 2.202606
+   },
+   {
+    "id": "kit:south:weta-bench-152:bench-promenade",
+    "x": 95.011192,
+    "y": 3.28,
+    "z": 128.300781,
+    "kind": "bench-promenade",
+    "yaw": 2.202606
+   }
+  ],
+  "triangles": 1832480
  },
  "kerbCars": {
   "nodes": 188,

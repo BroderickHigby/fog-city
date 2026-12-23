@@ -44,6 +44,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { computeTangents, encodePNG, writeFCMesh } from './fcmesh.mjs';
 import { GROVE_LEVELS, NEAR_TREE_LEVELS, groveFillPlace, groveHeight, groveRule, groveTreePrototype, groveVariant, matrixOf, nearTreeRule, nearestColour, paletteOf, pickGroveTrees, pickNearTrees, placeOf, treePrototype } from './near-trees.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
+import { KNOCKABLE_KINDS as KIT_KNOCKED } from '../../waterfront/knockables/knocks.mjs';
 import { createDriveCore } from '../core/drive-core.mjs';
 import { heldChallenges, TRIAL_REACH_SHARE } from '../core/playground.mjs';
 import { buildKit } from '../../waterfront/street-life/kit.mjs';
@@ -71,8 +72,10 @@ export const SCENERY_FORMAT = 'fog-city-vision-scenery';
  * 9: Golden Gate Park's trees each at its lightest level, those the cab can come near held in trees
  * nodes with a record (`nearTrees.groves`) and their near levels in near-trees.fcm, as the street
  * trees' are; the trees' band 190 m.
+ * 10: the game's street furniture kit's bins, benches and racks within reach (the slice's `kit`)
+ * held in their chunks' props nodes under their knock keys, and listed (`furnishings.kit`).
  */
-export const SCENERY_FORMAT_VERSION = 9;
+export const SCENERY_FORMAT_VERSION = 10;
 /** The Marina trail's paving pieces (waterfront/marina-trail/view.js makePaving: `mesh.name`). */
 export const TRAIL_PAVING = 'marina-trail:paving';
 /**
@@ -189,6 +192,14 @@ const LAMP_BATCHES = {
 };
 const STONE_BATCH = 'Ferry Building granite bollards';
 const LIGHT_BATCH = /^street-furniture\/street-furniture-(litter-bin|bench|news-rack|bike-rack)-lod1(-\d+)?$/;
+/**
+ * The game's street furniture kit (waterfront/street-furniture-kit/index.js): a batch for each mesh of
+ * each model at each level, `street-furniture-kit/<model>:<mesh>:lod<n>` (the capture takes the far level, lod1), the model its kind's (with
+ * `-` as `_`) or its second look's (`_b`). Those of its things the cab can knock about (the slice's
+ * `kit`, each with its knock key) can be lifted out like the props; its cabinets, planters and bus
+ * shelter stand fast.
+ */
+const KIT_BATCH = /^street-furniture-kit\/([a-z_]+?)(?:_b)?:\w+:lod1$/;
 /**
  * The game's street life (waterfront/street-life): the cars it parks at the kerbs of ordinary
  * streets and the facade pieces (bays, cornices, doors, stairs, garages, awnings, shopfronts, tile
@@ -822,7 +833,7 @@ export function twinned(g, start = 0, count = g.index.length) {
   return out;
 }
 
-export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor = corridor, nearChunk = null, nearBand = null, ways = [], props = [], onCourse = null, trailSurface = null, looks = null } = {}) {
+export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor = corridor, nearChunk = null, nearBand = null, ways = [], props = [], onCourse = null, trailSurface = null, looks = null, kit = null } = {}) {
   const geometries = new Map(), materials = new Map(), textures = new Map();
   const objects = [];
   for (const c of captures) {
@@ -1048,6 +1059,32 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
         furnished.set(key, F);
       }
       if (what.lift) inst.prop = F;
+    }
+  }
+  // (the kit's: each of its instances that stands where the slice's record has a thing the cab can
+  // knock about, of that thing's kind, to 2 cm, is that thing's, named by its knock key; its own turn
+  // and place are the instance's, as the kit draws a standing thing: index.js `pos.set(it.x, y, it.z)`)
+  const kitThings = (kit?.items ?? []).filter((r) => typeof r[0] === 'string');
+  for (const o of objects) {
+    if (!o.instanced) continue;
+    const model = KIT_BATCH.exec(o.path)?.[1];
+    if (!model) continue;
+    const kind = model.replaceAll('_', '-');
+    for (const inst of o.instances) {
+      const m = inst.m;
+      if (corridor && !corridor(m[12], m[14])) continue;
+      const thing = kitThings.find((r) => r[1] === kind && Math.abs(r[2] - m[12]) < 0.02 && Math.abs(r[3] - m[14]) < 0.02);
+      // (without the slice's record, as in a test's capture, the kit's things stay in the chunk's mesh)
+      if (!thing) {
+        if (kit && KIT_KNOCKED.includes(kind)) throw new Error(`the kit's ${o.path} at ${m[12].toFixed(2)}, ${m[14].toFixed(2)} is none of the things the slice's kit has: export the slice again`);
+        continue;
+      }
+      let F = furnished.get('kit|' + thing[0]);
+      if (!F) {
+        F = { id: thing[0], foot: [m[12], m[13], m[14]], furnishing: 'kit', kind, yaw: Math.atan2(m[8], m[0]), drawn: true, slot: 0, triangles: 0 };
+        furnished.set('kit|' + thing[0], F);
+      }
+      inst.prop = F;
     }
   }
   const furnishings = [...furnished.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -1527,6 +1564,8 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
     lamps: of('lamps').map((F) => ({ ...at(F), style: F.style })),
     stones: of('stones').map(at),
     knockables: of('knockables').map((F) => ({ ...at(F), kind: F.kind, yaw: round6(F.yaw) })),
+    // (the street furniture kit's, named by their knock keys: the drive core has them from the slice)
+    kit: of('kit').map((F) => ({ ...at(F), kind: F.kind, yaw: round6(F.yaw) })),
     triangles: furnishings.reduce((n, F) => n + (F.furnishing === 'stones' ? 0 : F.triangles), 0),
   };
   // What the drive core is told of the kerbs (drive-core.mjs furnish): the game's record of each
@@ -2137,7 +2176,7 @@ export async function captureScenery(id = 'embarcadero', options = {}) {
   const sections = trailSections(trailSurface.rows, await gameTrail());
   // (the game's shader looks: on the pictures of the materials with a colour fit, as tints on the rest)
   const looks = readLooks(id), pictured = await lookPictures(captures, lookFits(looks), { log: options.log ?? console.log });
-  return { sections, slice, pictures: pictured.pictures, baked: bake(pictured.captures, { looks: lookTints(looks), corridor: corridorOf(core, slice), treeCorridor: corridorOf(core, slice, FAR_TREES_M), nearChunk: corridorOf(core, slice, REACH_M + CHUNK_M), nearBand: corridorOf(core, slice, NEAR_TREE_BAND_M), ways: wayPoints(core, slice), props, onCourse, trailSurface }), hiddenBuildings, seconds };
+  return { sections, slice, pictures: pictured.pictures, baked: bake(pictured.captures, { looks: lookTints(looks), corridor: corridorOf(core, slice), treeCorridor: corridorOf(core, slice, FAR_TREES_M), nearChunk: corridorOf(core, slice, REACH_M + CHUNK_M), nearBand: corridorOf(core, slice, NEAR_TREE_BAND_M), ways: wayPoints(core, slice), props, onCourse, trailSurface, kit: slice.kit }), hiddenBuildings, seconds };
 }
 
 /**
@@ -2337,7 +2376,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     const { drawn, liftable, ...props } = r.props;
     console.log(`props: ${drawn.length} drawn as the game's own, ${liftable.length} of them liftable, ${JSON.stringify(props)}`);
     const f = r.manifest.furnishings;
-    console.log(`furnishings: ${f.lamps.length} lamp posts, ${f.stones.length} bollards, ${f.knockables.length} light things (${JSON.stringify(f.knockables.reduce((n, k) => ({ ...n, [k.kind]: (n[k.kind] ?? 0) + 1 }), {}))}), ${f.triangles} triangles to lift`);
+    console.log(`furnishings: ${f.lamps.length} lamp posts, ${f.stones.length} bollards, ${f.knockables.length} light things (${JSON.stringify(f.knockables.reduce((n, k) => ({ ...n, [k.kind]: (n[k.kind] ?? 0) + 1 }), {}))}), ${f.kit.length} of the kit's (${JSON.stringify(f.kit.reduce((n, k) => ({ ...n, [k.kind]: (n[k.kind] ?? 0) + 1 }), {}))}), ${f.triangles} triangles to lift`);
     const k = r.manifest.kerbCars, life = r.manifest.streetLife;
     console.log(`street life: ${k.cars.length} kerb cars (${k.course} on the race's course) in ${k.nodes} nodes, ${k.triangles} triangles; ${life.facadePieces} facade pieces, ${life.facadeTriangles} triangles; ${life.unplanned} of ${life.stations} stations with a street not planned${life.moved ? `, ${life.moved} cars moved` : ''}`);
     if (process.argv.includes('--detail')) console.log(JSON.stringify(r.detail, null, 1));

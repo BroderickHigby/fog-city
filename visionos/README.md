@@ -400,6 +400,20 @@ Only rendering, head tracking, comfort and native input live in Swift.
   benches and racks along the 4.9 km. The app hands that record to the core (`furnish`), the
   core runs the game's rules, and its "topple" and "knock" events say what to draw. A new drive
   stands everything up again. The game makes no sound for a knocked bin, so neither does the app.
+- **The street furniture kit.** The game has a second set of street furniture, its kit
+  (`street-furniture-kit/index.js`), which `main.js` stands by the Ferry Building, on the aprons
+  of Piers 14, 17 and 19 and along Marina Boulevard: promenade and city benches, litter bins, U
+  and ring bike racks, a row of news racks, cabinets, a concrete planter and a bus shelter. The
+  slice carries the 20 of its pieces within 160 m of the drive's ways as the game places them on
+  the whole city, each with the height the kit stands it at (`kit`, `tools/game-kit.mjs`), and
+  `core/street-kit.mjs` meets them as the kit's own `nearby` and knockables do: the cabinets,
+  planter and shelter are solid, so the cab stops at them and the race's rivals steer round
+  them; the 14 benches, bins and racks are thrown by the game's knocks (the cab loses 1 to 8% of
+  its speed to each) and told to the app as the kit draws them lying (`knockedMatrix` with its
+  0.32 m half width). The export fails unless the core's circles and knockables equal the kit
+  module's at every point 2 m along the ways and 1 m across out to 114 m, standing and knocked
+  (2 million points). The pack holds the 9 of them it draws under their knock keys
+  (`furnishings.kit`), so the app lifts a knocked one out of its chunk as it does a bin.
 - **Cars parked at the kerbs.** The streets of the course have the game's own kerb-parked cars:
   237 of the city's 545, each in its place, of the family and in the paint the game gives it,
   two of them the sports cars the game shows off at its Marina start. The slice carries the
@@ -2208,6 +2222,16 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     the module's drive into a table tick for tick. The drift guard pins the lines of `index.js`,
     `falling-lamps.js`, `ferry-stalls.js` and `main.js` the core follows, and the capture's
     `south` lamps and its leaving out of the public art.
+  - the street furniture kit (`street-kit.spec-node.mjs`): the slice's rows are the things the
+    game's own `createStreetFurniture`, made on the whole city as `main.js` makes it, places
+    within reach, in its order, at its places, turns, heights and knock keys; the core's circles
+    and knockables equal the module's every 6 m along the ways and 3 m across out to 114 m; the
+    pack holds each of its drawn knockables by its key where the slice stands it; the cab driven
+    into Pier 19's middle bike rack is unchanged until it strikes it, loses the game's share of
+    its speed, and the app is told the rack's pose tick by tick as the game's knocks have it and
+    the kit draws it (`knockedMatrix`, 0.32 m) until it rests; a cabinet, planter or shelter in
+    the lane stops the cab and a bin, seat, ring or news-rack row is knocked out of its way. The
+    drift guard pins `index.js`'s circles, key, source and nearby, and `main.js`'s order.
   - the fare's rider looking about (`rider-look.spec-node.mjs`): the scene's look is the game's
     own line; every body's skin goes with its node part for part and, turned by the look at 0 s,
     is the posed body to 0.02 mm; and for every one of the 13 bodies the game seats, frame after
@@ -4138,6 +4162,12 @@ The cloud cannot measure or judge these:
     grass bits light right from both sides, and what a frame costs with the pool full (a
     hard slide on grass fills its 720 bits; CI's kit tests print the cost of writing a bit
     on an Intel Mac); `-tyreSoil NO` to compare.
+86. **The street furniture kit knocked about** (Dec 23: the slice's `kit`, `furnishings.kit`): on
+    the course drive at the three bike racks on Pier 19's apron (about 1.1 km from the start, on
+    the right, 15 m off the line) or the two seats on Pier 17's, and on the park ride at Marina
+    Boulevard's bus shelter and cabinets. A rack or seat should lift out of the street whole,
+    tumble and lie on its side the way the game draws it; the shelter and cabinets should stop
+    the cab. Say whether a knocked piece leaves a hole or a double in the chunk it came from.
 
 ## Street scenery from the running game
 
@@ -4352,7 +4382,9 @@ and turn. Lamp posts and light things are held in their chunk's props node exact
 are, so the app lifts one out the same way when the core says it fell or moved; a props node
 now holds the liftable things' triangles and nothing else. Checked against the game where its
 placement can run in Node: the bollards are `crossingStones`, and every lamp post stands on one
-of the roadside's planned places.
+of the roadside's planned places. The street furniture kit's benches, bins and racks are held
+the same way under the knock keys the slice gives them (format 10), matched to the slice's
+record by kind and place to 2 cm; its cabinets, planter and shelter stay in the chunk's mesh.
 
 **Fewer draw parts.** The game tints every street tree, and a far tree's trunk is about fifty
 triangles, so a part a tint drew the trunks of one stretch in hundreds of parts: at the busiest
@@ -4523,13 +4555,13 @@ day, as in the game. The gallery's Rainbow Falls pond and its other works are fa
 
 These are wired in the web game's scene code rather than in shared modules, so the slice does
 not have them yet: the harbour's grade by the Marina under the tyres (past the finish, 47 m and
-more off the line), the rest of the street's
-furniture (the cafe tables and chairs are drawn, from the scenery capture, but the taxi drives
-through them, where the web game knocks them about like the bins; so are the furniture kit's
-two seats at Pier 17 and three bike racks at Pier 19, 28 m and 15 m from the route's line on
-the piers' aprons: every other piece of that kit, its planters, cabinets and bus shelter among
-them, stands on Marina Boulevard past this course's finish; hydrants and bike-share docks are
-in no car's way in the web game either), the lens pattern of the traffic's lamps and their headlamps' lenses, the
+more off the line), the café patios' tables
+and chairs (drawn, from the scenery capture, but the taxi drives through them; the six tables
+on Hillstone's terrace by the course, 35 to 49 m off its line, are never knocked in the web
+game either, as the patio layer gives them no footprint and so no reach, and the one set the
+game does knock that the capture draws is Chestnut St's restaurant row, 795 m off the course;
+hydrants and bike-share docks are in no car's way in the web game either), Pier 39's shop door
+leaves (40 m and more off the course), the lens pattern of the traffic's lamps and their headlamps' lenses, the
 cars of the Pier 45 court's car park, the kerb cars' lighter far form and the close-up glass and
 lamps of those drawn whole,
 the driver seated in one of the Marina's two show cars, people (a shoved parked car stops

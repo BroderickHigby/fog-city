@@ -79,6 +79,7 @@ import { createBoats, BOAT_KINDS, BOAT_ROW, BOATS_VIEW, DOCKED_LANE } from './bo
 import { createAirTaxis, AIR_TAXI_ROW, AIR_TAXIS_VIEW } from './air-taxis.mjs';
 import { createSliceArt, ART_LEVELS, ART_REACH_M, LOOP_REACH } from './public-art.mjs';
 import { createSouthContacts, stallContacts, STALLS } from './south-contacts.mjs';
+import { createStreetKit, kitItems, KIT } from './street-kit.mjs';
 import { createNearBodies, NEAR_VIEW, NEAR_ROW, NEAR_PLAY } from './near-bodies.mjs';
 import { createSliceBoarding } from './boarding.mjs';
 import { RIDER_FILES } from '../../waterfront/occupants/roster.mjs';
@@ -105,7 +106,7 @@ import { createTrailLife } from './trail-life.mjs';
 import { createCoreStreetMap } from './street-map.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 54;
+export const CORE_VERSION = 55;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -790,6 +791,10 @@ export function createDriveCore(source, options = {}) {
       return out;
     },
   });
+  // The game's street furniture kit near the drive (core/street-kit.mjs, the slice's `kit`): its
+  // benches, bins, racks, cabinets, planters and bus shelter, the second source of the knockables
+  // as main.js adds them (the furniture layer's, then the kit's); a test's whole city brings none.
+  const kit = harness ? null : context?.kit !== undefined ? (context.kit ? createStreetKit(kitItems(context.kit), { knocks }) : null) : context?.roads ? null : slice.kit ? createStreetKit(kitItems(slice.kit), { knocks }) : null;
   // The kerb-parked cars: the game's createParked on the slice's streets, less the few the slice
   // names as not the game's, then (main.js) the car parks the slice names (`lots`: Pier 3's landing,
   // the game's landingParkedCars on the slice's decks), the show cars the exporter found and every
@@ -1619,8 +1624,8 @@ export function createDriveCore(source, options = {}) {
     for (const c of cones) if (Math.hypot(car.x - c.x, car.z - c.z) < CONES.reachM) out.push(c);
     return out;
   }
-  /** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the roadside, the south waterfront, the market's tables, the public art, the parked cars, the traffic, the streetcars, the cable cars, the kerb cars). */
-  const around = (point) => [...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];
+  /** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the street furniture kit, the roadside, the south waterfront, the market's tables, the public art, the parked cars, the traffic, the streetcars, the cable cars, the kerb cars). */
+  const around = (point) => [...(kit ? kit.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];
   // (what a rival meets on the street: the fixtures and props still standing, each solid; only the player's car knocks one over)
   const STANDING = Object.freeze({ speed: 0, lateral: 0 });
   function streetNear(point) {
@@ -1749,19 +1754,22 @@ export function createDriveCore(source, options = {}) {
    * own turn stays in its drawn model), tick by tick until it lies still.
    */
   function knockLight() {
-    if (!light.length) return;
+    if (!light.length && !kit?.knockable.size) return;
     car = knocks.step(car, DT);
     // (a thing is thrown from where it stood, within the car's length of the car)
-    for (const item of light) {
-      if (Math.abs(item.x - car.x) > CAR.halfLength + 3 || Math.abs(item.z - car.z) > CAR.halfLength + 3) continue;
-      if (knocks.knocked(item.key) && !flung.has(item.key)) flung.set(item.key, null);
+    for (const item of [...light, ...(kit ? kit.items : [])]) {
+      const key = item.key ?? item.knock;
+      if (!key || Math.abs(item.x - car.x) > CAR.halfLength + 3 || Math.abs(item.z - car.z) > CAR.halfLength + 3) continue;
+      if (knocks.knocked(key) && !flung.has(key)) flung.set(key, null);
     }
     for (const [key, was] of flung) {
       const pose = knocks.pose(key);
       if (!pose) continue;
       if (was === true && pose.rest) continue;
+      // (the kit lies at its own half width, street-furniture-kit/index.js `knockedMatrix(knocked, -it.heading, 0.32, knockPose)`;
+      // the furniture layer's at its kind's, street-furniture-layer.js write)
       const [w, , d] = FURNITURE_KINDS[pose.kind]?.size ?? [0.6, 0, 0.6];
-      const half = Math.min(d, w) / 2 + FURNISHINGS.lyingLift;
+      const half = kit?.knockable.has(key) ? KIT.knockHalf : Math.min(d, w) / 2 + FURNISHINGS.lyingLift;
       events.push({ type: 'knock', id: key, kind: pose.kind, x: pose.x, y: pose.base + pose.y + half * Math.abs(Math.sin(pose.tilt)), z: pose.z,
         nx: pose.ax, nz: pose.az, tilt: pose.tilt, rest: Boolean(pose.rest) });
       flung.set(key, Boolean(pose.rest));
@@ -2407,7 +2415,9 @@ export function createDriveCore(source, options = {}) {
       manual: !tour && !atDoor, handbrake: handbrake > MANUAL.handbrakeOn, kickdown: Boolean(input.kickdown), tune,
     });
     const contacts = [];
-    let obstacles = harness ? [] : obstaclesNear(car);
+    // (main.js nearbyObjects: the street furniture kit's before the roadside's, less its knockables, which
+    // knocks.filter leaves to the knocks below: main.js `knocks.filter(race.filter([...nearbyObjects(car), ...]))`)
+    let obstacles = harness ? [] : [...(kit ? kit.nearby(car).filter((c) => !c.knock) : []), ...obstaclesNear(car)];
     // (main.js nearbyObjects: after the roadside the south waterfront and the market's tables, then the public art, before the parked cars)
     if (south) obstacles.push(...south.nearby(car));
     if (!harness) obstacles.push(...stallContacts(tents, car));
@@ -3095,6 +3105,8 @@ export function createDriveCore(source, options = {}) {
       people: crowd?.people.length ?? 0,
       // (the F line's streetcars in the median: streetcarInfo describes them)
       streetcars: rail?.cars.length ?? 0,
+      // (the street furniture kit's things near the drive, and how many of them the cab can knock about)
+      kit: kit?.items.length ?? 0, kitKnockable: kit?.knockable.size ?? 0,
     }),
     world, route, curbs, surface, tireHeight, ground,
     /** The drive's ways, each { id, route, from, to }: the course, and the park ride's on from its line where the slice carries it. */
@@ -3113,6 +3125,8 @@ export function createDriveCore(source, options = {}) {
     publicArt: art,
     /** The south waterfront's circles (core/south-contacts.mjs createSouthContacts), or null; the market's tents the tables stand at. */
     southContacts: south, stallTents: () => tents,
+    /** The game's street furniture kit near the drive (core/street-kit.mjs createStreetKit: items, knockable, nearby, near), or null. */
+    streetKit: kit,
     reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkPropsPacked, kitesInfo, kitesPacked, trailRiders, trailPacked, trailKitesPacked, useStreetMap, mapView, mapSheet, mapSheetOps, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /**
      * The tyres' marks (core/tyre-marks.mjs): the ring's size, the packed layout and the stripe's

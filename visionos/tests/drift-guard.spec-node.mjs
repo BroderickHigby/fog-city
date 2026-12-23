@@ -628,8 +628,8 @@ test('the kerb-parked cars are still filled, drawn, met and shoved as main.js an
   const nearby = main.slice(main.indexOf('function nearbyObjects(point, onFoot = false) {'), main.indexOf('...(multiplayer?.obstacles(point) ?? [])];'));
   assert.ok(nearby.indexOf('...street.nearby(point)') > 0 && nearby.indexOf('...parked.nearby(point)') > nearby.indexOf('...street.nearby(point)'));
   assert.ok(main.includes('body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)],'), 'the rivals meet them too');
-  assert.ok(core.indexOf('if (fleet) obstacles.push(...fleet.nearby(car));') > core.indexOf('let obstacles = harness ? [] : obstaclesNear(car);'));
-  assert.ok(core.includes('street: harness ? null : around,') && core.includes('const around = (point) => [...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
+  assert.ok(core.indexOf('if (fleet) obstacles.push(...fleet.nearby(car));') > core.indexOf('let obstacles = harness ? [] : [...(kit ? kit.nearby(car).filter((c) => !c.knock) : []), ...obstaclesNear(car)];'));
+  assert.ok(core.includes('street: harness ? null : around,') && core.includes('const around = (point) => [...(kit ? kit.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
   // -- shoved: after the roadside's props, before the race hears of the tick's contacts
   const order = ['street.update(DT, contacts);', 'parked.update(contacts, peopleNear);', 'race.impacts(contacts);'].map((line) => main.indexOf(line));
   assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], 'main.js step order');
@@ -871,7 +871,7 @@ test('the assisted drive among traffic still keeps the road rules as main.js kee
   assert.ok(core.includes('const stopping = shift ? fareNow.stopping : readRule(near);'));
   assert.ok(core.includes('if (guide && guide.readAt !== tick + 1) readRule(navigation.nearest(car.x, car.z));'));
   // -- what stands near a point, for that clear stretch and for the race's cars
-  assert.ok(core.includes('const around = (point) => [...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
+  assert.ok(core.includes('const around = (point) => [...(kit ? kit.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
   // -- the wait at a red light as the game's dashboard words it
   assert.ok(read('waterfront/instruments.js').includes("const light='Green in '+signalWait+' s';"));
 });
@@ -3121,8 +3121,8 @@ test('the public art is still met and shown as public-art/index.js and loop-gall
   inOrder(core, [
     "const art = harness ? null : context?.publicArt !== undefined ? context.publicArt : context?.roads ? null : slice.publicArt ? createSliceArt(slice.publicArt) : null;",
     'art?.update({ x: car.x, z: car.z });',
-    'const around = (point) => [...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []),',
-    'let obstacles = harness ? [] : obstaclesNear(car);',
+    'const around = (point) => [...(kit ? kit.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []),',
+    'let obstacles = harness ? [] : [...(kit ? kit.nearby(car).filter((c) => !c.knock) : []), ...obstaclesNear(car)];',
     'if (art) obstacles.push(...art.nearby(car));',
     'if (fleet) obstacles.push(...fleet.nearby(car));',
   ], 'drive-core.mjs');
@@ -3201,7 +3201,7 @@ test('the south waterfront\'s circles and the market\'s tables are still met as 
   inOrder(main, ['street.reset();', 'southWaterfront.resetLamps();'], 'main.js (restart)');
   // -- the core
   inOrder(core, [
-    'let obstacles = harness ? [] : obstaclesNear(car);',
+    'let obstacles = harness ? [] : [...(kit ? kit.nearby(car).filter((c) => !c.knock) : []), ...obstaclesNear(car)];',
     'if (south) obstacles.push(...south.nearby(car));',
     'if (!harness) obstacles.push(...stallContacts(tents, car));',
     'if (art) obstacles.push(...art.nearby(car));',
@@ -5756,4 +5756,69 @@ test('the dashboard map is still drawn as instruments.js drawMap and street-map.
   inOrder(session, ['if core.streetMap(record: mapText) == 0', 'if let sheet = out.mapSheet { model.streetMap.paint(sheet) }', 'if out.map != nil { model.streetMap.show(out.map) }'], 'DriveSession.swift');
   inOrder(panels, ['if model.streetMapOn {', 'StreetMapCard(state: model.streetMap)'], 'Panels.swift');
   assert.deepEqual(missed, [], 'lines of the game or of the app that have moved');
+});
+
+test('the street furniture kit is still met and knocked about as street-furniture-kit/index.js and main.js have it', async () => {
+  const { KIT_BLOCK, KIT } = await import('../core/street-kit.mjs');
+  const index = read('waterfront/street-furniture-kit/index.js'), mirror = read('visionos/core/street-kit.mjs');
+  const core = read('visionos/core/drive-core.mjs'), main = read('waterfront/main.js');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- index.js: the circles of each kind (BLOCK, as core/street-kit.mjs KIT_BLOCK has them), its knock key, its source and its nearby
+  const block = Object.entries(KIT_BLOCK).map(([kind, circles]) => `'${kind}': [${circles.map((c) => `[${c.join(', ')}]`).join(', ')}],`);
+  inOrder(index, [
+    'const BLOCK = {',
+    ...block,
+  ], 'street-furniture-kit/index.js (BLOCK)');
+  inOrder(index, [
+    "const knockKey = (p) => 'kit:' + (p.id ?? Math.round(p.x * 10) + ',' + Math.round(p.z * 10)) + ':' + p.kind;",
+    'for (const p of placed) if (KNOCKABLE_KINDS.includes(p.kind)) p.knock = knockKey(p);',
+    'near(point, reach) {',
+    `if (!it.knock || Math.abs(it.x - point.x) > reach + ${KIT.listPad} || Math.abs(it.z - point.z) > reach + ${KIT.listPad}) continue;`,
+    'out.push({ key: it.knock, kind: it.kind, x: it.x, z: it.z, y: it.y ?? surfaceY(it, true), yaw: -it.heading,',
+    'r: Math.max(...(BLOCK[it.kind] ?? [[0, 0, 0.4]]).map(([lx, lz, r]) => Math.hypot(lx, lz) + r)), mass: knockMass(it.kind) });',
+    `const pose = knocked ? knockedMatrix(knocked, -it.heading, ${KIT.knockHalf}, knockPose) : it.matrix;`,
+    'nearby(point) {',
+    `if (Math.hypot(it.x - point.x, it.z - point.z) > ${KIT.nearM}) continue;`,
+    'if (it.knock && knocks?.knocked(it.knock)) continue;',
+    'const c = Math.cos(-it.heading), s = Math.sin(-it.heading);',
+    'for (const [lx, lz, r] of BLOCK[it.kind] ?? [[0, 0, 0.4]]) {',
+    "out.push({ x: it.x + lx * c + lz * s, z: it.z - lx * s + lz * c, r, prop: it.kind, ...(it.knock && knocks ? { knock: it.knock } : {}) });",
+  ], 'street-furniture-kit/index.js');
+  inOrder(mirror, [
+    'if (Math.hypot(it.x - point.x, it.z - point.z) > KIT.nearM) continue;',
+    'if (it.knock && knocks?.knocked(it.knock)) continue;',
+    'const c = Math.cos(-it.heading), s = Math.sin(-it.heading);',
+    'for (const [lx, lz, r] of KIT_BLOCK[it.kind] ?? [[0, 0, 0.4]]) {',
+    "out.push({ x: it.x + lx * c + lz * s, z: it.z - lx * s + lz * c, r, prop: it.kind, ...(it.knock && knocks ? { knock: it.knock } : {}) });",
+    'if (!it.knock || Math.abs(it.x - point.x) > reach + KIT.listPad || Math.abs(it.z - point.z) > reach + KIT.listPad) continue;',
+    'r: Math.max(...(KIT_BLOCK[it.kind] ?? [[0, 0, 0.4]]).map(([lx, lz, r]) => Math.hypot(lx, lz) + r)), mass: knockMass(it.kind) });',
+    'knocks?.add(source);',
+  ], 'core/street-kit.mjs');
+  // -- main.js: the knockables' sources in order (the furniture layer's, then the kit's), the kit first of what is near, the cab's less its knockables, the knock step after the body
+  inOrder(main, [
+    "const furniture = params.get('furniture') === '0' ? null : createStreetFurnitureLayer(scene, { knocks,",
+    'const streetFurniture = createStreetFurniture(scene,{knocks,',
+    'return [...runClub.nearby(point), ...streetFurniture.nearby(point), ...shopLeaves,',
+    '...street.nearby(point), ...presidio.nearby(point), ...southWaterfront.nearby(point),',
+    'const obstacles = walking.player || aboard ? [] : knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi]));',
+    'if (!walking.player && !aboard) car = knocks.step(car, DT);',
+  ], 'main.js');
+  inOrder(core, [
+    'const knocks = createKnocks();',
+    'knocks.add({',
+    'const kit = harness ? null : context?.kit !== undefined ? (context.kit ? createStreetKit(kitItems(context.kit), { knocks }) : null) : context?.roads ? null : slice.kit ? createStreetKit(kitItems(slice.kit), { knocks }) : null;',
+    'const around = (point) => [...(kit ? kit.nearby(point) : []), ...streetNear(point),',
+    'const half = kit?.knockable.has(key) ? KIT.knockHalf : Math.min(d, w) / 2 + FURNISHINGS.lyingLift;',
+    'let obstacles = harness ? [] : [...(kit ? kit.nearby(car).filter((c) => !c.knock) : []), ...obstaclesNear(car)];',
+  ], 'drive-core.mjs');
+  assert.deepEqual(missed, [], 'lines of the game or the core that have moved');
 });

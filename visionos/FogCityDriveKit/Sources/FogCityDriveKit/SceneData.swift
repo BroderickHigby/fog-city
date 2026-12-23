@@ -1433,7 +1433,9 @@ public struct SceneryManifest: Decodable {
     /// and racks the cab sends sliding. The drive core is given this record whole
     /// (DriveCore.furnish) and runs the game's rules on it; the app only draws what the core's
     /// "topple" and "knock" events say. Lamps and light things are held in their chunk's props
-    /// node under their `id`, like the props (`triangles` in all).
+    /// node under their `id`, like the props (`triangles` in all). So are the game's street
+    /// furniture kit's bins, benches and racks the pack draws (`kit`, each under its knock key),
+    /// which the core has from the slice (its `kit`) and knocks about as the game does.
     public struct Furnishings: Decodable {
         public struct Lamp: Decodable, Equatable { public var id: String; public var x: Double; public var y: Double; public var z: Double; public var style: String }
         public struct Stone: Decodable, Equatable { public var id: String; public var x: Double; public var y: Double; public var z: Double }
@@ -1441,11 +1443,13 @@ public struct SceneryManifest: Decodable {
         public var lamps: [Lamp]
         public var stones: [Stone]
         public var knockables: [Knockable]
+        /// The street furniture kit's things the pack holds (absent in a pack captured before Dec 23 2026).
+        public var kit: [Knockable]?
         public var triangles: Int
-        /// How many the drive core takes (lamps, bollards and light things).
+        /// How many the drive core takes from this record (lamps, bollards and light things; the kit's come with the slice).
         public var count: Int { lamps.count + stones.count + knockables.count }
         /// How many of them the app can lift out of the pack's meshes.
-        public var liftable: Int { lamps.count + knockables.count }
+        public var liftable: Int { lamps.count + knockables.count + (kit?.count ?? 0) }
     }
     public var furnishings: Furnishings?
 

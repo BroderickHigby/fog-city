@@ -34976,6 +34976,236 @@ var FogCityDriveCore = (function(exports) {
 			fallen: () => breakables.count()
 		};
 	}
+	//#endregion
+	//#region visionos/core/street-kit.mjs
+	/** index.js BLOCK: collision circles per kind in the model's own frame (x, z, r). */
+	var KIT_BLOCK = Object.freeze({
+		"bench-promenade": [
+			[
+				-.8,
+				0,
+				.42
+			],
+			[
+				0,
+				0,
+				.42
+			],
+			[
+				.8,
+				0,
+				.42
+			]
+		],
+		"bench-city": [[
+			-.55,
+			0,
+			.4
+		], [
+			.55,
+			0,
+			.4
+		]],
+		"litter-bin": [[
+			0,
+			0,
+			.34
+		]],
+		"bike-rack-u": [
+			[
+				-.35,
+				0,
+				.06
+			],
+			[
+				0,
+				0,
+				.06
+			],
+			[
+				.35,
+				0,
+				.06
+			]
+		],
+		"bike-rack-ring": [[
+			0,
+			0,
+			.22
+		]],
+		"news-rack": [[
+			0,
+			0,
+			.3
+		]],
+		"news-rack-row": [
+			[
+				-.75,
+				0,
+				.27
+			],
+			[
+				-.25,
+				0,
+				.27
+			],
+			[
+				.25,
+				0,
+				.27
+			],
+			[
+				.75,
+				0,
+				.27
+			]
+		],
+		"planter-concrete": [[
+			0,
+			0,
+			.61
+		]],
+		"utility-cabinet": [[
+			-.25,
+			0,
+			.3
+		], [
+			.25,
+			0,
+			.3
+		]],
+		"signal-cabinet": [[
+			0,
+			0,
+			.5
+		]],
+		"tree-grate": [],
+		"bus-shelter": [
+			[
+				-2,
+				.7,
+				.12
+			],
+			[
+				0,
+				.7,
+				.12
+			],
+			[
+				2,
+				.7,
+				.12
+			],
+			[
+				2,
+				-.45,
+				.12
+			],
+			[
+				-2,
+				-.45,
+				.12
+			],
+			[
+				-.95,
+				.42,
+				.2
+			],
+			[
+				.95,
+				.42,
+				.2
+			]
+		]
+	});
+	var KIT = Object.freeze({
+		/** index.js nearby: the things whose middle is within this of the point. */
+		nearM: 28,
+		/** index.js's source: a thing is listed when within the asked reach and this on each axis. */
+		listPad: 1.5,
+		/** index.js place: `knockedMatrix(knocked, -it.heading, 0.32, knockPose)`, the half width a knocked thing lies at. */
+		knockHalf: .32,
+		/** The slice record's row. */
+		fields: Object.freeze([
+			"key",
+			"kind",
+			"x",
+			"z",
+			"y",
+			"heading"
+		])
+	});
+	/** The kit's things from the slice's record (rows of KIT.fields), in index.js's order. */
+	function kitItems(record) {
+		return (Array.isArray(record?.items) ? record.items : []).filter((r) => Array.isArray(r) && typeof r[1] === "string" && [
+			2,
+			3,
+			5
+		].every((k) => Number.isFinite(r[k]))).map(([key, kind, x, z, y, heading]) => Object.freeze({
+			...typeof key === "string" ? { knock: key } : {},
+			kind,
+			x,
+			z,
+			y: Number.isFinite(y) ? y : null,
+			heading
+		}));
+	}
+	/**
+	* The kit over `items` (kitItems). `knocks` (knocks.mjs createKnocks): the drive's knockables, which
+	* the kit's source joins and whose state its nearby reads. Returns { items, knockable (the knock
+	* keys), nearby(point), source, near(point, reach) }.
+	*/
+	function createStreetKit(items, { knocks = null } = {}) {
+		function nearby(point) {
+			const out = [];
+			for (const it of items) {
+				if (Math.hypot(it.x - point.x, it.z - point.z) > KIT.nearM) continue;
+				if (it.knock && knocks?.knocked(it.knock)) continue;
+				const c = Math.cos(-it.heading), s = Math.sin(-it.heading);
+				for (const [lx, lz, r] of KIT_BLOCK[it.kind] ?? [[
+					0,
+					0,
+					.4
+				]]) out.push({
+					x: it.x + lx * c + lz * s,
+					z: it.z - lx * s + lz * c,
+					r,
+					prop: it.kind,
+					...it.knock && knocks ? { knock: it.knock } : {}
+				});
+			}
+			return out;
+		}
+		const source = { near(point, reach) {
+			const out = [];
+			for (const it of items) {
+				if (!it.knock || Math.abs(it.x - point.x) > reach + KIT.listPad || Math.abs(it.z - point.z) > reach + KIT.listPad) continue;
+				out.push({
+					key: it.knock,
+					kind: it.kind,
+					x: it.x,
+					z: it.z,
+					y: it.y,
+					yaw: -it.heading,
+					r: Math.max(...(KIT_BLOCK[it.kind] ?? [[
+						0,
+						0,
+						.4
+					]]).map(([lx, lz, r]) => Math.hypot(lx, lz) + r)),
+					mass: knockMass(it.kind)
+				});
+			}
+			return out;
+		} };
+		knocks?.add(source);
+		return {
+			items,
+			knockable: new Set(items.filter((it) => it.knock).map((it) => it.knock)),
+			nearby,
+			source,
+			near: source.near
+		};
+	}
 	/**
 	* @license
 	* Copyright 2010-2026 Three.js Authors
@@ -92273,7 +92503,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 54;
+	var CORE_VERSION = 55;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -93155,6 +93385,7 @@ var FogCityDriveCore = (function(exports) {
 			}
 			return out;
 		} });
+		const kit = harness ? null : context?.kit !== void 0 ? context.kit ? createStreetKit(kitItems(context.kit), { knocks }) : null : context?.roads ? null : slice.kit ? createStreetKit(kitItems(slice.kit), { knocks }) : null;
 		const fleet = harness ? null : context ? context.parked ?? null : slice.parked ? parkedFleet(slice.parked) : null;
 		const art = harness ? null : context?.publicArt !== void 0 ? context.publicArt : context?.roads ? null : slice.publicArt ? createSliceArt(slice.publicArt) : null;
 		let southDrawn = /* @__PURE__ */ new Map();
@@ -94124,8 +94355,9 @@ var FogCityDriveCore = (function(exports) {
 			for (const c of cones) if (Math.hypot(car.x - c.x, car.z - c.z) < CONES.reachM) out.push(c);
 			return out;
 		}
-		/** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the roadside, the south waterfront, the market's tables, the public art, the parked cars, the traffic, the streetcars, the cable cars, the kerb cars). */
+		/** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the street furniture kit, the roadside, the south waterfront, the market's tables, the public art, the parked cars, the traffic, the streetcars, the cable cars, the kerb cars). */
 		const around = (point) => [
+			...kit ? kit.nearby(point) : [],
 			...streetNear(point),
 			...south ? south.standing(point) : [],
 			...stallContacts(tents, point),
@@ -94319,11 +94551,12 @@ var FogCityDriveCore = (function(exports) {
 		* own turn stays in its drawn model), tick by tick until it lies still.
 		*/
 		function knockLight() {
-			if (!light.length) return;
+			if (!light.length && !kit?.knockable.size) return;
 			car = knocks.step(car, DT);
-			for (const item of light) {
-				if (Math.abs(item.x - car.x) > CAR.halfLength + 3 || Math.abs(item.z - car.z) > CAR.halfLength + 3) continue;
-				if (knocks.knocked(item.key) && !flung.has(item.key)) flung.set(item.key, null);
+			for (const item of [...light, ...kit ? kit.items : []]) {
+				const key = item.key ?? item.knock;
+				if (!key || Math.abs(item.x - car.x) > CAR.halfLength + 3 || Math.abs(item.z - car.z) > CAR.halfLength + 3) continue;
+				if (knocks.knocked(key) && !flung.has(key)) flung.set(key, null);
 			}
 			for (const [key, was] of flung) {
 				const pose = knocks.pose(key);
@@ -94334,7 +94567,7 @@ var FogCityDriveCore = (function(exports) {
 					0,
 					.6
 				];
-				const half = Math.min(d, w) / 2 + FURNISHINGS.lyingLift;
+				const half = kit?.knockable.has(key) ? KIT.knockHalf : Math.min(d, w) / 2 + FURNISHINGS.lyingLift;
 				events.push({
 					type: "knock",
 					id: key,
@@ -95136,7 +95369,7 @@ var FogCityDriveCore = (function(exports) {
 				tune
 			});
 			const contacts = [];
-			let obstacles = harness ? [] : obstaclesNear(car);
+			let obstacles = harness ? [] : [...kit ? kit.nearby(car).filter((c) => !c.knock) : [], ...obstaclesNear(car)];
 			if (south) obstacles.push(...south.nearby(car));
 			if (!harness) obstacles.push(...stallContacts(tents, car));
 			if (art) obstacles.push(...art.nearby(car));
@@ -96010,7 +96243,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 54,
+				coreVersion: 55,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -96038,7 +96271,9 @@ var FogCityDriveCore = (function(exports) {
 				kerbCars: kerbHomes.length,
 				traffic: traffic?.vehicles.length ?? 0,
 				people: crowd?.people.length ?? 0,
-				streetcars: rail?.cars.length ?? 0
+				streetcars: rail?.cars.length ?? 0,
+				kit: kit?.items.length ?? 0,
+				kitKnockable: kit?.knockable.size ?? 0
 			}),
 			world,
 			route,
@@ -96067,6 +96302,8 @@ var FogCityDriveCore = (function(exports) {
 			/** The south waterfront's circles (core/south-contacts.mjs createSouthContacts), or null; the market's tents the tables stand at. */
 			southContacts: south,
 			stallTents: () => tents,
+			/** The game's street furniture kit near the drive (core/street-kit.mjs createStreetKit: items, knockable, nearby, near), or null. */
+			streetKit: kit,
 			reset: () => reset(),
 			furnish,
 			populate,
