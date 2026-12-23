@@ -767,7 +767,7 @@ final class DriveSession {
                     // (and the promenade's animals: the dogs its dog walkers lead and the plaza's pigeons)
                     if model.animals, let shapes = manifest.animals {
                         do {
-                            let made = try AnimalFigures(scene: shapes, dir: dir, builder: builder) { [weak self] entity in self?.lightFromSky(entity) }
+                            let made = try AnimalFigures(scene: shapes, dir: dir, builder: builder, blend: model.blendFigures) { [weak self] entity in self?.lightFromSky(entity) }
                             world.addChild(made.root)
                             animals = made
                             say("the promenade's dogs and pigeons drawn in the game's shapes (\(shapes.dog.triangles) and \(shapes.pigeon.triangles) triangles)")
@@ -1568,7 +1568,7 @@ final class DriveSession {
             // (one line, made in parts so each part is type-checked on its own)
             var line = "t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(footsteps?.played ?? 0) footsteps"
             line += ", \(parked?.shown ?? 0) parked cars in view, \(kerbWhole?.shown ?? 0) kerb cars whole, \(sideCurbs?.shown ?? 0) chunks of side-street kerbs up, \(traffic?.shown ?? 0) traffic cars in sight, \(people?.summary ?? "no people")"
-            line += ", \(animals?.shown ?? 0) dogs and pigeons (\(animals?.meshes ?? 0) poses made), \(boats?.shown ?? 0) boats, \(airTaxis?.shown ?? 0) air taxis, \(publicArt?.shown ?? 0) pieces of public art, \(parkLife?.groups ?? 0) groups in the parks (\(parkLife?.parts ?? 0) parts, \(parkProps?.props ?? 0) props), \(kites?.props ?? 0) kite pieces, \(trailBikes?.count ?? 0) trail bikes, \(trailKites?.props ?? 0) trail kite pieces"
+            line += ", \(animals?.shown ?? 0) dogs and pigeons (\(animals?.meshes ?? 0) poses made, \(animals?.exact ?? 0) dogs at their own pose, \(animals?.written ?? 0) written), \(boats?.shown ?? 0) boats, \(airTaxis?.shown ?? 0) air taxis, \(publicArt?.shown ?? 0) pieces of public art, \(parkLife?.groups ?? 0) groups in the parks (\(parkLife?.parts ?? 0) parts, \(parkProps?.props ?? 0) props), \(kites?.props ?? 0) kite pieces, \(trailBikes?.count ?? 0) trail bikes, \(trailKites?.props ?? 0) trail kite pieces"
             line += ", \(grassBlades?.stats.tufts ?? 0) grass tufts (most \(grassBlades?.stats.most ?? 0)), \(thatchShade?.stats.triangles ?? 0) thatch triangles (most \(thatchShade?.stats.most ?? 0)), \(groveTrees?.stats.trees ?? 0) park trees near (\(groveTrees?.stats.triangles ?? 0) triangles, most \(groveTrees?.stats.most ?? 0), \(groveTrees?.waiting ?? 0) waiting, \(groveTrees?.stats.written ?? 0) written in \(groveTrees?.stats.buckets ?? 0) buckets, mesh made \(groveTrees?.stats.made ?? 0) times)\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)"
             say(line)
         }

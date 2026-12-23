@@ -754,10 +754,16 @@ Only rendering, head tracking, comfort and native input live in Swift.
   shape and each key at full weight (6,430 and 194 triangles), coloured by a palette picture,
   the dog's coat its first part. The game's shader mixes the keys by each instance's weights
   and tints the coat by the dog's colour; RealityKit has neither, so the app
-  (`AnimalFigures.swift`) makes a mesh for each of a few poses (a dog standing and its trot at
-  16 steps round, half and fully eased in; a pigeon standing and pecking; the kit's
-  `AnimalShape` mixes them as three does) and shows the nearest, the coat in one of three
-  materials, and a dog within 70 m stands on a shadow as the game's has a contact shadow. Along
+  (`AnimalFigures.swift`) gives each dog in sight a low-level mesh of its own and writes it at
+  the dog's own trot weights each drawn frame its trot moves (the kit's `AnimalShape.write`,
+  the standing shape plus each weighing key's offset as three morphs it: the pose the game's
+  shader draws), the coat in one of three materials, and a dog within 70 m stands on a shadow
+  as the game's has a contact shadow. A pigeon only stands or pecks, so it shows one of those
+  two made poses. Until Dec 23 a dog showed the nearest of 33 made poses (standing, and the trot
+  at 16 steps round, half and fully eased in), up to 71 mm off the game's pose as its trot eased
+  in and 42 mm at a full trot; a dog waiting for a mesh of its own (two are made a frame at
+  most, and one leaving sight hands its mesh on) still does, and so does every dog with
+  `-blendFigures NO`. Along
   the course at most two dogs are within 175 m at once; the pigeons are in sight for the first
   half minute. Without a JIT the animals add 0.1 to 0.5 ms a tick in Node (each animal's ground
   is looked up again only when it moves, and the list of people is made only while a pigeon is
@@ -2125,7 +2131,9 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     of the shapes the view's `flatten` merges, and its keys mixed by the view's weights are where
     three's morphing puts them; the bundle hands the app the module's numbers.
     `reference-animals.json` has the view's weights and three's morphed corners for the kit's
-    `AnimalTests`; `reference-people.json` has the animals at its sampled ticks for the
+    `AnimalTests` (which also writes the dog at each of those weights into a buffer as the app's
+    own mesh holds it, every corner within 1e-5 m of three's and inside its part's bounds, and
+    prints how far the nearest made pose was off: 37 mm at those corners); `reference-people.json` has the animals at its sampled ticks for the
     JavaScriptCore replay. The drift guard pins the view's lines the core mirrors, its list, the
     calls the exporter reads and the kit's and app's lines that read and place them.
   - the bay's boats (`boats.spec-node.mjs`): the game's own `boats.js` view and the downtown
@@ -4082,6 +4090,12 @@ The cloud cannot measure or judge these:
     costs the frame on the headset (`-blendFigures NO` for the stepped frames to compare; the
     drive's log line counts the blended figures, their meshes and the blends written; CI's
     release build prints 56 figures' cost on an Intel Mac).
+84. **The dogs at their own pose** (Dec 23: `AnimalFigures`, `AnimalShape.write`): on the
+    Embarcadero's promenade, say whether a dog trotting beside its walker now moves smoothly
+    where its legs stepped through 16 poses a stride, whether its trot eases in and out without
+    a jump as its walker stops and starts, and whether a dog's mesh ever shows another dog's
+    pose for a frame as dogs come and go (`-blendFigures NO` for the made poses to compare; the
+    drive's log line counts the dogs at their own pose and the poses written).
 
 ## Street scenery from the running game
 
@@ -4444,8 +4458,9 @@ pauses and gestures for them are not carried: the figures walk, idle and talk on
 The dogs and pigeons: the view's list of those the pigeons step off from is all round the cab
 (the game's is what its camera sees); they are posed once a tick, not once a drawn frame, and a
 new drive starts their clock, strides and flocks again (the game's view keeps them across a
-restart). The app shows the nearest of 33 dog poses and 2 pigeon poses where the game's shader
-mixes the keys exactly. The view would take coat maps from a textured dog file (its comment
+restart). A dog in sight is mixed at its own trot's weights as the game's shader mixes its keys
+(since Dec 23; one waiting for a mesh of its own shows the nearest of 33 made poses), and a
+pigeon shows one of its 2 poses, standing or pecking, which are its every pose. The view would take coat maps from a textured dog file (its comment
 names `walking-dog.lod0.glb`); it loads the flat `walking-dog.glb`, which is what is carried (the
 exporter stops if that file gains coat textures).
 

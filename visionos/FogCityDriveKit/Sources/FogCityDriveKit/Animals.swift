@@ -194,6 +194,69 @@ public struct AnimalShape {
         self.parts = parts
     }
 
+    /// How many corners the shape has, its parts' one after another.
+    public var vertexCount: Int { parts.reduce(0) { $0 + $1.base.count } }
+
+    /// Where part `part`'s corners begin among the shape's (its parts' one after another).
+    public func firstVertex(of part: Int) -> Int {
+        var at = 0
+        for k in 0..<min(max(part, 0), parts.count) { at += parts[k].base.count }
+        return at
+    }
+
+    /// The box every pose of part `part` lies in: its standing corners' and every key's at full
+    /// weight (a dog's trot moves the standing shape toward two keys by weights that add up to
+    /// its ease, never more than one); nil for a part it does not have.
+    public func bounds(part: Int) -> (min: SIMD3<Float>, max: SIMD3<Float>)? {
+        guard part >= 0, part < parts.count, !parts[part].base.isEmpty else { return nil }
+        let p = parts[part]
+        var low = p.base[0]
+        var high = p.base[0]
+        for corner in p.base {
+            low = simd_min(low, corner)
+            high = simd_max(high, corner)
+        }
+        for key in p.keys {
+            for corner in key {
+                low = simd_min(low, corner)
+                high = simd_max(high, corner)
+            }
+        }
+        return (low, high)
+    }
+
+    /// The shape at the keys' `weights` written into `out`: each part's corners one after another
+    /// (part k's from firstVertex(of: k)), mixed as positions(part:weights:) mixes them, with their
+    /// standing normals (the game's shader moves the corners only: the view keeps no key's normals).
+    /// This is the pose the game's shader draws at any weights, where the app's few made poses
+    /// (AnimalFrames) are only the nearest of them. Returns the corners written; none when `out`
+    /// has fewer than vertexCount.
+    public func write(weights: [Double], into out: UnsafeMutableBufferPointer<ParkVertex>) -> Int {
+        let n = vertexCount
+        guard n > 0, out.count >= n else { return 0 }
+        var at = 0
+        for p in parts {
+            // (the keys that weigh anything: a dog's trot has two at most)
+            var keys: [Int] = []
+            var shares: [Float] = []
+            for (k, key) in p.keys.enumerated() where k < weights.count && weights[k] != 0 && weights[k].isFinite && key.count == p.base.count {
+                keys.append(k)
+                shares.append(Float(weights[k]))
+            }
+            for v in 0..<p.base.count {
+                let standing = p.base[v]
+                var corner = standing
+                for j in 0..<keys.count {
+                    let offset: SIMD3<Float> = p.keys[keys[j]][v] - standing
+                    corner += offset * shares[j]
+                }
+                out[at + v] = ParkVertex(position: corner, normal: p.normals[v])
+            }
+            at += p.base.count
+        }
+        return n
+    }
+
     /// Where each corner of the part at `part` is at the keys' `weights` (one a key; a key left
     /// out weighs nothing): the standing corner plus each key's offset from it at its weight.
     public func positions(part: Int, weights: [Double]) -> [SIMD3<Float>] {

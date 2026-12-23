@@ -2907,12 +2907,18 @@ test('the promenade\'s dogs and pigeons are still placed, trotted, scattered and
     'public static let width = 9',
     'let sample = phase * Double(keys), floored = floor(sample), mix = sample - floored',
     'weights[key] = weight * (1 - mix)', 'weights[(key + 1) % keys] = weight * mix',
+    // (a dog written at its own weights: the standing corner plus each weighing key's offset, the standing normal)
+    'let offset: SIMD3<Float> = p.keys[keys[j]][v] - standing', 'corner += offset * shares[j]',
+    'out[at + v] = ParkVertex(position: corner, normal: p.normals[v])',
     'for (k, key) in p.keys.enumerated() where k < weights.count && weights[k] != 0 && weights[k].isFinite {',
     'for v in out.indices { out[v] += (key[v] - p.base[v]) * w }',
   ], 'Animals.swift');
   const { ANIMAL_ROW } = await import('../core/animals.mjs');
   assert.equal(ANIMAL_ROW.length, 9);
-  inOrder(read('visionos/FogCityVision/Sources/AnimalFigures.swift'), ['static let shadowM = 70.0', 'finish.baseColor.tint = AnimalFigures.colour(hex)'], 'AnimalFigures.swift');
+  inOrder(read('visionos/FogCityVision/Sources/AnimalFigures.swift'), ['static let shadowM = 70.0', 'finish.baseColor.tint = AnimalFigures.colour(hex)',
+    'if blending, animal.kind == .dog {', 'if own.phase != animal.pose || own.weight != animal.weight { write(own, animal) }',
+    'let weights = AnimalFrames.dogWeights(phase: animal.pose, weight: animal.weight, keys: dog.keyCount)',
+    'count = shape.write(weights: weights, into: vertices)'], 'AnimalFigures.swift');
   inOrder(read('visionos/FogCityVision/Sources/DriveSession.swift'), ['people?.update(out.people, dt: running ? dt : 0)', 'animals?.update(out.animals, viewer: e)'], 'DriveSession.swift');
   assert.deepEqual(missed, [], 'lines of the game, the core or the app that have moved');
 });

@@ -81,6 +81,75 @@ final class AnimalTests: XCTestCase {
         XCTAssertThrowsError(try AnimalShape(file: file, stand: "cat", keys: []))
     }
 
+    /// A dog is written at the pose the game's shader draws it (AnimalShape.write at its own trot's
+    /// weights): every reference corner where three's morphing puts it, with its standing normal,
+    /// inside its part's bounds, the parts one after another; the nearest of the app's made poses
+    /// misses the same corners by centimetres at the poses between them.
+    func testADogIsWrittenAtTheGamesOwnPose() throws {
+        let ref = try reference()
+        let manifest = try SceneManifest.load(Paths.scene.appendingPathComponent("scene.json"))
+        let scene = try XCTUnwrap(manifest.animals, "the scene has no animals: run node visionos/tools/export-scene.mjs")
+        let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(scene.file))
+        let dog = try AnimalShape(file: file, stand: scene.dog.stand, keys: scene.dog.keys)
+        let want = try XCTUnwrap(ref.shapes["dog"])
+        XCTAssertEqual(want.poses.count, ref.weights.count)
+        let n = dog.vertexCount
+        XCTAssertEqual(dog.parts.count, 2, "the coat, then the rest")
+        XCTAssertEqual(dog.firstVertex(of: 0), 0)
+        XCTAssertEqual(dog.firstVertex(of: 1), dog.parts[0].base.count)
+        XCTAssertEqual(dog.firstVertex(of: 2), n)
+        var out = [ParkVertex](repeating: ParkVertex(position: .zero, normal: .zero), count: n)
+        var worst = 0.0
+        var worstNearest = 0.0
+        for (p, weights) in want.poses.enumerated() {
+            let written = out.withUnsafeMutableBufferPointer { dog.write(weights: weights, into: $0) }
+            XCTAssertEqual(written, n)
+            let sample = ref.weights[p]
+            let frame = AnimalFrames.dogFrame(phase: sample.phase, weight: sample.weight)
+            let made = AnimalFrames.dogPose(frame: frame)
+            let nearestWeights = AnimalFrames.dogWeights(phase: made.phase, weight: made.weight, keys: dog.keyCount)
+            var nearest: [[SIMD3<Float>]] = []
+            for k in dog.parts.indices { nearest.append(dog.positions(part: k, weights: nearestWeights)) }
+            for corner in want.corners {
+                let at = dog.firstVertex(of: corner.part) + corner.vertex
+                let got = out[at]
+                let game = corner.positions[p]
+                var gap = 0.0
+                for k in 0..<3 {
+                    let d = Double(got.position[k]) - game[k]
+                    worst = max(worst, abs(d))
+                    let e = Double(nearest[corner.part][corner.vertex][k]) - game[k]
+                    gap += e * e
+                }
+                worstNearest = max(worstNearest, gap.squareRoot())
+                XCTAssertEqual(got.normal, dog.parts[corner.part].normals[corner.vertex], "the standing normal: the shader moves the corners only")
+            }
+            // (every corner of every part inside the part's bounds)
+            for k in dog.parts.indices {
+                let box = try XCTUnwrap(dog.bounds(part: k))
+                let first = dog.firstVertex(of: k)
+                var inside = true
+                for v in first..<(first + dog.parts[k].base.count) {
+                    let q = out[v].position
+                    let low = q - box.min
+                    let high = box.max - q
+                    if low.min() < -1e-6 || high.min() < -1e-6 { inside = false }
+                }
+                XCTAssertTrue(inside, "pose \(p): part \(k) inside its bounds")
+            }
+        }
+        print("dogs written at their own pose: within \(worst) m of three's morphing; the nearest made pose was up to \(String(format: "%.1f", worstNearest * 1000)) mm off")
+        XCTAssertLessThan(worst, 1e-5, "where the game's shader puts every corner")
+        XCTAssertGreaterThan(worstNearest, 0.02, "the nearest made pose misses the game's by centimetres between them")
+        // (nothing written into too little room)
+        let marker = ParkVertex(position: SIMD3(7, 7, 7), normal: SIMD3(0, 0, 1))
+        var few = [ParkVertex](repeating: marker, count: 10)
+        let short = few.withUnsafeMutableBufferPointer { dog.write(weights: [1], into: $0) }
+        XCTAssertEqual(short, 0)
+        XCTAssertTrue(few.allSatisfy { $0 == marker })
+        XCTAssertNil(dog.bounds(part: 5))
+    }
+
     func testAPoseIsTheNearestOfTheAppsShapes() {
         XCTAssertEqual(AnimalFrames.dogFrames, 33)
         // (a trot eased in less than a quarter stands)
