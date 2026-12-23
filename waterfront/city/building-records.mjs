@@ -6,7 +6,14 @@ export function buildingRecords(tiles, ids) {
   const wanted = ids instanceof Set ? ids : new Set(ids);
   if (!wanted.size) return [];
   let cache = worlds.get(tiles);
-  if (!cache) { cache = new Map(); worlds.set(tiles, cache); }
+  // (a tile array filled again in place, the full world after a start-area world, starts a new cache:
+  // load-time/start-area.mjs)
+  if (!cache || cache.first !== tiles[0] || cache.count !== tiles.length) {
+    cache = new Map();
+    cache.first = tiles[0];
+    cache.count = tiles.length;
+    worlds.set(tiles, cache);
+  }
   const missing = new Set();
   for (const id of wanted) if (!cache.has(id)) missing.add(id);
   if (missing.size) {
