@@ -147,7 +147,11 @@ export function attachAngel(ctx) {
     else if (freeSince === null) freeSince = ms;
     if (!ready || ms - checked < CHECK_MS) return;
     checked = ms;
-    if (!turning && Date.now() >= endsAt) { turning = true; live().finally(() => { turning = false; }); }
+    if (!turning && Date.now() >= endsAt) {
+      turning = true;
+      // (a day that could not be lived is tried again in a minute, not every check)
+      live().catch(() => { endsAt = Date.now() + 60_000; }).finally(() => { turning = false; });
+    }
     if (!free || noting || turning || ms - freeSince < SETTLE_MS || ms - lastNote < GAP_MS) return;
     const rec = portfolio.view();
     if (rec.day !== null && rec.news.some((x) => x.day === rec.day) && (rec.noted.day !== rec.day || rec.noted.n < 2)) headlineNote(ms);
