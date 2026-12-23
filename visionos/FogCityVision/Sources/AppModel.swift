@@ -211,6 +211,11 @@ final class AppModel {
     /// level too (their full models are 4,000 to 17,000 triangles each).
     let nearTrees = UserDefaults.standard.object(forKey: "nearTrees") == nil || UserDefaults.standard.bool(forKey: "nearTrees")
     let heroTrees = UserDefaults.standard.object(forKey: "heroTrees") == nil || UserDefaults.standard.bool(forKey: "heroTrees")
+    /// Golden Gate Park's trees near the eye are drawn at the levels the game's groves give them
+    /// (scenery.json `nearTrees.groves`): the full model within 34 m, the light one with its filled
+    /// crown out to 150 m, in place of the lightest model the scenery holds. -groveTrees NO leaves
+    /// them the lightest, to weigh them against the headset's frame time.
+    let groveTrees = UserDefaults.standard.object(forKey: "groveTrees") == nil || UserDefaults.standard.bool(forKey: "groveTrees")
     /// The asphalt's saw-cut patches near the cab, as the game's road shader darkens them in (scene.json
     /// `roadPatches`); -roadPatches NO leaves them out, to compare the road without them.
     let roadPatches = UserDefaults.standard.object(forKey: "roadPatches") == nil || UserDefaults.standard.bool(forKey: "roadPatches")

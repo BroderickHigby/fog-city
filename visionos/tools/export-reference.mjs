@@ -1276,6 +1276,70 @@ export async function exportNearTreesReference() {
   return { rule: record.rule, walk: NEAR_TREES_WALK, trees: trees.map((t) => [r4(t.x), r4(t.z), TREE_MODELS[t.species] ? 1 : 0]), steps };
 }
 
+export const GROVES_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-groves.json', import.meta.url);
+/**
+ * The walk the groves' reference takes along the park ride's way through the park's woods (where the
+ * most grove trees stand near: scenery.json nearTrees.groves.most), the eye the cab's (BOATS_EYE_M
+ * over the road) at the ride's pace, `stepM` a step; at metre `standAt` it stands for `stand` steps
+ * of `standS` seconds, so the groves bucket again by the clock.
+ */
+export const GROVES_WALK = Object.freeze({ way: 'park', from: 6200, to: 7000, stepM: 6, speed: 13, standAt: 6602, stand: 6, standS: 0.35 });
+
+/**
+ * Which of Golden Gate Park's trees the game's own groves (waterfront/golden-gate-park/groves.js,
+ * run in Node on the pack's grove trees: tools/game-groves.mjs) draw near as the eye walks
+ * GROVES_WALK: the rule; the trees within reach of the walk [x, centre (the height their distance is
+ * taken to), z, whether their variant has a fill]; and each step [x, y, z, seconds], and where the
+ * groves bucketed again, the trees at the full model, at the light one, and with their fill (by
+ * their place in the list).
+ */
+export async function exportGrovesReference() {
+  const { gameGroves } = await import('./game-groves.mjs');
+  const record = JSON.parse(readFileSync(NEAR_TREES_SCENERY, 'utf8')).nearTrees;
+  const groves = record?.groves;
+  if (!groves) throw new Error('the scenery pack holds no grove trees: run node visionos/tools/capture-scenery.mjs');
+  const slice = JSON.parse(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
+  const core = createDriveCore(slice);
+  const W = GROVES_WALK, way = core.ways.find((w) => w.id === W.way);
+  const walk = [];
+  let seconds = 0;
+  for (let s = W.from; s <= W.to; s += W.stepM) {
+    const p = way.route.at(s, way.route.lane(s));
+    const eye = [+p.x.toFixed(3), +(meshGroundHeight(core.world, p.x, p.z) + BOATS_EYE_M).toFixed(3), +p.z.toFixed(3)];
+    seconds += W.stepM / W.speed;
+    walk.push([...eye, +seconds.toFixed(3)]);
+    if (s === W.standAt) for (let k = 0; k < W.stand; k++) { seconds += W.standS; walk.push([...eye, +seconds.toFixed(3)]); }
+  }
+  const { rule, heights } = groves;
+  const centre = (row) => row[3] + rule.foot + rule.centre * row[7] * heights[row[1]];
+  const reach = rule.nearM + 10;
+  const kept = groves.trees.map((row, i) => [row, i]).filter(([row]) => walk.some(([x, , z]) => Math.hypot(row[2] - x, row[4] - z) <= reach));
+  const index = new Map(kept.map(([, i], k) => [i, k]));
+  const game = await gameGroves(groves.trees);
+  const steps = [];
+  try {
+    for (const [x, y, z, t] of walk) {
+      if (!game.update([x, y, z], t)) { steps.push([x, y, z, t]); continue; }
+      const hero = [], near = [], fill = [];
+      for (const d of game.drawn()) {
+        const k = index.get(d.row);
+        if (k === undefined) throw new Error(`the groves draw ${groves.trees[d.row][0]} near, out of the walk's reach`);
+        (d.level === 0 ? hero : near).push(k);
+        if (d.fill) fill.push(k);
+      }
+      steps.push([x, y, z, t, hero.sort((a, b) => a - b), near.sort((a, b) => a - b), fill.sort((a, b) => a - b)]);
+    }
+  } finally {
+    game.done();
+  }
+  const r4 = (v) => +v.toFixed(4);
+  return {
+    rule, walk: W,
+    trees: kept.map(([row]) => [r4(row[2]), r4(centre(row)), r4(row[4]), record.variants[row[1]]?.fill ? 1 : 0]),
+    steps,
+  };
+}
+
 export const PARK_LIFE_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-park-life.json', import.meta.url);
 /**
  * The park life reference's walk: along the park ride's way past Marina Green at the ride's pace,
@@ -1675,7 +1739,7 @@ export async function exportTrailLifeReference() {
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites'], [TURF_REFERENCE_FILE, text(await exportTurfReference()), 'reference turf'], [THATCH_REFERENCE_FILE, text(await exportThatchReference()), 'reference thatch'], [TRAIL_REFERENCE_FILE, text(await exportTrailLifeReference()), 'reference trail life']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [GROVES_REFERENCE_FILE, text(await exportGrovesReference()), 'reference groves'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites'], [TURF_REFERENCE_FILE, text(await exportTurfReference()), 'reference turf'], [THATCH_REFERENCE_FILE, text(await exportThatchReference()), 'reference thatch'], [TRAIL_REFERENCE_FILE, text(await exportTrailLifeReference()), 'reference trail life']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

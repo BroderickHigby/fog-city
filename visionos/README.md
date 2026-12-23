@@ -1593,6 +1593,7 @@ node visionos/tools/preview-scene.mjs --s=1500 --look=60 --down=30 --side=3   # 
 node visionos/tools/preview-scene.mjs --eye=-110,5.2,112 --to=-119,3.6,123    # a camera anywhere: Market St's brick walk by the start
 node visionos/tools/preview-scene.mjs --race --rivals=3 --t=6   # the same with the race drawn, 6 s in
 node visionos/tools/preview-scene.mjs --eye=-5097.46,70.6,577.4 --to=-5107.3,70.2,579 --fov=70 --draw=450   # a park street's near and close-up trees (needs the pack)
+node visionos/tools/preview-scene.mjs --no-sun-shadow   # without the sun's shadows (drawn by default since Dec 23, 45 m round the eye, as the app's sun)
 ```
 
 `--check` on any exporter fails when the committed file is out of date.
@@ -1602,6 +1603,11 @@ level (`?quality=high`): headless Chromium is a software GPU, so without the fla
 load-time/quality.js picks Low for it, with the light sky (no sun, no clouds), no shadows and no
 ambient occlusion, and that is not the look the Mac game shows. The preview wears the sky picture
 as the app's dome does (u = 0.5 + compass azimuth / 2 pi; before Dec 18 it was turned a quarter).
+Since Dec 23 the preview casts the sun's shadows as the app's sun does (`DirectionalLight` with a
+shadow 45 m round the eye, `SceneAssembly.swift`): a 4,096 texel map over 90 m centred on the
+camera, cast by every opaque or cut-out standard material and taken by all of them. Without them a
+wood read far lighter than the game's (the crowns and the grass under them lit through), which had
+been read as a difference of leaf colour.
 
 On a Mac with Xcode 26 and the visionOS SDK:
 
@@ -3637,10 +3643,13 @@ The cloud cannot measure or judge these:
     app hides the race's parts in one frame), whether the arrow points along the streets the
     right way through Pacific Heights and the Richmond, and whether the rider is picked up and
     set down at the kerb without a car standing in the stop (the game holds its stops clear of
-    parked cars; the app does not yet). In Golden Gate Park, say whether the trees past 30 m
-    off the road look plainer than near ones, or one wood all of a colour (the capture draws
-    them lighter than the game does out to 150 m: "Golden Gate Park's trees" below), and
-    whether the frame holds with the most triangles in sight there (2.12 M).
+    parked cars; the app does not yet). In Golden Gate Park (Dec 23: the groves' near
+    trees, "Golden Gate Park's trees" below), say whether the woods read as the Mac's, branched
+    crowns near and filled crowns out to 150 m, whether a tree visibly changes model as the cab
+    passes it (the game swaps at 34, 90 and 150 m too), whether a frame stutters when many change
+    at once (the drive's log line counts the park trees written and waiting), and whether the
+    frame holds with the most in sight there (the scenery's lightest trees plus up to 834,000
+    near triangles all round the eye; `-groveTrees NO` to compare).
 52. **Golden Gate Park's ground** (the `park-<patch>` cut-out materials along the park ride): say
     whether the lawn beside Park Presidio Bypass Dr, Crossover Dr and MLK Dr reads as mown grass
     with its paths and the earth under the trees, as on the Mac, whether the outline's edge by the
@@ -3936,12 +3945,12 @@ FoliageLayer.update: each held 8 m past its switch, at most 192 near, picked aga
 has gone 12 m; the levels are each variant's own models, `waterfront/street-canopy/tree-crowns.js`:
 `<name>_lod1.glb` near, 1,400 to 2,800 triangles, `<name>.glb` close up, 3,900 to 16,600, where the
 far level the capture draws is 200 to 400). Until Dec 18 every tree here was its far cards however
-near. Now the capture holds every street tree within 150 m of the drive's ways (`NEAR_TREE_BAND_M`:
-4,154, 2,715 of them the slice's props) tree by tree in its chunk's trees node
-(`scenery:<i>_<j>:trees`, 209 of them), and `near-trees.mjs` reads each variant's near and close-up
+near. Now the capture holds every street tree within 150 m of the drive's ways (`NEAR_TREE_BAND_M`,
+190 m since Dec 23 for the park's trees: 5,144 street trees now) tree by tree in its chunk's trees
+node (`scenery:<i>_<j>:trees`, 278 of them with the park's), and `near-trees.mjs` reads each variant's near and close-up
 models with the game's own `readTreeGlb` and bends their leaves with its own `bendLeafNormals` as
 `setCrowns` bends each level (read that way, the far level is the capture's far tree to the bit).
-near-trees.fcm holds those models (7 variants, 11.7 MB, gitignored like the pack) and scenery.json
+near-trees.fcm holds those models (7 variants, 11.7 MB, gitignored like the pack; with the park's groves since Dec 23, 14 variants and 22.5 MB) and scenery.json
 `nearTrees` records each tree (its foot, turn, the leaves' and the bark's scale, its tint) and
 the colours the trees are drawn in: RealityKit has no vertex colours, so each look (a bark's or a
 crown's) takes a few colours from the band's own trees (3 for a bark, 8 for leaves; a triangle's
@@ -3986,21 +3995,48 @@ blotches gone. What still differs is the leaf look: the game keeps 22 % of a lea
 take the dielectric's own away, so that cut waits on a custom material (hardware item 76).
 
 **Golden Gate Park's trees.** The park ride's last kilometres run through the game's own groves
-(`waterfront/golden-gate-park/groves.js`: each tree a species model at three levels, hero within
-34 m of the eye, light out to 150 m, lightest beyond, the light level with a turned fill copy of
-its crown). The capture takes each park tree at one level whatever a station saw, by where the
-tree stands: the light level with its fill within `PARK_TREE_NEAR_M` (30 m) of the drive's roads,
-the lightest further off, out to 450 m as for the street trees; the hero level is not taken (the
-page is served `HERO_M` 0). The game's own reach for the light level, 150 m from the eye, was
-tried first at 100 m off the roads: the park has 1,516 trees that near, and at the light level
-they made 3.68 M triangles in sight at park metre 8,000, nearly twice the most anywhere on the
-course. Within 30 m stand 319; with those the most in sight in the park is 2.12 M, as by the
-Marina. Each species and level brings its own colours, so a wood of them baked into thirty and
-more parts a chunk: the park trees' bark and leaves keep at most two tints a chunk (the largest;
-the rest are drawn in the nearer of those two), and one in the chunks of far trees alone. Parts in
-sight at park metre 8,000 went from 2,241 to 1,024. So past 30 m a park tree is drawn lighter
-than the game draws it out to 150 m, and its colours are its chunk's two; hardware item 51 asks
-whether that shows. The park's people, dogs and games (`park life`, all moving) are left out of
+(`waterfront/golden-gate-park/groves.js`: each tree a species model at three levels, the full model
+within 34 m of the eye, the light one out to 150 m, the lightest out to 560 m and lobes past that,
+the distance taken in three dimensions to 0.4 of the tree's height; within 90 m the full and light
+levels add a fill, a copy of the light crown turned 1.9 rad, 0.84 as wide, 5 % of the tree's height
+lower and darker, `fillMat`; the groves bucket again each time the eye has gone 8 m or a second has
+passed, and draw every tree in reach, no limit). Until Dec 23 the capture took each park tree at one
+level by where it stood: the light level with its fill within 30 m of the drive's roads, the
+lightest further off, so no tree was ever drawn at the full model and a tree 40 m off the road was
+drawn at the lightest where the game draws its light model with the fill (at park metre 6,636 the
+wood read as flat cut-outs beside the game's branched crowns). Now the capture takes every park tree
+at its lightest (the page is served `HERO_M` and `NEAR_M` 0) and holds those within the band, as the
+street trees are held (`NEAR_TREE_BAND_M`, 190 m since Dec 23: a tree 150 m from an eye on a road up
+to 40 m off it), tree by tree in the chunks' trees nodes (`grove@x,z`, variant `park:<species>.<n>`;
+2,466 of them). `near-trees.mjs` reads the groves' rule out of groves.js (`groveRule`, which
+fails if a line it reads has changed) and makes each level as groves.js does
+(`groveTreePrototype`: the four species' GLBs read with `readTreeGlb` and bent as the groves bend
+each level, the eucalyptus made by the game's own `eucalyptus()`); near-trees.fcm holds them beside
+the street trees' (22.5 MB with them), the fill in a material of the leaves' colour times 0.62 and
+roughness 0.95 as `fillMat` makes it, and a tree's bark untinted (the groves tint the leaves and the
+fill, `plain` in the record). scenery.json `nearTrees.groves` records the rule, each variant's
+height, every tree's row, and the most the drive's ways have near at once: 316 trees,
+15 at the full model, 117 with their fill, 834,278 triangles (park metre 8,720, the distance taken flat from
+the road: a little more than the groves'; the mesh's room is 1.07 M corners). The app picks
+as the groves do (`GrovePicker`, the same distance, bands and clock) and draws the trees near in one
+low-level mesh (`GroveTreesView`) written tree by tree: each tree takes a run of the vertex buffer
+and a run of each of its materials' stretch of the index buffer (`SlotRuns`, `GroveMeshLayout`),
+so a bucket writes only the trees whose level changed (up to 120 per 20 m in the woods), a frame's
+share at a time (120,000 triangles), each keeping its far cards or its old level until it is written;
+a run given back is turned into triangles of no size. The mesh is made once with room for the most
+along the ways and half as much again, and made again larger if that is ever not enough. The trees
+drawn near leave their far cards out of the trees nodes in place, as the street trees do.
+`-groveTrees NO` leaves the park its lightest trees. In Node the groves' own module runs on the
+pack's trees (`tools/game-groves.mjs`: createGroves with the pack's ground under each tree, its
+models read from the GLBs, its clock the caller's), and along the park ride from metre 6,200 to 7,000
+its picks, places, fills and tints are ours tree for tree (`near-trees.spec-node.mjs`, and
+`reference-groves.json`, which the kit's `GroveTreesTests` replay). The desk preview draws them the
+same way (`--no-groves` for the lightest only): at park metre 6,636 (eye -6559.5,72.15,2464.4 to
+-6579.5,71.75,2465.6, fov 90) its 77 park trees near, 3 at the full model and 22 with their fill,
+stand as the game's, the tall broadleaf on the left forked where the game's is, the crowns clumped
+where the lightest level was flat cards (`/mnt/project-files/visionos/park-groves-game-vs-app.jpg`);
+the leaves still read greyer than the game's, the leaf look of hardware item 76. The lightest level the scenery holds past the band keeps its chunk's two tints a chunk;
+hardware item 51 asks whether the frame holds. The park's people, dogs and games (`park life`, all moving) are left out of
 the capture as the course's moving people are; they are not carried yet.
 
 Standing props cost nothing more to draw: their triangles stay in their chunk's parts. The

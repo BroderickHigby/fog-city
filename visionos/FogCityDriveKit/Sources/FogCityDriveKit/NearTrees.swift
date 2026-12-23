@@ -30,17 +30,23 @@ public struct NearTreesRecord: Decodable {
         public var colours: [[Float]]
         public var materials: [Int]
     }
-    /// A variant's tree at a level: near-trees.fcm's node `node` (parts bark and leaves, wearing `looks`).
+    /// A variant's tree at a level: near-trees.fcm's node `node` (parts bark and leaves, wearing `looks`;
+    /// a grove's fill, its leaves alone). `plain`: the parts drawn without the tree's tint (a Golden Gate
+    /// Park tree's bark: the groves tint its leaves and fill alone).
     public struct Level: Decodable {
         public var node: Int
         public var model: String
         public var looks: [Int]
         public var vertices: Int
         public var triangles: Int
+        public var plain: [Int]?
     }
+    /// A variant's levels: near and close up, and for a Golden Gate Park tree the fill, the turned
+    /// darker copy of its crown the groves draw with the light and the full levels within 90 m.
     public struct Variant: Decodable {
         public var near: Level?
         public var hero: Level?
+        public var fill: Level?
     }
     /// One tree: its id (held in its chunk's trees node), its variant, where its leaves stand (foot,
     /// turn about +y, scale per axis), its bark's scale (the trunk widened for a tall narrow crown)
@@ -90,6 +96,80 @@ public struct NearTreesRecord: Decodable {
         public var triangles: Int
         public var at: String?
     }
+    /// Golden Gate Park's trees the cab can come near (waterfront/golden-gate-park/groves.js; scenery.json
+    /// `nearTrees.groves`): held in the trees nodes as the street trees are, drawn near at the levels
+    /// the groves give them by their distance from the eye (GrovePicker), from the variants' levels of
+    /// this record's `variants` (named `park:<species>.<n>`).
+    public struct Groves: Decodable {
+        /// The groves' rule, read from groves.js: the full model within `heroM` of the eye, the light
+        /// one within `nearM`, each with its fill within `fillM`; a tree's distance taken to `centre`
+        /// of its height above its ground (`foot` above its foot); bucketed again once the eye has gone
+        /// more than `moveM` or more than `seconds` have passed. The fill stands `drop` of the tree's
+        /// height lower, turned `turn` more, scaled by `scale`.
+        public struct Rule: Decodable, Equatable {
+            public struct Fill: Decodable, Equatable {
+                public var drop: Double
+                public var turn: Double
+                public var scale: [Double]
+                public init(drop: Double = 0.05, turn: Double = 1.9, scale: [Double] = [0.84, 0.92, 0.84]) {
+                    self.drop = drop; self.turn = turn; self.scale = scale
+                }
+            }
+            public var heroM: Double
+            public var nearM: Double
+            public var fillM: Double
+            public var moveM: Double
+            public var seconds: Double
+            public var centre: Double
+            public var foot: Double
+            public var fill: Fill
+            public init(heroM: Double = 34, nearM: Double = 150, fillM: Double = 90, moveM: Double = 8, seconds: Double = 1,
+                        centre: Double = 0.4, foot: Double = 0.15, fill: Fill = Fill()) {
+                self.heroM = heroM; self.nearM = nearM; self.fillM = fillM; self.moveM = moveM; self.seconds = seconds
+                self.centre = centre; self.foot = foot; self.fill = fill
+            }
+        }
+        public struct Most: Decodable {
+            public var trees: Int
+            public var hero: Int
+            public var fill: Int
+            public var vertices: Int
+            public var triangles: Int
+            public var at: String?
+        }
+        /// The room the mesh needs at most along the drive's ways: corners, and triangles by material.
+        public struct Capacity: Decodable {
+            public var vertices: Int
+            public var triangles: [Int]
+        }
+        public var rule: Rule
+        /// Each variant's height: a tree's is its leaves' y scale times it.
+        public var heights: [String: Double]
+        public var most: Most
+        public var capacity: Capacity
+        public var trees: [Tree]
+
+        /// A tree's height, as the groves measure its distance and its fill by.
+        public func height(_ tree: Tree) -> Double {
+            Double(tree.leaves.y) * (heights[tree.variant] ?? 0)
+        }
+
+        /// The height above the ground a tree's distance from the eye is taken to.
+        public func centre(_ tree: Tree) -> Double {
+            tree.foot.y + rule.foot + rule.centre * height(tree)
+        }
+
+        /// The tree's fill as the groves place it: `drop` of its height lower, turned `turn` more,
+        /// its crown scaled by `scale` (its bark is not drawn with it).
+        public func fill(_ tree: Tree) -> Tree {
+            let s = rule.fill.scale.count == 3 ? rule.fill.scale : [1, 1, 1]
+            var out = tree
+            out.foot.y -= height(tree) * rule.fill.drop
+            out.yaw += rule.fill.turn
+            out.leaves = tree.leaves * SIMD3(Float(s[0]), Float(s[1]), Float(s[2]))
+            return out
+        }
+    }
     public var file: String
     public var bandM: Double
     public var rule: Rule
@@ -99,6 +179,8 @@ public struct NearTreesRecord: Decodable {
     public var nodes: Int
     public var most: Most
     public var trees: [Tree]
+    /// Golden Gate Park's near trees (a pack captured since Dec 23 2026).
+    public var groves: Groves?
 
     /// Whether a variant has a level to draw near (the plane trees have models of their own the pack does not carry).
     public func level(_ variant: String, hero: Bool) -> Level? {
@@ -196,9 +278,11 @@ public struct NearTreeShape {
         public var indices: [UInt32]
         /// The look (NearTreesRecord.looks) it wears.
         public var look: Int
-        public init(positions: [SIMD3<Float>], normals: [SIMD3<Float>], tangents: [SIMD3<Float>], uvs: [SIMD2<Float>], colours: [SIMD3<Float>], indices: [UInt32], look: Int) {
+        /// Whether its colours take the tree's tint (a grove tree's bark does not).
+        public var tinted: Bool
+        public init(positions: [SIMD3<Float>], normals: [SIMD3<Float>], tangents: [SIMD3<Float>], uvs: [SIMD2<Float>], colours: [SIMD3<Float>], indices: [UInt32], look: Int, tinted: Bool = true) {
             self.positions = positions; self.normals = normals; self.tangents = tangents; self.uvs = uvs
-            self.colours = colours; self.indices = indices; self.look = look
+            self.colours = colours; self.indices = indices; self.look = look; self.tinted = tinted
         }
     }
     public var parts: [Part]
@@ -212,13 +296,14 @@ public struct NearTreeShape {
         let node = file.header.nodes[level.node]
         guard node.parts.count == level.looks.count else { return nil }
         var parts: [Part] = []
+        let plain = Set(level.plain ?? [])
         for (k, p) in node.parts.enumerated() {
             let positions = file.positions(p), indices = file.indices(p)
             guard let uvs = file.uvs(p), let tangents = file.tangents(p), let corners = file.colours(p) else { return nil }
             var colours: [SIMD3<Float>] = []
             colours.reserveCapacity(indices.count / 3)
             for t in stride(from: 0, to: indices.count - 2, by: 3) { colours.append(corners[Int(indices[t])]) }
-            parts.append(Part(positions: positions, normals: file.normals(p), tangents: tangents, uvs: uvs, colours: colours, indices: indices, look: level.looks[k]))
+            parts.append(Part(positions: positions, normals: file.normals(p), tangents: tangents, uvs: uvs, colours: colours, indices: indices, look: level.looks[k], tinted: !plain.contains(k)))
         }
         self.parts = parts
     }
@@ -284,7 +369,7 @@ public struct NearTreeMesh {
                 let look = part.look >= 0 && part.look < looks.count ? part.look : 0
                 let palette = palettes[look], materials = looks[look].materials
                 for t in 0..<(part.indices.count / 3) {
-                    let c = part.colours[t] * tree.tint
+                    let c = part.tinted ? part.colours[t] * tree.tint : part.colours[t]
                     var best = 0, least = Float.greatestFiniteMagnitude
                     for (j, e) in palette.enumerated() {
                         let d = simd_length_squared(e - c)

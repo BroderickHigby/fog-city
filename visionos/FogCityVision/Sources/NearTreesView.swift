@@ -113,8 +113,9 @@ final class TreesNodes {
 final class NearTreesView {
     let root = Entity()
     let record: NearTreesRecord
-    private let file: FCMeshFile
-    private let materials: [RealityKit.Material]
+    let file: FCMeshFile
+    /// near-trees.fcm's materials (the groves' near trees wear them too: GroveTreesView).
+    let materials: [RealityKit.Material]
     private let heroes: Bool
     private var picker: NearTreePicker
     private var place: [String: Int] = [:]
@@ -273,5 +274,207 @@ final class NearTreesView {
 
     var summary: String {
         "\(record.trees.count) street trees beside the ways, \(record.looks.reduce(0) { $0 + $1.materials.count }) colours; the most near at once along the ways \(record.most.trees) (\(record.most.hero) close up, \(record.most.triangles) triangles at \(record.most.at ?? "?"))"
+    }
+}
+
+/// Golden Gate Park's trees near the eye as the game's groves draw them (waterfront/golden-gate-park/
+/// groves.js: the full model within 34 m, the light model within 150 m, each with its turned, darker
+/// fill within 90 m; GrovePicker), all in one low-level mesh written tree by tree: a tree that changes
+/// level has its corners and triangles written alone, in runs of the mesh's buffers (GroveMeshLayout),
+/// so a bucket costs the few trees that changed, not the hundreds in reach (up to 330 at once in the
+/// park's woods). The trees drawn here leave their far cards out of the scenery's trees nodes, as the
+/// street trees near the eye do (NearTreesView).
+@MainActor
+final class GroveTreesView {
+    typealias Vertex = NearTreeMesh.Vertex
+    let root = Entity()
+    let record: NearTreesRecord
+    let groves: NearTreesRecord.Groves
+    private let file: FCMeshFile
+    private let materials: [RealityKit.Material]
+    private var picker: GrovePicker
+    /// The full model close up (-heroTrees NO: the light one there too).
+    private let heroes: Bool
+    private var layout = GroveMeshLayout(vertices: 0, triangles: [])
+    private var mesh: LowLevelMesh?
+    private var model: ModelEntity?
+    private var shapes: [String: NearTreeShape?] = [:]
+    /// The trees drawn here now, by id: their far cards stay out of their trees nodes.
+    private(set) var drawn: Set<String> = []
+    /// The trees whose pick changed and that are not written yet: written a frame's share at a time
+    /// (`budget` triangles), each keeping its far cards or the level it had until it is.
+    private var pending: Set<Int> = []
+    private let budget = 120_000
+    /// Buckets, trees written since the start, and the mesh made again for want of room.
+    private(set) var stats = (buckets: 0, written: 0, made: 0, trees: 0, triangles: 0, most: 0)
+    /// Called with the mesh's entity as it is made (the app lights it from the sky).
+    var onBuild: ((Entity) -> Void)?
+    /// The room the mesh is made with: the most the drive's ways have near at once (the record's
+    /// `capacity`), or what is near now, whichever is more, and half as much again.
+    private let room = 1.5
+
+    init(record: NearTreesRecord, groves: NearTreesRecord.Groves, file: FCMeshFile, materials: [RealityKit.Material], heroes: Bool = true) {
+        self.record = record
+        self.groves = groves
+        self.file = file
+        self.materials = materials
+        self.heroes = heroes
+        picker = GrovePicker(groves: groves, variants: record.variants)
+        root.name = "grove-trees"
+        root.isEnabled = false
+    }
+
+    /// A variant's level ("near", "hero" or "fill"), read once.
+    private func shape(_ variant: String, _ name: String) -> NearTreeShape? {
+        let key = "\(variant)|\(name)"
+        if let made = shapes[key] { return made }
+        let v = record.variants[variant]
+        let level = name == "hero" ? v?.hero : name == "fill" ? v?.fill : v?.near
+        let made = level.flatMap { NearTreeShape(file: file, level: $0) }
+        shapes[key] = made
+        return made
+    }
+
+    /// Tree `i`'s own mesh at its pick: its level, and its fill when it has one now.
+    private func treeMesh(_ i: Int, _ pick: GrovePicker.Pick) -> NearTreeMesh? {
+        let tree = groves.trees[i]
+        guard let level = shape(tree.variant, pick.hero && heroes ? "hero" : "near") ?? shape(tree.variant, "near") else { return nil }
+        var list = [(tree: tree, shape: level)]
+        if pick.fill, let fill = shape(tree.variant, "fill") { list.append((tree: groves.fill(tree), shape: fill)) }
+        let made = NearTreeMesh(list, looks: record.looks)
+        return made.indices.isEmpty ? nil : made
+    }
+
+    /// From the eye at `eye` in the game's frame, `seconds` into the drive: buckets again when it is
+    /// time, and writes this frame's share of the trees whose level changed. Returns the trees whose
+    /// far cards come back or go, or nil when nothing was written.
+    func update(eye: SIMD3<Double>, seconds: Double) -> Set<String>? {
+        if let changed = picker.update(eye: eye, seconds: seconds) {
+            stats.buckets += 1
+            pending.formUnion(changed)
+        }
+        guard !pending.isEmpty else { return nil }
+        if mesh == nil {
+            pending.removeAll()
+            makeAll()
+        } else {
+            var blanks: [Range<Int>] = []
+            var writes: [(mesh: NearTreeMesh, block: GroveMeshLayout.Block)] = []
+            var full = false, spent = 0
+            for i in pending.sorted() where spent < budget {
+                pending.remove(i)
+                if let old = layout.remove(i) { blanks.append(contentsOf: old.runs.map(\.indices)) }
+                guard let pick = picker.picks[i], let made = treeMesh(i, pick) else { continue }
+                guard let block = layout.place(i, mesh: made) else { full = true; break }
+                writes.append((made, block))
+                spent += made.indices.count / 3
+            }
+            if full {
+                pending.removeAll()
+                makeAll()
+            } else {
+                write(blanks: blanks, writes: writes)
+            }
+        }
+        var now: Set<String> = []
+        for i in layout.blocks.keys { now.insert(groves.trees[i].id) }
+        let comeOrGo = now.symmetricDifference(drawn)
+        drawn = now
+        stats.trees = now.count
+        stats.triangles = layout.inUse.indices / 3
+        stats.most = max(stats.most, stats.triangles)
+        return comeOrGo
+    }
+
+    /// Makes the mesh again with room for every tree near now, and writes them all.
+    private func makeAll() {
+        var made: [(Int, NearTreeMesh)] = []
+        var vertices = 0
+        var triangles = groves.capacity.triangles
+        let count = (record.looks.flatMap(\.materials).max() ?? -1) + 1
+        if triangles.count < count { triangles += Array(repeating: 0, count: count - triangles.count) }
+        var need = Array(repeating: 0, count: triangles.count)
+        for i in picker.picks.keys.sorted() {
+            guard let pick = picker.picks[i], let m = treeMesh(i, pick) else { continue }
+            made.append((i, m))
+            vertices += m.vertices.count
+            for part in m.parts where part.material < need.count { need[part.material] += part.count / 3 }
+        }
+        let roomFor = { (most: Int, now: Int) in Int((Double(max(most, now)) * self.room).rounded(.up)) }
+        layout = GroveMeshLayout(vertices: roomFor(groves.capacity.vertices, vertices), triangles: zip(triangles, need).map { roomFor($0.0, $0.1) })
+        do {
+            let made = try LowLevelMesh(descriptor: treeMeshDescriptor(vertices: layout.vertexCapacity, indices: layout.indexCapacity))
+            // (every index 0 until written: a stretch no tree holds draws triangles of no size)
+            made.withUnsafeMutableIndices { raw in _ = raw.initializeMemory(as: UInt8.self, repeating: 0) }
+            let entity = ModelEntity(mesh: try MeshResource(from: made), materials: materials)
+            entity.name = "grove-trees-mesh"
+            model?.removeFromParent()
+            root.addChild(entity)
+            onBuild?(entity)
+            model = entity
+            mesh = made
+            stats.made += 1
+        } catch {
+            say("could not make the near groves' mesh: \(error)")
+            mesh = nil
+            layout = GroveMeshLayout(vertices: 0, triangles: [])
+            root.isEnabled = false
+            return
+        }
+        var writes: [(mesh: NearTreeMesh, block: GroveMeshLayout.Block)] = []
+        for (i, m) in made {
+            guard let block = layout.place(i, mesh: m) else { continue }
+            writes.append((m, block))
+        }
+        write(blanks: [], writes: writes)
+    }
+
+    /// Blanks the index runs given back, then writes each placed tree's corners and indices, and the parts.
+    private func write(blanks: [Range<Int>], writes: [(mesh: NearTreeMesh, block: GroveMeshLayout.Block)]) {
+        guard let mesh else { return }
+        stats.written += writes.count
+        if !writes.isEmpty {
+            mesh.withUnsafeMutableBytes(bufferIndex: 0) { raw in
+                for w in writes {
+                    w.mesh.vertices.withUnsafeBytes { source in
+                        let at = w.block.vertices.lowerBound * MemoryLayout<Vertex>.stride
+                        guard at + source.count <= raw.count else { return }
+                        UnsafeMutableRawBufferPointer(rebasing: raw[at..<(at + source.count)]).copyMemory(from: source)
+                    }
+                }
+            }
+        }
+        mesh.withUnsafeMutableIndices { raw in
+            let out = raw.bindMemory(to: UInt32.self)
+            for run in blanks {
+                for k in run where k < out.count { out[k] = 0 }
+            }
+            for w in writes {
+                let base = UInt32(w.block.vertices.lowerBound)
+                for run in w.block.runs {
+                    var k = run.indices.lowerBound
+                    for s in run.first..<(run.first + run.indices.count) where k < out.count {
+                        out[k] = w.mesh.indices[s] + base
+                        k += 1
+                    }
+                }
+            }
+        }
+        let parts = layout.parts
+        mesh.parts.replaceAll(parts.map { part in
+            LowLevelMesh.Part(indexOffset: part.first * MemoryLayout<UInt32>.stride, indexCount: part.count, topology: .triangle,
+                              materialIndex: part.material, bounds: BoundingBox(min: part.min, max: part.max))
+        })
+        root.isEnabled = !parts.isEmpty
+    }
+
+    /// A new drive: picked afresh at the next update.
+    func again() { picker.dirty = true }
+
+    /// Trees still to be written (a bucket's share past this frame's).
+    var waiting: Int { pending.count }
+
+    var summary: String {
+        "\(groves.trees.count) Golden Gate Park trees beside the ways; the most near at once along the ways \(groves.most.trees) (\(groves.most.hero) close up, \(groves.most.fill) with their fill, \(groves.most.triangles) triangles at \(groves.most.at ?? "?"))"
     }
 }

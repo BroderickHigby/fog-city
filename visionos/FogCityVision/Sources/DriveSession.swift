@@ -221,6 +221,10 @@ final class DriveSession {
     /// and the scenery's trees nodes, whose far cards of those trees are left out in place (TreesNodes).
     private var nearTrees: NearTreesView?
     private var treesNodes: TreesNodes?
+    /// Golden Gate Park's trees near the eye, at the levels the game's groves give them (GroveTreesView),
+    /// bucketed on the drive's own clock (`groveClock`, seconds since the app began drawing).
+    private var groveTrees: GroveTreesView?
+    private var groveClock: Double = 0
     /// A new drive makes every model it wants from where the cab stands before its first frame is drawn.
     private var streamsPrimed = false
     /// The most triangles the streams make in one drawn frame (a chunk's whole model at the least).
@@ -339,6 +343,15 @@ final class DriveSession {
                             nearTrees = view
                             treesNodes = trees
                             say("near trees: \(view.summary); \(trees.nodes.count) nodes hold their far cards\(model.heroTrees ? "" : " (-heroTrees NO: the nearest at the near level too)")")
+                            // (and Golden Gate Park's, from the same pack: a pack captured since Dec 23 2026
+                            // has them; -groveTrees NO leaves them their far cards)
+                            if model.groveTrees, let groves = record.groves {
+                                let near = GroveTreesView(record: record, groves: groves, file: view.file, materials: view.materials, heroes: model.heroTrees)
+                                near.onBuild = { [weak self] made in self?.lightOne(made) }
+                                world.addChild(near.root)
+                                groveTrees = near
+                                say("near groves: \(near.summary)")
+                            }
                         } catch {
                             say("no near trees: \(error)")
                         }
@@ -1402,6 +1415,9 @@ final class DriveSession {
         for view in farModels { view.update(eye: e) }
         // (the street trees near the eye, picked again each 12 m it goes, as the game's foliage layer picks them)
         if let changed = nearTrees?.update(x: e.x, z: e.z), !changed.isEmpty { refreshTrees(changed) }
+        // (and Golden Gate Park's, bucketed again each 8 m the eye goes or each second, as the groves bucket them)
+        groveClock += dt
+        if let changed = groveTrees?.update(eye: e, seconds: groveClock), !changed.isEmpty { refreshTrees(changed) }
         // (with no culling of the city's squares, every square is drawn: no piece under one is)
         farCity?.update(eye: e, drawnSquares: cityStream == nil ? nil : drawnSquares)
         poseCab(out.pose, dt: running ? dt : 0)
@@ -1502,7 +1518,7 @@ final class DriveSession {
                 model.frameRate = "\(Int((Double(times.count) / seconds).rounded())) frames a second, 95% within \(ms(0.95)) ms; game tick \(one(work.tickMedian)) ms"
             }
             let clipsPlayed = contact?.played.values.reduce(0, +) ?? 0
-            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(footsteps?.played ?? 0) footsteps, \(parked?.shown ?? 0) parked cars in view, \(kerbWhole?.shown ?? 0) kerb cars whole, \(sideCurbs?.shown ?? 0) chunks of side-street kerbs up, \(traffic?.shown ?? 0) traffic cars in sight, \(people?.shown ?? 0) people in sight (\(people?.meshes ?? 0) figure frames made so far), \(animals?.shown ?? 0) dogs and pigeons (\(animals?.meshes ?? 0) poses made), \(boats?.shown ?? 0) boats, \(airTaxis?.shown ?? 0) air taxis, \(publicArt?.shown ?? 0) pieces of public art, \(parkLife?.groups ?? 0) groups in the parks (\(parkLife?.parts ?? 0) parts, \(parkProps?.props ?? 0) props), \(kites?.props ?? 0) kite pieces, \(trailBikes?.count ?? 0) trail bikes, \(trailKites?.props ?? 0) trail kite pieces, \(grassBlades?.stats.tufts ?? 0) grass tufts (most \(grassBlades?.stats.most ?? 0)), \(thatchShade?.stats.triangles ?? 0) thatch triangles (most \(thatchShade?.stats.most ?? 0))\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
+            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(footsteps?.played ?? 0) footsteps, \(parked?.shown ?? 0) parked cars in view, \(kerbWhole?.shown ?? 0) kerb cars whole, \(sideCurbs?.shown ?? 0) chunks of side-street kerbs up, \(traffic?.shown ?? 0) traffic cars in sight, \(people?.shown ?? 0) people in sight (\(people?.meshes ?? 0) figure frames made so far), \(animals?.shown ?? 0) dogs and pigeons (\(animals?.meshes ?? 0) poses made), \(boats?.shown ?? 0) boats, \(airTaxis?.shown ?? 0) air taxis, \(publicArt?.shown ?? 0) pieces of public art, \(parkLife?.groups ?? 0) groups in the parks (\(parkLife?.parts ?? 0) parts, \(parkProps?.props ?? 0) props), \(kites?.props ?? 0) kite pieces, \(trailBikes?.count ?? 0) trail bikes, \(trailKites?.props ?? 0) trail kite pieces, \(grassBlades?.stats.tufts ?? 0) grass tufts (most \(grassBlades?.stats.most ?? 0)), \(thatchShade?.stats.triangles ?? 0) thatch triangles (most \(thatchShade?.stats.most ?? 0)), \(groveTrees?.stats.trees ?? 0) park trees near (\(groveTrees?.stats.triangles ?? 0) triangles, most \(groveTrees?.stats.most ?? 0), \(groveTrees?.waiting ?? 0) waiting, \(groveTrees?.stats.written ?? 0) written in \(groveTrees?.stats.buckets ?? 0) buckets, mesh made \(groveTrees?.stats.made ?? 0) times)\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
         }
     }
 
@@ -1755,9 +1771,9 @@ final class DriveSession {
     }
 
     /// The stretches of trees node `node` left out: those of the trees knocked out of it, and of the
-    /// trees drawn near now (NearTreesView), whose far cards it does not draw.
+    /// trees drawn near now (NearTreesView, GroveTreesView), whose far cards it does not draw.
     private func treesWithout(_ node: Int) -> [Int: [[Int]]] {
-        TreeRows.without(node, held: held, near: nearTrees?.drawn ?? [])
+        TreeRows.without(node, held: held, near: (nearTrees?.drawn ?? []).union(groveTrees?.drawn ?? []))
     }
 
     /// The trees nodes that hold the trees `ids`, their triangles again for what is out of them now.
@@ -1816,6 +1832,7 @@ final class DriveSession {
         held.standAll()
         // (the street trees stand again: picked afresh at the next frame, their far cards back in their nodes but for those near)
         nearTrees?.standAll()
+        groveTrees?.again()
         if let trees = treesNodes { for node in trees.madeNodes { trees.refresh(node, without: treesWithout(node)) } }
         // (and those made without some props are made whole again)
         for node in madeWithout { sceneryStream?.remake(node) }

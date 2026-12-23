@@ -42,7 +42,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { computeTangents, encodePNG, writeFCMesh } from './fcmesh.mjs';
-import { NEAR_TREE_LEVELS, matrixOf, nearTreeRule, nearestColour, paletteOf, pickNearTrees, placeOf, treePrototype } from './near-trees.mjs';
+import { GROVE_LEVELS, NEAR_TREE_LEVELS, groveFillPlace, groveHeight, groveRule, groveTreePrototype, groveVariant, matrixOf, nearTreeRule, nearestColour, paletteOf, pickGroveTrees, pickNearTrees, placeOf, treePrototype } from './near-trees.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
 import { createDriveCore } from '../core/drive-core.mjs';
 import { heldChallenges, TRIAL_REACH_SHARE } from '../core/playground.mjs';
@@ -68,8 +68,11 @@ export const SCENERY_FORMAT = 'fog-city-vision-scenery';
  * the game draws see-through and cut without depth writes drawn blended without depth.
  * 8: taken along the held time trials' courses too (`trialWays`): the Pier 39 to Ghirardelli trial
  * runs a block over from the course, 105 m off it for 800 m, past the course's reach.
+ * 9: Golden Gate Park's trees each at its lightest level, those the cab can come near held in trees
+ * nodes with a record (`nearTrees.groves`) and their near levels in near-trees.fcm, as the street
+ * trees' are; the trees' band 190 m.
  */
-export const SCENERY_FORMAT_VERSION = 8;
+export const SCENERY_FORMAT_VERSION = 9;
 /** The Marina trail's paving pieces (waterfront/marina-trail/view.js makePaving: `mesh.name`). */
 export const TRAIL_PAVING = 'marina-trail:paving';
 /**
@@ -107,30 +110,33 @@ const DRAW_M = 450;
  */
 export const FAR_TREES_M = DRAW_M;
 /**
- * The street trees the game can draw near the cab: those within this of the drive's roads. The game
- * draws a tree at its near level within 110 m of the eye (near-trees.mjs nearTreeRule), so a tree
- * within 110 m of a cab up to 40 m off its road is one of these. Each is held, tree by tree, in its
- * chunk's trees node (so the app can leave its far cards out while it draws the tree near), and
- * scenery.json's `nearTrees` has its record.
+ * The trees the game can draw near the cab: those within this of the drive's roads. The game draws a
+ * street tree at its near level within 110 m of the eye (near-trees.mjs nearTreeRule) and a Golden
+ * Gate Park tree at its light level within 150 m (groveRule), so a tree within 150 m of a cab up to
+ * 40 m off its road is one of these. Each is held, tree by tree, in its chunk's trees node (so the
+ * app can leave its far cards out while it draws the tree near), and scenery.json's `nearTrees` has
+ * its record (a grove tree's in `nearTrees.groves`). 150 m until Dec 23, for the street trees alone.
  */
-export const NEAR_TREE_BAND_M = 150;
+export const NEAR_TREE_BAND_M = 190;
 /**
  * The colours of the near trees' triangles: each look (the leaves of a crown, a bark) is drawn in at
  * most this many, the colours that stand for its triangles over every tree of the band (a triangle's
- * colour is its first corner's, times its tree's tint, as the far trees' are).
+ * colour is its first corner's, times its tree's tint, as the far trees' are); a grove tree's fill,
+ * the darker turned copy of its crown, in fewer.
  */
-const NEAR_TREE_TINTS = { leaves: 8, bark: 3 };
+const NEAR_TREE_TINTS = { leaves: 8, bark: 3, fill: 4 };
 const MAX_COLOURS = 6;
 /**
  * Golden Gate Park's trees (waterfront/golden-gate-park/groves.js) stand as far off the road as the
- * street trees do, FAR_TREES_M: the trees lining the drive's roads, within this of them, in the
- * game's light model (level 1, with the turned fill copy of its crown), and the rest in its lightest
- * (level 2). The game draws level 1 out to NEAR_M (150 m) from the eye, but the park has 1,516
- * trees within 100 m of its roads: at level 1 they made 2.9 M of the 3.7 M triangles in sight
- * inside the park, nearly twice the most drawn anywhere on the course. Within 30 m stand 319.
- * (Its hero level within 34 m is not taken either: the page is served HERO_M 0, FAR_MODELS.)
+ * street trees do, FAR_TREES_M, each in the game's lightest model (level 2: the page is served HERO_M
+ * and NEAR_M at 0, FAR_MODELS). Those within NEAR_TREE_BAND_M of the drive's ways are held tree by
+ * tree in their chunk's trees node, as the street trees are: the app draws each at the level the
+ * groves give it by its distance from the eye (near-trees.mjs groveRule: the full model within 34 m,
+ * the light one with its fill within 150 m), its far cards left out meanwhile. (Until Dec 23 the
+ * capture took the light level with its fill within 30 m of the roads and the lightest elsewhere,
+ * whatever the eye: the park has 1,516 trees within 100 m of its roads, and at the light level they
+ * made 2.9 M of the 3.7 M triangles in sight there.)
  */
-export const PARK_TREE_NEAR_M = 30;
 /**
  * A chunk past the near ones (its centre further than REACH_M + CHUNK_M from the route) holds only
  * the far trees, seen from 75 m off and more: its bark and its leaves take at most this many tints
@@ -162,6 +168,8 @@ const FOLIAGE = 'waterfront-city/sf:foliage';
 const FOLIAGE_TREE = /^sf:foliage:([^:]+):[0-2]:(bark|leaves)$/;
 /** Golden Gate Park's trees (waterfront/golden-gate-park/groves.js), its group's name. */
 const PARK_TREES = 'Golden Gate Park trees/';
+/** A Golden Gate Park tree's lightest level, as the groves name its bark's and its leaves' meshes (the variant, `<species>.<n>`). */
+const GROVE_TREE = /^Golden Gate Park tree (\S+) level 2$/;
 /**
  * The street's furnishings, which the game stands in its scene code and the car can strike
  * (visionos/core/drive-core.mjs FURNISHINGS): each is a captured thing known by the name the game
@@ -252,8 +260,8 @@ function pageCapture({ station, reach, treeReach = reach, marks = null }) {
   const LAMP_NEAR = /^waterfront-.+-near$/;
   // a street tree at its near or hero level: the far level's crown and trunk instead (src/render/foliage.ts levels 0, 1, 2)
   const TREE_LEVEL = /^(sf:foliage:[^:]+):([0-2]):(bark|leaves)$/;
-  // a Golden Gate Park tree at a level (groves.js): taken only at the level PARK_TREE_NEAR_M gives
-  // its place (cap.parkNear: the 5 m cells that near the drive's roads), whatever level a station saw
+  // a Golden Gate Park tree at a level (groves.js): taken only at its lightest (level 2), the one the
+  // page draws every tree in (served HERO_M and NEAR_M 0, FAR_MODELS)
   const PARK_TREE = /^Golden Gate Park tree \S+ level ([0-2])( fill)?$/;
   const out = { objects: [], geometries: {}, materials: {}, textures: {}, twins: {} };
   const MAX = 1024;
@@ -412,7 +420,7 @@ function pageCapture({ station, reach, treeReach = reach, marks = null }) {
         // (two meshes of one name standing on the same matrices, as a Golden Gate Park tree's bark and
         // leaves do, are told apart by their material; a street tree's levels are one tree whichever)
         const e = w.elements, cm = (x) => Math.round(x * 100), turn = (x) => Math.round(x * 50);
-        if (parkTree && parkTree[1] !== (cap.parkNear?.has(Math.floor(e[12] / 5) * 100003 + Math.floor(e[14] / 5)) ? '1' : '2')) continue;
+        if (parkTree && (parkTree[1] !== '2' || parkTree[2])) continue;
         const look = TREE_LEVEL.test(o.name) ? '' : [o.material].flat().map((m) => m?.uuid).join('+');
         const key = `${pathKey}|${o.name.replace(/ \d$/, '').replace(TREE_LEVEL, '$1:$3')}|${look}|${cm(e[12])},${cm(e[13])},${cm(e[14])}|${turn(e[0])},${turn(e[2])},${turn(e[8])},${turn(e[10])}`;
         if (cap.seen.has(key)) continue;
@@ -967,13 +975,18 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
   // each is a thing held in its chunk's trees node, under its prop's id when it is one of the
   // slice's props and its place's otherwise, so the app can leave its far cards out while it draws
   // the tree at the game's near or close-up level (near-trees.mjs). A tree is the foliage layer's
-  // bark and leaves standing on one spot, in one variant.
+  // bark and leaves standing on one spot, in one variant. Golden Gate Park's trees within the band
+  // are held the same way (variant `park:<species>.<n>`, under their place, `grove@x,z`): the app
+  // draws them at the levels the groves give them. (A grove tree's tint is its leaves': the groves
+  // tint the leaves and the fill, not the bark.)
   const bandTrees = new Map(), placeNames = new Set();
   let tintsApart = 0, variantsApart = 0;
   if (nearBand) for (const o of objects) {
     const named = o.instanced && o.path.startsWith(FOLIAGE) ? FOLIAGE_TREE.exec(o.name) : null;
-    if (!named) continue;
-    const [, variant, part] = named;
+    const grove = !named && o.instanced && o.path.startsWith(PARK_TREES) ? GROVE_TREE.exec(o.name) : null;
+    if (!named && !grove) continue;
+    const [variant, part] = named ? named.slice(1) : [`park:${grove[1]}`, materials.get(o.materials[0])?.name === 'park-tree-leaves' ? 'leaves' : 'bark'];
+    if (grove && (!groveVariant(variant) || !/^park-tree-(bark|leaves)$/.test(materials.get(o.materials[0])?.name ?? ''))) throw new Error(`a Golden Gate Park tree the groves do not make: ${o.name}`);
     for (const inst of o.instances) {
       const m = inst.m;
       if (!nearBand(m[12], m[14]) || (inst.prop && !inst.prop.drawn)) continue;
@@ -987,7 +1000,7 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
         for (const e of bandTrees.get(`${variant}|${cx + i},${cz + j}`) ?? []) if (Math.hypot(e.foot[0] - m[12], e.foot[2] - m[14]) <= PROP_MATCH_M) { T = e; break; }
       }
       if (!T) {
-        let id = `tree@${m[12].toFixed(2)},${m[14].toFixed(2)}`;
+        let id = `${grove ? 'grove' : 'tree'}@${m[12].toFixed(2)},${m[14].toFixed(2)}`;
         if (placeNames.has(id)) id += `/${variant}`;
         placeNames.add(id);
         // (a tree that is none of the slice's props is held under its place: `place`, never knocked)
@@ -999,6 +1012,7 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
       } else if (P && P !== T) throw new Error(`two trees on one spot: ${P.id} and ${T.id}`);
       inst.prop = T;
       T.near[part] = m;
+      if (grove && part === 'bark') continue;
       const tint = inst.c ?? [1, 1, 1];
       if (!T.near.tint) T.near.tint = tint;
       else if (tint.some((c, k) => Math.abs(c - T.near.tint[k]) > 1e-4)) tintsApart++;
@@ -1487,10 +1501,12 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
   const treeLooks = new Map();
   for (const o of objects) {
     const named = o.instanced && o.path.startsWith(FOLIAGE) ? FOLIAGE_TREE.exec(o.name) : null;
-    if (!named || !o.materials[0]) continue;
-    const look = treeLooks.get(named[1]) ?? {};
-    look[named[2]] ??= o.materials[0];
-    treeLooks.set(named[1], look);
+    const grove = !named && o.instanced && o.path.startsWith(PARK_TREES) ? GROVE_TREE.exec(o.name) : null;
+    if ((!named && !grove) || !o.materials[0]) continue;
+    const [variant, part] = named ? named.slice(1) : [`park:${grove[1]}`, materials.get(o.materials[0])?.name === 'park-tree-leaves' ? 'leaves' : 'bark'];
+    const look = treeLooks.get(variant) ?? {};
+    look[part] ??= o.materials[0];
+    treeLooks.set(variant, look);
   }
   const nearTrees = band.length ? bakeNearTrees(band, { materials, textures, treeLooks, ways }) : null;
   if (nearTrees) Object.assign(nearTrees.manifest, { tintsApart, variantsApart });
@@ -1532,17 +1548,32 @@ const round6 = (v) => Math.round(v * 1e6) / 1e6;
 
 /**
  * The near trees' file and record (scenery.json `nearTrees`): for each variant of the band's trees
- * with models, its near and close-up levels as the game's layer draws them (near-trees.mjs
- * treePrototype), each a node "near-tree:<variant>:<level>" of two parts, bark and leaves, in the
- * tree's own frame, with the colour of each corner (the file's colours and the leaves' darkening);
- * the looks those parts wear, each in a few colours (NEAR_TREE_TINTS) that stand for its triangles
- * over every tree of the band, a material of the file each; and a record of each tree: its id
- * (held in its chunk's trees node), variant, the place of its leaves (foot, turn, scale), its
+ * with models, its near and close-up levels as the game draws them (near-trees.mjs treePrototype for
+ * a street tree, groveTreePrototype for a Golden Gate Park tree, whose light level has a fill too),
+ * each a node "near-tree:<variant>:<level>" of two parts, bark and leaves (a fill: its leaves alone),
+ * in the tree's own frame, with the colour of each corner (the file's colours and the leaves'
+ * darkening); the looks those parts wear, each in a few colours (NEAR_TREE_TINTS) that stand for its
+ * triangles over every tree of the band, a material of the file each; and a record of each tree: its
+ * id (held in its chunk's trees node), variant, the place of its leaves (foot, turn, scale), its
  * bark's scale and its tint. The app draws a near tree's triangles each in the colour of its look
- * nearest its first corner's colour times the tree's tint.
+ * nearest its first corner's colour times the tree's tint (a level's `plain` parts without it: a
+ * grove tree's bark, which the groves do not tint). The street trees' records are `trees`; the
+ * groves' are `groves.trees`, with the groves' rule, each variant's height and the room their mesh
+ * needs at most along the drive's ways.
  */
 function bakeNearTrees(trees, { materials, textures, treeLooks, ways }) {
-  const rule = nearTreeRule();
+  const rule = nearTreeRule(), groves = groveRule();
+  const isGrove = (v) => !!groveVariant(v);
+  // a grove's fill wears its leaves' material, darker and rougher (groves.js fillMat): `<leaves>#fill`
+  const fills = new Map();
+  const source = (mid) => {
+    if (!String(mid).endsWith('#fill')) return materials.get(mid);
+    if (!fills.has(mid)) {
+      const m = materials.get(mid.slice(0, -'#fill'.length));
+      fills.set(mid, { ...m, name: 'park-tree-fill', color: m.color.map((c) => c * groves.fill.colour), roughness: groves.fill.roughness });
+    }
+    return fills.get(mid);
+  };
   // the leaf materials whose models hold each card front and back (twoFacedMaterials), from the models themselves
   const twoFaced = new Set();
   for (const v of new Set(trees.map((T) => T.near.variant))) {
@@ -1564,7 +1595,7 @@ function bakeNearTrees(trees, { materials, textures, treeLooks, ways }) {
   // a look: the record a source material makes in white, the same for every one that comes out the same
   const looks = [], lookIndex = new Map();
   const lookOf = (mid, part) => {
-    const m = materials.get(mid);
+    const m = source(mid);
     if (m.side === 1) throw new Error(`a tree's ${part} drawn from behind (${m.name})`);
     const { name, ...look } = fcMaterialOf(m, m.map ? textures.get(m.map) : null, [1, 1, 1], (id) => id ?? null, { twoFaced: twoFaced.has(mid) });
     const key = JSON.stringify(look);
@@ -1573,7 +1604,7 @@ function bakeNearTrees(trees, { materials, textures, treeLooks, ways }) {
   };
   // a level's part in the pack's terms: uvs as the far trees' (vert() in bake), tangents, colours
   const partOf = (g, mid) => {
-    const m = materials.get(mid);
+    const m = source(mid);
     const tex = m.map ? textures.get(m.map) : (m.normalMap ? textures.get(m.normalMap) : null);
     const tm = tex?.matrix ?? null, flip = tex ? tex.flipY === false : false;
     const n = g.position.length / 3, uvs = new Float32Array(n * 2);
@@ -1592,47 +1623,54 @@ function bakeNearTrees(trees, { materials, textures, treeLooks, ways }) {
     }
     return { positions: g.position, normals: g.normal, uvs, tangents: computeTangents(g.position, g.normal, uvs, g.index), colors, indices: g.index, hist: [...hist.values()] };
   };
+  // each variant's levels: [part name, part, look, plain (drawn without the tree's tint)] each
   const variants = new Map();
   for (const v of [...new Set(trees.map((T) => T.near.variant))].sort()) {
     const mids = treeLooks.get(v);
     if (!mids?.bark || !mids?.leaves) continue;
     const levels = {};
-    for (const level of Object.keys(NEAR_TREE_LEVELS)) {
-      const proto = treePrototype(v, level);
+    const made = isGrove(v)
+      ? ['near', 'hero', 'fill'].map((level) => [level, groveTreePrototype(v, level)])
+      : Object.keys(NEAR_TREE_LEVELS).map((level) => [level, treePrototype(v, level)]);
+    for (const [level, proto] of made) {
       if (!proto) continue;
       levels[level] = {
         model: proto.model,
-        parts: [['bark', partOf(proto.bark, mids.bark), lookOf(mids.bark, 'bark')], ['leaves', partOf(proto.leaves, mids.leaves), lookOf(mids.leaves, 'leaves')]],
+        parts: level === 'fill'
+          ? [['leaves', partOf(proto.leaves, `${mids.leaves}#fill`), lookOf(`${mids.leaves}#fill`, 'fill'), false]]
+          : [['bark', partOf(proto.bark, mids.bark), lookOf(mids.bark, 'bark'), isGrove(v)], ['leaves', partOf(proto.leaves, mids.leaves), lookOf(mids.leaves, 'leaves'), false]],
       };
     }
     if (Object.keys(levels).length) variants.set(v, levels);
   }
   // the records, and the colours over the band: trees of a variant and tint (to 1/128) together
-  const records = [], groups = new Map();
+  const records = [], groveRecords = [], groups = new Map();
   let apart = 0, worst = 0;
   const r4 = (x) => Math.round(x * 1e4) / 1e4, r5 = (x) => Math.round(x * 1e5) / 1e5;
+  const tintKey = (tint) => tint.map((c) => Math.round(c * 128)).join(',');
   for (const T of [...trees].sort((a, b) => (a.id < b.id ? -1 : 1))) {
-    const { variant, leaves, bark, tint } = T.near;
+    const { variant, leaves, bark } = T.near;
     if (!leaves || !bark) continue;
+    const tint = T.near.tint ?? [1, 1, 1];
     const L = placeOf(leaves), B = placeOf(bark);
     if (Math.hypot(L.x - B.x, L.y - B.y, L.z - B.z) > 1e-4 || Math.abs(L.yaw - B.yaw) > 1e-5) apart++;
     const row = [T.id, variant, r4(L.x), r4(L.y), r4(L.z), r5(L.yaw), ...L.scale.map(r5), ...B.scale.map(r5), ...tint.map(r4)];
     // (the record makes the tree again to well under a millimetre)
     const again = matrixOf({ x: row[2], y: row[3], z: row[4], yaw: row[5], scale: row.slice(6, 9) });
     for (let k = 0; k < 16; k++) worst = Math.max(worst, Math.abs(again[k] - leaves[k]));
-    records.push(row);
+    (isGrove(variant) ? groveRecords : records).push(row);
     if (!variants.has(variant)) continue;
-    const key = `${variant}|${tint.map((c) => Math.round(c * 128)).join(',')}`;
+    const key = `${variant}|${tintKey(tint)}`;
     const g = groups.get(key);
     if (g) g.n++; else groups.set(key, { variant, tint: tint.map((c) => Math.round(c * 128) / 128), n: 1 });
   }
   if (worst > 1e-3) throw new Error(`a near tree's record is ${worst} off its matrix`);
   for (const { variant, tint, n } of groups.values()) {
     for (const level of Object.values(variants.get(variant))) {
-      for (const [, part, look] of level.parts) {
-        const samples = looks[look].samples;
+      for (const [, part, look, plain] of level.parts) {
+        const samples = looks[look].samples, t = plain ? [1, 1, 1] : tint;
         for (const { c, n: count } of part.hist) {
-          const r = c[0] * tint[0], g = c[1] * tint[1], b = c[2] * tint[2], key = `${Math.round(r * 128)},${Math.round(g * 128)},${Math.round(b * 128)}`;
+          const r = c[0] * t[0], g = c[1] * t[1], b = c[2] * t[2], key = `${Math.round(r * 128)},${Math.round(g * 128)},${Math.round(b * 128)}`;
           const e = samples.get(key);
           if (e) e[3] += count * n; else samples.set(key, [r, g, b, count * n]);
         }
@@ -1645,7 +1683,7 @@ function bakeNearTrees(trees, { materials, textures, treeLooks, ways }) {
   for (const look of looks) {
     const samples = [...look.samples.values()];
     look.colours = paletteOf(samples, NEAR_TREE_TINTS[look.part]);
-    const m = materials.get(look.mid);
+    const m = source(look.mid);
     look.materials = look.colours.map((c) => { fileMaterials.push(fcMaterialOf(m, m.map ? textures.get(m.map) : null, c, image, { twoFaced: twoFaced.has(look.mid) })); return fileMaterials.length - 1; });
     for (const [r, g, b, w] of samples) {
       const c = look.colours[nearestColour(look.colours, r, g, b)];
@@ -1660,9 +1698,11 @@ function bakeNearTrees(trees, { materials, textures, treeLooks, ways }) {
   for (const [v, levels] of variants) {
     variantRecord[v] = {};
     for (const [level, { model, parts }] of Object.entries(levels)) {
+      const plain = parts.flatMap(([, , , p], k) => (p ? [k] : []));
       variantRecord[v][level] = {
         node: nodes.length, model, looks: parts.map(([, , look]) => look),
         vertices: parts.reduce((n, [, p]) => n + p.positions.length / 3, 0), triangles: parts.reduce((n, [, p]) => n + p.indices.length / 3, 0),
+        ...(plain.length ? { plain } : {}),
       };
       nodes.push({
         name: `near-tree:${v}:${level}`,
@@ -1690,6 +1730,7 @@ function bakeNearTrees(trees, { materials, textures, treeLooks, ways }) {
       if (triangles > most.triangles) Object.assign(most, { trees: last.size, hero, vertices, triangles, at: `${way.id} ${Math.round(p.s)}` });
     }
   }
+  const grovesRecord = groveRecords.length ? bakeGroves(groveRecords, { groves, variants, variantRecord, looks, materialCount: fileMaterials.length, ways, tintKey }) : null;
   return {
     materials: fileMaterials, images, nodes,
     manifest: {
@@ -1699,8 +1740,67 @@ function bakeNearTrees(trees, { materials, textures, treeLooks, ways }) {
       colourError: { p50: at(0.5), p90: at(0.9) },
       most, apart,
       trees: records,
+      ...(grovesRecord ? { groves: grovesRecord } : {}),
     },
   };
+}
+
+/**
+ * Golden Gate Park's near trees (scenery.json `nearTrees.groves`): the groves' rule as the app needs
+ * it, each variant's height (a tree's is its leaves' y scale times it: the height its distance and its
+ * fill are measured by), the records, and the most the mesh holds at once along the drive's ways as
+ * the groves pick (the eye on the road, the distance flat: a little more than the game's): trees,
+ * corners and triangles, and each material's triangles at most (`capacity`), for the app's room.
+ */
+function bakeGroves(records, { groves, variants, variantRecord, looks, materialCount, ways, tintKey }) {
+  const heights = {};
+  for (const v of [...new Set(records.map((row) => row[1]))].sort()) heights[v] = round6(groveHeight(v));
+  // a tree's triangles at a level, by the material each is drawn in (its look's colour nearest its colour times the tint)
+  const byMaterial = new Map();
+  const drawnAs = (row, level) => {
+    const v = row[1], tint = row.slice(12, 15), key = `${v}|${level}|${tintKey(tint)}`;
+    if (byMaterial.has(key)) return byMaterial.get(key);
+    const out = new Map();
+    for (const [, part, look, plain] of variants.get(v)?.[level]?.parts ?? []) {
+      const t = plain ? [1, 1, 1] : tint, l = looks[look];
+      for (const { c, n } of part.hist) {
+        const m = l.materials[nearestColour(l.colours, c[0] * t[0], c[1] * t[1], c[2] * t[2])];
+        out.set(m, (out.get(m) ?? 0) + n);
+      }
+    }
+    byMaterial.set(key, out);
+    return out;
+  };
+  const pickable = records.map((row) => ({ id: row[0], x: row[2], z: row[4], centre: 0, fill: !!variantRecord[row[1]]?.fill }));
+  const byId = new Map(records.map((row) => [row[0], row]));
+  const most = { trees: 0, hero: 0, fill: 0, vertices: 0, triangles: 0, at: null };
+  const capacity = { vertices: 0, triangles: new Array(materialCount).fill(0) };
+  for (const way of ways) {
+    let lx = Infinity, lz = Infinity;
+    for (const p of way.points) {
+      if (!(Math.hypot(p.x - lx, p.z - lz) > groves.moveM)) continue;
+      lx = p.x; lz = p.z;
+      const picks = pickGroveTrees(pickable, p.x, 0, p.z, groves);
+      const tally = new Array(materialCount).fill(0);
+      let vertices = 0, triangles = 0, hero = 0, fill = 0;
+      for (const [id, pick] of picks) {
+        const row = byId.get(id), level = pick.level === 0 ? 'hero' : 'near';
+        for (const lv of pick.fill ? [level, 'fill'] : [level]) {
+          const entry = variantRecord[row[1]]?.[lv];
+          if (!entry) continue;
+          vertices += entry.vertices; triangles += entry.triangles;
+          for (const [m, n] of drawnAs(row, lv)) tally[m] += n;
+        }
+        if (pick.level === 0) hero++;
+        if (pick.fill) fill++;
+      }
+      capacity.vertices = Math.max(capacity.vertices, vertices);
+      tally.forEach((n, m) => { capacity.triangles[m] = Math.max(capacity.triangles[m], n); });
+      if (triangles > most.triangles) Object.assign(most, { trees: picks.size, hero, fill, vertices, triangles, at: `${way.id} ${Math.round(p.s)}` });
+    }
+  }
+  const { heroM, nearM, fillM, moveM, seconds, centre, foot, fill } = groves;
+  return { rule: { heroM, nearM, fillM, moveM, seconds, centre, foot, fill: { drop: fill.drop, turn: fill.turn, scale: fill.scale } }, heights, most, capacity, trees: records };
 }
 
 /**
@@ -1813,8 +1913,8 @@ const FAR_MODELS = [
   ['/waterfront/roadside.js', 'const HYDRANT_HERO = { m: 24, n: 4 }', 'const HYDRANT_HERO = { m: 0, n: 4 }'],
   ['/waterfront/patio-placements.mjs', 'export const PATIO_LOD_M = 45;', 'export const PATIO_LOD_M = 0;'],
   ['/models/street/furniture.json', '"lodM": 32', '"lodM": 0.001'],
-  // (Golden Gate Park's trees: the light model with its turned fill, which the game draws from 34 m off to 150 m)
-  ['/waterfront/golden-gate-park/groves.js', 'export const HERO_M = 34,', 'export const HERO_M = 0,'],
+  // (Golden Gate Park's trees: the lightest model, which the game draws from 150 m off; the app draws the nearer levels, near-trees.mjs)
+  ['/waterfront/golden-gate-park/groves.js', 'export const HERO_M = 34, NEAR_M = 150,', 'export const HERO_M = 0, NEAR_M = 0,'],
 ];
 
 /** Serves the page FAR_MODELS. Returns a check for after the game has loaded: the lines not served changed. */
@@ -1971,8 +2071,6 @@ export async function captureRaw(id = 'embarcadero', { limit = Infinity, port = 
     if (keep) writeFileSync(new URL('trail-surface.json', keep), JSON.stringify(trailSurface));
     const captures = [];
     let props = [];
-    // (the cells within PARK_TREE_NEAR_M of the drive's roads, where a park tree is taken at its light level)
-    await page.evaluate((cells) => { window.__cap.parkNear = new Set(cells); }, corridorCells(core, slice, PARK_TREE_NEAR_M));
     for (const [i, st] of list.entries()) {
       await page.evaluate(({ x, z, heading }) => window.__waterfront.placeCar(x, z, heading, 0), st);
       await settle();
@@ -2192,16 +2290,22 @@ export async function writeScenery(id = 'embarcadero', options = {}) {
     // variant's level: `variants`), in the colours of their looks (`looks`), leaving their far cards
     // out of their trees node meanwhile. A tree's record (`trees`): [id, variant, x, y, z, yaw, the
     // leaves' scale x y z, the bark's scale x y z, tint r g b]. `most`: the most drawn near at once
-    // along the drive.
+    // along the drive. `groves`: Golden Gate Park's trees within the band, held the same way, which
+    // the app draws at the levels the groves give them (`rule`, read from groves.js; `heights`, each
+    // variant's; `trees`, as above; `capacity`, the room their mesh needs along the drive).
     ...(baked.nearTrees ? { nearTrees: { ...baked.nearTrees.manifest, nodes: baked.nodes.filter((n) => n.name.endsWith(':trees')).length } } : {}),
   };
-  // (the near trees' records a line each, and the trail's sections ten rows a line)
-  const rows = manifest.nearTrees?.trees, sectionRows = manifest.trail.sections.rows;
+  // (the near trees' records a line each, the groves' too, and the trail's sections ten rows a line)
+  const rows = manifest.nearTrees?.trees, groveRows = manifest.nearTrees?.groves?.trees, sectionRows = manifest.trail.sections.rows;
   const text = JSON.stringify(manifest, function (key, value) {
     if (key === 'trees' && this === manifest.nearTrees) return '<near trees>';
+    if (key === 'trees' && this === manifest.nearTrees?.groves) return '<grove trees>';
+    if (key === 'triangles' && this === manifest.nearTrees?.groves?.capacity) return `<capacity ${JSON.stringify(value)}>`;
     return key === 'rows' && this === manifest.trail.sections ? '<trail rows>' : value;
   }, 1)
     .replace('"<near trees>"', () => (rows.length ? `[\n  ${rows.map((row) => JSON.stringify(row)).join(',\n  ')}\n ]` : '[]'))
+    .replace('"<grove trees>"', () => (groveRows?.length ? `[\n   ${groveRows.map((row) => JSON.stringify(row)).join(',\n   ')}\n  ]` : '[]'))
+    .replace(/"<capacity (\[[\d,]*\])>"/, '$1')
     .replace('"<trail rows>"', () => `[\n   ${Array.from({ length: Math.ceil(sectionRows.length / 10) }, (_, k) => sectionRows.slice(k * 10, k * 10 + 10).map((row) => JSON.stringify(row)).join(',')).join(',\n   ')}\n  ]`);
   writeFileSync(new URL('scenery.json', dir), text + '\n');
   return { manifest, detail: baked.stats.detail, props: baked.stats.props, bytes: file.length, seconds, sha256: createHash('sha256').update(file).digest('hex') };

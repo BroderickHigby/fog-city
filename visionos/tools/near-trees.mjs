@@ -16,6 +16,8 @@ import { readFileSync } from 'node:fs';
 import { readTreeGlb, TREE_MODELS } from '../../waterfront/street-canopy/tree-crowns.js';
 import { bendLeafNormals } from '../../src/render/leaf-look.ts';
 import { FOLIAGE_NEAR_M, FOLIAGE_HERO_M, FOLIAGE_FAR_M, FOLIAGE_LEVEL_HOLD_M, FOLIAGE_NEAR_LIMIT, FOLIAGE_HERO_LIMIT } from '../../src/render/foliage.ts';
+import { eucalyptus } from '../../waterfront/panhandle/eucalyptus.mjs';
+import { Box3, BufferAttribute, BufferGeometry } from 'three';
 
 const root = new URL('../../', import.meta.url);
 const FOLIAGE_SOURCE = new URL('src/render/foliage.ts', root);
@@ -149,4 +151,145 @@ export function placeOf(m) {
 export function matrixOf({ x, y, z, yaw, scale: [sx, sy, sz] }) {
   const c = Math.cos(yaw), s = Math.sin(yaw);
   return [c * sx, 0, -s * sx, 0, 0, sy, 0, 0, s * sz, 0, c * sz, 0, x, y, z, 1];
+}
+
+// ---- Golden Gate Park's trees (waterfront/golden-gate-park/groves.js), as its groves draw them near:
+// the full model within GROVE HERO_M (34 m) of the eye, the light model within NEAR_M (150 m) with a
+// turned, darker fill copy of its crown within FILL_M (90 m), the lightest beyond (what the capture
+// draws). A tree's distance is to a point 0.4 of its height above its ground, in three dimensions; the
+// groves bucket again when the eye has gone 8 m or a second has passed. No limits: every tree in reach.
+const GROVES_SOURCE = new URL('waterfront/golden-gate-park/groves.js', root);
+/** The groves' species with model files (the blue gums are made by panhandle/eucalyptus.mjs). */
+const GROVE_MODELS = Object.freeze({ cypress: 'conifer-cypress', pine: 'conifer-pine', round: 'broadleaf-round', spreading: 'broadleaf-spreading' });
+/** The levels the app draws near, as the groves name them: 0 the full model ("hero"), 1 the light one ("near"), 2 the lightest ("far", the capture's). */
+export const GROVE_LEVELS = Object.freeze({ hero: { level: 0, suffix: '', euc: 'hero' }, near: { level: 1, suffix: '_lod1', euc: 'near' }, far: { level: 2, suffix: '_lod2', euc: 'far' } });
+
+const groveLine = (src, re, what) => {
+  const m = re.exec(src);
+  if (!m) throw new Error(`waterfront/golden-gate-park/groves.js no longer has ${what}`);
+  return m.slice(1).map(Number);
+};
+
+/**
+ * The groves' rule and the numbers of their placing, read from groves.js: its exported distances, and
+ * from its source the rest (bucket(): the distance's height share, the fill's drop, turn, scale and
+ * colour; update(): how far the eye goes or how long passes before it buckets again; load(): how the
+ * models' leaves are bent).
+ */
+export function groveRule() {
+  const src = readFileSync(GROVES_SOURCE, 'utf8');
+  const [heroM, nearM, fillM, midM] = groveLine(src, /\nexport const HERO_M = ([\d.]+), NEAR_M = ([\d.]+), FILL_M = ([\d.]+), MID_M = ([\d.]+),/, 'its HERO_M, NEAR_M, FILL_M, MID_M line');
+  const [centre] = groveLine(src, /d = Math\.hypot\(t\.x - eye\.x, y \+ t\.height \* ([\d.]+) - eye\.y, t\.z - eye\.z\)/, 'the distance to 0.4 of a tree\'s height');
+  const [foot] = groveLine(src, /mtx\.compose\(pos\.set\(t\.x, y - ([\d.]+), t\.z\), q, scl\.set\(w, k, w\)\)/, 'a tree\'s foot below its ground');
+  const [turn] = groveLine(src, /q\.setFromAxisAngle\(yAxis, \(t\.seed % 628\) \/ 100 \+ ([\d.]+)\);/, 'the fill\'s turn');
+  const [fillFoot, drop, sw, sh, sw2] = groveLine(src, /pos\.set\(t\.x, y - ([\d.]+) - t\.height \* ([\d.]+), t\.z\), q, scl\.set\(w \* ([\d.]+), k \* ([\d.]+), w \* ([\d.]+)\)\)/, 'the fill\'s place');
+  if (fillFoot !== foot || sw2 !== sw) throw new Error('groves.js: the fill no longer stands as it did');
+  const [, roughness, colour] = groveLine(src, /alphaTest: ([\d.]+), side: T\.DoubleSide, roughness: ([\d.]+), color: m\.color\.clone\(\)\.multiplyScalar\(([\d.]+)\) \}\), \{ through/, 'the fill\'s look');
+  const [moveM, ms] = groveLine(src, /Math\.hypot\(eye\.x - lastEye\.x, eye\.y - lastEye\.y, eye\.z - lastEye\.z\) > ([\d.]+) \|\| now - lastAt > (\d+)/, 'when it buckets again');
+  const [glbNear, glbFar, glbNearOcc, glbFarOcc] = groveLine(src, /bendLeafNormals\(l\.leaves, \{ amount: i < 2 \? ([\d.]+) : ([\d.]+), occlusion: i < 2 \? ([\d.]+) : ([\d.]+) \}\)/, 'the models\' leaves bent');
+  const [eucAmount, eucOcclusion] = groveLine(src, /leaves: bendLeafNormals\(geo\(e\.leaves\), \{ amount: ([\d.]+), occlusion: ([\d.]+) \}\)/, 'the blue gums\' leaves bent');
+  const [eucHeight] = groveLine(src, /const e = eucalyptus\(v, lv, (\d+)\);/, 'the blue gums\' make');
+  return {
+    heroM, nearM, fillM, midM, moveM, seconds: ms / 1000, centre, foot,
+    fill: { drop, turn, scale: [sw, sh, sw], colour, roughness },
+    bend: { models: [[glbNear, glbNearOcc], [glbNear, glbNearOcc], [glbFar, glbFarOcc]], eucalyptus: [eucAmount, eucOcclusion], eucalyptusHeight: eucHeight },
+  };
+}
+
+/** A grove variant's name as the capture keeps it, `park:<species>.<variant>`, split. Null for any other. */
+export function groveVariant(variant) {
+  const m = /^park:(eucalyptus|cypress|pine|round|spreading)\.(\d+)$/.exec(String(variant));
+  return m ? { species: m[1], index: Number(m[2]) } : null;
+}
+
+const plainGeometry = (g) => ({
+  position: Float32Array.from(g.attributes.position.array), normal: Float32Array.from(g.attributes.normal.array),
+  uv: Float32Array.from(g.attributes.uv.array), color: Float32Array.from(g.attributes.color.array), index: Uint32Array.from(g.index.array),
+});
+/** groves.js load()'s geo(): a made tree's arrays as a geometry. */
+const groveGeometry = (o) => {
+  const g = new BufferGeometry();
+  for (const k of ['position', 'normal', 'uv', 'color']) g.setAttribute(k, new BufferAttribute(o[k], k === 'uv' ? 2 : 3));
+  g.setIndex(new BufferAttribute(o.index, 1));
+  g.computeBoundingSphere(); g.computeBoundingBox();
+  return g;
+};
+const groveLevels = new Map();
+/** A grove variant's three levels as groves.js load() makes them (bark and leaves geometries, the leaves bent). */
+function groveModels(variant) {
+  if (groveLevels.has(variant)) return groveLevels.get(variant);
+  const v = groveVariant(variant);
+  if (!v) return null;
+  const rule = groveRule();
+  let levels;
+  if (v.species === 'eucalyptus') {
+    if (v.index > 2) return null;
+    levels = ['hero', 'near', 'far'].map((lv) => {
+      const e = eucalyptus(v.index, lv, rule.bend.eucalyptusHeight);
+      return { bark: groveGeometry(e.bark), leaves: bendLeafNormals(groveGeometry(e.leaves), { amount: rule.bend.eucalyptus[0], occlusion: rule.bend.eucalyptus[1] }), model: `eucalyptus(${v.index}, ${lv})` };
+    });
+  } else {
+    if (v.index !== 0) return null;
+    levels = Object.values(GROVE_LEVELS).map(({ suffix }, i) => {
+      const buffer = readFileSync(new URL(GROVE_MODELS[v.species] + suffix + '.glb', MODELS));
+      const tree = readTreeGlb(buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength));
+      bendLeafNormals(tree.leaves, { amount: rule.bend.models[i][0], occlusion: rule.bend.models[i][1] });
+      return { bark: tree.bark, leaves: tree.leaves, model: GROVE_MODELS[v.species] + suffix };
+    });
+  }
+  groveLevels.set(variant, levels);
+  return levels;
+}
+
+/**
+ * A grove variant's tree at a level as the groves draw it: `{ model, bark, leaves }` as treePrototype
+ * gives a street tree's, or for `fill` the turned copy of the crown (`{ model, leaves }`: the light
+ * level's leaves, as groves.js gives the fill `lods[1].leaves`). Null for a variant the groves do not
+ * make or a blue gum's fill (they have none).
+ */
+export function groveTreePrototype(variant, levelName) {
+  const levels = groveModels(variant);
+  if (!levels) return null;
+  if (levelName === 'fill') {
+    if (groveVariant(variant).species === 'eucalyptus') return null;
+    return { model: levels[1].model + ' fill', leaves: plainGeometry(levels[1].leaves) };
+  }
+  const level = GROVE_LEVELS[levelName];
+  if (!level) return null;
+  const l = levels[level.level];
+  return { model: l.model, bark: plainGeometry(l.bark), leaves: plainGeometry(l.leaves) };
+}
+
+/** A grove variant's height as the groves size a tree by it (the full model's bark and leaves, from its ground up). */
+export function groveHeight(variant) {
+  const levels = groveModels(variant);
+  if (!levels) return null;
+  for (const g of [levels[0].bark, levels[0].leaves]) if (!g.boundingBox) g.computeBoundingBox();
+  const box = new Box3().copy(levels[0].bark.boundingBox).union(levels[0].leaves.boundingBox);
+  return box.max.y - Math.max(0, box.min.y);
+}
+
+/**
+ * Which grove trees the groves draw near from the eye at (x, y, z): groves.js bucket(), tree for tree.
+ * `trees`: `{ id, x, z, centre, fill }` (`centre`: the height the distance is taken to, foot + rule.foot
+ * + rule.centre * height; `fill`: the variant has a fill). Returns id -> { level: 0 close up | 1 near,
+ * fill } for each tree drawn near (one past NEAR_M is the capture's).
+ */
+export function pickGroveTrees(trees, x, y, z, rule = groveRule()) {
+  const picks = new Map();
+  for (const t of trees) {
+    const d = Math.hypot(t.x - x, t.centre - y, t.z - z);
+    if (!(d < rule.nearM)) continue;
+    picks.set(t.id, { level: d < rule.heroM ? 0 : 1, fill: !!t.fill && d < rule.fillM });
+  }
+  return picks;
+}
+
+/** A grove tree's height from its record's leaves scale (k = height / the variant's height). */
+export const groveTreeHeight = (scaleY, variantHeight) => scaleY * variantHeight;
+
+/** The fill copy's place, as bucket() composes it, from the tree's own (placeOf's form). */
+export function groveFillPlace({ x, y, z, yaw, scale: [sx, sy, sz] }, height, rule = groveRule()) {
+  const [fx, fy, fz] = rule.fill.scale;
+  return { x, y: y - height * rule.fill.drop, z, yaw: yaw + rule.fill.turn, scale: [sx * fx, sy * fy, sz * fz] };
 }

@@ -9,16 +9,20 @@ import { existsSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { FoliageLayer, FOLIAGE_NEAR_M, FOLIAGE_HERO_M, FOLIAGE_FAR_M, FOLIAGE_LEVEL_HOLD_M, FOLIAGE_NEAR_LIMIT, FOLIAGE_HERO_LIMIT } from '../../src/render/foliage.ts';
 import { readTreeGlb, TREE_MODELS } from '../../waterfront/street-canopy/tree-crowns.js';
-import { nearTreeRule, pickNearTrees, treePrototype, treeModel, NEAR_TREE_LEVELS, placeOf, matrixOf, paletteOf, nearestColour } from '../tools/near-trees.mjs';
+import { nearTreeRule, pickNearTrees, treePrototype, treeModel, NEAR_TREE_LEVELS, placeOf, matrixOf, paletteOf, nearestColour, groveRule, groveTreePrototype, groveHeight, groveFillPlace, pickGroveTrees, GROVE_LEVELS } from '../tools/near-trees.mjs';
 import { NEAR_TREE_BAND_M, SCENERY_DIR, corridorOf, twinned, twoFacedShare } from '../tools/capture-scenery.mjs';
 import { readFCMesh } from '../tools/fcmesh.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { createDriveCore } from '../core/drive-core.mjs';
-import { exportNearTreesReference, NEAR_TREES_REFERENCE_FILE } from '../tools/export-reference.mjs';
+import { exportNearTreesReference, NEAR_TREES_REFERENCE_FILE, exportGrovesReference, GROVES_REFERENCE_FILE } from '../tools/export-reference.mjs';
+import { gameGroves, GROVE_MESH } from '../tools/game-groves.mjs';
 
 const dir = SCENERY_DIR('embarcadero');
 const manifest = JSON.parse(readFileSync(new URL('scenery.json', dir), 'utf8'));
 const record = manifest.nearTrees;
+const groves = record.groves;
+/** The street trees' variants, and Golden Gate Park's (`park:<species>.<n>`). */
+const isGrove = (v) => v.startsWith('park:');
 const MODELS = new URL('../../public/models/vegetation/', import.meta.url);
 
 test('the near trees keep the game\'s own rule, and reach every tree the eye on the road can have near', () => {
@@ -49,7 +53,7 @@ function gameCrowns() {
 
 test('a variant\'s near and close-up trees are the game\'s own models as its foliage layer bends them', () => {
   const layer = gameCrowns();
-  const variants = Object.keys(record.variants).sort();
+  const variants = Object.keys(record.variants).filter((v) => !isGrove(v)).sort();
   assert.deepEqual(variants, ['0', '0.1', '0.2', '0.3', '0.4', '1', '1.1'], 'every variant of the broadleaves and conifers the street has');
   for (const v of variants) {
     const [species, index = '0'] = v.split('.');
@@ -80,7 +84,7 @@ test('the leaves are drawn one side, as the game draws its models\' leaves: each
   assert.match(readFileSync(new URL('../../waterfront/street-canopy/tree-crowns.js', import.meta.url), 'utf8'), /\n\s+frontAndBackFaces: true, castShadow,\n/,
     'tree-crowns.js installStreetCrowns: the models\' crowns hold both faces');
   const layer = gameCrowns();
-  for (const v of Object.keys(record.variants)) {
+  for (const v of Object.keys(record.variants).filter((v) => !isGrove(v))) {
     const [species, index = '0'] = v.split('.');
     for (const [levelName, { level }] of Object.entries(NEAR_TREE_LEVELS)) {
       assert.equal(layer.tiers[Number(species)][Number(index)][level].leaves.material.side, THREE.FrontSide, `${v} ${levelName}: the game draws one side`);
@@ -89,6 +93,8 @@ test('the leaves are drawn one side, as the game draws its models\' leaves: each
     }
   }
   assert.ok(manifest.twoFaced.includes('sf-tree-leaves'), 'the scenery record names the street trees\' leaves one-sided');
+  // (the groves draw their leaves and fills DoubleSide, groves.js leafMat and fillMat: both sides here too)
+  assert.ok(!manifest.twoFaced.includes('park-tree-leaves'), 'Golden Gate Park\'s leaves two-sided, as the groves draw them');
 });
 
 const nearFile = new URL(record.file, dir);
@@ -98,24 +104,26 @@ test('near-trees.fcm holds each variant\'s levels as the record says, in its loo
   const looks = record.looks;
   assert.deepEqual(looks.flatMap((l) => l.materials).sort((a, b) => a - b), h.materials.map((_, i) => i), 'a material per look and colour, each once');
   for (const look of looks) {
-    assert.ok(look.colours.length >= 2 && look.colours.length <= (look.part === 'leaves' ? 8 : 3), `${look.name}: a few colours`);
-    assert.match(look.name, look.part === 'leaves' ? /^sf-tree-leaves leaf-atlas-(broadleaf|conifer)\.webp$/ : /^sf-tree-bark bark-[a-z]+\.webp$/);
+    const park = look.name.startsWith('park-tree-');
+    assert.ok(look.colours.length >= 2 && look.colours.length <= { leaves: 8, bark: 3, fill: 4 }[look.part], `${look.name}: a few colours`);
+    assert.match(look.name, park ? new RegExp(`^park-tree-${look.part}$`) : look.part === 'leaves' ? /^sf-tree-leaves leaf-atlas-(broadleaf|conifer)\.webp$/ : /^sf-tree-bark bark-[a-z]+\.webp$/);
     for (const m of look.materials) {
       const mat = h.materials[m];
       assert.ok(mat.baseTex != null && mat.normalTex != null, `${look.name}: its picture and normal picture`);
-      if (look.part === 'leaves') assert.equal(mat.alpha, 'mask', 'leaves are cut out of their cards');
-      if (look.part === 'leaves') assert.ok(!mat.doubleSided, 'leaves one-sided: the model holds each card front and back');
+      if (look.part !== 'bark') assert.equal(mat.alpha, 'mask', 'leaves are cut out of their cards');
+      if (look.part !== 'bark') assert.equal(!!mat.doubleSided, park, park ? 'the groves\' leaves two-sided, as the groves draw them' : 'leaves one-sided: the model holds each card front and back');
     }
   }
   for (const [v, levels] of Object.entries(record.variants)) {
     for (const [levelName, r] of Object.entries(levels)) {
       const node = h.nodes[r.node];
       assert.equal(node.name, `near-tree:${v}:${levelName}`);
-      assert.equal(node.parts.length, 2, 'bark, then leaves');
-      const ours = treePrototype(v, levelName);
+      const fill = levelName === 'fill';
+      assert.equal(node.parts.length, fill ? 1 : 2, fill ? 'the fill: leaves alone' : 'bark, then leaves');
+      const ours = isGrove(v) ? groveTreePrototype(v, levelName) : treePrototype(v, levelName);
       node.parts.forEach((meta, k) => {
-        const part = pack.part(meta), want = ours[k ? 'leaves' : 'bark'];
-        assert.equal(looks[r.looks[k]].part, k ? 'leaves' : 'bark');
+        const leaves = fill || k > 0, part = pack.part(meta), want = ours[leaves ? 'leaves' : 'bark'];
+        assert.equal(looks[r.looks[k]].part, fill ? 'fill' : leaves ? 'leaves' : 'bark');
         assert.ok(looks[r.looks[k]].materials.includes(meta.material), `${node.name}: part ${k} in a colour of its look`);
         assert.deepEqual(part.positions, want.position, `${node.name}: part ${k} where the game's stands`);
         assert.deepEqual(part.normals, want.normal);
@@ -171,8 +179,9 @@ const packFile = new URL(manifest.file, dir);
 test('the pack holds every recorded tree in its chunk\'s trees node, tree by tree, and only those', { skip: !existsSync(packFile) && 'scenery.fcm not captured here' }, () => {
   const pack = readFCMesh(readFileSync(packFile));
   const h = pack.header, c = manifest.capture.chunkM;
-  const rows = new Map(record.trees.map((row) => [row[0], row]));
-  assert.equal(rows.size, record.trees.length, 'each tree once');
+  const all = [...record.trees, ...(groves?.trees ?? [])];
+  const rows = new Map(all.map((row) => [row[0], row]));
+  assert.equal(rows.size, all.length, 'each tree once');
   const held = new Map();
   let nodes = 0;
   for (const n of h.nodes) {
@@ -189,7 +198,8 @@ test('the pack holds every recorded tree in its chunk\'s trees node, tree by tre
       assert.ok(Math.floor(q.foot[0] / c) === i && Math.floor(q.foot[2] / c) === j, `${q.id} in ${n.name}`);
       // (its far cards: the foliage layer's own, of its variant)
       const names = new Set(q.ranges.map(([k]) => h.materials[n.parts[k].material].name));
-      assert.ok([...names].every((name) => /(^|: |, )sf-tree-(bark|leaves)(,|$)/.test(name)), `${q.id}: a street tree's bark and leaves`);
+      const kind = q.id.startsWith('grove@') ? 'park-tree' : 'sf-tree';
+      assert.ok([...names].every((name) => new RegExp(`(^|: |, )${kind}-(bark|leaves)(,|$)`).test(name)), `${q.id}: a ${kind === 'park-tree' ? 'park' : 'street'} tree's bark and leaves`);
     }
   }
   assert.equal(nodes, record.nodes);
@@ -198,7 +208,7 @@ test('the pack holds every recorded tree in its chunk\'s trees node, tree by tre
   const core = createDriveCore(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
   const slice = JSON.parse(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
   const band = corridorOf(core, slice, record.bandM + 1);
-  for (const row of record.trees) assert.ok(band(row[2], row[4]), `${row[0]} within the band`);
+  for (const row of all) assert.ok(band(row[2], row[4]), `${row[0]} within the band`);
   const ids = record.trees.map((row) => row[0]);
   assert.ok(ids.filter((id) => id.startsWith('tree:')).length > 2000 && ids.filter((id) => id.startsWith('tree@')).length > 1000, 'the slice\'s props among them under their ids, the rest under their places');
 });
@@ -209,6 +219,128 @@ test('what the near trees add to a frame stays a headset-sized load', () => {
   // (the most along the ways: 114 trees, 16 close up, 369k triangles in Golden Gate Park on Dec 18 2026;
   // the far cards they stand for leave the scenery, and the mesh is a part for each colour of a look)
   assert.ok(most.triangles < 420_000, `${most.triangles} near triangles at most, at ${most.at}`);
-  assert.ok(record.looks.reduce((n, l) => n + l.materials.length, 0) <= 40, 'at most 40 parts in the near trees\' mesh');
+  const street = record.looks.filter((l) => !l.name.startsWith('park-tree-'));
+  assert.ok(street.reduce((n, l) => n + l.materials.length, 0) <= 40, 'at most 40 parts in the near trees\' mesh');
+  // (and Golden Gate Park's: their bark, leaves and fill in each species' looks, a part each in the groves' mesh)
+  assert.ok(record.looks.reduce((n, l) => n + l.materials.length, 0) <= 100, 'at most 100 materials in near-trees.fcm');
   console.log(`near trees: ${record.trees.length} held beside the ways; at most ${most.trees} near, ${most.hero} close up, ${most.triangles} triangles (${most.at}); colour error p50 ${record.colourError.p50}, p90 ${record.colourError.p90}`);
+});
+
+test('the groves keep the game\'s own rule and models: each level as groves.js reads and bends it, the fill its light crown darker', async () => {
+  const game = await import('../../waterfront/golden-gate-park/groves.js');
+  const rule = groveRule();
+  assert.deepEqual([rule.heroM, rule.nearM, rule.fillM, rule.midM], [game.HERO_M, game.NEAR_M, game.FILL_M, game.MID_M], 'groves.js: 34 m full, 150 m light, the fill within 90 m');
+  if (groves) {
+    const { heroM, nearM, fillM, moveM, seconds, centre, foot, fill: { drop, turn, scale } } = rule;
+    assert.deepEqual(groves.rule, { heroM, nearM, fillM, moveM, seconds, centre, foot, fill: { drop, turn, scale } }, 'stale: run node visionos/tools/capture-scenery.mjs');
+  }
+  // the game's own meshes, on the pack's trees (each variant the pack has a tree of): bark and leaves, and the fill
+  const g = await gameGroves(groves?.trees ?? []);
+  try {
+    const group = g.groves.group;
+    const seen = new Map(), names = new Set();
+    let compared = 0;
+    for (const mesh of group.children) {
+      const name = GROVE_MESH.exec(mesh.name);
+      if (!mesh.isInstancedMesh || !name) continue;
+      const [, v, level, fill] = name, variant = `park:${v}`;
+      const levelName = Object.keys(GROVE_LEVELS).find((k) => GROVE_LEVELS[k].level === Number(level));
+      const part = fill ? 'fill' : seen.has(mesh.name) ? 'leaves' : 'bark';
+      seen.set(mesh.name, true);
+      names.add(variant);
+      const ours = groveTreePrototype(variant, fill ? 'fill' : levelName);
+      assert.ok(ours, `${mesh.name}: a level we make`);
+      const want = ours[fill ? 'leaves' : part], geo = mesh.geometry;
+      assert.deepEqual(want.position, Float32Array.from(geo.attributes.position.array), `${mesh.name} ${part}: where the game's stands`);
+      assert.deepEqual(want.normal, Float32Array.from(geo.attributes.normal.array), `${mesh.name} ${part}: bent as the game bends it`);
+      assert.deepEqual(want.color, Float32Array.from(geo.attributes.color.array));
+      assert.deepEqual(want.index, Uint32Array.from(geo.index.array));
+      if (fill) {
+        const leaves = group.children.find((m) => m !== mesh && m.name === mesh.name.replace(/ fill$/, '') && m.material.alphaTest > 0);
+        assert.ok(leaves.material.color.clone().multiplyScalar(rule.fill.colour).equals(mesh.material.color), `${mesh.name}: its leaves' colour times ${rule.fill.colour}`);
+        assert.equal(mesh.material.roughness, rule.fill.roughness);
+      }
+      compared++;
+    }
+    if (groves) {
+      for (const v of names) assert.ok(Math.abs(groveHeight(v) - groves.heights[v]) < 1e-5, `${v}: the height the groves size its trees by`);
+      assert.ok(compared >= 30, `${compared} of the game's meshes compared`);
+    }
+  } finally {
+    g.done();
+  }
+});
+
+test('the near groves are the game\'s own, tree for tree, along the park ride: levels, fills, places and tints, and the Swift kit\'s reference is fresh', { skip: !groves && 'the pack holds no grove trees' }, async () => {
+  const fresh = await exportGrovesReference();
+  assert.equal(readFileSync(GROVES_REFERENCE_FILE, 'utf8'), JSON.stringify(fresh) + '\n', 'stale: run node visionos/tools/export-reference.mjs');
+  // our picks against the game's, from the same eye on the same clock (pickGroveTrees: what the app's GrovePicker does)
+  const trees = fresh.trees.map(([x, centre, z, fill], id) => ({ id, x, centre, z, fill: !!fill }));
+  let last = null, lastAt = -Infinity, buckets = 0, byClock = 0, most = 0, mostHero = 0;
+  for (const step of fresh.steps) {
+    const [x, y, z, t, hero, near, fill] = step;
+    const moved = !last || Math.hypot(x - last[0], y - last[1], z - last[2]) > fresh.rule.moveM;
+    const again = moved || t - lastAt > fresh.rule.seconds;
+    assert.equal(again, step.length > 4, `the game buckets again at ${x}, ${z} (${t} s) as the rule says`);
+    if (!again) continue;
+    if (!moved) byClock++;
+    last = [x, y, z]; lastAt = t;
+    const picks = pickGroveTrees(trees, x, y, z, fresh.rule);
+    const ours = [[], [], []];
+    for (const [id, p] of picks) { ours[p.level].push(id); if (p.fill) ours[2].push(id); }
+    assert.deepEqual(ours.map((l) => l.sort((a, b) => a - b)), [hero, near, fill], `the same trees full, light and filled at ${x}, ${z}`);
+    buckets++;
+    most = Math.max(most, hero.length + near.length);
+    mostHero = Math.max(mostHero, hero.length);
+  }
+  assert.ok(buckets > 50 && byClock > 0 && most > 100 && mostHero > 0, `${buckets} buckets (${byClock} by the clock), at most ${most} near, ${mostHero} at the full model`);
+  // and where the game stands each, its fill and its tint, against the pack's rows
+  const g = await gameGroves(groves.trees);
+  try {
+    const rule = { ...groveRule(), ...groves.rule };
+    let checked = 0, fills = 0;
+    for (const [x, y, z, t] of fresh.steps.filter((step) => step.length > 4).filter((_, k) => k % 10 === 0)) {
+      g.update([x, y, z], t + 1000);
+      for (const d of g.drawn()) {
+        const row = groves.trees[d.row];
+        assert.deepEqual(row.slice(9, 12), row.slice(6, 9), `${row[0]}: its bark scaled as its leaves`);
+        const place = { x: row[2], y: row[3], z: row[4], yaw: row[5], scale: row.slice(6, 9) };
+        const near = (a, b, tol, what) => a.forEach((e, k) => assert.ok(Math.abs(e - b[k]) < tol, `${row[0]}: ${what} ${k}: ${e} vs the game's ${b[k]}`));
+        near(matrixOf(place), d.matrix, 2e-3, 'its matrix');
+        near(row.slice(12, 15), d.tint, 2e-4, 'its tint');
+        if (d.fill) {
+          near(matrixOf(groveFillPlace(place, row[7] * groves.heights[row[1]], rule)), d.fill, 2e-3, 'its fill\'s matrix');
+          fills++;
+        }
+        checked++;
+      }
+    }
+    assert.ok(checked > 500 && fills > 100, `${checked} trees and ${fills} fills placed as the game places them`);
+  } finally {
+    g.done();
+  }
+});
+
+test('the pack holds Golden Gate Park\'s trees near the ways at the groves\' levels, and their load stays headset-sized', { skip: !groves && 'the pack holds no grove trees' }, () => {
+  const variants = Object.keys(record.variants).filter(isGrove).sort();
+  assert.deepEqual(variants.map((v) => v.replace(/\.\d+$/, '')).filter((v, i, a) => a.indexOf(v) === i), ['park:cypress', 'park:eucalyptus', 'park:pine', 'park:round', 'park:spreading'], 'every species of the groves');
+  for (const v of variants) {
+    const levels = record.variants[v];
+    assert.ok(levels.near && levels.hero, `${v}: its light and full models`);
+    assert.ok(levels.hero.triangles > levels.near.triangles, `${v}: the full model the finer`);
+    assert.deepEqual(levels.near.plain, [0], `${v}: its bark untinted, as the groves draw it`);
+    assert.equal(!!levels.fill, !v.startsWith('park:eucalyptus'), `${v}: a fill but for the eucalyptus`);
+    if (levels.fill) assert.equal(levels.fill.looks.length, 1, `${v}: the fill is its leaves alone`);
+  }
+  const ids = groves.trees.map((row) => row[0]);
+  assert.equal(new Set(ids).size, ids.length, 'each tree once');
+  assert.ok(ids.every((id) => id.startsWith('grove@')), 'held under their places');
+  assert.ok(groves.trees.length > 1500, `${groves.trees.length} grove trees near the ways`);
+  for (const row of groves.trees) assert.ok(record.variants[row[1]], `${row[0]}: a variant the pack carries`);
+  // (the most near at once along the ways: the groves draw every tree in reach, no limit)
+  const { most, capacity } = groves;
+  assert.ok(most.trees > 100 && most.hero > 0 && most.fill > 0, JSON.stringify(most));
+  assert.ok(most.triangles < 1_200_000, `${most.triangles} grove triangles near at most, at ${most.at}`);
+  assert.ok(capacity.vertices >= most.vertices && capacity.triangles.reduce((n, t) => n + t, 0) >= most.triangles, 'room for the most');
+  console.log(`near groves: ${groves.trees.length} beside the ways; at most ${most.trees} near, ${most.hero} at the full model, ${most.fill} filled, ${most.triangles} triangles (${most.at})`);
 });

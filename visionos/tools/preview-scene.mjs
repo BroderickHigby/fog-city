@@ -14,6 +14,7 @@
 //     [--no-boats] [--bay-time=<s>]  (no boats nor wakes; else the drive's boats now, or posed at that second of the bay's
 //                                clock as the game's page poses them with ?bayTime=<s>, each with its wake under it)
 //     [--no-near-trees]          (the street trees as the pack's far cards only, none in the game's near and close-up models)
+//     [--no-groves]              (Golden Gate Park's trees at the lightest level the pack holds, none at the groves' near levels)
 //     [--no-park-life]           (no groups in the parks, nor their props)
 //     [--park-at-eye [--park-seconds=<s>]]  (with --eye: the park stepped from the camera's eye for that long, 60 s by
 //                                default, as the game's own review camera has it, not from the cab's)
@@ -26,6 +27,7 @@
 //     [--no-kerb-whole]          (every neighbourhood kerb car the scenery's box car; else the nearest drawn whole from the
 //                                fleet's models as the app's KerbWholeCars draws the core's choice, from the cab, or with --eye
 //                                chosen from the eye as if the cab stood there)
+//     [--no-sun-shadow]          (no sun shadows; else the app's: a shadow map 45 m round the eye, the sun's maximumDistance)
 //     [--sky-lit]                (lit as the app was before Dec 23: from the sky's own picture with a hemisphere light;
 //                                else from the light picture, sky-light.mjs, at the game's own level, the bay reflecting the sky)
 //     [--no-public-art]          (none of the public art beside the course; else each piece's model at the level its
@@ -47,7 +49,7 @@ import { extname, join, normalize } from 'node:path';
 import { createBridge, MODES } from '../core/bridge.mjs';
 import { POSE_FIELDS, FRAME_FIELDS } from '../core/drive-core.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
-import { pickNearTrees, nearTreeRule } from './near-trees.mjs';
+import { groveFillPlace, groveRule, pickGroveTrees, pickNearTrees, nearTreeRule } from './near-trees.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const args = process.argv.slice(2);
@@ -92,6 +94,26 @@ let nearTrees = null;
     nearTrees = { file: record.file, looks: record.looks, variants: record.variants,
       picked: rows.map((r) => ({ id: r[0], variant: r[1], level: picks.get(r[0]), n: r.slice(2) })) };
     console.log('near trees: ' + rows.length + ' picked (' + rows.filter((r) => picks.get(r[0]) === 2).length + ' close up) at ' + at[0].toFixed(1) + ', ' + at[2].toFixed(1));
+    // and Golden Gate Park's, as the groves bucket them from the eye (pickGroveTrees, the app's GrovePicker):
+    // the full model within 34 m, the light one within 150 m, each with its fill within 90 m
+    const groves = record.groves;
+    if (groves && !args.includes('--no-groves')) {
+      const rule = { ...groveRule(), ...groves.rule }, height = (r) => r[7] * (groves.heights[r[1]] ?? 0);
+      const eyeY = at[1] || 1.25;
+      const gp = pickGroveTrees(groves.trees.map((r) => ({ id: r[0], x: r[2], z: r[4], centre: r[3] + rule.foot + rule.centre * height(r), fill: !!record.variants[r[1]]?.fill })), at[0], eyeY, at[2], rule);
+      let close = 0, fills = 0;
+      for (const r of groves.trees) {
+        const pick = gp.get(r[0]);
+        if (!pick || !record.variants[r[1]]) continue;
+        nearTrees.picked.push({ id: r[0], variant: r[1], level: pick.level === 0 ? 2 : 1, n: r.slice(2) });
+        close += pick.level === 0 ? 1 : 0;
+        if (!pick.fill) continue;
+        const f = groveFillPlace({ x: r[2], y: r[3], z: r[4], yaw: r[5], scale: r.slice(6, 9) }, height(r), rule);
+        nearTrees.picked.push({ id: r[0] + '#fill', variant: r[1], level: 'fill', n: [f.x, f.y, f.z, f.yaw, ...f.scale, ...r.slice(9)] });
+        fills++;
+      }
+      console.log('near groves: ' + gp.size + ' picked (' + close + ' close up, ' + fills + ' with their fill) from the eye at height ' + eyeY.toFixed(2));
+    }
   }
 }
 // the neighbourhood's kerb cars drawn whole near the cab, as the core chooses them for the app (KERB_WHOLE,
@@ -506,9 +528,12 @@ if (nearTrees && sceneryNodes) {
   const { head, buf, body } = levels, mats = levels.materials;
   let triangles = 0;
   for (const tree of nearTrees.picked) {
-    const level = nearTrees.variants[tree.variant][tree.level === 2 ? 'hero' : 'near'];
-    const node = head.nodes[level.node], [x, y, z, yaw, lx, ly, lz, bx, by, bz, tr, tg, tb] = tree.n;
+    const level = nearTrees.variants[tree.variant][tree.level === 'fill' ? 'fill' : tree.level === 2 ? 'hero' : 'near'];
+    const node = head.nodes[level.node], [x, y, z, yaw, lx, ly, lz, bx, by, bz, tintR, tintG, tintB] = tree.n;
+    // (a grove tree's bark is drawn untinted: the level's \`plain\` parts, NearTreeShape.Part.tinted)
+    const plain = new Set(level.plain ?? []);
     node.parts.forEach((p, k) => {
+      const [tr, tg, tb] = plain.has(k) ? [1, 1, 1] : [tintR, tintG, tintB];
       const look = nearTrees.looks[level.looks[k]], palette = look.colours;
       const corners = new Float32Array(buf, body + p.colors, p.vertexCount * 3), indices = new Uint32Array(buf, body + p.indices, p.indexCount);
       const bucket = new Map();
@@ -1060,6 +1085,25 @@ if (lightPart) {
       m.customProgramCacheKey = () => beforeKey + '|light-part-' + lightPart;
       m.userData.lightPart = true; m.needsUpdate = true;
     }
+  });
+}
+// (the app's sun shadows: SceneAssembly's sun casts them within its maximumDistance, 45 m, of the eye,
+// from every lit model; here a shadow map of that square round the eye, each lit opaque mesh casting and
+// every lit mesh taking them; --no-sun-shadow: none, as the preview drew before Dec 23)
+const shadowM = ${args.includes('--no-sun-shadow') ? 0 : 45};
+if (shadowM > 0) {
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
+  const toSun = sun.position.clone().normalize();
+  sun.target.position.copy(camera.position); world.add(sun.target);
+  sun.position.copy(camera.position).addScaledVector(toSun, 1000);
+  sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
+  const c = sun.shadow.camera; c.left = c.bottom = -shadowM; c.right = c.top = shadowM; c.near = 600; c.far = 1100; c.updateProjectionMatrix();
+  world.traverse((o) => {
+    if (!o.isMesh) return;
+    const mats = [o.material].flat().filter(Boolean);
+    if (!mats.some((m) => m.isMeshStandardMaterial)) return;
+    o.receiveShadow = true;
+    o.castShadow = mats.every((m) => !m.transparent && m.depthWrite !== false);
   });
 }
 renderer.render(world, camera);

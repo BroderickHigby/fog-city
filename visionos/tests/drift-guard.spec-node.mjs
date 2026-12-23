@@ -4619,25 +4619,45 @@ test('the game still picks its near and close-up street trees, and bends and tin
 
 test("Golden Gate Park's trees are still levelled by their distance from the eye, under the names the scenery capture takes them by, and its park life still moves", async () => {
   const groves = read('waterfront/golden-gate-park/groves.js'), life = read('waterfront/park-life/index.js'), tool = read('visionos/tools/capture-scenery.mjs');
-  const { PARK_TREE_NEAR_M, FAR_TREES_M } = await import('../tools/capture-scenery.mjs');
-  // groves.js: the hero model within HERO_M of the eye (served at 0 to the capture), the light model
-  // with its turned fill within NEAR_M, the lightest within MID_M, lobes past that; one instanced mesh
-  // a level of each species and variant, the bark and the leaves under one name
+  const near = read('visionos/tools/near-trees.mjs'), kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/GroveTrees.swift');
+  const { FAR_TREES_M, NEAR_TREE_BAND_M } = await import('../tools/capture-scenery.mjs');
+  // groves.js: the hero model within HERO_M of the eye, the light model within NEAR_M, each with its
+  // turned fill within FILL_M, the lightest within MID_M, lobes past that, the distance in three
+  // dimensions to 0.4 of the tree's height; bucketed again each 8 m or second; one instanced mesh a
+  // level of each species and variant, the bark and the leaves under one name
   for (const line of [
     'export const HERO_M = 34, NEAR_M = 150, FILL_M = 90, MID_M = 560, FAR_M = 1250, EDGE_M = 2600;',
+    'const y = ground(t.x, t.z), d = Math.hypot(t.x - eye.x, y + t.height * 0.4 - eye.y, t.z - eye.z);',
     'const level = d < HERO_M ? 0 : d < NEAR_M ? 1 : d < MID_M ? 2 : d < FAR_M ? 3 : 4;',
+    'if (m.fill && d < FILL_M) {',
+    'if (!lastEye || Math.hypot(eye.x - lastEye.x, eye.y - lastEye.y, eye.z - lastEye.z) > 8 || now - lastAt > 1000 || (models && !info.bucketedModels)) {',
     'for (const m of [bark, leaves]) { m.count = 0; m.name = `Golden Gate Park tree ${sp}.${v} level ${level}`;',
     "fill.count = 0; fill.name = bark.name + ' fill';",
     "const root = new T.Group(); root.name = 'Golden Gate Park trees';",
   ]) assert.ok(groves.includes(line), `groves.js: ${line}`);
-  // (a tree within PARK_TREE_NEAR_M of the road is within NEAR_M of a station 100 m apart; the lightest
-  // level is drawn out past the trees' reach in the game too)
-  assert.ok(Math.hypot(PARK_TREE_NEAR_M, 100 / 2) < 150 && PARK_TREE_NEAR_M < 150 && FAR_TREES_M + 100 / 2 < 560);
+  // (the capture takes every grove tree at its lightest level, the page served HERO_M and NEAR_M 0, and
+  // holds those within the band tree by tree for the app to draw at the groves' levels: a tree 150 m
+  // from an eye on a road stands within the band; the lightest level is drawn out past the trees' reach
+  // in the game too)
+  assert.ok(NEAR_TREE_BAND_M >= 150 + 30 && FAR_TREES_M + 100 / 2 < 560);
   for (const line of [
-    "['/waterfront/golden-gate-park/groves.js', 'export const HERO_M = 34,', 'export const HERO_M = 0,'],",
+    "['/waterfront/golden-gate-park/groves.js', 'export const HERO_M = 34, NEAR_M = 150,', 'export const HERO_M = 0, NEAR_M = 0,'],",
     "const PARK_TREE = /^Golden Gate Park tree \\S+ level ([0-2])( fill)?$/;",
+    "if (parkTree && (parkTree[1] !== '2' || parkTree[2])) continue;",
+    "const GROVE_TREE = /^Golden Gate Park tree (\\S+) level 2$/;",
     "const EXCLUDE_TOP = /^(park life|",
   ]) assert.ok(tool.includes(line), `capture-scenery.mjs: ${line}`);
+  // the groves' pick in near-trees.mjs and the app's GrovePicker: the same distance, the same bands, strictly within
+  for (const line of [
+    'const d = Math.hypot(t.x - x, t.centre - y, t.z - z);',
+    'if (!(d < rule.nearM)) continue;',
+    'picks.set(t.id, { level: d < rule.heroM ? 0 : 1, fill: !!t.fill && d < rule.fillM });',
+  ]) assert.ok(near.includes(line), `near-trees.mjs: ${line}`);
+  for (const line of [
+    'if !dirty, let last, simd_distance(eye, last) <= rule.moveM, seconds - lastAt <= rule.seconds { return nil }',
+    'guard d < rule.nearM else { continue }',
+    'next[t] = Pick(hero: d < rule.heroM, fill: fills[t] && d < rule.fillM)',
+  ]) assert.ok(kit.includes(line), `GroveTrees.swift: ${line}`);
   // park-life: its people, dogs and games are posed on every frame by their activities
   assert.ok(life.includes("const root = new T.Group(); root.name = 'park life'; scene.add(root);"), 'park-life/index.js: its group');
 });

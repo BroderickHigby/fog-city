@@ -532,13 +532,16 @@ test('the captured pack holds the street scenery along the route and nothing tha
   // round the cab, of which the headset draws the part in view. With the park ride (Dec 18) the
   // course by the Marina is 2.05 M and 1,074 parts (the ride's scenery on Marina Blvd past the line
   // is in reach there), and the most is in Golden Gate Park: 2.12 M at park metre 8,000, where the
-  // park's own trees had made it 3.68 M and 2,241 parts before PARK_TREE_NEAR_M and their few tints
+  // park's own trees had made it 3.68 M and 2,241 parts before the light level was kept within 30 m of the road and their few tints
   // a chunk; the most parts, 1,217, are among the Marina's street trees at park metre 775. With the
   // street trees the cab comes near held in trees nodes of their own, Dec 18: 2.08 M at park metre
   // 8,000 and 1,141 parts; the near trees drawn in their place are near-trees.spec-node.mjs's.
   // With the Ghirardelli trial's street (Dec 22) the course by Ghirardelli came to 2.38 M, 1.3 M of
   // it the buildings' relief that each station had sent again; taken once, the most is 1.98 M, at
-  // park metre 8,000, and 1,145 parts.)
+  // park metre 8,000, and 1,145 parts. Since Dec 23 the park's trees are all at their lightest in
+  // the scenery (PARK_TREE_NEAR_M gone: the app draws the near ones at the groves' own levels, whose
+  // load is near-trees.spec-node.mjs's): the most is 1.87 M by the Marina, course metre 4,950, and
+  // 1,124 parts.)
   assert.ok(worst < 2.2e6, `at most 2.2 M scenery triangles drawn at once (worst ${worst}, at ${where} m)`);
   assert.ok(parts < 1300, `at most 1,300 scenery draw parts at once (worst ${parts})`);
 });
@@ -601,14 +604,14 @@ test('the captured pack draws the game\'s own trees, signals, signs, lamp posts 
   for (const n of h.nodes) {
     // (the kerb cars' nodes hold cars alone: kerb-cars.spec-node.mjs; a trees node holds the
     // street trees the cab can come near, the slice's props among them under their ids, the rest
-    // under their places: near-trees.spec-node.mjs)
+    // under their places, and Golden Gate Park's under theirs, `grove@x,z`: near-trees.spec-node.mjs)
     if (!n.extras?.props || !['props', 'trees'].includes(square(n.name).held)) continue;
     const at = square(n.name), parts = new Map();
     const part = (k) => { if (!parts.has(k)) parts.set(k, pack.part(n.parts[k])); return parts.get(k); };
     const claimed = new Set();
     let own = 0;
     for (const q of n.extras.props) {
-      if (q.id.startsWith('tree@')) {
+      if (q.id.startsWith('tree@') || q.id.startsWith('grove@')) {
         assert.equal(at.held, 'trees', `${q.id}: a tree that is not a prop is held among the street trees`);
         for (const [k, first, length] of q.ranges) for (let t = first; t < first + length; t += 3) {
           assert.ok(!claimed.has(k * 1e8 + t), `${q.id}: a triangle of part ${k} is another's too`);
