@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "23da7447c7984ad4"
  },
- "sceneVersion": "7409c4af8db3e491",
+ "sceneVersion": "cc091a3ef5cfc03e",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -759,10 +759,11 @@
    "plain": 0,
    "tints": 56,
    "tintMiss": {
-    "median": 10.4,
-    "p90": 18,
-    "p99": 23.3
+    "median": 10.3,
+    "p90": 19.6,
+    "p99": 27.1
    },
+   "hueTurned": 0.025,
    "airRoofs": {
     "0-0": 42423,
     "0-1": 27954,
@@ -61436,7 +61437,7 @@
   }
  },
  "files": {
-  "city.fcm": "74713d1f69cd5e81e8fccc287aa0b847fa43a6e52c150a98a5de77f42e51b423",
+  "city.fcm": "c86491243e43fdf18a990f12dffe214239309b10054f2b81577307f45c829fc4",
   "road-patches.fcm": "9437a0e12875603d5ec78c92a1d2186530e5d06aacb0f79f7e11cf8b389911e1",
   "side-curbs.fcm": "e6cd2d348bd23a7b05b0915149251a993de17801dc3126a151ec2b5338b8f971",
   "far-city.fcm": "eed3bc3f62f954b6c9aa9ca37883fbc1b88ac756a8824f03a5304e6141de79c5",

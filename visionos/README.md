@@ -4424,12 +4424,17 @@ picture is painted in the look's brightest finish so every tint is at or under o
 the slice's 40-odd tints were shared by wall area, at most 6 a look, so a look of few buildings in
 wide colours had one tint for all: the brick block left of Pier 39, ochre in the game, was drawn in
 its look's red. Now 56 are shared in two steps (`allotTints`): first to the looks whose typical
-miss passes 0.06, the widest first, then where they cut the walls' summed miss most. A building's
-own colour against its tint (the largest channel's difference in levels of 255, over the wall
-area; `scene.json` `city.facades.tintMiss`): 10.4 at the median and 18.0 at the 90th percentile
-(with city-air's repaint below; 14.4 and 23.2 before it, and the share by area gave 13.2 and
-26.7). At most 65 facade parts in a 1 km chunk (was about 40); 96 tints would bring the median
-lower at up to 109 parts, which waits on a headset's timing.
+miss passes a threshold, the widest first, then where they cut the walls' summed miss most. Since
+Dec 23 (after the bay) the tints are clustered in Oklab with its two colour axes weighted twice its
+lightness (`TINT_SPACE`). Clustered in linear light, the near-grey walls took tints of another hue:
+a green-grey Marina block at metre 3,900 (finish 0.30/0.32/0.29) and the teal-grey one at 3,100
+were drawn in their look's taupe, and 18% of the tinted wall area was turned more than 60 degrees
+of hue from its own finish; now 2.5% (`scene.json` `city.facades.hueTurned`), for a little more
+lightness miss. A building's own colour against its tint (the largest channel's difference in
+levels of 255, over the wall area; `city.facades.tintMiss`): 10.3 at the median and 19.6 at the
+90th percentile (18.0 clustered in linear light; 14.4 and 23.2 before city-air's repaint below, and
+the share by area gave 13.2 and 26.7). At most 65 facade parts in a 1 km chunk (was about 40); 96
+tints would bring the median lower at up to 109 parts, which waits on a headset's timing.
 
 The game repaints its walls and roofs once more. Its city-air module
 (`waterfront/city-air/shaders.js`, wrapped round the same shared building material last, by

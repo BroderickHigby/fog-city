@@ -245,25 +245,54 @@ const xfDir = (m, x, y, z) => {
 const round = (v, d = 6) => Math.round(v * 10 ** d) / 10 ** d;
 const append = (to, from) => { for (let i = 0; i < from.length; i++) to.push(from[i]); };
 
-/** Deterministic k-means over weighted linear colours. */
-function cluster(colors, k) {
-  const entries = [...colors.entries()].map(([key, w]) => ({ c: key.split(',').map(Number), w })).sort((a, b) => b.w - a.w);
-  if (entries.length <= k) return { centres: entries.map((e) => e.c), of: (c) => nearest(entries.map((e) => e.c), c) };
+/**
+ * Deterministic k-means over weighted linear colours, in linear light or in `space` ({ to, back }:
+ * a colour into the space and a point back to linear light). `centres` are linear; `inSpace` the
+ * same in the space.
+ */
+function cluster(colors, k, space = null) {
+  const to = space ? space.to : (c) => c, back = space ? space.back : (p) => p;
+  const entries = [...colors.entries()].map(([key, w]) => { const c = key.split(',').map(Number); return { c, p: space ? to(c) : c, w }; }).sort((a, b) => b.w - a.w);
+  if (entries.length <= k) { const inSpace = entries.map((e) => e.p); return { centres: space ? entries.map((e) => e.c) : inSpace, inSpace, of: (c) => nearest(inSpace, to(c)) }; }
   // seed: heaviest colour, then farthest-point
-  const centres = [entries[0].c.slice()];
+  const centres = [entries[0].p.slice()];
   while (centres.length < k) {
     let best = null, bestD = -1;
-    for (const e of entries) { const d = Math.min(...centres.map((c) => dist2(c, e.c))) * Math.sqrt(e.w); if (d > bestD) { bestD = d; best = e; } }
-    centres.push(best.c.slice());
+    for (const e of entries) { const d = Math.min(...centres.map((c) => dist2(c, e.p))) * Math.sqrt(e.w); if (d > bestD) { bestD = d; best = e; } }
+    centres.push(best.p.slice());
   }
   for (let it = 0; it < 30; it++) {
     const sum = centres.map(() => [0, 0, 0, 0]);
-    for (const e of entries) { const j = nearest(centres, e.c); for (let q = 0; q < 3; q++) sum[j][q] += e.c[q] * e.w; sum[j][3] += e.w; }
+    for (const e of entries) { const j = nearest(centres, e.p); for (let q = 0; q < 3; q++) sum[j][q] += e.p[q] * e.w; sum[j][3] += e.w; }
     centres.forEach((c, j) => { if (sum[j][3] > 0) for (let q = 0; q < 3; q++) c[q] = sum[j][q] / sum[j][3]; });
   }
-  return { centres, of: (c) => nearest(centres, c) };
+  return { centres: space ? centres.map(back) : centres, inSpace: centres, of: (c) => nearest(centres, to(c)) };
 }
 const dist2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+
+/** Oklab (Björn Ottosson's) from linear sRGB, and back. */
+export function oklab([r, g, b]) {
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+}
+export function fromOklab([L, a, b]) {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+}
+/**
+ * The space the facade tints are clustered in: Oklab, its two colour axes weighted TINT_HUE times its
+ * lightness. Clustered in linear light, near-grey walls took a tint of another hue: a green-grey
+ * Marina block at metre 3,900 (finish 0.30/0.32/0.29) was drawn in its look's taupe, and 18% of the
+ * slice's tinted wall area was turned more than 60 degrees of hue from its finish (2.5% here, for a
+ * little more lightness miss: Oklab dE x100 at the 90th percentile 2.9 -> 3.6, the median 1.8 either way).
+ */
+const TINT_HUE = 2;
+export const TINT_SPACE = Object.freeze({
+  to: (c) => { const o = oklab(c); return [o[0], o[1] * TINT_HUE, o[2] * TINT_HUE]; },
+  back: (p) => fromOklab([p[0], p[1] / TINT_HUE, p[2] / TINT_HUE]).map((v) => Math.min(1, Math.max(0, v))),
+});
 
 /**
  * Each look's number of tints, `total` in all and no look past `most`: one each; then, while any
@@ -273,14 +302,14 @@ const dist2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) 
  * few buildings in many finishes had one tint for all (the ochre brick block by Pier 39 drawn in the
  * red of its look); by the typical miss alone, the big stucco looks went short.
  */
-function allotTints(finishes, total, most) {
+function allotTints(finishes, total, most, space = TINT_SPACE) {
   const fits = new Map();
   const fit = (id, k) => {
     const key = `${id}|${k}`;
     if (!fits.has(key)) {
-      const c = cluster(finishes.get(id), k);
+      const c = cluster(finishes.get(id), k, space);
       let sum = 0, area = 0;
-      for (const [f, w] of finishes.get(id)) { const v = f.split(',').map(Number); sum += w * dist2(v, c.centres[c.of(v)]); area += w; }
+      for (const [f, w] of finishes.get(id)) { const v = f.split(',').map(Number); sum += w * dist2(space.to(v), c.inSpace[c.of(v)]); area += w; }
       fits.set(key, { sum, typical: Math.sqrt(sum / Math.max(area, 1e-9)) });
     }
     return fits.get(key);
@@ -357,8 +386,8 @@ const GLAZING = [{ id: 'blank', max: 0.2, g: 0 }, { id: 'low', max: 0.5, g: 0.35
 const glazingClass = (g) => GLAZING.findIndex((c) => g < c.max);
 /** How many tints the slice's facade looks share (allotTints), and the most one look takes. */
 const FACADE_TINTS = 56, FACADE_TINT_MOST = 6;
-/** A look's typical finish miss (linear) above which it is given tints first (allotTints). */
-const TINT_MISS = 0.06;
+/** A look's typical finish miss (in TINT_SPACE) above which it is given tints first (allotTints). */
+const TINT_MISS = 0.03;
 /** A wall polygon ({ p, uv }) cut where its uv v (metres above the wall's base) is `at`: [below, above]. */
 function splitAtHeight(poly, at) {
   const below = [], above = [];
@@ -1322,7 +1351,7 @@ async function exportCity(slice) {
     map.set(finishKey(info.finish), (map.get(finishKey(info.finish)) ?? 0) + info.area);
   }
   const allotted = allotTints(lookFinishes, FACADE_TINTS, FACADE_TINT_MOST);
-  const tints = new Map([...lookFinishes].map(([id, map]) => [id, cluster(map, allotted.get(id))]));
+  const tints = new Map([...lookFinishes].map(([id, map]) => [id, cluster(map, allotted.get(id), TINT_SPACE)]));
   // (how far a building's own finish is from its tint: the largest channel's difference in levels of
   // 255, over the wall area, at the median and the 90th percentile)
   const tintMiss = [];
@@ -1331,6 +1360,16 @@ async function exportCity(slice) {
     tintMiss.push([Math.max(...v.map((x, k) => Math.abs(x - c[k]))) * 255, w]);
   }
   tintMiss.sort((a, b) => a[0] - b[0]);
+  // (the wall area whose tint turns more than 60 degrees of hue from its finish, both with some colour)
+  let hueTurned = 0, hueArea = 0;
+  for (const [id, map] of lookFinishes) for (const [f, w] of map) {
+    const v = f.split(',').map(Number), a = oklab(v), b = oklab(tints.get(id).centres[tints.get(id).of(v)]);
+    hueArea += w;
+    if (Math.hypot(a[1], a[2]) > 0.006 && Math.hypot(b[1], b[2]) > 0.006) {
+      const d = Math.abs(Math.atan2(a[2], a[1]) - Math.atan2(b[2], b[1]));
+      if (Math.min(d, 2 * Math.PI - d) > Math.PI / 3) hueTurned += w;
+    }
+  }
   const missAt = (q) => { const all = tintMiss.reduce((t, m) => t + m[1], 0); let run = 0; for (const [d, w] of tintMiss) if ((run += w) >= q * all) return Math.round(d * 10) / 10; return 0; };
   const facadeImages = new Map();
   const facadeImage = (file) => facadeImages.get(file) ?? facadeImages.set(file, image(`facade-${file.replace(/\.png$/, '')}`, facades.files.get(file))).get(file);
@@ -1343,7 +1382,7 @@ async function exportCity(slice) {
       normalTex: facadeImage(piece.files.normal.file), emissive: [peak, peak, peak], emissiveTex: facadeImage(piece.files.glow.file), facade: look.id, piece: part,
     };
   });
-  const facadeStats = { walls: 0, triangles: 0, split: 0, plain: 0, tints: [...allotted.values()].reduce((a, b) => a + b, 0), tintMiss: { median: missAt(0.5), p90: missAt(0.9), p99: missAt(0.99) } };
+  const facadeStats = { walls: 0, triangles: 0, split: 0, plain: 0, tints: [...allotted.values()].reduce((a, b) => a + b, 0), tintMiss: { median: missAt(0.5), p90: missAt(0.9), p99: missAt(0.99) }, hueTurned: Math.round((hueTurned / Math.max(hueArea, 1e-9)) * 1000) / 1000 };
 
   // chunks of 2 x 2 tiles
   const chunks = new Map();

@@ -156,6 +156,9 @@ test("the city's walls wear the looks at each building's own window cells, tinte
   assert.equal(rec.looks, record.styles.length);
   assert.equal(rec.plain, 0, 'every wall is characterized');
   assert.ok(!city.header.materials.some((m) => m.name.startsWith('wall-')));
+  // (the tints are clustered with hue weighted over lightness, export-scene TINT_SPACE: few walls take a
+  // tint of another hue, as a green-grey Marina block drawn taupe did when they were clustered in linear light)
+  assert.ok(rec.hueTurned < 0.05, `${(rec.hueTurned * 100).toFixed(1)}% of the tinted wall area turned in hue`);
   const byId = new Map(record.styles.map((s) => [s.id, s]));
   const facadeMats = city.header.materials.map((m, i) => ({ m, i })).filter(({ m }) => m.facade);
   assert.equal(facadeMats.length, rec.materials);
