@@ -175,7 +175,11 @@ export const NEAR_STREET_M = 220;
 const FAR_M = 2600;
 // Where a core turns away from the eye, leaf-sized holes open in it, more toward the outline. The holes grow
 // with distance so that they stay a few pixels wide, and close when a leaf is smaller than a pixel.
+// Inside the outline the same noise paints sprays: bright tips over dark gaps, stretched level like cypress fans.
 const FEATHER = `
+        vec3 spray = cp * vec3(4.2, 9., 4.2) + 2. * cnN(cp * 1.7);
+        float tips = smoothstep(.3, .72, .62 * cnN(spray) + .38 * cnN(spray * 2.4));
+        diffuseColor.rgb *= mix(1., .42 + 1.05 * tips, fine);
         float facing = abs(dot(normalize(vNormal), normalize(vViewPosition)));
         float leafCell = 1. / max(.16, 5. * length(fwidth(cp)));
         if (facing < .62 * cnN(cp * leafCell + 31.) + .16 * cnN(cp * leafCell * 2.3)) discard;`;
@@ -190,12 +194,12 @@ const FEATHER = `
 export function createConifers(trees, { shadows = true, textures = {}, passCull = null, nearRange = NEAR_M, feather = true } = {}) {
   const nearFor = (kind) => (kind === 'ficus' || kind === 'willow' ? NEAR_STREET_M : nearRange);
   const group = new T.Group(); group.name = 'Alamo Square trees';
-  const wood = new T.MeshStandardMaterial({ name: 'alamo:conifer-wood', color: 0x7a6552, roughness: 0.95, metalness: 0, map: textures.bark ?? null });
+  const wood = new T.MeshStandardMaterial({ name: 'alamo:conifer-wood', color: new T.Color(1.0, 0.82, 0.64), roughness: 0.95, metalness: 0, map: textures.bark ?? null });
   const figWood = new T.MeshStandardMaterial({ name: 'alamo:fig-wood', color: 0xd9d2c2, roughness: 0.88, metalness: 0, map: textures.bark ?? null });
   // Dark greens that stay green in clear daylight (the aerial's canopy is about #3c5636).
   const cores = {
-    cypress: new T.MeshStandardMaterial({ name: 'alamo:cypress-core', color: 0x3f5a35, vertexColors: true, roughness: 1, metalness: 0 }),
-    pine: new T.MeshStandardMaterial({ name: 'alamo:pine-core', color: 0x4a613a, vertexColors: true, roughness: 1, metalness: 0 }),
+    cypress: new T.MeshStandardMaterial({ name: 'alamo:cypress-core', color: 0x5a7848, vertexColors: true, roughness: 1, metalness: 0 }),
+    pine: new T.MeshStandardMaterial({ name: 'alamo:pine-core', color: 0x66814c, vertexColors: true, roughness: 1, metalness: 0 }),
     ficus: new T.MeshStandardMaterial({ name: 'alamo:fig-core', color: 0x71892f, vertexColors: true, roughness: 0.9, metalness: 0 }),
     broad: new T.MeshStandardMaterial({ name: 'alamo:broad-core', color: 0x46602f, vertexColors: true, roughness: 0.95, metalness: 0 }),
     willow: new T.MeshStandardMaterial({ name: 'alamo:willow-core', color: 0x6d7f3a, vertexColors: true, roughness: 0.95, metalness: 0 }),
@@ -217,12 +221,12 @@ export function createConifers(trees, { shadows = true, textures = {}, passCull 
         diffuseColor.rgb *= .74 + .4 * cnN(cp * .9) + fine * .26 * (cnN(cp * 4.1) - .5);${feather ? FEATHER : ''}`);
     };
     m.customProgramCacheKey = () => m.name + (feather ? ':feather' : '');
-    leafLook(m, { through: 0.8, sky: 2.2 });
+    leafLook(m, { through: 1.0, sky: 3 });
   }
   const sprayMaterial = (color, map) => leafLook(new T.MeshStandardMaterial({ name: 'alamo:tree-sprays', color, vertexColors: true, map: map ?? null,
-    alphaTest: 0.45, side: T.DoubleSide, roughness: 0.9, metalness: 0 }), { sky: 2.2 });
+    alphaTest: 0.45, side: T.DoubleSide, roughness: 0.9, metalness: 0 }), { sky: 3 });
   const bl = textures.broadleaf ?? textures.leaf;
-  const sprays = { cypress: sprayMaterial(0xa3b887, textures.leaf), pine: sprayMaterial(0xb2c290, textures.leaf), ficus: sprayMaterial(new T.Color(1.9, 1.8, 0.95), bl),
+  const sprays = { cypress: sprayMaterial(new T.Color(1.15, 1.35, 0.8), textures.leaf), pine: sprayMaterial(new T.Color(1.3, 1.45, 0.85), textures.leaf), ficus: sprayMaterial(new T.Color(1.9, 1.8, 0.95), bl),
     broad: sprayMaterial(0xb3c283, bl), willow: sprayMaterial(0xe0e69a, bl) };
   const kinds = { cypress: 3, pine: 2, ficus: 1, broad: 2, willow: 1 };
   const o = new T.Object3D(), tint = new T.Color();
