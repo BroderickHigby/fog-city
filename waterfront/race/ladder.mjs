@@ -44,6 +44,9 @@ export function prizeResult(cents) {
   return cents > 0 ? 'You win ' + dollars(cents) + '.' : cents < 0 ? 'You pay ' + dollars(cents) + '.' : '';
 }
 
+/** The level a race on `course` is run for: 0 off the ladder, or when it is run for Dax's stake (the daily shift). */
+export const raceLevel = (course, daxStake = false) => (daxStake ? 0 : course?.level ?? 0);
+
 /** The ladder: courses with a level, easiest first. */
 export function ladderOf(courses) {
   return courses.filter((c) => c.level >= 1).slice().sort((a, b) => a.level - b.level);

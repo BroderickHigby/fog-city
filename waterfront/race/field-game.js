@@ -348,7 +348,7 @@ export function createCourseMenu({ onPick }) {
   el.style.cssText = 'position:fixed;right:16px;top:70px;z-index:40;width:min(360px,calc(100vw - 32px));max-height:calc(100vh - 136px);overflow:auto;padding:10px;border-radius:8px;background:rgba(16,20,26,.94);color:#eef1f5;font:14px/1.3 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.4)';
   doc.body.append(el);
   function render() {
-    el.innerHTML = `<div style="font-weight:700;margin:0 4px 8px">Race · choose a course <span style="opacity:.6;font-weight:400">· T or 1–${items.length}</span></div>`;
+    el.innerHTML = `<div style="font-weight:700;margin:0 4px 8px">Race · choose a course <span style="opacity:.6;font-weight:400">· T or 1–${Math.min(9, items.length)}</span></div>`;
     items.forEach((it, i) => {
       const b = doc.createElement('button');
       b.type = 'button';

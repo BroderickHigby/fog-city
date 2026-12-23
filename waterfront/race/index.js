@@ -24,7 +24,7 @@ import { bandPace, DAX_BOOST } from './rival-rail.mjs';
 import { createDax, stepDax, receiveHit, daxCircles, daxBody, daxPoseAt, daxGain, seedOf, readyCells, DAX_DRIVE } from './rival-driver.mjs';
 import { createSwap, stepSwap, resultLine } from './swap.mjs';
 import { buildCourses, courseCells } from './courses.mjs';
-import { prizeLine, prizeResult, prizeFor, dollars } from './ladder.mjs';
+import { prizeLine, prizeResult, prizeFor, dollars, raceLevel } from './ladder.mjs';
 import { launchBurnAt } from './tyre-smoke.mjs';
 import { FIELD, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE } from './field.mjs';
 import { nextCourseId } from './next-course.mjs';
@@ -52,6 +52,7 @@ import { signedDollars } from '../taximeter.mjs';
 import { createPause, checkPause, tickPause, countInDigit } from './pause.mjs';
 import { createForfeit } from './forfeit.mjs';
 import { settleFinish } from './settle.mjs';
+import { createMoves, stepMoves, settleMoves, moveText, moveRows, photoFinish } from './moves.mjs';
 import { gapRows } from './result-rows.mjs';
 import { carCircles, makeCar } from '../../src/sim/car.ts';
 // (the race's story: Dax's voice, the Presidio chase, traffic on the course: story.js)
@@ -255,8 +256,14 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   }
   let gridPose = null; // (the player's grid slot this race: where R puts the car on the grid and in the countdown)
   /** A course picked from the list: the race starts there (the grid at its start; far away, the player is taken there). */
-  function pickCourse(id, staged = false, openingRun = false) {
+  // (the daily shift's race is run for the $1,000 stake against Dax and the purse on every course: no
+  // ladder prize, and its cards and notices say so)
+  let daxStake = false, pendingDaxStake = false;
+  /** The ladder level this race is run for, or 0 (a course off the ladder, or a race for Dax's stake). */
+  const levelNow = () => raceLevel(course, daxStake);
+  function pickCourse(id, staged = false, openingRun = false, forDax = false) {
     if (state.phase !== 'idle' && state.phase !== 'offered') return false;
+    pendingDaxStake = forDax;
     pendingPick = id;
     startAt = { where: staged ? 'here' : 'grid', course: id };
     const r = startNow(state, null, staged, openingRun);
@@ -280,7 +287,10 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   // Help for a car that is stuck or off the course (drive notes 2026-11-29, item 1): course.mjs raceHelp.
   let help = createHelp();
   const stats = { bursts: 0, kicks: 0, best: 0, driftSeconds: 0, gained: {}, launch: null, daxCells: 0, daxBursts: 0, daxHits: 0, daxSpins: 0, daxResets: 0, steals: 0 };
+  // The race moves (moves.mjs): what the player's car did since the last step, the push this tick, the last stretch's word.
+  let moves = createMoves(), moveKick = 0, spunNow = [], touchedRival = false, boostFired = null, lastStretch = false;
   function resetM3() {
+    moves = createMoves(); moveKick = 0; spunNow = []; touchedRival = false; boostFired = null; lastStretch = false;
     pickups = createPickups(cells);
     car3 = createRaceCar(0);
     launch = createLaunch();
@@ -288,6 +298,23 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     Object.assign(stats, { bursts: 0, kicks: 0, best: 0, driftSeconds: 0, gained: {}, launch: null, daxCells: 0, daxBursts: 0, daxHits: 0, daxSpins: 0, daxResets: 0 });
   }
   function pay(kind, text, level) { boostHud.pay(kind, text, level); }
+  /** One tick of the race moves: the boost they pay, the slingshot's push, and their words on the HUD. */
+  function moveTick(car, wake, walker, dt) {
+    if (walker) { moves = settleMoves(moves); moveKick = 0; }
+    else {
+      const m = stepMoves(moves, { tick: state.tick, sinceGo: (state.tick - state.startTick) / HZ, wake, speed: car.speed, grounded: car.grounded !== false, upright: upright(car),
+        crash: !touchedRival && car.sinceContact === 0 ? car.impactSpeed ?? 0 : 0, order: lastOrder, spun: spunNow, boost: { fired: boostFired, firing: firing(car3.boost) } }, dt);
+      moves = m.moves; moveKick = m.kick;
+      for (const e of m.events) {
+        if (e.units) gain(e.units, 'moves');
+        const f = FIELD.find((it) => 'race:' + it.id === e.key);
+        pay('move', moveText(e, f?.name.split(' ')[0]));
+        if (e.type !== 'pass' || e.units) audio()?.raceChime?.('move');
+      }
+      if (!lastStretch && finish - you.best < 400) { lastStretch = true; pay('move', 'Last 400 m'); }
+    }
+    spunNow = []; touchedRival = false; boostFired = null;
+  }
   function gain(units, source) { car3 = { ...car3, boost: gainBoost(car3.boost, units, source) }; }
 
   function ensureView() {
@@ -352,6 +379,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           // (the course of this race: the one picked from the list; a rematch, the same course again; else the Ferry Building to the Marina)
           useCourse(courses.find((c) => c.id === nextCourseId({ pick: pendingPick, rematch: e.rematch, current: course?.id, fallback: null })) ?? courses[0]);
           pendingPick = null;
+          if (!e.rematch) daxStake = pendingDaxStake;
+          pendingDaxStake = false;
           you = createProgress(course.start);
           banner = null; count = null; lastStand = null;
           if (car) clearCourse(car);
@@ -401,7 +430,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           const lock = forfeit.pending()?.lock;
           // The field's order at the line, and what it pays (settle.mjs: stake, purse by position, no money on a rematch).
           const finalOrder = fieldStandings(fieldCars());
-          const settled = settleFinish({ event: e, order: finalOrder, openingRun: state.openingRun, rematch, moneyId: moneyId(e.raceId), level: course.level ?? 0 });
+          const settled = settleFinish({ event: e, order: finalOrder, openingRun: state.openingRun, rematch, moneyId: moneyId(e.raceId), level: levelNow() });
           const { position, won, purseCents: purse } = settled;
           if (rematch) rematch = settled.rematch;
           if (!settled.stake) forfeit.end(lock);
@@ -412,13 +441,16 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           const award = settled.reward ?? settled.purse;
           if (award) Promise.resolve(meter.adjust(award.id, award.cents)).catch(() => {});
           fieldResult = { order: finalOrder, cars: new Map(fieldCars().map((c) => [c.key, c])), rows: new Map(standingRows().map((r) => [r.key, r])), position, purse, course: course.name, reward: settled.rewardCents,
-            level: settled.prizeCents === undefined ? 0 : course.level, prize: settled.prizeCents ?? null };
+            level: settled.prizeCents === undefined ? 0 : levelNow(), prize: settled.prizeCents ?? null };
+          // (a car still short of the line: its time at the line, at the player's speed)
+          const lineAt = crossedAt.get('player'), v = Math.max(8, Math.hypot(lastDrawn?.speed ?? 20, lastDrawn?.lateral ?? 0));
+          const photo = e.how === 'forfeit' || lineAt === undefined ? null : photoFinish(fieldCars().map((c) => [c.key, { at: c.at ?? lineAt + Math.max(0, finish - c.best) / v }]));
           banner = {
             won, how: e.how, seconds: e.seconds,
             text: state.openingRun ? (settled.rewardCents ? 'You earned $1,000' : 'Race unfinished')
               : ordinal(position) + ' of ' + finalOrder.length + '. ' + (rematch ? (won ? 'You won the rematch.' : 'Rematch lost.')
               : settled.prizeCents !== undefined ? prizeResult(settled.prizeCents)
-              : resultLine({ won, how: e.how, playerInDaxCar: Boolean(stolen), daxInTaxi: inTaxi })) + (purse ? ' Purse +$' + (purse / 100).toFixed(0) + '.' : ''),
+              : resultLine({ won, how: e.how, playerInDaxCar: Boolean(stolen), daxInTaxi: inTaxi })) + (purse ? ' Purse +$' + (purse / 100).toFixed(0) + '.' : '') + (photo ? ' Photo finish: ' + Math.abs(photo.by).toFixed(2) + ' s.' : ''),
           };
           count = null;
           // (the Presidio chase follows the line on the north course: story.js)
@@ -658,9 +690,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         else { const i = others.findIndex((it) => it.key === t.who); if (i >= 0) others[i] = { ...others[i], d: daxGain(others[i].d, t.units, t.type) }; }
       }
       // Slipstream: 0 to 25 m behind any car of the field and within 2 m sideways.
-      const slipCars = [...(daxDriving() ? [dax] : []), ...others.map((it) => it.d)];
-      const dn = slipCars.map((d) => route.nearest(d.car.x, d.car.z, d.progress.s)).find((n) => inSlipstream({ s: near.s, d: near.d }, { s: n.s, d: n.d })) ?? null;
-      if (dn) {
+      const slipCars = [...(daxDriving() ? [{ key: 'race:dax', d: dax }] : []), ...others];
+      const wake = slipCars.find(({ d }) => { const n = route.nearest(d.car.x, d.car.z, d.progress.s); return inSlipstream({ s: near.s, d: near.d }, { s: n.s, d: n.d }); })?.key ?? null;
+      if (wake) {
         slipSeconds += dt;
         gain(BOOST.gains.slipPerS * dt, 'slip');
         if (state.tick - slipNoticeAt > 4 * HZ) { slipNoticeAt = state.tick; pay('slip', 'Slipstream +5/s'); }
@@ -686,6 +718,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       lastStand = stand;
       if (finish - you.best < 400 && stand.gapS < 1) tell('close');
       lastOrder = fieldStandings(fieldCars());
+      moveTick(car, wake, walker, dt);
       if (state.tick % 30 === 0) clearCourse(car);
     } else if ((dax || others.length) && (!arrival || arrival.done)) {
       // On the grid and in the count they hold; after the line they roll to a stop on their lines.
@@ -738,10 +771,12 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     const r = stepRaceCar(car3, { ...tune, boostCeiling: tune.boostCeiling ?? BOOST.ceiling.taxi, ...(stuntTune ? { stunt: stuntTune } : {}) }, controls, car, dt, spin);
     car3 = r.raceCar;
     for (const e of r.events) {
-      if (e.from === 'boost' && e.type === 'fire') { stats.bursts++; if (e.fresh) pay('boost', 'Boost'); if (e.fresh && state.phase === 'racing') tell('youBoost'); }
+      if (e.from === 'boost' && e.type === 'fire') { boostFired = e.fresh ? 'fresh' : 'queued'; stats.bursts++; if (e.fresh) pay('boost', 'Boost'); if (e.fresh && state.phase === 'racing') tell('youBoost'); }
       if (e.from === 'drift' && e.type === 'kick') { if (e.level >= 2 && state.phase === 'racing') tell('youDrift'); stats.kicks++; stats.best = Math.max(stats.best, e.level); pay('drift', 'Drift ' + e.level + ' · +' + e.kick.toFixed(1) + ' m/s', e.level); }
     }
     stats.driftSeconds = car3.drift.total;
+    // (the slingshot's push, moves.mjs: along the car, as a drift's exit push is)
+    if (moveKick > 0 && state.phase === 'racing') r.tune.kick = (r.tune.kick ?? 0) + moveKick;
     return r.tune;
   }
 
@@ -984,7 +1019,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       const ahead = me > 0 ? rows[me - 1] : null, behind = me >= 0 && me < rows.length - 1 ? rows[me + 1] : null;
       const sec = (a, b) => Math.abs((a.gapS ?? 0) - (b.gapS ?? 0)).toFixed(1) + '\u00a0s';
       el('race-gap')?.classList.toggle('event', Boolean(daxOut));
-      setText('race-gap', daxOut ? CONTACT_LINES.out : me < 0 ? course.name + (rematch ? ' · rematch' : state.openingRun ? ' · $1,000 at the finish' : course.level ? ' · Level ' + course.level + ' · 1st pays ' + dollars(prizeFor(1, course.level)) : ' · $1,000 on Dax')
+      setText('race-gap', daxOut ? CONTACT_LINES.out : me < 0 ? course.name + (rematch ? ' · rematch' : state.openingRun ? ' · $1,000 at the finish' : levelNow() ? ' · Level ' + levelNow() + ' · 1st pays ' + dollars(prizeFor(1, levelNow())) : ' · $1,000 on Dax')
         : [ahead ? '▲ ' + ahead.name + ' ' + sec(ahead, rows[me]) : 'Leading', behind ? '▼ ' + behind.name + ' ' + sec(behind, rows[me]) : ''].filter(Boolean).join(' · '));
       setText('race-clock', raceClock(seconds) + ' · ' + (Math.max(0, finish - you.best) / 1000).toFixed(1) + ' km');
     }
@@ -1008,7 +1043,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       const lines = el('race-card-lines');
       const want = [['Time', raceClock(state.raceTicks / HZ)], ...gapRows(state.gapM, rematch),
         ['Drift', car3.drift.total.toFixed(1) + ' s' + (car3.drift.best ? ' · best level ' + car3.drift.best : '')],
-        ['Boost', (pickups.taken.player ?? 0) + ' cells · ' + car3.boost.bursts + ' bursts'],
+        ['Boost', (pickups.taken.player ?? 0) + ' cells · ' + car3.boost.bursts + ' bursts'], ...moveRows(moves.stats),
         ...(rematch ? [['Race', 'Rematch · no stake']] : ladder ? [['Prize', (fieldResult.prize >= 0 ? '+' : '−') + dollars(fieldResult.prize)]]
           : [['Race', (won ? '+' : '−') + '$1,000'], ...story.resultRows(), ['Purse', fieldResult?.purse ? '+$' + (fieldResult.purse / 100).toFixed(0) : '$0']]), ['Balance', signedDollars(cents)],
         // (all eight, in the order they finished)
@@ -1051,12 +1086,12 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     if (state.tick < refused) return 'Finish the race first';
     // (off the course or stuck: the reset prompt says so, waterfront/reset-hint/, from resetHelp())
     if (state.phase === 'racing' && wrongWay(you)) return 'Wrong way';
-    if (state.phase === 'grid' && arrival && !arrival.done) return (course.level && !rematch ? prizeLine(course.level) : 'Race Dax for ' + START.stake) + ' · here he comes';
+    if (state.phase === 'grid' && arrival && !arrival.done) return (levelNow() && !rematch ? prizeLine(levelNow()) : 'Race Dax for ' + START.stake) + ' · here he comes';
     if (state.phase === 'countdown' && course.opening && !rematch) {
       if (touch) return 'Auto gas · Pull right stick down to brake';
       return touchKeys ? 'Push the right stick up to accelerate' : 'Hold W to accelerate  ·  A / D to steer';
     }
-    if (state.phase === 'countdown') return (rematch ? 'Rematch · no stake' : course.level ? prizeLine(course.level) : START.stake + ' on it') + ' · ' + (touchKeys ? 'Gas · Brake · drag to steer · Drift · Boost' : 'W gas · S brake · A D steer · Space drift · Shift boost · R reset');
+    if (state.phase === 'countdown') return (rematch ? 'Rematch · no stake' : levelNow() ? prizeLine(levelNow()) : START.stake + ' on it') + ' · ' + (touchKeys ? 'Gas · Brake · drag to steer · Drift · Boost' : 'W gas · S brake · A D steer · Space drift · Shift boost · R reset');
     if (state.phase === 'offered') return 'Honk again to race Dax (H) · ' + Math.ceil((TIMING.offer - state.t) / HZ) + ' s';
     if (state.phase === 'result') return 'Honk for a rematch (H)';
     if (!touchKeys && noticeOpen(state, lastBlocked)) return 'Honk to race Dax (H)';
@@ -1143,6 +1178,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       respawns++;
       help = createHelp();
       car3 = settleRaceCar(car3);
+      moves = settleMoves(moves); moveKick = 0;
       return { ...p, y: ground(p.x, p.z), speed };
     },
     /** The car's obstacles this tick (main.js): no other car while the respawn grace runs; vehicles are kept for the near misses. */
@@ -1178,7 +1214,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       for (const k of contacts) {
         const i = others.findIndex((it) => it.key === k.key);
         if (i >= 0) {
-          const r = receiveHit(others[i].d, k);
+          const flips = others[i].d.flips ?? 0, r = receiveHit(others[i].d, k);
+          touchedRival = true;
+          if (r.spun || (r.dax.flips ?? 0) > flips) spunNow.push(k.key);
           others[i] = { ...others[i], d: r.dax };
           if (k.speed >= 2) stats.fieldHits = (stats.fieldHits ?? 0) + 1;
         }
@@ -1186,7 +1224,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       if (!daxDriving()) return;
       for (const k of contacts) {
         if (k.key !== 'race:dax') continue;
-        const r = receiveHit(dax, k);
+        const flips = dax.flips ?? 0, r = receiveHit(dax, k);
+        touchedRival = true;
+        if (r.spun || (r.dax.flips ?? 0) > flips) spunNow.push(k.key);
         dax = r.dax;
         record.state = dax.car;
         // (a hit counts closing at 2 m/s or more, once in half a second: cars rubbing are one touch)
@@ -1276,8 +1316,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         story.arm({ won: Boolean(chaseTest.won) });
         return true;
       }
-      // (course: the course of the next race, as a pick from the list does: the grid at its start)
-      if (pick) { lastCar = lastCar ?? lastDrawn; return pickCourse(pick); }
+      // (course: the course of the next race, as a pick from the list does: the grid at its start; with
+      // stake 'dax' it is run for his $1,000 and the purse, also on a ladder course: the daily shift)
+      if (pick) { lastCar = lastCar ?? lastDrawn; return pickCourse(pick, false, false, arguments[0]?.stake === 'dax'); }
       // (fieldHidden: the six others not drawn, to measure what they cost)
       if (fieldHidden !== undefined) { fieldHiddenForTest = Boolean(fieldHidden); return fieldHiddenForTest; }
       // (costOff: the race's cost cuts off, grid-cost.js, to compare a frame with and without them)
@@ -1326,7 +1367,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         target: arrival.plan && { ...arrival.plan.target }, from: arrival.plan && { ...arrival.plan.from } } },
       waypoints: waypoints.info(), fans: fans?.info() ?? null,
       swap: swap && { phase: swap.phase, t: +swap.t.toFixed(2), door: swap.door, runner: swap.runner, eta: swap.eta }, inTaxi,
-      course: { id: course.id, name: course.name, km: +(course.length / 1000).toFixed(2), laps: course.laps, finish: course.finish, start: course.start, lapLength: course.lapLength, level: course.level ?? 0, pace: course.pace ?? 1 },
+      course: { id: course.id, name: course.name, km: +(course.length / 1000).toFixed(2), laps: course.laps, finish: course.finish, start: course.start, lapLength: course.lapLength, level: levelNow(), pace: course.pace ?? 1 },
       field: {
         order: lastOrder, rows: standingRows().map((r) => ({ key: r.key, name: r.name, gapS: r.gapS === null ? null : +r.gapS.toFixed(2), done: r.done })),
         crossed: Object.fromEntries([...crossedAt].map(([k, t]) => [k, +t.toFixed(2)])), playerSlot: order ? order.player + 1 : null,
@@ -1346,6 +1387,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       m3: {
         tuneOn, practice,
         boost: { units: car3.boost.units, pips: pipsReady(car3.boost), firing: firing(car3.boost), bursts: car3.boost.bursts, spent: car3.boost.spent, gained: car3.boost.gained },
+        moves: { ...moves.stats, chain: moves.chain, draft: moves.draft },
         drift: { phase: car3.drift.phase, level: car3.drift.level, time: car3.drift.time, total: car3.drift.total, best: car3.drift.best, count: car3.drift.count },
         pickups: { cells: cells.length, boostCells: cells.filter((c) => c.type === 'boost').length, gold: cells.filter((c) => c.type === 'gold').length,
           player: pickups.taken.player ?? 0, playerGold: pickups.gold.player ?? 0, dax: pickups.taken.dax ?? 0, visible: pickupsView.info().visible,

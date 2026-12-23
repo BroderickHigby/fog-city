@@ -130,7 +130,8 @@ test("a race won from the grid to the line pays the stake and a purse; a race lo
   const purse1 = PURSE[result1.position - 1]!;
   expect(result1.purse).toBe(purse1);
   const place1 = ["1st", "2nd", "3rd"][result1.position - 1]!;
-  expect(r1.banner).toBe(`${place1} of ${FIELD}. You won. Dax pays $1,000. Purse +$${purse1 / 100}.`);
+  // (a rival within 0.3 s at the line adds the photo finish: race/moves.mjs)
+  expect(r1.banner!.replace(/ Photo finish: 0\.\d\d s\.$/, "")).toBe(`${place1} of ${FIELD}. You won. Dax pays $1,000. Purse +$${purse1 / 100}.`);
   await expect(page.locator("#race-count")).toHaveText(r1.banner!, { timeout: 60_000 });
   await expect(page.locator("#race-count")).toHaveClass("banner won");
 
