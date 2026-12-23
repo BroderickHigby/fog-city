@@ -137,11 +137,14 @@ attribute vec4 _facade;
 // room hash by one ULP, producing speckled light/blind colors and relief normals.
 attribute highp vec4 _building;
 attribute vec4 _frontage;
+// Ground height over the building's base at this wall vertex (building-character.ts); absent reads 0.
+attribute vec4 _ground;
 flat varying highp vec4 vFcBuilding;
 flat varying highp vec4 vFcFrontage;
 varying vec2 vFcUv;
 varying vec4 vFcFacade;
 varying vec3 vFcBuildingWorld;
+varying float vFcGround;
 `;
 
 const BUILDING_FRAGMENT_PARS = /* glsl */ `
@@ -150,6 +153,7 @@ flat varying highp vec4 vFcFrontage;
 varying vec2 vFcUv;
 varying vec4 vFcFacade;
 varying vec3 vFcBuildingWorld;
+varying float vFcGround;
 uniform float fcNight;
 float fcHash( vec2 p ) {
   p = fract( p * vec2( 123.34, 456.21 ) );
@@ -213,6 +217,9 @@ const BUILDING_FRAGMENT = /* glsl */ `
   float fcHome = fcCharacter * step( 2.5, fcFamily ) * ( 1.0 - step( 3.5, fcFamily ) );
   float fcModern = fcCharacter * step( 3.5, fcFamily );
   float fcPixelM = max( length( dFdx( vFcUv ) ), length( dFdy( vFcUv ) ) );
+  // Meters the ground climbs per meter along the wall. Both are linear in screen space together.
+  vec2 fcAlongPx = vec2( dFdx( vFcUv.x ), dFdy( vFcUv.x ) );
+  float fcRiseSlope = clamp( dot( vec2( dFdx( vFcGround ), dFdy( vFcGround ) ), fcAlongPx ) / max( dot( fcAlongPx, fcAlongPx ), 1e-9 ), -0.6, 0.6 );
   float fcArchitectureDetail = 1.0 - smoothstep( 0.08, 0.32, fcPixelM );
   float fcHasFinish = step( 0.001, dot( vFcFrontage.rgb, vec3( 1.0 ) ) ) * fcCharacter;
   if ( fcHasFinish > 0.5 && vFcFacade.w < 0.5 ) diffuseColor.rgb = vFcFrontage.rgb;
@@ -263,6 +270,14 @@ const BUILDING_FRAGMENT = /* glsl */ `
     vec2 f = fract( g );
     vec2 id = floor( g );
     vec2 fw = max( fwidth( g ), vec2( 0.0001 ) );
+    // The rows are laid out from the building's lowest corner, so a hill would bury the first ones.
+    // Each opening starts above the ground at its own uphill edge and steps up the street with it.
+    float cellRise = vFcGround + fcRiseSlope * ( ( id.x + 0.5 ) * cell.x - vFcUv.x ) + abs( fcRiseSlope ) * cell.x * 0.5 * ( win.y - win.x );
+    if ( cellRise > 0.15 ) {
+      win.z = max( win.z, ( cellRise + ( shop ? 0.45 : 0.8 ) ) / cell.y - id.y );
+      // Too little left for a window: plain wall.
+      if ( ( win.w - win.z ) * cell.y < 0.7 ) win = vec4( 0.0, 0.0, 2.0, 2.0 );
+    }
     float arch = ( fcStone * step( 0.35, fcSeed ) + fcHome * step( 0.72, fcSeed ) ) * ( shop ? 0.0 : 1.0 );
     float w = fcOpening( f, win, fw * 0.75, cell, arch );
     float rx = ( win.y - win.x ) * 0.5;
@@ -527,7 +542,7 @@ function patchBuildingShader(shader: THREE.WebGLProgramParametersWithUniforms): 
   injectUniforms(shader);
   shader.vertexShader = shader.vertexShader
     .replace("#include <common>", `#include <common>\n${BUILDING_VERTEX_PARS}`)
-    .replace("#include <begin_vertex>", "#include <begin_vertex>\n  vFcUv = uv;\n  vFcFacade = _facade;\n  vFcBuilding = _building;\n  vFcFrontage = _frontage;")
+    .replace("#include <begin_vertex>", "#include <begin_vertex>\n  vFcUv = uv;\n  vFcFacade = _facade;\n  vFcBuilding = _building;\n  vFcFrontage = _frontage;\n  vFcGround = _ground.x * 25.5;")
     .replace("#include <project_vertex>", "#include <project_vertex>\n  vFcBuildingWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;");
   shader.fragmentShader = shader.fragmentShader
     .replace("#include <common>", `#include <common>\n${BUILDING_FRAGMENT_PARS}\n${RELIEF_NORMAL_PARS}`)
@@ -707,11 +722,11 @@ export function createSharedMaterials(): SharedMaterials {
   const building = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.0, name: "fc:building" });
   Object.assign(building, { defaultAttributeValues: { _facade: [0, 0, 0, 1], _building: [-1, 0, 0, -1], _frontage: [0, 0, 0, 0] } });
   building.onBeforeCompile = patchBuildingShader;
-  building.customProgramCacheKey = () => "fc:building:v9";
+  building.customProgramCacheKey = () => "fc:building:v10";
   const buildingFlat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.0, flatShading: true, name: "fc:building-flat" });
   Object.assign(buildingFlat, { defaultAttributeValues: { _facade: [0, 0, 0, 1], _building: [-1, 0, 0, -1], _frontage: [0, 0, 0, 0] } });
   buildingFlat.onBeforeCompile = patchBuildingShader;
-  buildingFlat.customProgramCacheKey = () => "fc:building:v9";
+  buildingFlat.customProgramCacheKey = () => "fc:building:v10";
 
   const ground = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, metalness: 0, name: "fc:ground" });
   ground.onBeforeCompile = patchGrainShader(0.12, 0.16);

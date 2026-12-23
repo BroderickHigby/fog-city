@@ -403,6 +403,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     // and trees would duplicate the route's own furniture.
     roads: null,
     ground: terrain.height,
+    hillWindows: new URLSearchParams(globalThis.location?.search ?? '').get('quality') !== 'low',
     materials: shared,
     night: createNightMaterials(),
     radius: STARTUP_RADIUS_M,
