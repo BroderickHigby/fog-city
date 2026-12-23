@@ -32957,6 +32957,37 @@ var FogCityDriveCore = (function(exports) {
 	var FINE_M = 2;
 	var FINE_OFF = 32768;
 	var fineKey = (ix, iz) => (ix + FINE_OFF) * (FINE_OFF * 2) + iz + FINE_OFF;
+	/** How far inside a strip's top (its faces' bevels and its ends' slack) such a piece must lie (m). */
+	var TOP_MARGIN_M = .001;
+	/**
+	* Whether the box x0..x1, z0..z1 lies wholly on the top of a strip, where curbs.mjs segmentHeight
+	* gives CURB_HEIGHT itself: along it from -slack to 1 + slack, and across it from one bevel's
+	* inner edge to the other's. `across` there is q * lean(along), q the distance square to the strip
+	* and lean the normal between the ends' (as segmentHeight takes it) on that square; the box's
+	* corners bound both, and the product of their bounds bounds `across`, with a millimetre to spare.
+	*/
+	function onStripTop(seg, x0, z0, x1, z1) {
+		const { a, b, dx, dz, len } = seg;
+		const mx = -dz / len, mz = dx / len, l0 = a.nx * mx + a.nz * mz, l1 = b.nx * mx + b.nz * mz;
+		let t0 = Infinity, t1 = -Infinity, q0 = Infinity, q1 = -Infinity;
+		for (const x of [x0, x1]) for (const z of [z0, z1]) {
+			const t = ((x - a.x) * dx + (z - a.z) * dz) / (len * len), q = (x - a.x) * mx + (z - a.z) * mz;
+			t0 = Math.min(t0, t);
+			t1 = Math.max(t1, t);
+			q0 = Math.min(q0, q);
+			q1 = Math.max(q1, q);
+		}
+		const slack = CURB_ALONG_SLACK - TOP_MARGIN_M / len;
+		if (!(t0 >= -slack && t1 <= 1 + slack)) return false;
+		let la = l0 + (l1 - l0) * t0, lb = l0 + (l1 - l0) * t1;
+		if (la < 0 && lb < 0) {
+			la = -la;
+			lb = -lb;
+			[q0, q1] = [-q1, -q0];
+		}
+		if (!(la > 0 && lb > 0 && q0 > 0)) return false;
+		return q0 * Math.min(la, lb) >= .12 + TOP_MARGIN_M && q1 * Math.max(la, lb) <= seg.width - .12 - TOP_MARGIN_M;
+	}
 	/**
 	* The route kerbs' contact (street-fixes trimJunctionCurbs: the highest strip, by curbs.mjs
 	* binHeight, among those the point's 16 m cell holds), answered from 2 m cells. A walker's step
@@ -32972,6 +33003,7 @@ var FogCityDriveCore = (function(exports) {
 	function quickContact(segments) {
 		const bins = /* @__PURE__ */ new Map();
 		const floor = Math.floor;
+		let tops = 0;
 		for (const seg of segments) {
 			const { a, b, dx, dz, len } = seg;
 			const reach = seg.width + CURB_BEVEL;
@@ -33003,17 +33035,45 @@ var FogCityDriveCore = (function(exports) {
 				const fx0 = Math.max(cx * 8, floor(bx0 / FINE_M)), fx1 = Math.min(cx * 8 + 8 - 1, floor(bx1 / FINE_M));
 				const fz0 = Math.max(cz * 8, floor(bz0 / FINE_M)), fz1 = Math.min(cz * 8 + 8 - 1, floor(bz1 / FINE_M));
 				for (let ix = fx0; ix <= fx1; ix++) for (let iz = fz0; iz <= fz1; iz++) {
-					const key = fineKey(ix, iz), bin = bins.get(key);
-					if (bin) bin.push(seg);
-					else bins.set(key, [seg]);
+					const key = fineKey(ix, iz);
+					let bin = bins.get(key);
+					if (!bin) bins.set(key, bin = {
+						segs: [],
+						top: null
+					});
+					bin.segs.push(seg);
+					if (everywhere) continue;
+					const piece = FINE_M / 4;
+					for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+						if (bin.top?.[i * 4 + j]) continue;
+						const px = ix * FINE_M + i * piece, pz = iz * FINE_M + j * piece;
+						if (!onStripTop(seg, px - TOP_MARGIN_M, pz - TOP_MARGIN_M, px + piece + TOP_MARGIN_M, pz + piece + TOP_MARGIN_M)) continue;
+						(bin.top ??= /* @__PURE__ */ new Uint8Array(16))[i * 4 + j] = 1;
+						tops++;
+					}
 				}
 			}
 		}
 		const contact = (x, z) => {
-			const bin = bins.get(fineKey(floor(x / FINE_M), floor(z / FINE_M)));
-			return bin === void 0 ? 0 : binHeight(bin, x, z);
+			const fx = x / FINE_M, fz = z / FINE_M;
+			if (!(fx > -32768 && fx < FINE_OFF && fz > -32768 && fz < FINE_OFF)) return 0;
+			let ix = fx | 0, iz = fz | 0;
+			if (ix > fx) ix--;
+			if (iz > fz) iz--;
+			const bin = bins.get((ix + FINE_OFF) * (FINE_OFF * 2) + iz + FINE_OFF);
+			if (bin === void 0) return 0;
+			const top = bin.top;
+			if (top !== null) {
+				const px = fx * 4, pz = fz * 4;
+				let i = px | 0, j = pz | 0;
+				if (i > px) i--;
+				if (j > pz) j--;
+				if (top[(i - ix * 4) * 4 + j - iz * 4] === 1) return CURB_HEIGHT;
+			}
+			return binHeight(bin.segs, x, z);
 		};
 		contact.cells = bins.size;
+		contact.tops = tops;
 		return contact;
 	}
 	/**

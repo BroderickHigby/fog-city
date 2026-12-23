@@ -653,7 +653,11 @@ Only rendering, head tracking, comfort and native input live in Swift.
   its runners and 500 at the Ferry plaza, and each answer read every strip of a 16 m cell. `people.mjs`
   `quickContact` answers from 2 m cells holding only the strips that can reach them, with the
   game's own `binHeight` over the strips of the game's own cell: the same number at every one
-  of 1.1 million points tested, and a quarter off the tick on that walk. Without a JIT in Node a tick among
+  of 1.1 million points tested, and a quarter off the tick on that walk. Since Dec 23 a half-metre
+  piece of a small cell that lies wholly on a strip's top, where the game's `segmentHeight` gives
+  `CURB_HEIGHT` itself and so the cell's highest strip does too, answers that at once (68,835
+  pieces): the same number at 58 million points on a 5 cm lattice, and on Marina Blvd the kerb
+  lookups' share of a tick falls from 18 % to 13 % (Node `--jitless`, profiled). Without a JIT in Node a tick among
   traffic goes from 3.1 ms to 5.6 ms with the people (p99 12.8 ms), and to 9.0 ms on Marina
   Blvd; handing them over takes 0.16 s and a new drive 6 ms more. The hosted Mac's and the
   headset's own numbers are under Results and Needs Apple hardware.
@@ -2014,8 +2018,9 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     crowd today; put back over the slice it is the game's state person for person; along the
     whole assisted course everyone is where the game's own crowd has them on every tick, with
     the cab and the traffic among them as on the whole city; a new drive stands everyone
-    where they stood; the kerbs answered from small cells give the game's number at every
-    point asked; the cab stands for someone in its lane and says so; and the pavements kept
+    where they stood; the kerbs answered from small cells, and from pieces wholly on a strip's
+    top, give the game's number at every point asked (round every strip, either side of every
+    cell's and piece's lines, on a 5 cm lattice and at random); the cab stands for someone in its lane and says so; and the pavements kept
     empty beside a race leave the race the same race, with the people back in the drive after it;
   - their figures (`figures.spec-node.mjs`): everyone's look is the one the game's view
     gives them; the baked frames are the game's own poses to a twentieth of a millimetre for
@@ -3450,6 +3455,16 @@ The cloud cannot measure or judge these:
    waited for frames or dropped time. A tick must stay under 16.7 ms for the game to keep
    time; held frames, waits and drops should be rare. Compare with `-simThread NO` (the game inside
    the frame), and say whether the drawing margin (up to 33 ms) can be felt in the steering.
+   If the dearest places (Marina Blvd's walk, the race with the people) cannot keep time, the
+   way out is not a lighter game: an app's own JavaScriptCore has no JIT, but a `WKWebView`'s
+   JavaScript runs in WebKit's own process, which has one, and the game's thread already takes
+   its ticks a margin behind, so it could take them from there (not built: it needs the headset
+   to tell whether a web view out of sight keeps its pace). In Node, profiled without a JIT on
+   Dec 23: a race tick with three rivals and the people (16.7 ms median) goes a third on the
+   rivals' race drivers (Dax's line choice most), a quarter on the people and a fifth on the
+   cars' own bodies; a tick on Marina Blvd's walk half on the people, a tenth on the cab's tyres
+   asking whether they are on Marina Green's lawn (the game's polygon test). All of it is the
+   game's own code.
 3. **Stereo look**: scale of the cab and city, sky and image-based light (the simulator showed
    a black sky on Dec 16, and on Dec 17 only for a while after the load: say whether the headset draws the sky dome, 9 km out, from the start), shadows, window
    textures at distance, aliasing on facades, the water; the captured street scenery (far-level

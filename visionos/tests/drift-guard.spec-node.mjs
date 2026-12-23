@@ -1267,6 +1267,11 @@ test('the people on the pavements are still made, stepped, given way to and told
   const { CURB_BEVEL, CURB_ALONG_SLACK, CURB_CELL } = await import('../../waterfront/curbs.mjs');
   assert.deepEqual([CURB_BEVEL, CURB_ALONG_SLACK, CURB_CELL], [0.12, 0.012, 16]);
   assert.ok(people.includes('const reach = seg.width + CURB_BEVEL;'));
+  // (a piece wholly on a strip's top answers CURB_HEIGHT at once: the top is where segmentHeight's
+  // edge is 1, no strip is higher, and the bin's answer is the highest of its strips)
+  assert.ok(stone.includes('const edge=Math.min(1,(across+.12)/.24,(seg.width+.12-across)/.24);\n  return CURB_HEIGHT*Math.max(0,edge);'), 'a strip\'s top');
+  assert.ok(stone.includes('let best=0;\n  if(bin)for(const seg of bin)best=Math.max(best,segmentHeight(seg,x,z));\n  return best;'), 'a bin\'s highest strip');
+  assert.ok(people.includes('return q0 * Math.min(la, lb) >= CURB_BEVEL + TOP_MARGIN_M && q1 * Math.max(la, lb) <= seg.width - CURB_BEVEL - TOP_MARGIN_M;'));
   assert.ok(people.includes('const kerb = whole ? curbs.contact : quickContact(curbs.segments);'));
   // -- stepped once a tick, after the traffic, with no fare, the door shut and the F line's riders
   // the only others on foot (main.js `guests`: the rest walk elsewhere in the city)

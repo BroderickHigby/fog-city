@@ -21,7 +21,7 @@
 // Pure: no three.js, no DOM.
 import { buildWorld, meshGroundHeight } from '../../src/sim/world.ts';
 import { AREAS, makeFrame, makeSurface } from '../../waterfront/promenade/places.mjs';
-import { CURB_BASE_LIFT, CURB_CELL, CURB_BEVEL, CURB_ALONG_SLACK, binHeight } from '../../waterfront/curbs.mjs';
+import { CURB_BASE_LIFT, CURB_CELL, CURB_BEVEL, CURB_ALONG_SLACK, CURB_HEIGHT, binHeight } from '../../waterfront/curbs.mjs';
 import { stoneTop } from '../../waterfront/streetcar/riders/platforms.mjs';
 import { createForecourt } from '../../waterfront/street-fixes/forecourt.mjs';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
@@ -157,6 +157,33 @@ export function checkPeople(source, slice) {
 export const KERB_FINE = 8;
 const FINE_M = CURB_CELL / KERB_FINE, FINE_OFF = 1 << 15;
 const fineKey = (ix, iz) => (ix + FINE_OFF) * (FINE_OFF * 2) + iz + FINE_OFF;
+/** Smaller still: this many to a side of a small cell (a power of two, as the cell's side is), each known to lie wholly on some strip's top or not. */
+export const KERB_TOP_SPLIT = 4;
+/** How far inside a strip's top (its faces' bevels and its ends' slack) such a piece must lie (m). */
+const TOP_MARGIN_M = 1e-3;
+
+/**
+ * Whether the box x0..x1, z0..z1 lies wholly on the top of a strip, where curbs.mjs segmentHeight
+ * gives CURB_HEIGHT itself: along it from -slack to 1 + slack, and across it from one bevel's
+ * inner edge to the other's. `across` there is q * lean(along), q the distance square to the strip
+ * and lean the normal between the ends' (as segmentHeight takes it) on that square; the box's
+ * corners bound both, and the product of their bounds bounds `across`, with a millimetre to spare.
+ */
+function onStripTop(seg, x0, z0, x1, z1) {
+  const { a, b, dx, dz, len } = seg;
+  const mx = -dz / len, mz = dx / len, l0 = a.nx * mx + a.nz * mz, l1 = b.nx * mx + b.nz * mz;
+  let t0 = Infinity, t1 = -Infinity, q0 = Infinity, q1 = -Infinity;
+  for (const x of [x0, x1]) for (const z of [z0, z1]) {
+    const t = ((x - a.x) * dx + (z - a.z) * dz) / (len * len), q = (x - a.x) * mx + (z - a.z) * mz;
+    t0 = Math.min(t0, t); t1 = Math.max(t1, t); q0 = Math.min(q0, q); q1 = Math.max(q1, q);
+  }
+  const slack = CURB_ALONG_SLACK - TOP_MARGIN_M / len;
+  if (!(t0 >= -slack && t1 <= 1 + slack)) return false;
+  let la = l0 + (l1 - l0) * t0, lb = l0 + (l1 - l0) * t1;
+  if (la < 0 && lb < 0) { la = -la; lb = -lb; [q0, q1] = [-q1, -q0]; }
+  if (!(la > 0 && lb > 0 && q0 > 0)) return false;
+  return q0 * Math.min(la, lb) >= CURB_BEVEL + TOP_MARGIN_M && q1 * Math.max(la, lb) <= seg.width - CURB_BEVEL - TOP_MARGIN_M;
+}
 
 /**
  * The route kerbs' contact (street-fixes trimJunctionCurbs: the highest strip, by curbs.mjs
@@ -173,6 +200,7 @@ const fineKey = (ix, iz) => (ix + FINE_OFF) * (FINE_OFF * 2) + iz + FINE_OFF;
 export function quickContact(segments) {
   const bins = new Map();
   const floor = Math.floor;
+  let tops = 0;
   for (const seg of segments) {
     const { a, b, dx, dz, len } = seg;
     // (trimJunctionCurbs: `const reach=seg.width+.12;` and the box it hands insertCurbCell)
@@ -202,16 +230,49 @@ export function quickContact(segments) {
       const fx0 = Math.max(cx * KERB_FINE, floor(bx0 / FINE_M)), fx1 = Math.min(cx * KERB_FINE + KERB_FINE - 1, floor(bx1 / FINE_M));
       const fz0 = Math.max(cz * KERB_FINE, floor(bz0 / FINE_M)), fz1 = Math.min(cz * KERB_FINE + KERB_FINE - 1, floor(bz1 / FINE_M));
       for (let ix = fx0; ix <= fx1; ix++) for (let iz = fz0; iz <= fz1; iz++) {
-        const key = fineKey(ix, iz), bin = bins.get(key);
-        if (bin) bin.push(seg); else bins.set(key, [seg]);
+        const key = fineKey(ix, iz);
+        let bin = bins.get(key);
+        if (!bin) bins.set(key, bin = { segs: [], top: null });
+        bin.segs.push(seg);
+        if (everywhere) continue;
+        // (the pieces of this small cell wholly on this strip's top)
+        const piece = FINE_M / KERB_TOP_SPLIT;
+        for (let i = 0; i < KERB_TOP_SPLIT; i++) for (let j = 0; j < KERB_TOP_SPLIT; j++) {
+          if (bin.top?.[i * KERB_TOP_SPLIT + j]) continue;
+          const px = ix * FINE_M + i * piece, pz = iz * FINE_M + j * piece;
+          if (!onStripTop(seg, px - TOP_MARGIN_M, pz - TOP_MARGIN_M, px + piece + TOP_MARGIN_M, pz + piece + TOP_MARGIN_M)) continue;
+          (bin.top ??= new Uint8Array(KERB_TOP_SPLIT * KERB_TOP_SPLIT))[i * KERB_TOP_SPLIT + j] = 1;
+          tops++;
+        }
       }
     }
   }
+  // (on a strip's top the highest strip is that one: no strip is higher than CURB_HEIGHT)
+  // (without a JIT every call counts, so the lookup makes none it can do without: floor by
+  // truncation, the same for any coordinate under 2^31 cells; and a piece's index from the
+  // point's own coordinate in pieces, which is the cell's times KERB_TOP_SPLIT exactly, both being
+  // the coordinate over a power of two, so the piece is always one of the cell's own)
   const contact = (x, z) => {
-    const bin = bins.get(fineKey(floor(x / FINE_M), floor(z / FINE_M)));
-    return bin === undefined ? 0 : binHeight(bin, x, z);
+    const fx = x / FINE_M, fz = z / FINE_M;
+    // (no strip lies out there, nor at NaN: the kerbs' own cells answer 0)
+    if (!(fx > -FINE_OFF && fx < FINE_OFF && fz > -FINE_OFF && fz < FINE_OFF)) return 0;
+    let ix = fx | 0, iz = fz | 0;
+    if (ix > fx) ix--;
+    if (iz > fz) iz--;
+    const bin = bins.get((ix + FINE_OFF) * (FINE_OFF * 2) + iz + FINE_OFF);
+    if (bin === undefined) return 0;
+    const top = bin.top;
+    if (top !== null) {
+      const px = fx * KERB_TOP_SPLIT, pz = fz * KERB_TOP_SPLIT;
+      let i = px | 0, j = pz | 0;
+      if (i > px) i--;
+      if (j > pz) j--;
+      if (top[(i - ix * KERB_TOP_SPLIT) * KERB_TOP_SPLIT + j - iz * KERB_TOP_SPLIT] === 1) return CURB_HEIGHT;
+    }
+    return binHeight(bin.segs, x, z);
   };
   contact.cells = bins.size;
+  contact.tops = tops;
   return contact;
 }
 

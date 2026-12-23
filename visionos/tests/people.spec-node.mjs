@@ -11,8 +11,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createDriveCore, FRAME_FIELDS, WAITS, CORE_VERSION } from '../core/drive-core.mjs';
 import { createBridge, MODES } from '../core/bridge.mjs';
-import { restorePeople, restoreCrosswalks, crosswalkPlain, encodeGraph, decodeGraph, deckLattice, bandOf, quickContact, KERB_FINE, ATTACHED, TRACK_ATTACHED, FRAME_MARGIN_M, PEOPLE_FORMAT, PEOPLE_FORMAT_VERSION } from '../core/people.mjs';
-import { CURB_CELL } from '../../waterfront/curbs.mjs';
+import { restorePeople, restoreCrosswalks, crosswalkPlain, encodeGraph, decodeGraph, deckLattice, bandOf, quickContact, KERB_FINE, KERB_TOP_SPLIT, ATTACHED, TRACK_ATTACHED, FRAME_MARGIN_M, PEOPLE_FORMAT, PEOPLE_FORMAT_VERSION } from '../core/people.mjs';
+import { CURB_CELL, CURB_HEIGHT } from '../../waterfront/curbs.mjs';
 import { PEOPLE_FILE, gamePeople, DECK_CELL_M, PEOPLE_PAST_END_M } from '../tools/export-people.mjs';
 import { gameCrowd, gameCrosswalks } from '../tools/game-crowd.mjs';
 import { crowdDigest, stepCrowd, SIM_RADIUS, DT } from '../../waterfront/promenade/crowd.mjs';
@@ -90,7 +90,7 @@ test('a state as written is the state read back: what JSON loses is kept, and on
   assert.deepEqual(bandOf({ strip: [0.4, 2] })(1234), [0.4, 2]);
 });
 
-test('the kerbs answered from small cells are the kerbs: the game\'s own number at every point asked', () => {
+test('the kerbs answered from small cells, and from pieces wholly on a strip\'s top, are the kerbs: the game\'s own number at every point asked', () => {
   const { curbs } = createDriveCore(sliceText);
   const quick = quickContact(curbs.segments);
   let asked = 0, raised = 0;
@@ -119,6 +119,32 @@ test('the kerbs answered from small cells are the kerbs: the game\'s own number 
       same(mx, (Math.floor(mz / size) + k) * size + eps);
       same((Math.floor(mx / size) + k) * size + eps, (Math.floor(mz / size) + k) * size + eps);
     }
+  }
+  // on a 5 cm lattice over the small cells round every tenth strip, where a piece wholly on a
+  // strip's top answers CURB_HEIGHT without reading the strips; and either side of every piece's lines
+  const piece = fine / KERB_TOP_SPLIT, done = new Set();
+  let lattice = 0, onTop = 0;
+  for (let n = 0; n < curbs.segments.length; n += 10) {
+    const seg = curbs.segments[n];
+    const cx = Math.floor((seg.a.x + seg.b.x) / 2 / fine), cz = Math.floor((seg.a.z + seg.b.z) / 2 / fine);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      if (done.has(`${cx + i},${cz + j}`)) continue;
+      done.add(`${cx + i},${cz + j}`);
+      for (let x = (cx + i) * fine + 0.013; x < (cx + i + 1) * fine; x += 0.05) for (let z = (cz + j) * fine + 0.021; z < (cz + j + 1) * fine; z += 0.05) {
+        same(x, z);
+        lattice++;
+        if (curbs.contact(x, z) === CURB_HEIGHT) onTop++;
+      }
+      for (let k = 0; k <= KERB_TOP_SPLIT; k++) for (const eps of [-1e-9, 0, 1e-9]) for (let t = 0.1; t < fine; t += 0.4) {
+        same((cx + i) * fine + k * piece + eps, (cz + j) * fine + t);
+        same((cx + i) * fine + t, (cz + j) * fine + k * piece + eps);
+      }
+    }
+  }
+  assert.ok(quick.tops > 10000 && onTop > lattice / 8, `${quick.tops} pieces on a strip's top; ${onTop} of ${lattice} lattice points on one`);
+  // and where no strip is, nor any number: the kerbs' own cells answer 0
+  for (const [x, z] of [[NaN, 0], [0, NaN], [Infinity, -1200], [-Infinity, 0], [1e12, -1e12], [-0, -0], [-1e-20, -1e-20], [-1e-300, 3]]) {
+    assert.ok(Object.is(quick(x, z), curbs.contact(x, z)), `at ${x}, ${z}`);
   }
   // and anywhere within a few metres of a strip
   let seed = 20261216;
