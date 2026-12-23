@@ -393,7 +393,9 @@ export function brief(v) {
     route: v.route && { s: Math.round(v.route.s), length: Math.round(v.route.length), cross: +(v.route.cross ?? 0).toFixed(1) }, waitingFor: v.waitingFor,
     fare: { phase: v.fare.phase, left: v.fare.left, passenger: v.fare.passenger, target: v.fare.target && { x: +v.fare.target.x.toFixed(1), z: +v.fare.target.z.toFixed(1), s: Math.round(v.fare.target.s ?? 0) } },
     race: { phase: v.race.phase, course: v.race.course, s: Math.round(v.race.s), finish: Math.round(v.race.finish), seconds: +v.race.seconds.toFixed(1), notice: v.race.notice },
-    cents: v.earnings?.cents, bot: v.bot?.input && { throttle: +(v.bot.input.throttle ?? 0).toFixed(2), brake: +(v.bot.input.brake ?? 0).toFixed(2), steer: +(v.bot.input.steer ?? 0).toFixed(2), reverse: v.bot.input.reverse || undefined, limit: v.bot.input.limit }, menuOpen: v.menuOpen,
+    cents: v.earnings?.cents, bot: v.bot?.input && { throttle: +(v.bot.input.throttle ?? 0).toFixed(2), brake: +(v.bot.input.brake ?? 0).toFixed(2), steer: +(v.bot.input.steer ?? 0).toFixed(2), reverse: v.bot.input.reverse || undefined, limit: v.bot.input.limit,
+      // (what the bot holds back for: "no way round" and the thing in the way, its kind, id, metres ahead and to the side)
+      why: v.bot.plan?.why ?? undefined, lead: v.bot.plan?.lead ?? undefined }, menuOpen: v.menuOpen,
     // (a touch run: where the thumbs hold the two sticks, -1 to 1, and what the game offers to tap)
     touch: v.extra?.touch && { steer: v.extra.touch.steer, drive: v.extra.touch.drive, interact: v.extra.touch.interact, hint: v.extra.touch.resetHint } };
 }

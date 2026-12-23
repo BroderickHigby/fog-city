@@ -184,6 +184,10 @@ test('brief() carries the touch sticks and a reverse input, so a touch step that
   assert.deepEqual(b.touch, { steer: 0, drive: -1, interact: null, hint: 'Stuck? Reset' });
   assert.equal(brief({ ...v, bot: { input: { throttle: 1 } }, extra: {} }).touch, undefined);
   assert.equal(JSON.stringify(brief({ ...v, bot: { input: { throttle: 1 } } }).bot).includes('reverse'), false, 'no reverse key when the bot does not reverse');
+  // (a car that makes no progress: what the bot waits behind)
+  const lead = { id: 'p-12', kind: 'parked', along: 6.1, lat: .2, speed: 0 };
+  assert.deepEqual(brief({ ...v, bot: { input: { throttle: 0, brake: 1, limit: 0 }, plan: { why: 'no way round', lead } } }).bot, { throttle: 0, brake: 1, steer: 0, reverse: undefined, limit: 0, why: 'no way round', lead });
+  assert.equal(JSON.stringify(brief({ ...v, bot: { input: { throttle: 1 }, plan: { why: null, lead: null } } }).bot).includes('why'), false, 'no plan words when the way is free');
 });
 
 test('findingNote() ends a finding\'s log line with what the car touched and why the bot held back', () => {
