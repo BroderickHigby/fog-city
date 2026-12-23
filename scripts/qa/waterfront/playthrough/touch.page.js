@@ -102,6 +102,64 @@ pt.touchWait = (want, ms = 1500) => new Promise((done) => {
 /** Forget the last touches: the next look of the bot asks for its fingers again (after a tap lifted them). */
 pt.touchAgain = () => { T.key = ''; T.pedals = ''; return true; };
 
+/**
+ * Where a tap of the Node side lands: tapWatch(sel, text) before the touch, tapLanded(ms) after it. That resolves
+ * with { down, click, ms }: the first touch pointerdown and the click, each { ok: it reached the control, on: what
+ * it reached }, or null when none came within `ms` of real time. A control can move between the bot's look and the
+ * touch (with the bots' ?readyHold=1 the start menu's status line comes and goes while districts load, and "Start
+ * race" jumps 44 px on a phone): then the click lands beside the control, and the Node side taps again.
+ */
+const OTHER_CONTROL = 'button, a[href], input, select, textarea, summary, label, [role="button"], [role="menuitem"], [role="tab"], [role="option"]';
+pt.tapWatch = (sel, text = null) => {
+  T.tapWatch?.off();
+  const reaches = (el) => { const c = el?.closest?.(sel); return Boolean(c && (!text || c.textContent.trim().toLowerCase().includes(text.toLowerCase()))); };
+  const nameOf = (el) => (el?.nodeType === 1 ? labelOf(el) : String(el?.nodeName ?? 'nothing'));
+  const w = { down: null, click: null, wake: null };
+  const onDown = (e) => { if (!w.down && e.pointerType !== 'mouse') w.down = { ok: reaches(e.target), on: nameOf(e.target) }; };
+  // (a click that a label or the like hands on to the control comes second: one that reaches the control counts.
+  // A click that lands on another control is held back: the control moved under the thumb, and a player whose screen
+  // stood still would not have tapped that one. With the bots' ?readyHold=1 the start menu's status line comes and
+  // goes, its buttons jump, and a tap meant for "Ride along" started "Fly around" (touch-ride-ferry on CI, Dec 19).
+  // The miss is still noted, and the Node side taps again at the control's new place)
+  const onClick = (e) => {
+    const label = e.target?.closest?.('label');
+    const ok = reaches(e.target) || Boolean(label?.control && reaches(label.control));
+    if (!w.click?.ok) {
+      const other = !ok && e.target?.closest?.(OTHER_CONTROL);
+      if (other) { e.preventDefault(); e.stopImmediatePropagation(); }
+      w.click = { ok, on: nameOf(e.target), ...(other ? { held: true } : {}) };
+    }
+    w.wake?.();
+  };
+  window.addEventListener('pointerdown', onDown, true);
+  window.addEventListener('click', onClick, true);
+  T.tapWatch = { w, off: () => { window.removeEventListener('pointerdown', onDown, true); window.removeEventListener('click', onClick, true); } };
+  return true;
+};
+pt.tapLanded = (ms = 2000) => new Promise((done) => {
+  const tw = T.tapWatch;
+  if (!tw) { done(null); return; }
+  const t0 = pt.realNow();
+  let over = false;
+  const finish = () => {
+    if (over) return;
+    over = true;
+    tw.off();
+    if (T.tapWatch === tw) T.tapWatch = null;
+    done({ down: tw.w.down, click: tw.w.click, ms: Math.round(pt.realNow() - t0) });
+  };
+  // (real frames and the real clock: the page's timers run on the game's clock. One frame after the click, so a
+  // click handed on comes in too)
+  const check = () => {
+    if (over) return;
+    if (tw.w.click) pt.frames(1).then(finish);
+    else if (pt.realNow() - t0 > ms) finish();
+    else pt.frames(1).then(check);
+  };
+  tw.w.wake = () => pt.frames(1).then(finish);
+  check();
+});
+
 // A stuck finding carries what the thumbs did: the fingers down and the sticks' values the game read.
 const takeFindings = pt.takeFindings;
 pt.takeFindings = () => takeFindings().map((f) => (f.type === 'stuck' || f.type === 'reset-pressed' ? { ...f, touch: { fingers: T.fingers ?? [],

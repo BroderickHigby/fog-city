@@ -3,7 +3,8 @@
 // multiplier on the pay, the shift of 5 fares or 5 minutes, and a fresh shift for "Again".
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { SHIFT, MOODS, fareClock, moodFor, startShift, createShift, tickShift, bookedFare, unbookFare, boarded, styleEvents, settleFare, dropFare, payFor, shiftDollars, clockText } from './fare-run.mjs';
+import { SHIFT, MOODS, fareClock, moodFor, startShift, createShift, tickShift, bookedFare, unbookFare, boarded, styleEvents, settleFare, dropFare, payFor, shiftDollars, clockText, mayAskRider } from './fare-run.mjs';
+import { readFileSync } from 'node:fs';
 
 const mood = (id) => MOODS.find((m) => m.id === id);
 
@@ -177,4 +178,20 @@ test('a booked passenger who is called off, or whom the player leaves at the cur
   // a new trip takes the place of the booked one: the shift waits for the new one
   const w = bookedFare(bookedFare(tickShift(startShift(), 290), 'first'), 'second');
   assert.equal(w.booked.tripId, 'second');
+});
+
+test('the shift asks for its next rider only from the driver seat, with nothing booked and the menu closed', () => {
+  const g = { mode: 'driver', walking: false, target: null, menuOpen: false };
+  assert.equal(mayAskRider(g), true);
+  // (a booking closes the menu: main.js bookTrip > menu(false). The bots' pad step lost the menu so, Dec 19)
+  assert.equal(mayAskRider({ ...g, menuOpen: true }), false, 'not while the menu is open');
+  assert.equal(mayAskRider({ ...g, mode: 'tour' }), false, 'Ride along books its own riders');
+  assert.equal(mayAskRider({ ...g, mode: 'intro' }), false);
+  assert.equal(mayAskRider({ ...g, walking: true }), false, 'not on foot');
+  assert.equal(mayAskRider({ ...g, target: { x: 1, z: 2 } }), false, 'not with a rider booked or aboard');
+  // (both ways the shift asks go through it: at once after a fare and the 6 s ask again, which also waits while paused)
+  const src = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  assert.match(src, /function askRider\(\) \{[^}]*if \(mayAskRider\(get\(\)\)\) act\.requestRider\(\);/);
+  assert.match(src, /if \(!paused && shift\.on && !shift\.done && !g\.target && !trip && performance\.now\(\) - seen\.askAt > 6000\) askRider\(\);/);
+  assert.equal((src.match(/act\.requestRider\(/g) ?? []).length, 1, 'no other way round the rule');
 });

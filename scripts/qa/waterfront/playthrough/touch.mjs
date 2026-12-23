@@ -181,19 +181,38 @@ export class TouchPlayer {
       this.taps.push(entry);
       if (look.state === 'ok' && look.covered === 'off the screen') look.state = 'off-screen'; // (a touch there is lost)
       if (look.state === 'ok') {
-        // (a second tap near the first within the double-tap time is a double tap to the browser, and its click is
-        // lost: a player's next tap comes later. On iPad "‹ Back" and "Back to grid" sit at the same spot.)
-        const last = this.lastTap, gap = last && Math.hypot(look.x - last.x, look.y - last.y) < 40 ? 450 - (Date.now() - last.at) : 0;
-        if (gap > 0) await sleep(gap);
-        await this.send('touchStart', [['tap', look]]);
-        await sleep(hold);
-        await this.send('touchEnd', [['tap', look]]);
-        this.lastTap = { x: look.x, y: look.y, at: Date.now() };
-        await sleep(120); // (the click comes after the tap gesture)
+        // (the control can move between the look and the touch: then the tap's click lands beside it, and a player
+        // taps again. The page notes where the click lands; a tap whose click reached the control, or whose touch did
+        // when no click came, is done. Two taps more at most, each at the control's new place.)
+        for (let again = 0; ; again++) {
+          // (a second tap near the first within the double-tap time is a double tap to the browser, and its click is
+          // lost: a player's next tap comes later. On iPad "‹ Back" and "Back to grid" sit at the same spot.)
+          const last = this.lastTap, gap = last && Math.hypot(look.x - last.x, look.y - last.y) < 40 ? 450 - (Date.now() - last.at) : 0;
+          if (gap > 0) await sleep(gap);
+          const watching = await this.s.eval(([sel, text]) => window.__pt.tapWatch?.(sel, text) ?? false, [selector, text]).catch(() => false);
+          await this.send('touchStart', [['tap', look]]);
+          await sleep(hold);
+          await this.send('touchEnd', [['tap', look]]);
+          this.lastTap = { x: look.x, y: look.y, at: Date.now() };
+          const landed = watching ? await this.s.eval(() => window.__pt.tapLanded(2000)).catch(() => null) : null;
+          if (!landed) { await sleep(120); break; } // (the click comes after the tap gesture)
+          if (landed.click ? landed.click.ok : landed.down?.ok) break;
+          // (held: the click landed on another control, and the page held it back; touch.page.js tapWatch)
+          const miss = { at: { x: Math.round(look.x), y: Math.round(look.y) }, landedOn: landed.click?.on ?? landed.down?.on ?? 'nothing', click: Boolean(landed.click), ...(landed.click?.held ? { held: true } : {}) };
+          (entry.missed ??= []).push(miss);
+          if (process.env.PT_DEBUG) console.log('tap missed', selector, text ?? '', JSON.stringify(miss));
+          if (again >= 2) break;
+          await sleep(450); // (a player sees the miss first, and a tap at once would be a double tap)
+          const now = await measure();
+          if (now.state !== 'ok' || now.covered) break;
+          look = now;
+          entry.retapAt = { x: Math.round(now.x), y: Math.round(now.y) };
+        }
       }
       if (look.covered && look.state === 'ok') await this.s.eval(([sel, cover]) => window.__pt.finding('touch-covered', { control: sel, cover }), [selector + (text ? ` "${text}"` : ''), look.covered]);
       if (must && look.state !== 'ok') throw new StepFailed(`Could not tap ${selector}${text ? ` "${text}"` : ''}: it is ${look.state}`, { look });
       if (must && look.covered) throw new StepFailed(`The tap on ${selector}${text ? ` "${text}"` : ''} lands on ${look.covered}, which covers it`, { look });
+      if (must && entry.missed?.length === 3) throw new StepFailed(`Three taps on ${selector}${text ? ` "${text}"` : ''} landed beside it (on ${entry.missed.map((m) => m.landedOn).join(', ')}): it moved under the thumb each time`, { look, missed: entry.missed });
       return look;
     } finally {
       await this.s.eval(() => window.__pt.touchAgain()).catch(() => {});
