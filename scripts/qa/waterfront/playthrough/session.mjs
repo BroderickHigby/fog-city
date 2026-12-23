@@ -199,7 +199,7 @@ export class Session {
     }
     for (const f of got.findings) {
       this.findings.push(f);
-      this.log('finding', f.type, `at ${f.x}, ${f.z}`, f.street ?? '', f.step ? `(${f.step})` : '');
+      this.log('finding', f.type, `at ${f.x}, ${f.z}`, f.street ?? '', f.step ? `(${f.step})` : '', findingNote(f));
       // A picture of the worst ones (a few a run: a picture takes seconds on the software renderer). None in the
       // last look at close: the report is written after it, and a slow page would hold it for minutes.
       if (PICTURED.has(f.type) && !this.closing && this.findingShots < this.o.findingPictures) {
@@ -396,6 +396,19 @@ export function brief(v) {
     cents: v.earnings?.cents, bot: v.bot?.input && { throttle: +(v.bot.input.throttle ?? 0).toFixed(2), brake: +(v.bot.input.brake ?? 0).toFixed(2), steer: +(v.bot.input.steer ?? 0).toFixed(2), reverse: v.bot.input.reverse || undefined, limit: v.bot.input.limit }, menuOpen: v.menuOpen,
     // (a touch run: where the thumbs hold the two sticks, -1 to 1, and what the game offers to tap)
     touch: v.extra?.touch && { steer: v.extra.touch.steer, drive: v.extra.touch.drive, interact: v.extra.touch.interact, hint: v.extra.touch.resetHint } };
+}
+
+/**
+ * The end of a finding's log line: what the car last touched (a car, a streetcar, a person: the game names it)
+ * and why the bot held back. Only the log line of a cloud run reaches a reader (its files do not), and a stuck
+ * car that touched nothing stands at a building or a curb.
+ */
+export function findingNote(f) {
+  const words = [];
+  if (f?.contact?.key) words.push(`touched ${f.contact.key}`);
+  if (f?.plan?.why) words.push(`bot: ${f.plan.why}`);
+  if (f?.why) words.push(`why: ${f.why}`);
+  return words.length ? '· ' + words.join(', ') : '';
 }
 
 /** One line of JSON for the log, cut at `n` characters. */

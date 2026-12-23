@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { mkdtempSync } from 'node:fs';
-import { Session, StepFailed, brief } from './session.mjs';
+import { Session, StepFailed, brief, findingNote } from './session.mjs';
 
 /**
  * A page that runs each call on a fake `pt` (hold counts as the real one does). `fails(n)` says whether call n
@@ -184,4 +184,11 @@ test('brief() carries the touch sticks and a reverse input, so a touch step that
   assert.deepEqual(b.touch, { steer: 0, drive: -1, interact: null, hint: 'Stuck? Reset' });
   assert.equal(brief({ ...v, bot: { input: { throttle: 1 } }, extra: {} }).touch, undefined);
   assert.equal(JSON.stringify(brief({ ...v, bot: { input: { throttle: 1 } } }).bot).includes('reverse'), false, 'no reverse key when the bot does not reverse');
+});
+
+test('findingNote() ends a finding\'s log line with what the car touched and why the bot held back', () => {
+  assert.equal(findingNote({ type: 'stuck', contact: { key: 'tram-3', x: 1, z: 2 }, plan: { why: 'in a queue' } }), '· touched tram-3, bot: in a queue');
+  assert.equal(findingNote({ type: 'moved', contact: null, why: 'race-respawn' }), '· why: race-respawn');
+  assert.equal(findingNote({ type: 'stuck', contact: null, plan: { why: null } }), '', 'nothing to add: no words');
+  assert.equal(findingNote(null), '');
 });
