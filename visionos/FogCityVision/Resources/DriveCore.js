@@ -56939,6 +56939,205 @@ var FogCityDriveCore = (function(exports) {
 	//#region waterfront/occupants/roster.mjs
 	var RIDER_FILES = Object.freeze(CROWD_FILES.filter((file) => file !== "models/crowd/Male_Adult_10.glb"));
 	//#endregion
+	//#region waterfront/promenade/runners/index.js
+	/** Running outfits. vat: the far tier's palette (humanoid-vat.json slots); skin: its skin tone index, hair: its hair name. */
+	var RUNNERS = [
+		{
+			id: "singlet-blue",
+			url: { href: "asset:./models/singlet-blue.glb" }.href,
+			gender: "m",
+			vat: {
+				top: "#1d2f6b",
+				bottom: "#e3b796",
+				shoes: "#e6e6e2",
+				outer: "#1d2f6b",
+				accent: "#e6e6e2",
+				sole: "#f4f4f2"
+			},
+			skin: 1,
+			hair: "dark_brown",
+			height: 1.02
+		},
+		{
+			id: "tee-orange",
+			url: { href: "asset:./models/tee-orange.glb" }.href,
+			gender: "m",
+			vat: {
+				top: "#e0703a",
+				bottom: "#a26b48",
+				shoes: "#3a3f48",
+				outer: "#e0703a",
+				accent: "#22252b",
+				sole: "#f1f1ee"
+			},
+			skin: 3,
+			hair: "black",
+			height: 1.03
+		},
+		{
+			id: "tee-red",
+			url: { href: "asset:./models/tee-red.glb" }.href,
+			gender: "m",
+			vat: {
+				top: "#b3353c",
+				bottom: "#e3b796",
+				shoes: "#c9ced4",
+				outer: "#b3353c",
+				accent: "#1f2a3c",
+				sole: "#f4f4f2"
+			},
+			skin: 1,
+			hair: "brown",
+			height: 1.02
+		},
+		{
+			id: "tank-tights",
+			url: { href: "asset:./models/tank-tights.glb" }.href,
+			gender: "f",
+			vat: {
+				top: "#8b8c8f",
+				bottom: "#1b1c21",
+				shoes: "#ecebe8",
+				outer: "#8b8c8f",
+				accent: "#1b1c21",
+				sole: "#f6f6f4"
+			},
+			skin: 1,
+			hair: "black",
+			height: .97
+		},
+		{
+			id: "tee-tights",
+			url: { href: "asset:./models/tee-tights.glb" }.href,
+			gender: "m",
+			vat: {
+				top: "#3f5f86",
+				bottom: "#1c1d22",
+				shoes: "#8a939e",
+				outer: "#3f5f86",
+				accent: "#1c1d22",
+				sole: "#f2f2ef"
+			},
+			skin: 1,
+			hair: "black",
+			height: 1
+		},
+		{
+			id: "tank-berry",
+			url: { href: "asset:./models/tank-berry.glb" }.href,
+			gender: "f",
+			vat: {
+				top: "#a23b6c",
+				bottom: "#1b1c21",
+				shoes: "#eeeeec",
+				outer: "#a23b6c",
+				accent: "#a23b6c",
+				sole: "#f7f7f5"
+			},
+			skin: 2,
+			hair: "black",
+			height: .96
+		},
+		{
+			id: "jacket-tights",
+			url: { href: "asset:./models/jacket-tights.glb" }.href,
+			gender: "m",
+			vat: {
+				top: "#22336e",
+				bottom: "#1c1d22",
+				shoes: "#ebebea",
+				outer: "#22336e",
+				accent: "#d9dadc",
+				sole: "#f5f5f3"
+			},
+			skin: 4,
+			hair: "black",
+			height: 1.02
+		},
+		{
+			id: "tee-teal",
+			url: { href: "asset:./models/tee-teal.glb" }.href,
+			gender: "f",
+			vat: {
+				top: "#2c8c83",
+				bottom: "#26272d",
+				shoes: "#d6dade",
+				outer: "#2c8c83",
+				accent: "#e0705f",
+				sole: "#f7f7f5"
+			},
+			skin: 0,
+			hair: "blonde",
+			height: .98
+		},
+		{
+			id: "shirtless-shorts",
+			url: { href: "asset:./models/shirtless-shorts.glb" }.href,
+			gender: "m",
+			vat: {
+				top: "#e3b796",
+				bottom: "#e3b796",
+				shoes: "#4d5866",
+				outer: "#e3b796",
+				accent: "#26272c",
+				sole: "#f3f3f1"
+			},
+			skin: 1,
+			hair: "brown",
+			height: 1.02
+		},
+		{
+			id: "tank-shorts",
+			url: { href: "asset:./models/tank-shorts.glb" }.href,
+			gender: "f",
+			vat: {
+				top: "#218079",
+				bottom: "#e3b796",
+				shoes: "#e0705f",
+				outer: "#218079",
+				accent: "#29363d",
+				sole: "#f6f6f4"
+			},
+			skin: 1,
+			hair: "brown",
+			height: .98
+		}
+	];
+	var URLS = RUNNERS.map((r) => r.url);
+	var KNOWN = new Set(URLS);
+	var firstLocal = RUNNERS.findIndex((r) => r.id === "shirtless-shorts");
+	var outfitIndex = new Map(RUNNERS.map((r, i) => [r.id, i]));
+	/**
+	* The near runners: a CrowdHumans over the runner models. `bytes` loads the game's own
+	* assets (the shared dodge clips); the runner models are fetched from their bundled URLs.
+	* drawSpeed(w, speed): the speed to draw a jogger at. A runner easing behind someone keeps its
+	* running stride down to 1.85 m/s and only walks below that (and runs again from 2.4 m/s), so
+	* it does not flick between the run and walk clips around the clips' 2.4 m/s boundary.
+	*/
+	function createRunnerBodies(bytes, shadows, people = []) {
+		const load = (p) => KNOWN.has(p) ? fetch(p).then((r) => {
+			if (!r.ok) throw Error(p + " " + r.status);
+			return r.arrayBuffer();
+		}).then((b) => new Uint8Array(b)) : bytes(p);
+		const local = new Map(people.filter((w) => outfitIndex.has(w.runnerOutfit)).map((w) => [w.id, outfitIndex.get(w.runnerOutfit)]));
+		const humans = new CrowdHumans(load, shadows, URLS, {
+			stream: true,
+			characterIndex: (id) => local.get(id) ?? characterFor$1(id, firstLocal)
+		});
+		humans.group.name = "promenade:runners";
+		const running = /* @__PURE__ */ new Map();
+		humans.drawSpeed = (w, speed) => {
+			if (w.dodge) return speed;
+			let run = running.get(w.id) ?? speed >= 2.4;
+			if (run && speed < 1.85) run = false;
+			else if (!run && speed >= 2.4) run = true;
+			running.set(w.id, run);
+			if (running.size > 256) running.clear();
+			return run ? Math.max(speed, 2.42) : speed;
+		};
+		return humans;
+	}
+	//#endregion
 	//#region visionos/core/near-bodies.mjs
 	/**
 	* view.js: `export const NEAR_CAP=14;`, `export const NEAR_M=64,NEAR_KEEP_M=70;`, the frame's
@@ -56953,7 +57152,8 @@ var FogCityDriveCore = (function(exports) {
 		phaseStep: .3
 	});
 	/**
-	* A body in nearPacked(): the person's id; their body (RIDER_FILES); where its root stands and the
+	* A body in nearPacked(): the person's id; their body (RIDER_FILES, then RUNNERS: a jogger's is
+	* RIDER_FILES.length + its runner's place, as the near clips file lists them); where its root stands and the
 	* way it faces (PlayerBodies' eased yaw, a compass heading); the floor under them (the surface,
 	* less a dodge's hop: HumanFeet keeps the shoes above it); the head's turn (glances.mjs, radians
 	* about up, + to the left); how many clips weigh on the pose; then that many of NEAR_PLAY.
@@ -57057,19 +57257,26 @@ var FogCityDriveCore = (function(exports) {
 	* The near bodies for the record nearCore wrote. `step(list, ...)` once a tick does the view's
 	* near part for the people listed (the view's list: the nearest first, the fare's rider ahead of
 	* all, each { w, d, y, phase }); `packed()` gives the bodies drawn, NEAR_ROW each; `near(id)` says
-	* whether a person has one (their figure is not drawn then).
+	* whether a person has one (their figure is not drawn then). `people`: the crowd's people as the
+	* view is made with them (`state.people`: the runners read the outfits the crowd gave its own).
 	*/
-	function createNearBodies(record, game = null) {
+	function createNearBodies(record, game = null, people = []) {
 		if (!record?.bodies || record.bodies.length !== RIDER_FILES.length || record.bodies.some((b, i) => b.file !== RIDER_FILES[i])) throw new Error("the near bodies' record is not the game's RIDER_FILES: run node visionos/tools/export-scene.mjs");
+		if (!record.runners || record.runners.length !== RUNNERS.length || record.runners.some((b, i) => b.id !== RUNNERS[i].id)) throw new Error("the near bodies' record has not the game's runners: run node visionos/tools/export-scene.mjs");
 		const humans = new CrowdHumans(() => Promise.reject(/* @__PURE__ */ new Error("the near bodies have no files here")), false, RIDER_FILES, { stream: true });
+		const runners = createRunnerBodies(() => Promise.reject(/* @__PURE__ */ new Error("the runner bodies have no files here")), false, people);
 		const bank = game ? game.bank : new ActivityBank(new Map(record.activity.map(([name, duration]) => [name, new AnimationClip(name, duration, [])])), /* @__PURE__ */ new Map(), /* @__PURE__ */ new WeakSet());
 		(game ? game.make() : record.bodies.map((b) => standIn(b))).forEach((k, i) => {
 			humans.kinds[i] = k;
 			k.useActivities(bank);
 		});
 		humans.activityBank = bank;
+		(game ? game.makeRunners() : record.runners.map((b) => standIn(b))).forEach((k, i) => {
+			runners.kinds[i] = k;
+		});
 		let floor = 0;
 		humans.setSupportHeight(() => floor);
+		runners.setSupportHeight(() => floor);
 		const clipIndex = record.bodies.map((b) => {
 			const at = /* @__PURE__ */ new Map();
 			b.clips.forEach(([name], i) => {
@@ -57078,6 +57285,25 @@ var FogCityDriveCore = (function(exports) {
 			record.activity.forEach(([name], i) => at.set(`activity:${name}`, b.clips.length + i));
 			return at;
 		});
+		const runnerClipIndex = record.runners.map((b) => {
+			const at = /* @__PURE__ */ new Map();
+			b.clips.forEach(([name], i) => {
+				if (!at.has(name)) at.set(name, i);
+			});
+			return at;
+		});
+		/** The row of a body drawn: the clips weighing on its mixer, as the file numbers them (`clips`: the body's clip numbers by name). */
+		const playsOf = (body, clips) => {
+			const mixer = body.mixer, plays = [];
+			for (let i = 0; i < mixer._nActiveActions; i++) {
+				const action = mixer._actions[i];
+				if (!(action._effectiveWeight > 0)) continue;
+				const clip = clips.get(action._clip.name);
+				if (clip === void 0) throw new Error(`a near body plays ${action._clip.name}, a clip the record does not have`);
+				plays.push(clip, clipTime(action), action._effectiveWeight);
+			}
+			return plays;
+		};
 		const glances = createGlances();
 		const seen = /* @__PURE__ */ new Set(), nearNow = /* @__PURE__ */ new Set(), looks = /* @__PURE__ */ new Map(), offset = {
 			x: 0,
@@ -57109,6 +57335,7 @@ var FogCityDriveCore = (function(exports) {
 					lastSweep = time;
 				}
 				humans.begin(dt, NEAR_VIEW.cap);
+				runners.begin(dt, NEAR_VIEW.cap);
 				nearNow.clear();
 				rows = [];
 				for (const item of list) {
@@ -57119,12 +57346,20 @@ var FogCityDriveCore = (function(exports) {
 					const pose = w.dodge?.phase === "dive" && !w.dodge.leap ? null : w.dodge;
 					const wasNear = seen.has(w.id);
 					if (nearNow.size < NEAR_VIEW.cap && (d < NEAR_VIEW.nearM || wasNear && d < NEAR_VIEW.keepM || w === pas && d < NEAR_VIEW.keepM + NEAR_VIEW.fareM)) {
-						if (w.jog) continue;
 						const look = lookOf(w, item.phase);
 						const step = wasNear ? dt : dt + look.phase * NEAR_VIEW.phaseStep;
 						let activity = activityFor(w, tick, speed, look);
 						if (lively && w === pas) activity = eagerHail(activity);
 						floor = y - (w.dodge?.hop ?? 0);
+						if (w.jog) {
+							if (runners.add(w.id, x, y, z, w.heading, runners.drawSpeed(w, speed), step, pose)) {
+								nearNow.add(w.id);
+								const index = runners.characterIndex(w.id);
+								const body = runners.kinds[index].bodies.get(String(w.id)), plays = playsOf(body, runnerClipIndex[index]);
+								rows.push(w.id, RIDER_FILES.length + index, x, y, z, body.yaw, floor, 0, plays.length / 3, ...plays);
+							}
+							continue;
+						}
 						if (humans.add(w.id, x, y, z, w.heading, speed, step, pose, activity)) {
 							nearNow.add(w.id);
 							let glance = 0;
@@ -57139,27 +57374,20 @@ var FogCityDriveCore = (function(exports) {
 								glance = 2 * Math.atan2(turn.x * up.x + turn.y * up.y + turn.z * up.z, turn.w);
 							}
 							const index = humans.characterIndex(w.id);
-							const body = humans.kinds[index].bodies.get(String(w.id));
-							const mixer = body.mixer, plays = [];
-							for (let i = 0; i < mixer._nActiveActions; i++) {
-								const action = mixer._actions[i];
-								if (!(action._effectiveWeight > 0)) continue;
-								const clip = clipIndex[index].get(action._clip.name);
-								if (clip === void 0) throw new Error(`a near body plays ${action._clip.name}, a clip the record does not have`);
-								plays.push(clip, clipTime(action), action._effectiveWeight);
-							}
+							const body = humans.kinds[index].bodies.get(String(w.id)), plays = playsOf(body, clipIndex[index]);
 							rows.push(w.id, index, x, y, z, body.yaw, floor, glance, plays.length / 3, ...plays);
 							continue;
 						}
 					}
 				}
 				humans.end();
+				runners.end();
 				seen.clear();
 				for (const id of nearNow) seen.add(id);
 			},
 			packed: () => rows,
-			/** The body PlayerBodies keeps for a person (its root, mixer, feet: for the tests). */
-			bodyOf: (id) => humans.kinds[humans.characterIndex(id)]?.bodies.get(String(id)) ?? null,
+			/** The body PlayerBodies keeps for a person (its root, mixer, feet: for the tests): a rider's body, else a runner's. */
+			bodyOf: (id) => humans.kinds[humans.characterIndex(id)]?.bodies.get(String(id)) ?? runners.kinds[runners.characterIndex(id)]?.bodies.get(String(id)) ?? null,
 			near: (id) => nearNow.has(id),
 			get count() {
 				return nearNow.size;
@@ -89296,7 +89524,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 49;
+	var CORE_VERSION = 50;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -90792,7 +91020,7 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		function nearPeople(given) {
 			nearRecord = given == null ? null : typeof given === "string" ? JSON.parse(given) : given;
-			nearBodies = crowd && nearRecord ? createNearBodies(nearRecord, options.nearGame) : null;
+			nearBodies = crowd && nearRecord ? createNearBodies(nearRecord, options.nearGame, crowd.people) : null;
 			return nearRecord?.bodies?.length ?? 0;
 		}
 		/**
@@ -91452,7 +91680,7 @@ var FogCityDriveCore = (function(exports) {
 			railHeld = null;
 			crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;
 			animals = crowd ? createAnimals(crowd) : null;
-			nearBodies = crowd && nearRecord ? createNearBodies(nearRecord, options.nearGame) : null;
+			nearBodies = crowd && nearRecord ? createNearBodies(nearRecord, options.nearGame, crowd.people) : null;
 			boarding?.step(null, car, suspension);
 			boarding?.forget();
 			if (crosswalksOf !== people) {
@@ -92839,7 +93067,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 49,
+				coreVersion: 50,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,

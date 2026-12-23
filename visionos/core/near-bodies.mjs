@@ -14,9 +14,13 @@
 // Which people get a body is the view's choice (waterfront/promenade/view.js render, a page file:
 // its lines are mirrored here under a drift guard): the nearest first, the fare's rider ahead of
 // all, while fewer than NEAR_VIEW.cap have one, within nearM of the eye, or keepM for one who had
-// a body the frame before, or keepM + fareM for the fare's rider. A jogger is drawn by the game's
-// runner bodies (promenade/runners), not carried: here the view's own fallback while those load,
-// the figure. The eye is the cab, all round (a headset has no one way it looks).
+// a body the frame before, or keepM + fareM for the fare's rider. A jogger takes one of those
+// bodies from the view's second CrowdHumans, the runners' (promenade/runners/index.js
+// createRunnerBodies, run here as it is): the ten runner models in running clothes, each person
+// keeping one for life (the two local kits the crowd gave its own, characterFor for the rest),
+// played at the speed its drawSpeed gives (a runner easing behind someone keeps its stride down to
+// 1.85 m/s), with no activity and no glance. The eye is the cab, all round (a headset has no one
+// way it looks).
 import { AnimationClip, Group, LoopPingPong, Object3D, Quaternion, Vector3 } from 'three';
 import { CrowdHumans } from '../../src/render/crowd-humans.ts';
 import { PlayerBodies } from '../../src/render/player-body.ts';
@@ -26,6 +30,7 @@ import { createGlances, glanceYaw } from '../../waterfront/promenade/glances.mjs
 import { walkingGait } from '../../waterfront/promenade/gait.mjs';
 import { eagerHail } from '../../waterfront/lively-fares/pace.mjs';
 import { RIDER_FILES } from '../../waterfront/occupants/roster.mjs';
+import { createRunnerBodies, RUNNERS } from '../../waterfront/promenade/runners/index.js';
 import { DT } from '../../src/sim/contract.ts';
 
 /**
@@ -37,7 +42,8 @@ export const NEAR_VIEW = Object.freeze({ cap: 14, nearM: 64, keepM: 70, fareM: 1
 /** view.js `horn(){if(time-hornAt>4.5)hornAt=time;}`: a horn heard again so soon is not noticed again. */
 export const NEAR_HORN_S = 4.5;
 /**
- * A body in nearPacked(): the person's id; their body (RIDER_FILES); where its root stands and the
+ * A body in nearPacked(): the person's id; their body (RIDER_FILES, then RUNNERS: a jogger's is
+ * RIDER_FILES.length + its runner's place, as the near clips file lists them); where its root stands and the
  * way it faces (PlayerBodies' eased yaw, a compass heading); the floor under them (the surface,
  * less a dodge's hop: HumanFeet keeps the shoes above it); the head's turn (glances.mjs, radians
  * about up, + to the left); how many clips weigh on the pose; then that many of NEAR_PLAY.
@@ -116,12 +122,17 @@ function clipTime(action) {
  * The near bodies for the record nearCore wrote. `step(list, ...)` once a tick does the view's
  * near part for the people listed (the view's list: the nearest first, the fare's rider ahead of
  * all, each { w, d, y, phase }); `packed()` gives the bodies drawn, NEAR_ROW each; `near(id)` says
- * whether a person has one (their figure is not drawn then).
+ * whether a person has one (their figure is not drawn then). `people`: the crowd's people as the
+ * view is made with them (`state.people`: the runners read the outfits the crowd gave its own).
  */
-export function createNearBodies(record, game = null) {
+export function createNearBodies(record, game = null, people = []) {
   if (!record?.bodies || record.bodies.length !== RIDER_FILES.length || record.bodies.some((b, i) => b.file !== RIDER_FILES[i]))
     throw new Error('the near bodies\' record is not the game\'s RIDER_FILES: run node visionos/tools/export-scene.mjs');
+  if (!record.runners || record.runners.length !== RUNNERS.length || record.runners.some((b, i) => b.id !== RUNNERS[i].id))
+    throw new Error('the near bodies\' record has not the game\'s runners: run node visionos/tools/export-scene.mjs');
   const humans = new CrowdHumans(() => Promise.reject(new Error('the near bodies have no files here')), false, RIDER_FILES, { stream: true });
+  // (view.js: `const runners=createRunnerBodies(bytes,!low,state.people);`, the game's own, its bodies given at once below)
+  const runners = createRunnerBodies(() => Promise.reject(new Error('the runner bodies have no files here')), false, people);
   // (`game`, for the tests: the game's own bodies and bank as tools/game-near-bodies.mjs loads them,
   // each made afresh here, so the same choices are made on real bones)
   const bank = game ? game.bank : new ActivityBank(new Map(record.activity.map(([name, duration]) => [name, new AnimationClip(name, duration, [])])), new Map(), new WeakSet());
@@ -129,11 +140,16 @@ export function createNearBodies(record, game = null) {
   const kinds = game ? game.make() : record.bodies.map((b) => standIn(b));
   kinds.forEach((k, i) => { humans.kinds[i] = k; k.useActivities(bank); });
   humans.activityBank = bank;
+  // (and the runners', without the bank: createRunnerBodies' CrowdHumans asks for no activities)
+  const runnerKinds = game ? game.makeRunners() : record.runners.map((b) => standIn(b));
+  runnerKinds.forEach((k, i) => { runners.kinds[i] = k; });
   // (view.js: `humans.setSupportHeight((x,_y,z)=>absoluteFloor??surface(x,z,base));`, the floor its
   // HumanFeet keeps each shoe above: the person's own height where they have one, else the surface
   // under the shoe. Here the surface where the person stands, for both shoes: see NEAR_ROW's floor.)
   let floor = 0;
   humans.setSupportHeight(() => floor);
+  // (view.js: `runners.setSupportHeight((x,_y,z)=>absoluteFloor??surface(x,z,base));`, the same)
+  runners.setSupportHeight(() => floor);
   // Each body's clips by name, as the file of keyframes numbers them (game-near-bodies.mjs clipsOf).
   const clipIndex = record.bodies.map((b) => {
     const at = new Map();
@@ -141,6 +157,23 @@ export function createNearBodies(record, game = null) {
     record.activity.forEach(([name], i) => at.set(`activity:${name}`, b.clips.length + i));
     return at;
   });
+  const runnerClipIndex = record.runners.map((b) => {
+    const at = new Map();
+    b.clips.forEach(([name], i) => { if (!at.has(name)) at.set(name, i); });
+    return at;
+  });
+  /** The row of a body drawn: the clips weighing on its mixer, as the file numbers them (`clips`: the body's clip numbers by name). */
+  const playsOf = (body, clips) => {
+    const mixer = body.mixer, plays = [];
+    for (let i = 0; i < mixer._nActiveActions; i++) {
+      const action = mixer._actions[i];
+      if (!(action._effectiveWeight > 0)) continue;
+      const clip = clips.get(action._clip.name);
+      if (clip === undefined) throw new Error(`a near body plays ${action._clip.name}, a clip the record does not have`);
+      plays.push(clip, clipTime(action), action._effectiveWeight);
+    }
+    return plays;
+  };
   const glances = createGlances();
   const seen = new Set(), nearNow = new Set(), looks = new Map(), offset = { x: 0, z: 0 };
   const before = new Quaternion(), turn = new Quaternion(), parentTurn = new Quaternion(), up = new Vector3();
@@ -169,6 +202,7 @@ export function createNearBodies(record, game = null) {
         lastSweep = time;
       }
       humans.begin(dt, NEAR_VIEW.cap);
+      runners.begin(dt, NEAR_VIEW.cap);
       nearNow.clear();
       rows = [];
       for (const item of list) {
@@ -181,13 +215,22 @@ export function createNearBodies(record, game = null) {
         const pose = w.dodge?.phase === 'dive' && !w.dodge.leap ? null : w.dodge;
         const wasNear = seen.has(w.id);
         if (nearNow.size < NEAR_VIEW.cap && (d < NEAR_VIEW.nearM || wasNear && d < NEAR_VIEW.keepM || w === pas && d < NEAR_VIEW.keepM + NEAR_VIEW.fareM)) {
-          // (the jogger: the runner bodies, not carried, stand in as the view's figure while they load)
-          if (w.jog) continue;
           const look = lookOf(w, item.phase);
           const step = wasNear ? dt : dt + look.phase * NEAR_VIEW.phaseStep;
           let activity = activityFor(w, tick, speed, look);
           if (lively && w === pas) activity = eagerHail(activity); // (lively fares: the fare's rider waves hard)
           floor = y - (w.dodge?.hop ?? 0);
+          if (w.jog) {
+            // (view.js: `w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose)`: a runner
+            // body at its drawn speed, no activity; no glance, portrait or dye for a jogger)
+            if (runners.add(w.id, x, y, z, w.heading, runners.drawSpeed(w, speed), step, pose)) {
+              nearNow.add(w.id);
+              const index = runners.characterIndex(w.id);
+              const body = runners.kinds[index].bodies.get(String(w.id)), plays = playsOf(body, runnerClipIndex[index]);
+              rows.push(w.id, RIDER_FILES.length + index, x, y, z, body.yaw, floor, 0, plays.length / 3, ...plays);
+            }
+            continue;
+          }
           if (humans.add(w.id, x, y, z, w.heading, speed, step, pose, activity)) {
             nearNow.add(w.id);
             let glance = 0;
@@ -204,27 +247,20 @@ export function createNearBodies(record, game = null) {
               glance = 2 * Math.atan2(turn.x * up.x + turn.y * up.y + turn.z * up.z, turn.w);
             }
             const index = humans.characterIndex(w.id);
-            const body = humans.kinds[index].bodies.get(String(w.id));
-            const mixer = body.mixer, plays = [];
-            for (let i = 0; i < mixer._nActiveActions; i++) {
-              const action = mixer._actions[i];
-              if (!(action._effectiveWeight > 0)) continue;
-              const clip = clipIndex[index].get(action._clip.name);
-              if (clip === undefined) throw new Error(`a near body plays ${action._clip.name}, a clip the record does not have`);
-              plays.push(clip, clipTime(action), action._effectiveWeight);
-            }
+            const body = humans.kinds[index].bodies.get(String(w.id)), plays = playsOf(body, clipIndex[index]);
             rows.push(w.id, index, x, y, z, body.yaw, floor, glance, plays.length / 3, ...plays);
             continue;
           }
         }
       }
       humans.end();
+      runners.end();
       seen.clear();
       for (const id of nearNow) seen.add(id);
     },
     packed: () => rows,
-    /** The body PlayerBodies keeps for a person (its root, mixer, feet: for the tests). */
-    bodyOf: (id) => humans.kinds[humans.characterIndex(id)]?.bodies.get(String(id)) ?? null,
+    /** The body PlayerBodies keeps for a person (its root, mixer, feet: for the tests): a rider's body, else a runner's. */
+    bodyOf: (id) => humans.kinds[humans.characterIndex(id)]?.bodies.get(String(id)) ?? runners.kinds[runners.characterIndex(id)]?.bodies.get(String(id)) ?? null,
     near: (id) => nearNow.has(id),
     get count() { return nearNow.size; },
   };

@@ -120,7 +120,7 @@ import { gameBoats, BOATS_FILE } from './game-boats.mjs';
 import { gameAirTaxis, AIR_TAXIS_FILE, AIR_TAXIS_MODEL_FILE } from './game-air-taxis.mjs';
 import { BOAT_KINDS, DOCKED_LANE } from '../core/boats.mjs';
 import { gamePublicArt, PUBLIC_ART_FILE, LOOP_GALLERY_FILE } from './game-public-art.mjs';
-import { gameNearBodies, nearCore, writeNearClips, readNearClips, NEAR_CLIPS_FILE, NEAR_CORE_FILE } from './game-near-bodies.mjs';
+import { gameNearBodies, nearCore, writeNearClips, readNearClips, runnerRig, NEAR_CLIPS_FILE, NEAR_CORE_FILE } from './game-near-bodies.mjs';
 import { FEET } from './near-pose.mjs';
 import { readSkin } from './fcskin.mjs';
 import { NEAR_VIEW } from '../core/near-bodies.mjs';
@@ -3539,6 +3539,35 @@ async function exportRiders(cabin, residents, riders) {
   const byLook = Array.from({ length: residents + riders }, (_, i) => RIDER_FILES.indexOf(riderFileFor(i < residents ? i : FARE_RIDER_IDS.from + (i - residents))));
   return { files, view: { source: 'waterfront/occupants', seat: seated.seat, node: 'rider', bodies, byLook, look: seated.look, streetcar: { source: 'waterfront/streetcar/cabin/pose.mjs', nodes: CABIN_RIDER_NODES } } };
 }
+/** The node of a jogger's body in its file (`runner-<id>.fcm`, exportNearBodies). */
+const RUNNER_NODE = 'runner';
+
+/**
+ * A jogger's body as the view's runners draw it (promenade/runners/index.js createRunnerBodies:
+ * CrowdHumans loading the runner model compacted, crowd-avatar-compact.ts), one FCMesh node
+ * RUNNER_NODE in its bind pose, and its skin (game-near-bodies.mjs runnerRig: the model's own
+ * skinned meshes, their vertices before skinning, joints and weights): the GLB's own materials and
+ * pictures, drawn from both sides and the hair cut at HAIR_ALPHA_CUT as the compacted avatar
+ * draws them (the compaction's one atlas aside, as for the riders' bodies).
+ */
+async function runnerBodyFiles(kind, file, name) {
+  const rig = runnerRig(kind);
+  const model = await readModel(file);
+  const byName = new Map(model.materials.map((m, i) => [m.name, i]));
+  const drawn = rig.parts.map((p) => {
+    const material = byName.get(p.material);
+    if (material === undefined) throw new Error(`${file}: no material ${p.material}`);
+    if (!p.indices.length) throw new Error(`${file}: ${p.name} has no triangles`);
+    const tangents = p.uvs && model.materials[material].normalTex != null ? computeTangents(p.positions, p.normals, p.uvs, p.indices) : null;
+    return { ...p, materialIndex: material, tangents };
+  });
+  const materials = model.materials.map(({ depthWrite, ...m }) => ({ ...m, doubleSided: true, ...(m.alpha === 'blend' ? { alpha: 'mask', cutoff: HAIR_ALPHA_CUT } : { ...(depthWrite === false ? { depthWrite } : {}) }) }));
+  const mesh = writeFCMesh({ images: model.images, materials, meta: { kind: name, source: file },
+    nodes: [{ name: RUNNER_NODE, parent: -1, matrix: [...FLAT], extras: null, parts: drawn.map((p) => ({ material: p.materialIndex, positions: p.positions.map((v) => round(v, 5)), normals: p.normals.map((v) => round(v, 5)), uvs: p.uvs ? p.uvs.map((v) => round(v, 6)) : null, ...(p.tangents ? { tangents: Array.from(p.tangents, (v) => round(v, 5)) } : {}), indices: p.indices })) }] });
+  const skin = writeSkin({ node: RUNNER_NODE, joints: rig.joints, parts: drawn.map((p) => ({ positions: p.positions, normals: p.normals, tangents: p.tangents, joints: p.joints, weights: p.weights })), meta: { kind: name, source: file } });
+  return { mesh, skin, triangles: drawn.reduce((t, p) => t + p.indices.length / 3, 0) };
+}
+
 /**
  * The people nearest the cab as the game draws those nearest its camera (waterfront/promenade/
  * view.js: CrowdHumans' skinned bodies, RIDER_FILES, posed by PlayerBodies' mixer): the bodies are
@@ -3546,17 +3575,29 @@ async function exportRiders(cabin, residents, riders) {
  * triangles, materials and bones as the game's crowd body), their clips' keyframes are
  * NEAR_CLIPS_FILE (game-near-bodies.mjs writeNearClips) and what the drive core needs to run the
  * game's own choice of clips is NEAR_CORE_FILE (nearCore). `files`: the riders' files, to check
- * each skin's bones against the clips file's body.
+ * each skin's bones against the clips file's body. And the joggers' bodies after them (the view's
+ * runners: `runner-<id>.fcm`, node RUNNER_NODE, and `.skin`, runnerBodyFiles), listed with their
+ * node.
  */
 async function exportNearBodies(rider, riderFiles) {
   const near = await gameNearBodies();
   if (near.files.join() !== RIDER_FILES.join()) throw new Error('the near bodies are not the riders\' bodies');
   const clips = writeNearClips(near);
   const { header } = readNearClips(clips);
-  for (const [i, b] of rider.bodies.entries()) {
+  const files = new Map([[NEAR_CLIPS_FILE, clips]]);
+  const runners = [];
+  for (const [i, kind] of near.runners.kinds.entries()) {
+    const name = `runner-${near.runners.ids[i]}`, made = await runnerBodyFiles(kind, near.runners.files[i], name);
+    files.set(`${name}.fcm`, made.mesh);
+    files.set(`${name}.skin`, made.skin);
+    runners.push({ file: `${name}.fcm`, skin: `${name}.skin`, source: near.runners.files[i], node: RUNNER_NODE, triangles: made.triangles });
+  }
+  const bodies = [...rider.bodies.map((b) => ({ file: b.file, skin: b.skin, source: b.source })), ...runners.map(({ triangles, ...b }) => b)];
+  if (header.bodies.length !== bodies.length) throw new Error('the near clips\' bodies are not the riders\' and the runners\'');
+  for (const [i, b] of bodies.entries()) {
     const body = header.bodies[i];
-    if ('public/' + body.file !== b.source) throw new Error(`the near clips' body ${i} is ${body.file}, the riders' ${b.source}`);
-    const skin = readSkin(riderFiles.get(b.skin));
+    if ((i < rider.bodies.length ? 'public/' : '') + body.file !== b.source) throw new Error(`the near clips' body ${i} is ${body.file}, the scene's ${b.source}`);
+    const skin = readSkin(i < rider.bodies.length ? riderFiles.get(b.skin) : files.get(b.skin));
     const bones = body.skeleton.map((g) => header.bones[g]);
     if (skin.header.joints.map((j) => j.name).join() !== bones.join()) throw new Error(`${b.skin}: its joints are not the near clips' bones of ${body.file}`);
     if (skin.header.joints.some((j, k) => j.parent !== body.parents[k])) throw new Error(`${b.skin}: its joints hang otherwise than ${body.file}'s bones`);
@@ -3564,15 +3605,15 @@ async function exportNearBodies(rider, riderFiles) {
     const { t, r, s } = body.content;
     if (t.some((v) => v !== 0) || r.join() !== '0,0,0,1' || s.join() !== '1,1,1') throw new Error(`${body.file}: its scene is moved within the body`);
   }
-  const core = Buffer.from(JSON.stringify(nearCore(near)) + '\n');
+  files.set(NEAR_CORE_FILE, Buffer.from(JSON.stringify(nearCore(near)) + '\n'));
   return {
-    files: new Map([[NEAR_CLIPS_FILE, clips], [NEAR_CORE_FILE, core]]),
+    files,
     view: {
-      source: 'waterfront/promenade/view.js, src/render/crowd-humans.ts, src/render/player-body.ts, src/render/human-feet.ts',
+      source: 'waterfront/promenade/view.js, src/render/crowd-humans.ts, src/render/player-body.ts, src/render/human-feet.ts, waterfront/promenade/runners/index.js',
       file: NEAR_CLIPS_FILE, core: NEAR_CORE_FILE, node: rider.node,
       cap: NEAR_VIEW.cap, nearM: NEAR_VIEW.nearM, keepM: NEAR_VIEW.keepM,
       feet: { clearance: FEET.clearance, most: FEET.most },
-      bodies: rider.bodies.map((b) => ({ file: b.file, skin: b.skin, source: b.source })),
+      bodies, runners: { from: rider.bodies.length, ids: near.runners.ids, triangles: runners.map((r) => r.triangles) },
       tracks: header.tracks, keys: header.keys,
     },
   };

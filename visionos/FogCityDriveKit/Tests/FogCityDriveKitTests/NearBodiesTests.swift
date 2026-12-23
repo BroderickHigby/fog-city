@@ -29,6 +29,8 @@ final class NearBodiesTests: XCTestCase {
         var row: [String]
         var play: [String]
         var bodies: Int
+        /// The first jogger's body (the view's runners, after the riders' bodies).
+        var runnersFrom: Int
         var call: [Double]
         var ticks: Int
         var every: Int
@@ -58,7 +60,7 @@ final class NearBodiesTests: XCTestCase {
         return 2 * acos(min(1, dot))
     }
 
-    func testTheScenesNearBodiesAreTheRidersAndTheirClipsGoWithTheirSkins() throws {
+    func testTheScenesNearBodiesAreTheRidersAndTheRunnersAndTheirClipsGoWithTheirSkins() throws {
         let scene = try scene()
         let manifest = try SceneManifest.load(Paths.scene.appendingPathComponent("scene.json"))
         let rider = try XCTUnwrap(manifest.rider)
@@ -68,25 +70,33 @@ final class NearBodiesTests: XCTestCase {
         XCTAssertEqual(scene.feet.clearance, 0.004)
         XCTAssertEqual(scene.feet.most, 0.25)
         XCTAssertEqual(scene.node, rider.node)
-        XCTAssertEqual(scene.bodies.map(\.file), rider.bodies.map(\.file))
-        XCTAssertEqual(scene.bodies.map(\.skin), rider.bodies.map(\.skin))
+        // (the riders' bodies first, then the view's ten runner bodies, each with its own node)
+        let riders = rider.bodies.count
+        XCTAssertEqual(scene.bodies.count, riders + 10)
+        XCTAssertEqual(scene.bodies.prefix(riders).map(\.file), rider.bodies.map(\.file))
+        XCTAssertEqual(scene.bodies.prefix(riders).map(\.skin), rider.bodies.map(\.skin))
+        XCTAssertTrue(scene.bodies.prefix(riders).allSatisfy { $0.node == nil })
+        XCTAssertTrue(scene.bodies.dropFirst(riders).allSatisfy { $0.node == "runner" && $0.file.hasPrefix("runner-") && $0.source.hasPrefix("waterfront/promenade/runners/models/") })
         let file = try NearClipFile(contentsOf: Paths.scene.appendingPathComponent(scene.file))
         XCTAssertEqual(file.header.format, "fog-city-near-clips")
         XCTAssertEqual(file.tracks.count, scene.tracks)
         XCTAssertEqual(file.keys.count, scene.keys)
         XCTAssertEqual(file.header.bodies.count, scene.bodies.count)
-        // (the record the core takes names the same clips, in the same order: the body's own, then the bank's)
+        // (the record the core takes names the same clips, in the same order: the body's own, then the bank's; a runner's own only)
         struct Record: Decodable {
             struct Body: Decodable { var file: String; var clips: [[ClipField]] }
             var bodies: [Body]
             var activity: [[ClipField]]
+            var runners: [Body]
         }
         let record = try JSONDecoder().decode(Record.self, from: Data(contentsOf: Paths.scene.appendingPathComponent(scene.core)))
-        XCTAssertEqual(record.bodies.count, file.header.bodies.count)
+        XCTAssertEqual(record.bodies.count, riders)
+        XCTAssertEqual(record.bodies.count + record.runners.count, file.header.bodies.count)
         for (b, body) in file.header.bodies.enumerated() {
-            XCTAssertEqual("public/" + body.file, scene.bodies[b].source)
-            XCTAssertEqual(record.bodies[b].file, body.file)
-            let names = record.bodies[b].clips.compactMap { $0.first?.name } + record.activity.compactMap { $0.first?.name }.map { "activity:" + $0 }
+            let runner = b >= riders, own = runner ? record.runners[b - riders] : record.bodies[b]
+            XCTAssertEqual((runner ? "" : "public/") + body.file, scene.bodies[b].source)
+            XCTAssertEqual(own.file, body.file)
+            let names = own.clips.compactMap { $0.first?.name } + (runner ? [] : record.activity.compactMap { $0.first?.name }.map { "activity:" + $0 })
             XCTAssertEqual(body.clips.map(\.name), names, body.file)
             // (the skin's joints are the body's bones, in its order, hung the same way)
             let skin = try SkinFile(contentsOf: Paths.scene.appendingPathComponent(scene.bodies[b].skin))
@@ -138,9 +148,10 @@ final class NearBodiesTests: XCTestCase {
         XCTAssertEqual(ref.play, ["clip", "time", "weight"])
         XCTAssertGreaterThan(ref.poses.count, 40)
         var worst = (position: 0.0, turn: 0.0, scale: 0.0, lift: 0.0, vertex: 0.0)
-        var lifted = 0, turned = 0, blended = 0
+        var lifted = 0, turned = 0, blended = 0, joggers = 0
         for pose in ref.poses {
             let near = try XCTUnwrap(NearBody.bodies(packed: pose.row).first)
+            if near.body >= ref.runnersFrom { joggers += 1 }
             XCTAssertEqual(near.plays.count, Int(pose.row[8]))
             let body = poser.file.header.bodies[near.body]
             var locals = poser.locals(body: near.body, plays: near.plays)
@@ -189,6 +200,7 @@ final class NearBodiesTests: XCTestCase {
         XCTAssertGreaterThan(lifted, 0)
         XCTAssertGreaterThan(turned, 0)
         XCTAssertGreaterThan(blended, 0)
+        XCTAssertGreaterThan(joggers, 0, "joggers posed in their runner bodies")
     }
 
     func testTheBundlePicksTheNearBodiesAndClipsAsNodeDoes() throws {
@@ -223,6 +235,7 @@ final class NearBodiesTests: XCTestCase {
         }
         XCTAssertEqual(sample, ref.rows.count)
         XCTAssertGreaterThan(compared, ref.rows.count * 10)
+        XCTAssertTrue(ref.rows.contains { NearBody.bodies(packed: $0.rows).contains { $0.body >= ref.runnersFrom } }, "a jogger among them, in a runner body")
         // (and someone with a body is not among the figures: as many fewer figures as there are bodies)
         let figures = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice, traffic: true)
         try figures.populate(people: try String(contentsOf: Paths.people, encoding: .utf8))

@@ -14,13 +14,14 @@ import vm from 'node:vm';
 import { Vector3 } from 'three';
 import { createDriveCore } from '../core/drive-core.mjs';
 import { NEAR_ROW, NEAR_PLAY, NEAR_VIEW } from '../core/near-bodies.mjs';
-import { gameNearBodies, gameNearMaker, nearCore, writeNearClips, readNearClips, NEAR_CLIPS_FILE, NEAR_CORE_FILE } from '../tools/game-near-bodies.mjs';
+import { gameNearBodies, gameNearMaker, nearCore, writeNearClips, readNearClips, posedBones, RUNNER_FILES, NEAR_CLIPS_FILE, NEAR_CORE_FILE } from '../tools/game-near-bodies.mjs';
 import { nearPoser, shoesOf, nearPose, nearVertex, FEET } from '../tools/near-pose.mjs';
 import { readSkin } from '../tools/fcskin.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { PEOPLE_FILE } from '../tools/export-people.mjs';
 import { BUNDLE_FILE } from '../tools/build-core.mjs';
 import { RIDER_FILES } from '../../waterfront/occupants/roster.mjs';
+import { RUNNERS } from '../../waterfront/promenade/runners/index.js';
 
 const dir = new URL('../FogCityVision/Resources/Scene/embarcadero/', import.meta.url);
 const scene = JSON.parse(readFileSync(new URL('scene.json', dir), 'utf8'));
@@ -44,22 +45,30 @@ function rowsOf(packed) {
   return out;
 }
 
-test('the scene\'s near clips and record are the game\'s, and its bodies are the riders\'', () => {
+test('the scene\'s near clips and record are the game\'s, and its bodies are the riders\' and the runners\'', () => {
   assert.equal(scene.nearBodies.file, NEAR_CLIPS_FILE);
   assert.equal(scene.nearBodies.core, NEAR_CORE_FILE);
   assert.equal(scene.files[NEAR_CLIPS_FILE], sha256(writeNearClips(near)), 'stale near clips: run node visionos/tools/export-scene.mjs');
   assert.equal(scene.files[NEAR_CORE_FILE], sha256(Buffer.from(JSON.stringify(record) + '\n')), 'stale near record: run node visionos/tools/export-scene.mjs');
   assert.deepEqual([scene.nearBodies.cap, scene.nearBodies.nearM, scene.nearBodies.keepM], [NEAR_VIEW.cap, NEAR_VIEW.nearM, NEAR_VIEW.keepM]);
   assert.deepEqual(scene.nearBodies.feet, { clearance: FEET.clearance, most: FEET.most });
-  assert.deepEqual(scene.nearBodies.bodies.map((b) => b.source), RIDER_FILES.map((f) => 'public/' + f));
-  assert.deepEqual(scene.nearBodies.bodies.map((b) => [b.file, b.skin]), scene.rider.bodies.map((b) => [b.file, b.skin]));
+  // (the riders' bodies, then the view's runners in RUNNERS' order, each its own file and node)
+  assert.deepEqual(scene.nearBodies.bodies.map((b) => b.source), [...RIDER_FILES.map((f) => 'public/' + f), ...RUNNER_FILES]);
+  assert.deepEqual(RUNNER_FILES, RUNNERS.map((r) => `waterfront/promenade/runners/models/${r.id}.glb`));
+  assert.deepEqual(scene.nearBodies.bodies.slice(0, RIDER_FILES.length).map((b) => [b.file, b.skin, b.node]), scene.rider.bodies.map((b) => [b.file, b.skin, undefined]));
+  assert.deepEqual(scene.nearBodies.bodies.slice(RIDER_FILES.length).map((b) => [b.file, b.skin, b.node]), RUNNERS.map((r) => [`runner-${r.id}.fcm`, `runner-${r.id}.skin`, 'runner']));
+  assert.deepEqual(scene.nearBodies.runners.ids, RUNNERS.map((r) => r.id));
+  assert.equal(scene.nearBodies.runners.from, RIDER_FILES.length);
+  for (const b of scene.nearBodies.bodies) assert.ok(scene.files[b.file] && scene.files[b.skin], `${b.file} and its skin are among the scene's files`);
   const { header } = readNearClips(writeNearClips(near));
-  assert.equal(header.bodies.length, RIDER_FILES.length);
+  assert.equal(header.bodies.length, RIDER_FILES.length + RUNNERS.length);
   for (const [i, body] of header.bodies.entries()) {
-    // (the core's clip numbers are the file's: the body's own, then the activity bank's)
-    assert.deepEqual(body.clips.map((c) => c.name), [...record.bodies[i].clips.map(([name]) => name), ...record.activity.map(([name]) => `activity:${name}`)], body.file);
-    assert.deepEqual(body.clips.map((c) => Math.fround(c.duration)), [...record.bodies[i].clips, ...record.activity].map(([, d]) => Math.fround(d)), body.file);
+    // (the core's clip numbers are the file's: the body's own, then the activity bank's; a runner's own only)
+    const own = i < RIDER_FILES.length ? record.bodies[i].clips : record.runners[i - RIDER_FILES.length].clips, bank = i < RIDER_FILES.length ? record.activity : [];
+    assert.deepEqual(body.clips.map((c) => c.name), [...own.map(([name]) => name), ...bank.map(([name]) => `activity:${name}`)], body.file);
+    assert.deepEqual(body.clips.map((c) => Math.fround(c.duration)), [...own, ...bank].map(([, d]) => Math.fround(d)), body.file);
     assert.equal(body.parents[0], -1, 'the top bone first');
+    assert.equal(body.parents.filter((p) => p < 0).length, 1, `${body.file}: one top bone`);
   }
 });
 
@@ -106,7 +115,7 @@ test('the posing spec poses each bone, lifts the shoes and turns the head as thr
       const meshes = [];
       body.root.updateMatrixWorld(true);
       body.root.traverse((o) => { if (o.isSkinnedMesh) meshes.push(o); });
-      const bones = meshes[0].skeleton.bones;
+      const bones = posedBones(body.root);
       assert.deepEqual(bones.map((b) => b.name), skin.header.joints.map((j) => j.name), 'the skin\'s joints are the game\'s bones');
       for (const [j, bone] of bones.entries()) {
         const l = pose.locals.subarray(j * 10, j * 10 + 10), q = bone.quaternion;
@@ -134,6 +143,62 @@ test('the posing spec poses each bone, lifts the shoes and turns the head as thr
   assert.ok(worst.lift < 1e-6, 'the lift');
   assert.ok(worst.vertex < 1e-6, 'the skinned vertices in the world');
   assert.ok(lifted > 100 && turned > 0 && vertices > 10000);
+});
+
+test('a jogger near the cab wears one of the game\'s runner bodies, chosen, played and posed as the game\'s own runners', { skip }, () => {
+  // (the cruise passes its first joggers 56 s in: the stand-ins and the game's own bodies side by side to there)
+  const mine = createDriveCore(slice, { traffic: true, nearBodies: record });
+  const theirs = createDriveCore(slice, { traffic: true, nearBodies: record, nearGame: gameNearMaker(near) });
+  mine.populate(people); theirs.populate(people);
+  const poser = nearPoser(readNearClips(readFileSync(new URL(NEAR_CLIPS_FILE, dir))));
+  const skins = scene.nearBodies.bodies.map((b) => readSkin(readFileSync(new URL(b.skin, dir))));
+  const shoes = skins.map(shoesOf);
+  const runnerOf = (id) => mine.crowd.people.find((w) => w.id === id);
+  const worst = { turn: 0, position: 0, lift: 0, vertex: 0 };
+  let joggers = 0, posed = 0, vertices = 0;
+  const bodies = new Set(), at = new Vector3();
+  for (let tick = 0; tick < 3480; tick++) {
+    mine.stepAssist(cruise); theirs.stepAssist(cruise); mine.takeEvents(); theirs.takeEvents();
+    const a = rowsOf(mine.nearPacked()), b = rowsOf(theirs.nearPacked());
+    assert.equal(a.length, b.length, `tick ${tick}: as many near bodies`);
+    for (const [k, row] of a.entries()) {
+      assert.ok(Math.abs(row[7] - b[k][7]) < 1e-7, `tick ${tick}: glance`);
+      assert.deepEqual(row.filter((_, c) => c !== 7), b[k].filter((_, c) => c !== 7), `tick ${tick}: body ${row[0]}`);
+      if (row[1] < RIDER_FILES.length) continue;
+      // (a jogger: a runner's body, the one runners/index.js gives that person, no glance)
+      joggers++;
+      bodies.add(row[1]);
+      const w = runnerOf(row[0]);
+      assert.ok(w?.jog, `tick ${tick}: ${row[0]} jogs`);
+      assert.equal(row[7], 0, 'no glance for a jogger');
+      if (tick % 15) continue;
+      const body = theirs.nearBodies.bodyOf(row[0]), skin = skins[row[1]];
+      const pose = nearPose(poser, skin, shoes[row[1]], row);
+      const meshes = [];
+      body.root.updateMatrixWorld(true);
+      body.root.traverse((o) => { if (o.isSkinnedMesh) meshes.push(o); });
+      const bones = posedBones(body.root);
+      assert.deepEqual(bones.map((x) => x.name), skin.header.joints.map((j) => j.name));
+      for (const [j, bone] of bones.entries()) {
+        const l = pose.locals.subarray(j * 10, j * 10 + 10), q = bone.quaternion;
+        for (let i = 0; i < 3; i++) worst.position = Math.max(worst.position, Math.abs(l[i] - bone.position.getComponent(i)));
+        const dot = Math.abs(l[3] * q.x + l[4] * q.y + l[5] * q.z + l[6] * q.w) / Math.hypot(l[3], l[4], l[5], l[6]) / q.length();
+        worst.turn = Math.max(worst.turn, 2 * Math.acos(Math.min(1, dot)));
+      }
+      worst.lift = Math.max(worst.lift, Math.abs(pose.lift - body.content.position.y));
+      for (const [p, mesh] of meshes.entries()) {
+        for (let v = 0; v < skin.parts[p].positions.length / 3; v += 53) {
+          const real = mesh.getVertexPosition(v, at).applyMatrix4(mesh.matrixWorld), got = nearVertex(skin, pose, p, v);
+          worst.vertex = Math.max(worst.vertex, Math.abs(got[0] - real.x), Math.abs(got[1] - real.y), Math.abs(got[2] - real.z));
+          vertices++;
+        }
+      }
+      posed++;
+    }
+  }
+  process.stdout.write(`joggers: ${joggers} runner bodies drawn (${[...bodies].map((b) => RUNNERS[b - RIDER_FILES.length].id)}), ${posed} posed: worst turn ${worst.turn.toExponential(1)} rad, position ${worst.position.toExponential(1)}, lift ${worst.lift.toExponential(1)} m, vertex ${worst.vertex.toExponential(1)} m over ${vertices} vertices\n`);
+  assert.ok(joggers > 100 && posed > 5 && vertices > 1000, 'joggers drawn and posed');
+  assert.ok(worst.position < 1e-9 && worst.turn < 1e-6 && worst.lift < 1e-6 && worst.vertex < 1e-6);
 });
 
 test('the bundle runs the near bodies as the core module does', () => {

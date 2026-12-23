@@ -13,10 +13,11 @@ import FogCityDriveKit
 /// only draws: each body is its rider's file (`rider-<body>.fcm`, node `rider`) skinned by its
 /// skin, one mesh a body shared by everyone wearing it; each person's model takes its pose through
 /// `jointTransforms`. The nearest people stand on the soft shadow the system grounds them with,
-/// as the game draws a contact shadow under each. Not here: the game's dyed clothes (one of seven
-/// dyes a person, wardrobe.mjs, a shader the app cannot run: everyone wearing a body is dressed in
-/// its own colours), portraits, market bags, joggers' runner bodies (a jogger stays a figure, as
-/// the game draws one while those bodies load) and the hand-over of a fare's rider to the cab.
+/// as the game draws a contact shadow under each. A jogger wears one of the view's runner bodies
+/// (promenade/runners: `runner-<id>.fcm`, its own node), drawn the same way. Not here: the game's
+/// dyed clothes (one of seven dyes a person, wardrobe.mjs, a shader the app cannot run: everyone
+/// wearing a body is dressed in its own colours), portraits, market bags and the hand-over of a
+/// fare's rider to the cab.
 @MainActor
 final class NearPeople {
     private struct Model {
@@ -116,13 +117,13 @@ final class NearPeople {
     private func model(_ i: Int) -> Model? {
         if let model = models[i] { return model }
         guard !failed.contains(i), scene.bodies.indices.contains(i) else { return nil }
-        let body = scene.bodies[i]
+        let body = scene.bodies[i], nodeName = body.node ?? scene.node
         do {
             let file = try FCMeshFile(contentsOf: dir.appendingPathComponent(body.file))
             let skin = try SkinFile(contentsOf: dir.appendingPathComponent(body.skin))
-            guard let node = file.header.nodes.first(where: { $0.name == scene.node }) else {
+            guard let node = file.header.nodes.first(where: { $0.name == nodeName }) else {
                 failed.insert(i)
-                say("the near body \(body.file) has no \(scene.node)")
+                say("the near body \(body.file) has no \(nodeName)")
                 return nil
             }
             let materials = try FCMeshBuilder().materials(for: file)

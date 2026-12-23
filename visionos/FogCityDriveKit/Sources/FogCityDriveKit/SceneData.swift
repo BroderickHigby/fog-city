@@ -985,14 +985,17 @@ public struct SceneManifest: Decodable {
     public var rider: Rider?
     /// The people nearest the cab as the game's skinned crowd bodies (export-scene.mjs
     /// exportNearBodies: waterfront/promenade/view.js's near tier). The bodies are the riders'
-    /// (`node` of each `file`, skinned by `skin`), the clips' keyframes are `file` (NearClipFile)
-    /// and `core` is the record the drive core takes (DriveCore.nearPeople). Nil in a scene
-    /// exported before them, or without people.
+    /// (`node` of each `file`, skinned by `skin`), then the joggers' runner bodies (the view's
+    /// runners: promenade/runners, each `runner-<id>.fcm` with its own node), the clips' keyframes
+    /// are `file` (NearClipFile, its bodies in the same order) and `core` is the record the drive
+    /// core takes (DriveCore.nearPeople). Nil in a scene exported before them, or without people.
     public struct NearBodies: Decodable {
         public struct Body: Decodable {
             public var file: String
             public var skin: String
             public var source: String
+            /// The body's node in its file where it is not the riders' `node` (a runner's; nil for a rider's body).
+            public var node: String?
         }
         public struct Feet: Decodable {
             /// HumanFeet's CLEARANCE_M and MAX_CORRECTION_M.

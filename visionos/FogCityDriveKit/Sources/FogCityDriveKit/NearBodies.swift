@@ -25,7 +25,7 @@ public struct NearBody: Equatable {
     }
     /// The person's id in the crowd.
     public var id: Int
-    /// The body (its place in the scene's nearBodies.bodies, RIDER_FILES' order).
+    /// The body (its place in the scene's nearBodies.bodies: RIDER_FILES' order, then the joggers' runner bodies).
     public var body: Int
     /// Where the body's root stands: x, y (the feet, with a dodge's hop), z.
     public var position: SIMD3<Double>
@@ -79,7 +79,8 @@ public struct NearBody: Equatable {
 
 /// The near bodies' clips, written by visionos/tools/game-near-bodies.mjs writeNearClips: the
 /// game's own AnimationClips for each of RIDER_FILES (its own clips, then the activity bank's
-/// re-based for it), their keyframes as three.js has them (float32).
+/// re-based for it) and each of the joggers' runner bodies (promenade/runners: its own clips),
+/// their keyframes as three.js has them (float32).
 ///
 ///   'FCC1' | u32 header length | header JSON | Int32 track table (6 a track: bone (in `bones`),
 ///   property (0 position, 1 turn, 2 scale), interpolation (0 a step, 1 linear), keys, the offset
@@ -324,8 +325,8 @@ public final class NearPoser {
         var inverseBinds: [simd_double4x4] = []
     }
 
-    /// `skins`: each body's skin (rider-<body>.skin, in the clips' body order: its joints are the
-    /// body's bones), for the shoes; a body without one is not lifted. `clearance`, `most`: the
+    /// `skins`: each body's skin (rider-<body>.skin, then runner-<id>.skin, in the clips' body
+    /// order: its joints are the body's bones), for the shoes; a body without one is not lifted. `clearance`, `most`: the
     /// scene's nearBodies.feet.
     public init(file: NearClipFile, skins: [SkinFile?], clearance: Double, most: Double) {
         self.file = file
@@ -349,7 +350,7 @@ public final class NearPoser {
         }
     }
 
-    /// The poser for a scene's near bodies: its clips file and the riders' skins, in `dir`.
+    /// The poser for a scene's near bodies: its clips file and the bodies' skins, in `dir`.
     public static func load(_ scene: SceneManifest.NearBodies, dir: URL) throws -> NearPoser {
         let file = try NearClipFile(contentsOf: dir.appendingPathComponent(scene.file))
         let skins = try scene.bodies.map { try SkinFile(contentsOf: dir.appendingPathComponent($0.skin)) }

@@ -3,8 +3,10 @@
 // its camera, each with the clips its PlayerBodies (src/render/player-body.ts) plays: the body's
 // own idle, walk and run, the dodge clips and the activity bank (src/render/crowd-activities.ts:
 // the hail's wave, waiting, looking about, chatting and the gaits), the bank's clips re-based for
-// each body as `clipFor` does. Nothing of them is written by hand: the clips are the game's own
-// AnimationClips, read after the game loaded and re-based them.
+// each body as `clipFor` does. And the joggers' bodies among them: the view's second CrowdHumans
+// (promenade/runners/index.js createRunnerBodies) over the ten runner models (RUNNERS), each with
+// its own idle, walk and run and the dodge clips, no activity bank. Nothing of them is written by
+// hand: the clips are the game's own AnimationClips, read after the game loaded and re-based them.
 //
 // What the app needs of them goes two ways (export-scene.mjs writes both):
 //  - `nearCore(...)`: what the drive core needs to run the game's own CrowdHumans and
@@ -14,9 +16,12 @@
 //  - `writeNearClips(...)`: the keyframes, for the app to pose the bones from what the core says
 //    (FogCityDriveKit NearBodies.swift), in an 'FCC1' file (below).
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { relative } from 'node:path';
 import * as T from 'three';
 import { PlayerBodies } from '../../src/render/player-body.ts';
 import { loadActivityBank } from '../../src/render/crowd-activities.ts';
+import { RUNNERS } from '../../waterfront/promenade/runners/index.js';
 import { RIDER_FILES, withoutImages } from './game-occupants.mjs';
 import { oneDraw, sprintNote } from '../core/near-bodies.mjs';
 
@@ -27,6 +32,15 @@ export const gameBytes = async (p) => {
   const b = readFileSync(new URL('public/' + p, root));
   return new Uint8Array(p.endsWith('.glb') ? withoutImages(b) : b);
 };
+/**
+ * The runner bodies' loader as createRunnerBodies has it (`KNOWN.has(p)?fetch(p)...:bytes(p)`): a
+ * runner model from its own address (RUNNERS' `url`, here a file), the rest (the dodge file) by the
+ * game's byte loader; a GLB without its pictures.
+ */
+export const runnerBytes = async (p) => p.startsWith('file:') ? new Uint8Array(withoutImages(readFileSync(fileURLToPath(p)))) : gameBytes(p);
+
+/** The runner models the view draws its joggers in (runners/index.js RUNNERS, in its order), as the repository holds them. */
+export const RUNNER_FILES = Object.freeze(RUNNERS.map((r) => relative(fileURLToPath(root), fileURLToPath(r.url)).split('\\').join('/')));
 
 /** The scene's files (export-scene.mjs exportNearBodies): the clips' keyframes, and the record the drive core takes. */
 export const NEAR_CLIPS_FILE = 'near-clips.fcclip';
@@ -40,14 +54,17 @@ export const NEAR_INTERPOLATIONS = Object.freeze([T.InterpolateDiscrete, T.Inter
 /**
  * The game's near bodies: each of RIDER_FILES loaded by PlayerBodies.load as CrowdHumans loads it
  * (the crowd's compaction of the pictures into one atlas aside: it moves no bone and changes no
- * clip), and the activity bank, shared by all.
+ * clip), and the activity bank, shared by all; and the runners' (`runners`: each of RUNNERS loaded
+ * as createRunnerBodies' CrowdHumans loads it, from its own address).
  */
 export async function gameNearBodies() {
   const bank = await loadActivityBank(gameBytes);
   if (!bank) throw new Error('the game\'s activity bank did not load');
   const kinds = [];
   for (const file of RIDER_FILES) kinds.push(await PlayerBodies.load(gameBytes, false, file, {}));
-  return { files: RIDER_FILES, kinds, bank };
+  const runners = [];
+  for (const r of RUNNERS) runners.push(await PlayerBodies.load(runnerBytes, false, r.url, {}));
+  return { files: RIDER_FILES, kinds, bank, runners: { files: RUNNER_FILES, ids: RUNNERS.map((r) => r.id), kinds: runners } };
 }
 
 /**
@@ -56,25 +73,89 @@ export async function gameNearBodies() {
  * the same clips in the same order, the dodge file's sprint), costing the view's budget one draw
  * as the crowd's compacted body does.
  */
-export function gameNearMaker({ kinds, bank }) {
-  return {
-    bank,
-    make: () => kinds.map((k) => oneDraw(new PlayerBodies({ scene: k.gltf.scene, animations: k.clips }, false,
-      { scene: sprintNote(k.sprintSpeed), animations: [] }, [], false))),
-  };
+export function gameNearMaker({ kinds, bank, runners }) {
+  const made = (k) => oneDraw(new PlayerBodies({ scene: k.gltf.scene, animations: k.clips }, false,
+    { scene: sprintNote(k.sprintSpeed), animations: [] }, [], false));
+  return { bank, make: () => kinds.map(made), makeRunners: () => runners.kinds.map(made) };
 }
 
-/** The bones of a body's skeleton, in its order (the skin's order: export-scene seatedBodySkin). */
-function skeletonOf(scene) {
-  let skeleton = null;
-  scene.traverse((o) => { if (!skeleton && o.isSkinnedMesh) skeleton = o.skeleton; });
-  if (!skeleton) throw new Error('a near body with no skeleton');
-  return skeleton.bones;
+/**
+ * The bones of a body's skeleton the app poses, in its order (the skin's order: export-scene
+ * seatedBodySkin, runnerRig): all of them but those at its end that hang from no bone, have none
+ * below them and no vertex weighed on them (runner tank-shorts' `neutral_bone`, under the model's
+ * Bip01 beside the pelvis: three.js keeps it and it moves nothing drawn; a RealityKit skeleton has
+ * one root). A clip that moved one would throw in writeNearClips.
+ */
+export function posedBones(scene) {
+  const meshes = [];
+  scene.traverse((o) => { if (o.isSkinnedMesh) meshes.push(o); });
+  if (!meshes.length) throw new Error('a near body with no skeleton');
+  const bones = meshes[0].skeleton.bones, weighed = new Set();
+  for (const m of meshes) {
+    const si = m.geometry.getAttribute('skinIndex'), sw = m.geometry.getAttribute('skinWeight');
+    for (let v = 0; v < si.count; v++) for (let k = 0; k < 4; k++) if (sw.getComponent(v, k) > 0) weighed.add(si.getComponent(v, k));
+  }
+  let end = bones.length;
+  while (end > 1 && !bones[end - 1].parent?.isBone && !bones[end - 1].children.some((c) => c.isBone) && !weighed.has(end - 1)) end--;
+  return bones.slice(0, end);
+}
+const skeletonOf = posedBones;
+
+/**
+ * A runner body's skin as the game draws it (export-scene.mjs runnerBodyFiles): the loaded model's
+ * skinned meshes in its order, each part's vertices before skinning (positions, normals, uvs as
+ * FCMesh has them, bottom-left), triangles, four joints and weights a vertex, and its material's
+ * name; the joints in the skeleton's order, each with its parent, inverse bind and rest (the top
+ * bone's place in the model's scene, the others in their parents' frames). Throws if the meshes
+ * share no one skeleton or are bound away from their own frames.
+ */
+export function runnerRig(kind) {
+  const scene = kind.gltf.scene, meshes = [];
+  scene.updateMatrixWorld(true);
+  scene.traverse((o) => { if (o.isSkinnedMesh) meshes.push(o); });
+  const all = meshes[0].skeleton.bones, inverses = meshes[0].skeleton.boneInverses, bones = posedBones(scene);
+  for (const m of meshes) {
+    if (m.skeleton.bones.length !== all.length || m.skeleton.bones.some((b, i) => b !== all[i]) || m.skeleton.boneInverses.some((x, i) => !x.equals(inverses[i]))) throw new Error(`${m.name}: the runner's skins share no one skeleton`);
+    if (m.bindMode !== 'attached' || !m.bindMatrix.equals(new T.Matrix4()) || !m.matrixWorld.equals(new T.Matrix4())) throw new Error(`${m.name}: bound away from the model's own frame`);
+  }
+  const t = new T.Vector3(), r = new T.Quaternion(), sc = new T.Vector3(), inScene = new T.Matrix4().copy(scene.matrixWorld).invert();
+  const joints = bones.map((b, i) => {
+    const parent = bones.includes(b.parent) ? bones.indexOf(b.parent) : -1;
+    if (parent >= i) throw new Error(`${b.name} comes before its parent`);
+    if (parent < 0) new T.Matrix4().multiplyMatrices(inScene, b.matrixWorld).decompose(t, r, sc);
+    const rest = parent < 0 ? { t: t.toArray(), r: r.toArray(), s: sc.toArray() } : { t: b.position.toArray(), r: b.quaternion.toArray(), s: b.scale.toArray() };
+    return { name: b.name, parent, inverseBind: Array.from(inverses[i].elements), rest };
+  });
+  const parts = meshes.map((m) => {
+    const g = m.geometry, pos = g.getAttribute('position'), nrm = g.getAttribute('normal'), uv = g.getAttribute('uv'), si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight');
+    const n = pos.count, jointsOf = new Array(n * 4), weights = new Array(n * 4);
+    for (let v = 0; v < n; v++) for (let k = 0; k < 4; k++) {
+      jointsOf[v * 4 + k] = si.getComponent(v, k); weights[v * 4 + k] = sw.getComponent(v, k);
+      // (a joint left out weighs on nothing: a slot of no weight is pointed at the first)
+      if (jointsOf[v * 4 + k] >= bones.length) { if (weights[v * 4 + k] > 0) throw new Error(`${m.name}: a vertex weighs on a bone left out`); jointsOf[v * 4 + k] = 0; }
+    }
+    return {
+      name: m.name, material: m.material.name,
+      positions: Array.from(pos.array), normals: Array.from(nrm.array),
+      // (glTF's uv origin is top-left, FCMesh's bottom-left; three.js keeps glTF's)
+      uvs: uv ? Array.from(uv.array, (v, i) => (i % 2 ? 1 - v : v)) : null,
+      indices: g.index ? Array.from(g.index.array) : Array.from({ length: n }, (_, i) => i),
+      joints: jointsOf, weights,
+    };
+  });
+  return { joints, parts };
 }
 
-/** Every clip a body can play: PlayerBodies' own list in its order, then each of the bank's re-based for it (`activity:<name>`). */
+/**
+ * Every clip a body can play: PlayerBodies' own list in its order, then each of the bank's re-based
+ * for it (`activity:<name>`); a runner's own only (createRunnerBodies asks for no activities).
+ */
 export function clipsOf(kind, bank) {
-  return [...kind.clips, ...[...bank.clips.keys()].map((name) => bank.clipFor(name, kind.gltf.scene))];
+  return bank ? [...kind.clips, ...[...bank.clips.keys()].map((name) => bank.clipFor(name, kind.gltf.scene))] : [...kind.clips];
+}
+/** The bodies of the near clips file, in its order: RIDER_FILES' with the bank, then the runners' without ([file, kind, bank]). */
+export function nearBodiesInOrder({ files, kinds, bank, runners }) {
+  return [...kinds.map((k, i) => [files[i], k, bank]), ...runners.kinds.map((k, i) => [runners.files[i], k, null])];
 }
 
 /**
@@ -82,15 +163,14 @@ export function clipsOf(kind, bank) {
  * the speeds PlayerBodies reads from the model's and the dodge file's notes, and the clips by name
  * and length in the order PlayerBodies looks them up; the bank's clips by name and length.
  */
-export function nearCore({ files, kinds, bank }) {
+export function nearCore({ files, kinds, bank, runners }) {
+  const of = (k, file) => ({ file, walkSpeedMps: k.walkSpeed, runSpeedMps: k.runSpeed, sprintSpeedMps: k.sprintSpeed, clips: k.clips.map((c) => [c.name, c.duration]) });
   return {
-    source: 'src/render/crowd-humans.ts, src/render/player-body.ts, src/render/crowd-activities.ts',
-    bodies: kinds.map((k, i) => ({
-      file: files[i],
-      walkSpeedMps: k.walkSpeed, runSpeedMps: k.runSpeed, sprintSpeedMps: k.sprintSpeed,
-      clips: k.clips.map((c) => [c.name, c.duration]),
-    })),
+    source: 'src/render/crowd-humans.ts, src/render/player-body.ts, src/render/crowd-activities.ts, waterfront/promenade/runners/index.js',
+    bodies: kinds.map((k, i) => of(k, files[i])),
     activity: [...bank.clips].map(([name, c]) => [name, c.duration]),
+    // (the joggers' bodies: in the near clips file after the riders', so a jogger's body there is RIDER_FILES.length + its place here)
+    runners: runners.kinds.map((k, i) => ({ id: runners.ids[i], ...of(k, runners.files[i]) })),
   };
 }
 
@@ -103,8 +183,10 @@ export function nearCore({ files, kinds, bank }) {
  * bodies: [{ file, skeleton: [the place in `bones` of each of the body's own bones, in its
  * skeleton's order], parents: [in that order, -1 for the top], content: {t, r, s}, chain (16,
  * column-major), rest: [[px, py, pz, qx, qy, qz, qw, sx, sy, sz] a bone, in its skeleton's order],
- * clips: [{ name, duration, tracks: [row ...] }] }] }. Two of the bodies list the same 80 bones in
- * another order, so a track names its bone by its place in `bones`. A track table row is six
+ * clips: [{ name, duration, tracks: [row ...] }] }]: RIDER_FILES' bodies, then the runners'
+ * (RUNNER_FILES, their own clips only) }. Two of the bodies list the same 80 bones in another order
+ * and one runner has one more (`neutral_bone`, moved by no clip), so `bones` is every body's, in
+ * the order they first list them, and a track names its bone by its place in `bones`. A track table row is six
  * int32: bone (in `bones`), property (NEAR_PROPERTIES), interpolation (NEAR_INTERPOLATIONS), key
  * count, the first time's place and the first value's place among the floats. A row is shared by
  * every clip and body whose track is the same to the bit.
@@ -115,8 +197,11 @@ export function nearCore({ files, kinds, bank }) {
  * own transform when the body was made: three.js's mixer mixes it in where the clips weigh less
  * than one (PropertyMixer's original state).
  */
-export function writeNearClips({ files, kinds, bank }) {
-  const bones = skeletonOf(kinds[0].gltf.scene).map((b) => b.name);
+export function writeNearClips(near) {
+  const order = nearBodiesInOrder(near);
+  // (every body's bones by name, in the order the bodies first list them: one runner has a bone the others have not)
+  const bones = [];
+  for (const [, k] of order) for (const b of skeletonOf(k.gltf.scene)) if (!bones.includes(b.name)) bones.push(b.name);
   const named = new Map(bones.map((b, j) => [b, j]));
   const rows = [], keys = [], seen = new Map();
   let floats = 0;
@@ -141,19 +226,19 @@ export function writeNearClips({ files, kinds, bank }) {
     }
     return row;
   };
-  const bodies = kinds.map((k, i) => {
+  const bodies = order.map(([file, k, bank]) => {
     const scene = k.gltf.scene;
     scene.updateMatrixWorld(true);
     const own = skeletonOf(scene);
-    if (own.length !== bones.length || own.some((b) => !named.has(b.name))) throw new Error(`${files[i]}'s skeleton has other bones than the others'`);
+    if (new Set(own.map((b) => b.name)).size !== own.length) throw new Error(`${file}'s skeleton names a bone twice`);
     const boneOf = new Map(own.map((b, j) => [b.name, j]));
     const top = own[0];
-    if (own.slice(1).some((b) => !b.parent?.isBone) || top.parent?.isBone) throw new Error(`${files[i]}: only the top bone may hang from a node that is not a bone`);
+    if (own.slice(1).some((b) => !b.parent?.isBone) || top.parent?.isBone) throw new Error(`${file}: only the top bone may hang from a node that is not a bone`);
     // (the scene's own nodes above the top bone, in the scene's frame)
     const chain = new T.Matrix4().copy(scene.matrixWorld).invert().multiply(top.parent.matrixWorld);
     const clips = clipsOf(k, bank).map((c) => ({ name: c.name, duration: c.duration, tracks: c.tracks.map((t) => track(t, boneOf)) }));
     return {
-      file: files[i],
+      file,
       skeleton: own.map((b) => named.get(b.name)),
       parents: own.map((b) => own.indexOf(b.parent)),
       content: { t: scene.position.toArray(), r: scene.quaternion.toArray(), s: scene.scale.toArray() },
@@ -164,7 +249,7 @@ export function writeNearClips({ files, kinds, bank }) {
   });
   const header = {
     format: 'fog-city-near-clips', version: 1,
-    source: 'src/render/player-body.ts (PlayerBodies), src/render/crowd-activities.ts (ActivityBank.clipFor)',
+    source: 'src/render/player-body.ts (PlayerBodies), src/render/crowd-activities.ts (ActivityBank.clipFor), waterfront/promenade/runners/index.js (RUNNERS)',
     bones, tracks: rows.length / 6, keys: floats, bodies,
   };
   let text = JSON.stringify(header);

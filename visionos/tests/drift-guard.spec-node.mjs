@@ -3251,16 +3251,22 @@ test('the nearest people are still chosen, played, lifted and turned as view.js,
   // -- view.js: who gets a body, how it is played, and the head's glance
   inOrder(view, [`export const NEAR_CAP=${NEAR_VIEW.cap};`, `export const NEAR_M=${NEAR_VIEW.nearM},NEAR_KEEP_M=${NEAR_VIEW.keepM};`,
     'const nearCap=low?7:NEAR_CAP,nearM=low?43:NEAR_M,nearKeep=low?49:NEAR_KEEP_M;', 'new CrowdHumans(bytes,!low,RIDER_FILES,{activities:true,stream:true})',
-    'humans.setSupportHeight((x,_y,z)=>absoluteFloor??surface(x,z,base));'], 'view.js (the near tier)');
+    'humans.setSupportHeight((x,_y,z)=>absoluteFloor??surface(x,z,base));',
+    // (the joggers' runner bodies: the core runs the game's own createRunnerBodies, made as the view makes it)
+    'const runners=createRunnerBodies(bytes,!low,state.people);', 'runners.setSupportHeight((x,_y,z)=>absoluteFloor??surface(x,z,base));'], 'view.js (the near tier)');
+  inOrder(read('waterfront/promenade/runners/index.js'), ['export function createRunnerBodies(bytes,shadows,people=[]){',
+    'const humans=new CrowdHumans(load,shadows,URLS,{stream:true,characterIndex:id=>local.get(id)??characterFor(id,firstLocal)});', 'humans.drawSpeed=(w,speed)=>{'], 'runners/index.js (the runner bodies)');
+  inOrder(mirror, ['const runners = createRunnerBodies(() => Promise.reject(new Error(\'the runner bodies have no files here\')), false, people);', 'runners.setSupportHeight(() => floor);',
+    'runners.begin(dt, NEAR_VIEW.cap);', 'if (w.jog) {', 'if (runners.add(w.id, x, y, z, w.heading, runners.drawSpeed(w, speed), step, pose)) {', 'runners.end();'], 'core/near-bodies.mjs (the runner bodies)');
   inOrder(view, ['if(time-lastLookSweep>8){', 'for(const id of looks.keys())if(id>=state.people.length&&!transient.has(id))looks.delete(id);',
-    'humans.begin(dt,nearCap);', 'leapDrawOffset(w.dodge,0,offset);', 'const x=w.x+offset.x,z=w.z+offset.z;',
+    'humans.begin(dt,nearCap);runners.begin(dt,nearCap);', 'leapDrawOffset(w.dodge,0,offset);', 'const x=w.x+offset.x,z=w.z+offset.z;',
     'const speed=w.dodge?Math.hypot(w.dodge.vx,w.dodge.vz):w.groundSpeed??w.v??0;', "const pose=w.dodge?.phase==='dive'&&!w.dodge.leap?null:w.dodge;",
     'const wasNear=seen.has(w.id);', `if(nearNow.size<nearCap&&(d<nearM*zoom||wasNear&&d<nearKeep*zoom||w===pas&&d<nearKeep+${NEAR_VIEW.fareM})){`,
     'base=w.base??0;absoluteFloor=w.y;', `const step=wasNear?dt:dt+lookOf(w).phase*${short(NEAR_VIEW.phaseStep)};`,
     'item.activity=activityFor(w,state.tick,speed,lookOf(w));', 'if(state.lively&&w===pas)item.activity=eagerHail(item.activity);',
     'if(w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose):humans.add(rigId,x,y,z,w.heading,speed,step,pose,item.activity)){',
     'nearNow.add(w.id);', 'if(!w.jog&&w!==pas){', 'glances.apply(root,glanceYaw(w,-root.rotation.y,car,time-hornAt,y,player),dt,wasNear);',
-    'humans.end();'], 'view.js (render)');
+    'humans.end();runners.end();'], 'view.js (render)');
   inOrder(view, [`horn(){if(time-hornAt>${NEAR_HORN_S})hornAt=time;}`], 'view.js (horn)');
   // (the mirror's activityFor is view.js's, letter for letter but for spaces and comments)
   const body = (text, head, end) => { const at = text.indexOf(head); return at < 0 ? '' : text.slice(at + head.length, text.indexOf(end, at)).replace(/\/\/[^\n]*/g, '').replace(/\s+/g, ''); };

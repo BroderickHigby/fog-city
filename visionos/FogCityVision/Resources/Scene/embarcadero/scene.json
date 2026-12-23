@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "23da7447c7984ad4"
  },
- "sceneVersion": "60d62d1b539e0f19",
+ "sceneVersion": "33d046e19e15aa26",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -59560,7 +59560,7 @@
   }
  },
  "nearBodies": {
-  "source": "waterfront/promenade/view.js, src/render/crowd-humans.ts, src/render/player-body.ts, src/render/human-feet.ts",
+  "source": "waterfront/promenade/view.js, src/render/crowd-humans.ts, src/render/player-body.ts, src/render/human-feet.ts, waterfront/promenade/runners/index.js",
   "file": "near-clips.fcclip",
   "core": "near-bodies.json",
   "node": "rider",
@@ -59636,10 +59636,97 @@
     "file": "rider-Male_Adult_03.fcm",
     "skin": "rider-Male_Adult_03.skin",
     "source": "public/models/crowd/Male_Adult_03.glb"
+   },
+   {
+    "file": "runner-singlet-blue.fcm",
+    "skin": "runner-singlet-blue.skin",
+    "source": "waterfront/promenade/runners/models/singlet-blue.glb",
+    "node": "runner"
+   },
+   {
+    "file": "runner-tee-orange.fcm",
+    "skin": "runner-tee-orange.skin",
+    "source": "waterfront/promenade/runners/models/tee-orange.glb",
+    "node": "runner"
+   },
+   {
+    "file": "runner-tee-red.fcm",
+    "skin": "runner-tee-red.skin",
+    "source": "waterfront/promenade/runners/models/tee-red.glb",
+    "node": "runner"
+   },
+   {
+    "file": "runner-tank-tights.fcm",
+    "skin": "runner-tank-tights.skin",
+    "source": "waterfront/promenade/runners/models/tank-tights.glb",
+    "node": "runner"
+   },
+   {
+    "file": "runner-tee-tights.fcm",
+    "skin": "runner-tee-tights.skin",
+    "source": "waterfront/promenade/runners/models/tee-tights.glb",
+    "node": "runner"
+   },
+   {
+    "file": "runner-tank-berry.fcm",
+    "skin": "runner-tank-berry.skin",
+    "source": "waterfront/promenade/runners/models/tank-berry.glb",
+    "node": "runner"
+   },
+   {
+    "file": "runner-jacket-tights.fcm",
+    "skin": "runner-jacket-tights.skin",
+    "source": "waterfront/promenade/runners/models/jacket-tights.glb",
+    "node": "runner"
+   },
+   {
+    "file": "runner-tee-teal.fcm",
+    "skin": "runner-tee-teal.skin",
+    "source": "waterfront/promenade/runners/models/tee-teal.glb",
+    "node": "runner"
+   },
+   {
+    "file": "runner-shirtless-shorts.fcm",
+    "skin": "runner-shirtless-shorts.skin",
+    "source": "waterfront/promenade/runners/models/shirtless-shorts.glb",
+    "node": "runner"
+   },
+   {
+    "file": "runner-tank-shorts.fcm",
+    "skin": "runner-tank-shorts.skin",
+    "source": "waterfront/promenade/runners/models/tank-shorts.glb",
+    "node": "runner"
    }
   ],
-  "tracks": 13392,
-  "keys": 1000657
+  "runners": {
+   "from": 13,
+   "ids": [
+    "singlet-blue",
+    "tee-orange",
+    "tee-red",
+    "tank-tights",
+    "tee-tights",
+    "tank-berry",
+    "jacket-tights",
+    "tee-teal",
+    "shirtless-shorts",
+    "tank-shorts"
+   ],
+   "triangles": [
+    7520,
+    9534,
+    8146,
+    8580,
+    7426,
+    9208,
+    7084,
+    8516,
+    7358,
+    8480
+   ]
+  },
+  "tracks": 20346,
+  "keys": 1580855
  },
  "boarding": {
   "source": "waterfront/boarding (index.js, choreography.mjs, pose.mjs, script.mjs), waterfront/occupants",
@@ -61883,8 +61970,28 @@
   "rider-Female_Adult_02.skin": "9257d11a586d243547a8d001a75ba27ce5fec177f97484986b526d12dab9f475",
   "rider-Male_Adult_03.fcm": "96e59cd7f0bfd837785e96b41e15e8f61e1bb90a06dc6be86ba86a43bec2c8fa",
   "rider-Male_Adult_03.skin": "254df830ad11c2c5f136c15317d521c30f451040d6c5baaa5c3a7050cfa963c1",
-  "near-clips.fcclip": "09deccbf240306653fcb97bc8bbc4a053c0636f534a60f8eb5c2a8eaeef91f04",
-  "near-bodies.json": "1b5db1ce4d1079fda879e0fe88ddcca60462e62bc22eaf9e1c09eb08ccf2c32d",
+  "near-clips.fcclip": "ff4774106162bd8855bcc9a6f6c88dfe4bd5596fa0323ff6ce4b33f78980aa03",
+  "runner-singlet-blue.fcm": "cb86017a7637488ab2ef0ac2f6c889880d83f92941f24d05a4d6bf58d12026a3",
+  "runner-singlet-blue.skin": "7e6edc78e345a9f5bc2540fe154c7b52c0e2c3df526359d6b9381abe40c4254b",
+  "runner-tee-orange.fcm": "f11dbb8e413a4f34f1029da7e6b6e53773b570f5b21193f0eeb0ab1793182586",
+  "runner-tee-orange.skin": "a22a97483de2d3afff77d09bdd82771b70b562a82c4d960b54733e3cb0c80fbc",
+  "runner-tee-red.fcm": "9b2d8950fe404a83fde2471976a88e45fe68491628b5155fa746a04d42bffffa",
+  "runner-tee-red.skin": "8bb71df2fbc117716e4e2f1fa08fbbe4c115997db90185a6e5be303158486917",
+  "runner-tank-tights.fcm": "8603f93230f07acc341aa5a5156bc8d9642b69c29fe6ab5edeb3f3b9581d4130",
+  "runner-tank-tights.skin": "3fc237f47d4ada5d9960f83237229363e9a186f3e0a905bffcbec49491bd56e9",
+  "runner-tee-tights.fcm": "a6c56e4eada2de9898cc22080d891623fb7aba19d228877a02616599dacc2b33",
+  "runner-tee-tights.skin": "8680ef19f0fc57c3cc169e633d9d00ba61a1b6475d180406886db6222a108330",
+  "runner-tank-berry.fcm": "7d345e4df264143397f124facd400388aed219e0d45338f2d4f63b6000b1d3e4",
+  "runner-tank-berry.skin": "c496962f0da9f15cbba62829322eb3703cdbde62d3ea4c3b98b00775824517c8",
+  "runner-jacket-tights.fcm": "0127e2eefd0c72424cb4e48dfdd495abf48cea0286756b7778b6767eaefdc3bb",
+  "runner-jacket-tights.skin": "bad3b0d29dc9ccc54eee5845c51ca2bc5fa62a7d5c1da323ba5f4501741205ee",
+  "runner-tee-teal.fcm": "78aecebabfad01a7774b2b5bff32de5d9c6569aac4b6926b85559b992dabe9d9",
+  "runner-tee-teal.skin": "a37f3a3a90248993208e1d70fc979ab623791257ec25b2333f65406ae6dcbc75",
+  "runner-shirtless-shorts.fcm": "0984b51456b3f627758bfb8ec0257f24ddb8504f7aa819a9782c44165fd70320",
+  "runner-shirtless-shorts.skin": "b8d0dc4fb6a20341784e647909ae8c4e035e0686a8bc3367dcd513793862df4e",
+  "runner-tank-shorts.fcm": "73b54a1d0851418622ddd5c49f91bff026640b0fe13c8e7a4c103f8ed978b110",
+  "runner-tank-shorts.skin": "379f998f66ce0161ca28532f6ea221962feb0eb9a7f4ea6d3e727eadfda188b7",
+  "near-bodies.json": "9ce9f7b36a393c392d0a96d7652dc17b3d70bcf6f8b2fd4eb27d355d9f0134f5",
   "boarding.json": "4618971f25b76fcc7ac853e0ee2d90679dec0f08516e59a142b9c6e9d4086ac7",
   "audio/door/door-unlatch.wav": "c0a9cf1f2712beb0e6ddf8a67b4f3b6e4d5ff15a0d07eb63fb12e63106372b34",
   "audio/door/door-shut.wav": "0b2b46e744859dc58e501a70c9cd20c221143f5c3bb80da6e0cda6a82351b06a"

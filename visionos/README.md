@@ -923,7 +923,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
   posed now and turns the wheels, cranks and pedals; the app's `TrailBikesView` draws the pool
   (one skinned mesh a body, `jointTransforms` each frame, the frames and riders grounded by the
   system's soft shadow). The riders ride on through every new drive, as the page's do from its
-  load. Not carried: the run club's joggers on the same path (`run-club.js`) and the frames' sun
+  load. Not carried: the run club warming up by its bench beside the trail (`run-club.js`) and the frames' sun
   shadows (the contact shadow and the system's grounding stand in). `-trailRiders NO` leaves the
   trail empty. The desk preview
   draws them too (`preview-scene.mjs`: posed and skinned as `CyclistPose` and RealityKit do;
@@ -980,11 +980,33 @@ Only rendering, head tracking, comfort and native input live in Swift.
   skinned vertices within 0.1 micrometre; the Swift tests hold `NearPoser` to the same
   record (`reference-near-bodies.json`). `-nearPeople NO` draws everyone as a figure. Not
   carried: the game's dyed clothes (one of seven dyes a person, `wardrobe.mjs`, by a shader:
-  everyone in a body wears its own colours), portraits, market bags, joggers (the game's runner
-  bodies; a jogger stays a figure, as the game draws one while those load), the blend of a
+  everyone in a body wears its own colours), portraits, market bags, the blend of a
   fare's rider's getting out into their walk (below), a floor under each shoe (the game reads the ground under each shoe's cell; here one floor a
   body). Each body's pictures are loaded a second time
   for the bodies the cab's rider wears too.
+- **The joggers in their running clothes.** Among those fourteen the game's joggers (86 of the
+  crowd, on the promenade and the Marina's paths) take no crowd body but one of ten runner
+  bodies from the view's second `CrowdHumans` (`promenade/runners/index.js` `createRunnerBodies`:
+  Rocketbox runners in singlets, tees, tanks and tights, each person keeping one for life, the
+  two Marina kits the crowd hands its own and `characterFor` the rest), played by their own idle,
+  walk and run and the dodge clips at the speed its `drawSpeed` gives (a runner easing behind
+  someone keeps its stride down to 1.85 m/s and walks only below it), with no activity, glance,
+  portrait or dye; the far figure already wears the same runner's colours (`runnerVatLook`). On
+  the reference cruise a jogger is within the 64 m about a third of the time. Until Dec 23 the
+  app left a jogger a figure there, as the game does only while its runner bodies load. Here the
+  core runs the game's own `createRunnerBodies` beside the riders' bodies (`core/near-bodies.mjs`,
+  the view's `w.jog?runners.add(...)` branch mirrored under the drift guard; a jogger takes one of
+  the fourteen as in the game), on stand-ins with the runners' clip names and lengths; a jogger's
+  row names body 13 and on (`RIDER_FILES.length` + the runner's place, CORE_VERSION 50). The scene
+  carries each runner as the compacted crowd avatar draws it (`runner-<id>.fcm`, node `runner`,
+  and `.skin`: the model's own pictures and finishes, both sides; about 8,000 triangles and
+  1.3 MB a body) and their clips after the riders' in `near-clips.fcclip` (4.7 to 7.5 MB); one
+  runner carries a bone under its root that no clip moves and no vertex follows (`neutral_bone`),
+  left out so that each skeleton has one root. The kit poses them with `NearPoser` and the app
+  draws them with `NearPeople` as it draws the other bodies, each in its own node. Beside the
+  game's own runner bodies over the cruise's first 58 s (two joggers in tee-orange and tee-teal
+  pass 56 s in) every clip, time and weight is the same and every bone and skinned vertex where
+  the game's are (turns to 4e-8 rad, vertices to 2e-13 m).
 - **The fare getting into and out of the cab.** In the game a rider at the kerb does not vanish
   into the seat: `waterfront/boarding` takes the body the occupants seat (the rider's own of
   the thirteen `RIDER_FILES` bodies) and, on the crossover cab, walks it to the curbside rear
@@ -2021,18 +2043,22 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     0.001 mm, the face moving more than 3 cm. The kit's `RiderLookTests` read the same skins and
     the game's first seated body over those frames (`reference-rider-look.json`). The drift guard
     pins `pose`, `yawBone` and `occupants/index.js`'s count of the seconds, and the app's.
-  - the nearest people as the game's bodies (`near-bodies.spec-node.mjs`, 5 tests): the scene's
-    clips and the core's record are what the exporter makes from the game's files now; the core's
-    stand-in bodies pick the same people, clips, times, weights, yaw, floor and glance on every
-    tick as the game's `CrowdHumans` with its real bodies (900 ticks of the cruise); posed by
-    `tools/near-pose.mjs`, every bone of every body is where the real bodies' mixer, `HumanFeet`
-    and `glances.mjs` leave it (600 ticks; 46,652 skinned vertices within 0.1 micrometre); the
-    bundle in a `vm` context gives the module's numbers; and with the bodies taken out the figures
-    are the same people as without, tick for tick. The kit's `NearBodiesTests` check the scene's
-    files against each other, `NearPoser` against the record's bones, lifts and world vertices,
-    the bundle in JavaScriptCore against Node's rows, the mix between two ticks and the loop. The
-    drift guard pins the view's lines, `CrowdHumans`, `PlayerBodies`, `HumanFeet`, `glances.mjs`,
-    three.js's mixer lines and the Swift that follows them.
+  - the nearest people as the game's bodies (`near-bodies.spec-node.mjs`, 6 tests): the scene's
+    clips and the core's record are what the exporter makes from the game's files now, the
+    riders' bodies then the ten runners', each with one top bone; the core's stand-in bodies pick
+    the same people, clips, times, weights, yaw, floor and glance on every tick as the game's
+    `CrowdHumans` with its real bodies (900 ticks of the cruise); posed by `tools/near-pose.mjs`,
+    every bone of every body is where the real bodies' mixer, `HumanFeet` and `glances.mjs` leave
+    it (600 ticks; 46,652 skinned vertices within 0.1 micrometre); the joggers on the cruise's
+    first 3,480 ticks wear the runner bodies the game's own `createRunnerBodies` gives them, with
+    its clips, and are posed where its real runners' bones and vertices are; the bundle in a `vm`
+    context gives the module's numbers; and with the bodies taken out the figures are the same
+    people as without, tick for tick. The kit's `NearBodiesTests` check the scene's files against
+    each other, `NearPoser` against the record's bones, lifts and world vertices (joggers among
+    them: the reference runs 3,480 ticks), the bundle in JavaScriptCore against Node's rows, the
+    mix between two ticks and the loop. The drift guard pins the view's lines (the runners' too),
+    `createRunnerBodies`, `CrowdHumans`, `PlayerBodies`, `HumanFeet`, `glances.mjs`, three.js's
+    mixer lines and the Swift that follows them.
   - the fare getting in and out (`boarding.spec-node.mjs`, 6 tests): the scene's record is what
     the exporter makes from the game's bodies now, each body's joints the rider's skin's and its
     door the one the scene's cab swings; for all 13 bodies and all four ways in and out every
@@ -3857,6 +3883,12 @@ The cloud cannot measure or judge these:
     game's does, whether the shadows near the cab (the cab's own on the road, the dash's on the
     driver's hands, the trees' pools) read too soft or blocky, and whether either frame time
     moves against `-sunShadowM 45`.
+79. **The joggers in their running clothes** (Dec 23: the ten `runner-<id>` bodies among the near
+    bodies): on the cruise about 56 s from the start, where two joggers pass the cab, say whether
+    they run in their singlets and tees with their feet on the pavement and their stride matching
+    their pace, whether one flickers between a figure and a body as it comes within 64 m, and
+    what making the 23 bodies before the drive (10 more than before) adds to the time before the
+    first frame and to memory.
 
 ## Street scenery from the running game
 

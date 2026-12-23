@@ -103,7 +103,7 @@ import { createParkLife, PARK_PART, PARK_SHAPES, PARK_HAIR, PARK_PROPS, PARK_PRO
 import { createKites } from './kites.mjs';
 import { createTrailLife } from './trail-life.mjs';
 
-export const CORE_VERSION = 49;
+export const CORE_VERSION = 50;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -1318,7 +1318,7 @@ export function createDriveCore(source, options = {}) {
    */
   function nearPeople(given) {
     nearRecord = given == null ? null : typeof given === 'string' ? JSON.parse(given) : given;
-    nearBodies = crowd && nearRecord ? createNearBodies(nearRecord, options.nearGame) : null;
+    nearBodies = crowd && nearRecord ? createNearBodies(nearRecord, options.nearGame, crowd.people) : null;
     return nearRecord?.bodies?.length ?? 0;
   }
   /**
@@ -1851,7 +1851,7 @@ export function createDriveCore(source, options = {}) {
     // (and its animals: the dogs beside their walkers and the pigeons at home, as the view first has them)
     animals = crowd ? createAnimals(crowd) : null;
     // (and the near bodies, none drawn yet: the view's are kept across a restart, a new drive's start afresh here)
-    nearBodies = crowd && nearRecord ? createNearBodies(nearRecord, options.nearGame) : null;
+    nearBodies = crowd && nearRecord ? createNearBodies(nearRecord, options.nearGame, crowd.people) : null;
     // (and no one getting in or out: the boarding lets its body go, and the walker's pose is forgotten)
     boarding?.step(null, car, suspension);
     boarding?.forget();

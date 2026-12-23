@@ -58,8 +58,12 @@ export const AIR_TAXIS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCit
 export const PUBLIC_ART_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-public-art.json', import.meta.url);
 /** The game's seated rider looking about (waterfront/occupants seat-pose.mjs pose): one body drawn over a minute of the game's frames. */
 export const NEAR_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-near-bodies.json', import.meta.url);
-/** The near bodies' reference: the people's cruise for `ticks`, the rows every `every` ticks, the posed bodies at `poseAt`. */
-export const REFERENCE_NEAR = Object.freeze({ ticks: 600, every: 60, poseAt: Object.freeze([1, 62, 300, 599]) });
+/**
+ * The near bodies' reference: the people's cruise for `ticks`, the rows every `every` ticks before
+ * `until` and at each of `poseAt` from there, the posed bodies at `poseAt` (the last three with
+ * joggers in their runner bodies: the first comes near 56 s into the cruise).
+ */
+export const REFERENCE_NEAR = Object.freeze({ ticks: 3480, every: 60, until: 600, poseAt: Object.freeze([1, 62, 300, 599, 3400, 3450, 3479]) });
 /** The bones whose turns the reference keeps of each posed body (the head with its glance). */
 export const NEAR_REFERENCE_BONES = Object.freeze(['Bip01_Pelvis', 'Bip01_Spine1', 'Bip01_Head', 'Bip01_L_Foot', 'Bip01_R_Hand']);
 export const RIDER_LOOK_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-rider-look.json', import.meta.url);
@@ -672,11 +676,11 @@ function descends(joints, j, of) {
  * REFERENCE_NEAR.poseAt, every near body as three.js left it: the lift HumanFeet gave it, the
  * position, turn and scale of NEAR_REFERENCE_BONES in their parents' frames (the head with the
  * glance glances.mjs gave it), and where three of its vertices are in the world (`picks`: [part,
- * vertex] of the body's skin, rider-<body>.skin, the first moved wholly by Bip01_Head,
- * Bip01_L_Foot and Bip01_R_Hand).
+ * vertex] of the body's skin, rider-<body>.skin or runner-<id>.skin, the first moved wholly by
+ * Bip01_Head, Bip01_L_Foot and Bip01_R_Hand).
  */
 export async function exportNearBodiesReference() {
-  const { gameNearBodies, nearCore, gameNearMaker } = await import('./game-near-bodies.mjs');
+  const { gameNearBodies, nearCore, gameNearMaker, posedBones } = await import('./game-near-bodies.mjs');
   const { readSkin } = await import('./fcskin.mjs');
   const { NEAR_ROW, NEAR_PLAY } = await import('../core/near-bodies.mjs');
   const { Vector3 } = await import('three');
@@ -687,7 +691,12 @@ export async function exportNearBodiesReference() {
   bridge.populate(people); real.populate(people);
   const bodies = bridge.nearPeople(JSON.stringify(record));
   const T = REFERENCE_NEAR, call = [MODES.assist, REFERENCE_PEOPLE.cruise, 0, 0, 0, 0];
-  const skins = RIDER_FILES_OF(record).map((file) => readSkin(readFileSync(new URL(`../FogCityVision/Resources/Scene/embarcadero/rider-${file.split('/').pop().replace(/\.glb$/, '')}.skin`, import.meta.url))));
+  // (the scene's skins, the riders' then the runners', in the near clips' order)
+  const sceneDir = new URL('../FogCityVision/Resources/Scene/embarcadero/', import.meta.url);
+  const listed = JSON.parse(readFileSync(new URL('scene.json', sceneDir), 'utf8')).nearBodies.bodies;
+  const files = [...record.bodies, ...record.runners].map((b) => b.file);
+  if (listed.length !== files.length || listed.some((b, i) => !b.source.endsWith(files[i]))) throw new Error('the scene\'s near bodies are not the record\'s: run node visionos/tools/export-scene.mjs');
+  const skins = listed.map((b) => readSkin(readFileSync(new URL(b.skin, sceneDir))));
   const weight = (part, v, j) => [0, 1, 2, 3].reduce((w, k) => w + (part.joints[v * 4 + k] === j ? part.weights[v * 4 + k] : 0), 0);
   const picksOf = (skin) => ['Bip01_Head', 'Bip01_L_Foot', 'Bip01_R_Hand'].map((name) => {
     const j = skin.header.joints.findIndex((joint) => joint.name === name);
@@ -709,7 +718,7 @@ export async function exportNearBodiesReference() {
       i += NEAR_ROW.length + n * NEAR_PLAY.length;
     }
     if (mine.length !== theirs.length) throw new Error(`tick ${tick}: the stand-ins' near bodies are not the game's`);
-    if (tick % T.every === 0) rows.push({ tick, rows: mine });
+    if (tick < T.until ? tick % T.every === 0 : T.poseAt.includes(tick)) rows.push({ tick, rows: mine });
     if (!T.poseAt.includes(tick)) continue;
     for (let i = 0; i < theirs.length;) {
       const n = theirs[i + NEAR_ROW.length - 1], row = theirs.slice(i, i + NEAR_ROW.length + n * NEAR_PLAY.length);
@@ -718,9 +727,9 @@ export async function exportNearBodiesReference() {
       body.root.updateMatrixWorld(true);
       const meshes = [];
       body.root.traverse((o) => { if (o.isSkinnedMesh) meshes.push(o); });
-      const bones = meshes[0].skeleton.bones;
-      if (meshes.length !== skin.parts.length || meshes.some((m, p) => m.geometry.getAttribute('position').count * 3 !== skin.parts[p].positions.length)) throw new Error(`${record.bodies[b].file}: the game's body is not the skin`);
-      if (bones.map((x) => x.name).join() !== skin.header.joints.map((j) => j.name).join()) throw new Error(`${record.bodies[b].file}: the game's bones are not the skin's joints`);
+      const bones = posedBones(body.root);
+      if (meshes.length !== skin.parts.length || meshes.some((m, p) => m.geometry.getAttribute('position').count * 3 !== skin.parts[p].positions.length)) throw new Error(`${files[b]}: the game's body is not the skin`);
+      if (bones.map((x) => x.name).join() !== skin.header.joints.map((j) => j.name).join()) throw new Error(`${files[b]}: the game's bones are not the skin's joints`);
       const picks = picksOf(skin);
       poses.push({
         tick, row,
@@ -730,10 +739,11 @@ export async function exportNearBodiesReference() {
       });
     }
   }
-  return { source: 'waterfront/promenade/view.js, src/render/player-body.ts, src/render/human-feet.ts, waterfront/promenade/glances.mjs', row: NEAR_ROW, play: NEAR_PLAY,
-    bodies, call, ticks: T.ticks, every: T.every, rows, poses, boneNames: NEAR_REFERENCE_BONES };
+  // (and joggers among them, in the view's runner bodies: a jogger's body is past the riders')
+  if (!poses.some((p) => p.row[1] >= record.bodies.length)) throw new Error('no jogger in a runner body among the posed: the reference cruise no longer passes one');
+  return { source: 'waterfront/promenade/view.js, src/render/player-body.ts, src/render/human-feet.ts, waterfront/promenade/glances.mjs, waterfront/promenade/runners/index.js', row: NEAR_ROW, play: NEAR_PLAY,
+    bodies, runnersFrom: record.bodies.length, call, ticks: T.ticks, every: T.every, until: T.until, rows, poses, boneNames: NEAR_REFERENCE_BONES };
 }
-const RIDER_FILES_OF = (record) => record.bodies.map((b) => b.file);
 
 export const BOARDING_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-boarding.json', import.meta.url);
 /**
