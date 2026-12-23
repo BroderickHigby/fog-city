@@ -4,6 +4,7 @@
 // stops the drive: every card sits to the side and goes away by itself.
 import { MP, MP_KEYS, capacity, ordinal, raceTime } from './protocol.mjs';
 import { createSay } from './say-view.js';
+import { createTagView } from './tag-view.js';
 
 const STYLE = `
 #mp-panel { position: fixed; top: 70px; right: 22px; width: 340px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 88px); overflow-y: auto; overscroll-behavior: contain;
@@ -138,6 +139,7 @@ export function createUi({ $, courses, on, slotColour }) {
   leaveBtn.onclick = () => on.leave();
   const players = el('ul', { ariaLabel: 'Drivers in this room' });
   const sayStrip = createSay({ hud, onSay: (id) => { const r = on.say(id); if (r?.message) say(r.message, r.ok === false); } });
+  const tagView = createTagView({ hud, on: on.tag, say });
   const courseSelect = el('select', { ariaLabel: 'Race course' }, ...courses.map((c) => el('option', { value: c.id, textContent: c.name + ' · ' + c.km + ' km' + (c.laps > 1 ? ' · ' + c.laps + ' laps' : '') })));
   const raceBtn = el('button', { type: 'button', className: 'main', textContent: 'Start a race' });
   raceBtn.onclick = () => { const r = on.propose(courseSelect.value); if (r?.message) say(r.message, r.ok === false); else close(); };
@@ -145,7 +147,7 @@ export function createUi({ $, courses, on, slotColour }) {
   const quitBtn = el('button', { type: 'button', textContent: 'Leave the race', hidden: true });
   quitBtn.onclick = () => on.quit();
   const room = el('div', { hidden: true }, el('div', { className: 'row' }, codeLine, roomKind), el('div', { className: 'row' }, inviteBtn, leaveBtn),
-    el('h3', { textContent: 'Drivers' }), players, el('h3', { textContent: 'Say · ' + MP_KEYS.say.toUpperCase() }), sayStrip.buttons(() => close()), el('h3', { textContent: 'Race' }), el('div', { className: 'row' }, courseSelect, raceBtn), raceLine, quitBtn);
+    el('h3', { textContent: 'Drivers' }), players, el('h3', { textContent: 'Say · ' + MP_KEYS.say.toUpperCase() }), sayStrip.buttons(() => close()), el('h3', { textContent: 'Race' }), el('div', { className: 'row' }, courseSelect, raceBtn), raceLine, quitBtn, ...tagView.panel);
   room.style.cssText = 'display:flex;flex-direction:column;gap:8px';
 
   const closeBtn = el('button', { type: 'button', className: 'x', ariaLabel: 'Close', textContent: '×' });
@@ -199,6 +201,7 @@ export function createUi({ $, courses, on, slotColour }) {
 
   return {
     panel, open, close, toggle,
+    tag: tagView,
     toggleSay: sayStrip.toggle, sayKey: sayStrip.key,
     isOpen: () => !panel.hidden,
     say,
@@ -329,6 +332,6 @@ export function createUi({ $, courses, on, slotColour }) {
       setTimeout(() => item.remove(), 5200);
     },
     info: () => ({ open: !panel.hidden, note: note.textContent, offer: offer.hidden ? null : offerText.textContent, count: count.hidden ? null : count.textContent, status: status.hidden ? null : status.textContent,
-      standings: standings.hidden ? null : [...standings.children].map((li) => li.textContent), result: result.hidden ? null : [...resultList.children].map((li) => li.textContent), button: openBtn.textContent }),
+      standings: standings.hidden ? null : [...standings.children].map((li) => li.textContent), result: result.hidden ? null : [...resultList.children].map((li) => li.textContent), button: openBtn.textContent, tag: tagView.info() }),
   };
 }

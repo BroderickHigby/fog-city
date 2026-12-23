@@ -46,6 +46,15 @@ The messages and the rules both ends share are in `waterfront/multiplayer/protoc
 
 `node scripts/qa/waterfront/multiplayer-friend.mjs` plays all of this in a browser against a scripted friend.
 
+## Tag
+
+`tag.mjs`: a game for the open city with no course and no start line. One driver starts it from the panel, the
+others get an offer (Y joins and brings them beside a player). One driver is "it" and passes it on by getting
+within 7 m of another; whoever has been free the longest after 3 minutes wins. The room decides who is tagged
+from the places the cars send anyway. A driver in a race cannot join, and a race takes its drivers out of tag.
+The numbers are `TAG` in `waterfront/multiplayer/protocol.mjs`.
+`node scripts/qa/waterfront/multiplayer-tag.mjs` plays a round in a browser against a scripted driver.
+
 ## Who is online
 
 Every open game (not only those in a room) keeps one more socket, to `/mp/online` (`online.mjs`; client

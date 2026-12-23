@@ -7,6 +7,7 @@
 // A connection is { send(text), close(code, reason) }. The host calls join() once it knows who the
 // player is, message() for each text frame, leave() when the socket closes, and tick() a few times a second.
 import { MP, RACE, SAY_EVERY_MS, COURSE_RULE, capacity, cleanCar, cleanPose, decode, encode, isOpenRoom, isSay } from '../../waterfront/multiplayer/protocol.mjs';
+import { createTag } from './tag.mjs';
 
 const nameKey = (name) => name.toLowerCase().replace(/[_-]/g, '');
 
@@ -21,6 +22,7 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
     const text = encode(message);
     for (const p of players.values()) if (p !== except) send(p, text);
   }
+  const tag = createTag({ now, players, broadcast, send, racing: (slot) => ['grid', 'countdown', 'racing'].includes(race.phase) && race.entrants.has(slot) });
   const publicPlayer = (p) => ({ i: p.slot, name: p.name, car: p.car, member: p.signedIn });
 
   // ------------------------------------------------------------------------------------------ the race
@@ -48,7 +50,7 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
     const turn = race.id % entrants.length, order = [...entrants.slice(turn), ...entrants.slice(0, turn)];
     const grid = {};
     order.forEach((slot, k) => { grid[slot] = k; });
-    for (const slot of entrants) Object.assign(players.get(slot), { metre: 0 });
+    for (const slot of entrants) { players.get(slot).metre = 0; tag.leave(slot); }
     race = { phase: 'grid', id: race.id, course: race.course, by: race.by, byName: race.byName, grid, entrants: new Set(entrants), ready: new Set(), until: now() + RACE.gridMs };
     tellRace();
   }
@@ -198,6 +200,7 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
       broadcast({ t: 'join', p: publicPlayer(player) }, player);
       // (where everyone is now, so the newcomer's street is not empty until each car's next message)
       for (const p of players.values()) if (p !== player && p.pose) send(player, { t: 'p', i: p.slot, c: 0, s: p.pose, f: p.flags });
+      if (tag.on) send(player, tag.view());
       onChange(players.size);
       return player;
     },
@@ -207,6 +210,7 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
       players.delete(player.slot);
       if (closeCode) { try { player.conn.close(closeCode, reason); } catch { /* gone already */ } }
       broadcast({ t: 'leave', i: player.slot });
+      tag.leave(player.slot);
       if (!players.size) race = { phase: 'idle' }; else dropFromRace(player);
       onChange(players.size);
     },
@@ -232,8 +236,10 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
             out.m = Math.round(player.metre * 10) / 10;
           }
           broadcast(out, player);
+          tag.moved(player.slot);
           return;
         }
+        case 'tag': tag.action(player, m.a); return;
         case 'ping': send(player, { t: 'pong', c: Number.isFinite(m.c) ? m.c : 0, now: t }); return;
         case 'honk':
           if (t - player.honkAt < 250) return;
@@ -258,6 +264,7 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
     tick() {
       const t = now();
       for (const p of [...players.values()]) if (t - p.heard > MP.idleMs) this.leave(p, 4000, 'idle');
+      tag.tick();
       const r = race;
       if (r.phase === 'gather' && t >= r.until) { if (r.in.size) toGrid(); else setIdle(); }
       else if (r.phase === 'grid' && t >= r.until) toCountdown();
