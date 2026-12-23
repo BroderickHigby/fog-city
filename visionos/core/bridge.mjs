@@ -313,6 +313,18 @@ export function createBridge(sliceText, options = {}) {
      * streetcars().cars or -1 in a doorway, seated 0 or standing 1, the body, x, y, z, yaw).
      */
     streetcarRiders: () => core.streetcarRidersPacked(),
+    /**
+     * The Powell–Hyde cable car line as JSON text ({ cars, tables: [{ id, name, x, y, z, heading }],
+     * view: { nearM, peopleM, viewM }, fields }; drive-core.mjs cableCarInfo), or "null" when the
+     * drive has none. A table's heading is where its deck is turned after the last tick.
+     */
+    cableCars: () => JSON.stringify(core.cableCarInfo()),
+    /**
+     * The cable cars after the last tick (drive-core.mjs cableCarsPacked): CABLE_CAR_FIELDS for each
+     * car, in the order of cableCars().cars (its body on the slot, heading, pitch, its board (1:
+     * Powell & Market), 1 while the crew push it round, the table it stands on or -1, its speed).
+     */
+    cableCarPoses: () => core.cableCarsPacked(),
     /** The rivals between their last two ticks (alpha 0..1): POSE_FIELDS for each, one after another. */
     rivals: (alpha) => core.rivalsPacked(alpha),
     /**

@@ -102,8 +102,9 @@ import { createBayFm } from './bay-fm.mjs';
 import { createParkLife, PARK_PART, PARK_SHAPES, PARK_HAIR, PARK_PROPS, PARK_PROP } from './park-life.mjs';
 import { createKites } from './kites.mjs';
 import { createTrailLife } from './trail-life.mjs';
+import { createCableCars, restoreCableLine, cityCableLine, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES } from './cable-cars.mjs';
 
-export const CORE_VERSION = 50;
+export const CORE_VERSION = 51;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -569,6 +570,7 @@ export { DOG_VIEW, PIGEON_VIEW, ANIMALS, ANIMAL_ROW };
 export { NEAR_VIEW, NEAR_ROW, NEAR_PLAY };
 export { BOAT_KINDS, BOAT_ROW, BOATS_VIEW, DOCKED_LANE, AIR_TAXI_ROW, AIR_TAXIS_VIEW };
 export { ART_LEVELS, ART_REACH_M, LOOP_REACH, STALLS };
+export { CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES };
 /**
  * The eye the bay's boats and the air taxis are posed for (boats.js grows a far sloop or launch by
  * its distance from the camera; the air taxis' view picks and details them by it): the headset's,
@@ -703,6 +705,13 @@ export function createDriveCore(source, options = {}) {
   const pavement = sides ? sides.contactWith(curbs.contact) : curbs.contact;
   const ground = (x, z) => roadGround(world, x, z);
   const terrainGround = (x, z) => meshGroundHeight(world, x, z);
+  // The Powell–Hyde cable car line (waterfront/cable-car; core/cable-cars.mjs), which the race
+  // crosses at Hyde & Bay: the game's own service on the line as main.js builds it, from the
+  // slice's record of it or on a whole-city context's own streets, ground and signals. None in the
+  // headless race, nor with `cableCars: false` (to compare what a tick costs without them).
+  const cable = harness || options.cableCars === false ? null : context?.roads
+    ? createCableCars(cityCableLine(context.roads, ground, context.intersections?.controls), { ground })
+    : slice.cableCars ? createCableCars(restoreCableLine(slice.cableCars), { ground }) : null;
   // The decks a wheel can stand on (core/decks.mjs; main.js wheelDeck): the south waterfront's
   // (the slice's `decks`; a whole-city context brings the game's own, `southDeck`), else Pier 39's
   // entrance platforms. Their top over the kerb's base is kerb to a tyre (main.js `curbs.contact`).
@@ -952,6 +961,21 @@ export function createDriveCore(source, options = {}) {
    * `crossings ? crossings.crossing.concat(promenade.state.crossing) : []`).
    */
   const crossing = () => (!crowd ? NO_ONE : crossings ? crossings.crossing.concat(crowd.crossing) : crowd.crossing);
+  /**
+   * main.js movingPeople: those crossing, then the points along each cable car within 260 m of the
+   * cab where the tick began (`for (const p of cablecars.yieldPoints()) if (Math.abs(p.x - car.x) <
+   * 260 && Math.abs(p.z - car.z) < 260) movingPeople.push(p);`), so the traffic and the guided cab
+   * give way to a cable car on its rails as to people crossing. The cars' points are taken once a
+   * tick, before the cab moves (moving() is first called there: the guide's pace, else the tick's start).
+   */
+  let yielding = NO_ONE, yieldTick = -1;
+  function moving() {
+    if (yieldTick !== tick) {
+      yieldTick = tick;
+      yielding = cable ? cable.yieldPoints().filter((p) => Math.abs(p.x - car.x) < CABLE_CARS.yieldM && Math.abs(p.z - car.z) < CABLE_CARS.yieldM) : NO_ONE;
+    }
+    return yielding.length ? crossing().concat(yielding) : crossing();
+  }
   // The people who walk the side streets' pavements and the Ferry Building's market hall (main.js
   // `neighborhoodWalkers`, made once with the page: promenade/neighborhood-walks.mjs over the side
   // streets' kerb stream): the game's own module over the drive's stream and city, the record's
@@ -1557,8 +1581,8 @@ export function createDriveCore(source, options = {}) {
     for (const c of cones) if (Math.hypot(car.x - c.x, car.z - c.z) < CONES.reachM) out.push(c);
     return out;
   }
-  /** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the roadside, the south waterfront, the market's tables, the public art, the parked cars, the traffic, the streetcars, the kerb cars). */
-  const around = (point) => [...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...kerbNearby(point)];
+  /** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the roadside, the south waterfront, the market's tables, the public art, the parked cars, the traffic, the streetcars, the cable cars, the kerb cars). */
+  const around = (point) => [...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];
   // (what a rival meets on the street: the fixtures and props still standing, each solid; only the player's car knocks one over)
   const STANDING = Object.freeze({ speed: 0, lateral: 0 });
   function streetNear(point) {
@@ -1846,6 +1870,8 @@ export function createDriveCore(source, options = {}) {
     rail = rails ? railsAtStart(rails) : null;
     railBodies = {};
     railHeld = null;
+    // (and the cable cars stand round the line as the game loaded them: main.js restart, cablecars.reset)
+    cable?.reset();
     // (and the people stand where they stood when the game loaded: the crowd's state made anew)
     crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;
     // (and its animals: the dogs beside their walkers and the pigeons at home, as the view first has them)
@@ -1987,7 +2013,7 @@ export function createDriveCore(source, options = {}) {
     raceFx = harness || options.raceFx === false ? null : createSliceRaceFx({ ground, surface: (x, z) => surface.kind(x, z) });
     // (race/index.js: the opening race keeps kerb-parked cars off its street, main.js kerbCars: both kinds)
     // (race/index.js at the grid: the streetcars that would enter the course wait short of it, rail-hold.mjs)
-    railHeld = rails ? railHoldFor(race.course) : null;
+    railHeld = rails || cable ? railHoldFor(race.course) : null;
     if (race.course.opening) {
       const zones = courseKeepOut(race.course);
       fleet?.keepOut(zones);
@@ -2310,6 +2336,8 @@ export function createDriveCore(source, options = {}) {
       stepPlayground(guided);
       return frame();
     }
+    // (main.js step: the cable cars' points the traffic gives way to, taken before the cab moves)
+    moving();
     const handbrake = clamp(finite(raw.handbrake), 0, 1);
     const raceTune = Boolean(race?.keyMap());
     // (Ride Along's driver gives the car's own input, gas and the service brake, as main.js passes
@@ -2350,6 +2378,8 @@ export function createDriveCore(source, options = {}) {
     if (traffic) obstacles.push(...traffic.nearby(car));
     // (main.js nearbyObjects: the streetcars after the traffic; the bodies the cab meets kept for their update)
     obstacles.push(...railsNear(car, true));
+    // (then the cable cars: their fixed circles, the cars rail-bound)
+    if (cable) obstacles.push(...cable.nearby(car));
     if ((kerbCars.length || life) && !harness) obstacles.push(...kerbNearby(car));
     // (main.js step: `race.filter` over what is near the car: after a put-back the race lets it through other cars for its grace)
     if (race) obstacles = [...race.filter(obstacles), ...race.obstacles(car)];
@@ -2391,12 +2421,14 @@ export function createDriveCore(source, options = {}) {
     // step. It gives way to the people crossing, `movingPeople`. In a race it gives way to the
     // field's cars as to the player's: race-traffic.mjs yieldToRacers hands them to traffic.update
     // as its `others`.)
-    traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);
+    traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear);
     // (main.js step: `crossings?.step(car, traffic.vehicles, simTick);`, the people at the crosswalks
     // after the traffic, looking out for the cab and the traffic's cars)
     if (crossings) crossings.step(car, traffic.vehicles, tick + 1);
     // (main.js step: then the streetcars, `streetcars.update(contacts, car, railVehicles, driven)`)
     stepRails(contacts);
+    // (main.js step: then the cable cars, `cablecars.update({ dt: DT, vehicles: cableVehicles, people: guests, aspect, driven })`)
+    stepCable();
     // (traffic-view.js update: each drawn car's lamps, after the cars moved)
     stepLamps();
     // (and the race's cars' lamps, as race/index.js's frame hands each view its brake)
@@ -2411,9 +2443,12 @@ export function createDriveCore(source, options = {}) {
     // (main.js step: `const residents=neighborhoodWalkers?.step(walking.player ?? car,car,walking.player,DT) ?? [];`,
     // after the transit's riders and the page's shops, and among the crowd's guests)
     residents = streetWalkers ? streetWalkers.step(car, DT) : NO_ONE;
+    // (main.js step: `guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,...,residents,...)`,
+    // each tick before the crowd's step; the cable cars' next update looks out for these)
+    cableGuests = guests();
     if (crowd) {
       people.before?.(before);
-      stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, guests(), null);
+      stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, cableGuests, null);
     }
     // (main.js step, after the crowd's: a stop for traffic is given its time, a blow is charged, and the ride moves on)
     if (shift) shift.after(car, before, result.advanced, guide.waitingFor, guided);
@@ -2594,14 +2629,14 @@ export function createDriveCore(source, options = {}) {
     const slow = clamp(finite(brake), 0, 1);
     const within = (d) => clamp(d + finite(lane), -width / 2 + 1.4, width / 2 - 1.4);
     let stop = finishStop, offset = within(way.lane(near.s)), speed = pace;
-    // (main.js step: `movingPeople`, the people crossing as the crowd's last tick left them)
-    const moving = crossing();
+    // (main.js step: `movingPeople`, the people crossing as the crowd's last tick left them, and the cable cars near)
+    const movingNow = moving();
     // (main.js step: `let pedestrianLimit = pedestrianSpeedLimit(car, movingPeople, 23.8)`, and again
     // from the lane the cab is making for when that is not where it is. The pace is the player's,
     // where the game's own guide asks for all the road allows.)
     const pedestrianLimit = (lane) => {
-      let limit = pedestrianSpeedLimit(car, moving, pace);
-      if (moving.length && Math.abs(lane - near.d) > 0.25) limit = pedestrianSpeedLimit({ ...way.at(near.s, lane), speed: car.speed }, moving, limit);
+      let limit = pedestrianSpeedLimit(car, movingNow, pace);
+      if (movingNow.length && Math.abs(lane - near.d) > 0.25) limit = pedestrianSpeedLimit({ ...way.at(near.s, lane), speed: car.speed }, movingNow, limit);
       return limit;
     };
     // (a shift, main.js step: the cab stands while its rider comes to it, gets in or gets out, and
@@ -2611,12 +2646,12 @@ export function createDriveCore(source, options = {}) {
       // (main.js step, tour mode: in a shift a fare's stop, else the finish's stop where the game has a fare's)
       const stopping = shift ? fareNow.stopping : readRule(near);
       stop = shift ? fareNow.stop : stopping ?? finishStop;
-      offset = within(guide.passing.update(way, near, car, traffic.vehicles, fleet?.cars ?? [], moving, stop, DT));
+      offset = within(guide.passing.update(way, near, car, traffic.vehicles, fleet?.cars ?? [], movingNow, stop, DT));
       const limit = pedestrianLimit(offset);
       const mergingAtCurb = curbMergeBlocked(way, near, car, offset, stop, traffic.vehicles);
       speed = standStill || mergingAtCurb ? 0 : followingSpeed(car, traffic.vehicles, limit, { route: way, pos: near, lane: offset });
       if (pace >= 0.8 && !standStill && speed < 0.8 && Math.abs(car.speed) < 1 && !guide.waitingFor) guide.waitingFor = limit < 0.8 ? 'crosswalk' : 'traffic';
-    } else if (moving.length) {
+    } else if (movingNow.length) {
       // (a quiet street's assisted drive gives way to people too)
       speed = pedestrianLimit(offset);
     }
@@ -2808,6 +2843,50 @@ export function createDriveCore(source, options = {}) {
     }
     rail = stepStreetcars(rails, rail, { contacts, bodies: railBodies, vehicles, driven: null, held: race ? railHeld : null });
     railBodies = {};
+  }
+  /**
+   * The cable cars' tick (main.js step, after the streetcars'): `cableVehicles`, each moving
+   * traffic car (railVehicles: `v.state && !v.taken && v.active !== false`; no stray or parked taxi
+   * here) as two circles along it, then the cab; `people`, the guests the last tick left (main.js
+   * `guests` before it is made again this tick: at first the kite fliers, main.js `guests =
+   * trailLife.fliers`); the signals at the tick the game has counted; a race's hold, as the
+   * streetcars'. Then index.js view, the game's once a drawn frame, here once a tick from the cab.
+   */
+  let cableGuests = null;
+  function stepCable() {
+    if (!cable) return;
+    const vehicles = [];
+    const addVehicle = (st, hl = 2.3, hw = 0.95) => {
+      const sx = Math.sin(st.heading), cz = -Math.cos(st.heading);
+      vehicles.push({ x: st.x + sx * hl * 0.55, z: st.z + cz * hl * 0.55, r: hw }, { x: st.x - sx * hl * 0.55, z: st.z - cz * hl * 0.55, r: hw });
+    };
+    for (const v of traffic?.vehicles ?? []) if (v.state && !v.taken && v.active !== false) addVehicle(v.state, v.model?.dimensions?.halfLength, v.model?.dimensions?.halfWidth);
+    addVehicle(car, CAR.halfLength, CAR.halfWidth);
+    cable.setHold(race ? railHeld : null);
+    cable.update({ dt: DT, vehicles, people: cableGuests ?? (trailLife ? trailLife.fliers : NO_ONE), tick: tick + 1 });
+    cable.view(car);
+  }
+  /**
+   * CABLE_CAR_FIELDS for each of the six cable cars after the last tick (core/cable-cars.mjs
+   * packed), or none without the line.
+   */
+  function cableCarsPacked() {
+    return cable ? cable.packed().map((v) => finite(v)) : [];
+  }
+  /**
+   * The cable car line as the app sets it up, or null without it: the cars' ids, the tables' ids
+   * and where each table's deck is turned now (index.js draw: the heading of the car last turned on
+   * it, its departure heading at first), the view's distances, and the fields of cableCarsPacked.
+   */
+  function cableCarInfo() {
+    if (!cable) return null;
+    return {
+      source: 'waterfront/cable-car', cars: cable.state.cars.map((c) => c.id), tables: CABLE_CAR_TABLES.map((id, i) => {
+        const t = cable.route.tables.find((k) => k.id === id);
+        return { id, name: t.name, x: t.x, y: t.y, z: t.z, heading: cable.tableHeadings()[i] };
+      }),
+      view: { nearM: CABLE_CARS.nearM, peopleM: CABLE_CARS.peopleM, viewM: CABLE_CARS.viewM }, fields: CABLE_CAR_FIELDS,
+    };
   }
   /** STREETCAR_FIELDS for each car after the last tick (index.js draw: carPose, the doors open only at a terminal), or none without the line. */
   /**
@@ -3039,9 +3118,11 @@ export function createDriveCore(source, options = {}) {
      * (tour-traffic.mjs info). Null without traffic.
      */
     waiting: () => (guide ? { kind: guide.waitingFor, greenIn: guide.signalWait, passing: guide.passing.info() } : null),
-    trafficInfo, trafficPacked, streetcarInfo, streetcarsPacked, streetcarRidersPacked,
+    trafficInfo, trafficPacked, streetcarInfo, streetcarsPacked, streetcarRidersPacked, cableCarInfo, cableCarsPacked,
     /** The streetcars' service state (service.mjs) and their track (alignment.mjs), for tests; null without the line. */
     get streetcars() { return rail; },
+    /** The cable cars' service (core/cable-cars.mjs: state, nearby, yieldPoints, events), for tests; null without the line. */
+    get cableCars() { return cable; },
     rails,
     /** The F line's riders on foot and aboard after the last tick (riders index.mjs people()), for tests; empty without the crowd. */
     get transitPeople() { return transitPeople; },

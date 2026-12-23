@@ -53,6 +53,9 @@ import { restoreTraffic } from '../core/slice-traffic.mjs';
 import { SLICE_FORMAT, SLICE_FORMAT_VERSION, WATER_SURVEYS, restoreWorld } from '../core/slice-world.mjs';
 import { SLICES, COURSE_LINE } from '../core/slices.mjs';
 import { gameCredits } from './credits.mjs';
+import { cableLineRecord } from '../core/cable-cars.mjs';
+import { buildCableRoute } from '../../waterfront/cable-car/route.mjs';
+import * as turnaroundSite from '../../waterfront/hyde-pier/turnaround-site.mjs';
 
 const root = new URL('../../', import.meta.url);
 const tilesDir = new URL('public/tiles/sf/', root);
@@ -710,6 +713,20 @@ function sliceTraffic(def, { loaded, world, roads, route, points, wide, markings
   return { record, game };
 }
 
+/**
+ * The Powell–Hyde cable car line as main.js makes it (`createCablecars(scene, { roads, ground, site:
+ * turnaroundSite, ... })`, index.js `buildCableRoute(roads, ground, site)`, main.js's ground
+ * roadGround) on the game's whole city, with each of its signals' phase groups from main.js's
+ * intersections (core/cable-cars.mjs cableLineRecord). The line runs on Powell, Jackson, Hyde and
+ * Washington, up to 1.7 km from the drive's ways and across the race's at Hyde & Bay, so the slice
+ * carries the line itself, not those streets and their ground.
+ */
+function cableCarsRecord(loaded) {
+  const { world, roads, intersections } = loaded;
+  const route = buildCableRoute(roads, (x, z) => roadGround(world, x, z), turnaroundSite);
+  return cableLineRecord(route, intersections.controls);
+}
+
 function typed(v) {
   return v instanceof Float32Array ? 'Float32Array' : v instanceof Uint8Array ? 'Uint8Array' : v ? 'Array' : null;
 }
@@ -938,6 +955,8 @@ export async function exportSlice(id = 'embarcadero') {
     southContacts,
     // (the public art the drive can see or meet: what the cab meets of it, and where the game shows which model)
     publicArt,
+    // (the Powell–Hyde cable car line, which the race crosses at Hyde & Bay: built on the whole city as main.js builds it)
+    cableCars: cableCarsRecord(loaded),
     landmarks,
     render: { tiles: drawTiles },
     audio: {

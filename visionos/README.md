@@ -1370,7 +1370,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
   `tools/capture-streetcar-signs.mjs` (`--check` in the Node job). The kit mixes their poses
   between ticks (`StreetcarPose`); a car that turned about at its terminal or was put there is
   drawn where it is. Not carried: the night glow of the cabin and its lamps, the cab's own riding of a car
-  (`foot-moves`), and the cable cars and Muni metro, which are off this course. What it costs:
+  (`foot-moves`), and the Muni metro, which is off this course (the cable cars are below). What it costs:
   without a JIT, about 200 ticks a pass (the two cars passing each other mid-block) take 4 to
   6.5 ms in Node where a tick otherwise takes 0.7 ms: each car's look ahead sweeps its front
   along 60 m and more of rail against the other car on the next track, the game's code as it
@@ -1416,6 +1416,36 @@ Only rendering, head tracking, comfort and native input live in Swift.
   between ticks. On the reference drive at most 11 are inside at once (6,700 to 9,300
   triangles a body). Not carried: the cabin's night glow on them, and the near bodies' own
   boarding steps (`waterfront/boarding`).
+- **The Powell–Hyde cable cars.** The web game runs six cable cars on the Powell–Hyde line
+  (`waterfront/cable-car/`: Powell & Market up Powell, Jackson and Hyde to the Hyde & Beach
+  turntable and back down Washington, 6.8 km). The opening race crosses Hyde St at Bay St, 210 m
+  below the turntable, and the line runs up to 1.7 km from the drive's ways. The core
+  (`core/cable-cars.mjs`) runs the game's own service on the game's own line: `route.mjs`
+  `buildCableRoute` on the whole city with `main.js`'s ground and the Hyde pier's turnaround
+  site, carried in the slice as the game makes it (`cableCars`: the path every metre, its 83
+  crossings, 67 stops, 67 signals and the two tables, 313 KB; a whole-city context builds it
+  again) and each signal's phase group from `main.js`'s intersections, so `service.mjs`
+  `stepCableCars` sees the same aspects as the game's (`signalAspect` on the tick). As in
+  `main.js`, the core steps the cars after the streetcars with the traffic as two circles a car
+  and the cab as the vehicles they stop short of (the game's strays and parked taxi are not
+  carried), and the last tick's guests as the people; the cab's step meets each car as four fixed circles along
+  its body (`index.js` `nearby`, passed over by a body above its roof); the traffic gives way to
+  three points along each car within 260 m of the cab, as it gives way to people on a
+  crossing; a race holds the cars off its course where `race/rail-hold.mjs` holds the street
+  (`setHold`); a new drive spaces the cars round the line again. `index.js` draws with three.js,
+  which the core has not, so its few lines of glue (the lift over the street and the raised
+  Hyde & Beach platform, the circles and points, the board each car shows, the tables turned
+  to the cars standing on them when the line is made) are mirrored under the drift guard. A
+  Node test runs `index.js` itself beside the core for 150 s of assisted cruise among the
+  traffic and finds the same service state on every tick, the same circles, points, poses,
+  boards and table decks; another stands the cab across the inbound rails at Hyde & Bay and
+  watches a car stop 2.99 m short of it after 134.7 s. The bridge hands the app the line's
+  tables and view (`cableCars`) and each car's pose, board, push and table a tick
+  (`cableCarPoses`, `CABLE_CAR_FIELDS`); `-cableCars NO` drives without them. On the reference
+  drive no car comes within 130 m of the cab, so its frames are unchanged. Not yet drawn in
+  the app (the track, cars, turntables, riders and crews come next), and not carried: the
+  player's own ride on a car (`cablecar-jump/`), the bell, wheels' clatter and the cable's hum
+  (the core sends the game's `bell` and `clack` events), and the night glow of its windows.
 - **Taxi shifts.** The launcher's third drive: the web game's fares along the waterfront, from
   the Ferry Building on. The game books a ride with its own dispatch (`city-dispatch.mjs`
   `createCityDispatch`) over the streets it can reach; here those are the course's own 31
@@ -1913,6 +1943,18 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     `scene.json` counts their triangles; the drift guard pins the lines of `main.js`,
     `streetcar/index.js` and `cabin/index.js` (the range, the cap, the poses' order) the
     core and the app follow, and `characterFor`'s body.
+  - the Powell–Hyde cable cars (`cable-cars.spec-node.mjs`, 7 tests): the slice's line is
+    `buildCableRoute` on the whole city (path, crossings, stops, signals, tables), its phase
+    groups give `signalAspect`'s aspect on sampled ticks, and the course meets it at Hyde & Bay;
+    the game's `createCablecars` run beside the core for 150 s of assisted cruise among the
+    traffic has the same service state on every tick and the same circles, yield points,
+    poses, pushes, tables and decks every 30 ticks; the boards `index.js` draws are the core's;
+    a race holds the cars as `setHold(railHoldFor(course))` holds the game's, none waits on the
+    course, and a new drive starts the line over; a car stops short of the cab across its rails
+    and the cab meets it; the traffic is handed the cars' points within 260 m after the people
+    crossing, as `main.js` hands them; and the bridge and the bundle tell the app the same. The
+    drift guard pins the lines of `main.js`, `race/index.js`, `cable-car/index.js` and
+    `model.js` the core follows.
   - the aprons, pier floors and decks (`decks.spec-node.mjs`): the slice's decks are parts of
     the game's own plan and were checked; the core's tyre height equals `main.js`'s, put
     together on the whole city with its page modules, at every point 2 m along and 0.5 m across
@@ -4078,7 +4120,8 @@ stand as the game's, the tall broadleaf on the left forked where the game's is, 
 where the lightest level was flat cards (`/mnt/project-files/visionos/park-groves-game-vs-app.jpg`);
 the leaves still read greyer than the game's, the leaf look of hardware item 76. The lightest level the scenery holds past the band keeps its chunk's two tints a chunk;
 hardware item 51 asks whether the frame holds. The park's people, dogs and games (`park life`, all moving) are left out of
-the capture as the course's moving people are; they are not carried yet.
+the capture as the course's moving people are; the core runs them and the app draws them on their own (the groups in the
+parks, above).
 
 Standing props cost nothing more to draw: their triangles stay in their chunk's parts. The
 parts of a chunk that hold props (sign faces, bark, leaves, a signal's kit: materials that are

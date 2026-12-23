@@ -11,7 +11,7 @@
   "waterfront/bay-water/shore-distance.png": "50ba3aae42890215c6919a336e28cff990101770d4e2360f4599c543b9b60685",
   "waterfront/bay-water/shore.mjs": "5253969ae2a2e8be5a45247dd824f858cbea37fbe2fe996ed206843dae89e6e2",
   "public/tiles/sf/boundary.json": "9de2e557d8eb8461e199a521b006ee45867bbabf2e5519d06d7ad7b27d69aa0d",
-  "visionos/FogCityVision/Resources/embarcadero.slice.json": "5d6262f0f0590babdf2afe8f5ffa2e6d2b37729ce401ab4bf2aae5803dab22b1",
+  "visionos/FogCityVision/Resources/embarcadero.slice.json": "1bf13e95c418980395e3a23a6299b3494416481d00146860195e3d49413dd1b9",
   "waterfront/bay-water/lanes.mjs": "68058cf5d71d315b3cbd0937ccd303cb66249b820098d939810e00803e92e50e",
   "waterfront/bay-water/index.js": "5305b7e191fdb564d91788aa930de7deeadc696174f5d43acbd2ce313e720e03",
   "waterfront/bay-water/boats.js": "8477056e00aa57421ff890799242ff651c92b1b2da79d88fd952eaff81e56dc8",
@@ -7547,6 +7547,6 @@
  "capturedWith": {
   "browser": "chromium 158.0.8127.88",
   "platform": "linux",
-  "seconds": 14
+  "seconds": 16
  }
 }

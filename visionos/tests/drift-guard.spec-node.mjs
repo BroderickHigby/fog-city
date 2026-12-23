@@ -629,7 +629,7 @@ test('the kerb-parked cars are still filled, drawn, met and shoved as main.js an
   assert.ok(nearby.indexOf('...street.nearby(point)') > 0 && nearby.indexOf('...parked.nearby(point)') > nearby.indexOf('...street.nearby(point)'));
   assert.ok(main.includes('body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)],'), 'the rivals meet them too');
   assert.ok(core.indexOf('if (fleet) obstacles.push(...fleet.nearby(car));') > core.indexOf('let obstacles = harness ? [] : obstaclesNear(car);'));
-  assert.ok(core.includes('street: harness ? null : around,') && core.includes('const around = (point) => [...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...kerbNearby(point)];'));
+  assert.ok(core.includes('street: harness ? null : around,') && core.includes('const around = (point) => [...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
   // -- shoved: after the roadside's props, before the race hears of the tick's contacts
   const order = ['street.update(DT, contacts);', 'parked.update(contacts, peopleNear);', 'race.impacts(contacts);'].map((line) => main.indexOf(line));
   assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], 'main.js step order');
@@ -772,7 +772,7 @@ test('the moving traffic is still made, met, stepped and started again as main.j
   // -- stepped: after the parked cars, the kerb cars and the race's contacts, with the tick the game has already counted
   const order = ['simTick++;', 'parked.update(contacts, peopleNear);', 'city.streetLife.step?.(contacts, world, DT, peopleNear);', 'race.impacts(contacts);', 'traffic.update(contacts, car, simTick, movingPeople, [], peopleNear);'].map((line) => main.indexOf(line));
   assert.ok(order[0] > 0 && order.every((at, i) => i === 0 || at > order[i - 1]), 'main.js step order');
-  const stepped = ['shoveParked(contacts);', 'shoveKerb(contacts);', 'race?.impacts(contacts);', 'traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);', 'tick++;\n    speedHistory.push(car.speed);'].map((line) => core.indexOf(line));
+  const stepped = ['shoveParked(contacts);', 'shoveKerb(contacts);', 'race?.impacts(contacts);', 'traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear);', 'tick++;\n    speedHistory.push(car.speed);'].map((line) => core.indexOf(line));
   assert.ok(stepped[0] > 0 && stepped.every((at, i) => i === 0 || at > stepped[i - 1]));
   // -- a new drive: the cars start on their own streets again
   const restart = main.slice(main.indexOf("$('restart').onclick = () => {"), main.indexOf("$('restart').onclick = () => {") + 700);
@@ -838,10 +838,10 @@ test('the assisted drive among traffic still keeps the road rules as main.js kee
     'const stopping = rule && rule.s < finishStop.s ? rule : null;',
     'guide.waitingFor = stopping && Math.abs(stopping.s - near.s) < 4 && Math.abs(car.speed) < 1 ? stopping.kind : null;',
     "guide.signalWait = guide.waitingFor === 'signal' ? secondsToGreen(guide.controls, stopping.node, stopping.edge, tick + 1) : null;",
-    'let limit = pedestrianSpeedLimit(car, moving, pace);',
-    'if (moving.length && Math.abs(lane - near.d) > 0.25) limit = pedestrianSpeedLimit({ ...way.at(near.s, lane), speed: car.speed }, moving, limit);',
+    'let limit = pedestrianSpeedLimit(car, movingNow, pace);',
+    'if (movingNow.length && Math.abs(lane - near.d) > 0.25) limit = pedestrianSpeedLimit({ ...way.at(near.s, lane), speed: car.speed }, movingNow, limit);',
     'stop = shift ? fareNow.stop : stopping ?? finishStop;',
-    'offset = within(guide.passing.update(way, near, car, traffic.vehicles, fleet?.cars ?? [], moving, stop, DT));',
+    'offset = within(guide.passing.update(way, near, car, traffic.vehicles, fleet?.cars ?? [], movingNow, stop, DT));',
     'const limit = pedestrianLimit(offset);',
     'const mergingAtCurb = curbMergeBlocked(way, near, car, offset, stop, traffic.vehicles);',
     'speed = standStill || mergingAtCurb ? 0 : followingSpeed(car, traffic.vehicles, limit, { route: way, pos: near, lane: offset });',
@@ -857,7 +857,7 @@ test('the assisted drive among traffic still keeps the road rules as main.js kee
   // (the streets the cab follows: main.js `navigation`, the course until a ride's streets take its place)
   assert.ok(core.includes('const way = navigation;') && core.includes('let navigation = route;'));
   // (the rule's tick is the one the traffic is stepped with)
-  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);'));
+  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear);'));
   // -- the stalled cab stood on the clear stretch: a new car there, its rules started over, and that tick moves nothing
   const put = main.slice(main.indexOf('function recoverCab(safePose) {'), main.indexOf('function recoverCab(safePose) {') + 900);
   for (const line of ['tourStall.reset();\n    passing.reset();\n    car = makeCar(p.x,p.z,p.heading,p.y);', 'suspension = restingSuspension(wheelSupports(car,tireHeight));', 'ruleState = {};\n    waitingFor = null;'])
@@ -871,7 +871,7 @@ test('the assisted drive among traffic still keeps the road rules as main.js kee
   assert.ok(core.includes('const stopping = shift ? fareNow.stopping : readRule(near);'));
   assert.ok(core.includes('if (guide && guide.readAt !== tick + 1) readRule(navigation.nearest(car.x, car.z));'));
   // -- what stands near a point, for that clear stretch and for the race's cars
-  assert.ok(core.includes('const around = (point) => [...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...kerbNearby(point)];'));
+  assert.ok(core.includes('const around = (point) => [...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
   // -- the wait at a red light as the game's dashboard words it
   assert.ok(read('waterfront/instruments.js').includes("const light='Green in '+signalWait+' s';"));
 });
@@ -942,7 +942,7 @@ test('the traffic is still shown, tinted and turned as traffic-view.js does, and
   assert.ok(index.includes('yieldToRacers(traffic, () => (ACTIVE.includes(state.phase) ? [...(dax ? [dax.car] : []), ...others.map((it) => it.d.car)] : []));'));
   assert.ok(rules.includes('const wrapped = (contacts, player, tick, people, _others, ...rest) => update(contacts, player, tick, people, racers(), ...rest);'));
   assert.ok(session.includes('racers: () => (RACE_ACTIVE.includes(state.phase) ? rivals.map((it) => it.d.car) : []),'));
-  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);'));
+  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear);'));
   // -- among the street's vehicles the race counts a near miss of one, and lets its car through them for a put-back's grace
   assert.ok(main.includes('knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi]));'), 'the race filters what the car\'s step meets');
   const filter = [
@@ -1094,7 +1094,7 @@ test('the moving cars\' stop lamps are still lit as traffic-view.js and taxi-lig
   assert.ok(mine.every((at, i) => at > 0 && (i === 0 || at > mine[i - 1])), `the core's lamps (${mine})`);
   assert.equal(TRAFFIC_VIEW.drawM, 310);
   // (the lamps after the traffic moved, as the game's frame draws after its ticks; dark again on a new drive)
-  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);\n    // (main.js step: `crossings?.step(car, traffic.vehicles, simTick);`, the people at the crosswalks\n    // after the traffic, looking out for the cab and the traffic\'s cars)\n    if (crossings) crossings.step(car, traffic.vehicles, tick + 1);\n    // (main.js step: then the streetcars, `streetcars.update(contacts, car, railVehicles, driven)`)\n    stepRails(contacts);\n    // (traffic-view.js update: each drawn car\'s lamps, after the cars moved)\n    stepLamps();'));
+  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear);\n    // (main.js step: `crossings?.step(car, traffic.vehicles, simTick);`, the people at the crosswalks\n    // after the traffic, looking out for the cab and the traffic\'s cars)\n    if (crossings) crossings.step(car, traffic.vehicles, tick + 1);\n    // (main.js step: then the streetcars, `streetcars.update(contacts, car, railVehicles, driven)`)\n    stepRails(contacts);\n    // (main.js step: then the cable cars, `cablecars.update({ dt: DT, vehicles: cableVehicles, people: guests, aspect, driven })`)\n    stepCable();\n    // (traffic-view.js update: each drawn car\'s lamps, after the cars moved)\n    stepLamps();'));
   assert.ok(core.includes('traffic?.reset();\n    standLamps();'));
   assert.ok(core.includes('lamps: { tail: TRAFFIC_LAMPS.tail, full: FLEET_EMISSIVE.brake },'));
   // -- the weather: the game sets its lamps for the weather it shows, and the scene is exported in DRIVE_WEATHER
@@ -1281,9 +1281,9 @@ test('the people on the pavements are still made, stepped, given way to and told
   assert.ok(read('waterfront/passenger-door.mjs').includes('let fraction = 0, previousTime = 0, previousMode = null;'));
   const from = core.indexOf('function advance(raw, driver, auto = false) {');
   const own = [
-    'traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);',
+    'traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear);',
     'stepLamps();',
-    'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, guests(), null);',
+    'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, cableGuests, null);',
     'tick++;\n    speedHistory.push(car.speed);',
   ].map((line) => core.indexOf(line, from));
   assert.ok(from > 0 && own[0] > from && own.every((at, i) => i === 0 || at > own[i - 1]), `drive-core.mjs advance: ${own.join(' ')}`);
@@ -1291,7 +1291,7 @@ test('the people on the pavements are still made, stepped, given way to and told
   assert.ok(main.includes('const movingPeople = crossings ? crossings.crossing.concat(promenade.state.crossing) : [];'));
   assert.ok(crowd.includes("state.crossing=active.filter(w=>w.mode==='cross'&&w.crossing?.len>2);"));
   assert.ok(core.includes('const crossing = () => (!crowd ? NO_ONE : crossings ? crossings.crossing.concat(crowd.crossing) : crowd.crossing);'));
-  assert.ok(core.includes('const moving = crossing();'));
+  assert.ok(core.includes('const movingNow = moving();'));
   // -- a new drive: the state made anew, with the drive's own traffic for the crowd to watch
   assert.ok(core.includes('crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;'));
   assert.ok(squash(main).includes('roadside: street, traffic: traffic.vehicles, curbTop,'));
@@ -1581,7 +1581,7 @@ test('the taxi shift still books, drives, settles and words a fare as main.js, i
     'if (shift) shiftBefore(guided);',
     'if (driver) raw = driver();',
     'const atDoor = Boolean(shift && fareNow.handlingDoor);\n    if (atDoor) input = { throttle: 0, steer: 0, brake: 1, actions: 0 };',
-    'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, guests(), null);',
+    'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, cableGuests, null);',
     'if (shift) shift.after(car, before, result.advanced, guide.waitingFor, guided);',
     'if (shift && tick % FARES.hailEvery === 0) shift.lookForHail(car, guided);',
   ], 'drive-core.mjs, a shift\'s tick');
@@ -1999,9 +1999,9 @@ test('the streetcars still run, meet the cab and the traffic, hold for a race an
   inOrder(core, [
     'return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || surface.height(x, z);',
     'traffic?.reset();', 'rail = rails ? railsAtStart(rails) : null;', 'railHeld = null;',
-    'railHeld = rails ? railHoldFor(race.course) : null;',
+    'railHeld = rails || cable ? railHoldFor(race.course) : null;',
     'if (traffic) obstacles.push(...traffic.nearby(car));', 'obstacles.push(...railsNear(car, true));',
-    'traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);', 'stepRails(contacts);',
+    'traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear);', 'stepRails(contacts);',
     'return { x: middle.x, z: middle.z, m: far + Math.hypot(1.25, RAIL_SPEC.car.width / 2) + 0.15 + 0.5, lookS: Math.max(...RAIL_SERVICE.lookahead) };',
     'rail = stepStreetcars(rails, rail, { contacts, bodies: railBodies, vehicles, driven: null, held: race ? railHeld : null });',
     'railBodies = {};',
@@ -2093,7 +2093,7 @@ test('the streetcars still run, meet the cab and the traffic, hold for a race an
   inOrder(core, [
     'const others = crowd.passenger?.visible ? guests().concat(crowd.passenger) : guests();',
     'transit?.reset();', 'transitPeople = crowd && transit ? transit.people() : NO_ONE;',
-    'stepTransit();', 'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, guests(), null);',
+    'stepTransit();', 'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, cableGuests, null);',
     'const transit = rails ? createStreetcarRiders({ alignment: rails, get state() { return rail; } }, { ground, stripTop: railStoneTop(curbs.segments) }) : null;',
     'transit.step(car);', 'transitPeople = transit.people();',
   ], 'drive-core.mjs (the riders)');
@@ -2169,13 +2169,13 @@ test('the people at the crosswalks are still made, stepped, given way to and dra
     'list.sort((a, b) => a.d - b.d || a.w.id - b.w.id);',
     'crosswalksMade = people?.crosswalks && streets?.intersections ? people.crosswalks(streets.intersections) : null;',
     'crossings = crowd ? crosswalksMade : null;', 'crossings?.reset();',
-    'traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);',
+    'traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear);',
     'if (crossings) crossings.step(car, traffic.vehicles, tick + 1);',
     'stepRails(contacts);', 'stepTransit();',
-    'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, guests(), null);',
+    'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, cableGuests, null);',
   ], 'drive-core.mjs (the people at the crosswalks)');
   inOrder(core, [
-    'const moving = crossing();',
+    'const movingNow = moving();',
     'const everyone = [...(crossings?.crossing ?? NO_ONE), ...(crowd?.people ?? NO_ONE)].map((person) => ({ x: person.x, z: person.z, r: 0.35 }));',
   ], 'drive-core.mjs (the guided cab and the people at the crosswalks)');
   assert.deepEqual(missed, [], 'lines of the game or of the core that have moved');
@@ -5422,4 +5422,100 @@ test("the bay's water is still the game's water shader as bay-water.mjs bakes it
   const tool = read('visionos/tools/bay-water.mjs');
   assert.ok(tool.includes('positions.set([u * half, wakes.y, back - shape.length / 2], k * 3);'), "the boat's frame: its middle at the origin, its bow toward -z");
   assert.ok(read('waterfront/bay-water/shader.js').includes('float back = L * 0.5 - ahead;'), "the game's boat place is its middle");
+});
+
+test('the cable cars still run, meet the cab, give way to and are given way by the traffic, hold for a race and are drawn as main.js and cable-car/index.js do', () => {
+  const index = read('waterfront/cable-car/index.js'), model = read('waterfront/cable-car/model.js');
+  const race = read('waterfront/race/index.js'), core = read('visionos/core/drive-core.mjs'), mine = read('visionos/core/cable-cars.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // (the game: made on main.js's ground with the Hyde & Beach site; met after the streetcars; its
+  // points handed to the traffic with the people crossing, within 260 m of the cab; stepped after
+  // the streetcars with the traffic and the cab as circles and the last tick's guests; back round
+  // the line on a restart; held by a race as the streetcars are)
+  inOrder(main, [
+    "import * as turnaroundSite from './hyde-pier/turnaround-site.mjs';",
+    'const ground = (x, z) => roadGround(world, x, z);',
+    "const cablecars = createCablecars(scene, { roads, ground, site: turnaroundSite, quality: low ? 'low' : 'high',",
+    "let transitPeople = transit.people(), guests = trailLife.fliers;",
+    '...parked.nearby(point), ...traffic.nearby(point), ...streetcars.nearby(point), ...cablecars.nearby(point),',
+    "rails: (held) => { streetcars.setHold?.(held); cablecars.setHold?.(held); },",
+    'cablecars.reset();',
+    'simTick++;',
+    'const movingPeople = crossings ? crossings.crossing.concat(promenade.state.crossing) : [];',
+    'if (walking.player && !walking.aboard) movingPeople.push(walking.player);',
+    'for (const p of cablecars.yieldPoints()) if (Math.abs(p.x - car.x) < 260 && Math.abs(p.z - car.z) < 260) movingPeople.push(p);',
+    'traffic.update(contacts, car, simTick, movingPeople, [], peopleNear);',
+    'streetcars.update(contacts, aboard ? null : car, railVehicles, driven);',
+    'const cableVehicles = [];',
+    'const addVehicle = (st, hl = 2.3, hw = 0.95) => {',
+    'const sx = Math.sin(st.heading), cz = -Math.cos(st.heading);',
+    'cableVehicles.push({ x: st.x + sx * hl * 0.55, z: st.z + cz * hl * 0.55, r: hw }, { x: st.x - sx * hl * 0.55, z: st.z - cz * hl * 0.55, r: hw });',
+    'for (const v of railVehicles) if (v.state && !v.taken && v.active !== false) addVehicle(v.state, v.model?.dimensions?.halfLength, v.model?.dimensions?.halfWidth);',
+    'if (!aboard) addVehicle(car, CAR.halfLength, CAR.halfWidth);',
+    'cablecars.update({ dt: DT, vehicles: cableVehicles, people: walking.player ? guests.concat(walking.player) : guests,',
+    'aspect: (node, edge) => signalAspect(intersections.controls, node, edge, simTick), driven: cableDriven });',
+    'guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people());',
+    'cablecars.view(camera, dt, onCableNow ?',
+  ], 'main.js');
+  inOrder(race, ["case 'grid': {", 'body?.rails?.(railHoldFor(course));', "case 'end':", 'body?.rails?.(null);'], 'race/index.js');
+  // (index.js's glue, which core/cable-cars.mjs mirrors)
+  inOrder(index, [
+    'const NEAR_M = 170, PEOPLE_M = 140, VIEW_M = 1400;',
+    'export const ROOF_CLEAR = 0.1;',
+    'export function makeLift(site) {', 'const [hx, hz] = site.turntable;', 'const d = Math.hypot(x - hx, z - hz);',
+    'const w = d < 44 ? 1 : d > 60 ? 0 : 1 - (d - 44) / 16;', 'return 0.245 + 0.205 * w;',
+    'const route = buildCableRoute(roads, ground, site);', 'const headings = tableHeadings(route);',
+    'let s = initialCableState(route, { cars: 6 });',
+    'mesh.rotation.y = -headings[t.id].depart;',
+    'const p = cablePose(route, c, headings);', 'return { ...p, y: p.y + lift(p.x, p.z) };',
+    'if (poseState !== state) { poseList = state.cars.map(poseOf); poseState = state; }',
+    'const inbound = c.mode === \'table\' ? (c.table.id === \'hyde\') === (c.table.turn > 0.5) : c.s > route.outbound;',
+    'if (c.mode === \'table\') tablesTurn[c.table.id] = p.heading;',
+    'const pushing = c.mode === \'table\' && c.table.phase === \'turn\';',
+    'for (const t of tables) if (tablesTurn[t.id] !== undefined) t.mesh.rotation.y = -tablesTurn[t.id];',
+    'nearby(point) {', 'if (Math.abs(p.x - point.x) > 30 || Math.abs(p.z - point.z) > 30) continue;', 'for (const a of [-3.15, -1.05, 1.05, 3.15]) {',
+    'if (point.y !== undefined && point.y > ground(x, z) + lift(x, z) + CAR.height + ROOF_CLEAR) continue;', 'out.push({ x, z, r: 1.24, person: false });',
+    'yieldPoints() {', 'for (const a of [-4, 0, 4]) out.push({ x: p.x + p.tx * a, z: p.z + p.tz * a, heading: p.heading, v: c.v, cable: true });',
+    'setHold(fn) { railHold = typeof fn === \'function\' ? fn : null; },',
+    'state = stepCableCars(route, state, { ...input, held: railHold });',
+    "if ((lastBell.get(c.id) ?? c.bell) < c.bell) events.push({ kind: 'bell', id: c.id, x: p.x, y: p.y, z: p.z, count: c.bell - lastBell.get(c.id) });",
+    "if ((lastClack.get(c.id) ?? c.clack) < c.clack) events.push({ kind: 'clack', id: c.id, x: p.x, y: p.y, z: p.z, v: c.v });",
+    'if (events.length > 40) events = events.slice(-40);',
+    'for (let i = 0; i < P.count; i += 6) { const d = (P.xs[i] - x) ** 2 + (P.zs[i] - z) ** 2; if (d < best) best = d; }',
+    'visible = api.trackDistance(o.x, o.z) < VIEW_M;', 'if (visible) draw(lastView, time);',
+    'reset() { state = fresh(); lastBell.clear(); lastClack.clear(); events = []; },',
+    'draw({ x: 0, z: 0 }, 0);',
+  ], 'cable-car/index.js');
+  assert.ok(model.includes('export const CAR = Object.freeze({ length: 8.4, width: 2.44, height: 3.2,'), 'model.js CAR');
+  // (the core's mirror of it, and its place in the core's tick)
+  inOrder(mine, [
+    'export function makeLift(site) {', 'const [hx, hz] = site.turntable;', 'const d = Math.hypot(x - hx, z - hz);',
+    'const w = d < 44 ? 1 : d > 60 ? 0 : 1 - (d - 44) / 16;', 'return 0.245 + 0.205 * w;',
+    'const p = cablePose(route, c, headings);', 'return { ...p, y: p.y + lift(p.x, p.z) };',
+    'if (Math.abs(p.x - point.x) > 30 || Math.abs(p.z - point.z) > 30) continue;', 'for (const a of [-3.15, -1.05, 1.05, 3.15]) {',
+    'if (point.y !== undefined && point.y > ground(x, z) + lift(x, z) + CABLE_CARS.carHeight + CABLE_CARS.roofClear) continue;',
+    'for (const a of [-4, 0, 4]) out.push({ x: p.x + p.tx * a, z: p.z + p.tz * a, heading: p.heading, v: c.v, cable: true });',
+    'state = stepCableCars(route, state, { dt, vehicles, people, aspect: aspectAt(tick), driven: null, held: railHold });',
+    'const inbound = c.mode === \'table\' ? (c.table.id === \'hyde\') === (c.table.turn > 0.5) : c.s > route.outbound;',
+  ], 'core/cable-cars.mjs');
+  inOrder(core, [
+    'obstacles.push(...railsNear(car, true));', 'if (cable) obstacles.push(...cable.nearby(car));',
+    'traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear);',
+    'stepRails(contacts);', 'stepCable();',
+    'cableGuests = guests();',
+    'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, cableGuests, null);',
+    'for (const v of traffic?.vehicles ?? []) if (v.state && !v.taken && v.active !== false) addVehicle(v.state, v.model?.dimensions?.halfLength, v.model?.dimensions?.halfWidth);',
+    'addVehicle(car, CAR.halfLength, CAR.halfWidth);',
+    'cable.setHold(race ? railHeld : null);',
+  ], 'drive-core.mjs');
+  assert.deepEqual(missed, [], 'lines of the game or of the app that have moved');
 });
