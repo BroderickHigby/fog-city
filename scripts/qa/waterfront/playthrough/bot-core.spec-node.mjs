@@ -52,6 +52,19 @@ test('the driver pulls up at a stop and says so when it stands there', () => {
   assert.ok(past.reverse > 0 && past.throttle === 0, 'gone past: it backs up');
 });
 
+test('a stop that the path comes to later is not braked for on the way past it, and is not backed away from', () => {
+  // (the path goes north past a stop on the far side of the street, round a block, and back south to it in 300 m)
+  const stop = { x: 3, z: -10, heading: Math.PI };
+  const by = driveInput(car({ speed: 12 }), straight, SKILLS.average, { stop: { ...stop, along: 300 } });
+  assert.ok(by.limit > 12 && by.throttle > .9 && by.brake === 0 && by.reverse === 0, `it drives on round the block: ${JSON.stringify(by)}`);
+  // (a stop given only by where it is: near when the car is, as before)
+  const crow = driveInput(car({ speed: 12 }), straight, SKILLS.average, { stop });
+  assert.ok(crow.limit < 12 && crow.brake > 0, `${JSON.stringify(crow)}`);
+  // (facing north, 12 m short of a stop that faces south: the stop is in front of the car, so it goes on to it)
+  const facing = driveInput(car({ x: 3 }), straight, SKILLS.average, { stop: { ...stop, z: -12 } });
+  assert.ok(facing.reverse === 0 && facing.throttle > 0 && !facing.arrived, `${JSON.stringify(facing)}`);
+});
+
 test('things on the road are measured along the path, round a bend too', () => {
   const [a] = alongPath(straight, [thing({ x: 2, z: -20 })], 60);
   assert.ok(Math.abs(a.along - 20) < .01 && Math.abs(a.lat - 2) < .01);

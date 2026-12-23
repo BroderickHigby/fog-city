@@ -61,7 +61,8 @@ export function speedPlan(path, top, lat, brake, reach = 130) {
  * One look at the road and what the driver does about it.
  * car: { x, z, heading, speed, lateral, yawRate }. path(d): the pose d metres ahead on what the car follows.
  * skill: a SKILLS entry. opt: { top (speed cap now), offset (m to the right of the path to aim at), stop
- * ({ x, z, heading, along (m to it on the path) } to pull up at, or null), noise (rad added to the aim) }.
+ * ({ x, z, heading, along (m to it on the path, when the path is known that far) } to pull up at, or null),
+ * noise (rad added to the aim) }.
  * Returns { throttle 0..1, brake 0..1, reverse 0..1, steer -1..1, arrived }.
  */
 export function driveInput(car, path, skill, opt = {}) {
@@ -79,11 +80,18 @@ export function driveInput(car, path, skill, opt = {}) {
     // (ahead of the car's nose, along the stop's own direction)
     const along = dx * Math.sin(stop.heading) - dz * Math.cos(stop.heading);
     const remaining = Number.isFinite(stop.along) ? stop.along : along;
-    if (remaining < look + 10 || dist < look + 10) {
+    // (with the metres to it on the path, a stop that the path comes to later, round a block or back after a
+    // U-turn, is not near while the car passes it on the way: the daily shift's beacon on California St is on the
+    // far side of the street as the route first goes by, and the bot stood on the brakes there, backed into the
+    // parked cars, and never went round the block. Without them, the stop is near when the car is.)
+    const near = Number.isFinite(stop.along) ? remaining < look + 10 : remaining < look + 10 || dist < look + 10;
+    // (the car's nose the stop's way: a car that faces the other way has the stop in front of it, not behind)
+    const sameWay = Math.cos(wrap(car.heading - stop.heading)) > 0;
+    if (near) {
       // Near: aim at the stop itself, come down to a walk, and stand on it.
       if (dist > 2.2) aim = { x: stop.x, z: stop.z, heading: stop.heading };
       limit = Math.min(limit, Math.sqrt(2 * 2.2 * Math.max(0, dist - 1.4)) + (dist > 4 ? 1 : 0));
-      if (along < -5 && dist > 4) {
+      if (along < -5 && dist > 4 && sameWay) {
         // Gone past: back up to it.
         reverse = Math.abs(car.speed) > 2 && car.speed > 0 ? 0 : .5;
         limit = 0;
