@@ -27,7 +27,7 @@ const CSS = `
 /**
  * The page. src: { carried() (a copy of the item in the cab, or null), item(id) (items.mjs), away() (m to the owner, or
  * null), totals(), shelf(), log(), go() (set the waypoint: true when set), keep() (keep it now: true when kept),
- * touch() }. Returns { badge(), render(host) }.
+ * touch(), paused() (the clock waits: a fare shift) }. Returns { badge(), render(host) }.
  */
 export function createPage(src) {
   addStyle('lost-page-css', CSS);
@@ -41,7 +41,7 @@ export function createPage(src) {
     keep.addEventListener('click', () => { if (src.keep()) redraw(); });
     host.append(el('div', { class: 'lp-card lf-now' },
       el('div', { class: 'lf-head' }, el('span', { class: 'lf-glyph', text: item.glyph }), el('b', { text: item.name }),
-        el('span', { class: 'lp-pill', text: clockText(c.left) + ' left', style: { marginLeft: 'auto', '--t': TONES.blue } })),
+        el('span', { class: 'lp-pill', text: clockText(c.left) + (src.paused?.() ? ' left · waits in your shift' : ' left'), style: { marginLeft: 'auto', '--t': TONES.blue } })),
       el('p', { class: 'lp-muted', text: item.found }),
       el('div', { class: 'lp-row' }, el('span', { text: 'Owner', style: { whiteSpace: 'nowrap' } }), el('b', { text: whereText(c) + (c.district ? ', ' + c.district : ''), style: { textAlign: 'right' } })),
       el('div', { class: 'lp-row' }, el('span', { text: 'Give it back for', style: { whiteSpace: 'nowrap' } }), el('b', { text: money(c.cents) + (away !== null ? ' · ' + distanceText(away) + ' away' : '') })),

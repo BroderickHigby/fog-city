@@ -29,8 +29,8 @@ import { createPage } from './page.js';
 
 /** The record is written this long (s) after a change at the latest, and this often while only the clock moved. */
 const WRITE_S = 2, IDLE_WRITE_S = 10;
-/** The spot list takes this many edges a frame until it is ready (well under a millisecond). */
-const BUILD_EDGES = 1000;
+/** The spot list takes this many edges a frame until it is ready (about 40 frames, a few tenths of a millisecond each). */
+const BUILD_EDGES = 400;
 /** The last few fares' drop points and claims are kept (the `fare` event comes when the fare is over). */
 const TRIPS = 6;
 /** A rider's claim (regulars/) is looked at this often while they ride (ticks). */
@@ -120,7 +120,7 @@ export function attachLostFound(ctx) {
   ctx.hud?.slot?.('left', card.node, { order: 14 });
   const layer = createLayer({ carried: () => lf.live(), item: itemOf, pick: target, touch });
   let layerAdded = false, nextTry = 0;
-  const look = { clock: false, judge: false, foot: false, car: null, walker: null };
+  const look = { clock: false, judge: false, foot: false, shift: false, car: null, walker: null };
   const carLook = { x: 0, z: 0, speed: 0 }, footLook = { x: 0, z: 0 };
   /** Metres from the player (the car, or the walker on foot) to the owner, or null. */
   function awayNow() {
@@ -132,6 +132,8 @@ export function attachLostFound(ctx) {
   const page = createPage({
     carried: () => lf.carried(), item: itemOf, away: awayNow, totals: () => lf.totals(), shelf: () => lf.shelf(), log: () => lf.log(),
     go, keep: () => { const said = lf.keep(); tell(said); return said.length > 0; }, touch,
+    // (the clock waits in a fare shift: the panel itself is no hold, so the shift is what the page can name)
+    paused: () => Boolean(lf.carrying() && look.shift),
   });
 
   // ---------------------------------------------------------------- pay at a quiet moment
@@ -208,6 +210,7 @@ export function attachLostFound(ctx) {
     }
     read(g);
     gateOf(f.state, g, look);
+    look.shift = Boolean(f.state?.shift);
     if (lf.carrying()) { const said = lf.step(f.ticks, look); if (said.length) tell(said); }
     // the HUD line
     const c = lf.live();
