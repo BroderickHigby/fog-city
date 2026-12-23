@@ -150,8 +150,13 @@ test('the pad: the game reads it as the driver meant it', () => {
   assert.equal(go.buttons[7], 1);
   assert.ok(go.axes[0] > .5 && go.axes[0] < .6);
   // (LT brakes a rolling car; at a standstill it would reverse it, so the handbrake holds the car)
-  assert.deepEqual(padFor({ throttle: 0, brake: 1, steer: 0 }, false, 8).buttons, { 5: 0, 6: 1, 7: 0 });
-  assert.deepEqual(padFor({ throttle: 0, brake: 1, steer: 0 }, false, 0).buttons, { 5: 1, 6: 0, 7: 0 });
+  assert.deepEqual(padFor({ throttle: 0, brake: 1, steer: 0 }, false, 8).buttons, { 5: 0, 6: 1, 7: 0, 11: 0 });
+  assert.deepEqual(padFor({ throttle: 0, brake: 1, steer: 0 }, false, 0).buttons, { 5: 1, 6: 0, 7: 0, 11: 0 });
+  // (the kickdown, R3: pressed only with the gas down; never with the brake or the reverse)
+  assert.equal(go.buttons[11], 0, 'no kickdown unless the driver asks for it');
+  assert.equal(padFor({ throttle: 1, brake: 0, steer: 0, kickdown: true }).buttons[11], 1);
+  assert.equal(padFor({ throttle: 0, brake: 1, steer: 0, kickdown: true }, false, 8).buttons[11], 0);
+  assert.equal(padFor({ reverse: 1, steer: 0, kickdown: true }, false, 0).buttons[11], 0);
   assert.equal(padFor({ reverse: .7, steer: 0 }, false, 0).buttons[6], .7);
   const race = padFor({ throttle: 1, brake: 0, steer: -1, boost: true }, true, 30);
   assert.ok(race.axes[0] <= -.95 && race.buttons[4] === 1 && race.buttons[7] === 1 && race.buttons[6] === 0);

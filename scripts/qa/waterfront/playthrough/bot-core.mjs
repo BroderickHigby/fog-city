@@ -242,7 +242,9 @@ export function padFor(input, race = false, speed = 0) {
   const rolling = speed > .5;
   const lt = input.reverse ? clamp(input.reverse, 0, 1) : input.brake > 0 && rolling ? clamp(input.brake, 0, 1) : 0;
   const handbrake = !input.reverse && input.brake > 0 && !rolling ? 1 : 0;
-  return { axes: [axis, 0, 0, 0], buttons: { 5: handbrake, 6: lt, 7: lt ? 0 : clamp(input.throttle ?? 0, 0, 1) } };
+  // (R3, the right stick pressed, is the taxi's kickdown: more pull at full gas, as Shift on the keys; main.js)
+  const kickdown = input.kickdown && !lt && (input.throttle ?? 0) > 0 ? 1 : 0;
+  return { axes: [axis, 0, 0, 0], buttons: { 5: handbrake, 6: lt, 7: lt ? 0 : clamp(input.throttle ?? 0, 0, 1), 11: kickdown } };
 }
 
 /**

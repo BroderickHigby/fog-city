@@ -369,6 +369,9 @@ function think(i, w) {
   }
   const d = driveInput(c, path, { ...skill, top: plan.cap }, { top: plan.cap, offset: plan.offset, stop, noise: bot.wobble });
   const input = { throttle: d.throttle, brake: d.brake, reverse: d.reverse, steer: d.steer, arrived: d.arrived, limit: +d.limit.toFixed(1), hold: d.limit === 0, offset: plan.offset, why: plan.why };
+  // The kickdown (R3), as a player holds Shift for all the pull the cab has: when the goal asks for it, with the
+  // gas full down and the car still short of the speed the bot wants (a climb to a crest, a run at a jump).
+  if (g.kickdown && !racing) input.kickdown = d.throttle >= .95 && d.limit > v + 1;
   // Race buttons: a boost on a straight when a pip is ready, a drift through a tight bend (experts).
   if (racing && i.race.raceTune) {
     const ahead = path(60), bend = ahead ? Math.abs(wrap(ahead.heading - c.heading)) : 0;
