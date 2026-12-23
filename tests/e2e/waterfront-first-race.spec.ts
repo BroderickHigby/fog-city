@@ -37,7 +37,7 @@ type Info = {
   earnings: { cents: number; rides: number; recent: Record<string, number> };
 };
 type Near = { id: string; x: number; z: number; d: number };
-const LOOP_LINE = /^(rank|gig|flow|streets|relic|request|happening):/;
+const LOOP_LINE = /^(rank|gig|flow|streets|relic|request|happening|regular|lost|grip|viewer|angel):/;
 type Hooks = {
   info(): Info; advance(n: number): number; film(o: object | null): boolean; raceTest(o: object): { x: number; z: number; heading: number };
   vehiclesNear(x: number, z: number, r?: number): { parked: Near[]; traffic: Near[]; kerb: Near[] };

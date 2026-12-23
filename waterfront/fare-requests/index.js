@@ -144,7 +144,8 @@ export function attachFareRequests(ctx) {
         // (the fare shift sets the rider's mood in its own frame: ask it every few ticks, not every frame)
         let mood = null, known = pending.ticks >= MOOD_WAIT;
         if (!known && pending.ticks - pending.polled >= 6) { pending.polled = pending.ticks; const m = moodNow(pending.tripId); known = m.known; mood = m.mood; }
-        if (known) { pending = null; decide(g, mood); }
+        // (a rider another module has (regulars/: 'rider:<tripId>') asks for nothing here)
+        if (known) { const trip = pending.tripId; pending = null; if (!ctx.claimed?.('rider:' + trip)) decide(g, mood); }
       }
     }
     if (active) {

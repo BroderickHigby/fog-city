@@ -16,6 +16,11 @@
 //   request     50 when a rider's request is met (nothing when it is not)
 //   happening   what the happening says (e.xp), 40 to 250; 100 when it says nothing
 //   feat        what the feat says (e.xp), 25 to 400; 100 when it says nothing; once for each feat
+//   regular     what the regular's ride says (e.xp), 40 to 300; 120 when it says nothing
+//   lost        what the return says (e.xp), 30 to 200; 80 when it says nothing; nothing for an item kept
+//   grip        what the cable car run says (e.xp), 60 to 300; 150 when it says nothing
+//   viewer      what the look through a viewer says (e.xp), 30 to 200; 80 when it says nothing
+//   angel       an exit that paid: what it says (e.xp), 25 to 250; 50 when it says nothing; nothing for a stake or a fold
 // Repeating a thing is never a farm: what can be done once pays once, and award() keeps what was paid in
 // `seen` (the career record: record.mjs) so that a medal, a postcard, a relic or a district pays nothing twice,
 // also when the event comes again after another module's record was lost.
@@ -34,6 +39,11 @@ export const XP = Object.freeze({
   request: 50,
   happening: Object.freeze({ least: 40, most: 250, plain: 100 }),
   feat: Object.freeze({ least: 25, most: 400, plain: 100 }),
+  regular: Object.freeze({ least: 40, most: 300, plain: 120 }),
+  lost: Object.freeze({ least: 30, most: 200, plain: 80 }),
+  grip: Object.freeze({ least: 60, most: 300, plain: 150 }),
+  viewer: Object.freeze({ least: 30, most: 200, plain: 80 }),
+  angel: Object.freeze({ least: 25, most: 250, plain: 50 }),
 });
 
 export const MEDAL_TIER = Object.freeze({ bronze: 1, silver: 2, gold: 3 });
@@ -45,7 +55,8 @@ export const DAYS_KEPT = 60;
 /** The most ids kept of each kind: a guard, far above what the game has (50 relics, 40 postcards, 43 challenges, 41 districts). */
 const MOST = Object.freeze({ medals: 400, postcards: 400, relics: 400, districts: 200, feats: 400 });
 
-export const COUNTERS = Object.freeze(['fares', 'rideAlongs', 'fareMetres', 'races', 'wins', 'runs', 'dailies', 'chains', 'blocks', 'names', 'milestones', 'gigs', 'requests', 'happenings', 'feats']);
+export const COUNTERS = Object.freeze(['fares', 'rideAlongs', 'fareMetres', 'races', 'wins', 'runs', 'dailies', 'chains', 'blocks', 'names', 'milestones', 'gigs', 'requests', 'happenings', 'feats',
+  'regulars', 'returns', 'grips', 'viewers', 'exits']);
 
 /** What has been counted and paid so far: the part of the career record that award() reads and changes. */
 export function freshSeen() {
@@ -175,6 +186,28 @@ export function award(seen, type, e, env = {}) {
       c.feats++;
       return line('feat', named(e.xp, XP.feat), 'Feat', e.title);
     }
+    case 'regular': {
+      c.regulars++;
+      return line('regular', named(e.xp, XP.regular), 'A regular\'s ride', e.title);
+    }
+    case 'lost': {
+      if (!e.returned) return null;
+      c.returns++;
+      return line('lost', named(e.xp, XP.lost), 'Lost item returned', e.title);
+    }
+    case 'grip': {
+      c.grips++;
+      return line('grip', named(e.xp, XP.grip), 'Cable car run', e.title);
+    }
+    case 'viewer': {
+      c.viewers++;
+      return line('viewer', named(e.xp, XP.viewer), 'Coin viewer', e.title);
+    }
+    case 'angel': {
+      if (e.kind !== 'exit' || !(num(e.cents) > 0)) return null;
+      c.exits++;
+      return line('angel', named(e.xp, XP.angel), 'Angel exit', e.title);
+    }
     default: return null;
   }
 }
@@ -195,4 +228,9 @@ export const XP_GUIDE = Object.freeze([
   ['A rider\'s request met', XP.request + ' XP'],
   ['A happening', XP.happening.least + ' to ' + XP.happening.most + ' XP'],
   ['A feat', XP.feat.least + ' to ' + XP.feat.most + ' XP, once for each'],
+  ['A regular\'s ride', XP.regular.least + ' to ' + XP.regular.most + ' XP'],
+  ['A lost item returned', XP.lost.least + ' to ' + XP.lost.most + ' XP'],
+  ['A cable car run at the grip', XP.grip.least + ' to ' + XP.grip.most + ' XP'],
+  ['A coin viewer', XP.viewer.least + ' to ' + XP.viewer.most + ' XP'],
+  ['An angel exit that paid', XP.angel.least + ' to ' + XP.angel.most + ' XP'],
 ]);

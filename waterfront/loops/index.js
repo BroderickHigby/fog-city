@@ -8,6 +8,13 @@
 //   relics/          fifty hidden things to find
 //   loops-map/       the loops on the city map (L)
 //   loop-sounds/     the loops' sounds and gamepad rumble
+//   fare-requests/   what a rider asks for on the way          happenings/  things that happen in the city for a few minutes
+//   feats/           feats of driving to collect
+//   regulars/        riders who come back, with a story told over their rides
+//   lost-found/      what riders leave in the cab, and taking it back to them
+//   gripman/         a run at the grip of a Powell-Hyde cable car
+//   viewers/         coin viewers at the city's lookouts, with a tour guide that is sure of itself
+//   angel/           small stakes in the city's startups, paid out (or not) days later
 //   hud-notes/       the one queue all of them speak through
 //
 // Each module: attachX(ctx) returns { frame?(f), info?(), summary?(), sections? } or null.
@@ -18,6 +25,8 @@
 //             hud.slot(name, node, { order })      a place on the driving HUD: 'left', 'right' or 'chips' (hud.js)
 //             panel.open(sectionId?), panel.close(), panel.isOpen()   the Career panel (career/ owns it)
 //             storage               localStorage, or null in a private window: keep working without it
+//             claim(key, owner), release(key, owner), claimed(key)   one module says a thing is its own for now, so the
+//                                   others leave it alone. Keys: 'rider:<tripId>' (regulars/ has this rider: no request)
 //   f     = { dt (s, drawn-frame time, at most 0.1), ticks (sim ticks since the last frame, 60 a second: use these
 //             for game timers, so a paused or stepped sim does not run them), t (s since the loops began),
 //             g (the game this frame: ctx.get()), state (below) }
@@ -41,7 +50,9 @@
 // main.js ctx: { $, scene, camera, renderer, roads, world, ground(x, z), race, meter, params, storage, menu(open) (the pause menu:
 //   open it under a full-screen panel and the game is paused), touchScreen (a MediaQueryList: .matches on a touch device),
 //   geography: { world, roads, districts, boundary }, audio() (street audio or null),
-//   get(): { mode, car, walking, riding, vehicle, fare, menuOpen, cameraMode, autopilot, vehicles, weather, simTick },
+//   get(): { mode, car, walking, riding, vehicle, fare, menuOpen, cameraMode, autopilot, vehicles, weather, simTick,
+//            tram: null, or on a streetcar or cable car { id, system ('cable' or 'street'), gripman, grip, brake, bells } },
+//   cablecars (the Powell-Hyde line, cable-car/index.js: read info(), pose(id), route(); nothing else),
 //   act: { place(pose), travel(x, z) } }
 // Off with ?loops=off; never on in a trailer shot (?trailer=...).
 import { emitGameEvent, onGameEvent, recentGameEvents } from '../game-events.mjs';
@@ -59,6 +70,11 @@ import { attachLoopSounds } from '../loop-sounds/index.js';
 import { attachFareRequests } from '../fare-requests/index.js';
 import { attachHappenings } from '../happenings/index.js';
 import { attachFeats } from '../feats/index.js';
+import { attachRegulars } from '../regulars/index.js';
+import { attachLostFound } from '../lost-found/index.js';
+import { attachGripman } from '../gripman/index.js';
+import { attachViewers } from '../viewers/index.js';
+import { attachAngel } from '../angel/index.js';
 
 const MODULES = Object.freeze([
   ['career', attachCareer], ['gigs', attachGigs], ['flow', attachFlow], ['streets', attachStreets], ['relics', attachRelics],
@@ -67,6 +83,8 @@ const MODULES = Object.freeze([
   ['sounds', attachLoopSounds],
   // (wave 3: a rider's request, the city's happenings, feats)
   ['requests', attachFareRequests], ['happenings', attachHappenings], ['feats', attachFeats],
+  // (wave 4: regulars, lost and found, the cable car grip, coin viewers, angel stakes)
+  ['regulars', attachRegulars], ['lostfound', attachLostFound], ['gripman', attachGripman], ['viewers', attachViewers], ['angel', attachAngel],
 ]);
 /** A module is switched off after this many frames that threw. */
 const MAX_FAULTS = 3;
@@ -108,7 +126,20 @@ export function attachLoops(main) {
     close: () => { careerPanel()?.close?.(); },
     isOpen: () => Boolean(careerPanel()?.isOpen?.()),
   });
-  const ctx = { ...main, params, storage: main.storage ?? null, notes: { note }, emit: emitGameEvent, on: onGameEvent, state: () => state, hud: { slot: hud.slot }, panel };
+  // (claims: 'rider:<tripId>' and the like; an owner is a module id. A thing claimed by one is left alone by the others.)
+  const claims = new Map();
+  const claim = (key, owner) => {
+    if (typeof key !== 'string' || !key || typeof owner !== 'string' || !owner) return false;
+    const had = claims.get(key);
+    if (had && had !== owner) return false;
+    claims.set(key, owner);
+    if (claims.size > 200) claims.delete(claims.keys().next().value);
+    return true;
+  };
+  const release = (key, owner) => { if (claims.get(key) === owner) claims.delete(key); };
+  const claimed = (key) => claims.get(key) ?? null;
+  const ctx = { ...main, params, storage: main.storage ?? null, notes: { note }, emit: emitGameEvent, on: onGameEvent, state: () => state, hud: { slot: hud.slot }, panel,
+    claim, release, claimed };
 
   attachNotes({
     // (and while Dax's or Bay FM's caption covers the column the notes are in)
@@ -197,6 +228,8 @@ export function attachLoops(main) {
     },
     /** Start the per-module worst frame again (after the load has settled, before a measurement). */
     resetPerf() { for (const mod of mods) mod.max = 0; },
+    /** The claims held now: { key: owner } (tests). */
+    claims: () => Object.fromEntries(claims),
   });
   globalThis.__fogLoops = api;
   return api;

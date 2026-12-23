@@ -33,7 +33,7 @@ type Hooks = {
 };
 type Snapshot = { race: RaceInfo; wallet: Wallet };
 
-const LOOP_LINE = /^(rank|gig|flow|streets|relic|request|happening):/;
+const LOOP_LINE = /^(rank|gig|flow|streets|relic|request|happening|regular|lost|grip|viewer|angel):/;
 const loopCents = (w: Wallet) => Object.entries(w.recent).reduce((sum, [k, v]) => sum + (LOOP_LINE.test(k) ? v : 0), 0);
 /** The wallet without the loops' lines: the race money. */
 const raceMoney = (w: Wallet) => w.cents - loopCents(w);

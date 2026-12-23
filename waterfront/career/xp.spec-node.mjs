@@ -20,6 +20,11 @@ test('every event on the bus but the career\'s own is worth XP', () => {
     request: { id: 'scenic', tripId: 't1', title: 'Past the Painted Ladies', met: true, cents: 500 },
     happening: { id: 'h1', kind: 'drive-by', title: 'Food-truck rally', cents: 2000, xp: 120 },
     feat: { id: 'air-3s', title: 'Three seconds of air', xp: 150 },
+    regular: { id: 'r1', step: 2, title: 'Second ride', choice: 'a', cents: 900, xp: 140 },
+    lost: { id: 'l1', item: 'badge', title: 'A conference badge', returned: true, cents: 1500, xp: 90 },
+    grip: { id: 'g1', title: 'Powell & Market to Hyde & Beach', stops: 7, score: 82, cents: 3000, xp: 180 },
+    viewer: { id: 'v1', place: 'coit', title: 'Coit Tower viewer', flagged: 3, missed: 0, cents: 600, xp: 90 },
+    angel: { id: 'a1', deal: 'd1', kind: 'exit', title: 'An exit', cents: 40_000, xp: 120 },
   };
   for (const type of GAME_EVENTS.filter((t) => t !== 'rank')) {
     const a = award(freshSeen(), type, events[type]);
@@ -179,7 +184,7 @@ test('a fresh record has every counter at zero, and the guide names every way to
   assert.deepEqual(Object.keys(seen.counts), [...COUNTERS]);
   assert.ok(Object.values(seen.counts).every((v) => v === 0));
   assert.notEqual(freshSeen().medals, freshSeen().medals, 'each record has maps of its own');
-  assert.equal(XP_GUIDE.length, 14);
+  assert.equal(XP_GUIDE.length, 19);
   for (const [label, pays] of XP_GUIDE) assert.ok(label.length > 0 && /\d/.test(pays), label);
 });
 
@@ -207,4 +212,21 @@ test('a rider\'s request pays when it is met; a happening and a feat pay what th
   assert.equal(award(seen, 'feat', { id: 'air-3s', xp: 150 }), null, 'a feat pays once');
   assert.equal(award(seen, 'feat', { xp: 150 }), null, 'no id, no feat');
   assert.deepEqual([seen.counts.feats, seen.feats], [1, { 'air-3s': 1 }]);
+});
+
+test('wave 4: a kept lost item, an angel stake and a fold pay no XP; named XP is kept in its range', () => {
+  assert.equal(award(freshSeen(), 'lost', { id: 'l1', title: 'A badge', returned: false, cents: 0 }), null);
+  assert.equal(award(freshSeen(), 'angel', { id: 'a1', kind: 'stake', title: 'A stake', cents: -50_000 }), null);
+  assert.equal(award(freshSeen(), 'angel', { id: 'a1', kind: 'fold', title: 'Folded', cents: 0 }), null);
+  assert.equal(award(freshSeen(), 'angel', { id: 'a1', kind: 'exit', title: 'Acqui-hired for parts', cents: 0 }), null, 'an exit that paid nothing');
+  assert.equal(award(freshSeen(), 'regular', { id: 'r1', title: 'A ride', xp: 9999 }).xp, XP.regular.most);
+  assert.equal(award(freshSeen(), 'grip', { id: 'g1', title: 'A run', xp: 1 }).xp, XP.grip.least);
+  assert.equal(award(freshSeen(), 'viewer', { id: 'v1', title: 'A look' }).xp, XP.viewer.plain);
+  const seen = freshSeen();
+  award(seen, 'regular', { id: 'r1', title: 'A ride' });
+  award(seen, 'lost', { id: 'l1', title: 'A badge', returned: true });
+  award(seen, 'grip', { id: 'g1', title: 'A run' });
+  award(seen, 'viewer', { id: 'v1', title: 'A look' });
+  award(seen, 'angel', { id: 'a1', kind: 'exit', title: 'An exit', cents: 100 });
+  assert.deepEqual([seen.counts.regulars, seen.counts.returns, seen.counts.grips, seen.counts.viewers, seen.counts.exits], [1, 1, 1, 1, 1]);
 });

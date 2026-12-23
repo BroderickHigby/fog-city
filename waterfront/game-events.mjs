@@ -19,10 +19,16 @@
 //   request     { id, tripId, title, met, cents }                                 fare-requests/, a rider's request at the drop-off
 //   happening   { id, kind, title, cents, xp }                                    happenings/, a happening done in time
 //   feat        { id, title, xp }                                                 feats/, a feat done (once each)
+//   regular     { id, step, title, choice, cents, xp }                            regulars/, a regular's ride, at the drop-off
+//   lost        { id, item, title, returned, cents, xp }                          lost-found/, a lost item given back (returned) or kept
+//   grip        { id, title, stops, score, cents, xp }                            gripman/, a cable car run at the grip, at its end
+//   viewer      { id, place, title, flagged, missed, cents, xp }                  viewers/, a look through a coin viewer, at its end
+//   angel       { id, deal, kind: 'stake' | 'exit' | 'fold', title, cents, xp }   angel/, a stake bought, an exit paid, a startup folded
 // A module may add a type of its own; add it to this list so the next reader finds it.
 
 /** The event types the game emits today (documentation and a guard for tests). */
-export const GAME_EVENTS = Object.freeze(['fare', 'race', 'challenge', 'postcard', 'daily', 'flow', 'street', 'district', 'relic', 'gig', 'rank', 'request', 'happening', 'feat']);
+export const GAME_EVENTS = Object.freeze(['fare', 'race', 'challenge', 'postcard', 'daily', 'flow', 'street', 'district', 'relic', 'gig', 'rank', 'request', 'happening', 'feat',
+  'regular', 'lost', 'grip', 'viewer', 'angel']);
 
 const KEEP = 60;
 

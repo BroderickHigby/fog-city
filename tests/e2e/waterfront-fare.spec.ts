@@ -31,7 +31,7 @@ const dollars = (cents: number) => "$" + (cents / 100).toFixed(2);
 // The game loops (waterfront/loops: a career rank, a gig, flow tips, streets driven, a relic, a rider's request,
 // a happening) pay lines of their own, as the fare run's tips do; the first fare brings rank 2 ('rank:2').
 // The fare's money is the rest.
-const LOOP_LINE = /^(rank|gig|flow|streets|relic|request|happening):/;
+const LOOP_LINE = /^(rank|gig|flow|streets|relic|request|happening|regular|lost|grip|viewer|angel):/;
 
 test("a fare booked from the menu, picked up and dropped off pays its quote into the wallet once", async ({ page }) => {
   test.setTimeout(600_000);
