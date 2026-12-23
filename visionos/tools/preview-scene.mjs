@@ -970,7 +970,7 @@ if (lightPart) {
     for (const m of [o.material].flat()) {
       if (!m?.isMeshStandardMaterial || m.userData.lightPart) continue;
       const before = m.onBeforeCompile;
-      m.onBeforeCompile = (shader, r) => { before?.call(m, shader, r); shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + keep); };
+      m.onBeforeCompile = (shader, r) => { before?.call(m, shader, r); shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\\n' + keep); };
       const beforeKey = m.customProgramCacheKey.call(m);
       m.customProgramCacheKey = () => beforeKey + '|light-part-' + lightPart;
       m.userData.lightPart = true; m.needsUpdate = true;
