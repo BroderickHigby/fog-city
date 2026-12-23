@@ -40,7 +40,7 @@ const MARK = {
   loneMountain: ['Lone Mountain', 'hill', -5145.4, 1778.1, 176, 100, ['Lone Hill', 'Lone Mountain Two']],
   headlands: ['the Marin Headlands', 'hill', -9274.4, -4106.7, 280, 3000, ['the Marin Footlands', 'the Sausalito Alps']],
   mountTam: ['Mount Tamalpais', 'mountain', -17861.8, -14207.1, 780, 2000, ['Mount Rainier', 'Mount Tamale']],
-  diablo: ['Mount Diablo', 'mountain', 42232.3, -9556.5, 1170, 3000, ['Devil Mountain', 'Mount Tamalpais East']],
+  diablo: ['Mount Diablo', 'mountain', 42232.3, -9556.5, 1170, 3000, ['Mount Walnut Creek', 'Mount Tamalpais East']],
   sanBruno: ['San Bruno Mountain', 'mountain', -3637.5, 11931.7, 400, 2500, ['San Bruno Volcano', 'Mount San Francisco']],
   lombard: ['Lombard Street', 'street', -2201.9, -732.6, 70, 60, ['the World\'s Straightest Street', 'Lombard Avenue']],
   oceanBeach: ['Ocean Beach', 'beach', -10304.9, 4006.8, 13, 2000, ['the Pacific Pond', 'Lake Pacific']],
