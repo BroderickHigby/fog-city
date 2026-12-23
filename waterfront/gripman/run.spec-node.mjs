@@ -55,6 +55,11 @@ test('a run from the turntable waits there, then rolls off the table into the le
   assert.deepEqual(kinds(stepRun(run, { s: 0.02, v: 0, grip: true, bells: 2, mode: 'run', table: null }, 1)), ['rolled']);
   assert.equal(run.phase, 'run');
   assert.equal(nextGoal(run).goal.name, 'Test St');
+  // A long frame (a hitch) that ends a second after the roll-off counts that second, not the turntable's time.
+  const late = make(leg({ stops: STOP }), { s: 6000, mode: 'table', table: { id: 'powell' } });
+  stepRun(late, { s: 0.3, v: 0.55, grip: true, bells: 0, mode: 'run', table: null }, 600);
+  assert.equal(late.phase, 'run');
+  assert.equal(late.clock, 61);
 });
 
 test('a stop: stand still near the mark while the riders get on and off, then go', () => {
@@ -221,6 +226,12 @@ test('the clock: the schedule, late, and the line\'s holds forgiven', () => {
   assert.equal(lateSeconds(run), before);
   stepRun(run, { ...sample(c), v: 0, hold: '' }, 60 * 10);
   assert.ok(lateSeconds(run) <= Math.max(0, 10 - HOLD_GRACE) + 1e-9, 'ten seconds at rest, seven of them forgiven');
+  // Picked up at a stop where the car still stands for its riders (the line's own dwell): held, not late.
+  run = make(leg(), { s: 1500 });
+  for (let i = 0; i < 9; i++) stepRun(run, { s: 1500, v: 0, grip: true, bells: 0, mode: 'dwell', hold: '', table: null }, 60);
+  assert.equal(run.held, 540);
+  assert.equal(run.holds, 1);
+  assert.equal(lateSeconds(run), 0);
 });
 
 test('the score, the medal, the pay and the XP', () => {

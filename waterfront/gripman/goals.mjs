@@ -26,6 +26,8 @@
 export const CABLE = 4.25;
 /** Slow-down with the grip off (m/s²): cable-car/service.mjs, 1.6 × SERVICE.brake. Used for the "let go now" cue. */
 export const COAST = 1.6;
+/** Take-up with the grip on (m/s²): cable-car/service.mjs SERVICE.accel. */
+export const GRIP = 0.55;
 /** Ring within this many metres before a corner. */
 export const BELL_BEFORE = 40;
 /** A ring counts this far past the corner too (the front of the car is over it). */

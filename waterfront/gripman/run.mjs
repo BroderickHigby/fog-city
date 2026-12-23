@@ -24,11 +24,12 @@
 //           slows the car at 1.6 m/s²: only the line's track brake (something on the rails, the car ahead) is that hard,
 //           and a gripman who lets go in time never meets it. Three hard stops take the whole part.
 //   clock   sim ticks since the car left the table (or the grip was taken), less the ticks the line held the car (a red
-//           signal, the car ahead, the terminal zone, something on the rails, a race) and HOLD_GRACE seconds for the
+//           signal, the car ahead, the terminal zone, something on the rails, a race; and the line's own dwell, when a
+//           run is picked up at a stop where the car still stands for its riders) and HOLD_GRACE seconds for the
 //           slow-down and the pick-up of each hold. The schedule: the distance at cable speed, each stop's riders and its
 //           slow-down and pick-up, each let-go, and some slack. 90 s late takes the whole part.
 // The score starts at 100 and loses what each goal missed, so the card always shows what the run is worth now.
-import { BELL_AFTER, BELL_BEFORE, CABLE, COAST, LEGS, STOP_AFTER, STOP_BEFORE, chooseRiders, dwellSeconds, legGoals, legSpan } from './goals.mjs';
+import { BELL_AFTER, BELL_BEFORE, CABLE, COAST, GRIP, LEGS, STOP_AFTER, STOP_BEFORE, chooseRiders, dwellSeconds, legGoals, legSpan } from './goals.mjs';
 
 /** The parts of the score (they add up to 100; a part with no goal on this run is shared out among the others). */
 export const WEIGHTS = Object.freeze({ stop: 35, letgo: 25, bell: 20, smooth: 10, time: 10 });
@@ -133,7 +134,7 @@ function resolve(run, g, state, q, out) {
 /** One sample of the car. Returns what happened ([] when nothing did): { type, state?, goal?, ... }. */
 export function stepRun(run, x, n) {
   if (run.phase === 'done' || run.phase === 'over' || !x) return NONE;
-  const ticks = Math.max(0, n | 0);
+  let ticks = Math.max(0, n | 0);
   let out = null;
   const say = (e) => { (out ??= []).push(e); };
   if (run.phase === 'table') {
@@ -144,6 +145,9 @@ export function stepRun(run, x, n) {
     run.phase = 'run';
     run.s = run.from;
     run.v = 0;
+    // (the frame that sees the car off the table counts only the ticks it can have rolled, from rest at GRIP m/s²:
+    // a long frame does not put the turntable's own time on the clock)
+    ticks = Math.min(ticks, Math.ceil((Math.max(0, x.v ?? 0) / GRIP) * TICKS) + 1);
     say({ type: 'rolled' });
   }
   const s0 = run.s, s1 = x.mode === 'table' ? run.to : x.s;
@@ -151,7 +155,7 @@ export function stepRun(run, x, n) {
   if (x.mode === 'table' && x.table?.id !== LEGS[run.leg].to) return endRun(run, 'reset');
   if (s1 < s0 - 1 || s1 - s0 > 12 + ((CABLE * 1.3 * ticks) / TICKS)) return endRun(run, 'reset');
   run.clock += ticks;
-  const holding = HELD.includes(x.hold) && x.v < 0.2;
+  const holding = (HELD.includes(x.hold) && x.v < 0.2) || x.mode === 'dwell';
   if (holding) run.held += ticks;
   if (holding && !run.holding) run.holds++;
   run.holding = holding;
