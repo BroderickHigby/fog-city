@@ -178,6 +178,10 @@ final class AppModel {
     /// cells, src/render/far-layer.ts, in pictures of its own far material, far-city.mjs), the cells
     /// the game picks round the cab; -farCity NO leaves the course's tiles alone on the bay, as before.
     let farCity = UserDefaults.standard.object(forKey: "farCity") == nil || UserDefaults.standard.bool(forKey: "farCity")
+    /// The bay is drawn as the game's water shader draws it (bay.fcm, tools/bay-water.mjs): its body
+    /// green-grey near the shore and blue-grey offshore, the game's own waves drifting with the wind,
+    /// its far mirror capped as the game's look caps it; -bayWater NO leaves it one colour, as before.
+    let bayWater = UserDefaults.standard.object(forKey: "bayWater") == nil || UserDefaults.standard.bool(forKey: "bayWater")
     /// A race shows its own effects as the game's does (waterfront/race/fx.js: the smoke of a drift,
     /// the rubber it lays, the sparks of a crash, the boost's flames); -raceFx NO draws none.
     let raceFx = UserDefaults.standard.object(forKey: "raceFx") == nil || UserDefaults.standard.bool(forKey: "raceFx")

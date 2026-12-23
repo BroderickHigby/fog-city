@@ -93,10 +93,12 @@ test('the scene names it, and the app lights its world from it and its bay from 
   assert.ok(data.includes('public struct Light: Decodable { public var image: String; public var scale: Double }') && data.includes('public var light: Light?'), 'SceneData reads atmosphere.light');
   const session = read('visionos/FogCityVision/Sources/DriveSession.swift');
   assert.ok(session.includes('if let light = manifest.atmosphere.light {'), 'DriveSession finds the light picture');
-  assert.ok(session.includes('await applyImageBasedLight(lightImage ?? skyImage, bayImage: lightImage == nil ? nil : skyImage, bayExponentOffset: bayOffset)'), 'the world from the light, the bay from the sky');
+  // (the bay from the sky, or from the bay's own sky in the game's scene light at its scale: bay-water.mjs)
+  assert.ok(session.includes('await applyImageBasedLight(lightImage ?? skyImage, bayImage: lightImage == nil ? nil : baySky, bayExponentOffset: bayOffset)'), 'the world from the light, the bay from the sky');
+  assert.ok(session.includes('var baySky: CGImage = skyImage') && session.includes('bayOffset -= Float(log2(entry.sky.scale))'), "the bay's own sky at its scale");
   // (the bay's sky at the sky's own level: the light picture is the game's light times its scale)
-  assert.ok(session.includes('let bayOffset: Float = Float(log2(lightScale))') && session.includes('let bayExponent: Float = 0.4 + bayExponentOffset'), "the bay's sky a scale lower");
-  assert.ok(session.includes('bay.components.set(ImageBasedLightReceiverComponent(imageBasedLight: bayLight))'), 'the bay reflects the sky');
+  assert.ok(session.includes('var bayOffset: Float = Float(log2(lightScale))') && session.includes('let bayExponent: Float = 0.4 + bayExponentOffset'), "the bay's sky a scale lower");
+  assert.ok(session.includes('for receiver in receivers { receiver.components.set(ImageBasedLightReceiverComponent(imageBasedLight: bayLight)) }'), 'the bay reflects the sky');
   // the preview lights its page as the game is lit
   const preview = read('visionos/tools/preview-scene.mjs');
   assert.ok(preview.includes('world.environmentIntensity = 1 / scene.atmosphere.light.scale;'), 'preview-scene: the game\'s light');

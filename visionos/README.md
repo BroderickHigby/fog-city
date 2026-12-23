@@ -3792,6 +3792,17 @@ The cloud cannot measure or judge these:
     flickers against the ground 1.5 cm under it from far off, and whether the seawalls' sand meets
     the water in a clean line (no pale saw teeth along Pier 27 and the basins) with no shine on the
     wet edge.
+73. **The bay as the game's water shader draws it** (Dec 23: `bay.fcm`, `BayWaterView`): from the
+    Embarcadero at route metre 300 and on Pier 27's apron at 1,500, look out over the bay and say
+    whether the water is green-grey by the piers and darker blue-green offshore with no visible
+    steps between the 12 colours or along the 20 m squares, whether the waves read as waves (not a
+    repeating 252 m pattern, not a noisy carpet) in both eyes and drift gently downwind (east) at
+    about walking pace, whether the waves face the right way to the sun (bright glints on the sun's
+    side; if the shading looks inside out, the normal picture's green is flipped), whether the far
+    bay keeps its colour to the horizon rather than turning white, whether the far disc shows a seam
+    or a step where the squares end, and with Reduce Motion on, that the waves stand still. Also
+    time the frame with the bay in view (22,000 triangles in 13 materials, their uv offsets set
+    twenty times a second) against `-bayWater NO`.
 
 ## Street scenery from the running game
 
@@ -4771,6 +4782,56 @@ split them. And the ground in the
 water's colours itself (the wet edges the tiles carry) was drawn glossy (roughness 0.12) like the
 bay since the first export; the game draws it as any ground, matte with no paving, so it is now
 plain ground at roughness 0.95.
+
+The bay is drawn as the game's water shader draws it (Dec 23). The game draws its bay with one
+shader over a disc round the eye (`waterfront/art/water.js` with the bay's detail,
+`bay-water/shader.js`, and the look's far water, `look/air.js`). Its colour is the water's own body,
+which no light falls on: the preset's deep colour, green-grey within a few hundred metres of the
+shore and blue-grey offshore by a baked distance from the shore (`shore-distance.png`), lighter on
+the wave faces turned to the wind, mixed with the sky it reflects by the water's Fresnel term. Its
+waves are three scrolling layers of one slope picture (63, 17 and 4.6 m) with a long swell, calm and
+rough patches and wind streaks; past 250 m the clear look caps the mirror's share, down to a third at
+4.5 km, so the far bay keeps its blue-green instead of turning white toward the horizon. Until Dec 23
+the app drew the bay as one smooth glossy disc in the deep colour, reflecting the sky in full: glass,
+mid-blue close in and pale far off, where the game's bay is textured, green by the piers and dark
+blue-green far out. RealityKit runs no shader of the game's, so `tools/bay-water.mjs` bakes what the
+shader works out from the place alone. The waves: the game's own slope picture
+(`art/noise.js` `waterSlopeTexture`, made on the CPU as the game makes it) summed as the shader sums
+its layers, each at a whole fraction of a 252 m tile (the 63 m swell exactly, the others within a
+few metres), as a normal picture that repeats without a seam (`VisionWaves.png`, 1024 square, 25 cm a
+texel), and the wave faces' light as a grey picture (`VisionWaveLight.png`). The body: the shader's
+own sums for it (the shallows' and offshore tints, the near and far colours, the Golden Gate's tint,
+the silt off the west) at every 20 m square of the field round the course, 14.8 by 11.2 km, read in
+the game's shore field as its shader reads it, gathered into 12 colours (a square is on average half
+a level of 255 off its own colour, at most 5) laid as 11,128 rectangles. The sky the bay reflects:
+the game mixes its sky into the water in its scene's light, before its tone curve, where the sky
+picture is the sky after it, so each pixel is taken back through the curve (`tonemap.js`
+`acesFilmicInverse`; mixed after it, the first try's bay read a dull grey-green beside the game's
+blue); then lowered above the horizon where the game caps its mirror, by the distance at which the
+water reflects each height of the sky from an eye 5 m over it, less the body the glow already draws,
+and mirrored below the horizon as the game turns every reflected ray up. It is held at half (the
+clouds' scene light reaches past white) and lit twice as high (`Resources/Sky/VisionBaySky.jpg`,
+`bay.sky.scale`). The record `Resources/Bay/bay.json` holds the game's files,
+the sky picture and the tool by their hashes, and the game's lines the tool mirrors must still be
+in its files (`--check`, in the Node CI job). The export lays the squares in `bay.fcm` (node
+`bay-levels`, a part a level, 22,256 triangles, 4.3 MB), each level's material black, glowing with
+its body times the wave light (emissive), wearing the waves' normal picture at uv (x, -z) / 252,
+reflecting with the game's F0 of 0.02 (`specular` 0.25) and its near roughness 0.06; the scene
+records it as `bay`. The app (`BayWaterView`) draws the squares where the bay's disc stood (y =
+-0.05) and a disc of the far body past them, 25 cm under, out to the water's reach, set on a whole
+number of wave tiles round the eye so its waves stay on the water. It lights both from the bay's
+own sky picture at the game's level (`bay-light`), so the body plus its reflection is the game's
+mix of the two. The desk preview gives RealityKit's `specular` as three's index of refraction for
+the same F0 (three's `specularIntensity` would dim the grazing reflection too). The waves drift with the look's low wind as the game's swell does (1.07 m/s east
+and 0.15 north, `BayWaves`: every picture's uv offset, set twenty times a second); with Reduce
+Motion they stand. `-bayWater NO` draws the old disc. The desk preview draws the same file
+(`--no-bay`: the old disc). `tests/bay-water.spec-node.mjs` holds the waves to the game's slopes
+texel by texel, the tile's edges to each other, the levels to the field, the sky's cap to the game's
+sums and the scene to the file; the kit's `BayWaterTests` hold the file, the drift and the disc.
+Not carried: the chop's and ripples' own slower drifts on their turned frames (all drift at the
+swell's), the patches' drift over kilometres, the boats' wakes, the whitecaps in the Golden Gate's
+tide rip, the surf line along the seawalls, the body's change with the view's angle (taken at a
+middle angle), the far water's roughness growing to 0.17, and the game's far water's haze.
 
 Junctions are drawn as the web game's street-detail layer draws them: the asphalt patch over
 each junction box, crosswalks and stop bars, built by `src/render/street-markings.ts` from the

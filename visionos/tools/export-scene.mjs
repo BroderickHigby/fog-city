@@ -102,6 +102,7 @@ import { readBadges } from './capture-playground-badges.mjs';
 import { FARE_MARK } from '../core/fare-session.mjs';
 import { farLandPack } from './far-land.mjs';
 import { farCityPack } from './far-city.mjs';
+import { bayPack } from './bay-water.mjs';
 import { SKY_IMAGE, skyDay, readSky } from './capture-sky.mjs';
 import { LIGHT_IMAGE, readLight, lightStale } from './sky-light.mjs';
 import { gameRaceFx, RACE_FX_SOURCE, SMOKE_VIEW, TYRE_SMOKE, SKID, FX } from './game-race-fx.mjs';
@@ -3716,6 +3717,10 @@ export async function exportScene(id = 'embarcadero') {
   const farCity = await farCityPack(slice);
   if (farCity) files.set(farCity.view.file, farCity.bytes);
   if (farLand) files.set(farLand.view.file, farLand.bytes);
+  // The bay as the game's water shader draws it (bay-water.mjs): its body by its shore distance in
+  // squares round the course, its own waves and wave light, the far mirror's cap in the sky it reflects
+  const bay = await bayPack();
+  files.set(bay.view.file, bay.bytes);
   const landmarks = [];
   const route = slice.itinerary.edges.flatMap((e) => e.points);
   for (const l of slice.landmarks) {
@@ -4207,6 +4212,7 @@ export async function exportScene(id = 'embarcadero') {
     roadPatches: city.patches.view,
     ...(farLand ? { farLand: farLand.view } : {}),
     ...(farCity ? { farCity: farCity.view } : {}),
+    bay: bay.view,
     landmarks,
     cab: {
       file: 'cab.fcm', source: CAB_MODEL,

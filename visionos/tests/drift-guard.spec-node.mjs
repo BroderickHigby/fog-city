@@ -5357,3 +5357,23 @@ test("One Maritime Plaza's curtain wall is still the glazing shader maritime-tow
   assert.ok(read('waterfront/city-facades/index.js').includes('if (id === maritimeTile) group.add(maritimeTower());'));
   assert.ok(read('waterfront/city.js').includes('const facades = createPhotoFacades(root);'));
 });
+
+test("the bay's water is still the game's water shader as bay-water.mjs bakes it, its waves still drift with the wind as BayWaves drifts them", async () => {
+  const { missingGameLines } = await import('../tools/bay-water.mjs');
+  assert.deepEqual(missingGameLines(), [], "the game's water has changed: read it again and run node visionos/tools/bay-water.mjs");
+  // (the game's swell offset steps back by the wind each second over its tile, so its pattern goes downwind;
+  // the app reads its pictures at uv (x, -z) / tile, so its offset is (-drift.x, +drift.z) t / tile)
+  assert.ok(read('waterfront/atmosphere.js').includes('const step = (p, vx, vz, tile) => [mod(p[0] - (vx * ds) / tile, 1), mod(p[1] - (vz * ds) / tile, 1)];'));
+  assert.ok(read('waterfront/art/water.js').includes('vec2 s1 = texture2D(tWater, p * (1.0 / 63.0) + uWaterOff.xy).rg * 2.0 - 1.0;'));
+  const waves = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/BayWaves.swift');
+  assert.ok(waves.includes('let u: Double = -driftMps.x * seconds / tileM'));
+  assert.ok(waves.includes('let v: Double = driftMps.y * seconds / tileM'));
+  assert.ok(waves.includes('return SIMD2<Float>(localX / t, -localZ / t)'));
+  assert.ok(read('visionos/tools/bay-water.mjs').includes("uvs.set([x / tileM, -z / tileM], v * 2);"));
+  // (the export lays it, the app draws it in place of the old disc and lights it from the bay's sky, the preview too)
+  assert.ok(read('visionos/tools/export-scene.mjs').includes('const bay = await bayPack();'));
+  const session = read('visionos/FogCityVision/Sources/DriveSession.swift');
+  assert.ok(session.includes('bayWater.update(eye: e, dt: dt, still: model.reduceMotion)'));
+  assert.ok(session.includes('for part in bayWater.models { receivers.append(part) }'));
+  assert.ok(read('visionos/tools/preview-scene.mjs').includes('uv.setXY(i, (cx + pos.getX(i)) / tile, -(cz + pos.getZ(i)) / tile);'));
+});

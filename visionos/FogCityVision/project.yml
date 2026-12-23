@@ -3,7 +3,9 @@
 # Resources/Sky holds the game's sky drawn by its own sky shader in the look's time of day (`node
 # visionos/tools/capture-sky.mjs`; committed; the app carries VisionSky.jpg itself) and the game's
 # light beside the sun round the sphere that the world is lit from (`node visionos/tools/sky-light.mjs`;
-# VisionLight.jpg).
+# VisionLight.jpg), and the sky the bay reflects, with the game's far mirror cap folded in (`node
+# visionos/tools/bay-water.mjs`; VisionBaySky.jpg). Resources/Bay holds that tool's wave pictures and
+# record, which the export carries into the scene's bay.fcm (not bundled themselves).
 #
 # Resources/embarcadero.people.json is the game's promenade crowd as it stands when the game
 # loads, written by `node visionos/tools/export-people.mjs` (committed, like the slice).
@@ -95,6 +97,8 @@ targets:
       - path: Resources/Sky/VisionSky.jpg
         buildPhase: resources
       - path: Resources/Sky/VisionLight.jpg
+        buildPhase: resources
+      - path: Resources/Sky/VisionBaySky.jpg
         buildPhase: resources
       - path: ../../waterfront/assets/cab/LICENSE.txt
         buildPhase: resources

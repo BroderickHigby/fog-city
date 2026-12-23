@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "23da7447c7984ad4"
  },
- "sceneVersion": "1e4c3e1f442d4b31",
+ "sceneVersion": "36e7ae6df2f8da35",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -5082,6 +5082,53 @@
   },
   "triangles": 426860,
   "vertices": 1161962
+ },
+ "bay": {
+  "file": "bay.fcm",
+  "source": "the game's water (waterfront/art/water.js, waterfront/bay-water/shader.js, waterfront/look/air.js, waterfront/atmosphere.js) baked by visionos/tools/bay-water.mjs into Resources/Bay and VisionBaySky.jpg",
+  "node": "bay-levels",
+  "y": -0.05,
+  "farY": -0.3,
+  "farMaterial": "bay-far",
+  "materials": [
+   "bay-body-0",
+   "bay-body-1",
+   "bay-body-2",
+   "bay-body-3",
+   "bay-body-4",
+   "bay-body-5",
+   "bay-body-6",
+   "bay-body-7",
+   "bay-body-8",
+   "bay-body-9",
+   "bay-body-10",
+   "bay-body-11",
+   "bay-far"
+  ],
+  "tileM": 252,
+  "uv": "u = x / tileM, v = -z / tileM",
+  "driftMps": [
+   1.0678,
+   -0.1525
+  ],
+  "levels": 12,
+  "cellM": 20,
+  "region": [
+   -11000,
+   -4700,
+   3800,
+   6500
+  ],
+  "rectangles": 11128,
+  "triangles": 22256,
+  "roughness": 0.06,
+  "specular": 0.25,
+  "lightMax": 1.25,
+  "sky": {
+   "image": "visionos/FogCityVision/Resources/Sky/VisionBaySky.jpg",
+   "sha256": "dee521c2b6bc13ca2c3e2443c779e6c859866f5b90234757682947f334139b2c",
+   "scale": 0.5
+  }
  },
  "landmarks": [
   {
@@ -61384,6 +61431,7 @@
   "side-curbs.fcm": "e6cd2d348bd23a7b05b0915149251a993de17801dc3126a151ec2b5338b8f971",
   "far-city.fcm": "eed3bc3f62f954b6c9aa9ca37883fbc1b88ac756a8824f03a5304e6141de79c5",
   "far-land.fcm": "3b0442944677b704742091a9efc72471a14e6b384063a765cd6069b81ef15066",
+  "bay.fcm": "3c90b3af792282b55584f5023b5ab57b19df0db7ad20833ebd5ebc8559da35b3",
   "landmark-palace-of-fine-arts.fcm": "a3f349c006dfb0fa60942e9e74c7f31d582edb71c1fd8203d6ed2ec643c29fc9",
   "landmark-ferry-building.fcm": "2c021e2b7e3bfda3b31aeff4a8191fac483d8f4f7bf20c155f4975b20fe35257",
   "landmark-r-evolution.fcm": "bd341e0fb64c805a1755162b3b1351c3d7d63c4f31d995fa2be72b8a5659d2b9",

@@ -9,6 +9,7 @@
 //     [--no-far-fade]            (the worn paint's opacity with mips of its own making, not the file's)
 //     [--no-road-air]            (the road's colour with mips of its own making: no far asphalt darkening)
 //     [--no-far-land]            (no land round the bay and no water past the city)
+//     [--no-bay]                 (the bay one colour, as before Dec 23: no body by the shore, waves or capped mirror)
 //     [--no-far-city]            (no far city past the course's tiles)
 //     [--no-near-trees]          (the street trees as the pack's far cards only, none in the game's near and close-up models)
 //     [--no-park-life]           (no groups in the parks, nor their props)
@@ -420,8 +421,13 @@ async function loadFCM(name, add = true) {
     roughnessMap: tex(m.roughnessTex ?? m.mrTex, false), metalnessMap: tex(m.mrTex, false), normalMap: tex(m.normalTex, false), aoMap: tex(m.occlusionTex, false), alphaMap: alphaTex(m),
     emissive: new T.Color().setRGB(...(m.emissive ?? [0, 0, 0]), T.LinearSRGBColorSpace), emissiveMap: tex(m.emissiveTex, true, m.filter === 'nearest'),
     side: m.doubleSided ? T.DoubleSide : T.FrontSide,
-    // (a material's specular level, as the app's PBR specular: the grass has none, as the game's blades shader zeroes it)
-    ...(m.specular != null && !m.unlit ? { specularIntensity: m.specular } : {}),
+    // (a material's specular level, as the app's PBR specular: the grass has none, as the game's blades
+    // shader zeroes it; RealityKit's, as Unreal's, sets F0 = 0.08 x specular with the reflection still
+    // whole at a grazing view, where three's specularIntensity scales both: so three's ior for that F0,
+    // the bay's 0.02 water's own 1.33)
+    ...(m.specular != null && !m.unlit ? (m.specular > 0
+      ? { specularIntensity: 1, ior: (1 + Math.sqrt(0.08 * m.specular)) / (1 - Math.sqrt(0.08 * m.specular)) }
+      : { specularIntensity: 0 }) : {}),
   }), { name: m.name ?? "" }));
   // (--draw=<m> with --eye: only the scenery chunks whose square is within that of the eye, as the
   // app's SceneryCulling draws them; the pack along the course and the park ride is too big to make whole)
@@ -898,15 +904,42 @@ if (trailBikes?.length && scene.trailLife) {
   }
   console.log('trail riders drawn: ' + trailBikes.length + ' bikes');
 }
+// The bay as the game's water draws it (bay.fcm, bay-water.mjs), as the app's BayWaterView: the body's
+// squares round the course in their levels' materials (black, glowing with the body times the wave
+// light, the waves' normal picture, the game's F0 and roughness) reflecting the bay's own sky picture
+// (the sky in the game's scene light, before its tone curve, with its far mirror cap folded in); the waves as they stand at
+// the drive's start (the app drifts them with the wind). --no-bay: one colour, as before.
+const bayView = !${args.includes('--no-bay')} && scene.bay && (await fetch(dir + scene.bay.file, { method: 'HEAD' })).ok ? scene.bay : null;
+let bayFar = null;
+if (bayView) {
+  const nodes = await loadFCM(bayView.file);
+  const baySky = skyLit ? null : await compassPicture(bayView.sky.image);
+  // (the picture holds the scene's light times its scale: lit that much higher)
+  for (const m of nodes.materials) if (baySky) { m.envMap = baySky; m.envMapIntensity = 1 / bayView.sky.scale; m.needsUpdate = true; }
+  bayFar = nodes.materials[nodes.head.materials.findIndex((m) => m.name === bayView.farMaterial)];
+  console.log('bay: ' + bayView.levels + ' levels in ' + bayView.rectangles + ' squares, far ' + bayView.farMaterial + ', sky ' + bayView.sky.image);
+}
 // (the land round the bay, far-land.fcm, and the bay's water out to its reach round the eye; --no-far-land: neither)
 if (scene.farLand && !${args.includes('--no-far-land')} && (await fetch(dir + scene.farLand.file, { method: 'HEAD' })).ok) {
   const v = scene.farLand, f = v.fit;
   const { leg, far, maxR } = drawFar(v, await loadFCM(v.file), { curved: true, shown: () => true });
-  const water = new T.Mesh(new T.PlaneGeometry(2 * far * f.water, 2 * far * f.water).rotateX(-Math.PI / 2),
-    // (the bay reflects the sky's picture at its own level, as the game's water reflects its sky and the
-    // app gives it: DriveSession bay-light, a scale below the light picture's exponent)
-    new T.MeshStandardMaterial({ color: new T.Color(scene.atmosphere.water.deep), roughness: 0.08, metalness: 0, ...(skyLit ? {} : { envMap: skyTex, envMapIntensity: 1 }) }));
-  water.position.set(camera.position.x, -0.05, camera.position.z);
+  const geo = new T.PlaneGeometry(2 * far * f.water, 2 * far * f.water).rotateX(-Math.PI / 2);
+  let water;
+  if (bayFar) {
+    // (the far body past the squares, a little under them, its uvs the world's as the app's disc
+    // carries them: set on a whole number of wave tiles round the eye)
+    const tile = bayView.tileM, cx = Math.round(camera.position.x / tile) * tile, cz = Math.round(camera.position.z / tile) * tile;
+    const pos = geo.getAttribute('position'), uv = geo.getAttribute('uv');
+    for (let i = 0; i < pos.count; i++) uv.setXY(i, (cx + pos.getX(i)) / tile, -(cz + pos.getZ(i)) / tile);
+    water = new T.Mesh(geo, bayFar);
+    water.position.set(cx, bayView.farY, cz);
+  } else {
+    water = new T.Mesh(geo,
+      // (the bay reflects the sky's picture at its own level, as the game's water reflects its sky and the
+      // app gives it: DriveSession bay-light, a scale below the light picture's exponent)
+      new T.MeshStandardMaterial({ color: new T.Color(scene.atmosphere.water.deep), roughness: 0.08, metalness: 0, ...(skyLit ? {} : { envMap: skyTex, envMapIntensity: 1 }) }));
+    water.position.set(camera.position.x, -0.05, camera.position.z);
+  }
   world.add(water);
   // (a landmark coming far enough past the knee placed for the eye as the land is, without the curve: FarModelView)
   const a = maxR - (maxR * f.knee), knee = maxR * f.knee, pulled = (d) => (d > knee ? knee + a * (1 - Math.exp(-(d - knee) / a)) : d);

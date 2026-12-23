@@ -1123,6 +1123,39 @@ public struct SceneManifest: Decodable {
     /// The far city past the course's tiles (export-scene.mjs far-city.mjs), the same kind of
     /// record as the land's: nil in a scene exported before it.
     public var farCity: FarLand?
+    /// The bay as the game's water shader draws it (export-scene.mjs, tools/bay-water.mjs bayPack):
+    /// its body by the game's distance from the shore in squares round the course (`node` of `file`,
+    /// a part a level, at `y`), each level a material that is black, glows with its body times the
+    /// wave light picture, reflects with the game's F0 (`specular`) and roughness and wears the
+    /// waves' normal picture at uv (x, -z) / `tileM`; `farMaterial` is the far body's, for the disc
+    /// past the squares (at `farY`, under them). The bay reflects `sky.image` (the sky in the game's
+    /// scene light with its far mirror cap folded in) at the game's level, and its pictures drift with the
+    /// look's wind (`driftMps`, x and z). BayWaves works out the disc's place and the drift.
+    public struct Bay: Decodable {
+        /// `scale`: the picture's light for one unit of the game's scene light (it is the sky in the
+        /// game's light before its tone curve, as the game's water mixes it in, with the far mirror cap).
+        public struct Sky: Decodable { public var image: String; public var sha256: String; public var scale: Double }
+        public var file: String
+        public var source: String
+        public var node: String
+        public var y: Double
+        public var farY: Double
+        public var farMaterial: String
+        public var materials: [String]
+        public var tileM: Double
+        public var driftMps: [Double]
+        public var levels: Int
+        public var cellM: Double
+        /// [x0, z0, x1, z1], metres: the squares' field.
+        public var region: [Double]
+        public var rectangles: Int
+        public var triangles: Int
+        public var roughness: Double
+        public var specular: Double
+        public var sky: Sky
+    }
+    /// Nil in a scene exported before the bay's own water (the bay then one colour, as before Dec 23).
+    public var bay: Bay?
     /// The splash where the cab goes into the bay (export-scene.mjs exportWaterSplash): the web
     /// game's two shapes for it (waterfront/water-crash-view.js), the cloud's sphere and the ring of
     /// spray lying flat, each a node of `file` at its own size; WaterSplash places, sizes, colours

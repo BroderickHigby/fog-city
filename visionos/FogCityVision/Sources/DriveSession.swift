@@ -27,6 +27,8 @@ final class DriveSession {
     private let chassis = Entity()
     private let body = Entity()
     private var bay: Entity?
+    /// The bay as the game's water shader draws it (BayWaterView, bay.fcm): in place of `bay` when the scene has it.
+    private var bayWater: BayWaterView?
     /// The land round the bay past the city (FarLandView), placed for the eye each frame.
     private var farLand: FarLandView?
     /// The far city past the course's tiles (FarLandView over far-city.fcm), and the city's squares
@@ -466,16 +468,32 @@ final class DriveSession {
                 }
                 await Task.yield()
             }
-            // (with the land, the bay is the game's disc out to the land's water line)
-            let bay: ModelEntity
-            if let land = farLand {
-                bay = SceneAssembly.water(colour: manifest.atmosphere.water.deep, radius: land.fit.waterRadius, round: true)
-            } else {
-                bay = SceneAssembly.water(colour: manifest.atmosphere.water.deep)
+            // The bay as the game's water shader draws it (bay.fcm, BayWaterView: its body by the shore,
+            // its own waves, its far mirror capped), out to the land's water line; a scene exported
+            // before it, or -bayWater NO, keeps the one-colour disc
+            if model.bayWater, let entry = manifest.bay {
+                do {
+                    let water = try BayWaterView(file: FCMeshFile(contentsOf: dir.appendingPathComponent(entry.file)), entry: entry, builder: builder,
+                                                 discRadius: farLand?.fit.waterRadius ?? 7_000)
+                    world.addChild(water.root)
+                    bayWater = water
+                    say("bay: \(water.summary)")
+                } catch {
+                    say("no bay water: \(error)")
+                }
             }
-            bay.position.y = -0.05
-            world.addChild(bay)
-            self.bay = bay
+            if bayWater == nil {
+                // (with the land, the bay is the game's disc out to the land's water line)
+                let bay: ModelEntity
+                if let land = farLand {
+                    bay = SceneAssembly.water(colour: manifest.atmosphere.water.deep, radius: land.fit.waterRadius, round: true)
+                } else {
+                    bay = SceneAssembly.water(colour: manifest.atmosphere.water.deep)
+                }
+                bay.position.y = -0.05
+                world.addChild(bay)
+                self.bay = bay
+            }
             world.addChild(SceneAssembly.sun(manifest: manifest))
             // (the game's own sky in the look's day, capture-sky.mjs: the app carries it by its file's name)
             let skyName = (manifest.atmosphere.sky.image as NSString).lastPathComponent as NSString
@@ -496,9 +514,21 @@ final class DriveSession {
             if let skyImage {
                 skyAnchor.addChild(try SceneAssembly.skyDome(image: skyImage, radius: model.skyRadius ?? 9_000))
                 // (the light picture holds the game's light times its scale, so the bay's sky, at the
-                // sky's own level in the game, is that much lower: log2 of the scale off the exponent)
-                let bayOffset: Float = Float(log2(lightScale))
-                await applyImageBasedLight(lightImage ?? skyImage, bayImage: lightImage == nil ? nil : skyImage, bayExponentOffset: bayOffset)
+                // sky's own level in the game, is that much lower: log2 of the scale off the exponent;
+                // the game's water reflects its sky in its scene's light with the far mirror capped:
+                // the bay's own sky picture, which holds that light times its own scale)
+                var bayOffset: Float = Float(log2(lightScale))
+                var baySky: CGImage = skyImage
+                if bayWater != nil, let entry = manifest.bay {
+                    let name = (entry.sky.image as NSString).lastPathComponent as NSString
+                    if let url = Bundle.main.url(forResource: name.deletingPathExtension, withExtension: name.pathExtension), let image = SceneAssembly.cgImage(url) {
+                        baySky = image
+                        bayOffset -= Float(log2(entry.sky.scale))
+                    } else {
+                        say("no bay sky picture in the app (\(entry.sky.image)): the bay reflects the drawn sky")
+                    }
+                }
+                await applyImageBasedLight(lightImage ?? skyImage, bayImage: lightImage == nil ? nil : baySky, bayExponentOffset: bayOffset)
             }
             // (the first simulator screenshots, 16 Dec, show a black sky: say which part is missing)
             let skyNote = skyURL == nil ? "no image in the app" : skyImage.map { "a dome of \($0.width) x \($0.height) pixels, \(Int(model.skyRadius ?? 9_000)) m round" } ?? "its image does not read"
@@ -933,13 +963,19 @@ final class DriveSession {
         skyLight = light
         for receiver in [world, body] { lightFromSky(receiver) }
         // (the bay alone reflects the drawn sky, at the sky's own level against the world's light)
-        guard let bayImage, let bay, let bayEnvironment = try? await EnvironmentResource(equirectangular: bayImage) else { return }
+        var receivers: [Entity] = []
+        if let bayWater {
+            for part in bayWater.models { receivers.append(part) }
+        } else if let bay {
+            receivers.append(bay)
+        }
+        guard let bayImage, !receivers.isEmpty, let bayEnvironment = try? await EnvironmentResource(equirectangular: bayImage) else { return }
         let bayLight = Entity()
         bayLight.name = "bay-light"
         let bayExponent: Float = 0.4 + bayExponentOffset
         bayLight.components.set(ImageBasedLightComponent(source: .single(bayEnvironment), intensityExponent: bayExponent))
         skyAnchor.addChild(bayLight)
-        bay.components.set(ImageBasedLightReceiverComponent(imageBasedLight: bayLight))
+        for receiver in receivers { receiver.components.set(ImageBasedLightReceiverComponent(imageBasedLight: bayLight)) }
     }
 
     /// Light an entity and its models from the sky (things added after the scene loaded: the race's cars and bottles).
@@ -1356,7 +1392,12 @@ final class DriveSession {
         let e = out.rig.eyeInGame
         // the sky turns with the world but never comes closer
         skyAnchor.transform = Transform(matrix: out.rig.world * translationMatrix(SIMD3(Float(e.x), Float(e.y), Float(e.z))))
-        bay?.position = SIMD3(Float(e.x), -0.05, Float(e.z))
+        if let bayWater {
+            // (the far body round the eye, the waves drifting with the wind; with Reduce Motion they stand)
+            bayWater.update(eye: e, dt: dt, still: model.reduceMotion)
+        } else {
+            bay?.position = SIMD3(Float(e.x), -0.05, Float(e.z))
+        }
         farLand?.update(eye: e)
         for view in farModels { view.update(eye: e) }
         // (the street trees near the eye, picked again each 12 m it goes, as the game's foliage layer picks them)

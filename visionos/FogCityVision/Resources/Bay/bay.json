@@ -1,0 +1,175 @@
+{
+ "format": "fog-city-vision-bay-water",
+ "formatVersion": 1,
+ "inputs": {
+  "waterfront/art/water.js": "c67fc2a9f43c552aeebabfd20eeb4eece720ee80bfabd21c7eb66839009196f1",
+  "waterfront/art/noise.js": "6a1be31414328d7e55e6e8687209b834ef67d6f386b19a1cbd9bbc279aca3e98",
+  "waterfront/art/presets.js": "e24a3597e34292ae1efe8fe161a8e04e08b6f5633e719fd95b076a6aaea981f0",
+  "waterfront/art/tonemap.js": "a02c74d3ddc709f2cbdc2e0396a34a9899bb4d79a21fad8b190a83e7e5476dfb",
+  "waterfront/bay-water/shader.js": "b3743a061ff51b8dfd75ce255e078ff1396b42dbfcc4cb1e0d5dc12a31429095",
+  "waterfront/bay-water/shore-field.js": "88e43f0f3d6531389377788d803d26c8bf20906bfe9dbcb3a9a4f033c97303de",
+  "waterfront/bay-water/shore-distance.png": "50ba3aae42890215c6919a336e28cff990101770d4e2360f4599c543b9b60685",
+  "waterfront/atmosphere.js": "a1b4aaa235c1be622724867c989b172d47ba59139bc36634668250fd113b057e",
+  "waterfront/look/air.js": "37b487ff15aa8cd6656f53300e6ca0410254898319c479a3e3294f1a5d7dfede",
+  "waterfront/look/settings.js": "02d2680f9a384e964535afecc59f82090647d090c1b78fd86caf2952c7cd1c1d",
+  "waterfront/look/day.js": "040e3c3a2c4483198932c534aabc642be851ad30e24860101c861482379a435c",
+  "visionos/tools/bay-water.mjs": "b82d058a6c9af2262ea4faa3541e8c1fc7935066bf1b88e8cc1d4295f691f231",
+  "visionos/FogCityVision/Resources/Sky/VisionSky.jpg": "6f975824e5b6db114cb6a7cfda221f6899a70eeacb5dfab11efbd69ec35a6f6c"
+ },
+ "source": "the game's water shader (waterfront/art/water.js, bay-water/shader.js, look/air.js) baked by place: its wave slopes, its water's own colour by its shore distance field, its far mirror's cap",
+ "weather": "clear",
+ "lookLevel": "high",
+ "water": {
+  "deep": "#113a40",
+  "waves": 1.15,
+  "roughNear": 0.06,
+  "roughFar": 0.17,
+  "spec": 1.6,
+  "haze": 36000
+ },
+ "deep": [
+  0.019427,
+  0.061026,
+  0.069361
+ ],
+ "air": {
+  "fresnelFar": 0.32,
+  "body": 1
+ },
+ "wind": [
+  7,
+  -1
+ ],
+ "waves": {
+  "tileM": 252,
+  "px": 1024,
+  "swell": 63,
+  "swellB": 84,
+  "chop": 15.75,
+  "ripple": 4.5,
+  "long": 252,
+  "macroA": 252,
+  "macroB": 126,
+  "streak": [
+   252,
+   126
+  ],
+  "normal": "VisionWaves.png",
+  "light": "VisionWaveLight.png",
+  "lightMax": 1.25,
+  "driftMps": [
+   1.0678,
+   -0.1525
+  ],
+  "frame": "normal in the tangent frame of a surface facing up with u = x / tileM and v = -z / tileM (the picture read from its bottom-left corner); texel (i, j), row 0 at the top, at x = (i + .5) / px * tileM, z = (j + .5) / px * tileM",
+  "sha256": {
+   "normal": "8a77f866006c7f64db67844bc585414346ceb6810265aa64d7106dc91606cda1",
+   "light": "fe19bbc28080bac7b0942f201a93b13b48e7d6c4d60d5f8847318b66fca8dbd9"
+  },
+  "meanTiltDeg": 2.383,
+  "mostTiltDeg": 13.332,
+  "lightRange": [
+   0.7679,
+   1.2321
+  ]
+ },
+ "body": {
+  "levels": 12,
+  "cellM": 20,
+  "region": [
+   -11000,
+   -4700,
+   3800,
+   6500
+  ],
+  "NdV": 0.5,
+  "colours": [
+   [
+    0.059527,
+    0.083339,
+    0.067434
+   ],
+   [
+    0.048314,
+    0.085714,
+    0.074401
+   ],
+   [
+    0.050506,
+    0.068129,
+    0.058699
+   ],
+   [
+    0.052763,
+    0.079329,
+    0.067055
+   ],
+   [
+    0.045426,
+    0.079319,
+    0.070676
+   ],
+   [
+    0.042347,
+    0.073317,
+    0.067468
+   ],
+   [
+    0.039176,
+    0.067269,
+    0.064356
+   ],
+   [
+    0.03626,
+    0.061985,
+    0.062709
+   ],
+   [
+    0.033092,
+    0.057216,
+    0.06194
+   ],
+   [
+    0.027632,
+    0.046793,
+    0.052063
+   ],
+   [
+    0.024799,
+    0.040947,
+    0.04554
+   ],
+   [
+    0.029523,
+    0.051778,
+    0.059551
+   ]
+  ],
+  "far": [
+   0.029541,
+   0.051848,
+   0.059695
+  ],
+  "squares": 414400,
+  "distinct": 31515,
+  "rectangles": 11128,
+  "meanMiss": 0.476,
+  "mostMiss": 5.247
+ },
+ "sky": {
+  "file": "VisionBaySky.jpg",
+  "eyeM": 5,
+  "fresnelFar": 0.32,
+  "from": "VisionSky.jpg",
+  "scale": 0.5,
+  "light": "scene, before the tone curve (tonemap.js acesFilmicInverse)",
+  "sha256": "dee521c2b6bc13ca2c3e2443c779e6c859866f5b90234757682947f334139b2c",
+  "width": 4096,
+  "height": 2048
+ },
+ "capturedWith": {
+  "browser": "chromium 158.0.8127.88",
+  "platform": "linux",
+  "seconds": 7
+ }
+}
