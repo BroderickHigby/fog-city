@@ -1,0 +1,245 @@
+// Rockets in races: the glue between the race (its loose-car calls: race/loose-cars.mjs), the rockets
+// (arsenal.mjs), the wreck physics (waterfront/physics/engine.mjs), the drawing (view.js), the HUD and
+// the sounds. main.js makes it once with the race, calls trigger() on the fire key or button,
+// applyToPlayer() after the player's car step, and frame() each drawn frame.
+//
+// A blast on a rival: race.release(key) takes the car from its driver, the wreck world throws it, each
+// tick race.placeLoose() tells the field where it is, and once it is at rest race.settle(key) puts it
+// back on the course (it only flipped) or out of the race (it exploded). At most `loose` cars are thrown
+// at once (fewer on phones); past that a blast only shoves. A blast on the player: his own car's tumble
+// (suspension.mjs) and a lift, so the race's own reset puts him back.
+import { createArsenal, stepArsenal, launcherHud, ROCKET } from './arsenal.mjs';
+import { loadEngine, loadedEngine, createWreckWorld, rotate } from '../../physics/engine.mjs';
+import { createRocketView } from './view.js';
+import { createRocketHud } from './hud.js';
+import { createRocketSound } from './sound.mjs';
+import { startTumble } from '../../suspension.mjs';
+import { nearbyBuildings } from '../../../src/sim/world.ts';
+
+export const ROCKETS = Object.freeze({
+  /** Most cars thrown loose at once (desktop, phones). */
+  loose: Object.freeze({ big: 10, small: 6 }),
+  /** Seconds a thrown car may stay loose before it is settled anyway. */
+  most: 7,
+  /** A burnt-out wreck stays where it came to rest for this long before the race takes it away. */
+  wreck: 5,
+  /** Driving cars this close to a wreck are boxes in the wreck world (so wrecks hit them). */
+  drivenReach: 22,
+  /** The player's car, thrown by a blast: share of the kick taken as lift, the most roll rate (rad/s). */
+  player: Object.freeze({ lift: .7, roll: 5.5 }),
+});
+
+/**
+ * Options: race (the race object with raceCars, release, placeLoose, settle, onTick, racing), scene,
+ * ground(x, z), world (the sim's), player() ({ car } the player's car), people(point) (people near a
+ * point: [{ x, z }]), small (a phone), sound() ({ ctx, bus, audible } or null), hudParent, camera,
+ * renderer, seed, enabled (default true; ?rockets=0 turns it off).
+ */
+export function createRockets({ race, scene, ground = () => 0, world = null, player = () => null, people = () => [], small = false, sound = () => null,
+  hudParent = globalThis.document?.body, camera = null, renderer = null, seed = 1, enabled = true }) {
+  if (!enabled || !race?.onTick || !race?.raceCars) return null;
+  let arsenal = createArsenal({ seed });
+  let wrecks = null, wanting = false, triggered = false, pendingPlayer = null, view = null, hud = null, audio = null;
+  const loose = new Map(); // key -> { t, outcome, rest, prev, now, root }
+  const stats = { launches: 0, bursts: 0, pops: 0, exploded: 0, flipped: 0, shoved: 0, playerHits: 0, released: 0, settled: 0 };
+  const maxLoose = small ? ROCKETS.loose.small : ROCKETS.loose.big;
+  const ensureView = () => (view ??= createRocketView({ scene, small }));
+  const ensureHud = () => (hud ??= createRocketHud({ parent: hudParent, onFire: () => trigger() }));
+
+  // (the engine loads when a race with rockets is on its grid, not when the game starts)
+  function want() {
+    if (wanting) return;
+    wanting = true;
+    loadEngine().catch((e) => console.warn('Rockets: physics engine', e?.message ?? e));
+  }
+  function wreckWorld() {
+    if (wrecks) return wrecks;
+    const R = loadedEngine();
+    if (!R) return null;
+    wrecks = createWreckWorld({ R, ground, buildings: (x, z, r) => (world ? nearbyBuildings(world, x, z, r) : []) });
+    return wrecks;
+  }
+  function closeWorld() {
+    if (!wrecks) return;
+    for (const key of loose.keys()) race.settle?.(key, 'out');
+    loose.clear();
+    wrecks.dispose();
+    wrecks = null;
+  }
+
+  /** The cars as the rockets see them: the race's rivals and the player. */
+  function cars() {
+    const out = [];
+    for (const e of race.raceCars()) {
+      if (e.state === 'out') continue;
+      const l = loose.get(e.key), p = l && wrecks?.pose(e.key);
+      const c = p ? { x: p.x, y: p.y, z: p.z, heading: p.heading } : e.car;
+      out.push({ key: e.key, x: c.x, y: c.y ?? 0, z: c.z, heading: c.heading, speed: e.car?.speed ?? 0, vx: e.vx ?? 0, vz: e.vz ?? 0,
+        half: e.half, mass: e.mass, loose: Boolean(l), ghost: Boolean(e.ghost), state: e.state, entry: e });
+    }
+    const me = player();
+    if (me?.car) out.push({ key: 'player', x: me.car.x, y: me.car.y ?? 0, z: me.car.z, heading: me.car.heading, speed: me.car.speed ?? 0, half: { x: .95, y: .75, z: 2.35 }, mass: 1700 });
+    return out;
+  }
+
+  function throwCar(c, b) {
+    const w = wreckWorld();
+    if (!w) return false;
+    if (loose.has(c.key)) { w.push(c.key, { kick: b.kick, spin: b.spin }); if (b.outcome === 'explode') markExplode(c.key); return true; }
+    if (loose.size >= maxLoose || b.outcome === 'shove') return false;
+    const e = race.release(c.key, { how: 'rocket' });
+    if (!e) return false;
+    const car = e.car, f = { x: Math.sin(car.heading), z: -Math.cos(car.heading) }, r = { x: -f.z, z: f.x };
+    // (its own motion: forward speed and slide, then the blast's)
+    const vx = f.x * (car.speed ?? 0) + r.x * (car.lateral ?? 0), vz = f.z * (car.speed ?? 0) + r.z * (car.lateral ?? 0);
+    w.add(c.key, { x: car.x, y: car.y ?? ground(car.x, car.z), z: car.z, heading: car.heading, vx, vy: car.vy ?? 0, vz, half: e.half ?? c.half, mass: e.mass ?? c.mass ?? 1500, kick: b.kick, spin: b.spin });
+    loose.set(c.key, { t: 0, outcome: b.outcome, rest: 0, root: e.root ?? e.view ?? null, halfY: (e.half ?? c.half)?.y ?? .75, prev: null, now: w.pose(c.key) });
+    stats.released++;
+    if (b.outcome === 'explode') markExplode(c.key);
+    else stats.flipped++;
+    return true;
+  }
+  function markExplode(key) {
+    const l = loose.get(key);
+    if (!l || l.exploded) return;
+    l.exploded = true; l.outcome = 'explode';
+    stats.exploded++;
+    ensureView().events([{ type: 'explode', key, pose: () => wrecks?.pose(key) ?? null }]);
+    audio?.boom(1);
+  }
+
+  function applyBlast(b, byKey) {
+    if (b.key === 'player') {
+      // (the player's own car: a lift and a roll; the race's reset puts him back if he lands on his roof)
+      const cur = pendingPlayer;
+      pendingPlayer = { kick: { x: b.kick.x + (cur?.kick.x ?? 0), y: Math.max(b.kick.y, cur?.kick.y ?? 0), z: b.kick.z + (cur?.kick.z ?? 0) }, spin: b.spin, outcome: b.outcome, by: b.by };
+      stats.playerHits++;
+      return;
+    }
+    const c = byKey.get(b.key);
+    if (!c) return;
+    if (!throwCar(c, b)) stats.shoved++;
+  }
+
+  // The race's fixed step: after the rivals have stepped.
+  race.onTick(({ dt, phase }) => {
+    const racing = phase === 'racing';
+    if (phase === 'grid' || phase === 'countdown' || racing) { want(); ensureHud().show(true); }
+    else { ensureHud?.()?.show(false); if (!loose.size) closeWorld(); }
+    if (!racing && !loose.size && !arsenal.rockets.length) { triggered = false; if (phase !== 'grid' && phase !== 'countdown') arsenal = createArsenal({ seed: seed + arsenal.tick }); return; }
+    const list = cars(), byKey = new Map(list.map((c) => [c.key, c]));
+    const rivals = list.filter((c) => c.key !== 'player' && !c.loose && c.state === 'driving').map((c) => c.key);
+    // (no rockets until the engine is ready to throw what they hit)
+    const ready = Boolean(loadedEngine());
+    const r = stepArsenal(arsenal, { dt, cars: list, ground, world, people, racing: racing && ready, fire: triggered ? { player: true } : {}, rivals });
+    triggered = false;
+    arsenal = r.arsenal;
+    for (const e of r.events) {
+      if (e.type === 'fire') { stats.launches++; audio?.launch(e.by === 'player' ? 1 : distGain(e.by, byKey)); }
+      if (e.type === 'burst') { stats.bursts++; audio?.boom(e.air ? .4 : distGain(e.on ?? null, byKey, e)); }
+      if (e.type === 'pop') { stats.pops++; audio?.pop(); }
+    }
+    if (r.events.length) ensureView().events(r.events);
+    for (const b of r.blasts) applyBlast(b, byKey);
+    stepWrecks(dt, list);
+  });
+
+  function distGain(key, byKey, at = null) {
+    const me = player()?.car, c = at ?? (key && byKey.get(key));
+    if (!me || !c) return .6;
+    return Math.max(.12, Math.min(1, 30 / Math.max(30, Math.hypot(c.x - me.x, c.z - me.z))));
+  }
+
+  function stepWrecks(dt, list) {
+    const w = wrecks;
+    if (!w) return;
+    if (loose.size) {
+      // (cars still driving near the wrecks are boxes there, so a wreck rolls into them and is pushed)
+      const near = new Set();
+      for (const c of list) {
+        if (c.loose || c.ghost) continue;
+        for (const k of loose.keys()) {
+          const p = w.pose(k);
+          if (p && Math.abs(p.x - c.x) < ROCKETS.drivenReach && Math.abs(p.z - c.z) < ROCKETS.drivenReach) { near.add(c.key); w.drive(c.key, { x: c.x, y: c.y, z: c.z, heading: c.heading, half: c.half }); break; }
+        }
+      }
+      for (const c of list) if (!near.has(c.key) && !c.loose && w.has(c.key)) w.remove(c.key);
+    }
+    w.step();
+    for (const [key, l] of loose) {
+      l.t += dt;
+      l.prev = l.now;
+      l.now = w.pose(key);
+      const p = l.now;
+      race.placeLoose(key, { x: p.x, y: p.y, z: p.z, vx: p.vx, vz: p.vz, heading: p.heading, q: p.q, up: p.up });
+      if (w.atRest(key)) l.rest += dt;
+      const done = l.exploded ? (l.rest >= ROCKETS.wreck || l.t >= ROCKETS.most + ROCKETS.wreck) : (w.atRest(key) || l.t >= ROCKETS.most);
+      if (!done) continue;
+      w.remove(key);
+      loose.delete(key);
+      stats.settled++;
+      race.settle(key, l.exploded ? 'out' : 'back');
+    }
+  }
+
+  /** The fire key or button. */
+  function trigger() { triggered = true; }
+
+  /** After the player's car step: a blast's lift and roll on his car. Returns { car, suspension }. */
+  function applyToPlayer(car, suspension) {
+    const b = pendingPlayer;
+    pendingPlayer = null;
+    if (!b || !car || !suspension) return { car, suspension };
+    const f = { x: Math.sin(car.heading), z: -Math.cos(car.heading) }, r = { x: -f.z, z: f.x };
+    const along = b.kick.x * f.x + b.kick.z * f.z, across = b.kick.x * r.x + b.kick.z * r.z;
+    const roll = Math.max(-ROCKETS.player.roll, Math.min(ROCKETS.player.roll, (b.spin.x * f.x + b.spin.z * f.z) || -Math.sign(across) * 3));
+    const next = { ...car, vy: Math.max(car.vy ?? 0, b.kick.y * ROCKETS.player.lift), y: (car.y ?? 0) + .05, grounded: false,
+      speed: (car.speed ?? 0) * .55 + along * .5, lateral: (car.lateral ?? 0) + across * .6 };
+    const s = suspension.tumble ? suspension : startTumble(suspension, { axis: 'roll', angle: suspension.roll ?? 0, rate: roll });
+    audio?.boom(1);
+    return { car: next, suspension: s };
+  }
+
+  const tmpQ = { x: 0, y: 0, z: 0, w: 1 };
+  /** Each drawn frame: alpha between the last two ticks; body: the player's drawn car body (for the launcher pod). */
+  function frame(dt, alpha = 1, body = null) {
+    const live = race.racing?.() || arsenal.rockets.length || loose.size;
+    if (!live && !view) return;
+    const v = ensureView();
+    if (!audio) { const s = sound(); if (s?.ctx) audio = createRocketSound(s); }
+    v.launcher(body, Boolean(race.racing?.() || race.active?.()));
+    if (camera && renderer) {
+      const h = renderer.domElement?.height ?? 900;
+      v.setScale(h / (2 * Math.tan((camera.fov ?? 60) * Math.PI / 360)));
+    }
+    // (the thrown cars where the wreck world has them, between its last two ticks)
+    for (const [, l] of loose) {
+      const root = l.root, a = l.prev, b = l.now;
+      if (!root || !b) continue;
+      const k = a ? alpha : 1, p = a ?? b;
+      slerp(p.q, b.q, k, tmpQ);
+      // (the drawn car's origin is under its middle: the box's centre less half its height along the box's own up)
+      const down = rotate(tmpQ, { x: 0, y: -l.halfY, z: 0 });
+      root.position.set(p.x + (b.x - p.x) * k + down.x, p.cy + (b.cy - p.cy) * k + down.y, p.z + (b.z - p.z) * k + down.z);
+      root.quaternion.set(tmpQ.x, tmpQ.y, tmpQ.z, tmpQ.w);
+      root.visible = true;
+    }
+    v.frame(arsenal.rockets, dt);
+    hud?.update(launcherHud(arsenal), race.racing?.());
+  }
+
+  function dispose() { closeWorld(); view?.dispose(); hud?.dispose(); view = null; hud = null; }
+  const info = () => ({ ...stats, rockets: arsenal.rockets.length, launcher: launcherHud(arsenal), loose: [...loose.keys()], engine: Boolean(loadedEngine()), world: wrecks?.info() ?? null, view: view?.info() ?? null });
+  return { trigger, applyToPlayer, frame, info, dispose, want, ROCKET };
+}
+
+function slerp(a, b, t, out) {
+  let cos = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w, bx = b.x, by = b.y, bz = b.z, bw = b.w;
+  if (cos < 0) { cos = -cos; bx = -bx; by = -by; bz = -bz; bw = -bw; }
+  let ka = 1 - t, kb = t;
+  if (cos < .9995) { const th = Math.acos(cos), s = Math.sin(th); ka = Math.sin((1 - t) * th) / s; kb = Math.sin(t * th) / s; }
+  out.x = a.x * ka + bx * kb; out.y = a.y * ka + by * kb; out.z = a.z * ka + bz * kb; out.w = a.w * ka + bw * kb;
+  const n = Math.hypot(out.x, out.y, out.z, out.w);
+  out.x /= n; out.y /= n; out.z /= n; out.w /= n;
+  return out;
+}
