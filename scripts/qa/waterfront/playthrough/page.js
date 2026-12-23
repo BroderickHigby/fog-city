@@ -550,7 +550,7 @@ pt.view = () => {
     fare: { phase: i.phase ?? null, tripId: i.tripId ?? null, quote: i.fareQuote ?? null, value: i.fareValue ?? null, left: i.remaining ?? null, hold: i.hold ?? null, target: i.target ?? null,
       booking: i.booking && { pickup: i.booking.pickup, drop: i.booking.drop, pickupPoint: i.booking.pickupPoint, dropPoint: i.booking.dropPoint }, passenger: i.passenger?.state ?? null },
     earnings: i.earnings, receipt: i.lastReceipt,
-    race: { phase: r.phase, course: r.course.id, finish: r.course.finish, s: r.player.best, seconds: r.raceSeconds, races: r.races, wins: r.wins, losses: r.losses, winner: r.winner, how: r.how,
+    race: { phase: r.phase, course: r.course.id, level: r.course.level ?? 0, finish: r.course.finish, s: r.player.best, seconds: r.raceSeconds, races: r.races, wins: r.wins, losses: r.losses, winner: r.winner, how: r.how,
       result: r.field.result, order: r.field.order, respawns: r.m3.respawns, help: Boolean(r.m3.help?.offer), tune: Boolean(r.raceTune), locked: r.locked, brakesHeld: r.brakesHeld, notice: r.notice, banner: r.banner,
       worldHold: r.worldHold, views: r.field.views?.length ?? 0, viewsLoaded: (r.field.views ?? []).filter((v) => v.loaded).length, menu: r.field.menu, deltaCents: r.deltaCents },
     autopilot: i.autopilot, autopilotEnded: i.autopilotEnded, waterCrash: i.waterCrash?.phase ?? null,
