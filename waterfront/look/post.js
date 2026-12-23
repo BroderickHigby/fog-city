@@ -146,7 +146,10 @@ void main() {
       lin = mix(lin, toLin(uMistColor), 1.0 - exp(-uMist.x * smoothstep(0.38, 0.72, bank) * low * max(reach - 8.0, 0.0)));
     }
   }
-  if (uBloom > 0.0) lin += texture2D(tBloom, vUv).rgb * uBloom;
+  if (uBloom > 0.0) {
+    vec3 glow = texture2D(tBloom, vUv).rgb * uBloom;
+    lin += glow / (1.0 + 4.0 * max(glow.r, max(glow.g, glow.b))); // a quarter of full white at most
+  }
   c = toDisp(min(lin, vec3(1.0)));
   if (uDebug > 0.5) { float a = pow(texture2D(tAo, vUv).r, uFinish.y); gl_FragColor = vec4(a, a, a, 1.0); return; }
   // contrast as an S-curve that keeps black and white where they are (no crushed shade)

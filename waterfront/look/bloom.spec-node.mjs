@@ -2,6 +2,7 @@
 // The glow and the sun haze: their numbers per weather, and that a weather without glow costs nothing.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createBloom } from './bloom.js';
 import { lookSettings, weatherLook } from './settings.js';
 import { WEATHER_IDS } from '../art/presets.js';
@@ -27,4 +28,18 @@ test('glow and haze are sane in every weather, and lamps glow most at night', ()
     if (mist) assert.ok(mist.height > 0, id);
   }
   assert.ok(glow.night > glow.clear * 4);
+});
+
+test('a lit building cannot turn into a white blob', () => {
+  // The levels add up: near a floodlit front all of them are bright, so each is held back and so is the sum.
+  const src = readFileSync(new URL('./bloom.js', import.meta.url), 'utf8'), post = readFileSync(new URL('./post.js', import.meta.url), 'utf8');
+  const level = Number(src.match(/held\(vec3 c\) \{ return c \/ \(1\.0 \+ ([\d.]+) \*/)[1]);
+  const sum = Number(post.match(/glow \/ \(1\.0 \+ ([\d.]+) \*/)[1]);
+  const s = lookSettings('high');
+  for (const id of WEATHER_IDS) {
+    const { bloom } = weatherLook(s, id);
+    if (!bloom) continue;
+    const all = 5 * (1 / (1 + level)) * bloom.intensity, added = all / (1 + sum * all);
+    assert.ok(added < 0.2, `${id}: ${added.toFixed(2)} of full white`);
+  }
 });

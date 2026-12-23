@@ -47,12 +47,14 @@ const UP = /* glsl */`
 varying vec2 vUv;
 uniform sampler2D tSrc, tBase;
 uniform vec2 uTexel;
+// A lamp is a few bright texels here, a lit shopfront is many: hold the many back, or the levels add up to a white blob.
+vec3 held(vec3 c) { return c / (1.0 + 14.0 * max(c.r, max(c.g, c.b))); }
 void main() {
   vec3 s = texture2D(tSrc, vUv + vec2(uTexel.x * 2.0, 0.0)).rgb + texture2D(tSrc, vUv - vec2(uTexel.x * 2.0, 0.0)).rgb
     + texture2D(tSrc, vUv + vec2(0.0, uTexel.y * 2.0)).rgb + texture2D(tSrc, vUv - vec2(0.0, uTexel.y * 2.0)).rgb;
   s += 2.0 * (texture2D(tSrc, vUv + uTexel).rgb + texture2D(tSrc, vUv - uTexel).rgb
     + texture2D(tSrc, vUv + vec2(uTexel.x, -uTexel.y)).rgb + texture2D(tSrc, vUv + vec2(-uTexel.x, uTexel.y)).rgb);
-  gl_FragColor = vec4(texture2D(tBase, vUv).rgb + s / 12.0, 1.0);
+  gl_FragColor = vec4(held(texture2D(tBase, vUv).rgb) + s / 12.0, 1.0);
 }`;
 
 const LEVELS = 5;
