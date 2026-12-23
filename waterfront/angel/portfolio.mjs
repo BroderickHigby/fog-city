@@ -19,7 +19,8 @@ export function createPortfolio({ storage = null, meter, locks = null, seed = 1,
   let persistent = Boolean(storage);
   const readRaw = () => { try { return storage.getItem(STORE_KEY); } catch { return null; } };
   let rec = readRecord(persistent ? readRaw() : null, seed);
-  let lastText = null, version = 0;
+  // (lastText: the record as this tab last wrote or read it; lastRaw: the stored text a refresh last read)
+  let lastText = null, lastRaw = null, version = 0;
   /** The record as stored now (another tab may have changed it); in a private window, the one in memory. */
   const load = () => (persistent ? readRecord(readRaw(), seed) : rec);
   function save(r) {
@@ -43,7 +44,17 @@ export function createPortfolio({ storage = null, meter, locks = null, seed = 1,
   }
 
   // ---------------------------------------------------------------- the wallet
-  const savedWallet = () => { try { return JSON.parse(storage?.getItem(WALLET_KEY) ?? 'null'); } catch { return null; } };
+  // (read on every look of the open page: parsed again only when the stored text changed; never changed by a reader)
+  let walletRaw, walletSaved = null;
+  function savedWallet() {
+    let raw = null;
+    try { raw = storage?.getItem(WALLET_KEY) ?? null; } catch { raw = null; }
+    if (raw !== walletRaw) {
+      walletRaw = raw;
+      try { walletSaved = JSON.parse(raw ?? 'null'); } catch { walletSaved = null; }
+    }
+    return walletSaved;
+  }
   /** The balance now: the wallet as saved (another tab may have spent), else the meter's own. */
   function balance() {
     const saved = savedWallet();
@@ -142,10 +153,13 @@ export function createPortfolio({ storage = null, meter, locks = null, seed = 1,
     note: () => run((r) => (r.day === null ? null : nextNote(r, r.day))),
     /** True once: the one time the player is told what this is. */
     teach: () => run((r) => { if (r.taught) return false; r.taught = true; return true; }),
-    /** Read the record again (another tab may have changed it): no write, no lock. */
+    /** Read the record again (another tab may have changed it): no write, no lock; nothing to do when the text is the same. */
     refresh() {
       if (!persistent) return;
-      const r = load(), text = JSON.stringify(r);
+      const raw = readRaw();
+      if (raw === lastText || raw === lastRaw) return;
+      lastRaw = raw;
+      const r = readRecord(raw, seed), text = JSON.stringify(r);
       rec = r;
       if (text !== lastText) { lastText = text; version++; }
     },
