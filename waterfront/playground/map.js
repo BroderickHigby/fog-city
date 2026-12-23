@@ -106,7 +106,7 @@ const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.crea
 export function createCityMap(opts) {
   const { host, geography, list, kinds, landmarks, bests } = opts;
   const roads = geography.roads;
-  let atlas = null, panel = null, canvas = null, g = null, side = null, tip = null, selBox = null, raf = 0;
+  let atlas = null, atlasStart = false, panel = null, canvas = null, g = null, side = null, tip = null, selBox = null, raf = 0;
   let W = 0, H = 0, dpr = 1;
   // the view: the world point at the middle of the canvas and the pixels per metre
   const view = { x: 0, z: 0, k: 0.1 };
@@ -469,6 +469,11 @@ export function createCityMap(opts) {
     if (!panel) return;
     raf = requestAnimationFrame(frame);
     clock = now;
+    // (the full world came in while the map is open: draw from it now, not at the next opening)
+    if (atlasStart && !geography.world?.startArea) {
+      atlas = new MapAtlas({ tiles: geography.world?.tiles ?? [], roads: null, boundary: geography.boundary, districts: geography.districts });
+      atlasStart = false; base = null; baseView = null; baseDirty = true;
+    }
     const r = canvas.getBoundingClientRect(), d = Math.min(2, globalThis.devicePixelRatio || 1);
     if (r.width < 2 || r.height < 2) return;
     if (Math.round(r.width) !== W || Math.round(r.height) !== H || d !== dpr) {
@@ -685,7 +690,10 @@ export function createCityMap(opts) {
     get isOpen() { return Boolean(panel); },
     open() {
       if (panel) return;
+      // (a map drawn from a start-area world is drawn again once the full world is in: load-time/start-area.mjs)
+      if (atlasStart && !geography.world?.startArea) atlas = null;
       atlas ??= new MapAtlas({ tiles: geography.world?.tiles ?? [], roads: null, boundary: geography.boundary, districts: geography.districts });
+      atlasStart = Boolean(geography.world?.startArea);
       W = H = 0; base = null; baseView = null; baseDirty = true;
       selected = opts.waypoint()?.id ?? null;
       build(); refreshSide();

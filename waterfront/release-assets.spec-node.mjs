@@ -142,3 +142,61 @@ test('the standalone Ferry Building retains every mesh and image byte within hos
       buffers[actual.buffer].subarray(to, to + actual.byteLength));
   }
 });
+
+test('the Ferry Building and crowd bodies ship as checked web copies with the same rig, nodes and picture sizes', async t => {
+  const {WEB_MODEL_FILES, readManifest, sha256, METHOD} = await import('../scripts/assets/web-models.mjs');
+  const manifest = readManifest();
+  assert.equal(manifest.method, METHOD);
+  assert.deepEqual(Object.keys(manifest.files).sort(), [...WEB_MODEL_FILES].sort());
+  const inventory = (await readFile(new URL('./public-assets.txt', import.meta.url), 'utf8')).trim().split('\n');
+  await MeshoptDecoder.ready;
+  const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.decoder': MeshoptDecoder});
+  const look = async bytes => {
+    const root = (await io.readBinary(bytes)).getRoot();
+    return {
+      nodes: root.listNodes().map(node => node.getName()),
+      clips: root.listAnimations().map(clip => clip.getName()),
+      materials: root.listMaterials().map(m => m.getName()),
+      // Pictures by material slot: the same size in pixels.
+      maps: root.listMaterials().map(m => [m.getBaseColorTexture(), m.getNormalTexture(), m.getMetallicRoughnessTexture(),
+        m.getOcclusionTexture(), m.getEmissiveTexture()].map(tex => tex?.getSize()?.join('x') ?? null)),
+    };
+  };
+  let before = 0, after = 0;
+  for (const file of WEB_MODEL_FILES) {
+    assert(inventory.includes(file), file + ' is in the public release');
+    const src = await readFile(new URL('../public/' + file, import.meta.url));
+    const web = await readFile(new URL('./assets/web-models/' + file, import.meta.url));
+    // Made from the source in this checkout: run node scripts/assets/web-models.mjs after changing a model.
+    assert.equal(manifest.files[file].source, sha256(src), file + ' web copy is out of date');
+    assert.equal(manifest.files[file].web, sha256(web));
+    assert.deepEqual(await look(web), await look(src), file);
+    before += src.length; after += web.length;
+  }
+  assert(after < before * .5, `web copies ${after} of ${before} bytes`);
+
+  // The release build picks the copy, and refuses one made from another source.
+  const repo = await realpath(await mkdtemp(path.join(tmpdir(), 'waterfront-web-')));
+  t.after(() => rm(repo, {recursive:true, force:true}));
+  const root = path.join(repo, 'waterfront'), pub = path.join(repo, 'public');
+  for (const folder of ['waterfront/assets/web-models/models/crowd','src','assets','content','pipeline','public/models/crowd',
+    'public/textures','public/audio','public/tiles/sf','public/landmark-studies/building-fronts']) {
+    await mkdir(path.join(repo, folder), {recursive:true});
+  }
+  const file = 'models/crowd/Male_Adult_02.glb';
+  await copyFile(new URL('../public/' + file, import.meta.url), path.join(pub, file));
+  await copyFile(new URL('./assets/web-models/' + file, import.meta.url), path.join(root, 'assets/web-models', file));
+  await writeFile(path.join(root, 'assets/web-models/manifest.json'), JSON.stringify({method: METHOD, files: {[file]: manifest.files[file]}}));
+  await writeFile(path.join(root, 'public-assets.txt'), file + '\n');
+  await copyReleaseAssets(root, pub, path.join(repo, 'out'));
+  assert.equal(sha256(await readFile(path.join(repo, 'out', file))), manifest.files[file].web);
+  await writeFile(path.join(pub, file), 'an edited source');
+  await assert.rejects(copyReleaseAssets(root, pub, path.join(repo, 'out2')), /Web copy out of date/);
+});
+
+test('the public release leaves out the old campaign layers the web game never reads', async () => {
+  const files = (await readFile(new URL('./public-assets.txt', import.meta.url), 'utf8')).trim().split('\n');
+  // 16.6 MB: the TypeScript campaign's sim reads these (src/io/world-load.ts); waterfront/world.mjs does not.
+  for (const file of ['tiles/sf/sidewalks.json', 'tiles/sf/gameplay.json', 'tiles/sf/street-cleaning.json'])
+    assert(!files.includes(file), file);
+});
