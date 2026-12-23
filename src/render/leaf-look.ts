@@ -29,7 +29,7 @@ export interface LeafLookOptions {
   specular?: number;
   /** Keep the (bent) attribute normal on both faces of a double-sided card. */
   volume?: boolean;
-  /** Extra ambient light on the shaded leaves, 0..1.5. */
+  /** Extra sky light on the shaded leaves: 1 for broad leaves, up to 3 for dark conifers. */
   sky?: number;
   /** Difference in hue and brightness from tree to tree and from bough to bough, 0..1. */
   vary?: number;
@@ -84,7 +84,11 @@ export function leafLook<M extends THREE.Material>(material: M, options: LeafLoo
     let fs = o.light ? shader.fragmentShader.replace(pars, pars + directTerm(kind, o)) : shader.fragmentShader;
     if (o.volume) fs = fs.replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n#ifdef DOUBLE_SIDED\n  normal *= faceDirection;\n#endif");
     fs = fs.replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n  reflectedLight.directSpecular *= ${f(o.specular)};\n  reflectedLight.indirectSpecular *= ${f(o.specular)};
-  reflectedLight.indirectDiffuse *= 1.0 + ${f(o.sky)} * vec3( 0.42, 0.5, 0.68 );`);
+  reflectedLight.indirectDiffuse *= 1.0 + ${f(Math.min(o.sky, 1))} * vec3( 0.42, 0.5, 0.68 );
+  #if NUM_HEMI_LIGHTS > 0
+    // Sky light that reaches a leaf through the crown, whichever way the leaf faces.
+    reflectedLight.indirectDiffuse += ${f(0.3 * o.sky)} * RECIPROCAL_PI * hemisphereLights[ 0 ].skyColor * diffuseColor.rgb;
+  #endif`);
     if (o.vary > 0) {
       shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vFcLeafTone;").replace("#include <begin_vertex>", "#include <begin_vertex>" + VARY_VERTEX);
       fs = fs.replace("#include <common>", "#include <common>\nvarying vec3 vFcLeafTone;").replace("#include <color_fragment>", `#include <color_fragment>\n  diffuseColor.rgb *= mix( vec3( 1.0 ), vFcLeafTone, ${f(o.vary)} );`);
