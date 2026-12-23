@@ -1,0 +1,82 @@
+{
+ "format": "fog-city-vision-sky-light",
+ "formatVersion": 1,
+ "inputs": {
+  "waterfront/main.js": "991097f249d90016723d6cc7694618bda80372bf13f8df0ade00c85ba02316b2",
+  "waterfront/vehicle.js": "35109a35ebff0421b2207dc16bc876b4f040d3283e4424fe448664c0e6f45623",
+  "waterfront/atmosphere.js": "a1b4aaa235c1be622724867c989b172d47ba59139bc36634668250fd113b057e",
+  "waterfront/art/presets.js": "e24a3597e34292ae1efe8fe161a8e04e08b6f5633e719fd95b076a6aaea981f0",
+  "waterfront/look/day.js": "040e3c3a2c4483198932c534aabc642be851ad30e24860101c861482379a435c",
+  "waterfront/look/settings.js": "02d2680f9a384e964535afecc59f82090647d090c1b78fd86caf2952c7cd1c1d",
+  "waterfront/look/index.js": "76ac8d825ced34c43966542e8b45e0903ae1de00b36f37488db8dd855580fa0d",
+  "visionos/tools/sky-light.mjs": "941cb199ce35aa7ebf06bc44193953230ec3169d8950e992001530328138e764",
+  "waterfront/assets/urban_street_01_512.hdr": "049abaa218bc6a259b8dc5bdbcafdac6b2f96a12c50a75e1256af3440c36dc46",
+  "sky": "6f975824e5b6db114cb6a7cfda221f6899a70eeacb5dfab11efbd69ec35a6f6c",
+  "weather": "clear"
+ },
+ "source": "the game's light beside the sun round the whole sphere: atmosphere.js's hemisphere light and main.js's street reflection map (vehicle.js), with look/index.js's multipliers, scaled to the sky picture's light from above",
+ "weather": "clear",
+ "lookLevel": "high",
+ "sun": {
+  "intensity": 3.4,
+  "look": 1.03
+ },
+ "hemi": {
+  "sky": "#b4c8e6",
+  "ground": "#8c7b66",
+  "intensity": 1.6,
+  "look": 0.93
+ },
+ "environment": {
+  "file": "waterfront/assets/urban_street_01_512.hdr",
+  "intensity": 0.34,
+  "look": 0.94
+ },
+ "game": {
+  "up": [
+   0.59894,
+   0.69442,
+   0.89311
+  ],
+  "down": [
+   0.15184,
+   0.11748,
+   0.08556
+  ]
+ },
+ "sky": {
+  "up": [
+   0.12515,
+   0.23947,
+   0.54459
+  ],
+  "down": [
+   0.28183,
+   0.38691,
+   0.4999
+  ]
+ },
+ "picture": {
+  "up": [
+   0.20588,
+   0.23941,
+   0.30749
+  ],
+  "down": [
+   0.05238,
+   0.04053,
+   0.02952
+  ],
+  "scale": 0.344973,
+  "clippedShare": 0.003219
+ },
+ "mapping": "u = 0.5 + compass azimuth / 2 pi, v = 0.5 + elevation / pi (top row the zenith), as the sky picture",
+ "width": 1024,
+ "height": 512,
+ "file": "VisionLight.jpg",
+ "sha256": "14eb037078c76bd3b08e7406b8521d69742da1d77454bf8ae8f193e36d0245a6",
+ "capturedWith": {
+  "browser": "chromium 158.0.8127.88",
+  "platform": "linux"
+ }
+}

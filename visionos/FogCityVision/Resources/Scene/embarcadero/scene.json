@@ -5761,6 +5761,13 @@
    "image": "visionos/FogCityVision/Resources/Sky/VisionSky.jpg",
    "sha256": "6f975824e5b6db114cb6a7cfda221f6899a70eeacb5dfab11efbd69ec35a6f6c",
    "source": "visionos/tools/capture-sky.mjs: waterfront/art/sky.js in the look's day"
+  },
+  "light": {
+   "image": "visionos/FogCityVision/Resources/Sky/VisionLight.jpg",
+   "sha256": "14eb037078c76bd3b08e7406b8521d69742da1d77454bf8ae8f193e36d0245a6",
+   "source": "visionos/tools/sky-light.mjs: the game's hemisphere light and street reflection map (atmosphere.js, main.js, vehicle.js) with the look's multipliers",
+   "scale": 0.344973,
+   "sunLook": 1.03
   }
  },
  "audio": {

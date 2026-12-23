@@ -23,6 +23,8 @@
 //     [--no-kerb-whole]          (every neighbourhood kerb car the scenery's box car; else the nearest drawn whole from the
 //                                fleet's models as the app's KerbWholeCars draws the core's choice, from the cab, or with --eye
 //                                chosen from the eye as if the cab stood there)
+//     [--sky-lit]                (lit as the app was before Dec 23: from the sky's own picture with a hemisphere light;
+//                                else from the light picture, sky-light.mjs, at the game's own level, the bay reflecting the sky)
 //     [--no-public-art]          (none of the public art beside the course; else each piece's model at the level its
 //                                distance from the camera gives, as the app's PublicArtPieces shows them)
 //     [--no-parked]              (none of the waterfront's kerb-parked fleet; else the core's parked cars within their reach,
@@ -343,17 +345,32 @@ document.body.appendChild(renderer.domElement);
 const world = new T.Scene();
 // (the sky picture's u is 0.5 + compass azimuth / 2 pi, as the app's dome reads it, SceneAssembly.skyDome;
 // three's equirectangular lookup puts u = 0.5 at +x, east, so the picture is rolled a quarter to match)
-const skyImage = await new T.ImageLoader().loadAsync('/' + scene.atmosphere.sky.image);
-const skyCanvas = Object.assign(document.createElement('canvas'), { width: skyImage.width, height: skyImage.height });
-skyCanvas.getContext('2d').drawImage(skyImage, -skyImage.width / 4, 0);
-skyCanvas.getContext('2d').drawImage(skyImage, skyImage.width * 3 / 4, 0);
-const skyTex = new T.CanvasTexture(skyCanvas);
-skyTex.mapping = T.EquirectangularReflectionMapping; skyTex.colorSpace = T.SRGBColorSpace;
-world.background = skyTex; world.environment = skyTex; world.environmentIntensity = scene.atmosphere.envIntensity;
-const sun = new T.DirectionalLight(scene.atmosphere.sun.color, scene.atmosphere.sun.intensity * 0.6);
+async function compassPicture(path) {
+  const image = await new T.ImageLoader().loadAsync('/' + path);
+  const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
+  canvas.getContext('2d').drawImage(image, -image.width / 4, 0);
+  canvas.getContext('2d').drawImage(image, image.width * 3 / 4, 0);
+  const tex = new T.CanvasTexture(canvas);
+  tex.mapping = T.EquirectangularReflectionMapping; tex.colorSpace = T.SRGBColorSpace;
+  return tex;
+}
+const skyTex = await compassPicture(scene.atmosphere.sky.image);
+world.background = skyTex;
+// The light beside the sun: the app's light picture (sky-light.mjs), the game's hemisphere light and
+// street reflection map, at 1 / its scale so the page is lit as the game is, with the look's sun
+// (--sky-lit: as the app lit from the sky's own picture before Dec 23, with a hemisphere light)
+const skyLit = ${args.includes('--sky-lit')};
+const sun = new T.DirectionalLight(scene.atmosphere.sun.color, scene.atmosphere.sun.intensity * (skyLit ? 0.6 : scene.atmosphere.light.sunLook));
+if (skyLit) {
+  world.environment = skyTex; world.environmentIntensity = scene.atmosphere.envIntensity;
+  world.add(new T.HemisphereLight(scene.atmosphere.hemi.sky, scene.atmosphere.hemi.ground, scene.atmosphere.hemi.intensity * 0.5));
+} else {
+  world.environment = await compassPicture(scene.atmosphere.light.image);
+  world.environmentIntensity = 1 / scene.atmosphere.light.scale;
+}
 const az = scene.atmosphere.sun.azimuth * Math.PI / 180, el = scene.atmosphere.sun.elevation * Math.PI / 180;
 sun.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).multiplyScalar(1000);
-world.add(sun, new T.HemisphereLight(scene.atmosphere.hemi.sky, scene.atmosphere.hemi.ground, scene.atmosphere.hemi.intensity * 0.5));
+world.add(sun);
 const drawM = ${opt('draw', 0)}, cullAt = ${JSON.stringify(args.find((a) => a.startsWith('--eye='))?.slice(6).split(',').map(Number) ?? null)};
 async function loadFCM(name, add = true) {
   const buf = await (await fetch(dir + name)).arrayBuffer();
@@ -886,7 +903,8 @@ if (scene.farLand && !${args.includes('--no-far-land')} && (await fetch(dir + sc
   const v = scene.farLand, f = v.fit;
   const { leg, far, maxR } = drawFar(v, await loadFCM(v.file), { curved: true, shown: () => true });
   const water = new T.Mesh(new T.PlaneGeometry(2 * far * f.water, 2 * far * f.water).rotateX(-Math.PI / 2),
-    new T.MeshStandardMaterial({ color: new T.Color(scene.atmosphere.water.deep), roughness: 0.08, metalness: 0 }));
+    // (the bay reflects the sky's picture, at the light picture's level, as the app gives it: DriveSession bay-light)
+    new T.MeshStandardMaterial({ color: new T.Color(scene.atmosphere.water.deep), roughness: 0.08, metalness: 0, ...(skyLit ? {} : { envMap: skyTex, envMapIntensity: 1 / scene.atmosphere.light.scale }) }));
   water.position.set(camera.position.x, -0.05, camera.position.z);
   world.add(water);
   // (a landmark coming far enough past the knee placed for the eye as the land is, without the curve: FarModelView)
@@ -940,6 +958,24 @@ if (scene.farCity && !${args.includes('--no-far-city')} && (await fetch(dir + sc
   const { drawn } = drawFar(v, await loadFCM(v.file), { curved: false, shown: (m) => picked.has(m.cell) && (!m.chunk || !drawnSquares.has(m.chunk)) });
   camera.far = 20000; camera.updateProjectionMatrix();
   console.log('far city: ' + picked.size + ' cells picked (' + [...picked].join(' ') + '), ' + drawn + ' pieces drawn, ' + drawnSquares.size + ' squares of the city drawn');
+}
+// (--light-part=specular|diffuse|sun: only that part of the light on lit materials, to see what a
+// surface's look comes from: the image-based light's reflection, its diffuse light, or the sun)
+const lightPart = ${JSON.stringify(args.find((a) => a.startsWith('--light-part='))?.slice(13) ?? '')};
+if (lightPart) {
+  const keep = { specular: 'reflectedLight.directDiffuse *= 0.0; reflectedLight.directSpecular *= 0.0; reflectedLight.indirectDiffuse *= 0.0; totalEmissiveRadiance *= 0.0;',
+    diffuse: 'reflectedLight.directDiffuse *= 0.0; reflectedLight.directSpecular *= 0.0; reflectedLight.indirectSpecular *= 0.0; totalEmissiveRadiance *= 0.0;',
+    sun: 'reflectedLight.indirectDiffuse *= 0.0; reflectedLight.indirectSpecular *= 0.0; totalEmissiveRadiance *= 0.0;' }[lightPart];
+  world.traverse((o) => {
+    for (const m of [o.material].flat()) {
+      if (!m?.isMeshStandardMaterial || m.userData.lightPart) continue;
+      const before = m.onBeforeCompile;
+      m.onBeforeCompile = (shader, r) => { before?.call(m, shader, r); shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + keep); };
+      const beforeKey = m.customProgramCacheKey.call(m);
+      m.customProgramCacheKey = () => beforeKey + '|light-part-' + lightPart;
+      m.userData.lightPart = true; m.needsUpdate = true;
+    }
+  });
 }
 renderer.render(world, camera);
 // (--probe=px,py;px,py: what each pixel shows, its material and the world point, in the log)

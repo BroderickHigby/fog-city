@@ -3176,7 +3176,11 @@ The cloud cannot measure or judge these:
    in all): say whether one is seen arriving, and whether one comes up as a hitch. Driven onto
    the Ferry Building's apron, the north piers' aprons (up to 36 cm over the street's ground),
    the decks by the Ferry Building or Pier 39's entrance platforms, the wheels follow the game's
-   heights: say whether the drawn surface meets them there or the tyres float or sink.
+   heights: say whether the drawn surface meets them there or the tyres float or sink. The light
+   beside the sun is the game's (`VisionLight.jpg`, Dec 23) at the level the sky's picture lit at
+   before: say whether walls in shade and the street read as dark against the sunlit faces as in the
+   game (a grey Bay St block should read grey, not blue); the sun's lux against the image-based
+   light's exponent (`SceneAssembly.sun`, `intensityExponent` 0.4) is the knob, unmeasured.
 4. **Head-tracked look-around**: turning to look behind the cab, the horizon staying level over
    kerbs and in a crash, recenter from a different seated position.
 5. **Comfort**: assisted driving at 40 mph, the vignette levels, Reduce Motion on and off,
@@ -4680,9 +4684,33 @@ gradient, sun glow and disc, both cloud layers and the bank outside the Gate, to
 game shows it, the horizon band blended into the fog colour the game shows when looking each way
 (`atmosphere.js` `updateFogColour` run for 1,024 headings with the game's 56-degree camera), 4096 x
 2048 (11 pixels a degree, twice the old picture), 0.5 MB as JPEG, `Resources/Sky/VisionSky.jpg`.
-The image-based light is made from the same picture. Not carried: the clouds drifting (the
-picture is the game's first frame), the fog colour turning with the eye (the band holds each
-heading's colour).
+Not carried: the clouds drifting (the picture is the game's first frame), the fog colour turning
+with the eye (the band holds each heading's colour).
+
+The light beside the sun is the game's own (Dec 23). The web game lights its world with the sun, a
+hemisphere light (the preset's pale sky colour from above, its warm ground colour from below) and a
+street reflection map (`vehicle.js` `addReflection`, `urban_street_01_512.hdr`) as
+`scene.environment` at main.js's 0.34, with the look's multipliers (`look/settings.js`
+`weatherLook`); its sky shader only draws the sky. Until Dec 23 the app lit its world from the sky's
+own picture: from above it was the drawn sky's deep blue (4.4 times as blue as red, where the game's
+light is 1.5), and from below it was the horizon's blue haze, brighter than the light from above
+where the game's is a warm quarter of it. So walls, streets and the undersides of things in shade
+took a blue light the game never gives them; a grey Bay St block read blue (picture
+`bay-st-light-game-vs-vision.png`). `tools/sky-light.mjs` now paints the game's light round the
+sphere: at each direction the hemisphere light's colour (sky above the horizon, ground below)
+times its intensity over pi, plus the reflection map's radiance times the environment intensity,
+read in the app's mapping as three's equirectangular lookup reads the map. It is scaled so that its
+light from above has the sky picture's luminance, the level the app lit at before, with the map's
+sun clipped at white (0.3% of the values). The result is `Resources/Sky/VisionLight.jpg`, 1024 x
+512 and 0.07 MB, with a record `light.json` that `--check` holds to the game's files, the map and
+the sky's picture. The scene names it (`atmosphere.light`, with its `scale`, the picture's light for
+one unit of the game's). The app lights its world, the cab and every later model from it, and the
+bay alone from the sky's picture at the same level, as the game's water reflects its own sky
+(`bay-light`). The desk preview lights its page from it at `1 / scale` with the look's sun, so its
+light beside the sun is the game's (`--sky-lit` draws the old light). `tests/sky-light.spec-node.mjs`
+recomputes the game's light from above and below from its terms and holds the picture to them.
+Not carried: the game's post grade (contrast 1.12, saturation 1.05) and its ambient occlusion. The
+sun's level against this light on the headset is unmeasured (hardware item 3).
 
 Junctions are drawn as the web game's street-detail layer draws them: the asphalt patch over
 each junction box, crosswalks and stop bars, built by `src/render/street-markings.ts` from the

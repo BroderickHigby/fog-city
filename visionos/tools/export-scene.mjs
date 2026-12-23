@@ -101,6 +101,7 @@ import { FARE_MARK } from '../core/fare-session.mjs';
 import { farLandPack } from './far-land.mjs';
 import { farCityPack } from './far-city.mjs';
 import { SKY_IMAGE, skyDay, readSky } from './capture-sky.mjs';
+import { LIGHT_IMAGE, readLight, lightStale } from './sky-light.mjs';
 import { gameRaceFx, RACE_FX_SOURCE, SMOKE_VIEW, TYRE_SMOKE, SKID, FX } from './game-race-fx.mjs';
 import { gameRaceCells, GLOW_KINDS, RACE_CELLS_SOURCE } from './game-race-cells.mjs';
 import { seatedRiders, seatedDriverEyes, seatedDriver, cabinRiders, RIDER_FILES, riderFileFor, HAIR_ALPHA_CUT } from './game-occupants.mjs';
@@ -4113,6 +4114,10 @@ export async function exportScene(id = 'embarcadero') {
   if (!sky) throw new Error('no sky picture: run node visionos/tools/capture-sky.mjs');
   if (JSON.stringify(sky.record.sun) !== JSON.stringify({ azimuth: preset.sun.azimuth, elevation: preset.sun.elevation, color: preset.sun.color, intensity: preset.sun.intensity }))
     throw new Error('the sky picture was drawn with another sun than the look\'s: run node visionos/tools/capture-sky.mjs');
+  // The game's light beside the sun round the sphere, which the app lights its world from (sky-light.mjs)
+  const lightWhy = lightStale();
+  if (lightWhy) throw new Error(`the sky's light picture is stale (${lightWhy}): run node visionos/tools/sky-light.mjs`);
+  const light = readLight();
   // The rear door the rider's boarding swings, and its sounds
   const door = cabDoor(cab, cabNode.extras.cabin, files);
   const hashes = Object.fromEntries([...files.entries()].map(([name, bytes]) => [name, sha256(bytes)]));
@@ -4143,6 +4148,9 @@ export async function exportScene(id = 'embarcadero') {
       sun: preset.sun, hemi: preset.hemi, envIntensity: preset.envIntensity,
       water: preset.water, fog: preset.fog,
       sky: { image: SKY_IMAGE, sha256: sha256(sky.bytes), source: 'visionos/tools/capture-sky.mjs: waterfront/art/sky.js in the look\'s day' },
+      // (`scale`: the picture's light for one unit of the game's, so 1 / scale lights a three.js page
+      // as the game is lit; `sunLook`: the look's multiplier on the sun, look/index.js)
+      light: { image: LIGHT_IMAGE, sha256: sha256(light.bytes), source: 'visionos/tools/sky-light.mjs: the game\'s hemisphere light and street reflection map (atmosphere.js, main.js, vehicle.js) with the look\'s multipliers', scale: light.record.picture.scale, sunLook: light.record.sun.look },
     },
     audio,
     props,

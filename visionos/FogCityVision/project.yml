@@ -1,7 +1,9 @@
 # XcodeGen spec for the native visionOS drive. Generate with `xcodegen` in this folder; the
 # .xcodeproj is not committed. Apple packaging for iOS and the Mac lives in ios/ (owned there).
 # Resources/Sky holds the game's sky drawn by its own sky shader in the look's time of day (`node
-# visionos/tools/capture-sky.mjs`; committed; the app carries VisionSky.jpg itself).
+# visionos/tools/capture-sky.mjs`; committed; the app carries VisionSky.jpg itself) and the game's
+# light beside the sun round the sphere that the world is lit from (`node visionos/tools/sky-light.mjs`;
+# VisionLight.jpg).
 #
 # Resources/embarcadero.people.json is the game's promenade crowd as it stands when the game
 # loads, written by `node visionos/tools/export-people.mjs` (committed, like the slice).
@@ -86,6 +88,8 @@ targets:
         type: folder
         buildPhase: resources
       - path: Resources/Sky/VisionSky.jpg
+        buildPhase: resources
+      - path: Resources/Sky/VisionLight.jpg
         buildPhase: resources
       - path: ../../waterfront/assets/cab/LICENSE.txt
         buildPhase: resources

@@ -481,13 +481,23 @@ final class DriveSession {
             let skyName = (manifest.atmosphere.sky.image as NSString).lastPathComponent as NSString
             let skyURL = Bundle.main.url(forResource: skyName.deletingPathExtension, withExtension: skyName.pathExtension)
             let skyImage = skyURL.flatMap { SceneAssembly.cgImage($0) }
+            // (the world lit by the game's own light beside the sun, sky-light.mjs: its hemisphere
+            // light and its street reflection map; the bay reflects the drawn sky, as the game's water
+            // reflects its own)
+            var lightImage: CGImage? = nil
+            if let light = manifest.atmosphere.light {
+                let lightName = (light.image as NSString).lastPathComponent as NSString
+                if let lightURL = Bundle.main.url(forResource: lightName.deletingPathExtension, withExtension: lightName.pathExtension) {
+                    lightImage = SceneAssembly.cgImage(lightURL)
+                }
+            }
             if let skyImage {
                 skyAnchor.addChild(try SceneAssembly.skyDome(image: skyImage, radius: model.skyRadius ?? 9_000))
-                await applyImageBasedLight(skyImage)
+                await applyImageBasedLight(lightImage ?? skyImage, bayImage: lightImage == nil ? nil : skyImage)
             }
             // (the first simulator screenshots, 16 Dec, show a black sky: say which part is missing)
             let skyNote = skyURL == nil ? "no image in the app" : skyImage.map { "a dome of \($0.width) x \($0.height) pixels, \(Int(model.skyRadius ?? 9_000)) m round" } ?? "its image does not read"
-            say("sky: \(skyNote), its light \(skyLight == nil ? "not made" : "made")")
+            say("sky: \(skyNote), its light \(skyLight == nil ? "not made" : lightImage == nil ? "made from the sky picture" : "made from the game's light picture, the bay reflecting the sky")")
             let headAnchor = AnchorEntity(.head)
             let ring = try SceneAssembly.vignette()
             let fade = SceneAssembly.fade()
@@ -909,7 +919,7 @@ final class DriveSession {
         }
     }
 
-    private func applyImageBasedLight(_ image: CGImage) async {
+    private func applyImageBasedLight(_ image: CGImage, bayImage: CGImage? = nil) async {
         guard let environment = try? await EnvironmentResource(equirectangular: image) else { return }
         let light = Entity()
         light.name = "sky-light"
@@ -917,6 +927,13 @@ final class DriveSession {
         skyAnchor.addChild(light)
         skyLight = light
         for receiver in [world, body] { lightFromSky(receiver) }
+        // (the bay alone reflects the drawn sky, at the same level)
+        guard let bayImage, let bay, let bayEnvironment = try? await EnvironmentResource(equirectangular: bayImage) else { return }
+        let bayLight = Entity()
+        bayLight.name = "bay-light"
+        bayLight.components.set(ImageBasedLightComponent(source: .single(bayEnvironment), intensityExponent: 0.4))
+        skyAnchor.addChild(bayLight)
+        bay.components.set(ImageBasedLightReceiverComponent(imageBasedLight: bayLight))
     }
 
     /// Light an entity and its models from the sky (things added after the scene loaded: the race's cars and bottles).

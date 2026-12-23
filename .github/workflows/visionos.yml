@@ -57,6 +57,7 @@ jobs:
           node visionos/tools/capture-facades.mjs --check
           node visionos/tools/capture-landforms.mjs --check
           node visionos/tools/capture-sky.mjs --check
+          node visionos/tools/sky-light.mjs --check
           node visionos/tools/capture-far-city.mjs --check
           node visionos/tools/capture-ground-cover.mjs --check
           node visionos/tools/capture-coastal-ground.mjs --check

@@ -89,7 +89,10 @@ final class ThatchTests: XCTestCase {
         XCTAssertEqual(shade.among(0), 1)
         XCTAssertEqual(shade.among(14), 1, accuracy: 1e-12)
         XCTAssertEqual(shade.among(27), 0.5, accuracy: 1e-12)
-        XCTAssertEqual(shade.among(20), 1 - (6.0 / 26) * (6.0 / 26) * (3 - 2 * 6.0 / 26), accuracy: 1e-12)
+        // (typed steps: Xcode 16 gives up on the literal sum in one expression)
+        let t: Double = 6.0 / 26.0
+        let smooth: Double = t * t * (3.0 - 2.0 * t)
+        XCTAssertEqual(shade.among(20), 1.0 - smooth, accuracy: 1e-12)
         XCTAssertEqual(shade.among(40), 0)
         XCTAssertEqual(shade.among(55), 0)
         // (the ramp: texel i holds i, read at its middle)
