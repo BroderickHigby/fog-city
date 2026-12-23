@@ -2965,7 +2965,8 @@ async function start() {
     // Finish those jobs while parked, keeping moving frames for nearby streets.
     const parkedDriver = mode === 'driver' && car.grounded && Math.hypot(car.speed, car.lateral) < .15 && !race.locked();
     // (the far districts read the whole city: they wait for it: load-time/start-area.mjs)
-    if (!world.startArea) startQueue.pump(camera.position, mode === 'intro' || mode === 'flight' || parkedDriver);
+    // (a phone at Low: far districts only on approach, menu too: device-profile.mjs)
+    if (!world.startArea) startQueue.pump(camera.position, (mode === 'intro' || mode === 'flight' || parkedDriver) && !pageQuality.handheld);
     // (air-perf 4) Is the city round the player complete? The menu's view stands still until it is, and a kept start begins.
     cityReady = worldReady.check();
     airPhase.settling = readyHold && !cityReady && (mode === 'intro' || race.worldHold());
@@ -3190,7 +3191,7 @@ async function start() {
         })),
         streetDetail: city.info().streetDetail,
         masonPavement: city.info().conformed.masonPavement,
-        cityLoad: (({ tiles, far, landmarks, landmarksMissing, ferryStage, settled }) => ({ tiles, far, landmarks, landmarksMissing, ferryStage, settled: settled && startQueue.pending() === 0, startQueue: startQueue.info(),
+        cityLoad: (({ tiles, far, landmarks, landmarksMissing, ferryStage, settled }) => ({ tiles, far, landmarks, landmarksMissing, ferryStage, settled: settled && (startQueue.pending() === 0 || pageQuality.handheld), /* (a phone builds far districts only on approach) */ startQueue: startQueue.info(),
           drawn: scene.getObjectByName('waterfront-city')?.children.filter(o => o.name.startsWith('tile:')).map(o => o.name.slice(5)) ?? [] }))(city.info()),
       }),
     });
