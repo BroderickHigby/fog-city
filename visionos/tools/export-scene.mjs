@@ -103,7 +103,9 @@ import { FARE_MARK } from '../core/fare-session.mjs';
 import { farLandPack } from './far-land.mjs';
 import { farCityPack } from './far-city.mjs';
 import { bayPack } from './bay-water.mjs';
-import { SKY_IMAGE, skyDay, readSky } from './capture-sky.mjs';
+import { SKY_IMAGE, LOOK_LEVEL, skyDay, readSky } from './capture-sky.mjs';
+import { lookSettings, weatherLook } from '../../waterfront/look/settings.js';
+import { shadowReach } from '../../waterfront/look/shadow-fit.js';
 import { LIGHT_IMAGE, readLight, lightStale } from './sky-light.mjs';
 import { gameRaceFx, RACE_FX_SOURCE, SMOKE_VIEW, TYRE_SMOKE, SKID, FX } from './game-race-fx.mjs';
 import { gameRaceCells, GLOW_KINDS, RACE_CELLS_SOURCE } from './game-race-cells.mjs';
@@ -4237,6 +4239,14 @@ export async function exportScene(id = 'embarcadero') {
   const lightWhy = lightStale();
   if (lightWhy) throw new Error(`the sky's light picture is stale (${lightWhy}): run node visionos/tools/sky-light.mjs`);
   const light = readLight();
+  // How far ahead the sun's shadows reach, as the game's look fits its one shadow map to what the
+  // camera sees (look/index.js applyShadow: shadow-fit.js shadowReach for the camera's height over
+  // the ground, the weather's multiplier on it, never under 30 m), for the driver's eye in the cab
+  const shadowLook = lookSettings(LOOK_LEVEL), eyeHeight = round(driverEyes.eye[1], 2);
+  const sunShadow = {
+    source: 'waterfront/look/index.js applyShadow with look/settings.js and shadow-fit.js shadowReach', lookLevel: LOOK_LEVEL, eyeHeight,
+    reach: round(Math.max(30, shadowReach(shadowLook.shadow, eyeHeight) * (weatherLook(shadowLook, DRIVE_WEATHER).shadowReach ?? 1)), 2),
+  };
   // The rear door the rider's boarding swings, and its sounds
   const door = cabDoor(cab, cabNode.extras.cabin, files);
   const hashes = Object.fromEntries([...files.entries()].map(([name, bytes]) => [name, sha256(bytes)]));
@@ -4265,7 +4275,7 @@ export async function exportScene(id = 'embarcadero') {
     },
     atmosphere: {
       weather: DRIVE_WEATHER, source: 'waterfront/art/presets.js with look/day.js applyDay (the look\'s time of day)', day: preset.day,
-      sun: preset.sun, hemi: preset.hemi, envIntensity: preset.envIntensity,
+      sun: preset.sun, sunShadow, hemi: preset.hemi, envIntensity: preset.envIntensity,
       water: preset.water, fog: preset.fog,
       sky: { image: SKY_IMAGE, sha256: sha256(sky.bytes), source: 'visionos/tools/capture-sky.mjs: waterfront/art/sky.js in the look\'s day' },
       // (`scale`: the picture's light for one unit of the game's, so 1 / scale lights a three.js page

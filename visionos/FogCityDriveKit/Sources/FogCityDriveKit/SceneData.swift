@@ -177,6 +177,12 @@ public struct SceneManifest: Decodable {
         /// `scale`: the picture's light for one unit of the game's (the game's water reflects its sky at the sky's own level).
         public struct Light: Decodable { public var image: String; public var scale: Double }
         public var light: Light?
+        /// How far ahead the sun's shadows reach, as the game's look fits its shadow map to what the
+        /// camera sees (look/index.js applyShadow, shadow-fit.js shadowReach) for the driver's eye.
+        public struct SunShadow: Decodable { public var reach: Double; public var lookLevel: String? }
+        public var sunShadow: SunShadow?
+        /// The sun's shadow reach the scene asks for (metres; 45 for a scene from before it said).
+        public var sunShadowReach: Double { sunShadow?.reach ?? 45 }
     }
     /// A street prop on the game's ground (the drive core's obstacles; it may topple them).
     public struct Prop: Decodable, Equatable {

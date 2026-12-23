@@ -1087,17 +1087,22 @@ if (lightPart) {
     }
   });
 }
-// (the app's sun shadows: SceneAssembly's sun casts them within its maximumDistance, 45 m, of the eye,
-// from every lit model; here a shadow map of that square round the eye, each lit opaque mesh casting and
-// every lit mesh taking them; --no-sun-shadow: none, as the preview drew before Dec 23)
-const shadowM = ${args.includes('--no-sun-shadow') ? 0 : 45};
+// (the app's sun shadows: SceneAssembly's sun casts them as far ahead as the game's look does (scene.json
+// atmosphere.sunShadow.reach, 80 m), RealityKit's automatic projection fitting its map to the camera's
+// frustum within that distance; here the game's own fit of its map to the camera (look/shadow-fit.js
+// fitShadow, its biases as look/index.js applyShadow sets them), each lit opaque mesh casting and every
+// lit mesh taking them; --no-sun-shadow: none, as the preview drew before Dec 23; --sun-shadow-m=45: another reach)
+const shadowM = ${args.includes('--no-sun-shadow') ? 0 : Number(args.find((a) => a.startsWith('--sun-shadow-m='))?.slice(15) ?? 0) || 'scene.atmosphere.sunShadow?.reach ?? 45'};
 if (shadowM > 0) {
+  const { fitShadow } = await import('/waterfront/look/shadow-fit.js');
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
-  const toSun = sun.position.clone().normalize();
-  sun.target.position.copy(camera.position); world.add(sun.target);
-  sun.position.copy(camera.position).addScaledVector(toSun, 1000);
-  sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
-  const c = sun.shadow.camera; c.left = c.bottom = -shadowM; c.right = c.top = shadowM; c.near = 600; c.far = 1100; c.updateProjectionMatrix();
+  world.add(sun.target);
+  sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
+  camera.updateMatrixWorld();
+  const fit = fitShadow(sun, camera, sun.position.clone().normalize(), shadowM, { mapSize: 4096 });
+  const range = sun.shadow.camera.far - sun.shadow.camera.near;
+  sun.shadow.normalBias = fit.texel * (1.2 + 2.5); sun.shadow.bias = -fit.texel / range;
+  console.log('sun shadow: ' + shadowM + ' m ahead, a map ' + (2 * fit.radius).toFixed(0) + ' m across (texel ' + (fit.texel * 100).toFixed(1) + ' cm)');
   world.traverse((o) => {
     if (!o.isMesh) return;
     const mats = [o.material].flat().filter(Boolean);
@@ -1111,7 +1116,9 @@ renderer.render(world, camera);
 for (const spot of ${JSON.stringify(args.find((a) => a.startsWith('--probe='))?.slice(8) ?? '')}.split(';').filter(Boolean)) {
   const [px, py] = spot.split(',').map(Number), ray = new T.Raycaster();
   ray.setFromCamera(new T.Vector2(px / 640 - 1, 1 - py / 400), camera);
-  const hits = ray.intersectObjects(world.children, true).slice(0, 3);
+  // (three's ray takes hidden things too: only what is drawn, the far city's pieces under a drawn square not)
+  const shown = (o) => { for (let q = o; q; q = q.parent) if (!q.visible) return false; return true; };
+  const hits = ray.intersectObjects(world.children, true).filter((h) => shown(h.object)).slice(0, 3);
   console.log('probe ' + px + ',' + py + ': ' + hits.map((h) => (h.object.material?.name || '?') + ' [' + (h.object.parent?.name ?? '') + '] at ' + h.point.toArray().map((v) => v.toFixed(2)).join(',') + ' facing ' + h.face?.normal.toArray().map((v) => v.toFixed(2)).join(',')).join(' | '));
 }
 // (where the camera stood and looked, for the same view of the web game: game-shot reviewCamera)

@@ -1593,7 +1593,7 @@ node visionos/tools/preview-scene.mjs --s=1500 --look=60 --down=30 --side=3   # 
 node visionos/tools/preview-scene.mjs --eye=-110,5.2,112 --to=-119,3.6,123    # a camera anywhere: Market St's brick walk by the start
 node visionos/tools/preview-scene.mjs --race --rivals=3 --t=6   # the same with the race drawn, 6 s in
 node visionos/tools/preview-scene.mjs --eye=-5097.46,70.6,577.4 --to=-5107.3,70.2,579 --fov=70 --draw=450   # a park street's near and close-up trees (needs the pack)
-node visionos/tools/preview-scene.mjs --no-sun-shadow   # without the sun's shadows (drawn by default since Dec 23, 45 m round the eye, as the app's sun)
+node visionos/tools/preview-scene.mjs --no-sun-shadow   # without the sun's shadows (drawn by default since Dec 23, out to the game's reach, as the app's sun)
 ```
 
 `--check` on any exporter fails when the committed file is out of date.
@@ -1604,8 +1604,10 @@ load-time/quality.js picks Low for it, with the light sky (no sun, no clouds), n
 ambient occlusion, and that is not the look the Mac game shows. The preview wears the sky picture
 as the app's dome does (u = 0.5 + compass azimuth / 2 pi; before Dec 18 it was turned a quarter).
 Since Dec 23 the preview casts the sun's shadows as the app's sun does (`DirectionalLight` with a
-shadow 45 m round the eye, `SceneAssembly.swift`): a 4,096 texel map over 90 m centred on the
-camera, cast by every opaque or cut-out standard material and taken by all of them. Without them a
+shadow out to the game's reach, scene.json `atmosphere.sunShadow`, `SceneAssembly.swift`): a 4,096
+texel map fitted to the camera's frustum by the game's own `fitShadow`, cast by every opaque or
+cut-out standard material and taken by all of them. Its `--probe` names only what is drawn (three's
+ray also meets hidden things: the far city's pieces under a drawn square of the city). Without them a
 wood read far lighter than the game's (the crowns and the grass under them lit through), which had
 been read as a difference of leaf colour.
 
@@ -3848,6 +3850,13 @@ The cloud cannot measure or judge these:
     graph material that reads a colour per vertex. At the deco block's shop band at metre 2,300 and
     the downtown towers' lobbies from the Embarcadero, say whether the display glass looks as dark
     as the game's at street level or still mirrors the sky.
+78. **The sun's shadows 80 m ahead** (Dec 23: scene.json `atmosphere.sunShadow`, the game's reach;
+    was 45 m): on the park ride past the paid line (the houses' and street trees' shade should
+    lie across the street well ahead of the cab) and at the start (the Ferry Building's and the
+    piers' shadows across the Embarcadero), say whether the street's shade reaches out as the
+    game's does, whether the shadows near the cab (the cab's own on the road, the dash's on the
+    driver's hands, the trees' pools) read too soft or blocky, and whether either frame time
+    moves against `-sunShadowM 45`.
 
 ## Street scenery from the running game
 
@@ -4825,6 +4834,22 @@ game shows it, the horizon band blended into the fog colour the game shows when 
 2048 (11 pixels a degree, twice the old picture), 0.5 MB as JPEG, `Resources/Sky/VisionSky.jpg`.
 Not carried: the clouds drifting (the picture is the game's first frame), the fog colour turning
 with the eye (the band holds each heading's colour).
+
+The sun's shadows reach as far ahead as the game's (Dec 23). The game's look fits its one shadow map
+to what the camera sees out to a reach (look/index.js `applyShadow`: `look/shadow-fit.js`
+`shadowReach` for the camera's height over the ground, 80 m at street level on its High and Medium
+levels, the level Safari runs every Mac at), so the buildings shade the street well ahead of the car.
+The app's sun cast its shadows within 45 m, a first guess that stood from the first commit: on the
+park ride at metre 5,530 the game's street lay in its trees' and houses' shade where the app's was
+lit, past the nearest trees. The export now records the game's reach for the driver's eye (scene.json
+`atmosphere.sunShadow`, from the game's own look modules and the cab's eye height) and the app's sun
+takes it as its `maximumDistance` (RealityKit's automatic projection fits the map to the camera's
+frustum within it, as shadow-fit.js fits the game's); `-sunShadowM 45` casts them as before. The desk
+preview fits its map with the game's own `fitShadow` to that reach (`--sun-shadow-m=45` for another).
+The cost: the same map spread over more ground, so the shadows near the cab are softer (in the
+preview, 7.4 cm texels over a map 302 m across at a 90 degree view; the game's are 5 cm at its 3,072
+texels), which is how the game's read too: its trees' shade lies on the road as soft pools, not leaf
+by leaf.
 
 The light beside the sun is the game's own (Dec 23). The web game lights its world with the sun, a
 hemisphere light (the preset's pale sky colour from above, its warm ground colour from below) and a

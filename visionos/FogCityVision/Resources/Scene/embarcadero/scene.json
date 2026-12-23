@@ -6046,6 +6046,12 @@
    "disc": 60,
    "radius": 0.32
   },
+  "sunShadow": {
+   "source": "waterfront/look/index.js applyShadow with look/settings.js and shadow-fit.js shadowReach",
+   "lookLevel": "high",
+   "eyeHeight": 1.24,
+   "reach": 80
+  },
   "hemi": {
    "sky": "#b4c8e6",
    "ground": "#8c7b66",

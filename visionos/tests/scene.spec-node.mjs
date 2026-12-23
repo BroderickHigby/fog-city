@@ -281,6 +281,28 @@ test("the sky is the game's own sky shader in the look's day, and the sun and ba
   assert.equal(fresh.scene.atmosphere.water.deep, '#113a40');
 });
 
+test("the sun's shadows reach as far ahead as the game's look fits its shadow map, for the driver's eye", async () => {
+  // (look/index.js applyShadow: the reach for the camera's height over the ground, the weather's
+  // multiplier on it, never under 30 m; the map is then fitted to the camera's frustum to that reach,
+  // as RealityKit's automatic shadow projection fits its own within maximumDistance)
+  const look = readFileSync(new URL('waterfront/look/index.js', root), 'utf8');
+  assert.ok(look.includes('const reach = Math.max(30, shadowReach(s.shadow, h) * (weatherLook(s, sky?.weather).shadowReach ?? 1));'),
+    "look/index.js applyShadow reaches its shadows another way now: carry it to export-scene's sunShadow");
+  const { lookSettings, weatherLook } = await import('../../waterfront/look/settings.js');
+  const { shadowReach } = await import('../../waterfront/look/shadow-fit.js');
+  const { LOOK_LEVEL } = await import('../tools/capture-sky.mjs');
+  const shadow = fresh.scene.atmosphere.sunShadow, s = lookSettings(LOOK_LEVEL);
+  assert.equal(shadow.lookLevel, LOOK_LEVEL);
+  assert.equal(shadow.eyeHeight, Math.round(fresh.scene.cab.eye[1] * 100) / 100);
+  assert.equal(shadow.reach, Math.max(30, shadowReach(s.shadow, shadow.eyeHeight) * (weatherLook(s, fresh.scene.atmosphere.weather).shadowReach ?? 1)));
+  assert.equal(shadow.reach, 80);
+  // (and the app's sun casts them that far, the preview's as the game fits its map)
+  const swift = readFileSync(new URL('visionos/FogCityVision/Sources/SceneAssembly.swift', root), 'utf8');
+  assert.ok(swift.includes('DirectionalLightComponent.Shadow(maximumDistance: Float(reach ?? manifest.atmosphere.sunShadowReach), depthBias: 1.5)'));
+  const preview = readFileSync(new URL('visionos/tools/preview-scene.mjs', root), 'utf8');
+  assert.ok(preview.includes("fitShadow(sun, camera, sun.position.clone().normalize(), shadowM, { mapSize: 4096 })"));
+});
+
 test("Bay FM keeps the web game's preference keys and the slice's guide clips", () => {
   const slice = JSON.parse(sliceText);
   assert.equal(slice.audio.bayFm.preferences.music, 'bayFmOn');

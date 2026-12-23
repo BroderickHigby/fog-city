@@ -87,14 +87,17 @@ enum SceneAssembly {
         return try MeshResource.generate(from: [d])
     }
 
-    /// The afternoon sun of the clear preset, casting shadows close to the player.
-    static func sun(manifest: SceneManifest) -> DirectionalLight {
+    /// The afternoon sun of the clear preset, casting shadows as far ahead as the game's look casts
+    /// them (scene.json `atmosphere.sunShadow`, 80 m at its High and Medium levels; `reach` overrides).
+    /// RealityKit's automatic projection fits the map to the camera's frustum within that distance, as
+    /// the game's shadow-fit.js fits its own.
+    static func sun(manifest: SceneManifest, reach: Double? = nil) -> DirectionalLight {
         let sun = DirectionalLight()
         sun.name = "sun"
         let c = linearRGB(hex: manifest.atmosphere.sun.color)
         sun.light.color = UIColor(red: CGFloat(srgbEncoded(c.x)), green: CGFloat(srgbEncoded(c.y)), blue: CGFloat(srgbEncoded(c.z)), alpha: 1)
         sun.light.intensity = Float(manifest.atmosphere.sun.intensity) * 1_100
-        sun.shadow = DirectionalLightComponent.Shadow(maximumDistance: 45, depthBias: 1.5)
+        sun.shadow = DirectionalLightComponent.Shadow(maximumDistance: Float(reach ?? manifest.atmosphere.sunShadowReach), depthBias: 1.5)
         let toward = manifest.sunDirection
         sun.look(at: .zero, from: toward * 500, relativeTo: nil)
         return sun

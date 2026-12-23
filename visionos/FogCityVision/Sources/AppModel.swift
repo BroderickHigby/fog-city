@@ -252,6 +252,9 @@ final class AppModel {
     let cityDrawM: Double? = UserDefaults.standard.object(forKey: "cityDrawM") == nil ? nil : UserDefaults.standard.double(forKey: "cityDrawM")
     /// -sceneryDrawM 300: the same for the street scenery's chunks (scenery.json drawM).
     let sceneryDrawM: Double? = UserDefaults.standard.object(forKey: "sceneryDrawM") == nil ? nil : UserDefaults.standard.double(forKey: "sceneryDrawM")
+    /// -sunShadowM 45: the sun casts its shadows this far ahead instead of the game's own reach
+    /// (scene.json atmosphere.sunShadow, 80 m), to weigh their sharpness near the cab and their cost.
+    let sunShadowM: Double? = UserDefaults.standard.object(forKey: "sunShadowM") == nil ? nil : UserDefaults.standard.double(forKey: "sunShadowM")
 
     /// -skyRadius 900: the sky's dome this many metres round the cab instead of its 9 km. The first
     /// simulator screenshots (16 Dec) drew no sky; the unattended run launches once more with a near
