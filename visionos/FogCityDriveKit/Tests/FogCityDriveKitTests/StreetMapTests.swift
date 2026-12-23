@@ -238,7 +238,10 @@ final class StreetMapTests: XCTestCase {
         XCTAssertGreaterThan(short, 20)
         XCTAssertLessThan(short, 45)
         XCTAssertGreaterThan(long, short * 2)
-        XCTAssertEqual(large, short * 2, accuracy: short * 0.1)
+        // (the system's type is set at its optical size, so larger it is drawn tighter: 0.91 of twice
+        // the width at 20 px on the macOS 26 runner)
+        XCTAssertGreaterThan(large, short * 1.75)
+        XCTAssertLessThan(large, short * 2.05)
         let measurer = StreetMapMeasurer()
         XCTAssertEqual(measurer.width(font: "600 10px system-ui", text: "Bay St"), short)
         XCTAssertEqual(measurer.width(font: "600 10px system-ui", text: "Bay St"), short, "kept")

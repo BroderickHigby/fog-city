@@ -1,4 +1,5 @@
 import XCTest
+import JavaScriptCore
 import simd
 @testable import FogCityDriveKit
 
@@ -63,9 +64,15 @@ final class CableCarTests: XCTestCase {
         let crewInfo = try XCTUnwrap(info.crew)
         XCTAssertEqual(crewInfo.fields, ["clothes", "skin", "x", "y", "z", "yaw", "pitch", "ax", "az"])
         XCTAssertEqual(crewInfo.fields.count, CableCarCrew.width)
-        // (index.js view: the line drawn within VIEW_M of its track only)
+        // (index.js view: the line drawn within VIEW_M of its track only, the track measured at
+        // every sixth point of its path as the core measures it: a turntable may stand between two)
         let hyde = info.tables[1]
-        XCTAssertEqual(info.trackDistance(x: hyde.x, z: hyde.z), 0, accuracy: 1e-9)
+        let measure: JSValue = try XCTUnwrap(core.context.evaluateScript("(function (b, x, z) { return b.core.cableCars.trackDistance(x, z); })"))
+        let measured: JSValue = try XCTUnwrap(measure.call(withArguments: [core.bridge, hyde.x, hyde.z]))
+        let coreDistance = measured.toDouble()
+        let mine = info.trackDistance(x: hyde.x, z: hyde.z)
+        XCTAssertEqual(mine, coreDistance, accuracy: 1e-9, "Hyde & Beach as far from the track as the core has it")
+        XCTAssertLessThan(mine, 3.5, "Hyde & Beach within half a step of the track")
         XCTAssertTrue(info.shown(x: hyde.x + 1300, z: hyde.z))
         XCTAssertFalse(info.shown(x: 2000, z: 0))
 
@@ -178,9 +185,12 @@ final class CableCarTests: XCTestCase {
                 guard k >= 0 else { XCTFail("\(what): a figure too many in the game's"); continue }
                 let p = placed.remove(at: k)
                 XCTAssertEqual(p.kind.rawValue, kind, "\(what): standing or seated")
+                // (three's instance matrices are float32: past 2,048 m a step of a float is 0.24 mm)
                 for c in 0..<4 {
                     for r in 0..<4 {
-                        XCTAssertEqual(Double(p.matrix[c][r]), want[1 + c * 4 + r], accuracy: 2e-4, "\(what): a figure at \(at), column \(c) row \(r)")
+                        let wanted = want[1 + c * 4 + r]
+                        let tolerance = max(2e-4, abs(wanted) * 3e-7)
+                        XCTAssertEqual(Double(p.matrix[c][r]), wanted, accuracy: tolerance, "\(what): a figure at \(at), column \(c) row \(r)")
                     }
                 }
                 let clothes = scene.colours.clothes[p.clothes], skin = scene.colours.skin[p.skin]

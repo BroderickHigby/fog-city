@@ -27,7 +27,7 @@ final class SceneryTests: XCTestCase {
     func testTheManifestDescribesTheSlicesScenery() throws {
         let m = try manifest()
         XCTAssertEqual(m.format, "fog-city-vision-scenery")
-        XCTAssertEqual(m.formatVersion, 8, "the pack names the props, the street's furnishings and the kerb cars it draws and holds them under their chunks, the buildings the game hides for its own models, the street trees the cab can come near, tree by tree, with their near and close-up models, the Marina trail's paint, and the streets of the held time trials")
+        XCTAssertEqual(m.formatVersion, 9, "the pack names the props, the street's furnishings and the kerb cars it draws and holds them under their chunks, the buildings the game hides for its own models, the street trees the cab can come near, tree by tree, with their near and close-up models, the Marina trail's paint, the streets of the held time trials, and Golden Gate Park's trees near the ways at the groves' levels")
         XCTAssertEqual(m.slice.id, "embarcadero")
         XCTAssertEqual(m.slice.id, try SliceData.load(Paths.slice).sliceId, "captured for the slice the app drives")
         XCTAssertEqual(m.slice.corridor.count, 16)
@@ -108,7 +108,8 @@ final class SceneryTests: XCTestCase {
         var liftable = 0, triangles = 0, holders = 0, furnished = 0, furnishedTriangles = 0
         var seen = Set<String>(), kinds = Set<String>()
         // (the kerb cars' nodes hold cars alone: KerbTests; a trees node holds the street trees the cab
-        // comes near, the slice's tree props among them, the others under their places: NearTreesTests)
+        // comes near, the slice's tree props among them, the others under their places, and Golden Gate
+        // Park's under theirs, `grove@x,z`: NearTreesTests, GroveTreesTests)
         for node in file.header.nodes where !node.held.isEmpty && (node.name.hasSuffix(":props") || TreeRows.isTrees(node.name)) {
             if node.name.hasSuffix(":props") { holders += 1 }
             guard node.parent >= 0, node.parent < file.header.nodes.count, let centre = m.chunkCentre(file.header.nodes[node.parent].name) else {
@@ -116,7 +117,7 @@ final class SceneryTests: XCTestCase {
                 continue
             }
             for held in node.held {
-                if held.id.hasPrefix("tree@") {
+                if held.id.hasPrefix("tree@") || held.id.hasPrefix("grove@") {
                     XCTAssertTrue(TreeRows.isTrees(node.name), "\(held.id): a tree that is no prop is held among the street trees")
                     XCTAssertTrue(seen.insert(held.id).inserted, "\(held.id) is held once")
                     continue
@@ -183,7 +184,13 @@ final class SceneryTests: XCTestCase {
         let file = try pack(m)
         var props = SceneryProps(nodes: file.header.nodes)
         let placed = m.nearTrees?.trees.filter { $0.id.hasPrefix("tree@") }.count ?? 0
-        XCTAssertEqual(props.count, (m.props?.liftable ?? 0) + (m.furnishings?.liftable ?? 0) + (m.kerbCars?.cars.count ?? 0) + placed, "the props, the street's lamp posts and light furniture, the kerb cars, and the street trees beside the ways that are no props")
+        let groves = m.nearTrees?.groves?.trees.count ?? 0
+        let liftable = m.props?.liftable ?? 0
+        let furnished = m.furnishings?.liftable ?? 0
+        let kerbCars = m.kerbCars?.cars.count ?? 0
+        let held = liftable + furnished + kerbCars
+        XCTAssertGreaterThan(groves, 1000, "the park's trees near the ways")
+        XCTAssertEqual(props.count, held + placed + groves, "the props, the street's lamp posts and light furniture, the kerb cars, the street trees beside the ways that are no props, and the park's trees")
         XCTAssertNil(props.standing("tree:not-one"))
         XCTAssertFalse(props.knock("tree:not-one"))
         // (every fifth of the nodes that hold two props or more)

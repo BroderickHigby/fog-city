@@ -135,7 +135,12 @@ final class NearTreesTests: XCTestCase {
         XCTAssertGreaterThan(record.trees.count, 3000)
         XCTAssertEqual(Set(record.trees.map(\.id)).count, record.trees.count, "each tree once")
         XCTAssertGreaterThan(record.nodes, 100)
-        XCTAssertEqual(Set(record.variants.keys), ["0", "0.1", "0.2", "0.3", "0.4", "1", "1.1"])
+        // (the street's broadleaves and conifers, and Golden Gate Park's species, `park:<species>.<n>`: GroveTreesTests)
+        let street = record.variants.keys.filter { !$0.hasPrefix("park:") }
+        XCTAssertEqual(Set(street), ["0", "0.1", "0.2", "0.3", "0.4", "1", "1.1"])
+        var species = Set<String>()
+        for v in record.variants.keys where v.hasPrefix("park:") { species.insert(String(v.prefix(while: { $0 != "." }))) }
+        XCTAssertEqual(species, ["park:cypress", "park:eucalyptus", "park:pine", "park:round", "park:spreading"])
         for (v, variant) in record.variants {
             let near = try XCTUnwrap(variant.near, v), hero = try XCTUnwrap(variant.hero, v)
             XCTAssertGreaterThan(hero.triangles, near.triangles, "\(v): the close-up model is the finer")
