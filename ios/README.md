@@ -10,6 +10,8 @@
 
 The two **Fog City** apps share the bundle ID `fun.fogcity.player`, so one App Store record can sell both (Universal Purchase).
 
+App Store name (owner, 2026-12-23): **FogCity**, subtitle **San Francisco racing**. If App Store Connect says the name is taken, use **FogCity - San Francisco racing** (30 characters, Apple's limit for a name). The iPhone and iPad app shows **FogCity** under its icon (`CFBundleDisplayName`); the Mac app keeps the file name `Fog City.app`.
+
 ## Fog City: the full game
 
 The full game supports either landscape direction on iPhone. iPad keeps all four orientations for multitasking. Both use the website’s touch controls and safe-area padding. [GameController.swift](FogCityGame/GameController.swift) adds what only an app can do.
@@ -58,16 +60,29 @@ The game's `alert()`, `confirm()` and `prompt()` show as iOS alerts with **OK** 
 
 ### App Store screenshots
 
-[store-shots.sh](store-shots.sh) builds the bundled app for a named simulator and starts it with `--store-shots`: the five scenes of the Mac app ([StoreShots.swift](../macos/Sources/StoreShots.swift)), in landscape, at the simulator's own resolution. App Store Connect needs the iPhone with Dynamic Island (large and medium displays) and the 13-inch iPad. Run the script once for each:
+[store-shots.sh](store-shots.sh) builds the bundled app for a named simulator and starts it with `--store-shots`: the five scenes of the Mac app ([StoreShots.swift](../macos/Sources/StoreShots.swift)), in landscape on iPhone and in portrait on iPad, at the simulator's own resolution. App Store Connect needs the iPhone with Dynamic Island (large and medium displays) and the 13-inch iPad. Run the script once for each:
 
 ```sh
 FOG_CITY_SITE_DIR="$game_site" ios/store-shots.sh "$shots/iphone-large" 'iPhone 17 Pro Max'       # 2868 x 1320
 FOG_CITY_SITE_DIR="$game_site" ios/store-shots.sh "$shots/iphone-medium" 'iPhone 17 Pro'          # 2622 x 1206
-FOG_CITY_SITE_DIR="$game_site" ios/store-shots.sh "$shots/ipad" 'iPad Pro 13-inch (M5)'           # 2752 x 2064
+FOG_CITY_SITE_DIR="$game_site" ios/store-shots.sh "$shots/ipad" 'iPad Pro 13-inch (M5)'           # 2064 x 2752 (portrait)
 FOG_CITY_SITE_DIR="$game_site" ios/store-shots.sh "$shots/race" 'iPhone 17 Pro' race              # one scene
 ```
 
-The app saves each picture from WebKit. The script also keeps the simulator's own screenshot of each moment in `simulator/` (in the display's portrait orientation), in case a WebKit picture lacks the 3D view. It checks each picture against the landscape sizes App Store Connect accepts. In a Debug build on APFS the copy of the game inside the app is a clone, so it takes no extra disk space.
+The app saves each picture from WebKit. The script also keeps the simulator's own screenshot of each moment in `simulator/` (in the display's portrait orientation), in case a WebKit picture lacks the 3D view. It checks each picture against the sizes App Store Connect accepts. The iPad pictures are portrait: the iPad simulator runs apps in windows, and iPadOS refuses the app's turn to landscape there. App Store Connect accepts portrait iPad screenshots. In a Debug build on APFS the copy of the game inside the app is a clone, so it takes no extra disk space.
+
+### Send to App Store Connect
+
+[app-store.sh](app-store.sh) makes the App Store archive of one app, signs it and exports it, or sends it to App Store Connect. Use a released Xcode (`DEVELOPER_DIR` chooses one): App Review does not take an app built with a beta, so the script stops such an upload (`FOG_CITY_ALLOW_BETA_XCODE=1` sends it for TestFlight only). Before the first upload, add the team's Apple Account in Xcode (**Settings → Accounts**) and make the app record in App Store Connect (bundle ID `fun.fogcity.player`).
+
+```sh
+pnpm install --frozen-lockfile
+FOG_CITY_TEAM="$team_id" ios/app-store.sh FogCityGame "$out/iphone" upload   # the iPhone and iPad app
+FOG_CITY_TEAM="$team_id" ios/app-store.sh FogCityMac "$out/mac" upload       # the Mac app
+FOG_CITY_TEAM="$team_id" ios/app-store.sh FogCityGame "$out/check"           # export only: writes the .ipa
+```
+
+The script builds the game from the same commit and stamps it with that commit (or uses the built game in `FOG_CITY_SITE_DIR`). It refuses to upload from a checkout with changes that are not committed. Signing is automatic: Xcode makes or gets the distribution certificate and the App Store profile (`-allowProvisioningUpdates`). The build number is the UTC date and time, as for the Mac download; `FOG_CITY_BUILD` chooses another, which must be higher than the last build sent for the same version. To sign in with an App Store Connect API key instead of the Xcode account, set `FOG_CITY_ASC_KEY_ID` and `FOG_CITY_ASC_ISSUER_ID` and keep the key at `~/.appstoreconnect/private_keys/AuthKey_<key ID>.p8`: the script gives Xcode its path and never reads the key. After the archive it checks that the app carries the game, has the build number and is signed for the team. `FOG_CITY_DRY_RUN=1` prints the commands and runs nothing; [app-store-script.spec-node.mjs](../scripts/qa/apple/app-store-script.spec-node.mjs) checks them. After Apple processes an upload (about 5 to 30 minutes), it shows in TestFlight and can be chosen for App Review.
 
 ## Fog City Marina: the native slice
 

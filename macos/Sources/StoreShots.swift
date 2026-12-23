@@ -39,14 +39,17 @@ struct StoreShot {
         ("mp", "0"), ("board", "0"), ("analytics", "off"), ("perf", "1"), ("quality", "high"), ("pixelRatio", "device"),
     ]
 
-    /// The page of this scene is loaded, its start menu takes input and the screen is wide.
+    /// The page of this scene is loaded, its start menu takes input and the screen is wide. An iPad
+    /// (a touch screen at least 744 points on its short side) may stay tall: iPadOS refuses the turn to
+    /// landscape in its windowed mode, and App Store Connect accepts portrait iPad screenshots.
     static func ready(_ name: String) -> String {
         """
         (() => {
           if (new URLSearchParams(location.search).get('storeShot') !== '\(name)') return null;
           const game = window.__waterfront?.info(), canvas = document.querySelector('#world canvas');
           const drive = document.getElementById('drive');
-          return game && drive && !drive.disabled && canvas?.width > 0 && game.draws > 0 && innerWidth > innerHeight
+          const iPad = navigator.maxTouchPoints > 1 && Math.min(innerWidth, innerHeight) >= 744;
+          return game && drive && !drive.disabled && canvas?.width > 0 && game.draws > 0 && (innerWidth > innerHeight || iPad)
             ? { mode: game.mode } : null;
         })()
         """
@@ -128,6 +131,16 @@ struct StoreShot {
     /// is, at its speed, while the city round it finishes loading.
     static let holdStill = """
         (() => window.__waterfront.film({ clock: true }) ? true : null)()
+        """
+
+    /// Hides the race and radio caption box (Dax and Bay FM lines): only the race scene keeps it.
+    static let hideCaption = """
+        (() => {
+          const style = document.createElement('style');
+          style.textContent = '#race-caption { display: none !important; }';
+          document.head.append(style);
+          return true;
+        })()
         """
 
     /// The test overlay (`?perf`) is not part of the game.
@@ -292,6 +305,7 @@ final class StoreShotRunner {
             if step.pause > 0 { try? await Task.sleep(nanoseconds: UInt64(step.pause * 1_000_000_000)) }
         }
         _ = try? await web.evaluateJavaScript(StoreShot.hideTestOverlay)
+        if shot.name != "1-race" { _ = try? await web.evaluateJavaScript(StoreShot.hideCaption) }
         try? await Task.sleep(nanoseconds: 1_500_000_000)
         let facts = (try? await web.evaluateJavaScript(StoreShot.facts)) as? [String: Any] ?? [:]
         guard let image = await snapshotPNG() else { return failed("WebKit gave no picture") }

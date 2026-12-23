@@ -5,6 +5,7 @@
 // Pro/Max/Ultra or a desktop GPU High), lowered by the frame-rate watch (waterfront/air-perf/governor.js)
 // when a first visit drops frames.
 //
+// (A phone or tablet with no flag and no saved choice starts at Low: device-profile.mjs.)
 //                      High                  Medium                 Low (main.js, ?quality=low)
 //   pixel ratio        up to 1.5             up to 1.5              1.0
 //   anti-aliasing      MSAA                  2x (look picture)      off
@@ -22,7 +23,7 @@
 // (look/settings.js) lowers the picture's MSAA and ambient occlusion. Pixel ratio, shadow map and
 // texture size are High's (2026-12-03: the lowered ones made cars and shadows visibly soft).
 // Explicit High and Cinematic (?quality=cinema) keep their full resolution.
-import { ios } from './ios.mjs';
+import { browserHandheld } from '../device-profile.mjs';
 
 export const LEVELS = Object.freeze(['low', 'medium', 'high']);
 const KEY = 'fogcity.quality';
@@ -85,18 +86,16 @@ export function qualitySource(search = typeof location === 'undefined' ? '' : lo
   return LEVELS.includes(stored()) ? 'saved' : 'auto';
 }
 
-/** The level for this page: the URL flag, else the saved menu choice, else the GPU class's level
+/** The level for this page: the URL flag, else the saved menu choice, else Low on a phone or tablet, else the GPU class's level
  * (lowered by the frame-rate watch's saved step); High when nothing is known (node, tests). */
-export function qualityLevel(search = typeof location === 'undefined' ? '' : location.search, gpu = null) {
+export function qualityLevel(search = typeof location === 'undefined' ? '' : location.search, gpu = null, handheld = browserHandheld()) {
   const flag = new URLSearchParams(search).get('quality');
   if (LEVELS.includes(flag)) return flag;
   if (flag === 'cinema') return 'high';
   const saved = stored();
   if (LEVELS.includes(saved)) return saved;
-  // Safari reports the same Apple GPU label on phones and Macs. Avoid allocating
-  // a probe and the desktop shadow/post-processing buffers on iPhone and iPad.
-  const params = new URLSearchParams(search);
-  if (ios && !params.has('trailer') && params.get('pixelRatio') !== 'device') return 'low';
+  // A phone or tablet starts Low: iOS Safari stops a tab that uses too much memory (device-profile.mjs).
+  if (handheld) return 'low';
   const byGpu = gpuClassLevel(gpu ?? (typeof window === 'undefined' ? '' : gpuName(search)), typeof navigator === 'undefined' ? 0 : navigator.hardwareConcurrency);
   const auto = storedAuto();
   // (the watch's saved level: a lower one after slow frames, or High for a Medium machine whose frames were healthy)
@@ -106,8 +105,9 @@ export function qualityLevel(search = typeof location === 'undefined' ? '' : loc
 const source = typeof window === 'undefined' ? 'flag' : qualitySource();
 const level = typeof window === 'undefined' ? 'high' : qualityLevel();
 const cinemaFlag = typeof location !== 'undefined' && new URLSearchParams(location.search).get('quality') === 'cinema';
-/** This page's level and how it was chosen (air-perf/governor.js). */
-export const pageQuality = Object.freeze({ level, source, cinema: cinemaFlag });
+/** This page's level and how it was chosen (air-perf/governor.js). handheld: a phone or tablet at Low
+ * (no near car meshes, far districts only on approach: device-profile.mjs). */
+export const pageQuality = Object.freeze({ level, source, cinema: cinemaFlag, handheld: level === 'low' && browserHandheld() });
 
 if (typeof window !== 'undefined') {
   // A saved choice with no flag: write the flag before main.js reads its parameters (main.js

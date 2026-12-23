@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { HIDDEN_NAME, hiddenDrivers, hideDriver, isHidden, nameKey, onHiddenChange, showDriver, shownName, useHiddenStorage } from './hidden.mjs';
 import { deleteOnlineData, deleteSummary, inApp, onlineServices, registerOnlineService } from './accounts.mjs';
 import { clearOnline, onlineDrivers, setOnline } from '../multiplayer/online-store.mjs';
+import { RULES_PAGE, RULES_TEXTS, RULES_VERSION, agreeToRules, needsRules, onRulesAgreed, rulesAgreed, rulesAsked, useRulesStorage } from './rules.mjs';
 
 const KEY = 'fogcity.hidden.v1';
 
@@ -346,4 +347,73 @@ test('the maps draw a driver this player hid without a name, whatever name they 
   // (a driver with no pid, hidden by name)
   hideDriver({ name: 'cy' });
   assert.deepEqual(onlineDrivers(2000).map((d) => [d.id, d.name]), [[1, 'Ana-Again'], [3, '']]);
+});
+
+// ------------------------------------------------------------------------- the rules for online play
+
+test('the rules are asked inside the apps, and on the website only with ?rules=1', () => {
+  assert.equal(rulesAsked({ app: true, search: '?analytics=off' }), true);
+  assert.equal(rulesAsked({ app: true, search: '?rules=0' }), true, 'the apps always ask: their address is the app\'s own');
+  assert.equal(rulesAsked({ app: false, search: '' }), false);
+  assert.equal(rulesAsked({ app: false, search: '?mp=1&rules=1' }), true);
+  assert.equal(rulesAsked({ app: false, search: '?rules=yes' }), false);
+  // (the page's own address decides by default)
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  try {
+    Object.defineProperty(globalThis, 'location', { value: { protocol: 'fogcity-game:', search: '?analytics=off' }, configurable: true, writable: true });
+    assert.equal(rulesAsked(), true);
+    Object.defineProperty(globalThis, 'location', { value: { protocol: 'https:', search: '' }, configurable: true, writable: true });
+    assert.equal(rulesAsked(), false);
+  } finally {
+    if (had) Object.defineProperty(globalThis, 'location', had); else delete globalThis.location;
+  }
+});
+
+test('"Agree and play online" is kept on the device with the version and the time; rules of a new version are asked again', (t) => {
+  const storage = memoryStorage();
+  useRulesStorage(storage);
+  t.after(() => useRulesStorage(memoryStorage()));
+  const app = { app: true, search: '' };
+  assert.equal(needsRules(app), true);
+  assert.equal(rulesAgreed(), false);
+  let heard = 0;
+  const stop = onRulesAgreed(() => heard++);
+  agreeToRules(Date.UTC(2026, 11, 15, 3, 0, 0));
+  assert.equal(heard, 1);
+  assert.deepEqual(JSON.parse(storage.map.get('fogcity.rules.v1')), { version: RULES_VERSION, at: '2026-12-15T03:00:00.000Z' });
+  assert.deepEqual([rulesAgreed(), needsRules(app)], [true, false]);
+  assert.equal(needsRules({ app: false, search: '' }), false, 'the website never waits for the rules');
+  // (a new page on the same device keeps the answer)
+  useRulesStorage(storage);
+  assert.equal(needsRules(app), false);
+  // (an answer to an older version of the rules, or a broken one, asks again)
+  storage.setItem('fogcity.rules.v1', JSON.stringify({ version: '2020-01-01', at: '2020-01-01T00:00:00.000Z' }));
+  useRulesStorage(storage);
+  assert.equal(needsRules(app), true);
+  storage.setItem('fogcity.rules.v1', '{not json');
+  assert.equal(needsRules(app), true);
+  stop();
+  agreeToRules();
+  assert.equal(heard, 1, 'a listener that stopped hears nothing');
+});
+
+test('with no storage (private mode) the answer lasts the page', (t) => {
+  useRulesStorage(null);
+  t.after(() => useRulesStorage(memoryStorage()));
+  assert.equal(needsRules({ app: true }), true);
+  agreeToRules();
+  assert.equal(needsRules({ app: true }), false);
+  useRulesStorage(null); // (a new page)
+  assert.equal(needsRules({ app: true }), true);
+});
+
+test('the rules say there is no tolerance for offensive names or abuse, and point to all of them', () => {
+  const text = RULES_TEXTS[RULES_VERSION];
+  assert.ok(text, 'the current version has its words');
+  assert.match(text, /We have no tolerance for offensive names or abuse/);
+  assert.match(text, /reset a name that breaks these rules/);
+  assert.match(text, /close the account of a player who abuses others/);
+  assert.match(text, /report and hide any driver/);
+  assert.equal(RULES_PAGE, 'https://fogcity.fun/support/#rules');
+  assert.ok(Object.isFrozen(RULES_TEXTS));
 });

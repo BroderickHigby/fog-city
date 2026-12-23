@@ -3,7 +3,8 @@
 // drive, the race offer, the countdown, the position line, the standings and the result. Nothing here
 // stops the drive: every card sits to the side and goes away by itself.
 import { MP, ONLINE, capacity, ordinal, raceTime } from './protocol.mjs';
-import { askInline, askReason } from '../online-safety/ask.js';
+import { askInline, askReason, askRules } from '../online-safety/ask.js';
+import { RULES_PAGE, RULES_TEXTS, RULES_VERSION } from '../online-safety/rules.mjs';
 import { hiddenDrivers, isHidden, onHiddenChange, shownName, showDriver } from '../online-safety/hidden.mjs';
 
 /** The reasons a player can give for a report (protocol.mjs REPORT_WHY). */
@@ -163,8 +164,10 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
   const joinBtn = el('button', { type: 'button', textContent: 'Join' });
   joinBtn.onclick = () => run(joinBtn, () => on.join(codeInput.value));
   codeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') joinBtn.click(); });
+  // (inside the apps, the rules for online play are asked here before the first account: online-safety/rules.mjs)
+  const rulesBox = el('div', {});
   const lobby = el('div', {}, el('p', { className: 'quiet-text', textContent: 'Everyone driving is in the lobby: their cars and names are in your streets, and you can race them. A private room holds up to ' + MP.maxPlayers + ' friends.' }),
-    el('div', { className: 'row' }, quickBtn), el('div', { className: 'row' }, createBtn), el('div', { className: 'row' }, codeInput, joinBtn));
+    el('div', { className: 'row' }, quickBtn), el('div', { className: 'row' }, createBtn), el('div', { className: 'row' }, codeInput, joinBtn), rulesBox);
   lobby.style.cssText = 'display:flex;flex-direction:column;gap:8px';
 
   // (in a room)
@@ -240,7 +243,12 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
     openBtn.setAttribute('aria-expanded', 'true');
     showOnline();
   }
-  function close() { panel.hidden = true; openBtn.setAttribute('aria-expanded', 'false'); }
+  function close() {
+    panel.hidden = true;
+    openBtn.setAttribute('aria-expanded', 'false');
+    // (a closed panel answers no question: the rules are asked again on the next Join)
+    rulesBox.querySelector(':scope > .fc-ask')?.dispatchEvent(new Event('fc-cancel'));
+  }
   const toggle = () => (panel.hidden ? open() : close());
   openBtn.onclick = toggle; introBtn.onclick = toggle; closeBtn.onclick = close;
   $('menu')?.addEventListener('click', close);
@@ -295,22 +303,32 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
     panel, open, close, toggle,
     isOpen: () => !panel.hidden,
     say,
+    /** The rules for online play, asked under the lobby buttons: resolves true when the player agrees. */
+    askRules() {
+      const answer = askRules(rulesBox, { text: RULES_TEXTS[RULES_VERSION], page: RULES_PAGE });
+      // (a short screen, such as a phone on its side: the panel scrolls down to the question's buttons)
+      const box = rulesBox.lastElementChild;
+      if (box) panel.scrollTop = Math.max(panel.scrollTop, box.offsetTop + box.offsetHeight + 12 - panel.clientHeight);
+      return answer;
+    },
     /**
      * The account: { name, signedIn, stats } or null; `googleClientId` shows Google's button for a guest (never in
-     * the apps); off: the player deleted their online data on this device and has not joined again.
+     * the apps); off: the player deleted their online data on this device and has not joined again; rules: inside
+     * the apps, the player has not agreed to the rules for online play yet (no account is made until they do).
      */
-    setAccount(a, { googleClientId = null, offline = false, off = false, app: inApp = app } = {}) {
-      nameLine.textContent = off ? 'Online play is off' : a?.name ?? (offline ? 'Offline' : '…');
-      statLine.textContent = a && !off ? ' · ' + stats(a.stats) : '';
-      signOutBtn.hidden = !a?.signedIn || off;
-      nameInput.disabled = renameBtn.disabled = off || Boolean(a?.nameLocked);
+    setAccount(a, { googleClientId = null, offline = false, off = false, rules = false, app: inApp = app } = {}) {
+      nameLine.textContent = off || rules ? 'Online play is off' : a?.name ?? (offline ? 'Offline' : '…');
+      statLine.textContent = a && !off && !rules ? ' · ' + stats(a.stats) : '';
+      signOutBtn.hidden = !a?.signedIn || off || rules;
+      nameInput.disabled = renameBtn.disabled = off || rules || Boolean(a?.nameLocked);
       deleteBtn.hidden = off;
       accountNote.textContent = off ? 'You deleted your online data on this device. Join the lobby or a room to play online again.'
+        : rules ? 'Online play starts when you join the lobby or a room and agree to the rules for online play.'
         : a?.nameLocked ? 'Other drivers reported your names too often, so your driver name stays as it is.'
           : a?.signedIn ? 'Signed in with Google: your races are kept on your account.'
             : googleClientId ? 'Sign in to keep your races on your account and find them on another device.'
               : inApp ? 'Playing as a guest: your races are kept on this device.' : 'Playing as a guest: your races are kept for this browser. Sign-in with Google comes next.';
-      googleSlot.hidden = Boolean(a?.signedIn) || !googleClientId || off;
+      googleSlot.hidden = Boolean(a?.signedIn) || !googleClientId || off || rules;
       if (!googleSlot.hidden && !googleSlot.dataset.made) {
         googleSlot.dataset.made = '1';
         // (Google's own button, from Google's script: loaded only when sign-in is on and the panel wants it)

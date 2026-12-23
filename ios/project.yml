@@ -84,7 +84,7 @@ targets:
         CURRENT_PROJECT_VERSION: 1
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: FogCityGame/Info.plist
-        INFOPLIST_KEY_CFBundleDisplayName: Fog City
+        INFOPLIST_KEY_CFBundleDisplayName: FogCity # (the App Store name, 2026-12-23: "FogCity", subtitle "San Francisco racing")
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.racing-games
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight

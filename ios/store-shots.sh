@@ -95,13 +95,15 @@ for item in folder.iterdir():
     shutil.copy(item, out/item.name)
 result = json.loads(receipt.read_text())
 
-# The landscape sizes App Store Connect accepts (App Store Connect Help, screenshot specifications).
+# The sizes App Store Connect accepts (App Store Connect Help, screenshot specifications).
 accepted = {
     (2868, 1320): "iPhone, Dynamic Island, large display", (2796, 1290): "iPhone, Dynamic Island, large display",
     (2736, 1260): "iPhone, Dynamic Island, large display",
     (2778, 1284): "iPhone, Face ID, large display", (2688, 1242): "iPhone, Face ID, large display",
     (2622, 1206): "iPhone, Dynamic Island, medium display", (2556, 1179): "iPhone, Dynamic Island, medium display",
     (2752, 2064): "iPad 13-inch display", (2732, 2048): "iPad 13-inch display",
+    # iPad in portrait: iPadOS refuses the app's turn to landscape in its windowed mode.
+    (2064, 2752): "iPad 13-inch display, portrait", (2048, 2732): "iPad 13-inch display, portrait",
 }
 def facts(path):
     report = subprocess.run(["sips", "-g", "pixelWidth", "-g", "pixelHeight", "-g", "hasAlpha", str(path)],
