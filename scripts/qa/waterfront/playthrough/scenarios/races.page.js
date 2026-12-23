@@ -17,3 +17,26 @@ pt.views.raceUi = () => {
     menuOpen: shown($('options')),
   };
 };
+
+// The 3, 2, 1 count-in after the race's menu closes (waterfront/race/pause.mjs): 1.5 s of drawn frames, so a look
+// can come before its first digit or after its last (on a slow machine the look after the menu closed came after
+// it). pt.watchCount(true) notes every digit #race-count shows from then on; pt.watchCount(false) stops and
+// returns them: ['3', '2', '1'].
+pt.countWatch = { observer: null, digits: [] };
+pt.watchCount = (on) => {
+  const watch = pt.countWatch;
+  watch.observer?.disconnect();
+  watch.observer = null;
+  if (!on) return watch.digits;
+  watch.digits = [];
+  const el = document.getElementById('race-count');
+  if (!el) return watch.digits;
+  const note = () => {
+    const text = (el.textContent ?? '').trim();
+    if (!el.hidden && getComputedStyle(el).display !== 'none' && /^[1-3]$/.test(text) && watch.digits.at(-1) !== text) watch.digits.push(text);
+  };
+  watch.observer = new MutationObserver(note);
+  watch.observer.observe(el, { attributes: true, attributeFilter: ['hidden', 'class', 'style'], childList: true, characterData: true, subtree: true });
+  note();
+  return watch.digits;
+};

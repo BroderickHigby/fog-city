@@ -268,12 +268,15 @@ scenarios.push({
       await realWait(4000);
       const b = await s.view();
       const held = b.tick - a.tick;
+      // (the digits are watched in the page: the count-in lasts 1.5 s of drawn frames, shorter than a slow look)
+      await s.eval(() => window.__pt.watchCount(true));
       await s.key('Escape');
       const c = await s.until('the menu to close', (v) => !v.menuOpen, { wall: 20, sim: 5 });
-      const counted = c.extra.raceUi.count;
       const d = await s.pass(3);
+      const digits = await s.eval(() => window.__pt.watchCount(false));
+      const counted = digits.length ? digits.join(', ') : c.extra.raceUi.count;
       if (held > 3) throw new StepFailed(`The race ran ${held} ticks with the menu open`);
-      if (!counted) throw new StepFailed('No 3, 2, 1 count-in after the menu closed', { ui: c.extra.raceUi });
+      if (!counted) throw new StepFailed('No 3, 2, 1 count-in after the menu closed', { ui: c.extra.raceUi, digits, after: d.race.phase });
       if (d.race.phase !== 'racing') throw new StepFailed(`After the pause the race is "${d.race.phase}"`);
       return { ticksWithMenu: held, countIn: counted, phase: d.race.phase };
     });
