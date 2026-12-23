@@ -21,6 +21,7 @@ import { sunriseFromParams, applySunrise, lowFogFromParams, installLowFog } from
 import { installAir } from './air.js';
 import { trailerLightFromParams, trailerSettings, trailerSunrise, installSoftShadow } from './trailer-light.js';
 import { createPost } from './post.js';
+import { nearGate } from './gate-fog.js';
 import { filterDepthComparisons } from './depth-filter.js';
 import { fitShadow, shadowReach } from './shadow-fit.js';
 import { createCinema } from './cinema.js';
@@ -80,7 +81,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
   }
   let scene = null, sky = null, sun = null, hemi = null, ground = null;
   let hooked = null, fogBase = null, fogWritten = null, lastFit = null, air = null;
-  const size = new T.Vector2(), sunAirColor = new T.Color(), mistDrift = new T.Vector2();
+  const size = new T.Vector2(), sunAirColor = new T.Color(), mistDrift = new T.Vector2(), shadeDrift = new T.Vector2(), gateDrift = new T.Vector2(), gateLit = new T.Color(), gateShade = new T.Color();
   let noise = null;
   const stats = { level: s.level, post: false, reach: 0, texel: 0, ms: 0, height: 0 };
 
@@ -211,7 +212,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
         night: fcUniforms.fcNight.value, weather: sky?.weather, fog: fogDensity,
         sunDir: sky?.sunDirection ?? null, sunColor: sun?.color ?? null, height: stats.height,
       });
-    } else post.finish(camera, fogDensity, null, airOf(weatherLook(s, sky?.weather)));
+    } else post.finish(camera, fogDensity, null, airOf(weatherLook(s, sky?.weather), camera));
     Object.assign(renderer.info.render, { calls, triangles, points, lines });
     renderer.setRenderTarget(previous);
     stats.post = true;
@@ -219,13 +220,20 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
   }
 
   // What the finish adds to the air in this weather (settings.js weather rows; post.js finish).
-  function airOf(w) {
-    if (w.mist && !noise) noise = scene.getObjectByName('atmosphere-sky')?.material.uniforms.tCloud?.value ?? null;
+  function airOf(w, camera) {
+    const gate = w.gate && nearGate(camera.position) ? w.gate : null;
+    if ((w.mist || w.clouds || gate) && !noise) noise = scene.getObjectByName('atmosphere-sky')?.material.uniforms.tCloud?.value ?? null;
     if (w.mist) { const t = performance.now() / 1000 * w.mist.drift / 620; mistDrift.set(-t % 1, (t * 0.2) % 1); }
+    const now = performance.now() / 1000;
+    if (w.clouds) shadeDrift.set(-now * w.clouds.drift / 3400 % 1, -now * w.clouds.drift * 0.3 / 3400 % 1);
+    if (gate) gateDrift.set(-now * gate.drift / 2400 % 1, now * gate.drift * 0.15 / 2400 % 1);
     return {
+      noise, fogColor: scene.fog?.color ?? null,
       bloom: w.bloom, sunDir: sky?.sunDirection ?? null,
       sunAir: w.sunAir ? { ...w.sunAir, color: sunAirColor.set(w.sunAir.color) } : null,
-      mist: w.mist && noise ? { ...w.mist, noise, drift: mistDrift, color: scene.fog.color } : null,
+      mist: w.mist ? { ...w.mist, drift: mistDrift } : null,
+      clouds: w.clouds ? { ...w.clouds, drift: shadeDrift } : null,
+      gate: gate ? { ...gate, drift: gateDrift, lit: gateLit.set(gate.lit), shade: gateShade.set(gate.shade) } : null,
     };
   }
 

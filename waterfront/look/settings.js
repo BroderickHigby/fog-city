@@ -45,9 +45,9 @@ export const DEFAULT_LOOK_LEVEL = 'high';
 // Shared by all levels: the light balance of each weather. A street in shadow still sees the sky and the light
 // off the opposite buildings. Keep the direct key and evening presets separate from that fill.
 const WEATHER = {
-  clear: { sun: 1.03, hemi: 0.93, env: 0.94, haze: 1.2, bloom: { threshold: 0.97, knee: 0.03, intensity: 0.25 }, sunAir: { color: '#fff0d8', strength: 0.22, tight: 7 } },
-  morning: { sun: 1.06, hemi: 0.83, env: 0.81, haze: 1.8, bloom: { threshold: 0.95, knee: 0.05, intensity: 0.4 }, sunAir: { color: '#ffe0b0', strength: 0.5, tight: 5 } },
-  dusk: { sun: 1.05, hemi: 0.95, env: 0.8, haze: 1.6, bloom: { threshold: 0.92, knee: 0.08, intensity: 0.5 }, sunAir: { color: '#ffae72', strength: 0.42, tight: 5 } },
+  clear: { sun: 1.03, hemi: 0.93, env: 0.94, haze: 1.2, bloom: { threshold: 0.97, knee: 0.03, intensity: 0.25 }, sunAir: { color: '#fff0d8', strength: 0.22, tight: 7 }, clouds: { strength: 0.8, drift: 9 }, gate: { amount: 0.7, top: 62, drift: 6, lit: '#f4f6f8', shade: '#a9b8c9' } },
+  morning: { sun: 1.06, hemi: 0.83, env: 0.81, haze: 1.8, bloom: { threshold: 0.95, knee: 0.05, intensity: 0.4 }, sunAir: { color: '#ffe0b0', strength: 0.5, tight: 5 }, clouds: { strength: 0.6, drift: 7 }, gate: { amount: 1, top: 76, drift: 5, lit: '#ffeedd', shade: '#a3b1c6' } },
+  dusk: { sun: 1.05, hemi: 0.95, env: 0.8, haze: 1.6, bloom: { threshold: 0.92, knee: 0.08, intensity: 0.5 }, sunAir: { color: '#ffae72', strength: 0.42, tight: 5 }, gate: { amount: 1, top: 76, drift: 5, lit: '#ffc49a', shade: '#7f7391' } },
   'blue-hour': { sun: 1.0, hemi: 0.9, env: 0.9, haze: 1.4, bloom: { threshold: 0.8, knee: 0.18, intensity: 1.3 } },
   night: { sun: 1.0, hemi: 0.95, env: 1, haze: 1.2, shadowReach: 0.5, bloom: { threshold: 0.84, knee: 0.14, intensity: 1.5 } },
   fog: { sun: 1.0, hemi: 0.95, env: 1, haze: 1.0, bloom: { threshold: 0.86, knee: 0.12, intensity: 1 }, mist: { amount: 0.02, height: 26, drift: 1.6 } },
