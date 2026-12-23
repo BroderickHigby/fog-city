@@ -340,6 +340,7 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
       clearTrees = whole.clearTreeSite;
       partTables = null;
     }
+    pack = null; // (the start pack's bytes are not read again: the world holds every tile now)
     delete result.world.startArea;
     return result.world;
   };
