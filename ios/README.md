@@ -84,6 +84,21 @@ FOG_CITY_TEAM="$team_id" ios/app-store.sh FogCityGame "$out/check"           # e
 
 The script builds the game from the same commit and stamps it with that commit (or uses the built game in `FOG_CITY_SITE_DIR`). It refuses to upload from a checkout with changes that are not committed. Signing is automatic: Xcode makes or gets the distribution certificate and the App Store profile (`-allowProvisioningUpdates`). The build number is the UTC date and time, as for the Mac download; `FOG_CITY_BUILD` chooses another, which must be higher than the last build sent for the same version. To sign in with an App Store Connect API key instead of the Xcode account, set `FOG_CITY_ASC_KEY_ID` and `FOG_CITY_ASC_ISSUER_ID` and keep the key at `~/.appstoreconnect/private_keys/AuthKey_<key ID>.p8`: the script gives Xcode its path and never reads the key. After the archive it checks that the app carries the game, has the build number and is signed for the team. `FOG_CITY_DRY_RUN=1` prints the commands and runs nothing; [app-store-script.spec-node.mjs](../scripts/qa/apple/app-store-script.spec-node.mjs) checks them. After Apple processes an upload (about 5 to 30 minutes), it shows in TestFlight and can be chosen for App Review.
 
+### Fill in the App Store page
+
+[app-store-page.mjs](app-store-page.mjs) writes the page on the App Store and sends a build to App Review, through Apple's App Store Connect API. It signs in with the same API key as `app-store.sh` (an Admin key: `FOG_CITY_ASC_KEY_ID` and `FOG_CITY_ASC_ISSUER_ID`), and it prints no key, no token and no contact details. The texts and answers are in [app-store/](app-store/page.json): change them there, not on the page, because the next run writes them again.
+
+```sh
+node ios/app-store-page.mjs status                              # read only: what the page still needs
+node ios/app-store-page.mjs fill --shots "$shots"               # write the texts, answers and screenshots
+node ios/app-store-page.mjs testflight --build 261223.2200      # give a build to the public TestFlight link
+node ios/app-store-page.mjs submit --build 261223.2200          # attach the build and send it to App Review
+```
+
+`--platform MAC_OS` does the same for the Mac version, and `--dry-run` says what a command would write. `$shots` holds one folder for each display, with the names in `page.json` (`iphone-6.9in`, `iphone-6.3in`, `ipad-13in`, `mac`). `submit` stops while anything on the page is open, for example a new age rating question from Apple that `page.json` does not answer. The version goes on sale by itself after approval (`releaseType`).
+
+Apple's API has no command for three things, so the owner does them in App Store Connect: the App Privacy answers ([the list](../docs/app-store-privacy.md)), the agreements, and the EU trader status. [app-store-page.spec-node.mjs](../scripts/qa/apple/app-store-page.spec-node.mjs) runs the command against a stand-in for Apple's server.
+
 ## Fog City Marina: the native slice
 
 Open [FogCity.xcodeproj](FogCity.xcodeproj) in Xcode, select the FogCity scheme and an iPhone or iPad simulator, and run. The application uses UIKit and RealityKit in non-AR mode. Its bundled Marina Boulevard scene works offline.
