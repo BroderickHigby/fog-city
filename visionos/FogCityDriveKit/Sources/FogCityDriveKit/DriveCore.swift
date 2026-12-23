@@ -249,6 +249,20 @@ public final class DriveCore {
         numbers("tyreMarks")
     }
 
+    /// The soil the tyres lift from soft ground as the web game draws it (waterfront/contact-effects/
+    /// soil-view.js, run by the core: visionos/core/tyre-marks.mjs): the view's shapes and finishes,
+    /// its palette and the packed layout. Nil from a core that lays no marks.
+    public func tyreSoilInfo() -> TyreSoil.Info? {
+        guard let info = decoded(TyreSoil.Info.self, "tyreSoilInfo"), info.capacity > 0, !info.shapes.isEmpty else { return nil }
+        return info
+    }
+
+    /// The soil as the game's view draws it now (TyreSoil.apply takes it): read it after a tick whose
+    /// frame's `soil` moved.
+    public func tyreSoil() -> [Double] {
+        numbers("tyreSoil")
+    }
+
     /// The race's own effects as the web game makes them (waterfront/race/fx.js, run by the core:
     /// visionos/core/race-fx.mjs): whether they run (only in a race) and the packed layout.
     public func raceFxInfo() -> RaceFx.Info? {

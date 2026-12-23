@@ -225,6 +225,9 @@ public final class DriveLoop {
         /// The tyres' marks the game's view changed in these ticks, readings in order for TyreMarks.apply
         /// (none from a core that lays none).
         public var marks: [[Double]] = []
+        /// The soil the tyres lift as the game's view drew it after the last of these ticks that moved
+        /// it, for TyreSoil.apply (nil: it did not move, or a core that lays no marks).
+        public var soil: [Double]? = nil
         /// The race's own effects (race/fx.js), a reading a tick of a race, in order: the rubber of
         /// each is laid; the smoke, sparks and flames are the last one's.
         public var raceFx: [RaceFx] = []
@@ -330,6 +333,8 @@ public final class DriveLoop {
         /// The tyres' marks the game's view changed since the last frame, readings in order for
         /// TyreMarks.apply (none from a core that lays none).
         public var marks: [[Double]] = []
+        /// The soil as the game's view drew it after the newest tick that moved it (Step.soil).
+        public var soil: [Double]? = nil
         /// The race's own effects since the last frame, a reading a tick (Step.raceFx).
         public var raceFx: [RaceFx] = []
         /// The park's live groups and their parts as the last tick posed them (Step.parkLife), and their props.
@@ -438,6 +443,9 @@ public final class DriveLoop {
     /// The tyres' marks, read when the frame's `marks` moves (nil: a core that lays none).
     private let marksInfo: TyreMarks.Info?
     private var marksSeen = -1.0
+    /// The soil the tyres lift, read when the frame's `soil` moves (nil: a core that lays no marks).
+    private let soilInfo: TyreSoil.Info?
+    private var soilSeen = -1.0
     /// The promenade's animals at the last tick and the one before it, and between them (drawn with the people).
     private var animalsBefore: [AnimalInSight] = []
     private var animalsNow: [AnimalInSight] = []
@@ -545,6 +553,7 @@ public final class DriveLoop {
         hasTraffic = (core.info.traffic ?? 0) > 0
         hasPeople = core.people > 0 && core.figures() != nil
         marksInfo = core.tyreMarksInfo()
+        soilInfo = core.tyreSoilInfo()
         // (what the device remembers: the reset prompt's record, as the game's page reads it at its start)
         core.keep(kept)
         hasStreetcars = (core.info.streetcars ?? 0) > 0
@@ -756,6 +765,7 @@ public final class DriveLoop {
         var fareAsked = false
         var playgroundAsked = false
         var marks: [[Double]] = []
+        var soil: [Double]? = nil
         var raceFx: [RaceFx] = []
         if autodrive, phase == .finished, let at = finishedAt, time - at > 1 { all.append(.restart) }
         for command in all {
@@ -777,6 +787,7 @@ public final class DriveLoop {
                 restarted = true
                 // (main.js restart: `trails.reset()`, the old drive's marks gone before its first tick)
                 readMarks(core.frame, into: &marks)
+                readSoil(core.frame, into: &soil)
             case .togglePause:
                 if phase == .driving { phase = .paused } else if phase == .paused { phase = .driving; clock.reset() }
             case .resume:
@@ -861,6 +872,7 @@ public final class DriveLoop {
                     boatsBefore = boatsNow; boatsNow = core.boatPoses()
                     airTaxisBefore = airTaxisNow; airTaxisNow = core.airTaxiPoses()
                     readMarks(frame, into: &marks)
+                    readSoil(frame, into: &soil)
                     // (race/index.js frame: fx.update after each tick's frame, while a race runs)
                     if core.race != nil, let fx = core.raceFx() { raceFx.append(fx) }
                 }
@@ -1030,7 +1042,7 @@ public final class DriveLoop {
         return Step(pose: pose, frame: frame, ticks: ticks, events: events, phase: phase, phaseChanged: phase != before, restarted: restarted,
                     radio: radio, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
                     fareMark: fareMark, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
-                    fans: fans, fansRead: fansRead, near: near, boarding: boarding, marks: marks, raceFx: raceFx,
+                    fans: fans, fansRead: fansRead, near: near, boarding: boarding, marks: marks, soil: soil, raceFx: raceFx,
                     parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead, parkProps: parkProps, kites: kites, trailBikes: trailBikes, trailKites: trailKites,
              cableCars: cableCars, cableCrew: cableCrew, map: map, mapSheet: mapSheet)
     }
@@ -1040,6 +1052,14 @@ public final class DriveLoop {
         guard marksInfo != nil, frame[.marks] != marksSeen else { return }
         marksSeen = frame[.marks]
         marks.append(core.tyreMarks())
+    }
+
+    /// The soil as the game's view draws it, when the frame says it moved (tyre-marks.mjs: its
+    /// version); the newest reading of a frame's ticks is the one kept.
+    private func readSoil(_ frame: DriveFrame, into soil: inout [Double]?) {
+        guard soilInfo != nil, frame[.soil] != soilSeen else { return }
+        soilSeen = frame[.soil]
+        soil = core.tyreSoil()
     }
 
     /// A shift's drive does not end while a ride is in hand, its rider is still at the cab, or a ride

@@ -13,11 +13,12 @@
 //   node visionos/tools/export-reference.mjs --check   exit 1 if one is stale
 import { splashReference } from './game-splash.mjs';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import * as T from 'three';
 import { fileURLToPath } from 'node:url';
 import { DRIVE } from '../tests/representative-drive.mjs';
 import { createBridge, MODES, KEYS, BAY_FM_FLAGS } from '../core/bridge.mjs';
 import { createDriveCore } from '../core/drive-core.mjs';
-import { MARK_HEAD } from '../core/tyre-marks.mjs';
+import { MARK_HEAD, SOIL_HEAD, SOIL_ROW } from '../core/tyre-marks.mjs';
 import { FX_HEAD, SMOKE_ROW, SKID_ROW, SPARK_ROW, FLAME_ROW } from '../core/race-fx.mjs';
 import { GO_TICK, TIMING } from '../../waterfront/race/state.mjs';
 import { SKID } from '../../waterfront/drift-visuals/skid-marks.mjs';
@@ -928,6 +929,72 @@ export function exportTyreMarksReference() {
   }
   if (!first || !rumbles.length || !readings.some((r) => r[1] === 1 && r[0] > 0)) throw new Error('the reference tyre marks laid no marks, gave no pulse or were never emptied');
   return { source: info.source, info, script, ticks: tick, readings, first, rumbles };
+}
+
+export const TYRE_SOIL_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-tyre-soil.json', import.meta.url);
+/** The reference soil: the representative drive's opening as the marks' (the drive onto the grass), and of the fullest reading the first `bits` bits of each kind in full. */
+export const REFERENCE_TYRE_SOIL = Object.freeze({ ticks: REFERENCE_TYRE_MARKS.ticks, bits: 6 });
+
+/**
+ * The soil the tyres lift on the representative drive's opening, through the bridge as the app reads
+ * it (the frame's `soil` moving, then tyreSoil()), for the kit's JavaScriptCore replay
+ * (TyreSoilTests): a reading is the tick, the bits of each kind and the sum of its numbers. Of the
+ * reading with the most bits that has every kind, all of it (`fullest`), and for the first `bits` bits of each kind what
+ * the game draws: the view's own colour and each corner of its shape moved by its instance matrix
+ * as three's shader moves it (the place by the matrix; the normal over each column's squared length,
+ * then the columns: defaultnormal_vertex's instancing).
+ */
+export function exportTyreSoilReference() {
+  const R = REFERENCE_TYRE_SOIL;
+  const bridge = createBridge(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
+  const info = JSON.parse(bridge.tyreSoilInfo());
+  const at = FRAME_FIELDS.indexOf('soil');
+  const script = [];
+  let left = R.ticks;
+  for (const [seconds, method, input] of DRIVE) {
+    const ticks = Math.min(Math.round(seconds * 60), left);
+    if (ticks > 0) script.push({ ticks, call: bridgeCall(method, input) });
+    left -= ticks;
+  }
+  const readings = [];
+  let tick = 0, seen = -1, fullest = null;
+  for (const { ticks, call } of script) for (let i = 0; i < ticks; i++, tick++) {
+    const f = bridge.tick(...call);
+    bridge.events();
+    if (f[at] === seen) continue;
+    seen = f[at];
+    const p = Array.from(bridge.tyreSoil());
+    let sum = 0;
+    for (let k = SOIL_HEAD.length; k < p.length; k++) sum += p[k];
+    readings.push([tick, ...p.slice(0, SOIL_HEAD.length), sum]);
+    // (the fullest reading that has every kind)
+    const bits = p[0] + p[1] + p[2];
+    if (p[0] > 0 && p[1] > 0 && p[2] > 0 && (!fullest || bits > fullest.bits)) {
+      const view = bridge.core.tyreSoilView();
+      const drawn = view.meshes.map((mesh, k) => {
+        const shape = info.shapes[k], m = new T.Matrix4(), out = [];
+        for (let b = 0; b < Math.min(R.bits, mesh.count); b++) {
+          mesh.getMatrixAt(b, m);
+          const e = m.elements, columns = [0, 4, 8].map((c) => new T.Vector3(e[c], e[c + 1], e[c + 2]));
+          const corners = [], normals = [];
+          for (let c = 0; c < shape.positions.length / 3; c++) {
+            const place = new T.Vector3().fromArray(shape.positions, c * 3).applyMatrix4(m);
+            const n = new T.Vector3().fromArray(shape.normals, c * 3);
+            n.set(n.x / columns[0].lengthSq(), n.y / columns[1].lengthSq(), n.z / columns[2].lengthSq());
+            const turned = columns[0].clone().multiplyScalar(n.x).add(columns[1].clone().multiplyScalar(n.y)).add(columns[2].clone().multiplyScalar(n.z)).normalize();
+            corners.push(place.x, place.y, place.z);
+            normals.push(turned.x, turned.y, turned.z);
+          }
+          const colour = mesh.instanceColor.array;
+          out.push({ colour: [colour[b * 3], colour[b * 3 + 1], colour[b * 3 + 2]], corners, normals });
+        }
+        return out;
+      });
+      fullest = { tick, bits, packed: p, drawn };
+    }
+  }
+  if (!fullest || fullest.bits < 100 || fullest.drawn.some((list) => !list.length)) throw new Error('the reference soil threw too little, or not every kind');
+  return { source: info.source, info, row: SOIL_ROW, script, ticks: tick, readings, fullest };
 }
 
 export const RACE_FX_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-race-fx.json', import.meta.url);
@@ -1920,7 +1987,7 @@ export async function exportCableSoundsReference() {
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [GROVES_REFERENCE_FILE, text(await exportGrovesReference()), 'reference groves'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites'], [TURF_REFERENCE_FILE, text(await exportTurfReference()), 'reference turf'], [THATCH_REFERENCE_FILE, text(await exportThatchReference()), 'reference thatch'], [TRAIL_REFERENCE_FILE, text(await exportTrailLifeReference()), 'reference trail life'], [CABLE_CARS_REFERENCE_FILE, text(await exportCableCarsReference()), 'reference cable cars'], [CABLE_SOUNDS_REFERENCE_FILE, text(await exportCableSoundsReference()), 'reference cable sounds']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [TYRE_SOIL_REFERENCE_FILE, text(exportTyreSoilReference()), 'reference tyre soil'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [GROVES_REFERENCE_FILE, text(await exportGrovesReference()), 'reference groves'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites'], [TURF_REFERENCE_FILE, text(await exportTurfReference()), 'reference turf'], [THATCH_REFERENCE_FILE, text(await exportThatchReference()), 'reference thatch'], [TRAIL_REFERENCE_FILE, text(await exportTrailLifeReference()), 'reference trail life'], [CABLE_CARS_REFERENCE_FILE, text(await exportCableCarsReference()), 'reference cable cars'], [CABLE_SOUNDS_REFERENCE_FILE, text(await exportCableSoundsReference()), 'reference cable sounds']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

@@ -44,6 +44,10 @@ export function createBridge(sliceText, options = {}) {
     tyreMarksInfo: () => JSON.stringify(core.tyreMarksInfo()),
     /** The marks changed since the last call, read when the frame's `marks` moves (tyre-marks.mjs packed). */
     tyreMarks: () => core.tyreMarksPacked(),
+    /** The soil the tyres lift: its shapes, palette and layout as JSON text ("null" with no marks; drive-core.mjs tyreSoilInfo). */
+    tyreSoilInfo: () => JSON.stringify(core.tyreSoilInfo()),
+    /** The soil as the game's view draws it now, read when the frame's `soil` moves (tyre-marks.mjs soilPacked). */
+    tyreSoil: () => core.tyreSoilPacked(),
     /** The race's own effects: their layout as JSON text (drive-core.mjs raceFxInfo). */
     raceFxInfo: () => JSON.stringify(core.raceFxInfo()),
     /** The race's smoke, the rubber laid since the last call, the sparks and the flames now, once a tick (race-fx.mjs packed). */

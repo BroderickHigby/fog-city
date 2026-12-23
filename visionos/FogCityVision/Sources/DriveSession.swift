@@ -120,6 +120,7 @@ final class DriveSession {
     private var playgroundMarkers: PlaygroundMarkers?
     /// The tyres' marks on the road (the game's tire-trails.js, run by the drive core).
     private var tyreMarks: TyreMarksView?
+    private var tyreSoil: TyreSoilView?
     /// A race's own smoke, rubber, sparks and boost flames (the game's race/fx.js, run by the drive core), made at the first race.
     private var raceFx: RaceFxView?
     /// The fare's rider seated beside the driver while aboard (the game's occupants).
@@ -916,6 +917,16 @@ final class DriveSession {
                     say("could not make the tyre marks: \(error)")
                 }
             }
+            // The turf, grass and earth the tyres lift from soft ground: the game's own soil view runs in the drive, which reads it after each tick that moves it.
+            if model.tyreSoil, let listed = runner.sync({ $0.core.tyreSoilInfo() }), let info = listed {
+                do {
+                    let soil = try TyreSoilView(info: info) { [weak self] entity in self?.lightFromSky(entity) }
+                    world.addChild(soil.root)
+                    tyreSoil = soil
+                } catch {
+                    say("could not make the tyre soil: \(error)")
+                }
+            }
             // A taxi shift's stop and chevrons: the game's own marker shapes; the drive's marks say where.
             if let scene = manifest.fare {
                 do {
@@ -1492,6 +1503,7 @@ final class DriveSession {
         people?.update(out.people, dt: running ? dt : 0)
         nearPeople?.update(out.near)
         tyreMarks?.update(out.marks)
+        tyreSoil?.update(out.soil)
         raceFx?.update(out.raceFx, eye: e, car: (out.frame[.x], out.frame[.z], out.frame[.heading]))
         animals?.update(out.animals, viewer: e)
         boats?.update(out.boats)
@@ -1568,7 +1580,7 @@ final class DriveSession {
             // (one line, made in parts so each part is type-checked on its own)
             var line = "t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(footsteps?.played ?? 0) footsteps"
             line += ", \(parked?.shown ?? 0) parked cars in view, \(kerbWhole?.shown ?? 0) kerb cars whole, \(sideCurbs?.shown ?? 0) chunks of side-street kerbs up, \(traffic?.shown ?? 0) traffic cars in sight, \(people?.summary ?? "no people")"
-            line += ", \(animals?.shown ?? 0) dogs and pigeons (\(animals?.meshes ?? 0) poses made, \(animals?.exact ?? 0) dogs at their own pose, \(animals?.written ?? 0) written), \(boats?.shown ?? 0) boats, \(airTaxis?.shown ?? 0) air taxis, \(publicArt?.shown ?? 0) pieces of public art, \(parkLife?.groups ?? 0) groups in the parks (\(parkLife?.parts ?? 0) parts, \(parkProps?.props ?? 0) props), \(kites?.props ?? 0) kite pieces, \(trailBikes?.count ?? 0) trail bikes, \(trailKites?.props ?? 0) trail kite pieces"
+            line += ", \(animals?.shown ?? 0) dogs and pigeons (\(animals?.meshes ?? 0) poses made, \(animals?.exact ?? 0) dogs at their own pose, \(animals?.written ?? 0) written), \(boats?.shown ?? 0) boats, \(airTaxis?.shown ?? 0) air taxis, \(publicArt?.shown ?? 0) pieces of public art, \(parkLife?.groups ?? 0) groups in the parks (\(parkLife?.parts ?? 0) parts, \(parkProps?.props ?? 0) props), \(kites?.props ?? 0) kite pieces, \(trailBikes?.count ?? 0) trail bikes, \(trailKites?.props ?? 0) trail kite pieces, \(tyreSoil?.drawn ?? 0) bits of soil"
             line += ", \(grassBlades?.stats.tufts ?? 0) grass tufts (most \(grassBlades?.stats.most ?? 0)), \(thatchShade?.stats.triangles ?? 0) thatch triangles (most \(thatchShade?.stats.most ?? 0)), \(groveTrees?.stats.trees ?? 0) park trees near (\(groveTrees?.stats.triangles ?? 0) triangles, most \(groveTrees?.stats.most ?? 0), \(groveTrees?.waiting ?? 0) waiting, \(groveTrees?.stats.written ?? 0) written in \(groveTrees?.stats.buckets ?? 0) buckets, mesh made \(groveTrees?.stats.made ?? 0) times)\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)"
             say(line)
         }

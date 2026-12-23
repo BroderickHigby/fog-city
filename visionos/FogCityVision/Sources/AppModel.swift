@@ -178,6 +178,9 @@ final class AppModel {
     /// The tyres lay their marks on the road as the game's do (waterfront/tire-trails.js: a sliding
     /// tyre's rubber, fading over 32 s); -tyreMarks NO leaves the road clean.
     let tyreMarks = UserDefaults.standard.object(forKey: "tyreMarks") == nil || UserDefaults.standard.bool(forKey: "tyreMarks")
+    /// Whether the turf, grass and earth the tyres lift from soft ground are drawn (the game's soil
+    /// view, contact-effects/soil-view.js, which the drive core runs and reads); -tyreSoil NO leaves them out.
+    let tyreSoil = UserDefaults.standard.object(forKey: "tyreSoil") == nil || UserDefaults.standard.bool(forKey: "tyreSoil")
     /// The road paint's chips even out to its worn cover farther off, as the game's shader evens
     /// them (road-paint.js paintFar, carried in the paint's own opacity mip levels), and the city's
     /// other pictures with levels of their own fade as the game's shaders do (the far double yellow,

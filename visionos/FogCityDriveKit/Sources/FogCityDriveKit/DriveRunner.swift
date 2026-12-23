@@ -340,6 +340,7 @@ public final class DriveRunner: @unchecked Sendable {
 
         // What the new ticks say once: their events and lines, a restart, a change of phase.
         var events: [DriveEvent] = [], spoken: [String] = [], marks: [[Double]] = [], raceFx: [RaceFx] = []
+        var soil: [Double]?
         var ticks = 0, restarted = false, phaseChanged = false, askedRecover = false
         var radio: BayFm.Frame?, hud: DriveHUD?
         var mapSheet: StreetMapSheet?
@@ -348,6 +349,7 @@ public final class DriveRunner: @unchecked Sendable {
             if let sheet = tick.step.mapSheet { mapSheet = sheet }
             spoken += tick.step.spoken
             marks += tick.step.marks
+            if let read = tick.step.soil { soil = read }
             raceFx += tick.step.raceFx
             ticks += tick.step.ticks
             restarted = restarted || tick.step.restarted
@@ -407,7 +409,7 @@ public final class DriveRunner: @unchecked Sendable {
                                   phaseChanged: phaseChanged, restarted: restarted, radio: radio, hud: hud, rivals: shown.rivals,
                                   hold: newest.step.hold, spoken: spoken, askedRecover: askedRecover, traffic: shown.traffic, people: shown.people, animals: shown.animals, boats: shown.boats, airTaxis: shown.airTaxis, publicArt: shown.publicArt,
                                   fareMark: shown.fareMark, rivalLamps: shown.rivalLamps, streetcars: shown.streetcars, streetcarRiders: shown.streetcarRiders, ghost: shown.ghost,
-                                  fans: shown.fans, fansRead: shown.fansRead, near: shown.near, boarding: shown.boarding, marks: marks, raceFx: raceFx,
+                                  fans: shown.fans, fansRead: shown.fansRead, near: shown.near, boarding: shown.boarding, marks: marks, soil: soil, raceFx: raceFx,
                                   parkLife: shown.parkLife, parkPoses: shown.parkPoses, parkRead: shown.parkRead, parkProps: shown.parkProps, kites: shown.kites, trailBikes: shown.trailBikes, trailKites: shown.trailKites,
                                 cableCars: shown.cableCars, cableCrew: shown.cableCrew, map: shown.map, mapSheet: mapSheet)
         return presenter.present(step, dt: dt, inputs: inputs, recenter: recenter)

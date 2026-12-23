@@ -72983,6 +72983,160 @@ var FogCityDriveCore = (function(exports) {
 			[1, 0]
 		])
 	});
+	/** tyreSoilPacked()'s head: how many bits of each kind the view draws (SOIL_KINDS order: clippings, blades, earth). */
+	var SOIL_HEAD = Object.freeze([...SOIL_KINDS]);
+	/**
+	* A drawn bit in tyreSoilPacked(), after the head, a kind's bits after the kind before's, in the
+	* view's order: its instance matrix as three holds it (elements 0 to 2, 4 to 6 and 8 to 10 the
+	* columns, 12 to 14 the place; 3, 7, 11 and 15 are 0, 0, 0, 1), its colour's row in
+	* tyreSoilInfo().rows and how much of that row's colour it shows (1: all; 0: the turf colour).
+	*/
+	var SOIL_ROW = Object.freeze([
+		"m0",
+		"m1",
+		"m2",
+		"m4",
+		"m5",
+		"m6",
+		"m8",
+		"m9",
+		"m10",
+		"m12",
+		"m13",
+		"m14",
+		"row",
+		"share"
+	]);
+	var MATRIX_AT = Object.freeze([
+		0,
+		1,
+		2,
+		4,
+		5,
+		6,
+		8,
+		9,
+		10,
+		12,
+		13,
+		14
+	]);
+	/** The soft grounds the view colours earth by (soil-view.js PALETTE.earth; any other gets meadow's). */
+	var SOIL_SURFACES = Object.freeze([
+		"meadow",
+		"sand",
+		"wetland"
+	]);
+	/** Tones tried for each kind and ground when the palette is read (any palette of up to this many colours is met). */
+	var TONES = 64;
+	/** A soil view's shape and finish as its mesh holds them (the corners in order when the geometry has no index). */
+	function soilShape(mesh) {
+		const g = mesh.geometry, position = g.getAttribute("position"), normal = g.getAttribute("normal"), m = mesh.material;
+		return {
+			positions: Array.from(position.array),
+			normals: Array.from(normal.array),
+			indices: g.index ? Array.from(g.index.array) : Array.from({ length: position.count }, (_, i) => i),
+			tint: [
+				m.color.r,
+				m.color.g,
+				m.color.b
+			],
+			roughness: m.roughness,
+			metalness: m.metalness,
+			doubleSided: m.side === 2,
+			castShadow: mesh.castShadow,
+			receiveShadow: mesh.receiveShadow
+		};
+	}
+	/** The colour (linear, as three holds it: float32) of each bit the view draws of a kind, in its order. */
+	function drawnColours(mesh) {
+		const c = mesh.instanceColor.array, out = [];
+		for (let i = 0; i < mesh.count; i++) out.push([
+			c[i * 3],
+			c[i * 3 + 1],
+			c[i * 3 + 2]
+		]);
+		return out;
+	}
+	/**
+	* The view's palette, read from a second view of its own: bits of every kind, ground and tone at
+	* no fade give each kind's colours in order (rows: { kind, colour }), and one fully faded gives the
+	* turf colour the view fades to.
+	*/
+	function soilPalette() {
+		const bits = [];
+		for (const kind of SOIL_KINDS) for (const surface of SOIL_SURFACES) for (let j = 0; j < TONES; j++) bits.push({
+			kind,
+			surface,
+			x: 0,
+			y: 0,
+			z: 0,
+			ax: 0,
+			ay: 1,
+			az: 0,
+			angle: 0,
+			size: 1,
+			tone: (j + .5) / TONES,
+			resting: false
+		});
+		const read = (particles, fade) => {
+			const added = [];
+			createSoilView({ add: (o) => added.push(o) }, {
+				capacity: particles.length,
+				particles,
+				opacity: () => fade
+			}).update();
+			return SOIL_KINDS.map((kind) => drawnColours(added.find((o) => o.name === "Tyre " + kind)));
+		};
+		const rows = [], key = (c) => c.join(" ");
+		read(bits, 1).forEach((colours, k) => {
+			const seen = /* @__PURE__ */ new Set();
+			for (const colour of colours) {
+				if (seen.has(key(colour))) continue;
+				seen.add(key(colour));
+				rows.push({
+					kind: SOIL_KINDS[k],
+					colour
+				});
+			}
+		});
+		return {
+			rows,
+			turf: read([{
+				...bits[0],
+				resting: true
+			}], 0)[0][0]
+		};
+	}
+	/** A drawn colour as a row of the palette and its share: the row whose fade toward the turf passes nearest it. */
+	function decodeColour(colour, rows, turf) {
+		let best = {
+			row: -1,
+			share: 1,
+			miss: Infinity
+		};
+		for (let r = 0; r < rows.length; r++) {
+			const e = rows[r].colour;
+			const d = [
+				e[0] - turf[0],
+				e[1] - turf[1],
+				e[2] - turf[2]
+			], c = [
+				colour[0] - turf[0],
+				colour[1] - turf[1],
+				colour[2] - turf[2]
+			];
+			const length = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+			const share = length > 0 ? Math.max(0, Math.min(1, (c[0] * d[0] + c[1] * d[1] + c[2] * d[2]) / length)) : 1;
+			const miss = Math.hypot(turf[0] + d[0] * share - colour[0], turf[1] + d[1] * share - colour[1], turf[2] + d[2] * share - colour[2]);
+			if (miss < best.miss) best = {
+				row: r,
+				share,
+				miss
+			};
+		}
+		return best;
+	}
 	/** Just enough of a page for tire-trails.js to paint its canvases (nothing reads them here). */
 	function paperDocument() {
 		const gradient = () => ({ addColorStop() {} });
@@ -73017,6 +73171,15 @@ var FogCityDriveCore = (function(exports) {
 		const streaks = added.find((o) => o.name === "Tire impressions");
 		if (!streaks) throw Error("tire-trails.js drew no \"Tire impressions\"");
 		const position = streaks.geometry.getAttribute("position"), tint = streaks.geometry.getAttribute("color");
+		const soilMeshes = SOIL_KINDS.map((kind) => added.find((o) => o.name === "Tyre " + kind));
+		if (soilMeshes.some((m) => !m?.isInstancedMesh)) throw Error("tire-trails.js drew no soil meshes (\"Tyre clippings\", \"Tyre blades\", \"Tyre earth\")");
+		const palette = soilPalette();
+		const kindRows = SOIL_KINDS.map((kind) => palette.rows.map((row, r) => ({
+			...row,
+			r
+		})).filter((row) => row.kind === kind));
+		let soilShown = false, soilVersion = 0, soilMiss = 0;
+		const soilCount = () => soilMeshes.reduce((n, m) => n + m.count, 0);
 		const segments = position.count / 6;
 		const changed = /* @__PURE__ */ new Set();
 		const watch = (attribute, name) => {
@@ -73036,12 +73199,37 @@ var FogCityDriveCore = (function(exports) {
 			const moved = changed.size > 0 || streaks.visible !== shown;
 			shown = streaks.visible;
 			if (moved) version++;
+			const soil = soilCount() > 0;
+			if (soil || soilShown) soilVersion++;
+			soilShown = soil;
 			return moved;
+		}
+		/** The soil as the view draws it now (SOIL_HEAD, then SOIL_ROW numbers a bit). */
+		function soilPacked() {
+			const counts = soilMeshes.map((m) => m.count);
+			const out = new Float64Array(SOIL_HEAD.length + counts.reduce((a, b) => a + b, 0) * SOIL_ROW.length);
+			counts.forEach((n, k) => {
+				out[k] = n;
+			});
+			let at = SOIL_HEAD.length;
+			soilMeshes.forEach((mesh, k) => {
+				const m = mesh.instanceMatrix.array, colours = drawnColours(mesh), rows = kindRows[k];
+				for (let i = 0; i < mesh.count; i++) {
+					for (const e of MATRIX_AT) out[at++] = m[i * 16 + e];
+					const found = decodeColour(colours[i], rows, palette.turf);
+					soilMiss = Math.max(soilMiss, found.miss);
+					out[at++] = rows[found.row]?.r ?? 0;
+					out[at++] = found.share;
+				}
+			});
+			return out;
 		}
 		/** main.js recoverCab and the restart: `trails.reset()`. */
 		function reset() {
 			trails.reset();
 			changed.clear();
+			if (soilShown) soilVersion++;
+			soilShown = false;
 			if (!cleared) version++;
 			cleared = true;
 			shown = streaks.visible;
@@ -73082,8 +73270,28 @@ var FogCityDriveCore = (function(exports) {
 			tick,
 			reset,
 			packed,
+			soilPacked,
 			/** Bumped each tick the marks change (the frame's `marks`), so the app reads packed() only then. */
 			version: () => version,
+			/** Bumped each tick the soil shows, and once as it goes (the frame's `soil`), so the app reads soilPacked() only then. */
+			soilVersion: () => soilVersion,
+			/** The soil view's three shapes and finishes (SOIL_KINDS order), its palette's rows and turf colour, and the packed layout. */
+			soilInfo: () => ({
+				kinds: SOIL_KINDS,
+				head: SOIL_HEAD,
+				row: SOIL_ROW,
+				width: SOIL_ROW.length,
+				capacity: soilMeshes[0].instanceMatrix.count,
+				shapes: soilMeshes.map(soilShape),
+				rows: palette.rows,
+				turf: palette.turf,
+				source: "waterfront/contact-effects/soil-view.js"
+			}),
+			/** For the tests: the view's soil meshes, and the farthest a drawn colour has been from its row's fade (0 when every colour is one). */
+			soilView: () => ({
+				meshes: soilMeshes,
+				miss: soilMiss
+			}),
 			/** For the tests: the view's own geometry and its info() (segments, soft segments, drops, soil). */
 			view: () => ({
 				position,
@@ -92065,7 +92273,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 53;
+	var CORE_VERSION = 54;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -92457,7 +92665,8 @@ var FogCityDriveCore = (function(exports) {
 		"resetTip",
 		"run",
 		"playground",
-		"playgroundVersion"
+		"playgroundVersion",
+		"soil"
 	]);
 	/** The reset prompt's reasons (reset-hint.mjs stepResetHint), as the frame's `resetHint`. */
 	var RESET_REASONS = Object.freeze({
@@ -95771,7 +95980,8 @@ var FogCityDriveCore = (function(exports) {
 				resetTip: resetShown.tip ? 1 : 0,
 				run: run ? run.state() : FARE_RUN_STATES.none,
 				playground: playground ? playground.phase() : PLAYGROUND_PHASES.free,
-				playgroundVersion: playground ? playground.version() : 0
+				playgroundVersion: playground ? playground.version() : 0,
+				soil: trails ? trails.soilVersion() : 0
 			};
 		}
 		/** The water crash's part of the frame (water-crash.mjs info: its phase, whether the cab is hidden, its seconds). */
@@ -95800,7 +96010,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 53,
+				coreVersion: 54,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -95922,6 +96132,15 @@ var FogCityDriveCore = (function(exports) {
 			tyreMarksPacked: () => trails ? trails.packed() : new Float64Array(MARK_HEAD.length),
 			/** For the tests: the game's view itself (its geometry's attributes, draw range, shown, info()). */
 			tyreMarksView: () => trails?.view() ?? null,
+			/**
+			* The soil the tyres lift (core/tyre-marks.mjs, the game's soil-view.js): its three shapes and
+			* finishes, its palette's rows and turf colour, the packed layout (null with no marks).
+			*/
+			tyreSoilInfo: () => trails?.soilInfo() ?? null,
+			/** The soil as the view draws it now (tyre-marks.mjs soilPacked: SOIL_HEAD, then SOIL_ROW numbers a bit). */
+			tyreSoilPacked: () => trails ? trails.soilPacked() : new Float64Array(SOIL_HEAD.length),
+			/** For the tests: the view's soil meshes and the farthest a drawn colour has been from its row's fade. */
+			tyreSoilView: () => trails?.soilView() ?? null,
 			/**
 			* The race's own effects (core/race-fx.mjs): the packed layout (FX_HEAD, then SMOKE_ROW a puff,
 			* SKID_ROW a mark laid since the last read, SPARK_ROW a spark, FLAME_ROW the player's flames and
@@ -96353,6 +96572,10 @@ var FogCityDriveCore = (function(exports) {
 			tyreMarksInfo: () => JSON.stringify(core.tyreMarksInfo()),
 			/** The marks changed since the last call, read when the frame's `marks` moves (tyre-marks.mjs packed). */
 			tyreMarks: () => core.tyreMarksPacked(),
+			/** The soil the tyres lift: its shapes, palette and layout as JSON text ("null" with no marks; drive-core.mjs tyreSoilInfo). */
+			tyreSoilInfo: () => JSON.stringify(core.tyreSoilInfo()),
+			/** The soil as the game's view draws it now, read when the frame's `soil` moves (tyre-marks.mjs soilPacked). */
+			tyreSoil: () => core.tyreSoilPacked(),
 			/** The race's own effects: their layout as JSON text (drive-core.mjs raceFxInfo). */
 			raceFxInfo: () => JSON.stringify(core.raceFxInfo()),
 			/** The race's smoke, the rubber laid since the last call, the sparks and the flames now, once a tick (race-fx.mjs packed). */

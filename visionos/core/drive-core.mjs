@@ -96,7 +96,7 @@ import { createFareRun, runMs, FARE_RUN_STATES } from './fare-run.mjs';
 import { createPlayground, heldChallenges, PLAYGROUND_PHASES, PLAYGROUND_VIEW, TRIAL_REACH_SHARE } from './playground.mjs';
 import { tireFeedback } from '../../waterfront/tire-feedback.mjs';
 import { impactFeedback } from '../../waterfront/gamepad-feedback.mjs';
-import { createSliceTrails, MARK_HEAD, MARK_ROW, MARK_WIDTH, MARK_IMPRINT } from './tyre-marks.mjs';
+import { createSliceTrails, MARK_HEAD, MARK_ROW, MARK_WIDTH, MARK_IMPRINT, SOIL_HEAD } from './tyre-marks.mjs';
 import { createSliceRaceFx, FX_HEAD, SMOKE_ROW, SKID_ROW, SPARK_ROW, FLAME_ROW } from './race-fx.mjs';
 import { createBayFm } from './bay-fm.mjs';
 import { createParkLife, PARK_PART, PARK_SHAPES, PARK_HAIR, PARK_PROPS, PARK_PROP } from './park-life.mjs';
@@ -105,7 +105,7 @@ import { createTrailLife } from './trail-life.mjs';
 import { createCoreStreetMap } from './street-map.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 53;
+export const CORE_VERSION = 54;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -427,6 +427,9 @@ export const FRAME_FIELDS = Object.freeze([
   // 0 markers out, 1 a thing to do's card, 2 its 3, 2, 1, 3 its run, 4 its result), and a number
   // bumped each tick, so playgroundText() is read only when it moves.
   'playground', 'playgroundVersion',
+  // The soil the tyres lift from soft ground (core/tyre-marks.mjs, the game's soil-view.js): bumped
+  // each tick it shows and once as it goes, so tyreSoilPacked() is read only then.
+  'soil',
 ]);
 /** The reset prompt's reasons (reset-hint.mjs stepResetHint), as the frame's `resetHint`. */
 export const RESET_REASONS = Object.freeze({ flip: 1, crash: 2, stuck: 3, off: 4 });
@@ -3047,6 +3050,7 @@ export function createDriveCore(source, options = {}) {
       resetHint: RESET_REASONS[resetShown.reason] ?? 0, resetCountdown: resetShown.countdown ?? -1, resetTip: resetShown.tip ? 1 : 0,
       run: run ? run.state() : FARE_RUN_STATES.none,
       playground: playground ? playground.phase() : PLAYGROUND_PHASES.free, playgroundVersion: playground ? playground.version() : 0,
+      soil: trails ? trails.soilVersion() : 0,
     };
   }
 
@@ -3120,6 +3124,15 @@ export function createDriveCore(source, options = {}) {
     tyreMarksPacked: () => (trails ? trails.packed() : new Float64Array(MARK_HEAD.length)),
     /** For the tests: the game's view itself (its geometry's attributes, draw range, shown, info()). */
     tyreMarksView: () => trails?.view() ?? null,
+    /**
+     * The soil the tyres lift (core/tyre-marks.mjs, the game's soil-view.js): its three shapes and
+     * finishes, its palette's rows and turf colour, the packed layout (null with no marks).
+     */
+    tyreSoilInfo: () => trails?.soilInfo() ?? null,
+    /** The soil as the view draws it now (tyre-marks.mjs soilPacked: SOIL_HEAD, then SOIL_ROW numbers a bit). */
+    tyreSoilPacked: () => (trails ? trails.soilPacked() : new Float64Array(SOIL_HEAD.length)),
+    /** For the tests: the view's soil meshes and the farthest a drawn colour has been from its row's fade. */
+    tyreSoilView: () => trails?.soilView() ?? null,
     /**
      * The race's own effects (core/race-fx.mjs): the packed layout (FX_HEAD, then SMOKE_ROW a puff,
      * SKID_ROW a mark laid since the last read, SPARK_ROW a spark, FLAME_ROW the player's flames and

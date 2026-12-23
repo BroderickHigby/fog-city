@@ -1087,11 +1087,37 @@ Only rendering, head tracking, comfort and native input live in Swift.
   untouched copy of the game's view's own, to the bit, and the 19 pulses are those main.js
   plays; the Swift tests replay the drive's first 45 s under JavaScriptCore against Node's
   readings (`reference-tyre-marks.json`). `-tyreMarks NO` keeps the road clean, `-rumble NO` the
-  controller still. Not carried: the turf, sand and mud a tyre throws up on soft ground
-  (`contact-effects/soil.mjs` runs, its bits are not drawn) and the spray off wet paving (the
-  drive is dry, so the game throws none either). A small difference: on a tick a flipped cab
+  controller still. Not carried: the spray off wet paving (the drive is dry, so the game throws
+  none either). A small difference: on a tick a flipped cab
   is put back, main.js returns before ticking the marks and the core ticks them, then empties
   them as main.js does, so only the 0.3 s rhythm of the fading moves on by a tick.
+- **The soil the tyres throw** (since Dec 23). On soft ground the game's tyres lift what is
+  under them (`contact-effects/soil.mjs`, from each patch's surface, load, work and slip):
+  clippings a rolling tread flicks off and whole grass blades a working tyre tears from turf,
+  clods of earth, sand or marsh mud where a tyre shears the ground; each flies, tumbles, bounces
+  once if it is a clod, lands, rests and fades into the turf colour. `soil-view.js` draws them as
+  three instanced meshes, one a kind, sized to the soil's pool of 720 (a pinch of three crossed
+  strips, an 11 cm bent blade, a 2 cm icosahedron; lit, the grass two-sided, no shadows cast),
+  each bit's matrix and its colour from a small palette set per bit. The core already ran the
+  game's soil with its marks; it now reads the game's own view after each tick that moves the
+  soil (`core/tyre-marks.mjs`): every drawn bit's instance matrix as the view set it, and its
+  colour as a row of the view's palette and that row's share against the turf colour the view
+  fades a resting bit to (`tint.lerp(turf, 1 - fade)`). The rows and the turf colour are the
+  view's own: a second copy of the view, given bits of every kind, ground and tone, is read once.
+  The app (`TyreSoilView.swift`) writes every bit into one low-level mesh as three's shader moves
+  an instance's corners (the kit's `TyreSoil`: the matrix on the shape's corners, the normal
+  over each column's squared length, then the columns), a part a kind in that kind's finish,
+  each bit's uv picking its colour from one palette picture: a row of the picture a palette
+  colour, its two texels that colour and the turf's, filtered between them at the bit's share,
+  which is the view's own mix. A grass bit is written twice, its back turned round with its
+  normal turned over, as three's two-sided lighting turns a back face's. In Node an untouched
+  copy of the game's view fed the same tyre patches draws the same bits as the core reports,
+  each matrix to the bit and each colour within float32's rounding: over the whole test drive
+  (up to 185 bits at once as the cab crosses the grass beside the Embarcadero before it is put
+  back) and, held on each soft ground, a pool of 720 flying, resting and fading into the turf
+  (every one of the palette's 19 colours drawn). Here the bits are posed once a tick, where the
+  game draws its view once a frame between ticks no differently; a clod receives the sun's
+  shadow, which the game's earth does not. `-tyreSoil NO` leaves them out.
 - **The reset prompt.** When the car is in trouble the game says so in the middle of the screen
   and says how to put it back (`waterfront/reset-hint`): flipped (on its side or roof for 2.5 s,
   or counting down to the game putting it back), and in a race stuck (standing still 2 s after
@@ -2241,6 +2267,15 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     (`reference-tyre-marks.json`), a pulse read as the game asks it, and the loop handing the
     readings over. The drift guard pins main.js's step, recover, restart and `manualInput`
     lines, the view's ring, colours, edge and its only three writes, and the Swift that reads them.
+    The soil (3 more tests in the same file): the core's readings are an untouched view's, bit
+    for bit, over the whole test drive and on each soft ground at rest and fading, and the
+    bundle reads the module's. The kit's `TyreSoilTests` check the layout the bundle packs, the
+    fullest reading of the drive's opening written into corners and normals within float32's
+    rounding of three's own (`reference-tyre-soil.json`: the game's corners, normals and colours),
+    the palette picture's colour at each bit's uv, readings that are not soil, and the drive's
+    first 45 s under JavaScriptCore against Node's readings, timing the writes. The drift guard
+    pins the view's meshes, its update's order, three's instanced normal and two-sided lighting,
+    the core's reading and the Swift.
   - the reset prompt (`reset-hint.spec-node.mjs`, 3 tests): along the whole test drive (two
     put-backs off the course, a flip) and in a race left standing after Go (stuck, put back twice),
     untouched copies of the game's own view, one for a keyboard, one for a touch screen and one
@@ -4096,6 +4131,13 @@ The cloud cannot measure or judge these:
     a jump as its walker stops and starts, and whether a dog's mesh ever shows another dog's
     pose for a frame as dogs come and go (`-blendFigures NO` for the made poses to compare; the
     drive's log line counts the dogs at their own pose and the poses written).
+85. **The soil the tyres throw** (Dec 23: `TyreSoilView`, `TyreSoil`): leave the road for the
+    grass beside the Embarcadero, or Marina Green, and slide or spin the wheels: clippings,
+    torn blades and clods should fly from behind the tyres, land, lie a few seconds and fade
+    into the turf. Say whether they read as grass and earth against the lawn, whether the
+    grass bits light right from both sides, and what a frame costs with the pool full (a
+    hard slide on grass fills its 720 bits; CI's kit tests print the cost of writing a bit
+    on an Intel Mac); `-tyreSoil NO` to compare.
 
 ## Street scenery from the running game
 
@@ -4423,8 +4465,8 @@ The race's seated drivers keep their hands where the wheel is straight, as the g
 (Dax's ride's own occupants are updated with `steer: 0`), so in the game too a rival's wheel
 turns under still hands.
 The tyres' marks are the game's rubber and its prints in soft ground; the turf, sand and mud a
-tyre lifts there (`contact-effects/soil.mjs` runs in the core; its bits are not drawn) and the
-spray off wet paving (the drive is always dry) are not carried. A controller pulses as the
+tyre lifts there are drawn since Dec 23 (above, "The soil the tyres throw"), posed once a tick.
+The spray off wet paving (the drive is always dry) is not carried. A controller pulses as the
 game's does only while it drives: a touch on the panel or a key stops the pulses until the stick
 or a trigger is used again, as main.js's `gamepadDriving` has it.
 The race's fans: the game draws only those in its camera's view and swaps in skinned bodies,

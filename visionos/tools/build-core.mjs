@@ -20,6 +20,8 @@ export const REAL_THREE = Object.freeze([
   'visionos/core/boarding.mjs', 'waterfront/boarding/index.js', 'waterfront/boarding/pose.mjs',
   // (the tyres' marks: the game's own view of them and of the soil they lift, core/tyre-marks.mjs)
   'waterfront/tire-trails.js', 'waterfront/contact-effects/soil-view.js',
+  // (and the core's reading of the soil view's meshes: their material's side against three's DoubleSide)
+  'visionos/core/tyre-marks.mjs',
   // (the park's figures: figures.js lookFor's colours, three's Color from the hex in sRGB to linear)
   'waterfront/park-life/figures.js',
   // (and the pass culling figures.js imports for its CulledSet: its module-level Box3 and Vector3s)

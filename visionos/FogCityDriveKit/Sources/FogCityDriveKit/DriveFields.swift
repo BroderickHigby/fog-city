@@ -56,6 +56,9 @@ public enum FrameField: Int, CaseIterable {
     // (PlaygroundPhase), and a count that moves on each tick and key, so DriveCore.playgroundText()
     // is read only when it moves
     case playground, playgroundVersion
+    // the soil the tyres lift from soft ground (visionos/core/tyre-marks.mjs, the game's soil-view.js):
+    // moves on each tick it shows and once as it goes, so DriveCore.tyreSoil() is read only then
+    case soil
 
     public static var names: [String] { allCases.map { "\($0)" } }
 }

@@ -3451,6 +3451,59 @@ test('the tyres still lay their marks and a controller still pulses as main.js, 
   assert.deepEqual(missed, [], 'lines of the game that have moved');
 });
 
+test('the soil the tyres lift is still thrown and drawn as soil.mjs, soil-view.js and tire-trails.js have it, and read and drawn here as the core and the app have it', () => {
+  const view = read('waterfront/contact-effects/soil-view.js'), trails = read('waterfront/tire-trails.js');
+  const mirror = read('visionos/core/tyre-marks.mjs'), core = read('visionos/core/drive-core.mjs');
+  const normal = read('node_modules/three/src/renderers/shaders/ShaderChunk/defaultnormal_vertex.glsl.js');
+  const facing = read('node_modules/three/src/renderers/shaders/ShaderChunk/normal_fragment_begin.glsl.js');
+  const kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/TyreSoil.swift'), loop = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveLoop.swift');
+  const app = read('visionos/FogCityVision/Sources/TyreSoilView.swift'), session = read('visionos/FogCityVision/Sources/DriveSession.swift');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- the game: a view made and ticked with the soil, emptied with it; three meshes named by kind, the
+  // grass two-sided; each bit's matrix and its palette colour faded toward the turf, in the soil's order
+  inOrder(trails, ['const soil = createSoil(ground),', 'soilView = createSoilView(scene, soil);', 'soil.tick(patches, dt);', 'soilView.update();',
+    'function reset() {', 'soil.reset();', 'soilView.update();'], 'tire-trails.js (the soil)');
+  inOrder(view, ['const PALETTE = {', 'earth: {', 'meadow: [', 'sand: [', 'wetland: [', "const TURF = '#4d6b2b';",
+    "side: kind === 'earth' ? T.FrontSide : T.DoubleSide,", 'const mesh = new T.InstancedMesh(geometries[kind], material, soil.capacity);',
+    'mesh.castShadow = false;', "mesh.name = 'Tyre ' + kind;"], 'soil-view.js (the meshes)');
+  inOrder(view, ['for (const q of soil.particles) {', 'if (!q) continue;', 'i = n[q.kind]++;', 'mesh.setMatrixAt(i, matrix);',
+    "const set = q.kind === 'earth' ? colors.earth[q.surface] ?? colors.earth.meadow : colors[q.kind];",
+    'tint.copy(set[Math.floor(q.tone * set.length) % set.length]);', 'if (fade < 1) tint.lerp(turf, 1 - fade);', 'mesh.setColorAt(i, tint);',
+    'mesh.count = n[kind];', 'mesh.visible = n[kind] > 0;', 'return { update, meshes };'], 'soil-view.js (the update)');
+  // (three's instanced normal and its two-sided lighting, which the kit's corners and backs follow)
+  inOrder(normal, ['mat3 im = mat3( instanceMatrix );', 'transformedNormal /= vec3( dot( im[ 0 ], im[ 0 ] ), dot( im[ 1 ], im[ 1 ] ), dot( im[ 2 ], im[ 2 ] ) );',
+    'transformedNormal = im * transformedNormal;'], 'three defaultnormal_vertex');
+  inOrder(facing, ['float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;', '#ifdef DOUBLE_SIDED', 'normal *= faceDirection;'], 'three normal_fragment_begin');
+  // -- the core: the view's meshes read whole; the palette from a second view; the version and the bridge
+  inOrder(mirror, ["export const SOIL_SURFACES = Object.freeze(['meadow', 'sand', 'wetland']);",
+    'const view = createSoilView({ add: (o) => added.push(o) }, { capacity: particles.length, particles, opacity: () => fade });',
+    "const soilMeshes = SOIL_KINDS.map((kind) => added.find((o) => o.name === 'Tyre ' + kind));",
+    'if (soil || soilShown) soilVersion++;', 'for (const e of MATRIX_AT) out[at++] = m[i * 16 + e];',
+    'const found = decodeColour(colours[i], rows, palette.turf);', 'if (soilShown) soilVersion++;'], 'core/tyre-marks.mjs (the soil)');
+  inOrder(mirror, ['const MATRIX_AT = Object.freeze([0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14]);'], 'core/tyre-marks.mjs (the matrix)');
+  inOrder(core, ["'soil',", 'soil: trails ? trails.soilVersion() : 0,', 'tyreSoilInfo: () => trails?.soilInfo() ?? null,'], 'drive-core.mjs (the soil)');
+  // -- the kit and the app: three's corners and normals, the backs turned round, the fade's uv; read when the version moves
+  inOrder(kit, ['let lengths = SIMD3<Float>(max(simd_length_squared(x), 1e-12), max(simd_length_squared(y), 1e-12), max(simd_length_squared(z), 1e-12))',
+    'let corner: SIMD3<Float> = place + px + py + pz', 'let turned: SIMD3<Float> = nx + ny + nz',
+    'if shape.doubleSided { vertices[at + corners + c] = ParkVertex(position: corner, normal: -normal) }'], 'TyreSoil.swift (the corners)');
+  inOrder(kit, ['let u = 0.25 + 0.5 * (1 - min(max(share, 0), 1))', 'let v = 1 - (Float(row) * high + high / 2) / (rows * high)'], 'TyreSoil.swift (the colour)');
+  inOrder(kit, ['out.append(UInt32(back + shape.indices[t]))', 'out.append(UInt32(back + shape.indices[t + 2]))', 'out.append(UInt32(back + shape.indices[t + 1]))'], 'TyreSoil.swift (the backs)');
+  inOrder(loop, ['guard soilInfo != nil, frame[.soil] != soilSeen else { return }', 'soil = core.tyreSoil()'], 'DriveLoop.swift');
+  inOrder(app, ['entity.components.set(DynamicLightShadowComponent(castsShadow: false))', 'sampler.minFilter = .linear', 'sampler.magFilter = .linear',
+    'sampler.mipFilter = .notMipmapped', 'pbr.faceCulling = .back'], 'TyreSoilView.swift');
+  inOrder(session, ['tyreMarks?.update(out.marks)', 'tyreSoil?.update(out.soil)'], 'DriveSession.swift');
+  assert.deepEqual(missed, [], 'lines of the game that have moved');
+});
+
 test('the reset prompt is still asked, worded, kept and answered as main.js, reset-hint-view.js and race/index.js have it', () => {
   const main = read('waterfront/main.js'), view = read('waterfront/reset-hint/reset-hint-view.js'), race = read('waterfront/race/index.js');
   const core = read('visionos/core/drive-core.mjs');
