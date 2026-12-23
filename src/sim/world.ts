@@ -215,6 +215,18 @@ export function groundWater(world: World, x: number, z: number): boolean {
   return g.water[k * g.nx + i] === 1;
 }
 
+/** Cell lists checked for repeated ids: list -> [length when checked, all distinct]. */
+const distinctLists = new WeakMap<readonly BuildingCollider[], readonly [number, boolean]>();
+
+function distinctIds(list: readonly BuildingCollider[]): boolean {
+  let known = distinctLists.get(list);
+  if (!known || known[0] !== list.length) {
+    known = [list.length, new Set(list.map((b) => b.id)).size === list.length];
+    distinctLists.set(list, known);
+  }
+  return known[1];
+}
+
 /** Buildings whose bounding cells overlap the square of half-size r around (x, z). Deterministic order. */
 export function nearbyBuildings(world: World, x: number, z: number, r: number): BuildingCollider[] {
   const out: BuildingCollider[] = [];
@@ -222,6 +234,12 @@ export function nearbyBuildings(world: World, x: number, z: number, r: number): 
   const cx1 = Math.floor((x + r) / CELL);
   const cz0 = Math.floor((z - r) / CELL);
   const cz1 = Math.floor((z + r) / CELL);
+  // Most bodies stand inside one cell. A list with no repeated id needs no check for repeats.
+  if (cx0 === cx1 && cz0 === cz1) {
+    const list = world.cells.get(cellKey(cx0, cz0));
+    if (!list) return out;
+    if (distinctIds(list)) return list.slice();
+  }
   const seen = new Set<string>();
   for (let cx = cx0; cx <= cx1; cx++) {
     for (let cz = cz0; cz <= cz1; cz++) {

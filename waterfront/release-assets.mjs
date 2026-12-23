@@ -61,6 +61,28 @@ async function writeFerryModel(input, dest, limit) {
   await fs.writeFile(dest, first, {flag:'wx'});
 }
 
+async function readWebModels(root) {
+  try {
+    return JSON.parse(await fs.readFile(path.join(root, 'assets/web-models/manifest.json'), 'utf8')).files ?? {};
+  } catch (error) {
+    if (error.code === 'ENOENT') return {};
+    throw error;
+  }
+}
+
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+
+/** The web copy of a public file, or null when there is none. A copy made from another source fails the build. */
+async function webCopy(root, source, file, webModels) {
+  const entry = webModels[file];
+  if (!entry) return null;
+  const copy = path.join(root, 'assets/web-models', file);
+  if (sha256(await fs.readFile(path.join(source, file))) !== entry.source)
+    throw Error('Web copy out of date for ' + file + ': run node scripts/assets/web-models.mjs');
+  if (sha256(await fs.readFile(copy)) !== entry.web) throw Error('Web copy changed after it was made: ' + file);
+  return copy;
+}
+
 export async function copyReleaseAssets(root, source, target, maxFileBytes = Infinity) {
   // Check build inputs as well as copied files before a loader can resolve an external link.
   const repo = path.resolve(root, '..');
@@ -71,14 +93,17 @@ export async function copyReleaseAssets(root, source, target, maxFileBytes = Inf
   // Reviewed project-relative paths also work in a source archive without Git.
   // New untracked files alongside a shipped prop never enter the public build.
   const inventory = await fs.readFile(path.join(root, 'public-assets.txt'), 'utf8');
+  const webModels = await readWebModels(root);
   for (const file of inventory.trim().split(/\r?\n/)) {
     if (!file || path.posix.normalize(file) !== file || path.isAbsolute(file) || file.startsWith('..') || file.includes('\\'))
       throw Error('Invalid public asset path: ' + file);
     // The driver and walking avatar share one cached URL. Ship the Meshopt/WebP
     // version there while leaving the original GLB intact for native builds.
+    // The Ferry Building and the crowd bodies ship as their web copies (scripts/assets/web-models.mjs:
+    // lossless Meshopt geometry, lossy WebP pictures), when the copy was made from this source.
     const input = file === 'models/crowd/driver.glb'
       ? path.join(root, 'assets/driver-web.glb')
-      : path.join(source, file);
+      : await webCopy(root, source, file, webModels) ?? path.join(source, file);
     if (await fs.realpath(input) !== input || !(await fs.lstat(input)).isFile())
       throw Error('Linked or invalid release input: ' + file);
     const dest = path.join(target, file);

@@ -84,3 +84,20 @@ test('a race takes its drivers out of tag, and a racer cannot join', () => {
   assert.equal(b.view.in.length, 2);
   assert.equal(a.got.at(-1).code, 'tag');
 });
+
+test('drivers carry their public id, never the account, and a name that was reset replaces the old one', async () => {
+  let t = 1_000_000;
+  const room = createRoom({ code: 'TAGGY', now: () => t, onReport: () => Promise.resolve({ ok: true, renamed: 'FogRunner-0042' }) });
+  const join = (name, id) => { const got = []; return { got, p: room.join({ send: (x) => got.push(JSON.parse(x)), close() {} }, { name, account: 'acct-' + id, pid: 'pid-' + id, car: 'taxi' }) }; };
+  const a = join('Rude-Name', 'a'), b = join('Ben', 'b'), last = () => b.got.filter((m) => m.t === 'tag').at(-1);
+  room.message(a.p, encode({ t: 'tag', a: 'start' }));
+  assert.deepEqual([last().byName, last().byPid], ['Rude-Name', 'pid-a']);
+  room.message(b.p, encode({ t: 'report', i: a.p.slot, why: 'name' }));
+  await new Promise((r) => setImmediate(r));
+  room.message(b.p, encode({ t: 'tag', a: 'join' }));
+  assert.equal(last().byName, 'FogRunner-0042');
+  t += 1000;
+  room.message(b.p, encode({ t: 'tag', a: 'leave' }));
+  assert.deepEqual(last().rows.map((r) => [r.name, r.pid]).sort(), [['Ben', 'pid-b'], ['FogRunner-0042', 'pid-a']]);
+  assert.equal(JSON.stringify([a.got, b.got]).includes('acct-'), false);
+});

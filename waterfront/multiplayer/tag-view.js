@@ -56,7 +56,7 @@ export function createTagView({ hud, on, say }) {
         const own = view.rows.find((r) => r.i === me);
         body = own.place === 1 ? 'You win! Free for ' + clock(own.free) + '.' : 'You came ' + ordinal(own.place) + ' of ' + view.rows.length + '.';
       } else if (view.phase === 'wait' && inIt) { key = 'wait:' + view.id; body = 'Waiting for another driver. ' + clock(view.until - now); }
-      else if (live && !inIt && !skipped) { key = 'offer:' + view.id + (blocked ? ':blocked' : ''); body = view.byName + ' is playing tag. ' + (blocked ?? 'Join any time.'); }
+      else if (live && !inIt && !skipped) { key = 'offer:' + view.id + ':' + view.byName + (blocked ? ':blocked' : ''); body = view.byName + ' is playing tag. ' + (blocked ?? 'Join any time.'); }
       const kind = key.split(':')[0], fresh = key !== shown;
       shown = key;
       card.hidden = !key || closed === key;

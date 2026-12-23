@@ -36,6 +36,31 @@ test('the profanity filter folds case, separators, letter swaps and doubled lett
   assert.equal(nameKey('Bay-Cruiser'), nameKey('BAY_CRUISER'));
 });
 
+test('the profanity filter refuses common crude words and their spellings, inside a name or as a whole word', () => {
+  for (const bad of ['penis', 'vagina', 'dildo', 'blowjob', 'jizz', 'phuck', 'fck', 'shyt', 'cvnt', 'biatch', 'Big-Pen1s', 'xXdildoXx',
+    'tits', 'cum', 'sex', 'anal', 'ass', 'piss', 'dyke', 'paki', 'kys', 'fuk', 'kunt'])
+    assert.ok(nameProblem(bad), bad);
+});
+
+test('short words are refused as a whole word of the name, with letter swaps and digits around them, but not inside other words', () => {
+  // (a word: between - and _, or at a lower-to-upper camelCase step; the whole name folded counts too, so "s_e_x" is one)
+  for (const bad of ['Big-Ass', 'BigAss99', 'a55', 's3x', 'Sexy_69', 's_e_x', 'Fast_Tits', 'Pi55-Off',
+    // (inside xX..Xx, after a digit, in a run of capitals)
+    'xXAssXx', 'xXSexXx', 'Big1Ass', 'Fast69Tits', 'Pi55Off', 'SEXMachine', 'ASS99', 'Big-ASS'])
+    assert.ok(nameProblem(bad), bad);
+  for (const fine of ['Bass-Player', 'Class-Act', 'Sussex-Sam', 'Essex', 'Analyst', 'Cumulus', 'Title-Fight', 'Assist-King',
+    'Document', 'Fukuoka', 'Passenger', 'Cumberland', 'Pakistan', 'Racer-7175', 'Peninsula', 'Happiness'])
+    assert.equal(nameProblem(fine), null, fine);
+});
+
+test('ordinary words and names that hold a blocked word are fine, and the blocked word beside them is still refused', () => {
+  for (const fine of ['Night-Rider', 'Midnight-Cab', 'Knight-7', 'Tonight', 'NightOwl-22', 'Nigel-88', 'Nigerian-Ace', 'Grape-Soda',
+    'Sky-Scraper', 'Spicy-Taco', 'Peacock-Blue', 'Hancock-Park', 'Cockpit-Crew', 'Dickson-St', 'BASS-Drop', 'USS-Hornet'])
+    assert.equal(nameProblem(fine), null, fine);
+  for (const bad of ['Niiigga-1', 'N1ggaNight', 'Night-Shiiit', 'Fuuuck-Night', 'Grape-Fuck', 'SpicyDick', 'Peacock-Sucker-Cock'])
+    assert.ok(nameProblem(bad), bad);
+});
+
 test('run tokens verify only with the right secret and unchanged contents', () => {
   const run = { id: 'run1', playerId: 'p1', courseId: 'north', issuedAt: 1000 };
   const token = signRun('s'.repeat(40), run);

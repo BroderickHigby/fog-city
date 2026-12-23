@@ -73,7 +73,7 @@ const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.crea
 // (typing a name never reaches the game's key handlers)
 // (`pass`: the keys that still reach the game: Escape closes; in the pause menu up and down move the focus)
 const quietKeys = (node, pass = ['Escape']) => { for (const t of ['keydown', 'keyup', 'keypress']) node.addEventListener(t, (e) => { if (!pass.includes(e.key)) e.stopPropagation(); }); };
-const STATIC = new Set(['load-status']);
+const STATIC = new Set(['load-status', 'load-bar']);
 const STATIC_CLASSES = ['quick-keys', 'touch-guide', 'sight-links', 'start-fields', 'entry'];
 
 /** The items now in the start menu, keyed as model.mjs names them. */
@@ -151,7 +151,10 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
       const p = items.get(plan.primary);
       p.classList.add('mc-go'); p.classList.remove('quiet');
       primaryBox.replaceChildren(p);
-      hint.textContent = plan.primary === 'sticky-intro-race' ? '4.8 km · 8 cars · Earn $1,000' : 'Drive anywhere. Pick up fares with E.';
+      // (a touch screen has no E key: its "Find a fare" button, main.js, finds the fare)
+      const touchHint = globalThis.matchMedia?.('(pointer: coarse)').matches;
+      hint.textContent = plan.primary === 'sticky-intro-race' ? '4.8 km · 8 cars · Earn $1,000'
+        : touchHint ? 'Drive anywhere. Tap Find a fare to pick up riders.' : 'Drive anywhere. Pick up fares with E.';
       primaryBox.append(hint);
       if (plan.alt) { const a = items.get(plan.alt); a.classList.add('mc-alt'); a.classList.remove('quiet'); primaryBox.append(a); }
     }

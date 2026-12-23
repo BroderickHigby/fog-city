@@ -6,8 +6,10 @@ import { TAG } from '../../waterfront/multiplayer/protocol.mjs';
 /** players: the room's Map(slot -> { name, pose }). racing(slot): in the room's race. */
 export function createTag({ now, players, broadcast, send, racing }) {
   let game = null, seq = 0;
-  // game: { phase: 'wait' | 'on' | 'result', id, by, byName, in: Map(slot -> free ms), it, itAt, until, at (free time counted up to), rows }
+  // game: { phase: 'wait' | 'on' | 'result', id, by, byPlayer, in: Map(slot -> free ms), it, itAt, until, at (free time counted up to), rows }
 
+  /** A driver as the others see them: the name as it is now (a reported one may have been reset) and the public id. */
+  const seen = (p) => ({ name: p?.name ?? '?', ...(p?.pid ? { pid: p.pid } : {}) });
   /** Adds the time since the last count to everyone who is free. */
   function countUp() {
     if (game?.phase !== 'on') return;
@@ -18,8 +20,9 @@ export function createTag({ now, players, broadcast, send, racing }) {
   function view() {
     if (!game) return { t: 'tag', phase: 'idle', now: now() };
     countUp();
-    const { phase, id, by, byName, until } = game, out = { t: 'tag', phase, id, by, byName, until, now: now() };
-    if (phase === 'result') return { ...out, rows: game.rows };
+    const { phase, id, by, until } = game, from = seen(game.byPlayer);
+    const out = { t: 'tag', phase, id, by, byName: from.name, ...(from.pid ? { byPid: from.pid } : {}), until, now: now() };
+    if (phase === 'result') return { ...out, rows: game.rows.map(({ i, player, free, place }) => ({ i, ...seen(player), free, place })) };
     return { ...out, in: [...game.in].map(([slot, free]) => [slot, Math.round(free)]), ...(phase === 'on' ? { it: game.it, from: game.itAt + TAG.headStartMs } : {}) };
   }
   const tell = () => broadcast(view());
@@ -28,9 +31,9 @@ export function createTag({ now, players, broadcast, send, racing }) {
   function end() {
     countUp();
     if (game.phase !== 'on') { game = null; tell(); return; }
-    const rows = [...game.in].map(([slot, free]) => ({ i: slot, name: players.get(slot)?.name ?? '?', free: Math.round(free) }))
+    const rows = [...game.in].map(([slot, free]) => ({ i: slot, player: players.get(slot), free: Math.round(free) }))
       .sort((a, b) => b.free - a.free).map((row, k) => ({ ...row, place: k + 1 }));
-    game = { phase: 'result', id: game.id, by: game.by, byName: game.byName, until: now() + TAG.resultMs, rows };
+    game = { phase: 'result', id: game.id, by: game.by, byPlayer: game.byPlayer, until: now() + TAG.resultMs, rows };
     tell();
   }
   function join(player) {
@@ -54,7 +57,7 @@ export function createTag({ now, players, broadcast, send, racing }) {
       if (a === 'start') {
         if (!game || game.phase === 'result') {
           if (racing(player.slot)) { join(player); return; }
-          game = { phase: 'wait', id: ++seq, by: player.slot, byName: player.name, in: new Map(), it: null, until: now() + TAG.aloneMs };
+          game = { phase: 'wait', id: ++seq, by: player.slot, byPlayer: player, in: new Map(), it: null, until: now() + TAG.aloneMs };
         }
         join(player);
       } else if (a === 'join') {

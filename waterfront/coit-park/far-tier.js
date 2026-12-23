@@ -1,6 +1,7 @@
 // Swaps Coit Tower's far tier in and out by the eye's distance (rule and numbers: far.mjs). The far
 // model is loaded the first time it is wanted. Its night lights follow the same table as the near
 // model's (src/render/lights.ts), since the city's light tracker only sees the landmark layer.
+import { findLandmark } from '../city/find-landmark.mjs';
 import { FAR_URL, LANDMARK_NAME, wantFar } from './far.mjs';
 
 export function createCoitFarTier(scene) {
@@ -33,7 +34,7 @@ export function createCoitFarTier(scene) {
         const now = performance.now();
         if (now < s.nextLook) return;
         s.nextLook = now + 500;
-        s.root = scene.getObjectByName(LANDMARK_NAME) ?? null;
+        s.root = findLandmark(scene, LANDMARK_NAME);
         if (!s.root) return;
       }
       const p = s.root.position;

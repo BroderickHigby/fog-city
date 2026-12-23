@@ -25,6 +25,8 @@ export {DT};
 export const PROFILE=DODGE_PROFILE.person;
 /** Keep the sidewalks active around both the parked cab and its driver on foot. */
 export const SIM_RADIUS=230;
+/** Beyond this many metres from the cab (and the player on foot) a person replans their walking line a third as often. */
+const FAR_R=60;
 const BODY_R=.26,LOOK_AHEAD=3.6,PASS_GAP=.62,MAX_CROSSING=24,LATERAL_MPS=.75,ACCEL=1.6;
 const SEED=0x5f3759df;
 
@@ -299,15 +301,17 @@ function obstacleBlocks(track,s,dir,u,ahead,pad=0){
 }
 function grid(state,active,guests){
   const cells=new Map();
-  const add=w=>{const k=Math.floor(w.x/3)+','+Math.floor(w.z/3);let c=cells.get(k);if(!c)cells.set(k,c=[]);c.push(w);};
+  // (numeric cell keys: a string per person per tick was most of the crowd's garbage; air-perf 2026-12-03)
+  const add=w=>{const k=cellKey(Math.floor(w.x/3),Math.floor(w.z/3));let c=cells.get(k);if(!c)cells.set(k,c=[]);c.push(w);};
   for(const w of active)add(w);
   for(const w of guests)if(w.visible!==false)add(w);
   if(state.passenger?.visible)add(state.passenger);
   return cells;
 }
+const cellKey=(cx,cz)=>(cx+32768)*65536+(cz+32768);
 function near(cells,x,z,fn){
   const cx=Math.floor(x/3),cz=Math.floor(z/3);
-  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){const c=cells.get((cx+i)+','+(cz+j));if(c)for(const o of c)fn(o);}
+  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){const c=cells.get(cellKey(cx+i,cz+j));if(c)for(const o of c)fn(o);}
 }
 /** People in the corridor ahead: the nearest along-distance at lateral offset u, or Infinity. */
 function peopleBlock(cells,w,track,u,ahead,tx,tz,nx,nz){
@@ -472,8 +476,12 @@ function steer(state,w,track,cells,car,player){
   const cabNear=Math.abs(car.x-w.x)<9&&Math.abs(car.z-w.z)<9;
   const passing=playerAhead(state,player,w,tx,tz,nx,nz);
   const playerBlock=u=>passing&&Math.abs(u-passing.u)<.72?passing.distance:Infinity;
-  const blocked=(u,ahead)=>Math.min(playerBlock(u),obstacleBlocks(track,w.s,w.dir,u,ahead),peopleBlock(cells,w,track,u,ahead,tx,tz,nx,nz),
-    track.kind==='strip'?stripEnds(state,track,w,u,ahead):Infinity,cabNear?cabBlocks(car,w,u,ahead,tx,tz,nx,nz):Infinity);
+  const blocked=(u,ahead)=>{
+    let free=Math.min(playerBlock(u),obstacleBlocks(track,w.s,w.dir,u,ahead),peopleBlock(cells,w,track,u,ahead,tx,tz,nx,nz));
+    if(cabNear)free=Math.min(free,cabBlocks(car,w,u,Math.min(ahead,free),tx,tz,nx,nz));
+    // The strip's end costs the most to look for (a curb lookup every 0.9 m), so look last, and no farther than what is already in the way.
+    return track.kind==='strip'?Math.min(free,stripEnds(state,track,w,u,Math.min(ahead,free))):free;
+  };
   // Joggers plan their own line and pace (runners/gait.mjs: early passing, no weaving, eased pace).
   if(w.jog&&w.leader<0){jogSteer(state,w,track,{a,b,blocked,maxCrossing:MAX_CROSSING});return;}
   // A pair walks side by side, or in single file where the walkway is too narrow for two.
@@ -496,7 +504,7 @@ function steer(state,w,track,cells,car,player){
   // Choose a lateral line every few ticks (staggered), or at once when the current one is blocked.
   const ahead=LOOK_AHEAD+w.v*1.2;
   const here=together?Infinity:blocked(w.u,ahead);
-  if(!together&&((state.tick+w.id)%8===0||here<1.6)){
+  if(!together&&((state.tick+w.id)%(w.far?24:8)===0||here<1.6)){
     let pick=w.uLine??w.uPref,cost=Infinity;
     for(let u=a;u<=b+1e-6;u+=.16){
       const base=Math.abs(u-w.uPref)*.9+Math.abs(u-w.u)*.6;
@@ -981,6 +989,8 @@ export function stepCrowd(state,car,fare=null,doorFraction=1,boardPoint,guests=[
   const cells=grid(state,active,guests);
   const dodgers=active.filter(w=>w.dodge);
   for(const w of active){
+    // Far from the cab and the player on foot (small on screen), people reconsider their line less often.
+    w.far=(w.x-car.x)**2+(w.z-car.z)**2>FAR_R*FAR_R&&!(player&&(w.x-player.x)**2+(w.z-player.z)**2<=FAR_R*FAR_R);
     stepPerson(state,w,v,car,cells,dodgers,player);
     if(w.dodge&&!dodgers.includes(w))dodgers.push(w);
     if(!w.dodge&&w.attention&&state.tick>=w.attention.start&&w.v<.2){
