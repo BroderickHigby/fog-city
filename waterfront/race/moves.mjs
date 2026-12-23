@@ -1,7 +1,7 @@
 // Race moves: what a good piece of racing pays (2026-12-23, "make races and driving more fun"). The best
 // arcade racers pay the player in boost for driving close, brave and well, and say so at once: the boost
 // then buys the next move. boost.mjs already pays drifts, drafts, near misses and the launch; this adds
-//  - the slingshot: draft a car for SLING.charge s, then pull out of its wake: a free push past it;
+//  - the slingshot: draft a car for SLING.charge s, then pull out of its wake: a free push past it (the rivals have it too);
 //  - the spinout: a hit that spins a rival's car round is one bottle of NOS (once per rival in `again` s);
 //  - the pass: a rival passed and kept behind for `hold` s is said on the HUD and counted (no NOS: a free boost for each pass made the races too easy);
 //  - big air: a clean landing after AIR.least s off the ground;
@@ -24,9 +24,31 @@ export const BURN = Object.freeze({ bursts: 4, units: 25, crash: 6 });
 
 const HZ = 60;
 
+/** One car's slingshot (the player's here, a rival's in rival-driver.mjs: the same rule for every car). */
+export const createSling = () => ({ draft: 0, wake: null, left: 0, wait: 0 });
+/**
+ * One tick. c: { wake (the key of the car it drafts, or null), speed (m/s), crash (m/s, 0 for none) }.
+ * Charged in the wake, fired by leaving it with the car still at speed. Returns { sling, kick (m/s^2
+ * along the car), fired (the key of the car it left, or null) }.
+ */
+export function stepSling(g, c, dt) {
+  if (!c.wake && !g.draft && !g.left && !g.wait) return { sling: g, kick: 0, fired: null };
+  let { draft, wake, left, wait } = g, fired = null, kick = 0;
+  wait = Math.max(0, wait - dt);
+  if (c.wake) { draft = Math.min(SLING.charge, draft + dt); wake = c.wake; }
+  else {
+    if (draft >= SLING.charge - 1e-9 && c.speed >= SLING.minSpeed && !(c.crash > 0) && !wait) { fired = wake; left = SLING.gain; wait = SLING.behind; draft = 0; }
+    draft = Math.max(0, draft - dt);
+    if (!draft) wake = null;
+  }
+  if (c.crash > BURN.crash) left = 0;
+  if (left > 1e-9) { kick = Math.min(SLING.gain / SLING.seconds, left / dt); left = Math.max(0, left - kick * dt); if (left < 1e-9) left = 0; }
+  return { sling: { draft, wake, left, wait }, kick, fired };
+}
+
 export function createMoves() {
   return {
-    draft: 0, wake: null, slingLeft: 0, slingAt: -Infinity,
+    sling: createSling(),
     spun: {}, behind: null, ahead: {}, paid: [],
     air: 0, landed: -1, flight: 0,
     chain: 0, burnt: false,
@@ -46,20 +68,9 @@ export function stepMoves(m, c, dt) {
   let units = 0, kick = 0;
   const pay = (event, n = 0) => { units += n; events.push({ ...event, units: n }); };
 
-  // The slingshot: charged in the wake, fired by leaving it with the car still at speed.
-  const ready = s.draft >= SLING.charge - 1e-9;
-  if (c.wake) { s.draft = Math.min(SLING.charge, s.draft + dt); s.wake = c.wake; }
-  else {
-    if (ready && c.speed >= SLING.minSpeed && !(c.crash > 0) && c.tick - s.slingAt > SLING.behind * HZ) {
-      s.slingLeft = SLING.gain; s.slingAt = c.tick; s.stats.slings++;
-      pay({ type: 'sling', key: s.wake });
-      s.draft = 0;
-    }
-    s.draft = Math.max(0, s.draft - dt);
-    if (!s.draft) s.wake = null;
-  }
-  if (c.crash > BURN.crash) s.slingLeft = 0;
-  if (s.slingLeft > 1e-9) { kick = Math.min(SLING.gain / SLING.seconds, s.slingLeft / dt); s.slingLeft = Math.max(0, s.slingLeft - kick * dt); }
+  const sling = stepSling(m.sling, c, dt);
+  s.sling = sling.sling; kick = sling.kick;
+  if (sling.fired) { s.stats.slings++; pay({ type: 'sling', key: sling.fired }); }
 
   // Spinouts.
   for (const key of c.spun ?? []) {
@@ -111,7 +122,7 @@ export function stepMoves(m, c, dt) {
 }
 
 /** After a reset or on foot: nothing half done carries over; what was paid stays paid. */
-export const settleMoves = (m) => ({ ...m, draft: 0, wake: null, slingLeft: 0, ahead: {}, behind: null, air: 0, landed: -1, chain: 0 });
+export const settleMoves = (m) => ({ ...m, sling: createSling(), ahead: {}, behind: null, air: 0, landed: -1, chain: 0 });
 
 const PLACE = ['', '1st', '2nd', '3rd'];
 const placeText = (n) => PLACE[n] ?? n + 'th';

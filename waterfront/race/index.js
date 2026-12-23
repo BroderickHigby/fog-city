@@ -26,7 +26,7 @@ import { createSwap, stepSwap, resultLine } from './swap.mjs';
 import { buildCourses, courseCells } from './courses.mjs';
 import { prizeLine, prizeResult, prizeFor, dollars, raceLevel } from './ladder.mjs';
 import { launchBurnAt } from './tyre-smoke.mjs';
-import { FIELD, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE } from './field.mjs';
+import { FIELD, FIELD_PACE, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE } from './field.mjs';
 import { nextCourseId } from './next-course.mjs';
 import { padBackCloses } from './menu-pad.mjs';
 import { prepareRaceBody, createGridBody, createFieldViews, createStandingsHud, createCourseMenu, holdParkGroups, ordinal } from './field-game.js';
@@ -547,7 +547,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       boostSpots: course.north ? DAX_BOOST.at : course.boostSpots ?? [], feel: body?.feel ?? null, tireHeight: body?.tireHeight ?? (() => 0), ground, player: playerOn,
       people: (point) => around(point).people, obstacles: (point) => around(point).out,
       // (a course's own pace: the field's speed on its streets, against the player's car, courses.mjs)
-      pace: (it) => bandPace(paceBase * (course.pace ?? 1), (it.d.progress.best - you.best) / Math.max(8, Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0)), finish - it.d.progress.best),
+      pace: (it) => bandPace(paceBase * FIELD_PACE * (course.pace ?? 1), (it.d.progress.best - you.best) / Math.max(8, Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0)), finish - it.d.progress.best),
       leadS: (it) => (it.d.progress.best - you.best) / 20, cells: (it) => rivalCells(it.d) });
     for (const it of r.list) {
       if (it.key === 'race:dax') {
@@ -1387,7 +1387,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       m3: {
         tuneOn, practice,
         boost: { units: car3.boost.units, pips: pipsReady(car3.boost), firing: firing(car3.boost), bursts: car3.boost.bursts, spent: car3.boost.spent, gained: car3.boost.gained },
-        moves: { ...moves.stats, chain: moves.chain, draft: moves.draft },
+        moves: { ...moves.stats, chain: moves.chain, draft: moves.sling.draft },
         drift: { phase: car3.drift.phase, level: car3.drift.level, time: car3.drift.time, total: car3.drift.total, best: car3.drift.best, count: car3.drift.count },
         pickups: { cells: cells.length, boostCells: cells.filter((c) => c.type === 'boost').length, gold: cells.filter((c) => c.type === 'gold').length,
           player: pickups.taken.player ?? 0, playerGold: pickups.gold.player ?? 0, dax: pickups.taken.dax ?? 0, visible: pickupsView.info().visible,

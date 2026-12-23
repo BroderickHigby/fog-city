@@ -6,7 +6,7 @@
 // meets their bodies; its contacts on a rival are that rival's. Flat pavement under every wheel. Pure.
 import { createProgress, advanceProgress, crossed, respawnPose, rejoinProgress, respawnSpeed, RESPAWN, createHelp, stepHelp, upright } from './course.mjs';
 import { receiveHit, daxCircles, daxGain, readyCells } from './rival-driver.mjs';
-import { createField, gridSlots, orderFor, stepRivals, standings, carView, FIELD } from './field.mjs';
+import { createField, gridSlots, orderFor, stepRivals, standings, carView, FIELD, FIELD_PACE } from './field.mjs';
 import { raceAutopilot } from './autopilot.mjs';
 import { RACE_TUNES } from './tune.mjs';
 import { createRaceCar, stepRaceCar, settleRaceCar } from './race-car.mjs';
@@ -56,7 +56,7 @@ export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1,
     // the rivals (index.js tick): the band from each one's lead over the player
     const r = stepRivals(rivals, { route, world, dt, racing: true, finish, gates, people: [], targetOffset, ground, tireHeight, boostSpots, obstacles: street,
       done: (it) => at.has(it.key), viewer: { x: car.x, z: car.z },
-      player, pace: (it) => bandPace(paceBase * (course.pace ?? 1), (it.d.progress.best - you.best) / Math.max(8, Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0)), finish - it.d.progress.best),
+      player, pace: (it) => bandPace(paceBase * FIELD_PACE * (course.pace ?? 1), (it.d.progress.best - you.best) / Math.max(8, Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0)), finish - it.d.progress.best),
       leadS: (it) => (it.d.progress.best - you.best) / 20, cells: (it) => readyCells(cells, pickups, tick, it.d.progress.s % lap) .map((c) => ({ ...c, s: c.s + Math.floor(it.d.progress.s / lap) * (Number.isFinite(lap) ? lap : 0) })) });
     rivals = r.list.map((it) => (at.has(it.key) ? { ...it, d: { ...it.d } } : it));
     for (const e of r.events) if (e.type === 'reset') {

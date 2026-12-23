@@ -176,6 +176,12 @@ export function standings(cars) {
   return [...cars].sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity) || b.best - a.best).map((c) => c.key);
 }
 
+/**
+ * The field's pace since the race moves (moves.mjs): the player earns a little more boost with them, so the
+ * rivals drive this much faster and a race stays as hard as it was (field-table.mjs, docs/race-moves.md).
+ */
+export const FIELD_PACE = 1.006;
+
 /** The purse by finishing position, cents (race plan 2.7 keeps the $1,000 stake against Dax on top of it). */
 export const PURSE = Object.freeze([50000, 25000, 10000, 5000, 0, 0, 0, 0]);
 export const purseFor = (position) => PURSE[position - 1] ?? 0;

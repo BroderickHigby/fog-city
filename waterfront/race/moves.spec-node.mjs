@@ -72,7 +72,7 @@ test('the full burn: four bursts end to end give one back; a gap or a crash does
 test('a reset drops what was half done and keeps what was paid', () => {
   const r = run(80, () => ({ wake: 'race:dax', spun: ['race:juno'] }));
   const m = settleMoves(r.moves);
-  assert.equal(m.draft, 0);
+  assert.equal(m.sling.draft, 0);
   assert.equal(m.stats.spinouts, 1);
   assert.equal(run(60, () => ({}), m, r.tick).events.length, 0);
 });
