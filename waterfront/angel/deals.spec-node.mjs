@@ -37,6 +37,8 @@ test('a startup name is a head and a tail of name-parts.json, never a banned pai
   assert.ok(seen.size > 1_500, 'names: ' + seen.size);
   // (the one hand-banned pair is in the list the module reads)
   assert.ok(isBanned('ferry', 'express'));
+  // (two more that are real businesses' names: not in banned-pairs.json yet)
+  assert.ok(isBanned('burrito', 'hub-c') && isBanned('kimchi', 'club'));
 });
 
 test('the deals around a new one keep it apart: no name, head or pitch twice among the open deals', () => {

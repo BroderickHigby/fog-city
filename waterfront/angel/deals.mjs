@@ -130,6 +130,12 @@ function pickPlace(places, u) {
 const HEADS = Object.freeze(partsDoc.pools.startupHead);
 const TAILS = Object.freeze(partsDoc.pools.startupTail);
 const BANNED = new Set(bannedDoc.pairs.filter((p) => p.kind === 'startup').map((p) => p.a + '+' + p.b));
+/**
+ * Pairs that pass the content lint but are the names of real businesses (a web search, 2026-12-23): never shown here.
+ * (Asked of the Content track: the same pairs as 'hand' rows in content/banned-pairs.json.)
+ */
+export const NOT_HERE = Object.freeze(['burrito+hub-c', 'kimchi+club']);
+for (const pair of NOT_HERE) BANNED.add(pair);
 /** A composed pair that may never be shown (content/banned-pairs.json). */
 export const isBanned = (head, tail) => BANNED.has(head + '+' + tail);
 /** The name of a head and a tail of name-parts.json: "Kelp Labs" or, for a camel tail, "KelpStack". */
