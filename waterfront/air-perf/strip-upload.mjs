@@ -2,8 +2,11 @@
 //
 // The texture gate uploads at least one picture a frame, whole. One 2048 px picture holds the main thread for
 // 27 ms on an M5 Max and 35 to 64 ms on a processor four times slower: a dropped frame each, some 20 to 50 of
-// them in the first seconds of a drive. The cost follows the number of rows, so here the same picture goes up a
-// few rows at a time, inside the gate's frame budget.
+// them in the first seconds of a drive. The cost is in the browser's GPU process, which converts the pixels
+// (sRGB ones three times slower than plain ones on Metal). The page's own call returns in 0.3 ms until the buffer
+// between the two is full, then it waits for all of it: 24 ms in one strip of eight sent in one frame, none with
+// eight frames of one strip (strip bench on an M5 Max). So here the picture goes up a few rows a frame, and the
+// gate counts what the GPU process will spend (uploadCostMs), not only its own time.
 //
 // three uploads a picture in one call, so the rows go in beside it:
 //   - a carrier texture (same picture, same settings) makes three create the GPU texture without pixels
@@ -18,6 +21,10 @@ import * as T from 'three';
 export const STRIP_MIN_PIXELS = 1024 * 1024;
 /** Pixels in one strip: 128 rows of a 2048 px picture. */
 export const STRIP_PIXELS = 2048 * 128;
+/** What the GPU process spends on an upload, by the picture's size (ms, measured on Chrome with Metal). */
+export const SRGB_MS_PER_MPX = 7;
+export const PLAIN_MS_PER_MPX = 3;
+export const uploadCostMs = (pixels, srgb) => pixels / 1e6 * (srgb ? SRGB_MS_PER_MPX : PLAIN_MS_PER_MPX);
 /** What three keys a GPU texture by (WebGLTextures getTextureCacheKey), and what picks its format. */
 const KEYED = ['wrapS', 'wrapT', 'wrapR', 'magFilter', 'minFilter', 'anisotropy', 'internalFormat', 'format', 'type', 'generateMipmaps', 'premultiplyAlpha', 'flipY', 'unpackAlignment', 'colorSpace', 'normalized'];
 
@@ -49,7 +56,7 @@ export function createStripUploader(renderer, mark) {
       const image = source.data;
       return { carrier, source, image, width: image.width, height: image.height, y: 0 };
     },
-    /** The next strip. True when the whole picture is on the GPU. */
+    /** The next strip: its number of pixels. The picture is complete once job.y is its height. */
     step(job) {
       const { carrier, image, width, height } = job;
       const rows = Math.min(height - job.y, Math.max(1, Math.floor(STRIP_PIXELS / width)));
@@ -58,8 +65,9 @@ export function createStripUploader(renderer, mark) {
       state.texSubImage2D(gl.TEXTURE_2D, 0, 0, job.y, width, rows, gl.RGBA, gl.UNSIGNED_BYTE, image);
       state.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
       state.unbindTexture();
+      gl.flush(); // (the GPU process starts on it now, not when the buffer is full)
       job.y += rows;
-      return job.y >= height;
+      return rows * width;
     },
     /** False once the picture was closed or replaced under the job (its model was disposed). */
     alive: (job) => job.source.data === job.image && job.image.width > 0,

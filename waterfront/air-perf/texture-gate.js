@@ -55,7 +55,7 @@
 // ?quality=cinema, ?trailer=, ?texGate=0. window.__airPerf.info().textureGate has its counts.
 import * as T from 'three';
 import { phase } from './ready.js';
-import { createStripUploader } from './strip-upload.mjs';
+import { createStripUploader, uploadCostMs } from './strip-upload.mjs';
 
 /** <img> textures from this many pixels are decoded off the main thread (smaller ones decode quickly). */
 export const MIN_PIXELS = 256 * 256;
@@ -377,12 +377,18 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     const parts = [...new Map(textures.map((t) => [uploadKey(t), t])).values()];
     job = { source, parts, ups: [strip.begin(parts[0], source)], keys: new Set([uploadKey(parts[0])]), done, lost };
   };
+  // A frame's uploads are counted by the GPU process's work as well as by the time on this thread (strip-upload.mjs).
+  let sentMs = 0;
+  // (not while the game waits for the city: its screen is dark or still, and the wait must be short)
+  const charge = (texture, pixels) => { if (strip && !phase.settling) sentMs += uploadCostMs(pixels, texture.colorSpace === T.SRGBColorSpace); };
+  const elapsed = (t0) => Math.max(performance.now() - t0, sentMs);
   /** Strips of the running picture until the time is up (one at least). */
   function workJob(t0, budget) {
     do {
       const { source, parts, ups, keys } = job, up = ups.at(-1);
       const alive = strip.alive(up);
-      if (alive && !strip.step(up)) continue;
+      if (alive) charge(parts[ups.length - 1], strip.step(up));
+      if (alive && up.y < up.height) continue;
       if (alive && ups.length < parts.length) {
         const next = parts[ups.length];
         ups.push(strip.begin(next, source)); keys.add(uploadKey(next));
@@ -393,7 +399,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       if (alive) { stats.stripped++; done(keys); } else lost();
       for (const u of ups) strip.end(u);
       return;
-    } while (phase.settling || performance.now() - t0 < budget);
+    } while (phase.settling || elapsed(t0) < budget);
   }
   /** A texture's turn to upload. False when its picture goes up over the next frames. */
   function upload(texture) {
@@ -413,6 +419,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
         return false;
       }
     }
+    if (texture.image) charge(texture, texture.image.width * texture.image.height);
     release(texture);
     if (renderer) { try { renderer.initTexture(texture); } catch { /* drawn (and uploaded) as before */ } stats.uploaded++; }
     return true;
@@ -648,8 +655,9 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       // asked-for maps: uploaded here, not in the middle of a draw
       const budget = playBudgetMs(phase.settling, wanted.size, interval, phase.scale ?? 1, phase.stretch ?? 1);
       const stripBudget = stripBudgetMs(budget, interval);
+      sentMs = 0;
       if (job) workJob(t0, stripBudget);
-      let spent = job !== null || performance.now() - t0 > budget;
+      let spent = job !== null || elapsed(t0) > budget;
       for (let i = 0; !spent && i < ready.length && wanted.size; i++) {
         const { texture } = ready[i];
         if (!wanted.has(texture)) continue;
@@ -659,7 +667,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
         if (!turn(r)) continue; // (still asked for: it comes back to this list with its other pixels)
         wanted.delete(texture);
         if (!upload(texture)) workJob(t0, stripBudget);
-        spent = job !== null || performance.now() - t0 > budget;
+        spent = job !== null || elapsed(t0) > budget;
       }
       // An asked-for map whose decode has not come back in WANT_WAIT_MS (a main thread too busy to take the
       // answer): uploaded from its <img> as before, one per frame at most, so it never stays blank for long.
@@ -680,7 +688,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       // While the game waits for the city they do not wait 3 s: the wait ends when every map is in.
       const old = phase.settling ? Infinity : t0 - LAZY_AFTER_MS;
       for (let n = 0; ready.length && (phase.settling || n < LAZY_PER_FRAME * (phase.stretch ?? 1));) {
-        if (spent || performance.now() - t0 > budget) break;
+        if (spent || elapsed(t0) > budget) break;
         // Surface scans have no slots on the mesh until the entire set is ready.
         // Spend spare budget on them without competing with visible cars and buildings.
         const i = ready.findIndex(r => !wanted.has(r.texture) &&

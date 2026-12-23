@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MeshStandardMaterial, RepeatWrapping, Texture } from 'three';
+import { MeshStandardMaterial, RepeatWrapping, SRGBColorSpace, Texture } from 'three';
 import { installTextureGate, PLAY_FRAME_MS, stripBudgetMs, STRIP_FRAME_MS } from './texture-gate.js';
-import { STRIP_PIXELS } from './strip-upload.mjs';
+import { STRIP_PIXELS, uploadCostMs } from './strip-upload.mjs';
 
 const ROWS = STRIP_PIXELS / 2048;
 
@@ -25,7 +25,7 @@ function openGate(t, { stripMs = PLAY_FRAME_MS + 1 } = {}) {
     createImageBitmap: async () => new ImageBitmap(),
     requestAnimationFrame: (callback) => frames.push(callback),
   });
-  const gl = { TEXTURE_2D: 1, UNPACK_SKIP_ROWS: 2, RGBA: 3, UNSIGNED_BYTE: 4 };
+  const gl = { TEXTURE_2D: 1, UNPACK_SKIP_ROWS: 2, RGBA: 3, UNSIGNED_BYTE: 4, flush() {} };
   const renderer = {
     renderBufferDirect() {},
     initTexture(texture) { inits.push({ texture, pixels: texture.source.dataReady }); if (texture.source.dataReady) clock += 30; texture.onUpdate?.(texture); },
@@ -74,6 +74,15 @@ test('strips fill the frame budget and no more', async (t) => {
   gate.draw(map);
   await gate.frame();
   assert.equal(gate.strips.length, PLAY_FRAME_MS);
+});
+
+test('strips that return at once are still counted by the GPU work they start', async (t) => {
+  const gate = openGate(t, { stripMs: 0 }), map = picture(2048, 2048);
+  map.colorSpace = SRGBColorSpace;
+  gate.draw(map);
+  await gate.frame();
+  assert.equal(gate.strips.length, Math.ceil(PLAY_FRAME_MS / uploadCostMs(STRIP_PIXELS, true)));
+  assert.equal(map.version, 0);
 });
 
 test('a picture closed halfway is dropped, and the next one goes up', async (t) => {
