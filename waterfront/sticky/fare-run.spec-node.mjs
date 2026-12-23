@@ -3,7 +3,8 @@
 // multiplier on the pay, the shift of 5 fares or 5 minutes, and a fresh shift for "Again".
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { SHIFT, MOODS, fareClock, moodFor, startShift, createShift, tickShift, boarded, styleEvents, settleFare, dropFare, payFor, shiftDollars, clockText } from './fare-run.mjs';
+import { SHIFT, MOODS, fareClock, moodFor, startShift, createShift, tickShift, bookedFare, unbookFare, boarded, styleEvents, settleFare, dropFare, payFor, shiftDollars, clockText, mayAskRider } from './fare-run.mjs';
+import { readFileSync } from 'node:fs';
 
 const mood = (id) => MOODS.find((m) => m.id === id);
 
@@ -102,4 +103,95 @@ test('a fare a minute past its clock leaves the shift unpaid, so a stuck ride ne
   assert.equal(settleFare(s, 'z', 2000).pay, null);
   // past 5 minutes the shift then ends
   assert.equal(tickShift(s, 300).done, true);
+});
+
+test('in Ride along the shift card waits until the rider is out: the game drives, a late ride is not the player\'s', () => {
+  // (a playthrough bot found this: in an hour of Ride along, 3 of 9 shift cards came up over a rider aboard)
+  let s = boarded(tickShift(startShift(), 250), { tripId: 'r', metres: 600 });
+  s = tickShift(s, s.current.clock + SHIFT.giveUp + 120, { tour: true });
+  assert.equal(s.current?.tripId, 'r', 'still aboard far past the limit');
+  assert.equal(s.done, false, 'no card over the rider');
+  assert.equal(s.gaveUp, 0);
+  // the rider is out: the card comes (the 5 minutes are gone), and a late ride still has no tip
+  const paid = settleFare(s, 'r', 1500);
+  assert.equal(paid.shift.done, true);
+  assert.equal(paid.pay.late, true);
+  // the player takes the wheel during a late ride: the full minute from then
+  let d = tickShift(boarded(startShift(), { tripId: 'd', metres: 600 }), 400, { tour: true });
+  d = tickShift(d, SHIFT.giveUp - 1);
+  assert.equal(d.current?.tripId, 'd', 'just under the limit after the take-over');
+  d = tickShift(d, 2);
+  assert.equal(d.current, null); assert.equal(d.gaveUp, 1);
+  // a booked rider in Ride along: the game drives to the curb, and the shift waits for it
+  let b = bookedFare(tickShift(startShift(), 250), 'curb');
+  b = tickShift(b, 50 + SHIFT.giveUp + 200, { tour: true });
+  assert.equal(b.booked?.tripId, 'curb'); assert.equal(b.done, false);
+  // the player takes the wheel: `giveUp` s from then
+  b = tickShift(b, SHIFT.giveUp - 1);
+  assert.equal(b.done, false);
+  assert.equal(tickShift(b, 2).done, true);
+});
+
+test('a passenger booked before the 5 minutes end is the last fare: the shift waits, and the fare counts', () => {
+  // (a playthrough bot found this: the rider was booked at 4:46, the card came at 5:00 over the pick-up
+  // with "3 fares", and the fourth fare was paid on the meter with no tip and no place in the shift)
+  let s = tickShift(startShift(), 286);
+  s = bookedFare(s, 'last');
+  assert.deepEqual(s.booked, { tripId: 'last', at: 286 });
+  s = tickShift(s, 20); // 5:06, the taxi pulls up
+  assert.equal(s.done, false, 'no card over the pick-up');
+  s = boarded(s, { tripId: 'last', metres: 600 });
+  assert.equal(s.booked, null); assert.equal(s.current.tripId, 'last');
+  s = tickShift(s, 40);
+  assert.equal(s.done, false);
+  const paid = settleFare(s, 'last', 2273);
+  assert.equal(paid.shift.done, true);
+  assert.equal(paid.shift.fares.length, 1, 'the fare is in the shift');
+  assert.ok(paid.pay.total >= 2273);
+  // the same booking again changes nothing; a passenger aboard is not booked again
+  assert.equal(bookedFare(bookedFare(tickShift(startShift(), 10), 'a'), 'a').booked.at, 10);
+  assert.equal(bookedFare(boarded(startShift(), { tripId: 'b', metres: 600 }), 'b').booked, null);
+  // no shift, no booking
+  assert.equal(bookedFare(createShift(), 'c').booked, null);
+});
+
+test('a booked passenger who is called off, or whom the player leaves at the curb, does not hold the shift open', () => {
+  // called off after the 5 minutes: the shift ends at once
+  let s = bookedFare(tickShift(startShift(), 295), 'gone');
+  s = tickShift(s, 10);
+  assert.equal(s.done, false);
+  s = unbookFare(s, 'gone');
+  assert.equal(s.booked, null); assert.equal(s.done, true);
+  assert.equal(unbookFare(bookedFare(tickShift(startShift(), 100), 'x'), 'other').booked.tripId, 'x', 'another trip\'s end changes nothing');
+  assert.equal(unbookFare(bookedFare(tickShift(startShift(), 100), 'x'), 'x').done, false, 'before the 5 minutes the shift goes on');
+  // left at the curb: the card comes `giveUp` s after the 5 minutes
+  let u = bookedFare(tickShift(startShift(), 250), 'left');
+  u = tickShift(u, 50 + SHIFT.giveUp - 1);
+  assert.equal(u.done, false, 'just under the limit');
+  u = tickShift(u, 2);
+  assert.equal(u.booked, null); assert.equal(u.done, true);
+  // booked in the last second: the player has `giveUp` s from the booking
+  let v = bookedFare(tickShift(startShift(), 299.5), 'late');
+  v = tickShift(v, SHIFT.giveUp);
+  assert.equal(v.done, false);
+  assert.equal(tickShift(v, 1).done, true);
+  // a new trip takes the place of the booked one: the shift waits for the new one
+  const w = bookedFare(bookedFare(tickShift(startShift(), 290), 'first'), 'second');
+  assert.equal(w.booked.tripId, 'second');
+});
+
+test('the shift asks for its next rider only from the driver seat, with nothing booked and the menu closed', () => {
+  const g = { mode: 'driver', walking: false, target: null, menuOpen: false };
+  assert.equal(mayAskRider(g), true);
+  // (a booking closes the menu: main.js bookTrip > menu(false). The bots' pad step lost the menu so, Dec 19)
+  assert.equal(mayAskRider({ ...g, menuOpen: true }), false, 'not while the menu is open');
+  assert.equal(mayAskRider({ ...g, mode: 'tour' }), false, 'Ride along books its own riders');
+  assert.equal(mayAskRider({ ...g, mode: 'intro' }), false);
+  assert.equal(mayAskRider({ ...g, walking: true }), false, 'not on foot');
+  assert.equal(mayAskRider({ ...g, target: { x: 1, z: 2 } }), false, 'not with a rider booked or aboard');
+  // (both ways the shift asks go through it: at once after a fare and the 6 s ask again, which also waits while paused)
+  const src = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  assert.match(src, /function askRider\(\) \{[^}]*if \(mayAskRider\(get\(\)\)\) act\.requestRider\(\);/);
+  assert.match(src, /if \(!paused && shift\.on && !shift\.done && !g\.target && !trip && performance\.now\(\) - seen\.askAt > 6000\) askRider\(\);/);
+  assert.equal((src.match(/act\.requestRider\(/g) ?? []).length, 1, 'no other way round the rule');
 });

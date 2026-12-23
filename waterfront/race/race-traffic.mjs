@@ -3,6 +3,9 @@
 //  - the street's cars stay, thinned by half (a fixed half, by the car's id, so a replay is the same);
 //  - none in the one-lane pinch before Beach St (north course metres 1,950 to 2,300): one slow car
 //    there must not decide a $1,000 race;
+//  - none on a course's own keep-clear blocks (`keepClear` in courses.mjs, route metres): the wharf course's
+//    Hyde St block, where the street's cars queue by the cable car turn and a stopped car's respawn lands
+//    behind the same queue (playthrough races F3, 2026-12-15);
 //  - none on the grid and the first 150 m after the line, so the start is clean;
 //  - traffic gives way to every racing car as it does to the player (traffic.mjs update `others`),
 //    and the rivals go round it (rival-driver.mjs: the path checks the street's cars).
@@ -27,7 +30,8 @@ const hash = (s) => { let h = 2166136261; for (const ch of String(s)) h = Math.i
 
 /**
  * Does this traffic car leave the street for the race? `v`: the traffic car ({ id }); `near`: the
- * course route's nearest point to it ({ s, dist }); course: { start, finish, north, clear }.
+ * course route's nearest point to it ({ s, dist }); course: { start, finish, north, clear, keep }
+ * (`keep`: the course's keep-clear blocks, [from, to] route metres).
  */
 export function leavesForRace(v, near, course) {
   const R = RACE_TRAFFIC;
@@ -36,6 +40,7 @@ export function leavesForRace(v, near, course) {
   if (course.clear) return true;
   if (near.s >= course.start - R.gridBack && near.s <= course.start + R.clearAfter) return true;
   if (course.north && near.s >= R.pinch[0] && near.s <= R.pinch[1]) return true;
+  if (course.keep?.some(([from, to]) => near.s >= from && near.s <= to)) return true;
   return hash(v.id) % R.thin !== 0;
 }
 

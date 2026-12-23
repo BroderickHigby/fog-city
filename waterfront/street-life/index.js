@@ -7,6 +7,7 @@
 //   life.update(camera); life.nearby(point); life.keepOut(zones); life.info(); life.dispose();
 //   life.clearway(zone); life.standingCars(box);   // a booked fare's kerb: no car is planned into it out of sight; the cars that stand (fare-kerb.mjs)
 //   life.plannedOver(box);                         // the kerb under a box is planned
+//   life.ready(group);                             // a tile is streamed in (a tile with no buildings has a free kerb)
 //   life.kerbCarsNear(point, r); life.take(key);   // a kerb car the player drives off (kerb-cars.mjs)
 //   life.step(contacts, world, dt, people); // each sim tick, after the cab: struck kerb cars move (kerb-cars.mjs)
 //
@@ -142,6 +143,8 @@ export function createStreetLife(parent, options = {}) {
     .catch((err) => console.warn('[street-life] data', err));
 
   const tiles = new Map(); // tileId -> { group, ids:Set, records:Map, wall:Map, planned, pieces, cars, trees, garages }
+  const bare = new Map(); // group -> tileId: tiles streamed in with no buildings (no plan, no kerb cars)
+  const isBare = (id) => { for (const b of bare.values()) if (b === id) return true; return false; };
   const byGroup = new Map();
   const hidden = new Set();
   // (keepOut: [{ x, z, r }]: no parked car drawn or met inside them; a trailer shot's drive line, waterfront/trailer)
@@ -352,7 +355,16 @@ export function createStreetLife(parent, options = {}) {
       }
       if (t.planned) { dropCars(t); t.planned = false; }
     },
+    /** A tile is streamed in and built (the streamer's onReady). A tile with no buildings (a park: Lincoln Park,
+     *  the golf course) has no street-life plan and never gets kerb cars, so its kerb counts as planned and free:
+     *  before, plannedOver() was false there for ever and no fare stop could be booked near the cab (playthrough
+     *  bots, starts, Lincoln Park · El Camino Del Mar: "E booked no fare in 30 s"). */
+    ready(group) {
+      const id = /^tile:(.+)$/.exec(group?.name ?? '')?.[1];
+      if (id && !byGroup.has(group)) bare.set(group, id);
+    },
     unload(group) {
+      bare.delete(group);
       const t = byGroup.get(group);
       if (!t) return;
       dropCars(t);
@@ -442,7 +454,7 @@ export function createStreetLife(parent, options = {}) {
       if (!box) return false;
       const pad = 3;
       for (let i = Math.floor((box[0] - pad) / 500); i <= Math.floor((box[2] + pad) / 500); i++) for (let j = Math.floor((box[1] - pad) / 500); j <= Math.floor((box[3] + pad) / 500); j++)
-        if (!tiles.get(`t${i}_${j}`)?.planned) return false;
+        if (!tiles.get(`t${i}_${j}`)?.planned && !isBare(`t${i}_${j}`)) return false;
       return true;
     },
     standingCars(box) {

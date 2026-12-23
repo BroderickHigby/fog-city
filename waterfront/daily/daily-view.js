@@ -4,6 +4,8 @@
 // keys and Enter), gamepad (index.js polls it, menu-nav.mjs moves the focus) and one thumb at 390 px.
 import { stepMenuFocus } from '../menu-nav.mjs';
 import { shownName } from '../online-safety/hidden.mjs';
+import { menuCardKey, focusIndexAfter } from './menu-card.mjs';
+import { STAKE_WARNING, stakeText } from './stake.mjs';
 
 const CSS = `
 #daily-layer{position:fixed;inset:0;pointer-events:none;z-index:34;font:500 14px/1.35 'Avenir Next','Trebuchet MS',system-ui,sans-serif;color:#f8f1df}
@@ -38,6 +40,8 @@ const CSS = `
 .daily-card .row{display:flex;gap:8px;align-items:center;margin-top:10px}
 .daily-card .row .go{flex:1;font-size:16px}
 .daily-card .row .small{min-height:44px;padding:0 14px;font-size:13px;background:#1a2c30}
+.daily-card .stake{margin-top:8px;font-size:12px;color:#ffcf7c}
+.daily-sheet .sub .stake.lost{color:#ff9a86;font-weight:700}.daily-sheet .sub .stake.won{color:#96f3d1;font-weight:700}
 .daily-card .until{margin-top:8px;font-size:12px;color:#9fb0ac;display:flex;justify-content:space-between}
 .daily-card .until b{font:700 12px ui-monospace,Menlo,monospace;color:#d6dfdb}
 
@@ -181,6 +185,7 @@ export function createDailyView({ $ = (id) => document.getElementById(id) } = {}
       el('div', { className: 'top' }, el('span', { className: 'kick', textContent: "Today's shift · " + dateText(d.day) }), streakBadge(d.streak)),
       el('h2', { textContent: '3 fares and a race' }),
       el('div', { className: 'meta' }, ruleChip(d.rule), el('span', { className: 'best' }, d.best ? el('span', {}, "Today's best ", el('b', { textContent: money(d.best) })) : 'Same shift for every driver today')),
+      el('div', { className: 'stake', textContent: STAKE_WARNING }),
       steps(d.stepsDone ?? 0, -1),
       el('div', { className: 'row' }, start, board),
       el('div', { className: 'until' }, el('span', { textContent: 'New shift in ' }, until), el('span', { textContent: d.online ? 'Board online' : d.boardOn ? 'Board offline · saved on this device' : 'Saved on this device' })));
@@ -191,9 +196,17 @@ export function createDailyView({ $ = (id) => document.getElementById(id) } = {}
   function showMenuCard(d, handlers) {
     const host = document.querySelector('#intro .start-panel');
     if (!host) return null;
+    // (each second only the countdown changes: its text, so the keyboard or pad focus stays on the card: menu-card.mjs)
+    const key = menuCardKey(d);
+    if (menuCard?.card.isConnected && menuCard.key === key) { menuCard.until.textContent = d.until; return menuCard; }
     const next = menuCardView(d, handlers);
+    next.key = key;
+    const old = menuCard ? [...menuCard.card.querySelectorAll('button')] : [];
+    const focused = old.indexOf(document.activeElement);
     if (menuCard) menuCard.card.replaceWith(next.card); else host.prepend(next.card);
     menuCard = next;
+    const buttons = [...next.card.querySelectorAll('button')], at = focusIndexAfter(focused, buttons.length);
+    if (at >= 0) buttons[at].focus({ preventScroll: true });
     return next;
   }
 
@@ -248,7 +261,8 @@ export function createDailyView({ $ = (id) => document.getElementById(id) } = {}
       el('div', { className: 'head' }, el('h2', { textContent: money(d.total) }),
         el('div', { className: 'daily-flame', title: d.streak + ' days in a row' }, el('div', { className: 'f' }, svg(ICONS.flame), el('b', { textContent: String(d.streak) })), el('small', { textContent: 'day streak' }))),
       el('div', { className: 'sub' }, el('span', {}, "Today's best ", el('b', { textContent: money(d.best) })), d.isBest ? el('span', { className: 'new', textContent: 'New best' }) : null,
-        el('span', { textContent: d.position ? ordinal(d.position) + ' in the race' : 'Race not finished' })),
+        el('span', { textContent: d.position ? ordinal(d.position) + ' in the race' : 'Race not finished' }),
+        stakeText(d.stake) ? el('span', { className: 'stake ' + (d.stake > 0 ? 'won' : 'lost'), textContent: stakeText(d.stake) }) : null),
       el('div', { className: 'parts' }, ...d.fares.map((c, i) => el('div', {}, 'Fare ' + (i + 1), el('b', { textContent: money(c) }))), el('div', {}, 'Purse', el('b', { textContent: money(d.purse) }))),
     ];
     const boardBox = el('div', { className: 'daily-board' });

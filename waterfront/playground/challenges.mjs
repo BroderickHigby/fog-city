@@ -111,7 +111,7 @@ export const CHALLENGES = Object.freeze([
   { id: 'jump-greenwich', kind: 'jump', district: 'russian', name: 'Greenwich Street jump', street: 'Greenwich St',
     line: 'West on Greenwich St. The street drops away at the crest.', crest: { x: -2169.9, z: -632.6 }, heading: -1.728, runUp: 120, par: 10 },
   { id: 'jump-chestnut', kind: 'jump', district: 'russian', name: 'Chestnut Street jump', street: 'Chestnut St',
-    line: 'East up Chestnut St. The biggest air on Russian Hill.', crest: { x: -2470.6, z: -793.8 }, heading: 1.371, runUp: 170, par: 24 },
+    line: 'East up Chestnut St. The biggest air on Russian Hill.', crest: { x: -2470.6, z: -793.8 }, heading: 1.419, runUp: 170, par: 24 },
   { id: 'jump-jones', kind: 'jump', district: 'russian', name: 'Jones Street jump', street: 'Jones St',
     line: 'South on Jones St, a long run up and a clean landing.', crest: { x: -1944.8, z: -468.3 }, heading: 2.988, runUp: 230, par: 13 },
   { id: 'drift-lombard', kind: 'drift', district: 'russian', name: 'Lombard Street bends',
@@ -175,7 +175,7 @@ export const CHALLENGES = Object.freeze([
     line: 'Five lunches to the offices. Stop at each door.', at: { lat: 37.77808, lon: -122.42106 } },
   // ---------------- Alamo Square (the Painted Ladies)
   { id: 'jump-steiner', kind: 'jump', district: 'alamo', name: 'Steiner Street jump', street: 'Steiner St',
-    line: 'North on Steiner St past the Painted Ladies, over the top.', crest: { x: -3429.5, z: 2318.4 }, heading: -0.108, runUp: 110, par: 6 },
+    line: 'North on Steiner St past the Painted Ladies, over the top.', crest: { x: -3429.5, z: 2318.4 }, heading: -0.158, runUp: 110, par: 6 },
   { id: 'jump-pierce', kind: 'jump', district: 'alamo', name: 'Pierce Street jump', street: 'Pierce St',
     line: 'North on Pierce St, the west side of the square.', crest: { x: -3586.2, z: 2265.4 }, heading: -0.158, runUp: 170, par: 9, takeoff: -60 },
   { id: 'photo-alamo', kind: 'photo', district: 'alamo', name: 'Alamo Square postcards',

@@ -63,6 +63,20 @@ export function createStuntCourse(ground) {
   return { trucks, near, surface, obstacles, start };
 }
 
+/**
+ * The game's contact with the trucks (main.js): for a car, the ride surface its step samples (the deck, near a
+ * truck; undefined elsewhere, so the sim keeps its terrain plane) and the chassis circles it meets from below.
+ */
+export function rampContact(course) {
+  return {
+    rideSurface(car) {
+      const truck = course.near(car);
+      return truck ? (base, x, z, heading, feet) => course.surface(truck, base, x, z, heading, feet) : undefined;
+    },
+    obstacles(car) { return course.obstacles(course.near(car), car); },
+  };
+}
+
 export function createJumpControl() {
   let queued = false, spent = false, leftGround = false;
   return {

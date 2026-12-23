@@ -17,7 +17,7 @@ import { toLocal } from '../../src/geo/project.ts';
 import { fareDirection } from '../fare-arrows.mjs';
 import { OPENING_COURSE, OPENING_SIGHTS, SIGHT_SHOW, sightAt, openingWanted, needsGridPlace } from './opening-course.mjs';
 import { createStyle, stepStyle, multiplier, LABELS } from './combo.mjs';
-import { SHIFT, MOODS, startShift, createShift, tickShift, boarded, styleEvents, settleFare, dropFare, shiftDollars, clockText } from './fare-run.mjs';
+import { SHIFT, MOODS, startShift, createShift, tickShift, bookedFare, unbookFare, boarded, styleEvents, settleFare, dropFare, shiftDollars, clockText, mayAskRider } from './fare-run.mjs';
 import { createStore } from './store.mjs';
 import { autoName, pickBoard, cleanName, createLocalBoard, OPENING_RECORD } from './board.mjs';
 import { nameKeeper } from '../menu-clean/name.mjs';
@@ -241,8 +241,8 @@ export function attachSticky(ctx) {
     if (ask) { seen.againAt = performance.now(); seen.againMs = null; askRider(); }
   }
   function askRider() {
-    const g = get();
-    if (g.mode === 'driver' && !g.walking && !g.target) act.requestRider();
+    // (not while the menu is open: the booking would close it under the player, fare-run.mjs mayAskRider)
+    if (mayAskRider(get())) act.requestRider();
     seen.askAt = performance.now();
   }
   function showPay(pay) {
@@ -277,6 +277,9 @@ export function attachSticky(ctx) {
     if (shift.on && seen.againAt !== null && seen.againMs === null && g.target) { seen.againMs = Math.round(performance.now() - seen.againAt); seen.pickupDist.push(Math.round(Math.hypot(g.target.x - g.car.x, g.target.z - g.car.z))); }
     if (shift.on && phase === 'pickup' && trip !== seen.trip && g.target) seen.pickupDist.push(Math.round(Math.hypot(g.target.x - g.car.x, g.target.z - g.car.z)));
     const events = [];
+    // booked: a passenger waits at the curb. The shift does not end before this fare does (the card never
+    // comes up over a pick-up, and the fare counts in the shift).
+    if (shift.on && phase === 'pickup' && trip) shift = bookedFare(shift, trip);
     // boarded: the clock starts (a clean stop at the curb counts)
     if (shift.on && phase === 'drop' && shift.current?.tripId !== trip) {
       const metres = fare.drop && fare.pickup ? Math.abs(fare.drop.s - fare.pickup.s) : 800;
@@ -306,11 +309,13 @@ export function attachSticky(ctx) {
     }
     // the passenger left with no pay (the fare was called off, expired, or a new trip replaced it)
     if (shift.on && shift.current && (!trip || trip !== shift.current.tripId || phase === 'expired')) shift = dropFare(shift, shift.current.tripId);
+    if (shift.on && shift.booked && (trip !== shift.booked.tripId || phase !== 'pickup')) shift = unbookFare(shift, shift.booked.tripId);
     seen.trip = trip; seen.phase = phase;
     if (events.length) shift = styleEvents(shift, events);
-    if (!paused) shift = tickShift(shift, dt);
+    // (in Ride along the shift card waits until the rider is out: fare-run.mjs tickShift)
+    if (!paused) shift = tickShift(shift, dt, { tour: g.mode === 'tour' });
     // no passenger and nothing asked for a while: ask again (a hail ahead, or dispatch)
-    if (shift.on && !shift.done && !g.target && !trip && performance.now() - seen.askAt > 6000) askRider();
+    if (!paused && shift.on && !shift.done && !g.target && !trip && performance.now() - seen.askAt > 6000) askRider();
     if (shift.on && shift.done) endShift();
   }
 
@@ -320,7 +325,7 @@ export function attachSticky(ctx) {
     touch.sample = (speed, dt, racing = false, drift = false) => {
       const input = sample(speed, dt, racing, drift), g = get();
       const pedals = ['w', 's', 'brake', 'shift', 'drift'].some((k) => touch.has(k));
-      return thumbHelp(input, { speed, heading: g.car.heading, road: g.road, thumb: input.steer, pedals, racing });
+      return thumbHelp(input, { speed, heading: g.car.heading, road: g.road, thumb: input.steer, pedals, held: touch.active, racing });
     };
   }
   takeBtn.onclick = () => act.chooseMode('driver');
