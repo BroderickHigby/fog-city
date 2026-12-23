@@ -22,7 +22,10 @@
 //   grade     display-space finish: contrast around mid grey, saturation.
 //   weather   per weather id: sun, sky-light (hemisphere) and reflection (scene.environmentIntensity)
 //             multipliers, the haze (scene fog density) multiplier, and optionally shadowReach (a
-//             multiplier on the shadow's reach: moonlight shadows need not reach far). These change the light itself, so they apply on every level that has a sun.
+//             multiplier on the shadow's reach: moonlight shadows need not reach far). With the post passes on:
+//             bloom (look/bloom.js: display threshold, knee, intensity), sunAir (light in the air toward the sun:
+//             colour, strength 0..1, tight: a higher number gathers it closer round the sun) and mist (drifting banks
+//             of thicker fog: extra fog a metre, metres it thins over with height, drift in m/s). The others change the light itself, so they apply on every level that has a sun.
 //   day       per weather id, set once before the atmosphere is made (look/day.js): `time` the clock
 //             time of the sun (Pacific daylight time on day `day` of the year; a page may ask for
 //             another with ?time=HH:MM), the bay's body colour and air, and the far land's air.
@@ -42,12 +45,12 @@ export const DEFAULT_LOOK_LEVEL = 'high';
 // Shared by all levels: the light balance of each weather. A street in shadow still sees the sky and the light
 // off the opposite buildings. Keep the direct key and evening presets separate from that fill.
 const WEATHER = {
-  clear: { sun: 1.03, hemi: 0.93, env: 0.94, haze: 1.2 },
-  morning: { sun: 1.06, hemi: 0.83, env: 0.81, haze: 1.8 },
-  dusk: { sun: 1.05, hemi: 0.8, env: 0.8, haze: 1.6 },
-  'blue-hour': { sun: 1.0, hemi: 0.9, env: 0.9, haze: 1.4 },
-  night: { sun: 1.0, hemi: 0.95, env: 1, haze: 1.2, shadowReach: 0.5 },
-  fog: { sun: 1.0, hemi: 0.95, env: 1, haze: 1.0 },
+  clear: { sun: 1.03, hemi: 0.93, env: 0.94, haze: 1.2, bloom: { threshold: 0.97, knee: 0.03, intensity: 0.25 }, sunAir: { color: '#fff0d8', strength: 0.22, tight: 7 } },
+  morning: { sun: 1.06, hemi: 0.83, env: 0.81, haze: 1.8, bloom: { threshold: 0.95, knee: 0.05, intensity: 0.4 }, sunAir: { color: '#ffe0b0', strength: 0.5, tight: 5 } },
+  dusk: { sun: 1.05, hemi: 0.95, env: 0.8, haze: 1.6, bloom: { threshold: 0.92, knee: 0.08, intensity: 0.5 }, sunAir: { color: '#ffae72', strength: 0.42, tight: 5 } },
+  'blue-hour': { sun: 1.0, hemi: 0.9, env: 0.9, haze: 1.4, bloom: { threshold: 0.8, knee: 0.18, intensity: 2.5 } },
+  night: { sun: 1.0, hemi: 0.95, env: 1, haze: 1.2, shadowReach: 0.5, bloom: { threshold: 0.84, knee: 0.14, intensity: 3.2 } },
+  fog: { sun: 1.0, hemi: 0.95, env: 1, haze: 1.0, bloom: { threshold: 0.86, knee: 0.12, intensity: 2.5 }, mist: { amount: 0.02, height: 26, drift: 1.6 } },
 };
 
 // The clear afternoon: a late-spring sun low in the west (16:30 PDT, compass 265, 44 degrees up), so

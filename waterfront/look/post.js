@@ -1,11 +1,13 @@
 // The finishing passes of the shared look (waterfront/look/index.js): screen-space ambient occlusion
 // from the depth buffer, a depth-aware blur, then one composite pass to the screen that applies the
-// occlusion (faded by the scene fog), sharpens and grades.
+// occlusion (faded by the scene fog), adds the air (light scattered toward the sun, drifting mist) and the
+// lamps' glow (bloom.js), sharpens and grades.
 //
 // The scene itself renders into `picture`, an 8-bit multisampled target that three treats as the
 // screen (isXRRenderTarget: tone mapping on, output colour space sRGB), so every material, the fog and
 // the sky come out exactly as they would on the canvas, display-ready; the passes here only finish it.
 import * as T from 'three';
+import { createBloom } from './bloom.js';
 
 const VERT = /* glsl */`
 varying vec2 vUv;
@@ -23,7 +25,14 @@ float viewZAt(vec2 uv) {
 vec3 viewPos(vec2 uv, float z) { return vec3((uv * 2.0 - 1.0) * uTan * -z, z); }
 vec3 viewPosAt(vec2 uv) { return viewPos(uv, viewZAt(uv)); }`;
 
+// The occlusion picture carries its own distance in two of its 8-bit channels (log scale, about 0.02 % a step),
+// so the blur reads one texture a tap instead of two.
+const PACK = /* glsl */`
+vec2 packDist(float dist) { float t = clamp(log2(1.0 + dist) / 15.0, 0.0, 1.0) * 255.0; float hi = floor(t); return vec2(hi / 255.0, t - hi); }
+float unpackDist(vec2 p) { return exp2((p.x * 255.0 + p.y) / 255.0 * 15.0) - 1.0; }`;
+
 const AO_FRAG = /* glsl */`
+${PACK}
 ${DEPTH}
 uniform vec2 uTexel;      // one depth texel
 uniform vec2 uAoTexel;    // one AO texel
@@ -37,7 +46,7 @@ void main() {
   // otherwise selects the same depth twice and tilts a flat floor's normal.
   vec2 centre = (floor(gl_FragCoord.xy * (uAoTexel / uTexel)) + .5) * uTexel;
   float d = texture2D(tDepth, centre).x;
-  if (d >= 0.99999) { gl_FragColor = vec4(1.0); return; }
+  if (d >= 0.99999) { gl_FragColor = vec4(1.0, packDist(30000.0), 1.0); return; }
   float z = viewZAt(centre);
   vec3 P = viewPos(centre, z);
   float dist = -z;
@@ -48,7 +57,7 @@ void main() {
   vec3 N = normalize(cross(dx, dy));
   float r = min(uRadius.z, uRadius.x + uRadius.y * dist);
   float rpx = min(r * uProj / dist, 90.0);
-  if (rpx < 1.0) { gl_FragColor = vec4(1.0); return; }
+  if (rpx < 1.0) { gl_FragColor = vec4(1.0, packDist(dist), 1.0); return; }
   float a0 = ign(gl_FragCoord.xy) * 6.2831853;
   float sum = 0.0, r2 = r * r;
   for (int i = 0; i < AO_SAMPLES; i++) {
@@ -63,25 +72,25 @@ void main() {
   }
   float ao = clamp(1.0 - uStrength.x * 2.0 * sum / float(AO_SAMPLES), 0.0, 1.0);
   ao = mix(ao, 1.0, smoothstep(uStrength.y * 0.5, uStrength.y, dist));
-  gl_FragColor = vec4(ao, ao, ao, 1.0);
+  gl_FragColor = vec4(ao, packDist(dist), 1.0);
 }`;
 
 const BLUR_FRAG = /* glsl */`
-varying vec2 vUv;
-${DEPTH}
+${PACK}
 uniform sampler2D tAo;
-uniform vec2 uStep;   // one AO texel along the blur axis
+uniform ivec2 uStep;   // one AO texel along the blur axis
 void main() {
-  float z0 = viewZAt(vUv);
-  float sum = 0.0, wsum = 0.0;
+  ivec2 at = ivec2(gl_FragCoord.xy), last = textureSize(tAo, 0) - 1;
+  vec4 here = texelFetch(tAo, at, 0);
+  float z0 = unpackDist(here.gb), soft = 1.0 / (0.03 * z0 + 0.05);
+  float sum = here.r, wsum = 1.0;
   for (int i = -4; i <= 4; i++) {
-    vec2 uv = vUv + uStep * float(i);
-    float z = viewZAt(uv);
-    float w = exp(-float(i * i) / 12.0) * exp(-abs(z - z0) / (0.03 * -z0 + 0.05));
-    sum += texture2D(tAo, uv).r * w; wsum += w;
+    if (i == 0) continue;
+    vec4 t = texelFetch(tAo, clamp(at + uStep * i, ivec2(0), last), 0);
+    float w = exp(-float(i * i) / 12.0 - abs(unpackDist(t.gb) - z0) * soft);
+    sum += t.r * w; wsum += w;
   }
-  float ao = sum / max(wsum, 1e-4);
-  gl_FragColor = vec4(ao, ao, ao, 1.0);
+  gl_FragColor = vec4(sum / wsum, here.gb, 1.0);
 }`;
 
 const COMPOSITE_FRAG = /* glsl */`
@@ -93,6 +102,15 @@ uniform vec2 uTexel;
 uniform vec4 uFinish;   // ao on (0/1), ao power, sharpen, fog density
 uniform vec2 uGrade;    // contrast, saturation
 uniform float uDebug;   // 1: show the occlusion alone
+uniform sampler2D tBloom;
+uniform float uBloom;
+uniform vec4 uSunAir;   // the sun's light in the air: colour (linear), strength
+uniform vec4 uSunView;  // toward the sun in view space, how tightly the light gathers round it
+uniform sampler2D tNoise;
+uniform mat3 uViewToWorld;
+uniform vec3 uEye;
+uniform vec4 uMist;     // extra fog a metre, wrapped drift xz, height it thins over (m)
+uniform vec3 uMistColor; // display colour: the scene fog's
 vec3 toLin(vec3 c) { return pow(max(c, 0.0), vec3(2.2)); }
 vec3 toDisp(vec3 c) { return pow(max(c, 0.0), vec3(1.0 / 2.2)); }
 void main() {
@@ -106,15 +124,30 @@ void main() {
     vec3 k = -amp * mix(0.125, 0.2, uFinish.z) * uFinish.z * 1.6;
     c = clamp((c + k * (n + s + e + w)) / (1.0 + 4.0 * k), 0.0, 1.0);
   }
-  if (uFinish.x > 0.5) {
-    float d = texture2D(tDepth, vUv).x;
-    if (d < 0.99999) {
-      float dist = -viewZAt(vUv);
-      float fog = 1.0 - exp(-pow(uFinish.w * dist, 2.0));
-      float ao = pow(texture2D(tAo, vUv).r, uFinish.y);
-      c = toDisp(toLin(c) * mix(ao, 1.0, fog));
+  float d = texture2D(tDepth, vUv).x;
+  vec3 lin = toLin(c);
+  if (d < 0.99999) {
+    vec3 P = viewPos(vUv, viewZAt(vUv));
+    float dist = -P.z;
+    float fog = 1.0 - exp(-pow(uFinish.w * dist, 2.0));
+    if (uFinish.x > 0.5) lin *= mix(pow(texture2D(tAo, vUv).r, uFinish.y), 1.0, fog);
+    if (uSunAir.w > 0.0) {
+      // Looking toward the sun the air itself is lit: streets fade into warm light, away from it they stay clear.
+      float mu = max(dot(normalize(P), uSunView.xyz), 0.0);
+      lin = mix(lin, uSunAir.rgb, uSunAir.w * pow(mu, uSunView.w) * (1.0 - exp(-dist / 420.0)));
+    }
+    if (uMist.x > 0.0) {
+      // Banks of thicker fog that drift down the street, thickest near the ground.
+      vec3 ray = uViewToWorld * P;
+      float reach = min(dist, 260.0);
+      vec3 mid = uEye + ray * (reach / dist) * 0.7;
+      float bank = texture2D(tNoise, mid.xz / 620.0 + uMist.yz).r * 0.65 + texture2D(tNoise, mid.xz / 170.0 - uMist.zy * 2.0).g * 0.35;
+      float low = exp(-max(mid.y - uEye.y + 2.0, 0.0) / uMist.w);
+      lin = mix(lin, toLin(uMistColor), 1.0 - exp(-uMist.x * smoothstep(0.38, 0.72, bank) * low * max(reach - 8.0, 0.0)));
     }
   }
+  if (uBloom > 0.0) lin += texture2D(tBloom, vUv).rgb * uBloom;
+  c = toDisp(min(lin, vec3(1.0)));
   if (uDebug > 0.5) { float a = pow(texture2D(tAo, vUv).r, uFinish.y); gl_FragColor = vec4(a, a, a, 1.0); return; }
   // contrast as an S-curve that keeps black and white where they are (no crushed shade)
   vec3 lo = 0.5 * pow(2.0 * c, vec3(uGrade.x)), hi = 1.0 - 0.5 * pow(2.0 - 2.0 * c, vec3(uGrade.x));
@@ -140,9 +173,12 @@ export function createPost(renderer, settings) {
   const ortho = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   let picture = null, aoA = null, aoB = null, aoPass = null, samples = -1;
   const depthUniforms = () => ({ tDepth: { value: null }, uClip: { value: new T.Vector2() }, uTan: { value: new T.Vector2() } });
-  const blurPass = pass(BLUR_FRAG, { ...depthUniforms(), tAo: { value: null }, uStep: { value: new T.Vector2() } });
+  const blurPass = pass(BLUR_FRAG, { tAo: { value: null }, uStep: { value: new T.Vector2() } });
   const composite = pass(COMPOSITE_FRAG, { ...depthUniforms(), tColor: { value: null }, tAo: { value: null }, uTexel: { value: new T.Vector2() },
-    uFinish: { value: new T.Vector4() }, uGrade: { value: new T.Vector2(1, 1) }, uDebug: { value: 0 } });
+    uFinish: { value: new T.Vector4() }, uGrade: { value: new T.Vector2(1, 1) }, uDebug: { value: 0 },
+    tBloom: { value: null }, uBloom: { value: 0 }, uSunAir: { value: new T.Vector4() }, uSunView: { value: new T.Vector4(0, 1, 0, 8) },
+    tNoise: { value: null }, uViewToWorld: { value: new T.Matrix3() }, uEye: { value: new T.Vector3() }, uMist: { value: new T.Vector4(0, 0, 0, 30) }, uMistColor: { value: new T.Vector3() } });
+  const bloom = createBloom(renderer), sunView = new T.Vector3(), rgb = {};
   let size = [0, 0, 0, 0];
 
   function makePicture(w, h, msaa) {
@@ -189,8 +225,9 @@ export function createPost(renderer, settings) {
     u.uTan.value.set(ty * camera.aspect, ty);
   }
 
-  /** Finish the picture to the screen (or to `out`, for the cinema passes). fogDensity: the scene's FogExp2 density (0 without fog). */
-  function finish(camera, fogDensity, out = null) {
+  /** Finish the picture to the screen (or to `out`, for the cinema passes). fogDensity: the scene's FogExp2 density (0 without fog).
+   * air: { bloom, sunAir: { color, strength, tight }, sunDir, mist: { amount, height, noise, drift, color } }, each part optional. */
+  function finish(camera, fogDensity, out = null, air = null) {
     const s = settings();
     const [w, h, aw, ah] = size;
     const aoOn = s.ao.on && s.ao.samples > 0 && camera.isPerspectiveCamera;
@@ -205,10 +242,9 @@ export function createPost(renderer, settings) {
       u.uStrength.value.set(s.ao.intensity, s.ao.fade);
       renderer.setRenderTarget(aoA); renderer.render(aoPass.scene, ortho);
       const b = blurPass.material.uniforms;
-      setDepth(b, camera);
-      b.tAo.value = aoA.texture; b.uStep.value.set(1 / aw, 0);
+      b.tAo.value = aoA.texture; b.uStep.value.set(1, 0);
       renderer.setRenderTarget(aoB); renderer.render(blurPass.scene, ortho);
-      b.tAo.value = aoB.texture; b.uStep.value.set(0, 1 / ah);
+      b.tAo.value = aoB.texture; b.uStep.value.set(0, 1);
       renderer.setRenderTarget(aoA); renderer.render(blurPass.scene, ortho);
     }
     const c = composite.material.uniforms;
@@ -219,12 +255,32 @@ export function createPost(renderer, settings) {
     c.uFinish.value.set(aoOn ? 1 : 0, s.ao.power, s.sharpen, fogDensity);
     c.uGrade.value.set(s.grade.contrast, s.grade.saturation);
     c.uDebug.value = s.debug === 'ao' ? 1 : 0;
+    const glow = air?.bloom ? bloom.render(picture, air.bloom) : null;
+    c.tBloom.value = glow; c.uBloom.value = glow ? air.bloom.intensity : 0;
+    const sunAir = air?.sunDir && air.sunAir?.strength > 0 ? air.sunAir : null;
+    c.uSunAir.value.w = sunAir ? sunAir.strength : 0;
+    if (sunAir) {
+      c.uSunAir.value.set(sunAir.color.r, sunAir.color.g, sunAir.color.b, sunAir.strength);
+      sunView.copy(air.sunDir).transformDirection(camera.matrixWorldInverse);
+      c.uSunView.value.set(sunView.x, sunView.y, sunView.z, sunAir.tight);
+    }
+    const mist = air?.mist?.noise ? air.mist : null;
+    c.uMist.value.x = mist ? mist.amount : 0;
+    if (mist) {
+      c.uMist.value.set(mist.amount, mist.drift.x, mist.drift.y, mist.height);
+      c.tNoise.value = mist.noise;
+      c.uViewToWorld.value.setFromMatrix4(camera.matrixWorld);
+      c.uEye.value.setFromMatrixPosition(camera.matrixWorld);
+      mist.color.getRGB(rgb, T.SRGBColorSpace);
+      c.uMistColor.value.set(rgb.r, rgb.g, rgb.b);
+    }
     renderer.setRenderTarget(out);
     renderer.render(composite.scene, ortho);
   }
 
   function dispose() {
     picture?.depthTexture?.dispose(); picture?.dispose(); aoA?.dispose(); aoB?.dispose();
+    bloom.dispose();
     for (const p of [aoPass, blurPass, composite]) if (p) { p.material.dispose(); p.mesh.geometry.dispose(); }
   }
 

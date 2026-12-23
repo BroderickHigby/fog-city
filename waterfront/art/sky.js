@@ -6,6 +6,7 @@
 // opaque object, so early depth rejection skips the pixels the city already covers.
 import * as T from 'three';
 import { STARLIGHT } from './starlight.js';
+import { STRIP_PARS, STRIP_FUNCS, STRIP_LOD } from '../cloud-strip/shader.js';
 
 export const SKY_PARS = /* glsl */ `
 uniform vec3 uSunDir;
@@ -32,7 +33,7 @@ uniform vec4 uBankColor;  // rgb, rim light
 uniform vec4 uWindLow;    // wrapped offsets (m): banks xy, detail zw
 uniform vec4 uWindHigh;   // wrapped offsets (tile units): high xy; bank drift z
 uniform sampler2D tCloud;
-`;
+${STRIP_PARS}`;
 
 export const SKY_FUNCS = /* glsl */ `
 vec2 fcFlat(vec2 v) { float l = length(v); return l > 1e-4 ? v / l : vec2(0.0, -1.0); }
@@ -52,8 +53,13 @@ vec3 fcSkyBase(vec3 d) {
   float t = sqrt(y), t1 = sqrt(uSkyShape.y), t2 = sqrt(uSkyShape.z);
   vec3 col;
   if (t < t1) col = mix(c0, c1, t / t1);
-  else if (t < t2) col = mix(c1, uMid, (t - t1) / (t2 - t1));
-  else col = mix(uMid, uZenith, (t - t2) / (1.0 - t2));
+  else {
+    // The two upper blends overlap around the mid stop. A hard change of slope there drew a visible
+    // line across the dusk sky.
+    vec3 lower = mix(c1, uMid, min((t - t1) / (t2 - t1), 1.2));
+    vec3 upper = mix(uMid, uZenith, max((t - t2) / (1.0 - t2), -0.12));
+    col = max(mix(lower, upper, smoothstep(t2 - 0.1, t2 + 0.14, t)), vec3(0.0));
+  }
   float mu = max(dot(d, uSunDir), 0.0);
   col += uSunTint * (uGlow.x * pow(mu, 3.0) * exp(-y * 9.0) + uGlow.y * pow(mu, 42.0) + uGlow.z * pow(mu, 720.0));
   return col;
@@ -70,8 +76,8 @@ vec3 fcAir(vec3 d) {
   return c + uSunTint * (uGlow.x * 0.5 * pow(mu, 3.0));
 }
 
-// Low banks (stratocumulus). detail < 0: one fetch, for reflections.
-vec4 fcLowClouds(vec3 d, float detail) {
+// Low banks (stratocumulus) on a flat layer. detail < 0: one fetch, for reflections.
+vec4 fcFlatClouds(vec3 d, float detail) {
   if (uLow.x <= 0.001 || d.y < 0.008) return vec4(0.0);
   float dist = uLow.y / d.y;
   vec2 p = d.xz * dist;
@@ -106,17 +112,37 @@ vec4 fcLowClouds(vec3 d, float detail) {
   return vec4(col, alpha);
 }
 
+${STRIP_FUNCS}
+// The low clouds: the baked cumulus up to 34 degrees, the flat layer above it and in thick fog.
+vec4 fcLowClouds(vec3 d, float detail) {
+#ifdef FC_ENV
+  return fcFlatClouds(d, detail);   // made once at the start, before the strip has arrived
+#else
+  float px = length(fwidth(d));
+  if (uStrip.x <= 0.001) return fcFlatClouds(d, detail);
+  float high = smoothstep(0.5, 0.72, d.y), flatShare = max(1.0 - uStrip.x, high * 0.7);
+  vec4 near = high < 1.0 ? fcStripClouds(d, detail < 0.0 ? 4.0 : ${STRIP_LOD}) : vec4(0.0);
+  near.a *= uStrip.x;
+  if (flatShare <= 0.001) return near;
+  vec4 flatC = fcFlatClouds(d, detail);
+  flatC.a *= flatShare;
+  float a = near.a + flatC.a * (1.0 - near.a);
+  return a > 0.002 ? vec4((near.rgb * near.a + flatC.rgb * flatC.a * (1.0 - near.a)) / a, a) : vec4(0.0);
+#endif
+}
+
 // High streaks (cirrus, altocumulus), stretched along the upper wind.
 vec4 fcHighClouds(vec3 d) {
   if (uHigh.x <= 0.001 || d.y < 0.02) return vec4(0.0);
   float dist = uHigh.y / d.y;
   vec2 p = d.xz * dist;
-  vec2 q = vec2(dot(p, uHighDir), dot(p, vec2(-uHighDir.y, uHighDir.x)) * 2.2) * (1.0 / 52000.0) + uWindHigh.xy;
+  vec2 q = vec2(dot(p, uHighDir), dot(p, vec2(-uHighDir.y, uHighDir.x)) * 2.6) * (1.0 / 52000.0) + uWindHigh.xy;
   vec4 a = texture2D(tCloud, q);
-  vec4 b = texture2D(tCloud, q * 3.0 + vec2(0.37, 0.11));
-  float dens = 0.5 + (a.r * 0.42 + a.g * 0.38 + b.g * 0.2 - 0.5) * 2.6;
+  // the second read is drawn out along the wind: fibres of ice, not flakes
+  vec4 b = texture2D(tCloud, q * vec2(1.0, 4.0) + vec2(0.37, 0.11));
+  float dens = 0.5 + (a.r * 0.6 + a.g * 0.18 + b.g * 0.22 - 0.5) * 1.9;
   float c0 = 1.0 - uHigh.x;
-  float alpha = smoothstep(c0, c0 + uHigh.z, dens) * uHigh.w * (1.0 - smoothstep(50000.0, 170000.0, dist));
+  float alpha = smoothstep(c0 - 0.16, c0 + uHigh.z * 1.8, dens) * uHigh.w * (1.0 - smoothstep(50000.0, 170000.0, dist));
   if (alpha <= 0.002) return vec4(0.0);
   float side = clamp(0.5 + 0.5 * dot(fcFlat(d.xz), fcFlat(uSunDir.xz)), 0.0, 1.0);
   vec3 col = mix(uHighShade, uHighLit, pow(side, 1.6));
@@ -202,7 +228,7 @@ void main() {
 `;
 
 /** Shared uniform objects: every atmosphere material holds these same {value} wrappers. */
-export function createSkyUniforms(cloudTexture) {
+export function createSkyUniforms(cloudTexture, strip = null) {
   const v3 = () => ({ value: new T.Vector3() });
   return {
     uSunDir: { value: new T.Vector3(0, 1, 0) },
@@ -218,6 +244,8 @@ export function createSkyUniforms(cloudTexture) {
     uEnvGround: v3(),
     uSunLight: v3(), uHemiSky: v3(), uHemiGround: v3(),
     tCloud: { value: cloudTexture },
+    tStrip: { value: strip },
+    uStrip: { value: new T.Vector2() },
   };
 }
 
