@@ -15003,7 +15003,7 @@ var FogCityDriveCore = (function(exports) {
 		steer: 0,
 		actions: 0
 	};
-	function hash$11(text) {
+	function hash$12(text) {
 		let value = 2166136261;
 		for (const c of text) value = Math.imul(value ^ c.charCodeAt(0), 16777619);
 		return value >>> 0;
@@ -15045,9 +15045,9 @@ var FogCityDriveCore = (function(exports) {
 					"government-permit",
 					"limited-no-parking"
 				].includes(k))) continue;
-				const seed = hash$11(edge.id + side);
+				const seed = hash$12(edge.id + side);
 				for (let s = 23 + seed % 19, slot = 0; s < path.len - 21; s += 21 + seed % 11, slot++) {
-					const id = "parked:" + edge.id + ":" + side + ":" + slot, h = hash$11(id);
+					const id = "parked:" + edge.id + ":" + side + ":" + slot, h = hash$12(id);
 					if (h % 5 < 2) continue;
 					const model = parkedModel(h, streetVehicles, sportsVehicles), p = pathPoint(path, s);
 					const offset = (edge.widthM / 2 - model.totalWidthM / 2 - .22) * direction;
@@ -15285,7 +15285,7 @@ var FogCityDriveCore = (function(exports) {
 		see: 95,
 		inside: 13
 	});
-	var hash$10 = (s) => {
+	var hash$11 = (s) => {
 		let h = 2166136261;
 		for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
 		return h >>> 0;
@@ -15300,7 +15300,7 @@ var FogCityDriveCore = (function(exports) {
 		if (course.clear) return true;
 		if (near.s >= course.start - R.gridBack && near.s <= course.start + R.clearAfter) return true;
 		if (course.north && near.s >= R.pinch[0] && near.s <= R.pinch[1]) return true;
-		return hash$10(v.id) % R.thin !== 0;
+		return hash$11(v.id) % R.thin !== 0;
 	}
 	/**
 	* The street's cars a rival at `point` sees beyond the street's own 12 m reach: contact circles (each
@@ -20530,13 +20530,13 @@ var FogCityDriveCore = (function(exports) {
 	var WALK_SIDE_M = .63;
 	var WALK_SAMPLE_S = 1 / 40;
 	var SLIP_COS = Math.cos(SLIP_RAD);
-	function hash$9(n) {
+	function hash$10(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
 		return (h ^ h >>> 16) >>> 0;
 	}
-	var unit$3 = (n) => hash$9(n) / 4294967296;
+	var unit$3 = (n) => hash$10(n) / 4294967296;
 	/** A person's own timing: reaction time and look-ahead window (seconds), and how many ticks a conflict must last. */
 	function personalTiming(id) {
 		const n = (id | 0) ^ 795549075;
@@ -21488,7 +21488,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return dead;
 	}
-	var hash$8 = (n) => {
+	var hash$9 = (n) => {
 		let h = Math.imul(n ^ 2654435769, 2246822507);
 		h ^= h >>> 13;
 		h = Math.imul(h, 3266489909);
@@ -21725,7 +21725,7 @@ var FogCityDriveCore = (function(exports) {
 				}
 			}
 			if (!candidates.length) return null;
-			const { exit, from } = candidates[hash$8(tick * 64 + v.index) % candidates.length];
+			const { exit, from } = candidates[hash$9(tick * 64 + v.index) % candidates.length];
 			const { route: path } = streetsAhead(exit.edge, exit.points, from, exit.to, player);
 			const s = 24, p = path.at(s, path.lane(s));
 			return hiddenFrom(player, p.x, p.z) && free(v, p.x, p.z) ? {
@@ -22706,7 +22706,7 @@ var FogCityDriveCore = (function(exports) {
 		return ((t ^ t >>> 14) >>> 0) / 4294967296;
 	}
 	var range = (w, a, b) => a + (b - a) * next$2(w);
-	function hash$7(n) {
+	function hash$8(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
@@ -23490,7 +23490,7 @@ var FogCityDriveCore = (function(exports) {
 			p = state.passenger = {
 				tripId: fare.tripId,
 				track: -1,
-				id: resident?.id ?? 1e6 + hash$7(Math.round(fare.pickup.s * 10)) % 997,
+				id: resident?.id ?? 1e6 + hash$8(Math.round(fare.pickup.s * 10)) % 997,
 				state: "waiting",
 				spot,
 				x: resident?.x ?? pt.x,
@@ -23504,7 +23504,7 @@ var FogCityDriveCore = (function(exports) {
 				timer: 0,
 				dir: 1,
 				mode: "stand",
-				rng: hash$7(key.length * 31 + Math.round(fare.pickup.s)),
+				rng: hash$8(key.length * 31 + Math.round(fare.pickup.s)),
 				tx: 0,
 				tz: -1,
 				boardedAt: null,
@@ -29948,13 +29948,13 @@ var FogCityDriveCore = (function(exports) {
 		a %= 2 * Math.PI;
 		return a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a;
 	};
-	function hash$6(n) {
+	function hash$7(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
 		return (h ^ h >>> 16) >>> 0;
 	}
-	var unit$2 = (n, salt) => hash$6(n * 2654435761 ^ salt) / 4294967296;
+	var unit$2 = (n, salt) => hash$7(n * 2654435761 ^ salt) / 4294967296;
 	/**
 	* The fixed part: the platforms in world terms and the height functions.
 	* options.ground(x,z)  collider ground (meshGroundHeight), required
@@ -30000,7 +30000,7 @@ var FogCityDriveCore = (function(exports) {
 		const serial = state.serial++;
 		return {
 			id: ID_BASE + serial % ID_SPAN,
-			seed: hash$6(serial * 7919 + 13),
+			seed: hash$7(serial * 7919 + 13),
 			plat: null,
 			a: 0,
 			d: 0,
@@ -30522,7 +30522,7 @@ var FogCityDriveCore = (function(exports) {
 		for (const c of cars) {
 			if (c.mode !== "run" || c.door > 0) continue;
 			const dest = c.leg === "nb" ? "north" : "south", on = live.filter((r) => (r.state === "aboard" || r.state === "to-alight") && r.car === c.id);
-			const want = 2 + hash$6(c.trip * 7 + (c.id === "pcc-1" ? 1 : 2)) % 3;
+			const want = 2 + hash$7(c.trip * 7 + (c.id === "pcc-1" ? 1 : 2)) % 3;
 			if (on.length < want && live.filter((r) => r.state !== "gone").length < 44) live.push(rider(s, {
 				state: "aboard",
 				car: c.id,
@@ -33166,13 +33166,13 @@ var FogCityDriveCore = (function(exports) {
 		"weight",
 		"coat"
 	]);
-	function hash$5(n) {
+	function hash$6(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
 		return (h ^ h >>> 16) >>> 0;
 	}
-	var unit$1 = (n, salt) => hash$5(n ^ salt) / 4294967296;
+	var unit$1 = (n, salt) => hash$6(n ^ salt) / 4294967296;
 	/**
 	* The dogs of the crowd's dog walkers (view.js: `const dogWalkers=state.people.filter(w=>w.dog);`,
 	* each with its stride `{phase:(w.id*.37)%1,x:NaN,z:NaN,weight:0}`). `people`: the crowd's people.
@@ -59936,7 +59936,7 @@ var FogCityDriveCore = (function(exports) {
 	};
 	Object.freeze([0, 1]);
 	var fract = (v) => v - Math.floor(v);
-	function hash$4(n) {
+	function hash$5(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
@@ -59950,7 +59950,7 @@ var FogCityDriveCore = (function(exports) {
 	function chooseSeat(id, taken, door = null) {
 		const from = door == null ? null : doorOf(door);
 		let best = null, bestCost = Infinity;
-		const u = hash$4(id * 2654435761) / 4294967296;
+		const u = hash$5(id * 2654435761) / 4294967296;
 		for (const s of SEATS) {
 			if (taken.has(s.i)) continue;
 			const mate = SEATS.find((o) => o !== s && o.z === s.z && Math.sign(o.x) === Math.sign(s.x));
@@ -69360,7 +69360,7 @@ var FogCityDriveCore = (function(exports) {
 		})
 	]);
 	/** A small string hash (FNV-1a): the same trip always gets the same mood. */
-	function hash$3(text) {
+	function hash$4(text) {
 		let h = 2166136261;
 		for (let i = 0; i < text.length; i++) {
 			h ^= text.charCodeAt(i);
@@ -69368,7 +69368,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return h >>> 0;
 	}
-	var moodFor = (tripId, sequence = 0) => MOODS[(hash$3(String(tripId)) + sequence) % MOODS.length];
+	var moodFor = (tripId, sequence = 0) => MOODS[(hash$4(String(tripId)) + sequence) % MOODS.length];
 	/** The fare clock (s) for a drop `metres` away by the street route: 60 to 90 s, a share for the mood. */
 	function fareClock(metres, mood = MOODS[3]) {
 		const plain = CLOCK.base + Math.max(0, metres) / CLOCK.metresPerSecond;
@@ -83422,7 +83422,7 @@ var FogCityDriveCore = (function(exports) {
 	var TRUNK_FROM_PATH = 2.6;
 	var TRUNK_FROM_CURB = 2.2;
 	var TRUNK_SPACING = 6.2;
-	var hash$2 = (a, b, c = 0) => {
+	var hash$3 = (a, b, c = 0) => {
 		let h = Math.imul((a | 0) ^ 2654435769, 2246822507) ^ Math.imul((b | 0) + 1663821211, 3266489909) ^ Math.imul((c | 0) + 668265263, 374761393);
 		h ^= h >>> 15;
 		h = Math.imul(h, 739982445);
@@ -83555,12 +83555,12 @@ var FogCityDriveCore = (function(exports) {
 		const key = (x, z) => Math.floor(x / TRUNK_SPACING) + "," + Math.floor(z / TRUNK_SPACING);
 		const crowded = (x, z) => {
 			const ix = Math.floor(x / TRUNK_SPACING), iz = Math.floor(z / TRUNK_SPACING);
-			for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) for (const t of grid.get(ix + i + "," + (iz + k)) ?? []) if (Math.hypot(t[0] - x, t[1] - z) < TRUNK_SPACING * (.85 + .3 * hash$2(t[5], 7))) return true;
+			for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) for (const t of grid.get(ix + i + "," + (iz + k)) ?? []) if (Math.hypot(t[0] - x, t[1] - z) < TRUNK_SPACING * (.85 + .3 * hash$3(t[5], 7))) return true;
 			return false;
 		};
 		for (let u = -40; u < 1260; u += cell) for (let v = -10; v < 300; v += cell) {
 			const iu = Math.round(u / cell), iv = Math.round(v / cell);
-			const [x, z] = stripXZ(u + (hash$2(iu, iv, 1) - .5) * cell, v + (hash$2(iu, iv, 2) - .5) * cell);
+			const [x, z] = stripXZ(u + (hash$3(iu, iv, 1) - .5) * cell, v + (hash$3(iu, iv, 2) - .5) * cell);
 			if (!insidePolygon(x, z, data_default.outline)) continue;
 			if (curbClearance$1(x, z) < TRUNK_FROM_CURB) continue;
 			const [, vv] = stripUV(x, z);
@@ -83568,10 +83568,10 @@ var FogCityDriveCore = (function(exports) {
 			const band = Math.min(north, south) < 23 ? 1 : 0;
 			const patch = .5 + .5 * Math.sin(u * .021 + 1.3) * Math.cos(u * .047 + vv * .09) + .25 * Math.sin(u * .11);
 			const keep = band ? .92 : patch > .62 ? .55 : .04;
-			if (hash$2(iu, iv, 3) > keep) continue;
+			if (hash$3(iu, iv, 3) > keep) continue;
 			if (pathClearance(x, z) < TRUNK_FROM_PATH || !clearOfFeatures(x, z, 2)) continue;
 			if (crowded(x, z)) continue;
-			const r = hash$2(iu, iv, 4);
+			const r = hash$3(iu, iv, 4);
 			const sp = band ? r < .4 ? 0 : r < .6 ? 1 : r < .7 ? 2 : 3 : r < .2 ? 0 : r < .32 ? 1 : r < .4 ? 2 : 3;
 			const h = [
 				[29, 42],
@@ -83579,13 +83579,13 @@ var FogCityDriveCore = (function(exports) {
 				[19, 27],
 				[13, 21]
 			][sp];
-			const height = h[0] + (h[1] - h[0]) * hash$2(iu, iv, 5);
+			const height = h[0] + (h[1] - h[0]) * hash$3(iu, iv, 5);
 			const t = [
 				Math.round(x * 10) / 10,
 				Math.round(z * 10) / 10,
 				sp,
 				Math.round(height * 10) / 10,
-				Math.round((.85 + .3 * hash$2(iu, iv, 6)) * 100) / 100,
+				Math.round((.85 + .3 * hash$3(iu, iv, 6)) * 100) / 100,
 				iu * 7919 + iv * 104729 >>> 0
 			];
 			trees.push(t);
@@ -83654,7 +83654,7 @@ var FogCityDriveCore = (function(exports) {
 		const dx = x - CENTRE[0], dz = z - CENTRE[1];
 		return [dx * AXIS[0] + dz * AXIS[1], dx * ACROSS[0] + dz * ACROSS[1]];
 	}
-	function hash$1(i) {
+	function hash$2(i) {
 		let s = i * 2654435761 >>> 0;
 		s = Math.imul(s ^ s >>> 15, 2246822519) >>> 0;
 		return ((s ^ s >>> 13) >>> 0) / 4294967296;
@@ -83690,8 +83690,8 @@ var FogCityDriveCore = (function(exports) {
 			out.push([
 				x,
 				z,
-				hash$1(i) * Math.PI * 2,
-				.88 + .24 * hash$1(i + 999),
+				hash$2(i) * Math.PI * 2,
+				.88 + .24 * hash$2(i + 999),
 				u,
 				v
 			]);
@@ -85759,7 +85759,7 @@ var FogCityDriveCore = (function(exports) {
 	({ href: "asset:./park-paths.png" }).href;
 	({ href: "asset:../landscape/turf-detail.webp" }).href;
 	park_survey_default.grid.x0, park_survey_default.grid.z0, park_survey_default.grid.x0 + park_survey_default.grid.nx * park_survey_default.grid.cell, park_survey_default.grid.z0 + park_survey_default.grid.nz * park_survey_default.grid.cell;
-	var hash = (x, z) => {
+	var hash$1 = (x, z) => {
 		const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
 		return s - Math.floor(s);
 	};
@@ -85767,7 +85767,7 @@ var FogCityDriveCore = (function(exports) {
 	function plantTrees(clearTreeSite) {
 		const trees = [];
 		for (const [x, z, r, fill] of keptCrowns(park_survey_default.crowns)) {
-			const h = hash(x, z);
+			const h = hash$1(x, z);
 			if (fill) {
 				const form = h < .55 ? "cypress" : "pine";
 				trees.push({
@@ -85807,7 +85807,7 @@ var FogCityDriveCore = (function(exports) {
 			form: "willow",
 			crown: 10,
 			height: 11,
-			turn: hash(z, x) * 6.283
+			turn: hash$1(z, x) * 6.283
 		});
 		for (const s of [
 			28.8,
@@ -90802,6 +90802,51 @@ var FogCityDriveCore = (function(exports) {
 		"v"
 	]);
 	var CABLE_CAR_TABLES = Object.freeze(["powell", "hyde"]);
+	/**
+	* index.js's people (draw: `addPerson(kind, matrix, clothes, skin, idx)`), each one of model.js's two
+	* figures (`personParts`: standing, seated) tinted by two colours: `clothes`, a place in model.js's
+	* CLOTHES or CABLE_PEOPLE.uniform for UNIFORM (the gripman, the conductor and the table crews), and
+	* `skin`, a place in SKIN. A car's riders stand in its frame (`riderLayout`, the same for a car
+	* every tick): `crew` 1 for the gripman and the conductor, who step off while the car is pushed
+	* round on a table. The waiting lines stand where the line's record puts them; the crews pushing a
+	* car round and those idle at a table's edge change with the tick (cableCarCrew), each drawn while
+	* its anchor (ax, az: the car pushed, the table, or the person in line) is within peopleM.
+	*/
+	var CABLE_PEOPLE = Object.freeze({
+		kinds: Object.freeze(["stand", "sit"]),
+		clothes: 10,
+		skin: 6,
+		uniform: 10
+	});
+	var CABLE_RIDER_FIELDS = Object.freeze([
+		"kind",
+		"x",
+		"y",
+		"z",
+		"yaw",
+		"clothes",
+		"skin",
+		"crew"
+	]);
+	var CABLE_QUEUE_FIELDS = Object.freeze([
+		"x",
+		"y",
+		"z",
+		"yaw",
+		"clothes",
+		"skin"
+	]);
+	var CABLE_CREW_FIELDS = Object.freeze([
+		"clothes",
+		"skin",
+		"x",
+		"y",
+		"z",
+		"yaw",
+		"pitch",
+		"ax",
+		"az"
+	]);
 	/** index.js makeLift: the rail top over the drawn ground, the street or the raised Hyde & Beach platform. */
 	function makeLift(site) {
 		const [hx, hz] = site.turntable;
@@ -90809,6 +90854,114 @@ var FogCityDriveCore = (function(exports) {
 			const d = Math.hypot(x - hx, z - hz);
 			return .245 + .205 * (d < 44 ? 1 : d > 60 ? 0 : 1 - (d - 44) / 16);
 		};
+	}
+	/** index.js hash: a car's riders, picked by its id and their place. */
+	function hash(a, b) {
+		let h = a * 374761393 + b * 668265263 >>> 0;
+		h = Math.imul(h ^ h >>> 13, 1274126177) >>> 0;
+		return (h >>> 8) / 16777216;
+	}
+	/** index.js riderLayout: riders of one car in local coordinates, [kind, x, y, z, yaw, role]. */
+	function riderLayout(id) {
+		const out = [[
+			"stand",
+			0,
+			.72,
+			-2.32,
+			0,
+			"gripman"
+		], [
+			"stand",
+			.38,
+			.72,
+			3.78,
+			-Math.PI / 2,
+			"conductor"
+		]];
+		let k = 0;
+		for (const s of [-1, 1]) {
+			for (const z of [
+				-3.55,
+				-2.95,
+				-2.35,
+				-1.75,
+				-1.15
+			]) if (hash(id, k++) < .72) out.push([
+				"sit",
+				s * .98,
+				1.08,
+				z,
+				s > 0 ? -Math.PI / 2 : Math.PI / 2,
+				"rider"
+			]);
+			for (const z of [
+				-3.25,
+				-1.95,
+				-.85,
+				2
+			]) if (hash(id, k++) < .55) out.push([
+				"stand",
+				s * 1.43,
+				.49,
+				z,
+				s > 0 ? -Math.PI / 2 + .5 * s : Math.PI / 2 + .5 * s,
+				"board"
+			]);
+		}
+		return out;
+	}
+	/**
+	* CABLE_RIDER_FIELDS of car `id`'s riders, as index.js draw tints them: the gripman and the
+	* conductor in UNIFORM, the others `CLOTHES[(c.id * 7 + k * 3) % CLOTHES.length]`, each
+	* `SKIN[(c.id * 5 + k) % SKIN.length]` (k: the rider's place in the layout).
+	*/
+	function cableRiders(id) {
+		const out = [];
+		riderLayout(id).forEach(([kind, x, y, z, yaw, role], k) => {
+			const uniform = role === "gripman" || role === "conductor";
+			out.push(CABLE_PEOPLE.kinds.indexOf(kind), x, y, z, yaw, uniform ? CABLE_PEOPLE.uniform : (id * 7 + k * 3) % CABLE_PEOPLE.clothes, (id * 5 + k) % CABLE_PEOPLE.skin, uniform ? 1 : 0);
+		});
+		return out;
+	}
+	/**
+	* The waiting lines as index.js lays them out (CABLE_QUEUE_FIELDS: at most 11 along the Hyde &
+	* Beach queue rail, nine on the west side of Powell at Market), on main.js's ground, each turned as
+	* draw turns it (`qp.yaw + Math.sin(k * 2.3) * 0.4`) and tinted `CLOTHES[(k * 3 + 1) % ...]`,
+	* `SKIN[(k * 2) % ...]`.
+	*/
+	function cableQueues(route, site, ground) {
+		const queues = [];
+		{
+			const q = site.queue;
+			let left = .4, made = 0;
+			for (let i = 1; i < q.length && made < 11; i++) {
+				const a = q[i - 1], b = q[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+				const ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l;
+				for (; left < l && made < 11; left += .92, made++) {
+					const x = a[0] + ux * left - uz * .75, z = a[1] + uz * left + ux * .75;
+					queues.push({
+						x,
+						z,
+						y: ground(x, z) + .38,
+						yaw: -Math.atan2(-ux, uz)
+					});
+				}
+				left -= l;
+			}
+			const pt = route.tables.find((t) => t.id === "powell"), p = poseAt(route, 6);
+			for (let k = 0; k < 9; k++) {
+				const x = pt.x - p.tz * -7.2 + p.tx * (2 + k * .9), z = pt.z + p.tx * -7.2 + p.tz * (2 + k * .9);
+				queues.push({
+					x,
+					z,
+					y: ground(x, z) + .2,
+					yaw: -Math.atan2(-p.tx, p.tz)
+				});
+			}
+		}
+		const out = [];
+		queues.forEach((qp, k) => out.push(qp.x, qp.y, qp.z, qp.yaw + Math.sin(k * 2.3) * .4, (k * 3 + 1) % CABLE_PEOPLE.clothes, k * 2 % CABLE_PEOPLE.skin));
+		return out;
 	}
 	var atobOf = () => typeof globalThis.atob === "function" ? globalThis.atob : atob$1;
 	var btoaOf = () => typeof globalThis.btoa === "function" ? globalThis.btoa : btoa$1;
@@ -90830,7 +90983,7 @@ var FogCityDriveCore = (function(exports) {
 	* signalAspect: `control.approaches.get(edge)`, `control.groupCount`, `control.greenSeconds`), or
 	* null where the junction has none (signalAspect answers null there).
 	*/
-	function cableLineRecord(route, controls) {
+	function cableLineRecord(route, controls, ground) {
 		const p = route.path;
 		return {
 			source: "waterfront/cable-car/route.mjs buildCableRoute(roads, ground, site), main.js: ground roadGround, site hyde-pier/turnaround-site.mjs",
@@ -90857,7 +91010,8 @@ var FogCityDriveCore = (function(exports) {
 					groupCount: control.groupCount,
 					...control.greenSeconds !== void 0 ? { greenSeconds: control.greenSeconds } : {}
 				} : null;
-			})
+			}),
+			queues: cableQueues(route, turnaround_site_exports, ground)
 		};
 	}
 	/** The line from a slice's record: { route (as buildCableRoute gives it), phases }. */
@@ -90882,12 +91036,13 @@ var FogCityDriveCore = (function(exports) {
 				outbound: record.outbound,
 				legs: record.legs
 			},
-			phases: record.phases
+			phases: record.phases,
+			queues: record.queues
 		};
 	}
 	/** The line on a whole city, as main.js builds it: `createCablecars(scene, { roads, ground, site: turnaroundSite, ... })`. */
 	function cityCableLine(roads, ground, controls) {
-		return restoreCableLine(cableLineRecord(buildCableRoute(roads, ground, turnaround_site_exports), controls));
+		return restoreCableLine(cableLineRecord(buildCableRoute(roads, ground, turnaround_site_exports), controls, ground));
 	}
 	/**
 	* The service as index.js runs it. line: { route, phases } (restoreCableLine or cityCableLine);
@@ -90902,7 +91057,7 @@ var FogCityDriveCore = (function(exports) {
 			const phase = phaseOf.get(node + "|" + edge);
 			return phase ? signalPhase(node, phase.group, tick, phase.groupCount, phase.greenSeconds).aspect : null;
 		};
-		let state = initialCableState(route, { cars: 6 }), railHold = null, events = [];
+		let state = initialCableState(route, { cars: 6 }), railHold = null, events = [], time = 0;
 		const lastBell = /* @__PURE__ */ new Map(), lastClack = /* @__PURE__ */ new Map();
 		const tablesTurn = {};
 		const P = route.path;
@@ -90942,6 +91097,8 @@ var FogCityDriveCore = (function(exports) {
 				return state;
 			},
 			lift,
+			/** CABLE_QUEUE_FIELDS for each of the waiting lines (the line's record; none in an old one). */
+			queues: line.queues ?? [],
 			/** index.js nearby: fixed circles for the cab's step, each car within reach (rail-bound, it does not yield). */
 			nearby(point) {
 				const out = [];
@@ -91037,10 +91194,42 @@ var FogCityDriveCore = (function(exports) {
 			* then each table's deck takes the heading of a car standing on it. Called once a drawn frame
 			* in the game; here once a tick with the cab, after the tick.
 			*/
-			view(observer) {
+			view(observer, dt = 0) {
+				time += dt;
 				if (trackDistance(observer.x, observer.z) >= CABLE_CARS.viewM) return false;
 				turnTables();
 				return true;
+			},
+			/**
+			* The tables' decks (each one's heading, in CABLE_CAR_TABLES' order) and the crews as index.js
+			* draw places them after the last view: two pushing each car round at its ends while its table
+			* turns (bobbing as they push, leant into it), and two idle at each table's edge, either side of
+			* its deck, while no car turns on it (CABLE_CREW_FIELDS, anchored at the car and the table).
+			*/
+			crew() {
+				const out = CABLE_CAR_TABLES.map((id) => tablesTurn[id] ?? headings[id].depart);
+				const list = poses();
+				state.cars.forEach((c, i) => {
+					const p = list[i];
+					if (!(c.mode === "table" && c.table.phase === "turn")) return;
+					for (const end of [-1, 1]) {
+						const lz = end * 4.55, lx = end * .95, h = p.heading;
+						const wx = p.x + Math.cos(h) * lx - Math.sin(h) * lz, wz = p.z + Math.sin(h) * lx + Math.cos(h) * lz;
+						const rx = wx - p.x, tx = -(wz - p.z), face = Math.atan2(tx, -rx);
+						const bob = Math.abs(Math.sin(time * 3.2 + end)) * .03;
+						out.push(CABLE_PEOPLE.uniform, (c.id + end + 2) % CABLE_PEOPLE.skin, wx, p.y + 0 + bob, wz, -face, -.32, p.x, p.z);
+					}
+				});
+				for (const t of route.tables) {
+					if (state.cars.some((c) => c.mode === "table" && c.table.id === t.id && c.table.phase === "turn")) continue;
+					const y = t.y + lift(t.x, t.z) - .012, rotation = -(tablesTurn[t.id] ?? headings[t.id].depart);
+					for (const k of [0, 1]) {
+						const a = rotation + Math.PI / 2 + k * Math.PI + .35;
+						const x = t.x + Math.cos(a) * 5.4, z = t.z + Math.sin(a) * 5.4;
+						out.push(CABLE_PEOPLE.uniform, (k + 3) % CABLE_PEOPLE.skin, x, y, z, a, 0, t.x, t.z);
+					}
+				}
+				return out;
 			},
 			/** Each table's deck heading as index.js last turned it (its mesh starts at the departure heading). */
 			tableHeadings() {
@@ -94482,7 +94671,7 @@ var FogCityDriveCore = (function(exports) {
 				people: cableGuests ?? (trailLife ? trailLife.fliers : NO_ONE),
 				tick: tick + 1
 			});
-			cable.view(car);
+			cable.view(car, DT);
 		}
 		/**
 		* CABLE_CAR_FIELDS for each of the six cable cars after the last tick (core/cable-cars.mjs
@@ -94492,12 +94681,25 @@ var FogCityDriveCore = (function(exports) {
 			return cable ? cable.packed().map((v) => finite(v)) : [];
 		}
 		/**
+		* The tables' decks and the crews after the last tick (core/cable-cars.mjs crew): each table's
+		* deck heading in CABLE_CAR_TABLES' order, then CABLE_CREW_FIELDS for each crew member pushing a
+		* car round or idle at a table; none without the line.
+		*/
+		function cableCarCrew() {
+			return cable ? cable.crew().map((v) => finite(v)) : [];
+		}
+		/**
 		* The cable car line as the app sets it up, or null without it: the cars' ids, the tables' ids
 		* and where each table's deck is turned now (index.js draw: the heading of the car last turned on
-		* it, its departure heading at first), the view's distances, and the fields of cableCarsPacked.
+		* it, its departure heading at first), the view's distances and the slot it measures the line's
+		* from (index.js trackDistance: every sixth point of the path), the fields of cableCarsPacked,
+		* each car's riders in its frame (index.js riderLayout, tinted as draw tints them), the waiting
+		* lines, and the fields of cableCarCrew.
 		*/
 		function cableCarInfo() {
 			if (!cable) return null;
+			const P = cable.route.path, track = [];
+			for (let i = 0; i < P.count; i += 6) track.push(P.xs[i], P.zs[i]);
 			return {
 				source: "waterfront/cable-car",
 				cars: cable.state.cars.map((c) => c.id),
@@ -94515,12 +94717,28 @@ var FogCityDriveCore = (function(exports) {
 				view: {
 					nearM: CABLE_CARS.nearM,
 					peopleM: CABLE_CARS.peopleM,
-					viewM: CABLE_CARS.viewM
+					viewM: CABLE_CARS.viewM,
+					track
 				},
-				fields: CABLE_CAR_FIELDS
+				fields: CABLE_CAR_FIELDS,
+				people: {
+					kinds: CABLE_PEOPLE.kinds,
+					clothes: CABLE_PEOPLE.clothes,
+					skin: CABLE_PEOPLE.skin,
+					uniform: CABLE_PEOPLE.uniform
+				},
+				riders: {
+					source: "waterfront/cable-car/index.js riderLayout",
+					fields: CABLE_RIDER_FIELDS,
+					cars: cable.state.cars.map((c) => cableRiders(c.id))
+				},
+				queues: {
+					fields: CABLE_QUEUE_FIELDS,
+					rows: cable.queues
+				},
+				crew: { fields: CABLE_CREW_FIELDS }
 			};
 		}
-		/** STREETCAR_FIELDS for each car after the last tick (index.js draw: carPose, the doors open only at a terminal), or none without the line. */
 		/**
 		* The F line's riders inside the cars and in their doorways after the last tick, as the game's
 		* cabin places them (STREETCAR_RIDER_ROW, one rider after another, in aboard.mjs's order; none
@@ -94936,6 +95154,7 @@ var FogCityDriveCore = (function(exports) {
 			streetcarRidersPacked,
 			cableCarInfo,
 			cableCarsPacked,
+			cableCarCrew,
 			/** The streetcars' service state (service.mjs) and their track (alignment.mjs), for tests; null without the line. */
 			get streetcars() {
 				return rail;
@@ -95557,8 +95776,9 @@ var FogCityDriveCore = (function(exports) {
 			streetcarRiders: () => core.streetcarRidersPacked(),
 			/**
 			* The Powell–Hyde cable car line as JSON text ({ cars, tables: [{ id, name, x, y, z, heading }],
-			* view: { nearM, peopleM, viewM }, fields }; drive-core.mjs cableCarInfo), or "null" when the
-			* drive has none. A table's heading is where its deck is turned after the last tick.
+			* view: { nearM, peopleM, viewM, track }, fields, people, riders: { fields, cars }, queues:
+			* { fields, rows }, crew: { fields } }; drive-core.mjs cableCarInfo), or "null" when the drive
+			* has none. A table's heading is where its deck is turned after the last tick.
 			*/
 			cableCars: () => JSON.stringify(core.cableCarInfo()),
 			/**
@@ -95567,6 +95787,12 @@ var FogCityDriveCore = (function(exports) {
 			* Powell & Market), 1 while the crew push it round, the table it stands on or -1, its speed).
 			*/
 			cableCarPoses: () => core.cableCarsPacked(),
+			/**
+			* The tables' decks and crews after the last tick (drive-core.mjs cableCarCrew): each table's
+			* deck heading in the order of cableCars().tables, then CABLE_CREW_FIELDS for each of the crew
+			* pushing a car round on a table or idle at one.
+			*/
+			cableCarCrew: () => core.cableCarCrew(),
 			/** The rivals between their last two ticks (alpha 0..1): POSE_FIELDS for each, one after another. */
 			rivals: (alpha) => core.rivalsPacked(alpha),
 			/**
@@ -95680,6 +95906,10 @@ var FogCityDriveCore = (function(exports) {
 	exports.CABLE_CARS = CABLE_CARS;
 	exports.CABLE_CAR_FIELDS = CABLE_CAR_FIELDS;
 	exports.CABLE_CAR_TABLES = CABLE_CAR_TABLES;
+	exports.CABLE_CREW_FIELDS = CABLE_CREW_FIELDS;
+	exports.CABLE_PEOPLE = CABLE_PEOPLE;
+	exports.CABLE_QUEUE_FIELDS = CABLE_QUEUE_FIELDS;
+	exports.CABLE_RIDER_FIELDS = CABLE_RIDER_FIELDS;
 	exports.CORE_VERSION = CORE_VERSION;
 	exports.DRIVE_WEATHER = DRIVE_WEATHER;
 	exports.FARE_MARK = FARE_MARK;

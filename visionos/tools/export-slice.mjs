@@ -719,12 +719,14 @@ function sliceTraffic(def, { loaded, world, roads, route, points, wide, markings
  * roadGround) on the game's whole city, with each of its signals' phase groups from main.js's
  * intersections (core/cable-cars.mjs cableLineRecord). The line runs on Powell, Jackson, Hyde and
  * Washington, up to 1.7 km from the drive's ways and across the race's at Hyde & Bay, so the slice
- * carries the line itself, not those streets and their ground.
+ * carries the line itself, not those streets and their ground (the waiting lines stand on it at
+ * Powell & Market: index.js lays them on that ground, so the record holds them laid).
  */
 function cableCarsRecord(loaded) {
   const { world, roads, intersections } = loaded;
-  const route = buildCableRoute(roads, (x, z) => roadGround(world, x, z), turnaroundSite);
-  return cableLineRecord(route, intersections.controls);
+  const ground = (x, z) => roadGround(world, x, z);
+  const route = buildCableRoute(roads, ground, turnaroundSite);
+  return cableLineRecord(route, intersections.controls, ground);
 }
 
 function typed(v) {

@@ -42,6 +42,8 @@
 //     [--watch=<rival id>]   (a camera standing beside that rival's car, to see its driver)
 //     [--behind]             (with --watch: the camera behind that car instead, to see its lamps)
 //     [--brake]              (the rivals' stop lamps at full, as when a car brakes or stands)
+//   [--no-cable-cars]          (none of the Powell–Hyde line; else its track, decks, cars and people as the core has
+//                                them now, drawn for the eye as the app's CableCarsView draws them)
 import { createServer } from 'node:http';
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -362,6 +364,47 @@ const trams = JSON.parse(bridge.streetcars());
 const tramPacked = bridge.streetcarPoses();
 const streetcars = trams ? trams.cars.map((id, i) => ({ id, ...Object.fromEntries(trams.fields.map((k, j) => [k, tramPacked[i * trams.fields.length + j]])) })) : [];
 const tram = args.find((a) => a.startsWith('--tram='))?.split('=')[1] ?? null;
+// the Powell–Hyde cable cars where the core has them now, as the app's CableCarsView draws them for an
+// eye at (x, z) (the cab's, or --eye's): nothing while the eye is viewM or more from the line's slot;
+// else the track, the decks turned as the core has them, each car near (with the board of its leg)
+// within nearM or far within viewM, a car's riders while it is within peopleM (its gripman and
+// conductor off while it is pushed round), each crew member and each one in line while their anchor
+// is (--no-cable-cars: none)
+const cableInfo = args.includes('--no-cable-cars') ? null : JSON.parse(bridge.cableCars());
+let cableDrawn = null;
+if (cableInfo) {
+  const eyeAt = args.find((a) => a.startsWith('--eye='))?.slice(6).split(',').map(Number) ?? null;
+  const ex = eyeAt ? eyeAt[0] : frame[FRAME_FIELDS.indexOf('x')], ez = eyeAt ? eyeAt[2] : frame[FRAME_FIELDS.indexOf('z')];
+  const rows = (list, width) => Array.from({ length: Math.floor(list.length / width) }, (_, i) => Array.from(list.slice(i * width, i * width + width)));
+  const v = cableInfo.view;
+  let best = Infinity;
+  for (let i = 0; i < v.track.length; i += 2) best = Math.min(best, (v.track[i] - ex) ** 2 + (v.track[i + 1] - ez) ** 2);
+  if (Math.sqrt(best) < v.viewM) {
+    const packedCars = bridge.cableCarPoses(), crew = Array.from(bridge.cableCarCrew());
+    const cars = rows(packedCars, cableInfo.fields.length).map((r) => Object.fromEntries(cableInfo.fields.map((k, j) => [k, r[j]])));
+    const d = (x, z) => Math.hypot(x - ex, z - ez);
+    const people = [];
+    cars.forEach((c, i) => {
+      if (d(c.x, c.z) > v.peopleM) return;
+      for (const [kind, x, y, z, yaw, clothes, skin, crewman] of rows(cableInfo.riders.cars[i], cableInfo.riders.fields.length)) {
+        if (c.pushing && crewman) continue;
+        people.push({ car: i, kind, x, y, z, yaw, pitch: 0, clothes, skin });
+      }
+    });
+    for (const [clothes, skin, x, y, z, yaw, pitch, ax, az] of rows(crew.slice(cableInfo.tables.length), cableInfo.crew.fields.length)) {
+      if (d(ax, az) <= v.peopleM) people.push({ car: -1, kind: 0, x, y, z, yaw, pitch, clothes, skin });
+    }
+    for (const [x, y, z, yaw, clothes, skin] of rows(cableInfo.queues.rows, cableInfo.queues.fields.length)) {
+      if (d(x, z) <= v.peopleM) people.push({ car: -1, kind: 0, x, y, z, yaw, pitch: 0, clothes, skin });
+    }
+    cableDrawn = {
+      decks: crew.slice(0, cableInfo.tables.length),
+      cars: cars.map((c) => ({ ...c, level: d(c.x, c.z) < v.nearM ? 'near' : d(c.x, c.z) < v.viewM ? 'far' : null })),
+      people,
+    };
+    console.log(`cable cars: ${cars.filter((c) => d(c.x, c.z) < v.viewM).length} in view (nearest ${Math.min(...cars.map((c) => d(c.x, c.z))).toFixed(0)} m), ${people.length} people drawn`);
+  } else console.log(`cable cars: the eye is ${Math.sqrt(best).toFixed(0)} m from the line, none drawn`);
+}
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.fcm': 'application/octet-stream' };
 const page = `<!doctype html><html><body style="margin:0;background:#000">
@@ -378,6 +421,7 @@ const trailBikes = ${JSON.stringify(trailBikes)};
 const kerbWhole = ${JSON.stringify(kerbWhole)}, parkedDrawn = ${JSON.stringify(parkedDrawn)};
 const trailKites = ${JSON.stringify(trailKites)};
 const streetcars = ${JSON.stringify(streetcars)}, trams = ${JSON.stringify(trams)}, tram = ${JSON.stringify(tram)};
+const cableDrawn = ${JSON.stringify(cableDrawn)};
 const pose = ${JSON.stringify(pose)}, look = ${opt('look', 0)} * Math.PI / 180, chase = ${chase}, rivals = ${JSON.stringify(rivals)}, cells = ${JSON.stringify(cells)}, arrows = ${JSON.stringify(arrows)}, watch = ${JSON.stringify(watch)};
 const dir = '/visionos/FogCityVision/Resources/Scene/embarcadero/';
 const scene = JSON.parse(await (await fetch(dir + 'scene.json')).text());
@@ -691,6 +735,34 @@ if (streetcars.length && scene.streetcars) {
       for (const leaf of [0, 1]) place(parts.door, car, side * (v.halfWidth - trams.doors.inset), 0, leaf ? z1 : z0, side > 0 ? (leaf ? Math.PI + angle : -angle) : leaf ? Math.PI - angle : angle);
     });
     for (const end of [-1, 1]) place(parts[v.sign.nodes[trams.legs[c.leg].id]], car, 0, v.sign.y, end * v.sign.z, end < 0 ? Math.PI : 0);
+  }
+}
+// the cable cars as CableCarsView draws them (above): the track's pieces, the decks at their tables
+// turned to the core's heading, each car near or far, and the people, each figure's clothes and skin
+// tinted as index.js tints its instance
+if (cableDrawn && scene.cableCars) {
+  const v = scene.cableCars, parts = Object.fromEntries((await loadFCM(v.file, false)).map((o) => [o.name, o]));
+  for (const name of v.track.nodes) world.add(parts[name]);
+  v.tables.forEach((t, i) => { const g = parts[t.node]; g.matrixAutoUpdate = true; g.position.set(t.x, t.y, t.z); g.rotation.y = -cableDrawn.decks[i]; world.add(g); });
+  const frames = cableDrawn.cars.map((c) => {
+    const car = new T.Group(); car.position.set(c.x, c.y, c.z); car.rotation.set(c.pitch, -c.heading, 0, 'YXZ'); world.add(car);
+    const add = (name) => { const o = parts[name].clone(); o.matrixAutoUpdate = true; o.matrix.identity(); car.add(o); };
+    if (c.level === 'near') { add(v.nodes.near); add(v.nodes.boards[c.inbound ? 'inbound' : 'outbound']); } else if (c.level === 'far') add(v.nodes.far);
+    return car;
+  });
+  const tinted = new Map();
+  const tint = (material, rgb) => {
+    const key = material.uuid + rgb.join(',');
+    if (!tinted.has(key)) { const m = material.clone(); m.color = new T.Color().setRGB(rgb[0], rgb[1], rgb[2], T.LinearSRGBColorSpace); tinted.set(key, m); }
+    return tinted.get(key);
+  };
+  for (const p of cableDrawn.people) {
+    const o = parts[p.kind === 1 ? v.nodes.sit : v.nodes.stand].clone();
+    o.matrixAutoUpdate = true; o.matrix.identity();
+    o.children[0].material = tint(o.children[0].material, v.colours.clothes[p.clothes]);
+    o.children[1].material = tint(o.children[1].material, v.colours.skin[p.skin]);
+    o.position.set(p.x, p.y, p.z); o.rotation.set(p.pitch, p.yaw, 0, 'YXZ');
+    (p.car >= 0 ? frames[p.car] : world).add(o);
   }
 }
 world.updateMatrixWorld(true);

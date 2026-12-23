@@ -5425,6 +5425,36 @@ test("the bay's water is still the game's water shader as bay-water.mjs bakes it
 });
 
 test('the cable cars still run, meet the cab, give way to and are given way by the traffic, hold for a race and are drawn as main.js and cable-car/index.js do', () => {
+  // (index.js's people, which core/cable-cars.mjs places as its draw does: a car's riders, the waiting
+  // lines, the crews pushing a car round on a table and those idle at its edge)
+  const RIDERS = [
+    'function hash(a, b) {', 'let h = (a * 374761393 + b * 668265263) >>> 0;', 'h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;', 'return (h >>> 8) / 16777216;',
+    "const out = [['stand', 0, 0.72, -2.32, 0, 'gripman'], ['stand', 0.38, 0.72, 3.78, -Math.PI / 2, 'conductor']];",
+    'for (const z of [-3.55, -2.95, -2.35, -1.75, -1.15]) if (hash(id, k++) < 0.72) out.push([\'sit\', s * 0.98, 1.08, z, s > 0 ? -Math.PI / 2 : Math.PI / 2, \'rider\']);',
+    'for (const z of [-3.25, -1.95, -0.85, 2.0]) if (hash(id, k++) < 0.55) out.push([\'stand\', s * 1.43, 0.49, z, s > 0 ? -Math.PI / 2 + 0.5 * s : Math.PI / 2 + 0.5 * s, \'board\']);',
+  ];
+  const QUEUES = [
+    'let left = 0.4, made = 0;', 'for (let i = 1; i < q.length && made < 11; i++) {',
+    'const a = q[i - 1], b = q[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]);', 'const ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l;',
+    'for (; left < l && made < 11; left += 0.92, made++) {', 'const x = a[0] + ux * left - uz * 0.75, z = a[1] + uz * left + ux * 0.75;',
+    'queues.push({ x, z, y: ground(x, z) + 0.38, yaw: -Math.atan2(-ux, uz) });', 'left -= l;',
+    "const pt = route.tables.find((t) => t.id === 'powell'), p = poseAt(route, 6);", 'for (let k = 0; k < 9; k++) {',
+    'const x = pt.x - p.tz * -7.2 + p.tx * (2 + k * 0.9), z = pt.z + p.tx * -7.2 + p.tz * (2 + k * 0.9);',
+    'queues.push({ x, z, y: ground(x, z) + 0.2, yaw: -Math.atan2(-p.tx, p.tz) });',
+  ];
+  const PUSHERS = [
+    'for (const end of [-1, 1]) {', 'const lz = end * 4.55, lx = end * 0.95, h = p.heading;',
+    'const wx = p.x + Math.cos(h) * lx - Math.sin(h) * lz, wz = p.z + Math.sin(h) * lx + Math.cos(h) * lz;',
+    'const rx = wx - p.x, rz = wz - p.z, tx = -rz, tz = rx, face = Math.atan2(tx, -tz);',
+    'const bob = Math.abs(Math.sin(time * 3.2 + end)) * 0.03;',
+    "e.set(-0.32, -face, 0, 'YXZ');", 'v3.set(wx, p.y + 0.0 + bob, wz);',
+  ];
+  const IDLE = [
+    "const busy = state.cars.some((c) => c.mode === 'table' && c.table.id === t.id && c.table.phase === 'turn');",
+    'for (const k of [0, 1]) {', 'const a = t.mesh.rotation.y + Math.PI / 2 + k * Math.PI + 0.35;',
+    'const x = t.x + Math.cos(a) * 5.4, z = t.z + Math.sin(a) * 5.4;',
+    'local.makeRotationY(a).setPosition(x, t.y, z);', 'addPerson(\'stand\', local, UNIFORM, SKIN[(k + 3) % SKIN.length], idx);',
+  ];
   const index = read('waterfront/cable-car/index.js'), model = read('waterfront/cable-car/model.js');
   const race = read('waterfront/race/index.js'), core = read('visionos/core/drive-core.mjs'), mine = read('visionos/core/cable-cars.mjs');
   const squash = (text) => text.replace(/\s+/g, ' ').trim();
@@ -5473,15 +5503,30 @@ test('the cable cars still run, meet the cab, give way to and are given way by t
     'export const ROOF_CLEAR = 0.1;',
     'export function makeLift(site) {', 'const [hx, hz] = site.turntable;', 'const d = Math.hypot(x - hx, z - hz);',
     'const w = d < 44 ? 1 : d > 60 ? 0 : 1 - (d - 44) / 16;', 'return 0.245 + 0.205 * w;',
+    ...RIDERS,
     'const route = buildCableRoute(roads, ground, site);', 'const headings = tableHeadings(route);',
     'let s = initialCableState(route, { cars: 6 });',
+    'const y = ground(t.x, t.z) + lift(t.x, t.z) - 0.012;',
     'mesh.rotation.y = -headings[t.id].depart;',
+    ...QUEUES,
     'const p = cablePose(route, c, headings);', 'return { ...p, y: p.y + lift(p.x, p.z) };',
     'if (poseState !== state) { poseList = state.cars.map(poseOf); poseState = state; }',
     'const inbound = c.mode === \'table\' ? (c.table.id === \'hyde\') === (c.table.turn > 0.5) : c.s > route.outbound;',
     'if (c.mode === \'table\') tablesTurn[c.table.id] = p.heading;',
+    'if (d > PEOPLE_M) return;',
     'const pushing = c.mode === \'table\' && c.table.phase === \'turn\';',
+    "layouts[i].forEach(([kind, x, y, z, yaw, role], k) => {",
+    "if (pushing && (role === 'gripman' || role === 'conductor')) return;",
+    'local.makeRotationY(yaw).setPosition(x, y, z);', 'm4.multiplyMatrices(carMatrices[i], local);',
+    "const uniform = role === 'gripman' || role === 'conductor';",
+    'addPerson(kind, m4, uniform ? UNIFORM : CLOTHES[(c.id * 7 + k * 3) % CLOTHES.length], SKIN[(c.id * 5 + k) % SKIN.length], idx);',
+    ...PUSHERS,
     'for (const t of tables) if (tablesTurn[t.id] !== undefined) t.mesh.rotation.y = -tablesTurn[t.id];',
+    'if (Math.hypot(t.x - observer.x, t.z - observer.z) > PEOPLE_M) continue;',
+    ...IDLE,
+    'if (Math.hypot(qp.x - observer.x, qp.z - observer.z) > PEOPLE_M) return;',
+    'local.makeRotationY(qp.yaw + Math.sin(k * 2.3) * 0.4).setPosition(qp.x, qp.y, qp.z);',
+    'addPerson(\'stand\', local, CLOTHES[(k * 3 + 1) % CLOTHES.length], SKIN[(k * 2) % SKIN.length], idx);',
     'nearby(point) {', 'if (Math.abs(p.x - point.x) > 30 || Math.abs(p.z - point.z) > 30) continue;', 'for (const a of [-3.15, -1.05, 1.05, 3.15]) {',
     'if (point.y !== undefined && point.y > ground(x, z) + lift(x, z) + CAR.height + ROOF_CLEAR) continue;', 'out.push({ x, z, r: 1.24, person: false });',
     'yieldPoints() {', 'for (const a of [-4, 0, 4]) out.push({ x: p.x + p.tx * a, z: p.z + p.tz * a, heading: p.heading, v: c.v, cable: true });',
@@ -5491,7 +5536,7 @@ test('the cable cars still run, meet the cab, give way to and are given way by t
     "if ((lastClack.get(c.id) ?? c.clack) < c.clack) events.push({ kind: 'clack', id: c.id, x: p.x, y: p.y, z: p.z, v: c.v });",
     'if (events.length > 40) events = events.slice(-40);',
     'for (let i = 0; i < P.count; i += 6) { const d = (P.xs[i] - x) ** 2 + (P.zs[i] - z) ** 2; if (d < best) best = d; }',
-    'visible = api.trackDistance(o.x, o.z) < VIEW_M;', 'if (visible) draw(lastView, time);',
+    'time += dt;', 'visible = api.trackDistance(o.x, o.z) < VIEW_M;', 'if (visible) draw(lastView, time);',
     'reset() { state = fresh(); lastBell.clear(); lastClack.clear(); events = []; },',
     'draw({ x: 0, z: 0 }, 0);',
   ], 'cable-car/index.js');
@@ -5500,11 +5545,22 @@ test('the cable cars still run, meet the cab, give way to and are given way by t
   inOrder(mine, [
     'export function makeLift(site) {', 'const [hx, hz] = site.turntable;', 'const d = Math.hypot(x - hx, z - hz);',
     'const w = d < 44 ? 1 : d > 60 ? 0 : 1 - (d - 44) / 16;', 'return 0.245 + 0.205 * w;',
+    ...RIDERS,
+    'out.push(CABLE_PEOPLE.kinds.indexOf(kind), x, y, z, yaw, uniform ? CABLE_PEOPLE.uniform : (id * 7 + k * 3) % CABLE_PEOPLE.clothes, (id * 5 + k) % CABLE_PEOPLE.skin, uniform ? 1 : 0);',
+    ...QUEUES,
+    'queues.forEach((qp, k) => out.push(qp.x, qp.y, qp.z, qp.yaw + Math.sin(k * 2.3) * 0.4, (k * 3 + 1) % CABLE_PEOPLE.clothes, (k * 2) % CABLE_PEOPLE.skin));',
     'const p = cablePose(route, c, headings);', 'return { ...p, y: p.y + lift(p.x, p.z) };',
     'if (Math.abs(p.x - point.x) > 30 || Math.abs(p.z - point.z) > 30) continue;', 'for (const a of [-3.15, -1.05, 1.05, 3.15]) {',
     'if (point.y !== undefined && point.y > ground(x, z) + lift(x, z) + CABLE_CARS.carHeight + CABLE_CARS.roofClear) continue;',
     'for (const a of [-4, 0, 4]) out.push({ x: p.x + p.tx * a, z: p.z + p.tz * a, heading: p.heading, v: c.v, cable: true });',
     'state = stepCableCars(route, state, { dt, vehicles, people, aspect: aspectAt(tick), driven: null, held: railHold });',
+    'time += dt;',
+    ...PUSHERS.slice(0, -2),
+    'out.push(CABLE_PEOPLE.uniform, (c.id + end + 2) % CABLE_PEOPLE.skin, wx, p.y + 0.0 + bob, wz, -face, -0.32, p.x, p.z);',
+    "const busy = state.cars.some((c) => c.mode === 'table' && c.table.id === t.id && c.table.phase === 'turn');",
+    'const y = t.y + lift(t.x, t.z) - 0.012, rotation = -(tablesTurn[t.id] ?? headings[t.id].depart);',
+    ...IDLE.slice(1, -2).map((line) => line.replace('t.mesh.rotation.y', 'rotation')),
+    'out.push(CABLE_PEOPLE.uniform, (k + 3) % CABLE_PEOPLE.skin, x, y, z, a, 0, t.x, t.z);',
     'const inbound = c.mode === \'table\' ? (c.table.id === \'hyde\') === (c.table.turn > 0.5) : c.s > route.outbound;',
   ], 'core/cable-cars.mjs');
   inOrder(core, [
@@ -5516,6 +5572,7 @@ test('the cable cars still run, meet the cab, give way to and are given way by t
     'for (const v of traffic?.vehicles ?? []) if (v.state && !v.taken && v.active !== false) addVehicle(v.state, v.model?.dimensions?.halfLength, v.model?.dimensions?.halfWidth);',
     'addVehicle(car, CAR.halfLength, CAR.halfWidth);',
     'cable.setHold(race ? railHeld : null);',
+    'cable.view(car, DT);',
   ], 'drive-core.mjs');
   assert.deepEqual(missed, [], 'lines of the game or of the app that have moved');
 });

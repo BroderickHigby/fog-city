@@ -315,8 +315,9 @@ export function createBridge(sliceText, options = {}) {
     streetcarRiders: () => core.streetcarRidersPacked(),
     /**
      * The Powell–Hyde cable car line as JSON text ({ cars, tables: [{ id, name, x, y, z, heading }],
-     * view: { nearM, peopleM, viewM }, fields }; drive-core.mjs cableCarInfo), or "null" when the
-     * drive has none. A table's heading is where its deck is turned after the last tick.
+     * view: { nearM, peopleM, viewM, track }, fields, people, riders: { fields, cars }, queues:
+     * { fields, rows }, crew: { fields } }; drive-core.mjs cableCarInfo), or "null" when the drive
+     * has none. A table's heading is where its deck is turned after the last tick.
      */
     cableCars: () => JSON.stringify(core.cableCarInfo()),
     /**
@@ -325,6 +326,12 @@ export function createBridge(sliceText, options = {}) {
      * Powell & Market), 1 while the crew push it round, the table it stands on or -1, its speed).
      */
     cableCarPoses: () => core.cableCarsPacked(),
+    /**
+     * The tables' decks and crews after the last tick (drive-core.mjs cableCarCrew): each table's
+     * deck heading in the order of cableCars().tables, then CABLE_CREW_FIELDS for each of the crew
+     * pushing a car round on a table or idle at one.
+     */
+    cableCarCrew: () => core.cableCarCrew(),
     /** The rivals between their last two ticks (alpha 0..1): POSE_FIELDS for each, one after another. */
     rivals: (alpha) => core.rivalsPacked(alpha),
     /**

@@ -137,6 +137,10 @@ final class AppModel {
     /// The groups' props (blankets, cups, frisbees, drums, bikes, the easel's chart, the bubbles) as the
     /// game's props.js places them; -parkProps NO leaves the groups empty-handed.
     let parkProps = UserDefaults.standard.object(forKey: "parkProps") == nil || UserDefaults.standard.bool(forKey: "parkProps")
+    /// The Powell–Hyde cable cars run their line, crossing the course at Hyde St and Bay St, as the
+    /// game's cable-car/index.js draws them (scene.json `cableCars`); -cableCars NO leaves them out
+    /// of the view (the drive still runs them: the cab still stops for them).
+    let cableCars = UserDefaults.standard.object(forKey: "cableCars") == nil || UserDefaults.standard.bool(forKey: "cableCars")
     /// Marina Green's kites fly as the game's boulevard flies them (scene.json `kites`); -kites NO
     /// leaves the sky over the Green empty.
     let kites = UserDefaults.standard.object(forKey: "kites") == nil || UserDefaults.standard.bool(forKey: "kites")

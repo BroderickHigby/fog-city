@@ -1746,10 +1746,86 @@ export async function exportTrailLifeReference() {
   };
 }
 
+export const CABLE_CARS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-cable-cars.json', import.meta.url);
+/**
+ * The cable cars: the raw calls after which the bridge's cars and crews are recorded, and the ticks
+ * of index.js's own line (run on the whole city beside the core's service from the slice) at which
+ * its draw is recorded for three viewers: by the Hyde & Beach table, by the Powell & Market table,
+ * and at Hyde St and Bay St, where the course crosses the line (a car comes down Hyde St to it by tick 7,800).
+ */
+export const REFERENCE_CABLE_CARS = Object.freeze({ calls: Object.freeze([1, 600, 1800]), ticks: Object.freeze([1, 181, 600, 1500, 2700, 5400, 7800]) });
+
+/**
+ * The Powell–Hyde cable cars: what the bridge hands the app after REFERENCE_CABLE_CARS.calls raw
+ * calls with the pedals up (each car's packed pose, the decks and crews), and what the game's own
+ * index.js draw drew at REFERENCE_CABLE_CARS.ticks for each viewer (as cable-cars.spec-node.mjs
+ * runs it: the game's line and the core's service in step, no traffic, the game's signals): the
+ * cars' packed poses and crews the core had then, how many cars it drew whole and far and with each
+ * board, its decks' turn, and every figure it drew (standing 0 or seated 1, its instance matrix
+ * column by column, its clothes' and skin's colours in linear light).
+ */
+export async function exportCableCarsReference() {
+  const T = await import('three');
+  const { loadWorld } = await import('../../waterfront/world.mjs');
+  const { roadGround } = await import('../../waterfront/crossings/streets.mjs');
+  const { createCablecars } = await import('../../waterfront/cable-car/index.js');
+  const turnaroundSite = await import('../../waterfront/hyde-pier/turnaround-site.mjs');
+  const { signalAspect } = await import('../../src/sim/traffic-signals.ts');
+  const { restoreCableLine, createCableCars } = await import('../core/cable-cars.mjs');
+  const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
+  const r6 = (v) => Math.round(v * 1e6) / 1e6;
+  const bridge = createBridge(sliceText);
+  const calls = [];
+  let call = 0;
+  for (const at of REFERENCE_CABLE_CARS.calls) {
+    while (call < at) { bridge.tick(MODES.raw, 0, 0, 0, 0, 0); call++; }
+    calls.push({ call, cars: Array.from(bridge.cableCarPoses()), crew: Array.from(bridge.cableCarCrew()) });
+  }
+  const read = (file) => readFileSync(new URL(`../../public/tiles/sf/${file}`, import.meta.url));
+  const loaded = await loadWorld(async (url) => new Response(read(url.split('/').at(-1))));
+  const ground = (x, z) => roadGround(loaded.world, x, z);
+  const line = restoreCableLine(JSON.parse(sliceText).cableCars);
+  const service = createCableCars(line, { ground });
+  const scene = new T.Scene(), drawn = createCablecars(scene, { roads: loaded.roads, ground, site: turnaroundSite, quality: 'high' });
+  const group = scene.children[0];
+  const hyde = line.route.tables.find((t) => t.id === 'hyde'), powell = line.route.tables.find((t) => t.id === 'powell');
+  const hydeBay = line.route.crossings.find((c) => c.street === 'Hyde St' && c.cross === 'Bay St' && c.s > line.route.outbound);
+  const viewers = [{ x: hyde.x + 12, z: hyde.z - 6 }, { x: powell.x - 9, z: powell.z + 14 }, { x: hydeBay.x, z: hydeBay.z }];
+  const last = REFERENCE_CABLE_CARS.ticks.at(-1), views = [];
+  const m = new T.Matrix4(), m2 = new T.Matrix4();
+  for (let t = 1; t <= last; t++) {
+    const aspect = (node, edge) => signalAspect(loaded.intersections.controls, node, edge, t);
+    drawn.update({ dt: DT, vehicles: [], people: [], aspect, driven: null });
+    service.update({ dt: DT, vehicles: [], people: [], tick: t });
+    service.view(viewers[0], DT);
+    const take = REFERENCE_CABLE_CARS.ticks.includes(t);
+    const cars = take ? Array.from(service.packed()) : null, crew = take ? Array.from(service.crew()) : null;
+    viewers.forEach((v, k) => {
+      drawn.view(v, k === 0 ? DT : 0);
+      if (!take) return;
+      if (JSON.stringify(service.state) !== JSON.stringify(drawn.state)) throw new Error(`the core's service left the game's at tick ${t}`);
+      const people = [];
+      for (const [kind, clothes, skin] of [[0, 9, 10], [1, 11, 12]]) {
+        const cl = group.children[clothes], sk = group.children[skin];
+        for (let i = 0; i < cl.count; i++) {
+          cl.getMatrixAt(i, m); sk.getMatrixAt(i, m2);
+          people.push([kind, ...m.elements.map(r6), ...Array.from(cl.instanceColor.array.slice(i * 3, i * 3 + 3)).map(r6), ...Array.from(sk.instanceColor.array.slice(i * 3, i * 3 + 3)).map(r6)]);
+        }
+      }
+      views.push({
+        tick: t, viewer: [v.x, v.z], cars, crew,
+        drawn: { near: group.children[3].count, far: group.children[8].count, boards: [group.children[6].count, group.children[7].count], decks: [group.children[1].rotation.y, group.children[2].rotation.y].map(r6) },
+        people,
+      });
+    });
+  }
+  return { source: 'waterfront/cable-car/index.js createCablecars draw, core/cable-cars.mjs', person: ['kind', 'matrix 16', 'clothes rgb', 'skin rgb'], calls, views };
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [GROVES_REFERENCE_FILE, text(await exportGrovesReference()), 'reference groves'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites'], [TURF_REFERENCE_FILE, text(await exportTurfReference()), 'reference turf'], [THATCH_REFERENCE_FILE, text(await exportThatchReference()), 'reference thatch'], [TRAIL_REFERENCE_FILE, text(await exportTrailLifeReference()), 'reference trail life']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [GROVES_REFERENCE_FILE, text(await exportGrovesReference()), 'reference groves'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites'], [TURF_REFERENCE_FILE, text(await exportTurfReference()), 'reference turf'], [THATCH_REFERENCE_FILE, text(await exportThatchReference()), 'reference thatch'], [TRAIL_REFERENCE_FILE, text(await exportTrailLifeReference()), 'reference trail life'], [CABLE_CARS_REFERENCE_FILE, text(await exportCableCarsReference()), 'reference cable cars']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

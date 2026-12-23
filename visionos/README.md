@@ -1441,11 +1441,39 @@ Only rendering, head tracking, comfort and native input live in Swift.
   boards and table decks; another stands the cab across the inbound rails at Hyde & Bay and
   watches a car stop 2.99 m short of it after 134.7 s. The bridge hands the app the line's
   tables and view (`cableCars`) and each car's pose, board, push and table a tick
-  (`cableCarPoses`, `CABLE_CAR_FIELDS`); `-cableCars NO` drives without them. On the reference
-  drive no car comes within 130 m of the cab, so its frames are unchanged. Not yet drawn in
-  the app (the track, cars, turntables, riders and crews come next), and not carried: the
-  player's own ride on a car (`cablecar-jump/`), the bell, wheels' clatter and the cable's hum
-  (the core sends the game's `bell` and `clack` events), and the night glow of its windows.
+  (`cableCarPoses`, `CABLE_CAR_FIELDS`). On the reference drive no car comes within 130 m of
+  the cab, so its frames are unchanged.
+
+  The people are the game's too. The core mirrors `index.js` `draw`'s people under the drift
+  guard: each car's riders (`riderLayout`, the gripman and conductor in the crew's uniform, who
+  step off while the car is pushed round), the two crew pushing a car round its table at its
+  ends, bobbing and leant into it, the two standing by at each idle table's edge, and the
+  waiting lines at both tables laid on the whole city's ground (in the slice record). The bridge
+  hands the riders and lines with the line (`cableCars`: `riders`, `queues`) and the decks'
+  turn and the crews a tick (`cableCarCrew`). A Node test runs `index.js` beside the core's
+  service for 45 s and, for viewers at both tables and at Hyde & Bay, finds every figure it
+  draws where the app's rule places one (408 views; 89 riders, 20 in line, the crews pushing).
+
+  The app draws the line as `index.js` does (`CableCarsView`): the track along the whole line
+  and the two decks (turned as the crews push) while the eye is within 1.4 km of the line, each
+  car whole with the board of its leg within 170 m and as the far car within 1.4 km, and within
+  140 m the riders, crews and lines (kit `CableCarPeople`), each figure tinted by its clothes and
+  skin colours in linear light as the game's instance colours are. The models are the game's
+  own (`cable-car.fcm`: `export-scene.mjs` `exportCableCars` runs `createCablecars` on the whole
+  city with the drive's weather and takes its group's meshes and materials: the track cut into
+  250 m squares, 81,444 triangles; each deck 240; the car 2,976 in paint, metal and glass; the
+  far car 368; the figures 224 standing and 248 seated, each with a clothes and a skin part, on
+  one palette picture). The route boards are `model.js` `boardTexture`'s canvases, captured from
+  the game in Chromium (`tools/capture-cable-boards.mjs`, `Resources/CableCar`, with `--check`
+  in the Node job). The desk preview draws all of it (`--no-cable-cars` leaves it out), and the
+  game's own shots of the Hyde & Bay crossing and of a car 33 m off match it (the game too hides
+  the rails under the crossing's raised junction surface). `-cableCars NO` leaves the line out
+  of the view; the drive still runs it. Not carried: the running-board riders of the car nearest
+  the camera (within 60 m), which the game swaps for its skinned park bodies holding the poles
+  (`cablecar-jump/riders.js`, on in every game; the app draws the plain figures there, as the
+  game does farther off), the player's own ride on a car (`cablecar-jump/`), the bell, wheels'
+  clatter and the cable's hum (the core sends the game's `bell` and `clack` events), and the
+  night glow of its windows (the drive is by day).
 - **Taxi shifts.** The launcher's third drive: the web game's fares along the waterfront, from
   the Ferry Building on. The game books a ride with its own dispatch (`city-dispatch.mjs`
   `createCityDispatch`) over the streets it can reach; here those are the course's own 31
@@ -1943,7 +1971,7 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     `scene.json` counts their triangles; the drift guard pins the lines of `main.js`,
     `streetcar/index.js` and `cabin/index.js` (the range, the cap, the poses' order) the
     core and the app follow, and `characterFor`'s body.
-  - the Powell–Hyde cable cars (`cable-cars.spec-node.mjs`, 7 tests): the slice's line is
+  - the Powell–Hyde cable cars (`cable-cars.spec-node.mjs`, 8 tests): the slice's line is
     `buildCableRoute` on the whole city (path, crossings, stops, signals, tables), its phase
     groups give `signalAspect`'s aspect on sampled ticks, and the course meets it at Hyde & Bay;
     the game's `createCablecars` run beside the core for 150 s of assisted cruise among the
@@ -1954,7 +1982,10 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     and the cab meets it; the traffic is handed the cars' points within 260 m after the people
     crossing, as `main.js` hands them; and the bridge and the bundle tell the app the same. The
     drift guard pins the lines of `main.js`, `race/index.js`, `cable-car/index.js` and
-    `model.js` the core follows.
+    `model.js` the core follows. Also its people: the riders, crews and waiting lines the core
+    hands are where `index.js` `draw` puts its figures, in its colours, for viewers at both
+    tables and at Hyde & Bay over 45 s (408 views), and the bridge hands them; the drift guard
+    pins `draw`'s people lines.
   - the aprons, pier floors and decks (`decks.spec-node.mjs`): the slice's decks are parts of
     the game's own plan and were checked; the core's tyre height equals `main.js`'s, put
     together on the whole city with its page modules, at every point 2 m along and 0.5 m across
@@ -2660,6 +2691,13 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   its door leaves and its signs where three.js's matrices put them, the loop drawing them
   between its last two ticks, and what a tick costs as they pass each other (also with the
   JIT off); the scene's streetcar (`SceneTests`) is the game's car with its doors and signs.
+  The cable cars' (`CableCarTests`): the line as the bundle hands it under JavaScriptCore and
+  the cars and crews after Node's 1, 600 and 1,800 raw calls (`reference-cable-cars.json`), a
+  packed list, a car between two ticks and the model it shows at each distance, the loop
+  drawing them between its ticks, and for 21 views of `index.js`'s own draw (viewers at both
+  tables and at Hyde & Bay, ticks 1 to 7,800) as many cars whole and far, each board, the decks'
+  turn and every figure where `CableCarPeople` places one, in the scene's colours; and the
+  scene's cable car is the game's track, decks, car, boards, far car and figures.
 - **Hosted Apple silicon Mac** (macOS 26 or 15, no signing)
   - `swift test` of FogCityDriveKit: the reference drive replayed in Apple's JavaScriptCore
     against Node's frames, tick timing (also with the JIT off), rig, clock, controls, comfort,
@@ -3931,6 +3969,14 @@ The cloud cannot measure or judge these:
     their pace, whether one flickers between a figure and a body as it comes within 64 m, and
     what making the 23 bodies before the drive (10 more than before) adds to the time before the
     first frame and to memory.
+80. **The cable cars** (Dec 23: `CableCarsView`, `cable-car.fcm`): from Hyde St and Bay St on the
+    opening race, and standing at the Hyde & Beach turntable (`-cableCars NO` to compare), say
+    whether a car comes down Hyde St with its board, riders and grip crew as on the web game,
+    whether the rails and the deck's planks shimmer against the street and the deck (the game
+    offsets their depth, which RealityKit cannot: the rails stand 0.25 m over the ground, the
+    planks 3 to 8 mm over the deck), whether a car flickers as it changes between its whole and
+    far models at 170 m and its people come and go at 140 m, and what the line adds to the frame
+    time with a car near (up to some 60 figures, one entity each).
 
 ## Street scenery from the running game
 

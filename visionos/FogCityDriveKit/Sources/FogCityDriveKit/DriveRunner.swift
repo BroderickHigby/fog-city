@@ -394,6 +394,7 @@ public final class DriveRunner: @unchecked Sendable {
                 shown.boats = BoatPoses.between(a.step.boats, b.step.boats, t)
                 shown.airTaxis = AirTaxiPoses.between(a.step.airTaxis, b.step.airTaxis, t)
                 shown.streetcars = StreetcarPose.between(a.step.streetcars, b.step.streetcars, t)
+                shown.cableCars = CableCarPose.between(a.step.cableCars, b.step.cableCars, t)
                 shown.ghost = GhostPose.between(a.step.ghost, b.step.ghost, t)
             }
         } else if a.step.ticks > 0, at > a.due + 0.0005 {
@@ -404,7 +405,8 @@ public final class DriveRunner: @unchecked Sendable {
                                   hold: newest.step.hold, spoken: spoken, askedRecover: askedRecover, traffic: shown.traffic, people: shown.people, animals: shown.animals, boats: shown.boats, airTaxis: shown.airTaxis, publicArt: shown.publicArt,
                                   fareMark: shown.fareMark, rivalLamps: shown.rivalLamps, streetcars: shown.streetcars, streetcarRiders: shown.streetcarRiders, ghost: shown.ghost,
                                   fans: shown.fans, fansRead: shown.fansRead, near: shown.near, boarding: shown.boarding, marks: marks, raceFx: raceFx,
-                                  parkLife: shown.parkLife, parkPoses: shown.parkPoses, parkRead: shown.parkRead, parkProps: shown.parkProps, kites: shown.kites, trailBikes: shown.trailBikes, trailKites: shown.trailKites)
+                                  parkLife: shown.parkLife, parkPoses: shown.parkPoses, parkRead: shown.parkRead, parkProps: shown.parkProps, kites: shown.kites, trailBikes: shown.trailBikes, trailKites: shown.trailKites,
+                                cableCars: shown.cableCars, cableCrew: shown.cableCrew)
         return presenter.present(step, dt: dt, inputs: inputs, recenter: recenter)
     }
 

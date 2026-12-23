@@ -241,6 +241,10 @@ public final class DriveLoop {
         public var trailBikes: [TrailBike] = []
         /// The trail's kite fliers' kites and lines as the last tick left them (DriveCore.trailKitePoses), read with the park.
         public var trailKites: [Double] = []
+        /// The Powell–Hyde cable cars (none on a drive without the line).
+        public var cableCars: [CableCarPose] = []
+        /// The cable car tables' decks and crews after the last tick (empty without the line).
+        public var cableCrew = CableCarCrew()
     }
 
     /// How `advance` is paced: by a display's frames (the fixed-step clock runs none, one or more
@@ -335,6 +339,12 @@ public final class DriveLoop {
         public var trailBikes: [TrailBike] = []
         /// The trail's kites (Step.trailKites).
         public var trailKites: [Double] = []
+        /// The Powell–Hyde cable cars between their last two ticks, in the order of
+        /// DriveCore.cableCars().cars (none on a drive without the line).
+        public var cableCars: [CableCarPose] = []
+        /// The cable car tables' decks and the crews pushing and standing by after the last tick
+        /// (CableCarPeople places them; empty without the line).
+        public var cableCrew = CableCarCrew()
     }
 
     /// Events the dashboard shows at once, not at its next tenth of a second.
@@ -441,6 +451,14 @@ public final class DriveLoop {
     private var streetcarsNow: [StreetcarPose] = []
     private var streetcars: [StreetcarPose] = []
     private var streetcarRiders: [StreetcarRider] = []
+    /// The drive has the Powell–Hyde cable cars (how many decks lead the crew list): as the last
+    /// tick and the one before it left them, between them as this frame draws them, and the decks
+    /// and crews after the last tick.
+    private let cableTables: Int?
+    private var cableCarsBefore: [CableCarPose] = []
+    private var cableCarsNow: [CableCarPose] = []
+    private var cableCars: [CableCarPose] = []
+    private var cableCrew = CableCarCrew()
     /// The drive has the opening race's fans (the core was given their record): as the last tick posed them.
     private let hasFans: Bool
     private var fans: [FanInSight] = []
@@ -521,6 +539,7 @@ public final class DriveLoop {
         // (what the device remembers: the reset prompt's record, as the game's page reads it at its start)
         core.keep(kept)
         hasStreetcars = (core.info.streetcars ?? 0) > 0
+        cableTables = core.cableCars()?.tables.count
         hasFans = core.fans > 0
         hasPlayground = core.playgroundInfo() != nil
         pose = core.pose(alpha: 1, dt: 1.0 / 90)
@@ -639,6 +658,13 @@ public final class DriveLoop {
         streetcarsBefore = streetcarsNow
         streetcars = streetcarsNow
         streetcarRiders = hasStreetcars ? core.streetcarRiders() : []
+        // (and the cable cars, their tables' decks and crews)
+        if let tables = cableTables {
+            cableCarsNow = core.cableCarPoses()
+            cableCarsBefore = cableCarsNow
+            cableCars = cableCarsNow
+            cableCrew = core.cableCarCrew(tables: tables)
+        }
         // (and the fans, who cheer from the race's count)
         readFans()
         // (and the park's groups)
@@ -704,7 +730,8 @@ public final class DriveLoop {
         Step(pose: pose, frame: core.frame, ticks: 0, events: [], phase: phase, phaseChanged: false, restarted: false,
              radio: nil, hud: makeHUD(core.frame), rivals: rivals, hold: hold, spoken: [], askedRecover: false, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
              fareMark: core.shift != nil ? core.fareMarks() : nil, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
-             fans: fans, fansRead: fansRead, near: near, boarding: boarding, parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead, parkProps: parkProps, kites: kites, trailBikes: trailBikes, trailKites: trailKites)
+             fans: fans, fansRead: fansRead, near: near, boarding: boarding, parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead, parkProps: parkProps, kites: kites, trailBikes: trailBikes, trailKites: trailKites,
+             cableCars: cableCars, cableCrew: cableCrew)
     }
 
     /// The half of a frame that runs the game's code. Paced by a display, `rawDt` is the frame's
@@ -816,6 +843,7 @@ public final class DriveLoop {
                     // (boarding/handoff.mjs: getting in starts from the walker as last drawn)
                     if posesBoarding, frame.riderState == .approaching { handWalker() }
                     if hasStreetcars { streetcarsBefore = streetcarsNow; streetcarsNow = core.streetcarPoses() }
+                    if cableTables != nil { cableCarsBefore = cableCarsNow; cableCarsNow = core.cableCarPoses() }
                     boatsBefore = boatsNow; boatsNow = core.boatPoses()
                     airTaxisBefore = airTaxisNow; airTaxisNow = core.airTaxiPoses()
                     readMarks(frame, into: &marks)
@@ -838,12 +866,15 @@ public final class DriveLoop {
                 // (the rider's joints mixed between ticks as the near bodies' are)
                 boarding = BoardingPose.between(boardingBefore, boardingNow, alpha)
                 if hasStreetcars { streetcars = StreetcarPose.between(streetcarsBefore, streetcarsNow, alpha) }
+                if cableTables != nil { cableCars = CableCarPose.between(cableCarsBefore, cableCarsNow, alpha) }
                 boats = BoatPoses.between(boatsBefore, boatsNow, alpha)
                 airTaxis = AirTaxiPoses.between(airTaxisBefore, airTaxisNow, alpha)
                 // (the art's models as the last tick chose them)
                 if steps > 0 { publicArt = core.publicArtLevels() }
                 // (the riders inside as the last tick placed them: those in a car move with it as it is drawn)
                 if hasStreetcars, steps > 0 { streetcarRiders = core.streetcarRiders() }
+                // (the decks and crews as the last tick left them: index.js draws them where its last view put them)
+                if let tables = cableTables, steps > 0 { cableCrew = core.cableCarCrew(tables: tables) }
                 // (the fans as the last tick posed them; the game's view poses them each drawn frame)
                 if steps > 0, hasFans { readFans() }
                 // (the park's groups as the last tick posed them)
@@ -979,7 +1010,8 @@ public final class DriveLoop {
                     radio: radio, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
                     fareMark: fareMark, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
                     fans: fans, fansRead: fansRead, near: near, boarding: boarding, marks: marks, raceFx: raceFx,
-                    parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead, parkProps: parkProps, kites: kites, trailBikes: trailBikes, trailKites: trailKites)
+                    parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead, parkProps: parkProps, kites: kites, trailBikes: trailBikes, trailKites: trailKites,
+             cableCars: cableCars, cableCrew: cableCrew)
     }
 
     /// The marks the game's view changed, when the frame says they did (tyre-marks.mjs: its version).

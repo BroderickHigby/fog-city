@@ -925,6 +925,47 @@ public struct SceneManifest: Decodable {
         public var triangles: [String: Int]
     }
     public var streetcars: Streetcars?
+    /// The Powell–Hyde cable cars (export-scene.mjs exportCableCars): the web game's own line as
+    /// waterfront/cable-car/index.js builds it on the whole city's ground, its colours on one
+    /// palette picture: the track in the world's coordinates cut into squares of `track.cell` m
+    /// (`track.nodes`), each table's deck in its own frame (placed at the table's x, y, z and turned
+    /// by the crew rows' deck heading), and in the car's frame (forward -z) the whole car (`near`),
+    /// its two route boards (model.js boardTexture's pictures, captured from the game's canvas) and
+    /// the far car; and the two figures (`stand`, `sit`), each with its clothes and its skin parts,
+    /// tinted by `colours` (linear light; the last clothes colour is the crew's uniform).
+    public struct CableCars: Decodable {
+        public struct Track: Decodable {
+            public var cell: Double
+            public var nodes: [String]
+        }
+        public struct Table: Decodable {
+            public var id: String
+            public var node: String
+            public var x: Double
+            public var y: Double
+            public var z: Double
+        }
+        public struct Nodes: Decodable {
+            public var near: String
+            public var far: String
+            /// The board node of each leg: `outbound` (Hyde & Beach ahead), `inbound` (Powell & Market).
+            public var boards: [String: String]
+            public var stand: String
+            public var sit: String
+        }
+        public struct Colours: Decodable {
+            public var clothes: [[Double]]
+            public var skin: [[Double]]
+        }
+        public var file: String
+        public var source: String
+        public var track: Track
+        public var tables: [Table]
+        public var nodes: Nodes
+        public var colours: Colours
+        public var triangles: [String: Int]
+    }
+    public var cableCars: CableCars?
     /// The fare's rider seated beside the driver while aboard (export-scene.mjs exportRiders): each
     /// body the web game can seat (waterfront/occupants RIDER_FILES), seated by the game's own code
     /// in the cab's curbside `seat`, in the cab's frame (a child of the cab's sprung body at no

@@ -59,7 +59,7 @@ import { bakeGreenLane, GREEN_LANE_SOURCE, GREEN_LOOK, GREEN_MESH, GREEN_MATERIA
 import { roadPatchPack } from './road-patches.mjs';
 import { familyLamps, glowPicture, lampGlowRecord, LAMP_GLOW_PICTURE } from './lamp-glow.mjs';
 import { maritimeModel, MARITIME_ID, MARITIME_SOURCE } from './maritime-tower.mjs';
-import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Matrix4, MeshPhysicalMaterial, PlaneGeometry, Texture } from 'three';
+import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4, MeshPhysicalMaterial, PlaneGeometry, Scene as ThreeScene, Texture } from 'three';
 import { drapePavement } from '../../src/render/pavement-drape.ts';
 import { dropWaterTriangles } from '../../src/render/tile-streamer.ts';
 import { bottleGeometry, BOTTLE } from '../../waterfront/race/pickups-view.js';
@@ -113,6 +113,11 @@ import { seatedRiders, seatedDriverEyes, seatedDriver, cabinRiders, RIDER_FILES,
 import { buildCarParts, DOORS as STREETCAR_DOORS, HW as STREETCAR_HW } from '../../waterfront/streetcar/model.js';
 import { buildCabin } from '../../waterfront/streetcar/cabin/furnish.js';
 import { readStreetcarSigns } from './capture-streetcar-signs.mjs';
+import { createCablecars } from '../../waterfront/cable-car/index.js';
+import { CLOTHES as CABLE_CLOTHES, SKIN as CABLE_SKIN, UNIFORM as CABLE_UNIFORM } from '../../waterfront/cable-car/model.js';
+import * as turnaroundSite from '../../waterfront/hyde-pier/turnaround-site.mjs';
+import { readCableBoards } from './capture-cable-boards.mjs';
+import { restoreCableLine } from '../core/cable-cars.mjs';
 import { gameWaterSplash, SPLASH_SOURCE } from './game-splash.mjs';
 import { Figures } from '../../waterfront/park-life/figures.js';
 import { FAN_PARTS } from '../core/fans.mjs';
@@ -3453,6 +3458,150 @@ function exportStreetcar() {
   };
 }
 
+/** The cable cars' palette picture's side, in texels: one texel for each colour of the track, the tables, the cars and the people. */
+const CABLE_PALETTE = 16;
+/** The side of the squares the cable car track is cut into (m), so the app draws only the pieces in sight. */
+export const CABLE_TRACK_CELL = 250;
+
+/**
+ * The Powell–Hyde cable car line as the game draws it: `createCablecars` (waterfront/cable-car/
+ * index.js) made as main.js makes it on the whole city (main.js's ground, the Hyde pier's site, high
+ * quality) and its meshes taken as they are built, in the game's own finishes (each mesh's material
+ * read off it, in the drive's weather): the track and slot, flush in the street over the line's 6.8
+ * km (`track-<i>_<j>`: its triangles cut into CABLE_TRACK_CELL squares by their middles), the two
+ * turntables' decks (`table-<id>`, in the deck's frame; the core turns them), the near car's paint,
+ * metal and glass (`car`), its route boards (`boards-outbound`, `boards-inbound`: model.js's board
+ * geometry with the picture of its leg, taken from the game's canvas by capture-cable-boards.mjs),
+ * the far car (`car-far`), and the standing and seated figures (`person-stand`, `person-sit`: their
+ * clothes and skin, which the app tints for each person as index.js tints each instance). The
+ * vertex colours are texels of one palette. The line must be the one the slice carries.
+ */
+export async function exportCableCars(slice) {
+  if (!slice.cableCars) return null;
+  const boards = readCableBoards();
+  if (!boards) throw new Error('no cable car boards: run node visionos/tools/capture-cable-boards.mjs');
+  const read = (file) => readFileSync(new URL(`public/tiles/sf/${file}`, root));
+  const loaded = await loadWorld(async (url) => new Response(read(url.split('/').at(-1))));
+  const ground = (x, z) => roadGround(loaded.world, x, z);
+  const scene3 = new ThreeScene();
+  const game = createCablecars(scene3, { roads: loaded.roads, ground, site: turnaroundSite, quality: 'high' });
+  // (main.js applyWeather: `cablecars.setWeather(lamps)`)
+  game.setWeather(WEATHER_CHOICES[DRIVE_WEATHER].lamps);
+  const line = restoreCableLine(slice.cableCars), path = game.route.path;
+  if (line.route.path.count !== path.count || line.route.length !== game.route.length || line.route.path.xs.some((v, i) => v !== path.xs[i]) || line.route.path.ys.some((v, i) => v !== path.ys[i])) {
+    throw new Error('the slice\'s cable car line is not the game\'s: run node visionos/tools/export-slice.mjs');
+  }
+  // (index.js's group: the track, the two tables, the near car's paint, metal and glass, the
+  // outbound and inbound boards, the far car, then the standing clothes and skin and the seated
+  // clothes and skin)
+  const kids = scene3.children[0].children;
+  const [track, ...rest] = kids;
+  const tables = rest.slice(0, game.route.tables.length);
+  const [paint, metal, glass, boardsOut, boardsIn, far, standClothes, standSkin, sitClothes, sitSkin] = rest.slice(tables.length);
+  if (track.name !== 'cable-car-track' || tables.some((t, i) => t.name !== `turntable ${game.route.tables[i].name}`)
+    || ![paint, metal, glass, boardsOut, boardsIn, far, standClothes, standSkin, sitClothes, sitSkin].every((m) => m instanceof InstancedMesh)
+    || boardsOut.material === boardsIn.material || standClothes.geometry === sitClothes.geometry) {
+    throw new Error('cable-car/index.js no longer builds its group as export-scene.mjs reads it');
+  }
+  const colours = new Map();
+  const texel = (r, g, b) => {
+    const seen = new Color(...[r, g, b].map((c) => Math.min(1, Math.max(0, c)))).convertLinearToSRGB();
+    const key = [seen.r, seen.g, seen.b].map((c) => Math.round(c * 255)).join(',');
+    if (!colours.has(key)) colours.set(key, colours.size);
+    if (colours.size > CABLE_PALETTE * CABLE_PALETTE) throw new Error('cable car palette full');
+    return colours.get(key);
+  };
+  const images = [{ bytes: null, mime: 'image/png', name: 'cable-car-palette' }];
+  /** A Builder geometry (positions, normals and linear colours, three a triangle) as a part on the palette, `keep(triangle)` choosing its triangles. */
+  const palettePart = (geo, material, keep = null) => {
+    const pos = geo.attributes.position, nrm = geo.attributes.normal, col = geo.attributes.color;
+    const positions = [], normals = [], uvs = [];
+    for (let tri = 0; tri < pos.count / 3; tri++) {
+      if (keep && !keep(tri)) continue;
+      for (let i = tri * 3; i < tri * 3 + 3; i++) {
+        positions.push(round(pos.getX(i), 5), round(pos.getY(i), 5), round(pos.getZ(i), 5));
+        normals.push(round(nrm.getX(i), 5), round(nrm.getY(i), 5), round(nrm.getZ(i), 5));
+        const t = texel(col.getX(i), col.getY(i), col.getZ(i));
+        uvs.push(round(((t % CABLE_PALETTE) + 0.5) / CABLE_PALETTE, 6), round(1 - (Math.floor(t / CABLE_PALETTE) + 0.5) / CABLE_PALETTE, 6));
+      }
+    }
+    return { material, positions, normals, uvs, indices: Array.from({ length: positions.length / 3 }, (_, i) => i) };
+  };
+  /** The game's MeshStandardMaterial as an FCMesh material on the palette (its roughness, metal and glow). */
+  const finish = (name, m, extra = {}) => plainMaterial(name, [1, 1, 1], {
+    baseTex: 0, filter: 'nearest', wrap: 'clamp', roughness: m.roughness, metallic: m.metalness,
+    emissive: [m.emissive.r, m.emissive.g, m.emissive.b].map((c) => round(c * m.emissiveIntensity, 5)), ...extra,
+  });
+  const materials = [
+    finish('cable-track', track.material), finish('cable-table', tables[0].material),
+    finish('cable-paint', paint.material), finish('cable-metal', metal.material), finish('cable-glass', glass.material),
+    finish('cable-far', far.material),
+    // (index.js: one figure material, tinted for each instance; two here, so that the app tints the clothes and the skin apart)
+    finish('cable-person-clothes', standClothes.material), finish('cable-person-skin', standSkin.material),
+  ];
+  const [mTrack, mTable, mPaint, mMetal, mGlass, mFar, mClothes, mSkin] = materials.keys();
+  const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const nodes = [];
+  // The track, cut into squares by each triangle's middle.
+  const cells = new Map(), tp = track.geometry.attributes.position;
+  for (let tri = 0; tri < tp.count / 3; tri++) {
+    let x = 0, z = 0;
+    for (let i = tri * 3; i < tri * 3 + 3; i++) { x += tp.getX(i) / 3; z += tp.getZ(i) / 3; }
+    const key = `${Math.floor(x / CABLE_TRACK_CELL)}_${Math.floor(z / CABLE_TRACK_CELL)}`;
+    if (!cells.has(key)) cells.set(key, new Set());
+    cells.get(key).add(tri);
+  }
+  const trackNodes = [...cells.keys()].sort().map((key) => {
+    const name = `track-${key}`, keep = cells.get(key);
+    nodes.push({ name, parent: -1, matrix: flat, extras: null, parts: [palettePart(track.geometry, mTrack, (tri) => keep.has(tri))] });
+    return name;
+  });
+  // The decks, in their own frames (index.js: the mesh at the table's centre, its deck height).
+  const tableView = tables.map((mesh, i) => {
+    const t = game.route.tables[i], name = `table-${t.id}`;
+    nodes.push({ name, parent: -1, matrix: flat, extras: null, parts: [palettePart(mesh.geometry, mTable)] });
+    return { id: t.id, node: name, x: mesh.position.x, y: mesh.position.y, z: mesh.position.z };
+  });
+  nodes.push({ name: 'car', parent: -1, matrix: flat, extras: null, parts: [palettePart(paint.geometry, mPaint), palettePart(metal.geometry, mMetal), palettePart(glass.geometry, mGlass)] });
+  // The boards: model.js's quads with their rows of the picture (a canvas texture: its uv origin bottom left, as FCMesh's)
+  const boardNodes = {};
+  for (const [id, mesh] of [['outbound', boardsOut], ['inbound', boardsIn]]) {
+    const bytes = boards.files.get(`board-${id}.png`);
+    if (!bytes) throw new Error(`no cable car board ${id}: run node visionos/tools/capture-cable-boards.mjs`);
+    const image = images.push({ bytes, mime: 'image/png', name: `cable-board-${id}` }) - 1, m = mesh.material;
+    const material = materials.push(plainMaterial(`cable-board-${id}`, [1, 1, 1], {
+      baseTex: image, wrap: 'clamp', roughness: m.roughness, metallic: m.metalness, doubleSided: m.side === DoubleSide,
+      anisotropy: boards.record.texture[id].anisotropy,
+      // (index.js: the board glows with its own picture, `emissiveMap = map`, at the weather's intensity)
+      ...(m.emissiveIntensity > 0 ? { emissive: [m.emissive.r, m.emissive.g, m.emissive.b].map((c) => round(c * m.emissiveIntensity, 5)), emissiveTex: image } : {}),
+    })) - 1;
+    boardNodes[id] = `boards-${id}`;
+    nodes.push({ name: `boards-${id}`, parent: -1, matrix: flat, extras: null, parts: [geometryPart(mesh.geometry, material)] });
+  }
+  nodes.push({ name: 'car-far', parent: -1, matrix: flat, extras: null, parts: [palettePart(far.geometry, mFar)] });
+  nodes.push({ name: 'person-stand', parent: -1, matrix: flat, extras: null, parts: [palettePart(standClothes.geometry, mClothes), palettePart(standSkin.geometry, mSkin)] });
+  nodes.push({ name: 'person-sit', parent: -1, matrix: flat, extras: null, parts: [palettePart(sitClothes.geometry, mClothes), palettePart(sitSkin.geometry, mSkin)] });
+  const rgb = new Uint8Array(CABLE_PALETTE * CABLE_PALETTE * 3);
+  for (const [key, i] of colours) rgb.set(key.split(',').map(Number), i * 3);
+  images[0].bytes = encodePNG(CABLE_PALETTE, CABLE_PALETTE, 3, rgb);
+  const triangles = (node) => node.parts.reduce((t, q) => t + q.indices.length / 3, 0);
+  const count = Object.fromEntries(nodes.filter((n) => !n.name.startsWith('track-')).map((n) => [n.name, triangles(n)]));
+  count.track = nodes.filter((n) => n.name.startsWith('track-')).reduce((t, n) => t + triangles(n), 0);
+  return {
+    file: writeFCMesh({ materials, images, nodes, meta: { kind: 'cable-car' } }),
+    view: {
+      file: 'cable-car.fcm', source: 'waterfront/cable-car/index.js createCablecars', boards: 'waterfront/cable-car/model.js boardTexture',
+      track: { cell: CABLE_TRACK_CELL, nodes: trackNodes },
+      tables: tableView,
+      nodes: { near: 'car', far: 'car-far', boards: boardNodes, stand: 'person-stand', sit: 'person-sit' },
+      // (model.js: the figures' clothes, then UNIFORM, and their skin, in linear light as index.js's instance colours)
+      colours: { clothes: [...CABLE_CLOTHES, CABLE_UNIFORM].map(linear), skin: CABLE_SKIN.map(linear) },
+      palette: colours.size,
+      triangles: count,
+    },
+  };
+}
+
 /**
  * A body as the game seats it (game-occupants.mjs: `b.file` and its drawn `skins`, in the car body's
  * frame) as one FCMesh node `node`: the GLB's own materials and pictures, the seated shape the
@@ -4255,6 +4404,9 @@ export async function exportScene(id = 'embarcadero') {
   // The F line's two streetcars in the median (waterfront/streetcar)
   const streetcar = exportStreetcar();
   files.set(streetcar.view.file, streetcar.file);
+  // The Powell–Hyde cable cars, which the race crosses at Hyde & Bay (waterfront/cable-car)
+  const cableCars = await exportCableCars(slice);
+  if (cableCars) files.set(cableCars.view.file, cableCars.file);
   // The fare's rider seated beside the driver while aboard (waterfront/occupants); whose look the
   // rider has is the drive's (the frame's riderLook)
   const seatedRider = await exportRiders(cabNode.extras.cabin, figures ? JSON.parse(readFileSync(peopleFile, 'utf8')).count : 0, figures?.riders?.length ?? 0);
@@ -4342,6 +4494,7 @@ export async function exportScene(id = 'embarcadero') {
     fare: fareMarks.view,
     ...(playground ? { playground: playground.view } : {}),
     streetcars: streetcar.view,
+    ...(cableCars ? { cableCars: cableCars.view } : {}),
     rider: seatedRider.view,
     ...(nearBodies ? { nearBodies: nearBodies.view } : {}),
     ...(boarding ? { boarding: boarding.view } : {}),

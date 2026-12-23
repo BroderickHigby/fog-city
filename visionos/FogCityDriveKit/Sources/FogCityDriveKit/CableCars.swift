@@ -1,0 +1,266 @@
+import Foundation
+import simd
+
+/// The Powell–Hyde cable car line, as the drive core runs it (DriveCore.cableCars():
+/// visionos/core/drive-core.mjs cableCarInfo). Its line, its six cars' service and the people
+/// riding, pushing and waiting are the web game's own (waterfront/cable-car: route.mjs, service.mjs,
+/// index.js), run in the core beside the traffic; the core hands each car's pose a tick at a time
+/// (CableCarPose) and the tables' decks and crews after each tick (CableCarCrew). Nothing here
+/// decides where a car is: this only says what index.js draw() would draw for a viewer.
+public struct CableCarInfo: Decodable, Equatable {
+    /// A turntable: Powell & Market, Hyde & Beach. `heading` is where its deck was turned when the
+    /// info was read (the crew rows carry it after every tick).
+    public struct Table: Decodable, Equatable {
+        public var id: String
+        public var name: String
+        public var x: Double
+        public var y: Double
+        public var z: Double
+        public var heading: Double
+    }
+    /// index.js's distances: a car is drawn whole within `nearM` of the viewer and as its far model
+    /// within `viewM`; its riders within `peopleM`; the line at all while the viewer is within
+    /// `viewM` of `track` (x, z pairs: every sixth metre of the path, index.js trackDistance).
+    public struct View: Decodable, Equatable {
+        public var nearM: Double
+        public var peopleM: Double
+        public var viewM: Double
+        public var track: [Double]
+    }
+    /// The figures' two kinds (standing, seated), how many clothes and skin colours they are tinted
+    /// by, and the clothes colour of the crew's uniform.
+    public struct People: Decodable, Equatable {
+        public var kinds: [String]
+        public var clothes: Int
+        public var skin: Int
+        public var uniform: Int
+    }
+    /// Each car's riders (index.js riderLayout, in the car's order), `fields` numbers each, in the
+    /// car's frame: kind, x, y, z, yaw, clothes, skin, crew (1: the gripman or the conductor, who
+    /// step off while the car is pushed round).
+    public struct Riders: Decodable, Equatable {
+        public var source: String
+        public var fields: [String]
+        public var cars: [[Double]]
+    }
+    /// The waiting lines at the tables, `fields` numbers each, in the world: x, y, z, yaw, clothes, skin.
+    public struct Queues: Decodable, Equatable {
+        public var fields: [String]
+        public var rows: [Double]
+    }
+    /// The crew rows' fields (DriveCore.cableCarCrew after the decks' headings).
+    public struct Crew: Decodable, Equatable {
+        public var fields: [String]
+    }
+    public var source: String
+    public var cars: [Int]
+    public var tables: [Table]
+    public var view: View
+    public var fields: [String]
+    /// Nil from a core that does not hand the line's people.
+    public var people: People?
+    public var riders: Riders?
+    public var queues: Queues?
+    public var crew: Crew?
+
+    /// How far the viewer at (x, z) is from the line (index.js trackDistance: the nearest of every
+    /// sixth metre of its path).
+    public func trackDistance(x: Double, z: Double) -> Double {
+        var best = Double.infinity
+        var at = 0
+        let points = view.track
+        while at + 1 < points.count {
+            let dx = points[at] - x
+            let dz = points[at + 1] - z
+            let d = dx * dx + dz * dz
+            if d < best { best = d }
+            at += 2
+        }
+        return best.squareRoot()
+    }
+
+    /// Whether index.js view() draws the line at all for a viewer at (x, z).
+    public func shown(x: Double, z: Double) -> Bool {
+        trackDistance(x: x, z: z) < view.viewM
+    }
+}
+
+/// One cable car at a tick, as index.js draw() places it: its body on the slot (lifted over the
+/// street as makeLift lifts it), its compass heading and pitch, which route board it shows
+/// (`inbound`: Powell & Market), whether its crew is pushing it round on a table (`pushing`),
+/// the table it stands on (its place in CableCarInfo.tables; nil on the line) and its speed (m/s).
+public struct CableCarPose: Equatable {
+    public enum Level: Equatable { case near, far, none }
+    public var x: Double
+    public var y: Double
+    public var z: Double
+    public var heading: Double
+    public var pitch: Double
+    public var inbound: Bool
+    public var pushing: Bool
+    public var table: Int?
+    public var v: Double
+
+    public init(x: Double, y: Double, z: Double, heading: Double, pitch: Double, inbound: Bool, pushing: Bool, table: Int?, v: Double) {
+        self.x = x; self.y = y; self.z = z; self.heading = heading; self.pitch = pitch
+        self.inbound = inbound; self.pushing = pushing; self.table = table; self.v = v
+    }
+
+    /// A car's numbers in a packed list (drive-core.mjs CABLE_CAR_FIELDS).
+    public static let width = 9
+    /// A car further than this from where it was a tick ago was put there (a new drive spaces the
+    /// cars round the line again): it is drawn where it is, not on the way there.
+    public static let jumpM = 8.0
+
+    /// The cars of a packed list (rows of `width` numbers; an unfinished last row is left out).
+    public static func cars(packed values: [Double]) -> [CableCarPose] {
+        var out: [CableCarPose] = []
+        var at = 0
+        while at + width <= values.count {
+            let v = values[at..<(at + width)].map { $0.isFinite ? $0 : 0 }
+            let base = v.startIndex
+            let table = Int(v[base + 7].rounded())
+            out.append(CableCarPose(x: v[base], y: v[base + 1], z: v[base + 2], heading: v[base + 3], pitch: v[base + 4],
+                                    inbound: v[base + 5] > 0.5, pushing: v[base + 6] > 0.5, table: table >= 0 ? table : nil, v: v[base + 8]))
+            at += width
+        }
+        return out
+    }
+
+    /// The cars a share `t` (0...1) of the way from one tick's to the next. A car that came onto or
+    /// left a table, or jumped, is drawn as the later tick has it.
+    public static func between(_ a: [CableCarPose], _ b: [CableCarPose], _ t: Double) -> [CableCarPose] {
+        guard t < 1, a.count == b.count else { return b }
+        let share = min(max(t, 0), 1)
+        return zip(a, b).map { was, now in
+            guard was.table == now.table, hypot(now.x - was.x, now.z - was.z) < jumpM else { return now }
+            let mix = { (p: Double, q: Double) in p + (q - p) * share }
+            let turn = remainder(now.heading - was.heading, 2 * Double.pi)
+            return CableCarPose(x: mix(was.x, now.x), y: mix(was.y, now.y), z: mix(was.z, now.z), heading: was.heading + turn * share,
+                                pitch: mix(was.pitch, now.pitch), inbound: now.inbound, pushing: now.pushing, table: now.table, v: mix(was.v, now.v))
+        }
+    }
+
+    /// The car in the game's coordinates as index.js draws it: at (x, y, z), turned YXZ by (pitch, -heading, 0).
+    public var matrix: simd_float4x4 {
+        translation(x, y, z) * rotationY(-heading) * rotationX(pitch)
+    }
+
+    /// Which model index.js draw() gives the car for a viewer at (x, z): the whole car (with its
+    /// board) within nearM, the far car within viewM, none beyond.
+    public func level(x: Double, z: Double, view: CableCarInfo.View) -> Level {
+        let d = hypot(self.x - x, self.z - z)
+        if d < view.nearM { return .near }
+        return d < view.viewM ? .far : .none
+    }
+}
+
+/// One of the figures index.js draw() draws of the line's people: standing or seated, where (in the
+/// world, as the game composes its instance matrix) and tinted by which clothes colour (a place in
+/// the scene's cableCars.colours.clothes, the last the crew's uniform) and which skin colour.
+public struct CableCarPerson: Equatable {
+    public enum Kind: Int { case stand = 0, sit = 1 }
+    public var kind: Kind
+    public var matrix: simd_float4x4
+    public var clothes: Int
+    public var skin: Int
+
+    public init(kind: Kind, matrix: simd_float4x4, clothes: Int, skin: Int) {
+        self.kind = kind; self.matrix = matrix; self.clothes = clothes; self.skin = skin
+    }
+}
+
+/// The tables' decks and the crews after a tick (DriveCore.cableCarCrew: each table's deck heading
+/// in CableCarInfo.tables' order, then CableCarInfo.crew's fields for each crew member: clothes,
+/// skin, x, y, z, yaw, pitch, and the anchor ax, az whose distance from the viewer index.js tests).
+public struct CableCarCrew: Equatable {
+    public struct Member: Equatable {
+        public var clothes: Int
+        public var skin: Int
+        public var x: Double
+        public var y: Double
+        public var z: Double
+        public var yaw: Double
+        public var pitch: Double
+        public var ax: Double
+        public var az: Double
+    }
+    public var decks: [Double]
+    public var members: [Member]
+
+    public init(decks: [Double] = [], members: [Member] = []) {
+        self.decks = decks; self.members = members
+    }
+
+    /// A crew member's numbers.
+    public static let width = 9
+
+    /// The decks and crew of a packed list, with `tables` decks first.
+    public init(packed values: [Double], tables: Int) {
+        let clean = values.map { $0.isFinite ? $0 : 0 }
+        let count = min(max(tables, 0), clean.count)
+        decks = Array(clean.prefix(count))
+        var list: [Member] = []
+        var at = count
+        while at + Self.width <= clean.count {
+            list.append(Member(clothes: Int(clean[at].rounded()), skin: Int(clean[at + 1].rounded()), x: clean[at + 2], y: clean[at + 3], z: clean[at + 4],
+                               yaw: clean[at + 5], pitch: clean[at + 6], ax: clean[at + 7], az: clean[at + 8]))
+            at += Self.width
+        }
+        members = list
+    }
+
+    /// The deck of table `i` in the game's coordinates (index.js: at the table's centre and deck
+    /// height, `rotation.y = -heading`), from the scene's table position.
+    public func deck(_ i: Int, x: Double, y: Double, z: Double) -> simd_float4x4 {
+        translation(x, y, z) * rotationY(-(i < decks.count ? decks[i] : 0))
+    }
+}
+
+public enum CableCarPeople {
+    /// The people index.js draw() draws for a viewer at (x, z): each car's riders while the car is
+    /// within peopleM (the gripman and the conductor off while it is pushed round), each crew member
+    /// while their anchor is, each one in line while they are. A rider's matrix is the car's frame
+    /// times its place in it (turned `yaw` about up); a crew member pushing is leant forward
+    /// (YXZ: pitch, yaw), one idle is only turned.
+    public static func placed(info: CableCarInfo, cars: [CableCarPose], crew: CableCarCrew, x: Double, z: Double) -> [CableCarPerson] {
+        var out: [CableCarPerson] = []
+        let range = info.view.peopleM
+        func near(_ px: Double, _ pz: Double) -> Bool { hypot(px - x, pz - z) <= range }
+        func kind(_ value: Double) -> CableCarPerson.Kind { value > 0.5 ? .sit : .stand }
+        if let riders = info.riders {
+            let width = max(riders.fields.count, 8)
+            for (i, car) in cars.enumerated() where i < riders.cars.count && near(car.x, car.z) {
+                let frame = car.matrix
+                let rows = riders.cars[i]
+                var at = 0
+                while at + width <= rows.count {
+                    let crewman = rows[at + 7] > 0.5
+                    if !(car.pushing && crewman) {
+                        let local = translation(rows[at + 1], rows[at + 2], rows[at + 3]) * rotationY(rows[at + 4])
+                        out.append(CableCarPerson(kind: kind(rows[at]), matrix: frame * local, clothes: Int(rows[at + 5].rounded()), skin: Int(rows[at + 6].rounded())))
+                    }
+                    at += width
+                }
+            }
+        }
+        for m in crew.members where near(m.ax, m.az) {
+            let turn = translation(m.x, m.y, m.z) * rotationY(m.yaw)
+            let matrix = m.pitch == 0 ? turn : turn * rotationX(m.pitch)
+            out.append(CableCarPerson(kind: .stand, matrix: matrix, clothes: m.clothes, skin: m.skin))
+        }
+        if let queues = info.queues {
+            let width = max(queues.fields.count, 6)
+            let rows = queues.rows
+            var at = 0
+            while at + width <= rows.count {
+                if near(rows[at], rows[at + 2]) {
+                    let matrix = translation(rows[at], rows[at + 1], rows[at + 2]) * rotationY(rows[at + 3])
+                    out.append(CableCarPerson(kind: .stand, matrix: matrix, clothes: Int(rows[at + 4].rounded()), skin: Int(rows[at + 5].rounded())))
+                }
+                at += width
+            }
+        }
+        return out
+    }
+}

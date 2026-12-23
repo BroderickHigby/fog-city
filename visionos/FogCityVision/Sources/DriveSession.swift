@@ -128,6 +128,8 @@ final class DriveSession {
     private var riderBodies: RiderBodies?
     /// The F line's two streetcars in the median (the game's model; the drive says where).
     private var streetcars: Streetcars?
+    /// The Powell–Hyde cable cars (the game's line and cars; the drive says where), or nil with -cableCars NO.
+    private var cableCars: CableCarsView?
     /// The cab's model, which the game hides while the cab is in the bay and flashes once it is put
     /// back ashore (the frame's cabHidden), the rider in it with it.
     private var cabModel: Entity?
@@ -931,6 +933,19 @@ final class DriveSession {
                 }
                 await Task.yield()
             }
+            // The Powell–Hyde cable cars: the game's track, turntables, cars and people; the drive runs the line.
+            if model.cableCars, let scene = manifest.cableCars, let listed = runner.sync({ $0.core.cableCars() }), let info = listed {
+                do {
+                    let line = try CableCarsView(scene: scene, info: info, dir: dir) { [weak self] entity in self?.lightFromSky(entity) }
+                    world.addChild(line.root)
+                    cableCars = line
+                    let triangles = scene.triangles["track"] ?? 0
+                    say("\(info.cars.count) cable cars on the Powell–Hyde line between \(info.tables.map(\.name).joined(separator: " and ")) (track \(triangles) triangles)")
+                } catch {
+                    say("could not load the cable cars \(scene.file): \(error)")
+                }
+                await Task.yield()
+            }
             let tracks = manifest.audio.radio.map { dir.appendingPathComponent($0.file) }
             let sound = DriveAudio(chord: runner.sync { $0.core.humChord } ?? [], tracks: tracks)
             // the race's start chimes: the count's three notes and Go, rendered by the game's own code
@@ -1472,6 +1487,7 @@ final class DriveSession {
         playgroundMarkers?.update(dt: dt, eye: e, shown: (out.hud ?? model.hud).playground?.view)
         streetcars?.update(out.streetcars, viewer: e)
         streetcars?.riders(out.streetcarRiders, poses: out.streetcars, viewer: e)
+        cableCars?.update(out.cableCars, crew: out.cableCrew, viewer: e)
         cabRider?.update(out.frame, dt: running ? dt : 0, boarding: out.boarding)
         showCab(out.frame)
         waterSplash?.update(out.frame)

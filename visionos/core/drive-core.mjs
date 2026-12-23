@@ -102,7 +102,7 @@ import { createBayFm } from './bay-fm.mjs';
 import { createParkLife, PARK_PART, PARK_SHAPES, PARK_HAIR, PARK_PROPS, PARK_PROP } from './park-life.mjs';
 import { createKites } from './kites.mjs';
 import { createTrailLife } from './trail-life.mjs';
-import { createCableCars, restoreCableLine, cityCableLine, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES } from './cable-cars.mjs';
+import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
 export const CORE_VERSION = 51;
 
@@ -570,7 +570,7 @@ export { DOG_VIEW, PIGEON_VIEW, ANIMALS, ANIMAL_ROW };
 export { NEAR_VIEW, NEAR_ROW, NEAR_PLAY };
 export { BOAT_KINDS, BOAT_ROW, BOATS_VIEW, DOCKED_LANE, AIR_TAXI_ROW, AIR_TAXIS_VIEW };
 export { ART_LEVELS, ART_REACH_M, LOOP_REACH, STALLS };
-export { CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES };
+export { CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS };
 /**
  * The eye the bay's boats and the air taxis are posed for (boats.js grows a far sloop or launch by
  * its distance from the camera; the air taxis' view picks and details them by it): the headset's,
@@ -2864,7 +2864,7 @@ export function createDriveCore(source, options = {}) {
     addVehicle(car, CAR.halfLength, CAR.halfWidth);
     cable.setHold(race ? railHeld : null);
     cable.update({ dt: DT, vehicles, people: cableGuests ?? (trailLife ? trailLife.fliers : NO_ONE), tick: tick + 1 });
-    cable.view(car);
+    cable.view(car, DT);
   }
   /**
    * CABLE_CAR_FIELDS for each of the six cable cars after the last tick (core/cable-cars.mjs
@@ -2874,21 +2874,37 @@ export function createDriveCore(source, options = {}) {
     return cable ? cable.packed().map((v) => finite(v)) : [];
   }
   /**
+   * The tables' decks and the crews after the last tick (core/cable-cars.mjs crew): each table's
+   * deck heading in CABLE_CAR_TABLES' order, then CABLE_CREW_FIELDS for each crew member pushing a
+   * car round or idle at a table; none without the line.
+   */
+  function cableCarCrew() {
+    return cable ? cable.crew().map((v) => finite(v)) : [];
+  }
+  /**
    * The cable car line as the app sets it up, or null without it: the cars' ids, the tables' ids
    * and where each table's deck is turned now (index.js draw: the heading of the car last turned on
-   * it, its departure heading at first), the view's distances, and the fields of cableCarsPacked.
+   * it, its departure heading at first), the view's distances and the slot it measures the line's
+   * from (index.js trackDistance: every sixth point of the path), the fields of cableCarsPacked,
+   * each car's riders in its frame (index.js riderLayout, tinted as draw tints them), the waiting
+   * lines, and the fields of cableCarCrew.
    */
   function cableCarInfo() {
     if (!cable) return null;
+    const P = cable.route.path, track = [];
+    for (let i = 0; i < P.count; i += 6) track.push(P.xs[i], P.zs[i]);
     return {
       source: 'waterfront/cable-car', cars: cable.state.cars.map((c) => c.id), tables: CABLE_CAR_TABLES.map((id, i) => {
         const t = cable.route.tables.find((k) => k.id === id);
         return { id, name: t.name, x: t.x, y: t.y, z: t.z, heading: cable.tableHeadings()[i] };
       }),
-      view: { nearM: CABLE_CARS.nearM, peopleM: CABLE_CARS.peopleM, viewM: CABLE_CARS.viewM }, fields: CABLE_CAR_FIELDS,
+      view: { nearM: CABLE_CARS.nearM, peopleM: CABLE_CARS.peopleM, viewM: CABLE_CARS.viewM, track }, fields: CABLE_CAR_FIELDS,
+      people: { kinds: CABLE_PEOPLE.kinds, clothes: CABLE_PEOPLE.clothes, skin: CABLE_PEOPLE.skin, uniform: CABLE_PEOPLE.uniform },
+      riders: { source: 'waterfront/cable-car/index.js riderLayout', fields: CABLE_RIDER_FIELDS, cars: cable.state.cars.map((c) => cableRiders(c.id)) },
+      queues: { fields: CABLE_QUEUE_FIELDS, rows: cable.queues },
+      crew: { fields: CABLE_CREW_FIELDS },
     };
   }
-  /** STREETCAR_FIELDS for each car after the last tick (index.js draw: carPose, the doors open only at a terminal), or none without the line. */
   /**
    * The F line's riders inside the cars and in their doorways after the last tick, as the game's
    * cabin places them (STREETCAR_RIDER_ROW, one rider after another, in aboard.mjs's order; none
@@ -3118,7 +3134,7 @@ export function createDriveCore(source, options = {}) {
      * (tour-traffic.mjs info). Null without traffic.
      */
     waiting: () => (guide ? { kind: guide.waitingFor, greenIn: guide.signalWait, passing: guide.passing.info() } : null),
-    trafficInfo, trafficPacked, streetcarInfo, streetcarsPacked, streetcarRidersPacked, cableCarInfo, cableCarsPacked,
+    trafficInfo, trafficPacked, streetcarInfo, streetcarsPacked, streetcarRidersPacked, cableCarInfo, cableCarsPacked, cableCarCrew,
     /** The streetcars' service state (service.mjs) and their track (alignment.mjs), for tests; null without the line. */
     get streetcars() { return rail; },
     /** The cable cars' service (core/cable-cars.mjs: state, nearby, yieldPoints, events), for tests; null without the line. */

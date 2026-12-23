@@ -3,9 +3,9 @@
  "formatVersion": 1,
  "slice": {
   "id": "embarcadero",
-  "version": "23da7447c7984ad4"
+  "version": "97250218943d99e8"
  },
- "sceneVersion": "33d046e19e15aa26",
+ "sceneVersion": "8abd0113860c5e35",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -57742,6 +57742,163 @@
    "sign-sb": 2
   }
  },
+ "cableCars": {
+  "file": "cable-car.fcm",
+  "source": "waterfront/cable-car/index.js createCablecars",
+  "boards": "waterfront/cable-car/model.js boardTexture",
+  "track": {
+   "cell": 250,
+   "nodes": [
+    "track--10_-3",
+    "track--10_-4",
+    "track--10_-5",
+    "track--10_-6",
+    "track--5_4",
+    "track--6_-1",
+    "track--6_0",
+    "track--6_1",
+    "track--6_2",
+    "track--6_3",
+    "track--6_4",
+    "track--7_-1",
+    "track--7_0",
+    "track--8_0",
+    "track--9_-1",
+    "track--9_-2",
+    "track--9_-3",
+    "track--9_0"
+   ]
+  },
+  "tables": [
+   {
+    "id": "powell",
+    "node": "table-powell",
+    "x": -1231.4072341574865,
+    "y": 11.775298870930259,
+    "z": 1208.753379188763
+   },
+   {
+    "id": "hyde",
+    "node": "table-hyde",
+    "x": -2424.75,
+    "y": 9.586693749999998,
+    "z": -1282.08125
+   }
+  ],
+  "nodes": {
+   "near": "car",
+   "far": "car-far",
+   "boards": {
+    "outbound": "boards-outbound",
+    "inbound": "boards-inbound"
+   },
+   "stand": "person-stand",
+   "sit": "person-sit"
+  },
+  "colours": {
+   "clothes": [
+    [
+     0.02519,
+     0.04231,
+     0.07819
+    ],
+    [
+     0.19807,
+     0.02624,
+     0.01938
+    ],
+    [
+     0.04667,
+     0.10224,
+     0.04519
+    ],
+    [
+     0.45641,
+     0.32314,
+     0.14413
+    ],
+    [
+     0.10462,
+     0.06848,
+     0.14413
+    ],
+    [
+     0.63076,
+     0.57112,
+     0.46208
+    ],
+    [
+     0.0331,
+     0.02956,
+     0.02519
+    ],
+    [
+     0.25415,
+     0.14703,
+     0.04667
+    ],
+    [
+     0.07036,
+     0.15896,
+     0.26225
+    ],
+    [
+     0.33245,
+     0.07819,
+     0.04231
+    ],
+    [
+     0.01938,
+     0.02956,
+     0.04667
+    ]
+   ],
+   "skin": [
+    [
+     0.81485,
+     0.56471,
+     0.36625
+    ],
+    [
+     0.58408,
+     0.30947,
+     0.16827
+    ],
+    [
+     0.26636,
+     0.10224,
+     0.04374
+    ],
+    [
+     0.10224,
+     0.04231,
+     0.02122
+    ],
+    [
+     0.87962,
+     0.65141,
+     0.47932
+    ],
+    [
+     0.43415,
+     0.19462,
+     0.08438
+    ]
+   ]
+  },
+  "palette": 27,
+  "triangles": {
+   "table-powell": 240,
+   "table-hyde": 240,
+   "car": 2976,
+   "boards-outbound": 12,
+   "boards-inbound": 12,
+   "car-far": 368,
+   "person-stand": 224,
+   "person-sit": 248,
+   "track": 81444
+  }
+ },
  "rider": {
   "source": "waterfront/occupants",
   "seat": "rearRight",
@@ -61944,6 +62101,7 @@
   "race-smoke-shapes.alpha": "ab998290200d5814548416c160f7bb353a148a01ed7b1a0268dab1d3ed200628",
   "race-skid-mark.alpha": "5cda382f24213d7051ed5d9a0a53ccbcdd7ea597b4bc616c8bd5eb1b9132a7b6",
   "streetcar.fcm": "416570071117f020a1548fbab1e83c339706e9cd9d8658f039fc79f7a73fdbcb",
+  "cable-car.fcm": "d1219dbb145a487095c97a1239caee3265f9e1b555fee37cafa1500a7a1c22b1",
   "rider-Female_Adult_01.fcm": "e2901182c6d545992d990c89f54965c32fb0426cd032349a8f9efcad8f443063",
   "rider-Female_Adult_01.skin": "182c2483e93b82f271c8d9f7c7363b5e7843ad7261fd23499664a98c85b192a6",
   "rider-Female_Adult_03.fcm": "d8ea41ba257d1913088950eb5366c5fbd6659f2bb2639e2e0197708c03a8f27e",

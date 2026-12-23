@@ -10,14 +10,14 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import * as T from 'three';
 import { createDriveCore, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES } from '../core/drive-core.mjs';
-import { restoreCableLine, cityCableLine, makeLift as coreLift } from '../core/cable-cars.mjs';
+import { restoreCableLine, cityCableLine, createCableCars, riderLayout as coreLayout, cableRiders as coreRiders, makeLift as coreLift, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from '../core/cable-cars.mjs';
 import { createBridge } from '../core/bridge.mjs';
 import { BUNDLE_FILE } from '../tools/build-core.mjs';
 import { sliceText, slice, city } from './traffic-city.mjs';
-import { createCablecars, makeLift } from '../../waterfront/cable-car/index.js';
+import { createCablecars, makeLift, riderLayout } from '../../waterfront/cable-car/index.js';
 import { buildCableRoute, poseAt } from '../../waterfront/cable-car/route.mjs';
 import { initialCableState, SERVICE } from '../../waterfront/cable-car/service.mjs';
-import { CAR as CABLE_CAR } from '../../waterfront/cable-car/model.js';
+import { CAR as CABLE_CAR, CLOTHES, SKIN, UNIFORM } from '../../waterfront/cable-car/model.js';
 import * as turnaroundSite from '../../waterfront/hyde-pier/turnaround-site.mjs';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
 import { signalAspect, SIGNAL_SLOT_S } from '../../src/sim/traffic-signals.ts';
@@ -226,22 +226,129 @@ test('the traffic and the guided cab are handed each cable car\'s points within 
   console.log(`  ${seen} ticks with a cable car's points handed to the traffic`);
 });
 
-test('the app is handed the cable cars: the line\'s tables and view, and each car\'s pose; the bundle answers as the module', () => {
+/**
+ * The people index.js draw would draw for a viewer at `observer`, from what the app is handed (the
+ * line's info, the cars' packed poses, cableCarCrew), as the app places them: a car's riders while
+ * the car is within peopleM (the gripman and conductor off while it is pushed round), each crew
+ * member and each one in line while their anchor is. Each { kind, matrix, clothes, skin }.
+ */
+function placedPeople(info, packedCars, crew, observer) {
+  const out = [], peopleM = info.view.peopleM, near = (x, z) => Math.hypot(x - observer.x, z - observer.z) <= peopleM;
+  const rows = (list, width) => Array.from({ length: list.length / width }, (_, i) => list.slice(i * width, i * width + width));
+  const cars = carsOf(packedCars);
+  const local = (x, y, z, yaw) => new T.Matrix4().makeRotationY(yaw).setPosition(x, y, z);
+  cars.forEach((c, i) => {
+    if (!near(c.x, c.z)) return;
+    const frame = new T.Matrix4().compose(new T.Vector3(c.x, c.y, c.z), new T.Quaternion().setFromEuler(new T.Euler(c.pitch, -c.heading, 0, 'YXZ')), new T.Vector3(1, 1, 1));
+    for (const [kind, x, y, z, yaw, clothes, skin, crewman] of rows(info.riders.cars[i], CABLE_RIDER_FIELDS.length)) {
+      if (c.pushing && crewman) continue;
+      out.push({ kind, matrix: new T.Matrix4().multiplyMatrices(frame, local(x, y, z, yaw)).elements, clothes, skin });
+    }
+  });
+  for (const [clothes, skin, x, y, z, yaw, pitch, ax, az] of rows(crew.slice(info.tables.length), CABLE_CREW_FIELDS.length)) {
+    if (!near(ax, az)) continue;
+    const matrix = pitch === 0 ? local(x, y, z, yaw) : new T.Matrix4().compose(new T.Vector3(x, y, z), new T.Quaternion().setFromEuler(new T.Euler(pitch, yaw, 0, 'YXZ')), new T.Vector3(1, 1, 1));
+    out.push({ kind: 0, matrix: matrix.elements, clothes, skin });
+  }
+  for (const [x, y, z, yaw, clothes, skin] of rows(info.queues.rows, CABLE_QUEUE_FIELDS.length)) if (near(x, z)) out.push({ kind: 0, matrix: local(x, y, z, yaw).elements, clothes, skin });
+  return out;
+}
+/** What index.js draw drew of its people: each instance of the standing and seated figures, its matrix and its clothes' and skin's colours. */
+function drawnPeople(group) {
+  const out = [];
+  // (the line's group: track, two tables, the near car's three meshes, two boards, the far car, then
+  // the standing clothes and skin and the seated clothes and skin)
+  for (const [kind, clothes, skin] of [[0, 9, 10], [1, 11, 12]]) {
+    const cl = group.children[clothes], sk = group.children[skin];
+    for (let i = 0; i < cl.count; i++) {
+      const m = new T.Matrix4(), m2 = new T.Matrix4();
+      cl.getMatrixAt(i, m); sk.getMatrixAt(i, m2);
+      assert.deepEqual(m.elements, m2.elements);
+      out.push({ kind, matrix: m.elements, clothes: Array.from(cl.instanceColor.array.slice(i * 3, i * 3 + 3)), skin: Array.from(sk.instanceColor.array.slice(i * 3, i * 3 + 3)) });
+    }
+  }
+  return out;
+}
+const tint = (hex) => { const c = new T.Color(hex); return Array.from(Float32Array.of(c.r, c.g, c.b)); };
+const sorted = (list) => list.map((p) => JSON.stringify([p.kind, Array.from(Float32Array.from(p.matrix)), p.clothes, p.skin])).sort();
+
+test('the riders, the crews at the tables and the waiting lines stand where index.js draw puts them, in its colours', async () => {
+  // (one line of the game's, drawn, one of the core's from the slice: the same service, no traffic, the game's signals)
+  const loaded = await city, ground = (x, z) => roadGround(loaded.world, x, z);
+  const service = createCableCars(line, { ground });
+  const scene = new T.Scene(), drawn = createCablecars(scene, { roads: loaded.roads, ground, site: turnaroundSite, quality: 'high' });
+  const lineGroup = scene.children[0];
+  assert.deepEqual(CLOTHES.length, CABLE_PEOPLE.clothes);
+  assert.deepEqual(SKIN.length, CABLE_PEOPLE.skin);
+  for (let id = 1; id <= 40; id++) assert.deepEqual(coreLayout(id), riderLayout(id));
+  const colours = { clothes: [...CLOTHES, UNIFORM].map(tint), skin: SKIN.map(tint) };
+  assert.equal(colours.clothes[CABLE_PEOPLE.uniform][0], tint(UNIFORM)[0]);
+  const hyde = line.route.tables.find((t) => t.id === 'hyde'), powell = line.route.tables.find((t) => t.id === 'powell');
+  const viewers = [{ x: hyde.x + 12, z: hyde.z - 6 }, { x: powell.x - 9, z: powell.z + 14 }, { x: hydeBay.x, z: hydeBay.z }];
+  const info = {
+    tables: CABLE_CAR_TABLES, view: { peopleM: CABLE_CARS.peopleM },
+    riders: { cars: service.state.cars.map((c) => coreRiders(c.id)) }, queues: { rows: service.queues },
+  };
+  let pushed = 0, idle = 0, queued = 0, riding = 0, compared = 0;
+  for (let t = 0; t < 45 * 60; t++) {
+    const aspect = (node, edge) => signalAspect(loaded.intersections.controls, node, edge, t + 1);
+    drawn.update({ dt: DT, vehicles: [], people: [], aspect, driven: null });
+    service.update({ dt: DT, vehicles: [], people: [], tick: t + 1 });
+    assert.deepEqual(service.state, drawn.state);
+    service.view(viewers[0], DT);
+    const crew = service.crew(), packed = service.packed();
+    viewers.forEach((v, k) => {
+      // (the game's view once a drawn frame: its clock moves once a tick here, the other viewers look at the same moment)
+      drawn.view(v, k === 0 ? DT : 0);
+      if (t % 20 && t !== 3 * 60 + 1) return;
+      const want = drawnPeople(lineGroup), got = placedPeople(info, packed, crew, v);
+      assert.deepEqual(sorted(got.map((p) => ({ ...p, clothes: colours.clothes[p.clothes], skin: colours.skin[p.skin] }))), sorted(want), `tick ${t + 1}, viewer ${k}`);
+      compared++;
+      // (a crew member leant into the car as they push it round)
+      for (const p of got) if (p.clothes === CABLE_PEOPLE.uniform && p.matrix[5] < 0.99) pushed++;
+    });
+    if (t % 20 === 0) {
+      const rows = crew.length > CABLE_CAR_TABLES.length ? (crew.length - CABLE_CAR_TABLES.length) / CABLE_CREW_FIELDS.length : 0;
+      if (rows === 4) idle++;
+      queued = service.queues.length / CABLE_QUEUE_FIELDS.length;
+      riding = info.riders.cars.reduce((n, r) => n + r.length / CABLE_RIDER_FIELDS.length, 0);
+      // (the decks turned as index.js turns its tables' meshes)
+      assert.deepEqual(crew.slice(0, CABLE_CAR_TABLES.length).map((h) => +h.toFixed(3)), drawn.info().tables.map((tb) => tb.angle));
+    }
+  }
+  assert.ok(pushed > 0 && idle > 0 && queued === 20 && riding > 60, `pushed ${pushed}, idle samples ${idle}, ${queued} in line, ${riding} riders`);
+  console.log(`  ${compared} views compared; ${riding} riders on six cars, ${queued} in the waiting lines, the crews pushing in ${pushed} placements`);
+});
+
+test('the app is handed the cable cars: the line\'s tables and view, each car\'s pose, the riders, crews and waiting lines; the bundle answers as the module', () => {
   const bridge = createBridge(sliceText);
   const info = JSON.parse(bridge.cableCars());
   assert.deepEqual(info.cars, [1, 2, 3, 4, 5, 6]);
   assert.deepEqual(info.tables.map((t) => t.id), ['powell', 'hyde']);
   assert.deepEqual(info.fields, CABLE_CAR_FIELDS);
-  assert.deepEqual(info.view, { nearM: 170, peopleM: 140, viewM: 1400 });
+  const P = line.route.path, track = [];
+  for (let i = 0; i < P.count; i += 6) track.push(P.xs[i], P.zs[i]);
+  assert.deepEqual(info.view, { nearM: 170, peopleM: 140, viewM: 1400, track });
+  assert.deepEqual(info.people, { kinds: ['stand', 'sit'], clothes: 10, skin: 6, uniform: 10 });
+  assert.deepEqual(info.riders.fields, CABLE_RIDER_FIELDS);
+  assert.deepEqual(info.riders.cars, info.cars.map((id) => coreRiders(id)));
+  assert.deepEqual(info.queues, { fields: CABLE_QUEUE_FIELDS, rows: line.queues });
+  assert.deepEqual(info.crew, { fields: CABLE_CREW_FIELDS });
   for (let t = 0; t < 600; t++) bridge.tick(0, 0, 0, 1);
   assert.equal(bridge.cableCarPoses().length, 6 * CABLE_CAR_FIELDS.length);
+  // (the two decks, then the two crews pushing car 1 round at Hyde & Beach and the two idle at Powell & Market's table edge... or idle at both)
+  const crew = bridge.cableCarCrew();
+  assert.equal((crew.length - 2) % CABLE_CREW_FIELDS.length, 0);
+  assert.ok(crew.length >= 2 + 2 * CABLE_CREW_FIELDS.length);
   const quiet = createBridge(sliceText, { cableCars: false });
   assert.equal(quiet.cableCars(), 'null');
   assert.equal(quiet.cableCarPoses().length, 0);
+  assert.equal(quiet.cableCarCrew().length, 0);
   const sandbox = { console };
   vm.runInNewContext(readFileSync(BUNDLE_FILE, 'utf8'), sandbox);
   const bundled = sandbox.FogCityDriveCore.createBridge(sliceText), plainBridge = createBridge(sliceText);
   assert.equal(bundled.cableCars(), plainBridge.cableCars());
   for (let t = 0; t < 300; t++) { bundled.tick(0, 0, 0, 1); plainBridge.tick(0, 0, 0, 1); }
   assert.deepEqual(Array.from(bundled.cableCarPoses()), Array.from(plainBridge.cableCarPoses()));
+  assert.deepEqual(Array.from(bundled.cableCarCrew()), Array.from(plainBridge.cableCarCrew()));
 });

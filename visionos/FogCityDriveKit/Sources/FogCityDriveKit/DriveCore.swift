@@ -477,6 +477,23 @@ public final class DriveCore {
         StreetcarRider.riders(packed: numbers("streetcarRiders"))
     }
 
+    /// The Powell–Hyde cable car line: its cars, its tables, the view's distances and the slot it
+    /// measures them from, each car's riders and the waiting lines; nil on a drive without the line.
+    public func cableCars() -> CableCarInfo? {
+        decoded(CableCarInfo.self, "cableCars")
+    }
+
+    /// The cable cars as the last tick left them, in the order of cableCars().cars; none without the line.
+    public func cableCarPoses() -> [CableCarPose] {
+        CableCarPose.cars(packed: numbers("cableCarPoses"))
+    }
+
+    /// The tables' decks and the crews after the last tick (`tables`: how many decks lead the list,
+    /// cableCars().tables.count); empty without the line.
+    public func cableCarCrew(tables: Int) -> CableCarCrew {
+        CableCarCrew(packed: numbers("cableCarCrew"), tables: tables)
+    }
+
     /// The opening race from its grid: `rivals` of the game's field (0...7, in its order) and the seed
     /// of its grid draw. The count begins on the next tick. `kept`: what the device remembers between
     /// races (the web game's localStorage: the NOS hint's record, the ghost's runs); a "store" event

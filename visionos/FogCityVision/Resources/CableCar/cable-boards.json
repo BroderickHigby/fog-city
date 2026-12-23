@@ -1,0 +1,71 @@
+{
+ "format": "fog-city-vision-cable-boards",
+ "formatVersion": 1,
+ "inputs": {
+  "waterfront/cable-car/model.js boardTexture": "64ce23570004eec7b5618c2d217ad45a5bc2bd83a15f2b55fb8f64901b4babf6",
+  "waterfront/cable-car/index.js boards": "b7e45015bba6c73e5e539d9ed46276baf42117082efc08eb3f88db6c5200bc70",
+  "visionos/tools/capture-cable-boards.mjs": "37693ceb6223cacf841a5cb90b0e74621d9122f2dbb74a9b4fdc9a13baea81f3",
+  "visionos/tools/cable-boards-entry.mjs": "df8eaa38eb74fca09a55abad989957518740d6baa3af50fcb823abff267b71ad"
+ },
+ "number": 0,
+ "legs": [
+  {
+   "id": "outbound",
+   "inbound": false
+  },
+  {
+   "id": "inbound",
+   "inbound": true
+  }
+ ],
+ "images": {
+  "board-outbound.png": {
+   "sha256": "8f0770187ca725335855ea4920a1824de88f7bbbe29671863d1f6c43a9c2337a",
+   "bytes": 22515,
+   "size": [
+    512,
+    256
+   ]
+  },
+  "board-inbound.png": {
+   "sha256": "77aae5c7f0e38a0b91cb16c10ee1b295905c2eea8ea9a239d2b65e2fff86c664",
+   "bytes": 26258,
+   "size": [
+    512,
+    256
+   ]
+  }
+ },
+ "texture": {
+  "outbound": {
+   "srgb": true,
+   "flipY": true,
+   "anisotropy": 4
+  },
+  "inbound": {
+   "srgb": true,
+   "flipY": true,
+   "anisotropy": 4
+  }
+ },
+ "probes": {
+  "outbound": {
+   "ahead": 0.1128125,
+   "side": 0.13171875,
+   "corner": 0
+  },
+  "inbound": {
+   "ahead": 0.14515625,
+   "side": 0.13171875,
+   "corner": 0
+  }
+ },
+ "capturedWith": {
+  "browser": "chromium 158.0.8127.88",
+  "platform": "linux",
+  "fonts": {
+   "bold 36px Georgia": true,
+   "bold 36px serif": true
+  }
+ }
+}
