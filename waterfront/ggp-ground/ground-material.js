@@ -11,11 +11,12 @@
 import * as T from 'three';
 import { grassNoiseGLSL } from '../../src/render/grass-noise.ts';
 import { lawnBlades, LAWN_BLADES_GLSL } from '../landscape/lawn-blades.js';
-import turfDetail from '../landscape/turf-detail.webp?url';
-import overviewUrl from '../golden-gate-park/overview.webp?url';
-import maskUrl from './mask.png?url';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { MASK, DIST_SCALE, KEEP_BELOW, SHADE_BASE, SHADE_SPAN } from './mask-codec.mjs';
+
+const turfDetail = new URL('../landscape/turf-detail.webp', import.meta.url).href;
+const overviewUrl = new URL('../golden-gate-park/overview.webp', import.meta.url).href;
+const maskUrl = new URL('./mask.png', import.meta.url).href;
 
 /** Distance (m) over which the aerial gives way to the drawn lawn: [all lawn, all aerial]. */
 export const NEAR_LAWN = Object.freeze([170, 520]);

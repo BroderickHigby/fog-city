@@ -147,7 +147,7 @@ function createTrees(parent, terrain, { shadows, feather = true, passCull = null
 }
 
 // ------------------------------------------------------------------------------------------- ground
-function createGround(terrain, renderer) {
+export function createGround(terrain, renderer) {
   const step = 2.5, x0 = Math.floor(GROUND.x0 / 10) * 10, z0 = Math.floor(GROUND.z0 / 10) * 10;
   const nx = Math.ceil((GROUND.x1 - x0) / step) + 1, nz = Math.ceil((GROUND.z1 - z0) / step) + 1;
   const pos = new Float32Array(nx * nz * 3), uv = new Float32Array(nx * nz * 2), index = [];
