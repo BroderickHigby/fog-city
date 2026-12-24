@@ -204,8 +204,10 @@ async function main() {
   console.log(row('Play to playable, ms', 'play'));
   console.log(row('  main thread busy', 'blocked'));
   console.log(row('  waiting on shaders', 'shader'));
-  console.log(row('settled, ms', 'settled'));
+  // Runs that did not settle in time have no settled time: the row covers only the others, and says so.
+  const settledRuns = results.filter((r) => r.settled != null).length;
+  if (settle) console.log(row('settled, ms', 'settled') + (settledRuns < results.length ? `   INCOMPLETE: ${settledRuns} of ${results.length} runs settled in ${settle} s` : ''));
   console.log(row('stall time after, ms', 'stallMs'));
   console.log(row('longest stall after', 'longestStall'));
-  if (opt('json')) fs.writeFileSync(opt('json'), JSON.stringify({ dist, query: opt('query') ?? '', mbps, runs: results }, null, 1));
+  if (opt('json')) fs.writeFileSync(opt('json'), JSON.stringify({ dist, query: opt('query') ?? '', mbps, settle, settledRuns: settle ? settledRuns : null, runs: results }, null, 1));
 }
