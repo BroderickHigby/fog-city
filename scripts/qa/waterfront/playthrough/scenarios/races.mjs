@@ -96,6 +96,13 @@ export async function pickCourse(s, id) {
   });
 }
 
+/** How many rivals are out of the race, by what took them: { rocket: 14, crash: 1 }. */
+const rivalsOut = () => {
+  const n = {};
+  for (const o of window.__waterfront.info().race.field.out ?? []) if (o.state === 'out') n[o.how] = (n[o.how] ?? 0) + 1;
+  return n;
+};
+
 /**
  * One race from the grid to its result card: the countdown, the race, the result, the purse on the meter.
  * Returns { ok, place, of, seconds, card } (ok false when a step failed).
@@ -113,7 +120,7 @@ export async function raceOnce(s, label, { north = false } = {}) {
   const race = await s.step(`${label}: race to the line`, async () => {
     const v = await s.drive('the finish line', { kind: 'race' }, (v) => !RACING.includes(v.race.phase),
       { sim: 900, progress: (v) => v.race.s, stall: 75 });
-    return { seconds: +v.race.seconds.toFixed(1), metres: Math.round(v.race.s), respawns: v.race.respawns, phase: v.race.phase };
+    return { seconds: +v.race.seconds.toFixed(1), metres: Math.round(v.race.s), respawns: v.race.respawns, phase: v.race.phase, rivalsOut: await s.eval(rivalsOut) };
   });
   if (!race.ok) return { ok: false };
   const result = await s.step(`${label}: the result card and the purse`, async () => {
