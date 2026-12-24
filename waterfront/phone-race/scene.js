@@ -3,6 +3,7 @@
 import * as T from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { createAtmosphere } from '../atmosphere.js';
+import { createPhoneSky } from './looks/sky.js';
 import { createCityMaterials } from '../city/surface.js';
 import { installFirstVertex } from '../air-perf/first-vertex.js';
 import { fcUniforms } from '../../src/render/materials.ts';
@@ -34,9 +35,9 @@ export function createScene(canvas, { ratio = 2, antialias = true, shadows = tru
 }
 
 /** Sky, clouds, sun, far hills and the Bay. */
-export function createSky({ scene, renderer }, { shadows = true, land = true } = {}) {
-  const sky = createAtmosphere(scene, renderer, { surveyedIsland: true, environment: false, shadows, landforms: land });
-  sky.setWeather('clear', { instant: true });
+export async function createSky({ scene, renderer }, { shadows = true, land = true, plain = true } = {}) {
+  const sky = plain ? await createPhoneSky(scene, { shadows }) : createAtmosphere(scene, renderer, { surveyedIsland: true, environment: false, shadows, landforms: land });
+  sky.setWeather?.('clear', { instant: true });
   fcUniforms.fcWet.value = .06; fcUniforms.fcNight.value = .04;
   const sun = scene.getObjectByName('atmosphere-sun');
   if (shadows && sun) {

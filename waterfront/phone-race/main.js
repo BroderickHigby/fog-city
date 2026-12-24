@@ -62,7 +62,7 @@ async function boot() {
 
   const view = createScene($('view'), { ratio: number('ratio', 2), shadows }), { renderer, scene, camera } = view;
   renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fail(new Error('graphics lost')); });
-  const light = query.get('sky') === '0' ? null : createSky(view, { shadows });
+  const light = query.get('sky') === '0' ? null : await createSky(view, { shadows, plain: query.get('sky') !== 'full' });
   if (!light) { scene.background = new T.Color('#8fb4cf'); scene.add(new T.HemisphereLight('#dbe8f2', '#6d675c', 2.4)); }
   await addReflection(view);
   step('light');
