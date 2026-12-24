@@ -3,6 +3,7 @@
 import * as T from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { createAtmosphere } from '../atmosphere.js';
+import { evenLight } from './looks/even-light.mjs';
 import { createPhoneSky } from './looks/sky.js';
 import { createCityMaterials } from '../city/surface.js';
 import { installFirstVertex } from '../air-perf/first-vertex.js';
@@ -85,8 +86,9 @@ export async function createSky({ scene, renderer }, { shadows = true, land = tr
 }
 
 /** The street mirrored in car paint and glass (Poly Haven, CC0). */
-export async function addReflection({ scene, renderer }, strength = .34) {
+export async function addReflection({ scene, renderer }, { strength = .34, even = true } = {}) {
   const hdr = await new HDRLoader().loadAsync(reflectionUrl), generator = new T.PMREMGenerator(renderer), target = generator.fromEquirectangular(hdr);
+  if (even) evenLight(hdr);
   hdr.dispose(); generator.dispose();
   scene.environment = target.texture; scene.environmentIntensity = strength;
   return target;

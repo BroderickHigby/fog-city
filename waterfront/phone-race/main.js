@@ -23,6 +23,7 @@ import { build as buildPalms } from './looks/palms.js';
 import { build as buildThings, replacedThing } from './looks/things.js';
 import { build as buildParked } from './looks/parked.js';
 import { build as buildBarriers } from './looks/barriers.js';
+import { matteStreet } from './looks/even-light.mjs';
 import { build as buildFinish } from './looks/finish.js';
 import PARKED from './looks/parked.json';
 import { weather, weatherWalks } from './looks/surfaces.js';
@@ -94,7 +95,7 @@ async function boot() {
   renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fail(new Error('graphics lost')); });
   const light = query.get('sky') === '0' ? null : await createSky(view, { shadows, plain: query.get('sky') !== 'full' });
   if (!light) { scene.background = new T.Color('#8fb4cf'); scene.add(new T.HemisphereLight('#dbe8f2', '#6d675c', 2.4)); }
-  await addReflection(view);
+  await addReflection(view, { even: query.get('even') !== '0' });
   step('light');
   const shared = await loadSurfaces({ pictures: query.get('pictures') === 'low' ? 'low' : 'high' });
   const wear = query.get('looks') !== '0' && query.get('wear') !== '0';
@@ -106,6 +107,7 @@ async function boot() {
   scene.add(streetView.group);
   // The pieces made from street photos. The race street's own road is one of them: the packed street leaves it out.
   const looks = query.get('looks') === '0' ? [] : await Promise.all([buildRoad, buildFronts, buildPalms, buildThings, buildParked, buildBarriers, buildFinish].map((build) => build({ scene, renderer, camera, data, ground: race.ground, places: race.barriers, shadows })));
+  if (query.get('even') !== '0') matteStreet(scene);
   const player = await createPlayerCar(view, { lift: .205 }), effects = createEffects(scene, player.body, race.ground);
   const models = new Map(race.entries.map((entry) => [entry, drawn(entry)])), driven = [...models.values(), ...race.rivals.map((it) => models.get(it.entry) ?? drawn(it.entry))];
   // (nothing loads after the start: every shape of every rival's car is here first)
