@@ -52,10 +52,10 @@
 
   const keys = (pt.keys = {
     on: false, style: 'wasd', steer: 0, presses: {}, boostAt: -1e9, last: null, gasAt: 0, lost: 0, lostTick: -1, lostFound: -1e9, lastOther: null,
-    /** Play by keys: `style` 'wasd' (W A S D) or 'arrows'. */
-    start(style = 'wasd') { keys.on = true; keys.style = style; keys.steer = 0; return true; },
-    /** Stop playing by keys: every held key goes up. */
-    stop() { keys.on = false; for (const k of [...held]) up(k); keys.steer = 0; return true; },
+    /** Play by keys: `style` 'wasd' (W A S D) or 'arrows'. The game sees no pad then, so its hints name the keys. */
+    start(style = 'wasd') { keys.on = true; keys.style = style; keys.steer = 0; pt.padHidden = true; return true; },
+    /** Stop playing by keys: every held key goes up, and the pad is back. */
+    stop() { keys.on = false; for (const k of [...held]) up(k); keys.steer = 0; pt.padHidden = false; return true; },
     down, up, held: () => [...held],
     /** One short press, as a player taps a key (the keyup comes `ms` later, real time). */
     press(key, ms = 80) {

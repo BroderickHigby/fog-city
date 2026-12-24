@@ -12,6 +12,9 @@
 //    and Enter on the results card (a real key press: a page-made Enter does not press a button).
 //  touch-presidio-run-<phone-landscape | phone-portrait>: an iPhone by touch (touch.mjs): a tap on Start
 //    race, auto gas and the left stick, a tap on "Race again", and the thumb rules at each stop.
+//  <id>-crash (pad, keyboard, iPhone landscape): the same until the rider is in the cab, then the taxi is set
+//    against parked cars until damage has taken the whole fare: the rider gets out, no loop counts, and the
+//    input that the notice names (View, T, a tap on Race) starts the loop again.
 import { StepFailed } from '../session.mjs';
 import { KEYS_PAGE, keyOf, keysOn, press } from './keys.mjs';
 import { DEVICES } from '../touch-core.mjs';
@@ -28,12 +31,28 @@ const card = () => {
 };
 const focused = () => { const a = document.activeElement; return a === document.body ? 'body' : (a?.id || a?.textContent?.trim()?.slice(0, 30) || a?.tagName || null); };
 
-const DAMAGE_PAGE = new URL('./damage.page.js', import.meta.url);
+/** The loop as the page has it: the notice at the top and what lies on it, any card, the run's phase and this device's saved best (RUN.key). */
+const loopNow = () => ({
+  note: document.querySelector('#sticky-finish-note')?.innerText.replace(/\s+/g, ' ').trim() ?? null,
+  // (a radio line or a second notice in the same place: neither can be read)
+  over: (window.__pt.boxesOn?.('sticky-finish-note') ?? []).filter((b) => b.share >= .05),
+  card: document.querySelector('.sticky-card')?.dataset.kind ?? null,
+  phase: window.__sticky?.run?.().phase ?? null,
+  saved: localStorage.getItem('fogcity.presidioRun.v1'),
+});
+
+/** The notice of a fare that damage ended before Fort Point (sticky/index.js). */
+const GOT_OUT = /your rider got out/i;
+
+const DAMAGE_PAGE = new URL('./damage.page.js', import.meta.url), ROAD_PAGE = new URL('./road.page.js', import.meta.url);
+/** The size of the page on a Mac laptop (the other bots use a small window: here the pictures and the road watch must
+ * show what a player at a Mac sees, and a page under 500 px high gets the phone's screen). */
+const MAC = { width: 1280, height: 720 };
 
 /** The ways a player gives the game input. Each: how it opens the game, starts the race and races again. */
 const PAD = {
   // (the field a player has on a Mac: 24 cars; on a phone 20. The other race bots race eight, session.mjs)
-  id: 'presidio-run', label: 'pad', query: { opening: '1', raceCars: '24' },
+  id: 'presidio-run', label: 'pad', query: { opening: '1', raceCars: '24' }, viewport: MAC,
   async open(s, query) { return s.boot(query); },
   startLabel: 'A on the start menu',
   async start(s) {
@@ -47,9 +66,12 @@ const PAD = {
   },
   againLabel: 'A on the results card',
   async again(s) { await s.tap(0, 8); },
+  // (the pad's View button is the game's Start race button)
+  noteLabel: 'View on the pad',
+  async noteAgain(s) { await s.tap(8, 40); }, // (View is read once a drawn frame, not once a sim step: hold it for several frames)
 };
 const KEYS = {
-  id: 'keys-presidio-run', label: 'keyboard', query: { opening: '1', raceCars: '24' }, page: KEYS_PAGE,
+  id: 'keys-presidio-run', label: 'keyboard', query: { opening: '1', raceCars: '24' }, page: KEYS_PAGE, viewport: MAC,
   async open(s, query) { return s.boot(query); },
   startLabel: 'the start key',
   async start(s, { seed }) {
@@ -64,6 +86,8 @@ const KEYS = {
   againLabel: 'Enter on the results card',
   // (a real key from the browser's input, not a page-made event: only a real Enter presses the focused button)
   async again(s) { await s.page.keyboard.press('Enter'); },
+  noteLabel: 'T',
+  async noteAgain(s) { await press(s, 't'); },
 };
 const touch = (name) => ({
   id: 'touch-presidio-run-' + name, label: DEVICES[name].label, query: { opening: '1', raceCars: '20' }, ...touchDevice(name), touch: true,
@@ -77,17 +101,43 @@ const touch = (name) => ({
   },
   againLabel: 'a tap on Race again',
   async again(s) { await s.hands.tap(CARD + ' button.go'); },
+  noteLabel: 'a tap on Race',
+  async noteAgain(s) { await s.hands.tap('#race-start'); },
 });
 
-/** The loop with one input. */
-function presidioRun(input) {
+/** Parked cars hit one after the other, until damage has taken the whole fare and the rider gets out. */
+async function crashFare(s) {
+  await s.goal({ kind: 'idle' });
+  await s.quiet('fare-paid-nothing', 120); // (a fare that pays nothing is what this test makes)
+  for (let hit = 0; hit < 40; hit++) {
+    await s.quiet('moved', 3);
+    await s.eval((n) => {
+      const w = window.__waterfront, c = w.info().car, near = w.vehiclesNear(c.x, c.z, 150), list = [...near.kerb, ...near.parked];
+      // (each one from 7 m behind it, at 36 mph; a place that is not free is passed over)
+      for (let k = 0; k < list.length; k++) {
+        const v = list[(n + k) % list.length];
+        if (w.placeCar(v.x - Math.sin(v.heading) * 9, v.z + Math.cos(v.heading) * 9, v.heading, 16)) return true;
+      }
+      return false;
+    }, hit);
+    const t = s.last.t;
+    const v = await s.until('a hit', (v) => v.t > t + 1.2 || v.fare.phase === 'complete', { sim: 5 });
+    if (v.fare.phase === 'complete') return v;
+  }
+  throw new StepFailed('Forty hits on parked cars did not take the whole fare');
+}
+
+/** The loop with one input. `crash`: once the rider is in the cab, crash until the fare is gone (crashFare). */
+function presidioRun(input, { crash = false } = {}) {
   const body = async (s, { seed = 1 } = {}) => {
     const t0 = s.simNow();
     const look = async (where) => (input.touch ? (await s.hands.look(where)).length : null);
+    let savedBefore = null;
     const start = await s.step('Open the game at the Ferry Building', async () => {
       const v = await input.open(s, input.query);
       if (v.mode !== 'intro') throw new StepFailed(`The game opened in "${v.mode}", not on its start menu`);
       await s.picture('menu');
+      savedBefore = (await s.eval(loopNow)).saved;
       return { bootSeconds: s.bootSeconds, layoutProblems: await look('start menu') };
     });
     if (!start.ok) return;
@@ -110,55 +160,76 @@ function presidioRun(input) {
     // (a picture 30 s into the race and 30 s into the fare: what the screen shows while the player drives. The
     // drive goes on while it is taken; the picture holds the game for its frame)
     let snap = null;
-    const midway = (name) => { if (!snap) snap = s.picture(name).catch(() => null); };
-    const race = await s.step('Race to Marina Boulevard', async () => {
-      const v = await s.drive('the finish line', { kind: 'race' }, (v) => !['racing', 'countdown', 'grid'].includes(v.race.phase),
-        { sim: 900, progress: (v) => v.race.s, stall: 75, fail: (v) => { if (v.race.phase === 'racing' && v.race.seconds >= 30) midway('race-30s'); return null; } });
-      await snap;
-      const end = await s.until('the race to end', (v) => v.race.phase === 'idle' && v.race.result, { sim: 30 });
-      return { seconds: +v.race.seconds.toFixed(1), place: end.race.result.position, of: end.race.result.order.length, respawns: end.race.respawns };
-    });
-    if (!race.ok) return;
-
-    const booked = await s.step('The Fort Point fare is booked', async () => {
-      const v = await s.until('the pickup', (v) => v.fare.phase === 'pickup' && v.fare.target, { sim: 15 });
-      const b = v.fare.booking;
-      if (!/marina/i.test(b.pickup) || !/marine dr/i.test(b.drop)) throw new StepFailed(`The fare goes from "${b.pickup}" to "${b.drop}", not Marina Blvd to Marine Dr`);
-      return { pickup: b.pickup, drop: b.drop, quote: v.fare.quote, routeMetres: Math.round(v.route.length), layoutProblems: await look('fare to pickup') };
-    });
-    if (!booked.ok) return;
-    if (!s.last.hasRouteAt) { await s.step('Drive the fare', async () => { throw new StepFailed('This build has no route hook for the bot (window.__waterfront.routeAt): the fare was not driven'); }); return; }
-
-    const pickup = await s.step('Pull up in the pickup circle', async () => {
-      const target = s.last.fare.target;
-      const v = await s.drive('the rider to get in', { kind: 'route', stop: { x: target.x, z: target.z, heading: target.heading, s: target.s } },
-        (v) => v.fare.phase === 'drop', { sim: 240, progress: (v) => (v.fare.phase === 'pickup' && Math.abs(v.car.speed) < .7 && v.fare.passenger ? 1e9 : v.route.s), stall: 60,
-          fail: (v) => (v.onFoot ? 'the driver got out of the taxi' : v.fare.phase !== 'pickup' && v.fare.phase !== 'drop' ? `the fare is "${v.fare.phase}"` : null) });
-      await s.picture('boarded');
-      return { boardedAt: +v.t.toFixed(1), clock: Math.round(v.fare.left) };
-    });
-    if (!pickup.ok) return;
-
-    const drop = await s.step('Drive through the Presidio to Fort Point', async () => {
-      const target = s.last.fare.target;
-      let looked = false;
-      const t1 = s.last.t;
+    // (a picture can take the focus from the page for a moment, and the game then lets go of a held key: not a fault)
+    const midway = (name) => { if (!snap) snap = s.quiet('key-lost', 3).then(() => s.picture(name)).catch(() => null); };
+    /** Green light to Fort Point. Returns 'there', the facts of a rider who got out on the way, or null (a step failed). */
+    const drive = async ({ n = '', at = '', last = false } = {}) => {
       snap = null;
-      const v = await s.drive('the drop-off', { kind: 'route', stop: { x: target.x, z: target.z, heading: target.heading, s: target.s } },
-        (v) => v.fare.phase === 'complete', { sim: 900, progress: (v) => v.route.s, stall: 90,
-          fail: (v) => {
-            if (v.t >= t1 + 30) midway('fare-30s');
-            if (input.touch && !looked && v.route.s > 1500) { looked = true; s.hands.look('fare with rider').catch(() => {}); }
-            return v.onFoot ? 'the driver got out of the taxi' : v.fare.phase !== 'drop' && v.fare.phase !== 'complete' ? `the fare is "${v.fare.phase}"` : null;
-          } });
-      await snap;
-      await s.picture('fort-point');
-      // (damage that takes the whole fare makes the rider get out where the cab is, and the fare is "complete" there)
-      const short = Math.round(Math.hypot(v.car.x - target.x, v.car.z - target.z));
-      if (short > 60) throw new StepFailed(`The rider got out ${short} m before Fort Point: damage took the whole fare`, { at: [Math.round(v.car.x), Math.round(v.car.z)], receipt: v.receipt ?? null });
-      return { metres: Math.round(v.route.s), secondsLeft: v.fare.left === null ? null : Math.round(v.fare.left), damage: v.receipt?.damage ?? null };
-    });
-    if (!drop.ok) return;
+      const race = await s.step('Race to Marina Boulevard' + at, async () => {
+        const v = await s.drive('the finish line', { kind: 'race' }, (v) => !['racing', 'countdown', 'grid'].includes(v.race.phase),
+          { sim: 900, progress: (v) => v.race.s, stall: 75, fail: (v) => { if (v.race.phase === 'racing' && v.race.seconds >= 30) midway('race-30s' + n); return null; } });
+        await snap;
+        const end = await s.until('the race to end', (v) => v.race.phase === 'idle' && v.race.result, { sim: 30 });
+        // (rivals: the seconds behind a rival that the bot could not pass, and its speed there)
+        return { seconds: +v.race.seconds.toFixed(1), place: end.race.result.position, of: end.race.result.order.length, respawns: end.race.respawns, rivals: await s.eval(() => window.__pt.rivalLog?.() ?? null) };
+      });
+      // (PT_LOOP_UNTIL=race: the race alone, for a change of the field's pace)
+      if (!race.ok || process.env.PT_LOOP_UNTIL === 'race') return null;
+
+      const booked = await s.step('The Fort Point fare is booked' + at, async () => {
+        const v = await s.until('the pickup', (v) => v.fare.phase === 'pickup' && v.fare.target, { sim: 15 });
+        const b = v.fare.booking;
+        if (!/marina/i.test(b.pickup) || !/marine dr/i.test(b.drop)) throw new StepFailed(`The fare goes from "${b.pickup}" to "${b.drop}", not Marina Blvd to Marine Dr`);
+        // (the notice of the race's result, over the road to the pickup)
+        await s.picture('finish' + n);
+        return { pickup: b.pickup, drop: b.drop, quote: v.fare.quote, routeMetres: Math.round(v.route.length), layoutProblems: await look('fare to pickup') };
+      });
+      if (!booked.ok) return null;
+      if (!s.last.hasRouteAt) { await s.step('Drive the fare', async () => { throw new StepFailed('This build has no route hook for the bot (window.__waterfront.routeAt): the fare was not driven'); }); return null; }
+
+      const pickup = await s.step('Pull up in the pickup circle' + at, async () => {
+        const target = s.last.fare.target;
+        const v = await s.drive('the rider to get in', { kind: 'route', stop: { x: target.x, z: target.z, heading: target.heading, s: target.s } },
+          (v) => v.fare.phase === 'drop', { sim: 240, progress: (v) => (v.fare.phase === 'pickup' && Math.abs(v.car.speed) < .7 && v.fare.passenger ? 1e9 : v.route.s), stall: 60,
+            fail: (v) => (v.onFoot ? 'the driver got out of the taxi' : v.fare.phase !== 'pickup' && v.fare.phase !== 'drop' ? `the fare is "${v.fare.phase}"` : null) });
+        await s.picture('boarded' + n);
+        return { boardedAt: +v.t.toFixed(1), clock: Math.round(v.fare.left) };
+      });
+      if (!pickup.ok) return null;
+
+      const drop = await s.step('Drive through the Presidio to Fort Point' + at, async () => {
+        const target = s.last.fare.target;
+        let looked = false;
+        const t1 = s.last.t;
+        snap = null;
+        const v = crash ? await crashFare(s) : await s.drive('the drop-off', { kind: 'route', stop: { x: target.x, z: target.z, heading: target.heading, s: target.s } },
+          (v) => v.fare.phase === 'complete', { sim: 900, progress: (v) => v.route.s, stall: 90,
+            fail: (v) => {
+              if (v.t >= t1 + 30) midway('fare-30s' + n);
+              if (input.touch && !looked && v.route.s > 1500) { looked = true; s.hands.look('fare with rider').catch(() => {}); }
+              return v.onFoot ? 'the driver got out of the taxi' : v.fare.phase !== 'drop' && v.fare.phase !== 'complete' ? `the fare is "${v.fare.phase}"` : null;
+            } });
+        await snap;
+        await s.picture('fort-point' + n);
+        // (damage that takes the whole fare makes the rider get out where the cab is, and the fare is "complete" there)
+        const short = Math.round(Math.hypot(v.car.x - target.x, v.car.z - target.z));
+        if (short > 60) {
+          const out = { riderGotOut: true, metresShort: short, at: [Math.round(v.car.x), Math.round(v.car.z)], damage: v.receipt?.damage ?? null };
+          if (last) throw new StepFailed(`The rider got out ${short} m before Fort Point again: damage took the whole fare in both loops`, out);
+          return out;
+        }
+        return { metres: Math.round(v.route.s), secondsLeft: v.fare.left === null ? null : Math.round(v.fare.left), damage: v.receipt?.damage ?? null };
+      });
+      if (!drop.ok) return null;
+      return drop.result.riderGotOut ? drop.result : 'there';
+    };
+    let end = await drive();
+    if (end && end !== 'there') {
+      // The rider got out: the loop has no result. A player reads the notice and races again as it says.
+      if (!(await riderGotOut(s, input, end, savedBefore)) || crash) return;
+      end = await drive({ n: '-2', at: ' (second loop)', last: true });
+    }
+    if (end !== 'there') return;
 
     const result = await s.step('The results card', async () => {
       await s.goal({ kind: 'idle' });
@@ -209,19 +280,81 @@ function presidioRun(input) {
     });
   };
   return {
-    id: input.id,
-    title: `The Presidio run by ${input.label}: opening race, Marina pickup, Fort Point drop-off, results card, race again`,
+    id: input.id + (crash ? '-crash' : ''),
+    title: `The Presidio run by ${input.label}: ` + (crash ? 'crashes take the whole fare, the rider gets out, no loop counts, race again' : 'opening race, Marina pickup, Fort Point drop-off, results card, race again'),
     query: input.query,
-    minutes: 40,
-    // (the damage watch, damage.page.js, notes each hit the fare meter charges: what, where, how much)
-    page: [input.page ?? [], DAMAGE_PAGE].flat(),
-    ...(input.viewport ? { viewport: input.viewport, context: input.context } : {}),
-    run: withHits(input.touch ? withHands(body) : body),
+    minutes: crash ? 25 : 40,
+    // (the damage watch notes each hit the fare meter charges: what, where, how much; the road watch what the screen
+    // puts over the road while the player drives)
+    page: [input.page ?? [], DAMAGE_PAGE, ROAD_PAGE].flat(),
+    viewport: input.viewport, ...(input.context ? { context: input.context } : {}),
+    run: withWatches(input.touch ? withHands(body) : body),
   };
 }
 
-/** The last step: every hit the fare meter charged, with its place, so a fare below its quote shows where it went. */
-function withHits(run) {
+/**
+ * The rider got out before Fort Point, because damage took the whole fare. The loop then ends with a notice and nothing
+ * else (PR 338 bb8320f): no results card, no best time, the run off. Then the notice's own way to race again, which must
+ * bring back the loop's race and not another one. Returns true when the race of a new loop has its green light.
+ */
+async function riderGotOut(s, input, out, savedBefore) {
+  await s.goal({ kind: 'brake' });
+  const told = await s.step('A rider who gets out early: a notice, no results card, no best time', async () => {
+    // (the meter settles once the rider is out of the cab: the loop ends and its notice comes up in the same frame)
+    let now = await s.eval(loopNow);
+    for (let i = 0; i < 40 && now.phase !== 'off'; i++) {
+      const t = s.last.t;
+      await s.until('half a second of game time', (v) => v.t > t + .5, { sim: 5 });
+      now = await s.eval(loopNow);
+    }
+    const wrong = [];
+    if (now.phase !== 'off') wrong.push(`the run is still "${now.phase}"`);
+    if (!GOT_OUT.test(now.note ?? '')) wrong.push(`the notice reads "${now.note}"`);
+    await s.picture('rider-got-out');
+    // (it stays long enough to read, and nothing that says the loop was finished follows it)
+    const t = s.last.t;
+    await s.until('three seconds after the rider got out', (v) => v.t > t + 3, { sim: 10 });
+    const later = await s.eval(loopNow);
+    if (GOT_OUT.test(now.note ?? '') && !GOT_OUT.test(later.note ?? '')) wrong.push(`three seconds later the notice reads "${later.note}"`);
+    for (const b of [...now.over, ...later.over.filter((b) => !now.over.some((a) => a.what === b.what))]) wrong.push(`"${b.what}" lies on ${Math.round(b.share * 100)}% of the notice ("${b.text}")`);
+    if (later.card) wrong.push(`a card is up (${later.card})`);
+    if (later.saved !== savedBefore) wrong.push(`the saved best changed from ${savedBefore} to ${later.saved}`);
+    if (wrong.length) throw new StepFailed(`The rider got out ${out.metresShort} m before Fort Point, and ${wrong.join(', ')}`, { ...out, now, later });
+    return { notice: now.note, run: later.phase, saved: later.saved };
+  });
+  const again = await s.step(`Race again as the notice says (${input.noteLabel})`, async () => {
+    // (the race opens once the rider is out of the cab and the button is live)
+    for (let i = 0; i < 30 && await s.eval(() => { const b = document.getElementById('race-start'); return !b || b.disabled; }); i++) {
+      const t = s.last.t;
+      await s.until('a second of game time', (v) => v.t > t + 1, { sim: 5 });
+    }
+    await s.quiet('moved', 15);
+    await input.noteAgain(s);
+    const racing = (v) => ['grid', 'countdown', 'racing'].includes(v.race.phase);
+    const v = await s.until('the grid', (v) => racing(v) || v.race.menu, { sim: 15, wall: 90 });
+    if (!racing(v)) {
+      await s.picture('race-list');
+      const at = v.race.menu.findIndex((c) => c.id === 'opening');
+      throw new StepFailed(`${input.noteLabel} opened the list of races, not the loop's race: "${v.race.menu[0]?.name}" is first and the loop's race is number ${at + 1} of ${v.race.menu.length}`, { list: v.race.menu });
+    }
+    if (v.race.course !== 'opening') throw new StepFailed(`${input.noteLabel} set the "${v.race.course}" course, not the loop's race`);
+    await s.goal({ kind: 'race', launch: true });
+    await s.until('the green light', (w) => w.race.phase === 'racing', { sim: 90, wall: 300 });
+    // (the loop starts with the first frame after the green light)
+    const green = s.last.t;
+    await s.until('two seconds of the race', (w) => w.t > green + 2, { sim: 10 });
+    const phase = (await s.eval(loopNow)).phase;
+    if (phase !== 'race') throw new StepFailed(`The race started but the loop did not: its run is "${phase}"`);
+    return { phase };
+  });
+  return told.ok && again.ok;
+}
+
+/**
+ * The last steps: every hit the fare meter charged, with its place, so a fare below its quote shows where it went; and
+ * each box of the screen that lay over the road ahead or over the taxi for two seconds or more while the player drove.
+ */
+function withWatches(run) {
   return async (s, o) => {
     try { await run(s, o); }
     finally {
@@ -232,8 +365,15 @@ function withHits(run) {
         return { charged: charged.length, cents: charged.reduce((sum, h) => sum + h.charge, 0), fares: log.fares,
           hits: charged.map((h) => ({ what: h.what, at: [Math.round(h.x), Math.round(h.z)], street: h.street, mph: Math.round((h.speedBefore ?? h.speed) * 2.237), cents: h.charge })) };
       });
+      await s.step('What the screen put over the road', async () => {
+        const log = await s.eval(() => window.__pt.roadLog?.() ?? null);
+        if (!log) return { error: 'no road watch in the page' };
+        return { looks: log.looks, boxes: log.boxes.filter((b) => b.seconds >= 2) };
+      });
     }
   };
 }
 
-export const scenarios = [PAD, KEYS, touch('phone-landscape'), touch('phone-portrait')].map(presidioRun);
+// (the crash test with each input too: the way back to the race is T, View or a tap on Race)
+export const scenarios = [...[PAD, KEYS, touch('phone-landscape'), touch('phone-portrait')].map((input) => presidioRun(input)),
+  ...[PAD, KEYS, touch('phone-landscape')].map((input) => presidioRun(input, { crash: true }))];
