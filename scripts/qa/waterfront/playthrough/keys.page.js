@@ -52,10 +52,10 @@
 
   const keys = (pt.keys = {
     on: false, style: 'wasd', steer: 0, presses: {}, boostAt: -1e9, last: null, gasAt: 0, lost: 0, lostTick: -1, lostFound: -1e9, lastOther: null,
-    /** Play by keys: `style` 'wasd' (W A S D) or 'arrows'. */
-    start(style = 'wasd') { keys.on = true; keys.style = style; keys.steer = 0; return true; },
-    /** Stop playing by keys: every held key goes up. */
-    stop() { keys.on = false; for (const k of [...held]) up(k); keys.steer = 0; return true; },
+    /** Play by keys: `style` 'wasd' (W A S D) or 'arrows'. The game sees no pad then, so its hints name the keys. */
+    start(style = 'wasd') { keys.on = true; keys.style = style; keys.steer = 0; pt.padHidden = true; return true; },
+    /** Stop playing by keys: every held key goes up, and the pad is back. */
+    stop() { keys.on = false; for (const k of [...held]) up(k); keys.steer = 0; pt.padHidden = false; return true; },
     down, up, held: () => [...held],
     /** One short press, as a player taps a key (the keyup comes `ms` later, real time). */
     press(key, ms = 80) {
@@ -93,9 +93,11 @@
     // The pedals: gas held for a throttle of a quarter or more (the game ramps the key pedal itself);
     // brake and reverse on S (or the down arrow); in a race a fresh Shift fires a boost, Space drifts.
     // (S held at a standstill reverses, and a short tap of S there gets out of the taxi: a player lets go of
-    // the brake once the car stands, and holds S at a standstill only to back up)
-    const brake = (input.reverse ?? 0) > 0 || ((input.brake ?? 0) > .15 && speed > .4);
-    const gas = !brake && (input.throttle ?? 0) >= .25;
+    // the brake once the car stands, and holds S at a standstill only to back up. A car that rolls backwards
+    // stops with the gas.)
+    const stop = !input.reverse && (input.brake ?? 0) > .15;
+    const brake = (input.reverse ?? 0) > 0 || (stop && speed > .4);
+    const gas = !brake && ((input.throttle ?? 0) >= .25 || (stop && speed < -.6));
     set(k.brake, brake);
     // A held key that the game has let go of (its key set cleared: the throttle it reads is 0 with the gas
     // key down for half a second): a `key-lost` finding, and the player lets go of the key and presses it again.

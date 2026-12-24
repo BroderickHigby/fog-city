@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { mkdtempSync } from 'node:fs';
-import { Session, StepFailed, brief, findingNote } from './session.mjs';
+import { Session, StepFailed, brief, findingNote, playWindow } from './session.mjs';
 
 /**
  * A page that runs each call on a fake `pt` (hold counts as the real one does). `fails(n)` says whether call n
@@ -16,7 +16,7 @@ function fakePage(fails) {
   const pt = {
     held: 0, drawn: false, found: [],
     hold(on) { this.held = Math.max(0, this.held + (on ? 1 : -1)); }, drawing() { return this.drawn; }, draw(on) { this.drawn = on; }, frames: () => Promise.resolve(),
-    t: 1, view() { return { ready: true, t: this.t }; }, takeFindings() { const f = this.found; this.found = []; return f; }, takeTrace: () => [],
+    t: 1, view() { return { ready: true, t: this.t }; }, takeFindings() { const f = this.found; this.found = []; return f; }, takeTrace: () => [], takeCovered: () => [],
   };
   let n = 0;
   return {
@@ -143,7 +143,7 @@ test('the start-up calls go through call(): a tab that crashes while the start m
   const page = {
     goto: () => Promise.resolve(),
     // (the look answers, the start menu check does not)
-    evaluate: (fn) => (String(fn).includes('takeFindings') ? Promise.resolve({ view: { ready: true, mode: 'intro', t: 0 }, findings: [], trace: [] }) : new Promise(() => {})),
+    evaluate: (fn) => (String(fn).includes('takeFindings') ? Promise.resolve({ view: { ready: true, mode: 'intro', t: 0 }, findings: [], trace: [], covered: [] }) : new Promise(() => {})),
   };
   const s = session(page);
   s.o.url = 'http://127.0.0.1:9/waterfront/';
@@ -195,4 +195,10 @@ test('findingNote() ends a finding\'s log line with what the car touched and why
   assert.equal(findingNote({ type: 'moved', contact: null, why: 'race-respawn' }), '· why: race-respawn');
   assert.equal(findingNote({ type: 'stuck', contact: null, plan: { why: null } }), '', 'nothing to add: no words');
   assert.equal(findingNote(null), '');
+});
+
+test('a run plays in a small window, or in the one that PT_WINDOW names', () => {
+  assert.deepEqual(playWindow({}), { width: 480, height: 300 });
+  assert.deepEqual(playWindow({ PT_WINDOW: '1280x720' }), { width: 1280, height: 720 });
+  assert.throws(() => playWindow({ PT_WINDOW: 'mac' }), /1280x720, not "mac"/);
 });

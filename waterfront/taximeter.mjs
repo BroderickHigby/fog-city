@@ -62,15 +62,38 @@ export function creditTrafficStop(fare, waiting, speed) {
   return { ...fare, rolling: false, overdue: overdue - repaid, left: fare.left + TRAFFIC_STOP_S - repaid, trafficStops: (fare.trafficStops ?? 0) + 1 };
 }
 
+// What lateness and a light touch cost (2026-12-24, the damage crew's options B and F, reports/damage.md: in
+// every $0 fare the bots drove, lateness took more than damage, and a slow push past one car was charged as a
+// full hit at each touch). A fare pays LATE_CENTS_PER_S less for each second past its deadline (was 50), and a
+// touch under TOUCH_MS costs TOUCH_CENTS (was $2 and 35 cents for each m/s, $2.70 at 2 m/s). On the 21 fares the
+// crew measured, a novice driver kept 74% of the quotes (was 46%) with no fare at $0 (was 3 of 13); an average
+// driver 99% (was 96%).
+export const LATE_CENTS_PER_S = 25;
+export const TOUCH_MS = 4, TOUCH_CENTS = 100;
+/** What one hit at `speed` m/s (the impact speed) costs, cents. */
+export const hitCents = (speed) => (speed < TOUCH_MS ? TOUCH_CENTS : Math.min(800, 200 + Math.round(speed * 35)));
+
 export const priceFare = fare => Math.max(0, fare.quoteCents - (fare.damageCents ?? 0)
-  - Math.floor((fare.overdue ?? 0) * 50 + 1e-7));
+  - Math.floor((fare.overdue ?? 0) * LATE_CENTS_PER_S + 1e-7));
+
+// A crash into the bay with the rider aboard costs one fixed fee, and the fare goes on from the street lane the cab
+// is put back on (main.js, water-crash.mjs crashSpawn). The on-foot crew's finding F1 (reports/on-foot.md), settled
+// 2026-12-24 on the crew's pick: at Marina Green a crash with a rider took most of the fare, and the cab came back on
+// the lawn behind the cars parked along Marina Green Dr, so the drive back to the street touched one and the fare
+// ended at $0. (The hits before the water were the cab pushing one of those parked cars: they cost what a hit costs.)
+export const WATER_CRASH_CENTS = 500;
+/** The fare after a crash into the water: the fee, when the rider is aboard. */
+export function chargeWaterCrash(fare) {
+  if (fare?.phase !== 'drop') return fare;
+  return { ...fare, damageCents: Math.min(fare.quoteCents, (fare.damageCents ?? 0) + WATER_CRASH_CENTS), lastFault: 'Water crash' };
+}
 
 export function scoreRide(fare, before, after) {
   if (fare?.phase !== 'drop') return fare;
   const people = Math.max(0, after.personBumps - before.personBumps);
   const hits = Math.max(0, after.hits - before.hits);
   if (!people && !hits) return fare;
-  const charge = people * 1000 + hits * Math.min(800, 200 + Math.round(after.impactSpeed * 35));
+  const charge = people * 1000 + hits * hitCents(after.impactSpeed);
   return { ...fare, damageCents: Math.min(fare.quoteCents, (fare.damageCents ?? 0) + charge),
     lastFault: people ? 'Pedestrian contact' : 'Collision' };
 }

@@ -314,7 +314,7 @@ function pauseScenario(kind) {
         return { mode: [a.mode, b.mode], cancelled };
       });
 
-      await s.step('"Start taxi fare" books a rider, and again cancels it', async () => {
+      await s.step('The menu\'s fare button books a rider, and again cancels it', async () => {
         // (the Ride along driver may have taken a rider: that fare is cancelled first, as a player would)
         let cancelled = await dropFare(s, input), closedBy = null;
         let a = await choose(s, input, 'fare').catch((e) => { if (e.detail?.closedBy === undefined) throw e; closedBy = e.detail.closedBy; return null; });
@@ -324,9 +324,9 @@ function pauseScenario(kind) {
           a = await choose(s, input, 'fare');
         }
         const b = await choose(s, input, 'fare');
-        if (a.fare !== 'pickup') throw new StepFailed(`"Start taxi fare" left the fare at "${a.fare}"`, { a });
+        if (a.fare !== 'pickup') throw new StepFailed(`The menu's fare button left the fare at "${a.fare}"`, { a });
         // (the shift books its next rider by itself after a while: a cancel is the booking gone, or a new one)
-        if (b.fare === 'pickup' && b.trip === a.trip) throw new StepFailed('A second "Start taxi fare" did not cancel the booking', { b });
+        if (b.fare === 'pickup' && b.trip === a.trip) throw new StepFailed('The menu\'s fare button, pressed again, did not cancel the booking', { b });
         return { booked: a.fare, after: b.fare, presses: a.presses, cancelled, menuClosedByBooking: closedBy };
       });
 

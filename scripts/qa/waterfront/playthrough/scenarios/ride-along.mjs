@@ -55,7 +55,7 @@ function scenarioFor(start, name) {
           if (atStop > 120) return `the taxi stood at the ${v.fare.phase === 'pickup' ? 'pickup' : 'drop-off'} for 2 minutes (rider ${v.fare.passenger ?? 'none'})`;
           return stood > 120 ? `the taxi stood for 2 minutes with nothing to wait for (fare ${v.fare.phase}, rider ${v.fare.passenger ?? 'none'})` : null;
         } });
-        const result = { metres: Math.round(metres), rides: v.earnings.rides - v0.earnings.rides, cents: v.earnings.cents - v0.earnings.cents, rescues: v.sticky?.stalls ?? null, gaveUp: v.sticky?.gaveUp ?? null,
+        const result = { metres: Math.round(metres), rides: v.earnings.rides - v0.earnings.rides, cents: v.earnings.cents - v0.earnings.cents, rescues: v.sticky?.stalls ?? null, gaveUp: v.sticky?.gaveUp ?? null, shiftNotes: v.sticky?.total?.n ?? 0,
           longestStandSeconds: Math.round(longest), longestStandAt: where };
         if (result.rides < 1) throw new StepFailed(`No fare was paid in ${RIDE_SECONDS / 60} minutes of ride along (the taxi drove ${result.metres} m)`, result);
         if (result.metres < 1500) throw new StepFailed(`The taxi drove only ${result.metres} m in ${RIDE_SECONDS / 60} minutes`, result);
