@@ -1,9 +1,8 @@
 // The picture of the small phone game: renderer, light, sky, water and the surface materials of the full game.
 // The looks come from the full game's own modules (atmosphere.js, city/surface.js), so both show the same city.
 import * as T from 'three';
-import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
-import { createAtmosphere } from '../atmosphere.js';
 import { evenLight } from './looks/even-light.mjs';
+import { loadReflection } from './looks/reflection.mjs';
 import { createPhoneSky } from './looks/sky.js';
 import { createCityMaterials } from '../city/surface.js';
 import { installFirstVertex } from '../air-perf/first-vertex.js';
@@ -14,7 +13,7 @@ import { loadFacadeTextures } from '../../src/render/facade-textures.ts';
 import { loadWindowAtlas } from '../../src/render/window-atlas.ts';
 import { looseAssets } from '../../src/io/assets.ts';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
-import reflectionUrl from '../assets/urban_street_01_512.hdr?url';
+import reflectionUrl from './looks/reflection.webp?url';
 
 const SHADOW = Object.freeze({ px: 2048, half: 46, ahead: 24 });
 
@@ -56,7 +55,7 @@ export function createScene(canvas, { ratio = 3, pixels = PIXELS, antialias = tr
 
 /** Sky, clouds, sun, far hills and the Bay. */
 export async function createSky({ scene, renderer }, { shadows = true, land = true, plain = true } = {}) {
-  const sky = plain ? await createPhoneSky(scene, { shadows }) : createAtmosphere(scene, renderer, { surveyedIsland: true, environment: false, shadows, landforms: land });
+  const sky = plain ? await createPhoneSky(scene, { shadows }) : (await import('../atmosphere.js')).createAtmosphere(scene, renderer, { surveyedIsland: true, environment: false, shadows, landforms: land });
   sky.setWeather?.('clear', { instant: true });
   fcUniforms.fcWet.value = .06; fcUniforms.fcNight.value = .04;
   const sun = scene.getObjectByName('atmosphere-sun');
@@ -91,16 +90,20 @@ export async function createSky({ scene, renderer }, { shadows = true, land = tr
 
 /** The street mirrored in car paint and glass (Poly Haven, CC0). */
 export async function addReflection({ scene, renderer }, { strength = .34, even = true } = {}) {
-  const hdr = await new HDRLoader().loadAsync(reflectionUrl), generator = new T.PMREMGenerator(renderer), target = generator.fromEquirectangular(hdr);
+  const hdr = await loadReflection(reflectionUrl), generator = new T.PMREMGenerator(renderer), target = generator.fromEquirectangular(hdr);
   if (even) evenLight(hdr);
   hdr.dispose(); generator.dispose();
   scene.environment = target.texture; scene.environmentIntensity = strength;
   return target;
 }
 
-/** The city's road, ground and wall materials with their pictures. pictures: 'high' or 'low'. */
-export async function loadSurfaces({ pictures = 'high', anisotropy = 8, scans = true } = {}) {
-  const materials = createCityMaterials({ streetWear: true }), shared = materials.shared, assets = looseAssets(CITY_ASSET_ROOT), bytes = (path) => assets.bytes(path);
+/** What the light walls never read (looks/walls.js LEFT_OUT): rooms at night, and the older rooms. A gray square of 8 points stands in. */
+const UNREAD = /\/(window-atlas-night-1k|room-test-(day|night))\.webp$/, SQUARE = 'UklGRh4AAABXRUJQVlA4TBEAAAAvB8ABAAdQwAIWsP+BiOh/AAA=';
+
+/** The city's road, ground and wall materials with their pictures. pictures: 'high' or 'low'; lightWalls: looks/walls.js draws the walls. */
+export async function loadSurfaces({ pictures = 'high', anisotropy = 8, scans = true, lightWalls = false } = {}) {
+  const materials = createCityMaterials({ streetWear: true }), shared = materials.shared, assets = looseAssets(CITY_ASSET_ROOT);
+  const bytes = async (path) => (lightWalls && UNREAD.test(path) ? Uint8Array.from(atob(SQUARE), (c) => c.charCodeAt(0)) : assets.bytes(path));
   const surfaces = scans ? loadSurfaceTextures(shared, bytes, { anisotropy, tier: pictures }) : null; // (six pictures of asphalt and concrete, only for the full city's road and ground)
   const facades = loadFacadeTextures(shared, bytes, { anisotropy, tier: 'low' }); // (no wall is nearer than 8 m: its finer pictures, 50 MB, were never seen)
   const windows = loadWindowAtlas(shared, bytes, { anisotropy, tier: 'low' });

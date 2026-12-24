@@ -123,28 +123,36 @@ export function createStack(px, layers, srgb, anisotropy) {
   return texture;
 }
 
-/**
- * Put every layer of a stack on the GPU, one picture at a time, so that no more than one decoded picture is held.
- * `layers`: [[offset, length]] of WebP files inside `bytes`.
- */
-export async function fillStack(renderer, texture, bytes, layers, { decode = createImageBitmap } = {}) {
-  const gl = renderer.getContext(), px = texture.image.width, state = renderer.state;
-  const levels = Math.floor(Math.log2(px)) + 1, handle = gl.createTexture();
-  const bind = () => { state.activeTexture(gl.TEXTURE0); state.bindTexture(gl.TEXTURE_2D_ARRAY, handle); };
+/** The empty layers of a stack on the GPU, and how they are read. */
+function storage(gl, texture, bind, px, depth) {
   bind();
-  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, levels, texture.colorSpace === T.SRGBColorSpace ? gl.SRGB8_ALPHA8 : gl.RGBA8, px, px, Math.max(1, layers.length));
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.floor(Math.log2(px)) + 1, texture.colorSpace === T.SRGBColorSpace ? gl.SRGB8_ALPHA8 : gl.RGBA8, px, px, depth);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
   const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
   if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(texture.anisotropy, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+}
+
+/**
+ * Put every layer of a stack on the GPU, `most` pictures at a time, so that no more decoded pictures than that are held.
+ * `layers`: [[offset, length]] of WebP files inside `bytes`; [offset, length, px] is a small picture that is drawn as large
+ * as the layer. A stack can be filled in two steps: the second one gives `from`, the number of its first layer (the stack was
+ * made for all of them: createStack), and may give a small picture's layer again, whole.
+ */
+export async function fillStack(renderer, texture, bytes, layers, { decode = createImageBitmap, from = 0, most = 1 } = {}) {
+  const gl = renderer.getContext(), { width: px, depth } = texture.image, state = renderer.state;
+  const handle = texture.sourceTexture ?? gl.createTexture();
+  const bind = () => { state.activeTexture(gl.TEXTURE0); state.bindTexture(gl.TEXTURE_2D_ARRAY, handle); };
+  if (!texture.sourceTexture) storage(gl, texture, bind, px, depth);
+  const opened = [], open = ([at, length, small]) => decode(new Blob([bytes.subarray(at, at + length)], { type: 'image/webp' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none', ...(small ? { resizeWidth: px, resizeHeight: px, resizeQuality: 'medium' } : {}) });
   for (let i = 0; i < layers.length; i++) {
-    const [at, length] = layers[i];
-    const bitmap = await decode(new Blob([bytes.subarray(at, at + length)], { type: 'image/webp' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    while (opened.length < most && i + opened.length < layers.length) opened.push(open(layers[i + opened.length]));
+    const bitmap = await opened.shift();
     bind();
     state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); state.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, px, px, 1, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, from + i, px, px, 1, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
     bitmap.close?.();
   }
   bind();

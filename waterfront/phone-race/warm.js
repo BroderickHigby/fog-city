@@ -24,13 +24,14 @@ export function steadyShadows(scene) {
  */
 export function onePass(scene) { scene.traverse((it) => { for (const material of [it.material].flat()) if (material) material.forceSinglePass = true; }); }
 
-/** One frame with one mesh of every kind (the same material and the same corners), wherever it stands. Changes nothing else. */
-export function drawEveryKind(renderer, scene, camera) {
+/** One frame with one mesh of every kind (the same material and the same corners), wherever it stands. Changes nothing else. `only`: a Set of the meshes to draw. */
+export function drawEveryKind(renderer, scene, camera, only = null) {
   const seen = new Map(), before = [];
   scene.traverse((it) => {
     before.push([it, it.visible, it.frustumCulled, it.count]);
     it.visible = true;
     if (!it.isMesh) return;
+    if (only && !only.has(it)) { it.visible = false; return; }
     const kinds = seen.get(it.material) ?? new Map(), corners = it.geometry.attributes.position, had = kinds.get(corners) ?? 0, kind = it.castShadow ? 2 : 1;
     it.visible = !(had & kind);
     kinds.set(corners, had | kind); seen.set(it.material, kinds);

@@ -1,0 +1,13 @@
+{
+ "waterfront/phone-race/car/foschia-spider.glb": "81eb32e8c7583ae02b98577f6becfc7e4207624585a3b6323c1dfcfb3bb6d3d6",
+ "waterfront/phone-race/car/foschia-driver.glb": "e49f2b37894c30d0c2bed2f8a226fc48149b2c5f12b64868c2fbff9483e72f8e",
+ "public/models/waterfront-fleet/riptide-spider.lod0.glb": "f787e8a89991128f975b46f54668e5880977f53a43668e19022ee7b417265e8e",
+ "public/models/waterfront-fleet/riptide-spider.glb": "e4cb19098513ef43fa4ef89c3159d83c54e822d96b6017e5e7adc25b23c03dd7",
+ "public/models/waterfront-fleet/riptide-spider.lod2.glb": "369df9384e35e11e09675ba0797ca77001848bc17f0268840352c0811d5956bc",
+ "public/models/waterfront-fleet/longshore-roadster.lod0.glb": "44278e78812574bb150791269b02feea85bbac2760df37f51ad8b3d044e5f150",
+ "public/models/waterfront-fleet/longshore-roadster.glb": "5f3e8c7730a2961883016ed81025d6a7773cdb1a2d91f3685f3b306792f4a5d7",
+ "public/models/waterfront-fleet/longshore-roadster.lod2.glb": "b984600e0b611f2d1eb4297c5d8bc041045be8a3b06dfde545b0a8e3d9ce47ed",
+ "public/models/waterfront-fleet/sedan.lod2.glb": "590fb72bc2989e28e9174b81d3dfd10448c6fd9aa7c4688c7c16e51d4b6bd384",
+ "public/models/waterfront-fleet/compact-hatch.lod2.glb": "dfbfcb138b5b28c2e922cc7cace3f41b064eae0738934acec78bedd1372489bd",
+ "public/models/waterfront-fleet/utility-suv.lod2.glb": "bb96ddeec793a4b3411d3b8fb5655a8985eda1b44b6020f814cd4b24aec751c1"
+}

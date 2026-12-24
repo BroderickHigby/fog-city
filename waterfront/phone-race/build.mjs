@@ -1,15 +1,21 @@
-// Builds the small phone game into a folder of its own: node waterfront/phone-race/build.mjs EMPTY_DIR
+// Builds the small phone game into a folder of its own: node waterfront/phone-race/build.mjs EMPTY_DIR [--web]
 //
 // The folder holds everything the game needs (about 30 MB) and nothing of the full city. The iPhone and iPad app carries
-// it, and a web server can serve it as it is.
+// it, and a web server can serve it as it is. With --web it is made for a visitor who waits for every byte: the street in two
+// smaller parts (scripts/assets/phone-street-web.mjs), smaller car files (scripts/assets/phone-cars.mjs), a program without
+// what this race never runs, and a page that asks for the files of the start itself (ahead.mjs).
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { build } from 'vite';
+import { askAhead } from './ahead.mjs';
 
-const root = path.dirname(fileURLToPath(import.meta.url)), top = path.resolve(root, '../..');
-const outDir = path.resolve(process.argv[2] ?? path.join(top, 'dist/phone'));
+const root = path.dirname(fileURLToPath(import.meta.url)), top = path.resolve(root, '../..'), web = process.argv.includes('--web');
+const outDir = path.resolve(process.argv.slice(2).find((it) => !it.startsWith('--')) ?? path.join(top, 'dist/phone'));
 
 /** The files of public/ that the small game reads (as city-assets/, where the full game's build puts them too). */
 export const PUBLIC_FILES = Object.freeze([
@@ -23,22 +29,63 @@ export const PUBLIC_FILES = Object.freeze([
   'audio/engine/manifest.json',
 ]);
 
+/** What the start asks for, in the order in which main.js needs it (names without the build's hash). [before the title view, behind it] */
+const START = [[
+  'data/world.colliders.bin', 'data/boundary.json', 'data/street.json', 'data/route.json', 'far-land.bin', 'reflection.webp',
+  'window-atlas-day-1k.webp', 'facade-kit.json', 'facade-kit-albedo-low.webp', 'facade-kit-detail-low.webp', 'street-list.json', 'street-pictures.bin', 'street-shapes.bin',
+  'sedan.lod2.glb', 'utility-suv.lod2.glb', 'compact-hatch.lod2.glb', 'foschia-spider.glb', 'foschia-driver.glb', 'riptide-spider.glb', 'riptide-spider.lod2.glb', 'longshore-roadster.glb', 'longshore-roadster.lod2.glb',
+], ['street-more-list.json', 'street-more-pictures.bin', 'street-more-shapes.bin', 'riptide-spider.lod0.glb', 'longshore-roadster.lod0.glb']];
+
+/** Parts of the full city's program that this race imports and never runs: [file, what stands in for it on the website]. */
+const NEVER_RUN = [
+  ['src/render/node-materials.ts', 'export const isGpuMaterialsEnabled = () => false, createGpuGrassMaterial = () => { throw new Error("not in the small race"); };'], // (WebGPU)
+  ['waterfront/landscape/fort-point-cover.js', 'export const installFortPointCover = () => {};'], // (the lawn at Fort Point: the race ends 2 miles before it, and looks/ground.js draws the ground)
+];
+const cars = web ? (await import('../../scripts/assets/phone-cars.mjs')).readyCars() : {}, carAt = (file) => cars[path.relative(top, file).split(path.sep).join('/')] ?? file;
+const forTheWeb = {
+  name: 'small-race-for-the-web', enforce: 'pre',
+  async resolveId(id, from) { if (/\/car\/[\w-]+\.glb\?url$/.test(id) && from) { const file = path.resolve(path.dirname(from), id.split('?')[0]), copy = carAt(file); if (copy !== file) return `${copy}?url`; } return null; },
+  load(id) { const at = path.relative(top, id.split('?')[0]).split(path.sep).join('/'), found = NEVER_RUN.find(([file]) => file === at); return found ? found[1] : null; },
+};
+
 await fs.mkdir(outDir, { recursive: true });
 if ((await fs.readdir(outDir)).length) throw Error('The output folder must be empty: ' + outDir);
 await build({
-  configFile: false, root, publicDir: false, base: './', logLevel: 'warn',
+  configFile: false, root, publicDir: false, base: './', logLevel: 'warn', plugins: web ? [forTheWeb] : [],
   build: {
     outDir, emptyOutDir: false, reportCompressedSize: false, target: 'es2022', chunkSizeWarningLimit: 4000,
     ...(process.env.FC_PROFILE_BUILD ? { minify: false } : {}),
   },
 });
 const copy = async (from, to) => { await fs.mkdir(path.dirname(to), { recursive: true }); await fs.copyFile(from, to); };
-for (const file of PUBLIC_FILES) await copy(path.join(top, 'public', file), path.join(outDir, 'city-assets', file));
+for (const file of PUBLIC_FILES) await copy(carAt(path.join(top, 'public', file)), path.join(outDir, 'city-assets', file));
 const engines = JSON.parse(await fs.readFile(path.join(top, 'public/audio/engine/manifest.json'), 'utf8'));
 for (const file of await fs.readdir(path.join(top, 'public/audio/engine/v8'))) await copy(path.join(top, 'public/audio/engine/v8', file), path.join(outDir, 'city-assets/audio/engine/v8', file));
 if (!engines.sets?.v8) throw Error('The engine sounds have no v8 set');
 const street = process.env.FC_PHONE_STREET ?? path.join(root, 'street');
-for (const file of ['street-list.json', 'street-shapes.bin', 'street-pictures.bin']) await copy(path.join(street, file), path.join(outDir, 'street', file));
+if (web) await forVisitors();
+else for (const file of ['street-list.json', 'street-shapes.bin', 'street-pictures.bin']) await copy(path.join(street, file), path.join(outDir, 'street', file));
+
+/** The street in two parts, under a name that changes with it (a page of an older release never mixes with it), and the page that asks for all of it. */
+async function forVisitors() {
+  const { forTheWeb: inTwoParts, isReady, startOfRace, WEB_FILES: names } = await import('../../scripts/assets/phone-street-web.mjs'), made = isReady(street, path.join(street, 'web')), parts = made ? path.join(street, 'web') : await fs.mkdtemp(path.join(os.tmpdir(), 'phone-street-')); // (made once and stored beside it, or made here)
+  if (!made) await inTwoParts(street, parts, { eye: startOfRace() });
+  const hash = createHash('sha256');
+  for (const name of names) hash.update(await fs.readFile(path.join(parts, name)));
+  const folder = `street-${hash.digest('hex').slice(0, 10)}`;
+  for (const name of names) await copy(path.join(parts, name), path.join(outDir, folder, name));
+  if (!made) await fs.rm(parts, { recursive: true });
+  const all = (await fs.readdir(outDir, { recursive: true, withFileTypes: true })).filter((it) => it.isFile()).map((it) => path.relative(outDir, path.join(it.parentPath, it.name)).split(path.sep).join('/')), files = [];
+  for (const [wave, list] of START.entries()) for (const name of list) {
+    const base = path.posix.basename(name), at = all.filter((it) => { const own = path.posix.basename(it); return own === base || (it.startsWith('assets/') && own.replace(/-[\w-]{8}(?=\.\w+$)/, '') === base); });
+    if (at.length !== 1) throw Error(`The start asks for ${name}: ${at.length} files have this name (${at.join(', ')})`);
+    const bytes = await fs.readFile(path.join(outDir, at[0]));
+    files.push([at[0], bytes.length, /\.(json|bin|glb)$/.test(at[0]) ? gzipSync(bytes).length : bytes.length, wave]);
+  }
+  const page = path.join(outDir, 'index.html'), html = await fs.readFile(page, 'utf8'), mark = '<link rel="icon"';
+  if (!html.includes(mark)) throw Error('index.html has changed: no place for the list of files');
+  await fs.writeFile(page, html.replace(mark, () => `<meta name="street" content="./${folder}/" />\n    <script>window.__ahead = (${askAhead})(${JSON.stringify(files)});</script>\n    ${mark}`));
+}
 // The commit it was made from (ios/Tools/embed-game.sh asks for this file, and the app writes it into its launch record).
 let revision = 'unknown';
 try { revision = execFileSync('git', ['-C', top, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { /* not a checkout */ }

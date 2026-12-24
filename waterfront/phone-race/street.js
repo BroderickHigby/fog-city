@@ -8,7 +8,7 @@ import { createFarMaterial, createKitMaterials, createStack, fillStack } from '.
 import { drawStretches } from './stretches.mjs';
 
 const NAMES = { p: 'position', nr: 'normal', c: 'color', m: 'fcMat', uv: 'uv', fa: '_facade', bu: '_building', fr: '_frontage', gr: '_ground' };
-const ARRAYS = { f: Float32Array, b: Int8Array, B: Uint8Array };
+const ARRAYS = { f: Float32Array, b: Int8Array, B: Uint8Array, i: Int32Array };
 /** Which parts a test may leave out (?parts=road,ground,...). */
 export const PARTS = Object.freeze({ road: ['roadUv', 'road', 'ground', 'over', 'decal'], city: ['building', 'far'], street: ['solid', 'solid2', 'leaf', 'glass'], trees: ['treeBark', 'treeLeaf'] });
 const TREE_M = Object.freeze({ near: 20, mid: 80, hide: 900 }); // metres from the camera where each tree shape ends
@@ -20,6 +20,23 @@ const DRAWS = 12, SHADES = 16; // at most, for one class of shapes: in the pictu
 const CROWNS = Object.freeze({ '1.1': [1.5, 1.75, 1.9], '0.4': [1.4, 1.42, 1.3] });
 
 const drop = function () { this.array = null; };
+/**
+ * One stream of a class, unpacked: [type, items, at, length], and for the website's street (scripts/assets/phone-street-web.mjs)
+ * also `step`, the size of the whole numbers in it, and [places, at, length]: corners that share a place name it by its number.
+ */
+function unpack([type, items, at, length, step, places, whichAt, whichLength], corners, bytes) {
+  const kind = ARRAYS[type], width = kind.BYTES_PER_ELEMENT * items, target = new Uint8Array((places ?? corners) * width);
+  MeshoptDecoder.decodeVertexBuffer(target, places ?? corners, width, bytes.subarray(at, at + length));
+  const whole = new kind(target.buffer);
+  if (!step) return whole;
+  const out = places ? new Float32Array(corners * items) : new Float32Array(target.buffer);
+  if (!places) for (let i = 0; i < out.length; i++) out[i] = whole[i] * step; // (in the same memory)
+  else {
+    const which = new Uint32Array(corners); MeshoptDecoder.decodeIndexSequence(new Uint8Array(which.buffer), corners, 4, bytes.subarray(whichAt, whichAt + whichLength));
+    for (let i = 0; i < corners; i++) for (let k = 0, from = which[i] * items; k < items; k++) out[i * items + k] = whole[from + k] * step;
+  }
+  return out;
+}
 
 /** Take the triangles out that lie wholly where `without(x, y, z)` says so; every piece keeps its place in the list. */
 function leaveOut(entry, position, index, without) {
@@ -37,13 +54,11 @@ function leaveOut(entry, position, index, without) {
 function shapesOf(entry, bytes, kit, without = null) {
   const attributes = {};
   let size = 0;
-  for (const [key, [type, items, at, length]] of Object.entries(entry.streams)) {
-    const width = ARRAYS[type].BYTES_PER_ELEMENT * items, target = new Uint8Array(entry.corners * width);
-    MeshoptDecoder.decodeVertexBuffer(target, entry.corners, width, bytes.subarray(at, at + length));
-    const attribute = new T.BufferAttribute(new ARRAYS[type](target.buffer), items, type !== 'f');
+  for (const [key, stream] of Object.entries(entry.streams)) {
+    const array = unpack(stream, entry.corners, bytes), attribute = new T.BufferAttribute(array, stream[1], !(array instanceof Float32Array));
     attribute.onUpload(drop);
     attributes[kit && key === 'uv' ? 'fcUv' : NAMES[key]] = attribute;
-    size += target.length;
+    size += array.byteLength;
   }
   const [count, at, length] = entry.index, wide = entry.corners > 65535, target = new Uint8Array(count * (wide ? 4 : 2));
   MeshoptDecoder.decodeIndexBuffer(target, count, wide ? 4 : 2, bytes.subarray(at, at + length));
@@ -64,20 +79,23 @@ function shapesOf(entry, bytes, kit, without = null) {
 /**
  * Load the street. shared: the city's surface materials (city/surface.js). parts: a Set of PARTS names, or null for all.
  * without(x, y, z, class): true where a new piece stands in for the packed shapes.
- * Returns { group, setPlace(s), update(camera), info() }.
+ * Returns { group, setPlace(s), update(camera), info(), more }. The app has the whole street in one part, and `more` is null.
+ * The website's street comes in two (scripts/assets/phone-street-web.mjs): more(arrived) loads what the start does not show,
+ * and waits for arrived(meshes) after each class of shapes.
  */
 export async function loadStreet({ renderer, shared, base, parts = null, without = null, shadows = true, anisotropy = 4, get = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} ${url}`); return r.arrayBuffer(); }), step = () => {} }) {
-  const [list, shapeBytes, pictureBytes] = await Promise.all([
-    get(base + 'street-list.json').then((b) => JSON.parse(new TextDecoder().decode(b))),
-    get(base + 'street-shapes.bin').then((b) => new Uint8Array(b)), get(base + 'street-pictures.bin').then((b) => new Uint8Array(b)), MeshoptDecoder.ready]);
+  const open = async (name) => {
+    const [list, shapes, pictures] = await Promise.all([get(`${base}${name}-list.json`).then((b) => JSON.parse(new TextDecoder().decode(b))), ...['shapes', 'pictures'].map((kind) => get(`${base}${name}-${kind}.bin`).then((b) => new Uint8Array(b)))]);
+    return { list, shapes, pictures };
+  };
+  const [first] = await Promise.all([open('street'), MeshoptDecoder.ready]), { list } = first;
   step('street-files');
   const wanted = (cls) => !parts || Object.entries(PARTS).some(([name, classes]) => parts.has(name) && classes.includes(cls));
-  const { a, b, n } = list.pictures, uniforms = {}, memory = { pictures: 0, shapes: 0 };
-  for (const [name, stack, srgb] of [['fcA', a, true], ['fcB', b, true], ['fcN', n, false]]) {
-    const texture = createStack(stack.px, stack.layers.length, srgb, anisotropy);
-    memory.pictures += await fillStack(renderer, texture, pictureBytes, stack.layers);
-    uniforms[name] = { value: texture };
-  }
+  const stacks = Object.fromEntries(['a', 'b', 'n'].map((key) => { const { px, layers, all = layers.length } = list.pictures[key]; return [key, createStack(px, all, key !== 'n', anisotropy)]; }));
+  const uniforms = { fcA: { value: stacks.a }, fcB: { value: stacks.b }, fcN: { value: stacks.n } }, memory = { pictures: 0, shapes: 0 };
+  const atOnce = list.more ? 6 : 1; // (behind the title every picture waits for a frame of the game)
+  const dress = async ({ list, pictures }) => { for (const key in stacks) { const { layers, from } = list.pictures[key]; memory.pictures += await fillStack(renderer, stacks[key], pictures, layers, { from, most: atOnce }); } };
+  await dress(first);
   step('street-pictures');
   // (the trees have copies of their own: one material on single shapes and on many at once is set up again at every change)
   const kit = createKitMaterials(uniforms), wood = createKitMaterials(uniforms);
@@ -88,36 +106,46 @@ export async function loadStreet({ renderer, shared, base, parts = null, without
   const order = { roadUv: 1, road: 2, over: 3, ground: 4, leaf: 5, decal: 4, glass: 6 };
   Object.assign(shared.ground, { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 2 }); // (where it is as high as a walk, the walk stays on top)
   const group = new T.Group(), lists = [], trees = [];
+  let bin = -1, last = -Infinity;
+  const bits = [0, 0], seen = (p) => ((p.lo & bits[0]) | (p.hi & bits[1])) !== 0;
   group.name = 'phone-street';
   const treeShapes = {}, shade = shadows ? { [T.FrontSide]: shadeOnly(renderer, T.FrontSide), [T.DoubleSide]: shadeOnly(renderer, T.DoubleSide) } : null;
-  for (const [cls, entry] of Object.entries(list.classes)) {
-    if (!wanted(cls)) continue;
-    const material = materialOf[cls], { pieces, shape, bytes } = shapesOf(entry, shapeBytes, material.name.startsWith('phone:'), /^(building|solid|solid2|glass|over|leaf)$/.test(cls) && without ? (x, y, z) => without(x, y, z, cls) : null);
-    memory.shapes += bytes;
-    if (cls.startsWith('tree')) { treeShapes[cls] = pieces.map(shape); continue; }
-    if (!pieces.length) continue;
-    const meshes = (most, worn, more) => Array.from({ length: Math.min(most, pieces.length) }, () => {
-      const mesh = Object.assign(new T.Mesh(shape(pieces[0]), worn), { name: 'street:' + cls, matrixAutoUpdate: false, frustumCulled: false, visible: false, ...more });
-      group.add(mesh); return mesh;
-    });
-    const casts = shadows && /^(solid|building|leaf)/.test(cls) && pieces.some((p) => p.near === 1); // (2: part of a tower)
-    lists.push({ pieces, open: [], draws: meshes(DRAWS, material, { renderOrder: order[cls] ?? 0, receiveShadow: shadows && cls !== 'glass' && cls !== 'far' }),
-      shades: casts ? meshes(SHADES, shade[material.side === T.DoubleSide ? T.DoubleSide : T.FrontSide], { castShadow: true }) : null });
-    await new Promise((done) => setTimeout(done)); // (the loading picture moves on)
+  const breath = () => new Promise((done) => setTimeout(done)); // (the loading picture moves on)
+  async function add({ list, shapes }, arrived = breath) {
+    for (const [cls, entry] of Object.entries(list.classes)) {
+      if (!wanted(cls)) continue;
+      const material = materialOf[cls], { pieces, shape, bytes } = shapesOf(entry, shapes, material.name.startsWith('phone:'), /^(building|solid|solid2|glass|over|leaf)$/.test(cls) && without ? (x, y, z) => without(x, y, z, cls) : null);
+      memory.shapes += bytes;
+      if (cls.startsWith('tree')) { (treeShapes[cls] ??= []).push(...pieces.map(shape)); continue; } // (the second part counts on)
+      if (!pieces.length) continue;
+      const meshes = (most, worn, more) => Array.from({ length: Math.min(most, pieces.length) }, () => {
+        const mesh = Object.assign(new T.Mesh(shape(pieces[0]), worn), { name: 'street:' + cls, matrixAutoUpdate: false, frustumCulled: false, visible: false, ...more });
+        group.add(mesh); return mesh;
+      });
+      const casts = shadows && /^(solid|building|leaf)/.test(cls) && pieces.some((p) => p.near === 1); // (2: part of a tower)
+      const draws = meshes(DRAWS, material, { renderOrder: order[cls] ?? 0, receiveShadow: shadows && cls !== 'glass' && cls !== 'far' });
+      const shades = casts ? meshes(SHADES, shade[material.side === T.DoubleSide ? T.DoubleSide : T.FrontSide], { castShadow: true }) : null;
+      lists.push({ pieces, open: pieces.filter(seen), draws, shades });
+      await arrived([...draws, ...(shades ?? [])]);
+    }
   }
+  await add(first);
   // --- trees: every place once, the shape by its distance ---
-  if (wanted('treeLeaf')) {
-    const kinds = new Map();
+  const meshesOf = ({ lods, shades }) => [...lods.flat(), ...shades];
+  /** The website's second part names every tree, and has the shapes for close up: all of them are planted anew. */
+  function plant({ places, kinds }) {
+    const old = trees.splice(0).flatMap(meshesOf), byKind = new Map();
+    for (const mesh of old) { group.remove(mesh); mesh.dispose(); }
     // The first tall kind has so few leaves that it falls apart into loose dark patches: the full one stands in for it.
-    for (const [packed, lo, hi, tint, ...m] of list.trees.places) {
-      const kind = packed === '1' && list.trees.kinds['1.1'] ? '1.1' : packed;
-      if (!kinds.has(kind)) kinds.set(kind, { places: [], lods: [] });
-      kinds.get(kind).places.push({ lo, hi, x: m[9], y: m[10], z: m[11], tint: tint ? new T.Color(...tint.map((v) => Math.pow(v, 1 / 2.2))) : null, crown: CROWNS[kind] ? new T.Color(...(tint ?? [1, 1, 1]).map((v, i) => Math.pow(v, 1 / 2.2) * CROWNS[kind][i])) : null,
+    for (const [packed, lo, hi, tint, ...m] of places) {
+      const kind = packed === '1' && kinds['1.1'] ? '1.1' : packed;
+      if (!byKind.has(kind)) byKind.set(kind, { places: [], lods: [] });
+      byKind.get(kind).places.push({ lo, hi, x: m[9], y: m[10], z: m[11], tint: tint ? new T.Color(...tint.map((v) => Math.pow(v, 1 / 2.2))) : null, crown: CROWNS[kind] ? new T.Color(...(tint ?? [1, 1, 1]).map((v, i) => Math.pow(v, 1 / 2.2) * CROWNS[kind][i])) : null,
         matrix: new T.Matrix4().set(m[0], m[3], m[6], m[9], m[1], m[4], m[7], m[10], m[2], m[5], m[8], m[11], 0, 0, 0, 1) });
     }
-    for (const [kind, k] of kinds) {
+    for (const [kind, k] of byKind) {
       for (const lod of [0, 1, 2]) {
-        const shape = list.trees.kinds[kind][lod];
+        const shape = kinds[kind][lod];
         k.lods[lod] = shape ? Object.entries(shape).filter(([, i]) => i >= 0).map(([part, i]) => {
           const cls = part === 'bark' ? 'treeBark' : 'treeLeaf', mesh = new T.InstancedMesh(treeShapes[cls][i], materialOf[cls], k.places.length);
           mesh.name = `street:tree-${kind}:${lod}:${part}`; mesh.instanceMatrix.setUsage(T.DynamicDrawUsage); mesh.setColorAt(0, new T.Color(1, 1, 1));
@@ -126,19 +154,21 @@ export async function loadStreet({ renderer, shared, base, parts = null, without
         }) : [];
       }
       // The shadow: a crown of few large cards (phone-thin.mjs) and the far trunk. The near tree would cost as much again as its picture.
-      const { bark, leaves } = list.trees.kinds[kind].shade ?? list.trees.kinds[kind][0];
+      const { bark, leaves } = kinds[kind].shade ?? kinds[kind][0];
       k.shades = shadows ? [treeShapes.treeBark[bark], treeShapes.treeLeaf[leaves]].filter(Boolean).map((shape) => {
         const mesh = Object.assign(new T.InstancedMesh(shape, shade[T.DoubleSide], k.places.length), { name: `street:tree-${kind}:shade`, count: 0, visible: false, frustumCulled: false, castShadow: true });
         mesh.instanceMatrix.setUsage(T.DynamicDrawUsage); group.add(mesh); return mesh;
       }) : [];
       trees.push(k);
     }
+    last = -Infinity; // (the next picture has them in their places)
+    return trees.flatMap(meshesOf);
   }
+  if (wanted('treeLeaf')) plant(list.trees);
   group.updateMatrixWorld(true); group.updateMatrixWorld = () => {}; // (nothing of it ever moves)
   step('street-shapes');
 
-  let bin = -1, last = -Infinity;
-  const bits = [0, 0], forward = new T.Vector3(), seen = (p) => ((p.lo & bits[0]) | (p.hi & bits[1])) !== 0;
+  const forward = new T.Vector3();
   /** The player is at `s` metres of the route: show what can be seen from there. */
   function setPlace(s) {
     const at = Math.max(0, Math.floor(s / list.bin));
@@ -182,5 +212,10 @@ export async function loadStreet({ renderer, shared, base, parts = null, without
       lods.forEach((meshes, lod) => { for (const mesh of meshes) { mesh.count = count[lod]; mesh.visible = count[lod] > 0; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; } });
     }
   }
-  return { group, setPlace, update, info: () => ({ pieces: lists.reduce((sum, it) => sum + it.pieces.length, 0), shown: lists.reduce((sum, it) => sum + it.open.length, 0), draws: lists.reduce((sum, it) => sum + it.draws.filter((m) => m.visible).length, 0), trees: trees.reduce((sum, k) => sum + k.places.length, 0), picturesMB: Math.round(memory.pictures / 1e6), shapesMB: Math.round(memory.shapes / 1e6) }) };
+  const more = list.more ? async (arrived) => {
+    const part = await open(list.more);
+    await dress(part); await add(part, arrived);
+    if (wanted('treeLeaf')) await arrived(plant(part.list.trees));
+  } : null;
+  return { group, setPlace, update, more, info: () => ({ pieces: lists.reduce((sum, it) => sum + it.pieces.length, 0), shown: lists.reduce((sum, it) => sum + it.open.length, 0), draws: lists.reduce((sum, it) => sum + it.draws.filter((m) => m.visible).length, 0), trees: trees.reduce((sum, k) => sum + k.places.length, 0), picturesMB: Math.round(memory.pictures / 1e6), shapesMB: Math.round(memory.shapes / 1e6) }) };
 }

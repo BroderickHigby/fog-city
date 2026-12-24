@@ -66,17 +66,26 @@ function createBatch(source, finished, shadows, thrower = null) {
   };
 }
 
-/** createRivals({ scene, entries, shadows }): { frame(list, viewer, dt), root(key), info() }; list: [{ key, entry, pose, susp }]. */
-export async function createRivals({ scene, entries, shadows = true }) {
+/**
+ * createRivals({ scene, entries, shadows, later }): { frame(list, viewer, dt), more, root(key), info() }; list: [{ key, entry, pose, susp }].
+ * later: the website gets the full models behind the title: more(arrived) loads them and waits for arrived(meshes) after each
+ * one. Until then the middle shape stands in. Without `later` everything is here at once, and `more` is null.
+ */
+export async function createRivals({ scene, entries, shadows = true, later = false }) {
   const finished = new Map(), files = new Map(), batches = [], cars = new Map();
+  const put = (id, level, source, thrower) => {
+    const batch = createBatch(source, finished, shadows, thrower);
+    files.get(id)[level] = batch; scene.add(batch.group); batches.push(batch);
+    return batch.group.children;
+  };
+  const near = async (id) => { const source = await rivalNear(id); return put(id, 'near', source, shadows ? await vehicleFamily(id) : null); }; // (a near car throws the shadow of the lighter shape)
   for (const id of new Set(entries.map((entry) => entry.model))) {
-    const [near, mid, far] = await Promise.all([rivalNear(id), vehicleFamily(id), vehicleFamilyFar(id)]), set = {};
-    for (const [level, source] of Object.entries({ near, mid, far })) {
-      set[level] = createBatch(source, finished, shadows, shadows && level !== 'far' ? mid : null); // (a near car throws the shadow of the lighter shape)
-      scene.add(set[level].group); batches.push(set[level]);
-    }
-    files.set(id, set);
+    files.set(id, {});
+    if (!later) await near(id);
+    const [mid, far] = await Promise.all([vehicleFamily(id), vehicleFamilyFar(id)]);
+    put(id, 'mid', mid, shadows ? mid : null); put(id, 'far', far, null);
   }
+  const more = later ? async (arrived) => { for (const id of files.keys()) await arrived(await near(id)); } : null;
   const under = new T.InstancedMesh(new T.PlaneGeometry(2.45, 5.2).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ name: 'phone-rival-shadow', color: 0, alphaMap: shadowPicture(4), transparent: true, opacity: .78, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -12 }), VIEW.most);
   under.name = 'phone-rivals:under'; under.renderOrder = 5; under.frustumCulled = false; under.count = 0; scene.add(under);
   const lift = new T.Matrix4().makeTranslation(0, .02, 0), m = new T.Matrix4();
@@ -96,12 +105,13 @@ export async function createRivals({ scene, entries, shadows = true }) {
         c.roll = (c.roll + (p.speed ?? 0) * dt / .34) % (2 * Math.PI); c.level = level[i];
         if (!level[i]) return;
         c.chassis.visible = true; placeVehicle(c.chassis, c.body, p, it.susp, null, LIFT_M); c.chassis.updateMatrixWorld(true);
-        files.get(it.entry.model)[level[i]].add(c.body.matrixWorld, c.color, c.roll, p.steer ?? 0);
+        const shapes = files.get(it.entry.model); (shapes[level[i]] ?? shapes.mid).add(c.body.matrixWorld, c.color, c.roll, p.steer ?? 0);
         if (away[i] < 120 && n < VIEW.most) under.setMatrixAt(n++, m.multiplyMatrices(c.chassis.matrixWorld, lift));
       });
       under.count = n; under.visible = n > 0; under.instanceMatrix.needsUpdate = true;
       for (const b of batches) b.end();
     },
+    more,
     root: (key) => cars.get(key)?.chassis ?? null,
     info: () => ({ cars: [...cars].map(([key, c]) => ({ key, level: c.level })) }),
   };

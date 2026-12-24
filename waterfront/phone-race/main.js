@@ -11,11 +11,12 @@
 //   ?cost=1           with ?drive=1: what each part of the street costs, place by place (cost.js), and no race
 //   ?perf=1           window.__phoneRace: the game's own objects, to look into it
 import * as T from 'three';
-import { createPhoneRace, DT, HZ } from './race.mjs';
+import { countWaits } from './ahead.mjs';
+import { createPhoneRace, DT, HZ, RULES } from './race.mjs';
 import { FILES, readPhoneRace } from './data/read.mjs';
 import { addReflection, createScene, createSky, loadSurfaces } from './scene.js';
 import { loadStreet } from './street.js';
-import { createPlayerCar, shrinkPictures, PLAYER_RIG } from './cars.js';
+import { createPlayerCar, shadowPicture, shrinkPictures, PLAYER_RIG } from './cars.js';
 import { createEffects } from './effects.js';
 import { build as buildRoad } from './looks/road.js';
 import { build as buildFronts } from './looks/fronts.js';
@@ -31,6 +32,7 @@ import PARKED from './looks/parked.json';
 import { lightGround } from './looks/ground.js';
 import { weatherWalks } from './looks/surfaces.js';
 import { dressHomes } from './looks/homes.js';
+import { loadPicture } from './looks/picture.js';
 import { lightWalls } from './looks/walls.js';
 import { useDayWalls } from './day-walls.js';
 import { replaced } from './looks/fronts-kit.mjs';
@@ -51,13 +53,14 @@ import { drawEveryKind, onePass, steadyShadows } from './warm.js';
 const query = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
 const number = (key, fallback) => { const v = Number(query.get(key)); return query.has(key) && Number.isFinite(v) ? v : fallback; };
 const DATA = import.meta.glob('./data/*.{json,bin}', { eager: true, query: '?url', import: 'default' });
-const STREET = new URL('./street/', document.baseURI).href;
+const STREET = new URL(document.querySelector('meta[name="street"]')?.content ?? './street/', document.baseURI).href; // (the website's build gives it another name: build.mjs --web)
 const drives = query.get('drive') === '1', minutes = number('minutes', 0), shadows = query.get('shadows') !== '0';
 // On this street every rival drives one of the two sports cars, each in the driver's own color: two models instead of five
 // are less to load and to hold, and leave room for their full shapes up close.
 const DRAWN = Object.freeze({ 'taxi-sedan': 'longshore-roadster', 'utility-suv': 'longshore-roadster', 'compact-hatch': 'riptide-spider', sedan: 'riptide-spider' }), drawn = (entry) => (DRAWN[entry.model] ? { ...entry, model: DRAWN[entry.model] } : entry);
 const PICTURE = 'fogcity.phone.picture'; // (the size of the picture that this device holds at 60 frames a second)
 const BUILD = new URL(import.meta.url).pathname.split('/').pop(); // (another build draws at another price: it finds the size anew)
+const ahead = window.__ahead ?? null; // (the website asks for the files of the start itself: ahead.mjs)
 const parts = query.has('parts') ? new Set(query.get('parts').split(',').filter(Boolean)) : null;
 
 const hud = createHud(), trace = createTrace(), sound = createSound({ quiet: drives && query.get('loud') !== '1' }), credits = createCredits();
@@ -83,7 +86,10 @@ const file = async (name, how) => {
 async function boot() {
   hud.show('load'); trace.step('open', { screen: `${innerWidth}x${innerHeight}@${devicePixelRatio}`, drive: drives });
   const steps = ['data', 'light', 'surfaces', 'street-files', 'street-pictures', 'street-shapes', 'cars', 'ready'];
-  const step = (name, more) => { trace.step(name, more); hud.loading((steps.indexOf(name) + 1) / steps.length); };
+  let ready = 0;
+  const bar = () => hud.loading(!ahead ? ready : ready < 1 ? ahead.part(ready) : ahead.later());
+  const step = (name, more) => { trace.step(name, more); ready = (steps.indexOf(name) + 1) / steps.length; bar(); };
+  if (ahead) { ahead.here(bar); loadPicture(); shadowPicture(4); } // (these two come as pictures, not as files: ask for them now)
 
   const [pack, boundary, street, raceFile] = await Promise.all([file(FILES[0], 'arrayBuffer').then((b) => new Uint8Array(b)), ...FILES.slice(1).map((name) => file(name, 'json'))]);
   const data = readPhoneRace({ pack, boundary, street, race: raceFile });
@@ -104,7 +110,7 @@ async function boot() {
   await addReflection(view, { even: query.get('even') !== '0' });
   step('light');
   const wear = query.get('looks') !== '0' && query.get('wear') !== '0';
-  const shared = await loadSurfaces({ pictures: query.get('pictures') === 'low' ? 'low' : 'high', scans: !wear });
+  const shared = await loadSurfaces({ pictures: query.get('pictures') === 'low' ? 'low' : 'high', scans: !wear, lightWalls: wear && !query.get('walls') });
   if (wear) await lightGround(shared);
   // (?walls=day: the city's own wall program, by day; ?walls=full: all of it)
   if (wear && !query.get('walls')) lightWalls(shared);
@@ -118,9 +124,9 @@ async function boot() {
   if (query.get('even') !== '0') matteStreet(scene);
   const player = await createPlayerCar(view, { lift: .205 }), effects = createEffects(scene, player.body, race.ground);
   const models = new Map(race.entries.map((entry) => [entry, drawn(entry)])), driven = [...models.values(), ...race.rivals.map((it) => models.get(it.entry) ?? drawn(it.entry))];
-  // (nothing loads after the start: every shape of every rival's car is here first)
-  await shrinkPictures(await Promise.all([...new Set(driven.map((entry) => entry.model))].flatMap((id) => [rivalNear(id), vehicleFamily(id), vehicleFamilyFar(id)])));
-  const rivals = await createRivals({ scene, entries: driven, shadows });
+  // (nothing loads during a race: every shape of every rival's car is here before it, on the website the full ones behind the title)
+  await shrinkPictures(await Promise.all([...new Set(driven.map((entry) => entry.model))].flatMap((id) => [...(ahead ? [] : [rivalNear(id)]), vehicleFamily(id), vehicleFamilyFar(id)])));
+  const rivals = await createRivals({ scene, entries: driven, shadows, later: !!ahead });
   step('cars', { ...streetView.info(), looks: looks.map((it) => it.info()) });
 
   const follow = createChase(camera, data.world);
@@ -131,12 +137,18 @@ async function boot() {
 
   const began = performance.now(), IDLE = Object.freeze({ throttle: 0, brake: 1, steer: 0, drift: false, boost: false });
   let last = began, waiting = 0, held = false, reset = true, input = IDLE, clock = 0, over = 0, done = false, padA = false, padMenu = false, rounds = 0;
+  // The website shows the title when the start of the street is there, and the rest comes behind it (`more` in street.js and
+  // rivals.js). The race waits on the grid until all of it is here: the count begins when that is expected at its end.
+  const fresh = [], late = [streetView, rivals].filter((it) => it.more);
+  let whole = !late.length;
+  const early = () => !whole && countWaits(race, ahead?.seconds());
   function go() {
     if (race.phase === 'grid') race.start(); else if (race.phase === 'done') race.again(); else return;
     begin();
   }
   function begin() { governor?.rest(); rounds++; reset = true; over = 0; controls.clear(); effects.clear(); sound.start(); hud.show('race'); }
   function tick() {
+    if (early()) return;
     const c = race.car, own = race.phase === 'race' || race.phase === 'count';
     input = drives ? race.autopilot() : own ? controls.read(c.speed, DT) : IDLE;
     race.step(input);
@@ -188,7 +200,7 @@ async function boot() {
     clock += dt;
     const { pose, springs } = race.pose(alpha), title = race.phase === 'grid';
     show(pose, springs, race.progress.best, dt, alpha, title);
-    if (!title) { hud.race(race, pose.speed); hud.count(race.count); }
+    if (!title) { const waits = early() && race.count === RULES.count; hud.race(race, pose.speed); hud.count(waits ? 0 : race.count); document.body.classList.toggle('waits', waits); }
     sound.frame(race.phase === 'race' || race.phase === 'done');
   }
   /** For tests: the picture from the car, standing `s` metres along the route. */
@@ -210,6 +222,7 @@ async function boot() {
     if (!held && !done) {
       waiting = Math.min(waiting + ms / 1000, 5 * DT);
       while (waiting >= DT) { tick(); waiting -= DT; }
+      if (fresh.length) { const [meshes, drawn] = fresh.shift(); drawEveryKind(renderer, scene, camera, meshes); drawn(); } // (the picture below covers it)
       draw(waiting / DT, Math.min(.1, ms / 1000));
     }
     // (a controller's main button presses the button on the screen, its menu button is the pause)
@@ -261,5 +274,8 @@ async function boot() {
   hud.show('title'); last = performance.now();
   requestAnimationFrame(frame);
   if (drives) setTimeout(go, 1500);
+  if (whole) return;
+  await Promise.all(late.map((it) => it.more((meshes) => { steadyShadows(scene); onePass(scene); return new Promise((drawn) => { fresh.push([new Set(meshes), drawn]); }); })));
+  whole = true; trace.step('whole', streetView.info());
 }
 boot().catch(fail);
