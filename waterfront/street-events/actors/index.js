@@ -4,6 +4,7 @@
 //   actors.boxes      a 1 m box in any size and color: doors, signs, digits, ramps, confetti
 //   actors.coins      gold coins                        actors.robots     small delivery robots
 //   actors.unicorn    the balloon                       actors.drones     the judges
+//   actors.heap       the gold in the back of the money van
 //   actors.confetti   burst(x, y, z, { n, up, out, along, colors })
 import * as T from 'three';
 import { warm } from '../../load-time/warm.js';
@@ -14,8 +15,9 @@ import { coinGeometry } from './coins.js';
 import { robotGeometry } from './robots.js';
 import { unicornGeometry } from './unicorn.js';
 import { droneGeometry } from './drones.js';
+import { heapGeometry } from './heap.js';
 
-const SIZES = Object.freeze({ boxes: 320, coins: 64, robots: 64, unicorn: 2, drones: 6 });
+const SIZES = Object.freeze({ boxes: 320, coins: 64, robots: 64, unicorn: 2, drones: 6, heap: 1 });
 
 export function createActors({ scene, shadows = false, rand }) {
   const material = new T.MeshLambertMaterial({ vertexColors: true });
@@ -26,6 +28,7 @@ export function createActors({ scene, shadows = false, rand }) {
     robots: pool('robots', robotGeometry()),
     unicorn: pool('unicorn', unicornGeometry()),
     drones: pool('drones', droneGeometry()),
+    heap: pool('heap', heapGeometry()),
   };
   void warm(pools.boxes.mesh);
   const confetti = createConfetti(pools.boxes, { rand });

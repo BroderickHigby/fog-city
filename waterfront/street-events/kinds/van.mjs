@@ -1,0 +1,261 @@
+// The money van: a startup that spends its money as fast as it can. A cargo van bursts out of a side street ahead of you and
+// flees down your street, a huge gold coin turning on its roof, its back doors flapping, gold pouring out behind it in a line
+// that weaves from side to side. Follow the line: each coin a dollar and a note higher. Bump the van and ten coins jump out at
+// once. After some twenty seconds it has spent it all: two sad toots, the doors fall shut, the big coin rolls off its roof
+// (it is yours too), and it is an everyday van again.
+//
+// It is a real car of the traffic (traffic.mjs lend): it is struck, gives way and stops for people like every other one. What
+// is here is how fast it goes (always catchable), where in the road (round what stands there, away from who comes toward it),
+// and what it throws. No bank, no bags, no masks: nobody is robbed, the money was given to them.
+import { createMeeting } from '../meeting.mjs';
+import { createLoot } from '../loot.mjs';
+import { about, inFront, gap as gapTo, mount, times } from '../body.mjs';
+import { cue } from '../sounds.mjs';
+
+export const VAN = Object.freeze({
+  model: 'cargo-van',
+  runUp: 6.2, before: 40, window: 150, // its corner is so many s of the player's road and so many m on, or up to `window` m more
+  startS: 4, mouthS: 38, // where it waits in its side street, and how far it is from there to the corner (m)
+  slow: 11, fast: 27, crawl: 3, // m/s (25 mph, 60 mph; and when the player is far behind)
+  apart: 1.75, apartLeast: 17, apartMost: 48, // the room it likes to keep: s of the player's road, within these m
+  far: 60, lost: 150, // further ahead than `far` it waits for the player; further away than `lost` for `lostS`: it is over (m)
+  lostS: 3.5, frontS: 5, // s: out of reach; so long with the player in front of it
+  swing: 7.4, // the weave: s from one side to the other and back
+  rate: 2.6, // it moves across the road no faster than this (m/s)
+  purse: 34, every: 0.6, slowly: 1.5, // coins in it; s between two, and while the player is far
+  near: 95, // the player so near: it pours (m)
+  burst: 10, bursts: 4, rest: 1.1, // a bump: coins, how many times, s between two
+  reach: 1.7, // a coin so near the player's body is theirs (m): a line to steer for, never a hard one
+  most: 40, // coins on the road at once
+  last: 500, lastSize: 2.3, // the big coin: cents, and its size on the roof
+  chaseS: 30, allS: 60, // it is over at the latest so long after the player has come near, and after it began (s)
+  dryS: 1.0, wait: 5, // the doors are shut; the big coin is taken, or not (s)
+  tail: 9,
+});
+
+const HORN = { type: 'lowpass', hz: 1800 };
+const horn = (hz, at, hold, gain = 1) => [{ wave: 'square', hz, at, attack: 0.012, hold, release: 0.07, gain: 0.5 * gain, filter: HORN }, { wave: 'square', hz: hz * 1.26, at, attack: 0.012, hold, release: 0.07, gain: 0.4 * gain, filter: HORN }];
+/** Here I come: two toots and a run of small bells. */
+export const TOOT = cue('van-toot', 0.2, [...horn(440, 0, 0.09), ...horn(440, 0.2, 0.2), ...[1174.66, 1479.98, 1760].map((hz, i) => ({ wave: 'sine', hz, at: 0.06 + i * 0.08, release: 0.2, gain: 0.5 }))]);
+/** A bump: the money jumps. */
+export const JACKPOT = cue('van-jackpot', 0.22, [587.33, 739.99, 880, 1174.66, 1479.98, 1760].map((hz, i) => ({ wave: 'triangle', hz, at: i * 0.045, attack: 0.002, hold: 0.02, release: i === 5 ? 0.5 : 0.14 })));
+/** It is all gone. */
+export const DRY = cue('van-dry', 0.2, [...horn(330, 0, 0.16), ...horn(262, 0.3, 0.42)]);
+/** Where are you? */
+const HEY = cue('van-hey', 0.13, horn(440, 0, 0.08));
+/** A coin hops out. */
+const PLINK = cue('van-plink', 0.05, [{ wave: 'sine', hz: 2349, attack: 0.001, release: 0.07 }, { wave: 'sine', hz: 3520, at: 0.02, gain: 0.5, attack: 0.001, release: 0.05 }]);
+const CLACK = cue('van-clack', 0.16, [{ wave: 'triangle', hz: 180, glide: [90, 0.05], hold: 0.01, release: 0.05 }, { wave: 'triangle', hz: 150, glide: [80, 0.05], at: 0.11, hold: 0.01, release: 0.06 }]);
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+/** How far to each side of the middle of the road it may go (m): the parked cars and half a van off the road's half. */
+export const roomIn = (width) => clamp(width / 2 - 3.4, 0.4, 3);
+/** How fast it flees (m/s) from a player `gap` m behind it who goes at `speed`: three quarters of that, all of it with them on its bumper, and it waits for who is far behind. */
+export function fleeSpeed(gap, speed) {
+  const keep = clamp(speed * VAN.apart, VAN.apartLeast, VAN.apartMost), r = gap / keep;
+  const share = r < 0.6 ? 1.02 : r < 1 ? 1.02 - 0.12 * (r - 0.6) / 0.4 : r < 2 ? 0.9 - 0.3 * (r - 1) : 0.6;
+  const flee = clamp(speed * share, VAN.slow, VAN.fast);
+  return gap < VAN.far ? flee : Math.max(VAN.crawl, flee * Math.max(0, 1 - (gap - VAN.far) / 45));
+}
+/** The place across the road nearest to `want` that is free of `bands` ([[from, to]]), within `room` of the middle; null: none is. */
+export function free(want, bands, room) {
+  const ok = (d) => Math.abs(d) <= room + 1e-6 && !bands.some(([a, b]) => d > a + 1e-6 && d < b - 1e-6);
+  const w = clamp(want, -room, room);
+  if (ok(w)) return w;
+  let best = null;
+  for (const band of bands) for (const d of band) if (ok(d) && (best === null || Math.abs(d - w) < Math.abs(best - w))) best = d;
+  return best;
+}
+
+const BACK = 2.31, HINGE = 0.93, DOOR = [0.92, 1.5, 0.06], FOOT = 0.42; // the back of the van: its corner, a door, the sill (m)
+
+export const van = Object.freeze({
+  id: 'van', size: 'big', family: 'chase', weight: 1.1, along: false,
+  needs: Object.freeze({ width: 8, slopeMost: 0.17, room: 220, tall: 4 }),
+  start(env, at) {
+    const player = env.car(), pace = Math.max(7, Math.abs(player.speed)), first = pace * VAN.runUp + VAN.before;
+    const { traffic } = env, out = env.places.sideStreet(first, first + VAN.window);
+    let across = 0; // where in the road it wants to be now (m to the right of its middle)
+    const lane = () => across;
+    const path = out?.route ?? at.route, s0 = out ? VAN.startS : at.s;
+    across = path.lane(s0);
+    const lend = (light) => traffic.lend(player, { path, s: s0, speed: 6, cruise: 6, lane, wants: (o) => o.model.id === VAN.model && (!light || /^#[d-f]/i.test(o.paint ?? '')) });
+    const v = lend(true) ?? lend(false); // (a white one if there is: the gold shows on it)
+    if (!v) return null;
+    const loot = createLoot(env, { most: VAN.most, reach: VAN.reach }), roof = env.actors.coins.take(1), boxes = env.actors.boxes.take(8), heap = env.actors.heap.take(1);
+    let plain = path, mine = v.path, done = false, gone = false;
+    const meeting = createMeeting({ sees: () => env.places.sees(env.car(), v.state, 4), reach: 16 });
+    function end() {
+      if (gone) return;
+      gone = true;
+      loot?.end(); roof?.free(); boxes?.free(); heap?.free();
+      back();
+    }
+    /** The van goes back to the traffic (at the end, or when its show is over and it drives on). */
+    let lent = true;
+    function back() {
+      if (!lent) return;
+      lent = false;
+      if (!traffic.vehicles.includes(v)) return; // (a restart made new ones)
+      if (v.path === mine) v.path = plain;
+      traffic.giveBack(v);
+    }
+    if (!loot || !roof || !boxes || !heap) { end(); return null; }
+    boxes.tint(0, '#2a1604'); boxes.tint(1, '#7a4a08'); boxes.tint(2, '#b9760c');
+    const color = v.paint ?? '#e7e9eb';
+    for (const i of [3, 4]) boxes.tint(i, color);
+    for (const i of [5, 6]) boxes.tint(i, '#26313a');
+
+    let t = 0, phase = out ? 'side' : 'flee', out0 = 0, nearAt = null, dryAt = null, thrown = 0, bursts = 0, picked = 0;
+    let next = 0, think = 0, dist = Infinity, behind = 0, wish = 0, seen = pace, phi = 0, side = 1, awayS = 0, frontS = 0, quiet = 0, hurry = 0, hey = 0, hitWas = 0, open = out ? 0.25 : 0, grown = 0, last = null, how = null, room = 1, bump = 0;
+    const bands = [];
+
+    /** One coin out of the back: it lands a little behind the van, in the line the van drew. */
+    function pour() {
+      const c = v.state, s = Math.sin(c.heading), k = Math.cos(c.heading), ahead = behind < -3 ? 1 : -1; // (the player got in front: over the roof to them)
+      const x = c.x + s * ahead * 2.6, z = c.z - k * ahead * 2.6, sp = ahead > 0 ? c.speed + 9 : c.speed * 0.5, drift = (env.rand() - 0.5) * 0.7;
+      if (env.people({ x, z }).some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 3)) return;
+      loot.drop(x, c.y + 1.25, z, { vx: s * sp + k * drift, vz: -k * sp + s * drift, vy: ahead > 0 ? 7 : 3.2 + env.rand() });
+      thrown++;
+      env.sound.play(PLINK, c);
+      if (thrown % 2) env.actors.confetti.burst(x, c.y + 1.4, z, { n: 2, up: 2.4, out: 1.2, along: [s * c.speed * 0.4, -k * c.speed * 0.4], colors: NOTES, size: 0.34 });
+    }
+    /** A bump: a fountain of coins over the roof, coming down on the road ahead of the player. */
+    function jump() {
+      const c = v.state, s = Math.sin(c.heading), k = Math.cos(c.heading);
+      bursts++; quiet = VAN.rest; bump = 1; hurry = 1.6;
+      thrown = Math.min(VAN.purse, thrown + 3);
+      for (let i = 0; i < VAN.burst; i++) {
+        const a = (i + 0.5) / VAN.burst * 2 - 1, sp = Math.max(6, c.speed) + 1 + 6 * env.rand(), w = a * 2.6;
+        loot.drop(c.x + s * 0.6 + k * a * 0.7, c.y + 2.5, c.z - k * 0.6 + s * a * 0.7, { vx: s * sp + k * w, vz: -k * sp + s * w, vy: 6 + 2.5 * env.rand() });
+      }
+      env.sound.play(JACKPOT, c);
+      env.actors.confetti.burst(c.x, c.y + 2.4, c.z, { n: 34, up: 7, out: 3.5, along: [s * c.speed * 0.8, -k * c.speed * 0.8], colors: NOTES, size: 0.3 });
+      env.crowd.loud(c.x, c.z);
+    }
+    /** How far across the road the van goes now: along its weave, round what stands or comes there. */
+    function steer(car) {
+      const c = v.state, pos = v.path.nearest(c.x, c.z), street = v.path.street(pos.s + 8), own = v.path.lane(pos.s) === across ? plain.lane(pos.s) : v.path.lane(pos.s);
+      room = roomIn(street.width);
+      bands.length = 0;
+      let coming = false;
+      const look = (o, wide) => {
+        const f = inFront(c, o.x, o.z);
+        if (f.along < 2 || f.along > 75 || Math.abs(f.across) > 9) return;
+        const same = Math.cos(o.heading - c.heading), closing = c.speed - o.speed * same;
+        if (closing < 0.5 || f.along > 12 + closing * 3.4) return;
+        if (same < -0.4) coming = true;
+        const d = pos.d + f.across;
+        bands.push([d - wide, d + wide]);
+      };
+      for (const o of traffic.vehicles) if (o !== v && o.active && !o.taken && !o.gone) look(o.state, 2.5);
+      if (behind < 0) look(car, 2.7);
+      const mid = street.oneway ? 0 : 0.35, weave = clamp(mid + side * Math.sin(phi) * Math.min(room, 2.3), -room, room);
+      const to = phase === 'side' && pos.s < VAN.mouthS + 8 ? own : free(coming ? Math.max(own * 0.7, weave) : weave, bands, room);
+      return to ?? own;
+    }
+    function dry(car) {
+      phase = 'dry'; dryAt = t;
+      const c = v.state;
+      env.sound.play(DRY, c);
+      env.sound.play(CLACK, c, { after: 0.55 });
+      if (behind > -3 && dist < VAN.far * 1.6) { // (the big one, to where the player will be)
+        const s = Math.sin(c.heading), k = Math.cos(c.heading), aside = clamp(-inFront(car, c.x, c.z).across, -3, 3);
+        const sp = Math.max(c.speed * 0.62, 2);
+        loot.drop(c.x, c.y + 3.6, c.z, { vx: s * sp + k * aside * 0.7, vz: -k * sp + s * aside * 0.7, vy: 5, cents: VAN.last, size: VAN.lastSize });
+        last = t; roof.hide(0);
+      }
+    }
+
+    return {
+      tail: VAN.tail,
+      step(dt, car) {
+        if (gone) return null;
+        t += dt;
+        const took = loot.step(dt, car);
+        if (took) picked += took;
+        if (done) return null;
+        const over = (word) => { done = true; how = picked || bursts ? 'joined' : word; back(); if (phase !== 'dry') { phase = 'dry'; dryAt = t; } return how; };
+        const c = v.state;
+        if (!lent || !traffic.vehicles.includes(v) || v.taken || v.gone || Math.abs(c.x) > 5e4) { lent = false; phase = 'none'; return over(meeting.seen > 2 ? 'passed' : 'lost'); }
+        if (v.path !== mine) { plain = v.path; mine = v.path = { ...plain, lane }; } // (it came to the end of its road and has a new one)
+        meeting.step(dt, c, car);
+        dist = meeting.distance; behind = meeting.ahead;
+        seen += (Math.abs(car.speed) - seen) * Math.min(1, dt / 1.2);
+        phi += dt * 2 * Math.PI / VAN.swing;
+        quiet -= dt; hurry -= dt; bump = Math.max(0, bump - dt * 1.6);
+        if ((think -= dt) <= 0) { think = 1 / 15; wish = steer(car); }
+        across += clamp(wish - across, -VAN.rate * dt, VAN.rate * dt);
+        if (nearAt === null && dist < 70 && phase !== 'side') nearAt = t;
+
+        // how fast
+        if (phase === 'side') { // (it comes out of its street a little before the player is there)
+          const left = VAN.mouthS + VAN.startS - v.s, road = Math.max(0, dist - 30 - seen * 1.1);
+          v.cruise = clamp(left / Math.max(0.8, road / Math.max(5, seen)), 3.5, 12);
+          if (left < 3) { phase = 'flee'; out0 = t; env.sound.play(TOOT, c); env.crowd.loud(c.x, c.z); }
+        } else if (phase === 'flee') {
+          const flee = behind > 0 ? fleeSpeed(dist, seen) : clamp(seen + 4, 8, VAN.fast);
+          v.cruise = hurry > 0 ? Math.min(VAN.fast + 3, Math.max(flee, seen * 1.25 + 2)) : t - out0 < 2.5 && out ? Math.max(12, flee) : flee;
+        }
+        // a bump: it coasts for a moment only, and the money jumps
+        if (v.hitTime > hitWas + 0.05 && gapTo(car, c.x, c.z) < 4 && phase === 'flee' && quiet <= 0 && bursts < VAN.bursts) jump();
+        if (v.hitTime > 0.3) v.hitTime = 0.3;
+        hitWas = v.hitTime;
+
+        if (phase === 'flee') {
+          if ((next -= dt) <= 0 && thrown < VAN.purse) { next = dist < VAN.near ? VAN.every : VAN.slowly; pour(); }
+          if (dist > VAN.far * 1.4 && (hey -= dt) <= 0) { hey = 3.2; env.sound.play(HEY, c); }
+          if (thrown >= VAN.purse || (nearAt !== null && t - nearAt > VAN.chaseS) || t > VAN.allS) dry(car);
+          awayS = dist > VAN.lost ? awayS + dt : 0;
+          frontS = behind < -12 ? frontS + dt : 0;
+          if (awayS > VAN.lostS) return over(meeting.seen > 2 ? 'left' : 'lost');
+          if (frontS > VAN.frontS && dist > 25) return over('passed');
+          return null;
+        }
+        if (phase === 'dry') {
+          v.cruise = Math.max(9, Math.min(13, c.speed));
+          if (t - dryAt > VAN.dryS) back();
+          if (last === null ? t - dryAt > VAN.dryS : t - last > VAN.wait || loot.left === 0) return over(nearAt === null ? 'left' : 'passed');
+          return null;
+        }
+        return t > VAN.allS ? over('lost') : null;
+      },
+      draw(dt) {
+        if (gone) return;
+        loot.draw();
+        if (phase === 'none') { hideAll(); return; }
+        const c = v.state, shut = dryAt === null ? 0 : clamp((t - dryAt) / 0.6, 0, 1);
+        grown = Math.min(1, grown + dt / 0.5);
+        open += ((dryAt === null ? 1 : 0) - open) * Math.min(1, dt * 7);
+        if (shut === 1 && t - dryAt > 0.75) { hideAll(); return; }
+        const pose = { x: c.x, y: c.y, z: c.z, heading: c.heading, pitch: (c.pitch ?? 0) + (v.rock?.pitch ?? 0), roll: (c.roll ?? 0) - (v.rock?.roll ?? 0) };
+        const put = (block, i, place, size) => block.put(i, place.x, place.y, place.z, place.q, size);
+        // the doors on their hinges: flung open, and flapping
+        for (const k of [0, 1]) {
+          const hinge = k ? HINGE : -HINGE, sign = k ? 1 : -1;
+          const angle = open * (1.95 + 0.42 * Math.sin(t * 9 + k * 1.7) + 0.35 * bump * Math.sin(t * 30));
+          const dx = -sign * Math.cos(angle), dz = Math.sin(angle), q = about('y', sign * angle);
+          put(boxes, 3 + k, mount(pose, [hinge + dx * DOOR[0] / 2, FOOT + DOOR[1] / 2, BACK + 0.04 + dz * DOOR[0] / 2], q), DOOR);
+          put(boxes, 5 + k, mount(pose, [hinge + dx * DOOR[0] * 0.52, FOOT + DOOR[1] * 0.74, BACK + 0.04 + dz * DOOR[0] * 0.52], q), [0.56, 0.44, 0.085]);
+        }
+        put(boxes, 0, mount(pose, [0, FOOT + 0.76, BACK - 0.01]), [1.78, 1.52, 0.05]); // the dark inside, its gold floor, the post on the roof
+        put(boxes, 1, mount(pose, [0, FOOT + 0.03, BACK + 0.08]), [1.8, 0.07, 0.2]);
+        const full = clamp(1 - thrown / VAN.purse, 0, 1);
+        if (full > 0.02) put(heap, 0, mount(pose, [0, FOOT + 0.05, BACK - 0.12], null), [1.12, 0.3 + 1.05 * full, 1]); else heap.hide(0);
+        if (last === null) {
+          const size = VAN.lastSize * grown * (1 - shut), up = c.dimensions?.bodyHeight ?? v.model.heightM;
+          put(boxes, 2, mount(pose, [0, up + 0.1, 0.3]), [0.5, 0.3, 0.3]);
+          put(roof, 0, mount(pose, [0, up + 0.12 + 0.55 * VAN.lastSize + 0.06 * Math.sin(t * 5), 0.3], times(about('z', 0.06 * Math.sin(t * 6)), about('y', t * 2.6))), size);
+        } else { boxes.hide(2); }
+      },
+      end,
+      info: () => {
+        const c = loot.nearest(env.car()), ride = Math.max(9, v.state.speed);
+        return { phase, side: Boolean(out), gap: Math.round(dist), behind: Math.round(behind), van: Math.round(v.state.speed * 2.237), across: +across.toFixed(1), room: +room.toFixed(1), thrown, picked, bursts, left: loot.left, how, aim: c ? { x: c.x, z: c.z, mph: (dist > 34 ? ride + 4 : ride) * 2.237 } : null };
+      },
+    };
+    function hideAll() { for (let i = 0; i < 8; i++) boxes.hide(i); heap.hide(0); if (last === null) roof.hide(0); }
+  },
+});
+/** What flutters after it: bank notes, in no country's colors. */
+const NOTES = Object.freeze(['#8fe39a', '#c9f2b8', '#5fc77a', '#fff3c2']);
