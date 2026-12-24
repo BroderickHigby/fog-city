@@ -32,6 +32,13 @@ const SONG = () => Math.max(0, ...[...window.__players].map((it) => (it.paused ?
 /** What the players say about themselves, for the report of a song that stands still. */
 const PLAYERS = () => JSON.stringify([...window.__players].map((it) => ({ at: +it.currentTime.toFixed(2), paused: it.paused, ready: it.readyState, network: it.networkState, held: it.buffered.length ? +it.buffered.end(it.buffered.length - 1).toFixed(1) : 0, error: it.error?.message ?? null })));
 
+/** An answer of the page within a minute. (A page whose process hangs never gives one, and the visit would wait until the job ends.) */
+class NoAnswer extends Error {}
+async function answer(asked, ms = 60000) {
+  let timer = 0; const late = new Promise((_, no) => { timer = setTimeout(() => no(new NoAnswer(`The page gave no answer for ${ms / 1000} s: its process hangs`)), ms); });
+  try { return await Promise.race([asked, late]); } finally { clearTimeout(timer); }
+}
+
 /** devices: Playwright's. Returns { titleSeconds, raceSeconds, songSeconds, revision }; throws with the reason. */
 export async function phoneVisit({ site, browser, devices, shot = null, log = () => {}, startMs = 120000, raceMs = 180000 }) {
   const url = new URL(site), race = new URL('race/', url), errors = [], phone = await browser.newContext({ ...devices['iPhone 15 landscape'], deviceScaleFactor: 1 }), page = await phone.newPage();
@@ -41,7 +48,7 @@ export async function phoneVisit({ site, browser, devices, shot = null, log = ()
   page.on('response', (r) => { if (new URL(r.url()).origin === url.origin && r.status() >= 400) errors.push(`${r.status()} ${new URL(r.url()).pathname}`); });
   page.on('requestfailed', (r) => { const why = r.failure()?.errorText ?? 'failed'; if (new URL(r.url()).origin === url.origin && !/ERR_ABORTED|cancelled/i.test(why)) errors.push(`${why} ${r.url()}`); });
   await page.addInitScript(LISTEN);
-  const read = (at = page) => at.evaluate(STATE).catch(() => null); // (null while the page goes on to another one)
+  const read = (at = page) => answer(at.evaluate(STATE)).catch((error) => { if (error instanceof NoAnswer) throw error; return null; }); // (null while the page goes on to another one)
   async function until(what, ms, done, look = () => {}) {
     let state = null;
     for (const end = Date.now() + ms; Date.now() < end; await new Promise((next) => setTimeout(next, 250))) {
@@ -64,9 +71,9 @@ export async function phoneVisit({ site, browser, devices, shot = null, log = ()
     await page.locator('#go').tap();
     const drives = await until('The race', raceMs, (s) => s.screen === 'race' && s.mph >= 20);
     log(`drives at ${drives.mph} mph after ${drives.elapsedMs / 1000} s`);
-    const from = await page.evaluate(SONG); let at = from;
-    for (let i = 0; i < 60 && !(at > from + .5); i++) { await new Promise((next) => setTimeout(next, 250)); at = await page.evaluate(SONG); }
-    if (!(at > from + .5)) throw Error(`No song plays in the race: ${await page.evaluate(PLAYERS)}`);
+    const from = await answer(page.evaluate(SONG)); let at = from;
+    for (let i = 0; i < 60 && !(at > from + .5); i++) { await new Promise((next) => setTimeout(next, 250)); at = await answer(page.evaluate(SONG)); }
+    if (!(at > from + .5)) throw Error(`No song plays in the race: ${await answer(page.evaluate(PLAYERS))}`);
     if (shot) await page.screenshot({ path: shot });
     const [revision, robots] = await page.evaluate(() => ['fogcity-revision', 'robots'].map((name) => document.querySelector(`meta[name="${name}"]`)?.content ?? null));
     assert.equal(robots, 'noindex', 'Search engines must leave the test page out');

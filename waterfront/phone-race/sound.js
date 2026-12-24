@@ -16,9 +16,13 @@ export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, 
   let on = true, place = 0, lost = -1;
   try { on = localStorage.getItem(KEY) !== '0'; } catch { /* storage is optional */ }
   const level = () => (on && !quiet ? LEVEL : 0), play = () => player.play().catch(() => {});
-  /** The radio goes round and round. */
+  /**
+   * The radio goes round and round. Not with the player's own `loop`: a large file with it can stop the whole page for good in
+   * WebKit on Linux as it was until the end of 2025 (https://bugs.webkit.org/show_bug.cgi?id=302541), the engine of our test drives.
+   */
   function addRadio() {
-    player = new Audio(); player.loop = true; player.preload = stored ? 'auto' : 'none'; player.muted = quiet;
+    player = new Audio(); player.preload = stored ? 'auto' : 'none'; player.muted = quiet;
+    player.addEventListener('ended', () => { if (on && !away) play(); }); // (a player at its end begins at the start)
     ctx.createMediaElementSource(player).connect(music); music.connect(bus); music.gain.value = MUSIC * songs[0].loud;
     player.addEventListener('timeupdate', () => {
       if (!player.error) place = player.currentTime; // (a player whose file broke off may say 0)
