@@ -49,7 +49,7 @@ try {
     }, viewport, {timeout: 30000});
   }
   // The start-area street pack, then the rest of the city; never the citywide fallback file.
-  const packs = [...locations].filter(path => path.startsWith(base + 'assets/') && /\/streets-start-[a-f0-9]{16}\.bin$/.test(path));
+  const packs = [...locations].filter(path => path.startsWith(base + 'assets/') && /\/streets-start-[a-f0-9]{16}(\.br)?\.bin$/.test(path));
   assert.equal(packs.length, 1, 'exactly one start-area collision pack');
   assert(!requests.has(base + 'city-assets/tiles/sf/world.colliders.bin'), 'unexpected fallback to the citywide collision pack');
   for (const name of ['street-tables', 'walk-0', 'walk-1'])
