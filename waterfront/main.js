@@ -2262,7 +2262,7 @@ async function start() {
   // Race Dax: the race tune (and the race key map) in race states, or as ?tune says.
   let raceKeyState = createRaceKeysState();
   const resetHint = createResetHintView({ parent: $('race-count')?.parentElement ?? document.body, storage: store, onReset: () => recover() }); // (the reset prompt: reset-hint/)
-  const tuneNow = () => activeTune(tuneSwitch, race.locked(), riding?.record?.model?.id ?? ownCar);
+  const tuneNow = () => activeTune(tuneSwitch, race.locked(), race.openingOn() ? 'taxi' : riding?.record?.model?.id ?? ownCar);
   function manualInput(pad) {
     const axis = pad?.axes[0] ?? 0;
     const wheel = Math.abs(axis) > 0.1 ? (Math.sign(axis) * (Math.abs(axis) - 0.1)) / 0.9 : 0;
@@ -2421,7 +2421,7 @@ async function start() {
     const lane = mode === 'tour'
       ? passing.update(navigation, pos, car, traffic.vehicles, parked.cars, movingPeople, stop, DT)
       : navigation.lane(pos.s);
-    let pedestrianLimit = pedestrianSpeedLimit(car, movingPeople, 23.8);
+    let pedestrianLimit = pedestrianSpeedLimit(car, movingPeople, 26.8);
     if (movingPeople.length && mode === 'tour' && Math.abs(lane - pos.d) > .25)
       pedestrianLimit = pedestrianSpeedLimit({...navigation.at(pos.s, lane), speed: car.speed}, movingPeople, pedestrianLimit);
     const mergingAtCurb = mode === 'tour' && curbMergeBlocked(navigation, pos, car, lane, stop, traffic.vehicles);
@@ -2476,7 +2476,7 @@ async function start() {
     wetness += (WEATHER_CHOICES[weather].roadFilm - wetness) * wetResponse;
     roadFeel = surface.sample(car, suspension, curbs.contact);
     // The per-car step (waterfront/race/car-step.mjs): tyre limits, then the sim's car step and the springs.
-    const limits = carLimits(car, suspension, roadFeel.wheels, wetness, { manual: mode === 'driver' && !handlingDoor,
+    const limits = carLimits(car, suspension, roadFeel.wheels, wetness, { manual: mode === 'driver' && !handlingDoor, tour: mode === 'tour' && !handlingDoor,
       handbrake: touchDriving ? touch.has('drift') : foot(' ') || (pad?.buttons[5]?.value ?? 0) > .5,
       kickdown: mode === 'driver' && Boolean(input.kickdown), ride: riding && !riding.tram ? riding.view : null, tune: race.drive(tuneNow(), input, car, DT) });
     if (riding && !riding.tram && riding.view.family && input.throttle > 0) input.throttle *= riding.view.drive.power;
@@ -2529,7 +2529,8 @@ async function start() {
     city.streetLife.step?.(contacts, world, DT, peopleNear); // (the neighborhood kerb cars the cab shoved: street-life/kerb-cars.mjs)
     race.impacts(contacts);
     traffic.update(contacts, car, simTick, movingPeople, [], peopleNear);
-    crossings?.step(car, traffic.vehicles, simTick);
+    const streetClosed = Boolean(race.active() || multiplayer?.racing()); // (a race has the street: nobody steps off the curb)
+    crossings?.step(car, traffic.vehicles, simTick, streetClosed);
     // On a streetcar W and S set its speed along its own track; the service keeps the spacing.
     let driven = null, cableDriven = null;
     const onCable = riding?.tram?.system === 'cable';
@@ -2569,6 +2570,7 @@ async function start() {
     guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people());
     // While the player drives a sports car the fare's rider holds still and the fare is frozen;
     // on foot its clock pauses.
+    if (promenade) promenade.state.closed = streetClosed;
     promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,guests,walking.player);
     // (a stop the guided driver makes for traffic is given a stop sign's time, taximeter.mjs creditTrafficStop)
     if (!riding && mode === 'tour') fare = creditTrafficStop(fare, waitingFor, car.speed);

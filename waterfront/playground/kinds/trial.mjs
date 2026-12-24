@@ -6,7 +6,7 @@ import { createProgress, advanceProgress, crossed, wrongWay } from '../../race/c
 import { clock, makeRun, medalFor } from './shared.mjs';
 import { countdownText, miles } from '../../units.mjs';
 
-const RULES = Object.freeze({ cruise: 16 }); // m/s: par = route length / cruise
+const RULES = Object.freeze({ cruise: 21 }); // m/s: par = route length / cruise
 
 /** Trial points from the time: 1,000 at par, more when faster. Par = the route length at RULES.cruise. */
 export const trialPar = (length) => Math.round(length / RULES.cruise);

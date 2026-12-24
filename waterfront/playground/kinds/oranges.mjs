@@ -71,7 +71,7 @@ export const SPILL_CHALLENGES = Object.freeze([
     crateAt: 58, startAt: 14, bursts: [[0, 8], [1.5, 6], [3, 6], [4.5, 4]], medals: [10, 16, 21], par: 18 },
   { id: 'spill-22nd', kind: 'oranges', district: 'noe-valley', name: 'Tomatoes down 22nd St', street: '22nd St',
     line: 'Catch the heirloom tomatoes before they reach Church St.', edge: 'c1201000', bottom: 'Church St', cargo: 'tomato',
-    crateAt: 16, startAt: 4, bursts: [[0, 6], [1.3, 6], [2.7, 6]], medals: [9, 13, 17], par: 13 },
+    crateAt: 16, startAt: 4, bursts: [[0, 6], [1.3, 6], [2.7, 6], [4, 4]], medals: [11, 16, 21], par: 13 },
   { id: 'spill-fillmore', kind: 'oranges', district: 'marina', name: 'Cans down Fillmore', street: 'Fillmore St',
     line: 'Catch the energy-drink cans before they reach Green St. Mind the uphill lane.', edge: 'c5560000', bottom: 'Green St', cargo: 'can',
     crateAt: 18, startAt: 5, startU: 2.8, bursts: [[0, 8], [1.4, 6], [2.8, 6], [4.2, 4]], medals: [8, 13, 18], par: 15 },
