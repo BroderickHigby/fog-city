@@ -16,6 +16,7 @@ import { startBoard } from '../../server/leaderboard/test/helpers.mjs';
 import { REPORT_WHY } from '../../server/leaderboard/app.mjs';
 import { COURSES } from '../../server/leaderboard/courses.mjs';
 import { COURSES as RACE_COURSES } from '../race/courses.mjs';
+import { RUN } from '../sticky/presidio-run.mjs';
 import { courseRecord } from '../sticky/board.mjs';
 
 function memoryStorage() {
@@ -100,12 +101,13 @@ test('which pages use the board: a hosted page that names it, a local page only 
 });
 
 test('all gameplay IDs remain registered on the board', () => {
-  assert.deepEqual(Object.keys(COURSES).sort(), RACE_COURSES.map(({ id }) => id).sort());
+  // (and the Presidio run's loop time, sticky/presidio-run.mjs: a board course that is not a race course)
+  assert.deepEqual(Object.keys(COURSES).sort(), [...RACE_COURSES.map(({ id }) => id), RUN.id].sort());
 });
 
 test('the northbound opening keeps a separate device best while other routes stay shared', () => {
   const shared = RACE_COURSES.map(({ id }) => courseRecord(id)).filter(r => r.shared);
-  assert.deepEqual(Object.keys(COURSES).filter(id => id !== 'opening').sort(), shared.map(r => r.id).sort());
+  assert.deepEqual(Object.keys(COURSES).filter(id => id !== 'opening' && id !== RUN.id).sort(), shared.map(r => r.id).sort());
   const current = courseRecord('opening');
   assert.equal(current.shared, false);
   assert.notEqual(current.id, 'opening');
@@ -645,4 +647,36 @@ test('"Delete my online data" when the board already forgot the player (deleted 
   assert.equal(localStorage.getItem('fogcity.board.v1'), null);
   assert.equal(page.client.off, true);
   assert.equal(summaryText(panel), 'Leaderboard · not joined');
+});
+
+test('a run is not lost with one lost call: the start and the finish are sent again, and a lost answer is looked up', async () => {
+  const board = await startBoard();
+  try {
+    let lose = [];
+    // lose: per call, 'call' (never arrives) or 'answer' (arrives, but its answer is lost)
+    const flaky = async (url, init) => {
+      const what = init.method === 'POST' && url.includes('/runs') ? lose.shift() : null;
+      if (what === 'call') throw Error('lost');
+      const res = await fetch(url, init);
+      if (what === 'answer') { await res.text(); throw Error('lost'); }
+      return res;
+    };
+    const client = createBoardClient({ base: board.base, storage: memoryStorage(), fetch: flaky, retryMs: 1 });
+    await client.ensurePlayer();
+    const play = async (ms) => { const run = await client.startRun('wharf'); assert.ok(run.ok); board.advance(ms); return client.finishRun(run.data.runToken, 'wharf', ms); };
+
+    lose = ['call', null, 'call', 'call'];
+    const first = await play(90_000);
+    assert.deepEqual([first.ok, first.data.improved, first.data.rank], [true, true, 1]);
+    lose = [null, 'answer'];
+    const second = await play(80_000);
+    assert.deepEqual([second.ok, second.data.improved, second.data.best.ms], [true, true, 80_000], 'the board had it already');
+    lose = [null, 'answer'];
+    const slower = await play(85_000);
+    assert.deepEqual([slower.ok, slower.data.improved, slower.data.best.ms], [true, false, 80_000]);
+    lose = [null, 'answer'];
+    assert.equal((await play(10_000)).ok, false, 'a refused time stays refused');
+    lose = [null, 'call', 'call', 'call', 'call'];
+    assert.equal((await play(70_000)).offline, true, 'a board that stays away is offline');
+  } finally { await board.close(); }
 });

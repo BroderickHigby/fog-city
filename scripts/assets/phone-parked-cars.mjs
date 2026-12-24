@@ -5,6 +5,7 @@
 // the underside. What closes the car is added: a dark core behind the holes for the rear lamps, and the inner side of a wheel.
 //   node scripts/assets/phone-parked-cars.mjs            writes waterfront/phone-race/looks/parked-cars.bin (needs python3 with Pillow)
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,7 +19,7 @@ export const TONES = Object.freeze({
   paint: [1, 1, 1, 1, .34], glass: [.022, .028, .034, 0, .06], dark: [.026, .027, .029, 0, .62], gloss: [.03, .03, .032, 0, .2], chrome: [.55, .56, .57, 0, .22],
   white: [.72, .74, .75, 0, .12], red: [.34, .014, .009, 0, .14], rim: [.42, .43, .45, 0, .32], rubber: [.017, .017, .018, 0, .86],
 });
-const NAMES = Object.keys(TONES);
+const NAMES = Object.keys(TONES), modelFile = (model) => path.join(TOP, `public/models/waterfront-fleet/${model}.glb`);
 /** Material of the fleet: [tone, triangles near and far, the most a surface may move near and far, metres]. */
 const PARTS = Object.freeze({
   paint: ['paint', [1500, 400], [.005, .03]], fleet_glass: ['glass', [180, 80], [.004, .03]], plastic: ['dark', [450, 100], [.006, .04]], fascia: ['gloss', [220, 60], [.005, .03]], metal: ['chrome', [180, 40], [.006, .04]],
@@ -183,16 +184,23 @@ export function shape(parts, level) {
   return { corners, bytes, index: Uint16Array.from(order), tally };
 }
 
+/** What the file is made from, as one short sum: the cars and this script. (The test compares it, so it needs no Pillow.) */
+export function madeFrom(models = MODELS) {
+  const sum = createHash('sha256').update(fs.readFileSync(fileURLToPath(import.meta.url)));
+  for (const model of models) sum.update(fs.readFileSync(modelFile(model)));
+  return sum.digest('hex').slice(0, 16);
+}
+
 /** The file: the length of its list, the list, then the packed blocks. */
 export async function pack(models = MODELS) {
   await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready, MeshoptSimplifier.ready]);
   const blocks = []; let at = 0;
   const put = (bytes) => { const start = at; blocks.push(bytes); at += bytes.length; return [start, bytes.length]; };
   const cars = Object.fromEntries(models.map((model) => {
-    const parts = partsOfCar(fs.readFileSync(path.join(TOP, `public/models/waterfront-fleet/${model}.glb`)));
+    const parts = partsOfCar(fs.readFileSync(modelFile(model)));
     return [model, [0, 1].map((level) => { const it = shape(parts, level); if (it.corners > 65535) throw new Error('too many corners'); console.log(model, level ? 'far ' : 'near', it.index.length / 3, 'triangles', it.corners, 'corners', JSON.stringify(it.tally)); return { corners: it.corners, ids: it.index.length, places: put(MeshoptEncoder.encodeVertexBuffer(it.bytes, it.corners, 12)), index: put(MeshoptEncoder.encodeIndexBuffer(new Uint8Array(it.index.buffer), it.index.length, 2)) }; })];
   }));
-  const list = Buffer.from(JSON.stringify({ tones: Object.values(TONES), cars })), pad = Buffer.alloc((4 - list.length % 4) % 4, 32), head = Buffer.alloc(4); head.writeUInt32LE(list.length + pad.length);
+  const list = Buffer.from(JSON.stringify({ from: madeFrom(models), tones: Object.values(TONES), cars })), pad = Buffer.alloc((4 - list.length % 4) % 4, 32), head = Buffer.alloc(4); head.writeUInt32LE(list.length + pad.length);
   return Buffer.concat([head, list, pad, ...blocks]);
 }
 

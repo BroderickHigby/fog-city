@@ -21,6 +21,7 @@ import { itemOf, forSale, priceText, CARS } from './catalog.mjs';
 import { createWonCarParking, planWonCar } from './won-car.mjs';
 import { createTaximeter, signedDollars } from '../taximeter.mjs';
 import { BOOST } from '../race/boost.mjs';
+import { PLAYER_CARS } from '../player-car.mjs';
 
 /** The Pier 39 garage entrance on Beach Street (between Powell and Stockton), the garage marker. */
 export const GARAGE_MARKER = Object.freeze({ x: -1568.9, z: -1367.2, r: 5, leave: 9, still: .8, wait: .6 });
@@ -73,7 +74,7 @@ export function startProgress(ctx) {
     raceTune(tune) {
       if (!tune) return tune;
       const v = ctx.vehicle?.() ?? 'taxi';
-      if (v !== 'taxi') return tune; // (taxi upgrades: a won car races as the game already races it)
+      if (!PLAYER_CARS.includes(v)) return tune; // (upgrades fit the player's own car: a won car races as the game already races it)
       return upgradedTune(tune, store.get().owned.upgrade, { stock: stock() });
     },
     raceFinished(race) {
@@ -86,7 +87,7 @@ export function startProgress(ctx) {
         events = out.events;
       });
       for (const e of events) if (e.type === 'won') store.grant('car', e.car, 'rival');
-      lastRace = { id: race.id, events, rematch: race.rematch, stock: stock() && (ctx.vehicle?.() ?? 'taxi') === 'taxi' };
+      lastRace = { id: race.id, events, rematch: race.rematch, stock: stock() && PLAYER_CARS.includes(ctx.vehicle?.() ?? 'taxi') };
       c.changed();
     },
     cardRows() {
@@ -204,7 +205,7 @@ export function startProgress(ctx) {
   function fifthPip() {
     const pips = document.querySelector('#race-boost .pips');
     if (!pips) return;
-    const want = store.get().owned.upgrade.includes('nitro-tank') && !stock() && (ctx.vehicle?.() ?? 'taxi') === 'taxi';
+    const want = store.get().owned.upgrade.includes('nitro-tank') && !stock() && PLAYER_CARS.includes(ctx.vehicle?.() ?? 'taxi');
     if (want && !pip5) {
       pip5 = document.createElement('i'); pip5.className = 'progress-pip';
       const can = document.createElement('s'), fill = document.createElement('b');

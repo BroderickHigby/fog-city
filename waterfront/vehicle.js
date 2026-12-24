@@ -14,6 +14,7 @@ import { finishGlass } from './cab-glass.js';
 import { SCUFFS, scuffUniforms, streetShine } from './car-finish/street-shine.js';
 import { createScuffs } from './car-finish/scuffs.mjs';
 import { fitHeadlight } from './taxi-lighting/lens.js';
+import { setShadeWeather, skyShadeOn, skyShadeQuad } from './car-finish/sky-shade.mjs';
 import { headPools, setOwnPool, setPoolWeather } from './night-lights/head-pools.mjs';
 import { registerSpot } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import { loadCabModel, upgradeCabMaps } from './load-time/cab-detail.js';
@@ -74,6 +75,13 @@ function taxiSign() {
 // carries extras.drive; these are the numbers vehicle.js otherwise holds for the taxi:
 // head lamp bulb centres and beam per side, chase-camera rig and bonnet-camera eye height.
 export const SPORTS_RIDES = {
+  // The player's own two-seater (player-car.mjs; built by assets/cab/foschia/).
+  'foschia-spider': {
+    name: 'Foschia Spider',
+    url: new URL('./assets/cab/foschia-spider.glb', import.meta.url).href,
+    bulbs: [[0.48, 0.55, -2.14], [0.63, 0.575, -2.00]], beam: [0.56, 0.56, -2.08],
+    chase: { boom: 0.9, rise: 0.7, aim: 1.0 }, eye: 1.08,
+  },
   'riptide-spider': {
     name: 'Riptide Spider',
     url: new URL('./assets/cab/riptide-spider.glb', import.meta.url).href,
@@ -87,7 +95,11 @@ export const SPORTS_RIDES = {
     chase: { boom: 0.92, rise: 0.74, aim: 1.05 }, eye: 1.14,
   },
 };
+/** How much of the taxi's own sky picture its paint shows. That picture is as bright as by day, so in a low sun the
+ *  side in the shade looked lit by a flat lamp while the cars around it were dark. */
+export const SKY_LEVEL = Object.freeze({ night: .16, 'blue-hour': .3, dusk: .28, morning: .8 });
 function contactShadow(anisotropy) {
+  if (skyShadeOn) return skyShadeQuad(1.94, 4.84);
   // Car-shaped soft shadow: the cab's footprint seen from above, blurred (grey = alpha, image top = front).
   // Made by assets/cab/make-contact-shadow.mjs from cab-cross-open.glb.
   const alphaMap = new T.TextureLoader().load(contactShadowUrl);
@@ -173,6 +185,10 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       streetShine(material, scuffed);
     }
     if (material.name === 'glass') finishGlass(material, convertible);
+    // (the lower bumper and the floor were so black that the tires beside them did not show)
+    // (only the taxi draws this trim from a picture on a white base: the supercar's black is the color itself)
+    if (material.name === 'trim_black') material.color.multiplyScalar(material.map ? 2.4 : 1.4);
+    if (material.name === 'underbody') material.color.multiplyScalar(1.6);
   });
   const shell = model.getObjectByName('body');
   const roof = new T.Box3().setFromObject(shell).max.y;
@@ -218,13 +234,15 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   // the textures upload before the first frame the player sees the car in.
   const warmth = { groups: null, at: 0, saved: null, lit: false };
   const warm = {
+    /** The car is shown but stands out of the camera's view (the start menu): it is warmed up as a hidden one is. */
+    outOfView: false,
     /** Every material has been in one draw. */
     get done() { return warmth.groups !== null && warmth.at >= warmth.groups.length; },
     /** The lamps are on and the scene has not yet been drawn with their two beams among its lights. */
     get lightsDue() { return !warmth.lit && rideLights.some(light => light.intensity > 0); },
     /** `lights`: this frame may also count the beams among the scene's lights (one more program set for every material in view). */
     before(count = 2, lights = false) {
-      if (chassis.visible) { warmth.groups ??= []; warmth.at = warmth.groups.length; warmth.lit = true; return; }
+      if (chassis.visible && !warm.outOfView) { warmth.groups ??= []; warmth.at = warmth.groups.length; warmth.lit = true; return; }
       if (!warmth.groups) {
         const by = new Map();
         chassis.traverse(o => { if (o.isMesh) for (const material of [o.material].flat()) by.set(material, [...(by.get(material) ?? []), o]); });
@@ -273,7 +291,8 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     setWeather(id, weather = id, { instant = false } = {}) {
       lighting.setWeather(weather === 'night' ? 'night' : id);
       setPoolWeather(weather);
-      targetReflectionStrength = weather === 'night' ? .16 : 1;
+      setShadeWeather(weather);
+      targetReflectionStrength = SKY_LEVEL[weather] ?? 1;
       if (instant) setReflectionStrength(targetReflectionStrength);
       const beamIntensity = weather === 'night' ? 44 : id === 'clear' ? 0 : id === 'fog' ? 18 : 24;
       for (const beam of beams) beam.intensity = beamIntensity;

@@ -29,12 +29,12 @@ function materialsBefore(scene) {
 }
 
 function assertTowerDaylight(materials) {
-  for (const name of ['tower_sandstone_shade', 'sandstone', 'sandstone_trim', 'light_clock_face']) {
+  for (const name of ['tower_sandstone_shade', 'light_clock_face']) {
     const {mesh, source, hook} = materials.get(name);
     assert.equal(mesh.material, source, name);
     assert.equal(source.onBeforeCompile, hook, name);
   }
-  for (const name of ['tower_sandstone', 'tower_sandstone_trim', 'clock-surround', 'tower-arcade-band']) {
+  for (const name of ['tower_sandstone', 'tower_sandstone_trim', 'clock-surround', 'tower-arcade-band', 'west_portico_ashlar', 'sandstone', 'sandstone_trim']) {
     const {mesh, source, hook} = materials.get(name);
     assert.equal(source.onBeforeCompile, hook, name);
     assert.notEqual(mesh.material, source, name);

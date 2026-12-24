@@ -600,8 +600,8 @@ export class PlayerBodies {
   remove(keep: ReadonlySet<string>): void {
     for (const [id, body] of this.bodies) {
       if (keep.has(id)) continue;
+      // (nothing else holds the mixer: it goes with the body, so its bindings need no taking apart one by one)
       body.mixer.stopAllAction();
-      body.mixer.uncacheRoot(body.root);
       // Crowd clones share prototype geometry/materials, so those resource owners
       // cannot release this clone's renderer objects and bone-matrix UBOs for it.
       this.bodies.delete(id);

@@ -11,7 +11,7 @@
 // Returns { info(), dispose() }. Data and pure rules: ./plan.mjs (spec: plan.spec-node.mjs).
 import * as T from 'three';
 import { fcUniforms } from '../../src/render/materials.ts';
-import { FLOODLIT, LAMP_CELL, LAMP_HEIGHT, lampPlan, nightLevel, duskShare, DUSK_HAZE } from './plan.mjs';
+import { FLOODLIT, LAMP_CELL, LAMP_HEIGHT, LAMP_REACH, lampPlan, nightLevel, duskShare, DUSK_HAZE } from './plan.mjs';
 import { LETTER_ENDS, LETTERING, endPoint } from '../aquatic-park/lettering.js';
 import { SHOREFRONT_Y } from '../aquatic-park/site.mjs';
 import { AIR_LITE } from '../air-perf/lite.js';
@@ -189,7 +189,9 @@ function poolMaterial(shared) {
   });
 }
 
-function headMaterial(shared) {
+// `posts`: each head has its lamp under it (city-lamps/), so it is lit close up too, as large as the guided route's
+// lamp glare (street-lamp-models.js). Without posts a near head would hang in the air, and only far ones show.
+function headMaterial(shared, posts = false) {
   return new T.ShaderMaterial({
     name: 'night-street-heads',
     uniforms: { uColor: { value: lin('#ffdcaa') }, uLevel: shared.level, uFog: shared.fog, uScale: shared.pixelScale },
@@ -203,7 +205,11 @@ function headMaterial(shared) {
         #endif
         vec4 mv = viewMatrix * w;
         float d = max(-mv.z, 0.1);
-        gl_PointSize = clamp(1.4 * uScale / d, 2.2, 28.0);
+        #ifdef NL_POSTS
+          gl_PointSize = clamp(mix(2.6, 1.4, smoothstep(160.0, 280.0, d)) * uScale / d, 2.2, 110.0);
+        #else
+          gl_PointSize = clamp(1.4 * uScale / d, 2.2, 28.0);
+        #endif
         vFar = smoothstep(150.0, 900.0, d);
         gl_Position = projectionMatrix * mv;
       }`,
@@ -213,12 +219,19 @@ function headMaterial(shared) {
         vec2 c = gl_PointCoord * 2.0 - 1.0; float r = dot(c, c);
         float a = exp(-r * 9.0) + 0.25 * exp(-r * 2.5);
         // far heads stay dimmer per point: many of them make the city's glow
-        float k = mix(1.3, 0.75, vFar) * smoothstep(160.,280.,distance(vWorld,cameraPosition));
+        float k = mix(1.3, 0.75, vFar);
+        #ifdef NL_POSTS
+          // close up, the route's glare: a hot core in a soft halo that ends inside the sprite
+          float near = 1.0 - smoothstep(160.0, 280.0, distance(vWorld, cameraPosition));
+          a = mix(a, exp(-r * 40.0) + 0.45 * exp(-r * 7.0) * max(0.0, 1.0 - sqrt(r)), near);
+        #else
+          k *= smoothstep(160.,280.,distance(vWorld,cameraPosition));
+        #endif
         gl_FragColor = vec4(uColor * (a * k * uLevel * max(nlFade(vWorld), 0.15)), 1.0);
         ${OUT}
       }`,
     transparent: true, depthWrite: false, blending: T.AdditiveBlending, fog: false,
-    defines: AIR_LITE ? { NL_CUT: (HEAD_RANGE + LAMP_CELL * 0.71).toFixed(1) } : {},
+    defines: { ...(AIR_LITE && { NL_CUT: (HEAD_RANGE + LAMP_CELL * 0.71).toFixed(1) }), ...(posts && { NL_POSTS: 1 }) },
   });
 }
 
@@ -276,7 +289,7 @@ function skyGlowMaterial(shared) {
 }
 
 /** Pools and heads for one cell of lamps. */
-function lampCell(lamps, poolMat, headMat, ground = null) {
+function lampCell(lamps, poolMat, headMat, ground = null, standing = null) {
   // (owner, 2026-12-04: "at nighttime, we need to still have street lights that show up and shine down ... bright enough
   // that there aren't any black spots". The pool was a tight 7.5 m disc: a hot blob with black road between lamps 36 m
   // apart. Now a soft oval 30 m long, so neighbouring pools meet, and each lamp shows its cone of light in the air: two
@@ -307,8 +320,10 @@ function lampCell(lamps, poolMat, headMat, ground = null) {
       pos.set([x, y0 + lift + across * u * POOL_ACROSS + along * v * R, z], (b + k) * 3);
       corner.set([u, v, 0], (b + k) * 3);
     });
-    const hx = l.x - l.nx * 1.6, hz = l.z - l.nz * 1.6, foot = y0 + 0.35, top = Math.max(foot + 4, (fit ? y0 : l.y) + LAMP_HEIGHT - 0.15);
-    heads.set([hx, l.y + LAMP_HEIGHT, hz], i * 3);
+    const hx = l.x - l.nx * LAMP_REACH, hz = l.z - l.nz * LAMP_REACH, foot = y0 + 0.35, top = Math.max(foot + 4, (fit ? y0 : l.y) + LAMP_HEIGHT - 0.15);
+    // the head on the post's own lens, once the ground there is read
+    const at = fit ? ground(l.x, l.z) : NaN;
+    heads.set([hx, (Number.isFinite(at) ? at : l.y) + LAMP_HEIGHT, hz], i * 3);
     // the cone: one card across the street and one along it, CONE_TOP m wide at the head, CONE_FOOT m at the road
     [[l.nx, l.nz], [-l.nz, l.nx]].forEach(([ax, az], card) => {
       const q = b + 4 + card * 4;
@@ -318,6 +333,11 @@ function lampCell(lamps, poolMat, headMat, ground = null) {
         corner.set([u, v, 1], (q + k) * 3);
       });
     });
+    // a lamp with no post (city-lamps/) shows no head and no cone, its road stays lit; a knocked-over one gives no light
+    if (l.post === false || l.out) {
+      heads.set([hx, -1e4, hz], i * 3);
+      for (let k = l.out ? 0 : 4; k < per; k++) pos.set([hx, -1e4, hz], (b + k) * 3);
+    }
   });
   place(false);
   lamps.forEach((l, i) => { const b = i * per; index.push(b, b + 2, b + 1, b, b + 3, b + 2); for (const q of [b + 4, b + 8]) index.push(q, q + 2, q + 1, q, q + 3, q + 2); });
@@ -325,6 +345,7 @@ function lampCell(lamps, poolMat, headMat, ground = null) {
   g.setAttribute('position', new T.BufferAttribute(pos, 3));
   g.setAttribute('corner', new T.BufferAttribute(corner, 3));
   g.setIndex(index); g.computeBoundingSphere();
+  g.boundingSphere.radius += 12; // (room for the fit, which leaves the sphere alone: a dark lamp's corners go far below)
   const pools = new T.Mesh(g, poolMat);
   const hg = new T.BufferGeometry();
   hg.setAttribute('position', new T.BufferAttribute(heads, 3)); hg.computeBoundingSphere();
@@ -332,7 +353,11 @@ function lampCell(lamps, poolMat, headMat, ground = null) {
   for (const o of [pools, points]) { o.matrixAutoUpdate = false; o.castShadow = false; o.receiveShadow = false; o.renderOrder = 4; o.userData.passCullSafe = true; }
   pools.name = 'night-street-pools'; points.name = 'night-street-heads';
   /** Lay the pools on the road as it is (once, when the cell is first shown). */
-  const fit = () => { if (!ground) return; place(true); g.attributes.position.needsUpdate = true; g.computeBoundingSphere(); };
+  const fit = () => {
+    if (!ground) return;
+    if (standing) for (const l of lamps) standing(l);
+    place(true); g.attributes.position.needsUpdate = true; hg.attributes.position.needsUpdate = true;
+  };
   return { pools, points, centre: g.boundingSphere.center.clone(), fit, fitted: !ground };
 }
 
@@ -372,7 +397,7 @@ function letteringWash(shared) {
   return mesh;
 }
 
-export function attachNightLights(scene, { roads = null, ground = null, roadLight } = {}) {
+export function attachNightLights(scene, { roads = null, ground = null, roadLight, standing = null } = {}) {
   const shared = { level: { value: 0 }, dark: { value: 1 }, fog: { value: 0 }, pixelScale: { value: 600 } };
   const group = new T.Group();
   group.name = 'night-lights';
@@ -408,7 +433,7 @@ export function attachNightLights(scene, { roads = null, ground = null, roadLigh
   wash.visible = false;
   group.add(wash);
 
-  const poolMat = poolMaterial(shared), headMat = headMaterial(shared), ledMat = ledMaterial(shared);
+  const poolMat = poolMaterial(shared), headMat = headMaterial(shared, Boolean(standing)), ledMat = ledMaterial(shared);
   const buildLamps = () => {
     if (built || !roads) return;
     built = true;
@@ -416,18 +441,18 @@ export function attachNightLights(scene, { roads = null, ground = null, roadLigh
     for (const l of lampPlan(roads)) { if (!byCell.has(l.cell)) byCell.set(l.cell, []); byCell.get(l.cell).push(l); }
     roadLight?.setLamps(byCell);
     for (const lamps of byCell.values()) {
-      const c = lampCell(lamps, poolMat, headMat, ground);
+      const c = lampCell(lamps, poolMat, headMat, ground, standing);
       c.pools.visible = c.points.visible = false;
       group.add(c.pools);
       if (!AIR_LITE) group.add(c.points);
-      cells.push({ ...c, count: lamps.length });
+      cells.push({ ...c, lamps, count: lamps.length });
     }
     // air-perf 2: every cell's lamp heads in one draw (some 70 point draws at dusk before). The cells still
     // decide what is shown: the shader drops heads past the cells' range (NL_CUT).
     if (AIR_LITE && cells.length) {
       const all = new Float32Array(cells.reduce((n, c) => n + c.points.geometry.attributes.position.array.length, 0));
       let at = 0;
-      for (const c of cells) { all.set(c.points.geometry.attributes.position.array, at); at += c.points.geometry.attributes.position.array.length; }
+      for (const c of cells) { c.headAt = at; all.set(c.points.geometry.attributes.position.array, at); at += c.points.geometry.attributes.position.array.length; }
       const hg = new T.BufferGeometry();
       hg.setAttribute('position', new T.BufferAttribute(all, 3)); hg.computeBoundingSphere();
       heads = new T.Points(hg, headMat);
@@ -437,6 +462,16 @@ export function attachNightLights(scene, { roads = null, ground = null, roadLigh
     }
   };
   let heads = null;
+  /** Lay a cell's lamps on the road as it is, without the lights of missing and fallen lamps. */
+  function fitCell(c) {
+    c.fitted = true;
+    c.fit();
+    if (!heads) return;
+    const own = c.points.geometry.attributes.position.array, all = heads.geometry.attributes.position;
+    all.array.set(own, c.headAt);
+    all.addUpdateRange(c.headAt, own.length);
+    all.needsUpdate = true;
+  }
 
   const scan = () => {
     const want = new Map(FLOODLIT.map((s) => [s.root, FLOODLIT.filter((x) => x.root === s.root)]));
@@ -511,7 +546,7 @@ export function attachNightLights(scene, { roads = null, ground = null, roadLigh
       for (const c of cells) {
         const d = Math.hypot(c.centre.x - p.x, c.centre.z - p.z) - LAMP_CELL * 0.71;
         c.pools.visible = on && d < POOL_RANGE;
-        if (c.pools.visible && !c.fitted) { c.fitted = true; c.fit(); } // (five height reads a lamp, once)
+        if (c.pools.visible && !c.fitted) fitCell(c); // (six height reads a lamp, once)
         c.points.visible = on && d < HEAD_RANGE;
       }
       if (heads) heads.visible = cells.some((c) => c.points.visible);
@@ -519,6 +554,12 @@ export function attachNightLights(scene, { roads = null, ground = null, roadLigh
   }
 
   const api = {
+    /** Lamps changed (knocked over, stood up again, or their ground came in): their cells are laid again when next shown. */
+    relight(lamps = null) {
+      const keys = lamps && new Set(lamps.map((l) => l.cell));
+      for (const c of cells) if (!keys || keys.has(c.lamps[0].cell)) c.fitted = !ground;
+      roadLight?.relight?.();
+    },
     info: () => ({ level: shared.level.value, dark: shared.dark.value, floods: floods.map((f) => ({ id: f.spec.id, target: f.target.name, visible: f.mesh.visible, tris: ((f.merged ? f.mesh : f.target).geometry.index?.count ?? (f.merged ? f.mesh : f.target).geometry.attributes.position.count) / 3 })),
       cells: cells.length, lamps: cells.reduce((n, c) => n + c.count, 0), poolsShown: cells.filter((c) => c.pools.visible).length, headsShown: cells.filter((c) => c.points.visible).length }),
     dispose() {

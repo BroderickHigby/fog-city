@@ -11,3 +11,9 @@ export function glide(param: AudioParam, to: number, at: number, seconds: number
   sent.set(param, to);
   param.setTargetAtTime(to, at, seconds);
 }
+
+/** How a sound is told its parameters: `glide`, or `everyFrame`. */
+export type Send = (param: AudioParam, to: number, at: number, seconds: number) => void;
+
+/** Every parameter on every frame, changed or not: the cars of the full city, which must sound as they always did. */
+export const everyFrame: Send = (param, to, at, seconds) => { param.setTargetAtTime(to, at, seconds); };

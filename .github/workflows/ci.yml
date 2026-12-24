@@ -109,18 +109,19 @@ jobs:
         run: pnpm e2e:extra
 
 
-  # The browser suite, split by spec file over six runners that work at the same time, one browser
-  # per runner: with two workers sharing a 4-core runner, two software-GL cities ran at a third of a
-  # frame a second and real-time waits that pass alone timed out (2026-12-04). As one
-  # job it outgrew every limit set for it: 34 then 53 minutes on 2026-10-23 (45- and 60-minute
-  # limits cancelled both), and on 2026-12-04, the first day every spec ran, it was still going
-  # when the 90-minute limit cancelled the job, so no failure was printed and nothing uploaded.
-  # Demo Day alone takes 27 minutes on a runner.
+  # The browser suite, split by spec file over six runners that work at the same time (tests/e2e/shards.ts
+  # deals the files out by the minutes they take), one browser per runner: with two workers sharing a
+  # 4-core runner, two software-GL cities ran at a third of a frame a second and real-time waits that
+  # pass alone timed out (2026-12-04). As one job it outgrew every limit set for it: 34 then 53 minutes
+  # on 2026-10-23 (45- and 60-minute limits cancelled both), and on 2026-12-04, the first day every spec
+  # ran, it was still going when the 90-minute limit cancelled the job, so no failure was printed and
+  # nothing uploaded.
+  # Demo Day alone takes 27 minutes on a slow runner.
   e2e:
     name: e2e (shard ${{ matrix.shard }} of 6)
     runs-on: ubuntu-24.04
-    # The first shard holds the long campaign, city-life and Demo Day specs: about an hour, but a
-    # slow runner (seen Dec 4: every test about 1.6 times slower) took 90 minutes, near a 100 limit.
+    # Each shard has about half an hour of tests (until 2026-12-24 the first had an hour, the last ones five
+    # minutes), up to an hour on a slow runner, and the package install before them can take 28 minutes.
     timeout-minutes: 130
     strategy:
       # One shard's failure never hides another's.
@@ -191,7 +192,9 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.browsers.outcome != 'failure' && steps.browser-deps.outcome != 'failure' }}
         env:
           E2E_REQUIRE: ${{ vars.E2E_REQUIRE }}
-        run: pnpm e2e --shard=${{ matrix.shard }}/6 --workers=1
+        run: |
+          files=$(node tests/e2e/shards.ts ${{ matrix.shard }}/6)
+          pnpm e2e $files --workers=1
 
       # Pictures for reviewers (test-results/shots/index.html), taken once, on the first shard.
       # Informational: never fails CI.

@@ -47,11 +47,12 @@ uniform sampler2D fcRoomDay;
 uniform sampler2D fcRoomNight;
 uniform float fcRoomGrid;
 uniform vec3 fcRoomNightMean;
-int fcKitLayerFor( float family, float seed ) {
+// Lap siding is for houses: a wall with more than three rows of windows is stucco.
+int fcKitLayerFor( float family, float seed, float rows ) {
   if ( family < 0.5 ) return 0;
   if ( family < 1.5 ) return 1;
   if ( family < 2.5 ) return 2;
-  if ( family < 3.5 ) return seed > 0.55 ? 4 : 3;
+  if ( family < 3.5 ) return seed > 0.55 && rows < 3.9 ? 4 : 3;
   return 5;
 }
 `;
@@ -143,7 +144,7 @@ function install(material: THREE.MeshStandardMaterial, kit: Kit): () => void {
     });
     shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\n${PARS}`);
   };
-  const key = () => `${cache.call(material)}|fc:facade-kit:v1`;
+  const key = () => `${cache.call(material)}|fc:facade-kit:v2`;
   material.onBeforeCompile = compile;
   material.customProgramCacheKey = key;
   material.needsUpdate = true;

@@ -45,6 +45,15 @@ export const WALL_GROUND_STEP_M=.1;
  * vertex, so the shader can lift window sills that a hill would bury.
  */
 export function characterizeBuildings(geo:THREE.BufferGeometry,matrix:THREE.Matrix4,colliders:ReadonlyMap<string,BuildingCollider>,ground?:GroundFn):BuildingCharacter[] {
+  const steps=characterizeSteps(geo,matrix,colliders,ground);
+  for(;;){const step=steps.next();if(step.done)return step.value;}
+}
+
+/** Corners read between two steps of characterizeSteps: a few milliseconds of work where the ground is looked up. */
+const CHARACTER_STEP=1000;
+
+/** characterizeBuildings a few buildings at a time: a dense tile in one go was 50 to 230 ms between two frames. */
+export function* characterizeSteps(geo:THREE.BufferGeometry,matrix:THREE.Matrix4,colliders:ReadonlyMap<string,BuildingCollider>,ground?:GroundFn):Generator<void,BuildingCharacter[],void> {
   const ranges=geo.userData.fcBuildings as Array<[string,number,number]>|undefined;
   const index=geo.getIndex(),pos=geo.getAttribute("position"),uv=geo.getAttribute("uv"),facade=geo.getAttribute("_facade"),color=geo.getAttribute("color");
   if(!ranges||!index||!pos||!uv||!facade)return [];
@@ -54,9 +63,14 @@ export function characterizeBuildings(geo:THREE.BufferGeometry,matrix:THREE.Matr
   const rise=ground?new Uint8Array(pos.count*4):null;
   for(let i=0;i<pos.count;i++){values[i*4]=-1;values[i*4+3]=-1;}
   const out:BuildingCharacter[]=[];
+  // The range that wrote each corner last.
+  const done=new Uint32Array(pos.count);
+  let read=0,mark=0;
   for(const [id,first,count]of ranges){
+    mark++;
+    if(read>=CHARACTER_STEP){read=0;yield;}
     if(typeof id!=="string"||!Number.isInteger(first)||!Number.isInteger(count)||first<0||count<=0)continue;
-    const end=Math.min(first+count,index.count),collider=colliders.get(id);
+    const end=Math.min(first+count,index.count),collider=colliders.get(id);read+=count;
     const walls=new Map<string,CharacterWall>();
     let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity,minY=Infinity,maxY=-Infinity;
     let baseY=collider?.baseY??0,code:FacadeCode|undefined,wall:RGB=[.55,.52,.47];
@@ -96,7 +110,9 @@ export function characterizeBuildings(geo:THREE.BufferGeometry,matrix:THREE.Matr
     const finish=parcelFinish(id,family,wall);
     const channels=finish.wall.map(v=>Math.round(Math.min(1,Math.max(0,v))*255));
     for(let at=first;at<end;at++){
-      const i=index.getX(at);if(i>=pos.count)continue;
+      const i=index.getX(at);if(i>=pos.count||done[i]===mark)continue; // (triangles share corners)
+      done[i]=mark;
+      if(rise&&++read>=CHARACTER_STEP){read=0;yield;}
       values[i*4]=seed;values[i*4+1]=baseY;values[i*4+2]=height;values[i*4+3]=family;
       finishes[i*4]=channels[0]!;finishes[i*4+1]=channels[1]!;finishes[i*4+2]=channels[2]!;finishes[i*4+3]=finish.sash;
       if(rise&&facade.getW(i)<.5){

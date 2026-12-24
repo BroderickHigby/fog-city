@@ -91,3 +91,44 @@ test('curbside cars use detailed lenses and windows without duplicate surfaces o
   assert.deepEqual(mixed, {paint:original.paint, lamps:finer.lamps, glass:finer.glass});
   assert.ok(mixed.lamps > original.lamps && mixed.glass > original.glass);
 });
+
+test('wheels share the lamps\' batch as metal, darker deep inside the wheel', () => {
+  const root = new T.Group();
+  root.add(new T.Mesh(new T.BoxGeometry(2, 1, 4), new T.MeshStandardMaterial({ name: 'paint' })));
+  root.add(new T.Mesh(new T.BoxGeometry(.2, .1, .1), new T.MeshStandardMaterial({ name: 'light_headlight', color: 0xffffff })));
+  const wheel = new T.Mesh(new T.BoxGeometry(.2, .6, .6), new T.MeshStandardMaterial({ name: 'alloy' }));
+  wheel.position.x = .9;
+  root.add(wheel);
+  const { geometry, material } = mergeFleetModel(root).parts.find(p => p.key === 'lamps');
+  const { color, position, normal } = geometry.attributes;
+  assert.equal(color.itemSize, 4);
+  const faces = [];
+  for (let i = 0; i < color.count; i++) if (!color.getW(i) && Math.abs(normal.getX(i)) > .9) faces.push([Math.abs(position.getX(i)), color.getX(i)]);
+  faces.sort((a, b) => a[0] - b[0]);
+  assert.ok(faces.length && faces[0][1] < faces.at(-1)[1]);
+  assert.ok(Array.from({ length: color.count }, (_, i) => color.getW(i)).includes(1), 'the lamps stay lamps');
+  const shader = { uniforms: {}, fragmentShader: T.ShaderLib.physical.fragmentShader };
+  material.onBeforeCompile(shader);
+  assert.match(shader.fragmentShader, /metalnessFactor = mix\(0\.7, metalnessFactor, vColor\.a\)/);
+});
+
+test('only the cars right beside the viewer wear the near body, and they keep it a little longer', async () => {
+  const body = (n) => { const g = new T.Group(); g.add(new T.Mesh(new T.BoxGeometry(2, 1.5, 4, n), new T.MeshStandardMaterial({ name: 'paint' }))); return g; };
+  const tiers = { near: body(5), mid: body(1) };
+  const scene = new T.Group();
+  const layer = createRealCars(scene, { load: () => tiers, closeUp: true, whenIdle: () => Promise.resolve() });
+  const cars = [5, 6, 7, 8, 9, 30].map((d, i) => ({ x: d, y: 0, z: 0, half: 2, angle: 0, type: 'sedan', color: [1, 1, 1], d, i }));
+  const settle = () => new Promise(r => setImmediate(r));
+  const show = () => { layer.show(cars, 12, c => c.d); return cars.map(c => c.realClose); };
+  show(); await settle(); // the middle body
+  show(); await settle(); // the near one
+  assert.deepEqual(show(), [true, true, true, true, false, false]);
+  const batches = layer.group.children.filter(o => /real-car:/.test(o.name) && o.visible).map(o => o.count).sort();
+  assert.deepEqual(batches, [2, 4]);
+  cars[0].d = 15; assert.equal(show()[0], true);
+  cars[0].d = 17; assert.equal(show()[0], false);
+  const plain = createRealCars(new T.Group(), { load: () => tiers, closeUp: false });
+  plain.show(cars, 12, c => c.d); await settle(); plain.show(cars, 12, c => c.d);
+  assert.ok(cars.every(c => !c.realClose));
+  layer.dispose(); plain.dispose();
+});

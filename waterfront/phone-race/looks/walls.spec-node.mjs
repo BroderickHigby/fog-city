@@ -10,7 +10,7 @@ function full() {
   const shader = { uniforms: {}, vertexShader, fragmentShader };
   createSharedMaterials().buildingFlat.onBeforeCompile(shader, null);
   const rooms = ['CELLS', 'CELL_PX', 'MEAN_LOD', 'GUARD', 'TRANSMISSION'].map((n) => `const float FC_ATLAS_${n} = 1.0;`).join('\n');
-  return `${rooms}\nint fcKitLayerFor( float family, float seed ) { return 0; }\nvec2 fcAtlasCell( vec2 id ) { return id; }\nvec2 fcAtlasNominal( float row ) { return vec2( row ); }\nvec2 fcAtlasUv( vec2 cell ) { return cell; }\n${shader.fragmentShader}`;
+  return `${rooms}\nint fcKitLayerFor( float family, float seed, float rows ) { return 0; }\nvec2 fcAtlasCell( vec2 id ) { return id; }\nvec2 fcAtlasNominal( float row ) { return vec2( row ); }\nvec2 fcAtlasUv( vec2 cell ) { return cell; }\n${shader.fragmentShader}`;
 }
 
 test('the light walls take the city\'s own windows and stay small', () => {
@@ -21,6 +21,11 @@ test('the light walls take the city\'s own windows and stay small', () => {
   assert.equal(fragment.match(/textureGrad\(/g).length, 3);
   assert.ok(!/fcRoomDay|fcRoomNight|fcWindowNight|fcNight/.test(fragment));
   for (const text of [vertex, fragment]) { assert.equal(text.split('{').length, text.split('}').length); assert.equal(text.split('(').length, text.split(')').length); assert.ok(!text.includes('VARY ')); }
+});
+
+test('every function that the light walls call is in their program', () => { // (three.js draws nothing at all with a program that does not compile)
+  const { vertex, fragment } = wallPrograms(full(), vertexShader, fragmentShader, true);
+  for (const text of [vertex, fragment]) for (const [, name] of text.matchAll(/\b((?:fc|ph)[A-Z]\w*)\s*\(/g)) assert.match(text, new RegExp(`(?:float|int|bool|void|[iub]?vec[234]|mat[234]|#define)\\s+${name}\\s*\\(`), `${name} is called but not there: PIXEL_PARTS or CORNER_PARTS in walls.js`);
 });
 
 test('what a building has in common is written and read under the same names', () => {

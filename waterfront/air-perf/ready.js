@@ -22,6 +22,8 @@ export const MAX_RACE_HOLD_MS = 12000;
 
 /** The one switch the budgets read (texture-gate.js, shader-gate.js, start-queue.js, src/render/far-layer.ts). */
 export const phase = (globalThis.__fcAirPhase ??= { settling: false, scale: 1 });
+// (?buildSteps=0, for measurements: a district or a street tile is built in one go, as before 2026-12-24)
+if (new URLSearchParams(globalThis.location?.search ?? '').get('buildSteps') === '0') phase.whole = true;
 // (?settleScale=x scales every settle budget, for runs that weigh a smooth menu against a short wait)
 {
   const s = Number(typeof location === 'undefined' ? NaN : new URLSearchParams(location.search).get('settleScale'));

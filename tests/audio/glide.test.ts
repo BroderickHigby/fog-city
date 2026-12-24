@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { glide } from '../../src/audio/glide.ts';
+import { everyFrame, glide } from '../../src/audio/glide.ts';
 
 /** An AudioParam that only writes down what it is told. */
 function param() {
@@ -32,5 +32,11 @@ describe('glide', () => {
     glide(a, .4, 0, .05); glide(b, .4, 0, .05); glide(a, 0, 1, .05); glide(a, 0, 2, .05);
     expect(a.calls.map(([to]) => to)).toEqual([.4, 0]);
     expect(b.calls).toHaveLength(1);
+  });
+
+  it('stays out of the full city\'s cars: everyFrame sends all it is given', () => {
+    const p = param();
+    for (let i = 0; i < 60; i++) everyFrame(p, 1, i / 60, .05);
+    expect(p.calls).toEqual(Array.from({ length: 60 }, (_, i) => [1, i / 60, .05]));
   });
 });

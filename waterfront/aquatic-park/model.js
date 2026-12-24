@@ -9,6 +9,7 @@ import { addDistantShore, copyMuseumMassing } from './distant.js';
 import { ensureAquatic, shadedQuad } from './surface.js';
 import { buildBackdrop, addDistantBackdrop } from './backdrop.js';
 import { buildCoveLife } from './life-geometry.js';
+import { runSteps } from '../air-perf/steps.mjs';
 
 const cement = rgb(0xe4e1d7), footing = rgb(0xbab9b2), steel = rgb(0xa1a9a8);
 const steps = rgb(0x777870), wash = rgb(0xc7c1ad), turf = rgb(0x708351);
@@ -172,17 +173,25 @@ function seaScouts(kit, detail) {
   const side = {out:[.74,0,-.67],at:(s,o=0)=>[b[0]+s*.684+o*.74,b[1]+s*.729-o*.67]};
   for(const a of [2.2,7.5,12.8]) sash(detail,side,a,a+2.7,SCOUTS.base+.8,SCOUTS.base+2.6,cement,{cols:3,rows:2});
 }
-export function buildAquaticPark(kit, detail, { ground, distant }) {
+export function* aquaticParkSteps(kit, detail, { ground, distant }) {
   ensureAquatic(kit); ensureAquatic(detail);
   bathhouse(kit,detail,ground);
+  yield;
   seaScouts(kit,detail);
+  yield;
   const backdrop = buildBackdrop(kit,detail,ground);
+  yield;
   const cove = buildCoveLife(kit,detail);
+  yield;
   if (distant) {
     copyMuseumMassing(distant,kit,detail);
     addDistantShore(distant);
+  yield;
     addDistantBackdrop(distant,ground);
   }
+  yield;
   coast(kit,detail,ground);
   return { backdrop, cove, shoreStations: SHORE.length, beachSteps: STEPS.count, bleachers: seatingBanks.length, museumFloor: SHOREFRONT_Y };
 }
+/** buildAquaticPark, all its steps at once. */
+export function buildAquaticPark(...args) { return runSteps(aquaticParkSteps(...args)); }

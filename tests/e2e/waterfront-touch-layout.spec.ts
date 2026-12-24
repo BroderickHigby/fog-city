@@ -233,7 +233,7 @@ test("the position toggles the field without covering the road by default", asyn
   await rank.evaluate(el => {
     el.querySelector("#race-place")!.textContent = "3rd of 8";
     el.querySelector("#race-gap")!.textContent = "▲ Wes Pemberton 0.2\u00a0s · ▼ Juno Reyes 0.1\u00a0s";
-    el.querySelector("#race-clock")!.textContent = "0:08.2 · 4.6 km";
+    el.querySelector("#race-clock")!.textContent = "0:08.2 · 2.9 mi";
   });
   await expect(rank).toHaveAttribute("aria-expanded", "false");
   await expect(board).toBeHidden();
@@ -305,7 +305,7 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
       const el = (id: string) => document.getElementById(id)!;
       el("race-place").textContent = "3rd of 8";
       el("race-gap").textContent = "▲ Wes Pemberton 0.2\u00a0s · ▼ Juno Reyes 0.1\u00a0s";
-      el("race-clock").textContent = "0:08.2 · 4.6 km to go";
+      el("race-clock").textContent = "0:08.2 · 2.9 mi to go";
       el("direction").textContent = "TO MARINA BLVD";
     });
     const phases = ["countdown", "expanded", "go", "challenge", "parting", "rival", "turn", "recovery", "radio", "exit"] as const;
@@ -502,7 +502,7 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
       $('place').textContent = 'Marina';
       $('earnings').textContent = '$1,000.00';
       $('direction').textContent = paid ? 'To Martin Luther King Jr Dr' : 'Pickup · 40 m';
-      $('street').textContent = paid ? 'Martin Luther King Jr Dr' : 'Marina Boulevard';
+      $('street').textContent = paid ? 'Marine Dr' : 'Marina Boulevard';
       $('trip-price').textContent = '$118.85';
       $('trip-time').textContent = '17:44';
       $('notice').textContent = paid ? 'Fare paid · $118.85 of $118.85' : 'Pick up on Marina Boulevard';
@@ -524,16 +524,18 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
         setTimeout(() => {
           rider = 'boarded';
           fare.phase = 'drop';
-          $('notice').textContent = 'Drop off in Golden Gate Park';
+          $('notice').textContent = 'Drop off at Fort Point · 413 s';
           $('notice').className = 'park-drop';
-          $('direction').textContent = 'DROPOFF · 8.5 km';
+          $('direction').textContent = 'DROPOFF · 5.3 mi';
         }, 150);
       } else if (!paid && !free) sticky.finishForTest({ raceSeconds: 129.8, field: { result: { reward: 100000, position: 1, order: Array(8) } } });
     `,
   }));
   const cdp = await page.context().newCDPSession(page);
   async function load(scenario: string) {
-    await page.goto("/waterfront/?opening=" + (scenario === "free" ? 1 : 0) + "&scenario=" + scenario);
+    // (loopHud=0: this checks the fullest screen, with every line shown; the ten-minute loop's clean screen
+    // only hides controls from it, see waterfront/sticky/loop-hud.mjs and its spec)
+    await page.goto("/waterfront/?opening=" + (scenario === "free" ? 1 : 0) + "&scenario=" + scenario + "&loopHud=0");
     await page.addStyleTag({ url: "/waterfront/album/album.css" });
     await expect(page.locator("#pg-open")).toBeVisible();
     await page.clock.runFor(32);
@@ -611,7 +613,7 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
   const take = page.getByRole("button", { name: "Take the wheel" });
   await expect(line).toHaveRole("status");
   await expect(line).toContainText("First time in San Francisco! The scenic way, please. Slowly.");
-  await expect(arrow).toContainText("Golden Gate Park");
+  await expect(arrow).toContainText("Fort Point");
   await expect(page.locator("#notice")).toBeHidden();
   await expect(page.locator("#trip-meter")).toHaveClass(/lively-glow/);
   await checkLayout(line, take);
@@ -622,7 +624,7 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
   await page.evaluate(() => {
     const notice = document.getElementById("notice")!;
     notice.className = "";
-    notice.textContent = "Drop off in Golden Gate Park · Green in 11 s";
+    notice.textContent = "Drop off at Fort Point · 413 s · Green in 11 s";
     const action = document.getElementById("touch-interact")!;
     action.textContent = "Get out";
     action.hidden = false;

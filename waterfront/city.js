@@ -90,7 +90,7 @@ import { cowellWarehouseId } from './city-facades/saigonese.js';
 import { correctPresidioTile } from './presidio/pavement.js';
 import { wharfPlanePrototype, planeSprayTexture } from './pier45/skystar-planes.js';
 import { StreetDetailLayer } from '../src/render/street-detail.ts';
-import { loadSignalKit } from '../src/render/street-furniture.ts';
+import { setArmLettering } from '../src/render/street-furniture.ts';
 import { magnoliaPrototype, magnoliaSprayTexture } from './soma-streets/magnolia.js';
 import { installStreetCrowns } from './street-canopy/tree-crowns.js';
 import { FoliageLayer } from '../src/render/foliage.ts';
@@ -120,6 +120,8 @@ import { loadFacadeTextures } from '../src/render/facade-textures.ts';
 import { NightLights } from '../src/render/lights.ts';
 import { markParkTerrain, projectParkOverview } from './golden-gate-park/terrain-material.js';
 import { parkShapes, tintParks } from '../src/render/parks.ts';
+import { NORTH_PIER_BUILDINGS } from './south-waterfront/north-piers.js';
+import { installSteepGround } from './landscape/steep-ground.mjs';
 import { createGroundCover, installNearCover, installFarCover } from './city/ground-cover.js';
 import { fcUniforms } from '../src/render/materials.ts';
 import { setGpuMaterialsEnabled } from '../src/render/node-materials.ts';
@@ -137,12 +139,13 @@ import { airStreamLead } from './gg-air/stream-lead.js';
 import { correctMarineDriveCollider } from './marine-drive/index.mjs';
 import { correctMarineDriveGltf, correctMarineDriveLandmark } from './marine-drive/render.js';
 import { courseGradeAt } from './city-surfaces/course-grade.mjs';
-import { TerrainCache, conformGeometry } from './city/terrain.js';
+import { TerrainCache, conformSteps } from './city/terrain.js';
 import { deckLift, streetTerrainGrade } from './crossings/streets.mjs';
 import { northWaterfrontGrade } from './landscape/north-grades.mjs';
 import { correctBayBridge } from './bay-bridge/bridge.js';
 import { stabilizeTower } from './city/tower-detail.js';
 import { dressBasilica } from './city/dolores-basilica.mjs';
+import { dressCathedral } from './city/grace-cathedral.mjs';
 import { RINCON_RESTAURANTS, addRinconRestaurants } from './bay-bridge/rincon-restaurants.js';
 import { ferryArrival, loadFerryPreview } from './south-waterfront/ferry-arrival.js';
 import { splitLandmarks, takeNearbyLandmarks } from './city/landmarks.js';
@@ -190,9 +193,15 @@ function setShadows(root) {
   });
 }
 
-/** Start the shared street materials and files while the simulation is loading its road network. handheld: a phone or
- * tablet at Low (load-time/quality.js) gets small street and wall pictures. */
-export function loadCityAppearance({ heightFog = false, streetDetail = true, ferryStart = false, handheld = false } = {}) {
+/**
+ * Start the shared street materials and files while the simulation is loading its road network.
+ * after: a promise; the larger files the city first needs when it is built (the signal poles, the Ferry Building
+ * preview) are asked for once it resolves, so they do not share the line with the files the world waits for
+ * (load-time/after-downloads.mjs).
+ * handheld: a phone or tablet at Low (load-time/quality.js) gets small street and wall pictures.
+ */
+export function loadCityAppearance({ heightFog = false, streetDetail = true, ferryStart = false, after = null, handheld = false } = {}) {
+  const later = load => after ? Promise.resolve(after).then(load) : load();
   setGpuMaterialsEnabled(false);
   const assets = looseAssets(CITY_ASSET_ROOT);
   // Overlap the tile directory with the world download and the city build.
@@ -200,12 +209,13 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true, fer
   const query = new URLSearchParams(globalThis.location?.search ?? '');
   const low = query.get('quality') === 'low';
   // Tar, repaving, oil and grit on the asphalt; not at Low (phones). ?roadWear=0 shows the plain road.
-  const materials = createCityMaterials({ heightFog, streetWear: !low && query.get('roadWear') !== '0' });
+  const materials = createCityMaterials({ heightFog, streetWear: !low && query.get('roadWear') !== '0', agedRoads: query.get('roadAge') !== '0' });
   const crosswalkFinish = createThirdCrosswalkFinish();
   const bytes = path => assets.bytes(path);
   const shared = materials.shared;
   // Install these patches before the scans and atlas wrap the same shared shaders.
   installNearCover(shared.ground);
+  if (!low) installSteepGround(shared.ground);
   const transitPaint = installThirdStreetPaint(shared);
   const tier = handheld ? 'low' : 'high';
   const surfaces = loadSurfaceTextures(shared, bytes, { anisotropy: 8, tier, waitForMaps: waitForSurfaceMaps, onAsphaltAlbedo: crosswalkFinish.setScan });
@@ -213,10 +223,11 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true, fer
   void facadeKit.ready.then(r => { if (r.error) console.warn('[city] facade kit', r.error); });
   const windowAtlas = loadWindowAtlas(shared, bytes, { anisotropy: 8, tier: low ? 'low' : 'high' });
   const loader = createTileLoader();
-  const signalKit = streetDetail && loadSignalKit(CITY_ASSET_ROOT + 'models/street/signal-kit.glb');
+  // (phones keep the name plates of the signal arms plain: no lettering pictures)
+  setArmLettering(!low);
   const palms = streetDetail && loadPalmModels(url => loader.loadAsync(url), CITY_ASSET_ROOT);
-  const preview = ferryStart ? loadFerryPreview(loader) : null;
-  return { assets, tileIndex, preview, materials, crosswalkFinish, transitPaint, surfaces, facadeKit, windowAtlas, loader, signalKit, palms };
+  const preview = ferryStart ? later(() => loadFerryPreview(loader)) : null;
+  return { assets, tileIndex, preview, materials, crosswalkFinish, transitPaint, surfaces, facadeKit, windowAtlas, loader, palms };
 }
 
 /**
@@ -233,7 +244,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   root.name = 'waterfront-city';
   scene.add(root);
 
-  const { assets, tileIndex, materials, crosswalkFinish, transitPaint, surfaces, facadeKit, windowAtlas, loader, signalKit, palms } =
+  const { assets, tileIndex, materials, crosswalkFinish, transitPaint, surfaces, facadeKit, windowAtlas, loader, palms } =
     options.appearance ?? loadCityAppearance({ heightFog: options.heightFog === true, streetDetail: !!options.streetJson });
   const manifest = (await tileIndex) ?? await assets.json(`${TILE_DIR}manifest.json`);
   const spawn = { x: finite(initialPosition?.x), z: finite(initialPosition?.z) };
@@ -271,7 +282,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   // Roofs, wall palette, far windows, dark streets and trees as seen from the air (city-air/).
   const air = createCityAir(shared);
   // Bays, cornices, garages, stairs, shopfronts, parked cars and street trees (street-life/).
-  const life = createStreetLife(root, { roads: options.roads, clearTreeSite: options.clearTreeSite, ground: (x, z) => terrain.height(x, z), groundReady: (x, z) => terrain.map.has(terrain.idAt(x, z)), streetJson: options.streetJson, occupied: options.parkedTaken, colliders: terrain.map, water: (x, z) => terrain.water(x, z) });
+  const life = createStreetLife(root, { groundFloors: new URLSearchParams(globalThis.location?.search ?? '').get('quality') !== 'low', roads: options.roads, clearTreeSite: options.clearTreeSite, ground: (x, z) => terrain.height(x, z), groundReady: (x, z) => terrain.map.has(terrain.idAt(x, z)), streetJson: options.streetJson, occupied: options.parkedTaken, colliders: terrain.map, water: (x, z) => terrain.water(x, z) });
   // Ground that is not road, sidewalk, plaza or building grows grass and scrub (city/ground-cover.js).
   const cover = createGroundCover({ roads: options.roads, cells: options.buildingCells });
   const foliage = options.streetJson ? new FoliageLayer('near', wharfPlanePrototype, planeSprayTexture(), {prototype:magnoliaPrototype, map:magnoliaSprayTexture()}) : null;
@@ -283,9 +294,6 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   if(foliage && passCull) foliage.usePassCull(passCull);
   const grassDetail=foliage && new THREE.TextureLoader().load(new URL('./landscape/turf-detail.webp',import.meta.url).href);
   if(grassDetail){ grassDetail.wrapS=grassDetail.wrapT=THREE.RepeatWrapping; grassDetail.anisotropy=8; }
-  // Signal poles, mast arms, heads and backplates from public/models/street/signal-kit.glb. The cells
-  // built after this resolve use it; on a slow or failed load the procedural signals stay.
-  if (foliage) await Promise.race([signalKit, sleep(4000)]);
   const detail = foliage && new StreetDetailLayer({
     paintForCell: (junctions, base) => wornJunctionPaint(crosswalkFinish.materialFor(junctions, base)),
     surfaces:options.footSurfaces, grassDetail,
@@ -332,31 +340,33 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   };
   const conformed = { tiles: 0, vertices: 0 };
   const isSurface = (m) => m === shared.ground || m === shared.road || m === shared.roadUv || m === shared.freewayUv;
-  const prepareTile = (group) => {
+  // Steps: the streamer runs them inside its frame budget, before the tile is drawn.
+  const prepareTile = function* (group) {
     const pavement=correctPresidioTile(group,Array.from(terrain.map.values(),tile=>tile.ground).filter(Boolean));
     if(pavement.removed)conformed.masonPavement=pavement;
     group.updateMatrixWorld(true);
+    yield;
     let moved = 0;
-    group.traverse((o) => {
-      if (!o.isMesh || Array.isArray(o.material) || !isSurface(o.material)) return;
+    const surfaces = [];
+    group.traverse((o) => { if (o.isMesh && !Array.isArray(o.material) && isSurface(o.material)) surfaces.push(o); });
+    for (const o of surfaces) {
       const pavement = o.material !== shared.ground;
       const groundRoad = o.material === shared.road || o.material === shared.roadUv;
-      moved += conformGeometry(o.geometry, o.matrixWorld, (x, z, y) => {
+      moved += yield* conformSteps(o.geometry, o.matrixWorld, (x, z, y) => {
         const delta = terrain.deltaAt(x, z);
         const drop = groundRoad ? crossingRibbonDrop(x, z, y + delta, terrain.height) : 0;
         return delta + drop + (pavement ? deckLift(x, z, terrain.height) : 0);
       });
       if (group.name === 'tile:t0_1' && o.material === shared.ground) openCoffeeFloor(o.geometry,o.matrixWorld);
-    });
+      yield;
+    }
     if (moved) { conformed.tiles++; conformed.vertices += moved; }
     options.onTilePrepared?.(group);
     setShadows(group);
-    agriculture.mount(group);
-    hotelCorner.mount(group);
-    davisEast.mount(group);
-    for (const front of bulkhead) front.mount(group);
-    angler.mount(group);
-    office.mount(group);
+    for (const front of [agriculture, hotelCorner, davisEast, ...bulkhead, angler, office]) {
+      yield;
+      front.mount(group);
+    }
   };
 
   let far = null;
@@ -413,7 +423,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     hysteresis: TILE_HYSTERESIS_M,
     maxConcurrent: 3,
     loadGltf: loadTile,
-    onReady: (group) => { prepareTile(group); life.ready(group); },
+    readySteps: prepareTile,
+    onReady: (group) => { life.ready(group); },
     // Steps: the streamer runs them inside its frame budget while a tile's glb is being built.
     *prepareBuildingGeometry(id, geometry, matrix, group, detailSources) {
       cutPierHalfConnector(id, geometry, matrix);
@@ -444,14 +455,16 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       far?.setTileVisible(id, visible);
       facades.setTileVisible(id, visible);
     },
-    tintGround: (geo, m) => { if (parks.length) tintParks(geo, m, parks); cover.tintNear(geo, m); },
+    tintGround: (geo, m) => { if (parks.length) tintParks(geo, m, parks); },
+    tintSteps: (geo, m) => cover.tintNearSteps(geo, m),
     // Read at each tile load; filled as colliders arrive (no effect on a streamer without spans).
     streetSpans,
   });
 
   air.attach(streamer, { foliage, ground: terrain.height, roads: options.roads, streetJson: options.streetJson, clearTreeSite: options.clearTreeSite });
   life.attach(streamer, { foliage });
-  streamer.hideFacadeDetails([cowellWarehouseId]);
+  // (the pier fronts bring their own trim: south-waterfront/north-piers.js)
+  streamer.hideFacadeDetails([cowellWarehouseId, ...NORTH_PIER_BUILDINGS]);
 
   // Landmarks: one shared model cache; the spawn's first, the rest after the spawn tiles.
   const registry = new ModelRegistry({
@@ -506,6 +519,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       if (model.name === 'landmark:ferry-building') ferry.detail(model);
       stabilizeTower(model);
       dressBasilica(model);
+      dressCathedral(model, terrain.height);
       correctMarineDriveLandmark(model);
       finishGoldenGateSet(model);
       if (model.name==='landmark:dragon-gate') addDragonGateTablet(model);

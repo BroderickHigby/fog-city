@@ -3,7 +3,7 @@
 // pattern), one table per audio context. The squeal is two narrow resonances whose pitch wobbles
 // a little, the way a sliding tyre sings, rather than a single fixed band of hiss.
 
-import { glide } from "./glide.ts";
+import { everyFrame, type Send } from "./glide.ts";
 
 export interface RoadParams {
   /** Road roar low-pass cutoff, Hz. */
@@ -66,10 +66,12 @@ export class RoadLayers {
   private readonly squealGain: GainNode;
   private readonly squealBands: BiquadFilterNode[] = [];
   private readonly sources: AudioScheduledSourceNode[];
+  private readonly send: Send;
   /** The shared pink-noise table (the engine's intake reads it too). */
   readonly table: AudioBuffer;
 
-  constructor(ctx: BaseAudioContext, out: AudioNode) {
+  constructor(ctx: BaseAudioContext, out: AudioNode, send: Send = everyFrame) {
+    this.send = send;
     const table = noise(ctx);
     this.table = table;
     const road = ctx.createBufferSource(), slide = ctx.createBufferSource();
@@ -125,15 +127,15 @@ export class RoadLayers {
   /** `tread`: the tread hum's share of the roar (an electric car keeps it low). */
   set(p: RoadParams, t: number, tread = 0.55): void {
     const roar = Math.max(0, fin(p.roarGain, 0));
-    glide(this.roarFilter.frequency, Math.max(20, fin(p.roarCutoff, 300)), t, SMOOTH_S);
-    glide(this.roarGain.gain, roar * 0.8, t, SMOOTH_S);
-    glide(this.treadGain.gain, roar * tread, t, SMOOTH_S);
+    this.send(this.roarFilter.frequency, Math.max(20, fin(p.roarCutoff, 300)), t, SMOOTH_S);
+    this.send(this.roarGain.gain, roar * 0.8, t, SMOOTH_S);
+    this.send(this.treadGain.gain, roar * tread, t, SMOOTH_S);
     const wind = Math.max(0, fin(p.windGain, 0));
-    glide(this.windGain.gain, wind, t, SMOOTH_S);
-    glide(this.windFilter.frequency, 600 + 9000 * Math.min(0.15, wind), t, SMOOTH_S);
-    glide(this.squealGain.gain, Math.max(0, fin(p.squealGain, 0)), t, 0.04);
+    this.send(this.windGain.gain, wind, t, SMOOTH_S);
+    this.send(this.windFilter.frequency, 600 + 9000 * Math.min(0.15, wind), t, SMOOTH_S);
+    this.send(this.squealGain.gain, Math.max(0, fin(p.squealGain, 0)), t, 0.04);
     const cents = Math.max(-1200, Math.min(1200, fin(p.squealPitch, 0)));
-    for (const f of this.squealBands) glide(f.detune, cents, t, 0.12);
+    for (const f of this.squealBands) this.send(f.detune, cents, t, 0.12);
   }
 
   stop(): void {

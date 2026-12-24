@@ -33,12 +33,19 @@ export {SEATS,CABIN,STEERING_WHEEL,WHEEL,GRIP,HANDS_PER_STEER,rimTurn,gripAngles
 /** The rider's character file for a passenger id (crowd.mjs state.passenger.id). */
 export function riderFileFor(id){return RIDER_FILES[characterFor(id,RIDER_FILES.length)];}
 
+/**
+ * GLTFLoader plugin: this body's pictures are decoded before the city's (air-perf/texture-gate.js reads fcUrgent, the
+ * browser ignores it). The rider waits at the cab's door until the body is built; behind the pictures of a district
+ * that streams in, that took a minute at 2 frames a second.
+ */
+export const waitedFor=parser=>({name:'FC_waited_for',beforeRoot(){const l=parser.textureLoader;if(l?.isImageBitmapLoader)l.setOptions({...l.options,fcUrgent:true});}});
+
 /** Load and seat one character. Resolves to {root, mesh, rig, file, cost, ms}. */
 async function loadSeated(bytes,file,seat,renderer,compact){
   const t0=performance.now();
   const data=await bytes(file);
   const fetched=performance.now();
-  const gltf=await createGltfLoader().parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
+  const gltf=await createGltfLoader().register(waitedFor).parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
   const root=gltf.scene;
   const mesh=await compact(root);
   // The character's own standing idle (frame 0) is the start of the seated solve.
@@ -47,7 +54,7 @@ async function loadSeated(bytes,file,seat,renderer,compact){
   // The standing one is the idle's first frame, taken before the mixer stops (stopping an action
   // puts the bones back in their bind pose, which is what the seated solve starts from).
   let stand=null;
-  if(idle){const mixer=new T.AnimationMixer(root);mixer.clipAction(idle).play();mixer.update(0);stand=snapshotPose(root);mixer.stopAllAction();mixer.uncacheRoot(root);}
+  if(idle){const mixer=new T.AnimationMixer(root);mixer.clipAction(idle).play();mixer.update(0);stand=snapshotPose(root);mixer.stopAllAction();}
   stand??=snapshotPose(root);
   const rig=seatCharacter(root,seat);
   const poses={stand,seated:snapshotPose(root)};

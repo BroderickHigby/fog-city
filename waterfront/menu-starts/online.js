@@ -1,4 +1,5 @@
 import { startupStep } from '../load-time/startup.mjs';
+import { startLoadingPhoto } from './loading-photo.mjs';
 
 // A normal web visit can stop at the platform choice. Bundled apps, game
 // invitations, direct camera / route links and explicit launches still boot.
@@ -23,6 +24,8 @@ export function prepareOnline($, eligible, cancel) {
     assets.remove();
     startupStep('download');
     if (eligible) onlineStartMs = performance.now();
+    // (before the packs: the bar then goes under the picture, load-time/bar.js)
+    startLoadingPhoto();
     const graph = document.importNode(assets.content, true);
     graph.querySelector('script').addEventListener('error', () => {
       cancel();

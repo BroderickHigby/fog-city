@@ -1,14 +1,44 @@
 // Render-only contact correction on the authored skeleton. The public body root remains at
 // its supplied support height; a child receives only the clearance its posed shoes need.
 import * as THREE from "three";
+import { posePoints, skinPoints, type SkinPoints } from "./skinned-points.ts";
 
 const CLEARANCE_M = 0.004;
 const MAX_CORRECTION_M = 0.25;
 const TOE_YAW_RAD = 8 * Math.PI / 180;
 const FLOOR_CELL_M = 0.025;
 export type HumanSupportHeight = (x: number, referenceY: number, z: number) => number | undefined;
-interface ShoeMesh { mesh: THREE.SkinnedMesh; vertices: number[] }
+interface ShoeMesh { mesh: THREE.SkinnedMesh; points: SkinPoints }
 interface Shoe { bone: THREE.Object3D; toe: THREE.Object3D; meshes: ShoeMesh[] }
+
+/** The shoes of each geometry, by side and bone order: every clone of a body shares its geometry, so they are found once. */
+const known = new WeakMap<THREE.BufferGeometry, Map<string, { position: unknown; count: number; points: SkinPoints | null }>>();
+function shoePoints(mesh: THREE.SkinnedMesh, side: string): SkinPoints | null {
+  const { geometry } = mesh, position = geometry.getAttribute("position");
+  const indices = geometry.getAttribute("skinIndex"), weights = geometry.getAttribute("skinWeight");
+  if (!indices || !weights) return null; // (face shapes are left out: they do not move a shoe)
+  const list = mesh.skeleton.bones.flatMap((b, i) => b.name.startsWith(`Bip01_${side}_`) && /_Foot$|_Toe/.test(b.name) ? [i] : []);
+  const key = `${side}:${list.join()}`;
+  let sides = known.get(geometry);
+  if (!sides) known.set(geometry, sides = new Map());
+  const kept = sides.get(key);
+  if (kept && kept.position === position && kept.count === position.count) return kept.points;
+  const bones = new Set(list), candidates: number[] = [];
+  for (let i = 0; i < indices.count; i++) {
+    let weight = 0;
+    for (let k = 0; k < 4; k++) if (bones.has(indices.getComponent(i, k))) weight += weights.getComponent(i, k);
+    if (weight < 0.5) continue;
+    candidates.push(i);
+  }
+  // Include every strongly shoe-weighted vertex. A rest-pose hull misses vertices when
+  // toe joints bend or clips blend, which is exactly when a shoe used to cut the floor.
+  // Membership is cached once; runtime never scans the full body geometry.
+  const points = candidates.length ? skinPoints(geometry, candidates) : null;
+  sides.set(key, { position, count: position.count, points });
+  return points;
+}
+
+let posed: Float64Array = new Float64Array(0);
 
 /** Contact vertices from the actual weighted shoes, posed independently on every clone. */
 export class HumanFeet {
@@ -39,20 +69,8 @@ export class HumanFeet {
       content.traverse(object => {
         const mesh = object as THREE.SkinnedMesh;
         if (!mesh.isSkinnedMesh) return;
-        const indices = mesh.geometry.getAttribute("skinIndex"), weights = mesh.geometry.getAttribute("skinWeight");
-        if (!indices || !weights) return;
-        const bones = new Set(mesh.skeleton.bones.flatMap((b, i) => b.name.startsWith(`Bip01_${side}_`) && /_Foot$|_Toe/.test(b.name) ? [i] : []));
-        const candidates: number[] = [];
-        for (let i = 0; i < indices.count; i++) {
-          let weight = 0;
-          for (let k = 0; k < 4; k++) if (bones.has(indices.getComponent(i, k))) weight += weights.getComponent(i, k);
-          if (weight < 0.5) continue;
-          candidates.push(i);
-        }
-        // Include every strongly shoe-weighted vertex. A rest-pose hull misses vertices when
-        // toe joints bend or clips blend, which is exactly when a shoe used to cut the floor.
-        // Membership is cached once; runtime never scans the full body geometry.
-        if (candidates.length) meshes.push({ mesh, vertices: candidates });
+        const points = shoePoints(mesh, side);
+        if (points) meshes.push({ mesh, points });
       });
       if (meshes.length) this.shoes.push({ bone, toe, meshes });
     }
@@ -67,19 +85,22 @@ export class HumanFeet {
     const floors = this.floors;
     floors.clear();
     const referenceY = this.root.matrixWorld.elements[13]!;
-    for (const { mesh, vertices } of shoe.meshes) for (const index of vertices) {
-      mesh.getVertexPosition(index, this.point).applyMatrix4(mesh.matrixWorld);
-      let floor: number | undefined;
-      if (support) {
-        const cx = Math.round(this.point.x / FLOOR_CELL_M), cz = Math.round(this.point.z / FLOOR_CELL_M);
-        const key = cx * 1_000_003 + cz;
-        if (floors.has(key)) floor = floors.get(key);
-        else { floor = support(cx * FLOOR_CELL_M, referenceY, cz * FLOOR_CELL_M); floors.set(key, floor); }
-      }
-      if (floor !== undefined && Number.isFinite(floor)) height = Math.min(height, this.point.y - floor);
-      else {
-        this.point.applyMatrix4(this.inverse);
-        height = Math.min(height, this.point.y);
+    for (const { mesh, points } of shoe.meshes) {
+      posed = posePoints(mesh, points, posed, true);
+      for (let i = 0; i < points.count; i++) {
+        this.point.set(posed[i * 3]!, posed[i * 3 + 1]!, posed[i * 3 + 2]!);
+        let floor: number | undefined;
+        if (support) {
+          const cx = Math.round(this.point.x / FLOOR_CELL_M), cz = Math.round(this.point.z / FLOOR_CELL_M);
+          const key = cx * 1_000_003 + cz;
+          if (floors.has(key)) floor = floors.get(key);
+          else { floor = support(cx * FLOOR_CELL_M, referenceY, cz * FLOOR_CELL_M); floors.set(key, floor); }
+        }
+        if (floor !== undefined && Number.isFinite(floor)) height = Math.min(height, this.point.y - floor);
+        else {
+          this.point.applyMatrix4(this.inverse);
+          height = Math.min(height, this.point.y);
+        }
       }
     }
     return height;

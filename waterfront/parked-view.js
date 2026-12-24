@@ -2,11 +2,13 @@ import * as T from 'three';
 import { parkedFinish, parkingShade } from './parked-detail.mjs';
 import { placeVehicle } from './vehicle-ground.mjs';
 import { vehicleFamilyFar, vehicleFamilyTiers } from './family-models.js';
-import { fleetTier, tierSlots } from './fleet-tiers.mjs';
+import { carPixels, fleetTier, tierSlots } from './fleet-tiers.mjs';
 import { STREET_COLORS } from './fleet-colors.mjs';
 import { parkedTint } from './sports-cars.mjs';
 import { CulledSet, passCullFor } from '../src/render/pass-cull.ts';
 import { warm } from './load-time/warm.js';
+import { pageQuality } from './load-time/quality.js';
+import { bodySize, createDistanceCars, distanceBodies, distanceCarsOn } from './car-finish/distance-cars.js';
 
 export { STREET_COLORS as PARKED_COLORS };
 export async function createParkedView(scene, parked, vehicleSurface) {
@@ -82,6 +84,15 @@ export async function createParkedView(scene, parked, vehicleSurface) {
       seenX = Infinity; // draw the new sets at the next call
     }).catch((error) => console.warn('[parked] fleet tiers', first.cars[0].model.id, error));
   });
+  // Far cars wear their family's distance body, all in one draw; on Low, and until the file is here, the far mesh.
+  let bodies = null;
+  const sizeOf = new Map();
+  if (distanceCarsOn && pageQuality.level !== 'low') void distanceBodies().then((shapes) => {
+    if (!shapes) return;
+    const layer = createDistanceCars(scene, shapes, { families: [...models.keys()], capacity: parked.cars.length, name: 'parked:distance' });
+    layer.mesh.visible = false;
+    return warm(layer.mesh).then(() => { bodies = layer; seenX = Infinity; });
+  });
   if (passCull) passCull.add({ flush: (views) => { for (const set of culled) set.flush(views); } });
   return function render(car, force = false) {
     if (!force && Math.hypot(car.x - seenX, car.z - seenZ) < 8 && !parked.cars.some((v) => v.awake))
@@ -89,6 +100,7 @@ export async function createParkedView(scene, parked, vehicleSurface) {
     seenX = car.x;
     seenZ = car.z;
     let shaded = 0;
+    bodies?.begin();
     for (const { cars, sets, tiers, tierOf } of batches) {
       for (const set of sets) set.count = 0;
       for (const v of cars) {
@@ -106,6 +118,12 @@ export async function createParkedView(scene, parked, vehicleSurface) {
         pose.updateMatrix();
         if (d2 < 65 ** 2) shade.place(shaded++, pose.matrix, v.model.bodyWidthM, v.model.lengthM);
         color.set(parkedTint(v, STREET_COLORS));
+        if (tier === 2 && bodies?.has(v.model.id)) {
+          const size = bodySize(carPixels(Math.sqrt(d2)), sizeOf.get(v));
+          sizeOf.set(v, size);
+          bodies.put(v.model.id, size, pose.matrix, color);
+          continue;
+        }
         for (const { local, paint, set: own, k } of set.parts) {
           transform.multiplyMatrices(pose.matrix, local);
           own.setMatrix(k, set.count, transform);
@@ -123,5 +141,6 @@ export async function createParkedView(scene, parked, vehicleSurface) {
       }
     }
     shade.finish(shaded);
+    bodies?.finish();
   };
 }

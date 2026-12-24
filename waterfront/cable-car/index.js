@@ -426,6 +426,8 @@ export function createCablecars(scene, options) {
       glassMaterial.emissiveIntensity = lit ? 0.55 : 0;
       for (const m of boardMaterials) m.emissiveIntensity = lit ? 0.35 : 0;
     },
+    /** The built line (route.mjs buildCableRoute): path, stops, crossings, signals, tables, length, outbound. Read only. */
+    route: () => route,
     info() {
       return {
         cars: cableInfo(route, state), spacing: spacings(route, state).map((g) => +g.toFixed(1)), holds: state.holds, tick: state.tick, stepMs,

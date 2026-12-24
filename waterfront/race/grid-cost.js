@@ -210,6 +210,8 @@ export function createRaceCost({ scene, camera = null, renderer = null } = {}) {
     }
     occ.pending = left;
   }
+  /** Still in the scene? A tile that left since the last scan has given up its shape, and its box would be NaN. */
+  const inScene = (o) => { let p = o; while (p.parent) p = p.parent; return p === scene; };
   /** The queries of this frame: every culled mesh, and OCCLUSION.perFrame of the others in turn. */
   function issue(renderer, cam) {
     const gl = renderer.getContext();
@@ -224,11 +226,11 @@ export function createRaceCost({ scene, camera = null, renderer = null } = {}) {
       let st = occ.states.get(o);
       if (!st) { st = { hidden: false, occluded: 0, mask: 1, inFlight: false }; occ.states.set(o, st); }
       if (st.inFlight) continue;
-      if (st.hidden) batch.push(o);
+      if (st.hidden && inScene(o)) batch.push(o);
     }
     for (let k = 0; k < Math.min(nList, OCCLUSION.perFrame); k++) {
       const o = occ.candidates[(occ.turn + k) % nList], st = occ.states.get(o);
-      if (st && !st.hidden && !st.inFlight) batch.push(o);
+      if (st && !st.hidden && !st.inFlight && inScene(o)) batch.push(o);
     }
     occ.turn = nList ? (occ.turn + OCCLUSION.perFrame) % nList : 0;
     if (!batch.length) return;

@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { MeshoptDecoder } from 'meshoptimizer';
-import { MODELS, TO, TONES, apart, pack, seen } from './phone-parked-cars.mjs';
+import { MODELS, TO, TONES, apart, madeFrom, seen } from './phone-parked-cars.mjs';
 
 const SIZE = { sedan: [1.99, 1.5, 4.3], 'compact-hatch': [1.9, 1.5, 3.8], 'utility-suv': [2.04, 1.78, 4.47] }; // meters
 await MeshoptDecoder.ready;
-const file = fs.readFileSync(TO), long = file.readUInt32LE(0), { tones, cars } = JSON.parse(file.toString('utf8', 4, 4 + long)), part = ([at, length]) => file.subarray(4 + long + at, 4 + long + at + length);
+const file = fs.readFileSync(TO), long = file.readUInt32LE(0), { from, tones, cars } = JSON.parse(file.toString('utf8', 4, 4 + long)), part = ([at, length]) => file.subarray(4 + long + at, 4 + long + at + length);
 
-test('the file is made from the cars and the script as they are', async () => { assert.ok(file.equals(await pack())); });
+test('the file is made from the cars and the script as they are', () => { assert.equal(from, madeFrom(), 'run node scripts/assets/phone-parked-cars.mjs'); });
 for (const model of MODELS) test(`${model}: both shapes have the size of the car and stand on the road`, () => {
   cars[model].forEach((it, level) => {
     const own = new Uint8Array(it.corners * 12), index = new Uint8Array(it.ids * 2), lo = [9, 9, 9], hi = [-9, -9, -9], worn = new Set();

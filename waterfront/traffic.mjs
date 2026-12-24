@@ -773,13 +773,14 @@ export function createTraffic(world, route, roads, intersections) {
   }
   // Is the car held up by a queue with a reason to stand? Follow the cars it gives way to: the queue's head is
   // moving, waiting for something (a light, people, the player) or standing on its own (it leaves by itself).
-  // A ring of cars each giving way to the next has no head: a deadlock.
+  // A ring of cars each giving way to the next has no head: a deadlock, whatever else its cars wait for. (A car
+  // close to its stop line has the sign for a reason, but a car in front of it holds it: that one is asked.)
   function queued(v) {
     const seen = new Set([v]);
     for (let o = v.blocker; o; o = o.blocker) {
       if (seen.has(o) || seen.size > 12) return false;
       seen.add(o);
-      if (Math.abs(o.state.speed) >= 0.3 || (o.wait && o.wait !== 'queue')) return true;
+      if (Math.abs(o.state.speed) >= 0.3 || (o.wait && o.wait !== 'queue' && !o.blocker)) return true;
     }
     return true;
   }
@@ -884,6 +885,7 @@ export function createTraffic(world, route, roads, intersections) {
             // a queue. Behind a car that is in turn giving way to a car with no such reason: a deadlock.
             v.blocker = ahead;
             if (queued(v)) wait ??= 'queue';
+            else if (wait !== 'people') wait = null;
           }
         } else if (pushing) inputs = { ...inputs, throttle: Math.min(inputs.throttle, 0.35) };
       }

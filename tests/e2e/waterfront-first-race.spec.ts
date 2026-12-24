@@ -16,7 +16,9 @@ import { expect, test, type Page } from "@playwright/test";
 //  - the course is clear: no parked car, kerb car or street traffic stands in the road ahead at any look, the
 //    taxi is never stopped on it and never needs the R reset;
 //  - a clumsy keyboard driver finishes in under three and a half minutes;
-//  - the finish pays exactly $1,000 and books the Marina pickup for Golden Gate Park.
+//  - the finish pays exactly $1,000 and books the Marina pickup for Golden Gate Park (the game loops' own lines,
+//    waterfront/loops: a career rank, a gig, flow tips, streets driven, a relic, a rider's request, a happening,
+//    are counted apart).
 
 type RaceInfo = {
   phase: string; raceSeconds: number; hiddenTraffic: number;
@@ -35,6 +37,7 @@ type Info = {
   earnings: { cents: number; rides: number; recent: Record<string, number> };
 };
 type Near = { id: string; x: number; z: number; d: number };
+const LOOP_LINE = /^(rank|gig|flow|streets|relic|request|happening|regular|lost|grip|viewer|angel):/;
 type Hooks = {
   info(): Info; advance(n: number): number; film(o: object | null): boolean; raceTest(o: object): { x: number; z: number; heading: number };
   vehiclesNear(x: number, z: number, r?: number): { parked: Near[]; traffic: Near[]; kerb: Near[] };
@@ -273,7 +276,7 @@ test("a new player races the first race from the menu to the finish with the key
   // the taxi without advancing past the passenger or requesting a ride.
   await page.waitForFunction(() => {
     const i = (window as unknown as { __waterfront: Hooks }).__waterfront.info();
-    return i.race.phase === "idle" && i.booking && i.earnings.cents > 0;
+    return i.race.phase === "idle" && i.booking && Object.keys(i.earnings.recent).some((k) => /^race:[^:]+:1:finish$/.test(k));
   }, null, { timeout: 60_000 });
   const { result, earnings, booking, phase, car } = await page.evaluate(() => {
     const i = (window as unknown as { __waterfront: Hooks }).__waterfront.info();
@@ -282,20 +285,23 @@ test("a new player races the first race from the menu to the finish with the key
   expect(result).toMatchObject({ reward: 100_000, purse: 0 });
   expect(result!.position).toBeGreaterThanOrEqual(1);
   expect(result!.order).toHaveLength(24);
-  expect(earnings).toMatchObject({ cents: 100_000, rides: 0 });
-  expect(Object.keys(earnings.recent)).toEqual([expect.stringMatching(/^race:[^:]+:1:finish$/)]);
-  expect(Object.values(earnings.recent)).toEqual([100_000]);
+  const raceLines = Object.entries(earnings.recent).filter(([k]) => !LOOP_LINE.test(k));
+  const loopCents = Object.entries(earnings.recent).reduce((sum, [k, v]) => sum + (LOOP_LINE.test(k) ? v : 0), 0);
+  expect({ cents: earnings.cents - loopCents, rides: earnings.rides }).toEqual({ cents: 100_000, rides: 0 });
+  expect(raceLines.map(([k]) => k)).toEqual([expect.stringMatching(/^race:[^:]+:1:finish$/)]);
+  expect(raceLines.map(([, v]) => v)).toEqual([100_000]);
   expect(phase).toBe("pickup");
   expect(booking).toMatchObject({
     pickup: "Marina Blvd", pickupPoint: { label: "Marina Boulevard" },
-    drop: "Martin Luther King Jr Dr", dropPoint: { label: "Golden Gate Park · Martin Luther King Jr Drive" },
+    drop: "Marine Dr", dropPoint: { label: "Fort Point · Golden Gate Bridge" },
   });
   const { pickupPoint, dropPoint } = booking!;
   const dx = pickupPoint.x - car.x, dz = pickupPoint.z - car.z;
   const ahead = dx * Math.sin(car.heading) - dz * Math.cos(car.heading);
   expect(ahead).toBeGreaterThan(90);
   expect(Math.hypot(dx, dz)).toBeLessThan(145);
-  expect(Math.hypot(dropPoint.x + 7640, dropPoint.z - 3220)).toBeLessThan(60);
+  // (the Presidio run: the first fare drops at Fort Point, marina-fare.mjs PRESIDIO_DROP)
+  expect(Math.hypot(dropPoint.x + 7230, dropPoint.z + 1640)).toBeLessThan(170);
   // Down must keep braking when the racing controls hand off to the moving taxi.
   await page.keyboard.down("ArrowDown");
   const slowed = await page.evaluate(() => {

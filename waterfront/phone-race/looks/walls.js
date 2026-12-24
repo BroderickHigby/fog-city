@@ -12,7 +12,7 @@ const FLAT = `flat VARY vec4 wWin, wGrid, wTrim, wTint, wPart, wOrn, wKit; // (o
 VARY vec2 vFcUv; VARY vec3 wInk, vFcBuildingWorld; VARY float vFcGround;`;
 /** What the two programs take over from the full city's wall program, so a window is the same window in both. */
 const CORNER_PARTS = ['vec4 fcGrid(', 'vec4 fcCharacterWindowRect('];
-const PIXEL_PARTS = ['float fcHash(', 'float fcNoise(', 'float fcBand(', 'float fcLine(', 'float fcOpening(', 'vec3 fcShopRoom(', 'int fcKitLayerFor(', 'vec2 fcAtlasCell(', 'vec2 fcAtlasNominal(', 'vec2 fcAtlasUv('];
+const PIXEL_PARTS = ['float fcHash(', 'float fcNoise(', 'float fcBand(', 'float fcLine(', 'float fcOpening(', 'float fcSide(', 'vec4 fcShopPiece(', 'vec3 fcShopRoom(', 'int fcKitLayerFor(', 'vec2 fcAtlasCell(', 'vec2 fcAtlasNominal(', 'vec2 fcAtlasUv('];
 
 /** The text of one function or constant of a shader. */
 export function part(text, name) {
@@ -61,7 +61,7 @@ vFcUv = uv; vFcGround = _ground.x * 25.5; vFcBuildingWorld = ( modelMatrix * vec
   wPart = vec4( _building.y, _building.z - lower * 48.2, floor( _frontage.w * 255. + .5 ), house + roof * 2. );
   if ( wGrid.w < -.5 ) wTint.rgb = vec3( .060, .054, .048 );
   wOrn = vec4( stone * .55 + deco * .8 + home * .25, stone * .3 + deco * .75, stone + deco + home * .5, glaze );
-  vec4 kit = fcKitLayer[ fcKitLayerFor( family, seed ) ];
+  vec4 kit = fcKitLayer[ fcKitLayerFor( family, seed, _building.z / grid.y ) ];
   wKit = vec4( 1. / kit.xyz, 1. / kit.w );
   if ( wGrid.w < -.5 ) wOrn.xyz = vec3( 0., 0., 1. );
 }`;
@@ -136,7 +136,7 @@ else {
     wall = mix( wall, wInk * jambLight, jamb * step( .5, open ) * ( 1. - ornament ) * fcOpening( f, win, fw, cell, 0. ) );
     float kit = 1. - smoothstep( .22, .45, fcPixelM );
     if ( kit > .001 ) { // brick, stone or stucco, from the city's pictures of walls
-      vec3 at = vec3( vFcUv * wKit.w + vec2( fract( fcSeed * 7.13 ), 0. ), float( fcKitLayerFor( fcFamily, fcSeed ) ) );
+      vec3 at = vec3( vFcUv * wKit.w + vec2( fract( fcSeed * 7.13 ), 0. ), float( fcKitLayerFor( fcFamily, fcSeed, wPart.y / wGrid.y ) ) );
       wall *= mix( vec3( 1. ), clamp( textureGrad( fcKitAlbedo, at, ux * wKit.w, uy * wKit.w ).rgb * wKit.xyz, vec3( .2 ), vec3( 2.5 ) ), kit );
       if ( fcPixelM < .03 ) wallGrain = vec3( ( textureGrad( fcKitDetail, at, ux * wKit.w, uy * wKit.w ).xy * 2. - 1. ) * ( 1. - glassy ) * smoothstep( .03, .02, fcPixelM ), 1. );
     }
