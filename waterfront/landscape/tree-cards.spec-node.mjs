@@ -96,3 +96,13 @@ test('two levels share every pixel of a tree between them', () => {
     assert.ok(c >= a && e >= c);
   }
 });
+
+test('the shares stay in order while the radii move toward a small, close pair', () => {
+  const rings = new DetailRings(); rings.pictures = true;
+  rings.restart([]); rings.aim(40, 50); for (let i = 0; i < 30; i++) rings.ease(.1);
+  rings.aim(20, 25);
+  for (let i = 0; i < 12; i++) {
+    rings.ease(.1);
+    for (let d = 0; d < 70; d += .5) { const [c, e] = rings.middle.share(d); assert.ok(e >= c - 1e-9, `step ${i} at ${d}: ${c} ${e}`); }
+  }
+});

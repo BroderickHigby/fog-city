@@ -55,7 +55,8 @@ export class DetailRings {
     if (!this.pictures || !this.eased) { this.hero.value = hero; this.near.value = near; this.eased = this.pictures; return; }
     const toward = (radius: Radius, aim: number, speed: number): void => { radius.value += THREE.MathUtils.clamp(aim - radius.value, -speed * seconds, speed * seconds); };
     toward(this.near, near, FADE_SPEED.outer); toward(this.hero, hero, FADE_SPEED.inner);
-    this.hero.value = Math.min(this.hero.value, this.near.value);
+    // (the outer change is wider: with the radii any closer it would start inside the inner one, and two levels would share pixels)
+    this.hero.value = Math.min(this.hero.value, Math.max(0, this.near.value - (FADE_M.outer - FADE_M.inner)));
   }
   /** One copy of a material for each band that uses it. */
   shared(source: THREE.Material, band: Band, make: () => THREE.Material): THREE.Material {

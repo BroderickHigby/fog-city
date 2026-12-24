@@ -37,7 +37,13 @@ export function wayAround(from, to, boxes, blocked = () => false) {
     const room = Math.min(ROOM, clearance(box, from) - .01, clearance(box, to) - .01);
     if (room > -.02) near.push({ box, room });
   }
-  const free = (a, b) => !near.some(({ box, room }) => crosses(box, room, a, b));
+  // (a wall or a post on the way counts too, but not at the ends: a rider may wait right beside one)
+  const open = (a, b) => {
+    const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / .3);
+    for (let i = 1; i < n; i++) if (blocked(a.x + (b.x - a.x) * i / n, a.z + (b.z - a.z) * i / n)) return false;
+    return true;
+  };
+  const free = (a, b) => !near.some(({ box, room }) => crosses(box, room, a, b)) && open(a, b);
   if (free(from, to)) return [{ x: to.x, z: to.z }];
   const nodes = [{ x: from.x, z: from.z }, { x: to.x, z: to.z }];
   for (const { box, room } of near) {
