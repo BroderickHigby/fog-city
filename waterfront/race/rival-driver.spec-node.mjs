@@ -167,6 +167,23 @@ test('a person on the sidewalk does not hold him: he starts beside one, and driv
     if (i > 60 * 2) slowest = Math.min(slowest, d.car.speed);
   }
   assert.ok(d.progress.s > s0 + 60 && slowest > 10, 'at metre ' + d.progress.s.toFixed(0) + ', slowest ' + slowest.toFixed(1) + ' m/s after two seconds');
+  // (pushed onto the sidewalk, half of his car or all of it, with walkers at his door and behind him: he drives off, and back onto the road)
+  const walker = (s, d) => { const p = route.at(s, d); return { x: p.x, z: p.z }; };
+  for (const past of [.6, 2.2]) {
+    const off = half + past, w = route.at(s0, off);
+    let f = { ...rolling(s0, 0), laneNow: lane }, back = null;
+    f.car = { ...f.car, x: w.x, z: w.z, heading: w.heading, speed: 0 };
+    const people = [walker(s0 + .8, off + 1.25), walker(s0 - 3.4, off + .2)];
+    for (let i = 0; i < 60 * 5; i++) { f = stepDax(f, { ...base, targetOffset: () => lane, people }).dax; assert.notEqual(f.held, 'person'); if (back === null && Math.abs(f.progress.d ?? route.nearest(f.car.x, f.car.z, s0).d) < half - 1) back = i / 60; }
+    assert.ok(back !== null && f.progress.s > s0 + 25, `${past} m past the curb: back on the road after ${back} s, at metre ${f.progress.s.toFixed(0)}`);
+  }
+  // (a walker ahead of his bumper does hold him there)
+  const w = route.at(s0, half + .6);
+  let g = { ...rolling(s0, 0), laneNow: lane };
+  g.car = { ...g.car, x: w.x, z: w.z, heading: w.heading, speed: 0 };
+  for (let i = 0; i < 60 * 2; i++) g = stepDax(g, { ...base, targetOffset: () => lane, people: [walker(s0 + 3.2, half + .9)] }).dax;
+  assert.equal(g.held, 'person');
+  assert.ok(g.car.speed < .5);
   // (the same person one step onto the road does hold a car that stands there)
   const c = route.at(700, lane), p = route.at(701, half - .3);
   let e = rolling(700, 0);
