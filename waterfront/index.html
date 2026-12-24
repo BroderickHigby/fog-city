@@ -35,7 +35,8 @@
          For the plain start (no option that picks another street or light) this first script sets it before the first
          paint, from the names the build writes (window.__fcFirstStill, waterfront/build.mjs). An app's page asks for the
          city at once, so there the picture stands alone from the first paint on (menu-starts/loading-photo.mjs).
-         Same rules as pick.mjs stillSize and loading-photo.mjs opensAtOnce, plainStart: the spec compares them. -->
+         Same rules as pick.mjs stillSize, player-car.mjs playerCar and loading-photo.mjs opensAtOnce, plainStart: the
+         spec compares them. -->
     <img id="loading-view" alt="" fetchpriority="high" />
     <script>
       (() => {
@@ -49,12 +50,15 @@
         const plain = ['ref', 'fbclid', 'gclid', 'ttclid', 'analytics', 'mp', 'board', 'mute', 'quality', 'texMax', 'raceCars'];
         if (![...new URLSearchParams(location.search).keys()].every((k) => k.startsWith('utm_') || plain.includes(k))) return;
         const view = document.getElementById('loading-view'), side = Math.min(screen.width, screen.height);
+        // (with the car the player chose in the garage)
+        let still = first;
+        try { still = first.cars?.[localStorage.getItem('fog-city-car.v1')] ?? first; } catch { /* no storage: the game's own car */ }
         // (a soft first view, in the page itself, until the file is in; in the iPhone app its own sharp copy shows through)
-        if (root.dataset.fogCityShell !== 'ios') view.style.background = `center / cover url("${first.preview}")`;
+        if (root.dataset.fogCityShell !== 'ios') view.style.background = `center / cover url("${still.preview}")`;
         // (the sharp picture comes in one piece, not line by line: until it is complete it stands beside the screen)
         view.style.objectPosition = '-200vw 0';
         view.onload = view.onerror = () => { view.style.objectPosition = ''; };
-        view.src = side > 0 && side < 600 ? first.phone : first.wide;
+        view.src = side > 0 && side < 600 ? still.phone : still.wide;
       })();
     </script>
     <main id="world" tabindex="-1" aria-label="Fog City waterfront driving game"></main>
@@ -205,7 +209,7 @@
           <!-- local-photo-galleries -->
           <a href="./north-beach/credits.html" target="_blank" rel="noopener">Storefront sources and photo credits</a>
           <a id="radio-credits" target="_blank" rel="noopener">Music credits</a>
-          <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener noreferrer">Riptide Spider body: adapted from "Car Concept" by Eric Chadwick, Darmstadt Graphics Group GmbH, CC BY 4.0</a>
+          <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener noreferrer">Riptide Spider and Foschia Spider bodies: adapted from "Car Concept" by Eric Chadwick, Darmstadt Graphics Group GmbH, CC BY 4.0</a>
           <a href="https://casual-effects.com/data/" target="_blank" rel="noopener noreferrer">Longshore GT Roadster body: adapted from the public domain (CC0) benchmark car mesh by Mike Pan, OBJ edition by Morgan McGuire, McGuire Computer Graphics Archive</a>
         </details>
       </div>
@@ -257,7 +261,7 @@
         </label>
         <label class="thumbstick drive-stick" title="Push up for gas. Pull down to brake, then reverse.">
           <span class="stick-legend" aria-hidden="true">Gas</span>
-          <span class="stick-legend stick-lower" aria-hidden="true">Brake / R</span>
+          <span class="stick-legend stick-lower" aria-hidden="true">Brake</span>
           <span class="stick-knob" aria-hidden="true"></span>
           <input id="drive-stick" type="range" min="-100" max="100" value="0" aria-orientation="vertical" aria-label="Gas, brake and reverse" aria-valuetext="Coast" />
         </label>

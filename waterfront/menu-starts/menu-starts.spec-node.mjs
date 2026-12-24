@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { cityStarts } from '../city-dispatch.mjs';
+import { PLAYER_CARS } from '../player-car.mjs';
 import { DEFAULT_START, OPENING_START, NEIGHBORHOOD_STARTS, OWN_START, STILL_LOOKS, STILL_STARTS, WATERFRONT_STARTS, pickStart, startLook, startName, startStill, stillSize } from './pick.mjs';
 
 const q = (s) => new URLSearchParams(s);
@@ -42,7 +43,14 @@ test('the loading picture: day, night or golden hour for the default starts, non
   assert.equal(startStill('castro', 'night'), null);
   assert.equal(startStill('district-excelsior', 'clear', 'phone'), null);
   const dir = fileURLToPath(new URL('./stills/', import.meta.url));
-  for (const id of STILL_STARTS) for (const w of ['clear', 'night', 'golden']) assert.ok(existsSync(dir + startStill(id, w)), startStill(id, w));
+  const page = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  for (const car of PLAYER_CARS) for (const id of STILL_STARTS) for (const w of ['clear', 'night', 'golden']) for (const size of ['wide', 'phone']) {
+    const file = startStill(id, w, size, car);
+    assert.ok(existsSync(dir + file), file);
+    assert.ok(page.includes(`./stills/${file}`), file + ' is shipped');
+  }
+  assert.equal(startStill(OPENING_START, 'clear', 'phone', 'foschia-spider'), 'race-grid-foschia-spider-day.phone.webp');
+  assert.match(page, /startStill\(startPick\.id, weather, stillSize\(.*\), playerCar\(params\)\)/, 'the picture shows the car the player drives');
 });
 
 test('phones get the smaller picture, held either way; tablets, laptops and a screen that names no size the wide one', () => {

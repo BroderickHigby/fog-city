@@ -14,7 +14,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { decodeJunction } from '../../src/render/street-markings.ts';
 import { SITES, ROUTE_ZONES, placementsFromCurbs, crossingLandings, modelFor, seedOf, TURN, HALF_LEN } from './placements.mjs';
-import { KNOCKABLE_KINDS, knockMass } from '../knockables/knocks.mjs';
+import { KNOCKABLE_KINDS } from '../knockables/knocks.mjs';
 import { knockedMatrix } from '../knockables/pose.js';
 
 const LOD0_M = 32, LOD1_M = 230, LOAD_M = 320;
@@ -75,8 +75,7 @@ export function createStreetFurniture(scene, { ground, surface = null, segments 
       const out = [];
       for (const it of placed) {
         if (!it.knock || Math.abs(it.x - point.x) > reach + 1.5 || Math.abs(it.z - point.z) > reach + 1.5) continue;
-        out.push({ key: it.knock, kind: it.kind, x: it.x, z: it.z, y: it.y ?? surfaceY(it, true), yaw: -it.heading,
-          r: Math.max(...(BLOCK[it.kind] ?? [[0, 0, 0.4]]).map(([lx, lz, r]) => Math.hypot(lx, lz) + r)), mass: knockMass(it.kind) });
+        out.push({ key: it.knock, kind: it.kind, x: it.x, z: it.z, y: it.y ?? surfaceY(it, true), yaw: -it.heading });
       }
       return out;
     },
@@ -205,7 +204,7 @@ export function createStreetFurniture(scene, { ground, surface = null, segments 
         }
         if (lod === 0 && it.card === undefined && entry.card) it.card = fitCard(it, entry.card);
         const knocked = it.knock ? knocks?.pose(it.knock) : null;
-        const pose = knocked ? knockedMatrix(knocked, -it.heading, 0.32, knockPose) : it.matrix;
+        const pose = knocked ? knockedMatrix(knocked, knockPose) : it.matrix;
         for (const mesh of entry.lods[lod]) {
           const base = mesh.userData.contact ? (knocked ? null : it.card ?? null) : pose;
           mesh.setMatrixAt(n[lod], base ? world.multiplyMatrices(base, mesh.userData.local) : hidden);

@@ -69,9 +69,9 @@ export function tuneParam(params) {
   const value = params?.get?.('tune');
   return TUNE_NAMES.includes(value) ? value : null;
 }
-/** The car class of a vehicle id: 'riptide' or 'longshore' for the two sports cars, else 'taxi'. */
+/** The car class of a vehicle id: 'riptide' or 'longshore' for the sports cars, else 'taxi'. */
 export function carClass(vehicleId) {
-  if (vehicleId === 'riptide-spider') return 'riptide';
+  if (vehicleId === 'riptide-spider' || vehicleId === 'foschia-spider') return 'riptide';
   if (vehicleId === 'longshore-roadster') return 'longshore';
   return 'taxi';
 }

@@ -42,6 +42,11 @@ export const POWERTRAINS = {
     kind: 'engine', profile: FLAT_PLANE_V8, gears: [560, 400, 300, 235, 195, 170],
     upFull: 8600, upLight: 4300, downFull: 5200, downLight: 2200, cutS: 0.07, slip: 3600, rise: 0.075, fall: 0.06, level: 1,
   },
+  // The Foschia Spider: the same kind of engine, a slightly longer first gear and quicker shifts.
+  'foschia-spider': {
+    kind: 'engine', profile: FLAT_PLANE_V8, gears: [520, 380, 290, 230, 192, 166],
+    upFull: 8700, upLight: 4100, downFull: 5200, downLight: 2100, cutS: 0.05, slip: 3600, rise: 0.07, fall: 0.06, level: 1,
+  },
   'longshore-roadster': {
     kind: 'engine', profile: CROSS_PLANE_V8, gears: [330, 230, 170, 130, 108, 91],
     upFull: 6300, upLight: 2700, downFull: 3600, downLight: 1300, cutS: 0.14, slip: 1900, rise: 0.12, fall: 0.1, level: 1,
@@ -62,6 +67,7 @@ export const ENGINES = {
   // The taxi is electric (owner, 2026-11-29): its sound is the soft hum of drive-sound.mjs (2026-12-04). `four` stays as a choice.
   taxi: ['synth', 'four'],
   'riptide-spider': ['v8-high', 'synth', 'v8-low'],
+  'foschia-spider': ['v8-high', 'synth', 'v8-low'],
   'longshore-roadster': ['v8-low', 'synth', 'v8-high'],
   family: ['four', 'synth'],
   electric: ['synth'],
@@ -98,12 +104,14 @@ export function engineFor(car, wanted = WANTED) {
 }
 
 /**
- * The powertrain key for what the player drives (main.js `riding`): the taxi when riding nothing
+ * The powertrain key for what the player drives (main.js `riding`): the player's own car when riding nothing: a
+ * sports car (`own`, player-car.mjs), else the taxi
  * ('taxi-four' with a petrol engine sound, 'taxi' electric with `synth`), a sports
  * car's own, the family inline-four for any other car, and 'streetcar' for a streetcar (main.js
  * plays no car sound there; its numbers are the taxi's, for the dashboard only).
  */
-export function powertrainFor(ride, wanted = WANTED) {
+export function powertrainFor(ride, wanted = WANTED, own = 'taxi') {
+  if (!ride && own !== 'taxi' && Object.hasOwn(POWERTRAINS, own)) return own;
   if (!ride) { const e = engineFor('taxi', wanted); return e === 'synth' || ELECTRIC_SETS.has(e) ? 'taxi' : 'taxi-four'; }
   if (ride.tram) return 'streetcar';
   const id = ride.record?.model?.id;
