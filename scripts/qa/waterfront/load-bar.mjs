@@ -206,6 +206,8 @@ try {
       fillFromModelPoints: +(apart * 100).toFixed(1), atFirstFrame: got.atFrame === null ? null : +(got.atFrame * 100).toFixed(1),
       removedAfter: !got.barLeft && got.percentLeft === null, stored: got.stored,
       heldUntilFrame: got.gate?.later ?? 0,
+      // (the line's speed the gate read from the start's downloads when it chose: load-time/line-rate.mjs)
+      lineMBps: got.gate?.lineRate > 0 ? +(got.gate.lineRate / 1e6).toFixed(2) : null,
       // (when the last of them was in, against the frame: only when all of them came)
       heldInAfterFrameS: got.gate?.later && !heldMissing.length ? s(Math.max(...heldIn.map(([, end]) => end)) - got.readyAt) : null,
       heldMissing,
@@ -220,7 +222,8 @@ try {
       : run.heldInAfterFrameS > 0
         ? `all in ${run.heldInAfterFrameS} s after it`
         : `all in ${-run.heldInAfterFrameS} s before it (the line was free, so the hold let them go early)`;
-    console.log(run.heldUntilFrame ? `  held until the first frame: ${run.heldUntilFrame} files, ${heldLine}` : '  held until the first frame: nothing (not a slow start)');
+    const lineRead = run.lineMBps === null ? '' : `; the gate read the line at ${run.lineMBps} MB/s`;
+    console.log(run.heldUntilFrame ? `  held until the first frame: ${run.heldUntilFrame} files, ${heldLine}${lineRead}` : `  held until the first frame: nothing (not a slow start${lineRead})`);
     if (!before.length) errors.push(`visit ${visit}: no loading bar on the page`);
     if (wentBack) errors.push(`visit ${visit}: the bar went back ${wentBack} times`);
     if (!run.removedAfter) errors.push(`visit ${visit}: the bar was still there 2 s after the first frame`);
