@@ -12,7 +12,14 @@ const CSS = `
 #race-rockets .bar { width: 34px; height: 4px; border-radius: 2px; background: #ffffff22; overflow: hidden; }
 #race-rockets .bar b { display: block; height: 100%; width: 0; background: #ff9a5c; }
 #race-rockets kbd { font: 700 11px/1 Menlo, monospace; padding: 2px 4px; border-radius: 3px; background: #ffffff1f; color: #fff; }
-@media (pointer: coarse) { #race-rockets kbd { display: none; } #race-rockets { bottom: auto; top: 86px; right: 12px; } }
+/* (phones: the count is on the Rocket button itself, which stands over the gas stick, out of the touch row's grid:
+   in the grid it took the middle cell over the speed, and a box at the top lay over the place and time) */
+@media (pointer: coarse) { #race-rockets { display: none !important; } }
+#touch [data-key="rocket"] { position: absolute; right: 0; bottom: calc(100% + var(--pad-gap, 8px)); width: max(96px, calc(var(--primary-height, 96px) * 1.05));
+  height: var(--utility-size, 52px); min-height: 44px; white-space: nowrap; pointer-events: auto; }
+#touch [data-key="rocket"] i { display: inline-block; width: 4px; height: 11px; margin-left: 3px; border-radius: 2px 2px 1px 1px; background: #ffffff33; vertical-align: -1px; }
+#touch [data-key="rocket"] i.on { background: linear-gradient(#d9442f 0 3px, #ece6da 3px); }
+
 `;
 
 export function createRocketHud({ parent = globalThis.document?.body } = {}) {
@@ -29,6 +36,10 @@ export function createRocketHud({ parent = globalThis.document?.body } = {}) {
   el.innerHTML = '<span>ROCKETS</span><span class="pips"><i></i><i></i><i></i></span><span class="bar"><b></b></span><kbd>X</kbd>';
   parent.append(el);
   const pips = [...el.querySelectorAll('.pips i')], bar = el.querySelector('.bar b');
+  // (the touch button shows the rounds too)
+  const button = doc.querySelector('#touch [data-key="rocket"]');
+  let buttonPips = [];
+  if (button) { button.textContent = 'Rocket'; buttonPips = [0, 1, 2].map(() => button.appendChild(doc.createElement('i'))); }
   let shown = false, last = '';
   return {
     show(on) { if (on !== shown) { shown = on; el.hidden = !on; } },
@@ -39,6 +50,8 @@ export function createRocketHud({ parent = globalThis.document?.body } = {}) {
       if (key === last) return;
       last = key;
       pips.forEach((p, i) => p.classList.toggle('on', i < h.rounds));
+      buttonPips.forEach((p, i) => p.classList.toggle('on', i < h.rounds));
+      button?.setAttribute('aria-label', 'Rocket, ' + h.rounds + ' left');
       bar.style.width = (h.rounds >= h.most ? 100 : Math.round(h.reload * 100)) + '%';
       el.style.opacity = racing ? '1' : '.55';
     },
