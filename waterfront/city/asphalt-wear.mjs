@@ -94,11 +94,19 @@ const wear = (ribbon, streets) => /* glsl */ `
 `;
 
 // The shipped ribbons have the color of fresh blacktop (5 to 7 percent reflectance). San Francisco's
-// streets are mostly old: sun and tires take the binder off and the gray stone shows, near 16 percent,
-// about as light as the sidewalk (matched to a street photo in front of the Ferry Building:
-// "The Embarcadero (San Francisco)" on Wikimedia Commons, 2026). It runs after the wear, the paint and the scan,
-// so all three keep their own thresholds, and squeezes their contrast: old asphalt is even.
-export const AGED = Object.freeze({ from: 0.075, to: 0.165, contrast: 0.62, tint: 0.35 });
+// streets are mostly old: sun and tires take the binder off and the gray stone shows, near 11 percent
+// (matched to sunny photos of The Embarcadero on Wikimedia Commons, 2026: about 104, 93, 88 on screen).
+// It runs after the wear, the paint and the scan, so all three keep their own thresholds, and squeezes
+// their contrast: old asphalt is even, and its stones are packed flush, so the scan's grain is halved.
+// Water fills the pores: a soaked street goes nearly as dark as blacktop, and its film is smooth
+// enough to carry the sky and the lamps (a pale base drowned them). Fog's damp stays below `soak`.
+export const AGED = Object.freeze({ from: 0.075, to: 0.112, contrast: 0.62, grain: 0.32, relief: 0.5, tint: 0.35,
+  soak: Object.freeze([0.42, 0.72]), soaked: 0.75, gloss: 0.4 });
+const f = (x) => { const s = String(x); return s.includes('.') ? s : `${s}.0`; };
+const AGE_PARS = /* glsl */ `
+  float fcAgeAmt = 0.0, fcAgeSoak = 0.0;
+  float fcToneL = max( dot( diffuseColor.rgb, vec3( 0.3333 ) ), 0.0005 ); // (the street before the scan's grain)
+`;
 const AGE = /* glsl */ `
   {
     float fcAgeTop = max( vColor.r, max( vColor.g, vColor.b ) );
@@ -109,9 +117,11 @@ const AGE = /* glsl */ `
       float fcLo = min( diffuseColor.r, min( diffuseColor.g, diffuseColor.b ) );
       // (yellow lines and pale marks drawn by this shader keep their color)
       float fcBare = ( 1.0 - smoothstep( 0.32, 0.55, ( fcHi - fcLo ) / max( fcHi, 0.001 ) ) ) * ( 1.0 - smoothstep( 0.2, 0.34, fcL ) );
-      vec3 fcAged = mix( vec3( 1.045, 1.0, 0.94 ), diffuseColor.rgb / fcL, ${AGED.tint} )
-        * ${AGED.to} * pow( fcL / ${AGED.from}, ${AGED.contrast} );
-      diffuseColor.rgb = mix( diffuseColor.rgb, fcAged, fcBare );
+      fcAgeAmt = fcBare;
+      fcAgeSoak = fcBare * smoothstep( ${f(AGED.soak[0])}, ${f(AGED.soak[1])}, fcWet );
+      vec3 fcAged = mix( vec3( 1.13, 1.0, 0.83 ), diffuseColor.rgb / fcL, ${f(AGED.tint)} )
+        * ${f(AGED.to)} * pow( fcToneL / ${f(AGED.from)}, ${f(AGED.contrast)} ) * pow( fcL / fcToneL, ${f(AGED.grain)} );
+      diffuseColor.rgb = mix( diffuseColor.rgb, fcAged * ( 1.0 - ${f(1 - AGED.soaked)} * fcAgeSoak ), fcBare );
     }
   }
 `;
@@ -126,10 +136,16 @@ export function installAsphaltWear(material, { streets = true, aged = true } = {
     if (ribbon) src = src.replace('#include <color_fragment>', '#include <color_fragment>\n  float fcRibbonM = 0.0;')
       .replace(WIDTH, `${WIDTH}\n    fcRibbonM = widthM;`);
     const anchor = '#include <roughnessmap_fragment>';
-    src = src.replace(anchor, `${streets ? '  float fcWearGloss = 0.0;\n' : ''}${wear(ribbon, streets)}\n${anchor}${aged ? `\n${AGE}` : ''}`);
+    src = src.replace(anchor, `${streets ? '  float fcWearGloss = 0.0;\n' : ''}${wear(ribbon, streets)}\n${aged ? AGE_PARS : ''}${anchor}${aged ? `\n${AGE}` : ''}`);
     // After the scan has set its roughness and before rain covers it (materials.ts WET_FRAGMENT).
     if (streets) src = src.replace(WET, `roughnessFactor = clamp( roughnessFactor - fcWearGloss, 0.3, 1.0 );\n    ${WET}`);
+    if (aged) {
+      // (Low has no mirror pass and few shadows: more gloss there is only a white sun spot on the street)
+      if (streets) src = src.replace(WET, `roughnessFactor *= 1.0 - ${f(AGED.gloss)} * fcAgeSoak;\n    ${WET}`);
+      // (here, after the scan's normal map and the shader's own grain relief have both bent the normal)
+      src = src.replace(WET, `normal = normalize( mix( normal, nonPerturbedNormal, mix( ${f(AGED.relief)}, 1.0, fcAgeSoak ) * fcAgeAmt ) );\n    ${WET}`);
+    }
     shader.fragmentShader = src;
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:asphalt-wear-v2${streets ? ':streets' : ''}${aged ? ':aged' : ''}`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:asphalt-wear-v3${streets ? ':streets' : ''}${aged ? ':aged' : ''}`;
 }
