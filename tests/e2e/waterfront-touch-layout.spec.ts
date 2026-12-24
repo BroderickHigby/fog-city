@@ -787,11 +787,11 @@ test("a fare shift's box and Dax's challenge lie on no touch control, whichever 
         }).map(other => other.id || other.textContent!.trim());
     };
     expect(await box.evaluate(covers), `${width} × ${height}: the box lies on these`).toEqual([]);
-    await card.evaluate(el => { el.hidden = false; });
+    await card.evaluate((el: HTMLElement) => { el.hidden = false; });
     await expectInsideSafeArea(card, { left, right: width - right, top, bottom: height - bottom });
     expect(await card.evaluate(covers), `${width} × ${height}: Dax's card lies on these`).toEqual([]);
     expect(await card.evaluate(el => el.scrollHeight - el.clientHeight), `${width} × ${height}: the card cuts off its words`).toBe(0);
-    await card.evaluate(el => { el.hidden = true; });
+    await card.evaluate((el: HTMLElement) => { el.hidden = true; });
   }
 });
 
