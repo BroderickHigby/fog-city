@@ -29,6 +29,18 @@ function stoneTrees() {
     return [{ x, z, foot: trunk.lo[1], top: Math.max(...mine.map((q) => q.hi[1])), lo: seen.reduce((b, c) => b | c[8], 0), hi: seen.reduce((b, c) => b | c[9], 0) }];
   });
 }
+// Two parking signs on one pole have a row each in the city's list, and so each of them got a pole. Of poles less than a step apart the first one stays, with its board.
+const POLE = '140,144,140', BOARD = '255,255,255', STEP_M = 1.5;
+function twinSigns() {
+  const parts = looseParts(load('solid'), list.classes.solid.chunks), size = (q, d) => q.hi[d] - q.lo[d], mid = (q, d) => (q.lo[d] + q.hi[d]) / 2, apart = (a, b) => Math.hypot(mid(a, 0) - mid(b, 0), mid(a, 2) - mid(b, 2));
+  const poles = parts.filter((q) => q.color.join() === POLE && Math.abs(size(q, 1) - 3) < .05 && Math.max(size(q, 0), size(q, 2)) < .2), stay = [], twins = new Set();
+  for (const q of poles) if (stay.some((o) => apart(o, q) < STEP_M)) twins.add(q); else stay.push(q);
+  const boards = parts.filter((q) => q.n === 2 && q.color.join() === BOARD && size(q, 1) < .6 && twins.has(poles.reduce((best, o) => (apart(o, q) < Math.min(.3, best ? apart(best, q) : 9) ? o : best), null)));
+  return { poles: twins.size, boxes: [...twins, ...boards] };
+}
+const signs = twinSigns();
+const inside = (p, i, { lo, hi }) => [0, 1, 2].every((d) => p[i * 3 + d] >= lo[d] - .001 && p[i * 3 + d] <= hi[d] + .001);
+const isTwin = (p, ids) => signs.boxes.some((q) => ids.every((i) => inside(p, i, q)));
 const TREE_M = 6.6, stones = stoneTrees(); // (every kind of the round street trees is 6.6 m high)
 const places = stones.map(({ x, z, foot, top, lo, hi }, i) => { const size = (top - foot) / TREE_M, turn = i * 2.4, c = Math.cos(turn) * size, n = Math.sin(turn) * size; return [['0.2', '0.4', '0.1', '0.3'][i % 4], lo, hi, [.9, .93, .88], ...[c, 0, -n, 0, size, 0, n, 0, c, x, foot, z].map((v) => +v.toFixed(4))]; });
 const gone = (x, y, z, cls) => replaced(x, y, z, cls) || things(x, y, z, cls), blocks = [];
@@ -69,7 +81,7 @@ for (const [cls, entry] of Object.entries(list.classes)) {
   const kept = [], chunks = [];
   for (const [start, n, ...rest] of entry.chunks) {
     const first = kept.length;
-    for (let i = start; i < start + n; i += 3) if ((cls === 'decal' && FROM_THE_AIR.has(streams.m[index[i] * 4])) || (cls === 'leaf' && streams.m[index[i] * 4] === BRAND)) continue; else if (!hit || !(hit[index[i]] && hit[index[i + 1]] && hit[index[i + 2]])) kept.push(index[i], index[i + 1], index[i + 2]);
+    for (let i = start; i < start + n; i += 3) if ((cls === 'decal' && FROM_THE_AIR.has(streams.m[index[i] * 4])) || (cls === 'leaf' && streams.m[index[i] * 4] === BRAND)) continue; else if (hit && hit[index[i]] && hit[index[i + 1]] && hit[index[i + 2]]) continue; else if (cls !== 'solid' || !isTwin(p, index.slice(i, i + 3))) kept.push(index[i], index[i + 1], index[i + 2]);
     if (kept.length > first || !strip) chunks.push([first, kept.length - first, ...rest]);
   }
   const place = new Int32Array(entry.corners).fill(-1), from = [];
@@ -88,5 +100,5 @@ for (const [cls, entry] of Object.entries(list.classes)) {
 fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(`${out}/street-shapes.bin`, Buffer.concat(blocks)); fs.writeFileSync(`${out}/street-list.json`, JSON.stringify(result)); fs.copyFileSync(`${dir}/street-pictures.bin`, `${out}/street-pictures.bin`);
 const gpu = (classes) => Object.values(classes).reduce((n, e) => n + e.index[0] * (e.corners > 65535 ? 4 : 2) + Object.values(e.streams).reduce((m, [type, items]) => m + e.corners * items * (type === 'f' ? 4 : 1), 0), 0) / 1e6;
-console.log(`${places.length} trees in place of stones`);
+console.log(`${places.length} trees in place of stones, ${signs.poles} sign poles that stood beside another one left out`);
 console.log(`triangles ${before} -> ${after}, file ${(old.length / 1e6).toFixed(1)} -> ${(at / 1e6).toFixed(1)} MB, graphics memory ${gpu(list.classes).toFixed(1)} -> ${gpu(result.classes).toFixed(1)} MB`);
