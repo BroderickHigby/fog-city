@@ -52,6 +52,7 @@ import { Frustum, Matrix4, Sphere, Vector3, Vector4 } from 'three';
 import { phase } from './ready.js';
 import { COST_MS, MENU_COST_MS, SETTLE_COST_MS, createStoredWatch, installFirstDrawPace } from './first-draw-pace.mjs';
 import { createDrawPicker, withStandIns } from './menu-draws.mjs';
+import { createShadowGate } from './shadow-first-draws.mjs';
 import { mayPrepare } from './look-around.js';
 import { lookAround } from '../../src/render/look-around.ts';
 
@@ -357,9 +358,23 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     drawForProgram(cam, sc, geometry, material, object, group);
     return true;
   };
+  // In a drive, what is never culled waits for a new program like the rest: the trees of the Panhandle and the things in the
+  // parks are such sets, and all their programs came in the one frame that reached them (his Mac, Oak St into the park, 658 ms).
+  // Not the player's own car, and not a pass with a scene of its own. ?freePass=1 lets them through as before.
+  const freePass = new URLSearchParams(globalThis.location?.search ?? '').get('freePass') === '1';
+  let driving = false;
+  const isMine = (object) => { const mine = phase.mine?.(); if (mine) for (let o = object; o; o = o.parent) if (o === mine) return true; return false; };
+  const waitsToo = (sc, material, object) => {
+    if (!driving || freePass || sc !== scene) return false;
+    const program = props.get(material).currentProgram;
+    return (program === undefined || !drawn.has(program)) && !isMine(object);
+  };
+  const shadows = pace && !freePass ? createShadowGate({ programs: () => renderer.info.programs?.length ?? 0, behind: () => pace.behind(), note: () => pace.note() }) : null;
+  if (shadows) stats.shadows = shadows.stats;
   renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
     // (a person's body is never culled, but it waits like the rest: a new one stopped the frame for its program, 96 ms on the Mac)
-    if (live && sc !== null && sc.isScene && (object.frustumCulled !== false || object.userData.crowdCompact === true) && material && !renderer.debug.checkShaderErrors) {
+    if (live && sc !== null && sc.isScene && material && !renderer.debug.checkShaderErrors
+      && (object.frustumCulled !== false || object.userData.crowdCompact === true || (pace && waitsToo(sc, material, object)))) {
       if (sc !== scene || cam !== camera) { scene = sc; camera = cam; }
       pictures++;
       const program = props.get(material).currentProgram;
@@ -436,6 +451,10 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
         return out;
       }
     }
+    if (shadows && driving && sc === null && material && !shadows.knows(object, material) && !isMine(object)) {
+      shadows.draw(object, material, () => direct.call(this, cam, sc, geometry, material, object, group));
+      return;
+    }
     if (!slowLog) return direct.call(this, cam, sc, geometry, material, object, group);
     // (?gateLog=1: every draw that took over 8 ms, with why the gate let it through)
     const had = material ? props.get(material).currentProgram : undefined;
@@ -468,6 +487,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     rankNow = rankHeld; rankHeld = 2;
     const playing = document.body?.classList.contains('playing') === true;
     starting = startWindow(playing, performance.now());
+    driving = playing && !phase.settling; shadows?.frame();
     if (phase.settling) cityWaited = true; else if (cityWaited) cityMet = true;
     stats.stored = watch.stored();
     if (prime && !playing && !renderer.debug.checkShaderErrors) {
