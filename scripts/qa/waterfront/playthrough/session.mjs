@@ -152,8 +152,13 @@ export class Session {
     if (this.stopped) throw new StepFailed(this.stopped, { hang: true, stopped: true });
     const page = this.page;
     const url = new URL(this.o.url);
-    // (?perf gives the test hooks; ?readyHold=1 keeps the wait for the city that players have, which ?perf turns off)
-    for (const [k, v] of Object.entries({ perf: '1', mute: '1', quality: 'low', analytics: 'off', mp: '0', readyHold: '1', ...query })) if (v !== null && v !== undefined) url.searchParams.set(k, String(v));
+    // (?perf gives the test hooks; ?readyHold=1 keeps the wait for the city that players have, which ?perf turns off.
+    // ?raceCars=8: a race of eight cars, as the bots' place and prize checks were first made. Without it the game sizes
+    // the field by its frames (race/index.js fieldSizeFor, PR 334: 24 cars, 20 on a phone, 10 on a slow machine), and
+    // the bot's sliced clock reads as a slow machine. A scenario can ask for a field, raceCars: '24', or for the
+    // game's own choice, raceCars: null; PT_RACE_CARS=24 gives every scenario that field)
+    const raceCars = process.env.PT_RACE_CARS || '8';
+    for (const [k, v] of Object.entries({ perf: '1', mute: '1', quality: 'low', analytics: 'off', mp: '0', readyHold: '1', raceCars, ...query, ...(process.env.PT_RACE_CARS ? { raceCars } : {}) })) if (v !== null && v !== undefined) url.searchParams.set(k, String(v));
     this.address = url.href;
     const t0 = Date.now();
     await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 120000 });
