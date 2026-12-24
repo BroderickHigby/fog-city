@@ -103,7 +103,8 @@ import { createFreeFlight } from './free-flight.js';
 import { attachQaRide } from './qa-ride/index.js';
 import { attachSticky, openingGrid } from './sticky/index.js';
 import { openingWanted } from './sticky/opening-course.mjs';
-import { adopt, auditStartWorld, routeInStartArea } from './load-time/start-area.mjs';
+import { auditStartWorld, routeInStartArea } from './load-time/start-area.mjs';
+import { walkingWorld } from './walking-world.mjs';
 // A task boundary (frames and input run between): the full world after a start-area world is built in steps.
 const nextTask = () => new Promise(resolve => globalThis.scheduler?.yield ? globalThis.scheduler.yield().then(resolve) : setTimeout(resolve, 0));
 import { attachLivelyFares } from './lively-fares/index.js';
@@ -201,7 +202,8 @@ import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balan
 import { createStartQueue, warmPrograms, deferStartAllowed, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
 import { onlineStartMs } from './menu-starts/online.js';
 import { pageQuality } from './load-time/quality.js';
-import { handheldTexturePx } from './device-profile.mjs';
+import { HANDHELD_CANVAS_PX, handheldTexturePx } from './device-profile.mjs';
+import { sizeHandheld } from './air-perf/handheld-frame.js';
 import { browserFrame, frameRatio } from './air-perf/browser-frame.js';
 import { lookLevelFromParams } from './look/settings.js';
 import { PRESETS, WEATHER_CHOICES, startingWeatherFor } from './art/presets.js';
@@ -337,15 +339,18 @@ async function start() {
   if (!graphics.ok) throw Object.assign(Error('This browser has no WebGL 2 context (' + graphics.reason + ')'), { name: 'NoWebGL', reason: graphics.reason });
   if (graphics.step > 0) track('graphics_fallback', { step: graphics.step });
   const renderer = new T.WebGLRenderer({ ...graphics.attributes, antialias: graphics.attributes.antialias && !low });
-  // (a phone or tablet at Low: three uploads every picture at handheldTexturePx() a side or less and scales larger
-  // ones down on upload; the texture gate already decodes most pictures at that size: device-profile.mjs)
-  if (pageQuality.handheld) renderer.capabilities.maxTextureSize = Math.min(renderer.capabilities.maxTextureSize, handheldTexturePx(params));
+  // (a phone or tablet at Low: three scales any larger picture down to this on upload; the texture gate already decodes
+  // picture files smaller: device-profile.mjs)
+  if (pageQuality.handheld) renderer.capabilities.maxTextureSize = Math.min(renderer.capabilities.maxTextureSize, Math.max(HANDHELD_CANVAS_PX, handheldTexturePx(params)));
   let graphicsPaused = false;
   renderer.domElement.addEventListener('webglcontextlost', event => {
     event.preventDefault();
     graphicsPaused = true;
     runRecord.note({ graphicsLost: true });
-    if (!needsReload) showRecovery('Graphics paused. Fog City will resume if the graphics connection returns.');
+    if (needsReload) return;
+    // (a phone's page has let its shapes go once the chip held them (air-perf/geometry-release.js): it has to load again)
+    if (airPerf?.shapesLost()) { needsReload = true; return showRecovery('Graphics stopped. Reload the game to go on.'); }
+    showRecovery('Graphics paused. Fog City will resume if the graphics connection returns.');
   });
   renderer.domElement.addEventListener('webglcontextrestored', () => {
     graphicsPaused = false;
@@ -354,8 +359,11 @@ async function start() {
   setGltfRenderer(renderer);
   renderer.shadowMap.enabled = !low;
   // (?perf&pixelRatio=device: the screen's own resolution, for the App Store screenshots that the Mac,
-  // iPhone and iPad apps take with --store-shots: macos/Sources/StoreShots.swift)
-  const shotRatio = params.has('perf') && params.get('pixelRatio') === 'device' ? devicePixelRatio : null;
+  // iPhone and iPad apps take with --store-shots: macos/Sources/StoreShots.swift; a number: that ratio, to measure)
+  const askedRatio = params.has('perf') ? params.get('pixelRatio') : null;
+  const shotRatio = askedRatio === 'device' ? devicePixelRatio : Number(askedRatio) > 0 ? Number(askedRatio) : null;
+  // (a phone or tablet at Low that nobody asked for: up to two pixels for one of the page's, not one: device-profile.mjs)
+  const fineHandheld = shotRatio === null && pageQuality.handheld && pageQuality.source === 'auto';
   renderer.setPixelRatio(shotRatio ?? Math.min(devicePixelRatio, low ? 1 : 1.5));
   renderer.toneMapping = T.ACESFilmicToneMapping;
   const sceneLook = createLook(renderer, { level: lookLevelFromParams(params), manualShadows: graphics.manualShadows });
@@ -370,7 +378,8 @@ async function start() {
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     // CSS fits the canvas to the screen. A stale inline pixel width can zoom out the HUD on rotation.
-    if (budget) {
+    if (fineHandheld) sizeHandheld(renderer, width, height, airPerf.mostRatio);
+    else if (budget) {
       const ratio = frameRatio(budget, width, height, devicePixelRatio, airPerf.steps.includes('pixel-ratio'));
       renderer.setDrawingBufferSize(width, height, ratio);
     } else renderer.setSize(width, height, false);
@@ -521,7 +530,7 @@ async function start() {
   };
   const marine = roads.edges.find(edge => edge.id === 'c19507000');
   const fortView = params.get('view') === 'fort-point' && marine;
-  const approach = fortView && makeRoute({edges:[{...marine,width:marine.widthM}],districts:[]});
+  const approach = fortView && makeRoute({edges:[{...marine,width:marine.widthM}],districts:[{s:0,name:WATERFRONT_STARTS['fort-point']}]});
   const traffic = createTraffic(world, route, roads, intersections),
     parked = createParked(world, roads, route, parking);
   const occupied = (x,z) => !parked.open(x,z,9) || traffic.vehicles.some(v=>Math.hypot(v.state.x-x,v.state.z-z)<12);
@@ -844,7 +853,9 @@ async function start() {
   const settledKerb = (box, at) => !city?.streetLife?.plannedOver || city.streetLife.plannedOver(box) || boxDistance(box, at.x, at.z) > UNPLANNED_STOP_M;
   const dispatch=createCityDispatch(roads,world,parked,{ standing: standingKerbCars, settled: settledKerb }), recentDropStreets=[];
   const dispatchCurbs={contact:(x,z)=>curbs.contact(x,z) || curbs.stream.plannedContact(x,z)};
-  let navigation=cityStart?.route ?? route, leg=0;
+  // (the Fort Point start stands on Marine Drive, 1.7 km past the end of the waterfront route: the HUD and the
+  // Ride along driver read Marine Drive, as a neighborhood start reads its own street; a fare takes over after E)
+  let navigation=cityStart?.route ?? (approach || route), leg=0;
   // Autopilot to the map's waypoint (waterfront/autopilot.mjs): Ride Along's driving on a way to { stop }. Any driver input ends it.
   let autopilot = null, autopilotEnded = null;
   let rules = intersections.forRoute(navigation);
@@ -861,7 +872,7 @@ async function start() {
     gateFootWorld, northWingFootWorld, pier17FootWorld, gableFootWorld,
     pier19FootWorld, pier19ArchFootWorld, sutroWorld,
   ];
-  const footWorld = footSites.reduce((grid, addSite) => addSite(grid), world);
+  const footWorld = walkingWorld(world, footSites);
   let eyeLevel = false;
   const footChase = createChase(camera, footWorld);
   const chase = createChase(camera, world),
@@ -2323,7 +2334,9 @@ async function start() {
       track('fare_complete',{mode:mode==='tour'?'ride_along':'drive',cents:lastReceipt.amount,metres:lastReceipt.metres});
       meter.settle(fare).then(()=>{lastHud=-1;});
     }
-    if (mode === 'tour' && !autopilot && !fareTarget(fare) && !lettingRiderOut() && simTick>=nextDispatchTick) {
+    // (the Ride along driver takes its next rider: not while the pause menu is open, as the booking
+    // closes the menu under the player; hail-dwell.mjs and fare-run.mjs mayAskRider wait for it too)
+    if (mode === 'tour' && !autopilot && !fareTarget(fare) && !lettingRiderOut() && simTick>=nextDispatchTick && $('options').hidden) {
       nextDispatchTick=simTick+60;
       acceptHail(promenade?.localHail(car,canLoad,true));
     }
@@ -3277,7 +3290,7 @@ async function start() {
     parked.retire(id => parkedNow.has(id));
     await nextTask();
     // The walking grid copies the world's building cells: the same sites again, into the same objects.
-    if (footWorld !== world) adopt(footWorld, footSites.reduce((grid, addSite) => addSite(grid), world));
+    if (footWorld !== world) walkingWorld(world, footSites, footWorld);
     await nextTask();
     instruments.refreshWorld();
     race?.worldChanged();

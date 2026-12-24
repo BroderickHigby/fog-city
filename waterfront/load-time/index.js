@@ -31,7 +31,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import POLICY from './policy.json';
 import { HEAVY, assetKey as assetKeyOf, distanceTo, inReach, makeClassifier } from './policy.mjs';
 import { unshuffleBytes } from '../../src/io/assets.ts';
-import { applyQuality, installQualityMenu } from './quality.js';
+import { applyQuality, installQualityMenu, pageQuality } from './quality.js';
 import { setWarmTarget } from './warm.js';
 import { paceDelivery } from '../air-perf/deliveries.js';
 import { openingRigFiles } from './opening-rigs.mjs';
@@ -39,6 +39,8 @@ import { countBody, loadSignals } from './signals.mjs';
 import { afterFrame, createLaterHold } from './after-frame.mjs';
 import { cityLoadMs } from '../menu-starts/online.js';
 import { shareFetch } from './shared-fetch.mjs';
+import { releaseParser } from './release-parser.mjs';
+import { smallDataMaps } from './data-maps.mjs';
 
 const params = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
 const PROD = Boolean(import.meta.env?.PROD);
@@ -88,8 +90,9 @@ if (typeof Worker !== 'undefined' && typeof navigator !== 'undefined' && params.
 const parse = GLTFLoader.prototype.parse;
 GLTFLoader.prototype.parse = function (data, path, onLoad, onError) {
   if (!this.meshoptDecoder) this.setMeshoptDecoder(MeshoptDecoder);
-  // (air-perf 4: in play, one loaded model is handed to the game per frame: air-perf/deliveries.js)
-  return parse.call(this, data, path, onLoad && ((gltf) => paceDelivery(() => onLoad(gltf))), onError);
+  if (pageQuality.handheld && !this.__fcDataMaps) { this.__fcDataMaps = true; this.register(smallDataMaps); } // (a phone: smaller normal and roughness maps)
+  // (air-perf 4: in play, one loaded model is handed to the game per frame: air-perf/deliveries.js; the file's bytes go then)
+  return parse.call(this, data, path, onLoad && ((gltf) => paceDelivery(() => { onLoad(gltf); releaseParser(gltf); })), onError);
 };
 
 // --- the policy ---------------------------------------------------------------------------------

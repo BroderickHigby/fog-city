@@ -4,6 +4,7 @@
 // would drop the park and western landmarks (the de Young, the Academy) from the scene.
 import { parseLandmarks } from '../../src/render/landmarks.ts';
 import { toLocal } from '../../src/geo/project.ts';
+import { ADOBE_MISSION_RECORD } from './dolores-basilica.mjs';
 
 /**
  * Rough drive line (local metres), sampled from waterfront/route.mjs: Ferry plaza, the
@@ -43,6 +44,8 @@ export function splitLandmarks(doc, spawn) {
     if (conservatory) entry = { ...entry, model:'models/conservatory-valley.glb',
       replacesBuildingIds:[...entry.replacesBuildingIds, '201006.0169595', '201006.0008407', '201006.0019437',
         '201006.0157915', '201006.0165372', '201006.0166878', '201006.0168654'] };
+    // The adobe mission beside the basilica is drawn with it (dolores-basilica.mjs).
+    if (entry.id === 'mission-dolores') entry = { ...entry, replacesBuildingIds: [...entry.replacesBuildingIds, ADOBE_MISSION_RECORD] };
     return { entry, x, z, d: Math.hypot(x - spawn.x, z - spawn.z) };
   }).sort((a, b) => a.d - b.d || a.entry.id.localeCompare(b.entry.id));
   return {
