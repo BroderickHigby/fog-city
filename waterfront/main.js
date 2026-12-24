@@ -54,6 +54,7 @@ import { setGltfRenderer } from '../src/render/gltf-loader.ts';
 import { impactFeedback } from './gamepad-feedback.mjs';
 import { trackRoute } from './route-progress.mjs';
 import { createTaximeter, priceFare, scoreRide, controlSeconds, creditTrafficStop, dollars, signedDollars } from './taximeter.mjs';
+import { createRockets } from './race/rockets/index.js';
 import { createRace, carLimits, stepCarBody, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState } from './race/index.js';
 import { attachProfile } from './profile/index.js';
 import { attachGhosts } from './ghost/index.js';
@@ -988,6 +989,8 @@ async function start() {
   const foot = (...names) => names.some((key) => keys.has(key));
   let race = null; // Race Dax (waterfront/race), made once the taximeter is there
   let ghosts = null; // Ghost races (waterfront/ghost), made with the race
+  let rockets = null; // Rockets in races and the wreck physics (waterfront/race/rockets), made with the race; ?rockets=0 turns them off
+  let rocketHeld = false, rocketButtonShown = false;
   let multiplayer = null; // Live multiplayer (waterfront/multiplayer): null unless the page has a room server
   let cablecarJump = null; // the cable car jump: riders, ?trailer=cablecar-jump (waterfront/cablecar-jump)
   // (onFoot: the kerb cars come with their bodies, so the walker can jump onto one)
@@ -1865,6 +1868,11 @@ async function start() {
     taxi: () => taxiPark?.car ?? car, setDown: setDownCar, pickUp: pickUpCar, carBlocked, inCar }); // waterfront/progress: shop, garage, rival stories
   // Hosted pages use the configured leaderboard; loopback is opt-in.
   ghosts = attachGhosts({ scene, race });
+  // (owner, 2026-12-23: rocket launchers on the player's car, real physics for the cars they blow up)
+  rockets = createRockets({ race, scene, ground, world, small: Boolean(pageQuality.handheld), camera, renderer, enabled: params.get('rockets') !== '0', everywhere: params.get('rockets') === 'all',
+    player: () => (walking.player || riding?.tram ? null : { car }), seed: 1,
+    people: (point) => [...(crossings?.people ?? []), ...(promenade?.state.people ?? [])].filter((p) => Math.abs(p.x - point.x) < 20 && Math.abs(p.z - point.z) < 20),
+    sound: () => (audioContext ? { ctx: audioContext, bus, audible: () => !muted } : null) });
   attachProfile({ race, ghosts });
   /** Why no race can start now, or null. */
   const streetBlocked = () => fareTarget(fare) || lettingRiderOut() ? 'fare'
@@ -2178,6 +2186,7 @@ async function start() {
     if (event.repeat) return;
     if (k === 'f') { event.preventDefault(); useKey(); }
     if (k === 'j') { event.preventDefault(); requestJump(); }
+    if (k === 'x' && rockets && race.racing() && !walking.player && rockets.armed()) { event.preventDefault(); rockets.trigger(); }
     if (k === 'g') { event.preventDefault(); requestGrab(); }
     if (k === 'e') { event.preventDefault(); if (!driveKey()) requestRider(); }
     if (k === 'r') recover();
@@ -2313,6 +2322,11 @@ async function start() {
       curbDwell = hailDwell(curbDwell, { armed: pullOverArmed, close, speed: car.speed, waitingFor, menuOpen: !$('options').hidden }, DT);
       if (curbDwell > HAIL_DWELL) acceptHail(nearbyHail);
     }
+    // Rockets: X, the touch Rocket button or gamepad Y (it jumps only on foot), in a race
+    const rocketNow = Boolean(rockets && race.racing() && !walking.player && rockets.armed() && (touch.has('rocket') || (!padInMenu && !!pad?.buttons[3]?.pressed)));
+    if (rocketNow && !rocketHeld) rockets.trigger();
+    rocketHeld = rocketNow;
+    { const show = Boolean(rockets && race.racing() && !walking.player && rockets.armed()); if (show !== rocketButtonShown) { rocketButtonShown = show; const b = document.querySelector('#touch [data-key="rocket"]'); if (b) b.hidden = !show; } }
     const horn = foot('h') || (!padInMenu && !!pad?.buttons[0]?.pressed) || touch.has('horn');
     // On a streetcar H rings its bell instead of the horn.
     if (riding?.tram) { streetAudio?.horn(false); if (horn && !hornHeld) { if (riding.tram.system === 'cable') cablecars.ring(riding.tram.id); else ringBell(); bellCount++; } }
@@ -2438,8 +2452,11 @@ async function start() {
     let advanced = car;
     if (!walking.player && !aboard) ({ car, suspension, advanced } = stepCarBody({ world, car, input, obstacles, contacts, suspension,
       dimensions: riding?.view.family ? riding.view.drive.dimensions ?? undefined : undefined, limits, roadFeel, tireHeight, dt: DT, player: true, rideSurface: rampTrucks.rideSurface(car) }));
-    if (!walking.player && !aboard) car = knocks.step(car, DT);
-    else if (doorSettle > 0) {
+    if (!walking.player && !aboard) {
+      car = knocks.step(car, DT);
+      // (a rocket blast's lift and roll on the player's car: waterfront/race/rockets)
+      if (rockets) ({ car, suspension } = rockets.applyToPlayer(car, suspension));
+    } else if (doorSettle > 0) {
       // The body is still settling from the driver's weight and the door: let the springs finish.
       doorSettle--;
       suspension = stepCurb(car, suspension, tireHeight, DT, car).suspension;
@@ -2759,6 +2776,7 @@ async function start() {
     walking.draw(dt, eyeLevel && !filmCam && !doorBusy() && mode !== 'flight');
     race.frame(dt, accumulator / DT, walking.player ?? car, walking.player ? null : rendered.car, wetness, walking.player ? null : (riding ? riding.view : cab).body, mode === 'intro');
     ghosts?.frame(accumulator / DT, camera.position);
+    try { rockets?.frame(dt, accumulator / DT, walking.player ? null : (riding ? riding.view : cab).body); } catch (error) { reportError('rockets', error); }
     // (online play is extra: a fault in it is reported and the drive goes on, never "could not draw the street")
     try { multiplayer?.frame(dt, camera.position); } catch (error) { reportError('multiplayer', error); }
     view(dt, rendered.car, rendered.suspension);
@@ -3073,6 +3091,8 @@ async function start() {
       // Race test hooks: Dax's base pace and the game's own route driving for the player's car;
       // advance(n) runs n sim ticks at once (the frame loop waits).
       raceTest: (options) => race.test(options),
+      // (rockets in races: what they did, and the fire button for a test)
+      rockets: Object.freeze({ info: () => rockets?.info() ?? null, fire: () => rockets?.trigger() }),
       // The tyre contact the car step reads at points [x, z]: ground, tireHeight and its parts (the
       // side-street curbs streamed around `at` [x, z]; 'car' streams them back around the car).
       surfaceProbe(points, at = null) {
