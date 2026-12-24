@@ -2292,7 +2292,9 @@ async function start() {
     keyPedal = 0;
     touch.clear(); touchDriving = false;
   });
-  createKeysAway({ parent: document.body, driving: () => mode !== 'intro' && $('options').hidden });
+  // (a measured or filmed page never rests, nor one that still loads the city)
+  const keysAway = createKeysAway({ parent: document.body, driving: () => mode !== 'intro' && $('options').hidden, rest: () => !params.has('perf') && !params.has('trailer') && cityReady && !airPerf.busy() });
+  airPhase.resting = keysAway.resting;
   // Race Dax: the race tune (and the race key map) in race states, or as ?tune says.
   let raceKeyState = createRaceKeysState();
   const resetHint = createResetHintView({ parent: $('race-count')?.parentElement ?? document.body, storage: store, onReset: () => recover() }); // (the reset prompt: reset-hint/)
@@ -2822,7 +2824,7 @@ async function start() {
     if (needsReload) return;
     if (graphicsPaused) {
       previous = ms;
-    } else {
+    } else if (!keysAway.skip(ms)) {
       try { frame(ms); }
       catch (error) {
         failGame(error, 'Fog City could not draw the street. Reload to try again.');
