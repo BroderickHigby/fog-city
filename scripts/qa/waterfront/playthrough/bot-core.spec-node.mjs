@@ -1,7 +1,7 @@
 // The playthrough bot's pure parts (bot-core.mjs) and the report (report.mjs): node --test.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SKILLS, seeded, varySkill, speedPlan, driveInput, alongPath, planAround, nosePlan, padFor, createStuck, stepStuck, createProgress, stepProgress, shiftTotal } from './bot-core.mjs';
+import { SKILLS, seeded, varySkill, speedPlan, driveInput, alongPath, planAround, nosePlan, padFor, createStuck, stepStuck, createProgress, stepProgress, shiftTotal, withoutLoopPay } from './bot-core.mjs';
 import { places, failures, summarize, markdown } from './report.mjs';
 
 // A straight street north (heading 0: -z), and one that turns right (east) after 60 m on a 12 m radius.
@@ -304,4 +304,19 @@ test('the browser reaches the game\'s own host and this machine only', async () 
   const { addonScript } = await import('./session.mjs');
   const addon = addonScript(new URL('./report.mjs', import.meta.url));
   assert.match(addon, /^\(\(\) => \{\nconst pt = window\.__pt;\nif \(!pt \|\| \(pt\.addons \?\?= new Set\(\)\)\.has\("report\.mjs"\)\) return;/);
+});
+
+test('a rank or a gig that pays during a race or a fare is not the money of that race or fare', () => {
+  const seen = new Map();
+  assert.equal(withoutLoopPay(null, seen), null);
+  // (the ladder race on PR 291: fifth of eight at level 7 costs $500, and the career paid $240 on the way)
+  const race = { cents: -26000, rides: 0, recent: { 'rank:2': 10000, 'gig:dmngts:2': 4000, 'rank:3': 10000, 'race:5554d2c5:1:leg1': -50000 }, available: true };
+  assert.deepEqual(withoutLoopPay(race, seen), { ...race, cents: -50000, total: -26000, loops: 24000 });
+  // (the same bookings again are not counted twice, and one that left the last 128 still counts)
+  assert.equal(withoutLoopPay({ ...race, recent: { 'rank:3': 10000 } }, seen).cents, -50000);
+  // (a fare, its tip, a race, a postcard, a daily shift and a purchase are the bots' own checks: they stay in)
+  const own = { cents: 1950, rides: 1, recent: { 'cc847b90-5efd-453d-97b3-10a840772a0e': 1465, 'sticky:cc847b90-5efd-453d-97b3-10a840772a0e': 485 } };
+  assert.deepEqual(withoutLoopPay(own, new Map()), { ...own, total: 1950, loops: 0 });
+  for (const id of ['race:7:stake', 'album:coit', 'daily:2026-12-24', 'shop:paint:teal', 'sticky:x']) assert.equal(withoutLoopPay({ cents: 5, recent: { [id]: 5 } }, new Map()).cents, 5, id);
+  for (const id of ['flow:3', 'streets:district:marina:25', 'relic:7', 'relic-set:dotcom', 'request:x', 'happening:slow-2', 'regular:wen:1', 'lost:badge-1.k', 'grip:4', 'viewer:coit-1', 'angel:x:1']) assert.equal(withoutLoopPay({ cents: 5, recent: { [id]: 5 } }, new Map()).cents, 0, id);
 });

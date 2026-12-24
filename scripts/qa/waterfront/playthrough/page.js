@@ -16,7 +16,7 @@
 //    car, backs off when it is stuck and presses R when that does not help, as a player would.
 //  - Watch: every look is a sample; a car that stands when asked to go, a jump across the map, water,
 //    a flip and a fare that ends unpaid are findings with the place they happened at.
-/* global clamp, wrap, SKILLS, seeded, varySkill, driveInput, alongPath, planAround, nosePlan, OFF_PATH_M, padFor, createStuck, stepStuck, shiftTotal */
+/* global clamp, wrap, SKILLS, seeded, varySkill, driveInput, alongPath, planAround, nosePlan, OFF_PATH_M, padFor, createStuck, stepStuck, shiftTotal, withoutLoopPay */
 const HZ = 60, DT = 1 / HZ;
 const realNow = performance.now.bind(performance);
 const realRaf = window.requestAnimationFrame.bind(window);
@@ -531,7 +531,7 @@ function watch(i) {
   const note = document.getElementById('sticky-finish-note');
   if (note && note !== seen.note) {
     const total = shiftTotal(note.querySelector('b')?.textContent ?? '', note.querySelector('span')?.textContent ?? '');
-    if (total) pt.shiftTotal = { n: (pt.shiftTotal?.n ?? 0) + 1, ...total, t: seen.shift?.t ?? null, gaveUp: seen.shift?.gaveUp ?? 0, meterCents: i.earnings?.cents ?? null, rides: i.earnings?.rides ?? null, tick, mode: i.mode, phase: i.phase ?? null };
+    if (total) pt.shiftTotal = { n: (pt.shiftTotal?.n ?? 0) + 1, ...total, t: seen.shift?.t ?? null, gaveUp: seen.shift?.gaveUp ?? 0, meterCents: withoutLoopPay(i.earnings, loopPay)?.cents ?? null, rides: i.earnings?.rides ?? null, tick, mode: i.mode, phase: i.phase ?? null };
   }
   seen.note = note;
   // The trace: a point a second ([tick, x, z, speed, 0 driving | 1 ride along | 2 on foot]).
@@ -548,6 +548,8 @@ pt.takeTrace = () => pt.trace.splice(0);
 /** The findings since the last call. */
 pt.takeFindings = () => pt.findings.splice(0);
 
+/** What the game's loops paid on this page (bot-core.mjs withoutLoopPay). */
+const loopPay = new Map();
 /** A small view of the game for the runner (info() is 50 KB: this is what a scenario reads between steps). */
 pt.view = () => {
   const w = game();
@@ -560,7 +562,7 @@ pt.view = () => {
     route: { s: i.routeMetres, length: i.routeLength, cross: i.crossTrack }, waitingFor: i.waitingFor, finished: i.finished,
     fare: { phase: i.phase ?? null, tripId: i.tripId ?? null, quote: i.fareQuote ?? null, value: i.fareValue ?? null, left: i.remaining ?? null, hold: i.hold ?? null, target: i.target ?? null,
       booking: i.booking && { pickup: i.booking.pickup, drop: i.booking.drop, pickupPoint: i.booking.pickupPoint, dropPoint: i.booking.dropPoint }, passenger: i.passenger?.state ?? null },
-    earnings: i.earnings, receipt: i.lastReceipt,
+    earnings: withoutLoopPay(i.earnings, loopPay), receipt: i.lastReceipt,
     race: { phase: r.phase, course: r.course.id, level: r.course.level ?? 0, finish: r.course.finish, s: r.player.best, seconds: r.raceSeconds, races: r.races, wins: r.wins, losses: r.losses, winner: r.winner, how: r.how,
       result: r.field.result, order: r.field.order, respawns: r.m3.respawns, help: Boolean(r.m3.help?.offer), tune: Boolean(r.raceTune), locked: r.locked, brakesHeld: r.brakesHeld, notice: r.notice, banner: r.banner,
       worldHold: r.worldHold, views: r.field.views?.length ?? 0, viewsLoaded: (r.field.views ?? []).filter((v) => v.loaded).length, menu: r.field.menu, deltaCents: r.deltaCents },

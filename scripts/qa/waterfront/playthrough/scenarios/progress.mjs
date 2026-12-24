@@ -98,8 +98,8 @@ const firstPurchase = {
       await s.goal({ kind: 'brake' });
       await s.until('the taxi to stop', (v) => Math.abs(v.car.speed) < .5, { sim: 20 });
       const v = await openFromMenu(s);
-      const g = P(v), meter = dollars(v.earnings.cents);
-      if (g.wallet !== signedDollars(v.earnings.cents)) throw new StepFailed(`The garage shows ${g.wallet}, the meter ${meter}`, { progress: g });
+      const g = P(v), meter = dollars(v.earnings.total);
+      if (g.wallet !== signedDollars(v.earnings.total)) throw new StepFailed(`The garage shows ${g.wallet}, the meter ${meter}`, { progress: g });
       const cheapest = forSale().sort((a, b) => a.price - b.price)[0];
       if (!g.next?.includes(cheapest.name)) throw new StepFailed(`The next purchase line says "${g.next}", not ${cheapest.name}`);
       return { wallet: g.wallet, next: g.next, cheapest: cheapest.id };
@@ -131,8 +131,8 @@ const firstPurchase = {
       await press(s, `[role="tab"][data-tab="${top.kind}"]`);
       await press(s, `.pg-tile[data-item="${top.id}"]`);
       const v = await s.view(), g = P(v);
-      const short = top.price - v.earnings.cents;
-      if (!g.main?.disabled) throw new StepFailed(`${top.name} (${priceText(top.price)}) can be bought with ${dollars(v.earnings.cents)}`);
+      const short = top.price - v.earnings.total;
+      if (!g.main?.disabled) throw new StepFailed(`${top.name} (${priceText(top.price)}) can be bought with ${dollars(v.earnings.total)}`);
       if (!g.main.text.includes(priceText(short))) throw new StepFailed(`The button says "${g.main.text}": the player is ${priceText(short)} short`);
       return { item: top.id, button: g.main.text };
     });
@@ -173,9 +173,9 @@ const firstPurchase = {
     await s.step('Buy the most expensive item the money now reaches', async () => {
       await s.goal({ kind: 'brake' });
       await s.until('the taxi to stop', (v) => Math.abs(v.car.speed) < .5, { sim: 20 });
-      const v0 = await openFromMenu(s), g0 = P(v0), cents = v0.earnings.cents;
-      const item = forSale().filter((it) => !g0.store.owned[it.kind].includes(it.id) && it.price <= cents).sort((a, b) => b.price - a.price)[0];
-      if (!item) return { cents, item: null };
+      const v0 = await openFromMenu(s), g0 = P(v0), { cents, total } = v0.earnings;
+      const item = forSale().filter((it) => !g0.store.owned[it.kind].includes(it.id) && it.price <= total).sort((a, b) => b.price - a.price)[0];
+      if (!item) return { cents: total, item: null };
       const v = await buy(s, item);
       const w = await s.until('the meter to take the price', (v) => v.earnings.cents === cents - item.price, { sim: 5 }).catch(() => null);
       if (!w) throw new StepFailed(`The meter shows ${dollars(v.earnings.cents)} after a ${priceText(item.price)} purchase from ${dollars(cents)}`);

@@ -344,3 +344,20 @@ export function shiftTotal(title, line = '') {
   const fares = /^(\d+) fares?\b/.exec(String(line).trim());
   return { cents: Math.round(Number(money[1].replaceAll(',', '')) * 100), fares: fares ? Number(fares[1]) : null };
 }
+
+// (each game loop books its pay on the meter under its own id: `gig:dmngts:2`, `rank:3`, `streets:district:marina:25`)
+const LOOP_PAY = /^(rank|gig|flow|streets|relic|relic-set|request|happening|regular|lost|grip|viewer|angel):/;
+/**
+ * The meter without what the game's loops pay while the player drives (a new rank, a gig, flow tips, new streets, a rider's
+ * request ...), so that a check of a fare's or a race's money still holds when one of them pays at the same time.
+ * earnings: the game's { cents, rides, recent: { booking id: cents } }. `seen` (a Map) keeps the loops' bookings, because
+ * `recent` holds only the last 128. Returns the earnings with `cents` without the loops, `total` (the wallet as the game
+ * shows it) and `loops` (what they paid).
+ */
+export function withoutLoopPay(earnings, seen) {
+  if (!earnings) return earnings;
+  for (const [id, cents] of Object.entries(earnings.recent ?? {})) if (LOOP_PAY.test(id)) seen.set(id, cents);
+  let loops = 0;
+  for (const cents of seen.values()) loops += cents;
+  return { ...earnings, cents: earnings.cents - loops, total: earnings.cents, loops };
+}
