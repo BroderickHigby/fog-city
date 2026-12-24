@@ -58,6 +58,9 @@ export function carLimits(car, suspension, wheels, wetness, { manual = false, ha
 // At speed, keep 68% of the response near centre and 36% at full lock
 // for about 0.7 g on dry pavement. Leave assisted driving and slides alone.
 function roadInput(car, input, limits) {
+  // The brake of a car that stands wins over a touch of gas. (The sim parks a car only with no gas at all: held on the hand
+  // brake with 9% gas, it went sideways down a cross slope at 0.2 m/s, away from the rider at its door, Crissy Field, 2026-12-24.)
+  if (!limits?.race && input?.brake > .5 && input.throttle > 0 && input.throttle < .3 && Math.abs(car.speed) < .3) return { ...input, throttle: 0 };
   if (!limits?.arcadeCab || limits.race || !limits.serviceBrake || car.speed <= 15 || !input.steer) return input;
   const t = Math.min(1, (car.speed - 15) / 9);
   const blend = t * t * (3 - 2 * t);

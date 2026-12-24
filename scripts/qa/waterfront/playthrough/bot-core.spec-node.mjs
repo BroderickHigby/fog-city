@@ -58,6 +58,7 @@ test('the driver pulls up at a stop and says so when it stands there', () => {
   assert.ok(far.limit < 12 && far.limit > 6 && far.brake > 0, `it slows for the stop: ${far.limit}`);
   const there = driveInput(car({ x: 1.5, z: -29, speed: .2 }), straight, SKILLS.average, { stop: { ...stop, along: 1 } });
   assert.equal(there.limit, 0);
+  assert.equal(driveInput(car({ x: 1.5, z: -29, speed: -.01 }), straight, SKILLS.average, { stop: { ...stop, along: 1 } }).throttle, 0, 'no gas under the brake');
   assert.ok(there.arrived && there.brake === 1);
   const past = driveInput(car({ x: 1.5, z: -42, speed: 0 }), straight, SKILLS.average, { stop: { ...stop, along: -12 } });
   assert.ok(past.reverse > 0 && past.throttle === 0, 'gone past: it backs up');

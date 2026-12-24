@@ -120,7 +120,7 @@ export function driveInput(car, path, skill, opt = {}) {
     if (Math.abs(error) > .9 && !reverse) limit = Math.min(limit, 5);
   }
   const over = car.speed - limit;
-  const throttle = reverse ? 0 : over > 0 ? 0 : clamp(-over * .6 + .08, 0, 1);
+  const throttle = reverse || limit === 0 || over > 0 ? 0 : clamp(-over * .6 + .08, 0, 1); // (no gas under the brake at a stop)
   const brake = reverse ? (car.speed > 1 ? 1 : 0) : limit === 0 ? 1 : over > .8 ? clamp(over * .3, 0, 1) : 0;
   return { throttle, brake, reverse, steer, arrived, limit, aim: aim && { x: aim.x, z: aim.z } };
 }
