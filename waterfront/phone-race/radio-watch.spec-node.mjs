@@ -35,3 +35,15 @@ test('a radio that ought to be silent is never woken, and gets its four seconds 
   run(look, player, clock, 3.5, { speed: 0 });
   assert.deepEqual(wakes, []);
 });
+
+test('a radio whose file broke off is left to the one who gets it again', () => {
+  const { player, clock, wakes, look } = radio();
+  run(look, player, clock, 132);
+  player.error = { code: 2 };
+  run(look, player, clock, 12, { speed: 0 });
+  player.error = null;
+  run(look, player, clock, 3.5, { speed: 0 });
+  assert.deepEqual(wakes, [], 'and it has its four seconds afterwards');
+  run(look, player, clock, 3, { speed: 0 });
+  assert.equal(wakes.length, 1);
+});

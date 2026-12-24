@@ -13,7 +13,7 @@ const LEVEL = .5, MUSIC = .7, ENGINE = .7, ROAD = .5, KEY = 'fogcity.phone.sound
 
 export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, quiet = false, stored = false } = {}) {
   let ctx = null, bus = null, motor = null, music = null, player = null, car = null, song = 0, engine = null, away = false, begun = false, woke = 0, broken = 0, look = null, stood = 0;
-  let on = true;
+  let on = true, place = 0, lost = -1;
   try { on = localStorage.getItem(KEY) !== '0'; } catch { /* storage is optional */ }
   const level = () => (on && !quiet ? LEVEL : 0), play = () => player.play().catch(() => {});
   /** The radio goes round and round. */
@@ -21,11 +21,12 @@ export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, 
     player = new Audio(); player.loop = true; player.preload = stored ? 'auto' : 'none'; player.muted = quiet;
     ctx.createMediaElementSource(player).connect(music); music.connect(bus); music.gain.value = MUSIC * songs[0].loud;
     player.addEventListener('timeupdate', () => {
+      if (!player.error) place = player.currentTime; // (a player whose file broke off may say 0)
       const now = Math.max(0, songs.filter(({ from }) => player.currentTime >= from).length - 1);
       if (now !== song) { song = now; music.gain.value = MUSIC * songs[now].loud; }
     });
     player.addEventListener('error', () => { // (a visitor's connection broke: on from the same place, a few times)
-      const at = player.currentTime;
+      const at = place === lost ? 0 : place; lost = place; // (twice at the same place: from the start, not every server can give a part of a file)
       if (player.src && broken++ < 5) setTimeout(() => { player.src = radio; player.currentTime = at; if (begun && on && !away) play(); }, 4000);
     });
     if (stored) player.src = radio;

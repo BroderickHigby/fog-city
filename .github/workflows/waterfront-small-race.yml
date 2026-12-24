@@ -45,7 +45,9 @@ jobs:
         if: ${{ !inputs.site }}
         run: |
           pnpm build:waterfront "$RUNNER_TEMP/site" --small-race
-          python3 -m http.server 4177 --bind 127.0.0.1 --directory "$RUNNER_TEMP/site" > "$RUNNER_TEMP/server.log" 2>&1 &
+          # (Our own server: it answers a question for a part of a file, as the real host does. This engine takes some of a large file,
+          # stops, and asks for the rest later. Python's server then sends the file from its start, and the song breaks off.)
+          node scripts/serve-waterfront.mjs "$RUNNER_TEMP/site" 4177 > "$RUNNER_TEMP/server.log" 2>&1 &
           curl --fail --silent --retry 5 --retry-connrefused http://127.0.0.1:4177/race/release.json
       # (in a window on a virtual screen: without one this engine froze on Linux, see waterfront-live-smoke.yml)
       - name: Visit it three times

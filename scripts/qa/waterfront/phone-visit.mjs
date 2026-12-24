@@ -15,14 +15,17 @@ const STATE = String.raw`(() => {
   return { path: location.pathname, screen: body?.dataset.screen ?? null, city: Boolean(document.getElementById('world')), elapsedMs: Math.round(performance.now()),
     picture: Boolean(cover?.complete && cover.naturalWidth && getComputedStyle(cover).opacity === '1'),
     bar: Number(/scaleX\(([\d.]+)/.exec(document.getElementById('bar')?.style.transform ?? '')?.[1] ?? 0),
-    count: document.getElementById('count')?.textContent ?? '', waits: Boolean(body?.classList.contains('waits')), mph: Number(document.getElementById('speed')?.textContent ?? 0) };
+    count: document.getElementById('count')?.textContent ?? '', broke: window.__broke ?? [], waits: Boolean(body?.classList.contains('waits')), mph: Number(document.getElementById('speed')?.textContent ?? 0) };
 })()`;
 
-/** Runs before the page's own code and remembers its players. */
+/** Runs before the page's own code and remembers its players, and what broke off in one. */
 const LISTEN = () => {
   const { play } = HTMLMediaElement.prototype;
-  window.__players = new Set();
-  HTMLMediaElement.prototype.play = function () { window.__players.add(this); return play.call(this); };
+  window.__players = new Set(); window.__broke = [];
+  HTMLMediaElement.prototype.play = function () {
+    if (!window.__players.has(this)) this.addEventListener('error', () => window.__broke.push(`${this.error?.message || this.error?.code} (${(performance.now() / 1000).toFixed(1)} s)`));
+    window.__players.add(this); return play.call(this);
+  };
 };
 /** How far the player that plays now has come, seconds. */
 const SONG = () => Math.max(0, ...[...window.__players].map((it) => (it.paused ? 0 : it.currentTime)));
@@ -45,6 +48,7 @@ export async function phoneVisit({ site, browser, devices, shot = null, log = ()
       state = await read(); if (!state) continue;
       look(state);
       assert.deepEqual(errors, [], 'Errors on the page');
+      assert.deepEqual(state.broke, [], 'The song broke off');
       assert.notEqual(state.screen, 'fail', 'The small race showed its failure screen');
       if (done(state)) return state;
     }
