@@ -79,12 +79,25 @@ export function createParkLife(scene, ground) {
     ?? ground(x, z) + (g.venue === 'concourse' ? CONCOURSE_LIFT : LIFT);
 
   function wake() {
-    figures = new Figures(460); props = new Props(); shadows = new ContactShadows(480);
+    figures = new Figures(460); props = new Props(); shadows = new ContactShadows(low ? 480 : 640);
     // The figures are culled per instance at each screen render (src/render/pass-cull.ts).
     if (scene.isScene) figures.usePassCull(passCullFor(scene));
     root.add(figures.group, props.group, shadows.mesh);
     near = createNearBodies(root, caps.near, { shoeContact: true });
     awake = true;
+  }
+
+  const LEVEL = [0, 0];
+  /** [pitch, roll] of the lawn under a person, or half of their shadow is under the grass of a slope. Read again when they have moved. */
+  function slopeAt(e, x, z, h) {
+    const s = e.m.slope ??= { x: 1e9, z: 0, gx: 0, gz: 0, out: [0, 0] };
+    if (Math.abs(x - s.x) + Math.abs(z - s.z) > 0.4) {
+      s.x = x; s.z = z;
+      s.gx = support(e.g, x + 0.5, z) - support(e.g, x - 0.5, z); s.gz = support(e.g, x, z + 0.5) - support(e.g, x, z - 0.5);
+      if (Math.abs(s.gx) > 0.6 || Math.abs(s.gz) > 0.6) s.gx = s.gz = 0; // (an edge, not a slope)
+    }
+    s.out[0] = Math.atan(s.gx * Math.sin(h) - s.gz * Math.cos(h)); s.out[1] = -Math.atan(s.gx * Math.cos(h) + s.gz * Math.sin(h));
+    return s.out;
   }
 
   const ahead = new T.Vector3(), eyeView = { x: 0, z: 0, dx: 0, dz: 0 };
@@ -207,7 +220,9 @@ export function createParkLife(scene, ground) {
       if (isNear) e.wy += near.draw(e, j);
       else figures.person([wx, wy, wz], wh, j, m.d, m.look);
       const flat = e.pose.ground;
-      shadows.add(wx, e.gy, wz, wh, flat ? 0.7 * m.d.H / 1.72 : 0.55 * m.d.H / 1.72, flat ? 1.5 * m.d.H / 1.72 : 0.5 * m.d.H / 1.72);
+      const tall = m.d.H / 1.72, [pitch, roll] = e.dist < NEAR_FAR_M ? slopeAt(e, wx, wz, wh) : LEVEL;
+      shadows.add(wx, e.gy + 0.02, wz, wh, (flat ? 0.75 : 0.55) * tall, (flat ? 1.6 : 0.5) * tall, pitch, roll);
+      if (e.dist < NEAR_FAR_M && !low) shadows.add(wx, e.gy + 0.025, wz, wh, (flat ? 1.3 : 1.25) * tall, (flat ? 2.2 : 1.15) * tall, pitch, roll); // (the wide, soft one: the sky they hide from the grass)
       people++;
     }
     // props
