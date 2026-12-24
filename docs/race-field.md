@@ -89,3 +89,17 @@ course when the winner was in. The first five rivals keep their pace. The others
 leader (`SPREAD`, `spreadOn`, `tierPace` in `race/field.mjs`). A driver close to the leader still has the whole field against him.
 The average driver of `sticky/novice-race.mjs` ends 14th to 17th of 24 without rockets (21st to 24th before) on Castro and Coit Tower.
 A race stays open 105 s after the winner (`FIELD_RULES.dnf`).
+
+## Corners, narrow streets and the finish
+
+- `narrowsAhead` (`race/rival-driver.mjs`): a rival at the side of a wide street moves in before the walls do, and brakes when it is late.
+- `filesIn`: a big field takes a sharp corner two by two. A third car abreast lets two go first, and never drives under 8 m/s for it.
+- `parkingPlace` (`race/field.mjs`): a rival that is in rolls on and parks past the line, two by two. It stops behind the player's car.
+- Rockets (`playerBlast` in `race/rockets/arsenal.mjs`): the player's own rocket, a rocket within `ROCKET.spare` seconds of the last
+  one that threw him, and a rocket that lands after the finish only push his car.
+- Dax's lines fit the scene: `lineFits` (`race/voice.mjs`) and `lineAtTheEnd` (`race/state.mjs`, no "thousand" in a ladder race).
+- Cars that stand, in car-seconds a race, average driver without rockets, before and after: Coit Tower 40 and 12, Lombard Street 56 and 13,
+  South Beach 23 and 11, Castro 26 and 11, Wharf 27 and 11, Alamo Square 18 and 7. Russian Hill did not get better (19 and 22).
+- Paces: Wharf 1.005, South Beach 1.045, Russian Hill 1.09, Ferry Building to the Marina 1.033. An average driver ends the same with them.
+- `freePlace` (`race/rival-driver.mjs`): a car put back takes the nearest place free of other cars. `untangle` (`race/field.mjs`): two
+  rivals one inside the other slide apart at 1.5 m/s each. Seconds of that a race on Coit Tower's course, before and after: 3.6 and 0.4.

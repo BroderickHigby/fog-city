@@ -4,7 +4,7 @@ import { CAR, makeCar } from '../../src/sim/car.ts';
 import { DT } from '../../src/sim/contract.ts';
 import { buildWorld } from '../../src/sim/world.ts';
 import { carLimits, stepCarBody } from '../race/car-step.mjs';
-import { RACE_TUNES } from '../race/tune.mjs';
+import { PLAYER_TUNES } from '../race/tune.mjs';
 import { DAX_DRIVE } from '../race/rival-driver.mjs';
 import { restingSuspension, wheelSupports } from '../suspension.mjs';
 import { collisionJolt } from '../contact-effects/jolt.mjs';
@@ -18,7 +18,7 @@ export const flatWorld = buildWorld([{ tileId: 'flat', buildings: [], ground: nu
 /** The cars of the game: the taxi in free driving, the player's race car, and a race rival. */
 export const SETUPS = Object.freeze({
   street: { tune: null, player: true },
-  race: { tune: RACE_TUNES.taxi, player: true },
+  race: { tune: PLAYER_TUNES.taxi, player: true },
   rival: { tune: DAX_DRIVE.tune, player: false },
 });
 
