@@ -1,0 +1,65 @@
+// The way on foot between the cab and the sidewalk when a parked car stands in between (a fare's
+// stop beside a parked row, journey.mjs openCurb): the shortest line around the bodies.
+// Pure and deterministic, like the crowd that uses it.
+
+/** Room (m) a walker keeps from a body. */
+export const ROOM = 0.4;
+
+const inBox = (box, p) => {
+  const dx = p.x - box.x, dz = p.z - box.z, s = Math.sin(box.heading), c = Math.cos(box.heading);
+  return { across: dx * c + dz * s, along: dx * s - dz * c };
+};
+/** Distance (m) from a point to a body's outline; negative inside it. */
+export function clearance(box, p) {
+  const { across, along } = inBox(box, p);
+  const a = Math.abs(across) - box.hw, b = Math.abs(along) - box.hl;
+  return a > 0 && b > 0 ? Math.hypot(a, b) : Math.max(a, b);
+}
+function crosses(box, room, from, to) {
+  const a = inBox(box, from), b = inBox(box, to);
+  let lo = 0, hi = 1;
+  for (const [start, end, half] of [[a.across, b.across, box.hw + room], [a.along, b.along, box.hl + room]]) {
+    const d = end - start;
+    if (Math.abs(d) < 1e-7) { if (Math.abs(start) >= half) return false; continue; }
+    const u = (-half - start) / d, v = (half - start) / d;
+    lo = Math.max(lo, Math.min(u, v));
+    hi = Math.min(hi, Math.max(u, v));
+  }
+  return hi - lo > 1e-6;
+}
+/**
+ * Points to walk through from `from` to `to` (`to` last) around `boxes` ({x,z,heading,hl,hw}).
+ * An end that is already closer to a body than ROOM keeps the room it has. With no way around, straight on.
+ */
+export function wayAround(from, to, boxes, blocked = () => false) {
+  const near = [];
+  for (const box of boxes) {
+    const room = Math.min(ROOM, clearance(box, from) - .01, clearance(box, to) - .01);
+    if (room > -.02) near.push({ box, room });
+  }
+  const free = (a, b) => !near.some(({ box, room }) => crosses(box, room, a, b));
+  if (free(from, to)) return [{ x: to.x, z: to.z }];
+  const nodes = [{ x: from.x, z: from.z }, { x: to.x, z: to.z }];
+  for (const { box, room } of near) {
+    const s = Math.sin(box.heading), c = Math.cos(box.heading), w = box.hw + room + .02, l = box.hl + room + .02;
+    for (const [i, j] of [[-w, -l], [-w, l], [w, -l], [w, l]]) {
+      const p = { x: box.x + i * c + j * s, z: box.z + i * s - j * c };
+      if (!near.some((o) => clearance(o.box, p) < o.room) && !blocked(p.x, p.z)) nodes.push(p);
+    }
+  }
+  const far = nodes.map((_, i) => (i ? Infinity : 0)), back = nodes.map(() => -1), done = nodes.map(() => false);
+  for (;;) {
+    let at = -1;
+    for (let i = 0; i < nodes.length; i++) if (!done[i] && far[i] < Infinity && (at < 0 || far[i] < far[at])) at = i;
+    if (at < 0) return [nodes[1]];
+    if (at === 1) break;
+    done[at] = true;
+    for (let i = 1; i < nodes.length; i++) {
+      const d = far[at] + Math.hypot(nodes[i].x - nodes[at].x, nodes[i].z - nodes[at].z);
+      if (!done[i] && d < far[i] && free(nodes[at], nodes[i])) { far[i] = d; back[i] = at; }
+    }
+  }
+  const way = [];
+  for (let i = 1; i > 0; i = back[i]) way.unshift(nodes[i]);
+  return way;
+}

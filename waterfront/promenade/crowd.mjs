@@ -5,6 +5,7 @@ import {LIVELY,eagerPace,pathLeft} from '../lively-fares/pace.mjs';
 import {cabThreat} from './reaction.mjs';
 import {MARINA_WALK_WIDTH} from '../curbs.mjs';
 import {jogSteer,jogCarry} from './runners/gait.mjs';
+import {wayAround,clearance} from './walk-around.mjs';
 // The promenade's people, as a deterministic simulation stepped at the game's DT. No three.js,
 // DOM, clock or Math.random: every choice comes from a per-person seeded generator, so the same
 // cab inputs give the same crowd. State is plain data, updated in place for speed.
@@ -213,7 +214,7 @@ export function createCrowd(route,world,curbs,options={}){
     }
   }
   const surface=makeSurface(world,curbs,options.curbTop,options.apronHeight,options.deckHeight);
-  const state={tick:0,lively:!!options.lively,riderReady:options.riderReady,doorMove:options.doorMove??null,people,tracks,tents,pigeons,passenger:null,fareKey:null,prevCar:null,stats:{dodges:0,overrides:0,waits:0,minClear:Infinity},surface,route,world,curbs,traffic:options.traffic??[],crossing:[]};
+  const state={tick:0,lively:!!options.lively,riderReady:options.riderReady,doorMove:options.doorMove??null,people,tracks,tents,pigeons,passenger:null,fareKey:null,prevCar:null,stats:{dodges:0,overrides:0,waits:0,minClear:Infinity},surface,route,world,curbs,traffic:options.traffic??[],standing:options.standing??(()=>[]),crossing:[]};
   for(const w of people){
     // Nobody starts inside a prop or a stall: walkers step along their run until clear.
     const track=tracks[w.track];
@@ -821,6 +822,23 @@ function walkOffDestination(state, exit) {
   }
   return fallback;
 }
+// The cab and the cars at the curb a rider has to walk around. `standing(car)` gives them as the
+// driving contacts do: circles that carry their vehicle's `body` (vehicleBody).
+function bodiesAround(state,car){
+  const out=[{x:car.x,z:car.z,heading:car.heading,hl:CAR.halfLength,hw:CAR.halfWidth}], seen=new Set();
+  for(const {body} of state.standing(car)){
+    if(!body?.box||seen.has(body.key))continue;
+    seen.add(body.key);
+    out.push({x:body.x,z:body.z,...body.box});
+  }
+  return out;
+}
+/** The path to the cab's door: around the parked cars and the cab when a parked car is near, else around the cab alone. */
+function pathToDoor(state,car,p,stance){
+  const bodies=bodiesAround(state,car);
+  if(bodies.length<2)return boardingPath(car,p,stance);
+  return wayAround(p,curbsideDoorPoint(car,stance),bodies,(x,z)=>solidAt(state.world,x,z,BODY_R));
+}
 function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
   const key=fare?(fare.tripId ?? (Math.round(fare.pickup.s*10)+':'+Math.round(fare.drop.s*10)+':'+(fare.riderId??'dispatch'))):null;
   let p=state.passenger;
@@ -879,7 +897,7 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
       const accessible=doorDistance<(atBookedStop?34:10.8)&&Math.abs(along)<9.5&&Math.abs(across)<5.6;
       p.stillFor=speed<.55&&accessible?p.stillFor+DT:0;
       if(p.stillFor>(state.lively?LIVELY.startAfter:.55)){
-        p.approachPath=boardingPath(car,p,doorStance);
+        p.approachPath=pathToDoor(state,car,p,doorStance);
         if(p.approachPath.length)p.state='approaching';
       }
       break;
@@ -887,7 +905,7 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
     case 'approaching':{
       if(speed>1.1&&phase==='pickup'){p.state='waiting';p.approachPath=null;p.stillFor=0;p.v=0;break;}
       if(!fare||phase==='expired'){p.state='leaving';break;}
-      if(!p.approachPath?.length)p.approachPath=boardingPath(car,p,doorStance);
+      if(!p.approachPath?.length)p.approachPath=pathToDoor(state,car,p,doorStance);
       const stance=door(), waypoint=p.approachPath[0]??stance;
       const entryHeading=car.heading+(move?.heading??BOARD.heading);
       // (lively fares: the rider runs to the cab, lively-fares/pace.mjs)
@@ -938,10 +956,10 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
           // An abandoned booking can end blocks from its route. Walk locally
           // from the landing instead of crossing the city toward the old stop.
           p.localWalk={x:point.x,z:point.z};
-          const outward=car.heading+(move?.exitHeading??ALIGHT.heading);
+          const outward=car.heading+(move?.exitHeading??ALIGHT.heading), bodies=bodiesAround(state,car).slice(1);
           for (let m=.5;m<=5;m+=.5) {
             const x=point.x+m*Math.sin(outward),z=point.z-m*Math.cos(outward);
-            if (solidAt(state.world,x,z,BODY_R)) break;
+            if (solidAt(state.world,x,z,BODY_R) || bodies.some(b=>clearance(b,{x,z})<BODY_R)) break;
             p.localWalk={x,z};
           }
         }
@@ -954,14 +972,16 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
       if(p.exitT>=(move?.leave??ALIGHT).duration){
         const point=curbsideDoorPoint(car,exitPoint);
         p.x=point.x;p.z=point.z;p.heading=car.heading+(move?.exitHeading??ALIGHT.heading);
-        p.visible=true;p.v=0;p.state='alighting';baseHere();
+        p.visible=true;p.v=0;p.state='alighting';p.exitPath=null;baseHere();
       }
       break;
     }
     case 'alighting':{
       if(p.localWalk){p.state='walking-off';p.arrival=0;break;}
       const e=p.exit,pt=framePoint(e.track.frame,e.s,Math.max(.9,e.u),{});
-      const d=walkTo(pt.x,pt.z,state.lively?LIVELY.hopAway:1.2);baseHere();
+      p.exitPath??=wayAround(p,pt,bodiesAround(state,car),(x,z)=>solidAt(state.world,x,z,BODY_R));
+      const next=p.exitPath[0], d=walkTo(next.x,next.z,state.lively?LIVELY.hopAway:1.2);baseHere();
+      if(p.exitPath.length>1){if(d<.12)p.exitPath.shift();break;}
       if(d<.25){p.state='walking-off';p.walkS=e.s;p.destination=walkOffDestination(state,e);p.arrival=0;}
       break;
     }

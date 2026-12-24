@@ -739,6 +739,8 @@ async function start() {
       assetRoot: CITY_ASSET_ROOT,
       roadside: street,
       traffic: traffic.vehicles,
+      // (the parked cars and the street's curb cars, which a rider walks around)
+      standing: (at) => [...parked.nearby(at), ...(city?.streetLife?.nearby?.(at) ?? [])],
       curbTop,
       apronHeight: forecourt.height,
       deckHeight: southWaterfront.deckHeight,

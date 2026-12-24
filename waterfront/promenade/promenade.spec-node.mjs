@@ -282,6 +282,37 @@ test('the fare passenger waits at the curb, boards the stopped cab and alights a
   assert(curbs.contact(p.x,p.z)>.1||p.state==='gone','back on the sidewalk');
 });
 
+test('a rider walks around the cars parked between the cab and the sidewalk, both ways',()=>{
+  const dimensions={halfLength:2.15,halfWidth:.9};
+  // A parked row at the curb and the cab beside it (its middle 3.8 m from the curb: fare-kerb.mjs).
+  const beside=(place)=>{
+    const s=Math.sin(place.heading),c=Math.cos(place.heading);
+    const row=[-5.6,0,5.6].map(a=>({state:{...makeCar(place.x+s*a,place.z-c*a,place.heading,0),y:meshGroundHeight(world,place.x,place.z)},model:{dimensions}}));
+    const x=place.x-c*2.65,z=place.z-s*2.65;
+    return {row,car:{...makeCar(x,z,place.heading,meshGroundHeight(world,x,z)),speed:0}};
+  };
+  const parked=[], state=createCrowd(route,world,curbs,{density:.0001,doorMove:MOVE,standing:()=>parked.map((v,key)=>({body:{key,x:v.state.x,z:v.state.z,box:{heading:v.state.heading,hl:dimensions.halfLength,hw:dimensions.halfWidth}}}))});
+  let fare=startFare(route,24);
+  const pick=beside(fare.pickup), drop=beside(fare.drop);
+  parked.push(...pick.row,...drop.row);
+  let car={...pick.car};
+  // (the booked stop is the place beside the row)
+  fare={...fare,pickup:{...fare.pickup,x:car.x,z:car.z}};
+  const gap=()=>Math.min(...parked.map(v=>boxDistance(p.x,p.z,v.state.x,v.state.z,Math.sin(v.state.heading),-Math.cos(v.state.heading),dimensions.halfLength,dimensions.halfWidth)));
+  stepCrowd(state,car,fare);
+  const p=state.passenger;
+  let least=Infinity;
+  for(let t=0;t<60*25&&p.state!=='boarded';t++){stepCrowd(state,car,fare);if(p.state==='approaching')least=Math.min(least,gap());}
+  assert.equal(p.state,'boarded');
+  assert(least>.2,'to the cab: '+least);
+  car={...drop.car};fare={...fare,phase:'complete',drop:{...fare.drop,x:car.x,z:car.z}};
+  least=Infinity;let away=false;
+  for(let t=0;t<60*25&&!away;t++){stepCrowd(state,car,fare);if(p.state==='alighting')least=Math.min(least,gap());away=p.state==='walking-off';}
+  assert(away,'reaches the sidewalk');
+  assert(least>.2,'from the cab: '+least);
+  assert(curbs.contact(p.x,p.z)>.1,'on the sidewalk');
+});
+
 test('the crowd is deterministic for the same cab inputs',()=>{
   const run=()=>{
     const state=createCrowd(route,world,curbs);let car=spawnCab(world,route,24);
