@@ -49,8 +49,8 @@ const CSS = `
 #loops-hud{position:fixed;inset:0;z-index:31;pointer-events:none;font:500 13px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;color:#f8f1df}
 #loops-hud[hidden]{display:none}
 #loops-hud .loops-col{position:absolute;display:flex;flex-direction:column;gap:8px;width:min(300px,calc(100vw - 32px))}
-#loops-hud .loops-col[data-slot=left]{left:16px;top:112px;align-items:flex-start}
-#loops-hud.perf .loops-col[data-slot=left]{top:138px}
+#loops-hud .loops-col[data-slot=left]{left:16px;top:100px;align-items:flex-start}
+#loops-hud.perf .loops-col[data-slot=left]{top:126px}
 #loops-hud .loops-col[data-slot=right]{right:16px;top:132px;align-items:flex-end}
 #loops-hud.hold .loops-col>:not([data-hold=keep]){display:none}
 #loops-hud.card .loops-col>*,#loops-hud.calm .loops-col>:not([data-calm=now]){display:none}
@@ -86,7 +86,7 @@ const CSS = `
   body:has(#hud-messages>:is(#notice,#caption-toggle):not([hidden])) #loops-hud .loops-col[data-slot=right]{visibility:visible}
 }
 /* (a small one: the place name and the cash are no wider than the street card under them) */
-@media (pointer:coarse) and (max-height:480px) and (max-width:740px) and (orientation:landscape){#loops-hud{--place:148px}#hud header{max-width:148px}#hud #ride-count{display:none}}
+@media (pointer:coarse) and (max-height:480px) and (max-width:740px) and (orientation:landscape){#loops-hud{--place:148px}#hud header{max-width:148px}}
 @media (pointer:coarse) and (max-width:460px) and (orientation:portrait){
   #loops-hud .loops-col[data-slot=left],#loops-hud.perf .loops-col[data-slot=left]{top:calc(var(--pad-top,10px) + 222px);left:var(--pad-left,12px);width:min(250px,calc(100vw - 24px))}
   #loops-hud .loops-col[data-slot=right]{top:calc(var(--pad-top,10px) + 102px);right:var(--pad-right,12px);width:min(190px,calc(50vw - 16px))}

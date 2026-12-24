@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { inPolygon } from "../../pipeline/lib/districts.ts";
 import { signedArea, type P2 } from "../../pipeline/lib/geom.ts";
+import { titleCase } from "../../pipeline/lib/roads.ts";
 import { decodeWorldColliders, PackGroundIndex } from "../../pipeline/lib/world-colliders.ts";
 import { TILE_SIZE_M, tileId, toLocal } from "../../src/geo/project.ts";
 import { pointInPolygon } from "../../src/sim/index.ts";
@@ -62,6 +63,14 @@ const roadClearance = (() => {
     return best;
   };
 })();
+
+describe("citywide: street names", () => {
+  it("every street is written as titleCase() writes it: McAllister St, O'Farrell St", () => {
+    const names = new Set(roads.edges.map((e) => e.name));
+    for (const name of ["McAllister St", "O'Farrell St", "O'Shaughnessy Blvd", "The Embarcadero", "3rd St"]) expect(names, name).toContain(name);
+    expect([...names].filter((name) => titleCase(name) !== name)).toEqual([]);
+  });
+});
 
 describe("citywide: coverage", () => {
   it("covers the whole city: every district's land, the Presidio, Ocean Beach, the southern limit, Treasure Island", () => {
