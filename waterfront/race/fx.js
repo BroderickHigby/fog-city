@@ -29,6 +29,8 @@ import * as T from 'three';
 import { cullStaticInstances, passCullFor } from '../../src/render/pass-cull.ts';
 import { createSmoke, emitTyres, stopTyres, stepSmoke } from './tyre-smoke.mjs';
 import { createSmokeView } from './tyre-smoke-view.js';
+import { createBits } from '../car-finish/bits-view.js';
+import { pageQuality } from '../load-time/quality.js';
 import { createSpeedLinesView } from './speed-lines-view.js';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { nightLevel } from '../night-lights/plan.mjs';
@@ -51,6 +53,8 @@ export const FX = Object.freeze({
   burst: Object.freeze({ sparks: 24, pool: 72, life: .4, size: .11, carry: .7, trail: .03, trails: 4, bright: 1.1, out: Object.freeze([2.5, 6]), puffs: 3, puffLife: .5, push: 2.5, pushSeconds: .25 }),
   slide: .35,
 });
+/** Tire smoke, sparks and flying bits in normal driving too; Low (phones) keeps to the race effects, as before. */
+const FULL = pageQuality.level !== 'low';
 // (the rear wheels: a little inside the body's corners, metres from the centre)
 const REAR = 1.33, FRONT = 1.3, TRACK = .78;
 
@@ -160,6 +164,7 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
   // Sparks: thin additive streaks.
   const sparkGeo = new T.PlaneGeometry(1, 1);
   const sparks = pool(scene, registry, sparkGeo, new T.MeshBasicMaterial({ color: '#ffd38a', transparent: true, opacity: 1, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false, side: T.DoubleSide }), K.count, 'race:sparks');
+  const bits = FULL ? createBits(scene) : null; // (small pieces off a hard hit)
   const flames = { player: flameGroup('#5ad1ff'), dax: flameGroup('#ff5fb4') };
   scene.add(flames.player, flames.dax);
   const lines = createSpeedLinesView(); // (moving streaks: speed-lines.mjs)
@@ -203,7 +208,7 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
   let pushAge = Infinity, boostKick = 0, burstCount = 0;
   const carVel = new T.Vector3();
   const proj = new T.Vector3();
-  const m = new T.Matrix4(), q = new T.Quaternion(), p = new T.Vector3(), sc = new T.Vector3(), dir = new T.Vector3(), up = new T.Vector3(0, 1, 0);
+  const m = new T.Matrix4(), q = new T.Quaternion(), p = new T.Vector3(), sc = new T.Vector3(), dir = new T.Vector3(), up = new T.Vector3(0, 1, 0), face = new T.Vector3(), wide = new T.Vector3();
   const colour = new T.Color(), zero = new T.Matrix4().makeScale(0, 0, 0);
   const cue = { on: 0, kick: 0, drift: 0, shake: 0, slide: 0, side: 0, reduced };
   const sparkList = [];
@@ -224,12 +229,16 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
     const fx = Math.sin(car.heading), fz = -Math.cos(car.heading), rx = -fz, rz = fx;
     const side = hit.side || 1, v = Math.hypot(car.speed ?? 0, car.lateral ?? 0);
     const n = Math.min(K.perHit, Math.round(8 + hit.speed * 2.5));
+    // (where the body was touched, when the hit says: scuffs.mjs hitBetween; else along its side)
+    const hx = hit.x !== undefined ? hit.x : side * .95, hz = hit.x !== undefined ? -hit.z : 0;
+    const len = Math.hypot(hx, hz) || 1, ox = (rx * hx + fx * hz) / len, oz = (rz * hx + fz * hz) / len;
+    bits?.burst(car.x + rx * hx + fx * hz, car.y ?? 0, car.z + rz * hx + fz * hz, hit.speed, [fx * (car.speed ?? 0) + rx * (car.lateral ?? 0), fz * (car.speed ?? 0) + rz * (car.lateral ?? 0)], [ox, oz]);
     for (let i = 0; i < n; i++) {
-      const along = (rand() - .3) * 2.2;
-      const x = car.x + fx * along + rx * side * .95, z = car.z + fz * along + rz * side * .95;
+      const along = hz + (rand() - .5) * 1.1;
+      const x = car.x + fx * along + rx * hx, z = car.z + fz * along + rz * hx;
       const s = K.speed * (.4 + rand()), back = -(.3 + rand() * .5);
       if (sparkList.length >= K.count) sparkList.shift();
-      sparkList.push({ x, y: (car.y ?? 0) + .25 + rand() * .3, z, vx: fx * (v * .5 + back * s) + rx * side * s * .5, vz: fz * (v * .5 + back * s) + rz * side * s * .5, vy: 1 + rand() * 3, age: 0, life: K.life * (.6 + rand() * .8) });
+      sparkList.push({ x, y: (car.y ?? 0) + .25 + rand() * .3, z, floor: (car.y ?? 0) + .02, vx: fx * (v * .5 + back * s) + ox * s * .5, vz: fz * (v * .5 + back * s) + oz * s * .5, vy: 1 + rand() * 3, age: 0, life: K.life * (.6 + rand() * .8) });
     }
   }
 
@@ -278,9 +287,12 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
       const playerDrift = car && s.drift?.phase === 'drift' && Math.hypot(car.speed ?? 0, car.lateral ?? 0) > 8;
       if (car) {
         const lvl = s.drift?.level ?? 0;
-        tyres('player', car, playerDrift, false, wet, dt, lvl, burnOf(s, car));
+        // (outside a race the car slides by its tyres alone, with no drift state: its slip says so. Its marks are tire-trails.js's)
+        // (that slip is about half of a held drift's, so the same smoke by its angle alone was too thin to see)
+        const freeSlide = !s.racing && FULL && Math.abs(car.speed ?? 0) > 7 ? Math.min(1, Math.max(0, (Math.abs(car.lateral ?? 0) - 1.6) / 2.6)) : 0;
+        tyres('player', car, playerDrift || freeSlide > 0, false, wet, dt, lvl, Math.max(burnOf(s, car), freeSlide));
         marksFrom('player', car, playerDrift || burnOf(s, car) > .3, dt, lvl, wet);
-        if (s.hit && s.hit.speed > 1.2 && seconds - lastContact > .05) { sparksFrom(car, s.hit); lastContact = seconds; }
+        if (s.hit && (s.racing || FULL) && s.hit.speed > 1.2 && seconds - lastContact > .05) { sparksFrom(car, s.hit); lastContact = seconds; }
       }
       const dax = s.dax, daxDrift = dax && s.daxDrift?.phase === 'drift' && Math.hypot(dax.speed ?? 0, dax.lateral ?? 0) > 8;
       if (dax) {
@@ -302,16 +314,19 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
       for (let i = sparkList.length - 1; i >= 0; i--) { const k = sparkList[i]; k.age += dt; if (k.age >= k.life) sparkList.splice(i, 1); }
       sparkList.forEach((k, n) => {
         k.x += k.vx * dt; k.y += k.vy * dt; k.z += k.vz * dt; k.vy -= 9.8 * dt;
-        const sp = Math.hypot(k.vx, k.vy, k.vz), len = Math.min(.6, sp * .03), life = 1 - k.age / k.life;
+        if (k.y < k.floor && k.vy < 0) { k.y = k.floor; k.vy *= -.35; k.vx *= .7; k.vz *= .7; }
+        const sp = Math.hypot(k.vx, k.vy, k.vz), len = Math.min(.55, .05 + sp * .035), life = 1 - k.age / k.life;
         p.set(k.x, k.y, k.z);
-        // (the quad's long side along the spark's motion)
-        q.setFromUnitVectors(up, dir.set(k.vx, k.vy, k.vz).normalize());
-        sc.set(.04 * life + .012, len, 1);
-        sparks.setMatrixAt(n, m.compose(p, q, sc));
+        // (the quad's long side along the spark's motion, its face to the camera: never a line seen edge on)
+        dir.set(k.vx, k.vy, k.vz).normalize();
+        face.copy(camera ? camera.position : up).sub(p); wide.crossVectors(dir, face).normalize(); face.crossVectors(wide, dir);
+        m.makeBasis(wide, dir, face).scale(sc.set(.008 * life + .006, len, 1)).setPosition(p);
+        sparks.setMatrixAt(n, m);
         sparks.setColorAt(n, colour.setRGB(1, .55 + .4 * life, .2 + .5 * life));
       });
       for (let n = sparkList.length; n < K.count; n++) if (sparks.userData.used?.has(n)) sparks.setMatrixAt(n, zero);
       sparks.userData.used = new Set(sparkList.map((_, n) => n));
+      bits?.update(dt, ground);
       if (camera) q.copy(camera.quaternion);
       placeFlame(flames.player, car, s.boost);
       placeFlame(flames.dax, s.dax, s.daxBoost);
@@ -433,7 +448,7 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
     info: () => ({ grabs: grabCount, flashes: flashes.filter((f) => f.visible).length, bursts: burstCount, sparksLive: burstList.length, vapour: puffs.filter((f) => f.visible).length,
       haloCulled: flames.player.children.some((c) => c.isSprite && c.frustumCulled), push: cue.push ?? 0, edge: Number(edge?.style.opacity ?? 0), puffs: smokeSim.list.length, smoke: smokeSim.list.filter((f) => f.kind === 'smoke').length, spray: smokeSim.list.filter((f) => f.kind === 'spray').length,
       own: smokeView.info(),
-      marks: skids.laid, skids: { ...skidView.info(), refused: skids.refused }, sparks: sparkList.length, flame: flames.player.visible, daxFlame: flames.dax.visible, lean: leanRoll,
+      marks: skids.laid, skids: { ...skidView.info(), refused: skids.refused }, sparks: sparkList.length, bits: bits?.info().live ?? 0, flame: flames.player.visible, daxFlame: flames.dax.visible, lean: leanRoll,
       lines: Number(lines?.el.dataset.o ?? 0), cue: { ...cue } }),
   };
 }

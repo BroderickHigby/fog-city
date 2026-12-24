@@ -1,5 +1,4 @@
 import * as T from 'three';
-import { leafLook } from '../../src/render/leaf-look.ts';
 import { cullInstances, passCullFor } from '../../src/render/pass-cull.ts';
 import { noise2 } from '../art/noise.js';
 import { bluffMargin } from '../city/point-lobos.mjs';
@@ -55,13 +54,10 @@ function grove(root,ground,low,scene) {
   }
   // The crowns at 80–120 m silhouette against open sky from the turn.
   const passCull=scene?.isScene ? passCullFor(scene) : null;
-  const crowns=createConifers(trees,{shadows:!low,textures,passCull,nearRange:low?105:145});
-  // As in Golden Gate Park, light reaches the back of the leaf sprays.
+  const crowns=createConifers(trees,{shadows:!low,textures,passCull,nearRange:low?105:145,feather:!low});
+  // The sprays already have the shared leaf look (conifers.js); these catch more light.
   const spray=crowns.group.children.find(m=>m.material.map && m.material.map===textures.leaf);
-  if (spray) {
-    spray.material.color.setHex(0xe9f5cc);
-    leafLook(spray.material, {through:1.15});
-  }
+  if (spray) spray.material.color.setHex(0xe9f5cc);
   const bushes=createShrubKit(low ? {near:5,mid:12,far:145} : {near:11,mid:28,far:230});
   if (passCull) bushes.root.addEventListener('childadded',({child})=>cullInstances(child,passCull));
   shrubs.forEach(({x,y,z,size},i)=>bushes.add('shrub-evergreen',x,y,z,i*2.4,[size,size*.76,size]));

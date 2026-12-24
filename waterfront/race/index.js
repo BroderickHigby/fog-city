@@ -41,6 +41,8 @@ import { layoutPickups, crosswalksNear, createPickups, stepPickups } from './pic
 import { raceAutopilot } from './autopilot.mjs';
 import { createPickupsView } from './pickups-view.js';
 import { createRaceFx } from './fx.js';
+import { addScuff, followCar, hitBetween } from '../car-finish/scuffs.mjs';
+import { setSpeedState } from '../look/speed-state.mjs';
 import { createFans } from './fans-view.js';
 import { createRaceCost } from './grid-cost.js';
 import { createBoostHud } from './hud-boost.js';
@@ -276,7 +278,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     }
     return state.phase === (staged ? 'countdown' : 'grid');
   }
-  let lastHit = null, prevLateral = 0;
+  let lastHit = null, prevLateral = 0, prevCar = null, scuffs = null;
   const CAR_REACH = 2.3;
   const boostHud = createBoostHud($);
   // (the NOS bottles: the flash, the bottle that flies to the meter, and the first-race hint)
@@ -589,9 +591,10 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     pendingHorn = false;
     speeds[state.tick % HZ] = Math.hypot(car.speed, car.lateral ?? 0);
     // (the player's car met a wall or a car on the last step: sparks off the side that went into it)
-    if (!walker && car.sinceContact === 0 && (car.impactSpeed ?? 0) > 1) lastHit = { tick: state.tick, speed: car.impactSpeed, side: Math.sign(prevLateral) || Math.sign(car.yawRate ?? 0) || 1 };
+    if (!walker && car.sinceContact === 0 && (car.impactSpeed ?? 0) > 1) lastHit = { side: Math.sign(prevLateral) || Math.sign(car.yawRate ?? 0) || 1, speed: car.impactSpeed, ...hitBetween(prevCar, car), tick: state.tick };
     if (!walker && state.phase === 'racing' && car.sinceContact === 0 && (car.impactSpeed ?? 0) > 6) tell('youCrash');
     prevLateral = car.lateral ?? 0;
+    prevCar = walker ? null : car;
     // The player has taken Dax's car (the takeover's door sequence has begun): he is out of the race.
     if (dax && record.taken && !record.occupied && !stolen) {
       stolen = { at: state.tick, phase: state.phase, view };
@@ -849,11 +852,15 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     const b = car3.boost;
     const hit = lastHit && state.tick - lastHit.tick <= 2 ? lastHit : null;
     if (hit) lastHit = null;
+    // (the player's paint keeps the mark of a hit until the car is put somewhere else)
+    scuffs = (rendered && body?.userData.scuffs) || null;
+    if (scuffs) { followCar(scuffs, rendered); if (hit && hit.x !== undefined) addScuff(scuffs, hit); }
+    setSpeedState(dt, rendered, [pose, ...fieldPoses.map((o) => o.pose)], firing(b));
     fx.update(dt, { racing: tuneOn, car: rendered ?? viewer, drift: car3.drift, boost: firing(b) ? (b.fresh && b.t < BOOST.punchSeconds ? 2 : 1) : 0,
       dax: pose && (view || inTaxi) ? pose : null, daxBoost: !pinned && dax && firing(dax.rc.boost) ? 1 : 0, daxDrift: pinned ? null : dax?.rc.drift ?? null, daxLoose: !pinned && Boolean(dax?.loose),
       others: fieldPoses.map((o) => ({ key: o.key, pose: o.pose, drift: o.drift, loose: o.loose })),
       burn: trailerBurn && state.phase === 'racing' ? launchBurnAt((state.tick - state.startTick) / HZ, trailerBurn) : 0, burnTop: trailerBurn?.top ?? 14,
-      wet, hit: tuneOn && rendered ? hit : null });
+      wet, hit: rendered ? hit : null });
     if (chase) chase.race = tuneOn || fx.cue.on > .01 ? fx.cue : null;
     boostHud.update(dt, { on: tuneOn, units: b.units, reserve: b.reserve, firing: firing(b), level: car3.drift.level, drifting: car3.drift.phase === 'drift',
       cells: pickups.taken.player ?? 0, golds: pickups.gold.player ?? 0 });
@@ -1367,7 +1374,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           ready: pickups.ready.filter((t) => t <= state.tick).length },
         launch: { ...launch, result: stats.launch }, slipSeconds, nearMisses: nearCount, respawns, grace: state.tick < graceUntil, help: { ...help },
         dax: dax ? { units: dax.rc.boost.units, firing: firing(dax.rc.boost), bursts: dax.bursts, cells: stats.daxCells, next: DAX_BOOST.at[dax.next] ?? null } : null,
-        stats: { ...stats }, fx: fx.info(), hud: boostHud.info(), nosHint: nosHint.info(), startHint: startHint.info(), cost: raceCost.info(),
+        stats: { ...stats }, fx: fx.info(), scuffs: (scuffs?.list ?? []).map((k) => ({ ...k })), hud: boostHud.info(), nosHint: nosHint.info(), startHint: startHint.info(), cost: raceCost.info(),
       },
     }),
   };
