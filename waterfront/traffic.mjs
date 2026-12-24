@@ -526,6 +526,8 @@ export const STUCK_CREEP_SECONDS = 14;
 /** A junction's box, for keeping it clear: this far each way from where two streets of a car's way meet, and the room a car needs past it. */
 export const BOX_HALF_M = 9;
 export const BOX_ROOM_M = 9;
+/** A car that comes the other way this far to the side of a car's lane leaves it room. */
+const OTHER_LANE_M = 2.2;
 /** The longest a car waits at one light or stop line before it counts as stuck. */
 export const HELD_SECONDS = 75;
 // The streets round the player keep some traffic wherever in the city they are: a car with nothing to do
@@ -537,16 +539,16 @@ export const AMBIENT_CARS = 12;
 // BEHIND_M behind has been met: it no longer counts, so another may join. It drives on like any other for as long as it is
 // drawn (a look back, a turn round), and past RESPAWN_HIDDEN, out of everyone's sight, it is free to join ahead itself.
 export const BEHIND_M = 150, AHEAD_SPEED = 6;
-// The player's own street: one that starts within OWN_M of the line they drive. A player faster than the traffic (CATCH_SPEED,
-// m/s) also comes up on cars that go their way: on a one-way street there are no others.
-export const OWN_M = 25, CATCH_SPEED = 13;
+// Every other car joins the player's own street, OWN_GAP_M apart, where they are sure to meet: it comes toward them. A player
+// faster than the traffic (CATCH_SPEED, m/s) also comes up on cars that go their way: on a one-way street there are no others.
+export const OWN_GAP_M = 70, CATCH_SPEED = 13;
+/** The waterfront tour keeps the traffic it was tuned with: this near its line (m) cars join all round, as for a player who stands. */
+export const TOUR_M = 14;
+/** A driving player sees a car this near in front of them leave the street. */
+export const SEEN_M = 200;
 const aheadOf = (player, x, z) => (x - player.x) * Math.sin(player.heading) - (z - player.z) * Math.cos(player.heading);
-const besideOf = (player, x, z) => Math.abs((x - player.x) * Math.cos(player.heading) + (z - player.z) * Math.sin(player.heading));
 /** Is (x, z) in front of the player, within 60 degrees of the way they drive? */
 const inFrontOf = (player, x, z) => aheadOf(player, x, z) > 0.5 * Math.hypot(x - player.x, z - player.z);
-/** Does the player's own street go on from (x, z) at this bearing (atan2 of z over x), the way they drive? */
-const sameWay = (player, x, z, bearing) => player.speed > CATCH_SPEED && inFrontOf(player, x, z) && besideOf(player, x, z) < OWN_M
-  && Math.cos(bearing) * Math.sin(player.heading) - Math.sin(bearing) * Math.cos(player.heading) > 0.9;
 /** Where a car that has left the street is kept: far off the map (not simulated, drawn or met). */
 const LIMBO = 4e5;
 const DRIVABLE = ['residential', 'collector', 'arterial'];
@@ -735,11 +737,13 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
     Object.assign(v, { state: fresh, path, home: { path, s, x: fresh.x, z: fresh.z }, rules: v.homeRules ??= rulesFor(path), s, ruleState: {}, deadEnd: false, gone: false,
       away: 0, stuck: 0, anchor: { x: fresh.x, z: fresh.z }, wait: null, held: 0, push: 0, giving: false, blocker: null, hitTime: 0, braking: false, active: false, body: null, rock: null, facing: 0, backOff: null });
   };
-  const free = (v, x, z) => !vehicles.some((o) => o !== v && !o.taken && !o.gone && Math.hypot(o.state.x - x, o.state.z - z) < 22);
+  const free = (v, x, z, room = 22) => !vehicles.some((o) => o !== v && !o.taken && !o.gone && Math.hypot(o.state.x - x, o.state.z - z) < room);
   const hiddenFrom = (player, x, z) => { const d = Math.hypot(player.x - x, player.z - z); return d > RESPAWN_HIDDEN && d <= SPAWN_REACH; };
   // Does the player drive, with the street to themself? Then cars join ahead of them (set at every update).
   let driving = false;
   const met = (player, c) => driving && aheadOf(player, c.x, c.z) < -BEHIND_M;
+  // (in front of a player who drives up to it: a stuck car leaves once they are by, not under their eyes)
+  const inView = (player, c) => driving && inFrontOf(player, c.x, c.z) && Math.hypot(c.x - player.x, c.z - player.z) < SEEN_M;
   // A point of the car's first streets just past the drawn range, on the player's upstream side.
   function upstream(v, player) {
     const { path } = v.origin, near = path.nearest(player.x, player.z);
@@ -751,11 +755,64 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
     }
     return best;
   }
+  // The way (a directed street) that passes nearest (x, z), within `reach` metres, going about this heading.
+  function wayAt(x, z, heading, reach) {
+    const fx = Math.sin(heading), fz = -Math.cos(heading), ci = Math.floor(x / 200), cj = Math.floor(z / 200);
+    let way = null, least = reach;
+    for (let i = ci - 2; i <= ci + 2; i++) for (let j = cj - 2; j <= cj + 2; j++) for (const [id] of nodes.get(i + ',' + j) ?? []) for (const exit of exits.get(id)) {
+      const line = exit.points;
+      for (let k = 1; k < line.length; k++) {
+        const ax = line[k - 1][0], az = line[k - 1][1], dx = line[k][0] - ax, dz = line[k][1] - az, l2 = dx * dx + dz * dz;
+        if (l2 < 1 || dx * fx + dz * fz < 0.8 * Math.sqrt(l2)) continue;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)), gap = Math.hypot(ax + t * dx - x, az + t * dz - z);
+        if (gap < least) { least = gap; way = exit; }
+      }
+    }
+    return way;
+  }
+  // The player's own street: the one they are on, followed straight on past the drawn range (looked up each half second).
+  let own = null;
+  function streetOf(player, tick) {
+    if (own && tick >= own.tick && tick - own.tick < 30) return own.route;
+    own = { tick, route: null };
+    let way = wayAt(player.x, player.z, player.heading, 12);
+    if (!way) return null;
+    const parts = [part(way.edge, way.points)], used = new Set([way.edge.id]);
+    while (parts.length < 16 && Math.hypot(way.points.at(-1)[0] - player.x, way.points.at(-1)[1] - player.z) < SPAWN_REACH) {
+      const [ax, az] = way.points.at(-2), [bx, bz] = way.points.at(-1), bearing = Math.atan2(bz - az, bx - ax);
+      let next = null, least = 0.9;
+      for (const exit of exits.get(way.to) ?? []) {
+        if (used.has(exit.edge.id)) continue;
+        const turn = Math.abs(Math.atan2(Math.sin(exit.bearing - bearing), Math.cos(exit.bearing - bearing))) + (exit.edge.name === way.edge.name ? 0 : 0.3);
+        if (turn < least) { least = turn; next = exit; }
+      }
+      if (!next) break;
+      way = next;
+      used.add(way.edge.id);
+      parts.push(part(way.edge, way.points));
+    }
+    return own.route = makeRoute({ edges: parts, districts: [] });
+  }
+  // A place on the player's own street just past the drawn range, for a car that comes toward them (on a divided street:
+  // on its other side) or, every fourth and where nothing may come toward them, for one that they come up on.
+  function ownStreet(v, player, tick) {
+    const ahead = streetOf(player, tick);
+    if (!ahead) return null;
+    let s = ahead.nearest(player.x, player.z).s + 300, p = ahead.at(s);
+    while (s < ahead.length && Math.hypot(p.x - player.x, p.z - player.z) <= RESPAWN_HIDDEN + 6) p = ahead.at(s += 8);
+    if (s >= ahead.length || !hiddenFrom(player, p.x, p.z) || !free(v, p.x, p.z, OWN_GAP_M)) return null;
+    const along = player.speed > CATCH_SPEED ? wayAt(p.x, p.z, p.heading, 12) : null;
+    const way = (hash(tick * 64 + v.index) % 4 === 0 && along) || wayAt(p.x, p.z, p.heading + Math.PI, 30) || along;
+    if (!way || dead.has(way)) return null;
+    const { route: path } = streetsAhead(way.edge, way.points, way.from, way.to, player), at = path.nearest(p.x, p.z).s, q = path.at(at, path.lane(at));
+    return hiddenFrom(player, q.x, q.z) ? { path, s: at } : null;
+  }
   // A street that starts just past the drawn range and leads toward the player (any street of the city).
   function ambient(v, player, tick) {
     let inRange = 0;
     for (const o of vehicles) if (!o.taken && !o.gone && Math.hypot(o.state.x - player.x, o.state.z - player.z) < ACTIVE_RANGE && !met(player, o.state)) inRange++;
     if (inRange >= ambientCars) return null;
+    if (driving && v.index % 2) { const at = ownStreet(v, player, tick); if (at) return at; }
     const candidates = [];
     const i0 = Math.floor((player.x - SPAWN_REACH) / 200), i1 = Math.floor((player.x + SPAWN_REACH) / 200), j0 = Math.floor((player.z - SPAWN_REACH) / 200), j1 = Math.floor((player.z + SPAWN_REACH) / 200);
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const [id, x, z] of nodes.get(i + ',' + j) ?? []) {
@@ -764,16 +821,14 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
       for (const exit of exits.get(id)) {
         const end = exit.points.at(-1), length = Math.hypot(end[0] - x, end[1] - z);
         // (long enough to start clear of the junction, and heading in: its far end is nearer the player)
-        // (or a street the player drives along behind it)
-        if (dead.has(exit) || length < 60 || (d - Math.hypot(player.x - end[0], player.z - end[1]) < length * 0.6 && !(driving && sameWay(player, x, z, exit.bearing)))) continue;
+        if (dead.has(exit) || length < 60 || d - Math.hypot(player.x - end[0], player.z - end[1]) < length * 0.6) continue;
         candidates.push(exit);
       }
     }
     if (!candidates.length) return null;
-    // (for a driving player a street in front of them, and for every other car their own street, where there is one)
+    // (for a driving player: a street in front of them, where there is one)
     const ahead = driving ? candidates.filter(({ points: [[x, z]] }) => inFrontOf(player, x, z)) : [];
-    const own = v.index % 2 ? ahead.filter(({ points: [[x, z]] }) => besideOf(player, x, z) < OWN_M) : [];
-    const list = own.length ? own : ahead.length ? ahead : candidates;
+    const list = ahead.length ? ahead : candidates;
     const exit = list[hash(tick * 64 + v.index) % list.length];
     const { route: path } = streetsAhead(exit.edge, exit.points, exit.from, exit.to, player);
     const s = 24, p = path.at(s, path.lane(s));
@@ -802,6 +857,9 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
       if (o === v || !o.active || o.taken || Math.abs(o.state.speed) >= 1) continue;
       if (Math.hypot(o.state.x - centre.x, o.state.z - centre.z) > BOX_HALF_M + BOX_ROOM_M + 2) continue;
       const there = v.path.nearest(o.state.x, o.state.z);
+      // (a car on the other side of the street that waits to come across is not in its way: each held for the other, up to
+      // 75 s, wherever two met at a junction, with everyone behind them. 17th St and Noe St, 2026-12-24)
+      if (Math.cos(o.state.heading - v.path.at(there.s).heading) < -0.7 && Math.abs(there.d - v.path.lane(there.s)) > OTHER_LANE_M) continue;
       if (there.dist < 3.2 && there.s > at - BOX_HALF_M && there.s < at + BOX_HALF_M + BOX_ROOM_M) {
         const s = at - BOX_HALF_M - 3;
         return { ...v.path.at(s, v.path.lane(s)), kind: 'box' };
@@ -834,8 +892,9 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
   // `others`: more cars it gives way to as to the player (a race's cars: race/race-traffic.mjs).
   // `people(point)`: the people near a point (circles with `person`); a car coasting from a hit stops short of them.
   function update(contacts, player, tick = 0, pedestrians = [], others = [], people = () => []) {
-    // (not in a race, which gives its cars as `others` or has put cars off the map: it keeps its course thinly filled)
-    driving = player.speed > AHEAD_SPEED && !others.length && !vehicles.some((v) => !v.taken && !v.gone && offMap(v));
+    // (not in a race, which gives its cars as `others` or has put cars off the map: it keeps its course thinly filled; and
+    // not on the waterfront tour, which has cars of its own)
+    driving = player.speed > AHEAD_SPEED && !others.length && !vehicles.some((v) => !v.taken && !v.gone && offMap(v)) && route.nearest(player.x, player.z).dist > TOUR_M;
     for (const v of vehicles) {
       if (v.taken) continue;
       if (v.gone) {
@@ -940,7 +999,7 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
       if (wait || Math.hypot(v.state.x - v.anchor.x, v.state.z - v.anchor.z) > STUCK_PROGRESS_M) {
         v.stuck = 0;
         v.anchor = { x: v.state.x, z: v.state.z };
-      } else if ((v.stuck += DT) >= (Math.abs(v.state.speed) < 0.3 ? STUCK_LEAVE_SECONDS : STUCK_CREEP_SECONDS)) {
+      } else if ((v.stuck += DT) >= (Math.abs(v.state.speed) < 0.3 ? STUCK_LEAVE_SECONDS : STUCK_CREEP_SECONDS) && !inView(player, v.state)) {
         // (nothing ahead of it and not knocked there: the street itself is blocked, or ends)
         if (!v.blocker && v.sinceHit > 30) avoid(v.path.street(pos.s).id);
         if (v.path === v.origin.path) v.origin.bad = true;
