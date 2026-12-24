@@ -49,12 +49,15 @@ export function createActors({ scene, shadows = false, rand }) {
     drones: pool('drones', droneGeometry()),
     cards: pool('cards', box()),
   };
+  const list = Object.values(pools);
   void warm(pools.boxes.mesh);
   const confetti = createConfetti(pools.boxes, { rand });
   return {
     ...pools, confetti, material,
     /** Once a frame, after the events drew. */
-    frame(dt) { confetti.frame(dt); for (const p of Object.values(pools)) p.flush(); },
+    frame(dt) { confetti.frame(dt); this.flush(); },
+    /** What moved since goes to the graphics chip (env.js: more than one module may draw in a frame). */
+    flush() { for (const p of list) p.flush(); },
     info: () => Object.fromEntries(Object.entries(pools).map(([k, p]) => [k, p.info()])),
   };
 }
