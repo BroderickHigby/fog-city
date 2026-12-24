@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import { createGeometryRelease, mayFree } from './geometry-release.js';
+import { dropGeometry, dropShapes } from '../../src/render/drop-geometry.ts';
 
 /** A context with real buffers, and three's own steps for an attribute (WebGLAttributes: createBuffer, updateBuffer, remove). */
 function context() {
@@ -127,6 +128,37 @@ test('a deleted shape nothing can reach any more gives its buffer back', () => {
     assert.equal(s.live.size, 1);
     assert.equal(s.heldValues.length, 1);
     assert.equal(s.release.info().held, 1);
+  } finally { s.end(); }
+});
+
+test('a shape dropped for good gives its buffers and its numbers back at once', () => {
+  const s = setup();
+  try {
+    const packed = new s.Interleaved(numbers(), 3), g = new T.BufferGeometry();
+    g.setAttribute('position', new s.Attribute(numbers(), 3));
+    g.setAttribute('normal', new T.InterleavedBufferAttribute(packed, 3, 0));
+    g.setIndex(new s.Attribute(new Uint16Array(30), 1));
+    const young = new T.BufferGeometry().setAttribute('position', new s.Attribute(numbers(), 3));
+    const group = new T.Group();
+    group.add(new T.Mesh(g), new T.Group().add(new T.Mesh(young)));
+    const parts = [g.attributes.position, packed, g.index];
+    for (const part of parts) s.three.draw(part, part === g.index ? s.gl.ELEMENT_ARRAY_BUFFER : s.gl.ARRAY_BUFFER);
+    s.clock.t = 100; s.release.beat();
+    assert.equal(s.release.info().held, 3);
+    s.three.draw(young.attributes.position); // (its numbers are still in the page)
+    let gone = 0;
+    for (const shape of [g, young]) shape.addEventListener('dispose', () => { gone++; });
+    g.addEventListener('dispose', () => parts.forEach((part) => s.three.dispose(part)));
+    young.addEventListener('dispose', () => s.three.dispose(young.attributes.position));
+    dropShapes(group);
+    assert.equal(gone, 2);
+    assert.equal(s.live.size, 0, 'no buffer waits for the garbage collector');
+    assert.equal(s.log.reads, 0, 'nothing was read back for it');
+    assert.equal(s.release.info().lingering, 0);
+    assert.equal(s.release.info().held, 0);
+    for (const part of [...parts, young.attributes.position]) assert.equal(part.array.length, 0);
+    dropGeometry(g); // (again: nothing left to do)
+    assert.equal(s.live.size, 0);
   } finally { s.end(); }
 });
 

@@ -846,14 +846,7 @@ async function start() {
   const rincon = createRinconArt(scene,sculptureGround);
   const publicArt = createPublicArt(scene,{world,quality:low?'low':'high',shadows:!low,loopGround:sculptureGround});
   let harbor = null, marinaLandmarks = null;
-  startQueue.later('harbor', LATE_SITES.harbor, (m) => m.createHarbor(scene, {
-    world,
-    surveyedFuelDock:true,
-    ground: harborGrade.drawnGround,
-    roads,
-    waterY: sky.waterY,
-    quality: low ? 'low' : 'high',
-  }), r => {
+  startQueue.later('harbor', LATE_SITES.harbor, (m) => m.createHarbor(scene, { waterY: sky.waterY, quality: low ? 'low' : 'high' }), r => {
     harbor = r;
     startQueue.later('marina-landmarks', LATE_SITES.fortMason, (m) => m.createMarinaLandmarks(scene, {
       groceryName: 'Safeway',

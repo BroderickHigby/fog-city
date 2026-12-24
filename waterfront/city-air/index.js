@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { buildRoofsSteps, RoofBuffers } from './roof-detail.mjs';
 import { installCityAir, installFarAir } from './shaders.js';
 import { AIR_TREE_CLASSES, airTrees } from './trees.mjs';
+import { dropGeometry } from '../../src/render/drop-geometry.ts';
 import { foliagePlacements } from '../../src/render/street-trees.ts';
 
 /** Small roof items (vents, skylights, decks, solar, chimneys, tanks) show within this distance of the camera. */
@@ -102,7 +103,7 @@ export function createCityAir(shared) {
     unload(group) {
       const list = tiles.get(group);
       if (!list) return;
-      for (const e of list) { e.mesh.removeFromParent(); e.mesh.geometry.dispose(); triangles -= e.total / 3; }
+      for (const e of list) { e.mesh.removeFromParent(); dropGeometry(e.mesh.geometry); triangles -= e.total / 3; }
       tiles.delete(group);
     },
     /** After the streamer exists: follow its hidden parcels, and plant the air-view trees. */
