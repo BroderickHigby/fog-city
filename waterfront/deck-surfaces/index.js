@@ -186,12 +186,31 @@ function withMacro(material, {macro = true, skipColor = null, skipRoughness = 0.
   return material;
 }
 
-function attach(material, maps) {
-  material.map = maps[0];
+// One-pixel pictures that change nothing. With them a deck has its final shader program from the start, and the
+// loaded maps only take their place. Without them each deck needed a second program when its maps came, at the first
+// frames of a drive: 0.2 to 0.3 s each on a player's first visit (Mac, 2026-12-24).
+let plain = null;
+const pixel = (r, g, b, colorSpace = T.NoColorSpace) => {
+  const t = new T.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1);
+  t.colorSpace = colorSpace; t.needsUpdate = true;
+  return t;
+};
+function holdPlaces(material, {map = true} = {}) {
+  plain ??= {map: pixel(255, 255, 255, T.SRGBColorSpace), normal: pixel(128, 128, 255), orm: pixel(255, 255, 255)};
+  if (map) material.map ??= plain.map;
+  material.normalMap ??= plain.normal;
+  material.aoMap ??= plain.orm;
+  material.roughnessMap ??= plain.orm;
+  material.needsUpdate = true;
+}
+
+function attach(material, maps, {map = true} = {}) {
+  // (a material that went without its places, as in a test, needs its program made again)
+  if ((map && !material.map) || !material.normalMap || !material.aoMap || !material.roughnessMap) material.needsUpdate = true;
+  if (map) material.map = maps[0];
   material.normalMap = maps[1];
   material.aoMap = material.roughnessMap = maps[2];
   material.roughness = 1;
-  material.needsUpdate = true;
 }
 
 /**
@@ -206,6 +225,7 @@ export function deckMaterial(kind, {vertexColors = true, macro = true, anisotrop
   material.name = 'deck-surface:' + kind;
   if (macro || farKind(kind)) withMacro(material, {macro, far: farKind(kind)});
   if (typeof document !== 'undefined' && document.createElementNS) {
+    holdPlaces(material);
     deckMaps(kind).then((maps) => {
       for (const map of maps) map.anisotropy = Math.max(map.anisotropy, anisotropy);
       // The colour map is divided by its own mean, so the textured deck averages DECK_MEAN[kind]
@@ -234,6 +254,7 @@ export function useDeckMaps(material, kind, {gain = 1, macro = true, skipColor =
   withMacro(material, {macro, skipColor, skipRoughness, worldUV: worldAxis ? {kind, axis: worldAxis} : null, far: farKind(kind)});
   material.userData.deckSurface = kind;
   if (typeof document !== 'undefined' && document.createElementNS) {
+    holdPlaces(material);
     deckMaps(kind).then((maps) => {
       material.color.setRGB(gain / mean[0], gain / mean[1], gain / mean[2]);
       attach(material, maps);
@@ -257,13 +278,11 @@ export function useDeckDetail(material, kind, {strength = 1, macro = true, world
   material.userData.deckSurface = kind;
   material.userData.deckDetail = uniforms;
   if (typeof document !== 'undefined' && document.createElementNS) {
+    holdPlaces(material, {map: false});
     deckMaps(kind).then((maps) => {
       uniforms.deckDetailMap.value = maps[0];
       uniforms.deckDetailOn.value = strength;
-      material.normalMap = maps[1];
-      material.aoMap = material.roughnessMap = maps[2];
-      material.roughness = 1;
-      material.needsUpdate = true;
+      attach(material, maps, {map: false});
     }, () => {});
   }
   return material;
