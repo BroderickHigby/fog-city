@@ -159,6 +159,23 @@ function inView(cam, object) {
   frustum.setFromProjectionMatrix(toClip.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), cam.coordinateSystem, cam.reversedDepth);
   return frustum.intersectsSphere(ball.copy(bounds).applyMatrix4(object.matrixWorld));
 }
+/** The city's own surfaces: without them the car drives over open water (Mac, first visit, 2026-12-24). */
+const ESSENTIAL = /^fc:(ground|road|building|freeway)/;
+/** An essential program that no draw could reach after this many tries does not keep the start waiting. */
+const TRIES = 40;
+const grounds = new WeakMap(); // geometry -> wide and low
+function isGround(object) {
+  const g = object.geometry;
+  if (!g || object.isInstancedMesh || object.isBatchedMesh) return false;
+  let flat = grounds.get(g);
+  if (flat === undefined) {
+    if (!g.boundingBox) g.computeBoundingBox();
+    const b = g.boundingBox, x = b.max.x - b.min.x, y = b.max.y - b.min.y, z = b.max.z - b.min.z;
+    const [low, , wide] = [x, y, z].sort((p, q) => p - q);
+    grounds.set(g, flat = wide > 40 && low < wide / 6);
+  }
+  return flat;
+}
 /** People made ahead in the menu (promenade/view.js rehearse): the late compiler takes them at once, not on its next round. */
 const ahead = [];
 export function readyAhead(root) { root.traverse((o) => { if (o.isMesh) ahead.push(o); }); }
@@ -216,30 +233,46 @@ export function installShaderGate({ renderer, enabled = true }) {
   const direct = renderer.renderBufferDirect;
   // First draws in the menu (menu-draws.mjs): these objects are drawn once for their program's sake, in view or not.
   const sent = new Map(); // object -> the program it is drawn for
-  /** What a new program is for: 0 the player's own car, 1 what is near or a person, 2 the rest. */
-  function rank(object) {
+  /** What a new program is for: 0 what a drive cannot begin without (the player's own car, the ground, roads and
+   *  buildings of the city's tiles), 1 what is near or a person, 2 the rest. */
+  function rank(object, material = object.material) {
+    if (ESSENTIAL.test(material?.name ?? '')) return 0;
     const mine = phase.mine?.();
     if (mine) for (let o = object; o; o = o.parent) if (o === mine) return 0;
     const bounds = object.boundingSphere ?? object.geometry?.boundingSphere;
     if (!bounds || object.frustumCulled === false) return 1;
     ball.copy(bounds).applyMatrix4(object.matrixWorld);
-    return near.setFromMatrixPosition(camera.matrixWorld).distanceTo(ball.center) - ball.radius < NEAR_M ? 1 : 2;
+    const d = near.setFromMatrixPosition(camera.matrixWorld).distanceTo(ball.center) - ball.radius;
+    // (a wide, low shape around the camera is ground or road: without it the bay shows through)
+    if (d < 0 && isGround(object)) return 0;
+    return d < NEAR_M ? 1 : 2;
   }
   let programsBefore = 0;
   let rankNow = 2, rankHeld = 2; // the most important rank held back in the last frame, and in this one
   let spare = false; // (nothing on screen was held back in the last frame)
   let heldBefore = 0;
   const picker = pace && prime ? createDrawPicker({ programOf: (m) => props.get(m).currentProgram, drawn: (p) => drawn.has(p), able: (o) => mayPrepare(o) && !lookAround.has(o), rank }) : null;
+  const tries = new Map(); // essential program -> how often it was sent out
+  let essentials = [];
   const callBack = () => { for (const o of sent.keys()) lookAround.delete(o); sent.clear(); };
+  let pictures = 0, pictureBefore = 0; // scene draws (while the menu waits for the city, not every frame has a picture)
   function sendOut() {
+    if (pictures === pictureBefore) return;
+    pictureBefore = pictures;
     callBack();
     spare = pace.stats.held === heldBefore; heldBefore = pace.stats.held;
     const list = picker.frame(scene);
     stats.menuLeft = list.length;
-    if (pace.behind()) return;
+    // (these go out whatever they cost, and the start waits for them: a stop in the menu is better than a city without streets)
+    essentials = list.filter((f) => f.rank === 0 && (tries.get(f.program) ?? 0) < TRIES);
+    for (const { object, program } of essentials) {
+      if (sent.size >= 4) break;
+      if (sent.has(object) || !ask(program)) continue;
+      linked.add(program); sent.set(object, program); lookAround.add(object); tries.set(program, (tries.get(program) ?? 0) + 1);
+    }
+    if (pace.behind() || !spare) return;
     for (const { object, program } of list) {
-      if (!spare && rank(object) > 0) break;
-      if (sent.size >= Math.min(8, pace.stats.allowance)) break;
+      if (sent.size >= Math.min(8, Math.max(1, pace.stats.allowance))) break;
       if (sent.has(object) || !read.has(program)) continue; // (the primer reads it first)
       sent.set(object, program); lookAround.add(object);
     }
@@ -247,7 +280,9 @@ export function installShaderGate({ renderer, enabled = true }) {
   /** One draw into a single pixel, for the program only. The object's real draw comes later, through the gates. */
   function drawForProgram(cam, sc, geometry, material, object, group) {
     const program = props.get(material).currentProgram;
-    if (program !== sent.get(object) || drawn.has(program) || !pace.may()) return;
+    if (program !== sent.get(object) || drawn.has(program)) return;
+    if (tries.has(program)) pace.note(); else if (!pace.may()) return;
+    read.add(program); linked.add(program);
     drawn.add(program); fresh.delete(program); pending.delete(program);
     stats.menuDraws = (stats.menuDraws ?? 0) + 1;
     const box = renderer.getRenderTarget()?.scissor ?? renderer.getScissor(corner), k = renderer.getRenderTarget() ? 1 : renderer.getPixelRatio();
@@ -270,6 +305,7 @@ export function installShaderGate({ renderer, enabled = true }) {
     // (a person's body is never culled, but it waits like the rest: a new one stopped the frame for its program, 96 ms on the Mac)
     if (live && sc !== null && sc.isScene && (object.frustumCulled !== false || object.userData.crowdCompact === true) && material && !renderer.debug.checkShaderErrors) {
       if (sc !== scene || cam !== camera) { scene = sc; camera = cam; }
+      pictures++;
       const program = props.get(material).currentProgram;
       const settling = phase.settling || earlyUntil !== 0; // (the early start is a wait for the city too)
       const maxWait = settling ? (pace ? PACED_WAIT_MS : earlyUntil ? EARLY_WAIT_MS : MAX_WAIT_MS) : PLAY_MAX_WAIT_MS;
@@ -287,21 +323,25 @@ export function installShaderGate({ renderer, enabled = true }) {
       }
       const since = pending.get(program);
       if (since !== undefined) {
-        if (isReady(program)) pending.delete(program);
+        if (isReady(program) || (pace && rank(object, material) === 0 && ask(program))) pending.delete(program);
         else if (performance.now() - since < maxWait) {
           stats.skipped++;
           // (it could not even be asked, because less important programs kept the graphics process busy: those wait now)
-          if (pace && !drawn.has(program) && !mayAsk()) { const r = rank(object); if (r < rankHeld) rankHeld = r; }
+          if (pace && !drawn.has(program) && !mayAsk()) { const r = rank(object, material); if (r < rankHeld) rankHeld = r; }
           return;
         } else { pending.delete(program); stats.timedOut++; }
       }
       // (air-perf 4) the first draw of a program the gate compiled: a few per frame
       const isFresh = program !== undefined && fresh.has(program);
-      if (isFresh && firstUseMs >= (settling ? SETTLE_FIRST_USE_MS * (phase.scale ?? 1) : FIRST_USE_MS * (phase.stretch ?? 1))) { stats.skipped++; stats.firstUseWaits++; return; }
+      if (isFresh && !(pace && rank(object, material) === 0) && firstUseMs >= (settling ? SETTLE_FIRST_USE_MS * (phase.scale ?? 1) : FIRST_USE_MS * (phase.stretch ?? 1))) { stats.skipped++; stats.firstUseWaits++; return; }
       if (pace && program !== undefined && !drawn.has(program)) {
-        const r = rank(object);
+        const r = rank(object, material);
         const holdBack = () => { stats.skipped++; if (r < rankHeld) rankHeld = r; };
         // (what matters more was held back in the last frame: it goes first)
+        if (r === 0) {
+          pace.note(); drawn.add(program); read.add(program); linked.add(program); fresh.delete(program);
+          return direct.call(this, cam, sc, geometry, material, object, group);
+        }
         if (r > rankNow && !pace.impatient()) { holdBack(); pace.hold(); return; }
         if (!read.has(program)) {
           if (!pace.clear() && !pace.impatient()) { holdBack(); pace.hold(); return; }
@@ -405,7 +445,7 @@ export function installShaderGate({ renderer, enabled = true }) {
     // (a program whose object is not drawn again would wait here for ever: the linked ones leave, a few per call)
     let n = 0;
     for (const p of pending.keys()) { if (n++ >= 12) break; if (isReady(p)) pending.delete(p); }
-    return queue.size + pending.size;
+    return queue.size + pending.size + (document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length);
   };
   const start = () => {
     if (live) return;

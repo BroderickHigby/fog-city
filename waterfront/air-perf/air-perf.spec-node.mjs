@@ -485,7 +485,7 @@ test('files on their way put the frame-rate watch off for 30 seconds, not for th
 });
 
 test('new programs go out a few at a time while the graphics process is slow, and freely when it is not', async () => {
-  const { createFirstDrawPace, FIRST_ALLOWANCE, BEHIND_MS } = await import('./first-draw-pace.mjs');
+  const { createFirstDrawPace, FIRST_PRICE, COST_MS, BEHIND_MS, PATIENCE_MS, A_SECOND } = await import('./first-draw-pace.mjs');
   const drive = (price, usual = 1) => {
     let t = 0, freeAt = 0, cost = 0, most = 0, frames = 0, left = 100;
     const pace = createFirstDrawPace({ now: () => t, fence: () => (freeAt = Math.max(freeAt, t) + cost), passed: (at) => t >= at });
@@ -500,10 +500,15 @@ test('new programs go out a few at a time while the graphics process is slow, an
   };
   const stored = drive(0), cold = drive(60);
   assert.equal(stored.left, 0); assert.ok(stored.frames <= 12, `${stored.frames} frames`);
-  assert.equal(cold.left, 0); assert.ok(cold.most <= FIRST_ALLOWANCE, `${cold.most} in one frame`);
+  assert.equal(cold.left, 0); assert.ok(cold.most <= COST_MS / FIRST_PRICE, `${cold.most} in one frame`);
   assert.ok(cold.frames < 100 * (60 + BEHIND_MS + 32) / 16);
-  // (a chip that needs a second for every frame: the city still fills)
-  assert.ok(drive(60, 1000).frames < 700);
+  // (small programs between the dear ones do not open the gate)
+  let t = 0, freeAt = 0, cost = 0, worst = 0;
+  const pace = createFirstDrawPace({ now: () => t, fence: () => (freeAt = Math.max(freeAt, t) + cost), passed: (at) => t >= at });
+  for (let i = 0; i < 1200; i++) { let ms = 0; while (pace.may()) ms += pace.stats.firsts % 10 < 6 ? 2 : 80; worst = Math.max(worst, ms); cost = 1 + ms; pace.frame(); t += 16; }
+  assert.ok(worst <= 330, `${worst} ms in one frame`);
+  // (a chip that needs a second for every frame: the city still fills, at some four a second)
+  assert.ok(drive(60, 1000).frames < (PATIENCE_MS + 100 / A_SECOND * 1000 + 1000) / 16);
 });
 
 test('the menu finds one object for each program that no frame has drawn, the smallest, and puts its pictures back', async () => {
