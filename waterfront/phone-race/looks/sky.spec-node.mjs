@@ -26,3 +26,10 @@ test('Alcatraz stands in its place', () => {
   }
   assert.ok(high > 40 && high < 90, `${high}`);
 });
+
+test('the Golden Gate Bridge stands in its place: two towers of 227 m, a deck between them, less haze on it than on the land', () => {
+  const f = (i) => file.readFloatLE(8 + i * 4), near = (x, z, m) => { let high = 0, haze = 0; for (let i = 0; i < corners; i++) { const at = [0, 1, 2].map((k) => file.readInt16LE(32 + i * 8 + k * 2) * f(k) + f(3 + k)); if (Math.hypot(at[0] - x, at[2] - z) < m && at[1] > high) { high = at[1]; haze = file[32 + corners * 8 + i * 4 + 3]; } } return { high, haze }; };
+  for (const [x, z] of [[-7415, -2049], [-7540, -3323]]) { const tower = near(x, z, 40); assert.ok(Math.abs(tower.high - 227) < 1.5, `${tower.high}`); assert.ok(tower.haze > 0 && tower.haze < 200, `${tower.haze}`); }
+  const middle = near(-7478, -2686, 60); // (the cables come down to 4 m over the road)
+  assert.ok(middle.high > 70 && middle.high < 90, `${middle.high}`);
+});
