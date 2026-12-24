@@ -39,14 +39,19 @@
     <img id="loading-view" alt="" fetchpriority="high" />
     <script>
       (() => {
-        const first = window.__fcFirstStill, ua = navigator.userAgent;
+        const first = window.__fcFirstStill, ua = navigator.userAgent, root = document.documentElement;
         if (!first) return;
+        // (the menu's words wait for the menu script, menu-starts/grid.js, which puts them in place; without it, 4 s)
+        root.classList.add('menu-coming');
+        setTimeout(() => root.classList.remove('menu-coming'), 4000);
         const app = /AppleWebKit/.test(ua) && /iPhone|iPad|Macintosh/.test(ua) && !/Safari|Chrome|CriOS|FxiOS/.test(ua);
-        if (app || !/^https?:$/.test(location.protocol)) document.documentElement.classList.add('loading-photo');
+        if (app || !/^https?:$/.test(location.protocol)) root.classList.add('loading-photo');
         const plain = ['ref', 'fbclid', 'gclid', 'ttclid', 'analytics', 'mp', 'board', 'mute', 'quality', 'texMax', 'raceCars'];
         if (![...new URLSearchParams(location.search).keys()].every((k) => k.startsWith('utm_') || plain.includes(k))) return;
-        const side = Math.min(screen.width, screen.height);
-        document.getElementById('loading-view').src = side > 0 && side < 600 ? first.phone : first.wide;
+        const view = document.getElementById('loading-view'), side = Math.min(screen.width, screen.height);
+        // (a soft first view, in the page itself, until the file is in; in the iPhone app its own sharp copy shows through)
+        if (root.dataset.fogCityShell !== 'ios') view.style.background = `center / cover url("${first.preview}")`;
+        view.src = side > 0 && side < 600 ? first.phone : first.wide;
       })();
     </script>
     <main id="world" tabindex="-1" aria-label="Fog City waterfront driving game"></main>

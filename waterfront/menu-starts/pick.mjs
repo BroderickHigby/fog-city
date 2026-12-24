@@ -72,11 +72,14 @@ export const startLook = (weather) => (weather === 'night' || weather === 'blue-
  */
 export const STILL_SIZES = Object.freeze({ wide: Object.freeze([1920, 864]), phone: Object.freeze([1440, 648]) });
 
+/** A soft first view of the opening's picture, [width, height]: 0.4 kB, so the build puts it in the page itself (../build.mjs). */
+export const STILL_PREVIEW = Object.freeze([40, 18]);
+
 /** The copy for a screen whose shorter side is `shortSide` CSS pixels: phones get the smaller one. */
 export const stillSize = (shortSide) => (shortSide > 0 && shortSide < 600 ? 'phone' : 'wide');
 
-/** The file of one copy: <id>-<look>.webp, or <id>-<look>.phone.webp. */
-export const stillFile = (id, look, size = 'wide') => `${id}-${look}${size === 'phone' ? '.phone' : ''}.webp`;
+/** The file of one copy: <id>-<look>.webp, <id>-<look>.phone.webp or <id>-<look>.preview.webp. */
+export const stillFile = (id, look, size = 'wide') => `${id}-${look}${size === 'wide' ? '' : '.' + size}.webp`;
 
 /** The loading picture's file for a start, or null when it has none (the page then shows no street at all). */
 export const startStill = (id, weather, size = 'wide') => (STILL_STARTS.includes(id) ? stillFile(id, startLook(weather), size) : null);

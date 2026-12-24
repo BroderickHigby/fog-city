@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // The loading screen's pictures: each start that has one (pick.mjs STILL_STARTS) as the menu shows it once the city has loaded (the cab
 // from behind, on its street), by day, by night and at golden hour. Writes waterfront/menu-starts/stills/<id>-<look>.webp and a
-// smaller copy for phones, <id>-<look>.phone.webp (pick.mjs STILL_SIZES). The game picks the start as the page opens and shows its
-// picture full screen while the city loads (waterfront/menu-starts/loading-photo.mjs).
+// smaller copy for phones, <id>-<look>.phone.webp (pick.mjs STILL_SIZES); for the opening also a 40-pixel first view that the build
+// puts in the page (STILL_PREVIEW). The game picks the start as the page opens and shows its picture full screen while the city
+// loads (waterfront/menu-starts/loading-photo.mjs).
 //
 // The pictures are wide (about 2.2 : 1, as a phone held sideways). The game keeps its camera's height of view on every screen, so
 // a picture this wide, scaled to the screen's height and cut at the sides, shows what the first frame shows on a phone, a
-// laptop or an iPad alike: the picture can fade into the live game. The first race's grid is taken without the other
-// race cars: they come a moment after the first frame, and the road is clear in front of the taxi.
+// laptop or an iPad alike: the picture can fade into the live game. The other race cars and the traffic are left out: they
+// come a moment after the first frame, and the road is clear in front of the taxi.
 //
 //   node scripts/qa/waterfront/start-stills.mjs --url http://127.0.0.1:5173/waterfront/ [--only castro,ferry] [--looks day,night,golden]
 // Options: --quality medium|high (default medium), --settle <ms after the streets round the cab are complete> (default 25000),
@@ -19,7 +20,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STILL_STARTS, STILL_SIZES, OPENING_START, stillFile } from '../../../waterfront/menu-starts/pick.mjs';
+import { STILL_STARTS, STILL_SIZES, STILL_PREVIEW, OPENING_START, stillFile } from '../../../waterfront/menu-starts/pick.mjs';
 
 const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../waterfront/menu-starts/stills');
 const argv = process.argv.slice(2);
@@ -61,15 +62,33 @@ async function one({ id, look }) {
     // (nothing near the cab is still arriving: air-perf/ready.js)
     await page.waitForFunction(() => window.__airPerf?.info().ready?.cityReady, null, { timeout: 900000, polling: 500 });
     await page.waitForTimeout(settle);
-    await page.evaluate(() => {
-      window.__fcFrameTest.scene.traverse((o) => {
-        if (/^race-(grid|rival|pack):/.test(o.name)) Object.defineProperty(o, 'visible', { get: () => false, set() {} });
+    // Without the traffic, the race's cars (by their names) and rivals in a car of the taxi's kind (vehicle.js, a node `cab`).
+    // Their models can still be arriving: look again until ten seconds bring no new one.
+    const hideCars = () => page.evaluate(() => {
+      const { scene } = window.__fcFrameTest, { car } = window.__waterfront.info(), cars = new Set();
+      scene.traverse((o) => {
+        if (/^(race-(grid|rival|pack):|traffic$)/.test(o.name)) cars.add(o);
+        if (o.name !== 'cab') return;
+        let root = o;
+        while (root.parent !== scene) root = root.parent;
+        if (Math.hypot(root.position.x - car.x, root.position.z - car.z) > 1) cars.add(root);
       });
+      let found = 0;
+      for (const o of cars) if (!o.userData.outOfThePicture) {
+        found++;
+        o.userData.outOfThePicture = true;
+        Object.defineProperty(o, 'visible', { get: () => false, set() {} });
+      }
+      return found;
     });
-    await page.waitForTimeout(5000);
+    for (let quiet = 0; quiet < 5; quiet++) {
+      if (await hideCars()) quiet = -1;
+      await page.waitForTimeout(2000);
+    }
     const png = path.join(OUT, `${id}-${look}.png`);
     await page.screenshot({ path: png, timeout: 900000 });
     for (const [size, dims] of Object.entries(STILL_SIZES)) encode(png, path.join(OUT, stillFile(id, look, size)), dims, size !== 'wide');
+    if (id === OPENING_START) encode(png, path.join(OUT, stillFile(id, look, 'preview')), STILL_PREVIEW, true);
     await rm(png);
     console.log('made', Object.keys(STILL_SIZES).map((size) => stillFile(id, look, size)).join(', '));
   } finally { await page.close(); }
