@@ -41,6 +41,7 @@ import { createHud } from './hud.js';
 import { createCredits } from './credits.js';
 import { createResults } from './results.mjs';
 import { createGovernor } from './governor.mjs';
+import { watchGraphics } from './graphics-lost.mjs';
 import { createSound } from './sound.js';
 import { createTrace } from './trace.js';
 import { drawEveryKind, onePass, steadyShadows } from './warm.js';
@@ -94,7 +95,8 @@ async function boot() {
   let picture = null; try { picture = JSON.parse(localStorage.getItem(PICTURE) ?? 'null'); if (picture?.of !== BUILD) picture = null; } catch { /* storage is optional */ }
   const governor = query.has('pixels') ? null : createGovernor({ most: view.most, first: view.first, saved: picture });
   if (governor) { view.pixels = governor.pixels; view.onResize = () => { governor.most = view.most; view.pixels = governor.pixels; }; }
-  renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fail(new Error('graphics lost')); });
+  let session = null; try { session = sessionStorage; } catch { /* storage is optional */ }
+  watchGraphics({ canvas: renderer.domElement, page: document, store: session, reopen: () => { trace.step('reopen'); location.reload(); }, fail });
   const light = query.get('sky') === '0' ? null : await createSky(view, { shadows, plain: query.get('sky') !== 'full' });
   if (!light) { scene.background = new T.Color('#8fb4cf'); scene.add(new T.HemisphereLight('#dbe8f2', '#6d675c', 2.4)); }
   await addReflection(view, { even: query.get('even') !== '0' });
