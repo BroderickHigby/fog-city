@@ -303,7 +303,7 @@ def bloom_bush(rng, color, size=.42, flowers=26, petal=.06):
     for k in range(flowers):
         u = (k + .5) / flowers; el = math.asin(1 - u * .85); az = k * 2.39996 + 1; d = np.array([math.cos(el) * math.cos(az), math.sin(el), math.cos(el) * math.sin(az)])
         flower(m, d * [size, size * .85, size] * (1.02 + .1 * rng.random()), d + [0, .3, 0], petal, color * (.8 + .35 * rng.random()), eye, petals=5, cup=.4)
-    return shaded(m, size, .4, size)
+    return shaded(m, size, .55, size)
 
 
 def grass_mat(rng, color=None, n=15, length=.28):
@@ -381,7 +381,7 @@ def plants(plan):
     rng = np.random.default_rng(1879); R = lambda: np.random.default_rng(int(rng.integers(1 << 30)))
     pink, white, violet, yellow, red, orange, coral = (lin(v) for v in ((226, 92, 150), (244, 240, 232), (140, 84, 190), (246, 200, 50), (206, 38, 40), (240, 122, 32), (244, 128, 108)))
     pool = lambda make, n: [make(R()) for _ in range(n)]
-    P = dict(palm=[palm(R(), h) for h in (9.6, 7.4, 6.0)], small_palm=[palm(R(), 2.0, 12, 1.7)], fan=pool(fan_palm, 2), treefern=[tree_fern(R(), h) for h in (2.5, 1.7)], fern=pool(fern, 3), banana=[banana(R(), 8, h) for h in (3.0, 2.2)],
+    P = dict(palm=[palm(R(), h) for h in (9.6, 7.4, 6.0)], small_palm=[palm(R(), 1.55, 12, 1.35)], fan=pool(fan_palm, 2), treefern=[tree_fern(R(), h) for h in (2.5, 1.7)], fern=pool(fern, 3), banana=[banana(R(), 8, h) for h in (3.0, 2.2)],
              monstera=pool(monstera, 2), brom=[bromeliad(R(), c) for c in (red, orange, pink)], orchid=[orchid(R(), c) for c in (pink, white, violet, yellow)], bird=pool(strelitzia, 2),
              croton=[croton(R(), c) for c in ([yellow * .6, GREEN, red * .6], [orange * .7, DEEP * 1.4, yellow * .7])], bush=[bloom_bush(R(), c) for c in (pink, white, red, yellow, violet, coral)],
              mat=[grass_mat(R()), grass_mat(R(), FRESH), grass_mat(R(), DEEP * 1.5)], reeds=pool(reeds, 1), basket=[hanging(R(), c) for c in (pink, coral, violet, white)], pad=[lily_pad()], lotus=[lotus(c) for c in (pink, white)])
@@ -405,29 +405,29 @@ def plants(plan):
     b = beds['palms']
     for k, (x, z) in enumerate([(-2.2, -1.6), (-.6, -3.0), (-3.3, -3.1)]): set_('palm', x, z, which=k)
     t = [(-2.2, -1.6, .5), (-.6, -3.0, .5), (-3.3, -3.1, .5)]
-    scatter(b, 'monstera', 6, 1.3, .75, taken=t); scatter(b, 'fan', 3, 1.4, .8, taken=t); scatter(b, 'brom', 14, .5, .3, taken=t); scatter(b, 'fern', 12, .5, .3, .8, taken=t); scatter(b, 'mat', 60, .26, .12, taken=t)
+    scatter(b, 'monstera', 6, 1.3, .75, taken=t); scatter(b, 'fan', 3, 1.4, .8, taken=t); scatter(b, 'brom', 14, .5, .3, taken=t); scatter(b, 'fern', 12, .5, .3, .8, taken=t); scatter(b, 'mat', 60, .26, .12, 1.3, taken=t)
     for name in ('corner-0', 'corner-1', 'corner-2', 'corner-3'):
-        t = scatter(beds[name], 'banana', 2, 1.6, .5); scatter(beds[name], 'fan', 1, 1.0, .5, taken=t); scatter(beds[name], 'fern', 8, .5, .25, taken=t); scatter(beds[name], 'mat', 26, .26, .12, taken=t)
-    b = beds['north']; t = scatter(b, 'banana', 3, 2.0, .6); scatter(b, 'bird', 3, 1.3, .5, taken=t); scatter(b, 'croton', 5, .7, .35, taken=t); scatter(b, 'fern', 8, .5, .25, taken=t); scatter(b, 'mat', 30, .26, .12, taken=t)
+        t = scatter(beds[name], 'banana', 2, 1.6, .5); scatter(beds[name], 'fan', 1, 1.0, .5, taken=t); scatter(beds[name], 'fern', 8, .5, .25, taken=t); scatter(beds[name], 'mat', 26, .26, .12, 1.4, taken=t)
+    b = beds['north']; t = scatter(b, 'banana', 3, 2.0, .6); scatter(b, 'bird', 3, 1.3, .5, taken=t); scatter(b, 'croton', 5, .7, .35, taken=t); scatter(b, 'fern', 8, .5, .25, taken=t); scatter(b, 'mat', 30, .26, .12, 1.4, taken=t)
     # the highland tropics: tree ferns with orchids at their feet; the potted plants: palms, crotons, flowers
     for name, b in beds.items():
         if name.startswith('east-'):
-            t = scatter(b, 'treefern', 2, 2.4, 1.2); scatter(b, 'monstera', 1, 1.4, 1.0, taken=t); scatter(b, 'orchid', 13, .55, .28, 1.15, taken=t); scatter(b, 'fern', 12, .6, .3, taken=t); scatter(b, 'mat', 46, .3, .14, taken=t)
+            t = scatter(b, 'treefern', 2, 2.4, 1.2); scatter(b, 'monstera', 1, 1.4, 1.0, taken=t); scatter(b, 'orchid', 13, .55, .28, 1.15, taken=t); scatter(b, 'fern', 12, .6, .3, taken=t); scatter(b, 'mat', 46, .3, .14, 1.4, taken=t)
         elif name.startswith('west-'):
-            t = scatter(b, 'small_palm', 2, 2.2, 1.1); scatter(b, 'bird', 1, 1.5, .8, taken=t); scatter(b, 'croton', 6, .8, .45, taken=t); scatter(b, 'bush', 7, .8, .45, .8, taken=t); scatter(b, 'fern', 6, .6, .3, taken=t); scatter(b, 'mat', 42, .3, .14, taken=t)
+            t = scatter(b, 'small_palm', 2, 2.2, 1.1); scatter(b, 'bird', 1, 1.5, .8, taken=t); scatter(b, 'croton', 6, .8, .45, taken=t); scatter(b, 'bush', 7, .8, .45, .8, taken=t); scatter(b, 'fern', 6, .6, .3, taken=t); scatter(b, 'mat', 42, .3, .14, 1.4, taken=t)
         elif name in ('pond-wall', 'pond-south', 'pond-north'):
-            t = scatter(b, 'reeds', 5 if 'wall' in name else 2, 1.9, .4); scatter(b, 'fern', 10 if 'wall' in name else 4, .6, .3, taken=t); scatter(b, 'orchid', 5, .6, .3, taken=t); scatter(b, 'mat', 34 if 'wall' in name else 14, .3, .14, taken=t)
+            t = scatter(b, 'reeds', 5 if 'wall' in name else 2, 1.9, .4); scatter(b, 'fern', 10 if 'wall' in name else 4, .6, .3, taken=t); scatter(b, 'orchid', 5, .6, .3, taken=t); scatter(b, 'mat', 34 if 'wall' in name else 14, .3, .14, 1.4, taken=t)
         elif name.startswith('flowers-'):
-            t = scatter(b, 'bird', 4 if 'wall' in name else 1, 1.6, .4); scatter(b, 'bush', 13 if 'wall' in name else 5, .75, .4, .85, taken=t); scatter(b, 'mat', 34 if 'wall' in name else 14, .3, .14, taken=t)
+            t = scatter(b, 'bird', 4 if 'wall' in name else 1, 1.6, .4); scatter(b, 'bush', 13 if 'wall' in name else 5, .75, .4, .85, taken=t); scatter(b, 'mat', 34 if 'wall' in name else 14, .3, .14, 1.4, taken=t)
         elif name.startswith('hall-'):
-            t = scatter(b, 'small_palm', 1, 2.0, .6, .95); scatter(b, 'croton', 3, .8, .4, taken=t); scatter(b, 'bush', 4, .8, .42, .8, taken=t); scatter(b, 'fern', 5, .5, .28, taken=t); scatter(b, 'mat', 24, .3, .14, taken=t)
+            t = scatter(b, 'small_palm', 1, 2.0, .6, .95); scatter(b, 'croton', 3, .8, .4, taken=t); scatter(b, 'bush', 4, .8, .42, .8, taken=t); scatter(b, 'fern', 5, .5, .28, taken=t); scatter(b, 'mat', 24, .3, .14, 1.4, taken=t)
     # the flower show: bands of one color round the oval, orchids and a palm on top
     cx, cz, rx, rz = beds['flowers']['ellipse']
     for ring, (f, which, n) in enumerate([(.86, 1, 30), (.64, 0, 22), (.42, 4, 14)]):
         for k in range(n):
             a = (k + ring * .5) * 2 * math.pi / n; set_('bush', cx + rx * f * math.cos(a), cz + rz * f * math.sin(a), soil + .1 * ring, .72, which if k % 6 else 3)
     for z in (-9.4, -6.6, -3.8): set_('bird' if z != -6.6 else 'small_palm', cx, z, soil + .2)
-    scatter(beds['flowers'], 'mat', 40, .3, .12)
+    scatter(beds['flowers'], 'mat', 60, .3, .12, 1.3)
     # the pond: giant pads, smaller ones, open flowers
     cx, cz, rx, rz = beds['pond']['ellipse']; water = floor + plan['curb'] - .1
     pads = [(-.9, -3.9, 1), (.95, -2.4, 1.05), (-.85, -.6, 1.12), (1.0, 1.0, .95), (-.6, 2.5, 1.05), (.75, 3.9, .8), (.6, -4.6, .55), (-1.6, 1.0, .5), (0, -1.9, .42), (1.75, -.6, .5), (.1, 4.9, .45), (-1.2, 4.1, .5)]
@@ -456,7 +456,7 @@ def tiles(size=512):
     d = np.minimum(np.minimum(u % 1, 1 - u % 1), np.minimum(y % 1, 1 - y % 1)); tone = (np.abs(np.sin((row * 7 + col * 13 + 3) * 12.9898) * 43758.5) % 1) - .5
     n = K.noise(size, 5, 1.6) * .035 + K.noise(size, 9, .8) * .025
     k = (1 + .16 * tone + n) * (1 - .55 * np.exp(-(d / .018) ** 2)); k = k * (1 - .12 * np.exp(-(d / .09) ** 2))
-    return np.stack([k * 176, k * (166 + 6 * tone), k * 148], -1)
+    return np.stack([k * 146, k * (134 + 6 * tone), k * 114], -1)
 
 
 def panes(size=128):
