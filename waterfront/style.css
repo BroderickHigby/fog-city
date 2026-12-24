@@ -19,6 +19,8 @@ body {
   margin: 0;
   overflow: hidden;
   background: #263b46;
+  /* (Chrome on an Android phone goes to the page before the game when a thumb swipes to the side over a panel) */
+  overscroll-behavior: none;
 }
 button {
   font: inherit;
