@@ -11,6 +11,8 @@
 // check per group a frame. Near a park: at most 20 groups (10 in low quality) are live (the nearest within
 // LIVE_M), each person is a handful of instanced parts (figures.js) and the nearest adults are
 // skinned bodies (near-bodies.js). window.__parkLife.info() reports the state for tests.
+import { jointsOf, pointsOf } from './tumbled.mjs';
+import { upright } from '../promenade/tumble.mjs';
 import * as T from 'three';
 import { CONCOURSE_LIFT } from '../ggp-concourse/surface.js';
 import { ContactShadows } from '../../src/render/contact-shadows.ts';
@@ -34,7 +36,7 @@ let instance = null;
 /** The adults close enough for a skinned body, nearest first, with at most ACT_NEAR_MAX of the street acts' people. */
 export function skinnedFirst(list) {
   let acting = 0;
-  return list.filter((e) => e.m.kind === 'adult' && e.dist < NEAR_M).sort((a, b) => a.dist - b.dist)
+  return list.filter((e) => e.m.kind === 'adult' && e.dist < NEAR_M).sort((a, b) => !!b.body - !!a.body || a.dist - b.dist)
     .filter((e) => !e.g.act || acting++ < ACT_NEAR_MAX);
 }
 
@@ -47,6 +49,7 @@ export function parkLife(scene, ground, dt, camera, state = {}) {
 
 /** The people of the audiences that stand now (main.js: the walkers of the sidewalk go round them). */
 export const eventVisitors = () => instance?.visitors() ?? [];
+export const parkFolks = () => instance?.folks() ?? [];
 
 export function createParkLife(scene, ground) {
   const root = new T.Group(); root.name = 'park life'; scene.add(root);
@@ -57,7 +60,7 @@ export function createParkLife(scene, ground) {
   const acts = !low && params.get('busy') !== '0';
   const groups = placeGroups(acts ? PLAN : PLAN.filter((p) => !p.act), { low }).map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));
   let figures = null, props = null, shadows = null, near = null, awake = false, frame = 0;
-  let standing = [], visitors = [], clock = 0, louds = [], promenade = null, sidewalk = null;
+  let standing = [], visitors = [], folks = [], clock = 0, louds = [], promenade = null, sidewalk = null;
   const stats = { live: 0, people: 0, near: 0, creatures: 0, props: 0, ms: 0 };
   const lamps = { on: false };
   // ?perf test hooks: ?parkFreeze=<seconds> holds every group clock (pictures), and
@@ -88,19 +91,19 @@ export function createParkLife(scene, ground) {
     panhandle.update(eye, lamps.on, dt);
     let nearest = Infinity;
     for (const g of groups) { g.d = Math.hypot(g.x - eye.x, g.z - eye.z, Math.max(0, eye.y - 60) * 0.8); nearest = Math.min(nearest, g.d); }
-    if (nearest > WAKE_M) { if (awake) root.visible = false; visitors = []; return; }
+    if (nearest > WAKE_M) { if (awake) root.visible = false; visitors = []; folks = []; return; }
     if (!awake) wake();
     root.visible = true;
     const t0 = performance.now();
     frame++; clock += dt;
     louds = louds.filter((l) => clock < l.until);
     const live = groups.filter((g) => g.d < (g.liveM ?? LIVE_M)).sort((a, b) => a.d - b.d).slice(0, caps.groups);
-    for (const g of groups) g.live = false;
+    for (const g of groups) { g.wasLive = g.live; g.live = false; }
     figures.begin(); props.begin(); shadows.begin(); near.begin();
     const player = state.player ?? state.car, onFoot = !!state.onFoot, sports = !!state.ride?.sports, speed = Math.abs(state.car?.speed ?? 0);
     let people = 0, creatures = 0;
     const drawList = [];
-    standing = []; visitors = [];
+    standing = []; visitors = []; folks = [];
     for (const g of live) {
       g.live = true;
       // the stage floor of the bandshell model stands STAGE.top over the ground at the model's origin
@@ -135,17 +138,29 @@ export function createParkLife(scene, ground) {
           if (r.weight > 0.01) ({ pose, heading } = reactionPose(m, st, r, g.t));
         }
         let wx = g.x + x * c - z * s, wz = g.z + x * s + z * c;
-        // a car never drives through anyone: people step clear of it
-        if (state.car && !onFoot) {
+        // The grown-ups step aside, leap or tumble (promenade/tumble.mjs). A car never touches a child or an animal: they step clear of it.
+        const grown = m.kind === 'adult' && !st.creature && !g.stage;
+        if (state.car && !onFoot && !grown) {
           const cx = wx - state.car.x, cz = wz - state.car.z, cd = Math.hypot(cx, cz);
           if (cd < 2.8 && cd > 1e-3) { wx += (cx / cd) * (2.8 - cd); wz += (cz / cd) * (2.8 - cd); }
         }
-        const gy = support(g, wx, wz), wy = gy + (st.lift ?? 0);
-        const wh = g.heading + heading;
+        let wh = g.heading + heading, body = null;
+        if (grown) {
+          const w = m.person ??= { id: 6e6 + g.id * 64 + i, type: 'walker', knockable: true, v: 0, pointsNow: () => m.drawn && pointsOf(m.drawn.j, m.d, m.drawn.at) };
+          if (w.fall && g.wasLive) {
+            Object.assign(w.fall.home, { x: wx, z: wz, heading: wh });
+            wx = w.x; wz = w.z; wh = w.heading;
+            body = w.fall.points ?? upright(w, support(g, wx, wz));
+            pose = { ground: true };
+          } else { w.fall = null; w.x = wx; w.z = wz; w.heading = wh; w.y = support(g, wx, wz); }
+          if (Math.abs(wx - (state.car?.x ?? player?.x ?? 1e9)) < 70 && Math.abs(wz - (state.car?.z ?? player?.z ?? 1e9)) < 70 && !m.replaced) folks.push(w);
+          else w.fall = null;
+        }
+        const gy = support(g, wx, wz), wy = gy + (body ? 0 : st.lift ?? 0);
         if (m.kind === 'adult' && !st.creature && !pose.ground && !pose.seated && !g.stage) standing.push({ id: 5e6 + g.id * 64 + i, x: wx, y: wy, z: wz, heading: wh, member: m });
         if (g.visit) visitors.push({ id: 5e6 + g.id * 64 + i, x: wx, z: wz, v: 0 });
         if (m.replaced) return;
-        drawList.push({ g, m, st, pose, wx, wy, wz, wh, gy, i, dist: Math.hypot(wx - eye.x, wz - eye.z, wy - eye.y) });
+        drawList.push({ g, m, st, pose, wx, wy, wz, wh, gy, i, body, dist: Math.hypot(wx - eye.x, wz - eye.z, wy - eye.y) });
       });
       g.frameProps = fr.props;
     }
@@ -161,7 +176,8 @@ export function createParkLife(scene, ground) {
         creatures++;
         continue;
       }
-      const j = solvePose(m.d, e.pose);
+      const j = e.body ? jointsOf(e.body, m.d, { x: wx, y: wy, z: wz, heading: wh }) : solvePose(m.d, e.pose);
+      if (m.person) { const at = m.drawn?.at ?? {}; at.x = wx; at.y = wy; at.z = wz; at.heading = wh; m.drawn = { j, at }; }
       const isNear = nearSet.has(e);
       joints.set(e.m, { j, e, near: isNear });
       if (isNear) e.wy += near.draw(e, j);
@@ -277,6 +293,8 @@ export function createParkLife(scene, ground) {
     scene, update, addGroup, removeGroup, membersNear, cheer, loud,
     /** The people of the audiences, as drawn in the last frame: the walkers of the sidewalk go round them. */
     visitors: () => visitors,
+    /** The grown-ups near the car as drawn in the last frame, for promenade/tumble.mjs. */
+    folks: () => folks,
     info: () => ({ awake, frame, ...stats, low, caps, stage: groups.filter((g) => g.stage).map((g) => ({ x: +g.x.toFixed(1), z: +g.z.toFixed(1), y: g.stageY ?? null })), lampsOn: lamps.on, panhandle: panhandle.info(), groups: groups.map((g) => ({ id: g.id, venue: g.venue, activity: g.activity, x: +g.x.toFixed(1), z: +g.z.toFixed(1), heading: +g.heading.toFixed(3), live: g.live, stare: +g.stare.toFixed(2), d: Math.round(g.d ?? -1) })) }),
     ground: (x, z) => ground(x, z),
     pretend: (p) => { pretend = p; },

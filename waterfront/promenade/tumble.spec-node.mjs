@@ -13,7 +13,7 @@ import { trimJunctionCurbs } from '../embarcadero/curbs.mjs';
 import { advanceCab, tourInput } from '../journey.mjs';
 import { createCrowd, stepCrowd } from './crowd.mjs';
 import { framePoint } from './places.mjs';
-import { clearOfCar, standing } from './tumble.mjs';
+import { clearOfCar, createStandIns, standing } from './tumble.mjs';
 
 const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url)), json = (f) => JSON.parse(read(f));
 const { world, route, roads } = prepareWorld(read('world.colliders.bin'), json('roads.json'), json('boundary.json'));
@@ -96,6 +96,33 @@ test('a player on foot walks through a person who stands in the way: they step a
   }
   assert.ok(aside > .3, 'stepped aside: ' + aside);
   assert.ok(closest > .15, String(closest));
+});
+
+test('a cyclist: a bump at a crawl or a hit at speed throws the rider off, who comes back to the bicycle', () => {
+  for (const speed of [1.2, 20]) {
+    const s = scene(speed, .2); s.w.rides = true; s.w.y = 0;
+    s.run(6, speed);
+    assert.equal(s.state.stats.knocked, 1, String(speed)); assert.equal(s.state.stats.leaps, 0);
+    s.run(24, Math.max(speed, 4));
+    assert.equal(s.w.fall, null); assert.ok(Math.hypot(s.w.x - s.home.x, s.w.z - s.home.z) < .1);
+  }
+});
+
+test('the car stops on the place of a person who was knocked over: they wait beside it', () => {
+  const s = scene(8, .2);
+  s.run(2.2, (t) => Math.max(0, 8 - t * 9));
+  s.run(20, 0);
+  assert.ok(s.w.fall, 'still waiting'); assert.ok(clearOfCar(s.w, s.car) > .1, 'not inside the car');
+  s.run(16, 5);
+  assert.equal(s.w.fall, null);
+});
+
+test('stand-ins: a rider who is made anew each tick keeps the tumble', () => {
+  const keep = createStandIns(), at = (x) => [{ id: 7, x, z: 0, heading: 0, visible: true }];
+  const [w] = keep(at(0)); assert.ok(w.knockable);
+  w.fall = { home: { x: 0, z: 0, heading: 0 } }; w.x = 5;
+  const [v] = keep(at(1)); assert.equal(v, w); assert.equal(v.x, 5); assert.equal(v.fall.home.x, 1);
+  v.fall = null; assert.equal(keep(at(2))[0].x, 2);
 });
 
 test('the crowd: a drive along the sidewalk makes people leap or tumble, and all of them walk on', () => {
