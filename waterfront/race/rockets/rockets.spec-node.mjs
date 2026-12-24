@@ -20,6 +20,7 @@ function fakeRace(rivals) {
     raceCars: () => [...cars.values()],
     release(key, how) { const c = cars.get(key); if (!c || c.state !== 'driving') return null; c.state = 'loose'; log.push(['release', key, how.how]); return c; },
     placeLoose(key, p) { const c = cars.get(key); c.car = { ...c.car, x: p.x, y: p.y, z: p.z, heading: p.heading }; c.placed = (c.placed ?? 0) + 1; c.lastUp = p.up; },
+    bump(key, x, z) { const c = cars.get(key); c.bumped = Math.hypot(x, z) + (c.bumped ?? 0); },
     settle(key, how) { const c = cars.get(key); c.state = how === 'out' ? 'out' : 'driving'; log.push(['settle', key, how]); },
     racing: () => phase === 'racing',
     setPhase(p) { phase = p; },
@@ -167,5 +168,30 @@ test('a blast on his car is not kept for the next car when he boards a streetcar
   assert.ok(r.info().playerHits > 0);
   aboard = true; race.run(2); aboard = false;
   assert.deepEqual(r.applyToPlayer(car, { roll: 0 }).car, car);
+  r.dispose();
+});
+
+test('a burnt-out wreck stays solid: the player who runs into it loses speed and shoves it', () => {
+  const race = fakeRace([{ key: 'race:dax', x: 0, z: -40 }]);
+  let me = { x: 60, y: 0, z: 0, heading: 0, speed: 0, lateral: 0 };
+  const r = createRockets({ race, scene: new T.Scene(), player: () => ({ car: me }), seed: 3 });
+  race.setPhase('racing');
+  race.run(1);
+  r._blast({ key: 'race:dax', by: 'player', outcome: 'explode', kick: { x: 0, y: 5, z: 0 }, spin: { x: 0, y: 0, z: 0 } });
+  race.run(60 * 14);
+  assert.equal(race.cars.get('race:dax').state, 'out');
+  const wreck = { ...race.cars.get('race:dax').car };
+  me = { x: wreck.x, y: 0, z: wreck.z + 14, heading: 0, speed: 20, lateral: 0 };
+  let contact = null;
+  for (let i = 0; i < 60 * 2; i++) {
+    me = { ...me, x: me.x + Math.sin(me.heading) * me.speed / 60, z: me.z - Math.cos(me.heading) * me.speed / 60 };
+    race.run(1);
+    const contacts = [];
+    me = r.applyToPlayer(me, { roll: 0 }, contacts).car;
+    contact ??= contacts[0] ?? null;
+  }
+  assert.ok(contact && contact.nz > .8 && contact.speed > 5, 'the springs hear of it: ' + JSON.stringify(contact));
+  assert.ok(me.speed < 13, 'he keeps ' + me.speed.toFixed(1));
+  assert.ok(race.cars.get('race:dax').car.z < wreck.z - 2, 'the wreck was shoved');
   r.dispose();
 });

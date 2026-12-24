@@ -67,6 +67,9 @@ jobs:
           name: artifact-game-latency
           path: ${{ runner.temp }}/artifact-probe
           if-no-files-found: ignore
+      # (one release of main runs at a time, so the live site cannot change between this step and `publish`)
+      - name: Keep the files of the last day's builds for pages that are still open
+        run: node scripts/qa/waterfront/keep-old-builds.mjs "$RUNNER_TEMP/site" https://fogcity.fun/
       - if: (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') || github.event_name == 'workflow_dispatch'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:

@@ -33,6 +33,8 @@ export const BLAST = Object.freeze({
   /** m: cars this close explode; cars within `reach` flip (or, far out, get shoved). */
   // (2.6 m took out 8 of 24 cars in the first minute of the opening race: a bunched pack; now the struck car and one touching it)
   explode: 1.2, reach: 8.5, flipFrom: .3,
+  /** kg: the car the speeds below are for (loose-cars.mjs BODY); another takes them by its weight. */
+  mass: 1400,
   /** m/s given to a car at the burst's middle: up and away; the spin, rad/s. */
   up: Object.freeze({ explode: 9.5, flip: 6.2 }), away: Object.freeze({ explode: 6.5, flip: 6 }), spin: Object.freeze({ explode: 3.4, flip: 2.6 }),
 });
@@ -208,7 +210,7 @@ function lastClear(world, p, q) {
 }
 
 /**
- * What a burst at `at` does to the cars near it (m/s and rad/s; the physics world scales by mass):
+ * What a burst at `at` does to the cars near it (m/s and rad/s):
  * [{ key, outcome, kick, spin, by }]. `struck`: the car it hit, which always explodes.
  */
 export function blastAt(at, cars, struck = null, by = null, rand = seq(1)) {
@@ -225,14 +227,16 @@ export function blastAt(at, cars, struck = null, by = null, rand = seq(1)) {
     const ux = centre > .2 ? dx / centre : Math.sin(c.heading + 1.2), uz = centre > .2 ? dz / centre : -Math.cos(c.heading + 1.2);
     const kind = outcome === 'explode' ? 'explode' : 'flip', s = outcome === 'shove' ? .45 : 1;
     const up = BLAST.up[kind] * (.65 + .35 * k) * s, away = BLAST.away[kind] * (.6 + .4 * k) * s;
+    // (the same burst gives a heavy car less speed than a light one; BLAST is for a race car)
+    const light = Math.max(.4, Math.min(1.5, BLAST.mass / (c.mass ?? BLAST.mass)));
     // (the spin: mostly a roll about the car's nose (the side the blast came from goes up), some pitch, a little yaw)
     const f = fwd(c.heading), side = Math.sign(ux * -f.z + uz * f.x) || 1, w = BLAST.spin[kind] * s * (.75 + .5 * rand());
     const roll = side * w, pitch = (rand() - .5) * w * .9, yaw = (rand() - .5) * w * .6;
     // (a roll is about the forward axis, a pitch about the right axis: world vectors)
     const rx = -f.z, rz = f.x;
     out.push({ key: c.key, outcome, by, d,
-      kick: { x: ux * away + (c.vx ?? 0) * 0, y: up, z: uz * away },
-      spin: { x: f.x * roll + rx * pitch, y: yaw, z: f.z * roll + rz * pitch } });
+      kick: { x: ux * away * light, y: up * light, z: uz * away * light },
+      spin: { x: (f.x * roll + rx * pitch) * light, y: yaw * light, z: (f.z * roll + rz * pitch) * light } });
   }
   return out;
 }
