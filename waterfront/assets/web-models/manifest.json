@@ -3,8 +3,9 @@
  "files": {
   "models/ferry-building.glb": {
    "source": "616d4e6c2bec7c8fb510e89a9da4c71ada11470170cb10771177f2a7cbba624f",
-   "web": "04663c537dcfaa76bcbcd80390fa0a7dd0ff982d0a61a449f1eeb274dbd71d62",
-   "bytes": 7968924
+   "web": "ce269195d9fe9726b993a7279f870c02198f2e3e39faa09520d23d161706e05e",
+   "bytes": 7606052,
+   "ktx2": 1
   },
   "models/crowd/dax.glb": {
    "source": "95cc7cb2713f2238d315d2749101900adf8000bb709fea96f3fb775e07d1a52d",
