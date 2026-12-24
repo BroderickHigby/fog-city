@@ -87,7 +87,7 @@ jobs:
           OUTCOME: ${{ steps.visit.outcome == 'skipped' && steps.visit-window.outcome || steps.visit.outcome }}
         run: |
           if [ "$OUTCOME" = success ]; then
-            echo "$BROWSER: two visitors loaded fogcity.fun, took the wheel and drove." >> "$GITHUB_STEP_SUMMARY"
+            echo "$BROWSER: two visitors loaded $SITE, took the wheel and drove." >> "$GITHUB_STEP_SUMMARY"
           elif [ "$BROWSER" = firefox ]; then
             echo "::warning title=Firefox not covered::The Firefox visit failed ($OUTCOME). It does not fail the run, so this hour fogcity.fun is NOT checked in Firefox. See the live-smoke-firefox artifact."
             echo "**Firefox: NOT covered this run** (visit $OUTCOME; does not fail the run). See the live-smoke-firefox artifact." >> "$GITHUB_STEP_SUMMARY"
