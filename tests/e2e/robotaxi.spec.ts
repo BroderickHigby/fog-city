@@ -119,10 +119,25 @@ test("F rides to a map waypoint, H takes control, WASD drives the same taxi and 
   await page.keyboard.press("KeyH");
   await expect.poll(async () => (await ride(page))?.manual ?? false, { timeout: 60_000 }).toBe(true);
 
-  // The real F key: the taxi stops and the player steps out beside it.
+  // The real F key: the taxi stops and the player steps out beside it. The key goes through the running game. The
+  // wait for a free spot is counted in game time, by hand: with cars queued around the taxi it can take 12 s, and a
+  // CI machine plays only 6 to 18 s of game in 90 s (1 to 3 frames a second, at most 4 ticks each: frame-pacer.ts).
   await page.keyboard.press("KeyF");
-  await expect.poll(() => page.evaluate(() => (window as unknown as FogWindow).__fogcity!.state().players.p1!.mode), { timeout: 90_000 }).toBe("foot");
+  await expect.poll(() => page.evaluate(() => {
+    const p = (window as unknown as FogWindow).__fogcity!.state().players.p1!;
+    return p.mode === "foot" || p.ride?.exitPending === true;
+  }), { timeout: 90_000 }).toBe(true);
+  const out = await page.evaluate(() => {
+    const h = (window as unknown as FogWindow).__fogcity!;
+    h.pause();
+    for (let i = 0; i < 90 * 60 && h.state().players.p1!.mode !== "foot"; i++) h.stepFrames!([{ p1: { throttle: 0, steer: 0, brake: 0, actions: 0 } }]);
+    h.resume();
+    return { mode: h.state().players.p1!.mode, tick: h.state().tick };
+  });
+  expect(out.mode, "out of the taxi within 90 s of game time").toBe("foot");
   expect(await ride(page) ?? null).toBeNull();
+  // (the game goes on with the player on foot)
+  await page.waitForFunction((tick) => (window as unknown as FogWindow).__fogcity!.state().tick > tick, out.tick, { timeout: 60_000 });
   const contacts = await page.evaluate(() => ((window as unknown as FogWindow).__fogcity!.state().ext as { dodge?: { contacts: number } }).dodge?.contacts ?? 0);
   expect(contacts).toBe(0);
   expect(problems).toEqual([]);
