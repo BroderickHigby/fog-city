@@ -107,6 +107,18 @@ test('an online race too, also from one that is only going', () => {
   try { glide(0.1); nothingLeft('an online race'); } finally { delete globalThis.__fogMultiplayer; }
 });
 
+test('one that ends while the next is already on does not lift the other\'s stop in the traffic', () => {
+  let begun = 0;
+  const scene = (id, points, step, fit) => ({ id, size: 'small', family: id, weight: 1, needs: {}, fit, start(env, at) { let t = 0; env.traffic.scene(Array(points).fill(at)); return { tail: 6, step: (dt) => step(t += dt), draw() {}, end: () => env.traffic.scene([]) }; } });
+  attach([scene('gone', 2, (t) => (t > 1 && !begun++ ? 'lost' : null), () => (begun ? 0 : 1)), scene('next', 3, () => null, () => (begun ? 1 : 0))]); start(9);
+  until((i) => i.live?.id === 'next');
+  assert.equal(held.scene, 5);
+  until((i) => !i.going, 10);
+  assert.equal(held.scene, 3);
+  lab.state.racing = true; glide(0.1);
+  nothingLeft('and a race lifts them all');
+});
+
 test('?events=off: no module at all; ?events=a: only that one', () => {
   assert.equal(attachStreetEvents({ ...lab.ctx, params: new URLSearchParams('events=off') }), null);
   assert.deepEqual(attach([standIn('a'), standIn('b')], {}, 'events=a').info().kinds, ['a']);
