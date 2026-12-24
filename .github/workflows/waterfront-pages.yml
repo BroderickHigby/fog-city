@@ -35,7 +35,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
-      - run: pnpm build:waterfront "$RUNNER_TEMP/site"
+      # (--small-race: the small race for phones at race/, a test page that nothing links to)
+      - run: pnpm build:waterfront "$RUNNER_TEMP/site" --small-race
       - name: Stamp revision
         run: node scripts/qa/waterfront/stamp-pages.mjs "$RUNNER_TEMP/site" "$GITHUB_SHA"
       - run: pnpm exec playwright install --with-deps chromium
@@ -61,6 +62,14 @@ jobs:
           trap 'kill "$server"' EXIT
           curl --fail --silent --retry 5 --retry-connrefused http://127.0.0.1:4176/release.json > /dev/null
           node scripts/qa/waterfront/smoke.mjs http://127.0.0.1:4176/ "$RUNNER_TEMP/artifact-probe/smoke" chromium
+      - name: Open the small race with a phone (a test page, so a fault there does not stop the release)
+        continue-on-error: true
+        run: |
+          python3 -m http.server 4177 --bind 127.0.0.1 --directory "$RUNNER_TEMP/site" > "$RUNNER_TEMP/race-server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --fail --silent --retry 5 --retry-connrefused http://127.0.0.1:4177/race/release.json > /dev/null
+          node scripts/qa/waterfront/phone-visit.mjs http://127.0.0.1:4177/ "$RUNNER_TEMP/artifact-probe/phone" chromium
       - if: always()
         uses: actions/upload-artifact@v6
         with:

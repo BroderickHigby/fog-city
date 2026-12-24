@@ -108,6 +108,23 @@ describe("optional surface scans", () => {
     expect(bitmaps.every(image => image.close.mock.calls.length === 1)).toBe(true);
   });
 
+  it("asks for a phone's sizes by name, so the phone's own picture rule leaves them alone", async () => {
+    // (the rule: a picture over 512 px a side is decoded smaller unless the caller names a size)
+    const decode = vi.fn(async (_blob: Blob, options?: ImageBitmapOptions) => {
+      const side = options?.resizeWidth ?? 300;
+      return { width: side, height: side, close: vi.fn() };
+    });
+    vi.stubGlobal("createImageBitmap", decode);
+    const materials = createSharedMaterials();
+    const controller = loadSurfaceTextures(materials, async () => new Uint8Array([1]), { tier: "low" });
+    active.push(controller);
+    expect(await controller.ready).toEqual({ loaded: ["asphalt", "concrete"], failed: [], disposed: false });
+    expect(decode.mock.calls.map(call => call[1]?.resizeWidth).sort()).toEqual([256, 256, 256, 256, 512, 512]);
+    const road = compile(materials.road);
+    expect((road.uniforms.fcSurfaceAlbedo!.value as THREE.Texture<ImageBitmap>).image.width).toBe(512);
+    expect((road.uniforms.fcSurfaceNormal!.value as THREE.Texture<ImageBitmap>).image.width).toBe(256);
+  });
+
   it("rejects oversized decoded scans and keeps the fallback", async () => {
     const close = vi.fn();
     vi.stubGlobal("createImageBitmap", vi.fn(async () => ({ width: 4096, height: 4096, close })));

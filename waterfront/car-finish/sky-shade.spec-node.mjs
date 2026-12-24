@@ -41,7 +41,7 @@ test('the quads reach a margin past the car, one by one and in a batch', () => {
     shade.place(0, new T.Matrix4(), 2, 4.8);
     const m = new T.Matrix4();
     shade.mesh.getMatrixAt(0, m);
-    assert.ok(Math.abs(m.elements[0] - (sky ? 4.6 : 2.72)) < 1e-6);
+    assert.ok(Math.abs(m.elements[0] - (sky ? 2 + 2 * SHADE_MARGIN : 2.72)) < 1e-6);
     shade.dispose();
     assert.equal(scene.children.length, 0);
   }
