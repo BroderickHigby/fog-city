@@ -149,8 +149,35 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const lane = pick(fit), p = at(s, 0), lat = side * ((side < 0 ? p.left : p.right) + lane.off), back = random() < .5, a = at(back ? s + long : s, lat), b = at(back ? s : s + long, lat), rise = lane.floor.slice(s, s + long + 1); if (!clear(a.x, a.z, 1.6) || [0, 1, 2, 3, 4, 5, 6].some((i) => !offRoad({ x: a.x + (b.x - a.x) * i / 6, z: a.z + (b.z - a.z) * i / 6 }))) return false; if (back) rise.reverse();
     taken.push(a); ways.push({ side, off: lane.off, a: s, b: s + long, moves: true }); rows.push([clip, body((a.x + b.x) / 2, (a.z + b.z) / 2), 0, round(a.x), round(a.z), round(rise[0]), round(b.x), round(b.z), round(random()), rise.map((y) => Math.round((y - rise[0]) * 100))]); return true;
   }
+  /** Two who walk side by side, at the same moment and the same way: a lane that is free, and the next one a metre farther out. */
+  function couple(s, side, long) {
+    const fit = lanes.filter((l) => l.side === side && l.off > 1.3 && [l, lanes.find((o) => o.side === side && Math.abs(o.off - l.off - 1) < .01)].every((o) => o && alone(o, s, s + long) && free(o, s, s + long))); if (!fit.length) return false;
+    const first = pick(fit), p = at(s, 0), back = random() < .5, own = round(random()), rowsOf = [];
+    for (const lane of [first, lanes.find((o) => o.side === side && Math.abs(o.off - first.off - 1) < .01)]) {
+      const lat = side * ((side < 0 ? p.left : p.right) + lane.off), a = at(back ? s + long : s, lat), b = at(back ? s : s + long, lat), rise = lane.floor.slice(s, s + long + 1);
+      if (!clear(a.x, a.z, 1.6) || [0, 1, 2, 3, 4, 5, 6].some((i) => !offRoad({ x: a.x + (b.x - a.x) * i / 6, z: a.z + (b.z - a.z) * i / 6 }))) return false;
+      if (back) rise.reverse(); rowsOf.push({ lane, a, b, rise });
+    }
+    for (const { lane, a, b, rise } of rowsOf) {
+      taken.push(a); ways.push({ side, off: lane.off, a: s, b: s + long, moves: true });
+      rows.push(['walk', body((a.x + b.x) / 2, (a.z + b.z) / 2), 0, round(a.x), round(a.z), round(rise[0]), round(b.x), round(b.z), own, rise.map((y) => Math.round((y - rise[0]) * 100))]);
+    }
+    return true;
+  }
+  /** Two friends who stopped to talk: they face each other across the walk. */
+  function friends(s, side) {
+    const off = pick([3.4, 4.9, 5.9, 6.9, 7.9]), count = [rows.length, taken.length, ways.length];
+    if (stand(s, side, 'idle', off, Math.PI) && stand(s, side, 'idle', off + 1)) return true;
+    rows.length = count[0]; taken.length = count[1]; ways.length = count[2]; return false; // (one alone would talk to nobody)
+  }
+  // The plaza's tents, tables and planters (plaza.json) stand where the photos have them: people go round them. Without that file, the
+  // first time, phone-plaza-places.mjs sets them round the people.
+  const plazaFile = new URL('../../waterfront/phone-race/looks/plaza.json', import.meta.url), plaza = fs.existsSync(plazaFile) ? JSON.parse(fs.readFileSync(plazaFile)) : [], NEEDS = { tent: 2.1, cafe: 1.8, planter: 1, rail: 1.45, shelter: 2.6, bollard: .85 };
+  const clearOfPlaza = ([kind, , , x, z, , x1, z1]) => plaza.every((it) => { const dx = kind === 'stand' ? 0 : x1 - x, dz = kind === 'stand' ? 0 : z1 - z, t = Math.max(0, Math.min(1, ((it[1] - x) * dx + (it[3] - z) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x + dx * t - it[1], z + dz * t - it[3]) > (NEEDS[it[0]] ?? 1); });
+  /** Try one place; whoever would stand in a tent or walk through it is taken back. */
+  const attempt = (make, s) => { const [n, t, w] = [rows.length, taken.length, ways.length]; if (make(s) && rows.slice(n).every(clearOfPlaza)) return true; rows.length = n; taken.length = t; ways.length = w; return false; };
   // `n` of them, spread evenly from metre a to metre b, each tried at a few places near its own
-  const some = (n, a, b, make) => { let made = 0; for (let i = 0; i < n; i++) for (let t = 0, wide = (b - a) / n; t < 14; t++) if (make(Math.round(a + (i + .5) * wide + (random() - .5) * wide * (1 + t * .25)))) { made++; break; } return made; };
+  const some = (n, a, b, make) => { let made = 0; for (let i = 0; i < n; i++) for (let t = 0, wide = (b - a) / n; t < 14; t++) if (attempt(make, Math.round(a + (i + .5) * wide + (random() - .5) * wide * (1 + t * .25)))) { made++; break; } return made; };
   const report = {}, cheer = () => pick(['clap', 'clap', 'wave', 'idle']), either = () => pick([-1, 1]);
   // The start, the finish and the corners have people who came to see the race.
   report.start = some(24, START - 6, START + 56, (s) => stand(s, 1, cheer()));
@@ -163,6 +190,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const side = () => (random() < right ? 1 : -1);
     report[name] = [some(lookers, from, to, (s) => stand(s, side(), pick(['idle', 'idle', 'wave', 'clap']))), some(runners, from, to - 46, (s) => walk(s, side(), 'run', 44)), some(walkers, from, to - 26, (s) => walk(s, side(), 'walk', 24))];
   }
+  // The walks between the Ferry Building and Pier 39 are up to 30 ft wide, and in the photos they are full: more people alone, couples and
+  // friends. They come last, so that everybody above keeps their place. [from, to, couples, friends, walkers]
+  const WIDE = { ferryWide: [START + 40, 700, 12, 6, 14], piersWide: [700, 1700, 20, 9, 24], pier39Wide: [1700, 2180, 8, 5, 8] };
+  for (const [name, [from, to, couples, talks, walkers]] of Object.entries(WIDE)) report[name] = [some(couples, from, to - 26, (s) => couple(s, 1, 24)), some(talks, from, to, (s) => friends(s, 1)), some(walkers, from, to - 26, (s) => walk(s, 1, 'walk', 24))];
   fs.writeFileSync(out, `{\n"description": "People beside the phone race, from scripts/assets/phone-people-places.mjs. stand: [kind, body, motion, x, z, y, heading, own moment]; walk and run: [kind, body, 0, x, z, y at the start, x, z at the end, own moment, how much higher the floor is along the way, in cm]",\n"rows": [\n${rows.map((row) => JSON.stringify(row)).join(',\n')}\n]\n}\n`);
   console.log(rows.length, 'people', JSON.stringify(report));
 }

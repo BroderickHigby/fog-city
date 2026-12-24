@@ -19,7 +19,7 @@ function beside(x, z) {
 const along = (p, n = 6) => (p.kind === 'stand' ? [[p.x, p.z]] : Array.from({ length: n + 1 }, (_, i) => [p.x + p.dx * p.long * i / n, p.z + p.dz * p.long * i / n]));
 
 test('nobody is on the road, inside the rails of the course or in a side street', () => {
-  assert.ok(people.length > 250 && people.length < 420, `${people.length} people`);
+  assert.ok(people.length > 250 && people.length < 520, `${people.length} people`);
   const { sides } = createRails(data, data.route, { parked: JSON.parse(read('./parked.json')).rows }), gaps = openings(data);
   const away = (line, x, z) => { let best = Infinity; for (let i = 1; i < line.length; i++) { const a = line[i - 1], dx = line[i].x - a.x, dz = line[i].z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1))); best = Math.min(best, Math.hypot(x - a.x - dx * t, z - a.z - dz * t)); } return best; };
   people.forEach((p, i) => { for (const [x, z] of along(p)) {
