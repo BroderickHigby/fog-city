@@ -30,7 +30,7 @@ export const VAN = Object.freeze({
   most: 40, // coins on the road at once
   last: 500, lastSize: 2.3, roofM: 2.06, // the big coin: cents, and its size on the roof
   chaseS: 30, allS: 60, // it is over at the latest so long after the player has come near, and after it began (s)
-  up: 11, sink: 2.6, comesS: 3.1, // the parachute: thrown up so fast, coming down so fast (m/s), before the player after so many s
+  up: 11, sink: 1.7, showM: 28, outS: 0.9, meetS: 2.6, // the parachute: thrown up and sinking so fast (m/s); it opens so far ahead of the player (m, s), who is there so many s later
   dryS: 1.0, wait: 5, // the doors are shut; the big coin stands on the road (s)
   tail: 9,
 });
@@ -89,7 +89,8 @@ export const van = Object.freeze({
     const lend = (light) => traffic.lend(player, { path, s: s0, speed: 6, cruise: 6, lane, wants: (o) => o.model.id === VAN.model && (!light || /^#[d-f]/i.test(o.paint ?? '')) });
     const v = lend(true) ?? lend(false); // (a white one if there is: the gold shows on it)
     if (!v) return null;
-    const loot = createLoot(env, { most: VAN.most, reach: VAN.reach }), roof = env.actors.coins.take(1), boxes = env.actors.boxes.take(8), heap = env.actors.heap.take(1), chute = env.actors.chute.take(1);
+    const loot = createLoot(env, { most: VAN.most, reach: VAN.reach }), roof = env.actors.coins.take(1), boxes = env.actors.boxes.take(8), heap = env.actors.heap.take(1);
+    let chute = null; // (taken when it is needed: no draw before)
     let plain = path, mine = v.path, done = false, gone = false;
     const meeting = createMeeting({ sees: () => env.places.sees(env.car(), v.state, 4), reach: 16 });
     function end() {
@@ -107,7 +108,7 @@ export const van = Object.freeze({
       if (v.path === mine) v.path = plain;
       traffic.giveBack(v);
     }
-    if (!loot || !roof || !boxes || !heap || !chute) { end(); return null; }
+    if (!loot || !roof || !boxes || !heap) { end(); return null; }
     boxes.tint(0, '#2a1604'); boxes.tint(1, '#7a4a08'); boxes.tint(2, '#b9760c');
     const color = v.paint ?? '#e7e9eb';
     for (const i of [3, 4]) boxes.tint(i, color);
@@ -131,6 +132,7 @@ export const van = Object.freeze({
     function jump() {
       const c = v.state, s = Math.sin(c.heading), k = Math.cos(c.heading);
       bursts++; quiet = VAN.rest; bump = 1; hurry = 1.6;
+      c.speed = Math.min(VAN.fast + 4, Math.max(c.speed, seen + 4));
       thrown = Math.min(VAN.purse, thrown + 3);
       for (let i = 0; i < VAN.burst; i++) {
         const a = (i + 0.5) / VAN.burst * 2 - 1, sp = Math.max(6, c.speed) + 1 + 6 * env.rand(), w = a * 2.6;
@@ -180,9 +182,11 @@ export const van = Object.freeze({
       env.sound.play(DRY, c);
       env.sound.play(CLACK, c, { after: 0.55 });
       if (lead < -3 || dist > VAN.far * 1.6) return;
-      // (the big one: thrown up, and down again on the road where the player will be)
-      const s = Math.sin(c.heading), k = Math.cos(c.heading), on = clamp(seen - dist / VAN.comesS, 0, Math.max(3, c.speed)), over = clamp(-inFront(car, c.x, c.z).across, -4, 4) / VAN.comesS;
-      flight = { x: c.x, y: c.y + VAN.roofM + 0.55 * VAN.lastSize, z: c.z, vx: s * on + k * over, vz: -k * on + s * over, vy: VAN.up, t: 0, open: 0 };
+      heap.free();
+      chute = env.actors.chute.take(1);
+      // (the big one: thrown up and out over the road ahead, where the player sees all of it, and down where they will be)
+      const pos = v.path.nearest(c.x, c.z), me = v.path.nearest(car.x, car.z), first = Math.max(pos.s + 4, me.s + seen * VAN.outS + VAN.showM);
+      flight = { path: v.path, s: pos.s, d: pos.d, to: clamp(me.d, -room, room), v1: (first - pos.s) / VAN.outS, v2: Math.max(0, seen - VAN.showM / VAN.meetS), vs: 0, x: c.x, y: c.y + VAN.roofM + 0.55 * VAN.lastSize, z: c.z, vy: VAN.up, t: 0, open: 0 };
       env.sound.play(FLOAT, c);
     }
     /** The big coin in the air: up, the parachute opens, and down; near the car or on the road it is a coin like the others. */
@@ -191,14 +195,17 @@ export const van = Object.freeze({
       f.t += dt;
       f.vy = Math.max(-VAN.sink, f.vy - 20 * dt);
       if (f.vy < 3) f.open = Math.min(1, f.open + dt / 0.25);
-      f.x += f.vx * dt; f.z += f.vz * dt; f.y += f.vy * dt;
+      f.vs = f.t < VAN.outS ? f.v1 : f.vs + (f.v2 - f.vs) * Math.min(1, dt * 6);
+      f.s = Math.min(f.s + f.vs * dt, f.path.length - 1); f.d += (f.to - f.d) * Math.min(1, dt * 2.5);
+      const p = f.path.at(f.s, f.d); // (over the road, round its bends too)
+      f.x = p.x; f.z = p.z; f.y += f.vy * dt;
       if (f.vy < 0 && f.y - env.ground(f.x, f.z) < 5 && env.people(f).some((o) => Math.hypot(o.x - f.x, o.z - f.z) < o.r + 2.4)) f.y -= f.vy * dt; // (it hangs in the air while somebody is under it)
       const floor = env.ground(f.x, f.z) + 0.95 * VAN.lastSize, caught = f.open === 1 && f.y - car.y < 5 && gapTo(car, f.x, f.z) < VAN.reach + 1;
       if (!caught && f.y > floor) return;
       loot.drop(f.x, caught ? car.y + 2 : floor, f.z, { cents: VAN.last, size: VAN.lastSize });
       env.actors.confetti.burst(f.x, f.y + 1.5, f.z, { n: 26, up: 4, out: 3, along: [car.speed * Math.sin(car.heading) * 0.7, -car.speed * Math.cos(car.heading) * 0.7], colors: NOTES, size: 0.32 });
       if (caught) env.sound.play(JACKPOT);
-      last = t; taken = caught ? t : null; spot.x = f.x; spot.z = f.z; flight = null; chute.hide(0);
+      last = t; taken = caught ? t : null; spot.x = f.x; spot.z = f.z; flight = null; chute?.free();
     }
 
     return {
@@ -240,9 +247,12 @@ export const van = Object.freeze({
         }
         // (no way past those who stand ahead: it stops with room to pull out)
         if (lent && hold < Infinity && phase !== 'side') v.cruise = Math.min(v.cruise, Math.sqrt(Math.max(0, 6.4 * (hold - 11))));
-        // a bump: it coasts for a moment only, and the money jumps
+        // a bump: the money jumps, and the van leaps ahead, straight on (nobody shoves it off the road), and does not coast for long
         if (v.hitTime > hitWas + 0.05 && gapTo(car, c.x, c.z) < 4 && phase === 'flee' && quiet <= 0 && bursts < VAN.bursts) jump();
-        if (v.hitTime > 0.3) v.hitTime = 0.3;
+        if (lent && v.hitTime > 0) {
+          if (v.hitTime > 0.3) v.hitTime = 0.3;
+          c.yawRate *= 0.6; c.lateral *= 0.7;
+        }
         hitWas = v.hitTime;
 
         if (phase === 'flee') {
@@ -273,7 +283,7 @@ export const van = Object.freeze({
         if (flight) {
           const f = flight, sway = 0.16 * Math.sin(f.t * 3.2) * f.open;
           roof.put(0, f.x, f.y, f.z, f.t * 3, VAN.lastSize);
-          if (f.open) chute.put(0, f.x, f.y + 0.5 * VAN.lastSize, f.z, about('z', sway), [0.35 + 0.95 * f.open, 0.5 + 0.8 * f.open, 0.35 + 0.95 * f.open]);
+          if (f.open) chute?.put(0, f.x, f.y + 0.5 * VAN.lastSize, f.z, about('z', sway), [0.35 + 0.95 * f.open, 0.5 + 0.8 * f.open, 0.35 + 0.95 * f.open]);
         } else if (dryAt !== null && (last !== null || t - dryAt > 0.6)) roof.hide(0);
         const c = v.state, shut = dryAt === null ? 0 : clamp((t - dryAt) / 0.6, 0, 1);
         const show = phase === 'calm' ? 0 : 1;
