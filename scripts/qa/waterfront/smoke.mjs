@@ -17,8 +17,10 @@
 // on a machine somebody is using: it opens a Safari window.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { createFailedFiles, GRACE_MS } from './failed-files.mjs';
 
 const [site, out, browserName = 'chromium'] = process.argv.slice(2);
 if (!site || !out) { console.error('usage: smoke.mjs <site url> <out dir> [chromium|chrome|brave|webkit|firefox|safari]'); process.exit(2); }
@@ -44,8 +46,8 @@ const players = browserName === 'safari' ? 1 : Math.max(1, Number(process.env.SM
 // SMOKE_VIEWPORT=960x600: a smaller window, for a browser that draws without a graphics chip.
 const [viewWidth, viewHeight] = (process.env.SMOKE_VIEWPORT || '1280x800').split('x').map(Number);
 const reports = [];
-let duringRelease = null; // the first try's reports, when a release went live during it
-const save = () => fs.writeFile(path.join(out, `smoke-${browserName}.json`), JSON.stringify({ site, browser: browserName, at: new Date().toISOString(), duringRelease, players: reports }, null, 2));
+let firstTry = null; // the first try's reports, when it was made again (see below)
+const save = () => fs.writeFile(path.join(out, `smoke-${browserName}.json`), JSON.stringify({ site, browser: browserName, at: new Date().toISOString(), firstTry, players: reports }, null, 2));
 
 // The page's state, read the same way in every browser. A failure the game showed is on window.__waterfrontFailure.
 const STATE = String.raw`(() => {
@@ -93,7 +95,7 @@ async function until(report, read, done, ms, what) {
     const now = `mode ${state?.mode} driveReady ${state?.driveReady}${state?.online ? " online menu" : ""}${state?.restPending ? ` rest of city pending ${JSON.stringify(state.rest)}` : ""}`;
     if (now !== last) { log(report.player, now); last = now; }
     if (state?.failed) throw fail(state, 'The game showed its failure dialog');
-    assert.deepEqual(report.errors, [], 'Errors on the page');
+    assert.deepEqual([...report.errors, ...(report.files?.failed() ?? [])], [], 'Errors on the page');
     if (done(state)) return state;
     await sleep(1000);
   }
@@ -117,6 +119,18 @@ async function playwright(report, n) {
   log(n, `browser started (${browser.version()})`);
   const context = await browser.newContext({ viewport: { width: viewWidth, height: viewHeight } });
   const page = await context.newPage();
+  // A browser that stops by itself says only "has been closed" at the next question. Say which part stopped,
+  // and how much memory the machine had left.
+  let closing = false;
+  const died = (what) => {
+    if (closing || report.died) return;
+    report.died = `${what} stopped by itself; the machine had ${Math.round(os.freemem() / 1e6)} MB of ${Math.round(os.totalmem() / 1e6)} MB memory free just after`;
+    log(n, report.died);
+  };
+  browser.on('disconnected', () => died('The browser'));
+  page.on('crash', () => died('The page'));
+  // (a file the site refused for a moment and the game then got on a later try is a warning)
+  const files = report.files = createFailedFiles();
   page.on('pageerror', (error) => report.errors.push('page error: ' + error.message));
   page.on('console', (message) => { if (message.type() === 'error' && message.text().startsWith('[waterfront]')) report.errors.push(message.text().slice(0, 600)); });
   // (warnings are not failures, but say why a step is slow, e.g. "The rest of the city could not load")
@@ -127,14 +141,19 @@ async function playwright(report, n) {
   });
   page.on('response', (response) => {
     const address = new URL(response.url());
-    if (address.origin === url.origin && response.status() >= 400) report.errors.push(response.status() + ' ' + address.pathname);
+    const failure = address.origin === url.origin && files.see(response.status(), address.pathname);
+    if (failure) report.errors.push(failure);
   });
   try {
     const response = await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 90000 });
     assert.equal(response?.status(), 200, 'The page did not load');
     log(n, 'page loaded');
     return await play(report, () => page.evaluate(STATE), () => page.evaluate(DRIVE), () => page.locator('#early-race').click());
+  } catch (error) {
+    await sleep(1000); // (the news that the browser stopped can come after the failed question)
+    throw error;
   } finally {
+    closing = true;
     await within(20000, 'The screenshot', page.screenshot({ path: path.join(out, `smoke-${browserName}-${n}.png`), timeout: 15000 })).catch(() => {});
     await within(30000, 'Closing the browser', browser.close()).catch((error) => log(n, error.message));
   }
@@ -193,6 +212,7 @@ async function play(report, read, drive, online) {
   // has been taken into the running game (a failed upgrade retries, and would otherwise pass unseen).
   const whole = await until(report, read, (s) => s && !s.restPending, REST_MS, 'The rest of the city after the start area');
   report.restSeconds = whole.elapsedMs / 1000;
+  if (report.files?.waiting()) await until(report, read, () => !report.files.waiting(), GRACE_MS + 15000, 'A later try for a refused file');
   if (whole.photo) assert.ok(whole.photo.gone, 'The loading photo is still there over the game');
   report.ok = true;
 }
@@ -203,6 +223,7 @@ async function visit(n) {
   try {
     if (browserName === 'safari') await safari(report);
     else await playwright(report, n);
+    if (report.files?.recovered.length) console.log(`::warning title=${browserName}: the site refused a file, and a later try got it::${report.files.recovered.join(', ')}`);
     console.log(`OK ${browserName} visitor ${n}: menu in ${report.menuSeconds} s, revision ${report.revision}`);
   } catch (error) {
     report.ok = false;
@@ -237,7 +258,7 @@ try {
     if (before && after && before !== after) {
       const missing = [...new Set(reports.flatMap((r) => r.errors).filter((e) => e.startsWith('404 ')))];
       console.log(`::warning title=A release went live during the ${browserName} visit::${before.slice(0, 8)} was replaced by ${after.slice(0, 8)}. A player with the page open got ${missing.length} missing files. Visiting the new build once more.`);
-      duringRelease = reports.splice(0);
+      firstTry = reports.splice(0);
       await visitAll();
     }
   }
