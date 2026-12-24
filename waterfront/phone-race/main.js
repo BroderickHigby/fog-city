@@ -2,8 +2,8 @@
 // before the race, one thing after the other, and nothing is loaded while you drive: the memory it needs does not grow.
 //
 // For tests, in the address:
-//   ?drive=1          the race starts and drives by itself, there and back again (&minutes=10: until then; after that it is
-//                     the game as anybody finds it, and a tap starts a race); silent, or &loud=1
+//   ?drive=1          the race starts and drives by itself, there and back again (&minutes=10: until then). After that, or
+//                     when somebody touches the screen, it is the game as anybody finds it; silent, or &loud=1
 //   ?radio=whole      the player gets the songs as one piece of memory, not as a file of the app
 //   ?parts=road,city  only these parts of the street (street.js PARTS); ?parts= none
 //   ?looks=0          without the pieces made from street photos (looks/); ?wear=0: only without their worn walls and ground
@@ -276,9 +276,9 @@ async function boot() {
   }
   /** Back to the first picture. */
   function home() { race.grid(); turn(); reset = true; effects.clear(); hud.show('title'); }
-  /** A test drive is over. (Its last picture stood still on a tablet for a quarter of an hour, and Race did nothing.) */
-  function freeHands() {
-    trace.step('done', numbers());
+  /** A test drive is over, by its clock or because somebody `touched` the screen. (Its last picture stood still on a tablet for a quarter of an hour, and Race did nothing.) */
+  function freeHands(touched = false) {
+    trace.step('done', { ...numbers(), touched });
     drives = false; sound.fresh(); buzz = createBuzz(); results = remembered(); rivalsDrive(); home();
   }
   // A pause, or the app goes away: everything waits, and goes on with a tap.
@@ -324,7 +324,7 @@ async function boot() {
   }
   hud.show('title'); last = performance.now();
   requestAnimationFrame(frame); sound.prepare();
-  if (drives) setTimeout(go, 1500);
+  if (drives) { setTimeout(() => { if (drives) go(); }, 1500); addEventListener('pointerdown', () => { if (drives) freeHands(true); }, { capture: true, once: true }); }
   if (whole) return;
   await Promise.all(late.map((it) => it.more((meshes) => { steadyShadows(scene); onePass(scene); return new Promise((drawn) => { fresh.push([new Set(meshes), drawn]); }); })));
   whole = true; trace.step('whole', streetView.info());
