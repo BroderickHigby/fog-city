@@ -1,25 +1,27 @@
-name: Waterfront load in Safari
-# SCRATCH, only on this branch: starts the small race many times in Safari's engine, to find why its page stopped answering once (2026-12-24).
+name: Waterfront Safari load
+# One measured load of the built game in real Safari on a hosted Mac: how long the start menu takes,
+# how much of that is shader compiling and main-thread work, and Safari's memory. Read-only: it
+# publishes nothing. The numbers are in the job log and the uploaded artifact.
 on:
   workflow_dispatch:
+
 concurrency:
-  group: scratch-repeat-race
+  group: waterfront-safari-load-${{ github.ref }}
   cancel-in-progress: true
+
 permissions:
   contents: read
+
 jobs:
-  repeat:
-    name: Small race, repeated starts ${{ matrix.lane }}
+  safari:
+    name: Load the game in Safari (${{ matrix.mac }})
+    # (hosted Apple-silicon Macs are sometimes out of capacity: the Intel one is a second chance at a result)
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { lane: as the test, seconds: 170, kb: 0, ranges: '' }
-          - { lane: short, seconds: 75, kb: 0, ranges: '' }
-          - { lane: slow song, seconds: 75, kb: 30, ranges: '' }
-          - { lane: slow song in parts, seconds: 75, kb: 30, ranges: '1' }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+        mac: [macos-latest]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
@@ -28,20 +30,25 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - env:
-          PLAYWRIGHT_TRY_SECONDS: "300"
-        run: bash .github/scripts/playwright-install.sh install --with-deps webkit
-      - run: sudo apt-get install -y -qq gdb 2>&1 | tail -1
-      - run: |
-          pnpm build:waterfront "$RUNNER_TEMP/site" --small-race
-          if [ "${{ matrix.kb }}" = 0 ]; then python3 -m http.server 4177 --bind 127.0.0.1 --directory "$RUNNER_TEMP/site" > "$RUNNER_TEMP/server.log" 2>&1 & fi
-          sleep 2
-      - env:
-          DEBUGINFOD_URLS: https://debuginfod.ubuntu.com
-          SONG_KB: ${{ matrix.kb }}
-          SONG_RANGES: ${{ matrix.ranges }}
+      - run: pnpm build:waterfront "$RUNNER_TEMP/site"
+      - name: Let safaridriver drive Safari
         run: |
-          site=http://127.0.0.1:4177/; if [ "$SONG_KB" != 0 ]; then site="$RUNNER_TEMP/site"; fi
-          xvfb-run -a -s '-screen 0 1280x1024x24' node scripts/qa/waterfront/scratch-repeat-race.mjs "$site" 16 ${{ matrix.seconds }}
+          sw_vers
+          system_profiler SPDisplaysDataType | head -20 || true
+          sudo safaridriver --enable
+      - name: Load the game in Safari
+        env:
+          SETTLE_MS: 40000
+        # (the first load also warms the machine's own shader cache, so it is repeated before the comparisons)
+        run: >
+          node scripts/qa/waterfront/safari-load.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/safari-load"
+          "quality=medium&weather=clear"
+          "quality=medium&weather=clear"
+          "quality=medium&weather=clear&readyAll=1"
+          "quality=medium&weather=clear&texFar=1"
       - if: always()
-        run: sudo dmesg | grep -iE 'segfault|general protection|trap|oom|killed' | tail -20 || true
+        uses: actions/upload-artifact@v6
+        with:
+          name: safari-load-${{ matrix.mac }}
+          path: ${{ runner.temp }}/safari-load
+          if-no-files-found: ignore
