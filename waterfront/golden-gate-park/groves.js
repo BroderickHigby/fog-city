@@ -5,7 +5,9 @@
 //
 // Levels by distance from the eye: the full model within HERO_M, the light model (with a turned fill
 // copy of the foliage inside FILL_M for a dense crown seen from below) within NEAR_M, the lightest
-// model within MID_M, then two lit crown lobes and a trunk out to FAR_M and one lobe to EDGE_M. Every
+// model within MID_M, then two lit crown lobes and a trunk out to FAR_M and one lobe to EDGE_M. A
+// picture of the full model (landscape/tree-cards.js) stands for every tree beyond CARD_M (LOW_CARD_M on low
+// quality, with smaller pictures), unless the eye looks steeply down on it. Every
 // level is one instanced draw per species and variant, culled per instance and per pass
 // (src/render/pass-cull.ts); trees cast shadows inside NEAR_M. The instances are rebucketed when the
 // eye moves 8 m or a second passes. The dense groves get companion trees beside their samples
@@ -13,7 +15,7 @@
 // and the Conservatory palms are drawn by their own modules.
 import * as T from 'three';
 import { cullInstances, passCullFor } from '../../src/render/pass-cull.ts';
-import { leafLook, bendLeafNormals } from '../../src/render/leaf-look.ts';
+import { leafLook, leafGrade, bendLeafNormals } from '../../src/render/leaf-look.ts';
 import samples from './trees.json' with { type: 'json' };
 import walks from '../ggp-ground/walks.json' with { type: 'json' };
 import infill from '../ggp-ground/grove-infill.json' with { type: 'json' };
@@ -22,8 +24,9 @@ import { treeClear } from '../ggp-ground/site.mjs';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { readTreeGlb } from '../street-canopy/tree-crowns.js';
 import { eucalyptus } from '../panhandle/eucalyptus.mjs';
+import { createTreeCard, treeCardCamera, usesCard } from '../landscape/tree-cards.js';
 
-export const HERO_M = 34, NEAR_M = 150, FILL_M = 90, MID_M = 560, FAR_M = 1250, EDGE_M = 2600;
+export const HERO_M = 34, NEAR_M = 150, FILL_M = 90, CARD_M = 230, LOW_CARD_M = 120, MID_M = 560, FAR_M = 1250, EDGE_M = 2600;
 const TILE = 400;
 /** Far crown colour per species (sRGB), the mean of each model's lit foliage. */
 const LOBE = {
@@ -41,12 +44,64 @@ export function parkDrives() {
   });
 }
 
-export function createGroves(scene, groundFn, clearTreeSite) {
+/** The tree models, their materials and their cards: [{ bark, leaves, barkMat, leafMat }] by level, per species and variant. */
+let modelsPromise = null;
+function treeModels(low) { return modelsPromise ??= loadModels(low).catch((e) => { modelsPromise = null; throw e; }); }
+async function loadModels(low) {
+  const tex = new Map(), loader = new T.TextureLoader();
+  const vegTex = (file, colour, repeat = true) => {
+    if (!tex.has(file)) {
+      const t = loader.load(CITY_ASSET_ROOT + 'textures/vegetation/' + file);
+      t.flipY = false; t.colorSpace = colour ? T.SRGBColorSpace : T.NoColorSpace; t.anisotropy = 8;
+      if (repeat) t.wrapS = t.wrapT = T.RepeatWrapping;
+      tex.set(file, t);
+    }
+    return tex.get(file);
+  };
+  const fetchTree = (name) => fetch(CITY_ASSET_ROOT + 'models/vegetation/' + name + '.glb').then((r) => { if (!r.ok) throw new Error(name + ' ' + r.status); return r.arrayBuffer(); }).then(readTreeGlb);
+  const model = (name) => Promise.all(['', '_lod1', '_lod2'].map((l) => fetchTree(name + l)));
+  const [cypress, pine, round, spreading] = await Promise.all(['conifer-cypress', 'conifer-pine', 'broadleaf-round', 'broadleaf-spreading'].map(model));
+  // tree-leaves (2026-11-30): the shared leaf look (src/render/leaf-look.ts), as on the Panhandle
+  const leafMat = (file, normal, tint, look = {}) => leafLook(new T.MeshStandardMaterial({ map: vegTex(file, true, false), normalMap: vegTex(normal, false, false), normalScale: new T.Vector2(0.45, 0.45), vertexColors: true, alphaTest: 0.42, side: T.DoubleSide, roughness: 0.9, color: tint }), { grade: leafGrade(file), comb: low ? '' : file.includes('conifer') ? 'needles' : 'leaves', sky: 3, wrap: 0.9, ...look });
+  const fills = new Map();
+  const fillMat = (m) => { if (!fills.has(m)) fills.set(m, leafLook(new T.MeshStandardMaterial({ map: m.map, normalMap: m.normalMap, normalScale: m.normalScale, vertexColors: true, alphaTest: 0.42, side: T.DoubleSide, roughness: 0.95, color: m.color.clone().multiplyScalar(0.72) }), { through: 0.6, wrap: 0.6, sky: 3, grade: m.userData.fcLeafGrade })); return fills.get(m); };
+  const barkMat = (file, normal) => new T.MeshStandardMaterial({ map: vegTex(file, true), normalMap: vegTex(normal, false), vertexColors: true, roughness: 0.95 });
+  const fromGlb = (lods, leaf) => lods.map((l) => ({ bark: l.bark, leaves: l.leaves, barkMat: barkMat(l.images.bark.map, l.images.bark.normalMap), leafMat: leaf ?? leafMat(l.images.leaves.map, l.images.leaves.normalMap, 0xffffff) }));
+  const geo = (o) => { const g = new T.BufferGeometry(); for (const k of ['position', 'normal', 'uv', 'color']) g.setAttribute(k, new T.BufferAttribute(o[k], k === 'uv' ? 2 : 3)); g.setIndex(new T.BufferAttribute(o.index, 1)); g.computeBoundingSphere(); g.computeBoundingBox(); return g; };
+  const eucBark = barkMat('bark-plane.webp', 'bark-plane-normal.webp'), eucLeaf = leafMat('leaf-atlas-broadleaf.webp', 'leaf-atlas-broadleaf-normal.webp', 0xbfcaa6);
+  const euc = [0, 1, 2].map((v) => ['hero', 'near', 'far'].map((lv) => { const e = eucalyptus(v, lv, 36); return { bark: geo(e.bark), leaves: bendLeafNormals(geo(e.leaves), { amount: 0.45, occlusion: 0.3 }), barkMat: eucBark, leafMat: eucLeaf }; }));
+  const cyprLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xb6c8a4, { through: 1.1, sky: 4.4 });
+  const pineLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xd0dcbc, { through: 1.1, sky: 4.4 });
+  for (const lods of [cypress, pine, round, spreading]) lods.forEach((l, i) => bendLeafNormals(l.leaves, { amount: i < 2 ? 0.75 : 0.5, occlusion: i < 2 ? 0.42 : 0.2 }));
+  const sets = { eucalyptus: euc, cypress: [fromGlb(cypress, cyprLeaf)], pine: [fromGlb(pine, pineLeaf)], round: [fromGlb(round)], spreading: [fromGlb(spreading)] };
+  const cards = new Map();
+  /** The picture of the full model, with its darker inner foliage as the near levels have it. */
+  const cardOf = (sp, v, height, low) => {
+    const key = sp + v;
+    if (!cards.has(key)) {
+      const [full, light] = sets[sp][v], parts = [{ geometry: full.bark, material: full.barkMat, shade: 0.6 }, { geometry: full.leaves, material: full.leafMat }];
+      if (sp !== 'eucalyptus') parts.push({ geometry: light.leaves.clone().applyMatrix4(new T.Matrix4().compose(new T.Vector3(0, -height * 0.05, 0), new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), 1.9), new T.Vector3(0.84, 0.92, 0.84))), material: fillMat(full.leafMat) });
+      cards.set(key, createTreeCard(parts, { name: `forest ${sp}.${v}`, size: low ? 96 : 192, tone: 1, look: { through: 1, wrap: 0.5, sky: sp === 'cypress' || sp === 'pine' ? 4.4 : 3 } }));
+    }
+    return cards.get(key);
+  };
+  return { sets, fillMat, cardOf };
+}
+
+/** The trees of Golden Gate Park. */
+export function createGroves(scene, groundFn, clearTreeSite, { low = false } = {}) {
+  return createForest(scene, groundFn, plantPark(samples, treeClear(parkDrives()), infill, clearTreeSite), { name: 'Golden Gate Park', center: [-7770, 2900], half: [2600, 650], low });
+}
+
+/**
+ * A forest: trees [{ x, z, species, height, seed }] in the rectangle center +- half, drawn out to `edge` metres.
+ * Forests share their models, materials and cards.
+ */
+export function createForest(scene, groundFn, trees, { name, center, half, low = false, edge: edgeM = EDGE_M }) {
   const passCull = scene?.isScene ? passCullFor(scene) : null;
   const cull = (m) => { if (passCull) cullInstances(m, passCull); return m; };
-  const root = new T.Group(); root.name = 'Golden Gate Park trees';
+  const root = new T.Group(); root.name = name + ' trees';
   scene.add(root);
-  const trees = plantPark(samples, treeClear(parkDrives()), infill, clearTreeSite);
   const tiles = new Map();
   for (const t of trees) {
     const k = Math.floor(t.x / TILE) + ',' + Math.floor(t.z / TILE);
@@ -55,7 +110,11 @@ export function createGroves(scene, groundFn, clearTreeSite) {
   }
   const info = { trees: trees.length, levels: [0, 0, 0, 0, 0], loaded: false };
   let models = null, far = null, lastEye = null, lastAt = 0;
-  const ground = groundFn;
+  // Heights are kept, and one in eight is read again at each sort: tiles that load later correct the ground.
+  let sorts = 0;
+  trees.forEach((t, i) => { t.slot = i; });
+  const poses = new Float32Array(trees.length * 16), tints = new Float32Array(trees.length * 3), poseY = new Float64Array(trees.length).fill(NaN);
+  const ground = (t) => (t.y === undefined || t.slot % 8 === sorts % 8 ? (t.y = groundFn(t.x, t.z)) : t.y);
 
   // --- far crowns: lit lobes and a trunk, built at once so the park reads from the air at start ---
   {
@@ -72,60 +131,52 @@ export function createGroves(scene, groundFn, clearTreeSite) {
     const leaf = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     const near = new T.InstancedMesh(lobe(1), leaf, trees.length * 2), edge = new T.InstancedMesh(lobe(0), leaf, trees.length);
     const trunks = new T.InstancedMesh(new T.CylinderGeometry(0.6, 1, 1, 5, 1, true).translate(0, 0.5, 0), new T.MeshStandardMaterial({ color: 0x7a6a58, roughness: 1 }), trees.length);
-    for (const m of [near, edge, trunks]) { m.count = 0; m.name = 'Golden Gate Park far trees'; root.add(m); cull(m); }
+    for (const m of [near, edge, trunks]) { m.count = 0; m.name = name + ' far trees'; root.add(m); cull(m); }
     far = { near, edge, trunks };
   }
 
-  // --- the models: loaded once, on first update near the park ---
+  // --- the models: loaded once for all forests, on the first update near one ---
   async function load() {
-    const tex = new Map(), loader = new T.TextureLoader();
-    const vegTex = (file, colour, repeat = true) => {
-      if (!tex.has(file)) {
-        const t = loader.load(CITY_ASSET_ROOT + 'textures/vegetation/' + file);
-        t.flipY = false; t.colorSpace = colour ? T.SRGBColorSpace : T.NoColorSpace; t.anisotropy = 8;
-        if (repeat) t.wrapS = t.wrapT = T.RepeatWrapping;
-        tex.set(file, t);
-      }
-      return tex.get(file);
-    };
-    const fetchTree = (name) => fetch(CITY_ASSET_ROOT + 'models/vegetation/' + name + '.glb').then((r) => { if (!r.ok) throw new Error(name + ' ' + r.status); return r.arrayBuffer(); }).then(readTreeGlb);
-    const model = (name) => Promise.all(['', '_lod1', '_lod2'].map((l) => fetchTree(name + l)));
-    const [cypress, pine, round, spreading] = await Promise.all(['conifer-cypress', 'conifer-pine', 'broadleaf-round', 'broadleaf-spreading'].map(model));
-    // tree-leaves (2026-11-30): the shared leaf look (src/render/leaf-look.ts), as on the Panhandle
-    const leafMat = (file, normal, tint, look = {}) => leafLook(new T.MeshStandardMaterial({ map: vegTex(file, true, false), normalMap: vegTex(normal, false, false), normalScale: new T.Vector2(0.45, 0.45), vertexColors: true, alphaTest: 0.42, side: T.DoubleSide, roughness: 0.9, color: tint }), look);
-    const fills = new Map();
-    const fillMat = (m) => { if (!fills.has(m)) fills.set(m, leafLook(new T.MeshStandardMaterial({ map: m.map, normalMap: m.normalMap, normalScale: m.normalScale, vertexColors: true, alphaTest: 0.42, side: T.DoubleSide, roughness: 0.95, color: m.color.clone().multiplyScalar(0.62) }), { through: 0.35, wrap: 0.3 })); return fills.get(m); };
-    const barkMat = (file, normal) => new T.MeshStandardMaterial({ map: vegTex(file, true), normalMap: vegTex(normal, false), vertexColors: true, roughness: 0.95 });
-    const fromGlb = (lods, leaf) => lods.map((l) => ({ bark: l.bark, leaves: l.leaves, barkMat: barkMat(l.images.bark.map, l.images.bark.normalMap), leafMat: leaf ?? leafMat(l.images.leaves.map, l.images.leaves.normalMap, 0xffffff) }));
-    const geo = (o) => { const g = new T.BufferGeometry(); for (const k of ['position', 'normal', 'uv', 'color']) g.setAttribute(k, new T.BufferAttribute(o[k], k === 'uv' ? 2 : 3)); g.setIndex(new T.BufferAttribute(o.index, 1)); g.computeBoundingSphere(); g.computeBoundingBox(); return g; };
-    const eucBark = barkMat('bark-plane.webp', 'bark-plane-normal.webp'), eucLeaf = leafMat('leaf-atlas-broadleaf.webp', 'leaf-atlas-broadleaf-normal.webp', 0xbfcaa6);
-    const euc = [0, 1, 2].map((v) => ['hero', 'near', 'far'].map((lv) => { const e = eucalyptus(v, lv, 36); return { bark: geo(e.bark), leaves: bendLeafNormals(geo(e.leaves), { amount: 0.45, occlusion: 0.3 }), barkMat: eucBark, leafMat: eucLeaf }; }));
-    const cyprLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xb6c8a4, { through: 0.9, sky: 2.4 });
-    const pineLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xd0dcbc, { through: 0.9, sky: 2.4 });
-    for (const lods of [cypress, pine, round, spreading]) lods.forEach((l, i) => bendLeafNormals(l.leaves, { amount: i < 2 ? 0.75 : 0.5, occlusion: i < 2 ? 0.42 : 0.2 }));
-    const sets = { eucalyptus: euc, cypress: [fromGlb(cypress, cyprLeaf)], pine: [fromGlb(pine, pineLeaf)], round: [fromGlb(round)], spreading: [fromGlb(spreading)] };
-    const cap = new Map();
-    for (const t of trees) { const k = t.species + ':' + (t.seed % sets[t.species].length); cap.set(k, (cap.get(k) ?? 0) + 1); }
+    const { sets, fillMat, cardOf } = await treeModels(low);
+    // Room for each model: all its trees as pictures, but only the most that can stand within MID_M as solid trees.
+    const cap = new Map(), solid = new Map(), reach = Math.ceil(MID_M / TILE);
+    const kind = (t) => t.species + ':' + (t.seed % sets[t.species].length);
+    for (const t of trees) cap.set(kind(t), (cap.get(kind(t)) ?? 0) + 1);
+    const tileKinds = new Map([...tiles].map(([k, tile]) => { const m = new Map(); for (const t of tile.trees) m.set(kind(t), (m.get(kind(t)) ?? 0) + 1); return [k, m]; }));
+    const keys = [...tiles.keys()].map((k) => k.split(',').map(Number));
+    const [x0, x1, z0, z1] = [Math.min(...keys.map((k) => k[0])), Math.max(...keys.map((k) => k[0])), Math.min(...keys.map((k) => k[1])), Math.max(...keys.map((k) => k[1]))];
+    for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) {
+      const sum = new Map();
+      for (let p = -reach; p <= reach; p++) for (let q = -reach; q <= reach; q++) for (const [k, n] of tileKinds.get((i + p) + ',' + (j + q)) ?? []) sum.set(k, (sum.get(k) ?? 0) + n);
+      for (const [k, n] of sum) solid.set(k, Math.max(solid.get(k) ?? 0, n));
+    }
     models = {};
     for (const [sp, variants] of Object.entries(sets)) {
       models[sp] = variants.map((lods, v) => {
-        const n = cap.get(sp + ':' + v) ?? 0;
+        const n = cap.get(sp + ':' + v) ?? 0, near = solid.get(sp + ':' + v) ?? 0;
         const box = new T.Box3().copy(lods[0].bark.boundingBox).union(lods[0].leaves.boundingBox);
         const variant = { height: box.max.y - Math.max(0, box.min.y), levels: [] };
         if (!n) return variant;
         variant.levels = lods.map((lod, level) => {
-          const bark = new T.InstancedMesh(lod.bark, lod.barkMat, n), leaves = new T.InstancedMesh(lod.leaves, lod.leafMat, n);
-          for (const m of [bark, leaves]) { m.count = 0; m.name = `Golden Gate Park tree ${sp}.${v} level ${level}`; m.castShadow = level < 2; root.add(m); cull(m); }
+          const bark = new T.InstancedMesh(lod.bark, lod.barkMat, near), leaves = new T.InstancedMesh(lod.leaves, lod.leafMat, near);
+          for (const m of [bark, leaves]) { m.count = 0; m.name = `${name} tree ${sp}.${v} level ${level}`; m.castShadow = level < 2; root.add(m); cull(m); }
           let fill = null;
           if (sp !== 'eucalyptus' && level < 2) {
-            fill = new T.InstancedMesh(lods[1].leaves, fillMat(lod.leafMat), n);
+            fill = new T.InstancedMesh(lods[1].leaves, fillMat(lod.leafMat), near);
             fill.count = 0; fill.name = bark.name + ' fill'; root.add(fill); cull(fill);
           }
           return { bark, leaves, fill };
         });
+        {
+          variant.card = cardOf(sp, v, variant.height, low);
+          const m = variant.cardMesh = new T.InstancedMesh(variant.card.geometry, variant.card.material, n);
+          m.instanceColor = new T.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3);
+          m.count = 0; m.visible = false; m.name = `${name} tree ${sp}.${v} card`; root.add(m); cull(m);
+        }
         return variant;
       });
     }
+    root.add(treeCardCamera(() => { lastEye = null; }));
     info.loaded = true; lastEye = null;
   }
 
@@ -149,24 +200,31 @@ export function createGroves(scene, groundFn, clearTreeSite) {
     }
   }
   function bucket(eye) {
-    const counts = [0, 0, 0, 0, 0];
+    const counts = [0, 0, 0, 0, 0], cardM = low ? LOW_CARD_M : CARD_M; sorts++;
     if (models) for (const variants of Object.values(models)) for (const v of variants) for (const l of v.levels) { l.bark.count = 0; l.leaves.count = 0; if (l.fill) l.fill.count = 0; }
+    const cards = []; let carded = 0;
+    if (models) for (const variants of Object.values(models)) for (const v of variants) if (v.cardMesh) { v.cardMesh.count = 0; cards.push(v.cardMesh); }
     far.near.count = 0; far.edge.count = 0; far.trunks.count = 0;
     for (const tile of tiles.values()) {
       const td = Math.hypot(tile.x - eye.x, tile.z - eye.z) - TILE * 0.71;
-      if (Math.hypot(Math.max(0, td), eye.y - 80) > EDGE_M) continue;
+      if (Math.hypot(Math.max(0, td), eye.y - 80) > edgeM) continue;
       for (const t of tile.trees) {
-        const y = ground(t.x, t.z), d = Math.hypot(t.x - eye.x, y + t.height * 0.4 - eye.y, t.z - eye.z);
-        if (d > EDGE_M) continue;
+        const y = ground(t), d = Math.hypot(t.x - eye.x, y + t.height * 0.4 - eye.y, t.z - eye.z);
+        if (d > edgeM) continue;
         const level = d < HERO_M ? 0 : d < NEAR_M ? 1 : d < MID_M ? 2 : d < FAR_M ? 3 : 4;
         const variant = models?.[t.species][t.seed % models[t.species].length];
-        if (level > 2 || !variant?.levels.length) { farTree(t, y, d); counts[Math.max(3, level)]++; continue; }
-        const k = t.height / variant.height, w = k * groveSpread(t);
-        q.setFromAxisAngle(yAxis, (t.seed % 628) / 100);
-        mtx.compose(pos.set(t.x, y - 0.15, t.z), q, scl.set(w, k, w));
+        const card = d > cardM && variant?.card?.ready() && usesCard(eye.y, y, t.height, Math.hypot(t.x - eye.x, t.z - eye.z));
+        if (!card && (level > 2 || !variant?.levels.length)) { farTree(t, y, d); counts[Math.max(3, level)]++; continue; }
+        const k = t.height / variant.height, w = k * groveSpread(t), at = t.slot * 16;
+        if (poseY[t.slot] !== y) { // (a tree is posed once: thousands are sorted each time)
+          poseY[t.slot] = y;
+          mtx.compose(pos.set(t.x, y - 0.15, t.z), q.setFromAxisAngle(yAxis, (t.seed % 628) / 100), scl.set(w, k, w)).toArray(poses, at);
+          const ta = ((t.seed * 7919) % 1000) / 1000, tl = 0.9 + 0.18 * (((t.seed * 104729) % 1000) / 1000);
+          c.setRGB(tl * (0.94 + 0.12 * ta), tl, tl * (1.04 - 0.1 * ta)).toArray(tints, t.slot * 3); // a small tint change for each tree
+        }
+        mtx.fromArray(poses, at); c.fromArray(tints, t.slot * 3);
+        if (card) { const m = variant.cardMesh; m.setColorAt(m.count, c); m.setMatrixAt(m.count++, mtx); counts[level]++; carded++; continue; }
         const m = variant.levels[level];
-        const ta = ((t.seed * 7919) % 1000) / 1000, tl = 0.9 + 0.18 * (((t.seed * 104729) % 1000) / 1000);
-        c.setRGB(tl * (0.94 + 0.12 * ta), tl, tl * (1.04 - 0.1 * ta)); // a small tint change for each tree
         m.leaves.setColorAt(m.leaves.count, c); if (m.fill) m.fill.setColorAt(m.fill.count, c);
         m.bark.setMatrixAt(m.bark.count++, mtx); m.leaves.setMatrixAt(m.leaves.count++, mtx);
         if (m.fill && d < FILL_M) {
@@ -179,16 +237,17 @@ export function createGroves(scene, groundFn, clearTreeSite) {
     }
     if (models) for (const variants of Object.values(models)) for (const v of variants) for (const l of v.levels) for (const m of [l.bark, l.leaves, l.fill]) if (m) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; m.visible = m.count > 0; }
     for (const m of [far.near, far.edge, far.trunks]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; m.visible = m.count > 0; }
-    info.levels = counts;
+    for (const m of cards) { m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; m.visible = m.count > 0; }
+    info.levels = counts; info.cards = carded;
   }
   let loading = false;
   return {
     group: root,
     update(eye) {
-      const near = Math.hypot(Math.max(0, Math.abs(eye.x + 7770) - 2600), Math.max(0, Math.abs(eye.z - 2900) - 650)) < EDGE_M + 200;
+      const near = Math.hypot(Math.max(0, Math.abs(eye.x - center[0]) - half[0]), Math.max(0, Math.abs(eye.z - center[1]) - half[1])) < edgeM + 200;
       root.visible = near;
       if (!near) return;
-      if (!models && !loading) { loading = true; load().catch((e) => console.warn('[golden-gate-park] trees', e)); }
+      if (!models && !loading) { loading = true; load().catch((e) => console.warn('[forest]', name, e)); }
       const now = performance.now();
       if (!lastEye || Math.hypot(eye.x - lastEye.x, eye.y - lastEye.y, eye.z - lastEye.z) > 8 || now - lastAt > 1000 || (models && !info.bucketedModels)) {
         lastEye = eye.clone(); lastAt = now; bucket(eye); if (models) info.bucketedModels = true;
