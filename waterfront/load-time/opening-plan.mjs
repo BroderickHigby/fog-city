@@ -20,14 +20,15 @@ export const OPENING = Object.freeze({
     'assets/cab-grid-*.glb', // the race taxi with its detail maps at 512 px (load-time/cab-pack.mjs)
     'assets/cab-contact-shadow-*.png',
     'assets/urban_street_01_512-*.hdr',
-    'assets/ferry-preview-*.glb',
     'assets/street-tables-start-*.bin', // the street data, packed (load-time/street-tables.mjs)
-    'assets/walk-0-*.bin', // the walkers' animation, packed (load-time/crowd-pack.mjs)
-    'assets/walk-1-*.bin',
-    'city-assets/models/street/signal-kit.glb',
     'city-assets/tiles/sf/manifest.json',
   ],
   late: [
+    // Asked for once the taxi and the sky picture are in (load-time/after-downloads.mjs).
+    'assets/ferry-preview-*.glb',
+    'assets/walk-0-*.bin', // the walkers' animation, packed (load-time/crowd-pack.mjs)
+    'assets/walk-1-*.bin',
+    'city-assets/models/street/signal-kit.glb',
     'assets/walking-dog-*.glb',
     'assets/grid-fleet-*.glb', // the far cars of the race grid (load-time/grid-fleet.mjs)
     'city-assets/models/humanoid-crowd.glb',

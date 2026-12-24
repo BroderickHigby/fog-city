@@ -208,8 +208,9 @@ await build({
               // The other street tiles and records: asked for at the city mark, or at once by starts away from the Ferry Building.
               rest: late('${restName}', ${restColliders.length}),
               restTables: late('${restTableName}', ${restTables.length}),
-              walks: ${JSON.stringify(walks)}.map(({file, size}) =>
-                inflate(get('./assets/' + file, {priority: 'low'}), size, 'assets/' + file))
+              // The walkers' animation, asked for once 'after' resolves (the taxi and the sky picture are in).
+              walks: after => ${JSON.stringify(walks)}.map(({file, size}) => Promise.resolve(after).then(() =>
+                inflate(get('./assets/' + file, {priority: 'low'}), size, 'assets/' + file)))
             });
           };` }];
       },
