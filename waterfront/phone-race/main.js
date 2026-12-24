@@ -48,6 +48,7 @@ import { createHud } from './hud.js';
 import { createCredits } from './credits.js';
 import { createResults } from './results.mjs';
 import { helpHands } from './help.mjs';
+import { createBuzz } from './buzz.mjs';
 import { createSizes } from './governor.mjs';
 import { watchGraphics } from './graphics-lost.mjs';
 import { createSound } from './sound.js';
@@ -148,7 +149,7 @@ async function boot() {
   Object.assign(follow.rig, PLAYER_RIG);
   const sprung = createBodyFilter();
   const fx = follow.race = { on: 0, drift: 0, swing: 0, kick: 0, fov: 0, shake: 0, slide: 0, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, seconds: 0 };
-  const controls = createControls({ steer: $('steer'), buttons: [...document.querySelectorAll('#hands button')] }), brakes = document.querySelector('#hands [data-pedal="brake"]');
+  const controls = createControls({ steer: $('steer'), buttons: [...document.querySelectorAll('#hands button')] }), brakes = document.querySelector('#hands [data-pedal="brake"]'), buzz = createBuzz({ on: !drives });
 
   const began = performance.now(), IDLE = Object.freeze({ throttle: 0, brake: 1, steer: 0, drift: false, boost: false });
   let last = began, waiting = 0, held = false, reset = true, input = IDLE, clock = 0, over = 0, done = false, padA = false, padMenu = false, rounds = 0;
@@ -181,7 +182,8 @@ async function boot() {
     sound.step(race.car, race.phase === 'race' ? input : IDLE, race, DT);
     for (const e of race.events) {
       if (e.type === 'back') reset = true;
-      if (e.type === 'hit') fx.shake = Math.min(1, e.speed / 14);
+      if (e.type === 'hit') { fx.shake = Math.min(1, e.speed / 14); buzz(.2 + e.speed / 16); }
+      if (e.type === 'boost') buzz(.35); if (e.type === 'go') buzz(.5);
       if (e.type === 'finish') { hud.finish(race.place, race.seconds, results.finish(race.place, race.seconds, race.size)); rivalsDrive(); hud.show('finish'); trace.step('finish', { round: rounds, place: race.place, seconds: +race.seconds.toFixed(1) }); over = 0; }
     }
     if (race.phase === 'done') { over += DT; if (drives && over > 4 && !done) go(); }

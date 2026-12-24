@@ -53,6 +53,8 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
   /// trace-before.jsonl from the launch before. For a look from a connected Mac. Nothing leaves the device.
   private var traceFile: FileHandle?
   private let clock = ISO8601DateFormatter()
+  /// A knock in the hand for a hit, a boost and the start (PageBridge.buzz). An iPad has no motor for it: nothing happens.
+  private lazy var knock = UIImpactFeedbackGenerator(style: .medium)
 
   override var prefersStatusBarHidden: Bool { true }
   /// Keep both landscape directions on iPhone and for store screenshots. iPad can multitask.
@@ -292,6 +294,10 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
     }
     if let line = PageBridge.trace(from: message.body) {
       traceFile?.write(Data((clock.string(from: Date()) + " " + line + "\n").utf8))
+      return
+    }
+    if let strength = PageBridge.buzz(from: message.body) {
+      knock.impactOccurred(intensity: strength)
       return
     }
     guard let line = PageBridge.line(from: message.body), pageErrors.count < 8,

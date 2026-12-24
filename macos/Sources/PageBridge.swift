@@ -84,6 +84,13 @@ enum PageBridge {
         return String(detail.prefix(600))
     }
 
+    /// How strong a knock in the hand the small phone game asks for (waterfront/phone-race/buzz.mjs), 0 to 1, or nil.
+    static func buzz(from body: Any) -> Double? {
+        guard let fields = body as? [String: Any], fields["kind"] as? String == "buzz",
+              let detail = fields["detail"] as? String, let strength = Double(detail), strength.isFinite else { return nil }
+        return min(1, max(0, strength))
+    }
+
     /// True for the message that the page's first picture is on the screen. An app that shows a view of its own
     /// until then takes it away now: the document can be complete some seconds before WebKit draws it.
     static func painted(_ body: Any) -> Bool {

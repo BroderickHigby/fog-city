@@ -136,6 +136,10 @@ final class GameSiteTests: XCTestCase {
     XCTAssertFalse(PageBridge.painted(["kind": "error", "detail": "x"]))
     XCTAssertFalse(PageBridge.painted("text"))
     XCTAssertNil(PageBridge.line(from: "text"))
+    XCTAssertEqual(PageBridge.buzz(from: ["kind": "buzz", "detail": "0.60"]), 0.6)
+    XCTAssertEqual(PageBridge.buzz(from: ["kind": "buzz", "detail": "7"]), 1)
+    XCTAssertNil(PageBridge.buzz(from: ["kind": "buzz", "detail": "hard"]))
+    XCTAssertNil(PageBridge.buzz(from: painted))
   }
 
   func testPageScriptNamesTheApp() {
