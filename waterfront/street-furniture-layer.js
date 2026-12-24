@@ -31,7 +31,6 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { CHUNK_M } from './neighborhood-curbs.mjs';
 import { FURNITURE_KINDS, planFurniture, hash01 } from './street-furniture-plan.mjs';
-import { knockMass } from './knockables/knocks.mjs';
 import { knockedMatrix } from './knockables/pose.js';
 // The light kinds a car knocks over (knockables/knocks.mjs); before, the car drove through every item here.
 const KNOCKED_HERE = new Set(['litter-bin', 'bench', 'news-rack', 'bike-rack']);
@@ -111,8 +110,7 @@ export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, 
       const out = [];
       for (const item of items) {
         if (!KNOCKED_HERE.has(item.kind) || Math.abs(item.x - point.x) > reach + 1 || Math.abs(item.z - point.z) > reach + 1 || !kept(item)) continue;
-        const [w, , d] = FURNITURE_KINDS[item.kind].size;
-        out.push({ key: 'layer:' + item.key, kind: item.kind, x: item.x, z: item.z, y: item.y, yaw: item.yaw, r: Math.max(w, d) / 2, mass: knockMass(item.kind) });
+        out.push({ key: 'layer:' + item.key, kind: item.kind, x: item.x, z: item.z, y: item.y, yaw: item.yaw });
       }
       return out;
     },
@@ -189,7 +187,7 @@ export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, 
         list.forEach((item, n) => {
           const knocked = knocks?.pose('layer:' + item.key);
           rotation.setFromAxisAngle(up, item.yaw);
-          if (knocked) knockedMatrix(knocked, item.yaw, Math.min(FURNITURE_KINDS[item.kind].size[2], FURNITURE_KINDS[item.kind].size[0]) / 2 + 0.05, matrix);
+          if (knocked) knockedMatrix(knocked, matrix);
           else matrix.compose(at.set(item.x, item.y, item.z), rotation, one);
           target.setMatrixAt(n, matrix);
           if (target.userData.paint) target.setColorAt(n, PAINT[Math.floor(hash01(item.key) * PAINT.length)]);

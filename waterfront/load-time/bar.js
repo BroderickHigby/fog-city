@@ -1,7 +1,7 @@
-// The loading bar under the start button: how much of the wait for the first frame is behind the
-// player. ./progress.mjs is the model (and says what the bar means); this file feeds it what the
-// page can measure and draws it. It runs with the first small script of the page
-// (waterfront/menu-starts/index.js), seconds before the game module.
+// The loading bar, at the bottom of the loading photo or under the start button: how much of the
+// wait for the first frame is behind the player. ./progress.mjs is the model (and says what the bar
+// means); this file feeds it what the page can measure and draws it. It runs with the first small
+// script of the page (waterfront/menu-starts/index.js), seconds before the game module.
 //
 // A web visit can wait at the platform choice (menu-starts/online.js): the city's files are asked
 // for only at Play Online, when online.js calls window.__fcStartPacks (build.mjs). The bar starts
@@ -22,6 +22,7 @@
 import { createLoadProgress, DEFAULT_RATE, STAGES, WEBKIT } from './progress.mjs';
 import { countStreams, loadSignals } from './signals.mjs';
 import { onlineStartMs } from '../menu-starts/online.js';
+import { inLoadingPhoto } from '../menu-starts/loading-photo.mjs';
 
 const STORE = 'fogCityLoadBar';
 /** Bodies of the plan's files of this size or more are counted as they arrive. */
@@ -89,7 +90,11 @@ function begin() {
   bar.setAttribute('aria-valuenow', '0');
   const fill = document.createElement('i');
   bar.append(fill);
-  status.before(bar);
+  // Under the loading photo the bar stands alone at the bottom of the screen (menu-starts/loading-photo.mjs,
+  // which made this box as the photo began); in the menu it stands under the start button.
+  const dock = inLoadingPhoto() ? document.getElementById('load-dock') : null;
+  if (dock) dock.append(bar);
+  else status.before(bar);
 
   // ---------------------------------------------------------------- what the start downloads
   const plan = window.__fcOpeningPlan ?? null;

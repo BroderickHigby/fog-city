@@ -1,107 +1,278 @@
-// Light street objects a car knocks over (drive notes 2026-11-29, item 3: "I should be able to knock
-// over trash cans and stuff like that"). Pure and deterministic: no three.js, no clock.
+// Street objects a car moves (owner, 2026-11-29: "I should be able to knock over trash cans and stuff
+// like that"; 2026-12-24: "when you run into a food cart, the food cart should move"). Pure and
+// deterministic: no three.js, no clock.
 //
-// Before: signs and lamp posts toppled (breakable-props.mjs), three work-zone cones slid
-// (roadside.js); the street furniture kit's litter bins, benches, bike racks and news racks stopped
-// a car like a wall, and the furniture layer's bins, benches, news racks and bike racks and the cafe
-// patio sets were not in the car's way at all (it drove through them).
-// Now each of those light objects is a knockable: when the car's body reaches one, the object is
-// thrown off along the car's path and to the side it was struck on, hops, tumbles and slides to rest
-// on its side; the car keeps its grip and loses (1 + e) m / (M + m) of its speed (2 to 5%, at most
-// KNOCK.most). Heavy street objects stay as they were: concrete planters, cabinets, bus shelters,
-// hydrants, signal posts, bollards. People are never knocked: this is objects only.
+// Every object is a solid box with a real weight and size from one table (weights.mjs) that slides,
+// tips and tumbles (body.mjs). When the car's body reaches one, the two trade momentum at the bumper:
+//   - a cone or a crate flies and the car hardly feels it;
+//   - a loaded cart shoves back: the car loses what the cart gains, off `speed` and `lateral` only
+//     (grip, springs and the car's weight belong to race/car-step.mjs and suspension.mjs);
+//   - a tall object struck low tips back over the hood, a low one slides;
+//   - an object made of parts (a market table and its fruit trays) comes apart.
+// Loose objects bounce off walls, knock on the lighter things they run into, and stop short of people:
+// this is objects only, nobody is ever hit. What is built into the ground (planters, cabinets, bus
+// shelters, bollards) is not here and stops the car as before.
 //
-// Sources (the furniture kit, the furniture layer, the patio layer) register a `near(point, reach)`
-// that lists their knockable items { key, x, z, y, r, mass, yaw }, and draw a knocked item at
-// pose(key) instead of its place.
+// Sources (the furniture kit, the furniture layer, the patio layer, the market stalls) register a
+// `near(point, reach)` that lists their items:
+//   { key, kind, x, z, y, yaw }     its place: the middle of its base, its turn about +y
+//   size, kg                        when they are not the table's
+//   feet: [{ x, z, r }]             the circles the car must reach, when it is not its whole outline (a
+//                                   canopy stands on four legs)
+//   parts: [{ key, kind, x, y, z, yaw, size }]  what comes off it when it is struck (y: the part's base)
+// and draw a loose item at pose(key) instead of its place (pose.js).
 import { CAR } from '../../src/sim/car.ts';
+import { makeBody, moveBody, push, give, velocityAt, reach as halfReach, middle, span, tiltOf, wake } from './body.mjs';
+import { weightOf, footprint, HEAVY_KG } from './weights.mjs';
 
 export const KNOCK = Object.freeze({
-  /** Restitution of the hit and the most of its speed a car loses to one object. */
-  restitution: 0.3, most: 0.08,
-  /** An object leaves at 0.8 of the car's speed, steered out to the side so the car does not run it down again, at least
-   * `least` and at most `fastest` m/s, and out to the side (`side`, at least `sideLeast` of it). */
-  launch: 0.8, least: 1.5, fastest: 18,
-  side: 1, sideLeast: 0.75,
-  /** Hop: vertical speed per m/s of the hit, and its cap (m/s). */
-  hop: 0.08, hopBase: 0.8, hopMost: 2.8,
-  /** Tumble rate per m/s of the hit (rad/s), its cap, and the tilt it comes to rest at (on its side). */
-  spin: 0.3, spinBase: 3, spinMost: 10, rest: Math.PI / 2,
-  /** Sliding and tumbling friction on the ground (m/s^2) and the speed it stops under. */
-  friction: 12, stop: 0.25,
-  gravity: 9.81,
-  /** Masses (kg) by kind; an unknown kind is 40 kg. */
-  mass: Object.freeze({ 'litter-bin': 45, bench: 70, 'bench-city': 65, 'bench-promenade': 90, 'news-rack': 35, 'news-rack-row': 120, 'bike-rack': 25, 'bike-rack-u': 30, 'bike-rack-ring': 15, cone: 4, patio: 45 }),
+  /** Restitution of a slow hit; a fast one crushes instead of bouncing (full up to `crush` m/s). */
+  restitution: 0.3, crush: 14,
+  /** The bumper's height over the road, and how high the car's body reaches (m). */
+  bumper: 0.5, hood: 1.3,
+  /** The most speed one hit gives an object (m/s): past it the energy goes into bending it. */
+  fastest: 24,
+  /** The nose sheds light things to the side it struck them on, so the car does not run them down again:
+   * the push to the side, as a share of the push ahead, for a light (`lightKg`) and a heavy (`heavyKg`) object. */
+  shed: 0.6, shedHeavy: 0.3, lightKg: 60, heavyKg: 220, sideLeast: 0.6,
+  /** Upward speed a light object takes from the sloped nose, per m/s of the hit, and its cap. */
+  hop: 0.07, hopMost: 2.4,
+  /** The car's next blow to the same loose object, s; heavier than this, it never sinks into the car. */
+  again: 0.12, pushedKg: 12,
+  /** Loose objects further than this from the car and still moving are put to rest where they are (m). */
+  forget: 150,
+  /** At most this many objects move at once; the oldest stops first. */
+  most: 40,
 });
 /** The kinds the knockables take over (from the furniture kit and the furniture layer). */
-export const KNOCKABLE_KINDS = Object.freeze(Object.keys(KNOCK.mass));
-export const knockMass = (kind) => KNOCK.mass[kind] ?? 40;
+export const KNOCKABLE_KINDS = Object.freeze(['litter-bin', 'bench', 'bench-city', 'bench-promenade', 'news-rack', 'news-rack-row', 'bike-rack', 'bike-rack-u', 'bike-rack-ring']);
+export const knockMass = (kind) => weightOf(kind).kg;
 
-export function createKnocks() {
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+/** A steady number in [-1, 1) from a key: how one part scatters differently from the next. */
+function scatter(key, n) {
+  let h = 2166136261 ^ n;
+  for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619); }
+  h ^= h >>> 13; h = Math.imul(h, 0x5bd1e995); h ^= h >>> 15;
+  return (h >>> 0) / 2147483648 - 1;
+}
+
+/**
+ * floor(x, z): the ground under a loose object (default: the height it stood on);
+ * blocked(x, z, r): a wall there; people(point): circles { x, z, r } nobody may be hit in.
+ */
+export function createKnocks({ floor = null, blocked = null, people = null } = {}) {
   const sources = [];
   const loose = new Map();
-  let knocked = 0;
-  /** An item in the car's box (its body rectangle, CAR.halfLength x CAR.halfWidth) grown by the item's radius. */
-  const inBox = (car, it) => {
-    const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
+  let knocked = 0, clock = 0, changes = 0;
+
+  const feetOf = (it) => it.feet ?? footprint(it.x, it.z, it.yaw ?? 0, it.size ?? weightOf(it.kind).size);
+  const axes = (car) => { const fx = Math.sin(car.heading), fz = -Math.cos(car.heading); return { fx, fz, rx: -fz, rz: fx }; };
+
+  /** Set an item loose: its body and, where it has parts, theirs. Returns its state. */
+  function free(it) {
+    const row = weightOf(it.kind);
+    const s = Object.assign(makeBody({ x: it.x, y: it.y ?? 0, z: it.z, yaw: it.yaw ?? 0, kg: it.kg ?? row.kg, size: it.size ?? row.size, low: row.low }), { kind: it.kind, struck: -1 });
+    loose.set(it.key, s);
+    knocked++; changes++;
+    // (settled objects cost nothing; only the moving ones count)
+    let moving = 0, oldest = null;
+    for (const b of loose.values()) if (!b.rest) { moving++; oldest ??= b; }
+    if (moving > KNOCK.most) { oldest.rest = true; oldest.vx = oldest.vy = oldest.vz = oldest.wx = oldest.wy = oldest.wz = 0; }
+    return s;
+  }
+  /** The parts of a struck item fly on with it, each a little its own way. */
+  function shedParts(it, s) {
+    for (const part of it.parts ?? []) {
+      if (loose.has(part.key)) continue;
+      const p = free(part);
+      p.floor = s.floor; // (it falls to the ground its parent stands on)
+      const v = velocityAt(s, p.x - s.x, p.y - s.y, p.z - s.z), hit = Math.hypot(s.vx, s.vz), loosely = 0.1 * Math.min(hit, 14);
+      p.vx = v[0] * 0.85 + scatter(part.key, 1) * loosely;
+      p.vz = v[2] * 0.85 + scatter(part.key, 2) * loosely;
+      p.vy = Math.min(3, 0.12 * hit * (1 + 0.6 * scatter(part.key, 3)));
+      p.wx = scatter(part.key, 4) * Math.min(8, hit * 0.5); p.wz = scatter(part.key, 5) * Math.min(8, hit * 0.5);
+    }
+  }
+
+  /**
+   * The blow between the car's body and an object: `along`, `across` where the object is in the car's
+   * frame, `ef`, `er` its half reach there. Changes `s`; returns the car's velocity change and contact.
+   */
+  function blow(car, s, key, { along, across, ef, er }) {
+    const { fx, fz, rx, rz } = axes(car);
+    const lateral = car.lateral ?? 0;
+    const cvx = fx * car.speed + rx * lateral, cvz = fz * car.speed + rz * lateral;
+    // Which face met it: the one it has sunk through for the shortest time.
+    const vf = (cvx - s.vx) * fx + (cvz - s.vz) * fz, vr = (cvx - s.vx) * rx + (cvz - s.vz) * rz;
+    const df = CAR.halfLength + ef - Math.abs(along), dr = CAR.halfWidth + er - Math.abs(across);
+    const sf = along < 0 ? -1 : 1, sr = across < 0 ? -1 : 1;
+    const tf = vf * sf > 0.02 ? df / (vf * sf) : Infinity, tr = vr * sr > 0.02 ? dr / (vr * sr) : Infinity;
+    if (tf === Infinity && tr === Infinity) return null;
+    let nx, nz, aside = 0;
+    if (tf <= tr) {
+      const heavy = clamp((s.kg - KNOCK.lightKg) / (KNOCK.heavyKg - KNOCK.lightKg), 0, 1);
+      const off = clamp(across / CAR.halfWidth, -1, 1);
+      nx = fx * sf; nz = fz * sf;
+      aside = sr * Math.max(KNOCK.sideLeast * (1 - 0.35 * heavy), Math.abs(off)) * (KNOCK.shed + (KNOCK.shedHeavy - KNOCK.shed) * heavy);
+    } else { nx = rx * sr; nz = rz * sr; }
+    // Where they touch: at the bumper, or as near to it as the object reaches.
+    const [low, high] = span(s);
+    const height = clamp(s.floor + KNOCK.bumper, low + 0.02, Math.max(low + 0.02, high - 0.02));
+    const pa = clamp(along, -CAR.halfLength, CAR.halfLength), pc = clamp(across, -CAR.halfWidth, CAR.halfWidth);
+    const px = car.x + fx * pa + rx * pc, pz = car.z + fz * pa + rz * pc;
+    const ax = px - s.x, ay = height - s.y, az = pz - s.z;
+    const [ux, , uz] = velocityAt(s, ax, ay, az);
+    const vn = (cvx - ux) * nx + (cvz - uz) * nz;
+    if (!(vn > 0.05)) return null;
+    const e = KNOCK.restitution * Math.min(1, KNOCK.crush / vn);
+    let j = (1 + e) * vn / (1 / CAR.mass + give(s, ax, ay, az, nx, 0, nz));
+    const room = Math.max(0, KNOCK.fastest - (s.vx * nx + s.vz * nz));
+    j = Math.min(j, room * s.kg);
+    if (!(j > 0)) return null;
+    // (the full push along the car, and a share of it to the side: the nose sheds it)
+    nx += rx * aside; nz += rz * aside;
+    const l = Math.hypot(nx, nz);
+    nx /= l; nz /= l; j *= l;
+    push(s, ax, ay, az, j * nx, 0, j * nz);
+    if (s.kg < KNOCK.heavyKg) s.vy = Math.max(s.vy, Math.min(KNOCK.hopMost, KNOCK.hop * vn) * (1 - s.kg / KNOCK.heavyKg));
+    wake(s);
+    s.struck = clock;
+    return { dx: -j * nx / CAR.mass, dz: -j * nz / CAR.mass, contact: { key: 'knock:' + key, j, nx: -nx, nz: -nz, jt: 0, tx: -nz, tz: nx, x: px, z: pz, speed: vn } };
+  }
+
+  /** Where a circle or a loose body is in the car's frame when the two overlap, else null. */
+  function meets(car, x, z, ef, er) {
+    const { fx, fz, rx, rz } = axes(car), dx = x - car.x, dz = z - car.z;
+    const along = dx * fx + dz * fz, across = dx * rx + dz * rz;
+    return Math.abs(along) <= CAR.halfLength + ef && Math.abs(across) <= CAR.halfWidth + er ? { along, across, ef, er } : null;
+  }
+
+  /** A standing object as a box in the car's frame: its middle and half reach along and across. */
+  function whole(car, it) {
+    const { fx, fz, rx, rz } = axes(car), [w, , d] = it.size ?? weightOf(it.kind).size, c = Math.cos(it.yaw ?? 0), n = Math.sin(it.yaw ?? 0);
     const dx = it.x - car.x, dz = it.z - car.z;
-    const along = dx * fx + dz * fz, across = dx * -fz + dz * fx;
-    return Math.abs(along) <= CAR.halfLength + it.r && Math.abs(across) <= CAR.halfWidth + it.r ? { along, across } : null;
-  };
+    const over = (x, z) => Math.abs(x * c - z * n) * w / 2 + Math.abs(x * n + z * c) * d / 2;
+    return { along: dx * fx + dz * fz, across: dx * rx + dz * rz, ef: over(fx, fz), er: over(rx, rz) };
+  }
+  const wallReach = (s) => Math.min(...s.half) + 0.05;
+  /** True when a body moved to (x, z) would come within a step of someone it is moving toward. */
+  const reaches = (s, x, z) => Boolean(people?.(s).some((p) => {
+    const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz) || 1;
+    return d - (p.r ?? 0.35) - halfReach(s, dx / d, dz / d) < 0.3 && d < Math.hypot(p.x - s.x, p.z - s.z);
+  }));
+
+  /** One tick of a loose body: ground, walls, people, and the standing things in its way. */
+  function carry(key, s, dt) {
+    const ox = s.x, oz = s.z;
+    const v = Math.hypot(s.vx, s.vz);
+    if (people && v > 0.05) for (const p of people(s)) {
+      const dx = p.x - s.x, dz = p.z - s.z, d = Math.hypot(dx, dz) || 1, nx = dx / d, nz = dz / d;
+      const toward = s.vx * nx + s.vz * nz;
+      // (it stops a step short of anyone, whatever it was doing)
+      if (toward > 0 && d - (p.r ?? 0.35) - halfReach(s, nx, nz) < 0.35 + toward * 0.12) { s.vx -= toward * nx; s.vz -= toward * nz; s.wx *= 0.5; s.wz *= 0.5; }
+    }
+    let ground = s.floor;
+    if (floor) {
+      const y = floor(s.x, s.z);
+      // (what it stood on can be a little off the driving surface, a paved plaza: it keeps that until it leaves the level)
+      s.home ??= y;
+      if (Math.abs(y - s.home) > 0.07) s.over = 0; else s.over ??= clamp(s.floor - y, -0.4, 0.4);
+      if (Number.isFinite(y) && y + s.over < s.floor + 0.35) ground = y + s.over;
+    }
+    moveBody(s, dt, ground);
+    if (blocked && v > 0.05) {
+      const r = wallReach(s);
+      if (blocked(s.x, s.z, r) && !blocked(ox, oz, r)) {
+        // The wall takes the part of the motion that runs into it.
+        if (!blocked(ox, s.z, r)) { s.x = ox; s.vx *= -0.2; }
+        else if (!blocked(s.x, oz, r)) { s.z = oz; s.vz *= -0.2; }
+        else { s.x = ox; s.z = oz; s.vx *= -0.2; s.vz *= -0.2; }
+        s.wx *= 0.6; s.wy *= 0.6; s.wz *= 0.6;
+      }
+    }
+    if (v < 1.5) return;
+    for (const source of sources) for (const it of source.near(s, 1.5)) {
+      if (loose.has(it.key) || (it.kg ?? knockMass(it.kind)) > 3 * s.kg) continue;
+      for (const f of feetOf(it)) {
+        const dx = f.x - s.x, dz = f.z - s.z, d = Math.hypot(dx, dz) || 1, nx = dx / d, nz = dz / d;
+        const vn = s.vx * nx + s.vz * nz;
+        if (vn < 1 || d > f.r + halfReach(s, nx, nz) || span(s)[0] > (it.y ?? 0) + 1) continue;
+        const other = free(it), ay = clamp(s.y, other.floor + 0.1, other.floor + 2 * other.half[1]) - other.y;
+        const j = 1.1 * vn / (1 / s.kg + give(other, 0, ay, 0, nx, 0, nz));
+        push(other, 0, ay, 0, j * nx, 0, j * nz);
+        s.vx -= j * nx / s.kg; s.vz -= j * nz / s.kg;
+        shedParts(it, other);
+        break;
+      }
+    }
+  }
+
   return {
     /** A source: { near(point, reach) => items }. */
     add(source) { sources.push(source); return source; },
     knocked: (key) => loose.has(key),
-    /** The knocked item's state, or null: { x, z, y (lift over its base), base, yaw, tilt, ax, az (tilt axis), rest }. */
+    /** A loose item's body (body.mjs: center of mass x, y, z, turn q, cy its height over the base), or null. */
     pose: (key) => loose.get(key) ?? null,
     moving() { for (const s of loose.values()) if (!s.rest) return true; return false; },
+    /** Goes up each time something comes loose or everything is put back. */
+    changes: () => changes,
     /** The car's obstacles without the knockable objects (the step below meets those). */
     filter: (obstacles) => obstacles.filter((o) => !o.knock),
     /**
-     * One tick after the car step: the objects the car's body reached are knocked, the loose ones
-     * move. Returns the car with the speed the hits cost (the car itself, when nothing was hit).
+     * One tick after the car step: the objects the car's body reached are struck, the loose ones move.
+     * Returns the car with the momentum the hits took (the car itself when nothing was hit). `contacts`,
+     * when given, gains the heavy hits, as the car step lists its own: the springs, the crash sound.
      */
-    step(car, dt) {
-      for (const s of loose.values()) if (!s.rest) move(s, dt);
-      const v = Math.hypot(car.speed, car.lateral ?? 0);
-      if (v < 0.3) return car;
-      let keep = 1;
-      // (the body sweeps up to 0.8 m a tick at race speed: also check half a tick back)
-      const back = { ...car, x: car.x - (Math.sin(car.heading) * car.speed + Math.cos(car.heading) * (car.lateral ?? 0)) * dt * .5,
-        z: car.z - (-Math.cos(car.heading) * car.speed + Math.sin(car.heading) * (car.lateral ?? 0)) * dt * .5 };
-      // An object the car's body reaches is thrown off along its path and to the side it was struck on.
-      const strike = (key, it, at, base, lying = false) => {
-        const m = it.mass ?? knockMass(it.kind), share = (1 + KNOCK.restitution) * m / (CAR.mass + m);
-        keep *= 1 - Math.min(KNOCK.most, share);
-        const fx = Math.sin(car.heading), fz = -Math.cos(car.heading), rx = -fz, rz = fx;
-        const vx = fx * car.speed + rx * (car.lateral ?? 0), vz = fz * car.speed + rz * (car.lateral ?? 0);
-        const off = Math.max(-1, Math.min(1, at.across / CAR.halfWidth));
-        const side = (off < 0 ? -1 : 1) * Math.max(KNOCK.sideLeast, Math.abs(off) * KNOCK.side);
-        let dx = vx / v + rx * side, dz = vz / v + rz * side;
-        const l = Math.hypot(dx, dz); dx /= l; dz /= l;
-        const u = Math.max(KNOCK.least, Math.min(KNOCK.fastest, KNOCK.launch * v));
-        loose.set(key, {
-          ...base, vx: dx * u, vz: dz * u,
-          vy: Math.min(KNOCK.hopMost, KNOCK.hopBase + KNOCK.hop * v),
-          spin: Math.min(KNOCK.spinMost, KNOCK.spinBase + KNOCK.spin * v), ax: lying ? base.ax : dz, az: lying ? base.az : -dx, rest: false, kind: it.kind,
-        });
-        knocked++;
+    step(car, dt, contacts = null) {
+      clock += dt;
+      for (const [key, s] of loose) if (!s.rest) {
+        if (Math.abs(s.x - car.x) > KNOCK.forget || Math.abs(s.z - car.z) > KNOCK.forget) { s.rest = true; s.vx = s.vy = s.vz = s.wx = s.wy = s.wz = 0; continue; }
+        carry(key, s, dt);
+      }
+      if (Math.hypot(car.speed, car.lateral ?? 0) < 0.3) return car;
+      let now = car;
+      const lose = (hit) => {
+        if (!hit) return;
+        const { fx, fz, rx, rz } = axes(car);
+        now = { ...now, speed: now.speed + hit.dx * fx + hit.dz * fz, lateral: (now.lateral ?? 0) + hit.dx * rx + hit.dz * rz };
+        if (contacts && hit.contact.j >= HEAVY_KG * 1.5) contacts.push(hit.contact);
       };
-      for (const source of sources) for (const it of source.near(car, CAR.halfLength + 2)) {
+      // (the body sweeps up to 0.9 m a tick at top speed: also check half a tick back)
+      const { fx, fz, rx, rz } = axes(car), lat = car.lateral ?? 0;
+      const half = { ...car, x: car.x - (fx * car.speed + rx * lat) * dt * 0.5, z: car.z - (fz * car.speed + rz * lat) * dt * 0.5 };
+      const around = Math.abs(car.speed) * dt + CAR.halfLength + 2;
+      for (const source of sources) for (const it of source.near(car, around)) {
         if (loose.has(it.key)) continue;
-        const at = inBox(car, it) ?? inBox(back, it);
-        if (at) strike(it.key, it, at, { x: it.x, z: it.z, base: it.y ?? 0, y: 0, yaw: it.yaw ?? 0, tilt: 0, mass: it.mass, r: it.r });
+        let at = null;
+        for (const f of feetOf(it)) if ((at = meets(car, f.x, f.z, f.r, f.r) ?? meets(half, f.x, f.z, f.r, f.r))) break;
+        if (!at) continue;
+        // (struck on its outline the blow lands on the object as a whole; on a leg, at that leg)
+        if (!it.feet) at = whole(car, it);
+        const s = free(it), hit = blow(now, s, it.key, at);
+        if (!hit) { loose.delete(it.key); knocked--; continue; }
+        lose(hit);
+        shedParts(it, s);
       }
-      // A knocked object lying in the road is knocked on again (owner, 2026-12-03: "the physics on the
-      // other objects"): it tumbles on from where it lay, not from where it stood.
-      for (const [key, it] of loose) {
-        if (!it.rest || Math.abs(it.x - car.x) > CAR.halfLength + 2 || Math.abs(it.z - car.z) > CAR.halfLength + 2) continue;
-        const lying = { ...it, r: it.r ?? 0.35 };
-        const at = inBox(car, lying) ?? inBox(back, lying);
-        // (it keeps its tilt axis, so it rolls on from how it lay rather than snapping to a new one)
-        if (at) { strike(key, lying, at, { ...it, y: 0, tilt: it.tilt }, true); knocked--; }
+      // A loose object still in the car's way is shoved on, and one lying in the road is struck again.
+      for (const [key, s] of loose) {
+        if (Math.abs(s.x - car.x) > around + 2 || Math.abs(s.z - car.z) > around + 2) continue;
+        const [mx, , mz] = middle(s), ef = halfReach(s, fx, fz), er = halfReach(s, rx, rz);
+        const at = meets(car, mx, mz, ef, er) ?? (s.rest ? meets(half, mx, mz, ef, er) : null);
+        if (!at) continue;
+        // (under the floor pan, or up over the hood: the car passes)
+        const [low, high] = span(s);
+        if (high < s.floor + 0.16 || low > s.floor + KNOCK.hood) continue;
+        if (clock - s.struck >= KNOCK.again) lose(blow(now, s, key, at));
+        // Never inside the car: it is moved out of the face it is in, as fast as the car closes on it.
+        if (s.kg > KNOCK.pushedKg) {
+          const df = CAR.halfLength + ef - Math.abs(at.along), dr = CAR.halfWidth + er - Math.abs(at.across);
+          const front = df < dr, by = clamp(front ? df : dr, 0, 0.05 + Math.abs(now.speed - (s.vx * fx + s.vz * fz)) * dt) * Math.sign(front ? at.along : at.across);
+          const x = s.x + (front ? fx : rx) * by, z = s.z + (front ? fz : rz) * by;
+          if (!blocked?.(x, z, wallReach(s)) && !reaches(s, x, z)) { s.x = x; s.z = z; }
+        }
       }
-      return keep < 1 ? { ...car, speed: car.speed * keep, lateral: (car.lateral ?? 0) * keep } : car;
+      return now;
     },
     /** Counts and the last knocked objects; with a point, also the standing knockables within 40 m of it. */
     info(point = null) {
@@ -110,34 +281,8 @@ export function createKnocks() {
       const standing = point ? sources.flatMap((source) => source.near(point, 40)).filter((it) => !loose.has(it.key))
         .map((it) => ({ key: it.key, kind: it.kind, x: +it.x.toFixed(2), z: +it.z.toFixed(2), d: +Math.hypot(it.x - point.x, it.z - point.z).toFixed(1) }))
         .sort((a, b) => a.d - b.d).slice(0, 12) : undefined;
-      return { knocked, moving, standing, loose: [...loose].slice(-8).map(([key, s]) => ({ key, kind: s.kind, x: +s.x.toFixed(2), z: +s.z.toFixed(2), y: +s.y.toFixed(2), tilt: +s.tilt.toFixed(2), rest: s.rest })) };
+      return { knocked, moving, standing, loose: [...loose].slice(-16).map(([key, s]) => ({ key, kind: s.kind, kg: s.kg, x: +s.x.toFixed(2), z: +s.z.toFixed(2), y: +(span(s)[0] - s.floor).toFixed(2), tilt: +tiltOf(s).toFixed(2), v: +Math.hypot(s.vx, s.vy, s.vz).toFixed(1), rest: s.rest })) };
     },
-    reset() { loose.clear(); knocked = 0; },
+    reset() { loose.clear(); knocked = 0; changes++; },
   };
-}
-
-/** One tick of a loose object: hop, tumble, slide, settle on its side. */
-function move(s, dt) {
-  s.x += s.vx * dt; s.z += s.vz * dt;
-  s.vy -= KNOCK.gravity * dt;
-  s.y += s.vy * dt;
-  const v = Math.hypot(s.vx, s.vz);
-  if (s.y <= 0) {
-    s.y = 0;
-    // (a landing hop dies away; on the ground it slides)
-    s.vy = s.vy < -1.5 ? -s.vy * 0.25 : 0;
-    const k = v > 1e-9 ? Math.max(0, 1 - KNOCK.friction * dt / v) : 0;
-    s.vx *= k; s.vz *= k;
-    s.spin *= Math.exp(-6 * dt);
-  }
-  // Tumbling while it flies or slides fast; it comes to rest lying on its side.
-  if (s.y > 0 || v > 2) s.tilt += s.spin * dt;
-  else s.tilt += (nearestSide(s.tilt) - s.tilt) * Math.min(1, 8 * dt);
-  if (s.y === 0 && s.vy === 0 && Math.hypot(s.vx, s.vz) < KNOCK.stop && Math.abs(s.tilt - nearestSide(s.tilt)) < 0.01) {
-    s.vx = s.vz = 0; s.tilt = nearestSide(s.tilt); s.rest = true;
-  }
-}
-/** The resting tilt nearest a tumble angle: on its side (pi/2 plus a whole number of half turns). */
-function nearestSide(t) {
-  return KNOCK.rest + Math.round((t - KNOCK.rest) / Math.PI) * Math.PI;
 }

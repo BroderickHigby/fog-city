@@ -52,7 +52,7 @@ const upgrade = (id, name, about, price, extra = {}) => Object.freeze({ kind: 'u
  */
 export const UPGRADES = Object.freeze([
   upgrade('drift-refill', 'Drift refill', 'A drift fills the nitro a quarter faster.', 80000),
-  upgrade('brakes', 'Better brakes', 'Stops from 100 km/h about 5 percent shorter.', 150000),
+  upgrade('brakes', 'Better brakes', 'Stops from 60 mph about 5 percent shorter.', 150000),
   upgrade('nitro-tank', 'Larger nitro tank', 'One more nitro bottle: five in place of four.', 250000),
 ]);
 
@@ -72,8 +72,11 @@ export const CARS = Object.freeze([
 /** The car the player starts with: the taxi (owned, not a rival's). */
 export const TAXI = Object.freeze({ kind: 'car', id: 'taxi', name: 'Your taxi', about: 'The cab. Yellow unless you say so.', model: 'taxi', price: null, stock: true });
 
+/** The player's other car: chosen in the garage in place of the taxi (../player-car.mjs), for fares and races alike. */
+export const FOSCHIA = Object.freeze({ kind: 'car', id: 'foschia-spider', name: 'Foschia Spider', about: 'Two seats, no roof. Italian for fog.', model: 'foschia-spider', price: null, stock: true });
+
 /** Every item by kind. */
-export const CATALOG = Object.freeze({ paint: PAINTS, horn: HORNS, upgrade: UPGRADES, car: Object.freeze([TAXI, ...CARS]) });
+export const CATALOG = Object.freeze({ paint: PAINTS, horn: HORNS, upgrade: UPGRADES, car: Object.freeze([TAXI, FOSCHIA, ...CARS]) });
 /** The item of `kind` with `id`, or null. */
 export const itemOf = (kind, id) => CATALOG[kind]?.find((it) => it.id === id) ?? null;
 /** The items owned from the start of every kind. */

@@ -61,7 +61,9 @@ test('privacy: says what the apps, the website and online play keep, and how to 
   // deleting: one button for both accounts
   assert.match(html, /<strong>Delete my online data<\/strong>/);
   assert.match(text, /deletes both online accounts from the game servers at once/);
-  assert.match(text, /The game has no chat/);
+  // words between players: names, and the fixed messages that some versions of the game offer
+  assert.match(text, /The game has no typed or voice chat/);
+  assert.match(text, /fixed messages such as “Hi!”, the game server passes them to the drivers in your room and does not store them/);
   // the website's analytics
   assert.match(text, /PostHog/);
   assert.match(text, /Do Not Track or Global Privacy Control/);

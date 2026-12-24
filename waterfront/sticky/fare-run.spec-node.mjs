@@ -3,7 +3,7 @@
 // multiplier on the pay, the shift of 5 fares or 5 minutes, and a fresh shift for "Again".
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { SHIFT, MOODS, fareClock, moodFor, startShift, createShift, tickShift, bookedFare, unbookFare, boarded, styleEvents, settleFare, dropFare, payFor, shiftDollars, clockText, mayAskRider } from './fare-run.mjs';
+import { SHIFT, MOODS, fareClock, moodFor, startShift, createShift, tickShift, bookedFare, unbookFare, boarded, styleEvents, settleFare, dropFare, payFor, shiftDollars, clockText, mayAskRider, shiftCardFits, shiftCardLeaves } from './fare-run.mjs';
 import { readFileSync } from 'node:fs';
 
 const mood = (id) => MOODS.find((m) => m.id === id);
@@ -194,4 +194,15 @@ test('the shift asks for its next rider only from the driver seat, with nothing 
   assert.match(src, /function askRider\(\) \{[^}]*if \(mayAskRider\(get\(\)\)\) act\.requestRider\(\);/);
   assert.match(src, /if \(!paused && shift\.on && !shift\.done && !g\.target && !trip && performance\.now\(\) - seen\.askAt > 6000\) askRider\(\);/);
   assert.equal((src.match(/act\.requestRider\(/g) ?? []).length, 1, 'no other way round the rule');
+});
+
+test('the shift card never covers a drive: only for a standing cab at the wheel, and it makes way for one', () => {
+  const g = { mode: 'driver', car: { speed: 0 }, target: null };
+  assert.equal(shiftCardFits(g), true);
+  assert.equal(shiftCardFits({ ...g, mode: 'tour' }), false, 'Ride along: a short note');
+  assert.equal(shiftCardFits({ ...g, car: { speed: 12 } }), false, 'on the move: a short note');
+  assert.equal(shiftCardLeaves(g), false);
+  assert.equal(shiftCardLeaves({ ...g, target: { x: 0, z: 0 } }), true, 'a fare is booked');
+  assert.equal(shiftCardLeaves({ ...g, mode: 'tour' }), true);
+  assert.equal(shiftCardLeaves({ ...g, car: { speed: -8 } }), true);
 });

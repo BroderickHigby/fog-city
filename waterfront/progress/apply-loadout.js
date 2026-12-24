@@ -5,6 +5,8 @@
 //    taxi's paint is a yellow livery texture (with its lettering and checks), so a new colour replaces
 //    the yellow of the texture and keeps its shading, the black letters and the white stripes; a
 //    model without a texture takes the colour as it is.
+//    The Foschia Spider's map is soft shade with no livery (material.userData.ownPaint): a colour goes under
+//    all of it, and the stock paint is the car's own.
 //  - A two-tone paint takes the top colour above the belt line (half the painted meshes' height).
 //  - The yellow taxi and pearl paints add a thin-film shimmer. The taxi's
 //    gold base shifts to copper and rose at grazing angles, under clearcoat.
@@ -17,23 +19,35 @@ import { hornSamples } from './horns.mjs';
 const BELT = .5;
 const STOCK_YELLOW = new T.Color('#f2b51d');
 
+/**
+ * The height row of the mesh's place in the model: height = row . (position, 1). Doors are parts of their own,
+ * set higher than the body, so a part's own y does not say how high on the car it is.
+ */
+function heightRow(mesh, root) {
+  const m = new T.Matrix4();
+  for (let o = mesh; o && o !== root; o = o.parent) { o.updateMatrix(); m.premultiply(o.matrix); }
+  const e = m.elements;
+  return [e[1], e[5], e[9], e[13]];
+}
+
 function patch(material, meshes) {
   if (material.userData.pgPaint) return material.userData.pgPaint;
   let lo = Infinity, hi = -Infinity;
   for (const m of meshes) {
     if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+    // (each part in its own space, as the paints were drawn from the start: on the taxi the line then runs under the hood)
     lo = Math.min(lo, m.geometry.boundingBox.min.y); hi = Math.max(hi, m.geometry.boundingBox.max.y);
   }
   const u = {
-    uPgOn: { value: 0 }, uPgTwo: { value: 0 }, uPgMapped: { value: material.map ? 1 : 0 }, uPgGold: { value: 0 },
+    uPgOn: { value: 0 }, uPgTwo: { value: 0 }, uPgMapped: { value: material.userData.ownPaint ? 0 : material.map ? 1 : 0 }, uPgGold: { value: 0 },
     uPgBelt: { value: lo + BELT * (hi - lo) }, uPgBody: { value: new T.Color() }, uPgTop: { value: new T.Color() }, uPgStock: { value: STOCK_YELLOW.clone() },
   };
   const before = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     before?.call(material, shader, renderer);
     Object.assign(shader.uniforms, u);
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vPgY;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPgY = position.y;');
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 pgRow;\nvarying float vPgY;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPgY = dot(pgRow, vec4(position, 1.0));');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
 varying float vPgY;
 uniform float uPgOn, uPgTwo, uPgMapped, uPgBelt, uPgGold;
@@ -49,7 +63,12 @@ if (uPgOn > 0.5 || uPgGold > 0.5) {
     float lum = dot(c, vec3(0.2126, 0.7152, 0.0722)) / max(1e-3, dot(uPgStock, vec3(0.2126, 0.7152, 0.0722)));
     pgMask = near * sat;
     if (uPgOn > 0.5) diffuseColor.rgb = mix(c, pgTarget * lum, pgMask);
-  } else diffuseColor.rgb = pgTarget;
+  } else {
+    diffuseColor.rgb = pgTarget;
+#ifdef USE_MAP
+    diffuseColor.rgb *= sampledDiffuseColor.rgb;
+#endif
+  }
 }`).replace('#include <lights_physical_fragment>', `
 // Tint only the stock yellow, leaving taxi numbers and checks neutral.
 if (uPgGold > 0.5) {
@@ -66,7 +85,7 @@ if (uPgGold > 0.5) {
 #endif`);
   };
   const key = material.customProgramCacheKey?.bind(material);
-  material.customProgramCacheKey = () => (key ? key() : '') + '|fog-paint';
+  material.customProgramCacheKey = () => (key ? key() : '') + '|fog-paint-3';
   material.needsUpdate = true;
   material.userData.pgPaint = u;
   return u;
@@ -84,6 +103,8 @@ export function applyPaint(root, paintId, colour = null) {
   const paint = colour ? { colour, finish: 'solid' } : itemOf('paint', paintId) ?? itemOf('paint', 'taxi-yellow');
   const meshes = paintMeshes(root);
   const byMaterial = new Map();
+  // (one value for the whole part: an instanced attribute in a plain draw reads its first entry for every vertex)
+  for (const m of meshes) m.geometry.attributes.pgRow ??= new T.InstancedBufferAttribute(new Float32Array(heightRow(m, root)), 4);
   for (const m of meshes) byMaterial.set(m.material, [...(byMaterial.get(m.material) ?? []), m]);
   for (const [material, list] of byMaterial) {
     const u = patch(material, list);
@@ -92,7 +113,7 @@ export function applyPaint(root, paintId, colour = null) {
     };
     // A rival is tinted on the material. Restore the base multiplier when
     // previewing a livery again, so its lettering has no leftover tint.
-    const gold = Boolean(paint.stock && material.map);
+    const gold = Boolean(paint.stock && material.map && !material.userData.ownPaint);
     u.uPgGold.value = gold ? 1 : 0;
     material.color.set(colour ?? f.color);
     u.uPgOn.value = colour || paint.stock ? 0 : 1;

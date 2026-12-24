@@ -192,6 +192,36 @@ test('the lobby holds everyone up to its size, and a race in it takes the first 
   assert.equal(view.entrants.length, RACE.most);
 });
 
+test('a preset line reaches everyone else; free text, unknown ids and a flood do not', () => {
+  const { join, say, advance } = setup();
+  const a = join('Ana'), b = join('Ben');
+  const lines = () => b.c.got.filter((m) => m.t === 'say');
+  say(a, { t: 'say', k: 'follow' });
+  assert.deepEqual(lines(), [{ t: 'say', i: 0, k: 'follow' }]);
+  assert.equal(a.last('say'), undefined);
+  say(a, { t: 'say', k: 'hi' });
+  assert.equal(lines().length, 1, 'too soon');
+  advance(2000);
+  for (const k of ['you are bad', 'toString', '__proto__', 7, null, { k: 'hi' }]) say(a, { t: 'say', k });
+  assert.equal(lines().length, 1);
+  say(a, { t: 'say', k: 'hi' });
+  assert.equal(lines().length, 2);
+  assert.equal(a.c.closed, null);
+});
+
+test('two drivers press "Race again" at once: one race, both in it', () => {
+  const { join, say } = setup();
+  const a = join('Ana'), b = join('Ben');
+  join('Cy');
+  say(a, { t: 'race', a: 'propose', course: 'hills' });
+  say(b, { t: 'race', a: 'propose', course: 'hills' });
+  assert.deepEqual([a.last('race').phase, a.last('race').by, a.last('race').in], ['gather', 0, [0, 1]]);
+  assert.equal(b.last('err'), undefined);
+  // (another course while one is being gathered is still refused)
+  say(b, { t: 'race', a: 'propose', course: 'wharf' });
+  assert.equal(b.last('err').code, 'busy');
+});
+
 test('reports: the room passes a report on, tells the reporter, and shows a reset name to everyone', async () => {
   let t = 1_000_000;
   const reports = [];

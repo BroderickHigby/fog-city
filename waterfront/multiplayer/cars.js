@@ -8,7 +8,7 @@ export const SLOT_COLOURS = Object.freeze(['#ffd23a', '#58c7ff', '#ff7a59', '#8d
 export const slotColour = (slot) => SLOT_COLOURS[((slot % SLOT_COLOURS.length) + SLOT_COLOURS.length) % SLOT_COLOURS.length];
 
 /** Beyond `hide` m a car is not drawn; a driver sits in it within `seat` m; the tag shows between `tagFrom` and `tagTo` m. */
-export const CAR_VIEW = Object.freeze({ hide: 450, seat: 30, tagFrom: 7, tagTo: 320, tagGrow: 30, tagMost: 7 });
+export const CAR_VIEW = Object.freeze({ hide: 450, seat: 30, tagFrom: 7, tagTo: 320, tagGrow: 30, tagMost: 7, saySeconds: 5 });
 
 function drawTag(canvas, text, colour) {
   const g = canvas.getContext('2d');
@@ -20,6 +20,9 @@ function drawTag(canvas, text, colour) {
   g.fillStyle = '#ffffff'; g.textBaseline = 'middle';
   g.fillText(text, x + 18, 33, w - 26);
 }
+
+/** What a driver's tag shows: their name, and who is "it" in a game of tag. */
+function nameTag(c) { drawTag(c.canvas, (c.it ? 'IT · ' : '') + c.name, c.it ? '#ff7a59' : c.colour); c.texture.needsUpdate = true; }
 
 /**
  * createView(model) -> Promise of a ride view ({ update(car, springs, dt, braking, door), setVisible,
@@ -64,7 +67,7 @@ export function createCarViews({ scene, createView, takeover = null, springs }) 
         cars.set(slot, c);
       }
       c.tagOn = tag !== false;
-      if (c.name !== name) { c.name = name; drawTag(c.canvas, name, c.colour); c.texture.needsUpdate = true; }
+      if (c.name !== name) { c.name = name; nameTag(c); }
       if (c.car !== car) {
         // (they changed cars: the old one leaves the street)
         if (c.car) { const old = c.views.get(c.car); if (old) hideEntry(old); }
@@ -72,12 +75,24 @@ export function createCarViews({ scene, createView, takeover = null, springs }) 
         if (c.views.get(car)?.failed) c.views.delete(car);
       }
     },
+    /** Who is "it" in the room's game of tag: a slot, or null. */
+    markIt(slot) {
+      for (const c of cars.values()) if (c.name !== null && Boolean(c.it) !== (c.slot === slot)) { c.it = c.slot === slot; if (!(c.sayFor > 0)) nameTag(c); }
+    },
+    /** A driver says a line: their tag shows it for a few seconds, then their name again. */
+    say(slot, text) {
+      const c = cars.get(slot);
+      if (!c || c.name === null) return;
+      c.sayFor = CAR_VIEW.saySeconds;
+      drawTag(c.canvas, text, c.colour); c.texture.needsUpdate = true;
+    },
     /** A driver has left the room. */
     remove(slot) {
       const c = cars.get(slot);
       if (!c) return;
       for (const e of c.views.values()) hideEntry(e);
       c.tag.visible = false; c.shown = false;
+      c.sayFor = 0; c.it = false;
       c.name = null; // (the place may be taken by someone else: their name is drawn afresh)
     },
     /**
@@ -90,6 +105,7 @@ export function createCarViews({ scene, createView, takeover = null, springs }) 
         const c = cars.get(it.slot);
         if (!c?.car) continue;
         seen.add(it.slot);
+        if (c.sayFor > 0 && (c.sayFor -= dt) <= 0) nameTag(c);
         const p = it.pose, e = entryOf(c);
         const d = viewer ? Math.hypot(viewer.x - p.x, viewer.z - p.z) : 0;
         e.record.state = p;

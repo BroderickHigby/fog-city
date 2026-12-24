@@ -1,5 +1,6 @@
 import { DataTexture, LinearFilter, RedFormat, Vector2 } from 'three';
 import { LAMP_CELL } from './plan.mjs';
+import { addHeadLight } from './head-light.js';
 
 // A metre per texel, locked to the city grid. A 16 m step leaves enough
 // padding to fade to the distant lamps before any edge of the texture.
@@ -67,6 +68,7 @@ export function createRoadLight() {
         if (!elevated) Object.assign(shader.uniforms, {
           streetOrigin: { value: origin }, streetLampMap: { value: map },
         });
+        addHeadLight(shader, 'vFcWorld');
         // Light the actual surface. Keep asphalt grain, wet spots and the
         // separate headlight highlights. There is no extra plane to clip.
         shader.fragmentShader = `${elevated ? '' : 'uniform sampler2D streetLampMap; uniform vec2 streetOrigin;'}

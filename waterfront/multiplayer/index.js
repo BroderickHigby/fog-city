@@ -11,14 +11,17 @@ import { track as count } from '../analytics.mjs';
 import { buildCourses } from '../race/courses.mjs';
 import { leavesForRace } from '../race/race-traffic.mjs';
 import { createCarViews, slotColour } from './cars.js';
+import { createFillers, withFillers } from './fillers.mjs';
 import { createIdentity } from './identity.mjs';
 import { createLink } from './link.mjs';
 import { startOnline } from './online.mjs';
 import { driversOnline, onOnlineChange, onlineCount } from './online-store.mjs';
 import { HZ, createLiveRace, liveStandings, seenName } from './live-race.mjs';
-import { FLAG, MP, cleanCar, cleanPose, cleanRoomCode, isOpenRoom, makeRoomCode, packPose, unpackPose } from './protocol.mjs';
+import { createArrival, meetPoint, metres } from './meet.mjs';
+import { FLAG, MP, MP_KEYS, SAY, SAY_EVERY_MS, cleanCar, cleanPose, cleanRoomCode, isOpenRoom, isSay, makeRoomCode, packPose, unpackPose } from './protocol.mjs';
 import { inviteUrl } from './setup.mjs';
 import { SMOOTH, createTrack } from './smooth.mjs';
+import { playing, tagCue } from './tag-cue.mjs';
 import { createUi } from './ui.js';
 import { deleteOnlineData, deleteSummary, inApp, registerOnlineService } from '../online-safety/accounts.mjs';
 import { hideDriver, isHidden, onHiddenChange, shownName } from '../online-safety/hidden.mjs';
@@ -45,12 +48,12 @@ const HINT_AFTER = 20 * HZ;
  * setup: { base, room } (setup.mjs). scene, $ (getElementById), ground(x, z), springs(car) (a resting
  * suspension), createView(model) (a drawn car), takeover (seated drivers), roads and northRoute (the
  * courses are built on them), courses ([{ id, name, km, laps }]), traffic, place(pose, route) (put the
- * player's car there, true when done), release() (back to the street's own route), blocked() (why no
+ * player's car there, true when done), travel(point) (put it on the clear street nearest a point, true when done), release() (back to the street's own route), blocked() (why no
  * race can start now, or null), cityReady() (the streets round the car are built), vehicle() (the
  * model id of the car the player drives).
  */
 export function attachMultiplayer({ setup, scene, $, ground, springs, createView, takeover = null, roads, northRoute, courses = [], traffic = null,
-  place, release, blocked = () => null, cityReady = () => true, vehicle = () => 'taxi' }) {
+  place, release, travel = () => false, blocked = () => null, cityReady = () => true, vehicle = () => 'taxi' }) {
   let storage = null;
   try { storage = localStorage; } catch { /* private mode: the account lasts this page only */ }
   const identity = createIdentity({ base: setup.base, storage });
@@ -69,6 +72,11 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   // The clock stamped on each place sent: the sim's own (one tick is 1/60 s), set again from the wall clock after a pause.
   let simClock = performance.now();
   const full = new Set();
+  // A friend's invite brings the player to that friend's street (meet.mjs).
+  const arrival = createArrival();
+  let saidAt = 0;
+  // The room's game of tag as last heard, and the game this player said no to.
+  let tag = { phase: 'idle' }, tagSkipped = null;
   // Who is online (online.mjs): everyone with the game open, on the maps; where this player is, for it.
   let whereNow = null, online = null;
   // Inside the apps the player agrees to the rules for online play before the game makes an account or joins
@@ -102,6 +110,32 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     hidden.clear();
   }
 
+  // Computer drivers fill the grid of a race with few people in it (fillers.mjs): { raceId, list, ms: since the green light }.
+  let fill = { raceId: null, list: [], ms: -1 };
+  function clearFill() { for (const f of fill.list) views.remove(f.slot); fill = { raceId: null, list: [], ms: -1 }; }
+  function startFill(course) {
+    clearFill();
+    // (the room's first word on this grid, the same for everyone on it, so every browser gets the same cars)
+    const { id, grid } = race.view;
+    fill = { raceId: id, list: createFillers({ raceId: id, course, taken: Object.values(grid ?? {}) }), ms: -1 };
+    for (const f of fill.list) views.set(f.slot, { name: f.name, car: f.car });
+  }
+  /** Where the computer drivers are now: rows for views.frame. */
+  function fillFrame(dt) {
+    if (!fill.raceId) return [];
+    const view = race.view, info = race.info().mine;
+    // (they stay for the result, and go when this player leaves the race or the room is on to the next one)
+    if (view.id !== fill.raceId || (!info && view.phase !== 'result')) { clearFill(); return []; }
+    if (view.goAt) fill.goAt = view.goAt;
+    const want = fill.goAt ? (link?.serverNow() ?? Date.now()) - fill.goAt : -1;
+    // (the room's clock is a guess that shifts a little: the cars follow it without a jerk)
+    fill.ms += dt * 1000;
+    if (want <= 0 || Math.abs(want - fill.ms) > 500) fill.ms = want; else fill.ms += (want - fill.ms) * Math.min(1, dt * 2);
+    const out = [];
+    for (const f of fill.list) { f.pose = f.poseAt(fill.ms, ground); if (f.pose) out.push({ slot: f.slot, pose: f.pose, braking: f.braking(fill.ms), empty: false, away: false }); }
+    return out;
+  }
+
   const race = createLiveRace({
     courseOf, ground,
     send: (m) => Boolean(link?.send(m)),
@@ -111,6 +145,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
       if (blocked()) return false;
       if (!place(pose, course.route)) return false;
       clearGrid(course, pose);
+      startFill(course);
       graceUntil = ticks + GRACE_TICKS;
       count('mp_race_start', { course: course.id, field: race.view.entrants?.length ?? 1 });
       return true;
@@ -146,12 +181,14 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     } catch { /* an embedded page without history */ }
   }
   // (inside the apps the page's own address opens nowhere else: the link goes to the game's site)
-  const inviteLink = () => inviteUrl(location.href, room.code, { local: setup.local, app });
+  const inviteLink = (code = room.code) => inviteUrl(location.href, code, { local: setup.local, app });
 
   function onWelcome(m) {
     views.hideAll();
     room = { code: m.code, open: Boolean(m.open), me: m.you, players: new Map() };
     for (const p of m.players) addPlayer(p);
+    arrival.welcome(others().length, Date.now());
+    onTag({ phase: 'idle' });
     race.setMe(m.you);
     race.onRace(m.race);
     sentCar = null;
@@ -195,7 +232,15 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
         return;
       }
       case 'reported': return;
-      case 'honk': { const p = room.players.get(m.i); if (p && !hiddenSlot(m.i)) ui.toast(p.name + ' honked'); return; }
+      case 'honk': { const p = room.players.get(m.i); if (p && !hiddenSlot(m.i)) ui.toast(p.name + ' honked', { passing: true }); return; }
+      case 'tag': onTag(m); return;
+      case 'say': {
+        const p = room.players.get(m.i);
+        if (!p || !isSay(m.k) || hiddenSlot(m.i)) return;
+        views.say(m.i, SAY[m.k]);
+        ui.toast(p.name + ': ' + SAY[m.k], { passing: true });
+        return;
+      }
       case 'race': {
         const before = race.view;
         race.onRace(m);
@@ -231,7 +276,8 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   }
 
   let wantedCode = null;
-  async function enter(raw) {
+  /** beside: the player follows an invite, so they are put beside the friend who is there. */
+  async function enter(raw, { beside = false } = {}) {
     const code = cleanRoomCode(raw);
     if (!code) return { ok: false, message: 'A room code is 4 to 8 letters or digits.' };
     if (entering) return { ok: false, message: 'Joining…' };
@@ -240,9 +286,11 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
       // (joining after "Delete my online data" is the player's choice to play online again)
       if (off) { setOff(false); online ??= startOnline({ base: setup.base, session: () => identity.token, where: () => whereNow }); }
       const s = await identity.start();
-      if (!s.ok) return { ok: false, offline: Boolean(s.offline), banned: s.error === 'banned', message: s.offline ? 'The multiplayer server is not answering. Try again in a moment.' : s.message };
+      // (429: too many new players at this address in the hour, such as a school. They still get in, as a visitor without an account.)
+      if (!s.ok && s.status !== 429) return { ok: false, offline: Boolean(s.offline), banned: s.error === 'banned', message: s.offline ? 'The multiplayer server is not answering. Try again in a moment.' : s.message };
       showAccount();
       leave(false);
+      if (beside && !isOpenRoom(code)) arrival.begin();
       wantedCode = code;
       link = createLink({ url: setup.base.replace(/^http/, 'ws') + '/mp/room/' + code, hello: () => ({ session: identity.token, car: vehicle(), tab }),
         on: { welcome: onWelcome, message: onMessage, status: onStatus } });
@@ -261,13 +309,87 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     return e;
   }
   function leave(clearUrl = true) {
-    race.quit();
+    race.quit(); clearFill();
+    arrival.gone();
     link?.close();
     link = null; room = null; linkStatus = 'closed';
     views.hideAll();
     if (clearUrl) { setUrl(null); wanted = null; }
     refresh();
   }
+  // ------------------------------------------------------------------------------------ meeting up
+  const inRace = (slot) => ['grid', 'countdown', 'racing'].includes(race.view.phase) && Boolean(race.view.entrants?.includes(slot));
+  /** Why this player cannot be put somewhere else now, or null. */
+  function stuck() { const why = blocked(); return why ? WHY[why] ?? WHY.busy : inRace(room?.me) ? 'Finish this race first.' : null; }
+  /** Puts the player's car on the street behind another driver. */
+  function goTo(slot) {
+    const p = room?.players.get(slot);
+    if (!p || slot === room.me) return { ok: false, message: 'That driver has left.' };
+    const name = shownName(p);
+    if (!p.pose) return { ok: false, message: 'Still finding ' + name + '. Try again in a moment.' };
+    const why = stuck();
+    if (why) return { ok: false, message: why };
+    if (playing(tag, room.me)) return { ok: false, message: 'Leave the game of tag first.' };
+    if (inRace(slot)) return { ok: false, message: name + ' is in a race. Try again after it.' };
+    if (!travel(meetPoint(p.pose))) return { ok: false, message: 'There is no clear street beside ' + name + '. Try again in a moment.' };
+    arrival.gone();
+    graceUntil = ticks + GRACE_TICKS;
+    count('mp_meet', { open: room.open });
+    ui.toast('You are beside ' + name);
+    return { ok: true };
+  }
+  function arrive() {
+    if (!arrival.on || !room || !whereNow) return;
+    const targets = others().filter(([slot, p]) => p.pose && !isHidden(p) && !inRace(slot)).map(([slot, p]) => ({ slot, name: p.name, metres: metres(p.pose, whereNow) }));
+    const next = arrival.step({ now: Date.now(), targets, blocked: Boolean(stuck()) || playing(tag, room.me) });
+    if (next?.late) ui.toast('To join ' + next.late + ', open Multiplayer and press Go to');
+    else if (next) goTo(next.go);
+  }
+  // ------------------------------------------------------------------------------------ tag
+  const drawn = () => others().filter(([, p]) => p.pose).map(([slot, p]) => ({ slot, name: shownName(p), x: p.pose.x, z: p.pose.z }));
+  function onTag(m) {
+    const before = tag;
+    tag = m;
+    views.markIt(m.phase === 'on' ? m.it : null);
+    if (m.phase === 'on' && playing(m, room.me) && before.phase === 'on' && before.id === m.id && before.it !== m.it) {
+      const name = (slot) => { const p = room.players.get(slot); return p ? shownName(p) : 'A driver'; };
+      ui.toast(m.it === room.me ? name(before.it) + ' tagged you' : before.it === room.me ? 'You tagged ' + name(m.it) : name(m.it) + ' is it');
+    }
+    if (m.phase === 'result' && before.phase === 'on' && playing(before, room.me)) count('mp_tag_finish', { position: m.rows.find((r) => r.i === room.me)?.place ?? 0, field: m.rows.length });
+    refreshTag();
+  }
+  function refreshTag() {
+    const me = room?.me ?? -1, seen = (slot, name, pid) => seenName(room.players, slot, name, pid);
+    // (a driver this player hid stays hidden in the offer and the result too)
+    const view = !room ? { phase: 'idle' } : { ...tag, ...(tag.byName ? { byName: seen(tag.by, tag.byName, tag.byPid) } : {}), ...(tag.rows ? { rows: tag.rows.map((r) => ({ ...r, name: seen(r.i, r.name, r.pid) })) } : {}) };
+    ui.tag.set({ view, me, inIt: playing(view, me), skipped: tagSkipped === view.id, blocked: stuck(), now: link?.serverNow() ?? Date.now(), busy: race.view.phase !== 'idle' });
+  }
+  function tagGo(a) {
+    if (!room) return { ok: false, message: 'Join a room first.' };
+    const why = a === 'leave' ? null : stuck();
+    if (why) return { ok: false, message: why };
+    if (a === 'join') {
+      // (into the thick of it: beside a driver who is free, or the one who is waiting)
+      const near = drawn().filter((p) => playing(tag, p.slot)), free = near.filter((p) => p.slot !== tag.it);
+      if (whereNow && near.length && !near.some((p) => metres(p, whereNow) < 250)) goTo((free[0] ?? near[0]).slot);
+    } else if (a === 'leave') tagSkipped = tag.id;
+    return link?.send({ t: 'tag', a }) ? { ok: true } : { ok: false, message: 'Not connected to the room.' };
+  }
+  function say(k) {
+    if (!room || !isSay(k)) return { ok: false, message: 'Join a room first.' };
+    // (the room drops a line sent too soon: this page does not show it as said)
+    if (Date.now() - saidAt < SAY_EVERY_MS) return { ok: false, message: 'One moment.' };
+    if (!link?.send({ t: 'say', k })) return { ok: false, message: 'Not connected to the room.' };
+    saidAt = Date.now();
+    ui.toast('You: ' + SAY[k], { passing: true });
+    return { ok: true };
+  }
+  function propose(courseId) {
+    const why = blocked();
+    if (why) return { ok: false, message: WHY[why] ?? WHY.busy };
+    return link?.send({ t: 'race', a: 'propose', course: courseId }) ? { ok: true } : { ok: false, message: 'Not connected to the room.' };
+  }
+
   /** After a new name or a sign-in: the room learns it when this page comes in again. */
   function rejoin() { const code = room?.code; if (code) { leave(false); void enter(code); } }
   // (the apps show no "Sign in with Google": an app that offers it must offer Sign in with Apple too, App Store Review Guideline 4.8)
@@ -313,8 +435,12 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
 
   const ui = createUi({ $, courses, slotColour, app, on: {
     async quick() { if (!(await rulesOk())) return NOT_AGREED; full.clear(); lobby = true; return quick(); },
-    create: async () => ((await rulesOk()) ? enter(makeRoomCode()) : NOT_AGREED),
-    join: async (code) => ((await rulesOk()) ? enter(code) : NOT_AGREED),
+    // (the code is made here, so its link can be copied or shared in the same press: browsers refuse that after a wait.
+    // asks: the rules come first, so the link is handed over after them)
+    newRoom: () => { const code = makeRoomCode(); return { link: inviteLink(code), asks: rules, enter: async () => ((await rulesOk()) ? enter(code) : NOT_AGREED) }; },
+    join: async (code) => ((await rulesOk()) ? enter(code, { beside: true }) : NOT_AGREED),
+    goTo, say,
+    tag: { start: () => tagGo('start'), join: () => tagGo('join'), leave: () => tagGo('leave'), skip() { tagSkipped = tag.id; refreshTag(); } },
     // (leaving the lobby keeps this page out of it until the player joins again; leaving a private room goes back to the lobby)
     leave: () => { if (room?.open) lobby = false; else { lobby = true; lobbyAt = Date.now() + 1500; } leave(); },
     invite: () => inviteLink(),
@@ -336,11 +462,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     reportOnline: (d, why) => reportOnline(d, why),
     hideOnline(d) { hideDriver({ pid: d.pid, name: d.name }); },
     async deleteAll() { const r = await deleteOnlineData(); return { ok: r.ok, message: deleteSummary(r) }; },
-    propose(courseId) {
-      const why = blocked();
-      if (why) return { ok: false, message: WHY[why] ?? WHY.busy };
-      return link?.send({ t: 'race', a: 'propose', course: courseId }) ? { ok: true } : { ok: false, message: 'Not connected to the room.' };
-    },
+    propose,
     answer(a) { if (a === 'in' && blocked()) return; link?.send({ t: 'race', a }); },
     cancel() { link?.send({ t: 'race', a: 'cancel' }); },
     quit() { race.quit(); refreshRace(); },
@@ -374,7 +496,12 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   addEventListener('keydown', (event) => {
     if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
     const k = event.key.toLowerCase();
-    if (k === 'p' && !$('hud')?.hidden) ui.toggle();
+    if (k === MP_KEYS.panel && !$('hud')?.hidden) ui.toggle();
+    else if (k === MP_KEYS.say && room && !$('hud')?.hidden) ui.toggleSay();
+    else if (ui.sayKey(k)) return;
+    else if (room && race.view.phase === 'idle' && (tag.phase === 'wait' || tag.phase === 'on') && !playing(tag, room.me) && tagSkipped !== tag.id && (k === 'y' || k === 'n')) {
+      if (k === 'y') tagGo('join'); else { tagSkipped = tag.id; refreshTag(); }
+    }
     else if (room && race.view.phase === 'gather' && !race.view.in.includes(room.me) && !race.view.out.includes(room.me)) {
       if (k === 'y' && !blocked()) link?.send({ t: 'race', a: 'in' });
       else if (k === 'n') link?.send({ t: 'race', a: 'out' });
@@ -390,7 +517,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
       if (wanted && !rules && !room && !link && !entering && Date.now() >= wantedAt) {
         // (the room a link named: a server that does not answer at once, as while the city is still loading, is asked again a few times)
         const code = wanted; wanted = null;
-        void enter(code).then((r) => { if (r.ok) return; if (r.offline && ++wantedTries < 5) { wanted = code; wantedAt = Date.now() + 4000; } else { if (r.banned) lobby = false; ui.say(r.message, true); } });
+        void enter(code, { beside: true }).then((r) => { if (r.ok) return; if (r.offline && ++wantedTries < 5) { wanted = code; wantedAt = Date.now() + 4000; } else { if (r.banned) lobby = false; ui.say(r.message, true); } });
       }
       if (lobby && started && !wanted && !room && !link && !entering && Date.now() >= lobbyAt) {
         lobbyAt = Date.now() + LOBBY_RETRY_MS;
@@ -405,6 +532,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
       }
       if (!room || linkStatus !== 'open') { hornWas = horn; return; }
       race.tick(car);
+      if (ticks % 30 === 0) arrive();
       if (ticks % (room.open ? LOBBY_SEND_EVERY : SEND_EVERY) === 0) {
         const wall = performance.now();
         if (Math.abs(wall - simClock) > 250) simClock = wall;
@@ -422,7 +550,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     /** Once per drawn frame. viewer: the camera's ground point. */
     frame(dt, viewer) {
       frames++;
-      if (!room) return;
+      if (!room) { ui.tag.cue(null); return; }
       const nowMs = performance.now(), list = [];
       for (const [slot, p] of others()) {
         p.pose = p.track.sample(nowMs, p.pose ?? {});
@@ -431,7 +559,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
         p.pose.grounded = !(f & FLAG.air);
         list.push({ slot, pose: p.pose, braking: f & FLAG.brake, empty: f & FLAG.foot, away: f & FLAG.away });
       }
-      views.frame(dt, list, viewer);
+      views.frame(dt, [...list, ...fillFrame(dt)], viewer);
 
       // the race over the drive
       const view = race.view, info = race.info().mine;
@@ -442,15 +570,18 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
       } else ui.count(info && info.finishedMs === null && nowMs < goShownUntil ? 'GO' : null);
       if (info?.started && (view.phase === 'racing' || view.phase === 'countdown')) {
         const cars = view.entrants.map((slot) => ({ i: slot, name: nameOf(slot), metre: slot === room.me ? info.best : room.players.get(slot)?.metre }));
-        const rows = liveStandings(cars, view.done ?? [], room.players);
+        const past = fill.list.filter((f) => f.finishMs <= fill.ms);
+        for (const f of fill.list) if (!past.includes(f)) cars.push({ i: f.slot, name: f.name, metre: f.metreAt(fill.ms) });
+        const rows = withFillers(liveStandings(cars, view.done ?? [], room.players), past);
         const lead = rows.find((r) => r.ms === null)?.metre ?? 0;
         for (const r of rows) { r.me = r.i === room.me; r.gapM = r.ms === null ? lead - r.metre : 0; }
         const own = rows.find((r) => r.me);
         ui.status({ place: own?.place ?? rows.length, of: rows.length, seconds: race.clock(), finished: info.finishedMs !== null });
         ui.standings(rows.length > 1 ? rows : null);
       } else { ui.status(null); ui.standings(null); }
-      ui.result(view.phase === 'result' ? { id: view.id, courseName: courseName(view.course) ?? view.course, rows: view.rows.map((r) => ({ ...r, name: seenName(room.players, r.i, r.name, r.pid) })), me: room.me } : null);
-      if (frames % 20 === 0) refreshRace();
+      ui.result(view.phase === 'result' ? { id: view.id, courseName: courseName(view.course) ?? view.course, rows: withFillers(view.rows.map((r) => ({ ...r, name: seenName(room.players, r.i, r.name, r.pid) })), fill.raceId === view.id ? fill.list : []), me: room.me, course: view.course } : null);
+      ui.tag.cue(tagCue({ view: tag, me: room.me, car: whereNow, others: drawn(), now: link?.serverNow() ?? Date.now() }));
+      if (frames % 20 === 0) { refreshRace(); refreshTag(); }
     },
 
     /** The other drivers' cars near `point` as the player's car meets them: contact circles, each carrying its body. */
@@ -474,17 +605,18 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     /** R: where a race puts the car back (see live-race.mjs), or undefined when no race has a say. */
     reset() { const p = race.reset(); if (p) graceUntil = ticks + GRACE_TICKS; return p; },
     /** The other drivers for the map: [{ slot, name, colour, x, z, heading }]. */
-    players: () => (room ? others().filter(([, p]) => p.pose).map(([slot, p]) => ({ slot, name: isHidden(p) ? '' : p.name, colour: slotColour(slot), x: p.pose.x, z: p.pose.z, heading: p.pose.heading })) : []),
+    players: () => (room ? others().filter(([, p]) => p.pose).map(([slot, p]) => ({ slot, name: isHidden(p) ? '' : p.name, colour: slotColour(slot), x: p.pose.x, z: p.pose.z, heading: p.pose.heading }))
+      .concat(fill.list.filter((f) => f.pose).map((f) => ({ slot: f.slot, name: f.name, colour: slotColour(f.slot), x: f.pose.x, z: f.pose.z, heading: f.pose.heading }))) : []),
     // (test hooks and the console)
     join: (code) => enter(code),
-    quick, leave,
+    quick, leave, goTo, say, tag: tagGo,
     propose: (courseId) => link?.send({ t: 'race', a: 'propose', course: courseId }) ?? false,
     answer: (a) => link?.send({ t: 'race', a }) ?? false,
     report: (slot, why) => report(slot, why),
     info: () => ({ on: true, off, rules, app, base: setup.base, online: { open: Boolean(online?.open), count: onlineCount() }, account: identity.account, link: linkStatus, rtt: link?.rtt ?? null, solid,
       room: room && { code: room.code, open: room.open, me: room.me, players: [...room.players].map(([slot, p]) => ({ slot, name: p.name, pid: p.pid, hidden: hiddenSlot(slot), car: p.car, member: p.member, metre: p.metre,
         x: p.pose?.x ?? null, z: p.pose?.z ?? null, heading: p.pose?.heading ?? null, speed: p.pose?.speed ?? null, stale: p.pose?.stale ?? null, heard: p.track.count })) },
-      race: race.info(), cars: views.info(), ui: ui.info(), hiddenTraffic: hidden.size }),
+      race: race.info(), fill: fill.list.map((f) => ({ slot: f.slot, name: f.name, finishMs: f.finishMs, metre: Math.round(f.metreAt(fill.ms)) })), tag, cars: views.info(), ui: ui.info(), hiddenTraffic: hidden.size }),
   };
   globalThis.__fogMultiplayer = hooks;
   return hooks;
