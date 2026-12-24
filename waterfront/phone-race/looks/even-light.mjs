@@ -92,6 +92,6 @@ export function matte(material) { if (!('MATTE' in (material.defines ??= {}))) {
 export function mixed(material) { if (!('MIXED' in (material.defines ??= {}))) { material.defines.MIXED = ''; material.needsUpdate = true; } return material; }
 
 /** The materials of the race that are rough all over. (MIXED: lamp posts, signs and sidewalks in one material.) */
-const MATTE = new Set(['phone-asphalt', 'phone-curb', 'phone-fronts', 'phone-palm', 'phone-far', 'phone:leaf', 'phone:decal', 'phone:over', 'finish-line', 'fc:ground', 'fc:road', 'fc:road-uv']);
+const MATTE = new Set(['phone-asphalt', 'phone-curb', 'phone-tracks', 'phone-fronts', 'phone-palm', 'phone-far', 'phone:leaf', 'phone:decal', 'phone:over', 'finish-line', 'fc:ground', 'fc:road', 'fc:road-uv']);
 const MIXED = new Set(['phone:solid', 'phone:solid2']);
 export function matteStreet(scene) { scene.traverse((it) => { if (it.isMesh) for (const m of [it.material].flat()) { if (MATTE.has(m.name)) matte(m); else if (MIXED.has(m.name)) mixed(m); } }); }
