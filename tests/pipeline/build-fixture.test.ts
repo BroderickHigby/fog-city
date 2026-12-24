@@ -576,6 +576,12 @@ describe("road helpers", () => {
     expect(titleCase("01ST ST")).toBe("1st St");
     expect(titleCase("10TH ST")).toBe("10th St");
     expect(titleCase("UNNAMED 042")).toBe("Unnamed 42");
+    // Capitals and apostrophes that the all-capitals data does not show.
+    expect(titleCase("MCALLISTER ST")).toBe("McAllister St");
+    expect(titleCase("OFARRELL ST")).toBe("O'Farrell St");
+    expect(titleCase("O'Farrell St")).toBe("O'Farrell St");
+    expect(titleCase("OAK ST")).toBe("Oak St");
+    expect(titleCase("AVENUE OF THE PALMS")).toBe("Avenue of the Palms");
   });
 });
 
