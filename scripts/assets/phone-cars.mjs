@@ -5,8 +5,7 @@
 //   places     on one grid of a quarter of a millimeter for the whole car, so no crack opens between two parts;
 //   normals    octahedral vectors of 10 bits (at most 0.12 degrees off), picture places 12 bits (an eighth of a pixel);
 //   order      triangles and corners in the order in which a graphics chip reads them best; then meshopt;
-//   pictures   the rivals' are 512 px, the size that cars.js (shrinkPictures) gives them on the page anyway;
-//   parked     only what looks/parked.js reads: no map of roughness, no tangents, no colors at the corners.
+//   pictures   the rivals' are 512 px, the size that cars.js (shrinkPictures) gives them on the page anyway.
 //
 // Names, parts, materials and the places of the parts stay as they are.
 //   node scripts/assets/phone-cars.mjs            makes every copy again (the pictures need python3 with Pillow)
@@ -20,12 +19,11 @@ import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 
 const TOP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const COPIES = path.join(TOP, 'waterfront/phone-race/car/web');
-const FLEET = 'public/models/waterfront-fleet', RIVALS = ['riptide-spider', 'longshore-roadster'], PARKED = ['sedan', 'compact-hatch', 'utility-suv'];
+const FLEET = 'public/models/waterfront-fleet', RIVALS = ['riptide-spider', 'longshore-roadster'];
 /** The original of each copy (they have the same file name), and what is special about it. */
 export const CARS = Object.freeze({
   ...Object.fromEntries(['foschia-spider', 'foschia-driver'].map((name) => [`waterfront/phone-race/car/${name}.glb`, {}])),
   ...Object.fromEntries(RIVALS.flatMap((name) => ['.lod0', '', '.lod2'].map((level) => [`${FLEET}/${name}${level}.glb`, { px: 512 }]))),
-  ...Object.fromEntries(PARKED.map((name) => [`${FLEET}/${name}.lod2.glb`, { px: 512, colorOnly: true }])),
 });
 export const GRID_M = 2 ** -12, NORMAL_BITS = 10, UV_BITS = 12, QUALITY = 90;
 
@@ -82,8 +80,8 @@ out = io.BytesIO(); im.save(out, 'WEBP', quality=int(sys.argv[2]), method=6, exa
   return execFileSync('python3', ['-I', '-c', code, String(px), String(QUALITY)], { input: picture, maxBuffer: 2 ** 26 });
 }
 
-/** The smaller copy of one car file. px: the most a picture is wide; colorOnly: materials keep only their color picture. */
-export async function packCar(glb, { px = Infinity, colorOnly = false } = {}) {
+/** The smaller copy of one car file. px: the most a picture is wide. */
+export async function packCar(glb, { px = Infinity } = {}) {
   await MeshoptDecoder.ready; await MeshoptEncoder.ready;
   const { doc, values, picture } = openGlb(glb), accessors = [], views = [], blocks = [], made = new Map();
   let at = 0, plain = 0;
@@ -96,7 +94,6 @@ export async function packCar(glb, { px = Infinity, colorOnly = false } = {}) {
   };
 
   // Pictures first: those that a material still wears.
-  if (colorOnly) for (const m of doc.materials ?? []) { for (const key of ['normalTexture', 'occlusionTexture', 'emissiveTexture']) delete m[key]; delete m.pbrMetallicRoughness?.metallicRoughnessTexture; }
   const worn = new Set(), look = (it, key) => { if (!it || typeof it !== 'object') return; if (/Texture$/.test(key) && it.index !== undefined) worn.add(it.index); for (const k in it) look(it[k], k); };
   look(doc.materials, '');
   const sourceOf = (texture) => texture.extensions?.EXT_texture_webp?.source ?? texture.source, images = [], imageAt = new Map(), textureAt = new Map(), textures = [];
@@ -122,7 +119,7 @@ export async function packCar(glb, { px = Infinity, colorOnly = false } = {}) {
     const grid = GRID_M / 2 ** Math.ceil(Math.log2(Math.max(1, scale.get(number) ?? 1)));
     for (const primitive of mesh.primitives) {
       const { POSITION, NORMAL, TEXCOORD_0, ...other } = primitive.attributes, key = JSON.stringify([POSITION, NORMAL, TEXCOORD_0, primitive.indices, grid]);
-      if ((primitive.mode ?? 4) !== 4 || primitive.targets || NORMAL === undefined || Object.keys(other).some((name) => !(colorOnly && /^(TANGENT|COLOR_0)$/.test(name)))) throw new Error(`unknown kind of part: ${mesh.name}`);
+      if ((primitive.mode ?? 4) !== 4 || primitive.targets || NORMAL === undefined || Object.keys(other).length) throw new Error(`unknown kind of part: ${mesh.name}`);
       if (!made.has(key)) made.set(key, part(values(POSITION), values(NORMAL), TEXCOORD_0 === undefined ? null : values(TEXCOORD_0), primitive.indices === undefined ? null : values(primitive.indices), grid));
       Object.assign(primitive, structuredClone(made.get(key)));
     }

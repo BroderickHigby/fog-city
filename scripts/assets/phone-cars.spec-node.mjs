@@ -36,5 +36,4 @@ for (const [from, how] of Object.entries(CARS)) test(`the small copy of ${path.b
     assert.ok(now.corners <= old.corners);
   });
   for (const image of after.doc.images ?? []) if (how.px) assert.ok(widthOf(after.picture(image)) <= how.px);
-  if (how.colorOnly) for (const m of after.doc.materials) { assert.equal(m.normalTexture, undefined); assert.equal(m.pbrMetallicRoughness.metallicRoughnessTexture, undefined); }
 });
