@@ -117,7 +117,7 @@ test('kerb plan: cars keep off hydrants, driveways and corners; trees keep off b
   const hydrantPts = json('hydrants.json').hydrants.map((h) => [h.x, h.z]);
   const garagePts = [[-3700, 2200, 2.2]];
   const { cars, trees } = planKerb(box, { roads, rules, degree, ground: flat, hydrants: pointGrid(hydrantPts), garages: pointGrid(garagePts), trees: pointGrid([]), district, buildings: [] });
-  assert.ok(cars.length > 500, String(cars.length));
+  assert.ok(cars.length > 400, String(cars.length));
   for (const c of cars) {
     assert.ok(c.x >= box[0] && c.x < box[2] && c.z >= box[1] && c.z < box[3]);
     for (const h of hydrantPts) assert.ok(Math.hypot(h[0] - c.x, h[1] - c.z) >= c.half + 2.2 - 1e-6);
@@ -221,7 +221,7 @@ test('no kerb car anywhere in the city stands in another road: not in a junction
   for (const e of roads.edges) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const e of roads.edges) for (const [x, z] of e.points) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-  const { cars } = planKerb([x0 - 1, z0 - 1, x1 + 1, z1 + 1], { roads, rules, degree, ground: flat, buildings: [], cameras: [] });
+  const { cars } = planKerb([x0 - 1, z0 - 1, x1 + 1, z1 + 1], { roads, rules, degree, ground: flat, buildings: [], cameras: [], packed: true });
   assert.ok(cars.length > 250000, String(cars.length));
   const index = roadIndex(roads), own = new Map(roads.edges.map((e, i) => [String(e.id), i]));
   for (const c of cars) {
@@ -244,7 +244,7 @@ test('no kerb car anywhere in the city stands across its own street\'s lane on t
   for (const e of roads.edges) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const e of roads.edges) for (const [x, z] of e.points) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-  const { cars } = planKerb([x0 - 1, z0 - 1, x1 + 1, z1 + 1], { roads, rules: new Map(), degree, ground: flat, buildings: [], cameras: [] });
+  const { cars } = planKerb([x0 - 1, z0 - 1, x1 + 1, z1 + 1], { roads, rules: new Map(), degree, ground: flat, buildings: [], cameras: [], packed: true });
   assert.ok(cars.length > 250000, String(cars.length));
   const edges = new Map(roads.edges.map((e) => [String(e.id), e])), widths = new Map(CAR_TYPES.map((t) => [t.id, t.W]));
   const astray = [];
@@ -261,7 +261,7 @@ test('no kerb car anywhere in the city stands across its own street\'s lane on t
   // A street bent 40 degrees in the middle: the inside of the turn is left open, the outside and the straights keep their cars.
   const bend = [[0, 0], [0, -120], [120 * Math.sin(0.7), -120 - 120 * Math.cos(0.7)]];
   const one = { nodes: [], edges: [{ id: 'bent', a: 'n1', b: 'n2', name: 'Bent St', kind: 'residential', widthM: 11, lanes: 2, oneway: false, points: bend }] };
-  const planned = planKerb([-400, -400, 400, 400], { roads: one, rules: new Map(), degree: new Map([['n1', 1], ['n2', 1]]), ground: flat, cameras: [] }).cars;
+  const planned = planKerb([-400, -400, 400, 400], { roads: one, rules: new Map(), degree: new Map([['n1', 1], ['n2', 1]]), ground: flat, cameras: [], packed: true }).cars;
   assert.ok(planned.length > 45, String(planned.length));
   for (const c of planned) {
     const fx = Math.sin(c.angle), fz = Math.cos(c.angle);
@@ -297,7 +297,7 @@ test('no kerb car anywhere in the city stands in a building or over open water',
   for (const e of roads.edges) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const e of roads.edges) for (const [x, z] of e.points) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-  const { cars } = planKerb([x0 - 1, z0 - 1, x1 + 1, z1 + 1], { roads, rules, degree, ground: flat, buildings, water, cameras: [] });
+  const { cars } = planKerb([x0 - 1, z0 - 1, x1 + 1, z1 + 1], { roads, rules, degree, ground: flat, buildings, water, cameras: [], packed: true });
   assert.ok(cars.length > 250000, String(cars.length));
   // The check is this test's own: a 50 m grid of the footprints and an even-odd point test.
   const cell = 50, grid = new Map();

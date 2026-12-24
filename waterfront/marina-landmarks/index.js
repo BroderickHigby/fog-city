@@ -13,6 +13,7 @@
 // Synchronous; parked cars in the store's lot load afterwards from the game's vehicle models.
 // One storefront lettering texture. Every site is a few merged meshes (one per material),
 // plus instanced parked cars. See README.md for the options, budget and integration notes.
+import { carLook } from '../parked-share.mjs';
 import * as T from 'three';
 import { STREET_COLORS } from '../fleet-colors.mjs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
@@ -80,10 +81,14 @@ function hash01(s) {
 
 /** Which stalls hold a car, and which model and colour: seeded, so every run is the same. */
 export function parkedCars(stalls, occupancy) {
+  let last = null; // (the look of the car in the stall before this one: two alike never stand side by side)
   return stalls.flatMap((s, i) => {
     const key = `${s.row}:${i}`;
-    if (hash01(key) >= occupancy) return [];
-    return [{ ...s, model: CAR_MODELS[Math.floor(hash01(key + 'm') * CAR_MODELS.length)], colour: STREET_COLORS[Math.floor(hash01(key + 'c') * STREET_COLORS.length)], nudge: (hash01(key + 'n') - 0.5) * 0.3 }];
+    if (hash01(key) >= occupancy) { last = null; return []; }
+    const free = CAR_MODELS.filter((m) => stalls[i - 1]?.row !== s.row || carLook(m) !== last);
+    const model = free[Math.floor(hash01(key + 'm') * free.length)];
+    last = carLook(model);
+    return [{ ...s, model, colour: STREET_COLORS[Math.floor(hash01(key + 'c') * STREET_COLORS.length)], nudge: (hash01(key + 'n') - 0.5) * 0.3 }];
   });
 }
 
