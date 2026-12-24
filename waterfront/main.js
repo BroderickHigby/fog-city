@@ -818,6 +818,9 @@ async function start() {
     apronHeight: forecourt.height,
     fixtures: () => [...(bikeShare?.footprints() ?? []), ...(patio?.footprints() ?? [])],
   });
+  // The first frame looks at the car from behind, at its start. The camera stands there now: the programs of what
+  // it sees come first (it used to stand at the Ferry Building's clock, looking north).
+  if (!reviewCamera) createChase(camera, world)(car, 0, true);
   if (!params.has('warmPrograms')) warmPrograms(renderer, scene, camera, 'view'); // (what the first frame shows is first in the GPU's queue)
   warmPrograms(renderer, scene, camera, params.get('warmPrograms') ?? 'all'); // (air-perf 3: the GPU links the start's programs while the start goes on)
   createStreetCrossings(scene, ground, !low);
