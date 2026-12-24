@@ -10,6 +10,7 @@
 //   actors.flames     fire from an exhaust              actors.pipes      the pipes it comes from
 //   actors.drones     the judges, and actors.cards, a 1 m box like the first, for what they hold up: both hang on the camera
 //                     (pool.js hang), so nothing else can use them
+//   actors.puffs      smoke, a ball that grows and is gone (missions/chase)
 //   actors.confetti   burst(x, y, z, { n, up, out, along, colors })
 import * as T from 'three';
 import { warm } from '../../load-time/warm.js';
@@ -27,7 +28,7 @@ import { chuteGeometry } from './chute.js';
 import { flameGeometry, pipesGeometry } from './rocket.js';
 import { droneGeometry } from './drones.js';
 
-const SIZES = Object.freeze({ boxes: 320, coins: 64, robots: 64, pins: 20, hands: 14, unicorn: 2, balls: 8, spots: 8, heap: 1, chute: 1, flames: 24, pipes: 1, drones: 6, cards: 48 });
+const SIZES = Object.freeze({ boxes: 320, coins: 64, robots: 64, pins: 20, hands: 14, unicorn: 2, balls: 8, spots: 8, heap: 1, chute: 1, flames: 24, pipes: 1, drones: 6, cards: 48, puffs: 40 });
 
 export function createActors({ scene, shadows = false, rand }) {
   const material = new T.MeshLambertMaterial({ vertexColors: true });
@@ -48,6 +49,7 @@ export function createActors({ scene, shadows = false, rand }) {
     pipes: pool('pipes', pipesGeometry()),
     drones: pool('drones', droneGeometry()),
     cards: pool('cards', box()),
+    puffs: pool('puffs', paint(new T.IcosahedronGeometry(1, 1), '#ffffff')),
   };
   const list = Object.values(pools);
   void warm(pools.boxes.mesh);

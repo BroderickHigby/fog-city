@@ -1,0 +1,235 @@
+// The pack that hunts the player: which car does what, when the next one comes, when one is out. Pure: the street, the borrowed cars
+// and the screen come in as functions (index.js), so a chase can be played and measured without the game.
+//
+// WHAT THE PLAYER SEES. Two cars come round the corner behind them. One at a time they draw level, lean on the horn and ram; then they
+// drop back and the next one has its turn. A car is out when it was hit hard (twice, or once at speed), when it came down badly behind
+// a jump of the player's, or when it has not seen the player for five seconds. For one that is out the next comes, until all are.
+// They never come out of nothing: a car starts behind the camera or behind a corner, far enough away.
+import { HUNT, drive, loose, makeHunter, resume, slide } from './hunter.mjs';
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+export const PACK = Object.freeze({
+  /** How many hunt at once, at first and later (s from the start), and how many there are in all. */
+  total: 4, together: [[0, 2], [40, 3]],
+  /** A new one starts this far behind (m), and this long after the last one was out (s). */
+  startMin: 45, startMax: 230, nextS: 5,
+  /** Level with the player: so far to the side (m), a little ahead so that it is seen; the horn; the ram; how often a turn. */
+  sideM: 3.5, leadM: 1.4, hornS: 0.5, ramS: 0.75, ramV: 3.6, backS: 0.9, rams: 2, turnS: 7, restS: [1.4, 2.6], firstS: 0.4,
+  /** The others: so far behind the player (m), one behind the other. */
+  gapM: 11, rowM: 8.5,
+  /** What counts as a knock (closing speed, m/s), a hard one, and how many of them put a car out. */
+  knock: 2.4, hard: 6, hits: 2,
+  /** Seen: so near (m) with nothing between. Out of sight for so long (s): that one has lost you. */
+  sightM: 120, blindS: 5,
+  /** Caught: one so near (m) while the player's car is slower than this (m/s), for so long (s). */
+  catchM: 9, slow: 2.6, catchS: 3.5,
+  /** A jump of the player's of at least so long (s) in the air is a trap for the nearest car behind within this (m). */
+  jumpS: 0.4, trapM: 75,
+  /** In a street narrower than this they crawl (m/s): too wide for an alley. */
+  alleyV: 8.5,
+});
+
+/**
+ * hands: { ground(x, z), blocked(x, z, r), hides(ax, az, bx, bz), clear(x, z) (nobody within 1.5 m), slow(h) (the most speed that the
+ *          people ahead of it allow), room(x, z) (nothing stands there), unseen(x, z) (the player cannot see that place),
+ *          take(pose, hunter) -> a borrowed car or null, leave(hunter, how) }
+ * tell(event): { type: 'start' | 'horn' | 'ram' | 'knock' | 'out' | 'lost' | 'crash' | 'caught', hunter, ... }
+ */
+export function createPack({ track, hands, tell = () => {}, rand = Math.random, rules = {} }) {
+  const P = { ...PACK, ...rules }, list = []; // (all that have come so far)
+  let t = 0, wait = 0, turn = null, rest = P.firstS, last = null, caught = 0, over = null, look = 0, narrow = false, flying = 0, jump = null, longest = 0;
+  const player = { x: 0, z: 0, vx: 0, vz: 0, speed: 0, heading: 0, grounded: true };
+  const active = () => list.filter((h) => h.on);
+  const left = () => P.total - list.filter((h) => !h.on).length;
+
+  // ---------------------------------------------------------------- one more car
+  function come() {
+    const car = track.car();
+    for (let s = car - P.startMin; s > Math.max(track.from(), car - P.startMax); s -= 6) {
+      const p = track.at(s);
+      if (!hands.unseen(p.x, p.z) || hands.blocked(p.x, p.z, 1.3) || active().some((h) => Math.abs(h.s - s) < 9)) continue;
+      const h = makeHunter({ s, x: p.x, z: p.z, heading: p.heading, y: hands.ground(p.x, p.z), v: clamp(player.speed, 8, 24), n: list.length, on: true, blind: 0, seen: false, sight: 0, slot: 0, lane: 0 });
+      const v = hands.take(h, h);
+      if (!v) return false;
+      h.v0 = v; list.push(h);
+      tell({ type: 'start', hunter: h });
+      return true;
+    }
+    return false;
+  }
+  function out(h, how) {
+    if (!h.on) return;
+    h.on = false; h.how = how; wait = P.nextS;
+    if (turn?.h === h) turn = null;
+    tell({ type: how === 'lost' ? 'lost' : 'out', hunter: h, how, left: left() });
+  }
+
+  // ---------------------------------------------------------------- whose turn it is
+  const spot = { x: 0, z: 0, heading: 0 };
+  /** Is there room beside the player on that side (-1 left, 1 right), and for the next 14 m? */
+  function room(side) {
+    const car = track.car();
+    for (const ahead of [-3, 3, 9, 15]) {
+      track.at(car + ahead, spot);
+      const x = spot.x + Math.cos(spot.heading) * side * P.sideM, z = spot.z + Math.sin(spot.heading) * side * P.sideM;
+      if (hands.blocked(x, z, 1.1) || !hands.room(x, z)) return false;
+    }
+    return true;
+  }
+  const phase = (name) => { turn.phase = name; turn.t = 0; };
+  function turns(dt) {
+    if (!turn) {
+      if ((rest -= dt) > 0 || narrow || player.speed < 5) return;
+      const near = active().filter((h) => h.mode === 'drive' && track.car() - h.s < 40).sort((a, b) => (a === last) - (b === last) || b.s - a.s)[0];
+      if (!near) return;
+      const first = near.d > 0.4 ? 1 : -1, side = room(first) ? first : room(-first) ? -first : 0;
+      if (!side) { rest = 0.5; return; }
+      turn = { h: near, side, phase: 'close', t: 0, all: 0, rams: 0, look: 0 };
+      last = near;
+      return;
+    }
+    const { h, side } = turn;
+    turn.t += dt; turn.all += dt;
+    const done = () => { turn = null; rest = P.restS[0] + (P.restS[1] - P.restS[0]) * rand(); };
+    if (!h.on || h.mode !== 'drive' || narrow || player.speed < 4) { done(); return; }
+    if ((turn.look -= dt) <= 0) { turn.look = 0.2; if (!room(side)) { done(); return; } }
+    if (turn.phase === 'close') {
+      if (Math.abs(track.car() + P.leadM - h.s) < 2.2 && Math.abs(h.d - side * P.sideM) < 0.5) { phase('horn'); tell({ type: 'horn', hunter: h }); }
+      else if (turn.all > P.turnS) done();
+    } else if (turn.phase === 'horn') { if (turn.t >= P.hornS) phase('ram'); }
+    else if (turn.phase === 'ram') { if (turn.t >= P.ramS || turn.met) { turn.met = false; turn.rams++; phase('back'); } }
+    else if (turn.t >= P.backS) { if (turn.rams >= P.rams) done(); else phase('horn'); }
+  }
+  const want = { speed: 0, gap: 0, d: 0, vd: 2.6, catchUp: HUNT.catchUp, most: HUNT.most };
+  function wish(h) {
+    want.speed = player.speed; want.vd = 2.6; want.catchUp = HUNT.catchUp; want.most = Math.min(HUNT.most, hands.slow(h));
+    if (turn?.h === h) {
+      want.gap = -P.leadM;
+      const reach = turn.phase === 'ram' ? 0.6 : turn.phase === 'back' ? P.sideM + 0.4 : P.sideM;
+      // (first up from behind, then across: it does not climb over the player's trunk)
+      want.d = turn.side * (turn.phase === 'close' && track.car() - h.s > 9 ? Math.min(P.sideM, 2.4) : reach);
+      want.vd = turn.phase === 'ram' ? P.ramV : 3;
+      if (turn.phase === 'close') want.catchUp = 13;
+    } else {
+      want.gap = P.gapM + h.slot * P.rowM;
+      want.d = h.slot % 2 ? 0.9 : -0.9;
+    }
+    if (h.narrow) want.most = Math.min(want.most, P.alleyV);
+    return want;
+  }
+
+  // ---------------------------------------------------------------- hits
+  /** The player's car and this one touched in this tick (`hit`: traffic contact; { speed } the closing speed, { x, z } where). */
+  function met(h, hit) {
+    if (h.mode !== 'drive' || h.t < 0.4 && h.hits) return;
+    const dx = h.x - player.x, dz = h.z - player.z, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d;
+    // (whose doing is it? how fast each came at the other, beside the way they both go)
+    const s = Math.sin(h.heading), c = Math.cos(h.heading), along = h.vx * s - h.vz * c;
+    const mine = (player.vx - along * s) * ux + (player.vz + along * c) * uz, its = -(h.vx - along * s) * ux - (h.vz + along * c) * uz;
+    const power = Math.max(hit.speed ?? 0, mine);
+    if (turn?.h === h) turn.met = true;
+    if (mine < Math.max(1, its * 0.9) || power < P.knock) {
+      // (it rammed, or they only rubbed: it bounces off)
+      h.vd = -Math.sign(h.vd || -1) * 1.6;
+      if (its > 1.2 && turn?.h === h && turn.phase === 'ram') tell({ type: 'ram', hunter: h, speed: hit.speed ?? 0, x: hit.x, z: hit.z });
+      return;
+    }
+    const hard = power >= P.hard;
+    h.hits += hard ? 2 : 1;
+    const gone = h.hits >= P.hits;
+    // (where it was struck decides how it turns: behind its middle the tail goes)
+    const at = (hit.x - h.x) * s - (hit.z - h.z) * c, side = Math.sign((ux * c + uz * s) || 1), sense = (at > 0.4 ? 1 : -1) * side;
+    const push = 3.2 + power * 0.55, over = gone && power > 4 ? side * 5.2 : 0;
+    if (turn?.h === h) { turn = null; rest = P.restS[1]; }
+    loose(h, { vx: h.vx * 0.82 + ux * push, vz: h.vz * 0.82 + uz * push, spin: sense * (1.8 + 0.22 * power), over, hop: over ? 2.9 : 0 });
+    h.gone = gone;
+    tell({ type: 'knock', hunter: h, power, hard, x: hit.x, z: hit.z, gone });
+    if (gone) out(h, 'knock');
+  }
+
+  // ---------------------------------------------------------------- a tick of one car
+  function tick(h, hit, dt) {
+    if (hit) met(h, hit);
+    if (h.mode === 'drive') {
+      const w = wish(h), flew = drive(h, w, track, hands, dt);
+      if (h.trap !== undefined && h.s > h.trap) {
+        // (the player's jump: this one comes down badly behind it)
+        if (flew > 0.12 || h.s > h.trap + 55) {
+          h.trap = undefined;
+          const s = Math.sin(h.heading), c = Math.cos(h.heading), k = h.n % 2 ? 1 : -1;
+          loose(h, { vx: s * h.v * 0.8 + c * k * 3, vz: -c * h.v * 0.8 + s * k * 3, spin: k * 2.4, over: k * 5.4, hop: 3.2 });
+          h.gone = true;
+          tell({ type: 'crash', hunter: h, x: h.x, z: h.z });
+          out(h, 'jump');
+        }
+      }
+      return;
+    }
+    if (h.mode === 'loose' && slide(h, hands, dt)) {
+      if (h.gone || !h.on) h.mode = 'wreck';
+      else if (h.t > 1.2 && !resume(h, track)) out(h, 'lost');
+    }
+  }
+
+  // ---------------------------------------------------------------- a tick of the whole
+  /** `car`: the player's { x, z, heading, speed, lateral, grounded }. Returns null, or how it ended: 'free' | 'caught'. */
+  function step(car, dt) {
+    if (over) return over;
+    t += dt;
+    const s = Math.sin(car.heading), c = Math.cos(car.heading), lateral = car.lateral ?? 0;
+    player.x = car.x; player.z = car.z; player.heading = car.heading; player.speed = Math.max(0, car.speed);
+    player.vx = s * car.speed + c * lateral; player.vz = -c * car.speed + s * lateral;
+    // (in the air? where it took off is the trap for the one behind)
+    if (car.grounded === false) { if (!flying) jump = track.car(); flying += dt; }
+    else if (flying) {
+      longest = Math.max(longest, flying);
+      if (flying >= P.jumpS && jump !== null) {
+        const near = active().filter((h) => h.mode === 'drive' && h.trap === undefined && h.s < jump + 4 && jump - h.s < P.trapM).sort((a, b) => b.s - a.s)[0];
+        if (near) near.trap = jump;
+        tell({ type: 'jump', seconds: flying, trapped: Boolean(near) });
+      }
+      flying = 0; jump = null;
+    }
+    // (four times a second: who sees whom, and is this street too narrow for them)
+    if ((look -= dt) <= 0) {
+      look = 0.25;
+      track.at(track.car(), spot);
+      const walls = (x, z, h) => { const cx = Math.cos(h), cz = Math.sin(h), side = (k) => hands.blocked(x + cx * k * 3.9, z + cz * k * 3.9, 0.9); return side(1) && side(-1); };
+      narrow = walls(spot.x, spot.z, spot.heading);
+      for (const h of active()) {
+        h.seen = Math.hypot(h.x - car.x, h.z - car.z) < P.sightM && !hands.hides(h.x, h.z, car.x, car.z);
+        h.narrow = h.mode === 'drive' && walls(h.x, h.z, h.heading);
+      }
+    }
+    const order = active().sort((a, b) => b.s - a.s);
+    let slot = 0;
+    for (const h of order) {
+      if (turn?.h !== h) h.slot = slot++;
+      if (h.seen) h.blind = Math.max(0, h.blind - 3 * dt); else h.blind += dt;
+      if (h.blind >= P.blindS) out(h, 'lost');
+    }
+    turns(dt);
+    const many = P.together.reduce((n, [from, k]) => (t >= from ? k : n), 1);
+    if (list.length < P.total && active().length < many && (wait -= dt) <= 0 && !come()) wait = 0.5;
+    // caught?
+    const near = active().some((h) => h.mode === 'drive' && Math.hypot(h.x - car.x, h.z - car.z) < P.catchM);
+    caught = clamp(caught + (near && Math.abs(car.speed) < P.slow ? dt : -dt * 0.6), 0, P.catchS);
+    if (caught >= P.catchS) over = 'caught';
+    else if (list.length >= P.total && !active().length) over = 'free';
+    if (over) tell({ type: over });
+    return over;
+  }
+  return {
+    step, tick, come,
+    /** The cars of it, as the screen shows them: 'next' (not here yet), 'on', 'blind' (it does not see you), 'out'. */
+    cars: () => Array.from({ length: P.total }, (_, i) => { const h = list[i]; return !h ? 'next' : !h.on ? 'out' : h.blind > 0.6 ? 'blind' : 'on'; }),
+    list, active, left,
+    /** 0 to 1: how nearly caught; how nearly out of sight of all that hunt. */
+    caught: () => caught / P.catchS,
+    hidden: () => { const all = active(); return all.length ? Math.min(...all.map((h) => h.blind)) / P.blindS : 0; },
+    longest: () => longest,
+    turn: () => turn,
+    time: () => t,
+    stop() { over ??= 'stopped'; },
+  };
+}

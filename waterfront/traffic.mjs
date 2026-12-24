@@ -910,6 +910,13 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
       }
       // (a car another part of the game has put off the map, a race's closed course: left alone)
       if (offMap(v)) continue;
+      // A car that its scene drives itself (lend's `drive`), in sight and out of it: here is only what a hit does to its springs.
+      if (v.lent?.drive) {
+        v.away = 0; v.stuck = 0; v.blocker = null; v.giving = false; v.wait = null;
+        v.rock = stepRock(v.rock, DT);
+        v.lent.drive(v, v.body ? contacts.find((h) => h.key === v.id) ?? null : null, player, tick);
+        continue;
+      }
       // Met, left behind and out of sight: it joins a street ahead of the player as soon as there is room.
       if (!v.lent && met(player, v.state) && (tick + v.index * 7) % 30 === 0 && Math.hypot(v.state.x - player.x, v.state.z - player.z) > RESPAWN_HIDDEN) {
         const at = upstream(v, player) ?? ambient(v, player, tick);
@@ -1021,11 +1028,20 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
    * like every other car. Only a car that the player cannot see is taken (`wants(v)`: one that will do). Null: there is none.
    * The scene reads v.state, and v.stuck (s) when it cannot get on; a restart makes new records (`vehicles.includes(v)`), a
    * race may put it off the map, and the player may take its wheel (v.taken): then the scene is over.
+   *
+   * With `pose` { x, z, heading } and `drive` it stands there, and the scene moves it by itself, each tick: drive(v, hit, player,
+   * tick) writes v.state (`hit`: the contact with the player's car in this tick, or null). (missions/chase: cars that hunt you.)
    */
-  function lend(player, { path, s, speed = 0, cruise = 10, lane = null, wants = () => true }) {
+  function lend(player, { path, s, speed = 0, cruise = 10, lane = null, wants = () => true, pose = null, drive = null }) {
     const away = (v) => v.gone || (!offMap(v) && Math.hypot(v.state.x - player.x, v.state.z - player.z) > RESPAWN_HIDDEN);
     const v = vehicles.find((o) => !o.taken && !o.lent && wants(o) && away(o));
     if (!v) return null;
+    if (drive) {
+      v.lent = { cruise: v.cruise, path: null, drive };
+      Object.assign(v, { gone: false, rules: [], ruleState: {}, deadEnd: false, away: 0, stuck: 0, wait: null, giving: false, blocker: null, hitTime: 0, braking: false, active: false, body: null, rock: null,
+        state: { ...makeCar(pose.x, pose.z, pose.heading, pose.y ?? meshGroundHeight(world, pose.x, pose.z)), speed } });
+      return v;
+    }
     v.lent = { cruise: v.cruise, path };
     v.cruise = cruise;
     place(v, path, s, []);
@@ -1033,9 +1049,19 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
     v.state.speed = speed;
     return v;
   }
-  /** The lent car is everyday traffic again: it drives on along the street it is on, by the rules of the road. */
-  function giveBack(v) {
+  /** The lent car is everyday traffic again: it drives on along the street it is on, by the rules of the road. One that its scene
+   * drove finds its street again, or with `gone` (nobody sees it) leaves this one and joins another later, as cars do. */
+  function giveBack(v, gone = false) {
     if (!v?.lent) return;
+    if (v.lent.drive) {
+      const c = v.state, way = gone || v.taken ? null : wayAt(c.x, c.z, c.heading, 14);
+      v.cruise = v.lent.cruise; v.lent = null; v.homeRules = null;
+      if (v.taken) return;
+      if (!way) { leave(v); return; }
+      const { route: path } = streetsAhead(way.edge, way.points, way.from, way.to, c);
+      Object.assign(v, { path, s: path.nearest(c.x, c.z).s, home: { path, s: 0, x: c.x, z: c.z }, rules: rulesFor(path), ruleState: {}, deadEnd: false, stuck: 0, anchor: { x: c.x, z: c.z } });
+      return;
+    }
     if (v.path.path === v.lent.path.path) v.path = v.lent.path;
     v.cruise = v.lent.cruise;
     v.lent = null;
