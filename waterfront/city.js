@@ -330,13 +330,16 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   };
   const conformed = { tiles: 0, vertices: 0 };
   const isSurface = (m) => m === shared.ground || m === shared.road || m === shared.roadUv || m === shared.freewayUv;
-  const prepareTile = (group) => {
+  // Steps: the streamer runs them inside its frame budget, before the tile is drawn.
+  const prepareTile = function* (group) {
     const pavement=correctPresidioTile(group,Array.from(terrain.map.values(),tile=>tile.ground).filter(Boolean));
     if(pavement.removed)conformed.masonPavement=pavement;
     group.updateMatrixWorld(true);
+    yield;
     let moved = 0;
-    group.traverse((o) => {
-      if (!o.isMesh || Array.isArray(o.material) || !isSurface(o.material)) return;
+    const surfaces = [];
+    group.traverse((o) => { if (o.isMesh && !Array.isArray(o.material) && isSurface(o.material)) surfaces.push(o); });
+    for (const o of surfaces) {
       const pavement = o.material !== shared.ground;
       const groundRoad = o.material === shared.road || o.material === shared.roadUv;
       moved += conformGeometry(o.geometry, o.matrixWorld, (x, z, y) => {
@@ -345,16 +348,15 @@ export async function createCity(scene, initialPosition, groundHeight, options =
         return delta + drop + (pavement ? deckLift(x, z, terrain.height) : 0);
       });
       if (group.name === 'tile:t0_1' && o.material === shared.ground) openCoffeeFloor(o.geometry,o.matrixWorld);
-    });
+      yield;
+    }
     if (moved) { conformed.tiles++; conformed.vertices += moved; }
     options.onTilePrepared?.(group);
     setShadows(group);
-    agriculture.mount(group);
-    hotelCorner.mount(group);
-    davisEast.mount(group);
-    for (const front of bulkhead) front.mount(group);
-    angler.mount(group);
-    office.mount(group);
+    for (const front of [agriculture, hotelCorner, davisEast, ...bulkhead, angler, office]) {
+      yield;
+      front.mount(group);
+    }
   };
 
   let far = null;
@@ -411,7 +413,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     hysteresis: TILE_HYSTERESIS_M,
     maxConcurrent: 3,
     loadGltf: loadTile,
-    onReady: (group) => { prepareTile(group); life.ready(group); },
+    readySteps: prepareTile,
+    onReady: (group) => { life.ready(group); },
     // Steps: the streamer runs them inside its frame budget while a tile's glb is being built.
     *prepareBuildingGeometry(id, geometry, matrix, group, detailSources) {
       cutPierHalfConnector(id, geometry, matrix);

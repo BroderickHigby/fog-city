@@ -1,0 +1,136 @@
+// Look-around (air-perf, 2026-12-24): what stands around the car is made ready for the graphics chip before the
+// camera turns to it.
+//
+// The shader gate and the texture gate only learn about an object when it is in view. At a street corner everything
+// on the new side came into view at once: its programs, pictures and shapes were all asked for in the same few
+// frames, so frames were dropped and parts of the street came in late. Here, while the player drives:
+//   - the scene is read a few hundred objects a frame; a visible mesh within RADIUS_M of the car (AHEAD_M along the
+//     way it is going) that no frame has drawn yet is a candidate, nearest first;
+//   - a few candidates at a time pass the view test (src/render/look-around.ts), so the gates see them and prepare
+//     them within their own budgets, and each is drawn once out of view. Then it is ready, and leaves the set.
+// Objects with a draw hook of their own are left alone (a mirror would draw its picture for nothing). Off on phones
+// (memory), with ?quality=cinema, ?trailer= or ?lookAround=0. window.__airPerf.info().lookAround has its counts.
+import * as T from 'three';
+import { installLookAround, lookAround } from '../../src/render/look-around.ts';
+import { phase } from './ready.js';
+
+export const RADIUS_M = 160;
+/** How far ahead of the car, in seconds of its present way, the circle reaches. */
+export const AHEAD_S = 5;
+/** Objects read a frame, and the rest between two readings of the scene. */
+export const READ_PER_FRAME = 400, REST_MS = 300;
+/** Objects being prepared at once, and new ones a frame. */
+export const MAX_OPEN = 12, NEW_PER_FRAME = 2;
+/** Bytes of new shapes a frame (one object of any size always goes). */
+export const SHAPE_BYTES = 600_000;
+/** An object that is not ready after this many frames gives its place back, and is tried again later. */
+export const GIVE_UP_FRAMES = 240;
+
+const plainHook = T.Object3D.prototype.onBeforeRender;
+const sphere = new T.Sphere();
+
+/** True for a mesh that may be drawn out of view without a side effect. */
+export function mayPrepare(o) {
+  return o.isMesh === true && o.frustumCulled && !o.isSkinnedMesh && o.geometry?.attributes?.position !== undefined &&
+    (o.onBeforeRender === plainHook || o.userData.passCullSafe === true || o.userData.passCullSplit === true);
+}
+
+const bytesOf = (geometry) => {
+  let n = geometry.index?.array?.byteLength ?? 0;
+  for (const k in geometry.attributes) n += (geometry.attributes[k].array ?? geometry.attributes[k].data?.array)?.byteLength ?? 0;
+  return n;
+};
+
+/**
+ * The picker, without a renderer (tests drive it). asked(o) and reached(o) come from the draw path: the renderer wanted
+ * to draw a part of o, and the part got through the gates. frame(root, at, way) runs once a frame.
+ */
+export function createLookAround({ open = lookAround, now = () => performance.now() } = {}) {
+  const stats = { on: true, prepared: 0, gaveUp: 0, open: 0, waiting: 0, readings: 0 };
+  const seen = new WeakSet(); // drawn at least once, in view or not
+  const work = new Map(); // object in the set -> { asked, reached, frames }
+  const later = new WeakMap(); // object that gave up -> when it may be tried again
+  let stack = null, found = [], list = [], restUntil = 0;
+  const leave = (o) => { open.delete(o); work.delete(o); };
+  function read(root, at, way) {
+    if (!stack) {
+      if (now() < restUntil) return;
+      stack = [root]; found = [];
+    }
+    const x = at.x + way.x * AHEAD_S / 2, z = at.z + way.z * AHEAD_S / 2, r = RADIUS_M + Math.hypot(way.x, way.z) * AHEAD_S / 2;
+    for (let n = 0; n < READ_PER_FRAME && stack.length; n++) {
+      const o = stack.pop();
+      if (!o.visible) continue;
+      for (const c of o.children) stack.push(c);
+      if (seen.has(o) || open.has(o) || !mayPrepare(o) || later.get(o) > now()) continue;
+      const bounds = o.isInstancedMesh || o.isBatchedMesh ? o.boundingSphere : o.geometry.boundingSphere;
+      if (!bounds) continue; // (three makes it at the first view test; the next reading finds it)
+      sphere.copy(bounds).applyMatrix4(o.matrixWorld);
+      const d = Math.hypot(sphere.center.x - x, sphere.center.z - z) - sphere.radius;
+      if (d < r) found.push({ o, d });
+    }
+    if (stack.length) return;
+    stack = null; restUntil = now() + REST_MS; stats.readings++;
+    list = found.sort((a, b) => a.d - b.d); found = [];
+  }
+  return {
+    stats,
+    asked(o) { const w = work.get(o); if (w) w.asked++; },
+    reached(o) { const w = work.get(o); if (w) w.reached++; else if (!seen.has(o)) seen.add(o); },
+    frame(root, at, way = { x: 0, z: 0 }) {
+      for (const [o, w] of work) {
+        if (w.asked > 0 && w.reached >= w.asked) { seen.add(o); leave(o); stats.prepared++; continue; }
+        w.asked = w.reached = 0;
+        if (++w.frames > GIVE_UP_FRAMES) { leave(o); later.set(o, now() + 10000); stats.gaveUp++; }
+      }
+      read(root, at, way);
+      for (let n = 0, bytes = 0; n < NEW_PER_FRAME && list.length && work.size < MAX_OPEN && bytes < SHAPE_BYTES;) {
+        const { o } = list.shift();
+        if (seen.has(o) || open.has(o) || !o.parent) continue;
+        open.add(o); work.set(o, { asked: 0, reached: 0, frames: 0 });
+        bytes += bytesOf(o.geometry); n++;
+      }
+      stats.open = work.size; stats.waiting = list.length;
+    },
+    /** Nothing is prepared while the game waits for the city: the gates then serve what is on screen. */
+    pause() { for (const o of [...work.keys()]) leave(o); },
+  };
+}
+
+/** Before the gates: the draws that get through them. Returns install(), for after the gates: the draws that are asked for. */
+export function installLookAroundDraws({ renderer, enabled = true }) {
+  if (!enabled || typeof requestAnimationFrame !== 'function') return { stats: { on: false }, install() {} };
+  const picker = createLookAround();
+  const inner = renderer.renderBufferDirect;
+  renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
+    if (sc !== null && sc.isScene) picker.reached(object);
+    return inner.call(this, cam, sc, geometry, material, object, group);
+  };
+  return {
+    stats: picker.stats,
+    install() {
+      installLookAround();
+      const outer = renderer.renderBufferDirect;
+      renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
+        if (lookAround.size > 0 && sc !== null && sc.isScene) picker.asked(object);
+        return outer.call(this, cam, sc, geometry, material, object, group);
+      };
+      const at = new T.Vector3(), before = new T.Vector3(), way = { x: 0, z: 0 };
+      let last = 0;
+      const tick = (t) => {
+        requestAnimationFrame(tick);
+        const view = phase.view;
+        if (!view?.scene || !view.camera || !document.body.classList.contains('city-ready') || phase.settling) { picker.pause(); last = 0; return; }
+        at.setFromMatrixPosition(view.camera.matrixWorld);
+        const s = (t - last) / 1000;
+        // (the camera's own way over the ground; a jump to another place is not a way)
+        const k = last && s > 0 && at.distanceTo(before) < 60 * s + 1 ? Math.min(1, s * 3) : 0;
+        way.x = k ? way.x + ((at.x - before.x) / s - way.x) * k : 0;
+        way.z = k ? way.z + ((at.z - before.z) / s - way.z) * k : 0;
+        before.copy(at); last = t;
+        picker.frame(view.scene, at, way);
+      };
+      requestAnimationFrame(tick);
+    },
+  };
+}

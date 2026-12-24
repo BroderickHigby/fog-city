@@ -19,6 +19,8 @@
 // module in `code` before `later`, and `build` gets the loaded module. A part built at the start
 // loads its code at once (await the promise before `later`); a queued part loads it after the
 // first frame (all queued parts' code is fetched at the first pump), then builds in a later task.
+// A part whose build returns steps (steps.mjs) runs STEP_MS of them after each frame, so it never stops the
+// picture; at the start, and for a caller that does not queue, all its steps run at once.
 // A queued part whose code is late does not hold up the others; one whose code fails to load is dropped.
 //   await queue.code({ name: [[x, z], () => import('./part/index.js')] });
 //   queue.later(name, [x, z], (part) => part.create(...), assign, afterLate);
@@ -29,6 +31,7 @@ import { Frustum, Matrix4 } from 'three';
 import { pageQuality } from '../load-time/quality.js';
 import { AIR_LITE } from './lite.js';
 import { phase } from './ready.js';
+import { isSteps, runSteps } from './steps.mjs';
 
 export const NEAR_M = 1500;
 /** Where the queued parts stand (metres, the game's frame), for "near the start" and "nearest first". */
@@ -49,10 +52,15 @@ export const GAP_FRAMES = 2;
 /** While the player drives or walks, a queued part is built only once the camera is this near it
  *  (on the menu and in fly mode, where the view is wide, they are built one after another). */
 export const DRIVE_NEAR_M = 2200;
+/** Time a part in steps may take after one frame: in play, on the menu, and while the game waits for the city. */
+export const STEP_MS = 4, MENU_STEP_MS = 12, SETTLE_STEP_MS = 40;
+
+/** A step longer than this is named in info().slow: it needs another yield. */
+export const SLOW_STEP_MS = 8;
 
 export function createStartQueue({ at, enabled = true, now = () => performance.now() } = {}) {
   const queue = [];
-  const stats = { enabled, atStart: 0, deferred: 0, built: 0, failed: 0, buildMs: 0, longestMs: 0, order: [] };
+  const stats = { enabled, atStart: 0, deferred: 0, built: 0, failed: 0, buildMs: 0, longestMs: 0, order: [], steps: 0, slow: [] };
   let starting = true, gap = 0, busy = false, fetched = false;
   const near = (site) => !site || !at || Math.hypot(site[0] - at.x, site[1] - at.z) < NEAR_M;
   /** name -> { load, promise, mod } for parts whose code loads on demand. */
@@ -65,9 +73,37 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
     const t0 = now();
     let result;
     const code = codes.get(job.name);
-    try { result = code ? job.build(code.mod) : job.build(); } catch (error) { stats.failed++; console.warn(`[start-queue] ${job.name}`, error); return; }
-    const ms = now() - t0;
-    if (late) phase.spend?.(ms);
+    try {
+      result = code ? job.build(code.mod) : job.build();
+      if (late && isSteps(result)) { running = { job, steps: result, ms: 0, n: 0 }; work(); return; }
+      result = runSteps(result);
+    } catch (error) { stats.failed++; console.warn(`[start-queue] ${job.name}`, error); return; }
+    finish(job, result, now() - t0, late);
+  }
+  /** Steps of the running part until this frame's time is up (one at least). */
+  let running = null, menu = true;
+  function work() {
+    const { job, steps } = running, t0 = now();
+    const budget = phase.settling ? SETTLE_STEP_MS * (phase.scale ?? 1) : (menu ? MENU_STEP_MS : STEP_MS) * (phase.stretch ?? 1);
+    let r = null, t = t0;
+    try {
+      do {
+        r = steps.next();
+        const end = now();
+        stats.steps++; running.n++;
+        if (end - t > SLOW_STEP_MS && stats.slow.length < 60) stats.slow.push([job.name, running.n, Math.round(end - t)]);
+        t = end;
+      } while (!r.done && t - t0 < budget);
+    } catch (error) { running = null; stats.failed++; console.warn(`[start-queue] ${job.name}`, error); return; }
+    running.ms += t - t0;
+    phase.spend?.(t - t0);
+    if (!r.done) return;
+    const { ms } = running;
+    running = null;
+    finish(job, r.value, ms, true, true);
+  }
+  function finish(job, result, ms, late, spent = false) {
+    if (late && !spent) phase.spend?.(ms);
     stats.built++; stats.buildMs += ms; stats.longestMs = Math.max(stats.longestMs, ms);
     if (late) stats.order.push([job.name, Math.round(ms)]);
     job.assign?.(result);
@@ -78,6 +114,7 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
   let focus = at, reach = Infinity;
   function next() {
     busy = false;
+    if (running) { work(); return; }
     // The nearest part whose code is here. A part whose code is still on the way keeps its place and
     // does not hold up the parts behind it (a slow or hanging file); it is built in a later task, after
     // the module has arrived. A part whose code did not load is dropped: the game goes on without it.
@@ -100,6 +137,7 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
     run(job, true);
   }
   if (channel) { channel.port1.onmessage = next; channel.port1.unref?.(); } // (node: the port does not hold the process open)
+  const post = () => { if (channel) channel.port2.postMessage(0); else setTimeout(next, 0); };
   return {
     code(table) {
       const now = [];
@@ -122,18 +160,20 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
     pump(position, wide = true) {
       // (after the first frame: fetch the queued parts' code, so a part does not wait for it at its turn)
       if (!starting && !fetched) { fetched = true; for (const code of codes.values()) fetchCode(code).catch(() => {}); }
-      if (!queue.length || busy || starting) return;
+      if (busy || starting) return;
+      menu = wide;
+      if (running) { busy = true; post(); return; }
+      if (!queue.length) return;
       // (air-perf 4: no gap while the game waits for the city; slow frames: none either when a frame is already several parts long)
       if (++gap <= GAP_FRAMES && !phase.settling && !((phase.stretch ?? 1) >= 4)) return;
       if (!wide && position && !queue.some((j) => !j.site || Math.hypot(j.site[0] - position.x, j.site[1] - position.z) < DRIVE_NEAR_M)) return;
       gap = 0; busy = true;
       if (position) focus = { x: position.x, z: position.z };
       reach = !wide && position ? DRIVE_NEAR_M : Infinity;
-      if (channel) channel.port2.postMessage(0);
-      else setTimeout(next, 0);
+      post();
     },
-    pending() { return queue.length + (busy ? 1 : 0); },
-    info() { return { ...stats, pending: queue.length, order: stats.order.slice() }; },
+    pending() { return queue.length + (running ? 1 : busy ? 1 : 0); },
+    info() { return { ...stats, pending: queue.length + (running ? 1 : 0), running: running?.job.name ?? null, order: stats.order.slice() }; },
   };
 }
 

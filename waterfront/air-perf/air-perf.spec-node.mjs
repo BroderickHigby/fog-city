@@ -303,3 +303,36 @@ test('texture gate: a far picture is a quarter of its size; a small one is left 
   assert.notEqual(uploadKey(t), uploadKey({ ...t, anisotropy: 8 }));
   assert.notEqual(uploadKey(t), uploadKey({ ...t, colorSpace: '' }));
 });
+
+test('a queued part in steps runs a little after each frame, and all at once at the start', async () => {
+  const { createStartQueue } = await import('./start-queue.js');
+  const { runSteps } = await import('./steps.mjs');
+  let time = 0;
+  const steps = (log, n) => function* () { for (let i = 0; i < n; i++) { log.push(i); time += 3; yield; } return 'done'; };
+  assert.equal(runSteps(steps([], 4)()), 'done');
+  assert.equal(runSteps('finished'), 'finished');
+  const q = createStartQueue({ at: { x: 0, z: 0 }, now: () => time });
+  const near = [], far = [], got = [];
+  q.later('near', [100, 0], steps(near, 5), (r) => got.push(r));
+  assert.deepEqual([near.length, got], [5, ['done']], 'near the start: complete at once');
+  q.later('far', [-1600, 0], steps(far, 9), (r) => got.push(r), () => got.push('late'));
+  q.started();
+  const frame = async () => { q.pump({ x: 0, z: 0 }, false); await new Promise((ok) => setTimeout(ok, 2)); };
+  while (!far.length) await frame();
+  assert.equal(far.length, 2, 'two steps of 3 ms fill the 4 ms of a frame');
+  assert.equal(q.pending(), 1);
+  assert.equal(got.length, 1, 'not handed over before it is complete');
+  for (let i = 0; i < 6; i++) await frame();
+  assert.deepEqual([far.length, got.slice(1), q.pending()], [9, ['done', 'late'], 0]);
+});
+
+test('a part that fails in the middle of its steps is dropped and the next one is built', async (t) => {
+  const { createStartQueue } = await import('./start-queue.js');
+  t.mock.method(console, 'warn', () => {});
+  const q = createStartQueue({ at: { x: 0, z: 0 } }), got = [];
+  q.later('broken', [-1600, 0], function* () { yield; throw Error('no'); }, () => got.push('broken'));
+  q.later('fine', [-1700, 0], function* () { yield; return 1; }, () => got.push('fine'));
+  q.started();
+  for (let i = 0; i < 20 && q.pending(); i++) { q.pump({ x: 0, z: 0 }, false); await new Promise((ok) => setTimeout(ok, 2)); }
+  assert.deepEqual([got, q.info().failed, q.pending()], [['fine'], 1, 0]);
+});

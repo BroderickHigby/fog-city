@@ -22,7 +22,7 @@ import { freezeStaticRoot } from "./static-scene.ts";
 import { disposeRenderObjects } from "./gpu-instance-ownership.ts";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { createTileLoader } from "./gltf-loader.ts";
-import { BuildingDetailLayer, characterizeBuildings, type BuildingCharacter, type BuildingDetailStats } from "./building-character.ts";
+import { BuildingDetailLayer, characterizeSteps, type BuildingCharacter, type BuildingDetailStats } from "./building-character.ts";
 import { heightOnField, type Heightfield, type TileCollider } from "../sim/world.ts";
 import { drapePavement } from "./pavement-drape.ts";
 import { makeTerrainGroundFn } from "./ground.ts";
@@ -71,6 +71,11 @@ export interface StreamerOptions {
     detailSources: Map<string, TileCollider["buildings"][number]>) => void | Iterable<void>;
   /** Called with each tile's group when it becomes visible (e.g. to set shadow flags). */
   onReady?: (group: THREE.Group) => void;
+  /**
+   * Last work on a finished tile before it is drawn (fronts, conforming, shadow flags), as steps: the group is in the
+   * scene but hidden, and they run inside the frame budget, so a tile's arrival is not one long stop. onReady still follows, in one go.
+   */
+  readySteps?: (group: THREE.Group) => Iterable<void>;
   /** Retire renderer-owned static/proxy work before tile resources are disposed. */
   onUnload?: (group: THREE.Group) => void | Promise<void>;
   /** Called when a tile enters (true) or leaves (false) the scene, e.g. to hide the far layer under it. */
@@ -97,6 +102,8 @@ interface TileRecord {
   state: TileState;
   group: THREE.Group;
   gen: Generator<void, TileMeshes, void> | null;
+  /** The tile's last steps before it is drawn (finishSteps). */
+  last: Generator<void, void, void> | null;
   /** The glb's meshes being prepared a step at a time (gltfSteps), and the glb's root until it joins the group. */
   glb: Generator<void, void, void> | null;
   glbRoot: THREE.Object3D | null;
@@ -310,6 +317,7 @@ export class TileStreamer {
         gen: null,
         glb: null,
         glbRoot: null,
+        last: null,
         props: null,
         characters:[],
         geometries: [],
@@ -450,7 +458,7 @@ export class TileStreamer {
           const prepare=this.opts.prepareBuildingGeometry?.(rec.id,geo,mesh.matrixWorld,rec.group,colliders);
           if(prepare)yield* prepare;
           yield;
-          rec.characters.push(...characterizeBuildings(geo,mesh.matrixWorld,colliders,this.opts.hillWindows?this.opts.ground:undefined));
+          rec.characters.push(...yield* characterizeSteps(geo,mesh.matrixWorld,colliders,this.opts.hillWindows?this.opts.ground:undefined));
           yield;
         }
       }
@@ -465,7 +473,7 @@ export class TileStreamer {
       rec.geometries.push(extra.geometry);
       rec.hideable.push(extra.geometry);
       const colliders=new Map((this.opts.colliders.get(rec.id)?.buildings??[]).map(b=>[b.id,b]));
-      rec.characters.push(...characterizeBuildings(extra.geometry,extra.matrixWorld,colliders,this.opts.hillWindows?this.opts.ground:undefined));
+      rec.characters.push(...yield* characterizeSteps(extra.geometry,extra.matrixWorld,colliders,this.opts.hillWindows?this.opts.ground:undefined));
     }
     root.traverse((o) => (o.matrixAutoUpdate = false));
     rec.group.add(root);
@@ -540,8 +548,7 @@ export class TileStreamer {
         if (rec.glb === steps) { rec.glb = null; rec.glbRoot = null; }
         if (performance.now() - t0 > budgetMs) return;
       }
-      if (rec.state !== "building" || !rec.gen) continue;
-      for (;;) {
+      if (rec.state === "building" && rec.gen) for (;;) {
         const r = rec.gen.next();
         if (r.done) {
           rec.gen = null;
@@ -550,15 +557,30 @@ export class TileStreamer {
         }
         if (performance.now() - t0 > budgetMs) return;
       }
+      if (rec.state !== "building" || !rec.last) continue;
+      const last = rec.last;
+      while (!last.next().done) if (performance.now() - t0 > budgetMs) return;
+      if (rec.last === last) rec.last = null;
       if (performance.now() - t0 > budgetMs) return;
     }
   }
 
+  /** The tile's last steps: at once where no frame budget is set up (as onGltf), else inside update()'s time budget. */
   private finish(rec: TileRecord, meshes: TileMeshes | null): void {
     if (rec.dropped) return;
+    const steps = this.finishSteps(rec, meshes);
+    if ((globalThis as { __fcAirPhase?: unknown }).__fcAirPhase === undefined) {
+      while (!steps.next().done) { /* at once */ }
+      return;
+    }
+    rec.state = "building";
+    rec.last = steps;
+  }
+
+  private *finishSteps(rec: TileRecord, meshes: TileMeshes | null): Generator<void, void, void> {
     const m = this.opts.materials;
     if (meshes) {
-      const add = (data: TileMeshes["ground"], mat: THREE.Material, name: string): void => {
+      const add = function* (this: TileStreamer, data: TileMeshes["ground"], mat: THREE.Material, name: string): Generator<void, void, void> {
         if (!data) return;
         let g = geometryFromMeshData(data);
         if (name === "roads") {
@@ -568,8 +590,8 @@ export class TileStreamer {
         if(name==="buildings"){
           const colliders=new Map((rec.collider??this.opts.colliders.get(rec.id))?.buildings.map(b=>[b.id,b])??[]);
           const prepare=this.opts.prepareBuildingGeometry?.(rec.id,g,IDENTITY,rec.group,colliders);
-          if(prepare)for(const _ of prepare){ /* at once */ }
-          rec.characters.push(...characterizeBuildings(g,IDENTITY,colliders,this.opts.hillWindows?this.opts.ground:undefined));
+          if(prepare)yield* prepare;
+          rec.characters.push(...yield* characterizeSteps(g,IDENTITY,colliders,this.opts.hillWindows?this.opts.ground:undefined));
         }
         rec.geometries.push(g);
         if (name === "ground") this.opts.tintGround?.(g, IDENTITY);
@@ -578,10 +600,11 @@ export class TileStreamer {
         mesh.matrixAutoUpdate = false;
         rec.group.add(mesh);
         if (data.ranges.length > 0) rec.hideable.push(g);
+        yield;
       };
-      add(meshes.ground, m.ground, "ground");
-      add(meshes.buildings, m.building, "buildings");
-      add(meshes.roads, m.road, "roads");
+      yield* add.call(this, meshes.ground, m.ground, "ground");
+      yield* add.call(this, meshes.buildings, m.building, "buildings");
+      yield* add.call(this, meshes.roads, m.road, "roads");
     }
     // Street props from the road graph.
     const edges = this.roadsByTile.get(rec.id) ?? [];
@@ -593,8 +616,17 @@ export class TileStreamer {
     }
     this.applyHidden(rec);
     this.characters.register(rec.id,rec.characters);
+    yield;
     this.opts.parent.add(rec.group);
     rec.group.updateWorldMatrix(true, true, true);
+    if (this.opts.readySteps) {
+      // In the scene, since a front may look for its root there, but not drawn before it is complete.
+      rec.group.visible = false;
+      yield* this.opts.readySteps(rec.group);
+      rec.group.visible = true;
+      // (buildings hidden while the steps ran)
+      this.applyHidden(rec);
+    }
     rec.state = "ready";
     this.opts.onReady?.(rec.group);
     freezeStaticRoot(rec.group);
@@ -630,6 +662,7 @@ export class TileStreamer {
     if (rec.state === "ready") this.opts.onTileVisible?.(id, false);
     rec.dropped = true;
     rec.gen = null;
+    rec.last = null;
     if (rec.glb) { rec.glb = null; if (rec.glbRoot && !rec.glbRoot.parent) disposeObject(rec.glbRoot); }
     rec.glbRoot = null;
     if (rec.retryTimer !== null) clearTimeout(rec.retryTimer);
